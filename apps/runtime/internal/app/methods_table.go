@@ -36,6 +36,24 @@ var methodFields = map[string][]fieldRule{
 		{Key: "id", Type: "string"},
 		{Key: "etag", Type: "string"},
 	},
+	"_monkeyai/kb/permissions/list": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+	},
+	"_monkeyai/kb/permissions/update": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "etag", Type: "string"},
+		{Key: "grants", Type: "array"},
+	},
+	"_monkeyai/kb/documents/restudy": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "documentId", Type: "string"},
+	},
 	"_monkeyai/kb/documents/list": {
 		{Key: "serverUrl", Type: "string"},
 		{Key: "userId", Type: "string"},
@@ -76,6 +94,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "userId", Type: "string"},
 		{Key: "id", Type: "string"},
 		{Key: "documentId", Type: "string"},
+		{Key: "expectedRevision", Type: "number", Optional: true},
 	},
 	"_monkeyai/directories/list": {
 		{Key: "path", Type: "string", Optional: true},

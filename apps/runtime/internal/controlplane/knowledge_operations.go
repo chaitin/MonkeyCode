@@ -1,6 +1,6 @@
 // [INPUT]: 依赖知识库移动/批量请求和资源标识校验。
-// [OUTPUT]: 校验操作、节点数量、父节点和排序邻居，复制允许的字段。
-// [POS]: 知识库写入的输入边界；所有权与 HTTP 发送仍由 knowledge.go 负责。
+// [OUTPUT]: 校验操作、节点数量、父节点、排序邻居与原版本，复制允许的字段。
+// [POS]: 知识库写入的输入边界；权限与 HTTP 发送仍由 knowledge.go 负责。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
@@ -15,9 +15,9 @@ func knowledgeOperationInput(value any, batch bool) (map[string]any, error) {
 	if !ok {
 		return nil, ErrKnowledgeInput
 	}
-	allowed := []string{"parent_id", "prev_id", "next_id"}
+	allowed := []string{"parent_id", "prev_id", "next_id", "expected_revision"}
 	if batch {
-		allowed = []string{"action", "ids", "parent_id"}
+		allowed = []string{"action", "ids", "parent_id", "expected_revisions"}
 	}
 	out := map[string]any{}
 	for key, value := range input {
@@ -28,7 +28,14 @@ func knowledgeOperationInput(value any, batch bool) (map[string]any, error) {
 			out[key] = nil
 			continue
 		}
-		if key == "action" || key == "ids" {
+		if key == "expected_revision" {
+			if n, valid := safeInteger(value); !valid || n < 1 {
+				return nil, ErrKnowledgeInput
+			}
+			out[key] = value
+			continue
+		}
+		if key == "action" || key == "ids" || key == "expected_revisions" {
 			out[key] = value
 			continue
 		}
@@ -56,6 +63,17 @@ func knowledgeOperationInput(value any, batch bool) (map[string]any, error) {
 				return nil, ErrKnowledgeInput
 			}
 			seen[id] = true
+		}
+		if value, present := input["expected_revisions"]; present {
+			revisions, ok := value.(map[string]any)
+			if !ok || len(revisions) != len(ids) {
+				return nil, ErrKnowledgeInput
+			}
+			for id, value := range revisions {
+				if n, valid := safeInteger(value); !seen[id] || !valid || n < 1 {
+					return nil, ErrKnowledgeInput
+				}
+			}
 		}
 	}
 	return out, nil

@@ -1,0 +1,42 @@
+/**
+ * [INPUT]: 依赖共享弹窗、组合输入、页签与选择器的语义节点及主题变量。
+ * [OUTPUT]: 提供紧凑分享窗口、单行搜索分类、无框成员列表、可折叠分组树与行内权限选择。
+ * [POS]: 仅作用于 KnowledgePermissionsDialog；沿用共享控件的键盘、焦点及动效行为。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+
+/* ---- 窗口与操作区 ---- */
+.knowledge-permissions-dialog { width: calc(100% - 32px); max-width: 480px; }
+.knowledge-permissions-dialog [data-slot="dialog-header"] { padding-bottom: 20px; }
+.knowledge-permissions-dialog [data-slot="dialog-title"] { font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.knowledge-permissions-dialog [data-slot="dialog-footer"] { flex-direction: row; justify-content: flex-end; padding-top: 8px; border-top: 0; }
+.knowledge-permissions-content { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.knowledge-permissions-toolbar { display: flex; align-items: center; gap: 12px; }
+.knowledge-permissions-toolbar [data-slot="tabs"] { flex-shrink: 0; }
+.knowledge-permissions-search { flex: 1; width: auto; box-shadow: none; }
+.knowledge-permissions-search:focus-within { border-color: var(--ring); box-shadow: 0 0 0 1px var(--ring); }
+.knowledge-permissions-search input { font-size: 13px; }
+
+/* ---- 成员与权限 ---- */
+.knowledge-permissions-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; }
+.knowledge-permissions-row { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 64px; padding: 12px 0; }
+.knowledge-permissions-list:not(.knowledge-permissions-tree) > li + li { border-top: 1px solid var(--border); }
+.knowledge-permissions-avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; background: var(--muted); color: var(--muted-foreground); font-size: 13px; font-weight: 500; }
+.knowledge-permissions-avatar[data-group] { border-radius: 8px; }
+.knowledge-permissions-dialog .knowledge-permissions-access { flex-shrink: 0; width: auto; min-width: 92px; height: 32px; padding-inline: 8px; border-color: transparent; background: transparent; box-shadow: none; font-size: 13px; }
+.knowledge-permissions-dialog .knowledge-permissions-access[data-unshared] { color: var(--muted-foreground); }
+.knowledge-permissions-dialog .knowledge-permissions-access:hover,
+.knowledge-permissions-dialog .knowledge-permissions-access[data-popup-open] { background: var(--muted); }
+.knowledge-permissions-dialog .knowledge-permissions-access:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+/* ---- 分组层级 ---- */
+.knowledge-permissions-tree .knowledge-permissions-row { min-height: 44px; padding-block: 6px; gap: 8px; }
+.knowledge-permissions-children { list-style: none; margin: 0 0 0 9px; padding: 0 0 0 14px; border-left: 1px solid var(--border); }
+.knowledge-permissions-disclosure { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 20px; height: 24px; border-radius: 4px; color: var(--muted-foreground); }
+button.knowledge-permissions-disclosure:hover { background: var(--muted); color: var(--foreground); }
+.knowledge-permissions-disclosure:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.knowledge-permissions-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+
+@media (max-width: 420px) {
+  .knowledge-permissions-toolbar { gap: 8px; }
+}

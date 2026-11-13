@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号目录客户端、目录组树与筛选、共享滚动条显隐、弹窗、目录和正文组件。
- * [OUTPUT]: 提供整个知识库页面，目录和正文独立滚动，按需阅读与个人库文档及文件夹操作、拖放排序与批量移动删除；批量入口用图标，选择摘要和动作分行。
+ * [OUTPUT]: 提供整个知识库页面，目录和正文独立滚动，按权限阅读与文档及文件夹操作、拖放排序与批量移动删除；批量入口用图标，选择摘要和动作分行。
  * [POS]: 知识库浏览边界；原生窗口或浏览器路由承载，只有写入表单使用弹窗。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ import { observeScrollActivity } from '@/shared/scroll-activity'
 import { buildKnowledgeTree, filterKnowledgeTree, knowledgeNodePath } from '@/features/settings/knowledge-tree'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
 import { toast } from 'sonner'
-import { errorMessage } from '@/shared/errors'
+import { knowledgePermissions, knowledgeWrite, knowledgeWriteError } from '@/features/settings/knowledge-permissions'
 import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
 import { knowledgeDrop, knowledgeSelectableIds, type KnowledgeDropPosition } from '@/features/settings/knowledge-operations'
 import { KnowledgeBatchDialog } from './KnowledgeBatchDialog'
@@ -30,12 +30,15 @@ import { KnowledgeEmpty, KnowledgeError, KnowledgeLoading, KnowledgeRefresh, Kno
 
 const learning = (items: KnowledgeDocumentSummary[]) => items.some(item => item.node_type !== 'folder' && (item.status === 'pending' || item.status === 'learning'))
 
-export function KnowledgeBaseDetails({ client, kb, userId }: {
-  client: KnowledgeClient; kb: KnowledgeBase; userId: string
+export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessError }: {
+  client: KnowledgeClient; kb: KnowledgeBase; userId: string; onRefresh?(): void; accessError?: unknown
 }) {
   const { t } = useTranslation()
-  const writable = kb.ownership_type === 'user' && kb.user?.id === userId
-  const load = useCallback((signal: AbortSignal) => client.directory(kb.id, signal), [client, kb.id])
+  const permissions = knowledgePermissions(kb, userId)
+  const readable = permissions.can_read && !accessError
+  const writable = permissions.can_write_content && !accessError
+  const versioned = kb.permissions !== undefined
+  const load = useCallback((signal: AbortSignal) => readable ? client.directory(kb.id, signal) : Promise.resolve([]), [client, kb.id, readable])
   const state = useKnowledgeQuery(load, learning)
   const tree = useMemo(() => buildKnowledgeTree(state.data ?? []), [state.data])
   const [q, setQ] = useState(''), [status, setStatus] = useState<KnowledgeDocumentStatus | ''>('')
@@ -55,7 +58,7 @@ export function KnowledgeBaseDetails({ client, kb, userId }: {
   const [moving, setMoving] = useState(false)
   const movingRef = useRef(false), alive = useRef(true)
   const [dragId, setDragId] = useState<string | null>(null)
-  const dragSource = useRef<string | null>(null)
+  const dragSource = useRef<string | null>(null), dragRevision = useRef<number | undefined>(undefined)
   const [dropTarget, setDropTarget] = useState<{ id: string | null; position: KnowledgeDropPosition } | null>(null)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => { setChecked(new Set()) }, [q, status])
@@ -68,13 +71,14 @@ export function KnowledgeBaseDetails({ client, kb, userId }: {
   const body = useRef<HTMLDivElement>(null)
   const directory = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const stopBody = observeScrollActivity(body.current!)
-    const stopDirectory = observeScrollActivity(directory.current!)
+    if (!body.current || !directory.current) return
+    const stopBody = observeScrollActivity(body.current)
+    const stopDirectory = observeScrollActivity(directory.current)
     return () => { stopBody(); stopDirectory() }
-  }, [])
+  }, [readable])
   const canWrite = writable && Boolean(state.data) && !state.error && !moving && !operation
   function select(id: string | null) { setSelectedId(id); if (body.current) body.current.scrollTop = 0 }
-  function saved(nodeId?: string) { if (nodeId) select(nodeId); setQ(''); setStatus(''); state.refresh() }
+  function saved(nodeId?: string) { if (nodeId) select(nodeId); setQ(''); setStatus(''); state.refresh(); onRefresh?.() }
   function endDrag() { dragSource.current = null; setDragId(null); setDropTarget(null) }
   function dragOver(id: string | null, position: KnowledgeDropPosition) {
     const valid = canWrite && !filtered && dragSource.current && knowledgeDrop(tree, dragSource.current, id, position)
@@ -84,12 +88,13 @@ export function KnowledgeBaseDetails({ client, kb, userId }: {
   function drop(id: string | null, position: KnowledgeDropPosition) {
     const source = dragSource.current
     const input = source && knowledgeDrop(tree, source, id, position)
+    const expectedRevision = dragRevision.current
     endDrag()
     if (!source || !input || !canWrite || filtered || movingRef.current) return
     movingRef.current = true; setMoving(true)
-    void client.moveDocument(kb.id, source, input).then(() => {
+    void client.moveDocument(kb.id, source, { ...input, ...(versioned ? { expected_revision: expectedRevision } : {}) }).then(() => {
       if (alive.current) { select(source); state.refresh() }
-    }).catch(error => { if (alive.current) { toast.error(errorMessage(error)); state.refresh() } }).finally(() => {
+    }).catch(error => { if (alive.current) { toast.error(knowledgeWriteError(error, t)); state.refresh(); onRefresh?.() } }).finally(() => {
       movingRef.current = false
       if (alive.current) setMoving(false)
     })
@@ -101,11 +106,11 @@ export function KnowledgeBaseDetails({ client, kb, userId }: {
     setChecked(new Set(knowledgeSelectableIds(visibleTree, query, status).slice(0, KNOWLEDGE_BATCH_LIMIT)))
   }
   return <>
-      <div className="knowledge-page knowledge-detail">
+      {!readable ? <div className="knowledge-page">{accessError ? <KnowledgeError error={accessError} onRetry={() => onRefresh?.()} /> : <p role="status">{t('settings.knowledgeBases.noAccess')}</p>}<KnowledgeRefresh loading={false} onRefresh={() => { state.refresh(); onRefresh?.() }} /></div> : <div className="knowledge-page knowledge-detail">
         <header className="knowledge-detail-header">
           <span className="knowledge-book" aria-hidden="true"><HugeiconsIcon icon={LibraryIcon} size={22} strokeWidth={1.5} /></span>
-          <div className="knowledge-detail-heading"><h1>{kb.name}</h1><p>{kb.description || t('settings.knowledgeBases.noDescription')}</p></div>
-          <KnowledgeRefresh loading={state.loading} onRefresh={state.refresh} />
+          <div className="knowledge-detail-heading"><h1>{kb.name}</h1>{versioned && <span className="text-xs text-muted-foreground">{t('settings.knowledgeBases.access.' + (permissions.can_manage_permissions ? 'owner' : permissions.effective_access_level || 'none'))}</span>}<p>{kb.description || t('settings.knowledgeBases.noDescription')}</p></div>
+          <KnowledgeRefresh loading={state.loading} onRefresh={() => { state.refresh(); onRefresh?.() }} />
         </header>
         <div className="knowledge-detail-layout">
           <aside className="knowledge-directory">
@@ -140,7 +145,7 @@ export function KnowledgeBaseDetails({ client, kb, userId }: {
               {state.loading && !state.data && <KnowledgeLoading documents />}
               {state.data && <KnowledgeBaseTree nodes={visibleTree} selectedId={selected?.id ?? null} filtered={filtered} onSelect={select}
                 selection={selecting ? { ids: checked, disabled: !canWrite, toggle: toggleChecked } : undefined}
-                drag={canWrite && !selecting && !filtered ? { id: dragId, target: dropTarget, start: id => { dragSource.current = id; setDragId(id) }, end: endDrag, over: dragOver, drop } : undefined} />}
+                drag={canWrite && !selecting && !filtered ? { id: dragId, target: dropTarget, start: id => { dragSource.current = id; dragRevision.current = knowledgeNodePath(tree, id).at(-1)?.revision; setDragId(id) }, end: endDrag, over: dragOver, drop } : undefined} />}
               {state.data && !visibleTree.length && <p className="knowledge-directory-empty">{t(filtered ? 'settings.resources.noMatches' : 'settings.knowledgeBases.emptyDocuments')}</p>}
             </div>
             <div className="knowledge-directory-footer">{writable ? <>
@@ -157,6 +162,10 @@ export function KnowledgeBaseDetails({ client, kb, userId }: {
               <Button size="sm" variant="outline" disabled={!canWrite} onClick={() => setEditing({ kind: selected.node_type === 'folder' ? 'folder' : 'document', node: selected })}>{t(selected.node_type === 'folder' ? 'settings.knowledgeBases.renameFolder' : 'settings.common.edit')}</Button>
               {canWrite && <ResourceActions name={selected.title} onDelete={selected.node_type !== 'folder' || !selected.children.length ? () => setDeleting(selected) : undefined}>
                 <DropdownMenuItem onClick={() => setOperation({ action: 'move', ids: [selected.id] })}>{t('settings.knowledgeBases.move')}</DropdownMenuItem>
+                {versioned && selected.node_type !== 'folder' && <DropdownMenuItem onClick={() => {
+                  setMoving(true)
+                  void client.restudyDocument(kb.id, selected.id).then(() => { if (alive.current) { toast.success(t('settings.knowledgeBases.restudyQueued')); state.refresh() } }).catch(error => { if (alive.current) { toast.error(knowledgeWriteError(error, t)); onRefresh?.() } }).finally(() => { if (alive.current) setMoving(false) })
+                }}>{t('settings.knowledgeBases.restudy')}</DropdownMenuItem>}
                 {selected.node_type === 'folder' && selected.children.length > 0 && <DropdownMenuItem variant="destructive" onClick={() => setOperation({ action: 'delete', ids: [selected.id] })}>{t('settings.common.remove')}</DropdownMenuItem>}
               </ResourceActions>}
             </div>}
@@ -172,10 +181,10 @@ export function KnowledgeBaseDetails({ client, kb, userId }: {
             </div>
           </section>
         </div>
-      </div>
-      {operation && <KnowledgeBatchDialog client={client} kbId={kb.id} tree={tree} ids={operation.ids} action={operation.action} onClose={() => setOperation(null)} onResult={result => { setChecked(new Set(result.failed.map(item => item.id))); state.refresh() }} />}
-      {editing?.kind === 'document' && <KnowledgeDocumentDialog key={editing.node?.id ?? 'new'} client={client} id={kb.id} documentId={editing.node?.id} parentId={parentId} onClose={() => setEditing(null)} onSaved={saved} />}
-      {editing?.kind === 'folder' && <KnowledgeFolderDialog key={editing.node?.id ?? 'folder'} client={client} id={kb.id} folder={editing.node} parentId={parentId} onClose={() => setEditing(null)} onSaved={saved} />}
-      {deleting && <ResourceDialog title={t('settings.resources.deleteTitle', { name: deleting.title })} description={t(deleting.node_type === 'folder' ? 'settings.knowledgeBases.deleteFolderHint' : 'settings.knowledgeBases.deleteDocumentHint')} destructive onClose={() => setDeleting(null)} onSaved={() => { select(deleting.parent_id ?? null); state.refresh() }} onSave={() => client.removeDocument(kb.id, deleting.id)} />}
+      </div>}
+      {operation && <KnowledgeBatchDialog versioned={versioned} writeAllowed={writable} onFailure={onRefresh} client={client} kbId={kb.id} tree={tree} ids={operation.ids} action={operation.action} onClose={() => setOperation(null)} onResult={result => { setChecked(new Set(result.failed.map(item => item.id))); state.refresh() }} />}
+      {editing?.kind === 'document' && <KnowledgeDocumentDialog versioned={versioned} writeAllowed={writable} onFailure={onRefresh} key={editing.node?.id ?? 'new'} client={client} id={kb.id} documentId={editing.node?.id} parentId={parentId} onClose={() => setEditing(null)} onSaved={saved} />}
+      {editing?.kind === 'folder' && <KnowledgeFolderDialog versioned={versioned} writeAllowed={writable} onFailure={onRefresh} key={editing.node?.id ?? 'folder'} client={client} id={kb.id} folder={editing.node} parentId={parentId} onClose={() => setEditing(null)} onSaved={saved} />}
+      {deleting && <ResourceDialog title={t('settings.resources.deleteTitle', { name: deleting.title })} description={t(deleting.node_type === 'folder' ? 'settings.knowledgeBases.deleteFolderHint' : 'settings.knowledgeBases.deleteDocumentHint')} destructive valid={writable} onClose={() => setDeleting(null)} onSaved={() => { select(deleting.parent_id ?? null); state.refresh() }} onSave={() => knowledgeWrite(() => client.removeDocument(kb.id, deleting.id, versioned ? deleting.revision : undefined), t, onRefresh)} />}
   </>
 }

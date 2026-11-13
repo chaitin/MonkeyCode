@@ -1,10 +1,22 @@
 /**
  * [INPUT]: 依赖知识库的权限、文本导入和异步学习契约。
- * [OUTPUT]: 提供知识库设置、学习进度、功能缺失、加载失败和文档编辑、移动与批量操作的中英文文案。
+ * [OUTPUT]: 提供知识库设置、分享授权、分组展开收起、学习进度、加载失败及文档操作的中英文文案。
  * [POS]: 设置词表的知识库分区；不把入队成功表述为学习完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const knowledgeBasesZh = {
+  access: { none: '无权限', read_only: '只读', read_write: '可编辑', owner: '创建者' },
+  permissionsTitle: '分享「{{name}}」', unshared: '未分享', stopSharing: '不分享',
+  users: '用户', groups: '分组', allUsers: '全部成员', searchUsers: '搜索用户', searchGroups: '搜索分组',
+  permissionsList: '访问权限', subjectPermission: '{{name}}的权限', noGrants: '尚未分享',
+  expandGroup: '展开{{name}}', collapseGroup: '收起{{name}}', inheritedAccess: '随上级', inheritedAccessHint: '上级已授权：{{level}}',
+  inheritedRootAccess: '随根分组', inheritedRootAccessHint: '根分组已授权：{{level}}',
+  writeForbidden: '你已没有修改权限。未保存的内容仍保留，请复制草稿或联系创建者。',
+  versionConflict: '资料已被他人修改，本次操作未保存。请保留草稿，重新打开最新版本后合并修改。',
+  permissionsConflict: '授权已在其他地方修改。当前选择已保留，请核对后关闭并重新打开此窗口。',
+  versionRequired: '请先重新打开资料读取最新版本，再提交修改。',
+  restudy: '重新学习', restudyQueued: '已加入学习队列', noAccess: '此知识库已停用或你已没有访问权限。',
+
   batch: '批量操作', selectNode: '选择 {{name}}', selectVisible: '选择筛选结果', checkedCount: '已选 {{count}} 项', selectAll: '全选', clearChecked: '清空', batchLimit: '最多选择 {{count}} 项',
   move: '移动', moveSelected: '移动所选资料', deleteSelected: '删除所选资料', destination: '目标文件夹',
   batchMoveHint: '将移动 {{count}} 项资料。选中文件夹时，其内容会一起移动。',
@@ -22,14 +34,14 @@ export const knowledgeBasesZh = {
   fileHint: '支持 UTF-8 编码的 Markdown 和 TXT，单篇最多 1 MiB。',
   fileInvalid: '请选择 1 MiB 以内、内容非空的 UTF-8 Markdown 或 TXT 文件。',
   contentLimit: '正文最多 1 MiB。', queued: '文档已保存，等待学习',
-  readOnly: '此知识库只读。只有个人知识库的创建者可以修改文档。',
+  readOnly: '你对此知识库有只读权限，可查看和检索文档。',
   deleteHint: '将永久删除知识库及其全部文档。', deleteDocumentHint: '将永久删除该文档及其检索索引。',
   counts: '{{learned}} / {{total}} 篇已学习', hybrid: '混合检索', lexical: '全文检索',
   activeCount: '{{count}} 个学习任务', failedCount: '{{count}} 个任务失败', noDescription: '尚未添加描述', textDocument: '文本资料',
   clearSearch: '清空搜索', clearFilters: '清除筛选', searchHint: '试试其他关键词，或清除筛选查看全部资料。',
   emptyHint: '从一份参考资料开始，为助理建立可检索的知识。新建的知识库会保存在“我创建的”中。',
   emptyDocumentsHint: '添加文档或导入 Markdown、TXT 文件，学习完成后即可检索。',
-  emptyReadOnlyHint: '创建者添加文档后，资料会显示在这里。',
+  emptyReadOnlyHint: '有编辑权限的成员添加文档后，资料会显示在这里。',
   status: '学习状态', allStatuses: '全部状态', pending: '等待学习', learning: '学习中', learned: '已学习', failed: '学习失败',
   empty: '暂无知识库', emptyDocuments: '暂无文档',
   previous: '上一页', next: '下一页', page: '第 {{page}} 页 · 共 {{total}} 条',
@@ -37,9 +49,22 @@ export const knowledgeBasesZh = {
   unavailableTitle: '知识库暂未开放', unavailableHint: '当前服务器尚未提供此功能。\n请联系管理员升级后使用。',
   loadError: '知识库加载失败', loadErrorHint: '暂时无法获取知识库列表，请稍后重试。',
   writeHint: '文档保存后将自动学习，完成后可供助理检索。',
-  documentEditHint: '保存将替换当前正文并重新学习。多人或助理同时编辑时，请先核对最新正文。',
+  documentLegacyEditHint: '保存将替换当前正文并重新学习。多人或助理同时编辑时，请先核对最新正文。',
+  documentEditHint: '保存将替换正文并重新学习。内容已被他人修改时，保存会停止并保留你的草稿。',
 }
-export const knowledgeBasesEn: Record<keyof typeof knowledgeBasesZh, string> = {
+export const knowledgeBasesEn: Record<Exclude<keyof typeof knowledgeBasesZh, 'access'>, string> & { access: Record<keyof typeof knowledgeBasesZh.access, string> } = {
+  access: { none: 'No access', read_only: 'Read only', read_write: 'Can edit', owner: 'Owner' },
+  permissionsTitle: 'Share “{{name}}”', unshared: 'Not shared', stopSharing: 'Remove access',
+  users: 'Users', groups: 'Groups', allUsers: 'All members', searchUsers: 'Search users', searchGroups: 'Search groups',
+  permissionsList: 'Access permissions', subjectPermission: 'Access for {{name}}', noGrants: 'Not shared yet',
+  expandGroup: 'Expand {{name}}', collapseGroup: 'Collapse {{name}}', inheritedAccess: 'Inherited', inheritedAccessHint: 'Inherited access: {{level}}',
+  inheritedRootAccess: 'Inherited', inheritedRootAccessHint: 'Root group access: {{level}}',
+  writeForbidden: 'You no longer have permission to edit. Your draft is preserved; copy it or contact the owner.',
+  versionConflict: 'Someone changed this material. Nothing was saved. Keep your draft, reopen the latest version and merge your changes.',
+  permissionsConflict: 'Permissions changed elsewhere. Your choices are preserved. Review them, then close and reopen this window.',
+  versionRequired: 'Reopen the material to read its latest version before making changes.',
+  restudy: 'Learn again', restudyQueued: 'Queued for learning', noAccess: 'This knowledge base is disabled or you no longer have access.',
+
   batch: 'Select items', selectNode: 'Select {{name}}', selectVisible: 'Select filtered results', checkedCount: '{{count}} selected', selectAll: 'Select all', clearChecked: 'Clear', batchLimit: 'Select up to {{count}} items',
   move: 'Move', moveSelected: 'Move selected items', deleteSelected: 'Delete selected items', destination: 'Destination folder',
   batchMoveHint: 'Move {{count}} items. Contents of selected folders move with them.',
@@ -57,14 +82,14 @@ export const knowledgeBasesEn: Record<keyof typeof knowledgeBasesZh, string> = {
   fileHint: 'UTF-8 Markdown and TXT, up to 1 MiB per document.',
   fileInvalid: 'Choose a non-empty UTF-8 Markdown or TXT file up to 1 MiB.',
   contentLimit: 'Content is limited to 1 MiB.', queued: 'Document saved and queued for learning',
-  readOnly: 'This knowledge base is read-only. Only the owner of a personal knowledge base can change its documents.',
+  readOnly: 'You have read-only access to view and search this knowledge base.',
   deleteHint: 'Permanently delete this knowledge base and all its documents.', deleteDocumentHint: 'Permanently delete this document and its search index.',
   counts: '{{learned}} / {{total}} documents learned', hybrid: 'Hybrid search', lexical: 'Full-text search',
   activeCount: '{{count}} learning jobs', failedCount: '{{count}} failed jobs', noDescription: 'No description yet', textDocument: 'Text document',
   clearSearch: 'Clear search', clearFilters: 'Clear filters', searchHint: 'Try another keyword, or clear the filters to see all references.',
   emptyHint: 'Start with a reference your assistant can search. New knowledge bases are saved under Created by me.',
   emptyDocumentsHint: 'Add a document or import a Markdown or TXT file. It becomes searchable once learning is complete.',
-  emptyReadOnlyHint: 'Documents will appear here when the owner adds them.',
+  emptyReadOnlyHint: 'Documents will appear here when an editor adds them.',
   status: 'Learning status', allStatuses: 'All statuses', pending: 'Pending', learning: 'Learning', learned: 'Learned', failed: 'Failed',
   empty: 'No knowledge bases', emptyDocuments: 'No documents',
   previous: 'Previous', next: 'Next', page: 'Page {{page}} · {{total}} items',
@@ -72,5 +97,6 @@ export const knowledgeBasesEn: Record<keyof typeof knowledgeBasesZh, string> = {
   unavailableTitle: 'Knowledge bases are not available yet', unavailableHint: 'This server does not support knowledge bases yet. Ask your administrator to update it.',
   loadError: 'Could not load knowledge bases', loadErrorHint: 'The knowledge base list is temporarily unavailable. Please try again.',
   writeHint: 'Saved documents are learned automatically, then become available for the assistant to search.',
-  documentEditHint: 'Saving replaces the content and queues learning again. Check the latest content when others or the assistant may be editing it.',
+  documentLegacyEditHint: 'Saving replaces the content and queues learning again. Check the latest content if others or the assistant may be editing it.',
+  documentEditHint: 'Saving replaces the content and queues learning again. If someone has changed it, saving stops and your draft is preserved.',
 }

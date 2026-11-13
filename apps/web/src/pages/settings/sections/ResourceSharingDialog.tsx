@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖当前账号、设置仓库的接收者查询与共享写入，以及共享弹窗控件。
+ * [INPUT]: 依赖当前账号、设置仓库的接收者查询与共享写入、共用分组树及共享弹窗控件。
  * [OUTPUT]: 提供资源向用户或分组共享、查看接收者和撤销授权的弹窗。
  * [POS]: 各资源分区共用的共享入口；区分用户与分组授权，写入时阻止重复提交和关闭，失败保留选择并折叠原始报错。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -20,18 +20,14 @@ import { Tabs, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
+import { GROUP_LIST_LIMIT, groupListUnsupported, groupTree, type GroupNode } from '@/features/settings/resource-groups'
 import { errorMessage } from '@/shared/errors'
 
 const MAX_RECIPIENTS = 100
 const SEARCH_LIMIT = 20
-/** 分组标签页不带关键词列出的上限，即服务端允许的最大 limit */
-const GROUP_LIST_LIMIT = 100
 type Recipient = UserSummary & { type: 'user' | 'group'; parent_id?: string }
-type GroupNode = { group: Recipient; children: GroupNode[] }
 type SearchState = { query: string; type: Recipient['type']; pending: boolean; users: Recipient[]; error: string | null }
 type GroupListState = { status: 'pending' | 'ready' | 'error' | 'unsupported'; groups: Recipient[]; error: string | null }
-/** 旧服务端仍要求搜索关键词：运行时以 group_list_unsupported 原因码拒绝，弹窗退回搜索而不是报错 */
-const groupListUnsupported = (error: unknown) => (error as { data?: { reason?: unknown } } | null)?.data?.reason === 'group_list_unsupported'
 const recipientKey = (recipient: Recipient) => recipient.type + '/' + recipient.id
 const recipientsList = ({ users, groups }: ResourceRecipients): Recipient[] => [
   ...users.map(user => ({ ...user, type: 'user' as const })),
@@ -45,22 +41,6 @@ function shareTargets(recipients: Recipient[]): ShareTargets {
 
 function userLabel(user: UserSummary): string {
   return user.email ? user.name + ' (' + user.email + ')' : user.name === user.id ? user.id : user.name + ' (' + user.id + ')'
-}
-
-/** 把列出的分组按 parent_id 组成树：根组排最前，父组不在结果里（例如超出列表上限）的分组当作顶层，同级按名称排序。 */
-function groupTree(groups: Recipient[]): GroupNode[] {
-  const ids = new Set(groups.map((group) => group.id))
-  const children = new Map<string | undefined, Recipient[]>()
-  for (const group of groups) {
-    const parent = group.parent_id && ids.has(group.parent_id) && group.parent_id !== group.id ? group.parent_id : undefined
-    children.set(parent, [...(children.get(parent) ?? []), group])
-  }
-  const build = (parent: string | undefined, seen: Set<string>): GroupNode[] =>
-    (children.get(parent) ?? [])
-      .filter((group) => !seen.has(group.id))
-      .sort((a, b) => Number(b.id === ROOT_GROUP_ID) - Number(a.id === ROOT_GROUP_ID) || a.name.localeCompare(b.name))
-      .map((group) => ({ group, children: build(group.id, new Set([...seen, group.id])) }))
-  return build(undefined, new Set())
 }
 
 function SharingError({ title, detail, onRetry, busy }: { title: string; detail: string | null; onRetry?: () => void; busy?: boolean }) {
@@ -247,7 +227,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   }
 
   /** 递归渲染分组树；上级已共享时下级标“已随上级共享”，仍可单独勾选 */
-  function renderTree(nodes: GroupNode[], inherited: boolean) {
+  function renderTree(nodes: GroupNode<Recipient>[], inherited: boolean) {
     return nodes.map(({ group, children }) => {
       const shared = recipientIds.has(recipientKey(group))
       return (

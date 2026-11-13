@@ -4,6 +4,8 @@
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
+- `knowledge-permissions.test.ts`：权限矩阵、带版本的文档协作、授权快照保存与失败保留；覆盖多层分组、根分组新增及撤销授权、用户/分组继承权限、搜索 UTF-8 字节边界、折叠/搜索/分类切换与服务端拒绝保留草稿及旧服务端搜索回退；模拟权限撤回和并发冲突，不写真实服务端。
+
 - `sidebar-title-motion.test.ts`：验证长标题按 40px/s 阅读速度与首尾加减速滚动，覆盖等待期间离开、短标题、菜单展开、键盘聚焦、尺寸变化、不重复启动、减少动态效果及卸载清理。
 
 - `compaction-status.test.ts`：验证一次上下文压缩只显示一条提示，期间插入消息也不重复。
@@ -40,7 +42,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `knowledge-selection-preview.tsx`：mode=selection 挂载真实输入框与会话知识库菜单，内存提交回显用于浏览器验收。
 
 - `knowledge-bases-preview.html`：知识库预览入口，使用真实设置列表、独立详情页面与生产样式。
-- `knowledge-bases-preview.tsx`：隔离账号内存夹具；原生测试保留 preload 窗口入口，浏览器预览按路由或查询参数展示知识库；挂载真实全局 Provider；提供嵌套目录、长正文与长目录、明暗和命名主题、中英文、空目录、空库、加载、功能缺失与 network-error 网络失败场景；支持用户和分组共享及 fail-share 失败保留选择，新增编辑删除、拖放排序、批量操作和授权变更不写真实服务器；旧 plain MIME 文档覆盖 Markdown 渲染，fail-batch 覆盖逐项失败。
+- `knowledge-bases-preview.tsx`：隔离账号内存夹具；原生测试保留 preload 窗口入口，浏览器预览按路由或查询参数展示知识库；挂载真实全局 Provider；提供嵌套目录、长正文与长目录、明暗和命名主题、中英文、空目录、空库、加载、功能缺失与 network-error 网络失败场景；支持用户和多层分组共享及 fail-share 失败保留选择，新增编辑删除、拖放排序、批量操作和授权变更不写真实服务器；旧 plain MIME 文档覆盖 Markdown 渲染，fail-batch 覆盖逐项失败；permissions 启用显式内容/管理权限与授权版本，fail-permissions 和 fail-document 模拟冲突。
 - `knowledge-bases.test.ts`：账号隔离、UTF-8 导入和真实资源页面回归；分类统计请求与分页断言分开，模拟配置查询以隔离默认启用状态；覆盖功能缺失隐藏操作与旧资料、网络失败重试恢复、缺失或不准确的 MIME 不改变扩展名对应的正文格式、库分页、目录跨页与中止、搜索保留祖先、原生窗口入口与整页目录、只读正文、原 ETag 保存、内置连接器零额外请求、轮询终止、获焦刷新保留分页和内容。
 - `knowledge-sharing.test.ts`：真实知识库卡片与共享弹窗验证创建者入口、团队和收到的库只读、用户及分组共享、精确撤销、失败保留授权状态与选择、错误详情折叠、重试不重复、关闭后摘要刷新，以及切账号关闭旧弹窗；真实设置仓库与账号通道验证执行设备离线仍可共享、搜索和查看接收者，不覆盖执行配置并拒绝旧账号回执。
 

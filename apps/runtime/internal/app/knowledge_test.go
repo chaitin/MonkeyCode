@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 ACP 连接、账号身份和知识库 HTTP 替身。
-// [OUTPUT]: 验证全部可访问库的 ACP 查询、整库共享与撤销、旧账号零请求、远程禁用和旧服务器能力错误。
+// [OUTPUT]: 验证账号查询、读写授权与协作错误、旧账号零请求、远程禁用和旧服务器能力错误。
 // [POS]: 知识库账号代理的权限回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -147,9 +147,76 @@ func TestKnowledgeAccountScopeAndOldServer(t *testing.T) {
 	if reply := wire.call(t, "_monkeyai/kb/list", p); reply.Error == nil || reply.Error.Data.(map[string]any)["reason"] != "knowledge_unavailable" {
 		t.Fatal(reply.Error)
 	}
-	for _, action := range []string{"list", "get", "save", "delete", "documents/list", "documents/get", "documents/save", "documents/delete", "documents/move", "documents/batch"} {
+	for _, action := range []string{"list", "get", "save", "delete", "permissions/list", "permissions/update", "documents/restudy", "documents/list", "documents/get", "documents/save", "documents/delete", "documents/move", "documents/batch"} {
 		if _, allowed := remoteScope("_monkeyai/kb/"+action, nil); allowed {
 			t.Fatal("remote execution can access account knowledge")
 		}
+	}
+}
+
+func TestKnowledgeCollaborationThroughACP(t *testing.T) {
+	id, user, doc := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	status, code, requests := 412, "document_revision_conflict", 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/kb/"+id {
+			w.Header().Set("ETag", `"9"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "revision": 9, "permissions": map[string]any{"can_read": true, "can_write_content": true, "can_manage_permissions": true}})
+			return
+		}
+		if r.URL.Path == "/api/v1/kb/permissions/list" {
+			w.Header().Set("ETag", `"9"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"revision": 9, "grants": []any{}})
+			return
+		}
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": "private server detail"}})
+	}))
+	defer server.Close()
+	api := controlplane.New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	a := &App{opts: Options{UserID: user}, api: api, router: jsonrpc.NewRouter(), clients: session.NewRegistry(nil)}
+	a.registerKnowledge()
+	wire := newRemoteTestTransport()
+	conn := a.Connect(t.Context(), wire, false)
+	defer conn.Close()
+	p := map[string]any{"serverUrl": server.URL, "userId": user, "id": id, "documentId": doc, "expectedRevision": 7, "etag": `"7"`, "grants": []any{}}
+	if reply := wire.call(t, "_monkeyai/kb/permissions/list", p); reply.Error != nil {
+		t.Fatal(reply.Error)
+	}
+	for _, tc := range []struct {
+		action       string
+		status       int
+		code, reason string
+	}{
+		{"documents/delete", 412, "document_revision_conflict", "document_revision_conflict"},
+		{"documents/delete", 403, "kb_write_forbidden", "kb_write_forbidden"},
+		{"documents/restudy", 403, "kb_write_forbidden", "kb_write_forbidden"},
+		{"documents/delete", 428, "precondition_required", "precondition_required"},
+		{"permissions/update", 412, "resource_conflict", "kb_permissions_conflict"},
+	} {
+		status, code = tc.status, tc.code
+		before := requests
+		reply := wire.call(t, "_monkeyai/kb/"+tc.action, p)
+		if reply.Error == nil {
+			t.Fatalf("%s: expected error", tc.action)
+		}
+		data, _ := reply.Error.Data.(map[string]any)
+		if data["reason"] != tc.reason {
+			t.Fatalf("%s: %+v", tc.action, reply.Error)
+		}
+		if requests != before+2 {
+			t.Fatal("mutation retried", requests-before)
+		}
+	}
+	p["userId"] = uuid.NewString()
+	before := requests
+	for _, action := range []string{"permissions/list", "permissions/update", "documents/restudy"} {
+		if reply := wire.call(t, "_monkeyai/kb/"+action, p); reply.Error == nil {
+			t.Fatal("cross-account accepted", action)
+		}
+	}
+	if requests != before {
+		t.Fatal("cross-account reached server")
 	}
 }

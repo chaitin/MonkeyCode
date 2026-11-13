@@ -1,5 +1,5 @@
-// [INPUT]: 依赖账号 API、资源所有权校验和强 ETag 校验。
-// [OUTPUT]: 提供知识库及目录节点的分页读取与个人资源写入，保留文档父节点，移动与批量写入透传独立接口。
+// [INPUT]: 依赖账号 API、知识库权限校验和强 ETag 校验。
+// [OUTPUT]: 提供知识库及目录节点的分页读取、按权限写入与重学，保留原文档版本和父节点。
 // [POS]: 知识库控制面适配；正文不进入配置目录，写入不自动重放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -91,7 +91,7 @@ func knowledgeInput(input any, document bool) (map[string]any, error) {
 	}
 	allowed := []string{"name", "description"}
 	if document {
-		allowed = []string{"title", "content", "source_type", "file_name", "mime_type", "size_bytes", "parent_id", "node_type"}
+		allowed = []string{"title", "content", "source_type", "file_name", "mime_type", "size_bytes", "parent_id", "node_type", "expected_revision"}
 	}
 	for key, value := range values {
 		if !slices.Contains(allowed, key) {
@@ -103,6 +103,10 @@ func knowledgeInput(input any, document bool) (map[string]any, error) {
 			}
 			id, ok := value.(string)
 			if _, err := store.ResourceID(id); !ok || err != nil {
+				return nil, ErrKnowledgeInput
+			}
+		} else if key == "expected_revision" {
+			if n, valid := safeInteger(value); !valid || n < 1 {
 				return nil, ErrKnowledgeInput
 			}
 		} else if key == "size_bytes" {
@@ -183,12 +187,15 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 	id, _ := p["id"].(string)
 	documentID, _ := p["documentId"].(string)
 	documents := strings.HasPrefix(action, "documents/")
-	if (action != "list" && action != "save" && id == "") || (slices.Contains([]string{"documents/get", "documents/delete", "documents/move"}, action) && documentID == "") {
+	if (action != "list" && action != "save" && id == "") || (slices.Contains([]string{"documents/get", "documents/delete", "documents/move", "documents/restudy"}, action) && documentID == "") {
 		return nil, ErrKnowledgeInput
 	}
 	path, err := knowledgePath(id, documentID)
 	if err != nil {
 		return nil, err
+	}
+	if action == "permissions/list" || action == "permissions/update" {
+		return c.knowledgePermissions(ctx, action, id, p)
 	}
 	if documents && documentID == "" {
 		path += "/documents"
@@ -223,7 +230,14 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		return out, err
 	}
 	options := RequestOptions{Method: http.MethodGet}
-	if action == "documents/move" || action == "documents/batch" {
+	if action == "documents/restudy" {
+		path = "/api/v1/kb/documents/restudy"
+		options.Method = http.MethodPost
+		options.Body, err = json.Marshal(map[string]any{"kb_id": id, "document_id": documentID})
+		if err != nil {
+			return nil, err
+		}
+	} else if action == "documents/move" || action == "documents/batch" {
 		input, inputErr := knowledgeOperationInput(p["input"], action == "documents/batch")
 		if inputErr != nil {
 			return nil, inputErr
@@ -255,6 +269,18 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		}
 	} else if strings.HasSuffix(action, "delete") {
 		options.Method = http.MethodDelete
+		if documents {
+			if value, exists := p["expectedRevision"]; exists {
+				revision, valid := safeInteger(value)
+				if !valid || revision < 1 {
+					return nil, ErrKnowledgeInput
+				}
+				options.Headers, err = revisionHeader(`"`+itoa(revision)+`"`, "")
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
 	} else if action != "documents/get" {
 		return nil, ErrKnowledgeInput
 	}
@@ -271,7 +297,13 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 			if err != nil {
 				return nil, err
 			}
-			if err := c.owner(detail.Resource); err != nil {
+			permission := "can_manage_knowledge_base"
+			if documents {
+				permission = "can_write_content"
+			} else if action == "delete" {
+				permission = "can_delete_knowledge_base"
+			}
+			if err := c.knowledgeAllowed(detail.Resource, permission); err != nil {
 				return nil, err
 			}
 		}

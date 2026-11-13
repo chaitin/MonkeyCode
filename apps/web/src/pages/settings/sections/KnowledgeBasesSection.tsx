@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖账号知识库客户端、执行设备默认偏好、分类标签、资料卡片及共享资源分享弹窗。
- * [OUTPUT]: 提供知识库分类总数、搜索分页、新对话默认启用、个人库编辑与分享；服务端未开放时显示空态，卡片交给宿主打开原生窗口。
+ * [OUTPUT]: 提供知识库分类总数、搜索分页、新对话默认启用、按权限编辑与读写授权；服务端未开放时显示空态，卡片交给宿主打开原生窗口。
  * [POS]: 设置中的账号资源分区；切换账号重建视图，执行设备离线不影响查询。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useDeferredValue, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { KNOWLEDGE_PAGE_SIZE } from '@monkeyai/protocol'
-import type { KnowledgeBasePage, ResourceCategory } from '@monkeyai/protocol'
+import type { KnowledgeBase, KnowledgeBasePage, ResourceCategory } from '@monkeyai/protocol'
 import { Tabs, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
@@ -23,6 +23,8 @@ import { ResourceCreateButton } from '../ResourceList'
 import { SectionHint, useSettingsData } from '../shared'
 import { KnowledgeBaseCard } from './KnowledgeBaseCard'
 import { KnowledgeBaseDialog } from './KnowledgeBaseDialogs'
+import { KnowledgePermissionsDialog } from './KnowledgePermissionsDialog'
+import { knowledgePermissions } from '@/features/settings/knowledge-permissions'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { KnowledgeEmpty, KnowledgeError, KnowledgeLoading, KnowledgePagination, KnowledgeRefresh, KnowledgeSearch } from './KnowledgeBaseListControls'
 import './knowledge-bases.css'
@@ -54,7 +56,7 @@ function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: stri
   const refresh = useCallback(() => { state.refresh(); counts.refresh() }, [state.refresh, counts.refresh])
   const unavailable = errorMessage(state.error) === 'knowledge_unavailable'
   const [editing, setEditing] = useState<{ id?: string; remove?: boolean } | null>(null)
-  const [sharing, setSharing] = useState<{ id: string; name: string } | null>(null)
+  const [sharing, setSharing] = useState<KnowledgeBase | null>(null)
   useEffect(() => {
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
@@ -80,15 +82,16 @@ function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: stri
     {!unavailable && state.data && <>
       {state.data.knowledge_bases.length ? <ul className="knowledge-grid" aria-label={t('settings.sections.knowledgeBases')}>
         {state.data.knowledge_bases.map(kb => {
-          const writable = kb.ownership_type === 'user' && kb.user?.id === userId && !state.error
+          const permissions = knowledgePermissions(kb, userId)
+          const available = !state.error
           const selected = config?.resourcePreferences.knowledge_base_ids?.includes(kb.id) ?? false
-          return <KnowledgeBaseCard key={kb.id} kb={kb} onOpen={() => { void open(kb.id) }} onEdit={writable ? () => setEditing({ id: kb.id }) : undefined} onShare={writable ? () => setSharing(kb) : undefined} onDelete={writable ? () => setEditing({ id: kb.id, remove: true }) : undefined}
+          return <KnowledgeBaseCard key={kb.id} kb={kb} accessLabel={kb.permissions !== undefined ? t('settings.knowledgeBases.access.' + (permissions.can_manage_permissions ? 'owner' : permissions.can_read ? permissions.effective_access_level : 'none')) : undefined} onOpen={() => { void open(kb.id) }} onEdit={available && permissions.can_manage_knowledge_base ? () => setEditing({ id: kb.id }) : undefined} onShare={available && permissions.can_manage_permissions ? () => setSharing(kb) : undefined} onDelete={available && permissions.can_delete_knowledge_base ? () => setEditing({ id: kb.id, remove: true }) : undefined}
             defaultUse={<ResourceSwitch name={kb.name} label={t('settings.liveResources.defaultToggle', { name: kb.name })} checked={selected} disabled={!config || Boolean(state.error) || (kb.enabled === false && !selected)} save={enabled => setDefault(kb.id, enabled)} />} />
         })}
       </ul> : <KnowledgeEmpty filtered={Boolean(q)} title={t(q ? 'settings.resources.noMatches' : 'settings.knowledgeBases.empty')} hint={t(q ? 'settings.knowledgeBases.searchHint' : 'settings.knowledgeBases.emptyHint')} onClear={q ? () => { setQ(''); setPage(1) } : undefined} />}
       <KnowledgePagination page={page} total={state.data.total_count} onPage={setPage} />
     </>}
     {editing && <KnowledgeBaseDialog key={editing.id ?? 'new'} client={client} {...editing} onClose={() => setEditing(null)} onSaved={() => { if (!editing.id) { setOwner('mine'); setQ('') } setPage(1); refresh() }} />}
-    {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'kb', id: sharing.id, name: sharing.name }} onClose={() => { setSharing(null); refresh() }} />}
+    {sharing && (sharing.permissions !== undefined ? <KnowledgePermissionsDialog key={sharing.id} client={client} id={sharing.id} name={sharing.name} userId={userId} onClose={() => { setSharing(null); refresh() }} onSaved={refresh} /> : <ResourceSharingDialog key={sharing.id} resource={{ kind: 'kb', id: sharing.id, name: sharing.name }} onClose={() => { setSharing(null); refresh() }} />)}
   </div>
 }

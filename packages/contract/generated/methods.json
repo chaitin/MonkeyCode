@@ -125,6 +125,72 @@
       }
     },
     {
+      "name": "_monkeyai/kb/permissions/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取个人知识库授权与原 ETag",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/permissions/update",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按原 ETag 整体保存知识库读写授权",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "grants": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/documents/restudy",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "将有内容写入权限的文档重新入队学习",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/kb/documents/list",
       "direction": "client→runtime",
       "kind": "request",
@@ -183,7 +249,7 @@
       "name": "_monkeyai/kb/documents/save",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "新增或修改个人知识库文档并入队学习",
+      "summary": "按内容写权限新增或按原版本修改文档并入队学习",
       "params": {
         "fields": {
           "serverUrl": {
@@ -209,7 +275,7 @@
       "name": "_monkeyai/kb/documents/move",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "移动个人知识库节点并调整同级顺序",
+      "summary": "按原版本移动可写知识库节点并调整同级顺序",
       "params": {
         "fields": {
           "serverUrl": {
@@ -234,7 +300,7 @@
       "name": "_monkeyai/kb/documents/batch",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "批量移动或递归删除个人知识库节点，返回逐项结果",
+      "summary": "按节点原版本批量移动或递归删除，返回逐项结果",
       "params": {
         "fields": {
           "serverUrl": {
@@ -256,7 +322,7 @@
       "name": "_monkeyai/kb/documents/delete",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "删除个人知识库文档",
+      "summary": "按原版本删除有内容写入权限的文档",
       "params": {
         "fields": {
           "serverUrl": {
@@ -270,6 +336,10 @@
           },
           "documentId": {
             "type": "string"
+          },
+          "expectedRevision": {
+            "type": "number",
+            "optional": true
           }
         }
       }

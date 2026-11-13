@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与知识库整页、默认资源偏好、原生窗口入口、全局 Provider 和隔离账号内存资料。
- * [OUTPUT]: 提供中英文、嵌套目录、明暗主题、空态、功能缺失、网络失败及用户和分组共享的可操作预览。
+ * [OUTPUT]: 提供中英文、嵌套目录、明暗主题、空态、功能缺失、网络失败及多层分组读写授权的可操作预览。
  * [POS]: 知识库浏览器夹具；新增、编辑、删除、移动、批量与共享仅修改内存，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import { MemoryRouter, Routes, Route } from 'react-router'
 import { createBrowserHost, type HostApi } from '@monkeyai/host-bridge'
 import type { Theme } from '../src/shared/prefs/store'
 import type { ConfigView } from '../src/features/settings/store'
-import { ROOT_GROUP_ID, type KnowledgeBase, type KnowledgeBaseInput, type KnowledgeDocument, type KnowledgeDocumentInput, type ShareTargets, type KnowledgeDocumentMove, type KnowledgeDocumentBatch } from '@monkeyai/protocol'
+import { ROOT_GROUP_ID, type KnowledgeBase, type KnowledgeBaseInput, type KnowledgeDocument, type KnowledgeDocumentInput, type ShareTargets, type KnowledgeDocumentMove, type KnowledgeDocumentBatch, type KnowledgeGrant, type KnowledgeGrantInput } from '@monkeyai/protocol'
 import '../src/app/styles.css'
 import '../src/app/emboss.css'
 
@@ -23,7 +23,14 @@ const uuid = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0
 const userId = uuid(1), serverUrl = 'https://knowledge-preview.invalid'
 const en = params.get('lang') === 'en'
 const shareUsers = [{ id: uuid(200), name: en ? 'Lin Xia' : '林夏', email: 'lin.xia@example.test' }, { id: uuid(201), name: en ? 'Zhou Ning' : '周宁', email: 'zhou.ning@example.test' }]
-const shareGroups = [{ id: ROOT_GROUP_ID, name: en ? 'All members' : '全部成员' }, { id: uuid(202), name: en ? 'Product & design' : '产品设计组', parent_id: ROOT_GROUP_ID }]
+const shareGroups = [
+  { id: ROOT_GROUP_ID, name: en ? 'All members' : '全部成员' },
+  { id: uuid(202), name: en ? 'Product & design' : '产品设计组', parent_id: ROOT_GROUP_ID },
+  { id: uuid(203), name: en ? 'Product team' : '产品组', parent_id: uuid(202) },
+  { id: uuid(204), name: en ? 'Design team' : '设计组', parent_id: uuid(202) },
+  { id: uuid(205), name: en ? 'Interaction design' : '交互设计组', parent_id: uuid(204) },
+  { id: uuid(206), name: en ? 'Engineering' : '研发组', parent_id: ROOT_GROUP_ID },
+]
 const names = en ? ['Product & design', 'Engineering handbook', 'Customer insights', 'Brand & content', 'Research notebook', 'Writing references', 'Team playbook'] : ['产品与设计', '工程实践手册', '客户洞察', '品牌与内容', '研究笔记', '写作素材', '团队协作指南']
 const descriptions = en ? ['Decisions, interaction patterns and design guidelines for a consistent product.', 'Architecture decisions, API references and our development workflow.', 'Turn customer interviews and product feedback into shared understanding.', 'One source for brand voice, messaging and content standards.', 'Articles, observations and ideas worth returning to.', 'Notes and references for the next good story.', 'How we work together, from onboarding to delivery.'] : ['汇集产品决策、交互规范与设计原则，让每一次协作都有据可循。', '架构决策、接口约定与研发流程，记录团队共同积累的工程经验。', '整理用户访谈与产品反馈，让真实的声音成为决策的依据。', '品牌语言、传播策略与内容规范，保持一致而清晰的表达。', '收集值得重读的文章、观察与想法，为下一次探索留下线索。', '灵感、素材与引用，让好故事从积累开始。', '从新人入职到项目交付，我们如何一起把事情做好。']
 let bases: KnowledgeBase[] = names.map((name, i) => ({
@@ -34,6 +41,12 @@ let bases: KnowledgeBase[] = names.map((name, i) => ({
   tags: i < 4 ? [{ id: uuid(100 + i), name: (en ? ['Design', 'Engineering', 'Research', 'Brand'] : ['设计', '研发', '用户研究', '品牌'])[i] }] : [],
   index_job_summary: { pending: i === 1 ? 1 : 0, running: i === 1 ? 2 : 0, failed: i === 3 ? 2 : 0 },
 }))
+if (params.has('permissions')) bases = bases.map((kb, i) => {
+  const owner = kb.user?.id === userId && kb.ownership_type === 'user'
+  const write = owner || i === 1 || i === 6
+  return { ...kb, permissions: { effective_access_level: write ? 'read_write' : 'read_only', can_read: true, can_write_content: write, can_manage_permissions: owner, can_manage_knowledge_base: owner, can_delete_knowledge_base: owner } }
+})
+const grants = new Map<string, KnowledgeGrant[]>(bases.filter(kb => kb.user?.id === userId).map(kb => [kb.id, [{ id: uuid(800), user_id: shareUsers[0].id, user: shareUsers[0], access_level: 'read_only' }]]))
 let documents: KnowledgeDocument[] = bases.flatMap(kb => Array.from({ length: 6 }, (_, i) => ({
   id: uuid(Number(kb.id.slice(-2)) * 100 + i), kb_id: kb.id,
   title: (en ? ['Product design principles', 'Interaction & motion guidelines', 'Component usage and accessibility', 'Research insights — November', 'Design review checklist', 'Long-form content and editorial guidelines for multilingual teams'] : ['产品设计原则', '交互与动效规范', '组件使用与无障碍指南', '用户研究洞察 · 十一月', '设计评审检查清单', '多语言团队的长篇内容编辑规范与写作参考资料'])[i],
@@ -63,14 +76,24 @@ window.monkeyai = {
   ...createBrowserHost(), kind: 'electron', platform: 'darwin',
   knowledgeBases: nativeKnowledge ?? { open: async (_scope, id) => { const url = new URL(location.href); url.searchParams.set('kb', id); location.assign(url) } },
   accountRequest: async (method, input) => {
-    const p = input as ShareTargets & { remove?: boolean; id?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput & Partial<KnowledgeDocumentMove> & KnowledgeDocumentBatch }
+    const p = input as ShareTargets & { remove?: boolean; grants?: KnowledgeGrantInput[]; expectedRevision?: number; id?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput & Partial<KnowledgeDocumentMove> & KnowledgeDocumentBatch }
     await new Promise(resolve => setTimeout(resolve, params.get('scene') === 'loading' ? 60000 : 160))
     if (params.get('scene') === 'error') return { error: { code: -32600, message: 'Invalid request', data: { reason: 'knowledge_unavailable' } } }
     if (params.get('scene') === 'network-error') return { error: { code: -32603, message: 'connection_refused' } }
     let result: unknown
     if (method === '_monkeyai/users/search') result = shareUsers.filter(user => !p.q || [user.name, user.email].join(' ').toLowerCase().includes(p.q.toLowerCase()))
     else if (method === '_monkeyai/groups/search') result = shareGroups.filter(group => !p.q || group.name.toLowerCase().includes(p.q.toLowerCase()))
-    else if (method === '_monkeyai/resources/recipients' || method === '_monkeyai/resources/share') {
+    else if (method === '_monkeyai/kb/permissions/list' || method === '_monkeyai/kb/permissions/update') {
+      const kb = bases.find(kb => kb.id === p.id)!
+      if (method.endsWith('/update')) {
+        if (params.has('fail-permissions') || p.etag !== `"${kb.revision}"`) return { error: { code: -32600, message: 'Invalid request', data: { reason: 'kb_permissions_conflict' } } }
+        grants.set(kb.id, p.grants!.map((grant, i) => ({ ...grant, id: uuid(800 + i), user: shareUsers.find(user => user.id === grant.user_id), group: shareGroups.find(group => group.id === grant.group_id) })))
+        kb.revision++
+        kb.shared_users = shareUsers.filter(user => p.grants!.some(grant => grant.user_id === user.id))
+        kb.shared_groups = shareGroups.filter(group => p.grants!.some(grant => grant.group_id === group.id))
+      }
+      result = { grants: grants.get(kb.id) ?? [], revision: kb.revision, etag: `"${kb.revision}"` }
+    } else if (method === '_monkeyai/resources/recipients' || method === '_monkeyai/resources/share') {
       const kb = bases.find(kb => kb.id === p.id && kb.ownership_type === 'user' && kb.user?.id === userId)
       if (!kb) return { error: { code: -32600, message: 'Resource not owned' } }
       if (method.endsWith('/share')) {
@@ -85,6 +108,9 @@ window.monkeyai = {
     } else if (method.endsWith('/documents/list')) {
       const items = documents.filter(doc => doc.kb_id === p.id && (!p.status || doc.status === p.status) && (!p.q || [doc.title, doc.file_name].join(' ').toLowerCase().includes(p.q.toLowerCase())))
       result = { items: items.slice((p.page - 1) * p.page_size, p.page * p.page_size).map(({ content: _content, ...summary }) => summary), total_count: items.length, page: p.page, page_size: p.page_size }
+    } else if (method.endsWith('/documents/restudy')) {
+      const doc = documents.find(doc => doc.id === p.documentId)!
+      doc.status = 'pending'; result = doc
     } else if (method.endsWith('/documents/move')) {
       const doc = documents.find(doc => doc.id === p.documentId)!
       const prev = documents.find(doc => doc.id === p.input.prev_id), next = documents.find(doc => doc.id === p.input.next_id)
@@ -110,6 +136,7 @@ window.monkeyai = {
     } else if (method.endsWith('/documents/get')) result = documents.find(doc => doc.id === p.documentId)
     else if (method.endsWith('/documents/save')) {
       const previous = documents.find(doc => doc.id === p.documentId)
+      if (previous && params.has('permissions') && (params.has('fail-document') || p.input.expected_revision !== previous.revision)) return { error: { code: -32600, message: 'Invalid request', data: { reason: 'document_revision_conflict' } } }
       const doc: KnowledgeDocument = { ...documents[0], parent_id: null, node_type: 'document', ...previous, ...p.input, id: p.documentId || crypto.randomUUID(), kb_id: p.id!, revision: (previous?.revision ?? 0) + 1, status: p.input.node_type === 'folder' ? 'learned' : 'pending', error_message: null }
       documents = [doc, ...documents.filter(value => value.id !== doc.id)]; result = doc
     } else if (method.endsWith('/documents/delete')) { documents = documents.filter(doc => doc.id !== p.documentId); result = {} }

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
  * [OUTPUT]: 提供资源读写、含知识库的共享和连接器凭证接口；输入校验、公开预览与技能上传由同包独立文件实现。
- * [POS]: 控制面资源客户端，写入前核对所有权并提交调用方的 ETag。
+ * [POS]: 控制面资源客户端；普通资源核对所有权，知识库内容校验独立权限，保留调用方的 ETag。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package controlplane
@@ -73,7 +73,7 @@ func revisionHeader(etag, errorCode string) (http.Header, error) {
 	return headers, nil
 }
 
-// ResourceClient 读写账号资源；写入前都先确认资源属于当前用户。
+// ResourceClient 读写账号资源；普通资源校验创建者，知识库区分内容与整库权限。
 type ResourceClient struct {
 	api    *API
 	userID string

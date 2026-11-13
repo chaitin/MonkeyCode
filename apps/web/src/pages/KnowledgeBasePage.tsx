@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖路由库 ID、当前账号、绑定账号的知识库客户端和完整详情视图。
- * [OUTPUT]: 提供原生窗口的知识库整页，按 ID 读取详情、加载失败重试和窗口标题同步。
+ * [OUTPUT]: 提供原生窗口的知识库整页，按 ID 读取详情、获焦刷新权限、加载失败重试和窗口标题同步。
  * [POS]: 位于工作台壳层之外；不创建会话执行连接，目录和正文占满标题栏下方空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,9 +32,13 @@ function KnowledgeBase({ id, userId, serverUrl }: { id: string; userId: string; 
   const state = useKnowledgeQuery(load)
   const title = state.data?.resource.name ?? t('settings.sections.knowledgeBases')
   useEffect(() => { document.title = title }, [title])
+  useEffect(() => {
+    window.addEventListener('focus', state.refresh)
+    return () => window.removeEventListener('focus', state.refresh)
+  }, [state.refresh])
   return <main className="settings-dialog knowledge-window">
     {host.kind !== 'electron' && <Button className="self-start m-3" variant="ghost" size="sm" onClick={() => { void navigate('/?settings=knowledgeBases') }}>{t('settings.knowledgeBases.back')}</Button>}
-    {state.data ? <KnowledgeBaseDetails client={client} kb={state.data.resource} userId={userId} /> : <div className="knowledge-page knowledge-window-state">
+    {state.data ? <KnowledgeBaseDetails client={client} kb={state.data.resource} userId={userId} onRefresh={state.refresh} accessError={state.error} /> : <div className="knowledge-page knowledge-window-state">
       <h1>{title}</h1>
       {state.loading && <KnowledgeLoading documents />}
       {Boolean(state.error) && <KnowledgeError error={state.error} onRetry={state.refresh} />}

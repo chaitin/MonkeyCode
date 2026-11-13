@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖资源归属、标签与带版本详情契约。
- * [OUTPUT]: 提供知识库、目录节点、文档、分页查询、移动、批量回执和写入类型，以及内置连接器标识。
+ * [OUTPUT]: 提供知识库权限、带版本授权与文档写入契约、目录分页及内置连接器标识。
  * [POS]: 独立账号资源契约；会话按库选择，runtime 收窄服务端 MCP 的访问范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { ResourceOwnership, ResourceTag } from './resources'
+import type { GroupSummary, ResourceOwnership, ResourceTag } from './resources'
+import type { UserSummary } from './models'
 
 export const KNOWLEDGE_BASE_CONNECTOR_ID = 'c7b5d0e2-4a1f-4f3e-9b2a-0d6e8c5f1a73'
 /** 与服务端 kb_search 的单次检索库数上限保持一致。 */
@@ -14,11 +15,38 @@ export const KNOWLEDGE_PAGE_SIZE = 20
 export const KNOWLEDGE_DIRECTORY_PAGE_SIZE = 100
 export const KNOWLEDGE_DOCUMENT_STATUSES = ['pending', 'learning', 'learned', 'failed'] as const
 export type KnowledgeDocumentStatus = typeof KNOWLEDGE_DOCUMENT_STATUSES[number]
+export type KnowledgeAccessLevel = 'read_only' | 'read_write'
+export interface KnowledgePermissions {
+  effective_access_level: KnowledgeAccessLevel | ''
+  can_read: boolean
+  can_write_content: boolean
+  can_manage_permissions: boolean
+  can_manage_knowledge_base: boolean
+  can_delete_knowledge_base: boolean
+}
+export interface KnowledgeGrantInput {
+  user_id?: string
+  group_id?: string
+  all_users?: boolean
+  access_level: KnowledgeAccessLevel
+}
+export interface KnowledgeGrant {
+  id: string
+  user_id?: string | null
+  group_id?: string | null
+  all_users?: boolean
+  access_level: KnowledgeAccessLevel
+  user?: UserSummary | null
+  group?: GroupSummary | null
+}
+export interface KnowledgeGrantsDetail { grants: KnowledgeGrant[]; revision: number; etag: string }
 export interface KnowledgeBase extends ResourceOwnership {
   id: string
   name: string
   description: string
   enabled: boolean
+  /** 缺省表示旧服务端；显式权限始终优先于创建者推断。 */
+  permissions?: KnowledgePermissions
   revision: number
   embedding_configured: boolean
   document_count: number
@@ -48,6 +76,8 @@ export interface KnowledgeDocumentSummary {
   chunk_count: number
   revision: number
   updated_at: string
+  updated_by_user_id?: string | null
+  content_updated_at?: string | null
 }
 export interface KnowledgeDocument extends KnowledgeDocumentSummary { content: string }
 export interface KnowledgeDocumentPage { items: KnowledgeDocumentSummary[]; total_count: number; page: number; page_size: number }
@@ -60,10 +90,11 @@ export interface KnowledgeDocumentInput {
   file_name?: string
   mime_type?: string
   size_bytes?: number
+  expected_revision?: number
 }
 
 /** 服务端单次批量操作上限；文件夹删除包含全部后代。 */
 export const KNOWLEDGE_BATCH_LIMIT = 200
-export interface KnowledgeDocumentMove { parent_id: string | null; prev_id?: string; next_id?: string }
-export interface KnowledgeDocumentBatch { action: 'move' | 'delete'; ids: string[]; parent_id?: string | null }
+export interface KnowledgeDocumentMove { parent_id: string | null; prev_id?: string; next_id?: string; expected_revision?: number }
+export interface KnowledgeDocumentBatch { action: 'move' | 'delete'; ids: string[]; parent_id?: string | null; expected_revisions?: Record<string, number> }
 export interface KnowledgeDocumentBatchResult { succeeded: string[]; failed: { id: string; reason: string }[] }
