@@ -100,7 +100,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `engine-source.mjs`：实现 engine-source 的模块边界；入口 ENGINE_SUBMODULE、pinnedEngineRevision、resolveEngineSource。
 - `engine-source.test.mjs`：验证 engine-source 的行为。
 - `engine.mjs`：把 ohmyagent 从源码编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/。
-- `gen-go-methods.mjs`：维护 TypeScript 方法表与 Go 路由的一致性；Go 方法参数校验表生成器。
+- `gen-go-methods.mjs`：直接读取协议源定义，同步方法 JSON 与 Go 参数表；--check 同时核对两份产物，防止旧 JSON 和旧 Go 表相互验证。
 - `harmony-hap-dep-seed.mjs`：把镜像里的 Electron OHOS 运行时、编译好的随包二进制、web/dist 与 desktop/out 铺进 harmony/，展开生产依赖并应用 harmony/patches 的补丁；打包前核对 libs 清单。
 - `harmony-hap-sign.mjs`：鸿蒙签名；保留单 HAP 模板签名，双 HAP 使用官方 multiApp 组包并签外层；unsigned 双端模式仍生成 .app。
 - `is-main.mjs`：按真实路径判断模块是否作为命令入口执行；各脚本共用，经软链调用也不会静默跳过。
@@ -131,7 +131,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
 - `release.mjs`：一键发版准备：算下一个版本，同时准备桌面及 release-notes/mobile 的手机日志；桌面沿用非空要求，手机允许清空文件表示无变更，但未填写模板不通过。Web 测试与完整 Win7 前端构建通过后才更新统一版本、提交两份日志并打 tag，可选推送。
 - `release.test.mjs`：用临时 origin 仓库验证发版准备流程、Web 检查顺序，以及测试或兼容构建失败时不修改版本、不提交、不打 tag、不推送。
-- `runtime-go.mjs`：用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可；Windows 目标另准备锁定的 WinPTY 资源目录。
+- `runtime-go.mjs`：编译前核对协议源定义与 JSON、Go 产物，过期则拒绝构建；用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可；Windows 目标另准备锁定的 WinPTY 资源目录。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
 - `release-preflight.test.mjs`：验证跨平台发行配置和 runtime 公钥必填、无依赖预检、凭据隔离、鸿蒙提前检查，以及工具链、缓存和 sandbox 开关。
 - `sign-ohos.mjs`：本地补签名：拿已有的未签名 HAP 与 .app 模板，用 signature/{debug,release} 下的材料签名，可选 --install 装到设备；--mode release 用上架 Profile，--mode targeted 用同目录的 Targeted-Release Profile，两者不互相回退；不重跑 stage 与 hvigor。

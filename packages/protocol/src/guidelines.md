@@ -6,6 +6,9 @@
 
 成员清单：
 
+知识库查询支持 all 权限范围；会话通过独立 knowledge_selection 保存 knowledge_base_ids，缺省不启用。
+
+
 - `knowledge-bases.ts`：目录节点包含父节点、类型和同级位置；缺省兼容平铺旧服务端。账号知识库、文档学习状态、分页和写入契约；内置连接器 ID 与文本导入预算由客户端共用。
 
 - `environments.ts`：云电脑账号、分页、幂等变更和状态契约；连接同时要求 machine_id、当前观察代次及就绪标志，名称使用 128 UTF-8 字节上限。

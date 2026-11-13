@@ -1,4 +1,4 @@
-// [INPUT]: 依赖引擎、会话存储、资源与上报依赖。
+// [INPUT]: 依赖引擎、会话存储、知识库范围网关、资源与上报依赖。
 // [OUTPUT]: 组装 Manager，向临时会话注入父元数据存储；维护会话与客户端索引，输入前刷新部署身份与专家展示语言。
 // [POS]: session 的组合层，业务实现按职责分布在同包文件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
@@ -48,6 +49,7 @@ func ModeState(mode string) map[string]any {
 
 // Deps 是管理器的依赖。
 type Deps struct {
+	Knowledge      *knowledge.Gateway
 	Reporting      *reporting.Service
 	Engine         *engine.OhMyAgent
 	Store          *store.Store
@@ -102,6 +104,7 @@ func NewManager(deps Deps) *Manager {
 		Log:            deps.Log,
 	})
 	m.resources = newResources(resourcesDeps{
+		knowledge:  deps.Knowledge,
 		engine:     deps.Engine,
 		library:    deps.Library,
 		local:      deps.Local,

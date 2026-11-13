@@ -353,6 +353,9 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	engineStarted := false
 	// 会话没建成：引擎没碰过工作区时里面只有能力在 creating 阶段写的文件，一起删；引擎写过文件就保留，只删空目录
 	abandon := func(activated string) {
+		if m.deps.Knowledge != nil {
+			m.deps.Knowledge.Forget(preparedID)
+		}
 		cleanup, cancel := creationCleanupContext(ctx)
 		defer cancel()
 		if activated != "" {
@@ -370,7 +373,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			_ = os.Remove(createdWorkspace)
 		}
 	}
-	if capabilities != nil || persistID != nil {
+	if capabilities != nil || persistID != nil || len(prepared.Preferences.KnowledgeBaseIDs) > 0 {
 		id, err := m.deps.Engine.PrepareSession(ctx)
 		if err != nil {
 			abandon("")

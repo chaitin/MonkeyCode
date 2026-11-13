@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器目录、资源偏好（连接器按 connectorServerKey 记）和本地 MCP 配置。
  * [OUTPUT]: 导出 ToolsSection，组合连接器列表，实际命令和地址可复制；服务端连接器未明确选择时默认关闭，启用前引导补齐独立授权凭证。
- * [POS]: 设置页的连接器分区；内置知识库只显示工具与启用开关，不提供编辑、共享、删除或普通连接测试；个人或本地连接器新建成功后显示未筛选的个人目录，凭证与工具交给 ConnectorAccess。
+ * [POS]: 设置页的连接器分区；内置知识库不进入连接器列表，由会话知识库入口独立选择；个人或本地连接器新建成功后显示未筛选的个人目录，凭证与工具交给 ConnectorAccess。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials } from '@/features/settings/connector-context'
@@ -46,7 +46,7 @@ export function ToolsSection() {
   useEffect(() => { if (sharingId && config && !sharing) setSharingId(null) }, [sharingId, config, sharing])
   useEffect(() => { if (tools && config && !config.server.connectors.some(c => c.id === tools.connector.id)) setTools(null) }, [tools, config])
   const entries = useMemo<ResourceLibraryEntry<ToolEntry>[]>(() => [
-    ...(config?.server.connectors ?? []).map(connector => ({
+    ...(config?.server.connectors ?? []).filter(connector => connector.id !== KNOWLEDGE_BASE_CONNECTOR_ID).map(connector => ({
       id: 'server/' + connector.id, name: connector.name, category: resourceCategory(connector, userId),
       search: [resourceSearchText(connector), connector.user?.name, ...(connector.tools ?? []).map(tool => tool.name)].filter(Boolean).join(' '),
       defaultUse: config?.resourcePreferences.enabled['mcp/' + connectorServerKey(connector.id)] ?? false, tags: connector.tags, value: { kind: 'server' as const, connector },
@@ -86,7 +86,6 @@ export function ToolsSection() {
             />
           }
           const connector = value.connector
-          const builtinKnowledge = connector.id === KNOWLEDGE_BASE_CONNECTOR_ID
           return <ResourceRow key={id} icon={McpServerIcon} image={{ kind: 'connector', id: connector.id, path: connector.icon_path }} name={connector.name} description={connector.description} user={connector.user ?? null} onOpen={() => setTools({ connector })}
             badges={<>
               <Badge variant="secondary">{connector.authorization_mode === 'independent' ? t('settings.credentials.count', { count: connector.credentials?.filter(c => c.authorization_status !== 'revoked').length ?? 0 }) : t('settings.tools.authStatus.' + connector.authorization_status, { defaultValue: connector.authorization_status ?? '' })}</Badge>
@@ -98,11 +97,11 @@ export function ToolsSection() {
             ].filter(Boolean).join(' · ')}
             actions={<>
               <ResourceActions name={connector.name}
-                onEdit={!builtinKnowledge && category === 'mine' ? () => setEditing({ id: connector.id }) : undefined}
-                onShare={!builtinKnowledge && connector.ownership_type === 'user' && connector.user?.id === userId ? () => setSharingId(connector.id) : undefined}
-                onDelete={!builtinKnowledge && category === 'mine' ? () => setDeleting(connector) : undefined}>
+                onEdit={category === 'mine' ? () => setEditing({ id: connector.id }) : undefined}
+                onShare={connector.ownership_type === 'user' && connector.user?.id === userId ? () => setSharingId(connector.id) : undefined}
+                onDelete={category === 'mine' ? () => setDeleting(connector) : undefined}>
                 <DropdownMenuItem onClick={() => setTools({ connector })}>{t(connector.authorization_mode === 'independent' ? 'settings.credentials.manage' : 'settings.tools.availableTools')}</DropdownMenuItem>
-                {!builtinKnowledge && connector.authorization_mode === 'none' && <DropdownMenuItem onClick={() => void testServer(connector)}>{t('settings.tools.test')}</DropdownMenuItem>}
+                {connector.authorization_mode === 'none' && <DropdownMenuItem onClick={() => void testServer(connector)}>{t('settings.tools.test')}</DropdownMenuItem>}
               </ResourceActions>
               <ResourceToggle id={'mcp/' + connectorServerKey(connector.id)} name={connector.name} defaultEnabled={false} size="default" beforeEnable={() => {
                 if (connector.authorization_mode !== 'independent' || availableCredentials(connector).length) return true

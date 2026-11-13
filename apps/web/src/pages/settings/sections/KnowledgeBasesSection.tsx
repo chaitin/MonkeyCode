@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、知识库客户端、分类标签及知识库资料卡片。
- * [OUTPUT]: 提供知识库分类、服务端搜索分页、个人库编辑与文档入口；点击卡片交给宿主另开原生窗口，列表保持挂载，重新聚焦时刷新。
+ * [OUTPUT]: 提供知识库分类、搜索分页和个人库编辑；服务端未开放时收起操作并显示空态，卡片交给宿主打开原生窗口。
  * [POS]: 设置中的账号资源分区；切换账号重建视图，执行设备离线不影响查询。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,6 +40,7 @@ function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: stri
   const query = useDeferredValue(q)
   const load = useCallback(() => client.list({ owner, q: query, page, page_size: KNOWLEDGE_PAGE_SIZE }), [client, owner, query, page])
   const state = useKnowledgeQuery(load, learning)
+  const unavailable = errorMessage(state.error) === 'knowledge_unavailable'
   const [editing, setEditing] = useState<{ id?: string; remove?: boolean } | null>(null)
   useEffect(() => {
     window.addEventListener('focus', state.refresh)
@@ -54,16 +55,16 @@ function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: stri
   }
   return <div className="knowledge-page">
     <header className="knowledge-header">
-      <div><h2 className="settings-section-title">{t('settings.sections.knowledgeBases')}</h2><p>{t('settings.knowledgeBases.hint')}</p></div>
-      <div className="knowledge-header-actions"><KnowledgeRefresh loading={state.loading} onRefresh={state.refresh} /><ResourceCreateButton disabled={!state.data || Boolean(state.error)} label={t('settings.knowledgeBases.create')} onClick={() => setEditing({})} /></div>
+      <div><h2 className="settings-section-title">{t('settings.sections.knowledgeBases')}</h2>{!unavailable && <p>{t('settings.knowledgeBases.hint')}</p>}</div>
+      {!unavailable && <div className="knowledge-header-actions"><KnowledgeRefresh loading={state.loading} onRefresh={state.refresh} /><ResourceCreateButton disabled={!state.data || Boolean(state.error)} label={t('settings.knowledgeBases.create')} onClick={() => setEditing({})} /></div>}
     </header>
-    <div className="knowledge-toolbar">
+    {!unavailable && <div className="knowledge-toolbar">
       <Tabs value={owner} onValueChange={value => { setOwner(value as ResourceCategory); setQ(''); setPage(1) }}><TabsList variant="line" aria-label={t('settings.resources.categoriesLabel')}>{RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category}>{t('settings.resources.categories.' + category)}</TabsTrigger>)}</TabsList></Tabs>
       <KnowledgeSearch label={t('settings.knowledgeBases.search')} value={q} onChange={value => { setQ(value); setPage(1) }} />
-    </div>
+    </div>}
     {state.loading && !state.data && <KnowledgeLoading />}
     {Boolean(state.error) && <KnowledgeError error={state.error} onRetry={state.refresh} />}
-    {state.data && <>
+    {!unavailable && state.data && <>
       {state.data.knowledge_bases.length ? <ul className="knowledge-grid" aria-label={t('settings.sections.knowledgeBases')}>
         {state.data.knowledge_bases.map(kb => {
           const writable = kb.ownership_type === 'user' && kb.user?.id === userId && !state.error

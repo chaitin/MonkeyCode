@@ -4,6 +4,10 @@
 
 成员清单：
 
+`/knowledge/mcp` 复用 Host/Origin 校验，由知识库网关验证独立会话凭据；宿主总 token 不授予知识库访问。
+
+- `knowledge_test.go`：真实 HTTP 验证知识库路由、Host/Origin 与凭据隔离，撤销一段会话不影响其他会话。
+
 - `preview_trace_test.go`：验证截图转发阶段、上游状态、客户端关联与正文/凭据隔离。
 - `server.go`：截图能力转发记录请求接收、连接、请求写入、响应开始及返回；只接受固定格式诊断客户端标识；回环 HTTP 与 Host/Origin/token 检查；按路径升级 ACP 或终端，退出取消所有连接。
 - `features.go`：绑定 endpoint 功能快照与终端子协议，功能协商独立于访问权限。

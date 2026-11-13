@@ -1,6 +1,6 @@
 // [INPUT]: 依赖引擎接口、资源快照和管理器状态锁。
 // [OUTPUT]: 恢复时重传最新摘要生成偏好；激活会话、按客户端展示语言和模型工具名上限合并热更新；专家切换期间暂停资源下发，资源引用保存失败时不下发，退出或关闭时回收资源任务。 恢复会话时同步真实目标快照并要求确认继续。
-// [POS]: 资源到引擎的生命周期边界，选择存储由 resource_selection 承担。
+// [POS]: 资源到引擎的生命周期边界；关闭时撤销知识库会话凭据，选择存储由 resource_selection 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -501,6 +501,9 @@ func (r *Resources) onEngineExit(s *LiveSession) {
 }
 
 func (r *Resources) onClosing(s *LiveSession) {
+	if r.deps.knowledge != nil {
+		r.deps.knowledge.Forget(s.stored.ID)
+	}
 	r.mu.Lock()
 	delete(r.applied, s)
 	delete(r.resolvedFor, s)

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Library 的编目、会话选择、已解析连接器、引擎协议和 serverhttp 已验证的产品 CA 源。
  * [OUTPUT]: 生成 resource_config；按模型工具名上限过滤工具，保留连接器展示名称和用途、本机 TLS 开关，对产品 CA 源下发 insecure。
- * [POS]: Library 到引擎的配置边界；合并本机与服务端 MCP，落实专家必需依赖和工具范围，不发起资源解析或改写偏好。
+ * [POS]: Library 到引擎的配置边界；合并本机与服务端 MCP，按库 ID 启用知识库，落实专家必需依赖和工具范围，不发起资源解析或改写偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -247,6 +247,9 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 		}
 		server.NameBlocked = nameBlocked
 		enabled = !policyDisabled && !nameBlocked && enabled
+		if server.Connector != nil && server.Connector.ID == store.KnowledgeBaseConnectorID {
+			enabled = !policyDisabled && !nameBlocked && len(prefs.KnowledgeBaseIDs) > 0
+		}
 		server.Enabled = &enabled
 		states := map[string]bool{}
 		if defaultEnabled {

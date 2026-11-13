@@ -6,8 +6,10 @@
 
 成员清单：
 
+知识库 MCP 使用独立会话范围凭据；App 注入账号详情查询，本机 HTTP 绑定后开放，远程控制端由目标 runtime 执行相同范围检查。
+
 - `knowledge.go`：知识库账号 RPC；先核对服务器与用户，远程执行通道拒绝访问，目录 404 显示未提供能力。
-- `knowledge_test.go`：真实 ACP 验证跨账号零请求、旧服务端错误与远程方法门禁。
+- `knowledge_test.go`：真实 ACP 验证 owner=all 返回可访问库，非法归属与跨账号零请求、旧服务端错误及远程方法门禁。
 
 - `pairing.go`：注册仅本机能力连接可调用的配对方法；远程工作台拒绝访问。
 - `pairing_test.go`：验证配对方法的连接权限与配对码校验，非法请求不发送到控制面。
@@ -73,7 +75,7 @@
 - `queue_operations_test.go`：实际 ACP 和引擎输入计数验证出队后去重、断线、确认丢失及远程路径拒绝。
 - `operations_test.go`：真实签名租约下验证操作能力与查询权限；旧身份不会取得新操作能力。
 - `operation_creation_test.go`：操作测试共用的 App 装配，可注入真实引擎与本地模型目录；复用 App 启动入口，避免每次输入重启引擎；默认替身支持预分配 ID 与本机直接创建，验证创建断线与去重，退出走真实 App 收尾。
-- `methods_table.go`：生成全部客户端方法的参数校验，含终端四项方法；先导出协议 JSON，再运行 Go 生成器。
+- `methods_table.go`：生成全部客户端方法的参数校验，含知识库 all 归属和终端四项方法；gen-go-methods.mjs 从协议源定义同步 JSON 与 Go 表。
 - `params.go`：校验 ACP 参数类型，保留字段是否提供的区别。
 - `resources.go`：资源写入及热更新；标签与头像查询经协商数据通道读取，技能拒绝保留原因码和有界摘要，响应正文不透传。
 - `resources_errors_test.go`：验证技能拒绝原因经 RPC 保真，本机校验错误沿用原有错误边界。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与知识库整页、原生窗口入口、全局 Provider 和隔离账号内存资料。
- * [OUTPUT]: 提供中英文、嵌套目录、明暗主题、空态与失败场景的可操作预览。
+ * [OUTPUT]: 提供中英文、嵌套目录、明暗主题、空态、功能缺失与网络失败的可操作预览。
  * [POS]: 知识库浏览器夹具；新增、编辑、删除仅修改内存，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -62,6 +62,7 @@ window.monkeyai = {
     const p = input as { id?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput }
     await new Promise(resolve => setTimeout(resolve, params.get('scene') === 'loading' ? 60000 : 160))
     if (params.get('scene') === 'error') return { error: { code: -32600, message: 'Invalid request', data: { reason: 'knowledge_unavailable' } } }
+    if (params.get('scene') === 'network-error') return { error: { code: -32603, message: 'connection_refused' } }
     let result: unknown
     if (method.endsWith('/documents/list')) {
       const items = documents.filter(doc => doc.kb_id === p.id && (!p.status || doc.status === p.status) && (!p.q || [doc.title, doc.file_name].join(' ').toLowerCase().includes(p.q.toLowerCase())))
@@ -73,7 +74,7 @@ window.monkeyai = {
       documents = [doc, ...documents.filter(value => value.id !== doc.id)]; result = doc
     } else if (method.endsWith('/documents/delete')) { documents = documents.filter(doc => doc.id !== p.documentId); result = {} }
     else if (method.endsWith('/list')) {
-      const items = bases.filter(kb => (p.owner === 'team' ? kb.ownership_type === 'system' : p.owner === 'mine' ? kb.user?.id === userId : kb.ownership_type === 'user' && kb.user?.id !== userId) && (!p.q || [kb.name, kb.description].join(' ').toLowerCase().includes(p.q.toLowerCase())))
+      const items = bases.filter(kb => (p.owner === 'all' || (p.owner === 'team' ? kb.ownership_type === 'system' : p.owner === 'mine' ? kb.user?.id === userId : kb.ownership_type === 'user' && kb.user?.id !== userId)) && (!p.q || [kb.name, kb.description].join(' ').toLowerCase().includes(p.q.toLowerCase())))
       result = { knowledge_bases: items.slice((p.page - 1) * p.page_size, p.page * p.page_size), total_count: items.length, page: p.page, page_size: p.page_size, version: 'preview' }
     } else if (method.endsWith('/get')) { const resource = bases.find(kb => kb.id === p.id)!; result = { resource, etag: `"${resource.revision}"` } }
     else if (method.endsWith('/save')) {
@@ -98,4 +99,5 @@ usePrefs.setState({ theme: theme as Theme })
 const { OhosTitlebar } = await import('../src/app/ohos-titlebar')
 const { applyWindowChrome } = await import('../src/app/window-chrome')
 applyWindowChrome(window.monkeyai)
-createRoot(document.getElementById('root')!).render(<MemoryRouter initialEntries={[knowledgeId ? `/knowledge-bases/${knowledgeId}` : '/?settings=knowledgeBases']}><OhosTitlebar /><Providers><Routes><Route path="/" element={<SettingsDialog />} /><Route path="/knowledge-bases/:id" element={<KnowledgeBasePage />} /></Routes></Providers></MemoryRouter>)
+const SelectionPreview = params.get('mode') === 'selection' ? (await import('./knowledge-selection-preview')).KnowledgeSelectionPreview : null
+createRoot(document.getElementById('root')!).render(<MemoryRouter initialEntries={[knowledgeId ? `/knowledge-bases/${knowledgeId}` : '/?settings=knowledgeBases']}><OhosTitlebar /><Providers>{SelectionPreview ? <SelectionPreview /> : <Routes><Route path="/" element={<SettingsDialog />} /><Route path="/knowledge-bases/:id" element={<KnowledgeBasePage />} /></Routes>}</Providers></MemoryRouter>)

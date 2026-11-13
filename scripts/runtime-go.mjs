@@ -1,5 +1,5 @@
-// [INPUT]: 依赖 Go runtime 源码、Desktop 版本和固定工具链配置。
-// [OUTPUT]: 按目标、构建标签与输出目录编译 runtime，写入许可；Windows 同时准备锁定的 WinPTY 资源。
+// [INPUT]: 依赖 Go runtime 源码、协议生成校验、Desktop 版本和固定工具链配置。
+// [OUTPUT]: 拒绝过期协议产物，按目标、构建标签与输出目录编译 runtime，写入许可；Windows 同时准备锁定的 WinPTY 资源。
 // [POS]: 开发与打包共用的 runtime 构建脚本；二进制写入 Desktop 平台资源目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // 把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/，
@@ -32,6 +32,7 @@ export async function buildRuntime(project, { os, arch, output, tags = [], envir
   const GOOS = { mac: 'darwin', win: 'windows', linux: 'linux', ohos: 'linux' }[os]
   const GOARCH = { x64: 'amd64', arm64: 'arm64' }[arch]
   if (!GOOS || !GOARCH) throw new Error(`unsupported target ${os}-${arch}`)
+  execFileSync(process.execPath, [join(project, 'scripts/gen-go-methods.mjs'), '--check'], { cwd: project, env: environment, stdio: 'inherit' })
   const out = output ?? runtimeBinaryPath(project, { os, arch })
   mkdirSync(dirname(out), { recursive: true })
   const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))

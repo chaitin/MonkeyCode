@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话资源偏好、目录核验和异步技能准备任务。
-// [OUTPUT]: 保存选择、调度技能准备并移除已失效技能；专家切换未决时拒绝交叉写入，明确切换的凭证记成新会话默认。
+// [OUTPUT]: 校验知识库权限并撤销旧范围；保存选择、调度技能准备并移除已失效技能；专家切换未决时拒绝交叉写入，明确切换的凭证记成新会话默认。
 // [POS]: 用户选择与目录变化的写入边界，持久补丁统一递增配置版本。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -17,6 +17,20 @@ import (
 
 // change：会话内改资源选择，保存选择、热更新、返回最新状态。调用时不持锁。
 func (r *Resources) change(ctx context.Context, s *LiveSession, change store.PreferenceChange, expectedRevision *uint64) (map[string]any, error) {
+	if change.Kind == "knowledge_selection" && len(change.IDs) > 0 {
+		if r.deps.knowledge == nil {
+			return nil, errors.New("当前运行时不支持会话知识库选择")
+		}
+		if err := r.deps.knowledge.Validate(ctx, change.IDs); err != nil {
+			return nil, err
+		}
+		if r.deps.resources != nil && !r.deps.resources.Ready("connectors") {
+			r.deps.resources.Refresh(ctx, "connectors")
+		}
+		if err := r.library().validateKnowledgeService(); err != nil {
+			return nil, err
+		}
+	}
 	skillChange := change.Kind == "skill_selection" || (change.Kind == "resource" && strings.HasPrefix(change.ID, "skill/"))
 	if skillChange && r.deps.resources != nil && !r.deps.resources.Ready("skills") {
 		r.deps.resources.Refresh(ctx, "skills")
@@ -52,6 +66,9 @@ func (r *Resources) change(ctx context.Context, s *LiveSession, change store.Pre
 		return nil, err
 	}
 	s.connectorError = ""
+	if change.Kind == "knowledge_selection" && r.deps.knowledge != nil {
+		r.deps.knowledge.Forget(s.stored.ID)
+	}
 	if skillChange {
 		r.mu.Lock()
 		if task := r.skillTasks[s.stored.ID]; task != nil {

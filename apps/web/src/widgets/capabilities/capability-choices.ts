@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖设置目录、资源偏好、会话快照、内置服务标识和连接器凭证解析规则。
- * [OUTPUT]: 导出能力选择投影、草稿偏好合并与技能命令推导函数；普通规则默认关闭，保留显式选择与专家引用；按注册来源标记内置连接器，供视图本地化。
- * [POS]: composer 的纯数据层；新建会话不预列内置连接器；服务端连接器默认关闭，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
+ * [OUTPUT]: 导出能力选择投影、独立知识库草稿偏好与技能命令推导函数；普通规则默认关闭，保留显式选择与专家引用；按注册来源标记内置连接器，供视图本地化。
+ * [POS]: composer 的纯数据层；新建会话不预列内置连接器；服务端连接器默认关闭，知识库从连接器投影移除，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials, selectedCredential } from '@/features/settings/connector-context'
 import type { ConversationRule, ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
-import { connectorServerKey, DESIGN_CANVAS_MCP_NAME, DESIGN_MEDIA_MCP_NAME, isInfrastructureTool } from '@monkeyai/protocol'
+import { connectorServerKey, DESIGN_CANVAS_MCP_NAME, DESIGN_MEDIA_MCP_NAME, KNOWLEDGE_BASE_CONNECTOR_ID, isInfrastructureTool } from '@monkeyai/protocol'
 import type { ConfigView } from '@/features/settings/store'
 import { inheritLocalization, resourceBaseName, resourceSearchText } from '@/features/settings/localized'
 import { validSkillCommand } from '@/features/sessions/skill-commands'
@@ -20,7 +20,7 @@ export interface CapabilityChoice extends ResourceOwnership {
   /** 面板内的分组：规则按团队/个人分段，与「能不能关」无关 */
   group?: 'team' | 'personal'
   issue?: string
-  change?: Exclude<ResourcePreferenceChange, { kind: 'connector_credential' | 'skill_selection' }>
+  change?: Exclude<ResourcePreferenceChange, { kind: 'connector_credential' | 'skill_selection' | 'knowledge_selection' }>
   /** 搜索文本：服务端资源带上所有语言的名称和描述，缺省用名称加描述 */
   search?: string
   /** 技能的命令名：服务端解析 SKILL.md 得到的原始 name，不翻译；技能面板显示成「显示名 /命令名」，`/` 菜单显示成「/命令名 显示名」 */
@@ -59,6 +59,7 @@ const ruleDefault = (rule: ConversationRule, expert?: ExpertSummary): boolean =>
 /** Draft choices remain local until session/new; explicit selection may prepare a package without changing defaults. */
 export function draftPreferences(config: ConfigView, changes: ResourcePreferenceChange[], expert?: ExpertSummary): ResourcePreferences {
   let prefs = structuredClone(config.resourcePreferences)
+  delete prefs.knowledge_base_ids
   for (const rule of config.resourceRules ?? []) if (!rule.required) prefs.enabled[rule.id] ??= ruleDefault(rule, expert)
   for (const server of config.mcp) {
     prefs.enabled['mcp/' + server.name] ??= server.enabled !== false
@@ -67,6 +68,7 @@ export function draftPreferences(config: ConfigView, changes: ResourcePreference
   for (const server of config.server.connectors) prefs.enabled['mcp/' + connectorServerKey(server.id)] ??= false
   for (const c of expert?.connectors ?? []) if (c.required) { const server = config.server.connectors.find(s => s.id === c.connector_id); if (server) prefs.enabled['mcp/' + connectorServerKey(server.id)] = true }
   for (const change of changes) {
+    if (change.kind === 'knowledge_selection') prefs.knowledge_base_ids = [...change.ids]
     if (change.kind === 'skill_selection') { for (const id of Object.keys(prefs.enabled)) if (id.startsWith('skill/')) delete prefs.enabled[id]; for (const id of change.ids) prefs.enabled[id] = true }
     if (change.kind === 'connector_credential') {
       const server = config.server.connectors.find(c => c.id === change.connectorId)
@@ -93,7 +95,7 @@ export function ruleChoices(config: ConfigView, prefs: ResourcePreferences, expe
 }
 
 export function replaceDraftChange(changes: ResourcePreferenceChange[], change: ResourcePreferenceChange): ResourcePreferenceChange[] {
-  const key = (c: ResourcePreferenceChange) => c.kind === 'skill_selection' ? ['skill_selection'] : c.kind === 'connector_credential' ? ['connector_credential', c.connectorId] : c.kind === 'resource' ? ['resource', c.id] : c.kind === 'mcp_tool' ? ['mcp_tool', c.server, c.name] : ['builtin_tool', c.name]
+  const key = (c: ResourcePreferenceChange) => c.kind === 'skill_selection' || c.kind === 'knowledge_selection' ? [c.kind] : c.kind === 'connector_credential' ? ['connector_credential', c.connectorId] : c.kind === 'resource' ? ['resource', c.id] : c.kind === 'mcp_tool' ? ['mcp_tool', c.server, c.name] : ['builtin_tool', c.name]
   return [...changes.filter(c => JSON.stringify(key(c)) !== JSON.stringify(key(change))), change]
 }
 
@@ -154,6 +156,7 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
     if (item.kind === 'mcp_server') keys.add(keyOf(item.name))
     if (item.parent_id?.startsWith('mcp-server/')) keys.add(keyOf(decodeName(item.parent_id.slice('mcp-server/'.length))))
   }
+  keys.delete(connectorServerKey(KNOWLEDGE_BASE_CONNECTOR_ID))
   const connections = [...keys].map(key => {
     const catalog = config.server.connectors.find(c => connectorServerKey(c.id) === key)
     const resolvedOnly = catalog ? undefined : state?.connectors?.find(c => connectorServerKey(c.id) === key)

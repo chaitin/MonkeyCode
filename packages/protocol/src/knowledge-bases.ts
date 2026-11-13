@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖资源归属、标签与带版本详情契约。
  * [OUTPUT]: 提供知识库、目录节点、文档、分页查询和写入类型，以及内置连接器标识。
- * [POS]: 账号知识库契约；文档学习在服务端执行，会话沿用连接器 MCP。
+ * [POS]: 独立账号资源契约；会话按库选择，runtime 收窄服务端 MCP 的访问范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ResourceOwnership, ResourceTag } from './resources'
 
 export const KNOWLEDGE_BASE_CONNECTOR_ID = 'c7b5d0e2-4a1f-4f3e-9b2a-0d6e8c5f1a73'
+/** 与服务端 kb_search 的单次检索库数上限保持一致。 */
+export const KNOWLEDGE_SELECTION_LIMIT = 50
 export const KNOWLEDGE_DOCUMENT_MAX_BYTES = 1024 * 1024
 export const KNOWLEDGE_PAGE_SIZE = 20
 export const KNOWLEDGE_DIRECTORY_PAGE_SIZE = 100
@@ -27,7 +29,7 @@ export interface KnowledgeBase extends ResourceOwnership {
 export interface KnowledgeBaseInput { name: string; description: string }
 export interface KnowledgeBaseDetail { resource: KnowledgeBase; etag: string }
 export interface KnowledgePageQuery { page: number; page_size: number; q?: string }
-export interface KnowledgeBaseQuery extends KnowledgePageQuery { owner: 'team' | 'mine' | 'shared'; tag_ids?: string[] }
+export interface KnowledgeBaseQuery extends KnowledgePageQuery { owner: 'all' | 'team' | 'mine' | 'shared'; tag_ids?: string[] }
 export interface KnowledgeDocumentQuery extends KnowledgePageQuery { id: string; status?: KnowledgeDocumentStatus }
 export interface KnowledgeBasePage { knowledge_bases: KnowledgeBase[]; total_count: number; page: number; page_size: number; version: string }
 export interface KnowledgeDocumentSummary {

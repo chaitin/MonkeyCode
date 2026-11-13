@@ -448,7 +448,7 @@ func TestResourcesEngineProcess(t *testing.T) {
 		return
 	}
 	encoder := json.NewEncoder(os.Stdout)
-	_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "system/ready", "params": map[string]any{"capabilities": []string{"sessionResources", "session/switchExpert", "session/expert/status"}}})
+	_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "system/ready", "params": map[string]any{"capabilities": []string{"sessionResources", "session/switchExpert", "session/expert/status", "session/generate_id"}}})
 	decoder := json.NewDecoder(os.Stdin)
 	states := map[string]map[string]any{}
 	statusCalls := 0
@@ -483,6 +483,9 @@ func TestResourcesEngineProcess(t *testing.T) {
 			}
 		}
 		result := map[string]any{}
+		if request.Method == "session/generate_id" {
+			result["session_id"] = "55555555-5555-4555-8555-555555555555"
+		}
 		if request.Method == "session/create" {
 			if path := os.Getenv("MONKEYAI_TEST_SUMMARY_LOG"); path != "" {
 				file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)

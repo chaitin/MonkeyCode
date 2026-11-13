@@ -64,7 +64,7 @@ func knowledgeQuery(p map[string]any, documents bool) (string, error) {
 		}
 	} else {
 		owner, _ := p["owner"].(string)
-		if !slices.Contains([]string{"team", "mine", "shared"}, owner) {
+		if !slices.Contains([]string{"all", "team", "mine", "shared"}, owner) {
 			return "", ErrKnowledgeInput
 		}
 		query.Set("owner", owner)

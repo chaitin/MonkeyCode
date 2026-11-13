@@ -9,6 +9,8 @@
 
 子模块：
 
+- [internal/knowledge/guidelines.md](internal/knowledge/guidelines.md)：会话知识库范围校验与服务端 MCP 转发。
+
 - [cmd/monkeyai-runtime/guidelines.md](cmd/monkeyai-runtime/guidelines.md)
 - [cmd/relay-fixture/guidelines.md](cmd/relay-fixture/guidelines.md)
 - [internal/app/guidelines.md](internal/app/guidelines.md)

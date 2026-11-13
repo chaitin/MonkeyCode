@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -140,7 +141,8 @@ func runRuntime(ctx context.Context, opts app.Options, token, origin string, rea
 	}
 	files := httpserver.NewWorkspaceFiles(a.WorkspaceCwd)
 	server, err = httpserver.Start(httpserver.Options{
-		Origins: origins, Token: token, Log: func(line string) { logf("%s", line) },
+		Knowledge: http.HandlerFunc(a.KnowledgeHTTP),
+		Origins:   origins, Token: token, Log: func(line string) { logf("%s", line) },
 		ACP: func(ws *websocket.Conn, page bool) {
 			logf("acp connection opened (websocket)")
 			conn := a.Connect(ctx, &httpserver.WebSocketTransport{Conn: ws}, page)

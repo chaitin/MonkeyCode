@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享输入、按钮、图标、错误文案和知识库分页大小。
- * [OUTPUT]: 提供搜索、刷新、卡片或目录行骨架、空态、分页和读取错误提示。
- * [POS]: 库与文档共用的无状态视图；读取失败、空目录和无搜索结果分别展示。
+ * [OUTPUT]: 提供搜索、刷新、骨架、空态、分页和可重试的读取错误提示。
+ * [POS]: 库与文档共用的无状态视图；功能缺失使用中性空态，读取失败不显示原始错误码。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useTranslation } from 'react-i18next'
@@ -45,9 +45,9 @@ export function KnowledgeLoading({ documents = false }: { documents?: boolean })
       </div>)}
   </div>
 }
-export function KnowledgeEmpty({ title, hint, filtered, onClear }: { title: string; hint: string; filtered?: boolean; onClear?: () => void }) {
+export function KnowledgeEmpty({ title, hint, filtered, onClear, className = '' }: { title: string; hint: string; filtered?: boolean; onClear?: () => void; className?: string }) {
   const { t } = useTranslation()
-  return <div className="knowledge-empty" role="status">
+  return <div className={`knowledge-empty ${className}`} role="status">
     <span className="knowledge-empty-icon"><HugeiconsIcon icon={filtered ? Search01Icon : LibraryIcon} size={26} strokeWidth={1.5} aria-hidden="true" /></span>
     <h3>{title}</h3><p>{hint}</p>
     {onClear && <Button size="sm" variant="outline" onClick={onClear}>{t('settings.knowledgeBases.clearFilters')}</Button>}
@@ -56,7 +56,12 @@ export function KnowledgeEmpty({ title, hint, filtered, onClear }: { title: stri
 export function KnowledgeError({ error, onRetry }: { error: unknown; onRetry(): void }) {
   const { t } = useTranslation()
   const message = errorMessage(error)
-  return <div role="alert" className="knowledge-error"><HugeiconsIcon icon={AlertCircleIcon} size={20} aria-hidden="true" /><p>{message.includes('knowledge_unavailable') ? t('settings.knowledgeBases.unavailable') : message}</p><Button size="sm" variant="outline" onClick={onRetry}>{t('settings.resources.reload')}</Button></div>
+  if (message === 'knowledge_unavailable') return <KnowledgeEmpty className="knowledge-unavailable" title={t('settings.knowledgeBases.unavailableTitle')} hint={t('settings.knowledgeBases.unavailableHint')} />
+  return <div role="alert" className="knowledge-error">
+    <HugeiconsIcon icon={AlertCircleIcon} size={20} aria-hidden="true" />
+    <div className="knowledge-error-copy"><p>{t('settings.knowledgeBases.loadError')}</p><p>{t('settings.knowledgeBases.loadErrorHint')}</p></div>
+    <Button size="sm" variant="outline" onClick={onRetry}>{t('settings.resources.reload')}</Button>
+  </div>
 }
 export function KnowledgePagination({ page, total, onPage }: { page: number; total: number; onPage(page: number): void }) {
   const { t } = useTranslation()

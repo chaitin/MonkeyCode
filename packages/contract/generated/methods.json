@@ -33,6 +33,7 @@
           },
           "owner": {
             "enum": [
+              "all",
               "team",
               "mine",
               "shared"

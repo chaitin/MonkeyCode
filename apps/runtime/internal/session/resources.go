@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，采用凭证记为新会话默认绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；下发知识库配置前绑定会话范围；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，采用凭证记为新会话默认绑定。
  * [POS]: 资源协调器的组合边界；共用目录重试规则覆盖删除、凭证失效和不支持绑定的授权方式变更；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
@@ -61,6 +62,7 @@ type Configuration struct {
 
 // resourcesDeps 是协调器从管理器拿的依赖。
 type resourcesDeps struct {
+	knowledge   *knowledge.Gateway
 	engine      *engine.OhMyAgent
 	library     *Library
 	local       *store.LocalConfig
@@ -175,6 +177,22 @@ func (r *Resources) library() *Library { return r.deps.library }
 
 // decorate 按会话把部署身份与在线能力装进配置；普通与单轮会话共用。
 func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.ResourcePreferences, scope CapabilityScope, expert *CompiledExpert, language string) *engine.ResourceConfig {
+	servers := config.MCPConfig.Servers[:0]
+	knowledgeEnabled := false
+	for _, server := range config.MCPConfig.Servers {
+		if server.Connector != nil && server.Connector.ID == store.KnowledgeBaseConnectorID {
+			if len(preferences.KnowledgeBaseIDs) == 0 || r.deps.knowledge == nil {
+				continue
+			}
+			server = r.deps.knowledge.Bind(scope.ID, server, preferences.KnowledgeBaseIDs)
+			knowledgeEnabled = true
+		}
+		servers = append(servers, server)
+	}
+	config.MCPConfig.Servers = servers
+	if !knowledgeEnabled && r.deps.knowledge != nil {
+		r.deps.knowledge.Forget(scope.ID)
+	}
 	config.Identity = r.identity()
 	config.ResponseLanguage = language
 	config.ExpertDisplay = expertDisplay(expert, language)

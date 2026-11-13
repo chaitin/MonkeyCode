@@ -27,7 +27,7 @@ import { PickerSearchInput } from '@/shared/ui/PickerSearchInput'
 import { describeTool } from '@/entities/tool-call/presentation'
 import type { CapabilityChoice, ToolConnection } from './capability-choices'
 
-export type CapabilitySection = 'rules' | 'skills' | 'tools' | 'experts'
+export type CapabilitySection = 'rules' | 'skills' | 'tools' | 'experts' | 'knowledgeBases'
 interface PanelProps {
   disabled?: boolean
   draft?: boolean

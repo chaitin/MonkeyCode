@@ -1,11 +1,13 @@
 /**
  * [INPUT]: 依赖知识库的权限、文本导入和异步学习契约。
- * [OUTPUT]: 提供知识库设置、学习进度、空态和文档编辑的中英文文案。
+ * [OUTPUT]: 提供知识库设置、学习进度、功能缺失、加载失败和文档编辑的中英文文案。
  * [POS]: 设置词表的知识库分区；不把入队成功表述为学习完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const knowledgeBasesZh = {
-  hint: '集中保存参考资料。启用“知识库”连接器后，助理可检索你有权访问的已学习文档。',
+  hint: '集中保存参考资料。开始会话时选择一个或多个知识库，助理即可检索其中的已学习文档。',
+  selectionHint: '选择本次会话可使用的知识库，支持多选。', selectedCount: '本次会话已选择 {{count}} 个知识库',
+  clearSelection: '清空选择', manage: '管理知识库', selectionLimit: '每次会话最多选择 {{count}} 个知识库。',
   create: '新建知识库', edit: '编辑知识库', search: '搜索知识库', description: '描述',
   documents: '文档', createDocument: '新建文档', editDocument: '编辑文档', searchDocuments: '搜索标题或文件名',
   back: '返回知识库', windowUnavailable: '请更新并重启桌面端，以使用知识库独立窗口。', directory: '目录', allMaterials: '全部资料', location: '当前位置',
@@ -26,11 +28,15 @@ export const knowledgeBasesZh = {
   empty: '暂无知识库', emptyDocuments: '暂无文档',
   previous: '上一页', next: '下一页', page: '第 {{page}} 页 · 共 {{total}} 条',
   unavailable: '当前服务器尚未提供知识库，请更新服务器后重试。',
+  unavailableTitle: '知识库暂未开放', unavailableHint: '当前服务器尚未提供此功能。\n请联系管理员升级后使用。',
+  loadError: '知识库加载失败', loadErrorHint: '暂时无法获取知识库列表，请稍后重试。',
   writeHint: '文档保存后将自动学习，完成后可供助理检索。',
   documentEditHint: '保存将替换当前正文并重新学习。多人或助理同时编辑时，请先核对最新正文。',
 }
 export const knowledgeBasesEn: Record<keyof typeof knowledgeBasesZh, string> = {
-  hint: 'Keep reference material together. Enable the Knowledge Base connector so the assistant can search learned documents you can access.',
+  hint: 'Keep reference material together. Select one or more knowledge bases when starting a conversation to search their learned documents.',
+  selectionHint: 'Choose the knowledge bases for this conversation. You can select more than one.', selectedCount: '{{count}} knowledge bases selected for this conversation',
+  clearSelection: 'Clear selection', manage: 'Manage knowledge bases', selectionLimit: 'Select up to {{count}} knowledge bases per conversation.',
   create: 'New knowledge base', edit: 'Edit knowledge base', search: 'Search knowledge bases', description: 'Description',
   documents: 'Documents', createDocument: 'New document', editDocument: 'Edit document', searchDocuments: 'Search title or file name',
   back: 'Back to knowledge bases', windowUnavailable: 'Update and restart the desktop app to open knowledge bases in a separate window.', directory: 'Contents', allMaterials: 'All materials', location: 'Current location',
@@ -51,6 +57,8 @@ export const knowledgeBasesEn: Record<keyof typeof knowledgeBasesZh, string> = {
   empty: 'No knowledge bases', emptyDocuments: 'No documents',
   previous: 'Previous', next: 'Next', page: 'Page {{page}} · {{total}} items',
   unavailable: 'This server does not provide knowledge bases yet. Update the server and try again.',
+  unavailableTitle: 'Knowledge bases are not available yet', unavailableHint: 'This server does not support knowledge bases yet. Ask your administrator to update it.',
+  loadError: 'Could not load knowledge bases', loadErrorHint: 'The knowledge base list is temporarily unavailable. Please try again.',
   writeHint: 'Saved documents are learned automatically, then become available for the assistant to search.',
   documentEditHint: 'Saving replaces the content and queues learning again. Check the latest content when others or the assistant may be editing it.',
 }

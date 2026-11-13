@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置表面、主题文字与动效变量，以及知识库组件语义类名。
- * [OUTPUT]: 提供资料卡片及同布局骨架、学习状态、固定窗口的知识库页面与独立滚动的目录及正文。
+ * [OUTPUT]: 提供资料卡片及同布局骨架、功能缺失空态、学习状态、固定窗口页面与独立滚动的目录及正文。
  * [POS]: 只作用于知识库；选中项仅背景高亮，滚动条复用共享显隐，减少动态效果时关闭动画。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -78,9 +78,13 @@
 .knowledge-empty-icon { display: flex; align-items: center; justify-content: center; width: 60px; height: 60px; margin-bottom: 4px; border-radius: 18px; color: var(--knowledge-muted); background: var(--settings-group); }
 .knowledge-empty h3 { font-size: 15px; font-weight: 500; }
 .knowledge-empty p { max-width: 330px; color: var(--knowledge-muted); font-size: 13px; line-height: 1.8; }
+.knowledge-unavailable { padding-block: clamp(52px, 12vh, 104px); border: none; }
+.knowledge-unavailable p { white-space: pre-line; }
 .knowledge-error { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px; padding: 20px; border: 1px solid var(--settings-divider); border-radius: 12px; font-size: 13px; line-height: 1.8; }
 .knowledge-error > svg { flex-shrink: 0; margin-top: 2px; color: var(--knowledge-danger); }
-.knowledge-error > p { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
+.knowledge-error-copy { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
+.knowledge-error-copy > p:first-child { font-weight: 500; }
+.knowledge-error-copy > p + p { margin-top: 4px; color: var(--knowledge-muted); font-size: 12px; }
 .knowledge-card-skeleton { pointer-events: none; }
 .knowledge-card-skeleton i, .knowledge-skeleton-row i { display: block; height: 12px; border-radius: 4px; background: var(--settings-group); }
 .knowledge-card-skeleton > *, .knowledge-skeleton-row { animation: knowledge-pulse 1.6s ease-in-out infinite alternate; }

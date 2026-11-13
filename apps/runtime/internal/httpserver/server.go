@@ -1,13 +1,14 @@
 // [INPUT]: 依赖宿主 token、Origin 白名单和业务连接回调。
-// [OUTPUT]: 提供回环 HTTP、ACP 与独立终端 WebSocket 的鉴权、路由及截图诊断，允许有界设计二进制上传的预检头。
+// [OUTPUT]: 提供回环 HTTP、会话知识库凭据入口、ACP 与独立终端 WebSocket 的鉴权、路由及截图诊断，允许有界设计二进制上传的预检头。
 // [POS]: 本机传输边界；在业务请求前检查 Host、Origin 和凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package httpserver 是 runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：
-// /acp、/cap/<server>/mcp、/files/<grant>/<path>、/health。只监听 127.0.0.1，端口由系统分配，token 由宿主给。
+// /acp、/cap/<server>/mcp、/knowledge/mcp、/files/<grant>/<path>、/health。只监听 127.0.0.1，端口由系统分配，token 由宿主给。
 // 每个请求先过三道检查：Host 必须是 127.0.0.1:<port>（挡 DNS rebinding）；带 Origin 的必须在白名单里（挡网页跨站请求），
 // 没有 Origin 的是本机的非浏览器客户端；token 在 HTTP 请求里放 Authorization: Bearer，在 WebSocket 握手里放子协议。
 // 页面的 fetch 是跨源请求：白名单来源拿到 CORS 头；预检请求不带 token，只过前两道检查。
 // /files 的授权是路径里的签名，不要主 token。
+// /knowledge/mcp 使用知识库网关签发的会话范围凭据，不接受主 token。
 package httpserver
 
 import (
@@ -51,7 +52,9 @@ var (
 
 // Options 配置本机 HTTP 面。
 type Options struct {
-	Terminal func(http.ResponseWriter, *http.Request)
+	// Knowledge 独立核对会话范围凭据，不使用宿主总 token。
+	Knowledge http.Handler
+	Terminal  func(http.ResponseWriter, *http.Request)
 	// Origins 是放行的页面来源，如 app://monkeyai
 	Origins []string
 	// Token 是宿主给的本机连接 token（base64url 的 32 字节）
@@ -173,6 +176,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Path
+	if path == "/knowledge/mcp" && h.opts.Knowledge != nil {
+		h.opts.Knowledge.ServeHTTP(w, r)
+		return
+	}
 	// /files 的路径按原样（仍带百分号编码）交给处理器，由它解码一次；r.URL.Path 已经解码过，再解一遍会把 100%.svg 这类名字弄坏
 	if match := filesPath.FindStringSubmatch(r.URL.EscapedPath()); match != nil && h.opts.Files != nil {
 		h.opts.Files(w, r, match[1], match[2])

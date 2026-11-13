@@ -25,6 +25,7 @@ const SchemaVersion = 7
 type ToolFilter = engine.ToolFilter
 
 type ResourcePreferences struct {
+	KnowledgeBaseIDs  []string                   `json:"knowledge_base_ids,omitempty"`
 	Enabled           map[string]bool            `json:"enabled"`
 	ToolStates        map[string]map[string]bool `json:"tool_states"`
 	BuiltinTools      ToolFilter                 `json:"builtin_tools"`

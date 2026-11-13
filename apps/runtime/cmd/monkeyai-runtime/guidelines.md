@@ -4,6 +4,8 @@
 
 成员清单：
 
+`serve.go` 将知识库范围入口挂入同一本机 HTTP 服务；托管与独立 runtime 共用。
+
 - `certificates.go`：从 stdin 接收主机名与 PEM 证书链，仅按内置 CA 离线验链并兼容名称不匹配，不启动账号与网络。
 
 - `tls_login_test.go`：真实 HTTPS 验证发现阶段拒绝不可信证书；保留已有可信根后的授权、登录保存、续期和退出撤销。

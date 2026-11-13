@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号连接器目录、资源解析接口、会话偏好和专家依赖。
- * [OUTPUT]: 提供连接器解析与凭证失效名称；目录就绪后移除非独立授权、已删除连接器或凭证的绑定；未启用的有效绑定仍保留，连接选择和专家工具范围不变。
+ * [OUTPUT]: 按会话选库启用知识库服务，提供连接器解析与凭证失效名称；目录就绪后移除非独立授权、已删除连接器或凭证的绑定；未启用的有效绑定仍保留，连接选择和专家工具范围不变。
  * [POS]: Library 的连接器解析边界；只为独立授权保留凭证绑定，目录未就绪时保留原选择；新建、恢复与热更新共用，阻塞日志只含资源身份与选择范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,6 +48,9 @@ func (l *Library) ResolveConnectors(ctx context.Context, preferences store.Resou
 	selected := map[string]bool{}
 	var order []string
 	add := func(id string) {
+		if id == store.KnowledgeBaseConnectorID && len(preferences.KnowledgeBaseIDs) == 0 {
+			return
+		}
 		if !selected[id] {
 			selected[id] = true
 			order = append(order, id)
@@ -55,7 +58,7 @@ func (l *Library) ResolveConnectors(ctx context.Context, preferences store.Resou
 	}
 	for _, connector := range catalog {
 		id, _ := connector["id"].(string)
-		if preferences.Enabled[store.ConnectorEnabledKey(id)] {
+		if preferences.Enabled[store.ConnectorEnabledKey(id)] || id == store.KnowledgeBaseConnectorID && len(preferences.KnowledgeBaseIDs) > 0 {
 			add(id)
 		}
 	}

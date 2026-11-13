@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖设置目录、会话偏好、草稿变更回调与凭证配置请求入口。
- * [OUTPUT]: 组合能力与专家菜单；资源选择和执行专家选择分别提交。
+ * [OUTPUT]: 组合能力、知识库与专家菜单；知识库范围、资源选择和执行专家选择分别提交。
  * [POS]: composer 的能力协调器；配置凭证不写全局开关，启用动作只写当前对话；只有没凭证可用时才在面板顶部给修复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BookOpen01Icon, McpServerIcon, Shield01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { BookOpen01Icon, LibraryIcon, McpServerIcon, Shield01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { ComposerSubmenu } from '@/features/sessions/ComposerMenu'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
@@ -17,6 +17,7 @@ import { ExpertPanel, RulesPanel, SkillsPanel, ToolsPanel, type CapabilitySectio
 import { draftPreferences, ruleChoices, skillChoices, toolChoices, type ToolConnection } from './capability-choices'
 import { errorMessage } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
+import { KnowledgePicker } from './KnowledgePicker'
 
 interface CapabilityProps {
   expertId?: string
@@ -46,6 +47,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   const setCredential = useSettings(s => s.setSessionCredential)
   const setBuiltin = useSettings(s => s.setSessionBuiltinToolEnabled)
   const confirmSkills = useSettings(s => s.confirmSessionSkills)
+  const selectKnowledge = useSettings(s => s.setSessionKnowledgeBases)
   const prepareSkill = useSettings(s => s.prepareSkill)
   const showConnectorSetup = useConnectorSetup(s => s.show)
   const [error, setError] = useState<string | null>(null)
@@ -79,6 +81,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     if (change.kind === 'mcp_tool') await setTool(props.sessionId, change.server, change.name, change.enabled)
     if (change.kind === 'builtin_tool') await setBuiltin(props.sessionId, change.name, change.enabled)
     if (change.kind === 'skill_selection') await confirmSkills(props.sessionId, change.ids)
+    if (change.kind === 'knowledge_selection') await selectKnowledge(props.sessionId, change.ids)
   }
   const common = { disabled: props.disabled, draft: Boolean(props.draft), loading: !config || !preferences,
     onManage: (section: CapabilitySection) => { props.onCloseMenu(); props.onManage(section) } }
@@ -111,6 +114,9 @@ export function ConversationCapabilities(props: CapabilityProps & ({
       {state?.skillSelectionNeedsReview && <div className="space-y-2 p-3"><p className="text-xs text-muted-foreground">{t('settings.skills.reviewSelection')}</p><Button size="sm" onClick={() => void change({ kind: 'skill_selection', ids: skills.filter(skill => skill.selected && !skill.locked).map(skill => skill.id) }).catch(error => setError(errorMessage(error)))}>{t('settings.skills.confirmSelection')}</Button></div>}
       {feedback()}<SkillsPanel {...common} items={skills} onChange={change}
         onUseSkill={props.onUseSkill ? () => { props.onCloseMenu(); props.onUseSkill?.() } : undefined} />
+    </ComposerSubmenu>
+    <ComposerSubmenu label={t('settings.sections.knowledgeBases') + (preferences?.knowledge_base_ids?.length ? ` · ${preferences.knowledge_base_ids.length}` : '')} icon={LibraryIcon} disabled={props.disabled} onOpen={refresh}>
+      {failure}<KnowledgePicker ids={preferences?.knowledge_base_ids ?? []} disabled={props.disabled || common.loading} onChange={change} onManage={() => common.onManage('knowledgeBases')} />
     </ComposerSubmenu>
     <ComposerSubmenu label={t('capabilities.tools.label')} icon={McpServerIcon} disabled={props.disabled} onOpen={refresh}>
       {feedback()}

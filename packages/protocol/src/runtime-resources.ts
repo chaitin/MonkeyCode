@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源目录、连接器和技能准备类型。
- * [OUTPUT]: 定义资源选择、引擎展示快照与带配置版本的会话资源状态。
+ * [OUTPUT]: 定义资源选择、会话知识库范围、引擎展示快照与带配置版本的会话资源状态。
  * [POS]: 客户端与 runtime 共用的资源契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,6 +60,8 @@ export function connectorServerKey(id: string): string {
 }
 
 export interface ResourcePreferences {
+  /** 本会话明确选择的知识库；缺省或空数组均不启用知识库。 */
+  knowledge_base_ids?: string[]
   enabled: Record<string, boolean>
   /** 第一层键是服务键，见 connectorServerKey */
   tool_states: Record<string, Record<string, boolean>>
@@ -68,6 +70,7 @@ export interface ResourcePreferences {
 }
 
 export type ResourcePreferenceChange =
+  | { kind: 'knowledge_selection'; ids: string[] }
   | { kind: 'skill_selection'; ids: string[] }
   | { kind: 'resource'; id: string; enabled: boolean }
   /** server 是服务键，见 connectorServerKey */

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖身份、设备绑定、持久操作、终端、上传、会话存储、引擎和配置同步。
+ * [INPUT]: 依赖身份、设备绑定、持久操作、终端、上传、会话存储、知识库范围网关、引擎和配置同步。
  * [OUTPUT]: 提供 App 生命周期；独立业务等待设备证明，客户端从服务端品牌生成身份字符串，按系统错误码保留非空工作区。
  * [POS]: 组装运行时子系统；托管沿用 profile 凭据，独立模式分开执行数据与授权路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -28,6 +28,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/operation"
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
@@ -72,6 +73,7 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
+	knowledge         *knowledge.Gateway
 	terminals         *terminal.Manager
 	terminalHTTPReady bool
 	reporting         *reporting.Service
@@ -252,7 +254,18 @@ func New(opts Options) (*App, error) {
 		a.broadcast("_monkeyai/capabilities/changed", a.capabilitiesSnapshot())
 		go a.sessions.Resources().Apply(context.Background())
 	})
+	a.knowledge = knowledge.New(func(ctx context.Context, id string) (map[string]any, error) {
+		if a.resourceClient == nil {
+			return nil, errors.New("auth_required")
+		}
+		result, err := a.resourceClient.Knowledge(ctx, "get", map[string]any{"id": id})
+		if err != nil {
+			return nil, err
+		}
+		return result.(*controlplane.ResourceDetail).Resource, nil
+	}, opts.UserID)
 	a.sessions = session.NewManager(session.Deps{
+		Knowledge:    a.knowledge,
 		Reporting:    a.reporting,
 		Capabilities: a.capabilities,
 		Resources:    a.resources,

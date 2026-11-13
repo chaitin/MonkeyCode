@@ -167,6 +167,7 @@ export interface SkillImportResult {
 
 interface SettingsState {
   confirmSessionSkills(sessionId: string, ids: string[]): Promise<void>
+  setSessionKnowledgeBases(sessionId: string, ids: string[]): Promise<void>
   skillPackages: Record<string, SkillPackageState>
   receiveSkillPackages(items: SkillPackageState[]): void
   setSessionResourceEnabled(sessionId: string, id: string, enabled: boolean): Promise<void>
@@ -376,6 +377,7 @@ export const useSettings = create<SettingsState>((set, get) => {
   }
   return {
     confirmSessionSkills: (sessionId, ids) => changeSessionResource(sessionId, { kind: 'skill_selection', ids }),
+    setSessionKnowledgeBases: (sessionId, ids) => changeSessionResource(sessionId, { kind: 'knowledge_selection', ids }),
     skillPackages: {},
     receiveSkillPackages: items => set(state => {
       const next = { ...state.skillPackages }

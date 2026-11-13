@@ -68,6 +68,7 @@ const importHost = {
   onPrefsChanged: () => () => {},
 }
 const dependencies: Record<string, unknown> = {
+  '@/services/knowledge-bases': { knowledgeClient: () => ({ list: async () => ({ knowledge_bases: [], total_count: 0 }) }) },
   '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
   '@hugeicons/react': await import('@hugeicons/react'),
   'react-router': { useNavigate: () => (to: unknown, options?: unknown) => { navigations.push([to, options]) }, useLocation: () => ({ search: '', state: null }) },

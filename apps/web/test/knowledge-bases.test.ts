@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库客户端、真实 React 页面与隔离 DOM，替换账号传输。
- * [OUTPUT]: 验证账号隔离、文本导入及格式识别、只读权限、分页、原生窗口入口和完整目录页、原 ETag、内置工具及轮询和刷新状态。
+ * [OUTPUT]: 验证账号隔离、文本导入、只读权限、分页、原生窗口与目录、原 ETag，以及功能缺失空态、网络重试和轮询刷新。
  * [POS]: 桌面知识库资源接入回归；不写真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { create } from 'zustand'
 import * as protocol from '../../../packages/protocol/src/knowledge-bases.ts'
+import { errorMessage } from '../src/shared/errors.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
@@ -128,6 +129,58 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     await React.act(async () => { root.render(React.createElement(KnowledgeBaseDialog, { client, id: mine.id, onClose() {}, onSaved() {} })) })
     await React.act(async () => { document.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
     assert.deepEqual(writes[0], [{ name: mine.name, description: mine.description }, mine.id, '"3"'])
+  } finally { await React.act(async () => { root.unmount() }); container.remove() }
+})
+
+test('knowledge settings hide unsupported actions and stale cards, but retain retries for network failures', { timeout: UI_TEST_TIMEOUT }, async () => {
+  const useAuth = create(() => ({ account: { user: { id: 'me' }, server: { url: 'https://server.test' } } }))
+  let mode = 'unsupported'
+  const kb = { id: 'kb', name: 'Team references', description: '', ownership_type: 'system', document_count: 1, learned_count: 1, tags: [], index_job_summary: {} }
+  const loader = createSourceLoader({
+    '@monkeyai/protocol': protocol, 'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
+    '@/entities/account/store': { useAuth },
+    'react-router': { useNavigate: () => () => {} }, '@/services/host': { host: { kind: 'browser' } },
+    '@/services/knowledge-bases': { knowledgeClient: () => ({ list: async () => {
+      if (mode === 'unsupported') throw { message: 'Invalid request', data: { reason: 'knowledge_unavailable' } }
+      if (mode === 'network') throw new Error('connection_refused')
+      return { knowledge_bases: [kb], total_count: 1, page: 1, page_size: 20 }
+    } }) },
+    '@/features/settings/store': { useSettings: () => undefined },
+    '../shared': { SectionHint: ({ children }: { children: React.ReactNode }) => React.createElement('p', null, children) },
+    '@/features/settings/resources': { RESOURCE_CATEGORIES: ['team', 'mine', 'shared'], resourceSharingSummary: () => '', resourceOwnerSummary: () => '' },
+    '@/features/settings/ResourceAvatar': { ResourceAvatar: () => null },
+    '@/features/settings/ExpertAvatarFallback': { ExpertAvatarFallback: () => null },
+    '@/shared/errors': { errorMessage, friendlyError: errorMessage }, sonner: { toast: { success() {}, error() {} } },
+  })
+  const { KnowledgeBasesSection } = loader.load(loader.source('pages/settings/sections/KnowledgeBasesSection.tsx'))
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  const refocus = () => React.act(async () => { window.dispatchEvent(new window.Event('focus')) })
+  function assertUnavailable() {
+    assert.match(container.querySelector('[role="status"]')!.textContent!, /settings\.knowledgeBases\.unavailableTitle/)
+    assert.equal(container.querySelector('[role="alert"]'), null)
+    assert.equal(container.querySelector('.knowledge-header-actions'), null)
+    assert.equal(container.querySelector('.knowledge-toolbar'), null)
+    assert.equal(container.querySelector('input, button, [role="tab"], [data-knowledge-id]'), null)
+    assert.doesNotMatch(container.textContent!, /knowledge_unavailable|connection_refused/)
+  }
+  try {
+    await React.act(async () => { root.render(React.createElement(KnowledgeBasesSection)) })
+    assertUnavailable()
+    mode = 'success'; await refocus()
+    assert.ok(container.querySelector('[data-knowledge-id="kb"]'))
+    mode = 'unsupported'; await refocus()
+    assertUnavailable()
+    mode = 'network'; await refocus()
+    assert.match(container.querySelector('[role="alert"]')!.textContent!, /settings\.knowledgeBases\.loadError/)
+    assert.doesNotMatch(container.textContent!, /connection_refused/)
+    const retry = [...container.querySelectorAll('button')].find(button => button.textContent === 'settings.resources.reload')!
+    assert.ok(retry)
+    mode = 'success'; await React.act(async () => { retry.click() })
+    assert.equal(container.querySelector('[role="alert"]'), null)
+    assert.ok(container.querySelector('[data-knowledge-id="kb"]'))
+    assert.ok(container.querySelector('.knowledge-toolbar'))
   } finally { await React.act(async () => { root.unmount() }); container.remove() }
 })
 

@@ -304,7 +304,7 @@ const capabilityRegisterParams = described({ manifest: 'object' }, 'manifest 按
 
 export const MONKEYAI_METHODS = {
   // ---------- 账号知识库；不经过执行设备的远程通道 ----------
-  knowledgeBasesList: request<EnvironmentScope & KnowledgeBaseQuery>('_monkeyai/kb/list', '分页查询账号可访问的知识库', shape({ serverUrl: 'string', userId: 'string', owner: ['team', 'mine', 'shared'], page: 'number', page_size: 'number', q: 'string?', tag_ids: 'string[]?' })),
+  knowledgeBasesList: request<EnvironmentScope & KnowledgeBaseQuery>('_monkeyai/kb/list', '分页查询账号可访问的知识库', shape({ serverUrl: 'string', userId: 'string', owner: ['all', 'team', 'mine', 'shared'], page: 'number', page_size: 'number', q: 'string?', tag_ids: 'string[]?' })),
   knowledgeBasesGet: request<EnvironmentScope & { id: string }>('_monkeyai/kb/get', '读取知识库详情和 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   knowledgeBasesSave: request<EnvironmentScope & { id?: string; etag?: string; input: KnowledgeBaseInput }>('_monkeyai/kb/save', '创建或修改个人知识库；修改携带原 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string?', etag: 'string?', input: 'object' })),
   knowledgeBasesDelete: request<EnvironmentScope & { id: string; etag: string }>('_monkeyai/kb/delete', '按原 ETag 删除个人知识库及文档', shape({ serverUrl: 'string', userId: 'string', id: 'string', etag: 'string' })),

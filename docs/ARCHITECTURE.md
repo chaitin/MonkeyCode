@@ -231,6 +231,8 @@ main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程�
 
 引擎在每轮前自动压缩超过水位的上下文，也接受手动的 `session/compact`。客户端经 `_monkeyai/session/compact` 触发手动压缩：会话运行中或有未完成轮次时拒绝（`session_running`），压缩期间新输入排在配置操作之后；引擎低于压缩目标时不改历史，结果以 `skipped` 返回。请求记入会话原始日志。引擎的 `compaction` 事件（手动、自动、溢出触发、本地截断回退）投影为消息里的 `compaction` 块，实时以 ACP `compaction_update` 下发并把规模放在更新的 `_meta` 里：轮次中的自动压缩留在当前回复里，空闲时的手动压缩自成一条记录；微压缩（只替换旧工具输出）不展示。压缩后的用量经 `usage` 事件与请求结果回写会话 meta。
 
+知识库在产品上是独立资源。会话草稿和已建会话通过 `knowledge_selection` 保存所选库 ID；列表来自当前账号权限目录，连接器菜单不重复展示内置知识库。旧连接器总开关不会启用全部知识库。执行端在本机知识库入口强制限制范围，服务端继续执行工具与权限检查；协议和撤销规则见 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 7 节。
+
 ### 子代理与后台任务
 
 子代理是会话。引擎把每个 Agent 调用跑成独立的 loop，事件带自己的 `session_id` 和 `parent_session_id`、`parent_tool_call_id`、`parent_name`、`parent_agent_type`、`parent_description`。运行时收到带 `parent_session_id` 的第一条事件时，用引擎给的子会话 id 建一条会话记录（`SessionInfo.parent` 指向父会话和发起它的工具调用，`agent` 记类型、名字、描述），之后子代理的事件走和普通会话一样的原始日志与投影，前台和后台的 Agent 调用同一条路径。引擎不持久化子会话、不对它开放 `session/*` 请求：子会话只读，重启后只能看记录；`session/cancel` 对子会话转成引擎的 `subagent/cancel`（前台子代理随父会话一起取消），删除父会话级联删除子会话，`session/list` 的 `_meta` 带 `parent` 与 `agent`，侧栏由客户端过滤。新子会话经 `_monkeyai/session/state` 广播身份和工作目录宣告给所有客户端，之后的状态只发给打开了它的客户端。子会话的记录只来自引擎转发的事件，运行时不补造：多个子代理并发时引擎只给一个转发完整事件流，其余是 atomic 转发（由引擎决定转发哪些完整事件）。重建投影时子会话按一整轮累积（它没有自己的 `turn/stopped`），终态以 meta 为准。

@@ -71,7 +71,8 @@ Linux x64/arm64 独立发行内嵌 OMA，安装后仍使用子进程执行；任
 产品 CA 公共证书唯一存放于 runtime 的 serverhttp 模块。
 runtime、桌面与设计进程仅对选定服务端的完整 HTTPS 源启用产品 CA。
 第三方模型、MCP、资源、浏览器与更新保留系统校验；跨来源跳转不继承产品 CA。
-模型与 MCP 由引擎直连；runtime 原样传递地址、请求头和显式 TLS 参数。
+模型与普通 MCP 由引擎直连；runtime 原样传递地址、请求头和显式 TLS 参数。
+会话知识库单独保存库 ID；内置知识库 MCP 经 runtime 校验所选范围，再调用服务端。
 runtime 已验证产品 CA 的 HTTPS 源自动为模型及服务端 MCP 下发 insecure；其他源默认关闭。
 锁定引擎支持模型与每台 MCP 服务的独立 insecure 开关。
 桌面、runtime 与设计进程仅对产品 CA 签发的证书兼容名称不匹配；有效期与用途仍须验证。
