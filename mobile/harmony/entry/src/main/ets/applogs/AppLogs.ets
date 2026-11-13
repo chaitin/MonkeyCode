@@ -21,9 +21,12 @@
  */
 
 import { fileIo, picker } from '@kit.CoreFileKit';
-import { bundleManager, deviceInfo, zlib } from '@kit.BasicServicesKit';
+import { deviceInfo, zlib } from '@kit.BasicServicesKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hiAppEvent, hilog } from '@kit.PerformanceAnalysisKit';
+// bundleManager 归 AbilityKit（见 docs/reference/apis-ability-kit 的 import 示例），
+// 不在 BasicServicesKit 里。
+import { bundleManager } from '@kit.AbilityKit';
 import type { common } from '@kit.AbilityKit';
 
 /** 与 Android AppLogStore / iOS MonkeyAppLogs 保持一致。 */
