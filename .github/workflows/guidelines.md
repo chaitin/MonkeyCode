@@ -49,6 +49,7 @@ quality 无需引擎子模块；test:package 只运行独立测试。
 integration 与 Win7 tag 的 test:win7-source 核对真实子模块的 PowerShell overlay 和 ripgrep 导入。
 quality 构建 Web 后执行 check:win7-css 并保存 JSON 报告；报告与归档均不阻断现有门禁。
 quality 的 lint 单独设置 4096 MiB 的 Node 老生代堆上限。
+测试并发按「每 job 4 路」封顶：runner 是 32 核、同一台机器最多并行 5 个 job，所以各 job 的测试套件统一加 `--test-concurrency=4`（Go 用 `-p 4`），最坏情况占 20 个核，其余留给编译、lint 与原生构建。不封顶时 `node --test` 与 `go test` 都按 availableParallelism（32）起进程，5 个 job 叠加到 160 路会让单个 200ms 的用例撞上 Jest 默认 5s 超时——真机表现为 `conversation-drawer` 这类纯 JS 用例随机超时。mobile 的 Jest 固定 `--runInBand`（1 路）。
 check 使用 always 条件，任何依赖失败或跳过都不能通过。
 浏览器烟测失败时才上传截图，保留 7 天；诊断归档失败不改变测试结果。
 tag 安装包上传仍为必过步骤：scripts/artifact-webdav.mjs 只在上传步骤接收 ARTIFACTS_WEBDAV（Secret 优先，兼容同名 Variable），配置后将更新目录内容与校验清单上传到 `<WebDAV 根 URL>/release/<tag>/<平台>/<架构>/`（PR/main 为 `builds/.../<包版本>/...`），自动 MKCOL 并流式 PUT，URL 内凭据转为 Basic Auth 且日志不回显。脚本输出 configured；只有未配置时才执行 actions/upload-artifact，上传失败直接阻断，不切换后端。无需额外上传 CLI。

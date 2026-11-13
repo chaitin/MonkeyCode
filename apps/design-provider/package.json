@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test src/**/*.test.ts test/*.test.ts"
+    "test": "node --test --test-concurrency=4 src/**/*.test.ts test/*.test.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.4.0",

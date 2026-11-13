@@ -10,7 +10,7 @@
     "dev": "node scripts/ensure-electron.mjs && node scripts/prepare-resources.mjs && electron-vite dev",
     "build": "node scripts/ensure-electron.mjs && node scripts/prepare-resources.mjs && electron-vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test scripts/*.test.mjs",
+    "test": "node --test --test-concurrency=4 scripts/*.test.mjs",
     "smoke:certificates": "node scripts/ensure-electron.mjs && node ../desktop/scripts/server-certificates-smoke.mjs --legacy",
     "smoke:compat": "node scripts/ensure-electron.mjs && node scripts/compat-smoke.mjs",
     "smoke:startup": "node scripts/ensure-electron.mjs && node scripts/startup-smoke.mjs",

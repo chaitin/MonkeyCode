@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "node --test --test-concurrency=8 test/*.test.ts",
+    "test": "node --test --test-concurrency=4 test/*.test.ts",
     "build:win7": "tsc --noEmit && vite build --mode win7 && node ../../scripts/build-win7-css.mjs"
   },
   "dependencies": {
