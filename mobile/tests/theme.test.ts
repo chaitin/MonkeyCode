@@ -229,6 +229,24 @@ describe('主题色', () => {
     }
   });
 
+  it('输入框底色与页面底有明显色差', () => {
+    // bgSubtle 在浅色主题下与页面同值，输入框曾因此「融进背景」
+    for (const mode of ['light', 'dark'] as const) {
+      for (const accent of Object.keys(ACCENTS) as (keyof typeof ACCENTS)[]) {
+        const themed = withAccent(
+          mode === 'light' ? lightPalette : darkPalette,
+          mode,
+          accent,
+        );
+        expect([mode, accent, channelGap(themed.fieldBg, themed.bg) >= 8]).toEqual([
+          mode,
+          accent,
+          true,
+        ]);
+      }
+    }
+  });
+
   it('浅色按下态是在表面上再叠 12% 主色', () => {
     for (const accent of Object.keys(ACCENTS) as (keyof typeof ACCENTS)[]) {
       const themed = withAccent(lightPalette, 'light', accent);

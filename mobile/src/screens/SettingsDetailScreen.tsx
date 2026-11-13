@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Clipboard,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -14,7 +15,6 @@ import {
   accountIdentity,
   assertAccount,
   requestSettings,
-  submitSettingsFeedback,
 } from '../api/settings';
 import { loadOrCreateMachineId } from '../lib/endpoint-id';
 import { describeMobileClient } from '../lib/client-info';
@@ -45,11 +45,21 @@ import {
   SettingsButton,
   SettingsControlField,
   SettingsInput,
+  SettingsSelect,
 } from '../ui/settings/controls';
-import { useStyles } from '../ui/ThemeProvider';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
 import { uuidV4 } from '../lib/id';
+import {
+  FEEDBACK_CATEGORIES,
+  FEEDBACK_CATEGORY_LABELS,
+  FEEDBACK_CONTENT_MAX,
+  FEEDBACK_RATING_MAX,
+  submitFeedback,
+  type FeedbackCategory,
+} from '../api/feedback';
+import { Icon } from '../ui/Icon';
 import { AppLogsSection } from '../components/AppLogsSection';
 import { CrashLogsSection } from '../components/CrashLogsSection';
 import {
@@ -421,19 +431,32 @@ function ConnectionDetails({
 }
 function FeedbackForm() {
   const styles = useStyles(makeStyles);
+  const [category, setCategory] = useState<FeedbackCategory>('bug');
+  const [rating, setRating] = useState<number | undefined>(undefined);
   const [content, setContent] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submission = useRef({ content: '', id: uuidV4() });
+  /*
+    幂等键：同一条内容的重试沿用同一个 id，服务端据此只建一条；
+    内容变了（用户改了正文/分类/评分）才换新键。
+  */
+  const submission = useRef({ draft: '', id: uuidV4() });
+  const draftKey = `${category}|${rating ?? ''}|${content.trim()}`;
+  const canSend = !sending && (content.trim().length > 0 || rating !== undefined);
   const send = async () => {
-    if (!content.trim() || sending) return;
+    if (!canSend) return;
     setSending(true);
     setError(null);
     try {
-      if (submission.current.content !== content.trim())
-        submission.current = { content: content.trim(), id: uuidV4() };
-      await submitSettingsFeedback(content, submission.current.id);
+      if (submission.current.draft !== draftKey) {
+        submission.current = { draft: draftKey, id: uuidV4() };
+      }
+      await submitFeedback(
+        { category, content, ...(rating !== undefined ? { rating } : {}) },
+        submission.current.id,
+      );
       setContent('');
+      setRating(undefined);
       showToast('反馈已提交');
     } catch (e) {
       setError(e instanceof Error ? e.message : '提交失败');
@@ -443,6 +466,26 @@ function FeedbackForm() {
   };
   return (
     <>
+      <View style={styles.feedbackField}>
+        <SettingsSectionHeading label="类型" />
+        <SettingsSelect
+          testID="feedback-category"
+          label="类型"
+          value={category}
+          options={FEEDBACK_CATEGORIES.map(value => ({
+            value,
+            label: FEEDBACK_CATEGORY_LABELS[value],
+          }))}
+          onChange={next => {
+            setError(null);
+            setCategory(next);
+          }}
+        />
+      </View>
+      <View style={styles.feedbackField}>
+        <SettingsSectionHeading label="满意度（可选）" />
+        <RatingStars value={rating} disabled={sending} onChange={setRating} />
+      </View>
       <View style={styles.feedbackField}>
         {/*
           小标题必须和「APP 运行数据」「崩溃日志」同源，
@@ -458,9 +501,12 @@ function FeedbackForm() {
           value={content}
           onChangeText={setContent}
           editable={!sending}
-          maxLength={10000}
+          maxLength={FEEDBACK_CONTENT_MAX}
           style={styles.editor}
         />
+        <Text style={styles.counter}>
+          {[...content].length}/{FEEDBACK_CONTENT_MAX}
+        </Text>
       </View>
       {error ? (
         <Text accessibilityRole="alert" style={styles.note}>
@@ -468,10 +514,7 @@ function FeedbackForm() {
         </Text>
       ) : null}
       <View style={styles.actions}>
-        <SettingsButton
-          disabled={sending || !content.trim()}
-          onPress={() => send()}
-        >
+        <SettingsButton disabled={!canSend} onPress={() => send()}>
           <SettingsButton.Label>
             {sending ? '正在提交…' : '提交反馈'}
           </SettingsButton.Label>
@@ -482,9 +525,69 @@ function FeedbackForm() {
     </>
   );
 }
+/**
+ * 满意度星级。
+ *
+ * 与桌面端一致：1–5 星，点同一颗可清除（未评分是可选状态）。
+ * 用图标而不是字符，避免不同平台字体把 ★ 渲染成不同大小。
+ */
+function RatingStars({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: number | undefined;
+  disabled: boolean;
+  onChange(next: number | undefined): void;
+}) {
+  const styles = useStyles(makeStyles);
+  const theme = useTheme();
+  const stars = Array.from({ length: FEEDBACK_RATING_MAX }, (_, i) => i + 1);
+  return (
+    <View accessibilityRole="radiogroup" style={styles.stars}>
+      {stars.map(star => {
+        const filled = value !== undefined && star <= value;
+        return (
+          <Pressable
+            key={star}
+            testID={`feedback-rating-${star}`}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: value === star, disabled }}
+            accessibilityLabel={`${star} 星`}
+            disabled={disabled}
+            hitSlop={6}
+            onPress={() => {
+              if (disabled) return;
+              haptic('light');
+              // 再点同一颗＝取消评分，与服务端「满意度可选」一致
+              onChange(value === star ? undefined : star);
+            }}
+            style={styles.starButton}
+          >
+            <Icon
+              name="star"
+              size={26}
+              filled={filled}
+              color={filled ? theme.color.warning : theme.color.textMuted}
+            />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
     feedbackField: { marginHorizontal: t.gutter, marginTop: 20 * t.scale },
+    stars: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    starButton: { padding: 2 },
+    counter: {
+      marginTop: 6,
+      textAlign: 'right',
+      ...t.typography.caption,
+      color: t.color.textMuted,
+    },
     note: {
       marginHorizontal: t.gutter,
       marginTop: t.space.md,

@@ -390,7 +390,8 @@ function SettingsInputRender(
       style={explicitStyle([
         styles.input,
         {
-          backgroundColor: theme.color.bgSubtle,
+          // 不用 bgSubtle：浅色主题里它与页面同色，输入框会看不出边界
+          backgroundColor: theme.color.fieldBg,
           borderRadius: theme.radius.lg,
           color: theme.color.text,
           ...(props.multiline
