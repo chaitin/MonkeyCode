@@ -1,8 +1,8 @@
 /**
- * [INPUT]: 真实外观设置组件与配置 store，隔离的保存请求及 React DOM。
+ * [INPUT]: 真实外观设置组件与配置 store，隔离其他分区（含知识库）、保存请求及 React DOM。
  * [OUTPUT]: 验证仅保留生成开关、旧配置默认关闭、保存中禁用、失败回显和配置请求接线。
  * [POS]: 工具摘要生成开关的设置回归。
- * [PROTOCOL]: 变更时检查 guidelines.md。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -43,7 +43,7 @@ async function fixture(t: TestContext) {
     './sections/BillingSection': { BillingSection: () => null, BillingRefresh: () => null },
   }
   for (const name of ['AccentControl', 'BackgroundControl', 'InterfaceSizeControl']) dependencies['./' + name] = stub(name)
-  for (const name of ['AccountSection', 'DeviceDirectorySection', 'DiagnosticsSection', 'ExpertsSection', 'LinuxDesktopEntrySection', 'ModelsSection', 'GoalsSection', 'RulesSection', 'ShortcutsSection', 'SkillsSection', 'StorageSection', 'ToolsSection', 'UpdatesSection']) dependencies['./sections/' + name] = stub(name)
+  for (const name of ['AccountSection', 'DeviceDirectorySection', 'DiagnosticsSection', 'ExpertsSection', 'LinuxDesktopEntrySection', 'ModelsSection', 'GoalsSection', 'RulesSection', 'ShortcutsSection', 'SkillsSection', 'KnowledgeBasesSection', 'StorageSection', 'ToolsSection', 'UpdatesSection']) dependencies['./sections/' + name] = stub(name)
   const loader = createSourceLoader(dependencies)
   const { SettingsSection } = loader.load(loader.source('pages/settings/SettingsSection.tsx'))
   const container = document.createElement('div')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、可选的本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备别名写入、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
+ * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备别名写入、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
  * [POS]: 前端与 Electron preload 的宿主边界；更新状态包含安装复检与调度等待，会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,7 +32,7 @@ export { BACKGROUND_IMAGE_MAX_LENGTH, DEFAULT_BACKGROUND_OPTIONS, isCustomBackgr
 export type { KeyStroke } from './hotkeys'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost } from './workspace'
 export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVisibility, NativeViewportObstructionReason } from './workspace'
-import { ErrorCode, type RuntimeEndpoint, type RemoteServiceStatus, type DeviceDirectory, type DeviceIdentity, type DeviceTarget, type DeviceFileRef } from '@monkeyai/protocol'
+import { ErrorCode, type EnvironmentScope, type RuntimeEndpoint, type RemoteServiceStatus, type DeviceDirectory, type DeviceIdentity, type DeviceTarget, type DeviceFileRef } from '@monkeyai/protocol'
 
 /** 原生窗口按钮与页面拖动区域共用的高度；WebContentsView 不提供 titlebar-area-height。 */
 export const DESKTOP_TITLEBAR_HEIGHT = 36
@@ -481,6 +481,8 @@ export interface HostApi {
     closed(): Promise<void>
     onOpen(listener: (section: string) => void): () => void
   }
+  /** 知识库使用独立原生窗口；只接受账号范围与库 ID，重复打开保留原窗口。 */
+  knowledgeBases?: { open(scope: EnvironmentScope, id: string): Promise<void> }
   /** 手机扫码配对；只有桌面宿主提供，浏览器版不实现。 */
   pairing?: PairingHost
   /** 仅代理白名单账号业务；会话与执行配置仍使用工作台的 ACP 连接。 */

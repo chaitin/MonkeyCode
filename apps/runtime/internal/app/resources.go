@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
-// [OUTPUT]: 注册资源读写、专家包导入与热更新；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。
+// [OUTPUT]: 注册账号知识库及资源读写、专家包导入与热更新；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。
 // [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -103,6 +103,7 @@ func (a *App) afterLocalChange(ctx context.Context, conn *jsonrpc.Conn) map[stri
 }
 
 func (a *App) registerResources() {
+	a.registerKnowledge()
 	a.resourceWriteSlots = make(chan struct{}, 2)
 	a.registerExpertImports()
 	a.withConfigReadParams("_monkeyai/config/models/get", func(ctx context.Context, p params) (any, error) {

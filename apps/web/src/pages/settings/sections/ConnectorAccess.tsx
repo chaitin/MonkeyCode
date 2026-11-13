@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖设置仓库的凭证、目录同步、授权和工具接口，以及宿主的外部浏览器入口。
  * [OUTPUT]: 提供凭证配置、授权与单行工具目录；完整名称和说明按需展开，凭证错误可选择复制。
- * [POS]: 连接器分区的访问配置界面；请求头与 OAuth 共用服务端凭证目录。
+ * [POS]: 连接器分区的访问配置界面；内置知识库读取目录自带工具，不访问普通连接器接口；请求头与 OAuth 共用服务端凭证目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
 import type { ConnectorCredential, CredentialDetail, CredentialPatch, MCPTool } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
@@ -55,6 +56,7 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
   const list = useSettings(s => s.listCredentials), test = useSettings(s => s.testConnector)
   const refresh = useSettings(s => s.refreshConnectors)
   const independent = current.authorization_mode === 'independent'
+  const builtinKnowledge = current.id === KNOWLEDGE_BASE_CONNECTOR_ID
   const [credentials, setCredentials] = useState<ConnectorCredential[]>([]), [selected, setSelected] = useState(initialCredentialId)
   const [loading, setLoading] = useState(independent), [error, setError] = useState<unknown>(null), [retry, setRetry] = useState(0)
   const [action, setAction] = useState<{ kind: 'edit' | 'oauth' | 'revoke'; id?: string } | null>(null)
@@ -115,10 +117,10 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
         </div>}
         {(!independent || chosen) && <div className="space-y-3 border-t pt-3">
           <div className="flex items-center justify-between gap-2"><p className="text-sm font-medium">{chosen ? t('settings.credentials.toolsFor', { name: chosen.name }) : t('settings.tools.availableTools')}</p>
-            {current.authorization_mode !== 'centralized' && <Button size="xs" variant="outline" disabled={testing || enabling || independent && chosen?.authorization_status !== 'authorized'} onClick={() => void testSelected()}>{testing && <Spinner />}{t('settings.tools.test')}</Button>}
+            {!builtinKnowledge && current.authorization_mode !== 'centralized' && <Button size="xs" variant="outline" disabled={testing || enabling || independent && chosen?.authorization_status !== 'authorized'} onClick={() => void testSelected()}>{testing && <Spinner />}{t('settings.tools.test')}</Button>}
           </div>
           {chosen?.last_error && <p className="text-xs text-destructive select-text">{chosen.last_error}</p>}
-          <ConnectorTools key={selected} id={connector.id} credentialId={independent ? selected : undefined} revision={`${retry}:${chosen?.revision}:${chosen?.config_revision}:${fingerprint}:${current.tools_version}`} />
+          <ConnectorTools catalog={builtinKnowledge ? current.tools ?? [] : undefined} key={selected} id={connector.id} credentialId={independent ? selected : undefined} revision={`${retry}:${chosen?.revision}:${chosen?.config_revision}:${fingerprint}:${current.tools_version}`} />
         </div>}
         {Boolean(enableError) && <p role="alert" className="text-sm text-destructive">{errorMessage(enableError)}</p>}
         {onEnable && <DialogFooter>
@@ -133,21 +135,22 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
   </>
 }
 
-function ConnectorTools({ id, credentialId, revision }: { id: string; credentialId?: string; revision: string }) {
+function ConnectorTools({ id, credentialId, revision, catalog }: { id: string; credentialId?: string; revision: string; catalog?: MCPTool[] }) {
   const { t } = useTranslation()
   const load = useSettings(s => s.getConnectorTools)
   const [value, setValue] = useState<{ key: string; tools?: MCPTool[]; error?: unknown } | null>(null)
   const key = `${id}:${credentialId}:${revision}`
   useEffect(() => {
     let active = true
+    if (catalog) return
     void load(id, credentialId).then(tools => { if (active) setValue({ key, tools }) }).catch(error => { if (active) setValue({ key, error }) })
     return () => { active = false }
-  }, [id, credentialId, key, load])
-  if (value?.key !== key) return <Spinner />
-  if (value.error) return <p role="alert" className="text-xs text-destructive">{errorMessage(value.error)}</p>
+  }, [id, credentialId, key, load, catalog])
+  if (!catalog && value?.key !== key) return <Spinner />
+  if (!catalog && value?.error) return <p role="alert" className="text-xs text-destructive">{errorMessage(value.error)}</p>
   return <div className="max-h-64 divide-y overflow-auto">
-    {value.tools?.map(tool => <ToolCatalogItem key={tool.name} name={tool.name} description={tool.description} />)}
-    {!value.tools?.length && <p className="text-xs text-muted-foreground">{t('settings.tools.noTools')}</p>}
+    {(catalog ?? value?.tools)?.map(tool => <ToolCatalogItem key={tool.name} name={tool.name} description={tool.description} />)}
+    {!(catalog ?? value?.tools)?.length && <p className="text-xs text-muted-foreground">{t('settings.tools.noTools')}</p>}
   </div>
 }
 

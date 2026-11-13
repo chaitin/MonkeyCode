@@ -19,6 +19,214 @@
   ],
   "methods": [
     {
+      "name": "_monkeyai/kb/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "分页查询账号可访问的知识库",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "owner": {
+            "enum": [
+              "team",
+              "mine",
+              "shared"
+            ]
+          },
+          "page": {
+            "type": "number"
+          },
+          "page_size": {
+            "type": "number"
+          },
+          "q": {
+            "type": "string",
+            "optional": true
+          },
+          "tag_ids": {
+            "type": "string[]",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取知识库详情和 ETag",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/save",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "创建或修改个人知识库；修改携带原 ETag",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "optional": true
+          },
+          "etag": {
+            "type": "string",
+            "optional": true
+          },
+          "input": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/delete",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按原 ETag 删除个人知识库及文档",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/documents/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "分页查询文档学习状态，不读取正文",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "number"
+          },
+          "page_size": {
+            "type": "number"
+          },
+          "q": {
+            "type": "string",
+            "optional": true
+          },
+          "status": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/documents/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取指定知识库中的文档正文",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/documents/save",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "新增或修改个人知识库文档并入队学习",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string",
+            "optional": true
+          },
+          "input": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/documents/delete",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "删除个人知识库文档",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/directories/list",
       "direction": "client→runtime",
       "kind": "request",

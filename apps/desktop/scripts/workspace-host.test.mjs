@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖工作区宿主、共享标题栏高度常量、原生视图替身与禁止意外保存文件的边界替身。
+ * [INPUT]: 依赖工作区宿主、共享原生窗口工厂与标题栏高度常量、原生视图替身与禁止意外保存文件的边界替身。
  * [OUTPUT]: 经实际窗口创建接线，验证屏幕内错位、多显示器及远程和本机页面的资源释放。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -26,13 +26,20 @@ function loadModule(path, dependencies = {}) {
 }
 
 function loadWindowFactory(dependencies, initialMainWindow = null) {
-  const bindings = { DESKTOP_TITLEBAR_HEIGHT: bridge.DESKTOP_TITLEBAR_HEIGHT, ...dependencies }
+  const { createAppWindow } = loadModule(join(desktop, 'app-window.ts'), {
+    electron: { BrowserWindow: dependencies.BrowserWindow, screen: dependencies.screen, nativeTheme: new EventEmitter() },
+    '../platform': { desktopPlatform: () => ({}) },
+    './paths': { resourcesDir: '/resources' },
+    './prefs': { readPrefs: dependencies.readPrefs, onPrefsChanged: () => () => {} },
+    './titlebar-colors': { titleBarOverlayColors: () => ({}) },
+    './updater': { sessionEnding() {} }, './logging': { writeLog() {} },
+  })
+  const bindings = { DESKTOP_TITLEBAR_HEIGHT: bridge.DESKTOP_TITLEBAR_HEIGHT, createAppWindow, ...dependencies }
   const file = join(desktop, 'index.ts')
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
   const factory = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'createWindow')
-  const offset = source.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(value => value.name.getText(source) === 'DEVICE_WINDOW_OFFSET'))
-  assert.ok(factory && offset)
-  const code = ts.transpileModule(offset.getText(source) + '\n' + factory.getText(source), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  assert.ok(factory)
+  const code = ts.transpileModule(factory.getText(source), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   return new Function('initialMainWindow', ...Object.keys(bindings), 'let mainWindow = initialMainWindow;\n' + code + '\nreturn createWindow;')(initialMainWindow, ...Object.values(bindings))
 }
 

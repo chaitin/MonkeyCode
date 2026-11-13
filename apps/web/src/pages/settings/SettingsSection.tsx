@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
+ * [INPUT]: 依赖设置分区组件（含账号知识库）、用户外观偏好与语言切换入口。
  * [OUTPUT]: 外观仅保留默认关闭的工具摘要生成开关；导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
- * [POS]: 设置页的分区路由；设备分区自带标题、工具栏与手机配对入口，外观按主题、主题色、背景、界面大小和语言排列，使用沿用主题轮廓的浅底方圆矩形分组。
+ * [POS]: 设置页的分区路由；设备和知识库自带标题与工具栏，外观按主题、主题色、背景、界面大小和语言排列，使用沿用主题轮廓的浅底方圆矩形分组。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
@@ -31,6 +31,7 @@ import { GoalsSection } from './sections/GoalsSection'
 import { RulesSection } from './sections/RulesSection'
 import { ShortcutsSection } from './sections/ShortcutsSection'
 import { SkillsSection } from './sections/SkillsSection'
+import { KnowledgeBasesSection } from './sections/KnowledgeBasesSection'
 import { StorageSection } from './sections/StorageSection'
 import { ToolsSection } from './sections/ToolsSection'
 import { UpdatesSection } from './sections/UpdatesSection'
@@ -119,6 +120,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     models: ModelsSection,
     goals: GoalsSection,
     skills: SkillsSection,
+    knowledgeBases: KnowledgeBasesSection,
     tools: ToolsSection,
     browser: BrowserConnectionSettings,
     rules: RulesSection,
@@ -131,6 +133,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
   }
   const Section = SECTIONS[section]
   if (section === 'devices') return <DeviceDirectorySection />
+  if (section === 'knowledgeBases') return <KnowledgeBasesSection />
 
   return (
     <div className={cn('flex w-full min-w-0 flex-col gap-6', isResourceSection && 'gap-4')}>

@@ -1,0 +1,43 @@
+/**
+ * [INPUT]: 依赖路由库 ID、当前账号、绑定账号的知识库客户端和完整详情视图。
+ * [OUTPUT]: 提供原生窗口的知识库整页，按 ID 读取详情、加载失败重试和窗口标题同步。
+ * [POS]: 位于工作台壳层之外；不创建会话执行连接，目录和正文占满标题栏下方空间。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useCallback, useEffect } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { Button } from '@monkeyai/ui/components/button'
+import { useAuth } from '@/entities/account/store'
+import { useKnowledgeClient } from '@/features/settings/useKnowledgeClient'
+import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
+import { host } from '@/services/host'
+import { KnowledgeBaseDetails } from './settings/sections/KnowledgeBaseDetails'
+import { KnowledgeError, KnowledgeLoading } from './settings/sections/KnowledgeBaseListControls'
+import './settings/settings.css'
+import './settings/sections/knowledge-bases.css'
+
+export function KnowledgeBasePage() {
+  const { id = '' } = useParams()
+  const account = useAuth(state => state.account)
+  if (!account) return null
+  return <KnowledgeBase key={`${account.server.url}:${account.user.id}:${id}`} id={id} userId={account.user.id} serverUrl={account.server.url} />
+}
+
+function KnowledgeBase({ id, userId, serverUrl }: { id: string; userId: string; serverUrl: string }) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const client = useKnowledgeClient(userId, serverUrl)
+  const load = useCallback(() => client.get(id), [client, id])
+  const state = useKnowledgeQuery(load)
+  const title = state.data?.resource.name ?? t('settings.sections.knowledgeBases')
+  useEffect(() => { document.title = title }, [title])
+  return <main className="settings-dialog knowledge-window">
+    {host.kind !== 'electron' && <Button className="self-start m-3" variant="ghost" size="sm" onClick={() => { void navigate('/?settings=knowledgeBases') }}>{t('settings.knowledgeBases.back')}</Button>}
+    {state.data ? <KnowledgeBaseDetails client={client} kb={state.data.resource} userId={userId} /> : <div className="knowledge-page knowledge-window-state">
+      <h1>{title}</h1>
+      {state.loading && <KnowledgeLoading documents />}
+      {Boolean(state.error) && <KnowledgeError error={state.error} onRetry={state.refresh} />}
+    </div>}
+  </main>
+}

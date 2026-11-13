@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议、服务器证书策略及原生恢复策略。
- * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
+ * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台与知识库并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * 原生标题栏与页面共用高度；Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -14,16 +14,13 @@ import {
   crashReporter,
   Menu,
   nativeImage,
-  nativeTheme,
   protocol,
-  screen,
   shell,
   Tray,
   dialog,
   type OpenDialogOptions,
 } from 'electron'
 import { ErrorCode, type DeviceTarget } from '@monkeyai/protocol'
-import { DESKTOP_TITLEBAR_HEIGHT } from '@monkeyai/host-bridge'
 import { fileAttachments, PastedAttachments } from './attachments'
 import { attachmentDestination, remoteAttachmentPreview, setupUploads } from './uploads'
 import { setupFiles } from './files'
@@ -67,7 +64,7 @@ import { productName, resolveLocale } from './locale'
 import { applyApplicationMenu } from './app-menu'
 import { editCommand, imagePoint } from './edit-commands'
 import { trayMenuTemplate } from './tray-menu'
-import { sessionEnding, setupUpdater, type UpdaterHandle } from './updater'
+import { setupUpdater, type UpdaterHandle } from './updater'
 import { setupSessionNotifications } from './session-notifications'
 import { persistFileAccess, restoreProjectAccess } from './ohos-file-access'
 import { deviceName, osName as platformOsName, osVersion } from './os-info'
@@ -75,7 +72,8 @@ import { listSystemFonts } from './fonts'
 import { locationPaths, resolveStartup, type Startup } from './data-location'
 import { runMigration, runRecovery } from './data-migration'
 import { migrationScheduled, setupDataStorage } from './data-storage'
-import { titleBarOverlayColors } from './titlebar-colors'
+import { createAppWindow } from './app-window'
+import { setupKnowledgeWindows } from './knowledge-windows'
 import { setupOhosTitlebar } from './titlebar-ohos'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
@@ -108,12 +106,6 @@ const workbenches = new DeviceWorkbenches({
 
 // 主窗口 show 之后留给合成器一帧的时间再弹原生对话框（见 onReady 里的 .desktop 提示）
 const DESKTOP_ENTRY_PROMPT_DELAY_MS = 400
-const DEVICE_WINDOW_OFFSET = 32
-
-// 三个平台都不显示系统标题栏的名字（Windows / Linux 还有图标）：标题栏交给页面（见 web 的 .app-titlebar），原生按钮以 overlay 保留。
-// 按钮区按宿主选择透明或主题实色，符号色跟随页面主题。macOS 的红绿灯由系统绘制，没有颜色可设。
-const THEMED_TITLE_BAR = process.platform !== 'darwin'
-const titleBarColors = () => titleBarOverlayColors(readPrefs().theme, nativeTheme.shouldUseDarkColors, platform.titleBarOverlayBackground)
 let workspaceHost: ReturnType<typeof setupWorkspaceHost> | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -142,41 +134,9 @@ function showMainWindow(): void {
 function createWindow(target?: DeviceTarget, empty = false): BrowserWindow {
   const account = currentAccount()
   if (target && !account) throw new Error(ErrorCode.noActiveAccount)
-  const reference = target ? BrowserWindow.getFocusedWindow() ?? mainWindow : null
-  const referenceBounds = reference && !reference.isDestroyed() ? reference.getBounds() : null
-  // Electron 在 macOS 上的默认居中按整屏 frame 算，不扣菜单栏，配上 titleBarStyle: 'hidden' 还会再上移，
-  // 位置按工作区算，x/y 成对给；设备窗口跟随当前屏幕，并为错开预留空间。
-  const { x: areaX, y: areaY, width: areaWidth, height: areaHeight } = (referenceBounds ? screen.getDisplayMatching(referenceBounds) : screen.getPrimaryDisplay()).workArea
-  const minWidth = Math.min(960, areaWidth), minHeight = Math.min(600, areaHeight)
-  const offset = referenceBounds ? DEVICE_WINDOW_OFFSET : 0
-  const width = Math.min(1440, Math.max(minWidth, areaWidth - offset))
-  const height = Math.min(900, Math.max(minHeight, areaHeight - offset))
-  const position = (previous: number | undefined, start: number, available: number, size: number) => {
-    if (previous === undefined) return Math.round(start + (available - size) / 2)
-    const end = start + available - size
-    // 两侧都不足 32 像素时仍利用剩余空间；距离相同时优先右下方。
-    const forward = Math.min(previous + offset, end), backward = Math.max(previous - offset, start)
-    const shifted = forward - previous >= previous - backward ? forward : backward
-    return Math.round(Math.max(start, Math.min(shifted, end)))
-  }
-  const win = new BrowserWindow({
-    x: position(referenceBounds?.x, areaX, areaWidth, width),
-    y: position(referenceBounds?.y, areaY, areaHeight, height),
-    width,
-    height,
-    minWidth,
-    minHeight,
-    show: false,
-    // 页面载入后由 index.html 的 <title> 和 web 的品牌 hook 接管；界面文件读不出来时窗口只剩这个标题，所以也按语言给
+  const win = createAppWindow({
     title: target ? `${target.name} · ${productName(resolveLocale(readPrefs().locale, app.getLocale()))}` : productName(resolveLocale(readPrefs().locale, app.getLocale())),
-    ...(process.platform === 'linux' ? { icon: join(resourcesDir, 'icon.png') } : {}),
-    titleBarStyle: 'hidden',
-    titleBarOverlay: { ...(THEMED_TITLE_BAR ? titleBarColors() : {}), height: DESKTOP_TITLEBAR_HEIGHT },
-    webPreferences: {
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+    auxiliary: Boolean(target), reference: target ? BrowserWindow.getFocusedWindow() ?? mainWindow : null, quitting: () => quitting,
   })
   if (!target) mainWindow = win
   // 页面标题只由当前工作台更新，后台本机页面不能覆盖远程设备标题。
@@ -197,30 +157,6 @@ function createWindow(target?: DeviceTarget, empty = false): BrowserWindow {
   owner?.webContents.once('did-finish-load', () => { if (owner && !quitting) workbenches.activate(owner) })
   win.on('closed', () => {
     if (mainWindow === win) { mainWindow = null; mainWorkbench = null }
-  })
-  // Windows 关机或注销：系统会在退出途中结束进程，这时启动的安装器装不完。收进托盘的窗口同样收到这个事件。
-  // 只是重启管理器要求关闭应用（close-app）时会话并不结束，不管；Electron 22 不给原因，由更新器过一阵自己恢复
-  win.on('session-end', event => {
-    const reasons = (event as { reasons?: unknown } | undefined)?.reasons
-    if (Array.isArray(reasons) && reasons.length > 0 && reasons.every(reason => reason === 'close-app')) return
-    writeLog('info', 'main', `windows session is ending (${Array.isArray(reasons) ? reasons.join(',') : 'no reason given'}); updates will not be installed on this quit`)
-    sessionEnding()
-  })
-  if (THEMED_TITLE_BAR) {
-    // 冰川蓝/浅色、磨砂灰/深色共用同一套系统明暗，nativeTheme 不一定会再发 updated，偏好里的主题也要单独跟上。
-    const applyTitleBarColors = () => { if (!win.isDestroyed()) win.setTitleBarOverlay(titleBarColors()) }
-    nativeTheme.on('updated', applyTitleBarColors)
-    const unsubscribePrefs = onPrefsChanged((_next, patch) => { if (Object.hasOwn(patch, 'theme')) applyTitleBarColors() })
-    win.on('closed', () => { nativeTheme.off('updated', applyTitleBarColors); unsubscribePrefs() })
-  }
-  // Windows / Linux 的菜单画在窗口顶部，视觉上不要；只隐藏不删除，菜单里的快捷键才不会跟着没。
-  // DevTools 和重新加载全部由默认菜单的 accelerator 提供（Ctrl+Shift+I、Ctrl+R），不再手动补 F12 / F5。
-  if (process.platform !== 'darwin') win.setMenuBarVisibility(false)
-  // 关窗只是收进托盘，应用继续常驻；真正退出走托盘菜单或 Cmd+Q
-  win.on('close', (event) => {
-    if (quitting || target) return
-    event.preventDefault()
-    win.hide()
   })
   if (owner) {
     configureWorkbench(owner)
@@ -247,7 +183,23 @@ function createDeviceWorkbench(window: BrowserWindow, target: DeviceTarget): Dev
   return owner
 }
 
-function configureWorkbench(win: WorkspaceOwner): void {
+function createKnowledgeWorkbench(id: string): DeviceWorkbench {
+  const url = new URL(`/knowledge-bases/${encodeURIComponent(id)}`, webDevUrl ?? WEB_URL).href
+  const win = createAppWindow({ title: productName(resolveLocale(readPrefs().locale, app.getLocale())), auxiliary: true, reference: BrowserWindow.getFocusedWindow() ?? mainWindow, quitting: () => quitting })
+  const owner = new DeviceWorkbench(win, {
+    preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true, nodeIntegration: false,
+  }, value => {
+    if (win.isMinimized()) win.restore()
+    win.show(); value.focus()
+  })
+  // 账号资料没有会话执行连接，不登记为主应用工作台，也不装配工作区原生预览。
+  owner.setVisible(true)
+  configureWorkbench(owner, url)
+  void owner.webContents.loadURL(url).catch(error => writeLog('error', 'main', `knowledge window load failed: ${String(error)}`))
+  return owner
+}
+
+function configureWorkbench(win: WorkspaceOwner, homeUrl = webDevUrl ?? WEB_URL): void {
   const refreshCertificates = setupWorkbenchCertificates(win.webContents, () => currentAccount()?.server.url)
   const refresh = () => { void refreshCertificates().catch(error => writeLog('error', 'main', `workbench network reset failed: ${String(error)}`)) }
   const stopObserving = addAccountChangeListener(refresh)
@@ -273,7 +225,7 @@ function configureWorkbench(win: WorkspaceOwner): void {
   })
   // 主界面的子 frame 不能跳转到网络或宿主页面；HTML 预览使用独立的原生视图。
   desktopPlatform().protectFrames(win.webContents.id)
-  watchRenderer(win)
+  watchRenderer(win, homeUrl)
   win.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) payloadRecovery.loading()
   })
@@ -284,7 +236,7 @@ function configureWorkbench(win: WorkspaceOwner): void {
  * 关窗只是收进托盘，窗口不会重建，之后每次唤起看到的都是这个死壳。这里记下原因并按策略恢复。
  * 导航错误和假死只记日志；本地界面文件的读取恢复由协议层负责。
  */
-function watchRenderer(win: WorkspaceOwner): void {
+function watchRenderer(win: WorkspaceOwner, homeUrl: string): void {
   let recovery = initialRecoveryState()
   win.webContents.on('render-process-gone', (_event, details) => {
     writeLog('error', 'main', `renderer process gone: ${details.reason} (exit code ${details.exitCode})`)
@@ -298,7 +250,7 @@ function watchRenderer(win: WorkspaceOwner): void {
     // 原地重载保留当前页面；紧接着又崩就退回首页，不再恢复上次会话（那一页的内容可能就是原因）
     writeLog('info', 'main', action === 'reload' ? 'reloading renderer' : 'reloading renderer at the home page')
     if (action === 'reload') win.webContents.reload()
-    else void win.webContents.loadURL(webDevUrl ?? WEB_URL)
+    else void win.webContents.loadURL(homeUrl)
   })
   win.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
     // -3 是 ERR_ABORTED：导航被新的导航或我们自己的拦截取消，不是失败
@@ -469,6 +421,7 @@ function onReady(): void {
   setupPairing()
   setupRuntimeInstaller()
   setupAccountRequests()
+  setupKnowledgeWindows(createKnowledgeWorkbench)
   setupDeviceDirectory({
     open: (target, newWindow) => workbenches.open(target, newWindow),
     has: target => workbenches.has(target),

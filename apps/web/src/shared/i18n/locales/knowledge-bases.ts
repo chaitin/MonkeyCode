@@ -1,0 +1,56 @@
+/**
+ * [INPUT]: 依赖知识库的权限、文本导入和异步学习契约。
+ * [OUTPUT]: 提供知识库设置、学习进度、空态和文档编辑的中英文文案。
+ * [POS]: 设置词表的知识库分区；不把入队成功表述为学习完成。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+export const knowledgeBasesZh = {
+  hint: '集中保存参考资料。启用“知识库”连接器后，助理可检索你有权访问的已学习文档。',
+  create: '新建知识库', edit: '编辑知识库', search: '搜索知识库', description: '描述',
+  documents: '文档', createDocument: '新建文档', editDocument: '编辑文档', searchDocuments: '搜索标题或文件名',
+  back: '返回知识库', windowUnavailable: '请更新并重启桌面端，以使用知识库独立窗口。', directory: '目录', allMaterials: '全部资料', location: '当前位置',
+  folder: '文件夹', createFolder: '新建文件夹', renameFolder: '重命名', folderName: '文件夹名称', entryCount: '{{count}} 项资料',
+  nonemptyFolder: '请先移走或删除文件夹中的内容。', deleteFolderHint: '将永久删除这个空文件夹。', title: '标题', content: '正文', import: '导入文本文件',
+  fileHint: '支持 UTF-8 编码的 Markdown 和 TXT，单篇最多 1 MiB。',
+  fileInvalid: '请选择 1 MiB 以内、内容非空的 UTF-8 Markdown 或 TXT 文件。',
+  contentLimit: '正文最多 1 MiB。', queued: '文档已保存，等待学习',
+  readOnly: '此知识库只读。只有个人知识库的创建者可以修改文档。',
+  deleteHint: '将永久删除知识库及其全部文档。', deleteDocumentHint: '将永久删除该文档及其检索索引。',
+  counts: '{{learned}} / {{total}} 篇已学习', hybrid: '混合检索', lexical: '全文检索',
+  activeCount: '{{count}} 个学习任务', failedCount: '{{count}} 个任务失败', noDescription: '尚未添加描述', textDocument: '文本资料',
+  clearSearch: '清空搜索', clearFilters: '清除筛选', searchHint: '试试其他关键词，或清除筛选查看全部资料。',
+  emptyHint: '从一份参考资料开始，为助理建立可检索的知识。新建的知识库会保存在“我创建的”中。',
+  emptyDocumentsHint: '添加文档或导入 Markdown、TXT 文件，学习完成后即可检索。',
+  emptyReadOnlyHint: '创建者添加文档后，资料会显示在这里。',
+  status: '学习状态', allStatuses: '全部状态', pending: '等待学习', learning: '学习中', learned: '已学习', failed: '学习失败',
+  empty: '暂无知识库', emptyDocuments: '暂无文档',
+  previous: '上一页', next: '下一页', page: '第 {{page}} 页 · 共 {{total}} 条',
+  unavailable: '当前服务器尚未提供知识库，请更新服务器后重试。',
+  writeHint: '文档保存后将自动学习，完成后可供助理检索。',
+  documentEditHint: '保存将替换当前正文并重新学习。多人或助理同时编辑时，请先核对最新正文。',
+}
+export const knowledgeBasesEn: Record<keyof typeof knowledgeBasesZh, string> = {
+  hint: 'Keep reference material together. Enable the Knowledge Base connector so the assistant can search learned documents you can access.',
+  create: 'New knowledge base', edit: 'Edit knowledge base', search: 'Search knowledge bases', description: 'Description',
+  documents: 'Documents', createDocument: 'New document', editDocument: 'Edit document', searchDocuments: 'Search title or file name',
+  back: 'Back to knowledge bases', windowUnavailable: 'Update and restart the desktop app to open knowledge bases in a separate window.', directory: 'Contents', allMaterials: 'All materials', location: 'Current location',
+  folder: 'Folder', createFolder: 'New folder', renameFolder: 'Rename', folderName: 'Folder name', entryCount: '{{count}} items',
+  nonemptyFolder: 'Move or delete the contents of this folder first.', deleteFolderHint: 'Permanently delete this empty folder.', title: 'Title', content: 'Content', import: 'Import text file',
+  fileHint: 'UTF-8 Markdown and TXT, up to 1 MiB per document.',
+  fileInvalid: 'Choose a non-empty UTF-8 Markdown or TXT file up to 1 MiB.',
+  contentLimit: 'Content is limited to 1 MiB.', queued: 'Document saved and queued for learning',
+  readOnly: 'This knowledge base is read-only. Only the owner of a personal knowledge base can change its documents.',
+  deleteHint: 'Permanently delete this knowledge base and all its documents.', deleteDocumentHint: 'Permanently delete this document and its search index.',
+  counts: '{{learned}} / {{total}} documents learned', hybrid: 'Hybrid search', lexical: 'Full-text search',
+  activeCount: '{{count}} learning jobs', failedCount: '{{count}} failed jobs', noDescription: 'No description yet', textDocument: 'Text document',
+  clearSearch: 'Clear search', clearFilters: 'Clear filters', searchHint: 'Try another keyword, or clear the filters to see all references.',
+  emptyHint: 'Start with a reference your assistant can search. New knowledge bases are saved under Created by me.',
+  emptyDocumentsHint: 'Add a document or import a Markdown or TXT file. It becomes searchable once learning is complete.',
+  emptyReadOnlyHint: 'Documents will appear here when the owner adds them.',
+  status: 'Learning status', allStatuses: 'All statuses', pending: 'Pending', learning: 'Learning', learned: 'Learned', failed: 'Failed',
+  empty: 'No knowledge bases', emptyDocuments: 'No documents',
+  previous: 'Previous', next: 'Next', page: 'Page {{page}} · {{total}} items',
+  unavailable: 'This server does not provide knowledge bases yet. Update the server and try again.',
+  writeHint: 'Saved documents are learned automatically, then become available for the assistant to search.',
+  documentEditHint: 'Saving replaces the content and queues learning again. Check the latest content when others or the assistant may be editing it.',
+}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信设备目录、控制端账号请求、共享身份与别名校验、工作台协调器及页面目标绑定。
- * [OUTPUT]: 提供设备选择、别名写入、应用设置及原生接口白名单；远程页面可上报读取诊断。
+ * [OUTPUT]: 提供设备选择、别名写入、应用设置及原生接口白名单；远程页面可打开账号知识库窗口和上报读取诊断。
  * [POS]: 设备选择的主进程边界；renderer 只提交设备标识，不能自报端点或权限。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { accountRuntimeRequest, runtimeDevices, runtimeReasonError, runtimeTarge
 
 const remoteHostChannels = new Set([
   'runtime:endpoint', 'devices:target', 'devices:list', 'devices:open', 'devices:local', 'devices:close',
-  'settings:open', 'settings:closed', 'account:request', 'feedback:capture',
+  'settings:open', 'settings:closed', 'knowledge:open', 'account:request', 'feedback:capture',
   'app:info', 'auth:status', 'auth:branding', 'accounts:list',
   'prefs:get', 'prefs:set', 'edit:command', 'edit:copyImage', 'fonts:list', 'hotkeys:set',
   'shell:openExternal', 'update:status', 'update:history',

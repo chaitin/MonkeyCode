@@ -1,0 +1,31 @@
+// [INPUT]: 依赖账号知识库客户端、当前账号身份和 ACP 参数表。
+// [OUTPUT]: 注册知识库及文档的八个账号方法。
+// [POS]: 账号代理边界；写入前核对服务器与用户，远程执行通道不开放。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+package app
+
+import (
+	"context"
+	"strings"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+)
+
+func (a *App) registerKnowledge() {
+	for _, action := range []string{"list", "get", "save", "delete", "documents/list", "documents/get", "documents/save", "documents/delete"} {
+		a.withParams("_monkeyai/kb/"+action, func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+			if a.api == nil {
+				return nil, jsonrpc.InvalidRequest("auth_required")
+			}
+			if p["userId"] != a.opts.UserID || strings.TrimRight(p["serverUrl"].(string), "/") != strings.TrimRight(a.api.ServerURL, "/") {
+				return nil, jsonrpc.InvalidRequest("account_changed")
+			}
+			result, err := controlplane.NewResourceClient(a.api, a.opts.UserID).Knowledge(ctx, action, p)
+			if action == "list" && controlplane.IsStatus(err, 404) {
+				return nil, jsonrpc.InvalidRequest("knowledge_unavailable")
+			}
+			return result, err
+		})
+	}
+}

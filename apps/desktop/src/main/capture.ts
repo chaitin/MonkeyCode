@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖原生截图的尺寸与编码接口、宿主截图契约和共享错误码。
+ * [OUTPUT]: 提供 encodeCapture，将截图缩至宽度上限，优先 PNG，超出预算时尝试 JPEG。
+ * [POS]: 反馈截图的编码边界；仅依赖图像接口，不发起截图或网络请求。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { NativeImage } from 'electron'
 import type { WindowCapture } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'

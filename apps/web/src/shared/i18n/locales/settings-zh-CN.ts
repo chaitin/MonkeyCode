@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
+ * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsZh；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,8 +8,10 @@ import { cloudComputersZh } from './cloud-computers.ts'
 import { deviceInstallZh } from './device-install.ts'
 import { phonePairingZh } from './phone-pairing.ts'
 import { expertSettingsZh } from './experts.ts'
+import { knowledgeBasesZh } from './knowledge-bases.ts'
 
 export const settingsZh = {
+  knowledgeBases: knowledgeBasesZh,
   cloudComputers: cloudComputersZh,
   pairing: phonePairingZh,
   goals: {
@@ -162,6 +164,7 @@ export const settingsZh = {
   },
   groups: { general: '常规', workspace: '助手配置' },
   sections: {
+    knowledgeBases: '知识库',
     devices: '设备',
     billing: '积分',
     browser: '浏览器',

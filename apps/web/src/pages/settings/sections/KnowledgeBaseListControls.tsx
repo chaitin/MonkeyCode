@@ -1,0 +1,65 @@
+/**
+ * [INPUT]: 依赖共享输入、按钮、图标、错误文案和知识库分页大小。
+ * [OUTPUT]: 提供搜索、刷新、卡片或目录行骨架、空态、分页和读取错误提示。
+ * [POS]: 库与文档共用的无状态视图；读取失败、空目录和无搜索结果分别展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useTranslation } from 'react-i18next'
+import { useRef } from 'react'
+import { KNOWLEDGE_PAGE_SIZE } from '@monkeyai/protocol'
+import { Button } from '@monkeyai/ui/components/button'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@monkeyai/ui/components/input-group'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { AlertCircleIcon, LibraryIcon, Cancel01Icon, RefreshIcon, Search01Icon } from '@hugeicons/core-free-icons'
+import { errorMessage } from '@/shared/errors'
+
+export function KnowledgeSearch({ label, value, onChange }: { label: string; value: string; onChange(value: string): void }) {
+  const { t } = useTranslation()
+  const inputRef = useRef<HTMLInputElement>(null)
+  return <InputGroup className="knowledge-search" data-search-field>
+    <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true" /></InputGroupAddon>
+    <InputGroupInput ref={inputRef} aria-label={label} placeholder={label} value={value} onChange={event => onChange(event.target.value)} />
+    {value && <InputGroupAddon align="inline-end"><InputGroupButton size="icon-xs" aria-label={t('settings.knowledgeBases.clearSearch')} onClick={() => { onChange(''); inputRef.current?.focus() }}><HugeiconsIcon icon={Cancel01Icon} size={13} /></InputGroupButton></InputGroupAddon>}
+  </InputGroup>
+}
+export function KnowledgeRefresh({ loading, onRefresh }: { loading: boolean; onRefresh(): void }) {
+  const { t } = useTranslation()
+  return <Button variant="ghost" size="icon-sm" disabled={loading} aria-label={t('settings.resources.refresh')} title={t('settings.resources.refresh')} onClick={onRefresh}><HugeiconsIcon icon={RefreshIcon} size={16} className={loading ? 'knowledge-refreshing' : undefined} /></Button>
+}
+export function KnowledgeLoading({ documents = false }: { documents?: boolean }) {
+  const { t } = useTranslation()
+  return <div role="status" aria-label={t('settings.common.loading')} className={documents ? 'knowledge-skeleton-list' : 'knowledge-grid'}>
+    {Array.from({ length: 4 }, (_, index) => documents
+      ? <div key={index} className="knowledge-skeleton-row" aria-hidden="true"><i /><i /></div>
+      : <div key={index} className="knowledge-card knowledge-card-skeleton" aria-hidden="true">
+        <div className="knowledge-card-top">
+          <span className="knowledge-book" />
+          <div className="knowledge-card-title"><div className="knowledge-skeleton-title"><i /></div><div className="knowledge-retrieval"><i /></div></div>
+        </div>
+        <div className="knowledge-description"><i /><i /></div>
+        <div className="knowledge-card-progress">
+          <div className="knowledge-progress-label"><i /></div>
+          <div className="knowledge-progress-track" />
+        </div>
+        <div className="knowledge-card-footer"><i /></div>
+      </div>)}
+  </div>
+}
+export function KnowledgeEmpty({ title, hint, filtered, onClear }: { title: string; hint: string; filtered?: boolean; onClear?: () => void }) {
+  const { t } = useTranslation()
+  return <div className="knowledge-empty" role="status">
+    <span className="knowledge-empty-icon"><HugeiconsIcon icon={filtered ? Search01Icon : LibraryIcon} size={26} strokeWidth={1.5} aria-hidden="true" /></span>
+    <h3>{title}</h3><p>{hint}</p>
+    {onClear && <Button size="sm" variant="outline" onClick={onClear}>{t('settings.knowledgeBases.clearFilters')}</Button>}
+  </div>
+}
+export function KnowledgeError({ error, onRetry }: { error: unknown; onRetry(): void }) {
+  const { t } = useTranslation()
+  const message = errorMessage(error)
+  return <div role="alert" className="knowledge-error"><HugeiconsIcon icon={AlertCircleIcon} size={20} aria-hidden="true" /><p>{message.includes('knowledge_unavailable') ? t('settings.knowledgeBases.unavailable') : message}</p><Button size="sm" variant="outline" onClick={onRetry}>{t('settings.resources.reload')}</Button></div>
+}
+export function KnowledgePagination({ page, total, onPage }: { page: number; total: number; onPage(page: number): void }) {
+  const { t } = useTranslation()
+  if (!total && page === 1) return null
+  return <div className="knowledge-pagination"><span>{t('settings.knowledgeBases.page', { page, total })}</span>{(total > KNOWLEDGE_PAGE_SIZE || page > 1) && <div><Button size="sm" variant="outline" disabled={page === 1} onClick={() => onPage(page - 1)}>{t('settings.knowledgeBases.previous')}</Button><Button size="sm" variant="outline" disabled={page * KNOWLEDGE_PAGE_SIZE >= total} onClick={() => onPage(page + 1)}>{t('settings.knowledgeBases.next')}</Button></div>}</div>
+}

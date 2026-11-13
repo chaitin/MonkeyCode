@@ -46,6 +46,8 @@
 
 子模块：
 
+- [edit-menu/guidelines.md](edit-menu/guidelines.md)：桌面右键目标解析与原生编辑命令接线。
+
 - [layout/guidelines.md](layout/guidelines.md)：共享页面标题行与容器样式边界。
 
 - [markdown/guidelines.md](markdown/guidelines.md)：受控 Markdown、文件与图片访问、图表和节点适配器。

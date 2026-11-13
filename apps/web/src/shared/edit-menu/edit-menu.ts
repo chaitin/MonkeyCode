@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 DOM 选区、输入控件和宿主编辑命令及平台类型。
+ * [OUTPUT]: 提供右键目标解析、菜单分组和快捷键文案；密码框不提供复制与剪切。
+ * [POS]: 右键菜单的纯规则层；由 EditContextMenu 展示和执行，不发起宿主调用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { EditCommand, HostPlatform } from '@monkeyai/host-bridge'
 
 // 桌面端右键菜单的内容：Electron 不带默认菜单，输入框右键什么都不弹。

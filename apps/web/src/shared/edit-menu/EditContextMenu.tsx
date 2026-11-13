@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖右键目标解析、共享菜单、语言资源和宿主编辑命令。
+ * [OUTPUT]: 提供 EditContextMenu；保存右键选区，菜单关闭归还焦点后执行命令。
+ * [POS]: 桌面页面的全局右键入口；浏览器保留原生菜单，组件自行拦截的右键不接管。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from '@monkeyai/ui/components/dropdown-menu'

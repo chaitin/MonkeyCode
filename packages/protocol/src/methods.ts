@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状。
+ * [OUTPUT]: 登记账号知识库与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状。
  * [POS]: 客户端和 runtime 方法契约的唯一来源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { GoalPreferences, SessionGoalRequest } from './goal'
+import type { KnowledgeBaseInput, KnowledgeBaseQuery, KnowledgeDocumentInput, KnowledgeDocumentQuery } from './knowledge-bases'
 import type { CreateUserModelInput, DiscoverModelsInput, ModelTestRequest, ModelThinking, TestModelInput, UserModelInput } from './models'
 import { CHAT_PROTOCOLS } from './models.ts'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
@@ -302,6 +303,15 @@ const capabilityRegisterParams = described({ manifest: 'object' }, 'manifest 按
 })
 
 export const MONKEYAI_METHODS = {
+  // ---------- 账号知识库；不经过执行设备的远程通道 ----------
+  knowledgeBasesList: request<EnvironmentScope & KnowledgeBaseQuery>('_monkeyai/kb/list', '分页查询账号可访问的知识库', shape({ serverUrl: 'string', userId: 'string', owner: ['team', 'mine', 'shared'], page: 'number', page_size: 'number', q: 'string?', tag_ids: 'string[]?' })),
+  knowledgeBasesGet: request<EnvironmentScope & { id: string }>('_monkeyai/kb/get', '读取知识库详情和 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
+  knowledgeBasesSave: request<EnvironmentScope & { id?: string; etag?: string; input: KnowledgeBaseInput }>('_monkeyai/kb/save', '创建或修改个人知识库；修改携带原 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string?', etag: 'string?', input: 'object' })),
+  knowledgeBasesDelete: request<EnvironmentScope & { id: string; etag: string }>('_monkeyai/kb/delete', '按原 ETag 删除个人知识库及文档', shape({ serverUrl: 'string', userId: 'string', id: 'string', etag: 'string' })),
+  knowledgeDocumentsList: request<EnvironmentScope & KnowledgeDocumentQuery>('_monkeyai/kb/documents/list', '分页查询文档学习状态，不读取正文', shape({ serverUrl: 'string', userId: 'string', id: 'string', page: 'number', page_size: 'number', q: 'string?', status: 'string?' })),
+  knowledgeDocumentsGet: request<EnvironmentScope & { id: string; documentId: string }>('_monkeyai/kb/documents/get', '读取指定知识库中的文档正文', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string' })),
+  knowledgeDocumentsSave: request<EnvironmentScope & { id: string; documentId?: string; input: KnowledgeDocumentInput }>('_monkeyai/kb/documents/save', '新增或修改个人知识库文档并入队学习', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string?', input: 'object' })),
+  knowledgeDocumentsDelete: request<EnvironmentScope & { id: string; documentId: string }>('_monkeyai/kb/documents/delete', '删除个人知识库文档', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string' })),
   directories: { name: '_monkeyai/directories/list', direction: 'client→runtime', kind: 'request', summary: '浏览执行设备目录，供新会话或项目选择工作区', params: shape<DirectoryRequest>({ path: 'string?', offset: 'number?', revision: 'string?' }) },
   directoryCreate: request<DirectoryCreateRequest>('_monkeyai/directories/create', '在执行设备的已有目录下新建一个文件夹，不覆盖已有路径', shape({ path: 'string', name: 'string' })),
   // ---------- 能力 ----------

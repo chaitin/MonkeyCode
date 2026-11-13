@@ -1,0 +1,101 @@
+/**
+ * [INPUT]: 依赖真实设置与知识库整页、原生窗口入口、全局 Provider 和隔离账号内存资料。
+ * [OUTPUT]: 提供中英文、嵌套目录、明暗主题、空态与失败场景的可操作预览。
+ * [POS]: 知识库浏览器夹具；新增、编辑、删除仅修改内存，不访问真实账号。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { createRoot } from 'react-dom/client'
+import { MemoryRouter, Routes, Route } from 'react-router'
+import { createBrowserHost, type HostApi } from '@monkeyai/host-bridge'
+import type { Theme } from '../src/shared/prefs/store'
+import type { KnowledgeBase, KnowledgeBaseInput, KnowledgeDocument, KnowledgeDocumentInput } from '@monkeyai/protocol'
+import '../src/app/styles.css'
+import '../src/app/emboss.css'
+
+const nativeKnowledge = (window as Window & { knowledgeSmokeHost?: HostApi }).knowledgeSmokeHost?.knowledgeBases
+const params = new URLSearchParams(location.search)
+const knowledgeId = params.get('kb') ?? /^\/knowledge-bases\/([^/]+)$/.exec(location.pathname)?.[1]
+const theme = params.get('theme') || 'light'
+document.documentElement.classList.toggle('dark', theme === 'dark')
+if (['century-blue', 'textured-gray'].includes(theme)) document.documentElement.dataset.theme = theme
+const uuid = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const userId = uuid(1), serverUrl = 'https://knowledge-preview.invalid'
+const en = params.get('lang') === 'en'
+const names = en ? ['Product & design', 'Engineering handbook', 'Customer insights', 'Brand & content', 'Research notebook', 'Writing references', 'Team playbook'] : ['产品与设计', '工程实践手册', '客户洞察', '品牌与内容', '研究笔记', '写作素材', '团队协作指南']
+const descriptions = en ? ['Decisions, interaction patterns and design guidelines for a consistent product.', 'Architecture decisions, API references and our development workflow.', 'Turn customer interviews and product feedback into shared understanding.', 'One source for brand voice, messaging and content standards.', 'Articles, observations and ideas worth returning to.', 'Notes and references for the next good story.', 'How we work together, from onboarding to delivery.'] : ['汇集产品决策、交互规范与设计原则，让每一次协作都有据可循。', '架构决策、接口约定与研发流程，记录团队共同积累的工程经验。', '整理用户访谈与产品反馈，让真实的声音成为决策的依据。', '品牌语言、传播策略与内容规范，保持一致而清晰的表达。', '收集值得重读的文章、观察与想法，为下一次探索留下线索。', '灵感、素材与引用，让好故事从积累开始。', '从新人入职到项目交付，我们如何一起把事情做好。']
+let bases: KnowledgeBase[] = names.map((name, i) => ({
+  id: uuid(i + 10), name, description: descriptions[i], ownership_type: i < 4 ? 'system' : 'user',
+  user: { id: i < 4 || i === 6 ? uuid(2) : userId, name: i < 4 || i === 6 ? (en ? 'Alex Chen' : '陈知行') : (en ? 'Me' : '我') },
+  enabled: true, revision: 1, embedding_configured: i !== 3,
+  document_count: [48, 32, 16, 12, 8, 5, 24][i], learned_count: [48, 29, 16, 10, 8, 5, 24][i],
+  tags: i < 4 ? [{ id: uuid(100 + i), name: (en ? ['Design', 'Engineering', 'Research', 'Brand'] : ['设计', '研发', '用户研究', '品牌'])[i] }] : [],
+  index_job_summary: { pending: i === 1 ? 1 : 0, running: i === 1 ? 2 : 0, failed: i === 3 ? 2 : 0 },
+}))
+let documents: KnowledgeDocument[] = bases.flatMap(kb => Array.from({ length: 6 }, (_, i) => ({
+  id: uuid(Number(kb.id.slice(-2)) * 100 + i), kb_id: kb.id,
+  title: (en ? ['Product design principles', 'Interaction & motion guidelines', 'Component usage and accessibility', 'Research insights — November', 'Design review checklist', 'Long-form content and editorial guidelines for multilingual teams'] : ['产品设计原则', '交互与动效规范', '组件使用与无障碍指南', '用户研究洞察 · 十一月', '设计评审检查清单', '多语言团队的长篇内容编辑规范与写作参考资料'])[i],
+  node_type: 'document', parent_id: i < 3 ? uuid(Number(kb.id.slice(-2)) * 100 + 20) : i < 5 ? uuid(Number(kb.id.slice(-2)) * 100 + 21) : null, position: i,
+  source_type: i % 2 ? 'file' : 'text', file_name: i % 2 ? `design-reference-${i}.md` : null,
+  mime_type: 'text/markdown', size_bytes: 2400 + i * 512, revision: 1, updated_at: '2026-11-12T05:00:00Z',
+  status: i === 3 ? 'learning' : i === 4 ? 'pending' : i === 5 ? 'failed' : 'learned',
+  error_message: i === 5 ? (en ? 'Learning was interrupted. Check the document content and save again.' : '学习暂时中断，请检查文档内容后重新保存。') : null,
+  chunk_count: i < 3 ? 12 : 0,
+  content: en ? '# Design principles\n\nMake the next step clear.\n\nGood interfaces help people find the information they need, understand the current state and act with confidence.' : '# 产品设计原则\n\n让下一步清晰可见。\n\n好的界面帮助人们找到需要的信息，理解当前状态，并从容地完成工作。\n\n## 清楚地表达\n\n- 使用具体的对象与动作。\n- 保留必要的上下文。\n- 让每一个状态都有明确的反馈。',
+})))
+documents.push(...bases.flatMap(kb => Array.from({ length: 3 }, (_, i): KnowledgeDocument => ({
+  ...documents.find(doc => doc.kb_id === kb.id)!, id: uuid(Number(kb.id.slice(-2)) * 100 + 20 + i),
+  title: (en ? ['Design foundations', 'Research & review', 'Archive'] : ['设计基础', '研究与评审', '归档'])[i],
+  node_type: 'folder', parent_id: i === 2 ? uuid(Number(kb.id.slice(-2)) * 100 + 21) : null, position: i,
+  source_type: 'text', file_name: null, content: '', status: 'learned', error_message: null,
+}))))
+if (params.get('scene') === 'empty-directory') documents = []
+if (params.get('scene') === 'long') {
+  const first = documents[0]
+  first.content = Array.from({ length: 40 }, (_, i) => `## ${en ? 'Release notes' : '版本更新日志'} ${i + 1}\n\n${first.content}`).join('\n\n')
+  documents.push(...Array.from({ length: 30 }, (_, i) => ({ ...first, id: uuid(5000 + i), title: `${en ? 'Reference' : '参考资料'} ${i + 1}`, content: '', position: i + 6 })))
+}
+if (params.get('scene') === 'empty') bases = []
+window.monkeyai = {
+  ...createBrowserHost(), kind: 'electron', platform: 'darwin',
+  knowledgeBases: nativeKnowledge ?? { open: async (_scope, id) => { const url = new URL(location.href); url.searchParams.set('kb', id); location.assign(url) } },
+  accountRequest: async (method, input) => {
+    const p = input as { id?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput }
+    await new Promise(resolve => setTimeout(resolve, params.get('scene') === 'loading' ? 60000 : 160))
+    if (params.get('scene') === 'error') return { error: { code: -32600, message: 'Invalid request', data: { reason: 'knowledge_unavailable' } } }
+    let result: unknown
+    if (method.endsWith('/documents/list')) {
+      const items = documents.filter(doc => doc.kb_id === p.id && (!p.status || doc.status === p.status) && (!p.q || [doc.title, doc.file_name].join(' ').toLowerCase().includes(p.q.toLowerCase())))
+      result = { items: items.slice((p.page - 1) * p.page_size, p.page * p.page_size).map(({ content: _content, ...summary }) => summary), total_count: items.length, page: p.page, page_size: p.page_size }
+    } else if (method.endsWith('/documents/get')) result = documents.find(doc => doc.id === p.documentId)
+    else if (method.endsWith('/documents/save')) {
+      const previous = documents.find(doc => doc.id === p.documentId)
+      const doc: KnowledgeDocument = { ...documents[0], parent_id: null, node_type: 'document', ...previous, ...p.input, id: p.documentId || crypto.randomUUID(), kb_id: p.id!, revision: (previous?.revision ?? 0) + 1, status: p.input.node_type === 'folder' ? 'learned' : 'pending', error_message: null }
+      documents = [doc, ...documents.filter(value => value.id !== doc.id)]; result = doc
+    } else if (method.endsWith('/documents/delete')) { documents = documents.filter(doc => doc.id !== p.documentId); result = {} }
+    else if (method.endsWith('/list')) {
+      const items = bases.filter(kb => (p.owner === 'team' ? kb.ownership_type === 'system' : p.owner === 'mine' ? kb.user?.id === userId : kb.ownership_type === 'user' && kb.user?.id !== userId) && (!p.q || [kb.name, kb.description].join(' ').toLowerCase().includes(p.q.toLowerCase())))
+      result = { knowledge_bases: items.slice((p.page - 1) * p.page_size, p.page * p.page_size), total_count: items.length, page: p.page, page_size: p.page_size, version: 'preview' }
+    } else if (method.endsWith('/get')) { const resource = bases.find(kb => kb.id === p.id)!; result = { resource, etag: `"${resource.revision}"` } }
+    else if (method.endsWith('/save')) {
+      if (params.has('fail-save')) return { error: { code: -32603, message: 'HTTP 412' } }
+      const previous = bases.find(kb => kb.id === p.id)
+      const resource: KnowledgeBase = { ...bases[0], ...previous, ...p.input, id: p.id || crypto.randomUUID(), user: { id: userId, name: en ? 'Me' : '我' }, ownership_type: 'user', enabled: true, embedding_configured: true, revision: (previous?.revision || 0) + 1, document_count: previous?.document_count || 0, learned_count: previous?.learned_count || 0, tags: previous?.tags || [], index_job_summary: { pending: 0, running: 0, failed: 0 } }
+      bases = [resource, ...bases.filter(kb => kb.id !== resource.id)]; result = { resource, etag: `"${resource.revision}"` }
+    } else if (method.endsWith('/delete')) { bases = bases.filter(kb => kb.id !== p.id); result = {} }
+    else throw new Error('Unexpected preview account request')
+    return { result: result as never }
+  },
+}
+const { initI18n } = await import('../src/shared/i18n')
+await initI18n(en ? 'en-US' : 'zh-CN')
+const { useAuth } = await import('../src/entities/account/store')
+useAuth.setState({ status: 'authenticated', account: { id: userId, user: { id: userId, name: '预览账号' }, server: { kind: 'private', url: serverUrl }, lastUsedAt: '' } })
+const { SettingsDialog } = await import('../src/pages/settings/SettingsDialog')
+const { KnowledgeBasePage } = await import('../src/pages/KnowledgeBasePage')
+const { Providers } = await import('../src/app/providers')
+const { usePrefs } = await import('../src/shared/prefs/store')
+usePrefs.setState({ theme: theme as Theme })
+const { OhosTitlebar } = await import('../src/app/ohos-titlebar')
+const { applyWindowChrome } = await import('../src/app/window-chrome')
+applyWindowChrome(window.monkeyai)
+createRoot(document.getElementById('root')!).render(<MemoryRouter initialEntries={[knowledgeId ? `/knowledge-bases/${knowledgeId}` : '/?settings=knowledgeBases']}><OhosTitlebar /><Providers><Routes><Route path="/" element={<SettingsDialog />} /><Route path="/knowledge-bases/:id" element={<KnowledgeBasePage />} /></Routes></Providers></MemoryRouter>)

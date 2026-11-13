@@ -103,9 +103,9 @@ test('native color sources stay tied to the CSS surface, ink and grain', () => {
 
 for (const [platform, adapter] of [['win32', {}], ['win32', legacyPlatform], ['linux', {}], ['darwin', {}]]) {
   test(`${platform}/${adapter.titleBarOverlayBackground ?? 'transparent'} window creation, theme changes and cleanup preserve the correct overlay`, () => {
-    const index = ts.createSourceFile('index.ts', readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
+    const index = ts.createSourceFile('index.ts', readFileSync(new URL('../src/main/app-window.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
     const variable = name => index.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(value => value.name.getText(index) === name))
-    const factory = index.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'createWindow')
+    const factory = index.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'createAppWindow')
     assert.ok(factory)
     const nativeTheme = new EventEmitter()
     nativeTheme.shouldUseDarkColors = true
@@ -119,20 +119,20 @@ for (const [platform, adapter] of [['win32', {}], ['win32', legacyPlatform], ['l
       setMenuBarVisibility() {}
     }
     const dependencies = {
-      process: { platform }, platform: adapter, titleBarOverlayColors, nativeTheme,
+      process: { platform }, desktopPlatform: () => adapter, titleBarOverlayColors, nativeTheme,
       readPrefs: () => prefs, onPrefsChanged: listener => { listeners.add(listener); return () => listeners.delete(listener) },
       currentAccount: () => null, BrowserWindow: Window,
       screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1400, height: 900 } }) },
       productName: () => 'MonkeyAI', resolveLocale: () => 'en', app: { getLocale: () => 'en' },
       join: (...parts) => parts.join('/'), resourcesDir: '/resources', DESKTOP_TITLEBAR_HEIGHT,
     }
-    const code = ['THEMED_TITLE_BAR', 'titleBarColors', 'DEVICE_WINDOW_OFFSET'].map(name => {
+    const code = ['THEMED_TITLE_BAR', 'AUXILIARY_WINDOW_OFFSET'].map(name => {
       const declaration = variable(name)
       assert.ok(declaration, name)
       return declaration.getText(index)
     }).join('\n') + '\n' + factory.getText(index)
-    const createWindow = new Function(...Object.keys(dependencies), 'let mainWindow = null, mainWorkbench = null;\n' + compile(code) + '\nreturn createWindow;')(...Object.values(dependencies))
-    const win = createWindow(undefined, true)
+    const createWindow = new Function(...Object.keys(dependencies), 'const exports = {};\n' + compile(code) + '\nreturn createAppWindow;')(...Object.values(dependencies))
+    const win = createWindow({ title: 'MonkeyAI', quitting: () => false })
     if (platform === 'darwin') {
       assert.deepEqual(win.options.titleBarOverlay, { height: DESKTOP_TITLEBAR_HEIGHT })
       assert.equal(listeners.size, 0)

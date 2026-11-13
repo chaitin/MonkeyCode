@@ -9,6 +9,61 @@ package app
 
 // methodFields 是每个客户端方法的参数形状；校验顺序按表里字段的先后。
 var methodFields = map[string][]fieldRule{
+	"_monkeyai/kb/list": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "owner", Enum: []string{"team", "mine", "shared"}},
+		{Key: "page", Type: "number"},
+		{Key: "page_size", Type: "number"},
+		{Key: "q", Type: "string", Optional: true},
+		{Key: "tag_ids", Type: "string[]", Optional: true},
+	},
+	"_monkeyai/kb/get": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+	},
+	"_monkeyai/kb/save": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string", Optional: true},
+		{Key: "etag", Type: "string", Optional: true},
+		{Key: "input", Type: "object"},
+	},
+	"_monkeyai/kb/delete": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "etag", Type: "string"},
+	},
+	"_monkeyai/kb/documents/list": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "page", Type: "number"},
+		{Key: "page_size", Type: "number"},
+		{Key: "q", Type: "string", Optional: true},
+		{Key: "status", Type: "string", Optional: true},
+	},
+	"_monkeyai/kb/documents/get": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "documentId", Type: "string"},
+	},
+	"_monkeyai/kb/documents/save": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "documentId", Type: "string", Optional: true},
+		{Key: "input", Type: "object"},
+	},
+	"_monkeyai/kb/documents/delete": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "documentId", Type: "string"},
+	},
 	"_monkeyai/directories/list": {
 		{Key: "path", Type: "string", Optional: true},
 		{Key: "offset", Type: "number", Optional: true},
