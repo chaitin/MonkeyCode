@@ -426,7 +426,7 @@ export const MONKEYAI_METHODS = {
   configMcpTest: request<{ server: LocalMcpServer }>('_monkeyai/config/mcp/test', '测试一条本机 MCP 配置：值为空串的 header/env 键用同名服务器已保存的值补齐，握手并列出工具；不保存，结果不含凭据', shape({ server: 'object' })),
   configRulesSet: request<{ content?: string }>('_monkeyai/config/rules/set', '保存本机规则', shape({ content: 'string?' })),
   configWorkspaceSet: request<{ additional_directories?: string[] }>('_monkeyai/config/workspace/set', '保存额外工作目录；引擎只在启动时读取它，返回值的 requiresRestart 为 true 时需重启引擎才生效', shape({ additional_directories: 'string[]?' })),
-  configDisplaySet: request<{ tool_summaries?: boolean; tool_use_summaries?: boolean }>('_monkeyai/config/display/set', '保存摘要偏好；tool_summaries 控制展示，tool_use_summaries 控制新建和恢复会话的摘要生成；展示默认开启，生成默认关闭', shape({ tool_summaries: 'boolean?', tool_use_summaries: 'boolean?' })),
+  configDisplaySet: request<{ tool_summaries?: boolean; tool_use_summaries?: boolean }>('_monkeyai/config/display/set', '保存摘要偏好；tool_summaries 为旧展示偏好，tool_use_summaries 仅控制当前和后续会话的执行中进度摘要生成，默认关闭；执行后批次小结不再生成', shape({ tool_summaries: 'boolean?', tool_use_summaries: 'boolean?' })),
   configGoalsSet: request<GoalPreferences>('_monkeyai/config/goals/set', '保存新建持续目标的默认 Token 预算；正安全整数，null 恢复系统默认的 200000000 Token，不改变已有目标', shape({ default_token_budget: 'number|null' })),
   configExpertsSet: request<{ experts?: unknown[] }>('_monkeyai/config/experts/set', '保存本机专家', shape({ experts: 'array?' })),
   configSkillsImport: request<{ path: string }>('_monkeyai/config/skills/import', '导入本机技能', shape({ path: 'string' })),

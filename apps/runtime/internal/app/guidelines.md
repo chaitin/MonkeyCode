@@ -1,6 +1,6 @@
 # apps/runtime/internal/app/
 
-`_monkeyai/config/display/set` 独立接受 `tool_summaries` 和 `tool_use_summaries`，先完整校验；生成偏好在串行锁内先由客户端逐会话调用正式摘要接口同步运行中引擎，再持久化，写盘失败回滚引擎并报告错误，不要求重启。`summary_generation_test.go` 验证独立存储与参数校验；`tool_summaries_integration_test.go` 用真实引擎验证当前会话运行中关闭、开启及再次关闭后两类模型请求的实际数量，工具执行与输出不受影响。
+`_monkeyai/config/display/set` 独立接受 `tool_summaries` 和 `tool_use_summaries`，先完整校验；生成偏好在串行锁内先由客户端逐会话调用正式摘要接口同步运行中引擎，再持久化，写盘失败回滚引擎并报告错误，不要求重启。`summary_generation_test.go` 验证独立存储与参数校验；`tool_summaries_integration_test.go` 用真实引擎验证当前会话运行中关闭、开启及再次关闭后进度摘要请求随开关变化且执行后批次摘要请求始终为零，工具执行与输出不受影响。
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
