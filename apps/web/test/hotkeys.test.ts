@@ -270,7 +270,7 @@ test('⌘K opens the search dialog without touching the sidebar, only when there
     react: React,
     'react/jsx-runtime': require('react/jsx-runtime'),
     '@monkeyai/host-bridge': bridgeModule.exports,
-    'react-router': { useNavigate: () => () => {} },
+    'react-router': { useNavigate: () => () => {}, useLocation: () => ({ pathname: '/sessions/live', search: '', state: null }) },
     '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ toggleSidebar() {} }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => ({ toggle() {}, available: false }) },
@@ -296,6 +296,58 @@ test('⌘K opens the search dialog without touching the sidebar, only when there
   await React.act(async () => projects.setState({ projects: [{ id: 'p' }] }))
   assert.equal((await pressK()).defaultPrevented, true)
   assert.equal(useSearchDialog.getState().open, true)
+})
+
+test('⌘N opens a new session inside the project of the conversation it leaves', async (t) => {
+  const { create } = require('zustand')
+  const sessions = create(() => ({
+    ready: true,
+    views: {} as Record<string, { projectId?: string }>,
+    sessions: [{ id: 'scripted', projectId: 'p-scripted' }, { id: 'loose' }] as { id: string; projectId?: string }[],
+  }))
+  let pathname = '/sessions/scripted'
+  const navigations: unknown[][] = []
+  const { load, source } = createSourceLoader({
+    react: React,
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    '@monkeyai/host-bridge': bridgeModule.exports,
+    'react-router': {
+      useNavigate: () => (path: string, options: unknown) => { navigations.push([path, options]) },
+      useLocation: () => ({ pathname, search: '', state: null }),
+    },
+    '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ toggleSidebar() {} }) },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ toggle() {}, available: false }) },
+    '@/services/host': { host: { platform: 'darwin', setHotkeys: async () => {}, onHotkey: () => () => {} } },
+    '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ shortcuts: {} }) },
+    '@/features/sessions/store': { useSessions: sessions },
+    '@/features/projects/store': { useProjects: create(() => ({ projects: [] as unknown[] })) },
+  })
+  const { GlobalHotkeys } = load(source('app/shell/GlobalHotkeys.tsx'))
+  const last = () => navigations.at(-1) as [string, { flushSync?: boolean; state?: { focusComposer?: string } }]
+  // 路径换页会重新挂载工作台，快捷键回调随之重算。
+  const pressN = async (at: string) => {
+    pathname = at
+    const view = await mount(React.createElement(GlobalHotkeys))
+    await React.act(async () => void window.dispatchEvent(keydown({ key: 'n', code: 'KeyN', metaKey: true })))
+    await view.unmount()
+  }
+
+  await pressN('/sessions/scripted')
+  assert.equal(last()[0], '/projects/p-scripted', 'the live view is consulted first')
+  assert.equal(last()[1].flushSync, true)
+  assert.ok(last()[1].state?.focusComposer, 'the new page focuses its composer')
+
+  // 视图已被淘汰时回退到列表摘要。
+  sessions.setState({ views: { scripted: { projectId: undefined } } })
+  await pressN('/sessions/scripted')
+  assert.equal(last()[0], '/projects/p-scripted')
+
+  await pressN('/sessions/loose')
+  assert.equal(last()[0], '/')
+
+  await pressN('/sessions/creating/token')
+  assert.equal(last()[0], '/', 'a creation page has no previous conversation to inherit')
 })
 
 test('the fixed terminal shortcuts list Cmd+K clear only on macOS, where the terminal takes it over', async () => {

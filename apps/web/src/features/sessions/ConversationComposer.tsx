@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、常驻 Goal 入口与目标启动后才从输入框背后露出的窄背板；设置目标时只切换输入状态，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，Goal 入口位于该组之后，未启动及已启动标签均按客户端语言展示模式名称。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、常驻 Goal 入口与目标启动后才从输入框背后露出的窄背板；设置目标时只切换输入状态，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，Goal 入口位于该组之后，未启动及已启动标签均按客户端语言展示模式名称。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -28,6 +28,7 @@ import { beginMention, completeMention, mentionQuery } from './mention-query'
 import { createMentionSearch, type MentionSearchState } from './mention-search'
 import { GoalIcon, GoalPanel } from './GoalPanel'
 import { COMPACT_COMMAND, withBuiltinCommands, beginSkillCommand, builtinCommand, completeSkillCommand, leadingSkillQuery, matchSkillCommands, slashQuery } from './skill-commands'
+import { sendableQueuedMessages } from './queue-actions'
 import { ErrorCode } from '@monkeyai/protocol'
 import type { ComposerHandle, ComposerProps } from './composer-types'
 export type { ComposerActivity, ComposerHandle } from './composer-types'
@@ -76,6 +77,8 @@ function ComposerBody({
   activity,
   activitySlot,
   pendingSlot,
+  queue,
+  onSendQueued,
   headerSlot,
   selectedCanvasNodes = [],
   onDismissCanvasNode,
@@ -457,6 +460,13 @@ function ComposerBody({
     ...draft.files,
   ]
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
+  // 运行中、草稿为空且有可插队消息时，Enter 不再加入队列，而是按顺序发送下一条。
+  // 已交出的 id 记在 ref 里：队列快照回来之前再按 Enter 不会重发同一条。
+  // 下一条必须在按键当下重新算，渲染时算好的值不会跟着 ref 更新。
+  const queuedHandled = useRef<ReadonlySet<string>>(new Set())
+  const queuedReady = !newSession && Boolean(running) && !disabled && !submitting && !picking && !draft.editing && !goalArmed && !draft.text.trim() && !draft.files.length
+  const nextQueued = () => queuedReady ? sendableQueuedMessages(queue).find(message => !queuedHandled.current.has(message.id)) : undefined
+  const canSendQueued = queuedReady && sendableQueuedMessages(queue).some(message => !queuedHandled.current.has(message.id))
   const recallEnabled = !newSession && !disabled && !configuring && !submitting && !picking && !draft.editing && !skillMenuOpen && !mentionMenuOpen
   const canRecall = recallEnabled && !draft.text && !draft.files.length && inputHistory?.some(entry => entry.text || entry.files.length)
   const browsing = recallEnabled ? recalledHistory.current : null
@@ -597,6 +607,22 @@ function ComposerBody({
     if (event.key !== 'Enter') return
     if (!event.shiftKey) {
       event.preventDefault()
+      const queuedNext = nextQueued()
+      if (queuedNext) {
+        // 按住 Enter 不等于连续插队；一次完整按键只交一条。
+        if (!event.repeat) {
+          const id = queuedNext.id
+          queuedHandled.current = new Set(queuedHandled.current).add(id)
+          // 交付失败时把 id 放回去，用户再按一次仍能重试这条，而不是静默跳过。
+          const failed = (error: unknown) => {
+            queuedHandled.current = new Set([...queuedHandled.current].filter(item => item !== id))
+            showError(error)
+          }
+          try { void Promise.resolve(onSendQueued?.(id)).catch(failed) }
+          catch (error) { failed(error) }
+        }
+        return
+      }
       void submit()
     }
   }
@@ -605,7 +631,7 @@ function ComposerBody({
     : expanded ? `Esc ${t('composer.collapseInput')}`
     : draft.editing ? t('session.queue.editHint')
     : canRecall ? t('composer.recallHint')
-    : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })
+    : canSendQueued ? t('session.queue.sendNextHint') : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })
   const currentActivity = activity ?? (running ? 'running' : newSession && submitting ? 'creating' : configuring ? 'configuring' : undefined)
   const activeWork = currentActivity === 'preparing' || currentActivity === 'uploading' || currentActivity === 'submitting' || currentActivity === 'running' || currentActivity === 'creating' || currentActivity === 'configuring' || currentActivity === 'compacting'
   const canvasSelection = !draft.editing && selectedCanvasNodes.length > 0 ? (

@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 React 插槽与引用类型、宿主附件和会话协议。
- * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件。 包含目标栏、目标控制和创建目标的提交选项。
+ * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件，queue 让运行中的空输入回车逐条插队。 包含目标栏、目标控制和创建目标的提交选项。
  * [POS]: 会话输入框的类型边界；模型、思考深度与上下文用量统一由 modelControl 注入，组件继续重导出原有公共类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ReactNode, Ref } from 'react'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import type { SessionGoal, SessionGoalRequest, QueuedMessage, SessionPermissionMode, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
+import type { SessionGoal, SessionGoalRequest, QueuedMessage, SessionPermissionMode, SessionQueueSnapshot, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
 
 export type ComposerActivity = 'preparing' | 'uploading' | 'submitting' | 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
 
@@ -55,6 +55,10 @@ export interface ComposerProps {
   activity?: ComposerActivity
   activitySlot?: ReactNode
   pendingSlot?: ReactNode
+  /** 待发送队列快照：运行中且草稿为空时，Enter 按顺序把下一条可发送消息插进本轮。 */
+  queue?: SessionQueueSnapshot
+  /** 立即发送某条排队消息；由页面交给会话 store，输入框只负责选中下一条。 */
+  onSendQueued?(id: string): Promise<void> | void
   headerSlot?: ReactNode
   selectedCanvasNodes?: { id: string; title: string; preview?: string }[]
   /** 叉掉输入框里的选中容器。只取消选中，不删除容器。 */
