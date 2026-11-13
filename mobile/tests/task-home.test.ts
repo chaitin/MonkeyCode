@@ -1,10 +1,12 @@
 import {
   getHomeGreeting,
   getHomeHeadline,
-  HOME_RECOMMENDATIONS,
-  chooseHomeRecommendations,
   recentHomeTasks,
 } from '../src/lib/task-home';
+import {
+  HOME_RECOMMENDATIONS,
+  chooseHomeRecommendations,
+} from '../src/lib/task-home-recommendations';
 import { HOME_GREETINGS } from '../src/lib/task-home-copy';
 import {
   turnEnded,
@@ -88,6 +90,8 @@ it('chooses three different illustrated suggestions', () => {
 });
 
 it('keeps the suggestion pool varied and directly usable', () => {
+  // 内置推荐池只增不减：少于 200 条说明有内容被误删
+  expect(HOME_RECOMMENDATIONS.length).toBeGreaterThanOrEqual(200);
   expect(new Set(HOME_RECOMMENDATIONS.map(item => item.id)).size).toBe(
     HOME_RECOMMENDATIONS.length,
   );
