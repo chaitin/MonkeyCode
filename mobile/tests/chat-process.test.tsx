@@ -587,6 +587,68 @@ describe('消息操作行', () => {
     expect(found(rendered, 'assistant-actions')).toBeDefined();
   });
 
+  const NOW = new Date(2026, 10, 13, 13, 9, 20).getTime();
+  const stamped = (endedAt: number): ChatMessage => ({
+    ...message,
+    startedAt: endedAt - 90_000,
+    endedAt,
+  });
+
+  it('操作行右对齐显示今天的结束时间与用时', () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      const rendered = render(
+        <AssistantMessage message={stamped(NOW)} toolCalls={{}} />,
+      );
+      expect(texts(rendered)).toEqual(
+        expect.arrayContaining(['结束于 13:09 · 用时 1分钟 30秒']),
+      );
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('跨天时在时间前补「昨天」或「N 天前」', () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      const yesterday = new Date(2026, 10, 12, 13, 9).getTime();
+      expect(
+        texts(render(<AssistantMessage message={stamped(yesterday)} toolCalls={{}} />)),
+      ).toEqual(
+        expect.arrayContaining(['结束于 昨天 13:09 · 用时 1分钟 30秒']),
+      );
+      const daysAgo = new Date(2026, 10, 10, 13, 9).getTime();
+      expect(
+        texts(render(<AssistantMessage message={stamped(daysAgo)} toolCalls={{}} />)),
+      ).toEqual(
+        expect.arrayContaining(['结束于 3 天前 13:09 · 用时 1分钟 30秒']),
+      );
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('旧记录没有结束时刻时不显示右侧元信息，也不拿 at 冒充', () => {
+    const rendered = render(
+      <AssistantMessage message={{ ...message, at: 1 }} toolCalls={{}} />,
+    );
+    const all = texts(rendered);
+    expect(all.some(text => text.startsWith('结束于'))).toBe(false);
+    expect(all.some(text => text.includes('用时'))).toBe(false);
+  });
+
+  it('只有结束时刻、没有起点时只显示结束于', () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      const rendered = render(
+        <AssistantMessage message={{ ...message, endedAt: NOW }} toolCalls={{}} />,
+      );
+      expect(texts(rendered)).toEqual(expect.arrayContaining(['结束于 13:09']));
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('操作行只留复制，不再有编辑、重试与模型用量注脚', () => {
     const rendered = render(
       <AssistantMessage
@@ -1270,6 +1332,216 @@ describe('工具活动合并', () => {
       groupProcessEntries(entries(['a', 'b']), { a: bashA, b: bashB }),
     ).toHaveLength(2);
   });
+  it('代码模式的内层调用挂到 ExecuteCode 行下，不再平铺成顶层行', () => {
+    const program = call('exec', {
+      name: 'ExecuteCode',
+      kind: 'code',
+      input: { code: 'run()' },
+    });
+    const first = call('c1', { parentToolCallId: 'exec' });
+    const second = call('c2', {
+      parentToolCallId: 'exec',
+      input: { file_path: 'b.ts' },
+    });
+    const top = call('top');
+    const rows = groupProcessEntries(
+      entries(['exec', 'c1', 'c2', 'top']),
+      { exec: program, c1: first, c2: second, top },
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      kind: 'tools',
+      key: 'exec',
+      calls: [program],
+      children: [first, second],
+    });
+    expect(rows[1]).toMatchObject({ kind: 'tools', key: 'top' });
+  });
+
+  it('只有一个内层调用时提成一行，不再铺「批量执行 + 子项」两级', () => {
+    const program = call('exec', {
+      name: 'ExecuteCode',
+      kind: 'code',
+      input: { code: 'run()' },
+    });
+    const child = call('c1', {
+      name: 'Bash',
+      kind: 'command',
+      parentToolCallId: 'exec',
+      input: { command: 'tsc --noEmit' },
+    });
+    const rows = groupProcessEntries(entries(['exec', 'c1']), {
+      exec: program,
+      c1: child,
+    });
+    // 父行被吸收：直接显示这次内层调用，不再出现空的「批量执行」
+    expect(rows).toEqual([{ kind: 'tools', key: 'exec', calls: [child] }]);
+  });
+
+  it('父调用不是 ExecuteCode 或不在本块时，内层调用照常显示并缩进一档', () => {
+    const agent = call('agent', { name: 'Agent', kind: 'other' });
+    const child = call('child', { parentToolCallId: 'agent' });
+    expect(
+      groupProcessEntries(entries(['agent', 'child']), {
+        agent,
+        child,
+      }),
+    ).toMatchObject([
+      { key: 'agent' },
+      { key: 'child', calls: [child], nested: true },
+    ]);
+    // 父调用不在这一块里（例如翻页被切开）：子行照常显示，不凭空消失
+    expect(groupProcessEntries(entries(['child']), { child })).toMatchObject([
+      { key: 'child', nested: true },
+    ]);
+  });
+
+  it('两个以上内层调用才铺父行，且不与相邻调用合并', () => {
+    const program = call('exec', {
+      name: 'ExecuteCode',
+      kind: 'code',
+      input: { code: 'run()' },
+    });
+    const sibling = call('sibling', {
+      name: 'ExecuteCode',
+      kind: 'code',
+      input: { code: 'run()' },
+    });
+    const first = call('c1', { parentToolCallId: 'exec' });
+    const second = call('c2', {
+      parentToolCallId: 'exec',
+      input: { file_path: 'b.ts' },
+    });
+    const rows = groupProcessEntries(entries(['exec', 'c1', 'c2', 'sibling']), {
+      exec: program,
+      c1: first,
+      c2: second,
+      sibling,
+    });
+    expect(rows.map(row => row.kind === 'tools' && row.key)).toEqual([
+      'exec',
+      'sibling',
+    ]);
+    expect(rows[0]).toMatchObject({ children: [first, second] });
+  });
+
+  it('单个内层调用直接把这次调用显示成一行，不出现「批量执行」', () => {
+    const program = call('exec', {
+      name: 'ExecuteCode',
+      kind: 'code',
+      input: { code: 'run()' },
+    });
+    const child = call('c1', {
+      name: 'Bash',
+      kind: 'command',
+      parentToolCallId: 'exec',
+      input: { command: 'tsc --noEmit' },
+    });
+    const rendered = render(
+      <AssistantMessage
+        message={{
+          id: 'single',
+          role: 'assistant',
+          at: 1,
+          parts: [
+            { type: 'tool_call', toolCallId: 'exec' },
+            { type: 'tool_call', toolCallId: 'c1' },
+          ],
+        }}
+        toolCalls={{ exec: program, c1: child }}
+        collapseIntermediate
+      />,
+    );
+    const expand = (testID: string) => {
+      const trigger = rendered.root.findAll(
+        node =>
+          node.props.testID === testID &&
+          typeof node.props.onPress === 'function',
+      )[0];
+      if (trigger && trigger.props.accessibilityState?.expanded !== true)
+        ReactTestRenderer.act(() => trigger.props.onPress());
+    };
+    expand('process-toggle');
+    expand('tool-batch-toggle');
+    const all = texts(rendered);
+    expect(all).not.toContain('批量执行');
+    // 行标题来自被吸收的那次调用
+    expect(all.some(text => text.includes('tsc --noEmit'))).toBe(true);
+    expect(found(rendered, 'tool-call-c1')).toBeDefined();
+    expect(
+      rendered.root.findAll(
+        node =>
+          node.props.testID === 'tool-step-nested' &&
+          typeof node.type === 'string',
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('两个以上内层调用：父行说「批量执行」，子项缩进一档', () => {
+    const program = call('exec', {
+      name: 'ExecuteCode',
+      kind: 'code',
+      input: { code: 'run()' },
+    });
+    const first = call('c1', {
+      name: 'Bash',
+      kind: 'command',
+      parentToolCallId: 'exec',
+      input: { command: 'ls' },
+    });
+    const child = call('c2', {
+      name: 'Read',
+      parentToolCallId: 'exec',
+      input: { file_path: 'b.ts' },
+    });
+    const rendered = render(
+      <AssistantMessage
+        message={{
+          id: 'nested',
+          role: 'assistant',
+          at: 1,
+          parts: [
+            { type: 'tool_call', toolCallId: 'exec' },
+            { type: 'tool_call', toolCallId: 'c1' },
+            { type: 'tool_call', toolCallId: 'c2' },
+          ],
+        }}
+        toolCalls={{ exec: program, c1: first, c2: child }}
+        collapseIntermediate
+      />,
+    );
+    // 历史轮次默认收起：先展开外层过程，再展开工具卡片（已展开就不再点，避免又收起来）
+    const expand = (testID: string) => {
+      const trigger = rendered.root.findAll(
+        node =>
+          node.props.testID === testID && typeof node.props.onPress === 'function',
+      )[0];
+      if (trigger && trigger.props.accessibilityState?.expanded !== true)
+        ReactTestRenderer.act(() => trigger.props.onPress());
+    };
+    expand('process-toggle');
+    expand('tool-batch-toggle');
+    expect(texts(rendered)).toContain('批量执行');
+    expect(found(rendered, 'tool-call-exec')).toBeDefined();
+    // 子行各出现一次，且带缩进标记
+    for (const id of ['c1', 'c2']) {
+      expect(
+        rendered.root.findAll(
+          node =>
+            node.props.testID === `tool-call-${id}` &&
+            typeof node.type === 'string',
+        ),
+      ).toHaveLength(1);
+    }
+    expect(
+      rendered.root.findAll(
+        node =>
+          node.props.testID === 'tool-step-nested' &&
+          typeof node.type === 'string',
+      ),
+    ).toHaveLength(2);
+  });
+
   it('仅含已完成压缩记录的历史消息不占用消息行', () => {
     const rendered = render(
       <AssistantMessage

@@ -79,6 +79,10 @@ export function TaskHomeContent({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const reduced = useMotionReduced();
+  /*
+    未读只用来标注，不参与排序：它表示「我有没有看过」，
+    不该把一条早就结束的任务顶到刚聊过的任务前面（那会让列表随 delta 跳动）。
+  */
   const unread = useUnreadTasks(archiveScopeFor(machineId), sessions);
   const waiting = useTaskAttention(machineId);
   const [now, setNow] = useState(Date.now);
@@ -99,8 +103,8 @@ export function TaskHomeContent({
     };
   }, []);
   const recent = useMemo(
-    () => recentHomeTasks(sessions, unread, Math.max(now, Date.now())),
-    [sessions, unread, now],
+    () => recentHomeTasks(sessions, Math.max(now, Date.now())),
+    [sessions, now],
   );
   const availableRows =
     availableHeight === undefined ||

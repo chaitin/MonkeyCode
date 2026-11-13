@@ -164,7 +164,7 @@ describe('AssistantMessage 名行', () => {
     ).toHaveLength(1);
   });
 
-  it('设置昵称后名行换成新名字，时间戳保持不变', async () => {
+  it('设置昵称后名行换成新名字，且名行不再显示时间', async () => {
     let tree: ReactTestRenderer.ReactTestRenderer | null = null;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
@@ -180,8 +180,8 @@ describe('AssistantMessage 名行', () => {
     const all = texts(tree!);
     expect(all).toContain('审稿人');
     expect(all).not.toContain(DEFAULT_ROLE_NAME);
-    // 时间戳仍按消息自带的 at 显示；跨天时会补日期（T8），所以两种形态都算
-    expect(all.some(text => /\d{2}:\d{2}/.test(text))).toBe(true);
+    // 时间改由操作行右侧的「结束于 X · 用时 Y」承担；这条消息没有 endedAt，名行与操作行都不出现时分
+    expect(all.some(text => /\d{2}:\d{2}/.test(text))).toBe(false);
   });
 
   it('有头像地址时渲染图片块而不是品牌块', async () => {

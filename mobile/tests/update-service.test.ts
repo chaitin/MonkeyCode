@@ -35,13 +35,12 @@ it('latest 缺失本平台下载信息时不推荐更新', async () => {
   const service = require('../src/update/service') as typeof import('../src/update/service');
   await expect(service.checkForUpdates(true, true)).rejects.toThrow('发布信息不完整');
 });
-it('日志由内嵌 versions 提供，不因本平台 latest 为空而隐藏', async () => {
+it('日志随候选一起返回，不因本平台 latest 为空而隐藏提示', async () => {
   global.fetch = mockServer(true) as unknown as typeof fetch;
   const service = require('../src/update/service') as typeof import('../src/update/service');
-  await service.checkForUpdates(true, true);
-  expect((await service.loadVersionHistory())[0].changelog.items).toEqual(info.changelog.items);
+  expect((await service.checkForUpdates(true, true))?.changelog.items).toEqual(info.changelog.items);
   global.fetch = mockServer(false) as unknown as typeof fetch;
-  expect((await service.loadVersionHistory()).map(record => record.version)).toEqual([info.version]);
+  expect(await service.checkForUpdates(true, true)).toBeNull();
 });
 
 it('iOS 按实际已安装的 CFBundleVersion 比较，不从营销版本猜测；无效 build code 阻止推荐', async () => {
@@ -88,7 +87,6 @@ it('只读取 versions 五版窗口，数值降序展示日志，累计不重复
   await service.checkForUpdates(true, true);
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(service.useAppUpdate().upgradeNotes.map(record => record.version)).toEqual([info.version, ...intermediate.slice().reverse()]);
-  expect((await service.loadVersionHistory()).map(record => record.version)).toEqual([info.version, ...intermediate.slice().reverse(), '26.1110.1']);
   expect(fetchMock.mock.calls.every(([url]) => url.endsWith('/release-ios.json'))).toBe(true);
 });
 
@@ -117,7 +115,6 @@ it('平台 latest 即使不在最近五版中也能独立检查，不借用其�
   const service = require('../src/update/service') as typeof import('../src/update/service');
   expect((await service.checkForUpdates(true, true))?.version).toBe(info.version);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://download.example.invalid/mobile/release-ios.json']);
-  expect((await service.loadVersionHistory()).map(record => record.version)).toEqual(['26.1111.6', '26.1111.5', '26.1111.4', '26.1111.3', '26.1111.2']);
 });
 
 it('完整平台快照支持 ETag/304，直接复用包含日志与下载信息的缓存', async () => {

@@ -109,6 +109,26 @@ describe('session/update 增量累积', () => {
     }
   });
 
+  it('内层调用的父 id 从 update 的 _meta 读取，后续更新不丢', () => {
+    const first = applySessionUpdate(
+      [],
+      {},
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'child',
+        status: 'in_progress',
+        _meta: { parentToolCallId: 'exec' },
+      },
+    );
+    expect(first.toolCalls.child.parentToolCallId).toBe('exec');
+    const next = applySessionUpdate(first.messages, first.toolCalls, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'child',
+      status: 'completed',
+    });
+    expect(next.toolCalls.child.parentToolCallId).toBe('exec');
+  });
+
   it('多段正文续写到同一条助手消息', () => {
     let messages = empty();
     let toolCalls = {};
@@ -2829,6 +2849,36 @@ describe('ChatScreen', () => {
           node.props.accessibilityLabel.includes('分钟前'),
       ).length,
     ).toBeGreaterThan(0);
+  });
+
+  it('轮次结束的 messageTimings 按 id 补到助手消息上并显示结束时间与用时', async () => {
+    const endedAt = Date.now();
+    const startedAt = endedAt - 90_000;
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        state: { status: 'idle' },
+        messageTimings: [
+          { id: 'a1', startedAt, endedAt },
+          // 找不到的消息不能凭空造出来
+          { id: 'missing', startedAt: 1, endedAt: 2 },
+        ],
+      });
+      await flush();
+    });
+    const assistant = rendered.root
+      .findAllByType(AssistantMessage)
+      .find(node => node.props.message.id === 'a1')!;
+    expect(assistant.props.message.startedAt).toBe(startedAt);
+    expect(assistant.props.message.endedAt).toBe(endedAt);
+    const meta = texts(rendered).find(text => text.startsWith('结束于'));
+    expect(meta).toBeDefined();
+    expect(meta).toContain('· 用时 1分钟 30秒');
+    // 找不到的 id 不凭空造出消息
+    const responses = rendered.root.findAllByType(AssistantMessage);
+    expect(responses).toHaveLength(1);
+    expect(responses[0].props.message.id).toBe('a1');
   });
 });
 

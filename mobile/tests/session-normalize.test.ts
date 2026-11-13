@@ -8,6 +8,7 @@
 import {
   normalizeHistory,
   normalizeMessage,
+  normalizeMessageTimings,
   normalizeMessages,
   normalizeModes,
   normalizePart,
@@ -22,6 +23,32 @@ it('工具自己的开始结束时间独立归一，旧记录或无效时间不�
   for (const startedAt of [undefined, 0, -1, NaN, 'invalid']) {
     expect(normalizeToolCall('legacy', { startedAt }).startedAt).toBeUndefined();
   }
+});
+
+it('内层调用的父 id 原样保留，普通调用不编造父级', () => {
+  expect(
+    normalizeToolCall('child', { parentToolCallId: 'exec' }).parentToolCallId,
+  ).toBe('exec');
+  expect(normalizeToolCall('top', {}).parentToolCallId).toBeUndefined();
+  expect(
+    normalizeToolCall('blank', { parentToolCallId: '' }).parentToolCallId,
+  ).toBeUndefined();
+});
+
+it('轮次结束补发的消息用时只保留有效条目，并保证结束不早于开始', () => {
+  expect(
+    normalizeMessageTimings([
+      { id: 'a1', startedAt: 1000, endedAt: 5000 },
+      { id: 'clamped', startedAt: 9000, endedAt: 8000 },
+      { id: 'bad', startedAt: -1, endedAt: 5000 },
+      { startedAt: 1, endedAt: 2 },
+      'invalid',
+    ]),
+  ).toEqual([
+    { id: 'a1', startedAt: 1000, endedAt: 5000 },
+    { id: 'clamped', startedAt: 9000, endedAt: 9000 },
+  ]);
+  expect(normalizeMessageTimings(undefined)).toEqual([]);
 });
 
 /* ---------------- 实测样片（IMPLEMENTATION-NOTES 4.5） ---------------- */

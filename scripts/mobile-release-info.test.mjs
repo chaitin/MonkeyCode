@@ -51,4 +51,6 @@ for (const [label, notes, expectedItems] of [
   assert.equal(entry.android.artifacts[0].sha256, sha256(bytes))
   assert.equal(entry.changelog.sha256, sha256(notes))
   assert.equal(readFileSync(join(root, 'mobile/dist/.mobile-release-info/changelog.md'), 'utf8'), notes)
+  // publishedAt 取 tag 提交时间：重复构建不变，人工发布无需再记录。
+  assert.equal(entry.publishedAt, new Date(git(['log', '-1', '--format=%cI', 'v26.1111.1']).toString().trim()).toISOString())
 })

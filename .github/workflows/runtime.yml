@@ -47,7 +47,7 @@ jobs:
       - name: Check installer boundaries
         run: |
           node --test scripts/runtime-release.test.mjs scripts/publish-runtime.test.mjs
-          go -C apps/runtime test ./internal/bundledengine ./internal/deployment ./internal/distribution ./internal/identity ./cmd/monkeyai-runtime
+          go -C apps/runtime test -p 4 ./internal/bundledengine ./internal/deployment ./internal/distribution ./internal/identity ./cmd/monkeyai-runtime
       - name: Build single-file runtime
         env:
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}

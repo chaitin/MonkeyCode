@@ -9,9 +9,10 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 - `mobile-artifacts.mjs`：Android 按统一版本和 Gradle release 元数据校验 APK，iOS 按调用方从 archive 读出的 `CFBundleShortVersionString` 校验 IPA / 未签名 archive；归档到 `mobile/dist/updates/<platform>/arm64` 并生成 SHA256 清单，重复归档先清旧产物。
 - `mobile-release-info.mjs`：读取 tag 内独立手机日志并严格转换 string[]；空文件表示无手机变更，转换为 []，模板/空条目仍拒绝。通过 SDK aapt/apksigner 校验正式 APK，生成 WebDAV `.mobile-release-info/` 候选，Markdown 与 APK 均绑定摘要。
-- `publish-mobile-release.mjs`、`mobile-oss.mjs`：人工同步、平台标注/撤回、日志 list/alter；sync 读取 WebDAV tag 候选并验证真实 APK；完整历史、平台状态和人工日志存 WebDAV，不存 OSS 版本归档。OSS 仅 APK、三个公共快照和私有锁，不读写 versions/*.json，也不再需要 oss:ListObjects。默认同步不发布、APK 不覆盖、勘误保留；CLI --published-platforms 不变，不扫描本机凭据。
+- `publish-mobile-release.mjs`、`mobile-oss.mjs`：人工同步与平台标注/撤回；changelog 只认 CI 产物，不提供人工编辑命令。sync 读取 WebDAV tag 候选并验证真实 APK；WebDAV 状态只存版本元数据与平台标记（不含 changelog），OSS 仅 APK、三个公共快照和私有锁，不读写 versions/*.json，也不需要 oss:ListObjects。默认同步不发布、APK 不覆盖；CLI --published-platforms 不变，不扫描本机凭据。
+- `env-file.mjs`：发布脚本的本地配置入口，先读进程环境变量，再用 `$cwd/.env` 补缺失键；支持注释、`export`、单/双引号与行尾注释，不做变量插值；格式错误直接失败，错误信息不含值；`.env` 由根 `.gitignore` 排除，不读取其他认证文件。
 - `mobile-webdav-state.mjs`：按规范化公开根的 SHA256 隔离单份 `.mobile-release-state/<scope>.json`，保存 publicBase/updatedAt/versions；原始候选保持不可变。所有命令需 WebDAV，读写限 32 MiB；新文件 If-None-Match:*、已有文件强 ETag/If-Match，写后读回校验。OSS 共享锁内先保存 WebDAV，再更新快照，冲突/读取失败不降级空状态；中断重跑。OSS 已发布而 WebDAV 状态缺失时拒绝写入，迁移需受控进行，禁止用五版公开日志还原完整历史。
-- 平台快照含 platform/updatedAt/latest/versions，无 recentVersions 或详情 platforms；latest 为最高版 {version,versionCode} 或 null。WebDAV 完整状态先过滤本平台发布，再数值降序取五版，不删除完整历史。快照预检 ≤4 MiB、匿名校验，三平台不保证原子同步；OSS 旧归档/索引不读写、不自动删除。list-changelog 的 ETag 按该版本原始记录生成；整个 WebDAV 状态另做服务器 ETag 条件更新。
+- 平台快照含 platform/updatedAt/latest/versions，无 recentVersions 或详情 platforms；latest 为最高版 {version,versionCode} 或 null。WebDAV 完整状态先过滤本平台发布，再数值降序取五版，不删除完整历史。快照预检 ≤4 MiB、匿名校验，三平台不保证原子同步；OSS 旧归档/索引不读写、不自动删除。生成快照时按 tag 从 CI 候选读 changelog 并互校 sha256，状态文件另做服务器 ETag 条件更新。
 - platformRelease 对所有平台统一合并跳版日志：完整归档中「上一平台发布版 < 版本 ≤ 本次平台发布版」的原始条目按数值版本升序串接，跳版条目在本版日志之前；首次发布汇总此前归档，无后续发布的日志不倒灌。先按完整历史分段合并，再截取最近五版。只生成公开投影，不修改私有原始日志或擅自去重；重复生成幂等，勘误、补标、撤回自动重算区间。
 - `mobile-release-info.test.mjs`、`mobile-webdav-state.test.mjs`、`publish-mobile-release.test.mjs`：移动日志、真实工具输出解析、WebDAV ETag/条件请求、发布顺序、平台状态、幂等编辑、dry-run 与锁边界；纳入 test:mobile-ota。
 - `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、PR/main 工作流及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。

@@ -68,7 +68,7 @@ OTA_PUBLIC_BASE_URL 与 APP_RELEASE_URL 指向同一公开 HTTPS 目录，不带
 
 1. bucket **必须从未启用版本控制**。已经启用或暂停版本控制均不符合发布锁要求，脚本会拒绝写入。
 2. RAM 需要 bucket 级 oss:GetBucketVersioning、目标 prefix 的 GetObject/PutObject；DeleteObject 可仅授予 .mobile-publish.lock。不再列举 OSS，不需要 oss:ListObjects。
-3. OSS 仅保存 APK、release-<platform>.json 和私有发布锁，不再读写 versions/*.json。原始历史、平台状态和人工勘误存于受认证保护的 WebDAV `.mobile-release-state/<scope>.json`，scope 为规范化 OTA_PUBLIC_BASE_URL 的 SHA256。写状态需强 ETag/条件 PUT，不能将该目录匿名公开；也不改 CI tag 候选。
+3. OSS 仅保存 APK、release-<platform>.json 和私有发布锁，不再读写 versions/*.json。版本历史与平台状态存于受认证保护的 WebDAV `.mobile-release-state/<scope>.json`，scope 为规范化 OTA_PUBLIC_BASE_URL 的 SHA256；文件不含 changelog，文案始终取自各 tag 的 CI 候选。写状态需强 ETag/条件 PUT，不能将该目录匿名公开；也不改 CI tag 候选。
 4. APK 使用 immutable 长缓存；JSON 使用 `no-cache` 和 ETag。CDN 必须尊重 JSON 重验证，公开地址不得跳转到登录页或其他地址。
 
 ## 2. 准备两端日志并推送 tag
@@ -161,7 +161,6 @@ release/v26.1111.2/
 ```bash
 node scripts/publish-mobile-release.mjs sync --tag "$TAG" --dry-run
 node scripts/publish-mobile-release.mjs sync --tag "$TAG"
-node scripts/publish-mobile-release.mjs list-changelog --version "$VERSION"
 ```
 
 `--dry-run` 会读取 OSS、下载并校验 WebDAV 候选，但不创建发布锁或写入任何远端对象；它不能代替实际上传后的公开下载验证。
@@ -171,7 +170,7 @@ node scripts/publish-mobile-release.mjs list-changelog --version "$VERSION"
 ```text
 apk/MonkeyAI-26.1111.2-android-arm64.apk
   └─ 验证 APK 公开下载内容
-WebDAV .mobile-release-state/<scope>.json（完整原始历史/平台状态/人工勘误，条件写入后读回核验）
+WebDAV .mobile-release-state/<scope>.json（版本历史与平台状态，不含 changelog；条件写入后读回核验）
 release-android.json / release-ios.json / release-harmonyos.json
   └─ 内嵌最新版本及日志、下载元数据，每份上传后核验公开内容
 ```
@@ -229,16 +228,15 @@ curl -fsSI "${OTA_PUBLIC_BASE_URL}apk/MonkeyAI-${VERSION}-android-arm64.apk"
 
 ## 5. 发布后勘误、撤回与失败处理
 
-### 修正日志，不重新上传 APK
+### 修正日志
 
-```bash
-node scripts/publish-mobile-release.mjs list-changelog --version "$VERSION" --json
-node scripts/publish-mobile-release.mjs alter-changelog --version "$VERSION" --add '补充一项用户可感知的更新说明。'
-# 将下面的 ETag 替换为刚才 list 返回的完整值，保留其内容中的双引号。
-node scripts/publish-mobile-release.mjs alter-changelog --version "$VERSION" --set 1 --text '修正后的更新说明。' --if-match '<刚查看到的 ETag>'
-```
+changelog 只认 CI 产物，**没有人工编辑命令**（`list-changelog`、`alter-changelog` 已移除）。要改文案：
 
-编号操作/整体替换需 --if-match，使用 list-changelog 返回的该版本原始记录内容 ETag，冲突后重读，不用旧编号。人工修改写入 WebDAV 完整状态，并额外以整个文件的强 ETag 条件更新，再重生成三个快照；不改 APK、身份、平台状态、首次发布时间、CI tag 候选或 Git。示例见 [OTA.md](OTA.md#3-查看与调整条目)。
+1. 修正 `release-notes/mobile/<version>.md` 并重跑该 tag 的 CI 构建，让 WebDAV 候选更新；
+2. 重新执行 `sync --tag v<version>`，平台快照会按新候选重算；
+3. 发布状态不含 changelog 副本，因此不会残留旧文案。
+
+注意：重跑 tag 构建会覆盖该 tag 的候选产物；APK 字节必须不变，否则 sync 会以“同版本不同 APK”拒绝覆盖。
 
 ### 撤回推荐
 
@@ -259,4 +257,4 @@ node scripts/publish-mobile-release.mjs alter-platforms --version "$VERSION" --r
 | 公开地址返回 403/重定向，或 CDN 内容不一致 | 核对对象 ACL、阻止公共访问、拒绝策略、域名回源和缓存；已有且被跳过上传的对象不会自动修正 ACL |
 | 详情发布状态和入口不一致，或存在遗留发布锁 | 中断后重跑原命令，可扫描全部详情重建入口。锁残留时先确认没有发布进程，再由管理员移除；不得自动抢占或在进程仍运行时删除 |
 
-重复 sync 保留已有平台标记和人工编辑日志；同版本不同 APK 会被拒绝。补标旧版本不会覆盖更高版本的 latest。所有线上写入都应由发版人员在受控环境执行，脚本测试通过不能替代真实 OSS 分发、Android 安装及 iOS 地区可用性验收。
+重复 sync 保留已有平台标记；文案取自 CI 候选，改文案需重跑该 tag 的构建。同版本不同 APK 会被拒绝。补标旧版本不会覆盖更高版本的 latest。所有线上写入都应由发版人员在受控环境执行，脚本测试通过不能替代真实 OSS 分发、Android 安装及 iOS 地区可用性验收。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/store/devices 的票据入口、src/acp/client 的 WebSocket 客户端与 src/session/service。
- * [OUTPUT]: 提供按设备共享的 ACP 运行时、useSessions 钩子、重连后自动重拉与单条摘要打补丁。
+ * [OUTPUT]: 提供按设备共享的 ACP 运行时、useSessions 钩子：列表以 runtime 的摘要广播被动更新为主，慢速兜底轮询补归档／置顶与断线缺口，收到删除广播即时移出。
  * [POS]: 会话列表状态的唯一来源，同时是会话 ACP 连接的登记处（聊天页复用同一条连接）。
  * [PROTOCOL]: 连接阶段与 stale 阈值见 docs/IMPLEMENTATION-PLAN.md 13.4；列表形状见 IMPLEMENTATION-NOTES 4.4。
  */
@@ -13,6 +13,7 @@ import { WebSocketAcpClient } from '../acp/client';
 import { ApiError } from '../api/http';
 import type { AcpClient, SessionService } from '../services';
 import { AcpSessionService } from '../session/service';
+import { normalizeSessionSummaryPatch } from '../session/normalize';
 import { ModelService } from '../session/models';
 import { SessionWriter } from '../session/writer';
 import type { ConnectionPhase, SessionStatus, SessionSummary } from '../types';
@@ -34,16 +35,22 @@ const log = createLogger('sessions');
 export const SESSION_PHASE_POLL_MS = 2_000;
 
 /**
- * 任务列表的静默刷新间隔。
+ * 列表的兜底全量刷新间隔。
  *
- * 任务在别的设备（例如电脑端）上跑时，这个 App 收不到任何推送——
- * 没有定时刷新，列表上的状态会一直停在打开那一刻，用户以为任务卡住了。
+ * 列表主要靠 `_monkeyai/session/state` 被动更新：runtime 只在轮次结束或
+ * 状态／任务／专家／目标变化时广播摘要，流式 delta 不触发，所以任务顺序
+ * 不会随多个任务并行输出而抖动。
  *
- * 15 秒的取舍：比状态轮询慢（那是纯内存读，2 秒一次无所谓），
- * 因为每次都要打一次 ACP 的 session/list；太快会白耗电与流量，
- * 太慢（30 秒以上）则「已完成」明显滞后于用户预期。
+ * 保留慢速轮询是为了补三个缺口：
+ * 1. 归档与置顶不在 runtime 的广播 gate 里，别的端改了这里收不到；
+ * 2. 后台被系统冻结期间的通知会丢，回到前台必须整份对齐一次；
+ * 3. 新装或换设备时列表从缓存起步，需要一次权威快照。
+ *
+ * 15 秒 → 2 分钟的取舍：被动通道已覆盖绝大多数变化，兜底只负责「最终一致」。
+ * 轮询过快会把 runtime 里被 delta 刷新的 updatedAt 重新拉回列表，
+ * 排序抖动的问题就又回来了。
  */
-export const SESSION_LIST_REFRESH_MS = 15_000;
+export const SESSION_LIST_REFRESH_MS = 120_000;
 /**
  * 最后一个引用释放后延迟多久才真正断开。
  * 列表页 → 聊天页是卸载旧页再挂载新页，中间有一段 refs 为 0；
@@ -498,6 +505,99 @@ function stopPolling(): void {
   pollTimer = null;
 }
 
+/* ---------------- 被动更新（摘要通知） ---------------- */
+
+/** 通知参数字段的读取口径，与 chat.ts 的 sessionIdOf 保持一致。 */
+function field(value: unknown, key: string): string | null {
+  if (!value || typeof value !== 'object') return null;
+  const found = (value as Record<string, unknown>)[key];
+  return typeof found === 'string' ? found : null;
+}
+
+/**
+ * 合并一份摘要补丁；字段全都一样就返回 null，避免无谓重渲染。
+ *
+ * parent 是每次通知都新建的对象，按字段值比较，否则子会话每来一条通知都会
+ * 让整个列表重新渲染一次。
+ */
+function mergeSummaryPatch(
+  session: SessionSummary,
+  patch: Partial<SessionSummary>,
+): SessionSummary | null {
+  let changed = false;
+  for (const key of Object.keys(patch) as (keyof SessionSummary)[]) {
+    if (key === 'parent') {
+      const before = session.parent;
+      const after = patch.parent;
+      if (
+        before?.sessionId !== after?.sessionId ||
+        before?.toolCallId !== after?.toolCallId
+      ) {
+        changed = true;
+        break;
+      }
+      continue;
+    }
+    if (session[key] !== patch[key]) {
+      changed = true;
+      break;
+    }
+  }
+  return changed ? { ...session, ...patch } : null;
+}
+
+/**
+ * 把一条 `_monkeyai/session/state` 通知合并进列表。
+ *
+ * runtime 用同一个 method 发两种通知：给正在看这条会话的连接发只含变化字段的
+ * 状态，给其余连接发整份摘要。两种都能在这里解释成同一份补丁。
+ *
+ * 别的端新建的任务会带全量摘要（含 cwd），这里直接补进列表，
+ * 不用等下一次兜底轮询；缺 cwd 的补丁渲染不出这一行，就留待轮询。
+ */
+function applySummaryNotification(machineId: string, params: unknown): void {
+  if (state.machineId !== machineId) return;
+  const sessionId = field(params, 'sessionId');
+  if (!sessionId) return;
+  const patch = normalizeSessionSummaryPatch(params);
+  if (!patch) return;
+
+  const existing = state.sessions.find(item => item.sessionId === sessionId);
+  if (!existing) {
+    if (typeof patch.cwd !== 'string' || !patch.updatedAt) return;
+    const added: SessionSummary = {
+      sessionId,
+      cwd: patch.cwd,
+      title: patch.title ?? null,
+      status: patch.status ?? 'created',
+      isDefaultWorkspace: patch.isDefaultWorkspace === true,
+      updatedAt: patch.updatedAt,
+      ...patch,
+    };
+    state.sessions = [added, ...state.sessions];
+    emit();
+    return;
+  }
+
+  const merged = mergeSummaryPatch(existing, patch);
+  if (!merged) return;
+  state.sessions = state.sessions.map(item =>
+    item.sessionId === sessionId ? merged : item,
+  );
+  emit();
+}
+
+/** `_monkeyai/session/deleted`：别的端删了任务，这里跟着移出列表。 */
+function applyDeletedNotification(machineId: string, params: unknown): void {
+  if (state.machineId !== machineId) return;
+  const sessionId = field(params, 'sessionId');
+  if (!sessionId) return;
+  const next = state.sessions.filter(item => item.sessionId !== sessionId);
+  if (next.length === state.sessions.length) return;
+  state.sessions = next;
+  emit();
+}
+
 /**
  * 局部更新一条会话摘要（聊天页收到 state 通知时用）。
  * 列表页与聊天页共享同一份数据，返回列表即可看到新标题。
@@ -721,8 +821,26 @@ export function useSessions(machineId: string): SessionsSnapshot & {
     refreshSessions().catch(() => undefined);
 
     /*
-      定时静默刷新：任务在电脑上跑，手机收不到推送，只能主动拉。
-      silent=true 不切 loading，用户不会看到列表闪骨架屏。
+      被动更新：runtime 的摘要广播是列表的主要来源。
+      它只在轮次结束、状态／任务／专家／目标变化时发，流式 delta 不触发，
+      所以列表状态与顺序不会被多条任务并行输出带着抖。
+    */
+    const offState = runtime.client.on(
+      '_monkeyai/session/state',
+      (_method, params) => {
+        applySummaryNotification(machineId, params);
+      },
+    );
+    const offDeleted = runtime.client.on(
+      '_monkeyai/session/deleted',
+      (_method, params) => {
+        applyDeletedNotification(machineId, params);
+      },
+    );
+
+    /*
+      慢速兜底刷新：归档与置顶不在广播 gate 里，后台冻结期间的通知也会丢，
+      所以仍要定期整份对齐一次。silent=true 不切 loading，不闪骨架屏。
     */
     const listTimer = setInterval(() => {
       refreshSessions(true).catch(() => undefined);
@@ -739,6 +857,8 @@ export function useSessions(machineId: string): SessionsSnapshot & {
     return () => {
       clearInterval(listTimer);
       appState.remove();
+      offState();
+      offDeleted();
       listeners.delete(listener);
       if (listeners.size === 0) {
         stopPolling();

@@ -35,9 +35,14 @@ export function getHomeHeadline(now: number = Date.now()): string {
 export const RECENT_TASK_WINDOW_MS = 3 * 60 * 60 * 1000;
 export const RECENT_TASK_LIMIT = 5;
 
+/**
+ * 近期任务：三小时内有更新、未归档、非子会话，按更新时间从新到旧取前五条。
+ *
+ * 排序只看时间，不看未读——未读是「我有没有看过」的状态，不该把一条
+ * 早就结束的任务顶到刚聊过的任务前面。
+ */
 export function recentHomeTasks(
   sessions: readonly SessionSummary[],
-  unread: ReadonlySet<string>,
   now: number,
 ): SessionSummary[] {
   return sessions
@@ -46,13 +51,10 @@ export function recentHomeTasks(
       // 子会话不是独立任务：它从父会话的子任务面板进入
       if (task.parent) return false;
       const age = now - Date.parse(task.updatedAt);
-      return (
-        unread.has(task.sessionId) || (age >= 0 && age <= RECENT_TASK_WINDOW_MS)
-      );
+      return age >= 0 && age <= RECENT_TASK_WINDOW_MS;
     })
     .sort(
       (a, b) =>
-        Number(unread.has(b.sessionId)) - Number(unread.has(a.sessionId)) ||
         (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0),
     )
     .slice(0, RECENT_TASK_LIMIT);

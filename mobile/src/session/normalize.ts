@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/types 的 ChatMessage / MessagePart / ToolCallDetail / SessionSummary 契约与 messageTime。
- * [OUTPUT]: 把 read/session 与 session/list 的原始响应归一成界面直接可用的领域对象。
+ * [OUTPUT]: 把 read/session 与 session/list 的原始响应归一成界面直接可用的领域对象；轮次结束后补发的消息用时按 id 合并。
  * [POS]: 协议形状到领域模型的唯一转换点；界面与 store 不直接读原始字段。
  * [PROTOCOL]: 时间字段是毫秒数字；未知 part 类型丢弃；见 IMPLEMENTATION-NOTES 4.4 / 4.5。
  */
@@ -377,6 +377,9 @@ export function normalizeToolCall(id: string, raw: unknown): ToolCallDetail {
   const endedAt = optionalTime(record.endedAt);
   if (startedAt !== undefined) detail.startedAt = startedAt;
   if (endedAt !== undefined) detail.endedAt = endedAt;
+  // 代码模式的内层调用带父调用 id；没有就不设字段，界面据此判断是否缩进
+  const parentToolCallId = asString(record.parentToolCallId);
+  if (parentToolCallId) detail.parentToolCallId = parentToolCallId;
   if (output !== undefined) detail.output = output;
   // 失败与取消都标 isError，界面统一按红色状态处理
   if (record.isError === true || status === 'failed') detail.isError = true;
@@ -510,6 +513,34 @@ export function normalizeMessages(raw: unknown): ChatMessage[] {
   return messages;
 }
 
+/** 轮次结束时 runtime 补发的一条助手消息起止时间（毫秒）。 */
+export interface MessageTiming {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+}
+
+/**
+ * 轮次结束通知里的 messageTimings。
+ *
+ * 它不是正文，只是已有消息的元信息：缺 id、非数字或负数都丢弃，
+ * 避免旧服务端或半截数据把界面上的用时算成负数。
+ */
+export function normalizeMessageTimings(raw: unknown): MessageTiming[] {
+  if (!Array.isArray(raw)) return [];
+  const timings: MessageTiming[] = [];
+  for (const item of raw) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const id = asString(record.id);
+    const startedAt = nonNegativeNumber(record.startedAt);
+    const endedAt = nonNegativeNumber(record.endedAt);
+    if (!id || startedAt === undefined || endedAt === undefined) continue;
+    timings.push({ id, startedAt, endedAt: Math.max(startedAt, endedAt) });
+  }
+  return timings;
+}
+
 /** read/session 的 `_monkeyai/session/messages` 结果。 */
 export function normalizeHistory(raw: unknown): HistoryPage {
   const record = asRecord(raw) ?? {};
@@ -588,6 +619,80 @@ export function normalizeSessionSummary(raw: unknown): SessionSummary | null {
     };
   }
   return summary;
+}
+
+/**
+ * `_monkeyai/session/state` 通知里属于列表摘要的那部分。
+ *
+ * runtime 只在轮次结束、状态/任务/专家/目标变化时广播摘要，流式 delta 不触发，
+ * 所以列表的状态与顺序不会被输出过程带着抖。
+ *
+ * 按「字段出现才更新」归一化：没出现的键不设，调用方合并时保留原值。
+ * 显式 null／false 是有效信息（取消归档、清掉待确认、不再置顶），不能当成缺失。
+ * 返回 null 表示这条通知没有列表用得上的内容，调用方据此跳过重渲染。
+ */
+export function normalizeSessionSummaryPatch(
+  raw: unknown,
+): Partial<SessionSummary> | null {
+  const envelope = asRecord(raw) ?? {};
+  const row = asRecord(envelope.state) ?? asRecord(envelope.session) ?? envelope;
+  const patch: Partial<SessionSummary> = {};
+  const has = (key: string) => Object.hasOwn(row, key);
+
+  if (has('title') && (row.title === null || typeof row.title === 'string')) {
+    patch.title = typeof row.title === 'string' ? row.title : null;
+  }
+  if (has('cwd') && typeof row.cwd === 'string') patch.cwd = row.cwd;
+  if (has('status')) patch.status = normalizeStatus(row.status);
+  if (has('updatedAt') && typeof row.updatedAt === 'string') {
+    patch.updatedAt = row.updatedAt;
+  }
+  if (has('titleSource') && typeof row.titleSource === 'string') {
+    patch.titleSource = row.titleSource;
+  }
+  if (has('isDefaultWorkspace') && typeof row.isDefaultWorkspace === 'boolean') {
+    patch.isDefaultWorkspace = row.isDefaultWorkspace;
+  }
+  if (
+    has('projectId') &&
+    (row.projectId === null || typeof row.projectId === 'string')
+  ) {
+    patch.projectId = row.projectId || undefined;
+  }
+  // 已读时刻：显式 null 表示还没人读过，退回本地游标口径
+  if (has('readAt') && (row.readAt === null || typeof row.readAt === 'string')) {
+    patch.readAt = row.readAt || undefined;
+  }
+  if (has('pendingInteraction')) {
+    patch.pendingInteraction =
+      row.pendingInteraction === 'permission' ||
+      row.pendingInteraction === 'question'
+        ? row.pendingInteraction
+        : undefined;
+  }
+  if (
+    has('archivedAt') &&
+    (row.archivedAt === null || typeof row.archivedAt === 'string')
+  ) {
+    patch.archivedAt = row.archivedAt || undefined;
+  }
+  if (has('pinned') && typeof row.pinned === 'boolean') {
+    patch.pinned = row.pinned;
+  }
+  const parent = asRecord(row.parent);
+  const parentSessionId = asString(parent?.sessionId);
+  if (parentSessionId) {
+    patch.parent = {
+      sessionId: parentSessionId,
+      toolCallId: asString(parent?.toolCallId) ?? '',
+    };
+  }
+  // agentsRunning 不在 state 里，runtime 把它放在 taskSummary 里
+  const taskSummary = asRecord(envelope.taskSummary);
+  if (typeof taskSummary?.agentsRunning === 'boolean') {
+    patch.agentsRunning = taskSummary.agentsRunning;
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
 }
 
 /** session/list 的顶层 `{ sessions: [...] }`；实测没有分页字段。 */

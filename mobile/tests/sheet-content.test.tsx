@@ -113,6 +113,32 @@ it('does not add the iOS home-indicator inset twice', async () => {
     ).paddingBottom,
   ).toBe(34);
 });
+it('adds one extra spacing step above the title and below the body on Android', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await mount(
+    <SafeAreaInsetsContext.Provider
+      value={{ top: 0, bottom: 20, left: 0, right: 0 }}
+    >
+      <SheetContent
+        testID="sheet"
+        title="标题"
+        description="说明"
+        closeTestID="close"
+        onClose={jest.fn()}
+      >
+        <Text>内容</Text>
+      </SheetContent>
+    </SafeAreaInsetsContext.Provider>,
+  );
+  expect(
+    StyleSheet.flatten(host('sheet-header').props.style).paddingTop,
+  ).toBe(22);
+  expect(
+    StyleSheet.flatten(
+      tree.root.findByType(ScrollView).props.contentContainerStyle,
+    ).paddingBottom,
+  ).toBe(28);
+});
 it('device and model sheets delegate sizing and closing to the same shared components', async () => {
   const close = jest.fn();
   for (const element of [

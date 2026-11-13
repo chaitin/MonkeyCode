@@ -214,6 +214,13 @@ function LegacyRouteNavigator({
                         : ('fitToContents' as const),
                     sheetExpandsWhenScrolledToEdge: false,
                     sheetGrabberVisible: true,
+                    /*
+                      更新提示不能点空白或下滑关掉：下载进度和「安装新版本」
+                      都在这个弹层里。iOS 侧 gestureEnabled=false 会同步把
+                      modalInPresentation 置真，同时禁掉手势与点外关闭。
+                    */
+                    gestureEnabled:
+                      sheetKind(screenRoute.params as Route) !== 'app-update',
                     // UIKit selects the device-appropriate continuous corner radius.
                     // A fixed 18pt radius makes the bottom corners too square on iPhone.
                     sheetCornerRadius: -1,

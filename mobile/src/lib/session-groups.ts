@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/types 的 SessionSummary 与 src/lib/time 的本机自然日工具。
- * [OUTPUT]: 按时间分组 groupSessionsByDay()；保留旧的按项目分组 groupSessions()。
+ * [OUTPUT]: 按时间分组 groupSessionsByDay()、置顶任务拆分 pinnedSessions() / unpinnedSessions()；保留旧的按项目分组 groupSessions()。
  * [POS]: 任务列表的分组与排序规则；页面只负责把分组渲染出来。
  * [PROTOCOL]: 分组互斥——同一个会话只出现在一组里，删条件会出现重复行；
  *             边界按本机时区的自然日/自然周/自然月切，不按 UTC，也不按「24 小时」时间窗。
@@ -72,6 +72,36 @@ function sortByUpdatedDesc(sessions: SessionSummary[]): SessionSummary[] {
 }
 
 /**
+ * 置顶任务：跨项目统一排在最前。
+ *
+ * 与桌面端侧栏同口径：归档或子会话即使带着 pinned 也不算，
+ * 组内仍按 updatedAt 倒序，让刚用过的置顶任务排在前面。
+ */
+export function pinnedSessions(
+  sessions: readonly SessionSummary[],
+): SessionSummary[] {
+  return sortByUpdatedDesc(
+    sessions.filter(
+      session => session.pinned && !session.archivedAt && !session.parent,
+    ),
+  );
+}
+
+/**
+ * 去掉置顶任务，供项目与时间分组使用。
+ *
+ * 必须和 pinnedSessions() 配对：侧栏把置顶单列一组，其余分组若还带着
+ * 同一条会话，列表里就会出现两行一样的任务。
+ */
+export function unpinnedSessions(
+  sessions: readonly SessionSummary[],
+): SessionSummary[] {
+  return sessions.filter(
+    session => !(session.pinned && !session.archivedAt && !session.parent),
+  );
+}
+
+/**
  * 本周起点。
  *
  * 按中文习惯以周一为一周的第一天，不跟系统的 firstDayOfWeek 走：
@@ -108,7 +138,8 @@ export function startOfLocalMonth(at: number): number {
  * 5. 组内按 updatedAt 倒序；空组不返回，组顺序固定。
  *
  * 这里刻意不按 pinned 提前：原型的分组语义是「什么时候做的」，
- * 一条置顶的旧任务被拉到今天的组里会让分组名说谎。
+ * 一条置顶的旧任务被拉到今天的组里会让分组名说谎。置顶由
+ * pinnedSessions() 在页面层单独拆成一组，不混进时间分组。
  *
  * @param sessions 原始会话列表，顺序不敏感
  * @param now 当前时间（毫秒），默认取本机时间；测试用它固定各个边界

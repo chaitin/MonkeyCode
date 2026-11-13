@@ -65,6 +65,15 @@ jest.mock('../src/store/settings', () => ({
     error: null,
   }),
 }));
+const updateState = {
+  enabled: true, checking: false, available: null as null | { version: string; publishedAt: string; changelog: { items: string[] } },
+  upgradeNotes: [], artifact: null, downloading: false, progress: 0, downloadedId: null,
+  permissionPending: false, error: null, notice: null, lastCheckedAt: 0,
+};
+jest.mock('../src/update/service', () => ({
+  useAppUpdate: () => updateState,
+  checkForUpdates: jest.fn(async () => null),
+}));
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Linking, Text } from 'react-native';
@@ -73,8 +82,15 @@ import { SettingsSection } from '../src/ui/settings/SettingsSection';
 import { SettingsRow } from '../src/ui/settings/SettingsRow';
 import type { AuthSession } from '../src/types';
 import { saveRoleConfig, resetAssistantRoleForTests } from '../src/store/role';
+import { resetSheetsForTests, sheetRequest } from '../src/store/sheets';
+import { checkForUpdates } from '../src/update/service';
 
-beforeEach(() => resetAssistantRoleForTests());
+beforeEach(() => {
+  resetAssistantRoleForTests();
+  resetSheetsForTests();
+  Object.assign(updateState, { available: null, checking: false });
+  jest.mocked(checkForUpdates).mockClear();
+});
 
 test('settings groups, dedicated identity and resource pages follow the approved design', async () => {
   const open = jest.fn();
@@ -105,7 +121,7 @@ test('settings groups, dedicated identity and resource pages follow the approved
     .findAllByType(SettingsSection)
     .find(n => n.props.label === '关于与更新')!;
   expect(about.findAllByType(SettingsRow).map(n => n.props.label)).toEqual([
-    '当前版本',
+    '检查更新',
     '产品官网',
   ]);
   const diagnostics = tree.root
@@ -116,10 +132,12 @@ test('settings groups, dedicated identity and resource pages follow the approved
   ).toEqual(['本机缓存', '连接状态', '反馈问题', '加入交流群']);
   const version = about
     .findAllByType(SettingsRow)
-    .find(n => n.props.label === '当前版本')!;
+    .find(n => n.props.label === '检查更新')!;
   await act(async () => version.props.onPress());
-  expect(open).toHaveBeenCalledWith('updates');
-  expect(labels).not.toContain('检查更新');
+  // 更新不再有二级页：没有候选时直接手动检查，不触发页面跳转。
+  expect(open).not.toHaveBeenCalled();
+  expect(checkForUpdates).toHaveBeenCalledWith(true, true);
+  expect(sheetRequest()).toBeNull();
   const feedback = tree.root
     .findAllByType(SettingsRow)
     .find(n => n.props.label === '反馈问题')!;
@@ -229,4 +247,26 @@ test('website shows its domain, community opens only on press, and unavailable Q
     mockCommunityLink = 'https://work.weixin.qq.com/gm/community';
     opened.mockRestore();
   }
+});
+
+test('检测到新版本时行尾显示红点与版本号，点击直接弹更新提示而不是二级页', async () => {
+  Object.assign(updateState, {
+    available: { version: '26.1112.1', publishedAt: '2026-11-12T08:00:00Z', changelog: { items: ['修复。'] } },
+  });
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = ReactTestRenderer.create(<SettingsScreen />);
+  });
+  const row = tree.root
+    .findAllByType(SettingsRow)
+    .find(n => n.props.label === '检查更新')!;
+  const badge = tree.root.find(
+    node => node.props.testID === 'settings-update-badge' && typeof node.type === 'string',
+  );
+  expect(badge.findAllByType(Text).map(n => n.props.children).flat()).toContain('新版本 ');
+  expect(badge.findAllByType(Text).map(n => n.props.children).flat()).toContain('26.1112.1');
+  await act(async () => row.props.onPress());
+  expect(sheetRequest()).toMatchObject({ kind: 'app-update' });
+  expect(checkForUpdates).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
 });

@@ -5,7 +5,7 @@
  * [PROTOCOL]: 见 mobile/docs/OTA.md；所有写命令共用分发根发布锁。
  */
 import { createHash } from 'node:crypto'
-import { createWriteStream, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createWriteStream, mkdtempSync, rmSync } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import { tmpdir } from 'node:os'
@@ -17,7 +17,8 @@ import { isMain } from './is-main.mjs'
 import { webdavConfiguration } from './artifact-webdav.mjs'
 import { changelogItems, inspectApk, sha256 } from './mobile-release-info.mjs'
 import { createOssStore, ossConfiguration, safeRelativePath } from './mobile-oss.mjs'
-import { createWebdavPublicationStore } from './mobile-webdav-state.mjs'
+import { publicationRequest } from './mobile-webdav-state.mjs'
+import { mergeEnvFile } from './env-file.mjs'
 import { compareVersions, isValidVersion, parseVersion, versionCodeOf } from './version-format.mjs'
 
 const PLATFORMS = ['android', 'ios', 'harmonyos']
@@ -39,7 +40,6 @@ function officialStore(url) {
 }
 function validateInfo(info, version) {
   if (!info || info.version !== version || !validVersion(version) || info.tag !== `v${version}` || !/^[a-f\d]{40,64}$/.test(info.commit ?? '')) throw new Error('候选版本身份不合法')
-  itemsValid(info.changelog?.items)
   if (info.android) {
     if (info.android.applicationId !== 'com.chaitin.monkeyai' || info.android.versionCode !== versionCodeOf(version) || !Number.isSafeInteger(info.android.minSdk) || info.android.minSdk < 1 || !/^[a-f\d]{64}$/.test(info.android.certificateSha256 ?? '')) throw new Error('Android 候选元数据不完整')
     if (!Array.isArray(info.android.artifacts) || !info.android.artifacts.length) throw new Error('缺少 APK 产物')
@@ -53,12 +53,16 @@ function validateInfo(info, version) {
   delete result.schemaVersion
   delete result.revision
   delete result.previousTag
-  delete result.changelog.fromTag
-  delete result.changelog.toTag
+  if (result.changelog) {
+    delete result.changelog.fromTag
+    delete result.changelog.toTag
+  }
   return result
 }
+/** CI 候选是 changelog 的唯一来源；校验其结构，但不写进发布状态。 */
 function validateCandidate(value, version) {
   const info = validateInfo(value, version)
+  itemsValid(info.changelog?.items)
   // 旧 WebDAV tag 快照不可改写；仅在输入端兼容其旧来源字段，不写回公开协议。
   const previousTag = value.previousTag ?? value.changelog?.fromTag
   if (typeof previousTag !== 'string' || !previousTag.startsWith('v') || !isValidVersion(parseVersion(previousTag)) || compareVersions(previousTag, info.tag) >= 0) throw new Error('候选前序 tag 无效')
@@ -71,40 +75,136 @@ function checkPlatform(info, platform) {
   if (platform === 'harmonyos' && /^https:\/\//.test(info.harmonyos?.downloadUrl ?? '')) return
   throw new Error(`${platform} 下载元数据未就绪，不能标注公开发布`)
 }
-function validatePublishedInfo(value, version) {
-  const info = validateInfo(value, version)
-  if (!Array.isArray(info.platforms) || info.platforms.some(platform => !PLATFORMS.includes(platform)) || new Set(info.platforms).size !== info.platforms.length ||
-      (info.publishedAt !== null && (typeof info.publishedAt !== 'string' || !Number.isFinite(Date.parse(info.publishedAt)))) ||
-      (info.platforms.length && !info.publishedAt)) throw new Error('版本发布状态无效；旧分发数据需先迁移到 WebDAV 发布状态')
-  for (const platform of info.platforms) checkPlatform(info, platform)
-  return info
-}
 function getInfo(archive, version) {
   const source = archive.versions[version]
-  if (!source) throw new Error(`WebDAV 缺少版本详情 ${version}，请先 sync`)
-  const info = validatePublishedInfo(source, version)
-  return { info, etag: `"${sha256(serialize(info))}"` }
+  if (!source) throw new Error(`找不到版本 ${version}；请先 sync，或确认该 tag 已由 CI 上传候选`)
+  return { info: source }
 }
-async function readState(source) {
-  const saved = await source.load()
-  if (!saved) return { updatedAt: null, versions: {}, etag: null, missing: true }
-  const { state, etag } = saved
-  if (!state || !state.versions || typeof state.versions !== 'object' || Array.isArray(state.versions) || typeof state.updatedAt !== 'string' || !Number.isFinite(Date.parse(state.updatedAt))) throw new Error('WebDAV 完整发布状态无效，不覆盖数据')
-  const versions = Object.fromEntries(Object.entries(state.versions).map(([version, info]) => [version, validatePublishedInfo(info, version)]))
-  return { updatedAt: state.updatedAt, versions, etag, missing: false }
-}
-async function readArchive(store, source) {
-  const archive = await readState(source)
+/**
+ * 重建完整版本表，不依赖任何私有状态文件：
+ * - 平台归属：版本出现在哪个 release-<platform>.json 里
+ * - 首次发布时间：CI 候选里的 tag 提交时间
+ * - 完整版本列表：WebDAV release/ 下的 tag 目录
+ */
+async function readArchive(store, { listTags, readCandidate, readPublished }) {
+  // 1. 三个公开快照只用来取最大 updatedAt，平台归属以各 tag 的标记为准。
+  let updatedAt = null
   for (const platform of PLATFORMS) {
     const object = await store.get(`release-${platform}.json`)
     if (!object) continue
     const release = parse(object)
     const time = release?.updatedAt
     if (!Number.isFinite(Date.parse(time))) throw new Error('OSS 入口时间无效，不覆盖远端数据')
-    if (archive.missing && (release.latest || Object.keys(release.versions ?? {}).length)) throw new Error('WebDAV 发布状态缺失，禁止覆盖已有 OSS 发布；请先迁移完整历史和平台状态')
-    if (!archive.updatedAt || Date.parse(time) > Date.parse(archive.updatedAt)) archive.updatedAt = time
+    if (!updatedAt || Date.parse(time) > Date.parse(updatedAt)) updatedAt = time
   }
-  return archive
+
+  // 2. tag 目录给出完整版本表，比公开五版窗口更全。
+  const entries = (await listTags())
+    .filter(entry => /^v\d+\.\d+\.\d+$/.test(entry.tag) && isValidVersion(parseVersion(entry.tag)))
+    .sort((a, b) => compareVersions(a.tag, b.tag))
+  if (!entries.length) throw new Error('WebDAV release/ 下没有可比对的 tag 目录，拒绝发布')
+
+  // 3. 版本元数据来自 CI 候选，平台归属来自各 tag 自己的发布标记。
+  const versions = {}
+  for (const { tag, lastModified } of entries) {
+    const platforms = await readPublished(tag)
+    const record = await readCandidate(tag)
+    if (!record) {
+      // 标记说它发布过，却读不到候选：宁可失败也不能用空元数据覆盖线上快照。
+      if (platforms.length) throw new Error(`${tag} 已标记发布到 ${platforms.join(',')}，但 WebDAV 缺少 CI 候选，无法确定发布元数据`)
+      continue
+    }
+    // 旧候选没有 publishedAt：退回目录修改时间，不让历史版本因为一个字段无法发布。
+    const publishedAt = record.publishedAt ?? lastModified
+    if (typeof publishedAt !== 'string' || !Number.isFinite(Date.parse(publishedAt))) throw new Error(`${tag} 无法确定首次发布时间（候选缺 publishedAt，目录也没有 Last-Modified）`)
+    versions[tag.slice(1)] = { ...record, publishedAt, platforms }
+  }
+  return { updatedAt, versions }
+}
+/** 读单个 tag 的 CI 候选；目录存在但没有候选文件时返回 null（旧 tag 未上传元数据）。 */
+export function candidateReader(environment = process.env, read = readRemote) {
+  const config = webdavConfiguration(environment)
+  const options = { authorization: config.authorization, insecure: config.insecure }
+  return async tag => {
+    const base = new URL(`release/${tag}/`, config.base).href
+    let bytes
+    try { bytes = (await read(storeUrl(base, '.mobile-release-info/release-entry.json'), options)).bytes } catch (error) {
+      if (/HTTP 404/.test(error.message)) return null
+      throw error
+    }
+    const { info } = validateCandidate(JSON.parse(bytes.toString()), tag.slice(1))
+    // 统一成 OSS 分发路径，避免与 prepare 的结果在“身份比对”时因路径前缀不同而误判。
+    if (info.android) {
+      info.android = {
+        ...info.android,
+        artifacts: info.android.artifacts.map(artifact => ({ ...artifact, path: `apk/${artifact.path.split('/').pop()}` })),
+      }
+    }
+    // 新候选带 tag 提交时间；旧候选没有该字段时由 readArchive 用目录时间兜底。
+    return typeof info.publishedAt === 'string' && Number.isFinite(Date.parse(info.publishedAt)) ? info : { ...info, publishedAt: null }
+  }
+}
+
+/**
+ * 每个 tag 目录下的一份小标记：该版本已发布到哪些平台。
+ *
+ * 不放在中心状态文件里，因为五版窗口外的版本仍要被记住；也不写进 CI 候选，
+ * 否则重跑 tag 构建会覆盖人工发布状态。文件很小，随 tag 生命周期存在。
+ */
+export const PUBLISHED_PATH = '.mobile-release-info/published.json'
+export function publishedStore(environment = process.env, request = publicationRequest) {
+  const config = webdavConfiguration(environment)
+  const options = { authorization: config.authorization, insecure: config.insecure }
+  return {
+    async read(tag) {
+      const url = new URL(`release/${tag}/`, config.base).href + PUBLISHED_PATH
+      const result = await request(url, { method: 'GET', ...options })
+      if (result.status === 404) return []
+      if (result.status !== 200) throw new Error(`WebDAV 发布标记读取失败：HTTP ${result.status}`)
+      let value
+      try { value = JSON.parse(result.bytes.toString('utf8')) } catch { throw new Error(`${tag} 的发布标记不是有效 JSON`) }
+      const platforms = value?.platforms
+      if (!Array.isArray(platforms) || platforms.some(platform => !PLATFORMS.includes(platform)) || new Set(platforms).size !== platforms.length) throw new Error(`${tag} 的发布标记平台列表无效`)
+      return platforms
+    },
+    async write(tag, platforms) {
+      const url = new URL(`release/${tag}/`, config.base).href + PUBLISHED_PATH
+      const body = Buffer.from(JSON.stringify({ platforms: [...platforms] }, null, 2) + '\n')
+      const result = await request(url, { method: 'PUT', ...options, body, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
+      if (![200, 201, 204].includes(result.status)) throw new Error(`WebDAV 发布标记写入失败：HTTP ${result.status}`)
+      // 读回校验：写入成功但内容不符时不能继续更新快照。
+      const saved = await this.read(tag)
+      if (JSON.stringify(saved) !== JSON.stringify([...platforms])) throw new Error(`${tag} 的发布标记读回校验失败`)
+    },
+  }
+}
+/**
+ * 列出 WebDAV release/ 下的 tag 目录，并带回目录的 Last-Modified。
+ *
+ * 旧 tag 的候选里没有 publishedAt（那时还没写入 tag 提交时间），
+ * 用目录修改时间兜底，避免为了一个字段重跑整条 CI。
+ */
+export function tagLister(environment = process.env, request = publicationRequest) {
+  const config = webdavConfiguration(environment)
+  const base = new URL('release/', config.base).href
+  return async () => {
+    const listing = await request(base, { method: 'PROPFIND', authorization: config.authorization, insecure: config.insecure, headers: { Depth: '1' } })
+    if (![200, 207].includes(listing.status)) throw new Error(`WebDAV tag 目录读取失败：HTTP ${listing.status}`)
+    const basePath = new URL(base).pathname.replace(/\/+$/, '')
+    const entries = []
+    for (const block of listing.bytes.toString('utf8').split(/<D:response>/i).slice(1)) {
+      const href = /<D:href>([^<]+)<\/D:href>/i.exec(block)?.[1]
+      if (!href) continue
+      const path = decodeURIComponent(href).replace(/\/+$/, '')
+      // 跳过集合本身，只保留下一层目录。
+      if (path === basePath || !path.startsWith(basePath + '/')) continue
+      const name = path.slice(basePath.length + 1)
+      if (name.includes('/')) continue
+      const modified = /<D:getlastmodified>([^<]+)<\/D:getlastmodified>/i.exec(block)?.[1]
+      entries.push({ tag: name, lastModified: modified && Number.isFinite(Date.parse(modified)) ? new Date(modified).toISOString() : null })
+    }
+    return entries
+  }
 }
 /** 所有平台共用：跳版日志归入下一发布版，合并后再截取最近五次平台发布。 */
 export function platformRelease(archive, platform, updatedAt) {
@@ -130,20 +230,26 @@ export function platformRelease(archive, platform, updatedAt) {
     versions: Object.fromEntries(included),
   }
 }
-async function commitRelease(store, source, archive, now, publicRead, environment, dryRun) {
+async function commitRelease(store, archive, now, publicRead, environment, dryRun, notes) {
   const time = Date.parse(now())
   if (!Number.isFinite(time)) throw new Error('发布时钟无效')
   const updatedAt = new Date(Math.max(time, archive.updatedAt ? Date.parse(archive.updatedAt) + 1 : time)).toISOString()
+  // changelog 只认 CI 候选：按 tag 读取，一次运行内同一 tag 不重复下载。
+  const loaded = new Map()
+  const filled = {}
+  for (const [version, record] of Object.entries(archive.versions).sort((a, b) => compareVersions(a[0], b[0]))) {
+    if (!loaded.has(record.tag)) loaded.set(record.tag, await notes(record))
+    filled[version] = { ...record, changelog: { items: loaded.get(record.tag) } }
+  }
   const feeds = PLATFORMS.map(platform => {
     const path = `release-${platform}.json`
-    const bytes = serialize(platformRelease(archive.versions, platform, updatedAt))
+    const bytes = serialize(platformRelease(filled, platform, updatedAt))
     if (bytes.length > 4 * 1024 ** 2) throw new Error('平台更新快照超过客户端大小限制')
     return { path, bytes }
   })
   if (dryRun) return
-  // WebDAV 是原始历史/人工状态真源；先保存，再重建可重复写入的 OSS 投影。
+  // 只有 OSS 三份快照是真源；changelog 不回写，始终以 CI 候选为准。
   await store.assertOwner?.()
-  await source.save({ updatedAt, versions: archive.versions }, archive.etag)
   for (const { path, bytes } of feeds) {
     await store.put(path, bytes)
     const result = await publicRead(storeUrl(environment.OTA_PUBLIC_BASE_URL, path))
@@ -215,62 +321,45 @@ export async function prepareCandidate(tag, { environment = process.env, inspect
   } catch (error) { cleanup(); throw error }
 }
 
-export async function publishMobileRelease(command, options, { store, source, prepare = prepareCandidate, environment = process.env, publicRead = readRemote, now = () => new Date().toISOString(), log = console.log } = {}) {
+export async function publishMobileRelease(command, options, { store, prepare = prepareCandidate, environment = process.env, publicRead = readRemote, now = () => new Date().toISOString(), log = console.log, notes, listTags, readCandidate, readPublished, writePublished } = {}) {
   const version = options.version ?? options.tag?.replace(/^v/, '')
   if (!validVersion(version ?? '')) throw new Error('请提供合法 --version 或 --tag')
-  if (!['sync', 'alter-platforms', 'list-changelog', 'alter-changelog'].includes(command)) throw new Error('未知移动端发布子命令')
+  if (!['sync', 'alter-platforms'].includes(command)) throw new Error('未知移动端发布子命令；changelog 只认 CI 产物，不支持人工编辑')
   if (command === 'sync' ? (!options.tag || options.version) : (!options.version || options.tag)) throw new Error('sync 使用 --tag，其余命令使用 --version，不能同时传入')
   const dryRun = Boolean(options['dry-run'])
-  source ??= createWebdavPublicationStore(environment)
-  if (command === 'list-changelog') {
-    const { info, etag } = getInfo(await readState(source), version)
-    const result = { version, etag, items: info.changelog.items }
-    log(options.json ? JSON.stringify(result, null, 2) : `${version} · ETag ${etag}\n${result.items.map((item, i) => `${i + 1}. ${item}`).join('\n')}`)
-    return result
-  }
+  listTags ??= tagLister(environment)
+  readCandidate ??= candidateReader(environment, publicRead)
+  const published = (readPublished || writePublished) ? null : publishedStore(environment)
+  readPublished ??= tag => published.read(tag)
+  writePublished ??= (tag, platforms) => published.write(tag, platforms)
+  notes ??= async record => (await readCandidate(record.tag))?.changelog.items ?? []
   let candidate
   try {
     // 建立完整本地快照再取得 OSS 锁，避免 WebDAV 下载长时间占锁。
     if (command === 'sync') candidate = await prepare(options.tag, { environment })
     const mutate = async () => {
-      // 从 WebDAV 读取完整原始历史与人工状态，不以 OSS 五版快照作为真源。
-      const archive = await readArchive(store, source)
+      // 完整版本表由 OSS 快照 + WebDAV tag 目录推出，没有独立状态文件。
+      const archive = await readArchive(store, { listTags, readCandidate, readPublished })
       if (command === 'sync') {
-        const existing = archive.versions[version]
         const initialPlatforms = platformList(options['published-platforms'])
         let info = validateInfo(candidate.info, version)
-        const skipped = []
+        const existing = archive.versions[version]
         if (existing) {
-          const old = validatePublishedInfo(existing, version)
-          const identity = value => { const clone = structuredClone(value); delete clone.changelog.items; delete clone.platforms; delete clone.publishedAt; return JSON.stringify(clone) }
-          if (!old.android && !old.ios && !old.harmonyos && !old.platforms.length) {
-            const notesIdentity = value => JSON.stringify({ version: value.version, tag: value.tag, commit: value.commit, changelog: { ...value.changelog, items: [] } })
-            if (notesIdentity(old) !== notesIdentity(info)) throw new Error('同版本日志归档身份不同，拒绝覆盖')
-            info = { ...info, changelog: old.changelog, platforms: old.platforms, publishedAt: old.publishedAt }
-          } else {
-            if (identity(old) !== identity(info)) throw new Error('同版本身份或 APK 不同，拒绝覆盖正式版本')
-            info = old
-          }
-        } else if (Object.keys(archive.versions).length) {
-          // 中间 tag 的原始日志独立保留在 WebDAV 状态，公开平台快照再按发布区间合并。
-          const minimum = Object.keys(archive.versions).sort(compareVersions)[0]
-          let previousTag = candidate.previousTag
-          if (!previousTag) throw new Error('缺少候选前序 tag，不能静默跳过日志')
-          for (let count = 0; !archive.versions[previousTag.slice(1)] && compareVersions(previousTag, minimum) > 0; count++) {
-            if (count >= 500 || !candidate.readPrevious) throw new Error('缺少中间版本候选日志，不能静默跳过')
-            const previous = await candidate.readPrevious(previousTag)
-            const previousInfo = validateInfo(previous.info, previousTag.slice(1))
-            if (!previous.previousTag?.startsWith('v') || !isValidVersion(parseVersion(previous.previousTag)) || compareVersions(previous.previousTag, previousTag) >= 0) throw new Error('前序候选链未向旧版本推进')
-            skipped.unshift({ version: previousInfo.version, tag: previousInfo.tag, commit: previousInfo.commit, changelog: previousInfo.changelog, platforms: [], publishedAt: null })
-            previousTag = previous.previousTag
-          }
+          // 已登记过：只比身份和 APK。已发布过的以快照为准，未发布的采用本次参数。
+          const identity = value => { const clone = structuredClone(value); delete clone.changelog; delete clone.platforms; delete clone.publishedAt; return JSON.stringify(clone) }
+          if (identity(existing) !== identity(info)) throw new Error('同版本身份或 APK 不同，拒绝覆盖正式版本')
+          const platforms = existing.platforms.length ? existing.platforms : initialPlatforms
+          info = { ...info, platforms }
+        } else {
+          for (const platform of initialPlatforms) checkPlatform(info, platform)
+          info = { ...info, platforms: initialPlatforms }
         }
-        const record = archive.versions[version]
-        if (record && options['published-platforms'] !== undefined && JSON.stringify(initialPlatforms) !== JSON.stringify(record.platforms)) throw new Error('已有版本请用 alter-platforms 修改平台，不通过 sync 重置')
-        for (const platform of initialPlatforms) checkPlatform(info, platform)
-        if (!record) info = { ...info, platforms: initialPlatforms, publishedAt: initialPlatforms.length ? now() : null }
-        for (let index = 0; !dryRun && index < candidate.files.length; index++) {
-          const { file, artifact } = candidate.files[index]
+        // 已经发布过才需要保护；未发布的版本允许 sync 设定初始平台列表。
+        if (existing?.platforms.length && options['published-platforms'] !== undefined && JSON.stringify(initialPlatforms) !== JSON.stringify(existing.platforms)) throw new Error('已有版本请用 alter-platforms 修改平台，不通过 sync 重置')
+        for (const platform of info.platforms) checkPlatform(info, platform)
+        const files = candidate.files ?? []
+        for (let index = 0; !dryRun && index < files.length; index++) {
+          const { file, artifact } = files[index]
           const path = info.android.artifacts[index].path
           const old = await store.get(path)
           if (old && (old.bytes.length !== artifact.size || sha256(old.bytes) !== artifact.sha256)) throw new Error('OSS 已有同版本不同 APK，拒绝覆盖')
@@ -278,45 +367,20 @@ export async function publishMobileRelease(command, options, { store, source, pr
           const verification = await publicRead(storeUrl(environment.OTA_PUBLIC_BASE_URL, path), { limit: artifact.size, discard: true })
           if (verification.sha256 !== artifact.sha256 || verification.size !== artifact.size) throw new Error('OSS 公开下载 APK 校验失败，不推进索引')
         }
-        for (const previous of skipped) {
-          validatePublishedInfo(previous, previous.version)
-          archive.versions[previous.version] = previous
-        }
-        validatePublishedInfo(info, info.version)
         archive.versions[version] = info
       } else {
-        const { info, etag } = getInfo(archive, version)
-        if (command === 'alter-platforms') {
-          const add = platformList(options.add)
-          const remove = platformList(options.remove)
-          if (!add.length && !remove.length) throw new Error('请指定 --add 或 --remove 平台')
-          if (add.some(platform => remove.includes(platform))) throw new Error('同一平台不能同时添加和移除')
-          for (const platform of add) checkPlatform(info, platform)
-          info.platforms = PLATFORMS.filter(platform => !remove.includes(platform) && (add.includes(platform) || info.platforms.includes(platform)))
-          if (info.platforms.length && !info.publishedAt) info.publishedAt = now()
-          archive.versions[version] = info
-        } else {
-          const operations = ['add', 'set', 'remove', 'items-file'].filter(key => options[key] !== undefined)
-          if (operations.length !== 1) throw new Error('日志每次只接受一种编辑操作')
-          const operation = operations[0]
-          if (operation !== 'add' && (!options['if-match'] || options['if-match'] !== etag)) throw new Error('ETag 不匹配，请重新 list-changelog 后再编辑')
-          const items = [...info.changelog.items]
-          if (operation === 'items-file') info.changelog.items = itemsValid(JSON.parse(readFileSync(options['items-file'], 'utf8')))
-          else if (operation === 'add') info.changelog.items = itemsValid([...items, options.add])
-          else {
-            if (!/^[1-9]\d*$/.test(options[operation])) throw new Error('条目编号从 1 开始')
-            const index = Number(options[operation]) - 1
-            if (index >= items.length) throw new Error('条目编号越界')
-            if (operation === 'set') items[index] = options.text
-            else items.splice(index, 1)
-            info.changelog.items = itemsValid(items)
-          }
-          log(JSON.stringify({ before: getInfo(archive, version).info.changelog.items, after: info.changelog.items }, null, 2))
-          archive.versions[version] = info
-        }
+        const { info } = getInfo(archive, version)
+        const add = platformList(options.add)
+        const remove = platformList(options.remove)
+        if (!add.length && !remove.length) throw new Error('请指定 --add 或 --remove 平台')
+        if (add.some(platform => remove.includes(platform))) throw new Error('同一平台不能同时添加和移除')
+        for (const platform of add) checkPlatform(info, platform)
+        archive.versions[version] = { ...info, platforms: PLATFORMS.filter(platform => !remove.includes(platform) && (add.includes(platform) || info.platforms.includes(platform))) }
       }
-      await commitRelease(store, source, archive, now, publicRead, environment, dryRun)
-      if (dryRun) { log(`预演：${command} ${version}，不写 WebDAV 或 OSS`); return }
+      // 先把平台标记写进各自 tag（真源），再重建三个公开快照。
+      if (!dryRun) for (const record of Object.values(archive.versions)) await writePublished(record.tag, record.platforms)
+      await commitRelease(store, archive, now, publicRead, environment, dryRun, notes)
+      if (dryRun) { log(`预演：${command} ${version}，不写 OSS`); return }
       log(`${command} ${version} 完成`)
     }
     return await (dryRun ? mutate() : store.lock(mutate))
@@ -326,15 +390,18 @@ export async function publishMobileRelease(command, options, { store, source, pr
 if (isMain(import.meta.url)) {
   try {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: Object.fromEntries([
-      ...['tag', 'version', 'published-platforms', 'add', 'remove', 'set', 'text', 'items-file', 'if-match'].map(key => [key, { type: 'string' }]),
-      ...['dry-run', 'json', 'help'].map(key => [key, { type: 'boolean' }]),
+      ...['tag', 'version', 'published-platforms', 'add', 'remove'].map(key => [key, { type: 'string' }]),
+      ...['dry-run', 'help'].map(key => [key, { type: 'boolean' }]),
     ]) })
     if (values.help || !positionals.length) {
-      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms|list-changelog|alter-changelog> [--tag vYY.MDD.N | --version YY.MDD.N] [--dry-run]\n配置与示例：mobile/docs/OTA.md')
+      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms> [--tag vYY.MDD.N | --version YY.MDD.N] [--dry-run]\nchangelog 只认 CI 产物，不支持人工编辑；配置优先取环境变量，其次读 $cwd/.env；示例见 mobile/docs/OTA.md')
     } else {
       if (positionals.length !== 1) throw new Error('只允许一个子命令')
-      const config = ossConfiguration()
-      await publishMobileRelease(positionals[0], values, { store: createOssStore(config), environment: { ...process.env, OTA_PUBLIC_BASE_URL: config.publicBase } })
+      // 先合并 .env 再取配置：命令行/CI 已设置的同名变量优先。
+      const environment = mergeEnvFile()
+      const config = ossConfiguration(environment)
+      // 公开根以 OSS 配置为准（已规范化末尾斜杠），避免两处填写不一致。
+      await publishMobileRelease(positionals[0], values, { store: createOssStore(config), environment: { ...environment, OTA_PUBLIC_BASE_URL: config.publicBase } })
     }
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }

@@ -22,7 +22,12 @@ interface AndroidUpdater {
   installDownloaded(id: string): Promise<'permission' | 'installer'>;
 }
 const native: AndroidUpdater | undefined = NativeModules.MonkeyAppUpdate;
-const platform: UpdatePlatform | null = Platform.OS === 'android' ? 'android' : Platform.OS === 'ios' ? 'ios' : null;
+const platform: UpdatePlatform | null =
+  Platform.OS === 'android' ? 'android'
+  : Platform.OS === 'ios' ? 'ios'
+  // RNOH 运行时返回 'harmony'，类型里没有，取成字符串比较。
+  : String(Platform.OS) === 'harmony' ? 'harmonyos'
+  : null;
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const PROMPT_INTERVAL = 12 * 60 * 60 * 1000;
 const STORAGE_KEY = 'mobile-ota-v1';
@@ -110,6 +115,7 @@ async function check(): Promise<VersionInfo | null> {
     return null;
   }
   if (Platform.OS === 'ios' && !info.ios) throw new Error('此版本尚未提供 App Store 下载信息');
+  if (String(Platform.OS) === 'harmony' && !info.harmonyos) throw new Error('此版本尚未提供应用市场下载信息');
   const upgradeNotes = [info];
   for (const version of Object.keys(index.versions).sort((a, b) => versionCode(b) - versionCode(a)).slice(0, 5)) {
     const code = versionCode(version);
@@ -163,8 +169,10 @@ async function performUpdate(): Promise<void> {
   const info = await check();
   if (!info || (previousVersion && info.version !== previousVersion)) throw new Error('目标版本已变化，请查看最新更新信息后重试');
   if (Platform.OS === 'ios' && info.ios) { await Linking.openURL(info.ios.appStoreUrl); return; }
+  if (info.harmonyos) { await Linking.openURL(info.harmonyos.downloadUrl); return; }
   const artifact = state.artifact;
   if (!native || !artifact || !info.android) throw new Error('当前平台不支持下载此更新');
+  // 已下载好就直接拉起安装器；否则只下载，由用户再点一次「安装新版本」。
   if (state.downloadedId) { await installDownloadedUpdate(); return; }
   const requestId = uuidV4();
   activeDownload = requestId;
@@ -174,20 +182,14 @@ async function performUpdate(): Promise<void> {
   });
   try {
     const id = await native.download({ requestId, url: releaseFileUrl(APP_RELEASE_URL, artifact.path), size: artifact.size, sha256: artifact.sha256, version: info.version, versionCode: info.android.versionCode });
-    set({ downloadedId: id, progress: 1 });
-    await installDownloadedUpdate();
+    // 只落盘，不自动拉起安装器：提示里下载完成后由用户点「安装新版本」。
+    set({ downloadedId: id, progress: 1, notice: '安装包已下载，点击「安装新版本」继续' });
   } catch (error) {
     set({ error: error instanceof Error ? error.message : '更新下载或安装失败，请重试' });
     throw error;
   } finally { progress.remove(); activeDownload = null; set({ downloading: false }); }
 }
 export function cancelUpdateDownload() { if (activeDownload && native) native.cancelDownload(activeDownload); }
-
-export async function loadVersionHistory(): Promise<VersionInfo[]> {
-  if (!platform || !state.enabled) return [];
-  const index = await release();
-  return Object.values(index.versions).sort((a, b) => versionCode(b.version) - versionCode(a.version)).slice(0, 5);
-}
 
 /** AppShell 首屏就绪后注册；自动失败静默，手动页保留可见错误。 */
 export function startAutomaticUpdates(onPrompt: (info: VersionInfo) => boolean | void, actualVersion?: string): () => void {

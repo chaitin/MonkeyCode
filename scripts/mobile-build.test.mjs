@@ -88,9 +88,12 @@ test('APK 拒绝旧版本、错误 variant、错误文件及缺失元数据', t 
 test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据只在 tag 构建注入', () => {
   const source = readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8')
   const workflow = load(source)
-  assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push'])
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push', 'workflow_dispatch'])
   assert.deepEqual(workflow.on.push.branches, ['main'])
   assert.deepEqual(workflow.on.push.tags, ['v*'])
+  // 鸿蒙最重，默认不构建：只能手动触发并显式勾选。
+  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ['build-ohos'])
+  assert.equal(workflow.on.workflow_dispatch.inputs['build-ohos'].default, false)
   // desktop 的 linux 目标跑在阿里云的 ubuntu-ci-runner 里；凭据由 runner 的 docker login 提供。
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
@@ -99,7 +102,14 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}' }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
     assert.deepEqual(job['runs-on'], runners[platform])
-    assert.match(job.if, /head.repo.full_name == github.repository/)
+    if (platform === 'ohos') {
+      // 鸿蒙改成手动开关：PR/main/tag 一律跳过，不再按 fork 判断。
+      assert.match(job.if, /workflow_dispatch/)
+      assert.match(job.if, /inputs\.build-ohos/)
+      assert.doesNotMatch(job.if, /head\.repo\.full_name/)
+    } else {
+      assert.match(job.if, /head.repo.full_name == github.repository/)
+    }
     assert.ok(!JSON.stringify({ ...workflow.env, ...job.env }).includes('ARTIFACTS_WEBDAV'))
     const uploads = job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV)
     assert.equal(uploads.length, 1)

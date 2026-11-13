@@ -27,6 +27,8 @@ export interface VersionInfo {
     artifacts: ApkArtifact[];
   };
   ios?: { bundleId: string; appStoreUrl: string };
+  /** 鸿蒙没有应用内安装：只跳应用市场，链接由发布 JSON 提供。 */
+  harmonyos?: { downloadUrl: string };
 }
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('更新信息格式错误');
@@ -87,7 +89,11 @@ export function decodeRelease(value: unknown, expectedPlatform: UpdatePlatform):
   for (const name of names) versions[name] = decodeVersionInfo(source[name], name);
   if (latest) {
     const info = versions[latest.version];
-    if (!info?.publishedAt || (expectedPlatform === 'android' && !info.android) || (expectedPlatform === 'ios' && !info.ios)) throw new Error('最新版本发布信息不完整');
+    const platformReady =
+      expectedPlatform === 'android' ? Boolean(info?.android)
+      : expectedPlatform === 'ios' ? Boolean(info?.ios)
+      : Boolean(info?.harmonyos);
+    if (!info?.publishedAt || !platformReady) throw new Error('最新版本发布信息不完整');
   }
   return { platform: expectedPlatform, updatedAt: timestamp(root.updatedAt), latest, versions };
 }
@@ -118,6 +124,13 @@ export function decodeVersionInfo(value: unknown, expectedVersion: string): Vers
     const url = new URL(appStoreUrl);
     if (url.protocol !== 'https:' || url.hostname !== 'apps.apple.com' || url.username || url.password || !/\/id\d+/.test(url.pathname)) throw new Error('App Store 地址无效');
     result.ios = { bundleId: text(ios.bundleId), appStoreUrl };
+  }
+  if (root.harmonyos !== undefined) {
+    const harmonyos = object(root.harmonyos);
+    const downloadUrl = text(harmonyos.downloadUrl);
+    const url = new URL(downloadUrl);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) throw new Error('应用市场地址无效');
+    result.harmonyos = { downloadUrl };
   }
   return result;
 }

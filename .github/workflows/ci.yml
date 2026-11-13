@@ -365,7 +365,7 @@ jobs:
         run: pnpm test:dpapi
 
       - name: Test browser native host
-        run: go -C apps/browser-native-host test ./...
+        run: go -C apps/browser-native-host test -p 4 ./...
 
       - name: Build the Go runtime
         run: pnpm runtime:go

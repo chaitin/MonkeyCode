@@ -1,7 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { AppUpdateSheet } from '../src/components/AppUpdateSheet';
-import { SettingsDetailScreen } from '../src/screens/SettingsDetailScreen';
 import { IntroScreen } from '../src/screens/IntroScreen';
 import { closeSheet, openSheet, resetSheetsForTests, sheetRequest } from '../src/store/sheets';
 import { startAutomaticUpdates } from '../src/update/service';
@@ -56,15 +55,17 @@ it('未登录也通过全局 sheet 提醒，稍后关闭后仍留在欢迎页', 
   expect(sheetRequest()).toBeNull();
 });
 
-it('查看更新离开 sheet 后，更新页返回提示前的页面而不是空 sheet', async () => {
+it('更新提示只能用右上角关闭：点空白和下滑都不关闭', async () => {
+  const { sheetAllowsBackdropDismiss } = require('../src/ui/NativePage') as typeof import('../src/ui/NativePage');
+  expect(sheetAllowsBackdropDismiss('sheet:app-update')).toBe(false);
+  expect(sheetAllowsBackdropDismiss('sheet:webauth')).toBe(false);
+  expect(sheetAllowsBackdropDismiss('sheet:device')).toBe(true);
+  expect(sheetAllowsBackdropDismiss('sheet:model')).toBe(true);
   await act(async () => { prompt()(info); });
-  await act(async () => tree.root.findByType(AppUpdateSheet).props.onViewUpdates());
-  const updates = tree.root.findByType(SettingsDetailScreen);
-  expect(updates.props.page).toBe('updates');
+  // 弹层仍在；关闭按钮是唯一出口。
+  expect(sheetRequest()).toMatchObject({ kind: 'app-update' });
+  await act(async () => tree.root.findByType(AppUpdateSheet).props.onClose());
   expect(sheetRequest()).toBeNull();
-  expect(prompt()(info)).toBe(false);
-  await act(async () => updates.props.onBack());
-  expect(tree.root.findAllByType(IntroScreen)).toHaveLength(1);
 });
 
 it('已有其他 sheet 时自动提示不覆盖其请求', async () => {

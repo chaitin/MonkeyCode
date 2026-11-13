@@ -49,7 +49,6 @@ import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
 import { uuidV4 } from '../lib/id';
 import { CrashLogsSection } from '../components/CrashLogsSection';
-import { AppUpdateSection } from '../components/AppUpdateSection';
 import {
   QueryState,
   ResourceSettingsScreen,
@@ -64,7 +63,6 @@ export type SettingsDetailPage =
   | 'cache'
   | 'connection'
   | 'feedback'
-  | 'updates'
   | ResourcePage;
 const titles: Record<SettingsDetailPage, string> = {
   conversation: '对话展示',
@@ -74,7 +72,6 @@ const titles: Record<SettingsDetailPage, string> = {
   cache: '本机缓存',
   connection: '连接状态',
   feedback: '问题反馈',
-  updates: '检查更新',
   experts: '专家',
   skills: '技能',
   rules: '规则',
@@ -178,9 +175,6 @@ export function SettingsDetailScreen({
         <ConnectionDetails machineId={machineId} deviceName={deviceName} />
       ) : null}
       {page === 'feedback' ? <FeedbackForm /> : null}
-      {page === 'updates' ? (
-        <AppUpdateSection />
-      ) : null}
     </SettingsPage>
   );
 }

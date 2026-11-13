@@ -3,6 +3,7 @@
  * [OUTPUT]: 提供单会话 hook useChat：载入历史、累积流式片段、整条替换、翻页、通知驱动的刷新，
  *           以及上传附件与带附件发送（走 _monkeyai/session/queue）；只读恢复与实时同步清单、上下文、后台任务及工作位置。
  *           队列以执行设备为权威：`queueChanged` 与进会话/回前台/重连时主动 get 对齐本地镜像。
+ *           轮次结束的 `messageTimings` 按 id 补到已有助手消息，供操作行显示回复用时。
  * [POS]: 聊天页状态的唯一来源；通知的增量规则集中在本文件，界面只读快照。
  * [PROTOCOL]: 通知语义见 IMPLEMENTATION-NOTES 4.5/4.7；historyHTTP 下历史必须走 HTTP；
  *             queueHTTP 下队列正文只能走数据通道的 get。
@@ -21,6 +22,7 @@ import { listProjects } from '../api/projects';
 import type { PickedFile } from '../native/file-transfer';
 import {
   normalizeMessage,
+  normalizeMessageTimings,
   normalizeToolCall,
   normalizePlan,
   normalizeUsage,
@@ -432,9 +434,19 @@ export function applySessionUpdate(
         next[assistant.index] = withToolPart(next[assistant.index], toolCallId);
       }
 
+      const updateMeta = asRecord(record._meta);
       const detail = normalizeToolCall(toolCallId, {
         ...toolCalls[toolCallId],
         ...record,
+        // 内层调用的父 id 在实时通知里挂在 _meta 上，历史里是顶层字段
+        parentToolCallId:
+          (typeof record.parentToolCallId === 'string'
+            ? record.parentToolCallId
+            : undefined) ??
+          (typeof updateMeta?.parentToolCallId === 'string'
+            ? updateMeta.parentToolCallId
+            : undefined) ??
+          toolCalls[toolCallId]?.parentToolCallId,
         // Legacy live deltas omit the runtime start time; preserve first observed start.
         startedAt:
           record.startedAt ??
@@ -2127,6 +2139,36 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
           revision >= 0
         ) {
           state.configurationRevision = revision;
+        }
+        /*
+          轮次结束时 runtime 补发每条助手消息的起止时间：没有正文，
+          只按 id 合并到已有消息上。旧服务端不发时保持原样，不伪造用时。
+        */
+        const timings = normalizeMessageTimings(
+          params.messageTimings ?? nested.messageTimings,
+        );
+        if (timings.length) {
+          let next = state.messages;
+          for (const timing of timings) {
+            const index = next.findIndex(
+              message => message.id === timing.id,
+            );
+            if (index < 0) continue;
+            const current = next[index]!;
+            if (
+              current.startedAt === timing.startedAt &&
+              current.endedAt === timing.endedAt
+            ) {
+              continue;
+            }
+            if (next === state.messages) next = [...next];
+            next[index] = {
+              ...current,
+              startedAt: timing.startedAt,
+              endedAt: timing.endedAt,
+            };
+          }
+          state.messages = next;
         }
         emit();
       }),

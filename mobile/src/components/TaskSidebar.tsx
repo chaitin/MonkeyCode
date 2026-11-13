@@ -15,6 +15,7 @@ import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { SettingsScope, SettingsButton } from '../ui/settings/controls';
 import type { AuthSession } from '../types';
+import { useAppUpdate } from '../update/service';
 export interface SidebarContentProps {
   visible: boolean;
   session: AuthSession;
@@ -34,7 +35,6 @@ export interface SidebarContentProps {
   onOpenSession(sessionId: string, cwd: string, title?: string): void;
   onCreate(): void;
   onSettings(): void;
-  onProjects?: () => void;
   onDevice(): void;
   onManageAccounts?(): void;
   onAccountSwitched?(session: AuthSession): void;
@@ -58,7 +58,6 @@ export function TaskSidebar({
   busy = false,
   onOpenSession,
   onSettings,
-  onProjects,
   onDevice,
   onManageAccounts,
   onAccountSwitched,
@@ -71,6 +70,7 @@ export function TaskSidebar({
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const selection = useSessionSelection();
+  const update = useAppUpdate();
   const close = (action?: () => void) => {
     if (!busy) onNavigate(action);
   };
@@ -148,7 +148,6 @@ export function TaskSidebar({
                 close();
               }
             }}
-            onManageProjects={onProjects ? () => close(onProjects) : undefined}
           />
         ) : (
           <View style={styles.listPlaceholder} />
@@ -217,6 +216,12 @@ export function TaskSidebar({
                     size={20}
                     color={theme.color.textMuted}
                   />
+                  {update.available ? (
+                    <View
+                      testID="drawer-settings-update-dot"
+                      style={styles.updateDot}
+                    />
+                  ) : null}
                 </HapticPressable>
               </View>
             </>
@@ -251,6 +256,16 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: 12,
+    },
+    // 有可用更新时在设置图标右上角点一颗小红点，与设置页行尾同色。
+    updateDot: {
+      position: 'absolute',
+      top: 9,
+      right: 9,
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: theme.color.danger,
     },
     accountRow: {
       flexDirection: 'row',

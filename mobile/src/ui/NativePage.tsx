@@ -117,11 +117,10 @@ function Content({ pageKey }: { pageKey: string }) {
             isSheetPage ? (
               <SheetPanel
                 pageKey={pageKey}
-                /*
-              授权页不接关闭：那是浏览器授权流程，点空白误关会让 signIn 一直挂起。
-            */
                 onDismiss={
-                  pageKey.endsWith(':webauth') ? undefined : requestSheetDismiss
+                  sheetAllowsBackdropDismiss(pageKey)
+                    ? requestSheetDismiss
+                    : undefined
                 }
               >
                 {nativePageContent(pageKey)}
@@ -304,6 +303,14 @@ export function useNativePageReady(pageKey: string): boolean {
 }
 
 /** 页面根不再次启动 AppShell；认证和目录服务在主 Surface 中只有一份。 */
+export function sheetAllowsBackdropDismiss(pageKey: string): boolean {
+  /*
+    授权页误关会让登录一直挂起；更新提示里有下载进度和待确认的安装，
+    误触会丢进度。两者只接受右上角关闭。
+  */
+  return !pageKey.endsWith(':webauth') && !pageKey.endsWith(':app-update');
+}
+
 export function NativePage({ pageKey }: { pageKey: string }) {
   const ui = useUI();
   const motionReduced = useMotionReduced();

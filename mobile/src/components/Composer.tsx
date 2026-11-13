@@ -336,12 +336,12 @@ const makeStyles = (theme: Theme) =>
       /*
         上下留白按「内容一两行时也要离键盘一位」取，不再贴着底边。
 
-        卡片高度按三行保底，内容只有一两行时下面本来就是空的；
-        底部再只留 10dp，整块就贴在键盘或手势条上，读起来像被截断。
+        底部取与左右同一档 lg：输入卡片到屏幕底（或键盘顶）的距离，和正文、
+        思考状态条到屏幕左边的距离一致；系统导航区由 ChatScreen 外层只补超出
+        这一档的部分，不叠加两份。
       */
       paddingTop: theme.space.sm,
-      // 鸿蒙与 dock 共用浮动间距；导航安全区由 ChatScreen 外层单独让出。
-      paddingBottom: theme.space.sm,
+      paddingBottom: theme.space.lg,
     },
     composerDisabled: { opacity: 0.7 },
     /*

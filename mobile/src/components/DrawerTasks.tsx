@@ -29,7 +29,11 @@ import {
   sessionBelongsToProject,
   sessionsOfProject,
 } from '../lib/project-tasks';
-import { groupSessionsByDay } from '../lib/session-groups';
+import {
+  groupSessionsByDay,
+  pinnedSessions,
+  unpinnedSessions,
+} from '../lib/session-groups';
 import { relativeTime } from '../lib/time';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
@@ -61,12 +65,10 @@ export function DrawerTasks({
   machineId,
   activeSessionId,
   onOpenSession,
-  onManageProjects,
 }: {
   machineId: string;
   activeSessionId?: string;
   onOpenSession(id: string, cwd: string, title?: string): void;
-  onManageProjects?(): void;
 }) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -83,6 +85,12 @@ export function DrawerTasks({
     () => allSessions.filter(item => !item.archivedAt && !item.parent),
     [allSessions],
   );
+  /*
+    置顶任务跨项目单列在最前，其余分组只看 unpinned：同一条会话只能出现一次。
+    桌面端侧栏也按这个口径分层，项目文件夹里不会再重复画出置顶行。
+  */
+  const pinned = useMemo(() => pinnedSessions(sessions), [sessions]);
+  const unpinned = useMemo(() => unpinnedSessions(sessions), [sessions]);
   const {
     projects,
     loading: loadingProjects,
@@ -167,11 +175,11 @@ export function DrawerTasks({
   };
   const ordinary = useMemo(
     () =>
-      sessions.filter(
+      unpinned.filter(
         item =>
           !projects.some(project => sessionBelongsToProject(item, project)),
       ),
-    [projects, sessions],
+    [projects, unpinned],
   );
   /*
     普通任务再按时间分组：今天 / 昨天 / 本周 / 上周 / 这个月 / 很久以前。
@@ -365,21 +373,24 @@ export function DrawerTasks({
               <Text style={styles.notice}>{error.message} · 重试</Text>
             </HapticPressable>
           ) : null}
+          {/*
+            置顶跨项目排最前，与桌面端侧栏一致。
+            没有置顶任务时整块不画，避免出现一个空标题。
+          */}
+          {pinned.length ? (
+            <View testID="drawer-pinned-group">
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
+                  置顶
+                </Text>
+              </View>
+              {pinned.map(renderTask)}
+            </View>
+          ) : null}
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
               项目
             </Text>
-            {onManageProjects ? (
-              <HapticPressable
-                testID="drawer-projects"
-                accessibilityRole="button"
-                accessibilityLabel="管理项目"
-                onPress={onManageProjects}
-                style={styles.manage}
-              >
-                <Icon name="plus" size={15} color={theme.color.textMuted} />
-              </HapticPressable>
-            ) : null}
           </View>
           {loadingProjects && !projects.length ? (
             <ActivityIndicator size="small" color={theme.color.textMuted} />
@@ -392,7 +403,7 @@ export function DrawerTasks({
             </HapticPressable>
           ) : null}
           {projects.map(project => {
-            const tasks = sessionsOfProject(sessions, project),
+            const tasks = sessionsOfProject(unpinned, project),
               open = !collapsed[project.id];
             return (
               <View key={project.id} style={styles.project}>
@@ -427,7 +438,7 @@ export function DrawerTasks({
             );
           })}
           {!projects.length && !loadingProjects && !projectsError ? (
-            <Text style={styles.empty}>暂无项目</Text>
+            <Text style={styles.empty}>暂无项目，请在电脑端创建。</Text>
           ) : null}
           {/*
             普通任务按时间分组，组标题只在有任务时出现；因此这里不再有
@@ -484,12 +495,6 @@ const makeStyles = (theme: Theme) =>
       往往落到常规字形；改用 700 的角色才会真的渲染成粗体。
     */
     sectionTitleStrong: { ...theme.typography.sectionStrong },
-    manage: {
-      width: 44,
-      height: 40,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
     project: { marginBottom: theme.space.xs },
     folder: {
       minHeight: 44,
