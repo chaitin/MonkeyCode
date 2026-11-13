@@ -22,6 +22,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+`accent-color.test.ts` 保留冰川蓝输入卡片的 4% 黑色细描边；`composer-layout.test.ts` 要求加号只随菜单展开旋转，不随悬停提示旋转。
+
 - `custom-accent-text.test.ts`：验证自定义文字强调色保持 HSL 色相与饱和度、明暗背景至少 4.5:1、可读原色不变，以及按钮和气泡原色不受影响。
 - `accent-links.browser.mjs`：复用 `text-selection-preview.html?accent-links`，用真实 Markdown 与主题 Provider 验证网页、自动识别和显式文件链接在四主题、宽窄屏下同色可读，文件名仅铺 6% 强调色底，普通代码不变，按钮保留原色，鼠标与键盘仍可打开；`--electron22` 使用转换后的兼容产物，不代替 Win7 真机。
 
@@ -108,7 +110,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `composer-recall.test.ts`：验证三条输入前后浏览、首尾边界、浏览列表不随后台消息位移、未编辑时恢复进入前空稿、手写与修改后草稿保护、点击定位和原生光标退出浏览；保留附件身份、候选菜单和输入法优先级及账号会话隔离；旧区间、加载中、读取失败和待提交输入不提供历史；发送失败恢复可编辑草稿，期间新写的内容不被覆盖。
 - `composer-recall.browser.mjs`：用真实会话预览验证三条输入的 ↑/↓ 与位置提示、手写草稿及旧输入修改保护、点击定位、多行光标、重发和附件、中英文提示与深浅主题；检查普通、设计、窄窗及展开时历史提示可见且完整位于视口内，退出浏览后恢复普通提示。截图写临时目录，`WEB_PREVIEW_URL` 可复用本机服务。`session-controls-preview.html?scene=session&recall&background&theme=light` 为三条输入的可交互 demo；`attachment` 附示例文件，发送只追加本机示例消息。
 
-- `expert-avatar-fallback.test.ts`：冻结无状态明暗配色 v2，验证相似 ID 的颜色分布、独立加载、重排和不同尺寸不改变配色。
+- `expert-avatar-fallback.test.ts`：冻结无状态明暗配色 v2，主题文字调色策略变动不得影响头像颜色；验证相似 ID 的颜色分布、独立加载、重排和不同尺寸不改变配色。
 
 - `resource-defaults.test.ts`：验证默认开关保存确认后在原位更新；StrictMode 下固定本次排序，搜索、来源切换和实时默认筛选不改变快照；覆盖重开、异步目录、账号与目录同时切换，以及先切账号、后清空旧配置、再载入新目录的实际时序；失败和凭证检查阻断不误报成功。
 - `resource-defaults.browser.mjs`：真实 Chromium 验证技能、规则和连接器的默认开关在原位更新；鼠标与键盘连续选择不改变顺序、滚动和批次，关闭重开后才按最新默认值排序。

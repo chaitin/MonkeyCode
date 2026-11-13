@@ -37,7 +37,7 @@ test('signed links serve workspace files and published pages, and nothing outsid
     }
   }
   await show('svg', urlOf(svg))
-  // 只发媒体与网页；别的类型即使在工作区里也不给
+  // 签名地址也支持普通文本预览，保留内容和 UTF-8 类型。
   await show('text file', urlOf(text))
   await show('svg by HEAD', urlOf(svg), 'HEAD')
   await show('svg by POST', urlOf(svg), 'POST')

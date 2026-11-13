@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。自定义按钮优先保留所选原色并翻转字色。浅色和深色的自定义用户气泡同样保留原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝设置里未勾选的勾选框和单选框改用实色中性细线并去掉浅阴影，勾选后仍填主题色。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片复用浅色模式的无描边宽投影与 24px 圆角，分类入口改用无描边中性浅灰底，悬停与选中通过底色加深区分，选择器直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；共享悬停浅底排除调宽手柄及共用导航行，选中规则仍写在它后面；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。自定义按钮优先保留所选原色并翻转字色。浅色和深色的自定义用户气泡同样保留原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝设置里未勾选的勾选框和单选框改用实色中性细线并去掉浅阴影，勾选后仍填主题色。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片复用浅色模式的宽投影与 24px 圆角，并保留 4% 黑色细描边，分类入口改用无描边中性浅灰底，悬停与选中通过底色加深区分，选择器直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；共享悬停浅底排除调宽手柄及共用导航行，选中规则仍写在它后面；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
  * [POS]: 主题色与浅色、冰川蓝工具面板无外框描边的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -290,8 +290,8 @@ test('glacier blue replaces blurry emboss with an opaque hairline', () => {
   assert.ok(bubbleShadow, 'glacier blue user bubble needs a little shadow')
   assert.doesNotMatch(bubbleShadow, /0px 0px 0px 1px/, 'bubble shadow must not become a stroke')
   assert.ok(blurRadius(bubbleShadow).some(radius => radius > 0 && radius <= 12), `bubble shadow is not a little drop: ${bubbleShadow}`)
-  const home = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && /border:\s*0;/.test(body!))
-  assert.ok(home, 'glacier blue create-task frame must not have an outer border')
+  const home = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && /border:\s*1px solid rgb\(0 0 0 \/ 4%\);/.test(body!))
+  assert.ok(home, '冰川蓝创建任务卡片保留低对比度细描边')
   assert.match(home[2]!, /border-radius:\s*24px;/)
   const shared = readFileSync(new URL('../src/shared/ui/composer-layout.css', import.meta.url), 'utf8')
   const shadow = /box-shadow:\s*([^;]+);/.exec(home[2]!)?.[1]

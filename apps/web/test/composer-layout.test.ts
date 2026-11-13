@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
  * [OUTPUT]: 验证已有对话（普通与设计会话）和创建任务同一张卡片：没有顶部回形针，宽栏正文离卡片顶部 20px、左缘 24px，有附件时由顶部内容行承担上边距，展开按钮收在右上角 10px，只在悬停、键盘聚焦或已展开时出现且显示规则优先级不低于隐藏规则，卡片圆角、投影、边线与工具栏尺寸和首页一致，命名主题与自定义背景保留自己的卡片；设计风格和设计系统未选只留图标、选好显示缩略图或色板、没有缩略图时仍是图标；窄栏图标收到 28px 且整颗保留，目标模式只留图标，最窄去掉模型箭头，模型名最后截断；不改变画布节点输入框的专用布局；创建任务的展开按钮规则；首页自上而下为标题、卡片、分类，案例出现后标题间距不变；输入行数、新建任务项目入口可见性、附件样式隔离；所有输入框都由加号菜单添加附件、没有附件时不占顶部一行；缩略图保持原尺寸并另起一行、选中画布容器条单行外框高 28px、展开控制、等待问答时仍可停止与 Escape 按层退出。
- * [POS]: 输入框布局回归入口；首页与会话都是两行，显式画布外观共用顶部附件布局。
+ * [POS]: 输入框布局回归入口；加号只在菜单展开时旋转，悬停提示不旋转；首页与会话都是两行，显式画布外观共用顶部附件布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -297,7 +297,8 @@ test('canvas composers do not clip file and skill suggestions', () => {
 
 test('composer action content stays centered across toolbar widths', () => {
   assert.match(composerCss, /\.composer-options\s*\{[^}]*width:\s*26px[^}]*padding-inline:\s*6px/s)
-  assert.match(composerCss, /\.composer-options:is\(\[aria-expanded='true'\], \[data-popup-open\]\) \.composer-options-icon\s*\{[^}]*transform:\s*rotate\(45deg\)/s)
+  assert.match(composerCss, /\.composer-options\[aria-expanded='true'\] \.composer-options-icon\s*\{[^}]*transform:\s*rotate\(45deg\)/s)
+  assert.doesNotMatch(composerCss, /\.composer-options[^{]*\[data-popup-open\][^{]*\.composer-options-icon\s*\{[^}]*transform:\s*rotate\(45deg\)/s)
   assert.doesNotMatch(composerCss, /\.composer-options-label/)
   assert.match(composerCss, /\.composer-footnote\s*\{[^}]*padding:\s*9px 10px 0/)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*padding:\s*0 var\(--composer-toolbar-inset, var\(--composer-canvas-inset\)\) 8px/)

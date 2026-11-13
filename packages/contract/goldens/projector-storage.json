@@ -3233,7 +3233,7 @@
         "exitCode": 0
       }
     ],
-    "schema_version": 6,
+    "schema_version": 7,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<id:1>",
@@ -4054,7 +4054,7 @@
       "name": "explorer",
       "description": "后台探索"
     },
-    "schema_version": 6,
+    "schema_version": 7,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<sub:1>",
@@ -4312,7 +4312,7 @@
       "name": "explorer",
       "description": "探索"
     },
-    "schema_version": 6,
+    "schema_version": 7,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<sub:2>",
