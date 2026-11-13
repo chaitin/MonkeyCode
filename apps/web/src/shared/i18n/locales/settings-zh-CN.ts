@@ -127,6 +127,7 @@ export const settingsZh = {
       none: '尚未共享给用户或分组',
       loading: '正在加载共享状态…',
       loadFailed: '无法加载共享状态',
+      actionFailed: '无法更新共享权限，请稍后重试。',
       retry: '重试',
       shareSelected: '共享给 {{count}} 个对象',
       sharing: '正在共享…',

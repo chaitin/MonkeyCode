@@ -127,6 +127,7 @@ export const settingsEn = {
       none: 'Not shared with any users or groups',
       loading: 'Loading sharing status…',
       loadFailed: 'Could not load sharing status',
+      actionFailed: 'Could not update sharing permissions. Please try again.',
       retry: 'Retry',
       shareSelected: 'Share with {{count}} recipients',
       sharing: 'Sharing…',

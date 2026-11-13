@@ -1,3 +1,7 @@
+// [INPUT]: 依赖账号 API、资源标识校验与服务端分组摘要。
+// [OUTPUT]: 提供共享对象校验、请求体构造、分组授权投影与分组搜索。
+// [POS]: 资源客户端共用的授权边界；保留用户和分组区别，根组表示全部成员。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
 import (

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖知识库摘要、资料夹图标、共享资源菜单和创建者展示。
  * [OUTPUT]: 提供知识库资料卡片，展示真实学习数量与待学习、失败状态。
- * [POS]: 知识库目录的展示层；整卡打开知识库详情，写入动作由分区按所有权注入。
+ * [POS]: 知识库目录的展示层；整卡打开详情，编辑、共享和删除动作由分区按所有权注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useId, type MouseEvent } from 'react'
@@ -13,8 +13,8 @@ import { resourceSharingSummary } from '@/features/settings/resources'
 import { ResourceActions } from '../ResourceEditor'
 import { ResourceOwner } from '../ResourceList'
 
-export function KnowledgeBaseCard({ kb, onOpen, onEdit, onDelete }: {
-  kb: KnowledgeBase; onOpen(event: MouseEvent<HTMLButtonElement>): void; onEdit?: () => void; onDelete?: () => void
+export function KnowledgeBaseCard({ kb, onOpen, onEdit, onShare, onDelete }: {
+  kb: KnowledgeBase; onOpen(event: MouseEvent<HTMLButtonElement>): void; onEdit?: () => void; onShare?: () => void; onDelete?: () => void
 }) {
   const { t } = useTranslation()
   const labelId = useId()
@@ -27,7 +27,7 @@ export function KnowledgeBaseCard({ kb, onOpen, onEdit, onDelete }: {
     <div className="knowledge-card-top">
       <span className="knowledge-book" aria-hidden="true"><HugeiconsIcon icon={LibraryIcon} size={22} strokeWidth={1.5} /></span>
       <div className="knowledge-card-title"><h3 id={labelId}><button type="button" className="knowledge-card-open" data-knowledge-id={kb.id} title={kb.name} onClick={onOpen}><span>{kb.name}</span></button></h3><span className="knowledge-retrieval">{t(kb.embedding_configured ? 'settings.knowledgeBases.hybrid' : 'settings.knowledgeBases.lexical')}</span></div>
-      {(onEdit || onDelete) && <div className="knowledge-card-menu"><ResourceActions name={kb.name} onEdit={onEdit} onDelete={onDelete} /></div>}
+      {(onEdit || onShare || onDelete) && <div className="knowledge-card-menu"><ResourceActions name={kb.name} onEdit={onEdit} onShare={onShare} onDelete={onDelete} /></div>}
     </div>
     <p className="knowledge-description" title={kb.description || undefined}>{kb.description || t('settings.knowledgeBases.noDescription')}</p>
     <div className="knowledge-card-progress">

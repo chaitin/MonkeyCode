@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
- * [OUTPUT]: 提供资源读写、共享和连接器凭证接口；输入校验、公开预览与技能上传由同包独立文件实现。
+ * [OUTPUT]: 提供资源读写、含知识库的共享和连接器凭证接口；输入校验、公开预览与技能上传由同包独立文件实现。
  * [POS]: 控制面资源客户端，写入前核对所有权并提交调用方的 ETag。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,7 +22,7 @@ import (
 // 资源读写（与 server/resource-client.ts 对应）；只读预览走公开接口，编辑器持有的 ETag 原样提交，冲突时不自动覆盖。
 
 var resourcePaths = map[string]string{"rule": "rules", "skill": "skills", "connector": "connectors", "expert": "experts"}
-var shareableResources = map[string]bool{"rule": true, "skill": true, "connector": true, "expert": true}
+var shareableResources = map[string]bool{"rule": true, "skill": true, "connector": true, "expert": true, "kb": true}
 var etagPattern = regexp.MustCompile(`^"[1-9]\d*"$`)
 var headerNamePattern = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
@@ -249,7 +249,12 @@ func (c *ResourceClient) sharingResource(ctx context.Context, kind, id string) (
 	if err != nil {
 		return nil, err
 	}
-	path, err := endpoint(kind, resourceID)
+	var path string
+	if kind == "kb" {
+		path, err = knowledgePath(resourceID, "")
+	} else {
+		path, err = endpoint(kind, resourceID)
+	}
 	if err != nil {
 		return nil, err
 	}

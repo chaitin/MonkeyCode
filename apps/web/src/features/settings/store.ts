@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
  * [OUTPUT]: 封装独立的摘要展示和生成偏好；导出 useSettings 与配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询。 封装默认目标预算写入。
- * [POS]: 设置数据入口；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
+ * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -270,6 +270,16 @@ export const useSettings = create<SettingsState>((set, get) => {
   /** 作废的结果对界面没有意义时静默丢弃，其它错误照常抛出 */
   const attempt = <T>(run: (agent: ClientContext) => Promise<T>, fallback: T): Promise<T> =>
     scoped(run).catch((error) => (isStale(error) ? fallback : Promise.reject(error)))
+  const scopedAccount = async <T>(method: string, params: unknown): Promise<T> => {
+    const current = generation
+    try {
+      const result = await requestAccount<T>(method, params)
+      if (current !== generation) throw new Error(STALE)
+      return result
+    } catch (error) {
+      throw current !== generation ? new Error(STALE) : error
+    }
+  }
   /** 只在没被新的视图版本超过时替换配置 */
   const acceptConfig = (config: ConfigView, restart = false) => {
     if (configMinimum !== undefined && config.viewRevision < configMinimum) return
@@ -294,9 +304,9 @@ export const useSettings = create<SettingsState>((set, get) => {
   }
 
   const query = <T>(method: string, params: unknown, beforeSend?: (agent: ClientContext) => void): Promise<T> => {
-    const name = '_monkeyai/resources/' + method, epoch = generation
-    const request = windowTarget?.()?.transport === 'relay' && isAccountRequestMethod(name)
-      ? requestAccount<T>(name, params).then(result => { if (epoch !== generation) throw new Error(STALE); return result })
+    const name = '_monkeyai/resources/' + method
+    const request = isAccountRequestMethod(name) && (windowTarget?.()?.transport === 'relay' || (params as { kind?: string })?.kind === 'kb')
+      ? scopedAccount<T>(name, params)
       : scoped((agent) => {
         beforeSend?.(agent)
         clientResourceSupport.assertWrite(agent, name, params)
@@ -325,6 +335,8 @@ export const useSettings = create<SettingsState>((set, get) => {
       return receipt as T
     }
     const response = await query<{ result: T; config: ConfigView | ConfigReadReference }>(method, params, beforeSend)
+    // 知识库独立分页，授权摘要由分区刷新；共享成功无需读取执行设备的配置。
+    if (method === 'share' && (params as { kind?: string })?.kind === 'kb') return response.result
     if (windowTarget?.()?.transport === 'relay' && isAccountRequestMethod(name)) {
       // 账号写入回执里的配置来自本机代理，不能覆盖目标设备的执行配置。
       if (epoch !== generation) throw new Error(STALE)
@@ -517,8 +529,8 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (status) set({ status })
     },
     getModel: (id) => scoped((agent) => clientConfigReads.request<UserModel>(agent, '_monkeyai/config/models/get', { id })),
-    searchGroups: (query, limit = 20) => attempt((agent) => agent.request<GroupSummary[]>('_monkeyai/groups/search', { q: query, limit }), []),
-    searchUsers: (query) => attempt((agent) => agent.request<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }), []),
+    searchGroups: (query, limit = 20) => scopedAccount<GroupSummary[]>('_monkeyai/groups/search', { q: query, limit }),
+    searchUsers: (query) => scopedAccount<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }),
     saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }),
     discoverModels: async (input) => (await scoped((agent) => agent.request<DiscoverModelsResult>('_monkeyai/config/models/discover', input))).models,
     testModel: (input) => scoped((agent) => agent.request<ModelTestResult>('_monkeyai/config/models/test', input)),

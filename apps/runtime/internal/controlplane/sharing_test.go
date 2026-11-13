@@ -1,3 +1,7 @@
+// [INPUT]: 依赖资源客户端、共享校验与隔离 HTTP 服务。
+// [OUTPUT]: 验证含知识库的用户及分组授权查询、追加、撤销、所有权限制和旧服务端兼容。
+// [POS]: 控制面共享契约回归；不连接真实账号。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
 import (
@@ -56,9 +60,10 @@ func TestShareTargetsValidateCombinedLimitAndKeepSubjectsSeparate(t *testing.T) 
 }
 
 func TestResourceSharingReadsAndMutatesDirectUsersAndGroups(t *testing.T) {
-	for kind, path := range resourcePaths {
+	for kind, path := range map[string]string{"rule": "rules", "skill": "skills", "connector": "connectors", "expert": "experts", "kb": "kb"} {
 		t.Run(kind, func(t *testing.T) {
 			owned := true
+			ownership := "user"
 			var writes []map[string]any
 			var methods []string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +73,7 @@ func TestResourceSharingReadsAndMutatesDirectUsersAndGroups(t *testing.T) {
 						owner = sharingUser
 					}
 					_ = json.NewEncoder(w).Encode(map[string]any{
-						"id": sharingResourceID, "ownership_type": "user", "user": UserSummary{ID: owner},
+						"id": sharingResourceID, "ownership_type": ownership, "user": UserSummary{ID: owner},
 						"grants":        []any{map[string]any{"user_id": sharingUser}, map[string]any{"group_id": sharingGroup}, map[string]any{"group_id": strings.ToUpper(sharingGroup)}, map[string]any{"group_id": sharingUser}},
 						"shared_users":  []UserSummary{{ID: sharingUser, Name: "Alice", Email: "alice@example.test"}},
 						"shared_groups": []GroupSummary{{ID: sharingGroup, Name: "Engineering", ParentID: rootGroupID}},
@@ -95,6 +100,9 @@ func TestResourceSharingReadsAndMutatesDirectUsersAndGroups(t *testing.T) {
 			if len(recipients.Users) != 1 || recipients.Users[0].Name != "Alice" || !reflect.DeepEqual(recipients.Groups, []GroupSummary{{ID: sharingGroup, Name: "Engineering", ParentID: rootGroupID}, {ID: sharingUser, Name: sharingUser}}) {
 				t.Fatalf("%+v", recipients)
 			}
+			if err := client.Share(ctx, kind, sharingResourceID, []string{sharingUser}, nil, false); err != nil {
+				t.Fatal(err)
+			}
 			if err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, false); err != nil {
 				t.Fatal(err)
 			}
@@ -104,20 +112,34 @@ func TestResourceSharingReadsAndMutatesDirectUsersAndGroups(t *testing.T) {
 			if err := client.Share(ctx, kind, sharingResourceID, []string{sharingUser}, nil, true); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(methods, []string{"POST", "DELETE", "DELETE"}) {
+			if !reflect.DeepEqual(methods, []string{"POST", "POST", "DELETE", "DELETE"}) {
 				t.Fatal(methods)
 			}
-			if writes[0]["user_ids"] != nil || writes[1]["user_ids"] != nil || writes[2]["group_ids"] != nil {
+			for _, body := range writes {
+				if !reflect.DeepEqual(body["resources"], []any{map[string]any{"type": kind, "id": sharingResourceID}}) {
+					t.Fatalf("wrong resource: %+v", body)
+				}
+			}
+			if writes[0]["group_ids"] != nil || writes[1]["user_ids"] != nil || writes[2]["user_ids"] != nil || writes[3]["group_ids"] != nil {
 				t.Fatalf("cross-subject mutation: %+v", writes)
 			}
-			if !reflect.DeepEqual(writes[1]["group_ids"], []any{sharingGroup}) || !reflect.DeepEqual(writes[2]["user_ids"], []any{sharingUser}) {
+			if !reflect.DeepEqual(writes[0]["user_ids"], []any{sharingUser}) || !reflect.DeepEqual(writes[1]["group_ids"], []any{sharingGroup}) || !reflect.DeepEqual(writes[2]["group_ids"], []any{sharingGroup}) || !reflect.DeepEqual(writes[3]["user_ids"], []any{sharingUser}) {
 				t.Fatal(writes)
 			}
 			owned = false
-			if err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, false); err == nil {
-				t.Fatal("recipient could reshare")
+			for _, ownershipType := range []string{"user", "system"} {
+				ownership = ownershipType
+				if _, err := client.Recipients(ctx, kind, sharingResourceID); err == nil {
+					t.Fatal("non-owner could read grants")
+				}
+				for _, remove := range []bool{false, true} {
+					if err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, remove); err == nil {
+						t.Fatal("non-owner could change grants")
+					}
+				}
+				owned = true
 			}
-			if len(writes) != 3 {
+			if len(writes) != 4 {
 				t.Fatal("non-owner wrote a share")
 			}
 		})

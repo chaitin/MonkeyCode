@@ -30,18 +30,18 @@
 - `api_test.go`：控制面传输契约验证；令牌刷新、错误字段及分页目录回归测试；失败日志带服务端原因摘要且不含 token。
 - `auth_test.go`：真实登录、凭据落盘与设备票据集成，验证发现暂时失败后首次登录即可连接设备；身份续期遇到断连、限流、服务端故障和异常响应不会误报重新登录，网络恢复后直接重试；验证 401 后续期失败、取消、错误脱敏、有效旧 token 兜底和 invalid_grant 保留网关密钥。
 - `readiness_test.go`：验证业务等待、调用方取消及原握手不受阻；共享 Stop 同时取消等待和证明后的认证。
-- `resourceclient.go`：资源读写、共享与凭证接口；输入校验和公开预览委托同包模块，编辑器的 ETag 原样提交，冲突时不自动覆盖。头像通过同一保存请求提交，先核对服务端支持。
+- `resourceclient.go`：资源读写、共享与凭证接口；kb 共享从知识库详情核对所有权和授权，再复用统一共享接口，不将知识库纳入通用编辑接口。输入校验和公开预览委托同包模块，编辑器的 ETag 原样提交，冲突时不自动覆盖。头像通过同一保存请求提交，先核对服务端支持。
 - `skillupload.go`：技能创建、导入与替换；上传前复用 store 预检与规范化。400/413 拒绝保留至多 200 字的服务端 message 摘要，不透传 JSON 正文；无摘要的 413 单独报告上传大小限制。
 - `skillupload_test.go`：验证 multipart、Windows 路径和文件保真、无效替换零 HTTP 请求，以及具体拒绝原因、未知拒绝和 413 的区别。
 - `expertimport.go`：已预检专家包的个人资源顺序导入；先校验全部输入及头像能力，再上传依赖并随正文保存头像；预检失败零写入，部分失败保留结果与头像拒绝原因，408 或回执未知时禁止自动重试。
 - `expertimport_test.go`：HTTP mock 验证完整 ZIP、依赖 UUID、个人所有权、零写入校验、部分失败、技能拒绝摘要、取消和技能/规则/专家三阶段 408。
 - `api_lifecycle_test.go`：可控屏障验证 Stop 取消阻塞 token、401 恢复前后取消、正常续期重试及响应体关闭/Stop/超时生命周期。
-- `sharing.go`：实现 sharing 的模块边界；入口 ValidateShareTargets、Body、GroupRecipients、SearchGroups。SearchGroups 关键词为空时不带 q 列出分组，保留虚拟根组作为树根并容忍 parent_id 为 null；ValidateShareTargets 允许根组作为共享对象，服务端把它存为 all_users 授权；旧服务端回 400 时返回 ErrGroupListUnsupported，由 app 转成 group_list_unsupported 原因码。
+- `sharing.go`：共享对象校验、请求体构造与分组授权投影；用户和分组分别保留，不展开成员。SearchGroups 关键词为空时不带 q 列出分组，保留虚拟根组作为树根并容忍 parent_id 为 null；ValidateShareTargets 允许根组作为共享对象，服务端把它存为 all_users 授权；旧服务端回 400 时返回 ErrGroupListUnsupported，由 app 转成 group_list_unsupported 原因码。
 - `write_attempt.go`：记录变更请求是否已尝试发出；供持久操作区分本机校验失败与控制面结果未知。
 - `runtime.go`：HTTP/HTTPS issuer 的远程能力与公钥发现；桥接和文件地址跟随 server 协议，不跟跳转，身份不匹配和不兼容版本报错；404、网关拦截（跳转、401、403）和非 JSON 响应视为未提供扩展；按登记版本撤销设备。
 - `runtime_test.go`：双协议发现、地址协议匹配、身份与版本边界、不发送 token、禁止跳转和响应预算回归；网关拦截、登录页与非文档响应视为旧服务端，服务端故障仍报错。
 - `devices.go`：用 X-MAI-Runtime-API 读取平铺目录并核对跨页版本和账号；PATCH 别名前校验 UTF-8 字节预算，成功回执须匹配设备和名称。票据代理基址固定到 server 与设备路径，文件域名由本机身份层附加。
 - `devices_test.go`：真实 HTTP/HTTPS 验证目录分页、账号、票据身份与禁止重定向；覆盖别名字节边界、请求内容、服务端拒绝和无效写入回执。
-- `sharing_test.go`：验证 sharing 的行为；入口 TestShareTargetsValidateCombinedLimitAndKeepSubjectsSeparate、TestResourceSharingReadsAndMutatesDirectUsersAndGroups、TestGroupSearchValidatesResponseAndExcludesRoot。
+- `sharing_test.go`：HTTP 回归覆盖含知识库的直接授权查询、用户与分组追加和撤销、非创建者及团队资源零写入、对象数量限制、根组保留和旧服务端列表兼容。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

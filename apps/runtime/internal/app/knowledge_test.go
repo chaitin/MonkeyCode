@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 ACP 连接、账号身份和知识库 HTTP 替身。
-// [OUTPUT]: 验证全部可访问库的真实 ACP 查询、旧账号零请求、远程禁用和旧服务器能力错误。
+// [OUTPUT]: 验证全部可访问库的 ACP 查询、整库共享与撤销、旧账号零请求、远程禁用和旧服务器能力错误。
 // [POS]: 知识库账号代理的权限回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -11,11 +11,76 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
+	configsync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/google/uuid"
 )
+
+func TestKnowledgeSharingThroughACP(t *testing.T) {
+	a, _ := configApp(t, access.SessionRead, access.ResourcesManage)
+	id, recipient := uuid.NewString(), uuid.NewString()
+	var writes []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/kb/"+id {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": id, "ownership_type": "user", "user": map[string]any{"id": a.opts.UserID},
+				"grants":       []any{map[string]any{"user_id": recipient}},
+				"shared_users": []any{map[string]any{"id": recipient, "name": "Alice"}},
+			})
+			return
+		}
+		if r.URL.Path == "/api/v1/resources/shares" {
+			var body struct {
+				Resources []struct{ Type, ID string } `json:"resources"`
+				Users     []string                    `json:"user_ids"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			if len(body.Resources) != 1 || body.Resources[0].Type != "kb" || body.Resources[0].ID != id || len(body.Users) != 1 || body.Users[0] != recipient {
+				t.Errorf("incorrect knowledge grant: %+v", body)
+			}
+			writes = append(writes, r.Method)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	api := controlplane.New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	a.resourceClient = controlplane.NewResourceClient(api, a.opts.UserID)
+	a.configSync = configsync.New(configsync.Options{API: api, UserID: a.opts.UserID, Keys: expertImportKeys{}})
+	wire := newRemoteTestTransport()
+	conn := a.Connect(t.Context(), wire, false)
+	defer conn.Close()
+	read := wire.call(t, "_monkeyai/resources/recipients", map[string]any{"kind": "kb", "id": id})
+	if read.Error != nil {
+		t.Fatal(read.Error)
+	}
+	var recipients controlplane.ResourceRecipients
+	if err := json.Unmarshal(read.Result, &recipients); err != nil || len(recipients.Users) != 1 || recipients.Users[0].ID != recipient {
+		t.Fatalf("unexpected recipients: %+v (%v)", recipients, err)
+	}
+	for _, remove := range []bool{false, true} {
+		reply := wire.call(t, "_monkeyai/resources/share", map[string]any{"kind": "kb", "id": id, "user_ids": []string{recipient}, "remove": remove})
+		if reply.Error != nil {
+			t.Fatal(reply.Error)
+		}
+		var result map[string]any
+		if err := json.Unmarshal(reply.Result, &result); err != nil || result["config"] == nil {
+			t.Fatalf("sharing lost its configuration receipt: %s (%v)", reply.Result, err)
+		}
+	}
+	if len(writes) != 2 || writes[0] != http.MethodPost || writes[1] != http.MethodDelete {
+		t.Fatalf("unexpected writes: %v", writes)
+	}
+}
 
 func TestKnowledgeListAllThroughACP(t *testing.T) {
 	id, user := uuid.NewString(), uuid.NewString()

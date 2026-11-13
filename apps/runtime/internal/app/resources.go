@@ -1,6 +1,6 @@
 // [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
 // [OUTPUT]: 注册账号知识库及资源读写、专家包导入与热更新；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。
-// [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方。
+// [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方，知识库共享不刷新配置目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
@@ -32,7 +32,7 @@ func (a *App) requireCatalog() (*configsync.ConfigSync, error) {
 	return a.configSync, nil
 }
 
-// resourceMutation 跑一次服务端资源写操作：刷新相关目录与专家目录、刷新清单、热更新会话，并随结果带上设置页视图。
+// resourceMutation 执行服务端写入并返回配置视图；仅配置目录中的资源触发清单刷新与会话热更新。
 func (a *App) resourceMutation(ctx context.Context, conn *jsonrpc.Conn, kind string, operation func(client *controlplane.ResourceClient) (any, error)) (any, error) {
 	if _, err := a.requireCatalog(); err != nil {
 		return nil, err
@@ -50,10 +50,10 @@ func (a *App) resourceMutation(ctx context.Context, conn *jsonrpc.Conn, kind str
 }
 
 func (a *App) afterResourceMutation(ctx context.Context, kind string) {
-	if a.resources == nil {
+	directory, synced := resourceDirectories[kind]
+	if a.resources == nil || !synced {
 		return
 	}
-	directory := resourceDirectories[kind]
 	kinds := []string{"experts"}
 	if directory != "experts" {
 		kinds = []string{directory, "experts"}

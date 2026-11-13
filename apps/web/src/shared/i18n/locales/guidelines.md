@@ -106,5 +106,6 @@ composer.recallHint、composer.historyHint 与 composer.historyNewestHint 同步
 - `image-processing.ts`：图片检测、CPU/平台/加载故障及原图恢复的中英文文案；不将 CPU 不兼容描述为重启可修复。
 
 知识库文案覆盖会话多选、选择数量和清空，不要求用户启用连接器。
+两份 settings 词表同步提供共享权限写入失败文案；原始报错复用全局错误详情入口。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

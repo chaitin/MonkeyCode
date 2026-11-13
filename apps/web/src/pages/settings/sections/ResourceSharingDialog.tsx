@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖当前账号、设置仓库的接收者查询与共享写入，以及共享弹窗控件。
+ * [OUTPUT]: 提供资源向用户或分组共享、查看接收者和撤销授权的弹窗。
+ * [POS]: 各资源分区共用的共享入口；区分用户与分组授权，写入时阻止重复提交和关闭，失败保留选择并折叠原始报错。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -55,6 +61,20 @@ function groupTree(groups: Recipient[]): GroupNode[] {
       .sort((a, b) => Number(b.id === ROOT_GROUP_ID) - Number(a.id === ROOT_GROUP_ID) || a.name.localeCompare(b.name))
       .map((group) => ({ group, children: build(group.id, new Set([...seen, group.id])) }))
   return build(undefined, new Set())
+}
+
+function SharingError({ title, detail, onRetry, busy }: { title: string; detail: string | null; onRetry?: () => void; busy?: boolean }) {
+  const { t } = useTranslation()
+  return (
+    <div role="alert" className="space-y-2 text-sm">
+      <p className="text-destructive">{title}</p>
+      {detail && <details className="text-xs text-muted-foreground">
+        <summary className="w-fit cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-ring">{t('errors.showDetails')}</summary>
+        <p className="mt-2 select-text whitespace-pre-wrap break-all">{detail}</p>
+      </details>}
+      {onRetry && <Button size="sm" variant="link" disabled={busy} onClick={onRetry}>{t('settings.resources.sharing.retry')}</Button>}
+    </div>
+  )
 }
 
 export function ResourceSharingDialog({ resource, onClose }: { resource: { kind: ShareableResourceType; id: string; name: string }; onClose: () => void }) {
@@ -324,13 +344,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               </p>
             )}
             {searchError && !queryTooLong && (
-              <div role="alert" className="space-y-1 text-xs text-destructive">
-                <p>{t(targetType === 'group' ? 'settings.resources.sharing.groupSearchFailed' : 'settings.resources.sharing.searchFailed')}</p>
-                <p className="break-all">{searchError}</p>
-                <Button size="sm" variant="link" disabled={busy} onClick={() => setSearchRetry((value) => value + 1)}>
-                  {t('settings.resources.sharing.retry')}
-                </Button>
-              </div>
+              <SharingError title={t(targetType === 'group' ? 'settings.resources.sharing.groupSearchFailed' : 'settings.resources.sharing.searchFailed')} detail={searchError} busy={busy} onRetry={() => setSearchRetry((value) => value + 1)} />
             )}
             {listing && groupList?.status === 'pending' && (
               <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -339,13 +353,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               </p>
             )}
             {listing && groupList?.status === 'error' && (
-              <div role="alert" className="space-y-1 text-xs text-destructive">
-                <p>{t('settings.resources.sharing.groupListFailed')}</p>
-                <p className="break-all">{groupList.error}</p>
-                <Button size="sm" variant="link" disabled={busy} onClick={() => setGroupList(null)}>
-                  {t('settings.resources.sharing.retry')}
-                </Button>
-              </div>
+              <SharingError title={t('settings.resources.sharing.groupListFailed')} detail={groupList.error} busy={busy} onRetry={() => setGroupList(null)} />
             )}
             {listing && groupList?.status === 'unsupported' && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.groupListUnsupported')}</p>}
             {tree &&
@@ -387,13 +395,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               </p>
             )}
             {loadError && (
-              <div role="alert" className="space-y-1 text-xs text-destructive">
-                <p>{t('settings.resources.sharing.loadFailed')}</p>
-                <p className="break-all">{loadError}</p>
-                <Button size="sm" variant="link" onClick={() => setLoadRetry((value) => value + 1)}>
-                  {t('settings.resources.sharing.retry')}
-                </Button>
-              </div>
+              <SharingError title={t('settings.resources.sharing.loadFailed')} detail={loadError} onRetry={() => setLoadRetry((value) => value + 1)} />
             )}
             {ready &&
               (recipients.length === 0 ? (
@@ -434,9 +436,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
           </section>
           {recipients.some(item => item.type === 'group') && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.revokeHint')}</p>}
           {actionError && (
-            <p role="alert" className="break-all text-sm text-destructive">
-              {actionError}
-            </p>
+            <SharingError title={t('settings.resources.sharing.actionFailed')} detail={actionError} />
           )}
         </div>
         <DialogFooter className="border-t px-6 py-4">

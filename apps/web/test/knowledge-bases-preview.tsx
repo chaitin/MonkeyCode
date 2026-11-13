@@ -1,14 +1,14 @@
 /**
  * [INPUT]: 依赖真实设置与知识库整页、原生窗口入口、全局 Provider 和隔离账号内存资料。
- * [OUTPUT]: 提供中英文、嵌套目录、明暗主题、空态、功能缺失与网络失败的可操作预览。
- * [POS]: 知识库浏览器夹具；新增、编辑、删除仅修改内存，不访问真实账号。
+ * [OUTPUT]: 提供中英文、嵌套目录、明暗主题、空态、功能缺失、网络失败及用户和分组共享的可操作预览。
+ * [POS]: 知识库浏览器夹具；新增、编辑、删除与共享仅修改内存，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, Routes, Route } from 'react-router'
 import { createBrowserHost, type HostApi } from '@monkeyai/host-bridge'
 import type { Theme } from '../src/shared/prefs/store'
-import type { KnowledgeBase, KnowledgeBaseInput, KnowledgeDocument, KnowledgeDocumentInput } from '@monkeyai/protocol'
+import { ROOT_GROUP_ID, type KnowledgeBase, type KnowledgeBaseInput, type KnowledgeDocument, type KnowledgeDocumentInput, type ShareTargets } from '@monkeyai/protocol'
 import '../src/app/styles.css'
 import '../src/app/emboss.css'
 
@@ -21,6 +21,8 @@ if (['century-blue', 'textured-gray'].includes(theme)) document.documentElement.
 const uuid = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const userId = uuid(1), serverUrl = 'https://knowledge-preview.invalid'
 const en = params.get('lang') === 'en'
+const shareUsers = [{ id: uuid(200), name: en ? 'Lin Xia' : '林夏', email: 'lin.xia@example.test' }, { id: uuid(201), name: en ? 'Zhou Ning' : '周宁', email: 'zhou.ning@example.test' }]
+const shareGroups = [{ id: ROOT_GROUP_ID, name: en ? 'All members' : '全部成员' }, { id: uuid(202), name: en ? 'Product & design' : '产品设计组', parent_id: ROOT_GROUP_ID }]
 const names = en ? ['Product & design', 'Engineering handbook', 'Customer insights', 'Brand & content', 'Research notebook', 'Writing references', 'Team playbook'] : ['产品与设计', '工程实践手册', '客户洞察', '品牌与内容', '研究笔记', '写作素材', '团队协作指南']
 const descriptions = en ? ['Decisions, interaction patterns and design guidelines for a consistent product.', 'Architecture decisions, API references and our development workflow.', 'Turn customer interviews and product feedback into shared understanding.', 'One source for brand voice, messaging and content standards.', 'Articles, observations and ideas worth returning to.', 'Notes and references for the next good story.', 'How we work together, from onboarding to delivery.'] : ['汇集产品决策、交互规范与设计原则，让每一次协作都有据可循。', '架构决策、接口约定与研发流程，记录团队共同积累的工程经验。', '整理用户访谈与产品反馈，让真实的声音成为决策的依据。', '品牌语言、传播策略与内容规范，保持一致而清晰的表达。', '收集值得重读的文章、观察与想法，为下一次探索留下线索。', '灵感、素材与引用，让好故事从积累开始。', '从新人入职到项目交付，我们如何一起把事情做好。']
 let bases: KnowledgeBase[] = names.map((name, i) => ({
@@ -59,12 +61,26 @@ window.monkeyai = {
   ...createBrowserHost(), kind: 'electron', platform: 'darwin',
   knowledgeBases: nativeKnowledge ?? { open: async (_scope, id) => { const url = new URL(location.href); url.searchParams.set('kb', id); location.assign(url) } },
   accountRequest: async (method, input) => {
-    const p = input as { id?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput }
+    const p = input as ShareTargets & { remove?: boolean; id?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput }
     await new Promise(resolve => setTimeout(resolve, params.get('scene') === 'loading' ? 60000 : 160))
     if (params.get('scene') === 'error') return { error: { code: -32600, message: 'Invalid request', data: { reason: 'knowledge_unavailable' } } }
     if (params.get('scene') === 'network-error') return { error: { code: -32603, message: 'connection_refused' } }
     let result: unknown
-    if (method.endsWith('/documents/list')) {
+    if (method === '_monkeyai/users/search') result = shareUsers.filter(user => !p.q || [user.name, user.email].join(' ').toLowerCase().includes(p.q.toLowerCase()))
+    else if (method === '_monkeyai/groups/search') result = shareGroups.filter(group => !p.q || group.name.toLowerCase().includes(p.q.toLowerCase()))
+    else if (method === '_monkeyai/resources/recipients' || method === '_monkeyai/resources/share') {
+      const kb = bases.find(kb => kb.id === p.id && kb.ownership_type === 'user' && kb.user?.id === userId)
+      if (!kb) return { error: { code: -32600, message: 'Resource not owned' } }
+      if (method.endsWith('/share')) {
+        if (params.has('fail-share')) return { error: { code: -32603, message: 'connection_refused' } }
+        const users = new Set(kb.shared_users?.map(user => user.id)), groups = new Set(kb.shared_groups?.map(group => group.id))
+        for (const id of p.user_ids ?? []) { if (p.remove) users.delete(id); else users.add(id) }
+        for (const id of p.group_ids ?? []) { if (p.remove) groups.delete(id); else groups.add(id) }
+        kb.shared_users = shareUsers.filter(user => users.has(user.id))
+        kb.shared_groups = shareGroups.filter(group => groups.has(group.id))
+        result = {}
+      } else result = { users: kb.shared_users ?? [], groups: kb.shared_groups ?? [] }
+    } else if (method.endsWith('/documents/list')) {
       const items = documents.filter(doc => doc.kb_id === p.id && (!p.status || doc.status === p.status) && (!p.q || [doc.title, doc.file_name].join(' ').toLowerCase().includes(p.q.toLowerCase())))
       result = { items: items.slice((p.page - 1) * p.page_size, p.page * p.page_size).map(({ content: _content, ...summary }) => summary), total_count: items.length, page: p.page, page_size: p.page_size }
     } else if (method.endsWith('/documents/get')) result = documents.find(doc => doc.id === p.documentId)

@@ -1,0 +1,161 @@
+/**
+ * [INPUT]: 依赖真实知识库分区与共享弹窗、隔离 DOM，以及账号和请求替身。
+ * [OUTPUT]: 验证创建者授权、撤销与失败重试，摘要刷新、账号隔离及执行设备离线时的账号路由。
+ * [POS]: 知识库复用资源共享的交互回归；不向真实账号写入授权。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as React from 'react'
+import { create } from 'zustand'
+import * as knowledge from '../../../packages/protocol/src/knowledge-bases.ts'
+import { ROOT_GROUP_ID } from '../../../packages/protocol/src/resources.ts'
+import type { ShareTargets, ShareableResourceType } from '@monkeyai/protocol'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
+
+const dom = createMarkdownDom()
+Object.defineProperty(window, 'PointerEvent', { configurable: true, value: window.MouseEvent })
+const { createRoot } = await import('react-dom/client')
+after(() => dom.close())
+
+test('knowledge sharing uses the account proxy while the execution device is offline and preserves its configuration', async () => {
+  for (const relay of [false, true]) {
+    let connections = 0
+    const calls: unknown[][] = []
+    let respond = async (method: string): Promise<unknown> => method.endsWith('/recipients') ? { users: [], groups: [] } : method.endsWith('/search') ? [] : { config: { viewRevision: 99, source: 'account' } }
+    const loader = createSourceLoader({
+      '@/services/acp': { connect: async () => { connections++; throw new Error('execution device offline') } },
+      '@/services/host': { windowTarget: () => relay ? { transport: 'relay' } : undefined, host: { kind: 'electron', accountRequest: async (method: string, params: unknown) => {
+        calls.push([method, params])
+        return { result: await respond(method) }
+      } } },
+    })
+    const { useSettings } = loader.load(loader.source('features/settings/store.ts'))
+    const executionConfig = { viewRevision: 11, source: 'execution' }
+    useSettings.setState({ config: executionConfig })
+    assert.deepEqual(await useSettings.getState().getRecipients('kb', 'mine'), { users: [], groups: [] })
+    await useSettings.getState().shareResource('kb', 'mine', { user_ids: ['alice'] })
+    await useSettings.getState().searchUsers('Alice')
+    await useSettings.getState().searchGroups('', 100)
+    assert.deepEqual(calls, [
+      ['_monkeyai/resources/recipients', { kind: 'kb', id: 'mine' }],
+      ['_monkeyai/resources/share', { kind: 'kb', id: 'mine', user_ids: ['alice'], remove: false }],
+      ['_monkeyai/users/search', { q: 'Alice', limit: 20 }],
+      ['_monkeyai/groups/search', { q: '', limit: 100 }],
+    ])
+    assert.equal(connections, 0)
+    assert.equal(useSettings.getState().config, executionConfig, 'account sharing cannot replace the execution view')
+    for (const action of [() => useSettings.getState().getRecipients('kb', 'mine'), () => useSettings.getState().shareResource('kb', 'mine', { group_ids: ['team'] }), () => useSettings.getState().searchUsers('Alice')]) {
+      respond = async () => { useSettings.getState().reset(); return { users: [], groups: [] } }
+      await assert.rejects(action(), /Account changed/)
+      assert.equal(useSettings.getState().config, null)
+    }
+    assert.equal(connections, 0)
+  }
+})
+
+test('knowledge owners share with users and groups; recipients remain read-only and account switches close sharing', { timeout: UI_TEST_TIMEOUT }, async () => {
+  const useAuth = create(() => ({ account: { user: { id: 'me' }, server: { url: 'https://server.test' } } }))
+  const alice = { id: 'alice', name: 'Alice', email: 'alice@example.test' }
+  const group = { id: 'engineering', name: 'Engineering' }
+  let users: typeof alice[] = [], groups: typeof group[] = [], lists = 0, opens = 0, failShare = false
+  const reads: unknown[][] = [], writes: unknown[][] = []
+  const team = { id: 'team', name: '团队资料', ownership_type: 'system', user: { id: 'me', name: '我' }, document_count: 1, learned_count: 1, index_job_summary: {} }
+  const mine = { ...team, id: 'mine', name: '个人资料', ownership_type: 'user' }
+  const received = { ...mine, id: 'received', name: '他人资料', user: { id: 'other', name: '其他人' } }
+  const client = { list: async ({ owner }: { owner: string }) => {
+    lists++
+    return { knowledge_bases: [owner === 'mine' ? { ...mine, shared_users: users, shared_groups: groups } : owner === 'shared' ? received : team], total_count: 1, page: 1, page_size: 20 }
+  } }
+  const useSettings = create(() => ({
+    getRecipients: async (kind: ShareableResourceType, id: string) => { reads.push([kind, id]); return { users, groups } },
+    searchUsers: async () => [alice],
+    searchGroups: async () => [group],
+    shareResource: async (kind: ShareableResourceType, id: string, targets: ShareTargets, remove = false) => {
+      writes.push([kind, id, targets, remove])
+      if (failShare) throw new Error('connection_refused')
+      if (targets.user_ids) users = remove ? [] : [alice]
+      if (targets.group_ids) groups = remove ? [] : [group]
+    },
+  }))
+  const loader = createSourceLoader({
+    '@monkeyai/protocol': { ...knowledge, ROOT_GROUP_ID }, 'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
+    '@/entities/account/store': { useAuth }, '@/features/settings/store': { useSettings },
+    '@/services/knowledge-bases': { knowledgeClient: () => client },
+    '@/services/host': { host: { kind: 'electron', knowledgeBases: { open: async () => { opens++ } } } },
+    'react-router': { useNavigate: () => () => {} },
+    '@/features/settings/ResourceAvatar': { ResourceAvatar: () => null },
+    '@/features/settings/ExpertAvatarFallback': { ExpertAvatarFallback: () => null },
+    '@/shared/errors': { errorMessage: (error: unknown) => String(error), friendlyError: (error: unknown) => String(error) },
+    '../shared': { SectionHint: ({ children }: { children: React.ReactNode }) => React.createElement('p', null, children) },
+    sonner: { toast: { success() {}, error() {} } },
+  })
+  const { KnowledgeBasesSection } = loader.load(loader.source('pages/settings/sections/KnowledgeBasesSection.tsx'))
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  async function click(label: string) {
+    const button = [...document.querySelectorAll<HTMLElement>('button, [role="checkbox"]')].find(node => node.getAttribute('aria-label') === label || node.textContent?.trim() === label)
+    assert.ok(button, `missing control: ${label}`)
+    await React.act(async () => { button.click() })
+    await dom.settle()
+  }
+  const shareLabel = 'settings.resources.sharing.title name=个人资料'
+  try {
+    await React.act(async () => { root.render(React.createElement(KnowledgeBasesSection)) })
+    assert.equal(container.querySelector('.knowledge-card-menu'), null, 'system resources cannot be shared even when their creator is the current user')
+    await click('settings.resources.categories.shared')
+    assert.equal(container.querySelector('.knowledge-card-menu'), null, 'received knowledge cannot be shared or edited')
+    await click('settings.resources.categories.mine')
+    await click(shareLabel)
+    assert.equal(opens, 0, 'sharing must not open the native knowledge window')
+    assert.deepEqual(reads, [['kb', mine.id]])
+    const dialog = document.querySelector('[role="dialog"]')!
+    assert.match(dialog.textContent!, /settings.resources.sharing.description/)
+    const input = dialog.querySelector<HTMLInputElement>('#resource-share-search')!
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'Alice')
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 300)) })
+    await click('Alice (alice@example.test)')
+    await click('settings.resources.sharing.groups')
+    await click('Engineering (engineering)')
+    failShare = true
+    await click('settings.resources.sharing.shareSelected count=2')
+    const failure = dialog.querySelector('[role="alert"]')!
+    assert.equal(failure.querySelector('p')!.textContent, 'settings.resources.sharing.actionFailed')
+    assert.equal(failure.querySelector('summary')!.textContent, 'errors.showDetails')
+    assert.equal(failure.querySelector('details')!.open, false, 'technical details stay collapsed')
+    assert.match(failure.querySelector('details')!.textContent!, /connection_refused/)
+    assert.match(dialog.textContent!, /settings.resources.sharing.selected count=2/)
+    assert.match(dialog.textContent!, /settings.resources.sharing.none/, 'failed writes cannot appear as granted')
+    assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]'), null)
+    failShare = false
+    await click('settings.resources.sharing.shareSelected count=2')
+    const grant = ['kb', mine.id, { user_ids: ['alice'], group_ids: ['engineering'] }, false]
+    assert.deepEqual(writes, [grant, grant], 'retry uses exactly the retained selection')
+    assert.equal(dialog.querySelector('[role="alert"]'), null)
+    assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]')!.children.length, 2, 'retry does not duplicate recipients')
+    failShare = true
+    await click('settings.resources.sharing.revokeUser name=Alice (alice@example.test)')
+    assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]')!.children.length, 2, 'failed revocation retains the current grant')
+    failShare = false
+    await click('settings.resources.sharing.revokeUser name=Alice (alice@example.test)')
+    assert.deepEqual(writes.at(-1), ['kb', mine.id, { user_ids: ['alice'] }, true])
+    const beforeClose = lists
+    await click('settings.resources.sharing.close')
+    assert.ok(lists > beforeClose, 'closing sharing refreshes the separately paged knowledge list')
+    assert.match(container.querySelector('.knowledge-card-tags')!.textContent!, /settings.resources.sharing.sharedGroups count=1/)
+    await click(shareLabel)
+    await React.act(async () => { useAuth.setState({ account: { user: { id: 'next' }, server: { url: 'https://other.test' } } }) })
+    await dom.settle()
+    assert.equal(document.querySelector('[role="dialog"]'), null, 'old-account sharing is closed')
+    assert.equal(container.querySelector('.knowledge-card-menu'), null)
+  } finally {
+    await React.act(async () => { root.unmount() })
+    container.remove()
+  }
+})

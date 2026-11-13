@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型协议中的用户摘要。
- * [OUTPUT]: 导出资源定义、授权、凭证、工具、共享与专家 ZIP 导入协议类型，以及头像保存、ZIP 导入能力和图片响应版本。
+ * [OUTPUT]: 导出资源定义、授权、凭证、工具、含知识库的共享与专家 ZIP 导入协议类型，以及头像保存、ZIP 导入能力和图片响应版本。
  * [POS]: 客户端与运行时的资源契约；凭证详情与含网关的目录视图分开定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,9 +10,9 @@ import type { UserSummary } from './models'
 export type ResourceCategory = 'team' | 'mine' | 'shared'
 export type ResourceOrigin = 'server' | 'local' | 'builtin'
 
-export type ShareableResourceType = 'model' | 'rule' | 'skill' | 'connector' | 'expert'
+export type ShareableResourceType = 'model' | 'rule' | 'skill' | 'connector' | 'expert' | 'kb'
 
-/** 虚拟根组：列出分组时作为树根返回，包含全部成员，服务端拒绝把它作为共享对象。 */
+/** 虚拟根组：列出分组时作为树根返回，共享给根组表示授权全部成员。 */
 export const ROOT_GROUP_ID = '00000000-0000-0000-0000-000000000000'
 
 export interface GroupSummary {
