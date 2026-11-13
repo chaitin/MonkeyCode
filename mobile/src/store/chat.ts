@@ -11,7 +11,8 @@
  *            网络结果一律以服务端为准合并进来（见 openSession / loadHistory）。
  */
 
-import { createLogger, describeError } from '../lib/log';
+import { codeOf, createLogger, describeError } from '../lib/log';
+import { logEvent } from '../log';
 import { uuidV4 } from '../lib/id';
 import { InteractionBridge } from '../session/interaction';
 import type { ModelOption } from '../session/models';
@@ -967,6 +968,11 @@ export async function refreshQueue(
   if (!runtime.service.queue) return;
   const incoming = await runtime.service.queue(sessionId).catch(error => {
     log.info('读队列失败', describeError(error));
+    logEvent('task.queue.refresh', 'info', {
+      scope: 'chat',
+      task_id: sessionId,
+      error,
+    });
     return null;
   });
   if (!incoming) return;
@@ -1029,11 +1035,23 @@ async function settleInteraction(
     runtime.client.respond(request.rpcId, rpcResult);
   } catch (error) {
     log.warn('应答原请求失败', describeError(error));
+    logEvent('interaction.result', 'warn', {
+      scope: 'chat',
+      task_id: sessionId,
+      stage: 'respond',
+      error,
+    });
   }
   try {
     await sendAnswer();
   } catch (error) {
     log.warn('提交答案失败（原请求已关闭）', describeError(error));
+    logEvent('interaction.result', 'warn', {
+      scope: 'chat',
+      task_id: sessionId,
+      stage: 'answer',
+      error,
+    });
   }
 }
 
@@ -1499,6 +1517,16 @@ export async function openSession(
     .catch(async error => {
       if (!bindingMatches(runtime.machineId, sessionId)) return;
       /*
+        打开会话要经过取票、建连、session/load 与历史读取，任何一步失败
+        都只会变成界面上一句错误条。日志必须留下是哪条会话、什么码，
+        否则「进不去任务」在生产环境无法定位。
+      */
+      logEvent('task.open.result', 'error', {
+        scope: 'chat',
+        task_id: sessionId,
+        error,
+      });
+      /*
         网络这条路走不通（设备离线、连不上）时读本机缓存。
         已经有内容就不动它——那可能是断线前刚收到的推送。
       */
@@ -1666,6 +1694,11 @@ export async function refreshSessionStatus(
   } catch (error) {
     // 回查失败不该打扰用户：连接本身还有独立的断线提示
     log.info('状态回查失败', describeError(error));
+    logEvent('task.state.refresh', 'info', {
+      scope: 'chat',
+      task_id: sessionId,
+      error,
+    });
   }
 }
 
@@ -1693,6 +1726,11 @@ export function loadOlder(): Promise<void> {
   })()
     .catch(error => {
       if (bindingMatches(runtime.machineId, sessionId)) {
+        logEvent('task.history.more', 'warn', {
+          scope: 'chat',
+          task_id: sessionId,
+          error,
+        });
         state.error = toError(error);
       }
     })
@@ -1741,6 +1779,13 @@ async function refreshHistory(
     emit();
   } catch (error) {
     if (bindingMatches(runtime.machineId, sessionId)) {
+      // 历史补拉失败只挂错误条，很容易被忽略；留一条带会话的日志
+      logEvent('task.history.result', 'warn', {
+        scope: 'chat',
+        task_id: sessionId,
+        mode: 'incremental',
+        error,
+      });
       state.error = toError(error);
       emit();
     }
@@ -2378,6 +2423,14 @@ export function useChat(
           : undefined;
       if (state.phase === phase && state.linkReason === reason) return;
       log.info('连接阶段变化', { from: state.phase, to: phase, reason });
+      // 连接阶段不产生事件，这是唯一能记录迁移的地方；already 判重在上面
+      logEvent('link.phase.change', 'info', {
+        scope: 'chat',
+        task_id: sessionId,
+        from: state.phase,
+        to: phase,
+        reason,
+      });
       state.phase = phase;
       state.linkReason = reason;
       emit();
@@ -2507,11 +2560,26 @@ export function useChat(
         scratchItem.queuePending.add(id);
         state.error = null;
         emit();
+        const queuedAt = Date.now();
         try {
           await runtime.writer.queueAdd(sessionId, body, attachments ?? [], id);
           log.info('消息已排队', { queued: scratchItem.queued.length });
+          logEvent('queue.op.result', 'info', {
+            scope: 'chat',
+            task_id: sessionId,
+            action: 'add',
+            queued_count: scratchItem.queued.length,
+            ms: Date.now() - queuedAt,
+          });
         } catch (error) {
           log.error('排队失败', describeError(error));
+          logEvent('queue.op.result', 'warn', {
+            scope: 'chat',
+            task_id: sessionId,
+            action: 'add',
+            ms: Date.now() - queuedAt,
+            error,
+          });
           // 没排进去就不能在界面上装着排了
           scratchItem.queued = scratchItem.queued.filter(
             item => item.id !== id,
@@ -2531,10 +2599,25 @@ export function useChat(
       setSending(sessionId, true);
       state.error = null;
       emit();
+      const turnId = uuidV4();
+      const turnStartedAt = Date.now();
+      logEvent('turn.start', 'info', {
+        scope: 'chat',
+        task_id: sessionId,
+        turn_id: turnId,
+        has_attachments: Boolean(attachments?.length),
+        status_before: state.status,
+      });
       try {
         if (attachments && attachments.length > 0) {
           await runtime.writer.queueAdd(sessionId, body, attachments);
           log.info('已提交带附件的消息', { count: attachments.length });
+          logEvent('queue.op.result', 'info', {
+            scope: 'chat',
+            task_id: sessionId,
+            action: 'add',
+            ms: Date.now() - turnStartedAt,
+          });
           if (bindingMatches(runtime.machineId, sessionId)) {
             state.status = 'running';
             patchSessionSummary(sessionId, { status: 'running' });
@@ -2542,6 +2625,16 @@ export function useChat(
         } else {
           const result = await runtime.writer.prompt(sessionId, body);
           log.info('本轮结束', { stopReason: result.stopReason });
+          logEvent('turn.end', 'info', {
+            scope: 'chat',
+            task_id: sessionId,
+            turn_id: turnId,
+            stop_reason: result.stopReason,
+            ms: Date.now() - turnStartedAt,
+            input_tokens: result.usage?.inputTokens,
+            output_tokens: result.usage?.outputTokens,
+            total_tokens: result.usage?.totalTokens,
+          });
           // 标题栏与任务列表都读这份状态，结束时立刻回写，不等通知
           const next = statusAfterPrompt(result.stopReason);
           if (bindingMatches(runtime.machineId, sessionId)) {
@@ -2553,6 +2646,14 @@ export function useChat(
         }
       } catch (error) {
         log.error('发送失败', describeError(error));
+        logEvent('turn.fail', 'error', {
+          scope: 'chat',
+          task_id: sessionId,
+          turn_id: turnId,
+          stage: 'prompt',
+          ms: Date.now() - turnStartedAt,
+          error,
+        });
         if (bindingMatches(runtime.machineId, sessionId)) {
           state.error = toError(error);
           state.status = 'error';
@@ -2587,8 +2688,21 @@ export function useChat(
       emit();
       try {
         await runtime.writer.queueRemove(sessionId, id);
+        logEvent('queue.op.result', 'info', {
+          scope: 'chat',
+          task_id: sessionId,
+          action: 'remove',
+        });
       } catch (error) {
         log.warn('撤销排队消息失败', describeError(error));
+        // invalid_queue_item 是预期：那条已经被服务端发出去了，降为 info
+        const alreadySent = codeOf(error) === 'invalid_queue_item';
+        logEvent('queue.op.result', alreadySent ? 'info' : 'warn', {
+          scope: 'chat',
+          task_id: sessionId,
+          action: 'remove',
+          error,
+        });
         if (bindingMatches(runtime.machineId, sessionId)) {
           state.error = toError(error);
           emit();
@@ -2640,6 +2754,12 @@ export function useChat(
         await runtime.writer.queueMove(sessionId, id, beforeId);
       } catch (error) {
         log.warn('调整排队顺序失败', describeError(error));
+        logEvent('queue.op.result', 'warn', {
+          scope: 'chat',
+          task_id: sessionId,
+          action: 'move',
+          error,
+        });
         if (bindingMatches(runtime.machineId, sessionId)) {
           state.error = toError(error);
           emit();
@@ -2702,6 +2822,12 @@ export function useChat(
         await runtime.writer.queueSendNow(sessionId, id);
       } catch (error) {
         log.warn('立即发送排队消息失败', describeError(error));
+        logEvent('queue.op.result', 'warn', {
+          scope: 'chat',
+          task_id: sessionId,
+          action: 'send_now',
+          error,
+        });
         // 没发出去：占位撤掉，那条放回队列原来的位置
         state.messages = state.messages.filter(
           message => message.id !== localId,
@@ -2770,6 +2896,11 @@ export function useChat(
         try {
           await runtime.writer.cancelPreparation(sessionId, preparationId);
           log.info('已请求取消准备', { preparationId });
+          logEvent('cancel.result', 'info', {
+            scope: 'chat',
+            task_id: sessionId,
+            has_preparation_id: true,
+          });
           if (bindingMatches(runtime.machineId, sessionId)) {
             markCompleted();
             state.status = 'interrupted';
@@ -2778,6 +2909,12 @@ export function useChat(
           }
         } catch (error) {
           log.error('取消准备失败', describeError(error));
+          logEvent('cancel.result', 'warn', {
+            scope: 'chat',
+            task_id: sessionId,
+            has_preparation_id: true,
+            error,
+          });
           if (bindingMatches(runtime.machineId, sessionId)) {
             state.error = toError(error);
             emit();
@@ -2810,6 +2947,12 @@ export function useChat(
       }
     } catch (error) {
       log.error('取消失败', describeError(error));
+      logEvent('cancel.result', 'warn', {
+        scope: 'chat',
+        task_id: sessionId,
+        has_execution_id: Boolean(executionId),
+        error,
+      });
       if (bindingMatches(runtime.machineId, sessionId)) {
         // 让用户看到为什么没停下来，而不是以为按钮坏了
         state.error = toError(error);

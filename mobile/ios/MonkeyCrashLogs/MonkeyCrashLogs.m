@@ -1,4 +1,5 @@
 #import "MonkeyCrashLogs.h"
+#import <MonkeyAppLogs/MonkeyAppLogs.h>
 #import <MetricKit/MetricKit.h>
 #import <UIKit/UIKit.h>
 #import <React/RCTUtils.h>
@@ -60,6 +61,12 @@ static void HandleException(NSException *exception) {
   @try {
     // 不记录 reason/userInfo，避免异常正文夹带业务数据。
     Capture(@"ios-exception", @{@"type": exception.name, @"stack": exception.callStackSymbols ?: @[]});
+    // 运行日志里也留一条：崩溃 ZIP 只说明「崩了」，时间线要找前因
+    [MonkeyAppLogs emit:@"app.crash" level:@"error" fields:@{
+      @"kind": @"ios-exception",
+      @"fatal": @YES,
+      @"type": exception.name ?: @"unknown",
+    }];
   } @catch (NSException *ignored) {
   }
   if (previousExceptionHandler) previousExceptionHandler(exception);
@@ -126,7 +133,15 @@ static NSArray<NSDictionary *> *Collect(NSError **error) {
       for (NSArray *group in groups) {
         for (MXDiagnostic *diagnostic in group) {
           id json = [NSJSONSerialization JSONObjectWithData:diagnostic.JSONRepresentation options:0 error:nil];
-          if (json) Capture([diagnostic isKindOfClass:MXCrashDiagnostic.class] ? @"ios-crash" : @"ios-hang", json);
+          if (json) {
+            BOOL crash = [diagnostic isKindOfClass:MXCrashDiagnostic.class];
+            Capture(crash ? @"ios-crash" : @"ios-hang", json);
+            [MonkeyAppLogs emit:@"app.crash" level:@"error" fields:@{
+              @"kind": crash ? @"ios-crash" : @"ios-hang",
+              @"fatal": @YES,
+              @"delayed": @YES,
+            }];
+          }
         }
       }
     }

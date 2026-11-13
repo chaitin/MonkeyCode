@@ -15,6 +15,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { createLogger } from '../lib/log';
+import { logEvent } from '../log';
 import { utf8 } from '../lib/encoding';
 import type { ChatMessage, SessionSummary, ToolCallDetail } from '../types';
 
@@ -148,6 +149,12 @@ async function write<T>(
   } catch (error) {
     // 缓存写失败不影响任何功能，只记一笔：下次还能再写
     log.info('写入缓存失败', { key, error: String(error) });
+    logEvent('cache.write.fail', 'warn', {
+      scope: 'archive',
+      // key 里带账号与设备标识，只留种类
+      key_kind: key.split(':')[0],
+      error,
+    });
   }
 }
 

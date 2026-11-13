@@ -6,6 +6,7 @@
  */
 
 import { createLogger } from '../lib/log';
+import { logEvent } from '../log';
 import {
   REMOTE_ACP_FRAME_BYTES,
   RUNTIME_ACP_PATH,
@@ -124,6 +125,7 @@ export function openTransport(options: OpenTransportOptions): Transport {
   const url = buildAcpUrl(options.httpBase);
   const protocols = expectedProtocols(options.ticket);
   log.info('打开 WebSocket', { url, protocols: [protocols[0], 'monkeyai.token.<hidden>'] });
+  const openedAt = Date.now();
   const ws = new WebSocket(url, protocols);
   let closed = false;
   let opened = false;
@@ -198,6 +200,13 @@ export function openTransport(options: OpenTransportOptions): Transport {
     settled = true;
     cleanupListeners();
     log.info('WebSocket 已连上', { protocol: ws.protocol || '(unreported)' });
+    logEvent('link.ws.open', 'info', {
+      scope: 'acp-ws',
+      ms: Date.now() - openedAt,
+      protocol_ok: ws.protocol === RUNTIME_ACP_SUBPROTOCOL,
+      // 鸿蒙运行时不回传协商结果，空串是「不上报」而不是「没协商」
+      protocol_reported: Boolean(ws.protocol),
+    });
     resolveOpened();
   });
 
@@ -214,6 +223,11 @@ export function openTransport(options: OpenTransportOptions): Transport {
   ws.addEventListener('error', event => {
     // 握手期间的 error 由 timeout / close 给出结论，这里只上报已连上的错误
     if (!settled) return;
+    logEvent('link.ws.error', 'warn', {
+      scope: 'acp-ws',
+      code: TransportErrorCode.notOpen,
+      was_open: opened,
+    });
     options.onError(
       new TransportError(
         TransportErrorCode.notOpen,
@@ -227,7 +241,15 @@ export function openTransport(options: OpenTransportOptions): Transport {
     const wasOpen = opened;
     closed = true;
     cleanupListeners();
-    log.warn('WebSocket 关闭', { code: (event as { code?: number }).code, wasOpen });
+    const closeCode = (event as { code?: number }).code ?? 1006;
+    log.warn('WebSocket 关闭', { code: closeCode, wasOpen });
+    logEvent('link.ws.close', 'warn', {
+      scope: 'acp-ws',
+      close_code: closeCode,
+      was_open: wasOpen,
+      clean: (event as { wasClean?: boolean }).wasClean === true,
+      uptime_ms: opened ? Date.now() - openedAt : 0,
+    });
     if (!settled) {
       settled = true;
       rejectOpened(new TransportError(TransportErrorCode.notOpen, 'closed before open'));

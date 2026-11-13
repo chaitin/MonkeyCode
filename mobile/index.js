@@ -15,6 +15,8 @@
 // 直接写 @react-native-ohos/... 会让 Android / iOS 拿不到原生实现
 // ——那一份没有 podspec，iOS 自动链接会跳过。
 import 'react-native-get-random-values';
+// 运行日志先装：后面任何模块的失败都要有地方落盘
+import './src/install-logging';
 import './src/crash-capture';
 import './global.css';
 

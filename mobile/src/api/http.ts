@@ -6,6 +6,8 @@
  */
 
 import { createLogger, describeError } from '../lib/log';
+import { logEvent } from '../log';
+import { pathTemplate } from '../log/redact';
 
 const log = createLogger('http');
 
@@ -197,6 +199,19 @@ export async function requestJson<T>(
 
   const started = Date.now();
   log.info(`${method} ${label} 发出`, { url });
+  /** 失败统一出口：只记路径模板、状态码与耗时，不记 URL 查询与正文。 */
+  const reportFailure = (code: string, status: number, quiet: boolean): void => {
+    logEvent('req.http.result', quiet ? 'info' : 'warn', {
+      scope: 'http',
+      http_method: method,
+      label,
+      path: pathTemplate(url),
+      status,
+      code,
+      ms: Date.now() - started,
+      quiet,
+    });
+  };
   try {
     const response = await fetch(url, {
       method,
@@ -211,7 +226,9 @@ export async function requestJson<T>(
       const quiet = quietFailure && response.status === 503;
       const describe = quiet ? log.info : log.warn;
       describe(`${method} ${label} 返回 ${response.status} (${cost}ms)`);
-      throw await failure(response, label, quiet);
+      const apiError = await failure(response, label, quiet);
+      reportFailure(apiError.code, response.status, quiet);
+      throw apiError;
     }
     log.info(`${method} ${label} 成功 ${response.status} (${cost}ms)`);
     const text = await response.text();
@@ -230,9 +247,11 @@ export async function requestJson<T>(
         throw error;
       }
       log.error(`${method} ${label} 超时 (${timeoutMs}ms)`);
+      reportFailure(ClientError.timeout, 0, quietFailure);
       throw new ApiError(ClientError.timeout, 0);
     }
     log.error(`${method} ${label} 网络失败`, describeError(error));
+    reportFailure(ClientError.network, 0, quietFailure);
     throw new ApiError(ClientError.network, 0, (error as Error)?.message);
   } finally {
     clearTimeout(timer);

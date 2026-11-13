@@ -16,6 +16,7 @@ import {
   revokeToken,
 } from '../api/oauth';
 import { createLogger, describeError, maskSecret } from '../lib/log';
+import { logEvent } from '../log';
 import { classifyDeepLink } from '../lib/deep-link';
 import {
   acceptCallback,
@@ -275,10 +276,22 @@ class SessionAuthService implements AuthService {
   /** 深链分流；返回 true 表示这条 URL 已被本服务消费。 */
   async handleDeepLink(url: string): Promise<boolean> {
     const link = classifyDeepLink(url);
+    // 只记种类：URL 里可能带 code / state
+    logEvent('auth.deep_link', 'info', {
+      scope: 'auth',
+      kind: link.kind,
+      present: true,
+    });
     if (link.kind === 'oauth') return this.handleCallback(link.url);
     if (link.kind === 'pair') {
       if (!this.pairingHandler) {
         log.warn('收到配对链接但没有处理者，已忽略');
+        logEvent('auth.deep_link', 'warn', {
+          scope: 'auth',
+          kind: link.kind,
+          present: false,
+          reason: 'no_handler',
+        });
         return false;
       }
       log.info('收到配对链接', { pairingId: link.payload.pairingId });
@@ -286,6 +299,11 @@ class SessionAuthService implements AuthService {
       return true;
     }
     log.warn('忽略未知深链');
+    logEvent('auth.deep_link', 'warn', {
+      scope: 'auth',
+      kind: 'unknown',
+      present: false,
+    });
     return false;
   }
 
@@ -726,6 +744,12 @@ class SessionAuthService implements AuthService {
       // 授权失效时 refresh() 仍会清凭据，并通过 onChange 通知界面退出。
       this.refresh(stored).catch(error => {
         log.warn('后台恢复凭据失败', describeError(error));
+        logEvent('auth.restore.result', 'warn', {
+          scope: 'auth',
+          ok: false,
+          background: true,
+          error,
+        });
       });
       return this.session;
     }

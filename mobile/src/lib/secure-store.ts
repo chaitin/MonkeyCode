@@ -18,6 +18,7 @@ import { Platform } from 'react-native';
 import { platformKeychain } from '../native/keychain';
 import type { AuthSession } from '../types';
 import { createLogger, describeError } from './log';
+import { logEvent } from '../log';
 
 const log = createLogger('secure-store');
 
@@ -352,11 +353,24 @@ export class MultiAccountCredentialStore {
         { service: serviceOf(accountKey) },
       );
     } catch (error) {
+      // 密钥库不可用时登录必然失败，必须留下可定位的码（iOS 常见 -34018）
+      logEvent('keychain.op.result', 'warn', {
+        scope: 'secure-store',
+        op: 'set',
+        platform: this.platformOS,
+        error,
+      });
       throw new SecureStoreUnavailableError(
         `secure_store_write_failed: ${(error as Error)?.message ?? 'unknown'}`,
       );
     }
     if (result === false) {
+      logEvent('keychain.op.result', 'warn', {
+        scope: 'secure-store',
+        op: 'set',
+        platform: this.platformOS,
+        code: 'secure_store_write_failed',
+      });
       throw new SecureStoreUnavailableError('secure_store_write_failed');
     }
     await this.rememberSession(session);
@@ -379,13 +393,24 @@ export class MultiAccountCredentialStore {
     let credentials: false | { username: string; password: string };
     try {
       credentials = await keychain.getGenericPassword({ service: serviceOf(key) });
-    } catch {
+    } catch (error) {
+      logEvent('keychain.op.result', 'warn', {
+        scope: 'secure-store',
+        op: 'get',
+        platform: this.platformOS,
+        error,
+      });
       return null;
     }
     if (!credentials) return null;
     const session = parseSession(credentials.password);
     if (!session) {
       log.warn('凭据内容损坏，清除该账号记录', { accountKey: key });
+      logEvent('cache.read.fail', 'warn', {
+        scope: 'secure-store',
+        kind: 'credential',
+        reason: 'corrupt',
+      });
       await this.clear(key);
       return null;
     }
@@ -402,6 +427,12 @@ export class MultiAccountCredentialStore {
         await keychain.resetGenericPassword({ service: serviceOf(key) });
       } catch (error) {
         log.warn('清除凭据失败', describeError(error));
+        logEvent('keychain.op.result', 'warn', {
+          scope: 'secure-store',
+          op: 'delete',
+          platform: this.platformOS,
+          error,
+        });
       }
       // 从索引里摘掉
       const accounts = await this.listAccounts();

@@ -14,6 +14,7 @@ import {
 } from '../api/session-reads';
 import type { SessionReadTransport } from '../api/session-reads';
 import type { TicketView } from '../lib/contract';
+import { logEvent } from '../log';
 import { uuidV4 } from '../lib/id';
 import type { AcpClient, SessionService } from '../services';
 import type {
@@ -154,16 +155,30 @@ export class AcpSessionService implements SessionService {
    * 见 `SessionActivity` 的注释。
    */
   async activity(sessionId: string): Promise<SessionActivity> {
+    /** 只读探测：失败不影响会话打开，但要在日志里留下是哪一项缺失。 */
+    const optional = <T,>(field: string, run: Promise<T | null>): Promise<T | null> =>
+      run.catch(error => {
+        logEvent('task.activity.read', 'info', {
+          scope: 'service',
+          task_id: sessionId,
+          field,
+          error,
+        });
+        return null;
+      });
     const [workspace, resources, details] = await Promise.all([
-      this.client
-        .request<unknown>('_monkeyai/session/workspace', { sessionId })
-        .catch(() => null),
-      this.client
-        .request<unknown>('_monkeyai/session/resources', { sessionId })
-        .catch(() => null),
-      this.transport()
-        .then(transport => readSessionState(transport, sessionId))
-        .catch(() => null),
+      optional(
+        'workspace',
+        this.client.request<unknown>('_monkeyai/session/workspace', { sessionId }),
+      ),
+      optional(
+        'resources',
+        this.client.request<unknown>('_monkeyai/session/resources', { sessionId }),
+      ),
+      optional(
+        'state',
+        this.transport().then(transport => readSessionState(transport, sessionId)),
+      ),
     ]);
     const workspaceRow =
       workspace && typeof workspace === 'object' && !Array.isArray(workspace)

@@ -34,6 +34,7 @@ import { auth } from './src/auth/session';
 import { IS_PROD_BUILD } from './src/build';
 import { startAutomaticUpdates } from './src/update/service';
 import { createLogger, describeError } from './src/lib/log';
+import { logEvent } from './src/log';
 import { haptic, setHapticsEnabled } from './src/lib/haptics';
 import {
   closeSheet,
@@ -342,9 +343,26 @@ function wireSources(session: AuthSession | null): void {
 function App({ appVersion }: { appVersion?: string }): React.JSX.Element {
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    const startedAt = Date.now();
     loadUI()
-      .catch(() => undefined)
-      .finally(() => setReady(true));
+      .catch(error => {
+        logEvent('boot.stage', 'info', {
+          scope: 'app',
+          stage: 'prefs',
+          ok: false,
+          ms: Date.now() - startedAt,
+          error,
+        });
+      })
+      .finally(() => {
+        logEvent('boot.stage', 'info', {
+          scope: 'app',
+          stage: 'prefs',
+          ok: true,
+          ms: Date.now() - startedAt,
+        });
+        setReady(true);
+      });
   }, []);
 
   const ui = useUI();
@@ -663,8 +681,10 @@ function AppShell({
   useEffect(() => {
     if (booted.current) return;
     booted.current = true;
+    const bootStartedAt = Date.now();
     let cancelled = false;
     (async () => {
+      const restoreStartedAt = Date.now();
       const done = log.timed('启动恢复登录态');
       const restored = await auth
         .restore({ backgroundRefresh: true })
@@ -677,6 +697,19 @@ function AppShell({
       log.info('启动路由', {
         signedIn: Boolean(restored),
         userId: restored?.userId,
+      });
+      logEvent('boot.stage', 'info', {
+        scope: 'app',
+        stage: 'auth',
+        ok: Boolean(restored),
+        ms: Date.now() - restoreStartedAt,
+      });
+      logEvent('boot.stage', 'info', {
+        scope: 'app',
+        stage: 'route',
+        ok: true,
+        signed_in: Boolean(restored),
+        ms: Date.now() - bootStartedAt,
       });
       setSession(restored);
       wireSources(restored);

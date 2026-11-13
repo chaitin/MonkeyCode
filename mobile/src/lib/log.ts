@@ -102,6 +102,17 @@ export function describeError(error: unknown): Record<string, unknown> {
   }
 }
 
+/**
+ * 取错误对象的 code。
+ *
+ * 服务端错误、传输层错误与帧超限错误都用 `code` 表达原因；
+ * 没有 code 就返回 undefined，由调用方决定占位，不要编一个。
+ */
+export function codeOf(error: unknown): string | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && code ? code : undefined;
+}
+
 /** 打码：只保留首尾若干字符，用于日志里出现 token / code 时。 */
 export function maskSecret(value: string | undefined | null, keep = 6): string {
   if (!value) return '(empty)';

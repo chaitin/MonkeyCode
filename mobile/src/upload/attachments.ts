@@ -15,6 +15,8 @@ import {
   type CreateUploadParams,
 } from '../api/uploads';
 import { createLogger, describeError } from '../lib/log';
+import { logEvent } from '../log';
+import { bytesBucket } from '../log/redact';
 import { uuidV4 } from '../lib/id';
 import {
   digestFile,
@@ -119,6 +121,7 @@ export async function uploadAttachment(
     throw new ApiError('upload_too_large', 0, '文件超出大小上限');
   }
   const stopped = log.timed('上传附件');
+  const uploadStartedAt = Date.now();
   try {
     const sha256 = await digestFile(file.uri);
     const uploadId = uuidV4();
@@ -127,6 +130,12 @@ export async function uploadAttachment(
     let snapshot = await createUpload(client, params);
     if (snapshot.state === 'completed') {
       stopped();
+      logEvent('upload.result', 'info', {
+        scope: 'upload',
+        count: 1,
+        bytes_bucket: bytesBucket(file.size),
+        ms: Date.now() - uploadStartedAt,
+      });
       return { uploadId, name: file.name };
     }
 
@@ -167,6 +176,13 @@ export async function uploadAttachment(
     }
     onProgress?.(1);
     stopped();
+    logEvent('upload.result', 'info', {
+      scope: 'upload',
+      count: 1,
+      bytes_bucket: bytesBucket(file.size),
+      ms: Date.now() - uploadStartedAt,
+      attempts: attempt + 1,
+    });
     return { uploadId, name: file.name };
   } catch (error) {
     /*
@@ -184,6 +200,14 @@ export async function uploadAttachment(
       name: file.name,
       size: file.size,
       ...describeError(error),
+    });
+    // 不记文件名：只留大小分桶与错误码
+    logEvent('upload.result', 'warn', {
+      scope: 'upload',
+      count: 1,
+      bytes_bucket: bytesBucket(file.size),
+      ms: Date.now() - uploadStartedAt,
+      code,
     });
     stopped(error);
     throw error instanceof ApiError
