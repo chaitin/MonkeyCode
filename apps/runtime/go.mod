@@ -3,7 +3,7 @@ module github.com/chaitin/MonkeyAI/runtime
 go 1.26.0
 
 // 固定编译器版本：本机与 CI 都用它出包（scripts/toolchains.mjs 读这一行，GOTOOLCHAIN 让引擎子模块也跟着用）
-toolchain go1.26.9
+toolchain go1.26.11
 
 require (
 	github.com/coder/websocket v1.8.15
