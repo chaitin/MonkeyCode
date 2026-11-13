@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Markdown 节点和上层注入的会话文件验证/打开通道。
- * [OUTPUT]: 共用纯函数验证回退；未确认的自动推断保持原文；显式或已验证引用可选择复制，暂不可用时可重试，裸名按根目录优先解析，每次打开重新验证。
+ * [OUTPUT]: 显式失效引用展示原因和路径；共用纯函数验证回退；未确认的自动推断保持原文；显式或已验证引用可拖选复制且不误开，单击和键盘打开保持可用，暂不可用时可重试，裸名按根目录优先解析，每次打开重新验证。
  * [POS]: 共享 Markdown 文件呈现，不依赖会话或工作区 store。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -65,8 +65,19 @@ export function FileReference({ candidate, inferred = false, initialResult, onRe
   }
   // Never offer speculative links; previously verified files can retry a transient failure.
   if (inferred && result?.status !== 'resolved' && !(result?.status === 'unavailable' && currentSnapshot?.verified)) return <>{content}</>
-  if (result?.status !== 'resolved' && result?.status !== 'unavailable') return <span className="markdown-file-reference" data-file-status={status} title={title} aria-busy={status === 'checking' || undefined}>{content}</span>
-  return <button type="button" className="markdown-file-reference select-text" data-file-status={status} title={title} aria-label={`${label}: ${candidate.path}`} aria-busy={opening || undefined} aria-disabled={opening || undefined} onClick={() => void activate()}>{content}</button>
+  const failure = !inferred && result && status !== 'resolved' && status !== 'checking'
+    ? <span className="markdown-file-failure-detail select-text">{label} · <code>{candidate.path}</code></span> : null
+  if (result?.status !== 'resolved' && result?.status !== 'unavailable') {
+    const reference = <span className="markdown-file-reference" data-file-status={status} title={title} aria-busy={status === 'checking' || undefined}>{content}</span>
+    return failure ? <span className="markdown-file-failure">{reference}{failure}</span> : reference
+  }
+  const reference = <button type="button" className="markdown-file-reference select-text" data-file-status={status} title={title} aria-label={`${label}: ${candidate.path}`} aria-busy={opening || undefined} aria-disabled={opening || undefined} onClick={event => {
+    // 拖选结束也会产生 click；键盘激活不应被已有选区挡住。
+    const selection = event.currentTarget.ownerDocument.getSelection()
+    if (event.detail > 0 && selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(event.currentTarget)) return
+    void activate()
+  }}>{content}</button>
+  return failure ? <span className="markdown-file-failure">{reference}{failure}</span> : reference
 }
 
 export function MarkdownInlineCode(props: ComponentProps<typeof InlineCodeNode>) {

@@ -117,6 +117,46 @@ test('file links validate their target, keep labels and line positions, and reva
   assert.deepEqual(selected, [['src/index.ts', { line: 3, column: 2 }]])
 })
 
+test('文件文字拖选不会打开，单击和键盘激活仍会重新验证并打开', async t => {
+  const requests: boolean[] = [], selected: string[] = []
+  const files: MarkdownFiles = {
+    resolve: async (input, refresh) => { requests.push(Boolean(refresh)); return { input, status: 'resolved', path: input, kind: 'file' } },
+    open: file => { selected.push(file.path) },
+  }
+  const view = await mount(t, '[`src/index.ts`](src/index.ts)\n\n其他正文', false, withFiles(files))
+  const button = view.container.querySelector<HTMLButtonElement>('.markdown-file-reference')!
+  const selection = document.getSelection()!
+  t.after(() => selection.removeAllRanges())
+  const select = (node: Node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
+  const click = async () => {
+    await React.act(async () => { button.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 1 })) })
+  }
+
+  requests.length = 0
+  select(button.querySelector('code')!)
+  await click()
+  assert.deepEqual(requests, [], '拖选不应发起打开前验证')
+  assert.deepEqual(selected, [])
+  assert.equal(selection.toString(), 'src/index.ts')
+
+  await React.act(async () => button.click())
+  assert.deepEqual(selected, ['src/index.ts'], '键盘或辅助技术激活不受已有选区阻挡')
+
+  select(view.container.querySelectorAll('p')[1]!)
+  await click()
+  assert.deepEqual(selected, ['src/index.ts', 'src/index.ts'], '无关正文的选区不应阻止打开')
+
+  selection.removeAllRanges()
+  await click()
+  assert.deepEqual(selected, ['src/index.ts', 'src/index.ts', 'src/index.ts'])
+  assert.deepEqual(requests, [true, true, true])
+})
+
 test('inline paths wait until the answer ends and links wait for closure; program code and commands stay literal', async t => {
   const requests: string[] = []
   const files: MarkdownFiles = { resolve: async path => { requests.push(path); return { input: path, status: 'missing' } }, open: () => assert.fail('not opened') }

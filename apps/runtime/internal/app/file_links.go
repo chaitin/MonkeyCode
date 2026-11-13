@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已认证文件提供方、完整设备引用与会话工作区。
-// [OUTPUT]: 提供文件链接签发和远程文件 HTTP 内容分派。
+// [OUTPUT]: 提供工作区和临时产物的文件链接签发及远程 HTTP 内容分派。
 // [POS]: 文件业务的授权边界；本机链接继续使用原 HMAC，远程必须使用设备签名。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -65,7 +65,11 @@ func (a *App) remoteFileLink(ctx context.Context, ref device.FileRef, purpose st
 	if err != nil {
 		return filegrant.Link{}, jsonrpc.ResourceNotFound(ref.SessionID)
 	}
-	path, err := workspace.Path(root, ref.Path)
+	selected, relative, err := workspace.PreviewLocation(root, root, ref.Path)
+	if err != nil {
+		return filegrant.Link{}, jsonrpc.ResourceNotFound(ref.Path)
+	}
+	path, err := workspace.Path(selected, relative)
 	if err != nil {
 		return filegrant.Link{}, jsonrpc.ResourceNotFound(ref.Path)
 	}

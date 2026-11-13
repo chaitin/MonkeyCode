@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实工作台、设置、账单、正文、白板与终端显示器，Vite 生产样式及 Chromium。
- * [OUTPUT]: 实际鼠标拖选、原生剪贴板、编辑与会话多选回归；点进预览或对话后全选不跨区。覆盖深浅主题，截图写临时目录。
- * [POS]: 独立运行 node apps/web/test/text-selection.browser.mjs；只使用合成数据，不连接真实账号或执行命令。
+ * [OUTPUT]: 实际鼠标拖选、原生剪贴板、编辑与会话多选回归；文件链接和行内路径拖选不误开，单击与键盘仍可打开；点进预览或对话后全选不跨区。覆盖深浅主题，截图写临时目录。
+ * [POS]: 独立运行 node apps/web/test/text-selection.browser.mjs；加 --files-only 只核对文件引用；只使用合成数据，不连接真实账号或执行命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -14,6 +14,7 @@ import { createServer } from 'vite'
 
 const require = createRequire(import.meta.url), { chromium } = require('playwright')
 const root = fileURLToPath(new URL('..', import.meta.url))
+const filesOnly = process.argv.includes('--files-only')
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-text-selection-'))
 const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
 let browser
@@ -26,24 +27,24 @@ async function style(locator, expected) {
   checks++
 }
 // Range 只量文字位置；选区必须由真实鼠标拖动产生，不能用 addRange 绕过 CSS。
-async function drag(page, locator, selectable = true) {
+async function drag(page, locator, selectable = true, whole = false) {
   await locator.scrollIntoViewIfNeeded()
   await clear(page)
-  const box = await locator.evaluate(node => {
+  const box = await locator.evaluate((node, whole) => {
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
     let text
     while ((text = walker.nextNode())) {
       if (!text.textContent.trim()) continue
       const range = document.createRange()
-      range.setStart(text, 0); range.setEnd(text, Math.min(text.length, 14))
-      const rect = range.getClientRects()[0]
-      if (rect?.width > 4 && rect.height > 0) return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+      range.setStart(text, 0); range.setEnd(text, whole ? text.length : Math.min(text.length, 14))
+      const rects = range.getClientRects(), first = rects[0], last = rects[rects.length - 1]
+      if (first?.width > 4 && first.height > 0) return { x: first.x, y: first.y, height: first.height, endX: last.right, endY: last.y + last.height / 2 }
     }
     throw new Error('没有可见文字')
-  })
+  }, whole)
   await page.mouse.move(box.x + .5, box.y + box.height / 2)
   await page.mouse.down()
-  await page.mouse.move(box.x + box.width - .5, box.y + box.height / 2, { steps: 12 })
+  await page.mouse.move(box.endX - .5, box.endY, { steps: 12 })
   await page.mouse.up()
   const text = await page.evaluate(() => window.getSelection()?.toString() ?? '')
   if (Boolean(text.trim()) !== selectable) {
@@ -57,6 +58,7 @@ async function drag(page, locator, selectable = true) {
     const copied = await page.evaluate(() => navigator.clipboard.readText())
     assert.notEqual(copied, 'selection-test-sentinel', `${locator}: 原生复制没有写入`)
     assert.ok(copied.trim(), `${locator}: 剪贴板保留正文`)
+    if (whole) assert.equal(copied, text, `${locator}: 完整复制文件文字`)
   }
   checks++
   return text
@@ -93,8 +95,28 @@ try {
     await style(page.locator('[data-markdown] .code-block-header').first(), 'none')
     await drag(page, page.locator('[data-markdown] pre code [data-content] [data-line]').first())
     await style(page.locator('[data-markdown] pre code [data-line-number-content]').first(), 'none')
-    await style(page.locator('[data-markdown] .markdown-file-reference'), 'text')
-    await drag(page, page.locator('[data-markdown] .markdown-file-reference'))
+    const references = page.locator('[data-markdown] .markdown-file-reference')
+    assert.equal(await references.count(), 2)
+    for (const reference of await references.all()) {
+      await style(reference, 'text')
+      assert.equal(await drag(page, reference, true, true), await reference.textContent(), '完整文件文字可直接拖选复制')
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.fileOpenCount ?? '0'), '0', '拖选文件文字不应打开文件')
+      checks++
+    }
+    await references.first().focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.documentElement.dataset.fileOpenCount === '1')
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => document.documentElement.dataset.fileOpenCount === '2')
+    await clear(page)
+    await references.first().click()
+    await page.waitForFunction(() => document.documentElement.dataset.fileOpenCount === '3')
+    checks += 3
+    if (filesOnly) {
+      await context.close()
+      console.log(`通过${dark ? '深色' : '浅色'}主题的文件文字拖选、复制与打开`)
+      continue
+    }
     await drag(page, page.locator('[data-markdown] td').first())
     await style(page.locator('[data-markdown] .markdown-table-copy'), 'none')
     await style(page.locator('[data-nested] button'), 'none')
@@ -219,7 +241,7 @@ try {
     console.log(`通过${dark ? '深色' : '浅色'}主题的文字选择、复制与编辑`)
   }
   assert.deepEqual(errors, [], '真实组件无运行错误')
-  console.log(`文字选择回归通过：${checks} 项检查；截图：${output}`)
+  console.log(`${filesOnly ? '文件引用拖选' : '文字选择'}回归通过：${checks} 项检查；截图：${output}`)
 } catch (error) {
   for (const context of browser?.contexts() ?? []) for (const page of context.pages()) {
     await page.screenshot({ path: join(output, 'failure.png') })

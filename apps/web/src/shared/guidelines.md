@@ -41,7 +41,7 @@
 - `ui/activity.css`：运行指示样式——进行中节点 running-node、活动行的九宫格 activity-glyph（4px 圆点、1px 间隔、整组 14px，3×3 外圈绕亮，正中心不参与）与文字扫光 activity-shine（色调可用变量换）。减少动效时只关闭文字扫光，九宫格仍逐点绕亮；Windows 关闭系统动画时仍保留运行反馈，不将整组圆点固定为灰色。等用户时由 message-metadata 完全停止。由 app/providers 全局引入。
 - `session-ui-state.ts`：旧变更面板迁入文件并去重，丢弃不再匹配的网格尺寸；缓存文件范围、树显隐和宽度，输出统一的目录宽度约束。共用 workspaceChatSide/Width/Height 保存四边停靠和尺寸；SessionWorkspace 使用账号与会话组合键，旧 designChat 字段保留迁移读取；按会话保存本机布局，含设计对话栏四边停靠、宽度和高度；媒体模型等执行配置由 runtime 的会话投影提供，不再从布局缓存回显。
 - `workspace-image-drag.ts`：工作区图片拖动到消息输入区的元数据约定。
-- `workspace-path.ts`：跨平台工作区路径和 file URI 的显示与解析；复制完整路径时解码 URI、保留 UNC 主机，没有来源目录时不虚构根路径。
+- `workspace-path.ts`：跨平台工作区路径、file URI 和临时文件引用的显示与解析；复制完整路径时解码 URI、保留 UNC 主机，没有来源目录时不虚构根路径。
 - `workspace-reference.ts`：聊天与工作区共用的打开回调，携带来源会话、设备引用、文件类型和代码位置。
 
 子模块：

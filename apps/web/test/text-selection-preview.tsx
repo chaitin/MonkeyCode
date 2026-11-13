@@ -1,16 +1,18 @@
 /**
  * [INPUT]: 真实正文、工具审批、文件、问答、终端显示器与生产样式，隔离预览运行时。
- * [OUTPUT]: 验证默认禁选与正文例外、嵌套控件和原生编辑；终端只写合成输出，不运行命令。另放对话和预览两块，核对全选不跨区。
+ * [OUTPUT]: 验证默认禁选与正文例外、嵌套控件和原生编辑；记录文件打开次数以核对拖选不误开；临时报告用合成元数据与正文验证失效说明，终端只写合成输出，不运行命令。另放对话和预览两块，核对全选不跨区。
  * [POS]: text-selection.browser.mjs 的本地夹具；工作台、设置、账单和白板另用各自真实页面夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef } from 'react'
+import type { MarkdownFiles } from '../src/shared/markdown/MarkdownFile'
 import { createRoot } from 'react-dom/client'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import { installSelectScope } from '../src/shared/select-scope'
 import '../src/app/styles.css'
+import '../src/app/emboss.css'
 import '../src/features/sessions/execution-trace.css'
 import '@xterm/xterm/css/xterm.css'
 
@@ -47,13 +49,22 @@ function TerminalPreview() {
   return <section><h2>终端</h2><div ref={container} data-terminal style={{ height: 70 }} /><output ref={selected} data-terminal-selection hidden /></section>
 }
 
+const temporaryReports: MarkdownFiles = {
+  resolve: async input => input.includes('missing') ? { input, status: 'missing' } : input.startsWith('/outside/') ? { input, status: 'outside' } : { input, status: 'resolved', kind: 'file', path: '@temporary/%2Fprivate%2Ftmp/pptwork/REPORT.md' },
+  open(file) {
+    document.documentElement.dataset.temporaryReportOpened = file.path
+    document.querySelector('[data-temporary-preview]')!.textContent = '测试报告正文可以读取和复制'
+  },
+}
+
 function Preview() {
   return <main className="mx-auto max-w-3xl space-y-6 p-8">
     <h1>界面标题不可选</h1>
     <label className="block">字段标题<input aria-label="单行输入" defaultValue="input editable content" className="block border p-2" /></label>
     <textarea aria-label="多行输入" defaultValue="textarea editable content" className="block border p-2" />
     <div role="textbox" contentEditable suppressContentEditableWarning aria-label="文档编辑" className="border p-2">document editable content</div>
-    <section data-markdown><Markdown files={{ resolve: async input => ({ input, path: input, status: 'resolved', kind: 'file' }), open() {} }} text={'正文可以复制，操作按钮不可选。\n\n```js\nconst answer = 42\n```\n\n[源码文件](src/index.ts)\n\n| 名称 | 数值 |\n| --- | --- |\n| 实际内容 | 42 |'} /></section>
+    <section data-markdown><Markdown files={{ resolve: async input => ({ input, path: input, status: 'resolved', kind: 'file' }), open() { document.documentElement.dataset.fileOpenCount = String(Number(document.documentElement.dataset.fileOpenCount ?? 0) + 1) } }} text={'正文可以复制，操作按钮不可选。\n\n```js\nconst answer = 42\n```\n\n[源码文件](src/index.ts)\n\n`work/collection-experts/专家包20261104/skill-collection-expert/skills/resource-collection/references/contract.md:9`\n\n| 名称 | 数值 |\n| --- | --- |\n| 实际内容 | 42 |'} /></section>
+    <section data-temporary-reports><Markdown files={temporaryReports} text={'[查看测试报告](/tmp/pptwork/REPORT.md)\n\n[已删除的报告](/tmp/pptwork/missing/REPORT.md)\n\n[其他外部文件](/outside/private/REPORT.md)'} /><output data-temporary-preview className="select-text" /></section>
     <section data-nested className="select-text"><span>可复制的内容</span><Button>不可选择的操作</Button></section>
     <section data-file><FileSource content={'const fileContent = "copyable"\nsecond line'} /></section>
     <section data-approval><ToolDetails approval cwd="/preview/workspace" call={{ id: 'approval', name: 'Bash', title: 'Bash', status: 'pending', input: { command: 'pnpm test', timeout: 120000 } }} /></section>

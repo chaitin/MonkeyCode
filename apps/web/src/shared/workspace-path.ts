@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作区根路径、相对路径与 file URI 字符串。
- * [OUTPUT]: 提供跨平台路径换算、目录名称与面包屑；完整路径解码 file URI 并保留 UNC 主机。
+ * [OUTPUT]: 提供跨平台路径换算、目录名称与面包屑；完整路径解码 file URI 和临时文件引用并保留 UNC 主机。
  * [POS]: 界面路径展示的纯函数；实际文件访问仍由目标 runtime 校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,14 @@ const absolute = (path: string) => path.startsWith('/') || /^[a-z]:\//i.test(pat
 /** Return a workspace-relative path; external files never become navigable ancestors. */
 /** 消息里附件的引用是 file: URI；先拆成路径再按常规解析，否则面包屑会显示编码串 */
 function fromFileUri(path: string): string {
+  if (path.startsWith('@temporary/')) {
+    const parts = path.slice('@temporary/'.length).split('/')
+    try {
+      const root = decodeURIComponent(parts.shift() ?? '').replaceAll('\\', '/')
+      if (absolute(root) && parts.length && parts.every(part => part && part !== '.' && part !== '..')) return root.replace(/\/$/, '') + '/' + parts.join('/')
+    } catch { /* 无效引用保留原文，由执行设备拒绝。 */ }
+    return path
+  }
   if (!path.startsWith('file:')) return path
   try {
     const url = new URL(path)

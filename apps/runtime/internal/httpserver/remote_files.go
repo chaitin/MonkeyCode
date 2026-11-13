@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已核验文件范围、工作区根目录与标准 HTTP 文件传输。
-// [OUTPUT]: 从根目录句柄流式返回单个文件，支持 GET/HEAD 和单段 Range。
+// [OUTPUT]: 从工作区或获准临时根句柄流式返回单个文件，支持 GET/HEAD 和单段 Range。
 // [POS]: 远程文件内容入口；共享传输 origin 上的活动内容只按下载交付。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package httpserver
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/filegrant"
+	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
 
 // ServeGrantedFile 的调用方先完成签名、授权、方法、范围与期限核验。
@@ -28,18 +29,32 @@ func ServeGrantedFile(w http.ResponseWriter, r *http.Request, cwd, path, purpose
 		plain(w, http.StatusNotFound, "file_not_found")
 		return
 	}
-	root, err := os.OpenRoot(cwd)
+	canonical, err := workspace.Root(cwd)
+	if err != nil {
+		plain(w, http.StatusNotFound, "file_not_found")
+		return
+	}
+	selected, relative, err := workspace.PreviewLocation(cwd, canonical, path)
+	if err != nil {
+		plain(w, http.StatusNotFound, "file_not_found")
+		return
+	}
+	if _, err := workspace.Path(selected, relative); err != nil {
+		plain(w, http.StatusNotFound, "file_not_found")
+		return
+	}
+	root, err := os.OpenRoot(selected)
 	if err != nil {
 		plain(w, http.StatusNotFound, "file_not_found")
 		return
 	}
 	defer root.Close()
-	before, err := root.Stat(filepath.FromSlash(path))
+	before, err := root.Stat(relative)
 	if err != nil || !before.Mode().IsRegular() {
 		plain(w, http.StatusNotFound, "file_not_found")
 		return
 	}
-	file, err := root.Open(filepath.FromSlash(path))
+	file, err := root.Open(relative)
 	if err != nil {
 		plain(w, http.StatusNotFound, "file_not_found")
 		return
