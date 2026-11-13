@@ -53,6 +53,7 @@ export function SettingsSectionHeading({
 export function SettingsSection({
   label,
   value,
+  description,
   children,
   testID,
   padded = false,
@@ -64,6 +65,17 @@ export function SettingsSection({
       style={{ marginTop: 20 * theme.scale, marginHorizontal: theme.gutter }}
     >
       <SettingsSectionHeading label={label} value={value} />
+      {/* 说明紧跟标题：先解释这一组是干什么的，再看下面的卡片 */}
+      {description ? (
+        <Text
+          style={[
+            styles.description,
+            { color: theme.color.textMuted, marginBottom: theme.space.sm },
+          ]}
+        >
+          {description}
+        </Text>
+      ) : null}
       {padded ? (
         <SettingsCard style={{ padding: theme.space.md }}>
           <SettingsCard.Body>{children}</SettingsCard.Body>
@@ -76,6 +88,9 @@ export function SettingsSection({
 }
 
 const styles = StyleSheet.create({
+  description: {
+    paddingHorizontal: 2,
+  },
   heading: {
     flexDirection: 'row',
     alignItems: 'center',

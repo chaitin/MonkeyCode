@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/api/http 的 requestJson、src/auth/session 的账号与 token。
- * [OUTPUT]: 提供反馈提交接口与取值上限（分类、正文、满意度）。
+ * [OUTPUT]: 提供反馈提交接口与取值上限（分类、正文）。
  * [POS]: 反馈链路的协议层；界面只调 submitFeedback，不自己拼请求体。
  * [PROTOCOL]: 取值必须与服务端 POST /api/v1/feedback 一致，
  *             对齐 packages/protocol/src/feedback.ts 的 FEEDBACK_CATEGORIES 与上限。
@@ -27,8 +27,6 @@ export const FEEDBACK_CATEGORY_LABELS: Record<FeedbackCategory, string> = {
 
 /** 正文按码点计数，与服务端校验一致。 */
 export const FEEDBACK_CONTENT_MAX = 5000;
-export const FEEDBACK_RATING_MIN = 1;
-export const FEEDBACK_RATING_MAX = 5;
 
 /** 客户端平台取值。App 只会在手机上运行，因此固定 mobile。 */
 export const FEEDBACK_PLATFORM = 'mobile';
@@ -36,8 +34,6 @@ export const FEEDBACK_PLATFORM = 'mobile';
 export interface FeedbackDraft {
   category: FeedbackCategory;
   content: string;
-  /** 1–5；未评分时不传 */
-  rating?: number;
 }
 
 function assertAccount(key: string): void {
@@ -51,8 +47,8 @@ function assertAccount(key: string): void {
 /**
  * 提交一条反馈。
  *
- * 正文与满意度都可选，但服务端要求至少有一项有内容——界面层已经拦过，
- * 这里再兜一次，避免发一次必然 400 的请求。
+ * 正文是唯一内容字段；界面层已拦过空正文，这里再兜一次，
+ * 避免发一次必然 400 的请求。
  */
 export async function submitFeedback(
   draft: FeedbackDraft,
@@ -65,19 +61,10 @@ export async function submitFeedback(
   assertAccount(key);
 
   const text = draft.content.trim();
-  if (!text && draft.rating === undefined) {
-    throw new Error('请填写问题描述或打分');
-  }
+  if (!text) throw new Error('请填写问题描述');
   if ([...text].length > FEEDBACK_CONTENT_MAX) {
     throw new Error(`问题描述最多 ${FEEDBACK_CONTENT_MAX} 字`);
   }
-  const rating =
-    draft.rating !== undefined &&
-    Number.isInteger(draft.rating) &&
-    draft.rating >= FEEDBACK_RATING_MIN &&
-    draft.rating <= FEEDBACK_RATING_MAX
-      ? draft.rating
-      : undefined;
 
   const result = await requestJson<unknown>(
     joinUrl(session.serverUrl, '/api/v1/feedback'),
@@ -91,8 +78,7 @@ export async function submitFeedback(
         // platform 必须是协议里的客户端类型，不是系统名
         platform: FEEDBACK_PLATFORM,
         client_version: APP_VERSION,
-        ...(text ? { content: text } : {}),
-        ...(rating !== undefined ? { rating: String(rating) } : {}),
+        content: text,
       },
     },
     'feedback',

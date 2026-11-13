@@ -54,7 +54,6 @@ import Shield from 'lucide-react-native/icons/shield';
 import Sparkles from 'lucide-react-native/icons/sparkles';
 import Square from 'lucide-react-native/icons/square';
 import SquarePen from 'lucide-react-native/icons/square-pen';
-import Star from 'lucide-react-native/icons/star';
 import Sun from 'lucide-react-native/icons/sun';
 import TriangleExclamationPoint from 'lucide-react-native/icons/triangle-exclamation-point';
 import Terminal from 'lucide-react-native/icons/square-terminal';
@@ -126,7 +125,6 @@ const ICONS = {
   settings: Settings,
   shield: Shield,
   sparkle: Sparkles,
-  star: Star,
   stop: Square,
   sun: Sun,
   swap: ArrowRightLeft,
@@ -146,8 +144,6 @@ export interface IconProps {
   color?: string;
   /** Stroke width on Lucide's shared 24-unit grid. */
   strokeWidth?: number;
-  /** 用当前颜色填充（星级这类「选中」状态需要实心）。 */
-  filled?: boolean;
   /** Omit for decoration; adjacent controls supply their own accessible names. */
   label?: string;
   testID?: string;
@@ -158,7 +154,6 @@ export function Icon({
   size: designSize = 20,
   color,
   strokeWidth = 2,
-  filled = false,
   label,
   testID,
 }: IconProps): React.JSX.Element {
@@ -188,7 +183,7 @@ export function Icon({
         size={artworkSize}
         color={ink}
         strokeWidth={dot ? 0 : strokeWidth}
-        fill={dot || name === 'stop' || filled ? ink : 'none'}
+        fill={dot || name === 'stop' ? ink : 'none'}
         accessible={false}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"

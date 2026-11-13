@@ -67,8 +67,11 @@ it('列出文件、时间和大小，点击分享且不重复触发', async () =
   expect(shareAppLog).toHaveBeenCalledTimes(1);
   expect(shareAppLog).toHaveBeenCalledWith(file.name);
   await act(async () => finish());
+  // 说明挪到了小标题下方，文案改为面向用户的排查指引
   expect(
-    tree.root.findAllByType(Text).some(node => String(node.props.children).includes('20 份')),
+    tree.root
+      .findAllByType(Text)
+      .some(node => String(node.props.children).includes('导出对应时间段的日志文件')),
   ).toBe(true);
 });
 

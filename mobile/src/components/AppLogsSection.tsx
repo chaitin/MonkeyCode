@@ -5,18 +5,15 @@
  * [PROTOCOL]: 文件命名与保留策略见 docs/APP-LOGGING.md 第 6 节。
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, StyleSheet, Text } from 'react-native';
+import { AppState } from 'react-native';
 
 import { appLogsSupported, listAppLogs, shareAppLog, type AppLogFile } from '../log';
 import { dateTimeText } from '../lib/time';
-import { useStyles } from '../ui/ThemeProvider';
-import type { Theme } from '../ui/theme';
 import { SettingsSection } from '../ui/settings/SettingsSection';
 import { SettingsRow } from '../ui/settings/SettingsRow';
 import { showToast } from '../ui/toast';
 
 export function AppLogsSection() {
-  const styles = useStyles(makeStyles);
   const [files, setFiles] = useState<AppLogFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -66,7 +63,11 @@ export function AppLogsSection() {
 
   return (
     <>
-      <SettingsSection label="APP 运行数据" testID="feedback-app-logs">
+      <SettingsSection
+        label="APP 运行数据"
+        testID="feedback-app-logs"
+        description="遇到 APP 问题时，可点击导出对应时间段的日志文件供技术支持排查。"
+      >
         {error ? (
           <SettingsRow label="读取失败，点击重试" onPress={refresh} />
         ) : files.length ? (
@@ -86,19 +87,6 @@ export function AppLogsSection() {
           <SettingsRow label={loading ? '正在读取…' : '暂无运行日志'} />
         )}
       </SettingsSection>
-      <Text style={styles.note}>
-        每次启动一个文件，最多保留 20 份，超出自动删除最旧日志。点击后打包成 ZIP 导出（系统分享或保存到文件）；导出前请确认接收方。
-      </Text>
     </>
   );
 }
-
-const makeStyles = (theme: Theme) =>
-  StyleSheet.create({
-    note: {
-      marginHorizontal: theme.gutter,
-      marginTop: theme.space.sm,
-      ...theme.typography.description,
-      color: theme.color.textMuted,
-    },
-  });

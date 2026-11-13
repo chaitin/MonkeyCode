@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/api/feedback 与被 mock 的 auth / http。
- * [OUTPUT]: 校验反馈请求体的分类、平台、正文、满意度与幂等键。
+ * [OUTPUT]: 校验反馈请求体的分类、平台、正文与幂等键。
  * [POS]: 反馈协议回归；重点锁住「platform 不能传系统名」这条服务端约束。
  */
 
@@ -48,26 +48,15 @@ it('四类分类原样透传', async () => {
   }
 });
 
-it('满意度可选，未评分时不出现字段', async () => {
+it('不再发送满意度字段', async () => {
   await submitFeedback({ category: 'bug', content: 'x' }, 'k');
+  // 满意度选择器已移除；服务端字段也不再出现
   expect(bodyOf().rating).toBeUndefined();
-
-  mockRequestJson.mockReset().mockResolvedValue({ id: 'f1' });
-  await submitFeedback({ category: 'bug', content: 'x', rating: 4 }, 'k');
-  expect(bodyOf().rating).toBe('4');
 });
 
-it('越界或非整数的满意度被丢弃，而不是发出必然 400 的请求', async () => {
-  for (const rating of [0, 6, 3.5]) {
-    mockRequestJson.mockReset().mockResolvedValue({ id: 'f1' });
-    await submitFeedback({ category: 'bug', content: 'x', rating }, 'k');
-    expect(bodyOf().rating).toBeUndefined();
-  }
-});
-
-it('正文为空且没有评分时本地就拒绝', async () => {
+it('正文为空时本地就拒绝', async () => {
   await expect(submitFeedback({ category: 'bug', content: '   ' }, 'k')).rejects.toThrow(
-    /问题描述或打分/,
+    /问题描述/,
   );
   expect(mockRequestJson).not.toHaveBeenCalled();
 });
