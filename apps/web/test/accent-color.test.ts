@@ -618,11 +618,15 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   await act(async () => input.blur())
   assert.equal(usePrefs.getState().customAccent, '#DE2456')
   assert.equal(input.value, 'DE2456', '共享调色盘与主题色保持同步')
-  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray', 'system']) {
+  for (const theme of ['light', 'century-blue', 'light', 'dark', 'textured-gray', 'dark', 'system']) {
     await act(async () => usePrefs.getState().update({ theme }))
     const dark = theme === 'dark' || theme === 'textured-gray'
-    const expected = { ...customAccentVars('#DE2456', dark), ...userBubbleVars('#DE2456', dark) }
+    const named = theme === 'century-blue' || theme === 'textured-gray'
+    const expected = { ...customAccentVars('#DE2456', dark), ...(named ? {} : userBubbleVars('#DE2456', dark)) }
     for (const [key, value] of Object.entries(expected)) assert.equal(document.documentElement.style.getPropertyValue(key), value, `${theme}: ${key}`)
+    for (const key of ['--user-bubble', '--user-bubble-foreground']) {
+      assert.equal(document.documentElement.style.getPropertyValue(key), named ? '' : expected[key], `${theme}: bubble color does not leak across themes`)
+    }
   }
   await act(async () => blue.click())
   assert.equal(container.querySelector('[data-color-picker-trigger]'), null, 'preset selection collapses the editor')
