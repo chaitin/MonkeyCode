@@ -5,7 +5,7 @@
  * 消息复用与方向键召回共用正文、附件转换；仅最新区间且无待提交输入时提供已加载的输入历史。
  * 偏好入口、系统写回和消息附加共用同一启用条件；未定设计类型仍携带选择，切回普通专家后停止写回及附加。
  * 输入框上方提示已选专家被删除，确认状态按账号和会话隔离；保留原专家菜单，切换仍遵守运行与待确认状态的门禁。
- * 加载与读取失败状态沿用 chat-page 容器和页头入口规则，继承同一工作区圆角。
+ * 首次读取期间保留 chat-page 和页头，不插入加载文案；读取失败仍显示错误状态，继承同一工作区圆角。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { FileAttachment } from '@monkeyai/host-bridge'
@@ -228,11 +228,11 @@ export function SessionPage() {
     return (
       <div className="chat-page flex h-full flex-col">
         <PageHeader title={t('nav.newSession')} sidebarTrigger={false} />
-        <Empty className="flex-1">
+        {(loadError || (ready && !known)) && <Empty className="flex-1">
           <EmptyHeader>
-            <EmptyDescription>{loadError || (ready && !known) ? t('session.notFound') : t('session.loading')}</EmptyDescription>
+            <EmptyDescription>{t('session.notFound')}</EmptyDescription>
           </EmptyHeader>
-        </Empty>
+        </Empty>}
       </div>
     )
   }

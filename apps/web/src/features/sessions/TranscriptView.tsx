@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话等待历史加载与初始滚动稳定后整块淡入，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；回到最新仅显示圆形向下箭头，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
+ * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；回到最新仅显示圆形向下箭头，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；压缩记录使用无气泡和页脚的信息行，审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -116,33 +116,22 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom } = useStickToBottomContext()
   useEffect(() => { if (scrollRef.current) return observeScrollActivity(scrollRef.current) }, [scrollRef])
-  useEffect(() => {
-    if (revealed || view.loading || view.scrollTarget) return
+  const waitingForHistory = view.messages.length === 0 && Boolean(view.loading)
+  useLayoutEffect(() => {
+    if (revealed || waitingForHistory || view.scrollTarget) return
     const scroller = scrollRef.current
     if (!scroller) return
-    let frame = 0
-    let lastTop = -1
-    let lastHeight = -1
-    let lastViewport = -1
-    let stableFrames = 0
-    const started = performance.now()
-    const settle = () => {
-      const { scrollTop, scrollHeight, clientHeight } = scroller
-      const stable = Math.abs(scrollTop - lastTop) <= 1 && scrollHeight === lastHeight && clientHeight === lastViewport
-      stableFrames = stable ? stableFrames + 1 : 0
-      lastTop = scrollTop
-      lastHeight = scrollHeight
-      lastViewport = clientHeight
-      // 留出完整绘制帧，让贴底库与 ResizeObserver 先完成定位；持续输出时不无限等高度稳定。
-      if (stableFrames >= 2 || performance.now() - started >= 500) {
+    // 已有消息不等后台刷新；只给贴底库和 ResizeObserver 两帧完成初始定位。
+    scroller.scrollTop = scroller.scrollHeight
+    let frame = requestAnimationFrame(() => {
+      scroller.scrollTop = scroller.scrollHeight
+      frame = requestAnimationFrame(() => {
+        scroller.scrollTop = scroller.scrollHeight
         onReveal()
-        return
-      }
-      frame = requestAnimationFrame(settle)
-    }
-    frame = requestAnimationFrame(settle)
+      })
+    })
     return () => cancelAnimationFrame(frame)
-  }, [revealed, view.loading, view.scrollTarget, scrollRef, onReveal])
+  }, [revealed, waitingForHistory, view.scrollTarget, scrollRef, onReveal])
   const answer = useSessions((s) => s.answer)
   const setMode = useSessions((s) => s.setMode)
   const connected = useSessions((s) => s.ready)
@@ -334,13 +323,12 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   const questionProps: QuestionCardProps | undefined = view.question ? { ask: view.question, renderQuestionDetails, onSubmit: answers => answerQuestion(view.id, answers), onSkip: () => dismissQuestion(view.id) } : undefined
   return (
     <>
-    {!revealed && view.loading && <div className="chat-history-status pointer-events-none absolute inset-0 flex items-center justify-center" role="status" aria-label={t('session.loading')}><Spinner /></div>}
     <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-history-reveal chat-column flex flex-col gap-4 py-6" data-transcript-revealed={revealed} aria-busy={!revealed || undefined} onClickCapture={event => {
       // 手动查看内容时退出贴底，不能把列表的高度动画抵消成整页向上滚动。
       if ((event.target as Element).closest('[data-slot="collapsible-trigger"], summary')) stopScroll()
     }}>
       <div ref={topRef} className="chat-sentinel" aria-hidden="true" />
-      {(view.loading === 'older' || view.loading === 'latest' || view.loading === 'jump') && (
+      {revealed && (view.loading === 'older' || view.loading === 'latest' || view.loading === 'jump') && (
         <div className="chat-history-status flex justify-center" role="status" aria-label={t('session.loading')}>
           <Spinner />
         </div>
