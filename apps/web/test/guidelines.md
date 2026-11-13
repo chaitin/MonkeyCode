@@ -296,7 +296,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `video-material-preview.tsx` / `video-config.browser.mjs`：视频输入框真实组件与目录样例，`?models` 显示H3/Agnes/Flash；浏览器检查深浅主题、桌面/矮屏/窄屏模式专属配置、素材选择、种子透传及面板边界，截图写临时目录，不连接真实账号。
 - `text-whiteboard-preview.html` / `text-whiteboard-preview.tsx`：真实白板组件的独立浏览器预览，样例文稿不调用模型。
 
-- `account-avatar.test.ts`：回归场景包括：the account avatar comes through the host and falls back to the default picture（头像经宿主抓成 data URL、同一地址只抓一次，没地址或抓不到时显示默认头像，失败不缓存、下次挂载再试）。
+- `account-avatar.test.ts`：验证个人头像优先、宿主读取与缓存、所属服务器品牌回退、默认图标、切换和删除 Logo、图片解码失败清除缓存及迟到个人图片隔离。
 - `account-section.test.ts`：真实账号设置与共享确认框验证切换、移除和退出；重新登录可复制临时链接，取消后清除；退出等待保留加载状态与弹窗焦点，禁用重复提交和取消，拦截 Escape，失败显示错误并允许重试，宿主完成后才返回登录页。
 - `acp-connection.test.ts`：实际 SDK 与 Desktop 票据缓存验证重连前文件域名刷新、在途旧续期及账号切换隔离；覆盖请求大小、HTTP 资源分流及头像能力随握手绑定和清理，握手失败最多额外核验一次。
 - `acp-timeout.test.ts`：验证请求期限、超时定位字段与单次上报；宿主缺失、同步异常及 IPC 拒绝均保留原超时结果，迟到和正常回复不追加日志。
@@ -306,7 +306,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `billing-preview.html`：账单界面浏览器预览的 HTML 入口。
 - `billing-preview.ts`：账单界面预览，可用 balance 指定精确余额；ACP 与桌面账号代理共用合成应答，不连接真实计费服务。
 - `billing.test.ts`：完整精度、两位余额舍入进位、正负微额与零值、余额状态、日期筛选和异步请求隔离。
-- `branding.test.ts`：验证品牌请求合并、服务器隔离、防抖、失败立即重试、网络恢复与标题同步；侧栏展示当前团队，空团队名隐藏第二行，切换服务器和退出时清除旧团队名。
+- `branding.test.ts`：验证 Logo 默认读取当前品牌、登录显式品牌不额外请求、品牌请求合并、服务器隔离、防抖、失败立即重试、网络恢复、标题同步，以及 Logo 更新、删除、解码失败回退与悬停行为；侧栏展示当前团队，空团队名隐藏第二行，切换服务器和退出时清除旧团队名。
 - `browser-control-preview.html`：系统浏览器连接界面预览的 HTML 入口。
 - `browser-control-preview.ts`：装配浏览器连接界面预览；经 MCP 提供会话状态和变化通知，ACP 提供资源开关。先显式打开浏览器工具，再选择个人浏览器；类型切换不代替工具开关，不跟随内置浏览器默认值。
 - `browser-control-ui.test.ts`：验证当前账号网站权限重置及成功、失败反馈；安装引导不误报连接；内置页无需注册原生扩展或连接扩展即可暂停/恢复、确认未知结果及重启会话开关，隐藏不支持的聚焦操作；混合页面按来源分别约束恢复，内置可用不放开断连扩展页。
@@ -410,7 +410,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `linux-desktop-entry.test.ts`：回归场景包括：外观分区只在 AppImage 缺 .desktop 或入口指向旧 AppImage 时给出创建/更新入口，完成后自己消失。
 - `links.test.ts`：官网链接带 utm_source / utm_medium / utm_content 并记下入口，仓库地址不带追踪参数。
 - `login-page.test.ts`：验证账号登录、临时链接复制与剪贴板失败后的手动选择，连续复制只采用最近一次结果；取消、完成、超时和卸载清除链接，迟到回调不覆盖新登录，卸载只取消本次请求；覆盖品牌恢复、证书失败提示及历史账号失败后回填服务器并重试。
-- `identity-mask.test.ts`：验证姓名邮箱打码、侧栏与切换列表的隐私偏好、当前账号标识及临时截图打码恢复；账号设置开关写入偏好。
+- `identity-mask.test.ts`：验证姓名邮箱打码、个人头像遮蔽后的品牌回退、切换列表逐行服务器归属、当前账号标识及临时截图打码恢复；账号设置开关写入偏好。
 - `markdown-preview.test.ts`：回归场景包括：frontmatter handles multiline YAML, BOM, CRLF and end-of-document delimiters。
 - `markdown.test.ts`：Markdown 的延迟展示、流式正文、公式和 HTML 隔离；文件引用验证、点击刷新、文件文字选区不误开且键盘/无关选区不阻挡打开、流式等待及切换会话后的迟到响应；PATH 说明中未验证的路径保持普通代码，已验证文件临时故障可重试但不按旧结果打开，换路径/来源不沿用信任；追问中的纯路径块显示紧凑目录入口，表格裸文件名可验证，根目录文件优先于唯一记录回退，未验证的块保留原文，刷新时保持已验证布局且暂停点击，同名文件保留相对目录，复制路径跟随实际目标。
 - `temporary-file-preview.browser.mjs`：复用文字选择夹具，以合成文件数据验证真实 Markdown 的报告悬浮、单击、键盘、失败原因和路径原生复制；覆盖深浅主题和宽窄窗口；`--electron22` 另构建并转换兼容产物，验证 Electron 22 / Chromium 108 的同组交互，不代替 Win7 真机。
@@ -492,7 +492,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `transcript-render.test.ts`：验证实时与历史的独立压缩记录只显示简短信息行及释放量，不带页脚；中英文使用真实文案，覆盖千位分组、已知为零、用量未知和本地截断回退，错误、文件、日期与运行提示保留，原始记录不变。验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载，收到补充消息后不显示等待详情，分段时间不伪装整轮结束。
 - `user-markdown.test.ts`：验证用户气泡排版行首标题、一个或两个星号的加粗、行内代码和围栏代码块，单个换行、下划线、行中井号和 HTML 保持原文，代码块内的路径不画成文件引用；开关关闭后星号和标题记号回到原文，文件引用仍可点。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份；实时错误保留原文并忽略非字符串详情。
-- `updates.test.ts`：验证更新推送优先于迟到查询，以及真实弹窗与设置交互；按宿主策略展示退出或手动安装说明，稍后保留已下载状态，仅点击重启并安装才请求安装。安装复检与调度期间禁止取消、稍后和 Escape 关闭；sidebar-update.test.ts 同时验证菜单与设置入口禁用。
+- `updates.test.ts`：验证更新页与真实弹窗的 Logo、产品名和更新提示同步切换与回退，品牌请求合并；验证更新推送优先于迟到查询，以及真实弹窗与设置交互；按宿主策略展示退出或手动安装说明，稍后保留已下载状态，仅点击重启并安装才请求安装。安装复检与调度期间禁止取消、稍后和 Escape 关闭；sidebar-update.test.ts 同时验证菜单与设置入口禁用。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
 - `workspace-files.test.ts`：覆盖空改动范围恢复全部文件、外部打开文件不隐式筛选、对话新文件自动刷新、空目录打开与远程隔离；验证目录树与读取器共存、调宽提交与取消、按实际宽度键盘调整、收起保留选择和预览、分页定位、Git 与会话范围、差异来源、文件名聚焦显示来源工作区相对路径、工作区外保留完整路径、完整路径复制与成功/失败通知及 file URI、失败刷新、账号与来源隔离；覆盖 PPTX、Office 和远程终端能力。
 - `workspace-layout.test.ts`：验证普通任务注入四工具导航，切换替换当前工具，终端只在显式选择时创建；远程画布启用入口可见但禁用，并保留本机启用；验证本机设计工作区不展开第三栏、远程设计历史保留右栏；验证关闭宿主控制能力时不挂载控制面板；验证创建中页面已使用正式对话的圆角和边距、交接真实会话不替换外框；验证普通会话始终保留同一圆角容器、面板切换不重挂草稿、抓手只在双栏出现，侧栏未挂载时窗口标题仍跟随账号服务器；侧栏宽度偏好以 `--sidebar-width` 传给 Provider，手柄拖完的宽度存回偏好；退出弹窗用空组件隔离。

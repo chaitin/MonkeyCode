@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 useListReorder 状态属性与 ListDropIndicator 标记。
+ * [OUTPUT]: 定义拖动项透明度与前后插入指示线。
+ * [POS]: 共享排序样式；不改变列表顺序。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 [data-reorder-item] { position: relative; }
 [data-reorder-item][data-dragging] { opacity: .4; }
 .list-drop-indicator { position: absolute; z-index: 1; left: var(--list-drop-start, 4px); right: 3px; height: 2px; border-radius: 1px; background: var(--primary-text); pointer-events: none; }

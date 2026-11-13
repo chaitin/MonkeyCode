@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖登录页面、真实账号 store 与可控宿主替身。
- * [OUTPUT]: 验证登录、复制反馈的异步顺序与手动回退、按请求取消和旧链接隔离、品牌及失败账号的地址回填。
+ * [OUTPUT]: 验证登录、复制反馈的异步顺序与手动回退、请求取消及旧链接隔离、品牌名称与 Logo 归属和失败账号地址回填。
  * [POS]: 登录入口的交互回归；不打开系统浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,8 +59,8 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
     getBranding: async (server: ServerConfig) => {
       if (options.brandingFailure) throw options.brandingFailure
       return server.url === 'https://other.acme.com'
-        ? { productName: '另一产品', workspaceName: '另一团队' }
-        : server.kind === 'private' ? { productName: '百智办公', workspaceName: '长亭科技' } : null
+        ? { productName: '另一产品', workspaceName: '另一团队', logoDataUrl: 'data:image/png;base64,other' }
+        : server.kind === 'private' ? { productName: '百智办公', workspaceName: '长亭科技', logoDataUrl: 'data:image/png;base64,acme' } : null
     },
     listAccounts: async () => ({ accounts: accounts.map(a => ({ ...a, loggedIn: !signedOut.has(a.id) })), currentId }),
     login: async (server: ServerConfig, request?: LoginRequest) => { loginServers.push(server); calls.push(`login ${server.url}`); if (options.loginFailure) throw options.loginFailure; if (options.pendingLogin) return waitForAuthorization(request); currentId = 'li'; return status() },
@@ -105,6 +105,7 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
     trust: () => document.querySelector<HTMLButtonElement>('[role="checkbox"]'),
     refreshBranding: async () => { await React.act(async () => { window.dispatchEvent(new window.Event('focus')) }) },
     text: () => document.body.textContent ?? '',
+    logo: () => container.querySelector('form img')!.getAttribute('src'),
     button: (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === label),
     rows: () => [...document.querySelectorAll('li')].map(li => li.querySelector('button')!),
     row: (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`),
@@ -211,10 +212,12 @@ test('正常证书不显示例外入口，品牌随地址变化', async t => {
   assert.ok(f.text().includes('branding.signIn productName=百智办公'))
   assert.ok(f.text().includes('长亭科技'))
   assert.ok(document.querySelector('img[alt="百智办公"]'))
+  assert.equal(f.logo(), 'data:image/png;base64,acme')
   assert.equal(document.title, '百智办公 · 长亭科技')
   assert.equal(f.submit().disabled, false)
   await f.setServerUrl('')
   assert.equal(document.title, '百智办公', '清空地址后按界面语言兜底，不沿用历史账号的品牌')
+  assert.equal(f.logo(), '/logo.png')
   assert.equal(f.submit().disabled, true)
   assert.ok(!f.text().includes('长亭科技'))
   await f.refreshBranding()
@@ -222,6 +225,7 @@ test('正常证书不显示例外入口，品牌随地址变化', async t => {
   await f.setServerUrl('https://other.acme.com')
   await f.refreshBranding()
   assert.equal(document.title, '另一产品 · 另一团队')
+  assert.equal(f.logo(), 'data:image/png;base64,other')
 })
 
 test('等待历史账号重新登录时品牌跟随该账号，取消后回到输入草稿', async t => {
@@ -231,9 +235,11 @@ test('等待历史账号重新登录时品牌跟随该账号，取消后回到�
   await f.click(f.row('settings.account.reLoginAs name=王五'))
   await f.refreshBranding()
   assert.equal(document.title, '另一产品 · 另一团队')
+  assert.equal(f.logo(), 'data:image/png;base64,other')
   assert.ok(!f.text().includes('长亭科技'))
   await f.click(f.button('login.cancel'))
   assert.equal(document.title, '百智办公 · 长亭科技')
+  assert.equal(f.logo(), 'data:image/png;base64,acme')
 })
 
 test('本机账号列在登录页上，没有凭证的那个说明要重新登录', async t => {

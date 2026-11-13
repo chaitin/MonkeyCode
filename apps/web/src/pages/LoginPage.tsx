@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号投影、服务器地址输入、品牌查询与浏览器登录流程。
+ * [INPUT]: 依赖账号投影、服务器地址输入、品牌名称与 Logo 查询及浏览器登录流程。
  * [OUTPUT]: 提供首次登录、添加账号与本机账号继续登录的页面；等待时可复制授权链接，登录错误保留选择复制。
  * [POS]: 登录入口；品牌跟随待登录账号或输入草稿，查询不阻塞登录；历史账号登录失败后回填其服务器，便于调整后重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon } from '@hugeicons/core-free-icons'
 import type { AccountSummary } from '@monkeyai/host-bridge'
-import { BrandLogo } from '@/shared/ui/BrandLogo'
+import { BrandLogo } from '@/entities/branding/BrandLogo'
 import { Button } from '@monkeyai/ui/components/button'
 import { AccountPicker } from '@/features/auth/AccountPicker'
 import { ServerPicker } from '@/features/auth/ServerPicker'
@@ -87,7 +87,7 @@ export function LoginPage() {
         }}
       >
         <div className="flex flex-col items-center gap-3 text-center">
-          <BrandLogo alt={branding.productName} className="size-16" draggable={false} />
+          <BrandLogo branding={branding} alt={branding.productName} className="size-16" draggable={false} />
           <div className="min-w-0 max-w-full break-words">
             <h1 className="text-lg font-semibold">{adding ? t('nav.addAccount') : t('branding.signIn', { productName: branding.productName })}</h1>
             {branding.workspaceName && <p className="mt-1 text-sm font-medium">{branding.workspaceName}</p>}

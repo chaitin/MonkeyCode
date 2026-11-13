@@ -2,7 +2,8 @@
  * [INPUT]: 依赖 qrcode-generator 的纯 JS 实现。
  * [OUTPUT]: 把配对链接渲染成可直接插入 DOM 的 SVG 字符串。
  * [POS]: 设置页的二维码渲染；只输出 SVG，不依赖 canvas，win7 构建无需特殊处理。
- * [PROTOCOL]: 内容由主进程给出，本模块不改写、不裁剪任何参数字符。
+ * 内容由主进程给出，本模块不改写、不裁剪任何参数字符。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import qrcode from 'qrcode-generator'
 

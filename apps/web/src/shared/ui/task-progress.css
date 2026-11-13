@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 TaskProgress 的步骤状态与全局主题变量。
+ * [OUTPUT]: 定义进度标题、计数、步骤标记及折叠交互样式。
+ * [POS]: 共享任务进度组件的局部样式，与运行活动指示分工。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .task-progress { font-family:var(--font-sans); letter-spacing:normal; }
 .task-progress-trigger { display:flex; align-items:center; gap:8px; width:100%; min-width:0; padding:4px 6px; border:0; border-radius:6px; background:transparent; text-align:left; cursor:pointer; font-size:var(--text-xs); line-height:18px; color:var(--foreground); }
 .task-progress-trigger:hover { background:color-mix(in oklab,var(--muted) 40%,transparent); }

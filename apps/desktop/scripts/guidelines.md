@@ -29,8 +29,8 @@
 - `device-workbenches-smoke.mjs`：真实 Electron 验证本机设置、远程设置往返、页面移动、存储恢复及 IPC 隔离；macOS 可启用原生鼠标点击，捕捉原生视图遮挡。
 - `account-requests.test.mjs`：账号代理白名单、执行方法拒绝和业务错误信封。
 
-- `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小、错误响应取消及证书错误透传；按语言的默认品牌与产品名留空时的兜底。
-- `branding-http-smoke.mjs`：真实 Electron 网络回归；验证改名绕过 HTTP 缓存、Cookie 隔离与错误响应取消，仅使用临时 profile。
+- `branding.test.mjs`：验证公开品牌与 PNG 路径、部署别名和前缀、版本更新、无凭据读取、超时、有界读取、图片独立回退及证书错误透传；按语言的默认品牌与产品名留空时的兜底。
+- `branding-http-smoke.mjs`：真实 Electron 网络回归；验证名称与 Logo 刷新、PNG 解码、删除回退、Cookie 隔离与错误响应取消，仅使用临时 profile。
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
 - `accounts.test.mjs`：覆盖目录打开与普通文件、相对路径拒绝；验证账号凭据生命周期、确认返回及窗口恢复；授权链接与取消按请求及主 frame 隔离，覆盖排队取消、旧请求迟到取消及导航失效；浏览器同步或异步打开失败仍可回传，preload 请求结束后退订；登录发现失败显示中英文提示且不建立登录态；地址变化使用真实设备绑定模块验证监督器重启，后台密钥重试静默。证书错误保留共享原因码。
 - `app-menu.test.mjs`：应用菜单保留 Electron 默认结构与 role，带产品名的项按语言换文案；Windows / Linux 只留快捷键用的几组。全选打到当前焦点页面，不用默认 role 退回主窗口。装配比较结构与回调类型，不要求新建函数引用相等；官网回调通过 shell 打开带 Help 来源的入口。
@@ -114,6 +114,7 @@
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
 - `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证主动安装等待 runtime 收尾、普通退出不安装；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。远程状态核对后台读取、失败保留、请求乱序及账号和进程隔离；串联真实监督器、设备访问和 IPC，验证通知触发页面重读时，账号停用仍提前释放防休眠且不重启旧进程。
+- `secure-storage-backend.test.mjs`：验证密钥库后端白名单、桌面识别及启动与菜单入口的 password-store 选择；不加载 Electron 或真实密钥库。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖同步剪贴板、异步写入完成前不报成功、延迟失败可手动处理，以及不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证系统通知的窗口归属、跨设备同名隔离、旧点击和页面重载回收。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；核对映射、语言解析与按语言的产品名，以及安装复检期间的更新入口禁用。

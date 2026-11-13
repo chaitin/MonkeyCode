@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖当前账号的品牌状态、图标、侧栏折叠控件，以及调用方给的行尾按钮。
  * [OUTPUT]: 提供顶部对齐的品牌 Logo、产品名与团队名；团队名为空时只显示产品名，行尾是调用方给的按钮（搜索）加折叠按钮。
- * [POS]: 工作台品牌展示入口；长名称截断，完整内容保留在提示中。
+ * [POS]: 工作台品牌展示入口；名称与 Logo 同步跟随当前服务器，长名称截断并保留提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ReactNode } from 'react'
 import { SidebarHeader, SidebarTrigger } from '@monkeyai/ui/components/sidebar'
 import { useBranding } from '@/entities/branding/useBranding'
-import { BrandLogo } from '@/shared/ui/BrandLogo'
+import { BrandLogo } from '@/entities/branding/BrandLogo'
 
 export function SidebarBrand({ children }: { children?: ReactNode }) {
   const branding = useBranding()

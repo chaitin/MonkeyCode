@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实源码与隔离测试替身。
- * [OUTPUT]: 验证更新状态推送、迟到回应和真实对话框交互；稍后选择不触发安装，已受理安装的复检与调度等待禁止关闭。
+ * [OUTPUT]: 验证品牌名称与 Logo 在更新页和弹窗同步切换、默认回退及更新交互；安装复检与调度等待禁止关闭。
  * [POS]: 客户端行为回归边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,6 +57,7 @@ test('real update dialogs handle download, background progress, skip, reminders,
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = require('react-dom/client')
+  const { create } = require('zustand')
   const ts = require('typescript')
   const window = document.defaultView!
   // JSDOM 26 尚未实现 PointerEvent；Base UI 用它转发复选框点击。
@@ -72,7 +73,14 @@ test('real update dialogs handle download, background progress, skip, reminders,
   const calls: any[] = []
   let checkReply: ReturnType<typeof deferred> | undefined
   let failSkip = false
+  const brandA = { productName: 'Acme Desk', workspaceName: 'Acme', logoDataUrl: 'data:image/png;base64,acme' }
+  const brandB = { productName: 'Other Desk', workspaceName: 'Other', logoDataUrl: 'data:image/png;base64,other' }
+  const accountA = { id: 'a', server: { kind: 'private', url: 'https://a.invalid' } }
+  const accountB = { id: 'b', server: { kind: 'private', url: 'https://b.invalid' } }
+  const useAuth = create(() => ({ account: accountA }))
+  const brandingRequests: string[] = []
   const host = {
+    getBranding: async (server: { url: string }) => { brandingRequests.push(server.url); return server.url === accountA.server.url ? brandA : brandB },
     getAppInfo: async () => ({ version: '26.904.2', packaged: true }),
     getUpdateStatus: async () => status,
     getReleaseHistory: async () => [{ version: '26.904.2', note: 'Current version notes' }, { version: '26.901.1', note: 'Older history notes' }],
@@ -87,9 +95,9 @@ test('real update dialogs handle download, background progress, skip, reminders,
   const strings = require('../src/shared/i18n/locales/en-US.ts').default.settings.updates
   const dependencies: Record<string, any> = {
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
-    'react-i18next': { useTranslation: () => ({ t: (key: string, values: Record<string, unknown> = {}) => String(strings[key.split('.').at(-1)!] ?? key).replace(/{{(\w+)}}/g, (_: string, name: string) => String(values[name] ?? '')) }) },
+    'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string, values: Record<string, unknown> = {}) => String(strings[key.split('.').at(-1)!] ?? key).replace(/{{(\w+)}}/g, (_: string, name: string) => String(values[name] ?? '')) }) },
     '@/services/host': { host },
-    '@/entities/account/store': { hostErrorMessage: (error: Error) => error.message },
+    '@/entities/account/store': { useAuth, hostErrorMessage: (error: Error) => error.message },
     '@/shared/markdown/Markdown': { Markdown: ({ text, className }: any) => React.createElement('article', { className }, text) },
   }
   const cache = new Map<string, any>()
@@ -132,10 +140,19 @@ test('real update dialogs handle download, background progress, skip, reminders,
   })
   await React.act(async () => root.render(React.createElement(React.Fragment, null,
     React.createElement(Dialog, { open: true, onOpenChange: (open: boolean) => { settingsClosed = !open } },
-      React.createElement(DialogContent, null, React.createElement(DialogTitle, null, 'Settings'), React.createElement(DialogDescription, null, 'App settings'), React.createElement(UpdatesSection))),
+      React.createElement(DialogContent, { 'data-updates-settings': true }, React.createElement(DialogTitle, null, 'Settings'), React.createElement(DialogDescription, null, 'App settings'), React.createElement(UpdatesSection))),
     React.createElement(UpdateDialog))))
   await dom.settle()
   const popup = () => document.querySelector('.update-dialog')
+  const settings = () => document.querySelector('[data-updates-settings]')!
+  const expectBranding = (productName: string, logo = '/logo.png') => {
+    assert.ok(settings().textContent!.includes(productName), '版本卡片使用当前品牌名称')
+    assert.equal(settings().querySelector('img')!.getAttribute('src'), logo)
+    if (popup()) {
+      assert.equal(popup()!.querySelector('img')!.getAttribute('src'), logo)
+      assert.ok(popup()!.textContent!.includes(productName), '更新文案使用当前品牌名称')
+    }
+  }
   const click = async (label: string, scope: ParentNode = document) => {
     const button = [...scope.querySelectorAll('button')].find(element => element.textContent?.trim() === label)
     assert.ok(button, 'Missing button: ' + label)
@@ -143,7 +160,17 @@ test('real update dialogs handle download, background progress, skip, reminders,
     await dom.settle()
   }
   assert.equal(popup(), null)
+  expectBranding(brandA.productName, brandA.logoDataUrl)
+  assert.deepEqual(brandingRequests, [accountA.server.url], '更新页面、文字和 Logo 合并一次品牌查询')
   await click('Check for updates')
+  expectBranding(brandA.productName, brandA.logoDataUrl)
+  await React.act(async () => useAuth.setState({ account: accountB }))
+  expectBranding(brandB.productName, brandB.logoDataUrl)
+  await React.act(async () => useAuth.setState({ account: null }))
+  expectBranding('MonkeyAI')
+  await React.act(async () => useAuth.setState({ account: accountA }))
+  expectBranding(brandA.productName, brandA.logoDataUrl)
+  assert.deepEqual(brandingRequests, [accountA.server.url, accountB.server.url])
   assert.match(popup()!.textContent!, /Improved terminal/)
   assert.equal(document.activeElement?.textContent, 'Download update', 'safe primary action receives focus')
   const checkbox = popup()!.querySelector('[role="checkbox"]') as HTMLElement
@@ -162,6 +189,7 @@ test('real update dialogs handle download, background progress, skip, reminders,
   }
   await offer({ ...release, canDownload: false, state: 'downloaded', installOnQuit: true } as any)
   assert.match(popup()!.textContent!, /the update will install when you quit/, '仍按其他平台的宿主策略展示退出安装')
+  assert.match(popup()!.textContent!, /Restart Acme Desk/)
   await click('Install later', popup()!)
 
   const ready = { ...release, canDownload: false, state: 'downloaded', installOnQuit: false }
@@ -237,7 +265,7 @@ test('real update dialogs handle download, background progress, skip, reminders,
   assert.match(popup()!.textContent!, /Getting the latest version information/)
   await React.act(async () => publish({ state: 'none', version: '26.904.2', prompt: true, promptId }))
   await dom.settle()
-  assert.match(popup()!.textContent!, /latest version of MonkeyAI/)
+  assert.match(popup()!.textContent!, /latest version of Acme Desk/)
   await click('Done', popup()!)
   assert.equal(popup(), null)
   assert.deepEqual(calls.at(-1), ['remind', release.version], '没有可下载的更新时关闭弹窗不该改动任何偏好')

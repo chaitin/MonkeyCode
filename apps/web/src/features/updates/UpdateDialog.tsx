@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主更新操作与平台、useUpdateStatus、弹窗状态与发行日志渲染。
+ * [INPUT]: 依赖当前服务器品牌、宿主更新操作与平台、useUpdateStatus、弹窗状态与发行日志渲染。
  * [OUTPUT]: 导出 UpdateDialog，展示检查、下载、安装及日志，并保存跳过与提醒偏好；安装复检与调度期间禁止关闭和重复操作。
  * [POS]: 全局更新弹窗；边缘样式沿用公共弹窗主题，手动入口和宿主提醒共用，更新状态不写入设置路由。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,7 +10,8 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { BrandLogo } from '@/shared/ui/BrandLogo'
+import { BrandLogo } from '@/entities/branding/BrandLogo'
+import { useBranding } from '@/entities/branding/useBranding'
 import { host } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { useUpdateStatus } from './useUpdateStatus'
@@ -22,6 +23,7 @@ import { friendlyError } from '@/shared/errors'
 
 export function UpdateDialog() {
   const { t } = useTranslation()
+  const { productName } = useBranding()
   const { status, check } = useUpdateStatus()
   const { open, mode, show, close } = useUpdateDialog()
   const notesOnly = mode !== 'update'
@@ -73,7 +75,7 @@ export function UpdateDialog() {
     : downloading ? t('settings.updates.downloadTitle')
     : ready ? t('settings.updates.readyTitle')
     : status.state === 'error' ? t('settings.updates.errorTitle')
-    : canDownload ? t('settings.updates.availableTitle')
+    : canDownload ? t('settings.updates.availableTitle', { productName })
     : status.state === 'none' ? t('settings.updates.latest')
     : t('settings.updates.unavailableTitle')
 
@@ -138,7 +140,7 @@ export function UpdateDialog() {
         {unavailable && (
           <p className="px-6 pb-5 text-sm text-muted-foreground">{t(unavailable)}</p>
         )}
-        {!notesOnly && status.state === 'none' && <p className="px-6 pb-5 text-sm text-muted-foreground">{t('settings.updates.latestHint')}</p>}
+        {!notesOnly && status.state === 'none' && <p className="px-6 pb-5 text-sm text-muted-foreground">{t('settings.updates.latestHint', { productName })}</p>}
 
         {downloading && (
           <div className="space-y-2 px-6 pb-5">
@@ -147,7 +149,7 @@ export function UpdateDialog() {
             <p className="text-xs text-muted-foreground">{t('settings.updates.backgroundHint')}</p>
           </div>
         )}
-        {ready && <p className="px-6 pb-5 text-sm text-muted-foreground">{t(status.installOnQuit ? 'settings.updates.readyOnQuitHint' : 'settings.updates.readyHint')}</p>}
+        {ready && <p className="px-6 pb-5 text-sm text-muted-foreground">{t(status.installOnQuit ? 'settings.updates.readyOnQuitHint' : 'settings.updates.readyHint', { productName })}</p>}
         {ready && status.requiresElevation && <p className="px-6 pb-4 text-xs text-muted-foreground">{t('settings.updates.elevation')}</p>}
         {canDownload && <div className="px-6 pb-5"><AutoDownloadOption enabled={status.autoDownload ?? false} disabled={busy} onError={setError} /></div>}
         {(error || (!notesOnly && status.state === 'error')) && (

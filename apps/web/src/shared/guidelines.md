@@ -46,6 +46,8 @@
 
 子模块：
 
+- [ui/guidelines.md](ui/guidelines.md)：共享展示与交互组件；不读取业务实体。品牌展示归 entities/branding。
+
 - [edit-menu/guidelines.md](edit-menu/guidelines.md)：桌面右键目标解析与原生编辑命令接线。
 
 - [layout/guidelines.md](layout/guidelines.md)：共享页面标题行与容器样式边界。

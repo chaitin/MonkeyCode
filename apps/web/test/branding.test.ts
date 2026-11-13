@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖品牌实体、侧栏品牌组件、可控宿主与 DOM 替身。
- * [OUTPUT]: 验证服务器隔离、请求合并、防抖、失败重试、网络恢复及侧栏 32px 品牌标识、团队名展示与空值隐藏。
+ * [OUTPUT]: 验证服务器隔离、请求合并、刷新重试、Logo 更新删除及解码失败回退，保留侧栏尺寸与名称兜底。
  * [POS]: 桌面品牌前端回归；用迟到响应覆盖切换账号的竞态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,8 +14,8 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
 const serverA: ServerConfig = { kind: 'private', url: 'https://a.invalid' }
 const serverB: ServerConfig = { kind: 'private', url: 'https://b.invalid' }
-const brandA: Branding = { productName: '百智办公', workspaceName: '长亭科技' }
-const brandB: Branding = { productName: '另一产品', workspaceName: '另一团队' }
+const brandA: Branding = { productName: '百智办公', workspaceName: '长亭科技', logoDataUrl: 'data:image/png;base64,brandA' }
+const brandB: Branding = { productName: '另一产品', workspaceName: '另一团队', logoDataUrl: 'data:image/png;base64,brandB' }
 
 function fixture(t: TestContext, language = 'zh-CN') {
   const dom = createMarkdownDom()
@@ -32,6 +32,7 @@ function fixture(t: TestContext, language = 'zh-CN') {
   const { useBranding, useBrandingTitle } = loader.load(loader.source('entities/branding/useBranding.ts'))
   const { useBrandingStore } = loader.load(loader.source('entities/branding/store.ts'))
   const { SidebarBrand } = loader.load(loader.source('app/shell/SidebarBrand.tsx'))
+  const { BrandLogo } = loader.load(loader.source('entities/branding/BrandLogo.tsx'))
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const container = document.body.appendChild(document.createElement('div'))
   const root = createRoot(container)
@@ -44,6 +45,7 @@ function fixture(t: TestContext, language = 'zh-CN') {
   return {
     requests, useBrandingStore, useAuth,
     header: () => container.querySelector('header')!,
+    logo: () => container.querySelector('img')!,
     text: () => container.textContent ?? '',
     async select(server: ServerConfig | null) {
       await React.act(async () => { useAuth.setState({ account: server ? { id: server.url, server } : null }) })
@@ -53,6 +55,9 @@ function fixture(t: TestContext, language = 'zh-CN') {
     },
     async renderSidebar() {
       await React.act(async () => root.render(React.createElement(React.Fragment, null, React.createElement(SidebarBrand), React.createElement(Probe))))
+    },
+    async renderLogo(branding?: Branding) {
+      await React.act(async () => root.render(React.createElement(BrandLogo, { branding, alt: '' })))
     },
   }
 }
@@ -65,9 +70,26 @@ test('侧栏显示当前团队，图标与双行文字使用一致高度', async
   assert.ok(f.header().textContent?.includes('百智办公'))
   assert.ok(f.header().textContent?.includes('长亭科技'))
   assert.match(f.header().querySelector('img')!.className, /size-8/)
+  assert.equal(f.logo().getAttribute('src'), brandA.logoDataUrl)
+  assert.equal(f.logo().style.objectFit, 'contain')
   const lines = f.header().querySelectorAll('header > span > span')
   assert.match(lines[0]!.className, /leading-5/)
   assert.match(lines[1]!.className, /leading-4/)
+})
+
+test('Logo 默认读取当前服务器；显式品牌与空品牌不泄漏当前账号的图片或请求', async t => {
+  const f = fixture(t)
+  await f.select(serverA)
+  await f.renderLogo(brandB)
+  assert.equal(f.logo().getAttribute('src'), brandB.logoDataUrl)
+  assert.equal(f.requests.length, 0, '登录页显式选择品牌时不探测已登录服务器')
+  await f.renderLogo({ productName: '默认', workspaceName: '' })
+  assert.equal(f.logo().getAttribute('src'), '/logo.png')
+  assert.equal(f.requests.length, 0)
+  await f.renderLogo()
+  assert.equal(f.requests.length, 1)
+  await React.act(async () => f.requests[0]!.resolve(brandA))
+  assert.equal(f.logo().getAttribute('src'), brandA.logoDataUrl)
 })
 
 test('服务器未提供团队名时只显示产品名', async t => {
@@ -98,17 +120,21 @@ test('切换服务器立即回退；旧请求晚到不覆盖新团队，退出�
   await f.renderSidebar()
   await f.select(serverB)
   assert.equal(document.title, '百智办公')
+  assert.equal(f.logo().getAttribute('src'), '/logo.png')
   assert.equal(f.requests.length, 2)
   await React.act(async () => f.requests[1]!.resolve(brandB))
   await React.act(async () => f.requests[0]!.resolve(brandA))
   assert.equal(document.title, '另一产品 · 另一团队')
+  assert.equal(f.logo().getAttribute('src'), brandB.logoDataUrl)
   assert.ok(f.header().textContent?.includes('另一团队'))
   assert.ok(!f.header().textContent?.includes('长亭科技'))
   await f.select(serverA)
   assert.equal(document.title, '百智办公 · 长亭科技')
+  assert.equal(f.logo().getAttribute('src'), brandA.logoDataUrl)
   assert.equal(f.requests.length, 2, '同服务器缓存仍可复用')
   await f.select(null)
   assert.equal(document.title, '百智办公')
+  assert.equal(f.logo().getAttribute('src'), '/logo.png')
   assert.ok(!f.header().textContent?.includes('长亭科技'))
 })
 
@@ -182,10 +208,35 @@ test('英文界面的兜底品牌是 MonkeyAI；服务器品牌不受界面语�
   assert.equal(document.title, '百智办公 · 长亭科技')
 })
 
-test('服务器产品名留空时按界面语言补名字，团队名照常显示', async t => {
+test('服务器产品名留空时按界面语言补名字，团队名和 Logo 照常显示', async t => {
   const f = fixture(t)
-  await f.render(serverA)
-  await React.act(async () => f.requests[0]!.resolve({ productName: '', workspaceName: '长亭科技' }))
+  await f.select(serverA)
+  await f.renderSidebar()
+  await React.act(async () => f.requests[0]!.resolve({ ...brandA, productName: '' }))
   assert.equal(document.title, '百智办公 · 长亭科技')
-  assert.equal(f.text(), '百智办公/长亭科技')
+  assert.equal(f.logo().getAttribute('src'), brandA.logoDataUrl)
+})
+
+test('自定义 Logo 悬停不变脸；解码失败回退，更新图片恢复，删除图片清除', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  const f = fixture(t)
+  await f.select(serverA)
+  await f.renderSidebar()
+  await React.act(async () => f.requests[0]!.resolve(brandA))
+  await React.act(async () => { f.logo().dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })) })
+  assert.equal(f.logo().getAttribute('src'), brandA.logoDataUrl)
+  await React.act(async () => { f.logo().dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true })) })
+  await React.act(async () => { f.logo().dispatchEvent(new window.Event('error')) })
+  assert.equal(f.logo().getAttribute('src'), '/logo.png')
+  assert.ok(f.header().textContent?.includes('长亭科技'))
+  t.mock.timers.tick(60_000)
+  await React.act(async () => { window.dispatchEvent(new window.Event('focus')) })
+  await React.act(async () => f.requests[1]!.resolve({ ...brandA, logoDataUrl: brandB.logoDataUrl }))
+  assert.equal(f.logo().getAttribute('src'), brandB.logoDataUrl)
+  t.mock.timers.tick(60_000)
+  await React.act(async () => { window.dispatchEvent(new window.Event('focus')) })
+  await React.act(async () => f.requests[2]!.resolve({ productName: brandA.productName, workspaceName: brandA.workspaceName }))
+  assert.equal(f.logo().getAttribute('src'), '/logo.png')
+  await React.act(async () => { f.logo().dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })) })
+  assert.equal(f.logo().getAttribute('src'), '/logo-wink.png')
 })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号身份打码模块与侧栏账号行源码、React DOM 与宿主、账号、登录流程替身。
- * [OUTPUT]: 验证打码规则，以及侧栏账号行与切换列表按偏好或临时持有打码、当前账号标签保留、账号页里的开关写入偏好。
+ * [OUTPUT]: 验证打码规则、个人头像遮蔽后的服务器品牌回退、列表品牌归属、当前账号标签及偏好写入。
  * [POS]: 身份信息遮蔽的回归；不碰真实网络与宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,8 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
-const DEFAULT = '/default-user-avatar.webp'
+const BRAND_A = 'data:image/png;base64,brandA'
+const BRAND_B = 'data:image/png;base64,brandB'
 const PICTURE = 'data:image/png;base64,QUJD'
 const account = (id: string, name: string, email: string, url: string) => ({ id, user: { id, name, email }, server: { kind: 'private', url }, lastUsedAt: '', loggedIn: true })
 
@@ -57,7 +58,7 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
       useAuth: (select: (state: unknown) => unknown) => select({ account: me, accounts: [me, other], logout: async () => {}, removeAccount: async () => {} }),
       accountLabel: (a: any) => ({ name: a.user.name, host: new URL(a.server.url).host }),
     },
-    '@/entities/branding/useBranding': { useBranding: () => ({ workspaceName: '' }) },
+    '@/entities/branding/useBranding': { useBranding: (server?: { url: string } | null) => ({ productName: '产品', workspaceName: '', logoDataUrl: server === null ? undefined : server?.url === other.server.url ? BRAND_B : BRAND_A }) },
     '@/features/auth/AccountPicker': { AccountPicker: () => null },
     '@/features/auth/logout-dialog': { useLogoutDialog: (select: (state: unknown) => unknown) => select({ setOpen() {} }) },
     '@/features/auth/useSignIn': { useSignIn: () => ({ busy: false, error: null, switchTo: async () => 'switched', cancel() {} }) },
@@ -101,7 +102,8 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   await React.act(async () => usePrefs.setState({ hideIdentity: true }))
   assert.deepEqual(row(), ['李***', 'y***@chaitin.com'])
   assert.match(text('[aria-current="true"]') ?? '', /李\*\*\*settings\.account\.current/)
-  assert.equal(avatar(), DEFAULT, 'the photo goes too')
+  assert.equal(avatar(), BRAND_A, '个人照片隐藏后使用该账号服务器的品牌')
+  assert.deepEqual([...container.querySelectorAll('img.sidebar-user-avatar-sm')].map(img => img.getAttribute('src')), [BRAND_A, BRAND_B], '切换列表逐行使用所属服务器，不能全部沿用当前服务器')
   assert.equal(otherName(), 'y***')
   assert.equal(container.querySelector('.sidebar-user-button')?.getAttribute('title'), 'y***@chaitin.com')
   await React.act(async () => usePrefs.setState({ hideIdentity: false }))

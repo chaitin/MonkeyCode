@@ -9,7 +9,7 @@
 - `ui-scale.ts`：设备级界面缩放的六个百分比、100% 默认值、校验和菜单步进；设置页与两代桌面宿主共用。
 
 - `account.ts`：包含知识库和云电脑控制面的账号请求白名单与错误信封，供主进程准入和 Web 账号服务共同使用。
-- `branding.ts`：无凭据读取公开品牌根对象；禁用 HTTP 缓存，限制响应与超时，HTTP 错误响应取消后返回 null；宿主识别的 certificate_untrusted 原样透传。按语言给默认品牌（zh 开头为「百智办公」，其余 MonkeyAI，同一语言复用同一对象）；服务器产品名留空原样返回，由界面按语言兜底。
+- `branding.ts`：无凭据读取公开品牌名称与 PNG Logo，图片转为 data URL；禁用 HTTP 缓存，限制响应与超时，HTTP 错误响应取消后返回 null；宿主识别的 certificate_untrusted 原样透传。按语言给默认品牌（zh 开头为「百智办公」，其余 MonkeyAI，同一语言复用同一对象）；服务器产品名留空原样返回，由界面按语言兜底。
 - `browser-control.ts`：定义浏览器连接、授权、控制与状态订阅接口，包含当前账号网站权限重置。
 - `browser-url.ts`：使用共享长度上限校验编码后的浏览器 URL，拒绝非网页协议。
 - `design-csp.ts`：生成 web 内容的响应头 CSP；内置 hub 与匿名公开目录（design-prompt）的 origin 静态放行，服务端下发的设计资源 origin 只加入 img/media/connect，不放开脚本与默认来源。
@@ -33,7 +33,11 @@ requestId 将授权链接回调与取消绑定到同一次请求。
 cancelLogin 省略 requestId 时保留旧调用方的全局取消语义。
 
 公开品牌使用 `GET /api/auth/v1/branding`。
-响应字段为 `product_name` 和 `workspace_name`，后者是团队名称而不是文件系统工作区。
+名称字段为 `product_name` 和 `workspace_name`，后者是团队名称而不是文件系统工作区。
+可选 `logo_url` 指向公开 PNG；宿主沿用连接地址和部署前缀，只复用返回的版本参数。
+图片固定读取 `/api/auth/v1/branding/logo`，同样禁用缓存、凭据和重定向。
+名称限 64 KiB，图片限 8 MiB，共用五秒时限；图片失败仍返回名称。
+PNG 类型与签名通过后转成 `logoDataUrl`，界面不直连图片地址，不扩展 CSP。
 Electron 由主进程请求，渲染进程只经 HostApi 查询。
 该接口不依赖账号、OAuth 或运行时。
 

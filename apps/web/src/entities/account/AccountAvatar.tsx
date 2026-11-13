@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖宿主的远程图片抓取、账号用户资料类型与共享的默认头像素材。
- * [OUTPUT]: 导出 AccountAvatar：显示账号头像，服务端没给头像、还没抓到或抓不到时显示默认头像。
- * [POS]: 账号实体的头像展示；渲染进程的 CSP 不放行外站图片，头像地址交给宿主抓成 data URL 再显示，同一地址只抓一次。
+ * [INPUT]: 依赖宿主抓图、用户资料、账号所属服务器及品牌实体的 Logo。
+ * [OUTPUT]: 导出 AccountAvatar；用户头像优先，缺失、加载中或失败时回退所属服务器品牌，再回退内置 Logo。
+ * [POS]: 账号头像唯一入口；用户头像按地址缓存，品牌沿用服务器缓存；列表显式传服务器，省略时跟随当前账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState, type ComponentProps } from 'react'
-import type { AuthUser } from '@monkeyai/host-bridge'
-import defaultAvatar from '@monkeyai/ui/assets/default-user-avatar.webp'
+import type { AuthUser, ServerConfig } from '@monkeyai/host-bridge'
+import { BrandLogo } from '@/entities/branding/BrandLogo'
+import { useBranding } from '@/entities/branding/useBranding'
 import { host } from '@/services/host'
 
 // 头像地址来自服务端的用户资料（登录时 /me 给的 avatar_url），通常带版本参数，换了头像地址就变，所以按地址缓存。
@@ -27,8 +28,8 @@ function loadAvatar(url: string): Promise<string> {
   return task
 }
 
-/** 有 user.avatarUrl 就经宿主抓图；抓到前和抓不到都是默认头像，所以永远有图可显示 */
-export function AccountAvatar({ user, ...props }: { user?: AuthUser | null } & Omit<ComponentProps<'img'>, 'src' | 'alt'>) {
+/** 个人头像经宿主读取；回退图片复用品牌组件，不单独维护一套默认素材。 */
+export function AccountAvatar({ user, server, ...props }: { user?: AuthUser | null; server?: ServerConfig | null } & Omit<ComponentProps<'img'>, 'src' | 'alt'>) {
   const url = user?.avatarUrl?.trim() ?? ''
   const [image, setImage] = useState<{ url: string; src: string } | null>(() => (url && ready.has(url) ? { url, src: ready.get(url)! } : null))
   useEffect(() => {
@@ -37,7 +38,9 @@ export function AccountAvatar({ user, ...props }: { user?: AuthUser | null } & O
     loadAvatar(url).then(src => { if (active) setImage({ url, src }) }, () => { if (active) setImage(null) })
     return () => { active = false }
   }, [url])
-  const src = url && image?.url === url ? image.src : defaultAvatar
-  // 抓回来的数据解不出图（极少见）：丢掉缓存退回默认头像，下次挂载再抓
-  return <img {...props} src={src} alt="" draggable={false} onError={() => { ready.delete(url); images.delete(url); setImage(null) }} />
+  const src = url && image?.url === url ? image.src : undefined
+  const branding = useBranding(src ? null : server)
+  if (!src) return <BrandLogo {...props} branding={branding} alt="" draggable={false} />
+  // 个人图片解码失败时清除缓存，再挂载会重试；品牌图片的回退交给 BrandLogo。
+  return <img {...props} key={url} src={src} alt="" draggable={false} onError={(event) => { ready.delete(url); images.delete(url); setImage(null); props.onError?.(event) }} />
 }

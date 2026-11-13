@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsZh；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
- * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
+ * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloudComputersZh } from './cloud-computers.ts'
@@ -618,7 +618,7 @@ export const settingsZh = {
     deleteDesc: '将删除已导入的技能文件夹。',
   },
   updates: {
-    hint: '查看当前版本，检查并安装百智办公更新。',
+    hint: '查看当前版本，检查并安装更新。',
     current: '当前版本',
     check: '检查更新',
     checking: '正在检查…',
@@ -651,7 +651,7 @@ export const settingsZh = {
     askBeforeDownloadHint: '自动检查新版本，经你确认后开始下载。',
     currentVersion: '当前版本 {{version}}',
     versionChange: '{{current}} → {{version}}',
-    availableTitle: '发现百智办公新版本',
+    availableTitle: '发现{{productName}}新版本',
     readyTitle: '更新已准备就绪',
     downloadTitle: '正在下载更新',
     errorTitle: '暂时无法完成更新',
@@ -665,10 +665,10 @@ export const settingsZh = {
     remind: '稍后提醒我',
     remindHint: '24 小时后再次提醒；也可随时手动检查。',
     installLater: '稍后安装',
-    readyOnQuitHint: '重启百智办公即可使用新版本。你也可以继续使用，更新将在退出应用时安装。',
+    readyOnQuitHint: '重启{{productName}}即可使用新版本。你也可以继续使用，更新将在退出应用时安装。',
     readyHint: '更新已下载，将在你点击「重启并安装」后安装。',
     checkingHint: '正在获取最新版本信息…',
-    latestHint: '你正在使用最新版本的百智办公。',
+    latestHint: '你正在使用最新版本的{{productName}}。',
     preparing: '正在准备下载…',
     backgroundHint: '下载期间可以继续使用，完成后会提醒你。',
     background: '后台下载',

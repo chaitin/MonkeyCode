@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsEn；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
- * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
+ * [POS]: locales 的设置文案模块，由 en-US.ts 聚合；更新提示的产品名由品牌状态插值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloudComputersEn } from './cloud-computers.ts'
@@ -618,7 +618,7 @@ export const settingsEn = {
     deleteDesc: 'The imported skill folder will be deleted.',
   },
   updates: {
-    hint: 'View your current version and check for MonkeyAI updates.',
+    hint: 'View your current version and check for updates.',
     current: 'Current version',
     check: 'Check for updates',
     checking: 'Checking…',
@@ -651,7 +651,7 @@ export const settingsEn = {
     askBeforeDownloadHint: 'Checks automatically and asks before downloading.',
     currentVersion: 'Current version {{version}}',
     versionChange: '{{current}} → {{version}}',
-    availableTitle: 'A new MonkeyAI is available',
+    availableTitle: 'A new {{productName}} is available',
     readyTitle: 'Your update is ready',
     downloadTitle: 'Downloading update',
     errorTitle: 'Unable to complete the update',
@@ -665,10 +665,10 @@ export const settingsEn = {
     remind: 'Remind me later',
     remindHint: 'Remind me in 24 hours. You can also check manually at any time.',
     installLater: 'Install later',
-    readyOnQuitHint: 'Restart MonkeyAI to use the new version. You can keep working; the update will install when you quit.',
+    readyOnQuitHint: 'Restart {{productName}} to use the new version. You can keep working; the update will install when you quit.',
     readyHint: 'The update is downloaded. Choose “Restart and install” when you’re ready.',
     checkingHint: 'Getting the latest version information…',
-    latestHint: 'You’re running the latest version of MonkeyAI.',
+    latestHint: 'You’re running the latest version of {{productName}}.',
     preparing: 'Preparing download…',
     backgroundHint: 'Keep working while it downloads. We’ll let you know when it’s ready.',
     background: 'Continue in background',

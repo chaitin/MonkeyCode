@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主版本与更新状态、宿主平台、统一更新入口、自动下载选项、共享产品地址与 SupportContacts。
+ * [INPUT]: 依赖当前服务器品牌、宿主版本与更新状态、统一更新入口、自动下载选项、共享产品地址与 SupportContacts。
  * [OUTPUT]: 展示版本卡片（可复制的应用版本、更新操作、更新偏好与日志入口）、联系格子（微信群、咨询购买、官网、仓库）、第三方素材许可。
  * [POS]: 设置的更新分区，同时承担「关于」的内容；版本日志由独立更新弹窗承载，官网与咨询来源仍标为 about。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,7 +11,8 @@ import { ArrowUpRight01Icon, GithubIcon, Globe02Icon } from '@hugeicons/core-fre
 import type { AppInfo } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { cn } from '@monkeyai/ui/lib/utils'
-import { BrandLogo } from '@/shared/ui/BrandLogo'
+import { BrandLogo } from '@/entities/branding/BrandLogo'
+import { useBranding } from '@/entities/branding/useBranding'
 import { host } from '@/services/host'
 import { GITHUB_URL, WEBSITE_URL, websiteUrl } from '@/shared/links'
 import { SupportContacts, SupportItem } from '@/shared/support/SupportContacts'
@@ -63,6 +64,7 @@ function CreditRow({ name, fontClass, holder, license, url }: { name: string; fo
  */
 export function UpdatesSection() {
   const { t } = useTranslation()
+  const { productName } = useBranding()
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [error, setError] = useState('')
   const { status, check } = useUpdateStatus()
@@ -82,8 +84,7 @@ export function UpdatesSection() {
         <div className="flex flex-wrap items-center gap-4 p-4">
           <BrandLogo alt="" draggable={false} className="size-11 shrink-0 rounded-xl" />
           <div className="min-w-0 flex-1 space-y-0.5">
-            {/* 这里说的是桌面应用本身，不是团队品牌：按界面语言显示百智办公 / MonkeyAI */}
-            <p className="font-medium">{t('app.name')}</p>
+            <p className="font-medium">{productName}</p>
             <p className="text-xs text-muted-foreground select-text">{t('settings.updates.currentVersion', { version: info?.version ?? '—' })}</p>
           </div>
           <UpdateAction status={status} check={check} />

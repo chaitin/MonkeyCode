@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ColorField、beUI 调色盘结构与主题变量。
+ * [OUTPUT]: 定义选色按钮、颜色输入、浮层与紧凑工具栏外观。
+ * [POS]: 共享选色样式；与 ColorField 一起复用于设置及画布。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .color-field.color-field { display:flex; flex-direction:column; width:fit-content; max-width:100%; min-width:0; margin:0; padding:0; border:0; background:none; border-radius:0; }
 .color-field > [data-color-picker-trigger] { display:inline-flex; width:auto; max-width:100%; min-height:var(--control-height-sm); height:var(--control-height-sm); align-items:center; gap:8px; margin:0; padding:0 8px; border:1px solid var(--border); border-radius:8px; background:var(--background); color:var(--foreground); font-size:var(--text-xs); white-space:nowrap; }
 .color-field > [data-color-picker-trigger]:hover:not(:disabled) { background:var(--muted); }

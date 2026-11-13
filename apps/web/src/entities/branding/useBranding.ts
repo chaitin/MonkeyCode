@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号投影、按服务器隔离的品牌缓存、界面语言与 React 生命周期。
- * [OUTPUT]: 提供品牌订阅、网络恢复重试及窗口标题同步 hook。
+ * [OUTPUT]: 提供名称与 Logo 订阅、网络恢复重试及窗口标题同步 hook；名称兜底保留 Logo。
  * [POS]: 登录草稿可显式指定服务器；工作台默认使用当前账号的服务器；没有服务器品牌时按界面语言兜底。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,7 +20,7 @@ export function useBranding(server?: ServerConfig | null, debounceMs = 0): Reado
   // 兜底在渲染时做，切换语言立即生效，缓存里存的仍是服务器原话。
   const { i18n } = useTranslation()
   const fallback = defaultBranding(i18n.language ?? '')
-  const branding = useMemo(() => !stored ? fallback : stored.productName ? stored : { productName: fallback.productName, workspaceName: stored.workspaceName }, [stored, fallback])
+  const branding = useMemo(() => !stored ? fallback : stored.productName ? stored : { ...stored, productName: fallback.productName }, [stored, fallback])
   useEffect(() => {
     if (!url || !kind) return
     const load = () => { void useBrandingStore.getState().load({ url, kind }) }

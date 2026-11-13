@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 WorkspaceVideoPlayer、GeneratedVideoControls 与主题变量。
+ * [OUTPUT]: 定义按比例受限的视频外框、状态遮罩、操作菜单和全屏布局。
+ * [POS]: 对话与文件播放器共用外观；播放条基础样式归 video-playback.css。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .message-video {
   width: min(100%, 520px, calc(420px * var(--message-video-aspect, 1.7777777778)));
   min-width: 0;

@@ -61,7 +61,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@monkeyai/ui/components/button': { Button: empty },
     '@monkeyai/ui/components/sidebar': { SidebarTrigger: empty, useSidebar: () => ({ open: true, isMobile: false }) },
     '@monkeyai/protocol/models': { isChatModel: () => true },
-    '@/shared/ui/BrandLogo': { BrandLogo: empty },
+    '@/entities/branding/BrandLogo': { BrandLogo: empty },
     '@/features/sessions/store': { useSessions: (select: any) => select(sessions) },
     '@/features/settings/store': { useSettings: (select: any) => select(settings) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },

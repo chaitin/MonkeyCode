@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌。
+ * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌名称与 Logo。
  * [OUTPUT]: 发送时先交接到创建中对话页，再创建会话与提交首条消息；页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎，创建交接保留目标输入标记以显示气泡上方标签。
  * [POS]: 对话与媒体模型共用分类菜单。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * 设计偏好随首条消息提交，启用条件与选择入口一致，不要求预先确定设计类型。
@@ -11,7 +11,7 @@ import { errorMessage } from '@/shared/errors'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
-import { BrandLogo } from '@/shared/ui/BrandLogo'
+import { BrandLogo } from '@/entities/branding/BrandLogo'
 import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
 import { supportsGoalMode } from '@/services/acp'
 import { useSessions } from '@/features/sessions/store'

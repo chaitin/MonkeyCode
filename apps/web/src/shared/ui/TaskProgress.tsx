@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖计划步骤、运行状态、翻译与共享折叠控件。
+ * [OUTPUT]: 提供任务进度标题、完成计数与可折叠步骤列表。
+ * [POS]: 共享计划展示组件；步骤选择交给调用方，不持有任务执行状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

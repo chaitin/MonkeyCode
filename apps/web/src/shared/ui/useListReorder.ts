@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖有序 ID、移动约束、保存回调与 React 拖放事件。
+ * [OUTPUT]: 提供 useListReorder，统一拖放、键盘排序与插入标记属性。
+ * [POS]: 共享列表交互；仅向调用方报告移动意图，不持久化顺序。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 
 interface Options {

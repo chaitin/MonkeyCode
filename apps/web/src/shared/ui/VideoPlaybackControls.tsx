@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 video 元素、裁剪边界、播放状态与 video-playback.css。
+ * [OUTPUT]: 提供 VideoPlaybackControls、播放边界、预览自动播放及控件闲置 hook。
+ * [POS]: 画布与文件共用播放控制；来源读取由调用方负责。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import './video-playback.css'
 

@@ -1,0 +1,38 @@
+# apps/web/src/shared/ui/
+
+> L2 | 父级: [guidelines.md](../guidelines.md)
+
+共享展示与交互不读取业务实体。
+调用方传入数据、图片来源和保存动作。
+
+成员清单：
+
+- `ColorField.tsx`：包装 beUI 调色盘，统一实时预览、提交与浮层挂载。
+- `ExpandableIconButton.tsx`：在悬停或键盘聚焦时展开按钮名称，点击保留原动作。
+- `GeneratedVideoControls.tsx`：为对话和文件视频组合播放条、倍速、画中画与下载菜单。
+- `ListDropIndicator.tsx`：展示列表项之前或之后的排序落点，不移动数据。
+- `PickerSearchInput.tsx`：包装选择菜单的搜索输入框；检索由调用方执行。
+- `QuestionCard.tsx`：展示逐题选项与回答状态；调用方负责保存和重试。
+- `SecretInput.tsx`：为密文输入提供显示和隐藏按钮，不保存凭证。
+- `SelectField.tsx`：统一受控下拉、选项分组、字体预览与浮层挂载。
+- `SkillName.tsx`：区分浏览和输入场景，组合技能显示名与命令名。
+- `TaskProgress.tsx`：展示可折叠计划、当前步骤与完成计数；步骤选择交给调用方。
+- `VideoPlaybackControls.tsx`：提供播放条、裁剪边界、预览自动播放及闲置隐藏；不读取媒体来源。
+- `WorkspaceVideoPlayer.tsx`：连接视频来源与播放生命周期，按比例展示、懒加载、恢复和下载。
+- `ZoomViewer.tsx`：在弹窗内缩放和平移图片或图表，隔离查看器按键。
+- `activity.css`：提供执行节点、九宫格活动标记与扫光文字，遵循减少动效偏好。
+- `color-field.css`：定义调色盘按钮、输入和浮层，适配紧凑画布工具栏。
+- `composer-layout.css`：定义输入卡片、附件、选区、展开浮层与响应式工具栏。
+- `composer.css`：定义共享输入区及能力菜单，导入 composer-layout.css。
+- `expandable-icon-button.css`：定义按钮名称展开过渡与减少动效适配。
+- `list-reorder.css`：绘制拖动项与前后插入指示线。
+- `message-video.css`：定义视频比例外框、状态遮罩、菜单与全屏布局。
+- `picker-search-input.css`：定义选择菜单搜索框外壳与内层输入布局。
+- `pointAnchor.ts`：将视口坐标转换为菜单使用的零尺寸虚拟锚点。
+- `prompt-keys.ts`：统一多行提示框的回车提交与平台换行规则。
+- `task-progress.css`：定义计划标题、完成计数、步骤标记与折叠样式。
+- `useListReorder.ts`：统一原生拖放、键盘排序和落点；持久化交给 onMove。
+- `video-playback.css`：定义画布、对话和文件共用的播放控制条。
+- `zoom-viewer.css`：定义查看器尺寸、工具栏、拖动视口与内容裁切。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
