@@ -5,7 +5,7 @@
  * 默认浅色的项目、时间及归档分组标签沿用 QwenWork 的四成黑，与八成黑的任务标题拉开层级；深色与命名主题不变。
  * 远程连接行尾按名称占位，仅自身悬停、键盘聚焦或菜单展开时原位换成圆形三点按钮，切换不改变行宽。
  * 项目标题的三点按钮使用圆形高亮与阴影轮廓，创建项目菜单向右展开。
- * 整行导航入口统一使用 32px 高的圆角矩形高亮，涵盖新建会话与归档展开；账号行保留独立的外扩圆角高亮。
+ * 整行导航入口统一使用 32px 高的圆角矩形高亮，涵盖新建会话与归档展开；账号行保留独立的外扩圆角高亮。固定侧栏导航与列表分组左侧留白为 13px，右侧仍为 10px，不改变子级缩进。
  * 侧栏菜单的圆角基准固定为浅色模式，不继承主题外壳圆角。
  * [POS]: 工作台侧栏样式；固定侧栏不向间隙投影，悬停展开的浮层单独保留阴影。业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -305,7 +305,7 @@ html.dark:not([data-theme]) {
   mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 16px), transparent);
 }
 .app-sidebar .sidebar-section {
-  padding: 0 10px;
+  padding: 0 10px 0 13px;
 }
 :is(.app-sidebar, [data-mobile='true']) .sidebar-navigation {
   margin-bottom: 12px;
@@ -317,7 +317,7 @@ html.dark:not([data-theme]) {
 .app-sidebar .sidebar-compose {
   font-size: 15px;
 }
-/* 新建会话和工具入口落在同一列：组左右 10px，行内 8px，图标固定 16px，文字从同一起点起。
+/* 新建会话和工具入口落在同一列：组左侧 13px、右侧 10px，行内 8px，图标固定 16px，文字从同一起点起。
    新建会话不再用描边按钮，否则内边距和 1px 边会把图标挤偏。 */
 .app-sidebar .sidebar-navigation [data-sidebar='menu-button'],
 .app-sidebar .sidebar-tools .workbench-tool-button {
