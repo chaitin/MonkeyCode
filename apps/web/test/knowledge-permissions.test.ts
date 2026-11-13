@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实权限规则、账号客户端、文档/授权表单与隔离 DOM。
  * [OUTPUT]: 验证权限与管理隔离、原版本提交、根分组继承、UTF-8 搜索边界及搜索/折叠/冲突保留草稿。
- * [POS]: 知识库协作权限回归；所有账号与 HTTP 写入均由替身承接。
+ * [POS]: 知识库协作权限回归；选择操作限定当前展开的菜单，所有账号与 HTTP 写入均由替身承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test } from 'node:test'
@@ -38,9 +38,9 @@ const kb = { id: 'kb', name: 'KB', enabled: true, ownership_type: 'user', user: 
 const doc = { id: 'doc', kb_id: 'kb', title: 'Original', content: 'Original content', revision: 7, source_type: 'text', status: 'learned', size_bytes: 16 }
 
 async function click(label: string) {
-  // 关闭动画中的旧浮层仍在 DOM；选择最近打开的菜单。
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].reverse().find(node => node.textContent?.trim() === label)
-  if (label.startsWith('settings.knowledgeBases.access.')) assert.ok(option, 'Missing select option: ' + label)
+  // 关闭动画中的旧浮层仍在 DOM；重开顺序不等于节点顺序，只点击展开的菜单。
+  const option = [...document.querySelectorAll<HTMLElement>('[data-slot="select-content"][data-open] [role="option"]')].find(node => node.textContent?.trim() === label)
+  if (label.startsWith('settings.knowledgeBases.access.') || ['inheritedAccess', 'inheritedRootAccess', 'stopSharing'].some(key => label === `settings.knowledgeBases.${key}`)) assert.ok(option, 'Missing select option: ' + label)
   const button = option ?? [...document.querySelectorAll<HTMLElement>('button')].find(node => node.textContent?.trim() === label || node.getAttribute('aria-label') === label)
   assert.ok(button, `missing ${label}`)
   await React.act(async () => { if (option) option.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 })); button.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0, detail: 1 })) })
