@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、普通/设计会话及侧栏，生产主题和隔离预览运行时。
- * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/聚焦/展开/草稿、命令与文件候选浮层定位，以及浮雕主题内部平整和控件状态。冰川蓝创建任务输入框常驻淡实色边，悬浮和输入时加深，不恢复外圈阴影。
+ * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/聚焦/展开/草稿、命令与文件候选浮层定位，以及浮雕主题内部平整和控件状态。冰川蓝首页与普通/设计对话输入卡片共用微白底色、无描边宽投影与圆角，分类按钮使用无描边浅灰底。
  * [POS]: node apps/web/test/composer-surfaces.browser.mjs；不连接账号、模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,42 +48,33 @@ try {
     await settle()
     const name = `${theme}-${scene}-${width}`
     const frameShadow = await shadow(frame)
-    if (theme === 'century-blue' && scene === 'home') {
-      const readEdge = () => frame.evaluate(el => {
-        const probe = document.createElement('span')
-        probe.style.color = 'oklch(0.90 0.004 250)'
-        document.body.append(probe)
-        const rest = getComputedStyle(probe).color
-        probe.style.color = 'oklch(0.86 0.006 250)'
-        const active = getComputedStyle(probe).color
-        probe.remove()
+    if (theme === 'century-blue') {
+      const readCard = () => frame.evaluate(el => {
         const s = getComputedStyle(el)
-        return { width: s.borderTopWidth, style: s.borderTopStyle, shadow: s.boxShadow, color: s.borderTopColor, rest, active }
+        return { width: s.borderTopWidth, shadow: s.boxShadow, radius: s.borderRadius }
       })
       await input.evaluate(el => el.blur())
-      const edge = await readEdge()
-      assert.equal(edge.width, '1px', '创建任务输入框要有一条细边')
-      assert.equal(edge.style, 'solid', '创建任务输入框的边要是实色')
-      assert.equal(edge.shadow, 'none', '创建任务输入框不要再在外面套一圈影')
-      assert.equal(edge.color, edge.rest, '创建任务输入框静止时只要很淡的边')
+      const card = await readCard()
+      const fill = scene === 'home' ? page.locator('.composer-surface') : frame
+      assert.equal(await fill.evaluate(el => {
+        const probe = document.createElement('span')
+        probe.style.backgroundColor = 'oklch(0.992 0.001 250)'
+        document.body.append(probe)
+        const same = getComputedStyle(el).backgroundColor === getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return same
+      }), true, '首页与对话输入区使用同一档微白底色')
+      assert.equal(card.width, '0px', '输入卡片不绘制外框描边')
+      assert.equal(card.radius, '24px', '创建任务输入卡片沿用浅色模式的圆角')
+      assert.notEqual(card.shadow, 'none', '创建任务输入卡片保留柔和阴影')
+      assert.doesNotMatch(card.shadow, /inset|0px 0px 0px 1px/, '柔和阴影不替换成浮雕或外圈描边')
       await frame.hover()
-      const hovered = await readEdge()
-      assert.equal(hovered.color, hovered.active, '鼠标放在创建任务输入框上时边要深一档')
+      assert.deepEqual(await readCard(), card, '悬停不恢复卡片描边')
       await page.mouse.move(2, 2)
-      const rested = await readEdge()
-      assert.equal(rested.color, rested.rest, '鼠标离开后创建任务输入框回到淡边')
       await input.focus()
-      const focused = await readEdge()
-      assert.equal(focused.color, focused.active, '点进创建任务输入框时边要深一档')
+      assert.deepEqual(await readCard(), card, '输入时不恢复卡片描边')
       await input.evaluate(el => el.blur())
-      const blurred = await readEdge()
-      assert.equal(blurred.color, blurred.rest, '点到外面后创建任务输入框回到淡边')
-    } else if (theme === 'century-blue') {
-      assert.notEqual(frameShadow, 'none', '冰川蓝输入框外框要有实线')
-      assert.equal(frameShadow.split(/,(?![^()]*\))/).some(layer => {
-        const lengths = [...layer.matchAll(/-?\d+(?:\.\d+)?px/g)].map(match => Number.parseFloat(match[0]))
-        return lengths.length >= 3 && lengths[2] > 0
-      }), false, '冰川蓝输入框不能用模糊浮雕')
+      assert.deepEqual(await readCard(), card, '失焦后保留相同的柔和卡片')
     } else assert.ok(frameShadow.includes('inset'), '输入框只由整体外框承载浮雕')
     assert.equal(await shadow(page.locator('.composer-surface')), 'none')
     await flat(frame.locator('button'))
@@ -131,16 +122,19 @@ try {
     if (width === 1280) {
       const sidebar = page.locator('.app-sidebar [data-slot="sidebar-inner"]')
       await flat(sidebar.locator('button,a'))
-      const compose = sidebar.locator('.sidebar-compose')
+      const compose = sidebar.getByRole('button', { name: '新建会话', exact: true })
       await page.keyboard.press('Tab'); await compose.focus()
       assert.equal(await compose.evaluate(el => getComputedStyle(el).outlineWidth), '2px')
       await compose.hover(); await page.mouse.down()
       assert.equal(await shadow(compose), 'none')
       await page.mouse.move(width - 2, 2); await page.mouse.up()
-      const local = page.getByRole('button', { name: '切换设备，当前为这台电脑' })
-      await local.click()
+      await sidebar.locator('.sidebar-user-button').click()
+      const devices = page.getByRole('menuitem', { name: '设备', exact: true })
+      await devices.focus()
+      await page.keyboard.press('ArrowRight')
       await page.getByRole('menuitemradio', { name: /Windows 工作站/ }).waitFor()
-      assert.equal(await shadow(local), 'none')
+      assert.equal(await shadow(devices), 'none')
+      await page.keyboard.press('Escape')
       await page.keyboard.press('Escape')
       const row = sidebar.locator('.sidebar-session > [data-sidebar="menu-button"]').nth(1)
       await row.click({ modifiers: ['Shift'] })
@@ -154,8 +148,26 @@ try {
     await frame.locator('.composer-expand').click()
     if (scene === 'home') {
       const poster = page.locator('.design-category-row').getByRole('button', { name: '海报设计', exact: true })
+      const categoryStyle = () => poster.evaluate(el => {
+        const s = getComputedStyle(el)
+        return { background: s.backgroundColor, border: s.borderTopColor, shadow: s.boxShadow }
+      })
+      await page.mouse.move(2, 2)
+      await poster.evaluate(el => el.blur())
+      await settle()
+      const resting = await categoryStyle()
+      if (theme === 'century-blue') {
+        assert.equal(resting.border, 'rgba(0, 0, 0, 0)', '分类按钮不画描边')
+        assert.notEqual(resting.background, 'rgba(0, 0, 0, 0)', '分类按钮常驻浅灰底')
+      }
       await poster.click()
       assert.equal(await poster.getAttribute('aria-pressed'), 'true')
+      await settle()
+      if (theme === 'century-blue') {
+        const selected = await categoryStyle()
+        assert.equal(selected.border, resting.border, '选中后仍不画描边')
+        assert.notEqual(selected.background, resting.background, '选中状态使用底色区分')
+      }
       await flat(page.locator('.design-category-row button'))
       await poster.click()
       assert.equal(await poster.getAttribute('aria-pressed'), 'false')

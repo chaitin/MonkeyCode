@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、生产样式与隔离的 reply-fold 预览。
- * [OUTPUT]: 验证结束后默认折叠、重复展开与收起的逐帧高度动画、内部开合选择保留、搜索揭示与无最终答复的回退，保存实际效果截图。
+ * [OUTPUT]: 验证结束后仅保留一个执行过程入口且展开直接显示步骤、重复展开与收起的逐帧高度动画、内部开合选择保留、搜索揭示与无最终答复的回退，保存实际效果截图。
  * [POS]: node apps/web/test/completed-reply-fold.browser.mjs；不连接真实账号或模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -80,15 +80,19 @@ try {
       await intro.waitFor({ state: 'hidden' })
       // 保留挂载的内容也必须在第二次展开时重新播放高度过渡。
       verifyMotion(await sampleToggle(), true)
-      const nestedToggle = history.locator(':scope > [data-slot="collapsible-content"] .execution-trace > .execution-summary').first()
-      await nestedToggle.click()
+      assert.equal(await row.locator('.execution-summary-label').filter({ hasText: /^执行过程$/ }).count(), 1, '只保留外层执行过程入口')
+      const tool = history.locator('.execution-tool').first()
+      await tool.waitFor({ state: 'visible' })
+      const toolToggle = tool.locator('[data-slot="collapsible-trigger"]').first()
+      assert.equal(await toolToggle.getAttribute('aria-expanded'), 'false', '工具详情仍默认收起')
+      await toolToggle.click()
       await history.locator('.execution-thought-trigger').first().click()
       const thought = history.getByText('保留最终答复，把检查和操作过程放进可展开的入口。', { exact: true })
       await thought.waitFor({ state: 'visible' })
       await history.evaluate(root => Promise.all(root.getAnimations({ subtree: true }).map(animation => animation.finished)))
       verifyMotion(await sampleToggle(), false)
       verifyMotion(await sampleToggle(), true)
-      assert.equal(await nestedToggle.getAttribute('aria-expanded'), 'true', '外层重复开合保留内层选择')
+      assert.equal(await toolToggle.getAttribute('aria-expanded'), 'true', '外层重复开合保留工具详情选择')
       assert.equal(await thought.isVisible(), true, '外层重复开合也保留思考正文的展开状态')
       verifyMotion(await sampleToggle(), false)
       const patch = changes => page.evaluate(async changes => {

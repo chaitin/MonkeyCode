@@ -181,6 +181,18 @@ pre,
   }
 }
 
+/* 强调色在白底上几乎看不见。选项用前景混色，悬停和当前项都有一块能看出来的底。 */
+[data-slot='select-item']:is(:hover, [data-highlighted], :focus-visible) {
+  background: color-mix(in oklab, var(--foreground) 9%, var(--popover));
+  color: var(--foreground);
+}
+[data-slot='select-item'][data-selected] {
+  background: color-mix(in oklab, var(--foreground) 6%, var(--popover));
+}
+[data-slot='select-item'][data-selected]:is(:hover, [data-highlighted]) {
+  background: color-mix(in oklab, var(--foreground) 12%, var(--popover));
+}
+
 @media (prefers-reduced-motion: reduce) {
   :is([data-slot='button'], [data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'], [data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='context-menu-content'], [data-slot='popover-content'], [data-slot='select-content'], [data-slot='tooltip-content']),
   :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) > :not(style),

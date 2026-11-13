@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浅色和深色的自定义用户气泡保留所选原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝设置里未勾选的勾选框和单选框改用实色中性细线并去掉浅阴影，勾选后仍填主题色。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；共享悬停浅底排除调宽手柄及共用导航行，选中规则仍写在它后面；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
- * [POS]: 主题色与冰川蓝画布外框细边的回归测试；改色值或增删颜色后都要跑。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浅色和深色的自定义用户气泡保留所选原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝设置里未勾选的勾选框和单选框改用实色中性细线并去掉浅阴影，勾选后仍填主题色。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片复用浅色模式的无描边宽投影与 24px 圆角，分类入口改用无描边中性浅灰底，悬停与选中通过底色加深区分，选择器直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；共享悬停浅底排除调宽手柄及共用导航行，选中规则仍写在它后面；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
+ * [POS]: 主题色与浅色、冰川蓝工具面板无外框描边的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -15,12 +15,12 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import { customAccentVars, userBubbleVars } from '../src/shared/theme/custom-accent.ts'
 
 const styles = (name: string) => readFileSync(new URL(`../../../packages/ui/src/styles/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-test('light canvas keeps a rounded white panel on the actual workbench surface', () => {
+test('light and glacier blue tools keep rounded panels without outer borders', () => {
   const css = readFileSync(new URL('../src/features/workspace/workbench.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const boundary = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors]) =>
     selectors!.trim() === 'html:root:not(.dark) .workbench-pane:not([hidden])')
   assert.ok(boundary)
-  assert.match(boundary[2]!, /border:\s*1px solid rgb\(0 0 0 \/ 0.12\);/)
+  assert.match(boundary[2]!, /border:\s*0;/)
   assert.match(boundary[2]!, /border-radius:\s*22px;/)
   assert.match(boundary[2]!, /overflow:\s*hidden;/)
   assert.match(boundary[2]!, /background:\s*#fff;/)
@@ -290,32 +290,37 @@ test('glacier blue replaces blurry emboss with an opaque hairline', () => {
   assert.ok(bubbleShadow, 'glacier blue user bubble needs a little shadow')
   assert.doesNotMatch(bubbleShadow, /0px 0px 0px 1px/, 'bubble shadow must not become a stroke')
   assert.ok(blurRadius(bubbleShadow).some(radius => radius > 0 && radius <= 12), `bubble shadow is not a little drop: ${bubbleShadow}`)
-  const home = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && /box-shadow:\s*none/.test(body!))
-  assert.ok(home, 'glacier blue create-task frame must own its border')
-  assert.match(home[2]!, /border:\s*1px solid oklch\(0\.90 0\.004 250\);/)
-  assert.doesNotMatch(home[2]!, /border:\s*0;/)
-  const homeHover = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && selectors!.includes(':hover') && /border-color:\s*oklch\(0\.86 0\.006 250\)/.test(body!))
-  assert.ok(homeHover, 'glacier blue create-task frame deepens its hairline on hover and while typing')
-  assert.match(homeHover[1]!, /:focus-within/)
-  assert.doesNotMatch(homeHover[1]!, /:root\[[^\]]+\] html\b/, 'root is the html element; a descendant html never matches and the hairline stays missing')
-  assert.ok(css.indexOf(home[0]!) < css.indexOf(homeHover[0]!), 'the deeper hairline must come after the resting border')
-  assert.ok(oklch('oklch(0.86 0.006 250)')[0] > oklch(blue['--emboss-edge']!)[0], 'create-task hairline must stay lighter than the control edge')
+  const home = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && /border:\s*0;/.test(body!))
+  assert.ok(home, 'glacier blue create-task frame must not have an outer border')
+  assert.match(home[2]!, /border-radius:\s*24px;/)
+  const shared = readFileSync(new URL('../src/shared/ui/composer-layout.css', import.meta.url), 'utf8')
+  const shadow = /box-shadow:\s*([^;]+);/.exec(home[2]!)?.[1]
+  assert.ok(shadow)
+  assert.ok(shared.includes(`box-shadow: ${shadow};`), 'glacier blue reuses the light card shadow')
+  assert.match(home[1]!, /:focus-within/)
+  assert.doesNotMatch(css, /\.new-session-entry[^{}]*\.composer-frame:is\(:hover, :focus-within\)[^{]*\{[^}]*border-color:/, 'hovering and typing must not restore the old outline')
   assert.match(home[2]!, /overflow:\s*hidden;/)
   assert.match(home[2]!, /background:\s*oklch\(0\.962 0\.006 250\);/)
   assert.doesNotMatch(css, /\.chat-page\.new-session-page\s*\{[^}]*--emboss-surface/, 'the create page must not be painted with the sidebar gray')
-  assert.ok(css.indexOf("box-shadow: var(--emboss-raise);") < css.indexOf(home[0]!), 'the owned border must come after the shared outside ring')
+  assert.ok(css.indexOf("box-shadow: var(--emboss-raise);") < css.indexOf(home[0]!), 'the soft card shadow must come after the shared outside ring')
   const foot = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.trim().startsWith(":root[data-theme='century-blue']") && selectors!.includes('.new-session-entry .composer-footnote') && /border-radius:\s*0;/.test(body!))
   assert.ok(foot, 'glacier blue project bar must not round its own bottom corners')
   assert.doesNotMatch(home[1]!, /:root\[[^\]]+\] html\b/, 'root is the html element; a descendant html never matches and the paper color shows in the corners')
   assert.doesNotMatch(foot[1]!, /:root\[[^\]]+\] html\b/, 'root is the html element; a descendant html never matches and the paper color shows in the corners')
-  const surface = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-surface') && /background:\s*oklch\(0\.995/.test(body!))
-  assert.ok(surface, 'glacier blue create-task input must be the lighter white')
+  const surface = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-surface') && /background:\s*oklch/.test(body!))
+  assert.ok(surface, 'glacier blue create-task input stays slightly lighter than the page without using pure white')
+  const fill = /background:\s*(oklch\([^;]+\));/.exec(surface[2]!)?.[1]
+  assert.ok(fill)
+  const [inputL] = oklch(fill)
+  assert.ok(inputL > paperL && inputL < 1, 'input fill must sit between the page and pure white')
   assert.match(surface[2]!, /border-radius:\s*0;/)
   assert.doesNotMatch(surface[1]!, /:root\[[^\]]+\] html\b/)
-  const category = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.design-category-row button') && !selectors!.includes('aria-pressed') && /border:\s*1px solid oklch\(0\.93/.test(body!))
-  const selected = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes('.design-category-row button[aria-pressed=\'true\']') && /border-color:\s*oklch\(0\.68/.test(body!))
-  assert.ok(category, 'resting category pills need a lighter border')
-  assert.ok(selected, 'selected category pills need the darker edge')
+  const category = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.design-category-row button') && /background:\s*oklch\(0\.97 0 0\);/.test(body!))
+  const selected = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.design-category-row button[aria-pressed=\'true\']') && /background:\s*color-mix\(in oklab, var\(--foreground\) 8%, oklch\(0\.97 0 0\)\)/.test(body!))
+  assert.ok(category, 'resting category buttons use the light theme neutral fill')
+  assert.match(category[2]!, /border:\s*1px solid transparent;/)
+  assert.ok(selected, 'selected category buttons deepen their fill instead of adding a border')
+  assert.doesNotMatch(selected[2]!, /border-color:/)
   assert.doesNotMatch(category[1]!, /:root\[[^\]]+\] html\b/, 'root is the html element; a descendant html never matches and the input border stays')
   assert.doesNotMatch(selected[1]!, /:root\[[^\]]+\] html\b/)
 })
@@ -707,17 +712,13 @@ test('embossed account cards use the available height without disabling overflow
   assert.match(dropdown, /overflow-y-auto/, 'the shared menu keeps scrolling when the viewport is too short')
 })
 
-test('glacier blue account card does not inherit the compact list skin', () => {
+test('sidebar menus keep shared geometry and only inherit the theme colors', () => {
   const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8')
-  const card = ":root[data-theme='century-blue'] .sidebar-account-card[data-slot='dropdown-menu-content']{"
-  const compact = 'padding: 3px;'
-  assert.ok(css.includes(card), 'account card must keep its own padding')
-  const cardBody = css.slice(css.indexOf(card), css.indexOf('}', css.indexOf(card)))
-  assert.ok(cardBody.includes('padding: 8px;'))
-  assert.ok(cardBody.includes('border-radius: 12px;'))
-  assert.ok(cardBody.includes('background: var(--emboss-paper);'))
-  assert.ok(cardBody.includes('border-color: var(--emboss-menu-border);'))
-  assert.ok(css.indexOf(compact) < css.indexOf(card), 'card padding must come after the compact list skin')
+  const popup = ":root:is([data-theme='century-blue'], [data-theme='textured-gray']) .sidebar-popup {"
+  const popupBody = css.slice(css.indexOf(popup), css.indexOf('}', css.indexOf(popup)))
+  assert.ok(css.includes(popup), 'both named themes share the sidebar menu skin')
+  assert.ok(popupBody.includes('outline: 1px solid var(--emboss-menu-border);'), 'the menu edge must not consume layout space')
+  assert.doesNotMatch(popupBody, /(?:padding|border-radius|min-height):/, 'theme colors must not override shared geometry')
   const action = ":root[data-theme='century-blue'] .sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action:not(.is-solid){"
   const actionBody = css.slice(css.indexOf(action), css.indexOf('}', css.indexOf(action)))
   assert.ok(actionBody.includes('border-color: var(--emboss-menu-border);'))

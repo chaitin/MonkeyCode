@@ -1,23 +1,23 @@
 /**
- * [INPUT]: 依赖宿主工作台目标、账号设备目录、共享子菜单与系统图标，以及应用设置入口。
- * [OUTPUT]: 在账号菜单内提供设备子菜单；每次展开刷新可切换设备，勾选当前设备，保留本机与设备管理入口；其他设备在独立窗口打开。
- * [POS]: SidebarUserMenu 的设备选择入口；不再占用标题栏，目录失败可原位重试，卸载后丢弃未完成响应。
+ * [INPUT]: 依赖宿主工作台目标、账号设备目录、共享菜单与系统图标、可选行尾触发器，以及应用设置入口。
+ * [OUTPUT]: 为账号子菜单与远程连接行尾共用设备列表；每次展开刷新可切换设备，勾选当前设备，保留本机与设备管理入口；其他设备在独立窗口打开。
+ * [POS]: 侧栏的设备选择入口；不占用标题栏，目录失败可原位重试，卸载后丢弃未完成响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DeviceDirectory } from '@monkeyai/protocol'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ComputerIcon, Settings02Icon } from '@hugeicons/core-free-icons'
 import { host, windowTarget } from '@/services/host'
-import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { notifyError } from '@/shared/notify-error'
 import { errorMessage } from '@/shared/errors'
 import { DevicePlatformIcon } from '@/shared/DevicePlatformIcon'
 
-export function DeviceSwitcher() {
+export function DeviceSwitcher({ trigger }: { trigger?: ReactElement } = {}) {
   const { t } = useTranslation()
   const { show: showSettings } = useSettingsDialog()
   const target = windowTarget?.()
@@ -54,12 +54,8 @@ export function DeviceSwitcher() {
     } catch (error) { notifyError(error) }
     finally { setBusy(false) }
   }
-  return <DropdownMenuSub open={menuOpen} onOpenChange={value => { setMenuOpen(value); if (value) void refresh() }}>
-    <DropdownMenuSubTrigger disabled={busy}>
-      {busy ? <Spinner className="size-4" /> : <HugeiconsIcon icon={ComputerIcon} size={16} strokeWidth={1.6} />}
-      {t('settings.sections.devices')}
-    </DropdownMenuSubTrigger>
-    <DropdownMenuSubContent className="sidebar-popup sidebar-device-menu w-64">
+  const onOpenChange = (value: boolean) => { setMenuOpen(value); if (value) void refresh() }
+  const items = <>
       <DropdownMenuRadioGroup value={selected} onValueChange={value => { void open(String(value)) }}>
         <DropdownMenuRadioItem value="local" disabled={busy} closeOnClick={remote}>
           <DevicePlatformIcon platform={localPlatform} size={16} />
@@ -81,6 +77,15 @@ export function DeviceSwitcher() {
       </>}
       <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => showSettings('devices')}><HugeiconsIcon icon={Settings02Icon} size={16} />{t('settings.devices.manage')}</DropdownMenuItem>
-    </DropdownMenuSubContent>
+  </>
+  return trigger ? <DropdownMenu open={menuOpen} onOpenChange={onOpenChange}>
+    <DropdownMenuTrigger render={trigger} disabled={busy} />
+    <DropdownMenuContent side="right" align="start" className="sidebar-popup sidebar-device-menu w-64">{items}</DropdownMenuContent>
+  </DropdownMenu> : <DropdownMenuSub open={menuOpen} onOpenChange={onOpenChange}>
+    <DropdownMenuSubTrigger disabled={busy}>
+      {busy ? <Spinner className="size-4" /> : <HugeiconsIcon icon={ComputerIcon} size={16} strokeWidth={1.6} />}
+      {t('settings.sections.devices')}
+    </DropdownMenuSubTrigger>
+    <DropdownMenuSubContent className="sidebar-popup sidebar-device-menu w-64">{items}</DropdownMenuSubContent>
   </DropdownMenuSub>
 }
