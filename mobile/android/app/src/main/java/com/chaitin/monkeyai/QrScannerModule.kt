@@ -2,10 +2,16 @@ package com.chaitin.monkeyai
 
 import android.Manifest
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.util.Base64
 import android.content.pm.PackageManager
 import android.util.Size
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -32,14 +38,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 用 CameraX + ML Kit 的**内置模型**（com.google.mlkit:barcode-scanning），
  * 不走 play-services 版本：国内机型大多没有 GMS，那版会直接扫不出东西。
  *
- * 只暴露 scan()：拉起一个全屏 dialog 显示预览，识别到第一个二维码就关掉并回传原文。
+ * 只暴露 scan()：在当前 Activity 上盖一层全屏预览，识别到第一个二维码就移除并回传原文。
  * 界面由原生画，JS 只拿到字符串 —— 这样三端共用同一套配对流程。
  */
 class QrScannerModule(private val context: ReactApplicationContext) :
     ReactContextBaseJavaModule(context), LifecycleEventListener {
 
   private val scanning = AtomicBoolean(false)
-  private var dialog: android.app.Dialog? = null
+  private var overlay: FrameLayout? = null
+  private var provider: ProcessCameraProvider? = null
+  private var backCallback: OnBackPressedCallback? = null
   // 按需创建、进程内复用：模块生命周期内可能多次扫码，
   // 在 onHostDestroy 里 shutdown 会让第二次扫码直接抛异常。
   private val executor by lazy { Executors.newSingleThreadExecutor() }
@@ -102,18 +110,65 @@ class QrScannerModule(private val context: ReactApplicationContext) :
   }
 
   private fun showScanner(activity: ComponentActivity, promise: Promise) {
-    val previewView = PreviewView(activity)
-    val dialog = android.app.Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-    dialog.setContentView(previewView)
-    dialog.setCancelable(true)
-    dialog.setOnCancelListener { finish(promise, null) }
-    this.dialog = dialog
-    dialog.show()
+    val previewView = PreviewView(activity).apply {
+      implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+    }
+    /*
+      不用 Dialog：Android 10 上 Dialog 的窗口和相机 Surface 退场时，
+      会把宿主 Activity 的 Surface 一起 abandon，扫码回来只剩黑屏。
+      改成当前 Activity 内容区上的覆盖层，结束时只 remove 这个 View，
+      主页面 Surface 从头到尾不参与销毁。
+    */
+    val root = FrameLayout(activity).apply {
+      setBackgroundColor(Color.BLACK)
+      isClickable = true
+    }
+    root.addView(
+        previewView,
+        FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+        ),
+    )
+    val close = TextView(activity).apply {
+      text = "取消"
+      setTextColor(Color.WHITE)
+      textSize = 18f
+      setPadding(48, 48, 48, 48)
+      setOnClickListener { finish(promise, null) }
+    }
+    root.addView(
+        close,
+        FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START,
+        ),
+    )
+    val content = activity.findViewById<ViewGroup>(android.R.id.content)
+    content.addView(
+        root,
+        ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        ),
+    )
+    overlay = root
+    val back = object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        finish(promise, null)
+      }
+    }
+    activity.onBackPressedDispatcher.addCallback(activity, back)
+    backCallback = back
 
     val providerFuture = ProcessCameraProvider.getInstance(activity)
     providerFuture.addListener({
+      // 用户在相机就绪前就取消了：不要再绑定预览。
+      if (overlay !== root) return@addListener
       try {
-        val provider = providerFuture.get()
+        val cameraProvider = providerFuture.get()
+        provider = cameraProvider
         val preview = Preview.Builder().build().also {
           it.setSurfaceProvider(previewView.surfaceProvider)
         }
@@ -130,8 +185,8 @@ class QrScannerModule(private val context: ReactApplicationContext) :
             }
           }
         }
-        provider.unbindAll()
-        provider.bindToLifecycle(
+        cameraProvider.unbindAll()
+        cameraProvider.bindToLifecycle(
             activity,
             CameraSelector.DEFAULT_BACK_CAMERA,
             preview,
@@ -167,12 +222,16 @@ class QrScannerModule(private val context: ReactApplicationContext) :
         }
   }
 
-  /** 收尾只做一次：先关 dialog，再回传。value 与 error 互斥。 */
+  /** 收尾只做一次：移除覆盖层、解绑相机，再回传。value 与 error 互斥。 */
   private fun finish(promise: Promise, value: String?, error: String? = null) {
-    val current = dialog
-    dialog = null
-    if (current != null && current.isShowing) current.dismiss()
+    val current = overlay ?: return
+    overlay = null
+    backCallback?.remove()
+    backCallback = null
     scanning.set(false)
+    provider?.unbindAll()
+    provider = null
+    (current.parent as? ViewGroup)?.removeView(current)
     UiThreadUtil.runOnUiThread {
       when {
         error != null -> promise.reject(error, "扫码失败")
@@ -186,7 +245,11 @@ class QrScannerModule(private val context: ReactApplicationContext) :
   override fun onHostPause() = Unit
 
   override fun onHostDestroy() {
-    dialog?.dismiss()
-    dialog = null
+    overlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    overlay = null
+    backCallback?.remove()
+    backCallback = null
+    provider?.unbindAll()
+    provider = null
   }
 }
