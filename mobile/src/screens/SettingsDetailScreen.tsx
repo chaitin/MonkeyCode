@@ -36,12 +36,14 @@ import {
 import { useDevices } from '../store/devices';
 import { useSettingsConfig, useSettingsQuery } from '../store/settings';
 import { SettingsPage } from '../ui/settings/SettingsPage';
-import { SettingsSection } from '../ui/settings/SettingsSection';
+import {
+  SettingsSection,
+  SettingsSectionHeading,
+} from '../ui/settings/SettingsSection';
 import { SettingsRow } from '../ui/settings/SettingsRow';
 import {
   SettingsButton,
   SettingsControlField,
-  SettingsField,
   SettingsInput,
 } from '../ui/settings/controls';
 import { useStyles } from '../ui/ThemeProvider';
@@ -72,7 +74,8 @@ const titles: Record<SettingsDetailPage, string> = {
   notifications: '任务通知',
   cache: '本机缓存',
   connection: '连接状态',
-  feedback: '问题反馈',
+  // main 已移除独立的「检查更新」页，只保留标题改动
+  feedback: '反馈问题',
   experts: '专家',
   skills: '技能',
   rules: '规则',
@@ -441,17 +444,23 @@ function FeedbackForm() {
   return (
     <>
       <View style={styles.feedbackField}>
-        <SettingsField label="问题描述">
-          <SettingsInput
-            multiline
-            placeholder="发生了什么？希望它怎样？"
-            value={content}
-            onChangeText={setContent}
-            editable={!sending}
-            maxLength={10000}
-            style={styles.editor}
-          />
-        </SettingsField>
+        {/*
+          小标题必须和「APP 运行数据」「崩溃日志」同源，
+          这里用 SettingsSectionHeading 而不是 SettingsField 的 label：
+          后者是表单标签，颜色与边距都不同。
+          输入框自己带 accessibilityLabel，标签与控件的关联不丢。
+        */}
+        <SettingsSectionHeading label="问题描述" />
+        <SettingsInput
+          accessibilityLabel="问题描述"
+          multiline
+          placeholder="发生了什么？希望它怎样？"
+          value={content}
+          onChangeText={setContent}
+          editable={!sending}
+          maxLength={10000}
+          style={styles.editor}
+        />
       </View>
       {error ? (
         <Text accessibilityRole="alert" style={styles.note}>
