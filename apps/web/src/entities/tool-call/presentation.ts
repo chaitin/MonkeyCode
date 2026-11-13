@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
  * [OUTPUT]: 提供真实工具身份、实际执行脚本文件名、单行参数摘要、路径展示（文件操作摘要仅留文件名）、按动作归类且保留真实对象的批次摘要、安全导航目标、工作流真实名称和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
- * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
+ * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据；外部文件仅提供待验证原路径，不直接成为导航目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ToolCallView } from './types'
@@ -279,7 +279,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
   }
   const filenameOnly = base === 'read' || base === 'write' || base === 'edit' || base === 'editNotebook'
   const fullSummary = patchPaths.length ? patchPaths.join(', ') : filenameOnly && target?.kind === 'file' ? target.path : path ? displayPath(summary, cwd) : summary
-  return { ...(scriptName ? { scriptName } : {}), action, summary: patchPaths.length ? summary : filenameOnly ? fullSummary.split(/[\\/]/).filter(Boolean).at(-1) ?? fullSummary : fullSummary, fullSummary, code, isPath: path, ...(target ? { target } : {}) }
+  return { ...(filenameOnly && rawSummary && cwd ? { filePath: rawSummary } : {}), ...(scriptName ? { scriptName } : {}), action, summary: patchPaths.length ? summary : filenameOnly ? fullSummary.split(/[\\/]/).filter(Boolean).at(-1) ?? fullSummary : fullSummary, fullSummary, code, isPath: path, ...(target ? { target } : {}) }
 }
 
 /** 批次标题只汇总真实子操作；未知工具沿用工具名，不把任意参数或父程序当作对象。 */

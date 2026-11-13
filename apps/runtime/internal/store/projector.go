@@ -1,4 +1,4 @@
-// [INPUT]: 依赖原始引擎事件及历史格式标记、会话存储类型、活动时间规则及任务和文件变更投影。
+// [INPUT]: 依赖原始引擎事件及历史格式标记、会话存储类型、活动时间规则、发送附件和文件变更投影。
 // [OUTPUT]: 为同包提供消息、完整工具记录和会话状态的投影转换；历史重放同样保留代码模式的父调用 id；任务停止回执只更新任务状态，不产生思考消息。 Goal 创建投影真实目标输入，自动续跑指令不投影为用户消息。
 // [POS]: store 的事件投影层；实时记录与磁盘恢复共用，不依赖 ACP 通知；旧原生输入直接确认新轮次，当前格式仍按请求回执判重。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -521,8 +521,13 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 			p.info.TitleSource = "agent"
 		}
 	case "send_user_message":
-		if truthy(data["message"]) {
-			appendText(p.ensurePending(event, params), "text", stringify(data["message"]))
+		for _, part := range SentMessageParts(data) {
+			turn := p.ensurePending(event, params)
+			if part.Type == "text" {
+				appendText(turn, "text", *part.Text)
+			} else {
+				turn.last().Parts = append(turn.last().Parts, part)
+			}
 		}
 	case "task_notification":
 		applyTaskNotification(p.info, data, parseMillis(event.At))

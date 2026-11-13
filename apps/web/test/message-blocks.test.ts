@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 消息分片、工具与执行过程分组。
+ * [OUTPUT]: 验证正文、文件及过程块的类型投影与原有事件顺序。
+ * [POS]: 助手消息的纯分组回归；文件入口交互由 file-entry.test.ts 覆盖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { MessagePart } from '@monkeyai/protocol'
@@ -25,7 +31,7 @@ test('adjacent thoughts and tools form one process block while prose keeps its c
     ],
   )
   assert.deepEqual(
-    blocks.flatMap((block): unknown[] => (block.type === 'process' ? block.steps.map((step) => step.part) : block.type === 'compaction' || block.type === 'error' ? [block.part] : [{ type: 'text', text: block.text }])),
+    blocks.flatMap((block): unknown[] => (block.type === 'process' ? block.steps.map((step) => step.part) : block.type === 'compaction' || block.type === 'error' || block.type === 'file' ? [block.part] : [{ type: 'text', text: block.text }])),
     parts,
   )
   assert.deepEqual(parts, before)
