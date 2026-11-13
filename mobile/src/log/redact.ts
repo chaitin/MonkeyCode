@@ -14,6 +14,26 @@ const FORBIDDEN_KEY =
 /** 单个字符串的上限。日志是排障线索，不是正文备份。 */
 export const MAX_TEXT = 200;
 
+/**
+ * 少数「诊断价值高于体积」的字段可以更长。
+ *
+ * 异常消息与调用栈往往是非预期报错的唯一线索，压到 200 字符会把
+ * 关键部分截掉（例如 Invalid params 后面紧跟的真正原因）。
+ */
+const MAX_LONG_TEXT = 600;
+const LONG_TEXT_KEYS = new Set([
+  'msg',
+  'frames',
+  'detail',
+  'hint',
+  'cause_msg',
+  'cause2_msg',
+]);
+
+function limitFor(key: string): number {
+  return LONG_TEXT_KEYS.has(key) ? MAX_LONG_TEXT : MAX_TEXT;
+}
+
 /** 归一对象的最大深度与数组长度。 */
 const MAX_DEPTH = 3;
 const MAX_ARRAY = 10;
@@ -27,13 +47,26 @@ function isScalar(value: unknown): value is LogScalar {
   );
 }
 
-/** 去掉路径与用户目录，只保留能定位到「哪个包/哪个文件」的形状。 */
-function scrubText(value: string): string {
+/**
+ * 去掉路径与用户目录，只保留能定位到「哪个包/哪个文件」的形状。
+ *
+ * 覆盖三端容器前缀：iOS 的 /Users 与 /var/mobile/Containers、
+ * Android 的 /data/data、/data/user、/storage/emulated、鸿蒙的 /data/storage。
+ * 查询串一律抹掉——报错里带的 URL 常含一次性参数。
+ */
+function scrubText(value: string, max = MAX_TEXT): string {
   return value
+    .replace(/\?[^\s"'<>]*/g, '?<query>')
     .replace(/\/Users\/[^/\s]+\//g, '/Users/<user>/')
+    .replace(
+      /\/var\/mobile\/Containers\/[^/\s]+\/[^/\s]+\/[^/\s]+/g,
+      '/var/mobile/Containers/<kind>/<app>',
+    )
+    .replace(/\/data\/storage\/el[0-9]+\/[^/\s]+/g, '/data/storage/el<n>/<pkg>')
+    .replace(/\/storage\/emulated\/\d+\/[^/\s]+/g, '/storage/emulated/<id>/<pkg>')
     .replace(/\/data\/user\/\d+\/[^/\s]+/g, '/data/user/<id>/<pkg>')
     .replace(/\/data\/data\/[^/\s]+/g, '/data/data/<pkg>')
-    .slice(0, MAX_TEXT);
+    .slice(0, max);
 }
 
 /**
@@ -52,7 +85,7 @@ export function sanitize(fields: LogFields | undefined, depth = 0): Record<strin
     if (isScalar(value)) {
       if (typeof value === 'string') {
         if (!value) continue;
-        out[key] = scrubText(value);
+        out[key] = scrubText(value, limitFor(key));
       } else if (typeof value === 'number') {
         if (Number.isFinite(value)) out[key] = value;
       } else {
@@ -113,35 +146,105 @@ export function pathTemplate(value: string | undefined | null): string | undefin
   );
 }
 
-/** 把错误归一成 code / status / name / 首帧；不保留 message 原文。 */
+/** 堆栈最多记几帧。够看清「从哪调到哪」，又不至于把整个 bundle 写进去。 */
+const MAX_FRAMES = 8;
+/** cause 链最多展开几层（error.cause.cause…）。 */
+const MAX_CAUSE = 2;
+
+function frameList(stack: string): string[] {
+  return stack
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => /^at\s/.test(line))
+    .slice(0, MAX_FRAMES);
+}
+
+/**
+ * 把错误归一成可排障的字段。
+ *
+ * 以前只留 code/status/name/首帧，遇到非预期报错时几乎无法定位：
+ * 「Invalid params」这类消息的真正原因在 message 或 data 里，首帧也常常是
+ * 框架内部（或鸿蒙的 `at construct (native)`）。现在补上：
+ *
+ * - `msg`：error.message 原文（去路径、去查询串、截 600 字符）
+ * - `frames`：最多 8 帧调用栈，用 ` | ` 连接（单行，便于 grep）
+ * - `at`：首帧，保留原字段名，兼容旧的日志查询
+ * - `cause_*` / `cause2_*`：错误链，向上最多两层
+ * - `data`：JSON-RPC 的 error.data 全量（键名敏感的直接丢）
+ * - `reason`：从 data.reason 提出来的枚举值，便于聚合
+ */
 export function errorFields(error: unknown): Record<string, LogScalar> {
   const out: Record<string, LogScalar> = {};
   if (error === null || error === undefined) return out;
   if (typeof error !== 'object') {
     out.error_kind = typeof error;
+    if (typeof error === 'string' && error) out.msg = scrubText(error, MAX_LONG_TEXT);
     return out;
   }
+
   const value = error as {
     name?: unknown;
+    message?: unknown;
     code?: unknown;
     status?: unknown;
     stack?: unknown;
     data?: unknown;
+    cause?: unknown;
   };
+
   if (typeof value.name === 'string' && value.name) out.name = scrubText(value.name);
+  if (typeof value.message === 'string' && value.message) {
+    out.msg = scrubText(value.message, MAX_LONG_TEXT);
+  }
   if (typeof value.code === 'string' && value.code) out.code = scrubText(value.code);
   else if (typeof value.code === 'number' && Number.isFinite(value.code)) out.code = value.code;
   if (typeof value.status === 'number' && Number.isFinite(value.status)) out.status = value.status;
+
   if (typeof value.stack === 'string') {
-    const frame = value.stack.split('\n').find(line => /^\s+at\s/.test(line));
-    if (frame) out.at = scrubText(frame.trim());
+    const frames = frameList(value.stack);
+    if (frames.length) {
+      out.at = scrubText(frames[0]);
+      // 只有一帧时 frames 与 at 重复，不写
+      if (frames.length > 1) {
+        out.frames = scrubText(frames.join(' | '), MAX_LONG_TEXT);
+      }
+    }
   }
-  // JSON-RPC 的 data 只保留枚举型 reason，其余一律不落盘
+
+  // error.data：JSON-RPC 的附加信息（reason、details 等），归一后整体保留
   const data = value.data;
-  if (data && typeof data === 'object') {
-    const reason = (data as { reason?: unknown }).reason;
-    if (typeof reason === 'string' && reason) out.reason = scrubText(reason);
+  if (data !== undefined && data !== null) {
+    if (typeof data === 'object') {
+      const nested = sanitize(data as LogFields);
+      if (Object.keys(nested).length) {
+        out.data = JSON.stringify(nested).slice(0, MAX_LONG_TEXT);
+      }
+      const reason = (data as { reason?: unknown }).reason;
+      if (typeof reason === 'string' && reason) out.reason = scrubText(reason);
+    } else if (typeof data === 'string' && data) {
+      out.data = scrubText(data, MAX_LONG_TEXT);
+    }
   }
+
+  // 错误链：上层包了下层时，真正的原因通常在 cause 里
+  let cause: unknown = value.cause;
+  for (let depth = 1; depth <= MAX_CAUSE && cause !== undefined && cause !== null; depth += 1) {
+    const prefix = depth === 1 ? 'cause_' : `cause${depth}_`;
+    if (typeof cause !== 'object') {
+      if (typeof cause === 'string' && cause) {
+        out[`${prefix}msg`] = scrubText(cause, MAX_LONG_TEXT);
+      }
+      break;
+    }
+    const nested = cause as { name?: unknown; message?: unknown; code?: unknown; cause?: unknown };
+    if (typeof nested.name === 'string' && nested.name) out[`${prefix}name`] = scrubText(nested.name);
+    if (typeof nested.message === 'string' && nested.message) {
+      out[`${prefix}msg`] = scrubText(nested.message, MAX_LONG_TEXT);
+    }
+    if (typeof nested.code === 'string' && nested.code) out[`${prefix}code`] = scrubText(nested.code);
+    cause = nested.cause;
+  }
+
   return out;
 }
 

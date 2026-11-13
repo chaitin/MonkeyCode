@@ -238,13 +238,38 @@ iOS MetricKit 归类。判定不出来就是 `unknown`，不猜。
 - OAuth 的 `code` / `state` / `code_verifier`、票据 `ticket` / `connection_id`、
   `Authorization` 头。
 - `cwd` / `path` / 文件名：只记 `cwd_kind`（`default`/`custom`/`directory`）与大小分桶。
-- `Error.message` 原文：只留 `name`、错误码与首个堆栈帧。
-- JSON-RPC `data` 整块：只保留白名单枚举（`reason` 等）。
 - 原始 logcat、tombstone、内存 dump、屏幕内容。
 
 实现上由 `src/log/redact.ts` 统一处理：键名命中
-`token|secret|password|authorization|cookie|ticket|code_verifier` 的字段直接丢弃，
-字符串截断到 200 字符，对象深度不超过 3 层。
+`token|secret|password|authorization|cookie|credential|ticket|code_verifier|private_key`
+的字段直接丢弃；字符串里的容器路径与查询串会被替换成占位符。
+
+### 7.1 错误字段（刻意记全）
+
+非预期报错的排查价值集中在错误对象本身，因此 **错误消息与调用栈要记录**，
+只是限制长度：
+
+| 字段 | 内容 | 上限 |
+|---|---|---|
+| `name` | 错误类名，如 `ApiError` / `TypeError` | 200 |
+| `msg` | `error.message` 原文（去路径、去查询串） | 600 |
+| `code` | 错误码；没有时为数字或省略 | 200 |
+| `status` | HTTP 状态码 | — |
+| `at` | 首个堆栈帧 | 200 |
+| `frames` | 最多 8 帧调用栈，` | ` 连接 | 600 |
+| `data` | JSON-RPC `error.data` 归一后的 JSON | 600 |
+| `reason` | 从 `data.reason` 提出的枚举值 | 200 |
+| `cause_name` / `cause_msg` / `cause_code` | 错误链第一层 | 200 / 600 / 200 |
+| `cause2_*` | 错误链第二层，同上 | 同上 |
+
+普通字符串仍是 200 字符；上表里 `msg` / `frames` / `data` / `cause_msg`
+按 600 字符截断。
+
+### 7.2 仍然不记录
+
+- 消息正文、附件名、`uploadId`、票据与 token（键名过滤 + 调用点不传）。
+- 完整 URL 与响应正文（只记 host、路径模板、状态码、字节数）。
+- 键名命中敏感正则的任意字段，包括嵌套在 `data` 里的。
 
 ## 8. 验收
 

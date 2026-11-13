@@ -55,18 +55,54 @@ test('URL 只保留 host，路径模板替换 id', () => {
   ).toBe('/api/v1/endpoints/{id}/connections');
 });
 
-test('错误只留 code/status/首帧，不留 message', () => {
-  const error = Object.assign(new Error('用户消息不应出现'), {
+test('错误记录 code/status/message/调用栈', () => {
+  const error = Object.assign(new Error('Invalid params: model_unavailable'), {
     code: 'device_offline',
     status: 409,
-    stack: 'Error: x\n    at run (/data/dev/a.ts:1:2)',
+    stack: [
+      'Error: Invalid params: model_unavailable',
+      '    at run (/data/dev/a.ts:1:2)',
+      '    at call (/data/dev/b.ts:3:4)',
+    ].join('\n'),
   });
-  expect(errorFields(error)).toEqual({
-    name: 'Error',
-    code: 'device_offline',
-    status: 409,
-    at: 'at run (/data/dev/a.ts:1:2)',
+  const fields = errorFields(error);
+  expect(fields.name).toBe('Error');
+  expect(fields.code).toBe('device_offline');
+  expect(fields.status).toBe(409);
+  // 消息是定位非预期报错的关键，必须留
+  expect(fields.msg).toBe('Invalid params: model_unavailable');
+  // at 保留首帧；多帧时另给 frames
+  expect(fields.at).toBe('at run (/data/dev/a.ts:1:2)');
+  expect(fields.frames).toContain('at call (/data/dev/b.ts:3:4)');
+});
+
+test('错误链向上记录两层 cause', () => {
+  const root = Object.assign(new Error('socket closed'), { code: 'socket_closed_1006' });
+  const middle = Object.assign(new Error('查询设备票据失败'), { cause: root });
+  const top = new Error('新建任务失败', { cause: middle });
+  const fields = errorFields(top);
+  expect(fields.msg).toBe('新建任务失败');
+  expect(fields.cause_msg).toBe('查询设备票据失败');
+  expect(fields.cause2_msg).toBe('socket closed');
+  expect(fields.cause2_code).toBe('socket_closed_1006');
+});
+
+test('JSON-RPC data 整体保留，敏感键丢弃', () => {
+  const error = Object.assign(new Error('Invalid params'), {
+    data: { reason: 'configuration_version_required', expectedRevision: 3, token: 'secret' },
   });
+  const fields = errorFields(error);
+  expect(fields.reason).toBe('configuration_version_required');
+  expect(String(fields.data)).toContain('expectedRevision');
+  expect(String(fields.data)).not.toContain('secret');
+});
+
+test('路径与查询串被抹掉，其余文本保留', () => {
+  const error = new Error('open /var/mobile/Containers/Data/Application/ABC/app/x at https://h/p?token=1');
+  const fields = errorFields(error);
+  expect(String(fields.msg)).toContain('/var/mobile/Containers/<kind>/<app>');
+  expect(String(fields.msg)).toContain('?<query>');
+  expect(String(fields.msg)).not.toContain('token=1');
 });
 
 test('大小分桶与短 id', () => {
