@@ -19,6 +19,7 @@ const SAMPLED_EVENTS = new Set([
   'device.list.result',
 ]);
 
+/* eslint-disable no-bitwise -- FNV-1a 的异或与无符号右移是算法本身，不是风格问题 */
 function fnv1a(value: string): number {
   let hash = 0x811c9dc5;
   for (let index = 0; index < value.length; index += 1) {
@@ -27,6 +28,7 @@ function fnv1a(value: string): number {
   }
   return hash >>> 0;
 }
+/* eslint-enable no-bitwise */
 
 /**
  * 确定性采样。

@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text } from 'react-native';
 
 import { appLogsSupported, listAppLogs, shareAppLog, type AppLogFile } from '../log';
+import { dateTimeText } from '../lib/time';
 import { useStyles } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { SettingsSection } from '../ui/settings/SettingsSection';
@@ -52,10 +53,10 @@ export function AppLogsSection() {
     setSharing(true);
     try {
       await shareAppLog(file.name);
-    } catch (error) {
+    } catch (failure) {
       // 鸿蒙走系统保存面板，用户取消不是失败，不该弹错误
       const cancelled =
-        error instanceof Error && error.message === 'share_cancelled';
+        failure instanceof Error && failure.message === 'share_cancelled';
       if (!cancelled) showToast('分享失败，请重试');
     } finally {
       shareInProgress.current = false;
@@ -73,7 +74,8 @@ export function AppLogsSection() {
             <SettingsRow
               key={file.name}
               testID={`app-log-${file.name}`}
-              label={new Date(file.timestamp).toLocaleString()}
+              // 不用 toLocaleString：鸿蒙 RNOH 未实现 Intl 日期格式化
+              label={dateTimeText(file.timestamp) || '时间未知'}
               subtitle={`${file.name}\n${Math.max(1, Math.ceil(file.size / 1024))} KB · 点击打包导出`}
               subtitleLines={3}
               showChevron={!sharing}
