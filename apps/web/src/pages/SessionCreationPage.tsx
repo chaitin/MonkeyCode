@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 创建交接状态、真实会话标识与用户原稿。
- * [OUTPUT]: 创建前沿用正式会话的导航占位、日期分隔与阅读列留白，展示对话气泡与禁用的共享输入框；创建后原位替换真实路由，交接状态保留到会话页实际挂载，上传和提交由会话页继续展示。
+ * [OUTPUT]: 创建前沿用正式会话的导航占位、日期分隔与阅读列留白，展示对话气泡与禁用的共享输入框，目标输入保留气泡上方标签；创建后原位替换真实路由，交接状态保留到会话页实际挂载，上传和提交由会话页继续展示。
  * [POS]: 页面组合层；不发起或重试请求，离开页面后不抢回导航。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,7 +36,7 @@ export function SessionCreationPage() {
       <div className="chat-main"><div className="chat-scroll min-h-0 flex-1 overflow-y-auto"><div className="chat-column flex flex-col gap-4 py-6">
       <div className="chat-sentinel" aria-hidden="true" />
       <MessageDateSeparator at={creation.createdAt} />
-      <UserMessage sessionId={id} id={id} local parts={[
+      <UserMessage sessionId={id} id={id} local goal={creation.goal} parts={[
         ...(creation.text ? [{ type: 'text' as const, text: creation.text }] : []),
         ...creation.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}) })),
       ]}>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浅色和深色的自定义用户气泡保留所选原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝设置里未勾选的勾选框和单选框改用实色中性细线并去掉浅阴影，勾选后仍填主题色。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片复用浅色模式的无描边宽投影与 24px 圆角，分类入口改用无描边中性浅灰底，悬停与选中通过底色加深区分，选择器直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；共享悬停浅底排除调宽手柄及共用导航行，选中规则仍写在它后面；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。自定义按钮优先保留所选原色并翻转字色。浅色和深色的自定义用户气泡同样保留原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝设置里未勾选的勾选框和单选框改用实色中性细线并去掉浅阴影，勾选后仍填主题色。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片复用浅色模式的宽投影与 24px 圆角，并保留 4% 黑色细描边，分类入口改用无描边中性浅灰底，悬停与选中通过底色加深区分，选择器直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；共享悬停浅底排除调宽手柄及共用导航行，选中规则仍写在它后面；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
  * [POS]: 主题色与浅色、冰川蓝工具面板无外框描边的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -290,8 +290,8 @@ test('glacier blue replaces blurry emboss with an opaque hairline', () => {
   assert.ok(bubbleShadow, 'glacier blue user bubble needs a little shadow')
   assert.doesNotMatch(bubbleShadow, /0px 0px 0px 1px/, 'bubble shadow must not become a stroke')
   assert.ok(blurRadius(bubbleShadow).some(radius => radius > 0 && radius <= 12), `bubble shadow is not a little drop: ${bubbleShadow}`)
-  const home = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && /border:\s*0;/.test(body!))
-  assert.ok(home, 'glacier blue create-task frame must not have an outer border')
+  const home = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && /border:\s*1px solid rgb\(0 0 0 \/ 4%\);/.test(body!))
+  assert.ok(home, '冰川蓝创建任务卡片保留低对比度细描边')
   assert.match(home[2]!, /border-radius:\s*24px;/)
   const shared = readFileSync(new URL('../src/shared/ui/composer-layout.css', import.meta.url), 'utf8')
   const shadow = /box-shadow:\s*([^;]+);/.exec(home[2]!)?.[1]
@@ -618,11 +618,15 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   await act(async () => input.blur())
   assert.equal(usePrefs.getState().customAccent, '#DE2456')
   assert.equal(input.value, 'DE2456', '共享调色盘与主题色保持同步')
-  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray', 'system']) {
+  for (const theme of ['light', 'century-blue', 'light', 'dark', 'textured-gray', 'dark', 'system']) {
     await act(async () => usePrefs.getState().update({ theme }))
     const dark = theme === 'dark' || theme === 'textured-gray'
-    const expected = { ...customAccentVars('#DE2456', dark), ...userBubbleVars('#DE2456', dark) }
+    const named = theme === 'century-blue' || theme === 'textured-gray'
+    const expected = { ...customAccentVars('#DE2456', dark), ...(named ? {} : userBubbleVars('#DE2456', dark)) }
     for (const [key, value] of Object.entries(expected)) assert.equal(document.documentElement.style.getPropertyValue(key), value, `${theme}: ${key}`)
+    for (const key of ['--user-bubble', '--user-bubble-foreground']) {
+      assert.equal(document.documentElement.style.getPropertyValue(key), named ? '' : expected[key], `${theme}: bubble color does not leak across themes`)
+    }
   }
   await act(async () => blue.click())
   assert.equal(container.querySelector('[data-color-picker-trigger]'), null, 'preset selection collapses the editor')
@@ -641,15 +645,28 @@ test('custom colors remain readable for pale, saturated and neutral input colors
     return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
   }
   const ratio = (a: string, b: string) => (Math.max(luma(a), luma(b)) + 0.05) / (Math.min(luma(a), luma(b)) + 0.05)
-  for (const color of ['#FFFFFF', '#000000', '#FFFF00', '#00FF00', '#0000FF', '#FF0000', '#00FFFF', '#FF00FF', '#FBE8FA', '#18181B', '#888888', '#3B82F6']) {
+  for (const color of ['#FFFFFF', '#000000', '#FFFF00', '#00FF00', '#0000FF', '#FF0000', '#00FFFF', '#FF00FF', '#FBE8FA', '#EFEFD1', '#C6DBFE', '#18181B', '#888888', '#3B82F6']) {
     for (const dark of [false, true]) {
       const vars = customAccentVars(color, dark)
       assert.deepEqual(Object.keys(vars).sort(), [...ACCENT_VARS].sort())
       assert.ok(ratio(vars['--primary']!, vars['--primary-foreground']!) >= 5, `${color}: fill is readable`)
       assert.ok(ratio(vars['--primary-hover']!, vars['--primary-foreground']!) >= 5, `${color}: hover is readable`)
+      assert.notEqual(vars['--primary-hover'], vars['--primary'], `${color}: hover differs from the resting fill`)
       for (const bg of dark ? ['#171717', '#262626', '#404044'] : ['#FFFFFF', '#E8EAEE']) {
         assert.ok(ratio(vars['--primary-text']!, bg) >= 4.5, `${color}: text is readable on ${bg}`)
       }
+    }
+  }
+})
+
+test('custom buttons preserve pale colors and share readable labels with the sidebar', () => {
+  for (const color of ['#EFEFD1', '#C6DBFE', '#FBE8FA', '#FFFFFF', '#FFFF00', '#00FF00', '#00FFFF', '#18181B', '#000000']) {
+    for (const dark of [false, true]) {
+      const vars = customAccentVars(color, dark)
+      assert.equal(vars['--primary'], color.toLowerCase(), `${color}: the chosen fill is not mixed with gray or black`)
+      assert.equal(vars['--primary-foreground'], ['#18181B', '#000000'].includes(color) ? '#ffffff' : '#1a1a1a')
+      assert.equal(vars['--sidebar-primary'], vars['--primary'])
+      assert.equal(vars['--sidebar-primary-foreground'], vars['--primary-foreground'])
     }
   }
 })
@@ -678,7 +695,7 @@ test('custom user bubbles keep the picked color and flip the text instead of cru
   assert.equal(pale['--user-bubble'], '#c6dbfe', 'a pale custom color stays on the bubble')
   assert.equal(pale['--user-bubble-foreground'], '#1a1a1a')
   assert.equal(pale['--user-bubble-edge'], undefined)
-  assert.notEqual(pale['--user-bubble'], customAccentVars('#C6DBFE', false)['--primary'], 'the button fill may darken, the bubble must not')
+  assert.equal(pale['--user-bubble'], customAccentVars('#C6DBFE', false)['--primary'], 'pale buttons and bubbles both keep the picked color')
 
   assert.equal(userBubbleVars('#FFFFFF', false)['--user-bubble'], '#ffffff')
   assert.equal(userBubbleVars('#000000', true)['--user-bubble'], '#000000')

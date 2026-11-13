@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、贴底库和生产样式，复用隔离预览并控制历史读取完成时机。
- * [OUTPUT]: 逐帧验证整块历史淡入、先定位后显示、快速切换隔离、加载提示，以及分页与流式更新不重播。
+ * [OUTPUT]: 逐帧验证已有历史不等刷新且无切换加载提示、两帧定位后淡入、首次读取与迟到响应隔离，以及分页与流式更新不重播。
  * [POS]: node apps/web/test/transcript-reveal.browser.mjs；覆盖宽窄窗口与减少动态效果，不连接真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,20 +49,22 @@ try {
         const base = store.getState().views['preview-session']
         const state = window.transcriptMotion = { pending: new Map(), samples: [], tracking: false }
         state.patch = (id, changes) => store.setState(s => ({ views: { ...s.views, [id]: { ...s.views[id], ...changes } } }))
-        const views = Object.fromEntries(['preview-weekly', 'preview-login', 'preview-error'].map(id => [id, {
+        const history = id => Array.from({ length: 36 }, (_, i) => ({
+          id: id + '-' + i, role: i % 2 ? 'assistant' : 'user', at: Date.now(),
+          parts: [{ type: 'text', text: '第 ' + (i + 1) + ' 条历史消息。\n\n' + '这段正文用于验证切换时先定位再淡入。'.repeat(12) }],
+        }))
+        const views = Object.fromEntries(['preview-weekly', 'preview-login', 'preview-cold', 'preview-cold-next', 'preview-error'].map(id => [id, {
           ...base, id, status: 'idle', loading: null, initializing: false,
           olderCursor: null, newerCursor: null, queue: { paused: false, messages: [] },
-          messages: Array.from({ length: 36 }, (_, i) => ({
-            id: id + '-' + i, role: i % 2 ? 'assistant' : 'user', at: Date.now(),
-            parts: [{ type: 'text', text: '第 ' + (i + 1) + ' 条历史消息。\n\n' + '这段正文用于验证切换时先定位再淡入。'.repeat(12) }],
-          })),
+          messages: id.startsWith('preview-cold') || id === 'preview-error' ? [] : history(id),
         }]))
         store.setState({
           views: { ...store.getState().views, ...views },
           open: async id => {
-            state.patch(id, { loading: 'refresh' })
+            const cached = store.getState().views[id].messages.length > 0
+            state.patch(id, { loading: cached ? 'refresh' : 'latest' })
             const error = await new Promise(resolve => state.pending.set(id, resolve))
-            state.patch(id, { loading: null, ...(error ? { messages: [], historyError: '历史读取失败' } : {}) })
+            state.patch(id, { loading: null, ...(error ? { historyError: '历史读取失败' } : !cached ? { messages: history(id) } : {}) })
           },
         })
         state.finish = (id, error = false) => { state.pending.get(id)(error); state.pending.delete(id) }
@@ -83,6 +85,7 @@ try {
               distance: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
               inputOpacity: input && getComputedStyle(input).opacity,
               headerOpacity: header && getComputedStyle(header).opacity,
+              spinner: [...document.querySelectorAll('.chat-history-status')].some(node => node.checkVisibility()),
             })
             requestAnimationFrame(sample)
           }
@@ -110,12 +113,13 @@ try {
       await page.evaluate(() => window.transcriptMotion.start())
       await navigate('preview-weekly')
       await loading('preview-weekly')
-      await frames()
-      assert.deepEqual(await hidden(), { opacity: '0', visibility: 'hidden', laidOut: true, spinner: true }, '等待加载时保留布局和独立加载提示，不显示旧历史')
-      await finish('preview-weekly')
       await shown()
+      assert.equal(await page.evaluate(() => window.transcriptMotion.pending.has('preview-weekly')), true, '已有历史必须在刷新完成之前显示')
+      assert.equal((await hidden()).spinner, false, '切换会话不插入加载提示')
       const samples = (await page.evaluate(() => window.transcriptMotion.stop())).filter(sample => sample.message?.startsWith('preview-weekly-'))
       assert.ok(samples.some(sample => !sample.revealed))
+      assert.ok(samples.filter(sample => !sample.revealed).length <= 3, '初始定位只交接两帧，不等待后台刷新或 500ms 稳定窗口')
+      assert.ok(samples.every(sample => !sample.spinner), '切换全过程不闪现加载提示')
       const visible = samples.filter(sample => sample.revealed)
       assert.ok(visible.length > 0)
       assert.ok(visible.every(sample => Math.abs(sample.distance) <= 2), '历史显示前必须完成贴底：' + JSON.stringify(visible))
@@ -125,10 +129,20 @@ try {
       assert.equal(await page.locator('.chat-history-reveal').evaluate(node => getComputedStyle(node).transitionDuration), reducedMotion === 'reduce' ? '0s' : '0.3s')
       assert.ok(await page.locator('.chat-message').evaluateAll(nodes => nodes.every(node => getComputedStyle(node).opacity === '1')), '不对单条消息分别播放')
 
-      // 已显示的同一会话不能因为历史翻页、刷新或新回复重新隐藏。
+      // 后台刷新结束不重挂内容或重播淡入。
       await page.evaluate(() => {
         const state = window.transcriptMotion
         state.content = document.querySelector('.chat-history-reveal')
+        state.start()
+      })
+      await finish('preview-weekly')
+      await frames()
+      assert.equal(await page.evaluate(() => window.transcriptMotion.content === document.querySelector('.chat-history-reveal')), true)
+      assert.ok((await page.evaluate(() => window.transcriptMotion.stop())).every(sample => sample.revealed && sample.opacity === 1))
+
+      // 已显示的同一会话不能因为历史翻页或新回复重新隐藏。
+      await page.evaluate(() => {
+        const state = window.transcriptMotion
         state.start()
         state.patch('preview-weekly', { loading: 'older' })
       })
@@ -147,17 +161,32 @@ try {
       const updates = await page.evaluate(() => window.transcriptMotion.stop())
       assert.ok(updates.every(sample => sample.revealed && sample.opacity === 1), '后续更新不能重播淡入')
 
-      // 前一个会话的迟到完成不能提前揭示正在加载的下一个会话。
+      // 首次没有历史时不显示转圈；读完后先贴底再淡入。
+      await page.evaluate(() => window.transcriptMotion.start())
+      await navigate('preview-cold')
+      await loading('preview-cold')
+      await frames()
+      assert.deepEqual(await hidden(), { opacity: '0', visibility: 'hidden', laidOut: false, spinner: false })
+      await finish('preview-cold')
+      await shown()
+      const cold = (await page.evaluate(() => window.transcriptMotion.stop())).filter(sample => sample.message?.startsWith('preview-cold-'))
+      assert.ok(cold.some(sample => sample.revealed))
+      assert.ok(cold.filter(sample => sample.revealed).every(sample => Math.abs(sample.distance) <= 2), '首次历史显示前也必须完成贴底')
+      assert.ok(cold.every(sample => !sample.spinner))
+
+      // 前一个会话的迟到完成不能提前揭示正在读取的下一个会话。
       await navigate('preview-login')
       await loading('preview-login')
       await frames(2)
-      await navigate('preview-weekly')
-      await loading('preview-weekly')
+      await navigate('preview-cold-next')
+      await loading('preview-cold-next')
       await finish('preview-login')
       await frames()
       assert.equal((await hidden()).opacity, '0')
-      await finish('preview-weekly')
+      assert.equal((await hidden()).spinner, false)
+      await finish('preview-cold-next')
       await shown()
+      assert.ok((await page.locator('.chat-message').first().getAttribute('data-message-id')).startsWith('preview-cold-next-'))
 
       await navigate('preview-error')
       await loading('preview-error')

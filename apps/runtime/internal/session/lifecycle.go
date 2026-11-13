@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话存储、引擎、交互队列和资源释放。
-// [OUTPUT]: 按接收端身份与协商传输回放或拉取历史；关闭、删除会话并收尾全部实例。
+// [OUTPUT]: 按接收端身份与协商传输回放或拉取历史；附件沿用消息角色，避免助手附件回放成用户消息；关闭、删除会话并收尾全部实例。
 // [POS]: 会话生命周期边界，与创建入口分工。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -87,7 +87,11 @@ func (m *Manager) LoadSession(ctx context.Context, id string, client Client) (ma
 						replay(toolCallUpdate(tool, true), toolOutputMeta(tool))
 					}
 				case "file":
-					replay(Update{"sessionUpdate": "user_message_chunk", "content": map[string]any{"type": "resource_link", "uri": part.URI, "name": part.Name}}, nil)
+					kind := "agent_message_chunk"
+					if message.Role == "user" {
+						kind = "user_message_chunk"
+					}
+					replay(Update{"sessionUpdate": kind, "content": map[string]any{"type": "resource_link", "uri": part.URI, "name": part.Name}}, nil)
 				case "compaction":
 					replay(compactionUpdate(part, message.ID), nil)
 				case "error":

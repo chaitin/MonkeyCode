@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 消息分片与工具名称、批次摘要。
- * [OUTPUT]: 导出执行过程块类型和 groupAssistantParts，合并相邻步骤并保留正文顺序。
+ * [OUTPUT]: 导出执行过程、附件块和 groupAssistantParts，合并相邻步骤并保留正文与附件顺序。
  * [POS]: AssistantMessage 的分组投影；跳过计划工具，压缩与错误记录独立成块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,7 @@ export interface ProcessBlock {
 }
 export type AssistantBlock =
   | { type: 'text'; index: number; text: string }
+  | { type: 'file'; index: number; part: Extract<MessagePart, { type: 'file' }> }
   | ProcessBlock
   | { type: 'compaction'; index: number; part: CompactionPart }
   | { type: 'error'; index: number; part: ErrorPart }
@@ -34,7 +35,11 @@ const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList',
 export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<string, { name?: string; summary?: string }>): AssistantBlock[] {
   const blocks: AssistantBlock[] = []
   parts.forEach((part, index) => {
-    if (part.type === 'file' || part.type === 'canvas_node') return
+    if (part.type === 'canvas_node') return
+    if (part.type === 'file') {
+      blocks.push({ type: 'file', index, part })
+      return
+    }
     if (part.type === 'compaction') {
       blocks.push({ type: 'compaction', index, part })
       return

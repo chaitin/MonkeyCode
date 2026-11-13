@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 共享主题的字号与控件高度，以及会话步骤和工具详情的 DOM 结构。
- * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口（点开后加上展开长度，详情滚轮交给这条滚动条）、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间中心共轴、固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头；执行过程、思考和工具按网格行从收起过渡到展开、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且步骤标题不显示操作次数角标；已结束回复的外层过程面板每次开合都使用真实高度过渡，保留内部状态，减少动态效果时直接切换。
+ * [INPUT]: 共享主题的字号与控件高度，以及会话步骤、文件验证状态和工具详情的 DOM 结构。
+ * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口（点开后加上展开长度，详情滚轮交给这条滚动条）、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间中心共轴、固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头；执行过程、思考和工具按网格行从收起过渡到展开、操作说明优先、路径按剩余宽度省略的独立文件导航和可拖选的网址文字链接、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且步骤标题不显示操作次数角标；已结束回复的外层过程面板每次开合都使用真实高度过渡，保留内部状态，减少动态效果时直接切换。
  * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用；压缩结果用左对齐 14px 拉链文件图标，视觉大小与 18px 思考灯泡一致，图标下边缘与文字下边缘齐平，不再用圆点。执行过程使用会话过程墨，思考正文不再额外降透明度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -265,7 +265,7 @@
   color: inherit;
   opacity: 1;
 }
-.execution-tool-navigation > button {
+.execution-tool-navigation > :is(button, a) {
   padding: 0;
   border: 0;
   border-radius: 2px;
@@ -273,9 +273,12 @@
   color: inherit;
   font: inherit;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
 }
-.execution-tool-navigation > button:focus-visible {
+.execution-tool-navigation > a.execution-tool-link { cursor: text; }
+.execution-tool-navigation > span[data-file-status] { cursor: text; }
+.execution-tool-navigation > :is(button, a):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -295,8 +298,8 @@
   flex: 0 1 auto;
   min-width: 16px;
 }
-.execution-tool-link:hover,
-.execution-tool-link:focus-visible {
+:is(button, a).execution-tool-link:hover,
+:is(button, a).execution-tool-link:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -312,7 +315,7 @@
   opacity: 0;
 }
 .execution-tool-navigation:hover .execution-chevron,
-.execution-tool-navigation > button:focus-visible ~ .execution-tool-expand > .execution-chevron,
+.execution-tool-navigation > :is(button, a):focus-visible ~ .execution-tool-expand > .execution-chevron,
 .execution-tool-expand:focus-visible > .execution-chevron {
   opacity: 0.65;
 }

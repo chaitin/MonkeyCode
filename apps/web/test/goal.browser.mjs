@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、会话页、输入框和隔离 ACP 夹具，以及生产样式。
- * [OUTPUT]: 验证目标入口、设置阶段无浮条、创建后的叠接窄背板、统计与按钮对齐、暂停及恢复、普通聊天、共享编辑框的取消及保存、清除、展开输入框、暗色窄窗和减少动画偏好；常驻条只展示状态和一项用量，不展开正文或验收详情，停止原因保留在状态提示；长目标保持紧凑，不完整计量不冒充完整比例，磨砂按钮各交互态保持平面，全部主题和强调色的小字对比达标；能力不足时禁用，截图写工作区缓存。
+ * [OUTPUT]: 验证加号菜单目标入口、正文开头的蓝色选中标识与退出、设置阶段无浮条、发送后气泡上方的目标标签与普通消息隔离、创建后的叠接窄背板、统计与按钮对齐、暂停及恢复、普通聊天、共享编辑框的取消及保存、清除、展开输入框、暗色窄窗和减少动画偏好；常驻条只展示状态和一项用量，不展开正文或验收详情，停止原因保留在状态提示；长目标保持紧凑，不完整计量不冒充完整比例，磨砂按钮各交互态保持平面，全部主题和强调色的小字对比达标；能力不足时禁用，截图写工作区缓存。
  * [POS]: WEB_PREVIEW_URL=http://localhost:5180 node apps/web/test/goal.browser.mjs；不连接真实账号或模型，不代替 Win7 真机验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,17 +48,61 @@ const attached = async () => {
 }
 try {
   await open('scene=home&goal&background&theme=light')
-  const entry = page.getByRole('button', { name: '设为目标', exact: true })
+  assert.equal(await page.getByRole('button', { name: '设为目标', exact: true }).count(), 0, '未选中时目标不占一级入口')
+  await page.getByRole('button', { name: '更多操作', exact: true }).click()
+  const entry = page.getByRole('menuitem', { name: '目标', exact: true })
   await entry.waitFor()
   assert.equal(await entry.isEnabled(), true)
   assert.equal(await visibleGoal().count(), 0)
   await page.locator('.new-session-entry').screenshot({ path: resolve(output, 'goal-topbar-home.png') })
   await entry.click()
+  const prefix = page.locator('.composer-goal-prefix')
+  await prefix.waitFor()
+  await page.getByRole('menu').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.composer-input').evaluate(element => document.activeElement === element), true, '选择目标后可直接输入')
+  assert.equal((await prefix.textContent()).trim(), '目标')
+  assert.equal(await page.locator('.composer-input').getAttribute('placeholder'), '输入目标，持续至目标完成')
+  assert.equal(await page.locator('.composer-tools .composer-goal-prefix').count(), 0)
+  const aligned = await prefix.evaluate(element => {
+    const input = element.parentElement.querySelector('textarea')
+    const a = element.getBoundingClientRect(), b = input.getBoundingClientRect()
+    const swatch = document.createElement('span')
+    swatch.style.color = 'var(--color-blue-500)'
+    document.body.append(swatch)
+    const blue = getComputedStyle(swatch).color
+    swatch.remove()
+    return { top: Math.abs(a.top - b.top - parseFloat(getComputedStyle(input).paddingTop)), gap: b.left + parseFloat(getComputedStyle(input).paddingLeft) - a.right, color: getComputedStyle(element).color, blue }
+  })
+  assert.ok(aligned.top <= 1, '目标标识和输入框首行对齐')
+  assert.ok(aligned.gap >= 6 && aligned.gap <= 10, '提示紧跟目标标识')
+  assert.equal(aligned.color, aligned.blue, '选中标识使用蓝色')
+  await page.locator('.composer-input').fill('切换模式时保留这段草稿')
+  await page.getByRole('button', { name: '退出目标模式', exact: true }).click()
+  assert.equal(await prefix.count(), 0)
+  assert.equal(await page.locator('.composer-input').inputValue(), '切换模式时保留这段草稿')
+  await page.getByRole('button', { name: '更多操作', exact: true }).click()
+  await entry.click()
+  await page.getByRole('button', { name: '展开输入框', exact: true }).click()
+  assert.equal(await prefix.isVisible(), true)
+  await page.getByRole('button', { name: '收起输入框', exact: true }).click()
   assert.equal(await visibleGoal().count(), 0, '选择 Goal 时不出现浮条')
   await page.locator('.composer-input').fill('完成登录流程重构，并确保现有测试全部通过')
   await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-topbar-setting.png') })
   await page.locator('.composer-input').press('Enter')
   await page.locator('[data-goal-status="active"]').waitFor()
+  const goalMessage = page.locator('[data-message-id^="u-goal-"]')
+  const goalLabel = goalMessage.locator('.user-message-goal')
+  await goalLabel.waitFor()
+  assert.equal((await goalLabel.textContent()).trim(), '目标')
+  assert.equal(await goalLabel.locator('svg').count(), 1)
+  const labelPosition = await goalMessage.evaluate(element => {
+    const label = element.querySelector('.user-message-goal').getBoundingClientRect()
+    const bubble = element.querySelector('.user-message-bubble').getBoundingClientRect()
+    return { above: label.bottom <= bubble.top, right: Math.abs(label.right - bubble.right) }
+  })
+  assert.equal(labelPosition.above, true, '标签位于气泡上方而不是气泡内')
+  assert.ok(labelPosition.right <= 1, '标签与气泡右侧对齐')
+  await goalMessage.screenshot({ path: resolve(output, 'goal-message-label-light.png') })
   const motion = await visibleGoal().evaluate(element => {
     const animation = element.getAnimations()[0]
     animation.pause()
@@ -82,6 +126,8 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.goalChat === '先解释执行计划，不要继续目标')
   assert.equal(await page.locator('[data-goal-status="paused"]').count(), 1)
   assert.equal(await page.evaluate(() => document.documentElement.dataset.goalAction), 'pause')
+  assert.equal(await page.locator('.user-message-goal').count(), 1, '普通补充消息不添加目标标签')
+  assert.equal(await page.locator('.chat-message[data-role="user"]').last().locator('.user-message-goal').count(), 0)
   await page.getByRole('button', { name: '编辑目标', exact: true }).click()
   assert.equal(await page.locator('.composer-goal-objective').count(), 0, '编辑时顶部不能再显示另一份正文')
   assert.equal(await page.locator('.composer-goal-usage').count(), 0)
@@ -103,7 +149,10 @@ try {
   await page.getByRole('button', { name: '收起输入框', exact: true }).click()
   await page.getByRole('button', { name: '清除目标', exact: true }).click()
   await visibleGoal().waitFor({ state: 'detached' })
-  assert.equal(await page.getByRole('button', { name: '设为目标', exact: true }).isEnabled(), true)
+  assert.equal(await goalLabel.count(), 1, '清除目标不会移除历史目标消息的标签')
+  await page.getByRole('button', { name: '更多操作', exact: true }).click()
+  assert.equal(await page.getByRole('menuitem', { name: '目标', exact: true }).isEnabled(), true)
+  await page.keyboard.press('Escape')
 
   await page.setViewportSize({ width: 360, height: 740 })
   await open('scene=session&goal=paused&background&theme=dark')
@@ -256,8 +305,9 @@ try {
   console.log(themeResults.length + ' 个主题与强调色组合：背板层次、小字对比和无悬浮投影均通过。')
 
   await open('scene=home&goal=unsupported&background&theme=light')
-  await page.getByRole('button', { name: '设为目标', exact: true }).waitFor()
-  assert.equal(await page.getByRole('button', { name: '设为目标', exact: true }).isDisabled(), true)
+  await page.getByRole('button', { name: '更多操作', exact: true }).click()
+  await page.getByRole('menuitem', { name: '目标', exact: true }).waitFor()
+  assert.equal(await page.getByRole('menuitem', { name: '目标', exact: true }).isDisabled(), true)
   assert.equal(await visibleGoal().count(), 0)
   assert.deepEqual(errors, [])
   console.log('Goal 仅启动后出现；叠接背板、向上露出、减少动画偏好和编辑控制通过；暗色窄窗无横向溢出。')

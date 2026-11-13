@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、目标快照排序与共享组件夹具。
- * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；所有状态的单行摘要同时保留耗时和紧凑用量且不展示续跑次数，部分用量不冒充确定总量；所有目标头部摘要保持单行，完整正文在下方展开区显示，无验收结果或仅有验收要求时不渲染空报告，有结果后单层展开；受阻或等待说明默认收起，摘要和箭头都可切换，快照与编辑保留展开选择，继续入口始终可用；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
+ * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、加号菜单目标入口与正文开头的选中态、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；所有状态的单行摘要同时保留耗时和紧凑用量且不展示续跑次数，部分用量不冒充确定总量；所有目标头部摘要保持单行，完整正文在下方展开区显示，无验收结果或仅有验收要求时不渲染空报告，有结果后单层展开；受阻或等待说明默认收起，摘要和箭头都可切换，快照与编辑保留展开选择，继续入口始终可用；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
  * [POS]: 目标交互回归；不启动模型或模拟前端续跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,8 +23,10 @@ const snapshot = (values: Partial<SessionGoal> = {}): SessionGoal => ({
 test('首页和会话选择 Goal 时只切换输入状态，目标未确认前不显示浮条', () => {
   for (const newSession of [true, false]) {
     const composer = fixture().mount('visible-goal-' + newSession, { newSession, goalControl: { available: true } })
-    assert.equal(composer.button('goal.start').props.disabled, false)
-    composer.button('goal.start').props.onClick()
+    const entry = composer.find('ComposerMenu')[0].props.goalControl
+    assert.equal(entry.disabled, false)
+    assert.equal(composer.button('goal.start'), undefined, '一级工具栏不再放目标入口')
+    entry.onSelect()
     assert.equal(composer.input().props.placeholder, 'goal.placeholder')
     assert.equal(composer.find('section').length, 0)
     assert.equal(composer.find('GoalPanel').length, 0)
@@ -35,7 +37,7 @@ test('首页和会话选择 Goal 时只切换输入状态，目标未确认前�
   }
 })
 
-test('所有对话输入框及展开状态的 Goal 都排在完整设计控件组之后', () => {
+test('所有输入框的目标设置标识位于正文开头，不改设计控件及已启动标记的位置', () => {
   for (const newSession of [true, false]) {
     for (const appearance of ['default', 'canvas', 'video']) {
       for (const goal of [undefined, snapshot()]) {
@@ -52,13 +54,21 @@ test('所有对话输入框及展开状态的 Goal 都排在完整设计控件�
           const order = elements(toolbar).flatMap(node => node.props['data-design-control']
             ? [node.props['data-design-control']]
             : node.props.className === 'composer-goal-chip' ? ['goal'] : [])
-          assert.deepEqual(order, ['expert', 'style', 'system', 'goal'], newSession + ':' + appearance + ':' + Boolean(goal))
-          const chip = elements(toolbar).find(node => node.props.className === 'composer-goal-chip')!
-          assert.ok(elements(chip).some(node => node.type === 'span' && node.props.children === 'goal.mode'), '所有输入框和目标状态均通过语言资源显示模式标签')
+          assert.deepEqual(order, ['expert', 'style', 'system', ...(goal ? ['goal'] : [])], newSession + ':' + appearance + ':' + Boolean(goal))
+          const chip = elements(toolbar).find(node => node.props.className === 'composer-goal-chip')
+          if (goal) assert.ok(elements(chip).some(node => node.type === 'span' && node.props.children === 'goal.mode'), '已启动模式标签保持不变')
+          const prefix = composer.button('goal.exitMode')
+          if (prefix) {
+            const row = composer.find('div').find(node => node.props.className === 'composer-input-row')
+            const children = elements(row)
+            assert.ok(children.indexOf(prefix) < children.findIndex(node => node.type === 'textarea'), '标识和正文位于同一输入行')
+            assert.ok(elements(prefix).some(node => node.type === 'span' && node.props.children === 'goal.label'))
+            assert.equal(elements(toolbar).includes(prefix), false, '选中态不占底栏入口')
+          }
         }
         checkOrder()
         if (!goal) {
-          composer.button('goal.start').props.onClick()
+          composer.find('ComposerMenu')[0].props.goalControl.onSelect()
           checkOrder()
         }
         composer.button('composer.expandInput').props.onClick()
@@ -70,8 +80,9 @@ test('所有对话输入框及展开状态的 Goal 都排在完整设计控件�
 
 test('未协商能力时保留可见但禁用的 Goal 入口，不展示虚假状态', () => {
   const composer = fixture().mount('disabled-goal-entry', { newSession: true, goalControl: { available: false } })
-  assert.equal(composer.button('goal.start').props.disabled, true)
-  assert.equal(composer.button('goal.start').props.title, 'goal.unavailable')
+  assert.equal(composer.find('ComposerMenu')[0].props.goalControl.disabled, true)
+  assert.equal(composer.button('goal.start'), undefined)
+  assert.equal(composer.button('goal.exitMode'), undefined)
   assert.equal(composer.find('section').length, 0)
 })
 

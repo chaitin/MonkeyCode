@@ -1,4 +1,4 @@
-// [INPUT]: 依赖引擎事件、store 工具投影和文本长度转换。
+// [INPUT]: 依赖引擎事件、store 工具和发送附件投影、文本长度转换。
 // [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限；错误同时携带原因码和原始报错；代码模式的内层调用保留父调用 id 供界面缩进；任务停止回执不发送思考片段；压缩通知区分临时开始提示与最终状态，透传成功记录的阈值与目标达成情况。
 // [POS]: session 的事件翻译层；通知使用工具预览，存储与发送由调用方负责。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -334,11 +334,15 @@ func translateEngineEvent(ev *engine.Event, session *eventSession, pendingTool f
 		}
 		return one(Update{"sessionUpdate": "session_info_update", "title": title, "updatedAt": session.updatedAt})
 	case "send_user_message":
-		message := stringOf(data["message"])
-		if message == "" {
-			return Outcome{}
+		outcome := Outcome{}
+		for _, part := range store.SentMessageParts(data) {
+			if part.Type == "text" {
+				outcome.Updates = append(outcome.Updates, textChunk("agent_message_chunk", *part.Text))
+			} else {
+				outcome.Updates = append(outcome.Updates, Update{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "resource_link", "name": part.Name, "uri": part.URI}})
+			}
 		}
-		return one(textChunk("agent_message_chunk", message))
+		return outcome
 	case "task_notification":
 		if data["status"] == "stopped" {
 			return Outcome{}

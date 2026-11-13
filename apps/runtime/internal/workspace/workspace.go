@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话 cwd、文件系统、文件 URI 规则与有界 Git 子进程。
-// [OUTPUT]: 提供工作区路径、目录、预览、Git 分支、状态和改动查询。
+// [OUTPUT]: 提供工作区目录和 Git 查询；只读预览、状态与文件链接另支持执行设备临时文件。
 // [POS]: 工作区路径边界；文件引用验证和远程链接签发复用相同校验及错误分类。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package workspace 是会话工作区的浏览入口（docs/LOCAL-STORAGE.md）：列目录、读文件、git 改动与 diff、模糊搜索。
@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -120,9 +121,19 @@ func Path(root, input string) (string, error) {
 	return path, nil
 }
 
-// LinkPath 把客户端给的路径（绝对、file: URI 或相对）映射成 /files 能用的、相对工作区的路径。
-// 与 Read/Stat 一致接受 file: URI 与工作区内绝对路径；越界报错。
+// LinkPath 将客户端路径映射为 /files 可用的工作区相对路径或临时文件引用。
+// 与 Read/Stat 共用获准预览根；其他越界路径仍拒绝。
 func LinkPath(originalCwd, root, input string) (string, error) {
+	selected, relative, err := PreviewLocation(originalCwd, root, input)
+	if err != nil {
+		return "", err
+	}
+	if selected != root {
+		if _, err := Path(selected, relative); err != nil {
+			return "", err
+		}
+		return previewReference(root, selected, relative), nil
+	}
 	mapped := InputPath(originalCwd, root, input)
 	path := mapped
 	if filepath.IsAbs(path) {
@@ -206,13 +217,17 @@ type Preview struct {
 
 // PreviewFile 读一个文件：图片整张以 data URL 下发，文本按 UTF-8，太大或二进制给出原因。
 func PreviewFile(path string) (*Preview, error) {
+	return previewFile(path, os.Lstat, os.ReadFile)
+}
+
+func previewFile(path string, lstat func(string) (os.FileInfo, error), readFile func(string) ([]byte, error)) (*Preview, error) {
 	base := &Preview{Path: path}
 	ext := strings.ToLower(filepath.Ext(path))
 	limit := int64(maxPreviewBytes)
 	if imageTypes[ext] != "" {
 		limit = maxImagePreviewBytes
 	}
-	before, err := os.Lstat(path)
+	before, err := lstat(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || isNotDir(err) {
 			base.Kind, base.Reason = "unavailable", "missing"
@@ -228,7 +243,7 @@ func PreviewFile(path string) (*Preview, error) {
 		base.Kind, base.Reason = "unavailable", "too_large"
 		return base, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			base.Kind, base.Reason = "unavailable", "missing"
@@ -264,21 +279,40 @@ func PreviewFile(path string) (*Preview, error) {
 
 func isNotDir(err error) bool { return strings.Contains(err.Error(), "not a directory") }
 
-// Read 读工作区文件。
+// Read 通过选定根目录的句柄读取，临时目录不允许穿过子级符号链接。
 func Read(originalCwd, root, input string) (*Preview, error) {
-	mapped := InputPath(originalCwd, root, input)
-	path, err := Path(root, mapped)
+	selected, mapped, err := PreviewLocation(originalCwd, root, input)
+	if err != nil {
+		return nil, err
+	}
+	path, err := Path(selected, mapped)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || isNotDir(err) {
 			target := mapped
 			if !filepath.IsAbs(target) {
-				target = filepath.Join(root, target)
+				target = filepath.Join(selected, target)
 			}
 			return &Preview{Path: filepath.Clean(target), Kind: "unavailable", Reason: "missing"}, nil
 		}
 		return nil, err
 	}
-	return PreviewFile(path)
+	handle, err := os.OpenRoot(selected)
+	if err != nil {
+		return nil, err
+	}
+	defer handle.Close()
+	preview, err := previewFile(mapped, handle.Lstat, func(name string) ([]byte, error) {
+		file, err := handle.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		return io.ReadAll(io.LimitReader(file, maxImagePreviewBytes+1))
+	})
+	if preview != nil {
+		preview.Path = path
+	}
+	return preview, err
 }
 
 // StatInfo 是一个工作区文件的轻量指纹。
@@ -291,12 +325,15 @@ type StatInfo struct {
 
 // Stat 复用 Read 的路径校验，只回大小与修改时间；文件不在、不是常规文件或被拒绝时 exists 为假。
 func Stat(originalCwd, root, input string) (*StatInfo, error) {
-	mapped := InputPath(originalCwd, root, input)
-	path, err := Path(root, mapped)
+	selected, mapped, err := PreviewLocation(originalCwd, root, input)
+	if err != nil {
+		return &StatInfo{Path: input, Exists: false}, nil
+	}
+	path, err := Path(selected, mapped)
 	if err != nil {
 		target := mapped
 		if !filepath.IsAbs(target) {
-			target = filepath.Join(root, target)
+			target = filepath.Join(selected, target)
 		}
 		return &StatInfo{Path: filepath.Clean(target), Exists: false}, nil
 	}

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实默认专家头像、GraduationCapIcon、共享对比度校正、React 服务端渲染与源码加载器。
+ * [INPUT]: 依赖真实默认专家头像、GraduationCapIcon、固定的 sRGB 对比度校正、React 服务端渲染与源码加载器。
  * [OUTPUT]: 验证无状态明暗配色 v2、相似 ID 的颜色分布，以及独立加载、重排和不同尺寸下的一致性。
  * [POS]: 默认头像的身份稳定性回归；固定生成结果，防止后续修改让专家换色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

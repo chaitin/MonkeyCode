@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎消息文本和会话工作区。
-// [OUTPUT]: 解析消息附件和画布引用，导出统一的本机路径到文件 URI 转换。
+// [OUTPUT]: 解析输入附件、画布引用与助手发送附件；实时通知和持久历史共用发送消息投影及文件 URI 转换。
 // [POS]: 历史消息的附件投影；上传与本机复制共用相同文本格式。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -76,6 +76,28 @@ func splitAttachmentMessage(message, workspace string) splitMessage {
 // PromptText 返回输入正文，去掉末尾由本应用生成的附件行与画布节点行；不含上传路径。
 func PromptText(message, workspace string) string {
 	return splitAttachmentMessage(message, workspace).Text
+}
+
+// SentMessageParts 保留专用发送事件的正文与附件顺序；历史恢复不重新检查文件是否仍存在。
+func SentMessageParts(data map[string]any) []Part {
+	var parts []Part
+	if message, ok := data["message"].(string); ok && message != "" {
+		parts = append(parts, textPart("text", message))
+	}
+	attachments, _ := data["attachments"].([]any)
+	for _, value := range attachments {
+		attachment, _ := value.(map[string]any)
+		filename, _ := attachment["path"].(string)
+		if strings.TrimSpace(filename) == "" || strings.ContainsRune(filename, 0) {
+			continue
+		}
+		name := path.Base(strings.ReplaceAll(filename, "\\", "/"))
+		if name == "." || name == "/" {
+			continue
+		}
+		parts = append(parts, Part{Type: "file", Name: name, URI: FileURL(filename)})
+	}
+	return parts
 }
 
 // FileURL 与 Node 的 pathToFileURL 一致：file:// 加按 WHATWG 路径规则百分号编码的路径

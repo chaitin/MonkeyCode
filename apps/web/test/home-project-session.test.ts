@@ -132,6 +132,8 @@ test('首页按能力和权限提供 Goal，提交时保留目标选项', async 
   await React.act(async () => f.composer().onSubmit('完成登录流程重构', [], { goal: true }))
   assert.equal((f.requests[0]?.options as any).goal, true)
   assert.equal(f.requests[0]?.text, '完成登录流程重构')
+  const creationId = f.navigations[0]!.path.split('/').at(-1)!
+  assert.equal(f.creations.useSessionCreations.getState().entries[creationId].goal, true, '创建交接保留目标标记，避免首条气泡标签丢失')
   await React.act(async () => f.composer().onModeChange('plan'))
   assert.equal(f.composer().goalControl.available, false)
 })

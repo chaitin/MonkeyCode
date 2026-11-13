@@ -41,7 +41,7 @@
       "error": {
         "code": -32602,
         "data": {
-          "reason": "invalid_workspace_path"
+          "reason": "Path is outside the workspace"
         }
       }
     },
@@ -111,7 +111,9 @@
       "body": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
     },
     "text file": {
-      "status": 404
+      "status": 200,
+      "type": "text/plain; charset=utf-8",
+      "body": "工作区里的文字"
     },
     "svg by HEAD": {
       "status": 200,

@@ -1,6 +1,6 @@
 # apps/runtime/internal/app/
 
-`_monkeyai/config/display/set` 独立接受 `tool_summaries` 和 `tool_use_summaries`，先完整校验；生成偏好在串行锁内先由客户端逐会话调用正式摘要接口同步运行中引擎，再持久化，写盘失败回滚引擎并报告错误，不要求重启。`summary_generation_test.go` 验证独立存储与参数校验；`tool_summaries_integration_test.go` 用真实引擎验证当前会话运行中关闭、开启及再次关闭后两类模型请求的实际数量，工具执行与输出不受影响。
+`_monkeyai/config/display/set` 独立接受 `tool_summaries` 和 `tool_use_summaries`，先完整校验；生成偏好在串行锁内先由客户端逐会话调用正式摘要接口同步运行中引擎，再持久化，写盘失败回滚引擎并报告错误，不要求重启。`summary_generation_test.go` 验证独立存储与参数校验；`tool_summaries_integration_test.go` 用真实引擎验证当前会话运行中关闭、开启及再次关闭后进度摘要请求随开关变化且执行后批次摘要请求始终为零，工具执行与输出不受影响。
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
@@ -56,7 +56,7 @@
 - `draft_files.go`：草稿写入与连接投影；保存完整文件引用，本机响应从可信身份派生 URI。
 - `draft_files_test.go`：草稿 RPC、引用持久恢复、本机投影和不修改共享记录的回归。
 - `uploads.go`：上传槽位的 ACP 入口及数据通道 HTTP 分块；完成操作持久受理，不接收控制端路径。
-- `file_links.go`：远程文件链接、能力声明与内容入口；核对设备引用及真实工作区，不回退本机 HMAC。
+- `file_links.go`：远程文件链接、能力声明与内容入口；核对设备引用及工作区或获准临时根，不回退本机 HMAC。
 - `file_refs_test.go`：真实 ACP 验证旧历史、队列、快照和增量引用；检查本机兼容与持久字节不变。
 - `uploads_test.go`：真实 ACP、HTTP 和磁盘验证续传、完成受理、消息副本、重复提交及跨会话与权限拒绝。
 - `upload_sender_test.go`：启用 Node 夹具时验证真实 Desktop 发送器到 Go 接收端的分块互通和最终附件字节。
@@ -94,6 +94,7 @@
 - `state_details_test.go`：只读状态详情、文件身份、无广播及本机协商隔离。
 - `history_refresh_test.go`：隔离引擎接收大输入后，经远程 ACP 通知修订并通过 HTTP 读取原文；本机不能启用远程格式。
 - `workspace.go`：工作区目录、文件、Git 和签名地址；聊天引用按会话批量验证，远程文件带设备身份，受 files/read 权限保护；本机 download 用途生成 attachment 链接，浏览器无需先读取整文件字节。
+- `workspace_temporary_test.go`：实际远程 ACP 验证临时报告解析、读内容、链接签发与 HTTP 内容接线，继续核对文件权限及设备与会话归属。
 - `workspace_references_test.go`：实际远程 ACP 验证引用批次、设备身份、文件权限和 UTF-8 路径预算。
 
 - `expert_import_test.go`：沿真实本机 ACP 验证专家 ZIP 只读零 HTTP 预览、完整技能资源与规则新建、专家依赖 UUID、无规则导入、摘要变化与无效输入零写入、部分失败保留已创建资源和配置回执；远程 ACP 即使具备资源与文件权限也不得接收本机路径。

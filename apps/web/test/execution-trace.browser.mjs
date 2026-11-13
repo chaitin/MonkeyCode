@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 真实会话页、生产样式、隔离会话数据、独立构建缓存且关闭热更新的 Chromium 夹具。
- * [OUTPUT]: 验证思考灯泡与18px 图标及图标间固定两段淡虚线且中心共轴、两端各留 2px 空隙、磨砂灰虚线可见度与2px 步骤留白、思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、单操作对象直接可见、批次子步骤仅点击后展开、思考与执行标题对齐、操作说明优先、路径先省略、后置展开箭头与长标题省略、总览、步骤、执行结果与技术详情的文字后置箭头悬浮渐显及键盘/触屏提示、无状态文字与操作次数角标、紧跟标题或文件/网址的展开箭头、操作类型图标及失败标记、单操作无重复标题、唯一技术入口和三组记录、多操作分步详情与同名的批次技术详情、执行结果与浏览器操作记录默认收起、点击/键盘展开及更新保留选择、复制不展开且更新保留选择、工作流动作与真实名称空格分隔及缺失回退、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
- * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；EXECUTION_TRACE_SCENE=plain-batches 仅验收“批量执行”标题、摘要切换、关闭摘要时长批次默认展开仍限高与内部滚动、手动详情扩高和选择保留，EXECUTION_TRACE_SCENE=workflows 仅验收工作流标题，EXECUTION_TRACE_SCENE=count-badges 仅验收移除次数角标及展开交互，EXECUTION_TRACE_SCENE=connectors 仅验收图标与虚线居中及间距；不连接账号或执行示例命令。
+ * [INPUT]: 真实会话页、生产样式、隔离会话数据与复制场景的合成文件元数据、独立构建缓存且关闭热更新的 Chromium 夹具。
+ * [OUTPUT]: 验证思考灯泡与18px 图标及图标间固定两段淡虚线且中心共轴、两端各留 2px 空隙、磨砂灰虚线可见度与2px 步骤留白、思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、单操作对象直接可见、批次子步骤仅点击后展开、思考与执行标题对齐、操作说明优先、路径先省略、后置展开箭头与长标题省略、总览、步骤、执行结果与技术详情的文字后置箭头悬浮渐显及键盘/触屏提示、无状态文字与操作次数角标、紧跟标题或文件/网址的展开箭头、操作类型图标及失败标记、单操作无重复标题、唯一技术入口和三组记录、多操作分步详情与同名的批次技术详情、执行结果与浏览器操作记录默认收起、点击/键盘展开及更新保留选择、复制不展开且更新保留选择、工作流动作与真实名称空格分隔及缺失回退、工具详情、启用正式全选区域隔离后文件/网址从边缘或中间起笔拖选与原生复制不误触导航或详情，保留点击与键盘导航和减少动态效果，截图保存到临时目录。
+ * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；EXECUTION_TRACE_SCENE=plain-batches 仅验收“批量执行”标题、摘要切换、关闭摘要时长批次默认展开仍限高与内部滚动、手动详情扩高和选择保留，EXECUTION_TRACE_SCENE=workflows 仅验收工作流标题，EXECUTION_TRACE_SCENE=count-badges 仅验收移除次数角标及展开交互，EXECUTION_TRACE_SCENE=connectors 仅验收图标与虚线居中及间距，EXECUTION_TRACE_SCENE=navigation-copy 仅验收文件和网址拖选复制及导航；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -120,6 +120,16 @@ async function setPhase(page, phase) {
       toolCalls.web = call('web', 'mcp__monkey_browser__browser_builtin_open', { url: 'https://example.test/' + (long ? 'segment/'.repeat(80) : '') + 'source' })
       parts = ['file', 'web'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
     }
+    if (next === 'navigation-copy-batch' || next === 'navigation-copy-single') {
+      toolCalls.copyBatch = call('copyBatch', 'ExecuteCode', { code: '/* synthetic navigation copy */' })
+      toolCalls.copyWeb = { ...call('copyWeb', 'mcp__monkey_browser__browser_builtin_open', { url: 'https://example.test/source' }), parentToolCallId: 'copyBatch' }
+      const ids = ['copyBatch', 'copyWeb']
+      if (next === 'navigation-copy-batch') {
+        toolCalls.copyFile = { ...call('copyFile', 'Read', { file_path: '/workspace/banner-assets/flag-cat.png' }), parentToolCallId: 'copyBatch' }
+        ids.push('copyFile')
+      }
+      parts = ids.map(toolCallId => ({ type: 'tool_call', toolCallId }))
+    }
     if (next === 'navigation-caption' || next === 'navigation-caption-long') {
       const caption = '读取生成的图像'
       toolCalls.caption = call('caption', 'ExecuteCode', { code: '/* synthetic file preview */' }, next === 'navigation-caption-long' ? caption.repeat(40) : caption)
@@ -204,6 +214,77 @@ try {
     await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?scene=session&lang=${lang}${dark ? '&dark' : ''}${theme ? '&background&theme=' + theme : ''}`)
     await page.locator('.conversation-composer').waitFor()
     if (theme) await page.waitForFunction(value => document.documentElement.dataset.theme === value, theme)
+    if (process.env.EXECUTION_TRACE_SCENE === 'navigation-copy') {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+      await page.evaluate(async () => {
+        const { installSelectScope, applySelectScope } = await import('/src/shared/select-scope.ts')
+        const { clientFileReferences } = await import('/src/services/acp/file-references.ts')
+        // 复制回归只替换合成文件元数据，不读取真实文件。
+        clientFileReferences.resolveCurrent = async (_sessionId, input) => ({ input, status: 'resolved', kind: 'file', path: input.startsWith('/workspace/') ? input.slice('/workspace/'.length) : input })
+        installSelectScope()
+        applySelectScope(document, document.querySelector('.session-workspace-tools'))
+      })
+      const workspace = () => page.evaluate(async () => {
+        const { useWorkspacePanel } = await import('/src/features/workspace/store.ts')
+        const state = useWorkspacePanel.getState()
+        return JSON.stringify({ visible: state.visible, view: state.views['preview-account:preview-session'] })
+      })
+      for (const phase of ['navigation', 'navigation-copy-single', 'navigation-copy-batch']) {
+        await setPhase(page, phase)
+        if (phase === 'navigation-copy-batch') {
+          const expand = page.locator('.execution-tool[data-program] > .execution-tool-trigger')
+          if (await expand.getAttribute('aria-expanded') !== 'true') await expand.click()
+        }
+        const links = page.locator('.execution-tool-link')
+        await links.first().waitFor()
+        await page.waitForFunction(() => !document.querySelector('.execution-tool-link[data-file-status="checking"]'))
+        assert.equal(await links.count(), phase === 'navigation-copy-single' ? 1 : 2, '合成文件与网址都保留复制覆盖')
+        for (const link of await links.all()) for (const middle of [false, true]) {
+          // 批次展开时先等待按钮稳定且不再被过渡层裁切，不实际点击。
+          await link.click({ trial: true })
+          await page.evaluate(() => getSelection().removeAllRanges())
+          const before = await workspace()
+          const expanded = await page.locator('.execution-tool-expand').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-expanded')))
+          const box = await link.evaluate((node, middle) => {
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            const text = range.getBoundingClientRect(), bounds = node.getBoundingClientRect()
+            const left = Math.max(text.x, bounds.x), right = Math.min(text.right, bounds.right)
+            return { x: middle ? left + (right - left) / 4 : left + .5, endX: middle ? left + (right - left) * .75 : right - .5, y: text.y + text.height / 2, complete: !middle && text.width <= bounds.width + 1 }
+          }, middle)
+          await page.mouse.move(box.x, box.y)
+          await page.mouse.down()
+          assert.equal(await link.evaluate(node => getComputedStyle(node).userSelect), 'text', '按下网址或文件名后立即恢复当前区域选字')
+          await page.mouse.move(box.endX, box.y, { steps: 12 })
+          await page.mouse.up()
+          const selected = await page.evaluate(() => getSelection().toString())
+          if (!selected.trim()) {
+            await page.screenshot({ path: join(output, name + '-navigation-copy-failure.png') })
+          }
+          assert.ok(selected.trim(), `真实鼠标能从网址或文件名内部开始拖选：${name} / ${phase} / ${await link.textContent()}；截图 ${output}`)
+          if (box.complete) assert.equal(selected, await link.textContent(), '可见对象可以完整选中')
+          await page.evaluate(() => navigator.clipboard.writeText('copy-test-sentinel'))
+          await page.keyboard.press('ControlOrMeta+c')
+          assert.equal(await page.evaluate(() => navigator.clipboard.readText()), selected, '原生复制保留选中文字')
+          assert.equal(await workspace(), before, '拖选复制不打开浏览器或文件')
+          assert.deepEqual(await page.locator('.execution-tool-expand').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-expanded'))), expanded, '拖选复制不展开或收起详情')
+        }
+      }
+      const web = page.locator('.execution-tool-link').filter({ hasText: 'https://example.test/source' })
+      await web.focus()
+      await page.keyboard.press('Enter')
+      let state = JSON.parse(await workspace())
+      assert.equal(state.view.navigation.url, 'https://example.test/source', '键盘仍可打开网页')
+      const navigationId = state.view.navigation.id
+      await page.evaluate(() => getSelection().removeAllRanges())
+      await web.click()
+      state = JSON.parse(await workspace())
+      assert.ok(state.view.navigation.id > navigationId, '普通单击仍可打开网页')
+      await page.screenshot({ path: join(output, name + '-navigation-copy.png'), animations: 'disabled' })
+      assert.equal(loads, 1, '复制验证期间不重载会话')
+      await page.close()
+      continue
+    }
     const verifyWorkflowNames = async () => {
       await setPhase(page, 'workflows')
       await page.getByText((lang === 'en' ? 'Run workflow' : '执行工作流') + ' canvas-workflow', { exact: true }).waitFor()
@@ -787,7 +868,7 @@ try {
     await page.close()
   }
   assert.deepEqual(errors, [])
-  process.stdout.write(`${process.env.EXECUTION_TRACE_SCENE === 'workflows' ? '工作流标题浏览器专项通过' : '执行过程浏览器回归通过'}，截图：${output}\n`)
+  process.stdout.write(`${process.env.EXECUTION_TRACE_SCENE === 'workflows' ? '工作流标题浏览器专项通过' : process.env.EXECUTION_TRACE_SCENE === 'navigation-copy' ? '执行记录网址复制浏览器专项通过' : '执行过程浏览器回归通过'}，截图：${output}\n`)
 } finally {
   if (browser) await browser.close()
   await server.close()

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、常驻 Goal 入口与目标启动后才从输入框背后露出的窄背板；设置目标时只切换输入状态，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，Goal 入口位于该组之后，未启动及已启动标签均按客户端语言展示模式名称。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、加号菜单中的目标入口与目标启动后才从输入框背后露出的窄背板；设置目标时在正文开头显示蓝色目标标识与退出按钮，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，已启动标签保持原有位置和模式名称。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -748,40 +748,45 @@ function ComposerBody({
             <Button type="button" variant="ghost" size="icon-sm" className="composer-expand" aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setExpanded(value => !value)}>
               <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} className="size-3.5" aria-hidden="true" />
             </Button>
-            <InputGroupTextarea
-              ref={input}
-              className="composer-input"
-              rows={inputRows}
-              style={{ '--composer-input-rows': inputRows, height: 'auto' } as CSSProperties}
-              placeholder={goalArmed ? t('goal.placeholder') : placeholder ?? t(searchFiles ? 'composer.placeholderMention' : 'composer.placeholder')}
-              aria-label={draft.editing ? t('session.queue.editMessage') : t(newSession ? 'home.taskDescription' : 'session.composer')}
-              aria-describedby={keyboardHintId}
-              aria-autocomplete="list"
-              aria-controls={skillMenuOpen ? skillMenuId : mentionMenuOpen ? mentionMenuId : undefined}
-              aria-activedescendant={skillMenuOpen ? (commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined) : mentionMenuOpen && mentionEntries.length ? mentionMenuId + '-' + selectedMention : undefined}
-              value={draft.text}
-              disabled={Boolean((draft.editing || beginningEdit.current) && submitting)}
-              onChange={(event) => {
-                const at = event.target.selectionStart ?? event.target.value.length, end = event.target.selectionEnd ?? event.target.value.length
-                updateDraft({ ...currentDraft.current, text: event.target.value })
-                setCaret(at)
-                setSelectionEnd(end)
-                setDismissedSlash(null)
-                setDismissedMention(null)
-                syncMentionSearch(event.target.value, at, end)
-              }}
-              onSelect={event => {
-                setCaret(event.currentTarget.selectionStart)
-                setSelectionEnd(event.currentTarget.selectionEnd)
-                syncMentionSearch(event.currentTarget.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-              }}
-              onFocus={() => { setFocused(true); syncMentionSearch(currentDraft.current.text, caret, selectionEnd) }}
-              onPointerDown={exitHistory}
-              onBlur={() => { exitHistory(); setFocused(false); mentionSearch.current?.cancel() }}
-              onKeyDown={onKeyDown}
-              onPaste={onPaste}
-              autoFocus
-            />
+            <div className="composer-input-row" data-goal-armed={goalArmed || undefined}>
+              {goalArmed && <Button type="button" variant="ghost" size="xs" className="composer-goal-prefix" aria-pressed={true} aria-label={t('goal.exitMode')} title={t('goal.exitMode')} disabled={Boolean(!goalControl?.available || disabled || running || draft.editing)} onClick={() => { setGoalArmed(false); focusInput(currentDraft.current.text) }}>
+                <GoalIcon /><span>{t('goal.label')}</span><HugeiconsIcon icon={Cancel01Icon} size={12} />
+              </Button>}
+              <InputGroupTextarea
+                ref={input}
+                className="composer-input"
+                rows={inputRows}
+                style={{ '--composer-input-rows': inputRows, height: 'auto' } as CSSProperties}
+                placeholder={goalArmed ? t('goal.placeholder') : placeholder ?? t(searchFiles ? 'composer.placeholderMention' : 'composer.placeholder')}
+                aria-label={draft.editing ? t('session.queue.editMessage') : t(newSession ? 'home.taskDescription' : 'session.composer')}
+                aria-describedby={keyboardHintId}
+                aria-autocomplete="list"
+                aria-controls={skillMenuOpen ? skillMenuId : mentionMenuOpen ? mentionMenuId : undefined}
+                aria-activedescendant={skillMenuOpen ? (commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined) : mentionMenuOpen && mentionEntries.length ? mentionMenuId + '-' + selectedMention : undefined}
+                value={draft.text}
+                disabled={Boolean((draft.editing || beginningEdit.current) && submitting)}
+                onChange={(event) => {
+                  const at = event.target.selectionStart ?? event.target.value.length, end = event.target.selectionEnd ?? event.target.value.length
+                  updateDraft({ ...currentDraft.current, text: event.target.value })
+                  setCaret(at)
+                  setSelectionEnd(end)
+                  setDismissedSlash(null)
+                  setDismissedMention(null)
+                  syncMentionSearch(event.target.value, at, end)
+                }}
+                onSelect={event => {
+                  setCaret(event.currentTarget.selectionStart)
+                  setSelectionEnd(event.currentTarget.selectionEnd)
+                  syncMentionSearch(event.currentTarget.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+                }}
+                onFocus={() => { setFocused(true); syncMentionSearch(currentDraft.current.text, caret, selectionEnd) }}
+                onPointerDown={exitHistory}
+                onBlur={() => { exitHistory(); setFocused(false); mentionSearch.current?.cancel() }}
+                onKeyDown={onKeyDown}
+                onPaste={onPaste}
+                autoFocus
+              />
+            </div>
             {(headerRow || fileAttachments) && <InputGroupAddon align="block-start" className="composer-header flex-col items-stretch gap-0 p-0">
               {headerRow && <div className="composer-header-row">
                 <div className="composer-header-content">
@@ -796,7 +801,7 @@ function ComposerBody({
               <div className="composer-tools">
                 <ComposerMenu
                   side="top"
-                  goalControl={goalControl?.available ? { disabled: Boolean(disabled || running || currentGoal || draft.editing), onSelect: armGoal } : undefined}
+                  goalControl={goalControl ? { disabled: Boolean(!goalControl.available || disabled || running || currentGoal || draft.editing), onSelect: () => { armGoal(); return input.current } } : undefined}
                   onAddFiles={() => void pickFiles()}
                   filesDisabled={attachmentDisabled}
                   picking={picking}
@@ -806,7 +811,6 @@ function ComposerBody({
                 </ComposerMenu>
                 {expertControl}
                 {designControls}
-                {goalControl && !currentGoal && <Button type="button" variant="ghost" size="xs" className="composer-goal-chip" aria-pressed={goalArmed} disabled={Boolean(!goalControl.available || disabled || running || draft.editing)} aria-label={t(goalArmed ? 'goal.exitMode' : 'goal.start')} title={t(!goalControl.available ? 'goal.unavailable' : goalArmed ? 'goal.exitMode' : 'goal.description')} onClick={() => { if (goalArmed) { setGoalArmed(false); focusInput(currentDraft.current.text) } else armGoal() }}><GoalIcon /><span>{t('goal.mode')}</span>{goalArmed && <HugeiconsIcon icon={Cancel01Icon} size={11} />}</Button>}
                 {currentGoal && <span className="composer-goal-chip"><GoalIcon /><span>{t('goal.mode')}</span></span>}
               </div>
               <div className="composer-actions">

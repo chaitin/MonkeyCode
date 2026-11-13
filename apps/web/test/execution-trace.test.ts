@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实消息分组、工具摘要、搜索上下文与隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
+ * [INPUT]: 真实消息分组、工具摘要、搜索与文件上下文替身、隔离 Hook 状态的 AssistantMessage。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情，允许拖选复制且不误触导航，网址使用禁用原生拖放的真实链接且阻止页面跳转，单击与键盘打开保持可用。
  * [POS]: 会话执行过程的组件回归，已结束回复只保留外层执行入口、内部直接展示步骤且最终正文独立显示，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -65,6 +65,7 @@ function fixture(extra: Record<string, unknown> = {}) {
     '@monkeyai/ui/components/collapsible': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
+    '@/shared/markdown/MarkdownFile': { FileReference: 'FileReference', MarkdownFileContext: { value: null, Provider: 'MarkdownFilesProvider' } },
     './message-blocks': blocks,
     './useMessageFiles': { useMessageFiles: () => undefined },
     './ActivityViewport': { ActivityViewport: 'ActivityViewport' },
@@ -524,7 +525,7 @@ test('file and web summaries navigate independently of tool details and retain t
   assert.equal(link.props.title, 'banner-assets/flag-cat.png')
   assert.equal(nodes.find(node => node.type === 'Collapsible').props.open, false)
   assert.equal(elements(nodes.find(node => node.type === 'CollapsibleTrigger')).includes(link), false, '导航按钮不能嵌套在详情按钮中')
-  link.props.onClick()
+  link.props.onClick({ detail: 0 })
   assert.deepEqual(opened.pop(), ['banner-assets/flag-cat.png', { origin: { sessionId: 'child-session', cwd: '/workspace' }, mode: 'preview' }])
   assert.equal(elements(file()).find(node => node.type === 'Collapsible').props.open, false, '打开预览不能顺带展开详情')
   nodes.find(node => node.type === 'Collapsible').props.onOpenChange(true)
@@ -533,7 +534,13 @@ test('file and web summaries navigate independently of tool details and retain t
 
   for (const name of ['WebFetch', 'browser_builtin_open', 'mcp__monkey_browser__browser_builtin_open', 'mcp__monkeyai_browser__browser_builtin_open']) {
     const web = renderStep({ name, input: { url: 'https://example.com/source' } })
-    elements(web()).find(node => node.props.className?.includes('execution-tool-link')).props.onClick()
+    const link = elements(web()).find(node => node.props.className?.includes('execution-tool-link'))
+    assert.equal(link.type, 'a')
+    assert.equal(link.props.href, 'https://example.com/source')
+    assert.equal(link.props.draggable, false)
+    let prevented = false
+    link.props.onClick({ detail: 0, preventDefault() { prevented = true } })
+    assert.equal(prevented, true, '网址交给内置浏览器，不跳转当前对话页面')
     assert.equal(opened.pop(), 'https://example.com/source')
   }
   for (const call of [
@@ -543,6 +550,50 @@ test('file and web summaries navigate independently of tool details and retain t
     { name: 'Grep', input: { pattern: 'cat.png' } },
   ]) assert.equal(elements(renderStep(call)()).some(node => node.props.className?.includes('execution-tool-link')), false)
   assert.equal(elements(renderStep({ name: 'Read', input: { file_path: 'cat.png' } }, false)()).some(node => node.props.className?.includes('execution-tool-link')), false)
+})
+
+test('执行记录的文件和网址可拖选，选字不导航且单击与键盘仍可打开', () => {
+  const { JSDOM } = require('jsdom')
+  for (const program of [false, true]) for (const name of ['Read', 'mcp__monkey_browser__browser_builtin_open']) {
+    const opened: unknown[] = []
+    const f = fixture()
+    const call = { id: 'step', name, status: 'completed', input: name === 'Read' ? { file_path: '/workspace/banner-assets/flag-cat.png' } : { url: 'https://example.com/source' } }
+    const tree = f.assistant({
+      sessionId: 'child-session', cwd: '/workspace', running: true, streaming: true,
+      parts: (program ? ['program', 'step'] : ['step']).map(toolCallId => ({ type: 'tool_call', toolCallId })),
+      toolCalls: program ? { program: { id: 'program', name: 'ExecuteCode', status: 'completed', input: { code: '/* synthetic preview */' } }, step: { ...call, parentToolCallId: 'program' } } : { step: call },
+      onOpenWorkspaceFile: (...args: unknown[]) => opened.push(args), onOpenBrowser: (url: string) => opened.push(url),
+    })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+    const rendered = f.renderer(step)()
+    const link = elements(rendered).find(node => node.props.className?.includes('execution-tool-link'))
+    assert.ok(link.props.className.split(' ').includes('select-text'))
+    const dom = new JSDOM(`<${link.type}></${link.type}><p>其他正文</p>`)
+    try {
+      const doc = dom.window.document, button = doc.querySelector(link.type)!
+      button.textContent = link.props.children
+      const selection = doc.getSelection()!
+      const select = (node: Node) => {
+        const range = doc.createRange()
+        range.selectNodeContents(node)
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+      select(button.firstChild!)
+      link.props.onClick({ detail: 1, currentTarget: button, preventDefault() {} })
+      assert.equal(opened.length, 0, '拖选文件名或网址不触发预览')
+      assert.equal(elements(rendered).find(node => node.type === 'Collapsible').props.open, false, '拖选不展开详情')
+      link.props.onClick({ detail: 0, currentTarget: button, preventDefault() {} })
+      assert.equal(opened.length, 1, '键盘激活不受已有选区阻挡')
+      select(doc.querySelector('p')!)
+      link.props.onClick({ detail: 1, currentTarget: button, preventDefault() {} })
+      assert.equal(opened.length, 2, '无关选区不阻挡打开')
+      selection.removeAllRanges()
+      link.props.onClick({ detail: 1, currentTarget: button, preventDefault() {} })
+      assert.equal(opened.length, 3, '普通单击继续打开')
+    } finally { dom.window.close() }
+  }
 })
 
 test('program batches hide children until clicked and retain choices through updates and outer toggles', () => {
@@ -775,7 +826,7 @@ test('nested file steps retain workspace navigation with the original source ses
   const renderTrace = f.renderer(elements(tree).find(node => node.type?.name === 'ExecutionTrace'))
   const parent = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
   const renderParent = () => f.renderer(parent())()
-  elements(renderParent()).find(node => node.props.className?.includes('execution-tool-link')).props.onClick()
+  elements(renderParent()).find(node => node.props.className?.includes('execution-tool-link')).props.onClick({ detail: 0 })
   assert.deepEqual(opened, [['a.md', { origin: { sessionId: 'source-session', cwd: '/repo' }, mode: 'preview' }]])
   assert.equal(renderParent().props.open, false, '点击文件仍不展开详情')
   renderParent().props.onOpenChange(true)

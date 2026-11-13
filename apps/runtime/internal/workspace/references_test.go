@@ -34,7 +34,8 @@ func TestResolveReferenceBoundaries(t *testing.T) {
 		{"src/../src/", "resolved", "src", "directory"},
 		{".", "resolved", ".", "directory"},
 		{"../secret.txt", "outside", "", ""},
-		{root + "-copy/secret.txt", "outside", "", ""},
+		// 同属系统临时目录的绝对路径现已允许，文件不存在仍不能打开。
+		{root + "-copy/secret.txt", "missing", "", ""},
 		{"missing.txt", "missing", "", ""},
 		{name + "/child", "missing", "", ""},
 		{"", "invalid", "", ""},

@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 同任务专家切换、窗口设备目标、主/子会话文件和浏览器打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置；将默认关闭的摘要开关注入主、子会话转录视图。
+ * [INPUT]: 同任务专家切换、窗口设备目标、主/子会话文件和浏览器打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置；将默认关闭的摘要开关及全局反馈弹窗入口注入主、子会话转录视图。
  * [OUTPUT]: 提供 SessionPage，会话标题旁提供带明确归属及当前对话搜索入口的工具菜单，对话始终常驻且无收起操作，所有工具通过 WorkspaceToolsPortal 接入壳层，SessionTools 在启用设计能力时保持普通工具挂载，挂载后回收创建交接以免旧页误回首页；运行中空输入回车按队列顺序逐条插队，已暂停或在途条目不参与；首条消息提交完成前禁用新发送与配置，继续展示上传进度；创建交接沿用实时投影，首条提交快于路由时也不重复读取历史，重开与重连仍刷新；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，打开工具不改变对话停靠位置；页面不再持有分栏和尺寸偏好；组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。 目标创建和控制保留在同一会话。
  * [POS]: 对话与媒体模型共用分类菜单，上下文用量与压缩也交给它，任务执行中只看不改；输入 /compact 与弹窗里的压缩共用同一动作。会话页面组合层；执行专家切换不卸载任务画布，设计专家实际写画布时每轮只自动展开一次，设计问答门禁仅约束设计执行器；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计专家的风格和设计系统入口不依赖任务类型。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 远程设计执行仅展示历史、审批与文件并可切回通用；普通执行保留输入，即使任务有画布也不查询本机设计服务；复用附件保留文件身份。
  * 消息复用与方向键召回共用正文、附件转换；仅最新区间且无待提交输入时提供已加载的输入历史。
  * 偏好入口、系统写回和消息附加共用同一启用条件；未定设计类型仍携带选择，切回普通专家后停止写回及附加。
  * 输入框上方提示已选专家被删除，确认状态按账号和会话隔离；保留原专家菜单，切换仍遵守运行与待确认状态的门禁。
- * 加载与读取失败状态沿用 chat-page 容器和页头入口规则，继承同一工作区圆角。
+ * 首次读取期间保留 chat-page 和页头，不插入加载文案；读取失败仍显示错误状态，继承同一工作区圆角。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { FileAttachment } from '@monkeyai/host-bridge'
@@ -228,11 +228,11 @@ export function SessionPage() {
     return (
       <div className="chat-page flex h-full flex-col">
         <PageHeader title={t('nav.newSession')} sidebarTrigger={false} />
-        <Empty className="flex-1">
+        {(loadError || (ready && !known)) && <Empty className="flex-1">
           <EmptyHeader>
-            <EmptyDescription>{loadError || (ready && !known) ? t('session.notFound') : t('session.loading')}</EmptyDescription>
+            <EmptyDescription>{t('session.notFound')}</EmptyDescription>
           </EmptyHeader>
-        </Empty>
+        </Empty>}
       </div>
     )
   }
@@ -262,9 +262,9 @@ export function SessionPage() {
         <Button size="xs" variant="outline" disabled={view.pendingExpertSwitch ? !ready || Boolean(view.configuring) : expertDisabled} onClick={() => void (view.pendingExpertSwitch ? recoverExpert(view.id) : setExpert(view.id, '')).catch(error => toast.error(errorMessage(error)))}>{t(view.pendingExpertSwitch ? 'session.retry' : 'capabilities.experts.useGeneral')}</Button>
       </div>
       <div ref={transcriptRef} className="chat-body"><div className="chat-main">
-        <TranscriptView view={historyView} summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} />
+        <TranscriptView view={historyView} summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onOpenFeedback={showFeedback} />
       </div></div>
-      <SubagentDialog summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} />
+      <SubagentDialog summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onOpenFeedback={showFeedback} />
       <WorkspaceToolsPortal key="tools">
         <SessionTools key={JSON.stringify(workspace.scope)} sessionId={view.id} scope={workspace.scope} cwd={view.cwd} files={view.files} navigation={workspace.view.navigation}
           panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} />
@@ -389,7 +389,7 @@ export function SessionPage() {
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
-        <TranscriptView view={view} summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onReuseMessage={reuseMessage} renderQuestionCard={view.design ? props => <DesignProductionQuestion {...props} sessionId={view.id} designPath={view.design!.localDesignPath} /> : undefined} />
+        <TranscriptView view={view} summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onOpenFeedback={showFeedback} onReuseMessage={reuseMessage} renderQuestionCard={view.design ? props => <DesignProductionQuestion {...props} sessionId={view.id} designPath={view.design!.localDesignPath} /> : undefined} />
         {showStyleCard && <div className="chat-column shrink-0"><div className="design-style-card" role="group" data-interaction="question" aria-label={t('design.styleCard.ariaLabel')}>
           <strong>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckTitle' : 'design.styleCard.title')}</strong><span>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckHint' : 'design.styleCard.hint')}</span>
           <DesignStyleSuggestions request={initialRequest} designType={view.design?.designType === 'slide_deck' ? 'slide_deck' : 'prototype'} onSelect={chooseCardStyle} />
@@ -490,7 +490,7 @@ export function SessionPage() {
             />
           </div>
       </div>
-      <SubagentDialog summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} />
+      <SubagentDialog summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onOpenFeedback={showFeedback} />
     </div>
   </>
 

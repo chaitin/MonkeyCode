@@ -56,7 +56,7 @@ tag 安装包上传仍为必过步骤：scripts/artifact-webdav.mjs 只在上传
 ARTIFACTS_WEBDAV_INSECURE 从同名 Secret 优先读取，兼容 Variable，只注入上传步骤；未配置时默认 `1`，即跳过 WebDAV HTTPS 证书校验（内网 WebDAV 常用自签证书）。要重新校验，把它显式设成 `0` 或其他非 1 的值。该开关不注入构建步骤，也不修改全局 TLS 设置。
 ci 的 Linux 任务（check、quality、integration、ohos）和 desktop 的 linux-x64 只跑带 linux/x64 标签的 self-hosted runner，不回退 ubuntu-latest。
 上述 Linux 任务使用 chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest 的 job 容器，凭据由 runner 上的 `docker login` 提供，container 不带 credentials——用 GITHUB_TOKEN 登录阿里云 registry 会直接失败；ohos 改用 ohos-hap-builder 镜像，ci-image 构建任务仍在宿主机执行。
-ubuntu-ci-runner 镜像内置 Go（golang:1.27）与 Node（node:24），quality、integration 与 desktop 的 linux-x64 因此不再跑 setup-node/setup-go——国内到 github.com/actions/go-versions 与 nodejs.org 经常断流，曾让 job 在第一步就失败。编译用的 Go 版本仍由 apps/runtime/go.mod 的 toolchain 行经 GOTOOLCHAIN 固定成 go1.26.9，由 goproxy.cn 下载到持久化的 GOMODCACHE。Windows 与 ohos 的 job 不在该镜像里，仍由各自的 setup 动作或镜像提供。
+ubuntu-ci-runner 镜像内置 Go（golang:1.27）与 Node（node:24），quality、integration 与 desktop 的 linux-x64 因此不再跑 setup-node/setup-go——国内到 github.com/actions/go-versions 与 nodejs.org 经常断流，曾让 job 在第一步就失败。编译用的 Go 版本仍由 apps/runtime/go.mod 的 toolchain 行经 GOTOOLCHAIN 固定，由 goproxy.cn 下载到持久化的 GOMODCACHE。integration 在 Go 测试前读取同一锁定版本并写入 GITHUB_ENV，让后续测试、两项模块扫描、引擎扫描与构建共用该工具链，不使用镜像里较新的默认 Go。Windows 与 ohos 的 job 不在该镜像里，仍由各自的 setup 动作或镜像提供。
 Linux job 容器使用 --init 回收孤儿进程，避免进程退出测试被僵尸 PID 阻塞。
 日常 Windows CI 与 Windows x64 发行使用 [self-hosted, windows, x64]；macOS 双架构发行均使用 [self-hosted, macOS, ARM64]，没有 Windows ARM 构建任务。
 mac-x64 在固定 Rust 工具链（当前 1.89.0）安装 x86_64-apple-darwin target；构建保持 ARM64 Node，打包后下载同版本 x64 Electron 到 RUNNER_TEMP 并切换 x64 Node，两项原有 smoke 均经 Rosetta 执行。runner 必须预装 Rosetta，Node/Electron 架构探测失败直接阻断；不依赖保留的 ARM64 binaries，不修改共享 Electron 安装目录。

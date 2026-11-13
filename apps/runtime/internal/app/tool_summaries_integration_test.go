@@ -1,5 +1,5 @@
 // [INPUT]: 真实设置路由、当前平台引擎及本机模型协议替身。
-// [OUTPUT]: 验证已有会话运行中关闭和开启两类摘要，统计真实模型请求，并核对工具仍执行。
+// [OUTPUT]: 验证已有会话实时切换进度摘要，执行后批次摘要始终不再生成，工具执行及输出不变。
 // [POS]: 摘要实时开关跨进程回归，不调用外部模型。
 // [PROTOCOL]: 变更时检查 guidelines.md。
 package app
@@ -83,11 +83,6 @@ func TestLiveSummaryConfigurationWithRealEngine(t *testing.T) {
 				if phase.enabled {
 					select {
 					case <-phase.progress:
-					case <-ctx.Done():
-						return
-					}
-					select {
-					case <-phase.batch:
 					case <-ctx.Done():
 						return
 					}
@@ -181,7 +176,7 @@ func TestLiveSummaryConfigurationWithRealEngine(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("tool turn did not finish")
 		}
-		if gotBatch, gotProgress := batches.Load()-beforeBatch, progresses.Load()-beforeProgress; (gotBatch > 0) != enabled || (gotProgress > 0) != enabled {
+		if gotBatch, gotProgress := batches.Load()-beforeBatch, progresses.Load()-beforeProgress; gotBatch != 0 || (gotProgress > 0) != enabled {
 			t.Fatalf("enabled=%v: actual batch requests=%d, progress requests=%d", enabled, gotBatch, gotProgress)
 		}
 	}

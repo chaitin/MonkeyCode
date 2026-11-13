@@ -1991,7 +1991,7 @@
       "name": "_monkeyai/config/display/set",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "保存摘要偏好；tool_summaries 控制展示，tool_use_summaries 控制新建和恢复会话的摘要生成；展示默认开启，生成默认关闭",
+      "summary": "保存摘要偏好；tool_summaries 为旧展示偏好，tool_use_summaries 仅控制当前和后续会话的执行中进度摘要生成，默认关闭；执行后批次小结不再生成",
       "params": {
         "fields": {
           "tool_summaries": {

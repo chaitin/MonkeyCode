@@ -1,10 +1,11 @@
 /**
  * [INPUT]: Markdown 链接、行内代码、纯路径代码块及会话已记录的文件路径。
- * [OUTPUT]: 文件候选、独立行列位置、共享验证回退和显示名称；歧义文件名的存在性由 runtime 决定。
+ * [OUTPUT]: 文件候选、独立行列位置、共享验证回退和实际路径显示名称；歧义文件名的存在性由 runtime 决定。
  * [POS]: Markdown 文件引用纯函数；显式链接目标优先于显示名称。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { WorkspaceReference } from '@monkeyai/protocol'
+import { workspaceAbsolutePath } from '../workspace-path.ts'
 
 export interface FilePosition { line: number; column?: number }
 export interface FileCandidate { path: string; position?: FilePosition; fallbackPath?: string }
@@ -15,6 +16,7 @@ export async function resolveCandidate(files: { resolve(path: string, refresh?: 
 
 export function fileReferenceLabel(candidate: FileCandidate, path: string, workspace: string): string {
   if (path === '.') return workspace
+  if (path.startsWith('@temporary/')) path = workspaceAbsolutePath(path, '')
   const position = candidate.position
   return path + (position ? `:${position.line}${position.column ? `:${position.column}` : ''}` : '')
 }

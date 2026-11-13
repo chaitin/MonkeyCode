@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话工作区查询、os.Root 文件身份与目录边界、能力提供方地址。
-// [OUTPUT]: 提供本机文件服务和流式能力代理；文件通过同一根句柄预检与读取，设计二进制上传头仅在本机界面入口放行，截图代理记录阶段。
+// [OUTPUT]: 提供工作区及临时产物的本机文件服务和流式能力代理；文件通过同一根句柄预检与读取，设计上传头仅在本机界面入口放行。
 // [POS]: 本机文件与能力访问边界；签名和根目录校验独立于主连接 token。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package httpserver
@@ -24,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
 
 // /files/<grant>/<path>（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：会话工作区内的文件，以及界面发布的 HTML 页面。
@@ -54,7 +56,8 @@ var fileTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".avif": "image/avif",
 	".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
 	".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf",
-	".pdf":  "application/pdf",
+	".pdf": "application/pdf",
+	".md":  "text/plain; charset=utf-8", ".markdown": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8",
 	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -237,13 +240,26 @@ func (f *WorkspaceFiles) Serve(w http.ResponseWriter, r *http.Request, grant, ra
 		plain(w, http.StatusNotFound, "Not found")
 		return
 	}
-	root, err := os.OpenRoot(cwd)
+	canonical, err := workspace.Root(cwd)
+	if err != nil {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	selected, target, err := workspace.PreviewLocation(cwd, canonical, strings.Join(parts, "/"))
+	if err != nil {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	if _, err := workspace.Path(selected, target); err != nil {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	root, err := os.OpenRoot(selected)
 	if err != nil {
 		plain(w, http.StatusNotFound, "Not found")
 		return
 	}
 	defer root.Close()
-	target := filepath.Join(parts...)
 	// Root.Lstat 从句柄取得文件身份；Windows 的 os.Lstat 会延迟按路径读取文件 ID。
 	info, err := root.Lstat(target)
 	if err != nil || !info.Mode().IsRegular() {

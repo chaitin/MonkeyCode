@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖界面偏好和系统明暗模式。
- * [OUTPUT]: 提供 useIsDark 与 ThemeProvider，应用主题、预设/自定义强调色、自定义背景、选择列表默认值和原生窗口占位缩放系数，并载入主题揭开样式。自定义色同时写入用户气泡原色，切回预设时一并清除。
+ * [OUTPUT]: 提供 useIsDark 与 ThemeProvider，应用主题、预设/自定义强调色、自定义背景、选择列表默认值和原生窗口占位缩放系数，并载入主题揭开样式。自定义色只在普通明暗主题写入用户气泡原色；冰川蓝和磨砂灰保留自身纸色，切回预设时清除自定义变量。
  * [POS]: 共享主题接缝；终端等内容组件读取解析后的明暗状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,13 +53,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.accent = accent
     if (accent !== 'custom') return
     const style = document.documentElement.style
-    const variables = { ...customAccentVars(customAccent, dark), ...userBubbleVars(customAccent, dark) }
+    const named = theme === 'century-blue' || theme === 'textured-gray'
+    const variables = { ...customAccentVars(customAccent, dark), ...(named ? {} : userBubbleVars(customAccent, dark)) }
     style.removeProperty('--user-bubble-edge')
     for (const [name, value] of Object.entries(variables)) style.setProperty(name, value)
     return () => {
       style.removeProperty('--user-bubble-edge')
       for (const name of Object.keys(variables)) style.removeProperty(name)
     }
-  }, [accent, customAccent, dark])
+  }, [accent, customAccent, dark, theme])
   return <SelectContentDefaultsProvider value={theme === 'textured-gray' || theme === 'century-blue' ? embossedSelectDefaults : defaultSelectDefaults}><ThemeBackground />{children}</SelectContentDefaultsProvider>
 }

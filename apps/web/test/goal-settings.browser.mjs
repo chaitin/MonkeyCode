@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设置页面、Goal 入口和隔离 ACP 配置夹具。
- * [OUTPUT]: 验证目标设置命名、2 亿 Token 系统默认预算、当前自定义预算与恢复默认、草稿隔离、默认预算输入、保存、重载、清除、新目标继承和旧目标保留，以及中文桌面与英文暗色窄窗，核对未启动、设置中及已启动模式标签。
+ * [OUTPUT]: 验证目标设置命名、2 亿 Token 系统默认预算、当前自定义预算与恢复默认、草稿隔离、默认预算输入、保存、重载、清除、新目标继承和旧目标保留，以及中文桌面与英文暗色窄窗，核对加号菜单入口、正文开头的目标标识及原有已启动模式标签。
  * [POS]: WEB_PREVIEW_URL=http://localhost:5180 node apps/web/test/goal-settings.browser.mjs；不连接真实账号或模型，不代替 Win7 真机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,10 @@ const errors = []
 page.on('pageerror', error => errors.push(error.message))
 await page.route('**/*', route => /^https?:/.test(route.request().url()) && !route.request().url().startsWith(base) ? route.abort() : route.continue())
 const open = query => page.goto(new URL('test/session-controls-preview.html?' + query, base).href)
+const chooseGoal = async (english = false) => {
+  await page.getByRole('button', { name: english ? 'More actions' : '更多操作', exact: true }).click()
+  await page.getByRole('menuitem', { name: english ? 'Goal' : '目标', exact: true }).click()
+}
 const input = () => page.locator('#goal-default-budget')
 const save = (name = '保存') => page.getByRole('button', { name, exact: true })
 const saved = budget => page.waitForFunction(value => document.documentElement.dataset.savedGoalBudget === JSON.stringify(value), budget)
@@ -47,9 +51,9 @@ try {
   assert.equal(await input().inputValue(), '50000', '重载后预算必须回显')
   assert.equal(await page.getByRole('status').filter({ hasText: '当前默认预算：50,000 Token' }).count(), 1)
   await page.getByRole('button', { name: '关闭设置', exact: true }).click()
-  assert.equal((await page.locator('.composer-goal-chip').textContent()).trim(), '目标模式')
-  await page.getByRole('button', { name: '设为目标', exact: true }).click()
-  assert.equal((await page.locator('.composer-goal-chip').textContent()).trim(), '目标模式')
+  assert.equal(await page.locator('.composer-goal-chip').count(), 0)
+  await chooseGoal()
+  assert.equal((await page.locator('.composer-goal-prefix').textContent()).trim(), '目标')
   await page.setViewportSize({ width: 360, height: 740 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
   await page.setViewportSize({ width: 1133, height: 760 })
@@ -77,7 +81,7 @@ try {
   await input().waitFor()
   assert.equal(await input().inputValue(), '200000000')
   await page.getByRole('button', { name: '关闭设置', exact: true }).click()
-  await page.getByRole('button', { name: '设为目标', exact: true }).click()
+  await chooseGoal()
   await page.locator('.composer-input').fill('验证清除后的新目标')
   await page.locator('.composer-input').press('Enter')
   await page.locator('.composer-goal-time').waitFor()
@@ -99,9 +103,9 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
   await page.screenshot({ path: resolve('.cache/goal-budget-settings-dark-narrow-en.png') })
   await page.getByRole('button', { name: 'Close settings', exact: true }).click()
-  assert.equal((await page.locator('.composer-goal-chip').textContent()).trim(), 'Goal')
-  await page.getByRole('button', { name: 'Set a goal', exact: true }).click()
-  assert.equal((await page.locator('.composer-goal-chip').textContent()).trim(), 'Goal')
+  assert.equal(await page.locator('.composer-goal-chip').count(), 0)
+  await chooseGoal(true)
+  assert.equal((await page.locator('.composer-goal-prefix').textContent()).trim(), 'Goal')
   await page.locator('.composer-input').fill('Verify the English goal label')
   await page.locator('.composer-input').press('Enter')
   await page.locator('[data-goal-status="active"]').waitFor()

@@ -1,10 +1,10 @@
 /*
  * [INPUT]: 依赖文件验证状态、MarkdownFile/MarkdownFileBlock 结构及主题变量。
- * [OUTPUT]: 提供文件引用、目录入口与复制按钮的状态样式。
- * [POS]: Markdown 的文件交互外观；验证状态不改变行内文字布局。
+ * [OUTPUT]: 提供文件引用、失效路径与原因、目录入口及复制按钮的状态样式；可点击文件名的代码底色使用 6% 文字强调色，保留轻量提示而不叠灰底。
+ * [POS]: Markdown 的文件交互外观；成功或检查中保持行内布局，失效原因另起一行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-/* File verification only changes color/interaction, never the text's layout. */
+/* Keep the original reference inline; explicit failures add a separate detail line. */
 .markdown-file-reference {
   display: inline;
   padding: 0;
@@ -17,9 +17,13 @@
 }
 button.markdown-file-reference { color: var(--primary-text); cursor: pointer; }
 button.markdown-file-reference > code { color: inherit; }
+button.markdown-file-reference > code.inline-code { background: color-mix(in srgb, var(--primary-text) 6%, transparent); }
 button.markdown-file-reference:hover { text-decoration: underline; }
 button.markdown-file-reference:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
 .markdown-file-reference[data-file-status="unavailable"] { text-decoration: underline dotted; }
+.markdown-file-failure { display: inline-block; max-width: 100%; vertical-align: top; }
+.markdown-file-failure-detail { display: block; color: var(--muted-foreground); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.markdown-file-failure-detail > code { font-size: inherit; }
 
 .markdown-file-list { display: flex; flex-direction: column; gap: 2px; margin-block: 6px; }
 .markdown-file-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
