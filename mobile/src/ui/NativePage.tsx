@@ -29,9 +29,9 @@ import { ThemeProvider, useTheme } from './ThemeProvider';
 import { HeaderEffectsContext } from './header-effects';
 import {
   nativePageContent,
-  nativePageSnapshot,
+  nativePageRevision,
   requestSheetDismiss,
-  subscribeNativePages,
+  subscribeNativePage,
 } from './native-page-store';
 import { harmonyNativeNavigation } from './harmony-native-navigation';
 import { ImeOwnerProvider, useKeyboardHeight } from './keyboard';
@@ -54,7 +54,12 @@ const keyboardLog = createLogger('native-page-keyboard');
 const SHEET_SLIDE_MS = 260;
 
 function Content({ pageKey }: { pageKey: string }) {
-  useSyncExternalStore(subscribeNativePages, nativePageSnapshot);
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeNativePage(pageKey, listener),
+    [pageKey],
+  );
+  const getRevision = useCallback(() => nativePageRevision(pageKey), [pageKey]);
+  useSyncExternalStore(subscribe, getRevision);
   const theme = useTheme();
   const ready = useNativePageReady(pageKey);
   const keyboard = useKeyboardHeight();
