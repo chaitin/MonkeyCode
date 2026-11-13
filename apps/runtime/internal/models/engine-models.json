@@ -1,5 +1,5 @@
 {
-  "revision": "ac49b136a235ca25ecf1d3599d4fe3b9c14cba85",
+  "revision": "997b3aef9b9a5cbcd164f1b02d814899b59ec5a1",
   "models": {
     "profile:kimi-k3": {
       "thinking_control": "effort",
@@ -719,8 +719,9 @@
         "openai-responses": {}
       }
     },
-    "model:*grok-4.7*": {
+    "model:*grok-*": {
       "protocols": {
+        "anthropic": {},
         "openai-chat": {},
         "openai-responses": {}
       }
