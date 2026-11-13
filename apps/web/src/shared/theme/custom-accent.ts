@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖六位十六进制色号和解析后的明暗状态。
- * [OUTPUT]: 生成自定义主题色的填充、悬停、文字和焦点变量，保证文字对比度。用户气泡另用所选原色，字色按对比度翻转，只有黑字和白字都不够时才微调亮度。
+ * [OUTPUT]: 生成自定义主题色的填充、悬停、文字和焦点变量。按钮与用户气泡优先保留所选原色，按对比度翻转字色，只有两种字色都不够时才微调填充；页面文字与焦点独立适配明暗底色。
  * [POS]: 外观自定义颜色与全局主题之间的纯函数接缝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,7 +26,7 @@ function luminance(color: RGB): number {
   return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
 }
 
-// 在 sRGB 范围内朝黑/白微调，原色已可读时保持不变；不把用户选的浅色直接铺在白字下面。
+// 在 sRGB 范围内朝黑/白微调，原色已可读时保持不变。
 function readable(color: RGB, target: RGB, background: RGB, ratio: number): RGB {
   const bg = luminance(background)
   for (let step = 0; step <= 100; step++) {
@@ -39,21 +39,24 @@ function readable(color: RGB, target: RGB, background: RGB, ratio: number): RGB 
 
 export function customAccentVars(value: string, dark: boolean): Record<string, string> {
   const color = rgb(value)
-  const black: RGB = [0, 0, 0]
-  const white: RGB = [255, 255, 255]
-  const fill = readable(color, black, white, 5)
+  const { fill, foreground } = readableFill(color, 5)
+  // 悬停仍用同一字色；纯黑/纯白已无法继续加深/提亮时，反向轻调并守住对比度。
+  const hoverTarget = foreground === WHITE ? BLACK : WHITE
+  let hover = mix(fill, hoverTarget, 0.12)
+  if (hex(hover) === hex(fill)) hover = readable(mix(fill, foreground, 0.08), hoverTarget, foreground, 5)
   // 使用比实际浅色外壳稍暗、比深色卡片稍亮的参照底色，给不同主题留出余量。
-  const text = readable(color, dark ? white : black, dark ? [64, 64, 68] : [232, 234, 238], 4.5)
+  const text = readable(color, dark ? WHITE : BLACK, dark ? [64, 64, 68] : [232, 234, 238], 4.5)
   const primary = hex(fill)
+  const label = hex(foreground)
   const ring = hex(text)
   return {
     '--primary': primary,
-    '--primary-foreground': '#FFFFFF',
-    '--primary-hover': hex(mix(fill, black, 0.12)),
+    '--primary-foreground': label,
+    '--primary-hover': hex(hover),
     '--primary-text': ring,
     '--ring': ring,
     '--sidebar-primary': primary,
-    '--sidebar-primary-foreground': '#FFFFFF',
+    '--sidebar-primary-foreground': label,
     '--sidebar-ring': ring,
   }
 }
@@ -68,22 +71,26 @@ function contrast(color: RGB, other: RGB): number {
   return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05)
 }
 
-// 气泡要看得出所选颜色，并且不描边。字色能读就保留原色；只有黑字白字都不够时才挪亮度。
-export function userBubbleVars(value: string, dark: boolean): Record<string, string> {
-  const picked = rgb(value)
+// 先换字色，不为迁就白字把浅色混成灰色。
+function readableFill(picked: RGB, ratio: number): { fill: RGB; foreground: RGB } {
   const onWhite = contrast(picked, WHITE)
   const onInk = contrast(picked, INK)
   let fill = picked
   let foreground = INK
-  if (onWhite >= 4.5 && onWhite >= onInk) foreground = WHITE
-  else if (onInk >= 4.5) foreground = INK
+  if (onWhite >= ratio && onWhite >= onInk) foreground = WHITE
+  else if (onInk >= ratio) foreground = INK
   else if (onWhite >= onInk) {
     foreground = WHITE
-    fill = readable(picked, BLACK, WHITE, 4.5)
+    fill = readable(picked, BLACK, WHITE, ratio)
   } else {
     foreground = INK
-    fill = readable(picked, WHITE, INK, 4.5)
+    fill = readable(picked, WHITE, INK, ratio)
   }
+  return { fill, foreground }
+}
+
+export function userBubbleVars(value: string, dark: boolean): Record<string, string> {
+  const { fill, foreground } = readableFill(rgb(value), 4.5)
   return {
     '--user-bubble': hex(fill),
     '--user-bubble-foreground': hex(foreground),

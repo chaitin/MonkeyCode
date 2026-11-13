@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台、外观设置、主题 Provider 和隔离 Chromium。
- * [OUTPUT]: 验证自定义色入口、取色/色号同步、草稿恢复、主题切换、持久化、键盘操作与窄屏布局，并保存截图。
+ * [OUTPUT]: 验证自定义色入口、取色/色号同步、草稿恢复、主题切换、持久化、键盘操作与窄屏布局；核对浅黄、浅蓝和深色的真实发送按钮及普通主题气泡保留原色，并保存截图。
  * [POS]: node apps/web/test/custom-accent.browser.mjs；仅连接本机夹具，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,9 +46,9 @@ try {
     const openPicker = async () => { await trigger.click(); await hex.waitFor() }
     await page.goto(url)
     await open()
-    assert.equal(await page.locator('[role=radio][data-accent]').count(), 8)
+    assert.equal(await page.locator('input[type=radio][data-accent]').count(), 8)
     assert.equal(await hex.count(), 0, '自定义编辑器默认收起')
-    await custom.click()
+    await custom.locator('..').click()
     await openPicker()
     await hex.fill('3b82f6')
     await page.waitForFunction(async () => (await window.monkeyai.getPrefs()).customAccent === '#3B82F6')
@@ -79,15 +79,15 @@ try {
     await hex.press('Escape')
     await page.waitForFunction(() => document.querySelector('[data-color-picker-trigger]')?.getAttribute('aria-expanded') === 'false')
     assert.equal(await custom.isVisible(), true, 'Escape 只关闭调色盘，不关闭设置')
-    const preset = page.locator('[role=radio][data-accent=ink]')
-    await preset.click()
+    const preset = page.locator('input[type=radio][data-accent=ink]')
+    await preset.locator('..').click()
     assert.equal(await hex.count(), 0)
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--primary')), '', '切回预设清除自定义变量')
-    const lastPreset = page.locator('[role=radio][data-accent=pink]')
+    const lastPreset = page.locator('input[type=radio][data-accent=pink]')
     await lastPreset.focus()
     await lastPreset.press('ArrowRight')
     await page.waitForFunction(() => document.documentElement.dataset.accent === 'custom')
-    assert.equal(await custom.getAttribute('aria-checked'), 'true', '键盘可以选择自定义色')
+    assert.equal(await custom.isChecked(), true, '键盘可以选择自定义色')
     await openPicker()
     assert.equal(await hex.inputValue(), '7C3AED')
     const before = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary-text'))
@@ -97,9 +97,36 @@ try {
     assert.equal((await page.evaluate(() => window.monkeyai.getPrefs())).customAccent, '#7C3AED')
     await page.reload()
     await open()
-    await custom.click()
+    await custom.locator('..').click()
     await openPicker()
     assert.equal(await hex.inputValue(), '7C3AED', '重开页面保留自定义色号')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.querySelector('[data-color-picker-trigger]')?.getAttribute('aria-expanded') === 'false')
+    await page.getByRole('button', { name: lang === 'en' ? 'Close settings' : '关闭设置', exact: true }).click()
+    await page.locator('.composer-input').fill('核对主题色')
+    const send = page.locator('.composer-send')
+    await page.waitForFunction(() => !document.querySelector('.composer-send')?.disabled)
+    const cssRgb = color => `rgb(${[1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16)).join(', ')})`
+    for (const color of ['#EFEFD1', '#C6DBFE', '#18181B']) {
+      await page.evaluate(async ({ color, theme }) => {
+        const { usePrefs } = await import('/src/shared/prefs/store.ts')
+        usePrefs.getState().update({ theme, accent: 'custom', customAccent: color })
+      }, { color, theme })
+      const fill = cssRgb(color)
+      await page.waitForFunction(fill => getComputedStyle(document.querySelector('.composer-send')).backgroundColor === fill, fill)
+      const label = cssRgb(color === '#18181B' ? '#FFFFFF' : '#1A1A1A')
+      assert.equal(await send.evaluate(node => getComputedStyle(node).color), label, `${theme}: 发送箭头随底色翻转`)
+      if (theme === 'light' || theme === 'dark') {
+        const bubble = page.locator('.chat-message[data-role=user] > .bg-primary').first()
+        assert.equal(await bubble.evaluate(node => getComputedStyle(node).backgroundColor), fill, `${theme}: 气泡保留原色`)
+        assert.equal(await bubble.evaluate(node => getComputedStyle(node).color), label, `${theme}: 气泡文字可读`)
+        assert.equal(await bubble.evaluate(node => getComputedStyle(node).boxShadow), 'none', '不叠灰色投影')
+      }
+      if (color === '#EFEFD1') await page.screenshot({ path: join(output, `${theme}-${width}-pale-yellow.png`), animations: 'disabled' })
+      await send.hover()
+      await page.waitForFunction(fill => getComputedStyle(document.querySelector('.composer-send')).backgroundColor !== fill, fill)
+      await page.mouse.move(0, 0)
+    }
     await context.close()
   }
   assert.deepEqual(errors, [], '无页面错误')
