@@ -43,6 +43,7 @@
 - `zh-CN.ts`：全局中文界面文案，含会话工具菜单归属及搜索动作，目录工具统一称为「文件」，输入框快捷键提示（发送、加入待发送、保存修改、浏览历史）统一用「 · 」分隔，模型弹窗有思考深度说明、上下文压缩说明与快满提示、「压缩」短按钮和执行中只看提示，聚合浏览器、计费与设置模块文本，含运行时安装包下载失败、内容不符和发行变化；中文文案里产品叫「百智办公」、扩展叫「百智办公浏览器」（英文文案 MonkeyAI / MonkeyAI Browser）。
 
 session.expandMessage 与 session.collapseMessage 提供用户长消息展开、收起的中英文文案。
+session.feedbackMessage 提供模型回复操作按钮的中英文悬停与读屏名称「提交反馈 / Send feedback」。
 
 session.activity 提供运行阶段、准备步骤和等待模型状态；不提供无输出时长或停止建议。计时单位由 session.duration 提供。中英文同步。
 
