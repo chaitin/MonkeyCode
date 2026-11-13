@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // [INPUT]: 依赖真实 Unix PTY、sh、stty 和受限测试生命周期。
-// [OUTPUT]: 验证尺寸与输入输出、退出码、写入取消和关联进程回收。
+// [OUTPUT]: 验证尺寸与输入输出、启动前确定的轮询读取、退出码、写入取消和关联进程回收。
 // [POS]: 平台回归；不用假进程替代控制终端和 OS 阻塞行为。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package pty
@@ -19,7 +19,11 @@ import (
 
 func startShell(t *testing.T, script string) *unixProcess {
 	t.Helper()
-	backend := New("")
+	return startShellWithBackend(t, New(""), script)
+}
+
+func startShellWithBackend(t *testing.T, backend Backend, script string) *unixProcess {
+	t.Helper()
 	if err := backend.Available(); err != nil {
 		t.Fatal(err)
 	}
@@ -65,8 +69,7 @@ func TestUnixInputResizeAndExit(t *testing.T) {
 // 鸿蒙上 pty master 不会唤醒 netpoll，读取改走直接轮询。这里强制打开同一分支，
 // 确认轮询读取仍能拿到输出、正常退出并完成尾部排空。
 func TestUnixPolledReadDeliversOutput(t *testing.T) {
-	p := startShell(t, `printf 'POLLED\n'; exit 3`)
-	p.pollRead = true
+	p := startShellWithBackend(t, unixBackend{pollRead: true}, `printf 'POLLED\n'; exit 3`)
 	out := readOutput(t, p)
 	out.until("POLLED")
 	code, err := p.Wait()

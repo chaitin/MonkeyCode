@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // [INPUT]: 依赖 creack/pty、Unix 会话和进程枚举，及单写入者调用约束。
-// [OUTPUT]: 提供 Unix Backend 和真实控制终端的 Process；鸿蒙上读主端改为轮询。
+// [OUTPUT]: 提供 Unix Backend 和真实控制终端的 Process；启动输出泵前确定读取方式，鸿蒙上读主端改为轮询。
 // [POS]: 平台适配；I/O 取消只影响本次写入，关闭回收仍属于本终端会话的进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package pty
@@ -21,13 +21,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type unixBackend struct{}
+type unixBackend struct{ pollRead bool }
 
-func New(_ string) Backend           { return unixBackend{} }
+func New(_ string) Backend           { return unixBackend{pollRead: IsHarmonyOS()} }
 func (unixBackend) Name() string     { return "unix" }
 func (unixBackend) Available() error { _, err := liveProcessIDs(); return err }
 
-func (unixBackend) Start(ctx context.Context, cfg Config) (Process, error) {
+func (backend unixBackend) Start(ctx context.Context, cfg Config) (Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -50,15 +50,14 @@ func (unixBackend) Start(ctx context.Context, cfg Config) (Process, error) {
 		if fd >= 0 {
 			_ = unix.Close(fd)
 		}
-		return abortStart(newUnixProcess(raw, cmd), err)
+		return abortStart(newUnixProcess(raw, cmd, -1, false), err)
 	}
 	unix.CloseOnExec(fd)
 	master := os.NewFile(uintptr(fd), "terminal-master")
 	_ = raw.Close()
 	// 鸿蒙的 pty master 不会把可读事件投给 epoll（libuv 调 uv_tty_init/uv_pipe_open 同样失败），
 	// os.File.Read 会永远等不到唤醒。读写分开取道：读改用直接 poll，写仍走 netpoll。
-	p := newUnixProcess(master, cmd)
-	p.fd, p.pollRead = fd, IsHarmonyOS()
+	p := newUnixProcess(master, cmd, fd, backend.pollRead)
 	if err := ctx.Err(); err != nil {
 		return abortStart(p, err)
 	}
@@ -82,8 +81,8 @@ type unixProcess struct {
 // ReadPollInterval 是鸿蒙上读 master 的轮询间隔：pty 没有可用的就绪通知，只能主动取。
 const ReadPollInterval = 10 * time.Millisecond
 
-func newUnixProcess(master *os.File, cmd *exec.Cmd) *unixProcess {
-	p := &unixProcess{file: master, cmd: cmd, pid: cmd.Process.Pid, exited: make(chan struct{})}
+func newUnixProcess(master *os.File, cmd *exec.Cmd, fd int, pollRead bool) *unixProcess {
+	p := &unixProcess{file: master, cmd: cmd, pid: cmd.Process.Pid, exited: make(chan struct{}), fd: fd, pollRead: pollRead}
 	p.output = newOutput(readerFunc(p.readNative))
 	go p.wait()
 	return p

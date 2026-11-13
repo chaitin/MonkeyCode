@@ -9,12 +9,12 @@
 - `close.go`：回收尝试串行化、失败重试及部分创建的所有权交回。
 - `close_test.go`：并发关闭、取消等待和失败重试的资源所有权回归。
 - `output_test.go`：跨环边界字节保真、无人读取和输出截断回归。
-- `unix.go`：Unix 控制终端、可取消写入、退出等待和同一终端会话内的进程回收；按 uname sysname 识别鸿蒙，读 master 改走轮询。
+- `unix.go`：Unix 控制终端、可取消写入、退出等待和同一终端会话内的进程回收；启动输出泵前初始化描述符与读取方式，按 uname sysname 识别鸿蒙，读 master 改走轮询。
 - `harmony_linux.go` / `harmony_other.go`：鸿蒙默认 shell 路径；与读取路径共用同一个内核判断。
 - `processes_darwin.go`：通过内核进程表枚举存活进程，不启动外部 ps。
 - `processes_linux.go`：通过 procfs 枚举存活进程，不把僵尸当作仍在运行的任务。
 - `unsupported.go`：未支持平台拒绝创建，不用普通管道伪装 PTY。
-- `unix_test.go`：真实 shell 验证交互、尺寸、退出码、阻塞写入取消与关联进程回收。
+- `unix_test.go`：真实 shell 验证交互、尺寸、退出码、阻塞写入取消与关联进程回收；启动前注入轮询读取，测试不修改运行中的进程配置。
 - `helpers_test.go`：有界等待真实终端输出，测试结束时取消发送。
 - `windows_test.go`：Windows 实际控制台和子进程探针；尺寸按 conhost 异步生效轮询确认，强制 WinPTY 时缺少资源直接失败。
 - `faults_windows_test.go`：暂停当前 Job 的 WinPTY agent，验证在途 resize 与限时回收；替换为不握手的 agent，验证原生启动失败的回收。
