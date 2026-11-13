@@ -87,6 +87,27 @@ it('chooses three different illustrated suggestions', () => {
   expect(batch.every(item => HOME_RECOMMENDATIONS.includes(item))).toBe(true);
 });
 
+it('keeps the suggestion pool varied and directly usable', () => {
+  expect(new Set(HOME_RECOMMENDATIONS.map(item => item.id)).size).toBe(
+    HOME_RECOMMENDATIONS.length,
+  );
+  for (const cover of ['report', 'travel', 'data'] as const) {
+    expect(
+      HOME_RECOMMENDATIONS.filter(item => item.cover === cover).length,
+    ).toBeGreaterThanOrEqual(3);
+  }
+  for (const item of HOME_RECOMMENDATIONS) {
+    expect(item.title.trim()).not.toBe('');
+    expect(item.category.trim()).not.toBe('');
+    // 每条都自带参数，点开就能产出结果；用平实的请求语气，不喊「直接」「不用再问我」
+    expect(item.prompt).not.toContain('直接');
+    expect(item.prompt).not.toContain('不用再问我');
+    expect(item.prompt).not.toMatch(/先问|先确认|先跟我确认/);
+    expect(item.title).not.toContain('直接');
+    expect(item.prompt.trim().length).toBeGreaterThan(40);
+  }
+});
+
 it.each([
   [0, 2],
   [4, 2],
