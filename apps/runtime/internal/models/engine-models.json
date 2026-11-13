@@ -1,5 +1,5 @@
 {
-  "revision": "cfe7dcd065a13b707096cb38c57283ba9b22054e",
+  "revision": "cf7bef9c7e90c75820295e0f1ebb41e495cd12cd",
   "models": {
     "profile:kimi-k3": {
       "thinking_control": "effort",
@@ -816,6 +816,34 @@
       "protocols": {
         "anthropic": {},
         "openai-chat": {}
+      }
+    },
+    "model:*qwen4-max-preview*": {
+      "supports_images": true,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "low",
+        "medium",
+        "xhigh"
+      ],
+      "protocols": {
+        "openai-chat": {},
+        "anthropic": {},
+        "openai-responses": {}
+      }
+    },
+    "model:*qwen4.0-max-preview*": {
+      "supports_images": true,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "low",
+        "medium",
+        "xhigh"
+      ],
+      "protocols": {
+        "openai-chat": {},
+        "anthropic": {},
+        "openai-responses": {}
       }
     },
     "model:*qwen3.8-max*": {
