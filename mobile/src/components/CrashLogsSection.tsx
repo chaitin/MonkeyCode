@@ -8,6 +8,7 @@ import {
   shareCrashArchive,
   type CrashArchive,
 } from '../native/crash-logs';
+import { dateTimeText } from '../lib/time';
 import { SettingsSection } from '../ui/settings/SettingsSection';
 import { SettingsRow } from '../ui/settings/SettingsRow';
 import { showToast } from '../ui/toast';
@@ -61,7 +62,8 @@ export function CrashLogsSection() {
           <SettingsRow
             key={archive.name}
             testID={`crash-log-${archive.name}`}
-            label={new Date(archive.timestamp).toLocaleString()}
+            // 不用 toLocaleString：鸿蒙 RNOH 未实现 Intl 日期格式化
+            label={dateTimeText(archive.timestamp) || '时间未知'}
             subtitle={`${archive.name}\n${Math.max(1, Math.ceil(archive.size / 1024))} KB · 点击分享`}
             subtitleLines={3}
             showChevron={!sharing}

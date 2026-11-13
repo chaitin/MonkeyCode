@@ -14,7 +14,6 @@ import {
   accountIdentity,
   assertAccount,
   requestSettings,
-  submitSettingsFeedback,
 } from '../api/settings';
 import { loadOrCreateMachineId } from '../lib/endpoint-id';
 import { describeMobileClient } from '../lib/client-info';
@@ -36,18 +35,29 @@ import {
 import { useDevices } from '../store/devices';
 import { useSettingsConfig, useSettingsQuery } from '../store/settings';
 import { SettingsPage } from '../ui/settings/SettingsPage';
-import { SettingsSection } from '../ui/settings/SettingsSection';
+import {
+  SettingsSection,
+  SettingsSectionHeading,
+} from '../ui/settings/SettingsSection';
 import { SettingsRow } from '../ui/settings/SettingsRow';
 import {
   SettingsButton,
   SettingsControlField,
-  SettingsField,
   SettingsInput,
+  SettingsSelect,
 } from '../ui/settings/controls';
 import { useStyles } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
 import { uuidV4 } from '../lib/id';
+import {
+  FEEDBACK_CATEGORIES,
+  FEEDBACK_CATEGORY_LABELS,
+  FEEDBACK_CONTENT_MAX,
+  submitFeedback,
+  type FeedbackCategory,
+} from '../api/feedback';
+import { AppLogsSection } from '../components/AppLogsSection';
 import { CrashLogsSection } from '../components/CrashLogsSection';
 import {
   QueryState,
@@ -71,7 +81,8 @@ const titles: Record<SettingsDetailPage, string> = {
   notifications: '任务通知',
   cache: '本机缓存',
   connection: '连接状态',
-  feedback: '问题反馈',
+  // main 已移除独立的「检查更新」页，只保留标题改动
+  feedback: '反馈问题',
   experts: '专家',
   skills: '技能',
   rules: '规则',
@@ -417,18 +428,26 @@ function ConnectionDetails({
 }
 function FeedbackForm() {
   const styles = useStyles(makeStyles);
+  const [category, setCategory] = useState<FeedbackCategory>('bug');
   const [content, setContent] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submission = useRef({ content: '', id: uuidV4() });
+  /*
+    幂等键：同一条内容的重试沿用同一个 id，服务端据此只建一条；
+    内容变了（用户改了正文或分类）才换新键。
+  */
+  const submission = useRef({ draft: '', id: uuidV4() });
+  const draftKey = `${category}|${content.trim()}`;
+  const canSend = !sending && content.trim().length > 0;
   const send = async () => {
-    if (!content.trim() || sending) return;
+    if (!canSend) return;
     setSending(true);
     setError(null);
     try {
-      if (submission.current.content !== content.trim())
-        submission.current = { content: content.trim(), id: uuidV4() };
-      await submitSettingsFeedback(content, submission.current.id);
+      if (submission.current.draft !== draftKey) {
+        submission.current = { draft: draftKey, id: uuidV4() };
+      }
+      await submitFeedback({ category, content }, submission.current.id);
       setContent('');
       showToast('反馈已提交');
     } catch (e) {
@@ -440,17 +459,42 @@ function FeedbackForm() {
   return (
     <>
       <View style={styles.feedbackField}>
-        <SettingsField label="问题描述">
-          <SettingsInput
-            multiline
-            placeholder="发生了什么？希望它怎样？"
-            value={content}
-            onChangeText={setContent}
-            editable={!sending}
-            maxLength={10000}
-            style={styles.editor}
-          />
-        </SettingsField>
+        <SettingsSectionHeading label="类型" />
+        <SettingsSelect
+          testID="feedback-category"
+          label="类型"
+          value={category}
+          options={FEEDBACK_CATEGORIES.map(value => ({
+            value,
+            label: FEEDBACK_CATEGORY_LABELS[value],
+          }))}
+          onChange={next => {
+            setError(null);
+            setCategory(next);
+          }}
+        />
+      </View>
+      <View style={styles.feedbackField}>
+        {/*
+          小标题必须和「APP 运行数据」「崩溃日志」同源，
+          这里用 SettingsSectionHeading 而不是 SettingsField 的 label：
+          后者是表单标签，颜色与边距都不同。
+          输入框自己带 accessibilityLabel，标签与控件的关联不丢。
+        */}
+        <SettingsSectionHeading label="问题描述" />
+        <SettingsInput
+          accessibilityLabel="问题描述"
+          multiline
+          placeholder="发生了什么？希望它怎样？"
+          value={content}
+          onChangeText={setContent}
+          editable={!sending}
+          maxLength={FEEDBACK_CONTENT_MAX}
+          style={styles.editor}
+        />
+        <Text style={styles.counter}>
+          {[...content].length}/{FEEDBACK_CONTENT_MAX}
+        </Text>
       </View>
       {error ? (
         <Text accessibilityRole="alert" style={styles.note}>
@@ -458,15 +502,13 @@ function FeedbackForm() {
         </Text>
       ) : null}
       <View style={styles.actions}>
-        <SettingsButton
-          disabled={sending || !content.trim()}
-          onPress={() => send()}
-        >
+        <SettingsButton disabled={!canSend} onPress={() => send()}>
           <SettingsButton.Label>
             {sending ? '正在提交…' : '提交反馈'}
           </SettingsButton.Label>
         </SettingsButton>
       </View>
+      <AppLogsSection />
       <CrashLogsSection />
     </>
   );
@@ -474,6 +516,12 @@ function FeedbackForm() {
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
     feedbackField: { marginHorizontal: t.gutter, marginTop: 20 * t.scale },
+    counter: {
+      marginTop: 6,
+      textAlign: 'right',
+      ...t.typography.caption,
+      color: t.color.textMuted,
+    },
     note: {
       marginHorizontal: t.gutter,
       marginTop: t.space.md,

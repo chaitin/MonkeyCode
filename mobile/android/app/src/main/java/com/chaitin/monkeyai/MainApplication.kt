@@ -19,6 +19,8 @@ class MainApplication : Application(), ReactApplication {
           // 系统文件选择、SHA-256 与分块上传：RN 没有选择器，字节也不该经 JS 中转
           add(FileTransferPackage())
           add(CrashLogsPackage())
+          // 运行日志：实时落盘 + 生命周期/内存/网络/温控事件
+          add(AppLogsPackage())
           add(AppUpdatePackage())
           // 触觉反馈：Vibration 只能控时长，系统的手感常量要原生拿
           add(HapticsPackage())
@@ -36,6 +38,8 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // 运行日志先起：后面的崩溃采集与 RN 初始化都可能产生要落盘的痕迹
+    AppLogs.start(this)
     CrashLogs.start(this)
     loadReactNative(this)
   }

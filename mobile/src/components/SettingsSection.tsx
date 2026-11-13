@@ -17,6 +17,8 @@ export interface SettingsSectionProps {
   label: string;
   /** 标签右侧的当前值，例如「当前：深色」 */
   value?: string;
+  /** 标题下方的一行说明；放在卡片之上，说明的是这一组内容做什么 */
+  description?: string;
   children: React.ReactNode;
   testID?: string;
   /** 卡片的内边距；列表型内容（每行自己带 padding）传 0 */
@@ -26,6 +28,7 @@ export interface SettingsSectionProps {
 export function SettingsSection({
   label,
   value,
+  description,
   children,
   testID,
   padded = false,
@@ -37,6 +40,8 @@ export function SettingsSection({
         <Text style={styles.label}>{label}</Text>
         {value ? <Text style={styles.value}>{value}</Text> : null}
       </View>
+      {/* 说明紧跟标题：先解释这一组是干什么的，再看下面的卡片 */}
+      {description ? <Text style={styles.description}>{description}</Text> : null}
       <View style={[styles.card, padded && styles.cardPadded]}>{children}</View>
     </View>
   );
@@ -60,6 +65,12 @@ const makeStyles = (theme: Theme) =>
     label: {
       ...theme.typography.section,
       color: theme.color.textMuted,
+    },
+    description: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+      marginTop: -theme.space.xs,
+      marginBottom: theme.space.sm,
     },
     value: {
       ...theme.typography.caption,

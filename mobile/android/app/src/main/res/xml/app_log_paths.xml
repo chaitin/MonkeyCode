@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 运行日志导出的 ZIP 写在 cache 里，只为本文件授予临时读取权限。 -->
+<paths>
+    <cache-path name="app-log-exports" path="app-log-exports/" />
+</paths>

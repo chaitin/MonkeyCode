@@ -13,5 +13,6 @@ Pod::Spec.new do |spec|
   spec.libraries = 'z'
   spec.requires_arc = true
   spec.dependency 'React-Core'
+  spec.dependency 'MonkeyAppLogs'
   spec.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end

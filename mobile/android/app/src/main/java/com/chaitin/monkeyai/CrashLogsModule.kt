@@ -31,6 +31,11 @@ internal object CrashLogs {
           it.javaClass.name + "\n" + it.stackTrace.take(100).joinToString("\n")
         }
         capture("android-exception", frames)
+        // 运行日志里也留一条：崩溃 ZIP 只能说明「崩了」，时间线要靠在日志里定位前因
+        AppLogs.emit(
+          "app.crash", "error",
+          mapOf("kind" to "android-exception", "fatal" to true),
+        )
       } catch (_: Throwable) {
         // 采集失败也不能阻断系统原有的崩溃流程。
       } finally {
@@ -80,6 +85,20 @@ internal object CrashLogs {
           exit.reason == ApplicationExitInfo.REASON_ANR) {
           // 不复制进程内存、logcat 或系统 trace 正文，避免夹带业务数据。
           capture("android-exit", "reason=${exit.reason}; status=${exit.status}; importance=${exit.importance}", exit.timestamp)
+          val kind = when (exit.reason) {
+            ApplicationExitInfo.REASON_ANR -> "anr"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "java-crash"
+            else -> "exception"
+          }
+          AppLogs.emit(
+            "app.crash", "error",
+            mapOf(
+              "kind" to kind,
+              "fatal" to true,
+              "importance" to exit.importance,
+              "timestamp" to exit.timestamp,
+            ),
+          )
         }
         latest = maxOf(latest, exit.timestamp)
       }

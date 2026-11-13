@@ -27,8 +27,6 @@ import { uiSnapshot } from '../store/ui';
 import { joinUrl, requestJson } from './http';
 import { unwrapReadResult } from '../lib/contract';
 import { uuidV4 } from '../lib/id';
-import { APP_VERSION } from '../build';
-import { Platform } from 'react-native';
 
 export interface SettingsResource extends ResourceOwnership {
   id: string;
@@ -320,36 +318,6 @@ export async function fetchTodayConsumption(
     if (data.items.length === 0) break;
   }
   throw new Error('今日记录过多，暂时无法汇总');
-}
-
-/** Account feedback does not require an execution device to be online. */
-export async function submitSettingsFeedback(
-  content: string,
-  idempotencyKey: string,
-): Promise<void> {
-  const session = auth.current();
-  const key = accountIdentity();
-  if (!session) throw new Error('请先登录');
-  const token = await auth.accessToken();
-  assertAccount(key);
-  const result = await requestJson<unknown>(
-    joinUrl(session.serverUrl, '/api/v1/feedback'),
-    {
-      method: 'POST',
-      token,
-      noRedirect: true,
-      headers: { 'Idempotency-Key': idempotencyKey },
-      multipart: {
-        category: 'bug',
-        content: content.trim(),
-        platform: String(Platform.OS),
-        client_version: APP_VERSION,
-      },
-    },
-    'feedback',
-  );
-  assertAccount(key);
-  if (!object(result)) throw new Error('未收到有效的反馈提交结果');
 }
 
 export type {

@@ -11,6 +11,9 @@
 
 import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 
+import { logEvent } from '../log';
+import { bytesBucket } from '../log/redact';
+
 /** 与 runtime upload.MaxFileBytes 一致；超出时本地就拦，别等传完才报错。 */
 export const MAX_UPLOAD_FILE_BYTES = 64 * 1024 * 1024;
 /** 与 runtime upload.MaxChunkBytes 一致；单块上限 1 MiB。 */
@@ -117,7 +120,40 @@ function required(): NativeFileTransfer {
 
 /** 打开系统文件选择器；用户取消时返回 null。 */
 export async function pickFile(): Promise<PickedFile | null> {
-  return normalizePick(await required().pick(), 'file');
+  return reportPick('file', async () => normalizePick(await required().pick(), 'file'));
+}
+
+/**
+ * 记录一次选择结果。
+ *
+ * 失败（无权限、选择器不可用）时界面往往只是「没反应」，
+ * 没有这条日志就分不清是用户取消还是原生报错。
+ */
+async function reportPick(
+  source: 'file' | 'image',
+  run: () => Promise<PickedFile | null>,
+): Promise<PickedFile | null> {
+  const startedAt = Date.now();
+  try {
+    const picked = await run();
+    logEvent('file.pick.result', 'info', {
+      scope: 'file-transfer',
+      source,
+      kind: picked ? 'picked' : 'cancelled',
+      bytes_bucket: picked ? bytesBucket(picked.size) : undefined,
+      ms: Date.now() - startedAt,
+    });
+    return picked;
+  } catch (error) {
+    logEvent('file.pick.result', 'warn', {
+      scope: 'file-transfer',
+      source,
+      kind: 'failed',
+      ms: Date.now() - startedAt,
+      error,
+    });
+    throw error;
+  }
 }
 
 /**
@@ -130,7 +166,7 @@ export async function pickFile(): Promise<PickedFile | null> {
  * 用它在哪：角色配置的头像。附件仍用 pickFile（要上传原文件，不能复制）。
  */
 export async function pickImage(): Promise<PickedFile | null> {
-  return normalizePick(await required().pickImage(), 'image');
+  return reportPick('image', async () => normalizePick(await required().pickImage(), 'image'));
 }
 
 /** Rebase copied iOS photos after a data-container relocation, including old saved URIs. */

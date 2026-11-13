@@ -5,12 +5,13 @@
  * [PROTOCOL]: 连接阶段与 stale 阈值见 docs/IMPLEMENTATION-PLAN.md 13.4；列表形状见 IMPLEMENTATION-NOTES 4.4。
  */
 
-import { createLogger, describeError } from '../lib/log';
+import { codeOf, createLogger, describeError } from '../lib/log';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { WebSocketAcpClient } from '../acp/client';
 import { ApiError } from '../api/http';
+import { logEvent } from '../log';
 import type { AcpClient, SessionService } from '../services';
 import { AcpSessionService } from '../session/service';
 import { normalizeSessionSummaryPatch } from '../session/normalize';
@@ -376,12 +377,19 @@ export function refreshSessions(silent = false): Promise<void> {
   }
 
   log.info('发起会话列表请求', { machineId, silent });
+  const listStartedAt = Date.now();
   inflight = (async () => {
     try {
       await ensureConnected(runtime);
       const sessions = await runtime.service.list();
       if (state.machineId !== machineId || active !== runtime) return;
       log.info('会话列表已更新', { count: sessions.length });
+      logEvent('task.list.result', 'info', {
+        scope: 'sessions',
+        count: sessions.length,
+        ms: Date.now() - listStartedAt,
+        silent,
+      });
       state.sessions = sessions;
       state.error = null;
       state.updatedAt = Date.now();
@@ -395,6 +403,12 @@ export function refreshSessions(silent = false): Promise<void> {
       if (state.machineId !== machineId || active !== runtime) return;
       // 13.4：出错保留已有内容，只挂错误条
       log.error('拉取会话列表失败', describeError(error));
+      logEvent('task.list.result', 'warn', {
+        scope: 'sessions',
+        silent,
+        code: codeOf(error),
+        error,
+      });
       state.error = toError(error);
     } finally {
       state.loading = false;
@@ -902,9 +916,18 @@ export async function createSession(
   options: CreateSessionOptions = {},
 ): Promise<{ sessionId: string; cwd: string } | null> {
   const runtime = active;
-  if (!runtime || state.creating) return null;
+  if (!runtime || state.creating) {
+    logEvent('task.create.skip', 'info', {
+      scope: 'sessions',
+      reason: runtime ? 'creating_busy' : 'no_runtime',
+    });
+    return null;
+  }
   state.creating = true;
   emit();
+  const startedAt = Date.now();
+  // cwd 里有用户名与目录名，只记「是不是自定义目录」
+  const cwdKind = options.cwd ? 'custom' : 'default';
   try {
     await ensureConnected(runtime);
     const created = await runtime.writer.create({
@@ -914,11 +937,31 @@ export async function createSession(
       projectId: options.projectId,
     });
     log.info('新建会话成功', { sessionId: created.sessionId });
+    logEvent('task.create.ok', 'info', {
+      scope: 'sessions',
+      task_id: created.sessionId,
+      ms: Date.now() - startedAt,
+      cwd_kind: cwdKind,
+    });
     // 立刻重拉一次，让新会话出现在列表顶部
     await refreshSessions(true).catch(() => undefined);
     return { sessionId: created.sessionId, cwd: created.cwd };
   } catch (error) {
     log.error('新建会话失败', describeError(error));
+    logEvent('task.create.fail', 'error', {
+      scope: 'sessions',
+      stage: createStage(error),
+      code: codeOf(error),
+      status: error instanceof ApiError ? error.status : undefined,
+      ms: Date.now() - startedAt,
+      model: options.model,
+      mode: options.mode,
+      project_id: options.projectId,
+      cwd_kind: cwdKind,
+      // 幂等键：重试失败时据此判断服务端是否已经建过会话
+      operation_id: (error as { operationId?: string })?.operationId,
+      error,
+    });
     state.error = toError(error);
     emit();
     return null;
@@ -927,6 +970,23 @@ export async function createSession(
     emit();
   }
 }
+
+/**
+ * 把创建失败归到能指导用户行动的阶段。
+ *
+ * 建连阶段失败去看设备与网络；服务端拒绝看 code；响应缺字段是协议问题。
+ */
+function createStage(error: unknown): string {
+  const code = codeOf(error);
+  if (code === 'acp_not_connected' || code === 'acp_connection_closed') return 'connect';
+  if (code === 'acp_request_timeout') return 'request';
+  if (code === 'device_offline' || code === 'device_revoked') return 'connect';
+  if (code === 'remote_request_too_large') return 'upload';
+  // writer.create 在响应缺 sessionId 时抛普通 Error，没有 code
+  if (!code || code === 'unknown_error') return 'validate';
+  return 'request';
+}
+
 
 /**
  * 只订阅「正在新建」，不建连接。

@@ -12,6 +12,7 @@ import { resetTaskAttention } from './attention';
 import { resetTaskUnread } from './reply-alerts';
 import { resetReportedReads } from './task-reads';
 import { createLogger } from '../lib/log';
+import { logEvent } from '../log';
 import { ApiError } from '../api/http';
 import { TicketManager } from '../api/tickets';
 import type { DeviceService } from '../services';
@@ -163,6 +164,7 @@ export function refreshDevices(silent = false): Promise<void> {
     emit();
   }
 
+  const listStartedAt = Date.now();
   inflight = (async () => {
     try {
       const token = await source.getToken();
@@ -177,10 +179,22 @@ export function refreshDevices(silent = false): Promise<void> {
       state.devices = directory.devices;
       state.error = null;
       state.updatedAt = Date.now();
+      logEvent('device.list.result', 'info', {
+        scope: 'devices',
+        count: directory.devices.length,
+        ms: Date.now() - listStartedAt,
+        silent,
+      });
     } catch (error) {
       if (state.source !== source) return;
       // 出错不清空已有内容：13.4 要求保留内容并提供重试
       log.error('拉取目录失败', { code: (error as { code?: string })?.code, message: (error as Error)?.message });
+      logEvent('device.list.result', 'warn', {
+        scope: 'devices',
+        ms: Date.now() - listStartedAt,
+        silent,
+        error,
+      });
       state.error = toStateError(error);
     } finally {
       state.loading = false;

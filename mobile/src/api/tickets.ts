@@ -8,6 +8,7 @@
 import { ticketRenewDelay } from '../config';
 import { parseTicket } from '../lib/contract';
 import type { TicketView } from '../lib/contract';
+import { logEvent } from '../log';
 import { ApiError, joinUrl, requestJson } from './http';
 
 /** 续期响应版本未递增时的本端错误码。 */
@@ -132,6 +133,21 @@ export class TicketManager {
 
     const startedAt = Date.now();
     const generation = this.generationOf(machineId);
+    /** 取票失败要能回答「哪台设备、什么码、还值不值得等」。 */
+    const reportFailure = (error: unknown): void => {
+      const code = error instanceof ApiError ? error.code : 'unknown_error';
+      const status = error instanceof ApiError ? error.status : 0;
+      const fatal =
+        error instanceof ApiError && FATAL_TICKET_CODES.has(error.code);
+      logEvent('link.ticket.result', fatal ? 'error' : 'warn', {
+        scope: 'tickets',
+        code,
+        status,
+        ms: Date.now() - startedAt,
+        renew: Boolean(previous),
+        fatal,
+      });
+    };
     let raw: Record<string, unknown>;
     try {
       raw = await requestJson<Record<string, unknown>>(
@@ -140,11 +156,14 @@ export class TicketManager {
         'connections',
       );
     } catch (error) {
+      reportFailure(error);
       this.onRequestFailure(machineId, error);
       throw error;
     }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      throw new ApiError('invalid_response', 0, 'ticket body is not an object');
+      const error = new ApiError('invalid_response', 0, 'ticket body is not an object');
+      reportFailure(error);
+      throw error;
     }
 
     // 用请求前后实际耗时扣除；服务端 expires_in 不含网络与排队时间
@@ -154,11 +173,9 @@ export class TicketManager {
     // 续期必须换到更高版本，否则说明服务端仍持旧连接
     if (previous && ticket.version <= previous.ticket.version) {
       this.drop(machineId);
-      throw new ApiError(
-        TICKET_VERSION_STALE,
-        0,
-        'ticket version did not increase',
-      );
+      const error = new ApiError(TICKET_VERSION_STALE, 0, 'ticket version did not increase');
+      reportFailure(error);
+      throw error;
     }
 
     // 请求期间被 release 过：票据仍返回给调用方，但不再纳入管理与续期

@@ -18,6 +18,7 @@ import { Linking } from 'react-native';
 import { BrandingError, readBranding } from '../api/branding';
 import { normalizeServerUrl } from '../api/http';
 import { createLogger, describeError } from '../lib/log';
+import { logEvent } from '../log';
 import { closeSheet, openSheet } from '../store/sheets';
 import { rememberTeamName } from '../store/account-groups';
 import type { AuthService } from '../services';
@@ -100,15 +101,35 @@ export async function beginServerLogin(
   }
 
   log.info('开始登录', { serverUrl: target });
+  const startedAt = Date.now();
+  // 内嵌授权能力要到后面才判定，这里只标「从服务器登录」这一事实
+  logEvent('auth.start', 'info', {
+    scope: 'login-flow',
+    server: target,
+    mode: 'server',
+  });
   handlers.onProbing?.();
 
   let teamName = '';
+  const probeStartedAt = Date.now();
   try {
     const info = await readBranding(target);
     teamName = info.workspaceName;
     rememberTeamName(target, teamName);
+    logEvent('auth.stage', 'info', {
+      scope: 'login-flow',
+      stage: 'brand_probe',
+      ms: Date.now() - probeStartedAt,
+      ok: true,
+    });
   } catch (error) {
     log.warn('品牌探针未通过', describeError(error));
+    logEvent('auth.fail', 'error', {
+      scope: 'login-flow',
+      stage: 'brand_probe',
+      ms: Date.now() - startedAt,
+      error,
+    });
     handlers.onError(brandingMessage(error));
     return null;
   }
@@ -189,14 +210,30 @@ export async function beginServerLogin(
       ? await service.signIn(target, openAuthorization)
       : await service.signIn(target);
     log.info('登录成功', { userId: session.userId });
+    logEvent('auth.ok', 'info', {
+      scope: 'login-flow',
+      ms: Date.now() - startedAt,
+      user_id: session.userId,
+    });
     return session;
   } catch (error) {
     if (abandoned) {
       log.info('本次登录由用户主动放弃');
+      logEvent('auth.abandon', 'info', {
+        scope: 'login-flow',
+        stage: authorized ? 'callback' : 'authorize',
+        elapsed_ms: Date.now() - startedAt,
+      });
       handlers.onError('已取消登录，可重新发起');
       return null;
     }
     log.error('登录失败', describeError(error));
+    logEvent('auth.fail', 'error', {
+      scope: 'login-flow',
+      stage: 'exchange',
+      ms: Date.now() - startedAt,
+      error,
+    });
     handlers.onError(loginErrorMessage(error));
     return null;
   } finally {

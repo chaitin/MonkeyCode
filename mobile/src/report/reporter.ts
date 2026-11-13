@@ -17,6 +17,7 @@ import type { MobileClientInfo } from '../lib/client-info';
 import { describeMobileClient } from '../lib/client-info';
 import { loadOrCreateMachineId } from '../lib/endpoint-id';
 import { createLogger, describeError } from '../lib/log';
+import { logEvent } from '../log';
 import type { KeyValueStore } from '../lib/secure-store';
 
 const log = createLogger('report');
@@ -193,6 +194,12 @@ export class EndpointPublisher {
               clientType: endpoint.client_type,
               status: endpoint.status,
             });
+            logEvent('device.register.result', 'info', {
+              scope: 'report',
+              client_type: endpoint.client_type,
+              status: endpoint.status,
+              attempt,
+            });
           }
           return;
         } catch (error) {
@@ -217,6 +224,16 @@ export class EndpointPublisher {
       } else {
         log.warn('设备注册失败', describeError(lastError));
       }
+      logEvent(
+        'device.register.result',
+        isServiceUnavailable(lastError) ? 'info' : 'warn',
+        {
+          scope: 'report',
+          ok: false,
+          attempt: MAX_ATTEMPTS,
+          error: lastError,
+        },
+      );
     })().finally(() => {
       this.registration = null;
     });

@@ -40,7 +40,8 @@ import { useTaskAttention } from '../store/attention';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { createLogger, describeError } from '../lib/log';
+import { codeOf, createLogger, describeError } from '../lib/log';
+import { logEvent } from '../log';
 import { errorTextOf } from '../lib/error-text';
 import { ApiError } from '../api/http';
 import { AttachmentBar } from '../components/AttachmentBar';
@@ -393,12 +394,35 @@ export function NewTaskScreen({
   );
 
   const submit = useCallback(async (): Promise<void> => {
-    if (!trimmed || busy || creating || unavailableHint) return;
+    if (!trimmed || busy || creating || unavailableHint) {
+      logEvent('task.create.skip', 'info', {
+        scope: 'new-task',
+        reason: unavailableHint ? 'unavailable' : 'creating_busy',
+      });
+      return;
+    }
     if (!machineId) {
+      logEvent('task.create.skip', 'info', {
+        scope: 'new-task',
+        reason: 'no_machine',
+      });
       showToast('没有可用的设备');
       return;
     }
     setBusy(true);
+    const startedAt = Date.now();
+    // cwd 里有用户名与目录名，只记目录来源
+    const projectId = project?.id;
+    const cwdKind = projectId ? 'project' : cwd ? 'directory' : 'default';
+    logEvent('task.create.start', 'info', {
+      scope: 'new-task',
+      trigger: projectId ? 'project' : 'newTask',
+      cwd_kind: cwdKind,
+      model: modelId ?? undefined,
+      project_id: projectId,
+      has_attachments: attachments.length > 0,
+      attachment_count: attachments.length || undefined,
+    });
     try {
       /*
         选了模型才需要先同步：刚在手机上添加/修改的模型，
@@ -407,11 +431,19 @@ export function NewTaskScreen({
       */
       if (modelId) {
         const syncRuntime = acquireRuntime(machineId);
+        const syncStartedAt = Date.now();
         try {
           await ensureConnected(syncRuntime);
           await syncRuntime.models.sync();
         } catch (error) {
           log.info('同步模型目录失败，沿用设备缓存', describeError(error));
+          // 同步失败不阻断创建，但要在时间线上留下这一段
+          logEvent('task.create.stage', 'info', {
+            scope: 'new-task',
+            stage: 'sync_models',
+            ms: Date.now() - syncStartedAt,
+            error,
+          });
         } finally {
           releaseRuntime(machineId);
         }
@@ -426,6 +458,14 @@ export function NewTaskScreen({
           projectId: project?.id,
         });
         if (!next) {
+          // createSession 内部已记 task.create.fail，这里只补「页面侧看到的失败」
+          logEvent('task.create.fail', 'error', {
+            scope: 'new-task',
+            stage: 'request',
+            ms: Date.now() - startedAt,
+            model: modelId ?? undefined,
+            cwd_kind: cwdKind,
+          });
           showToast('新建任务失败，请重试');
           return;
         }
@@ -462,6 +502,14 @@ export function NewTaskScreen({
     } catch (error) {
       log.error('新建任务失败', describeError(error));
       const code = error instanceof ApiError ? error.code : 'unknown_error';
+      logEvent('task.create.fail', 'error', {
+        scope: 'new-task',
+        stage: codeOf(error) ? 'upload' : 'request',
+        ms: Date.now() - startedAt,
+        model: modelId ?? undefined,
+        cwd_kind: cwdKind,
+        error,
+      });
       showToast(errorTextOf(code, '新建任务失败，请重试'));
     } finally {
       // 成功时页面已经被 onCreated 换走，这里只是让失败态恢复按钮

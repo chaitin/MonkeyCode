@@ -22,6 +22,14 @@ export interface Palette {
   /* 层次：背景 */
   bg: string;
   bgSubtle: string;
+  /**
+   * 输入框底色。
+   *
+   * 不能复用 bgSubtle：浅色主题里 bgSubtle 与 bg 同值（弹层面板要和页面同底），
+   * 输入框直接落在页面背景上时会完全看不出来（反馈页的「问题描述」就是这样）。
+   * 这一档比底色暗一点点，深色主题则沿用原来那层淡主色。
+   */
+  fieldBg: string;
   bgMuted: string;
   bgPressed: string;
   selected: string;
@@ -190,6 +198,7 @@ export interface Palette {
 export const darkPalette: Palette = {
   bg: '#171a18',
   bgSubtle: '#161616',
+  fieldBg: '#161616',
   bgMuted: '#0a0a0a',
   bgPressed: '#1e1e1e',
   selected: '#1e1e1e',
@@ -263,6 +272,7 @@ export const darkPalette: Palette = {
 export const lightPalette: Palette = {
   bg: '#fdfdfc',
   bgSubtle: '#ffffff',
+  fieldBg: '#f1efeb',
   bgMuted: '#faf9f7',
   bgPressed: '#f1efeb',
   selected: '#f1efeb',
@@ -515,6 +525,13 @@ export function withPrimary(
       里面的分组卡片才是白块，靠明暗差分开，不靠遮罩硬切。
     */
     bgSubtle: dark ? mix(palette.bg, primary, 0.08) : bg,
+    /*
+      输入框要比「当前页面底」再深/亮一档：浅色主题下 bgSubtle 与 bg 同值，
+      直接复用会让输入框融进背景。从 bg 起算才能保证任何主色下都有色差。
+    */
+    fieldBg: dark
+      ? mix(bg, primary, 0.06)
+      : mix(bg, palette.text, 0.07),
     card: dark ? mix(palette.bg, primary, 0.12) : '#ffffff',
     bgPressed: dark ? mix(palette.bg, primary, 0.15) : pressOn(bg),
     cardPressed: dark

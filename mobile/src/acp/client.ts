@@ -6,6 +6,7 @@
  */
 
 import { createLogger, describeError } from '../lib/log';
+import { logEvent } from '../log';
 import { shouldRetryConnection } from '../lib/link-failure';
 import type { TicketView } from '../lib/contract';
 import type { AcpClient } from '../services';
@@ -107,6 +108,8 @@ export interface AcpClientOptions {
 
 interface PendingCall {
   method: string;
+  /** 发出时刻；失败时用来记耗时，区分「立刻被拒」与「等到超时」 */
+  startedAt: number;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -334,9 +337,19 @@ export class WebSocketAcpClient implements AcpClient {
         generation,
         capabilities: Object.keys(this.agentCapabilities),
       });
+      logEvent('link.initialize.result', 'info', {
+        scope: 'acp',
+        ok: true,
+        capabilities_count: Object.keys(this.agentCapabilities).length,
+      });
     } catch (error) {
       if (generation !== this.generation) throw error;
       log.error('ACP 建连失败', { generation, ...describeError(error) });
+      logEvent('link.initialize.result', 'error', {
+        scope: 'acp',
+        ok: false,
+        error,
+      });
       transport?.close();
       this.transport = null;
       this.failNow(error);
@@ -362,12 +375,24 @@ export class WebSocketAcpClient implements AcpClient {
 
     if (!shouldRetryConnection(code)) {
       log.warn('这类失败重试没有意义，停止重连', { code, failures: this.failures });
+      logEvent('link.giveup', 'error', {
+        scope: 'acp',
+        code,
+        failures: this.failures,
+        reason: 'not_retryable',
+      });
       this.currentPhase = 'failed';
       this.clearReconnectTimer();
       return;
     }
 
     if (this.failures >= this.maxFailures) {
+      logEvent('link.giveup', 'error', {
+        scope: 'acp',
+        code,
+        failures: this.failures,
+        reason: 'max_failures',
+      });
       this.currentPhase = 'failed';
       this.clearReconnectTimer();
       return;
@@ -380,6 +405,12 @@ export class WebSocketAcpClient implements AcpClient {
   private scheduleReconnect(): void {
     this.clearReconnectTimer();
     const delay = this.backoff(this.failures);
+    logEvent('link.retry.scheduled', 'info', {
+      scope: 'acp',
+      failures: this.failures,
+      delay_ms: delay,
+      reason: this.currentReason,
+    });
     const generation = this.generation;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
@@ -458,6 +489,12 @@ export class WebSocketAcpClient implements AcpClient {
       message = JSON.parse(text);
     } catch {
       this.currentReason = AcpClientErrorCode.protocol;
+      // 只记长度，不记正文：帧里可能带消息内容与工具参数
+      logEvent('link.parse.error', 'warn', {
+        scope: 'acp',
+        bytes: text.length,
+        phase: this.currentPhase,
+      });
       return;
     }
     if (message === null || typeof message !== 'object') return;
@@ -536,7 +573,9 @@ export class WebSocketAcpClient implements AcpClient {
     if (entry.timer !== undefined) clearTimeout(entry.timer);
     const error = frame.error;
     if (error !== undefined && error !== null) {
-      entry.reject(toRpcError(error));
+      const failure = toRpcError(error);
+      this.reportRequestFailure(entry, failure);
+      entry.reject(failure);
       return;
     }
     entry.resolve(frame.result);
@@ -548,8 +587,15 @@ export class WebSocketAcpClient implements AcpClient {
     for (const handler of [...set]) {
       try {
         handler(method, params);
-      } catch {
-        // 单个订阅者抛错不能拖垮其余订阅者
+      } catch (error) {
+        // 单个订阅者抛错不能拖垮其余订阅者，但也不能静默丢弃：
+        // 表现是界面莫名停在旧状态，没有日志就完全看不出原因
+        log.warn('通知处理抛错', { method, ...describeError(error) });
+        logEvent('stream.notify.error', 'warn', {
+          scope: 'acp',
+          method,
+          error,
+        });
       }
     }
   }
@@ -557,27 +603,41 @@ export class WebSocketAcpClient implements AcpClient {
   /** 发一次请求；超时与断线都 reject。 */
   private call<T>(method: string, params: unknown, timeoutMs: number): Promise<T> {
     return new Promise<T>((resolve, reject) => {
+      const startedAt = Date.now();
+      /*
+        所有出站请求的失败都从这里出去。
+
+        以前只有少数调用点自己记日志：session/new、session/load 这类关键请求
+        一旦断连、超时或被服务端拒绝，日志里可能一条都没有，界面只剩一句
+        「连接失败」。统一放在这里，才能保证每个失败的 RPC 都有方法名、
+        错误码与耗时，调用点忘了记也不会丢。
+      */
+      const fail = (error: Error, startedAtMs = startedAt): void => {
+        this.reportRequestFailure({ method, startedAt: startedAtMs }, error);
+        reject(error);
+      };
       const transport = this.transport;
       if (!transport) {
-        reject(new AcpError(AcpClientErrorCode.notConnected, method));
+        fail(new AcpError(AcpClientErrorCode.notConnected, method));
         return;
       }
       // initialize 自身发在 connecting 阶段，其余请求只在 ready 后允许
       if (method !== 'initialize' && this.currentPhase !== 'ready') {
-        reject(new AcpError(AcpClientErrorCode.notConnected, method));
+        fail(new AcpError(AcpClientErrorCode.notConnected, method));
         return;
       }
       // 预算先算：超限的帧根本不应该写进 socket
       try {
         assertFrameSize(method, params);
       } catch (error) {
-        reject(error instanceof Error ? error : new AcpError(REMOTE_REQUEST_TOO_LARGE));
+        fail(error instanceof Error ? error : new AcpError(REMOTE_REQUEST_TOO_LARGE));
         return;
       }
 
       const id = this.nextId++;
       const entry: PendingCall = {
         method,
+        startedAt,
         resolve: value => resolve(value as T),
         reject,
         timer: undefined,
@@ -585,7 +645,7 @@ export class WebSocketAcpClient implements AcpClient {
       entry.timer = setTimeout(() => {
         if (!this.pending.has(id)) return;
         this.pending.delete(id);
-        reject(new AcpError(AcpClientErrorCode.timeout, method));
+        fail(new AcpError(AcpClientErrorCode.timeout, method));
       }, timeoutMs);
       this.pending.set(id, entry);
 
@@ -594,8 +654,38 @@ export class WebSocketAcpClient implements AcpClient {
       } catch (error) {
         this.pending.delete(id);
         if (entry.timer !== undefined) clearTimeout(entry.timer);
-        reject(error instanceof Error ? error : new AcpError(AcpClientErrorCode.closed));
+        fail(error instanceof Error ? error : new AcpError(AcpClientErrorCode.closed));
       }
+    });
+  }
+
+  /**
+   * 请求失败的统一日志。
+   *
+   * 连接没建好时的拒绝是重连期间的常态（界面已有「正在重连」），降到 info；
+   * 超时与帧超限是真故障，升到 error；其余服务端拒绝用 warn。
+   * 只记方法名、错误码与耗时，不记参数正文。
+   */
+  private reportRequestFailure(
+    entry: { method: string; startedAt: number },
+    error: unknown,
+  ): void {
+    const code = reasonOf(error);
+    const notReady =
+      (code === AcpClientErrorCode.notConnected ||
+        code === AcpClientErrorCode.closed) &&
+      (this.currentPhase === 'connecting' || this.currentPhase === 'reconnecting');
+    const level = notReady
+      ? 'info'
+      : code === AcpClientErrorCode.timeout || code === REMOTE_REQUEST_TOO_LARGE
+        ? 'error'
+        : 'warn';
+    logEvent('req.acp.result', level, {
+      scope: 'acp',
+      method: entry.method,
+      code,
+      ms: Date.now() - entry.startedAt,
+      phase: this.currentPhase,
     });
   }
 

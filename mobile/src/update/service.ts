@@ -5,6 +5,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { APP_RELEASE_URL, APP_VERSION } from '../build';
 import { uuidV4 } from '../lib/id';
 import { readIOSAppVersionCode } from '../lib/ios-device-info';
+import { logEvent } from '../log';
+import { bytesBucket } from '../log/redact';
 import {
   decodeRelease, iosDownloadUrl, releaseFileUrl, selectArtifact, versionCode,
   type ApkArtifact, type VersionInfo, type UpdatePlatform,
@@ -135,12 +137,27 @@ export async function checkForUpdates(manual = false, force = false): Promise<Ve
     return state.available;
   }
   set({ checking: true, error: null, notice: null });
+  const startedAt = Date.now();
   inFlight = check().then(async info => {
     set({ lastCheckedAt: Date.now() });
     await persist();
+    logEvent('update.check.result', 'info', {
+      scope: 'update',
+      ok: true,
+      latest: info?.version,
+      current: installedVersion,
+      ms: Date.now() - startedAt,
+    });
     return info;
   }).catch(error => {
     set({ error: error instanceof Error ? error.message : '检查更新失败，请重试' });
+    logEvent('update.check.result', 'warn', {
+      scope: 'update',
+      ok: false,
+      manual,
+      ms: Date.now() - startedAt,
+      error,
+    });
     if (manual) throw error;
     return null;
   }).finally(() => { set({ checking: false }); inFlight = null; });
@@ -153,8 +170,18 @@ export async function installDownloadedUpdate(): Promise<void> {
   const version = state.available?.version;
   const info = await check();
   if (!info || info.version !== version || !state.downloadedId) throw new Error('目标版本已变化，请重新检查更新');
-  const result = await native.installDownloaded(state.downloadedId);
-  set({ permissionPending: result === 'permission', notice: result === 'permission' ? '请允许此应用安装更新；返回应用后继续' : '已打开系统安装器，请在系统界面确认安装' });
+  try {
+    const result = await native.installDownloaded(state.downloadedId);
+    logEvent('update.install.result', 'info', {
+      scope: 'update',
+      ok: true,
+      permission: result === 'permission',
+    });
+    set({ permissionPending: result === 'permission', notice: result === 'permission' ? '请允许此应用安装更新；返回应用后继续' : '已打开系统安装器，请在系统界面确认安装' });
+  } catch (error) {
+    logEvent('update.install.result', 'error', { scope: 'update', ok: false, error });
+    throw error;
+  }
 }
 
 export function beginUpdate(): Promise<void> {
@@ -180,11 +207,27 @@ async function performUpdate(): Promise<void> {
   const progress = DeviceEventEmitter.addListener('MonkeyAppUpdateProgress', (event: { requestId: string; received: number; total: number }) => {
     if (event.requestId === requestId && Number.isFinite(event.received) && event.total > 0) set({ progress: Math.min(1, event.received / event.total) });
   });
+  const downloadStartedAt = Date.now();
   try {
     const id = await native.download({ requestId, url: releaseFileUrl(APP_RELEASE_URL, artifact.path), size: artifact.size, sha256: artifact.sha256, version: info.version, versionCode: info.android.versionCode });
+    logEvent('update.download.result', 'info', {
+      scope: 'update',
+      ok: true,
+      version: info.version,
+      bytes_bucket: bytesBucket(artifact.size),
+      ms: Date.now() - downloadStartedAt,
+    });
     // 只落盘，不自动拉起安装器：提示里下载完成后由用户点「安装新版本」。
     set({ downloadedId: id, progress: 1, notice: '安装包已下载，点击「安装新版本」继续' });
   } catch (error) {
+    logEvent('update.download.result', 'warn', {
+      scope: 'update',
+      ok: false,
+      version: info.version,
+      bytes_bucket: bytesBucket(artifact.size),
+      ms: Date.now() - downloadStartedAt,
+      error,
+    });
     set({ error: error instanceof Error ? error.message : '更新下载或安装失败，请重试' });
     throw error;
   } finally { progress.remove(); activeDownload = null; set({ downloading: false }); }

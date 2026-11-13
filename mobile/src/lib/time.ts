@@ -93,6 +93,24 @@ export function startOfLocalDay(at: number): number {
 }
 
 /**
+ * 绝对时间：`YYYY-MM-DD HH:mm:ss`（本机时区）。
+ *
+ * 不调用 `toLocaleString()` / `Intl`：鸿蒙的 RNOH 运行时没有实现
+ * 本地化日期格式化，调用会把 `dateFormat not implemented` 当成返回值
+ * 直接显示到界面上（设置页就踩过）。getFullYear 这类取值器三端都有。
+ *
+ * 非法时间戳返回空串，由调用方决定是否显示占位。
+ */
+export function dateTimeText(at: number): string {
+  if (!Number.isFinite(at) || at <= 0) return '';
+  const date = new Date(at);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate(),
+  )} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/**
  * 从毫秒时间戳算相对时间。
  *
  * 账号的 `lastUsedAt` 是本地记的毫秒数，不是 ISO 字符串；

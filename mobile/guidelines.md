@@ -8,6 +8,8 @@
 
 Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页只列出和分享 ZIP，最多保留 10 份；不自动上传、不吞掉原错误处理。平台覆盖、隐私边界与验收见 [CRASH-LOGS.md](docs/CRASH-LOGS.md)。
 
+运行日志由原生 `MonkeyAppLogs`（Android / iOS / 鸿蒙三端）实时写入应用数据目录的 `app-logs/`，一次启动一个文件、最多保留 20 份；JS 侧统一走 `src/log/`（`logEvent` / `createEventLogger`），字段先经 `redact` 脱敏再落盘。反馈页「APP 运行数据」按时间倒序列出文件，点击打包成 ZIP 通过系统分享，不自动上传。事件、字段与红线见 [APP-LOGGING.md](docs/APP-LOGGING.md)；新增事件先改文档再改代码。鸿蒙侧崩溃订阅走 HiAppEvent 的 `APP_CRASH`（覆盖 NativeCrash / JsError），`external_log` 复制到 `crash-logs/` 留档后删除原文件，避免占满系统 5 MB 配额。
+
 `BootstrapApp` 与 `App` 的窗口根 `SafeAreaProvider` 使用 `initialWindowMetrics` 初始化，首次布局通知未送达也能渲染启动页和主界面；后续变化仍由 provider 更新。独立 sheet 保持宿主自己的安全区坐标。
 
 ## 模块边界
@@ -106,7 +108,7 @@ release:prepare 自动提交全部版本文件；不得要求先构建鸿蒙再�
 
 模型表单协议使用 HeroUI Select 下拉（挂在当前页面 PortalHost），菜单使用独立底色、圆角边线与阴影，后方轻遮罩隔开底层卡片；接入配置仅保留全宽测试连接与测试结果，不提供获取型号入口或固定注释。模型能力使用 HeroUI Slider：上下文 32/64/128/192/384K、1M，最大输出 4/8/16/32/64/128/256/384K，按 log2(Token) 分布并吸附预设；已有及远端回填的非预设值在用户调整前精确保留，不经 K 字符串取整。支持图片输入与滑块沿卡片内容边界对齐，不叠加控件水平内边距。
 
-设置首页「诊断和反馈」包含当前账号全部设备对话缓存的总大小（与缓存详情同口径，写入／清理后自动更新）、「连接状态」右值 Runtime 状态、反馈问题；复制诊断保留、导出入口删除。反馈直接返回设置首页；支持中间页移除，产品官网放在关于与更新的「检查更新」行之后；加入交流群位于诊断和反馈组的反馈问题之后。首页和详情复用 useRuntimeConnectionStatus，详情字段名为「Runtime 连接状态」。
+设置首页「诊断和反馈」包含当前账号全部设备对话缓存的总大小（与缓存详情同口径，写入／清理后自动更新）、「连接状态」右值 Runtime 状态、反馈问题；复制诊断保留、导出入口删除。反馈直接返回设置首页；支持中间页移除，产品官网放在关于与更新的「检查更新」行之后；加入交流群位于诊断和反馈组的反馈问题之后。首页和详情复用 useRuntimeConnectionStatus，详情字段名为「Runtime 连接状态」。反馈表单：类型（bug／feature／experience／other）下拉 + 问题描述 5000 字（带字数计数），不提供满意度评分；`platform` 固定传 `mobile`，**不能传系统名**（`harmony`／`ios` 会被服务端拒绝为「反馈分类或平台无效」），协议见 `src/api/feedback.ts`。
 连接状态客户端行使用 DevicePlatformIcon 的系统 logo、系统名称／版本及原生设备名；iOS MonkeyDeviceInfo 本地 pod 通过 UIDevice 与 uname 只读获取，模拟器优先真实模拟器名，iOS 隐藏用户命名时回退实际硬件型号，不申请受限 entitlement。Client ID 只显示标识，点击复制，无箭头及首次启动说明。
 
 设置产品官网行右侧显示 work.baizhi.cloud。「加入交流群」从公开 https://work.baizhi.cloud/wecom-community-qr.png 异步获取图片，经现有原生二维码模块的 decodeImage 静态解析（无相机界面或权限请求），只在点击入口时 Linking.openURL 打开解析出的 HTTP(S) 或企业微信／钉钉等应用链接。成功 URL 与时间按公共来源缓存本机 48 小时；有效期内不下载或解码，过期后仅在设置页打开时重新读取；获取、解析或链接校验失败则隐藏入口，不使用过期缓存。页面退出取消请求并忽略迟到结果。
