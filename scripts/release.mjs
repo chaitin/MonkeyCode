@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖干净的 main 工作区、origin/main、版本规则、release-notes 目录与已安装的 Web 构建依赖。
  * [OUTPUT]: 提供 prepareRelease：算出下一个版本、要求填好更新日志，Web 测试与 Win7 完整前端构建通过后才提交并打 tag，可选推送。
- * [POS]: 发版准备的一步入口；tag 推送后由 desktop.yml 出包，本地出包同样要过发行门禁。
+ * [POS]: 发版准备的一步入口；tag 推送后由 build.yml 出包，本地出包同样要过发行门禁。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -91,7 +91,7 @@ if (isMain(import.meta.url)) {
       process.exitCode = 2
     } else {
       console.log(result.pushed
-        ? `已提交版本 ${result.version}，推送了 main 与 ${result.tag}，desktop.yml 开始出包`
+        ? `已提交版本 ${result.version}，推送了 main 与 ${result.tag}，build.yml 开始出包`
         : `已提交版本 ${result.version} 并打上 ${result.tag}。推送后由 CI 出包：git push origin main ${result.tag}`)
     }
   } catch (error) {

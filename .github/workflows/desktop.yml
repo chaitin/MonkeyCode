@@ -1,6 +1,6 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、runtime 验签公钥、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
 # [OUTPUT]: 构建现代、Win7 安装包与鸿蒙 HAP/.app，并校验包内终端，产物传 WebDAV 或 GitHub artifact；现代目标缺凭据时标记 unsigned，Win7 保持严格签名并提供原生验收工具包；无 GUI 会话时 Electron 冒烟失败但不阻断 job。
-# [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；鸿蒙单独一个 job 跑在 ohos-hap-builder 镜像里；不恢复缓存。
+# [POS]: 暂停的 tag 发行入口，当前由 build.yml 出包；保留 self-hosted 构建、桌面验收与鸿蒙镜像步骤，不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
 # 现代目标签名凭据缺失时降级为 --unsigned（五个目标 unsigned: false，不强制未签名）；Win7 不自动降级。版本来源与更新地址门禁始终保留。

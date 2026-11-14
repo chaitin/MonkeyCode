@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实资源分区、创建表单、分页筛选及 React DOM，替换设置仓库与宿主。
+ * [INPUT]: 依赖真实资源目录、创建菜单、筛选浮层、表单及 React DOM，替换设置仓库与宿主。
  * [OUTPUT]: 验证创建与导入成功后切换个人目录，取消、失败和编辑不改变筛选。
  * [POS]: 资源创建后的导航回归，覆盖五类资源、媒体模型、本地 MCP 与部分导入成功。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -63,6 +63,7 @@ async function mount(t: TestContext, component: React.ComponentType<any>, state:
     saveResource: async (kind: string, input: any, id?: string) => save(kind, input, id),
     saveModel: async (input: any, id?: string) => save('model', input, id),
     createSkill: async (input: any) => save('skill', input),
+    getSkillTags: async () => ({ version: 'v1', tags: [] }),
     saveMcp: async (mcp: any[]) => settings.setState((state: any) => ({ config: { ...state.config, mcp } })),
     getResource: async (kind: string, id: string) => ({ resource: settings.getState().config.server[kind + 's'].find((item: any) => item.id === id), etag: 'v1' }),
     ...state,
@@ -83,6 +84,28 @@ function button(label: string, parent: ParentNode = document): HTMLElement {
 }
 async function click(node: HTMLElement) {
   await React.act(async () => { node.click(); await tick() })
+}
+async function seedCatalog(section: string) {
+  const kinds: Record<string, string> = { Models: 'model', Experts: 'expert', Rules: 'rule', Skills: 'skill', Tools: 'connector' }
+  const kind = kinds[section]
+  assert.ok(kind)
+  await React.act(async () => {
+    for (const category of ['team', 'shared']) save(kind, {
+      name: 'existing-' + category, display_name: 'existing-' + category,
+      source: category, ownership_type: category === 'team' ? 'system' : 'user', user: { id: 'other', name: 'Other' },
+      kind: 'chat', protocol: 'openai_responses', model_id: 'existing', max_output_tokens: 8192,
+    }, kind + '-' + category)
+  })
+}
+async function defaultFilter(view: HTMLElement, textKey: string, checked?: boolean) {
+  const trigger = button('settings.resources.filters', view)
+  await click(trigger)
+  const control = document.querySelector<HTMLElement>(`[role="switch"][aria-label="${textKey}.onlyDefaults"]`)
+  assert.ok(control)
+  if (checked !== undefined && control.getAttribute('aria-checked') !== String(checked)) await click(control)
+  const value = control.getAttribute('aria-checked')
+  await click(trigger)
+  return value
 }
 async function fill(target: string | HTMLInputElement, value: string) {
   const input = typeof target === 'string' ? document.getElementById(target) as HTMLInputElement : target
@@ -125,12 +148,17 @@ const cases = [
 
 for (const item of cases) test(`creating a ${item.name} reveals the personal directory and clears filters`, async t => {
   const { view } = await mount(t, sections[item.section])
+  await seedCatalog(item.section)
   selected(view, 'team')
   await fill(view.querySelector<HTMLInputElement>('[data-search-field] input')!, 'unrelated search')
-  const defaultFilter = view.querySelector<HTMLElement>('[role="switch"]')
-  if (defaultFilter) await click(defaultFilter)
+  const filterKey = item.section === 'Skills' ? 'settings.skills' : 'settings.resources'
+  const hasDefaults = ['Rules', 'Skills', 'Tools'].includes(item.section)
+  if (hasDefaults) assert.equal(await defaultFilter(view, filterKey, true), 'true')
   view.scrollTop = 100
-  await click(button(item.add, view))
+  if (item.section === 'Tools') {
+    await click(button('settings.tools.addTitle', view))
+    await click(button(item.add, document.querySelector('[role="menu"]')!))
+  } else await click(button(item.add, view))
   if ('wizard' in item && item.wizard) await choose('manual')
   if ('kind' in item) await modelKind(item.kind!)
   for (const [id, value] of Object.entries(item.fields)) await fill(id, value)
@@ -139,8 +167,8 @@ for (const item of cases) test(`creating a ${item.name} reveals the personal dir
   assert.ok(!document.querySelector('[role="dialog"]'), 'successful save closes the form')
   selected(view, 'mine')
   assert.equal(view.querySelector<HTMLInputElement>('[data-search-field] input')!.value, '')
-  assert.notEqual(view.querySelector('[role="switch"]')?.getAttribute('aria-checked'), 'true')
-  assert.match(view.querySelector('table')?.textContent ?? '', /created-resource/)
+  if (hasDefaults) assert.equal(await defaultFilter(view, filterKey), 'false')
+  assert.match(view.querySelector('ul.resource-list')?.textContent ?? '', /created-resource/)
   assert.equal(view.scrollTop, 0)
 })
 
@@ -151,13 +179,16 @@ for (const section of ['Rules', 'Skills']) test(`${section}: cancellation and fa
     saveResource: async () => { throw new Error('save failed') },
     createSkill: () => new Promise<void>((_resolve, reject) => { finish = () => reject(new Error('save failed')) }),
   })
+  await seedCatalog(section)
   await click(button('settings.' + (section === 'Skills' ? 'skills' : 'resources') + '.categories.shared', view))
   await fill(view.querySelector<HTMLInputElement>('[data-search-field] input')!, 'keep search')
-  await click(view.querySelector<HTMLElement>('[role="switch"]')!)
+  const filterKey = section === 'Skills' ? 'settings.skills' : 'settings.resources'
+  assert.equal(await defaultFilter(view, filterKey, true), 'true')
   const open = async () => { await click(button(item.add, view)); if ('wizard' in item) await choose('manual') }
   await open()
   await click(button('settings.common.cancel', document.querySelector('[role="dialog"]')!))
   selected(view, 'shared')
+  assert.equal(await defaultFilter(view, filterKey), 'true')
   await open()
   for (const [id, value] of Object.entries(item.fields)) await fill(id, value)
   await submit()
@@ -165,7 +196,7 @@ for (const section of ['Rules', 'Skills']) test(`${section}: cancellation and fa
   if (finish) await React.act(async () => { finish(); await tick() })
   selected(view, 'shared')
   assert.equal(view.querySelector<HTMLInputElement>('[data-search-field] input')!.value, 'keep search')
-  assert.equal(view.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'true')
+  assert.ok(button(filterKey + '.onlyDefaults', view.querySelector('.resource-active-filters')!))
   assert.equal((document.getElementById(section === 'Rules' ? 'rule-name' : 'skill-name') as HTMLInputElement).value, 'created-resource')
   assert.match(document.querySelector('[role="dialog"]')!.textContent!, /save failed/)
 })
@@ -177,13 +208,13 @@ test('editing an existing rule preserves the personal directory search and defau
   })
   await click(button('settings.resources.categories.mine', view))
   await fill(view.querySelector<HTMLInputElement>('[data-search-field] input')!, 'existing-rule')
-  await click(view.querySelector<HTMLElement>('[role="switch"]')!)
+  assert.equal(await defaultFilter(view, 'settings.resources', true), 'true')
   await click(button('existing-rule', view))
   await fill('rule-content', 'Updated')
   await submit()
   selected(view, 'mine')
   assert.equal(view.querySelector<HTMLInputElement>('[data-search-field] input')!.value, 'existing-rule')
-  assert.equal(view.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'true')
+  assert.equal(await defaultFilter(view, 'settings.resources'), 'true')
 })
 
 for (const successes of [0, 1, 2]) test(`skill import with ${successes} successful items switches only when something was created`, async t => {
@@ -201,7 +232,7 @@ for (const successes of [0, 1, 2]) test(`skill import with ${successes} successf
   await click(button('settings.skills.confirmImport count=2', document.querySelector('[role="dialog"]')!))
   selected(view, successes ? 'mine' : 'team')
   assert.ok(document.querySelector('[role="dialog"]'), 'keep the result visible, including failures')
-  if (successes) assert.match(view.querySelector('table')!.textContent!, /first/)
+  if (successes) assert.match(view.querySelector('ul.resource-list')!.textContent!, /first/)
   if (successes < 2) assert.match(document.querySelector('[role="dialog"]')!.textContent!, /import failed/)
 })
 
@@ -219,7 +250,7 @@ for (const success of [false, true]) test(`expert import switches only after the
   await click(button('settings.experts.confirmImport', document.querySelector('[role="dialog"]')!))
   selected(view, success ? 'mine' : 'team')
   assert.ok(document.querySelector('[role="dialog"]'))
-  if (success) assert.match(view.querySelector('table')!.textContent!, /imported-expert/)
+  if (success) assert.match(view.querySelector('ul.resource-list')!.textContent!, /imported-expert/)
 })
 
 for (const successes of [0, 1, 2]) test(`model batch with ${successes} successful items reveals created models and retains failures`, async t => {
@@ -236,7 +267,7 @@ for (const successes of [0, 1, 2]) test(`model batch with ${successes} successfu
   for (const name of ['first', 'second']) await click(document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="settings.models.selectModel name=${name}"]`)!)
   await submit()
   selected(view, successes ? 'mine' : 'team')
-  if (successes) assert.match(view.querySelector('table')!.textContent!, /first/)
+  if (successes) assert.match(view.querySelector('ul.resource-list')!.textContent!, /first/)
   if (successes < 2) assert.match(document.querySelector('[role="dialog"]')!.textContent!, /model failed/)
   else assert.ok(!document.querySelector('[role="dialog"]'))
 })

@@ -276,7 +276,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `history-buffer-store.test.ts`：实际 store 在溢出后拒绝旧快照、沿原游标追赶；验证不重复正文、有限重试和账号隔离。
 - `config-reads.test.ts`：大配置、最低修订、权限错误、正文预算和连接切换；本机与缺少协商分别验证。
 - `config-settings-store.test.ts`：确认保存后的读取失败不重放；偏好计算先刷新基线，保留批量结果并拒绝跨账号响应。
-- `resource-create-navigation.test.ts`：真实分区和表单验证五类资源、媒体模型与本地 MCP 新建成功后切到个人目录并清空筛选；覆盖取消、失败、编辑、批量与导入部分成功，以及弹窗卸载后的迟到回执。
+- `resource-create-navigation.test.ts`：用非空分类、真实创建菜单、筛选浮层与资源目录验证五类资源、媒体模型与本地 MCP 新建后切到个人目录并清空筛选；覆盖取消、失败、编辑、批量与导入部分成功，以及弹窗卸载后的迟到回执。
 - `resource-reads.test.ts`：实际读取器与设置 store 验证正文、ETag 和配置资源白名单分流；未协商、写入及测试命令拒绝进入数据入口。
 - `resource-writes.test.ts`：真实协调器和 HTTP 发送器验证大正文先落盘、丢失确认只查询、回执归属与连接器凭据排除。
 - `state-reader.test.ts`：状态字段合并、版本覆盖、增量衔接和迟到读取隔离。

@@ -1,7 +1,7 @@
-# [INPUT]: PR/main 源码、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
+# [INPUT]: PR/main/tag 源码、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
 # [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙需手动勾选）、双端未签名 .app、四平台加 Win7 桌面安装包及 SHA256 清单。
-# [POS]: 日常可下载测试包构建，只在 v tag 上使用正式签名；不覆盖 desktop.yml 的 tag 发行目录。鸿蒙 job 默认跳过。
-# [PROTOCOL]: 变更时检查 .github/workflows/guidelines.md。
+# [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 默认跳过。
+# [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: build
 
 on:

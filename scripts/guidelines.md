@@ -129,7 +129,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
-- `release.mjs`：一键发版准备：算下一个版本，同时准备桌面及 release-notes/mobile 的手机日志；桌面沿用非空要求，手机允许清空文件表示无变更，但未填写模板不通过。Web 测试与完整 Win7 前端构建通过后才更新统一版本、提交两份日志并打 tag，可选推送。
+- `release.mjs`：一键发版准备：算下一个版本，同时准备桌面及 release-notes/mobile 的手机日志；桌面沿用非空要求，手机允许清空文件表示无变更，但未填写模板不通过。Web 测试与完整 Win7 前端构建通过后才更新统一版本、提交两份日志并打 tag，可选推送并触发 build.yml。
 - `release.test.mjs`：用临时 origin 仓库验证发版准备流程、Web 检查顺序，以及测试或兼容构建失败时不修改版本、不提交、不打 tag、不推送。
 - `runtime-go.mjs`：编译前核对协议源定义与 JSON、Go 产物，过期则拒绝构建；用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可；Windows 目标另准备锁定的 WinPTY 资源目录。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
