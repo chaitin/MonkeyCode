@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号知识库客户端、执行设备默认偏好、分类标签、资料卡片及共享资源分享弹窗。
- * [OUTPUT]: 提供预留宽度的分类总数、搜索分页、新对话默认启用、按权限编辑与读写授权；首次统计加载留空，服务端未开放时显示空态，卡片交给宿主打开原生窗口。
+ * [INPUT]: 依赖账号知识库客户端、执行设备默认偏好、分类标签、资料卡片、共享 Tooltip 及资源分享弹窗。
+ * [OUTPUT]: 提供标题旁的用途提示、预留宽度的分类总数、搜索分页、新对话默认启用、按权限编辑与读写授权；首次统计加载留空，服务端未开放时显示空态，卡片交给宿主打开原生窗口。
  * [POS]: 设置中的账号资源分区；标题与操作直接衔接分类列表，切换账号重建视图，执行设备离线不影响查询。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,10 @@ import { useTranslation } from 'react-i18next'
 import { KNOWLEDGE_PAGE_SIZE } from '@monkeyai/protocol'
 import type { KnowledgeBase, KnowledgeBasePage, ResourceCategory } from '@monkeyai/protocol'
 import { Tabs, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
+import { Button } from '@monkeyai/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
@@ -70,7 +74,15 @@ function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: stri
   }
   return <div className="knowledge-page">
     <header className="knowledge-header">
-      <div><h2 className="settings-section-title">{t('settings.sections.knowledgeBases')}</h2></div>
+      <div className="flex items-center gap-1.5">
+        <h2 className="settings-section-title">{t('settings.sections.knowledgeBases')}</h2>
+        {!unavailable && <Tooltip>
+          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t('settings.knowledgeBases.help')} />}>
+            <HugeiconsIcon icon={InformationCircleIcon} className="size-4" aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom" align="start" sideOffset={8} className="max-w-[min(22rem,calc(100vw-2rem))] leading-relaxed">{t('settings.knowledgeBases.hint')}</TooltipContent>
+        </Tooltip>}
+      </div>
       {!unavailable && <div className="knowledge-header-actions"><KnowledgeRefresh loading={state.loading || counts.loading} onRefresh={refresh} /><ResourceCreateButton disabled={!state.data || Boolean(state.error)} label={t('settings.knowledgeBases.create')} onClick={() => setEditing({})} /></div>}
     </header>
     {!unavailable && <div className="knowledge-toolbar">
