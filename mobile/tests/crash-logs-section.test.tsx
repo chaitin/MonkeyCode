@@ -3,7 +3,6 @@ import Renderer, { act } from 'react-test-renderer';
 import { CrashLogsSection } from '../src/components/CrashLogsSection';
 import { SettingsRow } from '../src/ui/settings/SettingsRow';
 import { SettingsScope } from '../src/ui/settings/controls';
-import { Text } from 'react-native';
 import { listCrashArchives, shareCrashArchive, crashLogsSupported } from '../src/native/crash-logs';
 import { showToast } from '../src/ui/toast';
 
@@ -49,7 +48,9 @@ it('列出 ZIP、时间和大小，点击通过原生文件分享且不重复触
   expect(shareCrashArchive).toHaveBeenCalledTimes(1);
   expect(shareCrashArchive).toHaveBeenCalledWith(archive.name);
   await act(async () => finish());
-  expect(tree.root.findAllByType(Text).some(node => String(node.props.children).includes('10 份'))).toBe(true);
+  // 底部说明（含「最多保留 10 份」）已在 717c4be7 移除，这里只校验分享结果落地。
+  expect(shareCrashArchive).toHaveBeenCalledTimes(1);
+  expect(tree.root.findByType(SettingsRow).props.showChevron).toBe(true);
 });
 
 it('读取失败可重试，分享失败提示错误', async () => {
