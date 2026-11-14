@@ -145,7 +145,8 @@ export function IntroScreen({
       if (mounted.current) setPhase('idle');
       callbacks.current.onSignedIn(session);
     },
-    [onSignedIn, phase, service],
+    // onSignedIn 经 callbacks.current 读取，不参与依赖：换回调不该重建提交函数。
+    [phase, service],
   );
 
   const busy = phase !== 'idle';

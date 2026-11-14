@@ -30,21 +30,24 @@ const SESSION = {
   scopes: [] as string[],
 };
 
+/** beginServerLogin 的三个入参；测试只关心怎么放行，签名对齐即可。 */
+type BeginLoginArgs = [
+  unknown,
+  string,
+  { onProbing(): void; onWaiting(): void; onError(message: string): void },
+];
+
 /** 登录挂起，等测试主动放行；用它把「卸载」精确插在成功之前。 */
 let settle: (session: typeof SESSION | null) => void = () => undefined;
 const mockBeginLogin = jest.fn(
-  (
-    _service: unknown,
-    _url: string,
-    _handlers: { onProbing(): void; onWaiting(): void },
-  ) =>
+  (..._args: BeginLoginArgs) =>
     new Promise<typeof SESSION | null>(resolve => {
       settle = resolve;
     }),
 );
 jest.mock('../src/auth/login-flow', () => ({
   ...jest.requireActual('../src/auth/login-flow'),
-  beginServerLogin: (...args: unknown[]) => mockBeginLogin(...(args as [])),
+  beginServerLogin: (...args: BeginLoginArgs) => mockBeginLogin(...args),
 }));
 
 const { IntroScreen } = require('../src/screens/IntroScreen');
