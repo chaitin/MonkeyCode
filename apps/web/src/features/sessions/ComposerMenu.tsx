@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框动作、能力状态和菜单组件。
- * [OUTPUT]: 提供加号入口的操作菜单、Markdown 排版开关及能力子菜单。菜单打开时加号转成叉，不靠一块灰底表示展开。 目标入口统一放在加号菜单中，能力不足时保留禁用项。
+ * [OUTPUT]: 提供加号入口的操作菜单、Markdown 排版开关及能力子菜单；可选数量在箭头前右对齐，零项省略。菜单打开时加号转成叉，不靠一块灰底表示展开。目标入口统一放在加号菜单中，能力不足时保留禁用项。
  * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。排版开关只写本机展示偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -64,8 +64,9 @@ function MarkdownToggle() {
   </DropdownMenuCheckboxItem>
 }
 
-export function ComposerSubmenu({ label, icon, children, disabled, onOpen }: {
+export function ComposerSubmenu({ label, count = 0, icon, children, disabled, onOpen }: {
   label: string
+  count?: number
   icon: ComponentProps<typeof HugeiconsIcon>['icon']
   children: ReactNode
   disabled?: boolean
@@ -76,9 +77,10 @@ export function ComposerSubmenu({ label, icon, children, disabled, onOpen }: {
   const trigger = useRef<HTMLDivElement>(null)
   const compact = useIsMobile()
   return <DropdownMenuSub open={open} onOpenChange={value => { setOpen(value); if (value) onOpen?.() }}>
-    <DropdownMenuSubTrigger ref={trigger} disabled={disabled} label={label} openOnHover delay={140} closeDelay={120}
+    <DropdownMenuSubTrigger ref={trigger} disabled={disabled} label={label} aria-label={count > 0 ? `${label} · ${count}` : label} openOnHover delay={140} closeDelay={120}
       onClick={() => { if (!disabled && !open) { setOpen(true); onOpen?.() } }}>
-      <HugeiconsIcon icon={icon} size={16} /><span>{label}</span>
+      <HugeiconsIcon icon={icon} size={16} /><span className="min-w-0 flex-1 truncate">{label}</span>
+      {count > 0 && <span aria-hidden="true" className="shrink-0 text-xs tabular-nums text-muted-foreground">{count}</span>}
     </DropdownMenuSubTrigger>
     <DropdownMenuSubContent side={compact ? 'top' : 'right'} align="start" sideOffset={6} alignOffset={-6} className="composer-menu capability-submenu" aria-label={label}>
       {compact && <DropdownMenuItem closeOnClick={false} className="capability-back" onClick={() => { setOpen(false); trigger.current?.focus() }}>

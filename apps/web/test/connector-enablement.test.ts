@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
  * [OUTPUT]: 按可访问名称操作真实菜单，验证凭证引导、目录同步、取消和重试；未明确开启的连接器保持关闭，配置凭证不写全局开关。
- * [POS]: 连接器的交互回归；通过真实菜单与弹窗验证默认、草稿和会话偏好的边界。
+ * [POS]: 连接器的交互回归；通过真实菜单与弹窗验证默认、草稿和会话偏好的边界，以及菜单入口的选中数量。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test, type TestContext } from 'node:test'
@@ -139,7 +139,7 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
   })
   await act(async () => { root.render(createElement(Screen)); await tick() })
   function button(label: string, parent: ParentNode = document): HTMLButtonElement {
-    const result = [...parent.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')].find(node => node.getAttribute('aria-label') === label || node.textContent === label)
+    const result = [...parent.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')].find(node => node.getAttribute('aria-label') === label || node.textContent === label || (node.getAttribute('data-slot') === 'dropdown-menu-sub-trigger' && node.querySelector('span')?.textContent === label))
     assert.ok(result, `Missing button: ${label}`)
     return result
   }
@@ -354,11 +354,14 @@ for (const scope of ['draft', 'session'] as const) {
   test(`composer ${scope} can enable a configured connector directly and disable it without credential setup`, async t => {
     const f = await fixture(t, connector({ credentials: [credential()] }), false, scope)
     await f.openTools()
+    assert.equal(f.button('capabilities.tools.label').getAttribute('aria-label'), 'capabilities.tools.label')
     await f.click(f.toggle())
     assert.equal(f.currentEnabled(), true)
+    assert.equal(f.button('capabilities.tools.label').getAttribute('aria-label'), 'capabilities.tools.label · 1')
     assert.equal(document.querySelector('[role="dialog"]'), null)
     await f.click(f.toggle())
     assert.equal(f.currentEnabled(), false)
+    assert.equal(f.button('capabilities.tools.label').getAttribute('aria-label'), 'capabilities.tools.label')
     assert.equal(f.listCalls(), 0)
     assert.deepEqual(f.writes, [])
   })

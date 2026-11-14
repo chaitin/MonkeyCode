@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
  * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 头像能力、预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。
- * [POS]: 设置界面的集成交互回归；覆盖表单状态、菜单打开期间的排序稳定性和资源操作的作用域。
+ * [POS]: 设置界面的集成交互回归；覆盖表单状态、菜单实时选中数量、打开期间的排序稳定性和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test, type TestContext } from 'node:test'
@@ -183,6 +183,8 @@ test('capability skills offer only additional skills and omit expert metadata an
   assert.equal(view.querySelectorAll('button').length, 1, 'infrequent configuration has one entry point')
   await openCapabilities(view, 'skills')
   const dialog = activeSubmenu()!
+  assert.equal(button('capabilities.skills.label').getAttribute('aria-label'), 'capabilities.skills.label · 1', 'count follows selectable skills, excluding expert-supplied skills')
+  assert.equal(button('capabilities.tools.label').getAttribute('aria-label'), 'capabilities.tools.label · 1', 'count follows connections rather than their tools or built-in tools')
   assert.match(dialog.textContent!, /Meeting notes/)
   assert.doesNotMatch(dialog.textContent!, /Review checklist|Native expert skill|capabilities.skills.included|Report writer|Team documents|Bash|state_version/)
   const choices = dialog.querySelectorAll('[role="menuitemcheckbox"]')
@@ -190,6 +192,7 @@ test('capability skills offer only additional skills and omit expert metadata an
   await click(choices[0] as HTMLElement)
   assert.deepEqual(calls, [['session', 'skill/notes', false]])
   assert.equal(choices[0].getAttribute('aria-checked'), 'false', 'saved choices win over an older native snapshot')
+  assert.equal(button('capabilities.skills.label').getAttribute('aria-label'), 'capabilities.skills.label', 'zero selection removes the count')
   assert.equal(activeSubmenu(), dialog)
   assert.notEqual(dialog.getAttribute('aria-modal'), 'true')
   assert.equal(document.querySelector('[data-slot="dialog-overlay"]'), null, 'configuration does not dim or block the conversation')
@@ -334,13 +337,16 @@ test('composer skills append on scroll and preserve choices while searching the 
     await tick()
   })
   await query('Skill 94')
+  assert.equal(button('capabilities.skills.label').getAttribute('aria-label'), 'capabilities.skills.label · 1', 'search does not change the overall selection count')
   assert.equal(scroller.scrollTop, 0)
   assert.equal(choices().length, 1)
   assert.match(choices()[0].textContent!, /Skill 94/)
   await click(choices()[0])
   assert.deepEqual(prepared, ['skill0', 'skill94'])
+  assert.equal(button('capabilities.skills.label').getAttribute('aria-label'), 'capabilities.skills.label · 2')
   await query('')
   assert.equal(choices().length, 30)
+  assert.equal(button('capabilities.skills.label').getAttribute('aria-label'), 'capabilities.skills.label · 2', 'selection count includes items outside the rendered batch')
   assert.equal(choices()[0].getAttribute('aria-checked'), 'true')
   assert.match(choices()[0].textContent!, /Skill 0/)
   assert.match(choices()[1].textContent!, /Skill 1/)
@@ -629,6 +635,7 @@ test('rules menu replaces permissions, keeps required rules automatic and saves 
   await click(button('composer.actions', view))
   await openCapabilities(view, 'rules')
   const menu = activeSubmenu()!
+  assert.equal(button('capabilities.rules.label').getAttribute('aria-label'), 'capabilities.rules.label · 1', 'required rules are included')
   assert.match(menu.textContent!, /Team language/)
   assert.match(menu.textContent!, /capabilities.rules.required/)
   assert.doesNotMatch(menu.textContent!, /capabilities.rules.whenApplied|capabilities.rules.team|capabilities.rules.personal/)
@@ -638,6 +645,7 @@ test('rules menu replaces permissions, keeps required rules automatic and saves 
     [[false, 'false'], [true, 'false']], 'optional team and personal rules start off and stay switchable')
   await click([...choices].find(item => item.textContent!.includes('Team tone'))! as HTMLElement)
   assert.deepEqual(calls, [['session', 'rule/server/optional', true]])
+  assert.equal(button('capabilities.rules.label').getAttribute('aria-label'), 'capabilities.rules.label · 2')
   const remaining = activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')
   assert.equal([...remaining].find(item => item.textContent!.includes('Team tone'))!.getAttribute('aria-checked'), 'true')
   await click([...remaining].find(item => item.textContent!.includes('My writing style'))! as HTMLElement)
@@ -722,7 +730,7 @@ async function mount(t: TestContext, Component: React.ComponentType<any>, state:
   return container
 }
 function button(label: string, parent: ParentNode = document): HTMLButtonElement {
-  const result = [...parent.querySelectorAll('button, [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')].find((node) => node.textContent === label || node.getAttribute('aria-label') === label)
+  const result = [...parent.querySelectorAll('button, [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')].find((node) => node.textContent === label || node.getAttribute('aria-label') === label || (node.getAttribute('data-slot') === 'dropdown-menu-sub-trigger' && node.querySelector('span')?.textContent === label))
   assert.ok(result, `Missing button: ${label}`)
   return result as HTMLButtonElement
 }
