@@ -26,6 +26,10 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+`home-project-session`、`session-page`、`session-design-preferences`、`session-tasks-ui` 与 `tool-summary-ui` 的页面夹具替换资源计数接口，真实投影与选择行为由独立回归覆盖。
+
+- `composer-resource-count.test.ts`：真实加号菜单与共享投影验证四类总数、菜单选择回显、关闭后更新、零项隐藏和专家版本切换；专家自带技能、内置工具及连接器子工具不重复计数。
+
 - `resource-library-demo.html`：资源目录设计演示入口，不连接真实账号。
 - `resource-library-demo.tsx`：隔离内存资源；对比紧凑列表与双列卡片，演示分类、搜索、标签筛选、默认启用、详情与创建。
 - `resource-library-demo.css`：资源目录原型样式；取消表头，分类采用共享分段控件，支持窄窗与减少动态效果。

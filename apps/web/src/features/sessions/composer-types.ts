@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 React 插槽与引用类型、宿主附件和会话协议。
  * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件，queue 让运行中的空输入回车逐条插队。 包含目标栏、目标控制和创建目标的提交选项。
- * [POS]: 会话输入框的类型边界；模型、思考深度与上下文用量统一由 modelControl 注入，组件继续重导出原有公共类型。
+ * [POS]: 会话输入框的类型边界；模型、思考深度与上下文用量统一由 modelControl 注入，资源总数由页面投影后注入，组件继续重导出原有公共类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ReactNode, Ref } from 'react'
@@ -31,6 +31,8 @@ export interface ComposerProps {
   goalControl?: { available: boolean; executing?: boolean; goal?: SessionGoal | null; onAction?(action: SessionGoalRequest['action'], objective?: string): Promise<void> }
   modelControl: ReactNode
   capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
+  /** 当前勾选的规则、额外技能、知识库和连接器总数；菜单关闭时仍显示。 */
+  resourceCount?: number
   /** 当前专家的常驻标识，紧跟「+」菜单；专家选择本身在菜单里 */
   expertControl?: ReactNode
   skillCommands?: SkillCommand[]

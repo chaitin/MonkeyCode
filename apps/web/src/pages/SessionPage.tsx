@@ -6,6 +6,7 @@
  * 偏好入口、系统写回和消息附加共用同一启用条件；未定设计类型仍携带选择，切回普通专家后停止写回及附加。
  * 输入框上方提示已选专家被删除，确认状态按账号和会话隔离；保留原专家菜单，切换仍遵守运行与待确认状态的门禁。
  * 首次读取期间保留 chat-page 和页头，不插入加载文案；读取失败仍显示错误状态，继承同一工作区圆角。
+ * 资源总数与菜单共用 useCapabilitySelection，关闭菜单后仍跟随会话偏好和专家版本更新。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { FileAttachment } from '@monkeyai/host-bridge'
@@ -23,6 +24,7 @@ import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { WorkbenchToolButtons } from '@/features/workspace/WorkbenchPanels'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
+import { useCapabilitySelection } from '@/widgets/capabilities/useCapabilitySelection'
 import { ExpertChip, ExpertDeletedNotice } from '@/widgets/capabilities/ExpertChip'
 import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCommand'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
@@ -98,6 +100,7 @@ export function SessionPage() {
   const creationHandoff = entry.current.creating
   const ready = connected && !view?.initializing
   const skillCommands = useSessionSkillCommands(id, ready && Boolean(view), view?.expertId)
+  const { total: resourceCount } = useCapabilitySelection({ sessionId: id, expertId: view?.expertId, configurationRevision: view?.configurationRevision })
   const canvasSelection = useDesignCanvas((s) => s.selected[id])
   const canvasDocument = useDesignCanvas((s) => s.documents[id])
   const open = useSessions((s) => s.open)
@@ -469,6 +472,7 @@ export function SessionPage() {
               skillCommands={skillCommands}
               onPrepareSkill={prepareSkillCommand}
               skillsLoading={!hasConfig}
+              resourceCount={resourceCount}
               capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} configurationRevision={view.configurationRevision} disabled={expertDisabled} onCloseMenu={closeMenu} onUseSkill={useSkill}
                 onManage={settingsDialog.show} onExpertChange={switchExpert} expertDisabled={expertDisabled} />}
               expertControl={<ExpertChip sessionId={view.id} expertId={view.expertId} configurationRevision={view.configurationRevision} disabled={expertDisabled} onSelect={switchExpert} onManage={settingsDialog.show} />}

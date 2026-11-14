@@ -2,6 +2,7 @@
  * [INPUT]: 真实工具摘要与会话页，隔离的会话状态、含摘要开关的设置投影、输入框插槽和 DOM；状态替身保留共享布局常量。
  * [OUTPUT]: 使用完整面板状态验证摘要与等待提示、计划的优先级，以及回复活动行存在时的去重与历史回退。
  * [POS]: 会话页与输入框状态插槽的集成回归，不连接运行时。
+ * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -69,6 +70,7 @@ test('the composer keeps plans and waiting states, and only falls back to progre
     '@/shared/session-ui-state': { FILE_TREE_WIDTH, readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot ?? 'DEFAULT ACTIVITY') },
     '@/shared/ui/TaskProgress': { TaskProgress: () => createElement('span', null, 'PLAN') },
     '@/features/sessions/ToolProgressSummary': { ToolProgressSummary: ({ progress }: { progress: { summary: string } }) => createElement('span', null, 'PROGRESS:' + progress.summary) },

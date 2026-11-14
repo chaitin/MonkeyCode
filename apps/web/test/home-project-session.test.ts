@@ -3,6 +3,7 @@
  * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。 验证首页协商 Goal 后传递持续目标创建选项，计划模式和未支持时禁用。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
  * 未定设计类型时，首条消息仍携带已选偏好，并交接给后续会话。
+ * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -66,6 +67,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/features/settings/store': { useSettings: (select: any) => select(settings) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
     '@/widgets/capabilities/ConversationCapabilities': { ConversationCapabilities: empty },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
     '@/widgets/capabilities/capability-choices': { draftSkillCommands: () => [], replaceDraftChange: () => [], catalogSkills: (config: any) => config.resourceSkills ?? [] },
     '@/widgets/capabilities/ExpertChip': { ExpertChip: (props: any) => React.createElement('button', { 'data-expert-picker': true, 'data-expert-id': props.expertId, onClick: () => props.onSelect(props.expertId ? '' : 'monkeyai-design') }) },
     '@/widgets/capabilities/usePrepareSkillCommand': { usePrepareSkillCommand: () => async () => {} },

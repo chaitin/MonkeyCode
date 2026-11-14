@@ -2,6 +2,8 @@
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
+`HomePage.tsx` 与 `SessionPage.tsx` 常驻读取 useCapabilitySelection，将草稿或会话的资源总数注入输入框；菜单关闭后仍更新。
+
 成员清单：
 
 - `KnowledgeBasePage.tsx`：独立知识库整页；登录后按路由 ID 读取资料、同步窗口标题并展示目录和正文，获焦及写入失败刷新权限，失败禁止使用缓存内容继续写入，不初始化会话执行连接；浏览器入口保留返回列表，路由离开复用正文草稿确认。

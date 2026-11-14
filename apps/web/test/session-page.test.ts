@@ -3,6 +3,7 @@
  * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立及实际写入时每轮只展开画布一次；验证文件预览固定在右侧且不改写画布停靠偏好，验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * 删除提示接收已确认专家，任务报错结束后仍通过原专家入口提交用户选择。
+ * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -30,6 +31,7 @@ test('conversation subscriptions keep snapshots stable while configuration loads
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, panels: ['canvas'], show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
@@ -91,6 +93,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
     '@/shared/session-ui-state': { readSessionUiState: () => savedUi, writeSessionUiState: (_id: string, patch: Partial<typeof savedUi>) => Object.assign(savedUi, patch) },
@@ -212,6 +215,7 @@ test('canvas media generation keeps progress on the canvas and only reports fail
         error: (text: string, options?: { id?: string | number }) => notify('error', text, options),
       } },
       '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+      '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
       '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
       '@/features/workspace/useContextPanel': { useContextPanel: () => ({ restore() {}, panels: ['canvas'], scope: { sessionId: id }, view: { navigation: null } }) },
       '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
@@ -292,6 +296,7 @@ test('ordinary sessions report visibility and honor explicit commands without op
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
@@ -368,6 +373,7 @@ test('design writes reveal the canvas once per turn without replacing panels or 
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
@@ -501,6 +507,7 @@ test('approval and question prompts take priority while the send acknowledgement
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, panels: ['canvas'], show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },

@@ -2,6 +2,7 @@
  * [INPUT]: 真实会话页、设计资源选择器、含摘要开关的设置投影和可控的会话与画布边界。
  * [OUTPUT]: 验证未定类型及所有设计类型的选择、清除和发送一致；切出后不附加或写回偏好，重开后恢复选择；旧设计会话沿用身份回退规则。
  * [POS]: 会话页设计配置入口的交互回归，不连接运行时。
+ * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -61,6 +62,7 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
     '@/widgets/capabilities/usePrepareSkillCommand': { usePrepareSkillCommand: () => async () => {} },
     '@/features/sessions/ConversationComposer': { ConversationComposer: (props: any) => { composer = props; return React.createElement('div', null, props.designControls) } },
     '@/features/workspace/WorkspaceChatDock': { WorkspaceChatDock: ({ children }: any) => React.createElement('div', null, children) },

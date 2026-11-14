@@ -2,6 +2,7 @@
  * [INPUT]: 真实会话任务组件、会话页与隔离 DOM；状态替身保留共享布局常量。
  * [OUTPUT]: 验证任务分组、子会话入口、后台活动提示与任务按钮样式。
  * [POS]: 会话任务界面回归；不启动真实子代理或后台进程。
+ * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -105,6 +106,7 @@ test('a resumed background agent is visible in the composer even when an old pla
     '@/shared/session-ui-state': { FILE_TREE_WIDTH, readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot) },
     '@/shared/ui/TaskProgress': { TaskProgress: () => createElement('span', null, 'Previous plan') },
     './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },

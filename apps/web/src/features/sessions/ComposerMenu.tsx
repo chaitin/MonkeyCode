@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖输入框动作、能力状态和菜单组件。
+ * [INPUT]: 依赖输入框动作、页面注入的资源总数、能力状态和菜单组件。
  * [OUTPUT]: 提供加号入口的操作菜单、Markdown 排版开关及能力子菜单；可选数量在箭头前右对齐，零项省略。菜单打开时加号转成叉，不靠一块灰底表示展开。目标入口统一放在加号菜单中，能力不足时保留禁用项。
- * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。排版开关只写本机展示偏好。
+ * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。入口用「＋ N」保留选择状态，零项只显示加号；悬停与读屏提供完整配置数量。排版开关只写本机展示偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
@@ -16,8 +16,9 @@ import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
 import { GoalIcon } from './GoalPanel'
 import { usePrefs } from '@/shared/prefs/store'
 
-export function ComposerMenu({ children, onAddFiles, onMention, goalControl, filesDisabled, filesDisabledHint, picking, side = 'top' }: {
+export function ComposerMenu({ children, resourceCount = 0, onAddFiles, onMention, goalControl, filesDisabled, filesDisabledHint, picking, side = 'top' }: {
   children?: (close: (focusTarget?: HTMLElement | null) => void) => ReactNode
+  resourceCount?: number
   goalControl?: { disabled: boolean; onSelect(): HTMLElement | null | void }
   onAddFiles?(): void
   /** 在光标处插入 @ 打开文件候选；没有可搜索的工作区时不给这一项 */
@@ -28,17 +29,20 @@ export function ComposerMenu({ children, onAddFiles, onMention, goalControl, fil
   side?: 'top' | 'bottom'
 }) {
   const { t } = useTranslation()
+  const hint = resourceCount > 0 ? t('composer.configuredResources', { count: resourceCount }) : t('composer.actions')
+  const label = resourceCount > 0 ? `${t('composer.actions')} · ${hint}` : hint
   const [open, setOpen] = useState(false)
   const focusAfterClose = useRef<HTMLElement | null>(null)
   const close = (target?: HTMLElement | null) => { focusAfterClose.current = target ?? null; setOpen(false) }
   return <DropdownMenu open={open} onOpenChange={value => { if (value) focusAfterClose.current = null; setOpen(value) }} modal={false}>
     <Tooltip>
-      <TooltipTrigger render={<DropdownMenuTrigger aria-label={t('composer.actions')} render={<Button type="button" size="icon-xs" variant="ghost" className="composer-tool composer-options" />} />}>
+      <TooltipTrigger render={<DropdownMenuTrigger aria-label={label} render={<Button type="button" size="icon-xs" variant="ghost" className="composer-tool composer-options" data-has-resources={resourceCount > 0 ? '' : undefined} />} />}>
         {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.8} className="composer-options-icon" />}
+        {resourceCount > 0 && <span className="composer-options-count" aria-hidden="true">{resourceCount}</span>}
       </TooltipTrigger>
-      <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{t('composer.actions')}</TooltipContent>
+      <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{hint}</TooltipContent>
     </Tooltip>
-    <DropdownMenuContent side={side} align="start" sideOffset={8} className="composer-menu composer-options-menu" finalFocus={() => focusAfterClose.current ?? true}>
+    <DropdownMenuContent aria-label={t('composer.actions')} side={side} align="start" sideOffset={8} className="composer-menu composer-options-menu" finalFocus={() => focusAfterClose.current ?? true}>
       {onAddFiles && <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? filesDisabledHint ?? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
         <HugeiconsIcon icon={Attachment01Icon} size={16} /><span>{t('composer.addAttachment')}</span>
       </DropdownMenuItem>}
