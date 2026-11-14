@@ -13,7 +13,7 @@ import React, {
 } from 'react';
 import { ProcessDisclosure } from '../lib/process-disclosure';
 import { TranscriptPill } from './TranscriptPill';
-import { View } from 'react-native';
+import { FadePresence } from './FadePresence';
 
 export { ProcessDisclosure, processGroupId } from '../lib/process-disclosure';
 const Context = createContext<ProcessDisclosure | null>(null);
@@ -70,15 +70,12 @@ export function CollapseProcessesButton({
     store?.openCount ?? getZero,
     store?.openCount ?? getZero,
   );
-  if (!count && !showScrollToBottom) return null;
+  const visible = Boolean(count || (showScrollToBottom && onScrollToBottom));
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        justifyContent: 'center',
-        alignItems: 'center',
-        gap: 8,
-      }}
+    <FadePresence
+      visible={visible}
+      pointerEvents="box-none"
+      style={styles.row}
     >
       {count ? (
         <TranscriptPill
@@ -97,6 +94,15 @@ export function CollapseProcessesButton({
           onPress={onScrollToBottom}
         />
       ) : null}
-    </View>
+    </FadePresence>
   );
 }
+
+const styles = {
+  row: {
+    flexDirection: 'row' as const,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    gap: 8,
+  },
+};

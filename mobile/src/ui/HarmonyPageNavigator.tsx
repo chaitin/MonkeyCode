@@ -29,12 +29,18 @@ export function HarmonyPageNavigator({
   const theme = useTheme();
   const key = routeIdentity(route);
   useLayoutEffect(() => {
-    publishNativePage(key, route, pageRoute => {
-      const content = renderScene(pageRoute);
-      return navigationScreenName(pageRoute) === 'tasks' && renderMainPage
-        ? renderMainPage(content)
-        : content;
-    });
+    publishNativePage(
+      key,
+      route,
+      pageRoute => {
+        const content = renderScene(pageRoute);
+        return navigationScreenName(pageRoute) === 'tasks' && renderMainPage
+          ? renderMainPage(content)
+          : content;
+      },
+      // 栈底主页面盖在二级页下面时仍要拿到最新的抽屉、设备与账号回调。
+      { live: navigationScreenName(route) === 'tasks' },
+    );
   }, [key, route, renderScene, renderMainPage]);
   useLayoutEffect(() => () => clearNativePages(), []);
   // 弹层 Surface 与导航不在同一棵 React 树，通过共享通道处理遮罩关闭。

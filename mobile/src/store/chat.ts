@@ -69,6 +69,15 @@ const log = createLogger('chat');
 export const CHAT_HISTORY_LIMIT = 30;
 
 /**
+ * 进会话时内存里最多铺多少条历史。
+ *
+ * 缓存可能保留了用户手动上翻过的全部页；一次性全塞进 state 会让
+ * chatTranscript / processGroups / 每条消息的 memo 比较都按历史总量线性增长。
+ * 更早的消息留在 archivedOlder 里，loadOlder 先从这里补，不重新读盘。
+ */
+export const CHAT_MEMORY_WINDOW = 200;
+
+/**
  * 缓存超过这个时间就不做增量，直接整页重拉。
  *
  * 增量按「游标之后」逐页追，中间隔得越久要翻的页越多；
@@ -1141,7 +1150,9 @@ function snapshot(): ChatSnapshot {
     configurationRevision: state.configurationRevision || null,
     loadingOlder: state.loadingOlder,
     fromCache: state.fromCache,
-    hasOlder: state.olderCursor !== null,
+    hasOlder:
+      state.olderCursor !== null ||
+      Boolean(archivedOlder && archivedOlder.messages.length > 0),
     error: state.error,
   };
 }
@@ -1183,8 +1194,49 @@ function emptyChatSnapshot(): ChatSnapshot {
   };
 }
 
+/**
+ * 被内存窗口裁掉的更早消息。
+ *
+ * loadOlder 先从这里补，补完才看网络游标；archiveNow 写盘时仍要带上它们，
+ * 否则下次打开会从游标处直接跳过这一段历史。
+ */
+let archivedOlder: {
+  messages: ChatMessage[];
+  toolCalls: Record<string, ToolCallDetail>;
+} | null = null;
+
 function bindingMatches(machineId: string, sessionId: string): boolean {
   return state.machineId === machineId && state.sessionId === sessionId;
+}
+
+/** 把一段历史切成「上翻缓冲 + 当前内存窗口」。 */
+export function splitArchivedWindow<T>(
+  messages: readonly T[],
+  limit: number = CHAT_MEMORY_WINDOW,
+): { older: T[]; current: T[] } {
+  const split = Math.max(0, messages.length - Math.max(0, limit));
+  return {
+    older: messages.slice(0, split),
+    current: messages.slice(split),
+  };
+}
+
+/** 只把最近 CHAT_MEMORY_WINDOW 条铺进 state，其余留在 archivedOlder。 */
+function applyArchivedWindow(archived: ChatArchiveView): void {
+  const { older, current } = splitArchivedWindow(
+    archived.messages,
+    CHAT_MEMORY_WINDOW,
+  );
+  archivedOlder =
+    older.length > 0
+      ? { messages: older, toolCalls: archived.toolCalls }
+      : null;
+  state.messages = current;
+  state.toolCalls = archived.toolCalls;
+  state.olderCursor = archived.olderCursor;
+  state.newerCursor = archived.newerCursor;
+  state.completedAt = archived.completedAt ?? null;
+  state.fromCache = true;
 }
 
 /**
@@ -1205,12 +1257,23 @@ function archiveNow(): void {
   */
   const confirmed = state.messages.filter(message => !message.pending);
   if (confirmed.length === 0) return;
+  /*
+    被内存窗口裁掉的更早消息仍要写回缓存，否则下次打开会从 olderCursor
+    直接跳过这一段。mergeMessages 会按 id / 时间恢复顺序并去重。
+  */
+  const messages =
+    archivedOlder && archivedOlder.messages.length > 0
+      ? mergeMessages(archivedOlder.messages, confirmed)
+      : confirmed;
+  const toolCalls = archivedOlder
+    ? { ...archivedOlder.toolCalls, ...state.toolCalls }
+    : state.toolCalls;
   // scope = 服务器 + 用户 + 设备：只带 machineId 会让换账号后读到别人的任务
   saveArchivedChat(
     archiveScopeFor(machineId),
     sessionId,
-    confirmed,
-    state.toolCalls,
+    messages,
+    toolCalls,
     {
       newerCursor: state.newerCursor,
       olderCursor: state.olderCursor,
@@ -1241,12 +1304,7 @@ async function preloadFromArchive(
 
   // 网络可能已经先回来了：内存里有内容就不要被旧缓存盖掉
   if (state.messages.length === 0) {
-    state.messages = archived.messages;
-    state.toolCalls = archived.toolCalls;
-    state.olderCursor = archived.olderCursor;
-    state.newerCursor = archived.newerCursor;
-    state.completedAt = archived.completedAt ?? null;
-    state.fromCache = true;
+    applyArchivedWindow(archived);
     emit();
   }
   return archived;
@@ -1267,11 +1325,7 @@ export async function restoreFromArchive(
     sessionId,
   );
   if (!archived || !bindingMatches(machineId, sessionId)) return false;
-  state.messages = archived.messages;
-  state.toolCalls = archived.toolCalls;
-  state.olderCursor = archived.olderCursor;
-  state.newerCursor = archived.newerCursor;
-  state.completedAt = archived.completedAt ?? null;
+  applyArchivedWindow(archived);
   state.phase = 'failed';
   state.error = null;
   state.loading = false;
@@ -1284,6 +1338,7 @@ function bind(machineId: string, sessionId: string): void {
   if (bindingMatches(machineId, sessionId)) return;
   bindingRevision += 1;
   detailsRevision += 1;
+  archivedOlder = null;
   state.machineId = machineId;
   state.sessionId = sessionId;
   state.messages = [];
@@ -1706,7 +1761,22 @@ export async function refreshSessionStatus(
 export function loadOlder(): Promise<void> {
   const runtime = active;
   const sessionId = activeSessionId;
-  if (!runtime || !sessionId) return Promise.resolve();
+  if (!sessionId) return Promise.resolve();
+  /*
+    先吃被内存窗口裁掉的缓存：不访问网络，也不会跳过这一段历史。
+    缓存和网络游标可以同时存在；缓存吃完后再走 cursor。
+  */
+  if (archivedOlder && archivedOlder.messages.length > 0) {
+    const take = Math.min(CHAT_HISTORY_LIMIT, archivedOlder.messages.length);
+    const page = archivedOlder.messages.slice(-take);
+    archivedOlder.messages = archivedOlder.messages.slice(0, -take);
+    state.messages = mergeMessages(page, state.messages);
+    state.toolCalls = { ...archivedOlder.toolCalls, ...state.toolCalls };
+    if (archivedOlder.messages.length === 0) archivedOlder = null;
+    emit();
+    return Promise.resolve();
+  }
+  if (!runtime) return Promise.resolve();
   if (olderInflight) return olderInflight;
   const cursor = state.olderCursor;
   if (!cursor) return Promise.resolve();
@@ -3314,6 +3384,7 @@ export function resetChatForTests(): void {
   inflight = null;
   inflightKey = null;
   olderInflight = null;
+  archivedOlder = null;
   active = null;
   activeSessionId = null;
   state.machineId = null;

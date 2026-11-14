@@ -81,12 +81,20 @@ class NativePageFragment : Fragment() {
       return null
     }
     if (enter) entering = true
+    /*
+      转场期间把整页缓存成硬件层：独立 Surface 是一整棵 RN 视图树，
+      逐帧重录绘制指令会挤占 UI 线程；缓存后只做矩阵变换。
+      动画一结束就释放，不把整屏离屏缓冲留在常驻页面上。
+    */
+    val animatedView = view
+    animatedView?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
     return AnimationUtils.loadAnimation(requireContext(), nextAnim).apply {
-      if (!enter) return@apply
       setAnimationListener(object : Animation.AnimationListener {
         override fun onAnimationStart(animation: Animation?) {}
         override fun onAnimationRepeat(animation: Animation?) {}
         override fun onAnimationEnd(animation: Animation?) {
+          animatedView?.setLayerType(View.LAYER_TYPE_NONE, null)
+          if (!enter) return
           entering = false
           view?.post { markReady() }
         }
@@ -110,13 +118,29 @@ class NativePageFragment : Fragment() {
     val target = contentView ?: return
     if (target.alpha >= 1f) return
     target.animate().cancel()
-    target.animate().alpha(1f).setDuration(REVEAL_MS).start()
+    /*
+      淡入会改变整块 Surface 的 alpha；给它也加硬件层，避免 120ms 里
+      反复重录整棵 RN 树。Fragment 根上的转场层与此互不替代。
+    */
+    target.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+    target.animate().alpha(1f).setDuration(REVEAL_MS)
+      .withEndAction { target.setLayerType(View.LAYER_TYPE_NONE, null) }
+      .start()
   }
 
   /** 回到前台时立刻可见：不能继承上一次退场时的透明或位移。 */
   fun showInstantly() {
-    contentView?.let { it.animate().cancel(); it.alpha = 1f }
-    view?.let { it.alpha = 1f; it.translationX = 0f; it.clearAnimation() }
+    contentView?.let {
+      it.animate().cancel()
+      it.setLayerType(View.LAYER_TYPE_NONE, null)
+      it.alpha = 1f
+    }
+    view?.let {
+      it.alpha = 1f
+      it.translationX = 0f
+      it.clearAnimation()
+      it.setLayerType(View.LAYER_TYPE_NONE, null)
+    }
   }
 
   override fun onHiddenChanged(hidden: Boolean) {
@@ -179,6 +203,9 @@ class NativePageFragment : Fragment() {
   }
   override fun onDestroyView() {
     NativePageReadiness.forget(pageKey)
+    // 动画被中途打断时 onAnimationEnd 可能不会到，硬件层不能留给已销毁的视图。
+    contentView?.setLayerType(View.LAYER_TYPE_NONE, null)
+    view?.setLayerType(View.LAYER_TYPE_NONE, null)
     surface?.stop()
     surface = null
     super.onDestroyView()

@@ -423,7 +423,50 @@ pnpm sign:ohos --mode debug
 `apps/web/dist` 必须比 `apps/web/src` 新，否则报「比源码旧 N 秒，改动不会出现在包里」。
 这是刻意硬失败的——忘了重建时 seed 会安静地把上一次产物打进包，表现为「明明改了但设备上没生效」。
 
-### 3.5 发行门禁
+### 3.5 低内存机器限制并发
+
+鸿蒙打包的内存峰值主要来自 hvigor 调起的原生 CMake/ninja 编译，Metro 和 ArkTS 不是大头。
+需要分两层限制，缺一层仍可能在内存较小的机器上被 OOM 杀掉。
+
+1. **hvigor 任务级**：直接调 `hvigorw` 时加 `--no-parallel` 关闭任务级并行，
+   `--optimization-strategy memory` 让编译阶段优先省内存，`--max-old-space-size 4096`
+   限制 hvigor 自己的 Node 堆（按机器调整，太小会变成堆 OOM）。
+2. **原生 ninja**：`--no-parallel` **不会**限制 CMake 最终调起的 ninja。hvigor 直接执行
+   `ninja -C ...`，不经过 `cmake --build`，所以 `CMAKE_BUILD_PARALLEL_LEVEL` 也不生效；
+   ninja 默认按「CPU 数 + 2」猜并发（16 核机器是 18 路），这才是 OOM 的主要来源。
+   Linux 上用 `taskset` 把整个构建进程树收窄到少量 CPU，ninja 的默认并发会随可见 CPU
+   数下降（实测 4 核时默认 6 路）。
+
+`mobile/scripts/build.mjs`、`scripts/build-ohos-desktop.mjs` 与 `package-ohos.mjs` 都把
+`hvigorw` 参数写死，没有透传额外参数的开关。要加 `--no-parallel` 时，把手机包拆成
+「只出 bundle + 手动 hvigor」两步：
+
+```bash
+cd mobile
+node scripts/build.mjs --mode prod --version <版本> --version-code <versionCode> --bundle-only
+
+cd harmony
+ohpm install
+taskset -c 0-3 hvigorw assembleHap --mode module \
+  -p product=default -p buildMode=release \
+  --no-daemon --no-parallel --optimization-strategy memory --max-old-space-size 4096
+```
+
+`--bundle-only` 仍会同步三端版本并校验 Hermes 字节码；手动 hvigor 之后按第六节再核对
+HAP 内的 `hermes_bundle.hbc`。只想给现有入口加硬上限时，也可以把整个入口包一层
+`taskset`，会连同 Metro、Electron 构建一起限到 4 核：
+
+```bash
+taskset -c 0-3 pnpm build:ohos:mobile
+taskset -c 0-3 node scripts/package-ohos.mjs --skip-gate --unsigned
+```
+
+CI 的 `build.yml` 采用后一种做法：`构建桌面和手机 HAP 及双端 APP` 用 `taskset -c 0-3`
+包住 `package-ohos.mjs`，与同一 job 里 `CARGO_BUILD_JOBS=8` 的目的相同。CPU 少于 4 个或
+`taskset` 不可用时自动退回不限制；macOS 没有 `taskset`，只能手动拆出 hvigor 加
+`--no-parallel`，原生 ninja 的并发无法用标准工具限制。
+
+### 3.6 发行门禁
 
 不带 `--skip-gate` 时 `package-ohos.mjs` 要求：
 

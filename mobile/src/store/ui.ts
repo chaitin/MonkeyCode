@@ -23,6 +23,13 @@ export const UI_KEYS = {
   themeMode: 'ui.themeMode',
   accent: 'ui.accent',
   motionReduced: 'ui.motionReduced',
+  /**
+   * 用户是否手动改过「精简动效」。
+   *
+   * 自动性能检测只能写 motionReduced，不能写这个标记；用户一旦手动切换，
+   * 后续启动检测就完全不再覆盖他的选择。
+   */
+  motionReducedUserSet: 'ui.motionReducedUserSet',
   activeMachineId: 'ui.activeMachineId',
   /**
    * 上面那个设备属于哪个账号（`serverUrl#userId`）。
@@ -71,6 +78,8 @@ export interface UIState {
   userMarkdown: boolean;
   /** 精简动效：开启后页面切换不做位移与淡入 */
   motionReduced: boolean;
+  /** 用户是否手动改过精简动效；true 后启动检测不再覆盖 */
+  motionReducedUserSet: boolean;
   /** 震动反馈；关闭后所有触觉反馈静默跳过 */
   haptics: boolean;
   /** 显示比例档位：小 70% / 中 85% / 大 100% */
@@ -115,6 +124,7 @@ const DEFAULT_STATE: UIState = {
   chatBackgroundOpacity: DEFAULT_CHAT_BACKGROUND_OPACITY,
   userMarkdown: false,
   motionReduced: false,
+  motionReducedUserSet: false,
   haptics: true,
   displayScale: DEFAULT_DISPLAY_SCALE,
   activeMachineId: null,
@@ -175,6 +185,7 @@ export function loadUI(): Promise<void> {
         UI_KEYS.themeMode,
         UI_KEYS.accent,
         UI_KEYS.motionReduced,
+        UI_KEYS.motionReducedUserSet,
         UI_KEYS.activeMachineId,
         UI_KEYS.activeMachineAccount,
         UI_KEYS.introSeen,
@@ -186,6 +197,9 @@ export function loadUI(): Promise<void> {
         UI_KEYS.chatBackgroundOpacity,
         UI_KEYS.userMarkdown,
       ]);
+      const storedMotionReduced = map[UI_KEYS.motionReduced];
+      const storedMotionReducedUserSet =
+        map[UI_KEYS.motionReducedUserSet];
       state = {
         themeMode: asThemeMode(map[UI_KEYS.themeMode] ?? null),
         accent: asAccent(map[UI_KEYS.accent] ?? null),
@@ -198,7 +212,13 @@ export function loadUI(): Promise<void> {
             : DEFAULT_CHAT_BACKGROUND_OPACITY,
         ),
         userMarkdown: map[UI_KEYS.userMarkdown] === '1',
-        motionReduced: map[UI_KEYS.motionReduced] === '1',
+        motionReduced: storedMotionReduced === '1',
+        // 旧版本没有单独的「用户改过」标记：只要存过精简动效，就视为手动设置。
+        // 自动检测会同时写 '0'，避免下次启动被误判成用户选择。
+        motionReducedUserSet:
+          storedMotionReducedUserSet == null
+            ? storedMotionReduced != null
+            : storedMotionReducedUserSet === '1',
         // 只有明确写过的 '0' 才算关闭；读不到（首次启动）保持默认开
         haptics: map[UI_KEYS.haptics] !== '0',
         displayScale: asDisplayScale(map[UI_KEYS.displayScale] ?? null),
@@ -314,9 +334,34 @@ export function setChatBackgroundOpacity(value: number): void {
 }
 
 export function setMotionReduced(reduced: boolean): void {
-  if (state.motionReduced === reduced) return;
+  const changed = state.motionReduced !== reduced;
+  const alreadyUserSet = state.motionReducedUserSet;
+  if (!changed && alreadyUserSet) return;
+  state = {
+    ...state,
+    motionReduced: reduced,
+    motionReducedUserSet: true,
+  };
+  if (changed) persist(UI_KEYS.motionReduced, reduced ? '1' : '0');
+  if (!alreadyUserSet) persist(UI_KEYS.motionReducedUserSet, '1');
+  emit();
+}
+
+/**
+ * 启动性能检测的写入通道。
+ *
+ * 不设置 motionReducedUserSet：手动切换过之后，检测永远不能再改用户的选择。
+ * 同时把标记写成 '0'，让旧数据迁移逻辑知道这是自动值而不是历史手动值。
+ */
+export function setMotionReducedAuto(reduced: boolean): void {
+  if (state.motionReducedUserSet) return;
+  if (state.motionReduced === reduced) {
+    persist(UI_KEYS.motionReducedUserSet, '0');
+    return;
+  }
   state = { ...state, motionReduced: reduced };
   persist(UI_KEYS.motionReduced, reduced ? '1' : '0');
+  persist(UI_KEYS.motionReducedUserSet, '0');
   emit();
 }
 

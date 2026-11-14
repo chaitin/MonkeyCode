@@ -265,6 +265,20 @@ const styles = StyleSheet.create({
   simple: { flex: 1 },
 });
 
+/**
+ * 页面是否由独立原生页承载。
+ *
+ * 这类页面会盖在抽屉之上，点设置时抽屉不必收起；legacy 页面栈仍在
+ * 抽屉的位移/缩放层里，必须先收起抽屉再切页。
+ */
+export function usesSeparateNativePageStack(): boolean {
+  return (
+    Boolean(harmonyNativeNavigation) ||
+    (Platform.OS === 'android' &&
+      NativeModules.NativePageTrial?.enabled === true)
+  );
+}
+
 export function RouteNavigator(
   props: React.ComponentProps<typeof LegacyRouteNavigator>,
 ) {

@@ -23,6 +23,7 @@ jest.mock('../src/auth/session', () => ({ auth: {
 // 只隔离原生导航宿主，保留 App 的真实路由状态、sheet 请求和返回逻辑。
 jest.mock('../src/ui/RouteNavigator', () => ({
   RouteNavigator: ({ route, renderScene }: { route: import('../App').Route; renderScene(route: import('../App').Route): React.ReactNode }) => renderScene(route),
+  usesSeparateNativePageStack: () => false,
 }));
 
 const info: VersionInfo = { version: '26.1111.3', publishedAt: '2026-11-11T08:00:00Z', changelog: { items: ['更新测试。'] } };

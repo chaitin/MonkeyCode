@@ -14,6 +14,7 @@ export function TranscriptPill({
   disabled = false,
   loading = false,
   iconOnly = false,
+  maxWidth,
   onPress,
 }: {
   label: string;
@@ -22,12 +23,15 @@ export function TranscriptPill({
   disabled?: boolean;
   loading?: boolean;
   iconOnly?: boolean;
+  /** 单行胶囊的最大宽度；长文案由 Text 尾部省略。 */
+  maxWidth?: number;
   onPress(): void;
 }) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
+  const constrained = maxWidth ? { maxWidth } : null;
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, constrained]}>
       <HapticPressable
         testID={testID}
         accessibilityRole="button"
@@ -35,14 +39,18 @@ export function TranscriptPill({
         accessibilityState={{ disabled: disabled || loading, busy: loading }}
         disabled={disabled || loading}
         onPress={onPress}
-        style={[styles.button, iconOnly && styles.iconButton]}
+        style={[styles.button, iconOnly && styles.iconButton, constrained]}
       >
         {loading ? (
           <ActivityGlyph />
         ) : (
           <Icon name={icon} size={14} color={theme.color.textSecondary} />
         )}
-        {!iconOnly ? <Text style={styles.text}>{label}</Text> : null}
+        {!iconOnly ? (
+          <Text numberOfLines={1} style={styles.text}>
+            {label}
+          </Text>
+        ) : null}
       </HapticPressable>
     </View>
   );
@@ -66,5 +74,10 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.floatingControlBg,
       ...theme.elevation.floatingControl,
     },
-    text: { ...theme.typography.caption, color: theme.color.textSecondary },
+    text: {
+      flexShrink: 1,
+      minWidth: 0,
+      ...theme.typography.caption,
+      color: theme.color.textSecondary,
+    },
   });

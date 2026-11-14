@@ -27,6 +27,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
@@ -39,6 +40,8 @@ import {
   useProcessDisclosure,
 } from '../ui/process-disclosure';
 import { useProcessJump } from '../ui/use-process-jump';
+import { useTopUserJump } from '../ui/use-top-user-jump';
+import { FadePresence } from '../ui/FadePresence';
 import { useScopedState } from '../ui/use-scoped-state';
 import {
   TaskSelectionLoading,
@@ -419,6 +422,7 @@ export function ChatScreen({
   initialTitle,
 }: ChatScreenProps): React.JSX.Element {
   const theme = useTheme();
+  const { width: viewportWidth } = useWindowDimensions();
   const attention = useTaskAttention(machineId);
   /*
     角标不把「当前这条」算进去：任务列表里它自己也不标（见 DrawerTasks），
@@ -450,6 +454,21 @@ export function ChatScreen({
   );
   useEffect(() => () => disclosure.dispose(), [disclosure]);
   const [stopping, setStopping] = useScopedState(taskScope, false);
+  /*
+    首次进入时列表会先按 index 0 布局，再随着 cell 分批测量不断贴底。
+    用户看到的就是「内容从顶部一路往下刷」。这里先隐藏列表，等首屏
+    content 高度稳定、完成最后一次贴底后再显示，视觉上直接出现在底部。
+  */
+  const [initialBottomReady, setInitialBottomReady] = useScopedState(
+    taskScope,
+    false,
+  );
+  const initialBottomTimer = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const initialBottomDeadline = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const { background } = useConversationBackground();
   const styles = useStyles(makeStyles);
   // useSafeAreaInsets 在 Provider 外会抛错（测试直接渲染本页），这里按上下文取值并退回 0
@@ -457,6 +476,10 @@ export function ChatScreen({
   const topInset = insets?.top ?? 0;
   const deferTaskContent = useTaskSelectionPending();
   const listRef = useRef<FlatList<ChatMessage>>(null);
+  // 首次打开时列表在 offset 0，onStartReached 会立刻触发；用户真正拖动过
+  // 且确实回到顶部之后才允许自动翻页，避免进会话或布局变化时抢滚动。
+  const autoLoadOlderRef = useRef(false);
+  const nearStartRef = useRef(false);
   const {
     stickToBottom,
     awayFromBottom,
@@ -1150,6 +1173,53 @@ export function ChatScreen({
     latestMessage.id !== supersededAssistantId
       ? latestMessage
       : undefined;
+  const revealInitialBottom = useCallback(() => {
+    if (initialBottomReady) return;
+    if (initialBottomTimer.current !== null) {
+      clearTimeout(initialBottomTimer.current);
+      initialBottomTimer.current = null;
+    }
+    if (initialBottomDeadline.current !== null) {
+      clearTimeout(initialBottomDeadline.current);
+      initialBottomDeadline.current = null;
+    }
+    scrollToBottom(false, 'initial-bottom');
+    requestAnimationFrame(() => setInitialBottomReady(true));
+  }, [initialBottomReady, scrollToBottom, setInitialBottomReady]);
+
+  const settleInitialBottom = useCallback(() => {
+    if (initialBottomReady) return;
+    if (initialBottomTimer.current !== null) {
+      clearTimeout(initialBottomTimer.current);
+    }
+    // 内容高度每变一次就重新计时；连续长高期间不显示列表。
+    initialBottomTimer.current = setTimeout(() => {
+      initialBottomTimer.current = null;
+      revealInitialBottom();
+    }, 180);
+    // 流式输出可能一直长高，给首屏一个上限，不能让遮罩一直挂着。
+    if (initialBottomDeadline.current === null) {
+      initialBottomDeadline.current = setTimeout(() => {
+        initialBottomDeadline.current = null;
+        revealInitialBottom();
+      }, 1_200);
+    }
+  }, [initialBottomReady, revealInitialBottom]);
+
+  useLayoutEffect(() => {
+    setInitialBottomReady(false);
+    return () => {
+      if (initialBottomTimer.current !== null) {
+        clearTimeout(initialBottomTimer.current);
+        initialBottomTimer.current = null;
+      }
+      if (initialBottomDeadline.current !== null) {
+        clearTimeout(initialBottomDeadline.current);
+        initialBottomDeadline.current = null;
+      }
+    };
+  }, [taskScope, setInitialBottomReady]);
+
   const showLoading = loading && messages.length === 0;
   const showList =
     !showLoading && (messages.length > 0 || runActive || stopping);
@@ -1252,6 +1322,37 @@ export function ChatScreen({
       },
     },
   );
+  const topJumpViewOffset = hasTopPanels
+    ? theme.space.gap
+    : topInset + headerHeight + theme.space.gap;
+  const getScrollOffset = useCallback(
+    () => scrollGeometry.current.offset,
+    [scrollGeometry],
+  );
+  const {
+    visible: showTopUserJump,
+    turn: topUserTurn,
+    onScroll: onTopUserScroll,
+    targetOffset: topUserTargetOffset,
+  } = useTopUserJump({
+    messages,
+    disclosure,
+    viewOffset: topJumpViewOffset,
+    enabled:
+      active &&
+      !deferTaskContent &&
+      showList &&
+      initialBottomReady &&
+      !bulkClosing,
+    getScrollOffset,
+  });
+  const jumpToTopUser = useCallback(() => {
+    const offset = topUserTargetOffset();
+    if (offset === null) return;
+    cancelJump();
+    stopFollowing();
+    listRef.current?.scrollToOffset({ offset, animated: true });
+  }, [cancelJump, listRef, stopFollowing, topUserTargetOffset]);
   const loadMoreHistory = useCallback(() => {
     if (!hasOlder || loadingOlder) return;
     cancelJump();
@@ -1400,12 +1501,29 @@ export function ChatScreen({
               {compaction ? <CompactionNotice compaction={compaction} /> : null}
 
               {showList ? (
+                <>
                 <FlatList
                   ref={listRef}
                   testID="chat-messages"
                   data={messages}
                   keyExtractor={item => item.id}
                   renderItem={renderItem}
+                  /*
+                    只挂当前窗口附近的消息：默认 windowSize=21（上下各 10 屏）
+                    对变高消息太宽，长会话会一次创建大量 cell。
+                  */
+                  initialNumToRender={8}
+                  maxToRenderPerBatch={8}
+                  updateCellsBatchingPeriod={50}
+                  windowSize={7}
+                  onStartReachedThreshold={0.5}
+                  onStartReached={() => {
+                    if (!autoLoadOlderRef.current || !nearStartRef.current)
+                      return;
+                    // 一次只补一页；翻页后 offset 仍贴顶，等用户离开顶部再重新武装。
+                    autoLoadOlderRef.current = false;
+                    loadMoreHistory();
+                  }}
                   CellRendererComponent={MessageCell}
                   ListHeaderComponent={
                     hasOlder ? (
@@ -1423,7 +1541,7 @@ export function ChatScreen({
                   maintainVisibleContentPosition={
                     bulkClosing ? undefined : VISIBLE_MESSAGE_POSITION
                   }
-                  style={styles.list}
+                  style={[styles.list, !initialBottomReady && styles.listHidden]}
                   contentContainerStyle={[
                     styles.listContent,
                     bulkClosing && styles.closingListContent,
@@ -1438,15 +1556,20 @@ export function ChatScreen({
                   ]}
                   onScroll={event => {
                     onScroll(event);
-                    headerScrollY.setValue(
-                      Math.max(0, event.nativeEvent.contentOffset.y),
-                    );
+                    const offset = event.nativeEvent.contentOffset.y;
+                    nearStartRef.current = offset <= 48;
+                    onTopUserScroll(offset);
+                    // 只在用户真正拖动时重新武装（见 onScrollBeginDrag）。
+                    // 不能按 offset 判断：翻页会由 maintainVisibleContentPosition
+                    // 调整位置，自动滚动会把自动翻页重新武装成循环。
+                    headerScrollY.setValue(Math.max(0, offset));
                   }}
                   scrollEventThrottle={16}
                   onScrollBeginDrag={() => {
                     cancelJump();
                     stopFollowing();
                     scrollingByTouch.current = true;
+                    autoLoadOlderRef.current = true;
                   }}
                   onScrollToTop={() => {
                     cancelJump();
@@ -1499,8 +1622,19 @@ export function ChatScreen({
                   // 内容没铺满一屏时也要能滚：配合 listContent 的 flexGrow
                   onContentSizeChange={(_width, height) => {
                     onContent(height);
+                    if (!initialBottomReady) settleInitialBottom();
                   }}
                 />
+                {!initialBottomReady ? (
+                  <View
+                    testID="chat-initial-bottom-loading"
+                    style={styles.initialLoadingOverlay}
+                  >
+                    <ActivityIndicator color={theme.color.textMuted} />
+                    <Text style={styles.mutedText}>正在载入对话…</Text>
+                  </View>
+                ) : null}
+                </>
               ) : null}
             </>
           ) : null}
@@ -1511,6 +1645,27 @@ export function ChatScreen({
             }}
           />
         </View>
+        <FadePresence
+          visible={Boolean(
+            showTopUserJump && topUserTurn && showList && initialBottomReady,
+          )}
+          testID="chat-jump-user-overlay"
+          pointerEvents="box-none"
+          style={[
+            styles.topJumpOverlay,
+            { top: topInset + headerHeight + theme.space.gap },
+          ]}
+        >
+          {topUserTurn ? (
+            <TranscriptPill
+              testID="chat-jump-user"
+              label={topUserTurn.label}
+              icon="chevron-up"
+              maxWidth={Math.round(viewportWidth * 0.7)}
+              onPress={jumpToTopUser}
+            />
+          ) : null}
+        </FadePresence>
         {!pendingInteraction ? (
           <HeaderBackdrop
             edge="bottom"
@@ -1693,6 +1848,13 @@ const makeStyles = (theme: Theme) =>
       bottom: 0,
       maxHeight: '72%',
     },
+    topJumpOverlay: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      zIndex: 2,
+      alignItems: 'center',
+    },
     composerDock: { flexShrink: 0 },
     /*
       交互条：消息流与输入框之间的一条固定区域。
@@ -1785,6 +1947,17 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.text,
     },
     list: { flex: 1 },
+    listHidden: { opacity: 0 },
+    initialLoadingOverlay: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 1,
+    },
     turnStart: { marginTop: theme.space.lg },
     listContent: {
       // 消息不足一屏时贴底：像聊天软件而不是像文档，新消息也从底部冒出来

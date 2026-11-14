@@ -18,9 +18,11 @@ type Table = Extract<BlockToken, { type: 'table' }>;
 export function MarkdownTable({
   block,
   serverUrl,
+  textColor,
 }: {
   block: Table;
   serverUrl?: string;
+  textColor?: string;
 }) {
   const styles = useStyles(makeStyles);
   const theme = useTheme();
@@ -83,7 +85,7 @@ export function MarkdownTable({
         textStyle={{
           ...theme.typography.messageTable,
           ...(row === 0 ? theme.typography.messageEmphasis : {}),
-          color: theme.color.text,
+          color: textColor ?? theme.color.text,
         }}
       />
     </Text>

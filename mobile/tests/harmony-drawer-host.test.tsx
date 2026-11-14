@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { Text, View } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import type { Route } from '../App';
@@ -6,8 +6,8 @@ import { HarmonyPageNavigator } from '../src/ui/HarmonyPageNavigator';
 import {
   clearNativePages,
   nativePageContent,
-  nativePageSnapshot,
-  subscribeNativePages,
+  nativePageRevision,
+  subscribeNativePage,
 } from '../src/ui/native-page-store';
 import { harmonyNativeNavigation } from '../src/ui/harmony-native-navigation';
 
@@ -29,7 +29,12 @@ function Page({ route }: { route: Route }) {
   );
 }
 function Surface({ pageKey }: { pageKey: string }) {
-  useSyncExternalStore(subscribeNativePages, nativePageSnapshot);
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeNativePage(pageKey, listener),
+    [pageKey],
+  );
+  const getRevision = useCallback(() => nativePageRevision(pageKey), [pageKey]);
+  useSyncExternalStore(subscribe, getRevision);
   return <>{nativePageContent(pageKey)}</>;
 }
 function Host({
