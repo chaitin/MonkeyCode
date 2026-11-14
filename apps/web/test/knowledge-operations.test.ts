@@ -49,7 +49,7 @@ test('knowledge drop calculates adjacent IDs, suppresses no-ops and rejects cycl
 })
 
 test('knowledge format honors Markdown extensions and text documents despite historical plain MIME', () => {
-  const { isPlainKnowledgeDocument } = loader.load(loader.source('pages/settings/sections/KnowledgeDocumentPreview.tsx'))
+  const { isPlainKnowledgeDocument } = loader.load(loader.source('features/settings/knowledge-document-format.ts'))
   for (const file_name of ['guide.md', 'guide.MARKDOWN']) assert.equal(isPlainKnowledgeDocument({ file_name, source_type: 'file', mime_type: 'text/plain' }), false)
   assert.equal(isPlainKnowledgeDocument({ source_type: 'text', mime_type: 'text/plain' }), false)
   assert.equal(isPlainKnowledgeDocument({ file_name: 'guide.txt', source_type: 'file', mime_type: 'text/markdown' }), true)

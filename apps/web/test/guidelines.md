@@ -24,6 +24,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `knowledge-editor.test.ts`：真实 Tiptap 与知识库表单验证 Markdown 往返、格式操作、源码切换、文档菜单受控视图、正文读屏属性及标题回车聚焦、撤销恢复、草稿退出确认、保存禁用及纯文本；真实数据路由覆盖目录切换、专注模式、后退取消和放弃。
+
 `accent-color.test.ts` 保留冰川蓝输入卡片的 4% 黑色细描边；`composer-layout.test.ts` 要求加号只随菜单展开旋转，不随悬停提示旋转。
 
 - `custom-accent-text.test.ts`：验证自定义文字强调色保持 HSL 色相与饱和度、明暗背景至少 4.5:1、可读原色不变，以及按钮和气泡原色不受影响。
@@ -42,7 +44,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `knowledge-selection-preview.tsx`：mode=selection 挂载真实输入框与会话知识库菜单，内存提交回显用于浏览器验收。
 
 - `knowledge-bases-preview.html`：知识库预览入口，使用真实设置列表、独立详情页面与生产样式。
-- `knowledge-bases-preview.tsx`：隔离账号内存夹具；原生测试保留 preload 窗口入口，浏览器预览按路由或查询参数展示知识库；挂载真实全局 Provider；提供嵌套目录、长正文与长目录、明暗和命名主题、中英文、空目录、空库、加载、功能缺失与 network-error 网络失败场景；支持用户和多层分组共享及 fail-share 失败保留选择，新增编辑删除、拖放排序、批量操作和授权变更不写真实服务器；旧 plain MIME 文档覆盖 Markdown 渲染，fail-batch 覆盖逐项失败；permissions 启用显式内容/管理权限与授权版本，fail-permissions 和 fail-document 模拟冲突。
+- `knowledge-bases-preview.tsx`：隔离账号内存夹具；原生测试保留 preload 窗口入口，浏览器预览按路由或查询参数展示知识库；挂载真实全局 Provider 与数据路由，编辑支持路由离开确认；提供嵌套目录、长正文与长目录、long-header 长名称和可滚动简介、明暗和命名主题、中英文、空目录、空库、加载、功能缺失与 network-error 网络失败场景；支持用户和多层分组共享及 fail-share 失败保留选择，新增编辑删除、拖放排序、批量操作和授权变更不写真实服务器；旧 plain MIME 文档覆盖 Markdown 渲染，fail-batch 覆盖逐项失败；permissions 启用显式内容/管理权限与授权版本，fail-permissions 和 fail-document 模拟冲突。
 - `knowledge-bases.test.ts`：账号隔离、UTF-8 导入和真实资源页面回归；分类统计请求与分页断言分开，模拟配置查询以隔离默认启用状态；覆盖功能缺失隐藏操作与旧资料、网络失败重试恢复、缺失或不准确的 MIME 不改变扩展名对应的正文格式、库分页、目录跨页与中止、搜索保留祖先、原生窗口入口与整页目录、只读正文、原 ETag 保存、内置连接器零额外请求、轮询终止、获焦刷新保留分页和内容。
 - `knowledge-sharing.test.ts`：真实知识库卡片与共享弹窗验证创建者入口、团队和收到的库只读、用户及分组共享、精确撤销、失败保留授权状态与选择、错误详情折叠、重试不重复、关闭后摘要刷新，以及切账号关闭旧弹窗；真实设置仓库与账号通道验证执行设备离线仍可共享、搜索和查看接收者，不覆盖执行配置并拒绝旧账号回执。
 

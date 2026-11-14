@@ -1,10 +1,20 @@
 /**
  * [INPUT]: 依赖知识库的权限、文本导入和异步学习契约。
- * [OUTPUT]: 提供知识库用途提示、设置、分享授权、分组展开收起、学习进度、加载失败及文档操作的中英文文案。
+ * [OUTPUT]: 提供知识库用途提示、设置、分享授权、学习进度及 Markdown 编辑视图、文档选项与草稿保护的中英文文案。
  * [POS]: 设置词表的知识库分区；不把入队成功表述为学习完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const knowledgeBasesZh = {
+  editor: {
+    rich: '可视编辑', source: '源码', preview: '预览', formatting: '正文格式', paragraph: '正文', heading: '标题',
+    bold: '加粗', italic: '斜体', strike: '删除线', bullet: '无序列表', ordered: '有序列表', task: '任务列表', quote: '引用', code: '代码块',
+    table: '插入表格', addRow: '在下方插入行', addColumn: '在右侧插入列', deleteRow: '删除行', deleteColumn: '删除列', deleteTable: '删除表格',
+    link: '链接', image: '图片地址', url: '链接或图片地址', apply: '应用', removeLink: '移除链接', undo: '撤销', redo: '重做', empty: '暂无内容',
+    unsupported: '此文档含有可视编辑尚不支持的语法，已保留原文。请在源码中修改，可切换预览查看效果。',
+  },
+  documentOptions: '文档选项', editorView: '编辑视图', titlePlaceholder: '为文档命名',
+  discardTitle: '放弃未保存的修改？',
+  focusMode: '专注模式', exitFocus: '退出专注模式', unsavedChanges: '未保存', editingDocument: '编辑文档', discardHint: '离开编辑后将丢弃当前草稿，已保存的文档不受影响。', keepEditing: '继续编辑', discard: '放弃修改',
   access: { none: '无权限', read_only: '只读', read_write: '可编辑', owner: '创建者' },
   permissionsTitle: '分享「{{name}}」', unshared: '未分享', stopSharing: '不分享',
   users: '用户', groups: '分组', allUsers: '全部成员', searchUsers: '搜索用户', searchGroups: '搜索分组',
@@ -27,7 +37,7 @@ export const knowledgeBasesZh = {
   hint: '集中保存产品文档、团队规范等常用资料。在会话的「+ → 知识库」中选用后，助理即可检索已学习的文档，辅助问答与写作。',
   selectionHint: '选择本次会话可使用的知识库，支持多选。', selectedCount: '本次会话已选择 {{count}} 个知识库',
   clearSelection: '清空选择', manage: '管理知识库', selectionLimit: '每次会话最多选择 {{count}} 个知识库。',
-  create: '新建知识库', edit: '编辑知识库', search: '搜索知识库', description: '描述',
+  create: '新建知识库', edit: '编辑知识库', search: '搜索知识库', description: '描述', about: '查看「{{name}}」简介',
   documents: '文档', createDocument: '新建文档', editDocument: '编辑文档', searchDocuments: '搜索标题或文件名',
   back: '返回知识库', windowUnavailable: '请更新并重启桌面端，以使用知识库独立窗口。', directory: '目录', allMaterials: '全部资料', location: '当前位置',
   folder: '文件夹', createFolder: '新建文件夹', renameFolder: '重命名', folderName: '文件夹名称', entryCount: '{{count}} 项资料',
@@ -53,7 +63,17 @@ export const knowledgeBasesZh = {
   documentLegacyEditHint: '保存将替换当前正文并重新学习。多人或助理同时编辑时，请先核对最新正文。',
   documentEditHint: '保存将替换正文并重新学习。内容已被他人修改时，保存会停止并保留你的草稿。',
 }
-export const knowledgeBasesEn: Record<Exclude<keyof typeof knowledgeBasesZh, 'access'>, string> & { access: Record<keyof typeof knowledgeBasesZh.access, string> } = {
+export const knowledgeBasesEn: Record<Exclude<keyof typeof knowledgeBasesZh, 'access' | 'editor'>, string> & { access: Record<keyof typeof knowledgeBasesZh.access, string>; editor: Record<keyof typeof knowledgeBasesZh.editor, string> } = {
+  editor: {
+    rich: 'Visual', source: 'Source', preview: 'Preview', formatting: 'Text formatting', paragraph: 'Paragraph', heading: 'Heading',
+    bold: 'Bold', italic: 'Italic', strike: 'Strikethrough', bullet: 'Bullet list', ordered: 'Numbered list', task: 'Task list', quote: 'Quote', code: 'Code block',
+    table: 'Insert table', addRow: 'Insert row below', addColumn: 'Insert column after', deleteRow: 'Delete row', deleteColumn: 'Delete column', deleteTable: 'Delete table',
+    link: 'Link', image: 'Image URL', url: 'Link or image URL', apply: 'Apply', removeLink: 'Remove link', undo: 'Undo', redo: 'Redo', empty: 'No content yet',
+    unsupported: 'This document uses syntax that visual editing cannot preserve yet. Edit the original in Source and switch to Preview to see the result.',
+  },
+  focusMode: 'Focus mode', exitFocus: 'Exit focus mode', unsavedChanges: 'Unsaved changes', editingDocument: 'Editing document',
+  documentOptions: 'Document options', editorView: 'Editor view', titlePlaceholder: 'Give your document a title',
+  discardTitle: 'Discard unsaved changes?', discardHint: 'Leaving the editor discards this draft. The saved document stays unchanged.', keepEditing: 'Keep editing', discard: 'Discard changes',
   access: { none: 'No access', read_only: 'Read only', read_write: 'Can edit', owner: 'Owner' },
   permissionsTitle: 'Share “{{name}}”', unshared: 'Not shared', stopSharing: 'Remove access',
   users: 'Users', groups: 'Groups', allUsers: 'All members', searchUsers: 'Search users', searchGroups: 'Search groups',
@@ -76,7 +96,7 @@ export const knowledgeBasesEn: Record<Exclude<keyof typeof knowledgeBasesZh, 'ac
   hint: 'Keep product documentation, team guidelines and other references together. Select them under + → Knowledge bases in a conversation so your assistant can search learned documents for answers and writing.',
   selectionHint: 'Choose the knowledge bases for this conversation. You can select more than one.', selectedCount: '{{count}} knowledge bases selected for this conversation',
   clearSelection: 'Clear selection', manage: 'Manage knowledge bases', selectionLimit: 'Select up to {{count}} knowledge bases per conversation.',
-  create: 'New knowledge base', edit: 'Edit knowledge base', search: 'Search knowledge bases', description: 'Description',
+  create: 'New knowledge base', edit: 'Edit knowledge base', search: 'Search knowledge bases', description: 'Description', about: 'About {{name}}',
   documents: 'Documents', createDocument: 'New document', editDocument: 'Edit document', searchDocuments: 'Search title or file name',
   back: 'Back to knowledge bases', windowUnavailable: 'Update and restart the desktop app to open knowledge bases in a separate window.', directory: 'Contents', allMaterials: 'All materials', location: 'Current location',
   folder: 'Folder', createFolder: 'New folder', renameFolder: 'Rename', folderName: 'Folder name', entryCount: '{{count}} items',

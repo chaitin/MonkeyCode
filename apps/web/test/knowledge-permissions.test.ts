@@ -50,10 +50,10 @@ async function submit() {
   await React.act(async () => { document.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
 }
 async function fill(selector: string, value: string) {
-  const input = document.querySelector<HTMLInputElement>(selector)!
+  const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!
   assert.ok(input, selector)
   await React.act(async () => {
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    Object.getOwnPropertyDescriptor(input instanceof window.HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
     input.dispatchEvent(new window.Event('input', { bubbles: true }))
   })
 }
@@ -96,14 +96,14 @@ test('new permission and revision methods use the account channel and reject sta
 })
 
 test('document conflict preserves draft and its read revision; revocation disables saving without losing content', { timeout: UI_TEST_TIMEOUT }, async () => {
-  const { KnowledgeDocumentDialog } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDialogs.tsx'))
+  const { KnowledgeDocumentEditor } = loader.load(loader.source('pages/settings/sections/KnowledgeDocumentEditor.tsx'))
   const writes: Record<string, unknown>[] = []
   let reads = 0, failures = 0, closed = 0
   const client = { document: async () => { reads++; return doc }, saveDocument: async (_id: string, input: Record<string, unknown>) => { writes.push(input); throw new Error('document_revision_conflict') } }
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   const props = { client, id: 'kb', documentId: 'doc', versioned: true, onClose() { closed++ }, onSaved() {}, onFailure() { failures++ } }
   try {
-    await React.act(async () => { root.render(React.createElement(KnowledgeDocumentDialog, props)) })
+    await React.act(async () => { root.render(React.createElement(KnowledgeDocumentEditor, props)) })
     await fill('#kb-doc-title', 'My unsaved title')
     await submit()
     assert.equal(writes[0].expected_revision, 7)
@@ -112,10 +112,10 @@ test('document conflict preserves draft and its read revision; revocation disabl
     assert.equal(failures, 1)
     assert.equal(closed, 0)
     assert.match(document.body.textContent!, /settings.knowledgeBases.versionConflict/)
-    assert.equal(document.querySelector<HTMLInputElement>('#kb-doc-title')!.value, 'My unsaved title')
-    await React.act(async () => { root.render(React.createElement(KnowledgeDocumentDialog, { ...props, writeAllowed: false })) })
+    assert.equal(document.querySelector<HTMLTextAreaElement>('#kb-doc-title')!.value, 'My unsaved title')
+    await React.act(async () => { root.render(React.createElement(KnowledgeDocumentEditor, { ...props, writeAllowed: false })) })
     assert.equal(document.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled, true)
-    assert.equal(document.querySelector<HTMLInputElement>('#kb-doc-title')!.value, 'My unsaved title')
+    assert.equal(document.querySelector<HTMLTextAreaElement>('#kb-doc-title')!.value, 'My unsaved title')
     await submit()
     assert.equal(writes.length, 1)
   } finally { await React.act(async () => root.unmount()); container.remove() }

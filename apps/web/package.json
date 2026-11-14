@@ -23,6 +23,8 @@
     "@monkeyai/host-bridge": "workspace:*",
     "@monkeyai/protocol": "workspace:*",
     "@monkeyai/ui": "workspace:*",
+    "@tiptap/extension-image": "3.31.4",
+    "@tiptap/extension-list": "3.31.4",
     "@tiptap/extension-table": "^3.31.4",
     "@tiptap/markdown": "^3.31.4",
     "@tiptap/react": "^3.31.4",

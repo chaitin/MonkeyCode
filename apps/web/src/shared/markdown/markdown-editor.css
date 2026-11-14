@@ -1,0 +1,64 @@
+/**
+ * [INPUT]: 依赖共享主题、正文排版变量及 MarkdownEditor 的语义类名。
+ * [OUTPUT]: 提供格式栏、编辑纸面、源码与阅读预览的统一尺寸和焦点样式。
+ * [POS]: Markdown 编辑局部样式；窄屏格式栏横向滚动，正文始终占满可用宽度。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.markdown-editor { min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--background); }
+.markdown-editor[data-invalid] { border-color: var(--destructive); }
+.markdown-editor-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.markdown-editor-modes { display: flex; align-items: center; gap: 4px; }
+.markdown-editor-modes button { font-size: 12px; }
+.markdown-editor-modes button[aria-pressed=true] { background: var(--muted); color: var(--foreground); }
+.markdown-editor-format { padding-right: 6px; font-size: 11px; color: var(--muted-foreground); }
+.markdown-editor-toolbar { display: flex; align-items: center; gap: 2px; overflow-x: auto; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.markdown-editor-toolbar > button { flex-shrink: 0; box-shadow: none; }
+.markdown-editor-toolbar button[aria-pressed=true] { background: var(--muted); color: var(--primary-text); }
+.markdown-editor-separator { flex-shrink: 0; width: 1px; height: 16px; background: var(--border); margin: 0 5px; }
+.markdown-editor-address { display: flex; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.markdown-editor-address input { flex: 1; min-width: 0; }
+.markdown-editor-notice { padding: 10px 16px; font-size: 12px; line-height: 1.7; color: var(--muted-foreground); border-bottom: 1px solid var(--border); }
+.markdown-editor-body, .markdown-editor-preview { height: clamp(280px, 45vh, 560px); overflow: auto; overscroll-behavior: contain; }
+.markdown-editor-body .tiptap, .markdown-editor-preview { padding: 24px 28px; font-size: 14px; line-height: 1.85; overflow-wrap: anywhere; }
+.markdown-editor-body .tiptap { min-height: 100%; outline: none; }
+.markdown-editor-body:focus-within { box-shadow: inset 0 0 0 1px var(--ring); }
+.markdown-editor-body .tiptap > :first-child { margin-top: 0; }
+.markdown-editor-body .tiptap p { margin: 0 0 .8em; }
+.markdown-editor-body .tiptap :is(h1,h2,h3,h4,h5,h6) { margin: 1.25em 0 .6em; line-height: 1.5; font-weight: var(--weight-demibold); }
+.markdown-editor-body .tiptap h1 { font-size: 24px; }
+.markdown-editor-body .tiptap h2 { font-size: 20px; }
+.markdown-editor-body .tiptap h3 { font-size: 17px; }
+.markdown-editor-body .tiptap :is(h4,h5,h6) { font-size: 15px; }
+.markdown-editor-body .tiptap strong { font-weight: var(--weight-strong); }
+.markdown-editor-body .tiptap em { font-style: italic; }
+.markdown-editor-body .tiptap s { text-decoration: line-through; }
+.markdown-editor-body .tiptap :is(ul,ol) { margin: .6em 0; padding-left: 1.6em; }
+.markdown-editor-body .tiptap ul { list-style: disc; }
+.markdown-editor-body .tiptap ol { list-style: decimal; }
+.markdown-editor-body .tiptap li p { margin: 0; }
+.markdown-editor-body .tiptap ul[data-type=taskList] { list-style: none; padding-left: 0; }
+.markdown-editor-body .tiptap li[data-type=taskItem] { display: flex; gap: 8px; }
+.markdown-editor-body .tiptap li[data-type=taskItem] > div { min-width: 0; flex: 1; }
+.markdown-editor-body .tiptap blockquote { margin: 1em 0; padding-left: 16px; border-left: 2px solid var(--border); color: var(--muted-foreground); }
+.markdown-editor-body .tiptap code { padding: 2px 4px; border-radius: 3px; background: var(--muted); font-family: var(--font-mono); font-size: .9em; }
+.markdown-editor-body .tiptap pre { padding: 12px 16px; margin: 1em 0; border-radius: 6px; background: var(--muted); white-space: pre-wrap; }
+.markdown-editor-body .tiptap pre code { padding: 0; }
+.markdown-editor-body .tiptap a { color: var(--primary-text); text-decoration: underline; cursor: text; }
+.markdown-editor-body .tiptap hr { margin: 1.5em 0; border-top: 1px solid var(--border); }
+.markdown-editor-body .tiptap table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 1em 0; }
+.markdown-editor-body .tiptap :is(td,th) { position: relative; padding: 8px; min-width: 60px; border: 1px solid var(--border); vertical-align: top; }
+.markdown-editor-body .tiptap th { background: var(--muted); font-weight: var(--weight-demibold); }
+.markdown-editor-body .tiptap .selectedCell { background: var(--accent); }
+.markdown-editor-image { display: inline-block; max-width: 100%; padding: 3px 8px; border-radius: 4px; background: var(--muted); color: var(--primary-text); font-size: 12px; }
+.markdown-editor-body .ProseMirror-selectednode { outline: 2px solid var(--ring); }
+.markdown-editor-source { display: block; width: 100%; height: clamp(280px, 45vh, 560px); min-height: 280px; padding: 20px 24px; resize: vertical; border: 0; border-radius: 0; box-shadow: none; font-family: var(--font-mono); font-size: 13px; line-height: 1.8; }
+.markdown-editor-preview .markdown { font-size: 14px; }
+.markdown-editor[data-fill] { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.markdown-editor[data-fill] > :is(.markdown-editor-topbar, .markdown-editor-notice) { flex-shrink: 0; }
+.markdown-editor[data-fill] .markdown-editor-rich:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.markdown-editor[data-fill] :is(.markdown-editor-toolbar, .markdown-editor-address) { flex-shrink: 0; }
+.markdown-editor[data-fill] :is(.markdown-editor-body, .markdown-editor-source, .markdown-editor-preview) { flex: 1; height: auto; min-height: 0; resize: none; }
+@media (max-width: 640px) {
+  .markdown-editor-body .tiptap, .markdown-editor-preview, .markdown-editor-source { padding: 16px; }
+  .markdown-editor-format { display: none; }
+}

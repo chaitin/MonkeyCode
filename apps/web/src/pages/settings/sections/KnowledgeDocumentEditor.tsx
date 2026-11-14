@@ -1,0 +1,141 @@
+/**
+ * [INPUT]: 依赖账号正文读写、版本与权限快照、共享 Markdown 编辑器和目录导航。
+ * [OUTPUT]: 提供原地新建与编辑、专注模式、视图与导入菜单、保存及草稿离开确认。
+ * [POS]: 知识库正文区域的编辑边界；固定操作栏，正文填满剩余空间，冲突保留原稿和读取版本。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowExpandIcon, ArrowShrinkIcon, Upload01Icon, MoreHorizontalIcon, CodeIcon, ViewIcon, TextFontIcon } from '@hugeicons/core-free-icons'
+import { toast } from 'sonner'
+import { KNOWLEDGE_DOCUMENT_MAX_BYTES, type KnowledgeDocumentInput } from '@monkeyai/protocol'
+import { Button } from '@monkeyai/ui/components/button'
+import { Textarea } from '@monkeyai/ui/components/textarea'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { Spinner } from '@monkeyai/ui/components/spinner'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
+import { MarkdownEditor, type MarkdownEditorMode } from '@/shared/markdown/MarkdownEditor'
+import { readKnowledgeFile, type KnowledgeClient } from '@/services/knowledge-bases'
+import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
+import { knowledgeWriteError } from '@/features/settings/knowledge-permissions'
+import { isPlainKnowledgeDocument } from '@/features/settings/knowledge-document-format'
+import { KnowledgeError, KnowledgeLoading } from './KnowledgeBaseListControls'
+import './knowledge-document-editor.css'
+
+export interface KnowledgeDocumentEditorHandle {
+  requestLeave(proceed: () => void, cancel?: () => void): boolean
+}
+
+export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId, onClose, onSaved, versioned = false, writeAllowed = true, onFailure, navigation, focused = false, onFocusChange, onProtectedChange }: {
+  ref?: Ref<KnowledgeDocumentEditorHandle>; client: KnowledgeClient; id: string; documentId?: string; parentId?: string | null
+  onClose(): void; onSaved(id: string): void; versioned?: boolean; writeAllowed?: boolean; onFailure?(): void
+  navigation?: ReactNode; focused?: boolean; onFocusChange?(): void; onProtectedChange?(value: boolean): void
+}) {
+  const { t } = useTranslation()
+  const load = useCallback(() => documentId ? client.document(id, documentId) : Promise.resolve(null), [client, id, documentId])
+  const state = useKnowledgeQuery(load)
+  const [draft, setDraft] = useState<KnowledgeDocumentInput>({ title: '', content: '', source_type: 'text', mime_type: 'text/markdown' })
+  const original = useRef(draft), alive = useRef(true), sending = useRef(false)
+  const [busy, setBusy] = useState(false), [importing, setImporting] = useState(false)
+  const [failure, setFailure] = useState(''), [fileError, setFileError] = useState(false)
+  const [pendingLeave, setPendingLeave] = useState<{ proceed(): void; cancel?(): void } | null>(null)
+  const pendingLeaveRef = useRef(pendingLeave)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [mode, setMode] = useState<MarkdownEditorMode>('rich')
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  useEffect(() => {
+    if (!state.data) return
+    const doc = state.data
+    original.current = { title: doc.title, content: doc.content, source_type: doc.source_type, file_name: doc.file_name ?? undefined, mime_type: doc.mime_type ?? undefined }
+    setDraft(original.current)
+  }, [state.data])
+  const dirty = JSON.stringify(draft) !== JSON.stringify(original.current)
+  const protectedDraft = dirty || busy || importing
+  useEffect(() => { onProtectedChange?.(protectedDraft) }, [onProtectedChange, protectedDraft])
+  useEffect(() => () => onProtectedChange?.(false), [onProtectedChange])
+  useEffect(() => {
+    if (!protectedDraft) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [protectedDraft])
+  function requestLeave(proceed: () => void, cancel?: () => void) {
+    if (sending.current || importing) return false
+    if (dirty) { pendingLeaveRef.current = { proceed, cancel }; setPendingLeave(pendingLeaveRef.current) }
+    else proceed()
+    return true
+  }
+  useImperativeHandle(ref, () => ({ requestLeave }))
+  const bytes = new TextEncoder().encode(draft.content).length
+  const plain = isPlainKnowledgeDocument(draft)
+  const usage = `${(bytes / 1024).toFixed(1)} / ${KNOWLEDGE_DOCUMENT_MAX_BYTES / 1024} KiB`
+  const disabled = busy || importing || state.loading
+  const valid = writeAllowed && Boolean(draft.title.trim() && draft.content.trim()) && bytes <= KNOWLEDGE_DOCUMENT_MAX_BYTES && (!documentId || Boolean(state.data))
+  async function save() {
+    if (!valid || disabled || state.error || sending.current || pendingLeave) return
+    sending.current = true; setBusy(true); setFailure('')
+    try {
+      const result = await client.saveDocument(id, { ...draft, title: draft.title.trim(), size_bytes: bytes, ...(!documentId ? { parent_id: parentId ?? null } : versioned ? { expected_revision: state.data!.revision } : {}) }, documentId)
+      if (!alive.current) return
+      original.current = draft
+      toast.success(t('settings.knowledgeBases.queued'))
+      onSaved(result.id)
+      onClose()
+    } catch (error) {
+      if (alive.current) { setFailure(knowledgeWriteError(error, t)); onFailure?.() }
+    } finally {
+      sending.current = false
+      if (alive.current) setBusy(false)
+    }
+  }
+  return <>
+    <form className="knowledge-document-editor" data-view={plain ? 'plain' : mode} aria-label={t(documentId ? 'settings.knowledgeBases.editDocument' : 'settings.knowledgeBases.createDocument')} onSubmit={event => { event.preventDefault(); void save() }} onKeyDown={event => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); event.stopPropagation(); void save() }
+    }}>
+      <div className="knowledge-document-toolbar">
+        {navigation ?? <span className="knowledge-breadcrumb">{t(documentId ? 'settings.knowledgeBases.editDocument' : 'settings.knowledgeBases.createDocument')}</span>}
+        <div className="knowledge-document-actions">
+          <span className="knowledge-editor-draft" data-dirty={dirty || undefined} role="status" aria-label={dirty ? t('settings.knowledgeBases.unsavedChanges') : undefined} title={dirty ? t('settings.knowledgeBases.unsavedChanges') : undefined}>{dirty && <><span aria-hidden="true" /><span>{t('settings.knowledgeBases.unsavedChanges')}</span></>}</span>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button type="button" size={mode !== 'rich' && !plain ? 'sm' : 'icon-sm'} variant="ghost" aria-label={t('settings.knowledgeBases.documentOptions')} title={t('settings.knowledgeBases.documentOptions')} className="knowledge-editor-options" />}>
+              {mode !== 'rich' && !plain ? <><HugeiconsIcon icon={mode === 'source' ? CodeIcon : ViewIcon} size={15} /><span>{t('settings.knowledgeBases.editor.' + mode)}</span></> : <HugeiconsIcon icon={MoreHorizontalIcon} size={17} />}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="knowledge-editor-menu">
+              {!plain && <><DropdownMenuRadioGroup value={mode} onValueChange={value => setMode(value as MarkdownEditorMode)} aria-label={t('settings.knowledgeBases.editorView')}>
+                {(['rich', 'source', 'preview'] as const).map(view => <DropdownMenuRadioItem closeOnClick key={view} value={view}><HugeiconsIcon icon={view === 'rich' ? TextFontIcon : view === 'source' ? CodeIcon : ViewIcon} size={16} />{t('settings.knowledgeBases.editor.' + view)}</DropdownMenuRadioItem>)}
+              </DropdownMenuRadioGroup><DropdownMenuSeparator /></>}
+              <DropdownMenuItem disabled={disabled || !writeAllowed} onClick={() => fileRef.current?.click()}><HugeiconsIcon icon={Upload01Icon} size={16} />{t('settings.knowledgeBases.import')}</DropdownMenuItem>
+              <div className="knowledge-editor-menu-note"><span>{plain ? 'TXT' : 'Markdown'}</span><span>{usage}</span></div>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {onFocusChange && <Button type="button" size="icon-sm" variant="ghost" aria-label={t(focused ? 'settings.knowledgeBases.exitFocus' : 'settings.knowledgeBases.focusMode')} title={t(focused ? 'settings.knowledgeBases.exitFocus' : 'settings.knowledgeBases.focusMode')} aria-pressed={focused} onClick={onFocusChange}><HugeiconsIcon icon={focused ? ArrowShrinkIcon : ArrowExpandIcon} size={16} /></Button>}
+          <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => requestLeave(onClose)}>{t('settings.common.cancel')}</Button>
+          <Button type="submit" size="sm" title={t(documentId ? versioned ? 'settings.knowledgeBases.documentEditHint' : 'settings.knowledgeBases.documentLegacyEditHint' : 'settings.knowledgeBases.writeHint')} disabled={!valid || disabled || Boolean(state.error)}>{busy && <Spinner />}{t(busy ? 'settings.common.saving' : 'settings.common.save')}</Button>
+        </div>
+      </div>
+      <div className="knowledge-editor-heading">
+        <Textarea id="kb-doc-title" rows={1} aria-label={t('settings.knowledgeBases.title')} placeholder={t('settings.knowledgeBases.titlePlaceholder')} value={draft.title} maxLength={200} disabled={disabled} readOnly={!writeAllowed} onChange={event => setDraft(value => ({ ...value, title: event.target.value.replace(/[\r\n]+/g, ' ') }))} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); document.getElementById('kb-doc-content')?.focus() } }} required />
+      </div>
+      <span id="kb-doc-usage" className="sr-only">{usage}</span>
+      <input ref={fileRef} type="file" className="hidden" accept=".md,.markdown,.txt,text/plain,text/markdown" onChange={event => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (!file || disabled || !writeAllowed) return
+        setImporting(true); setFileError(false)
+        void readKnowledgeFile(file).then(value => { if (alive.current) setDraft(value) }).catch(() => { if (alive.current) setFileError(true) }).finally(() => { if (alive.current) setImporting(false) })
+      }} />
+      {!writeAllowed && <p className="knowledge-editor-error" role="alert">{t('settings.knowledgeBases.writeForbidden')}</p>}
+      {failure && <p className="knowledge-editor-error" role="alert">{failure}</p>}
+      {fileError && <p className="knowledge-editor-error" role="alert">{t('settings.knowledgeBases.fileInvalid')}</p>}
+      {bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES && <p className="knowledge-editor-error" role="alert">{t('settings.knowledgeBases.contentLimit')}</p>}
+      {state.error ? <KnowledgeError error={state.error} onRetry={state.refresh} /> : state.loading ? <KnowledgeLoading documents /> :
+        plain ? <Textarea id="kb-doc-content" aria-label={t('settings.knowledgeBases.content')} aria-describedby="kb-doc-usage" aria-invalid={bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES || undefined} readOnly={disabled || !writeAllowed} value={draft.content} onChange={event => setDraft(value => ({ ...value, content: event.target.value }))} className="knowledge-editor-plain" />
+          : <MarkdownEditor view={{ mode, onChange: setMode }} fill id="kb-doc-content" label={t('settings.knowledgeBases.content')} describedBy="kb-doc-usage" invalid={bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES} disabled={disabled || !writeAllowed} value={draft.content} onChange={content => setDraft(value => ({ ...value, content }))} labels={key => t('settings.knowledgeBases.editor.' + key)} />}
+    </form>
+    <AlertDialog open={Boolean(pendingLeave)} onOpenChange={open => { if (!open) { pendingLeaveRef.current?.cancel?.(); pendingLeaveRef.current = null; setPendingLeave(null) } }}><AlertDialogContent>
+      <AlertDialogHeader><AlertDialogTitle>{t('settings.knowledgeBases.discardTitle')}</AlertDialogTitle><AlertDialogDescription>{t('settings.knowledgeBases.discardHint')}</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogFooter><AlertDialogCancel>{t('settings.knowledgeBases.keepEditing')}</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => { const pending = pendingLeaveRef.current; pendingLeaveRef.current = null; setPendingLeave(null); pending?.proceed() }}>{t('settings.knowledgeBases.discard')}</AlertDialogAction></AlertDialogFooter>
+    </AlertDialogContent></AlertDialog>
+  </>
+}

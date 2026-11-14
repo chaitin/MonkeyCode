@@ -6,7 +6,7 @@
 
 成员清单：
 
-- `knowledge-windows.test.mjs`：经真实 preload 验证账号范围、UUID 校验、窗口复用、关窗重开、崩溃重载及切账号销毁。
+- `knowledge-windows.test.mjs`：经真实 preload 验证账号范围、UUID 校验、窗口复用、关窗重开、崩溃重载及切账号销毁；未保存关闭默认继续编辑，仅确认后放弃，干净草稿直接关闭。
 - `knowledge-windows-smoke.mjs`：隔离账号夹具与真实 Electron 验证系统窗口身份、完整目录页、复用保留选择、关闭不影响主窗口和切账号清理，并保存截图。
 
 - `os-info.test.mjs`：以纯解析函数和 Electron 桩验证鸿蒙版本串与回退顺序。

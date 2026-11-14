@@ -80,7 +80,7 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/entities/account/store': { useAuth },
-    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: team.id }) },
+    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: team.id }), useBlocker: () => ({ state: 'unblocked' }) },
     '@/services/host': { host: { kind: 'electron', knowledgeBases: { open: async (...args: unknown[]) => { opened.push(args) } } } },
     '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', null, text) },
     '@/services/knowledge-bases': { knowledgeClient: () => client },
@@ -143,6 +143,7 @@ test('knowledge settings hide unsupported actions and stale cards, but retain re
     '@monkeyai/protocol': protocol, 'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@/entities/account/store': { useAuth },
+    '@/shared/markdown/Markdown': { Markdown: () => null },
     'react-router': { useNavigate: () => () => {} }, '@/services/host': { host: { kind: 'browser' } },
     '@/services/knowledge-bases': { knowledgeClient: () => ({ list: async () => {
       if (mode === 'unsupported') throw { message: 'Invalid request', data: { reason: 'knowledge_unavailable' } }
