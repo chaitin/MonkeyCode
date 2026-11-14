@@ -18,6 +18,8 @@ import {
   loadUI,
   resetUIForTests,
   setActiveMachineId,
+  setMotionReduced,
+  setMotionReducedAuto,
   setSessionGroupCollapsed,
   uiSnapshot,
 } from '../src/store/ui';
@@ -79,6 +81,48 @@ describe('任务分组折叠状态', () => {
     await loadUI();
 
     expect(uiSnapshot().sessionGroupsCollapsed).toEqual({ today: true });
+  });
+});
+
+describe('精简动效的自动检测与手动覆盖', () => {
+  it('自动开启不标记为用户手动设置，冷启动仍读回', async () => {
+    setMotionReducedAuto(true);
+    expect(uiSnapshot().motionReduced).toBe(true);
+    expect(uiSnapshot().motionReducedUserSet).toBe(false);
+
+    resetUIForTests();
+    await loadUI();
+
+    expect(uiSnapshot().motionReduced).toBe(true);
+    expect(uiSnapshot().motionReducedUserSet).toBe(false);
+  });
+
+  it('用户手动改过之后，自动检测不能再覆盖', () => {
+    setMotionReduced(false);
+    expect(uiSnapshot().motionReducedUserSet).toBe(true);
+
+    setMotionReducedAuto(true);
+    expect(uiSnapshot().motionReduced).toBe(false);
+  });
+
+  it('手动选择会落盘，冷启动后仍然阻止自动覆盖', async () => {
+    setMotionReduced(true);
+
+    resetUIForTests();
+    await loadUI();
+
+    expect(uiSnapshot().motionReduced).toBe(true);
+    expect(uiSnapshot().motionReducedUserSet).toBe(true);
+  });
+
+  it('旧版本没有用户标记时，已存的值按手动设置处理', async () => {
+    await AsyncStorage.setItem(UI_KEYS.motionReduced, '0');
+
+    resetUIForTests();
+    await loadUI();
+
+    expect(uiSnapshot().motionReduced).toBe(false);
+    expect(uiSnapshot().motionReducedUserSet).toBe(true);
   });
 });
 

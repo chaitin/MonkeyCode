@@ -34,6 +34,7 @@ import { auth } from './src/auth/session';
 import { IS_PROD_BUILD } from './src/build';
 import { startAutomaticUpdates } from './src/update/service';
 import { createLogger, describeError } from './src/lib/log';
+import { autoReduceMotion } from './src/lib/motion-auto';
 import { logEvent } from './src/log';
 import { haptic, setHapticsEnabled } from './src/lib/haptics';
 import {
@@ -367,6 +368,11 @@ function App({ appVersion }: { appVersion?: string }): React.JSX.Element {
         setReady(true);
       });
   }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    return autoReduceMotion();
+  }, [ready]);
 
   const ui = useUI();
   const motionReduced = useMotionReduced();

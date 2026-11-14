@@ -18,11 +18,11 @@ import Animated, {
   cancelAnimation,
   runOnJS,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
 import { exitSelection } from '../store/selection';
-import { useMotionReduced } from '../ui/motion';
 import {
   drawerFadeProgress,
   drawerSpringConfig,
@@ -147,7 +147,8 @@ export function ConversationDrawer({
   children: React.ReactNode;
 }) {
   const theme = useTheme();
-  const motionReduced = useMotionReduced();
+  // 只跟随系统 Reduce Motion；应用内的「精简动效」不压缩侧栏的展开/收起。
+  const systemReduced = useReducedMotion();
   const blurEnabled = drawerUsesBlur();
   const [width, setWidth] = useState(0);
   const panelWidth = Math.min(380, Math.max(0, width - 64));
@@ -210,7 +211,7 @@ export function ConversationDrawer({
       }
       Keyboard.dismiss();
       cancelAnimation(progress);
-      if (motionReduced) {
+      if (systemReduced) {
         progress.value = nextOpen ? 1 : 0;
         finish(nextOpen);
       } else {
@@ -223,7 +224,7 @@ export function ConversationDrawer({
         );
       }
     },
-    [finish, motionReduced, progress],
+    [finish, progress, systemReduced],
   );
   const close = useCallback(
     (action?: () => void) => {
