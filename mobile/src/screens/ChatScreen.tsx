@@ -27,6 +27,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
@@ -39,6 +40,8 @@ import {
   useProcessDisclosure,
 } from '../ui/process-disclosure';
 import { useProcessJump } from '../ui/use-process-jump';
+import { useTopUserJump } from '../ui/use-top-user-jump';
+import { FadePresence } from '../ui/FadePresence';
 import { useScopedState } from '../ui/use-scoped-state';
 import {
   TaskSelectionLoading,
@@ -419,6 +422,7 @@ export function ChatScreen({
   initialTitle,
 }: ChatScreenProps): React.JSX.Element {
   const theme = useTheme();
+  const { width: viewportWidth } = useWindowDimensions();
   const attention = useTaskAttention(machineId);
   /*
     角标不把「当前这条」算进去：任务列表里它自己也不标（见 DrawerTasks），
@@ -1318,6 +1322,37 @@ export function ChatScreen({
       },
     },
   );
+  const topJumpViewOffset = hasTopPanels
+    ? theme.space.gap
+    : topInset + headerHeight + theme.space.gap;
+  const getScrollOffset = useCallback(
+    () => scrollGeometry.current.offset,
+    [scrollGeometry],
+  );
+  const {
+    visible: showTopUserJump,
+    turn: topUserTurn,
+    onScroll: onTopUserScroll,
+    targetOffset: topUserTargetOffset,
+  } = useTopUserJump({
+    messages,
+    disclosure,
+    viewOffset: topJumpViewOffset,
+    enabled:
+      active &&
+      !deferTaskContent &&
+      showList &&
+      initialBottomReady &&
+      !bulkClosing,
+    getScrollOffset,
+  });
+  const jumpToTopUser = useCallback(() => {
+    const offset = topUserTargetOffset();
+    if (offset === null) return;
+    cancelJump();
+    stopFollowing();
+    listRef.current?.scrollToOffset({ offset, animated: true });
+  }, [cancelJump, listRef, stopFollowing, topUserTargetOffset]);
   const loadMoreHistory = useCallback(() => {
     if (!hasOlder || loadingOlder) return;
     cancelJump();
@@ -1523,6 +1558,7 @@ export function ChatScreen({
                     onScroll(event);
                     const offset = event.nativeEvent.contentOffset.y;
                     nearStartRef.current = offset <= 48;
+                    onTopUserScroll(offset);
                     // 只在用户真正拖动时重新武装（见 onScrollBeginDrag）。
                     // 不能按 offset 判断：翻页会由 maintainVisibleContentPosition
                     // 调整位置，自动滚动会把自动翻页重新武装成循环。
@@ -1609,6 +1645,27 @@ export function ChatScreen({
             }}
           />
         </View>
+        <FadePresence
+          visible={Boolean(
+            showTopUserJump && topUserTurn && showList && initialBottomReady,
+          )}
+          testID="chat-jump-user-overlay"
+          pointerEvents="box-none"
+          style={[
+            styles.topJumpOverlay,
+            { top: topInset + headerHeight + theme.space.gap },
+          ]}
+        >
+          {topUserTurn ? (
+            <TranscriptPill
+              testID="chat-jump-user"
+              label={topUserTurn.label}
+              icon="chevron-up"
+              maxWidth={Math.round(viewportWidth * 0.7)}
+              onPress={jumpToTopUser}
+            />
+          ) : null}
+        </FadePresence>
         {!pendingInteraction ? (
           <HeaderBackdrop
             edge="bottom"
@@ -1790,6 +1847,13 @@ const makeStyles = (theme: Theme) =>
       right: 0,
       bottom: 0,
       maxHeight: '72%',
+    },
+    topJumpOverlay: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      zIndex: 2,
+      alignItems: 'center',
     },
     composerDock: { flexShrink: 0 },
     /*
