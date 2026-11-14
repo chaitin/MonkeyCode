@@ -20,8 +20,8 @@ export const SAMPLE_WINDOW_MS = 1_200;
 export const LONG_FRAME_MS = 34;
 /** 样本太少时不做判断，避免误把后台或空闲状态当成卡顿。 */
 export const MIN_SAMPLE_FRAMES = 20;
-/** 长帧占比达到这个值才认为“比较卡”。 */
-export const JANK_FRAME_RATIO = 0.2;
+/** 长帧占比达到一半才认为“比较卡”。 */
+export const JANK_FRAME_RATIO = 0.5;
 
 /** 纯函数，便于单测：长帧比例是否超过阈值。 */
 export function isJankyFrameDeltas(deltas: readonly number[]): boolean {

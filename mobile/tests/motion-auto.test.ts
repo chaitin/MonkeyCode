@@ -24,6 +24,14 @@ describe('启动帧采样判定', () => {
     expect(isJankyFrameDeltas(deltas)).toBe(true);
   });
 
+  it('长帧比例不到一半时不触发', () => {
+    const belowThreshold = Math.ceil(MIN_SAMPLE_FRAMES * JANK_FRAME_RATIO) - 1;
+    const deltas = Array.from({ length: MIN_SAMPLE_FRAMES }, (_, i) =>
+      i < belowThreshold ? LONG_FRAME_MS + 1 : 16.7,
+    );
+    expect(isJankyFrameDeltas(deltas)).toBe(false);
+  });
+
   it('样本不足时不判断，避免把后台空闲当成卡顿', () => {
     const deltas = Array.from({ length: MIN_SAMPLE_FRAMES - 1 }, () => 50);
     expect(isJankyFrameDeltas(deltas)).toBe(false);
