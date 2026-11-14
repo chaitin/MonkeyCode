@@ -61,7 +61,15 @@ internal class NativePageContainer(
   }
 
   private fun applyInsets(insets: WindowInsetsCompat) {
-    imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+    /*
+      API 29 及以下没有可靠的 IME inset / WindowInsetsAnimation，JS 侧用
+      keyboardDidShow 的高度给整页让位；这里归零，避免两边重复加 padding。
+    */
+    imeBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+    } else {
+      0
+    }
     navigationBottom = if (reserveNavigationInset) {
       insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
     } else {

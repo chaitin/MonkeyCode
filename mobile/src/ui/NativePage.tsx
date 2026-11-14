@@ -66,27 +66,35 @@ function Content({ pageKey }: { pageKey: string }) {
   // Surface 保持透明，面板底色与圆角由 SheetPanel 绘制。
   const isSheetPage = pageKey.startsWith('sheet:');
   const [pageHeight, setPageHeight] = useState(0);
-  // 鸿蒙页面在独立的 ArkUI 容器中，仅自行让键盘；导航安全区由贴底控件处理。
-  // 这里不能再加 insets.bottom，否则列表被截断、输入框重复让位。
-  const harmonyPad = useMemo(
-    () =>
-      (Platform.OS as string) === 'harmony'
-        ? {
-            paddingBottom: nativePageBottomInset(String(Platform.OS), keyboard),
-          }
-        : null,
-    [keyboard],
-  );
+  const androidLegacyIme =
+    Platform.OS === 'android' && Number(Platform.Version) < 30;
+  /*
+    Android 10 及更早：原生容器拿不到可用的 IME insets，也不会收到 IME 动画，
+    由页面自己按 JS 键盘高度让位。鸿蒙同样没有原生 IME 动画，沿用这条路径。
+  */
+  const jsImePad = useMemo(() => {
+    if (isSheetPage) return null;
+    const bottom = nativePageBottomInset(
+      String(Platform.OS),
+      keyboard,
+      Number(Platform.Version),
+    );
+    return bottom > 0 ? { paddingBottom: bottom } : null;
+  }, [isSheetPage, keyboard]);
   useEffect(() => {
-    if ((Platform.OS as string) === 'harmony' && pageHeight > 0) {
+    if (
+      ((Platform.OS as string) === 'harmony' || androidLegacyIme) &&
+      !isSheetPage &&
+      pageHeight > 0
+    ) {
       keyboardLog.info('页面键盘布局', {
         pageKey,
         pageHeight,
         keyboardHeight: keyboard,
-        paddingBottom: nativePageBottomInset('harmony', keyboard),
+        paddingBottom: jsImePad?.paddingBottom ?? 0,
       });
     }
-  }, [pageKey, pageHeight, keyboard]);
+  }, [androidLegacyIme, isSheetPage, jsImePad, pageKey, pageHeight, keyboard]);
   /*
     首帧回执：原生等这一帧才启动入场滑动。
     只等一帧：再长就是在拿响应速度换“绝不见到空白”，用户会先感到点击没反应。
@@ -105,7 +113,10 @@ function Content({ pageKey }: { pageKey: string }) {
     页面恒定让出的导航区。声明给贴底元素，避免它们等 keyboardDidShow 之后
     再切一次底部安全区，造成动画结束时回跳。
   */
-  const imeOwner = !isSheetPage && Platform.OS === 'android' ? 'native' : 'root';
+  const imeOwner =
+    !isSheetPage && Platform.OS === 'android' && !androidLegacyIme
+      ? 'native'
+      : 'root';
   return (
     <View
       onLayout={event => setPageHeight(event.nativeEvent.layout.height)}
@@ -113,7 +124,7 @@ function Content({ pageKey }: { pageKey: string }) {
       style={[
         styles.fill,
         { backgroundColor: isSheetPage ? 'transparent' : theme.color.bg },
-        harmonyPad,
+        jsImePad,
       ]}
     >
       <ImeOwnerProvider value={imeOwner}>
