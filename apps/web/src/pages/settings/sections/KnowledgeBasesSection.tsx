@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号知识库客户端、执行设备默认偏好、分类标签、资料卡片、共享 Tooltip 及资源分享弹窗。
- * [OUTPUT]: 提供标题旁的用途提示、预留宽度的分类总数、搜索分页、新对话默认启用、按权限编辑与读写授权；首次统计加载留空，服务端未开放时显示空态，卡片交给宿主打开原生窗口。
+ * [INPUT]: 依赖账号知识库客户端、执行设备默认偏好、分类标签、资料卡片、共享资源页头、目录工具栏和布局状态及资源分享弹窗。
+ * [OUTPUT]: 提供标题旁的用途提示、预留宽度的分类总数、卡片与列表切换、搜索分页、新对话默认启用、按权限编辑与读写授权；首次统计加载留空，服务端未开放时显示空态，卡片交给宿主打开原生窗口。
  * [POS]: 设置中的账号资源分区；标题与操作直接衔接分类列表，切换账号重建视图，执行设备离线不影响查询。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,10 +9,6 @@ import { useTranslation } from 'react-i18next'
 import { KNOWLEDGE_PAGE_SIZE } from '@monkeyai/protocol'
 import type { KnowledgeBase, KnowledgeBasePage, ResourceCategory } from '@monkeyai/protocol'
 import { Tabs, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
-import { Button } from '@monkeyai/ui/components/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
@@ -24,13 +20,16 @@ import { RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { useSettings } from '@/features/settings/store'
 import { ResourceSwitch } from '@/features/settings/ResourceToggle'
 import { ResourceCreateButton } from '../ResourceList'
+import { ResourceHeader } from '../ResourceHeader'
+import { ResourceLayout } from '../ResourceLayout'
+import { ResourceToolbar } from '../ResourceToolbar'
 import { SectionHint, useSettingsData } from '../shared'
 import { KnowledgeBaseCard } from './KnowledgeBaseCard'
 import { KnowledgeBaseDialog } from './KnowledgeBaseDialogs'
 import { KnowledgePermissionsDialog } from './KnowledgePermissionsDialog'
 import { knowledgePermissions } from '@/features/settings/knowledge-permissions'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
-import { KnowledgeEmpty, KnowledgeError, KnowledgeLoading, KnowledgePagination, KnowledgeRefresh, KnowledgeSearch } from './KnowledgeBaseListControls'
+import { KnowledgeEmpty, KnowledgeError, KnowledgeLoading, KnowledgePagination, KnowledgeRefresh } from './KnowledgeBaseListControls'
 import './knowledge-bases.css'
 
 const learning = (page: KnowledgeBasePage) => page.knowledge_bases.some(kb => kb.index_job_summary?.pending > 0 || kb.index_job_summary?.running > 0)
@@ -72,23 +71,12 @@ function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: stri
       else await navigate(`/knowledge-bases/${encodeURIComponent(id)}`)
     } catch (error) { toast.error(errorMessage(error)) }
   }
-  return <div className="knowledge-page">
-    <header className="knowledge-header">
-      <div className="flex items-center gap-1.5">
-        <h2 className="settings-section-title">{t('settings.sections.knowledgeBases')}</h2>
-        {!unavailable && <Tooltip>
-          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t('settings.knowledgeBases.help')} />}>
-            <HugeiconsIcon icon={InformationCircleIcon} className="size-4" aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent side="bottom" align="start" sideOffset={8} className="max-w-[min(22rem,calc(100vw-2rem))] leading-relaxed">{t('settings.knowledgeBases.hint')}</TooltipContent>
-        </Tooltip>}
-      </div>
-      {!unavailable && <div className="knowledge-header-actions"><KnowledgeRefresh loading={state.loading || counts.loading} onRefresh={refresh} /><ResourceCreateButton disabled={!state.data || Boolean(state.error)} label={t('settings.knowledgeBases.create')} onClick={() => setEditing({})} /></div>}
-    </header>
-    {!unavailable && <div className="knowledge-toolbar">
-      <Tabs value={owner} onValueChange={value => { setOwner(value as ResourceCategory); setQ(''); setPage(1) }}><TabsList variant="line" aria-label={t('settings.resources.categoriesLabel')}>{RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.resources.categories.' + category)} className="gap-2">{t('settings.resources.categories.' + category)}<span aria-hidden="true" className="knowledge-category-count text-xs tabular-nums text-muted-foreground">{counts.data?.[category] ?? (counts.error ? '—' : '')}</span></TabsTrigger>)}</TabsList></Tabs>
-      <KnowledgeSearch label={t('settings.knowledgeBases.search')} value={q} onChange={value => { setQ(value); setPage(1) }} />
-    </div>}
+  return <ResourceLayout className="knowledge-page">
+    <ResourceHeader title={t('settings.sections.knowledgeBases')} hint={unavailable ? undefined : t('settings.knowledgeBases.hint')}
+      actions={!unavailable && <><KnowledgeRefresh loading={state.loading || counts.loading} onRefresh={refresh} /><ResourceCreateButton disabled={!state.data || Boolean(state.error)} label={t('settings.knowledgeBases.create')} onClick={() => setEditing({})} /></>} />
+    {!unavailable && <ResourceToolbar searchLabel={t('settings.knowledgeBases.search')} value={q} onChange={value => { setQ(value); setPage(1) }}>
+      <Tabs value={owner} onValueChange={value => { setOwner(value as ResourceCategory); setQ(''); setPage(1) }}><TabsList aria-label={t('settings.resources.categoriesLabel')}>{RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.resources.categories.' + category)} className="gap-2">{t('settings.resources.categories.' + category)}<span aria-hidden="true" className="resource-category-count">{counts.data?.[category] ?? (counts.error ? '—' : '')}</span></TabsTrigger>)}</TabsList></Tabs>
+    </ResourceToolbar>}
     {state.loading && !state.data && <KnowledgeLoading />}
     {Boolean(state.error) && <KnowledgeError error={state.error} onRetry={refresh} />}
     {!unavailable && state.data && <>
@@ -105,5 +93,5 @@ function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: stri
     </>}
     {editing && <KnowledgeBaseDialog key={editing.id ?? 'new'} client={client} {...editing} onClose={() => setEditing(null)} onSaved={() => { if (!editing.id) { setOwner('mine'); setQ('') } setPage(1); refresh() }} />}
     {sharing && (sharing.permissions !== undefined ? <KnowledgePermissionsDialog key={sharing.id} client={client} id={sharing.id} name={sharing.name} userId={userId} onClose={() => { setSharing(null); refresh() }} onSaved={refresh} /> : <ResourceSharingDialog key={sharing.id} resource={{ kind: 'kb', id: sharing.id, name: sharing.name }} onClose={() => { setSharing(null); refresh() }} />)}
-  </div>
+  </ResourceLayout>
 }

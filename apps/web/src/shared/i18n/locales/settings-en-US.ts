@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsEn；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
+ * [OUTPUT]: 提供 settingsEn；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 聚合；更新提示的产品名由品牌状态插值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -83,6 +83,8 @@ export const settingsEn = {
   title: 'Settings',
   close: 'Close settings',
   resources: {
+    layout: 'Directory layout', grid: 'Cards', list: 'Compact list', filters: 'Filter resources', clearSearch: 'Clear search',
+    help: 'About {{name}}',
     categoriesLabel: 'Resource categories', operations: 'Actions', viewDetails: 'View details', clearFilters: 'Clear filters', noMatches: 'No matching resources', showMore: 'Show more', defaultUse: 'Enabled by default in new conversations', onlyDefaults: 'Only enabled by default',
     filterTags: 'Tags', searchTags: 'Search tags', untagged: 'Untagged', tagsUnavailable: 'Could not load tags', clearTags: 'Clear tags', retry: 'Retry', noTagMatches: 'No matching tags',
     creator: 'Created by',
@@ -344,11 +346,12 @@ export const settingsEn = {
     resourceId: 'Model identifier',
     supported: 'Supported',
     unsupported: 'Not supported',
+    catalog: { chat: 'Chat', context: '{{size}} context' },
     contextSummary: '{{size}} token context',
     kinds: { image: 'Image model', video: 'Video model', other: 'Other model ({{kind}})', unsupportedProtocol: 'Unsupported API type ({{protocol}})' },
     usage: 'Used for',
-    usages: { image: 'Image generation and similar modes. Not selectable in a conversation.', other: 'Not supported by this desktop version yet. Not selectable in a conversation.' },
-    hint: 'New sessions use your last-used model. You can switch models within a session.',
+    usages: { video: 'Used for video generation, not for regular conversations.', image: 'Image generation and similar modes. Not selectable in a conversation.', other: 'Not supported by this desktop version yet. Not selectable in a conversation.' },
+    hint: 'Choose an AI model for everyday questions, complex analysis, or image and video generation. Switch conversation models next to the message box.',
     source: { profile: 'Configured', none: 'Not configured' },
     teamTitle: 'System models',
     mineTitle: 'My models',
@@ -423,6 +426,8 @@ export const settingsEn = {
     },
   },
   tools: {
+    listSearch: 'Search connectors',
+    catalog: { configure: 'Set up credentials', availableCredentials_one: '{{count}} usable credential', availableCredentials_other: '{{count}} usable credentials', credentialsFor: 'Configure credentials for {{name}}', toolsFor: 'View tools for {{name}}', title: 'Tools', search: 'Search tools by name or description', empty: 'No tools yet', noMatches: 'No matching tools' },
     search: 'Search connectors, descriptions or tool names',
     dependencyOptions: 'Connection requirements and tool scope', connectionEditHint: 'Changing the address or authentication configuration may require new authorization.',
     deleteLocalHint: 'Delete this device’s tool configuration.',
@@ -476,7 +481,7 @@ export const settingsEn = {
     local: 'MCP on this device',
     localHint: 'Tool settings that only apply to this device.',
     addLocal: 'New local connector',
-    hint: 'Connect external services to help your assistant do more.',
+    hint: 'Connect the apps and services you use so your assistant can find information or take action, such as searching the web, checking your calendar or updating tickets. Select connectors in a conversation; you’ll be prompted to sign in or add credentials when needed.',
     empty: 'No connections added',
     name: 'Connection name',
     transport: 'Connection type',
@@ -506,7 +511,7 @@ export const settingsEn = {
     create: 'New rule',
     edit: 'Edit rule',
     content: 'Rule content',
-    hint: 'Choose which rules are enabled by default in new conversations. Required rules always apply.',
+    hint: 'Tell your assistant how you want it to work, such as which language to use, leading with conclusions or following project conventions. Enable frequently used rules by default. Required rules always apply.',
     placeholder: 'Reply in English.\nStart with the conclusion, then explain the reasoning.',
     teamTitle: 'Team rules',
     mineTitle: 'My rules',
@@ -518,6 +523,8 @@ export const settingsEn = {
   experts: expertSettingsEn,
   skills: {
     reviewSelection: 'This older conversation has no saved skill selection. Review and confirm the skills to use.', confirmSelection: 'Confirm selection', showMore: 'Show more skills',
+    catalogLoadFailed: 'Could not load skills',
+    empty: { team: 'No team skills yet', mine: 'No skills created yet', shared: 'No skills shared with you yet' },
     catalogUnavailable: 'The skill catalog could not be refreshed. Previously loaded skills are still shown.',
     search: 'Search names or descriptions', searchWithTags: 'Search names, descriptions or tags', filterTags: 'Tags', searchTags: 'Search tags',
     untagged: 'Untagged', tagsUnavailable: 'Could not load tags', clearTags: 'Clear tags', clearFilters: 'Clear filters', noMatches: 'No matching skills', noTagMatches: 'No matching tags',
@@ -604,8 +611,7 @@ export const settingsEn = {
     chooseZip: 'Choose ZIP file',
     nameHint: '1–64 letters, numbers, hyphens or underscores, starting with a letter or number.',
     content: 'Skill instructions (Markdown)',
-    hint: 'Choose which skills are enabled by default in new conversations. Existing conversations can be adjusted separately.',
-    empty: 'No skills imported',
+    hint: 'Give your assistant a method for tasks such as creating presentations, analyzing data or reviewing code. Select skills in a conversation, or type / to request a specific one.',
     import: 'Import skill',
     importHint: 'Choose a folder with SKILL.md. Existing folders with the same name are replaced.',
     imported: 'Imported. Available in new sessions',

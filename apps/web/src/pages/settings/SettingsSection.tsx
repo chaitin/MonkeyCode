@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置分区组件（含账号知识库）、用户外观偏好与语言切换入口。
  * [OUTPUT]: 外观仅保留默认关闭的工具摘要生成开关；导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
- * [POS]: 设置页的分区路由；设备和知识库自带标题与工具栏，外观按主题、主题色、背景、界面大小和语言排列，使用沿用主题轮廓的浅底方圆矩形分组。
+ * [POS]: 设置页的分区路由；设备和 AI 资源自带页头，外观按主题、主题色、背景、界面大小和语言排列，使用沿用主题轮廓的浅底方圆矩形分组。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
@@ -9,7 +9,6 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
-import { cn } from '@monkeyai/ui/lib/utils'
 import type { SettingsSectionId } from '@/features/settings/sections'
 import { useSettings } from '@/features/settings/store'
 import { LOCALES, setLocale } from '@/shared/i18n'
@@ -35,7 +34,7 @@ import { KnowledgeBasesSection } from './sections/KnowledgeBasesSection'
 import { StorageSection } from './sections/StorageSection'
 import { ToolsSection } from './sections/ToolsSection'
 import { UpdatesSection } from './sections/UpdatesSection'
-import { RefreshResources, useSettingsData } from './shared'
+import { useSettingsData } from './shared'
 import { BrowserConnectionSettings } from '@/features/browser-control/BrowserControl'
 
 const THEMES: Theme[] = ['system', 'light', 'dark', 'century-blue', 'textured-gray']
@@ -134,16 +133,15 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
   const Section = SECTIONS[section]
   if (section === 'devices') return <DeviceDirectorySection />
   if (section === 'knowledgeBases') return <KnowledgeBasesSection />
+  if (isResourceSection) return <Section />
 
   return (
-    <div className={cn('flex w-full min-w-0 flex-col gap-6', isResourceSection && 'gap-4')}>
+    <div className="flex w-full min-w-0 flex-col gap-6">
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <h2 className="settings-section-title text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
-          {isResourceSection && <RefreshResources />}
           {section === 'billing' && <BillingRefresh />}
         </div>
-        {isResourceSection && <p className="text-sm leading-relaxed text-muted-foreground">{t(`settings.${section}.hint`)}</p>}
       </div>
       <Section />
     </div>

@@ -33,8 +33,7 @@ export const knowledgeBasesZh = {
   batchDeleteHint: '将永久删除 {{count}} 项资料及其检索索引。选中文件夹内的全部内容也会删除，即使内容未单独勾选。',
   batchPartial: '{{succeeded}} 项成功，{{failed}} 项失败。请核对下方原因，重试只提交失败项。', operationComplete: '操作完成',
 
-  help: '知识库使用说明',
-  hint: '集中保存产品文档、团队规范等常用资料。在会话的「+ → 知识库」中选用后，助理即可检索已学习的文档，辅助问答与写作。',
+  hint: '让助理查阅你的资料来回答问题或撰写内容，例如产品文档、团队规范和业务资料。对话中可选择一个或多个知识库，检索已学习的文档。',
   selectionHint: '选择本次会话可使用的知识库，支持多选。', selectedCount: '本次会话已选择 {{count}} 个知识库',
   clearSelection: '清空选择', manage: '管理知识库', selectionLimit: '每次会话最多选择 {{count}} 个知识库。',
   create: '新建知识库', edit: '编辑知识库', search: '搜索知识库', description: '描述', about: '查看「{{name}}」简介',
@@ -92,8 +91,7 @@ export const knowledgeBasesEn: Record<Exclude<keyof typeof knowledgeBasesZh, 'ac
   batchDeleteHint: 'Permanently delete {{count}} items and their search indexes. All contents of selected folders will also be deleted, even if not individually selected.',
   batchPartial: '{{succeeded}} succeeded, {{failed}} failed. Review the reasons below. Retrying submits only failed items.', operationComplete: 'Operation completed',
 
-  help: 'About knowledge bases',
-  hint: 'Keep product documentation, team guidelines and other references together. Select them under + → Knowledge bases in a conversation so your assistant can search learned documents for answers and writing.',
+  hint: 'Let your assistant consult your product documentation, team guidelines and other references when answering questions or writing. Select one or more knowledge bases in a conversation to search their learned documents.',
   selectionHint: 'Choose the knowledge bases for this conversation. You can select more than one.', selectedCount: '{{count}} knowledge bases selected for this conversation',
   clearSelection: 'Clear selection', manage: 'Manage knowledge bases', selectionLimit: 'Select up to {{count}} knowledge bases per conversation.',
   create: 'New knowledge base', edit: 'Edit knowledge base', search: 'Search knowledge bases', description: 'Description', about: 'About {{name}}',

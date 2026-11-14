@@ -1,0 +1,62 @@
+/**
+ * [INPUT]: 依赖共享资源布局状态与主题变量，以及 ModelCatalogItem 的语义结构。
+ * [OUTPUT]: 模型卡片按身份、能力、归属与倍率分层；列表按固定列比较能力、创建者与倍率。
+ * [POS]: 仅作用于模型目录，不改变其他资源的排版；窄窗折行而不隐藏必要信息。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+
+/* ---- 卡片：型号紧随名称，能力和费用独立于创建者 ---- */
+.model-resource { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 18px; border: 1px solid var(--settings-divider, var(--border)); border-radius: 14px; background: var(--settings-surface, var(--background)); transition: border-color 150ms, background-color 150ms; }
+.model-resource:hover { border-color: var(--border); }
+.model-resource-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.model-resource-icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; color: var(--muted-foreground); }
+.model-resource-icon img { display: block; width: 28px; height: 28px; object-fit: contain; }
+.model-resource-icon[data-brand='Kimi'] img { filter: brightness(0); }
+:is(.dark, :root[data-theme='textured-gray']) .model-resource-icon:is([data-brand='OpenAI'], [data-brand='Grok'], [data-brand='Kimi']) img { filter: brightness(0) invert(1); }
+.model-resource-name { min-width: 0; flex: 1; }
+.model-resource-name h3 { margin: 0; }
+.model-resource .model-resource-open { display: block; max-width: 100%; height: auto; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); text-align: left; font-size: 15px; line-height: 23px; font-weight: var(--weight-medium); }
+.model-resource .model-resource-open:hover { text-decoration: none; }
+.model-resource .model-resource-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.model-resource-upstream { overflow: hidden; margin: 2px 0 0; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; line-height: 17px; color: var(--muted-foreground); }
+.model-resource-capabilities { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-width: 0; color: var(--muted-foreground); font-size: 12px; line-height: 20px; }
+.model-resource-kind { padding: 1px 7px; border-radius: 5px; background: var(--settings-group, var(--muted)); color: var(--foreground); overflow-wrap: anywhere; }
+.model-resource-context { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.model-resource-vision { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.model-resource-unavailable { color: var(--destructive); }
+.model-resource-footer { display: flex; align-items: center; gap: 12px; margin-top: auto; min-width: 0; min-height: 24px; }
+.model-resource-owner { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; min-width: 0; flex: 1; color: var(--muted-foreground); font-size: 11px; line-height: 18px; }
+.model-resource-owner > :first-child { max-width: 100%; font-size: 11px; }
+.model-resource-sharing { display: block; overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+.model-resource-rate { flex-shrink: 0; color: var(--foreground); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.model-resource-actions { margin-inline-start: auto; }
+.model-resource-actions > div { gap: 2px; }
+.model-resource-actions .resource-share-label { display: none; }
+.model-resource-actions [data-slot=button] { color: var(--muted-foreground); }
+
+/* ---- 列表：同一横行按身份、能力、创建者、倍率和操作依次对齐 ---- */
+[data-resource-layout=list] .model-resource { display: grid; grid-template-columns: minmax(0, 1fr) 210px 80px 80px auto; column-gap: 16px; row-gap: 6px; align-items: center; padding: 15px 12px; border: 0; border-bottom: 1px solid var(--settings-divider, var(--border)); border-radius: 0; }
+[data-resource-layout=list] .model-resource:hover { background: var(--settings-group, var(--muted)); border-radius: 10px; }
+[data-resource-layout=list] .model-resource-identity { grid-column: 1; grid-row: 1; }
+[data-resource-layout=list] .model-resource-capabilities { grid-column: 2; grid-row: 1; gap: 3px 10px; font-size: 11px; }
+[data-resource-layout=list] .model-resource-footer { display: contents; }
+[data-resource-layout=list] .model-resource-owner { grid-column: 3; grid-row: 1; }
+[data-resource-layout=list] .model-resource-rate { grid-column: 4; grid-row: 1; text-align: right; }
+[data-resource-layout=list] .model-resource-actions { grid-column: 5; grid-row: 1; }
+[data-resource-layout=list] .model-resource:not(:has(.model-resource-actions)) { grid-template-columns: minmax(0, 1fr) 210px 80px 80px; }
+
+@container (max-width: 760px) {
+  [data-resource-layout=list] .model-resource { grid-template-columns: minmax(0, 1fr) auto; padding: 16px 6px; }
+  [data-resource-layout=list] .model-resource:not(:has(.model-resource-actions)) { grid-template-columns: minmax(0, 1fr) auto; }
+  [data-resource-layout=list] .model-resource-identity { grid-column: 1 / -1; }
+  [data-resource-layout=list] .model-resource-capabilities { grid-column: 1 / -1; grid-row: 2; padding-left: 48px; }
+  [data-resource-layout=list] .model-resource-owner { grid-column: 1; grid-row: 3; padding-left: 48px; }
+  [data-resource-layout=list] .model-resource-rate, [data-resource-layout=list] .model-resource-actions { grid-column: 2; grid-row: 3; }
+}
+@container (max-width: 400px) {
+  .model-resource { padding: 16px; }
+  .model-resource-capabilities { column-gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-resource { transition: none; }
+}

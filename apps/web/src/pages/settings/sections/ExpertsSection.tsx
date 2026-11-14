@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的专家目录、账号身份、新建向导与宿主文件选择。
- * [OUTPUT]: 导出 ExpertsSection，展示服务端和用户本机专家，提供所有分类可见的个人专家创建入口。
+ * [OUTPUT]: 导出 ExpertsSection；共享目录展示服务端与本机专家，描述和标签连续阅读，管理操作位于标题旁；所有分类提供个人专家创建入口。
  * [POS]: 设置页的专家分区；排除应用内置专家，向导分流 AI 会话、ZIP 导入与手动创建，后两者成功后显示未筛选的个人目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import { ConnectorDependencies } from './ConnectorDependencies'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
-import { SparklesIcon } from '@hugeicons/core-free-icons'
+import { GraduationCapIcon } from '@hugeicons/core-free-icons'
 import { useNavigate } from 'react-router'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
@@ -30,7 +30,7 @@ import { TagBadges } from '../TagFilter'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ExpertDetails } from '../ResourceItems'
-import { SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { ServerExpertDialog } from './ServerExpertDialog'
 import { ExpertImportDialog } from './ExpertImportDialog'
@@ -101,8 +101,9 @@ export function ExpertsSection() {
   const category = library.category
   const getTags = useSettings(s => s.getExpertTags)
   const viewing = config?.server.experts.find(expert => expert.id === viewingId)
-  if (loading && !config) return <SectionLoading />
-  if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
+  const actions = <><RefreshResources /><ResourceCreateButton label={t('settings.experts.create')} disabled={!config} onClick={() => setWizard(true)} /></>
+  if (loading && !config) return <ResourcePage section="experts" actions={actions}><SectionLoading /></ResourcePage>
+  if (!config) return <ResourcePage section="experts" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   const missingSkillsText = (missing?: RemovedSkill[]) => {
     if (!missing?.length) return undefined
     const names = missing.flatMap(skill => skill.name ? [skill.name] : [])
@@ -111,14 +112,12 @@ export function ExpertsSection() {
   const users = config.experts.filter((expert) => expert.source === 'user')
   const persist = (list: Expert[]) => save(list.map(({ source: _source, scope: _scope, origin: _origin, ...expert }) => expert))
   return (
-    <ResourcePage>
-      {/* 分类切换右侧的按钮由三个分类共用；新建的专家总是落在「我创建的」 */}
-      <ResourceGroup library={library} searchLabel={t('settings.experts.search')} loadTags={getTags}
-        actions={<ResourceCreateButton label={t('settings.experts.create')} onClick={() => setWizard(true)} />}>
-        <ResourceList label={t('settings.sections.experts')} empty={!library.total}>
+    <ResourcePage section="experts" actions={actions}>
+      <ResourceGroup library={library} searchLabel={t('settings.experts.search')} loadTags={getTags}>
+        <ResourceList label={t('settings.sections.experts')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
           {library.visible.map(({ id, value }) => {
             const expert = value.expert
-            if (value.kind === 'server') return <ResourceRow key={id} icon={SparklesIcon} image={{ kind: 'expert', id: value.expert.id, path: value.expert.avatar_path }} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
+            if (value.kind === 'server') return <ResourceRow key={id} icon={GraduationCapIcon} image={{ kind: 'expert', id: value.expert.id, path: value.expert.avatar_path }} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
               badges={<>
                 {!value.expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
                 {category === 'team' && <TagBadges tags={value.expert.tags ?? []} onSelect={id => library.changeTags([id])} />}
@@ -129,7 +128,7 @@ export function ExpertsSection() {
             />
             const local = value.expert
             const editable = category === 'mine' && local.source === 'user'
-            return <ResourceRow key={id} icon={SparklesIcon} name={local.name} description={local.description || local.prompt.slice(0, 120)}
+            return <ResourceRow key={id} icon={GraduationCapIcon} name={local.name} description={local.description || local.prompt.slice(0, 120)}
               badges={<Badge variant="outline">{t('settings.experts.local')}</Badge>}
               metadata={missingSkillsText(config.expertMissingSkills?.[local.id]) ?? (config.expertIssues[local.id] ? t('settings.experts.dependenciesUnavailable') : undefined)}
               onOpen={editable ? () => setEditing({ expert: local }) : undefined}

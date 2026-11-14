@@ -81,9 +81,11 @@ test('knowledge owners share with users and groups; recipients remain read-only 
     },
   }))
   const loader = createSourceLoader({
+    './shared': { RefreshResources: () => null },
     '@monkeyai/protocol': { ...knowledge, ROOT_GROUP_ID }, 'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@/entities/account/store': { useAuth }, '@/features/settings/store': { useSettings },
+    '@/shared/markdown/Markdown': { Markdown: () => null },
     '@/services/knowledge-bases': { knowledgeClient: () => client },
     '@/services/host': { host: { kind: 'electron', knowledgeBases: { open: async () => { opens++ } } } },
     'react-router': { useNavigate: () => () => {} },
@@ -148,7 +150,7 @@ test('knowledge owners share with users and groups; recipients remain read-only 
     const beforeClose = lists
     await click('settings.resources.sharing.close')
     assert.ok(lists > beforeClose, 'closing sharing refreshes the separately paged knowledge list')
-    assert.match(container.querySelector('.knowledge-card-tags')!.textContent!, /settings.resources.sharing.sharedGroups count=1/)
+    assert.match(container.querySelector('.knowledge-card .resource-card-metadata')!.textContent!, /settings.resources.sharing.sharedGroups count=1/)
     await click(shareLabel)
     await React.act(async () => { useAuth.setState({ account: { user: { id: 'next' }, server: { url: 'https://other.test' } } }) })
     await dom.settle()

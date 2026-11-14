@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React 原生表格属性和共享类名合并工具。
+ * [OUTPUT]: 导出表格、表头、表体、行、单元格与说明组件。
+ * [POS]: 共享表格基元；容器承接横向滚动，列宽与业务操作由调用方提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import * as React from "react"
 import { cn } from "cn"
 

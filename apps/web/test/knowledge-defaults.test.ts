@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实知识库分区、共享开关和隔离 DOM，注入账号目录与执行配置。
- * [OUTPUT]: 验证分类总数独立于搜索、共享库默认启用、失败回显和停用库取消。
+ * [OUTPUT]: 验证分类总数独立于搜索、布局切换不重建条目或查询、共享库默认启用、失败回显和停用库取消。
  * [POS]: 知识库默认偏好的界面回归；设置仓库与 runtime 的落盘另由契约测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,9 +32,11 @@ test('knowledge counts remain category totals and defaults are independent of ow
     },
   }))
   const loader = createSourceLoader({
+    './shared': { RefreshResources: () => null },
     '@monkeyai/protocol': protocol, 'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@/entities/account/store': { useAuth }, '@/features/settings/store': { useSettings },
+    '@/shared/markdown/Markdown': { Markdown: () => null },
     '@/services/knowledge-bases': { knowledgeClient: () => ({ list: async (query: typeof queries[number]) => {
       queries.push(query)
       const item = { id: query.owner, name: query.owner, enabled: !stopped, ownership_type: query.owner === 'team' ? 'system' : 'user', user: { id: query.owner === 'mine' ? 'me' : 'other', name: 'Creator' }, document_count: 0, learned_count: 0 }
@@ -64,6 +66,17 @@ test('knowledge counts remain category totals and defaults are independent of ow
     failed = false
     await click(toggle())
     assert.equal(toggle().getAttribute('aria-checked'), 'true')
+    const card = container.querySelector('.knowledge-card')
+    const defaultSwitch = toggle()
+    const queryCount = queries.length
+    for (const layout of ['list', 'grid']) {
+      await click(container.querySelector(`button[aria-label="settings.resources.${layout}"]`))
+      assert.equal(container.querySelector('[data-resource-layout]')!.getAttribute('data-resource-layout'), layout)
+      assert.equal(container.querySelector('.knowledge-card'), card)
+      assert.equal(toggle(), defaultSwitch)
+      assert.equal(toggle().getAttribute('aria-checked'), 'true')
+    }
+    assert.equal(queries.length, queryCount, 'layout switching does not reload knowledge or counts')
     assert.deepEqual(useSettings.getState().config.resourcePreferences.knowledge_base_ids, ['other-default', 'team'])
     assert.equal(opens, 0)
     const input = container.querySelector<HTMLInputElement>('input[aria-label="settings.knowledgeBases.search"]')!

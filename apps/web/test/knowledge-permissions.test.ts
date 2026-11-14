@@ -24,6 +24,7 @@ const search: { searchUsers(query: string): Promise<typeof user[]>; searchGroups
   searchUsers: async () => [user], searchGroups: async () => [{ id: ROOT_GROUP_ID, name: 'Root' }, group],
 }
 const loader = createSourceLoader({
+  './shared': { RefreshResources: () => null },
   '@monkeyai/protocol': { ...knowledge, ROOT_GROUP_ID }, 'react-i18next': fakeTranslation(),
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', null, text) },

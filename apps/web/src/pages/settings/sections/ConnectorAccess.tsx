@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖设置仓库的凭证、目录同步、授权和工具接口，以及宿主的外部浏览器入口。
- * [OUTPUT]: 提供凭证配置、授权与单行工具目录；完整名称和说明按需展开，凭证错误可选择复制。
+ * [INPUT]: 依赖设置仓库的凭证、目录同步、授权和工具接口，以及共享工具目录、搜索框、资源头像与外部浏览器入口。
+ * [OUTPUT]: 提供连接器详情、凭证配置与可检索工具目录；用途摘要直接展示，完整名称和说明按需展开，凭证错误可选择复制。
  * [POS]: 连接器分区的访问配置界面；内置知识库读取目录自带工具，不访问普通连接器接口；请求头与 OAuth 共用服务端凭证目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
@@ -14,16 +14,21 @@ import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { Label } from '@monkeyai/ui/components/label'
 import { Spinner } from '@monkeyai/ui/components/spinner'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Cancel01Icon, McpServerIcon, Search01Icon } from '@hugeicons/core-free-icons'
 import { useSettings, type ServerConnector } from '@/features/settings/store'
 import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { availableCredentials } from '@/features/settings/connector-context'
+import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 import { host } from '@/services/host'
 import { ResourceDialog } from '../ResourceEditor'
 import { HeaderEditor, headersValid, type HeaderRow } from '../HeaderEditor'
 import { ToolCatalogItem } from '@/entities/tool-call/ToolCatalogItem'
 import { errorMessage } from '@/shared/errors'
+import './connector-access.css'
 
 /** 服务端新增的状态还没有文案时显示原文 */
 function credentialStatus(t: ReturnType<typeof useTranslation>['t'], credential: ConnectorCredential) {
@@ -97,15 +102,24 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
   }
   return <>
     <Dialog open onOpenChange={(open, event) => { if (!open) { if (enabling) event.cancel(); else onClose() } }}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader><DialogTitle>{connector.name}</DialogTitle><DialogDescription>{t(onEnable ? requireCredential ? 'settings.credentials.enableSelectionHint' : 'settings.credentials.enableHint' : independent ? 'settings.credentials.hint' : 'settings.tools.availableTools')}</DialogDescription></DialogHeader>
+      <DialogContent className="connector-access-dialog" closeLabel={t('settings.common.close')}>
+        <DialogHeader className="connector-access-header">
+          <div className="connector-access-heading">
+            <span className="connector-access-icon" aria-hidden="true"><ResourceAvatar kind="connector" id={current.id} path={current.icon_path} className="size-full object-contain" fallback={<HugeiconsIcon icon={McpServerIcon} size={24} strokeWidth={1.6} />} /></span>
+            <DialogTitle>{current.name}</DialogTitle>
+          </div>
+          <DialogDescription className="sr-only">{t('settings.tools.catalog.toolsFor', { name: current.name })}</DialogDescription>
+        </DialogHeader>
+        <div className="connector-access-body">
+        {current.description && <p className="connector-access-description">{current.description}</p>}
+        {onEnable && <p className="connector-access-description">{t(requireCredential ? 'settings.credentials.enableSelectionHint' : 'settings.credentials.enableHint')}</p>}
         {independent && <div className="space-y-3">
           <div className="flex items-center justify-between"><p className="text-sm font-medium">{t('settings.credentials.title')}</p><Button size="sm" variant={onEnable && !canEnable ? 'default' : 'outline'} disabled={enabling} onClick={() => setAction({ kind: current.authorization_method === 'oauth' ? 'oauth' : 'edit' })}>{t('settings.credentials.add')}</Button></div>
           {loading && <Spinner />}
           {Boolean(error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error)} <Button size="xs" variant="link" onClick={() => setRetry(n => n + 1)}>{t('settings.resources.reload')}</Button></p>}
           {!loading && !error && !credentials.length && <p className="text-sm text-muted-foreground">{t('settings.credentials.empty')}</p>}
-          <div role="radiogroup" aria-label={t('settings.credentials.select')} className="max-h-48 space-y-1 overflow-auto">
-            {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} disabled={enabling} onClick={() => setSelected(credential.id)} className={'flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ' + (selected === credential.id ? 'border-primary-text bg-accent' : 'border-transparent hover:bg-accent/50')}>
+          <div role="radiogroup" aria-label={t('settings.credentials.select')} className="space-y-1">
+            {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} disabled={enabling} onClick={() => setSelected(credential.id)} className={'flex w-full cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ' + (selected === credential.id ? 'border-primary-text bg-accent' : 'border-transparent hover:bg-accent/50')}>
               <span className="min-w-0 truncate">{credential.name}</span><span className="shrink-0 text-xs text-muted-foreground">{credentialStatus(t, credential)}</span>
             </button>)}
           </div>
@@ -115,15 +129,15 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
             <Button size="xs" variant="ghost" disabled={enabling} onClick={() => setAction({ kind: 'revoke', id: chosen.id })}>{t('settings.credentials.revoke')}</Button>
           </div>}
         </div>}
-        {(!independent || chosen) && <div className="space-y-3 border-t pt-3">
-          <div className="flex items-center justify-between gap-2"><p className="text-sm font-medium">{chosen ? t('settings.credentials.toolsFor', { name: chosen.name }) : t('settings.tools.availableTools')}</p>
-            {!builtinKnowledge && current.authorization_mode !== 'centralized' && <Button size="xs" variant="outline" disabled={testing || enabling || independent && chosen?.authorization_status !== 'authorized'} onClick={() => void testSelected()}>{testing && <Spinner />}{t('settings.tools.test')}</Button>}
-          </div>
+        {(!independent || chosen) && <div className="connector-access-tools">
           {chosen?.last_error && <p className="text-xs text-destructive select-text">{chosen.last_error}</p>}
-          <ConnectorTools catalog={builtinKnowledge ? current.tools ?? [] : undefined} key={selected} id={connector.id} credentialId={independent ? selected : undefined} revision={`${retry}:${chosen?.revision}:${chosen?.config_revision}:${fingerprint}:${current.tools_version}`} />
+          <ConnectorTools catalog={builtinKnowledge ? current.tools ?? [] : undefined} key={selected} id={connector.id} credentialId={independent ? selected : undefined} revision={`${retry}:${chosen?.revision}:${chosen?.config_revision}:${fingerprint}:${current.tools_version}`}
+            label={chosen ? t('settings.credentials.toolsFor', { name: chosen.name }) : t('settings.tools.catalog.title')}
+            actions={!builtinKnowledge && current.authorization_mode !== 'centralized' && <Button size="xs" variant="outline" disabled={testing || enabling || independent && chosen?.authorization_status !== 'authorized'} onClick={() => void testSelected()}>{testing && <Spinner />}{t('settings.tools.test')}</Button>} />
         </div>}
         {Boolean(enableError) && <p role="alert" className="text-sm text-destructive">{errorMessage(enableError)}</p>}
-        {onEnable && <DialogFooter>
+        </div>
+        {onEnable && <DialogFooter className="connector-access-footer">
           <Button variant="outline" disabled={enabling} onClick={onClose}>{t('settings.common.cancel')}</Button>
           <Button disabled={!canEnable || loading || Boolean(error) || testing || enabling} onClick={() => void enable()}>{enabling && <Spinner />}{t('settings.credentials.enable')}</Button>
         </DialogFooter>}
@@ -135,23 +149,40 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
   </>
 }
 
-function ConnectorTools({ id, credentialId, revision, catalog }: { id: string; credentialId?: string; revision: string; catalog?: MCPTool[] }) {
+function ConnectorTools({ id, credentialId, revision, catalog, label, actions }: { id: string; credentialId?: string; revision: string; catalog?: MCPTool[]; label: string; actions?: ReactNode }) {
   const { t } = useTranslation()
   const load = useSettings(s => s.getConnectorTools)
+  const [query, setQuery] = useState(''), [retry, setRetry] = useState(0)
+  const input = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState<{ key: string; tools?: MCPTool[]; error?: unknown } | null>(null)
-  const key = `${id}:${credentialId}:${revision}`
+  const key = `${id}:${credentialId}:${revision}:${retry}`
   useEffect(() => {
     let active = true
     if (catalog) return
     void load(id, credentialId).then(tools => { if (active) setValue({ key, tools }) }).catch(error => { if (active) setValue({ key, error }) })
     return () => { active = false }
   }, [id, credentialId, key, load, catalog])
-  if (!catalog && value?.key !== key) return <Spinner />
-  if (!catalog && value?.error) return <p role="alert" className="text-xs text-destructive">{errorMessage(value.error)}</p>
-  return <div className="max-h-64 divide-y overflow-auto">
-    {(catalog ?? value?.tools)?.map(tool => <ToolCatalogItem key={tool.name} name={tool.name} description={tool.description} />)}
-    {!(catalog ?? value?.tools)?.length && <p className="text-xs text-muted-foreground">{t('settings.tools.noTools')}</p>}
-  </div>
+  const loading = !catalog && value?.key !== key
+  const error = !catalog && !loading && value?.error
+  const tools = catalog ?? (!loading && !error ? value?.tools : undefined)
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
+  const filtered = tools?.filter(tool => terms.every(term => `${tool.name} ${tool.description ?? ''}`.toLocaleLowerCase().includes(term)))
+  return <section className="connector-tools" aria-label={label}>
+    <div className="connector-tools-toolbar">
+      <h3>{t('settings.tools.catalog.title')}{tools && <span>{query.trim() ? `${filtered?.length} / ${tools.length}` : tools.length}</span>}</h3>
+      {Boolean(tools?.length) && <InputGroup className="connector-tools-search">
+        <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={15} /></InputGroupAddon>
+        <InputGroupInput ref={input} aria-label={t('settings.tools.catalog.search')} placeholder={t('settings.tools.catalog.search')} value={query} onChange={event => setQuery(event.target.value)} />
+        {query && <InputGroupAddon align="inline-end"><InputGroupButton size="icon-xs" aria-label={t('settings.resources.clearSearch')} onClick={() => { setQuery(''); input.current?.focus() }}><HugeiconsIcon icon={Cancel01Icon} size={13} /></InputGroupButton></InputGroupAddon>}
+      </InputGroup>}
+      {actions}
+    </div>
+    {loading ? <div className="connector-tools-empty" role="status"><Spinner /><span className="sr-only">{t('settings.common.loading')}</span></div>
+      : error ? <div className="connector-tools-empty" role="alert"><p>{errorMessage(error)}</p><Button size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>{t('settings.resources.reload')}</Button></div>
+      : !tools?.length ? <p className="connector-tools-empty">{t('settings.tools.catalog.empty')}</p>
+      : !filtered?.length ? <p className="connector-tools-empty" role="status">{t('settings.tools.catalog.noMatches')}</p>
+      : <div className="connector-tools-list">{filtered.map(tool => <ToolCatalogItem key={tool.name} name={tool.name} description={tool.description} preview />)}</div>}
+  </section>
 }
 
 function CredentialEditor({ connector, credentialId, onClose }: { connector: ServerConnector; credentialId?: string; onClose(): void }) {

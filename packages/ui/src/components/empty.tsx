@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 cva 变体与 cn 类名合并。
+ * [OUTPUT]: 导出空态容器、标题、说明、图标槽与操作槽。
+ * [POS]: UI 基础展示组件；业务调用方提供空态原因与可用操作。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 

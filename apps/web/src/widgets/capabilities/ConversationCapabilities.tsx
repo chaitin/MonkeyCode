@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BookOpen01Icon, LibraryIcon, McpServerIcon, Shield01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { BookOpen01Icon, GraduationCapIcon, LibraryIcon, McpServerIcon, Shield01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { ComposerSubmenu } from '@/features/sessions/ComposerMenu'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
@@ -107,7 +107,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     <ComposerSubmenu label={t('capabilities.rules.label')} count={rules.filter(rule => rule.selected).length} icon={Shield01Icon} disabled={props.disabled} onOpen={refresh}>
       {feedback(common.loading || config?.rulesReady === false)}<RulesPanel {...common} loading={common.loading || config?.rulesReady === false} items={rules} onChange={change} />
     </ComposerSubmenu>
-    {(props.onExpertChange || props.draft?.onExpertChange) && <ComposerSubmenu label={t('capabilities.experts.label')} icon={SparklesIcon} disabled={props.disabled || props.expertDisabled || !config}>
+    {(props.onExpertChange || props.draft?.onExpertChange) && <ComposerSubmenu label={t('capabilities.experts.label')} icon={GraduationCapIcon} disabled={props.disabled || props.expertDisabled || !config}>
       <ExpertPanel {...common} experts={config?.expertSummaries ?? []} value={props.expertId ?? ''} onSelect={id => { props.onCloseMenu(); (props.onExpertChange ?? props.draft?.onExpertChange)?.(id) }} />
     </ComposerSubmenu>}
     <ComposerSubmenu label={t('capabilities.skills.label')} count={skills.filter(skill => skill.selected).length} icon={BookOpen01Icon} disabled={props.disabled} onOpen={refresh}>

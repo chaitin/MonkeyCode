@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖设置分区使用的图标、宿主平台类型、能力范围与窗口目标。
- * [OUTPUT]: 导出设置分区、分组顺序、分区标识类型与筛选函数；知识库使用资料夹图标并归入资源组，手机配对归入设备页。 持续目标独立提供默认预算设置入口。
+ * [OUTPUT]: 导出设置分区、分组顺序、分区标识类型与筛选函数；专家使用学士帽，知识库使用资料夹图标并归入资源组，手机配对归入设备页。 持续目标独立提供默认预算设置入口。
  * [POS]: 设置导航的静态目录；路由和页面共享分区标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Globe02Icon, HardDriveIcon, KeyboardIcon, LibraryIcon, McpServerIcon, PaintBoardIcon, RefreshIcon, Shield01Icon, SparklesIcon, Target01Icon, UserIcon } from '@hugeicons/core-free-icons'
+import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Globe02Icon, GraduationCapIcon, HardDriveIcon, KeyboardIcon, LibraryIcon, McpServerIcon, PaintBoardIcon, RefreshIcon, Shield01Icon, Target01Icon, UserIcon } from '@hugeicons/core-free-icons'
 import type { HostFeatures, HostPlatform } from '@monkeyai/host-bridge'
 
 export const SETTINGS_SECTIONS = [
@@ -16,7 +16,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'storage', icon: HardDriveIcon, group: 'general' },
   { id: 'models', icon: AiBrain01Icon, group: 'workspace' },
   { id: 'goals', icon: Target01Icon, group: 'workspace' },
-  { id: 'experts', icon: SparklesIcon, group: 'workspace' },
+  { id: 'experts', icon: GraduationCapIcon, group: 'workspace' },
   { id: 'rules', icon: Shield01Icon, group: 'workspace' },
   { id: 'skills', icon: BookOpen01Icon, group: 'workspace' },
   { id: 'knowledgeBases', icon: LibraryIcon, group: 'workspace' },

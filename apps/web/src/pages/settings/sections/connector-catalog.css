@@ -1,0 +1,65 @@
+/**
+ * [INPUT]: 依赖连接器条目语义结构、共享资源布局状态与设置主题变量。
+ * [OUTPUT]: 标签位于说明下方；卡片页脚区分创建者与操作，宽屏列表将创建者、访问入口和开关横向对齐。
+ * [POS]: 仅作用于连接器目录；卡片与列表复用阅读顺序，窄窗允许页脚换行，控件保留手型和聚焦反馈。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+
+/* ---- 卡片：身份、用途与页脚分区 ---- */
+.connector-resource { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; grid-template-rows: auto 1fr auto; gap: 10px; min-width: 0; padding: 16px; border: 1px solid var(--settings-divider, var(--border)); border-radius: 14px; background: var(--settings-surface, var(--background)); transition: border-color 150ms, background-color 150ms; }
+.connector-resource:is(:hover, :focus-within) { border-color: var(--border); }
+.connector-resource-icon { grid-column: 1; grid-row: 1; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; overflow: hidden; border-radius: 8px; background: var(--settings-group, var(--muted)); color: var(--muted-foreground); }
+.connector-resource-identity { grid-column: 2; grid-row: 1; align-self: center; min-width: 0; }
+.connector-resource-name { min-width: 0; margin: 0; }
+.connector-resource .connector-resource-open { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; height: auto; padding: 0; overflow: hidden; white-space: normal; overflow-wrap: anywhere; text-align: left; color: var(--foreground); font-size: var(--text-base); line-height: 24px; font-weight: var(--weight-medium); text-decoration: none; }
+.connector-resource button:not(:disabled):not([aria-disabled=true]) { cursor: pointer; }
+.connector-resource button:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.connector-resource button:disabled { cursor: not-allowed; }
+.connector-resource-content { grid-column: 1 / -1; grid-row: 2; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.connector-resource-description { min-width: 0; margin: 0; color: var(--muted-foreground); font-size: var(--text-sm); line-height: 21px; overflow-wrap: anywhere; }
+.connector-resource-description[data-local] { font-family: var(--font-mono); user-select: text; }
+.connector-resource-status { display: block; margin-top: 5px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.connector-resource-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; color: var(--muted-foreground); font-size: var(--text-xs); }
+.connector-resource-tags [data-slot=badge] { max-width: 100%; background: var(--settings-group, var(--muted)); border-color: transparent; color: var(--muted-foreground); font-weight: var(--weight-regular); }
+.connector-resource-footer { grid-column: 1 / -1; grid-row: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; min-height: 24px; font-size: var(--text-xs); color: var(--muted-foreground); }
+.connector-resource-owner { display: flex; flex: 1 1 80px; align-items: center; gap: 6px; min-width: 0; }
+.connector-resource-owner > span { font-size: inherit; }
+.connector-resource-sharing { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+.connector-resource-access { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.connector-resource-access:empty { display: none; }
+.connector-resource-access [data-slot=button] { height: auto; min-height: 24px; max-width: 100%; white-space: normal; font-size: inherit; text-decoration: none; }
+.connector-resource-access [data-slot=button]:not([data-needs-setup]) { padding: 0; color: var(--muted-foreground); }
+.connector-resource-access [data-slot=button]:is(:hover, :focus-visible) { color: var(--foreground); }
+.connector-resource-actions { grid-column: 3; grid-row: 1; align-self: start; justify-self: end; }
+.connector-resource-actions .resource-share-label { display: none; }
+.connector-resource-actions [data-slot=button] { color: var(--muted-foreground); }
+.connector-resource-default { display: flex; align-items: center; padding-inline: 4px; }
+
+/* ---- 列表：连续阅读用途，归属与操作各自对齐 ---- */
+[data-resource-layout=list] .connector-resource { grid-template-columns: 32px minmax(0, 1fr) 224px auto; grid-template-rows: auto auto; column-gap: 16px; row-gap: 3px; padding: 14px 8px; border: 0; border-bottom: 1px solid var(--settings-divider, var(--border)); border-radius: 0; }
+[data-resource-layout=list] .connector-resource:is(:hover, :focus-within) { background: var(--settings-group, var(--muted)); border-radius: 10px; }
+[data-resource-layout=list] .connector-resource-icon { grid-row: 1 / -1; align-self: start; margin-top: 2px; }
+[data-resource-layout=list] .connector-resource-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+[data-resource-layout=list] .connector-resource-open { font-size: var(--text-sm); line-height: 22px; }
+[data-resource-layout=list] .connector-resource-status { margin-top: 0; }
+[data-resource-layout=list] .connector-resource-content { grid-column: 2; }
+[data-resource-layout=list] .connector-resource-description { -webkit-line-clamp: 1; font-size: 13px; line-height: 20px; }
+[data-resource-layout=list] .connector-resource-footer { grid-column: 3; grid-row: 1 / -1; display: grid; grid-template-columns: minmax(0, 64px) minmax(0, 1fr) 28px; gap: 20px; align-self: center; }
+[data-resource-layout=list] .connector-resource-owner { grid-column: 1; flex-wrap: wrap; gap: 2px; }
+[data-resource-layout=list] .connector-resource-access { grid-column: 2; justify-self: end; text-align: right; }
+[data-resource-layout=list] .connector-resource-default { grid-column: 3; }
+[data-resource-layout=list] .connector-resource-actions { grid-column: 4; grid-row: 1 / -1; align-self: center; }
+
+@container (max-width: 640px) {
+  [data-resource-layout=list] .connector-resource { grid-template-columns: 32px minmax(0, 1fr) auto; grid-template-rows: auto auto auto; column-gap: 10px; padding-inline: 4px; }
+  [data-resource-layout=list] .connector-resource-content { grid-column: 2 / -1; }
+  [data-resource-layout=list] .connector-resource-footer { grid-column: 2 / -1; grid-row: 3; display: flex; gap: 8px 16px; padding-top: 4px; }
+  [data-resource-layout=list] .connector-resource-owner { justify-content: flex-start; }
+  [data-resource-layout=list] .connector-resource-actions { grid-column: 3; grid-row: 1; align-self: start; }
+}
+@container (max-width: 400px) {
+  .connector-resource-footer { column-gap: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .connector-resource { transition: none; }
+}

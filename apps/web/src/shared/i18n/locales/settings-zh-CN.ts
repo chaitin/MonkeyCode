@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsZh；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
+ * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -83,6 +83,8 @@ export const settingsZh = {
   title: '设置',
   close: '关闭设置',
   resources: {
+    layout: '目录布局', grid: '双列卡片', list: '紧凑列表', filters: '筛选资源', clearSearch: '清空搜索',
+    help: '{{name}}使用说明',
     categoriesLabel: '资源分类', operations: '操作', viewDetails: '查看详情', clearFilters: '清除筛选', noMatches: '没有匹配的资源', showMore: '显示更多', defaultUse: '新对话默认启用', onlyDefaults: '仅看默认启用',
     filterTags: '标签', searchTags: '搜索标签', untagged: '未标记', tagsUnavailable: '暂时无法读取标签', clearTags: '清除标签', retry: '重试', noTagMatches: '没有匹配的标签',
     creator: '创建者',
@@ -344,11 +346,12 @@ export const settingsZh = {
     resourceId: '模型标识',
     supported: '支持',
     unsupported: '不支持',
+    catalog: { chat: '对话', context: '{{size}} 上下文' },
     contextSummary: '上下文 {{size}} Token',
     kinds: { image: '生图模型', video: '视频模型', other: '其他模型（{{kind}}）', unsupportedProtocol: '不支持的接口类型（{{protocol}}）' },
     usage: '用途',
-    usages: { image: '供生图等模式使用，不能在对话中选用。', other: '当前版本的桌面端还不支持这类模型，不能在对话中选用。' },
-    hint: '新会话默认沿用上次使用的模型，也可在会话中更换。',
+    usages: { video: '用于视频生成，不能在普通对话中选用。', image: '供生图等模式使用，不能在对话中选用。', other: '当前版本的桌面端还不支持这类模型，不能在对话中选用。' },
+    hint: '选择适合任务的 AI 模型，用于日常问答、复杂分析或图片、视频生成。对话模型可在输入框旁切换。',
     source: { profile: '已配置', none: '未配置' },
     teamTitle: '系统模型',
     mineTitle: '我的模型',
@@ -423,6 +426,8 @@ export const settingsZh = {
     },
   },
   tools: {
+    listSearch: '搜索连接器',
+    catalog: { configure: '配置凭证', availableCredentials: '{{count}} 份可用凭证', credentialsFor: '配置“{{name}}”的凭证', toolsFor: '查看“{{name}}”的工具', title: '工具', search: '搜索工具名称或说明', empty: '暂无工具', noMatches: '没有匹配的工具' },
     search: '搜索连接器名称、描述或工具名称',
     dependencyOptions: '连接要求与工具范围', connectionEditHint: '修改地址或认证配置后，原凭证可能需要重新授权。',
     deleteLocalHint: '删除这台设备上的工具配置。',
@@ -476,7 +481,7 @@ export const settingsZh = {
     local: '本机 MCP',
     localHint: '仅在这台设备运行的工具配置。',
     addLocal: '新建本机连接器',
-    hint: '连接外部服务，让助手完成更多任务。',
+    hint: '让助理连接你使用的应用和服务，查询信息或执行操作，例如搜索网页、查询日程或更新工单。在对话中按需选用；需要登录或凭证时会提示配置。',
     empty: '尚未添加连接',
     name: '连接名称',
     transport: '连接方式',
@@ -506,7 +511,7 @@ export const settingsZh = {
     create: '新建规则',
     edit: '编辑规则',
     content: '规则内容',
-    hint: '为新对话设置默认启用的规则。必选规则始终生效。',
+    hint: '让助理按你的习惯回答和做事，例如使用中文、先给结论或遵守项目规范。常用规则可默认启用，必选规则始终生效。',
     placeholder: '使用简体中文回答。\n先给结论，再说明依据。',
     teamTitle: '团队规则',
     mineTitle: '我的规则',
@@ -518,6 +523,8 @@ export const settingsZh = {
   experts: expertSettingsZh,
   skills: {
     reviewSelection: '这个旧会话没有记录技能选择，请检查后确认。', confirmSelection: '确认当前选择', showMore: '显示更多技能',
+    catalogLoadFailed: '暂时无法加载技能',
+    empty: { team: '暂无团队技能', mine: '还没有创建技能', shared: '暂无他人分享的技能' },
     catalogUnavailable: '技能目录暂时无法刷新，已加载的技能仍可查看。',
     search: '搜索名称或描述', searchWithTags: '搜索名称、描述或标签', filterTags: '标签', searchTags: '搜索标签',
     untagged: '未标记', tagsUnavailable: '暂时无法读取标签', clearTags: '清除标签', clearFilters: '清除筛选', noMatches: '没有匹配的技能', noTagMatches: '没有匹配的标签',
@@ -604,8 +611,7 @@ export const settingsZh = {
     chooseZip: '选择 ZIP 文件',
     nameHint: '1–64 个英文字母、数字、短横线或下划线，以字母或数字开头。',
     content: '技能指令（Markdown）',
-    hint: '为新对话选择默认启用的技能。已有对话可单独调整。',
-    empty: '尚未导入技能',
+    hint: '让助理按已有方法完成特定任务，例如制作演示文稿、分析数据或审查代码。在对话中选用，也可输入 / 指定技能。',
     import: '导入技能',
     importHint: '选择含 SKILL.md 的文件夹；同名导入会覆盖。',
     imported: '已导入，新会话可用',

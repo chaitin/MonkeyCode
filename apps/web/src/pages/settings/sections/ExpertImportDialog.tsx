@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { BookOpen01Icon, Cancel01Icon, FileZipIcon, McpServerIcon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { BookOpen01Icon, Cancel01Icon, FileZipIcon, GraduationCapIcon, McpServerIcon } from '@hugeicons/core-free-icons'
 import type { ExpertImportPreview, ExpertImportResult } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
@@ -83,7 +83,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
           <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-muted/60 text-muted-foreground">
             {preview?.avatar
               ? <img src={preview.avatar} alt="" draggable={false} className="size-full object-cover" />
-              : <HugeiconsIcon icon={preview ? FileZipIcon : SparklesIcon} className="size-5" />}
+              : <HugeiconsIcon icon={preview ? FileZipIcon : GraduationCapIcon} className="size-5" />}
           </span>
           <div className="min-w-0 space-y-1">
             <DialogTitle className="text-xl break-words">{preview?.name || t('settings.experts.import')}</DialogTitle>

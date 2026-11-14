@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
- * [OUTPUT]: 按可访问名称操作真实菜单，验证凭证引导、目录同步、取消和重试；未明确开启的连接器保持关闭，配置凭证不写全局开关。
+ * [OUTPUT]: 按可访问名称操作真实菜单，验证凭证摘要、引导、目录同步、取消和重试；工具搜索覆盖名称与说明，切换凭证隔离迟到目录，配置凭证不写全局开关。
  * [POS]: 连接器的交互回归；通过真实菜单与弹窗验证默认、草稿和会话偏好的边界，以及菜单入口的选中数量。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,86 @@ const connector = (patch: Partial<ServerConnector> = {}): ServerConnector => ({
   authorization_mode: 'independent', authorization_method: 'http_header', capabilities: ['catalog', 'invoke'], credentials: [], ...patch,
 })
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
+
+test('catalog counts only usable credentials without aggregating different credential tool catalogs', async t => {
+  await fixture(t, connector({ tools: [{ name: 'not_a_shared_catalog' }], credentials: [
+    credential(), credential({ id: 'second' }),
+    credential({ id: 'no-gateway', mcp_gateway: undefined }),
+    credential({ id: 'revoked', authorization_status: 'revoked' }),
+    credential({ id: 'pending', authorization_status: 'authorization_required' }),
+  ] }))
+  const row = document.querySelector('[data-resource-row]')!
+  assert.match(row.textContent!, /settings.tools.catalog.availableCredentials count=2/)
+  assert.equal(row.querySelector('.connector-resource-tools'), null)
+  assert.doesNotMatch(row.textContent!, /settings.credentials.status.connected/)
+})
+
+test('catalog setup entry opens credentials without enabling the connector', async t => {
+  const f = await fixture(t)
+  await f.click(f.button('settings.tools.catalog.credentialsFor name=Documents'))
+  assert.ok(f.button('settings.credentials.add'))
+  assert.equal(document.querySelector('[role="dialog"]')?.textContent?.includes('settings.credentials.enableHint'), false)
+  assert.deepEqual(f.writes, [])
+})
+
+test('catalog distinguishes unknown tool count from an explicitly empty catalog', async t => {
+  const f = await fixture(t, connector({ authorization_mode: 'none', tools: undefined }))
+  assert.equal(document.querySelector('.connector-resource-tools'), null)
+  await act(async () => f.settings.setState(({ config }) => ({ config: { ...config, server: { connectors: [connector({ authorization_mode: 'none', tools: [] })] } } })))
+  assert.match(document.querySelector('.connector-resource-tools')!.textContent!, /settings.tools.toolCount count=0/)
+  await f.click(f.button('settings.tools.catalog.toolsFor name=Documents'))
+  assert.ok(document.querySelector('[role="dialog"]'))
+  assert.deepEqual(f.writes, [])
+})
+
+test('tool search matches original names and descriptions without requesting or enabling tools', async t => {
+  const f = await fixture(t, connector({ authorization_mode: 'centralized' }))
+  let loads = 0
+  f.settings.setState({ getConnectorTools: async () => { loads++; return [
+    { name: 'airport_weather', description: 'Read airport forecasts' },
+    { name: 'browser_control', description: 'Click, type and capture browser screenshots' },
+  ] } })
+  await f.click(f.button('Documents'))
+  const search = document.querySelector<HTMLInputElement>('[aria-label="settings.tools.catalog.search"]')!
+  const names = () => [...document.querySelectorAll('.connector-tools-list .tool-name')].map(node => node.textContent)
+  assert.deepEqual(names(), ['airport_weather', 'browser_control'])
+  await f.input(search, 'AIRPORT forecasts')
+  assert.deepEqual(names(), ['airport_weather'])
+  await f.input(search, 'screenshots')
+  assert.deepEqual(names(), ['browser_control'])
+  await f.click(document.querySelector<HTMLElement>('.connector-tools-list summary')!)
+  assert.ok(document.querySelector('.connector-tools-list details[open]'))
+  assert.match(document.querySelector('.connector-tools-list .tool-catalog-body')!.textContent!, /Click, type and capture browser screenshots/)
+  await f.input(search, 'missing')
+  assert.deepEqual(names(), [])
+  assert.match(document.querySelector('.connector-tools [role="status"]')!.textContent!, /settings.tools.catalog.noMatches/)
+  await f.click(f.button('settings.resources.clearSearch'))
+  assert.deepEqual(names(), ['airport_weather', 'browser_control'])
+  assert.equal(loads, 1)
+  assert.deepEqual(f.writes, [])
+})
+
+test('tool catalogs isolate credential changes and allow retrying a failed read', async t => {
+  const f = await fixture(t, connector({ credentials: [credential(), credential({ id: 'personal', name: 'Personal' })] }))
+  let finishWork!: (tools: { name: string }[]) => void
+  let personalLoads = 0
+  f.settings.setState({ getConnectorTools: async (_id: string, id: string) => {
+    if (id === 'credential') return new Promise(resolve => { finishWork = resolve })
+    if (++personalLoads === 1) throw new Error('catalog_failed')
+    return [{ name: 'personal_search' }]
+  } })
+  await f.click(f.button('Documents'))
+  const radios = [...document.querySelectorAll<HTMLElement>('[role="radio"]')]
+  await f.click(radios[0])
+  assert.ok(document.querySelector('.connector-tools [role="status"]'))
+  await f.click(radios[1])
+  assert.match(document.querySelector('.connector-tools [role="alert"]')!.textContent!, /catalog_failed/)
+  await f.click(f.button('settings.resources.reload'))
+  await act(async () => { finishWork([{ name: 'work_private_tool' }]); await tick() })
+  assert.deepEqual([...document.querySelectorAll('.connector-tools-list .tool-name')].map(node => node.textContent), ['personal_search'])
+  assert.equal(personalLoads, 2)
+  assert.deepEqual(f.writes, [])
+})
 
 async function fixture(t: TestContext, item = connector(), enabled?: boolean, scope?: 'draft' | 'session') {
   const dom = createMarkdownDom()
@@ -146,9 +226,9 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
   const toggle = () => scope ? document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="settings.liveResources.toggle name=Documents"]')!
     : container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="settings.liveResources.defaultToggle name=Documents"]')!
   const click = async (element: HTMLElement) => { await act(async () => { element.click(); await tick() }); await dom.settle() }
-  const input = async (id: string, value: string) => {
-    const element = document.getElementById(id) as HTMLInputElement
-    assert.ok(element, id)
+  const input = async (id: string | HTMLInputElement, value: string) => {
+    const element = typeof id === 'string' ? document.getElementById(id) as HTMLInputElement : id
+    assert.ok(element)
     await act(async () => {
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(element, value)
       element.dispatchEvent(new window.Event('input', { bubbles: true }))

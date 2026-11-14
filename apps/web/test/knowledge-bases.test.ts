@@ -75,6 +75,7 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     document: async () => ({ id: 'doc', title: '指南', content: '共享正文', source_type: 'text' }),
   }
   const loader = createSourceLoader({
+    './shared': { RefreshResources: () => null },
     '@monkeyai/protocol': protocol,
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -140,6 +141,7 @@ test('knowledge settings hide unsupported actions and stale cards, but retain re
   let mode = 'unsupported'
   const kb = { id: 'kb', name: 'Team references', description: '', ownership_type: 'system', document_count: 1, learned_count: 1, tags: [], index_job_summary: {} }
   const loader = createSourceLoader({
+    './shared': { RefreshResources: () => null },
     '@monkeyai/protocol': protocol, 'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@/entities/account/store': { useAuth },
@@ -164,8 +166,8 @@ test('knowledge settings hide unsupported actions and stale cards, but retain re
   function assertUnavailable() {
     assert.match(container.querySelector('[role="status"]')!.textContent!, /settings\.knowledgeBases\.unavailableTitle/)
     assert.equal(container.querySelector('[role="alert"]'), null)
-    assert.equal(container.querySelector('.knowledge-header-actions'), null)
-    assert.equal(container.querySelector('.knowledge-toolbar'), null)
+    assert.equal(container.querySelector('.resource-header-actions'), null)
+    assert.equal(container.querySelector('.resource-toolbar'), null)
     assert.equal(container.querySelector('input, button, [role="tab"], [data-knowledge-id]'), null)
     assert.doesNotMatch(container.textContent!, /knowledge_unavailable|connection_refused/)
   }
@@ -184,7 +186,7 @@ test('knowledge settings hide unsupported actions and stale cards, but retain re
     mode = 'success'; await React.act(async () => { retry.click() })
     assert.equal(container.querySelector('[role="alert"]'), null)
     assert.ok(container.querySelector('[data-knowledge-id="kb"]'))
-    assert.ok(container.querySelector('.knowledge-toolbar'))
+    assert.ok(container.querySelector('.resource-toolbar'))
   } finally { await React.act(async () => { root.unmount() }); container.remove() }
 })
 
@@ -218,6 +220,7 @@ test('built-in knowledge connector displays catalog tools without unsupported co
   let calls = 0
   const unsupported = async () => { calls++; throw new Error('unsupported connector API') }
   const loader = createSourceLoader({
+    './shared': { RefreshResources: () => null },
     '@monkeyai/protocol': protocol, 'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@/features/settings/store': { useSettings: (select: (state: object) => unknown) => select({ listCredentials: unsupported, testConnector: unsupported, refreshConnectors: unsupported, getConnectorTools: unsupported }) },

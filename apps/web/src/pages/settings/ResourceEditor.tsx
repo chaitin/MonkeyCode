@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
- * [OUTPUT]: 资源详情、操作及通用弹窗；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。
+ * [OUTPUT]: 资源详情、操作及通用弹窗；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。
  * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入，成功且仍挂载时通知调用方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,7 +68,7 @@ export function ResourceActions({
       {onShare && (
         <Button type="button" variant="ghost" size="sm" onClick={onShare} aria-label={t('settings.resources.sharing.title', { name })}>
           <HugeiconsIcon icon={Share08Icon} size={16} />
-          <span className="max-md:hidden">{t('settings.resources.sharing.action')}</span>
+          <span className="resource-share-label max-md:hidden">{t('settings.resources.sharing.action')}</span>
         </Button>
       )}
       {hasMenu && (

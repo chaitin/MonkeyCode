@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享输入、按钮、图标、错误文案和知识库分页大小。
  * [OUTPUT]: 提供搜索、刷新、骨架、空态、分页和可重试的读取错误提示。
- * [POS]: 库与文档共用的无状态视图；骨架复用卡片的标题、权限、描述与页脚布局；分页只在多页时显示按钮。
+ * [POS]: 库与文档共用的无状态视图；库骨架复用资源目录的标题、权限、描述与进度页脚布局；分页只在多页时显示按钮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useTranslation } from 'react-i18next'
@@ -31,17 +31,17 @@ export function KnowledgeLoading({ documents = false }: { documents?: boolean })
   return <div role="status" aria-label={t('settings.common.loading')} className={documents ? 'knowledge-skeleton-list' : 'knowledge-grid'}>
     {Array.from({ length: 4 }, (_, index) => documents
       ? <div key={index} className="knowledge-skeleton-row" aria-hidden="true"><i /><i /></div>
-      : <div key={index} className="knowledge-card knowledge-card-skeleton" aria-hidden="true">
-        <div className="knowledge-card-top">
-          <span className="knowledge-book" />
-          <div className="knowledge-card-title"><div className="knowledge-skeleton-title"><i /></div><div className="knowledge-card-subtitle"><div className="knowledge-access"><i /></div></div></div>
+      : <div key={index} className="resource-card knowledge-card knowledge-card-skeleton" aria-hidden="true">
+        <div className="resource-card-heading">
+          <span className="resource-item-media knowledge-book" />
+          <div className="resource-card-name"><div className="knowledge-skeleton-title"><i /></div><div className="knowledge-access"><i /></div></div>
         </div>
-        <div className="knowledge-description"><i /></div>
-        <div className="knowledge-card-progress">
-          <div className="knowledge-progress-label"><i /></div>
-          <div className="knowledge-progress-track" />
+        <div className="resource-card-content"><div className="resource-card-description"><i /></div></div>
+        <div className="resource-card-footer">
+          <div className="resource-card-meta"><i /></div>
+          <div className="resource-card-summary knowledge-card-progress"><i /></div>
+          <div className="resource-card-default knowledge-card-default"><i /></div>
         </div>
-        <div className="knowledge-card-footer"><i /><div className="knowledge-card-default"><i /><i /></div></div>
       </div>)}
   </div>
 }

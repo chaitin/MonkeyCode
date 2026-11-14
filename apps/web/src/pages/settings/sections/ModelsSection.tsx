@@ -1,23 +1,22 @@
 /**
- * [INPUT]: 依赖设置仓库的模型目录、账号身份、资源分组与模型表单。
- * [OUTPUT]: 导出 ModelsSection，展示模型目录并提供个人模型创建、编辑、共享与删除入口。
+ * [INPUT]: 依赖设置仓库的模型目录、账号身份、资源分组、模型专用条目与模型表单。
+ * [OUTPUT]: 通过共享页头展示说明与操作；导出 ModelsSection，按身份、能力、归属与倍率展示模型目录，并提供个人模型创建、编辑、共享与删除入口。
  * [POS]: 设置页的模型分区；新建成功后显示未筛选的个人目录，团队与收到的模型仅展示详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AiBrain01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { isChatModel } from '@monkeyai/protocol/models'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { useAuth } from '@/entities/account/store'
-import { resourceSharingSummary, groupResources, modelKindLabel, modelKindUsage, modelProtocolLabel, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
+import { groupResources, modelKindUsage, modelProtocolLabel, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
-import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
-import { SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ResourceCreateButton, ResourceList, ResourcePage } from '../ResourceList'
+import { RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ModelDialog } from './ModelDialog'
+import { ModelCatalogItem } from './ModelCatalogItem'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 
 export function ModelsSection() {
@@ -38,38 +37,29 @@ export function ModelsSection() {
   })), [config?.models.all, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
-  if (loading && !config) return <SectionLoading />
-  if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
+  const actions = <><RefreshResources /><ResourceCreateButton label={t('settings.models.addTitle')} disabled={!config?.models.status} onClick={() => setEditing({ id: null })} /></>
+  if (loading && !config) return <ResourcePage section="models" actions={actions}><SectionLoading /></ResourcePage>
+  if (!config) return <ResourcePage section="models" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   const { all, status } = config.models
   const groups = groupResources(all, userId)
   const viewing = all.find((model) => model.id === viewingId)
   const sharingModel = groups.mine.find((model) => model.id === sharingId && model.source === 'mine')
   return (
-    <ResourcePage>
+    <ResourcePage section="models" actions={actions}>
       {status?.error && (
         <p role="alert" className="text-xs text-destructive">
           {status.error}
         </p>
       )}
       {!status?.keyPrefix && all.length > 0 && <p className="text-xs text-destructive">{t('settings.models.keyMissingHint')}</p>}
-      <ResourceGroup library={library} searchLabel={t('settings.models.search')}
-        actions={<ResourceCreateButton label={t('settings.models.addTitle')} disabled={!status} onClick={() => setEditing({ id: null })} />}>
-        <ResourceList label={t('settings.sections.models')} empty={!library.total}>
+      <ResourceGroup library={library} searchLabel={t('settings.models.search')} searchPlaceholder={t('settings.models.listSearch')}>
+        <ResourceList label={t('settings.sections.models')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
           {library.visible.map(({ value: model }) => {
             // 已支持的个人媒体模型使用独立表单；未知类型仍只读，不能当对话模型选用。
             const chat = isChatModel(model)
             const supported = chat || model.kind === 'image' && model.protocol === 'image_generation' || model.kind === 'video' && model.protocol === 'video_generation'
             const editable = category === 'mine' && model.source === 'mine' && supported
-            const metadata = [
-              chat ? modelProtocolLabel(model.protocol) : modelKindLabel(model, t),
-              modelUpstreamLabel(model),
-              chat ? t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }) : '',
-              chat && model.supports_vision ? t('settings.models.visionTag') : '',
-              // 只有团队模型按积分计费；自己配置与他人分享的模型走所有者的密钥，不显示倍率
-              resourceCategory(model, userId) === 'team' && model.credit_multiplier !== 1 ? t('settings.models.creditMultiplier', { value: model.credit_multiplier }) : '',
-              resourceSharingSummary(model, t),
-            ].filter(Boolean).join(' · ')
-            return <ResourceRow key={model.id} icon={AiBrain01Icon} name={model.display_name} metadata={metadata} user={model.user ?? null}
+            return <ModelCatalogItem key={model.id} model={model} category={category}
               onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}
               actions={category === 'mine' && model.source === 'mine' && <ResourceActions name={model.display_name} onEdit={editable ? () => setEditing({ id: model.id }) : undefined} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
             />
@@ -109,7 +99,7 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
           [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString()],
         ]
       : [[t('settings.models.usage'), modelKindUsage(model.kind, t)]]),
-    ...(category === 'team' && model.credit_multiplier !== 1 ? [[t('settings.models.creditRate'), t('settings.models.creditMultiplier', { value: model.credit_multiplier })]] : []),
+    ...(category === 'team' && Number.isFinite(model.credit_multiplier) && model.credit_multiplier >= 0 ? [[t('settings.models.creditRate'), t('settings.models.creditMultiplier', { value: model.credit_multiplier })]] : []),
   ]
   return (
     <ResourceDetailsDialog title={model.display_name} description={t('settings.resources.categories.' + category)} onClose={onClose}>

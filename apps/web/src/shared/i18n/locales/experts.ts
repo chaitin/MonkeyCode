@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖；定义专家分区的中英文静态文案。
- * [OUTPUT]: 导出 expertSettingsZh、expertSettingsEn，包含创建、头像、导入与依赖选择。
+ * [OUTPUT]: 导出 expertSettingsZh、expertSettingsEn，包含用途说明、创建、头像、导入与依赖选择。
  * [POS]: 设置专家词表；由两份 settings 词表合并，避免主词表持续膨胀。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -65,7 +65,7 @@ export const expertSettingsZh = {
   detailIssues: { rule_missing: '部分关联规则已不可用或未获授权。', skill_disabled: '部分关联技能已停用或不可用。', missing_connector: '部分连接器已不可用或未获授权。', authorization_required: '“{{name}}”需要完成认证。', credential_selection_required: '请为“{{name}}”选择连接凭证。' },
   dependenciesUnavailable: '部分依赖资源未授权、未认证或已不可用，请检查关联资源。',
   missingSkills: '依赖的技能已被删除或不再对你可见：{{names}}。请编辑专家移除它们。', missingSkillsCount: '有 {{count}} 个依赖的技能已被删除或不再对你可见，请编辑专家移除它们。', missingSkill: '已不可用', unknownSkill: '未知技能',
-  hint: '组合角色设定、规则、技能和连接器，做成可复用的专用助手。',
+  hint: '把常用的角色要求、技能和工具配成专属助手，例如文案编辑或代码审查员。开始对话时选用，省去每次重复交代。',
   empty: '暂无可用专家',
   builtin: '内置',
   name: '唯一标识',
@@ -151,7 +151,7 @@ export const expertSettingsEn = {
   detailIssues: { rule_missing: 'Some linked rules are unavailable or require access.', skill_disabled: 'Some linked skills are disabled or unavailable.', missing_connector: 'Some connectors are unavailable or require access.', authorization_required: 'Authenticate “{{name}}” to connect.', credential_selection_required: 'Choose a credential for “{{name}}”.' },
   dependenciesUnavailable: 'Some dependencies are unavailable or need access or authentication. Check the linked resources.',
   missingSkills: 'Linked skills were deleted or are no longer shared with you: {{names}}. Edit the expert to remove them.', missingSkillsCount: '{{count}} linked skills were deleted or are no longer shared with you. Edit the expert to remove them.', missingSkill: 'Unavailable', unknownSkill: 'Unknown skill',
-  hint: 'Combine instructions, rules, skills and connectors into a reusable assistant.',
+  hint: 'Create a dedicated assistant, such as a copy editor or code reviewer, with the instructions, skills and tools it needs. Choose it when starting a conversation so you don’t have to repeat the setup.',
   empty: 'No experts available',
   builtin: 'Built-in',
   name: 'Unique ID',

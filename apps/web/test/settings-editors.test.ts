@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
  * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 头像能力、预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。
- * [POS]: 设置界面的集成交互回归；覆盖表单状态、菜单实时选中数量、打开期间的排序稳定性和资源操作的作用域。
+ * [POS]: 设置界面的集成交互回归；覆盖资源页头动作、目录加载与空态、筛选布局、表单状态、菜单实时选中数量、打开期间的排序稳定性和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test, type TestContext } from 'node:test'
@@ -713,7 +713,7 @@ test('my rules can be shared while received rules stay read-only', async (t) => 
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 async function mount(t: TestContext, Component: React.ComponentType<any>, state: Record<string, unknown> = {}, props: Record<string, unknown> = {}) {
-  settings = create(() => ({ config: config(), skillPackages: {}, loading: false, error: null, ...state }))
+  settings = create(() => ({ config: config(), skillPackages: {}, loading: false, error: null, getSkillTags: async () => ({ tags: [] }), ...state }))
   messages.length = 0
   navigations.length = 0
   const container = document.createElement('div')
@@ -739,6 +739,13 @@ async function click(element: HTMLElement) {
     element.click()
     await tick()
   })
+}
+async function defaultFilter(view: ParentNode, textKey = 'settings.resources') {
+  const selector = `[role="switch"][aria-label="${textKey}.onlyDefaults"]`
+  if (!document.querySelector(selector)) await click(button('settings.resources.filters', view))
+  const control = document.querySelector<HTMLElement>(selector)
+  assert.ok(control)
+  return control
 }
 async function type(id: string, value: string) {
   const input = document.getElementById(id) as HTMLInputElement
@@ -1064,7 +1071,7 @@ test('skill creation wizard opens manual editing and previews ZIP imports before
   })
   for (const category of ['team', 'mine', 'shared']) {
     await click(button('settings.skills.categories.' + category, container))
-    assert.equal([...container.querySelectorAll('button')].filter(node => node.textContent === 'settings.skills.create').length, 1)
+    assert.equal([...container.querySelectorAll('.resource-header-actions button')].filter(node => node.textContent === 'settings.skills.create').length, 1)
     assert.equal([...container.querySelectorAll('button')].some(node => node.textContent === 'settings.skills.import'), false)
   }
   await click(button('settings.skills.create', container))
@@ -2288,12 +2295,12 @@ test('model rows describe what is actually called instead of an opaque identifie
     assert.ok(found, 'missing row: ' + marker)
     return found
   }
-  assert.match(row('deepseek-v4-flash'), /Anthropic · deepseek-v4-flash · settings.models.contextSummary · settings.models.visionTag/)
+  assert.match(row('deepseek-v4-flash'), /deepseek-v4-flash.*settings.models.catalog.context.*settings.models.supportsImages/)
   // 自己配置的模型走自己的密钥，不按积分计费，列表不显示倍率
-  assert.match(row('kimi-k2'), /Anthropic · kimi-k2 · settings.models.contextSummary · settings.resources.sharing.shared/)
+  assert.match(row('kimi-k2'), /kimi-k2.*settings.models.catalog.context.*settings.resources.sharing.shared/)
   assert.doesNotMatch(row('kimi-k2'), /creditMultiplier/)
   // 目录只给了资源 ID 的老格式，没有型号可展示，也绝不把 UUID 当型号显示
-  assert.match(row('Legacy'), /Anthropic · settings.models.contextSummary/)
+  assert.match(row('Legacy'), /settings.models.catalog.context/)
   for (const row of rows) assert.doesNotMatch(row, /[0-9a-f]{8}-|aaaaaaaa|bbbbbbbb|cccccccc/, 'no resource identifier fragments in the list')
 })
 
@@ -2436,7 +2443,9 @@ test('personal media uses media editors while unknown kinds remain read-only', a
   assert.match(row('Future model').textContent!, /settings.models.kinds.unsupportedProtocol/, '不认识的对话协议标出协议')
   assert.match(row('Odd model').textContent!, /settings.models.kinds.other/, '原型链上的键名不会被当成已知类型')
   for (const name of ['Poster model', 'Clip model', 'Voice model', 'Future model', 'Odd model']) assert.doesNotMatch(row(name).textContent!, /settings.models.contextSummary/, '对话之外的模型不显示上下文窗口')
-  assert.match(row('Chat model').textContent!, /Anthropic · settings.models.contextSummary/)
+  assert.ok(row('Chat model').querySelector('.model-resource-context'))
+  assert.ok(row('Chat model').querySelector('.model-resource-vision'))
+  assert.doesNotMatch(row('Chat model').textContent!, /Anthropic/, '接入协议留在详情中，不混入能力摘要')
   await click(button('settings.resources.actions: Poster model', view))
   const items = [...document.querySelectorAll('[role="menuitem"]')].map(node => node.textContent)
   assert.ok(items.includes('settings.common.edit'), '个人生图模型可通过独立媒体表单编辑')
@@ -2521,10 +2530,28 @@ for (const [kind, Component] of [['models', ModelsSection], ['tools', ToolsSecti
     if (kind === 'tools') data.server.connectors = common.map((item, i) => ({ ...item, description: i === 0 ? undefined : 'Connect projects ' + i, runtimeName: item.id, authorization_mode: 'none', authorization_status: 'not_required', tools: [] }))
     const Wrapper = () => React.createElement('div', { 'data-settings-scroll': true }, React.createElement(Component))
     const view = await mount(t, Wrapper, { config: data })
+    assert.equal(view.querySelectorAll('.resource-header h2').length, 1)
+    assert.equal(view.querySelector('.resource-header h2')?.textContent, `settings.sections.${kind}`)
+    assert.ok(button('settings.resources.refresh', view.querySelector('.resource-header-actions')!))
+    assert.ok(view.querySelector('.resource-toolbar [role="tablist"]'))
+    assert.ok(view.querySelector(`.resource-toolbar input[aria-label="settings.${kind}.search"]`))
+    assert.doesNotMatch(view.textContent!, new RegExp(`settings\\.${kind}\\.hint`), 'usage text stays in the tooltip')
     const rows = () => [...view.querySelectorAll('[data-resource-row]')]
     const observer = () => [...observers].reverse().find(value => value.target?.hasAttribute('data-resource-list-bottom') && !value.disconnected)!
-    assert.equal(view.querySelectorAll('table').length, 1)
+    assert.equal(view.querySelectorAll('ul.resource-list').length, 1)
     assert.equal(rows().length, 30)
+    const initialRows = rows()
+    const initialSwitch = initialRows[0].querySelector('[role="switch"]')
+    const initialObserver = observer()
+    assert.equal(view.querySelector('[data-resource-layout]')!.getAttribute('data-resource-layout'), 'grid')
+    for (const layout of ['list', 'grid']) {
+      await click(button('settings.resources.' + layout, view))
+      assert.equal(view.querySelector('[data-resource-layout]')!.getAttribute('data-resource-layout'), layout)
+      assert.equal(button('settings.resources.' + layout, view).getAttribute('aria-pressed'), 'true')
+      assert.ok(rows().every((row, index) => row === initialRows[index]), 'layout switching preserves mounted rows and their order')
+      assert.equal(rows()[0].querySelector('[role="switch"]'), initialSwitch)
+      assert.equal(observer(), initialObserver, 'layout switching does not restart catalog pagination')
+    }
     assert.ok(button('Item 0', rows()[0]))
     assert.equal(button('settings.resources.categories.team', view).getAttribute('aria-selected'), 'true')
     assert.equal(observer().options?.root, view.querySelector('[data-settings-scroll]'))
@@ -2577,14 +2604,14 @@ test('rule default filtering includes required and explicitly enabled rules', as
   ]
   data.resourcePreferences.enabled = { 'rule/server/required': false, 'rule/server/on': true, 'rule/server/off': false }
   const view = await mount(t, RulesSection, { config: data, setResourceEnabled: () => assert.fail('Filtering must not save defaults') })
-  await click(view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!)
+  await click(await defaultFilter(view))
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 2)
   assert.equal(button('Required', view).closest('[data-resource-row]')!.querySelector('[role="switch"]'), null)
   assert.ok(button('On', view))
   assert.doesNotMatch(view.textContent!, /Team/, 'an optional team rule is excluded until explicitly enabled')
   await click(button('settings.resources.categories.mine', view))
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 0)
-  assert.equal(view.querySelector('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!.getAttribute('aria-checked'), 'true')
+  assert.equal((await defaultFilter(view)).getAttribute('aria-checked'), 'true')
 })
 
 test('tool default filtering uses explicit connector choices and local preferences', async t => {
@@ -2599,9 +2626,9 @@ test('tool default filtering uses explicit connector choices and local preferenc
   data.mcp = [{ name: 'Local on', transport: 'stdio', command: 'local' }, { name: 'Local off', transport: 'stdio', command: 'local', enabled: false }]
   const view = await mount(t, ToolsSection, { config: data, setResourceEnabled: () => assert.fail('Filtering must not save defaults') })
   await click(button('settings.resources.categories.mine', view))
-  assert.equal(view.querySelectorAll('table').length, 1)
+  assert.equal(view.querySelectorAll('ul.resource-list').length, 1)
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 5)
-  await click(view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!)
+  await click(await defaultFilter(view))
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 1)
   assert.ok(button('Local on', view))
   assert.doesNotMatch(view.textContent!, /Ready connection/, 'a usable credential does not put a connector into the defaults filter')
@@ -2618,7 +2645,7 @@ test('the team tag picker uses API labels and automatically appends on scroll wi
   let reads = 0
   const view = await mount(t, SkillsSection, { config: data, getSkillTags: async () => { reads++; return { version: 'v1', tags: [...tags, { id: 'personal-only', name: 'Personal tag' }] } } })
   assert.equal(reads, 0)
-  const trigger = button('settings.skills.filterTags', view)
+  const trigger = button('settings.resources.filters', view)
   await click(trigger)
   const popup = document.querySelector('[data-slot="popover-content"]')!
   const scroller = popup.querySelector<HTMLElement>('[data-tag-filter-scroll]')!
@@ -2640,7 +2667,7 @@ test('the team tag picker uses API labels and automatically appends on scroll wi
   assert.equal(reads, 1)
   await React.act(async () => { settings.setState({ config: { ...data, server: { ...data.server, skills: [...data.server.skills] } } }); await tick() })
   assert.equal(reads, 1, 'unrelated catalog snapshots must not restart tag loading')
-  const search = popup.querySelector<HTMLInputElement>('input')!
+  const search = popup.querySelector<HTMLInputElement>('input[aria-label="settings.skills.searchTags"]')!
   await React.act(async () => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'API tag 94')
     search.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
@@ -2666,7 +2693,7 @@ test('tag errors can be retried and a dismissed request cannot replace a newer t
     if (reads === 2) return new Promise(resolve => { finish = resolve })
     return { version: 'v3', tags: [{ id: 'tag', name: 'Current tag' }] }
   } })
-  const trigger = button('settings.skills.filterTags', view)
+  const trigger = button('settings.resources.filters', view)
   await click(trigger)
   const failure = document.querySelector('[role="alert"]')!
   assert.match(failure.textContent!, /settings.skills.tagsUnavailable/)
@@ -2707,8 +2734,8 @@ test('a 5000-skill library uses category tabs, appends on scroll, and ignores st
   assert.equal(view.querySelectorAll('[role="tab"]').length, 3)
   assert.equal(button('settings.skills.categories.team', view).getAttribute('aria-selected'), 'true')
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 30)
-  assert.ok(button('settings.skills.filterTags', view))
-  assert.equal(view.querySelector('input')!.getAttribute('placeholder'), 'settings.skills.searchWithTags')
+  assert.ok(button('settings.resources.filters', view))
+  assert.equal(view.querySelector('input[aria-label="settings.skills.search"]')!.getAttribute('placeholder'), 'settings.skills.searchWithTags')
   assert.equal(observer().options?.root, scroller)
   const first = observer()
   await React.act(async () => { first.intersect(); first.intersect(); await tick() })
@@ -2739,7 +2766,7 @@ test('a 5000-skill library uses category tabs, appends on scroll, and ignores st
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
   assert.ok(button('/My skill', view))
   assert.ok(button('settings.skills.create', view))
-  assert.equal(view.querySelector('input')!.getAttribute('placeholder'), 'settings.skills.search')
+  assert.equal(view.querySelector('input[aria-label="settings.skills.search"]')!.getAttribute('placeholder'), 'settings.skills.search')
   assert.doesNotMatch(view.textContent!, /settings.skills.filterTags|settings.skills.clearFilters|Code/)
   await click(button('settings.skills.categories.shared', view))
   assert.ok(button('/Shared skill', view))
@@ -2747,7 +2774,7 @@ test('a 5000-skill library uses category tabs, appends on scroll, and ignores st
   assert.doesNotMatch(view.textContent!, /settings.skills.filterTags|settings.skills.clearFilters|Code/)
   await click(button('settings.skills.categories.team', view))
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 30)
-  assert.ok(button('settings.skills.filterTags', view))
+  assert.ok(button('settings.resources.filters', view))
   await React.act(async () => { settings.setState({ config: { ...data, server: { ...data.server, skills: teamSkills.slice(0, 45) } } }); await tick() })
   const last = observer()
   await React.act(async () => { last.intersect(); await tick() })
@@ -2755,6 +2782,53 @@ test('a 5000-skill library uses category tabs, appends on scroll, and ignores st
   assert.equal(view.querySelector('[data-skill-list-bottom]'), null)
   await React.act(async () => { last.intersect(); await tick() })
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 45)
+})
+
+test('empty skill categories omit filters and table headings but keep creation available', async t => {
+  const view = await mount(t, SkillsSection, { config: { ...config(), resourceSyncStatus: { skills: { state: 'ok', error: null } } } })
+  for (const category of ['team', 'mine', 'shared']) {
+    await click(button('settings.skills.categories.' + category, view))
+    assert.match(view.querySelector('[role="status"]')!.textContent!, new RegExp('settings.skills.empty.' + category))
+    assert.equal(view.querySelector('table'), null)
+    assert.equal(view.querySelector('.resource-toolbar input'), null)
+    assert.equal(view.querySelector('.resource-filter-trigger'), null)
+    assert.ok(button('settings.resources.grid', view))
+    assert.equal(button('settings.skills.create', view).disabled, false)
+  }
+})
+
+test('skill catalog loading and failure do not pretend that the catalog contains zero skills', async t => {
+  const data = config()
+  const view = await mount(t, SkillsSection, { config: { ...data, resourceSyncStatus: { skills: { state: 'idle', error: null } } } })
+  for (const state of ['idle', 'syncing']) {
+    await React.act(async () => settings.setState({ config: { ...data, resourceSyncStatus: { skills: { state, error: null } } } }))
+    assert.match(view.querySelector('[role="status"]')!.textContent!, /settings.common.loading/)
+    assert.ok([...view.querySelectorAll('.resource-category-count')].every(node => !node.textContent!.trim()))
+    assert.equal(view.querySelector('table'), null)
+  }
+  await React.act(async () => settings.setState({ config: { ...data, resourceSyncStatus: { skills: { state: 'error', error: 'network' } } } }))
+  assert.match(view.querySelector('[role="status"]')!.textContent!, /settings.skills.catalogLoadFailed/)
+  assert.ok(button('settings.resources.reload', view))
+  assert.doesNotMatch(view.textContent!, /settings.skills.empty|settings.skills.noMatches|Previously loaded/)
+  await React.act(async () => settings.setState({ config: { ...data, resourceSyncStatus: { skills: { state: 'ok', error: null } } } }))
+  assert.match(view.textContent!, /settings.skills.empty.team/)
+  assert.ok([...view.querySelectorAll('.resource-category-count')].every(node => node.textContent === '0'))
+})
+
+test('cached skills survive refresh failures and filtered empty results can be cleared', async t => {
+  const data = config()
+  data.server.skills = [{ id: 'cached', resourceId: 'skill/server/cached', name: 'Cached', description: '', ownership_type: 'system', version: 'v1', tags: [] }]
+  const view = await mount(t, SkillsSection, { config: { ...data, resourceSyncStatus: { skills: { state: 'syncing', error: null } } } })
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
+  await React.act(async () => settings.setState({ config: { ...data, resourceSyncStatus: { skills: { state: 'error', error: 'network' } } } }))
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
+  assert.match(view.querySelector('[role="alert"]')!.textContent!, /settings.skills.catalogUnavailable/)
+  await click(await defaultFilter(view, 'settings.skills'))
+  assert.equal(view.querySelector('table'), null)
+  assert.match(view.querySelector('[role="status"]')!.textContent!, /settings.skills.noDefaults/)
+  assert.ok(view.querySelector('.resource-toolbar-controls'))
+  await click(button('settings.skills.clearFilters', view))
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
 })
 
 test('settings skill defaults are visible at the top of each category and can be turned off', async t => {
@@ -2773,7 +2847,7 @@ test('settings skill defaults are visible at the top of each category and can be
   } })
   let first = view.querySelector('[data-skill-row]')!
   assert.ok(button('/Skill 44', first), 'a default beyond the initial batch is shown first')
-  assert.match(view.querySelector('thead')!.textContent!, /settings.skills.defaultUse/)
+  assert.ok(view.querySelector('[role="switch"][aria-label^="settings.liveResources.defaultToggle"]'))
   assert.equal(first.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'true')
   assert.equal(view.querySelectorAll('[data-skill-row]')[1].querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'false')
   await click(first.querySelector<HTMLElement>('[role="switch"]')!)
@@ -2784,7 +2858,7 @@ test('settings skill defaults are visible at the top of each category and can be
   for (const category of ['mine', 'shared']) {
     await click(button('settings.skills.categories.' + category, view))
     const card = view.querySelector('[data-skill-row]')!
-    assert.match(view.querySelector('thead')!.textContent!, /settings.skills.defaultUse/)
+    assert.ok(view.querySelector('[role="switch"][aria-label^="settings.liveResources.defaultToggle"]'))
     assert.equal(card.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'true')
   }
 })
@@ -2806,24 +2880,24 @@ test('the only-default filter persists across categories and updates when defaul
     settings.setState({ config: { ...config, resourcePreferences: { ...config.resourcePreferences, enabled: { ...config.resourcePreferences.enabled, [id]: enabled } } } })
   } })
   const rows = () => [...view.querySelectorAll('[data-skill-row]')]
-  const filter = () => view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.skills.onlyDefaults"]')!
+  const filter = () => defaultFilter(view, 'settings.skills')
   assert.equal(rows().length, 2)
-  await click(filter())
+  await click(await filter())
   assert.equal(rows().length, 1)
   assert.ok(button('/Team default', rows()[0]))
   assert.deepEqual(saved, [], 'filtering must not change preferences or prepare any skill')
   await click(button('settings.skills.categories.mine', view))
-  assert.equal(filter().getAttribute('aria-checked'), 'true')
+  assert.equal((await filter()).getAttribute('aria-checked'), 'true')
   assert.equal(rows().length, 1)
   await click(rows()[0].querySelector<HTMLElement>('[role="switch"]')!)
   assert.equal(rows().length, 0)
   assert.match(view.textContent!, /settings.skills.noDefaults/)
   assert.deepEqual(saved, [['skill/server/mine', false]])
   await click(button('settings.skills.categories.shared', view))
-  assert.equal(filter().getAttribute('aria-checked'), 'true')
+  assert.equal((await filter()).getAttribute('aria-checked'), 'true')
   assert.equal(rows().length, 0)
   await click(button('settings.skills.clearFilters', view))
-  assert.equal(filter().getAttribute('aria-checked'), 'false')
+  assert.equal((await filter()).getAttribute('aria-checked'), 'false')
   assert.equal(rows().length, 1)
   assert.ok(button('/Shared skill', rows()[0]))
   assert.equal(settings.getState().config.resourcePreferences.enabled['rule/keep'], true)
@@ -2861,7 +2935,6 @@ test('skill rows hide package lifecycle and expose only actionable current failu
   }
   assert.deepEqual(retried, ['5'])
   const toggle = view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.liveResources.defaultToggle: Skill 0"]')!
-  assert.equal(toggle.title, 'settings.liveResources.defaultToggle: Skill 0')
   assert.equal(toggle.getAttribute('aria-checked'), 'true')
   await click(toggle)
   assert.deepEqual(saved, [['skill/server/0', false]], 'the switch saves the new-conversation default')
@@ -3000,7 +3073,7 @@ test('team experts show localized text and avatars, search every language, and f
   await click(button('settings.resources.clearFilters', view))
   await click(button('Code', view))
   assert.deepEqual(rows(), ['审查专家'], 'a row tag filters to that tag')
-  await click(button('settings.resources.filterTags (1)', view))
+  await click(button('settings.resources.filters', view))
   await React.act(async () => { await tick() })
   assert.deepEqual(tagLoads, ['experts'], 'the tag catalog loads when the filter opens')
   const popup = document.querySelector('[data-slot="popover-content"]')!
@@ -3040,7 +3113,7 @@ test('connector icons fall back to the connector icon when the image cannot be r
   const row = view.querySelector('[data-resource-row]')!
   assert.match(row.textContent!, /文档/)
   assert.match(row.textContent!, /Docs tag/)
-  const media = row.querySelector('[data-slot="item-media"]')!
+  const media = row.querySelector('.connector-resource-icon')!
   assert.equal(media.querySelector('img'), null, 'a failed image keeps the placeholder icon')
   assert.equal(media.childElementCount, 1, 'the placeholder stays visible')
 })
@@ -3106,6 +3179,7 @@ test('local MCP editor tests the current values before saving and shows tools or
   ]
   await mount(t, ToolsSection, { config: config(), testMcp: async (server: unknown) => { calls.push(server); return results[calls.length - 1] }, saveMcp: async (value: unknown) => { writes.push(value) } })
   await click(button('settings.resources.categories.mine'))
+  await click(button('settings.tools.addTitle'))
   await click(button('settings.tools.addLocal'))
   const dialog = document.querySelector('[role="dialog"]')!
   assert.equal(button('settings.tools.test', dialog).disabled, true, 'nothing to test until the form is valid')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议中的资源归属、模型网关与国际化类型。
- * [OUTPUT]: 导出资源分类、排序、所有者和共享摘要函数，以及模型接口类型与模型类型的展示文案。
+ * [OUTPUT]: 导出资源分类、排序、所有者和共享摘要函数，以及模型接口类型、模型类型及图片/视频用途的展示文案。
  * [POS]: 设置资源的展示规则；归属分类复用协议实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,7 +44,7 @@ export function modelKindLabel(model: { kind?: ModelKind; protocol: CatalogModel
 }
 
 export function modelKindUsage(kind: ModelKind | undefined, t: TFunction): string {
-  return t(kind === 'image' ? 'settings.models.usages.image' : 'settings.models.usages.other')
+  return t(kind === 'image' ? 'settings.models.usages.image' : kind === 'video' ? 'settings.models.usages.video' : 'settings.models.usages.other')
 }
 
 /**

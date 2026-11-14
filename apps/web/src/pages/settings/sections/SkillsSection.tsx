@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖设置仓库、skill-library 检索、默认排序快照、创建向导、导入与替换弹窗及宿主文件选择。
- * [OUTPUT]: 导出 SkillsSection，提供技能检索、预览、个人技能编辑与导入、新会话默认启用开关。来源下划线跟着选项滑动。
+ * [INPUT]: 依赖设置仓库、skill-library 检索、共享资源卡片与筛选工具栏、默认排序快照、创建向导及宿主文件选择。
+ * [OUTPUT]: 导出 SkillsSection；共享目录按名称、命令、描述和标签展示，卡片描述最多两行，列表一行；管理菜单与默认开关分区，完整内容在详情查看。
  * [POS]: 设置页的技能分区；向导分流 ZIP、文件夹导入与手动创建，有成功项时显示未筛选的个人目录。
- *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。
+ *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。无缓存时区分同步、失败与空分类。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -15,11 +15,6 @@ import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@monkeyai/ui/components/input-group'
-import { ItemMedia } from '@monkeyai/ui/components/item'
-import { Separator } from '@monkeyai/ui/components/separator'
-import { Switch } from '@monkeyai/ui/components/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@monkeyai/ui/components/table'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { useAuth } from '@/entities/account/store'
@@ -31,11 +26,12 @@ import { useResourceDefaultOrder } from '@/features/settings/useResourceDefaultO
 import { host } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
-import { ResourceCreateButton, ResourceOwner } from '../ResourceList'
+import { ResourceCreateButton, ResourceEmpty, ResourceList, ResourceRow, ResourcePage } from '../ResourceList'
 import { ResourceCreateWizard } from '../ResourceCreateWizard'
-import { TagBadges, TagFilter } from '../TagFilter'
+import { TagBadges } from '../TagFilter'
+import { ResourceToolbar } from '../ResourceToolbar'
 import { SkillName, skillLabel } from '@/shared/ui/SkillName'
-import { SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { SkillImportDialog } from './SkillImportDialog'
 import { ReplaceSkillDialog } from './SkillReplaceDialog'
@@ -52,7 +48,6 @@ export function SkillsSection() {
   const syncNow = useSettings(s => s.syncNow)
   const getSkillTags = useSettings(s => s.getSkillTags)
   const [refreshing, setRefreshing] = useState(false)
-  const defaultFilterId = useId()
   const [query, setQuery] = useState(emptySkillQuery)
   const [limit, setLimit] = useState(SKILL_BATCH_SIZE)
   const listRef = useRef<HTMLDivElement>(null)
@@ -65,6 +60,9 @@ export function SkillsSection() {
   const teamTags = useMemo(() => new Set(entries.filter(entry => entry.category === 'team').flatMap(entry => entry.tags.map(tag => tag.id))), [entries])
   const tagCounts = useMemo(() => new Map(result.tags.map(tag => [tag.id, tag.count])), [result.tags])
   const filtered = Boolean(query.text || query.tags.length || query.defaultOnly)
+  const catalogStatus = config?.resourceSyncStatus?.skills
+  const catalogPending = !entries.length && !catalogStatus?.error && (catalogStatus?.state === 'idle' || catalogStatus?.state === 'syncing')
+  const catalogFailed = !entries.length && Boolean(catalogStatus?.error)
   const visible = result.entries.slice(0, limit)
   const shown = visible.length, total = result.entries.length, hasMore = shown < total
   const canObserve = typeof IntersectionObserver === 'function'
@@ -121,95 +119,65 @@ export function SkillsSection() {
       if (active.current) setPicking(false)
     }
   }
-  if (loading && !config) return <SectionLoading />
-  if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
+  const actions = <><RefreshResources /><ResourceCreateButton label={t('settings.skills.create')} disabled={!config || picking} onClick={() => setCreating(true)} /></>
+  const retryCatalog = <Button size="sm" variant="outline" disabled={refreshing} onClick={() => { setRefreshing(true); void syncNow().catch(error => toast.error(errorMessage(error))).finally(() => setRefreshing(false)) }}>{t('settings.resources.reload')}</Button>
+  if (loading && !config) return <ResourcePage section="skills" actions={actions}><SectionLoading /></ResourcePage>
+  if (!config) return <ResourcePage section="skills" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   const viewing = entries.find(entry => entry.server?.id === viewingId)
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {config.resourceSyncStatus?.skills?.error && <div role="alert" className="flex items-center gap-3 text-sm">
+    <ResourcePage section="skills" actions={actions}>
+      {catalogStatus?.error && entries.length > 0 && <div role="alert" className="flex items-center gap-3 text-sm">
         <p className="min-w-0 flex-1 text-muted-foreground">{t('settings.skills.catalogUnavailable')}</p>
-        <Button size="sm" variant="outline" disabled={refreshing} onClick={() => { setRefreshing(true); void syncNow().catch(error => toast.error(errorMessage(error))).finally(() => setRefreshing(false)) }}>{t('settings.resources.reload')}</Button>
+        {retryCatalog}
       </div>}
-      <Tabs value={query.source} className="gap-3" onValueChange={value => {
+      <Tabs value={query.source} className="gap-6" onValueChange={value => {
         if (RESOURCE_CATEGORIES.includes(value as SkillQuery['source'])) filter({ ...emptySkillQuery(value as SkillQuery['source']), defaultOnly: query.defaultOnly })
       }}>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-2">
-          <TabsList variant="line" aria-label={t('settings.skills.categoriesLabel')} className="gap-3 px-0 [--tabs-line:var(--primary-text)]">
-            {RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.skills.categories.' + category)} className="gap-2 px-3 after:bg-primary-text data-active:text-primary-text dark:data-active:text-primary-text">
+        <ResourceToolbar textKey="settings.skills" searchLabel={t('settings.skills.search')}
+          placeholder={t(query.source === 'team' ? 'settings.skills.searchWithTags' : 'settings.skills.search')}
+          value={query.text} onChange={text => filter({ ...query, text })}
+          showSearch={counts[query.source] > 0 || filtered} filtered={filtered} onClear={() => filter(emptySkillQuery(query.source))}
+          defaults={{ checked: query.defaultOnly, onChange: defaultOnly => filter({ ...query, defaultOnly }) }}
+          tags={query.source === 'team' ? { textKey: 'settings.skills', loadTags: getSkillTags, available: teamTags, counts: tagCounts, untagged: result.untagged, selected: query.tags, onChange: tags => filter({ ...query, tags }) } : undefined}>
+          <TabsList aria-label={t('settings.skills.categoriesLabel')}>
+            {RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.skills.categories.' + category)} className="gap-2">
               {t('settings.skills.categories.' + category)}
-              <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{counts[category]}</span>
+              <span aria-hidden="true" className="resource-category-count">{catalogPending || catalogFailed ? '\u00a0' : counts[category]}</span>
             </TabsTrigger>)}
           </TabsList>
-          <ResourceCreateButton label={t('settings.skills.create')} disabled={picking} onClick={() => setCreating(true)} />
-        </div>
+        </ResourceToolbar>
         {RESOURCE_CATEGORIES.map(category => <TabsContent key={category} value={category}>
           {category === query.source && <div className="flex min-w-0 flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <InputGroup data-search-field className="min-w-52 flex-1">
-                <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={16} /></InputGroupAddon>
-                <InputGroupInput aria-label={t('settings.skills.search')} placeholder={t(query.source === 'team' ? 'settings.skills.searchWithTags' : 'settings.skills.search')} value={query.text} onChange={event => filter({ ...query, text: event.target.value })} />
-              </InputGroup>
-              {query.source === 'team' && <TagFilter textKey="settings.skills" loadTags={getSkillTags} available={teamTags} counts={tagCounts} untagged={result.untagged}
-                selected={query.tags} onChange={tags => filter({ ...query, tags })} />}
-              {filtered && <Button size="sm" variant="ghost" onClick={() => filter(emptySkillQuery(query.source))}>{t('settings.skills.clearFilters')}</Button>}
-              <Separator orientation="vertical" className="hidden h-5 data-vertical:self-center sm:block" />
-              <Field orientation="horizontal" className="w-auto gap-3">
-                <FieldLabel htmlFor={defaultFilterId} className="cursor-pointer whitespace-nowrap font-normal">{t('settings.skills.onlyDefaults')}</FieldLabel>
-                <Switch id={defaultFilterId} aria-label={t('settings.skills.onlyDefaults')} checked={query.defaultOnly} onCheckedChange={value => filter({ ...query, defaultOnly: value })} />
-              </Field>
-            </div>
             <div ref={listRef}>
-              <Table className="table-fixed" aria-label={t('settings.sections.skills')}>
-                <TableHeader className="bg-muted/50">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead scope="col" className="px-3 text-xs text-muted-foreground">{t('settings.sections.skills')}</TableHead>
-                    <TableHead scope="col" className="w-20 px-2 text-xs text-muted-foreground lg:w-32 lg:px-3">{t('settings.resources.owner')}</TableHead>
-                    <TableHead scope="col" className="w-36 px-3 text-right text-xs whitespace-normal text-muted-foreground md:w-48">{t('settings.skills.defaultUse')}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visible.map(entry => {
-                    const skill = entry.server
-                    const state = packages[entry.id]
-                    const defaultUse = config.resourcePreferences.enabled[entry.id] === true
-                    const failed = skill && defaultUse && state?.packageVersion === skill.version && state.status === 'failed'
-                    return <TableRow key={entry.id} data-skill-row>
-                      <TableCell className="px-3 py-3 whitespace-normal">
-                        <div className="flex min-w-0 items-start gap-3">
-                          <ItemMedia variant="icon" className="size-9 rounded-lg bg-muted/60 text-muted-foreground"><HugeiconsIcon icon={BookOpen01Icon} className="size-4" /></ItemMedia>
-                          <div className="min-w-0 flex-1 space-y-1">
-                            {skill
-                              ? <Button variant="link" className="h-auto max-w-full min-w-0 justify-start p-0 text-left text-foreground" title={skillLabel(entry.command, entry.name)} onClick={() => setViewingId(skill.id)}><span className="min-w-0 max-w-full truncate"><SkillName command={entry.command} name={entry.name} primary="name" /></span></Button>
-                              : <span className="block truncate font-medium" title={skillLabel(entry.command, entry.name)}><SkillName command={entry.command} name={entry.name} primary="name" /></span>}
-                            {entry.description && <p className="line-clamp-2 text-xs leading-5 break-words text-muted-foreground">{entry.description}</p>}
-                            {entry.category === 'team' && entry.tags.length > 0 && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 pt-1">
-                              <TagBadges tags={entry.tags} onSelect={id => filter({ ...query, tags: [id] })} />
-                            </div>}
-                            {skill && resourceSharingSummary(skill, t) && <p className="text-xs text-muted-foreground">{resourceSharingSummary(skill, t)}</p>}
-                            {!skill && <Badge variant="outline" className="rounded-full font-normal">{t('settings.liveResources.local')}</Badge>}
-                            {failed && <div className="flex flex-wrap items-center gap-2">
-                              <span role="status" className="text-xs text-destructive">{t('settings.skills.unavailable')}</span>
-                              <Button size="xs" variant="outline" onClick={() => void retrySkill(skill.id).catch(() => toast.error(t('settings.skills.unavailable')))}>{t('settings.skills.retry')}</Button>
-                            </div>}
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell className="px-2 py-3 lg:px-3">
-                        {skill ? <ResourceOwner user={skill.user} /> : <span className="text-muted-foreground">—</span>}
-                      </TableCell>
-                      <TableCell className="px-3 py-3 text-right">
-                        <div className="flex items-center justify-end gap-3">
-                          {skill && entry.category === 'mine' && <ResourceActions name={skill.name} onEdit={() => setEditing({ id: skill.id })} onShare={() => setSharing(skill)} onDelete={() => setDeleting(skill)}>
-                            <DropdownMenuItem onClick={() => setReplacing(skill)}>{t('settings.skills.replacePackage')}</DropdownMenuItem>
-                          </ResourceActions>}
-                          <ResourceToggle id={entry.id} name={entry.name} defaultEnabled={false} size="default" />
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  })}
-                  {!total && <TableRow className="hover:bg-transparent"><TableCell colSpan={3} className="py-12 text-center text-sm whitespace-normal text-muted-foreground">{t(query.defaultOnly && !query.text && !query.tags.length ? 'settings.skills.noDefaults' : 'settings.skills.noMatches')}</TableCell></TableRow>}
-                </TableBody>
-              </Table>
+              {catalogPending ? <div className="resource-empty"><SectionLoading /></div>
+                : catalogFailed ? <ResourceEmpty title={t('settings.skills.catalogLoadFailed')} actions={retryCatalog} />
+                : <ResourceList label={t('settings.sections.skills')} empty={!total}
+                emptyIcon={<HugeiconsIcon icon={filtered ? Search01Icon : BookOpen01Icon} />}
+                emptyText={t(!filtered ? 'settings.skills.empty.' + query.source : query.defaultOnly && !query.text && !query.tags.length ? 'settings.skills.noDefaults' : 'settings.skills.noMatches')}>
+                {visible.map(entry => {
+                  const skill = entry.server
+                  const state = packages[entry.id]
+                  const defaultUse = config.resourcePreferences.enabled[entry.id] === true
+                  const failed = skill && defaultUse && state?.packageVersion === skill.version && state.status === 'failed'
+                  return <ResourceRow key={entry.id} data-skill-row icon={BookOpen01Icon}
+                    name={skillLabel(entry.command, entry.name)} nameContent={<SkillName command={entry.command} name={entry.name} primary="name" />}
+                    description={entry.description} user={skill ? skill.user ?? null : undefined} metadata={skill ? resourceSharingSummary(skill, t) : undefined}
+                    onOpen={skill ? () => setViewingId(skill.id) : undefined}
+                    badges={<>
+                      {entry.category === 'team' && <TagBadges tags={entry.tags} onSelect={id => filter({ ...query, tags: [id] })} />}
+                      {!skill && <Badge variant="outline">{t('settings.liveResources.local')}</Badge>}
+                    </>}
+                    status={failed && <div className="flex flex-wrap items-center gap-2">
+                      <span role="status" className="text-xs text-destructive">{t('settings.skills.unavailable')}</span>
+                      <Button size="xs" variant="outline" onClick={() => void retrySkill(skill.id).catch(() => toast.error(t('settings.skills.unavailable')))}>{t('settings.skills.retry')}</Button>
+                    </div>}
+                    actions={skill && entry.category === 'mine' && <ResourceActions name={skill.name} onEdit={() => setEditing({ id: skill.id })} onShare={() => setSharing(skill)} onDelete={() => setDeleting(skill)}>
+                        <DropdownMenuItem onClick={() => setReplacing(skill)}>{t('settings.skills.replacePackage')}</DropdownMenuItem>
+                      </ResourceActions>}
+                    toggle={<ResourceToggle id={entry.id} name={entry.name} defaultEnabled={false} />}
+                  />
+                })}
+              </ResourceList>}
               {hasMore && canObserve && <div ref={bottomRef} data-skill-list-bottom aria-hidden="true" className="h-px" />}
             </div>
             {hasMore && !canObserve && <Button size="sm" variant="ghost" className="self-center" onClick={() => setLimit(current => Math.min(total, current + SKILL_BATCH_SIZE))}>{t('settings.skills.showMore')}</Button>}
@@ -237,7 +205,7 @@ export function SkillsSection() {
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'skill', id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
       {deleting && <ResourceDeleteDialog key={deleting.id} kind="skill" item={deleting} onClose={() => setDeleting(null)} />}
       {replacing && <ReplaceSkillDialog key={replacing.id} skill={replacing} onClose={() => setReplacing(null)} />}
-    </div>
+    </ResourcePage>
   )
 }
 

@@ -1,35 +1,34 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器目录、资源偏好（连接器按 connectorServerKey 记）和本地 MCP 配置。
- * [OUTPUT]: 导出 ToolsSection，组合连接器列表，实际命令和地址可复制；服务端连接器未明确选择时默认关闭，启用前引导补齐独立授权凭证。
+ * [OUTPUT]: 通过共享页头展示说明与操作；导出 ToolsSection，组合连接器卡片与列表，创建菜单合并个人与本机入口；访问配置与新对话默认值分开；实际命令和地址可复制；服务端连接器未明确选择时默认关闭，启用前引导补齐独立授权凭证。
  * [POS]: 设置页的连接器分区；内置知识库不进入连接器列表，由会话知识库入口独立选择；个人或本地连接器新建成功后显示未筛选的个人目录，凭证与工具交给 ConnectorAccess。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials } from '@/features/settings/connector-context'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { McpServerIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowDown01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { connectorServerKey, KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
-import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
-import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
 import { useAuth } from '@/entities/account/store'
 import { useSettings, type McpServer, type ServerConnector } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
-import { resourceSharingSummary, resourceCategory } from '@/features/settings/resources'
+import { resourceCategory } from '@/features/settings/resources'
 import { resourceSearchText } from '@/features/settings/localized'
 import { useResourceLibrary, type ResourceLibraryEntry } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { TagBadges } from '../TagFilter'
-import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
+import { ResourceList, ResourcePage } from '../ResourceList'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
-import { RestartBanner, SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { RefreshResources, RestartBanner, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ConnectorDialog } from './ConnectorDialogs'
 import { ConnectorToolsDialog } from './ConnectorAccess'
 import { useLocalMcpTest, useServerConnectorTest } from './ConnectionTest'
 import { LocalToolDialog } from './LocalToolDialog'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
-
-type ToolEntry = { kind: 'server'; connector: ServerConnector } | { kind: 'local'; server: McpServer }
+import { ConnectorCatalogItem, type ConnectorCatalogEntry } from './ConnectorCatalogItem'
 
 export function ToolsSection() {
   const { t } = useTranslation()
@@ -45,7 +44,7 @@ export function ToolsSection() {
   const sharing = config?.server.connectors.find(c => c.id === sharingId && c.ownership_type === 'user' && c.user?.id === userId)
   useEffect(() => { if (sharingId && config && !sharing) setSharingId(null) }, [sharingId, config, sharing])
   useEffect(() => { if (tools && config && !config.server.connectors.some(c => c.id === tools.connector.id)) setTools(null) }, [tools, config])
-  const entries = useMemo<ResourceLibraryEntry<ToolEntry>[]>(() => [
+  const entries = useMemo<ResourceLibraryEntry<ConnectorCatalogEntry>[]>(() => [
     ...(config?.server.connectors ?? []).filter(connector => connector.id !== KNOWLEDGE_BASE_CONNECTOR_ID).map(connector => ({
       id: 'server/' + connector.id, name: connector.name, category: resourceCategory(connector, userId),
       search: [resourceSearchText(connector), connector.user?.name, ...(connector.tools ?? []).map(tool => tool.name)].filter(Boolean).join(' '),
@@ -59,42 +58,43 @@ export function ToolsSection() {
   const library = useResourceLibrary(entries)
   const category = library.category
   const getTags = useSettings(s => s.getConnectorTags)
-  if (loading && !config) return <SectionLoading />
-  if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
-  return <ResourcePage>
+  const actions = <>
+    <RefreshResources />
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button size="sm" disabled={!config} />}><HugeiconsIcon icon={PlusSignIcon} size={14} />{t('settings.tools.addTitle')}<HugeiconsIcon icon={ArrowDown01Icon} size={14} /></DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => setEditing({ id: null })}>{t('settings.tools.addTitle')}</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setLocalEditing({ server: null })}>{t('settings.tools.addLocal')}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </>
+  if (loading && !config) return <ResourcePage section="tools" actions={actions}><SectionLoading /></ResourcePage>
+  if (!config) return <ResourcePage section="tools" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
+  return <ResourcePage section="tools" actions={actions}>
     <RestartBanner />
-    <ResourceGroup library={library} searchLabel={t('settings.tools.search')} defaults loadTags={getTags}
-      actions={<>
-        <Button size="sm" variant="outline" onClick={() => setLocalEditing({ server: null })}>{t('settings.tools.addLocal')}</Button>
-        <ResourceCreateButton label={t('settings.tools.addTitle')} onClick={() => setEditing({ id: null })} />
-      </>}>
-      <ResourceList label={t('settings.sections.tools')} defaults empty={!library.total}>
+    <ResourceGroup library={library} searchLabel={t('settings.tools.search')} searchPlaceholder={t('settings.tools.listSearch')} defaults loadTags={getTags}>
+      <ResourceList label={t('settings.sections.tools')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
         {library.visible.map(({ id, value }) => {
           if (value.kind === 'local') {
             const server = value.server
-            return <ResourceRow key={id} icon={McpServerIcon} name={server.name}
-              badges={<Badge variant="outline">{t('settings.tools.local')}</Badge>}
-              description={<span className="select-text">{server.transport === 'stdio' ? server.command : server.url}</span>}
-              metadata={t(server.transport === 'stdio' ? 'settings.tools.stdio' : 'settings.tools.http')}
+            return <ConnectorCatalogItem key={id} entry={value}
               onOpen={() => setLocalEditing({ server })}
+              toggle={<ResourceToggle id={'mcp/' + server.name} name={server.name} defaultEnabled={server.enabled !== false} />}
               actions={<>
                 <ResourceActions name={server.name} onEdit={() => setLocalEditing({ server })} onDelete={() => setLocalDeleting(server)}>
                   <DropdownMenuItem onClick={() => void testLocal(server)}>{t('settings.tools.test')}</DropdownMenuItem>
                 </ResourceActions>
-                <ResourceToggle id={'mcp/' + server.name} name={server.name} defaultEnabled={server.enabled !== false} size="default" />
               </>}
             />
           }
           const connector = value.connector
-          return <ResourceRow key={id} icon={McpServerIcon} image={{ kind: 'connector', id: connector.id, path: connector.icon_path }} name={connector.name} description={connector.description} user={connector.user ?? null} onOpen={() => setTools({ connector })}
-            badges={<>
-              <Badge variant="secondary">{connector.authorization_mode === 'independent' ? t('settings.credentials.count', { count: connector.credentials?.filter(c => c.authorization_status !== 'revoked').length ?? 0 }) : t('settings.tools.authStatus.' + connector.authorization_status, { defaultValue: connector.authorization_status ?? '' })}</Badge>
-              {category === 'team' && <TagBadges tags={connector.tags ?? []} onSelect={id => library.changeTags([id])} />}
-            </>}
-            metadata={[
-              connector.authorization_mode === 'independent' ? '' : t('settings.tools.toolCount', { count: connector.tools?.length ?? 0 }),
-              resourceSharingSummary(connector, t),
-            ].filter(Boolean).join(' · ')}
+          return <ConnectorCatalogItem key={id} entry={value} onOpen={() => setTools({ connector })}
+            tags={category === 'team' && Boolean(connector.tags?.length) && <TagBadges tags={connector.tags ?? []} onSelect={id => library.changeTags([id])} />}
+            toggle={<ResourceToggle id={'mcp/' + connectorServerKey(connector.id)} name={connector.name} defaultEnabled={false} beforeEnable={() => {
+              if (connector.authorization_mode !== 'independent' || availableCredentials(connector).length) return true
+              setTools({ connector, enable: true })
+              return false
+            }} />}
             actions={<>
               <ResourceActions name={connector.name}
                 onEdit={category === 'mine' ? () => setEditing({ id: connector.id }) : undefined}
@@ -103,11 +103,6 @@ export function ToolsSection() {
                 <DropdownMenuItem onClick={() => setTools({ connector })}>{t(connector.authorization_mode === 'independent' ? 'settings.credentials.manage' : 'settings.tools.availableTools')}</DropdownMenuItem>
                 {connector.authorization_mode === 'none' && <DropdownMenuItem onClick={() => void testServer(connector)}>{t('settings.tools.test')}</DropdownMenuItem>}
               </ResourceActions>
-              <ResourceToggle id={'mcp/' + connectorServerKey(connector.id)} name={connector.name} defaultEnabled={false} size="default" beforeEnable={() => {
-                if (connector.authorization_mode !== 'independent' || availableCredentials(connector).length) return true
-                setTools({ connector, enable: true })
-                return false
-              }} />
             </>}
           />
         })}

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工具名称、原始参数和目录条目的 DOM 结构与共享主题。
- * [OUTPUT]: 工具名称的单行省略、详情横向滚动和目录摘要样式，目录箭头紧跟文字且悬浮或键盘聚焦显示。
+ * [OUTPUT]: 工具名称的单行省略、详情横向滚动和目录摘要样式；用途预览模式显示摘要与展开箭头，默认目录箭头按需显示。
  * [POS]: 工具身份的共享样式；会话步骤可覆盖文字色以区分摘要与正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -74,6 +74,13 @@
   outline-offset: 2px;
   border-radius: 4px;
 }
+.tool-catalog-item[data-preview] > summary { height: auto; min-height: 56px; padding: 12px 0; }
+.tool-catalog-item[data-preview] > summary > svg { opacity: 0.65; }
+.tool-catalog-summary { display: flex; flex: 1; flex-direction: column; gap: 5px; min-width: 0; }
+.tool-catalog-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-xs); line-height: 1.6; color: var(--muted-foreground); }
+.tool-catalog-item[data-preview][open] .tool-catalog-description { display: none; }
+.tool-catalog-item[data-preview][open] .tool-name { display: block; white-space: normal; overflow-wrap: anywhere; user-select: text; }
+.tool-catalog-item[data-preview][open] .tool-name-prefix { max-width: none; color: inherit; }
 .tool-catalog-body {
   display: flex;
   flex-direction: column;
@@ -88,10 +95,13 @@
   min-width: 0;
 }
 .tool-catalog-body .tool-full-name { flex: 1; }
-.tool-catalog-body > p {
+.tool-catalog-body > p, .tool-catalog-preview-body > p {
   margin: 0;
   color: var(--muted-foreground);
   font-size: var(--text-xs);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+.tool-catalog-body > .tool-catalog-preview-body { align-items: flex-start; }
+.tool-catalog-preview-body > p { flex: 1; white-space: pre-wrap; }
+.tool-catalog-preview-body > .tool-copy { margin-left: auto; }
