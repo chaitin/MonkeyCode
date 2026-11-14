@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖消息时间、会话活动、界面语言、翻译资源、页面注入的反馈回调和 duration 的时长格式化。
+ * [INPUT]: 依赖消息时间、工具投影、共用最终答复分界、外层过程展开状态、会话活动、界面语言、反馈回调和时长格式化。
  * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行只展示状态和整轮用时，等待模型时变黄，省略文本可悬停查看。 准备阶段不沿用旧回复用时，进入模型调用时重新计算等待时间。
- * [POS]: 会话消息页脚与唯一运行活动行；助手回复的时间与用时单列一行，下一行并排显示复制和反馈入口；用户页脚保持原布局。
+ * [POS]: 会话消息页脚与唯一运行活动行；完成回复按外层过程展开状态复制，收起只取最终答复，展开包含过程正文；分段或无最终答复时保留已有正文，用户消息始终复制完整原文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useReducer, useState } from 'react'
@@ -10,8 +10,9 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, Comment01Icon, Copy01Icon, Edit02Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
-import type { ViewMessage } from './store'
+import type { ViewMessage, ViewToolCall } from './store'
 import { userMessageBody } from './transcript'
+import { completedReplyStart, groupAssistantParts } from './message-blocks'
 import { formatDuration } from './duration'
 import type { ReplyActivity } from './reply-activity'
 import './message-metadata.css'
@@ -102,10 +103,10 @@ export function MessageActivity({ message, activity, attention, stage }: {
   )
 }
 
-/** 一轮回复只提供一个复制入口，复制正文原文，保留 Markdown 和代码。用户消息另有“编辑后重新发送”，把原文和附件放回输入框。 */
+/** 一轮回复只提供一个复制入口；按外层过程状态取正文，保留 Markdown 和代码，用户消息仍复制完整原文。 */
 const clock = (date: Date, language: string) => date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
-export function MessageFooter({ message, continued = false, onReuse, onFeedback }: { message: ViewMessage; continued?: boolean; onReuse?: (message: ViewMessage) => void; onFeedback?: () => void }) {
+export function MessageFooter({ message, toolCalls = {}, historyOpen = false, continued = false, onReuse, onFeedback }: { message: ViewMessage; toolCalls?: Record<string, ViewToolCall>; historyOpen?: boolean; continued?: boolean; onReuse?: (message: ViewMessage) => void; onFeedback?: () => void }) {
   const { t, i18n } = useTranslation()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [copying, setCopying] = useState(false)
@@ -119,7 +120,13 @@ export function MessageFooter({ message, continued = false, onReuse, onFeedback 
   const date = messageDate(reply ? message.endedAt ?? message.at : message.at)
   const duration = replyDuration(message)
   const steer = message.origin?.type === 'steer' ? message.origin : undefined
-  const text = message.parts.flatMap(part => part.type === 'text' ? [userMessageBody(part.text).trim()] : []).filter(Boolean).join('\n\n')
+  let copyParts = message.parts
+  if (reply && message.endedAt !== undefined && !continued && !historyOpen) {
+    const blocks = groupAssistantParts(message.parts, toolCalls)
+    const finalIndex = completedReplyStart(blocks, true)
+    if (finalIndex > 0) copyParts = message.parts.slice(blocks[finalIndex].index)
+  }
+  const text = copyParts.flatMap(part => part.type === 'text' ? [userMessageBody(part.text).trim()] : []).filter(Boolean).join('\n\n')
   const label = t(`session.${state === 'copied' ? 'copied' : state === 'failed' ? 'copyFailed' : 'copy'}`)
   const fullTime = date?.toLocaleString(i18n.language, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 

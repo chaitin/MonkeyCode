@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 消息分片与工具名称、批次摘要。
- * [OUTPUT]: 导出执行过程、附件块和 groupAssistantParts，合并相邻步骤并保留正文与附件顺序。
- * [POS]: AssistantMessage 的分组投影；跳过计划工具，压缩与错误记录独立成块。
+ * [OUTPUT]: 导出执行过程、附件块、groupAssistantParts 与 completedReplyStart，统一分组和最终答复分界。
+ * [POS]: AssistantMessage 与消息复制共用的正文投影；跳过计划工具，压缩与错误记录独立成块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { CompactionPart, ErrorPart, MessagePart } from '@monkeyai/protocol'
@@ -30,6 +30,14 @@ export type AssistantBlock =
 
 // 计划工具由右栏呈现，不在聊天正文重复显示。
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
+
+/** 返回最终答复所在的块下标；尚未完成或停止在执行过程中时返回 0，保留全部正文。 */
+export function completedReplyStart(blocks: readonly AssistantBlock[], completed: boolean): number {
+  if (!completed) return 0
+  const finalIndex = blocks.map(block => block.type).lastIndexOf('text')
+  if (finalIndex <= 0 || blocks.slice(finalIndex + 1).some(block => block.type === 'process')) return 0
+  return blocks.slice(0, finalIndex).some(block => block.type === 'text' || block.type === 'process') ? finalIndex : 0
+}
 
 /** 只合并相邻的过程步骤，正文仍留在原来的时间位置。源下标让流式追加时的展开状态保持稳定。 */
 export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<string, { name?: string; summary?: string }>): AssistantBlock[] {

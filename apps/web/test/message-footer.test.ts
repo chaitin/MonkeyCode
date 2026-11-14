@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证分段与结束页脚的语义、中文计时与用时连续显示、活动行始终只展示状态和用时，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。 准备阶段不继承旧用时，模型等待从准备结束后计时。
- * [POS]: 助手消息用时回归；用 Node 的假时钟推进秒数。
+ * [OUTPUT]: 验证完成回复在过程收起时只复制最终正文，保留 Markdown、分段回复与中断时已有正文；另覆盖页脚时间、活动计时及等待判定。
+ * [POS]: 消息页脚回归；通过 DOM 点击验证复制范围，用 Node 的假时钟验证活动计时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -24,7 +24,7 @@ function load() {
     '@monkeyai/ui/components/spinner': { Spinner: () => React.createElement('span', { 'data-spinner': '' }) },
     './message-metadata.css': {},
   })
-  return loader.load(loader.source('features/sessions/MessageMetadata.tsx')) as { MessageFooter: React.ComponentType<{ message: ViewMessage; continued?: boolean }>; MessageActivity: React.ComponentType<any> }
+  return loader.load(loader.source('features/sessions/MessageMetadata.tsx')) as { MessageFooter: typeof import('../src/features/sessions/MessageMetadata.tsx').MessageFooter; MessageActivity: React.ComponentType<any> }
 }
 
 async function mount(t: { after(fn: () => Promise<void> | void): void }) {
@@ -38,6 +38,59 @@ async function mount(t: { after(fn: () => Promise<void> | void): void }) {
 }
 
 const durationText = (container: HTMLElement) => container.querySelector('.message-duration')?.textContent ?? null
+
+test('copying a completed reply excludes folded progress and preserves the final Markdown and file link', async t => {
+  const { MessageFooter } = load()
+  const { container, render } = await mount(t)
+  const copied: string[] = []
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text) } } })
+  const answer = '## 结果\n\n```ts\nconst ok = true\n```\n\n[下载图片](./result.jpg)'
+  const reply: ViewMessage = { id: 'a', role: 'assistant', at: 3_000, endedAt: 3_000, parts: [
+    { type: 'text', text: '我先检查生成结果。' },
+    { type: 'thought', text: '内部思考。' },
+    { type: 'tool_call', toolCallId: 'read' },
+    { type: 'text', text: '图片已经找到，正在准备下载链接。' },
+    { type: 'tool_call', toolCallId: 'link' },
+    { type: 'text', text: answer },
+    { type: 'file', name: 'result.jpg', uri: '/w/result.jpg' },
+    { type: 'compaction', kind: 'auto', tokensSaved: 100 },
+    { type: 'error', reason: '附件暂时无法读取' },
+  ] }
+  const before = structuredClone(reply)
+  const toolCalls = {
+    read: { id: 'read', name: 'Read', title: '读取图片', status: 'completed' as const, output: '内部工具输出' },
+    link: { id: 'link', name: 'Bash', title: '准备下载链接', status: 'completed' as const },
+  }
+  await render(React.createElement(MessageFooter, { message: reply, toolCalls }))
+  await React.act(async () => { container.querySelector<HTMLButtonElement>('.message-copy')!.click() })
+  assert.deepEqual(copied, [answer])
+  assert.equal(container.querySelector('.message-copy')!.getAttribute('data-state'), 'copied')
+  assert.deepEqual(reply, before, '复制不修改历史或附件')
+})
+
+for (const scenario of ['unfinished', 'continued', 'interrupted', 'user', 'hidden-plan'] as const) {
+  test(`copy preserves the correct reply scope: ${scenario}`, async t => {
+    const { MessageFooter } = load()
+    const { container, render } = await mount(t)
+    const copied: string[] = []
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text) } } })
+    const reply: ViewMessage = { id: 'a', role: scenario === 'user' ? 'user' : 'assistant', at: 3_000, endedAt: scenario === 'unfinished' ? undefined : 3_000, parts: [
+      { type: 'text', text: '前一段文字。' },
+      { type: 'tool_call', toolCallId: 'read' },
+      { type: 'text', text: '最后一段文字。' },
+    ] }
+    if (scenario === 'interrupted') reply.parts.push({ type: 'tool_call', toolCallId: 'pending' }, { type: 'error', reason: '已停止' })
+    if (scenario === 'hidden-plan') reply.parts.push({ type: 'tool_call', toolCallId: 'plan' }, { type: 'text', text: '\n  ' })
+    const toolCalls = {
+      read: { id: 'read', name: 'Read', title: '读取', status: 'completed' as const },
+      pending: { id: 'pending', name: 'Bash', title: '执行', status: 'failed' as const },
+      plan: { id: 'plan', name: 'TodoWrite', title: '计划', status: 'completed' as const },
+    }
+    await render(React.createElement(MessageFooter, { message: reply, toolCalls, continued: scenario === 'continued' }))
+    await React.act(async () => { container.querySelector<HTMLButtonElement>('.message-copy')!.click() })
+    assert.deepEqual(copied, [scenario === 'hidden-plan' ? '最后一段文字。' : '前一段文字。\n\n最后一段文字。'])
+  })
+}
 
 test('the finished footer shows the duration only for assistant messages that carry both timestamps', async (t) => {
   const { MessageFooter } = load()
