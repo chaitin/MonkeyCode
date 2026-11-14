@@ -17,17 +17,16 @@ import { useUI } from '../store/ui';
 import { Markdown } from './markdown/Render';
 import { useUserRole, userDisplayName } from '../store/role';
 import { AttachmentView } from './AttachmentView';
-import { withAlpha } from '../ui/palettes';
+import { mix, withAlpha } from '../ui/palettes';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { ChatMessage, DeviceFileRef } from '../types';
 
 /**
- * 铺了自定义对话背景时，气泡底色的不透明度。
+ * 用户气泡底色的固定透明度。
  *
- * 只降底色、不降整块：文字与附件必须保持实心，否则正文跟着背景图一起
- * 变淡，长的用户消息会读不清。参照执行过程卡片与引用块的口径——
- * 半透明的是「面」，不是「内容」。
+ * 无论是否设置自定义对话背景、是否开启 Markdown，都固定使用
+ * 主题主色的 70% 不透明版本；只降底色、不降整块，文字固定白色。
  */
 export const USER_BUBBLE_BACKDROP_ALPHA = 0.7;
 
@@ -92,7 +91,7 @@ function UserMessageContent({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const role = useUserRole();
-  const { userMarkdown, chatBackground } = useUI();
+  const { userMarkdown } = useUI();
   const text = message.parts
     .filter(part => part.type === 'text')
     .map(part => (part.type === 'text' ? part.text : ''))
@@ -116,21 +115,18 @@ function UserMessageContent({
   const showIdentity = Boolean(name || avatarUri);
 
   /*
-    有自定义背景时把气泡底色换成同色 70% 透明，让底图透出来。
-    用计算好的对象而不是 JSX 里的字面量，避免内联样式告警；
-    底色跟着主题走，所以两套调色板都从 theme 现取，不写死色值。
+    气泡底色固定为主题主色的 70% 不透明版本，不再跟随自定义背景或
+    Markdown 设置切换；只降底色，正文和附件保持实心。
+    主色本身偏亮时直接铺 70% 会发白，先混入 45% 黑再降透明度。
   */
-  const backdrop = useMemo(
-    () =>
-      chatBackground
-        ? {
-            backgroundColor: withAlpha(
-              userMarkdown ? theme.color.bgSubtle : theme.color.bgPressed,
-              USER_BUBBLE_BACKDROP_ALPHA,
-            ),
-          }
-        : null,
-    [chatBackground, theme.color.bgPressed, theme.color.bgSubtle, userMarkdown],
+  const bubbleBackdrop = useMemo(
+    () => ({
+      backgroundColor: withAlpha(
+        mix(theme.color.primary, '#000000', 0.45),
+        USER_BUBBLE_BACKDROP_ALPHA,
+      ),
+    }),
+    [theme.color.primary],
   );
 
   return (
@@ -152,8 +148,7 @@ function UserMessageContent({
         <View
           style={[
             styles.bubble,
-            userMarkdown && styles.markdownBubble,
-            backdrop,
+            bubbleBackdrop,
           ]}
           testID="user-message-bubble"
         >
@@ -173,7 +168,8 @@ function UserMessageContent({
                 fileRef: part.fileRef,
               }}
               resolveLink={resolveLink}
-              // 气泡底色是主色，附件行要用反白配色
+              // 气泡底色是主题主色，附件行必须用反白配色
+              onPrimary
             />
           ))}
         </View>
@@ -201,7 +197,6 @@ function UserMessageContent({
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    markdownBubble: { backgroundColor: theme.color.bgSubtle },
     /*
       左右留白由列表的 contentContainerStyle 统一给（ChatScreen 的 listContent），
       这里再加一层会让用户气泡比助手正文多缩进一倍。
@@ -243,14 +238,14 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.textFaint,
     },
     /*
-      主题色气泡：与底部「新建任务」用同一个 primary，
-      读起来就是「我说的」与「应用的主行动」同源。
+      气泡底色固定为主题主色的 70% 不透明版本（bubbleBackdrop），
+      不再依赖是否设置对话背景或 Markdown 模式。
 
       右下角收窄到 5：气泡贴右边缘，收一个角才不会和屏幕边界糊成一片。
     */
     bubble: {
       alignSelf: 'flex-end',
-      backgroundColor: theme.color.bgPressed,
+      backgroundColor: theme.color.primary,
       borderTopLeftRadius: 16,
       borderTopRightRadius: 16,
       borderBottomRightRadius: 5,
@@ -274,8 +269,7 @@ const makeStyles = (theme: Theme) =>
     },
     text: {
       ...theme.typography.messageBody,
-      // 主色底上的字必须走 primaryForeground：深色主题下主色是近白，写死白字会看不见
-      color: theme.color.text,
+      color: theme.color.onDark,
     },
   });
 

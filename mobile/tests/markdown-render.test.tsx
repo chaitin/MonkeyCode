@@ -317,7 +317,7 @@ describe('用户消息', () => {
     expect(style.justifyContent).toBe('flex-end');
   });
 
-  it('没有自定义背景时气泡是原来的实心底色', () => {
+  it('没有自定义背景时气泡底色也固定为主题主色的 70% 透明', () => {
     const rendered = render(<UserMessage message={message} />);
     const bubble = rendered.root.find(
       node =>
@@ -325,8 +325,11 @@ describe('用户消息', () => {
         typeof node.type === 'string',
     );
     const style = StyleSheet.flatten(bubble.props.style);
-    // 实心底：不是 rgba，也不整块降透明度
-    expect(String(style.backgroundColor)).not.toMatch(/^rgba/);
+    const alpha = /^rgba\([^)]*?([\d.]+)\)$/.exec(
+      String(style.backgroundColor),
+    );
+    expect(alpha).not.toBeNull();
+    expect(Number(alpha![1])).toBeCloseTo(USER_BUBBLE_BACKDROP_ALPHA, 2);
     expect(style.opacity).toBeUndefined();
   });
 
