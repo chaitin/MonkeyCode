@@ -153,7 +153,7 @@ function UserMessageContent({
           testID="user-message-bubble"
         >
           {text && userMarkdown ? (
-            <Markdown text={text} />
+            <Markdown text={text} textColor={theme.color.onDark} />
           ) : text ? (
             <Text style={styles.text} selectable>
               {text}

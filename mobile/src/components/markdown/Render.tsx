@@ -86,9 +86,11 @@ export const CodeBlock = memo(function CodeBlockContent({
 function ListBlock({
   block,
   serverUrl,
+  textColor,
 }: {
   block: Extract<BlockToken, { type: 'list' }>;
   serverUrl?: string;
+  textColor?: string;
 }) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -112,12 +114,22 @@ function ListBlock({
               ) : null}
             </View>
           ) : (
-            <Text style={styles.listMarker}>
+            <Text
+              style={[
+                styles.listMarker,
+                textColor ? { color: textColor } : null,
+              ]}
+            >
               {block.ordered ? `${block.start + index}.` : '•'}
             </Text>
           )}
           <View style={styles.listBody}>
-            <Blocks blocks={item.blocks} serverUrl={serverUrl} compact />
+            <Blocks
+              blocks={item.blocks}
+              serverUrl={serverUrl}
+              textColor={textColor}
+              compact
+            />
           </View>
         </View>
       ))}
@@ -134,10 +146,12 @@ function headingStyle(level: number, theme: Theme): TextStyle {
 function Blocks({
   blocks,
   serverUrl,
+  textColor,
   compact = false,
 }: {
   blocks: BlockToken[];
   serverUrl?: string;
+  textColor?: string;
   compact?: boolean;
 }) {
   const theme = useTheme();
@@ -158,7 +172,7 @@ function Blocks({
                   tokens={block.spans}
                   textStyle={{
                     ...headingStyle(block.level, theme),
-                    color: theme.color.text,
+                    color: textColor ?? theme.color.text,
                   }}
                   serverUrl={serverUrl}
                 />
@@ -167,16 +181,33 @@ function Blocks({
           case 'code':
             return <CodeBlock key={key} code={block.code} lang={block.lang} />;
           case 'list':
-            return <ListBlock key={key} block={block} serverUrl={serverUrl} />;
+            return (
+              <ListBlock
+                key={key}
+                block={block}
+                serverUrl={serverUrl}
+                textColor={textColor}
+              />
+            );
           case 'quote':
             return (
               <View key={key} style={styles.quote}>
-                <Blocks blocks={block.blocks} serverUrl={serverUrl} compact />
+                <Blocks
+                  blocks={block.blocks}
+                  serverUrl={serverUrl}
+                  textColor={textColor}
+                  compact
+                />
               </View>
             );
           case 'table':
             return (
-              <MarkdownTable key={key} block={block} serverUrl={serverUrl} />
+              <MarkdownTable
+                key={key}
+                block={block}
+                serverUrl={serverUrl}
+                textColor={textColor}
+              />
             );
           case 'spacer':
             return <View key={key} style={styles.spacer} />;
@@ -185,7 +216,9 @@ function Blocks({
               <ParagraphContent
                 key={key}
                 tokens={block.spans}
-                textStyle={styles.body}
+                textStyle={
+                  textColor ? { ...styles.body, color: textColor } : styles.body
+                }
                 serverUrl={serverUrl}
               />
             );
@@ -198,15 +231,20 @@ export interface MarkdownProps {
   text: string;
   blocks?: BlockToken[];
   serverUrl?: string;
+  /** 覆盖正文颜色；用户气泡的主色底需要固定白字。 */
+  textColor?: string;
 }
 export const Markdown = memo(function MarkdownContent({
   text,
   blocks,
   serverUrl,
+  textColor,
 }: MarkdownProps) {
   const resolved = useMemo(() => blocks ?? parseMarkdown(text), [blocks, text]);
   if (!resolved.length) return null;
-  return <Blocks blocks={resolved} serverUrl={serverUrl} />;
+  return (
+    <Blocks blocks={resolved} serverUrl={serverUrl} textColor={textColor} />
+  );
 });
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
