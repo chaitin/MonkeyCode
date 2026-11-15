@@ -1,5 +1,5 @@
 # [INPUT]: PR/main/tag 源码、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
-# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙需手动勾选）、双端未签名 .app、四平台加 Win7 桌面安装包及 SHA256 清单。
+# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙需手动勾选）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单。
 # [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 默认跳过。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: build
@@ -565,7 +565,9 @@ jobs:
           node scripts/artifact-webdav.mjs --os ohos --arch arm64
 
   # 桌面端：步骤与 desktop.yml 的 build job 同源，但只保留构建，不搬类型检查、单测、Electron 冒烟与 Win7 验收工具包。
-  # 五个目标各自一台 runner，linux-x64 跑在 ubuntu-ci-runner 容器里（Node 与 Go 都由镜像提供）。
+  # 六个目标各自一台 runner，两个 linux 目标都跑在 ubuntu-ci-runner 容器里（Node 与 Go 都由镜像提供）；
+  # linux-arm64 与 linux-x64 共用同一批 x64 runner：Go 关掉 CGO 交叉、Rust 走 zig 链接、Electron arm64 运行时由 electron-builder 下载，
+  # 全程不执行 arm64 程序，所以不需要 arm64 主机或 qemu。产物里的每个二进制仍按目标架构逐个读回核对。
   desktop:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     timeout-minutes: 90
@@ -599,8 +601,14 @@ jobs:
             platform: linux
             artifact: linux-x64
             arch: x64
+          # 交叉编译：同一批 x64 runner 出 arm64 包，不单独维护 arm64 机器。
+          - os: [self-hosted, linux, x64]
+            target: --linux --arm64
+            platform: linux
+            artifact: linux-arm64
+            arch: arm64
     runs-on: ${{ matrix.os }}
-    # Windows 的默认 shell 是 pwsh，而签名判定与打包分支都是 bash 语法；四个目标统一用 bash。
+    # Windows 的默认 shell 是 pwsh，而签名判定与打包分支都是 bash 语法；所有目标统一用 bash。
     defaults:
       run:
         shell: bash
@@ -707,6 +715,11 @@ jobs:
           rustup toolchain install "$channel" --profile minimal --no-self-update
           if [[ "${{ matrix.artifact }}" == "mac-x64" ]]; then
             rustup target add x86_64-apple-darwin --toolchain "$channel"
+          fi
+          # Linux arm64 在 x64 主机上交叉：office 预览服务的 aarch64 目标走 cargo zigbuild，
+          # rustup 的 target 按工具链分别安装，装在 stable 上的对固定版本不可见。
+          if [[ "${{ matrix.artifact }}" == "linux-arm64" ]]; then
+            rustup target add aarch64-unknown-linux-gnu --toolchain "$channel"
           fi
           rustup run "$channel" cargo --version
 

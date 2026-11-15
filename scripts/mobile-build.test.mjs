@@ -255,9 +255,12 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.match(iosSigning.run, /github\.ref_type.*!= "tag"/)
   for (const value of Object.values(iosSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
 
-  // desktop job 搬的是 desktop.yml 的构建段落：现代四目标 + Win7，不带类型检查、单测、冒烟与验收工具包。
+  // desktop job 搬的是 desktop.yml 的构建段落：现代五目标（含 Linux arm64 交叉）+ Win7，不带类型检查、单测、冒烟与验收工具包。
   const desktop = workflow.jobs.desktop
-  assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['mac-arm64', 'mac-x64', 'win-x64', 'win7-x64', 'linux-x64'])
+  assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['mac-arm64', 'mac-x64', 'win-x64', 'win7-x64', 'linux-x64', 'linux-arm64'])
+  // Linux arm64 与 linux-x64 共用 x64 runner，靠交叉编译出包：不额外申请 arm64 主机。
+  const linuxArm64 = desktop.strategy.matrix.include.find(entry => entry.artifact === 'linux-arm64')
+  assert.deepEqual(linuxArm64, { os: ['self-hosted', 'linux', 'x64'], target: '--linux --arm64', platform: 'linux', artifact: 'linux-arm64', arch: 'arm64' })
   const win7 = desktop.strategy.matrix.include.find(entry => entry.artifact === 'win7-x64')
   assert.deepEqual(win7, { os: ['self-hosted', 'windows', 'x64'], target: '--win7', platform: 'win', artifact: 'win7-x64', flavor: 'win7', arch: 'x64' })
   const desktopBuild = desktop.steps.find(step => step.name === '构建安装包')
@@ -292,6 +295,9 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   const rustStep = desktop.steps.find(step => step.name === '安装固定的 Rust 工具链')
   assert.match(rustStep.run, /sparse\+https:\/\/rsproxy\.cn\/index\//)
   assert.match(rustStep.run, /grep -q 'replace-with'/)
+  // Linux arm64 交叉要在这个固定工具链上装 aarch64 目标：装在 stable 上的对固定版本不可见。
+  assert.match(rustStep.run, /linux-arm64.*aarch64-unknown-linux-gnu/s)
+  assert.match(rustStep.run, /rustup target add aarch64-unknown-linux-gnu --toolchain "\$channel"/)
   // cargo 的 crate 缓存不能落在镜像里的 /usr/local/cargo：那是 root 建的，ci 用户写不进去，
   // cargo zigbuild 会 Permission denied。指到 workspace 上一级的持久盘。
   assert.match(desktop.env.CARGO_HOME, /\.cargo-home/)
