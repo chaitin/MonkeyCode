@@ -35,6 +35,6 @@
 - `video-playback.css`：定义画布、对话和文件共用的播放控制条。
 - `zoom-viewer.css`：定义查看器尺寸、工具栏、拖动视口与内容裁切。
 
-`composer.css` 弱化显示加号旁的资源数量；`composer-layout.css` 按数量扩宽入口，保留图标左缘与控件高度，窄栏不隐藏数量。
+`composer.css` 在加号右上角显示灰色数量角标，零项省略；命名主题复用控件底色，避免角标与卡片同色。`composer-layout.css` 按角标宽度预留空间，保留图标左缘与控件高度，窄栏不隐藏角标。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
