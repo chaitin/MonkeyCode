@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布节点、工程轨道和音轨投影。
+ * [OUTPUT]: 提供节点到工程素材的转换、轨道约束和拖放目标计算。
+ * [POS]: 媒体工程素材规则；复用源文件路径，不复制素材字节。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { videoAudioProjectTracks, type VideoAudioTrack } from '@monkeyai/protocol'
 import type { CanvasNode, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack, MediaProjectTrackKind } from '@monkeyai/protocol'
 

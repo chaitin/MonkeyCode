@@ -53,6 +53,54 @@ test('native previews receive a proxy URL for a file link issued by the executio
   await f.files.preview(f.agent, { sessionId: ref.sessionId, path: ref.path, fileRef: ref })
 })
 
+test('resource URLs use the authenticated host proxy and release only their own leases', async t => {
+  const f = fixture(t), released: string[] = []
+  f.native.media = async value => {
+    assert.ok(value.url.startsWith(f.endpoint.httpBase + 'files/'))
+    return 'http://127.0.0.1:4000/files/private/image'
+  }
+  f.native.releaseMedia = async url => { released.push(url) }
+  const url = await f.files.resourceUrl(f.agent, { sessionId: ref.sessionId, path: ref.path })
+  assert.match(url, /^http:\/\/127\.0\.0\.1:/)
+  assert.ok(!url.includes(f.endpoint.token))
+  f.files.releaseResource('https://elsewhere.test/image.png')
+  f.files.releaseResource(url)
+  f.files.releaseResource(url)
+  assert.deepEqual(released, [url])
+  assert.deepEqual(f.calls, ['_monkeyai/workspace/link'])
+})
+
+for (const reason of ['disconnect', 'abort'] as const) test(`late resource creation releases its host lease after ${reason}`, async t => {
+  const f = fixture(t), released: string[] = [], controller = new AbortController()
+  let finish!: (url: string) => void
+  f.native.media = () => new Promise(resolve => { finish = resolve })
+  f.native.releaseMedia = async url => { released.push(url) }
+  const pending = f.files.resourceUrl(f.agent, { sessionId: ref.sessionId, path: ref.path }, controller.signal)
+  await new Promise(resolve => setImmediate(resolve))
+  if (reason === 'disconnect') f.files.detach()
+  else controller.abort()
+  const rejection = assert.rejects(pending, reason === 'disconnect' ? /device_target_changed/ : /abort/i)
+  finish('http://127.0.0.1/files/late/image')
+  await rejection
+  assert.deepEqual(released, ['http://127.0.0.1/files/late/image'])
+})
+
+test('binary reads release the authenticated proxy after successful reads and HTTP failures', async t => {
+  const f = fixture(t), released: string[] = []
+  f.native.media = async () => 'http://127.0.0.1/files/private/image'
+  f.native.releaseMedia = async url => { released.push(url) }
+  let status = 200
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, 'http://127.0.0.1/files/private/image')
+    return new Response('image bytes', { status })
+  })
+  assert.equal(await (await f.files.readBlob(f.agent, { sessionId: ref.sessionId, path: ref.path })).text(), 'image bytes')
+  status = 403
+  await assert.rejects(f.files.readBlob(f.agent, { sessionId: ref.sessionId, path: ref.path }), /HTTP 403/)
+  assert.equal(released.length, 2)
+  assert.ok(f.calls.every(method => method === '_monkeyai/workspace/link'))
+})
+
 test('canonical proxy links work when the endpoint has no legacy file origin', async t => {
   const f = fixture(t)
   f.files.attach(f.agent, { ...f.endpoint, filesOrigin: undefined }, support)

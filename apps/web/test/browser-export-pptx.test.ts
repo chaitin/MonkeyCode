@@ -114,6 +114,29 @@ for (const mode of ['image', 'editable'] as const) test(`PPTX ${mode} export doe
   await assert.rejects(exportSlideDeckInBrowser({ sessionId: 'session', designPath: '.monkeyai/design/1', nodes: [slide], fileName: 'presentation.pptx', mode }), /asset_link_failed/)
 })
 
+test('a failed export releases image proxies that finish creating after another asset fails', async () => {
+  const released: string[] = []
+  let finish!: (url: string) => void
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({}) },
+    '@/services/acp/files': { clientFiles: {
+      preview: async (_agent: unknown, { path }: { path: string }) => path === entry ? { kind: 'html', content: '<main><img src="failed.png"><img src="late.png"></main>' } : { kind: 'unavailable', reason: 'too_large' },
+      resourceUrl: async (_agent: unknown, { path }: { path: string }) => {
+        if (path.endsWith('failed.png')) throw new Error('asset_link_failed')
+        return new Promise<string>(resolve => { finish = resolve })
+      },
+      releaseResource: (url: string) => { released.push(url) },
+    } },
+    '@/entities/account/store': { useAuth: { getState: () => ({ account: { id: 'account' } }) } },
+    '@/services/host': { windowTarget: () => null, host: { kind: 'browser' } },
+  })
+  const { exportSlideDeckInBrowser } = loader.load(loader.source('features/design-canvas/browser-export-pptx.ts'))
+  await assert.rejects(exportSlideDeckInBrowser({ sessionId: 'session', designPath: '.monkeyai/design/1', nodes: [slide], fileName: 'presentation.pptx', mode: 'editable' }), /asset_link_failed/)
+  finish('http://127.0.0.1/files/late/image')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(released, ['http://127.0.0.1/files/late/image'])
+})
+
 function deliveryFixture(options: { kind?: string; validation?: SlideDeckValidation | null } = {}) {
   const calls = { prepared: 0, native: 0, browser: 0 }
   const nativeRequests: Record<string, unknown>[] = []

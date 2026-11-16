@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信运行时端点、ACP 文件签发和宿主字节读取。
- * [OUTPUT]: 合并文件签发，将链接归一到设备代理，按相对期限续签并提供预览和保存。
+ * [OUTPUT]: 合并文件签发，提供正文预览、鉴权媒体地址、Blob 读取和保存；消费者显式释放媒体地址。
  * [POS]: 远程文件消费协调器；缓存不含 ticket，宿主逐次取得当前票据读取文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,6 +26,7 @@ export class ClientFiles {
   private aliases = new Map<string, string>()
   private pending = new Map<string, Promise<DeviceFileLink>>()
   private unsubscribe: (() => void) | null = null
+  private resources = new Set<string>()
   constructor(private readonly native: HostFiles, private readonly now: () => number = () => performance.now()) {}
 
   attach(agent: ClientContext, endpoint: RuntimeEndpoint | undefined, value: unknown): void {
@@ -123,6 +124,42 @@ export class ClientFiles {
         link = await this.link(agent, { ...request, fileRef: link.fileRef }, 'resource', true)
       }
     }
+  }
+
+  /** 图片、音频和视频共用宿主代理，设备票据不进入 DOM 或 Fetch 参数。 */
+  async resourceUrl(agent: ClientContext, request: FileRequest, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted()
+    if (!this.remote) {
+      if (request.fileRef) throw new Error(ErrorCode.deviceTargetChanged)
+      const { url } = await agent.request<{ url: string }>('_monkeyai/workspace/link', { sessionId: request.sessionId, path: request.path })
+      signal?.throwIfAborted()
+      return url
+    }
+    const connection = this.available(agent)
+    const link = await this.link(agent, request)
+    signal?.throwIfAborted()
+    const url = await this.native.media(link)
+    try { this.current(connection); signal?.throwIfAborted() }
+    catch (error) { await this.native.releaseMedia(url).catch(() => {}); throw error }
+    this.resources.add(url)
+    return url
+  }
+
+  releaseResource(url: string): void {
+    if (this.resources.delete(url)) void this.native.releaseMedia(url).catch(() => {})
+  }
+
+  async readBlob(agent: ClientContext, request: FileRequest, signal?: AbortSignal): Promise<Blob> {
+    const connection = this.remote ? this.available(agent) : null
+    const url = await this.resourceUrl(agent, request, signal)
+    try {
+      const response = await fetch(url, { signal })
+      if (!response.ok) throw new Error(`file_read_failed: HTTP ${response.status}`)
+      const blob = await response.blob()
+      if (connection) this.current(connection)
+      signal?.throwIfAborted()
+      return blob
+    } finally { this.releaseResource(url) }
   }
 
   async save(agent: ClientContext, request: FileRequest, signal?: AbortSignal): Promise<boolean> {

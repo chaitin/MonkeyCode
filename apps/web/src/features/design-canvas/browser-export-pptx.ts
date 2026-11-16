@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖设计命令、受保护文件读取与浏览器 PPTX 打包引擎。
  * [OUTPUT]: 导出图片版或浏览器幻灯片交付文件。
- * [POS]: 浏览器打包适配；远程图片截图由执行端渲染，文件保存留在控制端。
+ * [POS]: 浏览器打包适配；远程图片截图由执行端渲染，正文走文件通道；完成或失败释放素材代理，文件保存留在控制端。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { HtmlCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import type { HtmlCanvasNode } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import { useAuth } from '@/entities/account/store'
 import { host, windowTarget } from '@/services/host'
@@ -187,45 +187,53 @@ export async function exportSlideDeckInBrowser(input: {
   if (!slides.length || slides.some((node, index) => node.slideIndex !== index + 1)) throw new Error('invalid_pptx_slide_order')
   if (slides.some(node => node.draft)) throw new Error('pptx_slide_not_committed')
   const agent = await connect()
-  const read = (path: string) => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: input.sessionId, path })
-  const link = (path: string) => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId: input.sessionId, path }).then(result => result.url)
+  const read = (path: string) => clientFiles.preview(agent, { sessionId: input.sessionId, path })
+  const resourceUrls: string[] = []
+  let finished = false
+  const link = async (path: string) => {
+    const url = await clientFiles.resourceUrl(agent, { sessionId: input.sessionId, path })
+    if (finished) clientFiles.releaseResource(url)
+    else resourceUrls.push(url)
+    return url
+  }
   const accountId = useAuth.getState().account?.id
   const canRenderImage = input.mode === 'image' && host.kind === 'electron' && Boolean(accountId) && typeof host.htmlPreview.render === 'function'
   const fragments: string[] = []
-  if (input.mode === 'image') input.onProgress?.({ phase: 'rendering', completed: 0, total: slides.length })
-  for (const [index, node] of slides.entries()) {
-    const entry = `${input.designPath}/${node.entry}`
-    if (input.mode === 'image') {
-      let imageUrl: string | undefined
-      if (windowTarget()?.transport === 'relay') {
-        const result = await designCall<{ path: string }>('canvas_render_slide', { sessionId: input.sessionId, nodeId: node.id })
-        const preview = await read(result.path)
-        if (preview.kind === 'image') imageUrl = preview.imageUrl
-      } else if (canRenderImage && accountId) {
-        const source = await read(entry)
-        if (source.kind !== 'html' || !source.content) throw new Error('pptx_slide_not_committed')
-        const content = await hydrateHtmlAssets(entry, source.content, read, link)
-        try {
-          imageUrl = await host.htmlPreview.render({ accountId, sessionId: input.sessionId }, entry, content, 1920, 1080)
-        } catch {
-          throw new Error(`pptx_slide_render_failed: ${index + 1}`)
-        }
-      } else if (node.preview) {
-        const preview = await read(`${input.designPath}/${node.preview}`)
-        if (preview.kind === 'image') imageUrl = preview.imageUrl
-      }
-      if (!imageUrl) throw new Error(`pptx_slide_preview_unavailable: ${index + 1}`)
-      fragments.push(imageSlide(imageUrl, index + 1))
-      input.onProgress?.({ phase: 'rendering', completed: index + 1, total: slides.length })
-      continue
-    }
-    const preview = await read(entry)
-    if (preview.kind !== 'html' || !preview.content) throw new Error('pptx_slide_not_committed')
-    fragments.push(await styledSlide(await hydrateHtmlAssets(entry, preview.content, read, link), index + 1))
-  }
-  input.onProgress?.({ phase: 'packaging', completed: slides.length, total: slides.length })
-  const exporter = frame()
+  let exporter: HTMLIFrameElement | undefined
   try {
+    if (input.mode === 'image') input.onProgress?.({ phase: 'rendering', completed: 0, total: slides.length })
+    for (const [index, node] of slides.entries()) {
+      const entry = `${input.designPath}/${node.entry}`
+      if (input.mode === 'image') {
+        let imageUrl: string | undefined
+        if (windowTarget()?.transport === 'relay') {
+          const result = await designCall<{ path: string }>('canvas_render_slide', { sessionId: input.sessionId, nodeId: node.id })
+          const preview = await read(result.path)
+          if (preview.kind === 'image') imageUrl = preview.imageUrl
+        } else if (canRenderImage && accountId) {
+          const source = await read(entry)
+          if (source.kind !== 'html' || !source.content) throw new Error('pptx_slide_not_committed')
+          const content = await hydrateHtmlAssets(entry, source.content, read, link)
+          try {
+            imageUrl = await host.htmlPreview.render({ accountId, sessionId: input.sessionId }, entry, content, 1920, 1080)
+          } catch {
+            throw new Error(`pptx_slide_render_failed: ${index + 1}`)
+          }
+        } else if (node.preview) {
+          const preview = await read(`${input.designPath}/${node.preview}`)
+          if (preview.kind === 'image') imageUrl = preview.imageUrl
+        }
+        if (!imageUrl) throw new Error(`pptx_slide_preview_unavailable: ${index + 1}`)
+        fragments.push(imageSlide(imageUrl, index + 1))
+        input.onProgress?.({ phase: 'rendering', completed: index + 1, total: slides.length })
+        continue
+      }
+      const preview = await read(entry)
+      if (preview.kind !== 'html' || !preview.content) throw new Error('pptx_slide_not_committed')
+      fragments.push(await styledSlide(await hydrateHtmlAssets(entry, preview.content, read, link), index + 1))
+    }
+    input.onProgress?.({ phase: 'packaging', completed: slides.length, total: slides.length })
+    exporter = frame()
     const ready = loaded(exporter)
     exporter.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:1920px;height:1080px;overflow:hidden}</style></head><body>${fragments.join('')}</body></html>`
     document.body.append(exporter)
@@ -258,6 +266,8 @@ export async function exportSlideDeckInBrowser(input: {
     download(blob as Blob, input.fileName)
     return { saved: true, slideCount: slides.length }
   } finally {
-    exporter.remove()
+    finished = true
+    resourceUrls.forEach(url => clientFiles.releaseResource(url))
+    exporter?.remove()
   }
 }

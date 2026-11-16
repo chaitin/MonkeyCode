@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设计图片状态、画布恢复任务和既有工作区资源链接。
+ * [INPUT]: 依赖设计图片状态、画布恢复任务和文件协调器的鉴权资源地址。
  * [OUTPUT]: 展示一处功能提示、技术详情和已保存原图入口。
  * [POS]: 画布降级提示；继续按钮只恢复原任务，不发起新生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,8 +7,8 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CanvasGenerationTask } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import type { ImageFeaturesView } from '@/services/design/image-features'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { notifyError } from '@/shared/notify-error'
@@ -18,10 +18,10 @@ function SavedImage({ sessionId, task }: { sessionId: string; task: CanvasGenera
   const [url, setUrl] = useState<string>()
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    let active = true
+    let active = true, resourceUrl: string | undefined
     setUrl(undefined)
-    if (task.sourcePath) void connect().then(agent => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: task.sourcePath })).then(result => { if (active) setUrl(result.url) }, () => {})
-    return () => { active = false }
+    if (task.sourcePath) void connect().then(agent => clientFiles.resourceUrl(agent, { sessionId, path: task.sourcePath! })).then(value => { if (active) { resourceUrl = value; setUrl(value) } else clientFiles.releaseResource(value) }, () => {})
+    return () => { active = false; if (resourceUrl) clientFiles.releaseResource(resourceUrl) }
   }, [sessionId, task.sourcePath])
   return <div>
     <span>{t('imageProcessing.saved')}</span>{' '}

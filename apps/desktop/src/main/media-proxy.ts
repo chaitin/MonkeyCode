@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 已获准媒体引用、逐次鉴权的资源读取器与共享错误码。
  * [OUTPUT]: 随机能力地址的回环流式代理；转发单段 Range，释放时中止在途读取。
- * [POS]: 远程视频到 Chromium 的边界；不向 renderer 暴露设备 ticket。
+ * [POS]: 远程图片、音频和视频到 Chromium 的边界；不向 renderer 暴露设备 ticket。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes } from 'node:crypto'
@@ -55,7 +55,7 @@ export class MediaProxy {
   }
   async create(load: Load): Promise<string> {
     if (this.closed || this.entries.size >= 64) throw new Error(ErrorCode.fileTransferBusy)
-    const path = `/${randomBytes(32).toString('hex')}/video`
+    const path = `/files/${randomBytes(32).toString('hex')}/media`
     const entry = { load, abort: new AbortController() }
     this.entries.set(path, entry)
     try {

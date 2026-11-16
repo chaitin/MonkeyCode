@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工程属性、绘制函数、隔离 DOM 和显式宿主替身。
+ * [OUTPUT]: 验证布局变换、文字外观和导出绘制保持一致。
+ * [POS]: 媒体工程属性回归；纯计算用例不读取真实宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -7,6 +13,7 @@ import { createSourceLoader } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
 const loader = createSourceLoader({
+  '@/services/host': { windowTarget: () => null, host: {} },
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
   './AudioNodeContent': { AudioClipWaveform: () => null },

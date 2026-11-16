@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体实现、源码加载器和显式宿主替身。
+ * [OUTPUT]: 验证速度参数、曲线积分和素材时间映射。
+ * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -6,7 +12,7 @@ import type { MediaProjectMediaClip } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
-const loader = createSourceLoader({ '@/services/acp': { connect: async () => ({}) }, './color-grading-renderer': { ColorGradingRenderer: class {} } })
+const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} }, '@/services/acp': { connect: async () => ({}) }, './color-grading-renderer': { ColorGradingRenderer: class {} } })
 const { SPEED_PRESETS, SPEED_CURVE_PRESETS, MediaProjectSpeedEngine, mediaProjectSpeedData, updateMediaProjectSpeed, mediaProjectPlaybackRate } = loader.load(loader.source('features/design-canvas/media-project-speed.ts')) as any
 const { sliceMediaProjectSpeedClip } = loader.load(loader.source('features/design-canvas/media-project-speed-slice.ts')) as any
 const { mediaProjectClipSourceTime } = loader.load(loader.source('features/design-canvas/media-project-transitions.ts')) as any
@@ -113,7 +119,7 @@ test('倒放或高速素材准备和解码期间播放头等待，首帧就绪�
   const frames = new Map<number, FrameRequestCallback>(); let frameId = 0
   globalThis.requestAnimationFrame = callback => { frames.set(++frameId, callback); return frameId }
   globalThis.cancelAnimationFrame = id => { frames.delete(id) }
-  const previewLoader = createSourceLoader({
+  const previewLoader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/a.mp4' }) }) },
     './AudioNodeContent': { AudioClipWaveform: () => null },

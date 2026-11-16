@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际文件读取器、签名格式样例、临时目录和可控响应。
- * [OUTPUT]: 验证统一代理路由、票据隔离与轮换、预览限额、下载原子替换及失败诊断脱敏。
+ * [OUTPUT]: 验证统一代理路由、票据隔离与轮换、预览限额、多图读取排队、下载原子替换及失败诊断脱敏。
  * [POS]: Desktop 文件消费的网络与磁盘边界回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,25 @@ async function directory(t) {
   t.after(() => rm(path, { recursive: true, force: true }))
   return path
 }
+
+test('canvas and slide preview bursts share the existing resource queue instead of failing after eight reads', async t => {
+  let release, active = 0, maximum = 0, requests = 0
+  const gate = new Promise(resolve => { release = resolve })
+  const f = fixture(t, async () => {
+    requests++; active++; maximum = Math.max(maximum, active)
+    await gate
+    active--
+    return new Response('<main>slide</main>')
+  })
+  const pending = Promise.allSettled(Array.from({ length: 16 }, (_, index) => f.reader.preview(link(`slide-${index}.html`))))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(requests, 8, '保留原有并发预算')
+  release()
+  const results = await pending
+  assert.equal(maximum, 8)
+  assert.equal(requests, 16)
+  assert.ok(results.every(result => result.status === 'fulfilled' && result.value.kind === 'html'))
+})
 
 for (const scheme of ['http', 'https']) test(`${scheme} file links must agree with the trusted origin, device, session and path`, () => {
   const filesOrigin = `${scheme}://files.test`

@@ -57,7 +57,6 @@ async function fixture(t: TestContext, kind = 'electron') {
     cn: { cn: (...classes: unknown[]) => classes.filter(Boolean).join(' ') },
     'react-i18next': fakeTranslation(),
     '@/services/acp': { connect: async () => ({ request: async (method: string, params: { sessionId: string; path: string }) => { requests.push({ method, params }); return responder(params) } }) },
-    '@/services/acp/files': { clientFiles: { isRemote: () => false } },
     '@/entities/tool-call/output': { fetchToolOutput: (..._args: unknown[]) => fullOutput() },
     '@/services/host': { host: { kind, saveWorkspaceVideo: (...args: [string, string, string]) => saveVideo(...args), cancelWorkspaceVideo: async (id: string) => { cancelled.push(id) } } },
   })

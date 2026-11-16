@@ -5,6 +5,8 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test, type TestContext } from 'node:test'
+import type { ClientContext } from '@agentclientprotocol/sdk'
+import type { DeviceFileRef } from '@monkeyai/protocol'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { isVideoPreviewPath } from '../src/shared/file-preview.ts'
@@ -35,7 +37,7 @@ async function fixture(t: TestContext) {
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@/services/acp': { connect: async () => ({ request: async (_method: string, params: { sessionId: string; path: string }) => { requests.push(params); return respond(params) } }) },
-    '@/services/acp/files': { clientFiles: { isRemote: () => remote } },
+    '@/services/acp/files': { clientFiles: { isRemote: () => remote, resourceUrl: async (agent: ClientContext, request: { sessionId: string; path: string; fileRef?: DeviceFileRef }) => { if (remote) throw new Error('remote_files_unavailable'); if (request.fileRef) throw new Error('device_target_changed'); return (await agent.request<{ url: string }>('_monkeyai/workspace/link', { sessionId: request.sessionId, path: request.path })).url }, releaseResource() {} } },
     '@/services/host': { host: { kind: 'electron', saveWorkspaceVideo: async (sessionId: string, path: string, downloadId: string) => { saved.push({ sessionId, path, downloadId }); return { saved: true } }, cancelWorkspaceVideo: async () => {} } },
     './GeneratedVideoControls': { GeneratedVideoControls: ({ onDownload, saving }: { onDownload(): void; saving: boolean }) => React.createElement('button', { 'data-download': true, disabled: saving, onClick: onDownload }, 'download') },
   })

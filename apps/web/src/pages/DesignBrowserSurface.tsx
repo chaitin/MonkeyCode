@@ -1,17 +1,18 @@
 /**
- * [INPUT]: 依赖画布产物、会话作用域、浏览器发布导航与宿主预览能力。
+ * [INPUT]: 依赖画布产物、会话作用域、文件协调器、本机浏览器导航与受限 HTML 预览。
  * [OUTPUT]: 提供 DesignBrowserSurface，组合产物预览、幻灯片列表和翻页操作；产物更新固定投递主标签，不覆盖新标签。
- * [POS]: 设计内容与 BrowserPane 的适配层；工具面板外框由 WorkbenchTools 提供。
+ * [POS]: 本机使用 BrowserPane，远程使用文件预览；远程不调用临时发布或本机会话浏览器。工具外框由 WorkbenchTools 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { CanvasNode, HtmlCanvasNode, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import type { CanvasNode, HtmlCanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { BrowserPane } from '@/features/workspace/BrowserPane'
 import { connect } from '@/services/acp'
-import { host } from '@/services/host'
+import { clientFiles } from '@/services/acp/files'
+import { host, windowTarget } from '@/services/host'
 import { useCanvasBrowserNavigation } from './CanvasBrowserPreview'
+import { DesignArtifactPreview } from './DesignArtifactPreview'
 import { SlidePageThumb } from './SlidePageThumb'
 import { assignSlidePages, deckSlideOrder, slideMarker } from './deck-slide-order'
 
@@ -30,6 +31,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   navigationOnly?: boolean
   onClosePanel?(): void
 }) {
+  const remote = windowTarget()?.transport === 'relay'
   const [footerPages, setFooterPages] = useState<Record<string, number>>({})
   const [contentRefresh, setContentRefresh] = useState(0)
   const htmlNodes = useMemo(() => nodes.filter((item): item is HtmlCanvasNode => item.type === 'html'), [nodes])
@@ -39,7 +41,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
     void connect().then(async agent => {
       const found: Record<string, ReturnType<typeof slideMarker>> = {}
       await Promise.all(htmlNodes.map(async item => {
-        const result = await agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: scope.sessionId, path: `${designPath}/${item.entry}` })
+        const result = await clientFiles.preview(agent, { sessionId: scope.sessionId, path: `${designPath}/${item.entry}` })
         found[item.id] = result.kind === 'html' && typeof result.content === 'string' ? slideMarker(result.content) : undefined
       }))
       if (current) setFooterPages(assignSlidePages(nodes.map(item => item.id), found))
@@ -66,7 +68,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
     })
   }
   useEffect(() => {
-    if (!deck || !active) return
+    if (!deck || !active || remote) return
     const editable = () => document.activeElement instanceof HTMLElement && Boolean(document.activeElement.closest('input, textarea, select, [contenteditable="true"]'))
     const turn = (delta: 1 | -1) => { if (!editable()) stepRef.current(delta) }
     const stop = host.htmlPreview.onPageTurn?.(turn)
@@ -81,14 +83,23 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       window.removeEventListener('keydown', onKey)
       stop?.()
     }
-  }, [deck, active])
-  const { published, error } = useCanvasBrowserNavigation(scope, { designPath, nodes: htmlNodes, focusedNodeId: node?.type === 'html' ? node.id : undefined, revision, refresh: contentRefresh, deck }, active && node?.type === 'html')
+  }, [deck, active, remote])
+  const { published, error } = useCanvasBrowserNavigation(scope, { designPath, nodes: htmlNodes, focusedNodeId: node?.type === 'html' ? node.id : undefined, revision, refresh: contentRefresh, deck }, !remote && active && node?.type === 'html')
   const previewKey = `${scope.accountId}:${scope.sessionId}:${designPath}`
   const displayedSlide = useRef<{ previewKey: string; published: NonNullable<typeof published>; node: HtmlCanvasNode; identity: string } | undefined>(undefined)
   if (displayedSlide.current?.previewKey !== previewKey) displayedSlide.current = undefined
   // 帧身份只随实际发布成功的版本变化，不能把等待中的 revision/refresh 套到旧内容上。
   if (published && node?.type === 'html') displayedSlide.current = { previewKey, published, node, identity: `${previewKey}:${node.id}:${published.navigation.id}` }
   const displayed = deck && node?.type === 'html' ? displayedSlide.current : undefined
+  // 远程产物沿文件预览通道展示；会话浏览器与临时发布仍只对本机开放。
+  if (remote) {
+    if (node?.type === 'html') return <DesignArtifactPreview scope={scope} designPath={designPath} nodes={slides} focusedNodeId={node.id} revision={revision} deck={deck} active={active} />
+    if (node?.type === 'image') return <div className="design-artifact-preview">
+      <div className="design-artifact-preview-toolbar"><button type="button" onClick={() => setContentRefresh(value => value + 1)}>刷新</button></div>
+      {active && <ArtifactImagePreview scope={scope} designPath={designPath} node={node} revision={`${revision}:${contentRefresh}`} />}
+    </div>
+    return <div className="workspace-placeholder">从画布选择要预览的内容</div>
+  }
   const content = error
     ? <div className="workspace-placeholder" role="alert">
       <p>无法预览此页面</p>
@@ -119,11 +130,12 @@ function ArtifactImagePreview({ scope, designPath, node, revision }: { scope: Wo
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let current = true
+    let resourceUrl: string | undefined
     setUrl(undefined)
     setFailed(false)
-    void connect().then(agent => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId: scope.sessionId, path: `${designPath}/${node.source}` }))
-      .then(value => { if (current) setUrl(value.url) }).catch(() => { if (current) setFailed(true) })
-    return () => { current = false }
+    void connect().then(agent => clientFiles.resourceUrl(agent, { sessionId: scope.sessionId, path: `${designPath}/${node.source}` }))
+      .then(value => { if (current) { resourceUrl = value; setUrl(value) } else clientFiles.releaseResource(value) }).catch(() => { if (current) setFailed(true) })
+    return () => { current = false; if (resourceUrl) clientFiles.releaseResource(resourceUrl) }
   }, [designPath, node.source, revision, scope.sessionId])
   return <div className="design-artifact-image-preview">{url && !failed
     ? <img src={url} alt={node.title ?? ''} draggable={false} onError={() => setFailed(true)} />

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实导出状态组件、任务 store 与宿主替身。
+ * [OUTPUT]: 验证进度、重试、结果定位和远程窗口的本机操作边界。
+ * [POS]: 画布导出状态交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRequire } from 'node:module'
@@ -6,13 +12,13 @@ import type { MediaProjectExportJob } from '../src/features/design-canvas/media-
 import { createSourceLoader } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
-async function setup(t: test.TestContext, width = 640) {
+async function setup(t: test.TestContext, width = 640, remote = false) {
   const dom = createMarkdownDom(), actions: string[] = []
   let canvasPresses = 0
   const proxy: Record<string, unknown> = {}
   const loader = createSourceLoader({
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
-    '@/services/host': { host: { kind: 'electron', revealInFolder: async (path: string) => { actions.push(path) } } },
+    '@/services/host': { windowTarget: () => remote ? { transport: 'relay' } : null, host: { kind: 'electron', revealInFolder: async (path: string) => { actions.push(path) } } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'frame.png' }) }) },
     '@/shared/notify-error': { notifyError: (error: Error) => { throw error } },
     './media-project-export': {},
@@ -111,4 +117,12 @@ test('completion provides explicit file and canvas result actions without auto-n
   await h.setJob({ status: 'succeeded', completionLabel: '已添加到画布', resultNodeId: 'result' })
   await h.click('查看导出任务'); await h.click('定位导出结果')
   assert.deepEqual(h.actions, ['/tmp/export.mp4', 'result'])
+})
+
+test('remote windows omit the unavailable native reveal action after saving a local result', async t => {
+  const h = await setup(t, 640, true)
+  await h.setJob({ status: 'succeeded', destination: 'local', completionLabel: '已保存到本地', filePath: '/tmp/export.mp4' })
+  await h.click('查看导出任务')
+  assert.doesNotMatch(document.body.textContent ?? '', /打开文件位置/)
+  assert.deepEqual(h.actions, [])
 })

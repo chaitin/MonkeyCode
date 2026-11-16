@@ -1,13 +1,13 @@
 /**
- * [INPUT]: 音频节点、工作区链接与公共模态组件。
+ * [INPUT]: 音频节点、文件协调器与公共模态组件；读取后释放远程代理。
  * [OUTPUT]: 波形播放、非破坏性剪辑及共享焦点/键盘管理的剪辑弹窗。
  * [POS]: 画布音频内容；界面跟随应用主题，不改变源音频。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { AudioCanvasNode } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Button } from '@monkeyai/ui/components/button'
 import { MediaProjectIcon } from './MediaProjectVisuals'
@@ -37,11 +37,8 @@ function useAudioUrl(sessionId: string, path?: string) {
     let objectUrl: string | undefined
     setUrl(undefined)
     if (!path) return () => { active = false }
-    void connect().then(agent => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path }))
-      .then(async result => {
-        const response = await fetch(result.url)
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        const source = await response.blob()
+    void connect().then(agent => clientFiles.readBlob(agent, { sessionId, path }))
+      .then(source => {
         const mime = audioMime(path, source.type)
         objectUrl = URL.createObjectURL(source.type === mime ? source : new Blob([source], { type: mime }))
         if (active) setUrl(objectUrl)

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体实现、源码加载器和显式宿主替身。
+ * [OUTPUT]: 验证转场目录、绑定条件和时间规则。
+ * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -5,7 +11,7 @@ import * as React from 'react'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
-const loader = createSourceLoader({
+const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
   '@/services/acp': { connect: async () => ({ request: async (_method: string, params: { path: string }) => ({ url: params.path }) }) },
   './video-frame-source': { captureVideoFrames: async (url: string, times: number[], options: { onFrame(index: number, url: string): void }) => { options.onFrame(0, `data:image/jpeg;base64,${url}-${times[0]}`) } },
   '@/services/design': { designCall: async () => ({}) },

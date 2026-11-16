@@ -1,13 +1,18 @@
+/**
+ * [INPUT]: 依赖共用媒体地址 hook、视频播放控件、字幕水印和模型参数约束。
+ * [OUTPUT]: 提供视频容器、预览、生成输入与参数选择。
+ * [POS]: 画布视频组合层；素材读取沿工程共用通道，播放行为复用共享控件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { MAX_VIDEO_DURATION_SECONDS, MAX_VIDEO_REFERENCES, videoParameterAllowed, videoConditionMatches, videoParameterConstraint as parameterConstraint, VIDEO_SEQUENCE_MAX_EDGE, videoSequenceCanvas, type ModelListing, type VideoCanvasNode, type VideoGenerationParameters, type VideoMode, type VideoTimelineClip, type VideoWatermark, type VideoSequenceCanvas } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Cancel01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { SlidingTrack } from '@monkeyai/ui/components/sliding-indicator'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
-import { connect } from '@/services/acp'
+import { useWorkspaceMediaUrl } from './MediaProjectVisuals'
 import { ColorGradedVideo } from './VideoColorTools'
 import { hasColorGrading } from './color-grading'
 import { VideoAudioOverlay } from './VideoAudioOverlay'
@@ -71,41 +76,11 @@ export const formatVideoTime = (milliseconds: number) => {
 }
 
 function useVideoUrl(sessionId: string, path?: string) {
-  const [url, setUrl] = useState<string>()
-  useEffect(() => {
-    let active = true
-    setUrl(undefined)
-    if (!path) return () => { active = false }
-    void connect().then(agent => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path }))
-      .then(result => { if (active) setUrl(result.url) })
-      .catch(() => { if (active) setUrl(undefined) })
-    return () => { active = false }
-  }, [path, sessionId])
-  return url
+  return useWorkspaceMediaUrl(sessionId, path)
 }
 
-const thumbnailUrls = new Map<string, { url: string; expiresAt: number }>()
-/** 工作区限时地址默认 12 小时有效，缓存只留 1 小时，避免长时间开着的窗口拿到过期地址后缩略图再也修不好。 */
-const THUMBNAIL_CACHE_MS = 60 * 60 * 1000
-/** 画布素材只能靠工作区限时地址读给浏览器，缩略图按会话与路径缓存，避免列表反复开合时重复取址。 */
-function useThumbnailUrl(sessionId: string, sourcePath: string | undefined) {
-  const key = sessionId && sourcePath ? `${sessionId}\0${sourcePath}` : undefined
-  const [url, setUrl] = useState(() => {
-    const cached = key ? thumbnailUrls.get(key) : undefined
-    return cached && cached.expiresAt > Date.now() ? cached.url : undefined
-  })
-  useEffect(() => {
-    if (!key || !sourcePath) { setUrl(undefined); return }
-    const cached = thumbnailUrls.get(key)
-    if (cached && cached.expiresAt > Date.now()) { setUrl(cached.url); return }
-    let active = true
-    setUrl(undefined)
-    void connect().then(agent => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: sourcePath }))
-      .then(result => { if (result?.url) thumbnailUrls.set(key, { url: result.url, expiresAt: Date.now() + THUMBNAIL_CACHE_MS }); if (active) setUrl(result?.url) })
-      .catch(() => { if (active) setUrl(undefined) })
-    return () => { active = false }
-  }, [key, sessionId, sourcePath])
-  return url
+function useThumbnailUrl(sessionId: string, sourcePath?: string) {
+  return useWorkspaceMediaUrl(sessionId, sourcePath)
 }
 
 function MaterialThumb({ sessionId, sourcePath }: { sessionId: string; sourcePath: string }) {

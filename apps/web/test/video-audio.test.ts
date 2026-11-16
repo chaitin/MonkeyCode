@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体实现、源码加载器和显式宿主替身。
+ * [OUTPUT]: 验证视频附加音轨播放、时间同步和草稿编辑。
+ * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -10,7 +16,7 @@ const track: VideoAudioTrack = { id: 'music', source: 'assets/audio/music.wav', 
 const node: VideoCanvasNode = { id: 'v', type: 'video', source: 'assets/videos/a.mp4', x: 0, y: 0, width: 640, height: 360, zIndex: 0, durationMs: 8_000, trimStartMs: 1_500, trimEndMs: 4_500, audioTracks: [track] }
 
 test('audio preview follows source time, playback rate, seeking, mute and full 200 percent gain', () => {
-  const loader = createSourceLoader({ '@/services/acp': {} })
+  const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} }, '@/services/acp': {} })
   const { syncVideoAudio } = loader.load(loader.source('features/design-canvas/VideoAudioOverlay.tsx')) as typeof import('../src/features/design-canvas/VideoAudioOverlay.tsx')
   const video = { currentTime: 2, volume: .8, muted: false, paused: false, ended: false, seeking: false, readyState: 4, playbackRate: 1.5 }
   const audio = { currentTime: 0, playbackRate: 1, paused: false, readyState: 4, pause() { this.paused = true } }
@@ -35,7 +41,7 @@ test('audio preview follows source time, playback rate, seeking, mute and full 2
 test('audio dialog edits a private draft, blocks invalid ranges, reports save failures and supports removal', async t => {
   const dom = createMarkdownDom()
   let saved: VideoAudioTrack[] | undefined, rejectSave = true
-  const loader = createSourceLoader({
+  const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
     './VideoTools': { VideoNodeContent: () => null },
     './MediaProjectMediaDialog': { MediaProjectMediaDialog: ({ onImport, onClose }: { onImport(sources: unknown[]): void; onClose(): void }) => React.createElement('button', { 'aria-label': '选择测试配乐', onClick() { onImport([{ kind: 'audio', source: track.source, title: '新配乐', durationMs: 6_000, sourceStartMs: 1_000, sourceEndMs: 5_000 }]); onClose() } }) },
   })
@@ -93,7 +99,7 @@ test('mounted audio preview shares its engine, follows pause and mute, and relea
     async resume() { assert.equal(this.closed, false) }
     async close() { this.closed = true }
   } })
-  const loader = createSourceLoader({ '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/music.wav' }) }) } })
+  const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} }, '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/music.wav' }) }) } })
   const { VideoAudioOverlay } = loader.load(loader.source('features/design-canvas/VideoAudioOverlay.tsx')) as typeof import('../src/features/design-canvas/VideoAudioOverlay.tsx')
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const container = document.createElement('div'); document.body.append(container)
@@ -129,7 +135,7 @@ test('video audio export uses native resolution, original sound, clipped audio a
   const revoked: string[] = []
   t.mock.method(URL, 'createObjectURL', () => 'blob:video-audio-test')
   t.mock.method(URL, 'revokeObjectURL', (url: string) => revoked.push(url))
-  const loader = createSourceLoader({
+  const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
     './media-project-files': { readProjectFileMetadata: async () => ({ width: 1920, height: 1080, durationMs: 8_000 }) },
     './media-project-export': { exportMediaProjectVideo: async (_s: string, _p: string, project: MediaProjectCanvasNode, format: string, supplied: unknown) => { exported = project; options = supplied; assert.equal(format, 'mp4'); return new Blob(['mixed'], { type: 'video/mp4' }) } },
   })

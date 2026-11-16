@@ -18,7 +18,7 @@
 - [capabilities/guidelines.md](capabilities/guidelines.md)：能力服务的 MCP 调用与通知。
 - [billing/guidelines.md](billing/guidelines.md)：账号计费请求入口。
 - `browser/`：浏览器能力请求与状态。
-- [design/guidelines.md](design/guidelines.md)：设计能力调用与通知；远程窗口拒绝尚未支持的设计交互。
+- [design/guidelines.md](design/guidelines.md)：设计能力调用与通知；按执行端声明和当前权限开放远程设计。
 - [feedback/guidelines.md](feedback/guidelines.md)：控制端反馈请求入口。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

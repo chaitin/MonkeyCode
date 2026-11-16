@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `remote-media.test.mjs`：实际文件 IPC、读取器与回环 HTTP 验证远程图片、音频、视频、MIME 和释放；跨设备与主动内容在网络前拒绝。
+
 - `knowledge-windows.test.mjs`：经真实 preload 验证账号范围、UUID 校验、窗口复用、关窗重开、崩溃重载及切账号销毁；未保存关闭默认继续编辑，仅确认后放弃，干净草稿直接关闭。
 - `knowledge-windows-smoke.mjs`：隔离账号夹具与真实 Electron 验证系统窗口身份、完整目录页、复用保留选择、关闭不影响主窗口和切账号清理，并保存截图。
 
@@ -41,7 +43,7 @@
 - `media-proxy.test.mjs`：真实回环 HTTP 验证能力地址、Host/方法边界、HEAD/Range、错误映射、撤销和在途取消。
 - `large-video-smoke.mjs`：隔离真实 Electron/preload/文件 IPC，以完整大视频验证原子保存散列、选址取消、并发、账号/导航回收与磁盘故障；账号作用域和故障明确注入。
 - `large-video-remote.mjs`：本机模拟远程设备，实际 RemoteFiles/MediaProxy/Chromium 读取真实大视频，验证 4 MiB 续签下载散列、解码/跳转、票据隔离、取消与文件变化；不替代跨设备真机验收。
-- `remote-files.test.mjs`：HTTP/HTTPS 签发链接归一到可信设备代理；验证 ticket 轮换、拒绝向外部地址发送凭据、范围与大小、下载原子替换、关闭中断及诊断脱敏。
+- `remote-files.test.mjs`：HTTP/HTTPS 签发链接归一到可信设备代理；验证 ticket 轮换、拒绝向外部地址发送凭据、范围与大小、下载原子替换、关闭中断及诊断脱敏；多图预览复用资源队列，保持 8 路并发上限。
 - `remote-files-smoke.mjs`：真实 Electron 文件网络回归；服务只开放带 ticket 的 /api/v1 代理，验证中文路径、预览、下载、HEAD、Range、Cookie 隔离、拒绝重定向及失败诊断。
 - `file-link-requests.test.mjs`：原生预览链接请求的关联、容量、超时、取消与窗口失效回归。
 - `html-resources.test.mjs`：产物目录、编码路径、资源类型、来源与预览关闭的边界回归。

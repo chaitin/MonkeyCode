@@ -1,11 +1,17 @@
+/**
+ * [INPUT]: 依赖文件协调器、颜色参数、LUT 和画面渲染器。
+ * [OUTPUT]: 提供调色视频预览、对照和颜色参数确认。
+ * [POS]: 视频调色交互层；保留原片，预览关闭释放素材代理。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { VideoCanvasNode, VideoColorGrading } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { Cancel01Icon, Upload01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import { COLOR_GROUPS, DEFAULT_COLOR_GRADING, LUT_PRESETS, hasColorGrading, parseCubeLut, presetLut, type ColorParameter } from './color-grading'
 import { ColorGradingRenderer } from './color-grading-renderer'
 import './video-color.css'
@@ -124,10 +130,10 @@ export function VideoColorDialog({ sessionId, designPath, node, onClose, onConfi
   const fileInput = useRef<HTMLInputElement>(null)
   const importSequence = useRef(0)
   useEffect(() => {
-    let active = true
-    void connect().then(agent => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: `${designPath}/${originalSource.current}` }))
-      .then(result => { if (active) setUrl(result.url) }).catch(() => { if (active) setError('无法读取视频文件') })
-    return () => { active = false; importSequence.current++ }
+    let active = true, resourceUrl: string | undefined
+    void connect().then(agent => clientFiles.resourceUrl(agent, { sessionId, path: `${designPath}/${originalSource.current}` }))
+      .then(value => { if (active) { resourceUrl = value; setUrl(value) } else clientFiles.releaseResource(value) }).catch(() => { if (active) setError('无法读取视频文件') })
+    return () => { active = false; if (resourceUrl) clientFiles.releaseResource(resourceUrl); importSequence.current++ }
   }, [designPath, sessionId])
   const update = (key: ColorParameter, value: number) => setDraft(current => ({ ...current, [key]: value }))
   const lutValue = !draft.lut ? 'none' : LUT_PRESETS.includes(draft.lut.name as (typeof LUT_PRESETS)[number]) ? draft.lut.name : 'imported'

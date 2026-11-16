@@ -1,4 +1,13 @@
+/**
+ * [INPUT]: 依赖真实画布、文件协调器、隔离 DOM 与可控 ACP 和文件读取。
+ * [OUTPUT]: 验证图片加载、超限文件回退、远程正文分流和节点编辑状态。
+ * [POS]: 画布资源消费回归；远程大图不得进入 ACP 消息通道。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
+import { randomUUID } from 'node:crypto'
+import type { ClientContext } from '@agentclientprotocol/sdk'
+import type { HostFiles } from '@monkeyai/host-bridge'
 import type { CanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
 import type { downloadCanvasImage } from '../src/features/design-canvas/download-image.ts'
 import assert from 'node:assert/strict'
@@ -12,12 +21,13 @@ import { fitSessionView, fitWebPageView } from '../src/features/design-canvas/na
 
 const poster: ImageCanvasNode = { id: 'poster', type: 'image', title: '合成海报', source: 'assets/images/composite.png', x: 0, y: 0, width: 1080, height: 1440, zIndex: 1 }
 
-async function fixture(t: TestContext, node: CanvasNode | CanvasNode[] | null = poster, request?: (method: string, args: { path?: string }) => Promise<unknown>, download: typeof downloadCanvasImage = async () => {}, viewport?: { width: number; height: number }, realHtmlEditor = false) {
+async function fixture(t: TestContext, node: CanvasNode | CanvasNode[] | null = poster, request?: (method: string, args: { path?: string }) => Promise<unknown>, download: typeof downloadCanvasImage = async () => {}, viewport?: { width: number; height: number }, realHtmlEditor = false, remotePreview?: HostFiles['preview']) {
   const dom = createMarkdownDom()
   const previousParser = Object.getOwnPropertyDescriptor(globalThis, 'DOMParser')
   if (realHtmlEditor) Object.defineProperty(globalThis, 'DOMParser', { configurable: true, value: window.DOMParser })
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const requests: Array<[string, { path?: string }]> = []
+  const connections = new Set<(connected: boolean) => void>()
   let navigationProps: any
   if (viewport) Object.defineProperties(window.HTMLElement.prototype, {
     clientWidth: { configurable: true, get() { return (this as HTMLElement).classList.contains('design-canvas-viewport') ? viewport.width : 0 } },
@@ -31,15 +41,30 @@ async function fixture(t: TestContext, node: CanvasNode | CanvasNode[] | null = 
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
   const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
+  const target = { serverId: randomUUID(), userId: randomUUID(), machineId: randomUUID(), transport: 'relay' as const, name: '执行设备' }
+  const agent = { request: async (method: string, args: { path?: string }) => {
+    requests.push([method, args])
+    if (remotePreview) {
+      assert.equal(method, '_monkeyai/workspace/link', '远程图片正文不能走 ACP workspace/read')
+      const ref = { serverId: target.serverId, userId: target.userId, machineId: target.machineId, sessionId: 's', path: args.path! }
+      const claims = { type: 'monkeyai.file-grant.v1', version: 1, authorization: { server_id: ref.serverId, owner_user_id: ref.userId, machine_id: ref.machineId }, session_id: ref.sessionId, path: ref.path, purpose: 'resource' }
+      const grant = `fg1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${'a'.repeat(86)}`
+      return { fileRef: ref, url: `https://files.test/endpoints/${ref.machineId}/files/${grant}/${ref.path}`, expires_at: '2026-11-16T00:05:00Z', expires_in: 299 }
+    }
+    if (request) return request(method, args)
+    if (method === '_monkeyai/workspace/link') return { url: 'http://127.0.0.1/files/poster.png' }
+    return { path: args.path, kind: 'unavailable', reason: 'too_large' }
+  } } as unknown as ClientContext
+  const fileLoader = createSourceLoader({ '@/services/host': { host: {} } })
+  const { ClientFiles } = fileLoader.load(fileLoader.source('services/acp/files.ts')) as typeof import('../src/services/acp/files.ts')
+  const clientFiles = new ClientFiles({ preview: remotePreview } as HostFiles)
+  if (remotePreview) clientFiles.attach(agent, { target, httpBase: `https://control.test/api/v1/endpoints/${target.machineId}/proxy/`, filesOrigin: 'https://files.test', token: 'test' }, { version: 1, scope: 'file', purposes: ['resource', 'download'] })
+  t.after(() => clientFiles.detach())
   const loader = createSourceLoader({
     '@/entities/design-canvas/store': { useDesignCanvas },
     './ImageTools': { ImagePromptComposer: () => null },
-    '@/services/acp': { connect: async () => ({ request: async (method: string, args: { path?: string }) => {
-      requests.push([method, args])
-      if (request) return request(method, args)
-      if (method === '_monkeyai/workspace/link') return { url: 'http://127.0.0.1/files/poster.png' }
-      return { path: args.path, kind: 'unavailable', reason: 'too_large' }
-    } }) },
+    '@/services/acp': { connect: async () => agent, onConnection: (listener: (connected: boolean) => void) => { connections.add(listener); return () => connections.delete(listener) } },
+    '@/services/acp/files': { clientFiles },
     '@/shared/notify-error': { notifyError: () => {} },
     'sonner': { toast: { success: () => {}, error: () => {} } },
     './CanvasNavigation': { CanvasNavigation: (props: any) => { navigationProps = props; return null } },
@@ -66,8 +91,38 @@ async function fixture(t: TestContext, node: CanvasNode | CanvasNode[] | null = 
   })
   const render = async (agentRunning = false, designType: string | null = 'image') => React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: designType ?? undefined, agentRunning, onPreview: () => {} })))
   await render()
-  return { container, requests, state, render, navigation: () => navigationProps }
+  return { container, requests, state, render, navigation: () => navigationProps, reconnect: () => { for (const listener of connections) listener(true) } }
 }
+
+test('remote generated images larger than the ACP frame budget use the existing file channel', async t => {
+  const imageUrl = `data:image/png;base64,${'A'.repeat(2 * 1024 * 1024)}`
+  let reads = 0
+  const f = await fixture(t, poster, undefined, undefined, undefined, false, async link => {
+    reads++
+    assert.match(link.url, /^https:\/\/control\.test\/api\/v1\/endpoints\//)
+    return { path: link.fileRef.path, kind: 'image', imageUrl }
+  })
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 500)) })
+  assert.equal(reads, 1)
+  assert.equal(f.container.querySelector('img')?.getAttribute('src'), imageUrl)
+  assert.doesNotMatch(f.container.textContent ?? '', /图片加载失败/)
+  assert.deepEqual(f.requests.map(([method]) => method), ['_monkeyai/workspace/link'])
+})
+
+test('a failed remote image reloads after reconnect even when the canvas revision is unchanged', async t => {
+  let disconnected = true
+  const f = await fixture(t, poster, undefined, undefined, undefined, false, async link => {
+    if (disconnected) throw new Error('ACP connection closed')
+    return { path: link.fileRef.path, kind: 'image', imageUrl: 'data:image/png;base64,AA==' }
+  })
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 500)) })
+  assert.match(f.container.textContent ?? '', /ACP connection closed/)
+  disconnected = false
+  await React.act(async () => f.reconnect())
+  assert.equal(f.container.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,AA==')
+  assert.doesNotMatch(f.container.textContent ?? '', /图片加载失败/)
+  assert.equal(f.state.documents.s.updatedAt, 1)
+})
 
 test('uncommitted Logo artifacts keep the generation animation between tool calls and stop it on interruption', async t => {
   const page: CanvasNode = { id: 'concepts', type: 'html', title: 'Logo 概念板', entry: 'artifacts/concepts/index.html', draft: true, x: 0, y: 0, width: 1200, height: 1040, zIndex: 0 }

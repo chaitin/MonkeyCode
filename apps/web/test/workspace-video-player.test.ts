@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test, type TestContext } from 'node:test'
+import type { ClientContext } from '@agentclientprotocol/sdk'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
@@ -25,7 +26,7 @@ async function fixture(t: TestContext, count = 1) {
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@/services/acp': { connect: async () => ({ request: async () => ({ url: `http://localhost/video-${++links}.mp4` }) }) },
-    '@/services/acp/files': { clientFiles: { isRemote: () => remote, link: async (_agent: unknown, request: { fileRef?: unknown }) => { references.push(request.fileRef); return { fileRef: { path: 'video.mp4' } } }, save: async (_agent: unknown, request: { sessionId: string; path: string }, signal: AbortSignal) => { await save(request.sessionId, request.path, 'remote'); signal.throwIfAborted() } } },
+    '@/services/acp/files': { clientFiles: { isRemote: () => remote, resourceUrl: async (agent: ClientContext, request: { sessionId: string; path: string; fileRef?: unknown }) => { if (remote) { references.push(request.fileRef); return `http://localhost/remote-${++links}` }; if (request.fileRef) throw new Error('device_target_changed'); return (await agent.request<{ url: string }>('_monkeyai/workspace/link', request)).url }, releaseResource: (url: string) => { if (url.includes('/remote-')) released.push(url) }, save: async (_agent: unknown, request: { sessionId: string; path: string }, signal: AbortSignal) => { await save(request.sessionId, request.path, 'remote'); signal.throwIfAborted() } } },
     '@/services/host': { host: { kind: 'electron', saveWorkspaceVideo: (...args: [string, string, string]) => save(...args), cancelWorkspaceVideo: async (id: string) => { cancelled.push(id) }, files: { media: async () => `http://localhost/remote-${++links}`, releaseMedia: async (url: string) => { released.push(url) } } } },
     './GeneratedVideoControls': { GeneratedVideoControls: ({ onDownload, saving }: { onDownload(): void; saving: boolean }) => React.createElement('button', { 'data-download': true, onClick: onDownload, disabled: saving }, 'download') },
   })

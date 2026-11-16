@@ -1,9 +1,15 @@
+/**
+ * [INPUT]: 依赖媒体实现、源码加载器和显式宿主替身。
+ * [OUTPUT]: 验证音量曲线、增益与调度。
+ * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { MediaProjectMediaClip, MediaProjectTrack } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 
-const loader = createSourceLoader({ '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {}, '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/clip.mp4' }) }) }, '@/services/design': { designCall: async () => ({ source: 'assets/images/imported.png' }) } })
+const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {}, '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/clip.mp4' }) }) }, '@/services/design': { designCall: async () => ({ source: 'assets/images/imported.png' }) } })
 const volume = loader.load(loader.source('features/design-canvas/media-project-volume.ts')) as {
   mediaProjectVolumeAt(clip: { volume?: number; volumeKeyframes?: Array<{ id: string; timeMs: number; volume: number }>; durationMs: number }, elapsedMs: number): number
   mediaProjectClipAudible(clip: { volume?: number; volumeKeyframes?: Array<{ volume: number }> }): boolean

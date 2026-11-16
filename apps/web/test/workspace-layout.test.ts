@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook 与 DOM 替身。
- * [OUTPUT]: 验证远程画布启用可见但禁用且不影响本机，验证创建中与普通会话交接共用稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
+ * [OUTPUT]: 验证画布入口随远程能力协商更新且不影响本机，验证创建中与普通会话交接共用稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
  * [POS]: 工作台组合层回归；普通任务注入四工具导航且终端仅显式切换时创建；会话、退出弹窗与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,7 @@ import { create } from 'zustand'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
+import type { ClientContext } from '@agentclientprotocol/sdk'
 
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
@@ -129,6 +130,7 @@ const sessionToolsLoader = createSourceLoader({
   './DesignBrowserSurface': { DesignBrowserSurface: Empty },
 })
 const { SessionTools } = sessionToolsLoader.load(sessionToolsLoader.source('pages/SessionTools.tsx'))
+const { clientCapabilityWrites } = sessionToolsLoader.load(sessionToolsLoader.source('services/acp/capability-writes.ts')) as typeof import('../src/services/acp/capability-writes.ts')
 function SessionRoute() {
   const { WorkspaceToolsPortal } = dependencies['@/features/workspace/SessionWorkspace'] as { WorkspaceToolsPortal: React.ComponentType<React.PropsWithChildren> }
   const context = (dependencies['@/features/workspace/useContextPanel'] as any).useContextPanel()
@@ -155,17 +157,30 @@ new Function('require', 'exports', 'module', code)(
   module,
 )
 
-test('remote canvas activation stays visible but disabled without blocking local activation', async t => {
+test('canvas activation follows remote negotiation and permission changes without blocking local activation', async t => {
   const container = document.body.appendChild(document.createElement('div'))
   const root = createRoot(container)
   visible = true; sessionId = 's'; designSession = false; remote = true; workspaceTool = 'canvas'
-  t.after(async () => { remote = false; workspaceTool = 'browser'; enabledCanvases.length = 0; await React.act(async () => root.unmount()); container.remove() })
+  t.after(async () => { remote = false; workspaceTool = 'browser'; enabledCanvases.length = 0; await React.act(async () => root.unmount()); clientCapabilityWrites.detach(); container.remove() })
   await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
   const button = container.querySelector<HTMLButtonElement>('.workbench-canvas-entry button')!
   assert.equal(button.disabled, true)
   assert.match(container.textContent!, /design.remoteUnavailable/)
   await React.act(async () => button.click())
   assert.deepEqual(enabledCanvases, [])
+  const target = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay' as const, name: '远程测试设备' }
+  const agent = {} as ClientContext
+  const endpoint = { target, httpBase: 'https://relay.test/proxy/', token: 'test', scopes: ['session:read', 'session:control', 'files:read', 'files:write'] }
+  const support = { version: 2, maxBytes: protocol.CAPABILITY_WRITE_MAX_BYTES }
+  const operations = { version: 1, methods: [protocol.CAPABILITY_INVOKE_METHOD] }
+  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, support, operations))
+  assert.equal(button.disabled, false, '已挂载的入口随协商结果开放，不依赖重新打开面板')
+  await React.act(async () => button.click())
+  assert.deepEqual(enabledCanvases.splice(0), ['monkeyai-design'])
+  await React.act(async () => clientCapabilityWrites.attach(agent, { ...endpoint, scopes: endpoint.scopes.filter(scope => scope !== 'files:write') }, support, operations))
+  assert.equal(button.disabled, true, '重连后缺少写权限仍禁用')
+  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, undefined, operations))
+  assert.equal(button.disabled, true, '旧运行时未声明能力仍禁用')
   remote = false
   await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
   assert.equal(button.disabled, false)

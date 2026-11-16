@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖固定窗口目标、可信设备代理、当前连接票据、文件链接、宿主网络与诊断回调。
- * [OUTPUT]: 有界预览、媒体分段续签/指纹核验、原子保存与脱敏失败诊断。
+ * [OUTPUT]: 有界预览、媒体分段续签/指纹核验、原子保存与脱敏失败诊断；预览复用资源等待队列。
  * [POS]: 控制端文件字节入口；只向设备代理发送 ticket，拒绝重定向与 Cookie；诊断不记录凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -219,7 +219,7 @@ export class RemoteFiles {
 
   async preview(link: DeviceFileLink): Promise<SessionFilePreview> {
     const path = this.checkedRef(link.fileRef).path, extension = extname(path).toLowerCase(), image = IMAGE_TYPES[extension]
-    const release = this.reserve()
+    const release = await this.reserveAsset(this.abort.signal)
     let response: Response | undefined
     const limit = image ? IMAGE_BYTES : TEXT_BYTES
     try {

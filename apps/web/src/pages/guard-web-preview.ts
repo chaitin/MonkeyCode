@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖产物 HTML 字符串。
+ * [OUTPUT]: 注入视口、自适应宽度与纵向滚动约束。
+ * [POS]: 设计网页预览的文档适配；不接管产物自身响应式布局。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /** 网页预览按窗口宽度适配，超出高度时可以滚动；固定画布不得裁成不可滚动的一角。响应式布局仍由产物自身负责。 */
 export function guardWebPreview(content: string): string {
   const viewport = /<meta\b[^>]*\bname\s*=\s*["']viewport["']/i.test(content)

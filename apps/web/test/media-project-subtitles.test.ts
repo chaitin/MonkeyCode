@@ -1,12 +1,18 @@
+/**
+ * [INPUT]: 依赖媒体实现、源码加载器和显式宿主替身。
+ * [OUTPUT]: 验证字幕与裁剪、速度及反向播放的时间映射。
+ * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { MediaProjectMediaClip, VideoSubtitle } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 const drawn: VideoSubtitle[] = []
-const loader = createSourceLoader({ './video-subtitles': { subtitleVisible: (subtitle: VideoSubtitle, time: number) => time >= subtitle.startMs && (subtitle.endMs === undefined || time < subtitle.endMs), drawVideoSubtitle: (_ctx: unknown, subtitle: VideoSubtitle) => drawn.push(subtitle) } })
+const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} }, './video-subtitles': { subtitleVisible: (subtitle: VideoSubtitle, time: number) => time >= subtitle.startMs && (subtitle.endMs === undefined || time < subtitle.endMs), drawVideoSubtitle: (_ctx: unknown, subtitle: VideoSubtitle) => drawn.push(subtitle) } })
 const { drawMediaProjectVideoSubtitles } = loader.load(loader.source('features/design-canvas/media-project-subtitles.ts')) as typeof import('../src/features/design-canvas/media-project-subtitles.ts')
-const { splitMediaProjectClip } = createSourceLoader({ '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {}, '@/services/acp': {}, './AudioNodeContent': {}, '@/services/design': {} }).load(loader.source('features/design-canvas/MediaProjectTools.tsx')) as typeof import('../src/features/design-canvas/MediaProjectTools.tsx')
+const { splitMediaProjectClip } = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {}, '@/services/acp': {}, './AudioNodeContent': {}, '@/services/design': {} }).load(loader.source('features/design-canvas/MediaProjectTools.tsx')) as typeof import('../src/features/design-canvas/MediaProjectTools.tsx')
 const subtitle: VideoSubtitle = { id: 's', text: '对白', x: .5, y: .2, fontFamily: 'Arial', fontSize: 48, fontWeight: 700, color: '#ffffff', startMs: 2_000, endMs: 3_000 }
 const clip: MediaProjectMediaClip = { id: 'c', kind: 'video', source: 'assets/videos/a.mp4', startMs: 5_000, durationMs: 4_000, sourceStartMs: 1_000, sourceEndMs: 5_000, subtitles: [subtitle] }
 const visible = (item: MediaProjectMediaClip, time: number) => { drawn.length = 0; drawMediaProjectVideoSubtitles({} as CanvasRenderingContext2D, item, time, 1080, 1920); return drawn.length > 0 }

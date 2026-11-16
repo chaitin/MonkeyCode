@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 依赖工作区列表、设计导入命令、文件通道和工程轨道约束。
+ * [OUTPUT]: 提供素材选择、时长读取、分块上传与批量导入。
+ * [POS]: 工程素材入口；读取远程素材复用鉴权代理，取消或读取结束释放代理。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MediaProjectCanvasNode, WorkspaceDirectory } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import { designCall } from '@/services/design'
 import { MEDIA_PROJECT_IMAGE_CLIP_MS, MEDIA_PROJECT_MAX_TRACKS, type MediaProjectSource } from './media-project-sources'
 import { projectFileKind, isSvgFile, projectLocalFileMime, readProjectFileDataUrl, readProjectFileDuration } from './media-project-files'
@@ -138,8 +145,9 @@ export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, 
             let durationMs = MEDIA_PROJECT_IMAGE_CLIP_MS
             if (item.kind !== 'image') {
               let url = item.previewUrl
-              if (!url) { const agent = await connect(); url = (await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: item.path! })).url }
-              durationMs = await readProjectFileDuration(url, item.kind, abort.signal)
+              if (!url) { const agent = await connect(); url = await clientFiles.resourceUrl(agent, { sessionId, path: item.path! }, abort.signal) }
+              try { durationMs = await readProjectFileDuration(url, item.kind, abort.signal) }
+              finally { if (!item.previewUrl) clientFiles.releaseResource(url) }
             }
             const commit = (input: { name: string; dataUrl: string } | { name: string; uploadId: string } | { sourcePath: string | undefined }) => designCall<{ source: string }>('canvas_import_project_source', { sessionId, nodeId: node.id, kind: item.kind, ...input })
             const { source } = item.file && item.kind !== 'image'

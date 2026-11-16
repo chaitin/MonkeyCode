@@ -1,14 +1,15 @@
 /**
- * [INPUT]: 依赖画布实体状态、设计服务、媒体与节点编辑组件，以及页面注入的会话操作。
+ * [INPUT]: 依赖画布实体状态、设计服务、文件协调器、连接恢复通知和页面注入的会话操作。
  * [OUTPUT]: 按设计图片状态禁用新图片操作，保留原图与旧任务入口； 提供 DesignCanvas，展示和编辑节点，执行预览、导出与媒体操作；底部工具栏集中提供整份 PPT 的校对、预览与下载。
- * [POS]: design-canvas 的画布组合入口；会话发送与工具面板开关由页面提供，工具外框由 workspace 承载。
+ * [POS]: design-canvas 的画布组合入口；远程正文走文件通道，连接恢复重载失败资源；会话发送与工具面板开关由页面提供，工具外框由 workspace 承载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
 import type { AudioCanvasNode, CanvasBezierAnchor, CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, ModelListing, SessionFilePreview, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoSequenceCanvas, VideoTimelineClip, VideoAudioTrack, VideoSubtitle, VideoWatermark } from '@monkeyai/protocol'
 import { productionState } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
-import { connect } from '@/services/acp'
+import { connect, onConnection } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import { notifyError } from '@/shared/notify-error'
 import { errorMessage, friendlyError } from '@/shared/errors'
 import i18next from 'i18next'
@@ -324,17 +325,24 @@ function NodeContent({ sessionId, designPath, designType, node, revision, agentR
     if (node.type === 'video' || node.type === 'audio' || htmlDraft || !path) return
     let cancelled = false
     let retryTimer: number | undefined
+    const resourceUrls: string[] = []
     void connect().then(async agent => {
       const read = (assetPath: string) => {
         if (cancelled) throw new Error('canvas_load_cancelled')
-        return agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId, path: assetPath })
+        return clientFiles.preview(agent, { sessionId, path: assetPath })
+      }
+      const link = async (assetPath: string) => {
+        const url = await clientFiles.resourceUrl(agent, { sessionId, path: assetPath })
+        if (cancelled) clientFiles.releaseResource(url)
+        else resourceUrls.push(url)
+        return url
       }
       if (composite) {
         if (previewPath) {
           const thumbnail = await read(previewPath).catch(() => undefined)
           if (thumbnail?.kind === 'image' && thumbnail.imageUrl) return { ...thumbnail, path: previewPath }
         }
-        const { url } = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path })
+        const url = await link(path)
         return { path, kind: 'image' as const, imageUrl: url }
       }
       let value: SessionFilePreview | undefined
@@ -349,17 +357,17 @@ function NodeContent({ sessionId, designPath, designType, node, revision, agentR
         if (attempt < 2) await new Promise(resolve => { retryTimer = window.setTimeout(resolve, 150 * (attempt + 1)) })
       }
       if (!value) throw new Error('canvas_asset_unavailable')
-      // workspace/read 把图片内联成 data URL，超过 12MB 会返回 too_large。合成海报经常更大，改用限时文件地址直接给 <img>。
+      // 正文预览有 12 MiB 图片上限；大图改用资源地址，远程地址由宿主代理鉴权。
       if (node.type === 'image' && value.kind === 'unavailable' && value.reason === 'too_large') {
-        const link = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path })
-        if (link?.url) return { path, kind: 'image' as const, imageUrl: link.url }
+        const url = await link(path)
+        if (url) return { path, kind: 'image' as const, imageUrl: url }
       }
       if (node.type !== 'html' || value.kind !== 'html' || typeof value.content !== 'string') return value
-      const link = (assetPath: string) => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: assetPath }).then(result => result.url)
       return { ...value, rawContent: value.content, content: await hydrateHtmlAssets(path, value.content, read, link) }
     }).then(value => {
       if (!cancelled && mounted.current && loadedResource.current === resource && revision >= loadedRevision.current) {
         loadedRevision.current = revision
+        setImageFailure(undefined)
         setData(value)
       }
     }).catch(error => {
@@ -367,9 +375,17 @@ function NodeContent({ sessionId, designPath, designType, node, revision, agentR
         loadedRevision.current = revision
         setData({ path, kind: 'unavailable', loadError: `${previewErrorDetail(error)}${path ? `\n路径：${path}` : ''}` })
       }
+      cancelled = true
+      resourceUrls.forEach(url => clientFiles.releaseResource(url))
     })
-    return () => { cancelled = true; window.clearTimeout(retryTimer) }
+    return () => { cancelled = true; window.clearTimeout(retryTimer); resourceUrls.forEach(url => clientFiles.releaseResource(url)) }
   }, [sessionId, node.type, path, previewPath, composite, revision, htmlDraft, reload, agentRunning])
+  useEffect(() => {
+    if (data?.kind !== 'unavailable' && !imageFailure) return
+    return onConnection(connected => {
+      if (connected) { setData(undefined); setImageFailure(undefined); setReload(value => value + 1) }
+    })
+  }, [data?.kind, imageFailure])
   useEffect(() => {
     // 写文件不一定改变画布版本；生成期间短暂缺失可恢复，但不无限轮询真实错误。
     if (!agentRunning || data?.kind !== 'unavailable' || !(data.reason === 'missing' || /\b(?:missing|workspace_missing|ENOENT)\b/.test(data.loadError ?? '')) || automaticRetries.current >= 5) return
@@ -911,10 +927,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         : undefined
       await downloadCanvasImage(node, [], designPath, async path => {
         const originalPath = compositeSource ? `${designPath}/${compositeSource}` : path
-        const { url } = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: originalPath })
-        const response = await fetch(url)
-        if (!response.ok) throw new Error(`图片读取失败：HTTP ${response.status}`)
-        return response.blob()
+        return clientFiles.readBlob(agent, { sessionId, path: originalPath })
       }, format)
     } catch (error) { notifyError(error, '下载图片失败') }
     finally { setDownloading(false) }
@@ -946,10 +959,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     try {
       const result = await designCall<{ source: string }>('canvas_export_video_gif', { sessionId, nodeId: node.id })
       const agent = await connect()
-      const { url } = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: `${designPath}/${result.source}` })
-      const response = await fetch(url)
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const blobUrl = URL.createObjectURL(await response.blob())
+      const blobUrl = URL.createObjectURL(await clientFiles.readBlob(agent, { sessionId, path: `${designPath}/${result.source}` }))
       const anchor = window.document.createElement('a')
       anchor.href = blobUrl
       anchor.download = `${(node.title?.trim() || '图片时间轴').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.gif`
@@ -965,10 +975,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     setDownloading(true)
     try {
       const agent = await connect()
-      const { url } = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: `${designPath}/${node.source}` })
-      const response = await fetch(url)
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const original = await response.blob()
+      const original = await clientFiles.readBlob(agent, { sessionId, path: `${designPath}/${node.source}` })
       const blob = node.audioTracks?.length
         ? await (await import('./video-audio-export')).exportVideoWithAudio(sessionId, designPath, node, original)
         : hasColorGrading(node.colorGrading) || Boolean(node.subtitles?.length)
@@ -1362,7 +1369,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     importing.current = true; setImportBusy(true)
     try {
       const agent = await connect()
-      const preview = await agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId, path })
+      const preview = await clientFiles.preview(agent, { sessionId, path })
       if (preview.kind !== 'image' || !preview.imageUrl) throw new Error('仅支持 PNG、JPG、WebP、GIF 图片')
       await importDataUrl(name, preview.imageUrl, viewCenter())
       toast.success('已添加到画布')
@@ -1387,7 +1394,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       importing.current = true; setImportBusy(true)
       try {
         const agent = await connect()
-        const preview = await agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId, path: workspaceImage.path })
+        const preview = await clientFiles.preview(agent, { sessionId, path: workspaceImage.path })
         if (preview.kind !== 'image' || !preview.imageUrl) throw new Error('仅支持 PNG、JPG、WebP、GIF 图片')
         if (committedSessionId.current !== sessionId) return
         if (targetVideo) {
@@ -2210,20 +2217,14 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       .then(() => { setWatermarkingVideoId(undefined); setWatermarkPreview(undefined); toast.success(watermark ? '水印已应用' : '水印已移除') })
       .catch(error => notifyError(error, '水印设置失败'))
   }
-  const videoSourceLink = async (source: string) => {
-    const agent = await connect()
-    const { url } = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: `${designPath}/${source}` })
-    return url
-  }
   const extractVideoAudio = async (node: VideoCanvasNode) => {
     const taskKey = `${sessionId}:${node.id}`
     if (!node.source || node.empty || isNodeLocked(node) || extractingAudio[taskKey]) return
     setExtractingAudio(current => ({ ...current, [taskKey]: true }))
     try {
-      const url = await videoSourceLink(node.source)
-      const response = await fetch(url)
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const result = await extractAudioFromVideo(await response.blob(), {
+      const agent = await connect()
+      const original = await clientFiles.readBlob(agent, { sessionId, path: `${designPath}/${node.source}` })
+      const result = await extractAudioFromVideo(original, {
         name: node.title || node.source.split('/').at(-1),
         startMs: node.trimStartMs,
         endMs: node.trimEndMs,
@@ -2248,11 +2249,14 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     const taskKey = `${sessionId}:${node.id}`
     if (!node.source || node.empty || isNodeLocked(node) || capturingFrame[taskKey]) return
     setCapturingFrame(current => ({ ...current, [taskKey]: true }))
+    let resourceUrl: string | undefined
     try {
+      const agent = await connect()
+      resourceUrl = await clientFiles.resourceUrl(agent, { sessionId, path: `${designPath}/${node.source}` })
       await useDesignCanvas.getState().importImage(sessionId, {
         ...scopeInput,
         name: `${node.title?.trim() || '视频'}-截帧.jpg`,
-        dataUrl: await captureVideoFrame(await videoSourceLink(node.source), timeMs),
+        dataUrl: await captureVideoFrame(resourceUrl, timeMs),
         x: node.x + node.width + 96,
         y: node.y,
         // 新图片容器沿用它所属视频容器当时的宽高，画面不会因为图片自身像素尺寸而换一个大小。
@@ -2262,7 +2266,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       if (committedSessionId.current === sessionId) setFrameVideoId(current => current === node.id ? undefined : current)
       toast.success('已把选中画面截取为图片容器')
     } catch (error) { notifyError(error, '截帧失败') }
-    finally { setCapturingFrame(current => { const next = { ...current }; delete next[taskKey]; return next }) }
+    finally { if (resourceUrl) clientFiles.releaseResource(resourceUrl); setCapturingFrame(current => { const next = { ...current }; delete next[taskKey]; return next }) }
   }
   const resizeNodeToAspectRatio = (node: ImageCanvasNode | VideoCanvasNode, aspectRatio: string, failureMessage: string) => {
     if (isNodeLocked(node)) return

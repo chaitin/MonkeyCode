@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体实现、源码加载器和显式宿主替身。
+ * [OUTPUT]: 验证工程编辑、轨道移动和媒体操作。
+ * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -8,7 +14,7 @@ import { createSourceLoader } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
 const waveformWindows: Array<{ sourceStartMs?: number; durationMs?: number }> = []
-const loader = createSourceLoader({
+const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
   '@hugeicons/react': { HugeiconsIcon: () => null },
   '@hugeicons/core-free-icons': {},
   '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/clip.mp4' }) }) },
@@ -37,7 +43,7 @@ const { arrangeMediaProjectClips, moveMediaProjectClip, moveMediaProjectClipToTr
   moveMediaProjectClipToTrack(tracks: MediaProjectTrack[], options: { trackId: string; targetTrackId: string; clipId: string; startMs: number }): MediaProjectTrack[]
 }
 
-const { audioPeaksInRange } = createSourceLoader({ '@/services/acp': { connect: async () => ({ request: async () => ({}) }) }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} }).load(loader.source('features/design-canvas/AudioNodeContent.tsx')) as {
+const { audioPeaksInRange } = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} }, '@/services/acp': { connect: async () => ({ request: async () => ({}) }) }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} }).load(loader.source('features/design-canvas/AudioNodeContent.tsx')) as {
   audioPeaksInRange(peaks: number[], sourceDurationMs: number, fromMs: number, durationMs: number, bars: number): number[]
 }
 
@@ -1819,7 +1825,7 @@ test('a clip boundary keeps both media elements mounted instead of reloading the
 
 test('workspace media links are requested once per session and path', async () => {
   let requests = 0
-  const linkLoader = createSourceLoader({ '@/services/acp': { connect: async () => ({ request: async () => { requests += 1; return { url: 'https://media.example/cached.mp4' } } }) } })
+  const linkLoader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} }, '@/services/acp': { connect: async () => ({ request: async () => { requests += 1; return { url: 'https://media.example/cached.mp4' } } }) } })
   const { workspaceMediaLink } = linkLoader.load(linkLoader.source('features/design-canvas/MediaProjectVisuals.tsx')) as { workspaceMediaLink(sessionId: string, path: string): Promise<string | undefined> }
   const both = await Promise.all([workspaceMediaLink('session-cache', 'assets/videos/cached.mp4'), workspaceMediaLink('session-cache', 'assets/videos/cached.mp4')])
   assert.deepEqual(both, ['https://media.example/cached.mp4', 'https://media.example/cached.mp4'])

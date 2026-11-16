@@ -83,7 +83,7 @@ async function fixture(t: TestContext) {
       }
       throw new Error(`Unexpected call: ${name}`)
     } },
-    '@/services/acp': { connect: async () => ({ request: async (_name: string, input: any) => ({ url: input.path, kind: 'unavailable', reason: 'unsupported' }) }) },
+    '@/services/acp': { onConnection: () => () => {}, connect: async () => ({ request: async (_name: string, input: any) => ({ url: input.path, kind: 'unavailable', reason: 'unsupported' }) }) },
     '@/services/host': { windowTarget: () => undefined, host: { kind: 'web', platform: 'linux' } },
     '@/entities/account/store': { useAuth: Object.assign((selector: (state: { account: null }) => unknown) => selector({ account: null }), { getState: () => ({ account: null }) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },

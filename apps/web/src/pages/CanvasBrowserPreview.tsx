@@ -1,8 +1,15 @@
+/**
+ * [INPUT]: 依赖文件协调器与本机临时页面发布、HTML 素材内联和预览文档约束。
+ * [OUTPUT]: 提供 useCanvasBrowserNavigation，返回已发布页面及按请求隔离的错误。
+ * [POS]: 本机画布产物到内置浏览器导航的适配层；远程不启用，过期读取不覆盖当前页面。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
-import type { HtmlCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
+import type { HtmlCanvasNode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import { errorMessage } from '@/shared/errors'
 import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import { fitSlidePreview } from './fit-slide-preview'
@@ -21,7 +28,7 @@ export function useCanvasBrowserNavigation(scope: WorkspaceScope, preview: { des
     let current = true
     setFailure(null)
     void connect().then(async agent => {
-      const read = (assetPath: string) => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: scope.sessionId, path: assetPath })
+      const read = (assetPath: string) => clientFiles.preview(agent, { sessionId: scope.sessionId, path: assetPath })
       const result = await read(path)
       if (result.kind !== 'html' || typeof result.content !== 'string') throw new Error('HTML preview unavailable')
       // 只有幻灯片的 srcDoc 需要内联图片；原型通过 /files 读取相邻资源，避免 Base64 撑破页面发布上限。

@@ -10,7 +10,7 @@ import { createSourceLoader } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createMediaProjectGainMock } from './helpers/media-project-export-mock.ts'
 
-const loader = createSourceLoader({
+const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
   '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/asset' }) }) },
 })
 const { encodeWav, drawSubtitle, exportMediaProjectWav } = loader.load(loader.source('features/design-canvas/media-project-export.ts')) as any

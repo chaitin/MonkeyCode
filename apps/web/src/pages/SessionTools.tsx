@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 WorkbenchTools、WorkspacePanel、画布内容、浏览器及显式工具开关。
+ * [INPUT]: 依赖设计准入订阅、WorkbenchTools、WorkspacePanel、画布内容及显式工具开关。
  * [OUTPUT]: 为所有会话装配同一棵工具树，启用画布或交换面板不重挂文件与终端；节点预览打开对应浏览器内容，整份 PPT 预览由画布自行发起。
- * [POS]: SessionPage 的工具组合层；设计能力只扩展画布和浏览器内容；只在浏览器可见时持有原生浏览器，保留设计通知与重同步，检索不抢面板开关。
+ * [POS]: SessionPage 的工具组合层；设计能力只扩展画布和浏览器内容；仅本机浏览器可见时持有原生浏览器，保留设计通知与重同步，检索不抢面板开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloneElement, isValidElement, useEffect, useState, type ReactNode } from 'react'
@@ -10,6 +10,7 @@ import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { CanvasNode, SessionFileChange } from '@monkeyai/protocol'
 import { host, windowTarget } from '@/services/host'
 import { onDesignNotification } from '@/services/design'
+import { useDesignAvailable } from '@/services/design/availability'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { useSessions } from '@/features/sessions/store'
 import { BrowserPane } from '@/features/workspace/BrowserPane'
@@ -38,12 +39,14 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
   design?: boolean
   children?: ReactNode
 }) {
+  const designAvailable = useDesignAvailable()
+  const remote = windowTarget()?.transport === 'relay'
   const [researchHold, setResearchHold] = useState(false)
   // 设计预览需要应用内视图；鸿蒙仅保留普通工具里的个人浏览器。
   const embeddedBrowser = host.platform !== 'ohos'
   const [previewNodeId, setPreviewNodeId] = useState<string>()
   const leaseId = `canvas:${sessionId}`
-  const browserActive = design && embeddedBrowser && panels.includes('browser')
+  const browserActive = design && !remote && embeddedBrowser && panels.includes('browser')
   // 通知恢复后补读断线期间的画布与设计状态，不改变用户的面板开关。
   useEffect(() => design ? onDesignNotification({
     canvasChanged: value => useDesignCanvas.getState().changed(value),
@@ -61,19 +64,19 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
     else releaseEmbeddedBrowser(leaseId)
     return () => releaseEmbeddedBrowser(leaseId)
   }, [browserActive, leaseId])
-  useEffect(() => design ? host.browser.onResearch?.(target => {
+  useEffect(() => design && !remote ? host.browser.onResearch?.(target => {
     if (target.accountId !== scope.accountId || target.sessionId !== sessionId || target.phase === 'done' || !/^https?:/i.test(target.url)) return
     setResearchHold(true)
-  }) : undefined, [design, scope.accountId, sessionId])
-  useEffect(() => design ? host.browser.onBuiltinVisibility?.(target => {
+  }) : undefined, [design, remote, scope.accountId, sessionId])
+  useEffect(() => design && !remote ? host.browser.onBuiltinVisibility?.(target => {
     if (target.accountId !== scope.accountId || target.sessionId !== sessionId) return
     if (target.visible) { setResearchHold(true); onOpenPanel('browser') }
     else onClosePanel('browser')
-  }) : undefined, [design, scope.accountId, sessionId, onOpenPanel, onClosePanel])
+  }) : undefined, [design, remote, scope.accountId, sessionId, onOpenPanel, onClosePanel])
   useEffect(() => {
-    if (!design) return
+    if (!design || remote) return
     void host.browser.reportBuiltinVisibility?.(scope, browserActive).catch(() => {})
-  }, [design, scope, browserActive])
+  }, [design, remote, scope, browserActive])
   const openPreview = (nodeId?: string) => {
     setPreviewNodeId(nodeId)
     setResearchHold(false)
@@ -82,12 +85,12 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
   const imagePreview = preview?.nodes.some(node => node.id === previewNodeId && node.type === 'image')
   return <WorkbenchTools key={JSON.stringify(scope)} scope={scope} panels={panels} onReplace={onReplacePanel} onClose={onClosePanel} browser={!design || embeddedBrowser}
       renderCanvas={() => !design
-        ? <WorkspaceCanvasEntry unavailable={windowTarget()?.transport === 'relay'} disabled={canvasDisabled || !onEnableCanvas} onEnable={onEnableCanvas ?? (async () => {})} />
+        ? <WorkspaceCanvasEntry unavailable={!designAvailable} disabled={canvasDisabled || !onEnableCanvas} onEnable={onEnableCanvas ?? (async () => {})} />
         : <div className="design-surface-pane">{isValidElement(children)
         ? cloneElement(children, { onPreview: openPreview } as Record<string, unknown>)
         : children}</div>}
       renderPanel={(tool, active) => {
-        if (tool !== 'browser' || !design) return <WorkspacePanel cwd={cwd} files={files} fixedTab={tool} active={active} navigationOnly={deck}
+        if (tool !== 'browser' || !design || (remote && !preview)) return <WorkspacePanel cwd={cwd} files={files} fixedTab={tool} active={active} navigationOnly={deck}
           browserControl={host.features?.browserControl !== false && <BrowserControlPanel scope={scope} active={active && tool === 'browser'} />} />
         return <div className={`design-surface-pane ${preview ? 'is-preview' : 'is-browser'}`}>
           {researchHold ? <BrowserPane scope={scope} active={active} navigation={null} navigationOnly={deck} />

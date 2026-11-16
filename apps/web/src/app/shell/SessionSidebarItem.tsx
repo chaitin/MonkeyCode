@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖会话投影、当前专家头像、提醒选择器、路由及父侧栏传入的选择和菜单动作。
- * [OUTPUT]: 提供会话行、可批量选择判定、只读提示、归档时间及文字提醒；菜单状态由父侧栏统一协调，窗口化列表保留完整位置和数量。
+ * [INPUT]: 依赖会话投影、共享设计准入订阅、当前专家头像、提醒选择器、路由及父侧栏传入的选择和菜单动作。
+ * [OUTPUT]: 提供会话行、可批量选择判定、随设计协商更新的只读提示、归档时间及文字提醒；菜单状态由父侧栏统一协调，窗口化列表保留完整位置和数量。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * [POS]: AppSidebar 的会话行；提醒与菜单共用行尾位置，归档无提醒时保留时间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,7 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@monkeya
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
 import { isDesignExecutor } from '@/features/sessions/session-status'
 import { isArchived, sessionLabel } from '@/features/sessions/session-groups'
-import { windowTarget } from '@/services/host'
+import { useDesignAvailable } from '@/services/design/availability'
 import { archivedListTimeLabel } from './archived-time'
 import { SessionExpertIcon } from './SessionExpertIcon'
 import { SidebarTitle } from './SidebarTitle'
@@ -51,7 +51,8 @@ export function SessionSidebarItem({ session: s, listPosition, listSize, pathnam
     const view = state.views[s.id]
     return isDesignExecutor(view && (view.configurationRevision ?? 0) >= (s.configurationRevision ?? 0) ? view : s)
   })
-  const remoteReadOnly = windowTarget()?.transport === 'relay' && designExecutor
+  const designAvailable = useDesignAvailable()
+  const remoteReadOnly = !designAvailable && designExecutor
   // ⋯ 和右键是两套菜单。任何一套开着，行都保持打开时的样子。
   const rowMenuOpen = menuOpen || actionOpen
   const to = `/sessions/${s.id}`

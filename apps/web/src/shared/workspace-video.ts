@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 来源会话、视频路径、取消信号与宿主文件通道。
+ * [INPUT]: 来源会话、视频路径、取消信号与文件协调器。
  * [OUTPUT]: 本机或带鉴权的远程播放地址；流式原文件保存，不在界面创建整文件副本。
- * [POS]: 对话与文件预览共用入口；远程 ticket 留在主进程。
+ * [POS]: 对话与文件预览共用入口；媒体代理创建与释放交给文件协调器，远程 ticket 留在主进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { ErrorCode, type DeviceFileRef } from '@monkeyai/protocol'
@@ -10,28 +10,17 @@ import { connect } from '@/services/acp'
 import { clientFiles } from '@/services/acp/files'
 import { host } from '@/services/host'
 
-const remoteMedia = new Set<string>()
 let downloads = 0
 export async function workspaceVideoUrl(sessionId: string, path: string, signal?: AbortSignal, fileRef?: DeviceFileRef): Promise<string> {
   const agent = await connect()
   signal?.throwIfAborted()
-  if (clientFiles.isRemote()) {
-    const link = await clientFiles.link(agent, { sessionId, path, ...(fileRef ? { fileRef } : {}) })
-    signal?.throwIfAborted()
-    const url = await host.files.media(link)
-    if (signal?.aborted) { await host.files.releaseMedia(url); signal.throwIfAborted() }
-    remoteMedia.add(url)
-    return url
-  }
-  if (fileRef) throw new Error(ErrorCode.deviceTargetChanged)
-  const { url } = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path })
-  signal?.throwIfAborted()
+  const url = await clientFiles.resourceUrl(agent, { sessionId, path, fileRef }, signal)
   if (!url) throw new Error('video_source_unavailable')
   return url
 }
 
 export function releaseWorkspaceVideoUrl(url: string) {
-  if (remoteMedia.delete(url)) void host.files.releaseMedia(url).catch(() => {})
+  clientFiles.releaseResource(url)
 }
 
 export function videoErrorKey(error: unknown): string {

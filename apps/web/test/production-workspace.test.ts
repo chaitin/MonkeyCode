@@ -53,7 +53,7 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
     'react-i18next': fakeTranslation(),
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/design-canvas/store': { useDesignCanvas },
-    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'unavailable' }) }) },
+    '@/services/acp': { onConnection: () => () => {}, connect: async () => ({ request: async () => ({ kind: 'unavailable' }) }) },
     '@/services/design': { onDesignNotification: () => () => {} },
     '@/features/sessions/store': { useSessions: { getState: () => ({ applyDesign() {}, reloadDesign() {} }) } },
     '@/services/host': { windowTarget: () => undefined, host: { browser: { onResearch: () => () => {}, onBuiltinVisibility: () => () => {}, reportBuiltinVisibility: async () => {} } } },

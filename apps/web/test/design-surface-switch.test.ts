@@ -46,7 +46,7 @@ test('PPT navigation keeps every tool mounted through pointer and keyboard focus
 })
 
 
-async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, options: { platform?: string; design?: boolean; deck?: boolean; preview?: boolean; panels?: string[]; terminalAvailable?: boolean } = {}) {
+async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, options: { platform?: string; design?: boolean; deck?: boolean; preview?: boolean; panels?: string[]; terminalAvailable?: boolean; remote?: boolean } = {}) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   let visibility: ((target: any) => void) | undefined, research: ((target: any) => void) | undefined
@@ -56,7 +56,7 @@ async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, optio
   const loader = navigationLoader({
     '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => null },
     '@/features/workspace/WorkspacePanel': { WorkspacePanel: ({ fixedTab, active }: { fixedTab: string; active: boolean }) => createElement('div', { 'data-workspace-tool': fixedTab, 'data-active': String(active) }, fixedTab) },
-    '@/services/host': { host: { platform: options.platform, browser: {
+    '@/services/host': { windowTarget: () => options.remote ? { transport: 'relay' } : null, host: { platform: options.platform, browser: {
       onResearch: (listener: typeof research) => { research = listener; return () => { research = undefined } },
       onBuiltinVisibility: (listener: typeof visibility) => { visibility = listener; return () => { visibility = undefined } },
       reportBuiltinVisibility: async (_scope: unknown, visible: boolean) => { reports.push(visible) },
@@ -110,6 +110,21 @@ async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, optio
     research: async (phase: string, sessionId = 's') => { await act(async () => research?.({ accountId: 'a', sessionId, url: 'https://example.com/source', phase })) },
     panels: () => panels, mounts: () => mounts, terminalOpens: () => terminalOpens }
 }
+
+test('remote design previews never claim or report the local session browser', async t => {
+  const f = await surfaceFixture(t, { remote: true, preview: true, panels: ['canvas', 'browser'] })
+  assert.ok(f.container.querySelector('[data-design-preview]'))
+  assert.equal(f.lease.embeddedBrowserHolder(), null)
+  assert.deepEqual(f.reports, [])
+  await f.research('running')
+  await f.visibility(false)
+  assert.deepEqual(f.panels(), ['canvas', 'browser'])
+  assert.equal(f.container.querySelector('[data-research-browser]'), null)
+  await f.close('browser')
+  await f.open('browser')
+  assert.deepEqual(f.reports, [])
+  assert.equal(f.lease.embeddedBrowserHolder(), null)
+})
 
 test('canvas, browser and files coexist; closing files never releases the visible browser or loses canvas drafts', async t => {
   const f = await surfaceFixture(t)

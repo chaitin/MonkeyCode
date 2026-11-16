@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信 IPC、窗口目标、原生保存对话框、限定账号服务器的 CA fetch、平台网络、日志与远程字节读取器。
- * [OUTPUT]: 注册文件预览、鉴权媒体代理和流式保存；账号/导航/关窗回收在途流与临时文件。
+ * [OUTPUT]: 注册文件预览、图片/音频/视频鉴权代理和流式保存；账号/导航/关窗回收在途流与临时文件。
  * [POS]: Desktop 文件消费组合根；renderer 不得指定保存路径或授权域名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -120,9 +120,9 @@ export function setupFiles(): void {
     const current = reader(event.sender)
     // describe/asset 在发送票据前核对精确设备、路径和可信 origin。
     const ref = parseDeviceFileRef(value.fileRef)
-    if (deviceKey(ref) !== deviceKey(current.scope.target) || !/\.(mp4|m4v|mov|webm|ogv)$/i.test(ref.path)) throw new Error(ErrorCode.invalidFileLink)
-    const types: Record<string, string> = { webm: 'video/webm', mov: 'video/quicktime', ogv: 'video/ogg' }
-    const contentType = types[ref.path.split('.').at(-1)!.toLowerCase()] ?? 'video/mp4'
+    if (deviceKey(ref) !== deviceKey(current.scope.target)) throw new Error(ErrorCode.invalidFileLink)
+    const { contentType } = htmlResource(ref, encodeURIComponent(ref.path.split('/').at(-1)!))
+    if (!/^(image|audio|video)\//.test(contentType)) throw new Error(ErrorCode.invalidFileLink)
     return current.media.create(async (request, signal) => {
       for (let attempt = 0; ; attempt++) {
         current.scope.assertCurrent()

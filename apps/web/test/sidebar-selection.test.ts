@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖侧栏组件、会话 store、完整设备目标与 DOM 替身。
- * [OUTPUT]: 验证组合键选择、范围选择与批量删除；验证远程设计任务置灰仍可打开历史，保留画布的普通任务不置灰。
+ * [INPUT]: 依赖侧栏组件、会话 store、真实设计能力协商、完整设备目标与 DOM 替身。
+ * [OUTPUT]: 验证组合键选择、范围选择与批量删除；远程只读标记随设计协商更新，断线保留布局，保留画布的普通任务不置灰。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import type { DeviceTarget } from '@monkeyai/protocol'
+import { CAPABILITY_INVOKE_METHOD, CAPABILITY_WRITE_MAX_BYTES, type DeviceTarget } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
@@ -66,6 +66,8 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   // 勾选框替身：点一下翻转，aria-checked 反映当前值
   dependencies['@monkeyai/ui/components/checkbox'] = { Checkbox: ({ checked, onCheckedChange }: any) => React.createElement('button', { role: 'checkbox', 'aria-checked': String(checked), onClick: () => onCheckedChange?.(!checked) }) }
   const loader = createSourceLoader(dependencies)
+  const { clientCapabilityWrites } = loader.load(loader.source('services/acp/capability-writes.ts')) as typeof import('../src/services/acp/capability-writes.ts')
+  t.after(() => clientCapabilityWrites.detach())
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { AppSidebar } = loader.load(loader.source('app/shell/AppSidebar.tsx'))
@@ -192,6 +194,21 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   assert.match(link('design').textContent!, /design.remoteReadOnly/)
   await click(link('design'))
   assert.equal(active(), 'design', '置灰设计任务仍能打开历史')
+  const agent = await dependencies['@/services/acp'].connect()
+  const endpoint = { target: remoteTarget, httpBase: 'https://relay.test/proxy/', token: 'ticket', scopes: ['session:read', 'session:control', 'files:read', 'files:write'] }
+  const support = { version: 2, maxBytes: CAPABILITY_WRITE_MAX_BYTES }
+  const operations = { version: 1, methods: [CAPABILITY_INVOKE_METHOD] }
+  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, support, operations))
+  assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '能力协商通过后，现有会话行立即移除只读标记')
+  assert.doesNotMatch(link('design').textContent!, /design.remoteReadOnly/)
+  assert.doesNotMatch(link('design').getAttribute('aria-label')!, /design.remoteReadOnly/)
+  assert.equal(link('design').classList.contains('opacity-50'), false)
+  await React.act(async () => clientCapabilityWrites.detach())
+  assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '短暂断线保留已协商布局，与设计页面一致')
+  await React.act(async () => clientCapabilityWrites.attach(agent, { ...endpoint, scopes: endpoint.scopes.filter(scope => scope !== 'files:write') }, support, operations))
+  assert.equal(link('design').getAttribute('data-remote-readonly'), 'true', '重连后权限不完整，恢复只读提示')
+  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, undefined, operations))
+  assert.equal(link('design').getAttribute('data-remote-readonly'), 'true', '重连旧运行时仍只读')
   await React.act(async () => useSessions.setState({ views: { design: { ...emptyView('design', '/w'), expertId: '', configurationRevision: 3, design } } }))
   assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '已确认切回通用后不被旧摘要误置灰')
   remote = false

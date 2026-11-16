@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖素材地址、视频截帧、颜色渲染器和效果参数。
+ * [OUTPUT]: 提供效果目录共用帧与效果预览绘制。
+ * [POS]: 工程效果预览 hook；切换素材或卸载时取消读取并释放代理。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { clientFiles } from '@/services/acp/files'
 import { useEffect, useRef, useState } from 'react'
 import type { MediaProjectEffect, MediaProjectEffectKind, MediaProjectMediaClip } from '@monkeyai/protocol'
 import { workspaceMediaLink } from './MediaProjectVisuals'
@@ -26,11 +33,13 @@ export function useMediaProjectEffectPreviews({ sessionId, designPath, clip, kin
     setFailure(undefined)
     if (!source || (kind !== 'video' && kind !== 'image')) return
     const controller = new AbortController()
+    const resourceUrls: string[] = []
     const image = document.createElement('img')
     image.crossOrigin = 'anonymous'
     let timer: ReturnType<typeof setTimeout> | undefined
     const load = async () => {
       const url = await workspaceMediaLink(sessionId, `${designPath}/${source}`)
+      if (url) { if (controller.signal.aborted) clientFiles.releaseResource(url); else resourceUrls.push(url) }
       if (controller.signal.aborted) return
       if (!url) throw new Error('无法读取素材')
       let frameUrl = url
@@ -57,6 +66,7 @@ export function useMediaProjectEffectPreviews({ sessionId, designPath, clip, kin
     })
     return () => {
       controller.abort()
+      resourceUrls.forEach(url => clientFiles.releaseResource(url))
       clearTimeout(timer)
       image.onload = image.onerror = null
       image.removeAttribute('src')

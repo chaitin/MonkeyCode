@@ -1,7 +1,13 @@
+/**
+ * [INPUT]: 依赖文件协调器、视频播放状态和 Web Audio 音量控制。
+ * [OUTPUT]: 提供同步音轨播放与时间、音量校正。
+ * [POS]: 视频容器的附加音轨层；每层拥有并释放自己的远程素材代理。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { VideoAudioTrack } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import './video-audio.css'
 
 export function syncVideoAudio(video: HTMLVideoElement, audio: HTMLAudioElement, track: VideoAudioTrack, gain: GainNode) {
@@ -24,12 +30,12 @@ function AudioLayer({ sessionId, designPath, track, video, context }: { sessionI
   const sync = useRef(() => {})
   const [error, setError] = useState('')
   useEffect(() => {
-    let active = true
+    let active = true, resourceUrl: string | undefined
     setUrl(undefined)
-    void connect().then(agent => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: `${designPath}/${track.source}` }))
-      .then(result => { if (active) { if (!result.url) throw new Error('无法获取音轨地址'); setUrl(result.url); setError('') } })
+    void connect().then(agent => clientFiles.resourceUrl(agent, { sessionId, path: `${designPath}/${track.source}` }))
+      .then(value => { if (active) { if (!value) throw new Error('无法获取音轨地址'); resourceUrl = value; setUrl(value); setError('') } else clientFiles.releaseResource(value) })
       .catch(reason => { if (active) { setError(reason instanceof Error ? reason.message : '无法获取音轨地址'); video.pause() } })
-    return () => { active = false }
+    return () => { active = false; if (resourceUrl) clientFiles.releaseResource(resourceUrl) }
   }, [sessionId, designPath, track.source, video])
   useEffect(() => {
     if (!url) return

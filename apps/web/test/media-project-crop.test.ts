@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体实现、源码加载器和显式宿主替身。
+ * [OUTPUT]: 验证裁剪比例、边界、坐标变换与局部草稿提交。
+ * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
@@ -8,7 +14,7 @@ import { createSourceLoader } from './helpers/load-source.ts'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
-const loader = createSourceLoader({
+const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.local/crop.png' }) }) },
   './AudioClipWaveform': { AudioClipWaveform: () => null },

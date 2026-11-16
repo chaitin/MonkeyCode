@@ -9,7 +9,7 @@
 
 成员清单：
 
-- `AudioNodeContent.tsx`：音频节点、波形与剪辑对话框。
+- `AudioNodeContent.tsx`：音频节点、波形与剪辑对话框；通过文件协调器读取素材字节，读取结束释放代理。
 - `CanvasAssetSidebar.tsx`：画布图层与目录素材选择，节点写入交给回调。来源页签的选中底板滑动。
 - `CanvasGroupCard.tsx`：分组卡片展示与进入组内视图。
 - `CanvasHelpMenu.tsx`：画布帮助菜单，共用快捷键目录。
@@ -17,7 +17,7 @@
 - `CanvasRecentResults.tsx`：展示新增结果并定位对应节点。
 - `CanvasSettings.tsx`：画布外观设置入口与面板。
 - `CropSelection.tsx`：画布裁剪选区交互。
-- `DesignCanvas.tsx`：画布组合入口，连接节点状态、编辑工具与页面操作；底部工具栏按校对排版、预览 PPT、下载排列整稿操作，不依赖节点选区；工具外框交给 WorkbenchTools。
+- `DesignCanvas.tsx`：画布组合入口，连接节点状态、编辑工具与页面操作。图片和 HTML 正文复用文件通道，连接恢复后重载失败资源；图片、GIF、视频下载与截帧使用鉴权素材。底部工具栏提供 PPT 校对、预览与下载，工具外框由 WorkbenchTools 承载。
 - `GridSizePicker.tsx`：网格切片行列数选择。
 - `GridSliceSelection.tsx`：网格切片选区交互。
 - `HtmlElementEditor.tsx`：HTML 元素属性编辑与字体安装。
@@ -28,7 +28,7 @@
 - `MediaProjectCropEditor.tsx`：媒体工程裁剪区域编辑。
 - `MediaProjectEffectsPanel.tsx`：媒体工程效果选择面板。
 - `MediaProjectExportDialog.tsx`：媒体工程导出尺寸与预设选择。
-- `MediaProjectExportStatus.tsx`：订阅并展示后台导出状态。
+- `MediaProjectExportStatus.tsx`：订阅并展示后台导出状态；远程窗口不提供被宿主禁止的本机文件位置入口。
 - `MediaProjectFilmstrip.tsx`：时间轴片段胶片条，复用共享取帧缓存。
 - `MediaProjectInspectorEffects.tsx`：检查器中的效果参数编辑。
 - `MediaProjectMaskControls.tsx`：媒体工程蒙版参数编辑。
@@ -39,7 +39,7 @@
 - `MediaProjectTransitionBoundary.tsx`：时间轴转场边界交互。
 - `MediaProjectTransitionPanel.tsx`：转场类型与参数选择。
 - `MediaProjectVideoSubtitles.tsx`：媒体工程字幕展示。
-- `MediaProjectVisuals.tsx`：媒体链接、缩略图和试听组件。
+- `MediaProjectVisuals.tsx`：工程图标、缩略图和试听；本机链接缓存一小时，远程素材通过文件协调器取得代理，由各消费者释放。
 - `PenSelection.tsx`：钢笔路径选区与锚点编辑。
 - `ProductionQuestionDetails.tsx`：制作问答的结构化详情。
 - `ProductionSourceChanges.tsx`：制作来源变化提示与显式操作。
@@ -52,7 +52,7 @@
 - `VideoTools.tsx`：视频节点、生成参数、剪辑和水印交互。生成方式、序列分段和水印分段的选中底板滑动。
 - `audio-extraction.ts`：从视频提取音频并生成文件名。
 - `audio-extraction.worker.ts`：在 Worker 中执行音频提取。
-- `browser-export-pptx.ts`：浏览器环境的幻灯片导出。
+- `browser-export-pptx.ts`：浏览器打包幻灯片；远程截图在执行端生成，正文经文件通道读取，结束或失败释放素材代理。
 - `browser-preview.ts`：筛选可在浏览器预览的画布产物。
 - `canvas-appearance.ts`：画布外观默认值、颜色与持久偏好。
 - `canvas-context-menu.ts`：按节点能力生成右键操作。
@@ -83,7 +83,7 @@
 - `media-project-effects.ts`：媒体效果目录、应用与拖放规则。
 - `media-project-export-jobs.ts`：持有导出任务，离开页面不取消任务。
 - `media-project-export-status.css`：媒体导出状态标签样式。
-- `media-project-export.ts`：合成并导出工程视频、音频与 FCPXML。
+- `media-project-export.ts`：合成并导出工程视频、音频与 FCPXML；远程素材使用鉴权代理，创建失败、取消与导出结束均释放代理。
 - `media-project-ffmpeg.ts`：通过 FFmpeg 执行变速和倒放。
 - `media-project-files.ts`：读取素材类型、时长与元数据。
 - `media-project-filmstrip.ts`：计算胶片条格数和对应取帧时间。

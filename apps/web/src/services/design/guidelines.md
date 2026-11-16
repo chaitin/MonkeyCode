@@ -10,7 +10,7 @@
 
 index 订阅 design/features 通知并解包 features；该状态来自目标设计进程。
 
-- `availability.ts`：供菜单和页面订阅设计准入，不触发 ACP 建连；旧中转、旧 runtime 和不完整权限保留历史入口。断线保留此前协商通过的画布布局和草稿，实际调用仍须在线。
+- `availability.ts`：供菜单和页面订阅设计准入，不触发 ACP 建连；旧 runtime 和不完整权限保留历史入口。断线保留此前协商通过的画布布局和草稿，实际调用仍须在线。
 - `upload-images.ts`：把图片 data URL 交给既有上传协调器，递归替换为已完成的 imageUploadId；正文不进入待确认命令。
 
 index.ts 提供 uploadRemoteDesignMedia，封装目标判断与既有上传协调器；媒体界面不直接依赖 ACP 或宿主传输。

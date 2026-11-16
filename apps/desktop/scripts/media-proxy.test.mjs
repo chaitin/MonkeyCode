@@ -19,7 +19,7 @@ test('media capabilities forward safe HEAD and Range requests without exposing c
     assert.equal(request.headers.get('Range'), 'bytes=2-4')
     return new Response('234', { status: 206, headers: { 'Content-Length': '3', 'Content-Range': 'bytes 2-4/10' } })
   })
-  assert.match(new URL(url).pathname, /^\/[a-f0-9]{64}\/video$/)
+  assert.match(new URL(url).pathname, /^\/files\/[a-f0-9]{64}\/media$/)
   assert.equal((await fetch(url, { method: 'HEAD' })).headers.get('Content-Length'), '10')
   const response = await fetch(url, { headers: { Range: 'bytes=2-4' } })
   assert.equal(response.status, 206); assert.equal(response.headers.get('Content-Range'), 'bytes 2-4/10'); assert.equal(await response.text(), '234')

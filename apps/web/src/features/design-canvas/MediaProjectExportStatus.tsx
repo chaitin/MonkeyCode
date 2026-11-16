@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖共享导出任务、画布标题行尺寸及结果定位回调。
- * [OUTPUT]: 在容器外展示真实导出进度、保存状态、完成结果与失败重试菜单。
+ * [OUTPUT]: 在容器外展示真实导出进度、保存状态、完成结果与失败重试菜单；仅本机窗口提供文件位置入口。
  * [POS]: 未选中工程的标题旁、单选工程的工具栏内的独立订阅者，不进入播放器或拦截悬浮预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { cancelMediaProjectExport, dismissMediaProjectExport, mediaProjectExportKey, mediaProjectExportLabel, retainMediaProjectExportStatus, retryMediaProjectExport, useMediaProjectExportJobs } from './media-project-export-jobs'
 import './media-project-export-status.css'
@@ -37,7 +37,7 @@ export function MediaProjectExportStatus({ sessionId, nodeId, availableWidth, on
         <DropdownMenuSeparator />
         {running ? <DropdownMenuItem disabled={Boolean(job.writing)} variant="destructive" onClick={() => cancelMediaProjectExport(sessionId, nodeId)}>{job.writing ? '正在写入，请稍候' : '取消导出'}</DropdownMenuItem> : <>
           {job.status === 'failed' && <DropdownMenuItem onClick={() => void retryMediaProjectExport(sessionId, nodeId)}>重试导出</DropdownMenuItem>}
-          {job.filePath && host.kind === 'electron' && <DropdownMenuItem onClick={() => void host.revealInFolder(job.filePath!).catch(error => notifyError(error, '打开文件位置失败'))}>打开文件位置</DropdownMenuItem>}
+          {job.filePath && host.kind === 'electron' && windowTarget()?.transport !== 'relay' && <DropdownMenuItem onClick={() => void host.revealInFolder(job.filePath!).catch(error => notifyError(error, '打开文件位置失败'))}>打开文件位置</DropdownMenuItem>}
           {job.resultNodeId && <DropdownMenuItem onClick={() => onLocateResult(job.resultNodeId!)}>定位导出结果</DropdownMenuItem>}
           <DropdownMenuItem onClick={() => dismissMediaProjectExport(sessionId, nodeId)}>关闭提示</DropdownMenuItem>
         </>}

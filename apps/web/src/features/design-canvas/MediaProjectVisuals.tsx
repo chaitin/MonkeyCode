@@ -1,6 +1,12 @@
+/**
+ * [INPUT]: 依赖文件协调器、媒体元素和可见性观测。
+ * [OUTPUT]: 提供工程图标、试听、缩略图及媒体地址 hook。
+ * [POS]: 工程与视频容器共用视图；本机链接短期缓存，远程代理随消费者释放。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 
 const paths = {
   back: 'm14 6-6 6 6 6M8 12h12',
@@ -72,13 +78,13 @@ export function MediaProjectIcon({ name, size = 16 }: { name: keyof typeof paths
 const MEDIA_LINK_TTL_MS = 60 * 60_000
 const mediaLinks = new Map<string, { at: number; url: Promise<string | undefined> }>()
 
-export function workspaceMediaLink(sessionId: string, path: string) {
+export async function workspaceMediaLink(sessionId: string, path: string) {
+  const agent = await connect()
+  if (clientFiles.isRemote()) return clientFiles.resourceUrl(agent, { sessionId, path })
   const key = `${sessionId}\0${path}`
   const cached = mediaLinks.get(key)
   if (cached && Date.now() - cached.at < MEDIA_LINK_TTL_MS) return cached.url
-  const url = connect()
-    .then(agent => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path }))
-    .then(result => result.url)
+  const url = clientFiles.resourceUrl(agent, { sessionId, path })
     // 失败不进缓存，素材恢复后还能重新取地址。
     .catch(() => { mediaLinks.delete(key); return undefined })
   mediaLinks.set(key, { at: Date.now(), url })
@@ -88,11 +94,14 @@ export function workspaceMediaLink(sessionId: string, path: string) {
 export function useWorkspaceMediaUrl(sessionId: string, path?: string) {
   const [url, setUrl] = useState<string>()
   useEffect(() => {
-    let active = true
+    let active = true, resourceUrl: string | undefined
     setUrl(undefined)
     if (!path) return
-    void workspaceMediaLink(sessionId, path).then(value => { if (active) setUrl(value) })
-    return () => { active = false }
+    void workspaceMediaLink(sessionId, path).then(value => {
+      if (active) { resourceUrl = value; setUrl(value) }
+      else if (value) clientFiles.releaseResource(value)
+    }).catch(() => { if (active) setUrl(undefined) })
+    return () => { active = false; if (resourceUrl) clientFiles.releaseResource(resourceUrl) }
   }, [path, sessionId])
   return url
 }

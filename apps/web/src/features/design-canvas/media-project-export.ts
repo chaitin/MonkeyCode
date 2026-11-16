@@ -1,12 +1,12 @@
 /**
- * [INPUT]: 依赖 ACP 解析素材地址，复用媒体预处理、音量调度、画面效果与字幕绘制。
+ * [INPUT]: 依赖文件协调器读取鉴权素材，复用媒体预处理、音量调度、画面效果与字幕绘制。
  * [OUTPUT]: 提供 FCPXML 序列化、WAV/视频导出、画面绘制、文件保存及导出配置类型。
- * [POS]: 媒体工程与视频容器的离线导出入口；通过 MediaBunny 和 Web Audio 合成媒体。
+ * [POS]: 媒体工程与视频容器的离线导出入口；通过 MediaBunny 和 Web Audio 合成媒体，完成或取消时释放素材代理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { MediaProjectClip, MediaProjectTextStyle, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import { ColorGradingRenderer } from './color-grading-renderer'
 import { hasMediaProjectEffects, mediaProjectEffectGrading } from './media-project-effects'
 import { DEFAULT_MEDIA_PROJECT_TRANSFORM, mediaProjectVisualLayout } from './media-project-adjustments'
@@ -82,15 +82,22 @@ export function serializeMediaProjectFcpxml(tracks: MediaProjectTrack[], options
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n<fcpxml version="1.10"><resources><format id="${formatId}" name="FFVideoFormat${options.width}x${options.height}p30" frameDuration="${frameDuration}" width="${options.width}" height="${options.height}" />${assetXml}${titleResources}</resources><library><event name="${xml(options.title)}"><project name="${xml(options.title)}"><sequence format="${formatId}" duration="${seconds(durationMs)}" tcStart="0s" tcFormat="NDF"><spine>${clipsXml}</spine></sequence></project></event></library></fcpxml>`
 }
 
-async function workspaceUrls(sessionId: string, designPath: string, paths: string[], signal?: AbortSignal) {
+async function workspaceUrls(sessionId: string, designPath: string, paths: string[], signal: AbortSignal | undefined, resourceUrls: string[]) {
   const agent = await waitForMediaProjectTask(connect(), signal)
-  const unique = [...new Set(paths)]
-  const entries = await Promise.all(unique.map(async path => {
-    checkAbort(signal)
-    const result = await waitForMediaProjectTask(agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: `${designPath}/${path}` }), signal)
-    return [path, result.url] as const
-  }))
-  return new Map(entries)
+  let failed = false
+  try {
+    const entries = await Promise.all([...new Set(paths)].map(async path => {
+      const url = await clientFiles.resourceUrl(agent, { sessionId, path: `${designPath}/${path}` }, signal)
+      if (failed) clientFiles.releaseResource(url)
+      else resourceUrls.push(url)
+      return [path, url] as const
+    }))
+    return new Map(entries)
+  } catch (error) {
+    failed = true
+    resourceUrls.forEach(url => clientFiles.releaseResource(url))
+    throw error
+  }
 }
 
 export function encodeWav(buffer: Pick<AudioBuffer, 'numberOfChannels' | 'length' | 'sampleRate' | 'getChannelData'>): Blob {
@@ -122,45 +129,48 @@ export async function exportMediaProjectWav(sessionId: string, designPath: strin
   const clips = node.tracks.filter(track => track.kind === 'audio' && !track.muted && !track.hidden).flatMap(track => track.clips.filter((clip): clip is MediaProjectMediaClip => clip.kind === 'audio').map(clip => ({ track, clip })))
   if (!clips.length) throw new Error('音频工程没有可导出的音频轨道')
   emit(options, 'loading', 0)
-  const urls = await workspaceUrls(sessionId, designPath, clips.map(item => item.clip.source), options.signal)
-  const sampleRate = 44_100
-  const context = new OfflineAudioContext(2, Math.ceil(durationMs / 1000 * sampleRate), sampleRate)
-  for (let index = 0; index < clips.length; index++) {
-    checkAbort(options.signal)
-    const { clip } = clips[index]!
-    if (needsMediaProjectAudioRetime(clip)) {
-      const prepared = await waitForMediaProjectTask(resolveMediaProjectPlaybackSource(clip, urls.get(clip.source)!), options.signal)
+  const resourceUrls: string[] = []
+  try {
+    const urls = await workspaceUrls(sessionId, designPath, clips.map(item => item.clip.source), options.signal, resourceUrls)
+    const sampleRate = 44_100
+    const context = new OfflineAudioContext(2, Math.ceil(durationMs / 1000 * sampleRate), sampleRate)
+    for (let index = 0; index < clips.length; index++) {
       checkAbort(options.signal)
-      const response = await fetch(prepared.url, { signal: options.signal })
-      if (!response.ok) throw new Error(`读取音频片段失败：HTTP ${response.status}`)
-      const gain = context.createGain()
+      const { clip } = clips[index]!
+      if (needsMediaProjectAudioRetime(clip)) {
+        const prepared = await waitForMediaProjectTask(resolveMediaProjectPlaybackSource(clip, urls.get(clip.source)!), options.signal)
+        checkAbort(options.signal)
+        const response = await fetch(prepared.url, { signal: options.signal })
+        if (!response.ok) throw new Error(`读取音频片段失败：HTTP ${response.status}`)
+        const gain = context.createGain()
+        scheduleMediaProjectVolume(gain.gain, clip, clip.startMs / 1000)
+        gain.connect(context.destination)
+        await scheduleMediaProjectRetimedAudio(context, gain, await response.blob(), clip, prepared, options.signal)
+        emit(options, 'loading', .4 * (index + 1) / clips.length)
+        continue
+      }
+      const response = await fetch(urls.get(clip.source)!, { signal: options.signal })
+      if (!response.ok) throw new Error(`读取 ${clip.title || '音频片段'} 失败：HTTP ${response.status}`)
+      const decoded = await waitForMediaProjectTask(context.decodeAudioData(await response.arrayBuffer()), options.signal)
+      const source = context.createBufferSource(), gain = context.createGain()
+      source.buffer = decoded
       scheduleMediaProjectVolume(gain.gain, clip, clip.startMs / 1000)
-      gain.connect(context.destination)
-      await scheduleMediaProjectRetimedAudio(context, gain, await response.blob(), clip, prepared, options.signal)
+      source.connect(gain).connect(context.destination)
+      const offset = (clip.sourceStartMs ?? 0) / 1000
+      const duration = Math.min(clip.durationMs / 1000, Math.max(0, decoded.duration - offset))
+      if (duration > 0) source.start(clip.startMs / 1000, offset, duration)
+      // 各阶段占用整体进度的固定区间，避免切换阶段时百分比归零。
       emit(options, 'loading', .4 * (index + 1) / clips.length)
-      continue
     }
-    const response = await fetch(urls.get(clip.source)!, { signal: options.signal })
-    if (!response.ok) throw new Error(`读取 ${clip.title || '音频片段'} 失败：HTTP ${response.status}`)
-    const decoded = await waitForMediaProjectTask(context.decodeAudioData(await response.arrayBuffer()), options.signal)
-    const source = context.createBufferSource(), gain = context.createGain()
-    source.buffer = decoded
-    scheduleMediaProjectVolume(gain.gain, clip, clip.startMs / 1000)
-    source.connect(gain).connect(context.destination)
-    const offset = (clip.sourceStartMs ?? 0) / 1000
-    const duration = Math.min(clip.durationMs / 1000, Math.max(0, decoded.duration - offset))
-    if (duration > 0) source.start(clip.startMs / 1000, offset, duration)
-    // 各阶段占用整体进度的固定区间，避免切换阶段时百分比归零。
-    emit(options, 'loading', .4 * (index + 1) / clips.length)
-  }
-  checkAbort(options.signal)
-  emit(options, 'mixing', .4)
-  const rendered = await waitForMediaProjectTask(context.startRendering(), options.signal)
-  checkAbort(options.signal)
-  emit(options, 'encoding', .9)
-  const result = encodeWav(rendered)
-  emit(options, 'encoding', 1)
-  return result
+    checkAbort(options.signal)
+    emit(options, 'mixing', .4)
+    const rendered = await waitForMediaProjectTask(context.startRendering(), options.signal)
+    checkAbort(options.signal)
+    emit(options, 'encoding', .9)
+    const result = encodeWav(rendered)
+    emit(options, 'encoding', 1)
+    return result
+  } finally { resourceUrls.forEach(url => clientFiles.releaseResource(url)) }
 }
 
 function waitForMedia(element: HTMLMediaElement | HTMLImageElement, signal?: AbortSignal) {
@@ -327,11 +337,12 @@ async function exportVideoProjectWav(sessionId: string, designPath: string, node
   const media = node.tracks.filter(track => !track.hidden && !track.muted).flatMap(track => track.clips.filter((clip): clip is MediaProjectMediaClip => clip.kind === 'video' || clip.kind === 'audio').map(clip => ({ track, clip })))
   const assets = new Map<string, ExportAsset>(), loaded: ExportClip[] = []
   const cancel = () => { for (const asset of assets.values()) asset.input?.dispose() }
+  const resourceUrls: string[] = []
   options.signal?.addEventListener('abort', cancel, { once: true })
   try {
     checkAbort(options.signal)
     emit(options, 'loading', 0)
-    const urls = await workspaceUrls(sessionId, designPath, media.map(item => item.clip.source), options.signal)
+    const urls = await workspaceUrls(sessionId, designPath, media.map(item => item.clip.source), options.signal, resourceUrls)
     for (const [index, item] of media.entries()) {
       checkAbort(options.signal)
       const prepared = await waitForMediaProjectTask(resolveMediaProjectPlaybackSource(item.clip, urls.get(item.clip.source)!), options.signal)
@@ -362,7 +373,7 @@ async function exportVideoProjectWav(sessionId: string, designPath: string, node
   } catch (error) {
     if (options.signal?.aborted) throw abortError()
     throw error
-  } finally { options.signal?.removeEventListener('abort', cancel); cancel() }
+  } finally { options.signal?.removeEventListener('abort', cancel); cancel(); resourceUrls.forEach(url => clientFiles.releaseResource(url)) }
 }
 
 export async function exportMediaProjectVideo(sessionId: string, designPath: string, node: MediaProjectCanvasNode, format: MediaProjectVideoFormat, options: ExportOptions = {}): Promise<Blob> {
@@ -400,11 +411,12 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
     for (const asset of assets.values()) asset.input?.dispose()
     void output.cancel().catch(() => {})
   }
+  const resourceUrls: string[] = []
   options.signal?.addEventListener('abort', cancel, { once: true })
   emit(options, 'loading', 0)
   try {
     checkAbort(options.signal)
-    const urls = await workspaceUrls(sessionId, designPath, media.map(item => item.clip.source).filter(source => !options.sourceBlobs?.has(source)), options.signal)
+    const urls = await workspaceUrls(sessionId, designPath, media.map(item => item.clip.source).filter(source => !options.sourceBlobs?.has(source)), options.signal, resourceUrls)
     for (const source of options.sourceBlobs?.keys() ?? []) urls.set(source, `memory:${source}`)
     for (let index = 0; index < media.length; index++) {
       checkAbort(options.signal)
@@ -564,6 +576,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
     if (options.signal?.aborted) throw abortError()
     throw error
   } finally {
+    resourceUrls.forEach(url => clientFiles.releaseResource(url))
     options.signal?.removeEventListener('abort', cancel)
     effectRenderer?.dispose()
     if (output.state !== 'finalized') await output.cancel().catch(() => {})
