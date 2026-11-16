@@ -290,8 +290,8 @@ pnpm test:runtime-install --arch arm64
 | `MONKEYAI_UPDATE_BASE_URL` | 公开下载根；runtime 追加 `/runtime/`，与 Desktop 平台目录分开 |
 | `MONKEYAI_RUNTIME_SIGNING_KEY` | 仅 runtime 构建步骤读取的 Ed25519 PKCS#8 PEM 私钥 |
 | `MONKEYAI_RUNTIME_PUBLIC_KEY` | 对应的 SPKI PEM 公钥；Desktop 正式打包和发布上传必填，runtime 组包若提供则核验与私钥匹配 |
-| `MONKEYAI_RUNTIME_UPLOAD_URL` | 可选的 runtime 专用 WebDAV 根，直接对应公开的 `/runtime/` 文件集合 |
-| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `runtime/` |
+| `MONKEYAI_RUNTIME_UPLOAD_URL` | 可选的 runtime 专用 WebDAV 根，直接对应公开的 `/runtime/` 文件集合；配置后发布才会校验公开下载 |
+| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `runtime/`；只做暂存，不校验公开下载，公开发布由外部流程完成 |
 
 发行只配置一对密钥。公钥在 Actions Variables 配置，私钥与上传凭据使用 Secrets。Desktop 工作流只接收公钥；签名私钥和上传凭据从 Go、引擎及前端构建子进程环境中剥离。不要将私钥写入 public key 配置。
 
@@ -303,9 +303,9 @@ pnpm test:runtime-install --arch arm64
 pnpm publish:runtime --arch arm64
 ```
 
-`publish:runtime` 验证本地签名与文件摘要，首次联网前复制并核验私有快照；后续上传均读取该快照，原输出目录重建不改变本次发行。成功或失败都会清理快照。发布使用 `If-None-Match: *` 保护带版本号的程序和许可，随后从公开 URL 下载核对字节，最后只更新所选架构的 `linux/<arch>/latest.json`。该 JSON 同时包含 keyId、base64 payload 和签名。沿用 ARTIFACTS_WEBDAV 时，先在该根创建 runtime/，再创建所选的 linux/<arch>/ 目录；后续版本共用目录并保留旧文件。上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不更新索引。
+`publish:runtime` 验证本地签名与文件摘要，首次联网前复制并核验私有快照；后续上传均读取该快照，原输出目录重建不改变本次发行。成功或失败都会清理快照。发布使用 `If-None-Match: *` 保护带版本号的程序和许可。配置专用上传根时，随后从公开 URL 下载核对字节，最后只更新所选架构的 `linux/<arch>/latest.json`；沿用共享 `ARTIFACTS_WEBDAV` 时只上传并在共享根更新索引，作为待发布快照，不访问公开源。该 JSON 同时包含 keyId、base64 payload 和签名。沿用 ARTIFACTS_WEBDAV 时，先在该根创建 runtime/，再创建所选的 linux/<arch>/ 目录；后续版本共用目录并保留旧文件。专用上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不更新索引。共享根只保证暂存快照完整，公开校验由外部发布流程负责。
 
-例如公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，则把 `dist/runtime/linux/x64/` 的文件上传到对应的 `runtime/linux/x64/` 目录。索引地址是其下的 `latest.json`；先上传程序与许可，再更新索引。公开目录沿用 Desktop 的“平台／架构目录 + 带版本文件名”规则；构建归档的版本目录不参与客户端下载寻址。
+例如公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，则专用上传根应指向该公开根下 `/runtime/` 对应的 WebDAV 地址，并把 `dist/runtime/linux/x64/` 的文件上传到对应的 `runtime/linux/x64/` 目录。索引地址是其下的 `latest.json`；先上传程序与许可，再更新索引。公开目录沿用 Desktop 的“平台／架构目录 + 带版本文件名”规则；构建归档的版本目录不参与客户端下载寻址。
 
 `.github/workflows/runtime.yml` 仍默认构建 x64，支持版本 tag 正式发布和手动开发构建；ARM64 当前通过上述命令单独构建、验收和发布。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页显式选择目标设备的 x64 或 ARM64；核验对应频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
 
