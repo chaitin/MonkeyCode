@@ -391,7 +391,7 @@ export const MONKEYAI_METHODS = {
   authLogoutPrepare: request<Record<string, never>>('_monkeyai/auth/logout/prepare', '宿主退出前停止新输入、收尾会话并尝试排空统计上报；未确认报告留在当前账号', shape({})),
   runtimeStatus: request<Record<string, never>>('_monkeyai/runtime/status', '运行时诊断信息', shape({})),
   operationGet: request<{ operationId: string }>('_monkeyai/operations/get', '查询当前执行设备的持久操作受理结果；未知结果不自动重放', shape({ operationId: 'string' })),
-  uploadCreate: request<UploadRequest>('_monkeyai/uploads/create', '创建绑定设备、会话和摘要的上传槽位；uploadId 重试参数必须相同', shape({ sessionId: 'string', uploadId: 'string', name: 'string', size: 'number', sha256: 'string' })),
+  uploadCreate: request<UploadRequest>('_monkeyai/uploads/create', '创建绑定设备、会话和摘要的上传槽位；uploadId 重试参数必须相同', shape({ sessionId: 'string', uploadId: 'string', name: 'string', size: 'number', sha256: 'string', purpose: 'string?' })),
   uploadStatus: request<UploadIdentity>('_monkeyai/uploads/status', '查询已落盘偏移和文件引用', shape({ sessionId: 'string', uploadId: 'string' })),
   uploadCancel: request<UploadIdentity>('_monkeyai/uploads/cancel', '取消上传槽位并回收源文件；保留消息附件副本', shape({ sessionId: 'string', uploadId: 'string' })),
   uploadComplete: request<UploadCompleteRequest>('_monkeyai/uploads/complete', '按 operationId 持久受理上传完成；校验摘要后原子发布', shape({ sessionId: 'string', uploadId: 'string', _meta: 'object' })),

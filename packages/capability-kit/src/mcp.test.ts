@@ -7,7 +7,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { request } from 'node:http'
-import { startLoopbackMcp } from './mcp.ts'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { UiMcpEndpoint, startLoopbackMcp } from './mcp.ts'
 
 test('binary routes are opt-in with independent limits and the same authentication as MCP', async t => {
   const bodies: Buffer[] = [], json: unknown[] = []
@@ -53,4 +55,47 @@ test('an interrupted binary body never reaches its commit handler', async t => {
   const response = await fetch(server.url('/ui'), { method: 'POST', headers: { Authorization: 'Bearer secret', 'Content-Type': 'application/json' }, body: '{}' })
   assert.equal(response.status, 200); await response.text()
   assert.equal(called, false)
+})
+
+test('task-owned stateless commands accept one JSON call with trusted operation metadata', async t => {
+  const { statelessMcp, structuredResult } = await import('./mcp.ts')
+  let calls = 0
+  const server = await startLoopbackMcp({ name: 'command-test', authenticate: token => token === 'secret', routes: {
+    '/write': statelessMcp({ name: 'write', version: '1', tools: [{ name: 'apply', inputSchema: { type: 'object' } }], call: async (_name, args, context) => {
+      calls++
+      assert.deepEqual(context.meta?.monkeyaiOperation, { operationId: 'operation', sessionId: 'session' })
+      assert.equal(args.sessionId, 'session')
+      return structuredResult({ value: { applied: true } })
+    } }),
+  } })
+  t.after(() => server.close())
+  const response = await fetch(server.url('/write'), { method: 'POST', headers: { Authorization: 'Bearer secret', 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-03-26' }, body: JSON.stringify({ jsonrpc: '2.0', id: 'operation', method: 'tools/call', params: { name: 'apply', arguments: { sessionId: 'session' }, _meta: { monkeyaiOperation: { operationId: 'operation', sessionId: 'session' } } } }) })
+  const result = await response.json()
+  assert.equal(response.status, 200)
+  assert.equal(result.id, 'operation')
+  assert.equal(result.result.structuredContent.result.value.applied, true)
+  assert.equal(calls, 1)
+})
+
+
+test('local UI keeps lifecycle broadcasts while remote UI receives only observed sessions', async t => {
+  const ui = new UiMcpEndpoint({ name: 'test', version: '1', tools: [{ name: 'read', inputSchema: { type: 'object' } }], call: async () => ({ content: [] }) })
+  const server = await startLoopbackMcp({ name: 'test', authenticate: () => true, routes: { '/ui': ui.route } })
+  const local = new Client({ name: 'local', version: '1' }), remote = new Client({ name: 'remote', version: '1' })
+  t.after(async () => { await Promise.all([local.close(), remote.close()]); await ui.close(); await server.close() })
+  const localSessions: unknown[] = [], remoteSessions: unknown[] = []
+  local.fallbackNotificationHandler = async message => { localSessions.push(message.params?.sessionId) }
+  remote.fallbackNotificationHandler = async message => { remoteSessions.push(message.params?.sessionId) }
+  await local.connect(new StreamableHTTPClientTransport(new URL(server.url('/ui')), { requestInit: { headers: { Authorization: 'Bearer secret' } } }))
+  await remote.connect(new StreamableHTTPClientTransport(new URL(server.url('/ui')), { requestInit: { headers: { Authorization: 'Bearer secret', 'X-MonkeyAI-Remote': '1' } } }))
+  await remote.callTool({ name: 'read', arguments: { sessionId: 'observed' } })
+  await local.callTool({ name: 'read', arguments: { sessionId: 'previous' } })
+  const until = async (check: () => boolean) => { for (let i = 0; i < 100 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 10)); assert.ok(check()) }
+  ui.notify('notifications/ui/changed', { sessionId: 'observed' })
+  await until(() => localSessions.length === 1 && remoteSessions.length === 1)
+  ui.notify('notifications/ui/changed', { sessionId: 'new-session' })
+  await until(() => localSessions.length === 2)
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.deepEqual(localSessions, ['observed', 'new-session'])
+  assert.deepEqual(remoteSessions, ['observed'])
 })

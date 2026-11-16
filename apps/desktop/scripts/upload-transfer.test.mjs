@@ -138,3 +138,59 @@ test('offset conflicts and malformed receipts stop without replaying a chunk', a
     await service.close()
   }
 })
+
+
+test('browser media is staged in bounded chunks and sent by the existing native uploader', async t => {
+  const f = await fixture(t), data = Buffer.alloc(2 * 1024 * 1024 + 19, 37), chunks = []
+  const service = new UploadTransfer({ target, selections: f.selections, endpoint: async () => endpoint(), assertCurrent() {}, fetch: async (url, init) => {
+    assert.ok(url.includes('/uploads/'))
+    assert.equal(init.headers['X-MonkeyAI-Upload-ID'], undefined)
+    const bytes = Buffer.from(init.body); chunks.push(bytes)
+    return new Response(null, { status: 204, headers: { 'Upload-Offset': String(Number(init.headers['Upload-Offset']) + bytes.length), 'Upload-Length': String(data.length), 'Upload-State': 'uploading' } })
+  } })
+  t.after(() => service.close())
+  const uri = await service.stageBegin({ name: 'export.mp4', size: data.length, purpose: 'design-export' })
+  await assert.rejects(service.stageAppend(uri, 0, Buffer.alloc(1024 * 1024 + 1)), /invalid_upload_request/)
+  await assert.rejects(service.stageFinish(uri), /invalid_upload_request/)
+  for (let offset = 0; offset < data.length; offset += 1024 * 1024) await service.stageAppend(uri, offset, data.subarray(offset, offset + 1024 * 1024))
+  await service.stageFinish(uri)
+  const record = await f.selections.resolve(target, uri)
+  assert.equal(record.purpose, 'design-export')
+  assert.equal(record.sha256, createHash('sha256').update(data).digest('hex'))
+  const source = await service.prepare(uri)
+  await service.send({ sourceId: source.sourceId, sessionId: 'session', uploadId: randomUUID(), offset: 0 })
+  assert.deepEqual(Buffer.concat(chunks), data)
+  await f.selections.forget(target, uri)
+  await assert.rejects(f.selections.resolve(target, uri), /upload_source_unavailable/)
+})
+
+test('design staging enforces purpose limits, preserves chat quota, and cleans up on close', async t => {
+  const f = await fixture(t)
+  const service = new UploadTransfer({ target, selections: f.selections, endpoint: async () => endpoint(), assertCurrent() {}, fetch: async () => assert.fail('no network') })
+  t.after(() => service.close())
+  await assert.rejects(service.stageBegin({ name: 'video.mp4', size: 30 * 1024 * 1024 + 1, purpose: 'design-import' }), /invalid_upload_request/)
+  const uri = await service.stageBegin({ name: 'export.mp4', size: 16 * 1024 ** 3, purpose: 'design-export' })
+  await assert.rejects(service.stageBegin({ name: 'export.mp4', size: 16 * 1024 ** 3 + 1, purpose: 'design-export' }), /invalid_upload_request/)
+  await f.selections.remember(target, [{ name: 'chat.png', uri: pathToFileURL(f.original).href }], () => {})
+  await service.close()
+  await assert.rejects(f.selections.resolve(target, uri), /upload_source_unavailable/)
+  assert.equal((await readdir(join(f.dir, 'controller', 'upload-sources'))).length, 2)
+})
+
+
+test('cancelling one upload aborts its native request without closing other sources', async t => {
+  const f = await fixture(t), entered = Promise.withResolvers()
+  let block = true
+  const service = new UploadTransfer({ target, selections: f.selections, endpoint: async () => endpoint(), assertCurrent() {}, fetch: async (_url, init) => {
+    if (block) { entered.resolve(); await new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })) }
+    return new Response(null, { status: 204, headers: { 'Upload-Offset': String(f.data.length), 'Upload-Length': String(f.data.length), 'Upload-State': 'uploading' } })
+  } })
+  t.after(() => service.close())
+  const first = await service.prepare(f.file.uri), second = await service.prepare(f.file.uri)
+  const failed = assert.rejects(service.send({ sourceId: first.sourceId, sessionId: 'session', uploadId: randomUUID(), offset: 0 }), /upload_transfer_failed/)
+  await entered.promise
+  await service.cancel(first.sourceId)
+  await failed
+  block = false
+  await service.send({ sourceId: second.sourceId, sessionId: 'session', uploadId: randomUUID(), offset: 0 })
+})

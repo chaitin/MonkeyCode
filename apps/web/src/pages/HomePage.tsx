@@ -5,6 +5,7 @@
  * 设计偏好随首条消息提交，启用条件与选择入口一致，不要求预先确定设计类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useDesignAvailable } from '@/services/design/availability'
 import { useEffect, useRef, useState } from 'react'
 import { beginSessionCreation, updateSessionCreation } from '@/features/sessions/creation'
 import { errorMessage } from '@/shared/errors'
@@ -56,7 +57,8 @@ const genericDesignTask = (): DesignTaskSelection => ({
 // 新建会话：工作区 + 任务描述 → session/new → 进入会话页，首条消息由 store 直接发出。
 export function HomePage() {
   const { t, i18n } = useTranslation()
-  const remote = windowTarget()?.transport === 'relay'
+  const designAvailable = useDesignAvailable()
+  const remote = windowTarget()?.transport === 'relay' && !designAvailable
   const folderPicker = useFolderPicker()
   const { productName } = useBranding()
   const accountId = useAuth((s) => s.account?.id)

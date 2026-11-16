@@ -4,6 +4,7 @@
  * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；内置专家不参与这次重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useDesignAvailable } from '@/services/design/availability'
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
 import { compareResourceNames } from '@/features/settings/resources'
 import { inheritLocalization, resourceSearchText } from '@/features/settings/localized'
@@ -332,7 +333,8 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
 }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
-  const remote = windowTarget()?.transport === 'relay'
+  const designAvailable = useDesignAvailable()
+  const remote = windowTarget()?.transport === 'relay' && !designAvailable
   const general: ExpertSummary = { id: '', name: t('home.generalExpert'), description: t('home.generalExpertHint'), skills: [] }
   const mark = (expert: ExpertSummary) => inheritLocalization({ ...expert, selected: expert.id === value }, expert)
   // 内置两位固定在列表上方。选中别的专家、重开菜单，都不能把他们挤下去。

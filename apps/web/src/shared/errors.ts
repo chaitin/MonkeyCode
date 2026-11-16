@@ -228,6 +228,8 @@ const REASON_KEYS: Record<string, string> = {
   upstream_rejected: 'errors.codes.upstream_rejected',
   tool_name_rejected: 'errors.codes.tool_name_rejected',
   // 画布写保护：HTML 正文乐观并发冲突、缺失基线，以及收纳组成员数上限
+  canvas_revision_conflict: 'errors.codes.canvas_revision_conflict',
+  design_state_revision_conflict: 'errors.codes.design_state_revision_conflict',
   canvas_html_content_conflict: 'errors.codes.canvas_html_content_conflict',
   invalid_canvas_html_expected_content: 'errors.codes.invalid_canvas_html_expected_content',
   canvas_group_full: 'errors.codes.canvas_group_full',

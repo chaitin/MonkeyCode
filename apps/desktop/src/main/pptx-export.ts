@@ -121,12 +121,20 @@ function createPage(roots: string[], scripts: boolean, onRead?: (file: string) =
 let tail: Promise<unknown> = Promise.resolve()
 
 export function exportSlideDeck(event: IpcMainInvokeEvent, cwd: string, request: SlideDeckExportRequest): Promise<SlideDeckExportResult> {
-  const job = tail.then(() => exportSlideDeckNow(event, cwd, request), () => exportSlideDeckNow(event, cwd, request))
+  const job = tail.then(() => exportSlideDeckNow(trustedWindow(event), cwd, request), () => exportSlideDeckNow(trustedWindow(event), cwd, request))
   tail = job.then(() => undefined, () => undefined)
   return job
 }
 
-async function exportSlideDeckNow(event: IpcMainInvokeEvent, cwdInput: string, request: SlideDeckExportRequest): Promise<SlideDeckExportResult> {
+/** 执行端导出只写工作区；控制端保存复用文件下载通道。 */
+export function exportSlideDeckToWorkspace(cwd: string, request: SlideDeckExportRequest): Promise<SlideDeckExportResult> {
+  const run = () => exportSlideDeckNow(null, cwd, { ...request, saveDialog: false })
+  const job = tail.then(run, run)
+  tail = job.then(() => undefined, () => undefined)
+  return job
+}
+
+async function exportSlideDeckNow(owner: BrowserWindow | null, cwdInput: string, request: SlideDeckExportRequest): Promise<SlideDeckExportResult> {
   const workspace = { cwd: cwdInput }
   if (!MANIFEST.test(request.manifestPath) || request.outputPath !== OUTPUT) throw new Error(ErrorCode.invalidPath)
   const fileName = basename(request.fileName)
@@ -135,7 +143,6 @@ async function exportSlideDeckNow(event: IpcMainInvokeEvent, cwdInput: string, r
   const manifestFile = await realpath(workspaceFile(cwd, request.manifestPath))
   const outputFile = workspaceFile(cwd, request.outputPath)
   if (!inside(cwd, manifestFile) || !inside(cwd, outputFile)) throw new Error(ErrorCode.invalidPath)
-  const owner = trustedWindow(event)
   await stat(manifestFile)
   const skillRoot = await realpath(join(designExpertDir(), 'skills', 'ppt-designer'))
   const coreFile = join(skillRoot, 'scripts', 'editable_export_core.mjs')
@@ -202,7 +209,7 @@ async function checkExportedPptx(input: Parameters<typeof validatePptxLayout>[0]
   }
 }
 
-async function saveExported(owner: BrowserWindow, outputFile: string, fileName: string, slideCount: number, saveDialog: boolean, validation: SlideDeckValidation, acceptedWarningDigest?: string): Promise<SlideDeckExportResult> {
+async function saveExported(owner: BrowserWindow | null, outputFile: string, fileName: string, slideCount: number, saveDialog: boolean, validation: SlideDeckValidation, acceptedWarningDigest?: string): Promise<SlideDeckExportResult> {
   const result = { saved: false, workspacePath: outputFile, slideCount, validation, validationAccepted: validation.status === 'passed' }
   if (!saveDialog || validation.status === 'failed' || validation.status === 'unavailable') return result
   if (acceptedWarningDigest !== undefined && acceptedWarningDigest !== validation.outputDigest) throw new Error(ErrorCode.pptxValidationStale)
@@ -211,6 +218,7 @@ async function saveExported(owner: BrowserWindow, outputFile: string, fileName: 
     if (acceptedWarningDigest !== validation.outputDigest) return result
     result.validationAccepted = true
   }
+  if (!owner) throw new Error(ErrorCode.workspaceHostUnavailable)
   const dialogResult = await dialog.showSaveDialog(owner, {
     defaultPath: join(app.getPath('downloads'), fileName),
     filters: [{ name: 'PowerPoint', extensions: ['pptx'] }],

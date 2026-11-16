@@ -1,20 +1,20 @@
 /**
  * [INPUT]: 依赖已选择的本机快照、可信目标端点、Node 文件流和宿主网络实现。
- * [OUTPUT]: 提供文件摘要准备、有界分块发送、逐块进度回调及窗口销毁后的取消。
+ * [OUTPUT]: 提供 Blob 暂存、文件摘要准备、有界分块发送、逐块进度回调、单来源取消及窗口销毁后的回收。
  * [POS]: Desktop 数据通道；沿用可信端点的 HTTP/HTTPS 协议，不接受 renderer 指定 URL 或连接凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
 import { open, type FileHandle } from 'node:fs/promises'
 import { deviceKey, ErrorCode, UPLOAD_CHUNK_BYTES_MAX, type DeviceIdentity, type RuntimeEndpoint } from '@monkeyai/protocol'
-import type { UploadPreparedSource, UploadProgress, UploadSendRequest } from '@monkeyai/host-bridge'
+import type { UploadPreparedSource, UploadProgress, UploadSendRequest, UploadStageRequest } from '@monkeyai/host-bridge'
 import { UploadSelections } from './upload-selections.ts'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SESSION = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 const MAX_OPEN_FILES = 8
 const SOURCE_IDLE_MS = 15 * 60 * 1000
-interface Source { info: UploadPreparedSource; file: FileHandle; timer: ReturnType<typeof setTimeout>; running?: Promise<void>; binding?: string }
+interface Source { abort: AbortController; info: UploadPreparedSource; file: FileHandle; timer: ReturnType<typeof setTimeout>; running?: Promise<void>; binding?: string }
 interface Options {
   target: DeviceIdentity
   selections: UploadSelections
@@ -30,11 +30,30 @@ export class UploadTransfer {
   private readonly abort = new AbortController()
   private readonly sources = new Map<string, Source>()
   private preparing = 0
+  private readonly staging = new Set<string>()
   constructor(options: Options) { this.options = options }
 
   private current(): void {
     if (this.abort.signal.aborted) throw new Error(ErrorCode.uploadSourceUnavailable)
     this.options.assertCurrent()
+  }
+
+  async stageBegin(request: UploadStageRequest): Promise<string> {
+    this.current()
+    const uri = await this.options.selections.stageBegin(this.options.target, request, () => this.current())
+    this.staging.add(uri)
+    try { this.current(); return uri } catch (error) { await this.options.selections.forget(this.options.target, uri); this.staging.delete(uri); throw error }
+  }
+  async stageAppend(uri: string, offset: number, bytes: Uint8Array): Promise<void> {
+    this.current()
+    if (!this.staging.has(uri)) throw new Error(ErrorCode.uploadSourceUnavailable)
+    await this.options.selections.stageAppend(this.options.target, uri, offset, bytes, () => this.current())
+  }
+  async stageFinish(uri: string): Promise<void> {
+    this.current()
+    if (!this.staging.has(uri)) throw new Error(ErrorCode.uploadSourceUnavailable)
+    await this.options.selections.stageFinish(this.options.target, uri, () => this.current())
+    this.current(); this.staging.delete(uri)
   }
 
   async prepare(uri: string): Promise<UploadPreparedSource> {
@@ -51,7 +70,7 @@ export class UploadTransfer {
       const info: UploadPreparedSource = { sourceId: randomUUID(), name: record.name, size: record.size, sha256: record.sha256 }
       const timer = setTimeout(() => { void this.release(info.sourceId) }, SOURCE_IDLE_MS)
       timer.unref?.()
-      this.sources.set(info.sourceId, { info, file, timer })
+      this.sources.set(info.sourceId, { info, file, timer, abort: new AbortController() })
       file = undefined
       return info
     } finally { this.preparing--; await file?.close() }
@@ -78,6 +97,7 @@ export class UploadTransfer {
     let offset = request.offset
     while (offset < source.info.size) {
       this.current()
+      if (source.abort.signal.aborted) throw new Error(ErrorCode.uploadTransferFailed)
       const endpoint = await this.options.endpoint()
       this.current()
       if (!endpoint.target || endpoint.target.transport !== 'relay' || deviceKey(endpoint.target) !== deviceKey(this.options.target)) throw new Error(ErrorCode.deviceTargetChanged)
@@ -91,7 +111,7 @@ export class UploadTransfer {
         read += bytesRead
       }
       this.current()
-      const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(35_000)])
+      const signal = AbortSignal.any([this.abort.signal, source.abort.signal, AbortSignal.timeout(35_000)])
       const response = await this.options.fetch(new URL(`uploads/${request.uploadId}`, base).href, {
         method: 'PUT', redirect: 'error', credentials: 'omit', cache: 'no-store', signal,
         headers: { Authorization: `Bearer ${endpoint.token}`, 'Content-Type': 'application/octet-stream', 'Upload-Session-ID': request.sessionId, 'Upload-Offset': String(offset) },
@@ -109,6 +129,14 @@ export class UploadTransfer {
     this.current()
   }
 
+  async cancel(id: string): Promise<void> {
+    const source = this.sources.get(id)
+    if (!source) return
+    source.abort.abort()
+    await source.running?.catch(() => {})
+    await this.release(id)
+  }
+
   async release(id: string): Promise<void> {
     const source = this.sources.get(id)
     if (!source || source.running) return
@@ -119,6 +147,8 @@ export class UploadTransfer {
 
   async close(): Promise<void> {
     this.abort.abort()
+    await Promise.allSettled([...this.staging].map(uri => this.options.selections.forget(this.options.target, uri)))
+    this.staging.clear()
     await Promise.allSettled([...this.sources.values()].flatMap(source => source.running ? [source.running] : []))
     await Promise.allSettled([...this.sources.keys()].map(id => this.release(id)))
   }

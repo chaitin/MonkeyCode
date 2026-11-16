@@ -1,6 +1,14 @@
+/**
+ * [INPUT]: 依赖设计 MCP 准备清单、宿主导出与保存接口、账号状态及浏览器图片版导出器。
+ * [OUTPUT]: 提供 PPTX 导出、已有交付文件下载、错误文案及导出类型与常量。
+ * [POS]: 画布的 PPTX 操作边界；可编辑版交给执行端宿主校验，图片版交给浏览器生成，下载只保存已有文件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { HtmlCanvasNode } from '@monkeyai/protocol'
 import type { SlideDeckValidation } from '@monkeyai/host-bridge'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
+import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import { designCall } from '@/services/design'
 import { useAuth } from '@/entities/account/store'
 import { errorMessage } from '@/shared/errors'
@@ -14,6 +22,7 @@ export const DELIVERY_PPTX = 'presentation.pptx'
 const pptxFileName = (title?: string) => `${(title || 'presentation').replace(/[\\/:*?"<>|\0]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'presentation'}.pptx`
 
 export async function downloadSlideDeck(input: { sessionId: string; title?: string }): Promise<{ saved: boolean; path?: string }> {
+  if (windowTarget()?.transport === 'relay') return { saved: await clientFiles.save(await connect(), { sessionId: input.sessionId, path: DELIVERY_PPTX }) }
   if (host.kind !== 'electron' || typeof host.saveSlideDeck !== 'function') throw new Error('pptx_save_unavailable')
   const accountId = useAuth.getState().account?.id
   if (!accountId) throw new Error('account_unavailable')
@@ -72,6 +81,13 @@ export async function exportSlideDeck(input: {
   const fileName = pptxFileName(input.title)
   const workspacePath = DELIVERY_PPTX
   if (input.mode === 'image') return { ...await exportSlideDeckInBrowser({ ...input, fileName }), workspacePath }
+  if (windowTarget()?.transport === 'relay') {
+    input.onProgress?.({ phase: 'validating', completed: 0, total: input.nodes.length })
+    const result = await designCall<{ saved: boolean; slideCount: number; workspacePath: string; validation?: SlideDeckValidation; validationAccepted?: boolean }>('canvas_export_pptx', { sessionId: input.sessionId, reuseExisting: input.reuseExisting === true })
+    if (!result.validation) throw new Error('pptx_layout_validation_unavailable')
+    if (input.saveDialog !== false && result.validationAccepted) return { ...result, ...await downloadSlideDeck(input) }
+    return result
+  }
   if (host.kind !== 'electron' || typeof host.exportSlideDeck !== 'function') {
     throw new Error('pptx_layout_validation_unavailable')
   }

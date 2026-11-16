@@ -102,6 +102,8 @@ type App struct {
 	readSlots            chan struct{}
 	interactionReadSlots chan struct{}
 	resourceWriteSlots   chan struct{}
+	capabilityWriteSlots chan struct{}
+	capabilityWriteOnce  sync.Once
 	configReads          bool
 	resourceReaders      map[string]readonlyQuery
 	files                *attachedFiles

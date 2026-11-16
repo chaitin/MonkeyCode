@@ -30,4 +30,6 @@
 
 generation-recovery 增加零提交降级、原图阻塞投影、无凭据后处理恢复，以及缺失/变更原图不会重新生成的回归。
 
+- `design-commands.test.ts`：真实 runtime 代理至设计命令 MCP，验证小回执、画布提交、旧版本拒绝及连续截图凭回执推进修订；持久去重在 runtime 的 Go 用例验证。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,9 +1,16 @@
+/**
+ * [INPUT]: 依赖设计命令、受保护文件读取与浏览器 PPTX 打包引擎。
+ * [OUTPUT]: 导出图片版或浏览器幻灯片交付文件。
+ * [POS]: 浏览器打包适配；远程图片截图由执行端渲染，文件保存留在控制端。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { HtmlCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
 import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import { useAuth } from '@/entities/account/store'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
+import { designCall } from '@/services/design'
 
 const PPTX_ENGINE_PATH = '/pptx-export/dom-to-pptx.bundle.js'
 
@@ -190,7 +197,11 @@ export async function exportSlideDeckInBrowser(input: {
     const entry = `${input.designPath}/${node.entry}`
     if (input.mode === 'image') {
       let imageUrl: string | undefined
-      if (canRenderImage && accountId) {
+      if (windowTarget()?.transport === 'relay') {
+        const result = await designCall<{ path: string }>('canvas_render_slide', { sessionId: input.sessionId, nodeId: node.id })
+        const preview = await read(result.path)
+        if (preview.kind === 'image') imageUrl = preview.imageUrl
+      } else if (canRenderImage && accountId) {
         const source = await read(entry)
         if (source.kind !== 'html' || !source.content) throw new Error('pptx_slide_not_committed')
         const content = await hydrateHtmlAssets(entry, source.content, read, link)

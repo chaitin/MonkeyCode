@@ -11,4 +11,8 @@
 取消操作传递同一请求 ID，不会取消后续登录。
 请求结束即退订；已有宿主调用可省略链接回调。
 
+Blob 经 uploads:stageBegin/stageAppend/stageFinish 按最多 1 MiB 暂存，后续复用原上传源。
+
+uploads:cancel 按 sourceId 取消本窗口的原生传输，不接受网络地址。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

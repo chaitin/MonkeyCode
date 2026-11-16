@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信 HTTP 请求、连接取消信号、正文预算和设备身份。
- * [OUTPUT]: 读取有界 JSON，保留 RPC 错误与取消原因；报告阶段和字节并校验设备。
+ * [OUTPUT]: 读取有界 JSON，保留 RPC 错误与取消原因；普通结果封装另校验设备，MCP 由调用方校验。
  * [POS]: 数据通道读取与写入应答的共用机制；领域校验和重试决策归调用方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,7 @@ const object = (value: unknown): value is Record<string, unknown> => Boolean(val
 export interface RuntimeReadProgress { stage: 'endpoint' | 'headers' | 'body' | 'parse'; bytes: number; status?: number }
 interface Options { signal: AbortSignal; maxBytes: number; timeoutMs?: number; check(): void; failed: ErrorCode; tooLarge: ErrorCode; progress?(value: RuntimeReadProgress): void }
 
-export async function readRuntimeResult(endpoint: RuntimeEndpoint, route: string, body: unknown, options: Options): Promise<unknown> {
+export async function readRuntimeJSON(endpoint: RuntimeEndpoint, route: string, body: unknown, options: Options): Promise<unknown> {
   options.check()
   const base = endpoint.httpBase, url = new URL(route, base.endsWith('/') ? base : base + '/')
   const abort = new AbortController(), stop = () => abort.abort()
@@ -48,9 +48,8 @@ export async function readRuntimeResult(endpoint: RuntimeEndpoint, route: string
       const reason = typeof error.message === 'string' ? error.message : typeof error.code === 'string' ? error.code : options.failed
       throw Object.assign(new Error(reason), { code: error.code, data: error.data })
     }
-    if (!object(result) || !endpoint.target || deviceKey(parseDeviceIdentity(result.target)) !== deviceKey(endpoint.target)) throw new Error(ErrorCode.deviceTargetChanged)
     options.check()
-    return result.result
+    return result
   } catch (error) {
     // Chromium 的正文流会把超时改成 AbortError；以本次取消信号保留真实原因。
     if (abort.signal.aborted && error instanceof Error && error.name === 'AbortError') throw abort.signal.reason
@@ -60,4 +59,10 @@ export async function readRuntimeResult(endpoint: RuntimeEndpoint, route: string
     options.signal.removeEventListener('abort', stop)
     abort.abort()
   }
+}
+
+export async function readRuntimeResult(endpoint: RuntimeEndpoint, route: string, body: unknown, options: Options): Promise<unknown> {
+  const result = await readRuntimeJSON(endpoint, route, body, options)
+  if (!object(result) || !endpoint.target || deviceKey(parseDeviceIdentity(result.target)) !== deviceKey(endpoint.target)) throw new Error(ErrorCode.deviceTargetChanged)
+  return result.result
 }

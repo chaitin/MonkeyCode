@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区只读返回项目身份与 Git 分支；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
+ * [OUTPUT]: 保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区只读返回项目身份与 Git 分支；切换请求核对观察版本；远程设计执行另校验策略与权限，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
  * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,10 +33,10 @@ type handler = func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage
 nextReadAt 决定这次已读上报要不要写盘。
 
 两条规则：
-  1. 最新一轮已经读过（readAt 不早于活动时刻）就不再写——重复上报、切前后台、
-     重进页面都是幂等的，不会每次都重写 meta 再广播一遍。
-  2. 有新的一轮之后才需要再写；此时用服务端时间盖章，且不早于已有值，
-     所以乱序到达的旧上报也不会把时刻往回拨。
+ 1. 最新一轮已经读过（readAt 不早于活动时刻）就不再写——重复上报、切前后台、
+    重进页面都是幂等的，不会每次都重写 meta 再广播一遍。
+ 2. 有新的一轮之后才需要再写；此时用服务端时间盖章，且不早于已有值，
+    所以乱序到达的旧上报也不会把时刻往回拨。
 */
 func nextReadAt(current, activity string, now time.Time) (string, bool) {
 	at := now.Format("2006-01-02T15:04:05.000Z")
@@ -453,7 +453,7 @@ func (a *App) registerSessionWrites() {
 		if err != nil {
 			return nil, err
 		}
-		if access.FromContext(ctx) != nil && expertID == "monkeyai-design" {
+		if access.FromContext(ctx) != nil && expertID == "monkeyai-design" && !a.remoteDesignAllowed(ctx) {
 			return nil, jsonrpc.InvalidParams("remote_host_unsupported")
 		}
 		return a.sessions.SetExpert(ctx, id, expertID, conn, revision)
@@ -819,7 +819,11 @@ func (a *App) CapabilityTarget(server string) http.Handler {
 	if entry == nil || !a.clients.Alive(entry.Owner) {
 		return nil
 	}
-	return httpserver.ProxyCapability(httpserver.CapabilityTarget{URL: found.URL, Headers: found.Headers})
+	target := httpserver.CapabilityTarget{URL: found.URL, Headers: found.Headers}
+	if found.Remote != nil {
+		return a.capabilityCommandProxy(target, found.Remote)
+	}
+	return httpserver.ProxyCapability(target)
 }
 
 // mediaModelValue 解析一次会话级媒体模型设置：null 写为空串，状态广播明确清除观察端的选择。

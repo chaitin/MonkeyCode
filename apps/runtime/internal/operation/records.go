@@ -44,6 +44,7 @@ type Request struct {
 	Method      string          `json:"method"`
 	Target      device.Identity `json:"target"`
 	Digest      string          `json:"requestDigest"`
+	Permissions string          `json:"permissions,omitempty"`
 }
 
 type Record struct {

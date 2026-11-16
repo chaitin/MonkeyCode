@@ -59,7 +59,7 @@ func TestRemoteOperationQueryUsesItsVerifiedDeviceAndAdvertisedMethods(t *testin
 	if err := json.Unmarshal(initialized.Result, &handshake); err != nil {
 		t.Fatal(err)
 	}
-	if got := handshake.Agent.Meta.Operations; got.Version != 1 || len(got.Methods) != 6 || got.Methods[0] != "session/new" || got.Methods[1] != "_monkeyai/session/queue" || got.Methods[2] != "_monkeyai/session/interaction/answer" || got.Methods[3] != "session/delete" || got.Methods[4] != "_monkeyai/sessions/delete" || got.Methods[5] != "session/cancel" || len(got.QueueActions) != 2 || got.QueueActions[0] != "add" || got.QueueActions[1] != "sendNow" {
+	if got := handshake.Agent.Meta.Operations; got.Version != 1 || len(got.Methods) != 7 || got.Methods[0] != "session/new" || got.Methods[1] != "_monkeyai/session/queue" || got.Methods[2] != "_monkeyai/session/interaction/answer" || got.Methods[3] != "session/delete" || got.Methods[4] != "_monkeyai/sessions/delete" || got.Methods[5] != "session/cancel" || got.Methods[6] != capabilityInvokeMethod || len(got.QueueActions) != 2 || got.QueueActions[0] != "add" || got.QueueActions[1] != "sendNow" {
 		t.Fatalf("unsupported methods advertised: %+v", got)
 	}
 	reply := wire.call(t, "_monkeyai/operations/get", map[string]any{"operationId": request.OperationID})

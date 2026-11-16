@@ -28,4 +28,6 @@
 - `standalone_engine_test.go`：可选真实引擎验证远程创建、消息执行和持久回复；模型 HTTP 使用本机替身。
 - `serve_test.go`：同一个 profile 已经有运行时在跑（哪怕是正在退出的旧进程）：serve 报 profile_locked 退出，由宿主退避重试，不会两个进程同时改一份数据。
 
+serve.go 保留既有 /cap 路由；本机携带操作元数据的命令由 App 受理，普通调用继续代理。远程入口单独使用租约权限。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

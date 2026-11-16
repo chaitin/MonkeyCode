@@ -1,5 +1,5 @@
 // [INPUT]: 依赖持久操作记录、已验证设备身份和 runtime 生命周期。
-// [OUTPUT]: 提供操作受理、共享等待、会话和消息映射与结果查询。
+// [OUTPUT]: 提供同步或立即返回的持久受理、共享等待、会话和消息映射与结果查询。
 // [POS]: 会话等业务的持久受理边界；连接取消不取消已受理执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package operation
@@ -95,6 +95,31 @@ func (s *Service) Execute(wait context.Context, request Request, run func(contex
 
 // ExecuteReserved 接管调用方的预算；拒绝或复用时释放，新任务在实际结束后释放。
 func (s *Service) ExecuteReserved(wait context.Context, request Request, run func(context.Context, *Attempt) (any, error), release func()) (json.RawMessage, error) {
+	f, err := s.start(wait, request, run, release)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-f.done:
+		return result(&f.record)
+	case <-wait.Done():
+		return nil, wait.Err()
+	}
+}
+
+// AcceptReserved 在受理落盘后立即返回；执行与 ExecuteReserved 共用去重和预算。
+func (s *Service) AcceptReserved(wait context.Context, request Request, run func(context.Context, *Attempt) (any, error), release func()) (*Record, error) {
+	f, err := s.start(wait, request, run, release)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	target, id := f.record.Target, f.record.OperationID
+	s.mu.Unlock()
+	return s.Get(target, id)
+}
+
+func (s *Service) start(wait context.Context, request Request, run func(context.Context, *Attempt) (any, error), release func()) (*flight, error) {
 	if release == nil {
 		release = func() {}
 	}
@@ -115,12 +140,7 @@ func (s *Service) ExecuteReserved(wait context.Context, request Request, run fun
 	} else {
 		release()
 	}
-	select {
-	case <-f.flight.done:
-		return result(&f.flight.record)
-	case <-wait.Done():
-		return nil, wait.Err()
-	}
+	return f.flight, nil
 }
 
 type acceptance struct {

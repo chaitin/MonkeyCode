@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计会话、CanvasStore 及图片、音视频、预览三个具体协作者。
- * [OUTPUT]: 导出 DesignCanvasService，读写画布节点、导入资源并保存可信目录预览。
+ * [OUTPUT]: 导出 DesignCanvasService，读写画布节点、导入资源、纯读快照、隔离观察选区并冻结轮次输入。
  * [POS]: 画布操作组合根；保留上层接口和共享状态，将素材与预览职责委托给协作者。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,7 +68,8 @@ export class DesignCanvasService {
 
   /** 会话删除：丢掉它的选区 */
   forget(sessionId: string): void {
-    this.selections.delete(sessionId)
+    this.inputSelections.delete(sessionId)
+    for (const key of this.selections.keys()) if (key === sessionId || key.startsWith(sessionId + '\0')) this.selections.delete(key)
     this.activity.forget(sessionId)
   }
 
@@ -207,10 +208,20 @@ export class DesignCanvasService {
     })
   }
 
-  async get(sessionId: string): Promise<CanvasGetResponse> {
+  async consumeImageUpload(sessionId: string, uploadId: string): Promise<string> {
+    return this.exportUploads.consume(sessionId, await this.location(sessionId), uploadId, 'image', async path => {
+      const type = path.endsWith('.svg') ? 'svg+xml' : path.slice(path.lastIndexOf('.') + 1)
+      return 'data:image/' + type + ';base64,' + readFileSync(path).toString('base64')
+    }, 30 * 1024 * 1024)
+  }
+
+  async uploadStatus(sessionId: string, uploadId: string) { return this.exportUploads.status(sessionId, await this.location(sessionId), uploadId) }
+
+  async get(sessionId: string, readOnly = false): Promise<CanvasGetResponse> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
-      const document = this.migrateEmptyHtmlContainers(location, this.canvases.get(location))
+      const current = this.canvases.get(location, readOnly)
+      const document = readOnly ? current : this.migrateEmptyHtmlContainers(location, current)
       // 放置只发生在创建时；读取不能撤销避让结果或用户手动布局。
       return { document }
     })
@@ -306,7 +317,12 @@ export class DesignCanvasService {
     })
   }
 
-  async setSelection(sessionId: string, value: CanvasSelection): Promise<CanvasSelection> {
+  private readonly inputSelections = new Map<string, CanvasSelection>()
+  async setInputSelection(sessionId: string, value: CanvasSelection): Promise<void> {
+    this.inputSelections.set(sessionId, await this.setSelection(sessionId, value, '__input'))
+  }
+
+  async setSelection(sessionId: string, value: CanvasSelection, observer = ''): Promise<CanvasSelection> {
     const location = await this.location(sessionId)
     const document = this.wrap(() => this.canvases.get(location))
     if (!Array.isArray(value.nodeIds) || value.nodeIds.some(id => typeof id !== 'string') || new Set(value.nodeIds).size !== value.nodeIds.length) throw RequestError.invalidParams({ reason: 'invalid_canvas_selection' })
@@ -314,7 +330,7 @@ export class DesignCanvasService {
     const existing = new Set(document.nodes.map(node => node.id))
     if (value.nodeIds.some(id => !existing.has(id))) throw RequestError.invalidParams({ reason: 'canvas_node_not_found' })
     const selection = { nodeIds: [...value.nodeIds], ...(value.focusedNodeId ? { focusedNodeId: value.focusedNodeId } : {}) }
-    this.selections.set(sessionId, selection)
+    this.selections.set(observer ? sessionId + '\0' + observer : sessionId, selection)
     return selection
   }
 
@@ -322,7 +338,7 @@ export class DesignCanvasService {
     const location = await this.location(sessionId)
     const document = this.wrap(() => this.migrateEmptyHtmlContainers(location, this.canvases.get(location)))
     const existing = new Set(document.nodes.map(node => node.id))
-    const current = this.selections.get(sessionId) ?? { nodeIds: [] }
+    const current = this.inputSelections.get(sessionId) ?? this.selections.get(sessionId) ?? { nodeIds: [] }
     const nodeIds = current.nodeIds.filter(id => existing.has(id))
     const selection = { nodeIds, ...(current.focusedNodeId && nodeIds.includes(current.focusedNodeId) ? { focusedNodeId: current.focusedNodeId } : {}) }
     this.selections.set(sessionId, selection)
@@ -337,15 +353,17 @@ export class DesignCanvasService {
   }
 
   /** 将当前选区中可作为模型输入的节点解析为附件源；有标注时附上叠好的可见图，不改原文件。 */
-  async selectedAttachmentSources(sessionId: string): Promise<Array<{ name: string; path: string; canvasNodeId: string }>> {
+  async selectedAttachmentSources(sessionId: string, nodeIds?: string[]): Promise<Array<{ name: string; path: string; relativePath: string; canvasNodeId: string }>> {
     const location = await this.location(sessionId)
     const document = this.wrap(() => this.canvases.get(location))
-    const selected = new Set(this.selections.get(sessionId)?.nodeIds ?? [])
+    const selected = new Set(nodeIds ?? this.selections.get(sessionId)?.nodeIds ?? [])
+    if (selected.size > 128 || [...selected].some(id => typeof id !== 'string' || !document.nodes.some(node => node.id === id))) throw RequestError.invalidParams({ reason: 'invalid_canvas_selection' })
     const images = document.nodes.filter((node): node is ImageCanvasNode => (selected.has(node.id) || node.groupId !== undefined && selected.has(node.groupId)) && node.type === 'image')
     return Promise.all(images.map(async node => {
       const sourcePath = join(location.workspace, '.monkeyai/design', location.canvasId, node.source)
       const marked = node.markups?.length ? await this.markedView(location, node) : undefined
-      return { name: node.title?.trim() || '画布图片', path: marked?.path ?? sourcePath, canvasNodeId: node.id }
+      const path = marked?.path ?? sourcePath
+      return { name: node.title?.trim() || '画布图片', path, relativePath: relative(location.workspace, path).split(sep).join('/'), canvasNodeId: node.id }
     }))
   }
 

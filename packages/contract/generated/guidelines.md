@@ -16,4 +16,8 @@
 JSON 文件由 `pnpm --filter @monkeyai/contract export` 生成，不手工修改。
 `node scripts/gen-go-methods.mjs` 同步生成 methods.json 与 Go 参数表。
 
+capability-manifest.schema.json 包含 remote 逐工具策略、修订空间和上传能力；跨字段同注册者约束由解析器校验。
+
+methods.json 的上传创建增加可选 purpose；capability-manifest.schema.json 移除不再使用的 binaryUpload 声明。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

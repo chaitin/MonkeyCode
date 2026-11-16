@@ -42,6 +42,29 @@ function completedUpload(uploadId: string, sessionId = 'session') {
   return { uploadId, sessionId, name: 'photo.png', size: 3, sha256: 'a'.repeat(64), target: identity, offset: 3, state: 'completed', expiresAt: new Date(Date.now() + 86_400_000).toISOString(), fileRef: { ...identity, sessionId, path: `.monkeyai/uploads/upload-${uploadId}/content.png` } }
 }
 
+test('design commands for different nodes can run together while a repeated node stays pending', async t => {
+  const f = fixture(t), pending = deferred<unknown>(), calls: string[] = []
+  const prepared = new Map<string, string>()
+  const method = '_monkeyai/capabilities/invoke'
+  const connection = f.operations.attach(target, { version: 1, methods: [method] }, async (_method, params) => {
+    const nodeId = String((params.arguments as { nodeId: string }).nodeId)
+    assert.equal((params._meta as { operationId: string }).operationId, prepared.get(nodeId))
+    assert.ok([...f.storage.records.values()].some(entry => entry.operationId === prepared.get(nodeId)))
+    calls.push(nodeId)
+    await pending.promise
+    const entry = [...f.storage.records.values()].find(entry => entry.operationId === prepared.get(nodeId))!
+    return { ...confirmed(entry, 'session'), result: { server: params.server, sessionId: params.sessionId, tool: params.tool, value: { value: {} } } }
+  })
+  const params = (nodeId: string) => ({ server: 'monkeyai-design', sessionId: 'session', tool: 'canvas_generate_media', expectedRevision: 7, arguments: { nodeId } })
+  const first = f.operations.execute(connection, method, params('one'), undefined, id => { prepared.set('one', id) })
+  const second = f.operations.execute(connection, method, params('two'), undefined, id => { prepared.set('two', id) })
+  await settle()
+  assert.deepEqual(calls, ['one', 'two'])
+  await assert.rejects(f.operations.execute(connection, method, params('one')), /operation_pending/)
+  pending.resolve({})
+  await Promise.all([first, second])
+})
+
 test('upload completion survives a lost response and reconnect only queries the original operation', async t => {
   const f = fixture(t), uploadId = randomUUID()
   const methods = { ...support, methods: [...support.methods, '_monkeyai/uploads/complete'] }
@@ -457,4 +480,28 @@ test('cancellation receipts preserve stopped, still stopping and unmatched outco
       })
     }
   }
+})
+
+
+for (const lostResponse of [false, true]) test(`accepted design commands resolve through queries without replay: lost=${lostResponse}`, async t => {
+  const f = fixture(t), method = '_monkeyai/capabilities/invoke'
+  let writes = 0, done = false, resolved = false
+  const result = { sessionId: 'session', server: 'monkeyai-design', tool: 'canvas_generate_media', value: { value: { generated: true } } }
+  const connection = f.operations.attach(target, { version: 1, methods: [method] }, async name => {
+    const entry = [...f.storage.records.values()][0]!
+    const record = { ...confirmed(entry, 'session'), state: done ? 'completed' : 'running', result: done ? result : undefined }
+    if (name === method) { writes++; if (lostResponse) throw new Error('acceptance response lost') }
+    else assert.equal(name, '_monkeyai/operations/get')
+    return record
+  })
+  const task = f.operations.execute(connection, method, { server: 'monkeyai-design', tool: 'canvas_generate_media', sessionId: 'session', expectedRevision: 0, arguments: {} }).then(value => { resolved = true; return value })
+  await settle()
+  assert.equal(resolved, false)
+  assert.equal(f.operations.getSnapshot().entries[0]?.state, 'running')
+  done = true
+  await f.operations.refresh()
+  assert.deepEqual(await task, result)
+  assert.equal(writes, 1)
+  await f.operations.acknowledge(await task)
+  assert.equal(f.storage.records.size, 0)
 })

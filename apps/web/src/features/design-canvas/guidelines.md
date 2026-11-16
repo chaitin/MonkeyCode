@@ -125,4 +125,8 @@
 
 DesignCanvas 和 ImageTools 按设计执行端状态禁用新图片生成及像素编辑；原图下载、非图片节点与恢复入口保留。
 
+远程可编辑 PPTX 通过 design 命令在执行端生成并校验，图片版先由执行端截图再由控制端打包。下载走已有文件保存通道。HtmlElementEditor 从执行端查询字体；远程路径不交给本机文件夹打开。媒体工程提交结果未知时保留上传，不提前 cancel。
+
+media-project-canvas-export.ts 从设计服务选择本机提供方上传或既有远程槽位；未知导入结果保留远程源。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

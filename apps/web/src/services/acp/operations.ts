@@ -1,16 +1,17 @@
 /**
  * [INPUT]: 依赖操作存储、可信窗口目标、互斥取消目标和 ACP 请求函数。
- * [OUTPUT]: 串行保存并恢复操作终态；取消的即时与查询回执统一校验目标和结果；存储失败保留不含请求正文的诊断原因。
+ * [OUTPUT]: 串行保存并恢复操作终态；受理记录复用查询循环等待终态；提交前交付操作编号供进度关联；取消回执校验目标和结果；存储失败保留脱敏诊断。
  * [POS]: 控制端的操作恢复协调器；重连只查询，业务代码确认消费后才移除记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { CAPABILITY_INVOKE_METHOD, CAPABILITY_WRITE_MAX_BYTES, CAPABILITY_PENDING_MAX_BYTES, checkedCapabilityReceipt } from '@monkeyai/protocol'
 import type { ClientContext } from '@agentclientprotocol/sdk'
 import { deviceKey, ErrorCode, parseDeviceIdentity, parseUploadSnapshot, type CancellationTarget, type DeviceIdentity, type DeviceTarget, type OperationRecord, type OperationSupport } from '@monkeyai/protocol'
 import { IndexedOperationStorage, operationKey, type ClientOperation, type CreationRecovery, type OperationStorage } from './operation-storage'
 import { assertInteractionAnswerSize, assertRemoteAcpRequestSize, checkedResourceWriteReceipt, isResourceWriteMethod, isResourceWriteRequest, RESOURCE_WRITE_MAX_BYTES } from '@monkeyai/protocol'
 
 type Request = (method: string, params: Record<string, unknown>) => Promise<unknown>
-interface Connection { target: DeviceIdentity; support: OperationSupport | null; request: Request }
+interface Connection { remote: boolean; target: DeviceIdentity; support: OperationSupport | null; request: Request }
 export interface OperationSnapshot { entries: readonly ClientOperation[]; connected: boolean; error: string | null; storageError?: string }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -21,7 +22,7 @@ const cancelSlot = (params: Record<string, unknown>): string => {
   const meta = params._meta as Record<string, unknown> | undefined
   return meta?.preparationId ? `preparation:${String(meta.preparationId)}` : `execution:${String(meta?.executionId)}`
 }
-const slot = (entry: Pick<ClientOperation, 'method' | 'params'>): string => isResourceWriteMethod(entry.method) ? `resource:${entry.method}:${String(entry.params.kind ?? 'skill')}:${String(entry.params.id ?? 'new')}` : entry.method === 'session/new' ? 'new' : entry.method === '_monkeyai/uploads/complete' ? `upload:${String(entry.params.sessionId)}:${String(entry.params.uploadId)}` : entry.method === 'session/cancel' ? `cancel:${String(entry.params.sessionId)}:${cancelSlot(entry.params)}` : entry.method === 'session/delete' ? `delete:${String(entry.params.sessionId)}` : entry.method === '_monkeyai/sessions/delete' ? 'deleteMany' : entry.method === '_monkeyai/session/interaction/answer' ? `answer:${String(entry.params.sessionId)}:${String(entry.params.requestId)}:${String(entry.params.interactionVersion)}` : `${String(entry.params.action)}:${String(entry.params.sessionId)}${entry.params.action === 'sendNow' ? `:${String(entry.params.id)}` : ''}`
+const slot = (entry: Pick<ClientOperation, 'method' | 'params'>): string => entry.method === CAPABILITY_INVOKE_METHOD ? `capability:${String(entry.params.server)}:${String(entry.params.sessionId)}:${String(entry.params.tool)}:${isObject(entry.params.arguments) && typeof entry.params.arguments.nodeId === 'string' ? entry.params.arguments.nodeId : 'canvas'}` : isResourceWriteMethod(entry.method) ? `resource:${entry.method}:${String(entry.params.kind ?? 'skill')}:${String(entry.params.id ?? 'new')}` : entry.method === 'session/new' ? 'new' : entry.method === '_monkeyai/uploads/complete' ? `upload:${String(entry.params.sessionId)}:${String(entry.params.uploadId)}` : entry.method === 'session/cancel' ? `cancel:${String(entry.params.sessionId)}:${cancelSlot(entry.params)}` : entry.method === 'session/delete' ? `delete:${String(entry.params.sessionId)}` : entry.method === '_monkeyai/sessions/delete' ? 'deleteMany' : entry.method === '_monkeyai/session/interaction/answer' ? `answer:${String(entry.params.sessionId)}:${String(entry.params.requestId)}:${String(entry.params.interactionVersion)}` : `${String(entry.params.action)}:${String(entry.params.sessionId)}${entry.params.action === 'sendNow' ? `:${String(entry.params.id)}` : ''}`
 
 function supportOf(value: unknown): OperationSupport | null {
   if (!isObject(value) || value.version !== 1 || !Array.isArray(value.methods) || !value.methods.every(method => typeof method === 'string')) return null
@@ -34,6 +35,7 @@ export function checkedOperationRecord(expected: Pick<ClientOperation, 'operatio
   if (expected.method === '_monkeyai/session/queue' && record.clientMessageId !== undefined && record.clientMessageId !== expected.params.id) throw new Error(ErrorCode.invalidOperationResponse)
   if (expected.sessionId && record.sessionId && expected.sessionId !== record.sessionId) throw new Error(ErrorCode.invalidOperationResponse)
   if (record.state === 'completed') {
+    if (expected.method === CAPABILITY_INVOKE_METHOD) { checkedCapabilityReceipt(expected.params, record.result); return record }
     if (isResourceWriteMethod(expected.method)) { checkedResourceWriteReceipt(expected.method, expected.params, record.result); return record }
     if (expected.method === '_monkeyai/sessions/delete') {
       const result = record.result
@@ -96,7 +98,7 @@ export class ClientOperations {
 
   attach(target: DeviceTarget, support: unknown, request: Request): Connection {
     this.detach()
-    const connection = { target: parseDeviceIdentity({ serverId: target.serverId, userId: target.userId, machineId: target.machineId }), support: supportOf(support), request }
+    const connection = { remote: target.transport === 'relay', target: parseDeviceIdentity({ serverId: target.serverId, userId: target.userId, machineId: target.machineId }), support: supportOf(support), request }
     this.connection = connection
     this.entries.clear()
     this.publish(null)
@@ -137,7 +139,7 @@ export class ClientOperations {
     return task
   }
 
-  async execute(connection: Connection, method: ClientOperation['method'], params: Record<string, unknown>, context?: CreationRecovery): Promise<unknown> {
+  async execute(connection: Connection, method: ClientOperation['method'], params: Record<string, unknown>, context?: CreationRecovery, onPrepared?: (operationId: string) => void): Promise<unknown> {
     await this.ready
     if (this.connection !== connection) throw new Error(ErrorCode.deviceTargetChanged)
     if (this.snapshot.error) throw new Error(this.snapshot.error)
@@ -153,10 +155,14 @@ export class ClientOperations {
       const operationId = method === '_monkeyai/session/interaction/answer' && typeof params.answerId === 'string' && UUID.test(params.answerId) ? params.answerId : method === '_monkeyai/session/queue' && params.action === 'add' && typeof params.id === 'string' && UUID.test(params.id) ? params.id : crypto.randomUUID()
       if (this.entries.has(operationId) || this.dismissed.has(operationKey(connection.target, operationId))) throw new Error(ErrorCode.operationPending)
       const payload = clone({ ...params, _meta: { ...(isObject(params._meta) ? params._meta : {}), operationId } })
-      if (!isResourceWriteMethod(method)) assertRemoteAcpRequestSize(method, payload)
+      if (!isResourceWriteMethod(method) && method !== CAPABILITY_INVOKE_METHOD) assertRemoteAcpRequestSize(method, payload)
       entry = { version: 1, key: operationKey(connection.target, operationId), operationId, target: connection.target, method, params: payload, ...(context ? { context: clone(context) } : {}), createdAt: Date.now(), state: 'pending', ...(typeof params.sessionId === 'string' ? { sessionId: params.sessionId } : {}) }
       const bytes = new TextEncoder().encode(JSON.stringify(entry)).length
-      if (isResourceWriteMethod(method)) {
+      if (method === CAPABILITY_INVOKE_METHOD) {
+        const requestBytes = new TextEncoder().encode(JSON.stringify({ method, params: payload })).byteLength
+        const retained = [...this.entries.values()].filter(value => value.method === method).reduce((total, value) => total + new TextEncoder().encode(JSON.stringify(value)).byteLength, 0)
+        if (requestBytes > CAPABILITY_WRITE_MAX_BYTES || bytes + retained > CAPABILITY_PENDING_MAX_BYTES) throw new Error('capability_write_too_large')
+      } else if (isResourceWriteMethod(method)) {
         const retained = [...this.entries.values()].filter(value => isResourceWriteMethod(value.method)).reduce((total, value) => total + new TextEncoder().encode(JSON.stringify(value)).length, 0)
         if (bytes + retained > RESOURCE_WRITE_MAX_BYTES) throw new Error(ErrorCode.resourceWriteTooLarge)
       } else if (bytes > 2 * 1024 * 1024) throw new Error(ErrorCode.operationStorageUnavailable)
@@ -166,8 +172,17 @@ export class ClientOperations {
     await prepare
     const pending = entry!
     if (this.connection !== connection) throw new Error(ErrorCode.deviceTargetChanged)
+    onPrepared?.(pending.operationId)
+    let waiting = false
     try {
-      const result = await connection.request(method, pending.params)
+      let result = await connection.request(method, pending.params)
+      if (method === CAPABILITY_INVOKE_METHOD || method === '_monkeyai/uploads/complete' && isObject(result) && result.version === 1 && typeof result.state === 'string') {
+        const record = checkedOperationRecord(pending, result)
+        await this.save({ ...pending, state: record.state, sessionId: record.sessionId ?? pending.sessionId, result: record.result, error: record.error }, connection)
+        waiting = true
+        result = await this.awaitCompletion(pending.operationId, connection)
+      }
+      if (method === CAPABILITY_INVOKE_METHOD) checkedCapabilityReceipt(params, result)
       if (isResourceWriteMethod(method)) checkedResourceWriteReceipt(method, pending.params, result)
       if (method === 'session/cancel') checkedCancellationResult(pending, result)
       if (method === '_monkeyai/uploads/complete') checkedUploadResult(pending, result)
@@ -185,6 +200,11 @@ export class ClientOperations {
       await this.check(pending.operationId, connection)
       if (this.connection !== connection) throw new Error(ErrorCode.outcomeUnknown)
       const current = this.entries.get(pending.operationId)
+      if (!waiting && (current?.state === 'accepted' || current?.state === 'running')) {
+        const result = await this.awaitCompletion(pending.operationId, connection)
+        if (isObject(result)) this.results.set(result, { operationId: pending.operationId, key: pending.key })
+        return result
+      }
       if (current?.state === 'completed') {
         const result = method === '_monkeyai/session/queue' ? await connection.request('_monkeyai/session/queue', { sessionId: current.sessionId, action: 'get' }) : current.result
         if (this.connection !== connection) throw new Error(ErrorCode.outcomeUnknown)
@@ -194,6 +214,26 @@ export class ClientOperations {
       if (current?.state === 'failed' && current.error) throw responseError(current.error)
       throw new Error(ErrorCode.outcomeUnknown)
     }
+  }
+
+  private awaitCompletion(id: string, connection: Connection): Promise<unknown> {
+    // 使用原协调器的查询循环；断线、未知结果和期限到达均不重发命令。
+    return new Promise((resolve, reject) => {
+      let stop = () => {}
+      const timer = setTimeout(() => { stop(); reject(new Error(ErrorCode.outcomeUnknown)) }, 30 * 60_000)
+      const inspect = () => {
+        const entry = this.entries.get(id)
+        if (this.connection === connection && entry && (entry.state === 'accepted' || entry.state === 'running')) return
+        clearTimeout(timer); stop()
+        if (this.connection !== connection) reject(new Error(ErrorCode.outcomeUnknown))
+        else if (entry?.state === 'completed') resolve(entry.result)
+        else if (entry?.state === 'failed' && entry.error) reject(responseError(entry.error))
+        else reject(new Error(ErrorCode.outcomeUnknown))
+      }
+      stop = this.subscribe(inspect)
+      inspect()
+      if (this.connection === connection && ['accepted', 'running'].includes(this.entries.get(id)?.state ?? '')) void this.refresh()
+    })
   }
 
   private async check(id: string, connection: Connection): Promise<void> {
@@ -217,6 +257,8 @@ export class ClientOperations {
     if (this.refreshing) return this.refreshing
     const connection = this.connection
     if (!connection) return Promise.resolve()
+    if (this.timer !== undefined) clearTimeout(this.timer)
+    this.timer = undefined
     const task = (async () => {
       await this.ready
       if (this.connection !== connection) return
@@ -230,7 +272,7 @@ export class ClientOperations {
       }
       for (const entry of [...this.entries.values()]) {
         if (this.connection !== connection) return
-        if (entry.state !== 'completed' && entry.state !== 'failed') await this.check(entry.operationId, connection)
+        if (entry.state !== 'pending' && entry.state !== 'completed' && entry.state !== 'failed') await this.check(entry.operationId, connection)
       }
     })()
     this.refreshing = task
@@ -279,23 +321,23 @@ export const clientOperations = new ClientOperations()
 const agents = new WeakMap<ClientContext, Connection>()
 
 export function attachOperations(agent: ClientContext, target: DeviceTarget | undefined, support: unknown, request: Request = (method, params) => agent.request(method, params)): void {
-  if (target?.transport !== 'relay') return
+  if (!target || !supportOf(support)) return
   agents.set(agent, clientOperations.attach(target, support, request))
 }
 
-export async function requestWithRecovery<T>(agent: ClientContext, method: string, params: Record<string, unknown>, context?: CreationRecovery): Promise<T> {
+export async function requestWithRecovery<T>(agent: ClientContext, method: string, params: Record<string, unknown>, context?: CreationRecovery, onPrepared?: (operationId: string) => void): Promise<T> {
   const connection = agents.get(agent)
-  if (isResourceWriteMethod(method) && !connection) throw new Error(ErrorCode.resourceWritesUnavailable)
-  const tracked = method === 'session/new' && !(isObject(params._meta) && params._meta.runOnce === true) || method === '_monkeyai/session/queue' && (params.action === 'add' || params.action === 'sendNow') || method === '_monkeyai/session/interaction/answer' || method === 'session/delete' || method === '_monkeyai/sessions/delete' || method === 'session/cancel' || method === '_monkeyai/uploads/complete' || isResourceWriteMethod(method)
-  if (!connection || !tracked) return agent.request<T>(method, params)
-  return await clientOperations.execute(connection, method as ClientOperation['method'], params, context) as T
+  if ((isResourceWriteMethod(method) || method === CAPABILITY_INVOKE_METHOD) && !connection) throw new Error(ErrorCode.resourceWritesUnavailable)
+  const tracked = method === 'session/new' && !(isObject(params._meta) && params._meta.runOnce === true) || method === '_monkeyai/session/queue' && (params.action === 'add' || params.action === 'sendNow') || method === '_monkeyai/session/interaction/answer' || method === 'session/delete' || method === '_monkeyai/sessions/delete' || method === 'session/cancel' || method === '_monkeyai/uploads/complete' || isResourceWriteMethod(method) || method === CAPABILITY_INVOKE_METHOD
+  if (!connection || !tracked || !connection.remote && method !== CAPABILITY_INVOKE_METHOD) return agent.request<T>(method, params)
+  return await clientOperations.execute(connection, method as ClientOperation['method'], params, context, onPrepared) as T
 }
 
 export const acknowledgeOperation = (result: unknown): Promise<void> => clientOperations.acknowledge(result)
 export const recoverOperation = (result: unknown): Promise<void> => clientOperations.recover(result)
 
 export async function cancelWithRecovery(agent: ClientContext, sessionId: string, target?: string | CancellationTarget | null): Promise<void> {
-  if (!agents.has(agent)) { await agent.notify('session/cancel', { sessionId }); return }
+  if (!agents.get(agent)?.remote) { await agent.notify('session/cancel', { sessionId }); return }
   if (!target) throw new Error(ErrorCode.missingExecutionId)
   const receipt = await requestWithRecovery(agent, 'session/cancel', { sessionId, _meta: typeof target === 'string' ? { executionId: target } : target })
   await acknowledgeOperation(receipt)

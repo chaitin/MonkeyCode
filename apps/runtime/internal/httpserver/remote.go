@@ -105,7 +105,7 @@ func (h *remoteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/uploads/") && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodHead || r.Method == http.MethodDelete) && h.opts.Uploads != nil:
 		required = access.FilesWrite
 	case len(capability) != 0 && (r.Method == http.MethodGet || r.Method == http.MethodPost || r.Method == http.MethodDelete) && h.opts.Capability != nil:
-		required = access.FilesRead
+		required = access.SessionRead
 	default:
 		remoteFailure(w, http.StatusNotFound, "not_found")
 		return
@@ -141,6 +141,7 @@ func (h *remoteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.opts.FileAccess != nil {
 		ctx = filegrant.WithProvider(ctx, h.opts.FileAccess)
 	}
+
 	r = r.Clone(ctx)
 	// 内部断言和控制端凭据不能进入能力服务或文件内容回调。
 	r.Header.Del("Authorization")
@@ -171,6 +172,7 @@ func (h *remoteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.opts.ConfigRead(w, r, authorized)
 	} else if r.URL.Path == "/read/interaction" {
 		h.opts.InteractionRead(w, r, authorized)
+
 	} else if r.URL.Path == "/write/resource" {
 		h.opts.ResourceWrite(w, r, authorized)
 	} else if len(files) != 0 {

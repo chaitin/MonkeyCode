@@ -408,7 +408,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `design-state.test.ts`：验证未指定设计类型时保留画布，缺少画布时不创建设计状态。
 - `design-surface-navigation.browser.mjs`：真实共用页头与工作区组件验证普通/PPT 会话的文件、浏览器导航和唯一关闭按钮，工具入口常驻、顺序固定为文件/画布/浏览器/终端、选中项文字常显、其他名称悬浮和键盘展开、跨表面原位切换、草稿保留及 PPT 精简模式，覆盖四主题和1006/733/390px宽度、正常/减少动效；同时验证交付预览 PDF 工具栏含上下留白总高48px且翻页/缩放按钮仍为28px。
 - `design-surface-switch.test.ts`：验证画布、浏览器与文件共存，关闭重开不重挂编辑器或丢草稿，文件开关不影响浏览器占用；可见命令只改变浏览器，检索及画布更新不覆盖用户关闭；PPT 图片预览不跳转整份 PPT 或幻灯片列表；普通/PPT 会话的文件、终端及普通浏览器/交付预览/检索浏览器均保留导航和唯一关闭按钮，切换替换面板、不重复打开、终端仅显式选择才创建；同时保留旧独立导航的交互覆盖。
-- `remote-design.test.ts`：远程设计创建、隐式设计专家创建与切换、设计发送及 MCP 调用在提交前拒绝；旧设计历史保留原身份且不查询画布，保留画布的普通任务发送不触发本机设计服务；本机设计调用兼容。
+- `remote-design.test.ts`：未协商的远程设计创建、切换、发送及 MCP 调用在提交前拒绝；旧历史可读，本机调用兼容；设计状态按修订拒绝迟到响应覆盖，提交携带界面观察版本。
 - `diagnostics-section.test.ts`：回归场景包括：diagnostics keeps data paths in the expandable environment section。
 - `disconnected-banner.test.ts`：本机与远程窗口的断线原因、倒计时和重试；远程提示执行状态等待同步。
 - `drafts.test.ts`：回归场景包括：草稿按键留在缓存里，清空的不留条目。
@@ -548,6 +548,10 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `image-features.test.ts`：验证图片状态的连接重置、实例/revision 排序、旧服务回退和执行端隔离。
 
 画布组件夹具显式提供本机 windowTarget；canvas-lock-isolation 的账号替身同时支持 hook 选择器和 getState。production-workspace、canvas-context-menu、image-sequence-interactions、pptx-preview-actions 保留真实图片状态订阅，验证新增订阅不破坏原有交互。
+
+- `remote-design-transport.test.ts`：验证中转/runtime/操作恢复/权限组合、进度按操作隔离、连接切换停止旧上传及缓存回写、上传前版本冻结、补读失败保留完成回执并阻止重提，以及未知结果不重放。
+
+uploads.test.ts 覆盖 Blob 暂存到原上传完成、取消及跨重连回收，禁止向其他设备取消旧槽位；operations.test.ts 覆盖 accepted/running 经原查询完成，丢失受理回应不重放；media-project-canvas-export.test.ts 覆盖远程通道选择与未知结果保留。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 

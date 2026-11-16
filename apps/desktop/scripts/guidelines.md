@@ -143,4 +143,8 @@
 
 - `image-bundle.test.mjs`：按正式配置在临时目录构建；验证 main 无原生图片加载、设计注册不加载原生模块和 worker 独立报告不兼容。
 
+workspace-host.test.mjs 的宿主夹具显式隔离字体查询，继续验证远程窗口预览清理和本机生命周期。
+
+upload-transfer.test.mjs 验证设计 Blob 暂存、用途限额、窗口关闭清理以及既有 PUT 发送器的真实字节。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

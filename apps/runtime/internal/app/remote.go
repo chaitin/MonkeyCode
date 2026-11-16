@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证访问上下文、现有 ACP 路由与客户端登记表。
-// [OUTPUT]: 远程 ACP、正文读取、文件、上传和只读 MCP；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。 允许经已有会话授权边界调用目标控制，默认预算设置要求资源管理权限。
+// [OUTPUT]: 远程 ACP、正文读取、文件、上传、逐工具 MCP 和持久能力命令；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。允许经已有会话授权边界调用目标控制，默认预算设置要求资源管理权限。
 // [POS]: 隧道授权到会话业务的边界；缺少权限时不能退回本机角色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -21,7 +21,7 @@ func denied() error {
 	return jsonrpc.InvalidRequest("permission_denied")
 }
 
-// RemoteHandlers 装配远程 ACP、上传、文件与只读能力；通道重建保留 MCP 会话绑定。
+// RemoteHandlers 装配远程 ACP、上传、文件、能力读取与命令；相同授权的通道重建保留 MCP 会话绑定。
 func (a *App) RemoteHandlers() httpserver.RemoteOptions {
 	a.setupRemoteCapabilities()
 	return httpserver.RemoteOptions{Log: a.log, Terminal: a.terminalHTTP, Uploads: a.uploadHTTP, Files: a.remoteFileHTTP, SessionRead: a.sessionReadHTTP, ConfigRead: a.configReadHTTP, InteractionRead: a.interactionReadHTTP, ResourceWrite: a.resourceWriteHTTP, Capability: a.remoteCapabilityHTTP, ACP: func(ctx context.Context, socket *websocket.Conn, authorization *access.Context) {

@@ -4,6 +4,7 @@
  * [POS]: 设计界面的二进制数据通道，与 MCP 共用本机鉴权，不进入工具或通知连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { canvasCommandContext } from './command-context.ts'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { CANVAS_EXPORT_CHUNK_BYTES, CANVAS_UPLOAD_ID_HEADER, CANVAS_UPLOAD_OFFSET_HEADER, CAPABILITY_SESSION_HEADER } from '@monkeyai/protocol'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -18,7 +19,8 @@ export function canvasMediaUpload(canvas: DesignCanvasService) {
       const offset = req.headers[CANVAS_UPLOAD_OFFSET_HEADER.toLowerCase()]
       try {
         if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 256 || typeof uploadId !== 'string' || !uploadId || uploadId.length > 128 || typeof offset !== 'string' || !/^(0|[1-9][0-9]*)$/.test(offset)) throw RequestError.invalidParams()
-        const result = await canvas.appendUploadBytes(sessionId, uploadId, Number(offset), body)
+        const observer = req.headers['x-monkeyai-observer']
+        const result = await canvasCommandContext.run({ operationId: '', sessionId, ...(typeof observer === 'string' ? { observer } : {}) }, () => canvas.appendUploadBytes(sessionId, uploadId, Number(offset), body))
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(result))
       } catch (error) {
         const invalid = error instanceof RequestError && error.code === -32602

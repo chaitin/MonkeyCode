@@ -48,7 +48,7 @@ export class DeviceConnections {
     this.entries.clear()
   }
   private endpoint(entry: Entry): RuntimeEndpoint {
-    return { httpBase: entry.ticket!.httpBase, token: entry.ticket!.token, target: { ...entry.target }, connectionId: entry.ticket!.connectionId, ...(entry.ticket!.filesOrigin ? { filesOrigin: entry.ticket!.filesOrigin } : {}) }
+    return { scopes: [...entry.ticket!.scopes], httpBase: entry.ticket!.httpBase, token: entry.ticket!.token, target: { ...entry.target }, connectionId: entry.ticket!.connectionId, ...(entry.ticket!.filesOrigin ? { filesOrigin: entry.ticket!.filesOrigin } : {}) }
   }
   private renew(key: string, entry: Entry): Promise<RuntimeEndpoint> {
     if (entry.pending) return entry.pending

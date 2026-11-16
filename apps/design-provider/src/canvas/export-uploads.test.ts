@@ -1,6 +1,14 @@
+/**
+ * [INPUT]: 依赖真实工作区文件、画布上传与可信操作上下文。
+ * [OUTPUT]: 验证分块、格式、用途预算及远程完成槽位的消费与归属。
+ * [POS]: 媒体导入边界回归；远程文件生命周期仍归 runtime。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { canvasCommandContext } from './command-context.ts'
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CANVAS_EXPORT_CHUNK_BYTES, MAX_CANVAS_EXPORT_BYTES } from '@monkeyai/protocol'
@@ -88,4 +96,25 @@ test('idle uploads expire and empty or unsafe total sizes never create files', t
   t.mock.timers.tick(15 * 60_000)
   assert.deepEqual(h.files(), [])
   assert.throws(() => h.uploads.append('s', h.location, id, 0, mp4.toString('base64')))
+})
+
+
+test('remote commands consume only runtime verified completed slots and leave cleanup to runtime', async t => {
+  const h = setup(t), id = randomUUID(), relative = `.monkeyai/uploads/upload-${id}/content.mp4`
+  mkdirSync(join(h.location.workspace, `.monkeyai/uploads/upload-${id}`), { recursive: true })
+  const path = join(h.location.workspace, relative)
+  writeFileSync(path, mp4)
+  const context = { operationId: randomUUID(), sessionId: 's', remote: true, uploads: { [id]: { path: relative, size: mp4.length, purpose: 'design-export' as const } } }
+  await canvasCommandContext.run(context, async () => {
+    assert.equal(await h.uploads.consume('s', h.location, id, 'video', async file => { assert.deepEqual(readFileSync(file), mp4); return 'copied' }), 'copied')
+    assert.equal(existsSync(path), true)
+    await assert.rejects(h.uploads.consume('other', h.location, id, 'video', async () => assert.fail()))
+    await assert.rejects(h.uploads.consume('s', h.location, id, 'audio', async () => assert.fail()))
+  })
+  await canvasCommandContext.run({ ...context, uploads: {} }, async () => {
+    await assert.rejects(h.uploads.consume('s', h.location, id, 'video', async () => assert.fail()))
+  })
+  await canvasCommandContext.run({ ...context, uploads: { [id]: { ...context.uploads[id]!, path: '../outside.mp4' } } }, async () => {
+    await assert.rejects(h.uploads.consume('s', h.location, id, 'video', async () => assert.fail()))
+  })
 })

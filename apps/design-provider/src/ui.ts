@@ -4,6 +4,7 @@
  * [POS]: 可信 UI 的 MCP 入口；自动分层先检查图片能力再创建 Agent，图片标题在任务受理后生成，原任务恢复不发起新生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { canvasCommandContext, uncommittedRevisionConflict } from './canvas/command-context.ts'
 import { pathToFileURL } from 'node:url'
 import { imageCapabilityFailure } from '@monkeyai/protocol'
 import { imageProcessing } from './media/image-processing.ts'
@@ -34,6 +35,9 @@ const pointSchema = { type: 'object', properties: { x: { type: 'number' }, y: { 
 const strokeSchema = { type: 'object', properties: { points: { type: 'array', items: pointSchema }, radius: { type: 'number' } }, required: ['points', 'radius'] }
 const bezierAnchorSchema = { type: 'object', properties: { point: pointSchema, handleIn: pointSchema, handleOut: pointSchema }, required: ['point'] }
 export const UI_TOOLS: Tool[] = [
+  { name: 'design_fonts', description: '读取执行端字体', inputSchema: object({}, []) },
+  { name: 'canvas_export_pptx', description: '执行端生成并校验 PPTX', inputSchema: object({ ...session, reuseExisting: { type: 'boolean' } }, ['sessionId']) },
+  { name: 'canvas_render_slide', description: '在执行端截图已提交的演示页面', inputSchema: object({ ...session, nodeId: { type: 'string' } }, ['sessionId', 'nodeId']) },
   { name: 'design_features', description: '检测当前执行端的图片能力，不提交模型任务', inputSchema: object({}, []) },
   { name: 'design_catalog', description: '模板、视觉风格与设计系统目录', inputSchema: object({ designType: { type: 'string' }, query: { type: 'string' }, mode: { type: 'string' }, category: { type: 'string' }, resource: { type: 'string' }, context: { type: 'string' } }, []) },
   { name: 'design_catalog_detail', description: '模板详情（完整提示词）', inputSchema: object({ id: { type: 'string' } }, ['id']) },
@@ -45,12 +49,13 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_apply', description: '用 Canvas Operation 修改画布', inputSchema: object({ ...session, operation: { type: 'object' } }, ['sessionId', 'operation']) },
   { name: 'canvas_duplicate', description: '复制一个或多个画布容器，并为 HTML 容器复制独立的 Artifact', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } } }, ['sessionId', 'nodeIds']) },
   { name: 'canvas_select', description: '更新画布选区', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } }, focusedNodeId: { type: 'string' } }, ['sessionId', 'nodeIds']) },
-  { name: 'canvas_selected_sources', description: '选区里可作为附件发给模型的图片：{ name, uri（file://）, canvasNodeId }[]', inputSchema: object(session, ['sessionId']) },
-  { name: 'canvas_import_image', description: '把拖入的图片存进工作区并建图片节点，可指定容器显示尺寸', inputSchema: object({ ...scopedSession, name: { type: 'string' }, dataUrl: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, ['sessionId', 'name', 'dataUrl', 'x', 'y']) },
+  { name: 'canvas_selected_sources', description: '选区里可作为附件发给模型的图片：{ name, uri（file://）, canvasNodeId }[]', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } } }, ['sessionId']) },
+  { name: 'canvas_import_image', description: '把拖入的图片存进工作区并建图片节点，可指定容器显示尺寸', inputSchema: object({ ...scopedSession, name: { type: 'string' }, dataUrl: { type: 'string' }, imageUploadId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, ['sessionId', 'name', 'x', 'y']) },
   { name: 'canvas_import_video', description: '把上传或已分块写入的视频存进工作区并建视频节点', inputSchema: { ...object({ ...scopedSession, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' }, durationMs: { type: 'number' } }, ['sessionId', 'name', 'x', 'y', 'width', 'height', 'durationMs']), oneOf: [{ required: ['dataUrl'] }, { required: ['uploadId'] }] } },
   { name: 'canvas_import_audio', description: '把上传或已分块写入的音频存进工作区并建音频节点', inputSchema: { ...object({ ...scopedSession, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, durationMs: { type: 'number' } }, ['sessionId', 'name', 'x', 'y', 'durationMs']), oneOf: [{ required: ['dataUrl'] }, { required: ['uploadId'] }] } },
   { name: 'canvas_import_extracted_media', description: '把已上传的无声视频和独立音频同时导入画布，失败不创建半份结果', inputSchema: object({ ...scopedSession, video: object({ uploadId: { type: 'string' }, name: { type: 'string' } }, ['uploadId', 'name']), audio: object({ uploadId: { type: 'string' }, name: { type: 'string' } }, ['uploadId', 'name']), x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' }, durationMs: { type: 'number' } }, ['sessionId', 'video', 'audio', 'x', 'y', 'width', 'height', 'durationMs']) },
-  { name: 'canvas_export_upload', description: '工程导出按块写入工作区；开始、追加或取消，不创建画布容器', inputSchema: object({ ...session, action: { type: 'string', enum: ['begin', 'append', 'cancel'] }, format: { type: 'string', enum: ['mp4', 'webm', 'wav', 'mp3', 'm4a'] }, purpose: { type: 'string', enum: ['import'] }, bytes: { type: 'integer' }, uploadId: { type: 'string' }, offset: { type: 'integer' }, data: { type: 'string' } }, ['sessionId', 'action']) },
+  { name: 'canvas_upload_status', description: '读取本连接上传的确认偏移', inputSchema: object({ ...session, uploadId: { type: 'string' } }, ['sessionId', 'uploadId']) },
+  { name: 'canvas_export_upload', description: '工程导出按块写入工作区；开始、追加或取消，不创建画布容器', inputSchema: object({ ...session, action: { type: 'string', enum: ['begin', 'append', 'cancel'] }, format: { type: 'string', enum: ['mp4', 'webm', 'wav', 'mp3', 'm4a', 'png', 'jpeg', 'webp', 'gif', 'svg'] }, purpose: { type: 'string', enum: ['import'] }, bytes: { type: 'integer' }, uploadId: { type: 'string' }, offset: { type: 'integer' }, data: { type: 'string' } }, ['sessionId', 'action']) },
   { name: 'canvas_append_media_project', description: '把视频或音频追加到媒体工程轨道', inputSchema: { ...object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['video', 'audio'] }, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' }, durationMs: { type: 'number' } }, ['sessionId', 'nodeId', 'kind', 'name', 'durationMs']), oneOf: [{ required: ['dataUrl'] }, { required: ['uploadId'] }] } },
   { name: 'canvas_import_project_source', description: '从工作区或本地上传准备工程媒体资源，不创建画布容器或保存时间轴', inputSchema: { ...object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['video', 'audio', 'image'] }, sourcePath: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' } }, ['sessionId', 'nodeId', 'kind']), oneOf: [{ required: ['sourcePath'] }, { required: ['name', 'dataUrl'] }, { required: ['name', 'uploadId'] }] } },
   { name: 'canvas_append_video_images', description: '批量把图片或已确认展开的 GIF 追加为图片序列，不覆盖真实视频', inputSchema: object({ ...session, nodeId: { type: 'string' }, durationMs: { type: 'number', minimum: 20, maximum: 60000 }, images: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', properties: { imageNodeId: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, expandGif: { type: 'boolean' } }, additionalProperties: false } } }, ['sessionId', 'nodeId', 'images']) },
@@ -80,6 +85,9 @@ export interface UiToolOptions {
   media: MediaService
   sessions: DesignSessions
   request: RuntimeRequest
+  exportPptx?(sessionId: string, reuseExisting: boolean): Promise<unknown>
+  renderSlide?(sessionId: string, nodeId: string): Promise<unknown>
+  fonts?(): Promise<unknown>
   notify(method: string, params: Record<string, unknown>): void
   /** 用户自己配的 MCP 服务（判断 OhMyInspire 是否连着） */
   mcpServers(): Promise<McpServerSummary[]>
@@ -201,6 +209,9 @@ export function uiTools(options: UiToolOptions): ToolHandler {
   }
 
   const handlers: Record<string, (args: Record<string, unknown>, context: ToolContext) => Promise<unknown>> = {
+    design_fonts: async () => { if (!options.fonts) throw new Error('capability_unavailable'); return options.fonts() },
+    canvas_export_pptx: async args => { if (!options.exportPptx) throw new Error('capability_unavailable'); return options.exportPptx(text(args.sessionId, 'invalid_session_id'), args.reuseExisting === true) },
+    canvas_render_slide: async args => { if (!options.renderSlide) throw new Error('capability_unavailable'); return options.renderSlide(text(args.sessionId, 'invalid_session_id'), text(args.nodeId, 'invalid_canvas_node_id')) },
     design_catalog: async args => loadDesignCatalog(catalog, await options.mcpServers().catch(() => []), args as DesignCatalogRequest),
     design_catalog_detail: async args => loadDesignCatalogDetail(catalog, text(args.id, 'invalid_design_catalog_id')),
     design_state: async args => designState(await sessions.context(text(args.sessionId, 'invalid_session_id'))),
@@ -231,10 +242,11 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       return design
     },
     design_features: async () => ({ features: { imageProcessing: await imageProcessing.check() } }),
-    canvas_get: async args => {
+    canvas_upload_status: async (args, context) => canvasCommandContext.run({ operationId: '', sessionId: String(args.sessionId), observer: typeof context.headers['x-monkeyai-observer'] === 'string' ? context.headers['x-monkeyai-observer'] : undefined }, () => canvas.uploadStatus(text(args.sessionId, 'invalid_session_id'), text(args.uploadId, 'invalid_canvas_export_upload'))),
+    canvas_get: async (args, context) => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
-      const result = await canvas.get(sessionId)
-      return { ...result, generationTasks: await generations.list(sessionId, result.document), activity: canvas.activity.snapshot(sessionId), features: { imageProcessing: imageProcessing.snapshot() } }
+      const result = await canvas.get(sessionId, context.headers['x-monkeyai-remote'] === '1')
+      return { ...result, generationTasks: (await generations.list(sessionId, result.document, context.headers['x-monkeyai-remote'] === '1')).map(task => context.headers['x-monkeyai-remote'] === '1' ? { ...task, resumable: false } : task), activity: canvas.activity.snapshot(sessionId), features: { imageProcessing: imageProcessing.snapshot() } }
     },
     canvas_apply: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
@@ -253,12 +265,12 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       changed(sessionId, result)
       return { document: result.document, nodeIds: result.nodes.map(node => node.id) }
     },
-    canvas_select: async args => {
+    canvas_select: async (args, context) => {
       const nodeIds = args.nodeIds as string[]
-      return { selection: await canvas.setSelection(text(args.sessionId, 'invalid_session_id'), { nodeIds, ...(typeof args.focusedNodeId === 'string' && args.focusedNodeId ? { focusedNodeId: args.focusedNodeId } : {}) }) }
+      return { selection: await canvas.setSelection(text(args.sessionId, 'invalid_session_id'), { nodeIds, ...(typeof args.focusedNodeId === 'string' && args.focusedNodeId ? { focusedNodeId: args.focusedNodeId } : {}) }, String(context.headers['x-monkeyai-observer'] ?? '')) }
     },
     // 界面直接把它们当附件交给 session/queue；canvasNodeId 让消息里的画布节点对上附件
-    canvas_selected_sources: async args => (await canvas.selectedAttachmentSources(text(args.sessionId, 'invalid_session_id'))).map(source => ({ name: source.name, uri: pathToFileURL(source.path).href, canvasNodeId: source.canvasNodeId })),
+    canvas_selected_sources: async args => (await canvas.selectedAttachmentSources(text(args.sessionId, 'invalid_session_id'), args.nodeIds as string[] | undefined)).map(source => ({ name: source.name, ...(canvasCommandContext.getStore()?.remote ? { path: source.relativePath } : { uri: pathToFileURL(source.path).href }), canvasNodeId: source.canvasNodeId })),
     canvas_import_image: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       const result = await canvas.importImage(sessionId, { ...nodeScope(args), name: String(args.name ?? ''), dataUrl: String(args.dataUrl ?? ''), x: Number(args.x), y: Number(args.y), width: args.width === undefined ? undefined : Number(args.width), height: args.height === undefined ? undefined : Number(args.height) })
@@ -288,8 +300,8 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     canvas_export_upload: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       if (args.action === 'begin') {
-        if (args.format !== 'mp4' && args.format !== 'webm' && args.format !== 'wav' && args.format !== 'mp3' && args.format !== 'm4a' || args.purpose !== undefined && args.purpose !== 'import') throw RequestError.invalidParams({ reason: 'invalid_canvas_export_upload' })
-        return canvas.exportUpload(sessionId, { action: 'begin', format: args.format, bytes: Number(args.bytes), ...(args.purpose === 'import' ? { purpose: 'import' } : {}) })
+        if (!['mp4', 'webm', 'wav', 'mp3', 'm4a', 'png', 'jpeg', 'webp', 'gif', 'svg'].includes(String(args.format)) || args.purpose !== undefined && args.purpose !== 'import') throw RequestError.invalidParams({ reason: 'invalid_canvas_export_upload' })
+        return canvas.exportUpload(sessionId, { action: 'begin', format: args.format as import('@monkeyai/protocol').CanvasMediaUploadFormat, bytes: Number(args.bytes), ...(args.purpose === 'import' ? { purpose: 'import' } : {}) })
       }
       const uploadId = text(args.uploadId, 'invalid_canvas_export_upload')
       if (args.action === 'append') return canvas.exportUpload(sessionId, { action: 'append', uploadId, offset: Number(args.offset), data: text(args.data, 'invalid_canvas_export_upload') })
@@ -446,6 +458,8 @@ export function uiTools(options: UiToolOptions): ToolHandler {
         : await handler(args, context)
       return structuredResult(result)
     } catch (error) {
+      const conflict = uncommittedRevisionConflict(error)
+      if (conflict) return { ...structuredResult(conflict), isError: true }
       const failure = imageCapabilityFailure(error)
       if (failure) return { ...structuredResult(failure), isError: true }
       return { content: [{ type: 'text', text: errorReason(error) }], isError: true }

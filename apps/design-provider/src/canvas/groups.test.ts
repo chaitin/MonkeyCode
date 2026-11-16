@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布存储、节点分组与临时会话目录。
+ * [OUTPUT]: 验证分组变换、恢复及旧画布版本读取。
+ * [POS]: 画布分组回归，覆盖持久文档兼容行为。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
@@ -15,7 +21,7 @@ import { createFixtureResources } from '../../test/resource-fixtures.ts'
 
 const group: GroupCanvasNode = { id: 'group-1', type: 'group', title: '第一幕', x: 10, y: 20, width: 300, height: 220, zIndex: 4 }
 const shot = (id: string, overrides: Partial<TextCanvasNode> = {}): TextCanvasNode => ({ id, type: 'text', title: id, content: `## ${id}\n镜头正文`, textRole: 'storyboard', contentFormat: 'markdown', x: 10, y: 20, width: 500, height: 500, zIndex: 1, fontFamily: 'Arial', fontSize: 20, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0, ...overrides })
-const document = (nodes: CanvasDocument['nodes'] = []): CanvasDocument => ({ schemaVersion: 1, id: 'canvas', title: '分镜', nodes, createdAt: 1, updatedAt: 1 })
+const document = (nodes: CanvasDocument['nodes'] = []): CanvasDocument => ({ schemaVersion: 1, revision: 0, id: 'canvas', title: '分镜', nodes, createdAt: 1, updatedAt: 1 })
 
 test('groups preserve independent content and validate flat membership', () => {
   const current = document([group, shot('shot-1', { groupId: group.id }), shot('outside')])

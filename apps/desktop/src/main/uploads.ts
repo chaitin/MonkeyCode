@@ -1,14 +1,14 @@
 /**
  * [INPUT]: 依赖受信任窗口、固定设备绑定、原生附件快照与限定账号服务器的 CA fetch。
- * [OUTPUT]: 注册上传 IPC，提供原生选择结果转换、安全预览与分块进度广播。
+ * [OUTPUT]: 注册 Blob 有界暂存和上传 IPC，提供原生选择结果转换、安全预览与分块进度广播。
  * [POS]: 上传宿主组合根；窗口销毁、重载或账号变更使在途传输失效。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { WebContents } from 'electron'
 import { fetchWithServerCertificate } from './server-certificates'
 import { pathToFileURL } from 'node:url'
-import { ErrorCode } from '@monkeyai/protocol'
-import type { FileAttachment, UploadSendRequest } from '@monkeyai/host-bridge'
+import { ErrorCode, DESIGN_EXPORT_BYTES_MAX, UPLOAD_CHUNK_BYTES_MAX } from '@monkeyai/protocol'
+import type { FileAttachment, UploadSendRequest, UploadStageRequest } from '@monkeyai/host-bridge'
 import { handle, integer, record, text } from './ipc'
 import { captureRemoteRuntime, runtimeTarget } from './runtime'
 import { UploadSelections } from './upload-selections'
@@ -69,7 +69,19 @@ function transfer(sender: WebContents) {
 }
 
 export function setupUploads(): void {
+  handle('uploads:stageBegin', args => {
+    const value = record(args[0], ErrorCode.invalidUploadRequest)
+    if (value.purpose !== 'design-import' && value.purpose !== 'design-export') throw new Error(ErrorCode.invalidUploadRequest)
+    return [{ name: text(value.name, ErrorCode.invalidUploadRequest, 255), size: integer(value.size, ErrorCode.invalidUploadRequest, 1, DESIGN_EXPORT_BYTES_MAX), purpose: value.purpose }] as [UploadStageRequest]
+  }, (event, request) => transfer(event.sender).service.stageBegin(request))
+  handle('uploads:stageAppend', args => {
+    const bytes = args[2]
+    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > UPLOAD_CHUNK_BYTES_MAX) throw new Error(ErrorCode.invalidUploadRequest)
+    return [text(args[0], ErrorCode.invalidUploadRequest, 128), integer(args[1], ErrorCode.invalidUploadRequest), bytes] as [string, number, Uint8Array]
+  }, (event, uri, offset, bytes) => transfer(event.sender).service.stageAppend(uri, offset, bytes))
+  handle('uploads:stageFinish', args => [text(args[0], ErrorCode.invalidUploadRequest, 128)] as [string], (event, uri) => transfer(event.sender).service.stageFinish(uri))
   handle('uploads:prepare', args => [text(args[0], ErrorCode.uploadSourceUnavailable, 128)] as [string], (event, uri) => transfer(event.sender).service.prepare(uri))
+  handle('uploads:cancel', args => [text(args[0], ErrorCode.invalidUploadRequest, 36)] as [string], (event, id) => transfer(event.sender).service.cancel(id))
   handle('uploads:release', args => [text(args[0], ErrorCode.invalidUploadRequest, 36)] as [string], (event, id) => transfer(event.sender).service.release(id))
   handle('uploads:forget', args => [text(args[0], ErrorCode.uploadSourceUnavailable, 128)] as [string], async (event, uri) => {
     const scope = captureRemoteRuntime(event.sender)

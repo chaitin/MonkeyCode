@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖操作恢复快照、会话入口、草稿和当前 ACP 连接。
- * [OUTPUT]: 显示待确认提交；存储异常单独说明，重试反馈结果并提供诊断详情。
+ * [OUTPUT]: 显示设计、消息与资源的待确认提交；存储异常单独说明，重试反馈结果并提供诊断详情。
  * [POS]: 已登录工作台的恢复入口；恢复输入只填写草稿，用户自行发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Button } from '@monkeyai/ui/components/button'
-import { ErrorCode, isResourceWriteMethod, type DraftBook } from '@monkeyai/protocol'
+import { CAPABILITY_INVOKE_METHOD, ErrorCode, isResourceWriteMethod, type DraftBook } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
 import { checkedOperationRecord, clientOperations } from '@/services/acp/operations'
 import type { ClientOperation } from '@/services/acp/operation-storage'
@@ -76,7 +76,7 @@ export function OperationRecovery() {
         </div>
         {entries.map(entry => (
           <div key={entry.key} className="flex flex-wrap items-center gap-2 text-sm">
-            <span>{t(isResourceWriteMethod(entry.method) ? 'operationRecovery.resource' : entry.method === 'session/new' ? 'operationRecovery.create' : entry.method === 'session/cancel' ? 'operationRecovery.cancel' : entry.method === '_monkeyai/uploads/complete' ? 'operationRecovery.upload' : entry.method === 'session/delete' || entry.method === '_monkeyai/sessions/delete' ? 'operationRecovery.delete' : entry.method === '_monkeyai/session/interaction/answer' ? 'operationRecovery.answer' : 'operationRecovery.message')}</span>
+            <span>{t(entry.method === CAPABILITY_INVOKE_METHOD ? 'operationRecovery.design' : isResourceWriteMethod(entry.method) ? 'operationRecovery.resource' : entry.method === 'session/new' ? 'operationRecovery.create' : entry.method === 'session/cancel' ? 'operationRecovery.cancel' : entry.method === '_monkeyai/uploads/complete' ? 'operationRecovery.upload' : entry.method === 'session/delete' || entry.method === '_monkeyai/sessions/delete' ? 'operationRecovery.delete' : entry.method === '_monkeyai/session/interaction/answer' ? 'operationRecovery.answer' : 'operationRecovery.message')}</span>
             {isResourceWriteMethod(entry.method) && entry.state === 'completed' && entry.result && typeof entry.result === 'object' && 'resourceId' in entry.result ? <span>{t('operationRecovery.resourceId', { id: String(entry.result.resourceId) })}</span> : null}
             <span className="text-muted-foreground">{t(`operationRecovery.${entry.state}`)}</span>
             {isResourceWriteMethod(entry.method) && <span className="max-w-xs truncate">{resourceName(entry)}</span>}

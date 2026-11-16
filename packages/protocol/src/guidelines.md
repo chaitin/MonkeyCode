@@ -48,10 +48,10 @@
 - `reporting.ts`：前端只读统计状态；不包含报告正文或凭据；ReportingStatus 类型。
 - `remote-service.ts`：本机远程开关、生命周期与授时诊断；设备身份完整，不包含 token 或私钥。
 - `operations.ts`：持久操作、队列回执和互斥的准备/执行取消目标；参数摘要由执行端计算。
-- `uploads.ts`：上传能力、槽位、完成请求与消息文件引用；声明同会话文件复用能力及互斥来源类型。
+- `uploads.ts`：既有槽位、用途与文件引用契约；聊天 64 MiB、设计导入 30 MiB、设计导出 16 GiB，块上限 1 MiB；缺省用途兼容旧记录。
 - `resource-ownership.ts`：共享资源分类、展示归属与分组；本机来源优先归个人，服务端按所有者区分团队、本人和他人分享。调用方先筛选需要展示的资源，再计算分类。
 - `resources.ts`：资源、授权、凭证与导入契约；ShareableResourceType 以 kb 表示整库共享，用户和分组授权分别保留，根组表示全部成员。含专家 ZIP 预检摘要、依赖清单和个人资源导入的部分成功结果。预检可带角色设定正文（过长时由 runtime 截断并标记）与头像 data URL，头像完成校验后用于预览，并随专家正文导入保存。AgentConnector 带可选 slug，只用于展示名被翻译时补出原始标识。
-- `runtime-endpoint.ts`：运行时地址与子协议；远程请求按 JSON-RPC 信封的 UTF-8 大小限制为 1 MiB，与 Go 入口一致。
+- `runtime-endpoint.ts`：运行时地址与子协议；远程 ACP 请求按 JSON-RPC 信封的 UTF-8 大小限制为 1 MiB；端点另携带中转能力写入版本及票据权限，与 Go 入口一致。
 - `terminal.ts`：终端能力、会话内槽位生命周期与独立 WebSocket 帧；槽位 0–7、默认 0，列表允许同会话不同槽位；固定解析配置、2000 行滚动历史、尺寸与字节预算。
 - `runtime-resources.ts`：资源偏好、工具筛选、连接器服务键与会话快照；配置版本随观察到的资源选择返回。
 - `sessions.ts`：会话、消息、队列和工作区契约；ErrorPart.rawError 可选，独立保留原始报错供详情和复制，兼容旧运行时；压缩记录携带可选展示状态（含跳过），缺省仍表示成功；成功记录保留用量、触发阈值、目标及达标结果；聊天文件引用按批次返回状态、规范路径、类型与远程设备引用。队列与历史修订通知不携带正文，准备步骤只出现在不落盘的队列快照里，远程文件携带完整设备引用。媒体选择随会话配置版本进入历史和状态通知。助手消息带起止时间，状态通知在轮次收尾时按 id 补发用时；SessionTask.userStops 保存已确认的手动停止时间，客户端据此展示分隔提示，不从 stopped 状态猜测操作者。状态通知通过可选 goalSummary 向未订阅正文的窗口同步目标状态，null 表示没有目标。
@@ -78,5 +78,9 @@
 `resources.ts` 的个人专家写入允许可选 avatar：PNG/JPEG/WebP data URL，最多 256 KiB、512×512；省略保留，null 删除。所有者详情以 avatar_path 返回读取地址，私有存储键不进入协议。ResourceSupport.expertAvatar=1 表示 runtime 支持头像保存，expertImportAvatar=1 表示支持本机 ZIP 头像导入；ExpertImportPreview.avatar 与导入图片一致。ResourceImage.path 是实际读取路径；旧 runtime 可缺省，客户端不得按预期路径缓存。
 
 - `image-processing.ts`：纯图片状态、执行端和错误信封；严格解包 UI/Agent 返回值，不加载原生模块。
+
+- `capability-policy.ts`：逐工具远程授权、读写方式和修订空间；同步解析器与 JSON Schema，内部命令服务须同一注册者。
+- `capability-writes.ts`：持久能力命令方法、20 MiB 正文与 64 MiB 待确认预算、小回执身份校验。
+- `design-remote.ts`：设计工具唯一权限分类；声明画布/设计状态修订、私有命令服务及二进制上传。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

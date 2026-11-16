@@ -69,6 +69,7 @@ function service(reportAcpTimeout?: HostApi['reportAcpTimeout']) {
       if (id === './session-reads') return { clientSessionReads: { attach() {}, detach() {} } }
       if (id === './config-reads') return { clientConfigReads: { attach() {}, detach() {} } }
       if (id === './interaction-reads') return { clientInteractionReads: { attach() {}, detach() {} } }
+      if (id === './capability-writes') return { clientCapabilityWrites: { attach() {}, detach() {} } }
       if (id === './resource-writes') return { clientResourceWrites: { attach() {}, detach() {} } }
       if (id === './resource-support') return { clientResourceSupport: { attach() {}, detach() {} } }
       if (id === '../terminal/index.ts') return { clientTerminals: terminals }

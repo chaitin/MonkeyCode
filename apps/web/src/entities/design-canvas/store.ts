@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Zustand、画布协议、设计服务与操作节点映射。
  * [OUTPUT]: 提供 useDesignCanvas，保存文档、选区、画布图片模型选择、撤销记录、媒体任务、原图恢复记录与制作问答状态。
- * [POS]: 画布实体的客户端状态；写入经设计服务，通知和重连读取同步外部变更；原图后处理受阻时保留显式恢复入口，不自动重试。
+ * [POS]: 画布实体的客户端状态；写入经设计服务，通知和重连读取按 revision 同步外部变更，编辑携带观察版本；原图后处理受阻时保留显式恢复入口，不自动重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -22,7 +22,7 @@ function videoFailureStatus(reason: string, accepted = false): 'unconfirmed' | '
 }
 interface ImageTask { nodeId: string; action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' | 'erase'; status: 'running' | 'failed'; progress?: CanvasMediaProgressNotification; error?: string; prompt?: string }
 const selectionSyncs = new Map<string, Promise<void>>()
-interface PendingApply { id: number; operation: CanvasOperation }
+interface PendingApply { id: number; operation: CanvasOperation; expectedRevision?: number }
 // Keep pointer-release order over the async transport while replaying newer local previews over responses and notifications.
 const pendingApplies = new Map<string, PendingApply[]>()
 const applyQueues = new Map<string, Promise<void>>()
@@ -180,6 +180,7 @@ function mergeMediaDocument(sessionId: string, current: CanvasDocument | undefin
     recordNodeRevisions(sessionId, document.nodes.map(node => node.id), document.updatedAt)
     return document
   }
+  if (current.revision !== undefined && document.revision !== undefined) return document.revision < current.revision ? current : document
   if (!result.nodeIds) {
     if (current.updatedAt > document.updatedAt) return current
     const previous = new Map(current.nodes.map(node => [node.id, node]))
@@ -225,7 +226,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const latest = bind(document)
     if (displayed && (!latest || latest.rootId !== displayed.rootId || latest.confirmationId !== displayed.confirmationId) || !latest && document.nodes.some(node => node.type === 'text' && node.production?.confirmation?.questions.some(expected => captured.some(actual => expected.header === actual.header)))) throw changedProductionQuestion()
     const current = get().documents[sessionId]
-    const newer = current && (current.updatedAt > document.updatedAt || current.nodes.some(node => node.type === 'text' && node.production && document.nodes.some(incoming => incoming.id === node.id && incoming.type === 'text' && (incoming.production?.revision ?? -1) < node.production!.revision)))
+    const newer = current && ((current.revision !== undefined && document.revision !== undefined ? current.revision > document.revision : current.updatedAt > document.updatedAt) || current.nodes.some(node => node.type === 'text' && node.production && document.nodes.some(incoming => incoming.id === node.id && incoming.type === 'text' && (incoming.production?.revision ?? -1) < node.production!.revision)))
     if (newer && latest) throw changedProductionQuestion()
     if (!newer) set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], { document })) } }))
     const canonical = (latest?.questions ?? captured).map(question => ({ ...question, multiSelect: Boolean(question.multiSelect) }))
@@ -308,7 +309,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       const known = current.documents[sessionId]
       // 读的这段时间账号换过（store 清空）就不写；本地改动或推来的通知已经带回同一份或更新的画布，也不拿它盖掉
       if (!known) return current
-      if (known.id === result.document.id && result.document.updatedAt <= known.updatedAt) return current
+      if (known.id === result.document.id && (result.document.revision !== undefined && known.revision !== undefined ? result.document.revision <= known.revision : result.document.updatedAt <= known.updatedAt)) return current
       return { documents: { ...current.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, current.documents[sessionId], result)) }, errors: { ...current.errors, [sessionId]: undefined } }
     })
     if (result.activity) get().activityChanged(result.activity)
@@ -338,7 +339,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     if (operationBlocked(get(), sessionId, operation)) throw new Error('canvas_node_busy')
     const before = get().documents[sessionId]
     const undo = before ? inverse(before, operation) : undefined
-    const pending: PendingApply = { id: ++nextApplyId, operation }
+    const pending: PendingApply = { id: ++nextApplyId, operation, expectedRevision: before?.revision }
     pendingApplies.set(sessionId, [...(pendingApplies.get(sessionId) ?? []), pending])
     if (before) set(state => ({ documents: { ...state.documents, [sessionId]: applyLocally(before, operation) } }))
 
@@ -346,7 +347,14 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const task = previous.catch(() => {}).then(async () => {
       try {
         if (operationBlocked(get(), sessionId, operation)) throw new Error('canvas_node_busy')
-        const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation })
+        const result = await designCall<{ document: CanvasDocument; commandRevision?: number }>('canvas_apply', { sessionId, operation, ...(pending.expectedRevision === undefined ? {} : { expectedRevision: pending.expectedRevision }) })
+        // 仅推进本窗口已确认的提交；补读包含的他端修改不作为排队草稿的新基线。
+        const committed = result.commandRevision ?? result.document.revision
+        if (pending.expectedRevision !== undefined && committed !== undefined) {
+          for (const next of pendingApplies.get(sessionId) ?? []) {
+            if (next.id !== pending.id && next.expectedRevision === pending.expectedRevision) next.expectedRevision = committed
+          }
+        }
         removePendingApply(sessionId, pending.id)
         recordNodeRevisions(sessionId, affectedNodeIds(before, operation), result.document.updatedAt)
         set(state => ({

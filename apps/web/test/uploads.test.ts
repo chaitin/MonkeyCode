@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际上传协调器、可控原生发送器、持久记录与 ACP 替身。
- * [OUTPUT]: 验证先记录后请求、续传、确认丢失、目标变更、逐块进度和消息附件转换。
+ * [OUTPUT]: 验证先记录后请求、续传、确认丢失、目标变更、逐块进度、消息附件转换与设计文件跨重连回收。
  * [POS]: 控制端上传业务回归；不把自动重发消息作为恢复手段。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,7 +49,7 @@ function fixture(t: TestContext, storage = new MemoryStorage()) {
     calls.push(method)
     const id = params.uploadId as string
     if (method === '_monkeyai/uploads/create') {
-      const value: UploadSnapshot = { uploadId: id, sessionId: 'session', name: 'photo.png', size: 10, sha256: 'a'.repeat(64), target: identity, offset: 0, state: 'uploading', expiresAt: new Date(Date.now() + 86400000).toISOString() }
+      const value: UploadSnapshot = { ...(params.purpose ? { purpose: params.purpose as 'design-import' | 'design-export' } : {}), uploadId: id, sessionId: 'session', name: String(params.name), size: Number(params.size), sha256: String(params.sha256), target: identity, offset: 0, state: 'uploading', expiresAt: new Date(Date.now() + 86400000).toISOString() }
       slots.set(id, value)
       if (loseCreate) { loseCreate = false; throw new Error('reply lost') }
       return structuredClone(value)
@@ -239,4 +239,59 @@ test('upload progress follows host chunk receipts per file and ends at the full 
   f.client.detach(); f.client.attach(f.agent, target, support)
   await f.client.prepare(f.agent, retry(), progress => resumed.push(progress.sent))
   assert.deepEqual(resumed, [0, 0, 4, 0, 4, 4, 10, 10])
+})
+
+
+test('design Blob staging reuses create, native send and completion, then releases the completed slot', async t => {
+  const f = fixture(t), data = Buffer.alloc(2 * 1024 * 1024 + 7, 31), parts: Uint8Array[] = []
+  let finished = false
+  f.client.attach(f.agent, target, { ...support, design: { importMaxBytes: 30 * 1024 * 1024, exportMaxBytes: 16 * 1024 ** 3 } })
+  f.native.stageBegin = async request => { assert.equal(request.size, data.length); assert.equal(request.purpose, 'design-export'); return uri }
+  f.native.stageAppend = async (source, offset, bytes) => { assert.equal(source, uri); assert.equal(offset, parts.reduce((n, part) => n + part.length, 0)); assert.ok(bytes.length <= 1024 * 1024); parts.push(bytes) }
+  f.native.stageFinish = async () => { finished = true }
+  f.native.prepare = async () => { assert.equal(finished, true); return { sourceId: randomUUID(), name: 'export.mp4', size: data.length, sha256: 'a'.repeat(64) } }
+  f.native.send = async request => { f.sends.push(request); const slot = f.slots.get(request.uploadId)!; slot.offset = slot.size }
+  const upload = await f.client.uploadBlob(f.agent, 'session', new Blob([data]), 'export.mp4', 'design-export', new AbortController().signal)
+  assert.deepEqual(Buffer.concat(parts), data)
+  assert.equal(f.sends.length, 1)
+  assert.equal(f.slots.get(upload.uploadId)?.purpose, 'design-export')
+  assert.equal(f.slots.get(upload.uploadId)?.state, 'completed')
+  assert.equal(f.calls.filter(call => call === '_monkeyai/uploads/complete').length, 1)
+  await upload.dispose()
+  assert.equal(f.slots.size, 0)
+  assert.equal(f.storage.records.size, 0)
+  assert.deepEqual(f.forgotten, [uri])
+})
+
+
+test('cancelling generated media stops the native sender and does not complete or import the slot', async t => {
+  const f = fixture(t), abort = new AbortController(), data = new Blob(['0123456789'])
+  let cancel!: () => void, sent!: () => void
+  const started = new Promise<void>(resolve => { sent = resolve })
+  f.client.attach(f.agent, target, { ...support, design: { importMaxBytes: 30 * 1024 * 1024, exportMaxBytes: 16 * 1024 ** 3 } })
+  f.native.stageBegin = async () => uri; f.native.stageAppend = async () => {}; f.native.stageFinish = async () => {}
+  f.native.send = async () => { sent(); await new Promise<void>(resolve => { cancel = resolve }); throw new Error('upload_transfer_failed') }
+  f.native.cancel = async () => { cancel() }
+  const failed = assert.rejects(f.client.uploadBlob(f.agent, 'session', data, 'photo.png', 'design-import', abort.signal), { name: 'AbortError' })
+  await started; abort.abort(); await failed
+  assert.ok(!f.calls.includes('_monkeyai/uploads/complete'))
+  assert.equal(f.slots.size, 0)
+  assert.deepEqual(f.forgotten, [uri])
+})
+
+for (const next of ['same-device', 'other-device', 'disconnected'] as const) test(`finished design sources are released after connection changes: ${next}`, async t => {
+  const f = fixture(t)
+  const designSupport = { ...support, design: { importMaxBytes: 30 * 1024 * 1024, exportMaxBytes: 16 * 1024 ** 3 } }
+  f.client.attach(f.agent, target, designSupport)
+  f.native.stageBegin = async () => uri; f.native.stageAppend = async () => {}; f.native.stageFinish = async () => {}
+  const upload = await f.client.uploadBlob(f.agent, 'session', new Blob(['0123456789']), 'photo.png', 'design-import', new AbortController().signal)
+  let foreignCalls = 0
+  if (next === 'same-device') f.client.attach(f.agent, target, designSupport)
+  else if (next === 'other-device') f.client.attach({ request: async () => { foreignCalls++ } } as unknown as ClientContext, { ...target, machineId: randomUUID() }, designSupport)
+  else f.client.detach()
+  await upload.dispose()
+  assert.deepEqual(f.forgotten, [uri], 'a completed Blob no longer needs its native source')
+  assert.equal(f.storage.records.size, 0)
+  assert.equal(f.slots.size, next === 'same-device' ? 0 : 1, 'remote cleanup may use only the original device')
+  assert.equal(foreignCalls, 0)
 })

@@ -21,7 +21,7 @@ const remoteHostChannels = new Set([
   'diagnostics:native-viewport', 'diagnostics:session-read',
   'session-notification:show', 'session-notification:dismiss',
   'dialog:pickFiles', 'attachments:resolve', 'attachments:paste', 'attachments:preview',
-  'uploads:prepare', 'uploads:send', 'uploads:release', 'uploads:forget',
+  'uploads:stageBegin', 'uploads:stageAppend', 'uploads:stageFinish', 'uploads:prepare', 'uploads:send', 'uploads:release', 'uploads:cancel', 'uploads:forget',
   'files:save-bytes', 'files:preview', 'files:choose-save', 'files:save', 'files:cancel',
   'files:media', 'files:release-media',
   'files:link-reply',

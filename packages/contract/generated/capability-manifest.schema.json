@@ -130,6 +130,74 @@
         "remote_read": {
           "type": "boolean"
         },
+        "remote": {
+          "type": "object",
+          "required": [
+            "version",
+            "tools"
+          ],
+          "properties": {
+            "version": {
+              "const": 1
+            },
+            "operationServer": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+            },
+            "tools": {
+              "type": "object",
+              "maxProperties": 512,
+              "additionalProperties": {
+                "type": "object",
+                "required": [
+                  "scope",
+                  "mode",
+                  "permissions"
+                ],
+                "properties": {
+                  "revision": {
+                    "enum": [
+                      "canvas",
+                      "state"
+                    ]
+                  },
+                  "scope": {
+                    "enum": [
+                      "device",
+                      "session"
+                    ]
+                  },
+                  "mode": {
+                    "enum": [
+                      "read",
+                      "ephemeral",
+                      "operation"
+                    ]
+                  },
+                  "sessionField": {
+                    "enum": [
+                      "sessionId",
+                      "session_id"
+                    ]
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "enum": [
+                        "session:read",
+                        "session:control",
+                        "files:read",
+                        "files:write"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "tools": {
           "type": "array",
           "maxItems": 512,

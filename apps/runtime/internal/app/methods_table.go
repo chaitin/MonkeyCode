@@ -361,6 +361,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "name", Type: "string"},
 		{Key: "size", Type: "number"},
 		{Key: "sha256", Type: "string"},
+		{Key: "purpose", Type: "string", Optional: true},
 	},
 	"_monkeyai/uploads/status": {
 		{Key: "sessionId", Type: "string"},

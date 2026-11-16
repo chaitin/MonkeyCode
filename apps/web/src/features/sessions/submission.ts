@@ -8,7 +8,7 @@ import type { FileAttachment } from '@monkeyai/host-bridge'
 import type { CanvasNodeReference, QueueInputAttachment, SessionQueueRequest } from '@monkeyai/protocol'
 import { clientOperations } from '@/services/acp/operations'
 import { queueAttachments, type AttachmentUploadProgress } from '@/services/acp/uploads'
-import { designCall } from '@/services/design'
+import { designCall, remoteDesignAvailable } from '@/services/design'
 import { windowTarget } from '@/services/host'
 import { ErrorCode } from '@monkeyai/protocol'
 import { isDesignExecutor } from './session-status'
@@ -32,7 +32,7 @@ export function createSessionSender(options: Options) {
     const latest = options.view(id)
     if (!latest) throw new Error('Session not found')
     const remote = windowTarget()?.transport === 'relay'
-    if (remote && isDesignExecutor(latest)) throw new Error(ErrorCode.remoteHostUnsupported)
+    if (remote && !remoteDesignAvailable() && isDesignExecutor(latest)) throw new Error(ErrorCode.remoteHostUnsupported)
     if (latest.historyError) throw new Error(latest.historyError)
     const queueId = messageId ?? crypto.randomUUID()
     // 上传和入队前先占位；贴底请求单独保留，不能依赖 React 可能合并掉的 sending 中间状态。
@@ -41,7 +41,7 @@ export function createSessionSender(options: Options) {
     const onUpload = (upload: AttachmentUploadProgress) => { if (options.current(current)) options.patch(id, v => v.submission?.id === queueId ? { ...v, submission: { ...v.submission, upload } } : v) }
     try {
       // 画布图片沿用设计能力的文件引用，节点 ID 让消息里的画布节点对上附件。
-      const selected = !remote && options.view(id)?.design ? await designCall<QueueInputAttachment[]>('canvas_selected_sources', { sessionId: id }).catch(() => []) : []
+      const selected = (!remote || remoteDesignAvailable()) && options.view(id)?.design && canvasNodes.length ? await designCall<QueueInputAttachment[]>('canvas_selected_sources', { sessionId: id, nodeIds: canvasNodes.map(node => node.id) }) : []
       await options.queue({ sessionId: id, action: 'add', id: queueId, text, attachments: [...queueAttachments(attachments), ...selected], ...(canvasNodes.length ? { canvasNodes } : {}), sendIfIdle: true }, { onUpload })
       if (options.current(current)) await clientOperations.acknowledgeCreation(id)
     } finally {

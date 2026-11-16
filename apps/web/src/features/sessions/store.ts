@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计创建和切换在发请求前拒绝；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
+ * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计按连接协商准入，设计状态按修订单调更新；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
  * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * 搜索菜单仅递增本会话的唤起请求，不持久化或联动工具布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -39,7 +39,7 @@ import { createInteractions } from './interactions'
 import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromUpdate } from './transcript'
 import { clearDrafts, flushDrafts, forgetSessionDrafts, hydrateDrafts, setDraftWriter } from './drafts'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
-import { designCall } from '@/services/design'
+import { designCall, remoteDesignAvailable } from '@/services/design'
 import { designFromPayload } from '@/entities/design-canvas/design-state'
 import { publishGeneratedMedia } from './media-preview'
 import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
@@ -453,11 +453,11 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   /** 设计会话的风格选择等状态在设计能力那边：打开会话时要一次。不管结果如何，等待标记都要清掉，页面才会按手头的状态继续 */
   const refreshDesign = (id: string) => {
-    if (windowTarget()?.transport === 'relay') { patchView(id, view => ({ ...view, designPending: false })); return }
+    if (windowTarget()?.transport === 'relay' && !remoteDesignAvailable()) { patchView(id, view => ({ ...view, designPending: false })); return }
     const current = connection.epoch()
     void designCall<DesignTaskState>('design_state', { sessionId: id }).then(design => {
       // 等应答期间用户已经在这个页面选过风格：那份选择比刚回来的旧状态新；连接换过代的应答不用
-      if (connection.current(current) && get().views[id]) patchView(id, view => ({ ...view, design: view.design?.styleDecision && !design.styleDecision ? { ...design, styleDecision: view.design.styleDecision, styleRef: view.design.styleRef } : design }))
+      if (connection.current(current)) get().applyDesign(id, design)
     }).catch(() => {}).finally(() => { if (get().views[id]) patchView(id, view => ({ ...view, designPending: false })) })
   }
 
@@ -709,20 +709,26 @@ export const useSessions = create<SessionsState>((set, get) => {
     loadOutline,
 
     designStyleDecision: async (id, decision, styleRef) => {
-      const design = await designCall<DesignTaskState>('design_style_decision', { sessionId: id, decision, ...(styleRef ? { styleRef } : {}) })
-      patchView(id, view => ({ ...view, design }))
+      const design = await designCall<DesignTaskState>('design_style_decision', { sessionId: id, decision, expectedStateRevision: get().views[id]?.design?.revision, ...(styleRef ? { styleRef } : {}) })
+      get().applyDesign(id, design)
     },
     designSystemSet: async (id, designSystemRef) => {
-      const design = await designCall<DesignTaskState>('design_system_set', { sessionId: id, ...(designSystemRef ? { designSystemRef } : {}) })
-      patchView(id, view => ({ ...view, design }))
+      const design = await designCall<DesignTaskState>('design_system_set', { sessionId: id, expectedStateRevision: get().views[id]?.design?.revision, ...(designSystemRef ? { designSystemRef } : {}) })
+      get().applyDesign(id, design)
     },
-    applyDesign: (id, design) => { if (get().views[id]) patchView(id, view => ({ ...view, design, designPending: false })) },
+    applyDesign: (id, design) => {
+      if (get().views[id]) patchView(id, view => {
+        if (view.design?.revision !== undefined && (design.revision ?? 0) < view.design.revision) return view
+        const selected = design.revision === undefined && view.design?.styleDecision && !design.styleDecision ? { ...design, styleDecision: view.design.styleDecision, styleRef: view.design.styleRef } : design
+        return { ...view, design: selected, designPending: false }
+      })
+    },
     reloadDesign: (id) => { if (get().views[id]?.design) refreshDesign(id) },
     designCatalog: (params = {}) => designCall<DesignCatalog>('design_catalog', { ...params }),
     designCatalogDetail: id => designCall<DesignCatalogItem>('design_catalog_detail', { id }),
 
     create: async (cwd, text, options = {}, attachments = [], onCreated) => {
-      if ((options.design || options.profile === 'monkeyai-design') && windowTarget()?.transport === 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
+      if ((options.design || options.profile === 'monkeyai-design') && windowTarget()?.transport === 'relay' && !remoteDesignAvailable()) throw new Error(ErrorCode.remoteHostUnsupported)
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) throw new Error('Account changed')
@@ -865,7 +871,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     },
 
     setExpert: async (id, expertId) => {
-      if (expertId === 'monkeyai-design' && windowTarget()?.transport === 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
+      if (expertId === 'monkeyai-design' && windowTarget()?.transport === 'relay' && !remoteDesignAvailable()) throw new Error(ErrorCode.remoteHostUnsupported)
       const result = await configure<{ expertId: string }>(id, '_monkeyai/session/expert/set', { sessionId: id, expertId })
       if (result) {
         patchView(id, view => ({ ...view, expertId: result.expertId }))

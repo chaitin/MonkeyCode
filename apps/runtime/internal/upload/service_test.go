@@ -338,3 +338,42 @@ func TestPublishRejectsSymlinkOutsideWorkspace(t *testing.T) {
 		t.Fatalf("outside modified: %v %v", entries, err)
 	}
 }
+
+func TestDesignPurposesPreserveAttachmentLimitsAndReserveCopyPeak(t *testing.T) {
+	s, target, opts := fixture(t)
+	r := request(nil)
+	r.Size = MaxDesignExportBytes
+	r.Purpose = "design-export"
+	if _, err := s.Create(target, r); err != nil {
+		t.Fatal(err)
+	}
+	another := r
+	another.UploadID = uuid.NewString()
+	another.Size = 1
+	if _, err := s.Create(target, another); !errors.Is(err, ErrQuota) {
+		t.Fatalf("design quota: %v", err)
+	}
+	ordinary := request([]byte("chat"))
+	if _, err := s.Create(target, ordinary); err != nil {
+		t.Fatal("export consumed chat quota", err)
+	}
+	ordinary.UploadID = uuid.NewString()
+	ordinary.Size = MaxFileBytes + 1
+	if _, err := s.Create(target, ordinary); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("attachment limit: %v", err)
+	}
+	r.UploadID = uuid.NewString()
+	r.Purpose = "design-import"
+	r.Size = MaxDesignImportBytes + 1
+	if _, err := s.Create(target, r); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("import limit: %v", err)
+	}
+	reopened, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if _, err := reopened.Create(target, another); !errors.Is(err, ErrQuota) {
+		t.Fatalf("restart lost design reservation: %v", err)
+	}
+}

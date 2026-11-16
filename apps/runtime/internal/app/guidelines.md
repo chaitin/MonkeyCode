@@ -31,7 +31,7 @@
 - `workspace_errors_windows.go` / `workspace_errors_unix.go`：按系统错误码识别非空目录，不依赖操作系统错误文本语言。
 - `terminal.go`：终端能力（含 multiplePerSession）、四项 ACP 方法及独立 HTTP 接线；get/open 传递可选槽位；固定目标身份与实时控制权限。
 - `client_language_test.go`：验证界面语言在持久操作摘要前提取，切换语言不产生操作冲突，业务元数据保持不变。
-- `methods.go`：注册握手、连接展示语言提取、同任务专家切换、配置和能力路由；专家切换核对配置观察版本，远程调用另需会话控制权限且拒绝切入设计执行；容器提示词可独立生成标题，会话媒体模型保留到元数据。`_monkeyai/session/flags` 同时承载已读上报：`read: true` 由服务端盖章写入 meta，只前进不后退、不推进 `updatedAt`，已是最新一轮的已读时不再重写也不重复广播。媒体模型写入沿会话配置版本校验并广播结果。 默认目标预算接受正安全整数或 null，null 恢复 2 亿 Token 系统默认值，持久保存并广播配置变更，不重启引擎。
+- `methods.go`：注册握手、连接展示语言提取、同任务专家切换、配置和能力路由；专家切换核对配置观察版本，远程调用另需会话控制权限；进入设计执行还须满足设计策略、持久命令服务和文件读写权限；容器提示词可独立生成标题，会话媒体模型保留到元数据。`_monkeyai/session/flags` 同时承载已读上报：`read: true` 由服务端盖章写入 meta，只前进不后退、不推进 `updatedAt`，已是最新一轮的已读时不再重写也不重复广播。媒体模型写入沿会话配置版本校验并广播结果。 默认目标预算接受正安全整数或 null，null 恢复 2 亿 Token 系统默认值，持久保存并广播配置变更，不重启引擎。
 - `methods_test.go`：验证队列接受全部画布节点类型，仍拒绝未知类型、缺失标识、空/超长标题、重复标识和超量引用。
 - `workspace_branch_test.go`：真实远程 ACP 验证工作区只读 Git／分支、项目身份及原有 files/read 权限门禁；同一 cwd 不因落在项目目录就推断归属。`methods.go` 沿用工作区查询返回 `git`、`branch`、`projectId`、`projectName?`、`isDefaultWorkspace`。
 - `configuration_revision.go`：解析配置写入的 expectedRevision；远程请求必须携带观察版本，比较由会话锁内执行。
@@ -39,17 +39,17 @@
 - `configuration_revision_test.go`：实际 ACP 验证旧版本拒绝、模式同步到其他控制端、会话列表的专家身份与配置版本及配置版本重启保留。
 - `auth.go`：账号退出与凭据重读；退出前限时撤销远程访问，新登录保持关闭；两条路径都清空按账号派生的缓存并广播 `_monkeyai/auth/changed`，让设计能力进程换用新身份重新签发 respub token；能力进程取得获准的模型调用凭据。
 - `remote.go`：装配远程 ACP、历史正文、上传与签名文件入口；按权限限制方法，设备级默认目标预算写入要求资源管理权限，本机宿主和能力凭据入口不可代理。
-- `remote_design_test.go`：真实远程 ACP 验证设计创建、隐式画布创建与专家切换在变更前拒绝；不创建任务、不改变原会话，普通模式设置保持可用。
+- `remote_design_test.go`：验证没有新版设计提供方时，远程 ACP 在创建、隐式画布创建及专家切换前拒绝；不创建任务、不改变原会话，普通模式设置保持可用。
 - `remote_test.go`：经真实签名和 JSON-RPC 验证只读限制、能力角色拒绝、目标校验与撤销断连。
 - `remote_slow_reader_test.go`：阻塞远程观察者写入，验证会话锁和其他客户端的队列请求继续推进。
-- `remote_capabilities.go`：查询可远程读取的界面服务，核对设备和业务会话；能力撤回先于普通状态广播。
+- `remote_capabilities.go`：装配逐工具 MCP 与持久命令受理回调；核对设备、会话和设计准入，提供方变更先撤回旧流。
 - `remote_capabilities_test.go`：真实 HTTP 验证只读 MCP、字段大小写、跨连接会话拒绝、凭据替换及断流。
 - `mcp_interop_test.go`：显式启用 Node 夹具时验证 MCP SDK 的初始化、工具查询、SSE 与会话终止。
 - `devices.go`：宿主专用设备目录、别名写入和票据入口；别名写入先核对服务端与账号，不依赖目标在线。票据附加已核验文件域名，并向独立 CLI 提供实际发布状态，长期 OAuth 不交给 main 或 renderer。
 - `devices_test.go`：通过真实 RPC 验证别名写入的宿主角色与完整账号归属，错误身份不会触发控制面修改。
 - `directories.go`：工作目录浏览、单层创建与能力声明；两者均核对控制和文件读取权限，创建额外要求文件写入权限，canCreate 按授权声明。
 - `directories_test.go`：真实 ACP 验证浏览及创建权限、能力声明、重名拒绝，项目与会话采用新建目录；浏览和新建目录均不创建会话。
-- `operations.go`：已验证设备的操作信封、查询与创建入口；普通创建在提交引擎前保存会话映射，远程设计创建在登记操作前拒绝，普通媒体能力保持可用；查询沿用设备访问权限。
+- `operations.go`：已验证设备的操作信封、查询与创建入口；普通创建在提交引擎前保存会话映射，旧设计提供方或权限不足时，远程设计创建在登记操作前拒绝，普通媒体能力保持可用；查询沿用设备访问权限。
 - `queue_operations.go`：消息入队与立即发送的持久受理；保存消息映射和简短回执，成功后另读当前队列，确认丢失不重放。
 - `queue_http_test.go`：大队列的控制回执与 HTTP 全文、文件身份和本机兼容；验证读取不广播、写方法拒绝及操作去重。
 - `queue_params.go`：队列参数与六类画布节点校验；本机 URI、上传标识和设备文件引用三选一。
@@ -57,7 +57,7 @@
 - `reused_attachments_test.go`：真实 ACP 验证旧文件生成独立副本、原文件删除后去重，以及权限和目标拒绝。
 - `draft_files.go`：草稿写入与连接投影；保存完整文件引用，本机响应从可信身份派生 URI。
 - `draft_files_test.go`：草稿 RPC、引用持久恢复、本机投影和不修改共享记录的回归。
-- `uploads.go`：上传槽位的 ACP 入口及数据通道 HTTP 分块；完成操作持久受理，不接收控制端路径。
+- `uploads.go`：上传 ACP 与既有 PUT/HEAD；按用途验权及限额，设计完成立即返回持久记录，摘要发布沿原操作查询。
 - `file_links.go`：远程文件链接、能力声明与内容入口；核对设备引用及工作区或获准临时根，不回退本机 HMAC。
 - `file_refs_test.go`：真实 ACP 验证旧历史、队列、快照和增量引用；检查本机兼容与持久字节不变。
 - `uploads_test.go`：真实 ACP、HTTP 和磁盘验证续传、完成受理、消息副本、重复提交及跨会话与权限拒绝。
@@ -103,4 +103,7 @@
 
 - `session_read_state_test.go`：验证已读时刻跨端广播与持久化；验证列表返回精简目标状态。
 - `session_pending_test.go`：验证列表包含待决交互，订阅只登记观察连接，不激活会话；缺失会话拒绝订阅。
+- `capability_writes.go`：通过既有 MCP tools/call 受理 20 MiB 命令并立即返回持久操作记录；同注册者路由、修订和权限预检，操作任务独立于观察连接，小回执保留结果未知状态。
+- `capability_writes_test.go`：真实提供方验证大正文、重复编号、回应丢失不重放，以及非法会话、版本和权限在持久受理前拒绝。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

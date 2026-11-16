@@ -8,4 +8,6 @@
 - `manifest_test.go`：验证只读服务声明默认关闭、类型约束及引擎服务拒绝。
 - `registry.go`：按注册连接保存能力；查找服务、发布状态并在连接失效时注销。
 
+- `remote_policy.go`：校验逐工具策略、权限组合与修订空间；Agent 服务和命令服务不得直接向远程开放。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

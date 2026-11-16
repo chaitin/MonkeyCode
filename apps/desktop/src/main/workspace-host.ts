@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信工作台 IPC、设备绑定、账号生命周期、本机 runtime、平台能力与各原生宿主。
- * [OUTPUT]: 注册工作区原生接口并透传截图通道、诊断标识与取消信号，PPTX 下载与生成分离；按工作台、会话和账号释放资源，接入页签持久化并在删除会话时清理；按用户选择清空账号浏览数据。
+ * [OUTPUT]: 注册工作区原生接口并透传截图通道、诊断标识与取消信号，PPTX 下载与生成分离，内部能力提供执行端字体与无弹窗导出；按工作台、会话和账号释放资源，接入页签持久化并在删除会话时清理；按用户选择清空账号浏览数据。
  * [POS]: 工作区原生能力的装配层；运行目录由 runtime 确认，远程窗口数据由 device-session 清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,7 +23,8 @@ import { removeBrowserAccount } from './browser/setup'
 import { bindEmbeddedBrowser, reportEmbeddedBrowserVisibility } from './browser/research'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
-import { exportSlideDeck } from './pptx-export'
+import { listSystemFonts } from './fonts'
+import { exportSlideDeck, exportSlideDeckToWorkspace } from './pptx-export'
 import { saveSlideDeck } from './file-save'
 import { consumePreviewPageTurn } from './preview-page-turn'
 import { clearDeviceSessions } from './device-session'
@@ -79,6 +80,13 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   // 渲染能力：设计能力经 runtime 的 /cap 调它在隐藏窗口里截图
   const render = renderCapability({
     version: app.getVersion(),
+    fonts: listSystemFonts,
+    exportPptx: async (sessionId, request) => {
+      const accountId = currentAccount()?.id
+      if (!accountId) throw new Error(ErrorCode.noActiveAccount)
+      const value = await exportSlideDeckToWorkspace((await sessionWorkspace({ accountId, sessionId })).cwd, request)
+      return { ...value, workspacePath: 'presentation.pptx', ...(value.validation ? { validation: { ...value.validation, issues: value.validation.issues.slice(0, 16) } } : {}) }
+    },
     accountId: () => { const account = currentAccount(); return account && isLoggedIn(account.id) ? account.id : null },
     render: (ownerId, scope, path, html, width, height, requestId, signal, backend) => previews.render(ownerId, scope, path, html, width, height, requestId, signal, backend),
   })

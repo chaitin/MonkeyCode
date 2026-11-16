@@ -78,6 +78,13 @@ func (a *App) queueWithUploads(ctx context.Context, input session.QueueRequest, 
 	}()
 	for _, index := range indices {
 		file := &files[index]
+		status, err := a.uploads.Status(*target, input.SessionID, file.UploadID)
+		if err != nil {
+			return nil, uploadError(err)
+		}
+		if status.Purpose != "" {
+			return nil, jsonrpc.InvalidParams("invalid_attachment")
+		}
 		reader, info, err := a.uploads.OpenSource(ctx, *target, input.SessionID, file.UploadID)
 		if err != nil {
 			return nil, uploadError(err)
@@ -101,7 +108,7 @@ func (a *App) queueWithUploads(ctx context.Context, input session.QueueRequest, 
 			return nil, uploadError(err)
 		}
 		opened = append(opened, source)
-		file.Source = &session.AttachmentSource{Name: file.Name, Reader: source, Size: source.Size, SHA256: source.SHA256}
+		file.Source = &session.AttachmentSource{Name: file.Name, CanvasNodeID: file.CanvasNodeID, Reader: source, Size: source.Size, SHA256: source.SHA256}
 	}
 	input.Attachments = files
 	return a.sessions.Queue(ctx, input, conn)

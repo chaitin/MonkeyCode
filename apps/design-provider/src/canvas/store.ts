@@ -1,7 +1,8 @@
-// [INPUT]: 依赖画布协议、版本校验和共享 atomicWrite。
+// [INPUT]: 依赖画布协议、命令观察版本和共享 atomicWrite。
 // [OUTPUT]: 提供 CanvasStore，保存画布、产物及可恢复批次；合成导出用可写句柄同步后原子替换。
-// [POS]: 画布文件存储边界；保存前校验节点和版本，失败保留既有内容。
+// [POS]: 画布文件存储边界；保存前校验节点和版本；原子提交单调推进 revision，冲突保留既有内容。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+import { checkCanvasRevision, committedCanvasRevision } from './command-context.ts'
 import { atomicWrite } from '../atomic-file.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
@@ -777,6 +778,8 @@ export function parseCanvasDocument(value: unknown, expectedId?: string): Canvas
   if (typeof value.title !== 'string' || !Array.isArray(value.nodes)) fail('canvas_document_corrupt')
   finite(value.createdAt, 'canvas_document_corrupt')
   finite(value.updatedAt, 'canvas_document_corrupt')
+  const revision = value.revision ?? 0
+  if (!Number.isSafeInteger(revision) || Number(revision) < 0) fail('canvas_document_corrupt')
   const nodes = value.nodes.map(parseNode)
   if (new Set(nodes.map(node => node.id)).size !== nodes.length) fail('canvas_node_exists')
   const groups = new Set(nodes.filter(node => node.type === 'group').map(node => node.id))
@@ -791,7 +794,7 @@ export function parseCanvasDocument(value: unknown, expectedId?: string): Canvas
       containerLongEdges[type as keyof typeof containerLongEdges] = size
     }
   }
-  return { schemaVersion: DESIGN_CANVAS_SCHEMA_VERSION, id: value.id, title: value.title, nodes, ...(containerLongEdges ? { containerLongEdges } : {}), createdAt: value.createdAt, updatedAt: value.updatedAt }
+  return { schemaVersion: DESIGN_CANVAS_SCHEMA_VERSION, id: value.id, revision: Number(revision), title: value.title, nodes, ...(containerLongEdges ? { containerLongEdges } : {}), createdAt: value.createdAt, updatedAt: value.updatedAt }
 }
 
 /**
@@ -976,9 +979,9 @@ export class CanvasStore {
     return document
   }
 
-  get(input: { workspace: string; canvasId: string }): CanvasDocument {
+  get(input: { workspace: string; canvasId: string }, readOnly = false): CanvasDocument {
     const root = this.root(input.workspace, input.canvasId)
-    this.recover(root, input.canvasId)
+    if (!readOnly) this.recover(root, input.canvasId)
     const path = join(root, 'canvas.json')
     if (!existsSync(path)) fail('canvas_document_missing')
     const stat = lstatSync(path)
@@ -1068,6 +1071,7 @@ export class CanvasStore {
   }
 
   savePreview(input: { workspace: string; canvasId: string }, nodeId: string, extension: 'jpg' | 'png', data: Buffer): { relativePath: string; absolutePath: string } {
+    checkCanvasRevision(this.get(input).revision ?? 0)
     validId(nodeId, 'invalid_canvas_node_id')
     const root = this.root(input.workspace, input.canvasId)
     const relativePath = `previews/${nodeId}.${extension}`
@@ -1077,6 +1081,7 @@ export class CanvasStore {
   }
 
   saveCompositeImage(input: { workspace: string; canvasId: string }, nodeId: string, extension: 'jpg' | 'png', data: Buffer): { source: string; absolutePath: string; outputRelativePath: string; outputAbsolutePath: string } {
+    checkCanvasRevision(this.get(input).revision ?? 0)
     validId(nodeId, 'invalid_canvas_node_id')
     const workspace = realpathSync(input.workspace)
     const root = this.root(workspace, input.canvasId)
@@ -1178,6 +1183,7 @@ export class CanvasStore {
   }
 
   replaceHtmlArtifactAsset(input: { workspace: string; canvasId: string }, nodeId: string, assetPath: string, sourcePath: string): string {
+    checkCanvasRevision(this.get(input).revision ?? 0)
     const destination = this.htmlArtifactAsset(input, nodeId, assetPath)
     const workspace = realpathSync(input.workspace)
     const requestedSource = resolve(workspace, sourcePath)
@@ -1192,6 +1198,7 @@ export class CanvasStore {
   }
 
   updateHtmlArtifact(input: { workspace: string; canvasId: string }, nodeId: string, content: string, expectedContent?: string): string {
+    checkCanvasRevision(this.get(input).revision ?? 0)
     if (Buffer.byteLength(content, 'utf8') > MAX_HTML_ARTIFACT_BYTES) fail('canvas_html_too_large')
     const artifact = this.createHtmlArtifact(input, nodeId)
     const entry = join(artifact, 'index.html')
@@ -1218,7 +1225,9 @@ export class CanvasStore {
   apply(input: { workspace: string; canvasId: string }, value: CanvasOperation | unknown, now = Date.now()): CanvasDocument {
     const current = this.get(input)
     const operation = parseCanvasOperation(value)
-    const next = applyCanvasOperation(current, operation, now)
+    checkCanvasRevision(current.revision ?? 0)
+    if ((current.revision ?? 0) >= Number.MAX_SAFE_INTEGER) fail('canvas_revision_exhausted')
+    const next = { ...applyCanvasOperation(current, operation, now), revision: (current.revision ?? 0) + 1 }
     const root = this.root(input.workspace, input.canvasId)
     const canvasPath = join(root, 'canvas.json')
     const pendingPath = join(root, 'history', 'pending.json')
@@ -1229,6 +1238,7 @@ export class CanvasStore {
     atomicWrite(canvasPath, after)
     rmSync(pendingPath, { force: true })
     syncDirectory(dirname(pendingPath))
+    committedCanvasRevision(next.revision)
     return next
   }
 

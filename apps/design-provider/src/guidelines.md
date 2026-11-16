@@ -80,4 +80,14 @@
 
 画布 service 保留组合根和上层接口；素材、预览协作者共用 service-context。设计进程注册不加载 sharp，UI 发布 features 快照与通知；图片标题在模型受理后请求。`ui.ts` 自动分层在创建 Agent 前调用 MediaService 的图片能力检查，不兼容时返回 submitted=false，不查询或调用模型。
 
+- `ui-commands.ts`：复用 UI 工具实现的内部命令适配；接收可信操作元数据、解析图片上传引用、比较版本、返回小回执并发布关联进度。
+- `canvas/command-context.ts`：用 AsyncLocalStorage 携带操作、观察者和预期修订；写边界核对并推进修订，记录已提交状态以区分确定冲突与部分写入。
+- `canvas/remote-command.test.ts`：真实文件验证旧画布 revision=0、持久增量、异步准备后的冲突不覆盖、部分写入不冒充确定失败及上传观察者隔离。
+
+远程 canvas_get 跳过旧 HTML 业务迁移及任务恢复写入；返回的生成任务不触发控制端自动恢复。正常执行写入仍通过 CanvasStore 的原子提交推进 revision，旧文档默认 0。task/task.ts 的风格与设计系统共用独立状态修订。export-uploads.ts 的槽位绑定观察者，提供确认偏移并支持图片上传引用，失活导出文件按十五分钟回收。capability.ts 注册第四个私有命令服务；PPTX、字体与页面截图委托执行端 render。
+
+截图保存通过统一画布回执交付新修订。连续导出可据回执推进版本，不依赖通知先到达。
+
+canvas/export-uploads.ts 通过可信命令上下文消费 runtime 已核验的完成槽位，保留类型与用途预算；远程槽位的删除归 runtime。canvas/export-uploads.test.ts 覆盖该消费与来源隔离。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

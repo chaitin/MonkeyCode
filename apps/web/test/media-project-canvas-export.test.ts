@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体导出适配器、Blob 与设计传输替身。
+ * [OUTPUT]: 验证本机原字节上传、远程槽位复用及提交结果未知时保留来源。
+ * [POS]: 媒体工程写回的行为回归；原生实际传输另由宿主测试验证。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHash } from 'node:crypto'
@@ -5,7 +11,7 @@ import { CANVAS_EXPORT_CHUNK_BYTES } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 function setup(request: (args: any) => Promise<any>) {
-  const loader = createSourceLoader({ '@/services/design': {
+  const loader = createSourceLoader({ '@/services/design': { uploadRemoteDesignMedia: async () => null,
     designCall: async (tool: string, args: any) => { assert.equal(tool, 'canvas_export_upload'); assert.notEqual(args.action, 'append'); return request(args) },
     designUploadChunk: async (sessionId: string, uploadId: string, offset: number, body: Blob, signal: AbortSignal) => {
       assert.ok(body instanceof Blob); signal.throwIfAborted()
@@ -61,7 +67,7 @@ for (const kind of ['transfer', 'commit', 'cancel'] as const) test(`${kind} fail
 test('88-second extracted WAV uploads unchanged with import limits and a small request per chunk', async () => {
   const bytes = Buffer.alloc(88 * 48_000 * 2 * 2 + 44, 42)
   const received: Buffer[] = [], requests: any[] = []
-  const loader = createSourceLoader({ '@/services/design': { designCall: async (tool: string, args: any) => {
+  const loader = createSourceLoader({ '@/services/design': { uploadRemoteDesignMedia: async () => null, designCall: async (tool: string, args: any) => {
     assert.equal(tool, 'canvas_export_upload'); requests.push(args)
     assert.ok(Buffer.byteLength(JSON.stringify(args)) < 1024 * 1024)
     assert.equal(args.action, 'begin'); return { uploadId: 'audio' }
@@ -85,7 +91,7 @@ test('88-second extracted WAV uploads unchanged with import limits and a small r
 test('both separation uploads are cancelled if the second upload or the atomic commit fails', async () => {
   for (const failure of ['transfer', 'commit']) {
     const actions: any[] = []
-    const loader = createSourceLoader({ '@/services/design': { designCall: async (_tool: string, args: any) => {
+    const loader = createSourceLoader({ '@/services/design': { uploadRemoteDesignMedia: async () => null, designCall: async (_tool: string, args: any) => {
       actions.push(args)
       if (args.action === 'begin') return { uploadId: args.format }
       assert.equal(args.action, 'cancel'); return {}
@@ -107,7 +113,7 @@ test('separated media enters the canvas as one undo and redo history step', asyn
   const original = { id: 'original', type: 'video', source: 'assets/videos/original.mp4', x: 0, y: 0, width: 800, height: 450, zIndex: 0 }
   const added = [{ ...original, id: 'silent', source: 'assets/videos/silent.mp4', x: 1000 }, { id: 'audio', type: 'audio', source: 'assets/audio/audio.wav', x: 1000, y: 600, width: 480, height: 112, zIndex: 2, durationMs: 88_000 }]
   const document = { schemaVersion: 1, id: 'canvas', title: 'canvas', nodes: [original], createdAt: 1, updatedAt: 1 }
-  const loader = createSourceLoader({ '@/services/design': { designCall: async (tool: string) => {
+  const loader = createSourceLoader({ '@/services/design': { uploadRemoteDesignMedia: async () => null, designCall: async (tool: string) => {
     if (tool === 'canvas_select') return {}
     assert.equal(tool, 'canvas_import_extracted_media')
     return { document: { ...document, nodes: [original, ...added], updatedAt: 2 }, nodeIds: ['silent', 'audio'] }
@@ -128,4 +134,20 @@ test('already cancelled or empty exports do not start a transfer', async () => {
   const controller = new AbortController(); controller.abort()
   await assert.rejects(upload('s', new Blob(['media']), 'mp4', controller.signal, async () => {}), { name: 'AbortError' })
   await assert.rejects(upload('s', new Blob([]), 'mp4', new AbortController().signal, async () => {}), /为空/)
+})
+
+
+for (const unknown of [false, true]) test(`remote export consumes generic slots and retains unknown results: ${unknown}`, async () => {
+  let disposed = 0
+  const loader = createSourceLoader({ '@/services/design': {
+    uploadRemoteDesignMedia: async (session: string, blob: Blob, format: string, purpose: string) => {
+      assert.equal(session, 's'); assert.equal(blob.size, 3); assert.equal(format, 'mp4'); assert.equal(purpose, 'design-export')
+      return { uploadId: 'generic-slot', dispose: async () => { disposed++ } }
+    }, designCall: async () => assert.fail('must not create provider upload slots'), designUploadChunk: async () => assert.fail('must not use custom headers'),
+  } })
+  const { withMediaProjectExportUpload } = loader.load(loader.source('features/design-canvas/media-project-canvas-export.ts'))
+  const task = withMediaProjectExportUpload('s', new Blob(['abc']), 'mp4', new AbortController().signal, async (id: string) => { assert.equal(id, 'generic-slot'); if (unknown) throw new Error('outcome_unknown'); return 'done' })
+  if (unknown) await assert.rejects(task, /outcome_unknown/)
+  else assert.equal(await task, 'done')
+  assert.equal(disposed, unknown ? 0 : 1)
 })

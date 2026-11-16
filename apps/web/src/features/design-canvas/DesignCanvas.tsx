@@ -66,7 +66,7 @@ import { COMPOSER_HEIGHT, composerPlacement, editorViewportInsets, htmlViewportI
 import { AudioNodeContent, AudioTrimDialog } from './AudioNodeContent'
 import { TextNodeCard, TextWhiteboardEditor, TextWhiteboardPreview } from './TextWhiteboard'
 import { productionMediaFeedback, productionManuscriptAction, productionPrompt, productionVideoPlanPrompt, productionStoryboardPlanScope, productionSegment, productionSegmentPrompt } from './production-workflow'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { workspaceAbsolutePath, workspaceRelativePath } from '@/shared/workspace-path'
 import { extractAudioFromVideo } from './audio-extraction'
 import { withCanvasMediaFile } from './media-project-canvas-export'
@@ -2408,6 +2408,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     setNodeContextMenu(undefined)
     const relative = workspaceRelativePath(`${designPath}/${file}`, cwd)
     if (relative === null) { toast.error('容器文件不在当前工作区内'); return }
+    if (windowTarget()?.transport === 'relay') { toast.info('文件位于远程电脑，请从工作区下载后在本机打开'); return }
     try { await host.revealInFolder(workspaceAbsolutePath(relative, cwd)) }
     catch (error) { notifyError(error, '打开容器文件失败') }
   }

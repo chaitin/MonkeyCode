@@ -20,7 +20,7 @@ export interface ClientOperation {
   key: string
   operationId: string
   target: DeviceIdentity
-  method: 'session/new' | 'session/cancel' | 'session/delete' | '_monkeyai/sessions/delete' | '_monkeyai/session/queue' | '_monkeyai/session/interaction/answer' | '_monkeyai/uploads/complete' | ResourceWriteMethod
+  method: 'session/new' | 'session/cancel' | 'session/delete' | '_monkeyai/sessions/delete' | '_monkeyai/session/queue' | '_monkeyai/session/interaction/answer' | '_monkeyai/uploads/complete' | ResourceWriteMethod | '_monkeyai/capabilities/invoke'
   params: Record<string, unknown>
   context?: CreationRecovery
   createdAt: number
@@ -45,7 +45,7 @@ function checked(value: unknown): ClientOperation {
   if (!value || typeof value !== 'object') throw new Error(ErrorCode.operationStorageUnavailable)
   const entry = value as ClientOperation
   const target = parseDeviceIdentity(entry.target)
-  if (entry.version !== 1 || !UUID.test(entry.operationId) || entry.key !== operationKey(target, entry.operationId) || !STATES.has(entry.state) || !Number.isFinite(entry.createdAt) || !entry.params || typeof entry.params !== 'object' || Array.isArray(entry.params) || !['session/new', 'session/cancel', 'session/delete', '_monkeyai/sessions/delete', '_monkeyai/session/queue', '_monkeyai/session/interaction/answer', '_monkeyai/uploads/complete'].includes(entry.method) && !isResourceWriteMethod(entry.method)) throw new Error(ErrorCode.operationStorageUnavailable)
+  if (entry.version !== 1 || !UUID.test(entry.operationId) || entry.key !== operationKey(target, entry.operationId) || !STATES.has(entry.state) || !Number.isFinite(entry.createdAt) || !entry.params || typeof entry.params !== 'object' || Array.isArray(entry.params) || !['session/new', 'session/cancel', 'session/delete', '_monkeyai/sessions/delete', '_monkeyai/session/queue', '_monkeyai/session/interaction/answer', '_monkeyai/uploads/complete', '_monkeyai/capabilities/invoke'].includes(entry.method) && !isResourceWriteMethod(entry.method)) throw new Error(ErrorCode.operationStorageUnavailable)
   if (isResourceWriteMethod(entry.method) && !isResourceWriteRequest(entry.method, entry.params)) throw new Error(ErrorCode.operationStorageUnavailable)
   const meta = entry.params._meta as { operationId?: unknown } | undefined
   if (!meta || meta.operationId !== entry.operationId) throw new Error(ErrorCode.operationStorageUnavailable)

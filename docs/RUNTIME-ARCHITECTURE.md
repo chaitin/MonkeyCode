@@ -6,6 +6,10 @@
 
 这份文档以现有代码为准：每个新机制都标出它替换的是哪段代码、沿用的是哪个既有模式。各段里的 `runtime/…` 指移植前的 TS 内核 `packages/runtime/src/…`（S5 已删除，对应的 Go 包见第 12 节），`main/…` 指 `apps/desktop/src/main/…`，`web/…` 指 `apps/web/src/…`。
 
+2026-11-16 远程设计实现：runtime 在既有 `/cap` 中按 remote 策略分流。持久命令复用 operation.Service，受理落盘即回应，再调用同注册者私有无状态 MCP。文件复用 `/uploads/{id}`，按用途预留空间；runtime 校验完成槽位后向提供方注入可信引用。Desktop 内部 render 提供字体、页面截图与无保存弹窗的 PPTX 导出。新策略不开放 Agent 服务，旧 remote_read 保持原义。下文早期本机流程未涉及这些新增分流时，以本段及实现文档为准。
+
+原四项后端新增要求已撤回，对应接线和中转标志已移除。职责见[远程设计方案](REMOTE-DESIGN-PLAN.md)，后端仅按[复核与联调契约](REMOTE-DESIGN-RELAY-CONTRACT.md)核对既有能力。
+
 ## 1. 原则
 
 1. **runtime 是一个 HTTP 服务。** `/acp` 承载控制请求，文件、能力和终端数据使用独立入口。本机监听 `127.0.0.1`，远程由控制面经已鉴权隧道代理。
@@ -290,7 +294,7 @@ main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进�
 
 ### 6.1 TS 阶段的落地
 
-代码在 `apps/design-provider`：`capability.ts`（清单、生命周期、三个 MCP 服务）、`sessions.ts`（会话上下文）、`ui.ts`（界面工具）、`layers.ts`（自动分层）、`preview/`（截图）、`canvas/`、`media/`、`catalog/`、`task/`。能力进程共用的连接与 MCP 服务端在 `packages/capability-kit`（main 的浏览器与渲染能力也用它）。main 侧是 `main/design-provider.ts`。与上文的出入：
+代码在 `apps/design-provider`：`capability.ts`（清单、生命周期、四个 MCP 服务（含私有命令服务））、`sessions.ts`（会话上下文）、`ui.ts`（界面工具）、`layers.ts`（自动分层）、`preview/`（截图）、`canvas/`、`media/`、`catalog/`、`task/`。能力进程共用的连接与 MCP 服务端在 `packages/capability-kit`（main 的浏览器与渲染能力也用它）。main 侧是 `main/design-provider.ts`。与上文的出入：
 
 - **新会话不走 `design_init`，走生命周期的 `creating` 阶段。** 界面只发一次 `session/new { _meta.capabilities.design: <选择> }`。runtime 拿到会话 ID、建好默认工作区之后、引擎建会话之前，请求点名它的 lifecycle 能力 `phase: 'creating'`（最多等 120 秒）；设计能力在这里校验选择、下载并校验模板、建画布、写 `design-context.json` 与 `DESIGN_TASK.md`，应答 `{ payload: { canvasId, localDesignPath } }`，runtime 浅合并进会话负载后再装配引擎配置（任务说明是规则 `${cwd}/${capability.localDesignPath}/DESIGN_TASK.md`）。这样普通对话的默认工作区也能直接建设计会话，`designSessionId` 从一开始就是真会话 ID。能力报错时原因原样带回（如“模板版本已变化”）；点名的能力不在线时 `session/new` 以 `capability_unavailable` 失败，不建出缺能力的会话。
 - **runtime 补的通用支持。** 清单 `provides.experts` 由 `ResourceLibrary` 从能力给的本机目录读出、校验（专家包要求的工具与服务必须是这项能力提供的）并发布；能力下线（崩溃、重启中）期间沿用它最近一次在线时的专家包，用它的会话照常能对话，只是没有这项能力的工具，能力自己注销才撤下（runtime 重启后要等能力重新注册，这个空档里设计会话发消息会报专家不可用）；profile 的 `expert` 压过会话自己选的专家；新增 profile 字段 `restrict_servers`（会话里别的服务若开放了 `match` 的全部工具就只留 `whitelist`，设计会话据此收窄 OhMyDesign 连接器）；点名了清单里没有的 profile 什么都不装，新建会话时以 `unknown_capability_profile` 拒绝；能力规则的版本是文件内容的摘要（引擎按 path+version 记规则并核对内容，`DESIGN_TASK.md` 在选完风格后会改写，版本不跟着变引擎就把它丢了）；预加载只保留配置里真开放的工具；能力换了进程重新注册时，生命周期从头补发给新进程；建会话在 `creating` 之后失败（别的能力拒绝、引擎建不了）时，准备过的能力收到 `released`；本次新建的默认工作区在引擎还没碰过它时连能力写进去的文件一起删，引擎写过文件就保留、只删空目录。

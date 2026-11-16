@@ -32,6 +32,7 @@ export interface RuntimeEndpoint {
   token: string
   target?: DeviceTarget
   connectionId?: string
+  scopes?: string[]
   /** 可选签发链接域名；文件字节统一从 httpBase 的 files/ 路径读取。 */
   filesOrigin?: string
 }

@@ -43,6 +43,7 @@
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。
 - `SHARP-OPTIONAL-CAPABILITY-PLAN.md`：已实现的图像能力隔离与尚待执行的实机验收；定义一次隔离加载检测、执行端独立状态、按任务阶段准入、画布产物检查点、Agent 恢复范围和完整错误链路。
 - `REMOTE-RUNTIME-PLAN.md`：跨设备任务方案；从设备入口接入自有环境及后续云电脑，定义互控、独立运行、Mobile 和状态归属。
+- `REMOTE-DESIGN-PLAN.md`：桌面互连设计的实现与验收边界；命令、上传和结果查询复用既有组件，保留权限、修订与执行端导出。
 - `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、授权族绑定、租约、文件代理及会话宿主；在线能力变化重新协商，传输协议跟随 server 的 HTTP/HTTPS 配置。
 - `REMOTE-RUNTIME-BACKEND-FIXES.md`：PR #1401 的当前联调状态；记录五组关键回归、开发来源及双机会话和文件读取通过，明确真实业务待验收范围。
 - `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排互控、独立运行、Mobile 和更新；一期收尾区分用户已确认问题、部署缺口、待验收流程与暂缓项。
@@ -68,5 +69,7 @@
 
 `research/` 保存带日期的接口、存储调查与跨仓协议补丁，见 [research/guidelines.md](research/guidelines.md)。
 方案文档中的实施状态以正文为准。
+
+- `REMOTE-DESIGN-RELAY-CONTRACT.md`：正式后端依赖审计与交接；本仓已移除旧四项新增要求，记录既有接口与尚待执行的部署联调。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

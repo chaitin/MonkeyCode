@@ -22,7 +22,7 @@ export type { RuntimeInstallArch, RuntimeInstallAvailability, RuntimeInstallOffe
 export type { PairingSession, PairingDevice, PairingPhase, PairingStatus, PairingHost } from './pairing.ts'
 export { ACCOUNT_REQUEST_METHODS, isAccountRequestMethod, type AccountRequestMethod, type AccountResponse } from './account.ts'
 export type { HostFiles, NativeFileLinkRequest, NativeFileLinkReply } from './files'
-export type { HostUploads, UploadPreparedSource, UploadProgress, UploadSendRequest } from './uploads'
+export type { HostUploads, UploadPreparedSource, UploadProgress, UploadSendRequest, UploadStageRequest } from './uploads'
 export { DEFAULT_BRANDING, defaultBranding, readServerBranding, type Branding } from './branding.ts'
 export type { BrowserControlHost } from './browser-control'
 // 值导出带 .ts 扩展名：主进程测试直接在 Node 里加载源码，不带扩展名解析不到（与 @monkeyai/protocol 一致）

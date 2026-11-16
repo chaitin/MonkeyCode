@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 runtime、设计提供方、媒体替身和会话引擎夹具。
+ * [OUTPUT]: 验证设计创建、风格选择、画布工具、媒体任务和附件契约。
+ * [POS]: 设计会话端到端回归；真实引擎场景显式选择。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'

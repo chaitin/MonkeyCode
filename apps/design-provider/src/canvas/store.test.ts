@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实临时目录、CanvasStore 和原子文件写入。
+ * [OUTPUT]: 验证节点契约、画布操作、存储与恢复行为。
+ * [POS]: 画布持久存储的行为回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import fs, { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体工程页面、设计服务替身与浏览器交互环境。
+ * [OUTPUT]: 验证路由、草稿、后台导出及本机画布导入。
+ * [POS]: 工程页面回归；远程上传边界由媒体导出与上传协调器测试覆盖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -53,7 +59,7 @@ async function setup(t: test.TestContext, nodes = [project], canvasError = '', o
     '@hugeicons/core-free-icons': {},
     '@/features/sessions/store': { useSessions },
     '@/entities/design-canvas/store': { useDesignCanvas },
-    '@/services/design': {
+    '@/services/design': { uploadRemoteDesignMedia: async () => null,
       designCall: async (tool: string, args: any) => {
         const { sessionId } = args
         if (tool === 'canvas_export_upload') {

@@ -1495,6 +1495,10 @@
           },
           "sha256": {
             "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "optional": true
           }
         }
       }

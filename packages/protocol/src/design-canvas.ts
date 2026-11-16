@@ -18,7 +18,7 @@ export const MAX_CANVAS_EXPORT_BYTES = 16 * 1024 ** 3
 /** 界面媒体二进制分块的凭证与偏移；会话沿用 CAPABILITY_SESSION_HEADER。 */
 export const CANVAS_UPLOAD_ID_HEADER = 'X-MonkeyAI-Upload-ID'
 export const CANVAS_UPLOAD_OFFSET_HEADER = 'X-MonkeyAI-Upload-Offset'
-export type CanvasMediaUploadFormat = 'mp4' | 'webm' | 'wav' | 'mp3' | 'm4a'
+export type CanvasMediaUploadFormat = 'mp4' | 'webm' | 'wav' | 'mp3' | 'm4a' | 'png' | 'jpeg' | 'webp' | 'gif' | 'svg'
 export interface CanvasExtractedMediaImport {
   groupId?: string
   video: { uploadId: string; name: string }
@@ -61,6 +61,9 @@ export const DESIGN_MEDIA_MCP_NAME = 'monkeyai-media'
 /** 给界面的服务（agent: false），经 runtime 的 /cap 调用；参数与原来的 ACP 方法同形，会话用 sessionId */
 export const DESIGN_UI_MCP_NAME = 'monkeyai-design'
 export const DESIGN_UI_TOOLS = [
+  'design_fonts',
+  'canvas_export_pptx',
+  'canvas_render_slide',
   'design_features',
   'design_catalog',
   'design_catalog_detail',
@@ -77,6 +80,7 @@ export const DESIGN_UI_TOOLS = [
   'canvas_import_video',
   'canvas_import_audio',
   'canvas_import_extracted_media',
+  'canvas_upload_status',
   'canvas_export_upload',
   'canvas_append_media_project',
   'canvas_import_project_source',
@@ -102,11 +106,14 @@ export const DESIGN_UI_TOOLS = [
 export const DESIGN_CANVAS_CHANGED = 'notifications/monkeyai/canvas/changed'
 export const DESIGN_CANVAS_ACTIVITY = 'notifications/monkeyai/canvas/activity'
 export const DESIGN_JURY_CHANGED = 'notifications/monkeyai/canvas/jury'
+export const DESIGN_COMMAND_PROGRESS = 'notifications/monkeyai/design/command-progress'
 export const DESIGN_STATE_CHANGED = 'notifications/monkeyai/design/state'
 /** canvas_media 的进度走 MCP progress：message 是阶段（identifying、generating、compositing），progress/total 是第几层/共几层 */
 export const DESIGN_MEDIA_STAGES = ['identifying', 'generating', 'compositing'] as const
 
 export interface CanvasDocument {
+  /** 旧文档读取为 0；每次原子提交推进一次。 */
+  revision?: number
   schemaVersion: typeof DESIGN_CANVAS_SCHEMA_VERSION
   id: string
   title: string

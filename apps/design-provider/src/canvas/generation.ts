@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖画布、媒体服务、会话工作区与原子文件写入。
  * [OUTPUT]: 按任务阶段检查图片能力；持久化原图检查点和后处理阻塞原因，原图恢复不重复生成； 未知结果只允许查询已保存的原任务ID，不能当失败重新提交；支持制作流程显式图片参考节点，持久保存图片/视频任务关联，视频接单时回退命名并异步复用 AI 标题，校验任务身份与视频源，制作归档恢复还核对完整原请求且必须验证持久写回结果，区分重试和新生成，恢复时合并最新展示属性（包括收纳组归属）并释放失效绑定；显式新生成复用空占位时先归档旧终态记录，保留原供应商请求且不制造第二个空壳。
- * [POS]: 画布输入框生成的持久任务协调器；不保存 API Key，不自动重提接单结果不明的请求。
+ * [POS]: 画布输入框生成的持久任务协调器；关联来源操作，远程纯读不恢复任务；不保存 API Key，不自动重提接单结果不明的请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { canvasCommandContext } from './command-context.ts'
 import { randomUUID } from 'node:crypto'
 import { imageCapabilityFailure, type ImageUnavailableReason } from '@monkeyai/protocol'
 import { isImageArtifactCheckpoint } from '../media/image-artifact.ts'
@@ -19,6 +20,7 @@ import type { DesignCanvasService } from './service.ts'
 import { parseCanvasOperation } from './store.ts'
 
 interface SavedTask {
+  originOperationId?: string
   schemaVersion: 1
   sessionId: string
   canvasId: string
@@ -92,12 +94,18 @@ export class CanvasGenerationService {
 
   private key(sessionId: string, nodeId: string) { return `${sessionId}\0${nodeId}` }
 
-  private async storage(sessionId: string) {
+  private async storage(sessionId: string, readOnly = false) {
     const context = await this.sessions.context(sessionId)
     const canvasId = context.payload.canvasId
     if (!ID.test(sessionId) || !canvasId || !ID.test(canvasId)) throw new Error('invalid_canvas_generation_storage')
     let root = realpathSync(context.cwd)
-    for (const part of ['.monkeyai', 'design', canvasId, 'generation-tasks', sessionId]) root = safeDirectory(root, part)
+    for (const part of ['.monkeyai', 'design', canvasId, 'generation-tasks', sessionId]) {
+      if (!readOnly) { root = safeDirectory(root, part); continue }
+      root = join(root, part)
+      let stat
+      try { stat = lstatSync(root) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { root: '', canvasId }; throw error }
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('canvas_generation_storage_unsafe')
+    }
     return { root, canvasId }
   }
 
@@ -133,13 +141,14 @@ export class CanvasGenerationService {
     return saved.status !== 'completed' && !terminalFailure(saved.error ?? '') && Boolean(saved.operation || saved.task)
   }
 
-  async list(sessionId: string, document: CanvasDocument): Promise<CanvasGenerationTask[]> {
-    const { root, canvasId } = await this.storage(sessionId)
+  async list(sessionId: string, document: CanvasDocument, readOnly = false): Promise<CanvasGenerationTask[]> {
+    const { root, canvasId } = await this.storage(sessionId, readOnly)
+    if (!root) return []
     return readdirSync(root).filter(name => name.endsWith('.json')).flatMap(name => {
       const saved = this.read(root, name.slice(0, -5), sessionId, canvasId)!
       if (saved.status === 'completed') return []
       const active = this.active.has(this.key(sessionId, saved.request.nodeId))
-      if (!active) this.invalidateTarget(root, saved, document)
+      if (!active && !readOnly) this.invalidateTarget(root, saved, document)
       const interrupted = saved.status === 'submitting' && !active
       return [{ request: saved.request, status: interrupted || saved.status === 'failed' ? 'failed' : 'running', resumable: active || this.resumable(saved), ...(saved.task ? { providerTask: { id: saved.task.id, modelId: saved.task.modelId } } : {}), ...(saved.blocked ? { blocked: saved.blocked } : {}), ...(saved.generatedArtifact ? { sourcePath: saved.generatedArtifact.sourcePath } : {}), ...(interrupted ? { error: 'media_task_submission_interrupted' } : saved.error ? { error: saved.error } : {}) }]
     })
@@ -171,7 +180,7 @@ export class CanvasGenerationService {
         const history = safeDirectory(safeDirectory(root, 'history'), request.nodeId)
         atomicWrite(join(history, `${randomUUID()}.json`), Buffer.from(JSON.stringify(previous) + '\n'))
       }
-      const saved: SavedTask = { schemaVersion: 1, sessionId, canvasId, request, originalSource: node.source, status: 'submitting', ...(request.kind === 'video' ? { titleRequest: previous?.request.prompt === request.prompt && previous.titleRequest ? previous.titleRequest : { id: randomUUID(), started: false } } : {}) }
+      const saved: SavedTask = { originOperationId: canvasCommandContext.getStore()?.operationId, schemaVersion: 1, sessionId, canvasId, request, originalSource: node.source, status: 'submitting', ...(request.kind === 'video' ? { titleRequest: previous?.request.prompt === request.prompt && previous.titleRequest ? previous.titleRequest : { id: randomUUID(), started: false } } : {}) }
       this.write(root, saved)
       return this.execute(root, saved, progress)
     })

@@ -1,7 +1,13 @@
+/**
+ * [INPUT]: 依赖 HTML 编辑协议、执行端字体查询与本机预览。
+ * [OUTPUT]: 提供元素样式、文字和图片编辑，保留内容冲突。
+ * [POS]: 画布 HTML 编辑面板；远程字体来自执行设备。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { SelectField } from '@/shared/ui/SelectField'
 import { ColorField } from '@/shared/ui/ColorField'
@@ -166,7 +172,7 @@ function localFontFamilies(): Promise<string[]> {
   localFontFamiliesRequest = (async () => {
     let families: string[]
     if (host.kind === 'electron') {
-      try { families = usableFontFamilies(await host.listFonts()) } catch { return [] }
+      try { families = usableFontFamilies(windowTarget()?.transport === 'relay' ? (await designCall<{ fonts: string[] }>('design_fonts', {})).fonts : await host.listFonts()) } catch { return [] }
     } else {
       const query = (navigator as Navigator & { queryLocalFonts?: () => Promise<LocalFontData[]> }).queryLocalFonts
       if (!query) return []

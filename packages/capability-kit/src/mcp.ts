@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Node HTTP、MCP SDK 与调用方工具定义。
- * [OUTPUT]: 提供回环 MCP 服务、会话端点和显式启用的有界二进制上传，统一校验来源与凭据。
+ * [OUTPUT]: 提供回环 MCP 服务、会话端点和显式启用的有界二进制上传，统一校验来源与凭据；仅远程会话按已观察业务会话过滤通知。
  * [POS]: 能力进程的 MCP 边界；每次请求校验回环来源与 bearer。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,7 @@ const MAX_SESSIONS = 16
 export interface ToolContext {
   /** 请求头（小写键）；无会话服务据此知道请求属于哪个会话 */
   headers: IncomingHttpHeaders
+  meta?: Record<string, unknown>
   signal: AbortSignal
   /** 发 MCP 进度通知；客户端没要进度时什么也不做 */
   progress(progress: number, total?: number, message?: string): Promise<void>
@@ -54,6 +55,7 @@ function mcpServer(options: McpServiceOptions, headers: () => IncomingHttpHeader
     const token = request.params._meta?.progressToken
     return options.call(request.params.name, request.params.arguments ?? {}, {
       headers: headers(),
+      meta: request.params._meta,
       signal: extra.signal,
       progress: async (progress, total, message) => {
         if (token === undefined) return
@@ -81,7 +83,7 @@ export function statelessMcp(options: McpServiceOptions & { json?: boolean }): M
 /** 有会话的服务：每个客户端一个 MCP 会话，能推通知；json 为 false 时工具调用的应答走 SSE，进度通知随之送达 */
 export class UiMcpEndpoint {
   private readonly options: McpServiceOptions & { json?: boolean }
-  private readonly sessions = new Map<string, { server: Server; transport: StreamableHTTPServerTransport }>()
+  private readonly sessions = new Map<string, { server: Server; transport: StreamableHTTPServerTransport; observed: Set<string> | null }>()
 
   constructor(options: McpServiceOptions & { json?: boolean }) {
     this.options = options
@@ -106,11 +108,20 @@ export class UiMcpEndpoint {
     }
     // 界面的工具在参数里带会话，不看请求头
     const headers = req.headers
-    const server = mcpServer(this.options, () => headers)
+    const observed = headers['x-monkeyai-remote'] === '1' ? new Set<string>() : null
+    const server = mcpServer({ ...this.options, call: async (name, args, context) => {
+      const sessionId = args.sessionId ?? args.session_id
+      if (observed && typeof sessionId === 'string') {
+        observed.delete(sessionId)
+        observed.add(sessionId)
+        if (observed.size > 256) observed.delete(observed.values().next().value!)
+      }
+      return this.options.call(name, args, context)
+    } }, () => headers)
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       enableJsonResponse: this.options.json ?? true,
-      onsessioninitialized: (sessionId) => { this.sessions.set(sessionId, { server, transport }) },
+      onsessioninitialized: (sessionId) => { this.sessions.set(sessionId, { server, transport, observed }) },
     })
     transport.onclose = () => { if (transport.sessionId) this.sessions.delete(transport.sessionId) }
     await server.connect(transport)
@@ -119,7 +130,10 @@ export class UiMcpEndpoint {
 
   /** 推给所有连着的界面 */
   notify(method: string, params: Record<string, unknown>): void {
-    for (const { server } of this.sessions.values()) void server.notification({ method, params }).catch(() => {})
+    for (const { server, observed } of this.sessions.values()) {
+      if (observed && typeof params.sessionId === 'string' && !observed.has(params.sessionId)) continue
+      void server.notification({ method, params }).catch(() => {})
+    }
   }
 
   async close(): Promise<void> {

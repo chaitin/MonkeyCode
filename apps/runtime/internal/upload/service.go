@@ -25,6 +25,7 @@ type slot struct {
 	mu       sync.Mutex
 	record   record
 	reserved int64
+	purpose  string
 }
 
 type Service struct {
@@ -67,7 +68,7 @@ func New(opts Options) (*Service, error) {
 		if err != nil || r.UploadID != entry.Name() {
 			return nil, ErrInvalid
 		}
-		s.slots[r.UploadID] = &slot{record: r, reserved: 2 * r.Size}
+		s.slots[r.UploadID] = &slot{record: r, reserved: 2 * r.Size, purpose: r.Purpose}
 	}
 	s.cleanupAndLog()
 	ctx, stop := context.WithCancel(context.Background())
@@ -125,16 +126,22 @@ func (s *Service) Create(target device.Identity, req Request) (Snapshot, error) 
 	// 每份槽位预留两份文件空间，覆盖跨文件系统完成时的复制峰值。
 	var reserved int64
 	for _, item := range s.slots {
-		reserved += item.reserved
+		if (item.purpose == "") == (req.Purpose == "") {
+			reserved += item.reserved
+		}
 	}
-	if len(s.slots) >= MaxSlots || reserved+2*req.Size > MaxReservedBytes {
+	limit := MaxReservedBytes
+	if req.Purpose != "" {
+		limit = MaxDesignReservedBytes
+	}
+	if len(s.slots) >= MaxSlots || reserved+2*req.Size > limit {
 		return Snapshot{}, ErrQuota
 	}
 	r := record{Version: 1, Snapshot: Snapshot{Request: req, Target: target, State: "uploading", ExpiresAt: s.now().Add(SlotTTL).UTC()}, Workspace: workspace}
 	if err := s.save(r); err != nil {
 		return Snapshot{}, err
 	}
-	s.slots[req.UploadID] = &slot{record: r, reserved: 2 * r.Size}
+	s.slots[req.UploadID] = &slot{record: r, reserved: 2 * r.Size, purpose: r.Purpose}
 	return snapshot(r), nil
 }
 

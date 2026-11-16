@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设备访问上下文、上传槽位和持久操作服务。
-// [OUTPUT]: 提供上传创建、状态、取消、完成及数据通道分块入口。
+// [OUTPUT]: 提供按用途验权的上传创建、状态、取消、完成与分块；设计完成立即返回持久受理记录。
 // [POS]: 上传的权限与协议边界；每次请求绑定执行设备和会话。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -34,6 +34,10 @@ func (a *App) uploadTarget(ctx context.Context) (device.Identity, error) {
 }
 
 func uploadError(err error) error {
+	var rpc *jsonrpc.Error
+	if errors.As(err, &rpc) {
+		return rpc
+	}
 	if err == nil {
 		return nil
 	}
@@ -50,7 +54,11 @@ func (a *App) uploadCapabilities(ctx context.Context) map[string]any {
 		return nil
 	}
 	auth := access.FromContext(ctx)
-	return map[string]any{"version": 1, "maxFileBytes": upload.MaxFileBytes, "maxChunkBytes": upload.MaxChunkBytes, "slotTtlSeconds": int(upload.SlotTTL / time.Second), "fileReferences": auth == nil || auth.Allows(access.FilesRead)}
+	support := map[string]any{"version": 1, "maxFileBytes": upload.MaxFileBytes, "maxChunkBytes": upload.MaxChunkBytes, "slotTtlSeconds": int(upload.SlotTTL / time.Second), "fileReferences": auth == nil || auth.Allows(access.FilesRead)}
+	if a.operations != nil && designPermissionsAllowed(ctx) {
+		support["design"] = map[string]any{"importMaxBytes": upload.MaxDesignImportBytes, "exportMaxBytes": upload.MaxDesignExportBytes}
+	}
+	return support
 }
 
 func (a *App) registerUploads() {
@@ -59,11 +67,15 @@ func (a *App) registerUploads() {
 		if err != nil {
 			return nil, err
 		}
+		purpose, _ := p["purpose"].(string)
+		if purpose != "" && !designPermissionsAllowed(ctx) {
+			return nil, denied()
+		}
 		size := p["size"].(float64)
-		if size < 0 || size > float64(upload.MaxFileBytes) || size != math.Trunc(size) {
+		if size < 0 || size > float64(upload.FileLimit(purpose)) || size != math.Trunc(size) {
 			return nil, jsonrpc.InvalidParams("invalid_size")
 		}
-		request := upload.Request{UploadID: p["uploadId"].(string), SessionID: p["sessionId"].(string), Name: p["name"].(string), Size: int64(size), SHA256: p["sha256"].(string)}
+		request := upload.Request{Purpose: purpose, UploadID: p["uploadId"].(string), SessionID: p["sessionId"].(string), Name: p["name"].(string), Size: int64(size), SHA256: p["sha256"].(string)}
 		result, err := a.uploads.Create(target, request)
 		return result, uploadError(err)
 	})
@@ -72,12 +84,15 @@ func (a *App) registerUploads() {
 		if err != nil {
 			return nil, err
 		}
-		result, err := a.uploads.Status(target, p["sessionId"].(string), p["uploadId"].(string))
+		result, err := a.uploadStatus(ctx, target, p["sessionId"].(string), p["uploadId"].(string))
 		return result, uploadError(err)
 	})
 	a.withParams("_monkeyai/uploads/cancel", func(ctx context.Context, _ *jsonrpc.Conn, p params) (any, error) {
 		target, err := a.uploadTarget(ctx)
 		if err != nil {
+			return nil, err
+		}
+		if _, err := a.uploadStatus(ctx, target, p["sessionId"].(string), p["uploadId"].(string)); err != nil && !errors.Is(err, upload.ErrNotFound) && !errors.Is(err, upload.ErrExpired) {
 			return nil, err
 		}
 		err = a.uploads.Cancel(target, p["sessionId"].(string), p["uploadId"].(string))
@@ -95,7 +110,26 @@ func (a *App) registerUploads() {
 			return nil, jsonrpc.InvalidParams("missing_operationId")
 		}
 		id, sessionID := p["uploadId"].(string), p["sessionId"].(string)
-		return a.operations.Execute(ctx, *request, func(task context.Context, attempt *operation.Attempt) (any, error) {
+		previous, previousErr := a.operations.Get(request.Target, request.OperationID)
+		if previousErr == nil {
+			request.Permissions = previous.Permissions
+			if auth := access.FromContext(ctx); auth != nil {
+				for _, scope := range strings.Split(request.Permissions, ",") {
+					if scope != "" && !auth.Allows(scope) {
+						return nil, denied()
+					}
+				}
+			}
+		} else {
+			snapshot, err := a.uploadStatus(ctx, request.Target, sessionID, id)
+			if err != nil {
+				return nil, uploadError(err)
+			}
+			if snapshot.Purpose != "" {
+				request.Permissions = strings.Join([]string{access.SessionRead, access.SessionControl, access.FilesRead, access.FilesWrite}, ",")
+			}
+		}
+		run := func(task context.Context, attempt *operation.Attempt) (any, error) {
 			if err := attempt.BindSession(sessionID); err != nil {
 				return nil, err
 			}
@@ -109,7 +143,11 @@ func (a *App) registerUploads() {
 				return nil, mapped
 			}
 			return result, nil
-		})
+		}
+		if request.Permissions != "" {
+			return a.operations.AcceptReserved(ctx, *request, run, nil)
+		}
+		return a.operations.Execute(ctx, *request, run)
 	})
 }
 
@@ -131,6 +169,10 @@ func (a *App) uploadHTTP(w http.ResponseWriter, r *http.Request, authorization *
 		return
 	}
 	var result upload.Snapshot
+	if snapshot, err := a.uploads.Status(target, sessionID, id); err == nil && snapshot.Purpose != "" && !designPermissionsAllowed(r.Context()) {
+		uploadHTTPError(w, http.StatusForbidden, "permission_denied")
+		return
+	}
 	switch r.Method {
 	case http.MethodHead:
 		result, err = a.uploads.Status(target, sessionID, id)
@@ -205,4 +247,12 @@ func uploadHTTPError(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code}})
+}
+
+func (a *App) uploadStatus(ctx context.Context, target device.Identity, sessionID, id string) (upload.Snapshot, error) {
+	snapshot, err := a.uploads.Status(target, sessionID, id)
+	if err == nil && snapshot.Purpose != "" && !designPermissionsAllowed(ctx) {
+		return upload.Snapshot{}, denied()
+	}
+	return snapshot, err
 }

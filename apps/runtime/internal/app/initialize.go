@@ -72,6 +72,9 @@ func (a *App) registerInitialize() {
 		if access.FromContext(ctx) != nil && a.configReads {
 			meta["configReads"] = map[string]any{"version": 1, "maxBytes": readMaxBytes, "resources": 1}
 		}
+		if support := a.capabilityWriteSupport(ctx); support != nil {
+			meta["capabilityWrites"] = support
+		}
 		if operations := a.operationCapabilities(ctx); operations != nil {
 			meta["operations"] = operations
 		}

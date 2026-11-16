@@ -216,6 +216,8 @@ export interface DesignSnapshotState {
 }
 
 export interface DesignTaskState extends DesignTaskSelection {
+  /** 设计偏好文件的持久修订，独立于画布。 */
+  revision?: number
   /** First prototype generation is gated until the user selects a style or explicitly delegates the choice. */
   styleDecision?: 'selected' | 'skipped'
   phase: DesignTaskPhase

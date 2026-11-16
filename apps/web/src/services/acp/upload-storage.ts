@@ -1,14 +1,15 @@
 /**
  * [INPUT]: 依赖完整设备键、本机附件引用和严格记录数据库。
- * [OUTPUT]: 保存上传标识与已确认结果，重载后仍可查询同一槽位。
+ * [OUTPUT]: 保存用途、上传标识与已确认结果，重载后仍可查询同一槽位。
  * [POS]: 控制端上传恢复记录；不保存 ticket、本机路径或文件正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { deviceKey, ErrorCode, parseDeviceIdentity, parseUploadRequest, parseUploadSnapshot, uploadSourceId, type DeviceIdentity, type UploadSnapshot } from '@monkeyai/protocol'
+import { deviceKey, ErrorCode, parseDeviceIdentity, parseUploadRequest, parseUploadSnapshot, uploadSourceId, type UploadPurpose, type DeviceIdentity, type UploadSnapshot } from '@monkeyai/protocol'
 import { RecordDatabase } from './record-database'
 
 export interface ClientUpload {
   version: 1
+  purpose?: UploadPurpose
   key: string
   target: DeviceIdentity
   sessionId: string
@@ -35,7 +36,7 @@ function checked(value: unknown): ClientUpload {
   parseUploadRequest(row)
   if (row.completed) {
     const completed = parseUploadSnapshot(row.completed)
-    if (completed.state !== 'completed' || completed.uploadId !== row.uploadId || completed.sessionId !== row.sessionId || completed.size !== row.size || completed.sha256 !== row.sha256 || deviceKey(completed.target) !== deviceKey(target)) throw new Error(ErrorCode.uploadStorageUnavailable)
+    if (completed.state !== 'completed' || completed.purpose !== row.purpose || completed.uploadId !== row.uploadId || completed.sessionId !== row.sessionId || completed.size !== row.size || completed.sha256 !== row.sha256 || deviceKey(completed.target) !== deviceKey(target)) throw new Error(ErrorCode.uploadStorageUnavailable)
   }
   return { ...row, target }
 }

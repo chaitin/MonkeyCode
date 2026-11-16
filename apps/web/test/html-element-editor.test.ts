@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实设计界面模块与隔离的本机宿主夹具。
+ * [OUTPUT]: 验证本机设计编辑或导出的既有行为。
+ * [POS]: 设计界面回归；远程路径另有独立用例。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import { setColorField } from './helpers/color-field.ts'
 import assert from 'node:assert/strict'
@@ -40,7 +46,7 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/services/design': { designCall: async (name: string, params: unknown) => { requests.push({ name, params }); return {} }, DESIGN_MEDIA_TIMEOUT_MS: 600_000 },
-    '@/services/host': { host: { kind: 'electron', listFonts: async () => ['PingFang SC', '.Hidden UI Font', 'Bradley Hand', 'Songti SC', 'Wingdings', 'Webdings'] } },
+    '@/services/host': { windowTarget: () => undefined, host: { kind: 'electron', listFonts: async () => ['PingFang SC', '.Hidden UI Font', 'Bradley Hand', 'Songti SC', 'Wingdings', 'Webdings'] } },
     '@/shared/notify-error': { notifyError: () => {} },
   })
   const { HtmlElementEditor } = loader.load(loader.source('features/design-canvas/HtmlElementEditor.tsx'))
@@ -179,7 +185,7 @@ async function editorFixture() {
   let save: () => Promise<void> = async () => {}
   const loader = createSourceLoader({
     '@/services/design': { designCall: async (name: string, params: unknown) => { requests.push({ name, params }); await save(); return {} }, DESIGN_MEDIA_TIMEOUT_MS: 600_000 },
-    '@/services/host': { host: { kind: 'electron', listFonts: async () => [] } },
+    '@/services/host': { windowTarget: () => undefined, host: { kind: 'electron', listFonts: async () => [] } },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     '@/shared/ui/SelectField': { SelectField: ({ label, value, options, onChange }: any) => React.createElement('select', { 'aria-label': label, value, onChange: (event: any) => onChange(event.target.value) }, options.map((option: any) => React.createElement('option', { key: option.value, value: option.value }, option.label))) },
   })

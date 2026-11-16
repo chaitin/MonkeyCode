@@ -1,7 +1,8 @@
-// [INPUT]: 依赖任务选择、设计资源、CanvasStore 和共享 atomicWrite。
+// [INPUT]: 依赖任务选择、设计资源、命令预期修订、CanvasStore 和共享 atomicWrite。
 // [OUTPUT]: 创建绑定原工作区的任务上下文；图片专项优先，海报/贺卡各自路由自动提供专项技能，image 仅兜底发现方法，共用 image-production 且不默认 HTML，保留完整评审；风格只追加到生图请求尾部。
-// [POS]: 设计任务文件入口；已有上下文须先成功读取，更新使用原子替换。
+// [POS]: 设计任务文件入口；已有上下文须先成功读取，资源准备后比较状态修订，更新原子替换并递增修订。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+import { canvasCommandContext } from '../canvas/command-context.ts'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { atomicWrite } from '../atomic-file.ts'
@@ -24,6 +25,11 @@ export async function persistDesignStyleDecision(cwd: string, design: DesignTask
   const contextPath = join(dir, 'design-context.json')
   const context = JSON.parse(readFileSync(contextPath, 'utf8'))
   if (isRecord(context)) {
+    const revision = Number(context.revision ?? 0)
+    const expected = canvasCommandContext.getStore()?.expectedStateRevision
+    if (!Number.isSafeInteger(revision) || revision < 0 || revision >= Number.MAX_SAFE_INTEGER) throw RequestError.invalidParams({ reason: 'design_state_corrupt' })
+    if (expected !== undefined && expected !== revision) throw RequestError.invalidParams({ reason: 'design_state_revision_conflict', revision })
+    context.revision = revision + 1
     context.styleDecision = decision
     context.styleRef = styleRef
     context.styleResources = resource
@@ -42,6 +48,11 @@ export async function persistDesignSystemSelection(cwd: string, design: DesignTa
   const contextPath = join(dir, 'design-context.json')
   const context = JSON.parse(readFileSync(contextPath, 'utf8'))
   if (isRecord(context)) {
+    const revision = Number(context.revision ?? 0)
+    const expected = canvasCommandContext.getStore()?.expectedStateRevision
+    if (!Number.isSafeInteger(revision) || revision < 0 || revision >= Number.MAX_SAFE_INTEGER) throw RequestError.invalidParams({ reason: 'design_state_corrupt' })
+    if (expected !== undefined && expected !== revision) throw RequestError.invalidParams({ reason: 'design_state_revision_conflict', revision })
+    context.revision = revision + 1
     context.designSystemRef = designSystemRef
     context.designSystemResources = resource
     atomicWrite(contextPath, JSON.stringify(context, null, 2) + '\n')
@@ -110,16 +121,19 @@ const PROVIDER_UNAVAILABLE: DesignTaskState['provider'] = { status: 'unavailable
 /** 界面看到的设计状态：创建时的选择（runtime 存的负载）加上之后的风格选择（design-context.json） */
 export function designState(context: DesignContext): DesignTaskState {
   const { payload } = context
+  let revision = 0
   let styleDecision = payload.styleDecision, styleRef = payload.styleRef, designSystemRef = payload.designSystemRef
   if (payload.localDesignPath) {
     try {
       const saved = JSON.parse(readFileSync(join(context.cwd, payload.localDesignPath, 'design-context.json'), 'utf8')) as Record<string, unknown>
+      if (Number.isSafeInteger(saved.revision) && Number(saved.revision) >= 0) revision = Number(saved.revision)
       if (saved.styleDecision === 'selected' || saved.styleDecision === 'skipped') styleDecision = saved.styleDecision
       if (Object.hasOwn(saved, 'styleRef')) styleRef = isRecord(saved.styleRef) ? saved.styleRef as unknown as DesignResourceRef : null
       if (Object.hasOwn(saved, 'designSystemRef')) designSystemRef = isRecord(saved.designSystemRef) ? saved.designSystemRef as unknown as DesignResourceRef : null
     } catch { /* 文件缺失时只用负载 */ }
   }
   return {
+    revision,
     ...(payload.designType ? { designType: payload.designType, designTypeSource: 'user' as const } : {}),
     ...(payload.initialArtifactType ? { initialArtifactType: payload.initialArtifactType } : {}),
     templateRef: payload.templateRef ?? null,

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实会话 store、设计服务、宿主目标和可控 ACP 边界。
- * [OUTPUT]: 验证远程设计创建与切换在提交前拒绝，原历史可读，保留画布的普通任务发送不查询本机设计服务。
- * [POS]: 首期远程设计边界回归；普通任务的媒体执行配置仍归执行端。
+ * [OUTPUT]: 验证未协商的远程设计拒绝写入、历史可读和设计状态防回退。
+ * [POS]: 远程设计准入与状态回归；普通任务的媒体执行配置仍归执行端。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -43,7 +43,7 @@ test('opening a remote design session preserves its identity and history without
   const loader = createSourceLoader({
     '@/services/host': { host: {}, windowTarget: () => ({ transport: 'relay' }) },
     '@/services/acp': { methods, setHandlers() {}, disconnect() {}, connect: async () => ({ request: async (method: string) => { requests.push(method); return method === '_monkeyai/session/messages' ? page : {} } }) },
-    '@/services/design': { designCall: async (name: string) => { designCalls.push(name); throw new Error('unexpected design call') }, onDesignNotification: () => () => {} },
+    '@/services/design': { remoteDesignAvailable: () => false, designCall: async (name: string) => { designCalls.push(name); throw new Error('unexpected design call') }, onDesignNotification: () => () => {} },
   })
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts')) as typeof import('../src/features/sessions/store')
   t.after(() => useSessions.getState().reset())
@@ -62,7 +62,7 @@ test('remote ordinary sends preserve the canvas without calling local design ser
   const queued: any[] = []
   const loader = createSourceLoader({
     '@/services/host': { windowTarget: () => ({ transport: 'relay' }) },
-    '@/services/design': { designCall: async () => { designCalls++; return [] } },
+    '@/services/design': { remoteDesignAvailable: () => false, designCall: async () => { designCalls++; return [] } },
     '@/services/acp/operations': { clientOperations: { acknowledgeCreation: async () => {} } },
     '@/services/acp/uploads': { queueAttachments: (files: unknown[]) => files },
   })
@@ -85,4 +85,28 @@ test('remote ordinary sends preserve the canvas without calling local design ser
   await assert.rejects(send('s', '不能继续设计'), /remote_host_unsupported/)
   assert.equal(queued.length, 1, '只读设计不入队也不改变任务')
   assert.equal(view.sending, false)
+})
+
+test('late design state responses cannot replace newer selections from another client', async t => {
+  let finish!: (value: unknown) => void
+  const calls: any[] = []
+  const loader = createSourceLoader({
+    '@/services/host': { host: {}, windowTarget: () => ({ transport: 'relay' }) },
+    '@/services/acp': { methods, setHandlers() {}, disconnect() {} },
+    '@/services/design': { remoteDesignAvailable: () => true, designCall: async (_tool: string, args: unknown) => { calls.push(args); return new Promise(resolve => { finish = resolve }) }, onDesignNotification: () => () => {} },
+  })
+  const { useSessions } = loader.load(loader.source('features/sessions/store.ts')) as typeof import('../src/features/sessions/store')
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const design = { revision: 2, canvasId: 'canvas', localDesignPath: '.monkeyai/design/canvas', templateRef: null }
+  useSessions.setState({ views: { s: { ...emptyView('s', '/work'), design } } })
+  t.after(() => useSessions.getState().reset())
+  const pending = useSessions.getState().designStyleDecision('s', 'skipped')
+  assert.equal(calls[0].expectedStateRevision, 2)
+  const newest = { ...design, revision: 4, styleDecision: 'selected', styleRef: { id: 'new-style' } }
+  useSessions.getState().applyDesign('s', newest as any)
+  finish({ ...design, revision: 3, styleDecision: 'skipped' })
+  await pending
+  useSessions.getState().applyDesign('s', { ...design, revision: 1 } as any)
+  assert.equal(useSessions.getState().views.s.design?.revision, 4)
+  assert.equal(useSessions.getState().views.s.design?.styleRef?.id, 'new-style')
 })

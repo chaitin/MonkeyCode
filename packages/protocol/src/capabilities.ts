@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖字符串校验和能力会话约定。
- * [OUTPUT]: 定义、校验并导出能力清单及 Schema，包含远程只读服务声明。
+ * [OUTPUT]: 定义、校验并导出能力清单及 Schema，包含远程逐工具策略与内部写入服务约束。
  * [POS]: 能力提供方与 runtime 的共享契约；远程读取不授予能力进程身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +8,7 @@
 // 能力进程以 ACP 客户端身份连 runtime 注册清单；runtime 按清单把能力装进会话，并在会话状态变化时请求能力进程。
 
 import { codePointLength } from './text.ts'
+import { parseRemoteCapabilityPolicy, REMOTE_CAPABILITY_POLICY_SCHEMA, type RemoteCapabilityPolicy } from './capability-policy.ts'
 
 /** 按会话装进引擎的服务带上这个头，能力进程据此知道请求属于哪个会话 */
 export const CAPABILITY_SESSION_HEADER = 'X-MonkeyAI-Session-ID'
@@ -22,6 +23,7 @@ export interface CapabilityMcpServer {
   agent?: boolean
   /** 服务的全部工具均只读，允许经远程入口访问；不能与 agent 同时为 true。 */
   remote_read?: boolean
+  remote?: RemoteCapabilityPolicy
   tools: string[]
 }
 
@@ -69,7 +71,7 @@ export interface CapabilityManifest {
  * preparing：引擎采用新配置之前，只收窄不放宽；active：引擎采用之后；stopped / resumed：本轮被取消、下一轮开始；
  * closed：会话关闭；released：会话删除。
  */
-export type CapabilityPhase = 'creating' | 'preparing' | 'active' | 'stopped' | 'resumed' | 'closed' | 'released'
+export type CapabilityPhase = 'input' | 'creating' | 'preparing' | 'active' | 'stopped' | 'resumed' | 'closed' | 'released'
 
 /** creating 的应答：并进会话负载（浅合并），之后的规则插值、生命周期请求与 session/list 都用合并后的 */
 export interface CapabilityCreateResponse {
@@ -83,6 +85,7 @@ export interface CapabilityServerAccess {
 
 export interface CapabilitySessionRequest {
   capability: string
+  selection?: { nodeIds: string[]; focusedNodeId?: string }
   sessionId: string
   cwd: string
   phase: CapabilityPhase
@@ -224,7 +227,13 @@ export function parseCapabilityManifest(value: unknown): CapabilityManifest {
     }
     if (item.agent !== undefined && typeof item.agent !== 'boolean') throw new ManifestError('invalid_capability_server')
     if (item.remote_read !== undefined && (typeof item.remote_read !== 'boolean' || item.remote_read && item.agent === true)) throw new ManifestError('invalid_capability_server')
-    servers.set(item.name, { name: item.name, url: url.href, ...(headers ? { headers } : {}), agent: item.agent === true, ...(item.remote_read ? { remote_read: true } : {}), tools: strings(item.tools, TOOL, 'invalid_capability_server') })
+    const remote = item.remote === undefined ? undefined : parseRemoteCapabilityPolicy(item.remote, strings(item.tools, TOOL, 'invalid_capability_server'))
+    if (remote && (item.agent === true || item.remote_read === true)) throw new ManifestError('invalid_capability_policy')
+    servers.set(item.name, { name: item.name, url: url.href, ...(headers ? { headers } : {}), agent: item.agent === true, ...(remote ? { remote } : {}), ...(item.remote_read ? { remote_read: true } : {}), tools: strings(item.tools, TOOL, 'invalid_capability_server') })
+  }
+  for (const server of servers.values()) {
+    const command = server.remote?.operationServer ? servers.get(server.remote.operationServer) : undefined
+    if (server.remote?.operationServer && (!command || command.agent || command.remote || command.remote_read || command === server || Object.entries(server.remote.tools).some(([name, policy]) => policy.mode === 'operation' && !command.tools.includes(name)))) throw new ManifestError('invalid_capability_policy')
   }
   const experts = value.provides.experts === undefined ? undefined : Array.isArray(value.provides.experts) && value.provides.experts.length <= 8
     ? value.provides.experts.map(expert => {
@@ -266,7 +275,7 @@ export function parseCapabilityManifest(value: unknown): CapabilityManifest {
 }
 
 export function isManifestError(error: unknown): error is { reason: string } {
-  return error instanceof ManifestError
+  return error instanceof ManifestError || typeof error === 'object' && error !== null && 'reason' in error && error.reason === 'invalid_capability_policy'
 }
 
 const names = { type: 'string', pattern: NAME.source } as const
@@ -320,6 +329,7 @@ export const CAPABILITY_MANIFEST_SCHEMA = {
         headers: { type: 'object', maxProperties: 16, propertyNames: { pattern: HEADER.source }, additionalProperties: { type: 'string', maxLength: 4096, pattern: '^[^\\r\\n]*$' } },
         agent: { type: 'boolean' },
         remote_read: { type: 'boolean' },
+        remote: REMOTE_CAPABILITY_POLICY_SCHEMA,
         tools: tools(512),
       },
       not: { required: ['agent', 'remote_read'], properties: { agent: { const: true }, remote_read: { const: true } } },

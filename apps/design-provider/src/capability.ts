@@ -40,6 +40,9 @@ import type { DesignResourceClient } from './catalog/resource-client.ts'
 import { readDesignDebugConfig, type DesignDebugConfig } from './config.ts'
 import { uiTools, UI_TOOLS } from './ui.ts'
 import { errorDetail } from './errors.ts'
+import { designCommands } from './ui-commands.ts'
+import { DESIGN_REMOTE_POLICY, DESIGN_WRITE_MCP_NAME } from '@monkeyai/protocol'
+import type { ToolHandler } from '@monkeyai/capability-kit'
 
 // 设计能力（docs/RUNTIME-ARCHITECTURE.md 第 6 节）：画布、媒体与设计目录。一个回环端口上挂三个 MCP 服务：
 //   monkeyai-canvas、monkeyai-media 给引擎（无会话，按 X-MonkeyAI-Session-ID 区分会话），
@@ -93,6 +96,7 @@ export class DesignCapability implements CapabilityProvider {
   private readonly media: MediaService
   private readonly canvasTools: CanvasTools
   private readonly ui: UiMcpEndpoint
+  private readonly commands: ToolHandler
   private readonly renderSignals = new AsyncLocalStorage<AbortSignal>()
   private render: { key: string; client: Promise<Client> } | null = null
 
@@ -148,13 +152,30 @@ export class DesignCapability implements CapabilityProvider {
       juryChanged: (sessionId, result) => notify(DESIGN_JURY_CHANGED, { sessionId, nodeId: result.nodeId, round: result.round, composite: result.composite, mustFixCount: result.mustFixCount, passed: result.passed, reviewPath: result.reviewPath }),
       catalog: this.catalog,
     })
+    const call = uiTools({
+      fonts: () => this.callDesktop('list_fonts', {}),
+      exportPptx: async (sessionId, reuseExisting) => {
+        const prepared = await this.canvas.preparePptxExport(sessionId)
+        return this.callDesktop('export_pptx', { session_id: sessionId, manifestPath: prepared.manifestPath, outputPath: prepared.outputPath, reuseExisting }, 30 * 60_000)
+      },
+      renderSlide: async (sessionId, nodeId) => {
+        const node = (await this.canvas.get(sessionId, true)).document.nodes.find(node => node.id === nodeId)
+        if (!node || node.type !== 'html' || node.draft || !node.slideIndex) throw new Error('pptx_slide_not_committed')
+        const result = await capturePreview({ canvas: this.canvas, sessions: this.sessions, render: input => this.renderHtml(input), sessionId, nodeId })
+        if (!result.previewPath) throw new Error(result.failureReason ?? 'pptx_slide_render_failed')
+        const context = await this.sessions.context(sessionId)
+        notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: result.document.id, document: result.document, operation: result.operation })
+        return { path: context.payload.localDesignPath + '/' + result.previewPath, document: result.document }
+      },
+      canvas: this.canvas, production, generations, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers(), resolveStyleChoice: sessionId => this.canvasTools.resolveStyleChoice(sessionId), catalog: this.catalog, resources: this.resources, bundled: this.bundled, source: () => this.preferredSource() })
+    this.commands = designCommands(call, this.canvas, notify)
     this.ui = new UiMcpEndpoint({
       name: DESIGN_UI_MCP_NAME,
       version: options.version,
       tools: UI_TOOLS,
       // 应答走 SSE：分层的进度通知随同一个请求送达
       json: false,
-      call: uiTools({ canvas: this.canvas, production, generations, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers(), resolveStyleChoice: sessionId => this.canvasTools.resolveStyleChoice(sessionId), catalog: this.catalog, resources: this.resources, bundled: this.bundled, source: () => this.preferredSource() }),
+      call,
     })
     this.unsubscribeImageFeatures = imageProcessing.subscribe(status => notify(DESIGN_FEATURES_CHANGED, { features: { imageProcessing: status } }))
   }
@@ -202,6 +223,7 @@ export class DesignCapability implements CapabilityProvider {
           }),
         }),
         '/mcp/design': this.ui.route,
+        '/mcp/design-write': statelessMcp({ name: DESIGN_WRITE_MCP_NAME, version: this.options.version, tools: UI_TOOLS.filter(tool => DESIGN_REMOTE_POLICY.tools[tool.name]?.mode === 'operation'), call: this.commands }),
       },
     })
   }
@@ -229,7 +251,8 @@ export class DesignCapability implements CapabilityProvider {
         mcp: [
           { name: DESIGN_CANVAS_MCP_NAME, url: this.server.url('/mcp/canvas'), headers, agent: true, tools: [...DESIGN_CANVAS_TOOLS] },
           { name: DESIGN_MEDIA_MCP_NAME, url: this.server.url('/mcp/media'), headers, agent: true, tools: [...MEDIA_MCP_TOOLS] },
-          { name: DESIGN_UI_MCP_NAME, url: this.server.url('/mcp/design'), headers, agent: false, tools: [...DESIGN_UI_TOOLS] },
+          { name: DESIGN_WRITE_MCP_NAME, url: this.server.url('/mcp/design-write'), headers, agent: false, tools: Object.keys(DESIGN_REMOTE_POLICY.tools).filter(name => DESIGN_REMOTE_POLICY.tools[name]!.mode === 'operation') },
+          { name: DESIGN_UI_MCP_NAME, remote: DESIGN_REMOTE_POLICY, url: this.server.url('/mcp/design'), headers, agent: false, tools: [...DESIGN_UI_TOOLS] },
         ],
         experts: [{ id: BUILTIN_DESIGN_EXPERT_ID, path: this.options.expertDir }],
       },
@@ -269,6 +292,7 @@ export class DesignCapability implements CapabilityProvider {
 
   async session(request: CapabilitySessionRequest): Promise<CapabilityCreateResponse> {
     if (request.phase === 'creating') return this.create(request)
+    if (request.phase === 'input') { await this.canvas.setInputSelection(request.sessionId, request.selection ?? { nodeIds: [] }); return {} }
     this.sessions.remember(request)
     if (request.phase !== 'released') ensureImplementationContext(request.cwd, (request.payload ?? {}) as DesignPayload)
     if (request.phase === 'released') {
@@ -401,6 +425,13 @@ export class DesignCapability implements CapabilityProvider {
     const message = errorDetail(error)
     if (!/^[a-z][a-z0-9_]*$/.test(message)) this.options.log(`canvas preview failed: ${message.replace(/[\r\n]+/g, ' ')}`)
     return error instanceof Error ? error : new Error(message)
+  }
+
+  /** 内部桌面工具只经本机 runtime；命令失败不自动重发。 */
+  private async callDesktop(name: string, args: Record<string, unknown>, timeout = 60_000): Promise<unknown> {
+    const result = await (await this.renderClient()).callTool({ name, arguments: args }, undefined, { timeout })
+    if (result.isError) throw new Error((result.content as { type: string; text?: string }[] | undefined)?.find(part => part.type === 'text')?.text ?? 'capability_operation_failed')
+    return (result.structuredContent as { result?: unknown } | undefined)?.result
   }
 
   private renderClient(): Promise<Client> {

@@ -59,6 +59,7 @@ function fixture(remote = false, attach = true) {
   const module = loadModule(join(desktop, 'workspace-host.ts'), {
     electron: { app: { on() {}, getVersion: () => '0.0.0-test' }, ipcMain: { on() {}, removeAllListeners() {} }, BrowserWindow: { fromWebContents: () => null } },
     '@monkeyai/host-bridge': bridge,
+    './fonts': { listSystemFonts: async () => [] },
     './accounts': { addAccountChangeListener() {}, currentAccount: () => remote ? { id: 'acct' } : null, isLoggedIn: () => remote, profileDir: () => '', setBeforeAccountRemoval(fn) { removal = fn } },
     './browser-host': { BrowserHost },
     './browser/workspace-state': loadModule(join(desktop, 'browser/workspace-state.ts'), { '@monkeyai/host-bridge': bridge }),

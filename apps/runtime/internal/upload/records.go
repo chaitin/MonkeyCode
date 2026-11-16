@@ -22,12 +22,15 @@ import (
 )
 
 const (
-	MaxFileBytes     int64 = 64 << 20
-	MaxChunkBytes    int64 = 1 << 20
-	MaxReservedBytes int64 = 512 << 20
-	MaxSlots               = 128
-	SlotTTL                = 24 * time.Hour
-	maxRecordBytes         = 16 << 10
+	MaxFileBytes           int64 = 64 << 20
+	MaxChunkBytes          int64 = 1 << 20
+	MaxDesignImportBytes   int64 = 30 << 20
+	MaxDesignExportBytes   int64 = 16 << 30
+	MaxDesignReservedBytes int64 = 2 * MaxDesignExportBytes
+	MaxReservedBytes       int64 = 512 << 20
+	MaxSlots                     = 128
+	SlotTTL                      = 24 * time.Hour
+	maxRecordBytes               = 16 << 10
 )
 
 var (
@@ -48,6 +51,7 @@ var (
 )
 
 type Request struct {
+	Purpose   string `json:"purpose,omitempty"`
 	UploadID  string `json:"uploadId"`
 	SessionID string `json:"sessionId"`
 	Name      string `json:"name"`
@@ -75,8 +79,22 @@ func validID(id string) bool {
 	return err == nil && value.String() == id
 }
 
+// FileLimit 的负值使未知用途在创建和重启恢复时均被拒绝。
+func FileLimit(purpose string) int64 {
+	switch purpose {
+	case "":
+		return MaxFileBytes
+	case "design-import":
+		return MaxDesignImportBytes
+	case "design-export":
+		return MaxDesignExportBytes
+	default:
+		return -1
+	}
+}
+
 func validRequest(r Request) bool {
-	if !validID(r.UploadID) || !sessionPattern.MatchString(r.SessionID) || r.Size < 0 || r.Size > MaxFileBytes || !digestPattern.MatchString(r.SHA256) {
+	if !validID(r.UploadID) || !sessionPattern.MatchString(r.SessionID) || r.Size < 0 || r.Size > FileLimit(r.Purpose) || !digestPattern.MatchString(r.SHA256) {
 		return false
 	}
 	if r.Name == "" || len(r.Name) > 1024 || !utf8.ValidString(r.Name) || utf8.RuneCountInString(r.Name) > 255 || strings.ContainsAny(r.Name, `/\`) {

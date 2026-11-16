@@ -60,6 +60,7 @@ function fixture(t: TestContext) {
   const configReads = loader.load(loader.source('services/acp/config-reads.ts')) as typeof import('../src/services/acp/config-reads')
   const interactionReads = loader.load(loader.source('services/acp/interaction-reads.ts')) as typeof import('../src/services/acp/interaction-reads')
   const resourceWrites = loader.load(loader.source('services/acp/resource-writes.ts')) as typeof import('../src/services/acp/resource-writes')
+  const capabilityWrites = loader.load(loader.source('services/acp/capability-writes.ts'))
   const resourceSupport = loader.load(loader.source('services/acp/resource-support.ts')) as typeof import('../src/services/acp/resource-support')
   const terminals = loader.load(loader.source('services/terminal/index.ts')) as typeof import('../src/services/terminal/index')
   new Function('require', 'exports', 'module', code)(
@@ -75,6 +76,7 @@ function fixture(t: TestContext) {
       if (id === './session-reads') return sessionReads
       if (id === './config-reads') return configReads
       if (id === './interaction-reads') return interactionReads
+      if (id === './capability-writes') return capabilityWrites
       if (id === './resource-writes') return resourceWrites
       if (id === './resource-support') return resourceSupport
       if (id === '../terminal/index.ts') return terminals

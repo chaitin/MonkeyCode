@@ -12,7 +12,7 @@
 - `server.go`：截图能力转发记录请求接收、连接、请求写入、响应开始及返回；只接受固定格式诊断客户端标识；回环 HTTP 与 Host/Origin/token 检查；按路径升级 ACP 或终端，退出取消所有连接。
 - `features.go`：绑定 endpoint 功能快照与终端子协议，功能协商独立于访问权限。
 - `remote.go`：隧道专用入口；分别核对会话读取、资源管理及交互控制权限，验签与实时租约通过后移除内部凭据头再交给业务。
-- `remote_capabilities.go`：只读 MCP 白名单、连接绑定的会话别名和 SSE 转发；提供方变化取消旧流，控制端凭据不进入提供方。
+- `remote_capabilities.go`：逐工具 MCP 权限与持久命令分流；20 MiB 命令由 App 受理，普通 JSON 保持 1 MiB、可信观察者、完整授权代次绑定的会话别名和 SSE 转发；普通票据续期复用会话，权限收窄不能复用旧观察；POST 快照至多 64 MiB，提供方变化取消旧流。
 - `remote_files.go`：通过工作区或获准临时根句柄返回获准文件及弱 ETag；支持 Range 与流读取，共享 origin 的活动内容按下载交付。
 - `remote_files_test.go`：文件范围、大小和活动内容响应检查；替换为工作区外链接后拒绝读取。
 - `remote_test.go`：真实 HTTP/WebSocket 验证签名、实时核验、权限、内部头隔离以及撤销和到期断流。
@@ -22,5 +22,7 @@
 - `files_test.go`：文件授权、路径越界、内容类型与代理行为回归。
 - `media_upload_test.go`：真实本机入口验证二进制字节不变、上传鉴权及预检；只有 /cap/monkeyai-design/mcp 的二进制 POST 放行会话/上传头，JSON、Agent 和其他能力仍隔离。
 - `close_test.go`：关闭活动连接与 HTTP 服务的退出期限回归。
+
+- `remote_design_test.go`：真实远程 HTTP 验证读写分流、四项权限、普通票据续期、权限收窄后的会话隔离、可信观察者、超限块及内部头隔离。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

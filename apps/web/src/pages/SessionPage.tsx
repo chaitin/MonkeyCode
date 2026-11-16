@@ -9,6 +9,7 @@
  * 资源总数与菜单共用 useCapabilitySelection，关闭菜单后仍跟随会话偏好和专家版本更新。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useDesignAvailable } from '@/services/design/availability'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -85,10 +86,11 @@ export function SessionPage() {
   const activeGenerationScope = useRef(generationScope)
   useLayoutEffect(() => { activeGenerationScope.current = generationScope }, [generationScope])
   const storedView = useSessions((s) => s.views[id])
-  const remote = windowTarget()?.transport === 'relay'
-  const view = useMemo(() => storedView && remote && !isDesignExecutor(storedView)
+  const designAvailable = useDesignAvailable()
+  const designUnavailable = windowTarget()?.transport === 'relay' && !designAvailable
+  const view = useMemo(() => storedView && designUnavailable && !isDesignExecutor(storedView)
     ? { ...storedView, design: undefined, designPending: false }
-    : storedView, [storedView, remote])
+    : storedView, [storedView, designUnavailable])
   const project = useProjects((s) => s.projects.find((project) => project.id === view?.projectId))
   const known = useSessions((s) => s.sessions.some((x) => x.id === id))
   const connected = useSessions((s) => s.ready)
@@ -207,14 +209,14 @@ export function SessionPage() {
   const lastUserMessageIndex = view?.messages.reduce((last, message, index) => message.role === 'user' ? index : last, -1) ?? -1
   const canvasTurn = view?.messages[lastUserMessageIndex]?.id ?? view?.executionId
   const writesCanvas = useMemo(() => {
-    if (!view?.design || !isDesignExecutor(view) || remote) return false
+    if (!view?.design || !isDesignExecutor(view) || designUnavailable) return false
     const ids = new Set(view.messages.slice(lastUserMessageIndex + 1).flatMap(message =>
       message.parts.flatMap(part => part.type === 'tool_call' ? [part.toolCallId] : [])))
     const calls = Object.fromEntries(Object.entries(view.toolCalls).filter(([id, call]) => ids.has(id) || Boolean(call.parentToolCallId && ids.has(call.parentToolCallId))))
     return agentWritesCanvas(canvasDocument?.nodes ?? [], calls, view.cwd, view.design.localDesignPath)
-  }, [view, remote, lastUserMessageIndex, canvasDocument])
+  }, [view, designUnavailable, lastUserMessageIndex, canvasDocument])
   useEffect(() => {
-    if (!view?.design || !isDesignExecutor(view) || remote || view.newerCursor !== null || !canvasTurn) return
+    if (!view?.design || !isDesignExecutor(view) || designUnavailable || view.newerCursor !== null || !canvasTurn) return
     let tracked = canvasRevealTurns.current.get(generationScope)
     if (!tracked || tracked.turn !== canvasTurn) {
       if (view.status !== 'running') return
@@ -225,7 +227,7 @@ export function SessionPage() {
     // 即使画布已打开也消耗本轮机会，之后用户关闭或切换表面时不抢回来。
     tracked.revealed = true
     if (!workspace.panels.includes('canvas')) workspace.showTool('canvas')
-  }, [view, remote, canvasTurn, generationScope, writesCanvas, workspace.panels, workspace.showTool])
+  }, [view, designUnavailable, canvasTurn, generationScope, writesCanvas, workspace.panels, workspace.showTool])
 
   if (!view) {
     return (
@@ -254,7 +256,7 @@ export function SessionPage() {
     }
   }
   const expertDisabled = !ready || running || view.configuring || Boolean(view.compacting || view.sending || view.submission || view.pendingExpertSwitch) || Boolean(view.ask || view.question)
-  if (remote && isDesignExecutor(view)) {
+  if (designUnavailable && isDesignExecutor(view)) {
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
     return <div className="chat-page flex h-full flex-col">

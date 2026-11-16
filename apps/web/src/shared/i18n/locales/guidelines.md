@@ -112,4 +112,7 @@ composer.recallHint、composer.historyHint 与 composer.historyNewestHint 同步
 知识库文案覆盖用途提示、会话多选、选择数量和清空；用途提示说明基于资料问答与写作、会话多选和已学习文档的检索范围，不要求用户启用连接器。
 两份 settings 词表同步提供共享权限写入失败文案；原始报错复用全局错误详情入口。
 
+design.remoteHistoryOnly 在中英文中说明当前版本或权限不满足远程设计要求，仍可查看历史、审批和文件。
+operationRecovery.design 在中英文中标识设计操作，避免恢复入口误显示为发送消息。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

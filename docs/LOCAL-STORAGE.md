@@ -138,7 +138,11 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 操作记录由持有 profile 进程锁的 runtime 单写。当前普通创建先保存受理记录，再经 PrepareSession 分配会话 ID 并持久保存映射，随后创建引擎会话。写入使用 WriteDurable；受理或映射保存失败时不继续创建。记录不保存请求正文。控制连接取消只结束等待，任务使用 runtime 的独立 context；runtime 退出会取消任务。重启后未完成记录返回 outcome_unknown，同 ID 不自动执行。记录独立于会话目录保留，目前不自动清理。
 
-远程规则、技能和专家保存复用该操作记录。控制端在 IndexedDB 保存正文参数，单个设备保留的资源操作记录合计最多 64 MiB；其它操作单条最多 2 MiB，所有操作最多 64 条。连接器凭据不进入文本资源操作记录。runtime 仅保存参数摘要及 `{kind,resourceId,etag}` 小回执；确认丢失不自动重放，ETag 冲突保留失败。界面确认回执后移除控制端记录，后续配置读取失败不能恢复发送资格。
+远程规则、技能和专家保存复用该操作记录。控制端在 IndexedDB 保存正文参数，单个设备保留的资源操作记录合计最多 64 MiB；其它普通操作单条最多 2 MiB（设计命令使用下述独立预算），所有操作最多 64 条。连接器凭据不进入文本资源操作记录。runtime 仅保存参数摘要及 `{kind,resourceId,etag}` 小回执；确认丢失不自动重放，ETag 冲突保留失败。界面确认回执后移除控制端记录，后续配置读取失败不能恢复发送资格。
+
+远程设计命令复用操作记录，方法为 `_monkeyai/capabilities/invoke`。控制端单命令正文最多 20 MiB，每设备待确认设计正文合计最多 64 MiB；runtime 只保存摘要、会话映射、原权限集合及最多 64 KiB 的回执。提供方不可用时，结果查询仍复核原权限。未知结果不自动重放。新版本机在设备身份就绪时也可使用该命令路径，旧本机继续使用 MCP。
+
+画布 canvas.json 新增单调 revision，旧文档读取为 0；画布和恢复事务共用原子提交。设计上下文的风格/系统使用独立 revision。生成任务可记录 originOperationId，已有供应商任务 ID 仍是恢复依据。上传槽位绑定观察者并保存在内存，provider 重启后不能续传；失活导出暂存文件按十五分钟清理。
 
 队列 add、sendNow 保存操作到 sessionId、clientMessageId 的映射；出队后仍保留去重依据。入队正文和附件引用仍由 queue.json 保存，操作结果只保留 action 与两个标识构成的简短回执。RPC 应答另读最新队列快照。add 的完成确认入队，模型执行进度仍从会话与当前队列读取；sendNow 的确认丢失保留 outcome_unknown。
 
@@ -160,6 +164,7 @@ OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，�
 Linux 系统安装使用 sudo 发起者或 --run-as 指定的已有用户，状态根为该用户私有的 `/var/lib/monkeyai-runtime`。HOME 仍为真实用户主目录，用户工具缓存沿用其配置。程序和释放的 OMA 位于 `/opt/monkeyai-runtime/versions/<version>-<摘要前12位>`，由管理员写入。`/etc/monkeyai-runtime/install.json` 记录固定的 serviceMode（systemd/manual）、运行用户名称、UID/GID、主目录、shell、绑定目标、活动版本、待切换版本及 restartAfterUpgrade 重启意图；安装器不创建或删除 Linux 用户。environment.json 提供显式运行环境，service.env 供 systemd 使用，两者不写入 OAuth。manual 的 run 在子进程整个生命周期持有 install.lock，关闭启动检查与维护之间的空窗。卸载默认保留身份、数据及恢复记录；purge 删除固定状态根和安装配置，保留 install.lock 与状态根旁的空文件 `monkeyai-runtime.maintenance.lock`。运行命令与删除过程共用后者，避免状态目录删除后出现另一把锁。用户主目录、用户缓存与外部工作区保留。
 
 服务端声明 device_binding 后，runtime 在原目录创建 device.enc.json，保存 Ed25519 种子及 server/user/machine 和 issuer 归属。首次创建要求原凭据明确属于当前账号与服务器。密钥写入和登记确认使用持久原子替换；损坏、解密失败或身份不匹配时不覆盖原文件。只认证握手不启用远程访问。远程开关与待同步撤销一同保存，迟到 ready 不能越过本机状态代次；boot_id、活动连接和 restore_revoked 不落盘。设备文件保留到显式删除本机数据，不随凭据换发而更换。
+
 数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
@@ -472,3 +477,5 @@ runtime 是 Go 二进制（`apps/runtime`），由 main 以 `monkeyai-runtime se
 清理失败保留决定，重启后继续；后续开启不能重新上传已决定丢弃的轮次。
 普通会话存在待确认轮次时，删除返回 `reporting_policy_pending`，避免丢失生成报告所需的日志。
 删除整个账号数据会删除该目录。
+
+设计上传复用既有槽位与 controller/upload-sources 目录。purpose 缺省仍按聊天预算；design-import 为 30 MiB，design-export 为 16 GiB。B 设计槽位按两倍大小预留共 32 GiB，A 设计来源总计 32 GiB；聊天 512 MiB 额度独立保留。未完成 Blob 暂存最多八个，空闲十五分钟清理；完成的来源沿原恢复周期保存。

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证设备身份、持久操作服务和会话创建入口。
-// [OUTPUT]: 提供操作信封校验、创建受理与 operations/get 查询；远程设计创建在登记持久操作前拒绝，普通媒体能力保留。
+// [OUTPUT]: 提供操作信封校验、创建受理与 operations/get 查询；远程设计创建在登记前检查策略和权限，普通媒体能力保留。
 // [POS]: ACP 请求到持久任务的边界；目标由 runtime 确认，任务不继承连接租约。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/device"
@@ -45,6 +46,9 @@ func (a *App) operationCapabilities(ctx context.Context) map[string]any {
 	if a.resourceWritesAvailable() {
 		methods = append(methods, "_monkeyai/resources/save", "_monkeyai/resources/skills/create")
 	}
+	if a.capabilityWriteSupport(ctx) != nil {
+		methods = append(methods, capabilityInvokeMethod)
+	}
 	return map[string]any{"version": 1, "methods": methods, "queueActions": []string{"add", "sendNow"}}
 }
 
@@ -64,6 +68,18 @@ func (a *App) registerOperations() {
 		record, err := a.operations.Get(target, id)
 		if err != nil {
 			return nil, err
+		}
+		if record.Method == capabilityInvokeMethod || record.Permissions != "" {
+			if auth := access.FromContext(ctx); auth != nil {
+				if len(record.Permissions) == 0 {
+					return nil, denied()
+				}
+				for _, permission := range strings.Split(record.Permissions, ",") {
+					if !auth.Allows(permission) {
+						return nil, denied()
+					}
+				}
+			}
 		}
 		if isResourceWrite(record.Method) {
 			if auth := access.FromContext(ctx); auth != nil && !auth.Allows(access.ResourcesManage) {
@@ -122,7 +138,7 @@ func (a *App) newSessionOperation(ctx context.Context, conn *jsonrpc.Conn, p par
 		meta, _ := p["_meta"].(map[string]any)
 		capabilities, _ := meta["capabilities"].(map[string]any)
 		design, _ := capabilities["design"].(map[string]any)
-		if meta["profile"] == "monkeyai-design" || (design != nil && design["profile"] != "media") {
+		if (meta["profile"] == "monkeyai-design" || (design != nil && design["profile"] != "media")) && !a.remoteDesignAllowed(ctx) {
 			return nil, jsonrpc.InvalidParams("remote_host_unsupported")
 		}
 	}

@@ -37,4 +37,6 @@
 - `turns.test.ts`：一轮对话里客户端要参与的部分：工具审批（放行、拒绝）、引擎提问、取消、出错收尾，以及待发送队列。
 - `workspace.test.ts`：工作区文件（docs/LOCAL-STORAGE.md）：列目录、读文件、模糊搜索、git 改动与 diff。
 
+- `remote-capability-policy.test.ts`：验证每个设计工具显式分类、Agent 与命令端点隔离及权限约束；生成 schema 由既有 contract-files 校验。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

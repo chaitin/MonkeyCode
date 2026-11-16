@@ -18,6 +18,8 @@ import { clientSessionReads } from './session-reads'
 import { clientConfigReads } from './config-reads'
 import { clientInteractionReads } from './interaction-reads'
 import { clientResourceWrites } from './resource-writes'
+import { clientCapabilityWrites } from './capability-writes'
+import { CAPABILITY_INVOKE_METHOD } from '@monkeyai/protocol'
 import { clientResourceSupport } from './resource-support'
 import { clientTerminals } from '../terminal/index.ts'
 import { assertRemoteAcpRequestSize, isResourceWriteMethod } from '@monkeyai/protocol'
@@ -354,7 +356,7 @@ export function connect(): Promise<acp.ClientContext> {
       goalModeSupported = (initialized.agentCapabilities?._meta?.goalMode as { version?: number } | undefined)?.version === 1
       agentContext = connectedAgent
       attachOperations(connectedAgent, opened.endpoint?.target, initialized.agentCapabilities?._meta?.operations,
-        (method, params) => isResourceWriteMethod(method) ? clientResourceWrites.submit(connectedAgent, method, params) : connectedAgent.request(method, params))
+        (method, params) => method === CAPABILITY_INVOKE_METHOD ? clientCapabilityWrites.submit(connectedAgent, method, params) : isResourceWriteMethod(method) ? clientResourceWrites.submit(connectedAgent, method, params) : connectedAgent.request(method, params))
       clientUploads.attach(agentContext, opened.endpoint?.target, initialized.agentCapabilities?._meta?.uploads)
       clientFiles.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.fileLinks)
       clientFileReferences.attach(agentContext, opened.endpoint)
@@ -362,6 +364,7 @@ export function connect(): Promise<acp.ClientContext> {
       clientSessionReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.sessionReads)
       clientConfigReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.configReads)
       clientInteractionReads.attach(opened.endpoint, initialized.agentCapabilities?._meta?.interactionReads)
+      clientCapabilityWrites.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.capabilityWrites, initialized.agentCapabilities?._meta?.operations)
       clientResourceWrites.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.resourceWrites)
       clientResourceSupport.attach(agentContext, initialized.agentCapabilities?._meta?.resourceSupport)
       clientTerminals.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.terminal)
@@ -395,6 +398,7 @@ export function disconnect(): void {
   clientConfigReads.detach()
   clientInteractionReads.detach()
   clientResourceWrites.detach()
+  clientCapabilityWrites.detach()
   clientResourceSupport.detach()
   pendingAbort?.abort(new Error('ACP connection cancelled'))
   pendingAbort = null

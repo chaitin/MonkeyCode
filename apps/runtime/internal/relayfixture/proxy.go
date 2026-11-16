@@ -34,7 +34,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 	control := targetPath == "/acp"
 	terminal := targetPath == "/terminal"
 	required := "files:read"
-	if control || strings.HasPrefix(targetPath, "/cap/") || targetPath == "/read/session" {
+	if control || targetPath == "/read/session" {
 		required = "session:read"
 	} else if targetPath == "/read/config" || targetPath == "/write/resource" {
 		required = access.ResourcesManage
@@ -42,7 +42,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 		required = access.SessionControl
 	} else if strings.HasPrefix(targetPath, "/uploads/") {
 		required = "files:write"
-	} else if !strings.HasPrefix(targetPath, "/files/") {
+	} else if !strings.HasPrefix(targetPath, "/files/") && !strings.HasPrefix(targetPath, "/cap/") {
 		reject(w, 404, "not_found")
 		return
 	}
@@ -122,8 +122,8 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, targetPath stri
 	stop := context.AfterFunc(connectionContext, cancel)
 	defer stop()
 	defer cancel()
-	headerTimeout := 10 * time.Second
-	// 只读正文可能先准备缓存；不能用普通代理的十秒头部等待截短其查询预算。
+	headerTimeout := 30 * time.Second
+	// 只读正文可能先准备缓存；不能用普通代理的三十秒头部等待截短其查询预算。
 	if targetPath == "/read/config" || targetPath == "/read/session" || targetPath == "/read/interaction" {
 		headerTimeout = 150 * time.Second
 	}
