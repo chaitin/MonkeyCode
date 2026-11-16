@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎二进制、runtime 启动器和本地 HTTP 替身。
- * [OUTPUT]: 提供实引擎场景、跨网络分块保持 UTF-8 原文的模型接收探针、默认代码模式的模型剧本与工具目录探针、失败分类与两段式文本后的原始结果解析，以及停机后的凭据落盘断言。
+ * [OUTPUT]: 提供实引擎场景、跨网络分块保持 UTF-8 原文的模型接收探针、默认代码模式的真实 ToolSearch 剧本与工具目录探针、失败分类与两段式文本后的原始结果解析，以及停机后的凭据落盘断言。
  * [POS]: 引擎契约测试的组合入口；设备标识由测试显式提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -216,7 +216,7 @@ export function codeCall(call: ToolCall): ToolCall {
 }
 
 export function codeSearch(query: string, limit = 8): ToolCall {
-  return { name: 'ExecuteCode', arguments: { code: `text(search(${JSON.stringify(query)}, ${limit}))` } }
+  return { name: 'ExecuteCode', arguments: { code: `text((await tools.ToolSearch({query:${JSON.stringify(query)},limit:${limit}})).output.results)` } }
 }
 
 /** 最新工具目录在模型消息中，不再作为顶层工具声明。 */
