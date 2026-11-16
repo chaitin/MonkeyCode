@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计按连接协商准入，设计状态按修订单调更新；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
+ * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计按连接协商准入，设计状态按修订单调更新；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交、贴底与一次性气泡入场请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
  * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * 搜索菜单仅递增本会话的唤起请求，不持久化或联动工具布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -97,6 +97,7 @@ interface SessionsState {
   /** 仅通知搜索缓存补读，不把新消息加载进当前阅读区间。 */
   watchSearch(id: string, changed: (eventSeq: number, summary?: SessionToolSummaryNotification) => void): () => void
   clearScrollTarget(id: string): void
+  clearMessageArrival(id: string, queueId: string): void
   /** 加载整个会话的用户轮次；失败保留上一次的列表 */
   loadOutline(id: string): Promise<void>
   /** 宿主启用设计时，设计选择使用完整 profile，普通任务使用媒体 profile。 */
@@ -706,6 +707,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       return page
     },
     clearScrollTarget: (id) => patchView(id, (v) => (v.scrollTarget ? { ...v, scrollTarget: undefined } : v)),
+    clearMessageArrival: (id, queueId) => patchView(id, view => view.messageArrival?.id === queueId ? { ...view, messageArrival: undefined } : view),
     loadOutline,
 
     designStyleDecision: async (id, decision, styleRef) => {

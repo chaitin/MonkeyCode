@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖注入的会话读写、历史加载与入队入口，以及附件、画布选区和持久操作服务。
- * [OUTPUT]: 提供 createSessionSender；发送前确保区间已到最新，远程设计执行只读，远程普通任务不查询本机画布；记录本地提交、上传进度和一次贴底请求。
+ * [OUTPUT]: 提供 createSessionSender；发送前确保区间已到最新，远程设计执行只读，远程普通任务不查询本机画布；记录本地提交、上传进度、一次贴底与气泡入场请求。本轮运行中只进待发送列表，不创建对话气泡。
  * [POS]: 会话发送编排；store 注入状态边界。贴底请求由转录消费，不随入队完成清除。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,9 +35,10 @@ export function createSessionSender(options: Options) {
     if (remote && !remoteDesignAvailable() && isDesignExecutor(latest)) throw new Error(ErrorCode.remoteHostUnsupported)
     if (latest.historyError) throw new Error(latest.historyError)
     const queueId = messageId ?? crypto.randomUUID()
-    // 上传和入队前先占位；贴底请求单独保留，不能依赖 React 可能合并掉的 sending 中间状态。
+    // 本轮运行中消息只入队；即使这是第一条排队消息，也不能先闪出对话气泡。
+    const queued = latest.status === 'running'
     const submission: LocalSubmission = { id: queueId, text, attachments: attachments.map(file => ({ name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}) })) }
-    options.patch(id, v => ({ ...v, sending: true, submission, scrollTarget: { messageId: null, token: (v.scrollTarget?.token ?? 0) + 1 } }))
+    options.patch(id, v => ({ ...v, sending: true, submission: queued ? v.submission : submission, scrollTarget: { messageId: null, token: (v.scrollTarget?.token ?? 0) + 1 }, ...(queued ? {} : { messageArrival: { id: queueId, first: v.olderCursor === null && !v.messages.some(message => message.role === 'user') } }) }))
     const onUpload = (upload: AttachmentUploadProgress) => { if (options.current(current)) options.patch(id, v => v.submission?.id === queueId ? { ...v, submission: { ...v.submission, upload } } : v) }
     try {
       // 画布图片沿用设计能力的文件引用，节点 ID 让消息里的画布节点对上附件。
