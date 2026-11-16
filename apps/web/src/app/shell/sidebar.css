@@ -7,6 +7,7 @@
  * 项目与归档文件夹共用固定 15px 的开合图标，不另加展开箭头；归档入口使用 17px 归档箱，在原 16px 图标列内居中，展开时只掀起盖子，箱体保持不动；项目三点按钮使用圆形高亮与阴影轮廓，项目分组标题的三点中心与下方行尾菜单对齐，创建项目菜单向右展开。
  * 整行导航入口统一使用 32px 高的圆角矩形高亮，涵盖新建会话与归档展开；账号行保留独立的外扩圆角高亮。固定侧栏导航与列表两侧实际留白统一为 14px，列表右侧内边距扣除 6px 滚动条占位；图标共用 16px 占位和 8px 图文间距，子会话统一缩进 24px，其图标左缘对齐父文件夹名称起点。
  * 侧栏菜单的圆角基准固定为浅色模式，不继承主题外壳圆角。归档组上方额外留出 8px，固定侧栏与窄屏抽屉一致。默认浅色悬停展开只保留 6% 字色的 1px 边线与贴边短阴影，不改变宽度及其他主题。
+ * 对话页收起态的品牌行与账号行向右平移面板间隙的一半，按完整可见窄栏居中；首页、悬停展开与固定展开不变。
  * [POS]: 工作台侧栏样式；固定侧栏不向间隙投影，悬停展开的浮层单独保留阴影。业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -177,6 +178,10 @@ html.dark:not([data-theme]) {
   /* 收起态按钮是 32px。侧栏 3rem（48px）时左右各留 8px，紧凑但不贴边。 */
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] {
     padding-inline: 8px;
+  }
+  /* 面板左侧的间隙也属于可见窄栏，只移动内容，不改变侧栏占位和面板位置。 */
+  .app-shell[data-session-route] .group[data-collapsible='icon'] :is(.sidebar-brand, [data-slot='sidebar-footer']) {
+    transform: translateX(calc(var(--workspace-side-gap) / 2));
   }
   .group[data-collapsible='icon'] .app-sidebar .sidebar-tools {
     align-items: center;
