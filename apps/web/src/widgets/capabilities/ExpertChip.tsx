@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖设置目录里的专家定义、摘要、同步状态与编译错误，以及会话资源状态、界面语言、资源头像、固定配色默认头像与共享 Tooltip。
- * [OUTPUT]: 导出 ExpertChip 与 ExpertDeletedNotice；名称放不下时只展示头像，空间恢复后显示全名；用头像标出当前执行专家；通用助理使用内置头像，设计专家使用 20px 小图，其余无头像专家使用按稳定 ID 配色、不铺底色的默认头像图形，支持同任务切换菜单，或新建草稿的清除入口；已选专家从已同步目录消失时仅提示删除，不自动改选。
- * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准，缺失的资源详情不清空身份。名称与入口结构变化时同步测量；尺寸与字体通知合并到一帧，回调身份变化不重测。
+ * [OUTPUT]: 导出 ExpertChip 与 ExpertDeletedNotice；长名称由 CSS 单行省略，悬停与读屏保留全名，窄栏按容器断点只展示头像；用头像标出当前执行专家；通用助理使用内置头像，设计专家使用 20px 小图，其余无头像专家使用按稳定 ID 配色、不铺底色的默认头像图形，支持同任务切换菜单，或新建草稿的清除入口；已选专家从已同步目录消失时仅提示删除，不自动改选。
+ * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准，缺失的资源详情不清空身份。名称布局交给共享 composer 样式，不测量文字宽度。
  * 删除提示保留最近成功目录的结论；同步中、失败与重连不清空提示。会话页按账号和会话 key 隔离，改选专家或成功目录重新列出专家时清除。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
@@ -56,39 +56,6 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   const activeId = (useSnapshot ? resources.expert?.id : undefined) ?? expertId ?? ''
   const expert = useLocalizedExpert((useSnapshot ? resources.expert : undefined) ?? config?.expertSummaries.find(e => e.id === activeId))
   const name = expert?.name ?? (activeId || t('home.generalExpert'))
-  const nameRef = useRef<HTMLSpanElement>(null)
-  const selectable = Boolean(onSelect), clearable = Boolean(onClear), hasExpert = Boolean(expert)
-  useLayoutEffect(() => {
-    const label = nameRef.current
-    const chip = label?.parentElement
-    if (!label || !chip) return
-    let frame = 0
-    const measure = () => {
-      frame = 0
-      // 先恢复名称的正常布局，避免收起后的宽度让名称永久无法恢复。
-      if (chip.hasAttribute('data-avatar-only')) chip.removeAttribute('data-avatar-only')
-      const width = label.clientWidth
-      if (width > 0 && label.scrollWidth > width) {
-        chip.setAttribute('data-avatar-only', '')
-      }
-    }
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
-    measure()
-    const observer = new ResizeObserver(schedule)
-    const toolbar = chip.closest('.composer-toolbar')
-    if (toolbar) {
-      observer.observe(toolbar)
-      toolbar.querySelectorAll('.composer-actions, .composer-tools > *').forEach(element => {
-        if (element !== chip && !element.contains(chip)) observer.observe(element)
-      })
-    }
-    document.fonts?.addEventListener('loadingdone', schedule)
-    return () => {
-      observer.disconnect()
-      cancelAnimationFrame(frame)
-      document.fonts?.removeEventListener('loadingdone', schedule)
-    }
-  }, [name, selectable, clearable, hasExpert])
   const avatarClassName = `composer-expert-avatar${activeId === 'monkeyai-design' ? ' composer-expert-avatar-design' : ''}`
   const avatar = <ResourceAvatar kind="expert" variant="compact" id={activeId} path={expert?.avatar_path} className={avatarClassName}
     fallback={<ExpertAvatarFallback id={activeId} plain className={avatarClassName} />} />
@@ -99,7 +66,7 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
         <TooltipTrigger render={<DropdownMenuTrigger disabled={disabled || !config} aria-label={roleLabel}
           render={<Button type="button" variant="ghost" size="xs" className="composer-expert" />} />}>
           {avatar}
-          <span ref={nameRef} className="composer-expert-name">{name}</span>
+          <span className="composer-expert-name">{name}</span>
         </TooltipTrigger>
         <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{roleLabel}</TooltipContent>
       </Tooltip>
@@ -115,7 +82,7 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   return <Tooltip>
     <TooltipTrigger render={<span className="composer-expert" tabIndex={onClear ? undefined : 0} />}>
       {avatar}
-      <span ref={nameRef} className="composer-expert-name" aria-hidden="true">{expert.name}</span>
+      <span className="composer-expert-name" aria-hidden="true">{expert.name}</span>
       <span className="sr-only">{label}</span>
       {onClear && <button type="button" className="composer-expert-clear" disabled={disabled}
         aria-label={t('capabilities.experts.useGeneral')} onClick={onClear}>

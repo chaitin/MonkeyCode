@@ -23,7 +23,7 @@
 - `activity.css`：提供执行节点、九宫格活动标记与扫光文字，遵循减少动效偏好。
 - `color-field.css`：定义调色盘按钮、输入和浮层，适配紧凑画布工具栏。
 - `composer-layout.css`：定义输入卡片、附件、选区、展开浮层与响应式工具栏。
-- `composer.css`：定义共享输入区及能力菜单，导入 composer-layout.css。
+- `composer.css`：定义共享输入区及能力菜单；长专家名单行省略，仅在不宽于 480px 的容器中收起名称，完整角色由组件提供悬停与读屏文本；导入 composer-layout.css。
 - `expandable-icon-button.css`：定义按钮名称展开过渡与减少动效适配。
 - `list-reorder.css`：绘制拖动项与前后插入指示线。
 - `message-video.css`：定义视频比例外框、状态遮罩、菜单与全屏布局。
