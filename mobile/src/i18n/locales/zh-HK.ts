@@ -1197,6 +1197,8 @@ export const zhHK = {
     back: '返去',
     newReply: '，有任務收到新回覆',
     headerTitle: '{title}',
+    tasksPending: '，{count} 個任務待確認',
+    callsCount: '，{count} 次呼叫',
   },
   c7: {
     queueHint: '處理緊，{count} 條訊息排緊隊，可以繼續加',

@@ -1260,6 +1260,8 @@ export const ruRU = {
     back: 'Назад',
     newReply: ', в задаче новый ответ',
     headerTitle: '{title}',
+    tasksPending: ', задач на подтверждении: {count}',
+    callsCount: ', вызовов: {count}',
   },
   c7: {
     queueHint: 'Идёт работа — {count} сообщений в очереди; можно добавлять',

@@ -1255,6 +1255,8 @@ export const frFR = {
     back: 'Retour',
     newReply: ', une tâche a reçu une nouvelle réponse',
     headerTitle: '{title}',
+    tasksPending: ', {count} tâches en attente d\'approbation',
+    callsCount: ', {count} appels',
   },
   c7: {
     queueHint: 'En cours — {count} messages en attente ; vous pouvez continuer à en ajouter',

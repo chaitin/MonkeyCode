@@ -1197,6 +1197,8 @@ export const zhTW = {
     back: '返回',
     newReply: '，有任務收到新回覆',
     headerTitle: '{title}',
+    tasksPending: '，{count} 個任務待確認',
+    callsCount: '，{count} 次呼叫',
   },
   c7: {
     queueHint: '處理中，{count} 則訊息正在排隊，可繼續追加',

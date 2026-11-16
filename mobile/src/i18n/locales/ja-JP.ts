@@ -1211,6 +1211,8 @@ export const jaJP = {
     back: '戻る',
     newReply: '、タスクに新しい返信があります',
     headerTitle: '{title}',
+    tasksPending: '、{count} 件のタスクが確認待ち',
+    callsCount: '、{count} 回の呼び出し',
   },
   c7: {
     queueHint: '処理中。{count} 件のメッセージが待機中です。追加できます',

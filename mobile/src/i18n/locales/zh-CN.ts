@@ -1340,6 +1340,8 @@ export const zhCN = {
     back: '返回',
     newReply: '，有任务收到新回复',
     headerTitle: '{title}',
+    tasksPending: '，{count} 个任务待确认',
+    callsCount: '，{count} 次调用',
   },
   c7: {
     queueHint: '处理中，{count} 条消息正在排队，可继续追加',

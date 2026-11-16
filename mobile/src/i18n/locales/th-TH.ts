@@ -1214,6 +1214,8 @@ export const thTH = {
     back: 'ย้อนกลับ',
     newReply: ' มีงานได้รับคำตอบใหม่',
     headerTitle: '{title}',
+    tasksPending: ' มี {count} งานรอยืนยัน',
+    callsCount: ' เรียก {count} ครั้ง',
   },
   c7: {
     queueHint: 'กำลังทำงาน มี {count} ข้อความรออยู่ เพิ่มต่อได้',

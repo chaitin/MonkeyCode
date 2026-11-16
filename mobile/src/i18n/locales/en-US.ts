@@ -1234,6 +1234,8 @@ export const enUS = {
     back: 'Back',
     newReply: ', a task got a new reply',
     headerTitle: '{title}',
+    tasksPending: ', {count} tasks awaiting approval',
+    callsCount: ', {count} calls',
   },
   c7: {
     queueHint: 'Working — {count} messages are queued; you can keep adding',

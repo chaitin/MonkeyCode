@@ -1209,6 +1209,8 @@ export const koKR = {
     back: '뒤로',
     newReply: ', 작업에 새 답변이 있습니다',
     headerTitle: '{title}',
+    tasksPending: ', 확인 대기 중인 작업 {count}개',
+    callsCount: ', 호출 {count}회',
   },
   c7: {
     queueHint: '처리 중, 메시지 {count}개가 대기 중입니다. 계속 추가할 수 있습니다',

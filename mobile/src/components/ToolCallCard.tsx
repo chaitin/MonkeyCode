@@ -115,7 +115,9 @@ export function ToolCallCard({
       accessibilityRole={canExpand ? 'button' : 'text'}
       accessibilityState={canExpand ? { expanded } : undefined}
       accessibilityLabel={`${label}，${STATUS_TEXT[status]}${
-        calls.length > 1 ? `，${calls.length} 次调用` : ''
+        calls.length > 1
+          ? t('c6.callsCount', { count: calls.length })
+          : ''
       }`}
       testID={`tool-call-${detail.id}`}
       disabled={!canExpand}
