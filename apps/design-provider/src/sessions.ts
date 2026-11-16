@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖能力会话生命周期消息与 runtime 的会话查询接口。
- * [OUTPUT]: 提供 DesignSessions、设计上下文类型及一次性会话归属映射。
- * [POS]: 设计能力的会话引用缓存；缺失上下文时向 runtime 查询，持久会话归 runtime 保存。
+ * [OUTPUT]: 提供 DesignSessions、设计上下文类型、实时输入选区及一次性会话归属映射。
+ * [POS]: 设计能力的会话引用缓存；输入选区每次读取 runtime 的当前消息投影，其他缺失上下文按需查询。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { RequestError } from '@agentclientprotocol/sdk'
-import type { CapabilitySessionRequest, DesignResourceRef, DesignTaskSelection } from '@monkeyai/protocol'
+import type { CapabilitySessionRequest, CanvasSelection, DesignResourceRef, DesignTaskSelection } from '@monkeyai/protocol'
 
 // 设计会话的上下文：工作目录与创建时的负载由 runtime 保存（session/new 的 _meta.capabilities.design，creating 时补上画布），
 // 风格选择这类之后会变的状态写在画布目录的 design-context.json。生命周期请求带来的会话直接记下；
@@ -35,7 +35,7 @@ export interface DesignContext {
 
 export type LayerProgress = (progress: { stage: 'identifying' | 'generating' | 'compositing'; current?: number; total?: number }) => void
 
-export type SessionLookup = (sessionId: string) => Promise<{ cwd: string; model?: string; supportsImages?: boolean; capabilities?: Record<string, Record<string, unknown>> }>
+export type SessionLookup = (sessionId: string) => Promise<{ cwd: string; model?: string; supportsImages?: boolean; capabilities?: Record<string, Record<string, unknown>>; inputSelection?: CanvasSelection }>
 
 const SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 
@@ -97,6 +97,11 @@ export class DesignSessions {
   /** 会话当前的模型（用户可能中途换过），每次都问 runtime */
   async model(sessionId: string): Promise<string | undefined> {
     return (await this.lookup(this.owner(sessionId))).model
+  }
+
+  /** 当前轮次已消费的引用归 runtime；不缓存，重启和插话都读取同一来源，查询失败不回退界面选区。 */
+  async inputSelection(sessionId: string): Promise<CanvasSelection | undefined> {
+    return (await this.lookup(this.owner(sessionId))).inputSelection
   }
 
   /** 分层 Agent 的一次性会话：工具调用按主会话的画布处理，进度交给发起分层的那次界面调用 */

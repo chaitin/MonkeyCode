@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖设计会话、CanvasStore 及图片、音视频、预览三个具体协作者。
- * [OUTPUT]: 导出 DesignCanvasService，读写画布节点、导入资源、纯读快照、隔离观察选区并冻结轮次输入。
+ * [INPUT]: 依赖设计会话、注入的实时输入引用读取、CanvasStore 及图片、音视频、预览三个具体协作者。
+ * [OUTPUT]: 导出 DesignCanvasService，读写画布节点、导入资源、纯读快照、隔离观察选区；Agent 优先使用 runtime 已消费的引用。
  * [POS]: 画布操作组合根；保留上层接口和共享状态，将素材与预览职责委托给协作者。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,12 +50,14 @@ export class DesignCanvasService {
   readonly activity = new CanvasActivity()
   private readonly sessions: DesignSessions
   private readonly canvases: CanvasStore
+  private readonly readInputSelection?: (sessionId: string) => Promise<CanvasSelection | undefined>
   private readonly selections = new Map<string, CanvasSelection>()
   private readonly exportUploads = new CanvasExportUploads()
 
-  constructor(sessions: DesignSessions, canvases = new CanvasStore(), trustedPreview: (url: string) => Promise<boolean> = async url => new URL(url).hostname === 'storage.baizhi.cloud', fetch = globalThis.fetch) {
+  constructor(sessions: DesignSessions, canvases = new CanvasStore(), trustedPreview: (url: string) => Promise<boolean> = async url => new URL(url).hostname === 'storage.baizhi.cloud', fetch = globalThis.fetch, readInputSelection?: (sessionId: string) => Promise<CanvasSelection | undefined>) {
     this.sessions = sessions
     this.canvases = canvases
+    this.readInputSelection = readInputSelection
     const context: CanvasServiceContext = { sessions, canvases, activity: this.activity, exportUploads: this.exportUploads, trustedPreview, fetch,
       location: sessionId => this.location(sessionId), wrap: run => this.wrap(run),
       imageTarget: (sessionId, nodeId, visibleOnly) => this.imageTarget(sessionId, nodeId, visibleOnly),
@@ -335,10 +337,11 @@ export class DesignCanvasService {
   }
 
   async getSelection(sessionId: string): Promise<{ selection: CanvasSelection; nodes: Array<CanvasNode & { artifact_path?: string }> }> {
+    const input = await this.readInputSelection?.(sessionId)
     const location = await this.location(sessionId)
     const document = this.wrap(() => this.migrateEmptyHtmlContainers(location, this.canvases.get(location)))
     const existing = new Set(document.nodes.map(node => node.id))
-    const current = this.inputSelections.get(sessionId) ?? this.selections.get(sessionId) ?? { nodeIds: [] }
+    const current = input ?? this.inputSelections.get(sessionId) ?? this.selections.get(sessionId) ?? { nodeIds: [] }
     const nodeIds = current.nodeIds.filter(id => existing.has(id))
     const selection = { nodeIds, ...(current.focusedNodeId && nodeIds.includes(current.focusedNodeId) ? { focusedNodeId: current.focusedNodeId } : {}) }
     this.selections.set(sessionId, selection)

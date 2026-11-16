@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话、runtime 网关配置与宿主网络策略。
  * [OUTPUT]: 发布设计图片状态通知并保留宿主图片错误信封； 组装独立于执行专家的任务画布及编码交接 profile，幂等恢复画布而不重建产物；组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
- * [POS]: 设计进程组合根；Agent 生图按会话追加当前视觉风格，界面媒体内容走独立有界二进制处理，凭据只在能力进程使用；身份变化同时清空资源身份与完整目录缓存。
+ * [POS]: 设计进程组合根；普通媒体输入仅在无画布且无节点引用时跳过选区冻结，已有画布通过注入查询读取 runtime 已消费的引用；Agent 生图按会话追加当前视觉风格，界面媒体内容走独立有界二进制处理，凭据只在能力进程使用；身份变化同时清空资源身份与完整目录缓存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { DESIGN_FEATURES_CHANGED, ImageCapabilityError, imageCapabilityResultFailure } from '@monkeyai/protocol'
@@ -116,7 +116,7 @@ export class DesignCapability implements CapabilityProvider {
     })
     this.bundled = createBundledResources()
     this.catalog = designCatalogSource(this.resources, () => this.preferredSource(), this.bundled)
-    this.canvas = new DesignCanvasService(this.sessions, undefined, url => this.resources.isTrustedUrl(url), options.fetch)
+    this.canvas = new DesignCanvasService(this.sessions, undefined, url => this.resources.isTrustedUrl(url), options.fetch, sessionId => this.sessions.inputSelection(sessionId))
     const artifacts = new MediaArtifactStore(this.sessions)
     this.media = new MediaService({
       resolveModel: async (sessionId, modelId) => {
@@ -292,7 +292,13 @@ export class DesignCapability implements CapabilityProvider {
 
   async session(request: CapabilitySessionRequest): Promise<CapabilityCreateResponse> {
     if (request.phase === 'creating') return this.create(request)
-    if (request.phase === 'input') { await this.canvas.setInputSelection(request.sessionId, request.selection ?? { nodeIds: [] }); return {} }
+    if (request.phase === 'input') {
+      const selection = request.selection ?? { nodeIds: [] }
+      // 普通媒体会话不建画布；已有画布或显式节点引用仍须冻结并校验。
+      if (request.payload?.profile === 'media' && !request.payload.canvasId && selection.nodeIds.length === 0 && selection.focusedNodeId === undefined) return {}
+      await this.canvas.setInputSelection(request.sessionId, selection)
+      return {}
+    }
     this.sessions.remember(request)
     if (request.phase !== 'released') ensureImplementationContext(request.cwd, (request.payload ?? {}) as DesignPayload)
     if (request.phase === 'released') {

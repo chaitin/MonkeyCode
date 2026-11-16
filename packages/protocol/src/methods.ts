@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记账号知识库与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状。
+ * [OUTPUT]: 登记账号知识库与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区。
  * [POS]: 客户端和 runtime 方法契约的唯一来源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -383,7 +383,7 @@ export const MONKEYAI_METHODS = {
   workspaceLink: request<{ sessionId: string; path: string; ttl?: number; purpose?: 'resource' | 'download' }>('_monkeyai/workspace/link', '会话文件链接；本机 ttl 毫秒、默认 12 小时、最多 24 小时，远程使用精确文件签名且最多五分钟', shape({ ...session, path: 'string', ttl: 'number?', purpose: 'string?' })),
   fileLink: request<FileLinkRequest>('_monkeyai/files/link', '按完整设备文件引用签发远程链接；精确文件范围，最多五分钟', shape({ fileRef: 'object', purpose: 'string?' })),
   workspacePublish: request<{ sessionId: string; path: string; content: string }>('_monkeyai/workspace/publish', '把一页 HTML 挂到会话下的这个路径上，返回限时地址供内置浏览器打开；同目录的资源从工作区读', shape({ ...session, path: 'string', content: 'string' })),
-  sessionWorkspace: request<{ sessionId: string }>('_monkeyai/session/workspace', '会话的工作目录、模型与能力负载 { cwd, model?, capabilities? }；宿主据此开终端、预览与内置浏览器，能力据此找回会话上下文', shape(session)),
+  sessionWorkspace: request<{ sessionId: string }>('_monkeyai/session/workspace', '会话上下文 { cwd, model?, capabilities?, inputSelection? }；inputSelection 来自活动轮次最近已消费的用户消息，nodeIds 为空表示无引用，无活动轮次时省略；宿主据此开终端与预览，能力每次查询输入引用以支持插话及重启恢复', shape(session)),
   workspaceSearch: request<WorkspaceSearchRequest>('_monkeyai/workspace/search', '按模糊查询搜索工作区里的文件和目录；给会话 id，或首页选好的文件夹', workspaceSearchParams),
 
   // ---------- 运行时与设置 ----------

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话存储锁、JSON 编码、队列文件和兼容旧原生事件的日志解码。
-// [OUTPUT]: 提供队列快照、写入与恢复，以及活动消息、工具和标题查询。
+// [OUTPUT]: 提供队列快照、写入与恢复，以及活动消息、画布输入引用、工具和标题查询。
 // [POS]: 会话队列的持久边界；首次加载识别重启遗留的提交占位。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -272,6 +272,35 @@ func (s *Store) UserMessage(id string) *Message {
 		}
 	}
 	return nil
+}
+
+// InputSelection 从当前轮次最近的用户消息读取画布引用，不复制正文或工具记录。
+// 插话只有消费事件才进入消息投影；排队、仅 ACK 和拒收均不改变引用。
+// nil 表示没有活动轮次；空切片表示本轮明确没有画布引用。
+func (s *Store) InputSelection(id string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.state(id)
+	if err != nil {
+		return nil, err
+	}
+	if st == nil || st.pending == nil {
+		return nil, nil
+	}
+	ids := []string{}
+	for i := len(st.pending.messages) - 1; i >= 0; i-- {
+		message := st.pending.messages[i]
+		if message.Role != "user" {
+			continue
+		}
+		for _, part := range message.Parts {
+			if part.Type == "canvas_node" {
+				ids = append(ids, part.ID)
+			}
+		}
+		break
+	}
+	return ids, nil
 }
 
 // PendingTool 是进行中轮次里的一次工具调用。

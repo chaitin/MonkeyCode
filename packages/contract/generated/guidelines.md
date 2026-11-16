@@ -20,4 +20,6 @@ capability-manifest.schema.json 包含 remote 逐工具策略、修订空间和�
 
 methods.json 的上传创建增加可选 purpose；capability-manifest.schema.json 移除不再使用的 binaryUpload 声明。
 
+methods.json 的 session/workspace 描述包含活动输入的 inputSelection；旧 runtime 可省略，明确空引用返回空 nodeIds。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

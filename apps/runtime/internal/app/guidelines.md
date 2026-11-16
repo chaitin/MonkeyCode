@@ -33,7 +33,8 @@
 - `client_language_test.go`：验证界面语言在持久操作摘要前提取，切换语言不产生操作冲突，业务元数据保持不变。
 - `methods.go`：注册握手、连接展示语言提取、同任务专家切换、配置和能力路由；专家切换核对配置观察版本，远程调用另需会话控制权限；进入设计执行还须满足设计策略、持久命令服务和文件读写权限；容器提示词可独立生成标题，会话媒体模型保留到元数据。`_monkeyai/session/flags` 同时承载已读上报：`read: true` 由服务端盖章写入 meta，只前进不后退、不推进 `updatedAt`，已是最新一轮的已读时不再重写也不重复广播。媒体模型写入沿会话配置版本校验并广播结果。 默认目标预算接受正安全整数或 null，null 恢复 2 亿 Token 系统默认值，持久保存并广播配置变更，不重启引擎。
 - `methods_test.go`：验证队列接受全部画布节点类型，仍拒绝未知类型、缺失标识、空/超长标题、重复标识和超量引用。
-- `workspace_branch_test.go`：真实远程 ACP 验证工作区只读 Git／分支、项目身份及原有 files/read 权限门禁；同一 cwd 不因落在项目目录就推断归属。`methods.go` 沿用工作区查询返回 `git`、`branch`、`projectId`、`projectName?`、`isDefaultWorkspace`。
+- `session_context.go`：注册会话工作区查询，返回工作区、项目、模型、能力与活动输入选区；节点 ID 从消息投影读取，不复制正文；空数组表示无引用，无活动轮次时省略。会话存在性与媒体模型读取共用此边界。
+- `workspace_branch_test.go`：真实远程 ACP 验证工作区只读 Git／分支、项目身份及原有 files/read 权限门禁；同一 cwd 不因落在项目目录就推断归属。`session_context.go` 沿用工作区查询返回 `git`、`branch`、`projectId`、`projectName?`、`isDefaultWorkspace`。
 - `configuration_revision.go`：解析配置写入的 expectedRevision；远程请求必须携带观察版本，比较由会话锁内执行。
 - `media_models_test.go`：真实远程 ACP 验证媒体选择的版本、权限、观察端广播、清除与持久恢复。
 - `configuration_revision_test.go`：实际 ACP 验证旧版本拒绝、模式同步到其他控制端、会话列表的专家身份与配置版本及配置版本重启保留。

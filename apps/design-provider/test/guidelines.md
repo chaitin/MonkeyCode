@@ -4,6 +4,7 @@
 
 成员清单：
 
+- `input-selection.test.ts`：通过真实 runtime 验证普通媒体发送、运行中能力重启与已消费插话换目标；仅 ACK 不换目标，空引用重启后不回退界面；查询失败拒绝读取旧目标，旧 runtime 缺字段时保留兼容；已有画布的三种执行模式保留隔离，缺失画布与无效引用仍拒绝。
 - `design-fetch.test.ts`：验证正常请求与 token 命中静默，HTTP 失败、网络异常与慢请求保留单条诊断；不泄露凭据、不消费正文，未知长度不误记为零。
 - `design-token-cache.test.ts`：验证 token 有效期、账号切换和在途结果隔离，诊断不包含 token。
 - `design-debug.test.ts`：验证开发环境配置许可、本地 token 签发与调试 hub 传输。

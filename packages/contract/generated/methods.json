@@ -1399,7 +1399,7 @@
       "name": "_monkeyai/session/workspace",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "会话的工作目录、模型与能力负载 { cwd, model?, capabilities? }；宿主据此开终端、预览与内置浏览器，能力据此找回会话上下文",
+      "summary": "会话上下文 { cwd, model?, capabilities?, inputSelection? }；inputSelection 来自活动轮次最近已消费的用户消息，nodeIds 为空表示无引用，无活动轮次时省略；宿主据此开终端与预览，能力每次查询输入引用以支持插话及重启恢复",
       "params": {
         "fields": {
           "sessionId": {

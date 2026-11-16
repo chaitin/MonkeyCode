@@ -39,7 +39,7 @@
 - `index.ts`：各客户端共享的协议入口；协议公共导出。导出 SessionGoalSummary。
 - `interactions.ts`：交互正文与投递校验；答案按 Go JSON 转义规则计量，限制提交字节。
 - `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。本机 MCP 配置包含显式 tls_insecure_skip_verify 与凭据遮蔽标记。
-- `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。
+- `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。
 - `model-capabilities.ts`：实现 model-capabilities 的模块边界；入口 catalogCapabilities。
 - `model-gateway.ts`：网关调用标识。服务端目录的 model 经历过“等于资源 id”“等于上游型号”“上游型号@资源 id”三种取值。
 - `models.ts`：模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。

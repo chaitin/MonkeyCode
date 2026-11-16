@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区只读返回项目身份与 Git 分支；切换请求核对观察版本；远程设计执行另校验策略与权限，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
+ * [OUTPUT]: 保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区上下文查询交给 session_context.go；切换请求核对观察版本；远程设计执行另校验策略与权限，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
  * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -24,7 +23,6 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
-	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
 
 type handler = func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error)
@@ -96,17 +94,6 @@ func checkedParams(method string, raw json.RawMessage) (params, error) {
 		return nil, err
 	}
 	return p, nil
-}
-
-func (a *App) requireSession(id string) error {
-	info, err := a.store.Get(id)
-	if err != nil {
-		return err
-	}
-	if info == nil {
-		return jsonrpc.ResourceNotFound(id)
-	}
-	return nil
 }
 
 func (a *App) registerMethods() {
@@ -547,55 +534,7 @@ func (a *App) registerSessionWrites() {
 		}
 		return a.sessions.ChangeResources(ctx, id, change, revision)
 	})
-	a.withParams("_monkeyai/session/workspace", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		id, err := p.requireString("sessionId")
-		if err != nil {
-			return nil, err
-		}
-		stored, err := a.store.Get(id)
-		if err != nil {
-			return nil, err
-		}
-		if stored == nil {
-			return nil, jsonrpc.ResourceNotFound(id)
-		}
-		if !filepath.IsAbs(stored.Cwd) || !store.FolderAvailable(stored.Cwd) {
-			return nil, jsonrpc.InvalidParams("invalid_workspace")
-		}
-		result := map[string]any{"cwd": stored.Cwd, "branch": nil, "projectId": stored.ProjectID,
-			"isDefaultWorkspace": stored.IsDefaultWorkspace != nil && *stored.IsDefaultWorkspace}
-		git, branch := workspace.GitMetadata(stored.Cwd)
-		result["git"] = git
-		if branch != "" {
-			result["branch"] = branch
-		}
-		if stored.ProjectID != "" {
-			if projects, err := store.Projects(a.opts.ProfileDir); err == nil {
-				for _, project := range projects {
-					if project.ID == stored.ProjectID {
-						result["projectName"] = project.Name
-						break
-					}
-				}
-			}
-		}
-		if stored.Model != "" {
-			result["model"] = stored.Model
-			if config, _ := a.models.RuntimeConfig(stored.Model, stored.Thinking); config != nil {
-				result["supportsImages"] = config.SupportsImages != nil && *config.SupportsImages
-			}
-		}
-		if stored.Capabilities != nil {
-			result["capabilities"] = *stored.Capabilities
-		}
-		if stored.MediaImageModelID != "" {
-			result["mediaImageModelId"] = stored.MediaImageModelID
-		}
-		if stored.MediaVideoModelID != "" {
-			result["mediaVideoModelId"] = stored.MediaVideoModelID
-		}
-		return result, nil
-	})
+	a.registerSessionContext()
 }
 
 func (a *App) registerConfig() {
@@ -848,17 +787,4 @@ func (a *App) mediaModelValue(raw any, kind string) (string, error) {
 		}
 	}
 	return value, nil
-}
-
-// sessionMediaModel 读会话选定的媒体模型；会话缺失或读取失败时返回空串，交由目录第一个兜底。
-func (a *App) sessionMediaModel(raw any, pick func(*store.SessionInfo) string) string {
-	id, _ := raw.(string)
-	if id == "" {
-		return ""
-	}
-	info, err := a.store.Get(id)
-	if err != nil || info == nil {
-		return ""
-	}
-	return pick(info)
 }
