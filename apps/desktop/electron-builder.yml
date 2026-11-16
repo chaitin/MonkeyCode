@@ -96,7 +96,12 @@ npmRebuild: false
 # 平台 files 必须带上正向白名单。只有排除项时，builder 会另建 **/* 匹配器，
 # 把 .cache/dev-electron 中的完整开发包、源码和脚本也收进 app.asar。
 mac:
-  icon: resources/icon-mac.png
+  # 直接用预置的 .icns，而不是让 electron-builder 把 PNG 转成 ICNS：
+  # 转换要下载 icons@1.2.3 工具集（从 ELECTRON_BUILDER_BINARIES_MIRROR 取），
+  # 华为云镜像只同步到 icons@1.1.0，含这版的镜像缺文件会 404，macOS 打包直接失败。
+  # 命中 .icns 时 buildSourceCandidates 会原样返回，完全不触发下载。
+  # 图标改动后重跑 scripts/brand.mjs 并重新导出本文件（见 resources/guidelines.md）。
+  icon: resources/icon-mac.icns
   category: public.app-category.productivity
   # 中文系统的 Dock、Finder、启动台、菜单栏显示「百智办公」：同一个 InfoPlist.strings 复制进 zh_CN.lproj（简体）
   # 和 zh_TW.lproj（繁体，港澳也命中它），其它语言回落到 Info.plist 的 MonkeyAI；LSHasLocalizedDisplayName 让 Finder 也读本地化名。

@@ -89,6 +89,16 @@ export function IntroScreen({
   const [message, setMessage] = useState('');
   /** 卸载后不再写 state：登录是长事务，用户可能中途离开 */
   const mounted = useRef(true);
+  /*
+    回调要经 ref 拿最新一份，且不能因本屏卸载而跳过。
+
+    登录成功时 auth.signIn 会先 setSession，App 因此换掉 RouteNavigator 的 key
+    （signed-out → 账号），整棵原生栈重建，本屏随之卸载。若在卸载后只 return，
+    onSignedIn 永远不会执行：凭据已落盘但界面停在欢迎页，重启才进主页面。
+    配对页出于同一原因也走 callbacks.current（见 PairingScreen）。
+  */
+  const callbacks = useRef({ onSignedIn });
+  callbacks.current = { onSignedIn };
 
   useEffect(() => {
     mounted.current = true;
@@ -127,16 +137,16 @@ export function IntroScreen({
         },
       });
 
-      if (!session || !mounted.current) {
+      if (!session) {
         if (mounted.current) setPhase('idle');
         return;
       }
       await saveServerUrl(session.serverUrl).catch(() => undefined);
-      if (!mounted.current) return;
-      setPhase('idle');
-      onSignedIn(session);
+      if (mounted.current) setPhase('idle');
+      callbacks.current.onSignedIn(session);
     },
-    [onSignedIn, phase, service],
+    // onSignedIn 经 callbacks.current 读取，不参与依赖：换回调不该重建提交函数。
+    [phase, service],
   );
 
   const busy = phase !== 'idle';

@@ -17,10 +17,14 @@ static NSString *const kLaunchKey = @"MonkeyAppLogs.launch";
 static NSString *const kLaunchIdKey = @"launch_id";
 static NSString *const kLaunchedAtKey = @"started_at";
 
-static NSLock *AppLogsLock(void) {
-  static NSLock *lock;
+/**
+ * 递归锁：appendLines 持锁后会再进 currentFile，后者也加同一把锁。
+ * 用 NSLock 时主线程会在 start() 里自锁死，表现为停在启动屏。
+ */
+static NSRecursiveLock *AppLogsLock(void) {
+  static NSRecursiveLock *lock;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{ lock = [NSLock new]; });
+  dispatch_once(&once, ^{ lock = [NSRecursiveLock new]; });
   return lock;
 }
 
@@ -66,9 +70,9 @@ static NSString *BuildNumber(void) {
 static NSString *FileName(NSString *launchId, NSTimeInterval startedAt) {
   NSString *raw = [launchId hasPrefix:@"l-"] ? [launchId substringFromIndex:2] : launchId;
   raw = [raw stringByReplacingOccurrencesOfString:@"-" withString:@""];
-  NSString *short = raw.length > 8 ? [raw substringToIndex:8] : raw;
-  if (short.length == 0) short = @"unknown";
-  return [NSString stringWithFormat:@"app-%013lld-%@.log", (long long)(startedAt * 1000), short];
+  NSString *segment = raw.length > 8 ? [raw substringToIndex:8] : raw;
+  if (segment.length == 0) segment = @"unknown";
+  return [NSString stringWithFormat:@"app-%013lld-%@.log", (long long)(startedAt * 1000), segment];
 }
 
 /** 时间倒序的现有日志文件。 */
@@ -180,7 +184,9 @@ RCT_EXPORT_MODULE();
       } @finally {
         [handle closeFile];
       }
-      [file setResourceValue:@(NSDate.date.timeIntervalSince1970) forKey:NSURLContentModificationDateKey error:nil];
+      // NSURLContentModificationDateKey 要求 NSDate；传 NSNumber 会抛
+      // -[__NSCFNumber timeIntervalSinceReferenceDate] 并当场崩溃。
+      [file setResourceValue:NSDate.date forKey:NSURLContentModificationDateKey error:nil];
       NSDictionary *after = [NSFileManager.defaultManager attributesOfItemAtPath:file.path error:nil];
       if ([after[NSFileSize] unsignedLongLongValue] >= kMaxBytes) {
         NSData *note = [[self truncatedRecord] dataUsingEncoding:NSUTF8StringEncoding];

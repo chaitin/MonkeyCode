@@ -127,11 +127,16 @@ Base UI + Tailwind 冲突，所以只用同一套图标的静态 SVG，匹配规
 
 ## macOS 应用图标
 
-`apps/desktop/resources/icon-mac.png` 是 macOS 图标源图。
-electron-builder 在打包时将源图转换为 `Contents/Resources/icon.icns`。
-依赖下限为 26.16.1，具体版本由 `pnpm-lock.yaml` 锁定。
-26.15.2、26.15.3 的转换器会使 Finder 的 16px、32px 图标花屏，大图与 Retina 图标可能正常。
+`apps/desktop/resources/icon-mac.png` 是 macOS 图标源图，`icon-mac.icns` 是它的转换产物，
+打包配置直接用后者，不再让 electron-builder 现场转换。
+
+不现场转换的原因：转换要下载 `icons@1.2.3` 工具集，地址取自 `ELECTRON_BUILDER_BINARIES_MIRROR`
+（CI 指向华为云）。华为云只同步到 `icons@1.1.0`，`1.2.x` 全部缺失，请求返回 404 使 macOS 打包失败。
+命中 `.icns` 时 electron-builder 原样返回该文件，完全跳过下载，也不再依赖镜像同步进度。
+转换器下限为 26.16.1，具体版本由 `pnpm-lock.yaml` 锁定；
+26.15.2、26.15.3 的转换器会使 Finder 的 16px、32px 图标花屏，大图与 Retina 图标可能正常，
 上游问题与修复见 [electron-builder #9940](https://github.com/electron-userland/electron-builder/issues/9940)。
+重新生成 icns（图标改动后必须做）见 `apps/desktop/resources/guidelines.md`。
 
 打包后，`scripts/package-icons.mjs` 检查 ICNS 容器与普通、Retina 小尺寸帧。
 检查失败会停止打包流程，产物不会写入更新目录。
