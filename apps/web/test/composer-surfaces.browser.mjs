@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、普通/设计会话及侧栏，生产主题和隔离预览运行时。
- * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/聚焦/展开/草稿、命令与文件候选浮层定位，以及浮雕主题内部平整和控件状态。冰川蓝首页与普通/设计对话输入卡片共用微白底色、无描边宽投影与圆角，分类按钮使用无描边浅灰底。
+ * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/半透明细边/轻聚焦环/展开/草稿、命令与文件候选浮层定位，以及浮雕主题内部平整和控件状态。冰川蓝首页与普通/设计对话输入卡片共用微白底色、无描边宽投影与圆角，分类按钮使用无描边浅灰底。
  * [POS]: node apps/web/test/composer-surfaces.browser.mjs；不连接账号、模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -228,7 +228,10 @@ try {
     canvas.width = canvas.height = 1
     const ctx = canvas.getContext('2d')
     ctx.fillStyle = css.backgroundColor; ctx.fillRect(0, 0, 1, 1)
-    return { alpha: ctx.getImageData(0, 0, 1, 1).data[3] / 255, border: css.borderColor, shadow: css.boxShadow }
+    const alpha = ctx.getImageData(0, 0, 1, 1).data[3] / 255
+    ctx.clearRect(0, 0, 1, 1)
+    ctx.fillStyle = css.borderTopColor; ctx.fillRect(0, 0, 1, 1)
+    return { alpha, borderAlpha: ctx.getImageData(0, 0, 1, 1).data[3] / 255, border: css.borderColor, shadow: css.boxShadow }
   })
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) for (const scene of ['home', 'session', 'design-session']) for (const width of [1280, 480]) {
     await page.setViewportSize({ width, height: 960 })
@@ -252,9 +255,11 @@ try {
       assert.ok(blurred.alpha >= .775, '透明度拉满时输入区也保留至少 78% 底色')
       assert.equal((await paint(other)).alpha, 0, '只有一层承托底色')
       assert.notEqual(blurred.shadow, 'none', '失焦保留轻阴影')
+      assert.ok(blurred.borderAlpha > .05 && blurred.borderAlpha < .1, '失焦边线保持轻量半透明，不形成实灰框')
       await input.focus(); await settle()
       const focused = await paint(owner)
       assert.notEqual(focused.border, blurred.border, '聚焦加深边界')
+      assert.ok(focused.borderAlpha > blurred.borderAlpha && focused.borderAlpha < .35, '聚焦边线稍加深但不变成实色')
       assert.match(focused.shadow, /0px 0px 0px 1px/, '聚焦环可见')
       assert.deepEqual(await owner.boundingBox(), box, '聚焦不造成布局跳动')
     }

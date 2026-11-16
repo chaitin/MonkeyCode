@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设计工作台、四种主题及隔离的本地壁纸偏好。
- * [OUTPUT]: 验证抽屉同色/画布隔离，以及仅创建页的收起窄栏轻微提白、展开及其他页面不变。
+ * [OUTPUT]: 验证壁纸对齐与画布隔离；四主题及各页面的侧栏共用右缘渐隐的轻底色，取消通高硬边，悬停展开只留淡线和贴边短阴影，展开收起不跳色、不改占位。
  * [POS]: node apps/web/test/sidebar-background.browser.mjs；截图与像素比较只在本机隔离页面运行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,7 @@ const background = { image: 'data:image/png;base64,' + wallpaper.toString('base6
 const errors = []
 const plainTitlebars = new Map()
 const raw = image => sharp(image).ensureAlpha().raw().toBuffer()
+const alpha = color => { const values = color.match(/[\d.]+/g)?.map(Number) ?? []; return values.length === 4 ? values[3] : 1 }
 let browser
 try {
   await server.listen()
@@ -43,9 +44,9 @@ try {
       const gap = page.locator('[data-slot="sidebar-gap"]')
       const state = page.locator('[data-slot="sidebar"][data-state]')
       await canvas.waitFor()
-      assert.equal(await inner.evaluate(node => getComputedStyle(node, '::after').content), 'none', '设计会话不添加创建页的提白层')
       await page.waitForFunction(() => document.querySelector('[data-slot="sidebar-gap"]').getBoundingClientRect().width === 48)
       await page.waitForFunction(value => document.documentElement.hasAttribute('data-custom-background') === value, withWallpaper)
+      assert.equal(await inner.evaluate(node => getComputedStyle(node, '::after').content), withWallpaper ? '\"\"' : 'none', '有壁纸时设计会话同样保留侧栏分区，无壁纸时保持原主题')
       if (withWallpaper) await page.locator('.theme-background > img').evaluate(async img => {
         await img.decode()
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -72,7 +73,15 @@ try {
         const previousContent = await contents.evaluateAll(nodes => nodes.map(node => { const value = node.style.opacity; node.style.opacity = '0'; return value }))
         try {
           const surfaceClip = { ...bounds, width: Math.floor(bounds.width), height: Math.floor(bounds.height) }
-          const surface = await page.screenshot({ path: join(output, `${name}-${phase}-surface.png`), clip: surfaceClip, animations: 'disabled' })
+          const tintedSurface = await page.screenshot({ path: join(output, `${name}-${phase}-surface.png`), clip: surfaceClip, animations: 'disabled' })
+          const hideTint = await page.addStyleTag({ content: '.app-sidebar [data-slot="sidebar-inner"]::after { display: none !important; }' })
+          let surface
+          try {
+            surface = await page.screenshot({ clip: surfaceClip, animations: 'disabled' })
+          } finally {
+            await hideTint.evaluate(node => node.remove())
+          }
+          assert.equal((await raw(tintedSurface)).equals(await raw(surface)), false, `${phase}：侧栏轻底色实际可见`)
           const shells = page.locator('.app-titlebar,.app-shell')
           const previousShell = await shells.evaluateAll(nodes => nodes.map(node => { const value = node.style.opacity; node.style.opacity = '0'; return value }))
           let wallpaperSurface
@@ -91,7 +100,7 @@ try {
           }
           // img 与独立背景层经滤镜/缩放后，个别通道可能出现两级舍入；整块平均差仍必须小于一级。
           const average = total / (actualPixels.length / 4 * 3)
-          assert.ok(difference <= 2 && average < 1, `${phase}：抽屉与同位置背景不能有独立深浅，最大/平均色阶差为 ${difference}/${average}`)
+          assert.ok(difference <= 2 && average < 1, `${phase}：移除分区层后侧栏仍与同位置壁纸对齐，最大/平均色阶差为 ${difference}/${average}`)
         } finally {
           await contents.evaluateAll((nodes, values) => nodes.forEach((node, i) => { node.style.opacity = values[i] }), previousContent)
         }
@@ -114,13 +123,6 @@ try {
         for (const key of ['height', 'position', 'appRegion', 'zIndex']) assert.equal(initialChrome[key], plainTitlebars.get(theme)[key], '壁纸不改变标题栏高度、层级和窗口拖动区域')
         await checkSidebarCap('collapsed')
       }
-      // 在真实画布内放高饱和探针，避免只测空画布却漏掉海报串色。
-      await canvas.evaluate(node => {
-        const probe = document.createElement('div')
-        probe.dataset.sidebarColorProbe = ''
-        probe.style.cssText = 'position:absolute;inset:0;z-index:1;pointer-events:none;background:rgb(240,20,50)'
-        node.append(probe)
-      })
       await sidebar.hover({ position: { x: 20, y: 450 } })
       await page.waitForFunction(() => document.querySelector('.app-sidebar[data-slot="sidebar-container"]')?.getBoundingClientRect().width >= 255)
       assert.equal(await state.getAttribute('data-state'), 'collapsed')
@@ -130,18 +132,33 @@ try {
       await checkSidebarCap('hover')
       const edge = await sidebar.evaluate(node => {
         const css = getComputedStyle(node)
-        return { width: css.borderRightWidth, shadow: css.boxShadow }
+        return { width: css.borderRightWidth, color: css.borderRightColor, shadow: css.boxShadow }
       })
       assert.equal(edge.width, '1px')
       assert.notEqual(edge.shadow, 'none')
+      if (withWallpaper) {
+        assert.ok(alpha(edge.color) > .03 && alpha(edge.color) <= .08, '壁纸下悬停侧栏保留淡分界，不使用不透明硬竖线')
+        const shadow = [...edge.shadow.matchAll(/(-?[\d.]+)px/g)].map(match => Number(match[1]))
+        assert.ok(shadow.length === 4 && shadow[0] <= 4 && shadow[2] <= 12 && shadow[3] < 0, '阴影贴近边缘收窄，不铺成通高灰带')
+        await page.screenshot({ path: join(output, `${name}-hover-soft-edge.png`), animations: 'disabled' })
+      }
+      // 探针覆盖整个工作区，确保位于悬停侧栏下方，不依赖对话栏与画布的左右停靠顺序。
+      await canvas.evaluate(node => {
+        const probe = document.createElement('div')
+        probe.dataset.sidebarColorProbe = ''
+        probe.style.cssText = 'position:absolute;inset:0;z-index:1;pointer-events:none;background:rgb(240,20,50)'
+        node.closest('.session-workspace').append(probe)
+      })
       const red = await inner.screenshot({ path: join(output, `${name}-red-underlay.png`), animations: 'disabled' })
       const beforeProbe = await page.locator('[data-sidebar-color-probe]').evaluate(node => getComputedStyle(node).backgroundColor)
       await page.locator('[data-sidebar-color-probe]').evaluate(node => { node.style.backgroundColor = 'rgb(10,50,240)' })
       const blue = await inner.screenshot({ path: join(output, `${name}-blue-underlay.png`), animations: 'disabled' })
       assert.notEqual(await page.locator('[data-sidebar-color-probe]').evaluate(node => getComputedStyle(node).backgroundColor), beforeProbe)
       assert.equal((await raw(red)).equals(await raw(blue)), true, '画布变红或变蓝，侧栏的每一个像素均不变')
-      // 壁纸不能越过侧栏边界，未覆盖画布区域的颜色探针必须原样可见。
-      const sample = await sharp(await page.screenshot({ animations: 'disabled' })).extract({ left: 350, top: 500, width: 1, height: 1 }).raw().toBuffer()
+      // 壁纸不能越过侧栏边界，侧栏外的颜色探针必须原样可见。
+      const probeBounds = await page.locator('[data-sidebar-color-probe]').boundingBox()
+      assert.ok(probeBounds.x < (await sidebar.boundingBox()).width, '颜色探针确实延伸到悬停侧栏下方')
+      const sample = await sharp(await page.screenshot({ animations: 'disabled' })).extract({ left: Math.floor(probeBounds.x + probeBounds.width * .75), top: Math.floor(probeBounds.y + probeBounds.height / 2), width: 1, height: 1 }).raw().toBuffer()
       assert.deepEqual([...sample], [10, 50, 240])
       if (withWallpaper) {
         const layer = await inner.evaluate(node => {
@@ -208,7 +225,7 @@ try {
       await context.close()
     }
   }
-  for (const theme of ['century-blue', 'textured-gray']) for (const scene of ['home', 'session']) {
+  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) for (const scene of ['home', 'session']) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' })
     await context.addInitScript(value => localStorage.setItem('monkeyai.prefs', JSON.stringify({ customBackground: value })), background)
     const page = await context.newPage()
@@ -220,36 +237,45 @@ try {
     const inner = page.locator('.app-sidebar [data-slot="sidebar-inner"]')
     const tint = () => inner.evaluate(node => {
       const css = getComputedStyle(node, '::after')
-      return { content: css.content, background: css.backgroundColor, pointerEvents: css.pointerEvents, zIndex: css.zIndex }
+      return { content: css.content, background: css.backgroundColor, image: css.backgroundImage, shadow: css.boxShadow, pointerEvents: css.pointerEvents, zIndex: css.zIndex }
     })
     const name = `${theme}-${scene}`
-    if (scene === 'home') {
-      assert.deepEqual(await tint(), { content: '\"\"', background: 'rgba(255, 255, 255, 0.04)', pointerEvents: 'none', zIndex: '-1' }, '创建页收起窄栏只叠加 4% 白色，不遮挡图标或点击')
-      assert.equal(await page.evaluate(() => Boolean(document.elementFromPoint(20, 16)?.closest('.app-titlebar'))), true, '提白层不拦截顶部拖动区域')
-      const after = await page.screenshot({ path: join(output, `${name}-collapsed-tint.png`), animations: 'disabled' })
-      const hideTint = await page.addStyleTag({ content: '.app-sidebar [data-slot="sidebar-inner"]::after { display: none !important; }' })
-      const before = await page.screenshot({ path: join(output, `${name}-collapsed-before.png`), animations: 'disabled' })
-      await hideTint.evaluate(node => node.remove())
-      const strip = { left: 0, top: 0, width: 48, height: 1000 }
-      const afterStrip = await raw(await sharp(after).extract(strip).toBuffer()), beforeStrip = await raw(await sharp(before).extract(strip).toBuffer())
-      assert.ok(afterStrip.some((value, i) => value > beforeStrip[i]), '窄栏实际像素确实略微提亮')
-      const outside = { left: 48, top: 0, width: 1392, height: 1000 }
-      assert.equal((await raw(await sharp(after).extract(outside).toBuffer())).equals(await raw(await sharp(before).extract(outside).toBuffer())), true, '窄栏之外画面逐像素保持不变')
-    } else assert.equal((await tint()).content, 'none', '普通会话收起窄栏保持原状')
+    const collapsedTint = await tint()
+    assert.equal(collapsedTint.content, '\"\"', '创建页和会话页都显示侧栏分区')
+    assert.equal(collapsedTint.pointerEvents, 'none', '分区层不拦截点击')
+    assert.equal(collapsedTint.zIndex, '-1', '分区层位于图标下方')
+    assert.equal(collapsedTint.shadow, 'none', '侧栏不画通高硬边或阴影')
+    assert.ok(collapsedTint.image.includes('linear-gradient'), '侧栏分区在右缘逐渐淡出')
+    assert.equal(await page.evaluate(() => Boolean(document.elementFromPoint(20, 16)?.closest('.app-titlebar'))), true, '分区层不拦截顶部拖动区域')
+    const after = await page.screenshot({ path: join(output, `${name}-collapsed-tint.png`), animations: 'disabled' })
+    const hideTint = await page.addStyleTag({ content: '.app-sidebar [data-slot="sidebar-inner"]::after { display: none !important; }' })
+    const before = await page.screenshot({ path: join(output, `${name}-collapsed-before.png`), animations: 'disabled' })
+    await hideTint.evaluate(node => node.remove())
+    const strip = { left: 0, top: 0, width: 48, height: 1000 }
+    const afterStrip = await raw(await sharp(after).extract(strip).toBuffer()), beforeStrip = await raw(await sharp(before).extract(strip).toBuffer())
+    const at = (pixels, x) => [...pixels.subarray((500 * 48 + x) * 4, (500 * 48 + x) * 4 + 3)]
+    const interior = at(afterStrip, 24), original = at(beforeStrip, 24)
+    const change = interior.reduce((sum, value, i) => sum + value - original[i], 0)
+    assert.ok(['light', 'century-blue'].includes(theme) ? change < -10 : change > 10, '侧栏实际像素随主题压暗或提亮，不再统一提白')
+    const edge = at(afterStrip, 47), originalEdge = at(beforeStrip, 47)
+    const edgeChange = edge.reduce((sum, value, i) => sum + Math.abs(value - originalEdge[i]), 0)
+    assert.ok(edgeChange < Math.abs(change) / 2, '接缝处的底色逐渐淡出，不出现硬分界')
+    const outside = { left: 48, top: 0, width: 1392, height: 1000 }
+    assert.equal((await raw(await sharp(after).extract(outside).toBuffer())).equals(await raw(await sharp(before).extract(outside).toBuffer())), true, '窄栏之外画面逐像素保持不变')
     await page.locator('.app-sidebar[data-slot="sidebar-container"]').hover({ position: { x: 20, y: 450 } })
     await page.waitForFunction(() => document.querySelector('.app-sidebar[data-slot="sidebar-container"]')?.getBoundingClientRect().width >= 255)
-    assert.equal((await tint()).content, 'none', '悬停展开不提白')
+    assert.deepEqual(await tint(), collapsedTint, '悬停展开保留同一层渐隐底色')
     await page.locator('.app-sidebar [data-slot="sidebar-trigger"]').click()
     await page.mouse.move(1000, 10)
-    assert.equal((await tint()).content, 'none', '固定展开不提白')
+    assert.deepEqual(await tint(), collapsedTint, '固定展开保留同一层渐隐底色')
     await page.locator('.app-sidebar [data-slot="sidebar-trigger"]').click()
     await page.mouse.move(1000, 10)
     await page.waitForFunction(() => document.querySelector('[data-slot="sidebar-gap"]').getBoundingClientRect().width === 48)
-    assert.equal((await tint()).content, scene === 'home' ? '\"\"' : 'none', '重新收起只在创建页恢复提白')
+    assert.deepEqual(await tint(), collapsedTint, '重新收起不改变渐隐底色')
     await page.evaluate(async () => { const { usePrefs } = await import('/src/shared/prefs/store.ts'); await usePrefs.getState().saveBackground(null) })
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-custom-background'))
     assert.equal((await tint()).content, 'none', '无背景图时保持原主题')
-    console.log(`通过创建页提白范围 ${name}`)
+    console.log(`通过侧栏底色与边界 ${name}`)
     await context.close()
   }
   assert.deepEqual(errors, [])

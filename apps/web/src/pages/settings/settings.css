@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖设置弹窗标记、共享控件插槽和现有主题变量；下拉悬停混色在根主题中预计算，兼容 Win7。
+ * [INPUT]: 依赖设置弹窗标记、共享控件插槽和现有主题及壁纸层级变量；下拉悬停混色在根主题中预计算，兼容 Win7。
  * [OUTPUT]: 设置页采用浅底分组、无硬边的次级按钮和下拉框、平面导航；下拉框用中性浅底，不和阅读面同色。打开的下拉选项与框内文字左缘对齐，并有浅灰悬停和当前项。形状沿用现有主题的方圆矩形，主操作、危险操作、校验和键盘焦点保持独立。
- * [POS]: SettingsDialog 的局部视觉层；门户控件只在设置打开期间生效，不改变工作台或设计画布。
+ * [POS]: SettingsDialog 的局部视觉层；壁纸下所有分区共用卡片、字段和中性高亮层级，门户控件只在设置打开期间生效；移除壁纸恢复原主题，不改变工作台或设计画布。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .settings-dialog {
@@ -118,7 +118,7 @@
   --settings-menu-selected: color-mix(in oklab, var(--foreground) 7%, var(--popover));
 }
 
-:root[data-settings-open]:not(.dark):not([data-theme]) {
+:root[data-settings-open]:not(.dark):not([data-theme]):not([data-custom-background]) {
   --settings-control: #f0f0f0;
   --settings-control-hover: color-mix(in oklab, var(--foreground) 6%, #f0f0f0);
   --settings-menu: #fff;
@@ -157,6 +157,115 @@
 
 :root[data-settings-open] [data-slot='select-item'][data-selected]:not(:hover):not([data-highlighted]) {
   background: var(--settings-menu-selected);
+}
+
+/* 设置变量也放在根上，让门户菜单和内层编辑弹窗使用同一套中性层级。 */
+html:root[data-custom-background][data-settings-open] {
+  --settings-control: var(--theme-field-veil);
+  --settings-control-hover: var(--theme-highlight-veil);
+  --settings-menu-hover: var(--theme-highlight-veil);
+  --settings-menu-selected: var(--theme-highlight-veil);
+}
+
+html:root[data-custom-background][data-settings-open] .settings-dialog {
+  --settings-surface: var(--theme-card-veil);
+  --settings-group: var(--theme-card-veil);
+  --settings-control: var(--theme-field-veil);
+}
+
+/* 自绘资源卡片读取上面的变量；账号、版本与诊断的普通分组没有 Card 插槽。 */
+html:root[data-custom-background] .settings-dialog [data-settings-scroll] :is(
+  [class~='bg-muted/35'],
+  ul.rounded-md.border,
+  ul.rounded-xl.border,
+  div.rounded-xl.border,
+  section.rounded-xl.border,
+  details.rounded-xl.border,
+  .browser-setup
+) {
+  background-color: var(--theme-card-veil);
+}
+
+html:root[data-custom-background] .settings-dialog :is(
+  .bg-muted,
+  [class~='bg-muted/20'],
+  [class~='bg-muted/30'],
+  .resource-item-media,
+  .model-resource-kind,
+  [data-slot='badge'].bg-secondary,
+  .browser-setup-icon,
+  .browser-install-address,
+  .browser-extension-path
+) {
+  background-color: var(--theme-highlight-veil);
+}
+
+/* 浮雕主题的设置控件有更具体的实色规则；只压底色，不覆盖错误边、焦点环或禁用透明度。 */
+html:root[data-custom-background][data-settings-open] :is(
+  [data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']
+) :is(
+  [data-slot='button'][data-variant='outline'],
+  [data-slot='button'][data-variant='secondary'],
+  [data-slot='input'],
+  [data-slot='textarea'],
+  [data-slot='select-trigger'],
+  .resource-search
+) {
+  background-color: var(--theme-field-veil) !important;
+}
+
+html:root[data-custom-background][data-settings-open] :is(
+  [data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']
+) [data-slot='button'][data-variant='default']:not(:disabled):not([aria-pressed]) {
+  background-color: var(--theme-control-veil) !important;
+}
+
+html:root[data-custom-background][data-settings-open] :is(
+  [data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']
+) [data-slot='button'][data-variant='default']:not(:disabled):not([aria-pressed]):hover {
+  background-color: var(--theme-control-hover-veil) !important;
+}
+
+html:root[data-custom-background][data-settings-open] :is(
+  [data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']
+) :is(
+  [data-slot='button']:not([data-variant='default'], [data-variant='link'], [data-variant='destructive'], [class*='destructive']):not(:disabled):is(:hover, [aria-expanded='true']),
+  [data-slot='select-trigger']:not(:disabled):is(:hover, [data-popup-open])
+) {
+  background-color: var(--theme-highlight-veil) !important;
+}
+
+html:root[data-custom-background] .settings-dialog :is(
+  .settings-appearance button[aria-pressed='true'],
+  .resource-layout-toggle button[aria-pressed='true'],
+  .resource-filter-trigger[data-active],
+  [data-sliding-indicator],
+  [data-resource-layout='list'] :is(.resource-card, .model-resource, .connector-resource):is(:hover, :focus-within),
+  button[class~='hover:bg-accent']:not(:disabled):hover,
+  [class~='hover:bg-muted/35']:hover,
+  summary[class~='hover:bg-muted/30']:hover
+) {
+  background-color: var(--theme-highlight-veil) !important;
+  box-shadow: none;
+}
+
+html:root[data-custom-background] .settings-dialog .settings-appearance button[aria-pressed='true'] {
+  color: var(--settings-text) !important;
+}
+
+/* 门户菜单不在设置弹窗里面；命名主题的选项也不能退回实色高光。 */
+html:root[data-custom-background][data-settings-open] :is(
+  [data-slot='select-item']:is([data-selected], [data-highlighted], :hover, :focus-visible),
+  :is([data-slot='dropdown-menu-item'], [data-slot='dropdown-menu-checkbox-item'], [data-slot='dropdown-menu-radio-item'], [data-slot='dropdown-menu-sub-trigger']):not([data-variant='destructive']):is(:hover, :focus-visible, [data-highlighted], [data-selected]),
+  label[class~='hover:bg-accent']:hover
+) {
+  background-color: var(--theme-highlight-veil) !important;
+}
+
+/* 选中底板已经铺过高亮，页签文字所在的按钮不再叠第二层。 */
+html:root[data-custom-background] .settings-dialog [data-slot='tabs-list'][data-sliding] [data-slot='tabs-trigger'][data-active] {
+  background-color: transparent !important;
+  box-shadow: none;
 }
 
 @media (max-width: 639px) {

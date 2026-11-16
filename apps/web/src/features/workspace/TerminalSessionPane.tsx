@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖独立终端槽位、xterm 显示器、主题、剪贴板和宿主错误提示。
- * [OUTPUT]: 提供单个终端的字符显示、剪贴板与异常恢复；本机链接显式展开浏览器面板，标签和生命周期入口由 TerminalPane 统一提供。
+ * [OUTPUT]: 提供单个终端的字符显示、剪贴板与异常恢复；壁纸背景使用 xterm 可解析的透明色值；本机链接显式展开浏览器面板，标签和生命周期入口由 TerminalPane 统一提供。
  * [POS]: workspace 单个终端显示器；隐藏只解除附着，进程由目标 runtime 持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,8 +24,9 @@ import type { TerminalSession } from '@/services/terminal/client'
 import '@xterm/xterm/css/xterm.css'
 
 // 选区颜色跟随主题：xterm 默认是 30% 的白色，叠在浅色背景上看不出选中了什么
-function terminalTheme(dark: boolean, wallpaper: boolean): ITheme {
-  const background = wallpaper ? 'transparent' : dark ? '#151515' : '#ffffff'
+export function terminalTheme(dark: boolean, wallpaper: boolean): ITheme {
+  // xterm 的命名色解析拒绝透明色；显式 RGBA 才不会回退到黑底。
+  const background = wallpaper ? '#00000000' : dark ? '#151515' : '#ffffff'
   return dark
     ? { background, foreground: '#ddd', cursor: '#ddd', selectionBackground: 'rgba(221, 221, 221, 0.28)', selectionInactiveBackground: 'rgba(221, 221, 221, 0.16)' }
     : { background, foreground: '#252525', cursor: '#252525', selectionBackground: 'rgba(37, 37, 37, 0.18)', selectionInactiveBackground: 'rgba(37, 37, 37, 0.1)' }
