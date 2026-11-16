@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的侧栏组件、React DOM 与隔离 DOM。
- * [OUTPUT]: 验证 rail 插槽不受内容层裁切；手柄拖动调宽并在松手时保存、单击不切换折叠、折叠态拖动先钉开、取消时回退。
+ * [OUTPUT]: 验证独立 rail 插槽、逐帧合并和局部预览、边界去重、松手前未绘制的最终宽度，以及取消和卸载清理；保留单击不折叠与折叠态先钉开。
  * [POS]: 侧栏手柄交互回归；布局几何由替身给定，样式不参与。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -72,13 +72,14 @@ test('侧栏手柄：拖动调宽并在松手时保存，单击不切换折叠�
     panel.getBoundingClientRect = () => ({ width: 256, height: 800, left: 0, top: 0, right: 256, bottom: 800, x: 0, y: 0, toJSON() {} }) as DOMRect
     return { wrapper, sidebar, rail }
   }
-  const pointer = async (target: EventTarget, type: string, clientX: number) => {
+  const pointer = async (target: EventTarget, type: string, clientX: number, paint = true) => {
     await React.act(async () => { target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 7 })) })
+    if (paint) await dom.settle()
   }
   const click = async (target: EventTarget) => {
     await React.act(async () => { target.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })) })
   }
-  const width = (wrapper: HTMLElement) => wrapper.style.getPropertyValue('--sidebar-width')
+  const width = (wrapper: HTMLElement) => wrapper.querySelector<HTMLElement>('[data-slot="sidebar"]')?.style.getPropertyValue('--sidebar-width') || wrapper.style.getPropertyValue('--sidebar-width')
   const shield = () => [...document.body.children].find(node => node !== container && (node as HTMLElement).style.cursor === 'col-resize')
 
   // 展开态：抖动不算拖，过了阈值开始跟手，两头夹在范围内，松手只保存一次，补上来的 click 不折叠
@@ -145,4 +146,66 @@ test('侧栏手柄：拖动调宽并在松手时保存，单击不切换折叠�
   assert.equal(sidebar.hasAttribute('data-resizing'), false)
   await click(rail)
   assert.deepEqual(opens, [], '没有 onResize 时点击也不切换')
+
+  ;({ wrapper, sidebar, rail } = await mount({ initialOpen: true, resizable: true }))
+  // 同一帧多次移动只应用最新位置，主区不继承逐帧变化的宽度变量。
+  await pointer(rail, 'pointerdown', 256)
+  for (let x = 300; x < 320; x++) await pointer(window, 'pointermove', x, false)
+  assert.equal(width(wrapper), '16rem', '下一帧前不重复写样式')
+  await dom.settle()
+  assert.equal(width(wrapper), '319px', '一帧使用最新位置')
+  assert.equal(wrapper.style.getPropertyValue('--sidebar-width'), '16rem', '拖动不改整个壳层的继承变量')
+
+  // 统计实际样式写入，而不只验证请求了多少个动画帧。
+  const writes: string[] = []
+  const setProperty = sidebar.style.setProperty.bind(sidebar.style)
+  sidebar.style.setProperty = (name, value, priority) => {
+    if (name === '--sidebar-width') writes.push(value ?? '')
+    setProperty(name, value, priority)
+  }
+  for (let x = 320; x < 340; x++) await pointer(window, 'pointermove', x, false)
+  await dom.settle()
+  assert.deepEqual(writes, ['339px'], '二十次移动只写一次宽度')
+  await pointer(window, 'pointermove', 1000)
+  writes.length = 0
+  await pointer(window, 'pointermove', 1100)
+  await pointer(window, 'pointermove', 1200)
+  assert.deepEqual(writes, [], '到达宽度上限后不重复写相同值')
+
+  const saved = [...widths]
+  await pointer(window, 'pointermove', 350, false)
+  await pointer(window, 'pointerup', 350, false)
+  assert.deepEqual(widths, [...saved, 350], '松手早于下一帧也保存最新位置')
+  assert.equal(wrapper.style.getPropertyValue('--sidebar-width'), '350px')
+  assert.equal(sidebar.style.getPropertyValue('--sidebar-width'), '', '松手移除临时宽度')
+  writes.length = 0
+  await dom.settle()
+  assert.deepEqual(writes, [], '松手取消未执行帧')
+
+  for (const cancel of ['pointercancel', 'blur']) {
+    await pointer(rail, 'pointerdown', 256)
+    await pointer(window, 'pointermove', 320)
+    await pointer(window, 'pointermove', 360, false)
+    if (cancel === 'blur') await React.act(async () => { window.dispatchEvent(new win.Event('blur')) })
+    else await pointer(window, cancel, 360, false)
+    writes.length = 0
+    await dom.settle()
+    assert.equal(width(wrapper), '350px', cancel + ' 恢复保存的宽度')
+    assert.equal(sidebar.style.getPropertyValue('--sidebar-width'), '')
+    assert.equal(sidebar.hasAttribute('data-resizing'), false)
+    assert.equal(shield(), undefined)
+    assert.deepEqual(widths, [...saved, 350], cancel + ' 不提交')
+    assert.deepEqual(writes, [], cancel + ' 不留下迟到的宽度更新')
+  }
+
+  await pointer(rail, 'pointerdown', 256)
+  await pointer(window, 'pointermove', 400, false)
+  await React.act(async () => root.render(null))
+  writes.length = 0
+  await dom.settle()
+  assert.deepEqual(writes, [], '卸载取消未执行帧')
+  assert.deepEqual(widths, [...saved, 350], '卸载不提交宽度')
+  assert.equal(sidebar.hasAttribute('data-resizing'), false)
+  assert.equal(sidebar.style.getPropertyValue('--sidebar-width'), '')
+  assert.equal(shield(), undefined)
 })

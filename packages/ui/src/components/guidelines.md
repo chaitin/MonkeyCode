@@ -38,7 +38,7 @@
 - `separator.tsx`：分隔线。
 - `sheet.tsx`：基于 Dialog 的边缘抽屉；复用公共淡描边与浮窗阴影，保留侧滑动效。
 - `sidebar-menu-variants.ts`：侧栏菜单按钮的外观与尺寸配方；折叠优先级保持不变。
-- `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；可选 rail 插槽只挂载于桌面可折叠侧栏，作为 sidebar-inner 的兄弟节点，避免手柄被内容或壁纸裁切；`SidebarRail` 单击不切换折叠，接了 `onResize` 后可拖动调宽（拖动中直接写 `--sidebar-width`，松手回调像素宽度，折叠态拖动先钉开）。默认不带 title，避免系统提示盖住主题；说明由调用方放在 aria-label。
+- `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；可选 rail 插槽只挂载于桌面可折叠侧栏，作为 sidebar-inner 的兄弟节点，避免手柄被内容或壁纸裁切；`SidebarRail` 单击不切换折叠，接了 `onResize` 后可拖动调宽（拖动每帧只在侧栏子树写最新 `--sidebar-width`，相同像素宽度不重复写；松手取消待执行帧并同步最终宽度到壳层，再回调保存；取消和卸载移除局部预览并清理帧，折叠态拖动先钉开）。默认不带 title，避免系统提示盖住主题；说明由调用方放在 aria-label。
 - `skeleton.tsx`：加载占位。
 - `sonner.tsx`：主题化提示消息出口；弹窗存在时把顶部位置映射到底部，Sonner 统一计算锚点、堆叠和动画，最后一层关闭后恢复调用方位置。
 - `spinner.tsx`：加载旋转图标，细弧线样式；只用于真正在等加载的地方，任务进行中不用它。
