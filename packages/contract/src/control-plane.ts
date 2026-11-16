@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机 HTTP 服务、测试资源目录和 OAuth 固定凭据。
- * [OUTPUT]: 提供模型、资源、网关与身份接口替身，并记录请求供断言。
+ * [OUTPUT]: 提供默认 GPT 族模型、资源、网关与身份接口替身，并记录请求供断言。
  * [POS]: 契约测试的控制面；真实 runtime 通过 HTTP 调用，实例由场景回收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,7 +45,8 @@ export interface ServerResources {
   share?: (input: Record<string, unknown>, remove: boolean) => void
 }
 
-const MODEL = { id: MODEL_ID, model: 'wire-model', display_name: 'Model', protocol: 'anthropic', ownership_type: 'user', user: { id: 'owner', name: 'Owner' }, context_window_tokens: 2000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }
+// GPT 族默认启用代码模式，让工具剧本验证引擎真实默认值，而非强制覆盖模式。
+const MODEL = { id: MODEL_ID, model: 'gpt-fixture', display_name: 'Model', protocol: 'anthropic', ownership_type: 'user', user: { id: 'owner', name: 'Owner' }, context_window_tokens: 2000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }
 /** 目录里可选的图片模型（kind=image）：能力进程经 _monkeyai/gateway/image-model 拿它和网关密钥 */
 const IMAGE_MODEL = { id: IMAGE_MODEL_ID, model: 'image-router@image-model', display_name: 'Image Model', protocol: 'image_generation', kind: 'image', ownership_type: 'system', user: { id: 'owner', name: 'Owner' }, context_window_tokens: 0, max_output_tokens: 0, supports_vision: false, credit_multiplier: 1, image_config: { qualities: ['1K', '2K', '4K'], aspect_ratios: ['1:1', '16:9', '4:3', '3:4'], default_quality: '1K', default_aspect_ratio: '1:1', operations: ['generate', 'edit'] }, image_pricing: { base_credits_per_image: '1' } }
 

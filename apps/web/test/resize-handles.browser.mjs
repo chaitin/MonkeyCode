@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话、侧栏和工作台组件、生产压缩样式及本机 Electron 现代版/22。
- * [OUTPUT]: 验证四主题及跟随系统深浅色、改窗和缩放下的侧栏居中、显隐、收起、悬停展开和实际调宽；核对对话四边停靠与工作台横竖分栏手柄，以及兼容修正前后的设置下拉悬停色一致。
+ * [OUTPUT]: 验证四主题及跟随系统深浅色、改窗和缩放下的侧栏手柄、局部预览实时调宽且无宽度过渡、松手交接与收起悬停；核对对话四边停靠、工作台手柄及兼容前后设置下拉悬停色。
  * [POS]: node apps/web/test/resize-handles.browser.mjs；截图和兼容构建写临时目录，不连接真实账号，不代替 Win7 真机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -141,15 +141,28 @@ app.whenReady().then(() => {
         // 从短手柄实际拖动；拖动中即使离开原热区，居中短条也必须保持可见。
         const point = await geometry(rail)
         const originalWidth = (await sidebar.boundingBox()).width
+        const storedWidth = await sidebar.evaluate(node => node.closest('[data-slot="sidebar-wrapper"]').style.getPropertyValue('--sidebar-width'))
+        await page.emulateMedia({ colorScheme, reducedMotion: 'no-preference' })
         await page.mouse.move(point.x, point.y)
         await page.mouse.down()
         await page.mouse.move(point.x + 32, point.y, { steps: 6 })
         await page.waitForFunction(() => document.querySelector('[data-slot="sidebar"][data-resizing]'))
         assert.equal((await centered(rail)).opacity, 1, '拖动中保持显示')
+        await page.waitForFunction(expected => Math.abs(document.querySelector('.app-sidebar').getBoundingClientRect().width - expected) < 1, originalWidth + 32)
+        const preview = await sidebar.evaluate(node => ({
+          transition: getComputedStyle(node).transitionProperty,
+          localWidth: node.closest('[data-slot="sidebar"]').style.getPropertyValue('--sidebar-width'),
+          storedWidth: node.closest('[data-slot="sidebar-wrapper"]').style.getPropertyValue('--sidebar-width'),
+        }))
+        assert.equal(preview.transition, 'none', '正常动效模式下拖动也不做宽度过渡')
+        assert.notEqual(preview.localWidth, '', '拖动在侧栏子树预览宽度')
+        assert.equal(preview.storedWidth, storedWidth, '主区不继承逐帧变化的侧栏宽度变量')
         await page.mouse.up()
         await page.waitForFunction(() => !document.querySelector('[data-slot="sidebar"][data-resizing]'))
         const resizedWidth = (await sidebar.boundingBox()).width
         assert.ok(resizedWidth > originalWidth + 20, '真实指针能够调宽侧栏')
+        assert.equal(await sidebar.evaluate(node => node.closest('[data-slot="sidebar"]').style.getPropertyValue('--sidebar-width')), '', '松手移除局部预览')
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
 
         await sidebar.locator('[data-slot="sidebar-trigger"]').click()
         await page.mouse.move(900, 100)

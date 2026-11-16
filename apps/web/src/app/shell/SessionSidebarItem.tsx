@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、当前专家头像、提醒选择器、路由及父侧栏传入的选择和菜单动作。
- * [OUTPUT]: 提供会话行、可批量选择判定、只读提示、归档时间及文字提醒；菜单状态由父侧栏统一协调。
+ * [OUTPUT]: 提供会话行、可批量选择判定、只读提示、归档时间及文字提醒；菜单状态由父侧栏统一协调，窗口化列表保留完整位置和数量。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * [POS]: AppSidebar 的会话行；提醒与菜单共用行尾位置，归档无提醒时保留时间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -24,8 +24,10 @@ import { badgeOf, SidebarReminder } from './SidebarReminder'
 /** 执行中的会话不能删除，也不能被批量选中。 */
 export const isSessionSelectable = (session: SessionSummary) => session.status !== 'running'
 
-export function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpen, actionOpen, onActionOpenChange, onRowHover, menu, onSelect }: {
+export function SessionSidebarItem({ session: s, listPosition, listSize, pathname, selected, selecting, menuOpen, actionOpen, onActionOpenChange, onRowHover, menu, onSelect }: {
   session: SessionSummary
+  listPosition?: number
+  listSize?: number
   pathname: string
   selected: boolean
   /** 已经有选中项：普通点击也切换选中，不再打开会话 */
@@ -59,6 +61,8 @@ export function SessionSidebarItem({ session: s, pathname, selected, selecting, 
   return (
     <SidebarMenuItem
       className="sidebar-session"
+      aria-posinset={listPosition}
+      aria-setsize={listSize}
       data-context-session={s.id}
       data-menu-open={rowMenuOpen || undefined}
       onMouseEnter={onRowHover}

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件、store 工具和发送附件投影、文本长度转换。
-// [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限；错误同时携带原因码和原始报错；代码模式的内层调用保留父调用 id 供界面缩进；任务停止回执不发送思考片段；压缩通知区分临时开始提示与最终状态，透传成功记录的阈值与目标达成情况。
+// [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限；错误同时携带原因码和原始报错；代码模式的内层调用保留父调用 id 供界面缩进；任务停止回执不发送思考片段；压缩通知区分临时开始提示与最终状态，透传成功记录的阈值与目标达成情况；历史兼容提醒使用独立元信息，不混入正文或错误状态。
 // [POS]: session 的事件翻译层；通知使用工具预览，存储与发送由调用方负责。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -162,6 +162,10 @@ func errorUpdate(part *store.Part) Update {
 		meta["rawError"] = part.RawError
 	}
 	return Update{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "\n\n⚠️ " + part.Reason}, "_meta": meta}
+}
+
+func historyNoticeUpdate(part *store.Part) Update {
+	return Update{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": *part.Text}, "_meta": map[string]any{"historyNotice": true}}
 }
 
 func textChunk(kind, value string) Update {
@@ -343,6 +347,11 @@ func translateEngineEvent(ev *engine.Event, session *eventSession, pendingTool f
 			}
 		}
 		return outcome
+	case "history_notice":
+		if part := store.HistoryNoticePart(data["message"]); part != nil {
+			return one(historyNoticeUpdate(part))
+		}
+		return Outcome{}
 	case "task_notification":
 		if data["status"] == "stopped" {
 			return Outcome{}

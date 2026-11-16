@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工具投影、展示转换、全文读取、搜索字段位置和浏览器工具详情。
- * [OUTPUT]: 会话、子代理和文件调用记录使用 recordOnly，只显示调用记录正文与按需补读提示，不显示“完整调用记录”标题，不附参数、格式化结果、原始返回或技术详情入口；其他独立详情和额外批次记录保留默认收起的“查看技术详情”入口，ExecuteCode 不再单列结果或错误，原始打印与异常只保留在技术记录内，保留结构化结果、复制与全文读取；审批仍直接展示输入，内容更新保留展开选择；搜索选中时显示完整匹配记录并补读截断输出；切换搜索词保留已揭示的长记录，避免收缩触发自动翻页。
+ * [OUTPUT]: 会话、子代理和文件调用记录使用 recordOnly，只显示调用记录正文与按需补读提示，不显示“完整调用记录”标题，不附参数、格式化结果、原始返回或技术详情入口；其他独立详情和额外批次记录保留默认收起的“查看技术详情”入口，ExecuteCode 按真实工具名识别，纯目录查询不改变记录类型，不再单列结果或错误，原始打印与异常只保留在技术记录内，保留结构化结果、复制与全文读取；审批仍直接展示输入，内容更新保留展开选择；搜索选中时显示完整匹配记录并补读截断输出；切换搜索词保留已揭示的长记录，避免收缩触发自动翻页。
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -224,7 +224,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const labels = useServerLabels()
   const { action } = describeTool(call, cwd, labels)
   // 纯子步骤回显不另设批次入口；独有输出、异常和截断记录仍能在技术详情中查看。
-  const program = action === 'executeCode'
+  const program = call.name === 'ExecuteCode'
   const programResult = program && output !== undefined ? codeModeResult(output) : null
   const nestedOutputs = nestedCalls.filter(child => !child.outputTruncated && child.output !== undefined).map(child => child.output!.trim()).filter(Boolean)
   const repeatedOutput = (() => {

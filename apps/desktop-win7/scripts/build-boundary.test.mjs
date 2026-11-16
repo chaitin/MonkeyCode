@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖正式 electron-vite 配置、共享主进程和真实 Rollup 模块图。
- * [OUTPUT]: 验证兼容构建排除 PPTX/独立截图实现及现代原生依赖，禁用导出返回明确错误。
+ * [OUTPUT]: 验证兼容构建排除 PPTX/独立截图实现及现代原生依赖，保存与工作区导出均返回明确错误。
  * [POS]: Win7 构建边界回归；内存构建不覆盖 out，也不代替目标机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,11 +49,12 @@ test('正式兼容入口不加载 PPTX 实现或 sharp，保留独立 bootstrap'
   assert.ok(!modules.some(id => /(?:^|\/node_modules\/)(?:sharp|@img\/sharp[^/]*)(?:\/|$)/.test(id)), 'sharp 不能内联或外置到兼容包')
 })
 
-test('共享导出入口在兼容构建中明确拒绝调用，不读取工作区或加载原生库', async () => {
-  const { output } = await fixtureBundle(`export { exportSlideDeck } from ${JSON.stringify(sharedExport)}`)
+test('共享保存和工作区导出入口在兼容构建中明确拒绝调用，不读取工作区或加载原生库', async () => {
+  const { output } = await fixtureBundle(`export { exportSlideDeck, exportSlideDeckToWorkspace } from ${JSON.stringify(sharedExport)}`)
   const exports = {}
   new Function('exports', output.find(chunk => chunk.type === 'chunk' && chunk.isEntry).code)(exports)
   await assert.rejects(exports.exportSlideDeck({}, '/unavailable', {}), { message: 'editable_export_engine_unavailable' })
+  await assert.rejects(exports.exportSlideDeckToWorkspace('/unavailable', {}), { message: 'editable_export_engine_unavailable' })
 })
 
 test('独立截图入口在兼容包中明确拒绝，不加载现代驱动', async () => {

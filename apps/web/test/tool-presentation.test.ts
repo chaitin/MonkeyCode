@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 工具原始参数、输出与中英文动作词表。
+ * [OUTPUT]: 验证操作摘要、真实工具与技能搜索、任务更新真实名称、数据不变性及双语动作一致性。
+ * [POS]: 工具展示纯转换回归，不运行实际工具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { agentResult, capabilityResults, codeModeResult, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches, toolIdentity, toolInputPreview } from '../src/entities/tool-call/presentation.ts'
@@ -45,6 +51,50 @@ test('read, write and edit summaries show only the filename while keeping safe p
   const second = describeTool({ name: 'Read', title: 'Read', input: { file_path: '/repo/b/index.ts' } }, '/repo')
   assert.equal(first.summary, second.summary)
   assert.notDeepEqual(first.target, second.target, '同名文件仍导航至各自目录')
+})
+
+test('任务更新使用真实 subject，缺失时保留 ID，不把描述当名称', () => {
+  const input = { task_id: '20931a5b', subject: '定位持续协议错误，保证后续对话不受影响', description: '完整的执行说明不应变成标题', status: 'pending' }
+  const before = structuredClone(input)
+  const call = { name: 'TaskUpdate', title: 'TaskUpdate', input }
+  const described = describeTool(call)
+  assert.equal(described.action, 'taskUpdate')
+  assert.equal(described.summary, input.subject)
+  assert.equal(described.fullSummary, input.subject)
+  assert.equal(described.target, undefined)
+  assert.equal(described.code, false)
+  assert.deepEqual(input, before)
+  assert.equal(zhCN.tools.actions.taskUpdate, '更新任务')
+  assert.equal(enUS.tools.actions.taskUpdate, 'Update task')
+  assert.equal(describeTool({ ...call, input: { task_id: input.task_id, description: input.description, status: 'completed' } }).summary, input.task_id)
+  assert.equal(describeTool({ ...call, input: undefined }).summary, '')
+})
+
+test('工具与技能搜索使用真实调用的查询，不解析程序或改写记录', () => {
+  for (const [name, action] of [['ToolSearch', 'toolSearch'], ['SkillSearch', 'skillSearch']]) for (const query of ['mcp__monkey_browser__browser_open_tab', '查找图像编辑能力']) {
+    const input = { query, description: '不能覆盖搜索对象的描述' }
+    const before = structuredClone(input)
+    const described = describeTool({ name, title: name, input, summary: '不能覆盖搜索对象的小结' })
+    assert.equal(described.action, action)
+    assert.equal(described.summary, query)
+    assert.equal(described.fullSummary, query)
+    assert.equal(described.target, undefined)
+    assert.deepEqual(input, before)
+  }
+  for (const code of [
+    'const s = ALL_TOOLS.filter(t => t.name === "Read"); text(s);',
+    'text(search("Read"));',
+    'text((await tools.ToolSearch({query:"Read"})).output);',
+    'await tools.SkillSearch({query:"设计"}); await tools.Read({file_path:"README.md"});',
+  ]) {
+    const described = describeTool({ name: 'ExecuteCode', title: 'ExecuteCode', input: { code } })
+    assert.equal(described.action, 'executeCode')
+    assert.equal(described.summary, '')
+  }
+  assert.equal(zhCN.tools.actions.toolSearch, '搜索工具')
+  assert.equal(zhCN.tools.actions.skillSearch, '搜索技能')
+  assert.equal(enUS.tools.actions.toolSearch, 'Search tools')
+  assert.equal(enUS.tools.actions.skillSearch, 'Search skills')
 })
 
 test('code mode programs show only received summaries, never source code or legacy titles', () => {

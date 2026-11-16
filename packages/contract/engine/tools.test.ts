@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎夹具、模型剧本与 MCP 服务替身。
- * [OUTPUT]: 验证默认代码模式下工具搜索与真实 MCP 调用、连接器来源目录、固定顶层声明、可信调用标识及凭据不落盘。
+ * [OUTPUT]: 验证默认代码模式下工具搜索与真实 MCP 调用、搜索事件及父调用归属、连接器来源目录、固定顶层声明、可信调用标识及凭据不落盘。
  * [POS]: 能力工具的端到端契约；正常停机并释放文件锁后扫描完整 profile。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { GATEWAY_KEY } from '../src/control-plane.ts'
 import { startMcpServer } from '../src/mcp-server.ts'
 import { assertNotPersisted, codeCall, codeCatalog, codeSearch, lastCodeResult, liveRuntime, newSession, prompt, registerCapability, requireEngine, toolNames } from './harness.ts'
 
-// 能力的 MCP 工具由代码里的 search() 发现完整 Schema，再通过 tools 调用；顶层声明始终只有 ExecuteCode。
+// 能力的 MCP 工具由代码里的真实 ToolSearch 发现完整 Schema，再通过 tools 调用；顶层声明始终只有 ExecuteCode。
 // 调用打到能力服务时携带登记的请求头与会话归属，真实内层调用 id 由引擎生成，不沿用模型的外层 id。
 
 const SERVER = 'workspace'
@@ -30,6 +30,7 @@ test('the default code mode searches capability schemas and calls real tools wit
       const result = lastCodeResult(body)
       assert.equal(result.error, undefined, JSON.stringify(result))
       if (step === 2) {
+        assert.ok(result.tool_calls.some(call => call.name === 'ToolSearch' && call.status === 'completed'), 'search uses a real tool call')
         const schemas = JSON.parse(result.output) as { name: string; input_schema: { type?: string } }[]
         const review = schemas.find(tool => tool.name === `mcp__${SERVER}__review`)
         assert.ok(review, 'search finds the deferred review tool')
@@ -58,6 +59,10 @@ test('the default code mode searches capability schemas and calls real tools wit
   assert.deepEqual(live.model.errors, [])
   assert.equal(result.stopReason, 'end_turn')
   assert.equal(live.model.requests.length, 3)
+  const updates = live.page.notifications('session/update').map(params => params.update as {
+    sessionUpdate: string; name?: string; _meta?: { parentToolCallId?: string }
+  })
+  assert.ok(updates.some(update => update.sessionUpdate === 'tool_call' && update.name === 'ToolSearch' && update._meta?.parentToolCallId), 'the real search reaches the client with its parent program')
   const calls = mcp.requests.filter((request) => request.method === 'tools/call')
   assert.equal(calls.length, 1)
   const call = calls[0]!
@@ -95,7 +100,7 @@ test('the default code mode discovers opaque connector tools by business metadat
         assert.deepEqual(toolNames(body), ['ExecuteCode'])
         const catalog = codeCatalog(body)
         assert.ok(catalog.includes('mcp__c'), 'the initial code catalog lists the connector tools')
-        // 新版目录只列工具名与简述；业务名称和用途通过真实 search() 的检索结果验证，不要求旧 ToolSearch 文案。
+        // 新版目录只列工具名与简述；业务名称和用途通过真实 ToolSearch 的检索结果验证，不依赖目录说明文案。
         assert.ok(!catalog.includes(mcp.base) && !catalog.includes(GATEWAY_KEY), 'discovery context contains no connection credentials')
         return [codeSearch('致用 CRM')]
       }
@@ -103,6 +108,7 @@ test('the default code mode discovers opaque connector tools by business metadat
       const result = lastCodeResult(body)
       assert.equal(result.error, undefined, JSON.stringify(result))
       if (step === 2) {
+        assert.ok(result.tool_calls.some(call => call.name === 'ToolSearch' && call.status === 'completed'), 'search uses a real tool call')
         const schemas = JSON.parse(result.output) as { name: string; input_schema: unknown }[]
         const lookup = schemas.find(tool => tool.name.endsWith('__lookup'))
         assert.ok(lookup, 'search returns the connector tool')

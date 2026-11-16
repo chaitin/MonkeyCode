@@ -2,11 +2,12 @@
  * [INPUT]: 依赖 app/styles.css 的 --workspace-top-gap 作为品牌区顶部留白基准，--workspace-side-gap 定位间隙内的调宽手柄。依赖共享侧栏 rail 插槽、壳层类名与主题令牌。
  * 关系选择器以 sidebar-title-text 为目标，避免正文 span 随输入重算；位移动画交由 SidebarTitle 按实际距离加减速计算。手柄的上下定位只用物理边，保证生产压缩后仍垂直居中。
  * [OUTPUT]: 品牌行按内容撑高，顶部在工作台留白上增加 8px，底部 20px 让给当前设备小字，收起态仍留 20px；Logo、品牌文字与右侧按钮作为整体下移。固定侧栏与窄屏抽屉共用品牌区尺寸和会话行距。导航入口组下方增加 12px 留白，与项目等会话分组拉开距离。任务列表始终预留滚动条占位，归档展开和收起时列表宽度不变；仅滚动时显示细滚动条，停止后隐藏，兼容旧内核与窄屏抽屉。定义两栏间隙正中、沿主区高度居中且仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与产品名、团队名对齐、侧栏折叠、悬停浮层边界、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px、团队名 11px，缺少团队名时产品名字号不变；导航 15px，项目与会话标题 15px 常规字重、行高 32px，分组标题 13px，账号名 13px、邮箱 11px，相邻项目与会话行留 2px 空隙，共用圆角矩形浅底高亮，置顶与归档项目文件夹同为 15px 字号，高亮同样固定为 32px 高，长标题悬停时在行内滚动。新建会话和工具入口展开后图标与文字各成一列。归档行右侧按时间实际宽度占位，标题只保留 8px 渐隐，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，保留原有位置与图文间距，账号文字不与会话标题同列，收起时头像居中，底部账号行的外扩高亮与右侧面板底边对齐，四种主题共用 12px 底部内边距。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
- * 默认浅色的项目、时间及归档分组标签沿用 QwenWork 的四成黑，与八成黑的任务标题拉开层级；账号行悬停、聚焦、按下及菜单展开的外扩高亮与会话悬停共用约 4% 黑色浅底；深色与命名主题不变。
+ * 默认浅色无壁纸时侧栏底色固定为 #F8F8F8；导航、项目与会话标题保留原来的 15px 常规字重；项目、时间及归档分组标签沿用 QwenWork 的四成黑，与八成黑的导航及任务标题拉开层级；账号行悬停、聚焦、按下及菜单展开的外扩高亮与会话悬停共用约 4% 黑色浅底；深色与命名主题不变。
  * 远程连接行尾按名称占位，仅自身悬停、键盘聚焦或菜单展开时原位换成圆形三点按钮，切换不改变行宽。
  * 项目与归档文件夹共用固定 15px 的开合图标，不另加展开箭头；归档入口使用 17px 归档箱，在原 16px 图标列内居中，展开时只掀起盖子，箱体保持不动；项目三点按钮使用圆形高亮与阴影轮廓，项目分组标题的三点中心与下方行尾菜单对齐，创建项目菜单向右展开。
  * 整行导航入口统一使用 32px 高的圆角矩形高亮，涵盖新建会话与归档展开；账号行保留独立的外扩圆角高亮。固定侧栏导航与列表两侧实际留白统一为 14px，列表右侧内边距扣除 6px 滚动条占位；图标共用 16px 占位和 8px 图文间距，子会话统一缩进 24px，其图标左缘对齐父文件夹名称起点。
- * 侧栏菜单的圆角基准固定为浅色模式，不继承主题外壳圆角。归档组上方额外留出 8px，固定侧栏与窄屏抽屉一致。
+ * 侧栏菜单的圆角基准固定为浅色模式，不继承主题外壳圆角。归档组上方额外留出 8px，固定侧栏与窄屏抽屉一致。默认浅色悬停展开只保留 6% 字色的 1px 边线与贴边短阴影，不改变宽度及其他主题。
+ * 对话页收起态的品牌行与账号行向右平移面板间隙的一半，按完整可见窄栏居中；首页、悬停展开与固定展开不变。
  * [POS]: 工作台侧栏样式；固定侧栏不向间隙投影，悬停展开的浮层单独保留阴影。业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,6 +46,9 @@
   border-radius: 0;
   background: color-mix(in oklab, var(--sidebar) 94%, var(--muted));
   box-shadow: none;
+}
+:root:not(.dark):not([data-theme]):not([data-custom-background]) :is(.app-sidebar, [data-mobile='true']) [data-slot='sidebar-inner'] {
+  background: var(--sidebar);
 }
 
 /* 手柄独立于内容裁切层，短竖条居于两栏间隙正中；透明热区向侧栏内扩展，不遮挡主区面板。
@@ -140,6 +144,10 @@ html.dark:not([data-theme]) {
     border-right: 1px solid color-mix(in oklab, var(--sidebar-border) 80%, var(--foreground) 20%);
     box-shadow: 8px 0 24px color-mix(in oklab, var(--foreground) 12%, transparent);
   }
+  :root:not(.dark):not([data-theme]) .group[data-state='collapsed']:not([data-collapsible='icon']) > .app-sidebar[data-slot='sidebar-container'] {
+    border-right-color: color-mix(in oklab, var(--sidebar-foreground) 6%, transparent);
+    box-shadow: 3px 0 10px -6px color-mix(in oklab, var(--sidebar-foreground) 8%, transparent);
+  }
   .group[data-collapsible='icon'] > .app-sidebar[data-slot='sidebar-container'] {
     overflow: hidden;
   }
@@ -170,6 +178,10 @@ html.dark:not([data-theme]) {
   /* 收起态按钮是 32px。侧栏 3rem（48px）时左右各留 8px，紧凑但不贴边。 */
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] {
     padding-inline: 8px;
+  }
+  /* 面板左侧的间隙也属于可见窄栏，只移动内容，不改变侧栏占位和面板位置。 */
+  .app-shell[data-session-route] .group[data-collapsible='icon'] :is(.sidebar-brand, [data-slot='sidebar-footer']) {
+    transform: translateX(calc(var(--workspace-side-gap) / 2));
   }
   .group[data-collapsible='icon'] .app-sidebar .sidebar-tools {
     align-items: center;

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实侧栏、四种主题、宽窄窗口与隔离项目及归档会话。
- * [OUTPUT]: 验证项目和归档文件夹收起后高度归零，不露出首行底色，展开保留留白与动画，覆盖减少动态效果。
+ * [OUTPUT]: 验证项目和归档文件夹收起后高度归零，不露出首行底色；单行归档在宽窄屏均保留 32px 行高与 2px 底部留白，覆盖开合动画与减少动态效果。
  * [POS]: node apps/web/test/sidebar-collapse.browser.mjs；不连接真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ import { createServer } from 'vite'
 const require = createRequire(import.meta.url), { chromium } = require('playwright')
 const root = fileURLToPath(new URL('..', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'sidebar-collapse-'))
-const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
+const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
 let browser
 try {
   await server.listen()
@@ -71,7 +71,7 @@ try {
         const folderClip = folder.locator('.sidebar-list-clip')
         assert.equal(await settle(folderClip), 0, name + '：归档文件夹初始收起不留尾边')
         await folder.locator('.sidebar-folder-toggle').click()
-        assert.equal(await settle(folderClip), width < 768 ? 32 : 34, name + '：归档展开保留宽窄屏各自原有留白')
+        assert.equal(await settle(folderClip), 34, name + '：宽窄屏归档均保留 32px 会话与 2px 底部留白')
         await folder.locator('.sidebar-folder-toggle').click()
         assert.equal(await settle(folderClip), 0, name + '：归档文件夹再次收起完全归零')
         assert.equal(await projectClip.evaluate(node => getComputedStyle(node).transitionDuration), reducedMotion === 'reduce' ? '0s' : '0.22s', name + '：保留动画偏好')

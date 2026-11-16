@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 app-menu 与 locale 源码、Electron 替身。
- * [OUTPUT]: 验证应用菜单结构、原生 role、全选打到焦点页面、缩放快捷键写入设备偏好、语言装配和官网回调。
+ * [OUTPUT]: 验证应用菜单结构、原生 role、全选先交焦点页面限定范围、未处理时才原生全选、缩放快捷键写入设备偏好、语言装配和官网回调。
  * [POS]: macOS 应用菜单文案回归；主进程没有 i18n 库，这里核对映射。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,9 +60,9 @@ test('Windows / Linux 只要带快捷键的那几组 role，没有应用菜单�
   }
 })
 
-test('全选走当前焦点页面，不退回主窗口把对话一起选中', () => {
+test('全选走当前焦点页面，不退回主窗口把对话一起选中', async () => {
   const calls = []
-  const preview = { selectAll() { calls.push('preview') }, isDestroyed: () => false }
+  const preview = { executeJavaScript: async () => false, selectAll() { calls.push('preview') }, isDestroyed: () => false }
   const host = { selectAll() { calls.push('host') }, isDestroyed: () => false }
   assert.equal(selectAllTarget(preview, host), preview)
   assert.equal(selectAllTarget(null, host), host)
@@ -72,7 +72,28 @@ test('全选走当前焦点页面，不退回主窗口把对话一起选中', ()
   assert.equal(item.label, '全选')
   electron.webContents.getFocusedWebContents = () => preview
   item.click(null, { webContents: host })
+  await Promise.resolve()
   assert.deepEqual(calls, ['preview'])
+  electron.webContents.getFocusedWebContents = () => null
+})
+
+test('正文已处理时不再原生全选，页面关闭或执行失败不重放', async () => {
+  const item = applicationMenuTemplate('zh-CN', 'darwin').find(entry => entry.role === 'editMenu').submenu.find(entry => entry.accelerator === 'CommandOrControl+A')
+  const calls = []
+  for (const mode of ['handled', 'native', 'closed', 'failed']) {
+    const target = {
+      isDestroyed: () => mode === 'closed',
+      executeJavaScript: async code => {
+        assert.match(code, /monkeyai:select-all/)
+        if (mode === 'failed') throw new Error('页面已导航')
+        return mode === 'handled'
+      },
+      selectAll() { calls.push(mode) },
+    }
+    item.click(null, { webContents: target })
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.deepEqual(calls, ['native'])
 })
 
 test('官网菜单使用 shell 打开带 Help 来源的产品官网', () => {

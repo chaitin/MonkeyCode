@@ -1,9 +1,16 @@
 /*
  * [INPUT]: 依赖 UserMessageBubble 的正文结构、共享链接按钮与气泡字色。
- * [OUTPUT]: 原文预览保留换行、空行和缩进，最多显示六行；展开入口使用次级强调的普通文字链接；目标发起消息在气泡上方显示右对齐的蓝色图标与目标标签。
+ * [OUTPUT]: 新发送入场期间用独立快照替代真实消息而不影响布局；原文预览保留换行、空行和缩进，最多显示六行；展开入口使用次级强调的普通文字链接；目标发起消息在气泡上方显示右对齐的蓝色图标与目标标签。
  * [POS]: 用户气泡的局部布局；背景、圆角与字色仍遵循现有主题。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+.chat-message[data-message-arrival] { visibility: hidden; }
+.message-arrival-snapshot {
+  position: fixed;
+  z-index: 80;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
 .user-message-goal {
   display: inline-flex;
   align-items: center;

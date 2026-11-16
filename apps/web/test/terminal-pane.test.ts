@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实终端服务、传输、xterm 解析器及 JSDOM 的 DOM 与 MutationObserver。
- * [OUTPUT]: 验证浅色字符层与终端容器白底一致及壁纸透明恢复，验证恢复、显示缓存、剪贴板和退出；本机链接展开浏览器，打开外部链接失败不改变终端连接。
+ * [OUTPUT]: 验证浅色字符层与终端容器白底一致及壁纸使用显式 RGBA 透明色后恢复，验证恢复、显示缓存、剪贴板和退出；本机链接展开浏览器，打开外部链接失败不改变终端连接。
  * [POS]: 终端界面迁移回归；只替换网络、字体布局与菜单外壳。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -194,7 +194,7 @@ test('light terminal background matches the white panel and wallpaper stays tran
       document.documentElement.setAttribute('data-custom-background', '')
       await tick()
     })
-    assert.equal(term.options.theme.background, 'transparent')
+    assert.equal(term.options.theme.background, '#00000000')
   } finally {
     await React.act(async () => {
       document.documentElement.removeAttribute('data-custom-background')

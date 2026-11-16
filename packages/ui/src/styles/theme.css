@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 shadcn.css 基础色值、Tailwind 主题指令与 dark/data-theme/data-accent 状态。
- * [OUTPUT]: 提供字体、字号、控件尺寸、浅色主背景与侧栏底色、浮层淡描边与提示、菜单、对话框三级柔和阴影、弹层动效及八种强调色；统一强调字重，并保留嵌套语义字重。
+ * [OUTPUT]: 提供字体、字号、控件尺寸、默认浅色 #FEFEFE 主背景与 #F8F8F8 侧栏底色、浮层淡描边与提示、菜单、对话框三级柔和阴影、弹层动效及八种强调色；统一强调字重，并保留嵌套语义字重。
  * [POS]: 共享样式的产品主题层；在生成的 preset 后加载，供工作台与命名主题复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -99,7 +99,7 @@ pre,
 
 /* -- 默认浅色底色 -- */
 :root:not(.dark):not([data-theme]) {
-  --background: #fcfcfc;
+  --background: #fefefe;
   --sidebar: #f8f8f8;
 }
 

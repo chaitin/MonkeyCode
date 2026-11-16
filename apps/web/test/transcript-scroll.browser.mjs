@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、输入框、发送编排和贴底库，生产 CSS 与隔离预览运行时。
- * [OUTPUT]: 验证上翻后发送、快速回执、等待回执、多行输入收缩及流式跟随与退出。
+ * [OUTPUT]: 验证上翻后空闲发送、快速回执、等待回执、多行输入收缩及流式跟随与退出；运行中入队由气泡回归单独覆盖。
  * [POS]: node apps/web/test/transcript-scroll.browser.mjs；只替换入队应答，不调用模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,6 +53,7 @@ try {
         parts: [{ type: 'text', text: `第 ${i + 1} 条历史消息。\n\n${'这段正文用于验证长会话里的阅读位置。'.repeat(12)}` }],
       })) })
       window.transcriptScroll = {
+        idle: () => patch({ status: 'idle' }),
         slow: () => { slow = true },
         accept: () => { slow = false; accept() },
         submission: () => view().submission?.id,
@@ -85,6 +86,8 @@ try {
     await bottom()
     await up()
     await keepsReading()
+    // 本轮结束后发送；运行中发送只入队，不会出现提交占位。
+    await page.evaluate(() => window.transcriptScroll.idle())
     // 同一微任务内完成入队；发送中的占位可能根本不提交到 DOM。
     await input.fill('快速发送后回到底部')
     await input.press('Enter')
@@ -96,6 +99,7 @@ try {
     await keepsReading()
 
     // 高输入框在发送时收缩，消息区与内容会在同一次提交改变尺寸。
+    await page.evaluate(() => window.transcriptScroll.idle())
     await input.fill(Array.from({ length: 12 }, (_, i) => `多行草稿 ${i + 1}`).join('\n'))
     await page.evaluate(() => window.transcriptScroll.slow())
     await page.locator('.composer-send').click()
@@ -110,6 +114,7 @@ try {
     assert.ok(Math.abs(await position() - reading) < 2, '迟到回执不能再次覆盖用户的上翻')
 
     // 连续发送必须每次都恢复贴底；点击和 Enter 走同一行为。
+    await page.evaluate(() => window.transcriptScroll.idle())
     await input.fill('再次发送')
     await page.locator('.composer-send').click()
     await bottom()

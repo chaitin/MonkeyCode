@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话路由、工作区作用域、操作恢复、品牌状态、导航、工作区面板、搜索、退出与凭证配置弹窗。
- * [OUTPUT]: 所有会话共用 SessionWorkspace 的对话容器、四边停靠与工具插槽；路由页面通过同一工具插槽提供普通工具与设计内容；提供窗口标题，不展示顶部设备入口。
+ * [OUTPUT]: 所有会话共用 SessionWorkspace 的对话容器、四边停靠与工具插槽；路由页面通过同一工具插槽提供普通工具与设计内容；标记会话路由供收起侧栏按面板间隙居中；提供窗口标题，不展示顶部设备入口。
  * [POS]: 已登录页面的组合根；标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,6 +37,7 @@ export function AppShell() {
   return (
     <SidebarProvider
       className="app-shell"
+      data-session-route={sessionRoute || undefined}
       // 收起态图标栏。3rem 对齐 sidebar.css 里 32px 按钮的 8px 侧内边距，紧凑但不贴边。
       // 展开宽度跟着偏好走：侧栏右缘手柄拖完把像素宽度存回来，下次启动照旧。
       style={{ '--sidebar-width-icon': '3rem', ...(sidebarWidth ? { '--sidebar-width': `${sidebarWidth}px` } : null) } as CSSProperties}

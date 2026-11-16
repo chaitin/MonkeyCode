@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、Base UI、共享组件、sidebar-menu-variants 与共享关系样式。
- * [OUTPUT]: 提供侧栏布局、折叠上下文、菜单与调宽手柄；rail 插槽在桌面可折叠侧栏中独立于内容裁切层。
+ * [OUTPUT]: 提供侧栏布局、折叠上下文、菜单与调宽手柄；拖动每帧只在侧栏内应用最新宽度，松手同步到壳层并提交，取消或卸载清理待执行帧；rail 插槽独立于内容裁切层。
  * [POS]: 共享侧栏组件；按钮配方与交互分离，关系样式限定到具体控件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -283,8 +283,8 @@ function SidebarTrigger({
   )
 }
 
-// 手柄一直画着调宽光标，所以给了 onResize 就真的能拖：拖动中直接改 wrapper 上的 --sidebar-width，松手把最终像素宽度
-// 交给调用方保存；单击边缘不切换折叠，折叠态里拖动先把侧栏钉开，再跟着指针走。
+// 拖动宽度只在侧栏子树内逐帧预览，避免每次移动都让主区继承变量失效；松手再同步 wrapper 并保存。
+// 单击边缘不切换折叠，折叠态里拖动先把侧栏钉开，再跟着指针走。
 const RESIZE_DRAG_THRESHOLD = 3
 
 function SidebarRail({
@@ -324,23 +324,35 @@ function SidebarRail({
     const direction = container.dataset.side === "right" ? -1 : 1
     // 别拖到比窗口一半还宽：主区至少得留一半
     const limit = Math.max(minWidth, Math.min(maxWidth, Math.floor(window.innerWidth / 2)))
-    const previous = wrapper.style.getPropertyValue("--sidebar-width")
+    const previous = root.style.getPropertyValue("--sidebar-width")
     let width: number | undefined
+    let paintedWidth = startWidth
+    let frame = 0
     let shield: HTMLDivElement | undefined
     try { rail.setPointerCapture(pointerId) } catch { /* 测试环境的合成事件没有指针捕获 */ }
 
+    const paint = () => {
+      frame = 0
+      if (width === undefined || width === paintedWidth) return
+      paintedWidth = width
+      root.style.setProperty("--sidebar-width", `${width}px`)
+    }
     const finish = (commit: boolean) => {
       stopRef.current = null
       window.removeEventListener("pointermove", move, true)
       window.removeEventListener("pointerup", end, true)
       window.removeEventListener("pointercancel", cancel, true)
       window.removeEventListener("blur", cancel)
+      window.cancelAnimationFrame(frame)
       shield?.remove()
+      if (width !== undefined) {
+        // 先交接最新宽度，再恢复过渡；松手早于下一帧也不会漏掉最后的位置。
+        if (commit) wrapper.style.setProperty("--sidebar-width", `${width}px`)
+        if (previous) root.style.setProperty("--sidebar-width", previous)
+        else root.style.removeProperty("--sidebar-width")
+      }
       root.removeAttribute("data-resizing")
-      if (width === undefined) return
-      if (commit) onResize(width)
-      else if (previous) wrapper.style.setProperty("--sidebar-width", previous)
-      else wrapper.style.removeProperty("--sidebar-width")
+      if (commit && width !== undefined) onResize(width)
     }
     const move = (next: PointerEvent) => {
       if (next.pointerId !== pointerId) return
@@ -358,7 +370,7 @@ function SidebarRail({
       }
       next.preventDefault()
       width = Math.round(Math.min(limit, Math.max(minWidth, startWidth + delta)))
-      wrapper.style.setProperty("--sidebar-width", `${width}px`)
+      if (!frame && width !== paintedWidth) frame = window.requestAnimationFrame(paint)
     }
     const end = (next: PointerEvent) => {
       if (next.pointerId === pointerId) finish(true)

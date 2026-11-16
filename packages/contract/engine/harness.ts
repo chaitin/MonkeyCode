@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎二进制、runtime 启动器和本地 HTTP 替身。
- * [OUTPUT]: 提供实引擎场景、跨网络分块保持 UTF-8 原文的模型接收探针、默认代码模式的模型剧本与工具目录探针、失败分类与两段式文本后的原始结果解析，以及停机后的凭据落盘断言。
+ * [OUTPUT]: 提供 128K 上下文的实引擎场景、跨网络分块保持 UTF-8 原文的模型接收探针、默认代码模式的真实 ToolSearch 剧本与工具目录探针、失败分类与两段式文本后的原始结果解析，以及停机后的凭据落盘断言。
  * [POS]: 引擎契约测试的组合入口；设备标识由测试显式提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -151,7 +151,8 @@ export interface Live {
 export async function liveRuntime(t: TestContext, options: LiveOptions): Promise<Live> {
   const model = await startModel(options.turn, options.protocol)
   t.after(() => model.close())
-  const cp = await startControlPlane({ gateway: { baseUrl: model.url, protocol: options.protocol ?? 'openai_chat_completions', contextWindow: 32_000, maxOutput: 1000 },...(options.supportsVision === undefined ? {} : { supportsVision: options.supportsVision }), ...(options.resources ? { resources: options.resources } : {}) })
+  // 固定专家提示和真实工具目录已超过 32K；流程契约需留足窗口，不把上下文压缩混入流程剧本。
+  const cp = await startControlPlane({ gateway: { baseUrl: model.url, protocol: options.protocol ?? 'openai_chat_completions', contextWindow: 128_000, maxOutput: 1000 },...(options.supportsVision === undefined ? {} : { supportsVision: options.supportsVision }), ...(options.resources ? { resources: options.resources } : {}) })
   t.after(() => cp.close())
   const rt = await launchRuntime({
     engineBin: ENGINE_BIN,
@@ -216,7 +217,7 @@ export function codeCall(call: ToolCall): ToolCall {
 }
 
 export function codeSearch(query: string, limit = 8): ToolCall {
-  return { name: 'ExecuteCode', arguments: { code: `text(search(${JSON.stringify(query)}, ${limit}))` } }
+  return { name: 'ExecuteCode', arguments: { code: `text((await tools.ToolSearch({query:${JSON.stringify(query)},limit:${limit}})).output.results)` } }
 }
 
 /** 最新工具目录在模型消息中，不再作为顶层工具声明。 */

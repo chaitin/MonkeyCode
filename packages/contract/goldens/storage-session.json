@@ -593,7 +593,7 @@
       "window": 2000
     },
     "files": [],
-    "schema_version": 7,
+    "schema_version": 8,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<id:1>",
