@@ -46,8 +46,9 @@
 `pnpm package:win7`；完整发行编排是 `node scripts/package.mjs`。
 electron-builder 负责签名，打包脚本只把凭据透传给子进程。
 
-CI 里 `build.yml` 的 `desktop` job 也跑现代四目标（`mac-arm64`、`mac-x64`、
-`win-x64`、`linux-x64`）加 `win7-x64`，但只构建、不跑测试。linux 目标跑在容器里、
+CI 里 `build.yml` 的 `desktop` job 也跑现代五目标（`mac-arm64`、`mac-x64`、
+`win-x64`、`linux-x64`、`linux-arm64`）加 `win7-x64`，但只构建、不跑测试。两个 linux
+目标共用同一批 x64 runner，arm64 包靠交叉编译产出。linux 目标跑在容器里、
 家目录不跨 job 保留，所以那一步把 `electron_config_cache` 与 `ELECTRON_BUILDER_CACHE`
 都指到 `$(dirname $GITHUB_WORKSPACE)/.electron-cache/`（和 `PNPM_CONFIG_STORE_DIR`
 同一块持久盘）：第一次仍要下载，之后每个 job 复用。非 tag 时传

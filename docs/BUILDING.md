@@ -157,7 +157,7 @@ tag 工作流在安装依赖前运行 `scripts/release-preflight.mjs`，校验�
 
 macOS 正式安装包必须使用指定团队的 Developer ID 签名，CI 需提供 `MAC_CSC_LINK`；证书有密码时同时配置 `MAC_CSC_KEY_PASSWORD`。Windows 正式安装包必须经公司签名平台签名，CI 需提供 `WIN_SIGN_SERVER` 与 `WIN_SIGN_TOKEN`（见下文「Windows 签名」）。Apple API Key 公证需要三个字段完整；邮箱方式需要 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` 完整。只配置签名证书时不执行公证。tag 流程不接受本地试装参数 `--no-update` 或 `--dir`。
 
-CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
+CI 会构建 macOS arm64、macOS x64、Windows x64、Linux x64 和 Linux arm64，每个平台与架构各有一个 artifact；Linux arm64 在 Linux x64 runner 上交叉编译（Go 关 CGO、Rust 走 zig、Electron arm64 运行时由 electron-builder 下载，构建过程不执行 arm64 程序），需要 `linux/arm64` 上的原生运行验收时另行在 arm64 机器上做。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
 
 正式 Desktop 打包还必须提供 `MONKEYAI_RUNTIME_PUBLIC_KEY`，与 runtime 发行私钥对应。缺失、空白、无效或误传私钥时，预检和本地打包入口均在编译前失败；`--unsigned` 不豁免这项校验。普通开发构建及无更新源的 `--no-update`／`--dir` 试装允许缺省配置。鸿蒙发行在安装依赖前检查同一下载根与公钥，组包入口再用本次环境重新编译共享桌面壳；补配环境后不能继续使用缺少公钥的旧 out。签名文件、证书内容和密码不传入编译子进程。
 
