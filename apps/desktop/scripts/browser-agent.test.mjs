@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、浏览器能力与显式 WebSocket。
- * [OUTPUT]: 兼容代码结果的 JSON 与分段文本，验证父子代理共享浏览器授权、独立回执与图片产物，以及宿主凭据不落盘。
+ * [OUTPUT]: 通过真实 ToolSearch 发现截图 Schema，兼容代码结果的 JSON 与分段文本，验证父子代理共享浏览器授权、独立回执与图片产物，以及宿主凭据不落盘。
  * [POS]: 桌面能力集成回归；所有进程使用隔离夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,9 +18,9 @@ import { BrowserOperationStore } from '../src/main/browser/operations.ts'
 import { browserCapability } from '../src/main/browser/capability.ts'
 import { ACCESS_TOKEN, MODEL_ID, REFRESH_TOKEN, startControlPlane } from '../../../packages/contract/src/control-plane.ts'
 import { ENGINE_BIN, launchRuntime } from '../../../packages/contract/src/launch.ts'
-import { lastCodeResult } from '../../../packages/contract/engine/harness.ts'
+import { codeSearch, lastCodeResult } from '../../../packages/contract/engine/harness.ts'
 
-// 真引擎 + Go 运行时 + main 的浏览器能力，整条链路：默认代码模式里 search 发现截图工具，再在程序里调用，复用父会话的页面，
+// 真引擎 + Go 运行时 + main 的浏览器能力，整条链路：默认代码模式里 ToolSearch 发现截图工具，再在程序里调用，复用父会话的页面，
 // 调用带的是引擎定的工具调用 id（不是模型说的那个），截图作为图片回到模型，操作与产物记在浏览器服务里，宿主凭据不落盘。
 
 async function until(check, what) {
@@ -81,7 +81,7 @@ test('the real parent and child agents reach the same browser with separate rece
       let args = {}
       if (agentTurn) {
         assert.deepEqual(body.tools.map(tool => tool.function.name), ['ExecuteCode'], 'discovery never changes the native tool list')
-        // 代码结果把 search 的 JSON 再包一层，名字在 output 字符串里，不能按未转义的 "name" 去对原文。
+        // 代码结果把 ToolSearch 的 JSON 再包一层，名字在 output 字符串里，不能按未转义的 "name" 去对原文。
         const toolMessage = [...body.messages].reverse().find(message => message.role === 'tool' && typeof message.content === 'string')
         let codeResult = null
         if (toolMessage) {
@@ -93,11 +93,12 @@ test('the real parent and child agents reach the same browser with separate rece
         }
         const screenshot = schemas?.find(tool => tool?.name === 'mcp__monkey_browser__browser_screenshot')
         if (shot && (isChild || delegated)) callsTool = false
-        else if (shot) args = { code: `text((await tools["Agent"](${JSON.stringify({ description: 'View the shared browser', prompt: `Inspect browser_screenshot with search, then screenshot tab ${tabId}.`, subagent_type: 'general-purpose' })})).content)` }
+        else if (shot) args = { code: `text((await tools["Agent"](${JSON.stringify({ description: 'View the shared browser', prompt: `Inspect browser_screenshot with ToolSearch, then screenshot tab ${tabId}.`, subagent_type: 'general-purpose' })})).content)` }
         else if (screenshot) {
+          assert.ok(codeResult.tool_calls.some(call => call.name === 'ToolSearch' && call.status === 'completed'), 'discovery uses the real ToolSearch tool')
           assert.ok(screenshot.input_schema, 'browser screenshot is discoverable and loaded')
           args = { code: `text((await tools[${JSON.stringify(screenshot.name)}](${JSON.stringify({ tabId })})).content)` }
-        } else if (!codeResult) args = { code: 'text(search("mcp__monkey_browser__browser_screenshot", 1))' }
+        } else if (!codeResult) args = codeSearch('mcp__monkey_browser__browser_screenshot').arguments
         else assert.fail('browser screenshot is discoverable and loaded: ' + JSON.stringify(codeResult).slice(0, 800))
       }
       const delta = callsTool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'provider-call-' + step, type: 'function', function: { name: 'ExecuteCode', arguments: JSON.stringify(args) } }] } : { role: 'assistant', content: 'Browser image received.' }
@@ -141,7 +142,7 @@ test('the real parent and child agents reach the same browser with separate rece
   await until(async () => (tabs = await listTabs()) !== null, 'session registered with the browser service')
   tabId = tabs[0].id
 
-  const result = await ui.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'Find browser_screenshot with search, screenshot the shared page, then delegate a general-purpose child agent to screenshot the same page and finish.' }] })
+  const result = await ui.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'Find browser_screenshot with ToolSearch, screenshot the shared page, then delegate a general-purpose child agent to screenshot the same page and finish.' }] })
   assert.deepEqual(modelErrors, [], 'the provider fixture must preserve the original assertion failure')
   assert.equal(result.stopReason, 'end_turn')
   assert.ok(step >= 5, `parent and child must both search and screenshot, got ${step} turns`)

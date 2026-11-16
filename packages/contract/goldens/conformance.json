@@ -1891,5 +1891,75 @@
         "reason": "missing_sessionId"
       }
     }
+  },
+  "_monkeyai/kb/permissions/list": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/kb/permissions/update": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/kb/documents/restudy": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/kb/documents/move": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/kb/documents/batch": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
   }
 }

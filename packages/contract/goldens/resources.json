@@ -311,7 +311,7 @@
           "all": [
             {
               "id": "model",
-              "model": "wire-model",
+              "model": "gpt-fixture",
               "display_name": "Model",
               "protocol": "anthropic",
               "ownership_type": "user",
