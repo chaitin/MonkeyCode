@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 的 Menu、shell 与主进程的语言、产品名。
- * [OUTPUT]: 导出应用菜单模板和按语言装配函数；缩放快捷键写入与设置页相同的设备偏好。全选打到当前焦点页面。
+ * [OUTPUT]: 导出应用菜单模板和按语言装配函数；缩放快捷键写入设备偏好；全选先交焦点页面按正文范围处理，输入和独立网页保留原生行为。
  * [POS]: 三平台共用的应用菜单；保留原生编辑和窗口行为，品牌文案本地化，Help 提供官网入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,7 +22,7 @@ const WEBSITE_URL = 'https://work.baizhi.cloud/?utm_source=monkeyai-desktop&utm_
 
 /**
  * 全选要落到当前真正有焦点的页面。默认 role 只会选主窗口，点进 HTML/Office 预览后再按菜单全选，会把对话一起圈进去。
- * 主页面里的分栏再由页面按最后一次点击收窄。
+ * 先向焦点页面发送可取消事件，正文使用与快捷键相同的范围；未处理时才调用原生全选。
  */
 export function selectAllTarget(focused: WebContents | null, owner: WebContents | null): WebContents | null {
   if (focused && !focused.isDestroyed()) return focused
@@ -36,7 +36,11 @@ function selectAllItem(locale: Locale): MenuItemConstructorOptions {
     accelerator: 'CommandOrControl+A',
     click: (_item, window) => {
       const owner = (window as { webContents?: WebContents } | undefined)?.webContents ?? null
-      selectAllTarget(webContents.getFocusedWebContents(), owner)?.selectAll()
+      const target = selectAllTarget(webContents.getFocusedWebContents(), owner)
+      if (!target) return
+      void target.executeJavaScript('!document.dispatchEvent(new Event("monkeyai:select-all", { cancelable: true }))')
+        .then(handled => { if (handled !== true && !target.isDestroyed()) target.selectAll() })
+        .catch(() => { /* 页面导航或销毁后不向新页面重放全选。 */ })
     },
   }
 }

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
  * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除，目标输入沿用运行时的 u-goal- 消息标识；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；reply-fold 提供已结束回复的过程默认折叠预览；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；blocked 提供用量缺失停止原因与恢复操作，long-objective 验证多段长目标的单行摘要与下方滚动正文；goal-settings 提供默认预算配置预览，未自定义或留空恢复 2 亿 Token。
- * [POS]: test 的浏览器验收入口；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
+ * [POS]: test 的浏览器验收入口；select-scope 接入正式文字选择边界，供真实对话历史与输入隔离回归；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createElement, Fragment, useState } from 'react'
@@ -16,8 +16,10 @@ import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } fro
 import '../src/app/styles.css'
 import '../src/shared/ui/activity.css'
 import { applyWindowChrome } from '../src/app/window-chrome'
+import { installSelectScope } from '../src/shared/select-scope'
 
 const params = new URLSearchParams(location.search)
+if (params.has('select-scope')) installSelectScope()
 let handleGoal: ((request: { action: string; objective?: string }) => { goal: SessionGoal | null; execution_stopped: boolean }) | undefined
 if (params.has('background')) installPreviewCapability(DESIGN_UI_MCP_NAME, () => ({}))
 installPreviewRuntime(request => {

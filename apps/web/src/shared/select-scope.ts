@@ -1,16 +1,18 @@
 /**
  * [INPUT]: 依赖页面里已有的分栏、预览、对话、弹窗和工程面板。
- * [OUTPUT]: 记住最后一次点进的区域，让全选只覆盖该区域里可选择的正文。
+ * [OUTPUT]: 点击或聚焦均同步独立区域；文件正文、对话历史和输入互不连带，快捷键与桌面菜单共用正文全选，其他原生编辑保持不变。
  * [POS]: 文字选择边界；不拦截拖选、复制或其他快捷键，也不改会话多选、画布对象选择和终端自己的选区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
-/** 点进这些容器才算换了全选区域；越靠内的优先。 */
+/** 点击或聚焦这些容器才切换全选区域；越靠内的优先。 */
 export const SELECT_REGION_SELECTOR = [
   '.conversation-composer',
   '.chat-page',
+  '.chat-scroll',
   '.workspace-terminal',
   '.workspace-panel',
+  '.file-panel-body',
   '.session-workspace-tools',
   '.app-sidebar',
   '.media-project-preview',
@@ -24,14 +26,15 @@ const SCOPE = 'data-select-scope'
 
 export function selectionRegion(target: EventTarget | null): Element | null {
   if (!target || !('closest' in target) || typeof target.closest !== 'function') return null
-  return target.closest(SELECT_REGION_SELECTOR)
+  const region = target.closest(SELECT_REGION_SELECTOR) as Element | null
+  return region?.matches('.chat-page') ? region.querySelector('.chat-scroll') ?? region : region
 }
 
 export function activeSelectRegion(doc: Document): Element | null {
   return doc.querySelector(`[${SCOPE}="active"]`)
 }
 
-/** 只在点进一个区域时切换；点按钮、菜单或区域外的空白不改上次的区域。 */
+/** 点击或聚焦区域时切换；区域外的菜单和空白不改上次的范围。 */
 export function applySelectScope(doc: Document, region: Element | null): void {
   if (!region) return
   const current = activeSelectRegion(doc)
@@ -90,8 +93,22 @@ export function confineDocumentSelection(doc: Document): void {
   selection.addRange(range)
 }
 
+/** 返回 false 时交还原生编辑，例如输入框、终端或独立网页。 */
+export function selectScopedContent(doc: Document, region: Element | null = activeSelectRegion(doc)): boolean {
+  if (editingHost(doc) || !region?.matches('.file-panel-body, .chat-scroll')) return false
+  const selection = doc.getSelection()
+  if (!selection) return false
+  applySelectScope(doc, region)
+  const range = doc.createRange()
+  range.selectNodeContents(region)
+  selection.removeAllRanges()
+  selection.addRange(range)
+  collapseOutsideFields(doc, region)
+  return true
+}
+
 export function installSelectScope(doc: Document = document): () => void {
-  let confining = false
+  let frame: number | undefined
   const onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 && event.button !== 2) return
     const region = selectionRegion(event.target)
@@ -100,22 +117,38 @@ export function installSelectScope(doc: Document = document): () => void {
     // 同一次按下就要能拖选，样式得在浏览器开始选字前生效。
     void doc.documentElement.offsetWidth
   }
-  const onSelectionChange = () => {
-    if (confining) return
-    confining = true
-    try { confineDocumentSelection(doc) } finally { confining = false }
+  const onFocusIn = (event: FocusEvent) => {
+    applySelectScope(doc, selectionRegion(event.target))
   }
   const onSelectionChangeEvent = () => {
     const view = doc.defaultView
-    if (!view) return
-    // 不能在 selectionchange 里同步改选区，浏览器会在监听返回后覆盖这次修改。
-    view.queueMicrotask(() => onSelectionChange())
-    view.requestAnimationFrame(() => onSelectionChange())
+    if (!view || frame !== undefined) return
+    // 等浏览器完成原生选择后再检查；同一帧的连续变化只处理一次。
+    frame = view.requestAnimationFrame(() => {
+      frame = undefined
+      confineDocumentSelection(doc)
+    })
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'a' || editingHost(doc)) return
+    const region = selectionRegion(event.target) ?? activeSelectRegion(doc)
+    // 直接选择正文，避免原生整页全选先涂亮输入框占位文字。
+    if (selectScopedContent(doc, region)) event.preventDefault()
+  }
+  const onSelectAll = (event: Event) => {
+    if (!event.defaultPrevented && selectScopedContent(doc)) event.preventDefault()
   }
   doc.addEventListener('pointerdown', onPointerDown, true)
+  doc.addEventListener('focusin', onFocusIn, true)
   doc.addEventListener('selectionchange', onSelectionChangeEvent)
+  doc.addEventListener('keydown', onKeyDown)
+  doc.addEventListener('monkeyai:select-all', onSelectAll)
   return () => {
+    if (frame !== undefined) doc.defaultView?.cancelAnimationFrame(frame)
     doc.removeEventListener('pointerdown', onPointerDown, true)
+    doc.removeEventListener('focusin', onFocusIn, true)
     doc.removeEventListener('selectionchange', onSelectionChangeEvent)
+    doc.removeEventListener('keydown', onKeyDown)
+    doc.removeEventListener('monkeyai:select-all', onSelectAll)
   }
 }
