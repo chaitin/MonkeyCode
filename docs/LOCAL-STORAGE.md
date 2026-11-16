@@ -165,7 +165,13 @@ Linux 系统安装使用 sudo 发起者或 --run-as 指定的已有用户，状�
 
 服务端声明 device_binding 后，runtime 在原目录创建 device.enc.json，保存 Ed25519 种子及 server/user/machine 和 issuer 归属。首次创建要求原凭据明确属于当前账号与服务器。密钥写入和登记确认使用持久原子替换；损坏、解密失败或身份不匹配时不覆盖原文件。只认证握手不启用远程访问。远程开关与待同步撤销一同保存，迟到 ready 不能越过本机状态代次；boot_id、活动连接和 restore_revoked 不落盘。设备文件保留到显式删除本机数据，不随凭据换发而更换。
 
+设备页的 `device_state_unavailable` 同时覆盖读取、解密、校验和写入失败，不能仅凭提示判定磁盘不可写。runtime 日志保留 `device.enc.json stage=...`：`decode_envelope` 表示外层 JSON 无效，`decrypt` 表示当前数据密钥无法验证密文，`decode_payload`、`seed`、`state_values` 表示解密后的结构或字段无效；`stat`、`read_file`、`lock`、`write` 保留系统错误。格式与解密诊断不输出文件正文、密钥或 OAuth。后台启动、显式开关与重登均记录失败阶段。
+
+排查时先确认当前数据目录，再备份对应 profile。重新登录保留 `auth.json` 的数据密钥与 `device.enc.json`，因此不能修复已损坏或无法解密的设备文件。不要单独删除这两个文件来重试：服务端已登记原公钥时，另一把执行密钥会触发登记冲突。优先恢复同一 profile 的有效备份；没有有效备份时，需要另行制定服务端设备身份恢复方案，当前客户端不提供密钥重置。
+
 数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
+已有密钥原样复用。缺少 auth.json 或 dataKey 时，main 先检查当前和历史密文：`credentials.enc.json`、`device.enc.json`、`mcp.enc.json`、`gateway.enc.json` 和 `runtime/ohmyagent/connectors/user/local.enc.json`。任一文件存在，或无法确认文件是否存在时，拒绝生成替代密钥，也不向登录子进程交付落盘指令。显式登录提示保留应用数据并联系支持。新账号、空目录和只有明文数据的旧目录仍可初始化；磁盘格式不变。
+数据位置迁移清理覆盖所有 profile，包括已从账号索引移除的目录。auth.json 损坏、无法读取，密钥无法解封或解封后为空，或缺少密钥但仍有上述密文时，保留旧位置。递归删除账号中断后遗留的密文同样受此保护；重新登录不会将残留目录当成新账号换钥。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
 退出登录时 runtime 先撤销网关调用密钥（还需要 access token），删掉 credentials.enc.json，再撤销 OAuth token；runtime 不在运行时 main 把数据密钥交给 `monkeyai-runtime logout` 替它撤销（access token 快到期先续一次，删网关密钥，撤销两个 token，最后删文件；撤销期间一次新登录写进来的凭据不删），并兜底删文件。

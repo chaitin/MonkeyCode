@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsEn；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
- * [POS]: locales 的设置文案模块，由 en-US.ts 聚合；更新提示的产品名由品牌状态插值。
+ * [POS]: locales 的设置文案模块，由 en-US.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloudComputersEn } from './cloud-computers.ts'
@@ -59,7 +59,7 @@ export const settingsEn = {
     lidMacHint: 'To use with the lid closed, connect power, an external display, and a keyboard and mouse. Choosing Sleep or quitting the app makes this computer unavailable.',
     saving: 'Saving…', refresh: 'Refresh status', relogin: 'Sign out and sign in again', failed: 'Remote access could not be updated. Check your connection or sign in again, then retry.', failedWithCode: 'Remote access could not be updated. Check your connection or sign in again, then retry. Error code {{code}}',
     phases: { idle: 'Not connected', checking: 'Checking remote access', disabled: 'Remote access is off', connecting: 'Connecting', online: 'Connected and available to other devices', revocation_pending: 'Local access is off; syncing with the server', unsupported: 'This server does not support remote access yet', paused: 'Remote access is paused', error: 'Remote access is unavailable' },
-    reasons: { remote_access_unsupported: 'This server does not support remote access yet.', device_process_conflict: 'Another process is using this device identity. Exit that instance first.', device_revoked: 'Remote access is off. Enable remote access again on that device.', permission_denied: 'This login does not have remote access permission. Sign out and sign in again; the permission is requested at sign-in.', device_identity_required: 'Sign in again to confirm this computer’s identity.', device_identity_mismatch: 'The device identity does not match the current account or server.', device_state_unavailable: 'The device state could not be saved. Check local storage.', device_revocation_pending: 'The previous disable operation is still syncing. Wait before enabling access again.', authorization_state_unavailable: 'The server cannot verify permissions right now. Try again shortly.' },
+    reasons: { remote_access_unsupported: 'This server does not support remote access yet.', device_process_conflict: 'Another process is using this device identity. Exit that instance first.', device_revoked: 'Remote access is off. Enable remote access again on that device.', permission_denied: 'This login does not have remote access permission. Sign out and sign in again; the permission is requested at sign-in.', device_identity_required: 'Sign in again to confirm this computer’s identity.', device_identity_mismatch: 'The device identity does not match the current account or server.', device_state_unavailable: 'Local device data could not be read or saved. Please provide the diagnostic log for troubleshooting.', device_revocation_pending: 'The previous disable operation is still syncing. Wait before enabling access again.', authorization_state_unavailable: 'The server cannot verify permissions right now. Try again shortly.' },
   },
   credentials: {
     enableHint: 'This connector needs credentials. Add or reauthorize a credential, then select Enable connector.',

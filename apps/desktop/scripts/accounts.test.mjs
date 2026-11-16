@@ -508,7 +508,7 @@ test('logout lets the running runtime revoke first; otherwise the logout subcomm
   assert.equal(existsSync(f.runtimeCredentials(userId)), false)
 })
 
-test('login failures reported by the runtime become readable text in the preferred language; cancel and timeout keep their codes', async t => {
+test('runtime and storage login failures become readable text; cancel and timeout keep their codes', async t => {
   const f = fixture(t)
   const failure = reason => { f.setLoginFailure(new (class LoginError extends Error { constructor() { super(reason); this.name = 'LoginError'; this.reason = reason } })()) }
   failure('network_error')
@@ -522,6 +522,10 @@ test('login failures reported by the runtime become readable text in the preferr
   f.setLocale('en-US')
   failure('me_500')
   await assert.rejects(f.login(oldServer), /Sign-in failed \(me_500\)/)
+  f.setLoginFailure(new CodedError(ErrorCode.credentialsUnreadable))
+  await assert.rejects(f.login(oldServer), /Keep the app data and contact support/)
+  f.setLocale('zh-CN')
+  await assert.rejects(f.login(oldServer), /保留应用数据并联系支持/)
   f.setLoginFailure(new CodedError(ErrorCode.loginTimeout))
   await assert.rejects(f.login(oldServer), error => error.message === 'login_timeout')
   f.setLoginFailure(new CodedError(ErrorCode.loginCancelled))
@@ -616,10 +620,10 @@ test('old data is deleted after a data move only when every profile key, includi
   f.setStorageAvailable(false)
   assert.equal(f.accounts.dataKeysReadable(), false, 'a key that cannot be opened keeps the old data')
   f.setStorageAvailable(true)
-  // 损坏的 auth.json 里本来就取不出密钥，不阻止删除
+  // 无法确认损坏账号的密钥时保留旧数据，避免删除唯一可恢复的副本。
   mkdirSync(join(f.dir, 'profiles', 'broken'), { recursive: true })
   writeFileSync(join(f.dir, 'profiles', 'broken', 'auth.json'), '{not json')
-  assert.equal(f.accounts.dataKeysReadable(), true)
+  assert.equal(f.accounts.dataKeysReadable(), false)
 })
 
 test('runtime 证书错误保留原因码，不创建已登录账号', async t => {

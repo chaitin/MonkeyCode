@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面能力发现、账号 token 提供器和本机设备状态。
-// [OUTPUT]: 提供异步设备身份绑定、持久确认回调、状态查询、暂停与关闭；认证失效和权限拒绝映射为明确状态。
+// [OUTPUT]: 提供异步设备身份绑定、持久确认回调、状态查询、暂停与关闭；认证错误映射为明确状态，存储日志保留脱敏阶段。
 // [POS]: 托管和独立 runtime 的身份生命周期；只认证，不建立业务隧道。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -106,7 +106,7 @@ func (b *Binding) stop(closed bool) {
 	b.status = BindingStatus{Phase: "idle"}
 }
 
-func (b *Binding) publish(attempt *bindingAttempt, status BindingStatus) {
+func (b *Binding) publish(attempt *bindingAttempt, status BindingStatus, err error) {
 	b.mu.Lock()
 	if b.pending != attempt || attempt.ctx.Err() != nil || b.closed {
 		b.mu.Unlock()
@@ -115,7 +115,12 @@ func (b *Binding) publish(attempt *bindingAttempt, status BindingStatus) {
 	b.status = status
 	b.mu.Unlock()
 	if status.Reason != "" && b.opts.Log != nil {
-		b.opts.Log("device binding: " + status.Reason)
+		message := "device binding: " + status.Reason
+		var failure *stateError
+		if errors.As(err, &failure) {
+			message += ": " + failure.Error()
+		}
+		b.opts.Log(message)
 	}
 }
 
@@ -125,7 +130,7 @@ func (b *Binding) run(attempt *bindingAttempt) {
 	if err != nil {
 		status = BindingStatus{Phase: "error", Reason: bindingReason(err)}
 	}
-	b.publish(attempt, status)
+	b.publish(attempt, status, err)
 }
 
 func (b *Binding) bind(ctx context.Context) (BindingStatus, error) {
@@ -176,12 +181,16 @@ func (b *Binding) bindState(ctx context.Context, metadata *controlplane.RuntimeM
 	return BindingStatus{Phase: "bound", Device: &status}, nil
 }
 
-// 日志仅输出已知原因码，不透传可能含地址或秘密的底层错误文本。
+// 界面只输出已知原因码；状态 I/O 归为存储故障，不误导用户重新登录。
 func bindingReason(err error) string {
 	for _, known := range []error{ErrState, ErrIdentity, ErrCredentials, ErrStateChanged, controlplane.ErrRuntimeMetadata, controlplane.ErrRuntimeUpgrade, tunnel.ErrMessage} {
 		if errors.Is(err, known) {
 			return known.Error()
 		}
+	}
+	var stateFailure *stateError
+	if errors.As(err, &stateFailure) {
+		return ErrState.Error()
 	}
 	var failed *tunnel.Failure
 	if errors.As(err, &failed) {

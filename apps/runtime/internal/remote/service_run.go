@@ -1,5 +1,5 @@
 // [INPUT]: 依赖服务状态代次、可信发现、设备开关和 endpoint 生命周期。
-// [OUTPUT]: 执行身份恢复、撤销重试、发布重连及发现恢复；控制回执落盘即通知绑定完成。
+// [OUTPUT]: 执行身份恢复、撤销重试、发布重连及发现恢复；共用服务故障日志，控制回执落盘即通知绑定完成。
 // [POS]: Service 的后台协调循环；在线能力变化重建隧道，沿用授权和开关，控制 ready 落盘后才消费恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -39,9 +39,7 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 			status.Supported = false
 		}
 		// 界面只认原因码；具体错误只进日志，排查时才知道是握手、租约还是时钟
-		if s.opts.Log != nil {
-			s.opts.Log("remote access: " + status.Reason + ": " + err.Error())
-		}
+		s.logError(err)
 		if status.Device != nil && status.Device.PendingRevoke {
 			status.Phase = "revocation_pending"
 		} else {

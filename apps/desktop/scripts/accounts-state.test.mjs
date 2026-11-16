@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号索引、凭据与主进程模块替身。
- * [OUTPUT]: 验证账号缓存热路径、迁移与并发退出行为。
+ * [INPUT]: 依赖账号与凭据模块、AES-GCM、Electron 替身与可注入的文件系统故障。
+ * [OUTPUT]: 验证账号缓存、旧密钥迁移、新账号初始化、失钥保护、删除中断与迁移清理拒绝空密钥。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,9 +8,10 @@ import { modernPlatformFixture } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // 账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
@@ -52,9 +53,10 @@ function fixture(t) {
   }
   const ipc = loadModule(join(desktop, 'ipc.ts'), { electron })
   const credentials = loadModule(join(desktop, 'credentials.ts'), { electron, 'node:fs': fs, './secure-storage-backend': loadModule(join(desktop, 'secure-storage-backend.ts')) })
+  const loginTargets = []
   const cli = {
     LoginError: class LoginError extends Error {},
-    runLogin: async ({ target }) => { const user = { id: userId, name: 'User' }; const chosen = await target(user); realFs.writeFileSync(join(chosen.profileDir, 'credentials.enc.json'), '{"fixture":true}'); return user },
+    runLogin: async ({ target }) => { const user = { id: userId, name: 'User' }; const chosen = await target(user); loginTargets.push(chosen); realFs.writeFileSync(join(chosen.profileDir, 'credentials.enc.json'), '{"fixture":true}'); return user },
     runLogout: async () => {},
   }
   const accounts = loadModule(join(desktop, 'accounts.ts'), { './server-certificates': { fetchWithServerCertificate: (input, init) => modernPlatformFixture(electron).desktopPlatform().fetch(input, init) }, electron, 'node:fs': fs, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => undefined }, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
@@ -72,7 +74,7 @@ function fixture(t) {
       realFs.writeFileSync(join(dir, 'profiles', row.id, 'credentials.enc.json'), '{"fixture":true}')
     }
   }
-  return { accounts, handlers, credentials, reads, seed, readAuth, readIndex, call: (name, ...args) => handlers.get(name)(null, ...args) }
+  return { dir, fs, accounts, handlers, credentials, reads, seed, readAuth, readIndex, loginTargets, call: (name, ...args) => handlers.get(name)(null, ...args) }
 }
 
 test('the hot path never touches the disk after startup', t => {
@@ -138,4 +140,155 @@ test('removing an account drops its cached state and a later reload picks up fil
   f.accounts.reloadAccounts()
   assert.equal(f.accounts.currentAccount().id, otherId)
   assert.equal(f.accounts.isLoggedIn(otherId), true)
+})
+
+// 当前与历史版本都用 profile 数据密钥保护这些文件；普通目录和明文数据不构成阻断条件。
+const encryptedFiles = [
+  'credentials.enc.json', 'device.enc.json', 'mcp.enc.json', 'gateway.enc.json',
+  'runtime/ohmyagent/connectors/user/local.enc.json',
+]
+
+test('missing keys never initialize over current or legacy encrypted profile data', async t => {
+  for (const relative of encryptedFiles) {
+    for (const missing of ['auth', 'dataKey']) {
+      await t.test(`${relative}: missing ${missing}`, async t => {
+        const f = fixture(t)
+        const profile = f.accounts.profileDir(userId)
+        const path = join(profile, relative), authPath = join(profile, 'auth.json')
+        mkdirSync(dirname(path), { recursive: true })
+        const bytes = Buffer.from('existing encrypted data must survive')
+        writeFileSync(path, bytes)
+        const auth = JSON.stringify({ loggedIn: false, user: { id: userId }, server })
+        if (missing === 'dataKey') writeFileSync(authPath, auth)
+        f.accounts.setupAccounts()
+        assert.throws(() => f.accounts.getDataKey(userId), /credentials_unreadable/)
+        await assert.rejects(f.call('auth:login', server), /保留.*数据/)
+        assert.deepEqual(f.loginTargets, [], 'cannot hand a replacement key to the login writer')
+        assert.deepEqual(readFileSync(path), bytes)
+        if (missing === 'auth') assert.equal(existsSync(authPath), false)
+        else assert.equal(readFileSync(authPath, 'utf8'), auth)
+        assert.equal(f.accounts.currentAccount(), null)
+        assert.equal(f.accounts.dataKeysReadable(), false)
+      })
+    }
+  }
+})
+
+test('new accounts and older unencrypted profiles still initialize normally', async t => {
+  for (const previous of ['absent', 'empty', 'plaintext']) {
+    await t.test(previous, async t => {
+      const f = fixture(t)
+      const profile = f.accounts.profileDir(userId)
+      if (previous !== 'absent') mkdirSync(profile, { recursive: true })
+      const history = join(profile, 'runtime', 'history.json')
+      if (previous === 'plaintext') {
+        mkdirSync(dirname(history), { recursive: true })
+        writeFileSync(history, '{"preserved":true}')
+        writeFileSync(join(profile, 'auth.json'), JSON.stringify({ loggedIn: false, user: { id: userId }, server }))
+      }
+      f.accounts.setupAccounts()
+      assert.equal(f.accounts.dataKeysReadable(), true)
+      const result = await f.call('auth:login', server)
+      assert.equal(result.loggedIn, true)
+      const key = f.accounts.getDataKey(userId)
+      assert.equal(Buffer.from(key, 'base64').length, 32)
+      assert.equal(f.loginTargets[0].dataKey, key)
+      f.accounts.reloadAccounts()
+      assert.equal(f.accounts.getDataKey(userId), key)
+      assert.equal(f.accounts.dataKeysReadable(), true)
+      if (previous === 'plaintext') assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}')
+    })
+  }
+})
+
+test('existing encrypted data stays readable across relogin and retained-account removal', async t => {
+  for (const legacy of [false, true]) {
+    await t.test(legacy ? 'legacy key' : 'current key', async t => {
+      const f = fixture(t)
+      f.seed([userId], userId)
+      const key = randomBytes(32), nonce = randomBytes(12)
+      const auth = f.readAuth(userId)
+      auth.dataKey = legacy
+        ? { cipher: 'none', data: Buffer.from(key.toString('base64')).toString('base64') }
+        : f.credentials.sealString(key.toString('base64'))
+      const profile = f.accounts.profileDir(userId)
+      writeFileSync(join(profile, 'auth.json'), JSON.stringify(auth))
+      const cipher = createCipheriv('aes-256-gcm', key, nonce)
+      const ciphertext = Buffer.concat([cipher.update('existing device identity'), cipher.final(), cipher.getAuthTag()])
+      const path = join(profile, 'device.enc.json')
+      const device = JSON.stringify({ version: 1, nonce: nonce.toString('base64'), ciphertext: ciphertext.toString('base64') })
+      writeFileSync(path, device)
+      f.accounts.setupAccounts()
+      await f.call('auth:login', server)
+      await f.call('accounts:remove', userId, false)
+      await f.call('auth:login', server)
+      f.accounts.reloadAccounts()
+      const restored = Buffer.from(f.accounts.getDataKey(userId), 'base64')
+      assert.deepEqual(restored, key)
+      assert.equal(readFileSync(path, 'utf8'), device)
+      const decipher = createDecipheriv('aes-256-gcm', restored, nonce)
+      decipher.setAuthTag(ciphertext.subarray(-16))
+      assert.equal(Buffer.concat([decipher.update(ciphertext.subarray(0, -16)), decipher.final()]).toString(), 'existing device identity')
+    })
+  }
+})
+
+test('a failed profile deletion cannot turn surviving device data into a new-key profile', async t => {
+  const f = fixture(t)
+  f.seed([userId], userId)
+  const profile = f.accounts.profileDir(userId), authPath = join(profile, 'auth.json')
+  const device = join(profile, 'device.enc.json')
+  writeFileSync(device, 'old device ciphertext')
+  f.accounts.setupAccounts()
+  f.fs.rmSync = (path, options) => {
+    if (path === profile && options?.recursive) {
+      rmSync(authPath)
+      throw Object.assign(new Error('injected partial deletion'), { code: 'EPERM' })
+    }
+    return rmSync(path, options)
+  }
+  await assert.rejects(f.call('accounts:remove', userId, true), /injected partial deletion/)
+  f.accounts.reloadAccounts()
+  await assert.rejects(f.call('auth:login', server), /保留.*数据/)
+  assert.equal(existsSync(authPath), false)
+  assert.equal(readFileSync(device, 'utf8'), 'old device ciphertext')
+  assert.deepEqual(f.loginTargets, [])
+  assert.equal(f.accounts.dataKeysReadable(), false)
+})
+
+test('unreadable paths and malformed auth keep original data and block migration cleanup', async t => {
+  for (const failure of ['permission', 'invalid auth']) {
+    await t.test(failure, async t => {
+      const f = fixture(t)
+      const profile = f.accounts.profileDir(userId)
+      mkdirSync(profile, { recursive: true })
+      if (failure === 'permission') {
+        f.fs.lstatSync = path => {
+          if (path === join(profile, 'device.enc.json')) throw Object.assign(new Error('injected access denied'), { code: 'EACCES' })
+          return realFs.lstatSync(path)
+        }
+      } else writeFileSync(join(profile, 'auth.json'), '{not json')
+      f.accounts.setupAccounts()
+      assert.throws(() => f.accounts.getDataKey(userId), /credentials_unreadable/)
+      assert.equal(f.accounts.dataKeysReadable(), false)
+      if (failure === 'permission') assert.equal(existsSync(join(profile, 'auth.json')), false)
+      else assert.equal(readFileSync(join(profile, 'auth.json'), 'utf8'), '{not json')
+    })
+  }
+})
+
+test('an empty unwrapped key cannot authorize deleting the old data location', async t => {
+  for (const legacy of [false, true]) {
+    await t.test(legacy ? 'legacy key' : 'current key', t => {
+      const f = fixture(t)
+      const profile = f.accounts.profileDir(userId)
+      mkdirSync(profile, { recursive: true })
+      const original = JSON.stringify({ loggedIn: false, dataKey: legacy ? { cipher: 'none', data: '' } : f.credentials.sealString('') })
+      writeFileSync(join(profile, 'auth.json'), original)
+      f.accounts.setupAccounts()
+      assert.throws(() => f.accounts.getDataKey(userId), /credentials_locked/)
+      assert.equal(f.accounts.dataKeysReadable(), false, 'cleanup must not accept a key that runtime startup rejects')
+      assert.equal(readFileSync(join(profile, 'auth.json'), 'utf8'), original)
+    })
+  }
 })

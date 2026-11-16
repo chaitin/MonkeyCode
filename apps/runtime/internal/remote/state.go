@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已确认设备身份、独立凭据路径、数据密钥及可选安装执行密钥。
-// [OUTPUT]: 提供设备状态、显式开关及持久化确认；ready 落盘后通知调用方，既有版本不得回退。
+// [OUTPUT]: 提供设备状态、显式开关及持久化确认；ready 落盘后通知调用方，既有版本不得回退。故障保留阶段与 I/O 原因。
 // [POS]: 执行设备的本机身份边界；不保存 OAuth、boot 或临时恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -41,6 +41,16 @@ var (
 	ErrDisabled      = errors.New("device_access_disabled")
 	ErrRevokePending = errors.New("device_revocation_pending")
 )
+
+// stateError 只记录固定阶段；格式和解密失败不附带原文，I/O 错误保留系统原因。
+// Unwrap 供调用方判断重试：损坏状态停止恢复，暂时文件故障可重试。
+type stateError struct {
+	stage string
+	cause error
+}
+
+func (e *stateError) Error() string { return StateFile + " stage=" + e.stage + ": " + e.cause.Error() }
+func (e *stateError) Unwrap() error { return e.cause }
 
 // StateOptions 只能来自本机确认的账号和该 issuer 的发现结果。
 type StateOptions struct {
@@ -127,7 +137,7 @@ func OpenState(options StateOptions) (*State, error) {
 	}
 	lock, err := filelock.Acquire(s.lock, stateLockWait)
 	if err != nil {
-		return nil, err
+		return nil, &stateError{"lock", err}
 	}
 	defer lock.Release()
 	if _, err := s.read(); err == nil {
@@ -139,7 +149,7 @@ func OpenState(options StateOptions) (*State, error) {
 	if len(seed) == 0 {
 		seed = make([]byte, ed25519.SeedSize)
 		if _, err := rand.Read(seed); err != nil {
-			return nil, err
+			return nil, &stateError{"generate_seed", err}
 		}
 	}
 	value := storedState{Version: 1, ServerURL: server, Identity: id, Seed: base64.RawURLEncoding.EncodeToString(seed), Generation: 1}
@@ -155,7 +165,7 @@ func LoadStoredState(options StateOptions) (*State, error) {
 	if _, err := os.Stat(filepath.Join(options.ProfileDir, StateFile)); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	} else if err != nil {
-		return nil, err
+		return nil, &stateError{"stat", err}
 	}
 	s, err := stateStorage(options, true)
 	if err != nil {
@@ -209,7 +219,7 @@ func (s *State) SetEnabled(enabled bool) (Snapshot, error) {
 			return nil
 		}
 		if value.Generation == tunnel.MaxSafeInteger {
-			return ErrState
+			return &stateError{"generation_exhausted", ErrState}
 		}
 		value.Generation++
 		value.Enabled = enabled
@@ -301,7 +311,7 @@ func (v storedState) snapshot() Snapshot {
 func (s *State) transaction(update func(*storedState) error) (storedState, error) {
 	lock, err := filelock.Acquire(s.lock, stateLockWait)
 	if err != nil {
-		return storedState{}, err
+		return storedState{}, &stateError{"lock", err}
 	}
 	defer lock.Release()
 	value, err := s.read()
@@ -334,34 +344,55 @@ func decodeState(data []byte, out any) error {
 func (s *State) read() (storedState, error) {
 	file, err := os.Open(s.file)
 	if err != nil {
-		return storedState{}, err
+		return storedState{}, &stateError{"read_file", err}
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, stateLimit+1))
-	var sealed sealedState
-	if err != nil || len(data) > stateLimit || decodeState(data, &sealed) != nil || sealed.Version != 1 {
-		return storedState{}, ErrState
+	if err != nil {
+		return storedState{}, &stateError{"read_file", err}
 	}
-	nonce, nonceErr := base64.StdEncoding.Strict().DecodeString(sealed.Nonce)
-	ciphertext, cipherErr := base64.StdEncoding.Strict().DecodeString(sealed.Ciphertext)
-	if nonceErr != nil || cipherErr != nil {
-		return storedState{}, ErrState
+	if len(data) > stateLimit {
+		return storedState{}, &stateError{"size", ErrState}
+	}
+	var sealed sealedState
+	if err := decodeState(data, &sealed); err != nil {
+		return storedState{}, &stateError{"decode_envelope", err}
+	}
+	if sealed.Version != 1 {
+		return storedState{}, &stateError{"envelope_version", ErrState}
+	}
+	nonce, err := base64.StdEncoding.Strict().DecodeString(sealed.Nonce)
+	if err != nil {
+		return storedState{}, &stateError{"decode_nonce", ErrState}
+	}
+	ciphertext, err := base64.StdEncoding.Strict().DecodeString(sealed.Ciphertext)
+	if err != nil {
+		return storedState{}, &stateError{"decode_ciphertext", ErrState}
 	}
 	plain, err := identity.Open(s.key, ciphertext, nonce)
+	if err != nil {
+		return storedState{}, &stateError{"decrypt", ErrState}
+	}
 	var value storedState
-	if err != nil || decodeState(plain, &value) != nil || value.Version != 1 {
-		return storedState{}, ErrState
+	if err := decodeState(plain, &value); err != nil {
+		return storedState{}, &stateError{"decode_payload", err}
+	}
+	if value.Version != 1 {
+		return storedState{}, &stateError{"payload_version", ErrState}
 	}
 	normalized, idErr := value.Identity.Normalized()
 	if idErr != nil || normalized != value.Identity || value.ServerURL != s.server || value.Identity.UserID != s.id.UserID || value.Identity.MachineID != s.id.MachineID || (s.id.ServerID != "" && value.Identity.ServerID != s.id.ServerID) {
-		return storedState{}, ErrIdentity
+		return storedState{}, &stateError{"identity", ErrIdentity}
 	}
 	seed, err := base64.RawURLEncoding.Strict().DecodeString(value.Seed)
-	if err != nil || len(seed) != ed25519.SeedSize || base64.RawURLEncoding.EncodeToString(seed) != value.Seed || value.Generation == 0 || value.Generation > tunnel.MaxSafeInteger || value.RegistrationVersion > tunnel.MaxSafeInteger || value.GrantVersion > tunnel.MaxSafeInteger || (value.Enabled && value.PendingRevoke) {
-		return storedState{}, ErrState
+	if err != nil || len(seed) != ed25519.SeedSize || base64.RawURLEncoding.EncodeToString(seed) != value.Seed {
+		return storedState{}, &stateError{"seed", ErrState}
+	}
+	if value.Generation == 0 || value.Generation > tunnel.MaxSafeInteger || value.RegistrationVersion > tunnel.MaxSafeInteger || value.GrantVersion > tunnel.MaxSafeInteger || (value.Enabled && value.PendingRevoke) {
+		return storedState{}, &stateError{"state_values", ErrState}
 	}
 	if len(s.seed) != 0 && !bytes.Equal(s.seed, seed) {
-		return storedState{}, ErrIdentity
+		return storedState{}, &stateError{"execution_seed", ErrIdentity}
 	}
 	return value, nil
 }
@@ -369,15 +400,18 @@ func (s *State) read() (storedState, error) {
 func (s *State) save(value storedState) error {
 	plain, err := json.Marshal(value)
 	if err != nil {
-		return ErrState
+		return &stateError{"encode_payload", ErrState}
 	}
 	ciphertext, nonce, err := identity.Seal(s.key, plain)
 	if err != nil {
-		return ErrState
+		return &stateError{"encrypt", ErrState}
 	}
 	data, err := json.Marshal(sealedState{Version: 1, Nonce: base64.StdEncoding.EncodeToString(nonce), Ciphertext: base64.StdEncoding.EncodeToString(ciphertext)})
 	if err != nil {
-		return ErrState
+		return &stateError{"encode_envelope", ErrState}
 	}
-	return s.write(s.file, append(data, '\n'))
+	if err := s.write(s.file, append(data, '\n')); err != nil {
+		return &stateError{"write", err}
+	}
+	return nil
 }

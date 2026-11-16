@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设备身份、用户开关、服务端发现、启动时 HTTP 传输、条件撤销和 endpoint。
-// [OUTPUT]: 提供本机远程状态、显式启停、在线发现刷新、账号暂停和进程关闭；后台握手固定使用启动时的传输。
+// [OUTPUT]: 提供本机远程状态、显式启停、在线发现刷新、账号暂停和进程关闭；后台握手固定传输，显式变更共用故障日志。
 // [POS]: 托管与独立执行端共用的生命周期入口；状态代次隔离迟到网络结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -139,6 +139,12 @@ func (s *Service) update(generation uint64, status ServiceStatus) {
 	}
 }
 
+func (s *Service) logError(err error) {
+	if s.opts.Log != nil {
+		s.opts.Log("remote access: " + serviceReason(err) + ": " + err.Error())
+	}
+}
+
 func (s *Service) Start() {
 	ctx, generation, err := s.interrupt()
 	if err != nil {
@@ -184,6 +190,7 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 	defer stop()
 	state, err := s.loadStored()
 	if err != nil {
+		s.logError(err)
 		status := s.Status()
 		status.Phase = "error"
 		status.Reason = bindingReason(err)
@@ -214,6 +221,7 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 		err = ErrStateChanged
 	}
 	if err != nil {
+		s.logError(err)
 		status := s.Status()
 		status.Phase = "error"
 		status.Reason = serviceReason(err)
@@ -224,9 +232,10 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 	if state != nil {
 		value, writeErr := state.SetEnabled(enabled)
 		if writeErr != nil {
+			s.logError(writeErr)
 			status := s.Status()
 			status.Phase = "error"
-			status.Reason = "device_state_unavailable"
+			status.Reason = serviceReason(writeErr)
 			if value, readErr := state.Snapshot(); readErr == nil {
 				status.Device = &value
 			}

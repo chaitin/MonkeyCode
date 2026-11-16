@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数与内置 CA 验证。
- * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录发现失败文案。
- * [POS]: 串行协调宿主账号变更；通过回调通知 runtime，不反向导入运行时监督模块。
+ * [OUTPUT]: 提供账号状态、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录失败文案。
+ * [POS]: 串行协调宿主账号变更；已有密文但缺失密钥时拒绝初始化与迁移清理。通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
@@ -195,7 +195,7 @@ function locale(): Locale {
   return resolveLocale(readPrefs().locale, app.getLocale())
 }
 
-/** 运行时报的登录失败原因只有错误码；给用户看的文案在这里按语言配 */
+/** 运行时与本机存储的登录失败原因按语言转成文案。 */
 function loginFailureText(lang: Locale, reason: string): string {
   const known: Record<string, [string, string]> = {
     network_error: ['无法连接服务器，请检查网络和服务器地址。', 'Cannot reach the server. Check your network and the server address.'],
@@ -205,6 +205,7 @@ function loginFailureText(lang: Locale, reason: string): string {
     login_failed: ['登录失败，请重试。', 'Sign-in failed. Please try again.'],
     [ErrorCode.runtimeUnavailable]: ['本机运行时不可用，无法登录。', 'The local runtime is unavailable, so sign-in cannot start.'],
     [ErrorCode.runtimeExited]: ['本机运行时在登录时退出了，请重试。', 'The local runtime exited during sign-in. Please try again.'],
+    [ErrorCode.credentialsUnreadable]: ['无法读取本机凭据或数据密钥。请保留应用数据并联系支持。', 'Local credentials or the data key could not be read. Keep the app data and contact support.'],
     runtime_killed: ['本机运行时在登录时被结束了，请重试。', 'The local runtime was killed during sign-in. Please try again.'],
     invalid_user: ['运行时返回的登录结果不完整。', 'The runtime returned an incomplete sign-in result.'],
     invalid_authorize_url: ['运行时给出的授权地址不合法。', 'The runtime returned an invalid authorization URL.'],
@@ -214,10 +215,11 @@ function loginFailureText(lang: Locale, reason: string): string {
   return lang === 'zh-CN' ? `登录失败（${reason}）。` : `Sign-in failed (${reason}).`
 }
 
-/** 登录失败跨 IPC 只传 message：取消与超时是共享错误码，运行时报的其它原因换成可读文案给用户看 */
+/** 登录失败跨 IPC 只传 message：取消与超时保留错误码，运行时失败与本机数据不可读给出可读文案。 */
 function loginFailure(error: unknown): Error {
   const code = errorCode(error)
   if (code === ErrorCode.loginCancelled || code === ErrorCode.loginTimeout) return error as Error
+  if (code === ErrorCode.credentialsUnreadable) return new Error(loginFailureText(locale(), code))
   // 按 name 而不是 instanceof 识别 LoginError：测试替身与不同模块实例产生的错误也要能认出
   if (error instanceof Error && error.name === 'LoginError') {
     const reason = (error as LoginError).reason
@@ -370,13 +372,37 @@ async function revokeRuntimeCredentials(accountId: string, server: string): Prom
   await runLogout(profileDir(accountId), dataKey, server)
 }
 
-/** 本 profile 的数据密钥：没有就生成，safeStorage 加密后存在 auth.json；只在启动运行时和登录时解开交给它 */
+/** 当前与历史版本使用 profile 数据密钥加密的文件；普通会话与偏好不阻止首次初始化。 */
+const encryptedProfileFiles = [
+  'credentials.enc.json',
+  'device.enc.json',
+  'mcp.enc.json',
+  'gateway.enc.json',
+  join('runtime', 'ohmyagent', 'connectors', 'user', 'local.enc.json'),
+]
+
+function hasEncryptedProfileData(accountId: string): boolean {
+  const root = profileDir(accountId)
+  for (const relative of encryptedProfileFiles) {
+    try {
+      // 空文件或悬空链接也可能是损坏的旧数据，不能按新账号初始化。
+      lstatSync(join(root, relative))
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new CodedError(ErrorCode.credentialsUnreadable, error)
+    }
+  }
+  return false
+}
+
+/** 复用 profile 数据密钥；仅在没有密钥且没有旧密文时生成，safeStorage 封装后存入 auth.json。 */
 export function getDataKey(accountId: string): string {
   requireSecureStorage()
   const file = readAuth(accountId) ?? { loggedIn: false, user: null, server: null }
   const existing = openString(file.dataKey)
   if (existing) return existing
   if (file.dataKey) throw new Error(ErrorCode.credentialsLocked)
+  if (hasEncryptedProfileData(accountId)) throw new CodedError(ErrorCode.credentialsUnreadable)
   const key = randomBytes(32).toString('base64')
   writeAuth(accountId, { ...file, dataKey: sealString(key) })
   return key
@@ -385,8 +411,8 @@ export function getDataKey(accountId: string): string {
 /**
  * 迁移数据位置后、删除旧数据前的确认：每个 profile 的数据密钥都还能解开，说明安全存储的密钥
  * （Windows 上在 Local State 里）跟着到了新位置。移除账号时保留的 profile 不在索引里，但重新登录要复用它的密钥，
- * 所以按目录逐个查。内容损坏（不是合法 JSON）的 auth.json 里本来就取不出密钥，跳过；读不了（被占用、没有权限）的
- * 确认不了，返回 false。没有任何密钥时无需确认；有密钥但安全存储不可用时无法确认，返回 false。
+ * 所以按目录逐个查。auth.json 损坏、读取失败或缺失密钥但留有密文时，保留旧位置的数据。
+ * 没有密钥且没有密文的 profile 无需确认；密钥解封失败或为空时返回 false，与 getDataKey 一致。
  */
 export function dataKeysReadable(): boolean {
   let ids: string[]
@@ -396,13 +422,12 @@ export function dataKeysReadable(): boolean {
     return (error as NodeJS.ErrnoException).code === 'ENOENT'
   }
   return ids.every((id) => {
-    let file
     try {
-      file = readAuthFile(authFile(id), false)
-    } catch (error) {
-      return (error as { cause?: unknown }).cause instanceof SyntaxError
+      const file = readAuthFile(authFile(id), false)
+      return file?.dataKey ? Boolean(openString(file.dataKey)) : !hasEncryptedProfileData(id)
+    } catch {
+      return false
     }
-    return !file?.dataKey || openString(file.dataKey) !== null
   })
 }
 
