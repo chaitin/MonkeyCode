@@ -79,13 +79,28 @@ func (a *API) CreatePairing(ctx context.Context) (Pairing, error) {
 	return Pairing{ID: raw.ID, Secret: raw.Secret, Payload: raw.Payload, ExpiresIn: raw.ExpiresIn}, nil
 }
 
+// pairingPayloadPrefixes 是服务端可能下发的二维码前缀：
+// 自定义 scheme 供手机 App 直接扫，https 形式供系统相机/浏览器按 App Linking 打开。
+// 官网统一使用带尾斜杠的路径，同时兼容早期不带斜杠的链接。
+var pairingPayloadPrefixes = []string{
+	"https://work.baizhi.cloud/app-link/scan/?",
+	"monkeyai-mobile://pair/scan?",
+	"https://work.baizhi.cloud/app-link/scan?",
+}
+
 // pairingPayloadMatches 校验二维码链接的三个关键字段。
 func pairingPayloadMatches(payload, serverURL, id, secret string) bool {
-	const prefix = "monkeyai-mobile://pair/scan?"
-	if !strings.HasPrefix(payload, prefix) {
+	var queryString string
+	for _, prefix := range pairingPayloadPrefixes {
+		if strings.HasPrefix(payload, prefix) {
+			queryString = payload[len(prefix):]
+			break
+		}
+	}
+	if queryString == "" {
 		return false
 	}
-	query, err := url.ParseQuery(payload[len(prefix):])
+	query, err := url.ParseQuery(queryString)
 	if err != nil || query.Get("v") != "1" {
 		return false
 	}

@@ -37,6 +37,19 @@ describe('classifyDeepLink', () => {
     }
   });
 
+  test('识别官网 https 形式的配对链接', () => {
+    const link = classifyDeepLink(
+      pairLink().replace(
+        'monkeyai-mobile://pair/scan',
+        'https://work.baizhi.cloud/app-link/scan/',
+      ),
+    );
+    expect(link.kind).toBe('pair');
+    if (link.kind === 'pair') {
+      expect(link.payload.pairingId).toBe(ID);
+    }
+  });
+
   test('配对链接解析失败时忽略，不退化成 OAuth', () => {
     expect(classifyDeepLink(pairLink({ v: '2' })).kind).toBe('ignore');
     expect(classifyDeepLink(pairLink({ id: 'x' })).kind).toBe('ignore');
@@ -45,6 +58,14 @@ describe('classifyDeepLink', () => {
 
   test('忽略未知 scheme 与相似路径', () => {
     expect(classifyDeepLink('https://example.com').kind).toBe('ignore');
+    expect(
+      classifyDeepLink(
+        pairLink().replace(
+          'monkeyai-mobile://pair/scan',
+          'https://work.baizhi.cloud/app-link/scan/other',
+        ),
+      ).kind,
+    ).toBe('ignore');
     expect(classifyDeepLink('monkeyai-mobile://pair/other?v=1').kind).toBe(
       'ignore',
     );

@@ -127,6 +127,28 @@
                 "pathStartWith": "/scan",
               }
             ],
+          },
+          /*
+            官网扫码登录的 App Linking：https://work.baizhi.cloud/app-link/scan/?...。
+            必须单独一个 skill 对象并开启 domainVerify，否则系统只按 Deep Linking
+            处理 https，不会校验域名归属。pathRegex 同时接受带/不带尾斜杠两种形式，
+            path 值前后不要带斜杠（见 app-uri-config.md）。
+          */
+          {
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "entities": [
+              "entity.system.browsable"
+            ],
+            "uris": [
+              {
+                "scheme": "https",
+                "host": "work.baizhi.cloud",
+                "pathRegex": "^app-link/scan/?$"
+              }
+            ],
+            "domainVerify": true
           }
         ]
       }

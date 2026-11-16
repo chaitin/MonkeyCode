@@ -55,6 +55,25 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
   ) -> Bool {
     return RCTLinkingManager.application(app, open: url, options: options)
   }
+
+  /**
+   通用链接：把 https://work.baizhi.cloud/app-link/scan/... 转交给 RCTLinkingManager。
+
+   Universal Link 走 continueUserActivity，和自定义 scheme 的 openURL 是两条路径。
+   只声明 Associated Domains entitlement 而不转发时，App 不会被唤起，
+   JS 的 getInitialURL / url 事件也都收不到。
+   */
+  func application(
+    _ application: UIApplication,
+    continue userActivity: NSUserActivity,
+    restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void
+  ) -> Bool {
+    return RCTLinkingManager.application(
+      application,
+      continue: userActivity,
+      restorationHandler: restorationHandler
+    )
+  }
 }
 
 class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {

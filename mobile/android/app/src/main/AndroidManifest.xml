@@ -86,6 +86,31 @@
                 android:host="pair"
                 android:pathPrefix="/scan" />
         </intent-filter>
+        <!--
+          官网扫码登录的 App Link。二维码内容形如
+          https://work.baizhi.cloud/app-link/scan/?v=1&server=...。
+          autoVerify 让系统在安装时校验 assetlinks.json；校验通过后，
+          系统相机、浏览器和其他 App 会直接打开本应用而不是网页。
+        -->
+        <intent-filter android:autoVerify="true">
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data
+                android:scheme="https"
+                android:host="work.baizhi.cloud"
+                android:path="/app-link/scan/" />
+        </intent-filter>
+        <!-- 兼容早期不带尾斜杠的链接；新二维码统一使用上面的带斜杠路径。 -->
+        <intent-filter android:autoVerify="true">
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data
+                android:scheme="https"
+                android:host="work.baizhi.cloud"
+                android:path="/app-link/scan" />
+        </intent-filter>
       </activity>
     </application>
 </manifest>
