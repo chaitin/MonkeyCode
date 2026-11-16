@@ -2,7 +2,7 @@
  * [INPUT]: 依赖宿主配对接口、二维码渲染、八格配对码输入与共享弹窗。
  * [OUTPUT]: 在弹窗内完成扫码、八位配对码填满自动验证与成功/超时反馈；仅右上角关闭，获取二维码失败提示升级服务端。
  * [POS]: 设备页手机 APP 登录流程；consumed 后锁定成功终态并停止换新，扫码后保留会话并按服务端期限判定超时。
- * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ * [PROTOCOL]: 二维码内容经 toAppLinkPayload 归一成 https 前缀（服务端下发两种 scheme）；只改前缀不动 query。变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,7 +13,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
-import { pairingQrSvg } from './pairing-qr'
+import { pairingQrSvg, toAppLinkPayload } from './pairing-qr'
 import { PairingCodeInput } from './PairingCodeInput'
 
 type Phase = 'creating' | 'waiting' | 'joined' | 'approved' | 'done' | 'expired' | 'denied' | 'error'
@@ -153,7 +153,8 @@ export function PhonePairingDialog({ onClose }: { onClose(): void }) {
       if (generation.current === request) { submitting.current = false; setApproving(false) }
     }
   }
-  const qr = useMemo(() => session ? pairingQrSvg(session.qrPayload) : '', [session])
+  // 服务端可能下发 monkeyai-mobile:// 形式：统一成 https 后，系统相机扫也能唤起 App。
+  const qr = useMemo(() => (session ? pairingQrSvg(toAppLinkPayload(session.qrPayload)) : ''), [session])
   const failed = phase === 'expired' || phase === 'denied' || phase === 'error'
 
   return (
