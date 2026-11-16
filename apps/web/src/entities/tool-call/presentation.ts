@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、实际执行脚本文件名、单行参数摘要、路径展示（文件操作摘要仅留文件名）、按动作归类且保留真实对象的批次摘要、安全导航目标、工作流真实名称和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
+ * [INPUT]: 依赖 ToolCallView、当前会话任务与工具的原始输入、输出。
+ * [OUTPUT]: 提供真实工具身份、实际执行脚本文件名、按当前会话任务名称展示的查看结果与停止任务对象、单行参数摘要、路径展示（文件操作摘要仅留文件名）、按动作归类且保留真实对象的批次摘要、安全导航目标、工作流真实名称和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据；外部文件仅提供待验证原路径，不直接成为导航目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { SessionTask } from '@monkeyai/protocol'
 import type { ToolCallView } from './types'
 import { workspaceRelativePath } from '../../shared/workspace-path.ts'
 
@@ -201,7 +202,7 @@ function commandScriptName(command: string): string {
   return names.join(', ')
 }
 
-export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input' | 'summary' | 'output'>, cwd = '', labels?: ReadonlyMap<string, string>) {
+export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input' | 'summary' | 'output'>, cwd = '', labels?: ReadonlyMap<string, string>, tasks?: readonly SessionTask[]) {
   const input = inputRecord(call.input)
   const name = call.name ?? ''
   const base = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : 'other'
@@ -239,6 +240,13 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     case 'agent':
       summary = inputText(input, 'description', 'name', 'subagent_type', 'prompt')
       break
+    case 'taskOutput':
+    case 'taskStop': {
+      const taskId = inputText(input, 'task_id')
+      const task = tasks?.find(task => task.id === taskId) ?? tasks?.find(task => task.type === 'agent' && task.agentId === taskId)
+      summary = task?.subject || taskId
+      break
+    }
     case 'toolLoad':
     case 'skillLoad':
       summary = capabilityTargets(input, labels).join(', ')
@@ -283,10 +291,10 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
 }
 
 /** 批次标题只汇总真实子操作；未知工具沿用工具名，不把任意参数或父程序当作对象。 */
-export function describeToolBatch(calls: readonly ToolCallView[], cwd = '', labels?: ReadonlyMap<string, string>, separator = ', ') {
+export function describeToolBatch(calls: readonly ToolCallView[], cwd = '', labels?: ReadonlyMap<string, string>, separator = ', ', tasks?: readonly SessionTask[]) {
   const groups = new Map<string, { summary: string; fullSummary: string }[]>()
   for (const call of calls) {
-    const described = describeTool(call, cwd, labels)
+    const described = describeTool(call, cwd, labels, tasks)
     const description = described.action === 'command' || described.action === 'commandBackground'
       ? inputText(inputRecord(call.input), 'description').trim() : ''
     const commandLabel = described.scriptName ? [description, described.scriptName].filter(Boolean).join(' ') : ''

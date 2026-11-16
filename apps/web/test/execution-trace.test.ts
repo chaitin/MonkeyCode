@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要、搜索与文件上下文替身、隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情，允许拖选复制且不误触导航，网址使用禁用原生拖放的真实链接且阻止页面跳转，单击与键盘打开保持可用。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，任务结果读取与停止在普通步骤、单操作及多操作批次和插入消息等待提示中使用当前会话任务名称，后台进程和子代理均按真实身份匹配，缺失名称时保留 ID 且不改原始参数，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情，允许拖选复制且不误触导航，网址使用禁用原生拖放的真实链接且阻止页面跳转，单击与键盘打开保持可用。
  * [POS]: 会话执行过程的组件回归，已结束回复只保留外层执行入口、内部直接展示步骤且最终正文独立显示，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { createSourceLoader } from './helpers/load-source.ts'
 import * as blocks from '../src/features/sessions/message-blocks.ts'
 import * as presentation from '../src/entities/tool-call/presentation.ts'
 import * as generatedImage from '../src/features/sessions/generated-image.ts'
@@ -118,6 +119,107 @@ function elements(node: any): any[] {
   if (!node?.props) return []
   return [node, ...elements(node.props.children)]
 }
+
+const stoppedProcess: protocol.SessionTask = {
+  id: '7de60f30', type: 'process', status: 'stopped',
+  subject: '启动 Python 后台 HTTP 服务', background: true,
+  toolCallId: 'start-http', startedAt: 1000, finishedAt: 229000,
+}
+
+test('任务引用按进程 ID 或子代理 ID 显示名称，未知任务保留 ID 且不改原始调用', () => {
+  const agent: protocol.SessionTask = { id: 'agent-call', type: 'agent', agentId: 'agent-1', subject: '检查兼容性', status: 'running', background: true, toolCallId: 'agent-call', startedAt: 1000 }
+  for (const [name, action] of [['TaskStop', 'taskStop'], ['TaskOutput', 'taskOutput']]) {
+    const call = { id: 'task-reference', name, title: name, status: 'completed' as const, input: { task_id: stoppedProcess.id } }
+    const before = structuredClone(call)
+    const described = presentation.describeTool(call, '', undefined, [stoppedProcess])
+    assert.equal(described.action, action)
+    assert.equal(described.summary, stoppedProcess.subject)
+    assert.equal(described.fullSummary, stoppedProcess.subject)
+    assert.deepEqual(call, before)
+    assert.equal(presentation.describeTool(call).summary, stoppedProcess.id)
+    assert.equal(presentation.describeTool(call, '', undefined, [{ ...stoppedProcess, id: 'other' }]).summary, stoppedProcess.id)
+    assert.equal(presentation.describeTool(call, '', undefined, [{ ...stoppedProcess, subject: '' }]).summary, stoppedProcess.id)
+    assert.deepEqual(presentation.describeToolBatch([call], '', undefined, '，', [stoppedProcess]), [
+      { action, summary: stoppedProcess.subject, fullSummary: stoppedProcess.subject },
+    ])
+    const agentCall = { ...call, input: { task_id: agent.agentId } }
+    assert.equal(presentation.describeTool(agentCall, '', undefined, [agent]).summary, agent.subject)
+    assert.equal(presentation.describeTool({ ...call, input: { task_id: agent.id } }, '', undefined, [agent]).summary, agent.subject)
+    assert.equal(agentCall.input.task_id, agent.agentId)
+  }
+})
+
+test('查看结果及停止任务的普通记录和单操作、多操作批次都展示名称并保留原始详情', () => {
+  for (const name of ['TaskStop', 'TaskOutput']) for (const mode of ['direct', 'single', 'multiple']) {
+    const f = fixture()
+    const stop = { id: 'stop', name, title: name, status: 'completed', input: { task_id: stoppedProcess.id }, ...(mode !== 'direct' ? { parentToolCallId: 'batch' } : {}) }
+    const calls = mode === 'direct' ? [stop] : [
+      { id: 'batch', name: 'ExecuteCode', title: 'ExecuteCode', status: 'completed', input: { code: 'await tools.' + name + '({ task_id: "7de60f30" })' }, summary: mode === 'single' ? '处理后台服务任务' : undefined },
+      stop,
+      ...(mode === 'multiple' ? [{ id: 'read', name: 'Read', title: 'Read', status: 'completed', input: { file_path: 'README.md' }, parentToolCallId: 'batch' }] : []),
+    ]
+    const tree = f.assistant({
+      sessionId: 'session', tasks: [stoppedProcess], parts: calls.map(call => ({ type: 'tool_call', toolCallId: call.id })),
+      toolCalls: Object.fromEntries(calls.map(call => [call.id, call])), running: true, streaming: true,
+    })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const renderTrace = f.renderer(trace)
+    const step = { ...elements(renderTrace()).find(node => node.type?.name === 'ToolStep') }
+    const refresh = () => { step.props = elements(renderTrace()).find(node => node.type?.name === 'ToolStep').props }
+    let render = f.renderer(step)
+    if (mode === 'multiple') {
+      render().props.onOpenChange(true)
+      refresh()
+      const child = elements(render()).find(node => node.type?.name === 'ToolStep' && node.props.call.id === 'stop')
+      render = f.renderer(child)
+    }
+    const row = render()
+    const object = elements(row).find(node => node.props.className === 'execution-tool-summary')
+    assert.equal(object?.props.children, stoppedProcess.subject, mode)
+    const trigger = elements(row).find(node => node.props.className === 'execution-tool-trigger')
+    assert.match(object.props.title ?? trigger.props.title, /启动 Python 后台 HTTP 服务/, mode)
+    assert.doesNotMatch(trigger.props.title, /7de60f30/, mode)
+    row.props.onOpenChange(true)
+    if (mode === 'single') refresh()
+    const details = elements(render()).find(node => node.type === 'ToolDetails' && node.props.call.id === 'stop')
+    assert.equal(details.props.call.input.task_id, stoppedProcess.id, mode)
+    assert.equal(details.props.recordOnly, true, mode)
+  }
+})
+
+test('任务名称迟到时原位更新读取与停止记录，不沿用其他任务的名字', () => {
+  for (const name of ['TaskStop', 'TaskOutput']) {
+    const f = fixture()
+    const tree = f.assistant({
+      parts: [{ type: 'tool_call', toolCallId: 'task-reference' }],
+      toolCalls: { 'task-reference': { id: 'task-reference', name, title: name, status: 'in_progress', input: { task_id: stoppedProcess.id } } },
+      running: true, streaming: true,
+    })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const element = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+    const step = { ...element, props: { ...element.props } }
+    const render = f.renderer(step)
+    const object = () => elements(render()).find(node => node.props.className === 'execution-tool-summary').props.children
+    assert.equal(object(), stoppedProcess.id)
+    step.props.tasks = [stoppedProcess]
+    assert.equal(object(), stoppedProcess.subject)
+    step.props.tasks = [{ ...stoppedProcess, id: 'another-task', subject: '不相关任务' }]
+    assert.equal(object(), stoppedProcess.id)
+  }
+})
+
+test('插入消息等待任务读取或停止时同样显示任务名称', () => {
+  const loader = createSourceLoader({ '@/entities/tool-call/presentation': presentation })
+  const { steerWaitReason } = loader.load(loader.source('features/sessions/steer-wait.ts'))
+  for (const [name, action] of [['TaskOutput', 'taskOutput'], ['TaskStop', 'taskStop']]) {
+    const view = {
+      cwd: '/repo', tasks: [stoppedProcess],
+      messages: [{ role: 'assistant', parts: [{ type: 'tool_call', toolCallId: 'task-reference' }] }],
+      toolCalls: { 'task-reference': { id: 'task-reference', name, title: name, status: 'in_progress', input: { task_id: stoppedProcess.id } } },
+    }
+    assert.deepEqual(steerWaitReason(view), { kind: 'tool', action, summary: stoppedProcess.subject })
+  }
+})
 
 test('assistant messages show compacted-context notices with token counts between prose and activity', () => {
   const f = fixture()
