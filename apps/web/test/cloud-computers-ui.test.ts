@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实云电脑 hook、添加入口与管理视图，使用可控账号和控制面替身。
- * [OUTPUT]: 验证设备身份索引、删除隐藏、列表与记录分页、连接门禁、确认、原请求恢复和账号响应隔离。
+ * [OUTPUT]: 验证设备身份索引、按目标和当前观察代次隐藏删除实例、列表与记录分页、连接门禁、确认、原请求恢复和账号响应隔离。
  * [POS]: 云电脑设备页交互回归；替换弹窗原语，不绕过业务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
-const e: CloudEnvironment = { id: 'env', user_id: 'a', name: '项目 A', machine_id: 'machine', generation: 3, observed_generation: 3, desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true, compute_reserved: true, storage_retained: true, workload_verified: false, reason: '', spec: { resource: { cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 } } }
+const e: CloudEnvironment = { id: 'env', user_id: 'a', name: '项目 A', machine_id: 'machine', generation: 3, observed_generation: 3, desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true, storage_retained: true, workload_verified: false, reason: '', spec: { resource: { cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 } } }
 const receipt = (environment = e): EnvironmentResult<EnvironmentReceipt> => ({ data: { environment, operation: { id: 'op', environment_id: environment.id, generation: environment.generation, desired: environment.desired, status: 'pending', reason: '', created_at: '2026-11-05T00:00:00Z', finished_at: null } } })
 
 async function fixture(t: TestContext, options: { environment?: CloudEnvironment; items?: CloudEnvironment[]; pending?: PendingEnvironmentChange[]; machineIds?: string[] } = {}) {
@@ -91,11 +91,11 @@ test('the cloud section offers creation without opening Add device', async t => 
 })
 
 test('confirmed deleted instances disappear while incomplete deletions remain visible', async t => {
-  const deleted: CloudEnvironment = { ...e, id: 'deleted', name: '旧实例', desired: 'deleted', phase: 'deleted', compute_reserved: false, connectable: false, runtime_ready: false }
+  const deleted: CloudEnvironment = { ...e, id: 'deleted', name: '旧实例', desired: 'deleted', phase: 'deleted', connectable: false, runtime_ready: false }
   const f = await fixture(t, { items: [e, deleted,
     { ...deleted, id: 'deleting', name: '正在删除', phase: 'deleting' },
     { ...deleted, id: 'failed', name: '删除失败', phase: 'failed' },
-    { ...deleted, id: 'reserved', name: '尚未释放', compute_reserved: true },
+    { ...deleted, id: 'different-target', name: '目标未删除', desired: 'stopped' },
     { ...deleted, id: 'outdated', name: '旧观察', observed_generation: 2 },
   ] })
   const active = f.node.querySelector('[data-cloud-list=active]')!
@@ -108,7 +108,7 @@ test('confirmed deleted instances disappear while incomplete deletions remain vi
 })
 
 test('a page containing only deleted instances still offers the next page', async t => {
-  const f = await fixture(t, { items: Array.from({ length: 20 }, (_, index) => ({ ...e, id: `deleted-${index}`, desired: 'deleted', phase: 'deleted', compute_reserved: false, connectable: false, runtime_ready: false })) })
+  const f = await fixture(t, { items: Array.from({ length: 20 }, (_, index) => ({ ...e, id: `deleted-${index}`, desired: 'deleted', phase: 'deleted', connectable: false, runtime_ready: false })) })
   assert.equal(f.node.querySelector('[data-cloud-list=active]'), null)
   assert.match(f.node.textContent ?? '', /pageEmpty/)
   assert.equal(f.buttons('settings.cloudComputers.next')[0].disabled, false)

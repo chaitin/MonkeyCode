@@ -1,5 +1,5 @@
 // [INPUT]: 依赖当前账号 OAuth、云环境 HTTP 接口和设备身份校验。
-// [OUTPUT]: 提供有界分页、详情、操作记录和带原始幂等键的创建与启停删除。
+// [OUTPUT]: 提供有界分页、详情、操作记录和带原始幂等键的创建与启停删除；按现行服务端契约读取，不要求开发稿中的 compute_reserved。
 // [POS]: 云电脑控制面传输；只投影客户端字段，不暴露宿主路径，不自动重做业务操作。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -37,7 +37,6 @@ type Environment struct {
 	Stale              bool    `json:"stale"`
 	RuntimeReady       bool    `json:"runtime_ready"`
 	Connectable        bool    `json:"connectable"`
-	ComputeReserved    bool    `json:"compute_reserved"`
 	StorageRetained    bool    `json:"storage_retained"`
 	WorkloadVerified   bool    `json:"workload_verified"`
 	Reason             string  `json:"reason"`
@@ -75,7 +74,7 @@ func (e *Environment) UnmarshalJSON(data []byte) error {
 	if json.Unmarshal(data, &fields) != nil {
 		return ErrEnvironmentResponse
 	}
-	for _, key := range []string{"id", "user_id", "name", "generation", "observed_generation", "desired", "phase", "stale", "runtime_ready", "connectable", "compute_reserved", "storage_retained", "workload_verified", "reason", "spec"} {
+	for _, key := range []string{"id", "user_id", "name", "generation", "observed_generation", "desired", "phase", "stale", "runtime_ready", "connectable", "storage_retained", "workload_verified", "reason", "spec"} {
 		if len(fields[key]) == 0 || string(fields[key]) == "null" {
 			return ErrEnvironmentResponse
 		}

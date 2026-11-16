@@ -17,8 +17,8 @@
 
 - `expertimport_avatar_test.go`：真实 ZIP 到 HTTP 请求验证头像保真、创建顺序、预检失败零写入及依赖上传后头像能力失效的结果；不连接真实账号。
 
-- `environments.go`：云电脑列表、详情、操作记录和幂等变更；校验账号、分页、代次与连接就绪，投影 CPU/内存并排除宿主路径；DELETE 保留 JSON 请求体，读取不缓存。
-- `environments_test.go`：真实 HTTP 验证原键重试、DELETE 正文、分页归属、缺字段与无效就绪拒绝，以及失败不自动重发。
+- `environments.go`：云电脑列表、详情、操作记录和幂等变更；校验账号、分页、代次与连接就绪，投影 CPU/内存并排除宿主路径；现行契约不含 compute_reserved，开发稿同名额外字段忽略；DELETE 保留 JSON 请求体，读取不缓存。
+- `environments_test.go`：独立 JSON 夹具覆盖正式契约无 compute_reserved 的创建、原键恢复、列表与详情，并兼容开发稿额外字段；真实 HTTP 验证原键重试、DELETE 正文、分页归属、缺字段与无效就绪拒绝，以及失败不自动重发。
 
 - `expertavatar.go`：个人专家头像 data URL 校验，复用 store 的完整图片校验；保存前查询服务端能力，旧服务端或存储不可用时拒绝写入。
 - `expertavatar_test.go`：验证头像创建、保留、替换、移除、版本锁、坏输入与不支持头像的服务端零写入。

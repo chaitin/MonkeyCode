@@ -24,13 +24,13 @@ const userId = uuid(1)
 const serverUrl = 'https://cloud-preview.invalid'
 const base: CloudEnvironment = {
   id: uuid(2), user_id: userId, name: '开发工作台', machine_id: uuid(3), generation: 3, observed_generation: 3,
-  desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true, compute_reserved: true,
+  desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true,
   storage_retained: true, workload_verified: false, reason: '', spec: { resource: { cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 } },
 }
-const deleted: CloudEnvironment = { ...base, id: uuid(4), name: '临时测试环境', desired: 'deleted', phase: 'deleted', compute_reserved: false, runtime_ready: false, connectable: false }
+const deleted: CloudEnvironment = { ...base, id: uuid(4), name: '临时测试环境', desired: 'deleted', phase: 'deleted', runtime_ready: false, connectable: false }
 let items = [base, deleted, { ...deleted, id: uuid(5), name: '旧版构建环境' }]
 if (params.get('scene') === 'mixed') items = [base,
-  { ...base, id: uuid(6), name: '文档与数据处理工作台 · 长名称布局检查', desired: 'stopped', phase: 'stopped', compute_reserved: false, runtime_ready: false, connectable: false },
+  { ...base, id: uuid(6), name: '文档与数据处理工作台 · 长名称布局检查', desired: 'stopped', phase: 'stopped', runtime_ready: false, connectable: false },
   { ...base, id: uuid(7), name: '持续集成环境', phase: 'starting', runtime_ready: false, connectable: false },
   { ...base, id: uuid(8), name: '等待清理的实例', desired: 'deleted', phase: 'failed', runtime_ready: false, connectable: false }, deleted,
 ]
@@ -74,7 +74,7 @@ window.monkeyai = {
         environment.generation++; environment.observed_generation = environment.generation
         environment.desired = request.action === 'start' ? 'running' : request.action === 'stop' ? 'stopped' : 'deleted'
         environment.phase = environment.desired
-        environment.connectable = environment.runtime_ready = environment.compute_reserved = environment.desired === 'running'
+        environment.connectable = environment.runtime_ready = environment.desired === 'running'
       }
       items = [environment, ...items.filter(item => item.id !== environment.id)]
       data = { environment, operation: { id: crypto.randomUUID(), environment_id: environment.id, generation: environment.generation, desired: environment.desired, status: 'succeeded', reason: '', created_at: new Date().toISOString(), finished_at: null } }

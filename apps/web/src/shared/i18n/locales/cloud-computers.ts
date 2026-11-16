@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖云电脑状态、服务端错误码和数据保留语义。
- * [OUTPUT]: 提供云电脑创建、启停删除影响、原请求恢复与操作记录的中英文文案。
+ * [OUTPUT]: 提供云电脑创建、启停删除影响、原请求恢复与操作记录的中英文文案；数量上限与计算资源区分，停止不释放名额。
  * [POS]: 设置词表的云电脑分区；不承诺删除数据、计费额度或实例就绪。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,7 @@ export const cloudComputersZh = {
     permission_denied: '当前授权缺少云电脑权限，请重新登录后重试。',
     generation_conflict: '云电脑状态已被其他操作更新。已刷新状态，请检查后重新操作。',
     idempotency_conflict: '原请求与服务端记录不一致。请联系管理员核对，不要重复申请。',
-    quota_exceeded: '计算额度不足。请停止不再使用的云电脑，或联系管理员调整额度。',
+    quota_exceeded: '云电脑数量已达上限。停止云电脑仍占名额，请联系管理员调整上限，或删除不再使用的云电脑。',
     configuration_unavailable: '管理员尚未配置可用的默认规格。',
     capacity_unavailable: '当前可用容量不足，请稍后重试或联系管理员。',
     host_unavailable: '原宿主暂不可用，请等待恢复或联系管理员。',
@@ -58,7 +58,7 @@ export const cloudComputersEn = {
     permission_denied: 'Your authorization is missing cloud computer permissions. Sign in again and retry.',
     generation_conflict: 'Another operation changed this computer. The state is refreshing; review it before trying again.',
     idempotency_conflict: 'The saved request conflicts with the server record. Contact your administrator instead of creating a duplicate.',
-    quota_exceeded: 'Insufficient compute quota. Stop unused computers or ask your administrator to adjust the quota.',
+    quota_exceeded: 'You have reached the cloud computer limit. Stopped computers still count. Ask your administrator to raise the limit, or delete computers you no longer need.',
     configuration_unavailable: 'Your administrator has not configured an available default environment.',
     capacity_unavailable: 'Insufficient capacity. Try again later or contact your administrator.',
     host_unavailable: 'The original host is unavailable. Wait for recovery or contact your administrator.',

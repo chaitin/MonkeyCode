@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实云电脑客户端、协议状态函数、可控账号请求与持久记录替身。
- * [OUTPUT]: 验证跨页设备身份索引、发送前落盘、原键恢复、同键请求合并、账号隔离和代次就绪判断。
+ * [OUTPUT]: 验证跨页设备身份索引、发送前落盘、响应丢失或契约错误后的原键恢复、同键请求合并、账号隔离和代次就绪判断。
  * [POS]: 云电脑控制面恢复回归；不访问真实账号或创建云资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ const scope = { serverUrl: 'https://server.test', userId: '10000000-0000-4000-80
 const environment: CloudEnvironment = {
   id: '10000000-0000-4000-8000-000000000002', user_id: scope.userId, name: '项目 A', machine_id: '10000000-0000-4000-8000-000000000003',
   generation: 3, observed_generation: 3, desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true,
-  compute_reserved: true, storage_retained: true, workload_verified: false, reason: '', spec: { resource: { cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 } },
+  storage_retained: true, workload_verified: false, reason: '', spec: { resource: { cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 } },
 }
 const receipt: EnvironmentResult<EnvironmentReceipt> = { data: { environment, operation: { id: 'op', environment_id: environment.id, generation: 1, desired: 'running', status: 'succeeded', reason: '', created_at: '2026-11-05T00:00:00Z', finished_at: null } } }
 function fixture() {
@@ -38,20 +38,25 @@ function fixture() {
   return { rows, calls, client: factory(scope), factory, respond: (fn: typeof respond) => { respond = fn }, failStorage: (value = true) => { failStorage = value } }
 }
 
-test('unknown creation survives reopening and recovery uses the exact key and name', async () => {
-  const f = fixture()
-  const record = await f.client.prepare({ action: 'create', name: '项目 A' })
-  assert.equal(f.calls.length, 0)
-  f.respond(async () => { throw new Error('response lost') })
-  const result = await f.client.send(record)
-  assert.equal(result.error?.uncertain, true)
-  const reopened = f.factory(scope)
-  const [saved] = await reopened.pending()
-  assert.deepEqual(saved.mutation, record.mutation)
-  f.respond(async () => receipt)
-  await reopened.send(saved)
-  assert.deepEqual(f.calls[0], f.calls[1])
-  assert.equal(f.rows.size, 0)
+test('unknown creation survives reopening and recovery uses the exact key and name', async t => {
+  for (const code of ['response_lost', 'invalid_environment_response']) await t.test(code, async () => {
+    const f = fixture()
+    const record = await f.client.prepare({ action: 'create', name: '项目 A' })
+    assert.equal(f.calls.length, 0)
+    f.respond(async () => {
+      if (code === 'response_lost') throw new Error('response lost')
+      return { data: null, error: { code, uncertain: true } }
+    })
+    const result = await f.client.send(record)
+    assert.equal(result.error?.uncertain, true)
+    const reopened = f.factory(scope)
+    const [saved] = await reopened.pending()
+    assert.deepEqual(saved.mutation, record.mutation)
+    f.respond(async () => receipt)
+    assert.deepEqual(await reopened.send(saved), receipt)
+    assert.deepEqual(f.calls[0], f.calls[1])
+    assert.equal(f.rows.size, 0)
+  })
 })
 
 test('recovery preserves the original request when authorization or the outcome remains uncertain', async () => {

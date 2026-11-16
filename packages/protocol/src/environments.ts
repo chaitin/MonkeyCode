@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设备 UUID、名称校验和服务端云环境 API 契约。
- * [OUTPUT]: 提供云电脑查询、幂等变更、回执类型与状态判断。
+ * [OUTPUT]: 提供云电脑查询、幂等变更、回执类型与状态判断；生命周期以目标、阶段和观察代次为准，不包含仅见于开发稿的计算预留字段。
  * [POS]: 账号控制面契约；环境 ID 不替代 machine_id，202 不代表设备可连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,7 +23,6 @@ export interface CloudEnvironment {
   stale: boolean
   runtime_ready: boolean
   connectable: boolean
-  compute_reserved: boolean
   storage_retained: boolean
   workload_verified: boolean
   reason: string

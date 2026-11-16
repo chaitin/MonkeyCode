@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP 替身、账号云环境 API 与幂等请求。
-// [OUTPUT]: 验证路径、分页、DELETE 正文、原键重试、身份隔离和不可信回执拒绝。
+// [OUTPUT]: 验证正式契约无计算预留字段的响应、开发稿额外字段兼容、路径、分页、DELETE 正文、原键重试、身份隔离和不可信回执拒绝。
 // [POS]: 云电脑控制面契约回归；不创建真实云资源。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -18,7 +18,7 @@ import (
 )
 
 func environmentFixture(user string) Environment {
-	e := Environment{ID: uuid.NewString(), UserID: user, Name: "项目 A", Generation: 2, ObservedGeneration: 2, Desired: "running", Phase: "running", RuntimeReady: true, Connectable: true, ComputeReserved: true, StorageRetained: true}
+	e := Environment{ID: uuid.NewString(), UserID: user, Name: "项目 A", Generation: 2, ObservedGeneration: 2, Desired: "running", Phase: "running", RuntimeReady: true, Connectable: true, StorageRetained: true}
 	e.MachineID = new(uuid.NewString())
 	e.Spec.Resource.CPUMillis, e.Spec.Resource.MemoryBytes = 2000, 4<<30
 	return e
@@ -26,6 +26,57 @@ func environmentFixture(user string) Environment {
 func operationFixture(e Environment, desired string) EnvironmentOperation {
 	return EnvironmentOperation{ID: uuid.NewString(), EnvironmentID: e.ID, Generation: 2, Desired: desired, Status: "pending", CreatedAt: "2026-11-05T00:00:00Z"}
 }
+
+func TestEnvironmentCurrentServerContract(t *testing.T) {
+	// --- 独立 HTTP 夹具：按已合并服务端响应编写，避免客户端结构体掩盖字段错配。 ---
+	const user = "11111111-1111-4111-8111-111111111111"
+	const id = "22222222-2222-4222-8222-222222222222"
+	const current = `{"id":"` + id + `","user_id":"` + user + `","name":"test",` +
+		`"machine_id":null,"generation":1,"observed_generation":0,"desired":"running",` +
+		`"phase":"pending","stale":true,"runtime_ready":false,"connectable":false,` +
+		`"storage_retained":true,"workload_verified":false,"reason":"",` +
+		`"spec":{"resource":{"cpu_millis":2000,"memory_bytes":4294967296}}}`
+	const operation = `{"id":"33333333-3333-4333-8333-333333333333","environment_id":"` + id + `",` +
+		`"generation":1,"desired":"running","status":"pending","reason":"",` +
+		`"created_at":"2026-11-15T08:48:09Z","finished_at":null}`
+	for _, legacyField := range []string{"", `,"compute_reserved":true`, `,"compute_reserved":false`} {
+		t.Run("legacy="+legacyField, func(t *testing.T) {
+			row := strings.TrimSuffix(current, "}") + legacyField + "}"
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodPost:
+					var body map[string]any
+					if json.NewDecoder(r.Body).Decode(&body) != nil || body["request_key"] != "original-key" {
+						t.Error("recovery changed the original request")
+					}
+					w.WriteHeader(http.StatusAccepted)
+					_, _ = w.Write([]byte(`{"environment":` + row + `,"operation":` + operation + `}`))
+				case r.URL.Path == "/api/v1/environments/"+id:
+					_, _ = w.Write([]byte(row))
+				default:
+					_, _ = w.Write([]byte(`{"items":[` + row + `],"page":1,"page_size":20}`))
+				}
+			}))
+			defer server.Close()
+			api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+			defer api.Stop()
+			for range 2 {
+				got, err := api.MutateEnvironment(t.Context(), user, "create", "", "test", "original-key", 0)
+				if err != nil || got.Environment.ID != id || got.Environment.Connectable || got.Operation.Status != "pending" {
+					t.Fatal("valid accepted creation or recovery was rejected", got, err)
+				}
+			}
+			if got, err := api.GetEnvironment(t.Context(), user, id); err != nil || got.ID != id {
+				t.Fatal("valid detail was rejected", got, err)
+			}
+			if got, err := api.ListEnvironments(t.Context(), user, 1, 20); err != nil || len(got.Items) != 1 || got.Items[0].ID != id {
+				t.Fatal("valid list was rejected", got, err)
+			}
+		})
+	}
+}
+
 func TestEnvironmentMutationsKeepExactKeysAndDeleteBody(t *testing.T) {
 	user := uuid.NewString()
 	e := environmentFixture(user)

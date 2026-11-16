@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖云电脑状态、设备打开入口、共享图标与弹窗及双语文案。
  * [OUTPUT]: 保留底色卡片，行内沿用其他设备的单行布局；规格在详情查看，已删除实例隐藏。
- * [POS]: 设备设置的云资源视图；已确认删除且释放计算资源的实例不再展示，失败与进行中的操作保持可见。
+ * [POS]: 设备设置的云资源视图；目标和当前观察代次均确认删除后隐藏实例，失败与进行中的操作保持可见。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useId, useState } from 'react'
@@ -20,7 +20,7 @@ import { ResourceActions } from '../ResourceEditor'
 import { CloudComputerDetails } from './CloudComputerDetails'
 
 const prefix = 'settings.cloudComputers.'
-const isDeleted = (environment: CloudEnvironment) => environment.desired === 'deleted' && environmentState(environment) === 'deleted' && !environment.compute_reserved
+const isDeleted = (environment: CloudEnvironment) => environment.desired === 'deleted' && environmentState(environment) === 'deleted'
 export function CloudComputersSection({ state, creating, onCreatingChange }: { state: CloudComputersState; creating: boolean; onCreatingChange(value: boolean): void }) {
   const { t } = useTranslation()
   const [confirmation, setConfirmation] = useState<{ action: 'stop' | 'delete'; environment: CloudEnvironment } | null>(null)

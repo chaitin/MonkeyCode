@@ -114,8 +114,8 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `resource-support.test.ts`：真实设置仓库验证头像保存与 ZIP 导入能力、旧 runtime 零发送、连接失效、字段和版本保真；无头像包及未改头像仍可写入。
 - `resource-avatar.test.ts`：真实组件验证详情与目录错版、在途隔离、目录刷新重试和旧 runtime 无版本响应不缓存。
 
-- `cloud-computers.test.ts`：验证全量设备身份扫描、失败不返回局部索引、取消后停止扫描，以及预存后发送、原键恢复、同键请求合并、存储失败、账号隔离和观察代次门禁。
-- `cloud-computers-ui.test.ts`：真实 hook 与管理视图验证跨页身份索引保留和账号重置、直接申请、删除隐藏、分页、历史结果与当前连接分离、确认、恢复与迟到响应隔离。
+- `cloud-computers.test.ts`：验证全量设备身份扫描、失败不返回局部索引、取消后停止扫描，以及预存后发送、响应丢失或契约错误后的原键恢复、同键请求合并、存储失败、账号隔离和观察代次门禁。
+- `cloud-computers-ui.test.ts`：真实 hook 与管理视图验证跨页身份索引保留和账号重置、直接申请、按目标与当前观察代次隐藏删除实例、分页、历史结果与当前连接分离、确认、恢复与迟到响应隔离。
 - `cloud-computers-preview.html`：云电脑设备页的本地浏览器验收入口。
 - `cloud-computers-preview.tsx`：真实设备页与生产样式，账号 API 和宿主使用隔离替身；默认包含 8 台其他设备，`devices=many` 提供 24 台，`devices=none` 验证空态；`scene=mixed/deleted/empty`、`dark` 和 `lang=en` 验证设备排列、删除隐藏、状态与宽窄布局；默认详情含三条操作记录，`history=empty` 验证记录空态。不操作真实资源。
 
