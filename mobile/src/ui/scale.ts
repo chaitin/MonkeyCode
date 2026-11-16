@@ -11,21 +11,24 @@
  *   3. 档位字符串进磁盘，比例只在运行时换算：以后调整比例不必迁移旧数据。
  */
 
+import { t } from '../i18n';
+
 /** 显示比例档位。 */
 export type DisplayScale = 'compact' | 'standard' | 'large';
 
 export interface DisplayScaleOption {
   key: DisplayScale;
-  label: string;
+  /** 取值函数：常量表的文案会在模块加载时定下来，切语言不跟着变。 */
+  label: () => string;
   /** 相对设计基准的倍数 */
   factor: number;
 }
 
 /** 顺序：小 → 标准 → 大。默认取 `standard`。 */
 export const DISPLAY_SCALES: readonly DisplayScaleOption[] = [
-  { key: 'compact', label: '小', factor: 0.85 },
-  { key: 'standard', label: '标准', factor: 1 },
-  { key: 'large', label: '大', factor: 1.15 },
+  { key: 'compact', label: () => t('scale.compact'), factor: 0.85 },
+  { key: 'standard', label: () => t('scale.standard'), factor: 1 },
+  { key: 'large', label: () => t('scale.large'), factor: 1.15 },
 ] as const;
 
 export const DEFAULT_DISPLAY_SCALE: DisplayScale = 'standard';
@@ -42,9 +45,12 @@ export function asDisplayScale(value: string | null | undefined): DisplayScale {
     : DEFAULT_DISPLAY_SCALE;
 }
 
-/** 档位的中文名；设置页摘要与外观页共用。 */
+/** 档位的展示名；设置页摘要与外观页共用。 */
 export function displayScaleLabel(scale: DisplayScale): string {
-  return DISPLAY_SCALES.find(item => item.key === scale)?.label ?? '中';
+  return (
+    DISPLAY_SCALES.find(item => item.key === scale)?.label() ??
+    t('scale.standard')
+  );
 }
 
 /**

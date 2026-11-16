@@ -28,6 +28,7 @@ import {
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 const log = createLogger('project-screen');
 
@@ -95,7 +96,7 @@ function ProjectRow({
       accessibilityState={{ disabled, selected }}
       accessibilityLabel={
         disabled
-          ? `${project.name}，目录不存在，不可选择`
+          ? t('pick.missingOption', { name: project.name })
           : `${project.name}，${project.cwd}`
       }
       disabled={disabled}
@@ -127,7 +128,9 @@ function ProjectRow({
         </Text>
       </View>
 
-      {disabled ? <Text style={styles.missingTag}>目录不存在</Text> : null}
+      {disabled ? (
+        <Text style={styles.missingTag}>{t('pick.dirMissing')}</Text>
+      ) : null}
 
       {selected ? (
         <View style={styles.check}>
@@ -156,7 +159,7 @@ export function ProjectScreen({
   const deviceName = useMemo(() => {
     const found = devices.find(item => item.machineId === machineId);
     const label = found?.displayName?.trim();
-    return label || machineId || '执行设备';
+    return label || machineId || t('pick.device');
   }, [devices, machineId]);
 
   const [projects, setProjects] = useState<Project[]>([]);
@@ -170,7 +173,7 @@ export function ProjectScreen({
     if (!machineId) {
       setProjects([]);
       setLoading(false);
-      setError('没有可用的设备。');
+      setError(t('pick.noDevices'));
       return undefined;
     }
 
@@ -229,9 +232,9 @@ export function ProjectScreen({
       <View style={{ height: insets.top + theme.navHeight }}>
         <ScreenNav
           backTestID="project-back"
-          backLabel="返回新建任务"
+          backLabel={t('pick.backToNewTask')}
           onBack={onBack}
-          title="选择项目"
+          title={t('pick.title')}
           subtitle={
             <View style={styles.headerDevice}>
               <View style={styles.deviceDot} />
@@ -249,7 +252,7 @@ export function ProjectScreen({
           testID="project-search"
           value={query}
           onChangeText={setQuery}
-          placeholder="搜索已添加的项目"
+          placeholder={t('pick.searchAdded')}
           placeholderTextColor={theme.color.textFaint}
           autoCorrect={false}
           autoCapitalize="none"
@@ -275,7 +278,7 @@ export function ProjectScreen({
             </View>
           ) : error ? (
             <View testID="project-error" style={styles.empty}>
-              <Text style={styles.emptyTitle}>加载项目失败</Text>
+              <Text style={styles.emptyTitle}>{t('pick.loadFailed')}</Text>
               <Text style={styles.emptyText}>{error}</Text>
               <HapticPressable
                 accessibilityRole="button"
@@ -286,7 +289,7 @@ export function ProjectScreen({
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.retryText}>重试</Text>
+                <Text style={styles.retryText}>{t('pick.retry')}</Text>
               </HapticPressable>
             </View>
           ) : filtered.length === 0 ? (
@@ -294,9 +297,9 @@ export function ProjectScreen({
               <View style={styles.emptyIcon}>
                 <Icon name="folder" size={17} color={theme.color.textMuted} />
               </View>
-              <Text style={styles.emptyTitle}>没有匹配的项目</Text>
+              <Text style={styles.emptyTitle}>{t('pick.noMatch')}</Text>
               <Text style={styles.emptyText}>
-                换个关键词试试，或在桌面端添加项目。
+                {t('vx.noMatchHint')}
               </Text>
             </View>
           ) : (
@@ -323,16 +326,16 @@ export function ProjectScreen({
       <View style={styles.footer}>
         <HapticPressable
           accessibilityRole="button"
-          accessibilityLabel="取消选择"
+          accessibilityLabel={t('pick.cancelSelection')}
           onPress={onBack}
           style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
         >
-          <Text style={styles.cancelText}>取消</Text>
+          <Text style={styles.cancelText}>{t('pick.cancel')}</Text>
         </HapticPressable>
         <HapticPressable
           testID="project-confirm"
           accessibilityRole="button"
-          accessibilityLabel="选择此项目"
+          accessibilityLabel={t('vx.chooseProject')}
           accessibilityState={{ disabled: !selected }}
           disabled={!selected}
           onPress={() => {
@@ -347,7 +350,7 @@ export function ProjectScreen({
           <Text
             style={[styles.confirmText, !selected && styles.confirmTextIdle]}
           >
-            选择此项目
+            {t('vx.chooseProject')}
           </Text>
           <Icon
             name="check"

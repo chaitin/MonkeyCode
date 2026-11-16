@@ -8,6 +8,7 @@ import {
   workspaceLabel,
 } from '../lib/chat-status';
 import { formatContextWindow } from '../lib/model-text';
+import { t } from '../i18n';
 import { errorTextOf } from '../lib/error-text';
 import { ApiError } from '../api/http';
 import { stopBackgroundTask, useChatStatus } from '../store/chat';
@@ -21,23 +22,30 @@ import { SheetHeightContext } from '../ui/sheet-height';
 import { HapticPressable } from '../ui/HapticPressable';
 import { showToast } from '../ui/toast';
 
-const TASK_STATUS = {
-  running: '运行中',
-  completed: '已完成',
-  stopped: '已停止',
-  error: '失败',
-} as const;
+/** 状态文案跟语言走，所以是取值函数而不是常量表。 */
+const TASK_STATUS: Record<string, () => string> = {
+  running: () => t('status.running'),
+  completed: () => t('status.completed'),
+  stopped: () => t('status.stopped'),
+  error: () => t('status.failed'),
+};
 
 function elapsed(task: SessionTask, now: number): string {
   const seconds = Math.max(
     0,
     Math.floor(((task.finishedAt ?? now) - task.startedAt) / 1000),
   );
-  if (seconds < 60) return `${seconds}秒`;
+  if (seconds < 60) return t('status.seconds', { count: seconds });
   const minutes = Math.floor(seconds / 60);
-  return minutes < 60
-    ? `${minutes}分${seconds % 60}秒`
-    : `${Math.floor(minutes / 60)}时${minutes % 60}分`;
+  if (minutes < 60)
+    return t('status.minutesSeconds', {
+      minutes,
+      seconds: seconds % 60,
+    });
+  return t('status.hoursMinutes', {
+    hours: Math.floor(minutes / 60),
+    minutes: minutes % 60,
+  });
 }
 
 export function ChatStatusSheet({
@@ -87,7 +95,7 @@ export function ChatStatusSheet({
           ? errorTextOf(failure.code, failure.message)
           : failure instanceof Error
           ? failure.message
-          : '停止后台任务失败，请重试',
+          : t('status.stopBackgroundFailed'),
       );
     } finally {
       setStopping(previous => {
@@ -106,22 +114,28 @@ export function ChatStatusSheet({
   });
   const headings = {
     'chat-plan': {
-      title: '任务清单',
-      description: `已完成 ${done} 项，共 ${current.plan.length} 项`,
+      title: t('status.taskList'),
+      description: t('status.planProgress', {
+        done,
+        total: current.plan.length,
+      }),
     },
     'chat-tasks': {
-      title: '后台任务',
+      title: t('status.backgroundTasks'),
       description: running
-        ? `${running} 个任务正在运行`
-        : '当前没有运行中的后台任务',
+        ? t('status.runningCount', { count: running })
+        : t('status.noRunningTasks'),
     },
     'chat-context': {
-      title: '上下文占用',
-      description: '当前对话使用的上下文空间。',
+      title: t('status.contextUsage'),
+      description: t('status.contextUsageHint'),
     },
     'chat-workspace': {
-      title: location.kind === 'project' ? '项目与分支' : '工作目录与分支',
-      description: '当前任务的工作位置。',
+      title:
+        location.kind === 'project'
+          ? t('status.projectAndBranch')
+          : t('status.workingDirectoryAndBranch'),
+      description: t('status.workingLocationHint'),
     },
   };
   const heading = headings[request.kind];
@@ -133,7 +147,7 @@ export function ChatStatusSheet({
           <HapticPressable
             testID={copyID}
             accessibilityRole="button"
-            accessibilityLabel={`复制${label}`}
+            accessibilityLabel={t('common.copyLabel', { label })}
             hitSlop={8}
             style={styles.copy}
             onPress={() => {
@@ -141,9 +155,9 @@ export function ChatStatusSheet({
                 if (!Clipboard?.setString)
                   throw new Error('clipboard_unavailable');
                 Clipboard.setString(value);
-                showToast(`${label}已复制`);
+                showToast(t('common.copiedLabel', { label }));
               } catch {
-                showToast('这台设备暂不支持一键复制，可长按选择文本');
+                showToast(t('common.copyUnsupported'));
               }
             }}
           >
@@ -170,7 +184,7 @@ export function ChatStatusSheet({
       >
         {stale && request.kind !== 'chat-workspace' ? (
           <Text testID="chat-status-stale" style={styles.notice}>
-            最新状态待同步，以下为上次获取的结果。
+            {t('vx.staleState')}
           </Text>
         ) : null}
         {request.kind === 'chat-plan' ? (
@@ -194,12 +208,12 @@ export function ChatStatusSheet({
                     style={styles.planRow}
                     accessibilityLabel={`${entry.content}，${
                       doneEntry
-                        ? '已完成'
+                        ? t('status.completed')
                         : cancelled
-                        ? '已取消'
+                        ? t('status.cancelled')
                         : active
-                        ? '进行中'
-                        : '待开始'
+                        ? t('home.statusRunning')
+                        : t('status.pending')
                     }`}
                   >
                     <View style={styles.marker}>
@@ -223,12 +237,12 @@ export function ChatStatusSheet({
                     >
                       {entry.content}
                     </Text>
-                    {active ? <Text style={styles.active}>进行中</Text> : null}
+                    {active ? <Text style={styles.active}>{t('c3.running')}</Text> : null}
                   </View>
                 );
               })
             ) : (
-              <Text style={styles.empty}>当前任务没有清单。</Text>
+              <Text style={styles.empty}>{t('c3.noPlan')}</Text>
             )}
           </View>
         ) : null}
@@ -247,7 +261,9 @@ export function ChatStatusSheet({
                   <View style={styles.taskBody}>
                     <Text style={styles.taskTitle}>
                       {task.subject ||
-                        (task.type === 'agent' ? '子任务' : '后台命令')}
+                        (task.type === 'agent'
+                          ? t('status.subtitle')
+                          : t('status.backgroundCommand'))}
                     </Text>
                     <Text
                       style={[
@@ -255,10 +271,13 @@ export function ChatStatusSheet({
                         task.status === 'error' && styles.error,
                       ]}
                     >
-                      {task.type === 'agent' ? '子代理' : '后台命令'} ·{' '}
+                      {task.type === 'agent'
+                        ? t('status.subagent')
+                        : t('status.backgroundCommand')}{' '}
+                      ·{' '}
                       {task.ready && task.status === 'running'
-                        ? '已就绪'
-                        : TASK_STATUS[task.status]}{' '}
+                        ? t('status.ready')
+                        : TASK_STATUS[task.status]()}{' '}
                       · {elapsed(task, now)}
                     </Text>
                     {task.command ? (
@@ -272,7 +291,9 @@ export function ChatStatusSheet({
                       variant="ghost"
                       size="sm"
                       testID={`chat-task-stop-${task.id}`}
-                      accessibilityLabel={`停止${task.subject || '后台任务'}`}
+                      accessibilityLabel={t('status.stopTask', {
+                        name: task.subject || t('status.backgroundTasks'),
+                      })}
                       disabled={
                         stale ||
                         stopping.has(task.id) ||
@@ -284,14 +305,16 @@ export function ChatStatusSheet({
                       style={styles.stop}
                     >
                       <SettingsButton.Label style={styles.stopLabel}>
-                        {stopping.has(task.id) ? '停止中…' : '停止'}
+                        {stopping.has(task.id)
+                          ? t('status.stopping')
+                          : t('status.stop')}
                       </SettingsButton.Label>
                     </SettingsButton>
                   ) : null}
                 </View>
               ))
             ) : (
-              <Text style={styles.empty}>当前没有后台任务。</Text>
+              <Text style={styles.empty}>{t('c3.noBackgroundTask')}</Text>
             )}
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>
@@ -305,7 +328,7 @@ export function ChatStatusSheet({
             {context ? (
               <>
                 <View style={styles.contextHeading}>
-                  <Text style={styles.muted}>已使用</Text>
+                  <Text style={styles.muted}>{t('c3.contextUsed')}</Text>
                   <Text style={styles.percent}>{context.percent}%</Text>
                 </View>
                 <View
@@ -315,7 +338,7 @@ export function ChatStatusSheet({
                     min: 0,
                     max: 100,
                     now: Math.min(100, context.percent),
-                    text: `已占用 ${context.percent}%`,
+                    text: t('status.contextPercent', { percent: context.percent }),
                   }}
                   style={styles.track}
                 >
@@ -340,32 +363,36 @@ export function ChatStatusSheet({
                   </Text>
                 </Text>
                 {context.percent >= 80 ? (
-                  <Text style={styles.notice}>上下文占用较高。</Text>
+                  <Text style={styles.notice}>{t('status.contextHigh')}</Text>
                 ) : null}
               </>
             ) : (
               <Text testID="chat-context-unknown" style={styles.empty}>
-                设备尚未报告上下文占用。
+                {t('status.contextUnreported')}
               </Text>
             )}
           </View>
         ) : null}
         {request.kind === 'chat-workspace' ? (
           <View>
-            {field('位置类型', location.type)}
+            {field(t('status.locationType'), location.type)}
             {location.kind !== 'default'
               ? field(
-                  location.kind === 'project' ? '项目名称' : '目录名称',
+                  location.kind === 'project'
+                    ? t('status.projectName')
+                    : t('status.directoryName'),
                   location.name,
                   current.projectName || cwd
                     ? 'workspace-copy-name'
                     : undefined,
                 )
               : null}
-            {current.branch ? field('当前分支', current.branch) : null}
+            {current.branch
+              ? field(t('status.currentBranch'), current.branch)
+              : null}
             {field(
-              '工作目录',
-              cwd || '尚未获取',
+              t('status.workingDirectory'),
+              cwd || t('status.notFetched'),
               cwd ? 'workspace-copy-path' : undefined,
             )}
           </View>

@@ -11,6 +11,7 @@
  */
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token.mjs';
+import { t } from '../../i18n';
 
 export type InlineToken =
   | { type: 'text'; text: string }
@@ -82,7 +83,7 @@ function inlines(nodes: Node[]): InlineToken[] {
           {
             type: 'image',
             src: token.attrGet('src') ?? '',
-            alt: token.content || '图片',
+            alt: token.content || t('c7.image'),
           },
         ];
       case 'code_inline':

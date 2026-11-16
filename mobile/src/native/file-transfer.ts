@@ -13,6 +13,7 @@ import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 
 import { logEvent } from '../log';
 import { bytesBucket } from '../log/redact';
+import { t } from '../i18n';
 
 /** 与 runtime upload.MaxFileBytes 一致；超出时本地就拦，别等传完才报错。 */
 export const MAX_UPLOAD_FILE_BYTES = 64 * 1024 * 1024;
@@ -112,7 +113,7 @@ function required(): NativeFileTransfer {
   if (!isSupportedPlatform() || !module) {
     throw new FileTransferError(
       'uploads_unavailable',
-      '当前平台还不支持附件上传',
+      t('c5.noAttachmentSupport'),
     );
   }
   return module;
@@ -189,7 +190,7 @@ function normalizePick(
 ): PickedFile | null {
   if (!picked) return null;
   if (!picked.uri || !Number.isFinite(picked.size) || picked.size < 0) {
-    throw new FileTransferError('upload_source_unavailable', '读不到这个文件');
+    throw new FileTransferError('upload_source_unavailable', t('c5.fileUnreadable'));
   }
   return {
     uri: picked.uri,
@@ -204,7 +205,7 @@ export async function digestFile(uri: string): Promise<string> {
   if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) {
     throw new FileTransferError(
       'upload_source_unavailable',
-      '文件摘要计算失败',
+      t('c5.digestFailed'),
     );
   }
   return value;

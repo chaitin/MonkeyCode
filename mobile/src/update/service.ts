@@ -7,6 +7,7 @@ import { uuidV4 } from '../lib/id';
 import { readIOSAppVersionCode } from '../lib/ios-device-info';
 import { logEvent } from '../log';
 import { bytesBucket } from '../log/redact';
+import { t } from '../i18n';
 import {
   decodeRelease, iosDownloadUrl, releaseFileUrl, selectArtifact, versionCode,
   type ApkArtifact, type VersionInfo, type UpdatePlatform,
@@ -78,26 +79,26 @@ async function json(url: string): Promise<unknown> {
   const cached = cache.get(url);
   let result: { status: number; body: string; etag: string };
   if (Platform.OS === 'android') {
-    if (!native) throw new Error('此安装包缺少更新模块，请重新安装正式版本');
+    if (!native) throw new Error(t('upd.missingModule'));
     result = await native.fetchMetadata(url, cached?.etag || '');
   } else {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
       const response = await fetch(url, { signal: controller.signal, headers: { 'Cache-Control': 'no-cache', ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}) } });
-      if (response.url && response.url !== url) throw new Error('更新服务不允许重定向');
+      if (response.url && response.url !== url) throw new Error(t('upd.noRedirect'));
       result = { status: response.status, etag: response.headers.get('etag') || '', body: response.status === 304 ? '' : await response.text() };
     } finally { clearTimeout(timer); }
   }
   if (result.status === 304 && cached) return JSON.parse(cached.body);
-  if (result.status !== 200 || result.body.length > 4 * 1024 * 1024) throw new Error('更新服务暂时不可用，请重试');
+  if (result.status !== 200 || result.body.length > 4 * 1024 * 1024) throw new Error(t('upd.serviceUnavailable'));
   const value: unknown = JSON.parse(result.body);
   if (cache.size > 40) cache.clear();
   cache.set(url, { etag: result.etag, body: result.body });
   return value;
 }
 async function release() {
-  if (!platform) throw new Error('当前平台不支持应用内更新');
+  if (!platform) throw new Error(t('upd.unsupported'));
   return decodeRelease(await json(releaseFileUrl(APP_RELEASE_URL, `release-${platform}.json`)), platform);
 }
 
@@ -105,19 +106,19 @@ async function check(): Promise<VersionInfo | null> {
   const index = await release();
   const latest = index.latest;
   const current = Platform.OS === 'android' && native ? native.versionCode : Platform.OS === 'ios' ? readIOSAppVersionCode() : versionCode(installedVersion);
-  if (current === null) throw new Error('无法读取 iOS 包内 CFBundleVersion，请重新安装正式版本');
+  if (current === null) throw new Error(t('upd.noBundleVersion'));
   if (!latest || latest.versionCode <= current) {
-    set({ available: null, upgradeNotes: [], artifact: null, notice: '当前已是最新可用版本', downloadedId: null, permissionPending: false });
+    set({ available: null, upgradeNotes: [], artifact: null, notice: t('upd.latest'), downloadedId: null, permissionPending: false });
     return null;
   }
   const info = index.versions[latest.version];
   const artifact = Platform.OS === 'android' && native ? selectArtifact(info, native.abis, native.sdkVersion) : null;
   if (Platform.OS === 'android' && (!artifact || info.android?.versionCode !== latest.versionCode)) {
-    set({ available: null, upgradeNotes: [], artifact: null, downloadedId: null, notice: '有新版本，但当前系统或设备架构暂不支持', permissionPending: false });
+    set({ available: null, upgradeNotes: [], artifact: null, downloadedId: null, notice: t('upd.archUnsupported'), permissionPending: false });
     return null;
   }
-  if (Platform.OS === 'ios' && !info.ios) throw new Error('此版本尚未提供 iOS 下载信息');
-  if (String(Platform.OS) === 'harmony' && !info.harmonyos) throw new Error('此版本尚未提供应用市场下载信息');
+  if (Platform.OS === 'ios' && !info.ios) throw new Error(t('upd.noIosInfo'));
+  if (String(Platform.OS) === 'harmony' && !info.harmonyos) throw new Error(t('upd.noMarketInfo'));
   const upgradeNotes = [info];
   for (const version of Object.keys(index.versions).sort((a, b) => versionCode(b) - versionCode(a)).slice(0, 5)) {
     const code = versionCode(version);
@@ -133,7 +134,7 @@ export async function checkForUpdates(manual = false, force = false): Promise<Ve
   if (!state.enabled) return null;
   if (inFlight) return inFlight;
   if (!force && Date.now() - state.lastCheckedAt < (manual ? 30000 : CHECK_INTERVAL)) {
-    if (manual) set({ notice: '最近已检查过，请稍后再试' });
+    if (manual) set({ notice: t('upd.checkedRecently') });
     return state.available;
   }
   set({ checking: true, error: null, notice: null });
@@ -150,7 +151,7 @@ export async function checkForUpdates(manual = false, force = false): Promise<Ve
     });
     return info;
   }).catch(error => {
-    set({ error: error instanceof Error ? error.message : '检查更新失败，请重试' });
+    set({ error: error instanceof Error ? error.message : t('upd.checkFailed') });
     logEvent('update.check.result', 'warn', {
       scope: 'update',
       ok: false,
@@ -169,7 +170,7 @@ export async function installDownloadedUpdate(): Promise<void> {
   // 安装动作前重新核验发布状态，避免使用已经撤回的缓存。
   const version = state.available?.version;
   const info = await check();
-  if (!info || info.version !== version || !state.downloadedId) throw new Error('目标版本已变化，请重新检查更新');
+  if (!info || info.version !== version || !state.downloadedId) throw new Error(t('upd.targetChanged'));
   try {
     const result = await native.installDownloaded(state.downloadedId);
     logEvent('update.install.result', 'info', {
@@ -177,7 +178,7 @@ export async function installDownloadedUpdate(): Promise<void> {
       ok: true,
       permission: result === 'permission',
     });
-    set({ permissionPending: result === 'permission', notice: result === 'permission' ? '请允许此应用安装更新；返回应用后继续' : '已打开系统安装器，请在系统界面确认安装' });
+    set({ permissionPending: result === 'permission', notice: result === 'permission' ? t('upd.permissionHint') : t('upd.openedInstaller') });
   } catch (error) {
     logEvent('update.install.result', 'error', { scope: 'update', ok: false, error });
     throw error;
@@ -194,11 +195,13 @@ async function performUpdate(): Promise<void> {
   set({ error: null, notice: null });
   const previousVersion = state.available?.version;
   const info = await check();
-  if (!info || (previousVersion && info.version !== previousVersion)) throw new Error('目标版本已变化，请查看最新更新信息后重试');
+  if (!info || (previousVersion && info.version !== previousVersion))
+    throw new Error(t('uiX.targetChanged'));
   if (Platform.OS === 'ios' && info.ios) { await Linking.openURL(iosDownloadUrl(info.ios)); return; }
   if (info.harmonyos) { await Linking.openURL(info.harmonyos.downloadUrl); return; }
   const artifact = state.artifact;
-  if (!native || !artifact || !info.android) throw new Error('当前平台不支持下载此更新');
+  if (!native || !artifact || !info.android)
+    throw new Error(t('uiX.downloadUnsupported'));
   // 已下载好就直接拉起安装器；否则只下载，由用户再点一次「安装新版本」。
   if (state.downloadedId) { await installDownloadedUpdate(); return; }
   const requestId = uuidV4();
@@ -218,7 +221,7 @@ async function performUpdate(): Promise<void> {
       ms: Date.now() - downloadStartedAt,
     });
     // 只落盘，不自动拉起安装器：提示里下载完成后由用户点「安装新版本」。
-    set({ downloadedId: id, progress: 1, notice: '安装包已下载，点击「安装新版本」继续' });
+    set({ downloadedId: id, progress: 1, notice: t('upd.downloaded') });
   } catch (error) {
     logEvent('update.download.result', 'warn', {
       scope: 'update',
@@ -228,7 +231,7 @@ async function performUpdate(): Promise<void> {
       ms: Date.now() - downloadStartedAt,
       error,
     });
-    set({ error: error instanceof Error ? error.message : '更新下载或安装失败，请重试' });
+    set({ error: error instanceof Error ? error.message : t('upd.updateFailed') });
     throw error;
   } finally { progress.remove(); activeDownload = null; set({ downloading: false }); }
 }
@@ -240,7 +243,7 @@ export function startAutomaticUpdates(onPrompt: (info: VersionInfo) => boolean |
   let disposed = false;
   const run = async (force = false) => {
     if (state.permissionPending && native && await native.canInstall()) {
-      await installDownloadedUpdate().catch(error => set({ error: error instanceof Error ? error.message : '无法打开安装器' }));
+      await installDownloadedUpdate().catch(error => set({ error: error instanceof Error ? error.message : t('upd.cannotOpenInstaller') }));
       return;
     }
     const info = await checkForUpdates(false, force);

@@ -3,6 +3,12 @@
  * [OUTPUT]: 校验列表、空态、平台隐藏与分享去重。
  * [POS]: 设置页「APP 运行数据」的回归测试；不需要真实原生模块。
  */
+import { installLocales } from '../src/i18n/locales';
+import { setLocale } from '../src/i18n';
+// 文案来自 i18n；这组断言写的是简中原文。
+installLocales();
+setLocale('zh-CN');
+
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';

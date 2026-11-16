@@ -69,7 +69,7 @@ import { ModelScreen } from './src/screens/ModelScreen';
 import { ModelFormScreen } from './src/screens/ModelFormScreen';
 import { SplashScreen } from './src/screens/SplashScreen';
 import { EXIT_HINT, createBackExitGuard } from './src/lib/back-exit';
-import { OFFLINE_READ_ONLY_TEXT } from './src/lib/link-failure';
+import { offlineReadOnlyText } from './src/lib/link-failure';
 import { isConnectable } from './src/lib/contract';
 import {
   deviceEntryState,
@@ -109,6 +109,9 @@ import {
 } from './src/store/sessions';
 import { exitSelection, useSessionSelection } from './src/store/selection';
 import { loadUI, useUI } from './src/store/ui';
+import { installLocales } from './src/i18n/locales';
+import { LocaleProvider } from './src/i18n/LocaleProvider';
+import { t } from './src/i18n';
 import { prefetchTeamNames } from './src/store/account-groups';
 import { useChatHistoryPrefetch } from './src/store/chat-prefetch';
 import type { PendingAttachment } from './src/upload/attachments';
@@ -132,7 +135,7 @@ import type { AuthSession } from './src/types';
 const log = createLogger('app');
 
 /** 设备不可用时新建按钮的说明，与横幅用的是同一句。 */
-const OFFLINE_READ_ONLY_HINT = OFFLINE_READ_ONLY_TEXT;
+const offlineReadOnlyHint = offlineReadOnlyText;
 
 /** 启动页淡出时长，与 SplashScreen 内的动画时长一致。 */
 const SPLASH_FADE_MS = 240;
@@ -346,6 +349,9 @@ function wireSources(session: AuthSession | null): void {
 
 function App({ appVersion }: { appVersion?: string }): React.JSX.Element {
   const [ready, setReady] = useState(false);
+  // 字典在首帧之前就位：启动壳（SplashScreen）本身也要读文案。
+  // installLocales 幂等，热重载与测试重复调用无副作用。
+  installLocales();
   useEffect(() => {
     const startedAt = Date.now();
     loadUI()
@@ -404,7 +410,9 @@ function App({ appVersion }: { appVersion?: string }): React.JSX.Element {
         displayScale={ui.displayScale}
         motionReduced={motionReduced}
       >
-        <AppShell motionReduced={motionReduced} appVersion={appVersion} />
+        <LocaleProvider>
+          <AppShell motionReduced={motionReduced} appVersion={appVersion} />
+        </LocaleProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
@@ -477,12 +485,19 @@ function AppShell({
       const result = await archiveSessions(selection.ids);
       exitSelection();
       if (result.failed.length === 0) {
-        showToast(`已归档 ${result.done.length} 个任务`);
+        showToast(t('app.archivedCount', { count: result.done.length }));
       } else if (result.done.length === 0) {
-        showToast(`归档失败：${result.failed[0]?.reason ?? '未知原因'}`);
+        showToast(
+          t('app.archiveFailed', {
+            reason: result.failed[0]?.reason ?? t('common.unknownReason'),
+          }),
+        );
       } else {
         showToast(
-          `已归档 ${result.done.length} 个，${result.failed.length} 个失败`,
+          t('app.archivedPartial', {
+            done: result.done.length,
+            failed: result.failed.length,
+          }),
         );
       }
     } finally {
@@ -500,12 +515,12 @@ function AppShell({
     if (bulkBusy || selection.count === 0) return;
     const count = selection.count;
     Alert.alert(
-      '删除任务',
-      `确定删除所选的 ${count} 个任务？删除后无法恢复。`,
+      t('app.deleteTasksTitle'),
+      t('app.confirmDeleteTasks', { count }),
       [
-        { text: '取消', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: '删除',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: () => {
             // 不可撤销的动作先给一记警告级别的触觉，让手指知道「这下是真的」
@@ -516,14 +531,20 @@ function AppShell({
                 const result = await deleteSessions(selection.ids);
                 exitSelection();
                 if (result.failed.length === 0) {
-                  showToast(`已删除 ${result.done.length} 个任务`);
+                  showToast(t('app.deletedCount', { count: result.done.length }));
                 } else if (result.done.length === 0) {
                   showToast(
-                    `删除失败：${result.failed[0]?.reason ?? '未知原因'}`,
+                    t('app.deleteFailed', {
+                      reason:
+                        result.failed[0]?.reason ?? t('common.unknownReason'),
+                    }),
                   );
                 } else {
                   showToast(
-                    `已删除 ${result.done.length} 个，${result.failed.length} 个失败`,
+                    t('app.deletedPartial', {
+                      done: result.done.length,
+                      failed: result.failed.length,
+                    }),
                   );
                 }
               } finally {
@@ -1048,12 +1069,12 @@ function AppShell({
         .replace(/[\\/]+$/, '')
         .split(/[\\/]/)
         .pop();
-      const name = projectName(path) || tail || '未命名项目';
+      const name = projectName(path) || tail || t('app.unnamedProject');
       setCreatingProject(true);
       try {
         const created = await createNewProject(currentMachineId, name, path);
         setActiveProject(created);
-        showToast('项目已创建');
+        showToast(t('app.projectCreated'));
       } catch (error) {
         const code = projectsErrorCode(error);
         log.warn('创建项目失败', { code, path });
@@ -1231,10 +1252,10 @@ function AppShell({
             unavailableHint={
               deviceUnavailable
                 ? entryState === 'enable'
-                  ? '当前设备未开启远程访问'
+                  ? t('app.offlineReadOnly')
                   : devicesLoading
-                  ? '正在读取执行设备…'
-                  : OFFLINE_READ_ONLY_HINT
+                  ? t('app.loadingDevices')
+                  : offlineReadOnlyHint()
                 : undefined
             }
             onBack={() =>
@@ -1288,10 +1309,14 @@ function AppShell({
           <DirectoryScreen
             machineId={currentMachineId ?? ''}
             title={
-              r.target === 'newProject' ? '选择项目文件夹' : '选择工作目录'
+              r.target === 'newProject'
+                ? t('app.chooseProjectFolder')
+                : t('app.chooseWorkingDirectory')
             }
             backLabel={
-              r.target === 'newProject' ? '返回项目管理' : '返回新建任务'
+              r.target === 'newProject'
+                ? t('app.backToProjects')
+                : t('app.backToNewTask')
             }
             onBack={() =>
               setRoute(
@@ -1500,7 +1525,8 @@ function AppShell({
     // A filling page wrapper defeats the native content-sized sheet measurement.
     if (r.name === 'sheet') return pageFor(r);
     const tabbed = r.name === 'projects';
-    const title = r.name === 'settings' ? '设置' : '项目';
+    const title =
+      r.name === 'settings' ? t('app.settings') : t('app.projects');
     return (
       <View style={styles.fill}>
         {tabbed && session ? (
@@ -1515,7 +1541,7 @@ function AppShell({
               action={
                 r.name === 'projects'
                   ? {
-                      label: '管理',
+                      label: t('app.manage'),
                       testID: 'projects-manage',
                       icon: 'list',
                       onPress: () => setRoute({ name: 'projectsManage' }),
@@ -1630,7 +1656,9 @@ function AppShell({
             visible={active}
             session={session}
             machineId={currentMachineId ?? ''}
-            deviceLabel={currentDevice?.displayName || '选择执行设备'}
+            deviceLabel={
+              currentDevice?.displayName || t('app.selectDevice')
+            }
             devicePlatform={currentDevice?.platform}
             deviceOnline={Boolean(
               currentDevice && isConnectable(currentDevice),
@@ -1642,7 +1670,7 @@ function AppShell({
             }
             creating={creating}
             createDisabled={deviceUnavailable}
-            createDisabledHint={OFFLINE_READ_ONLY_HINT}
+            createDisabledHint={offlineReadOnlyHint()}
             busy={bulkBusy}
             keepSidebarOnSettings={separatePageStack}
             onNavigate={close}

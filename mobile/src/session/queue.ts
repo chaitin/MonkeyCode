@@ -6,6 +6,8 @@
  *             协商 queueHTTP 的远程连接通知里只有 queueChanged，正文必须再 get 一次。
  */
 
+import { t } from '../i18n';
+
 /** 队列里一条待发消息。正文之外只保留展示需要的字段。 */
 export interface QueuedMessageView {
   id: string;
@@ -60,7 +62,7 @@ function attachmentsOf(value: unknown): string[] {
     const row = asRecord(entry);
     if (!row) continue;
     // 名字缺失时也给一个占位，至少让用户知道这条带了附件
-    names.push(textOf(row.name) || '附件');
+    names.push(textOf(row.name) || t('c7.attachmentLabel'));
   }
   return names;
 }

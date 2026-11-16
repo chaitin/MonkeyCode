@@ -4,6 +4,7 @@
  * [POS]: 手机工具行的纯格式化层；展开信息不读取模型 summary / description / title，也不回显完整参数或输出。
  * [PROTOCOL]: 变更时更新此头部，然后检查 mobile/guidelines.md。
  */
+import { t } from '../i18n';
 import type { ToolCallDetail } from '../types';
 
 /** Keep model-authored labels outside the payload formatter's input contract. */
@@ -125,38 +126,40 @@ export function describeToolAction(call: ToolPayload, cwd = ''): string | null {
   if (name === 'executecode' || name === 'execute_code') {
     if (!text(input, 'code').trim()) return null;
     return verb(
-      '执行了一些代码',
-      '正在执行代码',
-      '准备执行代码',
-      '执行代码失败',
+      t('tools.codeDone'),
+      t('tools.codeRunning'),
+      t('tools.codePending'),
+      t('tools.codeFailed'),
     );
   }
   if (['edit', 'notebookedit', 'edit_file'].includes(name)) {
     if (!path) return null;
-    const target = `${path} 文件`;
+    const target = t('tools.fileTarget', { path });
     return verb(
-      `编辑了 ${target}${status === 'completed' ? editCounts(input) : ''}`,
-      `正在编辑 ${target}`,
-      `准备编辑 ${target}`,
-      `编辑 ${target} 失败`,
+      // 增删行数是纯符号片段，接在标题后，不参与语序
+      t('tools.editDone', { target }) +
+        (status === 'completed' ? editCounts(input) : ''),
+      t('tools.editRunning', { target }),
+      t('tools.editPending', { target }),
+      t('tools.editFailed', { target }),
     );
   }
   if (['write', 'write_file'].includes(name)) {
     if (!path) return null;
     return verb(
-      `写入了 ${path}`,
-      `正在写入 ${path}`,
-      `准备写入 ${path}`,
-      `写入 ${path} 失败`,
+      t('tools.writeDone', { target: path }),
+      t('tools.writeRunning', { target: path }),
+      t('tools.writePending', { target: path }),
+      t('tools.writeFailed', { target: path }),
     );
   }
   if (['read', 'read_file', 'read_image', 'view_image'].includes(name)) {
     if (!path) return null;
     return verb(
-      `读取了 ${path}`,
-      `正在读取 ${path}`,
-      `准备读取 ${path}`,
-      `读取 ${path} 失败`,
+      t('tools.readDone', { target: path }),
+      t('tools.readRunning', { target: path }),
+      t('tools.readPending', { target: path }),
+      t('tools.readFailed', { target: path }),
     );
   }
   if (
@@ -166,22 +169,22 @@ export function describeToolAction(call: ToolPayload, cwd = ''): string | null {
   ) {
     const command = preview(text(input, 'command', 'cmd'));
     if (!command) return null;
-    const target = `：${command}`;
     return verb(
-      `执行了命令${target}`,
-      `正在执行命令${target}`,
-      `准备执行命令${target}`,
-      `执行命令失败${target}`,
+      t('tools.commandDone', { target: command }),
+      t('tools.commandRunning', { target: command }),
+      t('tools.commandPending', { target: command }),
+      t('tools.commandFailed', { target: command }),
     );
   }
   if (['grep', 'glob', 'search', 'search_files'].includes(name)) {
     const pattern = preview(text(input, 'pattern', 'query'), 100);
     if (!pattern && !path) return null;
+    const target = pattern || path || t('tools.fallbackTarget');
     return verb(
-      `检索了 ${pattern || path || '文件'}`,
-      `正在检索 ${pattern || path || '文件'}`,
-      `准备检索 ${pattern || path || '文件'}`,
-      `检索 ${pattern || path || '文件'} 失败`,
+      t('tools.searchDone', { target }),
+      t('tools.searchRunning', { target }),
+      t('tools.searchPending', { target }),
+      t('tools.searchFailed', { target }),
     );
   }
   if (name === 'websearch' || name === 'browser_research') {
@@ -195,23 +198,21 @@ export function describeToolAction(call: ToolPayload, cwd = ''): string | null {
           : ''),
     );
     if (!query) return null;
-    const target = `：${query}`;
     return verb(
-      `搜索了网页资料${target}`,
-      `正在搜索网页资料${target}`,
-      `准备搜索网页资料${target}`,
-      `搜索网页资料失败${target}`,
+      t('tools.webSearchDone', { target: query }),
+      t('tools.webSearchRunning', { target: query }),
+      t('tools.webSearchPending', { target: query }),
+      t('tools.webSearchFailed', { target: query }),
     );
   }
   if (name === 'webfetch' || name === 'browser_builtin_open') {
     const url = preview(text(input, 'url'));
     if (!url) return null;
-    const target = `：${url}`;
     return verb(
-      `读取了网页内容${target}`,
-      `正在读取网页内容${target}`,
-      `准备读取网页内容${target}`,
-      `读取网页内容失败${target}`,
+      t('tools.webFetchDone', { target: url }),
+      t('tools.webFetchRunning', { target: url }),
+      t('tools.webFetchPending', { target: url }),
+      t('tools.webFetchFailed', { target: url }),
     );
   }
   if (name === 'apply_patch') {
@@ -226,15 +227,15 @@ export function describeToolAction(call: ToolPayload, cwd = ''): string | null {
     const targets = files
       .slice(0, 3)
       .map(match => displayToolPath(match[1].trim(), cwd))
-      .join('、');
-    const target = `${preview(targets)}${
-      files.length > 3 ? ` 等 ${files.length} 个文件` : ''
-    }`;
+      .join(t('tools.querySeparator'));
+    const target =
+      preview(targets) +
+      (files.length > 3 ? t('tools.moreFiles', { count: files.length }) : '');
     return verb(
-      `修改了 ${target}`,
-      `正在修改 ${target}`,
-      `准备修改 ${target}`,
-      `修改 ${target} 失败`,
+      t('tools.patchDone', { target }),
+      t('tools.patchRunning', { target }),
+      t('tools.patchPending', { target }),
+      t('tools.patchFailed', { target }),
     );
   }
   // Unsupported tools have no expandable information, even if model labels exist.
@@ -243,41 +244,48 @@ export function describeToolAction(call: ToolPayload, cwd = ''): string | null {
 
 // Built-ins present in runtime/store/display.go, protocol resource discovery,
 // and the desktop plan-tool list. These are labels only, never expandable info.
-const BUILTIN_ACTIONS: Record<string, readonly [string, string]> = {
-  tasklist: ['查看了任务列表', '查看任务列表'],
-  taskget: ['查看了任务详情', '查看任务详情'],
-  taskcreate: ['创建了任务', '创建任务'],
-  taskupdate: ['更新了任务', '更新任务'],
-  taskoutput: ['读取了任务输出', '读取任务输出'],
-  taskstop: ['停止了任务', '停止任务'],
-  todowrite: ['更新了计划', '更新计划'],
-  agent: ['启动了子任务', '启动子任务'],
-  sendmessage: ['发送了消息', '发送消息'],
-  askuserquestion: ['询问了你的意见', '向你提问'],
-  enterplanmode: ['进入了规划模式', '进入规划模式'],
-  exitplanmode: ['提交了执行计划', '提交执行计划'],
-  capabilitysearch: ['检索了可用能力', '检索可用能力'],
-  toolsearch: ['检索了工具', '检索工具'],
-  toolload: ['加载了工具', '加载工具'],
-  skillsearch: ['检索了技能', '检索技能'],
-  skillload: ['加载了技能', '加载技能'],
-  skill: ['使用了技能', '使用技能'],
-  workflow: ['执行了工作流', '执行工作流'],
-  structuredoutput: ['生成了结构化结果', '生成结构化结果'],
-  mcplistresources: ['查看了资源列表', '查看资源列表'],
-  mcpreadresource: ['读取了资源', '读取资源'],
-  lsp: ['查询了代码信息', '查询代码信息'],
-  read: ['读取了文件', '读取文件'],
-  readimage: ['读取了图片', '读取图片'],
-  write: ['写入了文件', '写入文件'],
-  edit: ['编辑了文件', '编辑文件'],
-  notebookedit: ['编辑了笔记本', '编辑笔记本'],
-  bash: ['执行了命令', '执行命令'],
-  grep: ['检索了文件', '检索文件'],
-  glob: ['查找了文件', '查找文件'],
-  websearch: ['搜索了网页资料', '搜索网页资料'],
-  webfetch: ['读取了网页内容', '读取网页内容'],
-  executecode: ['执行了一些代码', '执行代码'],
+/**
+ * 内置工具 → tools.actions / tools.actionsShort 的键。
+ *
+ * 这里只留工具名到文案键的映射，文案本身在 locales 里：
+ * 中文的「查看了 X」在日语里是「X を表示」，直接把中文句子拆成
+ * 前缀 + 动作拼不出来，必须整句查表。
+ */
+const BUILTIN_ACTION_KEYS: Record<string, string> = {
+  tasklist: 'listTasks',
+  taskget: 'getTask',
+  taskcreate: 'createTask',
+  taskupdate: 'updateTask',
+  taskoutput: 'readTaskOutput',
+  taskstop: 'stopTask',
+  todowrite: 'updatePlan',
+  agent: 'startSubtask',
+  sendmessage: 'sendMessage',
+  askuserquestion: 'askUser',
+  enterplanmode: 'enterPlan',
+  exitplanmode: 'exitPlan',
+  capabilitysearch: 'searchCapabilities',
+  toolsearch: 'searchTools',
+  toolload: 'loadTool',
+  skillsearch: 'searchSkills',
+  skillload: 'loadSkill',
+  skill: 'useSkill',
+  workflow: 'runWorkflow',
+  structuredoutput: 'structuredOutput',
+  mcplistresources: 'listResources',
+  mcpreadresource: 'readResource',
+  lsp: 'queryCode',
+  read: 'readFile',
+  readimage: 'readImage',
+  write: 'writeFile',
+  edit: 'editFile',
+  notebookedit: 'editNotebook',
+  bash: 'runCommand',
+  grep: 'searchFiles',
+  glob: 'findFiles',
+  websearch: 'searchWeb',
+  webfetch: 'fetchWeb',
+  executecode: 'runCode',
 };
 const BUILTIN_ALIASES: Record<string, string> = {
   read_file: 'read',
@@ -295,22 +303,21 @@ const BUILTIN_ALIASES: Record<string, string> = {
 };
 function builtinToolLabel(call: ToolPayload): string | undefined {
   const name = call.name.toLowerCase();
-  const actions = BUILTIN_ACTIONS[BUILTIN_ALIASES[name] ?? name];
-  if (!actions) return undefined;
-  const [done, action] = actions;
+  const key = BUILTIN_ACTION_KEYS[BUILTIN_ALIASES[name] ?? name];
+  if (!key) return undefined;
   const status = toolStatus(call);
-  return status === 'completed'
-    ? done
-    : status === 'in_progress'
-    ? `正在${action}`
+  if (status === 'completed') return t(`tools.actions.${key}`);
+  const action = t(`tools.actionsShort.${key}`);
+  return status === 'in_progress'
+    ? t('tools.running', { action })
     : status === 'pending'
-    ? `准备${action}`
-    : `${action}失败`;
+    ? t('tools.prepared', { action })
+    : t('tools.failed', { action });
 }
 export function toolRowLabel(call: ToolCallDetail, cwd = ''): string {
   const mcp = /^mcp__(.+?)__(.+)$/.exec(call.name);
   const fallback = mcp
-    ? `调用了 ${mcp[2]} 工具`
+    ? t('tools.mcpCalled', { name: mcp[2] })
     : builtinToolLabel(call) ?? call.name;
   const readable = (label?: string) =>
     label && oneLine(label).toLowerCase() !== call.name.toLowerCase()
@@ -335,7 +342,9 @@ export function toolBatchLabel(call: ToolCallDetail): string {
     const line = oneLine(label ?? '');
     return line && line.toLowerCase() !== call.name.toLowerCase() ? line : '';
   };
-  return readable(call.summary) || readable(call.description) || '批量执行';
+  return (
+    readable(call.summary) || readable(call.description) || t('tools.batch')
+  );
 }
 
 /** Only offer expansion when the formatted payload adds information to the row. */

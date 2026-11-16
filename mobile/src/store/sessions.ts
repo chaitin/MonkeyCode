@@ -23,6 +23,7 @@ import {
   saveSessions as saveArchivedSessions,
 } from './archive';
 import { ensureRuntimeBridge } from './bridge-registry';
+import { t } from '../i18n';
 import {
   archiveScopeFor,
   deviceOnlineState,
@@ -723,7 +724,7 @@ export async function archiveSessions(
         reason:
           error instanceof ApiError && error.message
             ? error.message
-            : '归档失败',
+            : t('c5.archiveFailed'),
       });
     }
   }
@@ -776,7 +777,7 @@ export async function deleteSessions(
       ...result.failed,
       ...ids
         .filter(id => !reported.has(id))
-        .map(id => ({ sessionId: id, reason: '未收到删除结果' })),
+        .map(id => ({ sessionId: id, reason: t('c5.noDeleteResult') })),
     ];
     if (result.deleted.length > 0) {
       refreshSessions(true).catch(() => undefined);
@@ -785,7 +786,7 @@ export async function deleteSessions(
   } catch (error) {
     log.error('批量删除会话失败', describeError(error));
     const reason =
-      error instanceof ApiError && error.message ? error.message : '删除失败';
+      error instanceof ApiError && error.message ? error.message : t('c5.deleteFailed');
     return { done: [], failed: ids.map(id => ({ sessionId: id, reason })) };
   }
 }

@@ -39,6 +39,7 @@ import type { Theme } from './theme';
 import { DrawerPanBoundary } from '../components/ConversationDrawer';
 import { HapticPressable } from './HapticPressable';
 import { holdingHandAlignment, useHoldingHand } from '../lib/holding-hand';
+import { t } from '../i18n';
 
 export {
   SettingsScope as AppUIScope,
@@ -451,8 +452,8 @@ export const AppInput = React.forwardRef<TextInput, TextInputProps>(
           <HapticPressable
             testID={props.testID ? `${props.testID}-preview` : undefined}
             accessibilityRole="button"
-            accessibilityLabel={value || props.placeholder || '描述任务'}
-            accessibilityHint="展开输入区，编辑完整内容"
+            accessibilityLabel={value || props.placeholder || t('c5.describeTask')}
+            accessibilityHint={t('c5.expandEditor')}
             accessibilityState={{ disabled: props.editable === false }}
             disabled={props.editable === false}
             onPress={() => input.current?.focus()}

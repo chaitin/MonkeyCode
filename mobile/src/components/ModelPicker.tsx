@@ -16,6 +16,7 @@ import { useComposerCompact } from '../ui/app-design';
 import { ModelIcon } from './ModelIcon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 export interface ModelPickerProps {
   /** 当前会话的模型 id */
@@ -119,16 +120,16 @@ export function ModelPicker({
       ? shortModelName(shown.displayName)
       : shown.displayName
     : loading
-    ? '加载模型…'
-    : '选择模型';
+    ? t('c3.loadingModel')
+    : t('c3.chooseModel');
 
   return (
     <>
       <HapticPressable
         accessibilityRole="button"
-        accessibilityLabel={`当前模型 ${
-          shown?.displayName ?? '未知'
-        }，点按切换`}
+        accessibilityLabel={t('c7.currentModelA11y', {
+          name: shown?.displayName ?? t('c7.unknown'),
+        })}
         testID="model-picker-trigger"
         onPress={toggle}
         hitSlop={6}

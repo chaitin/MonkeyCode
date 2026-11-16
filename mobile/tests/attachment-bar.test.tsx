@@ -5,6 +5,12 @@
  * [PROTOCOL]: 文案来源见 src/upload/attachments 与 src/lib/error-text。
  */
 
+import { installLocales } from '../src/i18n/locales';
+import { setLocale } from '../src/i18n';
+// 文案来自 i18n；这组断言写的是简中原文。
+installLocales();
+setLocale('zh-CN');
+
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 

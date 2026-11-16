@@ -26,6 +26,7 @@ import { useModelCatalog } from '../store/models';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 /**
  * 模型行副标题，例如「200K 上下文 · 工具调用」。
@@ -36,12 +37,12 @@ import { useStyles, useTheme } from '../ui/ThemeProvider';
 export function modelSummary(model: RemoteModel): string {
   const parts = [
     model.modelId,
-    `${formatContext(model.contextWindow)} 上下文`,
-    '工具调用',
+    t('model.context', { window: formatContext(model.contextWindow) }),
+    t('model.toolCalls'),
   ].filter(Boolean);
-  if (model.supportsVision) parts.push('图片');
+  if (model.supportsVision) parts.push(t('model.image'));
   if (!model.mine && model.ownership === 'user' && model.ownerName) {
-    parts.push(`分享自 ${model.ownerName}`);
+    parts.push(t('model.sharedFrom', { owner: model.ownerName }));
   }
   return parts.join(' · ');
 }
@@ -84,7 +85,9 @@ export function ModelScreen({
 
   const refresh = useCallback(() => {
     (manualRefresh ?? reload)().catch(issue =>
-      showToast(issue instanceof Error ? issue.message : '刷新失败，请重试'),
+      showToast(
+        issue instanceof Error ? issue.message : t('model.refreshFailed'),
+      ),
     );
   }, [manualRefresh, reload]);
 
@@ -107,40 +110,40 @@ export function ModelScreen({
 
   return (
     <SettingsPage
-      title="模型"
+      title={t('model.title')}
       onBack={onBack}
       backTestID="models-back"
       onRefresh={manualRefresh ?? reload}
       refreshing={loading}
-      description="管理个人模型，或使用团队共享的模型。"
+      description={t('model.hint')}
       footer={
         <SettingsButton
           testID="models-add"
           accessibilityRole="button"
-          accessibilityLabel="添加个人模型"
+          accessibilityLabel={t('vx.addPersonalModel')}
           onPress={onAdd}
           style={({ pressed }) => [styles.add, pressed && styles.pressed]}
         >
           <Icon name="plus" size={16} color={theme.color.primaryForeground} />
           <SettingsButton.Label style={styles.addText}>
-            添加个人模型
+            {t('vx.addPersonalModel')}
           </SettingsButton.Label>
         </SettingsButton>
       }
     >
       {models.length === 0 && (loading || !ready) ? (
-        <SettingsSection label="可用模型" testID="models-section-list">
+        <SettingsSection label={t('model.available')} testID="models-section-list">
           <View style={styles.loadingBox} testID="models-loading">
             <ResourceLoading />
           </View>
         </SettingsSection>
       ) : showEmpty ? (
-        <SettingsSection label="可用模型" testID="models-section-list">
+        <SettingsSection label={t('model.available')} testID="models-section-list">
           <View style={styles.empty} testID="models-empty">
             <Text style={styles.emptyText}>
               {error
-                ? '读取模型目录失败，检查登录状态或服务端地址后重试'
-                : '账号下还没有可用模型 · 点下方「添加个人模型」接入自己的上游'}
+                ? t('model.loadFailed')
+                : t('model.empty')}
             </Text>
             {error ? <Text style={styles.emptyHint}>{error.code}</Text> : null}
             <SettingsPressable
@@ -150,7 +153,7 @@ export function ModelScreen({
               onPress={refresh}
               style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
             >
-              <Text style={styles.retryText}>重试</Text>
+              <Text style={styles.retryText}>{t('model.retry')}</Text>
             </SettingsPressable>
           </View>
         </SettingsSection>
@@ -169,8 +172,8 @@ export function ModelScreen({
         groupedModels.map(group => (
           <SettingsSection
             key={group.source}
-            label={group.title}
-            value={`${group.models.length} 个`}
+            label={group.title()}
+            value={t('model.count', { count: group.models.length })}
             testID={`models-group-${group.source}`}
           >
             {group.models.map((model, index) => {
@@ -182,7 +185,7 @@ export function ModelScreen({
                   accessibilityRole={editable ? 'button' : undefined}
                   accessibilityLabel={
                     editable
-                      ? `${model.displayName}，我的模型，点按编辑`
+                      ? t('model.mineLabel', { name: model.displayName })
                       : model.displayName
                   }
                   disabled={!editable}
@@ -226,7 +229,7 @@ export function ModelScreen({
       )}
 
       {error && models.length > 0 ? (
-        <Text style={styles.hint}>目录刷新失败，上面是上次读到的结果。</Text>
+        <Text style={styles.hint}>{t('model.staleNote')}</Text>
       ) : null}
     </SettingsPage>
   );

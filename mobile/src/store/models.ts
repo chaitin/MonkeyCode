@@ -21,6 +21,7 @@ import {
 } from '../api/models';
 import { createLogger } from '../lib/log';
 import { ResourceCache, type RefreshMode } from './resource-cache';
+import { t } from '../i18n';
 
 const log = createLogger('models-store');
 
@@ -156,9 +157,9 @@ async function refreshCatalog(mode: RefreshMode): Promise<void> {
   const pending = modelCache.refresh(
     key,
     async () => {
-      if (binding !== startedBinding) throw new Error('账号已切换');
+      if (binding !== startedBinding) throw new Error(t('vx.accountChangedShort'));
       const catalog = await fetchModelCatalog(source);
-      if (binding !== startedBinding) throw new Error('账号已切换');
+      if (binding !== startedBinding) throw new Error(t('vx.accountChangedShort'));
       log.info('模型目录已加载', { count: catalog.models.length });
       return catalog.models;
     },
@@ -219,7 +220,7 @@ export async function saveModel(
 ): Promise<RemoteModel> {
   const source = state.source;
   if (!source) {
-    throw new ApiError(ClientError.unauthorized, 0, '尚未登录');
+    throw new ApiError(ClientError.unauthorized, 0, t('c7.notSignedIn'));
   }
   const saved = modelId
     ? await updateUserModel(source, modelId, draft)
@@ -232,7 +233,7 @@ export async function saveModel(
 export async function removeModel(modelId: string): Promise<void> {
   const source = state.source;
   if (!source) {
-    throw new ApiError(ClientError.unauthorized, 0, '尚未登录');
+    throw new ApiError(ClientError.unauthorized, 0, t('c7.notSignedIn'));
   }
   await deleteUserModel(source, modelId);
   await refreshAfterWrite();
@@ -254,7 +255,7 @@ async function refreshAfterWrite(): Promise<void> {
 export async function loadUserModel(modelId: string): Promise<RemoteModel> {
   const source = state.source;
   if (!source) {
-    throw new ApiError(ClientError.unauthorized, 0, '尚未登录');
+    throw new ApiError(ClientError.unauthorized, 0, t('c7.notSignedIn'));
   }
   return fetchUserModel(source, modelId);
 }

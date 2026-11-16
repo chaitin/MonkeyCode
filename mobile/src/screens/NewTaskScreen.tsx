@@ -82,13 +82,14 @@ import {
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 import { showToast } from '../ui/toast';
 
 const log = createLogger('new-task');
 
 /** 描述框占位文案（与原型一致）。 */
 export const DESCRIPTION_PLACEHOLDER =
-  '描述你想让 Agent 完成的事，或粘贴一段报错';
+  t('newTask.composerPlaceholder');
 
 export interface NewTaskScreenProps {
   machineId: string;
@@ -130,7 +131,9 @@ export interface NewTaskScreenProps {
 /** 模型行副标题：`200K 上下文 · 工具调用`；没有窗口信息时只留「工具调用」。 */
 export function modelSubtitle(model: ModelOption | null): string {
   const window = formatContextWindow(model?.contextWindow);
-  return window ? `${window} 上下文 · 工具调用` : '工具调用';
+  return window
+    ? t('newTask.modelSubtitle', { window })
+    : t('newTask.toolCalls');
 }
 
 /**
@@ -192,7 +195,7 @@ export function NewTaskScreen({
   const deviceName = useMemo(() => {
     const found = devices.find(item => item.machineId === machineId);
     const label = found?.displayName?.trim();
-    return label || machineId || '执行设备';
+    return label || machineId || t('newTask.device');
   }, [devices, machineId]);
 
   /*
@@ -269,10 +272,12 @@ export function NewTaskScreen({
   const activeUpload = attachments.find(entry => entry.state === 'uploading');
   const submitLabel =
     busy && activeUpload
-      ? `上传 ${Math.round(activeUpload.progress * 100)}%`
+      ? t('newTask.uploading', {
+          percent: Math.round(activeUpload.progress * 100),
+        })
       : busy || creating
-      ? '创建中…'
-      : '开始任务';
+      ? t('newTask.creating')
+      : t('newTask.startTask');
 
   // 换了项目或目录就是另一个会话，之前建的不能复用
   useEffect(() => {
@@ -300,11 +305,13 @@ export function NewTaskScreen({
 
   const addAttachment = useCallback(async (): Promise<void> => {
     if (!fileTransferSupported()) {
-      showToast('当前平台还不支持附件上传');
+      showToast(t('newTask.attachmentsUnsupported'));
       return;
     }
     if (attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
-      showToast(`一次最多 ${MAX_ATTACHMENTS_PER_MESSAGE} 个附件`);
+      showToast(
+        t('newTask.attachmentLimit', { max: MAX_ATTACHMENTS_PER_MESSAGE }),
+      );
       return;
     }
     try {
@@ -313,7 +320,7 @@ export function NewTaskScreen({
     } catch (error) {
       const code =
         error instanceof ApiError ? error.code : 'upload_source_unavailable';
-      showToast(errorTextOf(code, '添加附件失败'));
+      showToast(errorTextOf(code, t('newTask.addAttachmentFailed')));
     }
   }, [attachments.length, setAttachments]);
 
@@ -385,7 +392,7 @@ export function NewTaskScreen({
                 : entry,
             ),
           );
-          throw new ApiError(code, 0, errorTextOf(code, '附件上传失败'));
+          throw new ApiError(code, 0, errorTextOf(code, t('newTask.uploadFailed')));
         }
       }
       return uploaded;
@@ -406,7 +413,7 @@ export function NewTaskScreen({
         scope: 'new-task',
         reason: 'no_machine',
       });
-      showToast('没有可用的设备');
+      showToast(t('newTask.noDevices'));
       return;
     }
     setBusy(true);
@@ -466,7 +473,7 @@ export function NewTaskScreen({
             model: modelId ?? undefined,
             cwd_kind: cwdKind,
           });
-          showToast('新建任务失败，请重试');
+          showToast(t('newTask.createFailed'));
           return;
         }
         created = { sessionId: next.sessionId, cwd: next.cwd || cwd };
@@ -510,7 +517,7 @@ export function NewTaskScreen({
         cwd_kind: cwdKind,
         error,
       });
-      showToast(errorTextOf(code, '新建任务失败，请重试'));
+      showToast(errorTextOf(code, t('newTask.createFailed')));
     } finally {
       // 成功时页面已经被 onCreated 换走，这里只是让失败态恢复按钮
       setBusy(false);
@@ -536,7 +543,7 @@ export function NewTaskScreen({
     ? 'directory'
     : 'none';
   const { background } = useConversationBackground();
-  const resumeTaskTitle = resumeTask?.title?.trim() || '未命名任务';
+  const resumeTaskTitle = resumeTask?.title?.trim() || t('newTask.untitled');
 
   return (
     <AppUIScope style={styles.screen} onTouchStart={Keyboard.dismiss}>
@@ -555,7 +562,7 @@ export function NewTaskScreen({
         leadingIcon={onOpenTasks ? 'list' : undefined}
         leadingBadge={onOpenTasks ? attention.size : 0}
         backDisabled={busy || creating}
-        backLabel={onOpenTasks ? '打开任务列表' : '返回任务列表'}
+        backLabel={onOpenTasks ? t('newTask.openTaskList') : t('newTask.backToTasks')}
         backTestID={onOpenTasks ? 'tasks-drawer-open' : 'new-task-back'}
       />
       <View
@@ -623,7 +630,7 @@ export function NewTaskScreen({
             <HapticPressable
               testID="new-task-resume"
               accessibilityRole="button"
-              accessibilityLabel={`回到 "${resumeTaskTitle}"`}
+              accessibilityLabel={t('uiX.backToTask', { title: resumeTaskTitle })}
               onPress={() =>
                 onOpenSession(
                   resumeTask.sessionId,
@@ -636,7 +643,7 @@ export function NewTaskScreen({
             >
               <Icon name="chevron-left" size={12} color={theme.color.primary} />
               <View style={styles.resumeLabel}>
-                <Text style={styles.resumeText}>{'回到 "'}</Text>
+                <Text style={styles.resumeText}>{t('newTask.backToLabel')}</Text>
                 <Text
                   numberOfLines={1}
                   ellipsizeMode="tail"
@@ -654,7 +661,7 @@ export function NewTaskScreen({
             <HapticPressable
               testID="new-task-device"
               accessibilityRole="button"
-              accessibilityLabel={`选择设备 ${deviceName}`}
+              accessibilityLabel={t('uiX.chooseDeviceNamed', { name: deviceName })}
               onPress={onPressDevice}
               disabled={busy || creating}
               style={styles.deviceChoice}
@@ -691,14 +698,16 @@ export function NewTaskScreen({
               testID="new-task-pick-project"
               accessibilityRole="button"
               accessibilityLabel={
-                project ? `选择项目，当前为 ${project.name}` : '选择项目'
+                project
+                  ? t('newTask.chooseProjectCurrent', { name: project.name })
+                  : t('newTask.chooseProject')
               }
               onPress={onPickProject}
               style={styles.contextChoice}
             >
               <Icon name="folder" size={14} color={theme.color.textMuted} />
               <Text numberOfLines={1} style={styles.contextText}>
-                {project?.name || '选择项目'}
+                {project?.name || t('newTask.chooseProject')}
               </Text>
               <Icon
                 name="chevron-down"
@@ -712,13 +721,15 @@ export function NewTaskScreen({
               testID="new-task-pick-directory"
               accessibilityRole="button"
               accessibilityLabel={
-                directory ? `选择工作目录，当前为 ${directory}` : '选择工作目录'
+                directory
+                  ? t('newTask.chooseDirectoryCurrent', { path: directory })
+                  : t('newTask.chooseDirectory')
               }
               onPress={onPickDirectory}
               style={styles.contextChoice}
             >
               <Text numberOfLines={1} style={styles.contextText}>
-                {directory || '工作目录'}
+                {directory || t('newTask.workingDirectory')}
               </Text>
               <Icon
                 name="chevron-down"
@@ -731,7 +742,7 @@ export function NewTaskScreen({
             <HapticPressable
               testID="new-task-clear-pick"
               accessibilityRole="button"
-              accessibilityLabel="撤销当前选择"
+              accessibilityLabel={t('newTask.clearSelection')}
               onPress={onClearPick}
               style={styles.contextIcon}
             >
@@ -754,7 +765,7 @@ export function NewTaskScreen({
                 onChangeText={setDescription}
                 multiline
                 placeholder={
-                  !surfaceCompact ? DESCRIPTION_PLACEHOLDER : '描述你想做的事…'
+                  !surfaceCompact ? DESCRIPTION_PLACEHOLDER : t('newTask.descriptionPlaceholder')
                 }
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
@@ -780,7 +791,7 @@ export function NewTaskScreen({
                   variant="ghost"
                   testID="new-task-attach"
                   accessibilityRole="button"
-                  accessibilityLabel="添加附件"
+                  accessibilityLabel={t('newTask.addAttachment')}
                   disabled={busy || creating}
                   onPress={() => {
                     addAttachment().catch(() => undefined);

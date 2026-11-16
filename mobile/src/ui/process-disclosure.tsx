@@ -14,6 +14,7 @@ import React, {
 import { ProcessDisclosure } from '../lib/process-disclosure';
 import { TranscriptPill } from './TranscriptPill';
 import { FadePresence } from './FadePresence';
+import { t } from '../i18n';
 
 export { ProcessDisclosure, processGroupId } from '../lib/process-disclosure';
 const Context = createContext<ProcessDisclosure | null>(null);
@@ -80,7 +81,7 @@ export function CollapseProcessesButton({
       {count ? (
         <TranscriptPill
           testID="collapse-processes"
-          label="收起执行过程"
+          label={t('uiX.collapseProcess')}
           icon="chevron-up"
           onPress={onPress}
         />
@@ -88,7 +89,7 @@ export function CollapseProcessesButton({
       {showScrollToBottom && onScrollToBottom ? (
         <TranscriptPill
           testID="scroll-to-bottom"
-          label="回到底部"
+          label={t('uiX.backToBottom')}
           icon="chevron-down"
           iconOnly
           onPress={onScrollToBottom}

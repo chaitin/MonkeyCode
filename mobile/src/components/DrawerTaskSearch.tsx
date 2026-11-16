@@ -18,6 +18,7 @@ import { Icon } from '../ui/Icon';
 import { useKeyboardHeight } from '../ui/keyboard';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
+import { t } from '../i18n';
 
 export interface DrawerSearchTask {
   id: string;
@@ -83,8 +84,8 @@ export function DrawerTaskSearch({
                   underlineColorAndroid="transparent"
                   className={INPUT_FOCUS_CLASS_NAME}
                   testID="drawer-task-search"
-                  accessibilityLabel="按任务名称搜索"
-                  placeholder="搜索任务名称"
+                  accessibilityLabel={t('uiX.searchHint')}
+                  placeholder={t('c2.searchPlaceholder')}
                   placeholderTextColor={theme.color.textFaint}
                   selectionColor={theme.color.primary}
                   autoCapitalize="none"
@@ -95,7 +96,7 @@ export function DrawerTaskSearch({
                 />
                 <SearchField.ClearButton
                   testID="drawer-search-clear"
-                  accessibilityLabel="清空任务搜索"
+                  accessibilityLabel={t('uiX.clearSearch')}
                 >
                   <Icon name="close" size={14} color={theme.color.textMuted} />
                 </SearchField.ClearButton>
@@ -123,7 +124,7 @@ export function DrawerTaskSearch({
                       key={task.id}
                       testID={`drawer-search-result-${task.id}`}
                       accessibilityRole="button"
-                      accessibilityLabel={`定位任务：${task.title}，${task.group}`}
+                      accessibilityLabel={t('c7.locateTask', { title: task.title, group: task.group })}
                       onPress={() => {
                         setQuery('');
                         setFocused(false);
@@ -146,10 +147,10 @@ export function DrawerTaskSearch({
                 ) : (
                   <Text accessibilityLiveRegion="polite" style={styles.empty}>
                     {loading && !tasks.length
-                      ? '正在读取任务…'
+                      ? t('c2.loadingTasks')
                       : error && !tasks.length
-                      ? '任务暂时无法读取，请稍后重试'
-                      : '未找到匹配的任务'}
+                      ? t('c2.tasksUnreadable')
+                      : t('c2.noMatch')}
                   </Text>
                 )}
               </ScrollView>

@@ -568,7 +568,7 @@ describe('NewTaskScreen 基础渲染', () => {
       resumeTask: { sessionId: 'task-7', cwd: '/repo', title: '整理周报' },
     });
     const pill = pressable('new-task-resume');
-    expect(pill.props.accessibilityLabel).toBe('回到 "整理周报"');
+    expect(pill.props.accessibilityLabel).toBe('回到「整理周报」');
     await ReactTestRenderer.act(async () => pill.props.onPress());
     expect(handlers.onOpenSession).toHaveBeenCalledWith(
       'task-7',

@@ -24,6 +24,7 @@ import { codeTextChildren, syntaxColors, useCodeLines } from '../SyntaxText';
 import { InlineContent, ParagraphContent } from './Inline';
 import { MarkdownTable } from './MarkdownTable';
 import { parseMarkdown, type BlockToken } from './parse';
+import { t } from '../../i18n';
 
 export interface CodeBlockProps {
   lang: string;
@@ -57,13 +58,13 @@ export const CodeBlock = memo(function CodeBlockContent({
         <Text style={styles.codeLang}>{lang || 'text'}</Text>
         <HapticPressable
           accessibilityRole="button"
-          accessibilityLabel="复制代码"
+          accessibilityLabel={t('c7.copyCode')}
           testID="markdown-code-copy"
           onPress={copy}
           hitSlop={8}
           style={styles.copyHit}
         >
-          <Text style={styles.codeCopy}>{copied ? '已复制' : '复制'}</Text>
+          <Text style={styles.codeCopy}>{copied ? t('c2.copied') : t('c2.copy')}</Text>
         </HapticPressable>
       </View>
       <DrawerPanBoundary>
@@ -101,7 +102,7 @@ function ListBlock({
           {item.checked !== undefined ? (
             <View
               accessibilityRole="checkbox"
-              accessibilityLabel={item.checked ? '已完成' : '未完成'}
+              accessibilityLabel={item.checked ? t('c2.completedMark') : t('c2.incompleteMark')}
               accessibilityState={{ checked: item.checked, disabled: true }}
               style={[styles.check, item.checked && styles.checked]}
             >

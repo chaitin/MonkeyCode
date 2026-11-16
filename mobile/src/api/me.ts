@@ -9,6 +9,7 @@
 
 import type { AuthUser } from '../types';
 import { ApiError, ClientError, joinUrl, requestJson } from './http';
+import { t } from '../i18n';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -17,15 +18,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** 只收 id 与 name；email 缺失或非字符串时省略，不让界面拿到 undefined 字符串。 */
 export function normalizeMe(payload: unknown): AuthUser {
   if (!isRecord(payload)) {
-    throw new ApiError(ClientError.invalidResponse, 0, '/me 响应不是对象');
+    throw new ApiError(ClientError.invalidResponse, 0, t('c5.badMeResponse'));
   }
   const id = payload.id;
   const name = payload.name;
   if (typeof id !== 'string' || !id) {
-    throw new ApiError(ClientError.invalidResponse, 0, '/me 响应缺少 id');
+    throw new ApiError(ClientError.invalidResponse, 0, t('c5.meMissingId'));
   }
   if (typeof name !== 'string' || !name) {
-    throw new ApiError(ClientError.invalidResponse, 0, '/me 响应缺少 name');
+    throw new ApiError(ClientError.invalidResponse, 0, t('c5.meMissingName'));
   }
   const user: AuthUser = { id, name };
   const email = payload.email;

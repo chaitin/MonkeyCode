@@ -16,6 +16,7 @@ import type { QueuedMessage } from '../store/chat';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 export interface QueuedBarProps {
   /** 排队消息；缺省按空处理，调用方不必为「没有队列」多写一层判断 */
@@ -43,8 +44,8 @@ export function QueuedBar({
     <View style={styles.bar} testID="queued-bar">
       <Text style={styles.head}>
         {paused
-          ? `排队中 · ${items.length} 条（已暂停，发送流程需要确认）`
-          : `排队中 · ${items.length} 条`}
+          ? t('uiX.queuedPaused', { count: items.length })
+          : t('c7.queued', { count: items.length })}
       </Text>
       {items.map((item, index) => {
         const first = index === 0;
@@ -70,27 +71,27 @@ export function QueuedBar({
 
             <RowAction
               testID={`queued-up-${item.id}`}
-              label={`上移排队消息：${item.text}`}
+              label={t('uiX.moveUp', { text: item.text })}
               icon="chevron-up"
               disabled={first}
               onPress={() => onMove(item.id, 'up')}
             />
             <RowAction
               testID={`queued-down-${item.id}`}
-              label={`下移排队消息：${item.text}`}
+              label={t('uiX.moveDown', { text: item.text })}
               icon="chevron-down"
               disabled={last}
               onPress={() => onMove(item.id, 'down')}
             />
             <RowAction
               testID={`queued-send-now-${item.id}`}
-              label={`立即发送排队消息：${item.text}`}
+              label={t('uiX.sendNow', { text: item.text })}
               icon="arrow-up"
               onPress={() => onSendNow(item.id)}
             />
             <RowAction
               testID={`queued-remove-${item.id}`}
-              label={`撤销排队消息：${item.text}`}
+              label={t('uiX.revokeQueued', { text: item.text })}
               icon="close"
               onPress={() => onRemove(item.id)}
             />
@@ -98,7 +99,7 @@ export function QueuedBar({
         );
       })}
       <Text style={styles.hint}>
-        ‹ › 调整顺序 · ↑ 立即发送（插队）
+        {t('vx.queueOrderHint')}
       </Text>
     </View>
   );

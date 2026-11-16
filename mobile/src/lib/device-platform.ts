@@ -1,4 +1,6 @@
 /** Device-reported OS identity; never infer a remote platform from its display name. */
+
+import { t } from '../i18n';
 export type DevicePlatform =
   | 'macos'
   | 'windows'
@@ -37,7 +39,7 @@ const NAMES: Record<DevicePlatform, string> = {
   harmonyos: 'HarmonyOS',
   android: 'Android',
   ios: 'iOS',
-  unknown: '未知系统',
+  unknown: t('c7.unknownPlatform'),
 };
 export function devicePlatformName(platform?: string): string {
   const os = devicePlatform(platform);

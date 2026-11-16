@@ -7,6 +7,7 @@ import { qrFailureCode, QR_CAMERA_DENIED, QR_NOT_FOUND, QR_SCAN_FAILED, scanQr }
 import { SettingsButton } from '../ui/settings/controls';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
+import { t } from '../i18n';
 
 export function ScanLoginButton({
   onPairing,
@@ -43,7 +44,7 @@ export function ScanLoginButton({
       if (!mounted.current || value === null) return;
       const payload = parsePairPayload(value);
       if (!payload) {
-        setError('请扫描电脑上的 MonkeyAI 登录二维码。');
+        setError(t('c2.scanHint'));
         return;
       }
       onPairing?.(payload);
@@ -51,13 +52,13 @@ export function ScanLoginButton({
       if (!mounted.current) return;
       const code = qrFailureCode(reason);
       if (code === QR_CAMERA_DENIED) {
-        setError('请在系统设置中允许访问相机，或使用系统相机扫描登录二维码。');
+        setError(t('c2.cameraDenied'));
       } else if (code === QR_NOT_FOUND) {
-        setError('没识别到二维码。请把二维码放正、靠近一点再拍一次。');
+        setError(t('c2.noQrFound'));
       } else if (code === QR_SCAN_FAILED) {
-        setError('这次没能读出二维码，请再试一次。');
+        setError(t('c2.scanAgain'));
       } else {
-        setError('本机没有可用的扫码能力，请用系统相机扫描，或长按填入服务器地址。');
+        setError(t('c2.noScanner'));
       }
     } finally {
       inFlight.current = false;
@@ -70,7 +71,7 @@ export function ScanLoginButton({
       <SettingsButton
         testID={testID}
         accessibilityRole="button"
-        accessibilityLabel="扫码登录"
+        accessibilityLabel={t('c2.scanLogin')}
         accessibilityState={{ disabled: disabled || scanning, busy: scanning }}
         disabled={disabled || scanning}
         delayLongPress={10_000}
@@ -101,7 +102,7 @@ export function ScanLoginButton({
           />
         )}
         <SettingsButton.Label style={styles.buttonText}>
-          {scanning ? '正在打开相机…' : '扫码登录'}
+          {scanning ? t('c2.openingCamera') : t('c2.scanLogin')}
         </SettingsButton.Label>
       </SettingsButton>
       {error ? (

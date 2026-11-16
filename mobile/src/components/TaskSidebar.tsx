@@ -16,6 +16,7 @@ import type { Theme } from '../ui/theme';
 import { SettingsScope, SettingsButton } from '../ui/settings/controls';
 import type { AuthSession } from '../types';
 import { useAppUpdate } from '../update/service';
+import { t } from '../i18n';
 export interface SidebarContentProps {
   visible: boolean;
   session: AuthSession;
@@ -93,7 +94,9 @@ export function TaskSidebar({
         <View style={[styles.top, { paddingTop: insets.top + 8 }]}>
           <View style={styles.titleRow}>
             {selection.active ? (
-              <Text style={styles.title}>已选择 {selection.count} 项</Text>
+              <Text style={styles.title}>
+                {t('vx.selectedCount', { count: selection.count })}
+              </Text>
             ) : (
               <DrawerDeviceButton
                 label={deviceLabel}
@@ -112,12 +115,12 @@ export function TaskSidebar({
                 disabled={busy}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  selection.allSelected ? '全不选' : '全选任务'
+                  selection.allSelected ? t('comp.deselectAll') : t('comp.selectAll')
                 }
                 style={styles.selectionOption}
               >
                 <Text style={styles.link}>
-                  {selection.allSelected ? '全不选' : '全选任务'}
+                  {selection.allSelected ? t('comp.deselectAll') : t('comp.selectAll')}
                 </Text>
               </HapticPressable>
               <HapticPressable
@@ -125,10 +128,10 @@ export function TaskSidebar({
                 onPress={exitSelection}
                 disabled={busy}
                 accessibilityRole="button"
-                accessibilityLabel="取消选择"
+                accessibilityLabel={t('comp.cancelSelection')}
                 style={styles.selectionOption}
               >
-                <Text style={styles.secondaryText}>取消</Text>
+                <Text style={styles.secondaryText}>{t('common.cancel')}</Text>
               </HapticPressable>
             </View>
           ) : null}
@@ -166,25 +169,25 @@ export function TaskSidebar({
               <SettingsButton
                 testID="selection-archive"
                 variant="secondary"
-                accessibilityLabel="归档所选任务"
+                accessibilityLabel={t('uiX.archiveSelected')}
                 disabled={busy || !selection.count}
                 onPress={onArchive}
                 style={styles.bulkButton}
               >
                 <SettingsButton.Label style={styles.secondaryText}>
-                  {busy ? '处理中…' : '归档'}
+                  {busy ? t('comp.working') : t('comp.archive')}
                 </SettingsButton.Label>
               </SettingsButton>
               <SettingsButton
                 testID="selection-delete"
                 variant="danger-soft"
-                accessibilityLabel="删除所选任务"
+                accessibilityLabel={t('uiX.deleteSelected')}
                 disabled={busy || !selection.count}
                 onPress={onDelete}
                 style={styles.bulkButton}
               >
                 <SettingsButton.Label style={styles.dangerText}>
-                  删除
+                  {t('vx.deleteAction')}
                 </SettingsButton.Label>
               </SettingsButton>
             </View>
@@ -202,7 +205,7 @@ export function TaskSidebar({
                 <HapticPressable
                   testID="drawer-settings"
                   accessibilityRole="button"
-                  accessibilityLabel="打开设置"
+                  accessibilityLabel={t('comp.openSettings')}
                   onPress={() => {
                     /*
                       独立原生页平台：设置页会盖在抽屉之上，抽屉不用收起，

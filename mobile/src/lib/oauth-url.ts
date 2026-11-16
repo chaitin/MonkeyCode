@@ -17,6 +17,7 @@ import {
   OAUTH_SCOPES,
 } from '../config';
 import { base64UrlEncode, randomBytes, sha256, utf8 } from './encoding';
+import { t } from '../i18n';
 
 export interface PkcePair {
   /** 43 字符，base64url(32 随机字节) */
@@ -132,7 +133,7 @@ function canonical(value: ParsedCallbackUrl): string {
 /** 登记回调的规范形式，模块加载时算一次。 */
 const REDIRECT_CANONICAL = (() => {
   const parsed = splitCallbackUrl(OAUTH_REDIRECT_URI);
-  if (!parsed) throw new Error(`OAUTH_REDIRECT_URI 不合法: ${OAUTH_REDIRECT_URI}`);
+  if (!parsed) throw new Error(t('vx.badOAuthUri', { uri: OAUTH_REDIRECT_URI }));
   return canonical(parsed);
 })();
 

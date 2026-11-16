@@ -7,6 +7,7 @@ import type { InlineToken } from './parse';
 import { markdownUrl } from './links';
 import { InlineCode } from './InlineCode';
 import { MarkdownImage } from './MarkdownImage';
+import { t } from '../../i18n';
 
 type ImageToken = Extract<InlineToken, { type: 'image' }>;
 type Segment = { spans: InlineToken[] } | { image: ImageToken };
@@ -75,7 +76,7 @@ export function InlineContent({
               url
                 ? () => {
                     Linking.openURL(url).catch(() =>
-                      showToast('暂时无法打开链接'),
+                      showToast(t('c7.linkUnavailable')),
                     );
                   }
                 : undefined

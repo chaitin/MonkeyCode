@@ -19,6 +19,7 @@ import { Icon } from '../ui/Icon';
 import { Avatar } from './Avatar';
 import { DevicePlatformIcon } from './DevicePlatformIcon';
 import { useAppPortalHost } from '../ui/settings/controls';
+import { t } from '../i18n';
 
 export function DrawerDeviceButton({
   label,
@@ -35,7 +36,7 @@ export function DrawerDeviceButton({
     <HapticPressable
       testID="drawer-device"
       accessibilityRole="button"
-      accessibilityLabel={`选择设备：${label}`}
+      accessibilityLabel={t('uiX.chooseDeviceA11y', { name: label })}
       onPress={onPress}
       style={({ pressed }) => [styles.deviceTrigger, pressed && styles.pressed]}
     >
@@ -84,7 +85,7 @@ export function DrawerAccountSwitcher({
         if (live) setAccounts(items);
       })
       .catch(() => {
-        if (live) setError('无法读取账号，请稍后重试');
+        if (live) setError(t('c2.readAccountsFailed'));
       });
     return () => {
       live = false;
@@ -109,9 +110,9 @@ export function DrawerAccountSwitcher({
       if (next) {
         setOpen(false);
         onSwitched?.(next);
-      } else setError('登录已失效，请到账号管理重新登录');
+      } else setError(t('c2.sessionExpired'));
     } catch {
-      setError('切换失败，请重试');
+      setError(t('c2.switchFailed'));
     } finally {
       setBusy(false);
     }
@@ -120,9 +121,14 @@ export function DrawerAccountSwitcher({
     <Popover isOpen={open} onOpenChange={setOpen} style={styles.accountRoot}>
       <Popover.Trigger
         testID="drawer-account"
-        accessibilityLabel={`切换用户 ${session.userName}${
-          email ? `，${email}` : ''
-        }`}
+        accessibilityLabel={
+          email
+            ? t('uiX.switchUserWithEmail', {
+                name: session.userName,
+                email,
+              })
+            : t('uiX.switchUserA11y', { name: session.userName })
+        }
         style={styles.accountTrigger}
       >
         <Avatar
@@ -133,7 +139,7 @@ export function DrawerAccountSwitcher({
         />
         <View style={styles.optionBody}>
           <Text numberOfLines={1} style={styles.optionText}>
-            {session.userName || '当前账号'}
+            {session.userName || t('c2.currentAccount')}
           </Text>
           {email ? (
             <Text numberOfLines={1} style={[styles.meta, styles.triggerEmail]}>
@@ -161,7 +167,10 @@ export function DrawerAccountSwitcher({
                     key={account.accountKey}
                     testID={`drawer-account-${account.accountKey}`}
                     accessibilityRole="button"
-                    accessibilityLabel={`切换到 ${account.userName}，${group.label}`}
+                    accessibilityLabel={t('c7.switchToAccount', {
+                      name: account.userName,
+                      group: group.label,
+                    })}
                     disabled={busy}
                     onPress={() => {
                       pick(account).catch(() => undefined);
@@ -199,7 +208,7 @@ export function DrawerAccountSwitcher({
           <HapticPressable
             testID="drawer-account-manage"
             accessibilityRole="button"
-            accessibilityLabel="管理账号"
+            accessibilityLabel={t('c2.manageAccounts')}
             onPress={() => {
               setOpen(false);
               onManage();
@@ -207,7 +216,7 @@ export function DrawerAccountSwitcher({
             style={styles.option}
           >
             <Icon name="user" size={16} color={theme.color.textMuted} />
-            <Text style={styles.optionText}>管理账号</Text>
+            <Text style={styles.optionText}>{t('c6.manageAccounts')}</Text>
           </HapticPressable>
         </Popover.Content>
       </Popover.Portal>

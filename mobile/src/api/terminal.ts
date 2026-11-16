@@ -10,6 +10,7 @@
 
 import type { AcpClient } from '../services';
 import { ApiError, ClientError } from './http';
+import { t } from '../i18n';
 
 /* ---------------- 协议常量 ---------------- */
 
@@ -120,7 +121,7 @@ const PHASES = new Set<TerminalPhase>([
 ]);
 
 function invalid(detail: string): ApiError {
-  return new ApiError(ClientError.invalidResponse, 0, `终端响应异常：${detail}`);
+  return new ApiError(ClientError.invalidResponse, 0, t('c7.terminalBadResponse', { detail }));
 }
 
 /** 本端参数不合法：请求没有发出去，和「发出去坏了」区分开。 */
@@ -343,13 +344,13 @@ export async function listTerminals(
 ): Promise<TerminalList> {
   const result = await client.request<unknown>('_monkeyai/terminal/list', {});
   const record = asRecord(result);
-  if (!record) throw invalid('list 结果不是对象');
-  if (!isUuid(record.runtimeInstanceId)) throw invalid('runtimeInstanceId 不是 UUID');
+  if (!record) throw invalid(t('api.term.badListResult'));
+  if (!isUuid(record.runtimeInstanceId)) throw invalid(t('api.term.badInstanceId'));
   if (!isCount(record.maxTerminals) || record.maxTerminals < 1 || record.maxTerminals > 8) {
-    throw invalid('maxTerminals 不在 1–8');
+    throw invalid(t('api.term.badMax'));
   }
-  if (!isCount(record.activeCount)) throw invalid('activeCount 不是非负整数');
-  if (!Array.isArray(record.items)) throw invalid('items 不是数组');
+  if (!isCount(record.activeCount)) throw invalid(t('api.term.badActiveCount'));
+  if (!Array.isArray(record.items)) throw invalid(t('api.term.badItems'));
 
   const items: TerminalState[] = [];
   for (const raw of record.items) {
@@ -380,7 +381,7 @@ export async function getTerminal(
   client: TerminalClient,
   params: GetTerminalParams,
 ): Promise<TerminalState | null> {
-  if (!isSessionId(params.sessionId)) throw badRequest('缺少 sessionId');
+  if (!isSessionId(params.sessionId)) throw badRequest(t('api.shared.missingSessionId'));
 
   const result = await client.request<unknown>('_monkeyai/terminal/get', {
     sessionId: params.sessionId,
@@ -388,8 +389,8 @@ export async function getTerminal(
   if (result === null || result === undefined) return null;
 
   const state = parseTerminalState(result);
-  if (!state) throw invalid('get 结果不是终端状态');
-  if (state.sessionId !== params.sessionId) throw invalid('返回的 sessionId 不匹配');
+  if (!state) throw invalid(t('api.term.badGetResult'));
+  if (state.sessionId !== params.sessionId) throw invalid(t('api.term.sessionMismatch'));
   return state;
 }
 
@@ -407,11 +408,11 @@ export async function openTerminal(
   client: TerminalClient,
   params: OpenTerminalParams,
 ): Promise<TerminalState> {
-  if (!isSessionId(params.sessionId)) throw badRequest('缺少 sessionId');
-  if (!isUuid(params.runtimeInstanceId)) throw badRequest('runtimeInstanceId 不是 UUID');
-  if (!isUuid(params.terminalId)) throw badRequest('terminalId 不是 UUID');
-  if (!isCount(params.expectedRevision)) throw badRequest('expectedRevision 不是非负整数');
-  if (!isSize(params)) throw badRequest('终端尺寸不合法');
+  if (!isSessionId(params.sessionId)) throw badRequest(t('api.shared.missingSessionId'));
+  if (!isUuid(params.runtimeInstanceId)) throw badRequest(t('api.term.badInstanceId'));
+  if (!isUuid(params.terminalId)) throw badRequest(t('api.term.badTerminalId'));
+  if (!isCount(params.expectedRevision)) throw badRequest(t('api.term.badRevision'));
+  if (!isSize(params)) throw badRequest(t('api.term.badSize'));
 
   const request: TerminalOpen = {
     sessionId: params.sessionId,
@@ -423,8 +424,8 @@ export async function openTerminal(
   };
   const result = await client.request<unknown>('_monkeyai/terminal/open', request);
   const state = parseTerminalState(result);
-  if (!state) throw invalid('open 结果不是终端状态');
-  if (state.terminalId !== request.terminalId) throw invalid('open 返回了别的 terminalId');
+  if (!state) throw invalid(t('api.term.badOpenResult'));
+  if (state.terminalId !== request.terminalId) throw invalid(t('api.term.openOtherId'));
   return state;
 }
 
@@ -433,9 +434,9 @@ export async function closeTerminal(
   client: TerminalClient,
   params: TerminalIdentity,
 ): Promise<TerminalState> {
-  if (!isSessionId(params.sessionId)) throw badRequest('缺少 sessionId');
-  if (!isUuid(params.runtimeInstanceId)) throw badRequest('runtimeInstanceId 不是 UUID');
-  if (!isUuid(params.terminalId)) throw badRequest('terminalId 不是 UUID');
+  if (!isSessionId(params.sessionId)) throw badRequest(t('api.shared.missingSessionId'));
+  if (!isUuid(params.runtimeInstanceId)) throw badRequest(t('api.term.badInstanceId'));
+  if (!isUuid(params.terminalId)) throw badRequest(t('api.term.badTerminalId'));
 
   const result = await client.request<unknown>('_monkeyai/terminal/close', {
     sessionId: params.sessionId,
@@ -443,48 +444,48 @@ export async function closeTerminal(
     terminalId: params.terminalId,
   });
   const state = parseTerminalState(result);
-  if (!state) throw invalid('close 结果不是终端状态');
+  if (!state) throw invalid(t('api.term.badCloseResult'));
   return state;
 }
 
 /* ---------------- 文案 ---------------- */
 
-const ERROR_TEXT: Record<string, string> = {
-  terminal_unavailable: '这台设备暂时无法使用终端',
-  terminal_limit_reached: '终端数量已达上限，请先关闭其他终端',
-  terminal_not_found: '会话或终端已不存在',
-  terminal_stale_instance: '执行设备已重启，请重新打开终端',
-  terminal_history_lost: '终端历史已超出可回放范围',
-  terminal_starting: '终端正在启动，请稍候',
-  terminal_conflict: '终端状态已变化，请稍后重试',
-  terminal_control_changed: '终端输入控制权已变更',
-  terminal_closed: '终端已关闭',
-  terminal_invalid_frame: '终端返回了无法识别的数据',
-  terminal_invalid_sequence: '终端输出序号不连续，已断开重连',
-  terminal_invalid_input: '终端输入不合法',
-  invalid_response: '设备返回的终端信息无法识别',
-  invalid_request: '请求参数不完整',
-  network_error: '网络不可用，请稍后重试',
-  request_timeout: '请求超时，请稍后重试',
-  acp_not_connected: '设备连接已断开',
-  acp_connection_closed: '设备连接已断开',
-  acp_request_timeout: '设备响应超时',
-  acp_no_ticket: '设备票据已失效，请返回后重新进入',
-  device_offline: '设备离线',
+const ERROR_TEXT: Record<string, () => string> = {
+  terminal_unavailable: () => t('api.term.unavailable'),
+  terminal_limit_reached: () => t('api.term.limitReached'),
+  terminal_not_found: () => t('api.term.notFound'),
+  terminal_stale_instance: () => t('api.term.staleInstance'),
+  terminal_history_lost: () => t('api.term.historyLost'),
+  terminal_starting: () => t('api.term.starting'),
+  terminal_conflict: () => t('api.term.conflict'),
+  terminal_control_changed: () => t('api.term.controlChanged'),
+  terminal_closed: () => t('api.term.closed'),
+  terminal_invalid_frame: () => t('api.term.invalidFrame'),
+  terminal_invalid_sequence: () => t('api.term.invalidSequence'),
+  terminal_invalid_input: () => t('api.term.invalidInput'),
+  invalid_response: () => t('api.term.invalid_response'),
+  invalid_request: () => t('api.term.invalid_request'),
+  network_error: () => t('api.term.network_error'),
+  request_timeout: () => t('api.term.request_timeout'),
+  acp_not_connected: () => t('api.term.acp_not_connected'),
+  acp_connection_closed: () => t('api.term.acp_connection_closed'),
+  acp_request_timeout: () => t('api.term.acp_request_timeout'),
+  acp_no_ticket: () => t('api.term.acp_no_ticket'),
+  device_offline: () => t('api.term.device_offline'),
 };
 
 /** 错误 → 能直接显示的中文；未收录的码保留原始 message。 */
 export function describeTerminalError(error: unknown): string {
   if (error instanceof ApiError) {
-    return ERROR_TEXT[error.code] ?? error.message ?? '终端操作失败';
+    return ERROR_TEXT[error.code]?.() ?? error.message ?? t('api.term.failed');
   }
   // 服务端把具体原因放在 JSON-RPC error.data.reason 里，code 只是 -32602
   const reason = (error as { data?: { reason?: unknown } } | null)?.data?.reason;
-  if (typeof reason === 'string' && ERROR_TEXT[reason]) return ERROR_TEXT[reason];
+  if (typeof reason === 'string' && ERROR_TEXT[reason]) return ERROR_TEXT[reason]();
   const candidate = (error as { code?: unknown } | null)?.code;
   if (typeof candidate === 'string' && ERROR_TEXT[candidate]) {
-    return ERROR_TEXT[candidate];
+    return ERROR_TEXT[candidate]();
   }
   if (error instanceof Error && error.message) return error.message;
-  return '终端操作失败';
+  return t('api.term.failed');
 }

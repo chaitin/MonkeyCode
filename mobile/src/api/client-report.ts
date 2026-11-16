@@ -14,6 +14,7 @@
 import { utf8 } from '../lib/encoding';
 import type { MobileClientInfo, MobilePlatform } from '../lib/client-info';
 import { joinUrl, requestJson } from './http';
+import { t } from '../i18n';
 
 /** 设备注册请求体上限。 */
 export const REGISTRATION_BODY_LIMIT = 4096;
@@ -104,7 +105,10 @@ export function assertRegistrationSize(body: unknown): void {
   const size = utf8(JSON.stringify(body)).length;
   if (size > REGISTRATION_BODY_LIMIT) {
     throw new Error(
-      `设备注册请求体 ${size} 字节，超过 ${REGISTRATION_BODY_LIMIT}`,
+      t('vx.badDeviceRegisterBody', {
+          size,
+          limit: REGISTRATION_BODY_LIMIT,
+        }),
     );
   }
 }

@@ -6,6 +6,7 @@
  */
 
 import type { DeviceAvailability, DeviceEntry } from '../types';
+import { t } from '../i18n';
 
 /** 分组类型，顺序即展示顺序。 */
 export type DeviceGroupKind = 'available' | 'offline' | 'remote_disabled';
@@ -19,10 +20,11 @@ export interface DeviceGroup {
 }
 
 /** 分组标题。用「在线 / 离线」而不是「可用 / 不可用」：说的是设备当下状态，不是能力评价。 */
-export const DEVICE_GROUP_TITLE: Record<DeviceGroupKind, string> = {
-  available: '在线',
-  offline: '离线',
-  remote_disabled: '未开启远程访问',
+/** 分组标题。用取值函数：常量表会在模块加载时固化文案。 */
+export const DEVICE_GROUP_TITLE: Record<DeviceGroupKind, () => string> = {
+  available: () => t('comp.online'),
+  offline: () => t('comp.offline'),
+  remote_disabled: () => t('comp.remoteOff'),
 };
 
 /**
@@ -85,8 +87,8 @@ export function groupDevices(devices: DeviceEntry[]): DeviceGroup[] {
     if (list.length === 0) continue;
     groups.push({
       kind,
-      title: DEVICE_GROUP_TITLE[kind],
-      caption: `${list.length} 台`,
+      title: DEVICE_GROUP_TITLE[kind](),
+      caption: t('c7.deviceCount', { count: list.length }),
       devices: [...list].sort(byName),
     });
   }

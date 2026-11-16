@@ -46,6 +46,7 @@ import {
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 const log = createLogger('directory-screen');
 
@@ -66,6 +67,12 @@ export interface DirectoryScreenProps {
   title?: string;
   /** 返回钮的无障碍标签，默认「返回新建任务」 */
   backLabel?: string;
+  /**
+   * 这一次选完拿去做什么。
+   *
+   * 不能从 title 里搜「项目」二字：多语言下标题换成外文，搜不到就会退成工作目录。
+   */
+  target?: 'newProject' | 'workdir';
 }
 
 /**
@@ -97,7 +104,9 @@ function DirectoryRow({
     <HapticPressable
       testID={`directory-row-${entry.path}`}
       accessibilityRole="button"
-      accessibilityLabel={entry.home ? `${entry.name}，用户主目录` : entry.name}
+      accessibilityLabel={
+        entry.home ? t('dir.homeEntry', { name: entry.name }) : entry.name
+      }
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
@@ -114,8 +123,9 @@ export function DirectoryScreen({
   machineId,
   onBack,
   onPick,
-  title = '选择工作目录',
-  backLabel = '返回新建任务',
+  title,
+  backLabel,
+  target = 'workdir',
 }: DirectoryScreenProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -125,7 +135,7 @@ export function DirectoryScreen({
   const deviceName = useMemo(() => {
     const found = devices.find(item => item.machineId === machineId);
     const label = found?.displayName?.trim();
-    return label || machineId || '执行设备';
+    return label || machineId || t('dir.device');
   }, [devices, machineId]);
 
   const [page, setPage] = useState<DirectoryPage | null>(null);
@@ -208,7 +218,7 @@ export function DirectoryScreen({
   useEffect(() => {
     if (!machineId) {
       setLoading(false);
-      setError({ code: 'no_machine', text: '没有可用的设备。' });
+      setError({ code: 'no_machine', text: t('dir.noDevices') });
       return undefined;
     }
     const runtime = acquireRuntime(machineId);
@@ -270,19 +280,19 @@ export function DirectoryScreen({
   const hint = error
     ? error.text
     : landed
-    ? title.includes('项目')
-      ? '当前目录可直接作为项目文件夹。'
-      : '当前目录可直接选为工作目录。'
-    : '目录尚未打开，先按「打开」载入该路径才能选择。';
+    ? target === 'newProject'
+      ? t('dir.canUseAsProject')
+      : t('dir.canUseAsWorkdir')
+    : t('dir.notOpened');
 
   return (
     <View style={styles.screen}>
       <View style={{ height: insets.top + theme.navHeight }}>
         <ScreenNav
           backTestID="directory-back"
-          backLabel={backLabel}
+          backLabel={backLabel ?? t('dir.backToNewTask')}
           onBack={onBack}
-          title={title}
+          title={title ?? t('dir.title')}
           subtitle={
             <View style={styles.headerDevice}>
               <View style={styles.deviceDot} />
@@ -303,7 +313,7 @@ export function DirectoryScreen({
             value={pathInput}
             onChangeText={setPathInput}
             onSubmitEditing={openTyped}
-            placeholder="输入绝对路径，如 /Users/you/projects"
+            placeholder={t('dir.pathPlaceholder')}
             placeholderTextColor={theme.color.textFaint}
             autoCorrect={false}
             autoCapitalize="none"
@@ -314,11 +324,11 @@ export function DirectoryScreen({
         <HapticPressable
           testID="directory-open"
           accessibilityRole="button"
-          accessibilityLabel="打开该路径"
+          accessibilityLabel={t('uiX.openPath')}
           onPress={openTyped}
           style={({ pressed }) => [styles.open, pressed && styles.openPressed]}
         >
-          <Text style={styles.openText}>打开</Text>
+          <Text style={styles.openText}>{t('dir.open')}</Text>
         </HapticPressable>
       </View>
 
@@ -334,7 +344,7 @@ export function DirectoryScreen({
           <HapticPressable
             testID="directory-parent"
             accessibilityRole="button"
-            accessibilityLabel="返回上一层"
+            accessibilityLabel={t('dir.up')}
             accessibilityState={{ disabled: loading || !page?.parent }}
             disabled={loading || !page?.parent}
             onPress={() => {
@@ -348,7 +358,7 @@ export function DirectoryScreen({
             ]}
           >
             <Icon name="chevron-left" size={14} color={theme.color.textMuted} />
-            <Text style={styles.rootText}>返回上一层</Text>
+            <Text style={styles.rootText}>{t('dir.up')}</Text>
           </HapticPressable>
         }
         renderItem={({ item }) => {
@@ -366,7 +376,7 @@ export function DirectoryScreen({
               ]}
             >
               <Text style={[styles.rootText, active && styles.rootTextActive]}>
-                {item.home ? '主目录' : item.name}
+                {item.home ? t('dir.home') : item.name}
               </Text>
             </HapticPressable>
           );
@@ -389,7 +399,7 @@ export function DirectoryScreen({
               <View style={styles.emptyIcon}>
                 <Icon name="folder" size={17} color={theme.color.textMuted} />
               </View>
-              <Text style={styles.emptyTitle}>无法打开该目录</Text>
+              <Text style={styles.emptyTitle}>{t('dir.cannotOpen')}</Text>
               <Text style={styles.emptyText}>{error.text}</Text>
               <HapticPressable
                 accessibilityRole="button"
@@ -400,7 +410,7 @@ export function DirectoryScreen({
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.retryText}>重试</Text>
+                <Text style={styles.retryText}>{t('dir.retry')}</Text>
               </HapticPressable>
             </View>
           ) : page && page.entries.length === 0 ? (
@@ -408,9 +418,9 @@ export function DirectoryScreen({
               <View style={styles.emptyIcon}>
                 <Icon name="folder" size={17} color={theme.color.textMuted} />
               </View>
-              <Text style={styles.emptyTitle}>此目录没有子文件夹</Text>
+              <Text style={styles.emptyTitle}>{t('dir.noSubfolders')}</Text>
               <Text style={styles.emptyText}>
-                可以直接把当前目录选作工作目录。
+                {t('vx.canUseCurrent')}
               </Text>
             </View>
           ) : page ? (
@@ -440,8 +450,8 @@ export function DirectoryScreen({
                     >
                       <Text style={styles.retryText}>
                         {moreError === 'directory_changed'
-                          ? '重新加载'
-                          : '重试'}
+                          ? t('dir.reload')
+                          : t('dir.retry')}
                       </Text>
                     </HapticPressable>
                   </View>
@@ -466,16 +476,16 @@ export function DirectoryScreen({
         <View style={styles.footerRow}>
           <HapticPressable
             accessibilityRole="button"
-            accessibilityLabel="取消选择"
+            accessibilityLabel={t('dir.cancelSelection')}
             onPress={onBack}
             style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
           >
-            <Text style={styles.cancelText}>取消</Text>
+            <Text style={styles.cancelText}>{t('dir.cancel')}</Text>
           </HapticPressable>
           <HapticPressable
             testID="directory-confirm"
             accessibilityRole="button"
-            accessibilityLabel="选择此文件夹"
+            accessibilityLabel={t('vx.chooseFolder')}
             accessibilityState={{ disabled: !landed }}
             disabled={!landed}
             onPress={() => {
@@ -490,7 +500,7 @@ export function DirectoryScreen({
             <Text
               style={[styles.confirmText, !landed && styles.confirmTextIdle]}
             >
-              选择此文件夹
+              {t('vx.chooseFolder')}
             </Text>
             <Icon
               name="check"

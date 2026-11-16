@@ -40,6 +40,7 @@ import { ScreenDescription, ScreenNav } from '../components/ScreenHeader';
 import { SettingsSection } from '../components/SettingsSection';
 import { Icon } from '../ui/Icon';
 import { showToast } from '../ui/toast';
+import { t } from '../i18n';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
@@ -94,12 +95,15 @@ function ProjectManageRow({
         </Text>
         <View style={styles.rowMeta}>
           <Text style={styles.rowMetaText}>
-            {taskCount} 个任务 · {relativeTime(lastActivity)}
+            {t('vx.taskCountMeta', {
+              count: taskCount,
+              time: relativeTime(lastActivity),
+            })}
           </Text>
           {project.missing ? (
             <>
               <Text style={styles.rowMetaSep}>·</Text>
-              <Text style={styles.rowMissing}>目录不存在</Text>
+              <Text style={styles.rowMissing}>{t('projects.missingTag')}</Text>
             </>
           ) : null}
         </View>
@@ -108,7 +112,9 @@ function ProjectManageRow({
       <HapticPressable
         testID={`manage-project-more-${project.id}`}
         accessibilityRole="button"
-        accessibilityLabel={`管理 ${projectDisplayName(project)}`}
+        accessibilityLabel={t('projects.manageA11y', {
+          name: projectDisplayName(project),
+        })}
         hitSlop={6}
         onPress={onMore}
         style={({ pressed }) => [styles.more, pressed && styles.morePressed]}
@@ -168,7 +174,7 @@ export function ProjectsManageScreen({
     if (!menuFor || busy) return;
     const name = draftName.trim();
     if (!name) {
-      showToast('名称不能为空');
+      showToast(t('projects.nameRequired'));
       return;
     }
     if (name === menuFor.name) {
@@ -179,7 +185,7 @@ export function ProjectsManageScreen({
     try {
       await renameExistingProject(machineId, menuFor.id, name);
       closeMenu();
-      showToast('项目已重命名');
+      showToast(t('projects.renamed'));
     } catch (failure) {
       const code = projectsErrorCode(failure);
       log.warn('重命名项目失败', { code, ...describeError(failure) });
@@ -193,14 +199,12 @@ export function ProjectsManageScreen({
     if (!menuFor || busy) return;
     const target = menuFor;
     Alert.alert(
-      '移除项目',
-      `确定把「${projectDisplayName(
-        target,
-      )}」从列表移除？不会删除设备上的任何文件。`,
+      t('projects.removeTitle'),
+      t('projects.removeConfirm', { name: projectDisplayName(target) }),
       [
-        { text: '取消', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: '移除',
+          text: t('common.remove'),
           style: 'destructive',
           onPress: () => {
             (async () => {
@@ -208,7 +212,7 @@ export function ProjectsManageScreen({
               try {
                 await removeExistingProject(machineId, target.id);
                 closeMenu();
-                showToast('已移除项目');
+                showToast(t('projects.removed'));
               } catch (failure) {
                 const code = projectsErrorCode(failure);
                 log.warn('移除项目失败', { code, ...describeError(failure) });
@@ -245,13 +249,13 @@ export function ProjectsManageScreen({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <ScreenDescription text="项目对应设备上的工作目录，可以关联多个目录。切换项目只改变任务列表的范围，不会移动或复制本地文件。" />
+        <ScreenDescription text={t('projects.manageHint')} />
 
         <View style={styles.actions}>
           <HapticPressable
             testID="manage-add-project"
             accessibilityRole="button"
-            accessibilityLabel="添加项目"
+            accessibilityLabel={t('projects.add')}
             onPress={onAddProject}
             style={({ pressed }) => [
               styles.addButton,
@@ -264,12 +268,12 @@ export function ProjectsManageScreen({
               color={theme.color.primaryForeground}
               strokeWidth={2.2}
             />
-            <Text style={styles.addButtonText}>添加项目</Text>
+            <Text style={styles.addButtonText}>{t('projects.add')}</Text>
           </HapticPressable>
           <HapticPressable
             testID="manage-refresh"
             accessibilityRole="button"
-            accessibilityLabel="刷新项目列表"
+            accessibilityLabel={t('vx.refreshProjects')}
             onPress={() => {
               refresh().catch(() => undefined);
               refreshSessions().catch(() => undefined);
@@ -284,23 +288,26 @@ export function ProjectsManageScreen({
         </View>
 
         <SettingsSection
-          label="全部项目"
-          value={`${projects.length} 个项目 · ${totalTasks} 个任务`}
+          label={t('projects.all')}
+          value={t('projects.summary', {
+            projects: projects.length,
+            tasks: totalTasks,
+          })}
           testID="manage-projects-section"
         >
           {projects.length === 0 ? (
             <View style={styles.empty} testID="manage-projects-empty">
               <Text style={styles.emptyTitle}>
                 {loading
-                  ? '正在读取项目…'
+                  ? t('projects.loading')
                   : error
-                  ? '加载项目失败'
-                  : '还没有项目'}
+                  ? t('projects.loadFailed')
+                  : t('projects.empty')}
               </Text>
               <Text style={styles.emptyText}>
                 {error
                   ? error.message
-                  : '添加一个设备上的工作目录，任务就能按项目查看。'}
+                  : t('projects.emptyHint')}
               </Text>
             </View>
           ) : (
@@ -327,13 +334,13 @@ export function ProjectsManageScreen({
         <View style={styles.hint}>
           <Icon name="folder" size={13} color={theme.color.textFaint} />
           <Text style={styles.hintText}>
-            项目与设备上的工作目录对应。移除项目不会删除本地文件，只从列表隐藏。
+            {t('vx.projectManageNote')}
           </Text>
         </View>
       </Animated.ScrollView>
 
       <ScreenNav
-        title="项目管理"
+        title={t('projects.manageTitle')}
         backTestID="manage-back"
         onBack={onBack}
         scrollY={scrollY}
@@ -342,7 +349,7 @@ export function ProjectsManageScreen({
       <BottomSheet
         visible={menuFor !== null}
         onClose={closeMenu}
-        backdropLabel="关闭项目管理"
+        backdropLabel={t('projects.closeManage')}
         sheetTestID="manage-project-sheet"
       >
         {(close: () => void) =>
@@ -372,7 +379,7 @@ export function ProjectsManageScreen({
                         ]}
                       >
                         {directory.path}
-                        {directory.missing ? '（不存在）' : ''}
+                        {directory.missing ? t('projects.missing') : ''}
                       </Text>
                     ))}
                   </ScrollView>
@@ -388,7 +395,7 @@ export function ProjectsManageScreen({
                     onChangeText={setDraftName}
                     autoFocus
                     maxLength={80}
-                    placeholder="项目名称"
+                    placeholder={t('projects.namePlaceholder')}
                     placeholderTextColor={theme.color.textFaint}
                     style={styles.renameInput}
                   />
@@ -401,7 +408,9 @@ export function ProjectsManageScreen({
                         pressed && styles.pressed,
                       ]}
                     >
-                      <Text style={styles.renameCancelText}>取消</Text>
+                      <Text style={styles.renameCancelText}>
+                        {t('common.cancel')}
+                      </Text>
                     </HapticPressable>
                     <HapticPressable
                       testID="manage-rename-save"
@@ -416,7 +425,9 @@ export function ProjectsManageScreen({
                         pressed && !busy && styles.pressed,
                       ]}
                     >
-                      <Text style={styles.renameSaveText}>保存</Text>
+                      <Text style={styles.renameSaveText}>
+                        {t('modelForm.save')}
+                      </Text>
                     </HapticPressable>
                   </View>
                 </View>
@@ -436,7 +447,7 @@ export function ProjectsManageScreen({
                       size={16}
                       color={theme.color.textMuted}
                     />
-                    <Text style={styles.sheetActionText}>重命名</Text>
+                    <Text style={styles.sheetActionText}>{t('projects.rename')}</Text>
                   </HapticPressable>
 
                   <HapticPressable
@@ -453,7 +464,9 @@ export function ProjectsManageScreen({
                     ]}
                   >
                     <Icon name="list" size={16} color={theme.color.textMuted} />
-                    <Text style={styles.sheetActionText}>查看该项目任务</Text>
+                    <Text style={styles.sheetActionText}>
+                      {t('projects.viewTasks')}
+                    </Text>
                   </HapticPressable>
 
                   <View style={styles.sheetDivider} />
@@ -471,9 +484,11 @@ export function ProjectsManageScreen({
                   >
                     <Icon name="trash" size={16} color={theme.color.danger} />
                     <Text style={[styles.sheetActionText, styles.danger]}>
-                      移除项目
+                      {t('vx.removeProject')}
                     </Text>
-                    <Text style={styles.sheetActionHint}>不影响本地文件</Text>
+                    <Text style={styles.sheetActionHint}>
+                      {t('projects.noLocalImpact')}
+                    </Text>
                   </HapticPressable>
                 </>
               )}

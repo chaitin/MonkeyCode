@@ -11,7 +11,6 @@ import { Image, NativeModules, Platform, StyleSheet, Text } from 'react-native';
 import {
   AppearanceScreen,
   ACCENT_ORDER,
-  appearanceSummary,
   themeModeLabel,
 } from '../src/screens/AppearanceScreen';
 import {
@@ -35,9 +34,10 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   resetUIForTests();
 });
-test('appearance label helpers preserve the existing names', () => {
+test('只保留主题模式的显示名', () => {
+  // 主题色已不再展示名字：设置摘要里只剩模式。
   expect(themeModeLabel('follow')).toBe('跟随系统');
-  expect(appearanceSummary('dark', 'ink')).toBe('深色 · 墨色');
+  expect(themeModeLabel('dark')).toBe('深色');
 });
 test('appearance uses HeroUI buttons to persist mode, and has no theme-style or interaction switches', async () => {
   let tree!: ReactTestRenderer.ReactTestRenderer;

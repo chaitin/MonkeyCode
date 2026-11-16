@@ -12,6 +12,7 @@ import { HapticPressable } from '../ui/HapticPressable';
 import { hostKeyOf } from '../lib/accounts';
 import { type Theme } from '../ui/theme';
 import { useStyles } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 export interface AuthWaitCardProps {
   /** 正在登录的服务器地址，用于显示 host */
@@ -31,7 +32,7 @@ export function AuthWaitCard({
   return (
     <View style={styles.card} testID="auth-wait-card">
       <View style={styles.head}>
-        <Text style={styles.kicker}>登录服务器</Text>
+        <Text style={styles.kicker}>{t('c2.loginServerShort')}</Text>
         <Text numberOfLines={1} style={styles.host}>
           {host}
         </Text>
@@ -56,27 +57,27 @@ export function AuthWaitCard({
       </View>
 
       <Text style={styles.body}>
-        <Text style={styles.bodyStrong}>已在系统浏览器打开</Text>
-        ，浏览器里若已有帐号会直接进入授权页。
+        <Text style={styles.bodyStrong}>{t('c2.openedInBrowser')}</Text>
+        {t('vx.browserAuthed')}
       </Text>
       <Text style={styles.bodySecondary}>
-        授权完成后回到 MonkeyAI，会自动继续登录。
+        {t('vx.backToApp')}
       </Text>
 
       <View style={styles.divider} />
       <Text style={styles.footer}>
-        此页面由 {host} 提供 · 凭据不会保存在本机
+        {t('vx.providedBy', { host })}
       </Text>
 
       {onCancel ? (
         <HapticPressable
           accessibilityRole="button"
-          accessibilityLabel="取消登录"
+          accessibilityLabel={t('c2.cancelLogin')}
           testID="auth-wait-cancel"
           onPress={onCancel}
           style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
         >
-          <Text style={styles.cancelText}>取消</Text>
+          <Text style={styles.cancelText}>{t('common.cancel')}</Text>
         </HapticPressable>
       ) : null}
     </View>

@@ -1,9 +1,10 @@
 /** Persistent account/device-scoped resource snapshots and successful-refresh throttles. */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { t } from '../i18n';
 
 export const RESOURCE_AUTO_REFRESH_MS = 60 * 60 * 1000;
 export const RESOURCE_MANUAL_REFRESH_MS = 30 * 1000;
-export const RESOURCE_RECENT_MESSAGE = '最近已更新过，请稍后再尝试手动更新';
+export const RESOURCE_RECENT_MESSAGE = t('c7.recentlyUpdated');
 export type RefreshMode = 'auto' | 'manual' | 'force';
 interface Snapshot<T> {
   value: T | null;
@@ -119,7 +120,8 @@ export class ResourceCache<T> {
         const value = await Promise.resolve().then(load);
         if (this.entries.get(key) !== entry || entry.generation !== generation)
           return;
-        if (!this.validate(value)) throw new Error('资源响应格式不正确');
+        if (!this.validate(value))
+          throw new Error(t('vx.badResourceFormat'));
         entry.value = value;
         entry.updatedAt = Date.now();
         this.emit(entry);
@@ -138,7 +140,9 @@ export class ResourceCache<T> {
           entry.generation === generation
         ) {
           const issue =
-            error instanceof Error ? error : new Error('读取失败，请重试');
+            error instanceof Error
+              ? error
+              : new Error(t('vx.readFailedRetry'));
           if (!entry.silent) entry.error = issue;
           throw issue;
         }

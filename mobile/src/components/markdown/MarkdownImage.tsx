@@ -17,6 +17,7 @@ import type { Theme } from '../../ui/theme';
 import { SheetCloseButton } from '../SheetControls';
 import { markdownImageFrame } from './layout';
 import { markdownUrl } from './links';
+import { t } from '../../i18n';
 
 export function MarkdownImage({
   src,
@@ -50,8 +51,8 @@ export function MarkdownImage({
   if (!source || failedSource === source)
     return (
       <Text style={styles.fallback}>
-        {alt || '图片'}
-        {source ? ' · 图片暂时无法加载' : ''}
+        {alt || t('c7.image')}
+        {source ? t('c7.imageUnavailable') : ''}
       </Text>
     );
   return (
@@ -67,7 +68,7 @@ export function MarkdownImage({
       <HapticPressable
         testID="markdown-image-open"
         accessibilityRole="button"
-        accessibilityLabel={`查看图片：${alt || '图片'}`}
+        accessibilityLabel={`查看图片：${alt || t('c7.image')}`}
         onPress={() => setPreview(true)}
         style={[styles.thumbnail, frame]}
       >
@@ -116,7 +117,7 @@ export function MarkdownImage({
         >
           <View style={styles.previewHeader}>
             <Text numberOfLines={1} style={styles.previewTitle}>
-              {alt || '图片'}
+              {alt || t('c7.image')}
             </Text>
             <SheetCloseButton
               testID="markdown-image-close"
@@ -124,7 +125,7 @@ export function MarkdownImage({
             />
           </View>
           <Image
-            accessibilityLabel={alt || '图片'}
+            accessibilityLabel={alt || t('c7.image')}
             source={{ uri: source }}
             resizeMode="contain"
             style={styles.previewImage}

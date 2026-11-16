@@ -38,6 +38,7 @@ import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
 import { requestSettings, type ModelTestResult } from '../api/settings';
 import { useUI } from '../store/ui';
+import { t } from '../i18n';
 
 /** 最大输出档位文字：8000 → 「8K」，6000 → 「6K」。上下文走 formatContextWindow。 */
 function kOf(tokens: string | number): string {
@@ -94,11 +95,11 @@ export function ModelFormScreen({
   const probe = async () => {
     if (probing) return;
     if (!activeMachineId) {
-      setProbeResult('请先选择在线执行设备');
+      setProbeResult(t('modelForm.needDevice'));
       return;
     }
     if ((!modelId || apiKey.trim()) && (!baseUrl.trim() || !apiKey.trim())) {
-      setProbeResult('请填写上游地址与密钥');
+      setProbeResult(t('modelForm.needUrlKey'));
       return;
     }
     setProbing(true);
@@ -118,10 +119,14 @@ export function ModelFormScreen({
         true,
       );
       setProbeResult(
-        result.ok ? '连接成功' : result.message || result.reason || '连接失败',
+        result.ok
+          ? t('modelForm.connectOk')
+          : result.message || result.reason || t('modelForm.connectFailed'),
       );
     } catch (e) {
-      setProbeResult(e instanceof Error ? e.message : '请求失败');
+      setProbeResult(
+        e instanceof Error ? e.message : t('modelForm.requestFailed'),
+      );
     } finally {
       setProbing(false);
     }
@@ -146,7 +151,7 @@ export function ModelFormScreen({
       .catch(error => {
         if (cancelled) return;
         const code = error instanceof ApiError ? error.code : null;
-        showToast(errorTextOf(code, '读取模型失败'));
+        showToast(errorTextOf(code, t('modelForm.readFailed')));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -196,11 +201,11 @@ export function ModelFormScreen({
     setSaving(true);
     try {
       await saveModel(modelId ?? null, draft);
-      showToast(creating ? '模型已添加' : '模型已保存');
+      showToast(creating ? t('modelForm.added') : t('modelForm.saved'));
       onDone();
     } catch (error) {
       const code = error instanceof ApiError ? error.code : null;
-      showToast(errorTextOf(code, '保存失败，请稍后重试'));
+      showToast(errorTextOf(code, t('modelForm.saveFailed')));
     } finally {
       setSaving(false);
     }
@@ -209,23 +214,23 @@ export function ModelFormScreen({
   const confirmDelete = useCallback(() => {
     if (!modelId || saving || deleting) return;
     Alert.alert(
-      '删除模型',
-      '删除后该模型不再出现在账号目录，正在使用它的会话会失去它。',
+      t('modelForm.deleteTitle'),
+      t('modelForm.deleteConfirm'),
       [
-        { text: '取消', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: '删除',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: () => {
             setDeleting(true);
             removeModel(modelId)
               .then(() => {
-                showToast('模型已删除');
+                showToast(t('modelForm.deleted'));
                 onDone();
               })
               .catch(error => {
                 const code = error instanceof ApiError ? error.code : null;
-                showToast(errorTextOf(code, '删除失败，请稍后重试'));
+                showToast(errorTextOf(code, t('modelForm.deleteFailed')));
               })
               .finally(() => setDeleting(false));
           },
@@ -236,10 +241,10 @@ export function ModelFormScreen({
 
   return (
     <SettingsPage
-      title={creating ? '添加模型' : '编辑模型'}
+      title={creating ? t('modelForm.addTitle') : t('modelForm.editTitle')}
       onBack={onBack}
       backTestID="model-form-back"
-      description="连接你常用的模型服务。密钥仅保存到服务器。"
+      description={t('modelForm.intro')}
       footer={
         !loading ? (
           <View style={styles.footerActions}>
@@ -248,7 +253,7 @@ export function ModelFormScreen({
                 variant="danger-soft"
                 testID="model-form-delete"
                 accessibilityRole="button"
-                accessibilityLabel="删除模型"
+                accessibilityLabel={t('modelForm.deleteAction')}
                 disabled={saving || deleting}
                 onPress={confirmDelete}
                 style={({ pressed }) => [
@@ -258,14 +263,14 @@ export function ModelFormScreen({
                 ]}
               >
                 <SettingsButton.Label style={styles.deleteText}>
-                  {deleting ? '删除中…' : '删除模型'}
+                  {deleting ? t('modelForm.deleting') : t('modelForm.deleteAction')}
                 </SettingsButton.Label>
               </SettingsButton>
             )}
             <SettingsButton
               testID="model-form-save"
               accessibilityRole="button"
-              accessibilityLabel={creating ? '添加模型' : '保存模型'}
+              accessibilityLabel={creating ? t('modelForm.addAction') : t('modelForm.saveModel')}
               disabled={saving || deleting}
               onPress={() => {
                 submit().catch(() => undefined);
@@ -277,7 +282,11 @@ export function ModelFormScreen({
               ]}
             >
               <SettingsButton.Label style={styles.saveText}>
-                {saving ? '保存中…' : creating ? '添加模型' : '保存'}
+                {saving
+                  ? t('modelForm.saving')
+                  : creating
+                  ? t('modelForm.addAction')
+                  : t('modelForm.save')}
               </SettingsButton.Label>
             </SettingsButton>
           </View>
@@ -287,14 +296,18 @@ export function ModelFormScreen({
       {loading ? (
         <View style={styles.loadingBox} testID="model-form-loading">
           <ActivityIndicator color={theme.color.textMuted} />
-          <Text style={styles.hintText}>正在读取模型…</Text>
+          <Text style={styles.hintText}>{t('modelForm.loading')}</Text>
         </View>
       ) : (
         <>
-          <SettingsSection label="基本信息" padded testID="model-form-basic">
+          <SettingsSection
+          label={t('modelForm.basic')}
+          padded
+          testID="model-form-basic"
+        >
             <View style={styles.stack}>
               <Field
-                label="展示名称"
+                label={t('modelForm.displayName')}
                 error={
                   issue?.field === 'displayName' ? issue.message : undefined
                 }
@@ -303,31 +316,31 @@ export function ModelFormScreen({
                   testID="model-form-name"
                   value={displayName}
                   onChangeText={setDisplayName}
-                  placeholder="例如 我的 Claude"
+                  placeholder={t('modelForm.displayNameExample')}
                   placeholderTextColor={theme.color.textFaint}
                   autoCorrect={false}
                   style={styles.input}
                 />
               </Field>
               <Field
-                label="上游模型 ID"
+                label={t('modelForm.upstreamId')}
                 error={issue?.field === 'modelId' ? issue.message : undefined}
               >
                 <SettingsInput
                   testID="model-form-upstream"
                   value={upstream}
                   onChangeText={setUpstream}
-                  placeholder="例如 claude-sonnet-4-20250514"
+                  placeholder={t('modelForm.upstreamIdExample')}
                   placeholderTextColor={theme.color.textFaint}
                   autoCorrect={false}
                   autoCapitalize="none"
                   style={styles.input}
                 />
               </Field>
-              <Field label="协议">
+              <Field label={t('modelForm.protocol')}>
                 <SettingsSelect<ChatProtocol>
                   testID="model-form-protocol"
-                  label="协议"
+                  label={t('modelForm.protocol')}
                   value={protocol}
                   options={CHAT_PROTOCOL_ORDER.map(value => ({
                     value,
@@ -339,10 +352,14 @@ export function ModelFormScreen({
             </View>
           </SettingsSection>
 
-          <SettingsSection label="接入配置" padded testID="model-form-access">
+          <SettingsSection
+          label={t('modelForm.access')}
+          padded
+          testID="model-form-access"
+        >
             <View style={styles.stack}>
               <Field
-                label="上游地址"
+                label={t('modelForm.baseUrl')}
                 error={issue?.field === 'baseUrl' ? issue.message : undefined}
               >
                 <SettingsInput
@@ -359,15 +376,19 @@ export function ModelFormScreen({
                 <EndpointPreview baseUrl={baseUrl} protocol={protocol} />
               </Field>
               <Field
-                label="上游密钥"
+                label={t('modelForm.apiKey')}
                 error={issue?.field === 'apiKey' ? issue.message : undefined}
-                hint={creating ? undefined : '留空表示保留原密钥'}
+                hint={creating ? undefined : t('modelForm.keepKeyHint')}
               >
                 <SettingsInput
                   testID="model-form-api-key"
                   value={apiKey}
                   onChangeText={setApiKey}
-                  placeholder={creating ? 'sk-...' : '不修改就不填'}
+                  placeholder={
+                    creating
+                      ? t('modelForm.keyPlaceholderNew')
+                      : t('modelForm.keyPlaceholderKeep')
+                  }
                   placeholderTextColor={theme.color.textFaint}
                   autoCorrect={false}
                   autoCapitalize="none"
@@ -385,7 +406,7 @@ export function ModelFormScreen({
                 style={styles.probeButton}
               >
                 <SettingsButton.Label>
-                  {probing ? '测试中…' : '测试连接'}
+                  {probing ? t('modelForm.testing') : t('modelForm.testConnection')}
                 </SettingsButton.Label>
               </SettingsButton>
             </View>
@@ -396,10 +417,14 @@ export function ModelFormScreen({
             ) : null}
           </SettingsSection>
 
-          <SettingsSection label="模型能力" padded testID="model-form-capacity">
+          <SettingsSection
+          label={t('modelForm.capacity')}
+          padded
+          testID="model-form-capacity"
+        >
             <View style={styles.stack}>
               <Field
-                label="上下文窗口"
+                label={t('modelForm.contextWindow')}
                 error={
                   issue?.field === 'contextWindow' ? issue.message : undefined
                 }
@@ -407,7 +432,7 @@ export function ModelFormScreen({
                 <View style={styles.sliderBlock}>
                   <SettingsStepSlider
                     testID="model-form-context"
-                    label="上下文窗口"
+                    label={t('modelForm.contextWindow')}
                     logarithmic
                     steps={contextSteps}
                     value={contextWindow}
@@ -416,14 +441,15 @@ export function ModelFormScreen({
                   />
                   {!contextSteps.includes(contextWindow) ? (
                     <Text style={styles.sliderNote}>
-                      当前 {formatContextWindow(contextWindow)}{' '}
-                      不在预设档位中，调整前保留原值。
+                      {t('vx.customContext', {
+                        value: formatContextWindow(contextWindow),
+                      })}
                     </Text>
                   ) : null}
                 </View>
               </Field>
               <Field
-                label="最大输出"
+                label={t('modelForm.maxOutput')}
                 error={
                   issue?.field === 'maxOutputTokens' ? issue.message : undefined
                 }
@@ -431,7 +457,7 @@ export function ModelFormScreen({
                 <View style={styles.sliderBlock}>
                   <SettingsStepSlider
                     testID="model-form-output"
-                    label="最大输出 Token"
+                    label={t('modelForm.maxOutputTokens')}
                     logarithmic
                     steps={outputSteps}
                     value={maxOutput}
@@ -440,15 +466,15 @@ export function ModelFormScreen({
                   />
                   {!outputSteps.includes(maxOutput) ? (
                     <Text style={styles.sliderNote}>
-                      当前 {kOf(maxOutput)} 不在预设档位中，调整前保留原值。
+                      {t('vx.customContext', { value: kOf(maxOutput) })}
                     </Text>
                   ) : null}
                 </View>
               </Field>
               <SettingsControlField
                 testID="model-form-vision"
-                label="支持图片输入"
-                description="关闭时对话里不能发截图，也不会把图片送给上游"
+                label={t('uiX.visionOn')}
+                description={t('uiX.visionHint')}
                 value={supportsVision}
                 onValueChange={setSupportsVision}
                 style={styles.switchRow}
@@ -494,7 +520,7 @@ function EndpointPreview({
         只有「地址 + 方法」不带前缀标签时，用户容易把这一行当成输入框的附注；
         带上「实际请求」四个字，才知道这是拼好之后真正会打出去的地址。
       */}
-      <Text style={styles.endpointLabel}>实际请求</Text>
+      <Text style={styles.endpointLabel}>{t('modelForm.actualRequest')}</Text>
       <Text
         testID="model-form-endpoint"
         style={styles.endpoint}

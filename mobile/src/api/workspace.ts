@@ -10,6 +10,7 @@
 
 import type { AcpClient } from '../services';
 import { ApiError, ClientError } from './http';
+import { t } from '../i18n';
 
 /** 服务端一页的条数；请求不传 limit，由服务端按这个上限截断。 */
 export const WORKSPACE_PAGE_SIZE = 500;
@@ -123,7 +124,7 @@ const OPERATIONS = new Set<WorkspaceOperation>([
 
 /** 响应异常统一成 invalid_response，和 HTTP 通道保持同一个错误码。 */
 function invalid(detail: string): ApiError {
-  return new ApiError(ClientError.invalidResponse, 0, `工作区响应异常：${detail}`);
+  return new ApiError(ClientError.invalidResponse, 0, t('c7.wsBadResponse', { detail }));
 }
 
 /** 缺参数属于本端调用错误，单独给一个码，便于上层区分「没发出去」和「发出去坏了」。 */
@@ -147,7 +148,7 @@ function asBoolean(value: unknown, fallback: boolean): boolean {
 /** sessionId 必须非空；三个方法都靠它定位会话工作目录。 */
 function requireSessionId(sessionId: unknown): string {
   if (typeof sessionId !== 'string' || sessionId.length === 0) {
-    throw badRequest('缺少 sessionId');
+    throw badRequest(t('api.shared.missingSessionId'));
   }
   return sessionId;
 }
@@ -184,10 +185,10 @@ export async function listWorkspace(
 
   const result = await client.request<unknown>('_monkeyai/workspace/list', request);
   const record = asRecord(result);
-  if (!record) throw invalid('list 结果不是对象');
+  if (!record) throw invalid(t('api.ws.badListResult'));
 
   const rawEntries = record.entries;
-  if (!Array.isArray(rawEntries)) throw invalid('entries 不是数组');
+  if (!Array.isArray(rawEntries)) throw invalid(t('api.ws.badEntries'));
 
   const entries: WorkspaceEntry[] = [];
   for (const raw of rawEntries) {
@@ -221,7 +222,7 @@ export async function readWorkspace(
 ): Promise<WorkspaceRead> {
   const sessionId = requireSessionId(params.sessionId);
   if (typeof params.path !== 'string' || params.path.length === 0) {
-    throw badRequest('缺少文件路径');
+    throw badRequest(t('api.ws.missingPath'));
   }
 
   const result = await client.request<unknown>('_monkeyai/workspace/read', {
@@ -229,11 +230,11 @@ export async function readWorkspace(
     path: params.path,
   });
   const record = asRecord(result);
-  if (!record) throw invalid('read 结果不是对象');
+  if (!record) throw invalid(t('api.ws.badReadResult'));
 
   const kind = asString(record.kind) as WorkspaceReadKind | null;
   if (!kind || !READ_KINDS.has(kind)) {
-    throw invalid(`未知的文件类型 ${String(record.kind)}`);
+    throw invalid(t('c7.unknownFileKind', { kind: String(record.kind) }));
   }
 
   const read: WorkspaceRead = {
@@ -265,18 +266,18 @@ export async function changesWorkspace(
     { sessionId },
   );
   const record = asRecord(result);
-  if (!record) throw invalid('changes 结果不是对象');
-  if (typeof record.git !== 'boolean') throw invalid('git 不是布尔值');
+  if (!record) throw invalid(t('api.ws.badChanges'));
+  if (typeof record.git !== 'boolean') throw invalid(t('api.ws.badGit'));
 
   const rawFiles = record.files;
-  if (!Array.isArray(rawFiles)) throw invalid('files 不是数组');
+  if (!Array.isArray(rawFiles)) throw invalid(t('api.ws.badFiles'));
 
   const files: WorkspaceChange[] = rawFiles.map((raw, index) => {
     const file = asRecord(raw);
     const path = asString(file?.path);
     const operation = asString(file?.operation) as WorkspaceOperation | null;
     if (!file || !path || !operation || !OPERATIONS.has(operation)) {
-      throw invalid(`第 ${index + 1} 个改动缺少 path 或 operation`);
+      throw invalid(t('c7.changeMissingPath', { index: index + 1 }));
     }
     const change: WorkspaceChange = {
       path,
@@ -304,7 +305,7 @@ export async function diffWorkspace(
 ): Promise<WorkspaceDiff> {
   const sessionId = requireSessionId(params.sessionId);
   if (typeof params.path !== 'string' || params.path.length === 0) {
-    throw badRequest('缺少文件路径');
+    throw badRequest(t('c7.missingPath'));
   }
 
   const result = await client.request<unknown>('_monkeyai/workspace/diff', {
@@ -312,8 +313,8 @@ export async function diffWorkspace(
     path: params.path,
   });
   const record = asRecord(result);
-  if (!record) throw invalid('diff 结果不是对象');
-  if (typeof record.diff !== 'string') throw invalid('diff 不是字符串');
+  if (!record) throw invalid(t('api.ws.badDiffResult'));
+  if (typeof record.diff !== 'string') throw invalid(t('api.ws.badDiff'));
 
   return {
     path: asString(record.path) ?? params.path,
@@ -452,12 +453,13 @@ export const OPERATION_MARK: Record<WorkspaceOperation, string> = {
 };
 
 /** 改动类型的中文，用在变更块与无障碍文案里。 */
-export const OPERATION_TEXT: Record<WorkspaceOperation, string> = {
-  created: '新增',
-  updated: '修改',
-  deleted: '删除',
-  renamed: '重命名',
-  conflict: '冲突',
+/** 改动类型文案。做成取值函数，切语言才跟着变。 */
+export const OPERATION_TEXT: Record<WorkspaceOperation, () => string> = {
+  created: () => t('api.ws.added'),
+  updated: () => t('api.ws.modified'),
+  deleted: () => t('api.ws.deleted'),
+  renamed: () => t('api.ws.renamed'),
+  conflict: () => t('api.ws.conflict'),
 };
 
 /** 兼容 Windows 与 POSIX 两种分隔符，只做展示用。 */
@@ -506,17 +508,18 @@ export function parentSegments(path: string): string[] {
   return parts.slice(0, -1);
 }
 
-const ERROR_TEXT: Record<string, string> = {
-  permission_denied: '没有读取该目录的权限',
-  invalid_response: '设备返回的内容无法识别',
-  invalid_request: '请求参数不完整',
-  network_error: '网络不可用，请稍后重试',
-  request_timeout: '读取超时，请稍后重试',
-  acp_not_connected: '设备连接已断开',
-  acp_connection_closed: '设备连接已断开',
-  acp_request_timeout: '设备响应超时',
-  acp_no_ticket: '设备票据已失效，请返回后重新进入',
-  device_offline: '设备离线',
+/** 错误码 → 文案；取值延迟到调用时，才跟得上当前语言。 */
+const ERROR_TEXT: Record<string, () => string> = {
+  permission_denied: () => t('api.ws.noPermission'),
+  invalid_response: () => t('api.shared.responseUnreadable'),
+  invalid_request: () => t('api.shared.incompleteParams'),
+  network_error: () => t('api.shared.networkRetry'),
+  request_timeout: () => t('api.shared.requestTimeout'),
+  acp_not_connected: () => t('api.shared.deviceDisconnected'),
+  acp_connection_closed: () => t('api.shared.deviceDisconnected'),
+  acp_request_timeout: () => t('api.shared.deviceTimeout'),
+  acp_no_ticket: () => t('api.shared.ticketExpired'),
+  device_offline: () => t('api.shared.deviceOffline'),
 };
 
 /**
@@ -526,12 +529,12 @@ const ERROR_TEXT: Record<string, string> = {
  */
 export function describeWorkspaceError(error: unknown): string {
   if (error instanceof ApiError) {
-    return ERROR_TEXT[error.code] ?? error.message ?? '读取工作区失败';
+    return ERROR_TEXT[error.code]?.() ?? error.message ?? t('api.ws.readFailed');
   }
   const candidate = (error as { code?: unknown } | null)?.code;
   if (typeof candidate === 'string' && ERROR_TEXT[candidate]) {
-    return ERROR_TEXT[candidate];
+    return ERROR_TEXT[candidate]();
   }
   if (error instanceof Error && error.message) return error.message;
-  return '读取工作区失败';
+  return t('api.ws.readFailed');
 }

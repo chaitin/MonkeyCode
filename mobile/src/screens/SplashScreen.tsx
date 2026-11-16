@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 assets/splash-icon.png、应用名与主题 token。
+ * [INPUT]: 依赖 assets/splash-icon.png、应用名、i18n 文案与主题 token。
  * [OUTPUT]: 启动页：纯色深底 + 居中图标与应用名 + 底部进度条与版本号。
  * [POS]: boot 路由的唯一画面；同时承担「冷启动不闪白」的职责。
  * [PROTOCOL]: iOS 固定深色品牌样式与默认尺寸，和原生启动页保持一致；
@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 
 import { appName } from '../lib/app-name';
+import { t } from '../i18n';
 import { APP_VERSION } from '../build';
 import { makeTheme, type Theme } from '../ui/theme';
 import { useMotionReduced } from '../ui/motion';
@@ -97,7 +98,7 @@ export function SplashScreen({
         <Text style={styles.name} testID="splash-name">
           {appName()}
         </Text>
-        <Text style={styles.tagline}>企业级 AI 办公工作台</Text>
+        <Text style={styles.tagline}>{t('app.tagline')}</Text>
       </View>
 
       <View style={styles.boot} pointerEvents="none">
@@ -119,7 +120,7 @@ export function SplashScreen({
           />
         </View>
         <View style={styles.bootline}>
-          <Text style={styles.hint}>正在恢复上次会话</Text>
+          <Text style={styles.hint}>{t('app.restoring')}</Text>
           <Text style={styles.version}>{`v${version}`}</Text>
         </View>
       </View>

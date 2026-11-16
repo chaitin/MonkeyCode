@@ -42,6 +42,7 @@ import { type Theme } from '../ui/theme';
 import { useMotionReduced } from '../ui/motion';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { ENTRANCE, ENTRANCE_EASING } from './login-animation';
+import { t } from '../i18n';
 
 const log = createLogger('login-screen');
 
@@ -113,11 +114,11 @@ function AccountRow({
         accessibilityLabel={
           activeCurrent
             ? currentTappable
-              ? `${account.userName}（当前账号），点按离开账号管理`
-              : `${account.userName}（当前账号）`
+              ? t('login.currentLeave', { name: account.userName })
+              : t('login.current', { name: account.userName })
             : account.loggedIn
-            ? `切换到 ${account.userName}`
-            : `重新登录 ${account.userName}`
+            ? t('login.switchTo', { name: account.userName })
+            : t('login.relogin', { name: account.userName })
         }
         accessibilityState={{ disabled: inactive }}
         testID={`account-row-${account.accountKey}`}
@@ -138,16 +139,16 @@ function AccountRow({
               {account.userName}
             </Text>
             {account.isCurrent ? (
-              <Text style={styles.badgeCurrent}>当前</Text>
+              <Text style={styles.badgeCurrent}>{t('login.currentBadge')}</Text>
             ) : null}
             {!account.loggedIn ? (
-              <Text style={styles.badgeSignedOut}>已退出</Text>
+              <Text style={styles.badgeSignedOut}>{t('login.signedOut')}</Text>
             ) : health === 'expired' ? (
               <Text
                 style={styles.badgeExpired}
                 testID={`account-expired-${account.accountKey}`}
               >
-                登录已失效
+                {t('vx.loginExpired')}
               </Text>
             ) : null}
           </View>
@@ -165,13 +166,13 @@ function AccountRow({
 
       <HapticPressable
         accessibilityRole="button"
-        accessibilityLabel={`移除 ${account.userName}`}
+        accessibilityLabel={t('login.remove', { name: account.userName })}
         testID={`account-remove-${account.accountKey}`}
         onPress={onRemove}
         hitSlop={8}
         style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
       >
-        <Text style={styles.removeText}>删除</Text>
+        <Text style={styles.removeText}>{t('common.delete')}</Text>
       </HapticPressable>
     </View>
   );
@@ -215,7 +216,7 @@ export function LoginScreen({
 
   const refreshAccounts = useCallback(async () => {
     const list = await service.listAccounts().catch(error => {
-      log.warn('读取账号列表失败', describeError(error));
+      log.warn('read accounts failed', describeError(error));
       return [] as AccountSummary[];
     });
     if (!mounted.current) return;
@@ -282,7 +283,7 @@ export function LoginScreen({
    */
   useEffect(() => {
     const subscription = AppState.addEventListener('change', next => {
-      log.info('AppState 变化', { next });
+      log.info('AppState changed', { next });
       if (next === 'active') {
         setPhase(prev => (prev === 'opening_browser' ? 'exchanging' : prev));
       }
@@ -300,10 +301,10 @@ export function LoginScreen({
     async (override?: string) => {
       const target = normalizeServerInput(override ?? serverUrl);
       if (!target) {
-        setMessage('服务地址不合法，请检查后重试');
+        setMessage(t('login.invalidServer'));
         return;
       }
-      log.info('点击登录', { serverUrl: target });
+      log.info('tap login', { serverUrl: target });
       setMessage('');
       /*
         编排交给 beginServerLogin（与欢迎页共用一份）：
@@ -331,7 +332,7 @@ export function LoginScreen({
   const pick = useCallback(
     async (account: AccountSummary) => {
       if (account.isCurrent && account.loggedIn) return;
-      log.info('选择已有账号', {
+      log.info('choose existing account', {
         accountKey: account.accountKey,
         loggedIn: account.loggedIn,
       });
@@ -343,7 +344,7 @@ export function LoginScreen({
           const session = await service.switchTo(account.accountKey);
           if (!mounted.current) return;
           if (!session) {
-            setMessage('该账号的登录已失效，请重新登录');
+            setMessage(t('login.sessionExpired'));
             setServerUrl(account.serverUrl);
             setDraft(account.serverUrl);
             return;
@@ -375,16 +376,16 @@ export function LoginScreen({
           .removeAccount(account.accountKey)
           .then(refreshAccounts)
           .catch(error => {
-            log.warn('移除账号失败', describeError(error));
-            setMessage('移除失败，请重试');
+            log.warn('remove account failed', describeError(error));
+            setMessage(t('login.removeFailed'));
           });
       };
       Alert.alert(
-        '移除账号',
-        `将从本机移除「${account.userName}」的登录凭据。你在该账号下的数据不会被删除。`,
+        t('login.removeTitle'),
+        t('login.removeConfirm', { name: account.userName }),
         [
-          { text: '取消', style: 'cancel' },
-          { text: '移除', style: 'destructive', onPress: doRemove },
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('login.removeAction'), style: 'destructive', onPress: doRemove },
         ],
       );
     },
@@ -444,7 +445,7 @@ export function LoginScreen({
     (address: string) => {
       const normalized = normalizeServerInput(address);
       if (!normalized) {
-        setMessage('服务地址不合法，请检查后重试');
+        setMessage(t('login.invalidServer'));
         return;
       }
       setMessage('');
@@ -477,10 +478,10 @@ export function LoginScreen({
   const header = (
     <View style={styles.header}>
       <View style={styles.headingRow}>
-        <Text style={styles.title}>选择账号</Text>
+        <Text style={styles.title}>{t('login.chooseAccount')}</Text>
       </View>
       <Text style={styles.lede}>
-        同一台手机可以登录多台服务器，任务会跟着所选账号走。
+        {t('vx.multiServerHint')}
       </Text>
     </View>
   );
@@ -490,7 +491,9 @@ export function LoginScreen({
     return (
       <SettingsScope style={styles.screen}>
         <View style={styles.loading}>
-          <ActivityIndicator accessibilityLabel="正在读取账号" />
+          <ActivityIndicator
+            accessibilityLabel={t('login.readingAccounts')}
+          />
         </View>
       </SettingsScope>
     );
@@ -544,7 +547,7 @@ export function LoginScreen({
                       {group.label}
                     </Text>
                     <Text style={styles.groupCount}>
-                      {group.accounts.length} 个账号
+                      {t('vx.accountCount', { count: group.accounts.length })}
                     </Text>
                   </View>
 

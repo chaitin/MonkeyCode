@@ -8,6 +8,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import type { Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { SessionStatus, SessionSummary } from '../types';
+import { t } from '../i18n';
 export { relativeTime };
 
 /**
@@ -22,12 +23,18 @@ export { relativeTime };
  * 把 idle 读成「空闲」会和 created 撞成同一行文案，原型里「已完成」
  * 才是用户对「没在跑的老任务」的实际理解。
  */
-export const STATUS_TEXT: Record<SessionStatus, string> = {
-  created: '空闲',
-  running: '运行中',
-  idle: '已完成',
-  interrupted: '已中断',
-  error: '出错',
+/**
+ * 会话状态文案。
+ *
+ * 必须是取值函数：写成常量会在模块加载时就把文案定下来，之后切语言不会跟着变。
+ * 桌面端验过同一个坑：状态行一直显示启动时的语言。
+ */
+export const STATUS_TEXT: Record<SessionStatus, () => string> = {
+  created: () => t('comp.idle'),
+  running: () => t('comp.running'),
+  idle: () => t('comp.completed'),
+  interrupted: () => t('comp.interrupted'),
+  error: () => t('comp.sessionError'),
 };
 
 /** 行元信息的三段内容；缺哪段由调用方决定是否渲染分隔点。 */
@@ -57,7 +64,7 @@ export function sessionMetaParts(
   return {
     project: name || null,
     time: relativeTime(session.updatedAt, now),
-    status: STATUS_TEXT[session.status],
+    status: STATUS_TEXT[session.status](),
   };
 }
 
@@ -84,7 +91,7 @@ export function sessionSubtitle(session: SessionSummary, now?: number): string {
 
 /** 标题为空时用占位，避免出现一行空白。 */
 export function sessionTitle(session: SessionSummary): string {
-  return session.title?.trim() || '未命名会话';
+  return session.title?.trim() || t('comp.untitledSession');
 }
 
 /** 状态方块的配色与图标。 */
@@ -205,7 +212,12 @@ export function SessionRow({
           : undefined
       }
       accessibilityLabel={
-        selecting ? `${label}，${selected ? '已选中' : '未选中'}` : label
+        selecting
+          ? t('c7.selectedState', {
+              label,
+              state: selected ? t('c7.selected') : t('c7.unselected'),
+            })
+          : label
       }
       onPress={onPress}
       onLongPress={onLongPress}

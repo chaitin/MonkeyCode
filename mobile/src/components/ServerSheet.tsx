@@ -12,6 +12,7 @@ import {
 import { useStyles } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { SheetContent } from './SheetContent';
+import { t } from '../i18n';
 
 export function ServerSheet({
   serverUrl,
@@ -35,14 +36,14 @@ export function ServerSheet({
   return (
     <SettingsScope style={[styles.scope, boundedHost && styles.boundedScope]}>
       <SheetContent
-        title="添加服务器"
-        description="登录后可以在这台服务器上的电脑之间切换任务。"
+        title={t('c2.addServer')}
+        description="{t('c2.addServerHint')}"
         testID="add-server-sheet"
         closeTestID="add-server-close"
         onClose={onClose}
       >
         <View style={styles.form}>
-          <SettingsField label="服务器地址">
+          <SettingsField label={t('c2.serverAddress')}>
             <SettingsInput
               testID="login-server-input"
               value={draft}
@@ -60,7 +61,7 @@ export function ServerSheet({
             disabled={!normalized}
             onPress={submit}
           >
-            <SettingsButton.Label>继续登录</SettingsButton.Label>
+            <SettingsButton.Label>{t('c2.continueLogin')}</SettingsButton.Label>
           </SettingsButton>
         </View>
       </SheetContent>

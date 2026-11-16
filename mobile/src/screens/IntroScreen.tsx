@@ -25,6 +25,7 @@ import type { AuthSession } from '../types';
 import { Icon, type IconName } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 const log = createLogger('intro');
 
@@ -57,20 +58,20 @@ const FEATURES: Feature[] = [
   {
     key: 'confirm',
     icon: 'check',
-    title: '危险操作，先问你一句',
-    body: '改文件、跑命令之前都会弹出来确认，授权范围你说了算。',
+    title: t('intro.confirmDanger'),
+    body: t('intro.confirmDangerHint'),
   },
   {
     key: 'remote',
     icon: 'server',
-    title: '任务跑在电脑，手机只管看',
-    body: '手机连上团队的工作机，长任务在桌面继续跑，进度随时看。',
+    title: t('intro.tasksOnDesktop'),
+    body: t('intro.tasksOnDesktopHint'),
   },
   {
     key: 'multi',
     icon: 'list',
-    title: '一台手机，多个服务器',
-    body: '团队机器和公司中继都能登录，随时切换，任务跟着账号走。',
+    title: t('intro.multiServer'),
+    body: t('intro.multiServerHint'),
   },
 ];
 
@@ -179,7 +180,7 @@ export function IntroScreen({
         {/* 品牌区：字标是这一屏的第一个视觉锚点 */}
         <View style={styles.brand}>
           <Text style={styles.wordmark}>MonkeyAI</Text>
-          <Text style={styles.subtitle}>企业级 AI 办公工作台</Text>
+          <Text style={styles.subtitle}>{t('intro.tagline')}</Text>
         </View>
 
         {/* 三张卖点卡：图标 + 标题 + 一句说明 */}
@@ -226,11 +227,11 @@ export function IntroScreen({
           {phase === 'probing' ? (
             <View style={styles.progress}>
               <ResourceLoading small />
-              <Text style={styles.hint}>正在确认服务器…</Text>
+              <Text style={styles.hint}>{t('intro.checkingServer')}</Text>
             </View>
           ) : null}
           <Text style={styles.hint}>
-            在电脑端打开手机登录二维码，扫描后确认配对。
+            {t('vx.qrScanHint')}
           </Text>
           <ScanLoginButton
             testID="intro-scan-login"

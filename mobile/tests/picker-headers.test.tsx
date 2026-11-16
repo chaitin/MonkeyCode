@@ -8,6 +8,14 @@ import {
 } from '../src/components/HeaderBackdrop';
 import { makeTheme } from '../src/ui/theme';
 import { ProjectScreen } from '../src/screens/ProjectScreen';
+import { installLocales } from '../src/i18n/locales';
+import { setLocale } from '../src/i18n';
+
+// 文案来自 i18n；这组断言写的是简中原文。
+// 必须在这里同步执行：describe.each 的参数在收集阶段就已求值，
+// 放进 beforeAll 会晚一步，拿到的还是键名。
+installLocales();
+setLocale('zh-CN');
 import { DirectoryScreen } from '../src/screens/DirectoryScreen';
 
 jest.mock(
@@ -19,16 +27,21 @@ jest.mock('../src/store/devices', () => ({
 }));
 
 it.each([
-  [ProjectScreen, '选择项目', 'project-back'],
-  [DirectoryScreen, '选择工作目录', 'directory-back'],
+  [ProjectScreen, '选择项目', 'project-back', { title: '选择项目' }],
+  [DirectoryScreen, '选择工作目录', 'directory-back', { title: '选择工作目录' }],
 ] as const)(
   '%s 标题常驻返回键右侧，第二行保留主机状态',
-  async (Screen, title, backTestID) => {
+  async (Screen, title, backTestID, props) => {
     const onBack = jest.fn();
     let tree!: Renderer.ReactTestRenderer;
     await act(async () => {
       tree = Renderer.create(
-        <Screen machineId="" onBack={onBack} onPick={jest.fn()} />,
+        <Screen
+          machineId=""
+          onBack={onBack}
+          onPick={jest.fn()}
+          {...props}
+        />,
       );
     });
     expect(tree.root.findAllByType(ScreenTitle)).toHaveLength(0);

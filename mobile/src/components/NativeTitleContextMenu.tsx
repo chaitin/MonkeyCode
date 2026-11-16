@@ -26,6 +26,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { DrawerPanBoundary } from './ConversationDrawer';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 type Action = 'copy' | 'rename';
 type ActionEvent = { action: Action; menuKey: string };
@@ -68,11 +69,11 @@ export function NativeTitleContextMenu({
 
   const accessibility = {
     accessibilityRole: 'button' as const,
-    accessibilityLabel: `对话标题，${title}`,
-    accessibilityHint: '长按可复制或修改标题',
+    accessibilityLabel: t('c7.titleA11y', { title }),
+    accessibilityHint: t('c2.longPressHint'),
     accessibilityActions: [
-      { name: 'copy', label: '复制标题' },
-      { name: 'rename', label: '修改标题' },
+      { name: 'copy', label: t('c2.copyTitle') },
+      { name: 'rename', label: t('c2.editTitle') },
     ],
     onAccessibilityAction: (
       event: NativeSyntheticEvent<{ actionName: string }>,
@@ -131,7 +132,7 @@ export function NativeTitleContextMenu({
             <View style={styles.root}>
               <HapticPressable
                 testID="chat-title-toolbar-backdrop"
-                accessibilityLabel="关闭标题菜单"
+                accessibilityLabel={t('vx.closeTitleMenu')}
                 onPress={() => setToolbar(false)}
                 style={styles.backdrop}
               />
@@ -151,27 +152,27 @@ export function NativeTitleContextMenu({
                 <HapticPressable
                   testID="chat-title-toolbar-copy"
                   accessibilityRole="button"
-                  accessibilityLabel="复制标题"
+                  accessibilityLabel={t('c3.copyTitle')}
                   onPress={() => choose('copy')}
                   style={({ pressed }) => [
                     styles.action,
                     pressed && styles.actionPressed,
                   ]}
                 >
-                  <Text style={styles.actionText}>复制</Text>
+                  <Text style={styles.actionText}>{t('c3.copy')}</Text>
                 </HapticPressable>
                 <View style={styles.divider} />
                 <HapticPressable
                   testID="chat-title-toolbar-rename"
                   accessibilityRole="button"
-                  accessibilityLabel="修改标题"
+                  accessibilityLabel={t('c3.editTitle')}
                   onPress={() => choose('rename')}
                   style={({ pressed }) => [
                     styles.action,
                     pressed && styles.actionPressed,
                   ]}
                 >
-                  <Text style={styles.actionText}>修改标题</Text>
+                  <Text style={styles.actionText}>{t('c3.editTitle')}</Text>
                 </HapticPressable>
               </View>
             </View>

@@ -11,6 +11,7 @@
 import type { Project, ProjectDirectory } from '../api/projects';
 import { normalizePath } from '../api/projects';
 import type { SessionSummary } from '../types';
+import { t } from '../i18n';
 
 /** 项目关联的全部目录路径（已去重、去尾斜杠）。 */
 export function projectDirectories(project: Project): string[] {
@@ -109,7 +110,10 @@ export function projectDirectoryLabel(project: Project): string {
   const directories = project.directories;
   if (directories.length === 0) return '';
   if (directories.length === 1) return directories[0].path;
-  return `${directories.length} 个目录 · ${directories[0].path}`;
+  return t('c7.dirCount', {
+    count: directories.length,
+    path: directories[0].path,
+  });
 }
 
 /** 项目下仍可用的默认工作目录：首个未缺失的目录，全部缺失时回落到首目录。 */
@@ -126,5 +130,5 @@ export function projectDisplayName(project: Project): string {
   if (name) return name;
   const path = normalizePath(project.cwd);
   const tail = path.split(/[\\/]/).filter(Boolean).pop();
-  return tail || '未命名项目';
+  return tail || t('c7.untitledProject');
 }

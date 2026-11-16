@@ -22,6 +22,7 @@ import { useBottomBarInset } from '../ui/keyboard';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useMotionReduced } from '../ui/motion';
+import { t } from '../i18n';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 /**
@@ -157,7 +158,7 @@ export function NoDeviceScreen({
         >
           <HapticPressable
             accessibilityRole="button"
-            accessibilityLabel="返回账号列表"
+            accessibilityLabel={t('device.backToAccounts')}
             testID="no-device-back"
             hitSlop={6}
             onPress={onBack}
@@ -182,12 +183,10 @@ export function NoDeviceScreen({
       >
         <View style={styles.hero}>
           <Text style={styles.heroTitle}>
-            {state === 'enable' ? '开启桌面端远程访问' : '安装桌面端'}
+            {state === 'enable' ? t('device.enableRemote') : t('device.installDesktop')}
           </Text>
           <Text style={styles.heroText}>
-            {state === 'enable'
-              ? '已经检测到你的电脑，只差最后一步：在电脑端允许这台手机远程访问。'
-              : 'MonkeyAI 的手机 APP 通过远程连接到桌面端执行任务，请先在你的电脑上安装 MonkeyAI 并开启远程访问。'}
+            {state === 'enable' ? t('device.onlyLastStep') : t('device.intro')}
           </Text>
         </View>
 
@@ -198,14 +197,14 @@ export function NoDeviceScreen({
             done={state === 'enable'}
             title={
               <Text style={styles.stepTitle}>
-                到{' '}
+                {t('uiX.stepTo')}{' '}
                 <Text style={styles.monoStrong}>
                   {GUIDE_URL.replace('https://', '')}
                 </Text>{' '}
-                下载并安装桌面端
+                {t('vx.downloadDesktop')}
               </Text>
             }
-            description="支持 Windows 10+、macOS 13+、主流 Linux 版本"
+            description={t('device.requirements')}
             first
           />
 
@@ -213,13 +212,14 @@ export function NoDeviceScreen({
             number="02"
             testID="no-device-step-02"
             done={state === 'enable'}
-            title={<Text style={styles.stepTitle}>登录相同帐号</Text>}
+            title={<Text style={styles.stepTitle}>{t('device.sameAccount')}</Text>}
             description={
               // 没有服务器地址时这句没有信息量，整句省略
               serverUrl ? (
                 <>
-                  在电脑端输入当前服务器地址{' '}
-                  <Text style={styles.mono}>{serverUrl}</Text> 并登录相同帐号
+                  {t('device.serverPrefix')}{' '}
+                  <Text style={styles.mono}>{serverUrl}</Text>{' '}
+                  {t('device.serverSuffix')}
                 </>
               ) : null
             }
@@ -228,8 +228,10 @@ export function NoDeviceScreen({
           <Step
             number="03"
             testID="no-device-step-03"
-            title={<Text style={styles.stepTitle}>开启电脑端远程访问</Text>}
-            description="在电脑端「设置 · 设备」页面勾选「允许其他设备远程访问」"
+            title={
+              <Text style={styles.stepTitle}>{t('device.enableDesktopRemote')}</Text>
+            }
+            description={t('device.stepEnableHint')}
           />
         </View>
 
@@ -237,17 +239,21 @@ export function NoDeviceScreen({
           style={styles.statusBar}
           testID="no-device-status"
           accessibilityLiveRegion="polite"
-          accessibilityLabel={`正在等待设备上线，已发现 ${deviceCount} 台设备`}
+          accessibilityLabel={t('device.waitingWithCount', {
+            count: deviceCount,
+          })}
         >
           <Animated.View style={[styles.pulseDot, { opacity: pulseOpacity }]} />
           <Text style={styles.statusText}>
             {deviceCount > 0 ? (
               <>
-                还没有可远程访问的设备 · 已发现{' '}
-                <Text style={styles.statusCount}>{deviceCount}</Text> 台
+                {t('device.noneReachable')}
+                <Text style={styles.statusCount}>
+                  {t('device.units', { count: deviceCount })}
+                </Text>
               </>
             ) : (
-              '正在等待设备上线'
+              t('device.waiting')
             )}
           </Text>
         </View>
@@ -269,9 +275,7 @@ export function NoDeviceScreen({
           { paddingBottom: theme.space.gap + 6 + barInset },
         ]}
       >
-        <Text style={styles.footerHint}>
-          安装完成后会自动检测，无需手动刷新
-        </Text>
+        <Text style={styles.footerHint}>{t('device.autoDetect')}</Text>
       </View>
     </View>
   );

@@ -8,6 +8,7 @@
 
 import { startOfLocalDay } from './time';
 import type { SessionSummary } from '../types';
+import { t } from '../i18n';
 
 /* ---------------- 按时间分组（当前实现） ---------------- */
 
@@ -22,8 +23,12 @@ export type SessionDayKind =
 
 export interface SessionDayGroup {
   kind: SessionDayKind;
-  /** 分组名：今天 / 昨天 / 本周 / 上周 / 这个月 / 很久以前 */
-  title: string;
+  /**
+   * 分组名：今天 / 昨天 / 本周 / 上周 / 这个月 / 很久以前。
+   *
+   * 取值函数而非字符串：分组结果常被 useMemo 缓存，写死字符串会让标题停在缓存那一刻的语言。
+   */
+  title: () => string;
   /** 右侧计数，例如「4 个任务」 */
   caption: string;
   /**
@@ -36,14 +41,14 @@ export interface SessionDayGroup {
   sessions: SessionSummary[];
 }
 
-/** 分组标题；页面与测试共用同一份常量。 */
-export const DAY_GROUP_TITLE: Record<SessionDayKind, string> = {
-  today: '今天',
-  yesterday: '昨天',
-  week: '本周',
-  lastWeek: '上周',
-  month: '这个月',
-  earlier: '很久以前',
+/** 分组标题。用取值函数而不是常量：常量会在模块加载时定下文案，切语言不跟着变。 */
+export const DAY_GROUP_TITLE: Record<SessionDayKind, () => string> = {
+  today: () => t('groups.today'),
+  yesterday: () => t('groups.yesterday'),
+  week: () => t('groups.week'),
+  lastWeek: () => t('groups.lastWeek'),
+  month: () => t('groups.month'),
+  earlier: () => t('groups.earlier'),
 };
 
 const DAY_ORDER: readonly SessionDayKind[] = [
@@ -203,9 +208,9 @@ export function groupSessionsByDay(
     return [
       {
         kind,
-        title: DAY_GROUP_TITLE[kind],
+        title: () => DAY_GROUP_TITLE[kind](),
         // 「+ 箭头」由页面画；这里只给文字，避免把布局塞进纯函数
-        caption: `${items.length} 个任务`,
+        caption: t('groups.taskCount', { count: items.length }),
         defaultCollapsed: kind === 'earlier',
         sessions: items,
       },
@@ -247,8 +252,8 @@ export const RECENT_LIMIT = 3;
  * @deprecated 页面已改用 DAY_GROUP_TITLE。
  */
 export const GROUP_TITLE = {
-  recent: '最近任务',
-  loose: '不在项目里的任务',
+  recent: 'recent',
+  loose: 'loose',
 } as const;
 
 /**
@@ -341,7 +346,7 @@ export function groupSessions(
     groups.push({
       kind: 'project',
       title: name,
-      caption: `${items.length} 个会话`,
+      caption: t('groups.sessionCount', { count: items.length }),
       cwd,
       sessions: items,
     });

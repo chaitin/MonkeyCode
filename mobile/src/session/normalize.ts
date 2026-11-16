@@ -7,6 +7,7 @@
 
 import { messageTime } from '../lib/contract';
 import type { SessionTask } from '@monkeyai/protocol';
+import { t } from '../i18n';
 import type {
   ChatMessage,
   DeviceFileRef,
@@ -262,7 +263,7 @@ export function normalizePart(raw: unknown): MessagePart | null {
     }
     case 'file': {
       const uri = asString(record.uri) ?? '';
-      const name = asString(record.name) ?? (uri || '文件');
+      const name = asString(record.name) ?? (uri || t('c7.file'));
       /*
         远端消息的附件没有本地 uri，带的是 fileRef（设备上的路径引用）。
         只读 uri 的话这部分会得到空串，界面就「附件发出来了但看不到」——
@@ -295,7 +296,7 @@ export function normalizePart(raw: unknown): MessagePart | null {
     }
     case 'canvas_node': {
       // 没有专用类型：降级成一行文件占位，M6 再设计画布卡片
-      const name = asString(record.title) ?? '画布内容';
+      const name = asString(record.title) ?? t('c7.canvasContent');
       const uri = asString(record.canvasNodeId) ?? '';
       return { type: 'file', name, uri };
     }

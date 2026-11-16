@@ -8,6 +8,7 @@ import {
   type SettingsResource,
 } from '../api/settings';
 import { ResourceCache, type RefreshMode } from './resource-cache';
+import { t } from '../i18n';
 
 const object = (value: unknown): value is Record<string, unknown> =>
   Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -156,7 +157,7 @@ export function useSettingsCatalog(machine: string | null, account: string) {
     loading: state
       ? !state.hydrated || (state.loading && !state.silent)
       : false,
-    error: !machine ? '请先选择执行设备' : state?.error?.message ?? null,
+    error: !machine ? t('c7.chooseDeviceFirst') : state?.error?.message ?? null,
     reload,
     refresh,
   };

@@ -17,6 +17,7 @@ import { ApiError } from '../api/http';
 import { TicketManager } from '../api/tickets';
 import type { DeviceService } from '../services';
 import type { DeviceEntry } from '../types';
+import { t } from '../i18n';
 
 /** 静默刷新间隔。只在有订阅者时跑，避免后台耗电。 */
 export const DEVICE_REFRESH_INTERVAL_MS = 30_000;
@@ -279,7 +280,7 @@ export function archiveScopeFor(machineId: string): string | null {
 export const deviceService: DeviceService = {
   async list(): Promise<DeviceEntry[]> {
     const source = state.source;
-    if (!source) throw new ApiError('not_signed_in', 0, '登录态未注入');
+    if (!source) throw new ApiError('not_signed_in', 0, t('c7.notInjected'));
     const token = await source.getToken();
     const directory = await listDevices(source.serverUrl, token);
     return directory.devices;
@@ -287,7 +288,7 @@ export const deviceService: DeviceService = {
   ticket(machineId: string) {
     if (!tickets) {
       return Promise.reject(
-        new ApiError('not_signed_in', 0, '登录态未注入'),
+        new ApiError('not_signed_in', 0, t('c7.notInjected')),
       );
     }
     return tickets.ticket(machineId);

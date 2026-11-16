@@ -8,6 +8,7 @@
 
 import { OAUTH_CLIENT_ID, OAUTH_REDIRECT_URI } from '../config';
 import { ApiError, ClientError, joinUrl } from './http';
+import { t } from '../i18n';
 
 /** OAuth 端点的超时；与 Go 端 identity.go 的 httpTimeout 一致。 */
 export const OAUTH_TIMEOUT_MS = 15_000;
@@ -129,7 +130,7 @@ async function postForm(
     if (error instanceof ApiError) throw error;
     if ((error as Error)?.name === 'AbortError') {
       if (signal?.aborted) throw error;
-      throw new ApiError(ClientError.timeout, 0, 'oauth 请求超时');
+      throw new ApiError(ClientError.timeout, 0, t('oa.timeout'));
     }
     throw new ApiError(ClientError.network, 0, (error as Error)?.message);
   } finally {
@@ -146,15 +147,15 @@ async function postForm(
  */
 export function parseTokenGrant(body: unknown): TokenGrant {
   if (!isRecord(body)) {
-    throw new ApiError(ClientError.invalidResponse, 0, 'token 响应不是对象');
+    throw new ApiError(ClientError.invalidResponse, 0, t('oa.badToken'));
   }
   const accessToken = readString(body, 'access_token');
   if (!accessToken) {
-    throw new ApiError(ClientError.invalidResponse, 0, 'token 响应缺少 access_token');
+    throw new ApiError(ClientError.invalidResponse, 0, t('oa.missingAccess'));
   }
   const expiresIn = readSeconds(body.expires_in);
   if (expiresIn === null) {
-    throw new ApiError(ClientError.invalidResponse, 0, 'token 响应缺少合法 expires_in');
+    throw new ApiError(ClientError.invalidResponse, 0, t('oa.badExpires'));
   }
 
   const grant: TokenGrant = {
@@ -200,7 +201,7 @@ export async function exchangeCode(options: {
     throw new ApiError(
       ClientError.invalidResponse,
       0,
-      'token 响应缺少 refresh_token',
+      t('oa.missingRefresh'),
     );
   }
   return grant;

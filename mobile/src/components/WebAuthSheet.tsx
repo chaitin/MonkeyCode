@@ -29,6 +29,7 @@ import { registerSheetBackHandler } from '../store/sheets';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 /** 懒加载 WebView：鸿蒙端没有这个原生模块，静态导入会在渲染时直接抛错。 */
 type WebViewComponent = React.ComponentType<{
@@ -188,7 +189,7 @@ export function WebAuthSheet({
   );
 
   const host = hostKeyOf(serverUrl) || serverUrl;
-  const title = teamName.trim() ? `登录到 ${teamName.trim()}` : '登录服务器';
+  const title = teamName.trim() ? t('c7.loginTo', { team: teamName.trim() }) : t('c2.loginServer');
 
   return (
     <View style={styles.panel} testID="web-auth-sheet">
@@ -206,7 +207,7 @@ export function WebAuthSheet({
         <HapticPressable
           testID="web-auth-system-browser"
           accessibilityRole="button"
-          accessibilityLabel="用系统浏览器登录"
+          accessibilityLabel={t('c2.useSystemBrowser')}
           onPress={onSystemBrowser}
           style={({ pressed }) => [
             styles.systemButton,
@@ -219,12 +220,12 @@ export function WebAuthSheet({
             color={theme.color.text}
             strokeWidth={1.6}
           />
-          <Text style={styles.systemText}>系统浏览器</Text>
+          <Text style={styles.systemText}>{t('c2.systemBrowser')}</Text>
         </HapticPressable>
 
         <SheetCloseButton
           testID="web-auth-close"
-          accessibilityLabel="关闭登录"
+          accessibilityLabel={t('uiX.closeLogin')}
           onPress={onCancel}
         />
       </View>
@@ -260,29 +261,29 @@ export function WebAuthSheet({
         {loading && !failed ? (
           <View style={styles.overlay} testID="web-auth-loading">
             <ActivityIndicator color={theme.color.textMuted} />
-            <Text style={styles.overlayText}>正在加载登录页面…</Text>
+            <Text style={styles.overlayText}>{t('c2.loadingLoginPage')}</Text>
           </View>
         ) : null}
 
         {failed || !WebView ? (
           <View style={styles.overlay} testID="web-auth-failed">
             <Text style={styles.failedTitle}>
-              {WebView ? '登录页面加载失败' : '当前平台不支持内嵌登录'}
+              {WebView ? t('uiX.loginPageFailed') : t('c2.embeddedUnsupported')}
             </Text>
             <Text style={styles.overlayText}>
-              可以改用系统浏览器继续这次登录，凭据一样会回到 App。
+              {t('vx.webFallback')}
             </Text>
             <HapticPressable
               testID="web-auth-retry"
               accessibilityRole="button"
-              accessibilityLabel="用系统浏览器登录"
+              accessibilityLabel={t('c2.useSystemBrowser')}
               onPress={onSystemBrowser}
               style={({ pressed }) => [
                 styles.primary,
                 pressed && styles.pressed,
               ]}
             >
-              <Text style={styles.primaryText}>用系统浏览器登录</Text>
+              <Text style={styles.primaryText}>{t('c2.useSystemBrowser')}</Text>
             </HapticPressable>
           </View>
         ) : null}

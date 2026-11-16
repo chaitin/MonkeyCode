@@ -32,6 +32,7 @@ import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
 import { createLogger, describeError } from '../lib/log';
+import { t } from '../i18n';
 
 const log = createLogger('role-config');
 
@@ -81,7 +82,7 @@ function RoleAvatar({
   }
   return (
     <View style={[styles.avatar, box]}>
-      <Text style={styles.avatarInitial}>{initial || '我'}</Text>
+      <Text style={styles.avatarInitial}>{initial || t('role.me')}</Text>
     </View>
   );
 }
@@ -142,7 +143,9 @@ function RoleEditor({
               <SettingsPressable
                 testID={`${prefix}-pick`}
                 accessibilityRole="button"
-                accessibilityLabel={role.avatarUri ? '更换头像' : '上传头像'}
+                accessibilityLabel={
+                  role.avatarUri ? t('role.changeAvatar') : t('role.uploadAvatar')
+                }
                 disabled={picking}
                 onPress={() => {
                   pickAvatar().catch(() => undefined);
@@ -154,37 +157,39 @@ function RoleEditor({
               >
                 <Icon name="plus" size={13} color={theme.color.text} />
                 <Text style={styles.secondaryText}>
-                  {picking ? '选择中…' : role.avatarUri ? '更换' : '上传图片'}
+                  {picking
+                    ? t('role.picking')
+                    : role.avatarUri
+                    ? t('role.change')
+                    : t('role.uploadImage')}
                 </Text>
               </SettingsPressable>
               {role.avatarUri ? (
                 <SettingsPressable
                   testID={`${prefix}-clear`}
                   accessibilityRole="button"
-                  accessibilityLabel="移除头像"
+                  accessibilityLabel={t('role.removeAvatar')}
                   onPress={() => onChange({ ...role, avatarUri: undefined })}
                   style={({ pressed }) => [
                     styles.secondary,
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={styles.secondaryText}>移除</Text>
+                  <Text style={styles.secondaryText}>{t('role.remove')}</Text>
                 </SettingsPressable>
               ) : null}
             </>
           ) : (
             <Text style={styles.hint}>
-              当前平台暂不支持选择图片，昵称仍可以改。
+              {t('role.noImagePick')}
             </Text>
           )}
         </View>
       </View>
 
       <SettingsField
-        label="昵称"
-        description={`清空即为默认名称（${defaultName}）。当前 ${
-          (role.nickname ?? '').trim().length
-        }/${NICKNAME_MAX}`}
+        label={t('role.nickname')}
+        description={t('role.nicknameHint', { name: defaultName, count: (role.nickname ?? '').trim().length, max: NICKNAME_MAX })}
       >
         <SettingsInput
           testID={`${prefix}-nickname`}
@@ -247,7 +252,7 @@ export function RoleConfigScreen({
     setSaving(true);
     try {
       await saveRoleConfig({ user, assistant });
-      showToast('对话形象已保存');
+      showToast(t('role.saved'));
       onDone();
     } finally {
       setSaving(false);
@@ -259,7 +264,7 @@ export function RoleConfigScreen({
     setUser({});
     setAssistant({});
     await saveRoleConfig(null);
-    showToast('已恢复默认');
+    showToast(t('role.restored'));
   }, [saving]);
 
   const userPreviewName = user.nickname?.trim() || DEFAULT_USER_ROLE_NAME;
@@ -269,16 +274,16 @@ export function RoleConfigScreen({
 
   return (
     <SettingsPage
-      title="对话形象"
+      title={t('role.title')}
       onBack={onBack}
       backTestID="role-config-back"
-      description="设置你和助手的头像与昵称，仅在这台手机上使用。"
+      description={t('role.hint')}
       footer={
         <View style={styles.footerActions}>
           <SettingsButton
             variant="secondary"
             testID="role-config-reset"
-            accessibilityLabel="恢复默认形象"
+            accessibilityLabel={t('vx.restoreDefault')}
             disabled={saving}
             onPress={() => {
               reset().catch(() => undefined);
@@ -286,12 +291,12 @@ export function RoleConfigScreen({
             style={styles.reset}
           >
             <SettingsButton.Label style={styles.resetText}>
-              恢复默认
+              {t('vx.restoreDefault')}
             </SettingsButton.Label>
           </SettingsButton>
           <SettingsButton
             testID="role-config-save"
-            accessibilityLabel="保存对话形象"
+            accessibilityLabel={t('role.save')}
             disabled={saving}
             onPress={() => {
               save().catch(() => undefined);
@@ -299,13 +304,17 @@ export function RoleConfigScreen({
             style={styles.save}
           >
             <SettingsButton.Label style={styles.saveText}>
-              {saving ? '保存中…' : '保存'}
+              {saving ? t('role.saving') : t('role.save')}
             </SettingsButton.Label>
           </SettingsButton>
         </View>
       }
     >
-      <SettingsSection label="你的形象" padded testID="role-user-form">
+      <SettingsSection
+        label={t('role.yourLook')}
+        padded
+        testID="role-user-form"
+      >
         <RoleEditor
           prefix="role-user"
           role={user}
@@ -327,12 +336,16 @@ export function RoleConfigScreen({
               </View>
             ) : null}
             <View style={styles.userBubble}>
-              <Text style={styles.userBubbleText}>这是你发出的消息</Text>
+              <Text style={styles.userBubbleText}>{t('role.yourMessage')}</Text>
             </View>
           </View>
         </PreviewFrame>
       </SettingsSection>
-      <SettingsSection label="助手形象" padded testID="role-assistant-form">
+      <SettingsSection
+        label={t('role.assistantLook')}
+        padded
+        testID="role-assistant-form"
+      >
         <RoleEditor
           prefix="role-assistant"
           role={assistant}
@@ -346,7 +359,7 @@ export function RoleConfigScreen({
               {assistantPreviewName}
             </Text>
           </View>
-          <Text style={styles.assistantMessage}>有什么可以帮你？</Text>
+          <Text style={styles.assistantMessage}>{t('role.greeting')}</Text>
         </PreviewFrame>
       </SettingsSection>
     </SettingsPage>

@@ -49,6 +49,7 @@ import { Icon } from '../ui/Icon';
 import { useMotionReduced } from '../ui/motion';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 /** 每条通知独立停留六秒；手动拖动期间暂停计时。 */
 export const REPLY_BANNER_MS = 6_000;
@@ -63,7 +64,7 @@ export interface ReplyBannerProps {
 
 function titleOf(session: SessionSummary): string {
   const title = session.title?.trim();
-  return title || '未命名任务';
+  return title || t('c6.untitledTask');
 }
 
 /**
@@ -366,8 +367,8 @@ function CompletionCard({
         <HapticPressable
           testID="reply-banner-open"
           accessibilityRole="button"
-          accessibilityLabel={`已完成 · ${title}`}
-          accessibilityHint="打开任务；向上、向左或向右滑动可忽略提示"
+          accessibilityLabel={t('c6.completedWithTitle', { title })}
+          accessibilityHint={t('c7.bannerHint')}
           onPress={() => {
             if (exiting.current) return;
             clearTimer();
@@ -377,13 +378,13 @@ function CompletionCard({
           style={styles.copy}
         >
           <Text numberOfLines={1} style={styles.title}>
-            {`已完成 · ${title}`}
+            {t('c6.completedWithTitle', { title })}
           </Text>
         </HapticPressable>
         <HapticPressable
           testID="reply-banner-close"
           accessibilityRole="button"
-          accessibilityLabel={`忽略提示：${title}`}
+          accessibilityLabel={t('vx.dismissHint', { title })}
           onPress={() => dismiss()}
           hitSlop={6}
           style={styles.close}

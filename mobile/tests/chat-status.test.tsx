@@ -11,6 +11,12 @@ import {
   showWorkspaceRow,
   compactTaskStatus,
 } from '../src/lib/chat-status';
+import { installLocales } from '../src/i18n/locales';
+import { setLocale } from '../src/i18n';
+
+// 顶部两条测试直接调纯函数，需要在模块求值时就装好字典。
+installLocales();
+setLocale('zh-CN');
 import {
   normalizeHistory,
   normalizeSessionDetails,
@@ -23,10 +29,19 @@ import { SheetHeightContext } from '../src/ui/sheet-height';
 import { SheetPanel } from '../src/ui/NativePage';
 import { ScrollView } from 'react-native';
 
-it('进行中耗时仅压缩单位，分隔点两侧保留空格', () => {
-  expect(compactTaskStatus('进行中，本轮已耗时 4 分钟')).toBe('进行中 · 4分');
-  expect(compactTaskStatus('进行中，本轮已耗时 1 小时 5 分钟')).toBe('进行中 · 1时5分');
-  expect(compactTaskStatus('进行中')).toBe('进行中');
+it('紧凑状态按语义分档取值，不再解析中文前缀', () => {
+  expect(compactTaskStatus('running')).toBe('进行中');
+  expect(compactTaskStatus('running', '4分')).toBe('进行中 · 4分');
+  expect(compactTaskStatus('completed')).toBe('已完成');
+  expect(compactTaskStatus('interrupted')).toBe('已中断');
+  expect(compactTaskStatus('other')).toBe('');
+});
+
+it('切换语言后紧凑状态跟着变', () => {
+  installLocales();
+  setLocale('en-US');
+  expect(compactTaskStatus('running')).toBe('Running');
+  setLocale('zh-CN');
 });
 
 it('工作位置通过不同图标区分项目与目录', () => {
@@ -61,6 +76,7 @@ let mockSnapshot: ChatStatusSnapshot;
 let tree: ReactTestRenderer.ReactTestRenderer | undefined;
 
 beforeEach(() => {
+  setLocale('zh-CN');
   resetSheetsForTests();
   mockSnapshot = {
     plan,

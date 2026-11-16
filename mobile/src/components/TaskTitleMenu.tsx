@@ -14,6 +14,7 @@ import {
 import { useStyles } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
+import { t } from '../i18n';
 
 type Edit = {
   key: number;
@@ -82,7 +83,7 @@ export function TaskTitleMenu({
       if (mounted.current)
         setEdit(current =>
           current?.key === captured.key
-            ? { ...current, saving: false, error: '保存失败，请稍后重试' }
+            ? { ...current, saving: false, error: t('comp.saveFailed') }
             : current,
         );
     } finally {
@@ -99,9 +100,9 @@ export function TaskTitleMenu({
           if (action === 'copy') {
             try {
               Clipboard.setString(title);
-              showToast('标题已复制');
+              showToast(t('comp.titleCopied'));
             } catch {
-              showToast('暂不支持一键复制');
+              showToast(t('comp.copyUnsupported'));
             }
           } else if (action === 'rename') {
             setEdit({
@@ -132,13 +133,13 @@ export function TaskTitleMenu({
             style={styles.dialog}
             onTouchStart={event => event.stopPropagation()}
           >
-            <Dialog.Title style={styles.title}>修改标题</Dialog.Title>
+            <Dialog.Title style={styles.title}>{t('comp.editTitle')}</Dialog.Title>
             <DrawerPanBoundary>
               <View style={styles.inputBox}>
                 <SettingsInput
                   embedded
                   style={styles.input}
-                  accessibilityLabel="对话标题"
+                  accessibilityLabel={t('c7.conversationTitle')}
                   testID="rename-title-input"
                   autoFocus
                   multiline
@@ -182,7 +183,7 @@ export function TaskTitleMenu({
                 }}
               >
                 <SettingsButton.Label style={styles.restoreText}>
-                  恢复自动标题
+                  {t('vx.restoreAutoTitle')}
                 </SettingsButton.Label>
               </SettingsButton>
             ) : null}
@@ -195,7 +196,7 @@ export function TaskTitleMenu({
                 style={styles.button}
               >
                 <SettingsButton.Label style={styles.cancelText}>
-                  取消
+                  {t('vx.cancel')}
                 </SettingsButton.Label>
               </SettingsButton>
               <SettingsButton
@@ -208,7 +209,7 @@ export function TaskTitleMenu({
                 style={styles.button}
               >
                 <SettingsButton.Label style={styles.saveText}>
-                  {edit?.saving ? '保存中…' : '保存'}
+                  {edit?.saving ? t('comp.saving') : t('comp.save')}
                 </SettingsButton.Label>
               </SettingsButton>
             </View>

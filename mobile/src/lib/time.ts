@@ -1,11 +1,15 @@
 /**
- * [INPUT]: 无外部依赖。
+ * [INPUT]: 依赖 i18n 的 time 命名空间。
  * [OUTPUT]: 把 ISO 时间戳转成「刚刚 / 5 分钟前 / 3 天前 / 2026-10-20」，
  *           以及本机时区自然日的零点（任务列表按天分组用）、
  *           消息底部「结束于 昨天 13:09」这类带日期前缀的时钟。
  * [POS]: 相对时间的唯一实现；任务列表与登录页共用，避免两处口径不一致。
  * [PROTOCOL]: 解析失败返回空串，由调用方决定是否显示占位。
+ *             相对时间与「昨天」走 i18n；绝对时间（YYYY-MM-DD）保持数字格式，
+ *             与 screens 上的口径一致，不随语言变形。
  */
+
+import { t } from '../i18n';
 
 /**
  * 相对时间：不到 1 分钟「刚刚」，之后按分/小时/天，超过 30 天给具体日期。
@@ -18,11 +22,13 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   if (Number.isNaN(at)) return '';
   const diff = Math.max(0, now - at);
   const minute = 60_000;
-  if (diff < minute) return '刚刚';
-  if (diff < 60 * minute) return `${Math.floor(diff / minute)} 分钟前`;
-  if (diff < 24 * 60 * minute) return `${Math.floor(diff / (60 * minute))} 小时前`;
+  if (diff < minute) return t('time.justNow');
+  if (diff < 60 * minute)
+    return t('time.minutesAgo', { count: Math.floor(diff / minute) });
+  if (diff < 24 * 60 * minute)
+    return t('time.hoursAgo', { count: Math.floor(diff / (60 * minute)) });
   if (diff < 30 * 24 * 60 * minute) {
-    return `${Math.floor(diff / (24 * 60 * minute))} 天前`;
+    return t('time.daysAgo', { count: Math.floor(diff / (24 * 60 * minute)) });
   }
   const date = new Date(at);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
@@ -56,12 +62,17 @@ export function messageClock(at: number, now: number = Date.now()): string {
   if (day === today) return clock;
   // 用日期差而不是 24 小时差：夏令时那天只有 23 小时，减法会算错一天
   const dayDiff = Math.round((today - day) / 86_400_000);
-  if (dayDiff === 1) return `昨天 ${clock}`;
+  if (dayDiff === 1) return t('time.yesterdayClock', { clock });
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
   const dayText = sameYear
-    ? `${date.getMonth() + 1}月${date.getDate()}日`
-    : `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
-  return `${dayText} ${clock}`;
+    ? t('time.monthDay', { month: date.getMonth() + 1, day: date.getDate() })
+    : t('time.yearMonthDay', {
+        year: date.getFullYear(),
+        month: date.getMonth() + 1,
+        day: date.getDate(),
+      });
+  // 日期与时分的连接符按语言决定：中文空格，日文同样，英法用逗号＋空格
+  return t('time.dayClock', { day: dayText, clock });
 }
 
 /**
@@ -83,8 +94,8 @@ export function finishedClock(at: number, now: number = Date.now()): string {
   );
   // 未来时刻（两端时钟偏差）按今天处理，不出现「-1 天前」
   if (dayDiff <= 0) return clock;
-  if (dayDiff === 1) return `昨天 ${clock}`;
-  return `${dayDiff} 天前 ${clock}`;
+  if (dayDiff === 1) return t('time.yesterdayClock', { clock });
+  return t('time.daysAgoClock', { count: dayDiff, clock });
 }
 
 export function startOfLocalDay(at: number): number {

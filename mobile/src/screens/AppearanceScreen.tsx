@@ -16,17 +16,20 @@ import {
 import { fileTransferSupported, pickImage } from '../native/file-transfer';
 import {
   ACCENTS,
+  accentName,
   darkPalette,
   lightPalette,
   type AccentName,
 } from '../ui/palettes';
 import { DISPLAY_SCALES, displayScaleLabel } from '../ui/scale';
 import type { Theme } from '../ui/theme';
+import { t } from '../i18n';
 import { useStyles, useTheme, type ThemeMode } from '../ui/ThemeProvider';
-const MODES: { key: ThemeMode; label: string }[] = [
-  { key: 'follow', label: '跟随系统' },
-  { key: 'light', label: '浅色' },
-  { key: 'dark', label: '深色' },
+/** 模式与标题用取值函数：常量表的 label 会在模块加载时就定下来，切语言不跟着变。 */
+const MODES: { key: ThemeMode; label: () => string }[] = [
+  { key: 'follow', label: () => t('appearance.followSystem') },
+  { key: 'light', label: () => t('appearance.light') },
+  { key: 'dark', label: () => t('appearance.dark') },
 ];
 export const ACCENT_ORDER: readonly AccentName[] = [
   'ink',
@@ -39,13 +42,7 @@ export const ACCENT_ORDER: readonly AccentName[] = [
   'amber',
 ];
 export function themeModeLabel(mode: ThemeMode): string {
-  return MODES.find(x => x.key === mode)?.label || '跟随系统';
-}
-export function accentLabel(accent: AccentName): string {
-  return ACCENTS[accent].name;
-}
-export function appearanceSummary(mode: ThemeMode, accent: AccentName): string {
-  return `${themeModeLabel(mode)} · ${accentLabel(accent)}`;
+  return MODES.find(x => x.key === mode)?.label() ?? t('appearance.followSystem');
 }
 export interface AppearanceScreenProps {
   onBack(): void;
@@ -91,25 +88,31 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
       const image = await pickImage();
       if (image) setChatBackground(image.uri);
     } catch (e) {
-      setError(e instanceof Error ? e.message : '无法读取图片');
+      setError(
+        e instanceof Error ? e.message : t('appearance.imageUnreadable'),
+      );
     } finally {
       setPicking(false);
     }
   };
   return (
     <SettingsPage
-      title="外观与显示"
+      title={t('appearance.title')}
       onBack={onBack}
       backTestID="appearance-back"
     >
-      <SettingsSection label="明暗模式" testID="appearance-section-mode" padded>
+      <SettingsSection
+        label={t('appearance.mode')}
+        testID="appearance-section-mode"
+        padded
+      >
         <View style={styles.choices}>
           {MODES.map(x => (
             <SettingsButton
               key={x.key}
               variant="ghost"
               testID={`appearance-mode-${x.key}`}
-              accessibilityLabel={x.label}
+              accessibilityLabel={x.label()}
               accessibilityState={{ selected: ui.themeMode === x.key }}
               onPress={() => setThemeMode(x.key)}
               style={[
@@ -129,15 +132,14 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
                   ui.themeMode === x.key && styles.modeTextActive,
                 ]}
               >
-                {x.label}
+                {x.label()}
               </SettingsButton.Label>
             </SettingsButton>
           ))}
         </View>
       </SettingsSection>
       <SettingsSection
-        label="主题色"
-        value={accentLabel(ui.accent)}
+        label={t('appearance.accent')}
         testID="appearance-section-accent"
         padded
       >
@@ -147,7 +149,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
               key={key}
               variant="ghost"
               testID={`appearance-accent-${key}`}
-              accessibilityLabel={`主题色 ${ACCENTS[key].name}`}
+              accessibilityLabel={`${t('appearance.accent')} ${accentName(key)}`}
               accessibilityState={{
                 selected: ui.accent === key,
               }}
@@ -163,12 +165,11 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
                   { backgroundColor: ACCENTS[key][theme.mode] },
                 ]}
               />
-              <SettingsButton.Label>{ACCENTS[key].name}</SettingsButton.Label>
             </SettingsButton>
           ))}
         </View>
       </SettingsSection>
-      <SettingsSection label="自定义背景" padded>
+      <SettingsSection label={t('appearance.customBackground')} padded>
         {ui.chatBackground ? (
           <View style={styles.backgroundPreview}>
             <Image
@@ -179,7 +180,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
             />
           </View>
         ) : (
-          <Text style={styles.muted}>尚未设置背景</Text>
+          <Text style={styles.muted}>{t('appearance.noBackground')}</Text>
         )}
         <View style={styles.actions}>
           <SettingsButton
@@ -188,7 +189,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
             onPress={() => choose()}
           >
             <SettingsButton.Label>
-              {picking ? '正在选择…' : '选择图片'}
+              {picking ? t('appearance.picking') : t('appearance.pickImage')}
             </SettingsButton.Label>
           </SettingsButton>
           {ui.chatBackground ? (
@@ -196,13 +197,15 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
               variant="ghost"
               onPress={() => setChatBackground(null)}
             >
-              <SettingsButton.Label>移除背景</SettingsButton.Label>
+              <SettingsButton.Label>
+                {t('appearance.removeBackground')}
+              </SettingsButton.Label>
             </SettingsButton>
           ) : null}
         </View>
         <View style={styles.backgroundControl}>
           <View style={styles.backgroundLabel}>
-            <Text style={styles.label}>背景浓度</Text>
+            <Text style={styles.label}>{t('appearance.backgroundOpacity')}</Text>
             <Text style={styles.muted}>{backgroundPercent}%</Text>
           </View>
           <Slider
@@ -223,7 +226,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
               <Slider.Thumb
                 style={styles.sliderThumb}
                 styles={{ thumbKnob: styles.sliderTrack }}
-                accessibilityLabel="背景浓度"
+                accessibilityLabel={t('appearance.backgroundOpacity')}
                 accessibilityRole="adjustable"
                 accessibilityValue={{
                   min: 10,
@@ -252,7 +255,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
           </View>
         </View>
         {!fileTransferSupported() ? (
-          <Text style={styles.muted}>当前平台暂不支持选择图片。</Text>
+          <Text style={styles.muted}>{t('appearance.noImagePick')}</Text>
         ) : null}
         {error ? (
           <Text accessibilityRole="alert" style={styles.muted}>
@@ -261,7 +264,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
         ) : null}
       </SettingsSection>
       <SettingsSection
-        label="显示比例"
+        label={t('appearance.scale')}
         value={displayScaleLabel(ui.displayScale)}
         testID="appearance-section-scale"
         padded
@@ -272,18 +275,18 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
               key={x.key}
               variant={ui.displayScale === x.key ? 'primary' : 'secondary'}
               testID={`appearance-scale-${x.key}`}
-              accessibilityLabel={`显示比例 ${x.label}`}
+              accessibilityLabel={`${t('appearance.scale')} ${x.label()}`}
               accessibilityState={{ selected: ui.displayScale === x.key }}
               onPress={() => setDisplayScale(x.key)}
               style={styles.choice}
             >
-              <SettingsButton.Label>{x.label}</SettingsButton.Label>
+              <SettingsButton.Label>{x.label()}</SettingsButton.Label>
             </SettingsButton>
           ))}
         </View>
       </SettingsSection>
       <Text style={styles.note}>
-        外观偏好仅在这台手机上使用。背景应用于对话与新对话页面。
+        {t('vx.appearanceNote')}
       </Text>
     </SettingsPage>
   );
@@ -329,17 +332,19 @@ const makeStyles = (t: Theme) =>
     colors: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      rowGap: t.space.sm,
+      rowGap: t.space.xs,
     },
     swatchButton: {
       width: '25%',
       minWidth: 0,
       paddingHorizontal: 0,
-      flexDirection: 'column',
-      gap: t.space.xs,
-      minHeight: 70,
+      // 只剩色块时居中就行，不再预留文字行的高度。
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 52,
     },
-    swatch: { width: 28, height: 28, borderRadius: 14 },
+    // 直径比之前大一点：去掉文字后色块就是唯一视觉信息，太小不好认。
+    swatch: { width: 32, height: 32, borderRadius: 16 },
     selected: { backgroundColor: t.color.selected },
     actions: { flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm },
     background: { width: '100%', height: 100, borderRadius: t.radius.md },

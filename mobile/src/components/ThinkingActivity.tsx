@@ -7,6 +7,7 @@ import {
   replyActivity,
 } from '../lib/reply-activity';
 import { ActivityText } from './ActivityText';
+import { t } from '../i18n';
 
 export interface ThinkingActivityProps {
   message?: ChatMessage;
@@ -67,20 +68,22 @@ export const ThinkingActivity = memo(function ThinkingActivityContent({
   );
   const label =
     attention === 'permission'
-      ? '等待你确认...'
+      ? t('c2.waitingConfirm')
       : attention === 'question'
-      ? '等待你回答...'
+      ? t('c2.waitingAnswer')
       : stalled
-      ? '等待模型响应...'
-      : '正在思考...';
+      ? t('c2.waitingModel')
+      : t('c2.thinking');
   return (
     <ActivityText
       text={label}
       active={!attention}
       warning={stalled}
-      elapsed={`已用 ${formatActivityDuration(elapsed)}`}
+      elapsed={t('c2.elapsed', { duration: formatActivityDuration(elapsed) })}
       detail={
-        stalled ? `已 ${formatActivityDuration(quiet)}没有新内容` : undefined
+        stalled
+          ? t('c2.quietFor', { duration: formatActivityDuration(quiet) })
+          : undefined
       }
     />
   );

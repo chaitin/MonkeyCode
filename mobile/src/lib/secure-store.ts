@@ -19,6 +19,7 @@ import { platformKeychain } from '../native/keychain';
 import type { AuthSession } from '../types';
 import { createLogger, describeError } from './log';
 import { logEvent } from '../log';
+import { t } from '../i18n';
 
 const log = createLogger('secure-store');
 
@@ -52,7 +53,7 @@ export interface PendingLoginStore {
 }
 
 export class SecureStoreUnavailableError extends Error {
-  constructor(message = '系统密钥库不可用') {
+  constructor(message = t('c7.secureStoreUnavailable')) {
     super(message);
     this.name = 'SecureStoreUnavailableError';
   }

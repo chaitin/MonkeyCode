@@ -7,6 +7,7 @@ import type {
   UserRule,
 } from '../api/settings';
 import { ResourceCache } from './resource-cache';
+import { t } from '../i18n';
 export type SettingsResourceDetail =
   | ExpertDetailsView
   | SkillContent
@@ -45,7 +46,7 @@ export function useResourceDetail(
   const [, tick] = useState(0);
   const read = useCallback(async () => {
     const value = await load();
-    if (!value) throw new Error('请先读取资源目录');
+    if (!value) throw new Error(t('vx.needCatalog'));
     return value;
   }, [load]);
   useEffect(() => {

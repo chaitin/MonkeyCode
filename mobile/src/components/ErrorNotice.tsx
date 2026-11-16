@@ -14,6 +14,7 @@ import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 export interface ErrorNoticeProps {
   /** 归一后的原因码 */
@@ -29,16 +30,18 @@ export function ErrorNotice({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [open, setOpen] = useState(false);
-  const text = describeErrorCode(reason, '这一轮出错了');
+  const fallback = t('comp.turnFailed');
+  const text = describeErrorCode(reason, fallback);
   const raw = rawError?.trim() ? rawError.trim() : undefined;
-  // 认不出的码：把码留在正文里，用户报障时能念出来
-  const known = text.message !== `这一轮出错了（${reason}）`;
+  // 认不出的码：把码留在正文里，用户报障时能念出来。
+  // 不能拿中文串反推：切成外文后对不上，永远走——直接比较取到的文案是否就是兜底句。
+  const known = text.message !== fallback;
   /*
     reason 有时本身就是一句人话：旧记录直接存了引擎原文（「连接超时」），
     或者原文没归一出码。这种直接显示，不要再套一层「出错了（…）」。
   */
   const plain = !/^[a-z0-9_.:-]+$/i.test(reason);
-  const label = plain ? reason : known ? text.message : `出错了（${reason}）`;
+  const label = plain ? reason : known ? text.message : t('c6.errorWithReason', { reason });
   const hint = plain ? undefined : text.hint;
   /*
     「怎么办」不单独占一行：一条错误在消息流里本来就短，
@@ -62,14 +65,14 @@ export function ErrorNotice({
         {expandable ? (
           <HapticPressable
             accessibilityRole="button"
-            accessibilityLabel={open ? '收起错误详情' : '查看错误详情'}
+            accessibilityLabel={open ? t('comp.collapseError') : t('comp.viewError')}
             accessibilityState={{ expanded: open }}
             testID="message-error-details-toggle"
             onPress={() => setOpen(value => !value)}
             hitSlop={6}
             style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
           >
-            <Text style={styles.toggleText}>{open ? '收起' : '详情'}</Text>
+            <Text style={styles.toggleText}>{open ? t('comp.collapse') : t('comp.details')}</Text>
             <Icon
               name={open ? 'chevron-up' : 'chevron-right'}
               size={11}
@@ -85,14 +88,14 @@ export function ErrorNotice({
           {hint ? <Text style={styles.hint}>{hint}</Text> : null}
           {raw ? (
             <>
-              <Text style={styles.detailsLabel}>引擎原文</Text>
+              <Text style={styles.detailsLabel}>{t('comp.engineRaw')}</Text>
               <Text style={styles.raw} selectable>
                 {raw}
               </Text>
             </>
           ) : null}
           {/* 已知码也给出来：报障时一句话就能定位，不用再截图正文 */}
-          <Text style={styles.code}>{`错误码：${reason}`}</Text>
+          <Text style={styles.code}>{t('c6.errorCode', { reason })}</Text>
         </View>
       ) : null}
     </View>

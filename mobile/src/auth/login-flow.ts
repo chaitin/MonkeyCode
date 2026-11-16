@@ -24,6 +24,7 @@ import { rememberTeamName } from '../store/account-groups';
 import type { AuthService } from '../services';
 import type { AuthSession } from '../types';
 import { webAuthSupported } from '../components/WebAuthSheet';
+import { t } from '../i18n';
 
 const log = createLogger('login-flow');
 
@@ -65,13 +66,13 @@ export function brandingMessage(error: unknown): string {
   const reason = error instanceof BrandingError ? error.reason : 'unreachable';
   switch (reason) {
     case 'invalid':
-      return '服务地址格式不合法，请检查后重试';
+      return t('authf.badUrl');
     case 'unreachable':
-      return '连不上这台服务器，请检查地址与网络后重试';
+      return t('authf.unreachable');
     case 'notBranded':
-      return '这个地址不是 MonkeyAI 服务器（找不到团队信息接口），请确认地址';
+      return t('authf.notMonkeyAI');
     default:
-      return '服务器响应不完整，确认地址无误，或联系管理员升级服务端';
+      return t('authf.incomplete');
   }
 }
 
@@ -96,7 +97,7 @@ export async function beginServerLogin(
 ): Promise<AuthSession | null> {
   const target = normalizeServerInput(rawUrl);
   if (!target) {
-    handlers.onError('服务地址格式不合法，请检查后重试');
+    handlers.onError(t('authf.badUrl'));
     return null;
   }
 
@@ -195,7 +196,7 @@ export async function beginServerLogin(
             handedOffToBrowser = true;
             Linking.openURL(url).catch(error => {
               log.error('打开系统浏览器失败', describeError(error));
-              handlers.onError('无法打开浏览器');
+              handlers.onError(t('authf.noBrowser'));
             });
           },
           onCancel: abandonIfPending,
@@ -224,7 +225,7 @@ export async function beginServerLogin(
         stage: authorized ? 'callback' : 'authorize',
         elapsed_ms: Date.now() - startedAt,
       });
-      handlers.onError('已取消登录，可重新发起');
+      handlers.onError(t('authf.cancelled'));
       return null;
     }
     log.error('登录失败', describeError(error));
@@ -252,27 +253,27 @@ export function loginErrorMessage(error: unknown): string {
   const code = (error as { code?: string })?.code;
   switch (code) {
     case 'authorization_denied':
-      return '授权被拒绝，或授权码已失效';
+      return t('authf.denied');
     case 'state_mismatch':
-      return '回调校验失败（state 不符），请重新登录';
+      return t('authf.stateMismatch');
     case 'browser_unavailable':
-      return '无法打开浏览器';
+      return t('authf.noBrowser');
     case 'secure_store_unavailable':
-      return '当前平台没有可用的系统密钥库，无法安全保存登录态';
+      return t('authf.noSecureStore');
     case 'login_timeout':
-      return '等待授权超时，请重试';
+      return t('authf.timeout');
     case 'login_cancelled':
-      return '本次登录已被新的请求取代';
+      return t('authf.superseded');
     /*
       网络类：授权页已经打开了，但换票那一步连不上。
       与探针的 unreachable 分开措辞——那时地址还没确认过，这时地址是对的。
     */
     case 'network_error':
-      return '网络不可用，请检查网络后重试';
+      return t('authf.network');
     case 'request_timeout':
     case 'acp_timeout':
-      return '请求超时，请重试';
+      return t('authf.requestTimeout');
     default:
-      return '登录失败，请重试';
+      return t('authf.failed');
   }
 }

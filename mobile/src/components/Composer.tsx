@@ -21,6 +21,7 @@ import { useScopedState } from '../ui/use-scoped-state';
 import { type Theme } from '../ui/theme';
 import { foregroundFor } from '../ui/palettes';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 import type { ReactNode } from 'react';
 
@@ -67,9 +68,9 @@ export function Composer({
   stopping = false,
   hidden = false,
   disabled = false,
-  disabledHint = '当前不可发送',
+  disabledHint,
   blocked = false,
-  blockedHint = '请稍候',
+  blockedHint,
   modelControl,
   modeControl,
   attachments,
@@ -100,13 +101,14 @@ export function Composer({
     !disabled && !blocked && !stopping && !sending && trimmed.length > 0;
   const canQueue =
     !disabled && !blocked && !stopping && sending && trimmed.length > 0;
+  // 调用方没给就用当前语言的默认值：默认值写在 props 里会在语言切换后停在旧语言
   const placeholder = disabled
-    ? disabledHint
+    ? disabledHint ?? t('chat.cannotSend')
     : blocked
-    ? blockedHint
+    ? blockedHint ?? t('chat.pleaseWait')
     : sending
-    ? '本轮进行中，输入的内容会排队发送'
-    : '继续追问，或让 Agent 接着做…';
+    ? t('chat.queueHint')
+    : t('chat.followUpAgent');
 
   const submit = useCallback(() => {
     if (hidden || (!canSend && !canQueue)) return;
@@ -150,12 +152,12 @@ export function Composer({
               placeholder={
                 surfaceCompact && !disabled && !blocked
                   ? queuedCount > 0
-                    ? `处理中，${queuedCount} 条消息正在排队，可继续追加`
+                    ? t('c7.queueHint', { count: queuedCount })
                     : hasPendingContent
-                    ? '查看待发送内容…'
+                    ? t('chat.viewQueued')
                     : sending
-                    ? '排队补充消息…'
-                    : '继续追问…'
+                    ? t('chat.queuePlaceholder')
+                    : t('chat.followUp')
                   : placeholder
               }
               onFocus={() => setFocused(true)}
@@ -180,7 +182,7 @@ export function Composer({
                 <AppButton
                   isIconOnly
                   accessibilityRole="button"
-                  accessibilityLabel="添加附件"
+                  accessibilityLabel={t('c3.addAttachment')}
                   variant="ghost"
                   testID="chat-actions"
                   onPress={onOpenActions}
@@ -234,7 +236,7 @@ export function Composer({
                       <AppButton
                         isIconOnly
                         accessibilityRole="button"
-                        accessibilityLabel="排队发送"
+                        accessibilityLabel={t('c3.queueSend')}
                         testID="chat-queue"
                         // 发送本身在 sendMessage 里给 medium，这里不重复震
                         feedback="none"
@@ -256,7 +258,9 @@ export function Composer({
                     <AppButton
                       isIconOnly
                       accessibilityRole="button"
-                      accessibilityLabel={stopping ? '正在停止' : '停止'}
+                      accessibilityLabel={
+                        stopping ? t('status.stopping') : t('status.stop')
+                      }
                       disabled={stopping}
                       variant="danger"
                       testID="chat-stop"
@@ -284,7 +288,7 @@ export function Composer({
                   <AppButton
                     isIconOnly
                     accessibilityRole="button"
-                    accessibilityLabel="发送"
+                    accessibilityLabel={t('vx.sender')}
                     accessibilityState={{ disabled: !canSend }}
                     testID="chat-send"
                     disabled={!canSend}

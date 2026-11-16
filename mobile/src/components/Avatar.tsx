@@ -11,6 +11,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { avatarText } from '../lib/accounts';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 export interface AvatarProps {
   userName: string;
@@ -75,7 +76,7 @@ export function Avatar({
         source={{ uri: avatarUrl }}
         style={[styles.image, box, tone === 'dark' && styles.imageDark]}
         accessibilityRole="image"
-        accessibilityLabel={`${userName} 的头像`}
+        accessibilityLabel={t('c7.avatarOf', { name: userName })}
         onError={() => setFailed(true)}
       />
     );

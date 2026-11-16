@@ -1,10 +1,12 @@
 /**
- * [INPUT]: 依赖连接阶段与错误码（来自 ChatSnapshot）。
+ * [INPUT]: 依赖连接阶段与错误码（来自 ChatSnapshot），文案取自 i18n 的 link 命名空间。
  * [OUTPUT]: 把「连不上」拆成两类：服务端/网络不可达，与设备不在线。
  * [POS]: 对话页与任务页顶部横幅的判定依据；两类故障的处置完全不同，
  *        混成一句「连接已断开」会让用户去修错的东西。
  * [PROTOCOL]: 错误码含义见 docs/REMOTE-DEVICE-CONNECT-RESEARCH.md §10。
  */
+
+import { t } from '../i18n';
 
 /**
  * 故障归属。
@@ -163,7 +165,9 @@ const NO_RETRY_CODES = new Set([
  * 一句话说清两件事：为什么只能看（设备离线）、能做什么（看历史）。
  * 任务页与对话页共用同一句，避免同一场离线在两个页面有两种说法。
  */
-export const OFFLINE_READ_ONLY_TEXT = '设备已离线，当前仅能查看历史对话';
+export function offlineReadOnlyText(): string {
+  return t('link.offlineReadOnly');
+}
 
 /**
  * 关闭远程访问时的说明。
@@ -171,8 +175,9 @@ export const OFFLINE_READ_ONLY_TEXT = '设备已离线，当前仅能查看历�
  * 与离线的区别在于「该做什么」：离线要去看电脑开没开机，
  * 关闭远程访问要去那个开关上重新打开，或者换一台设备。
  */
-export const REMOTE_DISABLED_READ_ONLY_TEXT =
-  '本设备已关闭远程访问，当前仅能查看历史对话';
+export function remoteDisabledReadOnlyText(): string {
+  return t('link.remoteDisabledReadOnly');
+}
 
 /**
  * 还不知道是哪一侧故障时的说明。
@@ -181,7 +186,9 @@ export const REMOTE_DISABLED_READ_ONLY_TEXT =
  * 这一瞬间 `failure` 是 null，如果直接套用「设备已离线」，
  * 断网时也会说成设备的问题，把用户指向错误的排查方向。
  */
-export const UNKNOWN_READ_ONLY_TEXT = '连接已断开，当前仅能查看历史对话';
+export function unknownReadOnlyText(): string {
+  return t('link.unknownReadOnly');
+}
 
 /**
  * 故障提示文案。
@@ -203,26 +210,24 @@ export function linkFailureText(
 
   if (failure === 'unknown') {
     // 有缓存时补一句「能看什么」，否则用户不知道这些任务还能不能打开
-    if (hasCache) return UNKNOWN_READ_ONLY_TEXT;
-    return reconnecting ? '连接已断开，正在重连…' : '连接已断开';
+    if (hasCache) return unknownReadOnlyText();
+    return reconnecting ? t('link.unknownReconnecting') : t('link.unknown');
   }
 
   if (failure === 'server') {
     return reconnecting
-      ? '连不上服务器，正在重试…'
-      : '连不上服务器 · 检查网络，或确认服务器地址是否可用';
+      ? t('link.serverReconnecting')
+      : t('link.serverUnreachable');
   }
 
   if (remoteDisabled) {
     return hasCache
-      ? REMOTE_DISABLED_READ_ONLY_TEXT
-      : '本设备已关闭远程访问 · 在电脑上重新开启，或切换其他设备';
+      ? remoteDisabledReadOnlyText()
+      : t('link.remoteDisabled');
   }
 
   if (hasCache) {
-    return OFFLINE_READ_ONLY_TEXT;
+    return offlineReadOnlyText();
   }
-  return reconnecting
-    ? '设备不在线，正在重试…'
-    : '设备不在线 · 确认电脑开着、MonkeyAI 正在运行，并已开启远程访问';
+  return reconnecting ? t('link.offlineReconnecting') : t('link.offline');
 }

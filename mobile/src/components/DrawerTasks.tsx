@@ -41,6 +41,7 @@ import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import type { SessionSummary } from '../types';
 import { sessionTitle, STATUS_TEXT } from './SessionRow';
+import { t } from '../i18n';
 
 /** 侧栏状态点使用语义色；待确认优先，未读不改变执行状态颜色。 */
 export function taskStatusDotColor(
@@ -136,7 +137,7 @@ export function DrawerTasks({
         return {
           id: item.sessionId,
           title: sessionTitle(item),
-          group: project ? projectDisplayName(project) : '普通任务',
+          group: project ? projectDisplayName(project) : t('comp.normalTask'),
         };
       }),
     [projects, sessions],
@@ -227,8 +228,8 @@ export function DrawerTasks({
           testID={`drawer-task-${item.sessionId}`}
           accessibilityRole="button"
           accessibilityLabel={`${sessionTitle(item)}，${
-            attention ? '等你确认' : STATUS_TEXT[item.status]
-          }${hasUnread ? '，有新回复' : ''}`}
+            attention ? t('home.awaitingConfirm') : STATUS_TEXT[item.status]
+          }${hasUnread ? t('comp.newReply') : ''}`}
           accessibilityState={{
             selected: selection.active
               ? selected
@@ -287,7 +288,7 @@ export function DrawerTasks({
                   !attention && hasUnread && styles.unreadMeta,
                 ]}
               >
-                {attention ? '等你确认' : STATUS_TEXT[item.status]}
+                {attention ? t('home.awaitingConfirm') : STATUS_TEXT[item.status]()}
               </SettingsListGroup.ItemDescription>
               <Text
                 style={[
@@ -298,7 +299,9 @@ export function DrawerTasks({
                 · {relativeTime(item.updatedAt)}
               </Text>
               {!attention && hasUnread ? (
-                <Text style={[styles.taskMeta, styles.unreadMeta]}>· 未读</Text>
+                <Text style={[styles.taskMeta, styles.unreadMeta]}>
+                  {t('comp.dotUnread')}
+                </Text>
               ) : null}
             </View>
           </SettingsListGroup.ItemContent>
@@ -361,8 +364,8 @@ export function DrawerTasks({
           {offline || fromCache ? (
             <Text style={styles.notice}>
               {fromCache
-                ? '正在显示本机缓存'
-                : '设备暂不可连接，已同步内容仍可查看'}
+                ? t('comp.showingCache')
+                : t('comp.deviceUnreachable')}
             </Text>
           ) : null}
           {error ? (
@@ -370,7 +373,10 @@ export function DrawerTasks({
               onPress={() => refresh().catch(() => undefined)}
               style={styles.retry}
             >
-              <Text style={styles.notice}>{error.message} · 重试</Text>
+              <Text style={styles.notice}>
+                {error.message}
+                {t('vx.retrySuffix')}
+              </Text>
             </HapticPressable>
           ) : null}
           {/*
@@ -381,7 +387,7 @@ export function DrawerTasks({
             <View testID="drawer-pinned-group">
               <View style={styles.section}>
                 <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
-                  置顶
+                  {t('vx.pinned')}
                 </Text>
               </View>
               {pinned.map(renderTask)}
@@ -389,7 +395,7 @@ export function DrawerTasks({
           ) : null}
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
-              项目
+              {t('vx.projectsGroup')}
             </Text>
           </View>
           {loadingProjects && !projects.length ? (
@@ -399,7 +405,7 @@ export function DrawerTasks({
             <HapticPressable
               onPress={() => refreshProjects().catch(() => undefined)}
             >
-              <Text style={styles.notice}>项目列表读取失败，点按重试</Text>
+              <Text style={styles.notice}>{t('comp.projectsLoadFailed')}</Text>
             </HapticPressable>
           ) : null}
           {projects.map(project => {
@@ -430,7 +436,7 @@ export function DrawerTasks({
                     {tasks.length ? (
                       tasks.map(renderTask)
                     ) : (
-                      <Text style={styles.empty}>暂无任务</Text>
+                      <Text style={styles.empty}>{t('comp.noTasks')}</Text>
                     )}
                   </View>
                 ) : null}
@@ -438,7 +444,7 @@ export function DrawerTasks({
             );
           })}
           {!projects.length && !loadingProjects && !projectsError ? (
-            <Text style={styles.empty}>暂无项目，请在电脑端创建。</Text>
+            <Text style={styles.empty}>{t('comp.noProjects')}</Text>
           ) : null}
           {/*
             普通任务按时间分组，组标题只在有任务时出现；因此这里不再有
@@ -449,7 +455,7 @@ export function DrawerTasks({
             <View key={group.kind} testID={`drawer-group-${group.kind}`}>
               <View style={styles.section}>
                 <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
-                  {group.title}
+                  {group.title()}
                 </Text>
               </View>
               {group.sessions.map(renderTask)}
