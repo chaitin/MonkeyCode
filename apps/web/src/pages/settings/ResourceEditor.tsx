@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
- * [OUTPUT]: 资源详情、操作及通用弹窗；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。
+ * [OUTPUT]: 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。
  * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入，成功且仍挂载时通知调用方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -266,7 +266,7 @@ export function ResourceDeleteDialog({ kind, item, onClose }: { kind: ManagedRes
   )
 }
 
-export function ResourceDetailsDialog({ title, description, media, children, onClose }: { title: ReactNode; description?: string; media?: ReactNode; children: ReactNode; onClose: () => void }) {
+export function ResourceDetailsDialog({ title, description, media, metadata, className, children, onClose }: { title: ReactNode; description?: string; media?: ReactNode; metadata?: ReactNode; className?: string; children: ReactNode; onClose: () => void }) {
   const { t } = useTranslation()
   return (
     <Dialog
@@ -275,17 +275,18 @@ export function ResourceDetailsDialog({ title, description, media, children, onC
         if (!open) onClose()
       }}
     >
-      <DialogContent className="flex w-[calc(100%-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+      <DialogContent className={'flex w-[calc(100%-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl' + (className ? ' ' + className : '')}>
         <DialogHeader className="px-6 pt-6 pb-4 pr-12">
           <div className="flex min-w-0 items-start gap-3">
             {media}
             <div className="min-w-0 space-y-1">
               <DialogTitle className={media ? 'text-xl' : undefined}>{title}</DialogTitle>
               {description && <DialogDescription>{description}</DialogDescription>}
+              {metadata}
             </div>
           </div>
         </DialogHeader>
-        <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5 [&_dd]:select-text">{children}</div>
+        <div data-slot="resource-details-body" className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5 [&_dd]:select-text">{children}</div>
         <DialogFooter className="border-t px-6 py-4">
           <Button type="button" variant="outline" onClick={onClose}>
             {t('settings.common.close')}

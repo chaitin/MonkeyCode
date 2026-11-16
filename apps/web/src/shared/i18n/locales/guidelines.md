@@ -120,3 +120,5 @@ design.remoteHistoryOnly 在中英文中说明当前版本或权限不满足远�
 operationRecovery.design 在中英文中标识设计操作，避免恢复入口误显示为发送消息。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+
+专家 ZIP 导入的 reviewImportConnections 提供未完成映射时的主按钮文案；importBindTo 明确依赖与所选连接器的绑定关系。

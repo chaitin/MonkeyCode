@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 头像能力、预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。
+ * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。
  * [POS]: 设置界面的集成交互回归；覆盖资源页头动作、目录加载与空态、筛选布局、表单状态、菜单实时选中数量、打开期间的排序稳定性和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -802,7 +802,7 @@ test('专家新建入口在三个分类都可见，向导列出三种创建方�
   await click(document.querySelector<HTMLElement>('[role="dialog"] [data-resource-create="manual"]')!)
   dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /settings.experts.addTitle/)
-  assert.match(dialog.textContent!, /settings.experts.createHint/)
+  assert.ok(dialog.querySelector('#server-expert-name'), 'manual creation opens the expert form')
   await click(button('settings.common.cancel', dialog))
 
   // 已有的本机专家仍然打开本机编辑
@@ -879,16 +879,19 @@ test('专家只读预览确认后仅提交一次，等待禁止关闭，不伪�
   assert.equal(dialog.querySelector('[data-slot="dialog-title"]')!.textContent, 'Imported expert', '专家名就是弹窗标题，与专家信息弹窗一致')
   assert.match(dialog.querySelector('[data-slot="dialog-description"]')!.textContent!, /Expert instructions/, '描述放在标题下')
   assert.match(dialog.textContent!, /Writing skill.*Skill instructions/s)
-  // 角色设定走淡底色限高卡片，头像用包里的 data URL 显示在标题左侧
-  const promptCard = dialog.querySelector<HTMLElement>('[data-import-prompt]')!.parentElement!
-  assert.match(promptCard.textContent!, /Write clear docs/)
-  assert.match(promptCard.className, /max-h-\[480px\]/)
-  assert.equal(dialog.querySelector<HTMLElement>('[data-import-prompt]')!.style.zoom, '0.8', '正文整体缩到 0.8')
+  // 导入和查看复用阅读页签；预览保持只读，不缩放正文。
+  const prompt = dialog.querySelector<HTMLElement>('[data-expert-prompt]')!
+  assert.match(prompt.textContent!, /Write clear docs/)
+  const tabs = [...dialog.querySelectorAll<HTMLElement>('[role="tab"]')]
+  assert.deepEqual(tabs.map(tab => tab.textContent), ['settings.experts.systemPrompt', 'settings.sections.skills1'])
+  assert.equal(tabs[0]!.getAttribute('aria-selected'), 'true')
+  await click(tabs[1]!)
+  assert.equal(dialog.querySelector('[data-import-skills]')!.closest('[role="tabpanel"]')!.hasAttribute('hidden'), false)
   assert.equal(dialog.querySelector<HTMLImageElement>('img')!.getAttribute('src'), 'data:image/png;base64,iVBORw0KGgo=')
   assert.doesNotMatch(dialog.textContent!, /settings.experts.promptTruncated/, '未被截断时不给提示')
   assert.match(dialog.textContent!, /settings.skills.importFileCount/)
   assert.doesNotMatch(dialog.textContent!, /settings.experts.importNoRules/, '没有规则时不显示规则块')
-  assert.match(dialog.querySelector<HTMLElement>('ul.grid')!.className, /sm:grid-cols-2/, '技能卡片两列')
+  assert.equal(dialog.querySelectorAll('[data-import-skills] > li').length, 1)
   assert.doesNotMatch(dialog.textContent!, /settings.experts.importIgnoredHint/, '不再单独提示哪些发布字段不会保留')
   assert.equal(dialog.querySelector('input, textarea'), null)
   assert.deepEqual(writes, [])
@@ -913,15 +916,19 @@ test('专家连接器需要逐个明确映射真实 ID，禁止重复并展示�
   const writes: unknown[] = []
   await mount(t, ExpertImportDialog, {
     config: data,
-    discoverExpert: async () => ({ ...expertPreview(), connectors: ['docs', 'search'], rules: [{ slug: 'style', name: 'Style rule' }] }),
+    discoverExpert: async () => ({ ...expertPreview(), connectors: ['docs', 'search'], rules: [{ slug: 'style', name: 'Style rule' }], promptTruncated: true }),
     importExpert: async (...args: unknown[]) => { writes.push(args); return { skills: [], rules: [], error: 'stop' } },
   }, { path: '/expert.zip', onClose: () => {} })
   const dialog = document.querySelector('[role="dialog"]')!
-  const confirm = button('settings.experts.confirmImport', dialog)
-  assert.equal(confirm.disabled, true, '即便 slug 一致也不自动猜 ID')
+  assert.match(dialog.textContent!, /settings.experts.promptTruncated/, '预览截断仍明确保留提示')
+  const review = button('settings.experts.reviewImportConnections', dialog)
+  assert.equal(dialog.querySelector('[role="tab"][aria-selected="true"]')!.textContent, 'settings.experts.systemPrompt')
+  await click(review)
+  assert.equal(dialog.querySelector('[role="tab"][aria-selected="true"]')!.textContent, 'settings.sections.tools2')
+  assert.deepEqual(writes, [], '主按钮先引导完成映射，不猜测 ID 或发起导入')
+  assert.match(dialog.querySelector('label[for="expert-import-connector-0"]')!.textContent!, /docs.*settings.experts.importBindTo/, '依赖标识和绑定动作共同标记右侧选择器')
   assert.match(dialog.textContent!, /Style rule/)
-  assert.equal(dialog.querySelectorAll('ul.list-disc li').length, 1, '规则一行一条')
-  assert.match([...dialog.querySelectorAll<HTMLElement>('ul')].find(node => node.textContent!.includes('docs'))!.className, /sm:grid-cols-3/, '连接器三列')
+  assert.equal(dialog.querySelectorAll('[data-import-rules] li').length, 1)
   const optionsFor = (index: number) => {
     const trigger = dialog.querySelectorAll<HTMLElement>('[role="combobox"]')[index]!
     const popup = document.getElementById(trigger.getAttribute('aria-controls')!)
@@ -934,12 +941,20 @@ test('专家连接器需要逐个明确映射真实 ID，禁止重复并展示�
     await React.act(async () => { option.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); option.click(); await tick() })
   }
   await choose(0, 'First connector')
-  assert.equal(confirm.disabled, true)
+  assert.equal(button('settings.experts.reviewImportConnections', dialog).disabled, false)
+  const firstMapping = dialog.querySelectorAll<HTMLElement>('[role="combobox"]')[0]!
+  const tabs = [...dialog.querySelectorAll<HTMLElement>('[role="tab"]')]
+  await click(tabs[0]!)
+  assert.equal(firstMapping.closest('[role="tabpanel"]')!.hasAttribute('hidden'), true)
+  await click(button('settings.experts.reviewImportConnections', dialog))
+  assert.equal(dialog.querySelectorAll('[role="combobox"]')[0], firstMapping, '切换保留映射控件和草稿')
+  assert.match(firstMapping.textContent!, /First connector/)
   await click(dialog.querySelectorAll<HTMLElement>('[role="combobox"]')[1]!)
   const duplicate = optionsFor(1).find(node => node.textContent!.includes('First connector'))!
   assert.equal(duplicate.getAttribute('aria-disabled'), 'true')
   const second = optionsFor(1).find(node => node.textContent!.includes('Second connector'))!
   await React.act(async () => { second.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); second.click(); await tick() })
+  const confirm = button('settings.experts.confirmImport', dialog)
   assert.equal(confirm.disabled, false)
   await click(confirm)
   assert.deepEqual(writes, [['/expert.zip', 'preview-sha', { docs: 'uuid-one', search: 'uuid-two' }, true]])
@@ -1310,19 +1325,19 @@ test('expert details fetch the public manifest on open and show instructions and
   assert.match(dialog.textContent!, /Repository service/)
   assert.doesNotMatch(dialog.textContent!, /read_files|delete_files/, 'connector cells only carry the icon and name')
   assert.doesNotMatch(dialog.textContent!, /settings.experts.defaultModel|settings.experts.followDefault/, 'an omitted model field is not falsely presented as the default model')
-  // 规则只列名称，展开正文不再是预览的内容
+  // 规则正文来自可见清单，不额外读取所有者的编辑接口
   assert.match(dialog.textContent!, /Review policy/)
-  assert.doesNotMatch(dialog.textContent!, /Explain every finding/)
+  assert.match(dialog.textContent!, /Explain every finding/)
   await click(button('settings.common.close', dialog))
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
 
-test('expert info dialog shows a localized header, fixed dependency layouts and a height-limited prompt card', async (t) => {
+test('expert info shows localized content and preserves resource panels when switching tabs', async (t) => {
   const data = config()
   data.server.experts = [{ id: 'team-expert', name: 'Designer', description: 'Design work', description_i18n: { 'zh-CN': '设计工作' }, ownership_type: 'system', version: 'v1', available: true, prompt: '', skills: [], issues: [], default_model_id: '' }]
   await mount(t, ExpertsSection, {
     config: data,
-    getExpertDetails: async () => ({ expert_id: 'team-expert', prompt: '# Long instructions', version: 'v1', available: true, issues: [],
+    getExpertDetails: async () => ({ expert_id: 'team-expert', prompt: '# Long instructions', version: 'v1', default_model_id: null, available: true, issues: [],
       rules: [],
       skills: [{ id: 's1', name: 'Alpha skill', description: 'First line\nSecond line\nThird line' }, { id: 's2', name: 'Beta skill', description: '' }],
       connectors: [{ id: 'c1', name: 'Docs', required: true, tool_allowlist: [], tool_denylist: [] }, { id: 'c2', name: 'Chat', required: false, tool_allowlist: [], tool_denylist: [] }] }),
@@ -1330,23 +1345,53 @@ test('expert info dialog shows a localized header, fixed dependency layouts and 
   await click(button('Designer'))
   const dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /设计工作/, 'the description follows the interface language')
-  assert.match(dialog.querySelector('[data-slot="dialog-title"]')!.className, /text-xl/, 'the title is prominent next to the media')
-  assert.equal(dialog.querySelector('ul.list-disc'), null, 'empty rules take no space at all')
+  assert.doesNotMatch(dialog.textContent!, /settings.experts.defaultModel|settings.experts.followDefault/, 'a null model adds no redundant metadata')
+  const tabs = [...dialog.querySelectorAll<HTMLElement>('[role="tab"]')]
+  assert.deepEqual(tabs.map(tab => tab.textContent), ['settings.experts.systemPrompt', 'settings.sections.skills2', 'settings.sections.tools2'], 'instructions come first and empty resource categories are omitted')
   const skills = dialog.querySelector<HTMLElement>('[data-expert-skills]')!
-  assert.match(skills.className, /sm:grid-cols-2/, 'skills are two per row')
   assert.equal(skills.querySelectorAll(':scope > li').length, 2)
   assert.match(skills.querySelector('li')!.textContent!, /Alpha skill.*First line/)
-  assert.ok(skills.querySelector('li span.line-clamp-2'), 'descriptions clamp to two lines')
-  const connectors = dialog.querySelector<HTMLElement>('[data-expert-connectors]')!
-  assert.match(connectors.className, /sm:grid-cols-3/, 'connectors are three per row')
-  assert.equal(connectors.querySelectorAll(':scope > li').length, 2)
-  assert.doesNotMatch(connectors.querySelector('li')!.className, /\bborder\b/, 'connector cells carry no border')
+  assert.match(skills.textContent!, /Third line/, 'resource descriptions remain readable in full')
   const prompt = dialog.querySelector<HTMLElement>('[data-expert-prompt]')!
-  const promptCard = prompt.parentElement!
-  assert.match(promptCard.className, /max-h-\[480px\]/, 'the prompt card is capped at 480px')
-  assert.match(promptCard.className, /overflow-y-auto/, 'longer prompts scroll inside the card instead of pushing the footer away')
-  assert.match(promptCard.className, /bg-muted\/30/, 'the card has a subtle background')
-  assert.equal(prompt.style.zoom, '0.8', 'markdown is scaled to 80% as a whole')
+  const promptPanel = prompt.closest<HTMLElement>('[role="tabpanel"]')!
+  promptPanel.scrollTop = 90
+  await click(tabs[1]!)
+  const skillsPanel = skills.closest<HTMLElement>('[role="tabpanel"]')!
+  skillsPanel.scrollTop = 40
+  await click(tabs[2]!)
+  assert.equal(skills.closest('[role="tabpanel"]')!.hasAttribute('hidden'), true)
+  const connectors = dialog.querySelector<HTMLElement>('[data-expert-connectors]')!
+  assert.equal(connectors.closest('[role="tabpanel"]')!.hasAttribute('hidden'), false)
+  assert.equal(connectors.querySelectorAll(':scope > li').length, 2)
+  assert.match(connectors.querySelector('li')!.textContent!, /Docs.*settings.experts.requiredConnection/)
+  assert.doesNotMatch(connectors.querySelectorAll('li')[1]!.textContent!, /settings.experts.requiredConnection/)
+  await click(tabs[1]!)
+  assert.equal(dialog.querySelector('[data-expert-skills]'), skills, 'switching retains the list and its scroll position')
+  assert.equal(skillsPanel.scrollTop, 40)
+  await click(tabs[0]!)
+  assert.equal(promptPanel.scrollTop, 90)
+  assert.equal(dialog.querySelector('[data-expert-prompt]'), prompt, 'reading the role is independent of resource selection')
+  assert.equal(prompt.textContent, '# Long instructions')
+  assert.equal(dialog.querySelector('[role="checkbox"]'), null, 'preview does not expose editing controls')
+})
+
+test('a rules-only expert starts with instructions and exposes its rule content with an unavailable model', async t => {
+  const data = config()
+  data.server.experts = [{ id: 'rules-only', name: 'Reviewer', description: '', ownership_type: 'system', version: 'v1', available: true, prompt: '', skills: [], issues: [] }]
+  await mount(t, ExpertsSection, {
+    config: data,
+    getExpertDetails: async () => ({ expert_id: 'rules-only', prompt: 'Review carefully', version: 'v1', available: true, default_model_id: 'missing-model',
+      rules: [{ id: 'rule', name: 'Review policy', content: 'Review the diff and record the evidence.', required: true }], skills: [], connectors: [], issues: [] }),
+  })
+  await click(button('Reviewer'))
+  const dialog = document.querySelector('[role="dialog"]')!
+  const tabs = [...dialog.querySelectorAll<HTMLElement>('[role="tab"]')]
+  assert.deepEqual(tabs.map(tab => tab.textContent), ['settings.experts.systemPrompt', 'settings.sections.rules1'])
+  assert.equal(tabs[0]!.getAttribute('aria-selected'), 'true')
+  await click(tabs[1]!)
+  assert.match(dialog.querySelector('[data-expert-rules]')!.textContent!, /Review policy.*settings.rules.required/)
+  assert.match(dialog.textContent!, /settings.experts.defaultModel.*settings.experts.unavailableDependency/)
+  assert.match(dialog.querySelector('[role=tabpanel]:not([hidden])')!.textContent!, /Review the diff and record the evidence/)
 })
 
 test('expert previews explain when the running local service does not have the new method', async t => {
@@ -1382,7 +1427,8 @@ test('expert detail errors can be retried and dismissed responses cannot replace
   const dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /Second instructions/)
   assert.doesNotMatch(dialog.textContent!, /First instructions/)
-  assert.match(dialog.textContent!, /settings.experts.noLinkedRules|settings.experts.noLinkedSkills|settings.experts.noLinkedTools/)
+  assert.equal(dialog.querySelector('[role="tablist"]'), null, 'an expert without resources leaves the reading area on its own')
+  assert.doesNotMatch(dialog.textContent!, /settings.experts.noLinkedRules|settings.experts.noLinkedSkills|settings.experts.noLinkedTools/)
 })
 
 test('creating a server expert saves selected dependencies by ID and uses the server creation endpoint', async (t) => {
@@ -1395,12 +1441,18 @@ test('creating a server expert saves selected dependencies by ID and uses the se
   await click(button('settings.resources.categories.mine'))
   await click(button('settings.experts.create'))
   await click(document.querySelector<HTMLElement>('[data-resource-create="manual"]')!)
-  const dialog = document.querySelector('[role="dialog"]')!
-  assert.match(dialog.textContent!, /settings\.experts\.createHint/, 'a new expert explains which fields are required')
-  assert.doesNotMatch(dialog.textContent!, /settings\.experts\.serverHint/)
+  assert.equal(document.getElementById('server-expert-model'), null, 'creating an expert leaves model selection to the task')
   await type('server-expert-name', 'Reviewer')
   await type('server-expert-prompt', 'Review the project')
-  for (const id of ['expert-rule-rule-id', 'expert-skill-skill-id', 'expert-connector-connector-id']) {
+  for (const [tab, id] of [['rules', 'expert-rule-rule-id'], ['skills', 'expert-skill-skill-id'], ['tools', 'expert-connector-connector-id']]) {
+    await click(button('settings.sections.' + tab))
+    const search = document.querySelector('[role="tabpanel"]:not([hidden]) input[type="search"]')!
+    for (const isComposing of [false, true]) {
+      const enter = new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing })
+      await React.act(async () => { search.dispatchEvent(enter); await tick() })
+      assert.equal(enter.defaultPrevented, !isComposing, '搜索回车不提交表单，也不拦截输入法确认')
+    }
+    assert.deepEqual(saved, [], '搜索不能提前保存专家')
     const checkbox = document.getElementById(id)
     assert.ok(checkbox, id)
     await click(checkbox)
@@ -1428,53 +1480,56 @@ test('expert dependency lists filter by ID, display name and any language of nam
     { id: 'connector-chat', name: 'Chat', description: 'Team chat', authorization_mode: 'none', capabilities: [] },
   ]
   await mount(t, ServerExpertDialog, { config: data }, { id: null, onClose: () => {} })
-  // 弹窗里有三个列表，按标题找到各自的查找入口；同一时刻只应开着一个浮层
-  const findIn = async (label: string) => {
-    await click(button(label))
-    const input = document.querySelector<HTMLInputElement>('[role="search"] input')
-    assert.ok(input, label)
-    return input.id
+  const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!
+  const search = () => panel().querySelector<HTMLInputElement>('[role="search"] input')!
+  const visible = (prefix: string) => [...panel().querySelectorAll<HTMLInputElement>(`input[id^="${prefix}"]`)].map(node => node.id)
+  const switchTo = async (label: string) => {
+    const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(node => node.textContent!.startsWith('settings.sections.' + label))!
+    await click(tab)
   }
-  const visible = (prefix: string) => [...document.querySelectorAll<HTMLInputElement>(`input[id^="${prefix}"]`)].map(node => node.id)
-
-  const rules = await findIn('settings.experts.findRules')
+  await switchTo('rules')
+  const rules = search().id
   await type(rules, 'changelog')
   assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-release'], 'description_i18n matches')
-  assert.equal(document.querySelector('[data-list-find-count]')!.textContent, '1/2')
-  assert.equal(button('settings.experts.findRules').getAttribute('aria-pressed'), 'true', 'an active filter is exposed on the trigger')
-  assert.equal(document.querySelector('[role="search"]')!.textContent!.includes('1/2'), false, 'the count sits next to the button, not inside the box')
+  assert.equal(panel().querySelector('[data-list-find-count]')!.textContent, '1/2')
   await type(rules, 'Release notes')
   assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-release'], 'name_i18n matches')
   await type(rules, 'rule-style')
   assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-style'], 'stable ID matches')
   await type(rules, 'zzz')
   assert.deepEqual(visible('expert-rule-'), [], 'a miss hides every row')
-  assert.match(document.querySelector('[data-slot="popover-content"]')!.textContent!, /settings.experts.findNoMatches/)
+  assert.match(panel().textContent!, /settings.experts.findNoMatches/)
   await type(rules, 'rule-style')
-  await click(button('settings.experts.findRules'))
-  assert.equal(document.querySelector('[role="search"]'), null, 'closing removes the floating box')
-  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-style'], 'closing keeps the filter so results stay selectable')
-  assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 0, 'nothing is selected yet')
   await click(document.getElementById('expert-rule-rule-style') as HTMLElement)
-  assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 1, 'a filtered result is still selectable')
-  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-style'], 'selecting a result does not clear the filter')
-  await click(button('settings.experts.findRules'))
-  assert.equal((document.querySelector('[role="search"] input') as HTMLInputElement).value, 'rule-style', 'reopening keeps the previous query')
-  await type((document.querySelector('[role="search"] input') as HTMLInputElement).id, '')
-  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-release', 'expert-rule-rule-style'], 'clearing restores every row')
-  assert.equal(document.querySelector('[data-list-find-count]'), null, 'the count disappears once filtering stops')
-  assert.equal(button('settings.experts.findRules').getAttribute('aria-pressed'), 'false')
-  await click(button('settings.experts.findRules'))
+  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-style'], 'selecting preserves the filter')
+  assert.equal(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent, 'settings.sections.rules1', 'selected count remains on the tab')
 
-  const skills = await findIn('settings.experts.findSkills')
-  await type(skills, 'deploy')
+  await switchTo('skills')
+  assert.equal(document.getElementById(rules)!.closest('[role="tabpanel"]')!.hasAttribute('hidden'), true, 'inactive search and controls are hidden')
+  await type(search().id, 'deploy')
   assert.deepEqual(visible('expert-skill-'), ['expert-skill-skill-deploy'], 'command name matches')
-  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-release', 'expert-rule-rule-style'], 'other lists keep their rows')
-  await click(button('settings.experts.findSkills'))
-
-  const connectors = await findIn('settings.experts.findConnectors')
-  await type(connectors, 'team chat')
+  await switchTo('rules')
+  assert.equal(search().value, 'rule-style', 'switching keeps the query')
+  assert.equal(panel().querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 1, 'switching keeps the selection')
+  await type(search().id, '')
+  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-release', 'expert-rule-rule-style'], 'clearing restores every row')
+  assert.equal(panel().querySelector('[data-list-find-count]'), null)
+  await switchTo('skills')
+  assert.equal(search().value, 'deploy', 'each tab keeps its own query')
+  await switchTo('tools')
+  await type(search().id, 'team chat')
   assert.deepEqual(visible('expert-connector-'), ['expert-connector-connector-chat'], 'connector description matches')
+  await click(document.getElementById('expert-connector-connector-chat') as HTMLElement)
+  const details = panel().querySelector('details')!
+  details.open = true
+  const toolNames = details.querySelector<HTMLInputElement>('input:not([type="checkbox"])')!
+  toolNames.id = 'test-expert-tools'
+  await type(toolNames.id, 'read, ')
+  await switchTo('skills')
+  await switchTo('tools')
+  assert.equal(toolNames.value, 'read, ', 'switching preserves unfinished tool-name input')
+  assert.equal(details.open, true, 'switching keeps advanced options expanded')
+
 })
 
 test('a translated skill or connector name keeps its original identifier in the dependency lists', async (t) => {
@@ -1492,7 +1547,8 @@ test('a translated skill or connector name keeps its original identifier in the 
   ]
   await mount(t, ServerExpertDialog, { config: data }, { id: null, onClose: () => {} })
   const text = document.querySelector('[role="dialog"]')!.textContent!
-  assert.match(text, /界面设计整理与交接 \(design-generation\) · settings\.resources\.categories\.team/)
+  assert.equal(document.querySelector('[role="checkbox"][aria-label^="界面设计整理与交接"]')!.getAttribute('aria-label'), '界面设计整理与交接 (design-generation) · settings.resources.categories.team')
+  assert.match(text, /design-generation · settings\.resources\.categories\.team/)
   assert.doesNotMatch(text, /plain-skill \(plain-skill\)/)
   assert.match(text, /文档 \(docs\)/)
   assert.match(text, /聊天/)
@@ -1511,9 +1567,7 @@ test('editing a server expert preserves unchanged unavailable dependencies and c
     saveResource: async (...args: unknown[]) => { saved.push(args); return {} },
   }, { id: 'expert-id', onClose: () => {} })
   assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 3)
-  const dialog = document.querySelector('[role="dialog"]')!
-  assert.match(dialog.textContent!, /settings\.experts\.serverHint/, 'editing keeps the sharing hint instead of the creation fields')
-  assert.doesNotMatch(dialog.textContent!, /settings\.experts\.createHint/)
+  assert.ok(document.getElementById('server-expert-model'), 'editing keeps the existing model preference available')
   await type('server-expert-name', 'Renamed')
   await submit()
   assert.deepEqual(saved, [['expert', { name: 'Renamed' }, 'expert-id', '"7"']])

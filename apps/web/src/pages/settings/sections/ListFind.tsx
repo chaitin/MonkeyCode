@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 列表标题、当前检索词、匹配数与总数。
- * [OUTPUT]: 列表右上角的浮动查找框（类似浏览器页内查找），以及 listMatches、listFindText 两个纯函数。
- * [POS]: 专家编辑弹窗里规则、技能、连接器三个列表共用；只过滤当前列表的可见项，不改动已选依赖。
+ * [INPUT]: 依赖列表标题、检索词、匹配数与总数；行内布局由 ../expert-dialog.css 提供。
+ * [OUTPUT]: 行内或浮层查找框，以及 listMatches、listFindText 两个纯函数。
+ * [POS]: 专家编辑弹窗里规则、技能、连接器三个列表共用；只过滤可见项，不改动已选依赖，行内搜索回车不提交外层表单。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useId, useState } from 'react'
@@ -27,18 +27,26 @@ export function listMatches(query: string, text: string): boolean {
   return words.every(word => target.includes(word))
 }
 
-export function ListFind({ label, query, onChange, matches, total }: {
+export function ListFind({ label, query, onChange, matches, total, inline = false }: {
   /** 无障碍名称，如「在规则中查找」 */
   label: string
   query: string
   onChange(query: string): void
   matches: number
   total: number
+  inline?: boolean
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const id = useId()
   const filtering = Boolean(query.trim())
+  if (inline) return <div role="search" aria-label={label} className="expert-dependency-search">
+    <HugeiconsIcon icon={Search01Icon} size={15} aria-hidden="true" />
+    <Input id={id} type="search" aria-label={label} placeholder={label} value={query} onChange={event => onChange(event.target.value)} onKeyDown={event => {
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault()
+    }} />
+    {filtering && <span data-list-find-count aria-live="polite">{matches}/{total}</span>}
+  </div>
   return <div className="flex items-center gap-1.5">
     {/* 筛选生效时把结果数放在按钮左边：浮层关掉后仍能看出列表被过滤了多少 */}
     {filtering && <span data-list-find-count className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{matches}/{total}</span>}
