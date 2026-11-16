@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 连接、项目协议与 Zustand 状态容器。
- * [OUTPUT]: 提供 useProjects，读取、创建、更新、排序和移除项目。
+ * [OUTPUT]: 提供 useProjects，读取、创建、更新、排序和移除项目；开合保存去掉等值回写并忽略较早回执。
  * [POS]: projects 的状态入口；目录身份由运行时保存，账号纪元隔离迟到响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,7 @@ interface ProjectsState {
 
 export const useProjects = create<ProjectsState>((set, get) => {
   let generation = 0
+  const expansionVersions = new Map<string, number>()
   return {
     projects: [],
     loaded: false,
@@ -38,6 +39,7 @@ export const useProjects = create<ProjectsState>((set, get) => {
     error: null,
     reset: () => {
       generation++
+      expansionVersions.clear()
       set({ projects: [], loaded: false, loading: false, error: null })
     },
     load: async () => {
@@ -65,11 +67,20 @@ export const useProjects = create<ProjectsState>((set, get) => {
     },
     setExpanded: async (id, expanded) => {
       const current = generation
-      set((state) => ({ projects: state.projects.map((project) => (project.id === id ? { ...project, expanded } : project)) }))
+      const version = (expansionVersions.get(id) ?? 0) + 1
+      expansionVersions.set(id, version)
+      set((state) => state.projects.some(project => project.id === id && project.expanded !== expanded)
+        ? { projects: state.projects.map((project) => (project.id === id ? { ...project, expanded } : project)) }
+        : state)
       const agent = await connect()
       if (current !== generation) return
       const project = await agent.request<Project>('_monkeyai/projects/update', { id, expanded })
-      if (current === generation) set((state) => ({ projects: state.projects.map((item) => (item.id === project.id ? project : item)) }))
+      if (current === generation && expansionVersions.get(id) === version) set((state) => {
+        const previous = state.projects.find(item => item.id === project.id)
+        if (!previous || (Object.keys(previous).length === Object.keys(project).length &&
+          (Object.keys(project) as (keyof Project)[]).every(key => Object.is(previous[key], project[key])))) return state
+        return { projects: state.projects.map(item => item.id === project.id ? project : item) }
+      })
     },
     setSort: async (id, sort) => {
       const current = generation

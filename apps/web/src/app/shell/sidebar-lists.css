@@ -1,0 +1,23 @@
+/**
+ * [INPUT]: 侧栏固定行高、长列表窗口标记及开合容器。
+ * [OUTPUT]: 窗口内行与占位保持完整列表高度，长列表不做全高度布局动画。
+ * [POS]: SidebarSessionList 的局部样式，兼容 Chromium 108。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session-list[data-windowed] {
+  gap: 2px;
+  overflow-anchor: none;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session-list[data-windowed] > .sidebar-session {
+  height: 32px;
+  flex-shrink: 0;
+  margin-top: 0;
+}
+.sidebar-session-spacer {
+  flex: none;
+  list-style: none;
+  pointer-events: none;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-list-clip[data-instant] {
+  transition: none;
+}
