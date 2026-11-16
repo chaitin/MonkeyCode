@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实本地 HTTP/WebDAV 替身、发行签名和隔离产物。
- * [OUTPUT]: 验证 x64/arm64 独立平台目录和带版本文件，公开下载后才更新 latest.json，损坏与同版本覆盖会停止发布；发布中重建本地目录不改变本次文件快照。
+ * [OUTPUT]: 验证 x64/arm64 独立平台目录和带版本文件，专用根公开下载后才更新 latest.json、共享根只暂存，损坏与同版本覆盖会停止发布；发布中重建本地目录不改变本次文件快照。
  * [POS]: Headless 发布链路回归；不访问或写入正式下载源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -103,13 +103,16 @@ for (const arch of ['x64', 'arm64']) {
     })
   }
 
-  test(`${arch}: first publication from the shared WebDAV root creates runtime before its descendants`, async t => {
+  test(`${arch}: first publication from the shared WebDAV root stages runtime without public verification`, async t => {
     const f = await fixture(t, { fallback: true, arch })
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
     assert.ok(f.calls.indexOf('MKCOL /upload/runtime/') < f.calls.indexOf('MKCOL /upload/runtime/linux/'))
     assert.ok(f.files.has(`runtime/linux/${arch}/latest.json`))
     assert.ok(f.files.has(`runtime/linux/${arch}/monkeyai-runtime-26.1019.7-linux-${arch}`))
     assert.ok(f.files.has(`runtime/linux/${arch}/LICENSES-26.1019.7.txt`))
+    // 共享根没有公开映射：上传后不访问公开产物，也不回读公开索引；上传前只读取一次频道以拒绝降级。
+    assert.equal(f.calls.includes('GET /public/runtime/' + runtimeArtifactPath(f.manifest.version, arch)), false)
+    assert.equal(f.calls.filter(call => call === 'GET /public/runtime/' + runtimeChannelPath(arch)).length, 1)
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
   })
 
