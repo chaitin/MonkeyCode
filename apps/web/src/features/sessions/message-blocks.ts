@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 消息分片与工具名称、批次摘要。
  * [OUTPUT]: 导出执行过程、附件块、groupAssistantParts 与 completedReplyStart，统一分组和最终答复分界。
- * [POS]: AssistantMessage 与消息复制共用的正文投影；隐藏计划内容的重复读取，保留任务更新的真实操作，压缩与错误记录独立成块。
+ * [POS]: AssistantMessage 与消息复制共用的正文投影；隐藏计划内容的重复读取，保留任务更新的真实操作，压缩、错误与历史兼容提醒独立成块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { CompactionPart, ErrorPart, MessagePart } from '@monkeyai/protocol'
@@ -27,6 +27,7 @@ export type AssistantBlock =
   | ProcessBlock
   | { type: 'compaction'; index: number; part: CompactionPart }
   | { type: 'error'; index: number; part: ErrorPart }
+  | { type: 'history_notice'; index: number; part: Extract<MessagePart, { type: 'history_notice' }> }
 
 // 计划内容由右栏呈现；任务更新仍作为执行操作保留，供代码模式识别真实子调用。
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskList', 'TaskGet'])
@@ -55,6 +56,10 @@ export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<stri
     // 错误同样自成一段：并进执行过程会被当成一个没有工具的步骤，渲染时直接抛错
     if (part.type === 'error') {
       blocks.push({ type: 'error', index, part })
+      return
+    }
+    if (part.type === 'history_notice') {
+      blocks.push({ type: 'history_notice', index, part })
       return
     }
     if (part.type === 'text') {

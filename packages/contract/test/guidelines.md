@@ -31,8 +31,8 @@
 - `sessions.test.ts`：会话的一生：新建、对话、列表、历史、大纲、改名、置顶、换模式、关闭，另一个客户端载入回放并接着对话，最后删除。
 - `sharing.test.ts`：真实进程验证六类资源的用户与分组授权、知识库共享零配置目录刷新、根组授权、无效对象零写入与旧模型接收者接口兼容。
 - `skill-commands.test.ts`：用户以 "/名字" 点名技能：没启用、不可直接使用、同名启用了多个，都要报错，不能悄悄当普通消息送给引擎；。
-- `error-details.test.ts`：使用冻结的版本 5 样本验证升级到检查点版本 7 后的历史错误原文恢复、重开保真及原始事件字节不变。
-- `storage.test.ts`：磁盘上的会话记录（docs/LOCAL-STORAGE.md）：核对检查点版本 7 与重放格式 11，别的实现要能读旧记录、写出同样的格式。
+- `error-details.test.ts`：使用冻结的版本 5 样本验证升级到检查点版本 8 后的历史错误原文恢复、重开保真及原始事件字节不变。
+- `storage.test.ts`：磁盘上的会话记录（docs/LOCAL-STORAGE.md）：核对检查点版本 8 与重放格式 11，别的实现要能读旧记录、写出同样的格式。
 - `text.test.ts`：移植约定（docs/RUNTIME-ARCHITECTURE.md 11.1）的测试向量：TS 的实现按 vectors/text.json 跑，别的语言的实现读同一份文件。
 - `turns.test.ts`：一轮对话里客户端要参与的部分：工具审批（放行、拒绝）、引擎提问、取消、出错收尾，以及待发送队列。
 - `workspace.test.ts`：工作区文件（docs/LOCAL-STORAGE.md）：列目录、读文件、模糊搜索、git 改动与 diff。

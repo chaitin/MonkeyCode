@@ -13,12 +13,12 @@
 - `http-surface.json`：本机 HTTP 鉴权与路由期望。
 - `identity.json`：凭据交接、刷新与退出顺序期望。
 - `load-running.json`：载入执行中会话的协议期望。
-- `projector-storage.json`：投影持久化的期望数据，检查点版本为 7，重放格式保持 11。
+- `projector-storage.json`：投影持久化的期望数据，检查点版本为 8，重放格式保持 11。
 - `projector-v1.json`：原始事件投影的期望结果，updatedAt 排除会话销毁事件；列表保留后台运行标记、空专家身份和零配置版本。
 - `resources.json`：模型与资源配置下发期望，使用 GPT 族测试模型以匹配代码模式默认值；资源快照包含配置版本，引擎 MCP 配置携带连接器展示名称，工作区响应保留 Git、分支与项目归属字段。
 - `run-once.json`：单轮会话生命周期期望。
 - `session-lifecycle.json`：会话创建、修改和删除期望，协商终端解析配置 v2，模式通知包含配置版本；列表同时保留专家身份与后台运行标记，未订阅正文的窗口继续接收含专家身份、配置版本、已读时刻和待决交互的轻量状态通知，删除前保留收尾状态。
-- `storage-session.json`：会话存储格式期望，检查点版本为 7，重放格式保持 11。
+- `storage-session.json`：会话存储格式期望，检查点版本为 8，重放格式保持 11。
 - `turn-approval.json`：审批请求和应答期望。
 - `turn-cancel-error.json`：取消与引擎错误的结束期望。
 - `turn-question.json`：提问及用户回答期望。

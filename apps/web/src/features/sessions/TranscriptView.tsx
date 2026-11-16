@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
  * [OUTPUT]: 本机新发送按队列身份跨占位与回执单次弹入，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；回到最新仅显示圆形向下箭头，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
- * [POS]: 会话转录视图；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息与当前会话任务，任务引用名称随任务记录同步，正文保留文件验证与打开入口。
+ * [POS]: 会话转录视图；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩和历史兼容提醒记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息与当前会话任务，任务引用名称随任务记录同步，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
@@ -35,6 +35,7 @@ import { ContinuationNotice } from './ContinuationNotice'
 import { taskStopNotices } from './task-stop-notices'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
+import { HistoryNotice } from './HistoryNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { UserMessageBubble } from './UserMessageBubble'
 import { animateMessageArrival } from './message-arrival'
@@ -62,8 +63,8 @@ const JUMP_OFFSET_PX = 12
 /** 在底部停满这么久才算读完这一轮；挡住"路过底部"与点开瞬间的自动贴底。 */
 const READ_DWELL_MS = 500
 
-/** 只有系统注记的一条记录：展示压缩和错误，不展示气泡和空的复制按钮。 */
-const isSystemRecord = (message: ViewMessage) => !message.files?.length && message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error')
+/** 只有系统注记的一条记录：展示压缩、错误和历史兼容提醒，不展示气泡和空的复制按钮。 */
+const isSystemRecord = (message: ViewMessage) => !message.files?.length && message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error' || part.type === 'history_notice')
 
 /** 一条消息用到的工具卡片子集；浅比较后，无关工具的更新不会触发这条消息重渲染 */
 export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: ViewMessage['parts']): Record<string, ViewToolCall> {
@@ -813,7 +814,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
         // 独立压缩记录只显示简短信息行，不附带时间和复制按钮。
         <div className="chat-message flex min-w-0 flex-col" data-message-id={message.id} data-role="system">
           {message.parts.map((part, partIndex) =>
-            part.type === 'compaction' ? <CompactionNotice key={partIndex} part={part} /> : part.type === 'error' ? <ErrorNotice key={partIndex} part={part} /> : null,
+            part.type === 'compaction' ? <CompactionNotice key={partIndex} part={part} /> : part.type === 'error' ? <ErrorNotice key={partIndex} part={part} /> : part.type === 'history_notice' ? <HistoryNotice key={partIndex} part={part} /> : null,
           )}
 
         </div>

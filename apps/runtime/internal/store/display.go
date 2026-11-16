@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件字段和共享文本规则。
-// [OUTPUT]: 提供工具标题、任务通知、保留生命周期状态、成功规模与目标达成情况的压缩展示和批次摘要投影。 错误记录同时保留原因码和原始报错。
+// [OUTPUT]: 提供工具标题、任务通知、保留生命周期状态、成功规模与目标达成情况的压缩展示和批次摘要投影。 错误记录同时保留原因码和原始报错；历史兼容提醒保留原文且不作为错误。
 // [POS]: 实时会话与历史投影共用的展示规则，避免重载前后语义分叉。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -16,6 +16,14 @@ import (
 // 引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结。
 // 与原 TS 内核（已删除）的 packages/runtime/src/engines/ohmyagent/{tool-display,task-notification,compaction,errors,tool-summary}.ts 对应；
 // 实时翻译与历史投影必须共用这些函数，否则同一条内容在实时和刷新之后显示得不一样。
+
+func HistoryNoticePart(value any) *Part {
+	message, ok := value.(string)
+	if !ok || text.Trim(message) == "" {
+		return nil
+	}
+	return &Part{Type: "history_notice", Text: &message}
+}
 
 func str(value any) string {
 	s, _ := value.(string)

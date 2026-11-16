@@ -5,7 +5,7 @@
 成员清单：
 
 - `after-pack.cjs`：签名前校验完整兼容包，移除 Electron 默认应用。
-- `build-boundary.test.mjs`：使用正式配置内存构建，验证 PPTX 与独立浏览器截图能力替换、明确拒绝不支持的调用，以及原始 require、内联和外置依赖的拦截；普通文案不误报。
+- `build-boundary.test.mjs`：使用正式配置内存构建，验证 PPTX 与独立浏览器截图能力替换，保存和工作区导出均明确拒绝不支持的调用，以及原始 require、内联和外置依赖的拦截；普通文案不误报。
 - `electron-dist.cjs`：只接受 Windows x64，使用锁定的官方 Electron 归档。
 - `installer-smoke.mjs`：Windows 上运行真实安装器 CHECKONLY，要求退出成功且未创建目标目录；--unsigned 选择带后缀的测试包。
 - `installer-probe.test.mjs`：各平台静态核对安装器在合并输出里找探针打印的同一个就绪标记、探针先关进度再调用命令；Windows 上用全新的模块分析缓存验证 PowerShell 探针的版本、架构、退出码，且 stderr 没有 CLIXML。

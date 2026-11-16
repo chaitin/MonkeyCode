@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView、当前会话任务与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、实际执行脚本文件名、按真实 subject 展示的任务更新名称、按当前会话任务名称展示的查看结果与停止任务对象、单行参数摘要、路径展示（文件操作摘要仅留文件名）、按动作归类且保留真实对象的批次摘要、安全导航目标、工作流真实名称和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
+ * [OUTPUT]: 提供真实工具身份、实际执行脚本文件名、按真实 subject 展示的任务更新名称、按当前会话任务名称展示的查看结果与停止任务对象、单行参数摘要、路径展示（文件操作摘要仅留文件名）、按动作归类且保留真实对象的批次摘要、安全导航目标、工作流真实名称和结构化输出解析；工具和技能搜索按真实调用展示 query，代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据；外部文件仅提供待验证原路径，不直接成为导航目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -251,6 +251,10 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
       summary = task?.subject || taskId
       break
     }
+    case 'toolSearch':
+    case 'skillSearch':
+      summary = inputText(input, 'query')
+      break
     case 'toolLoad':
     case 'skillLoad':
       summary = capabilityTargets(input, labels).join(', ')

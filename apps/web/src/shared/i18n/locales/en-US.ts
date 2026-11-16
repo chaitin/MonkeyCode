@@ -529,7 +529,7 @@ export default {
     actions: {
       command: 'Run command', read: 'Read file', write: 'Write file', edit: 'Edit file', patch: 'Apply changes', editNotebook: 'Edit notebook',
       glob: 'Find files', grep: 'Search content', code: 'Inspect code', agent: 'Delegate task', taskUpdate: 'Update task', taskOutput: 'View task result', taskStop: 'Stop task',
-      webFetch: 'Read webpage', webSearch: 'Search the web', skill: 'Use skill', skillSearch: 'Find skills', toolSearch: 'Find tools', capabilitySearch: 'Find tools and skills', skillLoad: 'Load skill', toolLoad: 'Load tools',
+      webFetch: 'Read webpage', webSearch: 'Search the web', skill: 'Use skill', skillSearch: 'Search skills', toolSearch: 'Search tools', capabilitySearch: 'Find tools and skills', skillLoad: 'Load skill', toolLoad: 'Load tools',
       listResources: 'List resources', readResource: 'Read resource', enterPlan: 'Start planning', exitPlan: 'Finish planning', ask: 'Ask user',
       sendMessage: 'Send agent message', sendUserMessage: 'Send message', workflow: 'Run workflow', enterWorktree: 'Create worktree', exitWorktree: 'Leave worktree',
       memoryRead: 'Read memory', memoryWrite: 'Save memory', memorySearch: 'Search memory', memoryDelete: 'Delete memory',

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实消息分组、工具摘要、搜索与文件上下文替身、隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，任务结果读取与停止在普通步骤、单操作及多操作批次和插入消息等待提示中使用当前会话任务名称，后台进程和子代理均按真实身份匹配，缺失名称时保留 ID 且不改原始参数；任务更新通过真实消息分组进入普通步骤、单操作与混合批次，名称不被描述或外层摘要覆盖，展开保留原始子操作记录；工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情，允许拖选复制且不误触导航，网址使用禁用原生拖放的真实链接且阻止页面跳转，单击与键盘打开保持可用。
+ * [INPUT]: 真实消息分组、工具摘要、搜索与文件上下文替身、隔离 Hook 状态及历史提醒依赖的 AssistantMessage。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，任务结果读取与停止在普通步骤、单操作及多操作批次和插入消息等待提示中使用当前会话任务名称，后台进程和子代理均按真实身份匹配，缺失名称时保留 ID 且不改原始参数；任务更新通过真实消息分组进入普通步骤、单操作与混合批次，名称不被描述或外层摘要覆盖，展开保留原始子操作记录；工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，真实工具和技能搜索展示查询对象且不被小结覆盖；ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情，允许拖选复制且不误触导航，网址使用禁用原生拖放的真实链接且阻止页面跳转，单击与键盘打开保持可用。
  * [POS]: 会话执行过程的组件回归，已结束回复只保留外层执行入口、内部直接展示步骤且最终正文独立显示，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -79,6 +79,7 @@ function fixture(extra: Record<string, unknown> = {}) {
     './generation-copy': { useGenerationCopy: () => (_key: string, fallback: string) => fallback },
     './CompactionNotice': { CompactionNotice: 'CompactionNotice' },
     './ErrorNotice': { ErrorNotice: 'ErrorNotice' },
+    './HistoryNotice': { HistoryNotice: 'HistoryNotice' },
     './SubagentStep': { SubagentStep: 'SubagentStep' },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     '@/entities/tool-call/presentation': presentation,
@@ -485,6 +486,58 @@ test('关闭摘要不自动打开单操作正文，新增第二项后才默认�
   assert.equal(renderBatch().props.open, false, '未手动选择时默认值跟随摘要开关')
   trace.props.summariesEnabled = false
   assert.equal(renderBatch().props.open, true)
+})
+
+test('真实工具和技能搜索在普通步骤与单操作批次保留查询和原始记录', () => {
+  for (const [name, action] of [['ToolSearch', 'toolSearch'], ['SkillSearch', 'skillSearch']]) for (const mode of ['direct', 'single']) for (const status of ['pending', 'in_progress', 'completed', 'failed']) for (const summariesEnabled of [true, false]) for (const summary of ['', '运行脚本']) {
+    const f = fixture()
+    const query = name === 'ToolSearch' ? 'mcp__monkey_browser__browser_open_tab' : '海报设计'
+    const call = { id: 'lookup', name, status, input: { query, description: '不能覆盖查询的描述' }, output: '搜索结果', ...(mode === 'single' ? { parentToolCallId: 'batch' } : {}) }
+    const before = structuredClone(call)
+    const toolCalls = mode === 'single' ? {
+      batch: { id: 'batch', name: 'ExecuteCode', status, summary, input: { code: '/* 不解析程序 */' } }, lookup: call,
+    } : { lookup: call }
+    const tree = f.assistant({ parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls, running: true, streaming: true, summariesEnabled })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const renderTrace = f.renderer(trace)
+    const step = { ...elements(renderTrace()).find(node => node.type?.name === 'ToolStep') }
+    const renderStep = f.renderer(step)
+    const render = () => { step.props = elements(renderTrace()).find(node => node.type?.name === 'ToolStep').props; return renderStep() }
+    const nodes = elements(render())
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-name')?.props.children, 'tools.actions.' + action)
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-summary')?.props.children, query)
+    assert.equal(nodes.find(node => node.type === 'Icon' && node.props.size === 18)?.props.icon, status === 'failed' ? 'Alert02Icon' : 'Search01Icon')
+    assert.equal(nodes.some(node => node.type === 'ToolDetails'), false)
+    render().props.onOpenChange(true)
+    const details = elements(render()).find(node => node.type === 'ToolDetails')
+    assert.equal(details?.props.call, call)
+    assert.equal(details?.props.recordOnly, true)
+    assert.deepEqual(call, before)
+  }
+})
+
+test('混合批次保留真实搜索子行，不将整个程序识别为搜索', () => {
+  const f = fixture()
+  const toolCalls = {
+    batch: { id: 'batch', name: 'ExecuteCode', status: 'completed', summary: '已搜索工具并读取文件', input: { code: '/* fixture */' } },
+    search: { id: 'search', name: 'ToolSearch', status: 'completed', parentToolCallId: 'batch', input: { query: '网页查询' } },
+    skill: { id: 'skill', name: 'SkillSearch', status: 'completed', parentToolCallId: 'batch', input: { query: '设计' } },
+    read: { id: 'read', name: 'Read', status: 'completed', parentToolCallId: 'batch', input: { file_path: '/repo/README.md' } },
+  }
+  const tree = f.assistant({ parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls, running: true, streaming: true, summariesEnabled: true })
+  const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+  const renderTrace = f.renderer(trace)
+  const step = { ...elements(renderTrace()).find(node => node.type?.name === 'ToolStep') }
+  const renderStep = f.renderer(step)
+  const render = () => { step.props = elements(renderTrace()).find(node => node.type?.name === 'ToolStep').props; return renderStep() }
+  assert.equal(elements(render()).find(node => node.props.className === 'execution-tool-name')?.props.children, toolCalls.batch.summary)
+  render().props.onOpenChange(true)
+  const children = elements(render()).filter(node => node.type?.name === 'ToolStep')
+  for (const [id, action, query] of [['search', 'toolSearch', '网页查询'], ['skill', 'skillSearch', '设计']]) {
+    const nodes = elements(f.renderer(children.find(node => node.props.call.id === id))())
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-name')?.props.children, 'tools.actions.' + action)
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-summary')?.props.children, query)
+  }
 })
 
 test('program labels prefer received summaries and never expose source or legacy titles', () => {

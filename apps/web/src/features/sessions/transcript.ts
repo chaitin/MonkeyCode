@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
  * [POS]: 会话状态的纯转换层；助手资源分片保留独立附件与设备身份；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -229,9 +229,15 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
         return assistant(m => ({ ...m, parts: [...m.parts, file] }))
       }
       if (u.content.type !== 'text') return v
-      // 错误借了正文 chunk 的壳（ACP 没有 error 变体），真正的载荷在更新自己的 _meta 里。
+      // 错误和历史兼容提醒借用正文 chunk 的壳，类型由更新自己的 _meta 区分。
       // 必须先认出来：一旦走 appendText 就会被并进正文，再也分不出来
-      const { reason, rawError } = u._meta as Record<string, unknown> | undefined ?? {}
+      const { reason, rawError, historyNotice } = u._meta as Record<string, unknown> | undefined ?? {}
+      if (historyNotice === true) {
+        const text = u.content.text
+        if (!text.trim()) return v
+        return assistant(m => m.parts.some(part => part.type === 'history_notice' && part.text === text)
+          ? m : { ...m, parts: [...m.parts, { type: 'history_notice', text }] })
+      }
       if (typeof reason === 'string' && reason) {
         const detail = typeof rawError === 'string' && rawError.trim() ? { rawError } : {}
         return assistant((m) => ({ ...m, parts: [...m.parts, { type: 'error' as const, reason, ...detail }] }))
