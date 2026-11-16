@@ -5,11 +5,12 @@ import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
+import { t } from '../i18n';
 
 export function SheetCloseButton({
   onPress,
   testID,
-  accessibilityLabel = '关闭',
+  accessibilityLabel = t('vx.close'),
 }: {
   onPress(): void;
   testID: string;

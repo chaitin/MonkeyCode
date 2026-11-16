@@ -37,6 +37,7 @@ import { tabScrollY, registerTabScrollToTop } from '../ui/home-scroll';
 import { Icon } from '../ui/Icon';
 import { dockInset, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 export interface ProjectsScreenProps {
   machineId: string;
@@ -70,7 +71,7 @@ function ProjectChip({
       testID={`projects-chip-${project.id}`}
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
-      accessibilityLabel={`${label}，${count} 个任务`}
+      accessibilityLabel={t('proj.labelCount', { label, count })}
       onPress={onPress}
       style={({ pressed }) => [
         styles.chip,
@@ -115,10 +116,10 @@ function ProjectStats({
   const stats = useMemo(() => projectTaskStats(list), [list]);
 
   const cells = [
-    { value: stats.total, label: '全部任务' },
-    { value: stats.running, label: '进行中' },
-    { value: stats.done, label: '已完成' },
-    { value: stats.interrupted, label: '已中断' },
+    { value: stats.total, label: t('proj.allTasks') },
+    { value: stats.running, label: t('proj.running') },
+    { value: stats.done, label: t('proj.completed') },
+    { value: stats.interrupted, label: t('proj.interrupted') },
   ];
 
   return (
@@ -166,7 +167,7 @@ function ProjectCard({
           </Text>
         </View>
         {!isProjectUsable(project) ? (
-          <Text style={styles.missingTag}>目录不存在</Text>
+          <Text style={styles.missingTag}>{t('proj.dirMissing')}</Text>
         ) : null}
       </View>
       <ProjectStats project={project} sessions={sessions} />
@@ -274,7 +275,7 @@ export function ProjectsScreen({
         <HapticPressable
           testID="projects-add-chip"
           accessibilityRole="button"
-          accessibilityLabel="添加项目"
+          accessibilityLabel={t('vx.addProject')}
           onPress={onOpenManage}
           style={({ pressed }) => [
             styles.addChip,
@@ -294,7 +295,7 @@ export function ProjectsScreen({
 
       {current ? (
         <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>项目任务</Text>
+          <Text style={styles.sectionTitle}>{t('proj.projectTasks')}</Text>
           <Text style={styles.sectionCount}>{tasks.length}</Text>
         </View>
       ) : null}
@@ -307,12 +308,12 @@ export function ProjectsScreen({
         <Icon name="folder" size={17} color={theme.color.textMuted} />
       </View>
       <Text style={styles.emptyTitle}>
-        {projectsError ? '加载项目失败' : '还没有项目'}
+        {projectsError ? t('proj.loadFailed') : t('proj.empty')}
       </Text>
       <Text style={styles.emptyText}>
         {projectsError
           ? projectsError.message
-          : '项目对应设备上的工作目录，添加后就能按项目查看任务。'}
+          : t('proj.hint')}
       </Text>
       <HapticPressable
         accessibilityRole="button"
@@ -328,7 +329,7 @@ export function ProjectsScreen({
         ]}
       >
         <Text style={styles.emptyButtonText}>
-          {projectsError ? '重试' : '管理项目'}
+          {projectsError ? t('proj.retry') : t('proj.manage')}
         </Text>
       </HapticPressable>
     </View>
@@ -339,7 +340,7 @@ export function ProjectsScreen({
       {loading ? (
         <View style={styles.loading} testID="projects-loading">
           <ActivityIndicator color={theme.color.textMuted} />
-          <Text style={styles.loadingText}>加载中…</Text>
+          <Text style={styles.loadingText}>{t('proj.loading')}</Text>
         </View>
       ) : projects.length === 0 ? (
         <View
@@ -364,9 +365,11 @@ export function ProjectsScreen({
           ListHeaderComponent={header}
           ListEmptyComponent={
             <View style={styles.taskEmpty} testID="projects-task-empty">
-              <Text style={styles.taskEmptyTitle}>这个项目还没有任务</Text>
+              <Text style={styles.taskEmptyTitle}>
+                {t('proj.noTasks')}
+              </Text>
               <Text style={styles.taskEmptyText}>
-                点下面的「新建任务」开始。
+                {t('vx.emptyProjectHint')}
               </Text>
             </View>
           }

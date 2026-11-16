@@ -15,6 +15,7 @@ import {
   chooseHomeRecommendations,
 } from '../lib/task-home-recommendations';
 import { relativeTime } from '../lib/time';
+import { t } from '../i18n';
 import { archiveScopeFor } from '../store/devices';
 import { useUnreadTasks } from '../store/task-reads';
 import { useTaskAttention } from '../store/attention';
@@ -40,12 +41,13 @@ const covers = {
   travel: require('../../assets/task-covers/travel.jpg'),
   data: require('../../assets/task-covers/data.jpg'),
 };
-const statusText: Record<SessionStatus, string> = {
-  created: '还没开始',
-  running: '进行中',
-  idle: '已完成',
-  interrupted: '已中断',
-  error: '出错了',
+/** 状态文案要跟着语言走，所以是函数而不是常量表。 */
+const statusText: Record<SessionStatus, () => string> = {
+  created: () => t('home.statusCreated'),
+  running: () => t('home.statusRunning'),
+  idle: () => t('home.statusIdle'),
+  interrupted: () => t('home.statusInterrupted'),
+  error: () => t('home.statusError'),
 };
 const statusIcon: Record<SessionStatus, IconName> = {
   created: 'circle',
@@ -177,19 +179,21 @@ export function TaskHomeContent({
                   setRecentHeaderHeight(height);
               }}
             >
-              近期任务
+              {t('home.recentTasks')}
             </Text>
             {visibleRecent.map((task, index) => {
               const isUnread = unread.has(task.sessionId);
               // 本地集合覆盖"打开过"，摘要字段覆盖"冷启动／从没打开过"
               const pending =
                 waiting.has(task.sessionId) || Boolean(task.pendingInteraction);
-              const title = task.title?.trim() || '未命名任务';
-              const status = pending ? '等你确认' : statusText[task.status];
+              const title = task.title?.trim() || t('home.untitledTask');
+              const status = pending
+                ? t('home.awaitingConfirm')
+                : statusText[task.status]();
               const meta = [
                 status,
                 relativeTime(task.updatedAt, now),
-                isUnread ? '未读' : '',
+                isUnread ? t('home.unread') : '',
               ]
                 .filter(Boolean)
                 .join(' · ');
@@ -198,7 +202,7 @@ export function TaskHomeContent({
                   key={task.sessionId}
                   testID={`new-task-recent-${task.sessionId}`}
                   accessibilityRole="button"
-                  accessibilityLabel={`${title}，${meta}，继续任务`}
+                  accessibilityLabel={t('vx.continueTask', { title, meta })}
                   disabled={disabled}
                   onPress={() => onOpenSession(task.sessionId, task.cwd, title)}
                   style={styles.recentRow}
@@ -268,17 +272,17 @@ export function TaskHomeContent({
           style={[styles.discovery, styles.discoveryBody]}
         >
           <View style={styles.sectionRow}>
-            <Text style={styles.section}>试试这些？</Text>
+            <Text style={styles.section}>{t('home.suggestions')}</Text>
             <HapticPressable
               testID="new-task-shuffle"
               accessibilityRole="button"
-              accessibilityLabel="换一批推荐任务"
+              accessibilityLabel={t('home.shuffleRecommendations')}
               disabled={disabled}
               onPress={() => setRecommendations(chooseHomeRecommendations())}
               style={styles.shuffle}
             >
               <Icon name="retry" size={13} color={theme.color.textMuted} />
-              <Text style={styles.shuffleText}>换一批</Text>
+              <Text style={styles.shuffleText}>{t('home.shuffle')}</Text>
             </HapticPressable>
           </View>
           <ScrollView
@@ -293,7 +297,7 @@ export function TaskHomeContent({
                 testID={`new-task-recommendation-${task.id}`}
                 accessibilityRole="button"
                 accessibilityLabel={task.title}
-                accessibilityHint="填入新任务草稿，可修改后发送"
+                accessibilityHint={t('home.fillDraft')}
                 disabled={disabled}
                 onPress={() => onChoosePrompt(task.prompt)}
                 style={styles.card}

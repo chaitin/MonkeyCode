@@ -86,6 +86,7 @@ import {
 import { Icon } from '../ui/Icon';
 import { dockInset, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomBarInset } from '../ui/keyboard';
 import { showToast } from '../ui/toast';
@@ -172,21 +173,23 @@ export function prettyCwd(path: string): string {
     /[/\\]\.config[/\\]MonkeyAI[/\\]/i.test(out) ||
     /[/\\]MonkeyAI[/\\]workspaces[/\\]/i.test(out)
   ) {
-    return '临时工作区';
+    return t('workspace.tempWorkspace');
   }
 
   // 其它位置（比如用户自己指定的目录）：只换末段，父目录还能说明它在哪
   const parent = out.slice(0, out.length - last.length).replace(/[\\/]+$/, '');
-  return parent ? `${parent}/会话工作区` : '会话工作区';
+  return parent
+    ? t('workspace.sessionWorkspaceParent', { path: parent })
+    : t('workspace.sessionWorkspace');
 }
 
-/** 连接阶段的中文；exit 会覆盖成「进程已退出」。 */
-const PHASE_TEXT: Record<TerminalConnectionPhase, string> = {
-  idle: '未连接',
-  connecting: '连接中',
-  ready: '已连接',
-  offline: '已断开，重连中',
-  closed: '已关闭',
+/** 连接阶段文案；exit 会覆盖成「进程已退出」。做成取值函数，切语言才跟着变。 */
+const PHASE_TEXT: Record<TerminalConnectionPhase, () => string> = {
+  idle: () => t('workspace.notConnected'),
+  connecting: () => t('workspace.connecting'),
+  ready: () => t('workspace.connected'),
+  offline: () => t('workspace.reconnecting'),
+  closed: () => t('workspace.closed'),
 };
 
 /** 等待终端从 starting / closing 进入可以 attach 的状态。 */
@@ -273,7 +276,7 @@ function TerminalPane({
   const attach = useCallback(
     async (state: TerminalState): Promise<void> => {
       const terminalId = state.terminalId;
-      if (!terminalId) throw new Error('终端缺少 terminalId');
+      if (!terminalId) throw new Error(t('uiX.terminalNoId'));
       const attempt = attemptRef.current + 1;
       attemptRef.current = attempt;
       const existing = sessionRef.current;
@@ -352,7 +355,7 @@ function TerminalPane({
         current = next;
       }
       if (current.state === 'starting' || current.state === 'closing') {
-        throw new Error('终端启动超时，请稍后重试');
+        throw new Error(t('wsx.startTimeout'));
       }
       return current;
     },
@@ -468,7 +471,7 @@ function TerminalPane({
   const submit = useCallback((): void => {
     const session = sessionRef.current;
     if (!session || !session.canInput) {
-      setError('终端暂未取得输入控制权');
+      setError(t('workspace.noInputControl'));
       return;
     }
     if (input.length === 0) return;
@@ -498,13 +501,18 @@ function TerminalPane({
   const exitText =
     exit === null
       ? null
-      : `进程已退出（${exit.exitCode === undefined ? '未知' : exit.exitCode}）`;
+      : t('workspace.processExited', {
+          code:
+            exit.exitCode === undefined
+              ? t('workspace.processExitedUnknown')
+              : exit.exitCode,
+        });
 
   if (loading) {
     return (
       <View testID="workspace-terminal-loading" style={styles.centered}>
         <ActivityIndicator color={theme.color.textMuted} />
-        <Text style={styles.muted}>正在读取终端…</Text>
+        <Text style={styles.muted}>{t('wsx.loadingTerminal')}</Text>
       </View>
     );
   }
@@ -512,9 +520,9 @@ function TerminalPane({
   if (unsupported) {
     return (
       <View testID="workspace-terminal-unsupported" style={styles.centered}>
-        <Text style={styles.emptyTitle}>这台设备没有开启终端能力</Text>
+        <Text style={styles.emptyTitle}>{t('wsx.noTerminalCapability')}</Text>
         <Text style={styles.muted}>
-          在桌面端设置里打开终端后重新连接设备，这里才能启动终端。
+          {t('vx.terminalEnableHint')}
         </Text>
         <HapticPressable
           accessibilityRole="button"
@@ -524,7 +532,7 @@ function TerminalPane({
           }}
           hitSlop={8}
         >
-          <Text style={styles.retry}>重试</Text>
+          <Text style={styles.retry}>{t('wsx.retry')}</Text>
         </HapticPressable>
       </View>
     );
@@ -533,10 +541,11 @@ function TerminalPane({
   if (!info || !hasTerminal(info)) {
     return (
       <View testID="workspace-terminal-idle" style={styles.centered}>
-        <Text style={styles.emptyTitle}>这个会话还没有终端</Text>
+        <Text style={styles.emptyTitle}>{t('wsx.noTerminal')}</Text>
         <Text style={styles.muted}>
-          终端在会话工作目录里启动，同一台设备最多同时开
-          {` ${capability?.maxTerminals ?? 4} `}个。
+          {t('vx.terminalLimitHint', {
+            count: capability?.maxTerminals ?? 4,
+          })}
         </Text>
         {error ? (
           <Text testID="workspace-terminal-error" style={styles.errorText}>
@@ -558,7 +567,7 @@ function TerminalPane({
           {opening ? (
             <ActivityIndicator color={theme.color.primary} size="small" />
           ) : (
-            <Text style={styles.terminalOpenText}>打开终端</Text>
+            <Text style={styles.terminalOpenText}>{t('wsx.openTerminal')}</Text>
           )}
         </HapticPressable>
       </View>
@@ -574,12 +583,12 @@ function TerminalPane({
         </Text>
         <Text style={styles.terminalSize}>{`${size.cols}×${size.rows}`}</Text>
         <Text testID="workspace-terminal-phase" style={styles.terminalPhase}>
-          {exitText ?? PHASE_TEXT[phase]}
+          {exitText ?? PHASE_TEXT[phase]()}
         </Text>
         <View style={styles.terminalSpacer} />
         <HapticPressable
           accessibilityRole="button"
-          accessibilityLabel="关闭终端"
+          accessibilityLabel={t('wsx.closeTerminal')}
           testID="workspace-terminal-close"
           disabled={closing}
           onPress={() => {
@@ -592,7 +601,7 @@ function TerminalPane({
           ]}
         >
           <Text style={styles.terminalCloseText}>
-            {closing ? '关闭中…' : '关闭终端'}
+            {closing ? t('workspace.closing') : t('workspace.closeTerminal')}
           </Text>
         </HapticPressable>
       </View>
@@ -616,7 +625,7 @@ function TerminalPane({
         keyboardShouldPersistTaps="handled"
       >
         <Text selectable style={styles.terminalText}>
-          {output.length > 0 ? output : '（等待终端输出…）'}
+          {output.length > 0 ? output : t('workspace.waitingOutput')}
         </Text>
       </ScrollView>
 
@@ -624,7 +633,7 @@ function TerminalPane({
         <View style={styles.terminalExitRow}>
           <Text testID="workspace-terminal-exit" style={styles.terminalExit}>
             {exitText}
-            {exit?.outputTruncated ? ' · 早期输出已截断' : ''}
+            {exit?.outputTruncated ? t('workspace.truncated') : ''}
           </Text>
           <HapticPressable
             accessibilityRole="button"
@@ -635,7 +644,7 @@ function TerminalPane({
             }}
             hitSlop={8}
           >
-            <Text style={styles.terminalSendText}>重新打开</Text>
+            <Text style={styles.terminalSendText}>{t('wsx.reopen')}</Text>
           </HapticPressable>
         </View>
       ) : null}
@@ -662,7 +671,7 @@ function TerminalPane({
               value={input}
               onChangeText={setInput}
               onSubmitEditing={submit}
-              placeholder="输入命令，回车发送"
+              placeholder={t('wsx.commandPlaceholder')}
               placeholderTextColor={theme.color.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
@@ -679,7 +688,7 @@ function TerminalPane({
                 pressed && styles.refreshPressed,
               ]}
             >
-              <Text style={styles.terminalSendText}>发送</Text>
+              <Text style={styles.terminalSendText}>{t('wsx.send')}</Text>
             </HapticPressable>
           </>
         ) : (
@@ -694,8 +703,8 @@ function TerminalPane({
           >
             <Text style={styles.terminalClaimText}>
               {phase === 'ready'
-                ? '点击获取输入控制权'
-                : '连接建立后可以输入命令'}
+                ? t('workspace.takeInputControl')
+                : t('workspace.connectToType')}
             </Text>
           </HapticPressable>
         )}
@@ -733,7 +742,7 @@ export function WorkspaceScreen({
   const call = useCallback(
     async <T,>(fn: (client: AcpClient) => Promise<T>): Promise<T> => {
       const runtime = runtimeRef.current;
-      if (!runtime) throw new Error('设备连接尚未就绪');
+      if (!runtime) throw new Error(t('uiX.deviceNotReady'));
       await ensureConnected(runtime);
       return fn(runtime.client);
     },
@@ -989,9 +998,9 @@ export function WorkspaceScreen({
     「终端」现在接的是真实数据通道；打开时先查能力与会话默认终端，不会自动建进程。
   */
   const tabs: Array<{ id: WorkspaceTab; label: string; count?: number }> = [
-    { id: 'files', label: '文件' },
-    { id: 'changes', label: '变更', count: changeCount },
-    { id: 'terminal', label: '终端' },
+    { id: 'files', label: t('workspace.files') },
+    { id: 'changes', label: t('workspace.changes'), count: changeCount },
+    { id: 'terminal', label: t('workspace.terminal') },
   ];
 
   const toggleChange = useCallback((path: string): void => {
@@ -1022,7 +1031,7 @@ export function WorkspaceScreen({
           {treeLoading ? (
             <View testID="workspace-tree-loading" style={styles.stateBox}>
               <ActivityIndicator color={theme.color.textMuted} size="small" />
-              <Text style={styles.muted}>正在读取目录…</Text>
+              <Text style={styles.muted}>{t('wsx.loadingDir')}</Text>
             </View>
           ) : treeError ? (
             <View testID="workspace-tree-error" style={styles.stateBox}>
@@ -1038,12 +1047,12 @@ export function WorkspaceScreen({
                 }}
                 hitSlop={8}
               >
-                <Text style={styles.retry}>重试</Text>
+                <Text style={styles.retry}>{t('wsx.retry')}</Text>
               </HapticPressable>
             </View>
           ) : rootEntries.length === 0 ? (
             <View testID="workspace-tree-empty" style={styles.stateBox}>
-              <Text style={styles.muted}>这个目录是空的</Text>
+              <Text style={styles.muted}>{t('wsx.emptyDir')}</Text>
             </View>
           ) : (
             <FileTree
@@ -1074,7 +1083,7 @@ export function WorkspaceScreen({
       />
 
       <Text style={styles.footnote}>
-        长按文件名可复制路径 · HTML 文件按源码显示
+        {t('vx.fileTreeHint')}
       </Text>
     </View>
   );
@@ -1091,7 +1100,7 @@ export function WorkspaceScreen({
         <HapticPressable
           testID={`workspace-change-${file.path}`}
           accessibilityRole="button"
-          accessibilityLabel={`${file.path}，${OPERATION_TEXT[file.operation]}`}
+          accessibilityLabel={`${file.path}，${OPERATION_TEXT[file.operation]()}`}
           accessibilityState={{ expanded: open }}
           onPress={() => toggleChange(file.path)}
           style={({ pressed }) => [
@@ -1118,7 +1127,7 @@ export function WorkspaceScreen({
           <Text
             style={[styles.operation, operationStyle(file.operation, styles)]}
           >
-            {OPERATION_TEXT[file.operation]}
+            {OPERATION_TEXT[file.operation]()}
           </Text>
           {count ? (
             <>
@@ -1129,7 +1138,9 @@ export function WorkspaceScreen({
         </HapticPressable>
 
         {open && file.previousPath ? (
-          <Text style={styles.previousPath}>来自 {file.previousPath}</Text>
+          <Text style={styles.previousPath}>
+            {t('vx.fromLabel')} {file.previousPath}
+          </Text>
         ) : null}
 
         {open ? (
@@ -1142,7 +1153,7 @@ export function WorkspaceScreen({
                 onPress={() => retryDiff(file.path)}
                 hitSlop={8}
               >
-                <Text style={styles.retry}>重试</Text>
+                <Text style={styles.retry}>{t('wsx.retry')}</Text>
               </HapticPressable>
             </View>
           ) : state?.data ? (
@@ -1158,7 +1169,7 @@ export function WorkspaceScreen({
               style={styles.diffLoading}
             >
               <ActivityIndicator color={theme.color.textMuted} size="small" />
-              <Text style={styles.muted}>正在读取差异…</Text>
+              <Text style={styles.muted}>{t('wsx.loadingDiff')}</Text>
             </View>
           )
         ) : null}
@@ -1171,7 +1182,7 @@ export function WorkspaceScreen({
       return (
         <View testID="workspace-changes-loading" style={styles.centered}>
           <ActivityIndicator color={theme.color.textMuted} />
-          <Text style={styles.muted}>正在读取变更…</Text>
+          <Text style={styles.muted}>{t('wsx.loadingChanges')}</Text>
         </View>
       );
     }
@@ -1188,7 +1199,7 @@ export function WorkspaceScreen({
             }}
             hitSlop={8}
           >
-            <Text style={styles.retry}>重试</Text>
+            <Text style={styles.retry}>{t('wsx.retry')}</Text>
           </HapticPressable>
         </View>
       );
@@ -1197,9 +1208,9 @@ export function WorkspaceScreen({
     if (changes && !changes.git) {
       return (
         <View testID="workspace-changes-nogit" style={styles.centered}>
-          <Text style={styles.emptyTitle}>此目录不是 git 仓库</Text>
+          <Text style={styles.emptyTitle}>{t('wsx.notGit')}</Text>
           <Text style={styles.muted}>
-            在终端执行 git init 后，这里才会显示改动。
+            {t('vx.gitInitHint')}
           </Text>
         </View>
       );
@@ -1208,8 +1219,8 @@ export function WorkspaceScreen({
     if (!changes || changes.files.length === 0) {
       return (
         <View testID="workspace-changes-empty" style={styles.centered}>
-          <Text style={styles.emptyTitle}>工作区没有改动</Text>
-          <Text style={styles.muted}>改动过的文件会出现在这里。</Text>
+          <Text style={styles.emptyTitle}>{t('wsx.noChanges')}</Text>
+          <Text style={styles.muted}>{t('wsx.changedHint')}</Text>
         </View>
       );
     }
@@ -1219,9 +1230,9 @@ export function WorkspaceScreen({
         <View testID="workspace-summary" style={styles.summary}>
           <Text
             style={styles.summaryStrong}
-          >{`${changes.files.length} 个文件`}</Text>
+          >{t('workspace.filesCount', { count: changes.files.length })}</Text>
           <Text style={styles.summaryDot}>·</Text>
-          <Text style={styles.summaryText}>已修改</Text>
+          <Text style={styles.summaryText}>{t('wsx.modified')}</Text>
           {totals.loaded > 0 ? (
             <>
               <Text style={styles.plus}>{`+${totals.added}`}</Text>
@@ -1230,13 +1241,13 @@ export function WorkspaceScreen({
           ) : null}
           {totals.loaded > 0 && totals.loaded < changes.files.length ? (
             <Text style={styles.summaryCount}>
-              {`已统计 ${totals.loaded}/${changes.files.length}`}
+              {t('workspace.counted', { loaded: totals.loaded, total: changes.files.length })}
             </Text>
           ) : null}
           <View style={styles.summarySpacer} />
           <HapticPressable
             accessibilityRole="button"
-            accessibilityLabel="刷新变更"
+            accessibilityLabel={t('wsx.refreshChanges')}
             testID="workspace-changes-refresh"
             onPress={() => {
               loadChanges().catch(() => undefined);
@@ -1247,7 +1258,7 @@ export function WorkspaceScreen({
               pressed && styles.refreshPressed,
             ]}
           >
-            <Text style={styles.refreshText}>刷新</Text>
+            <Text style={styles.refreshText}>{t('c6.refresh')}</Text>
           </HapticPressable>
         </View>
 
@@ -1258,7 +1269,7 @@ export function WorkspaceScreen({
         >
           {changes.files.map(renderChangeBlock)}
           <Text style={styles.footnote}>
-            对比基准 HEAD · 变更尚未提交，可在桌面端执行 git commit
+            {t('vx.diffBaseHint')}
           </Text>
         </ScrollView>
       </View>
@@ -1282,7 +1293,7 @@ export function WorkspaceScreen({
         <HapticPressable
           testID="workspace-back"
           accessibilityRole="button"
-          accessibilityLabel="返回"
+          accessibilityLabel={t('uiX.back')}
           onPress={onBack}
           hitSlop={8}
           style={({ pressed }) => [styles.back, pressed && styles.backPressed]}
@@ -1294,7 +1305,7 @@ export function WorkspaceScreen({
           />
         </HapticPressable>
         <View style={styles.headerText}>
-          <Text style={styles.title}>工作区</Text>
+          <Text style={styles.title}>{t('wsx.title')}</Text>
           <Text numberOfLines={1} style={styles.subtitle}>
             {prettyCwd(cwd)}
           </Text>

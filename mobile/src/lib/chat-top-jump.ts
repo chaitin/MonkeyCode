@@ -4,6 +4,7 @@
  * [POS]: Chat screen presentation; does not mutate messages or scroll state.
  */
 import type { ChatMessage } from '../types';
+import { t } from '../i18n';
 
 /** 用户消息滚出视口上沿超过该距离后，才显示顶部定位按钮。 */
 export const TOP_JUMP_GAP = 72;
@@ -29,10 +30,10 @@ export function userMessageLabel(message: ChatMessage): string {
   if (text) return text;
   for (const part of message.parts) {
     if (part.type === 'file' && part.name.trim()) {
-      return '[附件] ' + part.name;
+      return t('c7.attachment', { name: part.name });
     }
   }
-  return '查看本轮提问';
+  return t('c7.viewPrompt');
 }
 
 /**

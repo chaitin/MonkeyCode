@@ -9,6 +9,7 @@ import { normalizeDevice, sameDirectoryVersion } from '../lib/contract';
 import type { RemoteDeviceView } from '../lib/contract';
 import type { DeviceAvailability, DeviceEntry } from '../types';
 import { createLogger } from '../lib/log';
+import { t } from '../i18n';
 import { joinUrl, requestJson } from './http';
 
 const dirLog = createLogger('devices');
@@ -101,10 +102,10 @@ export async function listDevices(
     const result = await readDirectoryOnce(serverUrl, token, options.signal);
     if (!result.changed) return { devices: result.devices, total: result.total };
     if (attempt === attempts) {
-      throw new DirectoryError('directory_changed', '设备目录在分页期间发生变化');
+      throw new DirectoryError('directory_changed', t('api.dev.changedDuringPaging'));
     }
   }
-  throw new DirectoryError('directory_changed', '设备目录在分页期间发生变化');
+  throw new DirectoryError('directory_changed', t('api.dev.changedDuringPaging'));
 }
 
 type DirectoryPass =
@@ -139,32 +140,32 @@ async function readDirectoryOnce(
     );
 
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      invalid('设备目录响应不是对象');
+      invalid(t('api.dev.badResponse'));
     }
-    dirLog.info(`第 ${page} 页响应`, {
+    dirLog.info(t('vx.pageResponse', { page }), {
       items: Array.isArray(body.items) ? body.items.length : 'not-array',
       total: body.total,
       version: String(body.version).slice(0, 16),
     });
     const items = body.items;
     const pageTotal = body.total;
-    if (!Array.isArray(items)) invalid('设备目录缺少 items');
-    if (!isNonNegativeInteger(pageTotal)) invalid('设备目录 total 非法');
+    if (!Array.isArray(items)) invalid(t('api.dev.missingItems'));
+    if (!isNonNegativeInteger(pageTotal)) invalid(t('api.dev.badTotal'));
     if (body.page !== undefined && body.page !== page) {
-      invalid('设备目录页码回显不一致');
+      invalid(t('api.dev.pageEcho'));
     }
     if (
       body.page_size !== undefined &&
       body.page_size !== DEVICE_DIRECTORY_PAGE_SIZE
     ) {
-      invalid('设备目录每页条数不是 100');
+      invalid(t('api.dev.badPageSize'));
     }
     if (pageTotal > MAX_DEVICES) {
-      throw new DirectoryError('directory_too_large', '设备目录超过 10 页');
+      throw new DirectoryError('directory_too_large', t('api.dev.tooManyPages'));
     }
 
     if (page === 1) {
-      if (!isVersionValue(body.version)) invalid('设备目录缺少版本号');
+      if (!isVersionValue(body.version)) invalid(t('api.dev.missingVersion'));
       version = body.version;
       total = pageTotal;
     } else if (
@@ -176,13 +177,13 @@ async function readDirectoryOnce(
 
     for (const row of items) {
       if (!row || typeof row !== 'object' || Array.isArray(row)) {
-        invalid('设备条目不是对象');
+        invalid(t('api.dev.badEntry'));
       }
       const device = normalizeDevice(row as Record<string, unknown>);
-      if (!device.machineId) invalid('设备条目缺少 machine_id');
+      if (!device.machineId) invalid(t('api.dev.entryMissingMachine'));
       // 重复 machine_id 会让列表 key 冲突、票据串到别的设备
       if (seen.has(device.machineId)) {
-        throw new DirectoryError('duplicate_machine_id', '设备目录出现重复 machine_id');
+        throw new DirectoryError('duplicate_machine_id', t('api.dev.duplicateMachine'));
       }
       seen.add(device.machineId);
       devices.push({ ...device, availability: deriveAvailability(device) });
@@ -191,12 +192,12 @@ async function readDirectoryOnce(
     if (devices.length >= total) break;
     // 未取满 total 却拿到不满一页：说明服务端少给了数据
     if (items.length !== DEVICE_DIRECTORY_PAGE_SIZE) {
-      invalid('设备目录条目少于 total');
+      invalid(t('api.dev.fewerThanTotal'));
     }
   }
 
   if (devices.length < total) {
-    throw new DirectoryError('directory_too_large', '设备目录超过 10 页');
+    throw new DirectoryError('directory_too_large', t('api.dev.tooManyPages'));
   }
   return { changed: false, devices, total };
 }

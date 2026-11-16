@@ -24,6 +24,7 @@ import { Icon } from '../ui/Icon';
 import type { IconName } from '../ui/Icon';
 import type { Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 /** 吸顶导航行的高度（不含状态栏）。 */
 export const APP_NAV_HEIGHT = 56;
@@ -115,7 +116,7 @@ export function AppNav({
           <HapticPressable
             testID="tasks-drawer-open"
             accessibilityRole="button"
-            accessibilityLabel="打开任务列表"
+            accessibilityLabel={t('vx.openTaskList')}
             onPress={onOpenTasks}
             style={styles.drawerButton}
           >

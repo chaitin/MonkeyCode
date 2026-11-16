@@ -18,6 +18,7 @@ import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { SheetContent } from './SheetContent';
 import { SheetSelectionIndicator } from './SheetControls';
+import { t } from '../i18n';
 
 export interface DeviceSheetProps {
   /** 当前设备；sheet 里打勾 */
@@ -28,12 +29,12 @@ export interface DeviceSheetProps {
 
 /** 不可用原因的文案。与分组标题是两回事：组说「这批设备怎么了」，行说「这一台怎么了」。 */
 const STATUS_TEXT: Record<DeviceAvailability, string> = {
-  available: '在线',
-  offline: '离线',
-  revoked: '已撤销',
-  remote_disabled: '未开启远程访问',
-  no_execution: '不支持远程执行',
-  incompatible: '版本不兼容',
+  available: t('comp.online'),
+  offline: t('comp.offline'),
+  revoked: t('comp.revoked'),
+  remote_disabled: t('comp.remoteOff'),
+  no_execution: t('comp.noRemoteExec'),
+  incompatible: t('comp.versionMismatch'),
 };
 
 /** 行副标题：`平台 · 状态描述`。 */
@@ -63,14 +64,14 @@ export function DeviceSheet({
   return (
     <SheetContent
       testID="device-sheet"
-      title="切换设备"
-      description="任务在所选设备上执行，切换后会话列表随之更新。"
+      title={t('uiX.switchDevice')}
+      description={t('uiX.switchDeviceHint')}
       closeTestID="device-sheet-close"
       onClose={onClose}
     >
       {groups.length === 0 ? (
         <Text style={styles.empty} testID="device-sheet-empty">
-          还没有可执行设备 · 在电脑上安装并登录 MonkeyAI 后会自动出现在这里
+          {t('vx.noDeviceHint')}
         </Text>
       ) : null}
 
@@ -173,9 +174,10 @@ function DeviceRow({
       <View
         testID={`device-sheet-item-${device.machineId}`}
         accessibilityRole="text"
-        accessibilityLabel={`${
-          device.displayName || device.machineId
-        }（${metaText(device)}，不可选择）`}
+        accessibilityLabel={t('c7.cannotSelect', {
+          name: device.displayName || device.machineId,
+          meta: metaText(device),
+        })}
         accessibilityState={{ selected: current, disabled: true }}
         style={[styles.row, !first && styles.rowDivider, styles.rowDisabled]}
       >
@@ -188,7 +190,9 @@ function DeviceRow({
     <HapticPressable
       testID={`device-sheet-item-${device.machineId}`}
       accessibilityRole="radio"
-      accessibilityLabel={`切换到 ${device.displayName || device.machineId}`}
+      accessibilityLabel={t('comp.switchTo', {
+        name: device.displayName || device.machineId,
+      })}
       accessibilityState={{ selected: current, disabled: false }}
       onPress={() => onSelect(device.machineId)}
       style={({ pressed }) => [

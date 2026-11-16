@@ -41,6 +41,7 @@ import { SheetHeightContext } from './sheet-height';
 import { SheetDismissContext } from './sheet-dismiss';
 import { WindowSafeArea } from './window-safe-area';
 import { NativeDrawerGestureScope } from './drawer-gesture';
+import { t } from '../i18n';
 
 const keyboardLog = createLogger('native-page-keyboard');
 
@@ -87,7 +88,7 @@ function Content({ pageKey }: { pageKey: string }) {
       !isSheetPage &&
       pageHeight > 0
     ) {
-      keyboardLog.info('页面键盘布局', {
+      keyboardLog.info(t('c5.pageKeyboardLayout'), {
         pageKey,
         pageHeight,
         keyboardHeight: keyboard,
@@ -148,7 +149,7 @@ function Content({ pageKey }: { pageKey: string }) {
             <View testID="native-chat-loading" style={styles.loading}>
               <ActivityIndicator
                 color={theme.color.textMuted}
-                accessibilityLabel="正在加载对话"
+                accessibilityLabel={t('c5.loadingConversation')}
               />
             </View>
           )}
@@ -262,7 +263,7 @@ export function SheetPanel({
           <Pressable
             testID="native-sheet-scrim"
             accessibilityRole="button"
-            accessibilityLabel="关闭弹层"
+            accessibilityLabel={t('vx.closeSheet')}
             disabled={!onDismiss}
             onPress={onDismiss}
             style={styles.sheetScrimHit}

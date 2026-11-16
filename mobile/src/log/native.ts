@@ -10,6 +10,7 @@
 import { NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 
 import type { AppLogFile } from './types';
+import { t } from '../i18n';
 
 interface AppLogsNative {
   /** 同步追加一行；返回是否写入成功。写入失败不能抛到业务链路。 */
@@ -109,7 +110,7 @@ export async function listAppLogs(): Promise<AppLogFile[]> {
 
 export async function shareAppLog(name: string): Promise<void> {
   const module = native();
-  if (!module) throw new Error('当前平台不支持日志导出');
+  if (!module) throw new Error(t('vx.logExportUnsupported'));
   await module.share(name);
 }
 

@@ -62,6 +62,7 @@ import { setBridgeFactory } from './bridge-registry';
 import { setTaskAttention, resetTaskAttention } from './attention';
 import type { SessionRuntime } from './sessions';
 import { acquireRuntime, ensureConnected, releaseRuntime } from './sessions';
+import { t } from '../i18n';
 
 /** 历史首页条数；与 plan 的 30 对齐。 */
 const log = createLogger('chat');
@@ -1904,7 +1905,7 @@ function ensureInteractionBridge(runtime: SessionRuntime): void {
     */
     loadBody: async ref => {
       if (!runtime.service.interaction) {
-        throw new Error('设备未提供交互正文读取');
+        throw new Error(t('vx.interactionBodyUnsupported'));
       }
       return runtime.service.interaction({
         sessionId: ref.sessionId,
@@ -2928,7 +2929,7 @@ export function useChat(
     ): Promise<UploadedAttachment> => {
       const runtime = active;
       if (!runtime) {
-        throw new ApiError('acp_not_connected', 0, '会话还没有连上');
+        throw new ApiError('acp_not_connected', 0, t('c7.sessionNotConnected'));
       }
       return uploadOne(
         runtime.machineId,
@@ -2996,7 +2997,7 @@ export function useChat(
       if (bindingMatches(runtime.machineId, sessionId)) {
         state.error = toError(
           new Error(
-            '拿不到本轮的执行标识，无法停止：稍后重试；若一直如此，请把执行设备更新到最新版本',
+            t('chatErr.turnIdUnavailable'),
           ),
         );
         emit();
@@ -3459,7 +3460,7 @@ export async function stopBackgroundTask(
   try {
     await ensureConnected(runtime);
     if (task.type === 'agent') {
-      if (!task.sessionId) throw new Error('子任务尚未就绪，请稍后重试');
+      if (!task.sessionId) throw new Error(t('chatErr.subtaskNotReady'));
       const child = await runtime.service.history(task.sessionId, 1);
       await runtime.writer.cancel(task.sessionId, child.details?.executionId);
     } else {

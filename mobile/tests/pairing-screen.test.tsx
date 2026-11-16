@@ -100,14 +100,18 @@ it('fetches the scanned server team name and shows the destination before the co
   expect(rendered.indexOf(payload.serverUrl)).toBeLessThan(
     rendered.indexOf('ABCD-EFGH'),
   );
-  const expiry = () =>
+  const expiryNode =
     tree.root
       .findAll(
         node =>
           node.props.testID === 'pairing-expiry' &&
           typeof node.type === 'string',
-      )[0]
-      .props.children.join('');
+      )[0];
+  // 文案现在是一个带占位符的整句，不再拆成数组。
+  const expiry = () => {
+    const children = expiryNode.props.children;
+    return Array.isArray(children) ? children.join('') : String(children);
+  };
   expect(expiry()).toBe('验证码 60 秒内有效');
   await advance(1000);
   expect(expiry()).toBe('验证码 59 秒内有效');

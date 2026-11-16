@@ -9,6 +9,7 @@
  */
 
 import type { AcpClient } from '../services';
+import { t } from '../i18n';
 
 /** 目录分页方法名；远程白名单内。 */
 export const DIRECTORIES_LIST_METHOD = '_monkeyai/directories/list';
@@ -20,7 +21,9 @@ export const DIRECTORY_PAGE_SIZE = 100;
 export const DIRECTORY_ROOTS_MAX = 32;
 
 /** 没有读取权限时给用户看的固定文案。 */
-export const DIRECTORY_DENIED_TEXT = '该目录无读取权限，无法作为工作目录。';
+export function directoryDeniedText(): string {
+  return t('api.dir.noReadPermission');
+}
 
 /** 快捷入口或子目录项。`home` 只出现在根目录里的用户主目录上。 */
 export interface DirectoryChoice {
@@ -120,7 +123,7 @@ export function normalizeDirectoryChoice(
 }
 
 function choices(value: unknown): DirectoryChoice[] {
-  if (!Array.isArray(value)) invalid('目录选择项不是数组');
+  if (!Array.isArray(value)) invalid(t('api.dir.badSelection'));
   const out: DirectoryChoice[] = [];
   for (const row of value) {
     const choice = normalizeDirectoryChoice(row);
@@ -132,24 +135,24 @@ function choices(value: unknown): DirectoryChoice[] {
 /** 响应归一。target 只做形状校验，字段缺失时给空串（界面不依赖）。 */
 export function normalizeDirectoryPage(payload: unknown): DirectoryPage {
   const body = record(payload);
-  if (!body) invalid('目录响应不是对象');
+  if (!body) invalid(t('api.dir.badShape'));
 
   const path = str(body.path);
   const revision = str(body.revision);
-  if (!path) invalid('目录响应缺少 path');
-  if (!revision) invalid('目录响应缺少 revision');
+  if (!path) invalid(t('api.dir.missingPath'));
+  if (!revision) invalid(t('api.dir.missingRevision'));
 
   const target = record(body.target);
-  if (!target) invalid('目录响应缺少 target');
+  if (!target) invalid(t('api.dir.missingTarget'));
 
   const parentValue = body.parent;
   if (parentValue !== null && parentValue !== undefined && typeof parentValue !== 'string') {
-    invalid('目录响应的 parent 非法');
+    invalid(t('api.dir.badParent'));
   }
 
   const rawNext = body.nextOffset;
   if (rawNext !== null && rawNext !== undefined && !isOffset(rawNext)) {
-    invalid('目录响应的 nextOffset 非法');
+    invalid(t('api.dir.badNext'));
   }
 
   return {
@@ -183,7 +186,7 @@ export async function listDirectories(
   }
   if (params.offset !== undefined) {
     if (!isOffset(params.offset)) {
-      throw new DirectoriesError('invalid_offset', 'offset 必须是非负安全整数');
+      throw new DirectoriesError('invalid_offset', t('api.dir.badOffset'));
     }
     request.offset = params.offset;
   }
@@ -222,29 +225,29 @@ export function isDirectoryDenied(code: string): boolean {
 export function directoriesErrorText(code: string): string {
   switch (code) {
     case 'permission_denied':
-      return DIRECTORY_DENIED_TEXT;
+      return directoryDeniedText();
     case 'directory_path_invalid':
-      return '路径无效：请输入绝对路径。';
+      return t('api.dir.badPath');
     case 'directory_unavailable':
-      return '目录不存在或无法读取。';
+      return t('api.dir.notFound');
     case 'directory_changed':
-      return '目录内容已变化，请重新加载。';
+      return t('api.dir.changed');
     case 'directory_busy':
-      return '目录正忙，请稍后重试。';
+      return t('api.dir.busy');
     case 'directory_timeout':
-      return '读取目录超时，请重试。';
+      return t('api.dir.timeout');
     case 'invalid_offset':
-      return '目录读取位置无效，请重新打开目录。';
+      return t('api.dir.badPosition');
     case 'invalid_response':
-      return '目录列表格式异常，请升级桌面端后重试。';
+      return t('api.dir.listFormat');
     case 'network_error':
     case 'request_timeout':
-      return '网络不可用，检查连接后重试。';
+      return t('api.shared.networkCheckRetry');
     case 'acp_not_connected':
     case 'acp_connection_closed':
     case 'acp_request_timeout':
-      return '与设备的连接已断开，正在重连。';
+      return t('api.shared.reconnecting');
     default:
-      return `读取目录失败（${code}）。`;
+      return t('c7.dirReadFailed', { code });
   }
 }

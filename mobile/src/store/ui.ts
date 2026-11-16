@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolvePrivateImageUri } from '../native/file-transfer';
 
+import { asLocale, initialLocale, type Locale } from '../i18n';
 import { DEFAULT_ACCENT, type AccentName } from '../ui/palettes';
 import {
   DEFAULT_DISPLAY_SCALE,
@@ -67,6 +68,13 @@ export const UI_KEYS = {
   chatBackground: 'ui.chatBackground',
   chatBackgroundOpacity: 'ui.chatBackgroundOpacity',
   userMarkdown: 'ui.userMarkdown',
+  /**
+   * 界面语言。
+   *
+   * 没存过时跟随系统（首次启动按手机语言选），一旦用户手动选过就一直是那个值。
+   * 与其它偏好同一条读写路径，i18n 模块不另开存储。
+   */
+  locale: 'ui.locale',
 } as const;
 
 export interface UIState {
@@ -84,6 +92,8 @@ export interface UIState {
   haptics: boolean;
   /** 显示比例档位：小 70% / 中 85% / 大 100% */
   displayScale: DisplayScale;
+  /** 界面语言；首次启动由系统语言决定 */
+  locale: Locale;
   /** 当前要连的设备；null 表示还没选过 */
   activeMachineId: string | null;
   /** activeMachineId 属于哪个账号（`serverUrl#userId`）；换账号时据此清空 */
@@ -127,6 +137,7 @@ const DEFAULT_STATE: UIState = {
   motionReducedUserSet: false,
   haptics: true,
   displayScale: DEFAULT_DISPLAY_SCALE,
+  locale: initialLocale(),
   activeMachineId: null,
   activeMachineAccount: null,
   introSeen: false,
@@ -192,6 +203,7 @@ export function loadUI(): Promise<void> {
         UI_KEYS.sessionGroups,
         UI_KEYS.haptics,
         UI_KEYS.displayScale,
+        UI_KEYS.locale,
         UI_KEYS.drawerProjects,
         UI_KEYS.chatBackground,
         UI_KEYS.chatBackgroundOpacity,
@@ -222,6 +234,10 @@ export function loadUI(): Promise<void> {
         // 只有明确写过的 '0' 才算关闭；读不到（首次启动）保持默认开
         haptics: map[UI_KEYS.haptics] !== '0',
         displayScale: asDisplayScale(map[UI_KEYS.displayScale] ?? null),
+        // 读不到就跟随系统；存过的值即使当前系统换了语言也保持用户选择
+        locale: map[UI_KEYS.locale]
+          ? asLocale(map[UI_KEYS.locale])
+          : initialLocale(),
         activeMachineId: map[UI_KEYS.activeMachineId] || null,
         activeMachineAccount: map[UI_KEYS.activeMachineAccount] || null,
         introSeen: map[UI_KEYS.introSeen] === '1',
@@ -382,6 +398,14 @@ export function setDisplayScale(scale: DisplayScale): void {
   if (state.displayScale === scale) return;
   state = { ...state, displayScale: scale };
   persist(UI_KEYS.displayScale, scale);
+  emit();
+}
+
+/** 改界面语言；只写偏好，实际切换由 LocaleProvider 同步到 i18n 核心。 */
+export function setLocalePreference(locale: Locale): void {
+  if (state.locale === locale) return;
+  state = { ...state, locale };
+  persist(UI_KEYS.locale, locale);
   emit();
 }
 

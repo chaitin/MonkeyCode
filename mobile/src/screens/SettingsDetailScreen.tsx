@@ -35,6 +35,7 @@ import {
 import { useDevices } from '../store/devices';
 import { useSettingsConfig, useSettingsQuery } from '../store/settings';
 import { SettingsPage } from '../ui/settings/SettingsPage';
+import { LanguageSettings } from './LanguageSettings';
 import {
   SettingsSection,
   SettingsSectionHeading,
@@ -59,6 +60,7 @@ import {
 } from '../api/feedback';
 import { AppLogsSection } from '../components/AppLogsSection';
 import { CrashLogsSection } from '../components/CrashLogsSection';
+import { t } from '../i18n';
 import {
   QueryState,
   ResourceSettingsScreen,
@@ -74,19 +76,20 @@ export type SettingsDetailPage =
   | 'connection'
   | 'feedback'
   | ResourcePage;
-const titles: Record<SettingsDetailPage, string> = {
-  conversation: '对话展示',
-  interaction: '交互反馈',
-  language: '语言',
-  notifications: '任务通知',
-  cache: '本机缓存',
-  connection: '连接状态',
+/** 页面标题。用取值函数：写成常量会在模块加载时就定下文案。 */
+const titles: Record<SettingsDetailPage, () => string> = {
+  conversation: () => t('settingsX.conversation'),
+  interaction: () => t('settingsX.interaction'),
+  language: () => t('settingsX.language'),
+  notifications: () => t('settingsX.notifications'),
+  cache: () => t('settingsX.cache'),
+  connection: () => t('settingsX.connection'),
   // main 已移除独立的「检查更新」页，只保留标题改动
-  feedback: '反馈问题',
-  experts: '专家',
-  skills: '技能',
-  rules: '规则',
-  connectors: '连接器',
+  feedback: () => t('settingsX.feedback'),
+  experts: () => t('settingsX.experts'),
+  skills: () => t('settingsX.skills'),
+  rules: () => t('settingsX.rules'),
+  connectors: () => t('settingsX.connectors'),
 };
 export function SettingsDetailScreen({
   page,
@@ -106,7 +109,7 @@ export function SettingsDetailScreen({
   const { devices } = useDevices();
   const deviceName =
     devices.find(x => x.machineId === machineId)?.displayName ||
-    '未选择执行设备';
+    t('settingsX.noDevice');
   if (['experts', 'skills', 'rules', 'connectors'].includes(page))
     return (
       <ResourceSettingsScreen
@@ -121,20 +124,20 @@ export function SettingsDetailScreen({
     );
   return (
     <SettingsPage
-      title={titles[page]}
+      title={titles[page]()}
       onBack={onBack}
       backTestID={`settings-${page}-back`}
     >
       {page === 'notifications' ? (
-        <Text style={styles.note}>目前暂不支持通知推送。</Text>
+        <Text style={styles.note}>{t('settingsX.noPush')}</Text>
       ) : null}
       {page === 'conversation' ? (
         <>
-          <SettingsSection label="本机显示">
+          <SettingsSection label={t('settingsX.localDisplay')}>
             <SettingsControlField
               testID="settings-user-markdown"
-              label="用户消息 Markdown"
-              description="显示加粗、代码与列表等排版。"
+              label={t('settingsX.userMarkdown')}
+              description={t('settingsX.userMarkdownHint')}
               value={ui.userMarkdown}
               onValueChange={setUserMarkdown}
             />
@@ -147,19 +150,19 @@ export function SettingsDetailScreen({
       ) : null}
       {page === 'interaction' ? (
         <>
-          <SettingsSection label="交互反馈">
+          <SettingsSection label={t('settingsX.interaction')}>
             <SettingsControlField
               testID="settings-motion"
-              label="精简动效"
-              description="减少页面切换与内容收展动画。"
+              label={t('settingsX.motionReduced')}
+              description={t('settingsX.motionReducedHint')}
               value={ui.motionReduced}
               onValueChange={setMotionReduced}
             />
             {supportsHaptics() ? (
               <SettingsControlField
                 testID="settings-haptics"
-                label="震动反馈"
-                description="长按、选择、发送时提供触觉提示。"
+                label={t('settingsX.haptics')}
+                description={t('settingsX.hapticsHint')}
                 value={ui.haptics}
                 onValueChange={v => {
                   setHaptics(v);
@@ -169,18 +172,11 @@ export function SettingsDetailScreen({
             ) : null}
           </SettingsSection>
           <Text style={styles.note}>
-            系统开启减少动态效果时，优先遵循系统设置。
+            {t('settingsX.motionNote')}
           </Text>
         </>
       ) : null}
-      {page === 'language' ? (
-        <>
-          <SettingsSection label="界面语言">
-            <SettingsRow label="简体中文" value="当前使用" />
-          </SettingsSection>
-          <Text style={styles.note}>目前仅支持简体中文。</Text>
-        </>
-      ) : null}
+      {page === 'language' ? <LanguageSettings /> : null}
       {page === 'cache' ? <CachePreference /> : null}
       {page === 'connection' ? (
         <ConnectionDetails machineId={machineId} deviceName={deviceName} />
@@ -213,25 +209,30 @@ function ToolSummaryPreference({
       );
       await query.reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '保存失败');
+      setError(
+        e instanceof Error ? e.message : t('settingsX.saveFailed'),
+      );
     } finally {
       setSaving(false);
     }
   };
   return (
     <>
-      <SettingsSection label="执行设备" value={deviceName}>
+      <SettingsSection
+        label={t('settingsX.deviceSection')}
+        value={deviceName}
+      >
         <SettingsControlField
           testID="settings-tool-summary"
-          label="工具小结"
-          description="控制执行设备是否生成工具小结。"
+          label={t('settingsX.toolSummary')}
+          description={t('settingsX.toolSummaryHint')}
           value={query.value?.display?.tool_summaries === true}
           disabled={!query.value || saving}
           onValueChange={v => update(v)}
         />
       </SettingsSection>
       <Text style={styles.note}>
-        此项作用于 {deviceName}，其他连接这台设备的客户端也会受影响。
+        {t('settingsX.toolSummaryNote', { device: deviceName })}
       </Text>
       <QueryState
         loading={query.loading}
@@ -252,12 +253,12 @@ function CachePreference() {
   const [error, setError] = useState<string | null>(null);
   const clear = () =>
     Alert.alert(
-      '清除本机对话缓存',
-      '再次打开对话时会重新加载，不删除远端任务，也不会退出账号。',
+      t('settingsX.clearCacheTitle'),
+      t('settingsX.clearCacheConfirm'),
       [
-        { text: '取消', style: 'cancel' },
+        { text: t('settingsX.cancel'), style: 'cancel' },
         {
-          text: '清除',
+          text: t('settingsX.clear'),
           style: 'destructive',
           onPress: () => {
             if (!session || clearing) return;
@@ -269,10 +270,14 @@ function CachePreference() {
                 return clearAccountArchives(session.serverUrl, session.userId);
               })
               .then(() => {
-                showToast('本机对话缓存已清除');
+                showToast(t('settingsX.cacheCleared'));
                 return query.reload();
               })
-              .catch(e => setError(e instanceof Error ? e.message : '清理失败'))
+              .catch(e =>
+                setError(
+                  e instanceof Error ? e.message : t('settingsX.clearFailed'),
+                ),
+              )
               .finally(() => setClearing(false));
           },
         },
@@ -280,16 +285,18 @@ function CachePreference() {
     );
   return (
     <>
-      <SettingsSection label="本机对话缓存">
+      <SettingsSection label={t('settingsX.localCache')}>
         <SettingsRow
-          label="缓存大小"
+          label={t('settingsX.cacheSize')}
           value={
-            query.value === null ? '读取中…' : formatArchiveBytes(query.value)
+            query.value === null
+              ? t('settingsX.reading')
+              : formatArchiveBytes(query.value)
           }
         />
       </SettingsSection>
       <Text style={styles.note}>
-        当前账号在这台手机上缓存的对话内容。清除不会删除远端任务、账号资料或外观偏好。
+        {t('settingsX.cacheNote')}
       </Text>
       <QueryState
         loading={query.loading}
@@ -303,7 +310,7 @@ function CachePreference() {
           onPress={clear}
         >
           <SettingsButton.Label>
-            {clearing ? '正在清理…' : '清除缓存'}
+            {clearing ? t('settingsX.clearing') : t('settingsX.clearCache')}
           </SettingsButton.Label>
         </SettingsButton>
       </View>
@@ -328,12 +335,12 @@ function ConnectionDetails({
   const systemName = devicePlatformName(info?.platform);
   const probe = useCallback(async () => {
     const s = auth.current();
-    if (!s) throw new Error('请先登录');
+    if (!s) throw new Error(t('settingsX.needLogin'));
     const token = await auth.accessToken();
     assertAccount(key);
     await fetchMe({ serverUrl: s.serverUrl, accessToken: token });
     assertAccount(key);
-    return '正常';
+    return t('settingsX.ok');
   }, [key]);
   const server = useSettingsQuery(key, probe);
   useEffect(() => {
@@ -349,67 +356,86 @@ function ConnectionDetails({
       live = false;
     };
   }, []);
-  const diagnostic = `客户端：${
-    info?.device_name || '手机'
-  }\n版本：${APP_VERSION}\n系统：${systemName} ${
-    info?.os_version || ''
-  }\nClient ID：${clientId || '暂不可用'}\n服务器：${
-    session?.serverUrl || '未登录'
-  }\n服务器连接：${
-    server.value || (server.loading ? '检测中' : '连接失败')
-  }\n执行设备：${deviceName}\n设备状态：${
-    stale || devicesError ? '未更新' : device?.status || '未选择'
-  }\n远程访问：${device?.accessState || '未知'}\nACP：${phase}`;
+  // 诊断信息按行拼：一行一个短句，翻译时不会搞乱换行与冒号的位置。
+  const diagnostic = [
+    `${t('settingsX.diagnosticClient')}：${info?.device_name || t('settingsX.phone')}`,
+    `${t('settingsX.diagnosticVersion')}：${APP_VERSION}`,
+    `${t('settingsX.diagnosticSystem')}：${systemName} ${info?.os_version || ''}`.trim(),
+    `${t('settingsX.diagnosticClientId')}：${clientId || t('settingsX.unavailable')}`,
+    `${t('settingsX.diagnosticServer')}：${session?.serverUrl || t('settingsX.notSignedIn')}`,
+    `${t('settingsX.server')}：${
+      server.value || (server.loading ? t('settingsX.checking') : t('settingsX.connectFailed'))
+    }`,
+    `${t('settingsX.diagnosticDevice')}：${deviceName}`,
+    `${t('settingsX.diagnosticDeviceState')}：${
+      stale || devicesError
+        ? t('settingsX.notUpdated')
+        : device?.status || t('settingsX.notSelected')
+    }`,
+    `${t('settingsX.diagnosticRemote')}：${
+      device?.accessState || t('settingsX.unknown')
+    }`,
+    `ACP：${phase}`,
+  ].join('\n');
   return (
     <>
-      <SettingsSection label="这台手机">
+      <SettingsSection label={t('settingsX.thisPhone')}>
         <SettingsRow
           testID="connection-client"
           label={`${systemName} ${info?.os_version || ''}`.trim()}
-          subtitle={info?.device_name || '设备名称暂不可用'}
+          subtitle={info?.device_name || t('settingsX.deviceNameUnavailable')}
           leading={<DevicePlatformIcon platform={info?.platform} size={21} />}
         />
-        <SettingsRow label="应用版本" value={APP_VERSION} />
+        <SettingsRow
+          label={t('settingsX.appVersion')}
+          value={APP_VERSION}
+        />
         <SettingsRow
           label="Client ID"
           testID="connection-client-id"
-          subtitle={clientId || '暂不可用'}
+          subtitle={clientId || t('settingsX.unavailable')}
           showChevron={false}
           onPress={
             clientId
               ? () => {
                   Clipboard.setString(clientId);
-                  showToast('Client ID 已复制');
+                  showToast(t('settingsX.clientIdCopied'));
                 }
               : undefined
           }
         />
       </SettingsSection>
-      <SettingsSection label="服务器">
+      <SettingsSection label={t('settingsX.server')}>
         <SettingsRow
-          label={session?.serverUrl || '未登录'}
-          value={server.value || (server.loading ? '检测中…' : '连接失败')}
-        />
-      </SettingsSection>
-      <SettingsSection label="执行设备">
-        <SettingsRow
-          label={deviceName}
-          subtitle={`${device?.platform || ''} · 远程访问${
-            device?.accessState === 'enabled'
-              ? '已开启'
-              : device?.accessState === 'disabled'
-              ? '未开启'
-              : '未知'
-          }`}
+          label={session?.serverUrl || t('settingsX.notSignedIn')}
           value={
-            stale || devicesError
-              ? '状态未更新'
-              : device?.status === 'online'
-              ? '在线'
-              : '离线'
+            server.value ||
+            (server.loading
+              ? t('settingsX.checkingEllipsis')
+              : t('settingsX.connectFailed'))
           }
         />
-        <SettingsRow label="Runtime 连接状态" value={phase} />
+      </SettingsSection>
+      <SettingsSection label={t('settingsX.deviceSection')}>
+        <SettingsRow
+          label={deviceName}
+          subtitle={`${device?.platform || ''} · ${t('settingsX.diagnosticRemote')}${device?.accessState === 'enabled'
+            ? t('settingsX.remoteAccessOn')
+            : device?.accessState === 'disabled'
+            ? t('settingsX.remoteAccessOff')
+            : t('settingsX.unknown')}`}
+          value={
+            stale || devicesError
+              ? t('settingsX.notUpdated')
+              : device?.status === 'online'
+              ? t('settingsX.online')
+              : t('settingsX.offline')
+          }
+        />
+        <SettingsRow
+          label={t('settingsX.runtimeState')}
+          value={phase}
+        />
       </SettingsSection>
       <QueryState loading={false} error={server.error} reload={server.reload} />
       <View style={styles.actions}>
@@ -417,10 +443,12 @@ function ConnectionDetails({
           variant="secondary"
           onPress={() => {
             Clipboard.setString(diagnostic);
-            showToast('诊断信息已复制');
+            showToast(t('settingsX.diagnosticCopied'));
           }}
         >
-          <SettingsButton.Label>复制诊断信息</SettingsButton.Label>
+          <SettingsButton.Label>
+            {t('settingsX.copyDiagnostic')}
+          </SettingsButton.Label>
         </SettingsButton>
       </View>
     </>
@@ -449,9 +477,11 @@ function FeedbackForm() {
       }
       await submitFeedback({ category, content }, submission.current.id);
       setContent('');
-      showToast('反馈已提交');
+      showToast(t('settingsX.feedbackSubmitted'));
     } catch (e) {
-      setError(e instanceof Error ? e.message : '提交失败');
+      setError(
+        e instanceof Error ? e.message : t('settingsX.submitFailed'),
+      );
     } finally {
       setSending(false);
     }
@@ -459,14 +489,14 @@ function FeedbackForm() {
   return (
     <>
       <View style={styles.feedbackField}>
-        <SettingsSectionHeading label="类型" />
+        <SettingsSectionHeading label={t('settingsX.category')} />
         <SettingsSelect
           testID="feedback-category"
-          label="类型"
+          label={t('settingsX.category')}
           value={category}
           options={FEEDBACK_CATEGORIES.map(value => ({
             value,
-            label: FEEDBACK_CATEGORY_LABELS[value],
+            label: FEEDBACK_CATEGORY_LABELS[value](),
           }))}
           onChange={next => {
             setError(null);
@@ -481,11 +511,11 @@ function FeedbackForm() {
           后者是表单标签，颜色与边距都不同。
           输入框自己带 accessibilityLabel，标签与控件的关联不丢。
         */}
-        <SettingsSectionHeading label="问题描述" />
+        <SettingsSectionHeading label={t('settingsX.description')} />
         <SettingsInput
-          accessibilityLabel="问题描述"
+          accessibilityLabel={t('settingsX.description')}
           multiline
-          placeholder="发生了什么？希望它怎样？"
+          placeholder={t('settingsX.descriptionPlaceholder')}
           value={content}
           onChangeText={setContent}
           editable={!sending}
@@ -504,7 +534,7 @@ function FeedbackForm() {
       <View style={styles.actions}>
         <SettingsButton disabled={!canSend} onPress={() => send()}>
           <SettingsButton.Label>
-            {sending ? '正在提交…' : '提交反馈'}
+            {sending ? t('settingsX.submitting') : t('settingsX.submitFeedback')}
           </SettingsButton.Label>
         </SettingsButton>
       </View>

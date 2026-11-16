@@ -7,7 +7,7 @@
 
 import {
   DIRECTORIES_LIST_METHOD,
-  DIRECTORY_DENIED_TEXT,
+  directoryDeniedText,
   DIRECTORY_PAGE_SIZE,
   DirectoriesError,
   directoriesErrorCode,
@@ -17,6 +17,8 @@ import {
   normalizeDirectoryPage,
 } from '../src/api/directories';
 import type { AcpClient } from '../src/services';
+import { installLocales } from '../src/i18n/locales';
+import { setLocale } from '../src/i18n';
 
 interface Call {
   method: string;
@@ -63,6 +65,14 @@ function page(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+// 文案来自 i18n；这组断言写的是简中原文。
+beforeAll(() => {
+  installLocales();
+});
+beforeEach(() => {
+  setLocale('zh-CN');
+});
 
 describe('listDirectories', () => {
   it('首屏不带任何可选参数', async () => {
@@ -205,8 +215,8 @@ describe('目录错误码与文案', () => {
     });
     const code = directoriesErrorCode(failure);
     expect(isDirectoryDenied(code)).toBe(true);
-    expect(directoriesErrorText(code)).toBe(DIRECTORY_DENIED_TEXT);
-    expect(DIRECTORY_DENIED_TEXT).toBe('该目录无读取权限，无法作为工作目录。');
+    expect(directoriesErrorText(code)).toBe(directoryDeniedText());
+    expect(directoryDeniedText()).toBe('该目录无读取权限，无法作为工作目录。');
   });
 
   it('续读时目录被改写则提示重新加载', () => {

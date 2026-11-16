@@ -7,6 +7,7 @@
 
 import { ApiError, ClientError, joinUrl, requestJson } from './http';
 import { unwrapReadResult } from '../lib/contract';
+import { t } from '../i18n';
 
 /** 读取通道固定路径；httpBase 自带尾斜杠，joinUrl 会归一。 */
 export const SESSION_READ_PATH = '/read/session';
@@ -110,7 +111,7 @@ export async function readSession<T>(
     throw new ApiError(
       ClientError.invalidResponse,
       200,
-      'read/session 未返回结果',
+      t('sr.noResult'),
     );
   }
   return result as T;
@@ -140,7 +141,7 @@ export async function readSessionMessages(
     throw new ApiError(
       ClientError.invalidResponse,
       200,
-      '会话消息响应不是对象',
+      t('sr.badMessages'),
     );
   }
   return record;
@@ -161,7 +162,7 @@ export async function readSessionState(
     throw new ApiError(
       ClientError.invalidResponse,
       200,
-      '会话状态响应不是对象',
+      t('sr.badStatus'),
     );
   }
   return record;
@@ -187,7 +188,7 @@ export async function readSessionQueue(
   );
   const record = asRecord(result);
   if (!record) {
-    throw new ApiError(ClientError.invalidResponse, 200, '会话队列响应不是对象');
+    throw new ApiError(ClientError.invalidResponse, 200, t('sr.badQueue'));
   }
   return record;
 }
@@ -246,7 +247,7 @@ export async function readInteraction(
   const result = unwrapReadResult(body);
   const record = asRecord(result);
   if (!record) {
-    throw new ApiError(ClientError.invalidResponse, 200, '交互正文不是对象');
+    throw new ApiError(ClientError.invalidResponse, 200, t('sr.badInteraction'));
   }
   // 正文可能直接是 params，也可能再包一层 { params }：两种都认
   return asRecord(record.params) ?? record;

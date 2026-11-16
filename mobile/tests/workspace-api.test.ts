@@ -442,7 +442,7 @@ describe('文案与路径工具', () => {
   it('改动类型有单字标记与中文', () => {
     expect(OPERATION_MARK.created).toBe('A');
     expect(OPERATION_MARK.updated).toBe('M');
-    expect(OPERATION_TEXT.deleted).toBe('删除');
+    expect(OPERATION_TEXT.deleted()).toBe('删除');
   });
 
   it('兼容两种分隔符取文件名与父目录', () => {

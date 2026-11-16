@@ -1,5 +1,6 @@
 /** Page-scoped queries discard responses when the account, device or page changes. */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from '../i18n';
 import {
   useSettingsCatalog,
   invalidateResourceCatalogs,
@@ -47,7 +48,7 @@ export function useSettingsQuery<T>(
         setState(s => ({
           ...s,
           loading: false,
-          error: e instanceof Error ? e.message : '读取失败，请重试',
+          error: e instanceof Error ? e.message : t('c7.readFailed'),
         }));
     }
   }, [key, load]);

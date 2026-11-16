@@ -16,6 +16,7 @@ import {
 } from '../session/models';
 import { upstreamModel } from '../lib/model-brand';
 import { ApiError, ClientError, joinUrl, requestJson } from './http';
+import { t } from '../i18n';
 
 /** 服务端单页上限。 */
 export const MODEL_PAGE_SIZE = 100;
@@ -196,12 +197,12 @@ export function normalizeUserModel(
   const item = record(payload);
   const id = str(item?.id);
   if (!item || !id) {
-    throw new ApiError(ClientError.invalidResponse, 0, '模型响应缺少 id');
+    throw new ApiError(ClientError.invalidResponse, 0, t('api.mod.missingId'));
   }
 
   const protocol = str(item.protocol);
   if (!isChatProtocol(protocol)) {
-    throw new ApiError(ClientError.invalidResponse, 0, '只支持对话模型');
+    throw new ApiError(ClientError.invalidResponse, 0, t('api.mod.chatOnly'));
   }
 
   const advanced = record(item.advanced_config);
@@ -386,7 +387,7 @@ export function toModelOption(model: RemoteModel): ModelOption {
  */
 export function groupModelsBySource<T extends { source: ModelOrigin }>(
   models: T[],
-): { source: ModelOrigin; title: string; models: T[] }[] {
+): { source: ModelOrigin; title: () => string; models: T[] }[] {
   return MODEL_SOURCE_ORDER.flatMap(source => {
     const items = models.filter(model => model.source === source);
     if (items.length === 0) return [];
@@ -438,10 +439,10 @@ export function resolveEndpoint(
   try {
     parsed = new URL(input);
   } catch {
-    return { error: '地址格式不正确' };
+    return { error: t('api.mod.urlFormat') };
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return { error: '地址必须是 http(s)' };
+    return { error: t('api.mod.urlScheme') };
   }
 
   const trimmed = input.replace(/\/+$/, '');
@@ -462,7 +463,10 @@ export function resolveEndpoint(
   const result: ResolvedEndpoint = { method: 'POST', url: `${base}${suffix}` };
 
   if (alreadyFull) {
-    result.warning = `地址已经以 ${suffix} 结尾，实际会请求 ${result.url}`;
+    result.warning = t('c7.urlSuffix', {
+      suffix,
+      url: result.url,
+    });
   } else if (
     protocol !== 'anthropic' &&
     !/\/v\d+[a-z]*$/i.test(trimmed) &&
@@ -473,7 +477,7 @@ export function resolveEndpoint(
       只在「路径里完全没有版本段」时提示：带 /openai 的代理前缀（Azure、
       各类中转站）本来就不长这样，提示了反而是噪音。
     */
-    result.warning = 'OpenAI 协议不会自动补 /v1，确认上游要求带版本号';
+    result.warning = t('api.mod.noAutoV1');
   }
 
   return result;
@@ -528,28 +532,28 @@ export function validateModelDraftIssue(
   options: { creating: boolean },
 ): ModelDraftIssue | null {
   if (!draft.displayName.trim())
-    return { field: 'displayName', message: '请填写展示名称' };
+    return { field: 'displayName', message: t('api.mod.needName') };
   if (!draft.modelId.trim())
-    return { field: 'modelId', message: '请填写上游模型 ID' };
+    return { field: 'modelId', message: t('api.mod.needModel') };
   if (!draft.baseUrl.trim())
-    return { field: 'baseUrl', message: '请填写上游地址' };
+    return { field: 'baseUrl', message: t('api.mod.needUrl') };
   try {
     const url = new URL(draft.baseUrl.trim());
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      return { field: 'baseUrl', message: '上游地址必须是 http(s)' };
+      return { field: 'baseUrl', message: t('api.mod.badScheme') };
     }
     if (url.username || url.password)
-      return { field: 'baseUrl', message: '上游地址不能带用户名密码' };
+      return { field: 'baseUrl', message: t('api.mod.noCredentials') };
   } catch {
-    return { field: 'baseUrl', message: '上游地址格式不正确' };
+    return { field: 'baseUrl', message: t('api.mod.badUrl') };
   }
   if (options.creating && !draft.apiKey.trim())
-    return { field: 'apiKey', message: '请填写上游密钥' };
+    return { field: 'apiKey', message: t('api.mod.needKey') };
   if (!Number.isFinite(draft.contextWindow) || draft.contextWindow <= 0) {
-    return { field: 'contextWindow', message: '上下文窗口必须大于 0' };
+    return { field: 'contextWindow', message: t('api.mod.badContext') };
   }
   if (!Number.isFinite(draft.maxOutputTokens) || draft.maxOutputTokens < 0) {
-    return { field: 'maxOutputTokens', message: '最大输出不能为负数' };
+    return { field: 'maxOutputTokens', message: t('api.mod.negativeOutput') };
   }
   return null;
 }

@@ -4,6 +4,7 @@ import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 /** 设备胶囊：提供 onPress 才显示切换箭头，否则是只读标注。 */
 export function DeviceChip({
@@ -47,7 +48,7 @@ export function DeviceChip({
     <HapticPressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`当前设备 ${label}，点按切换`}
+      accessibilityLabel={t('uiX.deviceCurrent', { name: label })}
       onPress={onPress}
       style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
     >
@@ -57,7 +58,7 @@ export function DeviceChip({
     <View
       testID={testID}
       accessible
-      accessibilityLabel={`执行设备 ${label}`}
+      accessibilityLabel={t('uiX.deviceNamed', { name: label })}
       style={styles.chip}
     >
       {content}

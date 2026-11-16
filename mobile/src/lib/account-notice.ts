@@ -1,4 +1,6 @@
 /** Notify explicit login/switch completion, discarding delayed notices for a previous account. */
+
+import { t } from '../i18n';
 import { auth } from '../auth/session';
 import { accountTeamName } from '../store/account-groups';
 import { showToast } from '../ui/toast';
@@ -23,5 +25,10 @@ export async function showAccountNotice(
     return;
   const user =
     session.userName.trim() || session.userEmail?.trim() || session.userId;
-  showToast(`${action === 'login' ? '已登录' : '已切换到'} ${user} @${team}`);
+  showToast(
+    t(action === 'login' ? 'c7.loginNotice' : 'c7.switchNotice', {
+      user,
+      team,
+    }),
+  );
 }

@@ -41,7 +41,8 @@ describe('文案纯函数', () => {
       error: '出错',
     };
     for (const [status, text] of Object.entries(expected)) {
-      expect(STATUS_TEXT[status as SessionStatus]).toBe(text);
+      // STATUS_TEXT 是取值函数（避免模块级常量固化文案），这里按简中断言。
+      expect(STATUS_TEXT[status as SessionStatus]()).toBe(text);
     }
   });
 

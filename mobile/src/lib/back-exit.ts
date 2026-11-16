@@ -5,8 +5,10 @@
  * [PROTOCOL]: 窗口内放行后不再重置状态——真正退出由系统进程结束，不需要善后。
  */
 
+import { t } from '../i18n';
+
 /** 提示文案。 */
-export const EXIT_HINT = '再按一次退出';
+export const EXIT_HINT = t('c7.pressAgainToExit');
 
 /**
  * 两次按键的间隔上限。

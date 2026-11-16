@@ -20,6 +20,7 @@ import { SheetContent } from './SheetContent';
 import { SheetSelectionIndicator } from './SheetControls';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { ModelIcon } from './ModelIcon';
+import { t } from '../i18n';
 
 export interface ModelSheetProps {
   current: string | null;
@@ -42,21 +43,21 @@ export function ModelSheet({
   return (
     <SheetContent
       testID="model-picker-sheet"
-      title="选择模型"
-      description="只影响当前会话，不改变账号默认模型。"
+      title={t('c3.chooseModel')}
+      description={t('vx.onlyThisSession')}
       closeTestID="model-picker-close"
       onClose={onClose}
     >
       {loading && models.length === 0 ? (
         <View style={styles.loadingRow}>
           <ActivityIndicator color={theme.color.textMuted} />
-          <Text style={styles.empty}>正在读取模型目录…</Text>
+          <Text style={styles.empty}>{t('c3.loadingModels')}</Text>
         </View>
       ) : null}
 
       {models.length === 0 && !loading ? (
         <Text style={styles.empty} testID="model-picker-empty">
-          没有可用模型。可在 设置 → 模型配置 里添加个人模型。
+          {t('vx.noModelsHint')}
         </Text>
       ) : null}
 
@@ -74,24 +75,26 @@ export function ModelSheet({
           testID={`model-picker-group-${group.source}`}
         >
           <View style={styles.groupLabel}>
-            <Text style={styles.groupTitle}>{group.title}</Text>
+            <Text style={styles.groupTitle}>{group.title()}</Text>
             <Text style={styles.groupCount}>{group.models.length}</Text>
           </View>
 
           <View style={styles.group}>
             {group.models.map((model, index) => {
               const active = model.id === current;
-              const meta = `上下文 ${formatContextWindow(model.contextWindow)}${
-                model.supportsVision ? ' · 支持图片' : ''
-              }`;
+              const meta =
+                t('c3.modelContext', {
+                  window: formatContextWindow(model.contextWindow),
+                }) +
+                (model.supportsVision ? t('c3.visionSupported') : '');
               return (
                 <HapticPressable
                   key={model.id}
                   accessibilityRole="radio"
                   accessibilityLabel={
                     active
-                      ? `${model.displayName}（当前）`
-                      : `切换到 ${model.displayName}`
+                      ? t('c3.currentModel', { name: model.displayName })
+                      : t('c3.switchToModel', { name: model.displayName })
                   }
                   accessibilityState={{ selected: active }}
                   testID={`model-picker-item-${model.id}`}
@@ -132,7 +135,7 @@ export function ModelSheet({
                       style={styles.sharedBy}
                       testID={`model-picker-shared-by-${model.id}`}
                     >
-                      分享自 {model.ownerName}
+                      {t('vx.sharedFrom')} {model.ownerName}
                     </Text>
                   ) : null}
 

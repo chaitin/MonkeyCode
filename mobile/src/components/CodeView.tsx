@@ -23,27 +23,28 @@ import { languageOfPath, type CodeLine } from '../lib/highlight';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { syntaxColors, tokenSpans, useCodeLines } from './SyntaxText';
+import { t } from '../i18n';
 
 /** 预览头里的类型标签。 */
 const KIND_TEXT: Record<WorkspaceRead['kind'], string> = {
-  text: '文本',
+  text: t('comp.text'),
   markdown: 'Markdown',
   html: 'HTML',
-  image: '图片',
-  unavailable: '不可预览',
+  image: t('comp.image'),
+  unavailable: t('comp.notPreviewable'),
 };
 
 /** 不可预览原因 → 中文；未知原因原样显示，至少不是空白。 */
 export const UNAVAILABLE_TEXT: Record<string, string> = {
-  missing: '文件不存在或已被删除',
-  too_large: '文件过大，暂不支持预览',
-  binary: '二进制文件，暂不支持预览',
-  not_file: '这里不是文件',
+  missing: t('comp.fileGone'),
+  too_large: t('comp.fileTooLarge'),
+  binary: t('comp.binaryNoPreview'),
+  not_file: t('comp.notAFile'),
 };
 
 export function unavailableText(reason?: string): string {
-  if (!reason) return '这个文件暂不支持预览';
-  return UNAVAILABLE_TEXT[reason] ?? `暂不支持预览（${reason}）`;
+  if (!reason) return t('comp.fileUnsupported');
+  return UNAVAILABLE_TEXT[reason] ?? t('c7.previewUnsupported', { reason });
 }
 
 /** 按行切开；统一 CRLF，空内容返回空数组。 */
@@ -78,7 +79,7 @@ export function CodeView({
     <View testID="workspace-code" style={styles.root}>
       <View style={styles.head}>
         <Text numberOfLines={1} style={styles.fileName}>
-          {path ? baseName(path) : '预览'}
+          {path ? baseName(path) : t('c3.preview')}
         </Text>
         {file ? <Text style={styles.kind}>{KIND_TEXT[file.kind]}</Text> : null}
       </View>
@@ -93,18 +94,18 @@ export function CodeView({
               onPress={onRetry}
               hitSlop={8}
             >
-              <Text style={styles.retry}>重试</Text>
+              <Text style={styles.retry}>{t('c3.retry')}</Text>
             </HapticPressable>
           ) : null}
         </View>
       ) : loading ? (
         <View testID="workspace-code-loading" style={styles.state}>
           <ActivityIndicator color={theme.color.textMuted} size="small" />
-          <Text style={styles.muted}>正在读取文件…</Text>
+          <Text style={styles.muted}>{t('comp.reading')}</Text>
         </View>
       ) : !file ? (
         <View testID="workspace-code-empty" style={styles.state}>
-          <Text style={styles.muted}>选择上方文件查看内容</Text>
+          <Text style={styles.muted}>{t('comp.pickAFile')}</Text>
         </View>
       ) : file.kind === 'unavailable' ? (
         <View testID="workspace-code-unavailable" style={styles.state}>
@@ -115,7 +116,9 @@ export function CodeView({
           <View style={styles.imageBox}>
             <Image
               testID="workspace-code-image"
-              accessibilityLabel={`${baseName(file.path)} 预览`}
+              accessibilityLabel={t('vx.previewOf', {
+          name: baseName(file.path),
+        })}
               source={{ uri: file.imageUrl }}
               resizeMode="contain"
               style={styles.image}
@@ -123,7 +126,7 @@ export function CodeView({
           </View>
         ) : (
           <View style={styles.state}>
-            <Text style={styles.muted}>图片地址缺失</Text>
+            <Text style={styles.muted}>{t('comp.imageMissing')}</Text>
           </View>
         )
       ) : (
@@ -158,7 +161,7 @@ function CodeLines({
   if (lines.length === 0) {
     return (
       <View testID="workspace-code-blank" style={styles.state}>
-        <Text style={styles.muted}>空文件</Text>
+        <Text style={styles.muted}>{t('comp.emptyFile')}</Text>
       </View>
     );
   }
@@ -168,7 +171,7 @@ function CodeLines({
       <ScrollView
         horizontal
         contentContainerStyle={styles.codeContent}
-        accessibilityLabel={`${baseName(path)} 源码`}
+        accessibilityLabel={t('c7.sourceOf', { name: baseName(path) })}
       >
         <View>
           {lines.map((line, index) => (

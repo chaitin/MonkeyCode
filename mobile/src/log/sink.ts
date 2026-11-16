@@ -10,6 +10,7 @@ import { appLogsSupported, appendLine } from './native';
 import { sanitize, errorFields } from './redact';
 import { shouldKeep } from './sampler';
 import type { LogFields, LogLevel, LogRecord } from './types';
+import { t } from '../i18n';
 
 /** 批量上限与定时。error 立即发送，避免崩溃前后丢掉最后一条。 */
 export const FLUSH_INTERVAL_MS = 500;
@@ -42,7 +43,7 @@ export function flush(): void {
   if (!ok && !flushFailureReported && appLogsSupported()) {
     flushFailureReported = true;
     // 用 console 而不是 logEvent，避免失败写入触发递归
-    console.warn('[MonkeyAI] 运行日志写入失败，本进程后续只输出到控制台');
+    console.warn(t('vx.logWriteFailed'));
   }
 }
 

@@ -70,6 +70,16 @@ import { ResourceSettingsScreen } from '../src/screens/ResourceSettingsScreen';
 import { SettingsDetailScreen } from '../src/screens/SettingsDetailScreen';
 import { SettingsSection } from '../src/ui/settings/SettingsSection';
 import { SettingsRow } from '../src/ui/settings/SettingsRow';
+import { installLocales } from '../src/i18n/locales';
+import { setLocale } from '../src/i18n';
+
+// 文案来自 i18n；这组断言写的是简中原文。
+beforeAll(() => {
+  installLocales();
+});
+beforeEach(() => {
+  setLocale('zh-CN');
+});
 
 /** 资源列表首帧只画页头和指示器，下一帧才挂列表；这里把那帧推完再断言。 */
 async function mountScreen(element: React.ReactElement) {

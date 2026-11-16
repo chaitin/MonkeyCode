@@ -35,6 +35,7 @@ import {
 } from '../ui/drawer-gesture';import { useTheme } from '../ui/ThemeProvider';
 import { HapticPressable } from '../ui/HapticPressable';
 import { ConversationBlur } from './ConversationBlur';
+import { t } from '../i18n';
 import {
   showTaskSelectionLoading,
   hideTaskSelectionLoading,
@@ -495,7 +496,7 @@ export function ConversationDrawer({
                   <HapticPressable
                     testID="conversation-surface-close"
                     accessibilityRole="button"
-                    accessibilityLabel="收起任务列表"
+                    accessibilityLabel={t('c7.collapseTasks')}
                     disabled={busy || switchingTask}
                     onPress={() => close()}
                     style={styles.scrimHit}

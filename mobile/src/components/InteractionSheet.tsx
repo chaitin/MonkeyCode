@@ -14,6 +14,7 @@ import type { PermissionRequest, QuestionRequest } from '../types';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 export interface PermissionCardProps {
   request: PermissionRequest;
@@ -82,12 +83,12 @@ export function PermissionCard({
   const title = request.toolCall.title?.trim();
 
   return (
-    <CardShell tag="需要你的确认" testID="permission-card">
+    <CardShell tag={t('c2.needConfirmation')} testID="permission-card">
       <Text style={styles.title} numberOfLines={3}>
-        {title || request.toolCall.toolCallId || '未命名操作'}
+        {title || request.toolCall.toolCallId || t('chat.untitledAction')}
       </Text>
       <Text style={styles.hint}>
-        Agent 想执行上面这个操作。允许后它才会继续，拒绝则跳过这一步。
+        {t('vx.agentWantsAction')}
       </Text>
 
       <View style={styles.actions}>
@@ -127,7 +128,7 @@ export function PermissionCard({
                     destructive && styles.optionTextOnDanger,
                   ]}
                 >
-                  之后不再询问
+                  {t('vx.dontAskAgain')}
                 </Text>
               ) : null}
             </HapticPressable>
@@ -141,7 +142,7 @@ export function PermissionCard({
         onPress={onCancel}
         style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
       >
-        <Text style={styles.cancelText}>暂不处理</Text>
+        <Text style={styles.cancelText}>{t('c2.skipForNow')}</Text>
       </HapticPressable>
     </CardShell>
   );
@@ -279,10 +280,10 @@ function QuestionForm({
           >
             <View style={styles.questionHead}>
               <Text style={styles.questionHeader}>
-                {question.header || `问题 ${index + 1}`}
+                {question.header || t('chat.questionIndex', { index: index + 1 })}
               </Text>
               {question.multiSelect ? (
-                <Text style={styles.questionBadge}>可多选</Text>
+                <Text style={styles.questionBadge}>{t('c2.multiSelect')}</Text>
               ) : null}
             </View>
             <Text style={styles.questionText}>{question.question}</Text>
@@ -359,7 +360,7 @@ function QuestionForm({
                     other[index] && styles.optionTextOnPrimary,
                   ]}
                 >
-                  其他
+                  {t('vx.other')}
                 </Text>
               </HapticPressable>
               {other[index] ? (
@@ -368,10 +369,12 @@ function QuestionForm({
                     inputs.current[index] = node;
                   }}
                   testID={`question-other-input-${index}`}
-                  accessibilityLabel={`${
-                    question.header || `问题 ${index + 1}`
-                  }：其他回答`}
-                  placeholder="输入自定义回答…"
+                  accessibilityLabel={t('uiX.otherAnswer', {
+                    label:
+                      question.header ||
+                      t('chat.questionIndex', { index: index + 1 }),
+                  })}
+                  placeholder={t('c2.customAnswerPlaceholder')}
                   multiline
                   value={custom[index] ?? ''}
                   onChangeText={text =>
@@ -405,7 +408,7 @@ function QuestionForm({
               !allAnswered && styles.submitTextDisabled,
             ]}
           >
-            {allAnswered ? '提交回答' : '每题选一项后提交'}
+            {allAnswered ? t('chat.submitAnswer') : t('chat.selectOneEach')}
           </Text>
         </HapticPressable>
       )}
@@ -419,7 +422,7 @@ function QuestionForm({
         }}
         style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
       >
-        <Text style={styles.cancelText}>暂不处理</Text>
+        <Text style={styles.cancelText}>{t('c2.skipForNow')}</Text>
       </HapticPressable>
     </CardShell>
   );
@@ -439,23 +442,24 @@ export function AnsweredCard({
 
   if (answered.kind === 'dismissed') {
     return (
-      <CardShell tag="已跳过" testID="interaction-answered">
+      <CardShell tag={t('c2.skipped')} testID="interaction-answered">
         <Text style={styles.hint}>
-          你没有回答这次请求，Agent 会按「取消」继续。需要时它还会再问。
+          {t('vx.skippedHint')}
         </Text>
       </CardShell>
     );
   }
 
   return (
-    <CardShell tag="已回答" testID="interaction-answered">
+    <CardShell tag={t('c2.answered')} testID="interaction-answered">
       {answered.kind === 'permission' ? (
         <>
           <Text style={styles.title} numberOfLines={2}>
             {answered.title}
           </Text>
           <Text style={styles.answer}>
-            {answered.rejected ? '已拒绝' : '已允许'} · {answered.choice}
+            {answered.rejected ? t('chat.rejected') : t('chat.allowed')} ·{' '}
+            {answered.choice}
           </Text>
         </>
       ) : (

@@ -6,13 +6,23 @@
  */
 
 import {
-  OFFLINE_READ_ONLY_TEXT,
-  REMOTE_DISABLED_READ_ONLY_TEXT,
-  UNKNOWN_READ_ONLY_TEXT,
+  offlineReadOnlyText,
+  remoteDisabledReadOnlyText,
+  unknownReadOnlyText,
   classifyLinkFailure,
   linkFailureText,
   shouldRetryConnection,
 } from '../src/lib/link-failure';
+import { setLocale } from '../src/i18n';
+import { installLocales } from '../src/i18n/locales';
+
+// 文案现在来自 i18n；这组断言写的是简中原文，先把语言钉住。
+beforeAll(() => {
+  installLocales();
+});
+beforeEach(() => {
+  setLocale('zh-CN');
+});
 
 describe('classifyLinkFailure', () => {
   it('没有故障时返回 null', () => {
@@ -150,7 +160,7 @@ describe('linkFailureText', () => {
 
   it('设备离线且有缓存：一句话说清「只能看历史」', () => {
     const text = linkFailureText('device', { hasCache: true });
-    expect(text).toBe(OFFLINE_READ_ONLY_TEXT);
+    expect(text).toBe(offlineReadOnlyText());
     expect(text).toContain('离线');
     expect(text).toContain('历史对话');
   });
@@ -204,14 +214,18 @@ describe('缓存可读时的文案', () => {
   it('归因未知时不能说成设备离线', () => {
     // 缓存加载快于故障归因：这一瞬间 failure 是 null，
     // 套用「设备已离线」会把断网说成设备的问题
-    expect(UNKNOWN_READ_ONLY_TEXT).toContain('连接已断开');
-    expect(UNKNOWN_READ_ONLY_TEXT).not.toContain('设备已离线');
-    expect(linkFailureText('unknown', { hasCache: true })).toBe(UNKNOWN_READ_ONLY_TEXT);
+    expect(unknownReadOnlyText()).toContain('连接已断开');
+    expect(unknownReadOnlyText()).not.toContain('设备已离线');
+    expect(linkFailureText('unknown', { hasCache: true })).toBe(
+      unknownReadOnlyText(),
+    );
   });
 
   it('确认是设备离线才用那句', () => {
-    expect(linkFailureText('device', { hasCache: true })).toBe(OFFLINE_READ_ONLY_TEXT);
-    expect(OFFLINE_READ_ONLY_TEXT).toBe('设备已离线，当前仅能查看历史对话');
+    expect(linkFailureText('device', { hasCache: true })).toBe(
+      offlineReadOnlyText(),
+    );
+    expect(offlineReadOnlyText()).toBe('设备已离线，当前仅能查看历史对话');
   });
 });
 
@@ -226,9 +240,9 @@ describe('关闭远程访问', () => {
   it('有缓存时提示只能看历史，与离线同一句式', () => {
     expect(
       linkFailureText('device', { hasCache: true, remoteDisabled: true }),
-    ).toBe(REMOTE_DISABLED_READ_ONLY_TEXT);
+    ).toBe(remoteDisabledReadOnlyText());
     // 与「设备离线」不是同一句：要用户做的事不同
-    expect(REMOTE_DISABLED_READ_ONLY_TEXT).not.toBe(OFFLINE_READ_ONLY_TEXT);
+    expect(remoteDisabledReadOnlyText()).not.toBe(offlineReadOnlyText());
   });
 
   it('没有缓存时给出两条出路：重新开启或换设备', () => {

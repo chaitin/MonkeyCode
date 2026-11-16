@@ -2,11 +2,17 @@
 import { resourceCategory } from '@monkeyai/protocol/resource-ownership';
 import type { SettingsConfig, SettingsResource } from '../api/settings';
 import type { RemoteModel } from '../api/models';
+import { t } from '../i18n';
 
 export type ResourcePage = 'experts' | 'skills' | 'rules' | 'connectors';
 export type ResourceSource = 'mine' | 'shared' | 'system';
 const sources: ResourceSource[] = ['mine', 'shared', 'system'];
-const titles = { mine: '个人', shared: '分享', system: '系统' };
+/** 用取值函数：常量表会在模块加载时固化文案。 */
+const titles: Record<ResourceSource, () => string> = {
+  mine: () => t('c4.personal'),
+  shared: () => t('c4.share'),
+  system: () => t('c4.systemRes'),
+};
 
 export function resourceSource(
   item: SettingsResource,
@@ -67,7 +73,7 @@ export function groupSettingsResources(
       item => resourceSource(item, userId) === source,
     );
     return members.length
-      ? [{ source, title: titles[source], items: members }]
+      ? [{ source, title: titles[source](), items: members }]
       : [];
   });
 }
@@ -75,7 +81,7 @@ export function groupSettingsResources(
 function sourceCounts(items: readonly ResourceSource[]): string {
   return sources
     .map(
-      source => `${titles[source]} ${items.filter(x => x === source).length}`,
+      source => `${titles[source]()} ${items.filter(x => x === source).length}`,
     )
     .join(' / ');
 }
@@ -103,7 +109,7 @@ export function resourceSubtitle(
     [
       item.description,
       resourceSource(item, userId) === 'shared' && item.user?.name
-        ? `分享自 ${item.user.name}`
+        ? t('c4.shareFrom', { name: item.user.name })
         : undefined,
     ]
       .filter(Boolean)

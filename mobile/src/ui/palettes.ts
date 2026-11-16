@@ -351,19 +351,26 @@ export type ResolvedMode = 'light' | 'dark';
  * 浅色版压暗（在 #faf9f7 上 ≥ 5:1），保证主按钮反白文字与正文都读得清。
  * 改值前跑 tests/theme.test.ts：饱和度下限与两套对比度都有断言。
  */
+import { t } from '../i18n';
+
 export const ACCENTS = {
-  ink: { name: '墨色', dark: '#b7d6bc', light: '#356349' },
-  clay: { name: '陶土', dark: '#ec8d65', light: '#993c15' },
-  green: { name: '绿', dark: '#47e187', light: '#15793f' },
-  teal: { name: '青', dark: '#37e6db', light: '#0c7971' },
-  blue: { name: '蓝', dark: '#6a97f0', light: '#154dbc' },
-  indigo: { name: '靛蓝', dark: '#7579f0', light: '#191fcc' },
-  violet: { name: '紫', dark: '#a577ee', light: '#631fd1' },
-  pink: { name: '粉', dark: '#ef6ca7', light: '#af185c' },
-  amber: { name: '琥珀', dark: '#f0af47', light: '#89590b' },
+  ink: { key: 'ink', dark: '#b7d6bc', light: '#356349' },
+  clay: { key: 'clay', dark: '#ec8d65', light: '#993c15' },
+  green: { key: 'green', dark: '#47e187', light: '#15793f' },
+  teal: { key: 'teal', dark: '#37e6db', light: '#0c7971' },
+  blue: { key: 'blue', dark: '#6a97f0', light: '#154dbc' },
+  indigo: { key: 'indigo', dark: '#7579f0', light: '#191fcc' },
+  violet: { key: 'violet', dark: '#a577ee', light: '#631fd1' },
+  pink: { key: 'pink', dark: '#ef6ca7', light: '#af185c' },
+  amber: { key: 'amber', dark: '#f0af47', light: '#89590b' },
 } as const;
 
 export type AccentName = keyof typeof ACCENTS;
+/** 主题色的显示名；按当前语言取，所以是函数而不是写在 ACCENTS 里的字段。 */
+export function accentName(accent: AccentName): string {
+  return t('palette.' + ACCENTS[accent].key);
+}
+
 
 export const DEFAULT_ACCENT: AccentName = 'ink';
 

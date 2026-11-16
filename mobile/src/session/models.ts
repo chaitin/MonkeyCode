@@ -9,6 +9,7 @@
 import { createLogger, describeError } from '../lib/log';
 import { upstreamModel } from '../lib/model-brand';
 import type { AcpClient } from '../services';
+import { t } from '../i18n';
 
 const log = createLogger('models');
 
@@ -65,10 +66,10 @@ export const MODEL_SOURCE_ORDER: readonly ModelOrigin[] = [
   'system',
 ];
 
-export const MODEL_SOURCE_TITLE: Record<ModelOrigin, string> = {
-  mine: '我的',
-  shared: '他人分享',
-  system: '系统',
+export const MODEL_SOURCE_TITLE: Record<ModelOrigin, () => string> = {
+  mine: () => t('modelSource.mine'),
+  shared: () => t('modelSource.shared'),
+  system: () => t('modelSource.system'),
 };
 
 export interface ModelDirectoryView {

@@ -24,9 +24,11 @@ import { SettingsButton, SettingsCard } from '../ui/settings/controls';
 import { SettingsPage } from '../ui/settings/SettingsPage';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
+import { t } from '../i18n';
 
 type Phase = 'joining' | 'waiting' | 'finishing' | 'error';
-const EXPIRED = '配对已过期，请回到电脑上重新生成二维码。';
+/** 过期提示要跟着语言走，所以是函数而不是模块常量。 */
+const expiredText = () => t('pair.expired');
 
 export function PairingScreen({
   payload,
@@ -101,7 +103,7 @@ export function PairingScreen({
         if (cancelled || terminal) return;
         const client = describeMobileClient();
         if (!client) {
-          fail('当前设备暂时无法配对。');
+          fail(t('pair.deviceUnavailable'));
           return;
         }
         const result = await joinPairing({
@@ -125,7 +127,7 @@ export function PairingScreen({
         expiresAt = Date.now() + result.expiresIn * 1000;
         const updateLeft = () => {
           if (Date.now() >= expiresAt) {
-            fail(EXPIRED);
+            fail(expiredText());
             return;
           }
           setLeft(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
@@ -135,7 +137,7 @@ export function PairingScreen({
         const poll = async (): Promise<void> => {
           if (cancelled || terminal) return;
           if (Date.now() >= expiresAt) {
-            fail(EXPIRED);
+            fail(expiredText());
             return;
           }
           try {
@@ -151,7 +153,7 @@ export function PairingScreen({
                 clear();
                 setPhase('finishing');
                 if (!service.completePairingLogin) {
-                  fail('当前版本暂时无法完成登录。');
+                  fail(t('pair.loginUnavailable'));
                   return;
                 }
                 const session = await service.completePairingLogin({
@@ -170,45 +172,45 @@ export function PairingScreen({
               case 'pending':
                 break;
               case 'denied':
-                fail('电脑端已拒绝这次配对，请重新扫码。');
+                fail(t('pair.rejected'));
                 return;
               case 'expired':
-                fail(EXPIRED);
+                fail(expiredText());
                 return;
               default:
-                fail('配对失败，请检查网络后重新扫码。');
+                fail(t('pair.failed'));
                 return;
             }
             timer = setTimeout(() => {
-              poll().catch(() => fail('连接中断，请重新扫码。'));
+              poll().catch(() => fail(t('pair.disconnected')));
             }, delay);
           } catch {
-            fail('登录失败，请检查网络与系统密钥库后重新扫码。');
+            fail(t('pair.loginFailed'));
           }
         };
         timer = setTimeout(() => {
-          poll().catch(() => fail('连接中断，请重新扫码。'));
+          poll().catch(() => fail(t('pair.disconnected')));
         }, delay);
       } catch (error) {
         const code = (error as { code?: string })?.code;
         fail(
           code === 'pairing_not_found'
-            ? '二维码已失效，请回到电脑上重新生成。'
+            ? t('pair.qrExpired')
             : code === 'pairing_already_joined'
-            ? '这台电脑正在配对其他手机，请重新生成二维码。'
-            : '连接服务器失败，请检查网络后重新扫码。',
+            ? t('pair.busy')
+            : t('pair.serverFailed'),
         );
       }
     };
     timeout = setTimeout(
-      () => fail('配对超时，请回到电脑上重新生成二维码。'),
+      () => fail(t('pair.timeout')),
       3 * 60 * 1000,
     );
     const subscription = AppState.addEventListener('change', next => {
       if (next === 'active' && expiresAt > 0 && Date.now() >= expiresAt)
-        fail(EXPIRED);
+        fail(expiredText());
     });
-    run().catch(() => fail('配对失败，请重新扫码。'));
+    run().catch(() => fail(t('pair.failedRetry')));
     return () => {
       cancelRun.current();
       subscription.remove();
@@ -223,7 +225,7 @@ export function PairingScreen({
   return (
     <SettingsPage
       insetContent={false}
-      title="扫码登录"
+      title={t('pair.scanLogin')}
       onBack={cancel}
       backTestID="pairing-back"
       footer={
@@ -233,14 +235,14 @@ export function PairingScreen({
           testID="pairing-cancel"
         >
           <SettingsButton.Label>
-            {phase === 'error' ? '重新扫码' : '取消配对'}
+            {phase === 'error' ? t('pair.scanAgain') : t('pair.cancel')}
           </SettingsButton.Label>
         </SettingsButton>
       }
     >
       <View style={styles.intro}>
         <Text style={styles.lead}>
-          {phase === 'error' ? '本次登录的服务器：' : '扫码成功，即将登录到：'}
+          {phase === 'error' ? t('pair.server') : t('pair.scanned')}
         </Text>
         <View style={styles.destination}>
           {teamName ? (
@@ -254,7 +256,7 @@ export function PairingScreen({
         </View>
         {phase !== 'error' && phase !== 'finishing' ? (
           <Text style={styles.instruction}>
-            请在电脑端输入下面的配对码，完成后手机即可自动登录。
+            {t('vx.pairingCodeHint')}
           </Text>
         ) : null}
       </View>
@@ -273,13 +275,13 @@ export function PairingScreen({
                 {joined.userCode}
               </Text>
               <Text style={styles.expiry} testID="pairing-expiry">
-                验证码 {left} 秒内有效
+                {t('vx.codeValidFor', { seconds: left })}
               </Text>
             </>
           ) : phase === 'error' ? (
             <>
               <SettingsCard.Title style={styles.cardTitle}>
-                未能完成登录
+                {t('vx.loginNotCompleted')}
               </SettingsCard.Title>
               <Text style={styles.error} accessibilityRole="alert">
                 {message}
@@ -289,7 +291,7 @@ export function PairingScreen({
             <View style={styles.row}>
               <ActivityIndicator size="small" color={theme.color.primary} />
               <Text style={styles.muted}>
-                {phase === 'finishing' ? '正在完成登录…' : '正在获取配对码…'}
+                {phase === 'finishing' ? t('pair.completing') : t('pair.fetchingCode')}
               </Text>
             </View>
           )}

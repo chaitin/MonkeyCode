@@ -263,8 +263,10 @@ test('检测到新版本时行尾显示红点与版本号，点击直接弹更�
   const badge = tree.root.find(
     node => node.props.testID === 'settings-update-badge' && typeof node.type === 'string',
   );
-  expect(badge.findAllByType(Text).map(n => n.props.children).flat()).toContain('新版本 ');
-  expect(badge.findAllByType(Text).map(n => n.props.children).flat()).toContain('26.1112.1');
+  // 文案现在是一个带占位符的整句，不再拆成两个文本节点。
+  expect(badge.findAllByType(Text).map(n => n.props.children).flat()).toContain(
+    '新版本 26.1112.1',
+  );
   await act(async () => row.props.onPress());
   expect(sheetRequest()).toMatchObject({ kind: 'app-update' });
   expect(checkForUpdates).not.toHaveBeenCalled();

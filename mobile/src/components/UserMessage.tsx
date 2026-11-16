@@ -20,6 +20,7 @@ import { AttachmentView } from './AttachmentView';
 import { mix, withAlpha } from '../ui/palettes';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 import type { ChatMessage, DeviceFileRef } from '../types';
 
 /**
@@ -139,7 +140,7 @@ function UserMessageContent({
             </Text>
             <UserAvatar
               uri={avatarUri}
-              initial={name.slice(0, 1) || '我'}
+              initial={name.slice(0, 1) || t('chat.me')}
               size={22}
             />
           </View>
@@ -180,7 +181,9 @@ function UserMessageContent({
                 testID="user-message-pending"
                 style={[styles.time, styles.pendingText]}
               >
-                {message.queueMessageId ? '已插队，等待执行…' : '发送中…'}
+                {message.queueMessageId
+                  ? t('chat.queuedWaiting')
+                  : t('chat.sending')}
               </Text>
             ) : null}
             {clock ? (

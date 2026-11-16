@@ -44,6 +44,7 @@ import type {
   CredentialStore,
 } from '../services';
 import type { AuthSession } from '../types';
+import { t } from '../i18n';
 
 const log = createLogger('auth');
 
@@ -362,7 +363,7 @@ class SessionAuthService implements AuthService {
       log.error('密钥库不可用，无法登录');
       throw new AuthError(
         AuthErrorCode.secureStore,
-        '当前平台没有可用的系统密钥库',
+        t('authf.noKeychain'),
       );
     }
 
@@ -414,7 +415,7 @@ class SessionAuthService implements AuthService {
       this.cancelWaiter();
       throw new AuthError(
         AuthErrorCode.browser,
-        (error as Error)?.message ?? '无法打开浏览器',
+        (error as Error)?.message ?? t('authf.noBrowser'),
       );
     }
     return this.withTimeout(sessionPromise);
@@ -433,7 +434,7 @@ class SessionAuthService implements AuthService {
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         log.warn('等待授权回调超时', { ms: LOGIN_TIMEOUT_MS });
-        reject(new AuthError(AuthErrorCode.timeout, '等待授权超时'));
+        reject(new AuthError(AuthErrorCode.timeout, t('vx.loginTimeout')));
       }, LOGIN_TIMEOUT_MS);
     });
 
@@ -498,10 +499,10 @@ class SessionAuthService implements AuthService {
         log.warn('不是本客户端的回调 URL');
         return false;
       }
-      log.error('state 校验失败', { expected: maskSecret(known.state) });
+      log.error(t('authf.stateFailed'), { expected: maskSecret(known.state) });
       this.pending = null;
       await this.pendingStore.clear().catch(() => undefined);
-      this.fail(new AuthError(AuthErrorCode.stateMismatch, 'state 校验失败'));
+      this.fail(new AuthError(AuthErrorCode.stateMismatch, t('authf.stateFailed')));
       return true;
     }
 
@@ -617,7 +618,7 @@ class SessionAuthService implements AuthService {
         ? error
         : new AuthError(
             AuthErrorCode.secureStore,
-            (error as Error)?.message ?? '凭据保存失败',
+            (error as Error)?.message ?? t('authf.credSaveFailed'),
           );
     }
     this.setSession(session);
@@ -644,7 +645,7 @@ class SessionAuthService implements AuthService {
     if (!(await this.store.available())) {
       throw new AuthError(
         AuthErrorCode.secureStore,
-        '当前平台没有可用的系统密钥库',
+        t('authf.noKeychain'),
       );
     }
     const serverUrl = normalizeServerUrl(input.serverUrl);
@@ -676,7 +677,7 @@ class SessionAuthService implements AuthService {
         ? error
         : new AuthError(
             AuthErrorCode.secureStore,
-            (error as Error)?.message ?? '凭据保存失败',
+            (error as Error)?.message ?? t('authf.credSaveFailed'),
           );
     }
     this.setSession(session);
@@ -818,7 +819,7 @@ class SessionAuthService implements AuthService {
 
   private requireSession(): AuthSession {
     if (!this.session) {
-      throw new AuthError(AuthErrorCode.unauthenticated, '尚未登录');
+      throw new AuthError(AuthErrorCode.unauthenticated, t('authf.notSignedIn'));
     }
     return this.session;
   }
@@ -865,7 +866,7 @@ class SessionAuthService implements AuthService {
           await this.store.clear();
           throw new AuthError(
             AuthErrorCode.sessionExpired,
-            '登录已失效，请重新登录',
+            t('authf.sessionExpired'),
           );
         }
         // 网络错误、超时、5xx：保留凭据，交给调用方重试

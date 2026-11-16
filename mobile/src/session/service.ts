@@ -32,6 +32,7 @@ import {
   type SessionDetails,
 } from './normalize';
 import { normalizeQueueSnapshot, type QueueSnapshotView } from './queue';
+import { t } from '../i18n';
 
 /** 默认一页消息条数。太少看不出上下文，太多一次拉几 MB。 */
 export const DEFAULT_HISTORY_LIMIT = 30;
@@ -240,7 +241,7 @@ export class AcpSessionService implements SessionService {
       { sessionId, action: 'get' },
     );
     const fallback = normalizeQueueSnapshot(viaACP);
-    if (!fallback) throw new Error('会话队列响应缺少 queue.messages');
+    if (!fallback) throw new Error(t('vx.noQueueMessages'));
     return fallback;
   }
 
@@ -353,7 +354,7 @@ export class AcpSessionService implements SessionService {
         : {};
     const url = typeof record.url === 'string' ? record.url : '';
     if (!url) {
-      throw new Error('files/link 没有返回下载地址');
+      throw new Error(t('vx.noLinkUrl'));
     }
     return url;
   }

@@ -43,6 +43,7 @@ import { HapticPressable } from '../HapticPressable';
 import { useMotionReduced } from '../motion';
 import { useTheme } from '../ThemeProvider';
 import { INPUT_FOCUS_CLASS_NAME } from '../input-focus';
+import { t } from '../../i18n';
 
 /** Expand shorthand properties so library CSS edge/corner defaults cannot win. */
 function explicitStyle(style: StyleProp<ViewStyle>): StyleProp<ViewStyle> {
@@ -113,7 +114,7 @@ export function SettingsSelect<T extends string>({
         ]}
       >
         <Select.Value
-          placeholder={`选择${label}`}
+          placeholder={t('c7.selectLabel', { label })}
           style={{
             ...theme.typography.inputSingleLine,
             color: theme.color.text,
@@ -765,7 +766,7 @@ export function SettingsStepSlider({
   formatStep = String,
   disabled,
   testID,
-  label = '数值',
+  label = t('vx.numericValue'),
   logarithmic = false,
 }: StepSliderProps & { label?: string; logarithmic?: boolean }) {
   const theme = useTheme();

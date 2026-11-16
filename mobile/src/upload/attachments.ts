@@ -27,6 +27,7 @@ import {
 } from '../native/file-transfer';
 import { deviceService } from '../store/devices';
 import type { AcpClient } from '../services';
+import { t } from '../i18n';
 
 const log = createLogger('upload');
 
@@ -76,7 +77,9 @@ export async function chooseAttachment(): Promise<PendingAttachment | null> {
     throw new ApiError(
       'upload_too_large',
       0,
-      `文件不能超过 ${formatBytes(MAX_UPLOAD_FILE_BYTES)}`,
+      t('c7.fileTooLarge', {
+        size: formatBytes(MAX_UPLOAD_FILE_BYTES),
+      }),
     );
   }
   return {
@@ -118,9 +121,9 @@ export async function uploadAttachment(
   onProgress?: (progress: number) => void,
 ): Promise<UploadedAttachment> {
   if (file.size > MAX_UPLOAD_FILE_BYTES) {
-    throw new ApiError('upload_too_large', 0, '文件超出大小上限');
+    throw new ApiError('upload_too_large', 0, t('c5.fileTooLargeShort'));
   }
-  const stopped = log.timed('上传附件');
+  const stopped = log.timed(t('c5.uploadAttachment'));
   const uploadStartedAt = Date.now();
   try {
     const sha256 = await digestFile(file.uri);
@@ -142,7 +145,7 @@ export async function uploadAttachment(
     const ticket = await deviceService.ticket(machineId);
     if (!ticket.scopes.includes('files:write')) {
       // 票里没有写权限时字节通道必然 401；直接说清缺什么，别让它变成「上传中断」
-      throw new ApiError('uploads_unavailable', 0, '这个设备不允许上传附件');
+      throw new ApiError('uploads_unavailable', 0, t('c5.deviceNoUpload'));
     }
     const url = joinUrl(ticket.httpBase, `/uploads/${uploadId}`);
 

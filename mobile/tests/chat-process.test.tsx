@@ -24,6 +24,11 @@ import AssistantMessage, {
 import ToolCallCard from '../src/components/ToolCallCard';
 import type { ChatMessage, MessagePart, ToolCallDetail } from '../src/types';
 import { showToast } from '../src/ui/toast';
+import { installLocales } from '../src/i18n/locales';
+import { setLocale } from '../src/i18n';
+// 文案来自 i18n；这组断言写的是简中原文。
+installLocales();
+setLocale('zh-CN');
 
 // jest.mock 会被 babel 提升到 import 之前，下面取到的是 mock 实现
 jest.mock('../src/ui/toast', () => ({ showToast: jest.fn() }));

@@ -6,6 +6,7 @@ import { SettingsRow } from '../ui/settings/SettingsRow';
 import { SheetContent } from './SheetContent';
 import type { SheetRequest } from '../store/sheets';
 import { SheetHeightContext } from '../ui/sheet-height';
+import { t } from '../i18n';
 export function SettingsChoicesSheet({
   request,
   onClose,
@@ -18,7 +19,7 @@ export function SettingsChoicesSheet({
     <SettingsScope style={[styles.scope, bounded && styles.bounded]}>
       <SheetContent
         title={request.title}
-        description="选择本次接入使用的上游型号。"
+        description={t('c7.chooseModelHint')}
         testID="settings-choices-sheet"
         closeTestID="settings-choices-close"
         onClose={onClose}

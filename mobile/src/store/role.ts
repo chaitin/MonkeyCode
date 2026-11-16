@@ -11,6 +11,7 @@
 
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { t } from '../i18n';
 
 /** 昵称上限；再长会把时间戳挤出名行。 */
 export const NICKNAME_MAX = 24;
@@ -19,7 +20,7 @@ export const NICKNAME_MAX = 24;
 export const DEFAULT_ROLE_NAME = 'MonkeyAI';
 
 /** 用户自己那套的默认名：没设昵称时显示「我」。 */
-export const DEFAULT_USER_ROLE_NAME = '我';
+export const DEFAULT_USER_ROLE_NAME = t('c7.me');
 
 /** 一套角色的展示配置。 */
 export interface RoleProfile {

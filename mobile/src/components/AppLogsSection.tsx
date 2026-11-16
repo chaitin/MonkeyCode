@@ -12,6 +12,7 @@ import { dateTimeText } from '../lib/time';
 import { SettingsSection } from '../ui/settings/SettingsSection';
 import { SettingsRow } from '../ui/settings/SettingsRow';
 import { showToast } from '../ui/toast';
+import { t } from '../i18n';
 
 export function AppLogsSection() {
   const [files, setFiles] = useState<AppLogFile[]>([]);
@@ -54,7 +55,7 @@ export function AppLogsSection() {
       // 鸿蒙走系统保存面板，用户取消不是失败，不该弹错误
       const cancelled =
         failure instanceof Error && failure.message === 'share_cancelled';
-      if (!cancelled) showToast('分享失败，请重试');
+      if (!cancelled) showToast(t('comp.shareFailed'));
     } finally {
       shareInProgress.current = false;
       setSharing(false);
@@ -64,27 +65,30 @@ export function AppLogsSection() {
   return (
     <>
       <SettingsSection
-        label="APP 运行数据"
+        label={t('c3.appData')}
         testID="feedback-app-logs"
-        description="遇到 APP 问题时，可点击导出对应时间段的日志文件供技术支持排查。"
+        description={t('c2.logFileHint')}
       >
         {error ? (
-          <SettingsRow label="读取失败，点击重试" onPress={refresh} />
+          <SettingsRow label={t('c7.readFailed')} onPress={refresh} />
         ) : files.length ? (
           files.map(file => (
             <SettingsRow
               key={file.name}
               testID={`app-log-${file.name}`}
               // 不用 toLocaleString：鸿蒙 RNOH 未实现 Intl 日期格式化
-              label={dateTimeText(file.timestamp) || '时间未知'}
-              subtitle={`${file.name}\n${Math.max(1, Math.ceil(file.size / 1024))} KB · 点击打包导出`}
+              label={dateTimeText(file.timestamp) || t('comp.timeUnknown')}
+              subtitle={t('c6.logFile', {
+      name: file.name,
+      size: Math.max(1, Math.ceil(file.size / 1024)),
+    })}
               subtitleLines={3}
               showChevron={!sharing}
               onPress={() => share(file)}
             />
           ))
         ) : (
-          <SettingsRow label={loading ? '正在读取…' : '暂无运行日志'} />
+          <SettingsRow label={loading ? t('comp.readingLogs') : t('comp.noLogs')} />
         )}
       </SettingsSection>
     </>

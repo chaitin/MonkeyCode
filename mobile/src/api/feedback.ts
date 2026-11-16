@@ -12,17 +12,21 @@ import { APP_VERSION } from '../build';
 import { auth } from '../auth/session';
 import { ApiError, joinUrl, requestJson } from './http';
 import { accountIdentity } from './settings';
+import { t } from '../i18n';
 
 /** 与服务端一致的四类；顺序也是下拉菜单的顺序。 */
 export const FEEDBACK_CATEGORIES = ['bug', 'feature', 'experience', 'other'] as const;
 export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
 
-/** 中文文案；键与服务端取值一一对应。 */
-export const FEEDBACK_CATEGORY_LABELS: Record<FeedbackCategory, string> = {
-  bug: '问题反馈',
-  feature: '功能建议',
-  experience: '使用体验',
-  other: '其他',
+/** 分类文案；键与服务端取值一一对应。用取值函数，切语言才跟着变。 */
+export const FEEDBACK_CATEGORY_LABELS: Record<
+  FeedbackCategory,
+  () => string
+> = {
+  bug: () => t('fb.bug'),
+  feature: () => t('fb.feature'),
+  experience: () => t('fb.experience'),
+  other: () => t('fb.other'),
 };
 
 /** 正文按码点计数，与服务端校验一致。 */
@@ -38,10 +42,10 @@ export interface FeedbackDraft {
 
 function assertAccount(key: string): void {
   const current = auth.current();
-  if (!current) throw new Error('请先登录');
+  if (!current) throw new Error(t('fb.needLogin'));
   const next = accountIdentity();
   if (next !== key)
-    throw new ApiError('account_changed', 0, '账号已切换，请重试');
+    throw new ApiError('account_changed', 0, t('fb.accountChanged'));
 }
 
 /**
@@ -55,15 +59,15 @@ export async function submitFeedback(
   idempotencyKey: string,
 ): Promise<void> {
   const session = auth.current();
-  if (!session) throw new Error('请先登录');
+  if (!session) throw new Error(t('fb.needLogin'));
   const key = accountIdentity();
   const token = await auth.accessToken();
   assertAccount(key);
 
   const text = draft.content.trim();
-  if (!text) throw new Error('请填写问题描述');
+  if (!text) throw new Error(t('fb.needDescription'));
   if ([...text].length > FEEDBACK_CONTENT_MAX) {
-    throw new Error(`问题描述最多 ${FEEDBACK_CONTENT_MAX} 字`);
+    throw new Error(t('vx.tooManyFeedback', { max: FEEDBACK_CONTENT_MAX }));
   }
 
   const result = await requestJson<unknown>(
@@ -85,6 +89,6 @@ export async function submitFeedback(
   );
   assertAccount(key);
   if (!result || typeof result !== 'object') {
-    throw new Error('未收到有效的反馈提交结果');
+    throw new Error(t('vx.noFeedbackResultShort'));
   }
 }

@@ -1,6 +1,7 @@
 /** Display-only status helpers. Context occupancy is independent of turn token totals. */
 import type { SessionTask } from '@monkeyai/protocol';
 import type { TurnUsage } from '../types';
+import { t } from '../i18n';
 import { projectName } from './session-groups';
 
 /** Explicit project identity wins; never guess project membership from matching directory paths. */
@@ -13,23 +14,25 @@ export function workspaceLabel(location: {
   if (location.projectId)
     return {
       kind: 'project',
-      type: '项目',
+      type: t('chat.scopeProject'),
       name:
         location.projectName ||
-        (location.cwd ? projectName(location.cwd) : '项目'),
+        (location.cwd ? projectName(location.cwd) : t('chat.scopeProject')),
       icon: 'folder-kanban',
     } as const;
   if (location.isDefaultWorkspace)
     return {
       kind: 'default',
-      type: '独立工作区',
-      name: '独立工作区',
+      type: t('chat.workspaceIndependent'),
+      name: t('chat.workspaceIndependent'),
       icon: 'layers',
     } as const;
   return {
     kind: 'directory',
-    type: '工作目录',
-    name: location.cwd ? projectName(location.cwd) : '读取工作位置中…',
+    type: t('status.workingDirectory'),
+    name: location.cwd
+      ? projectName(location.cwd)
+      : t('chat.readingLocation'),
     icon: 'folder-open',
   } as const;
 }
@@ -75,15 +78,29 @@ export function runningTaskCount(tasks: SessionTask[]): number {
     .length;
 }
 
-export function compactTaskStatus(text: string): string {
-  if (text.startsWith('进行中'))
-    return text
-      .replace('，本轮已耗时 ', ' · ')
-      .replace(/ 小时/g, '时')
-      .replace(/ 分钟/g, '分')
-      .replace(/ /g, '')
-      .replace('·', ' · ');
-  if (text.startsWith('已完成')) return '已完成';
-  if (text.startsWith('已中断')) return '已中断';
-  return text;
+/** 状态行文本的语义分档；紧凑模式与普通模式共用同一份判定。 */
+export type TaskStatusKind = 'running' | 'completed' | 'interrupted' | 'other';
+
+/**
+ * 状态行的紧凑写法（详情栏一行只放得下几个字）。
+ *
+ * 旧实现靠 startsWith('进行中') 解析自己生成的中文串，多语言下必然失配——
+ * 现在改成按语义分档取值，不再从文案里反推状态。
+ */
+export function compactTaskStatus(
+  kind: TaskStatusKind,
+  elapsed?: string,
+): string {
+  switch (kind) {
+    case 'running':
+      return elapsed
+        ? t('chat.compactRunningElapsed', { elapsed })
+        : t('home.statusRunning');
+    case 'completed':
+      return t('home.statusIdle');
+    case 'interrupted':
+      return t('home.statusInterrupted');
+    default:
+      return '';
+  }
 }

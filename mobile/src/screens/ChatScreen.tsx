@@ -93,12 +93,13 @@ import {
 } from '../components/InteractionSheet';
 import UserMessage from '../components/UserMessage';
 import {
-  OFFLINE_READ_ONLY_TEXT,
-  REMOTE_DISABLED_READ_ONLY_TEXT,
+  offlineReadOnlyText,
+  remoteDisabledReadOnlyText,
   classifyLinkFailure,
   linkFailureText,
   type LinkFailure,
 } from '../lib/link-failure';
+import { t } from '../i18n';
 import { errorTextOf } from '../lib/error-text';
 import { relativeFromMs } from '../lib/time';
 import { chatTranscript } from '../lib/chat-transcript';
@@ -241,11 +242,13 @@ export const ELAPSED_SHOW_AFTER_MS = 60_000;
 /** 毫秒 → 「8 分钟」/「2 小时 5 分钟」；不足 1 分钟单独说。 */
 export function formatElapsed(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60_000);
-  if (minutes < 1) return '不到 1 分钟';
-  if (minutes < 60) return `${minutes} 分钟`;
+  if (minutes < 1) return t('chat.lessThanMinute');
+  if (minutes < 60) return t('chat.elapsedMinutes', { minutes });
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return rest === 0 ? `${hours} 小时` : `${hours} 小时 ${rest} 分钟`;
+  return rest === 0
+    ? t('chat.elapsedHours', { hours })
+    : t('chat.elapsedHoursMinutes', { hours, minutes: rest });
 }
 
 /**
@@ -260,13 +263,14 @@ export function formatElapsed(ms: number): string {
 export function statusSubtitle(input: StatusSubtitleInput): StatusSubtitle {
   const running = input.sending || input.status === 'running';
   if (running) {
-    if (!input.turnStartedAt) return { text: '进行中', tone: 'running' };
+    if (!input.turnStartedAt)
+      return { text: t('home.statusRunning'), tone: 'running' };
     const elapsed = input.now - input.turnStartedAt;
     // 不足 1 分钟不报耗时：一开始就写「0 分钟」只是噪音
     if (elapsed < ELAPSED_SHOW_AFTER_MS)
-      return { text: '进行中', tone: 'running' };
+      return { text: t('home.statusRunning'), tone: 'running' };
     return {
-      text: `进行中，本轮已耗时 ${formatElapsed(elapsed)}`,
+      text: t('chat.runningElapsed', { elapsed: formatElapsed(elapsed) }),
       tone: 'running',
     };
   }
@@ -275,14 +279,21 @@ export function statusSubtitle(input: StatusSubtitleInput): StatusSubtitle {
     const at =
       input.lastAssistantEndedAt ?? input.completedAt ?? input.updatedAt;
     const ago = typeof at === 'number' ? relativeFromMs(at, input.now) : '';
-    return { text: ago ? `已中断 · ${ago}` : '已中断', tone: 'error' };
+    return {
+      text: ago ? t('chat.interruptedAgo', { ago }) : t('home.statusInterrupted'),
+      tone: 'error',
+    };
   }
 
-  if (input.status === 'created') return { text: '还没开始', tone: 'idle' };
+  if (input.status === 'created')
+    return { text: t('home.statusCreated'), tone: 'idle' };
 
   const at = input.lastAssistantEndedAt ?? input.completedAt ?? input.updatedAt;
   const ago = typeof at === 'number' ? relativeFromMs(at, input.now) : '';
-  return { text: ago ? `已完成于 ${ago}` : '已完成', tone: 'idle' };
+  return {
+    text: ago ? t('chat.completedAgo', { ago }) : t('home.statusIdle'),
+    tone: 'idle',
+  };
 }
 
 function statusTone(subtitle: StatusSubtitle): Tone {
@@ -348,7 +359,7 @@ function ChatHeader({
     <ScreenNav
       onBack={onOpenTasks ?? onBack}
       leadingIcon={onOpenTasks ? 'list' : undefined}
-      backLabel={onOpenTasks ? '打开任务列表' : '返回'}
+      backLabel={onOpenTasks ? t('chat.openTaskList') : t('common.back')}
       leadingBadge={onOpenTasks ? attentionCount : 0}
       hasUnread={Boolean(onOpenTasks) && hasUnread}
       backTestID={onOpenTasks ? 'tasks-drawer-open' : 'chat-back'}
@@ -383,7 +394,7 @@ function ChatHeader({
             <HapticPressable
               testID="chat-new-task"
               accessibilityRole="button"
-              accessibilityLabel="新建对话"
+              accessibilityLabel={t('uiX.newConversation')}
               onPress={onNewTask}
               style={styles.newTaskButton}
             >
@@ -394,7 +405,7 @@ function ChatHeader({
             <HapticPressable
               testID="chat-workspace"
               accessibilityRole="button"
-              accessibilityLabel="打开工作区"
+              accessibilityLabel={t('uiX.openWorkspace')}
               onPress={() => onOpenWorkspace(cwd ?? '')}
               style={styles.newTaskButton}
             >
@@ -649,7 +660,7 @@ export function ChatScreen({
           ),
         );
         haptic('error');
-        showToast(errorTextOf(code, '附件上传失败'));
+        showToast(errorTextOf(code, t('chat.uploadFailed')));
       }
     },
     [uploadAttachment, setAttachments],
@@ -657,11 +668,11 @@ export function ChatScreen({
 
   const addAttachment = useCallback(async (): Promise<void> => {
     if (!fileTransferSupported()) {
-      showToast('当前平台还不支持附件上传');
+      showToast(t('c5.noAttachmentSupport'));
       return;
     }
     if (attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
-      showToast(`一次最多 ${MAX_ATTACHMENTS_PER_MESSAGE} 个附件`);
+      showToast(t('chat.maxAttachments', { count: MAX_ATTACHMENTS_PER_MESSAGE }));
       return;
     }
     try {
@@ -672,7 +683,7 @@ export function ChatScreen({
     } catch (cause) {
       const code =
         cause instanceof ApiError ? cause.code : 'upload_source_unavailable';
-      showToast(errorTextOf(code, '添加附件失败'));
+      showToast(errorTextOf(code, t('chat.addAttachmentFailed')));
     }
   }, [attachments.length, startUpload, setAttachments]);
 
@@ -750,7 +761,7 @@ export function ChatScreen({
         title:
           pendingInteraction.request.toolCall.title?.trim() ||
           pendingInteraction.request.toolCall.toolCallId ||
-          '未命名操作',
+          t('chat.untitledAction'),
         choice: option?.name ?? optionId,
         rejected: option ? option.kind.startsWith('reject') : false,
       });
@@ -956,7 +967,8 @@ export function ChatScreen({
     };
   }, [loadModels]);
 
-  const headerTitle = title?.trim() || initialTitle?.trim() || '会话';
+  const headerTitle =
+    title?.trim() || initialTitle?.trim() || t('chat.title');
 
   /*
     时间文案每 30 秒重算一次。
@@ -1374,18 +1386,21 @@ export function ChatScreen({
     failure || offline || connecting
       ? {
           text: remoteDisabled
-            ? '远程访问已关闭'
+            ? t('chat.remoteAccessClosed')
             : failure === 'server'
-            ? '连不上服务器 · 重试'
+            ? t('chat.serverUnreachableRetry')
             : failure === 'device'
-            ? '设备离线 · 重试'
+            ? t('chat.deviceOfflineRetry')
             : offline
-            ? '网络不可用 · 重试'
+            ? t('chat.networkUnavailableRetry')
             : connecting
-            ? '正在连接设备…'
-            : '连接已断开 · 重试',
+            ? t('chat.connectingDeviceEllipsis')
+            : t('chat.connectionLostRetry'),
           detail:
-            failureText ?? (offline ? '网络不可用，正在重试' : '正在连接设备'),
+            failureText ??
+            (offline
+              ? t('chat.networkUnavailableRetrying')
+              : t('chat.connectingDevice')),
           retry,
         }
       : undefined;
@@ -1443,7 +1458,7 @@ export function ChatScreen({
                     onPress={retry}
                     style={styles.retry}
                   >
-                    <Text style={styles.retryText}>重试</Text>
+                    <Text style={styles.retryText}>{t('chat.retry')}</Text>
                   </HapticPressable>
                 </View>
               ) : null}
@@ -1459,15 +1474,15 @@ export function ChatScreen({
               {showLoading ? (
                 <View style={styles.loading} testID="chat-loading">
                   <ActivityIndicator color={theme.color.textMuted} />
-                  <Text style={styles.mutedText}>加载中…</Text>
+                  <Text style={styles.mutedText}>{t('chat.loading')}</Text>
                 </View>
               ) : null}
 
               {showEmpty ? (
                 <View style={styles.empty} testID="chat-empty">
-                  <Text style={styles.emptyTitle}>这个会话还没有消息</Text>
+                  <Text style={styles.emptyTitle}>{t('chat.noMessages')}</Text>
                   <Text style={styles.mutedText}>
-                    在电脑上发一条，这里就能看到。
+                    {t('chat.noMessagesHint')}
                   </Text>
                 </View>
               ) : null}
@@ -1476,13 +1491,13 @@ export function ChatScreen({
                 <View style={styles.empty} testID="chat-empty-offline">
                   <Text style={styles.emptyTitle}>
                     {failure === 'server'
-                      ? '连不上服务器'
-                      : '这个会话没有本机缓存'}
+                      ? t('chat.serverUnreachable')
+                      : t('chat.noLocalCache')}
                   </Text>
                   <Text style={styles.mutedText}>
                     {failure === 'server'
-                      ? '检查网络，或确认服务器地址是否可用。'
-                      : '消息只缓存在打开过的会话里。等设备恢复在线后再打开一次即可。'}
+                      ? t('chat.checkNetworkHint')
+                      : t('chat.cacheOnlyHint')}
                   </Text>
                   <HapticPressable
                     accessibilityRole="button"
@@ -1493,7 +1508,7 @@ export function ChatScreen({
                       pressed && styles.retryPressed,
                     ]}
                   >
-                    <Text style={styles.emptyRetryText}>重试</Text>
+                    <Text style={styles.emptyRetryText}>{t('c7.retry')}</Text>
                   </HapticPressable>
                 </View>
               ) : null}
@@ -1529,7 +1544,11 @@ export function ChatScreen({
                     hasOlder ? (
                       <TranscriptPill
                         testID="chat-load-older"
-                        label={loadingOlder ? '加载中...' : '加载更多历史消息'}
+                        label={
+                          loadingOlder
+                            ? t('uiX.loading')
+                            : t('uiX.loadMoreHistory')
+                        }
                         icon="chevron-up"
                         loading={loadingOlder}
                         disabled={disconnected || connecting}
@@ -1598,7 +1617,7 @@ export function ChatScreen({
                         <View testID="chat-turn-activity">
                           {stopping ? (
                             <ActivityText
-                              text="正在停止，等待设备确认…"
+                              text={t('chat.stoppingWaiting')}
                               active={false}
                             />
                           ) : (
@@ -1631,7 +1650,7 @@ export function ChatScreen({
                     style={styles.initialLoadingOverlay}
                   >
                     <ActivityIndicator color={theme.color.textMuted} />
-                    <Text style={styles.mutedText}>正在载入对话…</Text>
+                    <Text style={styles.mutedText}>{t('chat.loadingConversation')}</Text>
                   </View>
                 ) : null}
                 </>
@@ -1742,12 +1761,12 @@ export function ChatScreen({
               disabledHint={
                 // 与横幅同一句：设备离线时只能看历史，不能发
                 remoteDisabled
-                  ? REMOTE_DISABLED_READ_ONLY_TEXT
+                  ? remoteDisabledReadOnlyText()
                   : disconnected
-                  ? OFFLINE_READ_ONLY_TEXT
+                  ? offlineReadOnlyText()
                   : connecting
-                  ? '正在连接…'
-                  : '当前不可发送'
+                  ? t('chat.connecting')
+                  : t('chat.cannotSend')
               }
               modelControl={
                 <ModelPicker
@@ -1769,7 +1788,7 @@ export function ChatScreen({
                       showToast(
                         errorTextOf(
                           code,
-                          '切换模型失败，请在电脑端确认模型目录',
+                          t('c5.switchModelFailed'),
                         ),
                       );
                     });
@@ -1807,7 +1826,9 @@ export function ChatScreen({
               }
               blocked={uploading || attachFailed}
               blockedHint={
-                attachFailed ? '有附件上传失败，先移除再发送' : '附件还在上传…'
+                attachFailed
+                  ? t('chat.attachmentUploadFailedHint')
+                  : t('chat.uploading')
               }
               onSend={sendMessage}
               onCancel={() => {

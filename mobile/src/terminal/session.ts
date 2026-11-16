@@ -22,6 +22,7 @@ import {
   type TerminalState,
 } from '../api/terminal';
 import { uuidV4 } from '../lib/id';
+import { t } from '../i18n';
 
 /** 终端数据面路径；与 ACP 的 /acp 平级。 */
 export const TERMINAL_PATH = '/terminal';
@@ -1107,7 +1108,7 @@ export class TerminalSession {
       rows < 1 ||
       rows > TERMINAL_MAX_ROWS
     ) {
-      throw new TerminalSessionError('terminal_invalid_input', '终端尺寸不合法');
+      throw new TerminalSessionError('terminal_invalid_input', t('api.term.badSize'));
     }
     this.cols = cols;
     this.rows = rows;

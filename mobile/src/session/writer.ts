@@ -10,6 +10,7 @@ import type { AcpClient } from '../services';
 import type { PermissionRequest, QuestionRequest } from '../types';
 import type { SessionTask } from '@monkeyai/protocol';
 import { normalizeSessionTasks } from './normalize';
+import { t } from '../i18n';
 
 /**
  * 默认的交互应答方法。
@@ -82,7 +83,7 @@ export class SessionWriter {
     value: string,
   ): Promise<{ title: string; titleSource?: string }> {
     const title = value.trim();
-    if (title.length > 120) throw new Error('标题最多 120 个字符');
+    if (title.length > 120) throw new Error(t('vx.titleTooLong'));
     const body = record(
       await this.client.request('_monkeyai/session/rename', {
         sessionId,
@@ -91,7 +92,7 @@ export class SessionWriter {
       }),
     );
     if (typeof body?.title !== 'string')
-      throw new Error('未获取到更新后的标题');
+      throw new Error(t('vx.noUpdatedTitle'));
     return {
       title: body.title,
       ...(typeof body.titleSource === 'string'
@@ -257,7 +258,7 @@ export class SessionWriter {
     const meta = record(body?._meta);
     const sessionId = body?.sessionId;
     if (typeof sessionId !== 'string' || !sessionId) {
-      throw new Error('session/new 未返回 sessionId');
+      throw new Error(t('vx.noSessionId'));
     }
     return {
       sessionId,
@@ -403,7 +404,7 @@ export class SessionWriter {
               reason:
                 typeof item?.reason === 'string' && item.reason
                   ? item.reason
-                  : '删除失败',
+                  : t('c7.deleteFailed'),
             },
           ];
         })

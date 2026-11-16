@@ -13,12 +13,13 @@ import type { DiffHunk, DiffLine } from '../api/workspace';
 import { parseDiffHunks } from '../api/workspace';
 import { type Theme } from '../ui/theme';
 import { useStyles } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 /** 服务端截断时的提示文案，页面与测试共用。 */
-export const DIFF_TRUNCATED_TEXT = 'diff 过长已截断';
+export const DIFF_TRUNCATED_TEXT = t('c2.diffTruncated');
 
 /** 未跟踪的新文件没有任何版本可对比。 */
-export const DIFF_UNTRACKED_TEXT = '新文件，尚未纳入 Git 跟踪';
+export const DIFF_UNTRACKED_TEXT = t('c2.untrackedFile');
 
 export interface DiffViewProps {
   /** 原始 unified diff 文本 */
@@ -56,14 +57,14 @@ export function DiffView({
 
       {hunks.length === 0 ? (
         <Text testID="diff-empty" style={styles.empty}>
-          没有可显示的文本差异（可能是二进制文件）
+          {t('vx.noTextDiff')}
         </Text>
       ) : (
         <ScrollView
           horizontal
           style={styles.scroll}
           contentContainerStyle={styles.content}
-          accessibilityLabel={path ? `${path} 的差异` : '文件差异'}
+          accessibilityLabel={path ? t('c7.diffOf', { path }) : t('c2.fileDiff')}
         >
           <View>
             {hunks.map((hunk, hunkIndex) => (

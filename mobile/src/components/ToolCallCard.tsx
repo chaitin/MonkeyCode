@@ -23,13 +23,14 @@ import {
   type ToolKind,
 } from '../lib/tool-presentation';
 import type { IconName } from '../ui/Icon';
+import { t } from '../i18n';
 
 /** 状态 → 文案。每行都带文字，图标本身对读屏用户不可见。 */
 const STATUS_TEXT: Record<ToolCallDetail['status'], string> = {
-  pending: '等待中',
-  in_progress: '运行中',
-  completed: '完成',
-  failed: '失败',
+  pending: t('c2.waiting'),
+  in_progress: t('c2.running'),
+  completed: t('c2.done'),
+  failed: t('c2.failed'),
 };
 
 /**
@@ -147,9 +148,9 @@ export function ToolCallCard({
           </Text>
         ) : null}
         {elapsed !== undefined ? (
-          <Text style={styles.duration}>{`已用 ${shortToolDuration(
-            elapsed,
-          )}`}</Text>
+          <Text style={styles.duration}>
+            {t('c2.usedFor', { duration: shortToolDuration(elapsed) })}
+          </Text>
         ) : null}
       </View>
       {expanded && canExpand ? (

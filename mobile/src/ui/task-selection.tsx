@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTheme } from './ThemeProvider';
+import { t } from '../i18n';
 
 type Selection = { ready(): void };
 let pending: Selection | null = null;
@@ -55,12 +56,12 @@ export function TaskSelectionLoading({
     >
       <ActivityIndicator
         color={theme.color.textMuted}
-        accessibilityLabel="正在加载任务"
+        accessibilityLabel={t('c7.loadingTasks')}
       />
       <Text
         style={[theme.typography.caption, { color: theme.color.textMuted }]}
       >
-        加载中…
+        {t('vx.loadingDots')}
       </Text>
     </View>
   );

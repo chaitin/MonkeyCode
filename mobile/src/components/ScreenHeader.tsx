@@ -41,6 +41,7 @@ import { useMotionReduced } from '../ui/motion';
 import type { Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { ConversationBackgroundSource } from './ConversationBackground';
+import { t } from '../i18n';
 
 /** 吸顶导航行的高度（不含状态栏）。 */
 export const SCREEN_NAV_HEIGHT = 52;
@@ -129,7 +130,7 @@ function AttentionBadge(): React.JSX.Element {
 /** 吸顶导航行：返回钮常在，底色在标题缩上来之前淡入。 */
 export function ScreenNav({
   onBack,
-  backLabel = '返回',
+  backLabel,
   leadingIcon = 'chevron-left',
   backDisabled = false,
   leadingBadge = 0,
@@ -202,7 +203,7 @@ export function ScreenNav({
           accessibilityRole="button"
           accessibilityLabel={`${backLabel}${
             leadingBadge ? `，${leadingBadge} 个任务待确认` : ''
-          }${hasUnread ? '，有任务收到新回复' : ''}`}
+          }${hasUnread ? t('c6.newReply') : ''}`}
           onPress={onBack}
           disabled={backDisabled}
           hitSlop={8}

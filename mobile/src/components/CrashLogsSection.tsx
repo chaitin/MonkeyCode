@@ -10,6 +10,7 @@ import { dateTimeText } from '../lib/time';
 import { SettingsSection } from '../ui/settings/SettingsSection';
 import { SettingsRow } from '../ui/settings/SettingsRow';
 import { showToast } from '../ui/toast';
+import { t } from '../i18n';
 
 export function CrashLogsSection() {
   const [archives, setArchives] = useState<CrashArchive[]>([]);
@@ -44,34 +45,37 @@ export function CrashLogsSection() {
     try {
       await shareCrashArchive(archive.name);
     } catch {
-      showToast('分享失败，请重试');
+      showToast(t('c2.shareFailed'));
     } finally {
       shareInProgress.current = false;
       setSharing(false);
     }
   };
   return (
-    <SettingsSection label="崩溃日志" testID="feedback-crash-logs">
+    <SettingsSection
+      label={t('c2.crashLogs')}
+      testID="feedback-crash-logs"
+    >
       {error ? (
-        <SettingsRow label="读取失败，点击重试" onPress={refresh} />
+        <SettingsRow label={t('c7.readFailed')} onPress={refresh} />
       ) : archives.length ? (
         archives.map(archive => (
           <SettingsRow
             key={archive.name}
             testID={`crash-log-${archive.name}`}
             // 不用 toLocaleString：鸿蒙 RNOH 未实现 Intl 日期格式化
-            label={dateTimeText(archive.timestamp) || '时间未知'}
-            subtitle={`${archive.name}\n${Math.max(
-              1,
-              Math.ceil(archive.size / 1024),
-            )} KB · 点击分享`}
+            label={dateTimeText(archive.timestamp) || t('c2.timeUnknown')}
+            subtitle={t('c7.logShare', {
+              name: archive.name,
+              size: Math.max(1, Math.ceil(archive.size / 1024)),
+            })}
             subtitleLines={3}
             showChevron={!sharing}
             onPress={() => share(archive)}
           />
         ))
       ) : (
-        <SettingsRow label={loading ? '正在读取…' : '暂无崩溃日志'} />
+        <SettingsRow label={loading ? t('c2.reading') : t('c2.noCrashLogs')} />
       )}
     </SettingsSection>
   );

@@ -27,6 +27,7 @@ import { uiSnapshot } from '../store/ui';
 import { joinUrl, requestJson } from './http';
 import { unwrapReadResult } from '../lib/contract';
 import { uuidV4 } from '../lib/id';
+import { t } from '../i18n';
 
 export interface SettingsResource extends ResourceOwnership {
   id: string;
@@ -68,7 +69,7 @@ export const accountIdentity = () => {
 };
 export function assertAccount(key: string): void {
   if (!key || key !== accountIdentity())
-    throw new Error('账号已切换，请重新打开设置');
+    throw new Error(t('settingsErr.accountChanged'));
 }
 
 /** Keep every read and write bound to the account and device that opened the page. */
@@ -78,25 +79,25 @@ export async function requestSettings<T>(
   params: Record<string, unknown> = {},
   write = false,
 ): Promise<T> {
-  if (!machineId) throw new Error('请先选择执行设备');
+  if (!machineId) throw new Error(t('settingsErr.chooseDevice'));
   const key = accountIdentity();
   const userId = auth.current()?.userId;
   const targetAtStart = uiSnapshot().activeMachineId;
   const check = () => {
     assertAccount(key);
     if (uiSnapshot().activeMachineId !== targetAtStart)
-      throw new Error('执行设备已切换，请重新打开设置');
+      throw new Error(t('settingsErr.deviceChanged'));
   };
   check();
   const runtime = acquireRuntime(machineId);
   try {
     await ensureConnected(runtime);
     check();
-    if (runtime.client.phase() !== 'ready') throw new Error('执行设备尚未连接');
+    if (runtime.client.phase() !== 'ready') throw new Error(t('settingsErr.deviceNotConnected'));
     if (!write) {
       const support = runtime.client.capabilities().configReads;
       if (!object(support) || support.version !== 1)
-        throw new Error('执行设备版本暂不支持配置读取，请在电脑端更新');
+        throw new Error(t('settingsErr.deviceTooOldConfig'));
       const ticket = await deviceService.ticket(machineId);
       check();
       const payload = await requestJson<unknown>(
@@ -114,7 +115,7 @@ export async function requestSettings<T>(
         throw new Error(
           object(payload.error)
             ? String(payload.error.message || payload.error.code)
-            : '读取配置失败',
+            : t('c5.readConfigFailed'),
         );
       if (
         !object(payload) ||
@@ -122,15 +123,15 @@ export async function requestSettings<T>(
         payload.target.machineId !== machineId ||
         payload.target.userId !== userId
       )
-        throw new Error('配置数据来自其他设备或账号');
+        throw new Error(t('settingsErr.foreignConfig'));
       const value = unwrapReadResult(payload);
-      if (!object(value)) throw new Error('配置响应格式不正确');
+      if (!object(value)) throw new Error(t('settingsErr.badConfig'));
       return value as T;
     }
     if (method === '_monkeyai/resources/save') {
       const support = runtime.client.capabilities().resourceWrites;
       if (!object(support) || support.version !== 1)
-        throw new Error('执行设备版本暂不支持资源编辑，请在电脑端更新');
+        throw new Error(t('settingsErr.deviceTooOldEdit'));
       const ticket = await deviceService.ticket(machineId);
       check();
       const input = { ...params, _meta: { operationId: uuidV4() } };
@@ -150,7 +151,7 @@ export async function requestSettings<T>(
         throw new Error(
           object(payload.error)
             ? String(payload.error.message || payload.error.code)
-            : '保存失败',
+            : t('c5.saveFailed'),
         );
       if (
         !object(payload) ||
@@ -158,14 +159,14 @@ export async function requestSettings<T>(
         payload.target.machineId !== machineId ||
         payload.target.userId !== userId
       )
-        throw new Error('资源写入结果无法核对，请重新读取目录');
+        throw new Error(t('settingsErr.writeUnverified'));
       let result = payload.result;
       if (object(result) && result.version === 1 && 'state' in result) {
         if (result.state !== 'completed')
           throw new Error(
             result.state === 'failed' && object(result.error)
               ? String(result.error.message)
-              : '保存结果尚未确认，请重新读取目录后核对',
+              : t('c5.saveUnconfirmed'),
           );
         result = result.result;
       }
@@ -202,7 +203,7 @@ export async function readSettingsConfig(
     typeof value.display?.tool_summaries !== 'boolean' ||
     !Number.isSafeInteger(value.viewRevision)
   )
-    throw new Error('配置响应格式不正确');
+    throw new Error(t('settingsErr.badConfig'));
   return value;
 }
 
@@ -218,7 +219,7 @@ export async function setResourceDefault(
     config.server.skills.some(
       x => (x.resourceId || `skill/server/${x.id}`) === id && x.required,
     );
-  if (required && !enabled) throw new Error('必选资源不能关闭');
+  if (required && !enabled) throw new Error(t('settingsErr.requiredCannotOff'));
   await requestSettings(
     machineId,
     '_monkeyai/resources/preferences/set',
@@ -259,7 +260,7 @@ export async function fetchCreditAccount(
 ): Promise<CreditAccount> {
   const session = auth.current();
   const key = accountIdentity();
-  if (!session) throw new Error('请先登录');
+  if (!session) throw new Error(t('settingsErr.needLogin'));
   const token = await auth.accessToken();
   assertAccount(key);
   const a = await requestJson<CreditAccount>(
@@ -274,7 +275,7 @@ export async function fetchCreditAccount(
     !isCreditAmount(a.quota) ||
     !isBillingTimestamp(a.period_end_at)
   )
-    throw new Error('积分数据格式不正确');
+    throw new Error(t('settingsErr.badCredits'));
   return a;
 }
 
@@ -285,7 +286,7 @@ export async function fetchTodayConsumption(
 ): Promise<string> {
   const session = auth.current();
   const key = accountIdentity();
-  if (!session) throw new Error('请先登录');
+  if (!session) throw new Error(t('settingsErr.needLogin'));
   const token = await auth.accessToken();
   assertAccount(key);
   const from = new Date(now);
@@ -311,13 +312,13 @@ export async function fetchTodayConsumption(
       data.total < 0 ||
       data.items.some(x => !isCreditAmount(x.credit_delta))
     )
-      throw new Error('今日消耗数据格式不正确');
+      throw new Error(t('settingsErr.badTodayUsage'));
     for (const entry of data.items) sum -= creditUnits(entry.credit_delta);
     received += data.items.length;
     if (received >= data.total) return unitsText(sum);
     if (data.items.length === 0) break;
   }
-  throw new Error('今日记录过多，暂时无法汇总');
+  throw new Error(t('settingsErr.tooManyToday'));
 }
 
 export type {

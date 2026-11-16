@@ -3,6 +3,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Theme } from '../ui/theme';
 import { useStyles } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 export interface CompactionNoticeProps {
   compaction: {
@@ -19,7 +20,7 @@ export function CompactionNotice({
   if (compaction.status !== 'in_progress') return null;
   return (
     <View style={styles.wrap} testID="chat-compaction">
-      <Text style={styles.text}>正在精简对话...</Text>
+      <Text style={styles.text}>{t('c7.compacting')}</Text>
     </View>
   );
 }

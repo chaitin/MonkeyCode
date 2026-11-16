@@ -6,6 +6,8 @@
  */
 
 import { DEVICE_GROUP_TITLE, groupDevices } from '../src/lib/device-groups';
+import { installLocales } from '../src/i18n/locales';
+import { setLocale } from '../src/i18n';
 import type { DeviceAvailability, DeviceEntry } from '../src/types';
 
 function device(
@@ -24,6 +26,14 @@ function device(
   } as DeviceEntry;
 }
 
+// 文案来自 i18n；这组断言写的是简中原文。
+beforeAll(() => {
+  installLocales();
+});
+beforeEach(() => {
+  setLocale('zh-CN');
+});
+
 describe('groupDevices', () => {
   it('组顺序是 在线 → 离线 → 未开启远程访问', () => {
     const groups = groupDevices([
@@ -39,9 +49,9 @@ describe('groupDevices', () => {
   });
 
   it('组标题就是 sheet 里的三个词', () => {
-    expect(DEVICE_GROUP_TITLE.available).toBe('在线');
-    expect(DEVICE_GROUP_TITLE.offline).toBe('离线');
-    expect(DEVICE_GROUP_TITLE.remote_disabled).toBe('未开启远程访问');
+    expect(DEVICE_GROUP_TITLE.available()).toBe('在线');
+    expect(DEVICE_GROUP_TITLE.offline()).toBe('离线');
+    expect(DEVICE_GROUP_TITLE.remote_disabled()).toBe('未开启远程访问');
   });
 
   it('空组不出现，避免「离线 0 台」这种空标题', () => {

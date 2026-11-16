@@ -25,6 +25,7 @@ import { formatBytes, type PendingAttachment } from '../upload/attachments';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 
 export interface AttachmentBarProps {
   items: PendingAttachment[];
@@ -39,9 +40,9 @@ export function attachmentMeta(item: PendingAttachment): string {
     return errorTextOf(item.error ?? 'upload_transfer_failed');
   }
   if (item.state === 'uploading') {
-    return `上传中 ${Math.round(item.progress * 100)}%`;
+    return t('c3.uploadingPct', { percent: Math.round(item.progress * 100) });
   }
-  if (item.state === 'done') return `${formatBytes(item.size)} · 已附加`;
+  if (item.state === 'done') return `${formatBytes(item.size)} · ${t('c3.attached')}`;
   return formatBytes(item.size);
 }
 
@@ -133,7 +134,7 @@ function AttachmentCard({
       </View>
       <HapticPressable
         accessibilityRole="button"
-        accessibilityLabel={`移除附件 ${item.name}`}
+        accessibilityLabel={t('c3.removeAttachment', { name: item.name })}
         testID={`attachment-remove-${item.key}`}
         disabled={disabled || item.state === 'uploading'}
         onPress={() => onRemove(item.key)}

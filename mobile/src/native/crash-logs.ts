@@ -1,5 +1,6 @@
 /** 本机崩溃归档；不连接任何上报服务，只有用户主动操作才调系统分享。 */
 import { NativeModules, Platform } from 'react-native';
+import { t } from '../i18n';
 
 export interface CrashArchive {
   name: string;
@@ -30,7 +31,7 @@ export async function listCrashArchives(): Promise<CrashArchive[]> {
 
 export async function shareCrashArchive(name: string): Promise<void> {
   const module = native();
-  if (!module) throw new Error('当前平台不支持崩溃日志分享');
+  if (!module) throw new Error(t('vx.crashShareUnsupported'));
   await module.share(name);
 }
 

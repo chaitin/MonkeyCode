@@ -12,6 +12,7 @@ import {
   showWorkspaceRow,
 } from '../lib/chat-status';
 import { openSheet, type ChatStatusSheetKind } from '../store/sheets';
+import { t } from '../i18n';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon, type IconName } from '../ui/Icon';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -118,15 +119,19 @@ export function ChatStatusBar({
   });
   const open = (kind: ChatStatusSheetKind) =>
     openSheet({ kind, machineId, sessionId, cwd });
+  // tone 已经表达了三档语义，不必再解析 statusText 的中文前缀
+  const compactStatus = compactTaskStatus(
+    tone === 'running' ? 'running' : tone === 'error' ? 'interrupted' : 'completed',
+  );
   const text =
     connection?.text ??
     (syncing
-      ? '同步中…'
+      ? t('chat.syncing')
       : waiting
-      ? '待确认'
+      ? t('chat.awaitingConfirm')
       : tone === 'idle' && taskCount > 0
-      ? '后台运行'
-      : compactTaskStatus(statusText));
+      ? t('chat.backgroundRunning')
+      : compactStatus);
   const dotColor =
     connection || waiting
       ? theme.color.warning
@@ -140,9 +145,9 @@ export function ChatStatusBar({
   const detail =
     connection?.detail ??
     (syncing
-      ? '正在同步最新任务状态'
+      ? t('chat.syncingStatus')
       : waiting
-      ? '有待回答的确认或提问'
+      ? t('chat.pendingConfirmations')
       : statusText);
   const metric = (
     kind: ChatStatusSheetKind,
@@ -155,7 +160,7 @@ export function ChatStatusBar({
       testID={id}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityHint="打开对应详情"
+      accessibilityHint={t('c7.openDetails')}
       onPress={() => open(kind)}
       style={styles.metric}
     >
@@ -190,7 +195,10 @@ export function ChatStatusBar({
           <HapticPressable
             testID="chat-project-name"
             accessibilityRole="button"
-            accessibilityLabel={`${location.type}：${location.name}，查看完整名称和目录`}
+            accessibilityLabel={t('chat.workspaceLabel', {
+              type: location.type,
+              name: location.name,
+            })}
             onPress={() => open('chat-workspace')}
             style={[styles.project, !branch && styles.projectFullWidth]}
           >
@@ -211,7 +219,7 @@ export function ChatStatusBar({
             <HapticPressable
               testID="chat-branch-name"
               accessibilityRole="button"
-              accessibilityLabel={`当前分支：${branch}，查看完整分支名`}
+              accessibilityLabel={t('chat.branchLabel', { branch })}
               onPress={() => open('chat-workspace')}
               style={styles.branch}
             >
@@ -232,7 +240,9 @@ export function ChatStatusBar({
           <HapticPressable
             testID="chat-connection-status"
             accessibilityRole="button"
-            accessibilityLabel={`${connection.text}，重试连接`}
+            accessibilityLabel={t('chat.reconnectWith', {
+              text: connection.text,
+            })}
             accessibilityHint={connection.detail}
             onPress={() => {
               connection.retry().catch(() => undefined);
@@ -255,8 +265,8 @@ export function ChatStatusBar({
           ? metric(
               'chat-plan',
               'list-checks',
-              `清单 ${done}/${plan.length}`,
-              `展开任务清单，已完成 ${done} 项，共 ${plan.length} 项`,
+              t('chat.planProgressShort', { done, total: plan.length }),
+              t('chat.expandPlan', { done, total: plan.length }),
               'chat-plan-open',
             )
           : null}
@@ -264,8 +274,8 @@ export function ChatStatusBar({
           ? metric(
               'chat-tasks',
               'layers',
-              `后台 ${taskCount}`,
-              `展开 ${taskCount} 个运行中的后台任务`,
+              t('chat.backgroundCount', { count: taskCount }),
+              t('chat.expandBackground', { count: taskCount }),
               'chat-background-open',
             )
           : null}
@@ -274,8 +284,8 @@ export function ChatStatusBar({
           accessibilityRole="button"
           accessibilityLabel={
             context
-              ? `查看上下文占用 ${context.percent}%`
-              : '查看上下文占用，当前尚未获取'
+              ? t('chat.viewContextPercent', { percent: context.percent })
+              : t('chat.viewContextUnknown')
           }
           onPress={() => open('chat-context')}
           style={styles.metric}

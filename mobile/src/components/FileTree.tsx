@@ -23,6 +23,7 @@ import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
+import { t } from '../i18n';
 
 /** 缩进最多画到第 6 层，再深就和左边框糊在一起了。 */
 const MAX_INDENT = 6;
@@ -69,7 +70,7 @@ export function FileTree({
         testID="file-tree-empty"
         style={[styles.emptyRow, indentStyle(depth)]}
       >
-        <Text style={styles.emptyText}>空目录</Text>
+        <Text style={styles.emptyText}>{t('comp.emptyDir')}</Text>
       </View>
     );
   }
@@ -97,7 +98,7 @@ export function FileTree({
               onPress={() => onPressEntry(entry)}
               onLongPress={() => {
                 Clipboard.setString(entry.path);
-                showToast('已复制路径');
+                showToast(t('comp.pathCopied'));
               }}
               style={({ pressed }) => [
                 styles.row,
@@ -125,7 +126,7 @@ export function FileTree({
                 {entry.name}
               </Text>
               {entry.kind === 'symlink' ? (
-                <Text style={styles.symlink}>链接</Text>
+                <Text style={styles.symlink}>{t('comp.link')}</Text>
               ) : null}
               {mark ? (
                 <Text style={[styles.badge, badgeStyle(mark, styles)]}>
@@ -163,7 +164,7 @@ export function FileTree({
               <HapticPressable
                 testID={`file-tree-more-${entry.path}`}
                 accessibilityRole="button"
-                accessibilityLabel={`加载 ${entry.name} 的更多文件`}
+                accessibilityLabel={t('c7.loadMoreFiles', { name: entry.name })}
                 onPress={() => onLoadMore(entry.path, nextOffset)}
                 style={({ pressed }) => [
                   styles.moreRow,
@@ -171,7 +172,7 @@ export function FileTree({
                   pressed && styles.rowPressed,
                 ]}
               >
-                <Text style={styles.moreText}>加载更多…</Text>
+                <Text style={styles.moreText}>{t('comp.loadMore')}</Text>
               </HapticPressable>
             ) : null}
           </View>
@@ -185,8 +186,8 @@ function accessibilityLabel(
   entry: WorkspaceEntry,
   mark: WorkspaceOperation | undefined,
 ): string {
-  const kind = entry.kind === 'directory' ? '目录' : '文件';
-  const suffix = mark ? `，${OPERATION_TEXT[mark]}` : '';
+  const kind = entry.kind === 'directory' ? t('comp.directory') : t('comp.file');
+  const suffix = mark ? `，${OPERATION_TEXT[mark]()}` : '';
   return `${entry.name}，${kind}${suffix}`;
 }
 

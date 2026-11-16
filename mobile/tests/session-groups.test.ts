@@ -6,6 +6,8 @@
  *             改了分组规则要同步 src/components/SessionRow.tsx 的行结构。
  */
 
+import { installLocales } from '../src/i18n/locales';
+import { setLocale } from '../src/i18n';
 import {
   DAY_GROUP_TITLE,
   groupSessions,
@@ -43,6 +45,14 @@ function session(overrides: Partial<SessionSummary> = {}): SessionSummary {
 function ids(group: { sessions: SessionSummary[] } | undefined): string[] {
   return group ? group.sessions.map(item => item.sessionId) : [];
 }
+
+// 文案来自 i18n；这组断言写的是简中原文。
+beforeAll(() => {
+  installLocales();
+});
+beforeEach(() => {
+  setLocale('zh-CN');
+});
 
 describe('projectName', () => {
   it('取路径最后一段', () => {
@@ -109,12 +119,13 @@ describe('groupSessionsByDay 分组', () => {
       'month',
       'earlier',
     ]);
-    expect(groups.map(group => group.title)).toEqual([
-      DAY_GROUP_TITLE.today,
-      DAY_GROUP_TITLE.yesterday,
-      DAY_GROUP_TITLE.week,
-      DAY_GROUP_TITLE.month,
-      DAY_GROUP_TITLE.earlier,
+    // title 是取值函数，这里取出实际有效的标题。
+    expect(groups.map(group => group.title())).toEqual([
+      DAY_GROUP_TITLE.today(),
+      DAY_GROUP_TITLE.yesterday(),
+      DAY_GROUP_TITLE.week(),
+      DAY_GROUP_TITLE.month(),
+      DAY_GROUP_TITLE.earlier(),
     ]);
     expect(groups.map(ids)).toEqual([['today'], ['yesterday'], ['week'], ['month'], ['earlier']]);
   });

@@ -1,5 +1,6 @@
 /** Runtime-independent activity facts and desktop-compatible duration formatting. */
 import type { ChatMessage, ToolCallDetail } from '../types';
+import { t } from '../i18n';
 
 export const ACTIVITY_STALL_MS = 20_000;
 
@@ -33,7 +34,13 @@ export function formatActivityDuration(ms: number): string {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const rest = seconds % 60;
-  if (hours) return `${hours}小时${minutes ? ` ${minutes}分钟` : ''}`;
-  if (minutes) return `${minutes}分钟${rest ? ` ${rest}秒` : ''}`;
-  return `${seconds}秒`;
+  if (hours)
+    return minutes
+      ? t('c4.hoursMin', { hours, minutes: t('c4.min', { minutes }) })
+      : t('c4.hours', { hours });
+  if (minutes)
+    return rest
+      ? t('c4.minMin', { minutes, seconds: t('c4.sec', { seconds: rest }) })
+      : t('c4.min', { minutes });
+  return t('c4.sec', { seconds });
 }

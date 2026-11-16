@@ -9,6 +9,7 @@
 import { ApiError } from './http';
 import type { AcpClient } from '../services';
 import { uuidV4 } from '../lib/id';
+import { t } from '../i18n';
 
 /** 与 runtime 的上传上限一致，用于界面提前拦住过大的文件。 */
 export const UPLOAD_MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -49,7 +50,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 function parseSnapshot(value: unknown, expected: CreateUploadParams): UploadSnapshot {
   const row = asRecord(value);
   const invalid = (): never => {
-    throw new ApiError('invalid_upload_response', 0, '上传回执无法识别');
+    throw new ApiError('invalid_upload_response', 0, t('c7.badUploadReceipt'));
   };
   if (!row) return invalid();
   if (

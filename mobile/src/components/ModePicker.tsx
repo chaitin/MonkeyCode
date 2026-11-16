@@ -5,6 +5,7 @@ import { HapticPressable } from '../ui/HapticPressable';
 import type { SessionModes } from '../types';
 import type { Theme } from '../ui/theme';
 import { useStyles } from '../ui/ThemeProvider';
+import { t } from '../i18n';
 export interface ModePickerProps {
   modes: SessionModes | null;
   onSelect(modeId: string): void;
@@ -28,11 +29,11 @@ export function ModePicker({
   return (
     <HapticPressable
       accessibilityRole="switch"
-      accessibilityLabel="完全信任"
+      accessibilityLabel={t('c7.fullTrust')}
       accessibilityHint={
         dangerous
-          ? '当前所有操作直接执行，点按改回自动审批'
-          : '点按后所有操作直接执行，不再询问'
+          ? t('c3.fullTrustOn')
+          : t('c3.fullTrustOff')
       }
       accessibilityState={{ checked: dangerous }}
       testID="mode-picker-trigger"
@@ -45,7 +46,7 @@ export function ModePicker({
       ]}
     >
       <Text style={[styles.toggleText, dangerous && styles.toggleTextDanger]}>
-        {dangerous ? '完全信任' : '自动审批'}
+        {dangerous ? t('c3.fullTrust') : t('c3.autoApprove')}
       </Text>
     </HapticPressable>
   );

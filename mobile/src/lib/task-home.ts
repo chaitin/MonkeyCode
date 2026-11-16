@@ -1,7 +1,7 @@
 /** Time-aware home greetings and recent tasks shared by native page roots; 推荐文案见 task-home-recommendations.ts。 */
 import type { SessionSummary } from '../types';
 
-import { HOME_GREETINGS } from './task-home-copy';
+import { homeGreetings } from './home-copy';
 
 // Share random variants across native page roots; ordinary renders stay stable.
 const headlineVariant = Math.random();
@@ -13,7 +13,7 @@ export function getHomeGreeting(now: number = Date.now()): {
   subtitle: string;
 } {
   const hour = new Date(now).getHours();
-  const period = HOME_GREETINGS.find(({ startHour, endHour }) =>
+  const period = homeGreetings().find(({ startHour, endHour }) =>
     startHour < endHour
       ? hour >= startHour && hour < endHour
       : hour >= startHour || hour < endHour,

@@ -9,6 +9,7 @@ import { useBottomBarInset } from '../keyboard';
 import { SettingsButton, SettingsPressable, SettingsScope } from './controls';
 import { ResourceLoading } from './ResourceLoading';
 import { showToast } from '../toast';
+import { t } from '../../i18n';
 
 /** Bottom actions share one gap above the system navigation area. */
 export function useSettingsFooterPadding(): number {
@@ -38,7 +39,7 @@ export function SettingsHeader({
         <SettingsPressable
           testID={backTestID}
           accessibilityRole="button"
-          accessibilityLabel="返回"
+          accessibilityLabel={t('uiX.back')}
           onPress={onBack}
           style={styles.back}
         >
@@ -52,12 +53,12 @@ export function SettingsHeader({
             variant="ghost"
             isIconOnly
             disabled={refreshing}
-            accessibilityLabel="刷新资源"
+            accessibilityLabel={t('c5.refreshResources')}
             testID="resources-refresh"
             onPress={() =>
               onRefresh().catch(error =>
                 showToast(
-                  error instanceof Error ? error.message : '刷新失败，请重试',
+                  error instanceof Error ? error.message : t('c5.refreshFailed'),
                 ),
               )
             }

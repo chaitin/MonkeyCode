@@ -10,6 +10,7 @@
  */
 
 import type { AcpClient } from '../services';
+import { t } from '../i18n';
 
 /** 项目列表方法名；远程白名单内，连上即可调。 */
 export const PROJECTS_LIST_METHOD = '_monkeyai/projects/list';
@@ -142,18 +143,18 @@ export function normalizeDirectories(
 export function normalizeProject(value: unknown): Project {
   const item = record(value);
   if (!item) {
-    throw new ProjectsError('invalid_response', '项目条目不是对象');
+    throw new ProjectsError('invalid_response', t('api.prj.badEntry'));
   }
   const id = str(item.id);
   const name = str(item.name);
   if (!id || !name) {
-    throw new ProjectsError('invalid_response', '项目条目缺少 id / name');
+    throw new ProjectsError('invalid_response', t('api.prj.entryMissingId'));
   }
 
   const listed = item.missing === true;
   const directories = normalizeDirectories(item, listed);
   if (directories.length === 0) {
-    throw new ProjectsError('invalid_response', '项目条目缺少 cwd / directories');
+    throw new ProjectsError('invalid_response', t('api.prj.entryMissingDirs'));
   }
 
   return {
@@ -172,7 +173,7 @@ export function normalizeProject(value: unknown): Project {
 /** 整个响应归一：必须是数组；桌面端没有 projects.json 时返回 `[]`。 */
 export function normalizeProjects(payload: unknown): Project[] {
   if (!Array.isArray(payload)) {
-    throw new ProjectsError('invalid_response', '项目列表不是数组');
+    throw new ProjectsError('invalid_response', t('api.prj.badList'));
   }
   return payload.map(normalizeProject);
 }
@@ -274,27 +275,27 @@ export function projectsErrorCode(error: unknown): string {
 export function projectsErrorText(code: string): string {
   switch (code) {
     case 'permission_denied':
-      return '没有权限访问项目列表。';
+      return t('api.prj.noPermission');
     case 'network_error':
     case 'request_timeout':
-      return '网络不可用，检查连接后重试。';
+      return t('api.shared.networkCheckRetry');
     case 'acp_not_connected':
     case 'acp_connection_closed':
     case 'acp_request_timeout':
-      return '与设备的连接已断开，正在重连。';
+      return t('api.shared.reconnecting');
     case 'invalid_response':
-      return '项目列表格式异常，请升级桌面端后重试。';
+      return t('api.prj.badListFormat');
     case 'project_name_invalid':
-      return '名称不能为空，且不超过 80 个字。';
+      return t('api.prj.badName');
     case 'project_folder_invalid':
-      return '所选文件夹不可用，重新选一个。';
+      return t('api.prj.folderUnusable');
     case 'project_folder_exists':
-      return '这个文件夹已经是项目了。';
+      return t('api.prj.exists');
     case 'project_folder_missing':
-      return '文件夹已不存在。';
+      return t('api.prj.folderGone');
     case 'project_not_found':
-      return '项目不存在，可能已在桌面端删除。';
+      return t('api.prj.gone');
     default:
-      return `项目操作失败（${code}）。`;
+      return t('api.prj.failed', { code });
   }
 }

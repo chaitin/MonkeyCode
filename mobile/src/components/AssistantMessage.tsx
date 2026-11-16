@@ -46,6 +46,7 @@ import ToolCallCard from './ToolCallCard';
 import { sameToolActivity, toolBatchLabel } from '../lib/tool-presentation';
 import { finishedClock } from '../lib/time';
 import { formatActivityDuration } from '../lib/reply-activity';
+import { t } from '../i18n';
 
 /* ---------------- 稳定分段：正文 + 连续工具调用 ---------------- */
 
@@ -382,7 +383,9 @@ function ToolBatchCard({
   }, [controlled, latest, setOpen]);
   const tools = entries;
 
-  const label = tools.length ? `执行了 ${tools.length} 次操作` : '执行过程';
+  const label = tools.length
+    ? t('chat.toolOperations', { count: tools.length })
+    : t('chat.process');
   const rows = groupProcessEntries(entries, toolCalls);
   const rowHeight =
     theme.typography.description.lineHeight + theme.space.xs * 2;
@@ -440,7 +443,11 @@ function ToolBatchCard({
             accessibilityRole="button"
             accessibilityState={{ expanded: open, disabled: live }}
             accessibilityLabel={
-              live ? '执行过程进行中' : open ? '收起工具调用' : '展开工具调用'
+              live
+                ? t('chat.processRunning')
+                : open
+                ? t('chat.collapseToolCalls')
+                : t('chat.expandToolCalls')
             }
             isDisabled={live}
             testID="tool-batch-toggle"
@@ -492,7 +499,7 @@ function ToolBatchCard({
                   return (
                     <ToolStep key={entry.key} last={index === rows.length - 1}>
                       <Text style={styles.placeholder} numberOfLines={1}>
-                        {`工具调用 ${entry.toolCallId}`}
+                        {t('chat.toolCallId', { id: entry.toolCallId })}
                       </Text>
                     </ToolStep>
                   );
@@ -677,7 +684,7 @@ function ActionRow({
 
   const copy = useCallback(() => {
     if (!text) {
-      showToast('这条回答还没有正文');
+      showToast(t('chat.noBody'));
       return;
     }
     /*
@@ -691,11 +698,11 @@ function ActionRow({
       }
       Clipboard.setString(text);
     } catch {
-      showToast('这台设备暂不支持一键复制，可长按选择文本');
+      showToast(t('common.copyUnsupported'));
       return;
     }
     setCopied(true);
-    showToast('已复制');
+    showToast(t('common.copied'));
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), 1600);
   }, [text]);
@@ -703,16 +710,19 @@ function ActionRow({
   const ended = endedAt === undefined ? '' : finishedClock(endedAt);
   const meta = ended
     ? durationMs === undefined
-      ? `结束于 ${ended}`
-      : `结束于 ${ended} · 用时 ${formatActivityDuration(durationMs)}`
+      ? t('c6.endedAt', { time: ended })
+      : t('c6.endedAtUsed', {
+          time: ended,
+          duration: formatActivityDuration(durationMs),
+        })
     : '';
 
   return (
     <View style={styles.acts} testID="assistant-actions">
       <HapticPressable
         accessibilityRole="button"
-        accessibilityLabel="复制原文"
-        accessibilityHint="复制这条回答的 Markdown 原文"
+        accessibilityLabel={t('chat.copyOriginal')}
+        accessibilityHint={t('chat.copyOriginalHint')}
         accessibilityState={{ disabled: !text.trim() }}
         disabled={!text.trim()}
         testID="assistant-copy"
@@ -726,7 +736,7 @@ function ActionRow({
           color={copied ? theme.color.success : theme.color.textMuted}
         />
         <Text style={[styles.actText, copied && styles.actDone]}>
-          {copied ? '已复制' : '复制原文'}
+          {copied ? t('common.copied') : t('chat.copyOriginal')}
         </Text>
       </HapticPressable>
       {meta ? (
@@ -850,16 +860,16 @@ function AssistantMessageContent({
               accessibilityState={{ expanded: open, disabled: locked }}
               accessibilityLabel={
                 locked
-                  ? '执行过程进行中'
+                  ? t('chat.processRunning')
                   : open
-                  ? '收起执行过程'
-                  : '展开执行过程'
+                  ? t('chat.collapseProcess')
+                  : t('chat.expandProcess')
               }
               isDisabled={locked}
               hitSlop={10}
               style={styles.processToggle}
             >
-              <Text style={styles.processToggleText}>执行过程</Text>
+              <Text style={styles.processToggleText}>{t('c6.process')}</Text>
               {locked ? null : (
                 <Icon
                   name={open ? 'chevron-up' : 'chevron-down'}

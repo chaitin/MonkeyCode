@@ -8,6 +8,7 @@ import type { AccountSummary } from '../services';
 import { avatarText } from '../lib/accounts';
 import { useAccountGroups } from '../store/account-groups';
 import { useUI } from '../store/ui';
+import { LOCALES, t } from '../i18n';
 import {
   useAccountArchiveSize,
   formatArchiveBytes,
@@ -105,9 +106,9 @@ function AccountOverview({ session }: { session: AuthSession }) {
           </View>
           <View style={styles.context}>
             <View style={styles.metric}>
-              <Text style={styles.label}>所属团队</Text>
+              <Text style={styles.label}>{t('settingsHome.team')}</Text>
               <Text style={[styles.label, styles.teamName]}>
-                {groups[0]?.label || '团队信息读取中…'}
+                {groups[0]?.label || t('settingsHome.teamLoading')}
               </Text>
             </View>
             <Text selectable style={[styles.muted, styles.teamText]}>
@@ -120,32 +121,38 @@ function AccountOverview({ session }: { session: AuthSession }) {
         <SettingsCard.Body>
           <View style={styles.credit}>
             <View style={styles.metric}>
-              <Text style={styles.label}>今日消耗</Text>
+              <Text style={styles.label}>{t('settingsHome.todayUsage')}</Text>
               <Text style={styles.label}>
-                {query.loading ? '读取中…' : query.value?.today ?? '暂不可用'}
+                {query.loading
+                  ? t('settingsHome.loading')
+                  : query.value?.today ?? t('settingsHome.unavailable')}
               </Text>
             </View>
             <View style={styles.metric}>
-              <Text style={styles.label}>本周期额度</Text>
+              <Text style={styles.label}>{t('settingsHome.periodQuota')}</Text>
               <Text style={styles.label}>
                 {account
                   ? `${formatCredit(account.balance)} / ${formatCredit(
                       account.quota,
                     )}`
                   : query.loading
-                  ? '读取中…'
-                  : '暂不可用'}
+                  ? t('settingsHome.loading')
+                  : t('settingsHome.unavailable')}
               </Text>
             </View>
             {account ? (
               <Text style={styles.deadline}>
-                截止于: {formatLocalDeadline(account.period_end_at)}
+                {t('settingsHome.periodDeadline', {
+                  time: formatLocalDeadline(account.period_end_at),
+                })}
               </Text>
             ) : null}
-            <Text style={styles.muted}>用量明细请在电脑端查看</Text>
+            <Text style={styles.muted}>{t('settingsHome.usageHint')}</Text>
             {!query.loading && (!account || query.value?.today === null) ? (
               <SettingsButton variant="ghost" onPress={() => query.reload()}>
-                <SettingsButton.Label>重新读取积分</SettingsButton.Label>
+                <SettingsButton.Label>
+                  {t('settingsHome.reloadCredits')}
+                </SettingsButton.Label>
               </SettingsButton>
             ) : null}
           </View>
@@ -184,7 +191,7 @@ export function SettingsScreen({
     ) : resources.loading ? (
       <ResourceLoading small />
     ) : (
-      '暂不可用'
+      t('settingsHome.unavailable')
     );
   const open = (page: SettingsDetailPage) => () => onOpenPage?.(page);
   const update = useAppUpdate();
@@ -195,7 +202,7 @@ export function SettingsScreen({
   */
   const checkUpdates = () => {
     if (!update.enabled) {
-      showToast('此安装包未配置应用内更新');
+      showToast(t('settingsHome.noInAppUpdate'));
       return;
     }
     if (update.available) {
@@ -205,15 +212,19 @@ export function SettingsScreen({
     checkForUpdates(true, true)
       .then(info => {
         if (info) openSheet({ kind: 'app-update', info });
-        else showToast('当前已是最新版本');
+        else showToast(t('settingsHome.alreadyLatest'));
       })
       .catch((error: unknown) =>
-        showToast(error instanceof Error ? error.message : '检查更新失败'),
+        showToast(
+          error instanceof Error
+            ? error.message
+            : t('settingsHome.checkUpdateFailed'),
+        ),
       );
   };
   return (
     <SettingsPage
-      title="设置"
+      title={t('settingsHome.title')}
       onBack={() => onBack?.()}
       backTestID="settings-back"
     >
@@ -223,23 +234,26 @@ export function SettingsScreen({
           session={session}
         />
       ) : null}
-      <SettingsSection label="偏好" testID="settings-prefs">
+      <SettingsSection
+        label={t('settingsHome.prefs')}
+        testID="settings-prefs"
+      >
         <SettingsRow
           icon="palette"
-          label="外观与显示"
+          label={t('settingsHome.appearance')}
           value={themeModeLabel(ui.themeMode)}
           onPress={onOpenAppearance}
           testID="settings-appearance"
         />
         <SettingsRow
           icon="messages-square"
-          label="对话展示"
+          label={t('settingsHome.conversation')}
           onPress={open('conversation')}
           testID="settings-conversation"
         />
         <SettingsRow
           icon="user"
-          label="对话形象"
+          label={t('settingsHome.roleConfig')}
           value={`${userDisplayName(role.user ?? null)} / ${roleDisplayName(
             role.assistant ?? null,
           )}`}
@@ -248,100 +262,112 @@ export function SettingsScreen({
         />
         <SettingsRow
           icon="pointer"
-          label="交互反馈"
+          label={t('settings.interaction')}
           onPress={open('interaction')}
         />
         <SettingsRow
           icon="globe"
-          label="语言"
-          value="简体中文"
+          label={t('settings.language')}
+          value={LOCALES.find(x => x.value === (ui.locale ?? 'zh-CN'))?.label}
           onPress={open('language')}
+          testID="settings-language"
         />
       </SettingsSection>
-      <SettingsSection label="AI 资源" testID="settings-resources">
+      <SettingsSection
+        label={t('settingsHome.aiResources')}
+        testID="settings-resources"
+      >
         <SettingsRow
           icon="sparkle"
-          label="模型"
+          label={t('settingsHome.models')}
           value={ready ? modelCounts(models) : <ResourceLoading small />}
           onPress={onOpenModels}
           testID="settings-models"
         />
         <SettingsRow
           icon="bot"
-          label="专家"
+          label={t('settingsHome.experts')}
           value={countFor('experts')}
           onPress={open('experts')}
         />
         <SettingsRow
           icon="puzzle"
-          label="技能"
+          label={t('settingsHome.skills')}
           value={countFor('skills')}
           onPress={open('skills')}
         />
         <SettingsRow
           icon="shield"
-          label="规则"
+          label={t('settingsHome.rules')}
           value={countFor('rules')}
           onPress={open('rules')}
         />
         <SettingsRow
           icon="link"
-          label="连接器"
+          label={t('settingsHome.connectors')}
           value={countFor('connectors')}
           onPress={open('connectors')}
         />
       </SettingsSection>
-      <SettingsSection label="诊断和反馈" testID="settings-diagnostics">
+      <SettingsSection
+        label={t('settingsHome.diagnostics')}
+        testID="settings-diagnostics"
+      >
         <SettingsRow
           icon="database"
-          label="本机缓存"
+          label={t('settingsHome.localCache')}
           value={
             cache.value === null
               ? cache.error
-                ? '暂不可用'
-                : '读取中…'
+                ? t('settingsHome.unavailable')
+                : t('settingsHome.loading')
               : formatArchiveBytes(cache.value)
           }
           onPress={open('cache')}
         />
         <SettingsRow
           icon="network"
-          label="连接状态"
+          label={t('settingsHome.connection')}
           value={`Runtime ${runtimeStatus}`}
           onPress={open('connection')}
         />
         <SettingsRow
           icon="messages-square"
-          label="反馈问题"
+          label={t('settingsHome.feedback')}
           onPress={open('feedback')}
         />
         {communityLink ? (
           <SettingsRow
             icon="link"
-            label="加入交流群"
+            label={t('settingsHome.joinGroup')}
             onPress={() =>
               Linking.openURL(communityLink).catch(() =>
-                showToast('无法打开加群链接，请确认已安装对应 App'),
+                showToast(t('settingsHome.groupLinkFailed')),
               )
             }
           />
         ) : null}
       </SettingsSection>
-      <SettingsSection label="关于与更新" testID="settings-about">
+      <SettingsSection
+        label={t('settingsHome.about')}
+        testID="settings-about"
+      >
         <SettingsRow
           icon="info"
           testID="settings-update"
-          label="检查更新"
+          label={t('settingsHome.checkUpdate')}
           value={
             updating && update.available ? (
               <View testID="settings-update-badge" style={styles.updateValue}>
                 <View style={styles.updateDot} />
                 <Text style={styles.updateText} numberOfLines={1}>
-                  新版本 {update.available.version}
+                  {t('settingsHome.newVersion', {
+                    version: update.available.version,
+                  })}
                 </Text>
               </View>
             ) : update.checking ? (
-              '正在检查…'
+              t('settingsHome.checking')
             ) : (
               APP_VERSION
             )
@@ -350,11 +376,11 @@ export function SettingsScreen({
         />
         <SettingsRow
           icon="globe"
-          label="产品官网"
+          label={t('settingsHome.officialSite')}
           value="work.baizhi.cloud"
           onPress={() =>
             Linking.openURL('https://work.baizhi.cloud/').catch(() =>
-              showToast('无法打开网页'),
+              showToast(t('settingsHome.openWebFailed')),
             )
           }
         />
@@ -362,7 +388,7 @@ export function SettingsScreen({
     </SettingsPage>
   );
 }
-const makeStyles = (t: Theme) =>
+const makeStyles = (th: Theme) =>
   StyleSheet.create({
     // 有更新时行尾显示「小红点 + 新版本号」；小红点与侧栏设置图标共用同一颜色。
     updateValue: {
@@ -377,57 +403,57 @@ const makeStyles = (t: Theme) =>
       width: 6,
       height: 6,
       borderRadius: 3,
-      backgroundColor: t.color.danger,
+      backgroundColor: th.color.danger,
     },
     updateText: {
-      ...t.typography.description,
-      color: t.color.textMuted,
+      ...th.typography.description,
+      color: th.color.textMuted,
       flexShrink: 1,
       textAlign: 'right',
     },
     identity: {
-      marginHorizontal: t.gutter,
-      marginTop: t.space.sm,
-      gap: t.space.gap,
+      marginHorizontal: th.gutter,
+      marginTop: th.space.sm,
+      gap: th.space.gap,
     },
     avatar: {
-      borderRadius: t.radius.group / 2,
-      borderTopLeftRadius: t.radius.group / 2,
-      borderTopRightRadius: t.radius.group / 2,
-      borderBottomLeftRadius: t.radius.group / 2,
-      borderBottomRightRadius: t.radius.group / 2,
+      borderRadius: th.radius.group / 2,
+      borderTopLeftRadius: th.radius.group / 2,
+      borderTopRightRadius: th.radius.group / 2,
+      borderBottomLeftRadius: th.radius.group / 2,
+      borderBottomRightRadius: th.radius.group / 2,
       overflow: 'hidden',
     },
     profile: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: t.space.gap,
-      padding: t.space.md,
+      gap: th.space.gap,
+      padding: th.space.md,
     },
     grow: { flex: 1, minWidth: 0 },
-    name: { ...t.typography.navigation, color: t.color.text },
-    muted: { ...t.typography.description, color: t.color.textMuted },
+    name: { ...th.typography.navigation, color: th.color.text },
+    muted: { ...th.typography.description, color: th.color.textMuted },
     context: {
-      paddingHorizontal: t.space.md,
-      paddingBottom: t.space.md,
+      paddingHorizontal: th.space.md,
+      paddingBottom: th.space.md,
       gap: 3,
     },
     teamName: { flex: 1, minWidth: 0, textAlign: 'right' },
     teamText: { textAlign: 'right' },
     credit: {
-      padding: t.space.md,
-      gap: t.space.sm,
+      padding: th.space.md,
+      gap: th.space.sm,
     },
     metric: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      gap: t.space.gap,
+      gap: th.space.gap,
     },
-    label: { ...t.typography.listTitle, color: t.color.text },
+    label: { ...th.typography.listTitle, color: th.color.text },
     deadline: {
-      ...t.typography.description,
-      color: t.color.textMuted,
+      ...th.typography.description,
+      color: th.color.textMuted,
       textAlign: 'right',
     },
   });

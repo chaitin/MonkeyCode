@@ -14,6 +14,7 @@ import type { Theme } from '../ui/theme';
 import type { IosChannel, VersionInfo } from '../update/protocol';
 import { beginUpdate, cancelUpdateDownload, useAppUpdate } from '../update/service';
 import { SheetContent } from './SheetContent';
+import { t } from '../i18n';
 
 /** 各平台的按钮文案：商店类只跳转，Android 先下载再安装。 */
 export function updateActionLabel(
@@ -23,11 +24,11 @@ export function updateActionLabel(
   progress: number,
   iosChannel?: IosChannel,
 ) {
-  if (platform === 'harmony') return '前往应用市场更新';
-  if (platform === 'ios') return iosChannel === 'testflight' ? '前往 TestFlight 更新' : '前往 App Store 更新';
-  if (downloading) return `正在下载 ${Math.round(progress * 100)}%`;
-  if (downloaded) return '安装新版本';
-  return '下载新版本安装包';
+  if (platform === 'harmony') return t('comp.goMarket');
+  if (platform === 'ios') return iosChannel === 'testflight' ? t('comp.goTestFlight') : t('comp.goAppStore');
+  if (downloading) return t('c7.downloading', { percent: Math.round(progress * 100) });
+  if (downloaded) return t('comp.installNew');
+  return t('comp.downloadApk');
 }
 
 export function AppUpdateSheet({
@@ -55,7 +56,7 @@ export function AppUpdateSheet({
         if (store) onClose();
       })
       .catch((error: unknown) =>
-        showToast(error instanceof Error ? error.message : '更新操作失败，请重试'),
+        showToast(error instanceof Error ? error.message : t('comp.updateFailed')),
       );
   };
   return (
@@ -64,8 +65,8 @@ export function AppUpdateSheet({
       style={[styles.scope, boundedHost && styles.boundedScope]}
     >
       <SheetContent
-        title={`发现新版本 ${info.version}`}
-        description="更新说明"
+        title={t('c7.foundVersion', { version: info.version })}
+        description={t('comp.releaseNotes')}
         descriptionVariant="section"
         bodyInset="header"
         testID="app-update-sheet"
@@ -83,7 +84,7 @@ export function AppUpdateSheet({
           >
             {info.changelog.items.length ? info.changelog.items.map((item, index) => (
               <Text key={`${index}:${item}`} style={styles.note}>• {item}</Text>
-            )) : <Text style={styles.note}>此版本没有单列移动端变更。</Text>}
+            )) : <Text style={styles.note}>{t('comp.noMobileChanges')}</Text>}
           </ScrollView>
           {update.error ? (
             <Text accessibilityRole="alert" style={styles.error}>{update.error}</Text>
@@ -97,7 +98,7 @@ export function AppUpdateSheet({
                 style={styles.cancelButton}
                 onPress={cancelUpdateDownload}
               >
-                <SettingsButton.Label>取消下载</SettingsButton.Label>
+                <SettingsButton.Label>{t('comp.cancelDownload')}</SettingsButton.Label>
               </SettingsButton>
               <SettingsButton
                 testID="app-update-action"

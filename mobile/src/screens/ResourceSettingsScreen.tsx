@@ -29,6 +29,7 @@ import { showToast } from '../ui/toast';
 import { Markdown } from '../components/markdown/Render';
 import { ResourceLoading } from '../ui/settings/ResourceLoading';
 import { useDeferredMount } from '../ui/settings/use-deferred-mount';
+import { t } from '../i18n';
 import { useResourceDetail } from '../store/resource-details';
 import {
   settingsResourceLists,
@@ -38,11 +39,12 @@ import {
 } from '../lib/settings-resources';
 
 export type { ResourcePage } from '../lib/settings-resources';
-const titles: Record<ResourcePage, string> = {
-  experts: '专家',
-  skills: '技能',
-  rules: '规则',
-  connectors: '连接器',
+/** 页面标题。用取值函数：写成常量会在模块加载时就定下文案。 */
+const titles: Record<ResourcePage, () => string> = {
+  experts: () => t('settingsDetail.experts'),
+  skills: () => t('settingsDetail.skills'),
+  rules: () => t('settingsDetail.rules'),
+  connectors: () => t('settingsDetail.connectors'),
 };
 export function QueryState({
   loading,
@@ -66,11 +68,13 @@ export function QueryState({
             variant="secondary"
             onPress={() =>
               reload().catch(e =>
-                showToast(e instanceof Error ? e.message : '读取失败，请重试'),
+                showToast(
+                  e instanceof Error ? e.message : t('resources.readFailed'),
+                ),
               )
             }
           >
-            <SettingsButton.Label>重试</SettingsButton.Label>
+            <SettingsButton.Label>{t('c7.retry')}</SettingsButton.Label>
           </SettingsButton>
         </>
       ) : null}
@@ -142,7 +146,10 @@ export function ResourceSettingsScreen({
       !config.server.skills.some(x => x.id === resourceId)
     )
       return {
-        content: [localSkill.description, '本机技能正文请在电脑端查看。']
+        content: [
+          localSkill.description,
+          t('resources.skillContentOnDesktop'),
+        ]
           .filter(Boolean)
           .join('\n\n'),
       } satisfies SkillContent;
@@ -195,7 +202,7 @@ export function ResourceSettingsScreen({
       await setResourceDefault(machineId, id, enabled);
       await query.reload();
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : '保存失败');
+      setSaveError(e instanceof Error ? e.message : t('resources.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -216,7 +223,7 @@ export function ResourceSettingsScreen({
       const existing =
         detail.value && 'resource' in detail.value ? detail.value : null;
       if (resourceId !== 'new' && !existing)
-        throw new Error('请先读取规则的最新版本');
+        throw new Error(t('resources.needLatestRule'));
       await requestSettings(
         machineId,
         '_monkeyai/resources/save',
@@ -227,11 +234,11 @@ export function ResourceSettingsScreen({
         },
         true,
       );
-      showToast('规则已保存');
+      showToast(t('resources.ruleSaved'));
       invalidateSettingsConfig();
       onBack();
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : '保存失败');
+      setSaveError(e instanceof Error ? e.message : t('resources.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -240,18 +247,18 @@ export function ResourceSettingsScreen({
     page === 'rules' ? `rule/server/${x.id}` : x.resourceId || x.id;
   const scopeHint =
     page === 'rules'
-      ? `每个规则右侧的开关用于控制这条规则在现在连接的设备 ${deviceName} 是否默认启用。仅对这台设备的新任务生效。`
-      : `每个技能右侧的开关用于控制这个技能在现在连接的设备 ${deviceName} 是否默认启用。仅对这台设备的新任务生效。`;
+      ? t('resources.ruleScopeHint', { device: deviceName })
+      : t('resources.skillScopeHint', { device: deviceName });
   return (
     <SettingsPage
       title={
         resourceId
           ? editRule
             ? resourceId === 'new'
-              ? '创建规则'
-              : '编辑规则'
-            : selected?.name || titles[page]
-          : titles[page]
+              ? t('resources.createRule')
+              : t('resources.editRule')
+            : selected?.name || titles[page]()
+          : titles[page]()
       }
       onBack={onBack}
       backTestID="resources-back"
@@ -276,12 +283,14 @@ export function ResourceSettingsScreen({
             onPress={() => saveRule()}
           >
             <SettingsButton.Label>
-              {saving ? '正在保存…' : '保存'}
+              {saving ? t('resources.saving') : t('resources.save')}
             </SettingsButton.Label>
           </SettingsButton>
         ) : !resourceId && page === 'rules' ? (
           <SettingsButton onPress={() => onSelect('new')}>
-            <SettingsButton.Label>创建个人规则</SettingsButton.Label>
+            <SettingsButton.Label>
+              {t('resources.createPersonalRule')}
+            </SettingsButton.Label>
           </SettingsButton>
         ) : undefined
       }
@@ -298,15 +307,15 @@ export function ResourceSettingsScreen({
         reload={resourceId ? detail.reload : query.refresh}
       />
       {!mounted ? null : editRule && canEdit ? (
-        <SettingsSection label="规则内容" padded>
-          <SettingsField label="名称">
+        <SettingsSection label={t('resources.ruleContent')} padded>
+          <SettingsField label={t('resources.nameField')}>
             <SettingsInput
               value={name}
               onChangeText={setName}
               editable={!saving}
             />
           </SettingsField>
-          <SettingsField label="内容">
+          <SettingsField label={t('resources.contentField')}>
             <SettingsInput
               multiline
               value={body}
@@ -320,37 +329,41 @@ export function ResourceSettingsScreen({
         <>
           {detail.value && 'prompt' in detail.value ? (
             <>
-              <SettingsSection label="角色设定" padded>
+              <SettingsSection label={t('resources.rolePrompt')} padded>
                 <Markdown text={detail.value.prompt} />
               </SettingsSection>
-              <SettingsSection label="关联技能" padded>
+              <SettingsSection label={t('resources.linkedSkills')} padded>
                 <Text style={styles.text}>
-                  {detail.value.skills.map(x => x.name).join('、') || '无'}
+                  {detail.value.skills.map(x => x.name).join('、') ||
+                    t('resources.none')}
                 </Text>
               </SettingsSection>
-              <SettingsSection label="规则" padded>
+              <SettingsSection label={t('resources.rules')} padded>
                 <Text style={styles.text}>
-                  {detail.value.rules.map(x => x.name).join('、') || '无'}
+                  {detail.value.rules.map(x => x.name).join('、') ||
+                    t('resources.none')}
                 </Text>
               </SettingsSection>
             </>
           ) : detail.value && 'content' in detail.value ? (
-            <SettingsSection label="技能说明" padded>
+            <SettingsSection label={t('resources.skillContent')} padded>
               <Markdown text={detail.value.content} />
             </SettingsSection>
           ) : detail.value && 'resource' in detail.value ? (
-            <SettingsSection label="规则内容" padded>
+            <SettingsSection label={t('resources.ruleContent')} padded>
               <Text selectable style={styles.text}>
                 {detail.value.resource.content}
               </Text>
             </SettingsSection>
           ) : null}
           {page === 'skills' && selected && config ? (
-            <SettingsSection label={`新任务默认启用 · ${deviceName}`}>
+            <SettingsSection
+              label={t('resources.defaultForNewTasks', { device: deviceName })}
+            >
               <SettingsControlField
                 testID="skill-detail-default"
-                label="默认启用"
-                description="仅用于这台执行设备的新任务"
+                label={t('uiX.defaultEnabled')}
+                description={t('uiX.defaultEnabledHint')}
                 value={
                   selected.required ||
                   config.resourcePreferences.enabled[prefKey(selected)] === true
@@ -367,7 +380,7 @@ export function ResourceSettingsScreen({
             <SettingsSection
               key={group.source}
               label={group.title}
-              value={`${group.items.length} 个`}
+              value={t('resources.itemCount', { count: group.items.length })}
               testID={`resources-group-${group.source}`}
             >
               {group.items.map(x => (
@@ -377,7 +390,7 @@ export function ResourceSettingsScreen({
                   subtitle={resourceSubtitle(x, userId)}
                   subtitleLines={page === 'skills' ? 1 : undefined}
                   testID={`resource-row-${x.id}`}
-                  value={x.required ? '必选' : undefined}
+                  value={x.required ? t('resources.required') : undefined}
                   icon={
                     page === 'experts'
                       ? 'bot'
@@ -400,7 +413,9 @@ export function ResourceSettingsScreen({
                     config ? (
                       <SettingsSwitch
                         testID={`resource-default-${x.id}`}
-                        accessibilityLabel={`${x.name} 新任务默认启用`}
+                        accessibilityLabel={t('uiX.defaultEnabledA11y', {
+                          name: x.name,
+                        })}
                         accessibilityHint={scopeHint}
                         value={
                           config.resourcePreferences.enabled[prefKey(x)] === true
@@ -415,7 +430,9 @@ export function ResourceSettingsScreen({
             </SettingsSection>
           ))}
           {config && !items.length && !query.loading ? (
-            <Text style={styles.messageText}>暂无可用{titles[page]}</Text>
+            <Text style={styles.messageText}>
+              {t('c4.unavailable', { label: titles[page]() })}
+            </Text>
           ) : null}
         </>
       )}

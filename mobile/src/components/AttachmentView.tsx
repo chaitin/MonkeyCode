@@ -26,6 +26,7 @@ import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { DeviceFileRef } from '../types';
 import { ImagePreview } from './ImagePreview';
+import { t } from '../i18n';
 
 /** 能内联预览的图片后缀。 */
 const IMAGE_SUFFIX = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
@@ -92,7 +93,7 @@ export function attachmentName(source: AttachmentSource): string {
   if (source.name) return source.name;
   const path = source.fileRef?.path ?? source.uri ?? '';
   const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  return index >= 0 ? path.slice(index + 1) : path || '文件';
+  return index >= 0 ? path.slice(index + 1) : path || t('c3.file');
 }
 
 export function AttachmentView({
@@ -223,7 +224,7 @@ export function AttachmentView({
       <HapticPressable
         testID={`attachment-image-open-${name}`}
         accessibilityRole="button"
-        accessibilityLabel={`查看图片：${name}`}
+        accessibilityLabel={t('c3.viewImage', { name })}
         onPress={() => setPreview(true)}
         style={{ alignSelf: 'flex-start' }}
       >
@@ -274,7 +275,7 @@ export function AttachmentView({
           <HapticPressable
             testID={`attachment-retry-${name}`}
             accessibilityRole="button"
-            accessibilityLabel={`重新加载附件 ${name}`}
+            accessibilityLabel={t('c3.reloadAttachment', { name })}
             hitSlop={6}
             onPress={() => {
               linkRetries.current = 0;
@@ -283,12 +284,12 @@ export function AttachmentView({
             }}
           >
             <Text style={[styles.retry, onPrimary && styles.nameOnPrimary]}>
-              无法加载 · 重试
+              {t('vx.loadRetry')}
             </Text>
           </HapticPressable>
         ) : (
           <Text style={[styles.hint, onPrimary && styles.nameOnPrimary]}>
-            无法加载
+            {t('vx.loadFailed')}
           </Text>
         )
       ) : null}
