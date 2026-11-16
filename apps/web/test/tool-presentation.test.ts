@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 工具原始参数、输出与中英文动作词表。
+ * [OUTPUT]: 验证操作摘要、任务更新真实名称、数据不变性及双语动作一致性。
+ * [POS]: 工具展示纯转换回归，不运行实际工具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { agentResult, capabilityResults, codeModeResult, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches, toolIdentity, toolInputPreview } from '../src/entities/tool-call/presentation.ts'
@@ -45,6 +51,23 @@ test('read, write and edit summaries show only the filename while keeping safe p
   const second = describeTool({ name: 'Read', title: 'Read', input: { file_path: '/repo/b/index.ts' } }, '/repo')
   assert.equal(first.summary, second.summary)
   assert.notDeepEqual(first.target, second.target, '同名文件仍导航至各自目录')
+})
+
+test('任务更新使用真实 subject，缺失时保留 ID，不把描述当名称', () => {
+  const input = { task_id: '20931a5b', subject: '定位持续协议错误，保证后续对话不受影响', description: '完整的执行说明不应变成标题', status: 'pending' }
+  const before = structuredClone(input)
+  const call = { name: 'TaskUpdate', title: 'TaskUpdate', input }
+  const described = describeTool(call)
+  assert.equal(described.action, 'taskUpdate')
+  assert.equal(described.summary, input.subject)
+  assert.equal(described.fullSummary, input.subject)
+  assert.equal(described.target, undefined)
+  assert.equal(described.code, false)
+  assert.deepEqual(input, before)
+  assert.equal(zhCN.tools.actions.taskUpdate, '更新任务')
+  assert.equal(enUS.tools.actions.taskUpdate, 'Update task')
+  assert.equal(describeTool({ ...call, input: { task_id: input.task_id, description: input.description, status: 'completed' } }).summary, input.task_id)
+  assert.equal(describeTool({ ...call, input: undefined }).summary, '')
 })
 
 test('code mode programs show only received summaries, never source code or legacy titles', () => {

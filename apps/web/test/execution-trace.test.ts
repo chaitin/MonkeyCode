@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要、搜索与文件上下文替身、隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，任务结果读取与停止在普通步骤、单操作及多操作批次和插入消息等待提示中使用当前会话任务名称，后台进程和子代理均按真实身份匹配，缺失名称时保留 ID 且不改原始参数，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情，允许拖选复制且不误触导航，网址使用禁用原生拖放的真实链接且阻止页面跳转，单击与键盘打开保持可用。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，任务结果读取与停止在普通步骤、单操作及多操作批次和插入消息等待提示中使用当前会话任务名称，后台进程和子代理均按真实身份匹配，缺失名称时保留 ID 且不改原始参数；任务更新通过真实消息分组进入普通步骤、单操作与混合批次，名称不被描述或外层摘要覆盖，展开保留原始子操作记录；工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情，允许拖选复制且不误触导航，网址使用禁用原生拖放的真实链接且阻止页面跳转，单击与键盘打开保持可用。
  * [POS]: 会话执行过程的组件回归，已结束回复只保留外层执行入口、内部直接展示步骤且最终正文独立显示，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -219,6 +219,80 @@ test('插入消息等待任务读取或停止时同样显示任务名称', () =>
     }
     assert.deepEqual(steerWaitReason(view), { kind: 'tool', action, summary: stoppedProcess.subject })
   }
+})
+
+test('任务更新在实时与历史的普通、单操作和混合批次中显示真实名称，而非运行脚本', () => {
+  for (const mode of ['direct', 'single', 'multiple']) for (const running of [false, true]) for (const summariesEnabled of [false, true]) for (const summary of mode === 'direct' ? [undefined] : [undefined, '外层批次的小结']) {
+    const f = fixture()
+    const update = {
+      id: 'update', name: 'TaskUpdate', title: 'TaskUpdate', status: running ? 'in_progress' : 'completed',
+      input: { task_id: '20931a5b', subject: '定位持续协议错误，保证后续对话不受影响', status: 'pending', description: '完整的进展说明不应成为操作标题' },
+      output: 'Updated task 20931a5b: [status subject description]',
+      ...(mode !== 'direct' ? { parentToolCallId: 'batch' } : {}),
+    }
+    const calls = mode === 'direct' ? [update] : [
+      {
+        id: 'batch', name: 'ExecuteCode', title: 'ExecuteCode', status: update.status, summary,
+        input: { code: 'await tools.TaskUpdate({ task_id: "20931a5b", subject: "不能从脚本猜测的名称" })' },
+        output: JSON.stringify({ output: update.output, tool_calls: [{ id: update.id, name: update.name, status: 'completed' }] }),
+      },
+      update,
+      ...(mode === 'multiple' ? [{ id: 'read', name: 'Read', title: 'Read', status: update.status, input: { file_path: 'README.md' }, parentToolCallId: 'batch' }] : []),
+    ]
+    const toolCalls = Object.fromEntries(calls.map(call => [call.id, call]))
+    const before = structuredClone(toolCalls)
+    const parts: protocol.MessagePart[] = calls.map(call => ({ type: 'tool_call', toolCallId: call.id }))
+    if (!running) parts.push({ type: 'text', text: '任务已更新。' })
+    const tree = f.assistant({ sessionId: 'session', parts, toolCalls, running, streaming: running, completed: !running, summariesEnabled })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    assert.ok(trace, '任务更新不能被计划工具过滤规则隐藏')
+    assert.equal(trace.props.embedded, !running, '历史应沿真实的完成回复路径展示')
+    const renderTrace = f.renderer(trace)
+    const step = { ...elements(renderTrace()).find(node => node.type?.name === 'ToolStep') }
+    const refresh = () => { step.props = elements(renderTrace()).find(node => node.type?.name === 'ToolStep').props }
+    let render = f.renderer(step)
+    if (mode === 'multiple') {
+      render().props.onOpenChange(true)
+      refresh()
+      const child = elements(render()).find(node => node.type?.name === 'ToolStep' && node.props.call.id === update.id)
+      assert.ok(child, '混合批次应保留任务更新子操作')
+      render = f.renderer(child)
+    }
+    const nodes = elements(render())
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-name')?.props.children, 'tools.actions.taskUpdate', mode)
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-summary')?.props.children, update.input.subject, mode)
+    assert.equal(nodes.some(node => node.props.children === 'tools.runScript'), false)
+    render().props.onOpenChange(true)
+    if (mode === 'single') refresh()
+    const details = elements(render()).filter(node => node.type === 'ToolDetails')
+    assert.equal(details.length, 1, '展开只显示实际任务更新，不混入外层脚本')
+    assert.equal(details[0].props.call, update)
+    assert.equal(details[0].props.recordOnly, true)
+    assert.deepEqual(toolCalls, before)
+  }
+})
+
+test('任务更新名称流式到达后原位补全，缺失时保留真实 ID 而不猜测脚本名称', () => {
+  const f = fixture()
+  const tree = f.assistant({
+    parts: [{ type: 'tool_call', toolCallId: 'batch' }, { type: 'tool_call', toolCallId: 'update' }],
+    toolCalls: {
+      batch: { id: 'batch', name: 'ExecuteCode', title: 'ExecuteCode', status: 'in_progress', input: { code: 'await tools.TaskUpdate({ subject: "不可信的脚本名称" })' } },
+      update: { id: 'update', name: 'TaskUpdate', title: 'TaskUpdate', status: 'pending', parentToolCallId: 'batch' },
+    },
+    running: true, streaming: true,
+  })
+  const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+  const step = { ...elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep') }
+  const render = f.renderer(step)
+  const title = () => elements(render()).find(node => node.props.className === 'execution-tool-name')?.props.children
+  assert.equal(title(), 'tools.actions.taskUpdate')
+  const update = step.props.nestedCalls[0]
+  step.props = { ...step.props, nestedCalls: [{ ...update, input: { task_id: '20931a5b' } }] }
+  assert.equal(elements(render()).find(node => node.props.className === 'execution-tool-summary')?.props.children, '20931a5b')
+  step.props = { ...step.props, nestedCalls: [{ ...update, input: { task_id: '20931a5b', subject: '真实的任务名称' } }] }
+  assert.equal(title(), 'tools.actions.taskUpdate')
+  assert.equal(elements(render()).find(node => node.props.className === 'execution-tool-summary')?.props.children, '真实的任务名称')
 })
 
 test('assistant messages show compacted-context notices with token counts between prose and activity', () => {
@@ -592,13 +666,14 @@ test('tool icons reflect real operations and homogeneous or mixed program batche
   }
   for (const [name, expected] of [
     ['WebSearch', 'Search01Icon'], ['Grep', 'Search01Icon'], ['Glob', 'Search01Icon'],
-    ['Read', 'File01Icon'], ['Write', 'FileEditIcon'], ['Edit', 'FileEditIcon'],
+    ['Read', 'File01Icon'], ['Write', 'FileEditIcon'], ['Edit', 'FileEditIcon'], ['TaskUpdate', 'FileEditIcon'],
     ['Bash', 'ComputerTerminal01Icon'], ['PowerShell', 'ComputerTerminal01Icon'],
     ['browser_builtin_open', 'Globe02Icon'], ['WebFetch', 'Globe02Icon'],
     ['unknown_tool', 'Settings02Icon'],
   ]) assert.equal(icon(name), expected, name)
   assert.equal(icon('ExecuteCode', ['WebSearch']), 'Search01Icon')
   assert.equal(icon('ExecuteCode', ['Read', 'Read']), 'File01Icon')
+  assert.equal(icon('ExecuteCode', ['TaskUpdate']), 'FileEditIcon')
   assert.equal(icon('ExecuteCode', ['Grep', 'Glob']), 'Search01Icon')
   assert.equal(icon('ExecuteCode', ['Read', 'Bash']), 'Settings02Icon')
   assert.equal(icon('ExecuteCode'), 'Settings02Icon')

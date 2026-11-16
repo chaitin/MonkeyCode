@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 消息分片、工具与执行过程分组。
- * [OUTPUT]: 验证正文、文件及过程块的类型投影与原有事件顺序。
+ * [OUTPUT]: 验证正文、文件及过程块的类型投影与原有事件顺序，任务更新保留为真实操作，其他计划噪声仍隐藏。
  * [POS]: 助手消息的纯分组回归；文件入口交互由 file-entry.test.ts 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,6 +57,27 @@ test('hidden plan tools and whitespace do not leave empty disclosure blocks or s
     },
   ])
   assert.deepEqual(groupAssistantParts(parts.slice(0, 2), calls), [])
+})
+
+test('任务更新保留在普通与代码模式执行过程中，其他计划内容仍由右栏呈现', () => {
+  const parts: MessagePart[] = [
+    { type: 'tool_call', toolCallId: 'create' },
+    { type: 'tool_call', toolCallId: 'direct' },
+    { type: 'tool_call', toolCallId: 'batch' },
+    { type: 'tool_call', toolCallId: 'get' },
+    { type: 'tool_call', toolCallId: 'update' },
+    { type: 'tool_call', toolCallId: 'list' },
+  ]
+  const calls = {
+    create: { name: 'TaskCreate' }, direct: { name: 'TaskUpdate' }, batch: { name: 'ExecuteCode' },
+    get: { name: 'TaskGet' }, update: { name: 'TaskUpdate' }, list: { name: 'TaskList' },
+  }
+  const before = structuredClone(parts)
+  assert.deepEqual(groupAssistantParts(parts, calls), [{
+    type: 'process', index: 1,
+    steps: [1, 2, 4].map(index => ({ index, part: parts[index] })),
+  }])
+  assert.deepEqual(parts, before)
 })
 
 test('streaming steps keep their disclosure key and tool results do not change ordering', () => {

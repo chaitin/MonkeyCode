@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、当前会话任务名称、共用最终答复分界、外层过程展开回调、来源会话和文件、浏览器打开回调与页面传入的摘要开关。
- * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；查看结果与停止任务在原任务 ID 位置显示对应任务名称，单操作及多操作批次保持同样规则，原始调用记录不变；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览，二者允许拖选复制且不误触导航，网址使用关闭原生拖放的文字链接；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，摘要生成缺省关闭，开启摘要时多操作批次默认收起；关闭摘要时只显示“批量执行”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。消息确认结束后将最终正文之前的过程收进一个默认折叠入口，内部执行段直接展示步骤而不重复同名折叠，思考和工具详情仍独立展开；面板保留挂载且每次开合均按真实高度过渡，搜索定位会揭示该入口，压缩和错误提示保持可见。
+ * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；查看结果与停止任务在原任务 ID 位置显示对应任务名称，单操作及多操作批次保持同样规则，原始调用记录不变；任务更新保留真实操作并以动作加 subject 展示，不被长描述或父脚本摘要覆盖，不从源码猜测名称；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览，二者允许拖选复制且不误触导航，网址使用关闭原生拖放的文字链接；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，摘要生成缺省关闭，开启摘要时多操作批次默认收起；关闭摘要时只显示“批量执行”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。消息确认结束后将最终正文之前的过程收进一个默认折叠入口，内部执行段直接展示步骤而不重复同名折叠，思考和工具详情仍独立展开；面板保留挂载且每次开合均按真实高度过渡，搜索定位会揭示该入口，压缩和错误提示保持可见。
  * [POS]: 会话消息展示；助手附件独立可见，工具文件经执行设备验证后导航，复用正文的点击再验证与来源身份；压缩完成以简短信息行展示，活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,7 @@ const toolActionIcons: Record<string, typeof File01Icon> = {
   readResource: File01Icon,
   write: FileEditIcon,
   edit: FileEditIcon,
+  taskUpdate: FileEditIcon,
   editNotebook: FileEditIcon,
   patch: FileEditIcon,
   glob: Search01Icon,
@@ -346,7 +347,7 @@ function ToolStep({ call, tasks, running, cwd, sessionId, onOpenWorkspaceFile, o
   const commandDescription = action === 'command' || action === 'commandBackground' ? inputText(inputRecord(call.input), 'description').trim() : ''
   const operationNames = nestedCalls.map(child => {
     const described = describeTool(child, cwd, labels, tasks)
-    const description = inputText(inputRecord(child.input), 'description').trim()
+    const description = described.action === 'taskUpdate' ? '' : inputText(inputRecord(child.input), 'description').trim()
     return { action: described.action, description, label: described.action === 'workflow' && described.summary ? [t('tools.actions.workflow'), described.summary].join(' ') : description || [t('tools.actions.' + described.action), described.summary].filter(Boolean).join(' ') }
   })
   const batchOperations = describeToolBatch(nestedCalls, cwd, labels, t('tools.targetSeparator'), tasks)
@@ -354,11 +355,12 @@ function ToolStep({ call, tasks, running, cwd, sessionId, onOpenWorkspaceFile, o
   const plainBatch = !summariesEnabled && operationNames.length > 1
   const programLabel = plainBatch ? t('tools.batchCall') : summary || (operationNames.length > 1 ? batchLabel(false)
     : (operationNames[0]?.label ?? t(active ? 'tools.preparing' : 'tools.runScript')))
-  const programFullSummary = plainBatch ? programLabel : operationNames.length > 1 ? [summary, batchLabel(true)].filter(Boolean).join(' / ') : fullSummary
+  const programFullSummary = plainBatch ? programLabel : operationNames.length > 1 ? [summary, batchLabel(true)].filter(Boolean).join(' / ') : operationNames[0]?.action === 'taskUpdate' ? operationNames[0].label : fullSummary
   const singlePresentation = singleChild ? describeTool(singleChild, cwd, labels, tasks) : undefined
-  const singleObject = singlePresentation?.scriptName || (singlePresentation?.isPath || singlePresentation?.target?.kind === 'url' || singlePresentation?.action === 'patch' || singlePresentation?.action === 'taskOutput' || singlePresentation?.action === 'taskStop' ? singlePresentation.summary : '')
+  const singleObject = singlePresentation?.scriptName || (singlePresentation?.isPath || singlePresentation?.target?.kind === 'url' || singlePresentation?.action === 'patch' || singlePresentation?.action === 'taskUpdate' || singlePresentation?.action === 'taskOutput' || singlePresentation?.action === 'taskStop' ? singlePresentation.summary : '')
   const workflowName = action === 'workflow' ? summary : singlePresentation?.action === 'workflow' ? singlePresentation.summary : ''
-  const label = (workflowName ? [t('tools.actions.workflow'), workflowName].join(' ') : '') || (program ? singleObject ? summary || operationNames[0].description || t('tools.actions.' + singlePresentation!.action) : programLabel : commandDescription || t('tools.actions.' + action))
+  const taskUpdateLabel = action === 'taskUpdate' || singlePresentation?.action === 'taskUpdate' ? t('tools.actions.taskUpdate') : ''
+  const label = taskUpdateLabel || (workflowName ? [t('tools.actions.workflow'), workflowName].join(' ') : '') || (program ? singleObject ? summary || operationNames[0].description || t('tools.actions.' + singlePresentation!.action) : programLabel : commandDescription || t('tools.actions.' + action))
   const showSingleObject = Boolean(singleObject && !label.includes(singleObject))
   const caption = singleObject && label.endsWith(singleObject) ? label.slice(0, -singleObject.length).replace(/[\s·]+$/, '') : (showSingleObject ? label : '')
   const operationIcons = (program ? operationNames : [{ action }]).map(({ action }) => toolActionIcons[action] ?? Settings02Icon)

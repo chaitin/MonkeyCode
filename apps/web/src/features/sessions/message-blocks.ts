@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 消息分片与工具名称、批次摘要。
  * [OUTPUT]: 导出执行过程、附件块、groupAssistantParts 与 completedReplyStart，统一分组和最终答复分界。
- * [POS]: AssistantMessage 与消息复制共用的正文投影；跳过计划工具，压缩与错误记录独立成块。
+ * [POS]: AssistantMessage 与消息复制共用的正文投影；隐藏计划内容的重复读取，保留任务更新的真实操作，压缩与错误记录独立成块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { CompactionPart, ErrorPart, MessagePart } from '@monkeyai/protocol'
@@ -28,8 +28,8 @@ export type AssistantBlock =
   | { type: 'compaction'; index: number; part: CompactionPart }
   | { type: 'error'; index: number; part: ErrorPart }
 
-// 计划工具由右栏呈现，不在聊天正文重复显示。
-const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
+// 计划内容由右栏呈现；任务更新仍作为执行操作保留，供代码模式识别真实子调用。
+const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskList', 'TaskGet'])
 
 /** 返回最终答复所在的块下标；尚未完成或停止在执行过程中时返回 0，保留全部正文。 */
 export function completedReplyStart(blocks: readonly AssistantBlock[], completed: boolean): number {
