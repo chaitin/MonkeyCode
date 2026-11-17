@@ -1,11 +1,12 @@
 // [INPUT]: 依赖草稿存储、设备身份和会话工作区。
-// [OUTPUT]: 保存附件引用，按读取连接投影远程引用或本机文件 URI。
+// [OUTPUT]: 保存附件和消息引用快照，按读取连接投影远程引用或本机文件 URI。
 // [POS]: 草稿跨控制端兼容边界；响应转换不写回共享草稿。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"path/filepath"
 
@@ -18,6 +19,7 @@ import (
 type draftInput struct {
 	Text  any
 	Files []any
+	Quote json.RawMessage
 }
 
 func (a *App) registerDrafts() {
@@ -37,6 +39,12 @@ func (a *App) registerDrafts() {
 				return nil, jsonrpc.InvalidParams("invalid_draft")
 			}
 			draft = &draftInput{Text: object["text"]}
+			if value, present := object["quote"]; present {
+				draft.Quote, _ = json.Marshal(value)
+				if _, err := store.ParseMessageQuote(draft.Quote); err != nil {
+					return nil, jsonrpc.InvalidParams("invalid_message_quote")
+				}
+			}
 			if files, ok := object["files"].([]any); ok {
 				draft.Files = files
 			}
@@ -58,7 +66,7 @@ func (a *App) registerDrafts() {
 func (a *App) setDraft(ctx context.Context, sessionID, newSession string, draft *draftInput) (any, error) {
 	var raw *store.RawDraft
 	if draft != nil {
-		raw = &store.RawDraft{Text: draft.Text, Files: draft.Files}
+		raw = &store.RawDraft{Text: draft.Text, Files: draft.Files, Quote: draft.Quote}
 	}
 	book, err := a.local.SetDraft(sessionID, newSession, raw)
 	if err != nil {

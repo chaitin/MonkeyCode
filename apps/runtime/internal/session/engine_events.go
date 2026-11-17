@@ -1,4 +1,4 @@
-// [INPUT]: 依赖引擎事件、资源发现、会话投影和客户端通知。
+// [INPUT]: 依赖与发送端相同的引用封装、引擎事件、资源发现、会话投影和客户端通知。
 // [OUTPUT]: 订阅资源发现并交给统计适配层；投影执行与文件事件，发送有界正文通知；标题变化与子会话创建同步列表摘要；发送确认关联执行标识并释放提交位。 接受引擎自主 Goal 轮次并同步目标状态；目标创建先回显真实目标输入，不回显内部续跑指令。
 // [POS]: 任务名称变化同步正文观察端，截断结果不影响名称；引擎到会话状态的接缝；已有摘要和进度不受旧显示偏好过滤。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -301,7 +301,7 @@ func (m *Manager) steerMessageID(s *LiveSession, message string) string {
 	var best *store.QueuedMessage
 	for i := range queue.Messages {
 		item := &queue.Messages[i]
-		if item.Steer == nil || attachmentMessage(item.Text, item.Attachments, item.CanvasNodes) != message {
+		if item.Steer == nil || attachmentMessage(store.QuoteInput(item.Text, item.Quote), item.Attachments, item.CanvasNodes) != message {
 			continue
 		}
 		if best == nil || item.Steer.Order < best.Steer.Order {

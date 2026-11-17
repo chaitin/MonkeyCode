@@ -838,6 +838,10 @@
             "type": "string",
             "optional": true
           },
+          "messageId": {
+            "type": "string",
+            "optional": true
+          },
           "direction": {
             "type": "string",
             "optional": true
@@ -896,6 +900,11 @@
           "keepAttachments": {
             "type": "string[]",
             "optional": true
+          },
+          "quote": {
+            "type": "object",
+            "optional": true,
+            "nullable": true
           },
           "_meta": {
             "type": "object",

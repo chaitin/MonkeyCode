@@ -1,0 +1,12 @@
+/* [INPUT]: 引用快照卡片与正文选段工具条。
+ * [OUTPUT]: 两行只读预览、独立草稿卡片与兼容 Chromium 108 的浮层。
+ * [POS]: 会话引用局部样式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md */
+.message-quote-card { display: flex; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--muted-foreground); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; text-align: left; }
+.message-quote-main { flex: 1; min-width: 0; }
+.message-quote-heading { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; color: var(--muted-foreground); font-size: 11px; }
+.message-quote-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 18px; max-height: 36px; }
+.message-quote-source { height: auto; padding: 3px 0 0; font-size: 11px; }
+.composer-quote-slot { padding: 12px 16px 0; min-width: 0; width: 100%; }
+.message-quote-selection { position: fixed; z-index: 45; }
+.message-quote-return { align-self: flex-start; margin: 4px 12px; }

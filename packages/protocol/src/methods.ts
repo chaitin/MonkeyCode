@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
  * [OUTPUT]: 登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区。
- * [POS]: 客户端和 runtime 方法契约的唯一来源。
+ * [POS]: 客户端和 runtime 方法契约的唯一来源；引用限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { GoalPreferences, SessionGoalRequest } from './goal'
 import type { KnowledgeBaseInput, KnowledgeBaseQuery, KnowledgeDocumentInput, KnowledgeDocumentQuery, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeGrantInput } from './knowledge-bases'
 import type { CreateUserModelInput, DiscoverModelsInput, ModelTestRequest, ModelThinking, TestModelInput, UserModelInput } from './models'
+import { isMessageQuote } from './message-quotes.ts'
 import { CHAT_PROTOCOLS } from './models.ts'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import { FEEDBACK_CATEGORIES, FEEDBACK_CONTENT_MAX, FEEDBACK_IDEMPOTENCY_KEY, FEEDBACK_IMAGE_BYTES_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_IMAGES_TOTAL_BYTES_MAX, FEEDBACK_RATING_MAX, FEEDBACK_RATING_MIN, parseFeedbackImage, type FeedbackSubmitRequest } from './feedback.ts'
@@ -269,7 +270,7 @@ const OPERATION_ID = new RegExp(DEVICE_UUID_PATTERN)
 function validateOperationMeta(meta: SessionQueueRequest['_meta']): void {
   if (meta && Object.hasOwn(meta, 'operationId') && (typeof meta.operationId !== 'string' || !OPERATION_ID.test(meta.operationId))) throw new InvalidParams('invalid_operationId')
 }
-const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?', beforeId: 'string?|null', sendIfIdle: 'boolean?', editId: 'string?', text: 'string?', attachments: 'array?', keepAttachments: 'string[]?', _meta: 'object?' }, 'get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项带 name，uri、uploadId、fileRef 三选一；fileRef 按设备文件引用校验，复用范围限同设备同会话；editId 同 id 的格式；_meta.operationId 提供时必须是 UUID，支持的动作由 initialize.operations.queueActions 声明', function (value: unknown): SessionQueueRequest {
+const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?', beforeId: 'string?|null', sendIfIdle: 'boolean?', editId: 'string?', text: 'string?', attachments: 'array?', keepAttachments: 'string[]?', quote: 'object?|null', _meta: 'object?' }, 'get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项带 name，uri、uploadId、fileRef 三选一；fileRef 按设备文件引用校验，复用范围限同设备同会话；editId 同 id 的格式；_meta.operationId 提供时必须是 UUID，支持的动作由 initialize.operations.queueActions 声明', function (value: unknown): SessionQueueRequest {
   const input = shape<SessionQueueRequest>({ ...session, action: QUEUE_ACTIONS, _meta: 'object?' })(value)
   if (input.action === 'get' || input.action === 'resume') { validateOperationMeta(input._meta); return input }
   shape({ id: 'string' })(input)
@@ -279,6 +280,9 @@ const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?'
   if (input.action === 'beginEdit' || input.action === 'endEdit') shape({ editId: 'string' })(input)
   if (input.action === 'add' || input.action === 'update') {
     shape({ text: 'string', attachments: 'array?', keepAttachments: 'string[]?', editId: 'string?' })(input)
+    if (input.quote !== undefined && input.quote !== null && (!isMessageQuote(input.quote) || input.quote.sessionId !== input.sessionId)) throw new InvalidParams('invalid_message_quote')
+    if (input.action === 'add' && input.quote === null) throw new InvalidParams('invalid_message_quote')
+    if (input.quote && !input.text.trim()) throw new InvalidParams('empty_prompt')
     for (const attachment of input.attachments ?? []) {
       const item = shape<{ uri?: string; uploadId?: string; fileRef?: unknown; name: string }>({ uri: 'string?', uploadId: 'string?', name: 'string' })(attachment)
       if (item.fileRef !== undefined) {
@@ -356,7 +360,7 @@ export const MONKEYAI_METHODS = {
   projectsUpdate: request<ProjectUpdate>('_monkeyai/projects/update', '改名、换文件夹，或记住本机项目在侧栏是否展开、任务怎么排', shape({ ...byId, name: 'string?', cwd: 'string?', expanded: 'boolean?', sort: 'string?' })),
   projectsRemove: request<{ id: string }>('_monkeyai/projects/remove', '移除本机项目；只删这条书签，它下面的会话保留并回到主列表', shape({ ...byId })),
   projectsMove: request<ProjectMove>('_monkeyai/projects/move', '调整项目顺序：插到 beforeId 前面，null 表示末尾；返回完整列表', shape({ ...byId, beforeId: 'string|null' })),
-  sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string; direction?: HistoryDirection }>('_monkeyai/session/messages', '按记录边界游标读一页会话历史，可向前或向后', shape({ ...session, limit: 'number?', cursor: 'string?', direction: 'string?' })),
+  sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string; messageId?: string; direction?: HistoryDirection }>('_monkeyai/session/messages', '按记录边界游标读一页会话历史，可向前或向后', shape({ ...session, limit: 'number?', cursor: 'string?', messageId: 'string?', direction: 'string?' })),
   sessionQueue: request<SessionQueueRequest>('_monkeyai/session/queue', '读取和操作会话待发送列表', queueParams),
   sessionOutline: request<{ sessionId: string }>('_monkeyai/session/outline', '整个会话的用户轮次，供对话大纲列出并定位到某一轮', shape(session)),
   sessionStateGet: request<{ sessionId: string }>('_monkeyai/session/state/get', '读取文件、任务、计划及资源选择的大状态字段', shape(session)),

@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖会话协议、宿主通知、交互和工具视图类型。
+ * [INPUT]: 依赖消息引用快照、会话协议、宿主通知、交互和工具视图类型。
  * [OUTPUT]: 定义仅供本机新发送播放的一次性气泡入场请求、新会话首条消息初始化状态、含后台运行标记及专家身份的前端会话摘要、专家切换未决状态、配置与媒体投影、本地提交、消息定位、含准确文字范围及工具字段位置的搜索匹配或贴底请求及交互状态，区分回答已保存和回执待完成。 会话视图及创建选项包含目标状态。 列表保存独立于正文缓存的精简目标状态。
  * [POS]: 保留全会话任务名称与独立修订；会话功能的共享类型；执行标识来自目标运行时。
  * 搜索唤起请求与选中匹配分离，不保存面板打开状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { SessionGoalSummary, SessionGoal, StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState, DeviceFileRef } from '@monkeyai/protocol'
+import type { MessageQuote, SessionGoalSummary, SessionGoal, StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState, DeviceFileRef } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { QuestionCardAsk } from '@/shared/ui/QuestionCard'
@@ -96,6 +96,7 @@ export type QuestionAsk = QuestionCardAsk
 
 /** 入队确认前的本地消息：正文与附件照用户所选显示，upload 只在远程目标上传附件时出现 */
 export interface LocalSubmission {
+  quote?: MessageQuote
   id: string
   text: string
   attachments: { name: string; uri: string; fileRef?: DeviceFileRef }[]
@@ -155,11 +156,12 @@ export interface SessionView {
   /** 已加载的页，从早到晚连续排列 */
   pages: LoadedPage[]
   loading: HistoryLoad | null
+  quoteSourceError?: string
   historyError?: string
   /** 区间不在最新时，实时正文到达只记这个标记 */
   newMessages: boolean
   /** messageId 为 null 时恢复贴底，否则定位消息；视图消费后清除，token 区分连续请求。独立于短暂的发送状态。 */
-  scrollTarget?: { messageId: string | null; token: number }
+  scrollTarget?: { messageId: string | null; token: number; offset?: number }
   /** 菜单唤起搜索的递增请求，仅在客户端内存中保留。 */
   searchRequest?: number
   /** 仅在用户选择搜索结果时设置；不把后台搜索的历史写入显示区间。 */

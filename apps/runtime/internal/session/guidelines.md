@@ -8,6 +8,10 @@
 
 - `expert_reporting_test.go`：验证实际专家切换后逐轮固定身份，以及回执前自动开轮按已生效资源取身份；未生效切换不提前归属目标；子代理借用父快照只继承技能命名空间。
 
+引用仅接收同会话、角色匹配且有正文的来源；引用不替代本次要求。
+队列更新不提供 quote 时保留旧快照，显式 null 才移除。
+input.go、queue_dispatch.go 和 engine_events.go 共用 store.QuoteInput，发送和回声匹配不得使用不同封装。
+
 - `task_subjects_test.go`：验证引擎结果投影的任务名称即时通知正文观察端，不向侧栏泄露详情；重复或失败结果不广播，超大名称通过状态详情完整补读。
 - `engine_events.go` 的任务名称变更使用完整会话名称快照通知；`state_details.go` 将 taskSubjects 纳入大状态字段，与普通任务同样按修订补读。
 

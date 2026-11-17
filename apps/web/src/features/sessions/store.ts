@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
+ * [INPUT]: 依赖可确认的草稿写入口、稳定消息定位、引用能力门禁、宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
  * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计按连接协商准入，设计状态按修订单调更新；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交、贴底与一次性气泡入场请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
  * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * 搜索菜单仅递增本会话的唤起请求，不持久化或联动工具布局。
@@ -11,8 +11,9 @@ import { toast } from 'sonner'
 import type { SessionGoalRequest, SessionGoalResult, DraftBook, SessionCompactResult, SessionHistoryPage, SessionToolSummaryNotification, SessionMessageNotification, SessionOutline, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
-import { connect, methods, setHandlers, type Answer } from '@/services/acp'
+import { connect, methods, setHandlers, supportsMessageQuotes, type Answer } from '@/services/acp'
 import { requestWithRecovery, acknowledgeOperation, recoverOperation, cancelWithRecovery, clientOperations } from '@/services/acp/operations'
+import type { CreationRecovery } from '@/services/acp/operation-storage'
 import { clientUploads, type AttachmentUploadProgress } from '@/services/acp/uploads'
 import { clientSessionReads } from '@/services/acp/session-reads'
 import { clientInteractionReads } from '@/services/acp/interaction-reads'
@@ -90,7 +91,7 @@ interface SessionsState {
   /** 跳到某一轮：从大纲条目的游标往后读一页作为新的区间；cursor 为 null 表示最新页 */
   showTurn(id: string, cursor: string | null): Promise<void>
   /** 让消息流滚到某条消息；不在已加载区间里就先按游标换区间，滚动由消息流完成后清掉目标 */
-  revealMessage(id: string, messageId: string, cursor: string | null, options?: { direction?: 'older' | 'newer'; search?: Omit<NonNullable<SessionView['searchMatch']>, 'messageId'> }): void
+  revealMessage(id: string, messageId: string, cursor: string | null, options?: { byId?: boolean; offset?: number; direction?: 'older' | 'newer'; search?: Omit<NonNullable<SessionView['searchMatch']>, 'messageId'> }): void
   openSearch(id: string): void
   clearSearchMatch(id: string): void
   readSearchPage(id: string, cursor: string | null): Promise<SessionHistoryPage>
@@ -103,7 +104,7 @@ interface SessionsState {
   /** 宿主启用设计时，设计选择使用完整 profile，普通任务使用媒体 profile。 */
   create(cwd: string, text: string, options?: NewSessionOptions & { design?: DesignTaskSelection }, attachments?: FileAttachment[], onCreated?: (id: string) => void): Promise<string>
   send: ReturnType<typeof createSessionSender>
-  queue(request: SessionQueueRequest, options?: { onUpload?: (progress: AttachmentUploadProgress) => void }): Promise<void>
+  queue(request: SessionQueueRequest, options?: { onUpload?: (progress: AttachmentUploadProgress) => void; recovery?: CreationRecovery }): Promise<void>
   goalAction(id: string, action: SessionGoalRequest['action'], objective?: string): Promise<void>
   cancel(id: string): Promise<void>
   answer(id: string, optionId: string): void | Promise<void>
@@ -402,6 +403,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     streaming.flushAll()
     clearStreaming()
     connection.lost()
+    setDraftWriter(null)
     list.clear()
     queueReader.clear()
     historyRefresh.clear()
@@ -470,21 +472,22 @@ export const useSessions = create<SessionsState>((set, get) => {
    * 读一页历史并落进 view。单个会话同一时间只有一个历史请求：滚动触发的拼接在忙时直接放弃（哨兵还会再触发），
    * 换页、刷新和回到最新等前一个结束再做。只有会替换尾部的加载需要缓冲实时事件：往前拼接时区间仍在最新，实时事件直接落进 view。
    */
-  const loadHistory = async (id: string, mode: HistoryLoad, cursor: string | null, readDirection?: 'older' | 'newer', messageId?: string): Promise<void> => {
+  const loadHistory = async (id: string, mode: HistoryLoad, cursor: string | null, readDirection?: 'older' | 'newer', messageId?: string, byId = false): Promise<void> => {
     const current = connection.epoch()
     const pending = historyLoads.get(id)
     if (pending) {
       if (mode === 'older' || mode === 'newer') return
       await pending.promise
       if (!connection.current(current) || !get().views[id]) return
-      return loadHistory(id, mode, cursor, readDirection, messageId)
+      return loadHistory(id, mode, cursor, readDirection, messageId, byId)
     }
     const loading = { mode, promise: Promise.resolve() }
+    const quoteNavigation = byId ? get().views[id]?.scrollTarget : undefined
     historyLoads.set(id, loading)
     // 未缓存的会话也沿用摘要中的画布身份，等待或读取失败不能退回普通任务布局。
     ensureView(id)
     set((st) => ({
-      views: { ...st.views, [id]: { ...st.views[id], loading: mode, historyError: undefined } },
+      views: { ...st.views, [id]: { ...st.views[id], loading: mode, ...(byId ? { quoteSourceError: undefined } : { historyError: undefined }) } },
     }))
     // 加载期间到达的实时事件先缓冲，页面落地后只回放序号在页面之后的那些
     const buffer = historyBuffers.begin(id)
@@ -496,12 +499,12 @@ export const useSessions = create<SessionsState>((set, get) => {
           let page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', {
             sessionId: id,
             limit: HISTORY_PAGE_SIZE,
-            ...(cursor ? { cursor } : {}),
-            ...(direction ? { direction } : {}),
+            ...(byId && messageId ? { messageId } : { ...(cursor ? { cursor } : {}), ...(direction ? { direction } : {}) }),
           })
+          if (byId && messageId && !page.messages.some(message => message.id === messageId)) throw new Error('Source message not found')
           // 最新页可能因新消息而前移；选中旧结果时继续向前读，找到目标后才替换显示区间。
           const visited = new Set<string>()
-          while (messageId && !page.messages.some(message => message.id === messageId)) {
+          while (!byId && messageId && !page.messages.some(message => message.id === messageId)) {
             if (!connection.current(current) || !get().views[id] || historyBuffers.get(id) !== buffer) return
             if (page.olderCursor === null || visited.has(page.olderCursor)) throw new Error(i18next.t('session.search.unavailable'))
             visited.add(page.olderCursor)
@@ -526,7 +529,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           return
         }
       } catch (error) {
-        if (connection.current(current)) patchView(id, (v) => ({ ...v, loading: null, historyError: (error as Error).message }))
+        if (connection.current(current)) patchView(id, (v) => ({ ...v, loading: null, ...(byId ? { quoteSourceError: v.scrollTarget === quoteNavigation ? i18next.t('quote.sourceUnavailable') : v.quoteSourceError } : { historyError: (error as Error).message }) }))
       } finally {
         if (historyBuffers.get(id) === buffer) historyBuffers.delete(id)
         if (historyLoads.get(id) === loading) historyLoads.delete(id)
@@ -594,8 +597,10 @@ export const useSessions = create<SessionsState>((set, get) => {
         // 草稿存在运行时的 profile 里。写入口每次连上都要换成新连接的；
         // 只有挂载新账号（带 scope）时才读回来填缓存，重连时缓存里可能有更新的内容，不能被盘上的旧值盖掉。
         setDraftWriter((target, draft) => {
-          void agent.request('_monkeyai/draft/set', { target, draft }).catch(() => {})
+          if (draft?.quote && !supportsMessageQuotes()) return false
+          return agent.request('_monkeyai/draft/set', { target, draft })
         })
+        flushDrafts()
         // 读失败不影响会话本身，最多这次看不到上次没发完的字
         if (scope) {
           await agent
@@ -688,8 +693,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     revealMessage: (id, messageId, cursor, options) => {
       const view = get().views[id]
       if (!view) return
-      patchView(id, (v) => ({ ...v, searchMatch: options?.search ? { messageId, ...options.search } : undefined, scrollTarget: { messageId, token: (v.scrollTarget?.token ?? 0) + 1 } }))
-      if (!view.messages.some((m) => m.id === messageId)) void loadHistory(id, options?.search ? 'jump' : cursor === null ? 'latest' : 'jump', cursor, options?.direction, options?.search ? messageId : undefined)
+      patchView(id, (v) => ({ ...v, ...(options?.byId ? { quoteSourceError: undefined } : {}), searchMatch: options?.search ? { messageId, ...options.search } : undefined, scrollTarget: { messageId, token: (v.scrollTarget?.token ?? 0) + 1, ...(options?.offset !== undefined ? { offset: options.offset } : {}) } }))
+      if (!view.messages.some((m) => m.id === messageId)) void loadHistory(id, options?.byId || options?.search ? 'jump' : cursor === null ? 'latest' : 'jump', cursor, options?.direction, options?.byId || options?.search ? messageId : undefined, options?.byId)
     },
     openSearch: id => patchView(id, view => ({ ...view, searchRequest: (view.searchRequest ?? 0) + 1 })),
     clearSearchMatch: id => patchView(id, view => view.searchMatch ? { ...view, searchMatch: undefined } : view),
@@ -799,9 +804,15 @@ export const useSessions = create<SessionsState>((set, get) => {
       try {
         const agent = await connect()
         if (!connection.current(current)) throw new Error('Account changed')
+        if (request.action === 'add' || request.action === 'update') {
+          if ('quote' in request && !supportsMessageQuotes()) throw new Error(i18next.t('quote.unavailable'))
+        } else if (request.action === 'sendNow' || request.action === 'resume') {
+          const messages = get().views[request.sessionId]?.queue?.messages ?? []
+          if (messages.some(message => message.quote && (request.action === 'resume' || message.id === request.id)) && !supportsMessageQuotes()) throw new Error(i18next.t('quote.unavailable'))
+        }
         const prepared = await clientUploads.prepare(agent, request, options?.onUpload)
         if (!connection.current(current)) throw new Error('Account changed')
-        const response = await requestWithRecovery<SessionQueueResponse | SessionQueueReceipt>(agent, '_monkeyai/session/queue', prepared)
+        const response = await requestWithRecovery<SessionQueueResponse | SessionQueueReceipt>(agent, '_monkeyai/session/queue', prepared, options?.recovery)
         if (!connection.current(current)) {
           if ('editId' in request) throw new Error('Connection changed')
           return

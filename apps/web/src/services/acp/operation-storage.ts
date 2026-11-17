@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖共享记录数据库的严格事务和完整设备身份。
- * [OUTPUT]: 提供控制端待确认操作的持久读写；失败时不返回空记录冒充成功。
+ * [OUTPUT]: 提供控制端待确认操作及同会话引用快照的持久读写；失败时不返回空记录冒充成功。
  * [POS]: 当前窗口的操作恢复存储；分区由宿主隔离，记录仍显式包含完整目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { deviceKey, ErrorCode, parseDeviceIdentity, type DeviceIdentity, type OperationState } from '@monkeyai/protocol'
+import { deviceKey, ErrorCode, parseDeviceIdentity, type DeviceIdentity, type OperationState, isMessageQuote, type MessageQuote } from '@monkeyai/protocol'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { RecordDatabase } from './record-database'
 import { isResourceWriteMethod, isResourceWriteRequest, type ResourceWriteMethod } from '@monkeyai/protocol'
@@ -13,6 +13,7 @@ export interface CreationRecovery {
   text: string
   attachments: FileAttachment[]
   messageId: string
+  quote?: MessageQuote
 }
 
 export interface ClientOperation {
@@ -60,6 +61,7 @@ function checked(value: unknown): ClientOperation {
   if (entry.method === '_monkeyai/sessions/delete' && (!Array.isArray(entry.params.sessionIds) || !entry.params.sessionIds.length || !entry.params.sessionIds.every(id => typeof id === 'string'))) throw new Error(ErrorCode.operationStorageUnavailable)
   if (entry.method === '_monkeyai/session/interaction/answer' && (typeof entry.params.sessionId !== 'string' || typeof entry.params.requestId !== 'string' || entry.params.answerId !== entry.operationId || typeof entry.params.interactionVersion !== 'string' || !UUID.test(entry.params.interactionVersion))) throw new Error(ErrorCode.operationStorageUnavailable)
   if (entry.context && (typeof entry.context.text !== 'string' || !Array.isArray(entry.context.attachments) || !UUID.test(entry.context.messageId))) throw new Error(ErrorCode.operationStorageUnavailable)
+  if (entry.context?.quote !== undefined && (!isMessageQuote(entry.context.quote) || entry.context.quote.sessionId !== entry.sessionId)) throw new Error(ErrorCode.operationStorageUnavailable)
   return { ...entry, target }
 }
 

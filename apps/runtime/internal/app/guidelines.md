@@ -6,6 +6,10 @@
 
 成员清单：
 
+- `message_quotes_test.go`：引用省略、null 移除、同会话、正文及选段参数回归。
+- `message_quotes_integration_test.go`：真实 ACP、队列编辑、普通发送和运行中插入的引用封装回归。
+- initialize 声明 messageQuotes.version=1；队列与草稿校验来源会话；messages 接受可选 messageId 定位原文。
+
 知识库 MCP 使用独立会话凭据；App 注入当前账号和仅供选库预检的 OAuth 详情查询。工具执行统一使用 GatewayKey；列表和标签经同一 MCP gateway 的 kb_get 聚合所选库，图片由执行端按 source_path 读取、编码后上传，其他操作按范围检查后转发；见 [范围约定](../../../../docs/KNOWLEDGE-MCP-PROXY.md)。
 
 - `knowledge.go`：知识库账号 RPC（含图标及正文图片读取、读写授权、重新学习、目录移动和批量操作）；先核对服务器与用户，远程执行通道拒绝访问，目录 404 显示未提供能力；透传图标上传、权限和文档/授权冲突原因。

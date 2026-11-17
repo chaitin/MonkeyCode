@@ -1,4 +1,4 @@
-// [INPUT]: 依赖会话状态、客户端登记、附件和持久队列。
+// [INPUT]: 依赖会话状态、客户端登记、附件、引用快照和持久队列。
 // [OUTPUT]: 提供队列快照与只读查询；远程协商后只通知修订，发送委托给 queue_dispatch。
 // [POS]: 会话待发送列表的业务入口；写入失败保留原消息与附件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -6,6 +6,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -35,6 +36,8 @@ type QueueRequest struct {
 	HasKeep         bool
 	CanvasNodes     []store.CanvasNodeRef
 	HasCanvasNodes  bool
+	Quote           *store.MessageQuote
+	HasQuote        bool
 }
 
 // QueueAttachmentInput 是客户端给的附件引用。
@@ -236,6 +239,26 @@ func (m *Manager) attachmentSources(files []QueueAttachmentInput) ([]AttachmentS
 
 // Queue 读取和操作会话待发送列表。
 func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client) (map[string]any, error) {
+	if request.Quote != nil && (request.Action == "add" || request.Action == "update") {
+		raw, _ := json.Marshal(request.Quote)
+		if _, err := store.ParseMessageQuote(raw); err != nil || request.Quote.SessionID != request.SessionID || strings.TrimSpace(request.Text) == "" {
+			return nil, jsonrpc.InvalidParams("invalid_message_quote")
+		}
+		page, err := m.deps.Store.Page(request.SessionID, store.PageOptions{MessageID: request.Quote.MessageID})
+		if err != nil {
+			return nil, jsonrpc.InvalidParams("quote_source_unavailable")
+		}
+		found := false
+		for _, message := range page.Messages {
+			if message.ID == request.Quote.MessageID && message.Role == request.Quote.Role {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, jsonrpc.InvalidParams("quote_source_unavailable")
+		}
+	}
 	if err := m.deps.Store.Prepare(request.SessionID); err != nil {
 		return nil, err
 	}
@@ -509,7 +532,14 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 				} else if previous != nil {
 					canvasNodes = previous.CanvasNodes
 				}
-				next := store.QueuedMessage{ID: id, Text: strings.TrimSpace(request.Text), Attachments: append(kept, stagedFiles.references...), CanvasNodes: canvasNodes}
+				quote := request.Quote
+				if previous != nil && !request.HasQuote {
+					quote = previous.Quote
+				}
+				if quote != nil && (quote.SessionID != request.SessionID || strings.TrimSpace(request.Text) == "") {
+					return jsonrpc.InvalidParams("invalid_message_quote")
+				}
+				next := store.QueuedMessage{ID: id, Text: strings.TrimSpace(request.Text), Attachments: append(kept, stagedFiles.references...), CanvasNodes: canvasNodes, Quote: quote}
 				if next.Text == "" && len(next.Attachments) == 0 {
 					return jsonrpc.InvalidParams("empty_prompt")
 				}

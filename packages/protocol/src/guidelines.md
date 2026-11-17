@@ -6,6 +6,9 @@
 
 成员清单：
 
+- `message-quotes.ts`：MessageQuote 快照和校验；正文上限 64000 Unicode 码点，编号上限 256 码点并拒绝控制字符；选段为规范化显示文字的 UTF-16 偏移。
+- sessions 的草稿、队列及历史独立保存 quote；update 的省略表示保留，null 表示移除；messages 可用 messageId 定位，不能保存旧 cursor。
+
 知识库查询支持 all 权限范围；资源默认偏好保存 knowledge_base_ids，新会话继承，未配置时不启用；会话通过独立 knowledge_selection 覆盖，空数组清空。
 
 

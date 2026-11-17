@@ -6,6 +6,10 @@
 
 成员清单：
 
+- `message_quotes.go`：同会话引用快照校验和统一模型输入封装；引用与新要求分别 JSON 编码，快照仅作参考材料；附件封装在外层。
+- `message_quotes_test.go`：校验、附件隔离、普通/插话回放去重、重建、稳定来源定位和草稿/队列重启恢复。
+- `history.go` 的 MessageID 重新定位当前 replay 边界，不接受旧 cursor 组合；引用快照不依赖原文仍在。
+
 - `knowledge_test.go`：独立选库的去重、输入校验、克隆隔离、清空；会话范围与本机默认库的读取、其他偏好修改和磁盘重启恢复。
 
 - `knowledge.go`：知识库会话选择的 UUID 校验、去重与 50 项上限；空选择不继承连接器总开关。
@@ -71,7 +75,7 @@
 - `task_subjects.go`：从成功的 TaskCreate/TaskGet、TaskUpdate 重命名及 TaskList 清单结果投影全会话名称，不把 manual 任务混入后台任务，不解析脚本或进程预览；仅变化时替换映射。
 - `task_subjects_test.go`：验证名称来源和失败隔离、创建记录不在最新页时的名称保留、分页、重开、检查点升级及原始事件不变。
 - `tasks.go`：会话任务的投影：后台命令和子代理的身份与状态，从父会话自己的工具调用、结果和任务通知里得出；列表和状态通知共用 TaskSummary，后台命令不阻止完成提醒；子代理续跑保留已确认的用户停止记录。
-- `types.go`：与 packages/protocol/src/sessions.ts 对应的存储类型；摘要恢复和日志重放共用事件元信息校验；事件的 native 标记仅供内存中的兼容投影使用，不改变日志形状。检查点版本 10 从原始事件补全全会话任务名称，并保留历史兼容提醒、助手附件、错误详情、Goal 输入与任务停止回执投影规则。可省略的键用指针或 omitempty 表达"没有这个键"；工具记录带 `parentToolCallId`，标识代码模式里发起它的程序。GoalSummary 从持久目标提取状态、当前标记和持久版本。
+- `types.go`：与 packages/protocol/src/sessions.ts 对应的存储类型；摘要恢复和日志重放共用事件元信息校验；事件的 native 标记仅供内存中的兼容投影使用，不改变日志形状。检查点版本 10 从原始事件补全全会话任务名称，并保留版本 9 的引用快照、历史兼容提醒、助手附件、错误详情、Goal 输入与任务停止回执投影规则。可省略的键用指针或 omitempty 表达"没有这个键"；工具记录带 `parentToolCallId`，标识代码模式里发起它的程序。GoalSummary 从持久目标提取状态、当前标记和持久版本。
 
 `localconfig.go` 将对话、图片和视频默认模型分别保存在账号 `prefs.json` 的 `default_model_id`、`default_image_model_id`、`default_video_model_id`。媒体写入只修改指定用途，空字符串清除；会话快照仍由 `state.go` 保存。
 

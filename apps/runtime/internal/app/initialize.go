@@ -1,4 +1,4 @@
-// [INPUT]: ACP 初始化参数、连接身份和各子系统的能力声明。
+// [INPUT]: 消息引用版本、ACP 初始化参数、连接身份和各子系统的能力声明。
 // [OUTPUT]: 协商当前连接的读取、写入和头像保存、ZIP 导入支持；区分 runtime 能力与服务端可用性，并声明 Goal 模式能力。
 // [POS]: App 的握手边界；methods.go 注册入口，业务请求继续核对权限。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -51,7 +51,7 @@ func (a *App) registerInitialize() {
 			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "capability_role_not_allowed"})
 		}
 		a.clients.SetCapability(conn, capability)
-		meta := map[string]any{"capabilities": a.capabilityMeta(), "resourceSupport": map[string]any{"expertAvatar": 1}, "goalMode": map[string]any{"version": 1}}
+		meta := map[string]any{"capabilities": a.capabilityMeta(), "resourceSupport": map[string]any{"expertAvatar": 1}, "goalMode": map[string]any{"version": 1}, "messageQuotes": map[string]any{"version": 1}}
 		if access.FromContext(ctx) == nil {
 			meta["resourceSupport"].(map[string]any)["expertImportAvatar"] = 1
 		}

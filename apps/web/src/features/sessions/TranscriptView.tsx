@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
+ * [INPUT]: 依赖引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
  * [OUTPUT]: 本机新发送按队列身份跨占位与回执单次弹入，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；回到最新仅显示圆形向下箭头，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩和历史兼容提醒记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -12,7 +12,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowDown02Icon, File01Icon, Layers01Icon } from '@hugeicons/core-free-icons'
-import { isImageFile, type DesignCatalogItem, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
+import { isImageFile, type MessageQuote, type DesignCatalogItem, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
@@ -38,6 +38,7 @@ import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { HistoryNotice } from './HistoryNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
+import { MessageQuoteCard, messageQuote } from './MessageQuote'
 import { UserMessageBubble } from './UserMessageBubble'
 import { animateMessageArrival } from './message-arrival'
 import { GoalIcon } from './GoalPanel'
@@ -89,13 +90,13 @@ export type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 
 type QuestionCardRenderer = (props: QuestionCardProps) => ReactNode
 
-type TranscriptViewProps = { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; onOpenFeedback?: () => void; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }
+type TranscriptViewProps = { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; onQuoteMessage?: (quote: MessageQuote) => void; onViewQuoteSource?: (quote: MessageQuote) => void; onOpenFeedback?: () => void; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }
 
 export function TranscriptView(props: TranscriptViewProps) {
   return <SessionTranscript key={props.view.id} {...props} />
 }
 
-function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, onOpenFeedback, summariesEnabled = true, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: TranscriptViewProps) {
+function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, summariesEnabled = true, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: TranscriptViewProps) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
   // 初始定位始终 instant，历史可见后才允许流式输出平滑跟随。
   // 创建中页面已经显示首条输入，交接时不能再次隐藏它。
@@ -107,7 +108,7 @@ function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
   return (
     <StickToBottom key={view.id} className="conversation-transcript relative min-h-0 flex-1" resize={revealed && streaming ? 'smooth' : 'instant'} initial="instant">
       <ToolSearchContext.Provider value={toolSelection}>
-      <TranscriptContent view={view} revealed={revealed} onReveal={reveal} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} onOpenFeedback={onOpenFeedback} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
+      <TranscriptContent view={view} revealed={revealed} onReveal={reveal} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} onQuoteMessage={onQuoteMessage} onViewQuoteSource={onViewQuoteSource} onOpenFeedback={onOpenFeedback} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <ConversationSearch sessionId={view.id} files={files} streamingId={streaming ? view.messages.at(-1)?.id : undefined} />
       <LatestPill view={view} />
       <MarkReadOnEnd view={view} />
@@ -116,7 +117,7 @@ function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
   )
 }
 
-function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, onOpenFeedback, summariesEnabled = true, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { revealed: boolean; onReveal: () => void; renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; onOpenFeedback?: () => void; questionShownElsewhere: boolean }) {
+function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, summariesEnabled = true, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { revealed: boolean; onReveal: () => void; renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; onQuoteMessage?: (quote: MessageQuote) => void; onViewQuoteSource?: (quote: MessageQuote) => void; onOpenFeedback?: () => void; questionShownElsewhere: boolean }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom, state: scrollState } = useStickToBottomContext()
   useEffect(() => { if (scrollRef.current) return observeScrollActivity(scrollRef.current) }, [scrollRef])
@@ -297,7 +298,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       const viewport = scroller.getBoundingClientRect()
       const panel = view.searchMatch?.messageId === messageId ? scroller.closest('.conversation-transcript')?.querySelector('.conversation-search')?.getBoundingClientRect() : undefined
       const overlaps = panel && bounds.right > panel.left && bounds.left < panel.right
-      const offset = overlaps ? Math.max(JUMP_OFFSET_PX, panel.bottom - viewport.top + 12) : JUMP_OFFSET_PX
+      const offset = target.offset !== undefined ? target.offset : overlaps ? Math.max(JUMP_OFFSET_PX, panel.bottom - viewport.top + 12) : JUMP_OFFSET_PX
       return scroller.scrollTop + bounds.top - viewport.top - offset
     }
     if (messageId === null) {
@@ -339,7 +340,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
                 if (deferred) {
                   stopScroll()
                   const top = jumpTop(bounds)
-                  scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' })
+                  scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion || target.offset !== undefined ? 'auto' : 'smooth' })
                 }
                 located = true
               }
@@ -353,7 +354,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
             }
           }
           const top = jumpTop(bounds)
-          scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' })
+          scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion || target.offset !== undefined ? 'auto' : 'smooth' })
         }
         clearScrollTarget(view.id)
       })
@@ -382,6 +383,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
           <Spinner />
         </div>
       )}
+      {view.quoteSourceError && <p role="status" className="chat-column text-sm text-muted-foreground">{view.quoteSourceError}</p>}
       {(view.historyError || view.stateError) && (
         <p role="alert" className="flex items-center justify-center gap-2 text-sm text-destructive">
           {friendlyError(view.historyError || view.stateError!, t)}
@@ -419,6 +421,8 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
             inlineGeneratedImages={!view.design}
             summariesEnabled={summariesEnabled}
             onReuseMessage={onReuseMessage}
+            onQuoteMessage={onQuoteMessage}
+            onViewQuoteSource={onViewQuoteSource}
             onOpenFeedback={onOpenFeedback}
             onBeforeToggle={stopScroll}
           />
@@ -430,6 +434,8 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       {submitting && <UserMessage
         sessionId={view.id}
         id={`submitting:${submitting.id}`}
+        quote={submitting.quote}
+        onViewQuoteSource={onViewQuoteSource}
         arrivalId={arrival?.id === submitting.id ? arrival.id : undefined}
         onBeforeToggle={stopScroll}
         onOpenWorkspaceFile={onOpenWorkspaceFile}
@@ -446,12 +452,14 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       {/* 这一轮的页脚：在卡片之后，始终是这一轮的最后一样东西。整个视图只挂这一个，卡片出现消失时不重挂，用时不会跳回去；
           紧跟回复时由样式贴回回复下方，和结束后的页脚同一个位置 */}
       {showActivity && !arrival && <div className="message-activity-slot"><MessageActivity message={activityMessage} activity={replyActivity(activityMessage?.role === 'assistant' ? activityMessage.parts : [], view.toolCalls)} attention={attention} stage={inputStage} /></div>}
-      {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
+      {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} onViewQuoteSource={onViewQuoteSource} />}
       {/* 入队确认前的本地消息排在这一轮和已送达的插入消息之后：空闲时它马上成为提交中的气泡，运行中它会进待发送列表。
           附件还在本机，图片按草稿里的宿主预览显示，文件不可点开 */}
       {local && <UserMessage
         sessionId={view.id}
         id={`submission:${local.id}`}
+        quote={local.quote}
+        onViewQuoteSource={onViewQuoteSource}
         arrivalId={arrival?.id === local.id ? arrival.id : undefined}
         onBeforeToggle={stopScroll}
         local
@@ -625,6 +633,8 @@ interface MessageRowProps {
   summariesEnabled?: boolean
   /** 稳定引用：行是 memo 的，每次渲染换一个函数会让所有行重画 */
   onReuseMessage?: ReuseMessage
+  onQuoteMessage?: (quote: MessageQuote) => void
+  onViewQuoteSource?: (quote: MessageQuote) => void
   onOpenFeedback?: () => void
   onBeforeToggle?: () => void
 }
@@ -651,7 +661,7 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
 }
 
 /** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览；目标输入沿用运行时的 u-goal- 消息标识，标签不依赖当前目标是否仍在执行。 */
-export function UserMessage({ sessionId, id, arrivalId, parts, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; arrivalId?: string; parts: ViewMessage['parts']; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
+export function UserMessage({ sessionId, id, arrivalId, parts, quote, onViewQuoteSource, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; arrivalId?: string; parts: ViewMessage['parts']; quote?: MessageQuote; onViewQuoteSource?: (quote: MessageQuote) => void; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
   const { t } = useTranslation()
   const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
   const searchMatch = useSessions(state => { const match = state.views[sessionId]?.searchMatch; return match?.messageId === id ? match : undefined })
@@ -699,6 +709,7 @@ export function UserMessage({ sessionId, id, arrivalId, parts, template, pending
         ))}
       </div>}
     </div>}
+    {quote && <MessageQuoteCard quote={quote} onViewSource={onViewQuoteSource} />}
     {goal && text.length > 0 && <div className="user-message-goal" role="note" aria-label={t('goal.label')}><GoalIcon /><span>{t('goal.label')}</span></div>}
     {text.length > 0 && <UserMessageBubble key={`${sessionId}:${id}`} text={text.join('\n\n')} markdown={renderMarkdown} onBeforeToggle={onBeforeToggle} revealKey={searchMatch}>
       {text.map((body, index) => renderMarkdown
@@ -743,7 +754,7 @@ function MentionChip({ path, raw, onOpen }: { path: string; raw: string; onOpen?
 const STEER_WAIT_KEYS = { approval: 'session.steer.waitApproval', question: 'session.steer.waitQuestion', compact: 'session.steer.waitCompact', model: 'session.steer.waitModel' } as const
 
 /** 已送达引擎、等待插入本轮的消息：固定在消息流末尾，说明在等什么；审批和提问可以直接跳过去处理 */
-function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpenWorkspaceFile?: OpenWorkspaceFile }) {
+function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view: SessionView; onOpenWorkspaceFile?: OpenWorkspaceFile; onViewQuoteSource?: (quote: MessageQuote) => void }) {
   const { t } = useTranslation()
   const { scrollToBottom, stopScroll } = useStickToBottomContext()
   const serverLabels = useServerLabels()
@@ -766,6 +777,8 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
     key={message.id}
     sessionId={view.id}
     id={`steer:${message.id}`}
+    quote={message.quote}
+    onViewQuoteSource={onViewQuoteSource}
     arrivalId={view.messageArrival?.id === message.id ? message.id : undefined}
     onBeforeToggle={stopScroll}
     pending
@@ -784,7 +797,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, inlineGeneratedImages, summariesEnabled, onReuseMessage, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, inlineGeneratedImages, summariesEnabled, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
   const { t } = useTranslation()
   const [historyOpen, setHistoryOpen] = useState(false)
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
@@ -805,12 +818,14 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
   )
   if (!message) return null
   const day = messageDay(message.at)
+  const quote = messageQuote(sessionId, message)
+  const onQuote = onQuoteMessage && quote ? () => onQuoteMessage(quote) : undefined
   return (
     <Fragment>
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
-        <UserMessage sessionId={sessionId} id={message.id} arrivalId={arrivalId === message.queueMessageId ? arrivalId : undefined} parts={message.parts} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile} onBeforeToggle={onBeforeToggle}>
-          {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} />}
+        <UserMessage sessionId={sessionId} id={message.id} arrivalId={arrivalId === message.queueMessageId ? arrivalId : undefined} parts={message.parts} quote={message.quote} onViewQuoteSource={onViewQuoteSource} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile} onBeforeToggle={onBeforeToggle}>
+          {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} onQuote={onQuote} />}
         </UserMessage>
       ) : isSystemRecord(message) ? (
         // 独立压缩记录只显示简短信息行，不附带时间和复制按钮。
@@ -831,7 +846,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
             </AssistantMessageBoundary>
           </div>
           {/* 页脚位固定在回复底部：结束后是时间、用时、复制和反馈；运行中的活动行由转录在卡片之后统一挂，这里不放 */}
-          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter message={message} toolCalls={toolCalls} historyOpen={historyOpen} continued={continued} onFeedback={onOpenFeedback} /> : null}
+          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter message={message} toolCalls={toolCalls} historyOpen={historyOpen} continued={continued} onQuote={onQuote} onFeedback={onOpenFeedback} /> : null}
         </div>
       )}
     </Fragment>

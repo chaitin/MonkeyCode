@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖正文共享解析器、用户气泡解析器与已显示的正文节点。
+ * [INPUT]: 依赖引用选段、正文共享解析器、用户气泡解析器与已显示的正文节点。
  * [OUTPUT]: 提取一致的可搜索文字，将规范化位置映射到显示节点；文件入口按已验证显示名索引，跨节点树匹配返回多段高亮；工具命中只映射目标记录的语义字段，翻译名称只在该卡片标题上高亮。
  * [POS]: 只解析文字，不为历史记录创建或渲染 DOM；行内格式不打断短语。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -94,22 +94,44 @@ export function watchSearchText(row: HTMLElement, changed: () => void): () => vo
   return () => observer.disconnect()
 }
 
+/** 只接受同一消息正文内的选段；忽略按钮、附件、思考和工具详情。 */
+export function selectedSearchText(row: HTMLElement, selection: Selection): { text: string; start: number; end: number } | null {
+  if (selection.isCollapsed || !selection.rangeCount) return null
+  const range = selection.getRangeAt(0)
+  const bodyOf = (node: Node) => {
+    while (node) {
+      if (node instanceof Element && node.matches('.conversation-search-text, .user-message-content')) return node
+      const parent = node.parentNode ?? (node.getRootNode() instanceof ShadowRoot ? (node.getRootNode() as ShadowRoot).host : null)
+      if (!parent) break
+      node = parent
+    }
+    return null
+  }
+  const fromBody = bodyOf(range.startContainer), toBody = bodyOf(range.endContainer)
+  if (!fromBody || !toBody || !row.contains(fromBody) || !row.contains(toBody)) return null
+  const { text, spans } = renderedSearchText(row)
+  let start: number | undefined, end: number | undefined
+  for (const span of spans) {
+    if (span.node.getRootNode() !== range.startContainer.getRootNode()) continue
+    let from = span.offset, to = span.offset + span.end - span.start
+    if (range.comparePoint(span.node, to) < 0 || range.comparePoint(span.node, from) > 0) continue
+    if (span.node === range.startContainer) from = Math.max(from, range.startOffset)
+    if (span.node === range.endContainer) to = Math.min(to, range.endOffset)
+    if (from >= to) continue
+    start ??= span.start + from - span.offset
+    end = span.start + to - span.offset
+  }
+  if (start === undefined || end === undefined) return null
+  const raw = text.slice(start, end), selected = raw.trim()
+  start += raw.length - raw.trimStart().length
+  return selected ? { text: selected, start, end: start + selected.length } : null
+}
+
 interface TextSpan { start: number; end: number; node: Text; offset: number }
 export interface SearchLocation { query: string; start: number; end: number; tool?: ToolSearchTarget }
 
-/** 与文字提取一致地折叠空白；保留每一段文字对应的节点和偏移，不按命中次数猜位置。 */
-export function searchRanges(row: HTMLElement, location: SearchLocation): Range[] {
-  if (location.tool && location.tool.partKey !== 'label') {
-    const element = [...row.querySelectorAll<HTMLElement>('[data-search-tool-call]')].find(element => element.dataset.searchToolCall === location.tool!.toolCallId)
-    const node = element?.firstChild
-    const start = Number(element?.dataset.searchStart), end = Number(element?.dataset.searchEnd)
-    if (!node || node.nodeType !== 3 || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > (node.textContent?.length ?? 0)) return []
-    const range = row.ownerDocument.createRange()
-    range.setStart(node, start); range.setEnd(node, end)
-    return [range]
-  }
-  const label = location.tool ? [...row.querySelectorAll<HTMLElement>('[data-search-tool-label]')].find(element => element.dataset.searchToolLabel === location.tool!.toolCallId) : undefined
-  if (location.tool && !label) return []
+/** 引用与搜索共用显示节点及规范化偏移，不使用原始 Markdown 的字符位置。 */
+function renderedSearchText(row: HTMLElement, label?: HTMLElement) {
   const spans: TextSpan[] = []
   let text = ''
   const space = () => { if (text && !text.endsWith(' ')) text += ' ' }
@@ -135,6 +157,23 @@ export function searchRanges(row: HTMLElement, location: SearchLocation): Range[
     space()
     for (const child of body.childNodes) visit(child)
   }
+  return { text, spans }
+}
+
+/** 与文字提取一致地折叠空白；保留每一段文字对应的节点和偏移，不按命中次数猜位置。 */
+export function searchRanges(row: HTMLElement, location: SearchLocation): Range[] {
+  if (location.tool && location.tool.partKey !== 'label') {
+    const element = [...row.querySelectorAll<HTMLElement>('[data-search-tool-call]')].find(element => element.dataset.searchToolCall === location.tool!.toolCallId)
+    const node = element?.firstChild
+    const start = Number(element?.dataset.searchStart), end = Number(element?.dataset.searchEnd)
+    if (!node || node.nodeType !== 3 || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > (node.textContent?.length ?? 0)) return []
+    const range = row.ownerDocument.createRange()
+    range.setStart(node, start); range.setEnd(node, end)
+    return [range]
+  }
+  const label = location.tool ? [...row.querySelectorAll<HTMLElement>('[data-search-tool-label]')].find(element => element.dataset.searchToolLabel === location.tool!.toolCallId) : undefined
+  if (location.tool && !label) return []
+  const { text, spans } = renderedSearchText(row, label)
   const query = normalizeSearchText(location.query)
   if (!query || location.end <= location.start || searchExpression(query).exec(text.slice(location.start, location.end))?.[0].length !== location.end - location.start) return []
   const ranges: Range[] = []

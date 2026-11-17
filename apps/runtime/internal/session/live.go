@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎实例、持久会话信息与取消同步原语。
-// [OUTPUT]: 定义会话、提交尝试、确认映射与取消屏障；记录专家切换占位，资源快照和服务键分别记录所属配置版本。
+// [OUTPUT]: 定义会话、含引用快照的提交尝试、确认映射与取消屏障；记录专家切换占位，资源快照和服务键分别记录所属配置版本。
 // [POS]: session 的内存状态；状态转换由管理器持锁执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -76,6 +76,7 @@ func (t *activeTurn) reject(err error) {
 type submission struct {
 	id            string
 	messageID     string
+	quote         *store.MessageQuote
 	preparationID string
 	executionID   string
 	done          chan struct{}

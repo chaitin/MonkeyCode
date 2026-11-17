@@ -1,5 +1,5 @@
 // [INPUT]: 依赖协议队列字段、附件引用与会话请求类型。
-// [OUTPUT]: 校验队列动作；本机 URI、上传标识和完整文件引用互斥。
+// [OUTPUT]: 校验队列动作及同会话消息引用；本机 URI、上传标识和完整文件引用互斥。
 // [POS]: ACP 参数到会话队列的转换；权限和文件读取由业务入口完成。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -69,6 +69,14 @@ func parseQueueRequest(p params) (session.QueueRequest, error) {
 		request.Text, err = p.requireString("text")
 		if err != nil {
 			return request, err
+		}
+		if value, present := p["quote"]; present {
+			request.HasQuote = true
+			encoded, _ := json.Marshal(value)
+			request.Quote, err = store.ParseMessageQuote(encoded)
+			if err != nil || action == "add" && value == nil || request.Quote != nil && (request.Quote.SessionID != id || strings.TrimSpace(request.Text) == "") {
+				return request, jsonrpc.InvalidParams("invalid_message_quote")
+			}
 		}
 		if value, present := p["attachments"]; present && value != nil {
 			list, ok := value.([]any)

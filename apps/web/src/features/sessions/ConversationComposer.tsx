@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout、useComposerFileTransfer 与页面任务动作。
+ * [INPUT]: 依赖独立消息引用卡片、替换确认和发送前持久备份、composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout、useComposerFileTransfer 与页面任务动作。
  * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、加号菜单中的目标入口与目标启动后才从输入框背后露出的窄背板；设置目标时在正文开头显示蓝色目标标识与退出按钮，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，已启动标签保持原有位置和模式名称。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。资源总数由页面注入并传给加号菜单。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Image01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import { isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry } from '@monkeyai/protocol'
+import { isMessageQuote, isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry } from '@monkeyai/protocol'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/components/input-group'
@@ -55,6 +55,10 @@ function ComposerBody({
   draftKey,
   sessionId,
   inputHistory,
+  quotesAvailable,
+  quoteControl,
+  confirmQuoteReplacement,
+  prepareQuoteSend,
   modelControl,
   goalControl,
   capabilityControl,
@@ -203,6 +207,7 @@ function ComposerBody({
     if (!goalControl?.available) { showError(new Error(t('goal.unavailable'))); return }
     if (currentGoal) { showError(new Error(t('goal.existing'))); return }
     if (running || currentDraft.current.editing) return
+    if (currentDraft.current.quote) { showError(new Error(t('quote.noCommand'))); return }
     if (currentDraft.current.files.length) { showError(new Error(t('goal.noAttachments'))); return }
     setGoalArmed(true)
     setDismissedSlash(queryKey)
@@ -282,6 +287,27 @@ function ComposerBody({
       updateDraft({ ...current, files: [...merged.values()] })
       positionInput({ text: joined, caret: joined.length })
     },
+    restoreQuoteDraft(value) {
+      const current = currentDraft.current
+      if (disabled || newSession || inFlight.current || !quotesAvailable || goalArmed
+        || current.text || current.files.length || current.quote || current.editing
+        || !isMessageQuote(value.quote) || value.quote.sessionId !== sessionId) return false
+      updateDraft({ text: value.text, files: [...value.files], quote: value.quote })
+      focusInput(value.text)
+      return true
+    },
+    async quoteMessage(quote) {
+      if (disabled || newSession || inFlight.current || !quotesAvailable) { showError(new Error(t('quote.unavailable'))); return }
+      if (!isMessageQuote(quote) || quote.sessionId !== sessionId) { showError(new Error(t('quote.tooLong'))); return }
+      if (goalArmed) { showError(new Error(t('quote.noCommand'))); return }
+      const previous = currentDraft.current
+      if (previous.quote && JSON.stringify(previous.quote) !== JSON.stringify(quote)) {
+        if (!await confirmQuoteReplacement?.()) { focusInput(currentDraft.current.text); return }
+        if (!mounted.current || currentDraft.current.quote !== previous.quote || currentDraft.current.editing?.id !== previous.editing?.id || inFlight.current) return
+      }
+      updateDraft({ ...currentDraft.current, quote })
+      focusInput(currentDraft.current.text)
+    },
     async editQueuedMessage(message) {
       if (!onSaveQueuedMessage || !onBeginQueuedEdit || !onCancelQueuedEdit || disabled || inFlight.current || pickingRef.current) return
       const previous = currentDraft.current
@@ -297,7 +323,7 @@ function ComposerBody({
       try {
         const current = await onBeginQueuedEdit(message.id, editId)
         if (!mounted.current) { await onCancelQueuedEdit(message.id, editId); return }
-        updateDraft({ text: current.text, files: [], editing: { id: current.id, editId, original: currentDraft.current, attachments: [...current.attachments] } })
+        updateDraft({ text: current.text, files: [], ...(current.quote ? { quote: current.quote } : {}), editing: { id: current.id, editId, original: currentDraft.current, attachments: [...current.attachments], ...(current.quote ? { quote: current.quote } : {}) } })
         acceptedEdit.current = editId
         setEditReady(true)
         setDismissedSlash(null)
@@ -377,16 +403,16 @@ function ComposerBody({
     ...(draft.editing?.attachments ?? []).map(file => ({ uri: file.path, name: file.name, queued: true, fileRef: file.fileRef })),
     ...draft.files,
   ]
-  const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
+  const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || !draft.quote && visibleFiles.length) && (!draft.quote || Boolean(quotesAvailable))
   // 运行中、草稿为空且有可插队消息时，Enter 不再加入队列，而是按顺序发送下一条。
   // 已交出的 id 记在 ref 里：队列快照回来之前再按 Enter 不会重发同一条。
   // 下一条必须在按键当下重新算，渲染时算好的值不会跟着 ref 更新。
   const queuedHandled = useRef<ReadonlySet<string>>(new Set())
-  const queuedReady = !newSession && Boolean(running) && !disabled && !submitting && !picking && !draft.editing && !goalArmed && !draft.text.trim() && !draft.files.length
+  const queuedReady = !newSession && Boolean(running) && !disabled && !submitting && !picking && !draft.editing && !goalArmed && !draft.quote && !draft.text.trim() && !draft.files.length
   const nextQueued = () => queuedReady ? sendableQueuedMessages(queue).find(message => !queuedHandled.current.has(message.id)) : undefined
   const canSendQueued = queuedReady && sendableQueuedMessages(queue).some(message => !queuedHandled.current.has(message.id))
   const recallEnabled = !newSession && !disabled && !configuring && !submitting && !picking && !draft.editing && !skillMenuOpen && !mentionMenuOpen
-  const canRecall = recallEnabled && !draft.text && !draft.files.length && inputHistory?.some(entry => entry.text || entry.files.length)
+  const canRecall = recallEnabled && !draft.quote && !draft.text && !draft.files.length && inputHistory?.some(entry => entry.text || entry.files.length)
   const browsing = recallEnabled ? recalledHistory.current : null
   const canvasLayout = newSession || appearance !== 'default'
   const inputRows = 2
@@ -403,6 +429,7 @@ function ComposerBody({
       if (!enabled) return
     }
     const sent = currentDraft.current
+    if (sent.quote && (goalArmed || /^\s*\/(?:goal|compact)(?:\s|$)/u.test(sent.text))) { showError(new Error(t('quote.noCommand'))); return }
     const goalMatch = !sent.editing && /^\s*\/goal(?:\s+([\s\S]*))?$/u.exec(sent.text)
     const goalText = goalMatch ? (goalMatch[1] ?? '').trim() : sent.text.trim()
     const goalAction = goalMatch && ['pause', 'resume', 'clear'].includes(goalText) ? goalText as 'pause' | 'resume' | 'clear' : null
@@ -427,7 +454,9 @@ function ComposerBody({
     setSubmitting(true)
     if (sent.editing) {
       try {
-        await onSaveQueuedMessage!(sent.editing.id, sent.text.trim(), sent.files, sent.editing.attachments.map(file => file.path), sent.editing.editId!)
+        const args = [sent.editing.id, sent.text.trim(), sent.files, sent.editing.attachments.map(file => file.path), sent.editing.editId!] as const
+        if (sent.quote || sent.editing.quote) await onSaveQueuedMessage!(...args, sent.quote ?? null)
+        else await onSaveQueuedMessage!(...args)
         // 账号切换会清空草稿；迟到的保存不能把上个账号的原稿重新写回来。
         if (peekDraft(draftKey) === sent) {
           updateDraft(sent.editing.original)
@@ -440,6 +469,25 @@ function ComposerBody({
       }
       return
     }
+    let finishQuoteSend: ((accepted: boolean) => Promise<void>) | undefined
+    if (sent.quote && prepareQuoteSend) {
+      try {
+        finishQuoteSend = await prepareQuoteSend({ text: sent.text, files: sent.files, quote: sent.quote })
+        if (!mounted.current || peekDraft(draftKey) !== sent) {
+          await finishQuoteSend(false)
+          if (mounted.current) showError(new Error(t('quote.draftChanged')))
+          inFlight.current = false
+          if (mounted.current) setSubmitting(false)
+          return
+        }
+      } catch (error) {
+        showError(error)
+        inFlight.current = false
+        if (mounted.current) setSubmitting(false)
+        return
+      }
+    }
+    let accepted = false
     if (!newSession) {
       updateDraft(emptyDraft())
       input.current?.focus()
@@ -448,17 +496,20 @@ function ComposerBody({
       if (goalAction) await goalControl!.onAction!(goalAction)
       else if (creatingGoal) { await onSubmit(goalText, sent.files, { goal: true }); if (mounted.current) setGoalArmed(false) }
       else if (compacting) await onCompact!()
+      else if (sent.quote) await onSubmit(sent.text.trim(), sent.files, { quote: sent.quote })
       else await onSubmit(sent.text.trim(), sent.files)
+      accepted = true
       // 新会话可能已在 onSubmit 中跳转并卸载输入框，仍须清掉已发送的草稿。
       if (newSession && peekDraft(draftKey) === sent) updateDraft(emptyDraft())
     } catch (err) {
-      if (!newSession) {
-        // 请求失败时恢复原稿，但不覆盖用户在等待期间新写的内容。
+      if (!newSession && mounted.current) {
+        // 已卸载的引用由独立备份恢复，避免换账号后迟到的失败重新写回旧稿。
         const latest = peekDraft(draftKey)
-        if (!latest?.text && !latest?.files.length) updateDraft(sent)
+        if (!latest?.text && !latest?.files.length && !latest?.quote) updateDraft(sent)
       }
       showError(err)
     } finally {
+      await finishQuoteSend?.(accepted).catch(showError)
       inFlight.current = false
       if (mounted.current) setSubmitting(false)
     }
@@ -662,6 +713,10 @@ function ComposerBody({
             </div>
           )}
           {pendingSlot && <div className="composer-pending">{pendingSlot}</div>}
+          {draft.quote && <div className="composer-quote-slot">
+            {quoteControl?.(draft.quote, () => { updateDraft({ ...currentDraft.current, quote: undefined }); focusInput(currentDraft.current.text) })}
+            {!quotesAvailable && <p role="status" className="text-xs text-muted-foreground">{t('quote.unavailable')}</p>}
+          </div>}
           <div className="composer-editor">
             <Button type="button" variant="ghost" size="icon-sm" className="composer-expand" aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setExpanded(value => !value)}>
               <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} className="size-3.5" aria-hidden="true" />

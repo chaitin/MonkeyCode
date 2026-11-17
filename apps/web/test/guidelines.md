@@ -31,6 +31,14 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `message-quotes.browser.mjs`、`message-quotes-preview.html`、`message-quotes-preview.tsx`：真实 Chromium 的整条/选段、确认、移除、发送、来源和返回交互，覆盖深浅及窄屏；不连接真实账号，不冒充 Win7 真机。
+- `message-quotes.test.ts`：独立验证引用校验、草稿恢复、替换/移除、引用-only 门禁、命令冲突、发送失败与队列编辑；不修改既有夹具。
+- `message-quotes-dom.test.ts`：真实 DOM 选段、重复文字、UTF-16、Shadow DOM、控件过滤及返回偏移。
+- `message-quotes-gaps-preview.html`、`message-quotes-gaps-preview.tsx`：真实 IndexedDB 的失败备份、重载、新稿保护和显式恢复验收；不连接真实账号或自动重发。
+- `message-quotes-gaps.test.ts`：草稿异步确认、退避补写、新修订与账号隔离；发送前持久备份、已有新稿时独立恢复、存储失败保护与成功清理；已加载原文导航清除旧错误。
+- `message-quotes-recovery.test.ts`：未确认提交的引用快照持久恢复、纯引用新草稿保护和旧端升级补写；恢复不自动重发。
+- `message-quotes-store.test.ts`：旧端门禁、发送字段、跨页稳定定位和来源失效后继续利用快照。
+
 - `task-subjects.test.ts`：验证 TaskList 真实名称来源、未加载创建记录时的恢复、八页裁剪和区间替换、迟到名称及旧状态/旧历史隔离，更新/查看/停止与等待提示共用名称；未知名称仅显示动作，ID 仍留在原始详情；批次父子同时运行时等待真实活动子调用，覆盖 pending/in_progress、混合和嵌套批次、迟到名称、代理分类及子调用结束后的父脚本/模型回退，不改原始工具记录。
 
 - 任务更新名称回归由 `tool-presentation.test.ts`、`execution-trace.test.ts` 与 `transcript-render.test.ts` 覆盖：只更新状态时关联真实名称，跨消息与迟到结果同步，普通与批量步骤一致，未知名称不展示 ID，原始详情不变。
