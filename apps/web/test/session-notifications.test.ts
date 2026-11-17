@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话状态、通知组件和受控宿主及审批。
- * [OUTPUT]: 验证准备期间切换会话不会在启动就绪时报完成；验证设置遮挡时保留未读状态、提醒去重、导航及有效回答后的通知回收。
+ * [OUTPUT]: 验证准备阶段不报完成、设置开关不重播已展示提醒；覆盖新提醒的单次延后展示、未读保留，以及关闭设置时已读或失效的系统通知回收。
  * [POS]: 会话通知生命周期回归；使用实际可选答案并限制异步等待。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -149,6 +149,19 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   assert.equal(toasts.length, beforeActive.toasts + 1, 'another conversation still notifies in a focused app')
   assert.equal(useSessions.getState().attention.two.kind, 'success', 'another conversation keeps its unread marker')
 
+  // 已展示的完成提醒不能因设置开关重播；收起浮层不等于读过后台会话。
+  const completed = toasts.at(-1)
+  const beforeSettings = { toasts: toasts.length, native: native.length }
+  for (let cycle = 0; cycle < 2; cycle++) {
+    await React.act(async () => navigate('/sessions/one?settings=general'))
+    assert.ok(closed.includes(completed.id), 'opening settings hides the existing completion toast')
+    assert.equal(useSessions.getState().attention.two.id, completed.id, 'hiding the toast keeps the background result unread')
+    await React.act(async () => navigate('/sessions/one'))
+    assert.equal(toasts.length, beforeSettings.toasts, 'closing settings must not replay a completion already shown')
+    assert.equal(native.length, beforeSettings.native, 'settings toggles must not resend native notifications')
+    assert.equal(useSessions.getState().attention.two.id, completed.id, 'closing settings does not read another conversation')
+  }
+
   for (const hidden of [false, true]) {
     focused = hidden
     visibility = hidden ? 'hidden' : 'visible'
@@ -227,12 +240,61 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
       assert.equal(toasts.length, previous.toasts, 'completion waits until settings close')
       assert.equal(native.length, previous.native + 1, 'the hidden conversation still notifies the host')
     }
+    const coveredNotice = native.at(-1)
     await React.act(async () => window.dispatchEvent(new window.Event('focus')))
     assert.ok(useSessions.getState().attention.one, 'focusing settings does not acknowledge the result')
     await React.act(async () => navigate('/sessions/one'))
     assert.equal(useSessions.getState().attention.one, undefined, 'closing settings reveals and acknowledges the current conversation')
+    assert.ok(dismissed.some(item => item.id === coveredNotice.id), 'revealing the completed conversation also dismisses its native notification')
   }
+  // 设置期间完成的后台会话仍要提醒，但只延后展示最新一轮且只展示一次。
+  await React.act(async () => navigate('/sessions/two?settings=general'))
+  const beforeDeferred = { toasts: toasts.length, native: native.length }
+  for (let turn = 0; turn < 2; turn++) {
+    await state('one', 'running')
+    await state('one', 'idle')
+  }
+  assert.equal(toasts.length, beforeDeferred.toasts, 'new completion toasts wait while settings are open')
+  assert.equal(native.length, beforeDeferred.native + 2, 'each new completion still notifies the host immediately')
+  assert.ok(dismissed.some(item => item.id === native.at(-2).id), 'a newer completion retires the previous deferred notification')
+  const deferred = native.at(-1)
+  await React.act(async () => navigate('/sessions/two?settings=appearance'))
+  assert.equal(toasts.length, beforeDeferred.toasts, 'switching settings sections does not show the held completion')
   await React.act(async () => navigate('/sessions/two'))
+  assert.equal(toasts.length, beforeDeferred.toasts + 1, 'closing settings shows the latest deferred completion once')
+  assert.equal(toasts.at(-1).id, deferred.id)
+  assert.equal(native.length, beforeDeferred.native + 2, 'showing the deferred toast does not resend its native notification')
+  for (let cycle = 0; cycle < 2; cycle++) {
+    await React.act(async () => navigate('/sessions/two?settings=general'))
+    await React.act(async () => navigate('/sessions/two'))
+    assert.equal(toasts.length, beforeDeferred.toasts + 1, 'a displayed deferred completion must not be held again')
+    assert.equal(useSessions.getState().attention.one.id, deferred.id, 'the deferred result stays unread until its conversation is viewed')
+  }
+  await React.act(async () => navigate('/sessions/one'))
+  assert.ok(dismissed.some(item => item.id === deferred.id), 'viewing the conversation retires the native notification even after settings hid its toast')
+
+  // 关闭设置与提醒失效发生在同一批更新时，不能丢失系统通知的回收记录。
+  for (const invalidation of ['read', 'running', 'account']) {
+    await React.act(async () => navigate('/sessions/two?settings=general'))
+    await state('one', 'running')
+    await state('one', 'idle')
+    const stale = native.at(-1)
+    const toastCount: number = toasts.length
+    await React.act(async () => {
+      if (invalidation === 'read') useSessions.getState().acknowledge('one')
+      else if (invalidation === 'running') handlers.onSessionState({ sessionId: 'one', state: { status: 'running' }, eventSeq: ++eventSeq, finish: false })
+      else useAuth.setState({ account: { id: 'bob', server: { url: scope.serverUrl } } })
+      await navigate('/sessions/two')
+    })
+    assert.equal(toasts.length, toastCount, `${invalidation}: a stale held completion must not appear when settings close`)
+    assert.ok(dismissed.some(item => item.id === stale.id), `${invalidation}: closing settings must retire the stale native notification`)
+    if (invalidation === 'account') {
+      await React.act(async () => {
+        useSessions.getState().acknowledge('one')
+        useAuth.setState({ account: { id: scope.accountId, server: { url: scope.serverUrl } } })
+      })
+    }
+  }
 
   const successes = toasts.filter(item => item.kind === 'success').length
   await state('one', 'running')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前窗口的会话提醒、账号、路由与宿主通知桥。
- * [OUTPUT]: 展示会话提醒并接收本窗口的系统通知点击；设置遮挡会话时保留未读结果，关闭后按可见会话清除或展示提醒。
+ * [OUTPUT]: 展示会话提醒并接收本窗口的系统通知点击；设置期间保留未读，只延后展示新到的完成提醒，不重播已展示提醒；已读或失效时回收系统通知。
  * [POS]: 窗口内的通知消费；原生窗口归属由 Desktop main 校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,7 @@ export function SessionNotifications() {
   const notifications = useSessions(state => state.notifications)
   const attention = useSessions(state => state.attention)
   const shown = useRef(new Map<string, { notice: SessionNotice; nativeDismissed?: boolean }>())
+  // 只保存设置期间新到、尚未展示界面提示的完成提醒。
   const held = useRef(new Map<string, SessionNotice>())
   const targetOf = (notice: SessionNotice): SessionNotificationTarget | null => notice.scope && { ...notice.scope, id: notice.id, sessionId: notice.sessionId }
   const open = (target: SessionNotificationTarget) => {
@@ -117,21 +118,22 @@ export function SessionNotifications() {
 
   useEffect(() => {
     if (settingsOpen) {
-      for (const [sessionId, entry] of shown.current) {
+      // 收起已展示的提示，保留记录供系统通知回收；不能重新放入待展示队列。
+      for (const entry of shown.current.values()) {
         if (entry.notice.kind !== 'success') continue
         toast.dismiss(entry.notice.id)
-        held.current.set(sessionId, entry.notice)
-        shown.current.delete(sessionId)
       }
       return
     }
     for (const notice of [...held.current.values()]) {
       held.current.delete(notice.sessionId)
       const target = targetOf(notice)
-      if (!target || !currentScope(target)) continue
-      if (useSessions.getState().attention[notice.sessionId]?.id !== notice.id) continue
-      if (viewingSession(pathname, notice.sessionId)) {
-        useSessions.getState().acknowledge(notice.sessionId)
+      if (!target) continue
+      const unread = currentScope(target) && useSessions.getState().attention[notice.sessionId]?.id === notice.id
+      if (!unread || viewingSession(pathname, notice.sessionId)) {
+        // 已从待展示队列移除，必须在这里回收系统通知，不能等待后续清理。
+        void host.dismissSessionNotification?.(target).catch(() => {})
+        if (unread) useSessions.getState().acknowledge(notice.sessionId)
         continue
       }
       announce(notice, target, false, 'toast')
