@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话元信息、已生效资源配置与快照、原始日志游标及上报服务。
- * [OUTPUT]: 为普通与临时会话共用登记及父元数据补齐；新轮次只采集当前游标之后的事件，按配置版本向父子会话同步工具身份。
+ * [OUTPUT]: 为普通与临时会话共用登记及父元数据补齐；按已生效资源修订识别切换回执前的执行专家；借用父资源只覆盖技能命名空间，按配置版本同步工具身份。
  * [POS]: 会话包与统计包的窄接口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -70,6 +70,15 @@ func registerReportSession(reporter *reporting.Service, sessions *store.Store, i
 	return nil
 }
 
+// reportExpertID 在管理器锁内读取。引擎提交新专家后先发布资源，随后即可自动开轮；
+// 此时切换回执与本机状态提交可能尚未完成，只有匹配的资源修订才能证明目标已生效。
+func reportExpertID(s *LiveSession) string {
+	if intent := s.stored.PendingExpertSwitch; intent != nil && s.resourceSnapshot != nil && s.resourceSnapshot.Revision == intent.ResourceRevision {
+		return intent.TargetID
+	}
+	return s.stored.ExpertID
+}
+
 func (m *Manager) beginReport(s *LiveSession, input reporting.Input, command string) error {
 	reporter := m.deps.Reporting
 	if reporter == nil || reporter.HasPending(s.stored.ID) {
@@ -88,18 +97,19 @@ func (m *Manager) beginReport(s *LiveSession, input reporting.Input, command str
 	}
 	resources := s.resourceSnapshot
 	servers := s.serverKeys
-	info := s.stored
+	info := *s.stored
+	info.ExpertID = reportExpertID(s)
+	var resourceExpertID *string
 	if s.stored.Parent != nil {
 		if parent := m.sessions[s.stored.Parent.SessionID]; parent != nil {
 			resources = parent.resourceSnapshot
 			servers = parent.serverKeys
-			// 复用父快照时沿用父专家的资源命名空间，不改变子会话登记元数据。
-			copied := *s.stored
-			copied.ExpertID = parent.stored.ExpertID
-			info = &copied
+			// 复用父快照时沿用父专家的技能命名空间，不改变子会话的执行专家。
+			expertID := reportExpertID(parent)
+			resourceExpertID = &expertID
 		}
 	}
-	return reporter.Begin(reporting.Begin{Info: info, Resources: resources, Servers: servers, Input: input, CommandName: command, Seq: seq, Offset: offset})
+	return reporter.Begin(reporting.Begin{Info: &info, Resources: resources, ResourceExpertID: resourceExpertID, Servers: servers, Input: input, CommandName: command, Seq: seq, Offset: offset})
 }
 func (m *Manager) finishReport(s *LiveSession, info *engine.TurnStopped) error {
 	if m.deps.Reporting == nil || !m.deps.Reporting.HasPending(s.stored.ID) {

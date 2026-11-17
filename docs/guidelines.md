@@ -59,7 +59,7 @@
 - `SEARCH-PLAN.md`：Go runtime 的 SQLite 搜索选型、存储快照边界、并发与历史检索方案；尚未实现。
 - `SESSION-REPORTING-PLAN.md`：会话上报和使用统计的方案决策。
 - `SESSION-REPORTING-REVIEW.md`：会话上报方案的架构审查意见。
-- `SESSION-REPORTING-SPEC.md`：会话上报规格、常量和限制；标明当前后端缺少设备登记及桥接实现。
+- `SESSION-REPORTING-SPEC.md`：会话上报规格、常量和限制；记录轮次专家的字符串、null 与历史缺字段语义，以及后端接收和统计尚未接入的边界；历史设计状态以正文说明为准。
 - `SESSION-STORAGE-AUDIT.md`：会话存储链路与长会话性能排查；记录旧原生事件混存导致升级重建失败的根因和真实副本验证。
 - `SESSION-UX-BACKLOG-PLAN.md`：会话和侧栏体验的待办方案与实施状态。
 - `SKILL-LIBRARY-ON-DEMAND-PLAN.md`：技能库展示与按需准备的技术方案。

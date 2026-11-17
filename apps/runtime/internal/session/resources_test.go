@@ -4,7 +4,7 @@
  *           持续被拒绝时提示带上状态码；凭证需要重新认证（403）时提示点名对应连接器。
  *           升级前按旧服务名记的连接器选择在激活时迁到服务键并写回，引擎接受的配置记下服务名到服务键的对照。
  *           目录中的模型协议变化后，延期配置应用会按新协议重算工具过滤。
- *           引擎替身可记录身份配置和摘要生成参数，供普通/单轮创建及恢复、热更新协议验证；清理等待退出回调完成后再删除资料目录。
+ *           引擎替身可记录身份配置和摘要生成参数，并模拟专家切换回执前的自动开轮；清理等待退出回调完成后再删除资料目录。
  *           新建会话用上的凭证和会话里明确切换的凭证记成新会话默认绑定，恢复旧会话不记；记住凭证不启用之后的新会话。
  * [POS]: 删除 MCP 连接器后旧会话一直报"连接或所选凭证已不可用"的端到端回归；不连接模型服务。
  * 管理器装配允许注入引擎参数，供专家恢复验收复用真实引擎；默认仍使用协议替身。
@@ -530,6 +530,15 @@ func TestResourcesEngineProcess(t *testing.T) {
 			}
 			states[request.Params.SessionID] = map[string]any{"session_id": request.Params.SessionID, "expert_id": request.Params.ExpertID, "resource_revision": config.Revision}
 			result = map[string]any{"session_id": request.Params.SessionID, "expert_id": request.Params.ExpertID, "resources": map[string]any{"revision": config.Revision, "state_version": config.Revision}}
+			if mode == "turn-before-reply" {
+				// 引擎先发布已提交的资源，再开放自动轮次；切换回执可以晚于开轮事件。
+				items := []engine.ResourceItem{}
+				for _, expert := range config.Experts {
+					items = append(items, engine.ResourceItem{ID: expert.ID, Kind: "expert", Version: expert.Version, Enabled: expert.Enabled, Available: true})
+				}
+				_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/resources/changed", "params": map[string]any{"session_id": request.Params.SessionID, "revision": config.Revision, "state_version": config.Revision, "items": items}})
+				_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "turn/started", "params": map[string]any{"session_id": request.Params.SessionID, "source": "notification"}})
+			}
 			if mode == "lost-reply" {
 				fail("receipt lost after commit")
 				continue

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话创建与输入入口、stdio 引擎替身、HTTP 上报替身及本机会话存储。
- * [OUTPUT]: 验证旧父会话未登记时，临时任务仍能创建、执行并上传；覆盖创建后开启、冷启动和关闭策略。
+ * [OUTPUT]: 验证旧父会话未登记时，临时任务仍能创建、执行并上传；覆盖创建后开启、冷启动和关闭策略，临时任务不冒用父专家身份。
  * [POS]: 临时会话与上报登记的接线回归；父会话只补元数据，不补历史轮次。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,7 +28,7 @@ func TestOneShotReportsWithUnregisteredParent(t *testing.T) {
 	for _, scenario := range []string{"enabled", "enabled-before-prompt", "cold-start", "disabled"} {
 		t.Run(scenario, func(t *testing.T) {
 			m, _ := resourcesManager(t, &connectorSource{})
-			parent := &store.SessionInfo{ID: storedSessionID, Cwd: t.TempDir(), CreatedAt: "2025-01-01T00:00:00Z", Mode: "auto", Model: "fixture", Status: "idle"}
+			parent := &store.SessionInfo{ID: storedSessionID, ExpertID: "monkeyai-design", Cwd: t.TempDir(), CreatedAt: "2025-01-01T00:00:00Z", Mode: "auto", Model: "fixture", Status: "idle"}
 			if _, err := m.deps.Store.Create(parent); err != nil {
 				t.Fatal(err)
 			}
@@ -160,7 +160,7 @@ func TestOneShotReportsWithUnregisteredParent(t *testing.T) {
 			}
 			select {
 			case turn := <-uploaded:
-				if turn.Index != 1 || turn.Input.Text != "分层任务输入" || turn.Input.Kind != "agent" {
+				if turn.Index != 1 || turn.Input.Text != "分层任务输入" || turn.Input.Kind != "agent" || string(turn.ExpertID) != "null" {
 					t.Fatalf("temporary task report changed its input: %+v", turn)
 				}
 			case <-ctx.Done():

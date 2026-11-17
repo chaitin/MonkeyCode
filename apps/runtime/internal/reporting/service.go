@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖上报存储、引擎类型与控制面客户端。
  * [OUTPUT]: 提供登记、开启、轮次封存、删除与同步状态接口；开轮兜底登记，不覆盖旧文件，未知策略下保存新轮次边界，原始日志删除等待策略确认及报告生成。
+ * 开轮固定执行专家；借用父快照只影响专家技能的资源命名空间。
  * [POS]: 会话生命周期与后台上传之间的协调层；分别保留元数据与轮次的退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -240,6 +241,8 @@ func (s *Service) Update(info *store.SessionInfo) error {
 type Begin struct {
 	Info      *store.SessionInfo
 	Resources *engine.ResourceSnapshot
+	// 借用父会话资源时只覆盖技能命名空间；执行专家始终取 Info.ExpertID。
+	ResourceExpertID *string
 	// Servers 是引擎服务名 → 资源选择里的服务键（服务端连接器是 server/<id>，本机与宿主能力是名字）
 	Servers     map[string]string
 	Input       Input
@@ -272,7 +275,11 @@ func (s *Service) Begin(in Begin) error {
 	if prev.Pending != nil {
 		return errors.New("reporting_turn_pending")
 	}
-	snapshot, resources, err := NormalizeSnapshot(in.Resources, in.Servers, in.Info.ExpertID)
+	resourceExpertID := in.Info.ExpertID
+	if in.ResourceExpertID != nil {
+		resourceExpertID = *in.ResourceExpertID
+	}
+	snapshot, resources, err := NormalizeSnapshot(in.Resources, in.Servers, resourceExpertID)
 	if err != nil {
 		return err
 	}
@@ -292,6 +299,8 @@ func (s *Service) Begin(in Begin) error {
 	}
 	st.Cwd = in.Info.Cwd
 	p := &pending{Turn: Turn{Index: st.NextTurn, InputSeq: in.Seq + 1, StartedAt: stamp(), ModelID: serverID(in.Info.Model), Thinking: in.Info.Thinking, SnapshotID: snapshot.ID, ClientVersion: c.Version, EngineVersion: c.EngineVersion, Input: in.Input}, Offset: in.Offset, Resources: resources}
+	// 字符串指针只能编码为字符串或 null；新轮次明确身份，旧轮次不回填。
+	p.Turn.ExpertID, _ = json.Marshal(ptr(normalizedResourceID(in.Info.ExpertID)))
 	p.ResourceRevision = snapshot.Revision
 	if in.CommandName != "" {
 		skill := skillFor(resources, in.CommandName, "user", true)

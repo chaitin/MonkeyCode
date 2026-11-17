@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖引擎资源快照与会话元信息。
- * [OUTPUT]: 提供会话与轮次协议、开轮资源身份及配置版本；MCP 服务和模型命名空间按服务键归一。
- * [POS]: 上报协议边界；字段白名单与服务端摘要算法一致。
+ * [OUTPUT]: 提供会话与轮次协议、开轮专家与资源身份及配置版本；轮次区分专家、通用助理和历史未知，资源键统一归一。
+ * [POS]: 上报协议边界；资源快照白名单与服务端摘要算法一致，轮次扩展保留旧报告的缺字段语义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // Package reporting 汇总一期统计，并通过 OAuth 交付不可变报告。
@@ -135,8 +135,11 @@ type Turn struct {
 	ErrorCode  string `json:"error_code,omitempty"`
 	Recovered  bool   `json:"recovered"`
 	// 封存本轮时会话采用的标题及来源；会话当前名称仍以会话 PUT 为准。
-	Title         *string          `json:"title,omitempty"`
-	TitleSource   string           `json:"title_source,omitempty"`
+	Title       *string `json:"title,omitempty"`
+	TitleSource string  `json:"title_source,omitempty"`
+	// 开轮时固定执行专家；字符串为资源 ID，null 为通用助理，缺字段为旧报告未知。
+	// RawMessage 保留 null 与缺字段的区别，避免落盘、克隆和重启改写历史含义。
+	ExpertID      json.RawMessage  `json:"expert_id,omitempty"`
 	ModelID       string           `json:"model_id,omitempty"`
 	Thinking      *engine.Thinking `json:"thinking,omitempty"`
 	SnapshotID    string           `json:"resources_snapshot_id"`
@@ -172,6 +175,12 @@ func serverID(id string) string {
 		return strings.ToLower(id[i+8:])
 	}
 	return ""
+}
+func normalizedResourceID(id string) string {
+	if server := serverID(id); server != "" {
+		return server
+	}
+	return strings.ReplaceAll(id, "/", ":")
 }
 func ptr(s string) *string {
 	if s == "" {
@@ -238,11 +247,7 @@ func NormalizeSnapshot(raw *engine.ResourceSnapshot, servers map[string]string, 
 			case strings.HasPrefix(item.ID, "expert-skill/"):
 				r.ID = "skill:expert:" + expertID + ":" + item.Name
 			default:
-				if id := serverID(item.ID); id != "" {
-					r.ID = id
-				} else {
-					r.ID = strings.ReplaceAll(item.ID, "/", ":")
-				}
+				r.ID = normalizedResourceID(item.ID)
 			}
 			identities[item.ID] = r
 			snap.Items = append(snap.Items, r)
