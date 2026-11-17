@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计领域的节点、资源和图片能力类型。
- * [OUTPUT]: 定义画布工具、通知、操作、媒体任务和可选功能状态。
+ * [OUTPUT]: 定义画布工具、通知、操作、媒体任务和可选功能状态，包含工作流真实 PPTX 导出动作。
  * [POS]: 设计进程、宿主与界面的共享契约；恢复任务可携带原图和后处理阻塞原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,6 +40,7 @@ export const DESIGN_CANVAS_TOOLS = [
   'canvas_add_artifact_asset',
   'canvas_commit_html',
   'canvas_prepare_pptx',
+  'canvas_export_pptx',
   'canvas_capture_preview',
   'design_jury_submit',
   'canvas_create_image',

@@ -28,6 +28,7 @@
 
 - [catalog/guidelines.md](catalog/guidelines.md)：设计目录、来源传输与资源物化。
 
+- `canvas/pptx-export.ts` / `canvas/pptx-export.test.ts`：PPT workflow 的内部导出连接，清单与会话由 Host 取得，复用现有执行端导出；确认页数和实际工作区文件后才返回 exported 回执，质量检查状态独立，无参数工具拒绝自报会话与路径，不弹保存框。
 - `canvas/tools.ts` / `style-choice.test.ts`：画布 MCP 工具入口；截图向下传递请求取消信号及显式通道选择；backend 默认 desktop，browser 使用设备上独立启动的 Chrome/Edge，不静默回退；媒体目标与来源放置引用支持省略/null，空字符串与无效显式目标仍拒绝；放置错误提示核对真实文稿并复用已生成文件。风格等待在首次读取前后检查取消，避免错过 abort 后重新悬挂或返回迟到选择；回归覆盖读取前、读取中及已注册等待的取消，并验证下一次选择仍可正常完成。
 - `canvas/service.ts`：画布节点与资源操作服务；Agent 选区优先使用组合根注入的 runtime 实时引用，已消费插话自动换目标，能力重启后仍读原来源；明确空引用不回退，查询失败直接报错。旧 runtime 或无活动轮次才沿用本地快照与界面选区。目录预览通过注入 fetch 下载，来源白名单、禁止跳转和图片大小校验保持独立。
 - `catalog/design-fetch.ts`：development 构建的设计资源请求日志；成功且不足 1 秒的请求静默，HTTP 失败、网络异常与至少 1 秒的请求只输出一条 end 日志；只含 id/method/origin/pathname/attempt/status/duration/size，缺少 Content-Length 时不写 size，attempt 单独摘掉不发给服务端，错误只给 timeout/network 分类。

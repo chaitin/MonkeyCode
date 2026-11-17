@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖契约运行时、显式 WebSocket、设计能力与控制面、渲染和媒体替身。
- * [OUTPUT]: 提供已注册能力且专家目录就绪的夹具；可显式注入真实引擎验证专家切换。
+ * [OUTPUT]: 提供已注册能力且专家目录就绪的夹具；可注入真实引擎及执行端 PPTX 导出替身。
  * [POS]: 设计能力跨进程测试的组合入口；显式等待专家发布，不依赖请求时序。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,6 +37,7 @@ export interface DesignOptions {
   imageModel?: boolean
   supportsVision?: boolean
   render?(input: RenderInput): string
+  exportPptx?(args: Record<string, unknown>): Promise<unknown>
   /** 沿用另一个夹具的根目录（profile 与工作区都在里面；模拟重启） */
   root?: string
   /** 显式验证真实引擎；普通用例仍使用协议替身。 */
@@ -115,13 +116,14 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   const renderServer = await startLoopbackMcp({
     name: 'render',
     authenticate: token => token === 'render-bearer',
-    routes: { '/mcp/render': statelessMcp({ name: 'monkeyai-render', version: 'test', tools: [{ name: 'render_html', inputSchema: { type: 'object' } }], call: async (_name, args) => {
+    routes: { '/mcp/render': statelessMcp({ name: 'monkeyai-render', version: 'test', tools: [{ name: 'render_html', inputSchema: { type: 'object' } }, ...(options.exportPptx ? [{ name: 'export_pptx', inputSchema: { type: 'object' as const } }] : [])], call: async (name, args) => {
+      if (name === 'export_pptx' && options.exportPptx) return structuredResult(await options.exportPptx(args))
       renders.push(args as unknown as RenderInput)
       return structuredResult({ data_url: options.render?.(args as unknown as RenderInput) ?? PNG_DATA_URL })
     } }) },
   })
   t.after(() => renderServer.close())
-  await capability({ schema_version: 1, kind: 'capability', id: 'render', version: '1', provides: { mcp: [{ name: 'monkeyai-render', url: renderServer.url('/mcp/render'), headers: { Authorization: 'Bearer render-bearer' }, agent: false, tools: ['render_html'] }] } })
+  await capability({ schema_version: 1, kind: 'capability', id: 'render', version: '1', provides: { mcp: [{ name: 'monkeyai-render', url: renderServer.url('/mcp/render'), headers: { Authorization: 'Bearer render-bearer' }, agent: false, tools: ['render_html', ...(options.exportPptx ? ['export_pptx'] : [])] }] } })
 
   const logs: string[] = []
   let design!: DesignCapability

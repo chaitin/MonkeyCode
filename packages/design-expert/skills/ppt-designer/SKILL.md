@@ -20,11 +20,11 @@ PPTX 中的标题、正文和基础形状应是 Office 原生对象，可直接�
 
 ## Workflow 路由
 
-PPTX 任务必须先调用 OMA Workflow，并按 `workflow.json` 逐步推进；不能只靠提示词自行循环。`workflow.json` 的当前步骤是唯一进度来源：每完成当前步骤就立刻调用 `Workflow(action=complete_step)`，收到下一步后才执行下一步；不得在 `story` 步骤一次性提前完成 `story-check`、`design`、`design-check` 或 `visual-plan`，也不得等多项门禁全部完成后再补报进度。
+PPTX 任务必须先调用 OMA Workflow，并按 `workflow.json` 逐步推进；不能只靠提示词自行循环。`workflow.json` 的当前步骤是唯一进度来源：普通步骤完成后立刻调用 `Workflow(action=complete_step)`，收到下一步后才执行下一步；`export` / `reexport-*` 由 `canvas_export_pptx` 的真实 `exported=true` 回执自动推进，不能用手工 `exported` outcome 或文字声明代替；不得在 `story` 步骤一次性提前完成 `story-check`、`design`、`design-check` 或 `visual-plan`，也不得等多项门禁全部完成后再补报进度。
 
 - 用户仅要求“学习 / 分析 / 提取”上传 PPTX 的模板或视觉风格，且没有同时要求创建或修改演示文稿时，选择 `learn-template` route。优先读取全部渲染联系表并按需检查代表性单页；渲染依赖缺失或失败时自动读取 OOXML `STYLE_STRUCTURE.json` 并记录视觉不确定项，禁止询问用户选择后端、安装软件或解析方式。该路线必须写出并校验工作区 `DESIGN.md`，得到 `design_ok` 后才算完成；不创建 `STORY.md`、`visual-plan.json`、Canvas 页面或新 PPTX，也不调用 `design_await_style_choice`。
 - 用户要求在已有 PPTX 中替换指定页面或在指定位置插页，并要求其他原页面保持不变时，选择 `edit-existing-deck` route。读取 `docs/edit-existing-deck.md`，只在 Canvas 重建 `EDIT_PLAN.json` 列出的页面；创建这些页面时给 `canvas_create_html` 传 `style_source=inherited`，让 Host 使用已验证的 `DESIGN.md` 而不弹风格选择卡。再用 `scripts/patch_pptx.py` 定点合并到源 PPTX 的新副本；继承源稿视觉风格，不调用 `design_await_style_choice`，不弹设计风格推荐卡片；不得覆盖源文件、不得重建无关页面、不得回退为全量导出。
-- 用户要求创建全新演示文稿，或续写、重建章节、修改当前 Canvas 已有演示文稿时选择 `create-deck` route；这类当前产物修改不得因为工作区里已有导出的 `.pptx` 就切到 `edit-existing-deck`。只有用户把既有 PPTX 作为只读源文件，并明确要求未涉及的原页面保持不变时，才选择 `edit-existing-deck`。即使先学习了上传模板，只要目标是重建整套新 PPT，也使用 `create-deck`，并把学到的规则写入该项目的 `DESIGN.md`。
+- 用户要求创建全新演示文稿，或续写、重建章节、修改当前 Canvas 已有演示文稿时选择 `create-deck` route；这类当前产物修改不得因为工作区里已有导出的 `.pptx` 就切到 `edit-existing-deck`。只有用户把既有 PPTX 作为只读源文件，并明确要求未涉及的原页面保持不变时，才选择 `edit-existing-deck`。即使先学习了上传模板，只要目标是重建整套新 PPT，也使用 `create-deck`，并把学到的规则写入该项目的 `DESIGN.md`。当前 Canvas 的继续修改在 `understand` 以 `revise` 进入 `inspect-revision → revise-deck → review-revision → prepare-export`；只改受影响页面，不重新询问已确认需求、研究和风格，整轮提交后统一生成新版。
 
 ## 审批和研究
 
@@ -57,7 +57,7 @@ PPTX 任务必须先调用 OMA Workflow，并按 `workflow.json` 逐步推进；
 }
 ```
 
-- 按照 `docs/html-slide-and-export.md` 的运行环境说明执行：桌面版必须调用 Electron Host 的原生导出入口；只有开发/CI 环境才直接执行脚本。
+- 在 `prepare-export` / `prepare-reexport-*` 检查清单后进入 `export` / `reexport-*`，必须调用无参数的 `canvas_export_pptx`。执行端复用 Electron 原生导出，完成真实文件写入后返回 `exported=true`、绝对 `output_path`、`slide_count` 和独立 `validation`；workflow 按真实回执自动推进，每个导出步骤最多一次。不要寻找桌面私有接口，不要求用户点击“预览 PPT”或导出，不因 `saved=false`（没有另存）误报未生成。脚本仅供开发/CI 单独测试，不替代桌面工作流的成功回执。
 
 ```bash
 node {skill_root}/scripts/export_editable_pptx.mjs {manifest_path} {workspace}/presentation.pptx
@@ -66,7 +66,7 @@ node {skill_root}/scripts/export_editable_pptx.mjs {manifest_path} {workspace}/p
 - 脚本按页序加载真实 Artifact，在浏览器内获得布局，再由随 skill 附带的 MIT 授权 `dom-to-pptx` 转为原生 PPTX 对象。它**不提供整页截图 fallback**；转换器或浏览器不可用时报告 blocker，不能调用旧图片组装器冒充完成。
 - 验证 PPTX 页数、顺序和可编辑性：抽查 ZIP 中 `ppt/slides/slideN.xml` 的文字/形状对象；有图表时还要核对 `ppt/charts/chartN.xml` 和 `ppt/embeddings/*.xlsx`，并在 Office/WPS 中确认可编辑数据。检查图像不是占满整页的唯一对象，核对导出渲染结果与画布截图，发现字体、溢出、背景或图表差异就修正 HTML/图表 JSON 再导出。未实际验证不能声称完全可编辑。
 - 导出后的排版修复必须按 `workflow.json` 的单向门禁执行：首次整稿导出并检查全部页面，汇总所有问题页；每轮先一次性修完全部问题页并提交，再只导出、复检整稿一次。修改单页仅使旧检查失效，不触发整稿导出。首次检查不计修复轮，最多 3 轮；第 3 轮后仍有问题就停止自动修复，保留最新可编辑产物与完整报告并照常提供实际 PPTX 预览，列出全部剩余页码和原因，由用户决定后续。三轮上限和排版检查状态不能阻断文件生成和预览，文件生成成功不等于质量检查通过；只有转换或文件写入实际失败才报告生成失败。不得循环重导出、重启工作流或重置计数规避上限，不得图片化兜底。
-- 输出 PPTX 路径、页数、浏览器/转换器限制、没有保持可编辑的个别元素、实际修复轮数和校验报告路径，以及仍待核实的内容。
+- 在 `deliver` / `deliver-with-issues` 用本轮 `output_path` 调用 `present_files`，主产物只交付真实 PPTX，`display=auto`；用户明确不要打开时用 `none`。成果登记成功才结束。预览遵守现有前台与首次展示策略，受理成功不表示已渲染。用户只需看结果、提出修改；向用户简短说明页数和必要限制，技术报告留在内部，不把报告作为成果，不把上一版当作本轮新版。
 
 ## 资料与遗留文件
 

@@ -2,11 +2,16 @@
   "version": 2,
   "write_policies": {
     "observe": {
-      "block_tools": ["Write", "Edit", "Bash"],
+      "block_tools": ["Write", "Edit", "Bash", "mcp__monkeyai-canvas__canvas_export_pptx"],
       "allow_tool_prefixes": ["mcp__"]
     },
     "deck-product": {
-      "product": true
+      "product": true,
+      "block_tools": ["mcp__monkeyai-canvas__canvas_export_pptx"]
+    },
+    "pptx-export": {
+      "block_tools": ["Write", "Edit", "Bash", "Cmd", "PowerShell", "apply_patch", "Agent", "Task"],
+      "allow_tools": ["mcp__monkeyai-canvas__canvas_export_pptx"]
     }
   },
   "routes": [
@@ -162,9 +167,33 @@
         {
           "id": "understand",
           "description": "理解目标并只补齐会改变结果的信息",
-          "instructions": "确认主题、目标、场景、受众、详略、材料忠实度和交付要求。只询问缺失且会实质改变结果的问题，一轮最多三个；信息足够则推进。此阶段不创建页面、不选模板。",
+          "instructions": "先区分新建与当前 Canvas 的继续修改。用户要求修改已有页面、续写或重建章节时，以 revise 进入 inspect-revision，复用已确认的内容和风格，不重跑研究、大纲和风格确认；存在导出的 PPTX 不改变路由。新建整稿时确认主题、目标、场景、受众、详略、材料忠实度和交付要求，只询问缺失且会实质改变结果的问题，一轮最多三个，信息足够则以 ready 推进。此阶段不创建页面、不选模板。",
           "write_policy": "observe",
-          "transitions": {"manual": {"ready": "materials", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"ready": "materials", "revise": "inspect-revision", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "inspect-revision",
+          "description": "读取当前文稿并锁定本轮修改",
+          "instructions": "调用 canvas_get_document，用户指代选中页面时再调用 canvas_get_selection。读取当前 STORY.md、DESIGN.md、visual-plan.json 和本轮相关 Artifact，记录待修改页、需保留内容及本轮新增页。用户说不好看或太挤时结合实际预览作出具体修改判断，不重新询问已确认风格，不把当前导出文件当作只读上传源，不重建无关页面。只有无法判断修改对象或目标时才补问。",
+          "write_policy": "observe",
+          "outcome_prerequisites": {"ready": [["mcp__monkeyai-canvas__canvas_get_document"]]},
+          "transitions": {"manual": {"ready": "revise-deck", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "revise-deck",
+          "description": "批量修改本轮相关页面",
+          "instructions": "只修改本轮受影响的原 HTML Artifact 和资产，复用原节点；续写时才按连续 slide_index 增加页面，并同步必要的 STORY 与视觉计划。保留已确认内容和全局风格。每个受影响页面完成后调用 canvas_commit_html，整轮修改全部提交后才以 committed 推进；不得逐页导出整稿，不得提前报告新版 PPTX 已完成。",
+          "write_policy": "deck-product",
+          "outcome_prerequisites": {"committed": [["mcp__monkeyai-canvas__canvas_commit_html"]]},
+          "transitions": {"manual": {"committed": "review-revision", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "review-revision",
+          "description": "复核本轮修改后统一进入导出",
+          "instructions": "对本轮每张受影响页面调用 canvas_capture_preview 并提交 design_jury_submit，按用户要求、原内容和 DESIGN.md 检查真实结果。全部通过后以 passed 进入统一导出清单检查；有问题以 revise 返回本轮修改，不改无关页。画布预览通过不等于 PPTX 已更新，不要求用户手动生成。",
+          "write_policy": "observe",
+          "outcome_prerequisites": {"passed": [["mcp__monkeyai-canvas__canvas_capture_preview", "mcp__monkeyai-canvas__design_jury_submit"]]},
+          "transitions": {"manual": {"passed": "prepare-export", "revise": "revise-deck", "cancelled": "cancelled"}}
         },
         {
           "id": "materials",
@@ -260,9 +289,9 @@
         {
           "id": "next-slide",
           "description": "决定下一页或进入导出",
-          "instructions": "读取 STORY.md 和 visual-plan.json，找到尚未提交的最小 slide_index。若仍有页面，记录当前 slide_index、角色、claim、evidence、implication、transition 及对应 visual_type、visual role、source、description 后进入 create-slide；全部页面已通过评审才进入 export。不得跳页、并页或改变 STORY/视觉资产计划的顺序。",
+          "instructions": "读取 STORY.md 和 visual-plan.json，找到尚未提交的最小 slide_index。若仍有页面，记录当前 slide_index、角色、claim、evidence、implication、transition 及对应 visual_type、visual role、source、description 后进入 create-slide；全部页面已通过评审才进入 prepare-export。不得跳页、并页或改变 STORY/视觉资产计划的顺序。",
           "write_policy": "observe",
-          "transitions": {"manual": {"more": "create-slide", "complete": "export", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"more": "create-slide", "complete": "prepare-export", "cancelled": "cancelled"}}
         },
         {
           "id": "create-slide",
@@ -314,11 +343,22 @@
           "transitions": {"manual": {"committed": "review-slide", "cancelled": "cancelled"}}
         },
         {
-          "id": "export",
-          "description": "导出可编辑 PPTX",
-          "instructions": "确认所有 slide_index 连续、所有页面都已提交并通过评审。调用 canvas_prepare_pptx，先运行 `node {skill_root}/scripts/check_export_manifest.mjs <manifest_path>`，通过后使用返回的 manifest_path 导出真实可编辑 PPTX。导出后检查页数、顺序、可编辑文字和整页图片风险；包含 data-ppt-chart 时还要确认图表 XML、嵌入式工作簿数量和 Office/WPS 数据编辑能力。不得用截图或整页图片兜底。只要可编辑文件成功生成，即使排版检查发现问题或不可用，也按 exported 推进；只有转换或文件写入确实失败才按 blocked 处理，不能用校验状态阻止文件生成和预览。",
+          "id": "prepare-export",
+          "description": "检查本轮整稿导出清单",
+          "instructions": "确认全部 slide_index 连续且页面已提交并通过评审。调用 canvas_prepare_pptx，使用返回的 manifest_path 运行 node \"{skill_root}/scripts/check_export_manifest.mjs\" \"<manifest_path>\"，明确得到 export_manifest_ok 后以 ready 推进。不得手写清单，不得在本步骤导出；检查失败先修复相关页面并重新提交，实际无法继续才以 blocked 报告。",
           "write_policy": "deck-product",
-          "transitions": {"manual": {"exported": "verify-export", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+          "outcome_prerequisites": {"ready":[["outcome:next-slide:complete","mcp__monkeyai-canvas__canvas_prepare_pptx","Bash"],["outcome:next-slide:complete","mcp__monkeyai-canvas__canvas_prepare_pptx","Cmd"],["outcome:next-slide:complete","mcp__monkeyai-canvas__canvas_prepare_pptx","PowerShell"],["outcome:review-revision:passed","mcp__monkeyai-canvas__canvas_prepare_pptx","Bash"],["outcome:review-revision:passed","mcp__monkeyai-canvas__canvas_prepare_pptx","Cmd"],["outcome:review-revision:passed","mcp__monkeyai-canvas__canvas_prepare_pptx","PowerShell"]]},
+          "transitions": {"manual": {"ready": "export", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "export",
+          "description": "统一生成本轮可编辑 PPTX",
+          "instructions": "本轮所有页面和清单已检查完成。调用 canvas_export_pptx 一次，由执行端在当前会话工作区生成真实可编辑 PPTX 并返回 output_path、slide_count 和 validation；不传会话、清单或输出路径，不调用开发脚本，不要求用户点击预览或导出。工具返回 exported=true 后 workflow 自动进入 verify-export，不要再提交 exported outcome；只有实际转换或文件写入失败才以 blocked 推进。排版检查失败或不可用不等于生成失败，仍保留文件继续流程。不得修改页面、重复导出或用整页图片兜底。",
+          "write_policy": "pptx-export",
+          "tool_limits": {"mcp__monkeyai-canvas__canvas_export_pptx": 1},
+          "tool_prerequisites": {"mcp__monkeyai-canvas__canvas_export_pptx": [["outcome:prepare-export:ready"]]},
+          "unavailable_target": "deliver-blocker",
+          "transitions": {"tools": [{"tool": "mcp__monkeyai-canvas__canvas_export_pptx", "field": "exported", "equals": "true", "target": "verify-export"}], "manual": {"blocked": "deliver-blocker", "cancelled": "cancelled"}}
         },
         {
           "id": "verify-export",
@@ -332,14 +372,25 @@
           "description": "第1轮：批量修复全部问题页",
           "instructions": "这是最多3轮中的第1轮。根据上一份完整问题清单，一次性修改所有受影响 HTML Artifact/图表 JSON 并逐页提交；保持已通过页面和可编辑对象，不改变用户确认的内容。修改单页时可以用 canvas_capture_preview 做便宜的 HTML 检查，但禁止导出或渲染整套 PPTX。全部问题页都修改并提交后才能推进；不得只改一页就复检整稿，不得创建另一工作流或重置轮数规避上限。",
           "write_policy": "deck-product",
-          "transitions": {"manual": {"all_fixed": "reexport-1", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"all_fixed": "prepare-reexport-1", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "prepare-reexport-1",
+          "description": "检查本轮整稿导出清单",
+          "instructions": "第1轮问题页已批量修完并逐页提交，仍遵守最多3轮上限。调用 canvas_prepare_pptx，使用返回的 manifest_path 运行 node \"{skill_root}/scripts/check_export_manifest.mjs\" \"<manifest_path>\"，明确得到 export_manifest_ok 后以 ready 推进。不得手写清单，不得在本步骤导出；检查失败先修复相关页面并重新提交，实际无法继续才以 blocked 报告。",
+          "write_policy": "deck-product",
+          "outcome_prerequisites": {"ready":[["outcome:batch-repair-1:all_fixed","mcp__monkeyai-canvas__canvas_prepare_pptx","Bash"],["outcome:batch-repair-1:all_fixed","mcp__monkeyai-canvas__canvas_prepare_pptx","Cmd"],["outcome:batch-repair-1:all_fixed","mcp__monkeyai-canvas__canvas_prepare_pptx","PowerShell"]]},
+          "transitions": {"manual": {"ready": "reexport-1", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
         },
         {
           "id": "reexport-1",
           "description": "第1轮：仅整稿导出一次",
-          "instructions": "确认本轮所有问题页都已提交，再调用 canvas_prepare_pptx 并检查清单，触发一次完整可编辑 PPTX 导出及全稿校验。这里只能导出一次，不能在本步骤里继续修改和反复导出。保留本轮完整报告。",
-          "write_policy": "deck-product",
-          "transitions": {"manual": {"exported": "verify-repair-1", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+          "instructions": "本轮所有页面和清单已检查完成。调用 canvas_export_pptx 一次，由执行端在当前会话工作区生成真实可编辑 PPTX 并返回 output_path、slide_count 和 validation；不传会话、清单或输出路径，不调用开发脚本，不要求用户点击预览或导出。工具返回 exported=true 后 workflow 自动进入 verify-repair-1，不要再提交 exported outcome；只有实际转换或文件写入失败才以 blocked 推进。排版检查失败或不可用不等于生成失败，仍保留文件继续流程。不得修改页面、重复导出或用整页图片兜底。",
+          "write_policy": "pptx-export",
+          "tool_limits": {"mcp__monkeyai-canvas__canvas_export_pptx": 1},
+          "tool_prerequisites": {"mcp__monkeyai-canvas__canvas_export_pptx": [["outcome:prepare-reexport-1:ready"]]},
+          "unavailable_target": "deliver-blocker",
+          "transitions": {"tools": [{"tool": "mcp__monkeyai-canvas__canvas_export_pptx", "field": "exported", "equals": "true", "target": "verify-repair-1"}], "manual": {"blocked": "deliver-blocker", "cancelled": "cancelled"}}
         },
         {
           "id": "verify-repair-1",
@@ -353,14 +404,25 @@
           "description": "第2轮：批量修复全部剩余问题页",
           "instructions": "这是最多3轮中的第2轮。按上一轮完整报告批量修复全部剩余问题页，全部修改并提交后才推进。单页只做 HTML 预览检查，禁止在修复中导出 PPTX；保持原生可编辑对象和已通过页面。不得重新开始工作流或重置计数。",
           "write_policy": "deck-product",
-          "transitions": {"manual": {"all_fixed": "reexport-2", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"all_fixed": "prepare-reexport-2", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "prepare-reexport-2",
+          "description": "检查本轮整稿导出清单",
+          "instructions": "第2轮问题页已批量修完并逐页提交，仍遵守最多3轮上限。调用 canvas_prepare_pptx，使用返回的 manifest_path 运行 node \"{skill_root}/scripts/check_export_manifest.mjs\" \"<manifest_path>\"，明确得到 export_manifest_ok 后以 ready 推进。不得手写清单，不得在本步骤导出；检查失败先修复相关页面并重新提交，实际无法继续才以 blocked 报告。",
+          "write_policy": "deck-product",
+          "outcome_prerequisites": {"ready":[["outcome:batch-repair-2:all_fixed","mcp__monkeyai-canvas__canvas_prepare_pptx","Bash"],["outcome:batch-repair-2:all_fixed","mcp__monkeyai-canvas__canvas_prepare_pptx","Cmd"],["outcome:batch-repair-2:all_fixed","mcp__monkeyai-canvas__canvas_prepare_pptx","PowerShell"]]},
+          "transitions": {"manual": {"ready": "reexport-2", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
         },
         {
           "id": "reexport-2",
           "description": "第2轮：仅整稿导出一次",
-          "instructions": "本轮所有问题页都已修改并提交后，重新准备和检查清单，只触发一次完整可编辑 PPTX 导出及全稿校验，并保存报告。本步骤不继续修复或重导出。",
-          "write_policy": "deck-product",
-          "transitions": {"manual": {"exported": "verify-repair-2", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+          "instructions": "本轮所有页面和清单已检查完成。调用 canvas_export_pptx 一次，由执行端在当前会话工作区生成真实可编辑 PPTX 并返回 output_path、slide_count 和 validation；不传会话、清单或输出路径，不调用开发脚本，不要求用户点击预览或导出。工具返回 exported=true 后 workflow 自动进入 verify-repair-2，不要再提交 exported outcome；只有实际转换或文件写入失败才以 blocked 推进。排版检查失败或不可用不等于生成失败，仍保留文件继续流程。不得修改页面、重复导出或用整页图片兜底。",
+          "write_policy": "pptx-export",
+          "tool_limits": {"mcp__monkeyai-canvas__canvas_export_pptx": 1},
+          "tool_prerequisites": {"mcp__monkeyai-canvas__canvas_export_pptx": [["outcome:prepare-reexport-2:ready"]]},
+          "unavailable_target": "deliver-blocker",
+          "transitions": {"tools": [{"tool": "mcp__monkeyai-canvas__canvas_export_pptx", "field": "exported", "equals": "true", "target": "verify-repair-2"}], "manual": {"blocked": "deliver-blocker", "cancelled": "cancelled"}}
         },
         {
           "id": "verify-repair-2",
@@ -374,14 +436,25 @@
           "description": "第3轮：最后一次批量修复",
           "instructions": "这是第3轮，也是最后一轮自动批量修复。一次改完上一报告的全部剩余问题页，提交完再统一复检。修改过程中只做 HTML 检查，不得导出 PPTX，不得图片化降级，不得重置工作流或计数。无法修复的原因应写入剩余问题清单。",
           "write_policy": "deck-product",
-          "transitions": {"manual": {"all_fixed": "reexport-3", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"all_fixed": "prepare-reexport-3", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "prepare-reexport-3",
+          "description": "检查本轮整稿导出清单",
+          "instructions": "第3轮问题页已批量修完并逐页提交，仍遵守最多3轮上限。调用 canvas_prepare_pptx，使用返回的 manifest_path 运行 node \"{skill_root}/scripts/check_export_manifest.mjs\" \"<manifest_path>\"，明确得到 export_manifest_ok 后以 ready 推进。不得手写清单，不得在本步骤导出；检查失败先修复相关页面并重新提交，实际无法继续才以 blocked 报告。",
+          "write_policy": "deck-product",
+          "outcome_prerequisites": {"ready":[["outcome:batch-repair-3:all_fixed","mcp__monkeyai-canvas__canvas_prepare_pptx","Bash"],["outcome:batch-repair-3:all_fixed","mcp__monkeyai-canvas__canvas_prepare_pptx","Cmd"],["outcome:batch-repair-3:all_fixed","mcp__monkeyai-canvas__canvas_prepare_pptx","PowerShell"]]},
+          "transitions": {"manual": {"ready": "reexport-3", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
         },
         {
           "id": "reexport-3",
           "description": "第3轮：最后一次整稿导出复检",
-          "instructions": "所有修改已提交后，只重新导出一次整稿并生成真实 PPTX 校验报告。这是本次自动修复最后一次导出机会，不得在本步骤继续修复、重试导出或回到前面步骤。",
-          "write_policy": "deck-product",
-          "transitions": {"manual": {"exported": "verify-repair-3", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+          "instructions": "本轮所有页面和清单已检查完成。调用 canvas_export_pptx 一次，由执行端在当前会话工作区生成真实可编辑 PPTX 并返回 output_path、slide_count 和 validation；不传会话、清单或输出路径，不调用开发脚本，不要求用户点击预览或导出。工具返回 exported=true 后 workflow 自动进入 verify-repair-3，不要再提交 exported outcome；只有实际转换或文件写入失败才以 blocked 推进。排版检查失败或不可用不等于生成失败，仍保留文件继续流程。不得修改页面、重复导出或用整页图片兜底。",
+          "write_policy": "pptx-export",
+          "tool_limits": {"mcp__monkeyai-canvas__canvas_export_pptx": 1},
+          "tool_prerequisites": {"mcp__monkeyai-canvas__canvas_export_pptx": [["outcome:prepare-reexport-3:ready"]]},
+          "unavailable_target": "deliver-blocker",
+          "transitions": {"tools": [{"tool": "mcp__monkeyai-canvas__canvas_export_pptx", "field": "exported", "equals": "true", "target": "verify-repair-3"}], "manual": {"blocked": "deliver-blocker", "cancelled": "cancelled"}}
         },
         {
           "id": "verify-repair-3",
@@ -393,21 +466,23 @@
         {
           "id": "deliver-with-issues",
           "description": "停止修复，保留可预览的PPTX并附剩余问题",
-          "instructions": "停止自动修改和重导出，但正常提供已生成的可编辑 PPTX 及实际预览入口，不用排版质量状态阻断生成和预览。向用户简要说明文件已生成、已完成的批量修复轮数、排版检查未通过或未完成及剩余问题页和原因；完整校验报告仅供内部诊断，不打开或附技术报告，不弹校验提示。第3轮仍有问题时明确达到自动修复上限，由用户决定后续；不得标记校验通过，不得图片化兜底，不自行重启修复。报告缺失时仍提供文件和预览，并说明未能生成检查报告。",
+          "instructions": "停止自动修改和重导出。使用本轮 canvas_export_pptx 返回的 output_path 调用 present_files，主产物只交付真实 PPTX，display=auto；用户明确不要打开时用 none。正常呈现已生成文件，不用排版质量状态阻断预览，不要求用户点击按钮生成。只简要说明仍待处理的页码和原因，质量未核实时如实说明，不标记通过；技术报告和修复过程留在内部，不打开或附报告。达到第3轮后不自行重启，由用户看结果后决定继续修改。成果登记成功后才以 completed 结束。",
+          "outcome_prerequisites": {"completed": [["mcp__monkey_deliverables__present_files"]]},
           "write_policy": "observe",
           "transitions": {"manual": {"completed": "completed"}}
         },
         {
           "id": "deliver-blocker",
           "description": "报告实际文件生成失败",
-          "instructions": "仅在转换器或文件写入真正失败、没有可用的新 PPTX 时说明文件生成失败和具体原因；已有历史文件时说明它是上次产物。不得把排版检查失败、报告写入失败或三轮修复耗尽当成生成失败，这些情况应带着剩余问题保留可编辑文件及预览。",
+          "instructions": "仅在内部导出能力不可用、转换器或文件写入真正失败、没有可用的新 PPTX 时说明本次新版尚未生成及简短原因。保留已完成页面；已有历史文件时明确它是上次产物，不能冒充本次新版。不得要求用户手动点击预览或导出完成生产，不重做全部页面。排版检查失败、报告写入失败或三轮修复耗尽不属于生成失败，应交付实际已有的本轮文件。",
           "write_policy": "observe",
           "transitions": {"manual": {"completed": "completed"}}
         },
         {
           "id": "deliver",
-          "description": "交付并报告验证状态",
-          "instructions": "报告 PPTX 路径、页数、导出状态、可编辑性、图表和图片限制、未解决问题。导出失败必须明确报告 blocker，不得声称已完成。",
+          "description": "呈现本轮 PPTX 并等待用户反馈",
+          "instructions": "使用本轮 canvas_export_pptx 返回的 output_path 调用 present_files，主产物只交付这一份真实 PPTX，display=auto；用户明确不要打开时用 none。复用现有成果卡片和受控首次预览，不把内部报告作为成果，不要求用户点击按钮生成，不声称展示受理等于已渲染。向用户简短说明已生成的页数及必要限制即可，等待用户看结果后提出修改。只有成果登记成功后才以 completed 结束。",
+          "outcome_prerequisites": {"completed": [["mcp__monkey_deliverables__present_files"]]},
           "write_policy": "observe",
           "transitions": {"manual": {"completed": "completed"}}
         }

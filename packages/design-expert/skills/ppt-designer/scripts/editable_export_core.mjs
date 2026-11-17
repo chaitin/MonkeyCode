@@ -1,7 +1,8 @@
 // Shared editable PPTX export. Playwright CLI and the Electron host both drive this;
-// page scripts stay inert, and only workspace/temp files may be read.
-import { readFile, writeFile, mkdtemp, rm, realpath, stat } from 'node:fs/promises'
+// page scripts stay inert, only workspace/temp files may be read, and failed writes preserve the previous delivery.
+import { readFile, writeFile, mkdtemp, rm, realpath, stat, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync, inflateRawSync } from 'node:zlib'
@@ -307,7 +308,13 @@ export async function exportEditablePptx({ manifestFile, output, openBrowser }) 
       const bytes = Buffer.from(result.data, 'base64')
       if (bytes.length < 1000 || bytes.toString('ascii', 0, 2) !== 'PK') fail('invalid_pptx_result')
       checkEditableSlides(bytes, slides.length, nativeChartCount)
-      await writeFile(outputFile, bytes)
+      const pending = `${outputFile}.${randomUUID()}.tmp`
+      try {
+        await writeFile(pending, bytes, { flag: 'wx', mode: 0o600 })
+        await rename(pending, outputFile)
+      } finally {
+        await rm(pending, { force: true })
+      }
       return { output: outputFile, slides: result.count, nativeCharts: nativeChartCount, bytes: bytes.length, mode: 'editable' }
     } finally {
       await page.close()
