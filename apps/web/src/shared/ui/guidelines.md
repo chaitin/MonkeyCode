@@ -12,7 +12,7 @@
 - `GeneratedVideoControls.tsx`：为对话和文件视频组合播放条、倍速、画中画与下载菜单。
 - `ListDropIndicator.tsx`：展示列表项之前或之后的排序落点，不移动数据。
 - `PickerSearchInput.tsx`：包装选择菜单的搜索输入框；检索由调用方执行。
-- `QuestionCard.tsx`：展示逐题选项与回答状态；调用方负责保存和重试。
+- `QuestionCard.tsx`：展示逐题选项与回答状态；回答框在组合输入期间不切题或提交，组合结束后 500ms 内只拦第一次回车，切题清除保护，不影响 Shift+Enter 与鼠标按钮；调用方负责保存和重试。
 - `SecretInput.tsx`：为密文输入提供显示和隐藏按钮，不保存凭证。
 - `SelectField.tsx`：统一受控下拉、选项分组、字体预览与浮层挂载。
 - `SkillName.tsx`：区分浏览和输入场景，组合技能显示名与命令名。

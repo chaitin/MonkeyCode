@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实交互卡片、React 和隔离 DOM。
- * [OUTPUT]: 验证逐题问答导航与答案保留、纯输入和直接多行输入、完整提交、等待与失败重试、确认失效保护，以及审批和 Logo 选项回传。
+ * [OUTPUT]: 验证逐题问答导航与答案保留、输入法结束后 500ms 一次性回车保护、纯输入和多行输入、完整提交、等待与失败重试、确认失效保护，以及审批和 Logo 选项回传。
  * [POS]: 交互正文加载的界面回归；网络和仲裁分别由对应测试验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -155,7 +155,17 @@ async function questionHarness(t: { after(fn: () => Promise<void>): void }, prop
     await act(async () => element.dispatchEvent(new window.Event('input', { bubbles: true })))
     return element
   }
-  return { container, click, input }
+  const compose = async (type: 'compositionstart' | 'compositionend') => {
+    const element = container.querySelector<HTMLTextAreaElement>('textarea.question-custom')!
+    await act(async () => element.dispatchEvent(new window.CompositionEvent(type, { bubbles: true })))
+  }
+  const keydown = async (init: KeyboardEventInit = {}) => {
+    const element = container.querySelector<HTMLTextAreaElement>('textarea.question-custom')!
+    const event = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init })
+    await act(async () => element.dispatchEvent(event))
+    return event
+  }
+  return { container, click, input, compose, keydown }
 }
 
 test('question steps gate navigation and preserve single, multi and custom answers when going back', async t => {
@@ -218,6 +228,97 @@ test('question custom input ignores composing Enter, advances without submitting
     { header: '0', question: '问题 0', selected: ['自定义'], custom: true },
     { header: '1', question: '问题 1', selected: ['默认'] },
   ])
+})
+
+test('question input blocks composing Enter and only the first Enter within 500ms of composition end', async t => {
+  for (const delay of [0, 100, 499]) await t.test(`${delay}ms after composition end`, async t => {
+    let now = 1000, submitted: unknown
+    t.mock.method(Date, 'now', () => now)
+    const questions = [0, 1].map(i => ({ header: String(i), question: `问题 ${i}`, multiSelect: false, options: [] }))
+    const { container, input, compose, keydown } = await questionHarness(t, { questions, onSubmit: answers => { submitted = answers }, onSkip() {} })
+    await input(' 第一题 ')
+    await compose('compositionstart')
+    now += 800
+    await keydown()
+    assert.equal(container.querySelector('.question-counter')!.textContent, '1/2', '组合期间即使键盘事件不带输入法标记也不能切题')
+    await compose('compositionend')
+    now += delay
+    assert.equal((await keydown({ shiftKey: true })).defaultPrevented, false, 'Shift+Enter 保留换行且不消耗保护')
+    assert.equal((await keydown()).defaultPrevented, true)
+    assert.equal(container.querySelector('.question-counter')!.textContent, '1/2')
+    assert.equal(submitted, undefined)
+    await keydown()
+    assert.equal(container.querySelector('.question-counter')!.textContent, '2/2', '同一窗口内再次回车立即继续')
+
+    await input(' 第二题\n补充说明 ')
+    await compose('compositionstart')
+    await keydown()
+    assert.equal(submitted, undefined, '组合期间不能提交最后一题')
+    await compose('compositionend')
+    now += delay
+    assert.equal((await keydown()).defaultPrevented, true)
+    assert.equal(submitted, undefined, '最后一题同样只拦第一次回车')
+    await keydown()
+    assert.deepEqual(submitted, [
+      { header: '0', question: '问题 0', selected: ['第一题'], custom: true },
+      { header: '1', question: '问题 1', selected: ['第二题\n补充说明'], custom: true },
+    ])
+  })
+})
+
+test('question input accepts the first Enter once the composition protection window expires', async t => {
+  for (const delay of [500, 750]) await t.test(`${delay}ms after composition end`, async t => {
+    let now = 1000, submissions = 0
+    t.mock.method(Date, 'now', () => now)
+    const { input, compose, keydown } = await questionHarness(t, {
+      questions: [{ header: 'Q', question: '补充说明', multiSelect: false, options: [] }],
+      onSubmit: () => { submissions++ }, onSkip() {},
+    })
+    await input('完整回答')
+    await compose('compositionstart')
+    await compose('compositionend')
+    now += delay
+    await keydown()
+    assert.equal(submissions, 1)
+  })
+})
+
+test('question option and next buttons bypass composition protection without leaking it into the next question', async t => {
+  for (const phase of ['composing', 'ended']) await t.test(phase, async t => {
+    t.mock.method(Date, 'now', () => 1000)
+    let submitted: unknown
+    const questions = [0, 1].map(i => ({ header: String(i), question: `问题 ${i}`, multiSelect: false, options: [{ label: '默认', description: '' }] }))
+    const { container, click, input, compose, keydown } = await questionHarness(t, { questions, onSubmit: answers => { submitted = answers }, onSkip() {} })
+    await input('草稿')
+    await compose('compositionstart')
+    if (phase === 'ended') await compose('compositionend')
+    await click('[role="radio"]')
+    assert.equal(container.querySelector('[role="radio"]')!.getAttribute('aria-checked'), 'true')
+    await click('[aria-label="question.next"]')
+    assert.equal(container.querySelector('.question-counter')!.textContent, '2/2')
+    await input('第二题')
+    await keydown()
+    assert.deepEqual(submitted, [
+      { header: '0', question: '问题 0', selected: ['默认'] },
+      { header: '1', question: '问题 1', selected: ['第二题'], custom: true },
+    ], '上一题的组合状态和保护窗口不会误拦新题的正常回车')
+  })
+})
+
+test('question skip and submit buttons bypass composition protection', async t => {
+  t.mock.method(Date, 'now', () => 1000)
+  let skips = 0, submitted: unknown
+  const { click, input, compose } = await questionHarness(t, {
+    questions: [{ header: 'Q', question: '补充说明', multiSelect: false, options: [] }],
+    onSubmit: answers => { submitted = answers }, onSkip: () => { skips++ },
+  })
+  await input('完整回答')
+  await compose('compositionstart')
+  await click('.question-skip')
+  assert.equal(skips, 1)
+  await compose('compositionend')
+  await click('.question-submit')
+  assert.deepEqual(submitted, [{ header: 'Q', question: '补充说明', selected: ['完整回答'], custom: true }])
 })
 
 test('free-text-only questions show an input immediately and preserve mixed question drafts and multiline answers', async t => {
