@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖模型思考选项、会话资源偏好与完整设备文件身份。
  * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态、触发阈值、目标用量及是否达标。 会话状态包含目标快照与目标能力。 错误记录通过可选 rawError 保留原始报错，兼容旧运行时。 未订阅正文的窗口通过 goalSummary 判断目标终态。 history_notice 独立保留非阻塞历史兼容提醒，不算正文或错误。
- * [POS]: 客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
+ * [POS]: 历史和状态通知携带可选的全会话任务名称映射；客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ModelThinking } from './models'
@@ -352,6 +352,8 @@ export interface SessionInfo {
   parent?: SessionParent
   agent?: SessionAgent
   tasks?: SessionTask[]
+  /** 全会话任务 ID 到真实名称的展示投影，不随消息分页裁剪。 */
+  taskSubjects?: Record<string, string>
   /** session/new 的 _meta.capabilities：点名装进这个会话的能力及各自的负载，runtime 原样保存、不解释 */
   capabilities?: Record<string, Record<string, unknown>>
   /**
@@ -490,6 +492,6 @@ export interface SessionStateNotification {
   messageTimings?: { id: string; startedAt: number; endedAt: number }[]
 }
 
-export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'plan', 'resourceIds', 'resourcePreferences'] as const
+export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'taskSubjects', 'plan', 'resourceIds', 'resourcePreferences'] as const
 export type SessionStateDetailField = (typeof SESSION_STATE_DETAIL_FIELDS)[number]
 export interface SessionStateDetails { sessionId: string; eventSeq: number; state: Pick<SessionInfo, SessionStateDetailField> }

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖会话存储、客户端协商与文件引用投影。
 // [OUTPUT]: 读取大状态字段快照，并将超大状态通知替换为字段修订提示。
-// [POS]: 状态详情的数据通道边界；执行标识、结束语义和后台任务摘要继续走控制通道。
+// [POS]: 会话任务名称同样支持大状态补读；状态详情的数据通道边界；执行标识、结束语义和后台任务摘要继续走控制通道。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -12,7 +12,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
-var stateDetailFields = []string{"files", "tasks", "plan", "resourceIds", "resourcePreferences"}
+var stateDetailFields = []string{"files", "tasks", "taskSubjects", "plan", "resourceIds", "resourcePreferences"}
 
 func (m *Manager) StateDetails(ctx context.Context, id string) (any, error) {
 	m.mu.Lock()
@@ -25,6 +25,10 @@ func (m *Manager) StateDetails(ctx context.Context, id string) (any, error) {
 		return nil, jsonrpc.ResourceNotFound(id)
 	}
 	state := map[string]any{"files": info.Files, "tasks": []store.Task{}, "plan": []store.PlanItem{}, "resourceIds": []string{}}
+	state["taskSubjects"] = map[string]string{}
+	if info.TaskSubjects != nil {
+		state["taskSubjects"] = info.TaskSubjects
+	}
 	if info.Tasks != nil {
 		state["tasks"] = *info.Tasks
 	}

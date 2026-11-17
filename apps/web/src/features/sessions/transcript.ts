@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
  * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
- * [POS]: 会话状态的纯转换层；助手资源分片保留独立附件与设备身份；不发出请求或修改持久数据。
+ * [POS]: 名称映射独立于消息分页，拒绝旧快照覆盖新名称；会话状态的纯转换层；助手资源分片保留独立附件与设备身份；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
@@ -391,6 +391,7 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     ...(state.files ? { files: state.files } : {}),
     ...(state.plan ? { plan: state.plan as PlanEntry[] } : {}),
     ...(state.tasks ? { tasks: state.tasks } : {}),
+    ...(state.taskSubjects && eventSeq >= (view.taskSubjectsSeq ?? -1) ? { taskSubjects: state.taskSubjects, taskSubjectsSeq: eventSeq } : {}),
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
     // 错误和「是否已在转录里」同生同灭：只更一个会让旧标记挂在新错误上
@@ -543,6 +544,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     plan: (info.plan ?? []) as PlanEntry[],
     files: info.files ?? [],
     tasks: info.tasks ?? [],
+    ...(info.taskSubjects && page.eventSeq >= (view.taskSubjectsSeq ?? -1) ? { taskSubjects: info.taskSubjects, taskSubjectsSeq: page.eventSeq } : {}),
     parent: info.parent,
     agent: info.agent,
     // 设计状态先按会话负载给出；打开会话后向设计能力要的那份（含风格选择）不被历史刷新盖掉

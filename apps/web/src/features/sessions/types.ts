@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话协议、宿主通知、交互和工具视图类型。
  * [OUTPUT]: 定义仅供本机新发送播放的一次性气泡入场请求、新会话首条消息初始化状态、含后台运行标记及专家身份的前端会话摘要、专家切换未决状态、配置与媒体投影、本地提交、消息定位、含准确文字范围及工具字段位置的搜索匹配或贴底请求及交互状态，区分回答已保存和回执待完成。 会话视图及创建选项包含目标状态。 列表保存独立于正文缓存的精简目标状态。
- * [POS]: 会话功能的共享类型；执行标识来自目标运行时。
+ * [POS]: 保留全会话任务名称与独立修订；会话功能的共享类型；执行标识来自目标运行时。
  * 搜索唤起请求与选中匹配分离，不保存面板打开状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -132,6 +132,9 @@ export interface SessionView {
   agent?: SessionAgent
   /** 本会话发起的后台命令和子代理 */
   tasks: SessionTask[]
+  /** 全会话名称独立于已加载消息；修订防止旧历史页覆盖新名称。 */
+  taskSubjects?: Record<string, string>
+  taskSubjectsSeq?: number
   messages: ViewMessage[]
   toolCalls: Record<string, ViewToolCall>
   plan: PlanEntry[]

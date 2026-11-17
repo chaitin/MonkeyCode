@@ -1,6 +1,6 @@
 // [INPUT]: 依赖引擎共享类型、JSON、时间校验与 Unicode 兼容转换。
 // [OUTPUT]: 提供会话元信息、含后台运行标记及当前专家的列表摘要、专家切换恢复意图、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id，任务保存用户手动停止的确认时间；检查点重建移除任务停止回执产生的思考消息；压缩记录保留展示状态、触发阈值和目标达成情况。 持久保存完整目标快照与会话目标能力。 检查点重建 Goal 输入并排除内部续跑指令。 错误记录独立保存原始报错；检查点升级从事件补回旧历史详情。 GoalSummary 从持久目标提取状态、当前标记和版本；检查点升级补回非阻塞历史兼容提醒。
-// [POS]: store 的持久化数据形状，与共享会话协议对应；检查点升级补回助手附件；事件的 native 标记只供内存中的兼容投影使用。
+// [POS]: 持久保存完整会话的任务名称映射，与历史分页无关；store 的持久化数据形状，与共享会话协议对应；检查点升级补回助手附件；事件的 native 标记只供内存中的兼容投影使用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -18,8 +18,8 @@ import (
 // ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
 const ReplayVersion = 11
 
-// SchemaVersion 是 meta.json 的检查点版本；版本 8 从原始事件补回历史兼容提醒，保留此前附件、错误详情、Goal 与任务停止投影规则。
-const SchemaVersion = 8
+// SchemaVersion 是 meta.json 的检查点版本；版本 10 从原始事件补全会话任务名称，保留此前历史投影规则。
+const SchemaVersion = 10
 
 // ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。
 type ToolFilter = engine.ToolFilter
@@ -140,6 +140,7 @@ type SessionInfo struct {
 	Parent                *Parent                    `json:"parent,omitempty"`
 	Agent                 *Agent                     `json:"agent,omitempty"`
 	Tasks                 *[]Task                    `json:"tasks,omitempty"`
+	TaskSubjects          map[string]string          `json:"taskSubjects,omitempty"`
 	Capabilities          *map[string]map[string]any `json:"capabilities,omitempty"`
 	// Relocations 是数据目录搬家前普通对话用过的工作目录，按时间先后；每条只管它作为工作目录期间的事件
 	Relocations []Relocation `json:"relocations,omitempty"`

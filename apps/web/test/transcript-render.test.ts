@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实转录、页脚、活动行组件与隔离 DOM、连接订阅与会话状态替身。
- * [OUTPUT]: 验证消息交互和渲染隔离；压缩记录前面是拉链文件图标，显示对应触发方式的结论和释放量，独立记录不带页脚，错误与文件仍可见；补充消息分段不隐藏运行提示或伪装整轮结束。
- * [POS]: 会话转录组件回归。
+ * [OUTPUT]: 验证消息交互和渲染隔离、跨消息关联任务名称与迟到创建记录补全；压缩记录前面是拉链文件图标，显示对应触发方式的结论和释放量，独立记录不带页脚，错误与文件仍可见；补充消息分段不隐藏运行提示或伪装整轮结束。
+ * [POS]: 会话转录组件回归，覆盖未加载创建消息时的名称恢复与同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -119,6 +119,55 @@ test('standalone compaction records show brief notices and tokens without footer
   assert.doesNotMatch(container.textContent!, /session.empty/)
   await render({ messages: messages.slice(1, 3), status: 'running' })
   assert.ok(container.querySelector('[data-activity]'), 'the completion notice does not replace the running status')
+})
+
+test('任务更新跨消息关联创建记录，迟到结果补全且不会串用其他任务名称', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const { create } = createRequire(import.meta.url)('zustand')
+  const useSessions = create(() => ({ views: {} as Record<string, SessionView> }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true, scrollToBottom: async () => {} }) },
+    './store': { useSessions },
+    './AssistantMessage': { AssistantMessage: ({ parts, taskSubjects }: { parts: { type: string; toolCallId?: string }[]; taskSubjects: ReadonlyMap<string, string> }) => React.createElement('p', null, parts.some(part => part.toolCallId === 'update') ? taskSubjects.get('327d1503') ?? '未找到名称' : '') },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
+  })
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const messages: SessionView['messages'] = [
+    { id: 'creation', role: 'assistant', at: 1, parts: [{ type: 'tool_call', toolCallId: 'create' }] },
+    { id: 'completion', role: 'assistant', at: 2, parts: [{ type: 'tool_call', toolCallId: 'update' }] },
+  ]
+  const update = { id: 'update', name: 'TaskUpdate', title: 'TaskUpdate 327d1503', status: 'completed' as const, input: { task_id: '327d1503', status: 'completed' } }
+  const creator = { id: 'create', name: 'TaskCreate', title: 'TaskCreate', status: 'completed' as const }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const render = async (output?: string, taskSubjects?: Record<string, string>, loadedMessages = messages) => {
+    const view = { ...emptyView('s', '/w'), messages: loadedMessages, taskSubjects, toolCalls: { update, create: { ...creator, output } } }
+    await React.act(async () => {
+      useSessions.setState({ views: { s: view } })
+      root.render(React.createElement(TranscriptView, { view, onOpenFile() {} }))
+    })
+  }
+  const text = () => container.querySelector('[data-message-id="completion"] p')?.textContent
+  await render()
+  assert.equal(text(), '未找到名称')
+  await render(JSON.stringify({ task: { id: '327d1503', subject: '检查页面布局' } }))
+  assert.equal(text(), '检查页面布局')
+  await render(JSON.stringify({ task: { id: 'other', subject: '不能串用的名称' } }))
+  assert.equal(text(), '未找到名称')
+  await render(undefined, { '327d1503': '恢复后的名称' }, messages.slice(1))
+  assert.equal(text(), '恢复后的名称')
+  await render(undefined, { '327d1503': '迟到的新名称' }, messages.slice(1))
+  assert.equal(text(), '迟到的新名称')
 })
 
 test('compaction notices use a brief localized line and format known token savings, including zero', async () => {

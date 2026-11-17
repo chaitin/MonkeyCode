@@ -1,6 +1,6 @@
 // [INPUT]: 依赖引擎事件、资源发现、会话投影和客户端通知。
 // [OUTPUT]: 订阅资源发现并交给统计适配层；投影执行与文件事件，发送有界正文通知；标题变化与子会话创建同步列表摘要；发送确认关联执行标识并释放提交位。 接受引擎自主 Goal 轮次并同步目标状态；目标创建先回显真实目标输入，不回显内部续跑指令。
-// [POS]: 引擎到会话状态的接缝；已有摘要和进度不受旧显示偏好过滤。
+// [POS]: 任务名称变化同步正文观察端，截断结果不影响名称；引擎到会话状态的接缝；已有摘要和进度不受旧显示偏好过滤。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -13,6 +13,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/wtf8"
+	"maps"
 	"time"
 )
 
@@ -231,12 +232,19 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 		queueMessageID = m.steerMessageID(s, stringOf(data["message"]))
 	}
 	title, titleSource := s.stored.Title, s.stored.TitleSource
+	taskSubjects := s.stored.TaskSubjects
 	recorded, err := m.deps.Store.Record(s.stored.ID, store.EventInput{Direction: exchange.Direction, Message: exchange.Message, RequestMethod: exchange.RequestMethod, QueueMessageID: queueMessageID})
 	if err != nil {
 		m.log("record failed: " + err.Error())
 		return
 	}
 	s.lastEvent = recorded
+	if message.Method == "event/stream" && message.Params["type"] == "tool_result" && !maps.Equal(taskSubjects, s.stored.TaskSubjects) {
+		params := map[string]any{"sessionId": s.stored.ID, "state": map[string]any{"taskSubjects": s.stored.TaskSubjects}, "finish": false, "eventSeq": recorded.EventSeq}
+		for _, client := range m.deps.Clients.Targets(s.stored.ID) {
+			m.notifyState(s, client, params)
+		}
+	}
 	if s.stored.Title != title || s.stored.TitleSource != titleSource {
 		m.updateReportMetadata(s.stored)
 		m.notifySummary(s, nil)

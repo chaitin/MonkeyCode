@@ -31,6 +31,10 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `task-subjects.test.ts`：验证 TaskList 真实名称来源、未加载创建记录时的恢复、八页裁剪和区间替换、迟到名称及旧状态/旧历史隔离，更新/查看/停止与等待提示共用名称；未知名称仅显示动作，ID 仍留在原始详情；批次父子同时运行时等待真实活动子调用，覆盖 pending/in_progress、混合和嵌套批次、迟到名称、代理分类及子调用结束后的父脚本/模型回退，不改原始工具记录。
+
+- 任务更新名称回归由 `tool-presentation.test.ts`、`execution-trace.test.ts` 与 `transcript-render.test.ts` 覆盖：只更新状态时关联真实名称，跨消息与迟到结果同步，普通与批量步骤一致，未知名称不展示 ID，原始详情不变。
+
 - `remote-design-preview.test.ts`：使用真实文件协调器验证远程 HTML/PPT 预览、翻页与隐藏释放；禁止 ACP 正文读取、临时发布和本机会话浏览器。
 
 `home-project-session`、`session-page`、`session-design-preferences`、`session-tasks-ui` 与 `tool-summary-ui` 的页面夹具替换资源计数接口，真实投影与选择行为由独立回归覆盖。

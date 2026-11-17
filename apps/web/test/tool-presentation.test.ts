@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 工具原始参数、输出与中英文动作词表。
- * [OUTPUT]: 验证操作摘要、真实工具与技能搜索、任务更新真实名称、数据不变性及双语动作一致性。
+ * [OUTPUT]: 验证操作摘要、真实工具与技能搜索、任务名称关联、无名称时隐藏 ID、数据不变性及双语动作一致性。
  * [POS]: 工具展示纯转换回归，不运行实际工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentResult, capabilityResults, codeModeResult, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches, toolIdentity, toolInputPreview } from '../src/entities/tool-call/presentation.ts'
+import { agentResult, capabilityResults, codeModeResult, continuedAgentId, describeTool, describeToolBatch, displayPath, editReplacements, globFiles, readFileLines, searchMatches, toolIdentity, toolInputPreview } from '../src/entities/tool-call/presentation.ts'
+import { taskUpdateSubjects } from '../src/entities/tool-call/task-subjects.ts'
+import type { ToolCallView } from '../src/entities/tool-call/types.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 
@@ -53,7 +55,7 @@ test('read, write and edit summaries show only the filename while keeping safe p
   assert.notDeepEqual(first.target, second.target, '同名文件仍导航至各自目录')
 })
 
-test('任务更新使用真实 subject，缺失时保留 ID，不把描述当名称', () => {
+test('任务更新使用真实 subject，缺失时隐藏 ID，不把描述当名称', () => {
   const input = { task_id: '20931a5b', subject: '定位持续协议错误，保证后续对话不受影响', description: '完整的执行说明不应变成标题', status: 'pending' }
   const before = structuredClone(input)
   const call = { name: 'TaskUpdate', title: 'TaskUpdate', input }
@@ -66,8 +68,39 @@ test('任务更新使用真实 subject，缺失时保留 ID，不把描述当名
   assert.deepEqual(input, before)
   assert.equal(zhCN.tools.actions.taskUpdate, '更新任务')
   assert.equal(enUS.tools.actions.taskUpdate, 'Update task')
-  assert.equal(describeTool({ ...call, input: { task_id: input.task_id, description: input.description, status: 'completed' } }).summary, input.task_id)
+  assert.equal(describeTool({ ...call, input: { task_id: input.task_id, description: input.description, status: 'completed' } }).summary, '')
   assert.equal(describeTool({ ...call, input: undefined }).summary, '')
+})
+
+test('仅更新状态时关联真实任务名称，未知名称不回显 ID 或旧标题', () => {
+  const create: ToolCallView = { id: 'create', name: 'TaskCreate', title: 'TaskCreate', status: 'completed', output: JSON.stringify({ task: { id: '327d1503', subject: '检查页面布局' } }) }
+  const update: ToolCallView = { id: 'update', name: 'TaskUpdate', title: 'TaskUpdate 327d1503', status: 'completed', input: { task_id: '327d1503', status: 'completed', description: '不能当名称的描述' } }
+  const before = structuredClone([create, update])
+  const subjects = taskUpdateSubjects([create, update])
+  assert.equal(describeTool(update, '', undefined, undefined, subjects).summary, '检查页面布局')
+  assert.equal(describeTool({ ...update, input: { ...update.input as object, subject: '本次明确的新名称' } }, '', undefined, undefined, subjects).summary, '本次明确的新名称')
+  assert.deepEqual(describeToolBatch([update], '', undefined, '，', undefined, subjects), [{ action: 'taskUpdate', summary: '检查页面布局', fullSummary: '检查页面布局' }])
+  for (const names of [undefined, new Map([['other', '无关任务']])]) {
+    const described = describeTool(update, '', undefined, undefined, names)
+    assert.equal(described.summary, '')
+    assert.equal(described.fullSummary, '')
+  }
+  assert.deepEqual([create, update], before)
+})
+
+test('任务名称只采纳完整成功的真实记录，按对话顺序应用重命名', () => {
+  const create: ToolCallView = { id: 'create', name: 'TaskCreate', title: '', status: 'completed', output: JSON.stringify({ task: { id: '327d1503', subject: '原始名称' } }) }
+  const rename: ToolCallView = { id: 'rename', name: 'TaskUpdate', title: '', status: 'completed', input: { task_id: '327d1503', subject: '新的任务名称' }, output: 'Updated task 327d1503: [subject]' }
+  assert.equal(taskUpdateSubjects([create, rename]).get('327d1503'), '新的任务名称')
+  for (const invalid of [
+    { ...create, status: 'failed' as const },
+    { ...create, output: '{"task":' },
+    { ...create, output: JSON.stringify({ task: { id: '327d1503', subject: ' ' } }) },
+    { ...create, name: 'ExecuteCode', input: { code: 'TaskCreate({ subject: "不能猜测" })' } },
+  ]) assert.equal(taskUpdateSubjects([invalid]).size, 0)
+  for (const failed of [{ ...rename, status: 'failed' as const }, { ...rename, output: 'Error: task not found' }]) {
+    assert.equal(taskUpdateSubjects([create, failed]).get('327d1503'), '原始名称')
+  }
 })
 
 test('工具与技能搜索使用真实调用的查询，不解析程序或改写记录', () => {
