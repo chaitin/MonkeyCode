@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计会话、注入的实时输入引用读取、CanvasStore 及图片、音视频、预览三个具体协作者。
- * [OUTPUT]: 导出 DesignCanvasService，读写画布节点、导入资源、纯读快照、隔离观察选区；Agent 优先使用 runtime 已消费的引用。
+ * [OUTPUT]: 导出 DesignCanvasService，读写画布节点、导入资源、纯读快照、隔离观察选区；Agent 优先使用 runtime 已消费的引用；风格决定附带本地规范正文和准确位置。
  * [POS]: 画布操作组合根；保留上层接口和共享状态，将素材与预览职责委托给协作者。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import { CanvasPreviews } from './previews.ts'
 import { groupMembership, preferredContainerSize, reducedAspectRatio, concreteAspectParts, canAutoTitleVideo, boundedVideoTitle, videoPromptTitle, fittedVideoFrame } from './media-layout.ts'
 import type { CanvasServiceContext } from './service-context.ts'
 import { randomUUID } from 'node:crypto'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 
@@ -75,10 +75,29 @@ export class DesignCanvasService {
     this.activity.forget(sessionId)
   }
 
-  async styleChoice(sessionId: string): Promise<{ designType?: string; inheritedStyle?: true; decision?: 'selected' | 'skipped'; styleRef?: unknown }> {
+  async styleChoice(sessionId: string): Promise<{ designType?: string; inheritedStyle?: true; decision?: 'selected' | 'skipped'; styleRef?: unknown; style?: { name: string; description: string; path: string; content: string }; task_path?: string; guidance?: string }> {
     const context = await this.sessions.context(sessionId)
     const design = designState(context)
-    return { ...(design.designType ? { designType: design.designType } : {}), ...(design.designType === 'slide_deck' && hasInheritedDeckStyle(context.cwd) ? { inheritedStyle: true as const } : {}), ...(design.styleDecision ? { decision: design.styleDecision } : {}), ...(design.styleRef ? { styleRef: design.styleRef } : {}) }
+    const choice = { ...(design.designType ? { designType: design.designType } : {}), ...(design.designType === 'slide_deck' && hasInheritedDeckStyle(context.cwd) ? { inheritedStyle: true as const } : {}), ...(design.styleDecision ? { decision: design.styleDecision } : {}), ...(design.styleRef ? { styleRef: design.styleRef } : {}) }
+    if (!design.styleRef || !design.localDesignPath) return choice
+    const root = resolve(context.cwd, design.localDesignPath)
+    const saved = JSON.parse(readFileSync(join(root, 'design-context.json'), 'utf8'))
+    const resource = saved.styleResources
+    if (!resource || resource.id !== design.styleRef.id || typeof resource.path !== 'string'
+      || !/^resources\/styles\/[a-z0-9-]+_[a-f0-9]{24}$/.test(resource.path)) throw new Error('invalid_style_choice_resource')
+    const path = join(root, resource.path, 'STYLE.md')
+    const location = relative(realpathSync(root), realpathSync(path))
+    if (location === '..' || location.startsWith('..' + sep) || isAbsolute(location)) throw new Error('invalid_style_choice_resource')
+    const content = readFileSync(path, 'utf8')
+    const name = content.match(/^# Selected Visual Style: (.+)$/m)?.[1]
+    const description = content.match(/^- Direction: ([\s\S]*?)\n\n## Usage contract/m)?.[1].trim()
+    if (!name || description === undefined) throw new Error('invalid_style_choice_description')
+    return {
+      ...choice,
+      style: { name, description, path, content },
+      task_path: join(root, 'DESIGN_TASK.md'),
+      guidance: '这是用户已确认的视觉风格，不是模板。直接按 style.content 在当前轮次继续，不再等待补充指令，也不要用风格 ID 查询模板。',
+    }
   }
 
   cropImage(...args: Parameters<CanvasImageAssets['cropImage']>): ReturnType<CanvasImageAssets['cropImage']> { return this.images.cropImage(...args) }

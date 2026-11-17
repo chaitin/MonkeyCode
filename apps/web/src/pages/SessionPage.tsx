@@ -8,6 +8,7 @@
  * 首次读取期间保留 chat-page 和页头，不插入加载文案；读取失败仍显示错误状态，继承同一工作区圆角。
  * 资源总数与菜单共用 useCapabilitySelection，关闭菜单后仍跟随会话偏好和专家版本更新。
  * 原文引用下划线同时跟随草稿、队列与已发送消息；不改原文或选区。
+ * 风格等待由保存选择直接完成，不补发排队或插队消息；没有等待工具时保留正常续发。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { supportsMessageQuotes } from '@/services/acp'
@@ -307,6 +308,8 @@ export function SessionPage() {
   const selectedEmptyHtml = !style && !styleSkipped && !view.design?.styleRef && !view.design?.styleDecision
     && (canvasSelection?.nodeIds ?? []).some(nodeId => canvasDocument?.nodes.some(node => node.id === nodeId && node.type === 'html' && node.empty))
   const styleGateToolWaiting = hasPendingStyleChoice(view.toolCalls, selectedEmptyHtml)
+  const styleChoiceToolWaiting = Object.values(view.toolCalls ?? {}).some(tool => ['pending', 'in_progress'].includes(tool.status)
+    && (tool.name?.endsWith('design_await_style_choice') || (selectedEmptyHtml && tool.name?.endsWith('canvas_get_selection'))))
   const styleQuestion = styleQuestionOf(view)
   const showStyleCard = designExecutor && styleCardVisible(view, {
     submitting: Boolean(view.queue?.submittingId),
@@ -343,28 +346,24 @@ export function SessionPage() {
   const recordStyleDecision = async (decision: 'selected' | 'skipped', styleRef?: DesignCatalogItem['ref']) => {
     try {
       await designStyleDecision(view.id, decision, styleRef)
+      return true
     } catch (error) {
       // 旧运行时只接受网页原型；演示文稿仍要把风格说明发给设计专家，不能停在 Invalid params
       const reason = errorMessage(error)
       if (view.design?.designType !== 'slide_deck' || (reason !== 'not_a_prototype_session' && reason !== 'Invalid params' && reason !== 'RequestError: Invalid params')) throw error
+      return false
     }
-  }
-  const steerStyleChoice = async (text: string) => {
-    const messageId = crypto.randomUUID()
-    await queue({ sessionId: view.id, action: 'add', id: messageId, text })
-    await queue({ sessionId: view.id, action: 'sendNow', id: messageId })
   }
   const chooseCardStyle = (item: DesignCatalogItem | null) => {
     if (!item) return
     void (async () => {
       const message = t(view.design?.designType === 'slide_deck' ? 'design.preference.selectedDeck' : 'design.preference.selected', { name: item.name, description: item.description })
-      await recordStyleDecision('selected', item.ref)
+      const recorded = await recordStyleDecision('selected', item.ref)
       savePreferences(item, designSystem, true, 'style')
       if (styleQuestion) {
         await answerQuestion(view.id, [{ header: styleQuestion.header, question: styleQuestion.question, selected: [t('design.preference.style', { name: item.name, description: item.description })], custom: true }])
-      } else if (styleGateToolWaiting) {
-        await steerStyleChoice(message)
-      } else {
+      } else if (!recorded || !styleChoiceToolWaiting) {
+        // 保存会先唤醒工具，沿用点击时的等待状态，避免完成通知抢先到达后补发消息。
         await send(view.id, message, [])
       }
     })().catch(error => toast.error(errorMessage(error)))
@@ -417,11 +416,10 @@ export function SessionPage() {
           <div className="design-style-card-actions">
             <button type="button" onClick={() => { void (async () => {
               const message = t('design.preference.skipped')
-              await recordStyleDecision('skipped')
+              const recorded = await recordStyleDecision('skipped')
               savePreferences(null, designSystem, true, 'style')
               if (styleQuestion) dismissQuestion(view.id)
-              else if (styleGateToolWaiting) await steerStyleChoice(message)
-              else await send(view.id, message, [])
+              else if (!recorded || !styleChoiceToolWaiting) await send(view.id, message, [])
             })().catch(error => toast.error(errorMessage(error))) }}>{t('design.styleCard.skip')}</button>
           </div>
         </div></div>}
