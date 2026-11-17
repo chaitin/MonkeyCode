@@ -1,6 +1,7 @@
 /* 成果使用柔和底色与彩色分类图标，悬停或聚焦时轻微投影；局部放大，不影响输入区附件，兼容 Chromium 108。 */
 .deliverables { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; min-width: 0; }
-.deliverables-list.attachment-grid { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.deliverables-list.attachment-grid { display: flex; flex-flow: row nowrap; align-items: flex-start; gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 4px 0 10px; }
+.deliverables-list:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .deliverable-card.attachment-card { width: auto; max-width: 100%; min-height: 60px; height: auto; gap: 12px; padding: 10px 12px; border: 1px solid transparent; border-radius: 12px; background: color-mix(in srgb, var(--foreground) 4%, var(--background)); font-size: 14px; line-height: 20px; box-shadow: none; transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease; }
 .deliverable-card .attachment-card-content { gap: 10px; }
 .deliverable-card .attachment-card-preview { width: 36px; height: 36px; border: 1px solid color-mix(in srgb, var(--border) 50%, transparent); border-radius: 8px; background: var(--card); }
@@ -13,7 +14,7 @@
 .deliverable-card .attachment-card-preview > svg[data-file-kind='archive'] { color: var(--color-amber-600); }
 .deliverable-card .attachment-card-preview > svg { width: 24px; height: 24px; }
 .deliverable-card .deliverable-more.attachment-card-action { width: 28px; height: 28px; border-radius: 6px; }
-.deliverable { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.deliverable { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; width: max-content; min-width: 0; max-width: 100%; }
 .deliverable-card.attachment-card:hover, .deliverable-card.attachment-card:focus-within { border-color: var(--border); background: var(--card); box-shadow: 0 3px 13px rgb(0 0 0 / 7%); }
 .deliverable-link { justify-content: flex-start; cursor: pointer; }
 .deliverable-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

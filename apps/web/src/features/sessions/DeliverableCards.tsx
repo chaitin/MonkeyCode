@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 明确交付列表、设备目标与页面注入的文件、浏览器和草稿追加入口。
- * [OUTPUT]: 独立放大的柔和底色文件卡片与彩色分类图标，按内容定宽并逐张换行；悬停或聚焦加轻阴影并显示右下优先、碰边转左下的三点菜单，仅提供打开文件夹、添加到对话框和复制路径。
+ * [OUTPUT]: 独立放大的柔和底色文件卡片与彩色分类图标，按内容定宽并全部单行横排，支持横向滚动与纵向滚轮转换，首尾交回对话滚动；悬停或聚焦加轻阴影并显示右下优先、碰边转左下的三点菜单，仅提供打开文件夹、添加到对话框和复制路径。
  * [POS]: 复用公共菜单和文件预览；本机无设备引用时沿用 file URL 附件，远程不回退本机路径；添加只改草稿，菜单关闭后再聚焦输入框。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Copy01Icon, Link01Icon, FolderOpenIcon, MessageAdd01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
@@ -32,14 +32,30 @@ type CardActions = {
 
 export function DeliverableCards({ deliveries, ...actions }: CardActions & { deliveries: SessionDelivery[] }) {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
+  const row = useRef<HTMLDivElement>(null)
   const items = deliveredItems(deliveries)
+  useEffect(() => {
+    const el = row.current
+    if (!el) return
+    const onWheel = (event: WheelEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+      const max = el.scrollWidth - el.clientWidth
+      if (max <= 0) return
+      const delta = event.deltaY * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? el.clientWidth : 1)
+      const next = Math.max(0, Math.min(max, el.scrollLeft + delta))
+      if (next === el.scrollLeft) return
+      event.preventDefault()
+      el.scrollLeft = next
+    }
+    // 直接注册非被动监听，转换滚轮时才能阻止对话同时上下滚动。
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [items.length])
   if (!items.length) return null
   return <section className="deliverables" aria-label={t('deliverables.label')}>
-    <div className="deliverables-list attachment-grid">
-      {(expanded ? items : items.slice(0, 6)).map(item => <DeliverableCard key={item.id} item={item} {...actions} />)}
+    <div ref={row} className="deliverables-list attachment-grid" tabIndex={0}>
+      {items.map(item => <DeliverableCard key={item.id} item={item} {...actions} />)}
     </div>
-    {items.length > 6 && <Button type="button" variant="link" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{t(expanded ? 'deliverables.collapse' : 'deliverables.showAll', { count: items.length })}</Button>}
   </section>
 }
 
