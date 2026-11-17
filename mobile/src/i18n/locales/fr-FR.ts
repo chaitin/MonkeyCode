@@ -1300,7 +1300,7 @@ export const frFR = {
     image: 'Image',
     linkUnavailable: 'Impossible d\'ouvrir le lien',
     copyCode: 'Copier le code',
-    appName: 'Baizhi Office',
+    appName: 'MonkeyAI',
     unknownPlatform: 'Système inconnu',
     pressAgainToExit: 'Appuyez encore pour quitter',
     secureStoreUnavailable: 'Le trousseau système est indisponible',

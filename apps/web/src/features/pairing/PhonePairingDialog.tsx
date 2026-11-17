@@ -88,15 +88,14 @@ export function PhonePairingDialog({ phase, session, device, onApprove, onClose 
           />
         )}
         {phase === 'joined' && <form id={`${codeId}-form`} className="space-y-4" onSubmit={event => { event.preventDefault(); void submit() }}>
-          <p className="text-sm leading-relaxed">{t(device ? 'settings.pairing.joined' : 'settings.pairing.joinedUnknown', { device })}</p>
-          <div className="space-y-2">
-            <p id={`${codeId}-label`} className="text-sm font-medium">{t('settings.pairing.codeLabel')}</p>
-            <PairingCodeInput id={codeId} labelledBy={`${codeId}-label`} value={code} onChange={value => {
-              setCode(value)
-              if (USER_CODE.test(value)) void submit(value)
-            }} disabled={approving} invalid={Boolean(failure)} describedBy={failure ? `${codeId}-error` : undefined} />
-            {failure && <p id={`${codeId}-error`} role="alert" className="text-sm text-destructive">{failure}</p>}
-          </div>
+          {/* 顶部说明已讲清要输入什么，这里只补一行扫码设备，居中放在输入框下方。
+              八格输入是无标签控件，读屏名称仍指向这行设备说明。 */}
+          <PairingCodeInput id={codeId} labelledBy={`${codeId}-device`} value={code} onChange={value => {
+            setCode(value)
+            if (USER_CODE.test(value)) void submit(value)
+          }} disabled={approving} invalid={Boolean(failure)} describedBy={failure ? `${codeId}-error` : undefined} />
+          <p id={`${codeId}-device`} className="text-center text-sm">{device || t('settings.pairing.scannedUnknown')}</p>
+          {failure && <p id={`${codeId}-error`} role="alert" className="text-center text-sm text-destructive">{failure}</p>}
         </form>}
         {phase === 'approved' && <div role="status" className="flex min-h-40 flex-col items-center justify-center gap-3 text-center"><Spinner className="size-6 text-muted-foreground" /><p>{t('settings.pairing.waitingPhone')}</p></div>}
         {(phase === 'done' || failed) && <div role={phase === 'done' ? 'status' : 'alert'} className="flex min-h-40 flex-col items-center justify-center gap-3 text-center">

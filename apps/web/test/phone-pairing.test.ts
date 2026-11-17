@@ -190,7 +190,9 @@ test('a scanned phone opens the code form and success waits for the phone to con
   await f.showSignIn()
   await f.join()
   assert.ok(f.dialog()?.querySelector('[role=textbox]'))
-  assert.ok(f.dialog()?.textContent?.includes('device=My phone · iOS'))
+  // 输码阶段只有输入框 + 一行居中的设备名，不再重复长句说明。
+  assert.equal(f.dialog()?.querySelectorAll('p').length, 1)
+  assert.equal(f.dialog()?.querySelector('p')?.textContent, 'My phone · iOS')
   assert.equal(f.button('settings.pairing.confirm')?.disabled, true)
   await f.input('abcd2efg')
   assert.equal(f.digits(), 'ABCD2EFG')

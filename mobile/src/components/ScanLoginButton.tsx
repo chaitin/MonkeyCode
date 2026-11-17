@@ -1,4 +1,4 @@
-/** Shared QR entry for onboarding and accounts. The address-login gesture stays private. */
+/** Shared QR entry for onboarding and accounts. The address-login gesture stays private; `autoScan` lets the pairing failure path reopen the camera on return. */
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../ui/Icon';
@@ -12,11 +12,17 @@ import { t } from '../i18n';
 export function ScanLoginButton({
   onPairing,
   onManualLogin,
+  autoScan,
   disabled = false,
   testID,
 }: {
   onPairing?(payload: PairPayload): void;
   onManualLogin(): void;
+  /**
+   * 递增标记：变了就自动拉起扫码，用于配对失败后「重新扫码」回到这一页。
+   * 只认新值，同一标记重复渲染不会再次弹相机。
+   */
+  autoScan?: number;
   disabled?: boolean;
   testID: string;
 }) {
@@ -27,6 +33,7 @@ export function ScanLoginButton({
   const mounted = useRef(true);
   const inFlight = useRef(false);
   const manualSelected = useRef(false);
+  const handledScan = useRef<number | undefined>(undefined);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -65,6 +72,14 @@ export function ScanLoginButton({
       if (mounted.current) setScanning(false);
     }
   };
+
+  useEffect(() => {
+    if (!autoScan || handledScan.current === autoScan) return;
+    handledScan.current = autoScan;
+    scan().catch(() => undefined);
+    // scan 每次渲染都是新函数，这里只按标记变化触发。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoScan]);
 
   return (
     <View style={styles.entry}>

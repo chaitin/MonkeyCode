@@ -1279,7 +1279,7 @@ export const enUS = {
     image: 'Image',
     linkUnavailable: 'Could not open the link',
     copyCode: 'Copy code',
-    appName: 'Baizhi Office',
+    appName: 'MonkeyAI',
     unknownPlatform: 'Unknown system',
     pressAgainToExit: 'Press again to exit',
     secureStoreUnavailable: 'The system keychain is unavailable',

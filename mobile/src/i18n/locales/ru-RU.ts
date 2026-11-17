@@ -1305,7 +1305,7 @@ export const ruRU = {
     image: 'Изображение',
     linkUnavailable: 'Не удалось открыть ссылку',
     copyCode: 'Копировать код',
-    appName: 'Baizhi Office',
+    appName: 'MonkeyAI',
     unknownPlatform: 'Неизвестная система',
     pressAgainToExit: 'Нажмите ещё раз для выхода',
     secureStoreUnavailable: 'Системное хранилище ключей недоступно',

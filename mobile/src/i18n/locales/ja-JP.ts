@@ -1256,7 +1256,7 @@ export const jaJP = {
     image: '画像',
     linkUnavailable: 'リンクを開けませんでした',
     copyCode: 'コードをコピー',
-    appName: '百智オフィス',
+    appName: 'MonkeyAI',
     unknownPlatform: '不明なシステム',
     pressAgainToExit: 'もう一度押すと終了します',
     secureStoreUnavailable: 'システムキーチェーンを利用できません',

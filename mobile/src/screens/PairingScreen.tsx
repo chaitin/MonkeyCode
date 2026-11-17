@@ -34,12 +34,18 @@ export function PairingScreen({
   payload,
   onSignedIn,
   onCancel,
+  onRescan,
   active = true,
   service = auth,
 }: {
   payload: PairPayload;
   onSignedIn(session: AuthSession): void;
   onCancel(): void;
+  /**
+   * 失败后的「重新扫码」：回到来时的页面并直接拉起扫码界面。
+   * 配对链接来自二维码里的 secret，原地重试拿不到新的，必须重新扫一次。
+   */
+  onRescan?(): void;
   active?: boolean;
   service?: AuthService;
 }) {
@@ -55,8 +61,8 @@ export function PairingScreen({
     serverUrl: string;
     name: string;
   } | null>(null);
-  const callbacks = useRef({ onSignedIn, onCancel });
-  callbacks.current = { onSignedIn, onCancel };
+  const callbacks = useRef({ onSignedIn, onCancel, onRescan });
+  callbacks.current = { onSignedIn, onCancel, onRescan };
   const cancelRun = useRef<() => void>(() => undefined);
 
   useEffect(() => {
@@ -235,15 +241,23 @@ export function PairingScreen({
       onBack={cancel}
       backTestID="pairing-back"
       footer={
-        phase === 'error' ? undefined : (
-          <SettingsButton
-            variant="secondary"
-            onPress={cancel}
-            testID="pairing-cancel"
-          >
-            <SettingsButton.Label>{t('pair.cancel')}</SettingsButton.Label>
-          </SettingsButton>
-        )
+        <SettingsButton
+          variant="secondary"
+          onPress={() => {
+            // 失败态没有可重试的对象：先停掉轮询，再回上一页拉起扫码。
+            if (phase !== 'error') {
+              cancel();
+              return;
+            }
+            cancelRun.current();
+            (callbacks.current.onRescan ?? callbacks.current.onCancel)();
+          }}
+          testID="pairing-cancel"
+        >
+          <SettingsButton.Label>
+            {phase === 'error' ? t('pair.scanAgain') : t('pair.cancel')}
+          </SettingsButton.Label>
+        </SettingsButton>
       }
     >
       <View style={styles.intro}>

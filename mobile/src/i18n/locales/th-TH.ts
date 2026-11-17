@@ -1259,7 +1259,7 @@ export const thTH = {
     image: 'รูปภาพ',
     linkUnavailable: 'เปิดลิงก์ไม่ได้',
     copyCode: 'คัดลอกโค้ด',
-    appName: '百智 ออฟฟิศ',
+    appName: 'MonkeyAI',
     unknownPlatform: 'ไม่ทราบระบบ',
     pressAgainToExit: 'กดอีกครั้งเพื่อออก',
     secureStoreUnavailable: 'ระบบเก็บกุญแจใช้ไม่ได้',

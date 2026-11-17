@@ -1254,7 +1254,7 @@ export const koKR = {
     image: '이미지',
     linkUnavailable: '링크를 열지 못했습니다',
     copyCode: '코드 복사',
-    appName: '百智 오피스',
+    appName: 'MonkeyAI',
     unknownPlatform: '알 수 없는 시스템',
     pressAgainToExit: '한 번 더 누르면 종료됩니다',
     secureStoreUnavailable: '시스템 키체인을 사용할 수 없습니다',

@@ -165,13 +165,13 @@ export type ConversationRoute =
 
 export type PairingOrigin =
   | ConversationRoute
-  | { name: 'intro' }
-  | { name: 'accounts'; returnTo?: ConversationRoute };
+  | { name: 'intro'; autoScan?: number }
+  | { name: 'accounts'; returnTo?: ConversationRoute; autoScan?: number };
 
 export type Route =
   | { name: 'boot' }
-  | { name: 'intro' }
-  | { name: 'accounts'; returnTo?: ConversationRoute }
+  | { name: 'intro'; autoScan?: number }
+  | { name: 'accounts'; returnTo?: ConversationRoute; autoScan?: number }
   | { name: 'pairing'; payload: PairPayload; returnTo: PairingOrigin }
   | { name: 'noDevice' }
   | ConversationRoute
@@ -1153,6 +1153,7 @@ function AppShell({
           <IntroScreen
             onSignedIn={onSignedIn}
             onPairing={payload => startPairing(payload, r)}
+            autoScan={r.autoScan}
           />
         );
 
@@ -1166,6 +1167,19 @@ function AppShell({
               route.payload.pairingId === r.payload.pairingId
             }
             onCancel={() => setRoute(r.returnTo)}
+            /*
+              失败后重新扫码：配对链接里的 secret 一次性，原地重试拿不到新的，
+              所以回到来时的页面并让它直接拉起扫码界面。
+              来时的页面没有扫码能力（例如从对话页经系统相机深链进来）时只返回。
+            */
+            onRescan={() => {
+              const origin = r.returnTo;
+              setRoute(
+                origin.name === 'intro' || origin.name === 'accounts'
+                  ? { ...origin, autoScan: Date.now() }
+                  : origin,
+              );
+            }}
           />
         );
 
@@ -1173,6 +1187,7 @@ function AppShell({
         return (
           <LoginScreen
             managing={Boolean(session)}
+            autoScan={r.autoScan}
             onSwitched={onAccountSwitched}
             onBack={
               session

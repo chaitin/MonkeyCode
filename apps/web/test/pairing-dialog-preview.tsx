@@ -35,7 +35,7 @@ function Preview() {
         <PhonePairingDialog
           phase={phase}
           session={phase === 'creating' || phase === 'error' ? null : session}
-          device="My phone · iOS"
+          device="HUAWEI Mate X6 典藏版 (harmonyos)"
           onApprove={async () => {}}
           onClose={() => setOpen(false)}
         />

@@ -50,18 +50,23 @@ const token = {
 const complete = jest.fn();
 const service = { completePairingLogin: complete } as unknown as AuthService;
 let tree: Renderer.ReactTestRenderer;
-async function mount(onSignedIn = jest.fn(), onCancel = jest.fn()) {
+async function mount(
+  onSignedIn = jest.fn(),
+  onCancel = jest.fn(),
+  onRescan = jest.fn(),
+) {
   await act(async () => {
     tree = Renderer.create(
       <PairingScreen
         payload={payload}
         onSignedIn={onSignedIn}
         onCancel={onCancel}
+        onRescan={onRescan}
         service={service}
       />,
     );
   });
-  return { onSignedIn, onCancel };
+  return { onSignedIn, onCancel, onRescan };
 }
 async function advance(ms: number) {
   await act(async () => {
@@ -247,21 +252,8 @@ it.each(['denied', 'expired', 'error'])(
     expect(poll).toHaveBeenCalledTimes(1);
     expect(complete).not.toHaveBeenCalled();
     expect(onSignedIn).not.toHaveBeenCalled();
-    // 错误态不再提供底部「重新扫码」，退出只保留左上角返回。
-    expect(
-      tree.root.findAll(
-        n =>
-          n.props.testID === 'pairing-cancel' &&
-          typeof n.props.onPress === 'function',
-      ),
-    ).toHaveLength(0);
-    expect(
-      tree.root.findAll(
-        n =>
-          n.props.testID === 'pairing-back' &&
-          typeof n.props.onPress === 'function',
-      ).length,
-    ).toBeGreaterThan(0);
+    // 失败态保留「重新扫码」：回到上一页并重新拉起相机，而不是留在原地。
+    expect(JSON.stringify(tree.toJSON())).toContain('重新扫码');
   },
 );
 it('expiry stops polling even when the server keeps responding pending', async () => {
@@ -306,4 +298,37 @@ it('keeps the failure title when the pairing fails after the code is shown', asy
   const rendered = JSON.stringify(tree.toJSON());
   expect(rendered).toContain('未能完成登录');
   expect(rendered).toContain('电脑端已拒绝这次配对，请重新扫码。');
+});
+it('the rescan button returns to the scanner instead of only leaving the page', async () => {
+  const { onSignedIn, onCancel, onRescan } = await mount(
+    jest.fn(),
+    jest.fn(),
+    jest.fn(),
+  );
+  await advance(5000);
+  poll.mockResolvedValue({ kind: 'expired' });
+  await advance(5000);
+  expect(JSON.stringify(tree.toJSON())).toContain('重新扫码');
+  const button = tree.root.find(
+    n =>
+      n.props.testID === 'pairing-cancel' &&
+      typeof n.props.onPress === 'function',
+  );
+  await act(async () => button.props.onPress());
+  expect(onRescan).toHaveBeenCalledTimes(1);
+  // 重新扫码不等于退出：返回原页面的回调不该被调用。
+  expect(onCancel).not.toHaveBeenCalled();
+  expect(onSignedIn).not.toHaveBeenCalled();
+});
+it('the footer button still cancels while the pairing is running', async () => {
+  const { onCancel, onRescan } = await mount();
+  expect(JSON.stringify(tree.toJSON())).toContain('取消配对');
+  const button = tree.root.find(
+    n =>
+      n.props.testID === 'pairing-cancel' &&
+      typeof n.props.onPress === 'function',
+  );
+  await act(async () => button.props.onPress());
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(onRescan).not.toHaveBeenCalled();
 });
