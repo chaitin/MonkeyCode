@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议往来、临时路径与动态标识的归一规则。
- * [OUTPUT]: 提供 Normalizer；运行实例单独编号，保持会话和消息身份的稳定对照。
+ * [OUTPUT]: 提供 Normalizer；运行实例与会话交付凭据分别编号，保持身份的稳定对照。
  * [POS]: 金样记录的环境隔离层，不丢弃业务字段或终端能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,6 +68,13 @@ export class Normalizer {
       for (const [key, item] of Object.entries(value)) {
         if (key === 'runtimeInstanceId' && typeof item === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(item)) out[key] = this.id('runtime', item)
         else out[this.text(key)] = OPAQUE_KEYS.has(key) && typeof item === 'string' ? '<cursor>' : this.value(item)
+      }
+      // 交付凭据按会话随机生成；保留复用与隔离关系，不改写其他服务的认证头。
+      if (out.name === 'monkey_deliverables' && out.headers && typeof out.headers === 'object') {
+        const headers = out.headers as Record<string, unknown>
+        if (typeof headers.Authorization === 'string' && /^Bearer \S+$/.test(headers.Authorization)) {
+          headers.Authorization = `Bearer ${this.id('delivery-token', headers.Authorization)}`
+        }
       }
       return out
     }

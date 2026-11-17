@@ -84,7 +84,7 @@
 - `edit-commands-smoke.mjs`：page (apps/web 的 EditContextMenu); what has to hold here is that the native commands behind it act。
 - `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE；资源、payload 与数据位置 smoke 共用启动参数，仅 MONKEYAI_TEST_NO_SANDBOX=1 显式添加 --no-sandbox，供受限 CI 容器测试使用，默认保留 sandbox，不供产品入口使用。另提供 `electronBinary()`：设了 `ELECTRON_OVERRIDE_DIST_PATH` 时按平台直接拼 `Electron.app/Contents/MacOS/Electron` 并检查存在；不能直接 `require("electron")`——那个入口依赖 postinstall 写的 `path.txt`，缺失或为空时它会退化成 `<override>/electron`，spawn 直接 ENOENT（实测 mac-x64）。
 - `electron-environment.test.mjs`：以真实子进程验证环境清理、默认及显式 sandbox 开关参数、含空格入口和输入不变性；另验证 `electronBinary()` 在 override 目录下的 macOS、Windows、Linux 路径解析与缺失报错；无 override 的回退使用可恢复的模块缓存替身，不依赖真实 Electron 二进制或触发自动下载。
-- `error-codes.test.mjs`：主进程抛给 renderer 的错误只传 message，所以 snake_case 的错误码必须来自 packages/protocol 的 ErrorCode。
+- `error-codes.test.mjs`：主进程抛给 renderer 的错误只传 message，所以 snake_case 的错误码必须来自 packages/protocol 的 ErrorCode；显式区分仅内部记录或经 ImageWorkerController 转为结构化能力错误的原生 worker 诊断。
 - `files.test.mjs`：原生二进制保存的参数/发送方校验、用户选址与取消、等待写入、失败传播和目标文件可读；PPTX 原样另存不依赖清单、报告或导出器，保留原件，选址期间输出变化仍保存所选快照，缺失/非文件与越界链接拒绝，不自动生成。
 - `files-smoke.mjs`：真实 Electron 将内联协议常量的共享桥接与现代路径适配合成沙箱 preload，经 IPC 保存 16 MiB 二进制，验证写入完成才返回、字节完整及取消不写入；仅使用临时目录和 profile。
 - `hotkeys.test.mjs`：验证 hotkeys 的行为。
@@ -103,7 +103,7 @@
 - `office-preview-host.test.mjs`：验证文件拉取、缓存与上传流程，以及预览视图隔离、撤销和数量上限。
 - `office-preview-server.test.mjs`：验证预览子进程就绪、崩溃退避、停止回收与随包字体配置。
 - `pptx-export.test.mjs`：验证页面同步/异步求值、产物/报告摘要独立失效与校对后只读预览复用；报告丢失且复检提前失败仍保留 CSS/图片/字体依赖，检查期间资源变动拒绝提交，缓存未命中不继承旧摘要；覆盖错误/未完成检查阻止保存、疑似差异默认拒绝且不弹原生警告，仅接受客户端明确确认的同一摘要，旧摘要及硬错误/未完成不能绕过门禁，以及保存框期间产物替换不能交付；排版检查/报告写入异常仍保留文件与预览，拒绝越界符号链接。
-- `pptx-layout-validation.test.mjs`：验证缺字/越界/换行及像素判断、一次上传实际 PPTX 后完整扫描全部页、单页失败继续、服务不可用不假通过；覆盖整稿问题报告和本机隔离，以及工作流最多3轮修复、每轮仅一次整稿导出、任一轮通过立即结束，三轮耗尽或质量检查不可用转带问题交付而不是生成失败。
+- `pptx-layout-validation.test.mjs`：验证缺字/越界/换行及像素判断、一次上传实际 PPTX 后完整扫描全部页、单页失败继续、服务不可用不假通过；覆盖整稿问题报告和本机隔离，以及工作流导出回执自动推进、修复后先检查清单、最多3轮修复、每轮仅一次整稿导出、任一轮通过立即结束，三轮耗尽或质量检查不可用转带问题交付而不是生成失败。
 - `pptx-export-smoke.mjs`：真实 Electron 和本机 Office 服务导出/渲染两页，中英文标题正文保留原生文字；未修改及重载后文件/报告复用且不创建离屏窗口，校对后预览及报告缺失/检查不可用时不重导出或重复复检，主动校对恢复报告但不重导出，HTML/CSS/图片修改或输出丢失后重新生成；多页批量修改期间不导出，统一请求只重导出一次；注入检查异常仍返回真实可编辑文件，报告失效且复检提前失败后修改 CSS/图片仍重导出并验证真实文字新色值，恢复检查不重复生成，只用临时工作区和 profile。
 - `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；统一工作区四边停靠与宽高保存，越界补丁整体拒绝；本地背景保存/重启/广播/移除、不合法位图、非法壁纸引用和越界参数整体拒绝，合法 `wallpaper:` 引用可以保存；预设主题色校验标识形状，自定义色仅接受六位色号并验证重启恢复、广播与非法补丁整体拒绝，不改原生外观；侧栏宽度越界或不是数字的补丁整体拒绝；用户气泡 Markdown 开关只收布尔值，非法值不覆盖已保存的开关。
 - `titlebar-colors.test.mjs`：验证现代透明与 Win7 实色策略、符号色和悬停明暗；使用真实兼容平台与 app-window 工厂源码覆盖启动、主题切换、system 跟随系统明暗、壁纸修改无需原生重绘和关窗退订，并确认三平台沿用共享标题栏高度、macOS 保留系统按钮颜色且不订阅主题重绘；对照页面 CSS 色值，原生合成效果仍需目标系统实测。

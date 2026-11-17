@@ -29,6 +29,14 @@
               "profile": "xterm6-unicode15-v2",
               "runtimeInstanceId": "<runtime:1>",
               "version": 1
+            },
+            "deliverables": {
+              "version": 1
+            },
+            "messageQuotes": {
+              "maxQuotes": 16,
+              "multiple": true,
+              "version": 1
             }
           },
           "loadSession": true,

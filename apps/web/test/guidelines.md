@@ -12,7 +12,7 @@
 
 - `message-copy.test.ts`：通过真实转录、助手正文、折叠组件与页脚验证复制范围；覆盖外层展开与再次收起、内层步骤独立、引用最终正文不展开过程及过程内选段按需展开、搜索展开、跨消息隔离及切换会话重置。
 
-- `knowledge-permissions.test.ts`：权限矩阵、带版本的文档协作、授权快照保存与失败保留；覆盖多层分组、根分组新增及撤销授权、用户/分组继承权限、搜索 UTF-8 字节边界、折叠/搜索/分类切换与服务端拒绝保留草稿及旧服务端搜索回退；只点击当前展开的权限菜单，避免关闭动画残留节点干扰；模拟权限撤回和并发冲突，不写真实服务端。
+- `knowledge-permissions.test.ts`：权限矩阵、带版本的文档协作、授权快照保存与失败保留；覆盖多层分组、根分组新增及撤销授权、用户/分组继承权限、搜索 UTF-8 字节边界、折叠/搜索/分类切换与服务端拒绝保留草稿及旧服务端搜索回退；只点击当前展开的权限菜单，避免关闭动画残留节点干扰；模拟权限撤回和并发冲突，不写真实服务端；缺省图标客户端保持隔离且不读取图片。
 
 - `sidebar-title-motion.test.ts`：验证长标题按 40px/s 阅读速度与首尾加减速滚动，覆盖等待期间离开、短标题、菜单展开、键盘聚焦、尺寸变化、不重复启动、减少动态效果及卸载清理。
 
@@ -58,7 +58,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `message-quotes-single-rect.test.ts`：原生 DOMRect 的单行选段坐标不丢失，工具条不留在左上角。
 - `message-quotes-position.test.ts`：逐文本节点测量短列表及行内格式，排除整行空白与控件，覆盖换行、反向、Shadow DOM、窄屏及顶部翻转；不改旧回归。
 - `message-quotes-position.browser.mjs`：使用 position 预览夹具在 Chromium 与 --electron22 下验证实际文字矩形附近的定位、反向选择、翻转、复制、添加及去重，覆盖深浅与宽窄屏，不代替 Win7 真机。
-- `message-quotes-selection.test.ts`：拖选期间隐藏、松手后展示最终选区，消息更新不提前唤起；重新选择、取消、失焦及键盘选择保留正确时机，工具条动作不丢选区。
+- `message-quotes-selection.test.ts`：等待隔离 DOM 原生异步选区事件后再模拟下一次指针动作，不手动重复派发；拖选期间隐藏、松手后展示最终选区，消息更新不提前唤起；重新选择、取消、失焦及键盘选择保留正确时机，取消后也核对迟到事件，工具条动作不丢选区；隐藏断言只比较存在性，不展开 React DOM。
 - `message-quotes-chip.test.ts`：输入框长引用默认收起成短标签，共享浮层保留全部内容，来源与移除动作不改引用快照；移除立即取消本段的定位提示和待跳转，不误清其他选段或搜索。
 - `message-quotes-markdown.test.ts`：整条引用提取可读文字，保留段落、代码和用户受限规则；选段不二次解析，来源回调仍拿到完整原始快照。
 - `message-quotes-gaps-preview.html`、`message-quotes-gaps-preview.tsx`：真实 IndexedDB 的失败备份、重载、新稿保护和显式恢复验收；不连接真实账号或自动重发。
@@ -81,7 +81,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `resource-library-demo.tsx`：隔离内存资源；对比紧凑列表与双列卡片，演示分类、搜索、标签筛选、默认启用、详情与创建。
 - `resource-library-demo.css`：资源目录原型样式；取消表头，分类采用共享分段控件，支持窄窗与减少动态效果。
 
-- `knowledge-editor.test.ts`：真实 Tiptap 与知识库表单验证 Markdown 往返、格式操作、源码切换、文档菜单受控视图、正文读屏属性及标题回车聚焦、撤销恢复、草稿退出确认、保存禁用及纯文本；真实数据路由覆盖目录切换、专注模式、后退取消和放弃。
+- `knowledge-editor.test.ts`：真实 Tiptap 与知识库表单验证 Markdown 往返、格式操作、源码切换、文档菜单受控视图、正文读屏属性及标题回车聚焦、撤销恢复、草稿退出确认、保存禁用及纯文本；真实数据路由覆盖目录切换、专注模式、后退取消和放弃；缺省图标客户端保持隔离且不读取图片。
 
 `accent-color.test.ts` 保留冰川蓝输入卡片的 4% 黑色细描边；`composer-layout.test.ts` 要求加号只随菜单展开旋转，不随悬停提示旋转。
 
@@ -95,7 +95,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝隔离。knowledge-bases 的分类统计取分页总数，底部不重复显示数量；preview 支持 defaults 默认选择和 fail-default 保存失败场景。
 
-- `knowledge-operations.test.ts`：排序邻居、循环拒绝、批量祖先合并、历史 MIME、移动与批量账号链路、真实弹窗部分失败重试、工具栏与只读权限回归。
+- `knowledge-operations.test.ts`：排序邻居、循环拒绝、批量祖先合并、历史 MIME、移动与批量账号链路、真实弹窗部分失败重试、工具栏与只读权限回归；缺省图标客户端保持隔离且不读取图片。
 
 - `knowledge-selection.test.ts`：真实菜单验证知识库多选、停用库取消、列表缩减后的翻页、清空、写入失败保留旧选择及连接器快照隐藏；功能缺失隐藏无效操作但仍可清空旧选择，网络失败支持重试恢复。
 - `knowledge-selection-preview.tsx`：mode=selection 挂载真实输入框与会话知识库菜单，内存提交回显用于浏览器验收。

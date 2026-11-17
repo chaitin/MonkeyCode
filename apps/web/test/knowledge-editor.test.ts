@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实 Tiptap 编辑器、知识库表单与隔离 DOM，账号写入使用内存替身。
+ * [INPUT]: 依赖真实 Tiptap 编辑器、知识库表单与隔离 DOM，账号写入使用内存替身。缺省图标客户端保持隔离且不读取图片。
  * [OUTPUT]: 验证 Markdown 往返、视图切换、撤销、草稿退出、目录及路由离开确认、专注模式与保存期间禁用。
  * [POS]: 知识库正文编辑回归；不连接真实账号或改写服务端文档。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -27,6 +27,7 @@ const dependencies = {
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('article', { 'data-preview': true }, text) },
   '@/services/knowledge-bases': {}, '@/features/settings/store': { useSettings: () => undefined },
+  // 上游已用空图标组件隔离取图；这里不再提供客户端替身，避免重复覆盖真实组件。
   '@/features/settings/KnowledgeBaseIcon': { KnowledgeBaseIcon: () => null },
   '@/shared/notify-error': { notifyError() {} },
   '@/shared/errors': { errorMessage: String, friendlyError: String }, sonner: { toast: { success() {} } },

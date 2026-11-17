@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实权限规则、账号客户端、文档/授权表单与隔离 DOM。
+ * [INPUT]: 依赖真实权限规则、账号客户端、文档/授权表单与隔离 DOM。缺省图标客户端保持隔离且不读取图片。
  * [OUTPUT]: 验证权限与管理隔离、原版本提交、根分组继承、UTF-8 搜索边界及搜索/折叠/冲突保留草稿。
  * [POS]: 知识库协作权限回归；选择操作限定当前展开的菜单，所有账号与 HTTP 写入均由替身承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -29,6 +29,7 @@ const loader = createSourceLoader({
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', null, text) },
   '@/services/knowledge-bases': {}, '@/features/settings/store': { useSettings: (selector: (s: typeof search) => unknown) => selector(search) },
+  // 上游已用空图标组件隔离取图；这里不再提供客户端替身，避免重复覆盖真实组件。
   '@/features/settings/KnowledgeBaseIcon': { KnowledgeBaseIcon: () => null },
   '@/shared/notify-error': { notifyError() {} },
   '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error), friendlyError: (error: unknown) => error instanceof Error ? error.message : String(error) },
