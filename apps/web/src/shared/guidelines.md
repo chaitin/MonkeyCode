@@ -8,7 +8,7 @@
 成员清单：
 
 - `file-type.ts`：按文件名和扩展名集中判定图标类别与语法语言，未知文件保留普通类型。
-- `FileTypeIcon.tsx`：目录树与会话改动列表共用类型图标，沿用 Hugeicons，不增加图标依赖。
+- `FileTypeIcon.tsx`：目录树与会话改动保留原有类型图标；成果和附件使用 attachment 外观，按PDF、Word、表格、HTML、代码、图片、音频、视频和其他文件显示同名单色Hugeicons描边图标，不增加依赖。
 - `scroll-activity.ts`：为滚动元素登记被动监听，停止滚动 600ms 后清除活动标记，卸载清理计时器。
 
 - `ui/PickerSearchInput.tsx`：模型、能力菜单与设计资源选择器共用的搜索框；透传输入属性，containerClassName 指定外壳位置，检索与键盘导航由调用方控制。

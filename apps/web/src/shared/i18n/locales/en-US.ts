@@ -16,7 +16,7 @@ type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
   imageProcessing: imageProcessingEn,
-  deliverables: { label: 'Deliverables', count: 'Deliverables ({{count}})', showAll: 'Show all {{count}} items', collapse: 'Collapse', remoteLoopback: 'This address is local to the execution device and cannot be opened from this remote window.' },
+  deliverables: { more: 'More actions', actions: 'More actions: {{title}}', openFolder: 'Open folder', addToChat: 'Add to chat', label: 'Deliverables', count: 'Deliverables ({{count}})', showAll: 'Show all {{count}} items', collapse: 'Collapse', remoteLoopback: 'This address is local to the execution device and cannot be opened from this remote window.' },
   quote: {
     label: 'Message quote', user: 'You', assistant: 'Assistant', excerpt: 'Excerpt',
     viewSource: 'View source', remove: 'Remove quote', replaceTitle: 'Replace this quote?',
