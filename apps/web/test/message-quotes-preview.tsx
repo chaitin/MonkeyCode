@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息流、输入框、多段引用、混合附件与成果入口和隔离运行时。
- * [OUTPUT]: 提供不访问账号和真实模型的引用与原文下划线浏览器验收页；position 提供短列表，navigation 提供长执行过程后的深处选段。
+ * [OUTPUT]: 提供不访问账号和真实模型的引用与原文下划线浏览器验收页；position 提供短列表，navigation 提供深处选段及首末滚动边界。
  * [POS]: message-quotes.browser.mjs 的独立夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,7 @@ import '../src/app/emboss.css'
 installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: { _meta: { messageQuotes: { version: 1, multiple: true } } } } : {})
 const mixed = new URLSearchParams(location.search).has('mixed')
 const navigation = new URLSearchParams(location.search).has('navigation')
+const boundary = navigation ? new URLSearchParams(location.search).get('boundary') : null
 const imageData = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#dbe5da"/><circle cx="80" cy="50" r="30" fill="#7c9878"/></svg>')
 window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
   previewAttachment: async () => ({ kind: 'image', dataUrl: imageData }) }
@@ -40,11 +41,12 @@ const messages: StoredMessage[] = [
   { id: 'source-a', role: 'assistant', at: 1000, endedAt: 2000, parts: navigation ? [
     { type: 'text', text: Array.from({ length: 24 }, (_, index) => '执行前的说明 ' + index).join('\n\n') },
     { type: 'tool_call', toolCallId: 'navigation-read' },
-    { type: 'text', text: '最终答复开头。\n\n' + Array.from({ length: 20 }, (_, index) => '正文中间说明 ' + index).join('\n\n') + '\n\n**实际划线的那一段**\n\n正文结尾。' },
+    { type: 'text', text: '最终答复开头。\n\n' + Array.from({ length: boundary === 'start' ? 0 : 20 }, (_, index) => '正文中间说明 ' + index).join('\n\n') + '\n\n**实际划线的那一段**\n\n正文结尾。' },
   ] : [{ type: 'text', text: new URLSearchParams(location.search).has('position') ? positionText : '第一条正文包含 **选段目标**，同一句与同一句。\n\n[普通链接](https://example.com)' }] },
   { id: 'source-b', role: 'user', at: 3000, parts: [{ type: 'text', text: '第二条正文只作为引用快照，不附带文件。' }] },
   ...Array.from({ length: 10 }, (_, index): StoredMessage => ({ id: 'later-' + index, role: index % 2 ? 'user' : 'assistant', at: 4000 + index, endedAt: 5000 + index, parts: [{ type: 'text', text: '阅读位置 ' + index + '\n\n保留滚动位置，引用不改变已有输入。' }] })),
 ]
+if (boundary === 'end') messages.splice(1)
 useSessions.setState({ ready: true, views: { s: { ...emptyView('s', '/preview'), status: 'idle', messages, ...(navigation ? { toolCalls: { 'navigation-read': { id: 'navigation-read', title: '读取资料', name: 'Read', status: 'completed', input: { file_path: '/preview/说明.md' }, output: '资料正文' } } } : {}) } } })
 const previewFiles = [
   { name: '活动海报.png', uri: 'file:///preview/poster.png', size: 12000 },

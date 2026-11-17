@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实长回复、折叠执行过程、引用导航和 Chromium 或 Electron 22。
- * [OUTPUT]: 验证点击引用后定位实际选段，而非消息开头；动画结束后仍保持准确，临时高亮结束只留下引用划线，取消引用立即清理，引用最终正文不展开执行过程，不添加描边或返回控件。
+ * [OUTPUT]: 验证引用选段在可见阅读区居中，首末滚动空间不足时停在最近边界，而非消息开头；动画结束后仍保持准确，临时高亮结束只留下引用划线，取消引用立即清理，引用最终正文不展开执行过程，不添加描边或返回控件。
  * [POS]: node apps/web/test/message-quotes-scroll.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,12 +44,12 @@ try {
     assert.ok(executablePath, '需要本机 Chromium')
     browser = await chromium.launch({ executablePath, headless: true })
   }
-  for (const dark of [false, true]) for (const width of [1080, 390]) {
+  for (const dark of [false, true]) for (const width of [1080, 390]) for (const boundary of !dark && width === 1080 ? ['', 'start', 'end'] : ['']) {
     const page = app ? window : await browser.newPage({ viewport: { width, height: 900 } })
     if (app) await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setContentSize(width, 900), width)
     else page.on('pageerror', error => errors.push(error.message))
     page.setDefaultTimeout(15000)
-    await page.goto(server.resolvedUrls.local[0] + 'test/message-quotes-preview.html?navigation' + (dark ? '&dark' : ''), { timeout: 60000 })
+    await page.goto(server.resolvedUrls.local[0] + 'test/message-quotes-preview.html?navigation' + (dark ? '&dark' : '') + (boundary ? '&boundary=' + boundary : ''), { timeout: 60000 })
     const selected = page.locator('[data-message-id="source-a"] strong')
     await selected.hover()
     await selected.evaluate(async node => {
@@ -81,7 +81,9 @@ try {
       }
       return {
         selectedTop: selected.getBoundingClientRect().top,
+        selectedHeight: selected.getBoundingClientRect().height,
         viewportTop: scroller.getBoundingClientRect().top,
+        viewportHeight: scroller.getBoundingClientRect().height,
         rowTop: row.getBoundingClientRect().top,
         rangeTop: [...(CSS.highlights.get('message-quote-navigation') ?? [])][0]?.getBoundingClientRect().top,
         scrollTop: scroller.scrollTop, maxTop: scroller.scrollHeight - scroller.clientHeight,
@@ -92,7 +94,10 @@ try {
         returns: document.querySelectorAll('.message-quote-return').length,
       }
     })
-    assert.ok(Math.abs(geometry.selectedTop - geometry.viewportTop - 12) < 3, '必须把实际选段定位到阅读区顶部，而不是消息开头：' + JSON.stringify(geometry))
+    if (boundary === 'start') assert.ok(geometry.scrollTop < 1, '开头空间不足时应停在顶部：' + JSON.stringify(geometry))
+    else if (boundary === 'end') assert.ok(Math.abs(geometry.scrollTop - geometry.maxTop) < 1, '末尾空间不足时应停在底部：' + JSON.stringify(geometry))
+    else assert.ok(Math.abs(geometry.selectedTop + geometry.selectedHeight / 2 - geometry.viewportTop - geometry.viewportHeight / 2) < 3, '必须把实际选段放在当前可见阅读区中间：' + JSON.stringify(geometry))
+    assert.ok(geometry.selectedTop >= geometry.viewportTop - 1 && geometry.selectedTop + geometry.selectedHeight <= geometry.viewportTop + geometry.viewportHeight + 1, '选段必须保持可见：' + JSON.stringify(geometry))
     assert.equal(geometry.historyOpen, 'false', '引用最终正文不应打开整轮执行过程')
     assert.equal(geometry.outline, 'none')
     assert.equal(geometry.returns, 0)
@@ -103,7 +108,7 @@ try {
     await page.locator('[data-search-match]').waitFor()
     await page.getByRole('button', { name: '移除引用', exact: true }).click()
     await page.waitForFunction(() => !document.querySelector('[data-search-match]') && !CSS.highlights.has('message-quote-navigation') && !CSS.highlights.has('message-quotes'))
-    console.log((legacy ? 'Electron 22' : 'Chromium') + ' 深处选段跳转通过：' + (dark ? '深色' : '浅色') + ' ' + width + 'px')
+    console.log((legacy ? 'Electron 22' : 'Chromium') + ' 引用居中跳转通过：' + (dark ? '深色' : '浅色') + ' ' + width + 'px ' + (boundary === 'start' ? '开头边界' : boundary === 'end' ? '末尾边界' : '居中'))
     if (!app) await page.close()
   }
   assert.deepEqual(errors, [])
