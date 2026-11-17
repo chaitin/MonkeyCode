@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖共享按钮、组合搜索框、文件图标、滚动监听、目录树节点、分页状态与调用方的选择、范围、搜索和展开状态。
- * [OUTPUT]: 展示可键盘导航的目录树、文件类型图标、范围说明与分页重试；工作区目录入口不依赖文件数量，滚动条空闲时隐藏，图片拖动保留来源会话。
+ * [INPUT]: 依赖共享按钮、完整值复制按钮、路径规则、组合搜索框、文件图标、滚动监听、目录树节点、分页状态与调用方的来源目录和选择状态。
+ * [OUTPUT]: 展示可键盘导航的目录树、文件类型图标、范围说明与分页重试；文件、文件夹和来源目录可复制完整路径并通知结果，复制不触发选择或展开；滚动条空闲时隐藏，图片拖动保留来源会话。
  * [POS]: FilesWorkspace 的左栏；不读取文件正文，不用目录切换替换右侧预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, ArrowRight01Icon, Folder01Icon, FolderOpenIcon, RefreshIcon, Search01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
@@ -13,15 +14,17 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@monkeyai/ui/compo
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
+import { ToolCopyButton } from '@/entities/tool-call/ToolCopyButton'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { observeScrollActivity } from '@/shared/scroll-activity'
 import { isWorkspaceImagePath, serializeWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
 import type { FileScope } from './store'
 import type { FileTreeNode } from './file-tree'
 import type { DirectoryState } from './useWorkspaceFiles'
+import { workspaceAbsolutePath } from './workspace-path'
 
-export function FilesPane({ nodes, outsideNodes = [], directories, fileScope, git, query, expanded, selected, sessionId, loading, error, truncated, onScope, onQuery, onToggle, onSelect, onLoad, onRefresh, onOpenWorkspace }: {
-  nodes: FileTreeNode[]; outsideNodes?: FileTreeNode[]; directories: Record<string, DirectoryState>; fileScope: FileScope; git: boolean
+export function FilesPane({ cwd, nodes, outsideNodes = [], directories, fileScope, git, query, expanded, selected, sessionId, loading, error, truncated, onScope, onQuery, onToggle, onSelect, onLoad, onRefresh, onOpenWorkspace }: {
+  cwd: string; nodes: FileTreeNode[]; outsideNodes?: FileTreeNode[]; directories: Record<string, DirectoryState>; fileScope: FileScope; git: boolean
   query: string; expanded: Set<string>; selected?: string; sessionId: string; loading: boolean; error: boolean; truncated?: boolean
   onScope(scope: FileScope): void; onQuery(query: string): void; onToggle(path: string): void
   onSelect(node: FileTreeNode): void; onLoad(path: string, offset?: number): void; onRefresh(): void; onOpenWorkspace?(): void
@@ -37,6 +40,8 @@ export function FilesPane({ nodes, outsideNodes = [], directories, fileScope, gi
   collect(outsideNodes)
   const focusPath = focused && visiblePaths.includes(focused) ? focused : selected && visiblePaths.includes(selected) ? selected : visiblePaths[0]
   const scopeLabel = (value: FileScope) => t('workspace.fileTree.' + value)
+  const copyPathButton = (path: string, name: string, className?: string) => <ToolCopyButton key={path} text={path} className={className} label={`${t('files.copyFullPath')}: ${name}`} tooltipSide="bottom"
+    onCopyResult={copied => { if (copied) toast.success(t('files.pathCopied')); else toast.error(t('files.reference.copyFailed')) }} />
   const keyboard = (event: KeyboardEvent<HTMLButtonElement>, node: FileTreeNode) => {
     const rows = [...tree.current!.querySelectorAll<HTMLButtonElement>('[role="treeitem"]')].filter(row => !row.disabled)
     const index = rows.indexOf(event.currentTarget)
@@ -68,20 +73,23 @@ export function FilesPane({ nodes, outsideNodes = [], directories, fileScope, gi
     const open = folder && expanded.has(node.path)
     const draggable = !folder && node.kind !== 'symlink' && isWorkspaceImagePath(node.file?.path ?? node.path)
     return <li key={node.path} role="none">
-      <Button variant="ghost" className="files-tree-row" role="treeitem" aria-label={node.name} tabIndex={node.path === focusPath ? 0 : -1} onFocus={() => setFocused(node.path)} aria-level={depth} aria-expanded={folder ? open : undefined} aria-selected={!folder && selected === node.path} data-path={node.path} data-current-branch={folder && selected?.startsWith(node.path + '/') || undefined}
-        style={{ paddingLeft: 8 + (depth - 1) * 14 }} disabled={node.kind === 'symlink'} title={node.kind === 'symlink' ? t('workspace.files.symlink') : node.path}
-        draggable={draggable} onDragStart={event => {
-          if (!draggable) return
-          event.dataTransfer.effectAllowed = 'copy'
-          event.dataTransfer.setData(WORKSPACE_IMAGE_DRAG_TYPE, serializeWorkspaceImageDrag({ sessionId, path: node.file?.path ?? node.path, name: node.name }))
-        }} onKeyDown={event => keyboard(event, node)} onClick={() => folder ? onToggle(node.path) : onSelect(node)}>
-        <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={11} className={folder ? undefined : 'invisible'} aria-hidden="true" />
-        {folder ? <HugeiconsIcon icon={Folder01Icon} size={15} aria-hidden="true" /> : <FileTypeIcon path={node.name} />}
-        <span className="files-tree-name">{node.name}</span>
-        {folder && !open && selected?.startsWith(node.path + '/') && <span className="files-tree-current-dot" title={t('workspace.fileTree.containsCurrent')} />}
-        {node.operation && <span className="files-tree-operation" data-operation={node.operation} title={t('workspace.changes.operation.' + node.operation)}>{t('workspace.changes.operation.' + node.operation)}</span>}
-        {node.staged && <span title={t('workspace.changes.staged')}>●</span>}
-      </Button>
+      <div className="files-tree-entry">
+        <Button variant="ghost" className="files-tree-row" role="treeitem" aria-label={node.name} tabIndex={node.path === focusPath ? 0 : -1} onFocus={() => setFocused(node.path)} aria-level={depth} aria-expanded={folder ? open : undefined} aria-selected={!folder && selected === node.path} data-path={node.path} data-current-branch={folder && selected?.startsWith(node.path + '/') || undefined}
+          style={{ paddingLeft: 8 + (depth - 1) * 14 }} disabled={node.kind === 'symlink'} title={node.kind === 'symlink' ? t('workspace.files.symlink') : node.path}
+          draggable={draggable} onDragStart={event => {
+            if (!draggable) return
+            event.dataTransfer.effectAllowed = 'copy'
+            event.dataTransfer.setData(WORKSPACE_IMAGE_DRAG_TYPE, serializeWorkspaceImageDrag({ sessionId, path: node.file?.path ?? node.path, name: node.name }))
+          }} onKeyDown={event => keyboard(event, node)} onClick={() => folder ? onToggle(node.path) : onSelect(node)}>
+          <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={11} className={folder ? undefined : 'invisible'} aria-hidden="true" />
+          {folder ? <HugeiconsIcon icon={Folder01Icon} size={15} aria-hidden="true" /> : <FileTypeIcon path={node.name} />}
+          <span className="files-tree-name">{node.name}</span>
+          {folder && !open && selected?.startsWith(node.path + '/') && <span className="files-tree-current-dot" title={t('workspace.fileTree.containsCurrent')} />}
+          {node.operation && <span className="files-tree-operation" data-operation={node.operation} title={t('workspace.changes.operation.' + node.operation)}>{t('workspace.changes.operation.' + node.operation)}</span>}
+          {node.staged && <span title={t('workspace.changes.staged')}>●</span>}
+        </Button>
+        {copyPathButton(workspaceAbsolutePath(node.file?.path ?? node.path, cwd), node.name, 'files-tree-copy')}
+      </div>
       {open && <ul role="group">{render(node.children, depth + 1)}{fileScope === 'all' && !query && <li role="none">{pageStatus(node.path)}</li>}</ul>}
     </li>
   })
@@ -97,6 +105,7 @@ export function FilesPane({ nodes, outsideNodes = [], directories, fileScope, gi
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      {cwd && copyPathButton(cwd, t('files.reference.workspace'))}
       {onOpenWorkspace && <Tooltip>
         <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={t('workspace.fileTree.openWorkspace')} onClick={onOpenWorkspace} />}><HugeiconsIcon icon={FolderOpenIcon} size={14} /></TooltipTrigger>
         <TooltipContent side="bottom">{t('workspace.fileTree.openWorkspace')}</TooltipContent>
