@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设备身份、用户开关、服务端发现、启动时 HTTP 传输、条件撤销和 endpoint。
-// [OUTPUT]: 提供本机远程状态、显式启停、在线发现刷新、账号暂停和进程关闭；后台握手固定传输，显式变更共用故障日志。
+// [OUTPUT]: 提供本机远程状态、显式启停、在线发现刷新和账号启停；本地开关沿用已有状态，联网连接和撤销复用发现与完整身份校验；显式变更共用故障日志。
 // [POS]: 托管与独立执行端共用的生命周期入口；状态代次隔离迟到网络结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -193,16 +193,20 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 		s.logError(err)
 		status := s.Status()
 		status.Phase = "error"
-		status.Reason = bindingReason(err)
+		status.Reason = serviceReason(err)
 		s.update(generation, status)
 		return s.Status(), err
 	}
 	var metadata *controlplane.RuntimeMetadata
 	if enabled {
 		if s.opts.Discover == nil {
-			return s.Status(), ErrUnsupported
+			err = ErrUnsupported
+		} else {
+			metadata, err = s.opts.Discover(ctx)
 		}
-		metadata, err = s.opts.Discover(ctx)
+		if err == nil {
+			err = ctx.Err()
+		}
 		if err == nil && !s.opts.supports(metadata) {
 			err = ErrUnsupported
 		}
@@ -215,6 +219,9 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 			if err == nil && value.PendingRevoke {
 				err = s.syncRevoke(ctx, state, metadata)
 			}
+		}
+		if err == nil {
+			err = ctx.Err()
 		}
 	}
 	if err == nil && !s.current(generation) {
@@ -268,21 +275,30 @@ func (s *Service) LoginChanged(ctx context.Context) error {
 
 // Logout 在撤销用户 OAuth 之前同步设备关闭；失败仍保留待同步状态。
 func (s *Service) Logout(ctx context.Context) error {
-	_, err := s.change(ctx, false, false)
-	if err != nil {
+	status, err := s.change(ctx, false, false)
+	if err != nil || status.Device == nil || !status.Device.PendingRevoke {
 		return err
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
-	state, err := s.loadStored()
-	if err != nil || state == nil {
+	if s.opts.Discover == nil {
+		return ErrUnsupported
+	}
+	metadata, err := s.opts.Discover(ctx)
+	if err != nil {
 		return err
 	}
-	value, err := state.Snapshot()
-	if err != nil || !value.PendingRevoke {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return s.syncRevoke(ctx, state, nil)
+	if metadata == nil {
+		return ErrUnsupported
+	}
+	state, err := s.openState(metadata)
+	if err != nil {
+		return err
+	}
+	return s.syncRevoke(ctx, state, metadata)
 }
 
 // Pause 用于账号切换或休眠；不改用户保存的开关。

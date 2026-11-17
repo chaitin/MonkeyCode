@@ -163,7 +163,17 @@ OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，�
 
 Linux 系统安装使用 sudo 发起者或 --run-as 指定的已有用户，状态根为该用户私有的 `/var/lib/monkeyai-runtime`。HOME 仍为真实用户主目录，用户工具缓存沿用其配置。程序和释放的 OMA 位于 `/opt/monkeyai-runtime/versions/<version>-<摘要前12位>`，由管理员写入。`/etc/monkeyai-runtime/install.json` 记录固定的 serviceMode（systemd/manual）、运行用户名称、UID/GID、主目录、shell、绑定目标、活动版本、待切换版本及 restartAfterUpgrade 重启意图；安装器不创建或删除 Linux 用户。environment.json 提供显式运行环境，service.env 供 systemd 使用，两者不写入 OAuth。manual 的 run 在子进程整个生命周期持有 install.lock，关闭启动检查与维护之间的空窗。卸载默认保留身份、数据及恢复记录；purge 删除固定状态根和安装配置，保留 install.lock 与状态根旁的空文件 `monkeyai-runtime.maintenance.lock`。运行命令与删除过程共用后者，避免状态目录删除后出现另一把锁。用户主目录、用户缓存与外部工作区保留。
 
-服务端声明 device_binding 后，runtime 在原目录创建 device.enc.json，保存 Ed25519 种子及 server/user/machine 和 issuer 归属。首次创建要求原凭据明确属于当前账号与服务器。密钥写入和登记确认使用持久原子替换；损坏、解密失败或身份不匹配时不覆盖原文件。只认证握手不启用远程访问。远程开关与待同步撤销一同保存，迟到 ready 不能越过本机状态代次；boot_id、活动连接和 restore_revoked 不落盘。设备文件保留到显式删除本机数据，不随凭据换发而更换。
+服务端声明 device_binding 后，runtime 在原目录创建 device.enc.json，保存 Ed25519 种子及 server/user/machine 归属。首次创建要求原凭据明确属于当前账号与服务器。密钥写入和登记确认使用持久原子替换；损坏、解密失败或身份不匹配时不覆盖原文件。只认证握手不启用远程访问。远程开关与待同步撤销一同保存，迟到 ready 不能越过本机状态代次；boot_id、活动连接和 restore_revoked 不落盘。设备文件保留到显式删除本机数据，不随凭据换发而更换。
+
+设备身份只由 server_id、user_id、machine_id 确定。
+设备文件的 server_url 保留旧格式兼容，不参与身份校验。
+换地址不改写设备文件，密钥、版本与开关保持不变。
+当前连接地址仍须匹配 OAuth 凭据；换地址后，各设备使用新地址登录。
+runtime 复用发现与完整身份校验，再绑定、发布或撤销设备。
+开启意图和待撤销记录驱动既有发现重试；身份或凭据不符时停止。
+本地读取和关闭不依赖发现或 OAuth；仍校验密文、账号、机器与执行密钥。
+关闭、退出和重登通知先保存关闭意图；原开关开启时，同时记录待撤销。
+已关闭的设备在网络恢复或重启后保持关闭。
 
 设备页的 `device_state_unavailable` 同时覆盖读取、解密、校验和写入失败，不能仅凭提示判定磁盘不可写。runtime 日志保留 `device.enc.json stage=...`：`decode_envelope` 表示外层 JSON 无效，`decrypt` 表示当前数据密钥无法验证密文，`decode_payload`、`seed`、`state_values` 表示解密后的结构或字段无效；`stat`、`read_file`、`lock`、`write` 保留系统错误。格式与解密诊断不输出文件正文、密钥或 OAuth。后台启动、显式开关与重登均记录失败阶段。
 

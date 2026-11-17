@@ -1,5 +1,5 @@
-// [INPUT]: 依赖已确认设备身份、独立凭据路径、数据密钥及可选安装执行密钥。
-// [OUTPUT]: 提供设备状态、显式开关及持久化确认；ready 落盘后通知调用方，既有版本不得回退。故障保留阶段与 I/O 原因。
+// [INPUT]: 依赖已确认设备身份、当前连接地址、独立凭据路径、数据密钥及可选安装执行密钥。
+// [OUTPUT]: 按 server/user/machine 复用设备密钥和开关；历史地址不参与身份判定，联网打开仍核对当前凭据；状态代次隔离开关变更前的回执，登记与授权版本不得回退。
 // [POS]: 执行设备的本机身份边界；不保存 OAuth、boot 或临时恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -76,7 +76,7 @@ type Snapshot struct {
 
 type storedState struct {
 	Version             uint64          `json:"version"`
-	ServerURL           string          `json:"server_url"`
+	ServerURL           string          `json:"server_url"` // 保留旧文件格式；不参与身份或连接地址判定。
 	Identity            device.Identity `json:"identity"`
 	Seed                string          `json:"seed"`
 	Enabled             bool            `json:"enabled"`
@@ -109,7 +109,7 @@ func OpenState(options StateOptions) (*State, error) {
 		return nil, err
 	}
 	id, server := s.id, s.server
-	// 原凭据必须明确属于本账号和 issuer；不能凭相同 userId 认领旧目录。
+	// 当前凭据必须属于已确认的服务器地址和账号；设备文件还须匹配完整 server/user/machine。
 	credentialsDir := options.CredentialsDir
 	if credentialsDir == "" {
 		credentialsDir = options.ProfileDir
@@ -160,7 +160,7 @@ func OpenState(options StateOptions) (*State, error) {
 }
 
 // LoadStoredState 在断网或退出登录时读取已有身份，不请求发现、不生成替代密钥。
-// ServerID 可省略；密文中的 server/user/machine 和 issuer 仍须完整校验。
+// ServerID 可省略；读取后采用本机记录的完整身份，联网操作仍须用发现结果调用 OpenState。
 func LoadStoredState(options StateOptions) (*State, error) {
 	if _, err := os.Stat(filepath.Join(options.ProfileDir, StateFile)); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -381,7 +381,7 @@ func (s *State) read() (storedState, error) {
 		return storedState{}, &stateError{"payload_version", ErrState}
 	}
 	normalized, idErr := value.Identity.Normalized()
-	if idErr != nil || normalized != value.Identity || value.ServerURL != s.server || value.Identity.UserID != s.id.UserID || value.Identity.MachineID != s.id.MachineID || (s.id.ServerID != "" && value.Identity.ServerID != s.id.ServerID) {
+	if idErr != nil || normalized != value.Identity || value.Identity.UserID != s.id.UserID || value.Identity.MachineID != s.id.MachineID || (s.id.ServerID != "" && value.Identity.ServerID != s.id.ServerID) {
 		return storedState{}, &stateError{"identity", ErrIdentity}
 	}
 	seed, err := base64.RawURLEncoding.Strict().DecodeString(value.Seed)

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖服务状态代次、可信发现、设备开关和 endpoint 生命周期。
-// [OUTPUT]: 执行身份恢复、撤销重试、发布重连及发现恢复；共用服务故障日志，控制回执落盘即通知绑定完成。
+// [OUTPUT]: 执行身份恢复、撤销重试与发布重连；每轮发现后核对完整身份，再绑定、发布或撤销；控制回执落盘即通知绑定完成。
 // [POS]: Service 的后台协调循环；在线能力变化重建隧道，沿用授权和开关，控制 ready 落盘后才消费恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -46,8 +46,8 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 			status.Phase = "error"
 		}
 		s.update(generation, status)
-		// 已保存的开启意图允许重新发现；身份、凭据和撤销错误仍终止恢复。
-		retryDiscovery := status.Device != nil && status.Device.Enabled &&
+		// 开启意图与待撤销记录驱动发现重试；身份和凭据不符仍终止恢复。
+		retryDiscovery := status.Device != nil && (status.Device.Enabled || status.Device.PendingRevoke) &&
 			(errors.Is(err, ErrUnsupported) || errors.Is(err, controlplane.ErrRuntimeMetadata) || errors.Is(err, controlplane.ErrRuntimeUpgrade))
 		if terminalServiceError(err) && !retryDiscovery {
 			return
@@ -78,18 +78,6 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 			return err
 		}
 		s.update(generation, ServiceStatus{Phase: "checking", Device: &value})
-		if value.PendingRevoke {
-			s.op.Lock()
-			if !s.current(generation) {
-				s.op.Unlock()
-				return context.Canceled
-			}
-			err = s.syncRevoke(ctx, state, nil)
-			s.op.Unlock()
-			if err != nil && !controlplane.IsStatus(err, 412) {
-				return err
-			}
-		}
 	}
 	metadata, err := s.opts.Discover(ctx)
 	if err != nil {
@@ -100,7 +88,7 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 	}
 	if metadata == nil {
 		status := s.Status()
-		if status.Device != nil && status.Device.Enabled {
+		if status.Device != nil && (status.Device.Enabled || status.Device.PendingRevoke) {
 			return ErrUnsupported
 		}
 		status.Phase = "unsupported"
