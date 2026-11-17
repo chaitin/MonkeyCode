@@ -76,6 +76,25 @@
       }
     },
     {
+      "name": "_monkeyai/kb/image",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按当前账号读取知识库图标，返回 data URL 和实际路径",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/kb/save",
       "direction": "client→runtime",
       "kind": "request",

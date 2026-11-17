@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记账号知识库与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区。
+ * [OUTPUT]: 登记账号知识库、图标与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区。
  * [POS]: 客户端和 runtime 方法契约的唯一来源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -306,6 +306,7 @@ export const MONKEYAI_METHODS = {
   // ---------- 账号知识库；不经过执行设备的远程通道 ----------
   knowledgeBasesList: request<EnvironmentScope & KnowledgeBaseQuery>('_monkeyai/kb/list', '分页查询账号可访问的知识库', shape({ serverUrl: 'string', userId: 'string', owner: ['all', 'team', 'mine', 'shared'], page: 'number', page_size: 'number', q: 'string?', tag_ids: 'string[]?' })),
   knowledgeBasesGet: request<EnvironmentScope & { id: string }>('_monkeyai/kb/get', '读取知识库详情和 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
+  knowledgeBasesImage: request<EnvironmentScope & { id: string }>('_monkeyai/kb/image', '按当前账号读取知识库图标，返回 data URL 和实际路径', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   knowledgeBasesSave: request<EnvironmentScope & { id?: string; etag?: string; input: KnowledgeBaseInput }>('_monkeyai/kb/save', '创建或修改个人知识库；修改携带原 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string?', etag: 'string?', input: 'object' })),
   knowledgeBasesDelete: request<EnvironmentScope & { id: string; etag: string }>('_monkeyai/kb/delete', '按原 ETag 删除个人知识库及文档', shape({ serverUrl: 'string', userId: 'string', id: 'string', etag: 'string' })),
   knowledgePermissionsGet: request<EnvironmentScope & { id: string }>('_monkeyai/kb/permissions/list', '读取个人知识库授权与原 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),

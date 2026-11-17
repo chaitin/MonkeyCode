@@ -30,7 +30,7 @@ setKnowledgeBaseEnabled 沿资源偏好队列保存 knowledge_base_ids；与其�
 - `expert-avatar-fallback.css`：默认头像的局部尺寸与淡彩样式；图形默认占头像的 75%，调用方可通过 `--expert-avatar-icon-size` 单独指定；按明暗模式选择组件注入的固定颜色，以 10% 当前色叠加主题底色，兼容 Chromium 108 的局部动态色，独立于全局强调色；`data-plain` 去掉底色只留图形。
 - `store.ts` 的头像保存与 ZIP 导入分别检查当前 runtime 能力，先于远程操作落盘；图片响应保留实际路径。会话资源快照先比较引擎配置修订，再比较同一执行器的状态计数；专家切换后不让旧角色的大计数覆盖新角色。
 
-- `ResourceAvatar.tsx`：专家头像、连接器图标；通用助理和 `monkeyai-design` 使用 assets 内随包的原始透明 PNG 头像，不裁剪或重新编码，不请求远端；`variant="compact"` 将侧栏、输入框和专家选择列表的设计专家换为共用小图，默认入口保持原头像；其余经 runtime 取 data URL 与实际路径；版本一致才缓存，目录变化重读并隔离在途结果，旧 runtime 无路径响应只展示。
+- `ResourceAvatar.tsx`：专家头像、连接器图标；通用助理和 `monkeyai-design` 使用 assets 内随包的原始透明 PNG 头像，不裁剪或重新编码，不请求远端；`variant="compact"` 将侧栏、输入框和专家选择列表的设计专家换为共用小图，默认入口保持原头像；其余经 runtime 取 data URL 与实际路径；缓存和在途隔离委托 useResourceImage，目录变化重读，旧 runtime 无路径响应只展示。
 - `ResourceToggle.tsx`：资源和工具开关；新对话默认值通过 Tooltip 在悬停或键盘聚焦时说明，开关保留完整可访问名称；可注入启用前检查，保存期间禁用并统一报错。
 - `connector-context.ts`：筛选可用凭证并解析绑定；记住的绑定或唯一可用凭证只决定使用哪份凭证，不启用连接器；显式绑定失效不回退。
 - `connector-setup.ts`：保存一次凭证配置请求及启用回调；菜单卸载后交给页面弹窗继续。
@@ -52,5 +52,8 @@ setKnowledgeBaseEnabled 沿资源偏好队列保存 knowledge_base_ids；与其�
 专家 ZIP 的 `discoverExpert(path)` 只查询预览，`importExpert(path, sha256, connectors, hasAvatar)` 经既有 mutate 返回完整结果（包括部分失败）。带头像的导入在实际发送连接上核对独立能力。两者在 relay 窗口发起前拒绝，不发送本机路径到远端；复用 scoped 账号守卫，写入成功后的配置刷新失败只报告视图错误，不重放导入。
 
 本机 MCP 的 `tls_insecure_skip_verify` 随配置读取、测试和保存透传，界面不自动开启。
+
+- `KnowledgeBaseIcon.tsx`：知识库列表、详情与会话选择共用图标；绑定当前账号取图，等比显示自定义图片，缺省、加载中或失败回退资料夹；新摘要触发失败重试，同版本成功图片复用缓存，不建立执行设备连接。
+- `useResourceImage.ts`：资源头像和知识库图标共用的 64 项内存缓存；账号、观察路径和实际路径共同隔离版本；错版、请求失败与解码失败移除缓存，在途旧结果不能覆盖当前图片。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖现有账号业务 RPC 的方法名称和错误信封。
- * [OUTPUT]: 定义知识库（含读写授权、重学、移动与批量操作）、资源共享、接收者搜索和云电脑控制面的账号请求白名单、类型与响应；不包含会话执行或宿主管理方法。
+ * [OUTPUT]: 定义知识库（含图标读取、读写授权、重学、移动与批量操作）、资源共享、接收者搜索和云电脑控制面的账号请求白名单、类型与响应；不包含会话执行或宿主管理方法。
  * [POS]: 工作台到控制端账号代理的窄接口；方法白名单由主进程再次校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const ACCOUNT_REQUEST_METHODS = [
-  '_monkeyai/kb/list', '_monkeyai/kb/get', '_monkeyai/kb/save', '_monkeyai/kb/delete',
+  '_monkeyai/kb/list', '_monkeyai/kb/get', '_monkeyai/kb/image', '_monkeyai/kb/save', '_monkeyai/kb/delete',
   '_monkeyai/kb/permissions/list', '_monkeyai/kb/permissions/update', '_monkeyai/kb/documents/restudy',
   '_monkeyai/kb/documents/move', '_monkeyai/kb/documents/batch',
   '_monkeyai/kb/documents/list', '_monkeyai/kb/documents/get', '_monkeyai/kb/documents/save', '_monkeyai/kb/documents/delete',

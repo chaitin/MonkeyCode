@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与知识库整页、默认资源偏好、原生窗口入口、全局 Provider 和隔离账号内存资料及支持离开阻止的数据路由。
- * [OUTPUT]: 提供中英文、嵌套目录、长名称与简介、明暗主题、空态、功能缺失、网络失败及多层分组读写授权的可操作预览。
+ * [OUTPUT]: 提供中英文、嵌套目录、自定义图标及失败回退、长名称与简介、明暗主题、空态、功能缺失、网络失败及多层分组读写授权的可操作预览。
  * [POS]: 知识库浏览器夹具；新增、编辑、删除、移动、批量与共享仅修改内存，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -51,6 +51,14 @@ if (params.has('permissions')) bases = bases.map((kb, i) => {
   const write = owner || i === 1 || i === 6
   return { ...kb, permissions: { effective_access_level: write ? 'read_write' : 'read_only', can_read: true, can_write_content: write, can_manage_permissions: owner, can_manage_knowledge_base: owner, can_delete_knowledge_base: owner } }
 })
+// ---- 图标夹具：矩形位图验证等比显示，不访问远端图片 ----
+if (params.has('icons')) bases = bases.map((kb, i) => ({ ...kb, avatar_path: i === 3 ? undefined : `/api/v1/kb/${kb.id}/avatar?v=preview` }))
+const iconCanvas = document.createElement('canvas')
+iconCanvas.width = 48; iconCanvas.height = 32
+const iconContext = iconCanvas.getContext('2d')!
+iconContext.fillStyle = '#dc7c32'; iconContext.fillRect(0, 0, 48, 32)
+iconContext.fillStyle = '#ffffff'; iconContext.fillRect(12, 8, 10, 16); iconContext.fillRect(26, 8, 10, 16)
+const iconDataUrl = iconCanvas.toDataURL('image/png')
 const grants = new Map<string, KnowledgeGrant[]>(bases.filter(kb => kb.user?.id === userId).map(kb => [kb.id, [{ id: uuid(800), user_id: shareUsers[0].id, user: shareUsers[0], access_level: 'read_only' }]]))
 let documents: KnowledgeDocument[] = bases.flatMap(kb => Array.from({ length: 6 }, (_, i) => ({
   id: uuid(Number(kb.id.slice(-2)) * 100 + i), kb_id: kb.id,
@@ -86,7 +94,11 @@ window.monkeyai = {
     if (params.get('scene') === 'error') return { error: { code: -32600, message: 'Invalid request', data: { reason: 'knowledge_unavailable' } } }
     if (params.get('scene') === 'network-error') return { error: { code: -32603, message: 'connection_refused' } }
     let result: unknown
-    if (method === '_monkeyai/users/search') result = shareUsers.filter(user => !p.q || [user.name, user.email].join(' ').toLowerCase().includes(p.q.toLowerCase()))
+    if (method === '_monkeyai/kb/image') {
+      const kb = bases.find(kb => kb.id === p.id)
+      if (!kb?.avatar_path || params.has('fail-image')) return { error: { code: -32603, message: 'resource_image_unavailable' } }
+      result = { path: kb.avatar_path, dataUrl: iconDataUrl }
+    } else if (method === '_monkeyai/users/search') result = shareUsers.filter(user => !p.q || [user.name, user.email].join(' ').toLowerCase().includes(p.q.toLowerCase()))
     else if (method === '_monkeyai/groups/search') result = shareGroups.filter(group => !p.q || group.name.toLowerCase().includes(p.q.toLowerCase()))
     else if (method === '_monkeyai/kb/permissions/list' || method === '_monkeyai/kb/permissions/update') {
       const kb = bases.find(kb => kb.id === p.id)!

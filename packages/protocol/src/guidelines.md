@@ -9,7 +9,7 @@
 知识库查询支持 all 权限范围；资源默认偏好保存 knowledge_base_ids，新会话继承，未配置时不启用；会话通过独立 knowledge_selection 覆盖，空数组清空。
 
 
-- `knowledge-bases.ts`：有效权限分开内容写入与整库管理；授权快照带 ETag，文档修改、移动、删除及批量写入携带读取版本。权限缺省兼容旧服务端。目录节点包含父节点、类型和同级位置；缺省兼容平铺旧服务端。账号知识库、文档学习状态、分页、排序移动及批量逐项回执契约（单次最多 200 项）；内置连接器 ID 与文本导入预算由客户端共用。
+- `knowledge-bases.ts`：可选 avatar_path 保留服务端图标版本；`_monkeyai/kb/image` 按账号和库 ID 取图，返回 data URL 与实际路径。有效权限分开内容写入与整库管理；授权快照带 ETag，文档修改、移动、删除及批量写入携带读取版本。权限缺省兼容旧服务端。目录节点包含父节点、类型和同级位置；缺省兼容平铺旧服务端。账号知识库、文档学习状态、分页、排序移动及批量逐项回执契约（单次最多 200 项）；内置连接器 ID 与文本导入预算由客户端共用。
 
 - `environments.ts`：云电脑账号、分页、幂等变更和状态契约；连接同时要求 machine_id、当前观察代次及就绪标志，名称使用 128 UTF-8 字节上限；不包含仅见于开发稿的计算预留字段。
 - `goal.ts`：新目标默认 Token 预算与 null 恢复系统默认额度的语义、引擎目标快照、版本化控制和回执契约；持久版本在同一会话跨目标递增，不用流式事件序号排序。SessionGoalSummary 只保留状态、当前标记和持久版本。
@@ -75,7 +75,7 @@
 
 `production-timing.ts` 提供目标片长、唯一正文时长、逐项对白/动作/停顿/反应估时时间线与精确正文复核快照的共享校验；允许确可并行的事件重叠，禁止时间线越镜长；按事件区间并集检查完整镜长覆盖，头/中/尾空档以 production_shot_unbudgeted_time 报出具体区间及已覆盖毫秒，防止只加长秒数而未安排起势、动作或反应，并行动作相加不能掩盖空白。`targetDurationMs` 仅用户确认，旧无目标记录可读但不凭分镜合计补值；时长问题携带镜号、期望和实际毫秒，阻止完成确认、费用授权和新生成，组装按独立目标核验。复核只证明已记录审查，不等于实测表演可行。normalizeStoryboardDuration 只规范化与登记镜长相符的元数据，保留叙事正文；歧义/数值冲突拒绝，缺元数据仅补录登记值，不能更改原任务镜长。历史视频估时与输入快照只读保留，原任务恢复不补录或改写旧输入，不恢复 repair_timing / advance 动作。
 
-`resources.ts` 的个人专家写入允许可选 avatar：PNG/JPEG/WebP data URL，最多 256 KiB、512×512；省略保留，null 删除。所有者详情以 avatar_path 返回读取地址，私有存储键不进入协议。ResourceSupport.expertAvatar=1 表示 runtime 支持头像保存，expertImportAvatar=1 表示支持本机 ZIP 头像导入；ExpertImportPreview.avatar 与导入图片一致。ResourceImage.path 是实际读取路径；旧 runtime 可缺省，客户端不得按预期路径缓存。
+`resources.ts` 的个人专家写入允许可选 avatar：PNG/JPEG/WebP data URL，最多 256 KiB、512×512；省略保留，null 删除。所有者详情以 avatar_path 返回读取地址，私有存储键不进入协议。ResourceSupport.expertAvatar=1 表示 runtime 支持头像保存，expertImportAvatar=1 表示支持本机 ZIP 头像导入；ExpertImportPreview.avatar 与导入图片一致。ResourceImage 是专家、连接器和知识库图标的共用回执；path 是实际读取路径，旧 runtime 可缺省，客户端不得按预期路径缓存。
 
 - `image-processing.ts`：纯图片状态、执行端和错误信封；严格解包 UI/Agent 返回值，不加载原生模块。
 

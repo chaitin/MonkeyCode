@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖专家目录的 avatar_path、连接器目录的 icon_path 与控制面 API。
- * [OUTPUT]: 提供 ResourceImage，按目录 id 带账号凭证读取头像或图标，返回 data URL 及实际使用的目录路径，供客户端核对版本。
- * [POS]: sync 的资源图片代取；界面的 CSP 只放行 data: 图片，读取路径只取自目录，不接受界面给的地址。
+ * [INPUT]: 依赖专家和连接器目录、知识库详情的图标路径与控制面 API。
+ * [OUTPUT]: 提供 ResourceImage 与 KnowledgeImage，带账号凭证读取图标，返回 data URL 和实际路径；共用有界缓存。
+ * [POS]: sync 的资源图片代取；知识库每次先核对可访问详情，路径只取自服务端，禁止重定向。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package sync
@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	// 服务端限制上传 1 MiB；留余量，超过就当作异常数据
+	// 图片读取有独立预算，超出时拒绝写入内存和磁盘缓存。
 	maxImageBytes = 2 << 20
 	// 内存里最多留这么多张、这么多字节（data URL 的长度）；路径带 ?v= 摘要，内容变了路径就变，旧条目自然不再命中
 	maxImageMemory      = 128
@@ -81,12 +81,42 @@ func (r *ResourceSync) imagePathLocked(kind, id string) (string, bool) {
 // ResourceImage 读取专家头像或连接器图标，返回 {dataUrl, path}；path 保留读取开始时的版本。
 func (r *ResourceSync) ResourceImage(ctx context.Context, kind, id string) (map[string]any, error) {
 	r.mu.Lock()
-	if r.stopped {
-		r.mu.Unlock()
+	path, ok := r.imagePathLocked(kind, id)
+	r.mu.Unlock()
+	if !ok {
 		return nil, errImageUnavailable
 	}
-	path, ok := r.imagePathLocked(kind, id)
+	return r.resourceImage(ctx, path)
+}
+
+// KnowledgeImage 先读取当前可访问的知识库详情，再复用图片缓存；撤权后不能从磁盘读回旧图。
+func (r *ResourceSync) KnowledgeImage(ctx context.Context, id string) (map[string]any, error) {
+	r.mu.Lock()
+	stopped := r.stopped
+	r.mu.Unlock()
+	if stopped {
+		return nil, errImageUnavailable
+	}
+	result, err := controlplane.NewResourceClient(r.o.API, r.o.UserID).Knowledge(ctx, "get", map[string]any{"id": id})
+	if err != nil {
+		return nil, err
+	}
+	detail, ok := result.(*controlplane.ResourceDetail)
 	if !ok {
+		return nil, errImageUnavailable
+	}
+	path, ok := controlplane.ResourcePath(detail.Resource["avatar_path"])
+	parsed, err := url.Parse(path)
+	if !ok || err != nil || parsed.Path != "/api/v1/kb/"+id+"/avatar" {
+		return nil, errImageUnavailable
+	}
+	return r.resourceImage(ctx, path)
+}
+
+// resourceImage 按已核对的路径合并读取，保持读取开始时的版本。
+func (r *ResourceSync) resourceImage(ctx context.Context, path string) (map[string]any, error) {
+	r.mu.Lock()
+	if r.stopped {
 		r.mu.Unlock()
 		return nil, errImageUnavailable
 	}
@@ -171,7 +201,7 @@ func (r *ResourceSync) loadImage(path string, load *imageLoad) {
 func (r *ResourceSync) fetchImage(path string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(r.ctx, imageTimeout)
 	defer cancel()
-	response, err := r.o.API.Fetch(ctx, path, controlplane.RequestOptions{Accept: "image/png, image/jpeg, image/webp, image/gif", Timeout: imageTimeout})
+	response, err := r.o.API.Fetch(ctx, path, controlplane.RequestOptions{Accept: "image/png, image/jpeg, image/webp, image/gif", Timeout: imageTimeout, NoRedirect: true})
 	if err != nil {
 		var failure *controlplane.Error
 		if errors.As(err, &failure) && failure.Status == http.StatusNotFound {

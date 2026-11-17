@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖账号请求代理、调用方注入的身份守卫和知识库协议。
- * [OUTPUT]: 提供绑定账号的知识库与文档客户端（含版本校验、读写授权、重新学习、移动与批量操作）；目录读取全部摘要页，可中止后续页；导入仅接受有界 UTF-8 文本，按扩展名确定正文格式。
+ * [OUTPUT]: 提供绑定账号的知识库、图标与文档客户端（含版本校验、读写授权、重新学习、移动与批量操作）；目录读取全部摘要页，可中止后续页；导入仅接受有界 UTF-8 文本，按扩展名确定正文格式。
  * [POS]: 设置页到账号控制面的接缝；请求前后核对身份，不重放写操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { KNOWLEDGE_DIRECTORY_PAGE_SIZE, KNOWLEDGE_DOCUMENT_MAX_BYTES } from '@monkeyai/protocol'
-import type { EnvironmentScope, KnowledgeBaseDetail, KnowledgeBaseInput, KnowledgeBasePage, KnowledgeBaseQuery, KnowledgeDocument, KnowledgeDocumentInput, KnowledgeDocumentPage, KnowledgeDocumentQuery, KnowledgeDocumentSummary, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeDocumentBatchResult, KnowledgeGrantInput, KnowledgeGrantsDetail } from '@monkeyai/protocol'
+import type { EnvironmentScope, KnowledgeBaseDetail, KnowledgeBaseInput, KnowledgeBasePage, KnowledgeBaseQuery, KnowledgeDocument, KnowledgeDocumentInput, KnowledgeDocumentPage, KnowledgeDocumentQuery, KnowledgeDocumentSummary, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeDocumentBatchResult, KnowledgeGrantInput, KnowledgeGrantsDetail, ResourceImage } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { requestAccount } from './account'
 
@@ -23,6 +23,7 @@ export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolea
   return {
     list: (query: KnowledgeBaseQuery) => request<KnowledgeBasePage>(M.knowledgeBasesList.name, query),
     get: (id: string) => request<KnowledgeBaseDetail>(M.knowledgeBasesGet.name, { id }),
+    image: (id: string) => request<ResourceImage>(M.knowledgeBasesImage.name, { id }),
     save: (input: KnowledgeBaseInput, id?: string, etag?: string) => request<KnowledgeBaseDetail>(M.knowledgeBasesSave.name, { input, id, etag }),
     remove: (id: string, etag: string) => request(M.knowledgeBasesDelete.name, { id, etag }),
     permissions: (id: string) => request<KnowledgeGrantsDetail>(M.knowledgePermissionsGet.name, { id }),

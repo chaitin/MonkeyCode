@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源归属、标签与带版本详情契约。
- * [OUTPUT]: 提供知识库权限、带版本授权与文档写入契约、目录分页及内置连接器标识。
+ * [OUTPUT]: 提供知识库图标路径、权限、带版本授权与文档写入契约、目录分页及内置连接器标识。
  * [POS]: 独立账号资源契约；会话按库选择，runtime 收窄服务端 MCP 的访问范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -43,6 +43,8 @@ export interface KnowledgeGrantsDetail { grants: KnowledgeGrant[]; revision: num
 export interface KnowledgeBase extends ResourceOwnership {
   id: string
   name: string
+  /** 当前账号可读取的版本化图标路径；缺省或 null 使用默认图标。 */
+  avatar_path?: string | null
   description: string
   enabled: boolean
   /** 缺省表示旧服务端；显式权限始终优先于创建者推断。 */

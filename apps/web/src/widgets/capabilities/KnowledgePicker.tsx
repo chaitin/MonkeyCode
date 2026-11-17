@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖当前账号、知识库分页查询和当前会话或草稿的已选库。
+ * [INPUT]: 依赖当前账号、知识库分页查询与共享图标、当前会话或草稿的已选库。
  * [OUTPUT]: 提供独立知识库多选面板；功能缺失显示空态，加载失败允许重试。
  * [POS]: composer 的账号资源入口；不读取连接器开关，保存确认后才更新选中态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,6 +15,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useAuth } from '@/entities/account/store'
 import { useKnowledgeClient } from '@/features/settings/useKnowledgeClient'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
+import { KnowledgeBaseIcon } from '@/features/settings/KnowledgeBaseIcon'
 import { PickerSearchInput } from '@/shared/ui/PickerSearchInput'
 import { errorMessage } from '@/shared/errors'
 
@@ -78,7 +79,7 @@ function AccountKnowledgePicker({ ids, disabled, onChange, onManage, userId, ser
         {state.data?.knowledge_bases.map(item => <DropdownMenuCheckboxItem key={item.id} checked={ids.includes(item.id)} closeOnClick={false}
           label={item.name} className="capability-choice" disabled={busy || searching || Boolean(state.error) || !ids.includes(item.id) && (!item.enabled || ids.length >= KNOWLEDGE_SELECTION_LIMIT)}
           onCheckedChange={checked => { void choose(checked ? [...ids, item.id] : ids.filter(id => id !== item.id)) }}>
-          <span className="capability-initial" aria-hidden="true"><HugeiconsIcon icon={LibraryIcon} size={18} /></span>
+          <span className="capability-initial" aria-hidden="true"><KnowledgeBaseIcon kb={item} /></span>
           <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span>
             {item.description && <span className="capability-description">{item.description}</span>}
             <span className="capability-description">{t('settings.knowledgeBases.counts', { learned: item.learned_count, total: item.document_count })}</span>

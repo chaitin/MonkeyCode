@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置表面、主题文字与动效变量，以及知识库组件语义类名。
- * [OUTPUT]: 目录与骨架复用 resource-layout.css；补充权限、学习进度和整卡打开样式，以及空态、固定窗口、详情页头、批量工具栏和独立滚动区域。
+ * [OUTPUT]: 目录与骨架复用 resource-layout.css；补充权限、学习进度和整卡打开样式，以及空态、固定窗口、图标与库名垂直居中的详情页头、批量工具栏和独立滚动区域。
  * [POS]: 只作用于知识库；选中项背景高亮，拖放使用插入线和目标描边，滚动条复用共享显隐，减少动态效果时关闭动画。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -113,7 +113,7 @@
 .knowledge-window-state > button { align-self: flex-start; }
 .knowledge-detail { flex: 1; min-height: 0; gap: 0; overflow: hidden; animation: none; }
 .knowledge-detail-header { display: flex; align-items: center; gap: 10px; flex-shrink: 0; height: 56px; padding: 0 20px; border-bottom: 1px solid var(--settings-divider); }
-.knowledge-detail-header .knowledge-book { width: 28px; height: 28px; border-radius: 7px; }
+.knowledge-detail-header .knowledge-book { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 7px; }
 .knowledge-detail-heading { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
 .knowledge-detail-heading h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 1.4; font-weight: 600; letter-spacing: -.01em; outline: none; }
 .knowledge-detail-access { flex-shrink: 0; padding: 2px 6px; border-radius: 4px; background: var(--settings-group); color: var(--knowledge-muted); font-size: 10px; line-height: 16px; white-space: nowrap; }

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号目录客户端、目录组树与筛选、共享浮层和滚动条显隐、目录、阅读与原地编辑组件。
+ * [INPUT]: 依赖账号目录客户端、目录组树与筛选、知识库图标、共享浮层和滚动条显隐、目录、阅读与原地编辑组件。
  * [OUTPUT]: 提供整个知识库页面，目录和正文独立滚动，按权限阅读与文档及文件夹操作、拖放排序与批量移动删除；批量入口用图标，选择摘要和动作分行。
  * [POS]: 知识库浏览边界；单行页头按需展开简介，正文原地编辑并确认未保存离开，专注模式收起目录与页头。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -17,6 +17,7 @@ import type { KnowledgeClient } from '@/services/knowledge-bases'
 import { observeScrollActivity } from '@/shared/scroll-activity'
 import { buildKnowledgeTree, filterKnowledgeTree, knowledgeNodePath } from '@/features/settings/knowledge-tree'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
+import { KnowledgeBaseIcon } from '@/features/settings/KnowledgeBaseIcon'
 import { toast } from 'sonner'
 import { knowledgePermissions, knowledgeWrite, knowledgeWriteError } from '@/features/settings/knowledge-permissions'
 import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
@@ -132,7 +133,7 @@ export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessErro
   return <>
       {!readable && editing?.kind !== 'document' ? <div className="knowledge-page">{accessError ? <KnowledgeError error={accessError} onRetry={() => onRefresh?.()} /> : <p role="status">{t('settings.knowledgeBases.noAccess')}</p>}<KnowledgeRefresh loading={false} onRefresh={() => { state.refresh(); onRefresh?.() }} /></div> : <div className="knowledge-page knowledge-detail" data-focus={focused || undefined} data-editing={editing?.kind === 'document' || undefined}>
         <header className="knowledge-detail-header">
-          <span className="knowledge-book" aria-hidden="true"><HugeiconsIcon icon={LibraryIcon} size={18} strokeWidth={1.5} /></span>
+          <span className="knowledge-book" aria-hidden="true"><KnowledgeBaseIcon kb={kb} /></span>
           <div className="knowledge-detail-heading">
             <h1 title={kb.name}>{kb.name}</h1>
             {versioned && <span className="knowledge-detail-access">{t('settings.knowledgeBases.access.' + (permissions.can_manage_permissions ? 'owner' : permissions.effective_access_level || 'none'))}</span>}

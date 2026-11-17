@@ -106,7 +106,7 @@ export interface ResourceTags {
   tags: ResourceTag[]
 }
 export type SkillTags = ResourceTags
-/** 专家头像或连接器图标：runtime 带账号凭证读取后转成 data URL，界面的 CSP 只放行 data: 图片 */
+/** 专家头像、连接器或知识库图标的共用回执；runtime 带账号凭证读取，界面使用 data URL。 */
 export interface ResourceImage {
   dataUrl: string
   /** runtime 实际使用的目录路径；旧 runtime 不返回，客户端不得按预期路径缓存。 */
