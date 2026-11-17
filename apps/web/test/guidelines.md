@@ -31,6 +31,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `markdown-code.browser.mjs`、`markdown-code-preview.html`、`markdown-code-preview.tsx`：真实高亮与生产样式验证短块无无效展开入口、长块及高亮失败纯文本回退可展开/收起、内容缩短后移除入口，并保留横向滚动、复制、折叠与输入；覆盖深浅和宽窄窗口，`--electron22` 使用兼容构建，不连接真实账号，不代替 Win7 真机。
+
 - `message-quotes.browser.mjs`、`message-quotes-preview.html`、`message-quotes-preview.tsx`：真实 Chromium 的整条/选段、确认、移除、发送、来源和返回交互，覆盖深浅及窄屏；不连接真实账号，不冒充 Win7 真机。
 - `message-quotes.test.ts`：独立验证引用校验、草稿恢复、替换/移除、引用-only 门禁、命令冲突、发送失败与队列编辑；不修改既有夹具。
 - `message-quotes-dom.test.ts`：真实 DOM 选段、重复文字、UTF-16、Shadow DOM、控件过滤及返回偏移。
