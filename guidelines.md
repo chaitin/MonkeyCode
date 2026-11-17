@@ -86,4 +86,8 @@ Desktop 远程文件读取复用设备代理，请求携带连接票据与文件
 报告独立于会话目录，删除会话不丢弃待传统计。
 OhMyAgent 与 MonkeyCode 服务端按独立仓库维护。
 
+Linux Desktop 的图片 worker 与设计进程使用随包 Node 24.22.0。
+两者不加载 Electron，避开系统 GLib 与 libvips 的符号冲突。
+其他平台保持 utilityProcess；Go runtime 与能力协议不变。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

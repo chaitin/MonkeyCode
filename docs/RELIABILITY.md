@@ -25,7 +25,7 @@
 - 配置在服务端算、运行时热应用（不变量 4）；
 - 客户端无持久状态（不变量 3），运行时是会话的唯一权威并有崩溃和解（第 11 节）。
 
-【现状】Go runtime 位于 `apps/runtime`，不链接 sharp 或 vectorizer。`apps/design-provider` 承担画布、媒体和设计专家提供方，由 [design-provider.ts](../apps/desktop/src/main/design-provider.ts) 使用 `utilityProcess.fork` 启动。main 交付 runtime 端点并监督这个子进程。Go 侧读取、校验并发布能力专家包，属于资源编目，不等于执行设计提供方代码。
+【现状】Go runtime 位于 `apps/runtime`，不链接 sharp 或 vectorizer。`apps/design-provider` 承担画布、媒体和设计专家提供方，由 [design-provider.ts](../apps/desktop/src/main/design-provider.ts) 经统一 worker 启动边界拉起；Linux 指定随包 Node，其他平台使用 `utilityProcess.fork`。main 交付 runtime 端点并监督这个子进程。Go 侧读取、校验并发布能力专家包，属于资源编目，不等于执行设计提供方代码。
 
 【现状，2026-11-13】main 的两处 sharp 调用已迁入独立图片 worker。一次隔离预检决定是否允许设计进程按需加载 sharp；桌面后续运行故障不覆盖设计状态。新图片任务先检查能力，已受理任务仍可取回原图；检查点恢复不重新提交模型。实现与验收边界见 [sharp 可选图像能力技术方案](SHARP-OPTIONAL-CAPABILITY-PLAN.md)。
 
@@ -102,9 +102,9 @@ declared → resolved（平台、依赖、开关检查）→ 懒激活 → ready
 | 本机独立进程 | 原生图片库、复杂格式解析和设计能力 | 不持有 OAuth token 或 profile 数据密钥；仅交付必要的本机传输凭据 |
 | 服务端 Agent Runtime | 依赖模型或重计算，且无需本地文件 | 按 DESIGN-CANVAS-ARCHITECTURE 第 3.1 节演进 |
 
-【现状】Desktop 已采用 main 启动 Node 设计提供方的 utility process；Go runtime 不依赖 Electron。端点通过 `postMessage` 交付，不经日志传播。
+【现状】Desktop 由 main 启动设计提供方；Linux 使用随包 Node，其他平台使用 utility process；Go runtime 不依赖 Electron。端点通过 `postMessage` 交付，不经日志传播。
 
-【目标】headless 执行端缺少 Electron 宿主，需要独立的能力发行物与监督者。这属于无宿主运行时的能力分发工作；Desktop 继续使用既有 utility process。
+【目标】headless 执行端缺少 Electron 宿主，需要独立的能力发行物与监督者。这属于无宿主运行时的能力分发工作；Desktop 按平台使用随包 Node 或 utility process。
 
 ### 5.4 分发与远程控制【目标】
 
@@ -210,6 +210,6 @@ runtime 和设计提供方复用 `restart-policy.ts`：退避从 1 秒增长到 
 ## 11. 需要决策
 
 1. **现有清单如何扩展健康信息。** 保持在线能力与专家文件包的分工，明确平台、自检和故障状态的兼容策略。
-2. **Headless 能力的发行方式。** 为无 Electron 的执行端选择受监督的 Node 运行环境或自包含发行物；Desktop 继续使用既有 utility process。
+2. **Headless 能力的发行方式。** 为无 Electron 的执行端选择受监督的 Node 运行环境或自包含发行物；Desktop 按平台使用随包 Node 或 utility process。
 3. **健康上报的范围。** 只含错误码、版本与平台，需要产品与隐私确认；控制面（MonkeyCode 另仓）需要配合聚合与自动止损。
 4. **是否写入不变量。** 建议 ARCHITECTURE.md 增加：“可选能力的故障只以状态出现，不影响对话内核”，以及“每次发布都能按平台分批放量并远程止损”。

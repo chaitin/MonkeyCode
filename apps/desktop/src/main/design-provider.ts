@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖 Electron utilityProcess、入口注入的设计能力路径、内置 CA 读取及共享重启策略。
+ * [INPUT]: 依赖原生 worker 启动边界、设计能力路径、内置 CA 读取及共享重启策略。
  * [OUTPUT]: 向每个设计子进程交付同一份 SharpPreflight，不转发桌面 worker 健康状态； 提供设计能力进程启动、运行时端点与服务端 CA 范围交付、退出回收。
  * [POS]: main 的设计能力监督者；Go runtime 通过协议接入独立进程的能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { app, utilityProcess, type UtilityProcess } from 'electron'
+import { app } from 'electron'
+import { forkNativeWorker, type NativeWorker } from './native-worker'
 import type { RuntimeEndpoint, SharpPreflight } from '@monkeyai/protocol'
 import { readBuiltinCertificates } from './server-certificates'
 import { runtimeOutputLogger } from './logging'
@@ -17,7 +18,7 @@ import { initialRestartState, recordReady, recordUnexpectedExit, restartDelayMs,
 
 const STOP_GRACE_MS = 3_000
 
-let child: UtilityProcess | null = null
+let child: NativeWorker | null = null
 type DesignOptions = { entry: string; version: string; expertDir: string; imagePreflight?: Promise<SharpPreflight> }
 let options: DesignOptions | null = null
 let endpoint: RuntimeEndpoint | null = null
@@ -28,10 +29,10 @@ let stopping = false
 
 function start(): void {
   if (!options || child || stopping) return
-  const proc = utilityProcess.fork(options.entry, [], { serviceName: 'monkeyai-design', stdio: ['ignore', 'pipe', 'pipe'] })
-  child = proc
   const stdout = runtimeOutputLogger('stdout', 'design')
   const stderr = runtimeOutputLogger('stderr', 'design')
+  const proc = forkNativeWorker(options.entry, 'monkeyai-design', line => stderr.write(line + '\n'))
+  child = proc
   proc.stdout?.on('data', (data: Buffer) => stdout.write(data))
   proc.stderr?.on('data', (data: Buffer) => stderr.write(data))
   // 只有未打包的开发构建允许 respub 直连调试；打包后即使环境变量存在也不启用。

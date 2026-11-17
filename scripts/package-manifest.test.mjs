@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { BIN_FILTER, BIN_PROGRAMS, GO_PROGRAMS, RUST_PROGRAMS, WINDOWS_PROGRAMS, binDirectoryProblems, binFiles, goPrograms, programFile, resourceEntryAllowed, resourcesProblems } from './package-manifest.mjs'
+import { BIN_FILTER, BIN_PROGRAMS, GO_PROGRAMS, RUST_PROGRAMS, WINDOWS_PROGRAMS, LINUX_PROGRAMS, binDirectoryProblems, binFiles, goPrograms, programFile, resourceEntryAllowed, resourcesProblems } from './package-manifest.mjs'
 
 const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
 const { load: yaml } = load('js-yaml')
@@ -45,12 +45,12 @@ function touch(file) {
 test('the bin filter in electron-builder.yml is exactly the manifest, and the manifest names every shipped program', () => {
   const bin = configuration().extraResources.find(entry => entry.to === 'bin')
   assert.deepEqual(bin.filter, BIN_FILTER, 'bin 过滤器必须与 scripts/package-manifest.mjs 的 BIN_FILTER 一致')
-  assert.deepEqual(BIN_PROGRAMS, [...GO_PROGRAMS, ...WINDOWS_PROGRAMS, ...RUST_PROGRAMS])
+  assert.deepEqual(BIN_PROGRAMS, [...GO_PROGRAMS, ...WINDOWS_PROGRAMS, ...RUST_PROGRAMS, ...LINUX_PROGRAMS])
   // Windows 目标的 bin 还带 runtime 的 WinPTY 子目录；mac/linux 没有
   assert.deepEqual(binFiles('win'), ['font_subtitution.yaml', 'monkeyai-browser-host.exe', 'monkeyai-dpapi.exe', 'monkeyai-runtime-LICENSES.txt', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe', 'winpty/LICENSE', 'winpty/winpty-agent.exe', 'winpty/winpty.dll'])
   // DPAPI 只在 Windows 存在：mac/linux 的包里没有 monkeyai-dpapi，核对工具链时也不看它
   assert.deepEqual(binFiles('mac'), ['font_subtitution.yaml', 'monkeyai-browser-host', 'monkeyai-runtime', 'monkeyai-runtime-LICENSES.txt', 'office-preview-server', 'ohmyagent'])
-  assert.deepEqual(binFiles('linux'), binFiles('mac'))
+  assert.deepEqual(binFiles('linux'), [...binFiles('mac'), 'monkeyai-node', 'monkeyai-node-LICENSE'].sort())
   assert.deepEqual(goPrograms('win'), [...GO_PROGRAMS, ...WINDOWS_PROGRAMS])
   assert.deepEqual(goPrograms('linux'), GO_PROGRAMS)
   assert.deepEqual(goPrograms('mac'), GO_PROGRAMS)

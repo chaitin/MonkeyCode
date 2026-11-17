@@ -1,5 +1,7 @@
 # 构建与发布
 
+Linux 图片与设计进程使用独立 Node 24.22.0。`scripts/node-runtime.mjs` 从官方归档准备 x64/arm64 二进制与许可，摘要锁定在 `build/toolchains/node-linux.lock.json`。`pnpm dev` 和 Linux 打包都会自动准备，不要求用户安装 Node。安装包将 worker 与生产依赖解包，但保留 ASAR 内的主入口。同架构 Linux 构建执行 `native-images-smoke.mjs --resources <Resources目录>`，由构建所用的 Electron 经 JSON IPC 请求包内 Node，通过 PNG、PPT 和设计 MCP 检测后才继续发行校验。该检查不需要桌面窗口；测试宿主使用开发 Electron 的 Node 模式，发行程序的 RunAsNode fuse 保持关闭。
+
 > 打包要配的变量（含各平台签名凭据）见 [BUILD-ENV.md](BUILD-ENV.md)。
 
 OhMyAgent 源码位于 `vendor/ohmyagent` Git submodule，主仓库记录经过验证的 commit。所有平台从同一指针构建，版本不会随引擎仓库的 `main` 自动漂移。

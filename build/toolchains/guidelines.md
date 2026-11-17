@@ -16,4 +16,6 @@
 
 不沿用来源未经证明的旧 SDK 归档；Windows 使用 MSVC，其他主机从锁定的微软安装包生成 SDK。
 
+- `node-linux.lock.json`：Node 24.22.0 官方 Linux x64/arm64 归档、二进制与许可摘要；供图片和设计进程独立执行。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

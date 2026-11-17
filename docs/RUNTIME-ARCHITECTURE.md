@@ -30,7 +30,7 @@
 │   └─ 宿主 IPC：窗口、对话框、附件路径、更新、通知 ─▶ main                  │
 │                                                                          │
 │  main（Electron）                                                        │
-│   ├─ 拉起 runtime 子进程；拉起 design-provider（utilityProcess）           │
+│   ├─ 拉起 runtime 子进程；拉起 design-provider（独立进程）           │
 │   ├─ ACP 客户端：注册自己的能力，接收 session/deleted                       │
 │   └─ 能力：monkeyai_browser（浏览器）、monkeyai-render（隐藏窗口截图）       │
 │                                                                          │
@@ -41,7 +41,7 @@
 │   ├─ 能力注册表与会话编排                                                 │
 │   └─ stdio ──▶ ohmyagent（子进程）──MCP──▶ 各能力的 MCP 服务               │
 │                                                                          │
-│  design-provider（TS，utilityProcess）                                    │
+│  design-provider（TS，独立进程）                                    │
 │   ├─ ACP 客户端：注册能力 design                                          │
 │   ├─ MCP：monkeyai-canvas（引擎与界面）、monkeyai-media（引擎）             │
 │   └─ 画布、媒体、设计目录、模板、评审；按需加载 sharp、VTracer                  │
@@ -53,7 +53,7 @@
 | main | 宿主；两项能力 | 操作系统 | 整个应用 |
 | renderer | 界面 | main | 页面重载 |
 | runtime | 内核 | main（`child_process.spawn`，TS 阶段为 `utilityProcess`） | 所有客户端断线重连；main 按现有 `restart-policy.ts` 退避重启 |
-| design-provider | 能力 | main（`utilityProcess`，打包后只有这条路能跑 Node） | 设计及普通会话中的媒体工具不可用；普通文字对话不依赖该子进程 |
+| design-provider | 能力 | main（Linux 用随包 Node；其他平台用 `utilityProcess`） | 设计及普通会话中的媒体工具不可用；普通文字对话不依赖该子进程 |
 | ohmyagent | 引擎 | runtime | 会话收到明确错误，runtime 按预算重启 |
 
 图片依赖边界（2026-11-13）：main 监督独立图片 worker，PPT 排版校验和备用截图编码不在 main 加载 sharp。启动预检结果冻结后交给设计进程；之后两端各自维护图片状态。能力不可用不影响设计服务注册，原图检查点恢复不重新生成。实现和发行验收见 [sharp 可选图像能力技术方案](SHARP-OPTIONAL-CAPABILITY-PLAN.md)。
@@ -290,7 +290,7 @@ main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进�
 | `runCanvasLayerAgent` | 4.5 节的一次性会话 |
 | `canvas-mcp.ts`、`media-mcp.ts` 手写的 streamable HTTP | 换 `@modelcontextprotocol/sdk` 的服务端，才有给界面的通知与进度 |
 
-进程由 main 用 `utilityProcess` 在应用启动时拉起，`{httpBase, token}` 经 `postMessage` 传入，不走环境变量。sharp 通过 imageProcessing 按需加载；预检不通过时返回结构化能力错误，详见 [sharp 可选图像能力技术方案](SHARP-OPTIONAL-CAPABILITY-PLAN.md)。runtime 重启后它重新连接并重新注册。将来服务器上的 runtime 若要设计能力，同一份代码随 Node 一起部署，或者改写。
+进程由 main 在应用启动时拉起。Linux 使用随包 Node 24.22.0，其他平台使用 `utilityProcess`；`{httpBase, token}` 经 `postMessage` 传入，不走环境变量。sharp 通过 imageProcessing 按需加载；预检不通过时返回结构化能力错误，详见 [sharp 可选图像能力技术方案](SHARP-OPTIONAL-CAPABILITY-PLAN.md)。runtime 重启后它重新连接并重新注册。将来服务器上的 runtime 若要设计能力，同一份代码随 Node 一起部署，或者改写。
 
 ### 6.1 TS 阶段的落地
 

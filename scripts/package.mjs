@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 package-config、runtime 安装配置、共享 Windows 发布者配置、产物清单、发行门禁和签名校验器。
- * [OUTPUT]: 提供打包与产物验证；--unsigned 禁用签名公证及凭据，发行版本与来源门禁保持严格。
+ * [INPUT]: 依赖安装配置、产物清单、独立 Node 校验、发行门禁和签名校验器。
+ * [OUTPUT]: 提供打包与产物验证；Linux 同架构构建验证包内图片能力；--unsigned 禁用签名公证及凭据。
  * [POS]: 安装包构建执行层；先核验显式输入再清理输出，Win7 支持原生或交叉构建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,13 +13,14 @@ import { fileURLToPath } from 'node:url'
 import { buildInfoProblems, collectBuildInfo, readPackagedBuildInfo, writeBuildInfo } from './build-info.mjs'
 import { isMain } from './is-main.mjs'
 import { binaryMatchesTarget, nativeModuleProblems } from './package-native.mjs'
+import { nodeRuntimeProblems } from './node-runtime.mjs'
 import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
 import { artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment, desktopDirectory, artifactPlatform, artifactNamePrefixes } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
-import { appContentsProblems } from './package-contents.mjs'
+import { appContentsProblems, nodeWorkerFilesProblems } from './package-contents.mjs'
 import { binDirectoryProblems, binFiles, goPrograms, programFile, resourcesProblems, RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
@@ -55,6 +56,7 @@ export function packageCommands(project, target, feedUrl, notesFile, publisherNa
     { label: '编译 runtime', cwd: project, args: [join(project, 'scripts/runtime-go.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译 office 预览服务', cwd: project, args: [join(project, 'scripts/office-preview-server.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译浏览器连接', cwd: project, args: [join(project, 'scripts/browser-native-host.mjs'), '--os', target.os, '--arch', target.arch] },
+    ...(target.os === 'linux' ? [{ label: '准备独立 Node', cwd: project, args: [join(project, 'scripts/node-runtime.mjs'), '--arch', target.arch] }] : []),
     // DPAPI 是 Windows 的接口，只有 Windows 包里有这个程序，命令也只在这个目标里排
     ...(target.os === 'win' ? [{ label: '编译 DPAPI 解密程序', cwd: project, args: [join(project, 'scripts/dpapi.mjs'), '--os', target.os, '--arch', target.arch] }] : []),
     { label: '构建浏览器扩展', cwd: join(project, 'apps/browser-extension'), args: ['--run', 'build'] },
@@ -508,6 +510,14 @@ async function main() {
   run(installer, installerEnvironment(target))
   verifyAppContents(root, target)
   verifyResources(root, target)
+  if (target.os === 'linux') {
+    const resources = dirname(webPayloadDir(join(desktopDirectory(root, target), 'dist'), target, 'MonkeyAI'))
+    const problems = [...nodeRuntimeProblems(join(resources, 'bin'), target.arch), ...nodeWorkerFilesProblems(resources)]
+    if (problems.length) throw new Error(problems.join('\n'))
+    if (process.platform === 'linux' && process.arch === target.arch) {
+      execFileSync(process.execPath, [join(root, 'apps/desktop/scripts/native-images-smoke.mjs'), '--resources', resources], { stdio: 'inherit', timeout: 60_000 })
+    }
+  }
   verifyWebPayload(root, target)
   if (target.flavor !== 'win7') verifyPptxPayload(root, target)
   verifyRuntimePayload(root, target)

@@ -1,4 +1,4 @@
-# [INPUT]: 依赖桌面构建产物、图标、Web 资源、目标 runtime 二进制与第三方许可。
+# [INPUT]: 依赖桌面构建产物、图标、Web 资源、目标 runtime 与 Linux 独立 Node 及第三方许可。
 # [OUTPUT]: 生成安装包与更新元数据；简繁中文系统的 macOS / Linux 显示名为「百智办公」；Windows 主动更新显示进度，后台更新保持静默。
 # [POS]: 桌面分发配置；app-links.ts 接收安装包注册的打开应用链接。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -88,6 +88,8 @@ extraResources:
       - winpty/winpty.dll
       - winpty/winpty-agent.exe
       - winpty/LICENSE
+      - monkeyai-node
+      - monkeyai-node-LICENSE
 npmRebuild: false
 # sharp（@img/*）、@neplex/vectorizer 的各平台原生模块都装在本机，每个目标只保留自己那一份，
 # 其余的既占体积，macOS 上还会被多签一遍。electron-builder 对 node_modules 只采纳 files 里的排除项，
@@ -165,6 +167,12 @@ nsis:
   shortcutName: $(monkeyaiName)
   uninstallDisplayName: $(monkeyaiName) ${version}
 linux:
+  # 独立 Node 不识别 ASAR；worker、资源和生产依赖在真实文件系统中读取。
+  # 主进程入口继续留在 ASAR，保持原有启动约束。
+  asarUnpack:
+    - out/main/**
+    - '!out/main/index.js'
+    - node_modules/**
   # 源图给 256：electron-builder 按 "不超源图尺寸" 的档位集出图，deb 与 AppImage 共用这一份，
   # 所以 hicolor 最高只到 256 档，不产出 512/1024。窗口图标仍用随包的 1024 icon.png。
   icon: resources/icon-linux.png

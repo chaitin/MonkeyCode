@@ -1,13 +1,14 @@
 /**
- * [INPUT]: 依赖 Electron utilityProcess、平台注入的 worker 入口及现有日志归集。
+ * [INPUT]: 依赖原生 worker 启动边界、平台注入的入口及现有日志归集。
  * [OUTPUT]: 装配桌面图片控制器；应用退出时回收，首次检测不阻塞窗口。
  * [POS]: 主进程图片服务入口；只监督子进程，不加载 sharp。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { app, utilityProcess } from 'electron'
+import { app } from 'electron'
 import { imageUnavailable } from '@monkeyai/protocol'
 import { ImageWorkerController } from '../image-worker/controller'
 import { runtimeOutputLogger } from './logging'
+import { forkNativeWorker } from './native-worker'
 
 let controller: ImageWorkerController | undefined
 export function setupImageWorker(entry?: string): ImageWorkerController {
@@ -16,7 +17,7 @@ export function setupImageWorker(entry?: string): ImageWorkerController {
   const stderr = runtimeOutputLogger('stderr', 'image')
   controller = new ImageWorkerController({
     ...(entry ? { spawn: () => {
-      const child = utilityProcess.fork(entry, [], { serviceName: 'monkeyai-image', stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = forkNativeWorker(entry, 'monkeyai-image', line => stderr.write(line + '\n'))
       child.stdout?.on('data', (data: Buffer) => stdout.write(data))
       child.stderr?.on('data', (data: Buffer) => stderr.write(data))
       child.on('exit', () => { stdout.flush(); stderr.flush() })

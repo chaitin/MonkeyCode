@@ -79,7 +79,7 @@
 - `device-session-smoke.mjs`：真实 Electron 三次启动验证 localStorage、操作和上传 IndexedDB、旧目录迁移及账号清理；--legacy 使用 Electron 22。React 插件经文件 URL 加载，CSP 读取协议源码中的设计来源常量；生产与开发页面实际访问 HTTP/WS，临时 Vite 页面经 web 测试的 vite-server 运行在系统分配端口上，验证 preamble、保留状态的热更新及深链接加载，CSP 继续拦截额外内联脚本。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
 - `dev-app.test.mjs`：验证开发模式、冷启动、失败重试与并发缓存隔离；不修改系统协议。
-- `dev.mjs`：pnpm dev 的桌面启动器；为 electron-vite 提供开发可执行文件，转发参数和退出信号。
+- `dev.mjs`：pnpm dev 的桌面启动器；Linux 先准备锁定的独立 Node；为 electron-vite 提供开发可执行文件，转发参数和退出信号。
 - `dpapi.test.mjs`：DPAPI 解密程序的进程边界：密文只经 stdin、明文只从 stdout 读回，不开控制台窗口，缺程序、超时、非零退出和超长输入都带 chrome_import_unavailable。
 - `edit-commands-smoke.mjs`：page (apps/web 的 EditContextMenu); what has to hold here is that the native commands behind it act。
 - `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE；资源、payload 与数据位置 smoke 共用启动参数，仅 MONKEYAI_TEST_NO_SANDBOX=1 显式添加 --no-sandbox，供受限 CI 容器测试使用，默认保留 sandbox，不供产品入口使用。另提供 `electronBinary()`：设了 `ELECTRON_OVERRIDE_DIST_PATH` 时按平台直接拼 `Electron.app/Contents/MacOS/Electron` 并检查存在；不能直接 `require("electron")`——那个入口依赖 postinstall 写的 `path.txt`，缺失或为空时它会退化成 `<override>/electron`，spawn 直接 ENOENT（实测 mac-x64）。
@@ -148,5 +148,8 @@
 workspace-host.test.mjs 的宿主夹具显式隔离字体查询，继续验证远程窗口预览清理和本机生命周期。
 
 upload-transfer.test.mjs 验证设计 Blob 暂存、用途限额、窗口关闭清理以及既有 PUT 发送器的真实字节。
+
+- `native-worker.test.mjs`：真实 Electron/Node 验证跨 V8 字节传输；覆盖开发与安装路径、环境过滤、启动失败、非法消息和断连时挂起清理的有界回收；其他平台保留 utilityProcess。
+- `native-images-smoke.mjs`：构建所用的 Electron 经 JSON IPC 向独立 Node 发请求，验证真实构建入口的 PNG、PPT 和设计 MCP；--resources 仅加载包内 Node、worker 与依赖，默认模式使用开发产物。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

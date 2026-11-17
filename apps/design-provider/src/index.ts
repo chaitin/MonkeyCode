@@ -11,7 +11,7 @@ import { DesignCapability } from './capability.ts'
 import { runtimeIdentityChanged } from './runtime-endpoint.ts'
 import { createServerFetch } from './server-fetch.ts'
 
-// 设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来：
+// 设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。Linux 用随包 Node，其他平台用 utilityProcess；parentPort 交来：
 //   {type:'init', version, expertDir, ca}            启动参数
 //   {type:'runtime', endpoint: {httpBase, token} | null, serverUrl?}   本机 HTTP 面与服务端信任范围；null 表示停了
 // 进程自己连 runtime 的 /acp 注册设计能力，runtime 换了就重连、重新注册。token 只在内存里，不进日志。

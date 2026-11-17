@@ -123,7 +123,7 @@ flowchart TB
        │ 宿主 IPC                │ WebSocket /acp（能力进程） │ stdin init → stdout ready
 ┌──────▼──────────┐   ┌─────────▼──────────────┐   ┌──────▼───────────────┐
 │ renderer        │   │ monkeyai-runtime serve  │   │ design-provider      │
-│ React，无 Node  │══▶│ Go 子进程，本机 HTTP 面： │◀──│ utilityProcess，设计   │
+│ React，无 Node  │══▶│ Go 子进程，本机 HTTP 面： │◀──│ 独立 TS 进程，设计     │
 │ ACP client，经  │   │ /acp /files /cap /health │   │ 能力（画布、媒体，MCP）│
 │ WebSocket 直连  │   │ 拉起 OhMyAgent 引擎      │   └──────────────────────┘
 └─────────────────┘   └────────────────────────┘
@@ -132,7 +132,7 @@ flowchart TB
 renderer 自己是 ACP client：经 `runtime:endpoint` IPC 拿到运行时本机 HTTP 面的地址与连接 token，用 WebSocket 直连 `/acp`；Web 版走同一条路，协议不变。
 main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程身份注册浏览器与渲染能力、收 `_monkeyai/session/deleted` 广播、发退出登录与重读凭据这两个宿主请求；与运行时的启动握手只有 stdin 的一行 init（参数、数据密钥、连接 token）和 stdout 的一行 ready（端口），停止时关 stdin。【目标】托盘状态、系统通知、窗口不在时接住审批请求也走这条连接；现状系统通知由 renderer 经 IPC 请求 main 弹出。
 运行时支持多客户端：会话更新发给所有打开过该会话的在线连接；审批与提问发给该会话最近活跃的连接，没有在线客户端时排队等待，客户端重连并打开会话后重新投递。
-内嵌 BrowserController + CDP、Zod 校验的 IPC Router 仍是【目标】。外部 Chrome / Edge 已有 `BrowserService`，经扩展与 Native Messaging 操作共享标签页，以能力 `browser` 注册给运行时；HTML 渲染能力同样由 main 注册；设计能力是独立的 utilityProcess `apps/design-provider`。内嵌 WebContentsView 仍由用户手动操作。进程边界、能力协议与身份的细节见 [运行时架构](RUNTIME-ARCHITECTURE.md)。
+内嵌 BrowserController + CDP、Zod 校验的 IPC Router 仍是【目标】。外部 Chrome / Edge 已有 `BrowserService`，经扩展与 Native Messaging 操作共享标签页，以能力 `browser` 注册给运行时；HTML 渲染能力同样由 main 注册；设计能力是独立进程 `apps/design-provider`；Linux 使用随包 Node，其他平台使用 utilityProcess。内嵌 WebContentsView 仍由用户手动操作。进程边界、能力协议与身份的细节见 [运行时架构](RUNTIME-ARCHITECTURE.md)。
 
 各边界的故障契约、统一能力模型、监督与恢复策略、发布安全见 [可靠性架构](RELIABILITY.md)。
 
@@ -376,7 +376,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 apps/web                 前端：独立的 Vite + React 应用，浏览器里能单独跑；桌面只是它的一个宿主
 apps/desktop             Electron 宿主：只有 main 与 preload，没有 React 代码；开发时加载 web 的 dev server，打包时把 web 的产物装进 Resources/web
 apps/runtime             Agent 运行时（Go 内核）：serve / login / logout 子命令，scripts/runtime-go.mjs 编进 Resources/bin
-apps/design-provider     设计能力进程（TS，utilityProcess）：画布、媒体，经能力协议接入运行时
+apps/design-provider     设计能力进程（TS；Linux 用随包 Node，其他平台用 utilityProcess）：画布、媒体，经能力协议接入运行时
 apps/browser-extension   Chrome / Edge 控制扩展（MV3）
 apps/browser-native-host 浏览器与 desktop 的本地连接程序（Go）
 packages/protocol        ACP 扩展方法的类型、方法表与参数校验：前端与宿主共用；Go 内核的方法表由导出的 methods.json 生成

@@ -115,8 +115,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-ci.mjs`：校验正式发行配置，准备公证环境并执行打包；转发原始退出码。
 - `package-ci.test.mjs`：验证默认严格、runtime 公钥透传、未签名参数与凭据隔离、临时密钥清理和退出码。
 - `package-config.mjs`：纯 Node 打包输入规则；统一宿主路径和产物命名，所有目标共用 MONKEYAI_UPDATE_BASE_URL 并追加各自目录，正式发行要求 runtime 公钥；预检和打包共用参数与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据；artifactNameTemplate 与 artifactNamePrefixes 是未签名产物名（-unsigned）的唯一来源，electron-builder 参数、校验清单和更新索引都从这里取。
-- `package-contents.mjs`：只读 ASAR 目录，核验应用根白名单和开发缓存；检查原生解包目录范围。
-- `package-contents.test.mjs`：经真实 builder 规范化与过滤器验证六个平台架构组合，并用完成写入的临时 ASAR 验证污染拦截。
+- `package-contents.mjs`：只读 ASAR 目录，核验应用根白名单和开发缓存；解包 worker 必须已登记，Linux Node 所需文件必须落在真实文件系统中，主入口保持归档。
+- `package-contents.test.mjs`：经真实 builder 规范化与过滤器验证六个平台架构组合；用真实 ASAR 验证污染拦截、Linux worker 解包、依赖缺失和主入口保留。
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
 - `package-fuses.test.mjs`：验证 package-fuses 的行为。
 - `package-icons.mjs`：读取 macOS 产物的 ICNS；检查容器长度与普通屏幕、Retina 小图标帧。
@@ -125,7 +125,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-native.mjs`：二进制架构判断，sharp/vectorizer 各平台的 files 排除规则与打包后核验；不编译原生模块。
 - `package-ohos.mjs`：鸿蒙正式编排入口先校验下载根、公钥和发行门禁，再调用 desktop/mobile 独立构建、双 HAP 签名合包和校验和；编译不接收签名凭据。
 - `package-ohos.test.mjs`：真实 Node 构建子进程验证旧壳重建、公钥进入产物、签名凭据隔离及编译失败停止；不执行鸿蒙 SDK。
-- `package.mjs`：安装包构建与产物校验；两版 Windows 共用现代宿主的 publisherName，发行模式先过门禁并定下签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
+- `package.mjs`：安装包构建与产物校验；Linux 准备并核验独立 Node、许可和解包依赖，同架构 Linux 宿主执行包内图片与设计 MCP 验收；两版 Windows 共用现代宿主的 publisherName，发行模式先过门禁并定下签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
@@ -149,6 +149,9 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `version.test.mjs`：验证 version 的行为。
 - `win-sign.mjs`：Windows Authenticode 签名的唯一实现；electron-builder 的 `win.signtoolOptions.sign` 钩子是两个 `scripts/win-sign.cjs`：`apps/desktop/scripts/` 里那份含实现，`apps/desktop-win7/scripts/` 里那份只转发过去。Win7 不能直接写 `../desktop/scripts/win-sign.cjs`——electron-builder 26 的 `resolveFunction` 只接受 workspace root 内的钩子路径，而 pnpm workspace 根在上两级，且它 `getWorkspaceRoot()` 在 workspace 探测失败时会退化成 projectDir，于是跨包路径必被判越界。读签名时 `Get-AuthenticodeSignature` 只负责信任链状态，签名者证书在它返回 `$null` 时用 `X509Certificate.CreateFromSignedFile` 兜底（实测 pwsh.exe 在资源管理器里签名有效，cmdlet 却给出空 Status 与空 Subject），状态为空时不判定为无效签名。其余内容：签名平台配置、上传签名并原子替换、PE 签名表解析、签名者识别与发布者核对；跨平台读取签名者未签名属性中的 RFC 3161/传统时间戳，补足 Windows 未返回时间戳证书的情况；附 inspect/sign 命令行。
 - `win-sign.test.mjs`：用本机 http 服务验证上传、轮询取回与失败不改文件；验证 PE 与时间戳解析、Windows 漏判回退、主题解析、签名者识别与发布者匹配。
+
+- `node-runtime.mjs`：按官方锁文件准备 Linux x64/arm64 Node；下载、缓存、二进制与许可逐层核验，失败保留旧产物，开发和打包共用。
+- `node-runtime.test.mjs`：验证坏下载、坏缓存不覆盖旧 Node，以及未知架构拒绝和 Linux 打包步骤；纳入 test:package。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 手机端与双端鸿蒙构建

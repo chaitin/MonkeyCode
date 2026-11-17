@@ -1,0 +1,17 @@
+{
+  "version": "24.22.0",
+  "baseUrl": "https://nodejs.org/dist/v24.22.0/",
+  "licenseSha256": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
+  "assets": {
+    "x64": {
+      "archive": "node-v24.22.0-linux-x64.tar.xz",
+      "sha256": "cc2f601cee82d9a5a233302fe307abc600727035fd7d2c3a3571755989e95008",
+      "binarySha256": "67ca5783febb8bf85736c79fcdd92c8d6d465a0eb2a082672bcdfa76a506751c"
+    },
+    "arm64": {
+      "archive": "node-v24.22.0-linux-arm64.tar.xz",
+      "sha256": "fef00bb4d36e1c50104a9775a10359beee98f162b4104dd12472c75065c6a143",
+      "binarySha256": "719a43d185f3b6a59d8fcbba1ff06b93c75f76fb0bb9916f81d33921615d4cb5"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @electron/asar 的目录读取和应用 Resources 目录。
- * [OUTPUT]: 提供 appContentsProblems，检查应用白名单与开发缓存污染。
+ * [OUTPUT]: 检查应用白名单、开发缓存及 Linux Node 可读取的 worker 和依赖。
  * [POS]: 打包后的文件范围检查；仅读取 ASAR 目录，不加载大文件内容。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,8 +39,37 @@ export function appContentsProblems(resources) {
   const unpacked = join(resources, 'app.asar.unpacked')
   if (existsSync(unpacked)) {
     for (const name of readdirSync(unpacked)) {
-      if (name !== 'node_modules') problems.push(`app.asar.unpacked 包含非原生依赖目录：${name}`)
+      if (name === 'out') {
+        const visit = (directory, prefix) => {
+          for (const entry of readdirSync(directory, { withFileTypes: true })) {
+            const path = prefix + '/' + entry.name
+            if (entry.isDirectory()) visit(join(directory, entry.name), path)
+            else {
+              const header = path.split('/').reduce((parent, name) => parent?.files?.[name], { files })
+              if (!path.startsWith('out/main/') || path === 'out/main/index.js' || !header?.unpacked) problems.push(`app.asar.unpacked 包含未登记的 worker 文件：${path}`)
+            }
+          }
+        }
+        visit(join(unpacked, name), name)
+      } else if (name !== 'node_modules') problems.push(`app.asar.unpacked 包含非原生依赖目录：${name}`)
     }
   }
+  return problems
+}
+
+/** 独立 Node 不认识 ASAR；所有 worker 文件与生产依赖必须实际解包。 */
+export function nodeWorkerFilesProblems(resources) {
+  const files = getRawHeader(join(resources, 'app.asar')).header.files
+  const problems = []
+  const visit = (entries, prefix) => {
+    for (const [name, entry] of Object.entries(entries ?? {})) {
+      const path = prefix + '/' + name
+      if (entry.files) visit(entry.files, path)
+      else if (path !== 'out/main/index.js' && (!entry.unpacked || !existsSync(join(resources, 'app.asar.unpacked', path)))) problems.push(`Node 无法读取未解包的文件：${path}`)
+    }
+  }
+  visit(files.out?.files?.main?.files, 'out/main')
+  visit(files.node_modules?.files, 'node_modules')
+  if (files.out?.files?.main?.files?.['index.js']?.unpacked) problems.push('桌面主入口必须保留在 ASAR 内')
   return problems
 }

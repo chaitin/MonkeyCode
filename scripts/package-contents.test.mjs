@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实打包配置、electron-builder 过滤器与完成写入的临时 ASAR 产物。
- * [OUTPUT]: 验证三平台发布白名单、原生依赖筛选和多余文件拦截。
+ * [OUTPUT]: 验证发布白名单、原生依赖筛选、多余文件拦截及 Linux Node 的真实 ASAR 解包。
  * [POS]: 包体污染回归；模拟本机开发缓存，防止干净 CI 掩盖文件范围错误。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,15 +11,16 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { finished } from 'node:stream/promises'
 import { dirname, join } from 'node:path'
-import { appContentsProblems } from './package-contents.mjs'
+import { appContentsProblems, nodeWorkerFilesProblems } from './package-contents.mjs'
 import { verifyAppContents, webPayloadDir } from './package.mjs'
 
 const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
 const { createPackageWithOptions } = load('@electron/asar')
 const { load: yaml } = load('js-yaml')
 const builder = createRequire(load.resolve('electron-builder'))
-const { doMergeConfigs } = builder('app-builder-lib/out/util/config/config.js')
-const { getMainFileMatchers, getNodeModuleFileMatcher } = builder('app-builder-lib/out/fileMatcher.js')
+const { doMergeConfigs, validateConfiguration } = builder('app-builder-lib/out/util/config/config.js')
+const { getMainFileMatchers, getNodeModuleFileMatcher, getFileMatchers } = builder('app-builder-lib/out/fileMatcher.js')
+const { AsarPackager } = builder('app-builder-lib/out/asar/asarUtil.js')
 const targets = ['mac', 'win', 'linux'].flatMap(os => ['arm64', 'x64'].map(arch => ({ os, arch })))
 
 function temporary(t) {
@@ -87,6 +88,30 @@ test('ASAR checks accept published dependency sources and unpacked native module
   write(source, 'node_modules/example/addon.node')
   await archive(source, resources)
   assert.deepEqual(appContentsProblems(resources), [])
+})
+
+test('Linux ASAR rules make worker files readable by Node while keeping main inside the archive', async t => {
+  const root = temporary(t), source = join(root, 'source'), resources = join(root, 'resources')
+  const config = doMergeConfigs([yaml(readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8'))])
+  await validateConfiguration(config, { isEnabled: false })
+  const files = ['package.json', 'out/main/index.js', 'out/main/native-worker-test.js', 'out/main/index-design.js', 'out/main/chunks/font.woff2', 'node_modules/sharp/dist/index.cjs', 'node_modules/detect-libc/package.json'].map(name => write(source, name))
+  mkdirSync(resources)
+  const matchers = getFileMatchers(config, 'asarUnpack', resources, { macroExpander: value => value, defaultSrc: source, customBuildOptions: config.linux, globalOutDir: join(root, 'dist') })
+  const filters = matchers.map(matcher => matcher.createFilter())
+  const packager = new AsarPackager({ info: { getWorkspaceRoot: async () => root } }, {
+    resourcePath: resources, defaultDestination: source, options: { smartUnpack: false },
+    unpackPattern: (file, stat) => filters.some(filter => filter(file, stat)),
+  })
+  await packager.pack([{ src: source, destination: source, files, metadata: new Map(files.map(file => [file, statSync(file)])) }])
+  assert.deepEqual(appContentsProblems(resources), [])
+  assert.deepEqual(nodeWorkerFilesProblems(resources), [])
+  const unpacked = join(resources, 'app.asar.unpacked')
+  assert.throws(() => readFileSync(join(unpacked, 'out/main/index.js')), /ENOENT/)
+  assert.equal(readFileSync(join(unpacked, 'out/main/index-design.js'), 'utf8'), 'fixture')
+  rmSync(join(unpacked, 'node_modules/detect-libc/package.json'))
+  assert.match(nodeWorkerFilesProblems(resources).join('\n'), /detect-libc/)
+  write(unpacked, 'out/main/stray.js')
+  assert.match(appContentsProblems(resources).join('\n'), /未登记.*stray/)
 })
 
 test('ASAR checks reject bundled dev applications, source trees and hidden nested caches', async t => {

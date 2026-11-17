@@ -16,7 +16,7 @@
 
 - `capability.ts`：设计进程组合根；身份变化同时清空资源身份与完整目录缓存；截图使用单次调用取消上下文绑定底层 HTTP，不关闭其他请求共享的 MCP 客户端；取消后不重试，连接等待也受总预算限制；记录客户端连接、连接关闭、请求、响应及失效重连；以请求标识贯通桌面，以客户端标识关联 runtime 转发，不记录内容或凭据；凭据只在能力进程使用；设计能力及媒体依赖组装；Agent 普通生图在媒体调用边界读取会话当前风格并追加到请求末尾，普通非设计会话原样发送，逐字 Logo 路径不追加；不随风格变化重建专家提示词或工具定义。Agent通用媒体生成不经过旧制作归属拦截，仅对显式输出目标核对类型、锁定与活动保护；画布 MCP 按请求中的会话身份选择独立工具定义，无会话枚举默认不暴露 PPT 参数；普通任务媒体 profile 仅开放图片生成、图片编辑、视频能力只读查询与视频生成，不加载画布、设计专家或设计任务规则。input 生命周期仅放行无画布、无节点引用的普通媒体输入；已有画布继续冻结本轮选区，包括切回通用助理的任务；缺失的设计画布和无效引用仍报错。
 - `errors.ts`：将错误文案、结构化原因码与 cause 原因链提取为可传输文本；不序列化堆栈、请求对象或请求头。
-- `index.ts`：显式注入全局 WebSocket 的设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来。runtime 广播 `_monkeyai/auth/changed`，或宿主交来的 runtime 端点换了（切账号会停掉旧进程再起新的，旧进程来不及广播），都转给能力的 `credentialsChanged()`，不再沿用旧身份的 respub token 与目录缓存。init 接收公共 CA；runtime 消息携带服务端来源，切换或退出时销毁旧网络池。
+- `index.ts`：显式注入全局 WebSocket 的设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 在 Linux 使用随包 Node，其他平台使用 utilityProcess；启动消息统一经 parentPort 交来。runtime 广播 `_monkeyai/auth/changed`，或宿主交来的 runtime 端点换了（切账号会停掉旧进程再起新的，旧进程来不及广播），都转给能力的 `credentialsChanged()`，不再沿用旧身份的 respub token 与目录缓存。init 接收公共 CA；runtime 消息携带服务端来源，切换或退出时销毁旧网络池。
 - `runtime-endpoint.ts`：判断宿主交来的 runtime 端点是否换成了另一个进程；同一端点的重复投递与首次连接不丢缓存。
 - `server-fetch.ts`：Node Fetch 适配；仅宿主选定服务端的完整 HTTPS 源使用产品 CA 连接池，第三方资源与跨来源跳转沿用默认根；仅产品 CA 直接签发的叶证书可兼容名称，链、有效期与用途由 OpenSSL 验证。
 - `layers.ts`：临时会话归属到发起任务的设计会话；临时图层 Agent 的执行入口。

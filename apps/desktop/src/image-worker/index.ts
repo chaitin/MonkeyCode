@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 utilityProcess 的 parentPort、私有请求校验及图片操作。
+ * [INPUT]: 依赖宿主提供的 parentPort、私有请求校验及图片操作。
  * [OUTPUT]: 串行执行有界图片请求并返回规范化结果；不导入 Electron。
  * [POS]: 隔离原生加载与像素故障的 worker 入口，原生致命退出由宿主监督。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

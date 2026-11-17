@@ -23,4 +23,9 @@
 
 图片原生模块在构建时显式 external；设计进程和图片 worker 各自产生独立 modulePath 入口。
 
+Linux 安装包附带独立 Node 与许可，版本和摘要由 build/toolchains/node-linux.lock.json 锁定。
+图片 worker 与设计进程共用 JSON IPC 引导，字节编码不依赖两端 V8 版本。
+生产依赖和 worker 文件解包供 Node 读取，桌面主入口仍在 ASAR。
+同架构 Linux 构建必须由 Electron 发请求，通过包内 PNG、PPT 与设计 MCP 验收。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

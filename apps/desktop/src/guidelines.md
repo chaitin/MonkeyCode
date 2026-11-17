@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `native-worker.ts`：Linux 独立 Node 的 IPC 引导；将 JSON 消息适配为 parentPort，宿主断连后最多等待 3 秒清理，拒绝 Electron 执行。
+- `native-worker-ipc.ts`：跨 Electron/Node 的 JSON 消息编码；字节用 Base64 传输，保留 Buffer、Uint8Array 和 undefined，容器标签避免业务数据歧义。
 - `main-entry.ts`：现代主进程入口；先安装平台再求值 main/index，构建输出名称保持 index.js。
 
 子模块：

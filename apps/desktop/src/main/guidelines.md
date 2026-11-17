@@ -53,7 +53,7 @@
 - `data-storage.ts`：正常模式的存储位置 IPC（只在 Windows 上接受更改）；计划由主进程签发 token（标明目标放不放得下现有数据），确认时可选迁移或在空目标里重新开始（重新开始不删原数据），更新正在安装时拒绝选择与确认（设置完新文件夹权限、置位之前再查一次），写待迁移任务并重启（导出 migrationScheduled 供更新器拒绝安装），记录读不出来时不覆盖，正在删除的旧位置不能切过去，数据目录不能包住位置记录与恢复用的临时目录；启动后为默认位置补写标识、确认迁移已提交后去掉残留的未完成标识、收一次失败迁移的残留（含回滚没删干净的半截副本），这些收拾都不碰当前数据目录及包着它的目录，只在迁移目标上且数据密钥能解开时删旧数据。
 - `data-transfer.ts`：迁移的文件操作：等发起迁移的实例退出（发起已久则不等）、复制前复查目标、经暂存目录复制并逐项核对（只读目录、链接按最终位置改指）、核对完把顶层条目挪到位、逐项删除、只按暂存目录和记下的条目清掉半截副本、执行迁移（复制、直接使用、重新开始三种方式）并写回记录（记录切过去后才删未完成标识，复制成功时把之前的待删登记带到新目标），以及先标记删除中、带安全检查的旧数据删除。
 - `desktop-entry.ts`：Linux Wayland 的窗口图标靠 .desktop 的 Icon= 解析；缺入口或 Exec 指向旧的 AppImage 时提示，并写入用户级 `.desktop` 与 hicolor 图标；入口带 Name[zh]=百智办公（XDG 按 lang 回退，简繁都命中），与 deb 那份一致；已指向当前 AppImage 的旧入口启动时静默补这一行（只看主组），成功后在 prefs 记一次，失败下次启动再试，用户删掉不再加回；入口文件独占创建同目录随机临时文件后原子替换，只清理本次临时文件；可写 fd 上恢复已有权限位后 fsync；链接目标中的 .. 原样交给原生文件 API，现存文件取真实路径，悬空链尾按原路径创建，循环报错不动；只有 ENOENT 按缺失处理，权限和目录类型错误直接返回；半截写入失败保留原入口，静默补名跳过符号链接；确认需要显式密钥库后端时才把 --password-store 写进 Exec，入口缺少当前需要的参数视为待更新。
-- `design-provider.ts`：设计能力进程的启动、重启与退出；init 附带内置 CA，runtime 消息交付端点及当前服务端地址，停止时撤销范围。init 带 debug: !app.isPackaged，发行包不读取 respub 调试 secret。
+- `design-provider.ts`：经 native-worker 启动设计进程，监督重启与退出；init 附带内置 CA，runtime 消息交付端点及当前服务端地址，停止时撤销范围。init 带 debug: !app.isPackaged，发行包不读取 respub 调试 secret。
 - `dpapi.ts`：与随包 DPAPI 解密程序（monkeyai-dpapi，仅 Windows）的进程边界：密文经 stdin 交出、明文从 stdout 读回，不弹窗口，失败一律带 chrome_import_unavailable。
 - `device-windows.ts`：主进程按工作台页面保存设备与账号代次，拒绝目标替换和迟到连接结果；旧服务端保留明确的本机作用域。
 - `device-connections.ts`：按设备串行申请和续期；按指定票据沿原连接核验端点和文件域名，迟到请求不覆盖新票据；关窗暂停续期，失效连接经服务端确认后丢弃。
@@ -110,7 +110,9 @@
 
 - [browser/guidelines.md](browser/guidelines.md)：浏览器授权、执行、产物和能力服务。
 
-- `image-worker.ts`：将平台 worker 路径接入 utilityProcess，归集 image 日志并在退出时回收；主进程不加载 sharp。
+- `native-worker.ts`：图片与设计进程共用的启动边界；Linux 指定随包 Node 和解包入口，过滤 Node 与原生库注入环境，复用 JSON 字节编码以跨越 V8 版本；其他平台使用 utilityProcess。传输格式错误回收子进程，启动失败不回退 Electron。
+
+- `image-worker.ts`：将平台 worker 路径接入 native-worker，归集 image 日志并在退出时回收；主进程不加载 sharp。
 
 PPT 校验和备用截图将像素运算交给 image-worker；design-provider 仅接收冻结的 SharpPreflight。logging 接收 image 来源。
 

@@ -286,7 +286,9 @@ PPT 返回两个 960×540×3 的 RGB 位图，以及报告需要的源图 PNG。
 
 浏览器返回 MIME 与编码字节。透明图片返回 PNG，不透明图片保留 JPEG 质量 95；空白判断复用 `preview-image.ts`。鸿蒙现有 JPEG 禁用与 PNG 回退规则继续生效。
 
-使用现有 `?modulePath` 机制和平台注入路径；现代宿主通过 `utilityProcess.fork()` 启动。worker 是普通 Node 入口，不导入 Electron。不使用 child_process.fork，也不打开 RunAsNode。
+使用现有 `?modulePath` 机制和平台注入路径。Linux 的图片 worker 与设计进程均由 child_process.fork 指定随包 Node 启动，避开 Electron 的系统 GLib；其他平台使用 utilityProcess.fork。Node 引导将 IPC 适配为 parentPort。两类入口不导入 Electron，RunAsNode 保持关闭。
+
+Linux IPC 使用 JSON 和 Base64 字节编码，保留 Buffer、Uint8Array 与 undefined。Electron 与官方 Node 的 V8 版本不同，禁止使用依赖 V8 序列化版本的 advanced IPC。Base64 仅在实际发送时生成，队列预算仍按原始图片字节计算。宿主断连后先触发清理，最多等待 3 秒即退出；不依赖已退出的宿主强制回收。
 
 ### 6.2 有界执行
 
@@ -582,7 +584,7 @@ Win7 保留现有不支持功能的适配，新增路径是可选平台字段，
 实际边界：
 
 - `protocol/src/image-processing.ts` 提供纯状态和严格错误信封。
-- `desktop/src/image-worker` 只接收三个操作与字节数据。controller 保持纯监督逻辑，main/image-worker 负责 Electron 装配。
+- `desktop/src/image-worker` 只接收三个操作与字节数据。controller 保持纯监督逻辑，main/image-worker 负责装配，main/native-worker 按平台选择进程。
 - `design-provider/src/media/image-processing.ts` 是设计进程唯一 sharp 加载入口。配置与订阅用于进程装配，业务调用 require/check/snapshot。
 - 画布 service 拆出 image-assets、media-assets、previews、image-format、media-layout 与 service-context。没有新增通用依赖或任务框架。
 - MediaService 在读取元数据前保存原图并调用 artifactSaved。Canvas SavedTask 保存检查点与 blocked，恢复有效原图不读取模型凭据。
