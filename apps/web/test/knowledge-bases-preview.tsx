@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与知识库整页、默认资源偏好、原生窗口入口、全局 Provider 和隔离账号内存资料及支持离开阻止的数据路由。
- * [OUTPUT]: 提供中英文、嵌套目录、自定义图标、正文图片及失败回退、长名称与简介、明暗主题、空态、功能缺失、网络失败及多层分组读写授权的可操作预览。
+ * [OUTPUT]: 提供中英文、嵌套目录、自定义图标上传与回显、正文图片及失败回退、长名称与简介、明暗主题、空态、功能缺失、网络失败及多层分组读写授权的可操作预览。
  * [POS]: 知识库浏览器夹具；新增、编辑、删除、移动、批量与共享仅修改内存，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,6 +59,7 @@ const iconContext = iconCanvas.getContext('2d')!
 iconContext.fillStyle = '#dc7c32'; iconContext.fillRect(0, 0, 48, 32)
 iconContext.fillStyle = '#ffffff'; iconContext.fillRect(12, 8, 10, 16); iconContext.fillRect(26, 8, 10, 16)
 const iconDataUrl = iconCanvas.toDataURL('image/png')
+const avatars = new Map<string, string>()
 // ---- 正文图片夹具：复用账号取图链路，不依赖浏览器 Cookie ----
 const assetName = 'a'.repeat(64) + '.png'
 const assetCanvas = document.createElement('canvas')
@@ -115,7 +116,7 @@ window.monkeyai = {
     } else if (method === '_monkeyai/kb/image') {
       const kb = bases.find(kb => kb.id === p.id)
       if (!kb?.avatar_path || params.has('fail-image')) return { error: { code: -32603, message: 'resource_image_unavailable' } }
-      result = { path: kb.avatar_path, dataUrl: iconDataUrl }
+      result = { path: kb.avatar_path, dataUrl: avatars.get(kb.id) ?? iconDataUrl }
     } else if (method === '_monkeyai/users/search') result = shareUsers.filter(user => !p.q || [user.name, user.email].join(' ').toLowerCase().includes(p.q.toLowerCase()))
     else if (method === '_monkeyai/groups/search') result = shareGroups.filter(group => !p.q || group.name.toLowerCase().includes(p.q.toLowerCase()))
     else if (method === '_monkeyai/kb/permissions/list' || method === '_monkeyai/kb/permissions/update') {
@@ -182,7 +183,9 @@ window.monkeyai = {
     else if (method.endsWith('/save')) {
       if (params.has('fail-save')) return { error: { code: -32603, message: 'HTTP 412' } }
       const previous = bases.find(kb => kb.id === p.id)
-      const resource: KnowledgeBase = { ...bases[0], ...previous, ...p.input, id: p.id || crypto.randomUUID(), user: { id: userId, name: en ? 'Me' : '我' }, ownership_type: 'user', enabled: true, embedding_configured: true, revision: (previous?.revision || 0) + 1, document_count: previous?.document_count || 0, learned_count: previous?.learned_count || 0, tags: previous?.tags || [], index_job_summary: { pending: 0, running: 0, failed: 0 } }
+      const { avatar, ...metadata } = p.input
+      const resource: KnowledgeBase = { ...bases[0], ...previous, ...metadata, avatar_path: previous?.avatar_path, id: p.id || crypto.randomUUID(), user: { id: userId, name: en ? 'Me' : '我' }, ownership_type: 'user', enabled: true, embedding_configured: true, revision: (previous?.revision || 0) + 1, document_count: previous?.document_count || 0, learned_count: previous?.learned_count || 0, tags: previous?.tags || [], index_job_summary: { pending: 0, running: 0, failed: 0 } }
+      if (avatar) { avatars.set(resource.id, avatar); resource.avatar_path = `/api/v1/kb/${resource.id}/avatar?v=${resource.revision}` }
       bases = [resource, ...bases.filter(kb => kb.id !== resource.id)]; result = { resource, etag: `"${resource.revision}"` }
     } else if (method.endsWith('/delete')) { bases = bases.filter(kb => kb.id !== p.id); result = {} }
     else throw new Error('Unexpected preview account request')

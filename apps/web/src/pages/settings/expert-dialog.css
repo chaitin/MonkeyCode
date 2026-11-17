@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖共享主题变量、资源弹窗骨架和专家查看、编辑、ZIP 导入的语义类名。
+ * [INPUT]: 依赖共享主题变量、资源弹窗骨架、共用头像样式和专家查看、编辑、ZIP 导入的语义类名。
  * [OUTPUT]: 专家创建、编辑的双栏骨架，以及查看、ZIP 导入共用的单栏阅读页签和响应式布局。
  * [POS]: 设置专家弹窗的共享视觉层；编辑和查看复用间距与主题；查看头部限高滚动，资源默认两行，展开保留全文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -25,18 +25,8 @@
 .expert-dialog-main [data-slot="field-label"] { font-size: 13px; }
 .expert-dialog-main input, .expert-dialog-main textarea { font-size: 14px; }
 .expert-dialog-main input { height: 40px; }
-.expert-dialog-identity > [data-slot="field"] { grid-column: 2; grid-row: 1; }
-.expert-dialog-identity { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 20px; }
 .expert-dialog-instructions { flex: 1; }
 .expert-dialog-instructions textarea { min-height: 236px; flex: 1; resize: vertical; padding: 14px; line-height: 1.8; }
-
-/* ---- 头像直接承担上传入口，尺寸不随图片比例变化 ---- */
-.expert-avatar-field { grid-column: 1; grid-row: 1; position: relative; min-width: 0; text-align: center; }
-.expert-avatar-upload { height: auto; width: 100%; flex-direction: column; gap: 7px; padding: 0; border-radius: 14px; background: transparent; }
-.expert-avatar-image { width: 64px; height: 64px; flex: none; border-radius: 16px; object-fit: contain; }
-.expert-avatar-upload > span { white-space: normal; line-height: 1.4; font-size: 11px; font-weight: 400; color: var(--muted-foreground); }
-.expert-avatar-remove { position: absolute; top: -5px; right: 0; height: 22px; width: 22px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--background); color: var(--muted-foreground); }
-.expert-avatar-error { grid-column: 1 / -1; font-size: 11px; line-height: 1.5; color: var(--destructive); overflow-wrap: anywhere; }
 
 /* ---- 资源栏：宽屏高度跟随正文，资源数量不撑高弹窗 ---- */
 .expert-dialog-resources { contain: size; display: flex; flex-direction: column; min-width: 0; padding: 28px 20px 20px; border-left: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 38%, var(--background)); }

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号知识库客户端、当前账号身份和 ACP 参数表。
-// [OUTPUT]: 注册知识库、图标、正文图片、内容和读写授权的账号方法，保留权限/版本错误，暴露会话范围 MCP 入口。
+// [OUTPUT]: 注册知识库、图标、正文图片、内容和读写授权的账号方法，保留图标上传、权限和版本错误，暴露会话范围 MCP 入口。
 // [POS]: 账号代理边界；写入前核对服务器与用户，远程执行通道不开放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -44,6 +44,8 @@ func (a *App) registerKnowledge() {
 				case apiErr.Status == 412 && strings.HasPrefix(action, "documents/"):
 					return nil, jsonrpc.InvalidRequest("document_revision_conflict")
 				case apiErr.Code == "kb_write_forbidden", apiErr.Code == "precondition_required":
+					return nil, jsonrpc.InvalidRequest(apiErr.Code)
+				case apiErr.Code == "kb_avatar_invalid", apiErr.Code == "kb_avatar_too_large", apiErr.Code == "kb_avatar_unavailable", apiErr.Code == "kb_form_invalid":
 					return nil, jsonrpc.InvalidRequest(apiErr.Code)
 				}
 			}

@@ -1,10 +1,17 @@
 /**
- * [INPUT]: 依赖知识库的权限、文本导入和异步学习契约。
- * [OUTPUT]: 提供知识库用途提示、设置、分享授权、学习进度及 Markdown 编辑视图、文档选项与草稿保护的中英文文案。
+ * [INPUT]: 依赖知识库的图标上传、权限、文本导入和异步学习契约。
+ * [OUTPUT]: 提供知识库图标草稿、用途提示、设置、分享授权、学习进度及 Markdown 编辑视图、文档选项与草稿保护的中英文文案。
  * [POS]: 设置词表的知识库分区；不把入队成功表述为学习完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const knowledgeBasesZh = {
+  avatar: {
+    label: '图标（选填）', upload: '上传图标', replace: '更换图标', remove: '撤销选图', preparing: '正在读取图片…',
+    hint: 'PNG、JPEG 或 WebP，最大 5 MB。保存知识库后生效。',
+    unsupported: '请选择 PNG、JPEG 或 WebP 图片。', tooLarge: '图片过大，请选择不超过 5 MB、2500 万像素的图片。',
+    invalidImage: '无法读取这张图片，请重新选择。', processedTooLarge: '图标缩略图超出大小或尺寸限制，请换一张图片。',
+    serverUnavailable: '服务器图标存储暂不可用，请稍后重试。', invalidForm: '图标上传失败，请重新选图后保存。',
+  },
   editor: {
     rich: '可视编辑', source: '源码', preview: '预览', formatting: '正文格式', paragraph: '正文', heading: '标题',
     bold: '加粗', italic: '斜体', strike: '删除线', bullet: '无序列表', ordered: '有序列表', task: '任务列表', quote: '引用', code: '代码块',
@@ -62,7 +69,14 @@ export const knowledgeBasesZh = {
   documentLegacyEditHint: '保存将替换当前正文并重新学习。多人或助理同时编辑时，请先核对最新正文。',
   documentEditHint: '保存将替换正文并重新学习。内容已被他人修改时，保存会停止并保留你的草稿。',
 }
-export const knowledgeBasesEn: Record<Exclude<keyof typeof knowledgeBasesZh, 'access' | 'editor'>, string> & { access: Record<keyof typeof knowledgeBasesZh.access, string>; editor: Record<keyof typeof knowledgeBasesZh.editor, string> } = {
+export const knowledgeBasesEn: Record<Exclude<keyof typeof knowledgeBasesZh, 'access' | 'editor' | 'avatar'>, string> & { access: Record<keyof typeof knowledgeBasesZh.access, string>; editor: Record<keyof typeof knowledgeBasesZh.editor, string>; avatar: Record<keyof typeof knowledgeBasesZh.avatar, string> } = {
+  avatar: {
+    label: 'Icon (optional)', upload: 'Upload icon', replace: 'Change icon', remove: 'Undo selection', preparing: 'Reading image…',
+    hint: 'PNG, JPEG or WebP, up to 5 MB. Applied when you save the knowledge base.',
+    unsupported: 'Choose a PNG, JPEG or WebP image.', tooLarge: 'Choose an image no larger than 5 MB and 25 million pixels.',
+    invalidImage: 'This image could not be read. Choose another image.', processedTooLarge: 'The icon thumbnail exceeds the size or dimension limit. Choose another image.',
+    serverUnavailable: 'Icon storage is temporarily unavailable. Try again later.', invalidForm: 'The icon could not be uploaded. Select it again and save.',
+  },
   editor: {
     rich: 'Visual', source: 'Source', preview: 'Preview', formatting: 'Text formatting', paragraph: 'Paragraph', heading: 'Heading',
     bold: 'Bold', italic: 'Italic', strike: 'Strikethrough', bullet: 'Bullet list', ordered: 'Numbered list', task: 'Task list', quote: 'Quote', code: 'Code block',

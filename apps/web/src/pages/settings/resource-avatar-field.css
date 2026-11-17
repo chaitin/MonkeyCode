@@ -1,0 +1,14 @@
+/**
+ * [INPUT]: 依赖共享主题变量和 ResourceAvatarField 的语义类名。
+ * [OUTPUT]: 资源头像与名称同行、64px 等比预览、角标操作和错误提示。
+ * [POS]: 专家与知识库表单共用的紧凑头像视觉层；上传入口尺寸不随图片比例变化。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.resource-avatar-identity { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 20px; }
+.resource-avatar-identity > [data-slot="field"] { grid-column: 2; grid-row: 1; }
+.resource-avatar-field { grid-column: 1; grid-row: 1; position: relative; min-width: 0; text-align: center; }
+.resource-avatar-upload { height: auto; width: 100%; flex-direction: column; gap: 7px; padding: 0; border-radius: 14px; background: transparent; }
+.resource-avatar-image { display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; flex: none; border-radius: 16px; overflow: hidden; }
+.resource-avatar-upload > span { white-space: normal; line-height: 1.4; font-size: 11px; font-weight: 400; color: var(--muted-foreground); }
+.resource-avatar-remove { position: absolute; top: -5px; right: 0; height: 22px; width: 22px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--background); color: var(--muted-foreground); }
+.resource-avatar-error { grid-column: 1 / -1; font-size: 11px; line-height: 1.5; color: var(--destructive); overflow-wrap: anywhere; }

@@ -26,7 +26,7 @@ const loader = createSourceLoader({
   sonner: { toast: { success() {}, error() {} } },
   '@/entities/account/store': { useAuth: auth },
   '@/features/settings/store': { useSettings: (select: any) => settings(select) },
-  '@/features/settings/expert-avatar': { EXPERT_AVATAR_ACCEPT: 'image/png,image/jpeg,image/webp', prepareExpertAvatar: (file: File) => prepare(file) },
+  '@/features/settings/avatar-image': { AVATAR_ACCEPT: 'image/png,image/jpeg,image/webp', prepareAvatarImage: (file: File) => prepare(file) },
 })
 const { ServerExpertDialog } = loader.load(loader.source('pages/settings/sections/ServerExpertDialog.tsx'))
 const tick = () => new Promise(resolve => setImmediate(resolve))
@@ -192,10 +192,10 @@ test('换账号清除表单并丢弃上个账号尚未完成的选图', async t 
 
 test('真实图片准备器限制文件类型和大小，等比缩小并释放位图', async t => {
   const actual = createSourceLoader({})
-  const { prepareExpertAvatar } = actual.load(actual.source('features/settings/expert-avatar.ts')) as typeof import('../src/features/settings/expert-avatar')
-  await assert.rejects(prepareExpertAvatar(new File(['<svg/>'], 'avatar.svg', { type: 'image/svg+xml' })), /unsupported/)
-  await assert.rejects(prepareExpertAvatar(new File([], 'empty.png', { type: 'image/png' })), /invalidImage/)
-  await assert.rejects(prepareExpertAvatar(new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' })), /tooLarge/)
+  const { prepareAvatarImage } = actual.load(actual.source('features/settings/avatar-image.ts')) as typeof import('../src/features/settings/avatar-image')
+  await assert.rejects(prepareAvatarImage(new File(['<svg/>'], 'avatar.svg', { type: 'image/svg+xml' })), /unsupported/)
+  await assert.rejects(prepareAvatarImage(new File([], 'empty.png', { type: 'image/png' })), /invalidImage/)
+  await assert.rejects(prepareAvatarImage(new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' })), /tooLarge/)
   let closed = 0
   const bitmap = { width: 1000, height: 500, close: () => { closed++ } }
   const original = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap')
@@ -208,10 +208,10 @@ test('真实图片准备器限制文件类型和大小，等比缩小并释放�
     assert.equal(mime, 'image/webp'); assert.equal(quality, 0.9)
     return IMAGE
   })
-  assert.equal(await prepareExpertAvatar(file()), IMAGE)
+  assert.equal(await prepareAvatarImage(file()), IMAGE)
   assert.deepEqual(draws[0], [bitmap, 0, 0, 256, 128])
   assert.equal(closed, 1)
   bitmap.width = 25_000_001; bitmap.height = 1
-  await assert.rejects(prepareExpertAvatar(file()), /tooLarge/)
+  await assert.rejects(prepareAvatarImage(file()), /tooLarge/)
   assert.equal(closed, 2)
 })

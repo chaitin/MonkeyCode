@@ -118,7 +118,7 @@ function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
     >
       <div className="expert-dialog-layout">
         <div className="expert-dialog-main">
-          <div className="expert-dialog-identity">
+          <div className="expert-dialog-identity resource-avatar-identity">
             <ExpertAvatarField key={state.detail?.etag ?? 'new'} id={id} path={state.detail?.resource.avatar_path} value={avatar} onChange={setAvatar} onBusy={setPreparingAvatar} />
             <Field>
               <FieldLabel htmlFor="server-expert-name">{t('settings.experts.displayName')}</FieldLabel>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源归属、标签与带版本详情契约。
- * [OUTPUT]: 提供知识库图标路径、权限、带版本授权与文档写入契约、目录分页及内置连接器标识。
+ * [OUTPUT]: 提供知识库图标读取与上传草稿、权限、带版本授权与文档写入契约、目录分页及内置连接器标识。
  * [POS]: 独立账号资源契约；会话按库选择，runtime 收窄服务端 MCP 的访问范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,12 @@ export interface KnowledgeBase extends ResourceOwnership {
   tags: ResourceTag[]
   index_job_summary: { pending: number; running: number; failed: number }
 }
-export interface KnowledgeBaseInput { name: string; description: string }
+export interface KnowledgeBaseInput {
+  name: string
+  description: string
+  /** PNG/JPEG/WebP data URL，最多 256 KiB、512×512；随元信息上传，省略保留，不支持 null 删除。 */
+  avatar?: string
+}
 export interface KnowledgeBaseDetail { resource: KnowledgeBase; etag: string }
 export interface KnowledgePageQuery { page: number; page_size: number; q?: string }
 export interface KnowledgeBaseQuery extends KnowledgePageQuery { owner: 'all' | 'team' | 'mine' | 'shared'; tag_ids?: string[] }

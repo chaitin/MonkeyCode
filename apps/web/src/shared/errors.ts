@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
- * [OUTPUT]: 根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 模型错误详情只解包 JSON 的 error/message 字段，保留具体原文，不新增原因映射。
+ * [OUTPUT]: 根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 模型错误详情只解包 JSON 的 error/message 字段，保留具体原文，不新增原因映射。
  * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -196,6 +196,10 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
 
 /** 运行时用 invalid_params 的 reason 报的原因码；信封里只有 "Invalid params"，不翻就只能给用户看原因码本身 */
 const REASON_KEYS: Record<string, string> = {
+  kb_avatar_invalid: 'settings.knowledgeBases.avatar.invalidImage',
+  kb_avatar_too_large: 'settings.knowledgeBases.avatar.processedTooLarge',
+  kb_avatar_unavailable: 'settings.knowledgeBases.avatar.serverUnavailable',
+  kb_form_invalid: 'settings.knowledgeBases.avatar.invalidForm',
   expert_avatar_invalid: 'settings.experts.avatar.invalidImage',
   expert_avatar_too_large: 'settings.experts.avatar.processedTooLarge',
   expert_avatar_unsupported: 'settings.experts.avatar.serverUnsupported',

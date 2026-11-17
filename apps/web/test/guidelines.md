@@ -61,7 +61,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `knowledge-selection-preview.tsx`：mode=selection 挂载真实输入框与会话知识库菜单，内存提交回显用于浏览器验收。
 
 - `knowledge-bases-preview.html`：知识库预览入口，使用真实设置列表、独立详情页面与生产样式。
-- `knowledge-bases-preview.tsx`：隔离账号内存夹具；icons 提供矩形自定义图标与缺省条目，fail-image 验证加载失败回退，列表、详情和会话选择共用；scene=images 提供正文图片，fail-asset 模拟资源读取失败；原生测试保留 preload 窗口入口，浏览器预览按路由或查询参数展示知识库；挂载真实全局 Provider 与数据路由，编辑支持路由离开确认；提供嵌套目录、长正文与长目录、long-header 长名称和可滚动简介、明暗和命名主题、中英文、空目录、空库、加载、功能缺失与 network-error 网络失败场景；支持用户和多层分组共享及 fail-share 失败保留选择，新增编辑删除、拖放排序、批量操作和授权变更不写真实服务器；旧 plain MIME 文档覆盖 Markdown 渲染，fail-batch 覆盖逐项失败；permissions 启用显式内容/管理权限与授权版本，fail-permissions 和 fail-document 模拟冲突。
+- `knowledge-bases-preview.tsx`：隔离账号内存夹具；选图随创建或编辑保存到内存并生成新图标版本；icons 提供矩形自定义图标与缺省条目，fail-image 验证加载失败回退，列表、详情和会话选择共用；scene=images 提供正文图片，fail-asset 模拟资源读取失败；原生测试保留 preload 窗口入口，浏览器预览按路由或查询参数展示知识库；挂载真实全局 Provider 与数据路由，编辑支持路由离开确认；提供嵌套目录、长正文与长目录、long-header 长名称和可滚动简介、明暗和命名主题、中英文、空目录、空库、加载、功能缺失与 network-error 网络失败场景；支持用户和多层分组共享及 fail-share 失败保留选择，新增编辑删除、拖放排序、批量操作和授权变更不写真实服务器；旧 plain MIME 文档覆盖 Markdown 渲染，fail-batch 覆盖逐项失败；permissions 启用显式内容/管理权限与授权版本，fail-permissions 和 fail-document 模拟冲突。
 - `knowledge-bases.test.ts`：账号隔离、UTF-8 导入和真实资源页面回归；分类统计请求与分页断言分开，模拟配置查询以隔离默认启用状态；覆盖功能缺失隐藏操作与旧资料、网络失败重试恢复、缺失或不准确的 MIME 不改变扩展名对应的正文格式、库分页、目录跨页与中止、搜索保留祖先、原生窗口入口与整页目录、只读正文、原 ETag 保存、内置连接器零额外请求、轮询终止、获焦刷新保留分页和内容。
 - `knowledge-sharing.test.ts`：真实知识库卡片与共享弹窗验证创建者入口、团队和收到的库只读、用户及分组共享、精确撤销、失败保留授权状态与选择、错误详情折叠、重试不重复、关闭后摘要刷新，以及切账号关闭旧弹窗；真实设置仓库与账号通道验证执行设备离线仍可共享、搜索和查看接收者，不覆盖执行配置并拒绝旧账号回执。
 
@@ -570,6 +570,8 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `remote-design-transport.test.ts`：验证中转/runtime/操作恢复/权限组合、进度按操作隔离、连接切换停止旧上传及缓存回写、上传前版本冻结、补读失败保留完成回执并阻止重提，以及未知结果不重放。
 
 uploads.test.ts 覆盖 Blob 暂存到原上传完成、取消及跨重连回收，禁止向其他设备取消旧槽位；operations.test.ts 覆盖 accepted/running 经原查询完成，丢失受理回应不重放；media-project-canvas-export.test.ts 覆盖远程通道选择与未知结果保留。
+
+- `knowledge-avatar-upload.test.ts`：真实表单和账号客户端验证图标随名称保存、保留与撤销、版本、存储失败保留草稿、准备禁用及卸载和账号隔离。
 
 - `knowledge-icon.test.ts`：真实知识库图标和账号客户端验证自定义图片、缓存、版本更新、移除、切账号与在途隔离；加载和解码失败回退，原地刷新同一路径重试，成功缓存不重复取图。
 

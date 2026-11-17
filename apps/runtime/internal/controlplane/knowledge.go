@@ -1,5 +1,5 @@
-// [INPUT]: 依赖账号 API、知识库权限校验和强 ETag 校验。
-// [OUTPUT]: 提供知识库及目录节点的分页读取、按权限写入与重学，正文图片委托账号读取，保留原文档版本和父节点。
+// [INPUT]: 依赖账号 API、知识库权限、强 ETag 校验和图标表单编码。
+// [OUTPUT]: 提供知识库及目录节点的分页读取和按权限写入；图标随元信息保存，正文图片委托账号读取，保留原 ETag、文档版本和父节点。
 // [POS]: 知识库控制面适配；正文不进入配置目录，写入不自动重放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -89,7 +89,7 @@ func knowledgeInput(input any, document bool) (map[string]any, error) {
 	if !ok {
 		return nil, ErrKnowledgeInput
 	}
-	allowed := []string{"name", "description"}
+	allowed := []string{"name", "description", "avatar"}
 	if document {
 		allowed = []string{"title", "content", "source_type", "file_name", "mime_type", "size_bytes", "parent_id", "node_type", "expected_revision"}
 	}
@@ -97,7 +97,10 @@ func knowledgeInput(input any, document bool) (map[string]any, error) {
 		if !slices.Contains(allowed, key) {
 			return nil, ErrKnowledgeInput
 		}
-		if key == "parent_id" {
+		if key == "avatar" {
+			// 图标由 knowledgeSaveBody 执行有界解码，不能进入文档输入。
+			continue
+		} else if key == "parent_id" {
 			if value == nil {
 				continue
 			}
@@ -263,7 +266,11 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		if err != nil {
 			return nil, err
 		}
-		options.Body, err = json.Marshal(input)
+		if documents {
+			options.Body, err = json.Marshal(input)
+		} else {
+			options.Body, options.Headers, err = knowledgeSaveBody(input)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -291,10 +298,14 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 	if options.Method != http.MethodGet {
 		if !documents && id != "" {
 			etag, _ := p["etag"].(string)
-			options.Headers, err = revisionHeader(etag, "")
+			headers, err := revisionHeader(etag, "")
 			if err != nil {
 				return nil, err
 			}
+			for key, value := range options.Headers {
+				headers[key] = value
+			}
+			options.Headers = headers
 		}
 		if id != "" {
 			detail, err := c.knowledgeDetail(ctx, id, RequestOptions{})
