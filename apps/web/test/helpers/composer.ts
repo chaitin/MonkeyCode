@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实输入框、输入历史转换、布局 hook、底栏控件和草稿；样式按实际导入顺序读取，React 与宿主可控。
- * [OUTPUT]: 提供可指定宿主与浏览器平台的输入框行为驱动器、样式、元素遍历与异步等待工具。 目标栏在宿主边界使用展示替身。
+ * [INPUT]: 依赖真实输入框、输入历史转换、布局与文件传入 hook、底栏控件和草稿；样式按实际导入顺序读取，React 与宿主可控。
+ * [OUTPUT]: 提供可指定宿主、浏览器平台和多格式剪贴板的输入框行为驱动器、样式、元素遍历与异步等待工具。目标栏在宿主边界使用展示替身。
  * [POS]: composer 行为和布局测试共用的夹具，按测试隔离草稿与宿主回调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,6 +27,7 @@ const code = ts.transpileModule(readFileSync(new URL('../../src/features/session
 export const composerCss = ['composer-layout.css', 'composer.css'].map(name => readFileSync(new URL('../../src/shared/ui/' + name, import.meta.url), 'utf8')).join('\n')
 const controlsCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/ComposerControls.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
 const layoutCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/useComposerLayout.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const fileTransferCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/useComposerFileTransfer.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const queueActionsCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/queue-actions.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 export const tick = () => new Promise((resolve) => setImmediate(resolve))
 // @ 搜索有 100ms 防抖，等它发出请求并拿到结果
@@ -102,6 +103,7 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
   }
   dependencies['./ComposerControls'] = load(controlsCode)
   dependencies['./useComposerLayout'] = load(layoutCode)
+  dependencies['./useComposerFileTransfer'] = load(fileTransferCode)
   dependencies['./queue-actions'] = load(queueActionsCode)
   const module = { exports: load(code) }
   return {
@@ -163,8 +165,8 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
         error: () => notifications.at(-1),
         inlineError: () => nodes().find((node) => node.props.role === 'alert')?.props.children,
         input: () => nodes().find((node) => node.type === 'textarea'),
-        paste: (files: unknown[] = []) => {
-          const event = { clipboardData: { files }, prevented: false, preventDefault() { this.prevented = true } }
+        paste: (files: unknown[] = [], data: Record<string, string> = {}) => {
+          const event = { clipboardData: { files, getData: (type: string) => data[type] ?? '' }, prevented: false, preventDefault() { this.prevented = true } }
           nodes().find((node) => node.type === 'textarea').props.onPaste(event)
           return event
         },

@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖 composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
+ * [INPUT]: 依赖 composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout、useComposerFileTransfer 与页面任务动作。
  * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、加号菜单中的目标入口与目标启动后才从输入框背后露出的窄背板；设置目标时在正文开头显示蓝色目标标识与退出按钮，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，已启动标签保持原有位置和模式名称。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。资源总数由页面注入并传给加号菜单。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Image01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
@@ -24,6 +24,7 @@ import { PermissionControl, PermissionMenu } from './ComposerControls'
 import { SkillCommandMenu } from './SkillCommandMenu'
 import { FileMentionMenu } from './FileMentionMenu'
 import { useComposerLayout } from './useComposerLayout'
+import { useComposerFileTransfer } from './useComposerFileTransfer'
 import { beginMention, completeMention, mentionQuery } from './mention-query'
 import { createMentionSearch, type MentionSearchState } from './mention-search'
 import { GoalIcon, GoalPanel } from './GoalPanel'
@@ -38,9 +39,6 @@ import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts
 import { recallHistory, type ComposerHistory } from './composer-history'
 
 const isWindows = host.platform === 'win32' || (host.platform === 'web' && /Win/.test(navigator.platform))
-
-// dragenter/dragover 期间 files 可能为空，必须按类型识别文件拖放。
-const hasFiles = (transfer: DataTransfer | null) => Boolean(transfer && Array.from(transfer.types).includes('Files'))
 
 /** 候选浮层贴着输入区挂：平时浮在整块输入区的上/下方；展开态里输入区就是浮层本身，改锚在工具条上方，免得探出面板被裁掉。 */
 const menuOffset = (placement: { above: boolean; inset?: number }) => placement.inset === undefined
@@ -107,8 +105,6 @@ function ComposerBody({
   const recalledHistory = useRef<ComposerHistory | null>(null)
   const [picking, setPicking] = useState(false)
   const pickingRef = useRef(false)
-  const [draggingFiles, setDraggingFiles] = useState(false)
-  const dragDepth = useRef(0)
   const [submitting, setSubmitting] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const inFlight = useRef(false)
@@ -151,42 +147,10 @@ function ComposerBody({
   useEffect(() => {
     if (error) notifyError(error, undefined, `composer:${draftKey}`)
   }, [error, draftKey])
-  const resetDrag = () => {
-    dragDepth.current = 0
-    setDraggingFiles(false)
-  }
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
-    }
-  }, [])
-
-  useEffect(() => {
-    const onDragOver = (event: globalThis.DragEvent) => {
-      if (hasFiles(event.dataTransfer) && !event.defaultPrevented) {
-        event.preventDefault()
-        event.dataTransfer!.dropEffect = 'none'
-      }
-    }
-    const onDrop = (event: globalThis.DragEvent) => {
-      if (!hasFiles(event.dataTransfer)) return
-      event.preventDefault()
-      resetDrag()
-    }
-    const onEscape = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') resetDrag() }
-    // 拖到 composer 外时也不让浏览器导航到本地文件；文字拖动不拦截。
-    window.addEventListener('dragover', onDragOver)
-    window.addEventListener('drop', onDrop)
-    window.addEventListener('dragend', resetDrag)
-    window.addEventListener('blur', resetDrag)
-    window.addEventListener('keydown', onEscape)
-    return () => {
-      window.removeEventListener('dragover', onDragOver)
-      window.removeEventListener('drop', onDrop)
-      window.removeEventListener('dragend', resetDrag)
-      window.removeEventListener('blur', resetDrag)
-      window.removeEventListener('keydown', onEscape)
     }
   }, [])
 
@@ -408,54 +372,7 @@ function ComposerBody({
     return host.pickFiles()
   })
   const canDropFiles = () => !goalArmed && host.kind === 'electron' && uploadsAvailable && !pickingRef.current && !beginningEdit.current && !(inFlight.current && currentDraft.current.editing)
-  const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasFiles(event.dataTransfer)) return
-    event.preventDefault()
-    if (!canDropFiles()) return
-    dragDepth.current++
-    setDraggingFiles(true)
-  }
-  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasFiles(event.dataTransfer)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = canDropFiles() ? 'copy' : 'none'
-  }
-  const onDragLeave = () => {
-    if (!dragDepth.current) return
-    dragDepth.current = Math.max(0, dragDepth.current - 1)
-    if (!dragDepth.current) setDraggingFiles(false)
-  }
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasFiles(event.dataTransfer)) return
-    event.preventDefault()
-    event.stopPropagation()
-    resetDrag()
-    const files = Array.from(event.dataTransfer.files)
-    if (!files.length || pickingRef.current) return
-    if (host.kind !== 'electron') {
-      notifyError(t('composer.attachmentDesktop'))
-      return
-    }
-    void addFiles(() => {
-      if (typeof host.resolveDroppedFiles !== 'function') throw new Error(ErrorCode.attachmentHostOutdated)
-      return host.resolveDroppedFiles(files)
-    })
-  }
-  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    // 只拦截附件，保留文字/代码粘贴的原生插入、选区和撤销行为。
-    const files = Array.from(event.clipboardData.files)
-    if (!files.length) return
-    event.preventDefault()
-    if (pickingRef.current) return
-    if (host.kind !== 'electron') {
-      notifyError(t('composer.attachmentDesktop'))
-      return
-    }
-    void addFiles(() => {
-      if (typeof host.resolvePastedFiles !== 'function') throw new Error(ErrorCode.attachmentHostOutdated)
-      return host.resolvePastedFiles(files)
-    })
-  }
+  const { draggingFiles, cancelFileDrag, onDragEnter, onDragOver, onDragLeave, onDrop, onPaste } = useComposerFileTransfer({ canDropFiles, pickingRef, addFiles })
   const visibleFiles: (FileAttachment & { queued?: boolean; fileRef?: DeviceFileRef })[] = [
     ...(draft.editing?.attachments ?? []).map(file => ({ uri: file.path, name: file.name, queued: true, fileRef: file.fileRef })),
     ...draft.files,
@@ -560,7 +477,7 @@ function ComposerBody({
       return
     }
     if (event.key === 'Escape' && event.repeat) { event.preventDefault(); return }
-    if (event.key === 'Escape' && dragDepth.current) { event.preventDefault(); resetDrag(); return }
+    if (event.key === 'Escape' && cancelFileDrag()) { event.preventDefault(); return }
     if (skillMenuOpen) {
       if (event.key === 'Escape') { event.preventDefault(); setDismissedSlash(queryKey); return }
       if (commands.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {

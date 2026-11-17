@@ -8,7 +8,7 @@
 
 - `field-relations.mjs`：通过真实 Tab 建立键盘模态，对照字段内外控件的焦点圈、错误边框及选中边框；共用断言供本机浏览器和已连接浏览器调用。
 - `color-field.ts`：打开真实共享调色盘并通过浮层 HEX 输入选色，支持 body 与原生顶层面板挂载，保留预览、失焦提交和关闭流程。
-- `composer.ts`：编译输入框、布局 hook 与底栏控件，复用真实输入历史转换，提供草稿、可指定的宿主/浏览器平台、上传能力和交互驱动；样式按实际导入顺序合并。
+- `composer.ts`：编译输入框、布局与文件传入 hook 及底栏控件，复用真实输入历史转换，提供草稿、可指定的宿主/浏览器平台、多格式剪贴板、上传能力和交互驱动；样式按实际导入顺序合并。
 - `fake-websocket.ts`：ACP 与终端共用的可控 WebSocket；同时触发属性回调和事件监听器，记录发送帧与缓冲量。
 - `load-source.ts`：编译并加载 TS/TSX；source 通过 fileURLToPath 与 resolve 提供本机路径，解析源码别名并替换指定依赖；样式导入给空对象，png、webp 素材导入给保留原文件名的路径串。load 会去掉 Windows 上 `URL.pathname` 带来的盘符前导斜杠（`/C:/…` → `C:/…`），否则只有 Windows job 会因 `C:\C:\…` 报 ENOENT。
 - `markdown-dom.ts`：安装隔离 DOM、浮层/动画使用的标准 DOM 构造器与 ResizeObserver 替身、按 observer 分别触发显隐的可见性替身；画布上下文返回空，测试结束时恢复全局对象。
