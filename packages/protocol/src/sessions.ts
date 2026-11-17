@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息引用快照、模型思考选项、会话资源偏好与完整设备文件身份。
- * [OUTPUT]: 历史携带可选交付列表，消息携带可选真实轮次；会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态、触发阈值、目标用量及是否达标。 会话状态包含目标快照与目标能力。 错误记录通过可选 rawError 保留原始报错，兼容旧运行时。 未订阅正文的窗口通过 goalSummary 判断目标终态。 history_notice 独立保留非阻塞历史兼容提醒，不算正文或错误。
+ * [OUTPUT]: 历史携带可选交付列表，消息携带可选真实轮次；会话、消息、队列及 ACP 类型；文件通知的 fileChanges 只携带本次成功操作，历史与状态仍提供完整清单；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态、触发阈值、目标用量及是否达标。 会话状态包含目标快照与目标能力。 错误记录通过可选 rawError 保留原始报错，兼容旧运行时。 未订阅正文的窗口通过 goalSummary 判断目标终态。 history_notice 独立保留非阻塞历史兼容提醒，不算正文或错误。
  * [POS]: 历史和状态通知携带可选的全会话任务名称映射；客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -82,7 +82,10 @@ export interface SessionQueueResponse { sessionId: string; queue: SessionQueueSn
 /** 协商 queueHTTP 后 ACP 只返回修订；完整队列使用数据通道只读查询。 */
 export interface SessionQueueReceipt { sessionId: string; eventSeq: number; queueChanged: true }
 
-/** 成功的文件操作摘要，正文和修改内容仍保存在 replay 的工具记录里。 */
+/**
+ * 成功的文件操作摘要，正文和修改内容仍保存在 replay 的工具记录里。
+ * session/update 的 _meta.fileChanges 按路径合并到会话及 messageId 对应的回复，不替换完整清单。
+ */
 export interface SessionFileChange {
   path: string
   /** 远程响应由执行设备补充；路径只作展示，读取优先使用完整引用。 */

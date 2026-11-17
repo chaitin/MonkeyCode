@@ -1,5 +1,10 @@
-.tool-progress,
-.reply-files {
+/*
+ * [INPUT]: 依赖工具进度、生成图片与全局主题变量。
+ * [OUTPUT]: 工具进度与生成图片展示，不再包含旧回复文件摘要样式。
+ * [POS]: 会话媒体及执行进度的共享样式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.tool-progress {
   font-family: var(--font-sans);
   letter-spacing: normal;
 }
@@ -22,71 +27,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.reply-files {
-  overflow-anchor: none;
-  padding-top: 7px;
-  margin-top: 5px;
-  border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
-}
-.reply-files-trigger {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  background: transparent;
-  padding: 3px 0;
-  font-size: var(--text-xs);
-  line-height: 18px;
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-.reply-files-trigger:hover {
-  color: var(--foreground);
-}
-.reply-files-body {
-  display: flow-root;
-  min-width: 0;
-}
-.reply-file-previews {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-}
-.reply-file-preview {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 100%;
-  min-width: 0;
-  padding: 6px 9px;
-  background: var(--muted);
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-  color: var(--foreground);
-  font-size: var(--text-xs);
-}
-.reply-file-preview > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.reply-file-preview > small {
-  flex-shrink: 0;
-  font-size: var(--text-xs);
-  color: var(--muted-foreground);
-}
-.reply-file-preview > svg {
-  flex-shrink: 0;
-}
-.reply-files-trigger:focus-visible,
-.reply-file-preview:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 .message-generated-images {
   position: relative;
   display: flex;

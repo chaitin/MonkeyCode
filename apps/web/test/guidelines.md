@@ -116,7 +116,8 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 
 - `session-creation-refresh.browser.mjs`：恢复真实历史读取入口和 ACP 消息通知，逐帧核对首条提交解锁与首次回复不重读历史、不重挂滚动区、不插入加载提示、不移动用户气泡；宽窄屏与减少动态效果均覆盖，重连与重开仍读取历史。
 
-- `disclosure-motion.browser.mjs`：真实会话逐帧验证单文件、多文件预览切换、技术详情的连续动画，手动展开后不贴底、标题不漂移、结束时间随内容移动，覆盖宽窄屏、键盘与减少动态效果；记录和截图写临时目录。
+- `file-changes.test.ts`：验证文件增量不覆盖其他记录，重复、删除与移动的路径语义，Windows 路径去重，设备身份和所属回复保留，以及旧区间与快照恢复；旧文件增量不能回退全局清单，但仍能补齐所属回复。
+- `disclosure-motion.browser.mjs`：真实会话逐帧验证执行过程的连续动画与旧文件摘要不再出现，手动展开后不贴底、标题不漂移、结束时间随内容移动，覆盖宽窄屏、键盘与减少动态效果；记录和截图写临时目录。
 - `terminal-list-preview.html`：运行中终端弹窗的浏览器入口。
 - `terminal-list-preview.tsx`：真实弹窗与内存终端列表，验收结束确认、刷新、空列表与窄窗口；不触及真实进程。
 
@@ -323,8 +324,8 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `resource-create-navigation.test.ts`：用非空分类、真实创建菜单、筛选浮层与资源目录验证五类资源、媒体模型与本地 MCP 新建后切到个人目录并清空筛选；覆盖取消、失败、编辑、批量与导入部分成功，以及弹窗卸载后的迟到回执。
 - `resource-reads.test.ts`：实际读取器与设置 store 验证正文、ETag 和配置资源白名单分流；未协商、写入及测试命令拒绝进入数据入口。
 - `resource-writes.test.ts`：真实协调器和 HTTP 发送器验证大正文先落盘、丢失确认只查询、回执归属与连接器凭据排除。
-- `state-reader.test.ts`：状态字段合并、版本覆盖、增量衔接和迟到读取隔离。
-- `state-details-store.test.ts`：实际 store 验证后台任务完成语义；迟到任务详情追上控制摘要，不提前报完成；覆盖执行标识、重试和账号隔离。
+- `state-reader.test.ts`：状态字段合并、版本覆盖、增量衔接和迟到读取隔离；非空文件增量推进读取下限且不冒充完整快照，空增量不影响已有读取。
+- `state-details-store.test.ts`：实际 store 验证文件增量保护和完整补读追赶时仍能补齐未见文件；验证后台任务完成语义；迟到任务详情追上控制摘要，不提前报完成；覆盖执行标识、重试和账号隔离。
 - `directories.test.ts`：目录浏览与创建能力、目标、分页修订和连接代次校验；Windows 路径保留原值，创建失败不重放。
 - `directory-picker.test.ts`：实际弹窗完成远程分页、新建和选择；新目录或用户目录读取失败后刷新仍重试该目标，不重放创建。覆盖组合输入的 Escape 保留名称、普通 Escape 取消表单、失败保留名称、重复提交与账号切换保护，不调用本机选择器。
 - `content-security-policy.test.ts`：检查应用 CSP 允许拖入媒体和工作区文件来源。
@@ -523,7 +524,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `session-creation-layout.browser.mjs`：启用真实主题管线，核对四主题、宽窄屏、侧栏展开/收起共 16 组真实页面；创建页头两侧圆角与外框一致，交接前后的外框、页头、导航占位、消息阅读列、日期、用户气泡和输入框坐标与尺寸一致；滚动区可用宽度与双侧滚动条占位不变，覆盖窄屏 2px 横移回归。
 - `session-creation-page.test.ts`：验证创建页沿用正式会话的导航占位、页头入口、日期分隔与消息留白；创建前即展示原文附件与状态，真实共享输入框固定在独立滚动区外并整组禁用，回显权限和模型、原文不重复填入，创建成功替换真实路由、交接未卸载时不回首页、真实路由落地后回收及返回历史正确、重复清理不影响其他任务，失败返回原稿，离开后不抢导航，刷新不重放请求。
 - `session-create.test.ts`：验证创建回执先于首条提交确认、初始化门禁与失败释放；验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
-- `session-store.test.ts`：验证切换超过缓存容量后返回设计任务，以及未缓存设计任务读取等待、成功及失败均保留已知画布身份，账号重置后不串用同名会话；验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
+- `session-store.test.ts`：验证切换超过缓存容量后返回设计任务，以及未缓存设计任务读取等待、成功及失败均保留已知画布身份，账号重置后不串用同名会话；验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，迟到完整状态不能覆盖新改动，向前翻页保留加载期间的增量且接受较新的完整清单；输入入队前占位持续到运行时确认。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output；页头子任务入口在冰川蓝和磨砂灰不套用弹出按钮凸起，悬停铺实色，键盘焦点保留描边；回到最新为无描边圆形按钮，不套用描边按钮凸起；柔和灰底与阅读背景适度区分，箭头保持高对比，悬停及按下进一步增强层次，只留向下淡阴影。
 - `session-ui-state.test.ts`：验证会话布局、非法偏好过滤及 changes → files 去重迁移；保存文件范围、树显隐和宽度，布局合并后丢弃旧分栏尺寸。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。

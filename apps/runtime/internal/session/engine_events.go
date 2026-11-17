@@ -1,5 +1,5 @@
 // [INPUT]: 依赖与发送端相同的引用封装、引擎事件、资源发现、会话投影和客户端通知。
-// [OUTPUT]: 唤醒可信交付调用等待并透传真实交付轮次；订阅资源发现并交给统计适配层；投影执行与文件事件，发送有界正文通知；标题变化与子会话创建同步列表摘要；发送确认关联执行标识并释放提交位。 接受引擎自主 Goal 轮次并同步目标状态；目标创建先回显真实目标输入，不回显内部续跑指令。
+// [OUTPUT]: 唤醒可信交付调用等待并透传真实交付轮次；订阅资源发现并交给统计适配层；投影执行与文件事件，文件通知只携带本次工具改动，发送有界正文通知；标题变化与子会话创建同步列表摘要；发送确认关联执行标识并释放提交位。 接受引擎自主 Goal 轮次并同步目标状态；目标创建先回显真实目标输入，不回显内部续跑指令。
 // [POS]: 任务名称变化同步正文观察端，截断结果不影响名称；引擎到会话状态的接缝；已有摘要和进度不受旧显示偏好过滤。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -600,13 +600,15 @@ func (m *Manager) notifyClient(s *LiveSession, update Update, extra map[string]a
 	}
 	name, _ := update["name"].(string)
 	if update["sessionUpdate"] == "tool_call_update" && update["status"] == "completed" && (name == "Write" || name == "Edit" || name == "NotebookEdit" || name == "apply_patch") {
-		meta["files"] = s.stored.Files
-		if message != nil {
-			files := message.Files
-			if files == nil {
-				files = []store.FileChange{}
+		toolCallID, _ := update["toolCallId"].(string)
+		var changes []store.FileChange
+		for _, file := range s.stored.Files {
+			if toolCallID != "" && file.ToolCallID == toolCallID {
+				changes = append(changes, file)
 			}
-			meta["messageFiles"] = files
+		}
+		if len(changes) > 0 {
+			meta["fileChanges"] = changes
 		}
 	}
 	for k, v := range extra {

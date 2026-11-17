@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、组件加载器、真实文件协调器及工作区预览组件。
- * [OUTPUT]: 验证聊天文件入口真正展开面板且保留来源、产物选择、文件 HTML 滚动兜底、资源释放、动画期间的原生视图恢复与诊断事件。
+ * [OUTPUT]: 验证聊天文件入口真正展开面板且保留来源、工作区改动文件选择、文件 HTML 滚动兜底、资源释放、动画期间的原生视图恢复与诊断事件。
  * [POS]: web/test 的工作区交互回归；宿主与绘制调度由测试替身控制。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -267,7 +267,7 @@ test('the composer plan starts compact, shows the current step, and expands with
   }
 })
 
-test('reply file summaries remain visible with the side panel closed and open the selected result directly', async () => {
+test('workspace changed files open a closed side panel and retain the selected result and other tools', async () => {
   const f = await fixture()
   f.dependencies.zustand = require('zustand')
   const { useWorkspacePanel, EMPTY_WORKSPACE } = f.load('features/workspace/store.ts')
@@ -279,14 +279,10 @@ test('reply file summaries remain visible with the side panel closed and open th
   const changedFiles = f.load('entities/session-file/ChangedFileList.tsx')
   f.dependencies['@/entities/session-file/ChangedFileList'] = changedFiles
   const { ChangedFileList } = changedFiles
-  const { ReplyFiles } = f.load('features/sessions/ReplyFiles.tsx')
   const onOpenFile = useContextPanel().openFile
   assert.equal(useContextPanel().visible, false)
-  const summary = f.mount(ReplyFiles, { files: [file, { ...file, path: '/project/src/index.ts', operation: 'updated' }], cwd: '/project', onOpenFile })
-  const closed = summary.render()
-  assert.equal(closed.props.open, false)
-  assert.ok(text(closed).includes('2 个文件有改动'))
-  const quick = elements(closed).find((node) => node.props.className?.includes('reply-file-preview '))
+  const listView = f.mount(ChangedFileList, { files: [file, { ...file, path: '/project/src/index.ts', operation: 'updated' }], cwd: '/project', onSelect: onOpenFile })
+  const quick = elements(listView.render()).find(node => node.props.className?.includes('changed-file-row '))
   assert.ok(text(quick).includes('snake.html'))
   quick.props.onClick()
   assert.equal(useContextPanel().visible, true, '预览按钮必须打开面板，不能只更新隐藏的文件选择')
@@ -299,11 +295,6 @@ test('reply file summaries remain visible with the side panel closed and open th
   quick.props.onClick()
   assert.deepEqual(useContextPanel().panels, ['canvas', 'browser', 'files'], '重新打开与重复点击不替换已有工具，也不重复追加面板')
   useContextPanel().hide()
-  closed.props.onOpenChange(true)
-  assert.equal(
-    elements(summary.render()).some((node) => node.type === ChangedFileList),
-    true,
-  )
   const list = f.mount(ChangedFileList, { files: [file, { ...file, path: '/project/removed.html', operation: 'deleted' }], cwd: '/project', onSelect: onOpenFile }).render()
   const rows = elements(list).filter((node) => node.props.className?.includes('changed-file-row '))
   assert.ok(text(rows[0]).includes('snake.html') && text(rows[0]).includes('games'))

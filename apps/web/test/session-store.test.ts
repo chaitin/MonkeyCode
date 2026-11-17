@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话 store、历史分页与可控 ACP 和宿主目标。
- * [OUTPUT]: 验证历史状态、模式失败重读、输入提交与入队前占位、设计创建边界及跨连接响应隔离。
+ * [OUTPUT]: 验证文件清单在迟到状态及历史翻页期间不回退、历史状态、模式失败重读、输入提交与入队前占位、设计创建边界及跨连接响应隔离。
  * [POS]: 会话编排回归；覆盖未缓存任务等待、失败、成功时的画布身份与账号隔离；远程设计在提交前拒绝，普通任务保留媒体配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -136,6 +136,42 @@ test('session file summaries survive paging and live changes update the summary 
   assert.equal(f.store.getState().views.s.plan[0].content, 'Build')
   f.store.getState().reset()
   assert.deepEqual(f.store.getState().views, {})
+})
+
+test('a late complete file state cannot undo a newer delta at the real session entry point', async () => {
+  const f = fixture()
+  const first = { path: '/workspace/first.md', operation: 'created', toolCallId: 'first', messageId: 'a' }
+  const changed = { path: '/workspace/new.md', operation: 'created', toolCallId: 'write', messageId: 'a' }
+  f.setReader(async () => ({ ...page('latest', 'older'), session: { ...page('', null).session, files: [first] } }) as any)
+  await f.store.getState().open('s')
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 'write', status: 'completed' }, _meta: { messageId: 'a', eventSeq: 12, updateIndex: 0, fileChanges: [changed] } })
+  f.handlers.onSessionState({ sessionId: 's', state: { files: [first] }, eventSeq: 11, finish: false })
+  assert.deepEqual(f.store.getState().views.s.files, [first, changed])
+  assert.deepEqual(f.store.getState().views.s.messages.find((message: any) => message.id === 'a').files, [changed])
+  f.store.getState().reset()
+})
+
+for (const snapshotSeq of [10, 12]) test('loading older history keeps live file changes and accepts an authoritative snapshot at revision ' + snapshotSeq, async () => {
+  const f = fixture()
+  const first = { path: '/workspace/first.md', operation: 'created', toolCallId: 'first', messageId: 'a' }
+  const changed = { path: '/workspace/new.md', operation: 'created', toolCallId: 'write', messageId: 'a' }
+  const fromSnapshot = { path: '/workspace/snapshot.md', operation: 'created', toolCallId: 'other', messageId: 'other' }
+  f.setReader(async () => ({ ...page('latest', 'older'), session: { ...page('', null).session, files: [first] } }) as any)
+  await f.store.getState().open('s')
+  let finish!: (value: SessionHistoryPage) => void
+  f.setReader(() => new Promise(resolve => { finish = resolve }))
+  const loading = f.store.getState().loadOlder('s')
+  await new Promise(resolve => setImmediate(resolve))
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 'write', status: 'completed' }, _meta: { messageId: 'a', eventSeq: 11, updateIndex: 0, fileChanges: [changed] } })
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 'non-file-tool', status: 'completed' }, _meta: { messageId: 'a', eventSeq: 13, updateIndex: 0 } })
+  finish({ ...page('older', null, snapshotSeq, 'back', 'older'), session: { ...page('', null).session, files: snapshotSeq === 10 ? [first] : [first, changed, fromSnapshot] } } as any)
+  await loading
+  const view = f.store.getState().views.s
+  assert.deepEqual(view.files, snapshotSeq === 10 ? [first, changed] : [first, changed, fromSnapshot])
+  assert.deepEqual(view.messages.find((message: any) => message.id === 'a').files, [changed])
+  assert.deepEqual(view.messages.map((message: any) => message.id), ['older', 'a'])
+  assert.equal(view.toolCalls['non-file-tool'].status, 'completed')
+  f.store.getState().reset()
 })
 
 test('completed media generation publishes its workspace preview path', () => {

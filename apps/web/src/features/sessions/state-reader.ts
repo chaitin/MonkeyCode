@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖大状态字段、修订通知和数据读取回调。
- * [OUTPUT]: 合并详情读取，按字段拒绝迟到值；在途任务详情追上控制摘要的修订，不覆盖较新的运行标记。
+ * [OUTPUT]: 合并详情读取，按字段拒绝迟到值；文件增量推进在途完整清单的读取下限，不把增量当作完整快照；在途任务详情追上控制摘要的修订，不覆盖较新的运行标记。
  * [POS]: 会话状态的数据同步边界；详情响应不产生执行完成事件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -80,6 +80,12 @@ export function createStateReader(options: Options) {
       if (notification.update.sessionUpdate === 'plan') {
         if (seq < (value.covered.get('plan') ?? -1)) return null
         coverField(value, 'plan', seq)
+      }
+      if (Array.isArray(notification._meta?.fileChanges) && notification._meta.fileChanges.length) {
+        value.covered.set('files', Math.max(value.covered.get('files') ?? -1, seq))
+        // 增量只能保护已有条目，不能满足仍需补齐其他文件的完整读取。
+        const wanted = value.wanted.get('files')
+        if (wanted !== undefined) value.wanted.set('files', Math.max(wanted, seq))
       }
       if (Array.isArray(notification._meta?.files)) {
         if (seq < (value.covered.get('files') ?? -1)) { const meta = { ...notification._meta }; delete meta.files; return { ...notification, _meta: meta } }
