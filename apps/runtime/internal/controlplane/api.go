@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 HTTP、OAuth 令牌提供器、可选前置条件信号与 JSON。
- * [OUTPUT]: 提供可取消等待的控制面请求和安全错误；AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。
+ * [OUTPUT]: 提供可取消等待的控制面请求和安全错误；网络失败记录类型、系统错误码与耗时，AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。
  * [POS]: 控制面传输入口；不透传服务端错误正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,7 +27,7 @@ import (
 )
 
 // Error 是控制面请求的失败：Status 0 表示网络层失败。
-// Detail 是服务端 message 的净化摘要；默认用于日志，技能上传也用作明确拒绝的界面原因。
+// Detail 是服务端 message 的净化摘要或网络失败的固定诊断字段；默认用于日志，技能上传也用作明确拒绝的界面原因。
 // Body 只有在请求显式要求时才有值：净化并截断后的响应正文，同样只写日志。
 type Error struct {
 	Status     int
@@ -104,7 +104,7 @@ func logDetail(message string) string {
 	return detail
 }
 
-// logFailure 给每个失败的控制面请求写一行日志：方法、路径、状态码和服务端的 code 与 message 摘要；不含 token、查询参数和请求体。
+// logFailure 写一行失败日志：HTTP 失败带状态码和服务端摘要，网络失败带固定诊断字段；不含 token、查询参数和请求体。
 func (a *API) logFailure(failure *Error) {
 	if a.Log == nil {
 		return
@@ -217,13 +217,19 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 	}
 	target := strings.TrimRight(a.ServerURL, "/") + path
 	safe := DiagnosticURL(target)
-	networkFailure := func() error {
-		failure := &Error{Status: 0, Message: fmt.Sprintf("%s %s: network request failed", method, safe)}
-		a.logFailure(failure)
-		return failure
+	// 单次 Fetch 的耗时包含令牌获取；不能将 elapsed_ms 当作纯服务端响应时间。
+	started := time.Now()
+	networkFailure := func(cause error) error {
+		if cause == nil {
+			cause = ctx.Err()
+			if cause == nil {
+				cause = a.ctx.Err()
+			}
+		}
+		return a.networkFailure(fmt.Sprintf("%s %s: network request failed", method, safe), cause, started)
 	}
 	if ctx.Err() != nil || a.ctx.Err() != nil {
-		return nil, networkFailure()
+		return nil, networkFailure(nil)
 	}
 	parent := ctx
 	// 认证独立绑定 Stop；不能用请求 context，401 关闭正文后仍需恢复认证，
@@ -233,7 +239,7 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 	defer func() { stopAuth(); cancelAuth() }()
 	token, err := a.token(authCtx)
 	if ctx.Err() != nil || a.ctx.Err() != nil {
-		return nil, networkFailure()
+		return nil, networkFailure(nil)
 	}
 	if err != nil {
 		return nil, a.tokenFailure(err)
@@ -286,18 +292,18 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 	response, err := client.Do(request)
 	if err != nil {
 		release()
-		return nil, networkFailure()
+		return nil, networkFailure(err)
 	}
 	if response.StatusCode == http.StatusUnauthorized && a.Rejected != nil && !options.retried {
 		// 服务端不认这把 token：重新登录换过、或被服务端撤销。让身份保管换一把（看文件、续期），换到了就重发一次
 		response.Body.Close()
 		release()
 		if parent.Err() != nil || a.ctx.Err() != nil {
-			return nil, networkFailure()
+			return nil, networkFailure(parent.Err())
 		}
 		next, err := a.Rejected(authCtx, token)
 		if parent.Err() != nil || a.ctx.Err() != nil {
-			return nil, networkFailure()
+			return nil, networkFailure(parent.Err())
 		}
 		if err != nil {
 			return nil, a.tokenFailure(err)

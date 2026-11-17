@@ -1,7 +1,8 @@
 // [INPUT]: 依赖控制面 HTTP 客户端、服务端地址归一与 uuid 校验。
 // [OUTPUT]: 提供创建、查询、批准三个配对调用，并强校验响应形状。
 // [POS]: 配对的控制面客户端；secret 与 user_code 只在本机内存流转，不落日志。
-// [PROTOCOL]: 契约见服务端 api/agent.yaml 的 /oauth/pairing*；设计见 docs/PAIRING-SERVER.md。
+// 契约见服务端 api/agent.yaml 的 /oauth/pairing*；设计见 docs/PAIRING-SERVER.md。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
 import (

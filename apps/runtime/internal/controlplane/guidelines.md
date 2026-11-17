@@ -7,6 +7,8 @@
 
 成员清单：
 
+- `pairing.go`：创建、查询和批准手机配对；校验响应、二维码服务器归属与配对码，禁止重定向，凭据只在内存流转。
+- `pairing_test.go`：真实 HTTP 验证配对响应、二维码归属、状态与配对码校验，非法输入不发送请求。
 - `knowledge_operations.go`：移动与批量输入白名单；校验父节点、排序邻居、操作类型及最多 200 个不重复资源标识，批量原版本必须逐项对应。
 
 知识库列表的 all 查询返回当前账号有权限的库，供会话多选；分类设置页仍用 team/mine/shared。
@@ -27,7 +29,11 @@
 
 - `design.go`：设计资源 config 读取与短期 token；config 与 token 都用服务端固定控制面路径（token 不读 config，服务端没有 config 接口时仍能签发 hub token），资源请求用 config 返回的 base；缓存 30 秒提前刷新、同目标 singleflight，切账号即失效。token 的命中/刷新/合并/签发/失败各写一行 `design resources:` 诊断，另记 `machine_id + target` 的请求体与失败时的响应正文（经 `RequestOptions.CaptureErrorBody`，压缩截断到 512 字，与 device register 口径一致）；不含 token、OAuth 或会话内容。
 - `design_test.go`：base 形态、快照组合与配置边界的回归。
-- `api.go`：控制面传输入口；默认不透传服务端错误正文，每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；显式 CaptureErrorBody 将净化且截到 512 字的正文放进 Error.Body，仅用于指定接口诊断；读图片可指定 Accept。AfterReady 共享传输与关闭信号，业务请求等待设备证明且可取消。续期暂时失败返回 Status 0 / token_refresh_failed，取消不转成鉴权失败；token 和 401 恢复绑定 API 生命周期，HTTP 超时及正文关闭独立释放。
+- `api.go`：控制面传输入口；默认不透传服务端错误正文，每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；网络失败通过 network_errors.go 记录错误分类、操作、系统错误码与耗时，不丢弃传输诊断；显式 CaptureErrorBody 将净化且截到 512 字的正文放进 Error.Body，仅用于指定接口诊断；读图片可指定 Accept。AfterReady 共享传输与关闭信号，业务请求等待设备证明且可取消。续期暂时失败返回 Status 0 / token_refresh_failed，取消不转成鉴权失败；token 和 401 恢复绑定 API 生命周期，HTTP 超时及正文关闭独立释放。
+- `network_errors.go`：API 与远程能力发现共用的网络错误诊断；穿透包装与合并错误识别超时，按类型区分取消、DNS、证书、连接关闭与连接失败。日志只输出固定分类、白名单操作、数字错误码与耗时，不输出底层错误原文；界面文案和 Status 0 保持兼容。
+- `network_errors_windows.go`：用 Windows 常量补充 Winsock 与系统 I/O 超时判定，支持包装错误。
+- `network_errors_unix.go`：非 Windows 平台仅使用共用的标准超时判定，不解释 Windows 数字。
+- `network_errors_test.go`：真实连接拒绝、超时、取消与断连验证诊断；传输替身覆盖包装及合并超时、平台错误码隔离，以及 URL、代理凭据、请求头与错误原文脱敏；虚拟时钟验证 401 正文关闭和令牌恢复期间的父请求超时，不被内部清理误记为取消。
 - `branding.go`：无凭据读取公开产品名/团队名；禁用重定向、限制响应大小和时间，只接受既有品牌字段。
 - `branding_test.go`：公开品牌路径、无凭据、字段清洗、错误形状和重定向回归。
 - `localized.go`：展示字段清洗；多语言映射只留合法语言标签到非空文本，标签按 id 去重，读取路径只认本服务器路径。
@@ -40,10 +46,10 @@
 - `skillupload_test.go`：验证 multipart、Windows 路径和文件保真、无效替换零 HTTP 请求，以及具体拒绝原因、未知拒绝和 413 的区别。
 - `expertimport.go`：已预检专家包的个人资源顺序导入；先校验全部输入及头像能力，再上传依赖并随正文保存头像；预检失败零写入，部分失败保留结果与头像拒绝原因，408 或回执未知时禁止自动重试。
 - `expertimport_test.go`：HTTP mock 验证完整 ZIP、依赖 UUID、个人所有权、零写入校验、部分失败、技能拒绝摘要、取消和技能/规则/专家三阶段 408。
-- `api_lifecycle_test.go`：可控屏障验证 Stop 取消阻塞 token、401 恢复前后取消、正常续期重试及响应体关闭/Stop/超时生命周期。
+- `api_lifecycle_test.go`：可控屏障验证 Stop 取消阻塞 token、401 恢复前后取消及取消诊断，保留正常续期重试与响应体关闭/Stop/超时生命周期。
 - `sharing.go`：共享对象校验、请求体构造与分组授权投影；用户和分组分别保留，不展开成员。SearchGroups 关键词为空时不带 q 列出分组，保留虚拟根组作为树根并容忍 parent_id 为 null；ValidateShareTargets 允许根组作为共享对象，服务端把它存为 all_users 授权；旧服务端回 400 时返回 ErrGroupListUnsupported，由 app 转成 group_list_unsupported 原因码。
 - `write_attempt.go`：记录变更请求是否已尝试发出；供持久操作区分本机校验失败与控制面结果未知。
-- `runtime.go`：HTTP/HTTPS issuer 的远程能力与公钥发现；桥接和文件地址跟随 server 协议，不跟跳转，身份不匹配和不兼容版本报错；404、网关拦截（跳转、401、403）和非 JSON 响应视为未提供扩展；按登记版本撤销设备。
+- `runtime.go`：HTTP/HTTPS issuer 的远程能力与公钥发现；桥接和文件地址跟随 server 协议，不跟跳转，身份不匹配和不兼容版本报错；网络失败复用脱敏诊断；404、网关拦截（跳转、401、403）和非 JSON 响应视为未提供扩展；按登记版本撤销设备。
 - `runtime_test.go`：双协议发现、地址协议匹配、身份与版本边界、不发送 token、禁止跳转和响应预算回归；网关拦截、登录页与非文档响应视为旧服务端，服务端故障仍报错。
 - `devices.go`：用 X-MAI-Runtime-API 读取平铺目录并核对跨页版本和账号；PATCH 别名前校验 UTF-8 字节预算，成功回执须匹配设备和名称。票据代理基址固定到 server 与设备路径，文件域名由本机身份层附加。
 - `devices_test.go`：真实 HTTP/HTTPS 验证目录分页、账号、票据身份与禁止重定向；覆盖别名字节边界、请求内容、服务端拒绝和无效写入回执。

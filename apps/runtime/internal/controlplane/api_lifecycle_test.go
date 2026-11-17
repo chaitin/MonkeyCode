@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 API、真实 HTTP 服务与认证/正文关闭的可控屏障。
-// [OUTPUT]: 验证 Stop 取消认证、阻断 401 恢复，并保持重试和响应体生命周期。
+// [OUTPUT]: 验证 Stop 取消认证、阻断 401 恢复并记录取消原因，保持重试和响应体生命周期。
 // [POS]: 控制面认证与请求取消的并发回归测试；不以 sleep 协调执行顺序。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -47,7 +47,7 @@ func waitLifecycleFailure(t *testing.T, done <-chan error) {
 	select {
 	case err := <-done:
 		var failure *Error
-		if !errors.As(err, &failure) || failure.Status != 0 || !strings.Contains(failure.Message, "network request failed") || strings.Contains(failure.Message, "SECRET") {
+		if !errors.As(err, &failure) || failure.Status != 0 || !strings.Contains(failure.Message, "network request failed") || !strings.Contains(failure.Detail, "reason=canceled") || strings.Contains(failure.Message+failure.Detail, "SECRET") {
 			t.Fatalf("expected sanitized cancellation failure, got %v", err)
 		}
 	case <-time.After(3 * time.Second):

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已确认 issuer 的 HTTP 客户端与 OAuth 发现文档。
-// [OUTPUT]: 提供远程能力发现、版本协商、签名公钥；桥接和文件地址跟随 server 协议。
+// [OUTPUT]: 提供远程能力发现、版本协商、签名公钥与脱敏网络诊断；桥接和文件地址跟随 server 协议。
 // [POS]: 设备连接前的控制面发现边界；请求不携带 OAuth，也不跟随重定向；文档被网关拦下或不是 JSON 时视为未提供扩展。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -60,9 +60,10 @@ func (a *API) DiscoverRuntime(ctx context.Context) (*RuntimeMetadata, error) {
 	request.Header.Set("Accept", "application/json")
 	client := *a.client
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	started := time.Now()
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, &Error{Message: "runtime discovery: network request failed"}
+		return nil, a.networkFailure("runtime discovery: network request failed", err, started)
 	}
 	defer response.Body.Close()
 	if discoveryAbsent(response.StatusCode) {
