@@ -1056,7 +1056,7 @@ export const zhCN = {
     fetchingCode: '正在获取配对码…',
     rejected: '电脑端已拒绝这次配对，请重新扫码。',
     loginFailed: '登录失败，请检查网络与系统密钥库后重新扫码。',
-    busy: '这台电脑正在配对其他手机，请重新生成二维码。',
+    busy: '该二维码已被使用，请在桌面端重新扫码进行登录。',
     disconnected: '连接中断，请重新扫码。',
     serverFailed: '连接服务器失败，请检查网络后重新扫码。',
     failed: '配对失败，请检查网络后重新扫码。',

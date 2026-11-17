@@ -49,6 +49,8 @@ export function PairingScreen({
   const [joined, setJoined] = useState<JoinedPairing | null>(null);
   const [left, setLeft] = useState(0);
   const [message, setMessage] = useState('');
+  // 取配对码（join）阶段就失败时只有原因，不再顶一行「未能完成登录」。
+  const [errorBeforeCode, setErrorBeforeCode] = useState(false);
   const [team, setTeam] = useState<{
     serverUrl: string;
     name: string;
@@ -67,6 +69,7 @@ export function PairingScreen({
     const controller = new AbortController();
     let expiresAt = 0;
     let delay = 5000;
+    let gotCode = false;
     const clear = () => {
       clearTimeout(timer);
       clearInterval(tick);
@@ -77,6 +80,7 @@ export function PairingScreen({
       terminal = true;
       clear();
       controller.abort();
+      setErrorBeforeCode(!gotCode);
       setPhase('error');
       setMessage(text);
     };
@@ -88,6 +92,7 @@ export function PairingScreen({
     setPhase('joining');
     setJoined(null);
     setMessage('');
+    setErrorBeforeCode(false);
     setTeam(null);
     // 团队名来自二维码指向的服务器；并行读取，不拖延配对码与有效期。
     readBranding(payload.serverUrl)
@@ -121,6 +126,7 @@ export function PairingScreen({
           },
         });
         if (cancelled || terminal) return;
+        gotCode = true;
         setJoined(result);
         setPhase('waiting');
         delay = Math.max(result.interval, 2) * 1000;
@@ -229,15 +235,15 @@ export function PairingScreen({
       onBack={cancel}
       backTestID="pairing-back"
       footer={
-        <SettingsButton
-          variant="secondary"
-          onPress={cancel}
-          testID="pairing-cancel"
-        >
-          <SettingsButton.Label>
-            {phase === 'error' ? t('pair.scanAgain') : t('pair.cancel')}
-          </SettingsButton.Label>
-        </SettingsButton>
+        phase === 'error' ? undefined : (
+          <SettingsButton
+            variant="secondary"
+            onPress={cancel}
+            testID="pairing-cancel"
+          >
+            <SettingsButton.Label>{t('pair.cancel')}</SettingsButton.Label>
+          </SettingsButton>
+        )
       }
     >
       <View style={styles.intro}>
@@ -280,9 +286,11 @@ export function PairingScreen({
             </>
           ) : phase === 'error' ? (
             <>
-              <SettingsCard.Title style={styles.cardTitle}>
-                {t('vx.loginNotCompleted')}
-              </SettingsCard.Title>
+              {errorBeforeCode ? null : (
+                <SettingsCard.Title style={styles.cardTitle}>
+                  {t('vx.loginNotCompleted')}
+                </SettingsCard.Title>
+              )}
               <Text style={styles.error} accessibilityRole="alert">
                 {message}
               </Text>

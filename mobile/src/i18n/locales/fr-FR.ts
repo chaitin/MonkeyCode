@@ -971,7 +971,7 @@ export const frFR = {
     fetchingCode: 'Récupération du code d\'appairage…',
     rejected: 'Votre ordinateur a refusé cet appairage. Rescannez.',
     loginFailed: 'Connexion impossible. Vérifiez le réseau et le trousseau système, puis rescannez.',
-    busy: 'Cet ordinateur s\'appaire avec un autre téléphone. Générez un nouveau QR code.',
+    busy: 'Ce QR code a déjà été utilisé. Scannez-en un nouveau sur votre ordinateur pour vous connecter.',
     disconnected: 'Connexion perdue. Rescannez.',
     serverFailed: 'Serveur injoignable. Vérifiez le réseau et rescannez.',
     failed: 'Appairage impossible. Vérifiez le réseau et rescannez.',

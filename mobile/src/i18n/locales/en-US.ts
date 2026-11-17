@@ -950,7 +950,7 @@ export const enUS = {
     fetchingCode: 'Getting the pairing code…',
     rejected: 'Your computer rejected this pairing. Scan again.',
     loginFailed: 'Sign-in failed. Check the network and the system keychain, then scan again.',
-    busy: 'This computer is pairing with another phone. Generate a new QR code.',
+    busy: 'This QR code has already been used. Scan a new one on your computer to sign in.',
     disconnected: 'Connection lost. Scan again.',
     serverFailed: 'Could not reach the server. Check the network and scan again.',
     failed: 'Pairing failed. Check the network and scan again.',

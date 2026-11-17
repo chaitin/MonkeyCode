@@ -49,6 +49,8 @@ async function fixture(t: TestContext, action: () => Promise<void> = async () =>
     '@/features/auth/useSignIn': { useSignIn: () => ({ busy: false, error: null, switchTo: async () => 'switched', cancel() {} }) },
     '@/features/feedback/dialog-store': { useFeedbackDialog: (select: (state: unknown) => unknown) => select({ show() {} }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
+    // 手机配对入口有自己的弹窗与轮询，这里只验证退出菜单。
+    '@/features/pairing/PhonePairingButton': { PhonePairingButton: () => null },
     '@/features/updates/UpdateAction': { UpdateAction: () => null },
     '@/features/updates/dialog-store': { useUpdateDialog: (select: (state: unknown) => unknown) => select({ show() {} }) },
     '@/services/host': { host: { openExternal: async () => {}, getPrefs: async () => ({}), setPrefs: async () => {}, fetchRemoteImage: async () => ({ kind: 'unavailable', reason: 'unsupported' }) }, windowTarget: () => null },

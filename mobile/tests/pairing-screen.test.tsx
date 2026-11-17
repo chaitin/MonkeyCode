@@ -247,7 +247,21 @@ it.each(['denied', 'expired', 'error'])(
     expect(poll).toHaveBeenCalledTimes(1);
     expect(complete).not.toHaveBeenCalled();
     expect(onSignedIn).not.toHaveBeenCalled();
-    expect(JSON.stringify(tree.toJSON())).toContain('重新扫码');
+    // 错误态不再提供底部「重新扫码」，退出只保留左上角返回。
+    expect(
+      tree.root.findAll(
+        n =>
+          n.props.testID === 'pairing-cancel' &&
+          typeof n.props.onPress === 'function',
+      ),
+    ).toHaveLength(0);
+    expect(
+      tree.root.findAll(
+        n =>
+          n.props.testID === 'pairing-back' &&
+          typeof n.props.onPress === 'function',
+      ).length,
+    ).toBeGreaterThan(0);
   },
 );
 it('expiry stops polling even when the server keeps responding pending', async () => {
@@ -274,4 +288,22 @@ it('a normal parent rerender preserves the pairing and cancellation state', asyn
   expect(join).toHaveBeenCalledTimes(1);
   await advance(5000);
   expect(poll).toHaveBeenCalledTimes(1);
+});
+it('shows only the reason when the pairing code cannot be fetched', async () => {
+  join.mockRejectedValue(
+    Object.assign(new Error('conflict'), { code: 'pairing_already_joined' }),
+  );
+  await mount();
+  const rendered = JSON.stringify(tree.toJSON());
+  expect(rendered).toContain('该二维码已被使用，请在桌面端重新扫码进行登录。');
+  // 取码阶段就失败时不再顶一行标题，只留原因。
+  expect(rendered).not.toContain('未能完成登录');
+});
+it('keeps the failure title when the pairing fails after the code is shown', async () => {
+  poll.mockResolvedValue({ kind: 'denied' });
+  await mount();
+  await advance(5000);
+  const rendered = JSON.stringify(tree.toJSON());
+  expect(rendered).toContain('未能完成登录');
+  expect(rendered).toContain('电脑端已拒绝这次配对，请重新扫码。');
 });

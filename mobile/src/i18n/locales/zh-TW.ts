@@ -913,7 +913,7 @@ export const zhTW = {
     fetchingCode: '正在取得配對碼…',
     rejected: '電腦端已拒絕這次配對，請重新掃碼。',
     loginFailed: '登入失敗，請檢查網路與系統金鑰庫後重新掃碼。',
-    busy: '這台電腦正在配對其他手機，請重新產生二維碼。',
+    busy: '該二維碼已被使用，請在桌面端重新掃碼登入。',
     disconnected: '連線中斷，請重新掃碼。',
     serverFailed: '連線伺服器失敗，請檢查網路後重新掃碼。',
     failed: '配對失敗，請檢查網路後重新掃碼。',
