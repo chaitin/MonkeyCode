@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 明确交付列表、设备目标与页面注入的文件、浏览器和草稿追加入口。
  * [OUTPUT]: 独立放大的柔和底色文件卡片与彩色分类图标，按内容定宽并逐张换行；悬停或聚焦加轻阴影并显示右下优先、碰边转左下的三点菜单，仅提供打开文件夹、添加到对话框和复制路径。
- * [POS]: 复用公共菜单和文件预览；本机定位核对设备身份，远程目录保留来源，添加只改草稿，菜单关闭后再聚焦输入框。
+ * [POS]: 复用公共菜单和文件预览；本机无设备引用时沿用 file URL 附件，远程不回退本机路径；添加只改草稿，菜单关闭后再聚焦输入框。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useRef, useState } from 'react'
@@ -54,7 +54,12 @@ function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowser, onAd
   const reveal = item.kind === 'file' && host.kind === 'electron' && target?.transport === 'local' && item.fileRef && sameDevice(item.fileRef, target)
   const matchesTarget = !item.fileRef || !target || sameDevice(item.fileRef, target)
   const canOpenFolder = item.kind === 'file' && matchesTarget && (reveal || relative !== null && Boolean(onOpenFile))
-  const canAddToChat = Boolean(onAddToChat && (item.kind === 'url' || item.fileRef))
+  const name = path.replaceAll('\\', '/').split('/').at(-1) || item.title
+  const attachment = item.kind !== 'file' ? null
+    : item.fileRef ? { name, uri: 'device-file:' + deviceFileKey(item.fileRef), fileRef: item.fileRef }
+    : host.kind === 'electron' && target?.transport !== 'relay' ? { name, uri: localFileUri(path) }
+    : null
+  const canAddToChat = Boolean(onAddToChat && (item.kind === 'url' || attachment))
   const content = <><span className="attachment-card-preview">{item.kind === 'url' ? <HugeiconsIcon icon={Link01Icon} size={24} aria-hidden="true" /> : <FileTypeIcon path={item.target} size={24} variant="attachment" />}</span><span className="deliverable-title attachment-card-title">{item.title}</span></>
   const openFolder = () => {
     if (!canOpenFolder) return
@@ -74,7 +79,7 @@ function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowser, onAd
         if (!open && addAfterClose.current === 'pending') {
           addAfterClose.current = 'done'
           if (item.kind === 'url') onAddToChat?.(item.target, [])
-          else if (item.fileRef) onAddToChat?.('', [{ name: path.replaceAll('\\', '/').split('/').at(-1) || item.title, uri: 'device-file:' + deviceFileKey(item.fileRef), fileRef: item.fileRef }])
+          else if (attachment) onAddToChat?.('', [attachment])
         }
       }}>
         <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="deliverable-more attachment-card-action" aria-label={t('deliverables.actions', { title: item.title })} title={t('deliverables.more')} />}>
@@ -89,4 +94,10 @@ function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowser, onAd
     </div>
     {unavailable && <small>{t('deliverables.remoteLoopback')}</small>}
   </div>
+}
+
+function localFileUri(path: string): string {
+  const normalized = path.replaceAll('\\', '/')
+  const encoded = normalized.split('/').map((part, index) => index === 0 && /^[a-z]:$/i.test(part) ? part : encodeURIComponent(part)).join('/')
+  return `file:${normalized.startsWith('//') ? '' : normalized.startsWith('/') ? '//' : '///'}${encoded}`
 }
