@@ -50,7 +50,7 @@ function Preview() {
         <div className="chat-column shrink-0 pb-4 pt-2">
           <ConversationComposer ref={composer} draftKey="quote-preview:s:s" sessionId="s" mode="auto" modelControl={null} onModeChange={() => {}} quotesAvailable
             confirmQuoteReplacement={() => controls.current!.confirm()}
-            quoteControl={(quote, remove) => <MessageQuoteCard quote={quote} onRemove={remove} onViewSource={viewSource} />}
+            quoteControl={(quote, remove) => <MessageQuoteCard compact quote={quote} onRemove={remove} onViewSource={viewSource} />}
             onSubmit={async (text, _files, options) => {
               document.documentElement.dataset.sent = JSON.stringify({ text, quote: options?.quote })
               useSessions.setState(state => ({ views: { ...state.views, s: { ...state.views.s, messages: [...state.views.s.messages, { id: 'sent', role: 'user', at: 6000, parts: [{ type: 'text', text }], quote: options?.quote }], scrollTarget: { messageId: null, token: Date.now() } } } }))

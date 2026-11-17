@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引用选段、正文共享解析器、用户气泡解析器与已显示的正文节点。
- * [OUTPUT]: 提取一致的可搜索文字，将规范化位置映射到显示节点；文件入口按已验证显示名索引，跨节点树匹配返回多段高亮；工具命中只映射目标记录的语义字段，翻译名称只在该卡片标题上高亮。
+ * [OUTPUT]: 提取保留段落的可读预览及一致的搜索文字，将规范化位置映射到显示节点；文件入口按已验证显示名索引，跨节点树匹配返回多段高亮；工具命中只映射目标记录的语义字段，翻译名称只在该卡片标题上高亮。
  * [POS]: 只解析文字，不为历史记录创建或渲染 DOM；行内格式不打断短语。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,14 +44,18 @@ function nodeText(node: ParsedNode, fileText?: Map<ParsedNode, string>): string 
 
 const inlineText = (inline: UserMarkdownInline): string => inline.type === 'strong' ? inline.children.map(inlineText).join('') : inline.text
 
-export function visibleSearchText(source: string, role: 'user' | 'assistant', userMarkdown = true): string {
+export function visibleMessageText(source: string, role: 'user' | 'assistant', userMarkdown = true): string {
   if (role === 'user') {
-    if (!userMarkdown) return normalizeSearchText(source)
-    return normalizeSearchText(parseUserMarkdown(source).map(block => block.type === 'code' ? block.text
+    if (!userMarkdown) return source
+    return parseUserMarkdown(source).map(block => block.type === 'code' ? block.text
       : block.type === 'heading' ? block.children.map(inlineText).join('')
-      : block.lines.map(line => line.map(inlineText).join('')).join('\n')).join('\n'))
+      : block.lines.map(line => line.map(inlineText).join('')).join('\n')).join('\n')
   }
-  return normalizeSearchText(parseMarkdownToStructure(source, markdown, { final: true }).map(node => nodeText(node)).join('\n'))
+  return parseMarkdownToStructure(source, markdown, { final: true }).map(node => nodeText(node)).join('\n').replace(/\n$/, '')
+}
+
+export function visibleSearchText(source: string, role: 'user' | 'assistant', userMarkdown = true): string {
+  return normalizeSearchText(visibleMessageText(source, role, userMarkdown))
 }
 
 /** 只验证纯路径代码块，不为历史消息创建 DOM；整块成功才与入口使用同一显示名。 */

@@ -21,7 +21,7 @@ export default {
     label: 'Message quote', user: 'You', assistant: 'Assistant', excerpt: 'Excerpt',
     viewSource: 'View source', remove: 'Remove quote', replaceTitle: 'Replace this quote?',
     replaceHint: 'Only one message can be quoted at a time. Your request will stay unchanged.',
-    replace: 'Replace quote', selection: 'Quote selected text', message: 'Quote message', return: 'Back to reading',
+    replace: 'Replace quote', selection: 'Add to chat', selectionActions: 'Selected text actions', message: 'Quote message', return: 'Back to reading',
     unavailable: 'Quotes are unavailable on this connection. Your quote and draft are saved. Update the runtime and try again.',
     sourceUnavailable: 'The source could not be located. The quote snapshot is preserved.',
     tooLong: 'This content cannot be quoted. Quotes support up to 64000 characters. Select a shorter excerpt.',

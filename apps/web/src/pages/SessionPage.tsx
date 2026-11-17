@@ -457,7 +457,7 @@ export function SessionPage() {
               inputHistory={userInputHistory(view)}
               quotesAvailable={quotesAvailable}
               confirmQuoteReplacement={() => quoteControls.current!.confirm()}
-              quoteControl={(quote, remove) => <MessageQuoteCard quote={quote} onRemove={remove} onViewSource={quotesAvailable ? viewQuoteSource : undefined} />}
+              quoteControl={(quote, remove) => <MessageQuoteCard compact quote={quote} onRemove={remove} onViewSource={quotesAvailable ? viewQuoteSource : undefined} />}
               running={running}
               activity={activity}
               activitySlot={activitySlot}

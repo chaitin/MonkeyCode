@@ -1,5 +1,5 @@
 /* [INPUT]: 引用快照卡片与正文选段工具条。
- * [OUTPUT]: 两行只读预览、独立草稿卡片与兼容 Chromium 108 的浮层。
+ * [OUTPUT]: 输入框单行引用胶囊、限高全文浮层、历史卡片与兼容 Chromium 108 的选区工具条。
  * [POS]: 会话引用局部样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md */
 .message-quote-card { display: flex; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--muted-foreground); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; text-align: left; }
@@ -7,6 +7,19 @@
 .message-quote-heading { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; color: var(--muted-foreground); font-size: 11px; }
 .message-quote-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 18px; max-height: 36px; }
 .message-quote-source { height: auto; padding: 3px 0 0; font-size: 11px; }
-.composer-quote-slot { padding: 12px 16px 0; min-width: 0; width: 100%; }
-.message-quote-selection { position: fixed; z-index: 45; }
+.composer-quote-slot { padding: 10px 16px 0; min-width: 0; width: 100%; }
+.message-quote-chip { display: inline-flex; align-items: center; gap: 3px; height: 24px; max-width: min(240px, 100%); padding: 0 7px 0 4px; border-radius: 999px; background: var(--muted); color: var(--foreground); font-size: 12px; line-height: 18px; vertical-align: top; }
+.message-quote-chip-trigger { display: flex; align-items: center; gap: 5px; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; outline: none; }
+.message-quote-chip-trigger:focus-visible, .message-quote-full-text:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.message-quote-chip-trigger > svg { flex-shrink: 0; }
+.message-quote-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-quote-chip .message-quote-chip-remove { width: 18px; height: 18px; flex-shrink: 0; padding: 0; border-radius: 50%; color: var(--muted-foreground); font-size: 14px; }
+.message-quote-chip .message-quote-chip-remove:hover { color: var(--foreground); }
+.message-quote-hover { display: flex; flex-direction: column; gap: 8px; width: 360px; max-width: calc(100vw - 24px); max-height: min(320px, var(--available-height, calc(100vh - 24px))); padding: 12px 14px; border-radius: 12px; overflow: hidden; }
+.message-quote-hover .message-quote-heading { flex-shrink: 0; margin: 0; }
+.message-quote-full-text { min-height: 0; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; user-select: text; }
+.message-quote-hover-source { flex-shrink: 0; align-self: flex-start; margin-left: -6px; color: var(--muted-foreground); }
+.message-quote-selection { position: fixed; z-index: 45; display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-floating); user-select: none; }
+.message-quote-selection [data-slot="button"] { height: 28px; gap: 5px; padding: 0 8px; border-radius: 5px; font-size: 12px; font-weight: 500; }
+.message-quote-selection-divider { width: 1px; height: 16px; margin: 0 2px; flex-shrink: 0; background: var(--border); }
 .message-quote-return { align-self: flex-start; margin: 4px 12px; }

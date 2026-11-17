@@ -18,7 +18,7 @@ export default {
     label: '消息引用', user: '你', assistant: '助手', excerpt: '选段',
     viewSource: '查看原文', remove: '移除引用', replaceTitle: '替换当前引用？',
     replaceHint: '每次只能引用一条消息。替换不会改变你已输入的要求。',
-    replace: '替换引用', selection: '引用选中文字', message: '引用消息', return: '返回阅读位置',
+    replace: '替换引用', selection: '添加到对话', selectionActions: '选中文字操作', message: '引用消息', return: '返回阅读位置',
     unavailable: '当前连接暂不支持引用。引用和草稿已保留，请更新执行端后重试。',
     sourceUnavailable: '原文暂时无法定位。引用快照仍然保留。',
     tooLong: '无法引用这段内容。单次引用最多支持 64000 个字符，请缩短选段。',

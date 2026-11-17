@@ -1,16 +1,17 @@
 /**
  * [INPUT]: 依赖引用快照、正文显示偏移、共享确认弹窗和页面动作。
- * [OUTPUT]: 引用预览、替换确认与正文选段工具条；不修改正文或发送消息。
+ * [OUTPUT]: 输入框可读引用标签及悬浮全文、历史引用卡片、替换确认与选区完成后的操作工具条；显示转换不修改引用快照或发送内容。
  * [POS]: 首版引用交互；选段、确认和来源导航由独立控件管理，草稿由输入框管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { MessageQuote, StoredMessage } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
+import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from '@monkeyai/ui/components/popover'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@monkeyai/ui/components/alert-dialog'
-import { selectedSearchText } from './conversation-search-text'
+import { selectedSearchText, visibleMessageText } from './conversation-search-text'
 import { userMessageBody } from './transcript'
 import { useSessions } from './store'
 import './message-quote.css'
@@ -20,10 +21,37 @@ export function messageQuote(sessionId: string, message: StoredMessage): Message
   return text ? { sessionId, messageId: message.id, role: message.role, at: message.at, text } : undefined
 }
 
-export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled }: { quote: MessageQuote; onRemove?: () => void; onViewSource?: (quote: MessageQuote) => void; disabled?: boolean }) {
+export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, compact }: { quote: MessageQuote; onRemove?: () => void; onViewSource?: (quote: MessageQuote) => void; disabled?: boolean; compact?: boolean }) {
   const { t, i18n } = useTranslation()
   const date = new Date(quote.at)
   const validDate = Number.isFinite(date.getTime())
+  // 选段已经是显示文字；再次解析会误删代码中的字面标记。
+  const displayText = useMemo(() => compact && !quote.selection
+    ? visibleMessageText(quote.text, quote.role) || quote.text
+    : quote.text, [compact, quote.text, quote.role, quote.selection])
+  if (compact) {
+    const text = Array.from(displayText.replace(/\s+/gu, ' ').trim())
+    const preview = text.slice(0, 100).join('') + (text.length > 100 ? '…' : '')
+    return <Popover>
+      <div className="message-quote-chip" data-search-ignore="" role="group" aria-label={t('quote.label')}>
+        {onRemove && <Button type="button" variant="ghost" size="icon-xs" className="message-quote-chip-remove" disabled={disabled} aria-label={t('quote.remove')} onClick={onRemove}>×</Button>}
+        <PopoverTrigger openOnHover delay={200} closeDelay={120} className="message-quote-chip-trigger">
+          {!onRemove && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4" /><path d="M8 9h8M8 13h5" /></svg>}
+          <span className="message-quote-chip-label">{preview}</span>
+        </PopoverTrigger>
+      </div>
+      <PopoverContent side="top" align="start" sideOffset={8} className="message-quote-hover" aria-label={t('quote.label')}
+        initialFocus={interaction => interaction === 'keyboard'} finalFocus={interaction => interaction === 'keyboard'}>
+        <div className="message-quote-heading">
+          <span>{t(quote.role === 'user' ? 'quote.user' : 'quote.assistant')}</span>
+          {validDate && <time dateTime={date.toISOString()}>{date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>}
+          {quote.selection && <span>{t('quote.excerpt')}</span>}
+        </div>
+        <div className="message-quote-full-text" tabIndex={0}>{displayText}</div>
+        {onViewSource && <PopoverClose render={<Button type="button" variant="ghost" size="xs" className="message-quote-hover-source" disabled={disabled} />} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</PopoverClose>}
+      </PopoverContent>
+    </Popover>
+  }
   return <div className="message-quote-card" data-search-ignore="" role="group" aria-label={t('quote.label')}>
     <div className="message-quote-main">
       <div className="message-quote-heading"><span>{t(quote.role === 'user' ? 'quote.user' : 'quote.assistant')}</span>{validDate && <time dateTime={date.toISOString()}>{date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>}{quote.selection && <span>{t('quote.excerpt')}</span>}</div>
@@ -106,11 +134,27 @@ function enclosingRow(node: Node | null): HTMLElement | null {
 }
 
 export function QuoteSelectionToolbar({ container, sessionId, messages, onQuote }: { container: RefObject<HTMLElement | null>; sessionId: string; messages: readonly StoredMessage[]; onQuote?: (quote: MessageQuote) => void }) {
-  const { t } = useTranslation()
-  const [selected, setSelected] = useState<{ quote: MessageQuote; left: number; top: number } | null>(null)
+  const { t, i18n } = useTranslation()
+  const toolbar = useRef<HTMLDivElement>(null)
+  const selecting = useRef(false)
+  const [selected, setSelected] = useState<{ quote: MessageQuote; bounds: DOMRect; selection: Selection } | null>(null)
+  const [position, setPosition] = useState({ left: 0, top: 0 })
+  const [copying, setCopying] = useState(false)
+  const [copyResult, setCopyResult] = useState<{ quote: MessageQuote; state: 'copied' | 'failed' } | null>(null)
+  const copyState = copyResult?.quote === selected?.quote ? copyResult?.state : undefined
+  useLayoutEffect(() => {
+    if (!selected || !toolbar.current) return
+    const { width, height } = toolbar.current.getBoundingClientRect()
+    const { bounds } = selected
+    const left = Math.max(8, Math.min(bounds.left + bounds.width / 2 - width / 2, window.innerWidth - width - 8))
+    const above = bounds.top - height - 8
+    const top = Math.max(8, Math.min(above >= 8 ? above : bounds.bottom + 8, window.innerHeight - height - 8))
+    setPosition(current => current.left === left && current.top === top ? current : { left, top })
+  }, [selected, copyState, i18n.language])
   useEffect(() => {
     if (!onQuote) return
-    const update = () => {
+    const update = (event: Event) => {
+      if (selecting.current || event.target instanceof Node && toolbar.current?.contains(event.target)) return
       const root = container.current
       if (!root) return
       const selections = [document.getSelection()]
@@ -127,32 +171,73 @@ export function QuoteSelectionToolbar({ container, sessionId, messages, onQuote 
         const range = selectedSearchText(row, selection)
         if (!range) continue
         const bounds = selection.getRangeAt(0).getBoundingClientRect()
-        setSelected({ quote: { sessionId, messageId: message.id, role: message.role, at: message.at, text: range.text, selection: { start: range.start, end: range.end } }, left: Math.max(8, Math.min(bounds.left, window.innerWidth - 150)), top: Math.max(8, Math.min(bounds.bottom + 6, window.innerHeight - 44)) })
+        setSelected({ quote: { sessionId, messageId: message.id, role: message.role, at: message.at, text: range.text, selection: { start: range.start, end: range.end } }, bounds, selection })
         return
       }
       setSelected(null)
     }
     const dismiss = () => setSelected(null)
+    const beginSelection = (event: PointerEvent) => {
+      if (event.button !== 0 || event.target instanceof Node && toolbar.current?.contains(event.target)) return
+      selecting.current = true
+      dismiss()
+    }
+    const finishSelection = (event: PointerEvent) => {
+      if (event.button !== 0) return
+      selecting.current = false
+      update(event)
+    }
+    const cancelSelection = () => { selecting.current = false; dismiss() }
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss() }
     document.addEventListener('selectionchange', update)
-    document.addEventListener('pointerup', update)
+    document.addEventListener('pointerdown', beginSelection, true)
+    document.addEventListener('pointerup', finishSelection, true)
+    document.addEventListener('pointercancel', cancelSelection, true)
     document.addEventListener('keydown', escape)
+    window.addEventListener('blur', cancelSelection)
     window.addEventListener('scroll', dismiss, true)
     window.addEventListener('resize', dismiss)
     return () => {
       document.removeEventListener('selectionchange', update)
-      document.removeEventListener('pointerup', update)
+      document.removeEventListener('pointerdown', beginSelection, true)
+      document.removeEventListener('pointerup', finishSelection, true)
+      document.removeEventListener('pointercancel', cancelSelection, true)
       document.removeEventListener('keydown', escape)
+      window.removeEventListener('blur', cancelSelection)
       window.removeEventListener('scroll', dismiss, true)
       window.removeEventListener('resize', dismiss)
     }
   }, [container, sessionId, messages, onQuote])
   if (!selected || !onQuote) return null
-  return createPortal(<div className="message-quote-selection" style={{ left: selected.left, top: selected.top }} data-search-ignore="">
-    <Button type="button" variant="secondary" size="sm" onPointerDown={event => event.preventDefault()} onClick={() => {
+  const copy = async () => {
+    const quote = selected.quote
+    setCopying(true)
+    try {
+      await navigator.clipboard.writeText(quote.text)
+      if (toolbar.current) setCopyResult({ quote, state: 'copied' })
+    } catch {
+      if (toolbar.current) setCopyResult({ quote, state: 'failed' })
+    } finally {
+      setCopying(false)
+    }
+  }
+  return createPortal(<div ref={toolbar} className="message-quote-selection" style={position} role="group" aria-label={t('quote.selectionActions')} data-search-ignore="" onPointerDown={event => event.preventDefault()}>
+    <Button type="button" variant="ghost" size="xs" disabled={copying} aria-label={t(copyState === 'copied' ? 'session.copied' : copyState === 'failed' ? 'session.copyFailed' : 'session.copy')} onClick={() => { void copy() }}>
+      <svg className="size-3.5" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="8" y="8" width="12" height="13" rx="2.5" /><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v9A2.5 2.5 0 0 0 5.5 17H8" />
+      </svg>
+      <span role="status">{t(copyState === 'copied' ? 'session.copied' : copyState === 'failed' ? 'session.copyFailed' : 'session.copy')}</span>
+    </Button>
+    <span className="message-quote-selection-divider" aria-hidden="true" />
+    <Button type="button" variant="ghost" size="xs" onClick={() => {
       onQuote(selected.quote)
-      document.getSelection()?.removeAllRanges()
+      selected.selection.removeAllRanges()
       setSelected(null)
-    }}>{t('quote.selection')}</Button>
+    }}>
+      <svg className="size-3.5" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 4H7a4 4 0 0 0-4 4v7a4 4 0 0 0 4 4h2l3 3v-3h5a4 4 0 0 0 4-4v-3M18 2v8m-4-4h8" />
+      </svg>
+      {t('quote.selection')}
+    </Button>
   </div>, document.body)
 }

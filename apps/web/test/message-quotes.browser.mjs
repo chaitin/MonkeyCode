@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实引用预览和本机已安装的 Chromium。
- * [OUTPUT]: 核对整条/选段、确认、发送、来源和返回，覆盖深浅与窄屏。
+ * [OUTPUT]: 核对整条/选段、松手后展示、确认、发送、来源和返回，覆盖深浅与窄屏。
  * [POS]: node apps/web/test/message-quotes.browser.mjs；不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,16 +44,21 @@ try {
     await draft.getByRole('button', { name: '移除引用', exact: true }).click()
     assert.equal(await input.inputValue(), '请解释，不执行原话')
     await first.locator('strong').scrollIntoViewIfNeeded()
-    await first.locator('strong').evaluate(node => {
-      node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await first.locator('strong').evaluate(async node => {
+      node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1 }))
       const range = document.createRange()
       range.selectNodeContents(node)
       const selection = window.getSelection()
       selection.removeAllRanges()
       selection.addRange(range)
       document.dispatchEvent(new Event('selectionchange'))
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     })
-    await page.getByRole('button', { name: '引用选中文字', exact: true }).click()
+    assert.equal(await page.locator('.message-quote-selection').count(), 0)
+    await first.locator('strong').evaluate(node => {
+      node.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }))
+    })
+    await page.getByRole('button', { name: '添加到对话', exact: true }).click()
     assert.match(await draft.textContent(), /选段目标/)
     const geometry = await draft.evaluate(node => {
       const input = document.querySelector('textarea.composer-input')

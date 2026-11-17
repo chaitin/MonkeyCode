@@ -38,9 +38,13 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 - `markdown-code.browser.mjs`、`markdown-code-preview.html`、`markdown-code-preview.tsx`：真实高亮与生产样式验证短块无无效展开入口、长块及高亮失败纯文本回退可展开/收起、内容缩短后移除入口，并保留横向滚动、复制、折叠与输入；覆盖深浅和宽窄窗口，`--electron22` 使用兼容构建，不连接真实账号，不代替 Win7 真机。
 
-- `message-quotes.browser.mjs`、`message-quotes-preview.html`、`message-quotes-preview.tsx`：真实 Chromium 的整条/选段、确认、移除、发送、来源和返回交互，覆盖深浅及窄屏；不连接真实账号，不冒充 Win7 真机。
+- `message-quotes.browser.mjs`、`message-quotes-preview.html`、`message-quotes-preview.tsx`：真实 Chromium 的整条/选段、拖选中隐藏与松手后展示、确认、移除、发送、来源和返回交互，覆盖深浅及窄屏；不连接真实账号，不冒充 Win7 真机。
 - `message-quotes.test.ts`：独立验证引用校验、草稿恢复、替换/移除、引用-only 门禁、命令冲突、发送失败与队列编辑；不修改既有夹具。
 - `message-quotes-dom.test.ts`：真实 DOM 选段、重复文字、UTF-16、Shadow DOM、控件过滤及返回偏移。
+- `message-quotes-toolbar.test.ts`：选区上方居中、窄屏避让与顶部翻转；复制只取选段，失败可重试，添加引用不自动发送。
+- `message-quotes-selection.test.ts`：拖选期间隐藏、松手后展示最终选区，消息更新不提前唤起；重新选择、取消、失焦及键盘选择保留正确时机，工具条动作不丢选区。
+- `message-quotes-chip.test.ts`：输入框长引用默认收起成短标签，共享浮层保留全部内容，来源与移除动作不改引用快照。
+- `message-quotes-markdown.test.ts`：整条引用提取可读文字，保留段落、代码和用户受限规则；选段不二次解析，来源回调仍拿到完整原始快照。
 - `message-quotes-gaps-preview.html`、`message-quotes-gaps-preview.tsx`：真实 IndexedDB 的失败备份、重载、新稿保护和显式恢复验收；不连接真实账号或自动重发。
 - `message-quotes-gaps.test.ts`：草稿异步确认、退避补写、新修订与账号隔离；发送前持久备份、已有新稿时独立恢复、存储失败保护与成功清理；已加载原文导航清除旧错误。
 - `message-quotes-recovery.test.ts`：未确认提交的引用快照持久恢复、纯引用新草稿保护和旧端升级补写；恢复不自动重发。
