@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引用快照、正文显示偏移、共享确认弹窗和页面动作。
- * [OUTPUT]: 输入框可读引用标签及悬浮全文、历史引用卡片、替换确认与贴近实际选中文字的操作工具条；显示转换不修改引用快照或发送内容。
+ * [OUTPUT]: 输入区与消息共用等宽引用附件卡片及悬浮全文、历史引用卡片、替换确认与贴近实际选中文字的操作工具条；显示转换不修改引用快照或发送内容。
  * [POS]: 首版引用交互；选段、确认和来源导航由独立控件管理，草稿由输入框管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +14,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, A
 import { selectedSearchRects, selectedSearchText, visibleMessageText } from './conversation-search-text'
 import { userMessageBody } from './transcript'
 import { useSessions } from './store'
+import '@/shared/ui/attachment-card.css'
 import './message-quote.css'
 
 export function messageQuote(sessionId: string, message: StoredMessage): MessageQuote | undefined {
@@ -33,12 +34,12 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
     const text = Array.from(displayText.replace(/\s+/gu, ' ').trim())
     const preview = text.slice(0, 100).join('') + (text.length > 100 ? '…' : '')
     return <Popover>
-      <div className="message-quote-chip" data-search-ignore="" role="group" aria-label={t('quote.label')}>
-        {onRemove && <Button type="button" variant="ghost" size="icon-xs" className="message-quote-chip-remove" disabled={disabled} aria-label={t('quote.remove')} onClick={onRemove}>×</Button>}
-        <PopoverTrigger openOnHover delay={200} closeDelay={120} className="message-quote-chip-trigger">
-          {!onRemove && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4" /><path d="M8 9h8M8 13h5" /></svg>}
-          <span className="message-quote-chip-label">{preview}</span>
+      <div className="message-quote-chip attachment-card" data-attachment-kind="quote" data-search-ignore="" role="group" aria-label={t('quote.label')}>
+        <PopoverTrigger openOnHover delay={200} closeDelay={120} className="message-quote-chip-trigger attachment-card-content">
+          <span className="attachment-card-preview"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4" /><path d="M8 9h8M8 13h5" /></svg></span>
+          <span className="message-quote-chip-label attachment-card-title">{preview}</span>
         </PopoverTrigger>
+        {onRemove && <Button type="button" variant="ghost" size="icon-xs" className="message-quote-chip-remove attachment-card-action" disabled={disabled} aria-label={t('quote.remove')} onClick={onRemove}>×</Button>}
       </div>
       <PopoverContent side="top" align="start" sideOffset={8} className="message-quote-hover" aria-label={t('quote.label')}
         initialFocus={interaction => interaction === 'keyboard'} finalFocus={interaction => interaction === 'keyboard'}>

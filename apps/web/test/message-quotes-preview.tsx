@@ -1,13 +1,13 @@
 /**
- * [INPUT]: 真实消息流、输入框、引用交互和隔离运行时。
+ * [INPUT]: 真实消息流、输入框、引用交互、混合附件与成果入口和隔离运行时。
  * [OUTPUT]: 提供不访问账号和真实模型的引用浏览器验收页，position 参数提供短列表定位夹具。
  * [POS]: message-quotes.browser.mjs 的独立夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserHost } from '@monkeyai/host-bridge'
-import type { MessageQuote, StoredMessage } from '@monkeyai/protocol'
+import type { MessageQuote, SessionDelivery, StoredMessage } from '@monkeyai/protocol'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import { installSelectScope } from '../src/shared/select-scope'
@@ -17,7 +17,10 @@ import '../src/app/styles.css'
 import '../src/app/emboss.css'
 
 installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: { _meta: { messageQuotes: { version: 1 } } } } : {})
-window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
+const mixed = new URLSearchParams(location.search).has('mixed')
+const imageData = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#dbe5da"/><circle cx="80" cy="50" r="30" fill="#7c9878"/></svg>')
+window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
+  previewAttachment: async () => ({ kind: 'image', dataUrl: imageData }) }
 document.documentElement.classList.toggle('dark', new URLSearchParams(location.search).has('dark'))
 installSelectScope()
 const { initI18n } = await import('../src/shared/i18n')
@@ -27,6 +30,8 @@ const { emptyView } = await import('../src/features/sessions/transcript')
 const { connect } = await import('../src/services/acp')
 const { ConversationComposer } = await import('../src/features/sessions/ConversationComposer')
 const { TranscriptView } = await import('../src/features/sessions/TranscriptView')
+const { DeliverableCards } = await import('../src/features/sessions/DeliverableCards')
+const { UserMessage } = await import('../src/features/sessions/TranscriptView')
 const { MessageQuoteCard, MessageQuoteControls } = await import('../src/features/sessions/MessageQuote')
 await connect()
 const positionText = '已完成单文件活动页。\n\n- 清新绿色视觉，内嵌原创矢量插画。\n- **三日白昼**按钮切换，支持键盘操作。\n- 包含嘉宾介绍、报名说明和可展开问答。\n- 所有样式与脚本均内嵌，无需网络。\n\n已验证按钮切换和主要交互。'
@@ -36,20 +41,42 @@ const messages: StoredMessage[] = [
   ...Array.from({ length: 10 }, (_, index): StoredMessage => ({ id: 'later-' + index, role: index % 2 ? 'user' : 'assistant', at: 4000 + index, endedAt: 5000 + index, parts: [{ type: 'text', text: '阅读位置 ' + index + '\n\n保留滚动位置，引用不改变已有输入。' }] })),
 ]
 useSessions.setState({ ready: true, views: { s: { ...emptyView('s', '/preview'), status: 'idle', messages } } })
+const previewFiles = [
+  { name: '活动海报.png', uri: 'file:///preview/poster.png', size: 12000 },
+  { name: '产品方案与交付说明的超长文件名用于验证省略效果.pdf', uri: 'file:///preview/brief.pdf', size: 32000 },
+  { name: '工具调用索引.jsonl', uri: 'file:///preview/tools.jsonl', size: 1000 },
+]
+const delivery: SessionDelivery = { id: 'preview-delivery', turnId: 'preview-turn', messageId: 'preview-reply', toolCallId: 'preview-tool', at: 1, first: true, revision: 1, failed: [], presentation: { status: 'not_requested' }, items: [
+  { id: 'pdf', kind: 'file', title: '产品方案', target: '/preview/brief.pdf', index: 0, verifiedAt: 1 },
+  { id: 'image', kind: 'file', title: '活动海报', target: '/preview/poster.png', index: 1, verifiedAt: 1 },
+  { id: 'web', kind: 'url', title: '活动页面', target: 'https://example.com', index: 2, verifiedAt: 1 },
+] }
 function Preview() {
+  const [canvasNodes, setCanvasNodes] = useState(mixed ? [{ id: 'page', title: '春日活动页面', preview: '清新绿色视觉，内嵌插画与活动信息。' }, { id: 'text', title: '条虚构订单，覆盖五款产品的交付文案', preview: '完整产物描述不在附件栏中展开。' }] : [])
   const container = useRef<HTMLDivElement>(null)
   const composer = useRef<ComposerHandle>(null)
   const controls = useRef<MessageQuoteControlsHandle>(null)
   const viewSource = useCallback((quote: MessageQuote) => controls.current?.viewSource(quote), [])
   const view = useSessions(state => state.views.s)
   const quoteMessage = useCallback((quote: MessageQuote) => { void composer.current?.quoteMessage(quote) }, [])
+  useEffect(() => {
+    if (!mixed) return
+    composer.current?.insertMessage('请统一调整这些附件', previewFiles)
+    void composer.current?.quoteMessage({ sessionId: 's', messageId: 'source-a', role: 'assistant', at: 1000, text: '这是一条需要保持单行省略的长引用，查看完整内容不会改变发送快照。' })
+  }, [])
+
   return <main className="chat-page flex h-screen flex-col">
     <MessageQuoteControls ref={controls} scope="preview:s" container={container} sessionId="s" messages={view.messages} onQuote={quoteMessage} />
     <div className="chat-body" ref={container}>
       <div className="chat-main">
         <TranscriptView view={view} onOpenFile={() => {}} onQuoteMessage={quoteMessage} onViewQuoteSource={viewSource} />
+        {mixed && <div className="chat-column flex flex-col gap-3 py-3">
+          <UserMessage sessionId="s" id="preview-attachments" local parts={previewFiles.map(file => ({ type: 'file', name: file.name, uri: file.uri }))}>{null}</UserMessage>
+          <DeliverableCards deliveries={[delivery]} sessionId="s" cwd="/preview" onOpenFile={() => {}} onOpenBrowser={() => {}} />
+        </div>}
         <div className="chat-column shrink-0 pb-4 pt-2">
           <ConversationComposer ref={composer} draftKey="quote-preview:s:s" sessionId="s" mode="auto" modelControl={null} onModeChange={() => {}} quotesAvailable
+            selectedCanvasNodes={canvasNodes} onDismissCanvasNode={id => setCanvasNodes(nodes => nodes.filter(node => node.id !== id))}
             confirmQuoteReplacement={() => controls.current!.confirm()}
             quoteControl={(quote, remove) => <MessageQuoteCard compact quote={quote} onRemove={remove} onViewSource={viewSource} />}
             onSubmit={async (text, _files, options) => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
+ * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩和历史兼容提醒记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,8 @@ import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
 import { Spinner } from '@monkeyai/ui/components/spinner'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
+import '@/shared/ui/attachment-card.css'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
 import { friendlyError } from '@/shared/errors'
@@ -674,14 +676,13 @@ export function UserMessage({ sessionId, id, arrivalId, parts, quote, onViewQuot
   const preference = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).preference] : []).filter(Boolean).join('\n')
   const preferenceTags = preference ? splitDesignPreferenceTags(preference) : []
   const nodes = visible.filter(part => part.type === 'canvas_node')
-  // filter 里带上 isImageFile 的条件后 TypeScript 推不出类型谓词，先按类型分出文件段再按扩展名分组
   const fileParts = visible.filter((part): part is FilePart => part.type === 'file')
-  const files = fileParts.filter(part => !isImageFile(part.name))
-  const images = fileParts.filter(part => isImageFile(part.name))
+  const attachedQuotes = quote ? [quote] : []
+  const hasAttachments = Boolean(nodes.length || fileParts.length || attachedQuotes.length)
   const text = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).body] : []).filter(Boolean)
-  const hasChips = Boolean(template || preferenceTags.length || nodes.length)
-  return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}`} data-message-id={id} data-role="user" data-message-arrival={arrivalId}>
-    {(hasChips || files.length > 0 || images.length > 0) && <div className="flex max-w-full flex-col items-end gap-1">
+  const hasChips = Boolean(template || preferenceTags.length)
+  return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}${hasAttachments ? ' w-full' : ''}`} data-message-id={id} data-role="user" data-message-arrival={arrivalId}>
+    {hasChips && <div className="flex max-w-full flex-col items-end gap-1">
       {hasChips && <div className="flex max-w-full flex-wrap justify-end gap-1">
         {template && <div className={contextChipClass} role="group" aria-label={t('design.template')}>
           <TemplateChipPreview previewUrl={template.previewUrl} />
@@ -690,31 +691,28 @@ export function UserMessage({ sessionId, id, arrivalId, parts, quote, onViewQuot
         {preferenceTags.map((tag, index) => <div className={contextChipClass} role="note" aria-label={`${t('design.preference.header')} ${index + 1}`} title={tag} key={`${tag}-${index}`}>
           <span className="min-w-0 truncate">{tag}</span>
         </div>)}
-        {nodes.map(part => <div className={contextChipClass} role="note" title={part.title} aria-label={part.title} key={part.id}>
-          <HugeiconsIcon icon={Layers01Icon} size={14} className="shrink-0" />
-          <span className="min-w-0 truncate">{part.title}</span>
-        </div>)}
-      </div>}
-      {files.length > 0 && <div className="flex max-w-full flex-col items-end gap-1">
-        {files.map((part, index) => {
-          const content = <>
-            <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
-            <span className="min-w-0 truncate">{part.name}</span>
-          </>
-          // 只有 office/PDF 附件可点开右栏工作区预览；其余保持纯标记
-          return onOpenWorkspaceFile && OFFICE_ATTACHMENT.test(part.name)
-            ? <button type="button" className={contextChipClass + ' cursor-pointer appearance-none hover:bg-accent/40'} title={part.name} aria-label={part.name} key={`${part.uri}-${index}`} onClick={() => onOpenWorkspaceFile(part.uri, { label: part.name, fileRef: part.fileRef })}>{content}</button>
-            : <div className={contextChipClass} role="note" title={part.name} aria-label={part.name} key={`${part.uri}-${index}`}>{content}</div>
-        })}
-      </div>}
-      {images.length > 0 && <div className="flex max-w-full flex-wrap justify-end gap-1">
-        {images.map((part, index) => (
-          // 附件属于执行设备；完整引用交给文件服务，进入视口才加载。
-          <AttachmentImage key={`${part.uri}-${index}`} source={local && !part.fileRef ? { kind: 'host', uri: part.uri } : { kind: 'workspace', sessionId, path: part.uri, fileRef: part.fileRef }} name={part.name} />
-        ))}
       </div>}
     </div>}
-    {quote && <MessageQuoteCard quote={quote} onViewSource={onViewQuoteSource} />}
+    {hasAttachments && <div className="message-attachments attachment-grid">
+      {nodes.map(part => <div className="attachment-card" data-attachment-kind="canvas" role="note" title={part.title} aria-label={part.title} key={'canvas:' + part.id}>
+        <span className="attachment-card-preview"><HugeiconsIcon icon={Layers01Icon} size={20} /></span>
+        <span className="attachment-card-title">{part.title}</span>
+      </div>)}
+      {fileParts.map((part, index) => {
+        const image = isImageFile(part.name)
+        const content = <>
+          <span className="attachment-card-preview">{image
+            ? <AttachmentImage source={local && !part.fileRef ? { kind: 'host', uri: part.uri } : { kind: 'workspace', sessionId, path: part.uri, fileRef: part.fileRef }} name={part.name} />
+            : <FileTypeIcon path={part.name} size={20} />}</span>
+          <span className="attachment-card-title">{part.name}</span>
+        </>
+        // 保留 Office/PDF 的来源预览门禁；图片只由自身缩略图打开放大。
+        return !image && onOpenWorkspaceFile && OFFICE_ATTACHMENT.test(part.name)
+          ? <button type="button" className="attachment-card" data-attachment-kind="file" title={part.name} aria-label={part.name} key={`file:${part.uri}-${index}`} onClick={() => onOpenWorkspaceFile(part.uri, { label: part.name, fileRef: part.fileRef })}>{content}</button>
+          : <div className="attachment-card" data-attachment-kind={image ? 'image' : 'file'} role="note" title={part.name} aria-label={part.name} key={`file:${part.uri}-${index}`}>{content}</div>
+      })}
+      {attachedQuotes.map((item, index) => <MessageQuoteCard compact key={'quote:' + index} quote={item} onViewSource={onViewQuoteSource} />)}
+    </div>}
     {goal && text.length > 0 && <div className="user-message-goal" role="note" aria-label={t('goal.label')}><GoalIcon /><span>{t('goal.label')}</span></div>}
     {text.length > 0 && <UserMessageBubble key={`${sessionId}:${id}`} text={text.join('\n\n')} markdown={renderMarkdown} onBeforeToggle={onBeforeToggle} revealKey={searchMatch}>
       {text.map((body, index) => renderMarkdown

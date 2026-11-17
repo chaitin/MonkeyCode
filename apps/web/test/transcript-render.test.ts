@@ -269,14 +269,13 @@ test('prototype style question is not rendered as a second question card', async
   const bubble = message.querySelector('.bg-primary')!
   for (const label of ['首屏', 'brief.pdf', 'logs.zip']) {
     const chip = message.querySelector(`[aria-label="${label}"]`)
-    assert.equal(chip?.classList.contains('message-context-chip'), true)
+    assert.equal(chip?.classList.contains('attachment-card'), true)
     assert.equal(bubble.contains(chip), false)
     assert.equal(chip?.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
   }
   const fileList = message.querySelector('[aria-label="brief.pdf"]')!.parentElement!
   assert.equal(fileList, message.querySelector('[aria-label="logs.zip"]')!.parentElement)
-  assert.equal(fileList.classList.contains('flex-col'), true, 'each file attachment occupies a separate row')
-  assert.equal(fileList.classList.contains('items-end'), true)
+  assert.equal(fileList.classList.contains('attachment-grid'), true, '画布产物和文件共用同一等宽网格')
   assert.equal(fileList.contains(preferenceNotes[0]!), false, 'files are separate from context tags')
   // 页面没能把它显示成风格卡片（设计状态还没拿到、画布上已经有页面）：问题卡照常出现，一个提问不能哪儿都看不见
   await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖独立消息引用卡片、替换确认和发送前持久备份、composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout、useComposerFileTransfer 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、加号菜单中的目标入口与目标启动后才从输入框背后露出的窄背板；设置目标时在正文开头显示蓝色目标标识与退出按钮，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，已启动标签保持原有位置和模式名称。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。引用、文件、图片与选中画布产物共用一个等宽单行附件网格，类型图标或缩略图在左、标题居中省略、移除在右；完整描述和文件大小保留在悬停提示中，图片仍可放大，多附件在两行限高区域内滚动。 支持 /goal、加号菜单中的目标入口与目标启动后才从输入框背后露出的窄背板；设置目标时在正文开头显示蓝色目标标识与退出按钮，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，已启动标签保持原有位置和模式名称。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。资源总数由页面注入并传给加号菜单。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,7 +8,7 @@
 import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Image01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, Layers01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { isMessageQuote, isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry } from '@monkeyai/protocol'
 import { Spinner } from '@monkeyai/ui/components/spinner'
@@ -18,6 +18,7 @@ import { host, windowTarget } from '@/services/host'
 import { clientUploads } from '@/services/acp/uploads'
 import { errorMessage, isReportedError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { ComposerMenu } from './ComposerMenu'
 import { PermissionControl, PermissionMenu } from './ComposerControls'
@@ -603,73 +604,50 @@ function ComposerBody({
     : canSendQueued ? t('session.queue.sendNextHint') : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })
   const currentActivity = activity ?? (running ? 'running' : newSession && submitting ? 'creating' : configuring ? 'configuring' : undefined)
   const activeWork = currentActivity === 'preparing' || currentActivity === 'uploading' || currentActivity === 'submitting' || currentActivity === 'running' || currentActivity === 'creating' || currentActivity === 'configuring' || currentActivity === 'compacting'
-  const canvasSelection = !draft.editing && selectedCanvasNodes.length > 0 ? (
-    <div className="composer-canvas-selection" role="status" aria-live="polite">
-      <ul className="composer-attachments" aria-label={t('composer.selectedCanvasNodes')}>
-        {selectedCanvasNodes.map(node => <li key={node.id} className="composer-file" title={node.preview ? `${node.title}\n${node.preview}` : node.title}>
-          <HugeiconsIcon icon={File01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
-          <span className="composer-canvas-selection-text">
-            <span className="composer-file-name">{node.title}</span>
-            {node.preview && <span className="composer-canvas-selection-preview">{node.preview}</span>}
-          </span>
-          {onDismissCanvasNode && <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="composer-file-remove"
-            aria-label={t('composer.removeSelectedCanvasNode', { name: node.title })}
-            title={t('composer.removeSelectedCanvasNode', { name: node.title })}
-            onClick={event => {
-              event.stopPropagation()
-              onDismissCanvasNode(node.id)
-              input.current?.focus()
-            }}
-          >
-            <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} />
-          </Button>}
-        </li>)}
-      </ul>
-    </div>
-  ) : null
+  const canvasNodes = draft.editing ? [] : selectedCanvasNodes
   const editingNotice = draft.editing ? (
     <div className="composer-editing" role="status">
       <span>{t('session.queue.editMessage')}</span>
       <Button type="button" variant="ghost" size="icon-xs" disabled={submitting || picking} aria-label={t('session.queue.cancelEdit')} title={t('session.queue.cancelEdit')} onClick={cancelEditing}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
     </div>
   ) : null
-  const fileAttachments = visibleFiles.length > 0 ? (
-    <ul className="composer-attachments" aria-label={t('composer.attachments')}>
-      {visibleFiles.map((file) => (
-        <li key={file.uri} className={isImageFile(file.name) && (file.queued ? sessionId : true) ? 'composer-file composer-file-image' : 'composer-file'} title={file.name}>
-          {/* 排队的图片从工作区读取，未发送的图片由宿主读取；进入视口后直接展示缩略图，点击仍可放大。 */}
+  const attachments = draft.quote || canvasNodes.length || visibleFiles.length ? (
+    <ul className="composer-attachments attachment-grid" aria-label={t('composer.attachments')} aria-live="polite">
+      {draft.quote && <li className="composer-quote-item">
+        {quoteControl?.(draft.quote, () => {
+          updateDraft({ ...currentDraft.current, quote: undefined })
+          focusInput(currentDraft.current.text)
+        })}
+      </li>}
+      {canvasNodes.map(node => <li key={'canvas:' + node.id} className="composer-file attachment-card" data-attachment-kind="canvas" title={node.preview ? `${node.title}\n${node.preview}` : node.title}>
+        <span className="attachment-card-preview"><HugeiconsIcon icon={Layers01Icon} size={20} strokeWidth={1.6} aria-hidden="true" /></span>
+        <span className="composer-file-name attachment-card-title">{node.title}</span>
+        {onDismissCanvasNode && <Button type="button" variant="ghost" size="icon-xs" className="composer-file-remove attachment-card-action"
+          aria-label={t('composer.removeSelectedCanvasNode', { name: node.title })} title={t('composer.removeSelectedCanvasNode', { name: node.title })}
+          onClick={event => {
+            event.stopPropagation()
+            onDismissCanvasNode(node.id)
+            input.current?.focus()
+          }}><HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} /></Button>}
+      </li>)}
+      {visibleFiles.map(file => <li key={'file:' + file.uri} className="composer-file attachment-card" data-attachment-kind={isImageFile(file.name) ? 'image' : 'file'}
+        title={file.name + (file.size === undefined ? '' : '\n' + (file.size < 1024 ? file.size + ' B' : Math.ceil(file.size / 1024) + ' KB'))}>
+        <span className="attachment-card-preview">
+          {/* 保留排队文件的执行设备身份，本机未发送图片仍走宿主预览。 */}
           {isImageFile(file.name) && (file.queued ? sessionId : true)
-            ? <>
-                <AttachmentImage variant="thumb" source={file.fileRef || file.queued ? { kind: 'workspace', sessionId: file.fileRef?.sessionId ?? sessionId!, path: file.uri, fileRef: file.fileRef } : { kind: 'host', uri: file.uri }} name={file.name} />
-                <span className="composer-file-name">{file.name}</span>
-              </>
-            : <>
-                <HugeiconsIcon icon={isImageFile(file.name) ? Image01Icon : File01Icon} size={16} strokeWidth={1.6} />
-                <span className="composer-file-name">{file.name}</span>
-              </>}
-          {file.size !== undefined && <span className="composer-file-size">{file.size < 1024 ? file.size + ' B' : Math.ceil(file.size / 1024) + ' KB'}</span>}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="composer-file-remove"
-            aria-label={t('composer.removeAttachment', { name: file.name })}
-            disabled={Boolean(draft.editing && submitting)}
-            onClick={() => {
-              const current = currentDraft.current
-              if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
-              else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
-              if (!file.queued && !file.fileRef && !inFlight.current) void clientUploads.discard(file.uri)
-            }}
-          >
-            <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} />
-          </Button>
-        </li>
-      ))}
+            ? <AttachmentImage variant="thumb" source={file.fileRef || file.queued ? { kind: 'workspace', sessionId: file.fileRef?.sessionId ?? sessionId!, path: file.uri, fileRef: file.fileRef } : { kind: 'host', uri: file.uri }} name={file.name} />
+            : <FileTypeIcon path={file.name} size={20} />}
+        </span>
+        <span className="composer-file-name attachment-card-title">{file.name}</span>
+        <Button type="button" variant="ghost" size="icon-xs" className="composer-file-remove attachment-card-action"
+          aria-label={t('composer.removeAttachment', { name: file.name })} disabled={Boolean(draft.editing && submitting)}
+          onClick={() => {
+            const current = currentDraft.current
+            if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
+            else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
+            if (!file.queued && !file.fileRef && !inFlight.current) void clientUploads.discard(file.uri)
+          }}><HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} /></Button>
+      </li>)}
     </ul>
   ) : null
 
@@ -680,7 +658,7 @@ function ComposerBody({
   const attachmentDisabled = goalArmed || picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable
   // 添加附件统一放在底部加号菜单里，顶部不再为一枚回形针单独占一行。
   // 顶部内容行只在确实有内容时占位：没有附件、类型标签、画布选区或编辑提示时，正文直接从卡片顶部开始。
-  const headerRow = headerSlot || canvasSelection || editingNotice
+  const headerRow = headerSlot || editingNotice
 
   return (
     <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-canvas-layout={canvasLayout || undefined} data-expanded={expanded || undefined} data-history-browsing={Boolean(browsing) || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -713,10 +691,6 @@ function ComposerBody({
             </div>
           )}
           {pendingSlot && <div className="composer-pending">{pendingSlot}</div>}
-          {draft.quote && <div className="composer-quote-slot">
-            {quoteControl?.(draft.quote, () => { updateDraft({ ...currentDraft.current, quote: undefined }); focusInput(currentDraft.current.text) })}
-            {!quotesAvailable && <p role="status" className="text-xs text-muted-foreground">{t('quote.unavailable')}</p>}
-          </div>}
           <div className="composer-editor">
             <Button type="button" variant="ghost" size="icon-sm" className="composer-expand" aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setExpanded(value => !value)}>
               <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} className="size-3.5" aria-hidden="true" />
@@ -760,15 +734,15 @@ function ComposerBody({
                 autoFocus
               />
             </div>
-            {(headerRow || fileAttachments) && <InputGroupAddon align="block-start" className="composer-header flex-col items-stretch gap-0 p-0">
+            {(headerRow || attachments) && <InputGroupAddon align="block-start" className="composer-header flex-col items-stretch gap-0 p-0">
               {headerRow && <div className="composer-header-row">
                 <div className="composer-header-content">
                   {headerSlot}
-                  {canvasSelection}
                   {editingNotice}
                 </div>
               </div>}
-              {fileAttachments}
+              {attachments}
+              {draft.quote && !quotesAvailable && <p role="status" className="text-xs text-muted-foreground">{t('quote.unavailable')}</p>}
             </InputGroupAddon>}
             <InputGroupAddon align="block-end" className="composer-toolbar">
               <div className="composer-tools">

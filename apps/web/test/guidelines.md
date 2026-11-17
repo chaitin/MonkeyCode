@@ -31,6 +31,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- 附件展示回归：composer-layout.test.ts 验证统一 28px 无边框附件条；message-quotes-preview 的 mixed 模式与 message-quotes.browser.mjs 验证引用、图片、文件和画布产物等宽混排、标题省略、逐项移除、图片放大以及深浅色宽窄屏，--electron22 使用兼容构建，不代替 Win7 真机。
+
 - `session-request-reminders.test.ts`：真实通知和会话状态验证前台去重、后台与离开后的补发、返回自动撤下、同一问题不重弹、新问题独立提醒、回答及撤销清理，以及历史浏览时的轻提示和用户主动定位。
 
 - `deliverables.test.ts`、`deliverables-dom.test.ts`、`deliverables-presentation.test.ts`：验证显式归属与去重、历史竞态、六项折叠、设备引用，以及前台/关闭/插话关闭/断线/新输入/失败和远程回环门禁。
