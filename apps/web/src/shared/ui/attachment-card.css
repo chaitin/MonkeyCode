@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 附件网格、类型图标或缩略图、单行标题与可选操作。
- * [OUTPUT]: 输入区和消息共用等宽、28px 高的无边框附件条；空余格保留，长标题不撑开列。
+ * [OUTPUT]: 输入区和消息共用等宽、28px 高的无边框附件条；输入区保留空余格，用户消息附件按 240px 等宽靠右换行，窄栏收缩，长标题不撑开列。
  * [POS]: 不读取附件数据，只统一附件入口的视觉，不改变正文媒体预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -94,6 +94,15 @@
 .attachment-card-preview .attachment-image-fallback { justify-content: center; padding: 0; }
 .attachment-card-preview :is(.attachment-image-name, .attachment-image-hint) { display: none; }
 .message-attachments { max-width: 640px; }
+.chat-message[data-role='user'] > .message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.chat-message[data-role='user'] > .message-attachments > * {
+  flex: 0 1 240px;
+  max-width: 100%;
+}
 .assistant-attachments .markdown-file-row { display: block; }
 .assistant-attachments .markdown-file-reference.attachment-card {
   display: flex;
