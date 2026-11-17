@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖内嵌引擎能力表、服务端模型目录、本机偏好与 serverhttp 已验证的产品 CA 源。
- * [OUTPUT]: 提供模型目录视图、网关模型身份、直连配置与思考设置校验；产品 CA 源自动携带引擎 insecure。
+ * [OUTPUT]: 提供模型目录视图、按用途校验显式与默认媒体选择、网关模型身份、直连配置与思考设置校验；产品 CA 源自动携带引擎 insecure。
  * [POS]: runtime 的模型边界；将服务端资源转换为引擎所需配置，能力表随引擎版本同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -110,6 +110,7 @@ type Catalog interface {
 // Local 是本机偏好里注册表要读的部分。
 type Local interface {
 	DefaultModel() string
+	DefaultMediaModel(kind string) string
 }
 
 // UpstreamModel 去掉服务端可能已经拼上的 @资源id 后缀。
@@ -199,6 +200,31 @@ func (r *Registry) DefaultID() string {
 		return list[0].ID
 	}
 	return ""
+}
+
+// DefaultMediaID 恢复该用途的最近选择；失效时取同类首个就绪模型。
+func (r *Registry) DefaultMediaID(kind string) string {
+	return r.ResolveMediaID(kind, r.local.DefaultMediaModel(kind))
+}
+
+// ResolveMediaID 校验指定选择的用途与就绪状态；失效时取同类首个就绪模型。
+func (r *Registry) ResolveMediaID(kind, preferred string) string {
+	if kind != "image" && kind != "video" {
+		return ""
+	}
+	fallback := ""
+	for _, m := range r.List() {
+		if m.Kind != kind || !m.Ready {
+			continue
+		}
+		if m.ID == preferred {
+			return m.ID
+		}
+		if fallback == "" {
+			fallback = m.ID
+		}
+	}
+	return fallback
 }
 
 func (r *Registry) find(id string) *AgentModel {

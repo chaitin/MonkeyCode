@@ -1,5 +1,5 @@
 // [INPUT]: 依赖模型目录、会话资源与引擎配置。
-// [OUTPUT]: 先恢复未知专家提交，再串行校验观察版本和修改配置；模式与媒体选择同步到所有观察端。
+// [OUTPUT]: 先恢复未知专家提交，再串行校验观察版本和修改配置；模式与媒体选择同步到所有观察端，成功保存的媒体选择记为同账号的新会话默认值。
 // [POS]: 会话配置事务，复用 Manager 的串行状态保护。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -23,6 +23,17 @@ func (m *Manager) rememberModel(model string) {
 	}
 	if err := m.deps.Local.SetDefaultModel(model); err != nil {
 		m.log("remember model: " + err.Error())
+		return
+	}
+	m.deps.Clients.Broadcast("_monkeyai/config/changed", map[string]any{})
+}
+
+func (m *Manager) rememberMediaModel(kind, model string) {
+	if m.deps.Local.DefaultMediaModel(kind) == model {
+		return
+	}
+	if err := m.deps.Local.SetDefaultMediaModel(kind, model); err != nil {
+		m.log("remember " + kind + " model: " + err.Error())
 		return
 	}
 	m.deps.Clients.Broadcast("_monkeyai/config/changed", map[string]any{})
@@ -619,7 +630,7 @@ func (m *Manager) GenerateTitle(ctx context.Context, id, prompt string) error {
 	})
 }
 
-// SetMediaModels 只修改后续媒体生成的默认模型；与其他配置共用版本、锁和状态广播。
+// SetMediaModels 保存本会话的媒体模型，并记住本次修改的用途；与其他配置共用版本、锁和状态广播。
 func (m *Manager) SetMediaModels(ctx context.Context, id string, patch store.StatePatch, client Client, expectedRevision *uint64) (map[string]any, error) {
 	s, err := m.must(id)
 	if err != nil {
@@ -636,6 +647,12 @@ func (m *Manager) SetMediaModels(ctx context.Context, id string, patch store.Sta
 		result = map[string]any{"mediaImageModelId": s.stored.MediaImageModelID, "mediaVideoModelId": s.stored.MediaVideoModelID}
 		if expectedRevision != nil {
 			result["_meta"] = map[string]any{"configurationRevision": s.stored.ConfigurationRevision}
+		}
+		if _, changed := patch["mediaImageModelId"]; changed {
+			m.rememberMediaModel("image", s.stored.MediaImageModelID)
+		}
+		if _, changed := patch["mediaVideoModelId"]; changed {
+			m.rememberMediaModel("video", s.stored.MediaVideoModelID)
 		}
 		return nil
 	})

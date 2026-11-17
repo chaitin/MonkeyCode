@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实统一模型菜单、媒体选择 hook、宿主能力与隔离会话仓库。
- * [OUTPUT]: 验证用途分类、独立选择、保存确认、失败重试、运行锁定和跨会话响应隔离。
+ * [OUTPUT]: 验证用途分类、独立选择、保存确认、失败重试、运行锁定和跨会话响应隔离；新任务只提交本次选择的用途。
  * [POS]: 首页与会话共用模型入口的行为回归；不连接真实 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -190,12 +190,12 @@ test('跨会话迟到的保存不关闭当前菜单或覆盖当前值', async t 
   assert.match(f.trigger().title, /Grok Video 1.5/)
 })
 
-test('新建任务把媒体选择交给页面，保留另一类选择，不调用已有会话保存', async t => {
+test('新建任务只把本次选择的用途交给页面，不复制另一类默认值', async t => {
   const f = fixture(); t.after(f.close)
   const changes: unknown[] = []
   await f.render({ sessionId: undefined, value: { video: 'minimax' }, onChange: (next: unknown) => changes.push(next) })
   await f.open('image'); await f.choose('Grok Image 2.0')
-  assert.deepEqual(changes, [{ image: 'grok-image', video: 'minimax' }])
+  assert.deepEqual(changes, [{ image: 'grok-image' }])
   assert.deepEqual(f.selections, [])
   assert.equal(f.panel(), null)
   await f.render({ sessionId: undefined, value: { image: 'grok-image', video: 'minimax' } })

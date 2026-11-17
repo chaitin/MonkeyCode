@@ -2,7 +2,7 @@
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
  * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。 验证首页协商 Goal 后传递持续目标创建选项，计划模式和未支持时禁用。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
- * 未定设计类型时，首条消息仍携带已选偏好，并交接给后续会话。
+ * 未定设计类型时，首条消息仍携带已选偏好，并交接给后续会话；媒体默认值只作回显，创建仅提交显式选择，另一用途继续跟随配置更新。
  * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,7 +50,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   }
   const settings = { config: {
     experts: [], expertIssues: {},
-    models: { all: [{ id: 'model', ready: true }], default_model_id: 'model' },
+    models: { all: [{ id: 'model', ready: true }], default_model_id: 'model', default_image_model_id: '', default_video_model_id: '' },
     resourceSkills: [], resourceRules: [], mcp: [],
     resourcePreferences: { connector_bindings: {}, enabled: {}, tool_states: {}, builtin_tools: {} },
     server: { experts: [], skills: [], rules: [], connectors: [] },
@@ -126,6 +126,55 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     submit: () => React.act(async () => composer.onSubmit('Task', [])),
   }
 }
+
+test('首页回显媒体默认模型，创建时交给运行时继承', async t => {
+  const f = await fixture(t)
+  await f.render()
+  f.settings().models.default_image_model_id = 'remembered-image'
+  f.settings().models.default_video_model_id = 'remembered-video'
+  await f.render()
+  assert.deepEqual(f.composer().modelControl.props.media.value, { image: 'remembered-image', video: 'remembered-video' })
+  await f.submit()
+  assert.equal((f.requests[0]!.options as any).mediaModels, undefined)
+})
+
+test('首页显式媒体选择不被配置刷新覆盖，切换项目后恢复默认值', async t => {
+  const f = await fixture(t, first.id)
+  f.settings().models.default_image_model_id = 'remembered-image'
+  f.settings().models.default_video_model_id = 'remembered-video'
+  await f.render()
+  const media = f.composer().modelControl.props.media
+  await React.act(async () => media.onChange({ image: 'chosen-image' }))
+  f.settings().models.default_image_model_id = 'new-default-image'
+  await f.render()
+  assert.deepEqual(f.composer().modelControl.props.media.value, { image: 'chosen-image', video: 'remembered-video' })
+  f.project(second.id)
+  await f.render()
+  assert.deepEqual(f.composer().modelControl.props.media.value, { image: 'new-default-image', video: 'remembered-video' })
+})
+
+test('只选择图片时，视频继续跟随另一会话更新的默认值', async t => {
+  const f = await fixture(t)
+  f.settings().models.default_image_model_id = 'remembered-image'
+  f.settings().models.default_video_model_id = 'old-video'
+  await f.render()
+  const media = f.composer().modelControl.props.media
+  await React.act(async () => media.onChange({ image: 'chosen-image' }))
+  f.settings().models.default_video_model_id = 'latest-video'
+  await f.render()
+  assert.deepEqual(f.composer().modelControl.props.media.value, { image: 'chosen-image', video: 'latest-video' })
+  await f.submit()
+  assert.deepEqual((f.requests[0]!.options as any).mediaModels, { image: 'chosen-image' })
+})
+
+test('两类媒体逐项选择时保留两次显式选择', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await React.act(async () => f.composer().modelControl.props.media.onChange({ video: 'chosen-video' }))
+  await React.act(async () => f.composer().modelControl.props.media.onChange({ image: 'chosen-image' }))
+  await f.submit()
+  assert.deepEqual((f.requests[0]!.options as any).mediaModels, { image: 'chosen-image', video: 'chosen-video' })
+})
 
 test('首页按能力和权限提供 Goal，提交时保留目标选项', async t => {
   const f = await fixture(t)

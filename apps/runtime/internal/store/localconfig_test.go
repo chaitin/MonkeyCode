@@ -1,3 +1,7 @@
+// [INPUT]: 依赖真实账号目录与 LocalConfig 的原子偏好写入。
+// [OUTPUT]: 验证并发草稿、项目与各用途模型偏好持久化；凭证记忆保留默认开关。
+// [POS]: 本机偏好的存储回归，使用隔离目录检查重启恢复和账号隔离。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (
@@ -80,5 +84,39 @@ func TestRememberConnectorBindingsKeepsOtherDefaults(t *testing.T) {
 	}
 	if changed, err := local.RememberConnectorBindings(map[string]string{connector: other}); err != nil || !changed || local.ResourcePreferences().ConnectorBindings[connector] != other {
 		t.Fatalf("the latest credential wins, changed %v err %v bindings %v", changed, err, local.ResourcePreferences().ConnectorBindings)
+	}
+}
+
+func TestMediaModelPreferencesAreIndependentAndDurable(t *testing.T) {
+	dir := t.TempDir()
+	local := NewLocalConfig(dir, nil, true)
+	if err := local.SetDefaultModel("chat"); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for _, kind := range []string{"image", "video"} {
+		wg.Go(func() {
+			if err := local.SetDefaultMediaModel(kind, kind+"-model"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	reopened := NewLocalConfig(dir, nil, true)
+	if reopened.DefaultModel() != "chat" || reopened.DefaultMediaModel("image") != "image-model" || reopened.DefaultMediaModel("video") != "video-model" {
+		t.Fatal("concurrent media writes lost a model preference")
+	}
+	other := NewLocalConfig(t.TempDir(), nil, true)
+	if other.DefaultMediaModel("image") != "" || other.DefaultMediaModel("video") != "" {
+		t.Fatal("media preferences leaked across profiles")
+	}
+	if err := reopened.SetDefaultMediaModel("image", ""); err != nil {
+		t.Fatal(err)
+	}
+	if local.DefaultMediaModel("image") != "" || local.DefaultMediaModel("video") != "video-model" || local.DefaultModel() != "chat" {
+		t.Fatal("clearing image changed another model preference")
+	}
+	if err := local.SetDefaultMediaModel("text", "wrong"); err == nil || local.DefaultModel() != "chat" {
+		t.Fatal("invalid media kind must not change the chat model")
 	}
 }

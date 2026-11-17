@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖引擎、资源协调器、能力生命周期与会话存储。
  * [OUTPUT]: 按本机偏好传入摘要生成开关；按客户端当前展示语言提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；持久会话建成后通知其他界面，并记住所用模型与凭证。 正常会话协商目标能力并在创建回执中返回快照，单轮会话不启用目标。
- * [POS]: session 的创建边界；只将本次实际解析使用的独立凭证记为默认，关闭工具的历史选择仍留在会话；Manager 继续承担已建会话的调度与恢复。
+ * [POS]: session 的创建边界；媒体选择按当前目录校验，未指定时恢复账号偏好；建成后只记住仍有效的显式选择，继承与回退不改写偏好；只将本次实际解析使用的独立凭证记为默认，关闭工具的历史选择仍留在会话；Manager 继续承担已建会话的调度与恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -182,7 +182,7 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 	return result, err
 }
 
-// mediaModelsFromMeta 读创建时点名的媒体模型；类型不对一律忽略，生成时还有目录第一个兜底。
+// mediaModelsFromMeta 读取显式媒体选择；缺失或类型错误时由创建入口恢复默认值。
 func mediaModelsFromMeta(meta map[string]any) (string, string) {
 	media, ok := meta["mediaModels"].(map[string]any)
 	if !ok {
@@ -444,8 +444,18 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	if capabilities != nil {
 		info.Capabilities = &capabilities
 	}
-	// 创建时就点名的媒体模型；类型不对一律忽略，生成时还有目录第一个兜底
-	info.MediaImageModelID, info.MediaVideoModelID = mediaModelsFromMeta(meta)
+	// 显式选择也须匹配当前目录；未指定的用途复制默认值，之后不随偏好变化。
+	imageChoice, videoChoice := mediaModelsFromMeta(meta)
+	if imageChoice == "" {
+		info.MediaImageModelID = m.deps.Models.DefaultMediaID("image")
+	} else {
+		info.MediaImageModelID = m.deps.Models.ResolveMediaID("image", imageChoice)
+	}
+	if videoChoice == "" {
+		info.MediaVideoModelID = m.deps.Models.DefaultMediaID("video")
+	} else {
+		info.MediaVideoModelID = m.deps.Models.ResolveMediaID("video", videoChoice)
+	}
 	if _, err := m.deps.Store.Create(info); err != nil {
 		abandon(created.SessionID)
 		return nil, err
@@ -464,6 +474,13 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.sessions[stored.ID] = live
 	m.deps.Clients.Watch(stored.ID, client)
 	m.resources.adopt(live, prepared, resourceConfig, created.Resources)
+	// 只记住有效的显式选择；先于发布，防止创建尾声覆盖观察端的新选择。
+	if imageChoice != "" && info.MediaImageModelID == imageChoice {
+		m.rememberMediaModel("image", imageChoice)
+	}
+	if videoChoice != "" && info.MediaVideoModelID == videoChoice {
+		m.rememberMediaModel("video", videoChoice)
+	}
 	m.notifySummary(live, nil)
 	m.mu.Unlock()
 	m.resources.queue(ctx, live)

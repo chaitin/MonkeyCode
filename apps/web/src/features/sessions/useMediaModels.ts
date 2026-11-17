@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主设计能力、模型目录和 runtime 确认的会话投影。
- * [OUTPUT]: 提供媒体分类、当前模型和选择动作；新任务向父组件提交，已有会话等待保存确认。
+ * [OUTPUT]: 提供媒体分类、当前模型和选择动作；新任务只提交本次选择的用途，已有会话等待保存确认。
  * [POS]: 会话媒体模型的状态边界；统一模型菜单消费此 hook，保存失败保留旧值，切换会话后丢弃迟到结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,8 @@ export interface MediaModelOptions {
   kind?: ComposerMediaKind
   /** 新任务尚无会话，由页面保存选择并随创建提交。 */
   value?: MediaModels
-  onChange?(next: MediaModels): void
+  /** 仅包含本次明确选择的用途，不把回显默认值变成草稿选择。 */
+  onChange?(patch: MediaModels): void
 }
 
 export function composerMediaKind(designType?: string): ComposerMediaKind | undefined {
@@ -54,7 +55,7 @@ export function useMediaModels({ sessionId, models, disabled, kind, value, onCha
   const choose = async (type: ComposerMediaKind, id: string): Promise<boolean> => {
     if (disabled || inFlight.current || !groups.some(group => group.kind === type && group.models.some(model => model.id === id))) return false
     if (value !== undefined) {
-      onChange?.({ ...current, [type]: id })
+      onChange?.({ [type]: id })
       return true
     }
     if (!sessionId) return false

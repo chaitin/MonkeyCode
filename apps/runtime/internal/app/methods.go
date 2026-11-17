@@ -464,7 +464,7 @@ func (a *App) registerSessionWrites() {
 		}
 		return a.sessions.SetModel(ctx, id, model, thinking, present, conn, revision)
 	})
-	// 会话选用的媒体模型：只改会话元数据，不通知引擎；生成时由 gateway/*-model 作为默认值读取。
+	// 媒体选择保存到会话并记为新会话默认，不通知引擎；生成时由 gateway/*-model 读取会话选择。
 	a.withParams("_monkeyai/session/media-models/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
 		if err != nil {

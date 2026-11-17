@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计、共享资源选择投影和服务器品牌名称与 Logo。
  * [OUTPUT]: 发送时先交接到创建中对话页，再创建会话与提交首条消息；页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎，创建交接保留目标输入标记以显示气泡上方标签。
- * [POS]: 对话与媒体模型共用分类菜单。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
+ * [POS]: 对话与媒体模型共用分类菜单；媒体选择优先使用页面草稿，否则回显执行设备的账号默认值；创建只提交显式选择，其余由 runtime 继承。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * 设计偏好随首条消息提交，启用条件与选择入口一致，不要求预先确定设计类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -92,12 +92,16 @@ export function HomePage() {
   const [selectedSystem, setSelectedSystem] = useState<DesignCatalogItem | null>(null)
   const suggestedPrompt = useRef<string | null>(null)
   const { catalog: designCatalog, loading: designCatalogLoading, retry: retryDesignCatalog } = useDesignCatalog(designPrimary && designCategory ? design?.designType : undefined, designCategory)
-  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null); setMediaModels({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
+  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null); setMediaModelChoices({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
-  // 建会话前选的媒体模型；随 session/new 下发，建完再写进会话的界面状态供输入框回显
-  const [mediaModels, setMediaModels] = useState<{ image?: string; video?: string }>({})
+  // 草稿选择覆盖账号默认；异步配置到达时无需重置用户已选的模型。
+  const [mediaModelChoices, setMediaModelChoices] = useState<{ image?: string; video?: string }>({})
+  const mediaModels = {
+    image: mediaModelChoices.image ?? (config?.models.default_image_model_id || undefined),
+    video: mediaModelChoices.video ?? (config?.models.default_video_model_id || undefined),
+  }
   const models = config?.models.all.filter(isChatModel) ?? []
   const selectExpert = (id: string) => {
     if (id === 'monkeyai-design' && (remote || host.features?.design === false)) { notifyError(new Error(t('design.remoteUnavailable'))); return }
@@ -179,7 +183,7 @@ export function HomePage() {
       await createSession(
         dir,
         withInitialDesignPreferences(text, designMode, t('design.preference.header'), stylePreference, systemPreference),
-        { goal: inputOptions?.goal, projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design, ...(mediaModels.image || mediaModels.video ? { mediaModels } : {}) },
+        { goal: inputOptions?.goal, projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design, ...(mediaModelChoices.image || mediaModelChoices.video ? { mediaModels: mediaModelChoices } : {}) },
         attachments,
         id => {
           if (selectedStyle || selectedSystem) {
@@ -261,7 +265,7 @@ export function HomePage() {
             modelControl={
               <SessionControls
                 models={config?.models.all ?? []}
-                media={{ kind: composerMediaKind(design?.designType), value: mediaModels, onChange: setMediaModels }}
+                media={{ kind: composerMediaKind(design?.designType), value: mediaModels, onChange: patch => setMediaModelChoices(choices => ({ ...choices, ...patch })) }}
                 modelId={modelChoice ?? defaultModel}
                 thinking={selectedThinking}
                 disabled={!ready || busy}

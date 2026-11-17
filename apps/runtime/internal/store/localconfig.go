@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
-// [OUTPUT]: 提供 LocalConfig、独立的摘要展示和默认关闭的生成偏好、资源路径与 MCP 配置校验函数；资源偏好校验交给 resource_preferences，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
+// [OUTPUT]: 提供 LocalConfig、各用途的默认模型、独立的摘要展示和默认关闭的生成偏好、资源路径与 MCP 配置校验函数；资源偏好校验交给 resource_preferences，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
 // [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，读取时保留默认知识库并迁移旧连接器键；加密本机 MCP 凭据，会话用过的凭证记为默认绑定。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -135,6 +135,30 @@ func (l *LocalConfig) SetDefaultModel(id string) error {
 		value = id
 	}
 	return l.patch(map[string]any{"default_model_id": value})
+}
+
+// DefaultMediaModel 读取图片或视频的最近选择；两类偏好独立于对话模型。
+func (l *LocalConfig) DefaultMediaModel(kind string) string {
+	if kind != "image" && kind != "video" {
+		return ""
+	}
+	prefs, _ := l.preferences()
+	id, _ := prefs["default_"+kind+"_model_id"].(string)
+	return id
+}
+
+// SetDefaultMediaModel 只修改指定用途的默认模型；空字符串清除。
+func (l *LocalConfig) SetDefaultMediaModel(kind, id string) error {
+	if kind != "image" && kind != "video" {
+		return errors.New("Invalid media model kind")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var value any
+	if id != "" {
+		value = id
+	}
+	return l.patch(map[string]any{"default_" + kind + "_model_id": value})
 }
 
 // ModelThinking 是每个模型记住的思考深度。

@@ -1,5 +1,7 @@
 # apps/web/src/pages/
 
+`HomePage.tsx` 的图片、视频模型优先使用页面显式选择，否则回显配置视图的账号默认值。逐项合并显式选择，另一用途继续跟随配置刷新；创建只提交显式选择，其余交给 runtime 继承，切换账号或项目后重新读取默认值。
+
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
 `HomePage.tsx` 与 `SessionPage.tsx` 常驻读取 useCapabilitySelection，将草稿或会话的资源总数注入输入框；菜单关闭后仍更新。

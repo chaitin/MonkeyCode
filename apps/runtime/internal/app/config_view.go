@@ -1,5 +1,5 @@
 // [INPUT]: 依赖模型、资源和能力快照，以及本机配置。
-// [OUTPUT]: 构造设置视图、模型目录与专家依赖缺失信息，保留本机及能力专家的名称和简介翻译，提供新目标默认预算；预算配置读取失败时不伪装成无上限。
+// [OUTPUT]: 构造设置视图、模型目录与专家依赖缺失信息，提供各用途可用的默认模型，保留本机及能力专家的名称和简介翻译，提供新目标默认预算；预算配置读取失败时不伪装成无上限。
 // [POS]: App 的资源视图投影；资源写入由 resources.go 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -370,11 +370,18 @@ func (a *App) configView() map[string]any {
 		goalPreferences = preferences
 	}
 	return map[string]any{
-		"viewRevision":        revision,
-		"skillPackages":       skillPackages,
-		"resourceSyncStatus":  syncStatus,
-		"capabilities":        a.capabilities.Summary(),
-		"models":              map[string]any{"default_model_id": a.models.DefaultID(), "all": a.models.List(), "thinking": a.local.ModelThinking(), "status": status},
+		"viewRevision":       revision,
+		"skillPackages":      skillPackages,
+		"resourceSyncStatus": syncStatus,
+		"capabilities":       a.capabilities.Summary(),
+		"models": map[string]any{
+			"default_model_id":       a.models.DefaultID(),
+			"default_image_model_id": a.models.DefaultMediaID("image"),
+			"default_video_model_id": a.models.DefaultMediaID("video"),
+			"all":                    a.models.List(),
+			"thinking":               a.local.ModelThinking(),
+			"status":                 status,
+		},
 		"mcp":                 mcp,
 		"mcpError":            mcpError,
 		"rules":               a.local.MyRules(),
