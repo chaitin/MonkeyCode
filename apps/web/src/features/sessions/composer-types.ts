@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 React 插槽与引用类型、宿主附件和会话协议。
  * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件，queue 让运行中的空输入回车逐条插队。 包含目标栏、目标控制和创建目标的提交选项。
- * [POS]: 含独立引用卡片、发送前备份及空稿恢复的会话输入框类型边界；模型、思考深度与上下文用量统一由 modelControl 注入，资源总数由页面投影后注入，组件继续重导出原有公共类型。
+ * [POS]: 含独立多段引用标签、发送前备份及空稿恢复的会话输入框类型边界；模型、思考深度与上下文用量统一由 modelControl 注入，资源总数由页面投影后注入，组件继续重导出原有公共类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ReactNode, Ref } from 'react'
@@ -32,8 +32,8 @@ export interface ComposerProps {
   /** 页面确认区间已到最新后提供已加载的输入，由新到旧排列；只回填草稿。 */
   inputHistory?: readonly { text: string; files: FileAttachment[] }[]
   quotesAvailable?: boolean
+  multipleQuotesAvailable?: boolean
   quoteControl?(quote: MessageQuote, remove: () => void): ReactNode
-  confirmQuoteReplacement?(): Promise<boolean>
   prepareQuoteSend?(draft: ComposerDraft): Promise<(accepted: boolean) => Promise<void>>
   goalControl?: { available: boolean; executing?: boolean; goal?: SessionGoal | null; onAction?(action: SessionGoalRequest['action'], objective?: string): Promise<void> }
   modelControl: ReactNode
@@ -77,10 +77,10 @@ export interface ComposerProps {
   queueEditingIds?: string[]
   queueEventSeq?: number
   error?: string | null
-  onSubmit(text: string, files: FileAttachment[], options?: { goal?: boolean; quote?: MessageQuote }): Promise<void>
+  onSubmit(text: string, files: FileAttachment[], options?: { goal?: boolean; quote?: MessageQuote; quotes?: MessageQuote[] }): Promise<void>
   onBeginQueuedEdit?(id: string, editId: string): Promise<QueuedMessage>
   onCancelQueuedEdit?(id: string, editId: string): Promise<void>
-  onSaveQueuedMessage?(id: string, text: string, files: FileAttachment[], keepAttachments: string[], editId: string, quote?: MessageQuote | null): Promise<void>
+  onSaveQueuedMessage?(id: string, text: string, files: FileAttachment[], keepAttachments: string[], editId: string, quote?: MessageQuote | MessageQuote[] | null): Promise<void>
   onCancel?(): Promise<void>
   /** 手动压缩上下文：`/compact` 与上下文菜单共用；新对话没有这个入口 */
   onCompact?(): Promise<void>

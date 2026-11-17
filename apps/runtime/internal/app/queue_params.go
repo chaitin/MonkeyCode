@@ -1,5 +1,5 @@
 // [INPUT]: 依赖协议队列字段、附件引用与会话请求类型。
-// [OUTPUT]: 校验队列动作及同会话消息引用；本机 URI、上传标识和完整文件引用互斥。
+// [OUTPUT]: 校验队列动作及同会话单段/多段消息引用；本机 URI、上传标识和完整文件引用互斥。
 // [POS]: ACP 参数到会话队列的转换；权限和文件读取由业务入口完成。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -70,11 +70,24 @@ func parseQueueRequest(p params) (session.QueueRequest, error) {
 		if err != nil {
 			return request, err
 		}
+		var rawQuote, rawQuotes json.RawMessage
 		if value, present := p["quote"]; present {
 			request.HasQuote = true
-			encoded, _ := json.Marshal(value)
-			request.Quote, err = store.ParseMessageQuote(encoded)
-			if err != nil || action == "add" && value == nil || request.Quote != nil && (request.Quote.SessionID != id || strings.TrimSpace(request.Text) == "") {
+			rawQuote, _ = json.Marshal(value)
+			if action == "add" && value == nil {
+				return request, jsonrpc.InvalidParams("invalid_message_quote")
+			}
+		}
+		if value, present := p["quotes"]; present {
+			request.HasQuote = true
+			rawQuotes, _ = json.Marshal(value)
+		}
+		request.Quote, request.Quotes, err = store.ParseMessageQuoteFields(rawQuote, rawQuotes)
+		if err != nil {
+			return request, jsonrpc.InvalidParams("invalid_message_quote")
+		}
+		for _, quote := range store.MessageQuotes(request.Quote, request.Quotes) {
+			if quote.SessionID != id || strings.TrimSpace(request.Text) == "" {
 				return request, jsonrpc.InvalidParams("invalid_message_quote")
 			}
 		}

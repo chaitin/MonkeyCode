@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引用协议、草稿和输入框行为夹具。
- * [OUTPUT]: 验证引用边界、替换、移除、失败恢复、队列编辑和重启草稿。
+ * [OUTPUT]: 验证引用边界、追加、移除、失败恢复、队列编辑和重启草稿。
  * [POS]: 独立消息引用回归；不改已有测试和夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -41,27 +41,24 @@ test('只含引用的草稿会落盘，重载保留快照；队列编辑不覆�
   assert.deepEqual(writes.at(-1), original)
 })
 
-test('引用独立于正文，替换需要确认，移除后保留新要求', async () => {
+test('引用独立于正文，连续添加不替换，逐条移除后保留新要求', async () => {
   const f = fixture()
-  let accept = false, confirmations = 0
-  let remove!: () => void
-  const c = f.mount('quote:replace', {
-    sessionId: 's', quotesAvailable: true,
-    quoteControl: (_quote: MessageQuote, action: () => void) => { remove = action; return null },
-    confirmQuoteReplacement: async () => { confirmations++; return accept },
+  const removals = new Map<MessageQuote, () => void>()
+  const c = f.mount('quote:append', {
+    sessionId: 's', quotesAvailable: true, multipleQuotesAvailable: true,
+    quoteControl: (value: MessageQuote, action: () => void) => { removals.set(value, action); return null },
   })
   c.text('请展开解释')
   await c.props.ref.current.quoteMessage(quote)
-  c.input()
-  assert.equal(c.input().props.value, '请展开解释')
   await c.props.ref.current.quoteMessage(other)
-  assert.equal(drafts.getDraft('quote:replace').quote, quote)
-  accept = true
-  await c.props.ref.current.quoteMessage(other)
-  assert.equal(confirmations, 2)
+  assert.deepEqual(drafts.getDraft('quote:append').quotes, [quote, other])
   c.input()
-  remove()
-  assert.equal(drafts.getDraft('quote:replace').quote, undefined)
+  removals.get(quote)!()
+  assert.equal(drafts.getDraft('quote:append').quote, other)
+  assert.equal(drafts.getDraft('quote:append').quotes, undefined)
+  c.input()
+  removals.get(other)!()
+  assert.equal(drafts.getDraft('quote:append').quote, undefined)
   assert.equal(c.input().props.value, '请展开解释')
 })
 

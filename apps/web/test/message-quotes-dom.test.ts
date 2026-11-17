@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 DOM 范围、引用卡片和原文导航。
- * [OUTPUT]: 验证跨节点、重复文字、Shadow DOM、控件排除与返回视口偏移。
+ * [OUTPUT]: 验证跨节点、重复文字、Shadow DOM、控件排除与仅跳转高亮的原文导航。
  * [POS]: 独立引用交互回归；布局由测试显式提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -64,7 +64,7 @@ test('代码选段可跨 Shadow DOM 定位，折叠原始 Markdown 预览不产�
   assert.equal(selectedSearchText(row, selection), null)
 })
 
-test('整条引用只取正文快照，查看原文按稳定编号，返回保留视口偏移', async t => {
+test('引用只取正文快照，查看原文只跳转和高亮，不添加返回控件', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const requests: unknown[][] = []
@@ -80,31 +80,25 @@ test('整条引用只取正文快照，查看原文按稳定编号，返回保�
     { type: 'text', text: '正文' }, { type: 'file', name: '资料.txt', uri: 'file:///w/资料.txt' },
   ] })!
   assert.deepEqual(quote, { sessionId: 's', messageId: 'source', role: 'assistant', at: 1000, text: '正文' })
-  const host = document.createElement('div')
-  host.innerHTML = '<div class="chat-scroll"><div data-message-id="reading">正在读的消息</div></div>'
-  document.body.append(host)
-  const scroller = host.querySelector('.chat-scroll')!
-  const row = host.querySelector('[data-message-id]')!
-  scroller.getBoundingClientRect = () => ({ top: 100, bottom: 600 } as DOMRect)
-  row.getBoundingClientRect = () => ({ top: 63, bottom: 200 } as DOMRect)
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   let viewSource!: (quote: MessageQuote) => void
-  const ref = { current: host }
   function Harness() {
-    const nav = useQuoteNavigation('s', ref)
+    const nav = useQuoteNavigation('s')
     viewSource = nav.viewSource
-    return React.createElement(React.Fragment, null, nav.returnControl, React.createElement(MessageQuoteCard, { quote, onViewSource: nav.viewSource }))
+    return React.createElement(MessageQuoteCard, { quote, onViewSource: nav.viewSource })
   }
   await React.act(async () => root.render(React.createElement(Harness)))
-  await React.act(async () => viewSource(quote))
-  assert.equal(requests[0][1], 'source')
-  assert.equal((requests[0][3] as { byId: boolean }).byId, true)
-  const back = container.querySelector('button.message-quote-return') as HTMLButtonElement
-  await React.act(async () => back.click())
-  assert.deepEqual(requests.at(-1), ['s', 'reading', null, { byId: true, offset: -37 }])
+  await React.act(async () => (container.querySelector('button.message-quote-source') as HTMLButtonElement).click())
+  assert.deepEqual(requests, [['s', 'source', null, { byId: true, search: { source: 'quote', query: '', occurrence: 0, start: 0, end: 0 } }]])
+  assert.equal(container.querySelector('.message-quote-return'), null)
+  assert.equal(container.querySelectorAll('button').length, 1)
+  await React.act(async () => viewSource({ ...quote, text: '正文选段', selection: { start: 4, end: 8 } }))
+  assert.deepEqual(requests.at(-1), ['s', 'source', null, { byId: true, search: { source: 'quote', query: '正文选段', occurrence: 0, start: 4, end: 8 } }])
+  await React.act(async () => viewSource({ ...quote, sessionId: 'other' }))
+  assert.equal(requests.length, 2)
   assert.ok(container.textContent?.includes('正文'))
   assert.equal(container.textContent?.includes('思考'), false)
 })

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实消息流、输入框、引用交互、混合附件与成果入口和隔离运行时。
- * [OUTPUT]: 提供不访问账号和真实模型的引用浏览器验收页，position 参数提供短列表定位夹具。
+ * [INPUT]: 真实消息流、输入框、多段引用、混合附件与成果入口和隔离运行时。
+ * [OUTPUT]: 提供不访问账号和真实模型的引用与原文下划线浏览器验收页；position 提供短列表，navigation 提供长执行过程后的深处选段。
  * [POS]: message-quotes.browser.mjs 的独立夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,8 +16,9 @@ import type { ComposerHandle } from '../src/features/sessions/ConversationCompos
 import '../src/app/styles.css'
 import '../src/app/emboss.css'
 
-installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: { _meta: { messageQuotes: { version: 1 } } } } : {})
+installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: { _meta: { messageQuotes: { version: 1, multiple: true } } } } : {})
 const mixed = new URLSearchParams(location.search).has('mixed')
+const navigation = new URLSearchParams(location.search).has('navigation')
 const imageData = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#dbe5da"/><circle cx="80" cy="50" r="30" fill="#7c9878"/></svg>')
 window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
   previewAttachment: async () => ({ kind: 'image', dataUrl: imageData }) }
@@ -36,11 +37,15 @@ const { MessageQuoteCard, MessageQuoteControls } = await import('../src/features
 await connect()
 const positionText = '已完成单文件活动页。\n\n- 清新绿色视觉，内嵌原创矢量插画。\n- **三日白昼**按钮切换，支持键盘操作。\n- 包含嘉宾介绍、报名说明和可展开问答。\n- 所有样式与脚本均内嵌，无需网络。\n\n已验证按钮切换和主要交互。'
 const messages: StoredMessage[] = [
-  { id: 'source-a', role: 'assistant', at: 1000, endedAt: 2000, parts: [{ type: 'text', text: new URLSearchParams(location.search).has('position') ? positionText : '第一条正文包含 **选段目标**，同一句与同一句。\n\n[普通链接](https://example.com)' }] },
+  { id: 'source-a', role: 'assistant', at: 1000, endedAt: 2000, parts: navigation ? [
+    { type: 'text', text: Array.from({ length: 24 }, (_, index) => '执行前的说明 ' + index).join('\n\n') },
+    { type: 'tool_call', toolCallId: 'navigation-read' },
+    { type: 'text', text: '最终答复开头。\n\n' + Array.from({ length: 20 }, (_, index) => '正文中间说明 ' + index).join('\n\n') + '\n\n**实际划线的那一段**\n\n正文结尾。' },
+  ] : [{ type: 'text', text: new URLSearchParams(location.search).has('position') ? positionText : '第一条正文包含 **选段目标**，同一句与同一句。\n\n[普通链接](https://example.com)' }] },
   { id: 'source-b', role: 'user', at: 3000, parts: [{ type: 'text', text: '第二条正文只作为引用快照，不附带文件。' }] },
   ...Array.from({ length: 10 }, (_, index): StoredMessage => ({ id: 'later-' + index, role: index % 2 ? 'user' : 'assistant', at: 4000 + index, endedAt: 5000 + index, parts: [{ type: 'text', text: '阅读位置 ' + index + '\n\n保留滚动位置，引用不改变已有输入。' }] })),
 ]
-useSessions.setState({ ready: true, views: { s: { ...emptyView('s', '/preview'), status: 'idle', messages } } })
+useSessions.setState({ ready: true, views: { s: { ...emptyView('s', '/preview'), status: 'idle', messages, ...(navigation ? { toolCalls: { 'navigation-read': { id: 'navigation-read', title: '读取资料', name: 'Read', status: 'completed', input: { file_path: '/preview/说明.md' }, output: '资料正文' } } } : {}) } } })
 const previewFiles = [
   { name: '活动海报.png', uri: 'file:///preview/poster.png', size: 12000 },
   { name: '产品方案与交付说明的超长文件名用于验证省略效果.pdf', uri: 'file:///preview/brief.pdf', size: 32000 },
@@ -64,9 +69,8 @@ function Preview() {
     composer.current?.insertMessage('请统一调整这些附件', previewFiles)
     void composer.current?.quoteMessage({ sessionId: 's', messageId: 'source-a', role: 'assistant', at: 1000, text: '这是一条需要保持单行省略的长引用，查看完整内容不会改变发送快照。' })
   }, [])
-
   return <main className="chat-page flex h-screen flex-col">
-    <MessageQuoteControls ref={controls} scope="preview:s" container={container} sessionId="s" messages={view.messages} onQuote={quoteMessage} />
+    <MessageQuoteControls ref={controls} container={container} sessionId="s" messages={view.messages} draftKey="quote-preview:s:s" queuedMessages={view.queue?.messages} onQuote={quoteMessage} />
     <div className="chat-body" ref={container}>
       <div className="chat-main">
         <TranscriptView view={view} onOpenFile={() => {}} onQuoteMessage={quoteMessage} onViewQuoteSource={viewSource} />
@@ -76,12 +80,11 @@ function Preview() {
         </div>}
         <div className="chat-column shrink-0 pb-4 pt-2">
           <ConversationComposer ref={composer} draftKey="quote-preview:s:s" sessionId="s" mode="auto" modelControl={null} onModeChange={() => {}} quotesAvailable
-            selectedCanvasNodes={canvasNodes} onDismissCanvasNode={id => setCanvasNodes(nodes => nodes.filter(node => node.id !== id))}
-            confirmQuoteReplacement={() => controls.current!.confirm()}
+            multipleQuotesAvailable selectedCanvasNodes={canvasNodes} onDismissCanvasNode={id => setCanvasNodes(nodes => nodes.filter(node => node.id !== id))}
             quoteControl={(quote, remove) => <MessageQuoteCard compact quote={quote} onRemove={remove} onViewSource={viewSource} />}
             onSubmit={async (text, _files, options) => {
-              document.documentElement.dataset.sent = JSON.stringify({ text, quote: options?.quote })
-              useSessions.setState(state => ({ views: { ...state.views, s: { ...state.views.s, messages: [...state.views.s.messages, { id: 'sent', role: 'user', at: 6000, parts: [{ type: 'text', text }], quote: options?.quote }], scrollTarget: { messageId: null, token: Date.now() } } } }))
+              document.documentElement.dataset.sent = JSON.stringify({ text, quote: options?.quote, quotes: options?.quotes })
+              useSessions.setState(state => ({ views: { ...state.views, s: { ...state.views.s, messages: [...state.views.s.messages, { id: 'sent', role: 'user', at: 6000, parts: [{ type: 'text', text }], quote: options?.quote, quotes: options?.quotes }], scrollTarget: { messageId: null, token: Date.now() } } } }))
             }} />
         </div>
       </div>

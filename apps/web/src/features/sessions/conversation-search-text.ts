@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引用选段、正文共享解析器、用户气泡解析器与已显示的正文节点。
- * [OUTPUT]: 提取保留段落的可读预览及一致的搜索文字，将规范化位置映射到显示节点及选中文字矩形；文件入口按已验证显示名索引，跨节点树匹配返回多段高亮；工具命中只映射目标记录的语义字段，翻译名称只在该卡片标题上高亮。
+ * [OUTPUT]: 提取保留段落的可读预览及一致的搜索文字，将规范化位置映射到逐文本节点范围及选中文字矩形；文件入口按已验证显示名索引，跨节点树匹配返回多段高亮；工具命中只映射目标记录的语义字段，翻译名称只在该卡片标题上高亮。
  * [POS]: 只解析文字，不为历史记录创建或渲染 DOM；行内格式不打断短语。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -132,7 +132,7 @@ export function selectedSearchText(row: HTMLElement, selection: Selection): { te
 }
 
 /** 逐文本节点测量，避免跨段范围把 li、p 的整行空白算进选区。 */
-export function selectedSearchRects(row: HTMLElement, location: { start: number; end: number }): DOMRect[] {
+export function selectedSearchRanges(row: HTMLElement, location: { start: number; end: number }): Range[] {
   const { spans } = renderedSearchText(row)
   const ranges: Range[] = []
   let node: Text | undefined
@@ -147,7 +147,11 @@ export function selectedSearchRects(row: HTMLElement, location: { start: number;
     }
     ranges.at(-1)!.setEnd(span.node, span.offset + to - span.start)
   }
-  return ranges.flatMap(range => Array.from(range.getClientRects?.() ?? []))
+  return ranges
+}
+
+export function selectedSearchRects(row: HTMLElement, location: { start: number; end: number }): DOMRect[] {
+  return selectedSearchRanges(row, location).flatMap(range => Array.from(range.getClientRects?.() ?? []))
     .filter(rect => rect.width > 0 && rect.height > 0)
 }
 

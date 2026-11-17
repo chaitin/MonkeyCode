@@ -1,7 +1,8 @@
 /* [INPUT]: 引用快照卡片与正文选段工具条。
- * [OUTPUT]: 等宽引用附件入口、限高全文浮层、历史卡片与兼容 Chromium 108 的选区工具条。
+ * [OUTPUT]: 等宽引用附件入口、限高全文浮层、历史卡片、原文引用细下划线与兼容 Chromium 108 的选区工具条；原文定位不添加返回按钮。
  * [POS]: 会话引用局部样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md */
+::highlight(message-quotes) { text-decoration: underline dotted currentColor; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .message-quote-card { display: flex; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--muted-foreground); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; text-align: left; }
 .message-quote-main { flex: 1; min-width: 0; }
 .message-quote-heading { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; color: var(--muted-foreground); font-size: 11px; }
@@ -20,4 +21,3 @@
 .message-quote-selection { position: fixed; z-index: 45; display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-floating); user-select: none; }
 .message-quote-selection [data-slot="button"] { height: 28px; gap: 5px; padding: 0 8px; border-radius: 5px; font-size: 12px; font-weight: 500; }
 .message-quote-selection-divider { width: 1px; height: 16px; margin: 0 2px; flex-shrink: 0; background: var(--border); }
-.message-quote-return { align-self: flex-start; margin: 4px 12px; }

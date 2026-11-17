@@ -42,19 +42,22 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 - `markdown-code.browser.mjs`、`markdown-code-preview.html`、`markdown-code-preview.tsx`：真实高亮与生产样式验证短块无无效展开入口、长块及高亮失败纯文本回退可展开/收起、内容缩短后移除入口，并保留横向滚动、复制、折叠与输入；覆盖深浅和宽窄窗口，`--electron22` 使用兼容构建，不连接真实账号，不代替 Win7 真机。
 
-- `message-quotes.browser.mjs`、`message-quotes-preview.html`、`message-quotes-preview.tsx`：真实 Chromium 的整条/选段、拖选中隐藏与松手后展示、确认、移除、发送、来源和返回交互，覆盖深浅及窄屏；不连接真实账号，不冒充 Win7 真机。
-- `message-quotes.test.ts`：独立验证引用校验、草稿恢复、替换/移除、引用-only 门禁、命令冲突、发送失败与队列编辑；不修改既有夹具。
-- `message-quotes-dom.test.ts`：真实 DOM 选段、重复文字、UTF-16、Shadow DOM、控件过滤及返回偏移。
+- `message-quotes.browser.mjs`、`message-quotes-preview.html`、`message-quotes-preview.tsx`：真实 Chromium 的整条/选段、拖选中隐藏与松手后展示、连续追加与去重、独立移除、悬停、发送、逐段来源跳转高亮且无描边或返回控件及限高滚动；混合附件模式同时验证引用、图片、文件和画布产物共用等宽 28px 无边框附件条、长标题省略、单项不拉伸、图片放大和移除不改正文，覆盖深浅及窄屏；--electron22 使用兼容构建；不连接真实账号，不冒充 Win7 真机。
+- `message-quotes-underlines.test.ts`：准确引用范围、重复文字、多段去重、草稿移除、队列与已发送保留、原文重建、会话隔离及草稿订阅清理。
+- `message-quotes.test.ts`：独立验证引用校验、草稿恢复、追加/移除、引用-only 门禁、命令冲突、发送失败与队列编辑；不修改既有夹具。
+- `message-quotes-dom.test.ts`：真实 DOM 选段、重复文字、UTF-16、Shadow DOM、控件过滤及仅跳转高亮且不添加返回控件的原文导航。
+- `message-quotes-scroll.browser.mjs`：长执行过程展开后定位正文深处的实际划线选段，动画结束后仍停在选段起点，短暂高亮结束后只保留引用划线，取消引用立即清理，不添加整块描边或返回控件；覆盖深浅、宽窄与 --electron22，不连接真实账号，不代替 Win7 真机。
 - `message-quotes-toolbar.test.ts`：选区上方居中、窄屏避让与顶部翻转；复制只取选段，失败可重试，添加引用不自动发送。
 - `message-quotes-position.test.ts`：逐文本节点测量短列表及行内格式，排除整行空白与控件，覆盖换行、反向、Shadow DOM、窄屏及顶部翻转；不改旧回归。
 - `message-quotes-position.browser.mjs`：使用 position 预览夹具在 Chromium 与 --electron22 下验证实际文字矩形附近的定位、反向选择、翻转、复制、添加及去重，覆盖深浅与宽窄屏，不代替 Win7 真机。
 - `message-quotes-selection.test.ts`：拖选期间隐藏、松手后展示最终选区，消息更新不提前唤起；重新选择、取消、失焦及键盘选择保留正确时机，工具条动作不丢选区。
-- `message-quotes-chip.test.ts`：输入框长引用默认收起成短标签，共享浮层保留全部内容，来源与移除动作不改引用快照。
+- `message-quotes-chip.test.ts`：输入框长引用默认收起成短标签，共享浮层保留全部内容，来源与移除动作不改引用快照；移除立即取消本段的定位提示和待跳转，不误清其他选段或搜索。
 - `message-quotes-markdown.test.ts`：整条引用提取可读文字，保留段落、代码和用户受限规则；选段不二次解析，来源回调仍拿到完整原始快照。
 - `message-quotes-gaps-preview.html`、`message-quotes-gaps-preview.tsx`：真实 IndexedDB 的失败备份、重载、新稿保护和显式恢复验收；不连接真实账号或自动重发。
 - `message-quotes-gaps.test.ts`：草稿异步确认、退避补写、新修订与账号隔离；发送前持久备份、已有新稿时独立恢复、存储失败保护与成功清理；已加载原文导航清除旧错误。
 - `message-quotes-recovery.test.ts`：未确认提交的引用快照持久恢复、纯引用新草稿保护和旧端升级补写；恢复不自动重发。
 - `message-quotes-store.test.ts`：旧端门禁、发送字段、跨页稳定定位和来源失效后继续利用快照。
+- `message-quotes-multi.test.ts`：多段总预算与数量、同消息不同选段、去重、独立移除、全部提交、旧端保护、草稿重载、队列编辑、失败备份及持久操作上下文保真。
 
 - `task-subjects.test.ts`：验证 TaskList 真实名称来源、未加载创建记录时的恢复、八页裁剪和区间替换、迟到名称及旧状态/旧历史隔离，更新/查看/停止与等待提示共用名称；未知名称仅显示动作，ID 仍留在原始详情；批次父子同时运行时等待真实活动子调用，覆盖 pending/in_progress、混合和嵌套批次、迟到名称、代理分类及子调用结束后的父脚本/模型回退，不改原始工具记录。
 

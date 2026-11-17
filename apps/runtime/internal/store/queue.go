@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话存储锁、JSON 编码、队列文件和兼容旧原生事件的日志解码。
-// [OUTPUT]: 提供队列及引用快照的写入与恢复，以及活动消息、画布输入引用、工具和标题查询。
+// [OUTPUT]: 提供队列及单段/多段引用快照的写入与恢复，以及活动消息、画布输入引用、工具和标题查询。
 // [POS]: 会话队列的持久边界；首次加载识别重启遗留的提交占位。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -44,6 +44,7 @@ type QueuedMessage struct {
 	CanvasNodes []CanvasNodeRef    `json:"canvasNodes,omitempty"`
 	Steer       *QueueSteer        `json:"steer,omitempty"`
 	Quote       *MessageQuote      `json:"quote,omitempty"`
+	Quotes      []*MessageQuote    `json:"quotes,omitempty"`
 }
 
 type SessionQueue struct {
@@ -91,6 +92,7 @@ func validQueue(raw json.RawMessage) (*SessionQueue, error) {
 			Attachments []json.RawMessage `json:"attachments"`
 			CanvasNodes []CanvasNodeRef   `json:"canvasNodes"`
 			Quote       json.RawMessage   `json:"quote"`
+			Quotes      json.RawMessage   `json:"quotes"`
 			Steer       *struct {
 				State any `json:"state"`
 				Order any `json:"order"`
@@ -108,11 +110,11 @@ func validQueue(raw json.RawMessage) (*SessionQueue, error) {
 			return nil, bad
 		}
 		ids[id] = true
-		quote, err := ParseMessageQuote(m.Quote)
+		quote, quotes, err := ParseMessageQuoteFields(m.Quote, m.Quotes)
 		if err != nil {
 			return nil, bad
 		}
-		message := QueuedMessage{ID: id, Text: text, Attachments: []QueuedAttachment{}, CanvasNodes: m.CanvasNodes, Quote: quote}
+		message := QueuedMessage{ID: id, Text: text, Attachments: []QueuedAttachment{}, CanvasNodes: m.CanvasNodes, Quote: quote, Quotes: quotes}
 		for _, rawFile := range m.Attachments {
 			var file struct {
 				Name         any `json:"name"`

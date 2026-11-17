@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖显式交付记录、消息引用快照、会话协议、宿主通知、交互和工具视图类型。
- * [OUTPUT]: 定义仅供本机新发送播放的一次性气泡入场请求、新会话首条消息初始化状态、含后台运行标记及专家身份的前端会话摘要、专家切换未决状态、配置与媒体投影、本地提交、消息定位、含准确文字范围及工具字段位置的搜索匹配或贴底请求及交互状态，区分回答已保存和回执待完成。 会话视图独立保存文件清单修订，防止旧状态与历史页回退文件记录。会话视图及创建选项包含目标状态。 列表保存独立于正文缓存的精简目标状态。
+ * [INPUT]: 依赖显式交付记录、单段/多段消息引用快照、会话协议、宿主通知、交互和工具视图类型。
+ * [OUTPUT]: 定义仅供本机新发送播放的一次性气泡入场请求、新会话首条消息初始化状态、含后台运行标记及专家身份的前端会话摘要、专家切换未决状态、配置与媒体投影、本地提交、消息定位、含准确文字范围、工具字段位置与引用临时提示来源的搜索匹配或贴底请求及交互状态，区分回答已保存和回执待完成。 会话视图独立保存文件清单修订，防止旧状态与历史页回退文件记录。会话视图及创建选项包含目标状态。 列表保存独立于正文缓存的精简目标状态。
  * [POS]: 保留全会话任务名称与独立修订；会话功能的共享类型；执行标识来自目标运行时。
  * 搜索唤起请求与选中匹配分离，不保存面板打开状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -97,6 +97,7 @@ export type QuestionAsk = QuestionCardAsk
 /** 入队确认前的本地消息：正文与附件照用户所选显示，upload 只在远程目标上传附件时出现 */
 export interface LocalSubmission {
   quote?: MessageQuote
+  quotes?: MessageQuote[]
   id: string
   text: string
   attachments: { name: string; uri: string; fileRef?: DeviceFileRef }[]
@@ -166,8 +167,8 @@ export interface SessionView {
   scrollTarget?: { messageId: string | null; token: number; offset?: number }
   /** 菜单唤起搜索的递增请求，仅在客户端内存中保留。 */
   searchRequest?: number
-  /** 仅在用户选择搜索结果时设置；不把后台搜索的历史写入显示区间。 */
-  searchMatch?: { messageId: string; query: string; occurrence: number; start: number; end: number; tool?: ToolSearchTarget }
+  /** 搜索结果保留命中，引用来源只作短暂定位提示；不把后台搜索的历史写入显示区间。 */
+  searchMatch?: { messageId: string; query: string; occurrence: number; start: number; end: number; tool?: ToolSearchTarget; source?: 'quote' }
   /** 本客户端正在等待入队确认。 */
   sending: boolean
   /** 入队确认前本客户端正在发送的消息；远程目标先上传附件再入队，上传期间靠它在消息流里占位并显示进度 */

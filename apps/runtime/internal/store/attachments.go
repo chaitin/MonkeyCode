@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎消息文本和会话工作区。
-// [OUTPUT]: 解析输入消息引用、附件、画布引用与助手发送附件；实时通知和持久历史共用发送消息投影及文件 URI 转换。
+// [OUTPUT]: 解析输入的单段/多段消息引用、附件、画布引用与助手发送附件；实时通知和持久历史共用发送消息投影及文件 URI 转换。
 // [POS]: 历史消息的附件投影；上传与本机复制共用相同文本格式。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -32,6 +32,7 @@ type splitMessage struct {
 	Files       []Part
 	CanvasNodes []canvasNode
 	Quote       *MessageQuote
+	Quotes      []*MessageQuote
 }
 
 // splitAttachmentMessage 把消息拆成正文、附件卡片与画布节点引用。
@@ -71,8 +72,8 @@ func splitAttachmentMessage(message, workspace string) splitMessage {
 		files = append([]Part{{Type: "file", Name: name, URI: FileURL(filepath.Join(workspace, filepath.FromSlash(match[1]))), CanvasNodeID: nodeAttachments[match[1]]}}, files...)
 		lines = lines[:len(lines)-1]
 	}
-	text, quote := splitQuoteInput(strings.Join(lines, "\n"))
-	return splitMessage{Text: text, Files: files, CanvasNodes: nodes, Quote: quote}
+	text, quote, quotes := splitQuotesInput(strings.Join(lines, "\n"))
+	return splitMessage{Text: text, Files: files, CanvasNodes: nodes, Quote: quote, Quotes: quotes}
 }
 
 // PromptText 返回输入正文，去掉末尾由本应用生成的附件行与画布节点行；不含上传路径。

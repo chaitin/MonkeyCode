@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
  * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区。
- * [POS]: 客户端和 runtime 方法契约的唯一来源；引用限定同会话，历史支持稳定消息编号定位。
+ * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { GoalPreferences, SessionGoalRequest } from './goal'
 import type { KnowledgeBaseInput, KnowledgeBaseQuery, KnowledgeDocumentInput, KnowledgeDocumentQuery, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeGrantInput } from './knowledge-bases'
 import type { CreateUserModelInput, DiscoverModelsInput, ModelTestRequest, ModelThinking, TestModelInput, UserModelInput } from './models'
-import { isMessageQuote } from './message-quotes.ts'
+import { isMessageQuote, isMessageQuotes, messageQuotes } from './message-quotes.ts'
 import { CHAT_PROTOCOLS } from './models.ts'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import { FEEDBACK_CATEGORIES, FEEDBACK_CONTENT_MAX, FEEDBACK_IDEMPOTENCY_KEY, FEEDBACK_IMAGE_BYTES_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_IMAGES_TOTAL_BYTES_MAX, FEEDBACK_RATING_MAX, FEEDBACK_RATING_MIN, parseFeedbackImage, type FeedbackSubmitRequest } from './feedback.ts'
@@ -270,7 +270,7 @@ const OPERATION_ID = new RegExp(DEVICE_UUID_PATTERN)
 function validateOperationMeta(meta: SessionQueueRequest['_meta']): void {
   if (meta && Object.hasOwn(meta, 'operationId') && (typeof meta.operationId !== 'string' || !OPERATION_ID.test(meta.operationId))) throw new InvalidParams('invalid_operationId')
 }
-const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?', beforeId: 'string?|null', sendIfIdle: 'boolean?', editId: 'string?', text: 'string?', attachments: 'array?', keepAttachments: 'string[]?', quote: 'object?|null', _meta: 'object?' }, 'get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项带 name，uri、uploadId、fileRef 三选一；fileRef 按设备文件引用校验，复用范围限同设备同会话；editId 同 id 的格式；_meta.operationId 提供时必须是 UUID，支持的动作由 initialize.operations.queueActions 声明', function (value: unknown): SessionQueueRequest {
+const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?', beforeId: 'string?|null', sendIfIdle: 'boolean?', editId: 'string?', text: 'string?', attachments: 'array?', keepAttachments: 'string[]?', quote: 'object?|null', quotes: 'array?', _meta: 'object?' }, 'get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项带 name，uri、uploadId、fileRef 三选一；fileRef 按设备文件引用校验，复用范围限同设备同会话；editId 同 id 的格式；_meta.operationId 提供时必须是 UUID，支持的动作由 initialize.operations.queueActions 声明', function (value: unknown): SessionQueueRequest {
   const input = shape<SessionQueueRequest>({ ...session, action: QUEUE_ACTIONS, _meta: 'object?' })(value)
   if (input.action === 'get' || input.action === 'resume') { validateOperationMeta(input._meta); return input }
   shape({ id: 'string' })(input)
@@ -282,7 +282,9 @@ const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?'
     shape({ text: 'string', attachments: 'array?', keepAttachments: 'string[]?', editId: 'string?' })(input)
     if (input.quote !== undefined && input.quote !== null && (!isMessageQuote(input.quote) || input.quote.sessionId !== input.sessionId)) throw new InvalidParams('invalid_message_quote')
     if (input.action === 'add' && input.quote === null) throw new InvalidParams('invalid_message_quote')
-    if (input.quote && !input.text.trim()) throw new InvalidParams('empty_prompt')
+    if (input.quote !== undefined && input.quotes !== undefined) throw new InvalidParams('invalid_message_quote')
+    if (input.quotes !== undefined && (!isMessageQuotes(input.quotes) || input.quotes.some(quote => quote.sessionId !== input.sessionId))) throw new InvalidParams('invalid_message_quote')
+    if (messageQuotes(input).length && !input.text.trim()) throw new InvalidParams('empty_prompt')
     for (const attachment of input.attachments ?? []) {
       const item = shape<{ uri?: string; uploadId?: string; fileRef?: unknown; name: string }>({ uri: 'string?', uploadId: 'string?', name: 'string' })(attachment)
       if (item.fileRef !== undefined) {

@@ -232,6 +232,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "attachments", Type: "array", Optional: true},
 		{Key: "keepAttachments", Type: "string[]", Optional: true},
 		{Key: "quote", Type: "object", Optional: true, Nullable: true},
+		{Key: "quotes", Type: "array", Optional: true},
 		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/session/outline": {

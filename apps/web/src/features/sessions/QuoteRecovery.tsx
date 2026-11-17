@@ -1,12 +1,12 @@
 /**
- * [INPUT]: 依赖独立引用恢复记录、窗口目标、引用卡片和输入框注入的空稿恢复动作。
+ * [INPUT]: 依赖包含全部独立快照的引用恢复记录、窗口目标、引用卡片和输入框注入的空稿恢复动作。
  * [OUTPUT]: 发送前确认本机备份，失败或重启后显示独立恢复与移除入口。
  * [POS]: 不覆盖当前输入，不自动重发；存储失败阻止清稿和发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ComposerDraft } from '@monkeyai/protocol'
+import { messageQuotes, type ComposerDraft } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { windowTarget } from '@/services/host'
 import { MessageQuoteCard } from './MessageQuote'
@@ -80,7 +80,7 @@ export function QuoteRecovery({ ref, draftKey, sessionId, disabled, onRestore }:
     </div>
     {saved.length > 0 && <div className="max-h-48 space-y-2 overflow-y-auto" tabIndex={0} aria-label={t('quote.recoveryTitle')}>
       {saved.map(entry => <div key={entry.id} className="space-y-1" data-quote-recovery-entry="">
-        <MessageQuoteCard quote={entry.draft.quote} />
+        {messageQuotes(entry.draft).map((quote, index) => <MessageQuoteCard key={index} quote={quote} />)}
         <p className="line-clamp-2 break-words whitespace-pre-wrap text-sm">{entry.draft.text}</p>
         {entry.draft.files.length > 0 && <p className="truncate text-xs text-muted-foreground">{entry.draft.files.map(file => file.name).join(', ')}</p>}
         <div className="flex flex-wrap gap-2">

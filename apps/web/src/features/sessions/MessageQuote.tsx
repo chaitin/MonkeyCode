@@ -1,19 +1,19 @@
 /**
- * [INPUT]: 依赖引用快照、正文显示偏移、共享确认弹窗和页面动作。
- * [OUTPUT]: 输入区与消息共用等宽引用附件卡片及悬浮全文、历史引用卡片、替换确认与贴近实际选中文字的操作工具条；显示转换不修改引用快照或发送内容。
- * [POS]: 首版引用交互；选段、确认和来源导航由独立控件管理，草稿由输入框管理。
+ * [INPUT]: 依赖引用快照、正文显示偏移、共享浮层和页面动作。
+ * [OUTPUT]: 被引用的原文范围保留细下划线；输入区与消息共用等宽引用附件卡片及悬浮全文、多段历史引用卡片与贴近实际选中文字的操作工具条；原文导航仅跳转并短暂闪亮两次，移除引用立即取消定位提示，不添加返回控件；显示转换不修改引用快照或发送内容。
+ * [POS]: 单段与多段共用的引用交互；选段和来源导航由独立控件管理，草稿由输入框管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import type { MessageQuote, StoredMessage } from '@monkeyai/protocol'
+import type { MessageQuote, QueuedMessage, StoredMessage } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from '@monkeyai/ui/components/popover'
-import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@monkeyai/ui/components/alert-dialog'
 import { selectedSearchRects, selectedSearchText, visibleMessageText } from './conversation-search-text'
 import { userMessageBody } from './transcript'
 import { useSessions } from './store'
+import { MessageQuoteUnderlines } from './MessageQuoteUnderlines'
 import '@/shared/ui/attachment-card.css'
 import './message-quote.css'
 
@@ -30,6 +30,16 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
   const displayText = useMemo(() => compact && !quote.selection
     ? visibleMessageText(quote.text, quote.role) || quote.text
     : quote.text, [compact, quote.text, quote.role, quote.selection])
+  const remove = () => {
+    const state = useSessions.getState()
+    const view = state.views[quote.sessionId]
+    const match = view?.searchMatch
+    if (match?.source === 'quote' && match.messageId === quote.messageId && match.start === (quote.selection?.start ?? 0) && match.end === (quote.selection?.end ?? 0) && match.query === (quote.selection ? quote.text : '')) {
+      if (view?.scrollTarget?.messageId === quote.messageId) state.clearScrollTarget(quote.sessionId)
+      state.clearSearchMatch(quote.sessionId)
+    }
+    onRemove?.()
+  }
   if (compact) {
     const text = Array.from(displayText.replace(/\s+/gu, ' ').trim())
     const preview = text.slice(0, 100).join('') + (text.length > 100 ? '…' : '')
@@ -39,7 +49,7 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
           <span className="attachment-card-preview"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4" /><path d="M8 9h8M8 13h5" /></svg></span>
           <span className="message-quote-chip-label attachment-card-title">{preview}</span>
         </PopoverTrigger>
-        {onRemove && <Button type="button" variant="ghost" size="icon-xs" className="message-quote-chip-remove attachment-card-action" disabled={disabled} aria-label={t('quote.remove')} onClick={onRemove}>×</Button>}
+        {onRemove && <Button type="button" variant="ghost" size="icon-xs" className="message-quote-chip-remove attachment-card-action" disabled={disabled} aria-label={t('quote.remove')} onClick={remove}>×</Button>}
       </div>
       <PopoverContent side="top" align="start" sideOffset={8} className="message-quote-hover" aria-label={t('quote.label')}
         initialFocus={interaction => interaction === 'keyboard'} finalFocus={interaction => interaction === 'keyboard'}>
@@ -59,71 +69,35 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
       <div className="message-quote-preview" title={quote.text}>{quote.text}</div>
       {onViewSource && <Button type="button" variant="link" size="xs" className="message-quote-source" disabled={disabled} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</Button>}
     </div>
-    {onRemove && <Button type="button" variant="ghost" size="icon-xs" disabled={disabled} aria-label={t('quote.remove')} onClick={onRemove}>×</Button>}
+    {onRemove && <Button type="button" variant="ghost" size="icon-xs" disabled={disabled} aria-label={t('quote.remove')} onClick={remove}>×</Button>}
   </div>
 }
 
-export function useQuoteConfirmation(scope: string) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const resolve = useRef<((accepted: boolean) => void) | undefined>(undefined)
-  useEffect(() => {
-    setOpen(false)
-    return () => { resolve.current?.(false); resolve.current = undefined }
-  }, [scope])
-  const finish = (accepted: boolean) => { resolve.current?.(accepted); resolve.current = undefined; setOpen(false) }
-  return {
-    confirm: () => new Promise<boolean>(done => { resolve.current?.(false); resolve.current = done; setOpen(true) }),
-    dialog: <AlertDialog open={open} onOpenChange={next => { if (!next) finish(false) }}>
-      <AlertDialogContent size="sm"><AlertDialogHeader><AlertDialogTitle>{t('quote.replaceTitle')}</AlertDialogTitle><AlertDialogDescription>{t('quote.replaceHint')}</AlertDialogDescription></AlertDialogHeader>
-        <AlertDialogFooter><AlertDialogCancel onClick={() => finish(false)}>{t('common.cancel')}</AlertDialogCancel><AlertDialogAction onClick={() => finish(true)}>{t('quote.replace')}</AlertDialogAction></AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>,
-  }
-}
-
 export interface MessageQuoteControlsHandle {
-  confirm(): Promise<boolean>
   viewSource(quote: MessageQuote): void
 }
 
-export function MessageQuoteControls({ ref, scope, sessionId, container, messages, onQuote }: {
+export function MessageQuoteControls({ ref, sessionId, container, messages, draftKey, queuedMessages, onQuote }: {
   ref?: Ref<MessageQuoteControlsHandle>
-  scope: string
   sessionId: string
   container: RefObject<HTMLElement | null>
   messages: readonly StoredMessage[]
+  draftKey?: string
+  queuedMessages?: readonly QueuedMessage[]
   onQuote?: (quote: MessageQuote) => void
 }) {
-  const confirmation = useQuoteConfirmation(scope)
-  const navigation = useQuoteNavigation(sessionId, container)
-  useImperativeHandle(ref, () => ({ confirm: confirmation.confirm, viewSource: navigation.viewSource }))
-  return <>{confirmation.dialog}{navigation.returnControl}<QuoteSelectionToolbar container={container} sessionId={sessionId} messages={messages} onQuote={onQuote} /></>
+  const navigation = useQuoteNavigation(sessionId)
+  useImperativeHandle(ref, () => ({ viewSource: navigation.viewSource }))
+  return <><MessageQuoteUnderlines container={container} sessionId={sessionId} messages={messages} draftKey={draftKey} queuedMessages={queuedMessages} /><QuoteSelectionToolbar container={container} sessionId={sessionId} messages={messages} onQuote={onQuote} /></>
 }
 
-/** 返回点只保存消息身份与视口偏移，不保存可过期的分页游标。 */
-export function useQuoteNavigation(sessionId: string, container: RefObject<HTMLElement | null>) {
-  const { t } = useTranslation()
-  const [returnPoint, setReturnPoint] = useState<{ messageId: string; offset: number } | null>(null)
+export function useQuoteNavigation(sessionId: string) {
   const revealMessage = useSessions(state => state.revealMessage)
-  useEffect(() => setReturnPoint(null), [sessionId])
   const viewSource = useCallback((quote: MessageQuote) => {
     if (quote.sessionId !== sessionId) return
-    const scroller = container.current?.querySelector<HTMLElement>('.chat-scroll')
-    if (scroller) {
-      const bounds = scroller.getBoundingClientRect()
-      const row = [...scroller.querySelectorAll<HTMLElement>('[data-message-id]')].find(row => row.getBoundingClientRect().bottom > bounds.top)
-      if (row?.dataset.messageId) setReturnPoint(point => point ?? { messageId: row.dataset.messageId!, offset: row.getBoundingClientRect().top - bounds.top })
-    }
-    revealMessage(sessionId, quote.messageId, null, { byId: true, search: { query: quote.selection ? quote.text : '', occurrence: 0, start: quote.selection?.start ?? 0, end: quote.selection?.end ?? 0 } })
-  }, [sessionId, container, revealMessage])
-  return {
-    viewSource,
-    returnControl: returnPoint && <Button type="button" variant="outline" size="xs" className="message-quote-return" onClick={() => {
-      revealMessage(sessionId, returnPoint.messageId, null, { byId: true, offset: returnPoint.offset })
-      setReturnPoint(null)
-    }}>{t('quote.return')}</Button>,
-  }
+    revealMessage(sessionId, quote.messageId, null, { byId: true, search: { source: 'quote', query: quote.selection ? quote.text : '', occurrence: 0, start: quote.selection?.start ?? 0, end: quote.selection?.end ?? 0 } })
+  }, [sessionId, revealMessage])
+  return { viewSource }
 }
 
 function enclosingRow(node: Node | null): HTMLElement | null {

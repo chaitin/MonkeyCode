@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖可确认的草稿写入口、稳定消息定位、引用能力门禁、宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
+ * [INPUT]: 依赖可确认的草稿写入口、稳定消息定位、按数量检查单段/多段引用能力门禁、宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
  * [OUTPUT]: 合并独立交付通知，历史与重连不补展示；创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计按连接协商准入，设计状态按修订单调更新；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交、贴底与一次性气泡入场请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
  * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * 搜索菜单仅递增本会话的唤起请求，不持久化或联动工具布局。
@@ -8,6 +8,7 @@
 import { create } from 'zustand'
 import i18next from 'i18next'
 import { toast } from 'sonner'
+import { messageQuotes } from '@monkeyai/protocol'
 import type { SessionGoalRequest, SessionGoalResult, DraftBook, SessionCompactResult, SessionHistoryPage, SessionToolSummaryNotification, SessionMessageNotification, SessionOutline, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
@@ -615,7 +616,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         // 草稿存在运行时的 profile 里。写入口每次连上都要换成新连接的；
         // 只有挂载新账号（带 scope）时才读回来填缓存，重连时缓存里可能有更新的内容，不能被盘上的旧值盖掉。
         setDraftWriter((target, draft) => {
-          if (draft?.quote && !supportsMessageQuotes()) return false
+          if (messageQuotes(draft).length && !supportsMessageQuotes(messageQuotes(draft).length)) return false
           return agent.request('_monkeyai/draft/set', { target, draft })
         })
         flushDrafts()
@@ -824,10 +825,11 @@ export const useSessions = create<SessionsState>((set, get) => {
         const agent = await connect()
         if (!connection.current(current)) throw new Error('Account changed')
         if (request.action === 'add' || request.action === 'update') {
-          if ('quote' in request && !supportsMessageQuotes()) throw new Error(i18next.t('quote.unavailable'))
+          const count = 'quotes' in request ? Math.max(2, request.quotes?.length ?? 0) : messageQuotes(request).length
+          if (('quote' in request || 'quotes' in request) && !supportsMessageQuotes(count)) throw new Error(i18next.t(count > 1 ? 'quote.multipleUnavailable' : 'quote.unavailable'))
         } else if (request.action === 'sendNow' || request.action === 'resume') {
           const messages = get().views[request.sessionId]?.queue?.messages ?? []
-          if (messages.some(message => message.quote && (request.action === 'resume' || message.id === request.id)) && !supportsMessageQuotes()) throw new Error(i18next.t('quote.unavailable'))
+          if (messages.some(message => messageQuotes(message).length && !supportsMessageQuotes(messageQuotes(message).length) && (request.action === 'resume' || message.id === request.id))) throw new Error(i18next.t('quote.unavailable'))
         }
         const prepared = await clientUploads.prepare(agent, request, options?.onUpload)
         if (!connection.current(current)) throw new Error('Account changed')

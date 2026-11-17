@@ -933,6 +933,10 @@
             "optional": true,
             "nullable": true
           },
+          "quotes": {
+            "type": "array",
+            "optional": true
+          },
           "_meta": {
             "type": "object",
             "optional": true

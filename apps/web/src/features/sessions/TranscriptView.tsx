@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖成果菜单的草稿追加回调、引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
+ * [INPUT]: 依赖成果菜单的草稿追加回调、多段引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
+ * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度过渡结束后按实际选段定位，引用定位只闪亮两次后清理、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩和历史兼容提醒记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowDown02Icon, File01Icon, Layers01Icon } from '@hugeicons/core-free-icons'
-import { isImageFile, type MessageQuote, type DesignCatalogItem, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
+import { messageQuotes, isImageFile, type MessageQuote, type DesignCatalogItem, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
@@ -314,56 +314,96 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       clearScrollTarget(view.id)
       return
     }
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        const row = rowOf(scroller, messageId)
-        if (row) {
-          stopScroll()
-          let bounds = row.getBoundingClientRect()
-          const match = view.searchMatch
-          if (match?.messageId === messageId) {
-            searchCleanup.current?.()
-            row.setAttribute('data-search-match', '')
-            let highlight: Highlight | undefined
-            let located = false
-            const updateHighlight = (deferred = false) => {
-              const ranges = searchRanges(row, match)
-              if (!ranges.length) {
-                if (highlight && CSS.highlights.get('conversation-search') === highlight) CSS.highlights.delete('conversation-search')
-                highlight = undefined
-                return
-              }
-              // 自定义高亮不拆写正文节点；异步代码高亮和流式重建节点后重新映射。
-              if (typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function') {
-                highlight = new Highlight(...ranges)
-                CSS.highlights.set('conversation-search', highlight)
-              }
-              const range = ranges[0]!
-              if (typeof range.getBoundingClientRect === 'function' && !located) {
-                bounds = range.getBoundingClientRect()
-                if (deferred) {
-                  stopScroll()
-                  const top = jumpTop(bounds)
-                  scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion || target.offset !== undefined ? 'auto' : 'smooth' })
-                }
-                located = true
-              }
+    let cancelled = false
+    let frame = 0
+    const jump = () => {
+      const row = rowOf(scroller, messageId)
+      // 执行过程展开会推移正文；起始样式尚未撤下时，浏览器可能还没创建高度过渡。
+      if (row?.querySelector('.completed-reply-history-panel[data-starting-style]')) {
+        frame = requestAnimationFrame(jump)
+        return
+      }
+      const resizing = row?.getAnimations?.({ subtree: true }).filter(animation => 'transitionProperty' in animation && animation.transitionProperty === 'height' && animation.playState === 'running')
+      if (resizing?.length) {
+        void Promise.all(resizing.map(animation => animation.finished.catch(() => undefined))).then(() => {
+          if (!cancelled) frame = requestAnimationFrame(jump)
+        })
+        return
+      }
+      if (row) {
+        stopScroll()
+        let bounds = row.getBoundingClientRect()
+        const match = view.searchMatch
+        if (match?.messageId === messageId) {
+          searchCleanup.current?.()
+          row.setAttribute('data-search-match', '')
+          const highlightName = match.source === 'quote' ? 'message-quote-navigation' : 'conversation-search'
+          let highlight: Highlight | undefined
+          let located = false
+          let flashPhase = 0
+          let flashStarted = false
+          let flashTimer: ReturnType<typeof setTimeout> | undefined
+          const hideHighlight = () => {
+            if (highlight && CSS.highlights.get(highlightName) === highlight) CSS.highlights.delete(highlightName)
+          }
+          const finishFlash = () => {
+            hideHighlight()
+            const state = useSessions.getState()
+            if (state.views[view.id]?.searchMatch === match) state.clearSearchMatch(view.id)
+          }
+          const flash = () => {
+            flashPhase++
+            if (flashPhase === 3) { finishFlash(); return }
+            if (flashPhase % 2) hideHighlight()
+            else updateHighlight()
+            flashTimer = setTimeout(flash, 300)
+          }
+          const startFlash = () => {
+            if (match.source !== 'quote' || flashStarted) return
+            flashStarted = true
+            flashTimer = setTimeout(reduceMotion ? finishFlash : flash, reduceMotion ? 900 : 300)
+          }
+          const updateHighlight = (deferred = false) => {
+            const ranges = searchRanges(row, match)
+            if (!ranges.length) {
+              hideHighlight()
+              highlight = undefined
+              return
             }
-            updateHighlight()
-            const unwatch = watchSearchText(row, () => updateHighlight(true))
-            searchCleanup.current = () => {
-              unwatch()
-              row.removeAttribute('data-search-match')
-              if (highlight && CSS.highlights.get('conversation-search') === highlight) CSS.highlights.delete('conversation-search')
+            // 自定义高亮不拆写正文节点；异步代码高亮和流式重建节点后重新映射。
+            if (typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function') {
+              highlight = new Highlight(...ranges)
+              if (flashPhase % 2 === 0) CSS.highlights.set(highlightName, highlight)
+            }
+            startFlash()
+            const range = ranges[0]!
+            if (typeof range.getBoundingClientRect === 'function' && !located) {
+              bounds = range.getBoundingClientRect()
+              if (deferred) {
+                stopScroll()
+                const top = jumpTop(bounds)
+                scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion || view.searchMatch?.source === 'quote' || target.offset !== undefined ? 'auto' : 'smooth' })
+              }
+              located = true
             }
           }
-          const top = jumpTop(bounds)
-          scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion || target.offset !== undefined ? 'auto' : 'smooth' })
+          updateHighlight()
+          if (!match.query) startFlash()
+          const unwatch = watchSearchText(row, () => updateHighlight(true))
+          searchCleanup.current = () => {
+            if (flashTimer !== undefined) clearTimeout(flashTimer)
+            unwatch()
+            row.removeAttribute('data-search-match')
+            hideHighlight()
+          }
         }
-        clearScrollTarget(view.id)
-      })
-    })
-    return () => cancelAnimationFrame(frame)
+        const top = jumpTop(bounds)
+        scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion || view.searchMatch?.source === 'quote' || target.offset !== undefined ? 'auto' : 'smooth' })
+      }
+      clearScrollTarget(view.id)
+    }
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(jump) })
+    return () => { cancelled = true; cancelAnimationFrame(frame) }
   }, [target, view.loading, view.id, view.searchMatch, scrollRef, stopScroll, scrollToBottom, clearScrollTarget])
   useEffect(() => {
     const scroller = scrollRef.current
@@ -439,7 +479,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       {submitting && <UserMessage
         sessionId={view.id}
         id={`submitting:${submitting.id}`}
-        quote={submitting.quote}
+        quote={submitting.quote} quotes={submitting.quotes}
         onViewQuoteSource={onViewQuoteSource}
         arrivalId={arrival?.id === submitting.id ? arrival.id : undefined}
         onBeforeToggle={stopScroll}
@@ -463,7 +503,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       {local && <UserMessage
         sessionId={view.id}
         id={`submission:${local.id}`}
-        quote={local.quote}
+        quote={local.quote} quotes={local.quotes}
         onViewQuoteSource={onViewQuoteSource}
         arrivalId={arrival?.id === local.id ? arrival.id : undefined}
         onBeforeToggle={stopScroll}
@@ -671,7 +711,7 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
 }
 
 /** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览；目标输入沿用运行时的 u-goal- 消息标识，标签不依赖当前目标是否仍在执行。 */
-export function UserMessage({ sessionId, id, arrivalId, parts, quote, onViewQuoteSource, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; arrivalId?: string; parts: ViewMessage['parts']; quote?: MessageQuote; onViewQuoteSource?: (quote: MessageQuote) => void; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
+export function UserMessage({ sessionId, id, arrivalId, parts, quote, quotes, onViewQuoteSource, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; arrivalId?: string; parts: ViewMessage['parts']; quote?: MessageQuote; quotes?: MessageQuote[]; onViewQuoteSource?: (quote: MessageQuote) => void; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
   const { t } = useTranslation()
   const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
   const searchMatch = useSessions(state => { const match = state.views[sessionId]?.searchMatch; return match?.messageId === id ? match : undefined })
@@ -680,7 +720,7 @@ export function UserMessage({ sessionId, id, arrivalId, parts, quote, onViewQuot
   const preferenceTags = preference ? splitDesignPreferenceTags(preference) : []
   const nodes = visible.filter(part => part.type === 'canvas_node')
   const fileParts = visible.filter((part): part is FilePart => part.type === 'file')
-  const attachedQuotes = quote ? [quote] : []
+  const attachedQuotes = messageQuotes({ quote, quotes })
   const hasAttachments = Boolean(nodes.length || fileParts.length || attachedQuotes.length)
   const text = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).body] : []).filter(Boolean)
   const hasChips = Boolean(template || preferenceTags.length)
@@ -783,7 +823,7 @@ function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view:
     key={message.id}
     sessionId={view.id}
     id={`steer:${message.id}`}
-    quote={message.quote}
+    quote={message.quote} quotes={message.quotes}
     onViewQuoteSource={onViewQuoteSource}
     arrivalId={view.messageArrival?.id === message.id ? message.id : undefined}
     onBeforeToggle={stopScroll}
@@ -831,7 +871,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
     <Fragment>
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
-        <UserMessage sessionId={sessionId} id={message.id} arrivalId={arrivalId === message.queueMessageId ? arrivalId : undefined} parts={message.parts} quote={message.quote} onViewQuoteSource={onViewQuoteSource} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile} onBeforeToggle={onBeforeToggle}>
+        <UserMessage sessionId={sessionId} id={message.id} arrivalId={arrivalId === message.queueMessageId ? arrivalId : undefined} parts={message.parts} quote={message.quote} quotes={message.quotes} onViewQuoteSource={onViewQuoteSource} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile} onBeforeToggle={onBeforeToggle}>
           {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} onQuote={onQuote} />}
         </UserMessage>
       ) : isSystemRecord(message) ? (

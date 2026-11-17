@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖操作恢复快照、会话入口、草稿和当前 ACP 连接。
  * [OUTPUT]: 显示设计、消息与资源的待确认提交；存储异常单独说明，重试反馈结果并提供诊断详情。
- * [POS]: 已登录工作台的恢复入口；恢复输入只填写草稿并保留引用，不覆盖仅含引用的新草稿，用户自行发送。
+ * [POS]: 已登录工作台的恢复入口；恢复输入只填写草稿并保留全部独立引用，不覆盖仅含引用的新草稿，用户自行发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState, useSyncExternalStore } from 'react'
@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Button } from '@monkeyai/ui/components/button'
-import { CAPABILITY_INVOKE_METHOD, ErrorCode, isResourceWriteMethod, type DraftBook } from '@monkeyai/protocol'
+import { CAPABILITY_INVOKE_METHOD, messageQuotes, messageQuoteFields, ErrorCode, isResourceWriteMethod, type DraftBook } from '@monkeyai/protocol'
 import { connect, supportsMessageQuotes } from '@/services/acp'
 import { checkedOperationRecord, clientOperations } from '@/services/acp/operations'
 import type { ClientOperation } from '@/services/acp/operation-storage'
@@ -57,14 +57,14 @@ export function OperationRecovery() {
     const accountId = useSessions.getState().notificationScope?.accountId ?? entry.target.userId
     const key = sessionDraftKey(accountId, entry.sessionId)
     const existing = getDraft(key)
-    if (existing.text || existing.files.length || existing.quote || existing.editing) throw new Error(ErrorCode.recoveryDraftExists)
+    if (existing.text || existing.files.length || messageQuotes(existing).length || existing.editing) throw new Error(ErrorCode.recoveryDraftExists)
     const drafts = await agent.request<DraftBook>('_monkeyai/drafts', {})
     const remoteDraft = drafts.sessions?.[entry.sessionId]
-    if (remoteDraft && (remoteDraft.text || remoteDraft.files.length || remoteDraft.quote)) throw new Error(ErrorCode.recoveryDraftExists)
-    if (entry.context.quote && !supportsMessageQuotes()) throw new Error(t('quote.unavailable'))
+    if (remoteDraft && (remoteDraft.text || remoteDraft.files.length || messageQuotes(remoteDraft).length)) throw new Error(ErrorCode.recoveryDraftExists)
+    if (messageQuotes(entry.context).length && !supportsMessageQuotes(messageQuotes(entry.context).length)) throw new Error(t('quote.unavailable'))
     const current = getDraft(key)
-    if (current.text || current.files.length || current.quote || current.editing) throw new Error(ErrorCode.recoveryDraftExists)
-    const draft = { text: entry.context.text, files: entry.context.attachments, ...(entry.context.quote ? { quote: entry.context.quote } : {}) }
+    if (current.text || current.files.length || messageQuotes(current).length || current.editing) throw new Error(ErrorCode.recoveryDraftExists)
+    const draft = { text: entry.context.text, files: entry.context.attachments, ...messageQuoteFields(messageQuotes(entry.context)) }
     await agent.request('_monkeyai/draft/set', { target: { sessionId: entry.sessionId }, draft })
     saveDraft(key, draft)
     await open(entry)

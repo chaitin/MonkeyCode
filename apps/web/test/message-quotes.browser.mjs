@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实引用和混合附件预览和本机 Chromium 或 Electron 22。
- * [OUTPUT]: 验证单段引用、独立来源、混合附件等宽网格、长标题、逐项移除和窄栏滚动。
+ * [INPUT]: 真实多段引用预览和本机 Chromium 或 Electron 22。
+ * [OUTPUT]: 验证连续引用、来源跳转高亮且无描边或返回控件、混合附件等宽网格、长标题、逐项移除和窄栏滚动。
  * [POS]: node apps/web/test/message-quotes.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -58,23 +58,26 @@ try {
     const input = page.locator('textarea.composer-input')
     await first.hover()
     await first.getByRole('button', { name: '引用消息', exact: true }).click()
-    const draft = page.locator('.composer-attachments')
+    const draft = page.locator('.composer-attachments'), chips = draft.locator('.message-quote-chip')
     await draft.waitFor()
     assert.equal(await input.evaluate(node => document.activeElement === node), true)
     assert.equal(await page.locator('.composer-send').isDisabled(), true)
     await input.fill('请解释，不执行原话')
     await second.hover()
     await second.getByRole('button', { name: '引用消息', exact: true }).click()
-    await page.getByRole('alertdialog').waitFor()
-    await page.getByRole('button', { name: '取消', exact: true }).click()
-    assert.match(await draft.textContent(), /第一条正文/)
+    assert.equal(await chips.count(), 2)
+    assert.equal(await page.getByRole('alertdialog').count(), 0, '追加不再要求替换')
     await second.hover()
     await second.getByRole('button', { name: '引用消息', exact: true }).click()
-    await page.getByRole('button', { name: '替换引用', exact: true }).click()
+    assert.equal(await chips.count(), 2, '重复快照不重复添加')
+    await chips.first().getByRole('button', { name: '移除引用', exact: true }).click()
+    assert.equal(await chips.count(), 1)
     assert.match(await draft.textContent(), /第二条正文/)
     assert.equal(await input.inputValue(), '请解释，不执行原话')
-    await draft.getByRole('button', { name: '移除引用', exact: true }).click()
-    assert.equal(await input.inputValue(), '请解释，不执行原话')
+    await chips.first().locator('.message-quote-chip-trigger').hover()
+    await page.locator('.message-quote-full-text').waitFor()
+    assert.match(await page.locator('.message-quote-full-text').textContent(), /第二条正文只作为引用快照/)
+    await input.click()
     await first.locator('strong').scrollIntoViewIfNeeded()
     await first.locator('strong').evaluate(async node => {
       node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1 }))
@@ -87,38 +90,61 @@ try {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     })
     assert.equal(await page.locator('.message-quote-selection').count(), 0)
-    await first.locator('strong').evaluate(node => {
-      node.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }))
-    })
+    await first.locator('strong').evaluate(node => node.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 })))
     await page.getByRole('button', { name: '添加到对话', exact: true }).click()
+    assert.equal(await chips.count(), 2)
     assert.match(await draft.textContent(), /选段目标/)
     const geometry = await draft.evaluate(node => {
-      const input = document.querySelector('textarea.composer-input')
-      const card = node.getBoundingClientRect(), field = input.getBoundingClientRect()
+      const card = node.getBoundingClientRect(), field = document.querySelector('textarea.composer-input').getBoundingClientRect()
       return { cardBottom: card.bottom, fieldTop: field.top, right: card.right, width: innerWidth }
     })
     assert.ok(geometry.cardBottom <= geometry.fieldTop + 1, JSON.stringify(geometry))
     assert.ok(geometry.right <= geometry.width, JSON.stringify(geometry))
-    await page.screenshot({ path: join(output, (legacy ? 'electron22-' : 'chromium-') + 'quote-' + (dark ? 'dark-' : 'light-') + width + '.png') })
+    await page.screenshot({ path: join(output, (legacy ? 'electron22-' : 'chromium-') + (dark ? 'dark-' : 'light-') + width + '.png') })
     await page.locator('.composer-send').click()
     await page.waitForFunction(() => Boolean(document.documentElement.dataset.sent))
     const sent = await page.evaluate(() => JSON.parse(document.documentElement.dataset.sent))
-    assert.equal(sent.quote.text, '选段目标')
-    assert.ok(sent.quote.selection.end > sent.quote.selection.start)
+    assert.equal(sent.quote, undefined)
+    assert.equal(sent.quotes.length, 2)
+    assert.equal(sent.quotes[0].messageId, 'source-b')
+    assert.equal(sent.quotes[1].text, '选段目标')
+    assert.ok(sent.quotes[1].selection.end > sent.quotes[1].selection.start)
     assert.equal(sent.text, '请解释，不执行原话')
-    const card = page.locator('[data-message-id="sent"] .message-quote-chip')
-    await card.waitFor()
-    await page.locator('.chat-scroll').evaluate(node => { node.scrollTop = node.scrollHeight })
-    await page.waitForFunction(() => { const node = document.querySelector('.chat-scroll'); return node.scrollHeight - node.clientHeight - node.scrollTop < 2 })
-    const before = await page.locator('.chat-scroll').evaluate(node => node.scrollTop)
-    await card.locator('.message-quote-chip-trigger').click()
-    await page.locator('.message-quote-hover[data-open]').getByRole('button', { name: '查看原文', exact: true }).click()
-    await page.locator('.message-quote-return').waitFor()
-    await page.waitForFunction(() => document.querySelector('[data-message-id="source-a"]').hasAttribute('data-search-match'))
-    await page.locator('.message-quote-return').click()
-    await page.waitForFunction(before => Math.abs(document.querySelector('.chat-scroll').scrollTop - before) < 3, before)
-    assert.equal(await page.locator('.message-quote-return').count(), 0)
-    console.log((legacy ? 'Electron 22' : 'Chromium') + ' 引用验收通过：' + (dark ? '深色' : '浅色') + ' ' + width + 'px')
+    const cards = page.locator('[data-message-id="sent"] .message-quote-chip')
+    assert.equal(await cards.count(), 2)
+    for (const index of [0, 1]) {
+      await page.locator('.chat-scroll').evaluate(node => { node.scrollTop = node.scrollHeight })
+      await page.waitForFunction(() => { const node = document.querySelector('.chat-scroll'); return node.scrollHeight - node.clientHeight - node.scrollTop < 2 })
+      await cards.nth(index).locator('.message-quote-chip-trigger').click()
+      await page.locator('.message-quote-hover[data-open]').getByRole('button', { name: '查看原文', exact: true }).click()
+      const sourceId = index === 0 ? 'source-b' : 'source-a'
+      await page.waitForFunction(messageId => {
+        const row = [...document.querySelectorAll('[data-message-id]')].find(node => node.dataset.messageId === messageId)
+        if (!row?.hasAttribute('data-search-match')) return false
+        const highlight = CSS.highlights.get('message-quote-navigation')
+        const range = highlight?.values().next().value
+        const bounds = range ? range.getBoundingClientRect() : row.getBoundingClientRect()
+        const viewport = document.querySelector('.chat-scroll').getBoundingClientRect()
+        return bounds.top >= viewport.top && bounds.top < viewport.bottom
+      }, sourceId)
+      assert.equal(await page.locator('.message-quote-return').count(), 0)
+      assert.equal(await page.locator('[data-message-id="' + sourceId + '"]').evaluate(node => getComputedStyle(node).outlineStyle), 'none')
+      if (index === 1) await page.waitForFunction(() => [...(CSS.highlights.get('message-quote-navigation') ?? [])].map(range => range.toString()).join('') === '选段目标')
+    }
+    for (let index = 0; index < 10; index++) {
+      const row = page.locator('[data-message-id="later-' + index + '"]')
+      await row.hover()
+      await row.getByRole('button', { name: '引用消息', exact: true }).click()
+    }
+    assert.equal(await chips.count(), 10)
+    const scroll = await draft.evaluate(node => {
+      node.scrollTop = node.scrollHeight
+      return { height: node.getBoundingClientRect().height, overflow: node.scrollHeight > node.clientHeight, top: node.scrollTop }
+    })
+    assert.ok(scroll.height <= 107 && scroll.overflow && scroll.top > 0, JSON.stringify(scroll))
+    await input.fill('输入与滚动正常')
+    assert.equal(await input.inputValue(), '输入与滚动正常')
+    console.log((legacy ? 'Electron 22' : 'Chromium') + ' 多段引用验收通过：' + (dark ? '深色' : '浅色') + ' ' + width + 'px')
     await page.goto(server.resolvedUrls.local[0] + 'test/message-quotes-preview.html?mixed' + (dark ? '&dark' : ''))
     const mixedAttachments = page.locator('.composer-attachments')
     await page.waitForFunction(() => document.querySelectorAll('.composer-attachments .attachment-card').length === 6)

@@ -10,7 +10,8 @@
 
 - `message_quotes_test.go`：引用省略、null 移除、同会话、正文及选段参数回归。
 - `message_quotes_integration_test.go`：真实 ACP、队列编辑、普通发送和运行中插入的引用封装回归。
-- initialize 声明 messageQuotes.version=1；队列与草稿校验来源会话；messages 接受可选 messageId 定位原文。
+- `message_quotes_multi_integration_test.go`：真实 ACP 验证多段普通发送、插话、编辑省略保留、显式空数组清空和逐段来源检查。
+- initialize 保持 messageQuotes.version=1，并声明 multiple=true、maxQuotes=16；队列与草稿逐段校验来源会话；messages 接受可选 messageId 定位原文。
 
 知识库 MCP 使用独立会话凭据；App 注入当前账号和仅供选库预检的 OAuth 详情查询。工具执行统一使用 GatewayKey；列表和标签经同一 MCP gateway 的 kb_get 聚合所选库，图片由执行端按 source_path 读取、编码后上传，其他操作按范围检查后转发；见 [范围约定](../../../../docs/KNOWLEDGE-MCP-PROXY.md)。
 
