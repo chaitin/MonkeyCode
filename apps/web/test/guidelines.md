@@ -52,6 +52,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `message-quotes-dom.test.ts`：真实 DOM 选段、重复文字、UTF-16、Shadow DOM、控件过滤及仅跳转高亮且不添加返回控件的原文导航。
 - `message-quotes-scroll.browser.mjs`：带长执行过程的回复将实际选段置于可见阅读区中间，首末空间不足时停在最近边界，不自动展开执行过程，短暂高亮结束后只保留引用划线，取消引用立即清理，不添加整块描边或返回控件；覆盖深浅、宽窄与 --electron22，不连接真实账号，不代替 Win7 真机。
 - `message-quotes-toolbar.test.ts`：选区上方居中、窄屏避让与顶部翻转；复制只取选段，失败可重试，添加引用不自动发送。
+- `message-quotes-single-rect.test.ts`：原生 DOMRect 的单行选段坐标不丢失，工具条不留在左上角。
 - `message-quotes-position.test.ts`：逐文本节点测量短列表及行内格式，排除整行空白与控件，覆盖换行、反向、Shadow DOM、窄屏及顶部翻转；不改旧回归。
 - `message-quotes-position.browser.mjs`：使用 position 预览夹具在 Chromium 与 --electron22 下验证实际文字矩形附近的定位、反向选择、翻转、复制、添加及去重，覆盖深浅与宽窄屏，不代替 Win7 真机。
 - `message-quotes-selection.test.ts`：拖选期间隐藏、松手后展示最终选区，消息更新不提前唤起；重新选择、取消、失焦及键盘选择保留正确时机，工具条动作不丢选区。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实多段引用预览和本机 Chromium 或 Electron 22。
- * [OUTPUT]: 验证连续引用、来源跳转高亮且无描边或返回控件、混合附件等宽网格、长标题、逐项移除和窄栏滚动。
+ * [OUTPUT]: 验证连续引用、「跳转原文」入口与来源跳转高亮且无描边或返回控件、混合附件等宽网格、长标题、逐项移除和窄栏滚动。
  * [POS]: node apps/web/test/message-quotes.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -116,7 +116,7 @@ try {
       await page.locator('.chat-scroll').evaluate(node => { node.scrollTop = node.scrollHeight })
       await page.waitForFunction(() => { const node = document.querySelector('.chat-scroll'); return node.scrollHeight - node.clientHeight - node.scrollTop < 2 })
       await cards.nth(index).locator('.message-quote-chip-trigger').click()
-      await page.locator('.message-quote-hover[data-open]').getByRole('button', { name: '查看原文', exact: true }).click()
+      await page.locator('.message-quote-hover[data-open]').getByRole('button', { name: '跳转原文', exact: true }).click()
       const sourceId = index === 0 ? 'source-b' : 'source-a'
       await page.waitForFunction(messageId => {
         const row = [...document.querySelectorAll('[data-message-id]')].find(node => node.dataset.messageId === messageId)

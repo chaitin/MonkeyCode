@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实长回复、折叠执行过程、引用导航和 Chromium 或 Electron 22。
- * [OUTPUT]: 验证引用选段在可见阅读区居中，首末滚动空间不足时停在最近边界，而非消息开头；动画结束后仍保持准确，临时高亮结束只留下引用划线，取消引用立即清理，引用最终正文不展开执行过程，不添加描边或返回控件。
+ * [OUTPUT]: 验证点击「跳转原文」后引用选段在可见阅读区居中，首末滚动空间不足时停在最近边界，而非消息开头；动画结束后仍保持准确，临时高亮结束只留下引用划线，取消引用立即清理，引用最终正文不展开执行过程，不添加描边或返回控件。
  * [POS]: node apps/web/test/message-quotes-scroll.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -66,7 +66,7 @@ try {
     await page.getByRole('button', { name: '添加到对话', exact: true }).click()
     await page.locator('.chat-scroll').evaluate(node => { node.scrollTop = node.scrollHeight })
     await page.locator('.composer-attachments .message-quote-chip-trigger').click()
-    await page.locator('.message-quote-hover[data-open]').getByRole('button', { name: '查看原文', exact: true }).click()
+    await page.locator('.message-quote-hover[data-open]').getByRole('button', { name: '跳转原文', exact: true }).click()
     await page.locator('[data-search-match]').waitFor()
     const geometry = await page.evaluate(async () => {
       const scroller = document.querySelector('.chat-scroll')
@@ -104,7 +104,7 @@ try {
     await page.waitForFunction(() => !document.querySelector('[data-search-match]') && !CSS.highlights.has('message-quote-navigation'))
     assert.equal(await page.evaluate(() => [...(CSS.highlights.get('message-quotes') ?? [])].map(range => range.toString()).join('')), '实际划线的那一段')
     await page.locator('.composer-attachments .message-quote-chip-trigger').click()
-    await page.locator('.message-quote-hover[data-open]').getByRole('button', { name: '查看原文', exact: true }).click()
+    await page.locator('.message-quote-hover[data-open]').getByRole('button', { name: '跳转原文', exact: true }).click()
     await page.locator('[data-search-match]').waitFor()
     await page.getByRole('button', { name: '移除引用', exact: true }).click()
     await page.waitForFunction(() => !document.querySelector('[data-search-match]') && !CSS.highlights.has('message-quote-navigation') && !CSS.highlights.has('message-quotes'))

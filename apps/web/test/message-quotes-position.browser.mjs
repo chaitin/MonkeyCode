@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 Markdown 短列表、选区工具条、生产样式和 Chromium 或 Electron 22。
- * [OUTPUT]: 验证跨列表文字锚点、反向选择、顶部翻转、复制和添加，覆盖宽窄及深浅主题。
+ * [OUTPUT]: 验证单行原生矩形与跨列表文字锚点、反向选择、顶部翻转、复制和添加，覆盖宽窄及深浅主题。
  * [POS]: node apps/web/test/message-quotes-position.browser.mjs [--electron22]；隔离账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,14 +23,14 @@ mkdirSync(output, { recursive: true })
 let server, browser, app, window
 const errors = []
 
-async function selectList(page, reverse = false) {
-  await page.locator('[data-message-id="source-a"] .conversation-search-text').first().evaluate(async (body, reverse) => {
+async function selectList(page, reverse = false, single = false) {
+  await page.locator('[data-message-id="source-a"] .conversation-search-text').first().evaluate(async (body, { reverse, single }) => {
     const nodes = item => {
       const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT), result = []
       while (walker.nextNode()) if (walker.currentNode.textContent.trim()) result.push(walker.currentNode)
       return result
     }
-    const items = body.querySelectorAll('li'), first = nodes(items[0])[0], last = nodes(items[2])[0]
+    const items = body.querySelectorAll('li'), first = nodes(single ? body.querySelector('p') : items[0])[0], last = single ? first : nodes(items[2])[0]
     body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
     const selection = window.getSelection()
     selection.removeAllRanges()
@@ -40,13 +40,12 @@ async function selectList(page, reverse = false) {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     if (document.querySelector('.message-quote-selection')) throw new Error('拖选期间不应展示工具条')
     body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }))
-  }, reverse)
+  }, { reverse, single })
   await page.locator('.message-quote-selection').waitFor()
   return page.evaluate(() => {
     const range = window.getSelection().getRangeAt(0)
     const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT), fragments = [], parts = []
-    while (walker.nextNode()) {
-      const node = walker.currentNode
+    for (let node = range.commonAncestorContainer.nodeType === Node.TEXT_NODE ? range.commonAncestorContainer : walker.nextNode(); node; node = walker.nextNode()) {
       if (range.comparePoint(node, node.length) < 0 || range.comparePoint(node, 0) > 0) continue
       const from = node === range.startContainer ? range.startOffset : 0
       const to = node === range.endContainer ? range.endOffset : node.length
@@ -109,11 +108,15 @@ try {
     await body.locator('li').first().waitFor()
     await body.scrollIntoViewIfNeeded()
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { document.documentElement.dataset.copied = text } } }))
+    const prefix = (legacy ? 'electron22-' : 'chromium-') + (dark ? 'dark-' : 'light-') + width
+    const single = await selectList(page, false, true)
+    check(single)
+    assert.ok(single.toolbar.left > 8 && single.toolbar.top > 8, JSON.stringify(single))
+    await page.screenshot({ path: join(output, prefix + '-single.png') })
     const forward = await selectList(page)
     check(forward)
     assert.ok(forward.text.top >= 0 && forward.text.bottom <= 900, JSON.stringify(forward))
     if (width === 1080) assert.ok(forward.native.width > forward.text.right - forward.text.left + 200, JSON.stringify(forward))
-    const prefix = (legacy ? 'electron22-' : 'chromium-') + (dark ? 'dark-' : 'light-') + width
     await page.screenshot({ path: join(output, prefix + '.png') })
     await page.getByRole('button', { name: '复制', exact: true }).click()
     assert.match(await page.locator('.message-quote-selection').textContent(), /已复制/)

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引用快照、正文显示偏移、共享浮层和页面动作。
- * [OUTPUT]: 被引用的原文范围保留细下划线；输入区与消息共用等宽引用附件卡片及悬浮全文、多段历史引用卡片与贴近实际选中文字的操作工具条；原文导航仅跳转并短暂闪亮两次，移除引用立即取消定位提示，不添加返回控件；显示转换不修改引用快照或发送内容。
+ * [OUTPUT]: 被引用的原文范围保留细下划线；输入区与消息共用等宽引用附件卡片及悬浮全文，跳转原文紧跟首行选段标识；提供多段历史引用卡片与贴近实际选中文字的操作工具条，单行选段保留原生矩形坐标；原文导航仅跳转并短暂闪亮两次，移除引用立即取消定位提示，不添加返回控件；显示转换不修改引用快照或发送内容。
  * [POS]: 单段与多段共用的引用交互；选段和来源导航由独立控件管理，草稿由输入框管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,17 +57,21 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
           <span>{t(quote.role === 'user' ? 'quote.user' : 'quote.assistant')}</span>
           {validDate && <time dateTime={date.toISOString()}>{date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>}
           {quote.selection && <span>{t('quote.excerpt')}</span>}
+          {onViewSource && <PopoverClose render={<Button type="button" variant="ghost" size="xs" className="message-quote-hover-source" disabled={disabled} />} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</PopoverClose>}
         </div>
         <div className="message-quote-full-text" tabIndex={0}>{displayText}</div>
-        {onViewSource && <PopoverClose render={<Button type="button" variant="ghost" size="xs" className="message-quote-hover-source" disabled={disabled} />} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</PopoverClose>}
       </PopoverContent>
     </Popover>
   }
   return <div className="message-quote-card" data-search-ignore="" role="group" aria-label={t('quote.label')}>
     <div className="message-quote-main">
-      <div className="message-quote-heading"><span>{t(quote.role === 'user' ? 'quote.user' : 'quote.assistant')}</span>{validDate && <time dateTime={date.toISOString()}>{date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>}{quote.selection && <span>{t('quote.excerpt')}</span>}</div>
+      <div className="message-quote-heading">
+        <span>{t(quote.role === 'user' ? 'quote.user' : 'quote.assistant')}</span>
+        {validDate && <time dateTime={date.toISOString()}>{date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>}
+        {quote.selection && <span>{t('quote.excerpt')}</span>}
+        {onViewSource && <Button type="button" variant="link" size="xs" className="message-quote-source" disabled={disabled} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</Button>}
+      </div>
       <div className="message-quote-preview" title={quote.text}>{quote.text}</div>
-      {onViewSource && <Button type="button" variant="link" size="xs" className="message-quote-source" disabled={disabled} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</Button>}
     </div>
     {onRemove && <Button type="button" variant="ghost" size="icon-xs" disabled={disabled} aria-label={t('quote.remove')} onClick={remove}>×</Button>}
   </div>
@@ -149,7 +153,8 @@ export function QuoteSelectionToolbar({ container, sessionId, messages, onQuote 
           left: Math.min(bounds.left, rect.left), right: Math.max(bounds.right, rect.right),
           top: Math.min(bounds.top, rect.top), bottom: Math.max(bounds.bottom, rect.bottom),
         } : rect, null)
-        const bounds = textBounds ? { ...textBounds, width: textBounds.right - textBounds.left } : selection.getRangeAt(0).getBoundingClientRect()
+        // DOMRect 的坐标在原型上，单个矩形不能用对象展开复制。
+        const bounds = textBounds ? { left: textBounds.left, top: textBounds.top, bottom: textBounds.bottom, width: textBounds.right - textBounds.left } : selection.getRangeAt(0).getBoundingClientRect()
         setSelected({ quote: { sessionId, messageId: message.id, role: message.role, at: message.at, text: range.text, selection: { start: range.start, end: range.end } }, bounds, selection })
         return
       }
