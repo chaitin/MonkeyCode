@@ -1,25 +1,98 @@
 // [INPUT]: 依赖真实资源库、知识库连接器目录夹具和资源偏好。
-// [OUTPUT]: 验证默认库继承与失效过滤、显式覆盖、旧会话隔离、旧开关失效、会话网关与七项工具配置。
-// [POS]: 知识库执行接入回归；服务端继续执行工具，runtime 限制会话范围。
+// [OUTPUT]: 验证选库与默认继承、动态工具目录及工作目录进入会话代理，图片只在执行端读取并上传。
+// [POS]: 知识库执行接入回归；runtime 根据服务端工具声明检查会话范围，服务端执行权限与业务规则。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
+func TestKnowledgeImageUploadUsesExecutionWorkspace(t *testing.T) {
+	const kbID = "10000000-0000-4000-8000-000000000001"
+	const encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDwAAAABJRU5ErkJggg=="
+	cwd := t.TempDir()
+	pixels, _ := base64.StdEncoding.DecodeString(encoded)
+	if err := os.WriteFile(filepath.Join(cwd, "chart.png"), pixels, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var uploads atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var call struct {
+			Method string
+			Params struct {
+				Name      string
+				Arguments map[string]string
+			}
+		}
+		if err := json.NewDecoder(request.Body).Decode(&call); err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if call.Method == "tools/list" {
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"kb_upload_image","inputSchema":{"type":"object","properties":{"kb_id":{"type":"string"},"data_base64":{"type":"string"}},"required":["kb_id","data_base64"]}}]}}`)
+			return
+		}
+		if call.Params.Name != "kb_upload_image" || len(call.Params.Arguments) != 2 || call.Params.Arguments["kb_id"] != kbID || call.Params.Arguments["data_base64"] != encoded || request.Header.Get("Authorization") != "Bearer gateway-key" {
+			t.Error("session image did not reach the configured gateway")
+		}
+		uploads.Add(1)
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"name":"chart.png"}}}`)
+	}))
+	defer upstream.Close()
+	gateway := knowledge.New(nil, "user")
+	local := httptest.NewServer(gateway)
+	defer local.Close()
+	gateway.Attach(local.URL)
+	r := newResources(resourcesDeps{knowledge: gateway})
+	config := &engine.ResourceConfig{MCPConfig: engine.MCPConfig{Servers: []engine.MCPServer{{URL: upstream.URL, Headers: map[string]string{"Authorization": "Bearer gateway-key"}, Connector: &engine.MCPConnector{ID: store.KnowledgeBaseConnectorID}}}}}
+	bound := r.decorate(config, store.ResourcePreferences{KnowledgeBaseIDs: []string{kbID}}, CapabilityScope{ID: "session", Cwd: cwd}, nil, "zh-CN").MCPConfig.Servers[0]
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kb_upload_image","arguments":{"kb_id":"` + kbID + `","source_path":"chart.png"}}}`,
+	} {
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, bound.URL, strings.NewReader(body))
+		request.Header.Set("Authorization", bound.Headers["Authorization"])
+		request.Header.Set("Content-Type", "application/json")
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result map[string]any
+		err = json.NewDecoder(response.Body).Decode(&result)
+		_ = response.Body.Close()
+		if err != nil || response.StatusCode != http.StatusOK || result["error"] != nil {
+			t.Fatal("execution workspace not bound to knowledge upload", result, err)
+		}
+	}
+	if uploads.Load() != 1 {
+		t.Fatal("image upload missing or repeated", uploads.Load())
+	}
+}
+
 func knowledgeConnectorFixture() map[string]any {
 	const id = "c7b5d0e2-4a1f-4f3e-9b2a-0d6e8c5f1a73"
 	tools := []any{}
-	for _, name := range []string{"kb_list", "kb_list_documents", "kb_get_document", "kb_create_document", "kb_update_document", "kb_delete_document", "kb_search"} {
+	for _, name := range []string{"kb_list", "kb_future_document_tool"} {
 		tools = append(tools, map[string]any{"name": name, "enabled": true})
 	}
 	return map[string]any{
@@ -60,7 +133,7 @@ func TestKnowledgeUsesExistingConnectorExecution(t *testing.T) {
 	if server.URL != "https://server.invalid/mcp/kb" || server.Headers["Authorization"] != "Bearer account-gateway-key" || server.DisplayName != "知识库" || server.PreferenceKey != store.ConnectorServerKey(id) || server.Enabled == nil || !*server.Enabled {
 		t.Fatalf("knowledge configuration lost contract: %+v", server)
 	}
-	if len(server.ToolFilter.Whitelist) != 7 {
+	if !reflect.DeepEqual(server.ToolFilter.Whitelist, []string{"kb_list", "kb_future_document_tool"}) {
 		t.Fatal("knowledge tool catalog was changed", server.ToolFilter)
 	}
 	gateway := knowledge.New(nil, "user")

@@ -320,7 +320,7 @@ runtime 提供 `login`、`serve`、`logout`、`status` 和 `version`。下表描
 
 模型与普通 MCP 请求由 OhMyAgent 直接发起。runtime 通过 stdio JSON-RPC 原样发送模型 `base_url`、MCP `url` 和请求头，不为它们创建出站代理、探测证书或改写 SSE。创建与恢复使用 `session/create`，资源更新使用 `session/resources/update`；MCP 配置位于 `params.resource_config.mcp_config.servers`。
 
-会话知识库使用独立 `knowledge_base_ids`，缺省或空数组不启用。内置 `/mcp/kb` 经本机 `/knowledge/mcp` 校验范围：检索强制限定库 ID，库列表只返回所选库。文档读、改、删必须同时提交 `kb_id` 和 `document_id`；runtime 校验库 ID 属于当前选择，再单次转发，由服务端核对文档归属与权限，不再预查元数据。接入以支持 `kb_id` 文档契约的新版服务端为前提；runtime 不探测或缓存接口契约，直接调用也不补工具发现。学习、权限、检索与写入仍由服务端执行。网关复用选定服务端的 CA 传输，禁止重定向，不代理 SSE。每个会话使用独立内存凭据；选择变更或会话关闭取消旧调用并撤销旧凭据。该入口先过 Host/Origin 检查，再验证会话凭据，不接受宿主总 token。
+会话知识库使用独立 `knowledge_base_ids`，缺省或空数组不启用。执行端 `/knowledge/mcp` 验证独立会话凭据，并从服务端 tools/list 发现顶层 kb_id/kb_ids 范围规则。调用前检查选库；列表和标签通过同一 gateway 的 kb_get 实时读取所选集合，依赖未启用或请求失败时不回退 OAuth REST。工具执行统一使用 GatewayKey；OAuth 详情查询只供选库预检。创建库不自动扩大范围。图片上传在模型侧只接收 source_path，runtime 按绑定的会话工作目录校验并读取文件，在执行端编码 Base64 后调用同名上游工具。普通调用及服务端回执由 HTTP 代理转发到配置地址，不新增后端入口。未知范围工具与未知协议方法拒绝执行；符合既有范围约定的新工具无需增加 runtime 业务名单。工作目录或配置变化、停用或关闭取消旧调用并撤销凭据。入口保留 Host/Origin 检查，不接受宿主总 token；代理禁止重定向和业务重试，使用统一 64 MiB 正文预算。范围契约、传输限制及验收边界见 [知识库 MCP 代理与范围约定](KNOWLEDGE-MCP-PROXY.md)。
 
 `engine.ModelConfig` 和 `engine.MCPServer` 支持 `tls_insecure_skip_verify`，`false` 时不序列化。`serverhttp` 仅记录选定服务端已完成请求的产品 CA 验证结果。模型目录与服务端连接器只为同源地址自动下发 `true`；证书过期、后续证书验证失败或换成其他 CA 时撤销记录。取消、超时与网络故障不提供新证书，不撤销已有记录。不新增探测请求，不持久化记录。本机 MCP 只使用用户的显式配置；连接测试默认不继承服务端 CA，与 OMA 独立进程一致，编辑保存保留开关。
 

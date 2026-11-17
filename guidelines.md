@@ -73,7 +73,7 @@ Linux x64/arm64 独立发行内嵌 OMA，安装后仍使用子进程执行；任
 runtime、桌面与设计进程仅对选定服务端的完整 HTTPS 源启用产品 CA。
 第三方模型、MCP、资源、浏览器与更新保留系统校验；跨来源跳转不继承产品 CA。
 模型与普通 MCP 由引擎直连；runtime 原样传递地址、请求头和显式 TLS 参数。
-会话知识库单独保存库 ID；内置知识库 MCP 经 runtime 校验所选范围，再调用服务端。
+会话知识库单独保存库 ID；runtime 按服务端工具声明检查 kb_id/kb_ids，再代理到既有 MCP 入口；列表和标签经同一 MCP gateway 的 kb_get 读取所选库，工具执行统一使用 GatewayKey。OAuth 查询仅用于选库预检。图片上传使用 source_path，由 runtime 读取会话工作区文件并编码。服务端执行权限与业务规则，扩展边界见 [代理与范围约定](docs/KNOWLEDGE-MCP-PROXY.md)。
 新会话继承执行设备的默认知识库；单次选择可覆盖，已有会话保持原范围，失效默认库在创建时跳过。
 runtime 已验证产品 CA 的 HTTPS 源自动为模型及服务端 MCP 下发 insecure；其他源默认关闭。
 锁定引擎支持模型与每台 MCP 服务的独立 insecure 开关。

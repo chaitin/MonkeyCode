@@ -34,8 +34,8 @@ func TestKnowledgeRouteRequiresIndependentSessionScope(t *testing.T) {
 	base := fmt.Sprintf("http://127.0.0.1:%d", server.Port)
 	gateway.Attach(base)
 	config := engine.MCPServer{URL: upstream.URL, Headers: map[string]string{"Authorization": "Bearer account-secret"}}
-	first := gateway.Bind("first", config, []string{"10000000-0000-4000-8000-000000000001"})
-	second := gateway.Bind("second", config, []string{"10000000-0000-4000-8000-000000000002"})
+	first := gateway.Bind("first", "", config, []string{"10000000-0000-4000-8000-000000000001"})
+	second := gateway.Bind("second", "", config, []string{"10000000-0000-4000-8000-000000000002"})
 	check := func(path, authorization, origin, host string, want int) {
 		t.Helper()
 		req, err := http.NewRequest(http.MethodPost, base+path, strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"ping"}`))

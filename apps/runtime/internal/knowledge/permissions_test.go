@@ -1,82 +1,100 @@
-// [INPUT]: 依赖会话范围网关、真实 HTTP 和服务端版本化 MCP 契约。
-// [OUTPUT]: 验证协作版本字段与权限错误原样转发，不增加文档归属查询。
-// [POS]: 知识库 MCP 直通边界回归；服务端负责内容权限与版本冲突。
+// [INPUT]: 依赖原始 MCP 权限回执、服务端状态码和既有 MCP 入口的 HTTP 替身。
+// [OUTPUT]: 验证错误与批量失败原样透传、写入不重试、不改用其他路径及不跟随跳转。
+// [POS]: 薄代理的拒绝边界回归；服务端承担工具权限与文档版本校验。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package knowledge
 
 import (
-	"context"
-	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 )
 
-func TestGatewayForwardsCollaborationVersionsAndDenials(t *testing.T) {
-	var catalog map[string]any
-	if err := json.Unmarshal([]byte(fixtureCatalog), &catalog); err != nil {
-		t.Fatal(err)
-	}
-	for _, value := range catalog["tools"].([]any) {
-		tool := value.(map[string]any)
-		if tool["name"] == "kb_update_document" || tool["name"] == "kb_delete_document" {
-			schema := tool["inputSchema"].(map[string]any)
-			schema["properties"].(map[string]any)["expected_revision"] = map[string]any{"type": "integer", "minimum": 1, "description": "Version read before editing"}
-		}
-	}
-	calls, lookups := 0, 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Error("unexpected document discovery", r.Method, r.URL)
-		}
-		var input struct {
-			Method string         `json:"method"`
-			Params map[string]any `json:"params"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&input)
-		var result any
-		if input.Method == "tools/list" {
-			result = catalog
-		} else {
-			calls++
-			args := input.Params["arguments"].(map[string]any)
-			if input.Method != "tools/call" || args["expected_revision"] != float64(7) || args["kb_id"] != kbA || args["document_id"] != "document" {
-				t.Error("arguments rewritten or extra probe", input)
+func TestGatewayPreservesServerErrorsWithoutReplay(t *testing.T) {
+	for _, status := range []int{200, 400, 401, 403, 404, 412, 428, 503} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var calls atomic.Int32
+			body := "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"isError\":true,\"structuredContent\":{\"code\":\"document_revision_conflict\",\"references\":{\"revision\":9007199254740993}}}}"
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(raw), `"method":"tools/list"`) {
+					writeCatalog(w, fixtureCatalog)
+					return
+				}
+				calls.Add(1)
+				if r.URL.Path != "/mcp/kb" {
+					t.Error("configured endpoint changed")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				w.Header().Set("Retry-After", "5")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, body)
+			}))
+			defer upstream.Close()
+			gateway := localGateway(t)
+			bound := gateway.Bind("session", "", engine.MCPServer{URL: upstream.URL + "/mcp/kb"}, []string{kbA})
+			discover(t, bound)
+			response := gatewayRequest(t, bound, http.MethodPost, rpcBody("tools/call", map[string]any{"name": "future_single", "arguments": map[string]any{"kb_id": kbA, "ids": []string{"doc"}}}), nil)
+			if response.StatusCode != status || responseText(t, response) != body || response.Header.Get("WWW-Authenticate") != "Bearer" || response.Header.Get("Retry-After") != "5" {
+				t.Fatal("server error was hidden or rewritten", response.StatusCode)
 			}
-			result = map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": "document_revision_conflict"}}}
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": result})
+			if calls.Load() != 1 {
+				t.Fatal("write was retried or discovery added", calls.Load())
+			}
+		})
+	}
+}
+
+func TestGatewayDoesNotFallBackOrFollowRedirects(t *testing.T) {
+	for _, status := range []int{404, 405, 307, 308} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var calls, unrestricted atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.URL.Path != "/mcp/kb" {
+					unrestricted.Add(1)
+					w.WriteHeader(200)
+					return
+				}
+				w.Header().Set("Location", "/different")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "endpoint unavailable")
+			}))
+			defer upstream.Close()
+			gateway := localGateway(t)
+			bound := gateway.Bind("session", "", engine.MCPServer{URL: upstream.URL + "/mcp/kb"}, []string{kbA})
+			response := gatewayRequest(t, bound, http.MethodPost, rpcBody("ping", nil), nil)
+			want := status
+			if status >= 300 && status < 400 {
+				want = http.StatusBadGateway
+			}
+			if response.StatusCode != want || calls.Load() != 1 || unrestricted.Load() != 0 {
+				t.Fatal("unsupported scope downgraded or redirected", response.StatusCode, calls.Load(), unrestricted.Load())
+			}
+		})
+	}
+}
+
+func TestGatewayClosesLocalSessionWithoutForwardingDeletion(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer upstream.Close()
-	gateway := New(func(context.Context, string) (map[string]any, error) {
-		lookups++
-		return map[string]any{"id": kbA, "enabled": true}, nil
-	}, "me")
-	local := httptest.NewServer(gateway)
-	defer local.Close()
-	gateway.Attach(local.URL)
-	bound := gateway.Bind("session", engine.MCPServer{URL: upstream.URL}, []string{kbA})
-	_, directory := gatewayRPC(t, bound, "tools/list", map[string]any{})
-	for _, value := range directory["result"].(map[string]any)["tools"].([]any) {
-		tool := value.(map[string]any)
-		if tool["name"] == "kb_update_document" || tool["name"] == "kb_delete_document" {
-			property := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)["expected_revision"]
-			if !reflect.DeepEqual(property, map[string]any{"type": "integer", "minimum": float64(1), "description": "Version read before editing"}) {
-				t.Fatal("server schema lost", property)
-			}
-		}
-	}
-	for _, name := range []string{"kb_update_document", "kb_delete_document"} {
-		_, result := gatewayRPC(t, bound, "tools/call", map[string]any{"name": name, "arguments": map[string]any{"kb_id": kbA, "document_id": "document", "expected_revision": 7, "content": "draft"}})
-		if result["result"].(map[string]any)["isError"] != true {
-			t.Fatal("server conflict hidden", result)
-		}
-	}
-	if calls != 2 || lookups != 0 {
-		t.Fatal("extra discovery or replay", calls, lookups)
+	gateway := localGateway(t)
+	bound := gateway.Bind("session", "", engine.MCPServer{URL: upstream.URL + "/mcp/kb"}, []string{kbA})
+	headers := http.Header{}
+	headers.Set("Mcp-Session-Id", "remote-session")
+	response := gatewayRequest(t, bound, http.MethodDelete, "", headers)
+	if response.StatusCode != http.StatusNoContent || calls.Load() != 0 {
+		t.Fatal("local deletion reached account endpoint")
 	}
 }
