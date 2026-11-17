@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实长回复、折叠执行过程、引用导航和 Chromium 或 Electron 22。
- * [OUTPUT]: 验证点击引用后定位实际选段，而非消息开头；动画结束后仍保持准确，临时高亮结束只留下引用划线，取消引用立即清理，不添加描边或返回控件。
+ * [OUTPUT]: 验证点击引用后定位实际选段，而非消息开头；动画结束后仍保持准确，临时高亮结束只留下引用划线，取消引用立即清理，引用最终正文不展开执行过程，不添加描边或返回控件。
  * [POS]: node apps/web/test/message-quotes-scroll.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -86,12 +86,14 @@ try {
         rangeTop: [...(CSS.highlights.get('message-quote-navigation') ?? [])][0]?.getBoundingClientRect().top,
         scrollTop: scroller.scrollTop, maxTop: scroller.scrollHeight - scroller.clientHeight,
         historyHeight: row.querySelector('.completed-reply-history-panel')?.getBoundingClientRect().height,
+        historyOpen: row.querySelector('.completed-reply-history > .execution-summary')?.getAttribute('aria-expanded'),
         highlight: [...(CSS.highlights.get('message-quote-navigation') ?? [])].map(range => range.toString()).join(''),
         outline: getComputedStyle(row).outlineStyle,
         returns: document.querySelectorAll('.message-quote-return').length,
       }
     })
     assert.ok(Math.abs(geometry.selectedTop - geometry.viewportTop - 12) < 3, '必须把实际选段定位到阅读区顶部，而不是消息开头：' + JSON.stringify(geometry))
+    assert.equal(geometry.historyOpen, 'false', '引用最终正文不应打开整轮执行过程')
     assert.equal(geometry.outline, 'none')
     assert.equal(geometry.returns, 0)
     await page.waitForFunction(() => !document.querySelector('[data-search-match]') && !CSS.highlights.has('message-quote-navigation'))
