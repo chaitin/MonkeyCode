@@ -31,6 +31,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `session-request-reminders.test.ts`：真实通知和会话状态验证前台去重、后台与离开后的补发、返回自动撤下、同一问题不重弹、新问题独立提醒、回答及撤销清理，以及历史浏览时的轻提示和用户主动定位。
+
 - `deliverables.test.ts`、`deliverables-dom.test.ts`、`deliverables-presentation.test.ts`：验证显式归属与去重、历史竞态、六项折叠、设备引用，以及前台/关闭/插话关闭/断线/新输入/失败和远程回环门禁。
 - `transcript-render.test.ts` 的旧尾栏断言已按新契约更新：普通文件改动不生成成果卡片，压缩记录与源数据仍保留；未改原生历史冻结夹具。
 

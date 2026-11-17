@@ -3,7 +3,7 @@
  * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、搜索工具与更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
  * [POS]: 含独立消息引用、失败备份和原文导航文案的全局中文界面资源，聚合浏览器、计费与设置模块文本。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
- * 加号入口用完整配置数量提供悬停与读屏提示。
+ * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingZh } from './image-processing.ts'
@@ -226,7 +226,7 @@ export default {
   // 桌面端的右键菜单（Electron 不带默认菜单）
   edit: { undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴', selectAll: '全选', copyLink: '复制链接地址', openLink: '在浏览器中打开链接', copyImage: '复制图片' },
   status: { created: '未开始', running: '执行中', idle: '空闲', success: '已完成', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
-  notifications: { success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话' },
+  notifications: { success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话', answer: '前往回答' },
   errors: {
     listSeparator: '、',
     details: '详情', showDetails: '查看错误详情', hideDetails: '收起错误详情', originalError: '原始报错', copyOriginal: '复制原始报错',
@@ -449,6 +449,8 @@ export default {
     modelUnavailable: '模型不可用',
     latest: '回到最新',
     newMessages: '有新消息 · 回到最新',
+    pendingQuestion: '有问题待回答 · 前往回答',
+    pendingApproval: '有操作待确认 · 前往处理',
     composer: '输入消息，Enter 发送，Shift+Enter 换行',
     send: '发送',
     backgroundContinuation: '后台任务更新，自动继续',

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；回到最新仅显示圆形向下箭头，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
+ * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩和历史兼容提醒记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -111,7 +111,7 @@ function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
       <ToolSearchContext.Provider value={toolSelection}>
       <TranscriptContent view={view} revealed={revealed} onReveal={reveal} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} onQuoteMessage={onQuoteMessage} onViewQuoteSource={onViewQuoteSource} onOpenFeedback={onOpenFeedback} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <ConversationSearch sessionId={view.id} files={files} streamingId={streaming ? view.messages.at(-1)?.id : undefined} />
-      <LatestPill view={view} />
+      <LatestPill view={view} questionShownElsewhere={questionShownElsewhere} />
       <MarkReadOnEnd view={view} />
       </ToolSearchContext.Provider>
     </StickToBottom>
@@ -588,27 +588,31 @@ function MarkReadOnEnd({ view }: { view: SessionView }) {
   return null
 }
 
-/** 离开最新位置时浮出的入口：滚上去了就滚回底部，区间不在最新或有新消息就先回到最新页 */
-function LatestPill({ view }: { view: SessionView }) {
+/** 离开最新位置时浮出的入口：待处理交互显示文字提示，只在用户点击后回到回答区。 */
+function LatestPill({ view, questionShownElsewhere }: { view: SessionView; questionShownElsewhere?: boolean }) {
   const { t } = useTranslation()
   const { isAtBottom, scrollToBottom } = useStickToBottomContext()
   const showLatest = useSessions((s) => s.showLatest)
   const away = view.newerCursor !== null || view.newMessages
   if (!away && isAtBottom) return null
+  const pending = view.ask ? 'session.pendingApproval' : view.question && !questionShownElsewhere ? 'session.pendingQuestion' : undefined
+  const label = t(pending ?? (view.newMessages ? 'session.newMessages' : 'session.latest'))
   return (
     <div className="chat-latest">
       <Button
         type="button"
         variant="ghost"
-        size="icon-lg"
-        className="chat-latest-button"
-        aria-label={t(view.newMessages ? 'session.newMessages' : 'session.latest')}
+        size={pending ? 'sm' : 'icon-lg'}
+        className={'chat-latest-button' + (pending ? ' chat-latest-request' : '')}
+        aria-label={label}
         onClick={() => {
           const ready = away ? showLatest(view.id) : Promise.resolve()
-          void ready.then(() => scrollToBottom('smooth'))
+          const animation = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+          void ready.then(() => scrollToBottom(animation))
         }}
       >
         <HugeiconsIcon icon={ArrowDown02Icon} size={16} aria-hidden="true" />
+        {pending && label}
       </Button>
     </div>
   )
