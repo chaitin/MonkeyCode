@@ -42,6 +42,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `message-quotes.test.ts`：独立验证引用校验、草稿恢复、替换/移除、引用-only 门禁、命令冲突、发送失败与队列编辑；不修改既有夹具。
 - `message-quotes-dom.test.ts`：真实 DOM 选段、重复文字、UTF-16、Shadow DOM、控件过滤及返回偏移。
 - `message-quotes-toolbar.test.ts`：选区上方居中、窄屏避让与顶部翻转；复制只取选段，失败可重试，添加引用不自动发送。
+- `message-quotes-position.test.ts`：逐文本节点测量短列表及行内格式，排除整行空白与控件，覆盖换行、反向、Shadow DOM、窄屏及顶部翻转；不改旧回归。
+- `message-quotes-position.browser.mjs`：使用 position 预览夹具在 Chromium 与 --electron22 下验证实际文字矩形附近的定位、反向选择、翻转、复制、添加及去重，覆盖深浅与宽窄屏，不代替 Win7 真机。
 - `message-quotes-selection.test.ts`：拖选期间隐藏、松手后展示最终选区，消息更新不提前唤起；重新选择、取消、失焦及键盘选择保留正确时机，工具条动作不丢选区。
 - `message-quotes-chip.test.ts`：输入框长引用默认收起成短标签，共享浮层保留全部内容，来源与移除动作不改引用快照。
 - `message-quotes-markdown.test.ts`：整条引用提取可读文字，保留段落、代码和用户受限规则；选段不二次解析，来源回调仍拿到完整原始快照。

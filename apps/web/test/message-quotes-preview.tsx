@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息流、输入框、引用交互和隔离运行时。
- * [OUTPUT]: 提供不访问账号和真实模型的引用浏览器验收页。
+ * [OUTPUT]: 提供不访问账号和真实模型的引用浏览器验收页，position 参数提供短列表定位夹具。
  * [POS]: message-quotes.browser.mjs 的独立夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,8 +29,9 @@ const { ConversationComposer } = await import('../src/features/sessions/Conversa
 const { TranscriptView } = await import('../src/features/sessions/TranscriptView')
 const { MessageQuoteCard, MessageQuoteControls } = await import('../src/features/sessions/MessageQuote')
 await connect()
+const positionText = '已完成单文件活动页。\n\n- 清新绿色视觉，内嵌原创矢量插画。\n- **三日白昼**按钮切换，支持键盘操作。\n- 包含嘉宾介绍、报名说明和可展开问答。\n- 所有样式与脚本均内嵌，无需网络。\n\n已验证按钮切换和主要交互。'
 const messages: StoredMessage[] = [
-  { id: 'source-a', role: 'assistant', at: 1000, endedAt: 2000, parts: [{ type: 'text', text: '第一条正文包含 **选段目标**，同一句与同一句。\n\n[普通链接](https://example.com)' }] },
+  { id: 'source-a', role: 'assistant', at: 1000, endedAt: 2000, parts: [{ type: 'text', text: new URLSearchParams(location.search).has('position') ? positionText : '第一条正文包含 **选段目标**，同一句与同一句。\n\n[普通链接](https://example.com)' }] },
   { id: 'source-b', role: 'user', at: 3000, parts: [{ type: 'text', text: '第二条正文只作为引用快照，不附带文件。' }] },
   ...Array.from({ length: 10 }, (_, index): StoredMessage => ({ id: 'later-' + index, role: index % 2 ? 'user' : 'assistant', at: 4000 + index, endedAt: 5000 + index, parts: [{ type: 'text', text: '阅读位置 ' + index + '\n\n保留滚动位置，引用不改变已有输入。' }] })),
 ]

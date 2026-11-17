@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引用快照、正文显示偏移、共享确认弹窗和页面动作。
- * [OUTPUT]: 输入框可读引用标签及悬浮全文、历史引用卡片、替换确认与选区完成后的操作工具条；显示转换不修改引用快照或发送内容。
+ * [OUTPUT]: 输入框可读引用标签及悬浮全文、历史引用卡片、替换确认与贴近实际选中文字的操作工具条；显示转换不修改引用快照或发送内容。
  * [POS]: 首版引用交互；选段、确认和来源导航由独立控件管理，草稿由输入框管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import type { MessageQuote, StoredMessage } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from '@monkeyai/ui/components/popover'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@monkeyai/ui/components/alert-dialog'
-import { selectedSearchText, visibleMessageText } from './conversation-search-text'
+import { selectedSearchRects, selectedSearchText, visibleMessageText } from './conversation-search-text'
 import { userMessageBody } from './transcript'
 import { useSessions } from './store'
 import './message-quote.css'
@@ -137,7 +137,7 @@ export function QuoteSelectionToolbar({ container, sessionId, messages, onQuote 
   const { t, i18n } = useTranslation()
   const toolbar = useRef<HTMLDivElement>(null)
   const selecting = useRef(false)
-  const [selected, setSelected] = useState<{ quote: MessageQuote; bounds: DOMRect; selection: Selection } | null>(null)
+  const [selected, setSelected] = useState<{ quote: MessageQuote; bounds: Pick<DOMRect, 'left' | 'width' | 'top' | 'bottom'>; selection: Selection } | null>(null)
   const [position, setPosition] = useState({ left: 0, top: 0 })
   const [copying, setCopying] = useState(false)
   const [copyResult, setCopyResult] = useState<{ quote: MessageQuote; state: 'copied' | 'failed' } | null>(null)
@@ -170,7 +170,11 @@ export function QuoteSelectionToolbar({ container, sessionId, messages, onQuote 
         if (!message) continue
         const range = selectedSearchText(row, selection)
         if (!range) continue
-        const bounds = selection.getRangeAt(0).getBoundingClientRect()
+        const textBounds = selectedSearchRects(row, range).reduce<Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'> | null>((bounds, rect) => bounds ? {
+          left: Math.min(bounds.left, rect.left), right: Math.max(bounds.right, rect.right),
+          top: Math.min(bounds.top, rect.top), bottom: Math.max(bounds.bottom, rect.bottom),
+        } : rect, null)
+        const bounds = textBounds ? { ...textBounds, width: textBounds.right - textBounds.left } : selection.getRangeAt(0).getBoundingClientRect()
         setSelected({ quote: { sessionId, messageId: message.id, role: message.role, at: message.at, text: range.text, selection: { start: range.start, end: range.end } }, bounds, selection })
         return
       }
