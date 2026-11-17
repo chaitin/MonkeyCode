@@ -12,12 +12,13 @@
 
 - `pairing.go`：创建、查询和批准手机配对；校验响应、二维码服务器归属与配对码，禁止重定向，凭据只在内存流转。
 - `pairing_test.go`：真实 HTTP 验证配对响应、二维码归属、状态与配对码校验，非法输入不发送请求。
-- `knowledge_operations.go`：移动与批量输入白名单；校验父节点、排序邻居、操作类型及最多 200 个不重复资源标识，批量原版本必须逐项对应。
+- `knowledge_operations.go`：移动、删除和重学转换为服务端原生 ids/expected_revisions 请求；校验权限和逐项回执，单篇失败返回错误，批量保留部分成功；不补读文档或重放写入。
+- `knowledge_operations_test.go`：验证原生路由、版本映射、调用方输入不变和每次仅一次写入；拒绝单篇失败、缺失、重复和外部节点回执。
 
 知识库列表的 all 查询返回当前账号有权限的库，供会话多选；分类设置页仍用 team/mine/shared。
 
 
-- `knowledge.go`：知识库及文档的账号 API；图标随元信息保存，JSON/multipart 编码委托 knowledge_avatar；校验路径、分页、正文预算、目录节点与父节点标识和有效权限，库写入透传编辑器 ETag，文档写入只确认入队，空文件夹不需要正文；文档写入保留原版本；移动使用父节点与相邻 ID，批量透传成功和失败项，不重放写入。
+- `knowledge.go`：知识库及文档的账号 API；图标随元信息保存，JSON/multipart 编码委托 knowledge_avatar；校验路径、分页、正文预算、节点标识和有效权限；保存保留编辑器 ETag 和原文档版本；移动、删除、重学及批量操作委托 knowledge_operations，不重放写入。
 - `knowledge_test.go`：真实 HTTP 验证原 ETag、只读权限、分页、文档归属、文件夹与父节点契约、移动路径和排序邻居、批量部分失败、数量上限及失败不重放。
 
 - `expertimport_avatar_test.go`：真实 ZIP 到 HTTP 请求验证头像保真、创建顺序、预检失败零写入及依赖上传后头像能力失效的结果；不连接真实账号。

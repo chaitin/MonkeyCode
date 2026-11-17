@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号请求代理、调用方注入的身份守卫和知识库协议。
- * [OUTPUT]: 提供绑定账号的知识库、图标、正文图片与文档客户端（含版本校验、读写授权、重新学习、移动与批量操作）；目录读取全部摘要页，可中止后续页；导入仅接受有界 UTF-8 文本，按扩展名确定正文格式。
+ * [OUTPUT]: 提供绑定账号的知识库、图标、正文图片与文档客户端；移动、删除和重新学习返回逐项回执，单篇失败由 runtime 拒绝；目录分页可中止，导入接受有界 UTF-8 文本。
  * [POS]: 设置页到账号控制面的接缝；请求前后核对身份，不重放写操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,7 +29,7 @@ export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolea
     remove: (id: string, etag: string) => request(M.knowledgeBasesDelete.name, { id, etag }),
     permissions: (id: string) => request<KnowledgeGrantsDetail>(M.knowledgePermissionsGet.name, { id }),
     savePermissions: (id: string, grants: KnowledgeGrantInput[], etag: string) => request<KnowledgeGrantsDetail>(M.knowledgePermissionsSet.name, { id, grants, etag }),
-    restudyDocument: (id: string, documentId: string) => request<KnowledgeDocument>(M.knowledgeDocumentsRestudy.name, { id, documentId }),
+    restudyDocument: (id: string, documentId: string) => request<KnowledgeDocumentBatchResult>(M.knowledgeDocumentsRestudy.name, { id, documentId }),
     documents: (query: KnowledgeDocumentQuery) => request<KnowledgeDocumentPage>(M.knowledgeDocumentsList.name, query),
     directory: async (id: string, signal?: AbortSignal) => {
       const nodes = new Map<string, KnowledgeDocumentSummary>()
@@ -44,9 +44,9 @@ export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolea
     },
     document: (id: string, documentId: string) => request<KnowledgeDocument>(M.knowledgeDocumentsGet.name, { id, documentId }),
     saveDocument: (id: string, input: KnowledgeDocumentInput, documentId?: string) => request<KnowledgeDocument>(M.knowledgeDocumentsSave.name, { id, input, documentId }),
-    moveDocument: (id: string, documentId: string, input: KnowledgeDocumentMove) => request<KnowledgeDocument>(M.knowledgeDocumentsMove.name, { id, documentId, input }),
+    moveDocument: (id: string, documentId: string, input: KnowledgeDocumentMove) => request<KnowledgeDocumentBatchResult>(M.knowledgeDocumentsMove.name, { id, documentId, input }),
     batchDocuments: (id: string, input: KnowledgeDocumentBatch) => request<KnowledgeDocumentBatchResult>(M.knowledgeDocumentsBatch.name, { id, input }),
-    removeDocument: (id: string, documentId: string, expectedRevision?: number) => request(M.knowledgeDocumentsDelete.name, { id, documentId, ...(expectedRevision !== undefined ? { expectedRevision } : {}) }),
+    removeDocument: (id: string, documentId: string, expectedRevision?: number) => request<KnowledgeDocumentBatchResult>(M.knowledgeDocumentsDelete.name, { id, documentId, ...(expectedRevision !== undefined ? { expectedRevision } : {}) }),
   }
 }
 export type KnowledgeClient = ReturnType<typeof knowledgeClient>

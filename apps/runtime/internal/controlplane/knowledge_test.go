@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP 替身、账号知识库客户端和版本冲突。
-// [OUTPUT]: 验证分页、只读权限、原 ETag、文档归属、父节点、文件夹输入、移动排序、批量部分失败与上限及入队回执。
+// [OUTPUT]: 验证分页、只读权限、原 ETag、文档归属、父节点、文件夹输入、新版移动删除路由及批量部分失败。
 // [POS]: 知识库控制面契约回归；不连接真实账号或提交真实文档。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -39,12 +39,15 @@ func TestKnowledgeOwnershipRevisionAndLearning(t *testing.T) {
 			return
 		}
 		if strings.Contains(r.URL.Path, "/documents") {
+			if r.URL.Path == "/api/v1/kb/"+id+"/documents/delete" {
+				if r.Method != http.MethodPost {
+					t.Error("document deletion must use POST")
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"succeeded": []string{docID}, "failed": []any{}})
+				return
+			}
 			if r.URL.Path != "/api/v1/kb/"+id+"/documents" && r.URL.Path != "/api/v1/kb/"+id+"/documents/"+docID {
 				t.Error(r.URL.Path)
-			}
-			if r.Method == http.MethodDelete {
-				w.WriteHeader(204)
-				return
 			}
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -232,10 +235,10 @@ func TestKnowledgeMoveAndBatch(t *testing.T) {
 			t.Error(r.Method)
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if strings.HasSuffix(path, "/batch") {
+		if len(body["ids"].([]any)) > 1 {
 			_ = json.NewEncoder(w).Encode(map[string]any{"succeeded": []string{doc}, "failed": []any{map[string]any{"id": parent, "reason": "内容不存在"}}})
 		} else {
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": doc, "kb_id": kb, "parent_id": parent})
+			_ = json.NewEncoder(w).Encode(map[string]any{"succeeded": []string{doc}, "failed": []any{}})
 		}
 	}))
 	defer server.Close()
@@ -246,7 +249,7 @@ func TestKnowledgeMoveAndBatch(t *testing.T) {
 	if _, err := client.Knowledge(t.Context(), "documents/move", p); err != nil {
 		t.Fatal(err)
 	}
-	if path != "/api/v1/kb/"+kb+"/documents/move" || body["id"] != doc || body["parent_id"] != parent || body["prev_id"] != prev || body["next_id"] != next {
+	if path != "/api/v1/kb/"+kb+"/documents/move" || body["ids"].([]any)[0] != doc || body["id"] != nil || body["parent_id"] != parent || body["prev_id"] != prev || body["next_id"] != next {
 		t.Fatal(path, body)
 	}
 	p = map[string]any{"id": kb, "input": map[string]any{"action": "delete", "ids": []any{doc, parent}}}
@@ -254,7 +257,7 @@ func TestKnowledgeMoveAndBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path != "/api/v1/kb/"+kb+"/documents/batch" || len(result.(map[string]any)["failed"].([]any)) != 1 {
+	if path != "/api/v1/kb/"+kb+"/documents/delete" || body["action"] != nil || len(result.(map[string]any)["failed"].([]any)) != 1 {
 		t.Fatal(path, result)
 	}
 	owned = false

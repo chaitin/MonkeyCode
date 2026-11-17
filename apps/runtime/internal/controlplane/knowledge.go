@@ -1,6 +1,6 @@
 // [INPUT]: 依赖账号 API、知识库权限、强 ETag 校验和图标表单编码。
 // [OUTPUT]: 提供知识库及目录节点的分页读取和按权限写入；图标随元信息保存，正文图片委托账号读取，保留原 ETag、文档版本和父节点。
-// [POS]: 知识库控制面适配；正文不进入配置目录，写入不自动重放。
+// [POS]: 知识库控制面适配；移动、删除和重学委托 knowledge_operations，写入不自动重放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
@@ -204,6 +204,9 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 	if action == "permissions/list" || action == "permissions/update" {
 		return c.knowledgePermissions(ctx, action, id, p)
 	}
+	if slices.Contains([]string{"documents/delete", "documents/move", "documents/restudy", "documents/batch"}, action) {
+		return c.knowledgeDocumentOperation(ctx, action, id, documentID, p)
+	}
 	if documents && documentID == "" {
 		path += "/documents"
 	}
@@ -237,31 +240,7 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		return out, err
 	}
 	options := RequestOptions{Method: http.MethodGet}
-	if action == "documents/restudy" {
-		path = "/api/v1/kb/documents/restudy"
-		options.Method = http.MethodPost
-		options.Body, err = json.Marshal(map[string]any{"kb_id": id, "document_id": documentID})
-		if err != nil {
-			return nil, err
-		}
-	} else if action == "documents/move" || action == "documents/batch" {
-		input, inputErr := knowledgeOperationInput(p["input"], action == "documents/batch")
-		if inputErr != nil {
-			return nil, inputErr
-		}
-		path, _ = knowledgePath(id, "")
-		if action == "documents/move" {
-			input["id"] = documentID
-			path += "/documents/move"
-		} else {
-			path += "/documents/batch"
-		}
-		options.Method = http.MethodPost
-		options.Body, err = json.Marshal(input)
-		if err != nil {
-			return nil, err
-		}
-	} else if strings.HasSuffix(action, "save") {
+	if strings.HasSuffix(action, "save") {
 		input, err := knowledgeInput(p["input"], documents)
 		if err != nil {
 			return nil, err
@@ -280,18 +259,6 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		}
 	} else if strings.HasSuffix(action, "delete") {
 		options.Method = http.MethodDelete
-		if documents {
-			if value, exists := p["expectedRevision"]; exists {
-				revision, valid := safeInteger(value)
-				if !valid || revision < 1 {
-					return nil, ErrKnowledgeInput
-				}
-				options.Headers, err = revisionHeader(`"`+itoa(revision)+`"`, "")
-				if err != nil {
-					return nil, err
-				}
-			}
-		}
 	} else if action != "documents/get" {
 		return nil, ErrKnowledgeInput
 	}
@@ -327,7 +294,7 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		return c.knowledgeDetail(ctx, id, options)
 	}
 	out, _, err := c.knowledgeJSON(ctx, path, options)
-	if err == nil && documents && action != "documents/batch" && options.Method != http.MethodDelete && (out["kb_id"] != id || (documentID != "" && out["id"] != documentID)) {
+	if err == nil && documents && (out["kb_id"] != id || (documentID != "" && out["id"] != documentID)) {
 		return nil, errors.New("invalid_knowledge_response")
 	}
 	return out, err

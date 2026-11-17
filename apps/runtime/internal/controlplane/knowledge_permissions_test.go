@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP 替身、有效权限和版本化授权/文档接口。
-// [OUTPUT]: 验证内容写入与整库管理隔离、撤权、原版本透传及失败不重放。
+// [OUTPUT]: 验证内容写入与整库管理隔离、撤权、原版本映射到 expected_revisions 及失败不重放。
 // [POS]: 新服务端知识库权限契约回归；旧服务端兼容由 knowledge_test.go 覆盖。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -40,7 +40,7 @@ func TestKnowledgeContentPermissionsAndVersions(t *testing.T) {
 		if status != http.StatusOK {
 			return
 		}
-		if strings.HasSuffix(r.URL.Path, "/batch") {
+		if _, operation := body["ids"]; operation {
 			_ = json.NewEncoder(w).Encode(map[string]any{"succeeded": []string{doc}, "failed": []any{}})
 		} else {
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": doc, "kb_id": id, "revision": 8})
@@ -69,20 +69,19 @@ func TestKnowledgeContentPermissionsAndVersions(t *testing.T) {
 				t.Fatalf("%s %s: %v", kind, action, err)
 			}
 			switch action {
-			case "save", "move":
+			case "save":
 				if body["expected_revision"] != float64(7) {
 					t.Fatal("original revision replaced", body)
 				}
-			case "batch":
+			case "batch", "move", "delete":
 				if body["expected_revisions"].(map[string]any)[doc] != float64(7) {
 					t.Fatal(body)
 				}
-			case "delete":
-				if ifMatch != `"7"` || requestMethod != http.MethodDelete {
+				if ifMatch != "" || requestMethod != http.MethodPost || body["expected_revision"] != nil {
 					t.Fatal(ifMatch, requestMethod)
 				}
 			case "restudy":
-				if requestPath != "/api/v1/kb/documents/restudy" || body["kb_id"] != id || body["document_id"] != doc {
+				if requestPath != "/api/v1/kb/documents/restudy" || body["kb_id"] != id || body["ids"].([]any)[0] != doc || body["document_id"] != nil {
 					t.Fatal(requestPath, body)
 				}
 			}
