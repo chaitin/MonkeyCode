@@ -825,7 +825,7 @@ export default {
       restricted: '受当前权限、专家要求或连接设置限制', connecting: '正在连接或准备…', finishing: '关闭中，等待已开始的操作完成',
       duplicateSkill: '与另一项技能重名，请保留其中一项', notDiscovered: '连接后确认是否可用', unavailable: '暂时不可用，请检查连接或重新加载',
       skillUnavailable: '所选技能暂时无法使用，请重试或取消选择', authorizationRequired: '需要授权', credentialRequired: '需要选择凭证',
-      toolNameUnsupported: '工具名超出当前模型的长度限制，这个对话里不可用',
+      toolNameUnsupported: '工具名含不支持的字符，这个对话里不可用',
     },
   },
   settings: settingsZh,

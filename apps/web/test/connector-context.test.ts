@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖连接器凭证解析、真实草稿偏好投影和会话工具快照。
- * [OUTPUT]: 验证授权与凭证不自动启用连接器，显式选择和专家必需依赖生效，失效绑定不回退；普通规则默认关闭，必选规则保持生效。
+ * [OUTPUT]: 验证授权与凭证不自动启用连接器，显式选择和专家必需依赖生效，失效绑定不回退；长名称工具保持可选，字符问题单独提示；普通规则默认关闭，必选规则保持生效。
  * [POS]: 设置与会话的连接器选择回归；凭证决定工具目录，启用状态由资源偏好决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -162,7 +162,7 @@ test('connections are keyed by connector ID while the snapshot uses derived engi
   connector.authorization_mode = 'none'
   connector.authorization_status = 'not_required'
   connector.runtimeName = 'coqwcog'
-  connector.tools = [{ name: 'search' }, { name: 'very_long_tool' }]
+  connector.tools = [{ name: 'search' }, { name: 'admin.tools.list' }]
   catalog.mcp = [{ name: '飞书', runtimeName: 'l1a2b3c', transport: 'stdio', command: 'fixture' }]
   const prefs = { ...catalog.resourcePreferences, enabled: { 'mcp/server/connector': true, 'mcp/飞书': true }, tool_states: { 'server/connector': { search: false } } }
   const snapshot = { items: [
@@ -170,7 +170,7 @@ test('connections are keyed by connector ID while the snapshot uses derived engi
     { id: 'mcp-tool/coqwcog/search', kind: 'tool', parent_id: 'mcp-server/coqwcog', name: 'search', enabled: false, available: false, status: 'disabled', reason: 'tool_disabled' },
     { id: 'mcp-server/l1a2b3c', kind: 'mcp_server', name: 'l1a2b3c', enabled: true, available: true, status: 'ready' },
   ] }
-  const connectorIssues = [{ code: 'tool_name_unsupported', blocking: false, connector_id: 'connector', tools: ['very_long_tool'] }]
+  const connectorIssues = [{ code: 'tool_name_unsupported', blocking: false, connector_id: 'connector', tools: ['admin.tools.list'] }]
   const { connections } = toolChoices(catalog, prefs, { snapshot, connectorIssues })
   assert.deepEqual(connections.map((c: any) => c.id).sort(), ['server/connector', '飞书'], 'engine names never become separate connections')
   const documents = connections.find((c: any) => c.id === 'server/connector')
@@ -180,10 +180,25 @@ test('connections are keyed by connector ID while the snapshot uses derived engi
   const search = documents.tools.find((tool: any) => tool.name === 'search')
   assert.equal(search.selected, false, 'tool switches are read by server key')
   assert.deepEqual(search.change, { kind: 'mcp_tool', server: 'server/connector', name: 'search', enabled: true })
-  assert.equal(documents.tools.find((tool: any) => tool.name === 'very_long_tool').issue, 'toolNameUnsupported')
+  assert.equal(documents.tools.find((tool: any) => tool.name === 'admin.tools.list').issue, 'toolNameUnsupported')
   const local = connections.find((c: any) => c.id === '飞书')
   assert.equal(local.selected, true)
   assert.equal(local.description, 'localConnection')
+})
+
+test('长名称工具在没有名称问题时保持可选', () => {
+  const catalog = fixture()
+  const connector = catalog.server.connectors[0]
+  const name = 'lookup_' + 'x'.repeat(4096)
+  connector.authorization_mode = 'none'
+  connector.authorization_status = 'not_required'
+  connector.tools = [{ name }]
+  const prefs = { ...catalog.resourcePreferences, enabled: { 'mcp/server/connector': true } }
+  const documents = toolChoices(catalog, prefs).connections[0]
+  assert.equal(documents.tools[0].name, name)
+  assert.equal(documents.tools[0].issue, undefined)
+  assert.equal(documents.tools[0].selected, true)
+  assert.deepEqual(documents.tools[0].change, { kind: 'mcp_tool', server: 'server/connector', name, enabled: true })
 })
 
 test('a resolved connector missing from the catalog still writes its switches under the connector ID', () => {

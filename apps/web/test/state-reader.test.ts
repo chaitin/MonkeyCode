@@ -69,7 +69,7 @@ test('file deltas reject stale snapshots but keep the pending full read until it
   assert.deepEqual(f.reader.notice({ ...notice(11, []), state: { files: [] } }).state, {}, 'a stale inline snapshot must not erase the delta')
   f.reads[0].resolve(empty(10))
   await tick()
-  assert.deepEqual(f.applied, [], 'the old full response must not be applied')
+  assert.equal(f.applied.length, 0, 'the old full response must not be applied')
   assert.equal(f.reads.length, 2, 'a delta does not replace the full read of unseen records')
   f.reads[1].resolve({ ...empty(12), state: { ...empty(12).state, files: [unseen, changed] } })
   await tick()

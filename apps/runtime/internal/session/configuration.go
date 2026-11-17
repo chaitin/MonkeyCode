@@ -258,14 +258,13 @@ func (m *Manager) applySessionConfig(ctx context.Context, s *LiveSession) error 
 			m.syncCapabilityModel(ctx, s, configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
 			m.mu.Lock()
 			s.modelConfigStale = m.stale(configuration, s.stored.Thinking)
-			s.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
 			m.mu.Unlock()
 			return nil
 		})
 		if err != nil {
 			return err
 		}
-		// 协议变了工具名上限也变：按新模型重算资源配置再放行发送，没变就不会重发
+		// 模型更新后同步能力资源；配置没变就不会重发
 		m.resources.queue(ctx, s)
 	}
 }
@@ -473,7 +472,6 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		}
 		s.modelConfigStale = m.stale(configuration, &selected)
 		s.capabilitySupportsImages = boolPtr(configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
-		s.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
 		revision := s.stored.ConfigurationRevision
 		m.mu.Unlock()
 		m.rememberModel(model)
@@ -488,7 +486,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		return nil
 	})
 	if err == nil {
-		// 不同协议的工具名上限不同：按新模型重算资源配置，没变就不会重发
+		// 模型更新后同步能力资源；配置没变就不会重发
 		m.resources.queue(ctx, s)
 	}
 	return result, err

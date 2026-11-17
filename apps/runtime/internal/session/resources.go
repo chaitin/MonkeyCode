@@ -41,8 +41,6 @@ type pendingStamp struct {
 	preferences  int64
 	catalog      int64
 	capabilities int64
-	// toolNameLimit 随模型协议变：换了模型，失败后保留的请求不能原样重试
-	toolNameLimit int
 }
 
 // Prepared 是新建会话前准备好的资源。
@@ -83,8 +81,6 @@ type resourcesDeps struct {
 	// capabilities 把在线能力装进配置；supportsImages 是会话当前模型能否看图（锁内调用）
 	capabilities   *Capabilities
 	supportsImages func(s *LiveSession) bool
-	// toolNameLimit 是会话当前模型协议接受的工具名最大长度（锁内调用）
-	toolNameLimit func(s *LiveSession) int
 	// resources 是账号资源目录（没登录时为 nil）；syncCatalogs 立即同步一次服务端目录；modelsCatalog 给出模型清单与目录是否就绪
 	resources     *resourcesync.ResourceSync
 	syncCatalogs  func(ctx context.Context)
@@ -609,7 +605,7 @@ func (r *Resources) connectorProblem(issues []map[string]any) string {
 				}
 			}
 		}
-		messages := map[string]string{"credential_selection_required": "有多份凭证，请在连接器菜单里选择本会话使用的一份", "authorization_required": "需要配置或重新授权凭证", "missing_connector": "所需工具已不可用", "tools_unavailable": "没有可用操作，请在设置中测试此凭证", "expert_unavailable": "专家依赖暂不可用", "resolution_failed": "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置", "tool_name_unsupported": "工具名不被当前模型接受，请换用其他模型或联系管理员调整工具名"}
+		messages := map[string]string{"credential_selection_required": "有多份凭证，请在连接器菜单里选择本会话使用的一份", "authorization_required": "需要配置或重新授权凭证", "missing_connector": "所需工具已不可用", "tools_unavailable": "没有可用操作，请在设置中测试此凭证", "expert_unavailable": "专家依赖暂不可用", "resolution_failed": "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置", "tool_name_unsupported": "工具名含不支持的字符，请联系管理员调整工具名"}
 		message, ok := messages[code]
 		if !ok {
 			message = "所选资源暂不可用"
@@ -664,8 +660,7 @@ func (r *Resources) configurationStamp(s *LiveSession) string {
 	if r.deps.capabilities != nil {
 		summary = r.deps.capabilities.Summary()
 	}
-	// 工具名上限随模型协议变，换模型后要按新上限重算连接器白名单
-	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.toolNameLimit, stamp.identity, stamp.language})
+	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.identity, stamp.language})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
@@ -676,9 +671,6 @@ func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
 	stamp.language = r.language(s.stored.ID)
 	if r.deps.capabilities != nil {
 		stamp.capabilities = r.deps.capabilities.Revision()
-	}
-	if r.deps.toolNameLimit != nil {
-		stamp.toolNameLimit = r.deps.toolNameLimit(s)
 	}
 	return stamp
 }

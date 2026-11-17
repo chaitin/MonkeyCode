@@ -106,6 +106,8 @@ async function fixture(language = 'zh-CN') {
       }),
     },
     './embedded-browser-lease': { useEmbeddedBrowserHolder: () => null },
+    './WorkspaceDeliverables': { WorkspaceDeliverables: 'WorkspaceDeliverables' },
+    './SessionWorkspace': { useWorkspaceToolsOnRight: () => null },
     './store': {
       useWorkspacePanel: {
         getState: () => ({

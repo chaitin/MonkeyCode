@@ -168,7 +168,7 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
     const sameCredential = !catalog || catalog.authorization_mode !== 'independent' || resolved?.credential_id === credential?.id && Boolean(credential)
     const effectiveTools = resolved && sameCredential ? resolved.tools ?? [] : catalog?.authorization_mode === 'independent' ? credential?.tools ?? [] : catalog?.tools ?? []
     const children = (sameCredential ? items : []).filter(i => i.kind === 'tool' && i.parent_id?.startsWith('mcp-server/') && decodeName(i.parent_id.slice('mcp-server/'.length)) === runtimeName)
-    // 名字超出当前模型上限的工具没有下发给引擎
+    // 名称字符不受支持的工具没有下发给引擎
     const unsupported = new Set(state?.connectorIssues?.filter(issue => issue.code === 'tool_name_unsupported' && catalog && issue.connector_id === catalog.id).flatMap(issue => issue.tools ?? []))
     const toolNames = new Set([...effectiveTools.filter(t => t.enabled !== false).map(t => t.name), ...children.map(t => t.name)])
     const tools = [...toolNames].map(tool => {

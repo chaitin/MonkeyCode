@@ -26,7 +26,7 @@ func TestMCPConfigurationPreservesUpstreamAddresses(t *testing.T) {
 		"mcp_gateway": map[string]any{"authentication": "api_key", "transport": "streamable_http", "required_scope": "mcp:invoke", "url": "https://gateway.invalid/mcp"},
 		"tools":       []any{map[string]any{"name": "lookup"}},
 	}
-	config := library.Configuration(1, "fixture", nil, nil, []map[string]any{connector}, 0)
+	config := library.Configuration(1, "fixture", nil, nil, []map[string]any{connector})
 	if len(config.MCPConfig.Servers) != 3 {
 		t.Fatalf("missing MCP servers: %d", len(config.MCPConfig.Servers))
 	}

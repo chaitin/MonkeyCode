@@ -158,9 +158,7 @@ type LiveSession struct {
 	serverKeys         map[string]string
 	serverKeysRevision int64
 	// toolNameIssues 是引擎已接受的配置里因名字不被模型接受而没下发的连接器工具，给界面提示
-	toolNameIssues []map[string]any
-	// toolNameLimit 是交给引擎的模型配置对应的工具名长度上限（engine.ModelConfig.ToolNameLimit）；还没交给引擎时为 nil
-	toolNameLimit         *int
+	toolNameIssues        []map[string]any
 	resourceSnapshot      *engine.ResourceSnapshot
 	resourceError         string
 	skillPreparationError string
@@ -179,8 +177,6 @@ type compactionOutcome struct {
 }
 
 func boolPtr(value bool) *bool { return &value }
-
-func intPtr(value int) *int { return &value }
 
 func newLiveSession(stored *store.SessionInfo, phase Phase) *LiveSession {
 	return &LiveSession{stored: stored, phase: phase}

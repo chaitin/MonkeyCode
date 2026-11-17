@@ -60,20 +60,6 @@ type ModelConfig struct {
 	Thinking              *Thinking         `json:"thinking,omitempty"`
 }
 
-// ToolNameLimit 是运行时要替引擎守住的工具名长度上限，0 表示不用守。引擎会把超过 128 字节的完整工具名缩成带哈希的别名，
-// Anthropic（文档 128）与 Responses（实测 128）因此不用再管；Chat Completions 文档是 64，引擎不按协议缩短，由运行时守；
-// 认不出的协议按最严的 64。
-func (c *ModelConfig) ToolNameLimit() int {
-	if c == nil {
-		return 64
-	}
-	switch c.Type {
-	case "openai-responses", "anthropic":
-		return 0
-	}
-	return 64
-}
-
 // ToolFilter 是内置或 MCP 工具的白名单与黑名单。
 type ToolFilter struct {
 	Whitelist []string `json:"whitelist,omitempty"`

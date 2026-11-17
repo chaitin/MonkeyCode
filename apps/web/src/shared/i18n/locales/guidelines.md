@@ -13,7 +13,7 @@
 
 `zh-CN.ts` 与 `en-US.ts` 同步提供 composer.configuredResources，供加号的完整配置数量提示与读屏名称使用。
 
-工具和技能搜索动作统一为“搜索工具 / Search tools”和“搜索技能 / Search skills”。
+工具和技能搜索动作统一为“搜索工具 / Search tools”和“搜索技能 / Search skills”。工具名不可用提示仅说明不支持的字符，不再将名称过长描述为不可用原因。
 
 工具详情的中英文文案同步提供命令参数、原始返回、完整调用记录；单操作与批次统一使用“查看技术详情”标题。
 

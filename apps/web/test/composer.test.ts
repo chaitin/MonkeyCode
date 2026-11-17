@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框与草稿逻辑，以及共享的 React 和宿主替身。
- * [OUTPUT]: 验证实时画布选区提示、叉掉单个容器且不改草稿、提交、Windows 换行、附件、补全、权限（会话底栏单击切换，创建任务卡片底边带文字下拉并逐档说明）与队列编辑，以及等待用户选择时的停止行为。
+ * [OUTPUT]: 验证实时画布选区提示、叉掉单个容器且不改草稿、提交、Windows 换行、单色附件图标及图片来源、补全、权限（会话底栏单击切换，创建任务卡片底边带文字下拉并逐档说明）与队列编辑，以及等待用户选择时的停止行为。
  * [POS]: 会话输入区行为回归；外观与展开布局由 composer-layout.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -403,11 +403,9 @@ test('file drops merge path metadata with existing attachments, preserve text, a
   assert.equal(composer.dragging(), undefined)
   assert.deepEqual(f.drops, [nativeFiles])
   assert.deepEqual(composer.filenames(), [first.name, second.name])
-  assert.deepEqual(composer.attachmentImages().map(image => image.props), [{
-    variant: 'thumb',
-    source: { kind: 'host', uri: first.uri },
-    name: first.name,
-  }], 'images render as thumbnails before the message is sent')
+  assert.deepEqual(composer.attachmentImages().map(image => [image.props.name, image.props.variant, image.props.source, image.props.children.props.variant]), [
+    [first.name, 'chip', { kind: 'host', uri: first.uri }, 'attachment'],
+  ], '图片附件使用单色图标，保留点击读取原图的宿主来源')
   assert.equal(composer.input().props.value, 'Existing draft')
   assert.deepEqual(sent, [])
   composer.button('session.send').props.onClick()
@@ -923,7 +921,7 @@ test('/compact runs the compaction callback instead of sending, and is refused w
   assert.equal(calls.at(-1), 'send:/compact')
 })
 
-test('image attachments show thumbnails before sending: new files are read through the host and queued ones through the session', async () => {
+test('图片附件使用单色图标：新文件保留宿主来源，排队文件保留会话来源', async () => {
   const f = fixture()
   f.files([{ name: 'shot.png', uri: 'file:///tmp/shot.png', size: 10 }, { name: 'notes.md', uri: 'file:///tmp/notes.md', size: 5 }])
   const composer = f.mount('images', { sessionId: 's1' })
@@ -932,7 +930,7 @@ test('image attachments show thumbnails before sending: new files are read throu
   assert.deepEqual(composer.filenames(), ['shot.png', 'notes.md'])
   assert.equal(composer.find('li').find((node) => node.props['data-attachment-kind'] === 'image').props.className, 'composer-file attachment-card')
   assert.equal(composer.find('li').find((node) => node.props['data-attachment-kind'] === 'file').props.className, 'composer-file attachment-card')
-  assert.deepEqual(composer.find('AttachmentImage').map((node) => [node.props.name, node.props.variant, node.props.source]), [['shot.png', 'thumb', { kind: 'host', uri: 'file:///tmp/shot.png' }]], 'only images become thumbnails, read by the host when visible')
+  assert.deepEqual(composer.find('AttachmentImage').map((node) => [node.props.name, node.props.variant, node.props.source]), [['shot.png', 'chip', { kind: 'host', uri: 'file:///tmp/shot.png' }]], '图片使用可点击图标，点击时才通过宿主读取')
   const editing = f.mount('editing', { sessionId: 's1', running: true, onSaveQueuedMessage: async () => {} })
   await editing.edit({ id: 'q', text: 'Edit me', attachments: [{ name: 'a.png', path: '.monkeyai/uploads/attachment-1/1-a.png', isImage: true }, { name: 'b.txt', path: '.monkeyai/uploads/attachment-1/2-b.txt', isImage: false }] })
   assert.deepEqual(editing.filenames(), ['a.png', 'b.txt'])

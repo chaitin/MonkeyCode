@@ -847,7 +847,7 @@ export default {
       restricted: 'Limited by current permissions, expert requirements, or connection settings', connecting: 'Connecting or preparing…', finishing: 'Closing after current operations finish',
       duplicateSkill: 'Another skill uses this name. Keep one of them.', notDiscovered: 'Availability will be checked after connecting', unavailable: 'Currently unavailable. Check the connection or reload.',
       skillUnavailable: 'The selected skill is unavailable. Retry or deselect it.', authorizationRequired: 'Authorize this connection in tool settings first', credentialRequired: 'Choose a credential for this conversation',
-      toolNameUnsupported: 'This tool name exceeds the current model\'s length limit, so it is unavailable in this conversation',
+      toolNameUnsupported: 'This tool name contains unsupported characters, so it is unavailable in this conversation',
     },
   },
   settings: settingsEn,

@@ -142,17 +142,6 @@ func NewManager(deps Deps) *Manager {
 			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
 			return err == nil && configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
 		},
-		// 按交给引擎的那份模型配置取上限；模型目录一时取不到、或换模型途中，都不能按别的模型算
-		toolNameLimit: func(s *LiveSession) int {
-			if s.toolNameLimit != nil {
-				return *s.toolNameLimit
-			}
-			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
-			if err != nil {
-				return (*engine.ModelConfig)(nil).ToolNameLimit()
-			}
-			return configuration.ModelConfig.ToolNameLimit()
-		},
 		lock:   func() { m.mu.Lock() },
 		unlock: func() { m.mu.Unlock() },
 	})
