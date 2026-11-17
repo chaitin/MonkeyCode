@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话投影、历史记录文件和游标编码。
-// [OUTPUT]: 提供历史分页、稳定消息编号定位和大纲读取，附带同一快照的会话元信息。
+// [OUTPUT]: 按真实轮次返回独立交付事实；提供历史分页、稳定消息编号定位和大纲读取，附带同一快照的会话元信息。
 // [POS]: Store 的历史查询边界，不写入业务配置。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -43,6 +43,9 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 	}
 	if st == nil {
 		return nil, errors.New("Session not found")
+	}
+	if err := loadDeliveries(st); err != nil {
+		return nil, err
 	}
 	limit := 50
 	if options.Limit != nil {
@@ -139,7 +142,7 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 		}
 	}
 	result := func(older, newer *string) *HistoryPage {
-		return &HistoryPage{Session: st.info.Clone(), EventSeq: st.viewSeq, Messages: messages, ToolCalls: tools, OlderCursor: older, NewerCursor: newer}
+		return &HistoryPage{Deliveries: pageDeliveries(st, messages), Session: st.info.Clone(), EventSeq: st.viewSeq, Messages: messages, ToolCalls: tools, OlderCursor: older, NewerCursor: newer}
 	}
 	if direction == "older" {
 		latest := options.Cursor == ""

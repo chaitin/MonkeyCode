@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `deliverables.ts`：独立交付事实、逐项结果、展示通知和回执；不向模型开放会话或轮次自报字段；dispatched 不表示内容已渲染。
+
 - `message-quotes.ts`：MessageQuote 快照和校验；正文上限 64000 Unicode 码点，编号上限 256 码点并拒绝控制字符；选段为规范化显示文字的 UTF-16 偏移。
 - sessions 的草稿、队列及历史独立保存 quote；update 的省略表示保留，null 表示移除；messages 可用 messageId 定位，不能保存旧 cursor。
 

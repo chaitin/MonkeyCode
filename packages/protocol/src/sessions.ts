@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息引用快照、模型思考选项、会话资源偏好与完整设备文件身份。
- * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态、触发阈值、目标用量及是否达标。 会话状态包含目标快照与目标能力。 错误记录通过可选 rawError 保留原始报错，兼容旧运行时。 未订阅正文的窗口通过 goalSummary 判断目标终态。 history_notice 独立保留非阻塞历史兼容提醒，不算正文或错误。
+ * [OUTPUT]: 历史携带可选交付列表，消息携带可选真实轮次；会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态、触发阈值、目标用量及是否达标。 会话状态包含目标快照与目标能力。 错误记录通过可选 rawError 保留原始报错，兼容旧运行时。 未订阅正文的窗口通过 goalSummary 判断目标终态。 history_notice 独立保留非阻塞历史兼容提醒，不算正文或错误。
  * [POS]: 历史和状态通知携带可选的全会话任务名称映射；客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -242,6 +242,8 @@ export interface SessionCompactResult {
 }
 
 export interface StoredMessage {
+  /** runtime 确定的真实执行轮次；插话产生的消息仍属于同一轮。 */
+  turnId?: string
   quote?: MessageQuote
   id: string
   /** 发起这条输入的队列条目 ID，关联发送占位、实时确认和历史记录。 */
@@ -422,6 +424,7 @@ export interface SessionHistoryChangedNotification {
  * 不带游标的 older 是最新页；newer 读到文件尾也算到最新。到最新的页包含进行中的轮次，newerCursor 为 null。
  */
 export interface SessionHistoryPage {
+  deliveries?: import('./deliverables').SessionDelivery[]
   session: SessionInfo
   messages: StoredMessage[]
   toolCalls: Record<string, StoredToolCall>

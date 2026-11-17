@@ -1,5 +1,5 @@
 // [INPUT]: 依赖可还原引用快照的原始引擎事件及历史格式标记、会话存储类型、活动时间规则、发送附件和文件变更投影。
-// [OUTPUT]: 为同包提供消息、完整工具记录和会话状态的投影转换；历史重放同样保留代码模式的父调用 id；任务停止回执只更新任务状态，不产生思考消息；历史兼容提醒独立保存，同一回复内按原文去重。 Goal 创建投影真实目标输入，自动续跑指令不投影为用户消息。
+// [OUTPUT]: 仅真实交付工具出现后补齐当前轮次标识，旧历史不增字段；为同包提供消息、完整工具记录和会话状态的投影转换；历史重放同样保留代码模式的父调用 id；任务停止回执只更新任务状态，不产生思考消息；历史兼容提醒独立保存，同一回复内按原文去重。 Goal 创建投影真实目标输入，自动续跑指令不投影为用户消息。
 // [POS]: 成功任务结果同步会话名称映射；store 的事件投影层；实时记录与磁盘恢复共用，不依赖 ACP 通知；旧原生输入直接确认新轮次，当前格式仍按请求回执判重。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -65,6 +65,15 @@ func endedAfter(message *Message, at int64) *int64 {
 		at = message.StartedAt
 	}
 	return &at
+}
+
+func (t *pendingTurn) deliveryTurnID() string {
+	for _, tool := range t.toolCalls {
+		if tool.Name == DeliveryToolName {
+			return t.id
+		}
+	}
+	return ""
 }
 
 func (t *pendingTurn) last() *Message {
@@ -208,7 +217,7 @@ func (p *projection) beginInput(event *Event, message *EngineMessage, previousAt
 		parts = append(parts, textPart("text", split.Text))
 	}
 	parts = append(parts, split.Files...)
-	user := &Message{ID: "u-" + turn.id, Role: "user", At: parseMillis(event.At), Parts: parts, Quote: split.Quote, QueueMessageID: event.QueueMessageID}
+	user := &Message{TurnID: turn.deliveryTurnID(), ID: "u-" + turn.id, Role: "user", At: parseMillis(event.At), Parts: parts, Quote: split.Quote, QueueMessageID: event.QueueMessageID}
 	turn.messages = append([]*Message{user}, turn.messages...)
 	if p.info.Title == nil {
 		source := split.Text
@@ -291,7 +300,7 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 			return nil
 		}
 		turn := p.ensurePending(event, params)
-		user := &Message{ID: "u-goal-" + id, Role: "user", At: parseMillis(event.At), Parts: []Part{textPart("text", objective)}}
+		user := &Message{TurnID: turn.deliveryTurnID(), ID: "u-goal-" + id, Role: "user", At: parseMillis(event.At), Parts: []Part{textPart("text", objective)}}
 		turn.messages = append([]*Message{user}, turn.messages...)
 		if p.info.Title == nil {
 			title := promptTitle(objective)
@@ -382,8 +391,8 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 			parts = append(parts, split.Files...)
 			seq := strconv.FormatInt(event.Seq, 10)
 			turn.messages = append(turn.messages,
-				&Message{ID: "u-steer-" + seq, Role: "user", At: at, Parts: parts, Quote: split.Quote, Origin: &Origin{Type: "steer", State: "received"}, QueueMessageID: event.QueueMessageID},
-				&Message{ID: "a-steer-" + seq, Role: "assistant", At: at, StartedAt: at, Parts: []Part{}},
+				&Message{TurnID: turn.deliveryTurnID(), ID: "u-steer-" + seq, Role: "user", At: at, Parts: parts, Quote: split.Quote, Origin: &Origin{Type: "steer", State: "received"}, QueueMessageID: event.QueueMessageID},
+				&Message{TurnID: turn.deliveryTurnID(), ID: "a-steer-" + seq, Role: "assistant", At: at, StartedAt: at, Parts: []Part{}},
 			)
 			turn.streamed = ""
 			return nil
@@ -403,7 +412,7 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 				parts = append(parts, textPart("text", value))
 			}
 			parts = append(parts, split.Files...)
-			turn.messages = append([]*Message{{ID: "u-" + turn.id, Role: "user", At: parseMillis(event.At), Parts: parts, Quote: split.Quote}}, turn.messages...)
+			turn.messages = append([]*Message{{TurnID: turn.deliveryTurnID(), ID: "u-" + turn.id, Role: "user", At: parseMillis(event.At), Parts: parts, Quote: split.Quote}}, turn.messages...)
 			if p.info.Title == nil {
 				title := promptTitle(value)
 				p.info.Title = &title
@@ -484,6 +493,11 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 			launchAgentTask(p.info, tool, tool.StartedAt)
 		}
 		turn.toolCalls[id] = tool
+		if name == DeliveryToolName {
+			for _, message := range turn.messages {
+				message.TurnID = turn.id
+			}
+		}
 		current := turn.last()
 		if old == nil {
 			current.Parts = append(current.Parts, Part{Type: "tool_call", ToolCallID: id})

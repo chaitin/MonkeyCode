@@ -13,6 +13,7 @@ import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
   imageProcessing: imageProcessingZh,
+  deliverables: { label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看全部 {{count}} 项', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
   quote: {
     label: '消息引用', user: '你', assistant: '助手', excerpt: '选段',
     viewSource: '查看原文', remove: '移除引用', replaceTitle: '替换当前引用？',

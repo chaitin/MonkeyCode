@@ -40,6 +40,11 @@ MessageQuoteControls 独立管理确认、选段和导航，页面通过控件�
 
 - `useComposerFileTransfer.ts`：维护文件拖入状态和窗口级导航拦截，解析拖放与粘贴附件后交给输入框合并。剪贴板有非空纯文本时保留原生粘贴，包括空白；只有无文本时才读取附件，避免 Office 的图片表示替代正文。
 
+- `DeliverableCards.tsx` / `deliverables.css`：仅显式成果进入回复尾部，每轮默认六项、可展开全部，保留来源和执行设备文件引用，远程回环地址明确不可用。
+- `deliverables.ts`：独立修订合并、同轮最后助手消息归属和规范目标去重；不从普通文件改动或工具输出猜成果。
+- `delivery-presentation.ts`：只处理当前在线首次通知，每轮一次；卸载、断线、历史和重连不补开。实际预检和页面策略由 pages 组合。
+- `ReplyFiles.tsx` 为旧文件摘要组件；TranscriptView 已不使用它生成回复尾栏，全部文件改动继续保留工作区。
+
 - `QuoteRecovery.tsx`、`quote-recovery.ts`：引用发送前持久备份，按账号、设备和会话隔离；失败和重启后独立恢复到空稿，不覆盖新输入，不自动重发。存储失败保留原稿并阻止发送，已确认的发送清理备份。
 - `MessageQuote.tsx`：正文快照、两行卡片、替换确认、选段入口和来源/返回导航。
 - `message-quote.css`：引用卡片、草稿间距和兼容 Chromium 108 的选段浮层。

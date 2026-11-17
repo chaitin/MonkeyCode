@@ -208,6 +208,12 @@ var methodFields = map[string][]fieldRule{
 		{Key: "id", Type: "string"},
 		{Key: "beforeId", Type: "string", Nullable: true},
 	},
+	"_monkeyai/session/delivery/result": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "deliveryId", Type: "string"},
+		{Key: "status", Enum: []string{"dispatched", "skipped", "failed"}},
+		{Key: "reason", Type: "string", Optional: true},
+	},
 	"_monkeyai/session/messages": {
 		{Key: "sessionId", Type: "string"},
 		{Key: "limit", Type: "number", Optional: true},

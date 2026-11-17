@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `deliveries.go` / `deliveries_test.go`：独立 deliveries.json 保存交付事实与首次规则；校验真实活动工具、参数幂等和冲突，持久后通知；恢复最大修订，不向原始事件写伪记录；历史按真实轮次返回。只有交付轮次补 turnId，无交付旧历史保持原样。
+
 - `message_quotes.go`：同会话引用快照校验和统一模型输入封装；引用与新要求分别 JSON 编码，快照仅作参考材料；附件封装在外层。
 - `message_quotes_test.go`：校验、附件隔离、普通/插话回放去重、重建、稳定来源定位和草稿/队列重启恢复。
 - `history.go` 的 MessageID 重新定位当前 replay 边界，不接受旧 cursor 组合；引用快照不依赖原文仍在。

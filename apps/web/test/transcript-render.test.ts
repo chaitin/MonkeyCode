@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实转录、页脚、活动行组件与隔离 DOM、连接订阅与会话状态替身。
- * [OUTPUT]: 验证消息交互和渲染隔离、跨消息关联任务名称与迟到创建记录补全；压缩记录前面是拉链文件图标，显示对应触发方式的结论和释放量，独立记录不带页脚，错误与文件仍可见；补充消息分段不隐藏运行提示或伪装整轮结束。
+ * [OUTPUT]: 验证消息交互和渲染隔离、跨消息关联任务名称与迟到创建记录补全；压缩记录前面是拉链文件图标，显示对应触发方式的结论和释放量，独立记录不带页脚，错误仍可见，普通文件改动不再生成回复尾栏；补充消息分段不隐藏运行提示或伪装整轮结束。
  * [POS]: 会话转录组件回归，覆盖未加载创建消息时的名称恢复与同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -108,8 +108,9 @@ test('standalone compaction records show brief notices and tokens without footer
     assert.deepEqual([...container.querySelectorAll('.chat-message')].map(node => node.getAttribute('data-message-id')), ['u', 'compact-auto', 'compact-manual', 'reply', 'failure', 'files'])
     assert.equal(container.querySelector('[data-message-id="reply"] p')?.textContent, 'BeforeAfter', 'source indices still select the correct message')
     assert.equal(container.querySelector('.message-error')?.textContent, 'Compaction failed')
-    if (patch.status !== 'running') assert.ok(container.querySelector('[data-message-id="files"] [data-files]'), 'attached files are not discarded with the compaction marker')
-    assert.equal(container.querySelectorAll('.message-compaction').length, 3, 'standalone and mixed system records use the same component')
+    assert.equal(container.querySelector('[data-message-id="files"] [data-files]'), null, '普通文件改动保留在工作区，不作为显式成果重复展示')
+    assert.equal(container.querySelector('[data-message-id="files"]')?.getAttribute('data-role'), 'system')
+    assert.equal(container.querySelectorAll('.message-compaction').length, 4, 'standalone and mixed system records use the same component')
     assert.deepEqual([...container.querySelectorAll('[data-day]')].map(node => node.getAttribute('data-day')), ['0', '1'], 'date separators remain in chronological order')
   }
   assert.deepEqual(messages, before, 'presentation does not delete stored records')

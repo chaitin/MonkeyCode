@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话状态、客户端登记、附件、引用快照和持久队列。
-// [OUTPUT]: 提供队列快照与只读查询；远程协商后只通知修订，发送委托给 queue_dispatch。
+// [OUTPUT]: 仅空闲直发新增输入登记发起连接；提供队列快照与只读查询；远程协商后只通知修订，发送委托给 queue_dispatch。
 // [POS]: 会话待发送列表的业务入口；写入失败保留原消息与附件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -562,6 +562,10 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 					return err
 				}
 				saved = true
+				if request.Action == "add" && previous == nil && sendIfIdle {
+					s.deliveryOwners = map[string]Client{id: client}
+					s.deliveryReceipts = nil
+				}
 				if previous != nil {
 					var dropped []store.QueuedAttachment
 					for _, file := range previous.Attachments {

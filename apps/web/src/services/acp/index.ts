@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。
+ * [OUTPUT]: 分发独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。
  * [POS]: 消息引用仅在当前连接声明版本 1 时启用；当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -82,6 +82,7 @@ export type RequestCancelledHandler = (info: RequestCancelled) => void
 
 let handlers: {
   onUpdate: SessionUpdateHandler
+  onDelivery?: (notification: import('@monkeyai/protocol').SessionDeliveryNotification) => void
   onMessage?: (message: SessionMessageNotification) => void
   onHistoryChanged?: (change: SessionHistoryChangedNotification) => void
   onSessionState: (state: SessionStateNotification) => void
@@ -285,6 +286,8 @@ export function connect(): Promise<acp.ClientContext> {
         .onNotification(acp.methods.client.session.update, ({ params }) => {
           if (active()) handlers.onUpdate(params)
         })
+        .onNotification('_monkeyai/session/delivery', p => p as import('@monkeyai/protocol').SessionDeliveryNotification,
+          ({ params }) => { if (active()) handlers.onDelivery?.(params) })
         .onNotification(
           '_monkeyai/session/message',
           (p) => p as SessionMessageNotification,

@@ -8,6 +8,10 @@
 
 - `expert_reporting_test.go`：验证实际专家切换后逐轮固定身份，以及回执前自动开轮按已生效资源取身份；未生效切换不提前归属目标；子代理借用父快照只继承技能命名空间。
 
+- `deliveries.go` / `delivery_files.go`：核对真实工具和参数、保存交付、按原始连接通知与接收展示回执；大通知仅走历史，不补展示；设备引用只写出站副本。空闲直发新增输入才保留发起连接，新直发输入回收旧归属。
+- `deliveries_test.go` / `deliveries_boundaries_test.go`：保存先于通知、多窗口权限、失败和主次规则、并发幂等、设备身份与大通知降级。
+- `deliveries_engine_integration_test.go`：显式指定 MONKEYAI_TEST_DELIVERIES_ENGINE，使用实际 stdio、MCP 协商、引擎元数据和模型替身核验持久事实，未指定则明确跳过。
+
 引用仅接收同会话、角色匹配且有正文的来源；引用不替代本次要求。
 队列更新不提供 quote 时保留旧快照，显式 null 才移除。
 input.go、queue_dispatch.go 和 engine_events.go 共用 store.QuoteInput，发送和回声匹配不得使用不同封装。

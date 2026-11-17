@@ -1,5 +1,5 @@
 // [INPUT]: 依赖宿主 token、Origin 白名单和业务连接回调。
-// [OUTPUT]: 提供回环 HTTP、会话知识库凭据入口、ACP 与独立终端 WebSocket 的鉴权、路由及截图诊断，允许有界设计二进制上传的预检头。
+// [OUTPUT]: 提供回环 HTTP、独立交付与知识库凭据入口、ACP 与独立终端 WebSocket 的鉴权、路由及截图诊断，允许有界设计二进制上传的预检头。
 // [POS]: 本机传输边界；在业务请求前检查 Host、Origin 和凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package httpserver 是 runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：
@@ -53,8 +53,9 @@ var (
 // Options 配置本机 HTTP 面。
 type Options struct {
 	// Knowledge 独立核对会话范围凭据，不使用宿主总 token。
-	Knowledge http.Handler
-	Terminal  func(http.ResponseWriter, *http.Request)
+	Deliveries http.Handler
+	Knowledge  http.Handler
+	Terminal   func(http.ResponseWriter, *http.Request)
 	// Origins 是放行的页面来源，如 app://monkeyai
 	Origins []string
 	// Token 是宿主给的本机连接 token（base64url 的 32 字节）
@@ -176,6 +177,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Path
+	if path == "/deliverables/mcp" && h.opts.Deliveries != nil {
+		h.opts.Deliveries.ServeHTTP(w, r)
+		return
+	}
 	if path == "/knowledge/mcp" && h.opts.Knowledge != nil {
 		h.opts.Knowledge.ServeHTTP(w, r)
 		return

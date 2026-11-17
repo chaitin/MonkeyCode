@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎实例、持久会话信息与取消同步原语。
-// [OUTPUT]: 定义会话、含引用快照的提交尝试、确认映射与取消屏障；记录专家切换占位，资源快照和服务键分别记录所属配置版本。
+// [OUTPUT]: 保存输入发起连接与临时展示回执归属；定义会话、含引用快照的提交尝试、确认映射与取消屏障；记录专家切换占位，资源快照和服务键分别记录所属配置版本。
 // [POS]: session 的内存状态；状态转换由管理器持锁执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -139,11 +139,13 @@ type LiveSession struct {
 	// lateSteer：用户点了插入本轮但引擎已收尾的那条队列消息
 	lateSteer string
 	// queueHeld：自动暂停（取消、出错、待确认）没能落盘时在内存里记着暂停，直到用户点继续；不然磁盘一恢复队列就接着发
-	queueHeld       bool
-	cancelling      chan struct{}
-	queueEdits      map[string]*queueEdit
-	announcedUserID string
-	workspaceError  string
+	queueHeld        bool
+	cancelling       chan struct{}
+	queueEdits       map[string]*queueEdit
+	announcedUserID  string
+	deliveryOwners   map[string]Client
+	deliveryReceipts map[string]Client
+	workspaceError   string
 	// 资源协调器维护的字段（SessionResources）
 	resourceExpert    *CompiledExpert
 	connectors        []map[string]any

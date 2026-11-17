@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区。
+ * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；引用限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -360,6 +360,7 @@ export const MONKEYAI_METHODS = {
   projectsUpdate: request<ProjectUpdate>('_monkeyai/projects/update', '改名、换文件夹，或记住本机项目在侧栏是否展开、任务怎么排', shape({ ...byId, name: 'string?', cwd: 'string?', expanded: 'boolean?', sort: 'string?' })),
   projectsRemove: request<{ id: string }>('_monkeyai/projects/remove', '移除本机项目；只删这条书签，它下面的会话保留并回到主列表', shape({ ...byId })),
   projectsMove: request<ProjectMove>('_monkeyai/projects/move', '调整项目顺序：插到 beforeId 前面，null 表示末尾；返回完整列表', shape({ ...byId, beforeId: 'string|null' })),
+  sessionDeliveryResult: request<{ sessionId: string; deliveryId: string; status: 'dispatched' | 'skipped' | 'failed'; reason?: string }>('_monkeyai/session/delivery/result', '确认原始发起连接的一次性展示结果，不重放打开动作', shape({ ...session, deliveryId: 'string', status: ['dispatched', 'skipped', 'failed'], reason: 'string?' })),
   sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string; messageId?: string; direction?: HistoryDirection }>('_monkeyai/session/messages', '按记录边界游标读一页会话历史，可向前或向后', shape({ ...session, limit: 'number?', cursor: 'string?', messageId: 'string?', direction: 'string?' })),
   sessionQueue: request<SessionQueueRequest>('_monkeyai/session/queue', '读取和操作会话待发送列表', queueParams),
   sessionOutline: request<{ sessionId: string }>('_monkeyai/session/outline', '整个会话的用户轮次，供对话大纲列出并定位到某一轮', shape(session)),
@@ -487,6 +488,7 @@ export const MONKEYAI_METHODS = {
   skillPackagesChanged: notify<SkillPackagesChanged>('_monkeyai/resources/skills/packages/changed', '技能包状态增量'),
   sessionState: notify<SessionStateNotification>('_monkeyai/session/state', '会话元信息变化（状态、标题、模型等）'),
   sessionInteractionRequest: ask<InteractionReference>('_monkeyai/session/interaction/request', '按投递引用读取交互正文；回答仍走持久受理入口'),
+  sessionDelivery: notify<import('./deliverables').SessionDeliveryNotification>('_monkeyai/session/delivery', '明确交付事实与仅面向发起连接的一次性展示意图'),
   sessionMessage: notify<SessionMessageNotification>('_monkeyai/session/message', '按 ID 更新完整消息，与实时增量分开处理'),
   sessionHistoryChanged: notify<SessionHistoryChangedNotification>('_monkeyai/session/history_changed', '超大实时正文已持久保存，按修订通过 HTTP 刷新历史'),
   sessionDeleted: notify<{ sessionId: string }>('_monkeyai/session/deleted', '会话已从本机删除；单删与批删都逐个通知所有在线客户端'),

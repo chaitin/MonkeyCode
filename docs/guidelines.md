@@ -61,6 +61,7 @@
 - `SESSION-REPORTING-REVIEW.md`：会话上报方案的架构审查意见。
 - `SESSION-REPORTING-SPEC.md`：会话上报规格、常量和限制；记录轮次专家的字符串、null 与历史缺字段语义，以及后端接收和统计尚未接入的边界；历史设计状态以正文说明为准。
 - `SESSION-STORAGE-AUDIT.md`：会话存储链路与长会话性能排查；记录旧原生事件混存导致升级重建失败的根因和真实副本验证。
+- `SESSION-DELIVERABLES-PLAN.md`：首版已实现的产物交付与受控预览；记录单 MCP 工具、独立事实、真实轮次与窗口归属、保守队列和远程限制、自动化证据及待实机验收边界。
 - `SESSION-UX-BACKLOG-PLAN.md`：会话和侧栏体验的待办方案与实施状态。
 - `SKILL-LIBRARY-ON-DEMAND-PLAN.md`：技能库展示与按需准备的技术方案。
 - `UI-ARCHITECTURE.md`：应用级页面、设备工作台和添加向导；保留侧栏默认独立窗口及宿主同窗口显示能力，区分现状与后续接入。

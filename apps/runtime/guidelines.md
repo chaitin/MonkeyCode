@@ -9,6 +9,8 @@
 
 子模块：
 
+- [internal/delivery/guidelines.md](internal/delivery/guidelines.md)：单工具交付网关、逐项核验与安全回环探测。
+
 - [internal/knowledge/guidelines.md](internal/knowledge/guidelines.md)：会话凭据、动态工具范围检查、工作区图片上传与既有 MCP 入口的 HTTP 代理。
 
 - [cmd/monkeyai-runtime/guidelines.md](cmd/monkeyai-runtime/guidelines.md)

@@ -31,6 +31,9 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `deliverables.test.ts`、`deliverables-dom.test.ts`、`deliverables-presentation.test.ts`：验证显式归属与去重、历史竞态、六项折叠、设备引用，以及前台/关闭/插话关闭/断线/新输入/失败和远程回环门禁。
+- `transcript-render.test.ts` 的旧尾栏断言已按新契约更新：普通文件改动不生成成果卡片，压缩记录与源数据仍保留；未改原生历史冻结夹具。
+
 - `markdown-code.browser.mjs`、`markdown-code-preview.html`、`markdown-code-preview.tsx`：真实高亮与生产样式验证短块无无效展开入口、长块及高亮失败纯文本回退可展开/收起、内容缩短后移除入口，并保留横向滚动、复制、折叠与输入；覆盖深浅和宽窄窗口，`--electron22` 使用兼容构建，不连接真实账号，不代替 Win7 真机。
 
 - `message-quotes.browser.mjs`、`message-quotes-preview.html`、`message-quotes-preview.tsx`：真实 Chromium 的整条/选段、确认、移除、发送、来源和返回交互，覆盖深浅及窄屏；不连接真实账号，不冒充 Win7 真机。

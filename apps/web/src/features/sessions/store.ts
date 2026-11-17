@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可确认的草稿写入口、稳定消息定位、引用能力门禁、宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计按连接协商准入，设计状态按修订单调更新；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交、贴底与一次性气泡入场请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
+ * [OUTPUT]: 合并独立交付通知，历史与重连不补展示；创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计按连接协商准入，设计状态按修订单调更新；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交、贴底与一次性气泡入场请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
  * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * 搜索菜单仅递增本会话的唤起请求，不持久化或联动工具布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -21,6 +21,8 @@ import type { SessionQueueReceipt } from '@monkeyai/protocol'
 import { createQueueReader } from './queue-reader'
 import { createStreamingUpdates } from './streaming-updates'
 import { createHistoryRefresh } from './history-refresh'
+import { deliveryPresentations } from './delivery-presentation'
+import type { SessionDeliveryNotification } from '@monkeyai/protocol'
 import { createStateReader } from './state-reader'
 import { createStateEvents } from './state-events'
 import { createSessionList } from './session-list'
@@ -37,7 +39,7 @@ import { createAttention, hasRunningAgents } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
 import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
-import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromUpdate } from './transcript'
+import { applyDelivery, applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromUpdate } from './transcript'
 import { clearDrafts, flushDrafts, forgetSessionDrafts, hydrateDrafts, setDraftWriter } from './drafts'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { designCall, remoteDesignAvailable } from '@/services/design'
@@ -292,6 +294,19 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (notification.update.sessionUpdate === 'user_message_chunk' && typeof _meta?.queueMessageId === 'string' && typeof _meta.messageId === 'string' && revealQueued.delete(sessionId + ':' + _meta.queueMessageId) && !isSteer(_meta.messageOrigin)) get().revealMessage(sessionId, _meta.messageId, null)
   }
 
+  const onDelivery = (notification: SessionDeliveryNotification, replay = false) => {
+    const { sessionId, eventSeq } = notification
+    if (!replay && historyLoads.get(sessionId)?.mode !== 'older') historyBuffers.get(sessionId)?.push({ type: 'delivery', value: notification, seq: eventSeq })
+    patchView(sessionId, view => applyDelivery(view, notification))
+    if (replay) return
+    const epoch = connection.epoch()
+    void deliveryPresentations.present(notification).then(async result => {
+      if (!result || !connection.current(epoch)) return
+      const agent = await connect()
+      if (connection.current(epoch)) await agent.request('_monkeyai/session/delivery/result', { sessionId, deliveryId: notification.delivery.id, ...result })
+    }).catch(() => {})
+  }
+
   const onMessage = (notification: SessionMessageNotification) => {
     const { sessionId, message, eventSeq } = notification
     searchChanged(sessionId, eventSeq)
@@ -398,6 +413,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   }
 
   const onDisconnect = () => {
+    deliveryPresentations.clear()
     const remote = windowTarget()?.transport === 'relay'
     for (const id of Object.keys(get().views)) interactions.cancelAll(id, true)
     streaming.flushAll()
@@ -433,6 +449,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   }
 
   setHandlers({
+    onDelivery,
     onUpdate,
     onMessage,
     onHistoryChanged: change => {
@@ -521,6 +538,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           for (const event of replayable(buffered, page.eventSeq)) {
             if (event.type === 'update') onUpdate(event.value)
             else if (event.type === 'message') onMessage(event.value)
+            else if (event.type === 'delivery') onDelivery(event.value, true)
             else onSessionState(event.value, true)
           }
           flushStreaming(id)
@@ -645,6 +663,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       stateEvents.clear()
       // 换账号或重连后要能重新上报：不清的话同一个 id 会被旧记录永久挡住
       reportedReads.clear()
+      deliveryPresentations.clear()
       sessionsHooks.onReset()
       useDesignCanvas.getState().reset()
       set({ ready: false, connectError: null, reconnectAt: null, sessions: [], views: {}, attention: {}, notifications: [], notificationScope: null, subagent: null, subagentList: false })

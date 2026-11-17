@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `index.ts` 仅在当前连接分发 `_monkeyai/session/delivery`；交付事实、历史合并及一次性展示分别由会话功能与页面处理，连接读取不展开面板。
+
 index.ts 的消息引用能力仅绑定当前连接声明的 messageQuotes.version=1，断线立即失效；旧端不可静默丢弃结构化引用。
 
 - `resource-support.ts`：绑定当前连接的头像保存和 ZIP 导入能力；旧 runtime 在发送及远程操作落盘前拒绝，换连接和断线立即失效。

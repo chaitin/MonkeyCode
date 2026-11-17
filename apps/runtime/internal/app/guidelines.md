@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `deliveries.go`：暴露 runtime 自持交付 MCP；展示回执只允许当前发起连接，远程还需会话控制权限；initialize 声明 deliverables.version=1。
+
 - `message_quotes_test.go`：引用省略、null 移除、同会话、正文及选段参数回归。
 - `message_quotes_integration_test.go`：真实 ACP、队列编辑、普通发送和运行中插入的引用封装回归。
 - initialize 声明 messageQuotes.version=1；队列与草稿校验来源会话；messages 接受可选 messageId 定位原文。

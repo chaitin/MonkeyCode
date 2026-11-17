@@ -78,6 +78,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
       meta.json                         会话摘要、资源选择与投影检查点
       events.jsonl                      原始引擎会话消息
       replay.jsonl                      可重建的 UI 历史
+      deliveries.json                   runtime：独立交付事实、参数摘要、逐项结果与展示回执；不是文件版本副本
       queue.json                        待发送内容、暂停状态及在途提交标记（按需创建）
     runtime/operations/<账号哈希>/<operationId>.json
                                         runtime：持久操作类型、设备目标、参数摘要、会话映射、状态与原结果

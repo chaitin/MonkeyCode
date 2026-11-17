@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
+ * [OUTPUT]: 按独立修订合并交付和真实轮次，旧历史不覆盖新事实；合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
  * [POS]: 名称映射独立于消息分页，拒绝旧快照覆盖新名称；会话状态的纯转换层；助手资源分片保留独立附件与设备身份；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,8 @@ import { latestGoal, codePointLength } from '@monkeyai/protocol'
 import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
 import type { HistoryLoad, LoadedPage, LocalSubmission, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 import { hasRunningAgents } from './attention.ts'
+import { mergeDeliveries } from './deliverables.ts'
+import type { SessionDeliveryNotification } from '@monkeyai/protocol'
 
 // 会话投影的纯函数 reducer：输入旧 view 和一条通知，输出新 view，不碰 store，也不发请求。
 // 正文、思考、工具按事件顺序追加为 parts，只合并相邻的同类文本块；工具后续更新只改工具数据，不改块的位置。
@@ -206,7 +208,8 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
     ? { eventSeq: meta.eventSeq, updateIndex: meta.updateIndex } : undefined
   const content = !PASSIVE_UPDATES.has(notification.update.sessionUpdate)
   if (content && position && covered(previous?.lastUpdate, position)) return view
-  const next = reduceUpdate(view, notification, ids)
+  let next = reduceUpdate(view, notification, ids)
+  if (messageId && typeof meta?.turnId === 'string' && next.newerCursor === null) next = { ...next, messages: next.messages.map(message => message.id === messageId ? { ...message, turnId: meta.turnId as string } : message) }
   if (!content || !position || !messageId || next.newerCursor !== null) return next
   return { ...next, messages: next.messages.map(m => m.id === messageId ? { ...m, lastUpdate: position } : m) }
 }
@@ -426,7 +429,11 @@ export function summaryFromState(notification: SessionStateNotification): Partia
   }
 }
 
-export type BufferedEvent = { type: 'update'; value: SessionNotification; seq: number } | { type: 'state'; value: SessionStateNotification; seq: number } | { type: 'message'; value: SessionMessageNotification; seq: number }
+export function applyDelivery(view: SessionView, notification: SessionDeliveryNotification): SessionView {
+  return { ...view, deliveries: mergeDeliveries(view.deliveries, [notification.delivery]), messages: view.messages.map(message => message.id === notification.delivery.messageId && !message.turnId ? { ...message, turnId: notification.delivery.turnId } : message) }
+}
+
+export type BufferedEvent = { type: 'delivery'; value: SessionDeliveryNotification; seq: number } | { type: 'update'; value: SessionNotification; seq: number } | { type: 'state'; value: SessionStateNotification; seq: number } | { type: 'message'; value: SessionMessageNotification; seq: number }
 
 /**
  * 历史页加载期间到达的实时事件：序号不大于页面事件序号的已经包含在页面里，丢掉；
@@ -532,6 +539,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
       // 往前拼页不重放正文，才保留已有的更新版本。
       return snapshot ? snapshotMessage(previous.get(m.id), snapshot, page.eventSeq, mode !== 'older') : m
     }),
+    deliveries: mergeDeliveries(view.deliveries, page.deliveries).filter(delivery => messages!.some(message => message.turnId === delivery.turnId) || atLatest && delivery.revision > page.eventSeq),
     toolCalls: toolCalls!,
     pages: pages!,
     historySeq: atLatest ? page.eventSeq : view.historySeq,
