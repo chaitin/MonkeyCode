@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号正文读写、版本与权限快照、共享 Markdown 编辑器和目录导航。
+ * [INPUT]: 依赖账号正文读写及图片读取、版本与权限快照、共享 Markdown 编辑器和目录导航。
  * [OUTPUT]: 提供原地新建与编辑、专注模式、视图与导入菜单、保存及草稿离开确认。
  * [POS]: 知识库正文区域的编辑边界；固定操作栏，正文填满剩余空间，冲突保留原稿和读取版本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -20,6 +20,7 @@ import { readKnowledgeFile, type KnowledgeClient } from '@/services/knowledge-ba
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
 import { knowledgeWriteError } from '@/features/settings/knowledge-permissions'
 import { isPlainKnowledgeDocument } from '@/features/settings/knowledge-document-format'
+import { useKnowledgeImages } from '@/features/settings/KnowledgeDocumentImage'
 import { KnowledgeError, KnowledgeLoading } from './KnowledgeBaseListControls'
 import './knowledge-document-editor.css'
 
@@ -35,6 +36,7 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
   const { t } = useTranslation()
   const load = useCallback(() => documentId ? client.document(id, documentId) : Promise.resolve(null), [client, id, documentId])
   const state = useKnowledgeQuery(load)
+  const images = useKnowledgeImages(client, id)
   const [draft, setDraft] = useState<KnowledgeDocumentInput>({ title: '', content: '', source_type: 'text', mime_type: 'text/markdown' })
   const original = useRef(draft), alive = useRef(true), sending = useRef(false)
   const [busy, setBusy] = useState(false), [importing, setImporting] = useState(false)
@@ -131,7 +133,7 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
       {bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES && <p className="knowledge-editor-error" role="alert">{t('settings.knowledgeBases.contentLimit')}</p>}
       {state.error ? <KnowledgeError error={state.error} onRetry={state.refresh} /> : state.loading ? <KnowledgeLoading documents /> :
         plain ? <Textarea id="kb-doc-content" aria-label={t('settings.knowledgeBases.content')} aria-describedby="kb-doc-usage" aria-invalid={bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES || undefined} readOnly={disabled || !writeAllowed} value={draft.content} onChange={event => setDraft(value => ({ ...value, content: event.target.value }))} className="knowledge-editor-plain" />
-          : <MarkdownEditor view={{ mode, onChange: setMode }} fill id="kb-doc-content" label={t('settings.knowledgeBases.content')} describedBy="kb-doc-usage" invalid={bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES} disabled={disabled || !writeAllowed} value={draft.content} onChange={content => setDraft(value => ({ ...value, content }))} labels={key => t('settings.knowledgeBases.editor.' + key)} />}
+          : <MarkdownEditor view={{ mode, onChange: setMode }} images={images} fill id="kb-doc-content" label={t('settings.knowledgeBases.content')} describedBy="kb-doc-usage" invalid={bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES} disabled={disabled || !writeAllowed} value={draft.content} onChange={content => setDraft(value => ({ ...value, content }))} labels={key => t('settings.knowledgeBases.editor.' + key)} />}
     </form>
     <AlertDialog open={Boolean(pendingLeave)} onOpenChange={open => { if (!open) { pendingLeaveRef.current?.cancel?.(); pendingLeaveRef.current = null; setPendingLeave(null) } }}><AlertDialogContent>
       <AlertDialogHeader><AlertDialogTitle>{t('settings.knowledgeBases.discardTitle')}</AlertDialogTitle><AlertDialogDescription>{t('settings.knowledgeBases.discardHint')}</AlertDialogDescription></AlertDialogHeader>

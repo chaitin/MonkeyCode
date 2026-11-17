@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖平台网络、文件写入与可信窗口的保存对话框。
- * [OUTPUT]: 提供远程图片读取与用户指定位置的图片保存；拒绝或结束读取时取消响应并释放正文。
+ * [OUTPUT]: 提供至多 8 MiB 的远程图片读取与至多 32 MiB 的原图保存；拒绝或结束读取时取消响应并释放正文。
  * [POS]: 主进程图片边界；限制协议、响应类型、大小与读取时间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,8 @@ type AttachmentPreview = { kind: 'image'; dataUrl: string } | { kind: 'unavailab
 
 /** 与附件预览一致的大小上限 */
 const MAX_BYTES = 8 * 1024 * 1024
+/** 原图保存覆盖知识库允许的图片大小，不受缩略图读取预算限制。 */
+const MAX_SAVE_BYTES = 32 * 1024 * 1024
 const TIMEOUT_MS = 15_000
 
 export async function fetchRemoteImage(url: unknown, fetchImpl: DesktopPlatform['fetch'] = (input, init) => desktopPlatform().fetch(input, init)): Promise<AttachmentPreview> {
@@ -67,7 +69,7 @@ export async function saveImage(event: IpcMainInvokeEvent, dataUrl: unknown, nam
   const match = typeof dataUrl === 'string' ? /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl) : null
   if (!match) throw new Error(ErrorCode.invalidPath)
   const data = Buffer.from(match[2], 'base64')
-  if (!data.byteLength || data.byteLength > MAX_BYTES) throw new Error(ErrorCode.invalidPath)
+  if (!data.byteLength || data.byteLength > MAX_SAVE_BYTES) throw new Error(ErrorCode.invalidPath)
   const type = match[1].toLowerCase()
   let suggested = basename(typeof name === 'string' && name.trim() ? name.trim() : 'image').replace(/[\\/:*?"<>|\0]/g, '_')
   if (!extname(suggested) && EXTENSIONS[type]) suggested += EXTENSIONS[type]

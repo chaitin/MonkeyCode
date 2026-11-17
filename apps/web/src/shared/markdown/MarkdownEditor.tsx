@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖受控 Markdown 草稿、Tiptap 编辑扩展、共享阅读组件与双语标签。
+ * [INPUT]: 依赖受控 Markdown 草稿、Tiptap 编辑扩展、上层图片能力、共享阅读组件与双语标签。
  * [OUTPUT]: 导出编辑器与视图类型；真实编辑才回传 Markdown，fill 填满父容器，view 将模式切换交给页面菜单。
  * [POS]: 共享正文编辑边界；保存、容量、权限和冲突由调用方控制。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,15 +9,17 @@ import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { Button } from '@monkeyai/ui/components/button'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Markdown } from '@/shared/markdown/Markdown'
+import { MarkdownImageContext, type MarkdownImages } from './MarkdownImage'
 import { MarkdownEditorToolbar, type MarkdownEditorLabels } from './MarkdownEditorToolbar'
 import { markdownEditorExtensions, prepareMarkdown } from './editor-extensions'
 import './markdown-editor.css'
 
 export type MarkdownEditorMode = 'rich' | 'source' | 'preview'
-export function MarkdownEditor({ value, onChange, disabled = false, fill = false, id, label, describedBy, invalid, labels, view }: {
+export function MarkdownEditor({ value, onChange, disabled = false, fill = false, id, label, describedBy, invalid, labels, view, images }: {
   value: string; onChange(value: string): void; disabled?: boolean; fill?: boolean; id: string; label: string
   describedBy?: string; invalid?: boolean; labels: MarkdownEditorLabels
   view?: { mode: MarkdownEditorMode; onChange(mode: MarkdownEditorMode): void }
+  images?: MarkdownImages
 }) {
   const [localMode, setLocalMode] = useState<MarkdownEditorMode>('rich')
   const mode = view?.mode ?? localMode
@@ -42,10 +44,16 @@ export function MarkdownEditor({ value, onChange, disabled = false, fill = false
     if (!editor || mode !== 'rich' || emitted.current === value) return
     const doc = prepareMarkdown(editor, value)
     if (!doc) { setUnsupported(true); setMode('source'); return }
-    editor.chain().setMeta('addToHistory', false).setContent(doc, { emitUpdate: false }).run()
-    baseline.current = { source: value, doc: editor.state.doc }
-    emitted.current = value
-    setUnsupported(false)
+    let active = true
+    // React 图片节点会同步挂载；离开 effect 栈再更新，取消已过期的正文同步。
+    queueMicrotask(() => {
+      if (!active || editor.isDestroyed) return
+      editor.chain().setMeta('addToHistory', false).setContent(doc, { emitUpdate: false }).run()
+      baseline.current = { source: value, doc: editor.state.doc }
+      emitted.current = value
+      setUnsupported(false)
+    })
+    return () => { active = false }
   }, [editor, value, mode, setMode])
   useEffect(() => { editor?.setEditable(!disabled && mode === 'rich', false) }, [editor, disabled, mode])
   return <div className="markdown-editor" data-fill={fill || undefined} data-disabled={disabled || undefined} data-invalid={invalid || undefined}>
@@ -58,9 +66,9 @@ export function MarkdownEditor({ value, onChange, disabled = false, fill = false
     {unsupported && mode === 'source' && <p className="markdown-editor-notice" role="status">{labels('unsupported')}</p>}
     <div className="markdown-editor-rich" hidden={mode !== 'rich'}>
       {editor && <MarkdownEditorToolbar editor={editor} disabled={disabled} labels={labels} />}
-      <EditorContent editor={editor} className="markdown-editor-body" />
+      <MarkdownImageContext.Provider value={images ?? null}><EditorContent editor={editor} className="markdown-editor-body" /></MarkdownImageContext.Provider>
     </div>
     {mode === 'source' && <Textarea id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid || undefined} readOnly={disabled} value={value} onChange={event => { emitted.current = null; onChange(event.target.value) }} className="markdown-editor-source" spellCheck={false} />}
-    {mode === 'preview' && <div className="markdown-editor-preview">{preview.trim() ? <Markdown text={preview} /> : <p className="text-muted-foreground">{labels('empty')}</p>}</div>}
+    {mode === 'preview' && <div className="markdown-editor-preview">{preview.trim() ? <Markdown text={preview} images={images} /> : <p className="text-muted-foreground">{labels('empty')}</p>}</div>}
   </div>
 }

@@ -95,6 +95,28 @@
       }
     },
     {
+      "name": "_monkeyai/kb/assets/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按当前账号读取知识库正文图片，返回 data URL 和原始路径",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/kb/save",
       "direction": "client→runtime",
       "kind": "request",

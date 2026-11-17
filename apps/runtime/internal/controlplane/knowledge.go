@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号 API、知识库权限校验和强 ETag 校验。
-// [OUTPUT]: 提供知识库及目录节点的分页读取、按权限写入与重学，保留原文档版本和父节点。
+// [OUTPUT]: 提供知识库及目录节点的分页读取、按权限写入与重学，正文图片委托账号读取，保留原文档版本和父节点。
 // [POS]: 知识库控制面适配；正文不进入配置目录，写入不自动重放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -193,6 +193,10 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 	path, err := knowledgePath(id, documentID)
 	if err != nil {
 		return nil, err
+	}
+	if action == "assets/get" {
+		name, _ := p["name"].(string)
+		return c.knowledgeAsset(ctx, id, name)
 	}
 	if action == "permissions/list" || action == "permissions/update" {
 		return c.knowledgePermissions(ctx, action, id, p)

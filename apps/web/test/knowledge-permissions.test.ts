@@ -29,6 +29,8 @@ const loader = createSourceLoader({
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', null, text) },
   '@/services/knowledge-bases': {}, '@/features/settings/store': { useSettings: (selector: (s: typeof search) => unknown) => selector(search) },
+  '@/features/settings/KnowledgeBaseIcon': { KnowledgeBaseIcon: () => null },
+  '@/shared/notify-error': { notifyError() {} },
   '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error), friendlyError: (error: unknown) => error instanceof Error ? error.message : String(error) },
   sonner: { toast: { success() {}, error() {} } },
 })

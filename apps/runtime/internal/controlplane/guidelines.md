@@ -55,4 +55,7 @@
 - `devices_test.go`：真实 HTTP/HTTPS 验证目录分页、账号、票据身份与禁止重定向；覆盖别名字节边界、请求内容、服务端拒绝和无效写入回执。
 - `sharing_test.go`：HTTP 回归覆盖含知识库的直接授权查询、用户与分组追加和撤销、非创建者及团队资源零写入、对象数量限制、根组保留和旧服务端列表兼容。
 
+- `knowledge_assets.go`：按已校验库 ID 和内容摘要文件名读取正文图片；使用账号 OAuth，每次由服务端验权，拒绝跳转和非位图，保留 32 MiB 原图预算。
+- `knowledge_assets_test.go`：真实 HTTP 验证原图字节、撤权无缓存、坏路径零请求、超限与假图片及跳转拒绝。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

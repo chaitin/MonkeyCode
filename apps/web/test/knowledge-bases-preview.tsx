@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与知识库整页、默认资源偏好、原生窗口入口、全局 Provider 和隔离账号内存资料及支持离开阻止的数据路由。
- * [OUTPUT]: 提供中英文、嵌套目录、自定义图标及失败回退、长名称与简介、明暗主题、空态、功能缺失、网络失败及多层分组读写授权的可操作预览。
+ * [OUTPUT]: 提供中英文、嵌套目录、自定义图标、正文图片及失败回退、长名称与简介、明暗主题、空态、功能缺失、网络失败及多层分组读写授权的可操作预览。
  * [POS]: 知识库浏览器夹具；新增、编辑、删除、移动、批量与共享仅修改内存，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,6 +59,18 @@ const iconContext = iconCanvas.getContext('2d')!
 iconContext.fillStyle = '#dc7c32'; iconContext.fillRect(0, 0, 48, 32)
 iconContext.fillStyle = '#ffffff'; iconContext.fillRect(12, 8, 10, 16); iconContext.fillRect(26, 8, 10, 16)
 const iconDataUrl = iconCanvas.toDataURL('image/png')
+// ---- 正文图片夹具：复用账号取图链路，不依赖浏览器 Cookie ----
+const assetName = 'a'.repeat(64) + '.png'
+const assetCanvas = document.createElement('canvas')
+assetCanvas.width = 640; assetCanvas.height = 240
+const assetContext = assetCanvas.getContext('2d')!
+assetContext.fillStyle = '#eaf2ff'; assetContext.fillRect(0, 0, 640, 240)
+assetContext.fillStyle = '#2457a7'; assetContext.font = 'bold 30px sans-serif'; assetContext.fillText('Knowledge image', 40, 65)
+for (let i = 0; i < 3; i++) {
+  assetContext.fillStyle = ['#2457a7', '#398476', '#d59639'][i]
+  assetContext.fillRect(40 + i * 195, 105, 170, 90)
+}
+const assetDataUrl = assetCanvas.toDataURL('image/png')
 const grants = new Map<string, KnowledgeGrant[]>(bases.filter(kb => kb.user?.id === userId).map(kb => [kb.id, [{ id: uuid(800), user_id: shareUsers[0].id, user: shareUsers[0], access_level: 'read_only' }]]))
 let documents: KnowledgeDocument[] = bases.flatMap(kb => Array.from({ length: 6 }, (_, i) => ({
   id: uuid(Number(kb.id.slice(-2)) * 100 + i), kb_id: kb.id,
@@ -78,6 +90,9 @@ documents.push(...bases.flatMap(kb => Array.from({ length: 3 }, (_, i): Knowledg
   source_type: 'text', file_name: null, content: '', status: 'learned', error_message: null,
 }))))
 for (const doc of documents.filter(doc => doc.node_type === 'document')) doc.content += '\n\n> **重点说明**\n\n| 场景 | 能力 |\n| --- | --- |\n| 办公 | 文档 |\n\n```ts\nconst ready = true\n```'
+if (params.get('scene') === 'images') {
+  for (const doc of documents.filter(doc => doc.node_type === 'document')) doc.content = `# 首页\n\n个人学习知识库的入口。\n\n![知识结构](/api/kb/${doc.kb_id}/assets/${assetName})\n\n## 正在学\n\n图片引用保留服务端原始地址。`
+}
 if (params.get('scene') === 'empty-directory') documents = []
 if (params.get('scene') === 'long') {
   const first = documents[0]
@@ -89,12 +104,15 @@ window.monkeyai = {
   ...createBrowserHost(), kind: 'electron', platform: 'darwin',
   knowledgeBases: nativeKnowledge ?? { open: async (_scope, id) => { const url = new URL(location.href); url.searchParams.set('kb', id); location.assign(url) } },
   accountRequest: async (method, input) => {
-    const p = input as ShareTargets & { remove?: boolean; grants?: KnowledgeGrantInput[]; expectedRevision?: number; id?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput & Partial<KnowledgeDocumentMove> & KnowledgeDocumentBatch }
+    const p = input as ShareTargets & { remove?: boolean; grants?: KnowledgeGrantInput[]; expectedRevision?: number; id?: string; name?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput & Partial<KnowledgeDocumentMove> & KnowledgeDocumentBatch }
     await new Promise(resolve => setTimeout(resolve, params.get('scene') === 'loading' ? 60000 : 160))
     if (params.get('scene') === 'error') return { error: { code: -32600, message: 'Invalid request', data: { reason: 'knowledge_unavailable' } } }
     if (params.get('scene') === 'network-error') return { error: { code: -32603, message: 'connection_refused' } }
     let result: unknown
-    if (method === '_monkeyai/kb/image') {
+    if (method === '_monkeyai/kb/assets/get') {
+      if (!bases.some(kb => kb.id === p.id) || p.name !== assetName || params.has('fail-asset')) return { error: { code: -32603, message: 'knowledge_image_unavailable' } }
+      result = { path: `/api/kb/${p.id}/assets/${p.name}`, dataUrl: assetDataUrl }
+    } else if (method === '_monkeyai/kb/image') {
       const kb = bases.find(kb => kb.id === p.id)
       if (!kb?.avatar_path || params.has('fail-image')) return { error: { code: -32603, message: 'resource_image_unavailable' } }
       result = { path: kb.avatar_path, dataUrl: iconDataUrl }

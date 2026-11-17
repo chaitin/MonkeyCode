@@ -27,6 +27,8 @@ const dependencies = {
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('article', { 'data-preview': true }, text) },
   '@/services/knowledge-bases': {}, '@/features/settings/store': { useSettings: () => undefined },
+  '@/features/settings/KnowledgeBaseIcon': { KnowledgeBaseIcon: () => null },
+  '@/shared/notify-error': { notifyError() {} },
   '@/shared/errors': { errorMessage: String, friendlyError: String }, sonner: { toast: { success() {} } },
 }
 const loader = createSourceLoader(dependencies)

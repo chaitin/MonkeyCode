@@ -1,26 +1,20 @@
 /**
- * [INPUT]: 依赖 Tiptap 的 Markdown、基础格式、表格、任务列表与图片扩展。
+ * [INPUT]: 依赖 Tiptap 的 Markdown、基础格式、表格、任务列表、图片扩展与图片节点视图。
  * [OUTPUT]: 提供编辑扩展和 Markdown 往返校验；不支持的语法保留在源码模式。
- * [POS]: Markdown 编辑器的格式边界；图片保留地址，不在编辑时请求远程资源。
+ * [POS]: Markdown 编辑器的格式边界；图片保留原始地址，显示由上层注入能力决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { decodeHtmlEntities, type Editor } from '@tiptap/react'
+import { decodeHtmlEntities, ReactNodeViewRenderer, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Markdown } from '@tiptap/markdown'
 import { TableKit } from '@tiptap/extension-table'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import Image from '@tiptap/extension-image'
+import { MarkdownEditorImage } from './MarkdownEditorImage'
 
 const ReferenceImage = Image.extend({
   addNodeView() {
-    return ({ node }) => {
-      const dom = document.createElement('span')
-      dom.className = 'markdown-editor-image'
-      dom.title = String(node.attrs.src ?? '')
-      dom.textContent = String(node.attrs.alt || node.attrs.src || 'Image')
-      dom.contentEditable = 'false'
-      return { dom }
-    }
+    return ReactNodeViewRenderer(MarkdownEditorImage)
   },
 })
 

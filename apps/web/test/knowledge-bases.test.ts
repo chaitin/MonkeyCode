@@ -90,6 +90,7 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     '@/features/settings/resources': { RESOURCE_CATEGORIES: ['team', 'mine', 'shared'], resourceSharingSummary: () => '', resourceOwnerSummary: () => '' },
     '@/features/settings/ResourceAvatar': { ResourceAvatar: () => null },
     '@/features/settings/ExpertAvatarFallback': { ExpertAvatarFallback: () => null },
+    '@/shared/notify-error': { notifyError() {} },
     '@/shared/errors': { errorMessage: (value: unknown) => String(value), friendlyError: (value: string) => value },
     sonner: { toast: { success() {}, error() {} } },
   })

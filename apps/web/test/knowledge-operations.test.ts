@@ -16,6 +16,8 @@ Object.defineProperty(window, 'PointerEvent', { configurable: true, value: windo
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
 const loader = createSourceLoader({
+  '@/features/settings/KnowledgeBaseIcon': { KnowledgeBaseIcon: () => null },
+  '@/shared/notify-error': { notifyError() {} },
   './shared': { RefreshResources: () => null },
   '@monkeyai/protocol': protocol, 'react-i18next': fakeTranslation(),
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},

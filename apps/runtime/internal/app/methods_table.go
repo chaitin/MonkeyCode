@@ -28,6 +28,12 @@ var methodFields = map[string][]fieldRule{
 		{Key: "userId", Type: "string"},
 		{Key: "id", Type: "string"},
 	},
+	"_monkeyai/kb/assets/get": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "name", Type: "string"},
+	},
 	"_monkeyai/kb/save": {
 		{Key: "serverUrl", Type: "string"},
 		{Key: "userId", Type: "string"},

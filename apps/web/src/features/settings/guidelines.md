@@ -56,4 +56,6 @@ setKnowledgeBaseEnabled 沿资源偏好队列保存 knowledge_base_ids；与其�
 - `KnowledgeBaseIcon.tsx`：知识库列表、详情与会话选择共用图标；绑定当前账号取图，等比显示自定义图片，缺省、加载中或失败回退资料夹；新摘要触发失败重试，同版本成功图片复用缓存，不建立执行设备连接。
 - `useResourceImage.ts`：资源头像和知识库图标共用的 64 项内存缓存；账号、观察路径和实际路径共同隔离版本；错版、请求失败与解码失败移除缓存，在途旧结果不能覆盖当前图片。
 
+- `KnowledgeDocumentImage.tsx`：为当前库的 Markdown 资源路径注入账号图片读取；失败可重试，成功可缩放；查看器经宿主保存原图及资源文件名，保存期间禁用重复操作；不读取本机或外站，不持久缓存正文图片。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
