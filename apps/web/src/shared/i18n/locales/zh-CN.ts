@@ -4,6 +4,7 @@
  * [POS]: 含多段引用数量、总预算与旧端提示、失败备份和“跳转原文”导航文案的全局中文界面资源，聚合浏览器、计费与设置模块文本。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
+ * 成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingZh } from './image-processing.ts'
@@ -13,7 +14,7 @@ import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
   imageProcessing: imageProcessingZh,
-  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openFolder: '打开文件夹', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看全部 {{count}} 项', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
+  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openFolder: '打开文件夹', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
   quote: {
     label: '消息引用', user: '你', assistant: '助手', excerpt: '选段',
     viewSource: '跳转原文', remove: '移除引用',

@@ -42,7 +42,7 @@
 - `session-ui-state.ts`：旧变更面板迁入文件并去重，丢弃不再匹配的网格尺寸；缓存文件范围、树显隐和宽度，输出统一的目录宽度约束。共用 workspaceChatSide/Width/Height 保存四边停靠和尺寸；SessionWorkspace 使用账号与会话组合键，旧 designChat 字段保留迁移读取；按会话保存本机布局，含设计对话栏四边停靠、宽度和高度；媒体模型等执行配置由 runtime 的会话投影提供，不再从布局缓存回显。
 - `workspace-image-drag.ts`：工作区图片拖动到消息输入区的元数据约定。
 - `workspace-path.ts`：跨平台工作区路径、file URI 和临时文件引用的显示与解析；复制完整路径时解码 URI、保留 UNC 主机，没有来源目录时不虚构根路径。
-- `workspace-reference.ts`：聊天与工作区共用的打开回调，携带来源会话、设备引用、文件类型和代码位置。
+- `workspace-reference.ts`：聊天与工作区共用的打开回调，携带来源会话、设备引用、文件类型和代码位置；目录入口可携带显式完整产物列表以打开应用内工作区总览。
 
 子模块：
 

@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 明确交付列表、设备目标与页面注入的文件、浏览器和草稿追加入口。
- * [OUTPUT]: 独立放大的柔和底色文件卡片与彩色分类图标，按内容定宽并全部单行横排，支持横向滚动与纵向滚轮转换，首尾交回对话滚动；悬停或聚焦加轻阴影并显示右下优先、碰边转左下的三点菜单，仅提供打开文件夹、添加到对话框和复制路径。
+ * [OUTPUT]: 提供页面可复用的柔和底色文件卡片与彩色分类图标，对话默认仅展示一项，淡色文字与小箭头的查看更多产物按钮显示完整数量并在对话右侧打开应用内工作区完整总览；悬停或聚焦加轻阴影并显示右下优先、碰边转左下的三点菜单，仅提供打开文件夹、添加到对话框和复制路径。
  * [POS]: 复用公共菜单和文件预览；本机无设备引用时沿用 file URL 附件，远程不回退本机路径；添加只改草稿，菜单关闭后再聚焦输入框。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Copy01Icon, Link01Icon, FolderOpenIcon, MessageAdd01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, Copy01Icon, Link01Icon, FolderOpenIcon, MessageAdd01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
 import { deviceFileKey, sameDevice, type SessionDeliverable, type SessionDelivery } from '@monkeyai/protocol'
 import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -32,34 +32,17 @@ type CardActions = {
 
 export function DeliverableCards({ deliveries, ...actions }: CardActions & { deliveries: SessionDelivery[] }) {
   const { t } = useTranslation()
-  const row = useRef<HTMLDivElement>(null)
   const items = deliveredItems(deliveries)
-  useEffect(() => {
-    const el = row.current
-    if (!el) return
-    const onWheel = (event: WheelEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
-      const max = el.scrollWidth - el.clientWidth
-      if (max <= 0) return
-      const delta = event.deltaY * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? el.clientWidth : 1)
-      const next = Math.max(0, Math.min(max, el.scrollLeft + delta))
-      if (next === el.scrollLeft) return
-      event.preventDefault()
-      el.scrollLeft = next
-    }
-    // 直接注册非被动监听，转换滚轮时才能阻止对话同时上下滚动。
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [items.length])
   if (!items.length) return null
   return <section className="deliverables" aria-label={t('deliverables.label')}>
-    <div ref={row} className="deliverables-list attachment-grid" tabIndex={0}>
-      {items.map(item => <DeliverableCard key={item.id} item={item} {...actions} />)}
+    <div className="deliverables-list attachment-grid">
+      {items.slice(0, 1).map(item => <DeliverableCard key={item.id} item={item} {...actions} />)}
     </div>
+    {items.length > 1 && <Button type="button" variant="link" size="sm" className="deliverables-toggle" disabled={!actions.onOpenFile} onClick={() => actions.onOpenFile?.('.', { kind: 'directory', origin: { sessionId: actions.sessionId, cwd: actions.cwd }, deliverables: items })}><span>{t('deliverables.showAll', { count: items.length })}</span><HugeiconsIcon icon={ArrowRight01Icon} size={14} className="deliverables-toggle-chevron" aria-hidden="true" /></Button>}
   </section>
 }
 
-function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowser, onAddToChat }: CardActions & { item: SessionDeliverable }) {
+export function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowser, onAddToChat }: CardActions & { item: SessionDeliverable }) {
   const { t } = useTranslation()
   const addAfterClose = useRef<'none' | 'pending' | 'done'>('none')
   const target = windowTarget()

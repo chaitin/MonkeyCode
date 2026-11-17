@@ -39,9 +39,12 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 - `session-request-reminders.test.ts`：真实通知和会话状态验证前台去重、后台与离开后的补发、返回自动撤下、同一问题不重弹、新问题独立提醒、回答及撤销清理，以及历史浏览时的轻提示和用户主动定位。
 
-- `deliverables-scroll.test.ts`：真实成果 DOM 验证纵向滚轮转换、首尾与无溢出放行、像素/行/页单位、横向与修饰键手势保留，以及空列表后到达和卸载清理。
+- `deliverables-scroll.test.ts`：真实成果 DOM 验证单项预览与工作区导航均不拦截对话滚轮与缩放手势，以及零/一项无查看更多入口、两项起显示入口。
 
-- `deliverables.test.ts`、`deliverables-dom.test.ts`、`deliverables-presentation.test.ts`：验证显式归属与去重、历史竞态、全量单行成果、设备引用，以及前台/关闭/插话关闭/断线/新输入/失败和远程回环门禁。
+- `deliverables-preview.html` / `deliverables-preview.tsx`：真实成果、四边会话布局、工作区与路由回调的隔离浏览器夹具，验证完整数量入口、桌面右侧双列无路径产物卡片及三点菜单、窄屏可用、聊天单卡预览、工作区完整列表、文件预览、网址导航选择、输入与滚动；不访问真实账号或外部网址，不代替 Win7 真机。
+- `workspace-deliverables.test.ts`：真实成果入口、路由回调与工作区状态验证完整去重数量与总览、无路径同款卡片、三点菜单三项操作、右侧打开、不改全局偏好、保留草稿及宽高、普通文件不改停靠、聊天始终一项、文件与网址导航、来源设备保留、远程回环禁用、账号和会话隔离，以及产物列表不写本地偏好。
+
+- `deliverables.test.ts`、`deliverables-dom.test.ts`、`deliverables-presentation.test.ts`：验证显式归属与去重、历史竞态、固定一项与更多产物工作区导航、设备引用，以及前台/关闭/插话关闭/断线/新输入/失败和远程回环门禁。
 - `transcript-render.test.ts` 的旧尾栏断言已按新契约更新：普通文件改动不生成成果卡片，压缩记录与源数据仍保留；未改原生历史冻结夹具。
 
 - `markdown-code.browser.mjs`、`markdown-code-preview.html`、`markdown-code-preview.tsx`：真实高亮与生产样式验证短块无无效展开入口、长块及高亮失败纯文本回退可展开/收起、内容缩短后移除入口，并保留横向滚动、复制、折叠与输入；覆盖深浅和宽窄窗口，`--electron22` 使用兼容构建，不连接真实账号，不代替 Win7 真机。

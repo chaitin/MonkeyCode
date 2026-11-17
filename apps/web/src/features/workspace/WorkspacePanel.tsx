@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖设备目标、终端能力、带来源会话的文件/目录状态、浏览器占用与各面板。
+ * [INPUT]: 依赖设备目标、终端能力、带来源会话的文件/目录及显式双列产物总览状态与页面注入的卡片、浏览器占用与各面板。
  * [OUTPUT]: 提供工作区与独立工具内容；fixedTab 固定面板身份，active 控制后台副作用，多个工具不再互相替换。工作区页签保持瞬间换色，不使用分段滑板。
  * [POS]: workspace 组合入口；终端按目标能力开放，只有用户切入页签产生创建意图。鸿蒙不提供应用内浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { BrowserIcon, CloudIcon, ComputerTerminal01Icon, Folder01Icon, Globe02Icon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
@@ -18,6 +18,7 @@ import { clientTerminals } from '@/services/terminal/index.ts'
 import { BrowserPane } from './BrowserPane'
 import { TerminalPane } from './TerminalPane'
 import { FilesWorkspace } from './FilesWorkspace'
+import { WorkspaceDeliverables } from './WorkspaceDeliverables'
 import { WorkspaceViewModes } from './WorkspaceToolbar'
 import type { WorkspaceTab } from './store'
 import { useEmbeddedBrowserHolder } from './embedded-browser-lease'
@@ -29,15 +30,16 @@ const TABS = [
 ] as const
 
 const NO_FILES: SessionFileChange[] = []
+type RenderDeliverable = ComponentProps<typeof WorkspaceDeliverables>['renderItem']
 
 /** 工作区可放在右栏或设计主展示区；目录和改动文件由组合层传入，不读取会话 store。 */
-export function WorkspacePanel({ cwd, files = NO_FILES, browserControl, navigation, navigationOnly = false, fixedTab, active = true }: { cwd?: string; files?: SessionFileChange[]; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean; fixedTab?: WorkspaceTab; active?: boolean }) {
+export function WorkspacePanel({ cwd, files = NO_FILES, renderDeliverable, browserControl, navigation, navigationOnly = false, fixedTab, active = true }: { cwd?: string; files?: SessionFileChange[]; renderDeliverable?: RenderDeliverable; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean; fixedTab?: WorkspaceTab; active?: boolean }) {
   const panel = useContextPanel()
   if ((!fixedTab && !panel.visible) || cwd === undefined) return null
-  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={cwd} files={files} browserControl={browserControl} navigation={navigation} navigationOnly={navigationOnly} fixedTab={fixedTab} active={active} />
+  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={cwd} files={files} renderDeliverable={renderDeliverable} browserControl={browserControl} navigation={navigation} navigationOnly={navigationOnly} fixedTab={fixedTab} active={active} />
 }
 
-function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigationOnly = false, fixedTab, active }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean; fixedTab?: WorkspaceTab; active: boolean }) {
+function WorkspaceBody({ panel, cwd, files, renderDeliverable, browserControl, navigation, navigationOnly = false, fixedTab, active }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; renderDeliverable?: RenderDeliverable; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean; fixedTab?: WorkspaceTab; active: boolean }) {
   const { t } = useTranslation()
   const { scope } = panel
   const view = { ...panel.view, tab: (fixedTab ?? panel.view.tab) === 'changes' ? 'files' : fixedTab ?? panel.view.tab }
@@ -120,7 +122,8 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
           {terminalSupport ? <TerminalPane scope={scope} active={active && view.tab === 'terminal'} /> : <p role="status" className="p-4 text-sm text-muted-foreground">{t('errors.codes.terminal_unavailable')}</p>}
         </TabsContent>}
         {(!fixedTab || fixedTab === 'files' || fixedTab === 'changes') && <TabsContent value="files" keepMounted className="workspace-tab-body">
-          <FilesWorkspace scope={scope} cwd={cwd} files={files} view={view} active={active && view.tab === 'files'} />
+          {view.deliverables && renderDeliverable ? <WorkspaceDeliverables items={view.deliverables} origin={view.directoryOrigin ?? { sessionId: scope.sessionId, cwd }} onOpenFile={panel.openWorkspaceFile} renderItem={renderDeliverable} />
+            : <FilesWorkspace scope={scope} cwd={cwd} files={files} view={view} active={active && view.tab === 'files'} />}
         </TabsContent>}
       </Tabs>
     </aside>
