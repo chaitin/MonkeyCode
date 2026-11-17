@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、会话 store 、本机窗口目标与 DOM 替身。
- * [OUTPUT]: 验证会话和项目右键菜单、长按及点击隔离，以及鼠标移到另一条对话时收起已打开的菜单；长标题使用行内滚动，不挂载悬停卡。
+ * [OUTPUT]: 验证会话和项目菜单互斥、长按及点击隔离；鼠标移动不关闭菜单或改变操作目标；长标题使用行内滚动，不挂载悬停卡。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ test('sidebar titles restore inline scrolling without mounting hover cards', () 
 })
 
 // 侧栏右键：会话行和项目标题弹整栏共用的那份菜单，条目和 ⋯ 一样；别处放行给全局编辑菜单；触屏长按后松手的那次点击不算数。
-test('right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click', { timeout: UI_TEST_TIMEOUT }, async t => {
+test('session and project menus keep their target, switch exclusively, pass through other spots, and isolate long-press clicks', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')
@@ -181,17 +181,40 @@ test('right-clicking a session or project opens the shared row menu, other spots
   await click(link('c'))
   assert.equal(page(), 'c', 'a keyboard activation is never taken for the long-press release')
 
-  // 三个点或右键菜单开着时，鼠标移到另一条对话上，之前那张菜单收起。移回自己这一行不收。
+  // 右键或点击打开的菜单保持原目标；经过其他会话、项目或移出侧栏都不代表取消操作。
   const row = (id: string) => link(id).closest('[data-context-session]')!
-  const enterRow = async (id: string) => React.act(async () => { row(id).dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })) })
+  let hovered: Element = row('c')
+  const hover = async (node: Element) => React.act(async () => {
+    hovered.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: node }))
+    node.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: hovered }))
+    hovered = node
+  })
+  const assertHoverKeepsMenu = async (id: string) => {
+    assert.equal(container.querySelectorAll('[role="menu"]').length, 1, 'only one row menu can be open')
+    const openedMenu = menu()
+    assert.ok(openedMenu)
+    for (const target of [row(id), row(id === 'a' ? 'c' : 'a'), projectButton(), document.body]) {
+      await hover(target)
+      assert.equal(menu(), openedMenu, 'pointer movement keeps the existing menu mounted')
+      assert.equal(row(id).getAttribute('data-menu-open'), 'true', 'the menu stays attached to the original session')
+      assert.equal(row(id === 'a' ? 'c' : 'a').getAttribute('data-menu-open'), null)
+    }
+  }
+  await assertHoverKeepsMenu('c')
+  // 直接切换入口，父侧栏必须保持互斥，不能依赖悬停或外部点击先关掉旧菜单。
   await React.act(async () => { row('a').querySelector<HTMLButtonElement>('[data-floating-toggle]')!.click() })
   assert.ok(menuItem('nav.rename'), 'the session ⋯ menu opens')
-  await enterRow('a')
-  assert.ok(menu(), 'hovering the same row keeps its menu')
-  await enterRow('c')
-  assert.equal(menu(), null, 'hovering another conversation closes the open menu')
-  assert.equal(await rightClick(link('a')), true)
-  assert.ok(menu())
-  await enterRow('c')
-  assert.equal(menu(), null, 'hovering another conversation also closes the right-click menu')
+  await assertHoverKeepsMenu('a')
+  await click(menuItem('nav.unpin'))
+  await until(() => requests.length === 2)
+  assert.deepEqual(requests[1], { method: '_monkeyai/session/flags', params: { sessionId: 'a', pinned: false } }, 'hovering another session never retargets a menu action')
+  assert.equal(await rightClick(row('a').querySelector('[data-floating-toggle]')!), true)
+  await assertHoverKeepsMenu('a')
+  await rightClick(link('c'))
+  await assertHoverKeepsMenu('c')
+  await rightClick(projectButton())
+  const openedProjectMenu = menu()
+  await hover(row('c'))
+  assert.equal(menu(), openedProjectMenu, 'hovering a session also preserves a project menu')
+  assert.ok(menuItem('projects.newTask'))
 })

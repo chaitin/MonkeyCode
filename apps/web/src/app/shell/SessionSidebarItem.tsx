@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、共享设计准入订阅、当前专家头像、提醒选择器、路由及父侧栏传入的选择和菜单动作。
- * [OUTPUT]: 提供会话行、可批量选择判定、随设计协商更新的只读提示、归档时间及文字提醒；菜单状态由父侧栏统一协调，窗口化列表保留完整位置和数量。
+ * [OUTPUT]: 提供会话行、可批量选择判定、随设计协商更新的只读提示、归档时间及文字提醒；父侧栏协调菜单状态，悬停不关闭菜单；窗口化列表保留完整位置和数量。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * [POS]: AppSidebar 的会话行；提醒与菜单共用行尾位置，归档无提醒时保留时间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -24,7 +24,7 @@ import { badgeOf, SidebarReminder } from './SidebarReminder'
 /** 执行中的会话不能删除，也不能被批量选中。 */
 export const isSessionSelectable = (session: SessionSummary) => session.status !== 'running'
 
-export function SessionSidebarItem({ session: s, listPosition, listSize, pathname, selected, selecting, menuOpen, actionOpen, onActionOpenChange, onRowHover, menu, onSelect }: {
+export function SessionSidebarItem({ session: s, listPosition, listSize, pathname, selected, selecting, menuOpen, actionOpen, onActionOpenChange, menu, onSelect }: {
   session: SessionSummary
   listPosition?: number
   listSize?: number
@@ -37,8 +37,6 @@ export function SessionSidebarItem({ session: s, listPosition, listSize, pathnam
   /** 这一行的 ⋯ 菜单正开着 */
   actionOpen: boolean
   onActionOpenChange(open: boolean): void
-  /** 鼠标移到这一行：别的对话上打开的菜单要收起 */
-  onRowHover(): void
   /** ⋯ 里的条目，和右键菜单是同一份 */
   menu: ReactNode
   onSelect(range: boolean): void
@@ -66,8 +64,6 @@ export function SessionSidebarItem({ session: s, listPosition, listSize, pathnam
       aria-setsize={listSize}
       data-context-session={s.id}
       data-menu-open={rowMenuOpen || undefined}
-      onMouseEnter={onRowHover}
-      onMouseOver={onRowHover}
     >
       <SidebarMenuButton aria-label={[label, status && t(`status.${status}`), remoteReadOnly && t('design.remoteReadOnly')].filter(Boolean).join(' · ')} isActive={pathname === to} className={remoteReadOnly ? 'opacity-50' : undefined} data-remote-readonly={remoteReadOnly || undefined} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
         // Shift 点击时不让浏览器选中文字。

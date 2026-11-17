@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarUserMenu、名称表单、搜索弹窗与设备快捷菜单、设置入口和壳层传入的宽度保存回调。
- * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口使用消息气泡加号图标，仅展示图标与名称，沿用上一个对话所属项目，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示，行尾自身悬停或聚焦时原位显示三点，点击展开设备列表；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、项目标题的圆形三点与右侧创建菜单、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
+ * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口使用消息气泡加号图标，仅展示图标与名称，沿用上一个对话所属项目，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示，行尾自身悬停或聚焦时原位显示三点，点击展开设备列表；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，右键与三个点菜单互斥，不随鼠标移动收起，关闭沿用共享菜单交互；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、项目标题的圆形三点与右侧创建菜单、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * 历史任务按可见区域挂载，收起后释放任务行；项目开合不重算会话分组与排序，短列表保留开合动画。
  * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。项目与归档文件夹共用 15px 开合图标，收起时使用闭合轮廓，展开时使用前盖向右斜开的轮廓，不额外显示展开箭头。归档入口使用同尺寸的新版圆角归档箱，展开时仅盖子向上掀开，箱体保持不动。
@@ -180,14 +180,11 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
   // 会话和项目的右键菜单整栏共用一份，右键时记下落在哪一行、落点在哪；不每行各挂一个，几百条会话时开销会翻倍
   const [rowMenu, setRowMenu] = useState<{ kind: 'session' | 'project'; id: string; x: number; y: number } | null>(null)
   const [rowMenuOpen, setRowMenuOpen] = useState(false)
-  // 三个点菜单整栏只留一个。鼠标移到另一条对话上时收起，避免和那条的悬停卡叠在一起。
+  // 右键与三个点菜单互斥；关闭时机交给共享菜单，悬停不改动菜单状态。
   const [floatingMenu, setFloatingMenu] = useState<{ kind: 'session' | 'project' | 'sort' | 'projects'; id: string } | null>(null)
   const toggleFloating = (kind: 'session' | 'project' | 'sort' | 'projects', id: string) => (open: boolean) => {
+    if (open) setRowMenuOpen(false)
     setFloatingMenu(current => open ? { kind, id } : current?.kind === kind && current.id === id ? null : current)
-  }
-  const hoverSession = (id: string) => {
-    setFloatingMenu(current => current?.kind === 'session' && current.id === id ? current : null)
-    if (rowMenuOpen && !(rowMenu?.kind === 'session' && rowMenu.id === id)) setRowMenuOpen(false)
   }
   // 触屏长按弹出菜单后，松手时浏览器可能再补一次点击；吞掉它，免得顺手打开会话或折叠项目。
   // 之后任何一次新的按下或按键都是新手势：不管落在列表、顶部、底部、弹出菜单还是侧栏外，都不再吞
@@ -207,6 +204,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
     const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-context-session], [data-context-project]') : null
     if (!row || !event.currentTarget.contains(row)) return
     event.preventDefault()
+    setFloatingMenu(null)
     const session = row.dataset.contextSession
     setRowMenu({ kind: session ? 'session' : 'project', id: session ?? row.dataset.contextProject!, x: event.clientX, y: event.clientY })
     setRowMenuOpen(true)
@@ -393,7 +391,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
       menuOpen={menuOpenFor('session', session.id)}
       actionOpen={floatingMenu?.kind === 'session' && floatingMenu.id === session.id}
       onActionOpenChange={toggleFloating('session', session.id)}
-      onRowHover={() => hoverSession(session.id)}
       menu={sessionMenu(session)}
       onSelect={(range) => toggle(session, range)}
     />
