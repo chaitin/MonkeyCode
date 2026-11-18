@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖成果菜单的草稿追加回调、多段引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
  * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度过渡结束后按实际选段定位，引用按可见阅读区垂直居中并受滚动边界限制，定位只闪亮两次后清理、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
- * [POS]: 会话转录视图；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩和历史兼容提醒记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
+ * [POS]: 会话转录视图；同轮生成图片汇总到本轮最后一条已加载的助手消息，分页补页不向上跳动，图片组换锚点或重挂时保留当前选择，且不混入其他轮次；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩和历史兼容提醒记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
@@ -49,6 +49,7 @@ import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from
 import { hasReplyActivity, replyActivity } from './reply-activity'
 import { DeliverableCards } from './DeliverableCards'
 import { messageDeliveries } from './deliverables'
+import { isPendingImageGeneration, turnImageGroups } from './generated-image'
 import { localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
 import { mentionSegments } from './mention-query'
 import { parseUserMarkdown, type UserMarkdownInline } from './user-markdown'
@@ -62,6 +63,7 @@ import { hasSessionCreation } from './creation'
 // 往前拼接时以一条新旧都有的消息为锚，把它在视口里的位置补回去；离开最新位置时底部浮出"回到最新"。
 
 const NO_TOOLS: Record<string, ViewToolCall> = {}
+const NO_IMAGES: readonly ViewToolCall[] = []
 /** 哨兵离视口这么近就开始拼接下一页 */
 const PREFETCH_PX = 240
 /** 跳转后消息顶部离容器边缘的空隙 */
@@ -222,6 +224,20 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
     ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { index: upload.index, count: upload.count, sent: formatBytes(upload.sent), total: formatBytes(upload.total) })
     : t('session.queue.submitting')
   const running = atLatest && view.status === 'running'
+  const [selectedImages, setSelectedImages] = useState<Record<string, string>>({})
+  const imageGroups = useMemo(() => turnImageGroups(view.messages, view.toolCalls), [view.messages, view.toolCalls])
+  const inlineGeneratedImages = !view.design
+  const imagesByMessage = useMemo(() => {
+    const groups = new Map<string, { key: string; calls: readonly ViewToolCall[] }>()
+    for (const group of imageGroups) {
+      const calls = inlineGeneratedImages ? group.calls : group.calls.filter(call => isPendingImageGeneration(call, running))
+      if (calls.length) groups.set(group.messageId, { key: group.key, calls })
+    }
+    return groups
+  }, [imageGroups, inlineGeneratedImages, running])
+  const selectImage = useCallback((key: string, imageId: string) => {
+    setSelectedImages(current => current[key] === imageId ? current : { ...current, [key]: imageId })
+  }, [])
   // 在等用户授权或回答时，活动行说清楚在等谁，不算在等模型
   const attention = view.ask ? 'awaitingApproval' as const : view.question ? 'awaitingInput' as const : undefined
   // 补充消息先于下一段助手正文到达时，任务仍在运行；不能用最后一条消息的角色判断是否结束。
@@ -449,8 +465,9 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
         </Empty>
       )}
       {stopNotices(-1)}
-      {view.messages.map((m, i) => (
-        <Fragment key={m.id}>
+      {view.messages.map((m, i) => {
+        const images = imagesByMessage.get(m.id)
+        return <Fragment key={m.id}>
           <MessageRow
             sessionId={view.id}
             index={i}
@@ -467,7 +484,11 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
             onOpenWorkspaceFile={onOpenWorkspaceFile}
             onOpenBrowser={onOpenBrowser}
             onAddToChat={onAddToChat}
-            inlineGeneratedImages={!view.design}
+            inlineGeneratedImages={inlineGeneratedImages}
+            imageCalls={images?.calls ?? NO_IMAGES}
+            imageGroupKey={images?.key}
+            selectedImageId={images ? selectedImages[images.key] : undefined}
+            onSelectImage={selectImage}
             summariesEnabled={summariesEnabled}
             onReuseMessage={onReuseMessage}
             onQuoteMessage={onQuoteMessage}
@@ -477,7 +498,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
           />
           {stopNotices(i)}
         </Fragment>
-      ))}
+      })}
       {/* 首条消息回显前也保留日期行，避免创建页交接后先上跳、落入历史时再下跳。 */}
       {view.messages.length === 0 && (submitting || local) && <MessageDateSeparator at={Date.now()} />}
       {submitting && <UserMessage
@@ -684,6 +705,10 @@ interface MessageRowProps {
   onAddToChat?: ComposerHandle['insertMessage']
   /** 设计任务的图只出现在画布，不在对话里再贴一张。 */
   inlineGeneratedImages?: boolean
+  imageCalls: readonly ViewToolCall[]
+  imageGroupKey?: string
+  selectedImageId?: string
+  onSelectImage: (groupKey: string, imageId: string) => void
   summariesEnabled?: boolean
   /** 稳定引用：行是 memo 的，每次渲染换一个函数会让所有行重画 */
   onReuseMessage?: ReuseMessage
@@ -847,7 +872,7 @@ function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view:
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, inlineGeneratedImages, summariesEnabled, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, inlineGeneratedImages, imageCalls, imageGroupKey, selectedImageId, onSelectImage, summariesEnabled, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
   const { t } = useTranslation()
   const [historyOpen, setHistoryOpen] = useState(false)
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
@@ -892,7 +917,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
           {message.origin?.type === 'notification' && <ContinuationNotice tasks={message.origin.tasks} />}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
-              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={setHistoryOpen} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} summariesEnabled={summariesEnabled} />
+              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={setHistoryOpen} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} summariesEnabled={summariesEnabled} />
               {deliveries.length > 0 && <DeliverableCards deliveries={deliveries} sessionId={sessionId} cwd={cwd} onOpenFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} />}
             </AssistantMessageBoundary>
           </div>

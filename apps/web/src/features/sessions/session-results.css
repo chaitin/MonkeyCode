@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖工具进度、生成图片与全局主题变量。
- * [OUTPUT]: 工具进度与生成图片展示，不再包含旧回复文件摘要样式。
+ * [OUTPUT]: 工具进度、单图预览与多图主图及右侧滚动缩略图，保留原图比例和窄栏可用性。
  * [POS]: 会话媒体及执行进度的共享样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,30 +28,71 @@
   text-overflow: ellipsis;
 }
 .message-generated-images {
-  position: relative;
-  display: flex;
-  flex-flow: row nowrap;
-  align-items: flex-start;
-  gap: 12px;
   width: 100%;
   max-width: 100%;
   margin-block: 10px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  scroll-padding-inline: 2px;
 }
-.message-generated-images:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.message-generated-images[data-overflow] { padding-bottom: 8px; }
+.message-generated-images[data-gallery] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  align-items: stretch;
+  gap: 12px;
+  width: min(100%, 476px);
+}
+.message-generated-image-main { min-width: 0; }
+.message-generated-image-main > .message-generated-image {
+  width: min(100%, 400px, calc(400px * var(--generated-image-aspect, 1)));
+  margin-block: 0;
+}
+.message-generated-image-rail { position: relative; min-width: 0; }
+.message-generated-image-thumbnails {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 8px 2px 2px;
+}
+.message-generated-image-thumbnail {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 54px;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.message-generated-image-thumbnail:hover { border-color: var(--muted-foreground); }
+.message-generated-image-thumbnail[aria-pressed="true"] { border-color: var(--primary); outline: 1px solid var(--primary); }
+.message-generated-image-thumbnail:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.message-generated-image-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: 5px;
+}
+.message-generated-image-thumbnail-placeholder { font-size: var(--text-sm); }
+.message-generated-image-thumbnail[data-state="error"] { color: var(--destructive); }
 .message-generated-image {
   width: min(100%, 320px, calc(220px * var(--generated-image-aspect, 1)));
   margin-block: 10px;
 }
-.message-generated-images > .message-generated-image {
-  flex: 0 0 auto;
-  margin-block: 0;
-  scroll-snap-align: start;
-  width: min(320px, calc(220px * var(--generated-image-aspect, 1)));
+.message-generated-images > .message-generated-image { margin-block: 0; }
+/* 动效可能把 none 留成 blur(0px)；完成态覆盖内联残值，避免 Chromium 108 重复合成。 */
+.message-generated-image [data-state="complete"] [data-image-media] {
+  filter: none !important;
+  transform: none !important;
 }
 .message-generated-image-open {
   position: absolute;

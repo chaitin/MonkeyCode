@@ -1138,7 +1138,7 @@ test('an image row pages one picture at a time and stops at either end', () => {
   assert.equal(imageRowStep(Number.NaN, [0], 1), undefined)
 })
 
-test('generated images stay with the generation step and do not sink below later reply text', () => {
+test('generated images from separate execution steps share one gallery after the reply text', () => {
   const f = fixture({ './generated-image': generatedImage })
   const first = { id: 'one', name: 'media_generate_image', title: '生成图片', status: 'completed', output: JSON.stringify({ source_path: '.monkeyai/media/generated/one.png', mime_type: 'image/png' }) }
   const second = { id: 'two', name: 'media_edit_image', title: '改图', status: 'completed', output: JSON.stringify({ source_path: '.monkeyai/media/generated/two.png', mime_type: 'image/png' }) }
@@ -1157,10 +1157,10 @@ test('generated images stay with the generation step and do not sink below later
     streaming: false,
   })
   const order = elements(tree.props.children).flatMap(node => node.type === 'Markdown' ? [node.props.text] : node.type === 'GeneratedImage' ? [node.props.call.id] : node.type?.name === 'ExecutionTrace' ? ['trace'] : [])
-  assert.deepEqual(order, ['先说明', 'trace', 'one', '这张之后还有话', 'trace', 'two', '最后一句'])
+  assert.deepEqual(order, ['先说明', 'trace', '这张之后还有话', 'trace', '最后一句', 'one', 'two'])
   const rows = elements(tree).filter(node => node.type === 'GeneratedImageRow')
-  assert.equal(rows.length, 2)
-  assert.deepEqual(rows.map(row => elements(row.props.children).filter(node => node.type === 'GeneratedImage').map(node => node.props.call.id)), [['one'], ['two']])
+  assert.equal(rows.length, 1)
+  assert.deepEqual(elements(rows[0].props.children).filter(node => node.type === 'GeneratedImage').map(node => node.props.call.id), ['one', 'two'])
   const sideBySide = f.assistant({ sessionId: 'source', parts: [{ type: 'tool_call', toolCallId: 'one' }, { type: 'tool_call', toolCallId: 'two' }], toolCalls: { one: first, two: second }, running: false, streaming: false })
   const shared = elements(sideBySide).filter(node => node.type === 'GeneratedImageRow')
   assert.equal(shared.length, 1)
@@ -1171,7 +1171,7 @@ test('generated images stay with the generation step and do not sink below later
   const pending = { ...first, id: 'pending', status: 'in_progress', output: undefined }
   const waiting = f.assistant({ sessionId: 'source', inlineGeneratedImages: false, parts: [{ type: 'text', text: '等待' }, { type: 'tool_call', toolCallId: 'pending' }, { type: 'text', text: '还没好' }], toolCalls: { pending }, running: true, streaming: true })
   const waitingOrder = elements(waiting.props.children).flatMap(node => node.type === 'Markdown' ? [node.props.text] : node.type === 'GeneratedImage' ? ['image'] : [])
-  assert.deepEqual(waitingOrder, ['等待', 'image', '还没好'])
+  assert.deepEqual(waitingOrder, ['等待', '还没好', 'image'])
 })
 
 test('live tools can stay manually collapsed across updates while thoughts remain independently expandable', () => {
