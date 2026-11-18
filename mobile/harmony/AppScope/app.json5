@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.chaitin.monkeyai",
     "vendor": "chaitin",
-    "versionCode": 26111801,
-    "versionName": "26.1118.1",
+    "versionCode": 26111802,
+    "versionName": "26.1118.2",
     /*
       分层图标（前景 + 背景），应用市场审核标准 2.1.4.3.1 要求：
       两层都必须是 1024×1024，禁止自行切圆角、禁止在资源内加内边距，
