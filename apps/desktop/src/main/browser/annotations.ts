@@ -12,11 +12,15 @@ import { nativeImage, type WebContents } from 'electron'
 import type { BrowserAnnotationCapture, WorkspaceScope, FileAttachment } from '@monkeyai/host-bridge'
 import { ErrorCode, BROWSER_ANNOTATION_LIMITS as LIMITS, isBrowserAnnotation, type BrowserAnnotation, type BrowserAnnotationRect } from '@monkeyai/protocol'
 import { browserDebugger } from './debugger-session'
+import { annotationWithoutVisuals } from './annotation-runtime'
 
 const pickers = new WeakMap<WebContents, () => void>()
 const documentTokens = new WeakMap<WebContents, { id: string }>()
-const captureCleanup = new WeakMap<WebContents, () => Promise<void>>()
-export function setAnnotationCaptureCleanup(contents: WebContents, cleanup: () => Promise<void>): void { captureCleanup.set(contents, cleanup) }
+const captureAnchors = new WeakMap<WebContents, Map<string, { document: string; anchor: string }>>()
+export function annotationCaptureAnchor(contents: WebContents, id: string, point?: { x: number; y: number }): string | undefined {
+  const value = captureAnchors.get(contents)?.get(id + ':' + JSON.stringify(point ?? null))
+  return value?.document === documentToken(contents) ? value.anchor : undefined
+}
 function documentToken(contents: WebContents) {
   let token = documentTokens.get(contents)
   if (!token) {
@@ -29,8 +33,8 @@ function documentToken(contents: WebContents) {
   return token.id
 }
 export function cancelBrowserAnnotation(contents: WebContents): void { pickers.get(contents)?.() }
-export async function captureBrowserAnnotation(contents: WebContents, rect: BrowserAnnotationRect = { x: 0, y: 0, width: 1, height: 1 }): Promise<BrowserAnnotationCapture> {
-  await captureCleanup.get(contents)?.()
+export async function captureBrowserAnnotation(contents: WebContents, rect: BrowserAnnotationRect = { x: 0, y: 0, width: 1, height: 1 }, point?: { x: number; y: number }, anchor?: string): Promise<BrowserAnnotationCapture> {
+  return annotationWithoutVisuals(contents, async () => {
   const token = documentToken(contents), url = contents.getURL(), title = contents.getTitle()
   const geometry = await contents.executeJavaScriptInIsolatedWorld(1971, [{ code: 'JSON.stringify([scrollX,scrollY,innerWidth,innerHeight,devicePixelRatio])' }])
   const image = await contents.capturePage()
@@ -38,7 +42,17 @@ export async function captureBrowserAnnotation(contents: WebContents, rect: Brow
   if (geometry !== after || contents.isDestroyed() || contents.getURL() !== url || documentToken(contents) !== token || image.isEmpty()) throw new Error(ErrorCode.annotationCaptureChanged)
   const { width, height } = image.getSize(), bytes = image.toPNG()
   if (!width || !height || width * height > LIMITS.pixels || Math.max(width, height) > LIMITS.edge || bytes.length > LIMITS.bytes) throw new Error(ErrorCode.annotationCaptureTooLarge)
-  return { id: createHash('sha256').update(token + String(geometry)).update(bytes).digest('hex'), dataUrl: 'data:image/png;base64,' + bytes.toString('base64'), baseUri: '', url, title: title.slice(0, 1024), capturedAt: Date.now(), width, height, rect }
+  const id = createHash('sha256').update(token + String(geometry)).update(bytes).digest('hex')
+  if (anchor) {
+    let anchors = captureAnchors.get(contents)
+    if (!anchors) { anchors = new Map(); captureAnchors.set(contents, anchors) }
+    // 只保留当前文档的有限定位线索；不把 DOM 引用写进附件。
+    for (const [key, value] of anchors) if (value.document !== token) anchors.delete(key)
+    anchors.set(id + ':' + JSON.stringify(point ?? null), { document: token, anchor })
+    while (anchors.size > 64) anchors.delete(anchors.keys().next().value!)
+  }
+  return { id, dataUrl: 'data:image/png;base64,' + bytes.toString('base64'), baseUri: '', url, title: title.slice(0, 1024), capturedAt: Date.now(), width, height, rect, ...(point ? { point } : {}) }
+  })
 }
 export function pickBrowserAnnotation(contents: WebContents): Promise<BrowserAnnotationCapture | null> {
   cancelBrowserAnnotation(contents)

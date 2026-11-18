@@ -1,5 +1,5 @@
 // [INPUT]: 接收截图批注元数据、固定附件及日志快照。
-// [OUTPUT]: 有界校验、文字投影和历史快照恢复；不把选区及底图交给引擎。
+// [OUTPUT]: 有界校验、实际点击点保真、文字投影及历史快照恢复；不把几何及底图交给引擎。
 // [POS]: 批注贯穿草稿、队列、实时消息及历史重建的共享边界。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -20,11 +20,16 @@ type BrowserAnnotationRect struct {
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
 }
+type BrowserAnnotationPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
 type BrowserAnnotationItem struct {
-	ID     string                `json:"id"`
-	Number int                   `json:"number"`
-	Text   string                `json:"text"`
-	Rect   BrowserAnnotationRect `json:"rect"`
+	ID     string                  `json:"id"`
+	Number int                     `json:"number"`
+	Text   string                  `json:"text"`
+	Rect   BrowserAnnotationRect   `json:"rect"`
+	Point  *BrowserAnnotationPoint `json:"point,omitempty"`
 }
 type BrowserAnnotation struct {
 	Version    int                     `json:"version"`
@@ -55,6 +60,9 @@ func ParseBrowserAnnotation(raw json.RawMessage) (*BrowserAnnotation, error) {
 		if !sessionID.MatchString(item.ID) || len(item.ID) > 80 || ids[item.ID] || item.Number < 1 || item.Number > 10000 || numbers[item.Number] ||
 			strings.TrimSpace(item.Text) == "" || utf8.RuneCountInString(item.Text) > 2000 || r.X < 0 || r.Y < 0 || r.Width <= 0 || r.Height <= 0 ||
 			r.X+r.Width > 1.000001 || r.Y+r.Height > 1.000001 {
+			return nil, bad
+		}
+		if p := item.Point; p != nil && (p.X < 0 || p.X > 1 || p.Y < 0 || p.Y > 1 || math.IsNaN(p.X) || math.IsNaN(p.Y) || math.IsInf(p.X, 0) || math.IsInf(p.Y, 0)) {
 			return nil, bad
 		}
 		total += utf8.RuneCountInString(item.Text)

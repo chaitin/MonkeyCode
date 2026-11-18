@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 接收账号、会话、标签和视图边界；不依赖具体宿主实现。
  * [OUTPUT]: 导出浏览器跨进程页面恢复、普通页签标记、一次性选中及关闭通知、导航消费记录、HTML/Office 预览及视口诊断与顶部直角裁切标记；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
- * [POS]: host-bridge 的工作区协议；前端与 preload 共用，原生资源由桌面宿主持有。
+ * [POS]: host-bridge 的工作区协议；持续批注以请求回执协调可信浮层与聊天草稿，原生资源由桌面宿主持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { BrowserAnnotation, BrowserAnnotationRect, DeviceFileLink, DeviceIdentity } from '@monkeyai/protocol'
@@ -104,8 +104,23 @@ export interface BrowserAnnotationCapture {
   width: number
   height: number
   rect: BrowserAnnotationRect
+  point?: { x: number; y: number }
 }
+export type BrowserAnnotationCommand =
+  | { type: 'start'; region?: boolean }
+  | { type: 'stop' }
+  | { type: 'edit'; id: string; itemId: string; annotation?: BrowserAnnotation }
+  | { type: 'result'; requestId: string; error?: string }
+export type BrowserAnnotationEvent = BrowserTarget & (
+  | { type: 'state'; active: boolean }
+  | { type: 'save'; requestId: string; capture: BrowserAnnotationCapture; annotation: BrowserAnnotation }
+  | { type: 'discard' | 'send'; requestId: string; ids: string[] }
+)
 export interface BrowserHost {
+  /** 持续批注由宿主持有实时网页和独立可信输入视图；保存请求只写草稿。 */
+  annotate?(scope: BrowserTarget, command: BrowserAnnotationCommand): Promise<void>
+  syncAnnotations?(scope: WorkspaceScope, annotations: BrowserAnnotation[]): Promise<void>
+  onAnnotationEvent?(listener: (event: BrowserAnnotationEvent) => void): () => void
   pickAnnotation?(scope: BrowserTarget): Promise<BrowserAnnotationCapture | null>
   captureAnnotation?(scope: BrowserTarget): Promise<BrowserAnnotationCapture>
   cancelAnnotation?(scope: BrowserTarget): Promise<void>

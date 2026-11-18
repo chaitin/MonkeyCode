@@ -46,6 +46,7 @@ function nativeView(owner: () => BrowserWindow, webPreferences: Electron.WebPref
     },
     setBounds: value => { bounds = { ...value }; if (attached) view.setBounds(bounds) },
     setBorderRadius: () => {},
+    setBackgroundColor: color => view.setBackgroundColor(color),
     setVisible,
     dispose: () => { setVisible(false); if (!contents.isDestroyed()) contents.destroy() },
     canGoBack: () => contents.canGoBack(),

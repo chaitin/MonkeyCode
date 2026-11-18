@@ -2,9 +2,9 @@
 .browser-annotation-editor { position:absolute; inset:0; z-index:3; display:flex; align-items:center; justify-content:center; background:var(--background); overflow:hidden; }
 .browser-annotation-image { position:relative; flex:none; touch-action:none; cursor:crosshair; }
 .browser-annotation-image > img { display:block; width:100%; height:100%; pointer-events:none; user-select:none; }
-.browser-annotation-selection, .browser-annotation-mark { position:absolute; border:2px solid #f26440; background:rgba(242,100,64,.06); pointer-events:none; }
+.browser-annotation-selection, .browser-annotation-mark { position:absolute; border:2px solid #2f93ff; background:rgba(47,147,255,.06); pointer-events:none; }
 .browser-annotation-mark { pointer-events:auto; cursor:pointer; padding:0; }
-.browser-annotation-mark > span, .browser-annotation-number { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:50%; color:#fff; background:#f26440; font:600 12px/1 sans-serif; }
+.browser-annotation-mark > span, .browser-annotation-number { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:50%; color:#fff; background:#2f93ff; font:600 12px/1 sans-serif; }
 .browser-annotation-mark > span { position:absolute; top:-12px; left:-12px; }
 .browser-annotation-popover { position:absolute; z-index:2; max-height:calc(100% - 24px); overflow:auto; padding:14px; border:1px solid var(--border); border-radius:14px; background:var(--popover); color:var(--popover-foreground); box-shadow:0 8px 32px rgba(0,0,0,.16); cursor:default; }
 .browser-annotation-popover header, .browser-annotation-popover footer { display:flex; align-items:center; justify-content:space-between; gap:10px; }

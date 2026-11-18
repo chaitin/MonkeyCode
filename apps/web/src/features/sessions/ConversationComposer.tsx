@@ -58,6 +58,7 @@ function ComposerBody({
   sessionId,
   inputHistory,
   annotationsAvailable,
+  onAnnotationsChange,
   quotesAvailable,
   quoteControl,
   multipleQuotesAvailable,
@@ -109,12 +110,17 @@ function ComposerBody({
   const stopLabel = t(goalControl?.executing ? 'goal.pause' : 'session.cancel')
   const [draft, setDraft] = useState(() => getDraft(draftKey))
   const currentDraft = useRef(draft)
+  const annotationChange = useRef(onAnnotationsChange)
+  annotationChange.current = onAnnotationsChange
   const recalledHistory = useRef<ComposerHistory | null>(null)
   const [picking, setPicking] = useState(false)
   const pickingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const inFlight = useRef(false)
+  useEffect(() => {
+    if (!submitting && !inFlight.current) annotationChange.current?.(draft.files.flatMap(file => file.browserAnnotation ? [file.browserAnnotation] : []))
+  }, [draft.files, submitting])
   const enabling = useRef<Promise<unknown> | null>(null)
   const [resolvingSkill, setResolvingSkill] = useState<string | null>(null)
   const resolving = useRef(false)
@@ -306,6 +312,15 @@ function ComposerBody({
       if (count >= BROWSER_ANNOTATION_LIMITS.screenshots || itemCount > BROWSER_ANNOTATION_LIMITS.items || textCount > BROWSER_ANNOTATION_LIMITS.totalText) { showError(new Error('单条消息最多 8 张截图、32 条批注和 16000 字')); return false }
       updateDraft({ ...current, files: [...others, file] })
       return true
+    },
+    removeAnnotations(ids) {
+      if (disabled || currentDraft.current.editing || inFlight.current || pickingRef.current) return false
+      updateDraft({ ...currentDraft.current, files: currentDraft.current.files.filter(file => !file.browserAnnotation || !ids.includes(file.browserAnnotation.id)) })
+      return true
+    },
+    async sendAnnotations(ids) {
+      if (!ids.length || !ids.every(id => currentDraft.current.files.some(file => file.browserAnnotation?.id === id))) return false
+      return await submit() === true
     },
     restoreQuoteDraft(value) {
       const current = currentDraft.current
@@ -551,6 +566,7 @@ function ComposerBody({
       inFlight.current = false
       if (mounted.current) setSubmitting(false)
     }
+    return accepted
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return

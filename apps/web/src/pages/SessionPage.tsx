@@ -180,7 +180,7 @@ export function SessionPage() {
   const quoteMessage = useCallback((quote: MessageQuote) => { void composerRef.current?.quoteMessage(quote) }, [])
   const quotesAvailable = ready && supportsMessageQuotes()
   const addToChat = useCallback((text: string, files: FileAttachment[]) => { composerRef.current?.insertMessage(text, files) }, [])
-  const browserAnnotations = ready ? { available: supportsBrowserAnnotations(), find: (id: string) => composerRef.current?.findAnnotation(id), save: (file: FileAttachment) => composerRef.current?.insertAnnotation(file) ?? false } : undefined
+  const browserAnnotations = ready ? { available: supportsBrowserAnnotations(), find: (id: string) => composerRef.current?.findAnnotation(id), save: (file: FileAttachment) => composerRef.current?.insertAnnotation(file) ?? false, remove: (ids: string[]) => composerRef.current?.removeAnnotations(ids) ?? false, send: (ids: string[]) => composerRef.current?.sendAnnotations(ids) ?? Promise.resolve(false) } : undefined
   const renderDeliverable = useCallback<NonNullable<ComponentProps<typeof SessionTools>['renderDeliverable']>>((item, origin) =>
     <DeliverableCard item={item} sessionId={origin.sessionId} cwd={origin.cwd} onOpenFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onAddToChat={ready ? addToChat : undefined} />,
   [workspace.openWorkspaceFile, workspace.openBrowser, ready, addToChat])
@@ -474,6 +474,7 @@ export function SessionPage() {
               mode={view.mode}
               onModeChange={(mode) => setMode(view.id, mode)}
               searchFiles={(query, signal) => searchWorkspaceFiles({ sessionId: view.id }, query, signal)}
+              onAnnotationsChange={annotations => { void host.browser.syncAnnotations?.(workspace.scope, annotations).catch(() => {}) }}
               onSubmit={(text, files, options) => options?.goal ? useSessions.getState().goalAction(view.id, 'create', text) : submitMessage(text, files, options?.quotes ?? options?.quote)}
               onBeginQueuedEdit={async (id, editId) => {
                 if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')

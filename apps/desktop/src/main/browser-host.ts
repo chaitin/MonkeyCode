@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
- * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
+ * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、显式批注的键盘接管及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
+ * [POS]: 主进程按工作台、账号与会话托管浏览器视图及独立可信批注浮层；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
@@ -11,7 +11,9 @@ import type { WorkspaceOwner } from './workbench-owner'
 import { app, Notification, shell, session, type HandlerDetails, type LoadURLOptions, type Session, type WebContents, type WebContentsViewConstructorOptions, type WindowOpenHandlerResponse } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
 import { browserUrl, type BrowserBounds, type BrowserState, type BrowserWorkspaceState, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, type BrowserAnnotation } from '@monkeyai/protocol'
+import type { BrowserAnnotationCapture, BrowserAnnotationCommand } from '@monkeyai/host-bridge'
+import type { BrowserAnnotationSession } from './browser/annotation-session'
 import { forwardHotkey } from './hotkeys'
 import { chromeProfileSummary, readChromeCookies } from './chrome-login'
 import { decryptDpapi } from './dpapi'
@@ -40,6 +42,9 @@ interface Page {
   preserveHostFocus: boolean
   pageTurnUrl?: string
   loaded?: Promise<void>
+  annotationBounds?: Electron.Rectangle
+  annotations?: BrowserAnnotationSession
+  annotationReady?: Promise<BrowserAnnotationSession>
 }
 
 export interface SavedBrowserWorkspace {
@@ -66,6 +71,7 @@ export interface BrowserHostOptions {
   readWorkspace(scope: WorkspaceScope): SavedBrowserWorkspace | undefined
   saveWorkspace(scope: WorkspaceScope, state: SavedBrowserWorkspace): void
   removeWorkspace(scope: WorkspaceScope): void
+  storeAnnotationCapture(scope: WorkspaceScope, capture: BrowserAnnotationCapture): Promise<BrowserAnnotationCapture>
 }
 
 const DOWNLOAD_LABELS: Record<Locale, { done: string; failed: string }> = {
@@ -78,6 +84,7 @@ const defaultOptions: BrowserHostOptions = {
   readWorkspace: () => undefined,
   saveWorkspace: () => {},
   removeWorkspace: () => {},
+  storeAnnotationCapture: async (_scope, capture) => capture,
   downloadsDir: () => app.getPath('downloads'),
   fileExists: existsSync,
   notify: (title, body, onClick) => {
@@ -129,6 +136,7 @@ export class BrowserHost {
     // 顺序不能反：新建的原生视图默认可绘制，先显示再挂载会多出一瞬的可见状态。
     page.view.setVisible(visible)
     page.nativeVisible = visible
+    page.annotations?.visibility(visible)
     // 首次展示可能扰动窗口内部焦点；收起已聚焦页面时也要把输入交回主界面。
     if (ownerFocused && page.owner.isFocused() && !page.owner.webContents.isFocused() && (hostFocused || !visible && browserFocused)) page.owner.webContents.focus()
   }
@@ -316,6 +324,7 @@ export class BrowserHost {
       }
     })
     contents.on('render-process-gone', () => {
+      page.annotations?.dispose()
       page.state.error = 'browser_process_exited'
       send()
     })
@@ -371,12 +380,14 @@ export class BrowserHost {
     const [width, height] = owner.getContentSize()
     const x = Math.max(0, Math.min(width, Math.round(bounds.x * zoom))),
       y = Math.max(0, Math.min(height, Math.round(bounds.y * zoom)))
-    page.view.setBounds({
+    page.annotationBounds = {
       x,
       y,
       width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))),
       height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))),
-    })
+    }
+    page.view.setBounds(page.annotationBounds)
+    page.annotations?.layout(page.annotationBounds)
     page.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)), bounds.squareTop === true)
     page.visible = bounds.width > 0 && bounds.height > 0
     if (page.visible) { page.userOpened = true; page.lastShown = ++this.shownSequence }
@@ -409,9 +420,37 @@ export class BrowserHost {
     const page = this.pages.get(key)
     if (!page) return
     this.pages.delete(key)
+    page.annotations?.dispose()
     page.view.dispose()
     this.persist(owner, scope)
     if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:state', { ...page.state, closed: true })
+  }
+
+  async annotate(owner: WorkspaceOwner, scope: BrowserTarget, command: BrowserAnnotationCommand): Promise<void> {
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page || page.view.webContents.isDestroyed()) return
+    if (command.type === 'stop' || command.type === 'result') { await page.annotations?.command(command); return }
+    if (!page.nativeVisible || page.state.loading) throw new Error(ErrorCode.annotationPageUnavailable)
+    if (!page.annotations || page.annotations.isDisposed) {
+      page.annotationReady ??= (async () => {
+        const { BrowserAnnotationSession } = await import('./browser/annotation-session')
+        const controller = new BrowserAnnotationSession(owner, { ...page.scope, tabId: page.tabId }, page.view.webContents,
+          capture => this.options.storeAnnotationCapture(page.scope,capture),
+          event => { if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:annotation-event',event) },
+          (id,itemId) => { if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:annotation-marker',{ ...page.scope, tabId: page.tabId, id, itemId }) })
+        try { await controller.initialize() } catch (error) { controller.dispose(); throw error }
+        if (this.pages.get(this.key(owner,scope)) !== page || !page.nativeVisible) { controller.dispose(); throw new Error(ErrorCode.annotationPageUnavailable) }
+        page.annotations = controller
+        if (page.annotationBounds) controller.layout(page.annotationBounds)
+        return controller
+      })()
+      try { await page.annotationReady } finally { page.annotationReady = undefined }
+    }
+    if (command.type === 'start') page.preserveHostFocus = false
+    await page.annotations!.command(command)
+  }
+  async syncAnnotations(owner: WorkspaceOwner, scope: WorkspaceScope, annotations: BrowserAnnotation[]) {
+    await Promise.all([...this.pages.values()].filter(page => page.owner === owner && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId).map(async page => page.annotations?.sync(annotations)))
   }
 
   async markAnnotations(owner: WorkspaceOwner, scope: BrowserTarget, annotation: import('@monkeyai/protocol').BrowserAnnotation) {
@@ -524,6 +563,7 @@ export class BrowserHost {
       this.hydrated.delete(this.workspaceKey(page.owner, page.scope))
       this.saved.delete(this.workspaceKey(page.owner, page.scope))
       this.pages.delete(key)
+      page.annotations?.dispose()
       page.view.dispose()
     }
   }

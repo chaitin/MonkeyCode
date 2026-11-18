@@ -6,7 +6,7 @@
  */
 import type { ReactNode, Ref } from 'react'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import type { ComposerDraft, MessageQuote, SessionGoal, SessionGoalRequest, QueuedMessage, SessionPermissionMode, SessionQueueSnapshot, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
+import type { BrowserAnnotation, ComposerDraft, MessageQuote, SessionGoal, SessionGoalRequest, QueuedMessage, SessionPermissionMode, SessionQueueSnapshot, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
 
 export type ComposerActivity = 'preparing' | 'uploading' | 'submitting' | 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
 
@@ -20,6 +20,8 @@ export interface ComposerHandle {
   insertMessage(text: string, files: FileAttachment[]): void
   findAnnotation(id: string): FileAttachment | undefined
   insertAnnotation(file: FileAttachment): boolean
+  removeAnnotations(ids: string[]): boolean
+  sendAnnotations(ids: string[]): Promise<boolean>
   quoteMessage(quote: MessageQuote): Promise<void>
   /** 只把失败引用备份填入空草稿，不自动发送。 */
   restoreQuoteDraft(draft: ComposerDraft): boolean
@@ -34,6 +36,7 @@ export interface ComposerProps {
   /** 页面确认区间已到最新后提供已加载的输入，由新到旧排列；只回填草稿。 */
   inputHistory?: readonly { text: string; files: FileAttachment[] }[]
   annotationsAvailable?: boolean
+  onAnnotationsChange?(annotations: BrowserAnnotation[]): void
   quotesAvailable?: boolean
   multipleQuotesAvailable?: boolean
   quoteControl?(quote: MessageQuote, remove: () => void): ReactNode

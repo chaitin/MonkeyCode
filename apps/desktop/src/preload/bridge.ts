@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
  * [OUTPUT]: 暴露 window.monkeyai，包含按请求隔离的临时登录链接与取消、读取与 ACP 超时诊断、目标 Linux 架构选择、安装下载与别名写入、手机配对、独立 PPTX 另存、本机目录打开、知识库独立窗口、工作台、账号、偏好、浏览器权限、Blob 分块暂存和上传订阅。
- * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
+ * [POS]: 隔离渲染进程与主进程；持续批注转交显式草稿请求与回执，所有参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { contextBridge, ipcRenderer } from 'electron'
@@ -181,6 +181,9 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       close: sessionId => ipcRenderer.invoke('workspace:browser:close', sessionId),
       focusHost: () => ipcRenderer.sendSync('workspace:browser:focus-host'),
       capture: sessionId => ipcRenderer.invoke('workspace:browser:capture', sessionId),
+      annotate: (scope, command) => ipcRenderer.invoke('workspace:browser:annotate', scope, command),
+      onAnnotationEvent: listener => subscribe('workspace:browser:annotation-event', listener),
+      syncAnnotations: (scope, annotations) => ipcRenderer.invoke('workspace:browser:annotation-sync', scope, annotations),
       pickAnnotation: scope => ipcRenderer.invoke('workspace:browser:annotation-pick', scope),
       captureAnnotation: scope => ipcRenderer.invoke('workspace:browser:annotation-capture', scope),
       cancelAnnotation: scope => ipcRenderer.invoke('workspace:browser:annotation-cancel', scope),

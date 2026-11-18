@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 接收固定底图、可选已有批注及显式保存回调。
  * [OUTPUT]: 可信截图编辑层，支持元素选区、拖拽区域、稳定编号、多行输入与编辑删除。
- * [POS]: 浏览器就地编辑与附件编辑共用；保存只交付聊天草稿。
+ * [POS]: 固定附件编辑层；网页就地输入由独立原生浮层承载，保存只交付聊天草稿。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
@@ -68,7 +68,7 @@ export function BrowserAnnotationEditor({ capture, initial, selectedId, region =
   const save = () => {
     if (!rect || !text.trim() || busy) return
     const existing = items.find(item => item.id === editing)
-    const item = { id: existing?.id ?? crypto.randomUUID(), number: existing?.number ?? nextNumber.current, rect, text: text.trim() }
+    const item = { id: existing?.id ?? crypto.randomUUID(), number: existing?.number ?? nextNumber.current, rect, text: text.trim(), ...(existing?.point ? { point: existing.point } : {}) }
     void persist(existing ? items.map(value => value.id === editing ? item : value) : [...items, item])
   }
   const select = (item: BrowserAnnotationItem) => { setEditing(item.id); setRect(item.rect); setText(item.text); setError(''); input.current?.focus() }

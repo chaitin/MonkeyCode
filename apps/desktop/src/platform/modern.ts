@@ -37,6 +37,7 @@ function nativeView(owner: () => BrowserWindow, container: View, partition: stri
     webContents: contents,
     withFrameCapture: capture => capture(),
     setBounds: bounds => { area = bounds; layout() },
+    setBackgroundColor: color => view.setBackgroundColor(color),
     setBorderRadius: (value, top) => { radius = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0; squareTop = top === true; layout() },
     setVisible: visible => {
       if (disposed) return

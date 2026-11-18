@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 仅依赖截图尺寸、归一化选区和用户输入，不接收网页 DOM。
- * [OUTPUT]: 共享批注附件、预算及边界校验；元数据只供界面使用。
+ * [OUTPUT]: 共享批注附件、实际点击点、预算及边界校验；几何元数据只供界面使用。
  * [POS]: 浏览器、草稿、队列和历史共用的固定截图批注契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export interface BrowserAnnotationRect { x: number; y: number; width: number; height: number }
-export interface BrowserAnnotationItem { id: string; number: number; text: string; rect: BrowserAnnotationRect }
+export interface BrowserAnnotationItem { id: string; number: number; text: string; rect: BrowserAnnotationRect; /** 实际点击点，按固定截图归一化；省略时使用选区左上角。 */ point?: { x: number; y: number } }
 export interface BrowserAnnotation {
   version: 1
   id: string
@@ -37,6 +37,7 @@ export function isBrowserAnnotation(value: unknown): value is BrowserAnnotation 
     const r = item.rect
     if (!r || ![r.x, r.y, r.width, r.height].every(Number.isFinite) || r.x < 0 || r.y < 0 || r.width <= 0 || r.height <= 0 ||
       r.x + r.width > 1.000001 || r.y + r.height > 1.000001) return false
+    if (item.point !== undefined && (!item.point || ![item.point.x, item.point.y].every(Number.isFinite) || item.point.x < 0 || item.point.y < 0 || item.point.x > 1 || item.point.y > 1)) return false
     total += Array.from(item.text).length
     ids.add(item.id); numbers.add(item.number)
   }

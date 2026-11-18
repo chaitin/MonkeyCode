@@ -7,6 +7,7 @@
 成员清单：
 
 - `browser_annotations.go` / `browser_annotations_test.go`：批注元数据校验、整条消息预算、纯文字模型投影及草稿/队列/历史重建保真；底图和几何不进入模型输入。
+- `browser_annotation_points_test.go`：实际归一化点击点的边界校验和草稿往返；编号点位保留在应用元数据，不进入模型正文。
 
 - `deliveries.go` / `deliveries_test.go`：独立 deliveries.json 保存交付事实与首次规则；校验真实活动工具、参数幂等和冲突，持久后通知；恢复最大修订，不向原始事件写伪记录；历史按真实轮次返回。只有交付轮次补 turnId，无交付旧历史保持原样。
 

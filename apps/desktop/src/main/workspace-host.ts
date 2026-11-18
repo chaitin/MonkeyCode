@@ -74,7 +74,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   })
   const pages = new BrowserWorkspaceStore(profileDir)
   const annotations = new BrowserAnnotationFiles(profileDir)
-  const browser = new BrowserHost({ workspace: async scope => (await sessionWorkspace(scope)).cwd, readWorkspace: scope => pages.read(scope), saveWorkspace: (scope, state) => pages.write(scope, state), removeWorkspace: scope => pages.remove(scope) }),
+  const browser = new BrowserHost({ workspace: async scope => (await sessionWorkspace(scope)).cwd, readWorkspace: scope => pages.read(scope), saveWorkspace: (scope, state) => pages.write(scope, state), removeWorkspace: scope => pages.remove(scope), storeAnnotationCapture: (scope, capture) => { activeScope(scope); return annotations.capture(scope, capture) } }),
     previews = new HtmlPreviewHost(),
     office = new OfficePreviewHost()
   startCacheSweep()
@@ -216,6 +216,29 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     const { owner, scope } = await browserScope(event, value)
     return browser.capture(owner, scope)
   })
+  handle('workspace:browser:annotate', args => {
+    const command = record(args[1],ErrorCode.annotationInvalid)
+    const type = command.type
+    if (type === 'start') {
+      if (command.region !== undefined && typeof command.region !== 'boolean') throw new Error(ErrorCode.annotationInvalid)
+      return [scope(args[0]), { type, region: command.region === true }] as const
+    }
+    if (type === 'stop') return [scope(args[0]), { type }] as const
+    if (type === 'edit') {
+      if (command.annotation !== undefined && (!isBrowserAnnotation(command.annotation) || command.annotation.id !== command.id)) throw new Error(ErrorCode.annotationInvalid)
+      return [scope(args[0]), { type, id: text(command.id,ErrorCode.annotationInvalid,80), itemId: text(command.itemId,ErrorCode.annotationInvalid,80), annotation: command.annotation as import('@monkeyai/protocol').BrowserAnnotation | undefined }] as const
+    }
+    if (type === 'result') return [scope(args[0]), { type, requestId: text(command.requestId,ErrorCode.annotationInvalid,80), ...(command.error === undefined ? {} : { error: text(command.error,ErrorCode.annotationInvalid,1024) }) }] as const
+    throw new Error(ErrorCode.annotationInvalid)
+  }, async (event, value, command) => {
+    const { owner, scope: target } = await browserScope(event,value)
+    return browser.annotate(owner,target,command)
+  })
+  handle('workspace:browser:annotation-sync', args => {
+    const values = args[1]
+    if (!Array.isArray(values) || values.length > 8 || !values.every(isBrowserAnnotation)) throw new Error(ErrorCode.annotationInvalid)
+    return [scope(args[0]),values] as [unknown, import('@monkeyai/protocol').BrowserAnnotation[]]
+  }, (event,value,annotations) => browser.syncAnnotations(ownerOf(event),activeScope(value),annotations))
   handle('workspace:browser:annotation-pick', args => [scope(args[0])] as [unknown], async (event, value) => {
     const { owner, scope: target } = await browserScope(event, value)
     const capture = await browser.pickAnnotation(owner, target)

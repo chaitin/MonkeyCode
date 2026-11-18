@@ -1,0 +1,340 @@
+/**
+ * [INPUT]: 依赖平台 NativeView、固定应用 HTML 和当前编辑状态。
+ * [OUTPUT]: 紧凑输入条、可滚动属性面板及持续工具条；最小 binding 转交真实用户动作。
+ * [POS]: 不加载远程资源、不提供 preload 或完整宿主桥，两代 Electron 共用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { randomUUID } from 'node:crypto'
+import type { Rectangle } from 'electron'
+import { desktopPlatform, type NativeView } from '../../platform'
+import { ANNOTATION_PROPERTY_FIELDS, type AnnotationProperties, type AnnotationPropertyField } from './annotation-properties'
+export interface AnnotationSurfaceState { text?: string; number?: number; editing?: boolean; busy?: boolean; error?: string; count?: number; hidden?: boolean; confirm?: boolean; anchor?: string; properties?: AnnotationProperties | null; maxHeight?: number }
+export interface AnnotationSurfaceAction { type: string; text?: string; dx?: number; dy?: number; height?: number; addOnly?: boolean; anchor?: string; values?: Record<string, string> }
+export class AnnotationSurface {
+  readonly view: NativeView
+  private contextId = 0
+  private binding = 'annotation_surface_' + randomUUID().replaceAll('-', '')
+  private disposed = false
+  private ready: Promise<void>
+  constructor(ownerId: number, kind: 'editor' | 'toolbar', private notify: (event: AnnotationSurfaceAction) => void) {
+    this.view = desktopPlatform().createView(ownerId, 'annotation-surface-' + randomUUID(), { detachWhenHidden: true })
+    this.view.setBackgroundColor('#00000000')
+    const contents = this.view.webContents
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.on('will-navigate', event => event.preventDefault())
+    contents.on('will-redirect', event => event.preventDefault())
+    contents.debugger.on('message', (_event, method, params: { name?: string; payload?: string; executionContextId?: number }) => {
+      if (this.disposed || method !== 'Runtime.bindingCalled' || params.name !== this.binding || params.executionContextId !== this.contextId || typeof params.payload !== 'string' || params.payload.length > 20000) return
+      try {
+        const value = JSON.parse(params.payload) as AnnotationSurfaceAction
+        if (value && typeof value.type === 'string') this.notify(value)
+      } catch { /* 独立可信视图的无效事件不执行任何动作。 */ }
+    })
+    this.ready = (async () => {
+      await contents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(surfaceHtml(kind)))
+      if (this.disposed) return
+      contents.debugger.attach('1.3')
+      const { frameTree } = await contents.debugger.sendCommand('Page.getFrameTree') as { frameTree: { frame: { id: string } } }
+      const world = await contents.debugger.sendCommand('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: this.binding }) as { executionContextId: number }
+      this.contextId = world.executionContextId
+      await contents.debugger.sendCommand('Runtime.enable')
+      await contents.debugger.sendCommand('Runtime.addBinding', { name: this.binding, executionContextId: this.contextId })
+      const result = await contents.debugger.sendCommand('Runtime.evaluate', { contextId: this.contextId, expression: '(' + surfaceRuntime.toString() + ')(' + JSON.stringify(this.binding) + ',' + JSON.stringify(kind) + ',' + JSON.stringify(ANNOTATION_PROPERTY_FIELDS) + ')' })
+      if (result.exceptionDetails) throw new Error('批注界面初始化失败')
+    })()
+    void this.ready.catch(() => { if (!this.disposed) this.notify({ type: 'failed' }) })
+  }
+  async update(state: AnnotationSurfaceState) {
+    await this.ready
+    if (this.disposed) return
+    await this.view.webContents.debugger.sendCommand('Runtime.evaluate', { contextId: this.contextId, expression: 'globalThis.__annotationSurface.update(' + JSON.stringify(state) + ')' })
+  }
+  async show(bounds: Rectangle, state: AnnotationSurfaceState, focus = false, zoom = 1) {
+    await this.update(state)
+    if (this.disposed) return
+    this.view.webContents.setZoomFactor(zoom)
+    this.bounds(bounds)
+    this.view.setVisible(true)
+    if (focus) {
+      this.view.webContents.focus()
+      await this.view.webContents.debugger.sendCommand('Runtime.evaluate', { contextId: this.contextId, expression: 'globalThis.__annotationSurface.focus()' })
+    }
+  }
+  bounds(bounds: Rectangle) { if (!this.disposed) { this.view.setBounds(bounds); this.view.setBorderRadius(0) } }
+  hide() { if (!this.disposed) this.view.setVisible(false) }
+  dispose() { if (this.disposed) return; this.disposed = true; this.view.dispose() }
+}
+function surfaceHtml(kind: 'editor' | 'toolbar') {
+  const icon = (path: string) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg>'
+  const button = (action: string, label: string, path: string, extra = '') => '<button type="button" data-action="' + action + '" aria-label="' + label + '" title="' + label + '" ' + extra + '>' + icon(path) + '</button>'
+  const camera = '<path d="M5 6h3l2-3h4l2 3h3a2 2 0 0 1 2 2v11H3V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="12" r="3.5"/>'
+  const eye = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'
+  const close = '<path d="m6 6 12 12M6 18 18 6"/>'
+  const send = '<path d="m5 12 7-7 7 7M12 5v15"/>'
+  const content = kind === 'editor'
+    ? '<form class="shell editor" aria-label="网页批注输入条"><div class="input-row">' + button('options','编辑属性','<path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>','id="options" aria-expanded="false"') + '<textarea id="text" rows="1" aria-label="批注内容" placeholder="添加评论…" maxlength="4000"></textarea>' + button('save','保存批注',send,'class="primary save"') + '</div><div id="editor-menu" hidden><div class="property-heading"><code id="element-tag">读取元素…</code><button type="button" id="editor-drag" data-action="editor-drag" aria-label="移动属性面板" title="拖动属性面板">⠿</button></div><div id="property-fields">' + propertyFieldsHtml() + '</div><p id="properties-unavailable" hidden>框选区域不支持编辑元素属性。</p><div class="property-footer"><button data-action="cancel" type="button" class="property-cancel">取消</button><button data-action="delete" type="button" id="delete">删除批注</button></div></div><p id="error" role="alert" hidden></p></form>'
+    : '<div class="shell toolbar"><nav aria-label="网页批注工具条">' + button('drag','移动批注工具条','<path d="M8 7h.01M8 12h.01M8 17h.01M15 7h.01M15 12h.01M15 17h.01"/>','id="drag"') + '<span id="count"><span class="caption">正在批注 · </span><span id="total">0</span></span><span class="actions">' +
+      button('capture','截取当前画面',camera) + button('visibility','隐藏标记',eye,'id="visibility" aria-pressed="false"') +
+      button('compare','按住查看原网页','<path d="M12 3v18M9 5H4v14h5M15 5h5v14h-5"/>') +
+      button('discard','丢弃全部批注','<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>') + '<i></i>' +
+      '<button type="button" data-action="send" class="primary" id="send" aria-label="发送批注；按住 Ctrl 或 ⌘ 仅加入聊天" title="发送批注 · 按住 Ctrl / ⌘ 仅加入聊天">发送</button>' + '</span><span id="confirm" hidden>丢弃全部？<button type="button" data-action="confirm-discard">丢弃</button><button type="button" data-action="cancel-discard">保留</button></span>' +
+      button('close','退出批注，保留草稿',close) + '</nav><p id="error" role="alert" hidden></p></div>'
+  return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"><title>网页批注' + (kind === 'editor' ? '输入条' : '工具条') + '</title><style>' + SURFACE_CSS + '</style>' + content + '</html>'
+}
+function propertyFieldsHtml() {
+  const control = (field: AnnotationPropertyField) => {
+    const input = field.kind === 'font' || field.kind === 'weight'
+      ? '<select data-property="' + field.key + '" aria-label="' + field.label + '"></select>'
+      : '<input data-property="' + field.key + '" aria-label="' + field.label + '" type="text" maxlength="' + (field.key === 'text' ? 2000 : 200) + '"' + (field.kind === 'number' ? ' inputmode="decimal"' : '') + '>'
+    return '<span class="property-control">' + (field.kind === 'color' ? '<input class="color-swatch" type="color" data-color="' + field.key + '" aria-label="选择' + field.label + '">' : '') + input + (field.unit ? '<span class="property-unit" data-unit="' + field.key + '">px</span>' : '') + '</span>'
+  }
+  let html = ''
+  for (const field of ANNOTATION_PROPERTY_FIELDS.filter(item => !item.group)) {
+    html += '<div class="property-row' + (['font-family','border-radius','width'].includes(field.key) ? ' property-section' : '') + '"><span class="property-label">' + field.label + '</span>'
+    if (field.key === 'width') html += '<button type="button" data-action="aspect" id="aspect" aria-label="锁定宽高比例" title="锁定宽高比例" aria-pressed="false"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m9 15 6-6M8 16l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m2 10a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-2 2"/></svg></button>'
+    html += control(field) + '</div>'
+  }
+  for (const group of ['padding','margin']) html += '<div class="property-row spacing-row"><button type="button" class="spacing-label" data-action="spacing-' + group + '" aria-expanded="false">' + (group === 'padding' ? '内边距' : '外边距') + ' <span>›</span></button><div class="spacing-controls" data-spacing="' + group + '">' + ANNOTATION_PROPERTY_FIELDS.filter(field => field.group === group).map((field,index) => '<label><small>' + ['上','右','下','左'][index] + '</small>' + control(field) + '</label>').join('') + '</div></div>'
+  return html
+}
+const SURFACE_CSS = `
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+body{padding:8px;font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
+button,textarea{font:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;cursor:pointer;transition:background-color .12s,color .12s,opacity .12s}
+button:hover{background:rgba(0,0,0,.045)}
+button:focus-visible{outline:2px solid #2f93ff;outline-offset:2px}
+button:disabled{opacity:.42;cursor:default}
+button svg{width:17px;height:17px;pointer-events:none}
+.shell{width:100%;box-shadow:0 2px 5px rgba(0,0,0,.08),0 5px 16px rgba(0,0,0,.1)}
+.editor{margin:0;padding:7px 8px;border:1px solid rgba(0,0,0,.045);border-radius:24px;background:#fff;color:#292929}
+.input-row{display:flex;align-items:center;gap:7px;min-height:30px}
+#options{width:25px;color:#8d9095}
+#options:hover,#options[aria-expanded="true"]{color:#42464d;background:#f3f4f6}
+textarea{display:block;flex:1;min-width:0;width:100%;min-height:30px;max-height:108px;resize:none;border:0;outline:none;background:transparent;color:#303236;padding:5px 0;font:13px/20px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+textarea::placeholder{color:#b4b6ba}
+.save.primary{width:28px;height:28px;align-self:flex-end;border-radius:50%;background:#2e76d9;color:#fff;margin-bottom:1px}
+.save.primary:hover{background:#2467c4}
+.save.primary:disabled{opacity:1;background:#aeafb1;color:#fff}
+.save svg{width:16px;height:16px}
+.editor.properties-open{padding:7px 0 0;background:#2e2e2e;color:#b5b5b5;border-color:rgba(255,255,255,.08);overflow:hidden}
+.properties-open .input-row{padding:0 10px 5px}
+.properties-open #options{background:#414141;color:#b8b8b8;border-radius:50%}
+.properties-open textarea{color:#e4e4e4}
+.properties-open textarea::placeholder{color:#858585}
+#editor-menu{font-size:12px;line-height:18px}
+.property-heading{height:28px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:#393939}
+.property-heading code{font:11px ui-monospace,SFMono-Regular,Consolas,monospace;color:#a9a9a9}
+#editor-drag{width:22px;height:24px;color:#979797;cursor:grab;font-size:17px}
+#editor-drag:active{cursor:grabbing}
+#property-fields{max-height:220px;overflow-y:auto;overflow-x:hidden;padding:2px 14px 8px}
+#property-fields::-webkit-scrollbar{width:5px}
+#property-fields::-webkit-scrollbar-thumb{background:#555;border-radius:4px}
+.property-row{display:flex;align-items:center;gap:8px;min-height:36px}
+.property-section{border-top:1px solid #414141;padding-top:7px;margin-top:5px}
+.property-label{flex:1;min-width:0;white-space:nowrap}
+.property-control{display:flex;align-items:center;min-width:0;width:156px;height:29px;border:1px solid #505050;border-radius:10px;overflow:hidden}
+.property-control input,.property-control select{width:100%;min-width:0;height:27px;border:0;outline:none;background:transparent;color:#b9b9b9;padding:0 10px;font:11px ui-monospace,SFMono-Regular,Consolas,monospace;text-overflow:ellipsis}
+.property-control:focus-within{border-color:#8a8a8a}
+.property-control input:disabled{opacity:.4}
+.property-control select{color-scheme:dark;padding-right:2px}
+.property-control select option{background:#303030;color:#ddd}
+.property-control input.color-swatch{width:23px;min-width:23px;height:21px;padding:0;margin-left:6px;border-radius:7px;cursor:pointer}
+.color-swatch::-webkit-color-swatch-wrapper{padding:0}
+.color-swatch::-webkit-color-swatch{border:0;border-radius:6px}
+.property-unit{padding-right:11px;color:#969696;font:11px ui-monospace,SFMono-Regular,Consolas,monospace}
+#aspect{width:20px;height:24px;margin-right:auto;color:#858585}
+#aspect[aria-pressed="true"]{color:#9fc6ff;background:#414955}
+.spacing-label{width:88px;justify-content:flex-start;gap:5px;height:28px;font-size:12px;color:#b5b5b5}
+.spacing-label[aria-expanded="true"] span{transform:rotate(90deg)}
+.spacing-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;min-width:0;border:1px solid #505050;border-radius:10px;overflow:hidden}
+.spacing-controls label{min-width:0;text-align:center}
+.spacing-controls label+label{border-left:1px solid #464646}
+.spacing-controls small{display:none;font-size:9px;color:#8f8f8f}
+.spacing-controls.expanded small{display:block}
+.spacing-controls .property-control{width:100%;border:0;border-radius:0}
+.spacing-controls input{padding:0 3px;text-align:center}
+.spacing-controls .property-unit{display:none}
+.property-footer{height:42px;border-top:1px solid #424242;display:flex;align-items:center;gap:8px;padding:6px 10px}
+.property-footer .property-cancel{width:auto;height:26px;padding:0 9px;border:1px solid #555;border-radius:14px;color:#d0d0d0;font-size:12px}
+.property-footer #delete{width:auto;height:25px;padding:0 5px;color:#e0a29b;font-size:11px}
+.property-footer .save{margin-left:auto}
+#properties-unavailable{padding:12px 14px;margin:0;font-size:12px;color:#aaa}
+@media(max-width:300px){.property-control{width:132px}.property-label{font-size:11px}.spacing-label{width:70px}.property-row{gap:5px}#property-fields{padding-left:10px;padding-right:10px}}
+.toolbar{padding:6px 7px;border:1px solid rgba(255,255,255,.07);border-radius:12px;background:#2e2e2e;color:#d8d8d8}
+nav{display:flex;align-items:center;gap:5px;min-height:30px}
+.toolbar button:hover{background:rgba(255,255,255,.1);color:#fff}
+.toolbar button:active{background:rgba(255,255,255,.16)}
+.toolbar button:disabled{color:#a5a5a5}
+#drag{width:15px;color:#9b9b9b;cursor:grab}
+#drag:active{cursor:grabbing}
+#count{flex-shrink:0;white-space:nowrap;margin-right:4px;color:#e4e4e4;font-size:12px;letter-spacing:.1px}
+.actions{display:flex;align-items:center;gap:4px;margin-left:auto}
+.toolbar #send{width:auto;min-width:45px;padding:0 11px;border-radius:11px;background:#2c6ed5;color:#fff;font-size:12px;font-weight:500}
+.toolbar #send:hover{background:#397fe5}
+.toolbar #send:disabled{opacity:.42}
+.toolbar [data-action="close"]{width:23px;color:#b7b7b7}
+.toolbar [data-action="close"] svg{width:14px;height:14px}
+i{height:16px;border-left:1px solid #575757;margin:0 2px}
+#confirm{align-items:center;justify-content:flex-end;gap:4px;flex:1;white-space:nowrap;font-size:11px}
+#confirm:not([hidden]){display:flex}
+#confirm button{width:auto;padding:0 8px;font-size:11px}
+#confirm button:first-of-type{color:#ffb4a9}
+#error{margin:7px 6px 2px;color:#bd483b;font-size:11px;line-height:17px;max-height:36px;overflow:auto;overflow-wrap:anywhere}
+.toolbar #error{color:#ffb4a9}
+[hidden]{display:none!important}
+@media(max-width:340px){nav{gap:2px}.toolbar{padding-left:5px;padding-right:5px}#count{font-size:11px;margin-right:2px}.actions{gap:1px}.toolbar button{width:24px}#drag{width:12px}.toolbar #send{min-width:40px;padding:0 7px}i{margin:0}}
+@media(max-width:300px){#count .caption{display:none}}
+@media(max-width:240px){nav{flex-wrap:wrap}.actions{order:1;flex-basis:100%;justify-content:center}.toolbar [data-action="close"]{margin-left:auto}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+`
+function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar', fields: AnnotationPropertyField[]) {
+  const global = globalThis as any
+  let anchor = '', properties: AnnotationProperties | null = null, maxHeight = 420, ratio: number | null = null
+  const emit = (value: AnnotationSurfaceAction) => global[binding](JSON.stringify({ ...value, text: value.text ?? input?.value, anchor }))
+  const input = document.getElementById('text') as HTMLTextAreaElement | null
+  const form = document.querySelector('form')
+  let busy = false, editing = false, addOnly = false, height = 0
+  let dragging: { x: number; y: number } | null = null, comparing = false
+  const button = (action: string) => document.querySelector<HTMLButtonElement>('[data-action="'+action+'"]')
+  const resize = () => {
+    if (input) { input.style.height = '30px'; input.style.height = Math.max(30,Math.min(108,input.scrollHeight)) + 'px' }
+    const shell = document.querySelector<HTMLElement>('.shell')!
+    const propertyFields = document.getElementById('property-fields')
+    if (propertyFields && !document.getElementById('editor-menu')?.hidden) propertyFields.style.maxHeight = Math.max(0,Math.min(220,maxHeight-(document.querySelector<HTMLElement>('.input-row')?.offsetHeight ?? 40)-105)) + 'px'
+    const next = Math.min(420, Math.ceil(shell.scrollHeight + 18))
+    if (height !== next) { height = next; emit({ type: 'resize', height: next }) }
+  }
+  const save = () => {
+    if (!input || busy || !input.value.trim() && !properties?.changes.length || Array.from(input.value.trim()).length > 2000) return
+    emit({ type: 'save', text: input.value.trim() })
+  }
+  form?.addEventListener('submit', event => { event.preventDefault(); save() })
+  input?.addEventListener('input', () => {
+    emit({ type: 'text', text: input.value })
+    button('save')!.disabled = busy || !input.value.trim() && !properties?.changes.length || Array.from(input.value.trim()).length > 2000
+    resize()
+  })
+  input?.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); save() }
+  })
+  document.addEventListener('click', event => {
+    if (!event.isTrusted) return
+    const action = (event.target as Element).closest<HTMLButtonElement>('[data-action]')?.dataset.action
+    if (!action || busy) return
+    if (action === 'options') {
+      const menu = document.getElementById('editor-menu')!; menu.hidden = !menu.hidden
+      form!.classList.toggle('properties-open',!menu.hidden); button('options')!.setAttribute('aria-expanded',String(!menu.hidden))
+      ;(menu.hidden ? document.querySelector('.input-row')! : document.querySelector('.property-footer')!).append(button('save')!)
+      if (!menu.hidden) emit({ type: 'properties-open' })
+      resize(); return
+    }
+    if (action === 'aspect') {
+      const width = parseFloat(properties?.values.width ?? ''), height = parseFloat(properties?.values.height ?? '')
+      ratio = ratio === null && width > 0 && height > 0 ? width/height : null
+      button('aspect')!.setAttribute('aria-pressed',String(ratio !== null)); return
+    }
+    if (action.startsWith('spacing-')) {
+      const control = document.querySelector<HTMLElement>('[data-spacing="'+action.slice(8)+'"]')!
+      const expanded = control.classList.toggle('expanded'); button(action)!.setAttribute('aria-expanded',String(expanded)); resize(); return
+    }
+    if (action === 'save') save()
+    else if (!['drag','editor-drag','compare'].includes(action)) emit({ type: action, addOnly })
+  })
+  const compare = document.querySelector<HTMLButtonElement>('[data-action="compare"]')
+  compare?.addEventListener('pointerdown', event => {
+    if (!event.isTrusted || busy) return
+    event.preventDefault(); compare.setPointerCapture(event.pointerId); comparing = true; emit({ type: 'compare-start' })
+  })
+  const endCompare = () => { if (comparing) { comparing = false; emit({ type: 'compare-end' }) } }
+  compare?.addEventListener('pointerup', endCompare); compare?.addEventListener('pointercancel', endCompare)
+  const drag = document.getElementById(kind === 'editor' ? 'editor-drag' : 'drag')
+  drag?.addEventListener('pointerdown', event => {
+    if (!event.isTrusted || busy) return
+    event.preventDefault(); dragging = { x: event.screenX, y: event.screenY }; drag.setPointerCapture(event.pointerId)
+  })
+  drag?.addEventListener('pointermove', event => {
+    if (!dragging) return
+    const dx = event.screenX-dragging.x, dy = event.screenY-dragging.y
+    dragging = { x: event.screenX, y: event.screenY }; emit({ type: 'move', dx, dy })
+  })
+  drag?.addEventListener('pointerup', () => { dragging = null }); drag?.addEventListener('pointercancel', () => { dragging = null })
+  drag?.addEventListener('keydown', event => {
+    const step = event.shiftKey ? 1 : 8
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-step,0], ArrowRight: [step,0], ArrowUp: [0,-step], ArrowDown: [0,step] }
+    if (arrows[event.key]) { event.preventDefault(); emit({ type: 'move', dx: arrows[event.key][0], dy: arrows[event.key][1] }) }
+    else if (event.key === 'Home') { event.preventDefault(); emit({ type: 'home' }) }
+  })
+  document.addEventListener('keydown', event => {
+    addOnly = event.metaKey || event.ctrlKey
+    if (event.key === 'Escape' && !event.isComposing && !busy) { event.preventDefault(); emit({ type: kind === 'editor' ? 'cancel' : 'close' }) }
+    if (event.target === compare && (event.key === ' ' || event.key === 'Enter') && !busy) { event.preventDefault(); if (!comparing) { comparing = true; emit({ type: 'compare-start' }) } }
+  })
+  document.addEventListener('keyup', event => { addOnly = event.metaKey || event.ctrlKey; if (event.target === compare) endCompare() })
+  addEventListener('blur', () => { addOnly = false; endCompare(); dragging = null })
+  document.getElementById('property-fields')?.addEventListener('change', event => {
+    if (!event.isTrusted || busy) return
+    const control = event.target as HTMLInputElement | HTMLSelectElement
+    const key = control.dataset.property ?? control.dataset.color
+    if (!key) return
+    const values: Record<string,string> = { [key]: control.value }
+    if (ratio !== null && (key === 'width' || key === 'height') && Number.isFinite(Number(control.value))) values[key === 'width' ? 'height' : 'width'] = String(Math.round(Number(control.value)*(key === 'width' ? 1/ratio : ratio)*1000)/1000)
+    emit({ type: 'properties-change', values })
+  })
+  document.getElementById('property-fields')?.addEventListener('keydown', event => {
+    if (event instanceof KeyboardEvent && event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement && event.target.type !== 'color') { event.preventDefault(); event.target.blur() }
+  })
+  const renderProperties = () => {
+    document.getElementById('element-tag')!.textContent = properties ? '<'+properties.tag+'>' : '区域选区'
+    document.getElementById('property-fields')!.hidden = !properties
+    document.getElementById('properties-unavailable')!.hidden = Boolean(properties)
+    if (!properties) return
+    for (const field of fields) {
+      const control = document.querySelector<HTMLInputElement | HTMLSelectElement>('[data-property="'+field.key+'"]')!
+      const raw = properties.values[field.key] ?? ''
+      if (control instanceof HTMLSelectElement) {
+        const options = field.kind === 'font' ? [raw,'Arial','Arial Narrow','system-ui','sans-serif','serif','monospace'] : [raw,'100','200','300','400','500','600','700','800','900']
+        control.replaceChildren(...[...new Set(options)].map(value => { const option = document.createElement('option'); option.value = value; option.textContent = value; return option }))
+      }
+      const pixels = field.unit && /^-?[\d.]+px$/.test(raw)
+      if (document.activeElement !== control) control.value = pixels ? raw.slice(0,-2) : raw
+      const unit = document.querySelector<HTMLElement>('[data-unit="'+field.key+'"]'); if (unit) unit.textContent = pixels ? 'px' : ''
+      control.disabled = busy || field.key === 'text' && !properties.textEditable
+      if (field.key === 'text' && !properties.textEditable) control.title = '仅支持直接文本，不替换子元素或表单'
+      const swatch = document.querySelector<HTMLInputElement>('[data-color="'+field.key+'"]')
+      if (swatch) {
+        const channels = raw.match(/[\d.]+/g)
+        if (channels && channels.length >= 3) swatch.value = '#'+channels.slice(0,3).map(value => Math.max(0,Math.min(255,Math.round(Number(value)))).toString(16).padStart(2,'0')).join('')
+        swatch.style.backgroundColor = raw
+      }
+    }
+  }
+  global.__annotationSurface = {
+    update(state: AnnotationSurfaceState) {
+      if (typeof state.busy === 'boolean') busy = state.busy
+      if (typeof state.editing === 'boolean') editing = state.editing
+      if (input && state.text !== undefined) {
+        if (input.value !== state.text) input.value = state.text
+        document.getElementById('editor-menu')!.hidden = true
+        button('options')!.setAttribute('aria-expanded','false')
+        form!.classList.remove('properties-open'); document.querySelector('.input-row')!.append(button('save')!)
+      }
+      if (state.anchor !== undefined && anchor !== state.anchor) { anchor = state.anchor; properties = null; ratio = null; button('aspect')?.setAttribute('aria-pressed','false') }
+      if (state.maxHeight !== undefined) maxHeight = Math.min(420,state.maxHeight)
+      if (state.properties !== undefined) properties = state.properties
+      if (input && state.number !== undefined) input.setAttribute('data-number',String(state.number))
+      const count = document.getElementById('total'); if (count && state.count !== undefined) count.textContent = String(state.count)
+      const error = document.getElementById('error')!; if (state.error !== undefined) { error.textContent = state.error; error.hidden = !state.error }
+      for (const control of document.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement | HTMLInputElement | HTMLSelectElement>('button,textarea,input,select')) control.disabled = busy
+      if (input) renderProperties()
+      if (input) { button('save')!.disabled = busy || !input.value.trim() && !properties?.changes.length || Array.from(input.value.trim()).length > 2000; button('delete')!.hidden = !editing }
+      if (state.count !== undefined && button('send')) button('send')!.disabled = busy || !state.count
+      if (state.hidden !== undefined) { const visibility = button('visibility')!; visibility.setAttribute('aria-pressed',String(state.hidden)); visibility.setAttribute('aria-label',state.hidden ? '显示标记' : '隐藏标记'); visibility.title = state.hidden ? '显示标记' : '隐藏标记' }
+      if (state.confirm !== undefined) { document.getElementById('confirm')!.hidden = !state.confirm; document.querySelector<HTMLElement>('.actions')!.hidden = state.confirm }
+      resize()
+    },
+    focus() { input?.focus(); input?.setSelectionRange(input.value.length,input.value.length) }
+  }
+  resize()
+}

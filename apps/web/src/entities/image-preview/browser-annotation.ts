@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖固定底图、用户批注和归一化选区。
- * [OUTPUT]: 合成预览与最终发送共用的 PNG；不在发送阶段重新截图。
+ * [OUTPUT]: 合成预览与最终发送共用的 PNG；编号落在实际点击点，不在发送阶段重新截图。
  * [POS]: 批注图片的唯一绘制规则，独立于第三方网页。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BROWSER_ANNOTATION_LIMITS as LIMITS, type BrowserAnnotation } from '@monkeyai/protocol'
-export const ANNOTATION_COLOR = '#f26440'
+export const ANNOTATION_COLOR = '#2f93ff'
 export async function renderBrowserAnnotation(source: string, annotation: BrowserAnnotation): Promise<string> {
   const image = new Image()
   image.src = source
@@ -25,7 +25,7 @@ export async function renderBrowserAnnotation(source: string, annotation: Browse
   for (const item of annotation.items) {
     const r = item.rect, x = r.x * width, y = r.y * height, radius = 12 * unit
     context.strokeRect(x, y, r.width * width, r.height * height)
-    const cx = Math.min(width - radius, Math.max(radius, x)), cy = Math.min(height - radius, Math.max(radius, y))
+    const cx = Math.min(width - radius, Math.max(radius, item.point ? item.point.x * width : x)), cy = Math.min(height - radius, Math.max(radius, item.point ? item.point.y * height : y))
     context.beginPath(); context.arc(cx, cy, radius, 0, Math.PI * 2)
     context.fillStyle = ANNOTATION_COLOR; context.fill()
     context.fillStyle = '#ffffff'; context.fillText(String(item.number), cx, cy)

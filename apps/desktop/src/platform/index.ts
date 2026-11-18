@@ -19,6 +19,7 @@ export interface NativeView {
   withFrameCapture<T>(capture: () => Promise<T>): Promise<T>
   setBounds(bounds: Rectangle): void
   setBorderRadius(radius: number, squareTop?: boolean): void
+  setBackgroundColor(color: string): void
   setVisible(visible: boolean): void
   dispose(): void
   canGoBack(): boolean
