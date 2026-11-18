@@ -307,8 +307,11 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // electron-builder 的辅助二进制（nsis、winCodeSign 等）也走同一站点，否则仍要从 GitHub release 拉。
   assert.match(desktop.env.ELECTRON_BUILDER_BINARIES_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron-builder-binaries\/$/)
   // rustup 与 crates 都走 rsproxy：中科大的镜子只同步了 channel manifest，实际 tar.xz 返回 403。
-  assert.equal(desktop.env.RUSTUP_DIST_SERVER, 'https://rsproxy.cn')
-  assert.equal(desktop.env.RUSTUP_UPDATE_ROOT, 'https://rsproxy.cn/rustup')
+  // 每个 job 都可能装 Rust（桌面 office 预览服务、Win7 的 ripgrep 与 xwin、鸿蒙 vectorizer），
+  // 所以放在 workflow 级 env，而不是只配 desktop 的 job 级 env。
+  assert.equal(workflow.env.RUSTUP_DIST_SERVER, 'https://rsproxy.cn')
+  assert.equal(workflow.env.RUSTUP_UPDATE_ROOT, 'https://rsproxy.cn/rustup')
+  assert.equal(desktop.env.RUSTUP_DIST_SERVER, undefined, 'job 级不再重复配置')
   // crates 也只能靠配置文件换源；已配过的 runner 不要被覆盖。
   const rustStep = desktop.steps.find(step => step.name === '安装固定的 Rust 工具链')
   assert.match(rustStep.run, /sparse\+https:\/\/rsproxy\.cn\/index\//)

@@ -37,6 +37,14 @@ env:
   # Linux 桌面包要下载官方 Node 归档（scripts/node-runtime.mjs）。nodejs.org 在容器里
   # 经常超时，改走华为云镜像；脚本仍按锁里的 sha256 校验，镜像不通会自动回落官网。
   MONKEYAI_NODE_DIST_MIRROR: https://mirrors.huaweicloud.com/nodejs/
+  # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。整条流水线的所有 job 都可能装
+  # Rust（桌面端 office 预览服务、Win7 的 ripgrep 与 xwin、鸿蒙的 vectorizer），所以放在
+  # workflow 级而不是 desktop job 里。中科大的镜子只同步了 channel manifest，实际 tar.xz
+  # 返回 403（Cloudflare 拦），装不上工具链，因此用 rsproxy。
+  # DIST_SERVER 不带 /rustup 后缀（rustup 自己拼 dist/），UPDATE_ROOT 才是装脚本目录。
+  # 与 .github/ci-image 两个 Dockerfile 保持同一套源。
+  RUSTUP_DIST_SERVER: https://rsproxy.cn
+  RUSTUP_UPDATE_ROOT: https://rsproxy.cn/rustup
 
 jobs:
   android:
@@ -670,12 +678,6 @@ jobs:
       # 与 winCodeSign 都按 `<release>/<file>` 布局（如 nsis-3.0.4.1/nsis-3.0.4.1.7z）。
       # 校验照旧：工具集版本带的 sha256 由 @electron/get 核对，sha512 由 electron-builder 自行核对。
       ELECTRON_BUILDER_BINARIES_MIRROR: https://mirrors.huaweicloud.com/electron-builder-binaries/
-      # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。走 rsproxy：中科大的镜子
-      # 只同步了 channel manifest，实际 tar.xz 返回 403（Cloudflare 拦），装不上工具链。
-      # DIST_SERVER 不带 /rustup 后缀（rustup 自己拼 dist/），UPDATE_ROOT 才是装脚本目录。
-      # 与 .github/ci-image 两个 Dockerfile 保持同一套源。
-      RUSTUP_DIST_SERVER: https://rsproxy.cn
-      RUSTUP_UPDATE_ROOT: https://rsproxy.cn/rustup
       # cargo 的索引与 crate 缓存放到 workspace 上一级的持久盘，与 PNPM_CONFIG_STORE_DIR 同一处。
       # 不设的话用镜像里的 /usr/local/cargo：那是构建镜像时以 root 建的，容器以 ci（uid 1001）
       # 运行，cargo zigbuild 往里写 crate 会 Permission denied（镜像里 cargo-zigbuild 已装好，
