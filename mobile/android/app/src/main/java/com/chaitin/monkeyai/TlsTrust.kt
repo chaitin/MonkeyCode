@@ -5,11 +5,15 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import okhttp3.OkHttpClient
+import java.net.Socket
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLEngine
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
@@ -97,31 +101,81 @@ object TlsTrust {
    *
    * 单例 OkHttpClient 被所有请求共用，只能在 checkServerTrusted 里分流；
    * 换 client 做不到按来源区分。
+   *
+   * 继承 X509ExtendedTrustManager 而不是实现 X509TrustManager：
+   * 带 host 的三参数 checkServerTrusted 只存在于扩展接口上，
+   * 实现原接口时 Kotlin 会报「Too many arguments」。
    */
   private class SwitchingTrustManager(
     private val system: X509TrustManager,
     private val product: X509TrustManager,
     private val isPinnedHost: (String?) -> Boolean,
-  ) : X509TrustManager {
+  ) : X509ExtendedTrustManager() {
+    /** 系统校验器可能是普通 X509TrustManager；扩展接口才有带 socket 的重载。 */
+    private val systemExtended: X509ExtendedTrustManager? =
+        system as? X509ExtendedTrustManager
+
+    private fun chosen(host: String?): X509TrustManager =
+        if (isPinnedHost(host)) product else system
+
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
       system.checkClientTrusted(chain, authType)
     }
 
-    /** 不带主机名的重载：无法判断来源，按系统根处理（保守）。 */
+    /**
+     * 不带主机名的重载：无法判断来源，按系统根处理（保守）。
+     */
     override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
       system.checkServerTrusted(chain, authType)
+    }
+
+    override fun checkClientTrusted(
+      chain: Array<out X509Certificate>?,
+      authType: String?,
+      socket: Socket?,
+    ) {
+      systemExtended?.checkClientTrusted(chain, authType, socket)
+          ?: system.checkClientTrusted(chain, authType)
     }
 
     override fun checkServerTrusted(
       chain: Array<out X509Certificate>?,
       authType: String?,
-      host: String?,
+      socket: Socket?,
     ) {
-      if (isPinnedHost(host) && chain != null) {
+      val host = (socket as? SSLSocket)?.handshakeSession?.peerHost
+          ?: socket?.inetAddress?.hostAddress
+      val target = chosen(host)
+      if (target === product) {
         product.checkServerTrusted(chain, authType)
-      } else {
-        system.checkServerTrusted(chain, authType, host)
+        return
       }
+      systemExtended?.checkServerTrusted(chain, authType, socket)
+          ?: system.checkServerTrusted(chain, authType)
+    }
+
+    override fun checkClientTrusted(
+      chain: Array<out X509Certificate>?,
+      authType: String?,
+      engine: SSLEngine?,
+    ) {
+      systemExtended?.checkClientTrusted(chain, authType, engine)
+          ?: system.checkClientTrusted(chain, authType)
+    }
+
+    override fun checkServerTrusted(
+      chain: Array<out X509Certificate>?,
+      authType: String?,
+      engine: SSLEngine?,
+    ) {
+      val host = engine?.peerHost
+      val target = chosen(host)
+      if (target === product) {
+        product.checkServerTrusted(chain, authType)
+        return
+      }
+      systemExtended?.checkServerTrusted(chain, authType, engine)
+          ?: system.checkServerTrusted(chain, authType)
     }
 
     override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers
