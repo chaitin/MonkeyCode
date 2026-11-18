@@ -30,6 +30,13 @@ interface TlsModule {
   setOrigin(origin: string): Promise<void>;
   /** 当前受信来源，调试用。部分端可能没实现。 */
   currentOrigin?(): string;
+  /**
+   * 诊断：补丁是否装上、受信集合、CA 是否读到。
+   *
+   * 定位证书问题时先看这个，不用靠读日志猜。
+   * 三端字段一致（platform / handlerInstalled / websocketInstalled / origins / caLoaded）。
+   */
+  diagnose?(): Promise<Record<string, unknown>>;
 }
 
 function nativeModule(): TlsModule | null {
@@ -84,5 +91,29 @@ export async function setTrustedServerOrigin(
     log.info('已设置受信服务端来源', { origin: origin || '(cleared)' });
   } catch (error) {
     log.warn('设置受信服务端来源失败', { error: String(error) });
+  }
+}
+
+/**
+ * 诊断当前 TLS 状态。
+ *
+ * 排查自签服务器连不上时先调这个：补丁没装上（pod 没 install、
+ * 类名对不上）与「装上了但来源没登记」是两种完全不同的故障，
+ * 从日志里分不出来。
+ */
+export async function diagnoseTlsTrust(): Promise<Record<string, unknown>> {
+  const module = nativeModule();
+  if (!module) {
+    return { platform: String(Platform.OS), module: 'missing' };
+  }
+  if (typeof module.diagnose !== 'function') {
+    return { platform: String(Platform.OS), module: 'no-diagnose' };
+  }
+  try {
+    const result = await module.diagnose();
+    log.info('TLS 诊断', result);
+    return result;
+  } catch (error) {
+    return { platform: String(Platform.OS), error: String(error) };
   }
 }

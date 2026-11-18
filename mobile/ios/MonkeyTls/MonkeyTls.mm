@@ -222,20 +222,49 @@ static void MonkeyHTTPDidReceiveChallenge(id self, SEL _cmd, NSURLSession *sessi
                     [NSURLCredential credentialForTrust:trust]);
 }
 
+/**
+ * 装上补偿方法：已存在就替换实现，不存在就新增。
+ *
+ * 不能只用 class_addMethod：RN 的版本一旦自己实现了 didReceiveChallenge，
+ * class_addMethod 会返回 NO（方法已存在），我们的实现就静默失效。
+ * 也不能只用 method_setImplementation：方法不存在时它会崩溃。
+ */
+static BOOL MonkeyEnsureMethod(Class cls, SEL selector, IMP implementation, const char *types) {
+  if (cls == Nil) return NO;
+  Method existing = class_getInstanceMethod(cls, selector);
+  if (existing != NULL) {
+    method_setImplementation(existing, implementation);
+    return YES;
+  }
+  return class_addMethod(cls, selector, implementation, types);
+}
+
+/**
+ * 装 HTTP 的证书挑战处理。
+ *
+ * **不用 dispatch_once**：RN 的类是按链接顺序加载的，第一次调用时
+ * RCTHTTPRequestHandler 可能还没有注册到运行时，NSClassFromString 返回 Nil。
+ * dispatch_once 会把这次失败永久记住，之后再也不会重试——表现就是
+ * 「代码看着对，但补丁从未生效」。改成静态标志，拿不到类就不置位，
+ * 下次调用（每次 setOrigin）自然重试。
+ */
 static void MonkeyInstallHTTPChallengeHandler(void) {
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    Class handler = NSClassFromString(@"RCTHTTPRequestHandler");
-    if (handler == Nil) {
-      RCTLogWarn(@"[MonkeyTls] 找不到 RCTHTTPRequestHandler，HTTP 证书固定不可用");
-      return;
-    }
-    SEL selector = @selector(URLSession:didReceiveChallenge:completionHandler:);
-    if (class_addMethod(handler, selector, (IMP)MonkeyHTTPDidReceiveChallenge,
-                        "v@:@@@?")) {
-      RCTLogInfo(@"[MonkeyTls] 已为 RCTHTTPRequestHandler 装上证书挑战处理");
-    }
-  });
+  static BOOL installed = NO;
+  if (installed) return;
+
+  Class handler = NSClassFromString(@"RCTHTTPRequestHandler");
+  if (handler == Nil) {
+    RCTLogWarn(@"[MonkeyTls] 暂时找不到 RCTHTTPRequestHandler，下次注册时重试");
+    return;
+  }
+  SEL selector = @selector(URLSession:didReceiveChallenge:completionHandler:);
+  BOOL ok = MonkeyEnsureMethod(handler, selector, (IMP)MonkeyHTTPDidReceiveChallenge, "v@:@@@?");
+  if (ok) {
+    installed = YES;
+    RCTLogInfo(@"[MonkeyTls] HTTP 证书挑战处理已就位");
+  } else {
+    RCTLogWarn(@"[MonkeyTls] 无法为 RCTHTTPRequestHandler 装证书挑战处理");
+  }
 }
 
 #pragma mark - WebSocket：替换 SRWebSocket 的 securityPolicy
@@ -258,31 +287,30 @@ static BOOL MonkeyEvaluateServerTrust(id self, SEL _cmd, SecTrustRef serverTrust
   return [policy evaluateTrust:serverTrust];
 }
 
-/** 动态创建 SRSecurityPolicy 的子类；重复调用只建一次。 */
+/** 动态创建 SRSecurityPolicy 的子类；同样不用 dispatch_once，拿不到基类时下次重试。 */
 static Class MonkeyPolicyClass(void) {
   static Class policyClass = Nil;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    Class base = NSClassFromString(@"SRSecurityPolicy");
-    if (base == Nil) {
-      RCTLogWarn(@"[MonkeyTls] 找不到 SRSecurityPolicy，WebSocket 证书固定不可用");
-      return;
+  if (policyClass != Nil) return policyClass;
+
+  Class base = NSClassFromString(@"SRSecurityPolicy");
+  if (base == Nil) {
+    RCTLogWarn(@"[MonkeyTls] 暂时找不到 SRSecurityPolicy，下次建连时重试");
+    return Nil;
+  }
+  const char *name = "MonkeySRWebSocketSecurityPolicy";
+  Class subclass = objc_getClass(name);
+  if (subclass == Nil) {
+    subclass = objc_allocateClassPair(base, name, 0);
+    if (subclass == Nil) return Nil;
+    SEL selector = @selector(evaluateServerTrust:forDomain:);
+    Method inherited = class_getInstanceMethod(base, selector);
+    if (inherited != NULL) {
+      class_addMethod(subclass, selector, (IMP)MonkeyEvaluateServerTrust,
+                      method_getTypeEncoding(inherited));
     }
-    const char *name = "MonkeySRWebSocketSecurityPolicy";
-    Class subclass = objc_allocateClassPair(base, name, 0);
-    if (subclass == Nil) {
-      subclass = objc_getClass(name);
-    } else {
-      SEL selector = @selector(evaluateServerTrust:forDomain:);
-      Method inherited = class_getInstanceMethod(base, selector);
-      if (inherited != NULL) {
-        class_addMethod(subclass, selector, (IMP)MonkeyEvaluateServerTrust,
-                        method_getTypeEncoding(inherited));
-      }
-      objc_registerClassPair(subclass);
-    }
-    policyClass = subclass;
-  });
+    objc_registerClassPair(subclass);
+  }
+  policyClass = subclass;
   return policyClass;
 }
 
@@ -304,19 +332,23 @@ static void MonkeyWebSocketOpen(id socketInstance, SEL _cmd) {
 }
 
 static void MonkeyInstallWebSocketPolicy(void) {
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    Class socket = NSClassFromString(@"SRWebSocket");
-    if (socket == Nil) {
-      RCTLogWarn(@"[MonkeyTls] 找不到 SRWebSocket，WebSocket 证书固定不可用");
-      return;
-    }
-    Method method = class_getInstanceMethod(socket, @selector(open));
-    if (method == NULL) return;
-    MonkeyOriginalOpen = (void (*)(id, SEL))method_getImplementation(method);
-    method_setImplementation(method, (IMP)MonkeyWebSocketOpen);
-    RCTLogInfo(@"[MonkeyTls] 已接管 SRWebSocket 的 securityPolicy");
-  });
+  static BOOL installed = NO;
+  if (installed) return;
+
+  Class socket = NSClassFromString(@"SRWebSocket");
+  if (socket == Nil) {
+    RCTLogWarn(@"[MonkeyTls] 暂时找不到 SRWebSocket，下次注册时重试");
+    return;
+  }
+  Method method = class_getInstanceMethod(socket, @selector(open));
+  if (method == NULL) {
+    RCTLogWarn(@"[MonkeyTls] SRWebSocket 没有 open 方法，无法接管 securityPolicy");
+    return;
+  }
+  MonkeyOriginalOpen = (void (*)(id, SEL))method_getImplementation(method);
+  method_setImplementation(method, (IMP)MonkeyWebSocketOpen);
+  installed = YES;
+  RCTLogInfo(@"[MonkeyTls] 已接管 SRWebSocket 的 securityPolicy");
 }
 
 #pragma mark - TurboModule
@@ -362,6 +394,30 @@ RCT_EXPORT_METHOD(setOrigin
              policy.pinnedOrigins.count == 0 ? @"(none)"
                                              : [policy.pinnedOrigins.allObjects componentsJoinedByString:@", "]);
   resolve(nil);
+}
+
+/**
+ * 诊断用：一次性回答「补丁到底装上没有」。
+ *
+ * 定位 -1202 时全靠肉眼读日志猜，这里把三个关键事实直接给出来：
+ * 补丁装没装、受信集合是什么、包里有没有 CA。
+ * 返回的字段名与 Android / 鸿蒙侧保持一致，方便三端对比。
+ */
+RCT_EXPORT_METHOD(diagnose
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject) {
+  MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
+  Class handler = NSClassFromString(@"RCTHTTPRequestHandler");
+  BOOL handlerInstalled =
+      handler != Nil &&
+      class_getInstanceMethod(handler, @selector(URLSession:didReceiveChallenge:completionHandler:)) != NULL;
+  resolve(@{
+    @"platform" : @"ios",
+    @"handlerInstalled" : @(handlerInstalled),
+    @"websocketInstalled" : @(NSClassFromString(@"MonkeySRWebSocketSecurityPolicy") != Nil),
+    @"origins" : policy.pinnedOrigins.allObjects ?: @[],
+    @"caLoaded" : @([policy productCertificate] != NULL),
+  });
 }
 
 @end
