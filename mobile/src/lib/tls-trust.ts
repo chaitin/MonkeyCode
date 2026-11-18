@@ -21,9 +21,14 @@ const log = createLogger('tls');
 export const TLS_MODULE = 'MonkeyTls';
 
 interface TlsModule {
-  /** 传空串或不传表示不 pin，回到系统默认校验。 */
-  setOrigin(origin: string): void;
-  /** 当前生效的来源，空串表示未 pin。部分端可能没实现。 */
+  /**
+   * 传空串表示清空全部（退出登录）；非空表示加入受信集合。
+   *
+   * 必须是 Promise：原生侧派发到模块队列异步执行，
+   * 不 await 就发请求等于没登记。
+   */
+  setOrigin(origin: string): Promise<void>;
+  /** 当前受信来源，调试用。部分端可能没实现。 */
   currentOrigin?(): string;
 }
 
@@ -61,8 +66,13 @@ export function originOf(serverUrl: string | null | undefined): string {
  *
  * 是**加入集合**而不是覆盖：品牌探针会并发请求多台已保存的服务器，
  * 覆盖会让先发的那台落回系统根、自签证书直接失败。
+ *
+ * **返回 Promise，调用方必须 await**：原生方法派发到模块队列异步执行，
+ * 不等它就发请求，等于这条来源还没登记——自签服务器必然握手失败。
  */
-export function setTrustedServerOrigin(serverUrl: string | null): void {
+export async function setTrustedServerOrigin(
+  serverUrl: string | null,
+): Promise<void> {
   const origin = originOf(serverUrl);
   const module = nativeModule();
   if (!module) {
@@ -70,7 +80,7 @@ export function setTrustedServerOrigin(serverUrl: string | null): void {
     return;
   }
   try {
-    module.setOrigin(origin);
+    await module.setOrigin(origin);
     log.info('已设置受信服务端来源', { origin: origin || '(cleared)' });
   } catch (error) {
     log.warn('设置受信服务端来源失败', { error: String(error) });

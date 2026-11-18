@@ -339,8 +339,16 @@ RCT_EXPORT_MODULE(MonkeyTls)
  *
  * 钩子在这里装而不是 +load：+load 时 RN 的类与 SocketRocket 可能还没加载完，
  * 那时 NSClassFromString 会返回 Nil，钩子就永远装不上了。
+ *
+ * **必须带 resolver**：RCT_EXPORT_METHOD 默认派发到模块的 methodQueue 上异步执行，
+ * JS 那边拿到的是 undefined，不会等它跑完。而我们的用法是「先登记来源、再发请求」，
+ * 异步就等于没登记——探针那一步仍然走系统根，-1202。
+ * 带 resolver 后 JS 侧拿到 Promise，await 之后再发请求才是安全的。
  */
-RCT_EXPORT_METHOD(setOrigin : (NSString *)origin) {
+RCT_EXPORT_METHOD(setOrigin
+                  : (NSString *)origin resolver
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject) {
   MonkeyInstallHTTPChallengeHandler();
   MonkeyInstallWebSocketPolicy();
   MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
@@ -353,6 +361,7 @@ RCT_EXPORT_METHOD(setOrigin : (NSString *)origin) {
   RCTLogInfo(@"[MonkeyTls] 受信服务端来源 = %@",
              policy.pinnedOrigins.count == 0 ? @"(none)"
                                              : [policy.pinnedOrigins.allObjects componentsJoinedByString:@", "]);
+  resolve(nil);
 }
 
 @end

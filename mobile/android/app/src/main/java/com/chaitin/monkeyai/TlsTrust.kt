@@ -1,6 +1,7 @@
 package com.chaitin.monkeyai
 
 import android.content.Context
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
@@ -255,9 +256,16 @@ object TlsTrust {
 class TlsModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   override fun getName() = "MonkeyTls"
 
-  /** 空串 = 不 pin。 */
+  /**
+   * 空串表示清空全部（退出登录）；非空表示把这台服务器加入受信集合。
+   *
+   * 用 Promise 而不是普通 @ReactMethod：后者派发到 RN 的原生模块队列异步执行，
+   * JS 拿到的是 undefined、不会等它跑完。而我们的用法是「先登记来源、再发请求」，
+   * 异步就等于没登记——探针那一步仍然走系统根，证书校验必然失败。
+   */
   @ReactMethod
-  fun setOrigin(origin: String) {
+  fun setOrigin(origin: String, promise: Promise) {
     TlsTrust.setOrigin(origin)
+    promise.resolve(null)
   }
 }

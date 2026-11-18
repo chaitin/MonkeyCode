@@ -322,7 +322,8 @@ function wireSources(session: AuthSession | null): void {
   wireModelSource(session);
   // TLS 信任：产品 CA 只对本机服务端来源生效。退出登录必须清掉，
   // 否则上一个账号的服务器仍被信任。
-  setTrustedServerOrigin(session ? session.serverUrl : null);
+  // 不 await：这条路径不紧跟请求，异步登记即可；探针那条（branding）必须 await。
+  setTrustedServerOrigin(session ? session.serverUrl : null).catch(() => undefined);
   bindRoleConfig(session ? roleKey(session.serverUrl, session.userId) : null);
   bindAccountKey(
     session ? accountKeyOf(session.serverUrl, session.userId) : null,
