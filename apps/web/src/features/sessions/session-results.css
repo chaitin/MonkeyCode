@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 依赖工具进度、生成图片与全局主题变量。
- * [OUTPUT]: 工具进度、单图预览与多图主图及右侧滚动缩略图，保留原图比例和窄栏可用性。
+ * [INPUT]: 依赖工具进度、生成图片/视频与全局主题变量。
+ * [OUTPUT]: 工具进度、单项预览与多媒体主预览及右侧滚动缩略图，保留完整画面和窄栏可用性。
  * [POS]: 会话媒体及执行进度的共享样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -43,6 +43,18 @@
 .message-generated-image-main > .message-generated-image {
   width: min(100%, 400px, calc(400px * var(--generated-image-aspect, 1)));
   margin-block: 0;
+}
+.message-generated-image-main > .message-video { width: 100%; margin-block: 0; }
+.message-generated-images[data-media="video"][data-gallery] .message-video-picture:not(:fullscreen) { aspect-ratio: 1 !important; }
+.message-generated-video-thumbnail-play {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / .65);
+  color: #fff;
 }
 .message-generated-image-rail { position: relative; min-width: 0; }
 .message-generated-image-thumbnails {
@@ -88,7 +100,8 @@
   width: min(100%, 320px, calc(220px * var(--generated-image-aspect, 1)));
   margin-block: 10px;
 }
-.message-generated-images > .message-generated-image { margin-block: 0; }
+.message-generated-images > .message-generated-image,
+.message-generated-images > .message-video { margin-block: 0; }
 /* 动效可能把 none 留成 blur(0px)；完成态覆盖内联残值，避免 Chromium 108 重复合成。 */
 .message-generated-image [data-state="complete"] [data-image-media] {
   filter: none !important;
