@@ -22,6 +22,39 @@ const assetFor = arch => {
   return nodeLock.assets[arch]
 }
 
+/**
+ * Node 归档镜像的根地址，只由 MONKEYAI_NODE_DIST_MIRROR 指定。
+ *
+ * npm registry 不放二进制，`<registry>/-/binary/node/` 也只有 npmmirror 认，
+ * 各家镜像的目录还各不相同，所以不复用 NPM_CONFIG_REGISTRY——那一个说的是包，
+ * 不是 Node 发行包。值可以是 `https://mirror.example/nodejs/dist/`（补版本目录）
+ * 或 `https://mirror.example/nodejs/dist/v24.22.0/`（直接用），两种都接受。
+ */
+export function nodeDistMirror(environment = process.env) {
+  const configured = (environment.MONKEYAI_NODE_DIST_MIRROR || '').trim()
+  if (!configured) return ''
+  try {
+    const url = new URL(configured)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return ''
+    return url.href.endsWith('/') ? url.href : url.href + '/'
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 下载顺序：配了镜像就先试镜像，失败或没配都回落到官网。
+ * 两边是同一个归档，摘要照样按锁里的 sha256 校验，镜像换不来一致性也不能让步。
+ */
+export function nodeArchiveSources(asset, environment = process.env) {
+  const mirror = nodeDistMirror(environment)
+  // 镜像地址可能已经带版本目录，也可能只到 dist 层：带了的直接用，没带的补上。
+  const candidates = mirror
+    ? [mirror.endsWith(`v${nodeLock.version}/`) ? mirror + asset.archive : mirror + `v${nodeLock.version}/` + asset.archive]
+    : []
+  return [...candidates, nodeLock.baseUrl + asset.archive]
+}
+
 export function nodeRuntimeProblems(directory, arch) {
   const asset = assetFor(arch), problems = []
   for (const [name, expected] of [['monkeyai-node', asset.binarySha256], ['monkeyai-node-LICENSE', nodeLock.licenseSha256]]) {
@@ -34,7 +67,7 @@ export function nodeRuntimeProblems(directory, arch) {
   return problems
 }
 
-export async function prepareNodeRuntime(project, arch, { cache = join(project, '.cache/node-runtime'), request = fetch } = {}) {
+export async function prepareNodeRuntime(project, arch, { cache = join(project, '.cache/node-runtime'), request = fetch, environment = process.env } = {}) {
   const asset = assetFor(arch)
   const output = join(project, 'apps/desktop/resources/bin', `linux-${arch}`)
   if (!nodeRuntimeProblems(output, arch).length) return output
@@ -43,12 +76,25 @@ export async function prepareNodeRuntime(project, arch, { cache = join(project, 
   const archive = join(cache, asset.archive)
   try {
     if (!existsSync(archive)) {
-      const response = await request(new URL(asset.archive, nodeLock.baseUrl), { signal: AbortSignal.timeout(180_000) })
-      if (!response.ok || !response.body) throw new Error(`Node 下载失败：HTTP ${response.status}`)
+      // 逐级回落：配了镜像就先走镜像，镜像不通再走官网。
+      // 每个来源都写到临时文件，摘要对得上才落进缓存目录。
       const temporary = join(staging, asset.archive)
-      await pipeline(Readable.fromWeb(response.body), createWriteStream(temporary, { flags: 'wx' }))
-      if (hash(temporary) !== asset.sha256) throw new Error('Node 归档摘要不符')
-      renameSync(temporary, archive)
+      const failures = []
+      for (const source of nodeArchiveSources(asset, environment)) {
+        try {
+          const response = await request(new URL(source), { signal: AbortSignal.timeout(180_000) })
+          if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`)
+          await pipeline(Readable.fromWeb(response.body), createWriteStream(temporary, { flags: 'w' }))
+          if (hash(temporary) !== asset.sha256) throw new Error('归档摘要不符')
+          renameSync(temporary, archive)
+          failures.length = 0
+          break
+        } catch (error) {
+          failures.push(`${source} → ${error instanceof Error ? error.message : String(error)}`)
+          rmSync(temporary, { force: true })
+        }
+      }
+      if (failures.length) throw new Error(`Node 下载失败：\n${failures.join('\n')}`)
     }
     if (hash(archive) !== asset.sha256) throw new Error(`Node 缓存摘要不符：${archive}`)
     const directory = asset.archive.replace(/\.tar\.xz$/, '')
