@@ -1474,7 +1474,7 @@ export function ChatScreen({
               {showLoading ? (
                 <View style={styles.loading} testID="chat-loading">
                   <ActivityIndicator color={theme.color.textMuted} />
-                  <Text style={styles.mutedText}>{t('chat.loading')}</Text>
+                  <Text style={styles.mutedText}>{t('chat.loadingConversation')}</Text>
                 </View>
               ) : null}
 

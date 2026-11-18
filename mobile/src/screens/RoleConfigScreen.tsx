@@ -181,7 +181,7 @@ function RoleEditor({
             </>
           ) : (
             <Text style={styles.hint}>
-              {t('role.noImagePick')}
+              {t('appearance.noImagePick')}
             </Text>
           )}
         </View>

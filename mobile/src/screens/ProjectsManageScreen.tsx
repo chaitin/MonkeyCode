@@ -103,7 +103,7 @@ function ProjectManageRow({
           {project.missing ? (
             <>
               <Text style={styles.rowMetaSep}>·</Text>
-              <Text style={styles.rowMissing}>{t('projects.missingTag')}</Text>
+              <Text style={styles.rowMissing}>{t('proj.dirMissing')}</Text>
             </>
           ) : null}
         </View>
@@ -299,10 +299,10 @@ export function ProjectsManageScreen({
             <View style={styles.empty} testID="manage-projects-empty">
               <Text style={styles.emptyTitle}>
                 {loading
-                  ? t('projects.loading')
+                  ? t('proj.loading')
                   : error
-                  ? t('projects.loadFailed')
-                  : t('projects.empty')}
+                  ? t('proj.loadFailed')
+                  : t('proj.empty')}
               </Text>
               <Text style={styles.emptyText}>
                 {error
@@ -379,7 +379,7 @@ export function ProjectsManageScreen({
                         ]}
                       >
                         {directory.path}
-                        {directory.missing ? t('projects.missing') : ''}
+                        {directory.missing ? t('proj.dirMissing') : ''}
                       </Text>
                     ))}
                   </ScrollView>
