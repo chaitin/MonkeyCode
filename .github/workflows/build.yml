@@ -1,6 +1,6 @@
 # [INPUT]: main/tag 源码与手动触发、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
-# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙仅在 tag 自动构建，其他情况需手动勾选）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单。
-# [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 只在 tag 自动跑。
+# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙 tag 自动构建；手动勾选 build-ohos 时只出鸿蒙包）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单。
+# [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 只在 tag 自动跑，手动触发时勾选即只跑鸿蒙。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: build
 
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       build-ohos:
-        description: '同时构建鸿蒙 HAP（tag 构建已自动包含，无需勾选）'
+        description: '只运行鸿蒙 HAP 构建（跳过 Android / iOS / 桌面）'
         type: boolean
         default: false
 
@@ -50,6 +50,8 @@ env:
 
 jobs:
   android:
+    # 手动触发时勾了 build-ohos 就只跑鸿蒙，其余三个 job 一起跳过。
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:
@@ -241,6 +243,8 @@ jobs:
         run: rm -f -- "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE" "$RUNNER_TEMP/monkeyai-release.keystore"
 
   ios:
+    # 手动触发时勾了 build-ohos 就只跑鸿蒙。
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 90
     env:
@@ -466,8 +470,7 @@ jobs:
           rm -f "$RUNNER_TEMP/ios-cert.p12" "$RUNNER_TEMP/ios-profile.plist" "$IOS_PROFILE_PATH"
 
   ohos:
-    # tag 构建自动跑；其它情况（main / 手动触发）默认跳过，需要时在 Actions 页面
-    # Run workflow 勾选 build-ohos（workflow_dispatch 不含 fork PR 代码）。
+    # tag 构建自动跑；手动触发时勾 build-ohos 就是「只跑鸿蒙」，其余三个 job 会跳过。
     if: ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
@@ -587,6 +590,8 @@ jobs:
   # linux-arm64 与 linux-x64 共用同一批 x64 runner：Go 关掉 CGO 交叉、Rust 走 zig 链接、Electron arm64 运行时由 electron-builder 下载，
   # 全程不执行 arm64 程序，所以不需要 arm64 主机或 qemu。产物里的每个二进制仍按目标架构逐个读回核对。
   desktop:
+    # 手动触发时勾了 build-ohos 就只跑鸿蒙。
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
