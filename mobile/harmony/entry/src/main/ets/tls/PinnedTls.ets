@@ -15,6 +15,8 @@
  */
 
 import fs from '@ohos.file.fs';
+import util from '@ohos.util';
+import { cert } from '@kit.DeviceCertificateKit';
 import type { common } from '@kit.AbilityKit';
 
 /** 随包 CA 在 rawfile 里的名字。 */
@@ -41,10 +43,18 @@ export function normalizeOrigin(value: string): string | null {
 }
 
 class PinnedTlsState {
-  /** 当前服务端来源；未登录或未配置时为 null。 */
-  private origin: string | null = null;
+  /**
+   * 受信的服务器来源集合。
+   *
+   * 用集合而不是单值：品牌探针（readBranding）会并发请求多台已保存的服务器，
+   * 单值会被后来的调用覆盖，先发的那台就落回系统根、自签证书直接失败。
+   * 用户能配几台服务器，集合就有几个元素，语义也更直白。
+   */
+  private origins: Set<string> = new Set<string>();
   /** 沙箱里的 CA 路径；准备失败时为空串。 */
   private caPath: string = '';
+  /** CA 的 PEM 文本；validateChain 用。 */
+  private caPemText: string = '';
   private prepared: boolean = false;
 
   /**
@@ -66,35 +76,92 @@ class PinnedTlsState {
       fs.writeSync(file.fd, bytes.buffer);
       fs.closeSync(file);
       this.caPath = path;
+      // 同一份内容既给 netstack（caPath）也给链校验（PEM 文本）
+      this.caPemText = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(bytes.buffer));
     } catch {
       this.caPath = '';
+      this.caPemText = '';
     }
     return this.caPath;
   }
 
-  /** 登录态变化时调用；传 null 表示退出，回到系统默认校验。 */
-  setOrigin(value: string | null): void {
-    this.origin = value === null ? null : normalizeOrigin(value);
+  /** 加入一个受信来源；传 null 或空串表示不 pin（回到系统默认校验）。 */
+  addOrigin(value: string | null): void {
+    const origin = value === null ? null : normalizeOrigin(value);
+    if (origin === null) {
+      // 退出登录 / 清除账号：整表清空，避免旧账号的服务器仍被信任
+      this.origins.clear();
+      return;
+    }
+    this.origins.add(origin);
   }
 
-  /** 当前固定来源，供日志与排查使用。 */
-  currentOrigin(): string | null {
-    return this.origin;
+  /** 移除一个来源；该服务器被删除时调用。 */
+  removeOrigin(value: string): void {
+    const origin = normalizeOrigin(value);
+    if (origin !== null) this.origins.delete(origin);
+  }
+
+  /** 当前受信来源列表，供日志与排查使用。 */
+  currentOrigins(): string[] {
+    const out: string[] = [];
+    this.origins.forEach((value: string) => out.push(value));
+    return out;
+  }
+
+  /** 产品 CA 的 PEM 文本；校验链时用。未准备好时为空串。 */
+  caPem(): string {
+    return this.caPemText;
+  }
+
+  /**
+   * 用产品 CA 校验一条证书链，**不做主机名校验**。
+   *
+   * 与 iOS / Android 同一规则：产品 CA 签的叶证书常常不是请求用的域名
+   * （内网 IP、临时环境都是常见情况），所以信任边界是「必须由产品 CA 直接签发」，
+   * 而不是「域名匹配」。
+   *
+   * CertChainValidator 本身只校验链与有效期，不含主机名，这正是我们要的：
+   * 设置 trustAnchors 后只认这一张 CA（trustSystemCa=false），
+   * 系统根不参与。
+   */
+  async validateChain(pemCerts: string[]): Promise<boolean> {
+    if (pemCerts.length === 0 || this.caPemText.length === 0) return false;
+    try {
+      const encoder = new util.TextEncoder();
+      const chain = await cert.createX509CertChain({
+        data: encoder.encodeInto(pemCerts.join('\n')),
+        encodingFormat: cert.EncodingFormat.FORMAT_PEM,
+      });
+      const anchor = await cert.createX509Cert({
+        data: encoder.encodeInto(this.caPemText),
+        encodingFormat: cert.EncodingFormat.FORMAT_PEM,
+      });
+      await chain.validate({
+        trustAnchors: [{ CACert: anchor }],
+        // 只信这一张：系统根不参与，别的主机拿不到产品 CA 的证书就没法冒充
+        trustSystemCa: false,
+      });
+      return true;
+    } catch (error) {
+      // 链不合法（含签名不符、过期、不是产品 CA 签发）时 validate 抛错
+      return false;
+    }
   }
 
   /**
    * 这个 URL 该不该用产品 CA 校验。
    *
-   * 只对与本机服务端同源、且是加密协议的请求生效：
-   * - 非同源：外部服务，必须走系统根
+   * 只对受信来源、且是加密协议的请求生效：
+   * - 不在集合里：外部服务，必须走系统根
    * - http/ws：没有证书可校验
    */
   matches(url: string): boolean {
-    if (this.caPath.length === 0 || this.origin === null) return false;
+    if (this.caPath.length === 0 || this.origins.size === 0) return false;
     const target = normalizeOrigin(url);
     if (target === null) return false;
     if (!target.startsWith('https://')) return false;
-    return target === this.origin;
+    return this.origins.has(target);
   }
 
   /**
@@ -109,8 +176,9 @@ class PinnedTlsState {
 
   /** 测试与调试用：清空全部内部状态。 */
   resetForTests(): void {
-    this.origin = null;
+    this.origins.clear();
     this.caPath = '';
+    this.caPemText = '';
     this.prepared = false;
   }
 }

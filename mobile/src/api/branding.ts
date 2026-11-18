@@ -15,6 +15,7 @@
  */
 
 import { createLogger } from '../lib/log';
+import { setTrustedServerOrigin } from '../lib/tls-trust';
 
 const log = createLogger('branding');
 
@@ -87,6 +88,18 @@ export async function readBranding(
   serverUrl: string,
   options: { timeoutMs?: number; fetchImpl?: typeof fetch } = {},
 ): Promise<Branding> {
+  /*
+    先登记受信来源，再发请求。
+
+    这个函数是**登录流程的第一跳**（login-flow 在拿授权码之前先探品牌），
+    而 setTrustedServerOrigin 原本只在登录成功后的 wireSources 里调用——
+    于是探品牌这一步永远走系统根，自签服务器直接 -1202。
+    放在这里等于「用户一旦指定了某台服务器，它就用产品 CA 校验」。
+
+    同时覆盖扫码与账号列表预取：任何一个入口探服务器时都会登记。
+  */
+  setTrustedServerOrigin(serverUrl);
+
   const doFetch = options.fetchImpl ?? fetch;
   const controller = new AbortController();
   const timer = setTimeout(

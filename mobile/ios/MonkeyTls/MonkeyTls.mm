@@ -53,7 +53,13 @@ static NSData *MonkeyDERFromPEM(NSString *text) {
 }
 
 @interface MonkeyTlsTrust : NSObject
-@property (nonatomic, copy, nullable) NSString *pinnedOrigin;
+/**
+ * 受信的服务器来源集合。
+ *
+ * 用集合而不是单值：品牌探针会并发请求多台已保存的服务器，
+ * 单值会被后来的调用覆盖，先发的那台就落回系统根、自签证书直接失败。
+ */
+@property (nonatomic, strong) NSMutableSet<NSString *> *pinnedOrigins;
 + (instancetype)shared;
 /** 从 mainBundle 读产品 CA；失败返回 NULL。 */
 - (SecCertificateRef)productCertificate CF_RETURNS_RETAINED;
@@ -70,6 +76,7 @@ static NSData *MonkeyDERFromPEM(NSString *text) {
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
     shared = [MonkeyTlsTrust new];
+    shared.pinnedOrigins = [NSMutableSet set];
   });
   return shared;
 }
@@ -113,9 +120,13 @@ static NSString *MonkeyNormalizeOrigin(NSString *value) {
 }
 
 - (BOOL)shouldPinHost:(NSString *)host {
-  if (host.length == 0 || self.pinnedOrigin.length == 0) return NO;
-  NSURLComponents *components = [NSURLComponents componentsWithString:self.pinnedOrigin];
-  return [components.host.lowercaseString isEqualToString:host.lowercaseString];
+  if (host.length == 0 || self.pinnedOrigins.count == 0) return NO;
+  NSString *target = host.lowercaseString;
+  for (NSString *origin in self.pinnedOrigins) {
+    NSURLComponents *components = [NSURLComponents componentsWithString:origin];
+    if ([components.host.lowercaseString isEqualToString:target]) return YES;
+  }
+  return NO;
 }
 
 /**
@@ -322,7 +333,9 @@ RCT_EXPORT_MODULE(MonkeyTls)
 }
 
 /**
- * 空串表示不 pin，回到系统默认校验。
+ * 空串表示清空全部（退出登录）；非空表示把这台服务器加入受信集合。
+ *
+ * 是加入而不是覆盖：品牌探针会并发探多台服务器，覆盖会让先发的那台失败。
  *
  * 钩子在这里装而不是 +load：+load 时 RN 的类与 SocketRocket 可能还没加载完，
  * 那时 NSClassFromString 会返回 Nil，钩子就永远装不上了。
@@ -330,9 +343,16 @@ RCT_EXPORT_MODULE(MonkeyTls)
 RCT_EXPORT_METHOD(setOrigin : (NSString *)origin) {
   MonkeyInstallHTTPChallengeHandler();
   MonkeyInstallWebSocketPolicy();
-  [MonkeyTlsTrust shared].pinnedOrigin = MonkeyNormalizeOrigin(origin);
+  MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
+  NSString *normalized = MonkeyNormalizeOrigin(origin);
+  if (normalized == nil) {
+    [policy.pinnedOrigins removeAllObjects];
+  } else {
+    [policy.pinnedOrigins addObject:normalized];
+  }
   RCTLogInfo(@"[MonkeyTls] 受信服务端来源 = %@",
-             [MonkeyTlsTrust shared].pinnedOrigin ?: @"(system default)");
+             policy.pinnedOrigins.count == 0 ? @"(none)"
+                                             : [policy.pinnedOrigins.allObjects componentsJoinedByString:@", "]);
 }
 
 @end

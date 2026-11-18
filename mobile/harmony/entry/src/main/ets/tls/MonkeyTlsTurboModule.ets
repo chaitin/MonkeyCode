@@ -21,18 +21,18 @@ export class MonkeyTlsTurboModule extends AnyThreadTurboModule {
   }
 
   /**
-   * 设置当前服务端来源。
+   * 设置受信的服务器来源。
    *
-   * @param origin 形如 `https://host:port`；空串或 null 表示不 pin，走系统根。
+   * @param origin 形如 `https://host:port`；空串或 null 表示清空全部（退出登录）。
    */
   setOrigin(origin: string | null): void {
     // 顺带把 CA 落盘：caPathProvider 第一次被调用时可能早于这次调用。
     pinnedTls.prepare(this.ctx.uiAbilityContext);
-    pinnedTls.setOrigin(origin === null || origin.length === 0 ? null : origin);
+    pinnedTls.addOrigin(origin === null || origin.length === 0 ? null : origin);
   }
 
-  /** 当前生效的来源，供 JS 侧核对与日志使用。 */
+  /** 当前受信来源列表，供 JS 侧核对与日志使用。 */
   currentOrigin(): string {
-    return pinnedTls.currentOrigin() ?? '';
+    return pinnedTls.currentOrigins().join(',');
   }
 }

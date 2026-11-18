@@ -57,7 +57,10 @@ export function originOf(serverUrl: string | null | undefined): string {
 /**
  * 告诉原生网络栈：这个来源用产品 CA 校验。
  *
- * 传 null 或空串表示回到系统默认（退出登录、未登录、http 服务器）。
+ * 传 null 或空串表示清空全部（退出登录、未登录）。
+ *
+ * 是**加入集合**而不是覆盖：品牌探针会并发请求多台已保存的服务器，
+ * 覆盖会让先发的那台落回系统根、自签证书直接失败。
  */
 export function setTrustedServerOrigin(serverUrl: string | null): void {
   const origin = originOf(serverUrl);
@@ -68,7 +71,7 @@ export function setTrustedServerOrigin(serverUrl: string | null): void {
   }
   try {
     module.setOrigin(origin);
-    log.info('已设置受信服务端来源', { origin: origin || '(system default)' });
+    log.info('已设置受信服务端来源', { origin: origin || '(cleared)' });
   } catch (error) {
     log.warn('设置受信服务端来源失败', { error: String(error) });
   }

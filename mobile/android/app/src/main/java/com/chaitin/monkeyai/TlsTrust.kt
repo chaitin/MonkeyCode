@@ -42,9 +42,16 @@ object TlsTrust {
   private var switchingManager: X509TrustManager? = null
   private var sslContext: SSLContext? = null
 
-  /** 当前 pin 的来源；null 表示全部走系统默认校验。 */
+  /**
+   * 受信的服务器来源集合。
+   *
+   * 用集合而不是单值：品牌探针会并发请求多台已保存的服务器，
+   * 单值会被后来的调用覆盖，先发的那台就落回系统根、自签证书直接失败。
+   *
+   * @Volatile + 整体替换（不原地改）：读多写少，换引用比加锁便宜。
+   */
   @Volatile
-  private var pinnedOrigin: String? = null
+  private var pinnedOrigins: Set<String> = emptySet()
 
   /** 把任意 URL 归一成 scheme://host[:port]，与鸿蒙、iOS 侧逐字一致的规则。 */
   fun normalizeOrigin(value: String?): String? {
@@ -60,16 +67,17 @@ object TlsTrust {
   }
 
   /**
-   * 这个 host 是否属于被 pin 的来源。
+   * 这个 host 是否属于某个受信来源。
    *
    * TrustManager 只拿到主机名、拿不到端口；端口在建立连接时已经由 URL 决定，
    * 所以按主机名匹配即可——攻击者无法在别的端口上冒充同一个主机名。
    */
   private fun hostMatches(host: String?): Boolean {
-    val origin = pinnedOrigin ?: return false
     if (host.isNullOrEmpty()) return false
-    val originHost = origin.substringAfter("://").substringBefore(':')
-    return originHost == host.lowercase()
+    val target = host.lowercase()
+    return pinnedOrigins.any { origin ->
+      origin.substringAfter("://").substringBefore(':') == target
+    }
   }
 
   /** 系统默认的 TrustManager；拿不到就不 pin（宁可连不上也不误信）。 */
@@ -184,7 +192,7 @@ object TlsTrust {
 
   private fun manager(context: Context): X509TrustManager? {
     switchingManager?.let { return it }
-    if (pinnedOrigin == null) return null
+    if (pinnedOrigins.isEmpty()) return null
     val system = systemTrustManager() ?: return null
     val product = productTrustManager(context) ?: return null
     val switching = SwitchingTrustManager(system, product, ::hostMatches)
@@ -194,7 +202,7 @@ object TlsTrust {
 
   /** 把判定装进 OkHttp；未 pin 时什么都不做，保持 RN 默认行为。 */
   fun applyTo(builder: OkHttpClient.Builder, context: Context) {
-    if (pinnedOrigin == null) return
+    if (pinnedOrigins.isEmpty()) return
     val trust = manager(context) ?: return
     val ssl = sslContext ?: try {
       SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
@@ -222,17 +230,18 @@ object TlsTrust {
 
   /** JS 调进来的入口；空串表示回到系统默认。 */
   fun setOrigin(origin: String?) {
-    pinnedOrigin = normalizeOrigin(origin)
-    // 来源变了就丢掉旧的管理器，下次 applyTo 重新按新来源构造
+    val normalized = normalizeOrigin(origin)
+    pinnedOrigins = if (normalized == null) emptySet() else pinnedOrigins + normalized
+    // 集合变了就丢掉旧的管理器，下次 applyTo 重新按新集合构造
     switchingManager = null
     sslContext = null
   }
 
-  fun currentOrigin(): String = pinnedOrigin ?: ""
+  fun currentOrigin(): String = pinnedOrigins.joinToString(",")
 
   /** 测试用：清空内部状态。 */
   fun reset() {
-    pinnedOrigin = null
+    pinnedOrigins = emptySet()
     switchingManager = null
     sslContext = null
   }
