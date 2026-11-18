@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 搜索面板、结果当前项状态、既有主题颜色与固定查找黄色。
- * [OUTPUT]: 紧凑悬浮面板、独立滚动结果和浏览器式搜索与引用定位黄色文字高亮，不给定位消息添加外圈描边或改变正文尺寸。
+ * [OUTPUT]: 紧凑悬浮面板、起点命中被遮挡时的底部停靠、独立滚动结果和浏览器式搜索与引用定位黄色文字高亮，不给定位消息添加外圈描边或改变正文尺寸。
  * [POS]: 对话内搜索的展示层，保留 Chromium 108 可用的布局与文字高亮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@
   font-family: var(--font-sans);
   font-size: 12px;
 }
+.conversation-search[data-docked="bottom"] { top: auto; bottom: 8px; }
 .conversation-search-toolbar { display: flex; align-items: center; gap: 2px; padding: 6px; }
 .conversation-search-input {
   flex: 1;

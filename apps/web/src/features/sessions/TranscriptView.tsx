@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖成果菜单的草稿追加回调、多段引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，创建页已完成的首条入场不补播，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度过渡结束后按实际选段定位，引用按可见阅读区垂直居中并受滚动边界限制，定位只闪亮两次后清理、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，发送时按队列身份预留可被回复填满的下方空间，使新气泡靠上但不贴顶；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
+ * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，创建页已完成的首条入场不补播，历史不重播；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度及网格展开过渡结束、工具视口扩高落地后，先揭示工具列表内的命中再按实际选段定位，引用按可见阅读区垂直居中并受滚动边界限制，定位只闪亮两次后清理、避开搜索浮层且起点受限时将浮层停靠底部的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，发送时按队列身份预留可被回复填满的下方空间，使新气泡靠上但不贴顶；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；同轮生成图片、视频分别汇总到本轮最后一条已加载的助手消息，分页补页不向上跳动，媒体组换锚点或重挂时分别保留当前选择，且不混入其他轮次；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩和历史兼容提醒记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,7 @@ import { sessionTaskSubjects } from './task-subjects'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
+import { activityViewportSettled } from './ActivityViewport'
 import { useMessageFiles } from './useMessageFiles'
 import { ConversationSearch } from './ConversationSearch'
 import { searchRanges, watchSearchText } from './conversation-search'
@@ -326,16 +327,24 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
     if (!target || !scroller || view.loading) return
     const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const messageId = target.messageId
+    const searchPanel = view.searchMatch?.messageId === messageId ? scroller.closest('.conversation-transcript')?.querySelector<HTMLElement>('.conversation-search') : undefined
     const jumpTop = (bounds: DOMRect) => {
       const viewport = scroller.getBoundingClientRect()
       if (view.searchMatch?.messageId === messageId && view.searchMatch.source === 'quote' && target.offset === undefined) {
         const top = scroller.scrollTop + bounds.top - viewport.top - (viewport.height - bounds.height) / 2
         return Math.max(0, Math.min(top, scroller.scrollHeight - scroller.clientHeight))
       }
-      const panel = view.searchMatch?.messageId === messageId ? scroller.closest('.conversation-transcript')?.querySelector('.conversation-search')?.getBoundingClientRect() : undefined
+      searchPanel?.removeAttribute('data-docked')
+      const panel = searchPanel?.getBoundingClientRect()
       const overlaps = panel && bounds.right > panel.left && bounds.left < panel.right
       const offset = target.offset !== undefined ? target.offset : overlaps ? Math.max(JUMP_OFFSET_PX, panel.bottom - viewport.top + 12) : JUMP_OFFSET_PX
-      return scroller.scrollTop + bounds.top - viewport.top - offset
+      const top = scroller.scrollTop + bounds.top - viewport.top - offset
+      if (overlaps && top < 0 && target.offset === undefined) {
+        // 对话起点不能再往上滚，改让浮层停在底部，避免盖住当前文字。
+        searchPanel?.setAttribute('data-docked', 'bottom')
+        return scroller.scrollTop + bounds.top - viewport.top - JUMP_OFFSET_PX
+      }
+      return top
     }
     if (messageId === null) {
       void scrollToBottom(reduceMotion ? 'instant' : 'smooth')
@@ -351,15 +360,20 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
     const jump = () => {
       const row = rowOf(scroller, messageId)
       // 执行过程展开会推移正文；起始样式尚未撤下时，浏览器可能还没创建高度过渡。
-      if (row?.querySelector('.completed-reply-history-panel[data-starting-style]')) {
+      if (row?.querySelector('.completed-reply-history-panel[data-starting-style], [data-execution-starting]')) {
         frame = requestAnimationFrame(jump)
         return
       }
-      const resizing = row?.getAnimations?.({ subtree: true }).filter(animation => 'transitionProperty' in animation && animation.transitionProperty === 'height' && animation.playState === 'running')
+      const resizing = row?.getAnimations?.({ subtree: true }).filter(animation => 'transitionProperty' in animation && (animation.transitionProperty === 'height' || animation.transitionProperty === 'grid-template-rows') && animation.playState === 'running')
       if (resizing?.length) {
         void Promise.all(resizing.map(animation => animation.finished.catch(() => undefined))).then(() => {
           if (!cancelled) frame = requestAnimationFrame(jump)
         })
+        return
+      }
+      // ResizeObserver 驱动的扩高可能晚于展开动画；此时内层滚动仍会被旧高度夹住。
+      if (row && [...row.querySelectorAll<HTMLElement>('.execution-viewport[data-active]')].some(viewport => !activityViewportSettled(viewport))) {
+        frame = requestAnimationFrame(jump)
         return
       }
       if (row) {
@@ -410,6 +424,13 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
             startFlash()
             const range = ranges[0]!
             if (typeof range.getBoundingClientRect === 'function' && !located) {
+              // 外层滚动无法揭示被运行中工具列表裁掉的文字，先滚动内层再测量实际位置。
+              for (let node = range.startContainer.parentElement; node && node !== scroller; node = node.parentElement) {
+                if (!node.matches('.execution-viewport[data-active]')) continue
+                const viewport = node.getBoundingClientRect()
+                const rect = range.getBoundingClientRect()
+                if (rect.top < viewport.top || rect.bottom > viewport.bottom) node.scrollTop += rect.top - viewport.top
+              }
               bounds = range.getBoundingClientRect()
               if (deferred) {
                 stopScroll()
@@ -426,6 +447,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
             if (flashTimer !== undefined) clearTimeout(flashTimer)
             unwatch()
             row.removeAttribute('data-search-match')
+            searchPanel?.removeAttribute('data-docked')
             hideHighlight()
           }
         }
