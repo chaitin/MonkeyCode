@@ -228,6 +228,25 @@ it('camera cancellation is quiet; invalid QR and denied permission never start p
   ).toHaveLength(0);
 });
 
+it('scanning the app download QR points to the second step instead of the generic login hint', async () => {
+  const onPairing = jest.fn();
+  await mount(
+    <IntroScreen
+      onSignedIn={jest.fn()}
+      onPairing={onPairing}
+      service={baseService}
+    />,
+  );
+  scan.mockResolvedValueOnce('https://work.baizhi.cloud/#clients');
+  await act(async () => {
+    button('intro-scan-login').props.onPress();
+  });
+  const shown = JSON.stringify(tree.toJSON());
+  expect(shown).toContain('APP 下载二维码');
+  expect(shown).toContain('我已安装好 APP');
+  expect(onPairing).not.toHaveBeenCalled();
+});
+
 it('repeated taps do not launch concurrent scanners, and a late result after leaving is ignored', async () => {
   let resolve!: (v: string) => void;
   scan.mockImplementation(

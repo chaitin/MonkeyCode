@@ -953,6 +953,8 @@ export const koKR = {
     openingCamera: '카메라를 여는 중…',
     noQrFound: 'QR 코드를 인식하지 못했습니다. 반듯하게 가까이 대고 다시 찍어 주세요.',
     cameraDenied: '시스템 설정에서 카메라 접근을 허용하거나, 시스템 카메라로 로그인 QR 코드를 스캔하세요.',
+    appDownloadQr:
+      'APP 다운로드 QR 코드입니다. 컴퓨터에서 「APP 설치를 마쳤습니다」를 클릭한 뒤 두 번째 로그인 QR 코드를 스캔하세요.',
     scanHint: '컴퓨터의 MonkeyAI 로그인 QR 코드를 스캔하세요.',
     scanAgain: '이번에는 QR 코드를 읽지 못했습니다. 다시 시도하세요.',
     switchToAccount: '{name}({group})(으)로 전환',

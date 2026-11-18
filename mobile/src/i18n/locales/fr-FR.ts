@@ -999,6 +999,8 @@ export const frFR = {
     openingCamera: 'Ouverture de l\'appareil photo…',
     noQrFound: 'Aucun QR code reconnu. Redressez-le, approchez-vous un peu et réessayez.',
     cameraDenied: 'Autorisez l\'accès à l\'appareil photo dans les réglages système, ou scannez le QR code de connexion avec l\'appareil photo du système.',
+    appDownloadQr:
+      'Il s\'agit du QR code de téléchargement de l\'application. Sur votre ordinateur, cliquez sur « J\'ai installé l\'application », puis scannez le QR code de connexion de la deuxième étape.',
     scanHint: 'Scannez le QR code de connexion MonkeyAI affiché sur votre ordinateur.',
     scanAgain: 'Le QR code n\'a pas pu être lu cette fois. Réessayez.',
     switchToAccount: 'Passer à {name}, {group}',

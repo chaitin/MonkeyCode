@@ -941,6 +941,8 @@ export const zhTW = {
     openingCamera: '正在開啟相機…',
     noQrFound: '沒辨識到二維碼。請把二維碼放正、靠近一點再拍一次。',
     cameraDenied: '請在系統設定中允許存取相機，或使用系統相機掃描登入二維碼。',
+    appDownloadQr:
+      '您掃描的是 APP 下載二維碼，請在電腦上點擊【我已安裝好 APP】然後掃描第二步的登入二維碼。',
     scanHint: '請掃描電腦上的 MonkeyAI 登入二維碼。',
     scanAgain: '這次沒能讀出二維碼，請再試一次。',
     switchToAccount: '切換到 {name}，{group}',

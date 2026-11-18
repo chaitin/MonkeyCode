@@ -113,6 +113,37 @@ it('does not add the iOS home-indicator inset twice', async () => {
     ).paddingBottom,
   ).toBe(34);
 });
+it('keeps the title above the list: header never shrinks, list is clipped by its own host', async () => {
+  await mount(
+    <SheetContent
+      testID="sheet"
+      title="标题"
+      description="说明"
+      closeTestID="close"
+      onClose={jest.fn()}
+    >
+      <Text>内容</Text>
+    </SheetContent>,
+  );
+  const header = host('sheet-header');
+  const headerStyle = StyleSheet.flatten(header.props.style);
+  expect(headerStyle.flexShrink).toBe(0);
+  expect(headerStyle.zIndex).toBe(1);
+
+  const scroll = tree.root.findByType(ScrollView);
+  const hostView = scroll.parent!;
+  // 列表宿主自己裁切：原生把 ScrollView 挪到面板原点时，内容也不会爬到标题上
+  expect(StyleSheet.flatten(hostView.props.style).overflow).toBe('hidden');
+
+  // 面板里的顺序必须是「标题 → 列表宿主」，宿主不是面板本身
+  const panel = host('sheet');
+  const children = (panel.children as Array<
+    Renderer.ReactTestInstance | string
+  >).filter((child): child is Renderer.ReactTestInstance => typeof child !== 'string');
+  expect(children).toHaveLength(2);
+  expect(children[0].props.testID).toBe('sheet-header');
+  expect(StyleSheet.flatten(children[1].props.style).overflow).toBe('hidden');
+});
 it('adds one extra spacing step above the title and below the body on Android', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');
   await mount(

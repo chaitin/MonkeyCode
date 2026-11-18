@@ -73,6 +73,10 @@ import { offlineReadOnlyText } from './src/lib/link-failure';
 import { setTrustedServerOrigin } from './src/lib/tls-trust';
 import { isConnectable } from './src/lib/contract';
 import {
+  conversationScopeKey,
+  isConversationRoute,
+} from './src/lib/conversation-scope';
+import {
   deviceEntryState,
   pickOfflineMachine,
   type DeviceEntryState,
@@ -962,6 +966,19 @@ function AppShell({
 
   /* ---------------- 回调 ---------------- */
 
+  /**
+   * 回「新对话」页。
+   *
+   * 换设备或换账号之后，旧的会话两边都不再成立：它属于上一台机器或上一个
+   * 账号，留在原地会看到一份不属于当前作用域的记录，接着发消息还会打到
+   * 已经换掉的设备上。所以统一回新建任务页，等用户重新开始。
+   */
+  const resetToNewConversation = useCallback(() => {
+    setPicked({});
+    setTaskFormKey(key => key + 1);
+    setRoute({ name: 'tasks' });
+  }, [setRoute]);
+
   const onSignedIn = useCallback(
     (next: AuthSession) => {
       log.info('登录成功，进入任务列表', { userId: next.userId });
@@ -980,10 +997,38 @@ function AppShell({
       showAccountNotice(next, 'switch').catch(() => undefined);
       setSession(next);
       wireSources(next);
-      setRoute({ name: 'tasks' });
+      resetToNewConversation();
     },
-    [setRoute],
+    [resetToNewConversation],
   );
+
+  /*
+    作用域（账号 + 设备）一变，就不再留在对话页。
+
+    账号切换是显式的（走上面那个回调），设备却可能被动变化：用户自己切，
+    或者当前这台掉线后 currentMachineId 回落到目录里另一台。两条路径都在这里
+    收敛成一个结论：对话页里的会话属于旧作用域，直接回新对话页。
+
+    设备切换弹层是从对话页（或侧栏）上打开的，此时路由是 sheet，
+    所以还要把 sheetOrigin 一起改掉——不然关掉弹层又弹回旧会话。
+  */
+  const scopeKey = conversationScopeKey({
+    serverUrl: session?.serverUrl,
+    userId: session?.userId,
+    machineId: currentMachineId,
+  });
+  const scopeRef = useRef(scopeKey);
+  useEffect(() => {
+    if (scopeRef.current === scopeKey) return;
+    scopeRef.current = scopeKey;
+    if (
+      sheetOrigin.current !== null &&
+      isConversationRoute(sheetOrigin.current)
+    ) {
+      sheetOrigin.current = { name: 'tasks' };
+    }
+    if (isConversationRoute(routeRef.current)) resetToNewConversation();
+  }, [scopeKey, resetToNewConversation]);
 
   useEffect(() => {
     setDrawerOpen(false);

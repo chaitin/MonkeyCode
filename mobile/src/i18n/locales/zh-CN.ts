@@ -1084,6 +1084,8 @@ export const zhCN = {
     openingCamera: '正在打开相机…',
     noQrFound: '没识别到二维码。请把二维码放正、靠近一点再拍一次。',
     cameraDenied: '请在系统设置中允许访问相机，或使用系统相机扫描登录二维码。',
+    appDownloadQr:
+      '您扫描的是 APP 下载二维码，请在电脑上点击【我已安装好 APP】然后扫描第二步的登录二维码。',
     scanHint: '请扫描电脑上的 MonkeyAI 登录二维码。',
     scanAgain: '这次没能读出二维码，请再试一次。',
     switchToAccount: '切换到 {name}，{group}',

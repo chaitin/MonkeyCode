@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../ui/Icon';
-import { parsePairPayload, type PairPayload } from '../lib/qr-payload';
+import { parsePairPayload, isAppDownloadQr, type PairPayload } from '../lib/qr-payload';
 import { qrFailureCode, QR_CAMERA_DENIED, QR_NOT_FOUND, QR_SCAN_FAILED, scanQr } from '../native/qr-scanner';
 import { SettingsButton } from '../ui/settings/controls';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -51,7 +51,12 @@ export function ScanLoginButton({
       if (!mounted.current || value === null) return;
       const payload = parsePairPayload(value);
       if (!payload) {
-        setError(t('c2.scanHint'));
+        /*
+          扫到官网下载码时不能只说「请扫描登录二维码」：那一个码就在同一个
+          弹窗里、位置更显眼，用户很可能就是先扫了它。提示要指明下一步——
+          在电脑上点「我已安装好 APP」，再扫第二步的码。
+        */
+        setError(t(isAppDownloadQr(value) ? 'c2.appDownloadQr' : 'c2.scanHint'));
         return;
       }
       onPairing?.(payload);

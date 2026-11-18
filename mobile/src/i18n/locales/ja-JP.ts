@@ -955,6 +955,8 @@ export const jaJP = {
     openingCamera: 'カメラを起動しています…',
     noQrFound: 'QR コードを認識できませんでした。正面に近づけて撮り直してください。',
     cameraDenied: 'システム設定でカメラへのアクセスを許可するか、システムカメラでログイン用 QR コードをスキャンしてください。',
+    appDownloadQr:
+      'これは APP ダウンロード用の QR コードです。パソコンで「APP をインストールしました」をクリックし、2 番目のログイン用 QR コードをスキャンしてください。',
     scanHint: 'パソコンに表示された MonkeyAI ログイン用 QR コードをスキャンしてください。',
     scanAgain: 'QR コードを読み取れませんでした。もう一度お試しください。',
     switchToAccount: '{name}（{group}）に切り替え',

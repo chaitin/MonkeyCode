@@ -978,6 +978,8 @@ export const enUS = {
     openingCamera: 'Opening the camera…',
     noQrFound: 'No QR code recognized. Square it up and get a little closer, then try again.',
     cameraDenied: 'Allow camera access in system settings, or scan the sign-in QR code with the system camera.',
+    appDownloadQr:
+      'That is the app download QR code. On your computer, click “I have installed the app”, then scan the sign-in QR code in step two.',
     scanHint: 'Scan the MonkeyAI sign-in QR code on your computer.',
     scanAgain: 'Could not read the QR code this time. Try again.',
     switchToAccount: 'Switch to {name}, {group}',
