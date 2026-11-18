@@ -30,6 +30,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { patchRnohWebSocket } from './patch-rnoh-websocket.mjs';
+
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const pkg = JSON.parse(readFileSync(join(projectRoot, '../apps/desktop/package.json'), 'utf8'));
 const { versionCodeOf } = await import('../../scripts/version-format.mjs');
@@ -268,6 +270,14 @@ function main() {
   }
 
   run('ohpm', ['install'], join(projectRoot, 'harmony'));
+
+  /*
+    ohpm install 会把 har 重新解包，覆盖掉 oh_modules 里的改动，所以补丁必须在它之后。
+    放在 hvigorw 之前是因为 hvigor 编译的就是这份解包出来的 .ts。
+  */
+  const patched = patchRnohWebSocket(projectRoot);
+  console.log(`  ${patched.changed ? '已注入' : '已存在'} RNOH WebSocket supportOriginPort`);
+
   run(
     'hvigorw',
     [

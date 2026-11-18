@@ -1587,6 +1587,8 @@ export const zhTW = {
     remoteDisabled: '本裝置已關閉遠端存取 · 在電腦上重新開啟，或切換其他裝置',
     offline: '裝置不在線 · 確認電腦開著、MonkeyAI 正在執行，並已開啟遠端存取',
     offlineReconnecting: '裝置不在線，正在重試…',
+    dataStreamRejected: '資料流連線失敗 · 伺服器拒絕了連線（HTTP {status}）',
+    dataStreamOriginPort: '資料流連線失敗 · 伺服器來源校驗未通過（系統未在 Origin 中攜帶埠號）',
   },
   errors: {
     join: '{message}。{hint}',

@@ -258,3 +258,27 @@ describe('关闭远程访问', () => {
     expect(shouldRetryConnection('remote_access_disabled')).toBe(false);
   });
 });
+
+/*
+  握手被服务端按 HTTP 拒掉：请求已经到服务器，是它拒绝的。
+  归到 device 会让用户去开那台电脑；真正要改的是服务器配置（来源白名单 / 端口）。
+  重连也不会变好，所以要停表。
+*/
+describe('握手被拒的归因与重试', () => {
+  it('两个握手码都归 server', () => {
+    for (const code of ['handshake_rejected', 'handshake_origin_port']) {
+      expect(classifyLinkFailure({ phase: 'failed', errorCode: code })).toBe('server');
+    }
+  });
+
+  it('两个握手码都不重试', () => {
+    expect(shouldRetryConnection('handshake_rejected')).toBe(false);
+    expect(shouldRetryConnection('handshake_origin_port')).toBe(false);
+  });
+
+  it('文案指向服务器而不是设备', () => {
+    const text = linkFailureText('server');
+    expect(text).toContain('服务器');
+    expect(text).not.toContain('电脑');
+  });
+});

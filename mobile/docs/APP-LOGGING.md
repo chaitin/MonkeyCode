@@ -142,8 +142,10 @@ iOS MetricKit 归类。判定不出来就是 `unknown`，不猜。
 | `link.initialize.result` | `ms`、`ok`、`capabilities_count`、`code` | info / error |
 | `link.phase.change` | `from`、`to`、`reason`、`failures` | info |
 | `link.retry.scheduled` | `failures`、`delay_ms`、`reason` | info |
-| `link.giveup` | `code`、`failures`、`reason`(`not_retryable`/`max_failures`) | error |
+| `link.giveup` | `code`、`failures`、`reason`(`not_retryable`/`max_failures`)；握手被拒时另带 `status` | error |
 | `link.parse.error` | `bytes`、`phase` | warn |
+| `link.handshake.rejected` | `status`、`code`、`origin_port_suspected`、`host`、`platform`、`ms` | error |
+| `link.fault.toast` | `code`、`status` | warn |
 
 纪律：只记迁移不记心跳（`syncPhase` 每秒轮询，只在阶段或原因变化时落一条）；
 `socket_closed_1006` 必须落盘（它是「没有 close 帧就断了」的唯一证据）；

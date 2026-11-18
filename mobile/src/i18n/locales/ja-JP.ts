@@ -1601,6 +1601,8 @@ export const jaJP = {
     remoteDisabled: 'このデバイスはリモートアクセスがオフです · パソコン側で再度有効にするか、別のデバイスに切り替えてください',
     offline: 'デバイスがオンラインではありません · パソコンの電源、MonkeyAI の起動、リモートアクセスの有効化を確認してください',
     offlineReconnecting: 'デバイスがオンラインではありません。再試行しています…',
+    dataStreamRejected: 'データストリーム接続に失敗しました · サーバーが接続を拒否しました（HTTP {status}）',
+    dataStreamOriginPort: 'データストリーム接続に失敗しました · サーバーの送信元検証に失敗しました（OS が Origin にポートを含めていません）',
   },
   errors: {
     join: '{message}。{hint}',

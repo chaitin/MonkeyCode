@@ -45,6 +45,12 @@ const SERVER_CODES = new Set([
   'acp_timeout',
   'invalid_token',
   'authorization_state_unavailable',
+  /*
+    握手被拒属于服务端这一侧：请求已经到服务器了，是它拒绝的。
+    归到 device 会把用户指向「去看那台电脑」，而真正要动的是服务器配置。
+  */
+  'handshake_rejected',
+  'handshake_origin_port',
 ]);
 
 /**
@@ -157,6 +163,12 @@ const NO_RETRY_CODES = new Set([
   'invalid_device_target',
   'invalid_device_ticket',
   'invalid_http_base',
+  /*
+    握手被服务端按普通 HTTP 拒掉：这一层根本进不到 ACP，重连只会重复被拒。
+    要改的是服务器配置（来源白名单/端口），重连等不到它自己变好。
+  */
+  'handshake_rejected',
+  'handshake_origin_port',
 ]);
 
 /**

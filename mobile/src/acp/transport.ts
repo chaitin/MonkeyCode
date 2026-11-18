@@ -5,6 +5,7 @@
  * [PROTOCOL]: 子协议必须是 [monkeyai.v1, monkeyai.token.<ticket>]；服务端必须回选 monkeyai.v1。
  */
 
+import { Platform } from 'react-native';
 import { createLogger } from '../lib/log';
 import { logEvent } from '../log';
 import {
@@ -28,6 +29,10 @@ export const TransportErrorCode = {
   invalidFrame: 'invalid_frame',
   notOpen: 'transport_not_open',
   tooLarge: REMOTE_REQUEST_TOO_LARGE,
+  /** 升级请求被服务端按普通 HTTP 拒掉（4xx/5xx），不是网络问题 */
+  rejected: 'handshake_rejected',
+  /** 上面那类里的特例：来源校验失败，且本平台会丢掉 Origin 端口 */
+  originPort: 'handshake_origin_port',
 } as const;
 
 export type TransportErrorCodeValue =
@@ -35,7 +40,12 @@ export type TransportErrorCodeValue =
 
 /** 传输层失败。code 用于上层决定是否重试与界面文案。 */
 export class TransportError extends Error {
-  constructor(readonly code: TransportErrorCodeValue, message?: string) {
+  constructor(
+    readonly code: TransportErrorCodeValue,
+    message?: string,
+    /** 握手被拒时服务端回的 HTTP 状态码 */
+    readonly status?: number,
+  ) {
     super(message ?? code);
     this.name = 'TransportError';
   }
@@ -105,6 +115,75 @@ export function expectedProtocols(ticket: string): [string, string] {
   return [RUNTIME_ACP_SUBPROTOCOL, `${RUNTIME_TOKEN_SUBPROTOCOL_PREFIX}${ticket}`];
 }
 
+/** 握手时自拼 Origin 且**不带端口**的平台。 */
+const PORT_DROPPING_PLATFORMS = new Set(['harmony', 'harmonyos', 'ohos']);
+
+/** 这台运行时会不会把 Origin 的端口丢掉。 */
+export function runtimeDropsOriginPort(platform: string): boolean {
+  return PORT_DROPPING_PLATFORMS.has(platform.trim().toLowerCase());
+}
+
+/**
+ * http_base 是否用了非默认端口。
+ *
+ * 只有非默认端口才谈得上「丢端口」：80/443 拼不拼端口，字符串都是同一个。
+ */
+export function hasNonDefaultPort(httpBase: string): boolean {
+  const matched = /^(https?):\/\/([^/?#]*)/i.exec(httpBase.trim());
+  if (!matched) return false;
+  const port = /:(\d+)$/.exec(matched[2])?.[1];
+  if (!port) return false;
+  return Number(port) !== (matched[1].toLowerCase() === 'https' ? 443 : 80);
+}
+
+/**
+ * 从 RN 的 websocket error 事件里取服务端 HTTP 状态码。
+ *
+ * 鸿蒙会把 netstack 的错误对象整个 stringify 过来：`{"code":200,"data":"403"}`，
+ * 其中 code 恒为 200（表示「拿到了 HTTP 响应」），真正的状态码在 data 里。
+ * Android 给的是别的形状，所以 JSON 解析失败时再退回正则兜底，
+ * 并且只认 4xx/5xx——把 200 当成错误码会让所有失败都被误解。
+ */
+export function handshakeStatus(message: string | undefined | null): number | null {
+  if (!message) return null;
+  try {
+    const parsed = JSON.parse(message) as { data?: unknown };
+    const raw = parsed?.data;
+    const status = typeof raw === 'number' ? raw : Number(raw);
+    if (Number.isInteger(status) && status >= 400 && status <= 599) return status;
+  } catch {
+    /* 非 JSON：走下面的正则 */
+  }
+  const matched = /\b([45]\d{2})\b/.exec(message);
+  return matched ? Number(matched[1]) : null;
+}
+
+/**
+ * 握手被拒时的错误。
+ *
+ * 403 加上「本平台丢端口、地址又是非默认端口」就是那个已知的系统库缺陷：
+ * 单列一个码，界面才能给出「不是权限问题，是来源校验没通过」这种能行动的说明，
+ * 而不是让用户去改服务器权限。
+ */
+function rejectedError(
+  status: number,
+  httpBase: string,
+  platform: string,
+): TransportError {
+  if (status === 403 && runtimeDropsOriginPort(platform) && hasNonDefaultPort(httpBase)) {
+    return new TransportError(
+      TransportErrorCode.originPort,
+      `握手被拒 403：运行时不把端口写进 Origin`,
+      status,
+    );
+  }
+  return new TransportError(
+    TransportErrorCode.rejected,
+    `握手被服务端拒绝 ${status}`,
+    status,
+  );
+}
+
 /** 把 message 事件的 data 归一成文本；RN 正常给字符串。 */
 function frameText(data: unknown): string | null {
   if (typeof data === 'string') return data;
@@ -130,6 +209,14 @@ export function openTransport(options: OpenTransportOptions): Transport {
   let closed = false;
   let opened = false;
   let settled = false;
+  /**
+   * 握手期间收到的 error 事件里的 message。
+   *
+   * 这条是「被服务端拒掉」的唯一线索：鸿蒙把 HTTP 状态码塞在
+   * `{"code":200,"data":"403"}` 里，而随后的 close 事件只有 1006，
+   * 不带任何状态。丢掉它就永远只能说「closed before open」。
+   */
+  let handshakeError: string | null = null;
 
   let resolveOpened: () => void = () => {};
   let rejectOpened: (error: Error) => void = () => {};
@@ -221,8 +308,12 @@ export function openTransport(options: OpenTransportOptions): Transport {
   });
 
   ws.addEventListener('error', event => {
-    // 握手期间的 error 由 timeout / close 给出结论，这里只上报已连上的错误
-    if (!settled) return;
+    const message = (event as { message?: string }).message;
+    // 握手期间的 error 由 timeout / close 给出结论；但状态码只在这里出现，先记下来
+    if (!settled) {
+      if (typeof message === 'string' && message) handshakeError = message;
+      return;
+    }
     logEvent('link.ws.error', 'warn', {
       scope: 'acp-ws',
       code: TransportErrorCode.notOpen,
@@ -231,7 +322,7 @@ export function openTransport(options: OpenTransportOptions): Transport {
     options.onError(
       new TransportError(
         TransportErrorCode.notOpen,
-        (event as { message?: string }).message ?? 'websocket error',
+        message ?? 'websocket error',
       ),
     );
   });
@@ -252,6 +343,26 @@ export function openTransport(options: OpenTransportOptions): Transport {
     });
     if (!settled) {
       settled = true;
+      const status = handshakeStatus(handshakeError);
+      if (status !== null) {
+        const error = rejectedError(status, options.httpBase, String(Platform.OS));
+        /*
+          单记一条：这条日志是「服务端拒了握手」的唯一证据。
+          close 事件恒为 1006，看它区分不出「被拒」和「网络断了」。
+          只记 host 与端口，票据不在其中。
+        */
+        logEvent('link.handshake.rejected', 'error', {
+          scope: 'acp-ws',
+          status,
+          code: error.code,
+          origin_port_suspected: error.code === TransportErrorCode.originPort,
+          host: /^(https?:\/\/[^/?#]+)/i.exec(options.httpBase.trim())?.[1] ?? '',
+          platform: String(Platform.OS),
+          ms: Date.now() - openedAt,
+        });
+        rejectOpened(error);
+        return;
+      }
       rejectOpened(new TransportError(TransportErrorCode.notOpen, 'closed before open'));
       return;
     }
