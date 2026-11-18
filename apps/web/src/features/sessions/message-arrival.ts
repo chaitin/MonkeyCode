@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已完成布局的新用户消息、首条标记、输入区方向与完成回调。
- * [OUTPUT]: 以只读快照播放上抛 24px 再回落的单次入场；普通 360ms、首条 260ms；取消或减少动态效果直接恢复真实消息。
+ * [OUTPUT]: 以只读快照播放上抛 24px 再回落的单次入场；普通 360ms、首条 260ms；触发发送的原始按键不取消新动画，后续操作或减少动态效果直接恢复真实消息。
  * [POS]: 会话发送的纯展示动效，不修改消息内容、发送状态或滚动布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -51,14 +51,15 @@ export function animateMessageArrival(source: HTMLElement, { first, originTop, o
   const finish = () => {
     if (done) return
     done = true
-    for (const event of events) win.removeEventListener(event, finish)
+    for (const event of events) win.removeEventListener(event, finish, true)
     doc.removeEventListener('visibilitychange', hidden)
     animation.cancel()
     snapshot.remove()
     onComplete()
   }
   const hidden = () => { if (doc.hidden) finish() }
-  for (const event of events) win.addEventListener(event, finish, { passive: true })
+  // 发送可能在按键的冒泡阶段同步提交；捕获阶段已结束，不会用这次发送操作取消刚启动的动画。
+  for (const event of events) win.addEventListener(event, finish, { passive: true, capture: true })
   doc.addEventListener('visibilitychange', hidden)
   void animation.finished.then(finish, finish)
   return finish
