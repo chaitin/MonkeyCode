@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 消息所属会话与成功视频工具的输出；截断结果按需读取全文。
- * [OUTPUT]: 对话视频卡片或生成占位，以及按需取首帧后释放解码器的缩略图；同一文件结果补全保留播放实例。
+ * [OUTPUT]: 对话视频卡片或无重复生成提示的点阵占位，以及按需取首帧后释放解码器的缩略图；同一文件结果补全保留播放实例。
  * [POS]: AssistantMessage 的可见产物，不放入执行过程，不打开画布。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,7 +30,7 @@ export function GeneratingVideo({ call, variant, selected, thumbnailLabel, onSel
   const pending = call.status === 'pending'
   if (variant === 'thumbnail') return <button type="button" className="message-generated-image-thumbnail is-video" aria-label={thumbnailLabel} aria-pressed={selected} aria-busy="true" title={prompt} onClick={onSelect}><span className="message-generated-image-thumbnail-placeholder" aria-hidden="true">…</span></button>
   return <section className="message-generated-image is-video" aria-label={copy('videoPreview', 'video.preview')}>
-    <ImageGeneration status={pending ? 'queued' : 'generating'} prompt={prompt} resolution="" aspectRatio="16 / 9" size="fluid" statusText={copy(pending ? 'videoQueued' : 'videoGenerating', pending ? 'video.queued' : 'video.generating')} />
+    <ImageGeneration status={pending ? 'queued' : 'generating'} prompt={prompt} resolution="" aspectRatio="16 / 9" size="fluid" showStatus={pending} statusText={copy(pending ? 'videoQueued' : 'videoGenerating', pending ? 'video.queued' : 'video.generating')} />
   </section>
 }
 

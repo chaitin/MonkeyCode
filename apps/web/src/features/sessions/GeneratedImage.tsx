@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 消息所属会话、图片生成/改图工具调用与工作区限时文件读取。
- * [OUTPUT]: 对话记录内按比例占位的生成面，完成后按图片实际比例等比缩放，支持放大与下载；多图模式提供可选缩略图。
+ * [OUTPUT]: 对话记录内按比例占位的生成面，生成中仅保留点阵，完成后按图片实际比例等比缩放，支持放大与下载；多图模式提供可选缩略图。
  * [POS]: AssistantMessage 的可见产物，不放入可折叠的执行过程，不打开画布或文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -173,7 +173,7 @@ export function GeneratedImage({ sessionId, call, variant = 'preview', selected,
       status={displayStatus}
       prompt={variant === 'gallery' ? undefined : prompt}
       label={variant === 'gallery' ? prompt : undefined}
-      showStatus={variant !== 'gallery' || displayStatus !== 'complete'}
+      showStatus={statusKey !== 'generating' && (variant !== 'gallery' || displayStatus !== 'complete')}
       resolution={resolution}
       aspectRatio={variant === 'gallery' ? '1 / 1' : aspectRatio}
       size="fluid"

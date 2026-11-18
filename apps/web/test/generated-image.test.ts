@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 图片生成记录、真实 React DOM 与限时文件读取替身。
- * [OUTPUT]: 验证安全提取、对话生成面、按原图比例限制尺寸、实际尺寸纠偏，以及失败重试。
+ * [OUTPUT]: 验证安全提取、无重复生成提示的对话生成面、按原图比例限制尺寸、实际尺寸纠偏，以及失败重试。
  * [POS]: 对话图片预览回归，不调用生图模型，点阵组件用可观察替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,7 +52,7 @@ async function fixture(t: { after(fn: () => Promise<void> | void): void }) {
     '@/shared/ui/ZoomViewer': { ZoomViewer: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children) },
     '@monkeyai/ui/components/dialog': { Dialog: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children) },
     '@monkeyai/ui/components/image-generation': {
-      ImageGeneration: ({ status, statusText, prompt, aspectRatio, onRetry, retryLabel, children }: { status: string; statusText?: string; prompt?: string; aspectRatio?: string; onRetry?: () => void; retryLabel?: string; children?: React.ReactNode }) => React.createElement('div', { 'data-slot': 'image-generation', 'data-state': status }, statusText, prompt ? React.createElement('p', null, prompt) : null, onRetry ? React.createElement('button', { type: 'button', onClick: onRetry }, retryLabel) : null, React.createElement('div', { role: 'img', style: { aspectRatio } }, children)),
+      ImageGeneration: ({ status, statusText, showStatus = true, prompt, aspectRatio, onRetry, retryLabel, children }: { status: string; statusText?: string; showStatus?: boolean; prompt?: string; aspectRatio?: string; onRetry?: () => void; retryLabel?: string; children?: React.ReactNode }) => React.createElement('div', { 'data-slot': 'image-generation', 'data-state': status }, showStatus ? statusText : null, prompt ? React.createElement('p', null, prompt) : null, onRetry ? React.createElement('button', { type: 'button', onClick: onRetry }, retryLabel) : null, React.createElement('div', { role: 'img', style: { aspectRatio } }, children)),
     },
   })
   const { GeneratedImage } = loader.load(loader.source('features/sessions/GeneratedImage.tsx')) as { GeneratedImage: React.ComponentType<{ sessionId: string; call: ToolCallView }> }
@@ -73,7 +73,7 @@ test('an in-progress image call reserves the generation surface before any file 
   await f.render({ ...call, status: 'in_progress', output: undefined })
   const surface = f.container.querySelector('[data-slot="image-generation"]')
   assert.equal(surface?.getAttribute('data-state'), 'generating')
-  assert.match(surface?.textContent ?? '', /正在生成图片/)
+  assert.doesNotMatch(surface?.textContent ?? '', /正在生成图片/)
   assert.match(surface?.textContent ?? '', /a quiet mountain/)
   assert.equal(f.container.querySelector('img'), null)
   assert.equal(f.requests.length, 0)
