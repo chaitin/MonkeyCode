@@ -1,5 +1,5 @@
 // [INPUT]: 依赖启动配置、宿主握手、服务器 TLS 策略、App、本机 HTTP/设计资源服务与退出信号。
-// [OUTPUT]: 绑定本机交付 MCP；提供托管和独立 serve 共用的启动、服务端 CA 范围、状态观测及有界收尾。
+// [OUTPUT]: 向 stderr 记录启动阶段，就绪前支持慢启动栈采样；绑定本机交付 MCP，提供托管和独立 serve 共用的启动、服务端 CA 范围及有界收尾。
 // [POS]: 两种部署方式共享执行生命周期；只有托管入口把 stdin EOF 解释为退出。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -62,6 +62,7 @@ func serve(args []string) int {
 		logf("missing --profile-dir (or MONKEYAI_PROFILE_DIR)")
 		return 2
 	}
+	logf("startup: waiting for desktop init pid=%d", os.Getpid())
 	boot, err := host.ReadInit(os.Stdin)
 	if err != nil {
 		logf("%v", err)
@@ -72,6 +73,7 @@ func serve(args []string) int {
 		logf("%v", err)
 		return 2
 	}
+	logf("startup: acquiring profile lock")
 	if err := os.MkdirAll(*profileDir, 0o700); err != nil {
 		logf("profile dir: %v", err)
 		return 1
@@ -102,12 +104,16 @@ func serve(args []string) int {
 }
 
 func runRuntime(ctx context.Context, opts app.Options, token, origin string, ready func(*app.App, int) error, observe func(*app.App)) (code int) {
+	stopTrace := watchRuntimeStartup()
+	defer stopTrace()
+	logf("startup: configuring server certificates")
 	restoreHTTP, err := serverhttp.Install(opts.ServerURL)
 	if err != nil {
 		logf("configure server certificates: %v", err)
 		return 1
 	}
 	defer restoreHTTP()
+	logf("startup: initializing runtime services")
 	a, err := app.New(opts)
 	if err != nil {
 		logf("start failed: %v", err)
@@ -116,6 +122,7 @@ func runRuntime(ctx context.Context, opts app.Options, token, origin string, rea
 	}
 	var server *httpserver.Server
 	defer func() {
+		stopTrace()
 		logf("shutting down")
 		done := make(chan struct{})
 		go func() {
@@ -139,6 +146,7 @@ func runRuntime(ctx context.Context, opts app.Options, token, origin string, rea
 	if origin != "" {
 		origins = append(origins, origin)
 	}
+	logf("startup: starting local HTTP server")
 	files := httpserver.NewWorkspaceFiles(a.WorkspaceCwd)
 	server, err = httpserver.Start(httpserver.Options{
 		Deliveries: http.HandlerFunc(a.DeliveriesHTTP),
@@ -161,10 +169,12 @@ func runRuntime(ctx context.Context, opts app.Options, token, origin string, rea
 	a.AttachHTTP("http://127.0.0.1:"+strconv.Itoa(server.Port), files)
 	a.EnableTerminalHTTP()
 	logf("http listening on 127.0.0.1:%d", server.Port)
+	logf("startup: reporting ready")
 	if err := ready(a, server.Port); err != nil {
 		logf("ready: %v", err)
 		return 1
 	}
+	stopTrace()
 	if observe != nil {
 		observe(a)
 	}

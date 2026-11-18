@@ -13,7 +13,8 @@
 - `login_test.go`：管道驱动 login/logout，验证保存握手、取消撤销、回调入口及独立运行隔离。桌面回退退出撤销凭据并保留设备开关。
 - `main.go`：命令分派与旧宿主登录协议；run 读取安装记录，--state-dir 显式选择独立运行，不读取 Desktop init。托管 login、logout 按输入或已有凭据限定 CA 来源；提供公共证书导出与离线验证子命令。
 - `run.go`：沿安装账号和状态根前台启动，不接受身份或路径覆盖；正常信号收尾与子进程失败分别返回。
-- `serve.go`：两种部署共用的 App、本机 HTTP 和有界收尾；只有托管入口监听 stdin EOF。按启动配置绑定服务端 CA 范围。
+- `serve.go`：向 stderr 记录托管 init、账号锁及共用的证书、服务初始化、本机 HTTP 和写入就绪回执的阶段。两种部署共用 App、本机 HTTP 和有界收尾；只有托管入口监听 stdin EOF。按启动配置绑定服务端 CA 范围。
+- `startup_trace.go`：在就绪握手耗时超过 5 秒和 30 秒时采样启动协程。日志仅含函数名和行号，就绪后取消采样。
 - `setup.go`：安装与维护反馈；手动安装展示前台命令且不称在线，说明运行账号、shell 限制和先停止手动实例的要求。
 - `upgrade.go`：已安装入口验签下载更新，新文件直接升级；校验版本、运行架构和内嵌源码标识后交接安装器，不重复填写 server 或登录。
 - `upgrade_test.go`：隔离 shell 返回 bundle-info，验证同架构交接，拒绝架构、版本和源码标识错配；不安装服务。
@@ -26,7 +27,7 @@
 - `standalone_test.go`：真实子进程、HTTP 授权和 yamux 验证无 stdin 启动、旧会话读取、重启及退出互斥。
 - `standalone_startup_test.go`：阻塞远程握手时以登录凭据上传会话和轮次。独立设备资料与网关密钥在证明后发送。
 - `standalone_engine_test.go`：可选真实引擎验证远程创建、消息执行和持久回复；模型 HTTP 使用本机替身。
-- `serve_test.go`：同一个 profile 已经有运行时在跑（哪怕是正在退出的旧进程）：serve 报 profile_locked 退出，由宿主退避重试，不会两个进程同时改一份数据。
+- `serve_test.go`：覆盖 profile 互斥、凭据交接和就绪前的阶段顺序，从独立协程验证启动栈可定位到 runRuntime。
 
 serve.go 保留既有 /cap 路由；本机携带操作元数据的命令由 App 受理，普通调用继续代理。远程入口单独使用租约权限。
 

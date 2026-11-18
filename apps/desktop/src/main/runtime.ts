@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、注入的 WebSocket。
- * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据；本机远程状态按账号和进程隔离，停止时作废。
+ * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据；本机远程状态按账号和进程隔离，停止时作废。记录启动 PID 和等待 ready 期间的 stderr 静默时长。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -166,7 +166,7 @@ function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Lo
     handoff = null
   }
   // 端口可以进日志，token 不行
-  console.log(`[main] runtime ${typeof event.version === 'string' && event.version ? event.version + ' ' : ''}ready at ${endpoint.httpBase}`)
+  console.log(`[main] runtime ${typeof event.version === 'string' && event.version ? event.version + ' ' : ''}ready at ${endpoint.httpBase} pid=${proc.pid}`)
   capabilities?.connect(endpoint)
   onEndpoint(endpoint)
   settleReadyWaiters()
@@ -220,7 +220,21 @@ async function start(account: Account): Promise<void> {
   // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
   const stdout = runtimeOutputLogger('stdout')
   const stderr = runtimeOutputLogger('stderr')
-  proc.stderr?.on('data', (d: Buffer) => stderr.write(d))
+  const startedAt = Date.now()
+  let lastStderrAt: number | undefined
+  proc.once('spawn', () => writeLog('info', 'main', `runtime spawned pid=${proc.pid}`))
+  // 子进程暂停时也能观测。每次启动只报一次，不依赖页面发起 IPC。
+  const slowStartup = setTimeout(() => {
+    if (child !== proc || status !== 'starting') return
+    const now = Date.now()
+    const stderrAge = lastStderrAt === undefined ? 'stderr=none' : `stderr_idle_ms=${now - lastStderrAt}`
+    writeLog('warn', 'main', `runtime waiting for ready pid=${proc.pid ?? 'unknown'} elapsed_ms=${now - startedAt} ${stderrAge}`)
+  }, READY_TIMEOUT_MS)
+  slowStartup.unref()
+  proc.stderr?.on('data', (d: Buffer) => {
+    if (child === proc && status === 'starting') lastStderrAt = Date.now()
+    stderr.write(d)
+  })
   // 运行时已经退出时再写 stdin 会 EPIPE，不算事
   proc.stdin?.on('error', () => {})
   let pending = ''
@@ -231,16 +245,18 @@ async function start(account: Account): Promise<void> {
       onStdoutLine(proc, token, pending.slice(0, newline), stdout)
       pending = pending.slice(newline + 1)
     }
+    if (status === 'ready' && child === proc) clearTimeout(slowStartup)
   })
   let gone = false
   const onGone = (code: number | null) => {
     if (gone) return
     gone = true
+    clearTimeout(slowStartup)
     if (pending.trim()) stdout.write(pending + '\n')
     pending = ''
     stdout.flush()
     stderr.flush()
-    console.log(`[main] runtime exited with code ${code}`)
+    console.log(`[main] runtime exited with code ${code} pid=${proc.pid ?? 'unknown'} signal=${proc.signalCode ?? 'none'}`)
     if (child !== proc) return
     capabilities?.disconnect()
     onEndpoint(null)

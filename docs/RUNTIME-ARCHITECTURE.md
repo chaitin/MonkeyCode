@@ -260,6 +260,10 @@ renderer                       design-provider（MCP）              runtime
 
 ## 5. 宿主（main）
 
+桌面记录子进程 PID。启动后 20 秒仍在等待 ready 时，桌面独立记录一次等待时长和距上次收到 stderr 的时长。若尚未收到 stderr，记录 `stderr=none`。退出日志保留退出码与信号。
+
+runtime 向 stderr 记录 init、账号锁、证书配置及本机 HTTP 握手进度。服务初始化分别记录 PTY 后端选择与探测、VT 检查、RPC 注册、后台上报、资源编目和远程设备服务。进入证书配置后，若仍未就绪，runtime 在第 5 秒和第 30 秒分别采样。启动栈仅记录函数名和行号。
+
 | 现在 | 之后 |
 |---|---|
 | `runtime.ts`：`utilityProcess.fork`、`MessageChannelMain`、HostLink 消息分发 | 只剩拉起 `monkeyai-runtime serve`、读 stdout 状态行、`restart-policy.ts` 的退避与熔断、`getRuntimeEndpoint` IPC ✅（二进制位置见 `runtime-bin.ts`：打包后 `Resources/bin/`，开发时 `resources/bin/<os>-<arch>/`，`MONKEYAI_RUNTIME_BIN` 可覆盖） |

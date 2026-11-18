@@ -1,17 +1,57 @@
 // [INPUT]: 依赖托管 serve/logout、宿主管道和真实 profile 锁。
-// [OUTPUT]: 验证重复进程拒绝、运行中退出拒绝和凭据落盘回执。
+// [OUTPUT]: 验证重复进程拒绝、运行中退出拒绝、凭据落盘回执及就绪前的诊断阶段与采样。
 // [POS]: 托管 CLI 的兼容回归，与 standalone 子进程测试互补。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/app"
 	"github.com/chaitin/MonkeyAI/runtime/internal/profilelock"
 )
+
+func TestStartupDiagnosticsBeforeReady(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var phases []string
+	opts := app.Options{ProfileDir: t.TempDir(), EngineBin: bin, Log: func(line string) {
+		if strings.HasPrefix(line, "startup: ") {
+			phases = append(phases, line)
+		}
+	}}
+	var stack string
+	code := runRuntime(ctx, opts, "test-token", "", func(*app.App, int) error {
+		sampled := make(chan string)
+		go func() { sampled <- runtimeStartupStack() }()
+		stack = <-sampled
+		cancel()
+		return nil
+	}, nil)
+	if code != 0 || !strings.Contains(stack, ".runRuntime:") || strings.Contains(stack, opts.ProfileDir) {
+		t.Fatalf("exit=%d startup stack=%q", code, stack)
+	}
+	want := []string{"setting up terminals", "selecting terminal PTY backend", "checking terminal PTY backend=",
+		"checking terminal VT parser pty_ms=", "terminal checks completed vt_ms=", "registering RPC methods",
+		"starting background reporting", "refreshing local resource catalogs"}
+	for _, phase := range phases {
+		if len(want) > 0 && strings.HasPrefix(phase, "startup: "+want[0]) {
+			want = want[1:]
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing startup phases %q in %q", want, phases)
+	}
+}
 
 // 同一个 profile 已经有运行时在跑（哪怕是正在退出的旧进程）：serve 报 profile_locked 退出，由宿主退避重试，不会两个进程同时改一份数据
 func TestServeRefusesAProfileHeldByAnotherRuntime(t *testing.T) {

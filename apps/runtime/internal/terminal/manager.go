@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话查询、runtime 生命周期、PTY 后端与内存终端工厂。
-// [OUTPUT]: 提供会话内独立槽位的查询、幂等创建和活动列表；后端不可用时记一行日志，只为已存在会话登记槽位。
+// [OUTPUT]: 提供会话内独立槽位的查询、幂等创建和活动列表；只为已存在会话登记槽位。记录 PTY 与 VT 检查的进度、耗时以及后端不可用的原因。
 // [POS]: 每个 profile 的终端所有者；磁盘查询不持全局锁，断线不结束进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package terminal
@@ -7,6 +7,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -106,6 +107,9 @@ func New(options Options) (*Manager, error) {
 		options.Context = context.Background()
 	}
 	if options.Backend == nil {
+		if options.Log != nil {
+			options.Log("startup: selecting terminal PTY backend")
+		}
 		options.Backend = pty.New(options.ResourceDirectory)
 	}
 	if options.Config == nil {
@@ -119,7 +123,20 @@ func New(options Options) (*Manager, error) {
 	}
 	ctx, cancel := context.WithCancel(options.Context)
 	m := &Manager{options: options, ctx: ctx, cancel: cancel, id: uuid.NewString(), slots: map[string]*slot{}, instances: map[string]*instance{}, connections: map[string]*Connection{}, views: map[viewKey]*viewRecord{}}
-	m.backendErr = errors.Join(options.Backend.Available(), vt.Available())
+	if options.Log != nil {
+		options.Log("startup: checking terminal PTY backend=" + options.Backend.Name())
+	}
+	ptyStart := time.Now()
+	ptyErr := options.Backend.Available()
+	ptyElapsed := time.Since(ptyStart)
+	if options.Log != nil {
+		options.Log(fmt.Sprintf("startup: checking terminal VT parser pty_ms=%d", ptyElapsed.Milliseconds()))
+	}
+	vtStart := time.Now()
+	m.backendErr = errors.Join(ptyErr, vt.Available())
+	if options.Log != nil {
+		options.Log(fmt.Sprintf("startup: terminal checks completed vt_ms=%d", time.Since(vtStart).Milliseconds()))
+	}
 	if m.backendErr != nil && options.Log != nil {
 		options.Log("terminal backend unavailable: " + m.backendErr.Error())
 	}

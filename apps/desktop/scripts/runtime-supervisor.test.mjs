@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖主进程监督器、设备访问与 IPC 模块、更新宿主、真实 NSIS 更新器及平台与进程替身。
- * [OUTPUT]: 验证三平台监督、远程状态隔离和停止通知不重启旧账号；Windows 主动安装等运行时收尾，普通退出不安装。
+ * [OUTPUT]: 验证三平台启动等待日志、监督、远程状态隔离和停止通知不重启旧账号；Windows 主动安装等运行时收尾，普通退出不安装。
  * [POS]: 宿主监督契约验证；每例限时，断开和拒绝均由测试显式等待。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -186,7 +186,7 @@ function loadModule(path, dependencies = {}, hostProcess = process) {
 
 // 用替身 child_process.spawn 驱动真实的 runtime.ts：崩溃、ready 状态行、关 stdin、SIGTERM 与强杀都由测试触发。
 // 运行时的本机 HTTP 面 token 由 main 生成、随 init 行经 stdin 交过去，所以测试从替身收到的 init 行里读它。
-function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', activateBrowserRuntime = async () => undefined } = {}) {
+function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', writeLog = () => {}, activateBrowserRuntime = async () => undefined } = {}) {
   let account = { id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' }
   const children = [], handlers = new Map(), logged = [], capability = { requests: [], connects: [], answer: async () => ({}) }
   let accountChanged = () => {}
@@ -247,7 +247,7 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
   }
   const hostProcess = Object.create(process)
   Object.defineProperty(hostProcess, 'platform', { value: platform })
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => '20000000-0000-4000-8000-000000000001', readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog() {} }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => '20000000-0000-4000-8000-000000000001', readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
   t.after(() => { for (const child of children) child.crash(0) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   const invoke = (channel, ...args) => handlers.get(channel)({ sender: webContents, senderFrame: webContents.mainFrame }, ...args)
@@ -437,6 +437,23 @@ test('the runtime is launched as `monkeyai-runtime serve` with the init line on 
   assert.equal('credentials' in init, false, 'tokens are the runtime\'s own business now')
   assert.equal(child.options.env, undefined, 'no custom environment: the data key must not leak into child processes')
   assert.equal(child.stdin.lines.length, 1)
+})
+
+test('桌面独立记录一次仍在等待 ready 的 PID 和 stderr 静默时长', async (t, platform) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const logs = []
+  const f = fixture(t, { platform, writeLog: (...args) => logs.push(args) })
+  await f.runtime.syncRuntimeToAccount()
+  const [child] = f.children
+  t.mock.timers.tick(1000)
+  child.stderr.emit('data', Buffer.from('private fixture data'))
+  t.mock.timers.tick(19_000)
+  child.ready()
+  t.mock.timers.tick(20_000)
+  assert.deepEqual(logs.filter(([level]) => level === 'warn'), [
+    ['warn', 'main', 'runtime waiting for ready pid=4000 elapsed_ms=20000 stderr_idle_ms=19000'],
+  ])
+  assert.equal(child.stdin.ended, false)
 })
 
 test('the page gets the HTTP surface of the ready runtime only, never a stale or malformed one', async (t, platform) => {
