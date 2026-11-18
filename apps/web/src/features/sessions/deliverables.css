@@ -1,5 +1,5 @@
-/* 成果默认卡片底色、淡边与轻微投影，悬停时改为柔和灰底且无投影，移出后恢复；局部放大，不影响输入区附件，查看更多入口使用主题常规字重，兼容 Chromium 108。 */
-.deliverables { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; min-width: 0; }
+/* 成果默认卡片底色、淡边与轻微投影，悬停时改为柔和灰底且无投影，移出后恢复；卡片外框与正文左对齐，底部为页脚留出 12px；局部放大，不影响输入区附件，查看更多入口使用主题常规字重，兼容 Chromium 108。 */
+.deliverables { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 12px; min-width: 0; }
 .deliverables-list.attachment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
 .deliverables-list > .deliverable:only-child { grid-column: 1 / -1; width: fit-content; }
 .deliverables-toggle { align-self: flex-start; gap: 4px; padding-inline: 0; color: var(--muted-foreground); font-weight: var(--weight-regular); text-decoration: none; }
