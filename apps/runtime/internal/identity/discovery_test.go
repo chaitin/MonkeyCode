@@ -46,11 +46,11 @@ func TestLoginDiscoveryFailureDoesNotAuthorizeOrReplaceCredentials(t *testing.T)
 		{name: "forbidden", status: 403, attempts: 1, reason: "http_error"},
 		{name: "cross origin redirect", status: 302, attempts: 1, reason: "http_error"},
 		{name: "redirected 404 is not legacy", redirect: true, attempts: 1, reason: "unexpected_redirect"},
-		{name: "HTML gateway", body: "<html>private-response</html>", attempts: 1, reason: "invalid_document"},
+		{name: "HTML gateway", body: "<html>private-body</html>", attempts: 1, reason: "invalid_document"},
 		{name: "truncated JSON", body: "{", attempts: 1, reason: "invalid_document"},
 		{name: "empty metadata", body: "{}", attempts: 1, reason: "invalid_token_endpoint"},
 		{name: "trailing JSON document", body: `{"token_endpoint":"$BASE/oauth/token"}{"scopes_supported":["device:connect"]}`, attempts: 1, reason: "invalid_document"},
-		{name: "trailing non JSON content", body: `{"token_endpoint":"$BASE/oauth/token"}private-response`, attempts: 1, reason: "invalid_document"},
+		{name: "trailing non JSON content", body: `{"token_endpoint":"$BASE/oauth/token"}private-body`, attempts: 1, reason: "invalid_document"},
 		{name: "oversized document", body: `{"token_endpoint":"$BASE/oauth/token","padding":"` + strings.Repeat("x", 64*1024) + `"}`, attempts: 1, reason: "document_too_large"},
 		{name: "foreign token", field: "token_endpoint", value: "https://other.invalid/private-response", attempts: 1, reason: "invalid_token_endpoint"},
 		{name: "foreign authorization", field: "authorization_endpoint", value: "https://other.invalid/private-response", attempts: 1, reason: "invalid_authorization_endpoint"},
@@ -91,7 +91,7 @@ func TestLoginDiscoveryFailureDoesNotAuthorizeOrReplaceCredentials(t *testing.T)
 						w.Header().Set("Location", "https://other.invalid/private-response")
 					}
 					w.WriteHeader(test.status)
-					_, _ = w.Write([]byte("private-response"))
+					_, _ = w.Write([]byte("private-body"))
 					return
 				}
 				if test.body != "" {
@@ -143,8 +143,27 @@ func TestLoginDiscoveryFailureDoesNotAuthorizeOrReplaceCredentials(t *testing.T)
 			if len(logs) != int(test.attempts) || !strings.Contains(joined, "reason="+test.reason) || !strings.Contains(logs[len(logs)-1], "retry=false") {
 				t.Fatalf("missing failure diagnostics: %s", joined)
 			}
-			if strings.Contains(joined+err.Error(), "private-response") || strings.Contains(joined, server.URL) {
-				t.Fatal("discovery leaked server text or URL")
+			// 地址、传输错误原文、声明值与正文预览都要留在日志里：
+			// 没有它们就看不出是哪一跳失败、服务端到底返回了什么。
+			if test.disconnect && !strings.Contains(joined, "detail=") {
+				t.Fatalf("network failure must keep the raw transport error: %s", joined)
+			}
+			// 有状态码的失败要带上响应类型与长度，才能区分网关页和真正的文档。
+			if test.status != 0 && test.status != 404 && (!strings.Contains(joined, "content_type=") || !strings.Contains(joined, "body_bytes=")) {
+				t.Fatalf("response failure must keep content metadata: %s", joined)
+			}
+			// 正文预览必须带上，且只有前 100 个字符。
+			if test.status != 0 && test.status != 404 {
+				if !strings.Contains(joined, "body=") || !strings.Contains(joined, "private-body") {
+					t.Fatalf("response failure must keep the body preview: %s", joined)
+				}
+				if strings.Contains(joined, strings.Repeat("x", bodyPreviewLimit+1)) {
+					t.Fatalf("body preview must be capped at %d characters: %s", bodyPreviewLimit, joined)
+				}
+			}
+			// 声明不合法的端点要把服务端原话带出来，而不是只说 invalid_*。
+			if strings.HasPrefix(test.reason, "invalid_") && !strings.Contains(joined, "detail=") {
+				t.Fatalf("invalid declaration must show the declared value: %s", joined)
 			}
 		})
 	}
