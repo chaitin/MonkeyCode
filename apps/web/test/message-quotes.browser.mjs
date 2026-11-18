@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实多段引用预览和本机 Chromium 或 Electron 22。
- * [OUTPUT]: 验证连续引用、「跳转原文」入口与来源跳转高亮且无描边或返回控件、混合附件等宽网格、长标题、逐项移除和窄栏滚动。
+ * [OUTPUT]: 验证连续引用、「跳转原文」入口与来源跳转高亮且无描边或返回控件、长引用最多 240px、短引用收窄、窄栏收缩、混合附件、逐项移除和滚动。
  * [POS]: node apps/web/test/message-quotes.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -94,6 +94,8 @@ try {
     await page.getByRole('button', { name: '添加到对话', exact: true }).click()
     assert.equal(await chips.count(), 2)
     assert.match(await draft.textContent(), /选段目标/)
+    const shortWidth = await chips.last().evaluate(node => node.getBoundingClientRect().width)
+    assert.ok(shortWidth > 0 && shortWidth < 240, '短引用应随文字收窄，而不是固定占满 240px')
     const geometry = await draft.evaluate(node => {
       const card = node.getBoundingClientRect(), field = document.querySelector('textarea.composer-input').getBoundingClientRect()
       return { cardBottom: card.bottom, fieldTop: field.top, right: card.right, width: innerWidth }
@@ -151,22 +153,26 @@ try {
     const mixedImage = mixedAttachments.locator('.attachment-image')
     await mixedImage.scrollIntoViewIfNeeded()
     await page.waitForFunction(() => document.querySelector('.composer-attachments .attachment-image')?.getAttribute('data-state') === 'ready')
-    const sizes = await page.locator('.attachment-grid').evaluateAll(grids => grids.map(grid => ({
+    const sizes = await page.locator('.composer-attachments, .message-attachments').evaluateAll(grids => grids.map(grid => ({
       width: grid.clientWidth, scrollWidth: grid.scrollWidth,
       cards: [...grid.querySelectorAll('.attachment-card')].map(card => {
         const rect = card.getBoundingClientRect(), style = getComputedStyle(card)
         const label = card.querySelector('.attachment-card-title')
-        return { width: rect.width, height: rect.height, border: style.borderTopWidth,
-          ellipsis: label && getComputedStyle(label).textOverflow }
+        return { kind: card.dataset.attachmentKind, width: rect.width, height: rect.height, border: style.borderTopWidth,
+          ellipsis: label && getComputedStyle(label).textOverflow, clipped: label && label.scrollWidth > label.clientWidth }
       }),
     })))
     for (const grid of sizes) {
       assert.ok(grid.scrollWidth <= grid.width + 1, JSON.stringify(grid))
+      const fileWidth = grid.cards.find(card => card.kind !== 'quote')?.width
       for (const card of grid.cards) {
         assert.ok(Math.abs(card.height - 28) < 1, JSON.stringify(card))
         assert.equal(card.border, '0px')
         assert.equal(card.ellipsis, 'ellipsis')
-        assert.ok(Math.abs(card.width - grid.cards[0].width) < 1, JSON.stringify(grid))
+        if (card.kind === 'quote') {
+          assert.ok(Math.abs(card.width - Math.min(240, grid.width)) < 1, '长引用宽度应限制在 240px 或可用宽度内：' + JSON.stringify(grid))
+          assert.equal(card.clipped, true, '长引用摘要应截断，完整文字留在浮层中')
+        } else assert.ok(Math.abs(card.width - fileWidth) < 1, JSON.stringify(grid))
       }
     }
     await mixedImage.click()
@@ -190,6 +196,17 @@ try {
     const singleWidth = await mixedAttachments.locator('.attachment-card').evaluate(node => node.getBoundingClientRect().width)
     const availableChange = await mixedAttachments.evaluate(node => node.clientWidth) - originalSize.available
     assert.ok(Math.abs(singleWidth - originalSize.card) <= Math.abs(availableChange) + 1, '最后一项不拉伸填满整行，仅允许滚动条消失后恢复的宽度')
+    const narrow = await mixedAttachments.evaluate(node => {
+      node.closest('.conversation-composer').style.width = '220px'
+      const card = node.querySelector('.message-quote-chip'), label = card.querySelector('.attachment-card-title')
+      const bounds = card.getBoundingClientRect(), remove = card.querySelector('.attachment-card-action').getBoundingClientRect()
+      return { width: bounds.width, available: node.clientWidth, clipped: label.scrollWidth > label.clientWidth,
+        removeVisible: remove.left >= bounds.left && remove.right <= bounds.right && remove.width > 0 }
+    })
+    assert.ok(narrow.available < 240 && Math.abs(narrow.width - narrow.available) < 1, JSON.stringify(narrow))
+    assert.equal(narrow.clipped, true)
+    assert.equal(narrow.removeVisible, true, '窄栏不能挤掉移除按钮')
+    await mixedAttachments.evaluate(node => node.closest('.conversation-composer').style.removeProperty('width'))
     console.log((legacy ? 'Electron 22' : 'Chromium') + ' 混合附件验收通过：' + (dark ? '深色' : '浅色') + ' ' + width + 'px')
     if (!app) await page.close()
   }
