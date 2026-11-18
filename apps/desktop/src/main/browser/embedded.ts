@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron WebContents.debugger、内置页面枚举与共享 CDP 页面执行器。
  * [OUTPUT]: 提供会话隔离的内置浏览器发现、授权、页面操作与下载适配。
- * [POS]: 复用扩展的快照/输入检查，发现时恢复持久页签；支持后台新建页，不切换面板或系统焦点。
+ * [POS]: 复用扩展的快照/输入检查，发现时恢复持久页签；支持后台新建网页及宿主受限文件预览，不切换面板或系统焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { EventEmitter } from 'node:events'
@@ -34,7 +34,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
   async list(scope: BrowserScope): Promise<BrowserListedTab[]> {
     await this.restorePages(scope)
     return this.pagesFor(scope).flatMap(({ owner, contents, active }) => {
-      try { browserOrigin(contents.getURL()) } catch { return [] }
+      try { browserOrigin(contents.getURL(), true) } catch { return [] }
       return [{ tabId: contents.id, url: contents.getURL(), title: contents.getTitle(), active, windowId: owner.id }]
     })
   }
@@ -60,7 +60,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
       const page = this.pagesFor(scope).find(page => page.contents.id === request.grant.tabId)
       if (!page) throw new BrowserControlError('tab_not_granted')
       const { contents, owner } = page
-      browserOrigin(contents.getURL())
+      browserOrigin(contents.getURL(), true)
       if (contents.debugger.isAttached()) throw new BrowserControlError('tab_in_use')
       contents.debugger.attach('1.3')
       const backgroundThrottling = contents.getBackgroundThrottling()
@@ -83,7 +83,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
         },
         tab: async () => ({ url: contents.getURL(), title: contents.getTitle() }),
       }
-      const controller = new BrowserPageController(cdp, { ...request.grant }, process.platform === 'darwin')
+      const controller = new BrowserPageController(cdp, { ...request.grant }, process.platform === 'darwin', url => browserOrigin(url, true))
       const notify = (event: BrowserExtensionEvent) => this.emit('event', scope, event)
       const message = (_event: unknown, method: string, params: { targetInfo?: { type?: string }; sessionId?: string; type?: string; message?: string; defaultPrompt?: string; url?: string }, sessionId?: string) => {
         if (method === 'Target.attachedToTarget' && params.targetInfo?.type === 'iframe' && params.sessionId) void controller.attachedFrame(params.sessionId).catch(() => controller.frameChanged())

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖可信工作台 IPC、设备绑定、账号生命周期、本机 runtime、平台能力与各原生宿主。
  * [OUTPUT]: 注册工作区原生接口并透传截图通道、诊断标识与取消信号，PPTX 下载与生成分离，内部能力提供执行端字体与无弹窗导出；按工作台、会话和账号释放资源，接入页签持久化并在删除会话时清理；按用户选择清空账号浏览数据。
- * [POS]: 工作区原生能力的装配层；运行目录由 runtime 确认，远程窗口数据由 device-session 清理。
+ * [POS]: 工作区原生能力的装配层；浏览器本地预览目录由 runtime 确认，远程窗口数据由 device-session 清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { WorkspaceOwner } from './workbench-owner'
@@ -72,7 +72,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     event.returnValue = true
   })
   const pages = new BrowserWorkspaceStore(profileDir)
-  const browser = new BrowserHost({ readWorkspace: scope => pages.read(scope), saveWorkspace: (scope, state) => pages.write(scope, state), removeWorkspace: scope => pages.remove(scope) }),
+  const browser = new BrowserHost({ workspace: async scope => (await sessionWorkspace(scope)).cwd, readWorkspace: scope => pages.read(scope), saveWorkspace: (scope, state) => pages.write(scope, state), removeWorkspace: scope => pages.remove(scope) }),
     previews = new HtmlPreviewHost(),
     office = new OfficePreviewHost()
   startCacheSweep()

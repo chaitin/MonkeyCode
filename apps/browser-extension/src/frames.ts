@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 protocol/browser 的 URL 校验与错误；通过注入的 Cdp 读取 frame 和 DOM。
  * [OUTPUT]: 导出 Cdp、FrameTree、Frame 与 BrowserFrames，提供文档句柄、隔离上下文和目标 CDP 会话坐标。
- * [POS]: page 的 frame 基础层；统一主文档、同进程 iframe 与 OOPIF 的文档身份。
+ * [POS]: page 的 frame 基础层；统一主文档、同进程 iframe 与 OOPIF 的文档身份，默认限网页，内置宿主可注入文件校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BrowserControlError, browserOrigin } from '@monkeyai/protocol/browser'
@@ -27,20 +27,21 @@ export interface Frame {
 export class BrowserFrames {
   private cdp: Cdp
   private tabId: number
+  private readonly validateUrl: (url: string) => string
   private entries = new Map<string, Frame>()
   private sessions = new Map<string, string>()
   private attaching = new Set<Promise<void>>()
   private rootId = ''
-  constructor(cdp: Cdp, tabId: number) { this.cdp = cdp; this.tabId = tabId }
+  constructor(cdp: Cdp, tabId: number, validateUrl: (url: string) => string = browserOrigin) { this.validateUrl = validateUrl; this.cdp = cdp; this.tabId = tabId }
   sync(tree: FrameTree, sessionId?: string, parentId?: string): Frame {
     const raw = tree.frame, old = this.entries.get(raw.id)
     const parent = raw.parentId ?? parentId ?? old?.parentId
     let origin = ''
-    try { origin = browserOrigin(raw.url) } catch {
+    try { origin = this.validateUrl(raw.url) } catch {
       // about:blank/srcdoc may inherit a non-opaque origin. Sandboxed opaque
       // documents cannot inherit permission merely by sharing a parent.
       if (['about:blank', 'about:srcdoc'].includes(raw.url)) {
-        try { origin = browserOrigin(raw.securityOrigin ?? '') } catch { /* Not authorized. */ }
+        try { origin = this.validateUrl(raw.securityOrigin ?? '') } catch { /* Not authorized. */ }
       }
     }
     const changed = !old || old.loaderId !== (raw.loaderId ?? '') || old.url !== raw.url || old.origin !== origin

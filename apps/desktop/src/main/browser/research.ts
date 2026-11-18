@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机浏览器宿主、可信工作台页面与用户可见状态。
- * [OUTPUT]: 提供 BrowserResearch 的搜索、带续读位置的正文读取、页签重建与后台新开页和可见状态协调。
+ * [OUTPUT]: 提供 BrowserResearch 的搜索、带续读位置的正文读取、受限本地文件预览、页签重建与后台新开页和可见状态协调。
  * [POS]: 执行设备的浏览器能力；浏览器事件返回本机工作台，不借用远程工作台身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -111,7 +111,9 @@ function waitForLoad(contents: WebContents, expectedUrl: string, signal: AbortSi
     const done = () => {
       if (contents.isDestroyed()) return
       const current = contents.getURL()
-      const ready = expected ? current.includes('baidu.com/s') || queryFromUrl(current) === expected : current.startsWith('http') && !current.includes('/s?wd=') && !current.includes('/link?url=')
+      const ready = expectedUrl.startsWith('file:') ? current === new URL(expectedUrl).href
+        : expected ? current.includes('baidu.com/s') || queryFromUrl(current) === expected
+        : current.startsWith('http') && !current.includes('/s?wd=') && !current.includes('/link?url=')
       if (!ready) return
       cleanup()
       resolve()
@@ -166,7 +168,7 @@ export class BrowserResearch {
 
   async open(scope: BrowserScope, value: string, signal: AbortSignal): Promise<BrowserResearchPage> {
     if (!embedded) throw new Error('browser_unavailable')
-    browserOrigin(value)
+    browserOrigin(value, true)
     const url = new URL(value)
     const owner = this.ownerFor(scope)
     if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')

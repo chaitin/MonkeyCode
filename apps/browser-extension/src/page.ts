@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 protocol/browser 的工具契约；依赖 frames 的文档身份、targets 的控件检查、keys 的键位和 content 的正文分页。
  * [OUTPUT]: 导出 BrowserPageController 与 Cdp，提供快照、分页、键鼠、表单与文件操作；截图有限重试文档变化，脚本弹窗返回待处理状态，明确完成的脚本异常不锁住页面。
- * [POS]: 扩展与桌面内置浏览器共用的单标签页执行器；宿主注入 CDP，各 frame 独立保存快照；元素引用绑定文档，密码可写但快照不回显。
+ * [POS]: 扩展与桌面内置浏览器共用的单标签页执行器；宿主注入 CDP 与默认限网页的 URL 校验，各 frame 独立保存快照；元素引用绑定文档，密码可写但快照不回显。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BROWSER_TEXT_LIMIT, BrowserControlError, browserOrigin, browserToolAccess, type BrowserDialog, type BrowserExtensionGrant, type BrowserNode, type BrowserPage, type BrowserSnapshot, type BrowserToolArguments, type BrowserToolName, type BrowserUploadPath, type BrowserWireResult } from '@monkeyai/protocol/browser'
@@ -36,6 +36,7 @@ function clipped(value: unknown, limit: number): string { return String(value ??
 export class BrowserPageController {
   private cdp: Cdp
   private readonly mac: boolean
+  private readonly validateUrl: (url: string) => string
   private grant: BrowserExtensionGrant
   private documentVersion = crypto.randomUUID()
   private snapshotId = ''
@@ -56,7 +57,7 @@ export class BrowserPageController {
   private releaseMouse: { x: number; y: number; button: string; clickCount: number; sessionId?: string } | undefined
   private lastPage: BrowserPage | undefined
 
-  constructor(cdp: Cdp, grant: BrowserExtensionGrant, mac = /Mac/.test(navigator.userAgent)) { this.cdp = cdp; this.grant = grant; this.mac = mac; this.frames = new BrowserFrames(cdp, grant.tabId) }
+  constructor(cdp: Cdp, grant: BrowserExtensionGrant, mac = /Mac/.test(navigator.userAgent), validateUrl: (url: string) => string = browserOrigin) { this.validateUrl = validateUrl; this.cdp = cdp; this.grant = grant; this.mac = mac; this.frames = new BrowserFrames(cdp, grant.tabId, validateUrl) }
   get tabId(): number { return this.grant.tabId }
   get id(): string { return this.grant.id }
   get revision(): number { return this.grant.revision }
@@ -70,7 +71,7 @@ export class BrowserPageController {
   }
   openDialog(value: { type?: string; message?: string; defaultPrompt?: string; url?: string }, sessionId?: string): void {
     if (!['alert', 'confirm', 'prompt', 'beforeunload'].includes(value.type ?? '')) return
-    if (value.url) browserOrigin(value.url)
+    if (value.url) this.validateUrl(value.url)
     this.dialog = { id: crypto.randomUUID(), type: value.type as BrowserDialog['type'], message: clipped(value.message, 4096), defaultPrompt: clipped(value.defaultPrompt, 1024), sessionId }
     for (const notify of this.dialogWaiters) notify()
   }
@@ -114,7 +115,7 @@ export class BrowserPageController {
     this.invalidate()
     if (url) {
       this.pageUrl = url
-      try { browserOrigin(url) } catch { this.paused = true }
+      try { this.validateUrl(url) } catch { this.paused = true }
     }
   }
   async page(): Promise<BrowserPage> {
@@ -122,7 +123,7 @@ export class BrowserPageController {
     const root = await this.frames.refresh()
     const { url, id: frameId, loaderId } = root
     if (!url || url === 'about:blank') throw new BrowserControlError('page_not_ready')
-    try { browserOrigin(url) } catch { this.pause(); throw new BrowserControlError('origin_not_granted') }
+    try { this.validateUrl(url) } catch { this.pause(); throw new BrowserControlError('origin_not_granted') }
     if (this.frameId && (this.frameId !== frameId || this.loaderId !== loaderId)) this.invalidate()
     this.frameId = frameId; this.loaderId = loaderId
     this.pageUrl = url
@@ -136,7 +137,7 @@ export class BrowserPageController {
     if (this.paused && !(observe && this.observeWhilePaused)) throw new BrowserControlError('paused')
     if (this.grant.revision !== revision) throw new BrowserControlError('stale_grant')
     if (this.grant.expiresAt > 0 && Date.now() > this.grant.expiresAt) throw new BrowserControlError('grant_expired')
-    if (this.pageUrl) browserOrigin(this.pageUrl)
+    if (this.pageUrl) this.validateUrl(this.pageUrl)
   }
   private observed(args: BrowserToolArguments): void {
     const entry = [...this.snapshots.entries()].find(([, snapshot]) => snapshot.id === args.snapshotId)
@@ -314,7 +315,7 @@ export class BrowserPageController {
         return await this.screenshot(ctx)
       } else if (tool === 'browser_navigate') {
         const url = String(args.url)
-        browserOrigin(url)
+        this.validateUrl(url)
         this.invalidate()
         ctx.mutated = true
         const response = await this.dispatch<{ errorText?: string; loaderId?: string }>('Page.navigate', { url }, ctx)
