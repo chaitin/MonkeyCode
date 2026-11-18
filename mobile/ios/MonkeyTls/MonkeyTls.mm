@@ -61,8 +61,13 @@ static NSData *MonkeyDERFromPEM(NSString *text) {
  */
 @property (nonatomic, strong) NSMutableSet<NSString *> *pinnedOrigins;
 + (instancetype)shared;
-/** 从 mainBundle 读产品 CA；失败返回 NULL。 */
-- (SecCertificateRef)productCertificate CF_RETURNS_RETAINED;
+/**
+ * 从包里读产品 CA；失败返回 NULL。
+ *
+ * 不加 CF_RETURNS_RETAINED：返回的是进程内缓存的那个对象，调用方不得释放。
+ * 标成 retained 会让 ARC 在调用点插入 release，第二次调用就用到了野指针。
+ */
+- (SecCertificateRef)productCertificate;
 /** 这个 host 是否属于被 pin 的来源（TrustManager / challenge 只拿得到 host）。 */
 - (BOOL)shouldPinHost:(nullable NSString *)host;
 /** 用产品 CA 评估这条链；返回 YES 表示接受。 */
@@ -96,26 +101,46 @@ static NSString *MonkeyNormalizeOrigin(NSString *value) {
   return [NSString stringWithFormat:@"%@://%@:%@", scheme, host, port];
 }
 
+/**
+ * 找到随包的 product_ca.pem。
+ *
+ * 两个位置都试：静态库 pod（默认）把 resources 放进 app bundle 根目录，
+ * 而 use_frameworks! 时资源进的是 framework bundle。只查 mainBundle 会在
+ * 后者下静默失败——CA 读不到就等于没 pin，症状还是 -1202。
+ */
+static NSURL *MonkeyProductCAURL(void) {
+  NSURL *url = [[NSBundle mainBundle] URLForResource:@"product_ca" withExtension:@"pem"];
+  if (url != nil) return url;
+  // framework 场景：从本类所在的 bundle 里找
+  NSBundle *own = [NSBundle bundleForClass:[MonkeyTlsTrust class]];
+  if (own != nil && own != [NSBundle mainBundle]) {
+    url = [own URLForResource:@"product_ca" withExtension:@"pem"];
+  }
+  return url;
+}
+
 - (SecCertificateRef)productCertificate {
   static SecCertificateRef certificate = NULL;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    NSURL *url = [[NSBundle mainBundle] URLForResource:@"product_ca" withExtension:@"pem"];
-    if (url == nil) {
-      RCTLogWarn(@"[MonkeyTls] 包里找不到 product_ca.pem，证书固定不可用");
-      return;
-    }
-    NSString *text = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
-    NSData *der = MonkeyDERFromPEM(text);
-    if (der == nil) {
-      RCTLogWarn(@"[MonkeyTls] product_ca.pem 解析失败");
-      return;
-    }
-    certificate = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der);
-    if (certificate == NULL) {
-      RCTLogWarn(@"[MonkeyTls] product_ca.pem 不是有效的 X.509 证书");
-    }
-  });
+  static BOOL attempted = NO;
+  // 不用 dispatch_once：读失败时留一次重试机会（例如资源稍后才就位）
+  if (attempted) return certificate;
+  attempted = YES;
+
+  NSURL *url = MonkeyProductCAURL();
+  if (url == nil) {
+    RCTLogWarn(@"[MonkeyTls] 包里找不到 product_ca.pem，证书固定不可用");
+    return NULL;
+  }
+  NSString *text = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
+  NSData *der = MonkeyDERFromPEM(text);
+  if (der == nil) {
+    RCTLogWarn(@"[MonkeyTls] product_ca.pem 解析失败");
+    return NULL;
+  }
+  certificate = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der);
+  if (certificate == NULL) {
+    RCTLogWarn(@"[MonkeyTls] product_ca.pem 不是有效的 X.509 证书");
+  }
   return certificate;
 }
 
@@ -136,18 +161,42 @@ static NSString *MonkeyNormalizeOrigin(NSString *value) {
  * 直接签发的叶证书**。用归一化后的 issuer/subject 编码比较，
  * 免去解析 CN 字符串的编码差异。
  */
+/**
+ * 取证书链。
+ *
+ * iOS 15 起 SecTrustGetCertificateAtIndex / SecTrustGetCertificateCount 已弃用，
+ * 替代品是 SecTrustCopyCertificateChain。项目最低 iOS 15.1，可以直接用新 API；
+ * 不用 availability 分支是因为旧 API 只会产生警告、不会让构建失败，
+ * 但既然最低版本已经够，就不留这段噪音。
+ */
+static CFArrayRef MonkeyCopyCertificateChain(SecTrustRef trust) CF_RETURNS_RETAINED {
+  if (trust == NULL) return NULL;
+  return SecTrustCopyCertificateChain(trust);
+}
+
+/**
+ * 叶证书的签发者是否就是产品 CA。
+ *
+ * 与桌面端同一条规则（docs/RUNTIME-ARCHITECTURE.md:333）：**名称兼容仅限产品 CA
+ * 直接签发的叶证书**。用归一化后的 issuer/subject 编码比较，
+ * 免去解析 CN 字符串的编码差异。
+ */
 static BOOL MonkeyLeafIssuedByAnchor(SecTrustRef trust, SecCertificateRef anchor) {
   if (trust == NULL || anchor == NULL) return NO;
-  CFIndex count = SecTrustGetCertificateCount(trust);
-  if (count < 1) return NO;
-  SecCertificateRef leaf = SecTrustGetCertificateAtIndex(trust, 0);
-  if (leaf == NULL) return NO;
-  CFDataRef leafIssuer = SecCertificateCopyNormalizedIssuerSequence(leaf);
-  CFDataRef anchorSubject = SecCertificateCopyNormalizedSubjectSequence(anchor);
-  BOOL same = leafIssuer != NULL && anchorSubject != NULL &&
-              CFEqual(leafIssuer, anchorSubject);
-  if (leafIssuer != NULL) CFRelease(leafIssuer);
-  if (anchorSubject != NULL) CFRelease(anchorSubject);
+  CFArrayRef chain = MonkeyCopyCertificateChain(trust);
+  if (chain == NULL) return NO;
+  BOOL same = NO;
+  if (CFArrayGetCount(chain) > 0) {
+    SecCertificateRef leaf = (SecCertificateRef)CFArrayGetValueAtIndex(chain, 0);
+    if (leaf != NULL) {
+      CFDataRef leafIssuer = SecCertificateCopyNormalizedIssuerSequence(leaf);
+      CFDataRef anchorSubject = SecCertificateCopyNormalizedSubjectSequence(anchor);
+      same = leafIssuer != NULL && anchorSubject != NULL && CFEqual(leafIssuer, anchorSubject);
+      if (leafIssuer != NULL) CFRelease(leafIssuer);
+      if (anchorSubject != NULL) CFRelease(anchorSubject);
+    }
+  }
+  CFRelease(chain);
   return same;
 }
 
@@ -169,13 +218,20 @@ static BOOL MonkeyLeafIssuedByAnchor(SecTrustRef trust, SecCertificateRef anchor
   if (anchor == NULL || trust == NULL) return NO;
   if (!MonkeyLeafIssuedByAnchor(trust, anchor)) return NO;
 
-  CFIndex count = SecTrustGetCertificateCount(trust);
-  if (count < 1) return NO;
+  CFArrayRef existingChain = MonkeyCopyCertificateChain(trust);
+  if (existingChain == NULL) return NO;
+  CFIndex count = CFArrayGetCount(existingChain);
+  if (count < 1) {
+    CFRelease(existingChain);
+    return NO;
+  }
   NSMutableArray *chain = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
   for (CFIndex index = 0; index < count; index++) {
-    SecCertificateRef certificate = SecTrustGetCertificateAtIndex(trust, index);
+    SecCertificateRef certificate =
+        (SecCertificateRef)CFArrayGetValueAtIndex(existingChain, index);
     if (certificate != NULL) [chain addObject:(__bridge id)certificate];
   }
+  CFRelease(existingChain);
   if (chain.count == 0) return NO;
 
   SecPolicyRef policy = SecPolicyCreateBasicX509();
@@ -270,9 +326,20 @@ static void MonkeyInstallHTTPChallengeHandler(void) {
 #pragma mark - WebSocket：替换 SRWebSocket 的 securityPolicy
 
 /**
+ * SRSecurityPolicy 的校验钩子选择器。
+ *
+ * 用 NSSelectorFromString 而不是 @selector(...)：SRSecurityPolicy 是预编译
+ * 进 ReactNativeDependencies 的，拿不到头文件，@selector 会报
+ * "Undeclared selector"（Clang 只对已知声明的方法做选择器补全）。
+ */
+static SEL MonkeyEvaluateSelector(void) {
+  return NSSelectorFromString(@"evaluateServerTrust:forDomain:");
+}
+
+/**
  * SRWebSocket 用 streams 自己建 TLS，不走 NSURLSession，所以只能换它的
- * securityPolicy。SRSecurityPolicy 是预编译进来的类，拿不到头文件——
- * 这里用 runtime 动态造一个子类覆写 evaluateServerTrust:forDomain:。
+ * securityPolicy。SRSecurityPolicy 拿不到头文件——这里用 runtime 动态造一个
+ * 子类覆写 evaluateServerTrust:forDomain:。
  */
 static BOOL MonkeyEvaluateServerTrust(id self, SEL _cmd, SecTrustRef serverTrust,
                                      NSString *domain) {
@@ -281,7 +348,9 @@ static BOOL MonkeyEvaluateServerTrust(id self, SEL _cmd, SecTrustRef serverTrust
     // 不在 pin 范围：交回父类的默认评估（系统根）
     Method super = class_getInstanceMethod(NSClassFromString(@"SRSecurityPolicy"), _cmd);
     if (super == NULL) return NO;
-    BOOL (*fn)(id, SEL, SecTrustRef, NSString *) = (void *)method_getImplementation(super);
+    // 显式转成目标签名：ObjC++ 不允许 void* 隐式转函数指针
+    BOOL (*fn)(id, SEL, SecTrustRef, NSString *) =
+        (BOOL (*)(id, SEL, SecTrustRef, NSString *))method_getImplementation(super);
     return fn(self, _cmd, serverTrust, domain);
   }
   return [policy evaluateTrust:serverTrust];
@@ -302,7 +371,7 @@ static Class MonkeyPolicyClass(void) {
   if (subclass == Nil) {
     subclass = objc_allocateClassPair(base, name, 0);
     if (subclass == Nil) return Nil;
-    SEL selector = @selector(evaluateServerTrust:forDomain:);
+    SEL selector = MonkeyEvaluateSelector();
     Method inherited = class_getInstanceMethod(base, selector);
     if (inherited != NULL) {
       class_addMethod(subclass, selector, (IMP)MonkeyEvaluateServerTrust,
