@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 创建交接状态、真实会话标识与用户原稿。
- * [OUTPUT]: 创建前沿用正式会话的导航占位、日期分隔与阅读列留白，展示对话气泡与禁用的共享输入框，目标输入保留气泡上方标签；首条气泡立即播放一次入场，落定后原位替换真实路由，创建请求不等待动效，交接状态保留到会话页实际挂载，上传和提交由会话页继续展示。
+ * [OUTPUT]: 创建前沿用正式会话的导航占位、日期分隔与阅读列留白，展示对话气泡与禁用的共享输入框，目标输入保留气泡上方标签；首条气泡立即播放一次入场，挂载清理不冒充完成，落定后原位替换真实路由，创建请求不等待动效，交接状态保留到会话页实际挂载，上传和提交由会话页继续展示。
  * [POS]: 页面组合层；不发起或重试请求，账号通知已说明原因时只展示草稿去向。离开页面后不抢回导航。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,11 +30,17 @@ export function SessionCreationPage() {
     if (!present || arrivedId === id) return
     const row = scroller.current?.querySelector<HTMLElement>('[data-message-arrival]')
     if (!row) { setArrivedId(id); return }
-    return animateMessageArrival(row, {
+    let active = true
+    const cancel = animateMessageArrival(row, {
       first: true,
       originTop: scroller.current?.getBoundingClientRect().bottom,
-      onComplete: () => setArrivedId(id),
+      onComplete: () => { if (active) setArrivedId(id) },
     })
+    return () => {
+      // StrictMode 会重放挂载清理；取消旧快照不等于气泡已经落定。
+      active = false
+      cancel()
+    }
   }, [id, present, arrivedId])
   useEffect(() => {
     // 创建请求照常并行，只让页面交接等当前气泡落定，避免换页打断或补播入场。
