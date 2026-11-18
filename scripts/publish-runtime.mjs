@@ -5,12 +5,13 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash } from 'node:crypto'
+import { appendFileSync } from 'node:fs'
 import { readFileSync, lstatSync, mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { webdavConfiguration, webdavRequest } from './artifact-webdav.mjs'
+import { webdavConfigured, webdavConfiguration, webdavRequest } from './artifact-webdav.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 import { verifyRuntimeArtifacts, verifyRuntimeEnvelope, runtimeLicensePath, runtimeChannelPath } from './runtime-release.mjs'
 import { compareVersions } from './version-format.mjs'
@@ -97,8 +98,20 @@ export async function publishRuntime(directory, { arch = 'x64', environment = pr
   } finally { rmSync(snapshot, { recursive: true, force: true }) }
 }
 
+/**
+ * 本次发布是否已经交给 WebDAV。
+ *
+ * 与 `webdavConfiguration` 的取值口径一致：专用上传根（MONKEYAI_RUNTIME_UPLOAD_URL）
+ * 优先，其次共用的 ARTIFACTS_WEBDAV。工作流拿这个输出决定还要不要再传 GitHub artifact，
+ * 避免同一份产物存两份。
+ */
+export function publicDownloadConfigured(environment = process.env) {
+  return Boolean(environment.MONKEYAI_RUNTIME_UPLOAD_URL?.trim()) || webdavConfigured(environment)
+}
+
 if (isMain(import.meta.url)) {
   const { values } = parseArgs({ options: { directory: { type: 'string' }, arch: { type: 'string', default: 'x64' } } })
   const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `configured=${publicDownloadConfigured()}\n`)
   await publishRuntime(resolve(values.directory ?? join(project, 'dist/runtime')), { arch: values.arch })
 }

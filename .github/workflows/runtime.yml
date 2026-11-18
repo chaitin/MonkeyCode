@@ -1,5 +1,5 @@
-# [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、单对 runtime 发行密钥和下载/上传配置。
-# [OUTPUT]: 构建并验收 Linux 单文件，正式发布后验证公开下载路径。
+# [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）。
+# [OUTPUT]: 构建并验收 Linux 单文件；配置了上传根的正式发布交给 WebDAV 并验证公开下载路径，未配置时归档到 GitHub artifact。
 # [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: Runtime
@@ -62,7 +62,10 @@ jobs:
           fi
       - name: Verify systemd installation in an isolated container
         run: node scripts/test-runtime-install.mjs
+      # 配了上传根（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）就把产物交给 WebDAV，
+      # 下一步不再重复传 GitHub artifact；脚本输出 configured，避免在 if 里直接引用 Secret。
       - name: Publish and verify public downloads
+        id: publish
         if: github.event_name == 'push' || inputs.publish
         env:
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
@@ -71,7 +74,9 @@ jobs:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}
         run: node scripts/publish-runtime.mjs
+      # 未配置上传根的测试构建（或 workflow_dispatch 不发布）才归档到 GitHub。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.publish.outputs.configured != 'true'
         with:
           name: monkeyai-runtime-linux-x64
           path: dist/runtime/
