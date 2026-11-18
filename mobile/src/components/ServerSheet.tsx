@@ -37,7 +37,7 @@ export function ServerSheet({
     <SettingsScope style={[styles.scope, boundedHost && styles.boundedScope]}>
       <SheetContent
         title={t('c2.addServer')}
-        description="{t('c2.addServerHint')}"
+        description={t('c2.addServerHint')}
         testID="add-server-sheet"
         closeTestID="add-server-close"
         onClose={onClose}

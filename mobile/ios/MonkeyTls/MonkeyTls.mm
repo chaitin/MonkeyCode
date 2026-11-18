@@ -118,16 +118,71 @@ static NSString *MonkeyNormalizeOrigin(NSString *value) {
   return [components.host.lowercaseString isEqualToString:host.lowercaseString];
 }
 
+/**
+ * 叶证书的签发者是否就是产品 CA。
+ *
+ * 与桌面端同一条规则（docs/RUNTIME-ARCHITECTURE.md:333）：**名称兼容仅限产品 CA
+ * 直接签发的叶证书**。用归一化后的 issuer/subject 编码比较，
+ * 免去解析 CN 字符串的编码差异。
+ */
+static BOOL MonkeyLeafIssuedByAnchor(SecTrustRef trust, SecCertificateRef anchor) {
+  if (trust == NULL || anchor == NULL) return NO;
+  CFIndex count = SecTrustGetCertificateCount(trust);
+  if (count < 1) return NO;
+  SecCertificateRef leaf = SecTrustGetCertificateAtIndex(trust, 0);
+  if (leaf == NULL) return NO;
+  CFDataRef leafIssuer = SecCertificateCopyNormalizedIssuerSequence(leaf);
+  CFDataRef anchorSubject = SecCertificateCopyNormalizedSubjectSequence(anchor);
+  BOOL same = leafIssuer != NULL && anchorSubject != NULL &&
+              CFEqual(leafIssuer, anchorSubject);
+  if (leafIssuer != NULL) CFRelease(leafIssuer);
+  if (anchorSubject != NULL) CFRelease(anchorSubject);
+  return same;
+}
+
+/**
+ * 用产品 CA 评估证书链，**不做主机名校验**。
+ *
+ * 原 trust 带着 SSL 策略（内含主机名检查），而产品 CA 签的叶证书常常不是
+ * 请求用的域名——例如证书 CN 是 monkeyai.local、实际连的是 115.159.57.250。
+ * 直接对原 trust 评估会以 -1202（证书对该服务器无效）失败，
+ * 而链本身是好的。
+ *
+ * 所以按证书链重建一个只做 X509 基础校验的 trust：链、有效期、用途照旧由系统
+ * 评估，只有主机名这一项不做。主机名不再构成信任边界，取而代之的是
+ * 「叶证书必须由产品 CA 直接签发」（见 MonkeyLeafIssuedByAnchor）——
+ * 攻击者拿不到产品 CA 签的叶证书就无法冒充。
+ */
 - (BOOL)evaluateTrust:(SecTrustRef)trust {
   SecCertificateRef anchor = [self productCertificate];
   if (anchor == NULL || trust == NULL) return NO;
+  if (!MonkeyLeafIssuedByAnchor(trust, anchor)) return NO;
+
+  CFIndex count = SecTrustGetCertificateCount(trust);
+  if (count < 1) return NO;
+  NSMutableArray *chain = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
+  for (CFIndex index = 0; index < count; index++) {
+    SecCertificateRef certificate = SecTrustGetCertificateAtIndex(trust, index);
+    if (certificate != NULL) [chain addObject:(__bridge id)certificate];
+  }
+  if (chain.count == 0) return NO;
+
+  SecPolicyRef policy = SecPolicyCreateBasicX509();
+  SecTrustRef rebuilt = NULL;
+  OSStatus status = SecTrustCreateWithCertificates((__bridge CFArrayRef)chain, policy, &rebuilt);
+  CFRelease(policy);
+  if (status != errSecSuccess || rebuilt == NULL) return NO;
+
   NSArray *anchors = @[(__bridge id)anchor];
-  if (SecTrustSetAnchorCertificates(trust, (__bridge CFArrayRef)anchors) != errSecSuccess) return NO;
-  // 只信这一张：系统根不参与，避免产品 CA 的证书在别的主机上也被接受
-  SecTrustSetAnchorCertificatesOnly(trust, true);
-  CFErrorRef error = NULL;
-  BOOL ok = SecTrustEvaluateWithError(trust, &error);
-  if (error != NULL) CFRelease(error);
+  BOOL ok = NO;
+  if (SecTrustSetAnchorCertificates(rebuilt, (__bridge CFArrayRef)anchors) == errSecSuccess) {
+    // 只信这一张：系统根不参与，别的主机拿不到产品 CA 的证书就没法冒充
+    SecTrustSetAnchorCertificatesOnly(rebuilt, true);
+    CFErrorRef error = NULL;
+    ok = SecTrustEvaluateWithError(rebuilt, &error);
+    if (error != NULL) CFRelease(error);
+  }
+  CFRelease(rebuilt);
   return ok;
 }
 

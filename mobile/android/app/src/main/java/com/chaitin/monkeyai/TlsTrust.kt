@@ -5,6 +5,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import okhttp3.OkHttpClient
+import okhttp3.internal.tls.OkHostnameVerifier
 import java.net.Socket
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
@@ -202,6 +203,21 @@ object TlsTrust {
       return
     }
     builder.sslSocketFactory(ssl.socketFactory, trust)
+    /*
+      主机名不许匹配也要放行。
+
+      产品 CA 签的叶证书常常不是请求用的域名（例如证书 CN 是 monkeyai.local、
+      实际连的是内网 IP）。OkHttp 在握手之后还会做一次主机名校验，
+      那一步会把链已经通过的连接再拒掉。
+
+      安全边界改由「叶证书必须由产品 CA 直接签发」承担——这一点已经由上面的
+      TrustManager 保证：pin 来源的握手只有产品 CA 签的链能过。所以这里对
+      pin 来源放行主机名，其他主机仍走 OkHttp 默认校验。
+    */
+    builder.hostnameVerifier { host, session ->
+      if (hostMatches(host)) true
+      else OkHostnameVerifier.verify(host, session)
+    }
   }
 
   /** JS 调进来的入口；空串表示回到系统默认。 */
