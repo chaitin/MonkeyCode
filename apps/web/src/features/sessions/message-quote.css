@@ -1,8 +1,9 @@
 /* [INPUT]: 引用快照卡片与正文选段工具条。
- * [OUTPUT]: 输入区按内容收窄、最长 240px 且不超过可用宽度的引用附件入口、限高全文浮层、历史卡片、首行选段后的紧凑原文跳转、原文引用及跳转共用的细虚线与兼容 Chromium 108 的选区工具条；原文定位不添加返回按钮。
+ * [OUTPUT]: 输入区按内容收窄、最长 240px 且不超过可用宽度的引用附件入口、限高全文浮层、历史卡片、首行选段后的紧凑原文跳转、原文引用细虚线、跳转时黄色闪烁的细虚线与兼容 Chromium 108 的选区工具条；原文定位不添加返回按钮。
  * [POS]: 会话引用局部样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md */
 ::highlight(message-quotes), ::highlight(message-quote-navigation) { text-decoration: underline dotted currentColor; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+::highlight(message-quote-navigation) { text-decoration-color: #fbbc04; }
 .message-quote-card { display: flex; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--muted-foreground); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; text-align: left; }
 .message-quote-main { flex: 1; min-width: 0; }
 .message-quote-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--muted-foreground); font-size: 11px; }

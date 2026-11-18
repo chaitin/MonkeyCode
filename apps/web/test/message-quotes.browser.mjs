@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实多段引用预览和本机 Chromium 或 Electron 22。
- * [OUTPUT]: 验证连续引用、选段与整条来源跳转只闪两次细虚线且不铺黄底、混合与单个附件均不超过 240px、批注固定图和全文预览、窄栏删除及滚动。
+ * [OUTPUT]: 验证连续引用、选段与整条来源跳转只闪两次黄色细虚线、结束恢复原色且不铺黄底、混合与单个附件均不超过 240px、批注固定图和全文预览、窄栏删除及滚动。
  * [POS]: node apps/web/test/message-quotes.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -145,7 +145,7 @@ try {
             const node = ranges[0].startContainer.parentElement
             const highlight = getComputedStyle(node, '::highlight(message-quote-navigation)')
             const base = getComputedStyle(node)
-            style = { background: highlight.backgroundColor, line: highlight.textDecorationLine, kind: highlight.textDecorationStyle, thickness: highlight.textDecorationThickness, color: highlight.color, baseColor: base.color }
+            style = { background: highlight.backgroundColor, line: highlight.textDecorationLine, kind: highlight.textDecorationStyle, thickness: highlight.textDecorationThickness, lineColor: highlight.textDecorationColor, color: highlight.color, baseColor: base.color }
           }
           const permanent = [...(CSS.highlights.get('message-quotes') ?? [])]
           if (!visible && permanent.some(range => targets.some(target => range.startContainer === target.startContainer && range.startOffset < target.endOffset && target.startOffset < range.endOffset))) throw new Error('常驻划线不能盖住熄灭间隔')
@@ -157,6 +157,7 @@ try {
       assert.equal(flash.style.background, 'rgba(0, 0, 0, 0)', '引用跳转不铺黄底')
       assert.equal(flash.style.line, 'underline')
       assert.equal(flash.style.kind, 'dotted')
+      assert.equal(flash.style.lineColor, 'rgb(251, 188, 4)', '只让闪烁虚线变黄')
       assert.equal(flash.style.thickness, '1px')
       assert.equal(flash.style.color, flash.style.baseColor, '不改变用户气泡或助手正文的字色')
       assert.equal(flash.ended, true, '闪烁结束后清理目标范围')
@@ -164,6 +165,13 @@ try {
         const row = document.querySelector('[data-message-id="' + sourceId + '"]')
         return [...(CSS.highlights.get('message-quotes') ?? [])].filter(range => row.contains(range.startContainer)).map(range => range.toString()).join('').includes(text)
       }, { sourceId, text: index === 0 ? '第二条正文' : '选段目标' })
+      const restoredColor = await page.evaluate(sourceId => {
+        const row = document.querySelector('[data-message-id="' + sourceId + '"]')
+        const range = [...CSS.highlights.get('message-quotes')].find(range => row.contains(range.startContainer))
+        const node = range.startContainer.parentElement
+        return { line: getComputedStyle(node, '::highlight(message-quotes)').textDecorationColor, text: getComputedStyle(node).color }
+      }, sourceId)
+      assert.equal(restoredColor.line, restoredColor.text, '闪完虚线恢复原来的正文色')
     }
     for (let index = 0; index < 10; index++) {
       const row = page.locator('[data-message-id="later-' + index + '"]')
