@@ -24,6 +24,7 @@ import { HapticPressable } from '../ui/HapticPressable';
 import { SheetCloseButton } from './SheetControls';
 
 import { hostKeyOf } from '../lib/accounts';
+import { createLogger } from '../lib/log';
 import { OAUTH_REDIRECT_URI } from '../config';
 import { registerSheetBackHandler } from '../store/sheets';
 import { Icon } from '../ui/Icon';
@@ -55,7 +56,6 @@ type WebViewComponent = React.ComponentType<{
 export interface WebViewHandle {
   goBack(): void;
 }
-
 function loadWebView(): WebViewComponent | null {
   try {
     /*
@@ -80,6 +80,8 @@ export function webAuthSupported(): boolean {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') return false;
   return loadWebView() !== null;
 }
+
+const log = createLogger('web-auth');
 
 /**
  * 这个 URL 是不是 OAuth 回调。
@@ -249,6 +251,23 @@ export function WebAuthSheet({
             onError={() => {
               setLoading(false);
               setFailed(true);
+              /*
+                iOS 的 WKWebView 对不受信任的证书直接报错，而 RN WebView 没有
+                暴露 onReceivedSslError（那是 Android 独有的原生回调），
+                所以这里没有任何「放行」的办法。
+
+                私有化部署常用自签证书，用户不可能每次去系统设置装 CA。
+                与其让用户看到一个空白页再自己找按钮，不如立刻改用系统浏览器：
+                Safari 会弹出「继续访问」，并记住这个站点的证书信任，
+                之后的登录流程就正常了。
+
+                Android 不这样做：它的 WebView 设置里能装 CA，
+                且嵌入式体验更好，只在用户主动点按钮时才切。
+              */
+              if (Platform.OS === 'ios') {
+                log.info('iOS 内嵌授权页加载失败，直接改用系统浏览器');
+                onSystemBrowser();
+              }
             }}
             javaScriptEnabled
             // 企业 SSO 常在同一个域里跳转，共享 Cookie 才不会每一步都重新登录

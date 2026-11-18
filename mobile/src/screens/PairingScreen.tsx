@@ -13,6 +13,7 @@ import {
   type JoinedPairing,
 } from '../api/pairing';
 import { readBranding } from '../api/branding';
+import { setTrustedServerOrigin } from '../lib/tls-trust';
 import { auth } from '../auth/session';
 import { describeMobileClient } from '../lib/client-info';
 import { loadOrCreateMachineId } from '../lib/endpoint-id';
@@ -100,16 +101,28 @@ export function PairingScreen({
     setMessage('');
     setErrorBeforeCode(false);
     setTeam(null);
-    // 团队名来自二维码指向的服务器；并行读取，不拖延配对码与有效期。
-    readBranding(payload.serverUrl, { trust: true })
-      .then(branding => {
-        if (cancelled || terminal) return;
-        setTeam({ serverUrl: payload.serverUrl, name: branding.workspaceName });
-      })
-      .catch(() => undefined);
     const pkce = createPkce();
     const run = async () => {
       try {
+        /*
+          先把二维码里的服务器登记为受信来源，**并且等它完成**，再发任何请求。
+
+          这一步不能并行：setTrustedServerOrigin 要跨线程调原生模块，
+          而 joinPairing 紧接着就发——抢在登记之前到达就会走系统默认校验，
+          自签证书的服务器直接失败（这正是鸿蒙上 115 连不上的原因：
+          日志里连 addOrigin 都没来得及打）。
+
+          登记之后才读品牌名与提交配对，两者都在受信来源上。
+        */
+        await setTrustedServerOrigin(payload.serverUrl);
+        if (cancelled || terminal) return;
+        // 团队名来自二维码指向的服务器；登记已完成，这里只是显示用，失败不影响配对
+        readBranding(payload.serverUrl)
+          .then(branding => {
+            if (cancelled || terminal) return;
+            setTeam({ serverUrl: payload.serverUrl, name: branding.workspaceName });
+          })
+          .catch(() => undefined);
         const machineId = await loadOrCreateMachineId();
         if (cancelled || terminal) return;
         const client = describeMobileClient();

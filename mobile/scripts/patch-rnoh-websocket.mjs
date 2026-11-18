@@ -49,11 +49,16 @@ const CONNECT_ANCHOR = '    const wsOptions: webSocket.WebSocketRequestOptions =
 const CONNECT_PATCH = `    // [monkeyai patch] 鸿蒙 netstack 默认拼 Origin 只到 scheme://host，端口被丢掉；
     // 服务端按 PublicURL 全等比对会直接 403。API 26 起支持保留端口。
     wsOptions.supportOriginPort = true;
-    // [monkeyai patch] WebSocket 握手也要能信任产品 CA：HTTP 走 RNInstanceOptions
-    // 的 caPathProvider，WS 原本没有任何入口。空串表示用系统根。
+    // [monkeyai patch] 受信来源跳过证书校验。
+    //
+    // 为什么不是给 caPath：caPath 只指定信任锚，netstack 仍会走完整的链校验，
+    // 而服务器可能只发叶证书（没配 fullchain），链构建必然失败。
+    // WS 这边又没有 HTTP 那样的回调入口，无法自己判定。
+    //
+    // 用 caPathProvider 非空当作「这是受信来源」的判据；空串表示走系统默认。
     const wsCaPath = this.ctx.rnInstance.getWebSocketOptions?.()?.caPathProvider?.(url);
     if (wsCaPath) {
-      wsOptions.caPath = wsCaPath;
+      wsOptions.skipServerCertVerification = true;
     }
 `
 
@@ -79,6 +84,44 @@ const WORKER_CTX = {
     {
       from: '            const rnInstanceConfig = config.createWorkerRNInstanceConfig(rnInstanceName);',
       to: '            const rnInstanceConfig = config.createWorkerRNInstanceConfig(rnInstanceName, uiAbilityContext);',
+    },
+    {
+      /*
+        WorkerRNInstanceConfig 原本没有 webSocketOptions 字段。
+        加上它，worker 才能把自己的 caPathProvider 传进 RNInstance——
+        函数跨不了线程序列化，只能由 worker 侧现造后走这条路下去。
+      */
+      from: `export interface WorkerRNInstanceConfig {
+  thirdPartyPackagesFactory: (ctx: RNPackageContext) => RNPackage[];
+  httpClient?: HttpClient;
+  caPathProvider?: CAPathProvider;
+  remoteValidation?: http.RemoteValidation;
+}`,
+      to: `export interface WorkerRNInstanceConfig {
+  thirdPartyPackagesFactory: (ctx: RNPackageContext) => RNPackage[];
+  httpClient?: HttpClient;
+  caPathProvider?: CAPathProvider;
+  remoteValidation?: http.RemoteValidation;
+  webSocketOptions?: WebSocketModuleOptions;
+}`,
+    },
+    {
+      /*
+        worker 配置里的 webSocketOptions 必须传下去。
+
+        原实现只用主线程 payload 里的那一份，而 caPathProvider 是函数、
+        没法跨线程序列化，只能在 worker 里现造——所以它一定在
+        rnInstanceConfig.webSocketOptions 里，不在 payload 里。
+        只读 payload 就等于拿不到 caPathProvider，WebSocket 补丁里的
+        `if (wsCaPath)` 永远不成立，skipServerCertVerification 也就设不上。
+
+        优先用 config 的那份：ArkTS 禁用对象展开（arkts-no-spread），
+        而 worker 配置只在需要自定义时才出现，直接用 ?? 选择足够。
+      */
+      from: `              () => turboModuleProvider,
+              typedMessagePayload.webSocketOptions);`,
+      to: `              () => turboModuleProvider,
+              rnInstanceConfig.webSocketOptions ?? typedMessagePayload.webSocketOptions);`,
     },
   ],
 }

@@ -52,14 +52,21 @@ function nativeModule(): TlsModule | null {
 /**
  * 把 serverUrl 归一成 `scheme://host[:port]`。
  *
+ * ws / wss 也认：鸿蒙的 caPathProvider 收到的是完整 WS 地址
+ * （`wss://host/.../acp`），只认 http/https 会让它返回空串，
+ * 于是 caPath 与 skip 都不设，wss 连接必然失败。
+ * ws 视同 http、wss 视同 https，让「登录用 https、连 WS 用 wss」落到同一来源。
+ *
  * 原生侧各自也会归一并比较；这里先归一只是为了让日志里看到的就是真正被比较的值。
  * 解析失败返回空串。
  */
 export function originOf(serverUrl: string | null | undefined): string {
   if (!serverUrl) return '';
-  const matched = /^(https?):\/\/([^/?#]+)/i.exec(serverUrl.trim());
+  const matched = /^(https?|wss?):\/\/([^/?#]+)/i.exec(serverUrl.trim());
   if (!matched) return '';
-  const scheme = matched[1].toLowerCase();
+  let scheme = matched[1].toLowerCase();
+  if (scheme === 'ws') scheme = 'http';
+  else if (scheme === 'wss') scheme = 'https';
   let authority = matched[2].toLowerCase();
   const at = authority.lastIndexOf('@');
   if (at >= 0) authority = authority.slice(at + 1);
