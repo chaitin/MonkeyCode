@@ -91,7 +91,7 @@ afterEach(async () => {
 });
 it('fetches the scanned server team name and shows the destination before the code', async () => {
   await mount();
-  expect(branding).toHaveBeenCalledWith(payload.serverUrl);
+  expect(branding).toHaveBeenCalledWith(payload.serverUrl, { trust: true });
   const rendered = JSON.stringify(tree.toJSON());
   expect(rendered).toContain('扫码成功，即将登录到：');
   expect(rendered).toContain('长亭科技');

@@ -41,7 +41,7 @@ export class PinnedHttpClient extends DefaultHttpClient {
       改它不会串到别的请求。
     */
     requestOptions.remoteValidation = (context: ValidationContextLike): Promise<boolean> =>
-      pinnedTls.validateChain(context.pemCerts);
+      pinnedTls.validateChain(context.pemCerts, context.host);
     return super.sendRequest(url, requestOptions);
   }
 }

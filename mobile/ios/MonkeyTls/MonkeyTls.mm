@@ -269,14 +269,21 @@ static void MonkeyHTTPDidReceiveChallenge(id self, SEL _cmd, NSURLSession *sessi
   NSURLProtectionSpace *space = challenge.protectionSpace;
   SecTrustRef trust = space.serverTrust;
   MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
-  BOOL pinned = [policy shouldPinHost:space.host] && trust != NULL;
-  if (!pinned || ![policy evaluateTrust:trust]) {
-    // 不在 pin 范围或评估失败：交回系统默认（失败时系统会按原样拒绝）
-    completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
-    return;
+  if (trust != NULL && [policy shouldPinHost:space.host]) {
+    if ([policy evaluateTrust:trust]) {
+      RCTLogInfo(@"[MonkeyTls] HTTP 校验 %@ -> 通过（产品 CA）", space.host);
+      completionHandler(NSURLSessionAuthChallengeUseCredential,
+                        [NSURLCredential credentialForTrust:trust]);
+      return;
+    }
+    /*
+      pinned host 上产品 CA 不认：交给系统的完整校验（链 + 有效期 + 主机名）。
+      evaluateTrust 只读原 trust、在重建出来的副本上设锚点，
+      所以这里原 trust 没有被改坏，PerformDefaultHandling 仍然是严格校验。
+    */
+    RCTLogInfo(@"[MonkeyTls] HTTP 校验 %@ -> 交给系统根", space.host);
   }
-  completionHandler(NSURLSessionAuthChallengeUseCredential,
-                    [NSURLCredential credentialForTrust:trust]);
+  completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
 }
 
 /**
@@ -370,15 +377,23 @@ static BOOL MonkeyChainValidationDisabled(id self, SEL _cmd) {
 static BOOL MonkeyEvaluateServerTrust(id self, SEL _cmd, SecTrustRef serverTrust,
                                      NSString *domain) {
   MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
-  if ([policy shouldPinHost:domain]) {
-    BOOL ok = [policy evaluateTrust:serverTrust];
-    RCTLogInfo(@"[MonkeyTls] WS 校验 %@ -> %@", domain, ok ? @"通过" : @"拒绝");
-    return ok;
+  if ([policy shouldPinHost:domain] && [policy evaluateTrust:serverTrust]) {
+    RCTLogInfo(@"[MonkeyTls] WS 校验 %@ -> 通过（产品 CA）", domain);
+    return YES;
   }
-  // 非 pin host：交给系统，链、有效期、主机名都查
+  /*
+    pinned host 上产品 CA 不认（例如服务器用公网证书），退回系统完整校验。
+
+    不能在这里直接返回 NO：团队常同时有「产品 CA 自签的私有部署」与
+    「公网证书的服务器」，只认产品 CA 会让后者全部连不上。
+
+    系统这条路的 trust 带着 SSL 策略，链、有效期、**主机名**都会被校验；
+    与产品 CA 那条（允许域名不匹配）不同，这里不做任何放宽。
+  */
   CFErrorRef error = NULL;
   BOOL ok = SecTrustEvaluateWithError(serverTrust, &error);
   if (error != NULL) CFRelease(error);
+  RCTLogInfo(@"[MonkeyTls] WS 校验 %@ -> %@（系统根）", domain, ok ? @"通过" : @"拒绝");
   return ok;
 }
 

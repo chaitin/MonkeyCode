@@ -114,7 +114,7 @@ export async function beginServerLogin(
   let teamName = '';
   const probeStartedAt = Date.now();
   try {
-    const info = await readBranding(target);
+    const info = await readBranding(target, { trust: true });
     teamName = info.workspaceName;
     rememberTeamName(target, teamName);
     logEvent('auth.stage', 'info', {

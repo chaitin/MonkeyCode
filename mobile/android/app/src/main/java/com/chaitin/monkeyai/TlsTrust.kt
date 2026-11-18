@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.internal.tls.OkHostnameVerifier
 import java.net.Socket
 import java.security.KeyStore
+import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
@@ -125,8 +126,44 @@ object TlsTrust {
     private val systemExtended: X509ExtendedTrustManager? =
         system as? X509ExtendedTrustManager
 
-    private fun chosen(host: String?): X509TrustManager =
-        if (isPinnedHost(host)) product else system
+    /**
+     * 校验服务器证书。
+     *
+     * pinned host 上**先试产品 CA，失败再退回系统根**：
+     * 团队常同时有「产品 CA 自签的私有部署」和「公网证书的服务器」
+     * （如 work.chaitin.net 用 Google Trust Services），
+     * 只认产品 CA 会让后者全部握手失败。
+     *
+     * 两条路的严格程度不同，这是有意的：
+     * - 产品 CA：产品 CA 直接签发的叶证书即接受，**不查主机名**
+     *   （自签部署的证书常常不是请求用的域名）
+     * - 系统根：链由系统根验证后，**必须再验主机名**——否则一张任意域名的
+     *   免费公共证书就能冒充，等于没有防护
+     */
+    private fun verifyPinned(
+      chain: Array<out X509Certificate>?,
+      authType: String?,
+      host: String?,
+    ) {
+      try {
+        product.checkServerTrusted(chain, authType)
+        return
+      } catch (productFailure: Exception) {
+        // 不是产品 CA 签发的，继续走系统根
+      }
+      try {
+        system.checkServerTrusted(chain, authType)
+      } catch (systemFailure: Exception) {
+        throw systemFailure
+      }
+      // 链合法但可能不是这个域名的证书，必须自己验主机名
+      val leaf = chain?.firstOrNull()
+      if (host.isNullOrEmpty() || leaf == null || !OkHostnameVerifier.verify(host, leaf)) {
+        throw CertificateException(
+          "叶片证书与主机名不匹配：$host",
+        )
+      }
+    }
 
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
       system.checkClientTrusted(chain, authType)
@@ -155,9 +192,8 @@ object TlsTrust {
     ) {
       val host = (socket as? SSLSocket)?.handshakeSession?.peerHost
           ?: socket?.inetAddress?.hostAddress
-      val target = chosen(host)
-      if (target === product) {
-        product.checkServerTrusted(chain, authType)
+      if (isPinnedHost(host)) {
+        verifyPinned(chain, authType, host)
         return
       }
       systemExtended?.checkServerTrusted(chain, authType, socket)
@@ -179,9 +215,8 @@ object TlsTrust {
       engine: SSLEngine?,
     ) {
       val host = engine?.peerHost
-      val target = chosen(host)
-      if (target === product) {
-        product.checkServerTrusted(chain, authType)
+      if (isPinnedHost(host)) {
+        verifyPinned(chain, authType, host)
         return
       }
       systemExtended?.checkServerTrusted(chain, authType, engine)

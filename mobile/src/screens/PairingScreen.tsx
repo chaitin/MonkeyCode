@@ -101,7 +101,7 @@ export function PairingScreen({
     setErrorBeforeCode(false);
     setTeam(null);
     // 团队名来自二维码指向的服务器；并行读取，不拖延配对码与有效期。
-    readBranding(payload.serverUrl)
+    readBranding(payload.serverUrl, { trust: true })
       .then(branding => {
         if (cancelled || terminal) return;
         setTeam({ serverUrl: payload.serverUrl, name: branding.workspaceName });

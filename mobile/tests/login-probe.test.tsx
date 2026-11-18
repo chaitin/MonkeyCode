@@ -148,7 +148,9 @@ describe('登录前先确认服务器（T19）', () => {
 
     await typeAndSubmit(tree, 'https://work.chaitin.net');
 
-    expect(mockReadBranding).toHaveBeenCalledWith('https://work.chaitin.net');
+    expect(mockReadBranding).toHaveBeenCalledWith('https://work.chaitin.net', {
+      trust: true,
+    });
     expect(signIn).toHaveBeenCalled();
     /*
       团队名称不再显示在表单里：它现在出现在授权弹层的标题

@@ -113,7 +113,9 @@ describe('beginServerLogin 顺序', () => {
     const result = await beginServerLogin(fakeService({ signIn }), 'a.example.com', h);
 
     expect(result).toEqual(SESSION);
-    expect(mockReadBranding).toHaveBeenCalledWith('https://a.example.com');
+    expect(mockReadBranding).toHaveBeenCalledWith('https://a.example.com', {
+      trust: true,
+    });
     expect(signIn).toHaveBeenCalledTimes(1);
     expect(mockReadBranding.mock.invocationCallOrder[0]).toBeLessThan(
       signIn.mock.invocationCallOrder[0],

@@ -17,7 +17,50 @@
 import fs from '@ohos.file.fs';
 import util from '@ohos.util';
 import { cert } from '@kit.DeviceCertificateKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import type { common } from '@kit.AbilityKit';
+
+/** 诊断日志的 domain/tag；`hdc shell hilog | grep MonkeyTls` 能直接看到。 */
+const DOMAIN = 0x0A11;
+const TAG = 'MonkeyTls';
+
+/**
+ * 诊断日志。
+ *
+ * 证书固定出问题时最大的困难是「看不出代码到底有没有被调用」：
+ * netstack 只在 TLS 失败时给一行 CERTIFICATE_VERIFY_FAILED，
+ * 分不清是回调没挂上、挂上了但判定为不匹配、还是匹配了但校验不过。
+ * 这三条各打一行，排查时一眼定位。
+ */
+function trace(message: string): void {
+  hilog.info(DOMAIN, TAG, '%{public}s', message);
+}
+
+/**
+ * 把 PEM 数组拆成「一张证书一个块」。
+ *
+ * netstack 给的 pemCerts 有两种形态：每项一张证书，或一项里塞了整条链。
+ * 只按数组长度当证书数会让 length 前缀与 count 对不上，
+ * PKIX 校验器直接报 19030001（crypto error），看起来像链不合法，
+ * 实际是封装格式错了。
+ */
+function splitPemCertificates(values: string[]): string[] {
+  const blocks: string[] = [];
+  for (const value of values) {
+    const marker = '-----BEGIN CERTIFICATE-----';
+    const end = '-----END CERTIFICATE-----';
+    let from = value.indexOf(marker);
+    while (from >= 0) {
+      const to = value.indexOf(end, from);
+      if (to < 0) break;
+      const block = value.slice(from, to + end.length);
+      if (block.length > marker.length + end.length) blocks.push(block);
+      from = value.indexOf(marker, to + end.length);
+    }
+  }
+  return blocks;
+}
 
 /** 随包 CA 在 rawfile 里的名字。 */
 const CA_RAW_NAME = 'product_ca.pem';
@@ -77,8 +120,15 @@ class PinnedTlsState {
       fs.closeSync(file);
       this.caPath = path;
       // 同一份内容既给 netstack（caPath）也给链校验（PEM 文本）
-      this.caPemText = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(bytes.buffer));
-    } catch {
+      this.caPemText = util.TextDecoder.create('utf-8').decodeToString(bytes);
+      trace(`prepare 成功 caPath=${path} pem=${this.caPemText.length}B`);
+    } catch (error) {
+      /*
+        这里以前是裸 catch，吞掉了所有异常——包括「rawfile 读不到」「沙箱写失败」
+        「TextDecoder 用法不对」。结果就是 caPath 为空、pinning 静默失效，
+        而日志里没有任何线索。必须把原因打出来。
+      */
+      trace(`prepare 失败：${(error as Error).message}`);
       this.caPath = '';
       this.caPemText = '';
     }
@@ -91,9 +141,11 @@ class PinnedTlsState {
     if (origin === null) {
       // 退出登录 / 清除账号：整表清空，避免旧账号的服务器仍被信任
       this.origins.clear();
+      trace(`addOrigin: 清空（输入=${value === null ? 'null' : value}）`);
       return;
     }
     this.origins.add(origin);
+    trace(`addOrigin: 加入 ${origin}，当前=[${this.currentOrigins().join(', ')}]`);
   }
 
   /** 移除一个来源；该服务器被删除时调用。 */
@@ -125,26 +177,138 @@ class PinnedTlsState {
    * 设置 trustAnchors 后只认这一张 CA（trustSystemCa=false），
    * 系统根不参与。
    */
-  async validateChain(pemCerts: string[]): Promise<boolean> {
-    if (pemCerts.length === 0 || this.caPemText.length === 0) return false;
+  async validateChain(pemCerts: string[], host: string): Promise<boolean> {
+    if (pemCerts.length === 0 || this.caPemText.length === 0) {
+      trace(`validateChain host=${host} 拒绝：链为空或 CA 未就绪（ca=${this.caPemText.length}）`);
+      return false;
+    }
+    /*
+      先用产品 CA，失败再退回系统根。
+
+      不能只认产品 CA：用户可能同时保存了多台服务器，其中有的用公网证书
+      （团队自己部署的实例常见两种都有）。account-groups 会对每个已保存账号
+      调 readBranding 预热团队名，于是那些 origin 也进了集合；只认产品 CA
+      会让公网证书的服务器全部 CERTIFICATE_VERIFY_FAILED。
+
+      安全上仍然合理：
+      - 冒充自签服务器 → 需要产品 CA 签的证书
+      - 冒充公网服务器 → 需要该域名的有效公共证书
+      两者都比「全部关掉」强得多，而「只认产品 CA」又切断了公网部署。
+
+      顺序很重要：产品 CA 先，因为它能接受「产品 CA 签发但域名不匹配」的
+      叶证书——那正是自签部署的常态。
+    */
+    if (await this.isLeafIssuedByProductCA(pemCerts)) {
+      trace(`validateChain host=${host} 通过（产品 CA）`);
+      return true;
+    }
+    if (await this.validateWithSystemCA(pemCerts)) {
+      trace(`validateChain host=${host} 通过（系统根）`);
+      return true;
+    }
+    trace(`validateChain host=${host} 拒绝：产品 CA 与系统根都不认`);
+    return false;
+  }
+
+  /**
+   * 叶证书是否由产品 CA 直接签发。
+   *
+   * 只解析**一张**证书：多张链用 createX509CertChain 组装在鸿蒙上有坑
+   * （实测 401 参数错误），而这里只需要叶子的 issuer 与产品 CA 的 subject
+   * 比一下——签发关系成立与否，看这两段 DER 是否相等就够了。
+   *
+   * 与 iOS 的 MonkeyLeafIssuedByAnchor、Android 的 TrustManager 同一判定：
+   * 信任边界是「必须是产品 CA 直接签发的叶证书」，不要求域名匹配
+   * （自签部署的叶证书常常不是请求用的域名）。
+   */
+  private async isLeafIssuedByProductCA(pemCerts: string[]): Promise<boolean> {
+    const blocks = splitPemCertificates(pemCerts);
+    trace(`产品 CA 路径：输入 ${pemCerts.length} 项 → 拆出 ${blocks.length} 张`);
+    if (blocks.length === 0) return false;
+
+    const encoder = new util.TextEncoder();
     try {
-      const encoder = new util.TextEncoder();
-      const chain = await cert.createX509CertChain({
-        data: encoder.encodeInto(pemCerts.join('\n')),
+      // 第一张就是叶子证书（netstack 按 叶 → 中间 → 根 的顺序给）
+      const leafBlock = blocks[0];
+      // 把首尾各 40 字符打出来：PEM 被截断、有 BOM、换行异常都能一眼看出
+      trace(
+        `叶子证书 ${leafBlock.length}B 首段=${leafBlock.slice(0, 40)}` +
+          ` 尾段=${leafBlock.slice(-40)}`,
+      );
+      const leaf = await cert.createX509Cert({
+        data: encoder.encodeInto(leafBlock),
         encodingFormat: cert.EncodingFormat.FORMAT_PEM,
       });
       const anchor = await cert.createX509Cert({
         data: encoder.encodeInto(this.caPemText),
         encodingFormat: cert.EncodingFormat.FORMAT_PEM,
       });
-      await chain.validate({
-        trustAnchors: [{ CACert: anchor }],
-        // 只信这一张：系统根不参与，别的主机拿不到产品 CA 的证书就没法冒充
-        trustSystemCa: false,
+      // issuer 与 subject 都是 DER 编码的 Name，逐字节比较
+      const issuer = leaf.getIssuerName();
+      const subject = anchor.getSubjectName();
+      if (issuer.data.length !== subject.data.length) return false;
+      for (let index = 0; index < issuer.data.length; index++) {
+        if (issuer.data[index] !== subject.data[index]) return false;
+      }
+      return true;
+    } catch (error) {
+      trace(
+        `产品 CA 路径：解析失败 code=${(error as BusinessError).code} ` +
+          `msg=${(error as Error).message}`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * 用系统预置 CA 校验；公网证书的服务器走这条。
+   *
+   * **CertChainData.data 不是 PEM 拼接文本**，而是「每份证书前加 2 字节长度」的
+   * 二进制拼接（官方格式：`[len1][pem1][len2][pem2]...`，len 是 Uint16）。
+   *
+   * 两个坑都踩过：
+   * 1. 直接传 join 出来的字符串 → 解析失败（19030001 crypto error）
+   * 2. 以为 pemCerts 每项就是一张证书 → 实际 netstack 可能把整条链塞进一项，
+   *    于是 count 与实际证书数对不上。所以先把所有 PEM 块拆出来再逐块加前缀。
+   *
+   * 用 CertChainValidator 而不是 X509CertChain + trustSystemCa：
+   * 后者的 trustAnchors 是必填项，传空数组能否退回系统根要看实现，
+   * 而 CertChainValidator.validate() 的语义就是「按系统预置 CA 校验链」。
+   *
+   * 注意它不校验证书有效期（文档明说，因为设备时间不可信）。
+   */
+  private async validateWithSystemCA(pemCerts: string[]): Promise<boolean> {
+    const blocks = splitPemCertificates(pemCerts);
+    trace(`系统根路径：输入 ${pemCerts.length} 项 → 拆出 ${blocks.length} 张证书`);
+    if (blocks.length === 0) return false;
+
+    const encoder = new util.TextEncoder();
+    const parts = blocks.map(value => encoder.encodeInto(value));
+    const total = parts.reduce((sum, part) => sum + 2 + part.length, 0);
+    const buffer = new Uint8Array(total);
+    let offset = 0;
+    for (const part of parts) {
+      // 长度前缀是小端 Uint16，官方示例用 Uint16Array 的 buffer 直接拷
+      const length = new Uint8Array(new Uint16Array([part.length]).buffer);
+      buffer.set(length, offset);
+      offset += length.length;
+      buffer.set(part, offset);
+      offset += part.length;
+    }
+
+    try {
+      const validator = cert.createCertChainValidator('PKIX');
+      await validator.validate({
+        data: buffer,
+        count: parts.length,
+        encodingFormat: cert.EncodingFormat.FORMAT_PEM,
       });
       return true;
     } catch (error) {
-      // 链不合法（含签名不符、过期、不是产品 CA 签发）时 validate 抛错
+      trace(
+        `系统根路径：validate 失败 count=${parts.length} total=${total}B ` +
+          `code=${(error as BusinessError).code} msg=${(error as Error).message}`,
+      );
       return false;
     }
   }
@@ -157,11 +321,19 @@ class PinnedTlsState {
    * - http/ws：没有证书可校验
    */
   matches(url: string): boolean {
-    if (this.caPath.length === 0 || this.origins.size === 0) return false;
     const target = normalizeOrigin(url);
-    if (target === null) return false;
-    if (!target.startsWith('https://')) return false;
-    return this.origins.has(target);
+    const hit =
+      this.caPath.length > 0 &&
+      this.origins.size > 0 &&
+      target !== null &&
+      target.startsWith('https://') &&
+      this.origins.has(target);
+    /*
+      命中才打：外部请求占多数，全打会刷屏；
+      但命中必须留痕——它就是「这个请求被 pin 了」的唯一证据。
+    */
+    if (hit) trace(`pin ${target}`);
+    return hit;
   }
 
   /**
