@@ -102,7 +102,6 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/features/sessions/DesignResourcePicker': { DesignResourcePicker: (props: any) => React.createElement('button', { 'data-design-resource': props.resource }), styleContextForPrimary: (primary?: string) => primary },
     '@/features/sessions/drafts': { newSessionDraftKey: () => 'draft' },
     '@/features/sessions/thinking': { thinkingForModel: () => null },
-    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     '@/features/projects/store': { useProjects: (select: any) => select({ projects, loaded: true, error: null }) },
     '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: empty },
     '@/features/sessions/DesignTaskPicker': {
@@ -127,6 +126,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     failRemember: (error?: Error) => { rememberError = error },
     waitForCreation: (promise: Promise<void>) => { creationWait = promise },
     creations: loader.load(loader.source('features/sessions/creation.ts')),
+    notifications: loader.load(loader.source('shared/notify-error.ts')) as typeof import('../src/shared/notify-error'),
     settings: () => settings.config,
     builder: (token: string) => { locationState = { expertBuilder: token } },
     composer: () => composer,
@@ -367,6 +367,27 @@ test('创建失败保留交接内容和返回地址，不自动重试', async t 
   assert.equal(entry.text, 'Task')
   assert.equal(entry.error, 'creation failed')
   assert.equal(entry.returnTo, '/')
+  assert.equal(f.requests.length, 1)
+})
+
+test('创建请求先于账号快照报出登录过期时，只提交一次并保留原稿', async t => {
+  const f = await fixture(t)
+  const reports: string[] = []
+  const stop = f.notifications.handleAccountErrors((message, owner) => {
+    assert.equal(owner, 'account')
+    reports.push(message)
+    return true
+  })
+  t.after(stop)
+  await f.render()
+  await React.act(async () => {
+    f.waitForCreation(Promise.reject(new Error('需要重新登录')))
+    await assert.rejects(f.composer().onSubmit('保留这段输入', []), (err: any) => err.reported)
+  })
+  const entry = f.creations.useSessionCreations.getState().entries[f.navigations[0].path.split('/').at(-1)!]
+  assert.deepEqual(reports, ['需要重新登录'])
+  assert.equal(entry.text, '保留这段输入')
+  assert.equal(entry.accountErrorReported, true)
   assert.equal(f.requests.length, 1)
 })
 

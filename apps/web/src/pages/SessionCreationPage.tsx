@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 创建交接状态、真实会话标识与用户原稿。
  * [OUTPUT]: 创建前沿用正式会话的导航占位、日期分隔与阅读列留白，展示对话气泡与禁用的共享输入框，目标输入保留气泡上方标签；创建后原位替换真实路由，交接状态保留到会话页实际挂载，上传和提交由会话页继续展示。
- * [POS]: 页面组合层；不发起或重试请求，离开页面后不抢回导航。
+ * [POS]: 页面组合层；不发起或重试请求，账号通知已说明原因时只展示草稿去向。离开页面后不抢回导航。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect } from 'react'
@@ -42,9 +42,11 @@ export function SessionCreationPage() {
       ]}>
         {!creation.error && <div className="message-footer" data-role="user" role="status">{t('composer.activity.creating')}</div>}
       </UserMessage>
-      {creation.error && <div role="alert" className="text-sm">
-        <p>{friendlyError(creation.error, t)}</p>
-        <p className="text-muted-foreground">{t('session.creationFailedHint')}</p>
+      {creation.error && <div role={creation.accountErrorReported ? 'status' : 'alert'} className="text-sm">
+        {creation.accountErrorReported
+          ? <p>{t('session.creationDraftKept')}</p>
+          : <><p>{friendlyError(creation.error, t)}</p>
+            <p className="text-muted-foreground">{t('session.creationFailedHint')}</p></>}
         <Button variant="outline" size="sm" onClick={() => { void navigate(creation.returnTo, { replace: true, flushSync: true }); forgetSessionCreation(id) }}>{t('session.returnToDraft')}</Button>
       </div>}
       <div className="chat-sentinel" aria-hidden="true" />

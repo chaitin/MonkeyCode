@@ -47,7 +47,7 @@
 - `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。
 - `model-capabilities.ts`：实现 model-capabilities 的模块边界；入口 catalogCapabilities。
 - `model-gateway.ts`：网关调用标识。服务端目录的 model 经历过“等于资源 id”“等于上游型号”“上游型号@资源 id”三种取值。
-- `models.ts`：模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。
+- `models.ts`：模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。 配置同步可选标记 connectionError 供工作台展示恢复入口。
 - `video-parameters.ts`：视频平台上限与大小写分辨率、条件匹配、模式/型号约束交集及参数类型校验，由设置、画布和媒体网关共用。
 - `projects.ts`：实现 projects 的模块边界；入口 PROJECT_SORTS、ProjectSort、DEFAULT_PROJECT_SORT、isProjectSort。
 - `reporting.ts`：前端只读统计状态；不包含报告正文或凭据；ReportingStatus 类型。

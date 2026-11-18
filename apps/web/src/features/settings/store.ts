@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 封装独立的摘要展示和生成偏好；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。
+ * [OUTPUT]: 封装独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。
  * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，凭证记忆与整份资源偏好串行保存，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -114,6 +114,7 @@ export interface ServerExpert extends ServerResource {
 export interface ServerConnector extends AgentConnector { runtimeName: string }
 
 export interface ConfigView {
+  accountRecovery?: '' | 'retry' | 'sign_in'
   skillPackages?: SkillPackageState[]
   resourceSyncStatus?: Record<string, { state: string; error: string | null }>
   /** 在线能力是否生效；auto 的能力装进每个会话，它的服务出现在工具选择里 */

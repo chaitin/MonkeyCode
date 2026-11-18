@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实登录与身份续期、加密凭据文件和隔离 HTTP 服务。
-// [OUTPUT]: 验证发现暂时失败后首次登录即可连接设备、弱网续期保留凭据，以及真实授权失效才返回 401。
+// [OUTPUT]: 验证发现暂时失败后首次登录即可连接设备、弱网续期保留凭据，账号恢复提示去重与在途旧结果隔离，以及真实授权失效才返回 401。
 // [POS]: 登录凭据到设备票据和控制面请求的集成回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -287,5 +287,61 @@ func TestRefreshFailureUsesValidTokenButInvalidGrantRequiresLogin(t *testing.T) 
 				t.Fatalf("unexpected stored credentials after renewal failure: %v", err)
 			}
 		})
+	}
+}
+
+func TestAccountRecoveryFollowsLatestAuthenticatedRequest(t *testing.T) {
+	started, finish := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/slow":
+			close(started)
+			<-finish
+		case "/forbidden":
+			w.WriteHeader(http.StatusForbidden)
+		case "/expired":
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer server.Close()
+	var mode atomic.Int32
+	api := New(server.URL, func(context.Context) (string, error) {
+		switch mode.Load() {
+		case 1:
+			return "", errors.New("temporary")
+		case 2:
+			return "", nil
+		}
+		return "valid", nil
+	})
+	defer api.Stop()
+	var changes []string
+	api.OnAccountChanged = func() { changes = append(changes, api.Recovery()) }
+	ready := make(chan struct{})
+	close(ready)
+	device := api.AfterReady(ready)
+	slow := make(chan error, 1)
+	go func() { slow <- device.Request(t.Context(), "/slow", "GET", nil, nil) }()
+	<-started
+	mode.Store(1)
+	_ = api.Request(t.Context(), "/billing", "GET", nil, nil)
+	_ = device.Request(t.Context(), "/models", "GET", nil, nil)
+	close(finish)
+	if err := <-slow; err != nil || api.Recovery() != "retry" {
+		t.Fatalf("late success cleared recovery: %v, %q", err, api.Recovery())
+	}
+	mode.Store(2)
+	_ = device.Request(t.Context(), "/models", "GET", nil, nil)
+	mode.Store(0)
+	_ = api.Request(t.Context(), "/forbidden", "GET", nil, nil)
+	if api.Recovery() != "sign_in" {
+		t.Fatalf("account action after unrelated permission error: %q", api.Recovery())
+	}
+	_ = api.Request(t.Context(), "/expired", "GET", nil, nil)
+	if err := api.Request(t.Context(), "/ok", "GET", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(changes, []string{"retry", "sign_in", ""}) || device.Recovery() != "" {
+		t.Fatalf("unexpected recovery changes: %q", changes)
 	}
 }

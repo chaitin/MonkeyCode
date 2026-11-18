@@ -38,6 +38,7 @@ test('provider details unwrap nested gateway messages without rewriting or guess
 })
 
 test('remote size and configuration conflicts use localized actionable messages', () => {
+  assert.match(errors.friendlyError({ message: 'Invalid params', data: { reason: 'model_unavailable' } }, t), /刷新模型列表/)
   for (const code of ['remote_request_too_large', 'interaction_answer_too_large', 'configuration_conflict', 'configuration_version_required']) {
     const displayed = errors.friendlyError({ message: 'Invalid params', data: { reason: code } }, t)
     assert.notEqual(displayed, code)

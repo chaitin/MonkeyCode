@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号与品牌状态、登录流程、退出弹窗开关、身份打码偏好及账号选择组件。
- * [OUTPUT]: 提供账号设置页面；重新登录可复制授权链接，退出等待与失败恢复由 LogoutDialog 承担，账号值和登录错误保留选择复制；打码开关写入偏好。
+ * [OUTPUT]: 提供账号设置页面和当前账号的统一重新登录入口；重新登录可复制授权链接，退出等待与失败恢复由 LogoutDialog 承担，账号值和登录错误保留选择复制；打码开关写入偏好。
  * [POS]: 组合当前身份、团队名称与本机账号操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,7 @@ import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
 import { AccountPicker } from '@/features/auth/AccountPicker'
+import { openReauthentication } from '@/features/auth/account-recovery'
 import { useSignIn } from '@/features/auth/useSignIn'
 import { LoginProgress } from '@/features/auth/LoginProgress'
 import { useLogoutDialog } from '@/features/auth/logout-dialog'
@@ -119,7 +120,8 @@ export function AccountSection() {
             <span className="mt-1 block text-xs text-muted-foreground">{t('settings.account.hideIdentityHint')}</span>
           </span>
         </label>
-        <div>
+        <div className="flex flex-wrap gap-2">
+          {account && <Button variant="outline" size="sm" disabled={signIn.busy} onClick={() => openReauthentication(account.id)}>{t('settings.account.reLogin')}</Button>}
           <Button
             variant="outline"
             size="sm"

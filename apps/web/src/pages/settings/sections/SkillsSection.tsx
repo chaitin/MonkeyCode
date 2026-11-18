@@ -2,7 +2,7 @@
  * [INPUT]: 依赖设置仓库、skill-library 检索、共享资源卡片与筛选工具栏、默认排序快照、创建向导及宿主文件选择。
  * [OUTPUT]: 导出 SkillsSection；共享目录按名称、命令、描述和标签展示，卡片描述最多两行，列表一行；管理菜单与默认开关分区，完整内容在详情查看。
  * [POS]: 设置页的技能分区；向导分流 ZIP、文件夹导入与手动创建，有成功项时显示未筛选的个人目录。
- *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。无缓存时区分同步、失败与空分类。
+ *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。无缓存时区分同步、失败与空分类；账号故障由工作台提示一次。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
@@ -17,6 +17,8 @@ import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/fie
 import { Input } from '@monkeyai/ui/components/input'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
+import { accountErrorAction, recoveryAction } from '@/features/auth/account-recovery'
+import { notifyError } from '@/shared/notify-error'
 import { useAuth } from '@/entities/account/store'
 import { useSettings, type ServerSkill } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
@@ -120,13 +122,16 @@ export function SkillsSection() {
     }
   }
   const actions = <><RefreshResources /><ResourceCreateButton label={t('settings.skills.create')} disabled={!config || picking} onClick={() => setCreating(true)} /></>
-  const retryCatalog = <Button size="sm" variant="outline" disabled={refreshing} onClick={() => { setRefreshing(true); void syncNow().catch(error => toast.error(errorMessage(error))).finally(() => setRefreshing(false)) }}>{t('settings.resources.reload')}</Button>
+  const sharedRecovery = recoveryAction(config) && accountErrorAction(config, catalogStatus?.error)
+  const retryCatalog = !sharedRecovery && <Button size="sm" variant="outline" disabled={refreshing} onClick={() => { setRefreshing(true); void syncNow().catch(error => {
+    if (active.current) notifyError(error)
+  }).finally(() => setRefreshing(false)) }}>{t('settings.resources.reload')}</Button>
   if (loading && !config) return <ResourcePage section="skills" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="skills" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   const viewing = entries.find(entry => entry.server?.id === viewingId)
   return (
     <ResourcePage section="skills" actions={actions}>
-      {catalogStatus?.error && entries.length > 0 && <div role="alert" className="flex items-center gap-3 text-sm">
+      {catalogStatus?.error && !sharedRecovery && entries.length > 0 && <div role="alert" className="flex items-center gap-3 text-sm">
         <p className="min-w-0 flex-1 text-muted-foreground">{t('settings.skills.catalogUnavailable')}</p>
         {retryCatalog}
       </div>}

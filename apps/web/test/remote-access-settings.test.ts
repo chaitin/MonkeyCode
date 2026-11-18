@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实远程设置组件、React DOM 和宿主状态替身。
- * [OUTPUT]: 验证本机开关、未知与读取失败、撤销后显式恢复及失败重试、凭据重读、通知和账号隔离；其他设备排除全量云设备身份，离线仍可重命名，仅在线常驻打开。
+ * [OUTPUT]: 验证本机开关、未知与读取失败、撤销后显式恢复及失败重试、就地重新授权、凭据重读、通知和账号隔离；其他设备排除全量云设备身份，离线仍可重命名，仅在线常驻打开。
  * [POS]: 设置页的异步身份边界回归；控件原语只替换为原生表单元素。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -41,6 +41,7 @@ function deferred<T>() {
 
 async function fixture(t: import('node:test').TestContext, initial = state(false), options: { platform?: string; directory?: boolean; target?: DeviceTarget | null; listError?: string; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
   let logouts = 0
+  const reauth: string[] = []
   const account = create(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
   const listeners = new Set<() => void>()
   const writes: boolean[] = []
@@ -58,6 +59,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
     onChanged: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
   } }
   const loader = createSourceLoader({
+    '@/features/auth/account-recovery': { openReauthentication: (accountId: string) => reauth.push(accountId) },
     './AddDeviceDialog': { AddDeviceDialog: () => null },
     '@/features/settings/useCloudComputers': { useCloudComputers: () => ({ items: [], machineIds: new Set(options.cloudMachineIds), canChange: false }) },
     './CloudComputersSection': { CloudComputersSection: () => null },
@@ -82,7 +84,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   await React.act(async () => { root.render(React.createElement(React.StrictMode, null, React.createElement(View))) })
   t.after(async () => { await React.act(async () => root.unmount()); node.remove() })
   const toggle = () => node.querySelector<HTMLButtonElement>('[role=switch]')!
-  return { node, host, writes, opens, settingsCloses: () => settingsCloses, account, listeners, toggle, reads: () => ({ status: statusReads, directory: directoryReads }), setStatus: (next: RemoteServiceStatus) => { value = next }, logouts: () => logouts }
+  return { node, host, writes, opens, reauth, settingsCloses: () => settingsCloses, account, listeners, toggle, reads: () => ({ status: statusReads, directory: directoryReads }), setStatus: (next: RemoteServiceStatus) => { value = next }, logouts: () => logouts }
 }
 
 test('remote access settings use the local host and refresh from notifications', async t => {
@@ -234,12 +236,13 @@ test('device settings offer one new-window action per remote device and keep Set
   assert.equal(buttons[0].disabled, false, 'failed opens can be retried')
 })
 
-test('a login without remote access permission offers to sign out and in again', async t => {
+test('a login without remote access permission opens account reauthentication', async t => {
   const denied = await fixture(t, { ...state(false, 'error'), reason: 'permission_denied' })
   assert.match(denied.node.textContent ?? '', /reasons\.permission_denied/)
   const relogin = [...denied.node.querySelectorAll('button')].find(button => button.textContent === 'settings.remoteAccess.relogin')!
   await React.act(async () => { relogin.click() })
-  assert.equal(denied.logouts(), 1)
+  assert.equal(denied.logouts(), 0)
+  assert.deepEqual(denied.reauth, ['account-a'])
   const other = await fixture(t, { ...state(false, 'error'), reason: 'device_revoked' })
   assert.equal([...other.node.querySelectorAll('button')].some(button => button.textContent === 'settings.remoteAccess.relogin'), false)
   const unknown = await fixture(t, { ...state(false, 'error'), reason: 'device_binding_failed' })

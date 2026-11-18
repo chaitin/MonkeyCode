@@ -1,10 +1,9 @@
 /**
  * [INPUT]: 依赖当前账号、会话就绪状态、登录入口与积分视图及同步组件。
- * [OUTPUT]: 导出 BillingRefresh 和 BillingSection，提供积分刷新、展示与重新登录。
+ * [OUTPUT]: 导出 BillingRefresh 和 BillingSection，提供积分刷新、展示与账号恢复入口，同账号授权后重读积分。
  * [POS]: 积分设置页；页面挂载期间运行积分同步，离开页面即卸载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { RefreshIcon } from '@hugeicons/core-free-icons'
@@ -13,7 +12,8 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { useAuth } from '@/entities/account/store'
 import { useSessions } from '@/features/sessions/store'
-import { useSignIn } from '@/features/auth/useSignIn'
+import { useSettings } from '@/features/settings/store'
+import { openReauthentication, recoveryAction } from '@/features/auth/account-recovery'
 import { BillingPanel } from '@/features/billing/BillingPanel'
 import { BillingSync } from '@/features/billing/BillingSync'
 import { useBilling } from '@/features/billing/store'
@@ -45,23 +45,11 @@ export function BillingRefresh() {
 }
 
 export function BillingSection() {
-  const { t } = useTranslation()
   const ready = useSessions(s => s.ready)
   const account = useAuth(s => s.account)
-  const signIn = useSignIn()
-  const busy = useRef(false)
-  useEffect(() => { busy.current = signIn.busy }, [signIn.busy])
-  useEffect(() => () => { if (busy.current) signIn.cancel() }, [signIn.cancel])
-  const reauthenticate = () => {
-    if (!account || signIn.busy) return
-    void signIn.signIn(account.server).then(result => {
-      if (result === 'same') { void useBilling.getState().refreshOverview(true); void useBilling.getState().loadEntries() }
-    })
-  }
+  const loginNotice = useSettings(s => recoveryAction(s.config) === 'sign_in')
   return <>
-    {signIn.busy && <div role="status" className="flex flex-wrap items-center gap-3 text-sm"><span>{t('login.browserHint')}</span><Button variant="link" size="sm" onClick={signIn.cancel}>{t('login.cancel')}</Button></div>}
-    {signIn.error && <p role="alert" className="text-sm text-destructive">{signIn.error}</p>}
-    <BillingPanel ready={ready} onSignIn={reauthenticate} signingIn={signIn.busy} />
+    <BillingPanel key={account?.lastUsedAt} ready={ready} loginNotice={loginNotice} onSignIn={() => { if (account) openReauthentication(account.id) }} />
     {/* 积分只在这一页展示，同步也只在页面打开期间运行 */}
     <BillingSync ready={ready} />
   </>

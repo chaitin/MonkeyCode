@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖积分状态、CreditBalance、格式化函数、共享 UI 和中英文文案。
  * [OUTPUT]: 提供 BillingPanel 与 BillingError，展示概览、筛选、消费明细和重试入口。
- * [POS]: 积分设置页的内容组件；通过 store 读取数据，由页面提供重新登录动作。
+ * [POS]: 积分设置页的内容组件；通过 store 读取数据，由页面提供重新登录动作，工作台已提示账号失效时收起相同提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useState, type ReactNode } from 'react'
@@ -149,7 +149,7 @@ function EntryRow({ entry }: { entry: CreditEntry }) {
   )
 }
 
-export function BillingPanel({ ready, onSignIn, signingIn = false }: { ready: boolean; onSignIn(): void; signingIn?: boolean }) {
+export function BillingPanel({ ready, onSignIn, signingIn = false, loginNotice = false }: { ready: boolean; onSignIn(): void; signingIn?: boolean; loginNotice?: boolean }) {
   const { t, i18n } = useTranslation()
   const overview = useBilling(s => s.overview), overviewIssue = useBilling(s => s.overviewIssue), overviewLoading = useBilling(s => s.overviewLoading)
   const entries = useBilling(s => s.entries), entriesIssue = useBilling(s => s.entriesIssue), entriesLoading = useBilling(s => s.entriesLoading), entriesStale = useBilling(s => s.entriesStale)
@@ -165,7 +165,7 @@ export function BillingPanel({ ready, onSignIn, signingIn = false }: { ready: bo
     <div className="@container min-w-0 space-y-6">
       <section className="space-y-3" aria-label={t('billing.overview')}>
         {!ready && <p role="status" className="text-sm text-muted-foreground">{t('billing.connecting')}</p>}
-        {overviewIssue && <BillingError issue={overviewIssue} retry={() => void refreshOverview(true)} onSignIn={onSignIn} disabled={!ready || overviewLoading || signingIn} />}
+        {overviewIssue && !(loginNotice && overviewIssue === 'unauthorized') && <BillingError issue={overviewIssue} retry={() => void refreshOverview(true)} onSignIn={onSignIn} disabled={!ready || overviewLoading || signingIn} />}
         {overview ? <Card className="gap-0 py-0 shadow-none">
           <CardHeader className="gap-2 py-5">
             <CardDescription><HintLabel label={t('billing.balance')} hint={t('billing.balanceHint')} /></CardDescription>
@@ -194,7 +194,7 @@ export function BillingPanel({ ready, onSignIn, signingIn = false }: { ready: bo
           {entriesStale && <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={!ready || entriesLoading} onClick={refreshEntries}>{t('billing.recordsUpdated')}</Button>}
         </div>
         <BillingFiltersForm />
-        {entriesIssue && Boolean(entries?.items.length) && <BillingError scope="entries" issue={entriesIssue} retry={() => void loadEntries()} onSignIn={onSignIn} disabled={!ready || entriesLoading || signingIn} />}
+        {entriesIssue && !(loginNotice && entriesIssue === 'unauthorized') && Boolean(entries?.items.length) && <BillingError scope="entries" issue={entriesIssue} retry={() => void loadEntries()} onSignIn={onSignIn} disabled={!ready || entriesLoading || signingIn} />}
         {entriesLoading && entries && <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Spinner />{t('billing.loading')}</div>}
         <div className="overflow-hidden rounded-lg border" aria-busy={entriesLoading}>
           <Table aria-label={t('billing.entries')}>
@@ -210,7 +210,7 @@ export function BillingPanel({ ready, onSignIn, signingIn = false }: { ready: bo
             <TableBody>
               {entries?.items.length ? entries.items.map(entry => <EntryRow key={entry.id} entry={entry} />) : <TableRow className="hover:bg-transparent">
                 <TableCell colSpan={5} className="whitespace-normal px-4 py-10">
-                  {entriesIssue ? <BillingError scope="entries" issue={entriesIssue} retry={() => void loadEntries()} onSignIn={onSignIn} disabled={!ready || entriesLoading || signingIn} /> :
+                  {loginNotice && entriesIssue === 'unauthorized' ? null : entriesIssue ? <BillingError scope="entries" issue={entriesIssue} retry={() => void loadEntries()} onSignIn={onSignIn} disabled={!ready || entriesLoading || signingIn} /> :
                     <div className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
                       <p>{t(!ready ? 'billing.connecting' : entriesLoading || !entries ? 'billing.loading' : 'billing.empty')}</p>
                       {entries && filtered && <Button variant="link" size="sm" onClick={() => setFilters(defaultBillingFilters())}>{t('billing.clearFilters')}</Button>}

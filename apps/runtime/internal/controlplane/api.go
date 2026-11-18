@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 HTTP、OAuth 令牌提供器、可选前置条件信号与 JSON。
- * [OUTPUT]: 提供可取消等待的控制面请求和安全错误；网络失败记录类型、系统错误码与耗时，AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。
+ * [OUTPUT]: 提供可取消等待的控制面请求、账号恢复状态和安全错误；网络失败记录类型、系统错误码与耗时，AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。
  * [POS]: 控制面传输入口；不透传服务端错误正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -149,12 +149,16 @@ type API struct {
 	Rejected func(ctx context.Context, token string) (string, error)
 	// Log 收每个失败请求的一行摘要；为空则不记
 	Log func(string)
+
+	account *accountState
+	// OnAccountChanged 在恢复动作变化时通知订阅者重读；须在 AfterReady 和首个请求前设置。
+	OnAccountChanged func()
 }
 
 // New 建客户端；token 每次请求时取（会在到期前续期）。
 func New(serverURL string, token func(ctx context.Context) (string, error)) *API {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &API{ServerURL: serverURL, token: token, client: &http.Client{}, ctx: ctx, cancel: cancel}
+	return &API{ServerURL: serverURL, account: &accountState{}, token: token, client: &http.Client{}, ctx: ctx, cancel: cancel}
 }
 
 // Stop 取消所有在途请求。
@@ -196,6 +200,15 @@ func (a *API) tokenFailure(err error) error {
 
 // Fetch 发一个请求；非 2xx（304 除外）按 Error 返回，正文不进错误信息。
 func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*http.Response, error) {
+	sequence := a.account.started.Add(1)
+	response, err := a.fetch(ctx, path, options)
+	if ctx.Err() == nil && a.ctx.Err() == nil {
+		a.observeAccount(sequence, err)
+	}
+	return response, err
+}
+
+func (a *API) fetch(ctx context.Context, path string, options RequestOptions) (*http.Response, error) {
 	if a.ready != nil {
 		if err := a.ctx.Err(); err != nil {
 			return nil, err
@@ -310,7 +323,7 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 		}
 		if next != "" && next != token {
 			options.retried = true
-			return a.Fetch(parent, path, options)
+			return a.fetch(parent, path, options)
 		}
 		failure := &Error{Status: response.StatusCode, Message: fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode)}
 		a.logFailure(failure)

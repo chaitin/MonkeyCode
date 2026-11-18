@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库、会话连接状态、宿主路径入口与统一错误提示。
  * [OUTPUT]: 导出配置加载 hook（按界面语言本地化）、加载提示、刷新入口、重启提示与可复制的路径行。
- * [POS]: 设置分区的共享交互；运行时就绪后读取配置。
+ * [POS]: 设置分区的共享交互；运行时就绪后读取配置；手动刷新失败交给共享通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -16,6 +16,7 @@ import { useSettings } from '@/features/settings/store'
 import { localizeConfig } from '@/features/settings/localized'
 import { useSessions } from '@/features/sessions/store'
 import { host } from '@/services/host'
+import { notifyError } from '@/shared/notify-error'
 import { errorMessage } from '@/shared/errors'
 
 /** 进入设置页时拉一次配置；运行时没连上就等它连上。返回的配置已按界面语言本地化，只用于展示 */
@@ -104,7 +105,7 @@ export function RefreshResources() {
         setBusy(true)
         void refresh()
           .catch((error) => {
-            if (active.current) toast.error(errorMessage(error))
+            if (active.current) notifyError(error)
           })
           .finally(() => {
             inFlight.current = false

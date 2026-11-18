@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 resources 的共享对象与归属类型，以及服务端模型接口契约。
- * [OUTPUT]: 提供模型目录、个人模型编辑、型号发现、试调用与同步状态的类型及对话模型判定。
+ * [OUTPUT]: 提供模型目录、个人模型编辑、型号发现、试调用与含鉴权及暂时连接错误标记的同步状态类型及对话模型判定。
  * [POS]: 客户端与运行时共用的模型契约；目录 model 用于调用，编辑 model_id 表示上游型号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -227,6 +227,7 @@ export interface GatewayKey {
 }
 
 export interface ConfigStatus {
+  connectionError?: boolean
   state: 'disabled' | 'idle' | 'syncing' | 'ok' | 'error'
   version: string | null
   fetchedAt: string | null

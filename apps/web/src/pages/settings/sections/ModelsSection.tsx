@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 依赖设置仓库的模型目录、账号身份、资源分组、模型专用条目与模型表单。
  * [OUTPUT]: 通过共享页头展示说明与操作；导出 ModelsSection，按身份、能力、归属与倍率展示模型目录，并提供个人模型创建、编辑、共享与删除入口。
- * [POS]: 设置页的模型分区；新建成功后显示未筛选的个人目录，团队与收到的模型仅展示详情。
+ * [POS]: 设置页的模型分区；首次同步失败展示目录未加载，账号恢复由工作台承接；新建成功后显示未筛选的个人目录，团队与收到的模型仅展示详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatModel } from '@monkeyai/protocol/models'
 import { useSettings, type ModelListing } from '@/features/settings/store'
+import { modelConnectionError } from '@/features/auth/account-recovery'
 import { useAuth } from '@/entities/account/store'
 import { groupResources, modelKindUsage, modelProtocolLabel, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
@@ -41,31 +42,37 @@ export function ModelsSection() {
   if (loading && !config) return <ResourcePage section="models" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="models" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   const { all, status } = config.models
+  const waitingForCatalog = status && !status.fetchedAt && !all.length &&
+    (status.error || status.state === 'idle' || status.state === 'syncing')
   const groups = groupResources(all, userId)
   const viewing = all.find((model) => model.id === viewingId)
   const sharingModel = groups.mine.find((model) => model.id === sharingId && model.source === 'mine')
   return (
     <ResourcePage section="models" actions={actions}>
-      {status?.error && (
+      {status?.error && !modelConnectionError(config) && (
         <p role="alert" className="text-xs text-destructive">
           {status.error}
         </p>
       )}
-      {!status?.keyPrefix && all.length > 0 && <p className="text-xs text-destructive">{t('settings.models.keyMissingHint')}</p>}
-      <ResourceGroup library={library} searchLabel={t('settings.models.search')} searchPlaceholder={t('settings.models.listSearch')}>
-        <ResourceList label={t('settings.sections.models')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
-          {library.visible.map(({ value: model }) => {
-            // 已支持的个人媒体模型使用独立表单；未知类型仍只读，不能当对话模型选用。
-            const chat = isChatModel(model)
-            const supported = chat || model.kind === 'image' && model.protocol === 'image_generation' || model.kind === 'video' && model.protocol === 'video_generation'
-            const editable = category === 'mine' && model.source === 'mine' && supported
-            return <ModelCatalogItem key={model.id} model={model} category={category}
-              onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}
-              actions={category === 'mine' && model.source === 'mine' && <ResourceActions name={model.display_name} onEdit={editable ? () => setEditing({ id: model.id }) : undefined} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
-            />
-          })}
-        </ResourceList>
-      </ResourceGroup>
+      {!status?.error && !status?.keyPrefix && all.length > 0 && <p className="text-xs text-destructive">{t('settings.models.keyMissingHint')}</p>}
+      {waitingForCatalog
+        ? status.error ? <SectionHint>{t('settings.recovery.catalogNotLoaded')}</SectionHint> : <SectionLoading />
+        : (
+          <ResourceGroup library={library} searchLabel={t('settings.models.search')} searchPlaceholder={t('settings.models.listSearch')}>
+            <ResourceList label={t('settings.sections.models')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
+              {library.visible.map(({ value: model }) => {
+                // 已支持的个人媒体模型使用独立表单；未知类型仍只读，不能当对话模型选用。
+                const chat = isChatModel(model)
+                const supported = chat || model.kind === 'image' && model.protocol === 'image_generation' || model.kind === 'video' && model.protocol === 'video_generation'
+                const editable = category === 'mine' && model.source === 'mine' && supported
+                return <ModelCatalogItem key={model.id} model={model} category={category}
+                  onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}
+                  actions={category === 'mine' && model.source === 'mine' && <ResourceActions name={model.display_name} onEdit={editable ? () => setEditing({ id: model.id }) : undefined} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
+                />
+              })}
+            </ResourceList>
+          </ResourceGroup>
+        )}
       {sharingModel && (
         <ResourceSharingDialog key={sharingModel.id} resource={{ kind: 'model', id: sharingModel.id, name: sharingModel.display_name }} onClose={() => setSharingId(null)} />
       )}

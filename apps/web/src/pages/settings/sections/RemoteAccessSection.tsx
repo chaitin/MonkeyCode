@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、宿主远程访问接口、状态通知、页面刷新序号与共享加载指示器。
- * [OUTPUT]: 显示本机开关、接电待命与合盖指引。凭据重读失败或服务端撤销后提供对应的重试操作。
+ * [OUTPUT]: 设备需要重新授权时打开当前账号的登录入口。显示本机开关、接电待命与合盖指引。凭据重读失败或服务端撤销后提供对应的重试操作。
  * [POS]: 设备设置的本机入口；状态归 runtime，账号变化后丢弃旧响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,7 @@ import { Switch } from '@monkeyai/ui/components/switch'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useAuth } from '@/entities/account/store'
 import { errorMessage } from '@/shared/errors'
-import { notifyError } from '@/shared/notify-error'
+import { openReauthentication } from '@/features/auth/account-recovery'
 
 export function RemoteAccessSection({ refreshKey = 0 }: { refreshKey?: number }) {
   const { t } = useTranslation()
@@ -21,7 +21,6 @@ export function RemoteAccessSection({ refreshKey = 0 }: { refreshKey?: number })
   const platform = getHost().platform
   const powerSupported = platform === 'darwin' || platform === 'win32'
   const account = useAuth(s => s.account)
-  const logout = useAuth(s => s.logout)
   const accountKey = JSON.stringify([account?.id, account?.server.url])
   const [status, setStatus] = useState<RemoteServiceStatus | null>(null)
   const [failure, setFailure] = useState('')
@@ -97,7 +96,7 @@ export function RemoteAccessSection({ refreshKey = 0 }: { refreshKey?: number })
         {message ? <p role="alert" className="text-xs leading-relaxed text-destructive">{message}</p>
           : <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{saving ? t('settings.remoteAccess.saving') : t(`settings.remoteAccess.phases.${phase}`)}</p>}
         {/* 权限只在登录时申请；刷新 token 不会补上。 */}
-        {reason === 'permission_denied' && <Button variant="outline" size="sm" disabled={saving} onClick={() => { logout().catch(notifyError) }}>{t('settings.remoteAccess.relogin')}</Button>}
+        {account && (reason === 'permission_denied' || reason === 'device_identity_required') && <Button variant="outline" size="sm" disabled={saving} onClick={() => openReauthentication(account.id, () => { void refresh(true) })}>{t('settings.remoteAccess.relogin')}</Button>}
         {status?.reason === 'credentials_unavailable' && <Button variant="outline" size="sm" disabled={saving} onClick={() => { void retryCredentials() }}>{t('settings.remoteAccess.retryCredentials')}</Button>}
         {canRestore && <Button variant="outline" size="sm" disabled={saving} onClick={() => { void change(true) }}>{t('settings.remoteAccess.restore')}</Button>}
       </div>}

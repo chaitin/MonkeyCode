@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面模型目录、identity 网关密钥和资源同步接口。
- * [OUTPUT]: 提供配置同步、模型视图、网关密钥与品牌身份。登录触发后台刷新，显式同步可等待同一任务。退出取消目录读取并撤销已保存的密钥。
+ * [OUTPUT]: 标识由账号鉴权或暂时连接故障造成的同步失败，提供配置同步、模型视图、网关密钥与品牌身份。登录触发后台刷新，显式同步可等待同一任务。退出取消目录读取并撤销已保存的密钥。
  * [POS]: sync 的配置生命周期入口，与 resources.go 协作刷新账号配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -38,13 +38,14 @@ type Resources interface {
 
 // Status 是配置同步的状态视图。
 type Status struct {
-	State          string  `json:"state"`
-	Version        *string `json:"version"`
-	FetchedAt      *string `json:"fetchedAt"`
-	GatewayBaseURL *string `json:"gatewayBaseUrl"`
-	KeyPrefix      *string `json:"keyPrefix"`
-	KeyExpiresAt   *string `json:"keyExpiresAt"`
-	Error          *string `json:"error"`
+	State           string  `json:"state"`
+	Version         *string `json:"version"`
+	FetchedAt       *string `json:"fetchedAt"`
+	GatewayBaseURL  *string `json:"gatewayBaseUrl"`
+	KeyPrefix       *string `json:"keyPrefix"`
+	KeyExpiresAt    *string `json:"keyExpiresAt"`
+	Error           *string `json:"error"`
+	ConnectionError bool    `json:"connectionError,omitempty"`
 }
 
 // Options 配置同步。
@@ -59,25 +60,26 @@ type Options struct {
 
 // ConfigSync 维护模型目录与网关密钥。
 type ConfigSync struct {
-	o           Options
-	reads       context.Context
-	cancelReads context.CancelFunc
-	directory   controlplane.Catalog
-	mu          gosync.Mutex
-	state       string
-	errText     string
-	stopped     bool
-	keyInvalid  bool
-	skipped     map[string]bool
-	running     chan struct{}
-	modelsRun   chan struct{}
-	ticker      *time.Ticker
-	stopPoll    chan struct{}
-	cachedKey   string
-	cached      []models.AgentModel
-	cachedGate  *models.Gateway
-	branding    *controlplane.Branding
-	brandingRun chan struct{}
+	o               Options
+	reads           context.Context
+	cancelReads     context.CancelFunc
+	directory       controlplane.Catalog
+	mu              gosync.Mutex
+	state           string
+	errText         string
+	connectionError bool
+	stopped         bool
+	keyInvalid      bool
+	skipped         map[string]bool
+	running         chan struct{}
+	modelsRun       chan struct{}
+	ticker          *time.Ticker
+	stopPoll        chan struct{}
+	cachedKey       string
+	cached          []models.AgentModel
+	cachedGate      *models.Gateway
+	branding        *controlplane.Branding
+	brandingRun     chan struct{}
 
 	// OnChanged：目录或密钥变化；OnStatus：状态变化。由组合根登记
 	OnChanged func()
@@ -218,9 +220,9 @@ func (c *ConfigSync) Key() *identity.GatewayKey {
 // Status 是同步状态。
 func (c *ConfigSync) Status() Status {
 	c.mu.Lock()
-	state, errText := c.state, c.errText
+	state, errText, connectionError := c.state, c.errText, c.connectionError
 	c.mu.Unlock()
-	status := Status{State: state}
+	status := Status{State: state, ConnectionError: connectionError}
 	if value := c.directory.Current(); value != nil {
 		if version, ok := value["version"].(string); ok {
 			status.Version = &version
@@ -357,6 +359,19 @@ func (c *ConfigSync) runRefresh(ctx context.Context, done chan struct{}) {
 	wg.Wait()
 }
 
+// 目录或调用密钥仅遇到这些故障时由连接提示承接，权限与目录数据错误仍在资源页解释。
+func connectionFailure(err error) bool {
+	var failure *controlplane.Error
+	if !errors.As(err, &failure) {
+		return false
+	}
+	switch failure.Status {
+	case 0, 401, 408, 429, 500, 502, 503, 504:
+		return true
+	}
+	return false
+}
+
 // RefreshModels 只刷新模型目录。
 func (c *ConfigSync) RefreshModels(ctx context.Context) { c.refreshModels(ctx) }
 
@@ -384,12 +399,14 @@ func (c *ConfigSync) refreshModels(ctx context.Context) {
 	}()
 	changed := false
 	var errs []string
+	connectionOnly := true
 	read, cancelRead := c.readContext(ctx)
 	directoryChanged, err := c.directory.RefreshList(read, c.o.API, "/api/v1/models", "models", func(value controlplane.Document) (controlplane.Document, error) {
 		return c.validateDirectory(value)
 	})
 	cancelRead()
 	if err != nil {
+		connectionOnly = connectionFailure(err)
 		errs = append(errs, err.Error())
 	} else {
 		changed = directoryChanged
@@ -402,11 +419,13 @@ func (c *ConfigSync) refreshModels(ctx context.Context) {
 	if !stopped && c.directory.Current() != nil {
 		keyChanged, err := c.ensureKey(ctx)
 		if err != nil {
+			connectionOnly = connectionOnly && connectionFailure(err)
 			errs = append(errs, "调用密钥："+err.Error())
 		}
 		changed = changed || keyChanged
 	}
 	c.mu.Lock()
+	c.connectionError = len(errs) > 0 && connectionOnly
 	c.errText = ""
 	for i, e := range errs {
 		if i > 0 {

@@ -87,6 +87,7 @@ const dependencies: Record<string, unknown> = {
   'react-router': { useNavigate: () => () => {}, useMatch: (pattern: string) => { assert.equal(pattern, '/sessions/creating/:id'); return creatingId ? { params: { id: creatingId } } : null }, Outlet: SessionRoute },
   // Provider 替身只保留 style：侧栏宽度是以 CSS 变量传下去的
   '@monkeyai/ui/components/sidebar': { SidebarProvider: ({ children, style }: React.PropsWithChildren<{ style?: React.CSSProperties }>) => React.createElement('div', { 'data-shell': true, style }, children), SidebarInset: Wrapper },
+  '@/features/auth/AccountRecovery': { AccountRecovery: Empty },
   '@/features/auth/LogoutDialog': { LogoutDialog: Empty },
   '@/features/pairing/PhonePairingHost': { PhonePairingHost: Empty },
   '@/shared/errors': { errorMessage: (error: Error) => error.message },

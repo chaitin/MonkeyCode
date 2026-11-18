@@ -128,6 +128,17 @@ test('失败保留原文附件，返回原来的项目输入，不自动发送',
   assert.equal(f.creations.useSessionCreations.getState().entries[f.token], undefined)
 })
 
+test('账号错误已有通知时，首条消息下面只说明原稿去向', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await f.update({ error: '需要重新登录', accountErrorReported: true })
+  assert.equal(f.container.querySelector('[role="alert"]'), null)
+  assert.match(f.container.querySelector('[role="status"]')!.textContent!, /session.creationDraftKept/)
+  assert.doesNotMatch(f.container.textContent!, /需要重新登录|session.creationFailedHint/)
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('button')!.click())
+  assert.equal(f.navigations[0].path, '/projects/p')
+})
+
 test('用户离开后迟到的创建结果不抢回当前页面', async t => {
   const f = await fixture(t)
   await f.render()

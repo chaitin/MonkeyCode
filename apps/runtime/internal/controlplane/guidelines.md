@@ -34,7 +34,8 @@
 
 - `design.go`：设计资源 config 读取与短期 token；config 与 token 都用服务端固定控制面路径（token 不读 config，服务端没有 config 接口时仍能签发 hub token），资源请求用 config 返回的 base；缓存 30 秒提前刷新、同目标 singleflight，切账号即失效。token 的命中/刷新/合并/签发/失败各写一行 `design resources:` 诊断，另记 `machine_id + target` 的请求体与失败时的响应正文（经 `RequestOptions.CaptureErrorBody`，压缩截断到 512 字，与 device register 口径一致）；不含 token、OAuth 或会话内容。
 - `design_test.go`：base 形态、快照组合与配置边界的回归。
-- `api.go`：控制面传输入口；默认不透传服务端错误正文，每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；网络失败通过 network_errors.go 记录错误分类、操作、系统错误码与耗时，不丢弃传输诊断；显式 CaptureErrorBody 将净化且截到 512 字的正文放进 Error.Body，仅用于指定接口诊断；读图片可指定 Accept。AfterReady 共享传输与关闭信号，业务请求等待设备证明且可取消。续期暂时失败返回 Status 0 / token_refresh_failed，取消不转成鉴权失败；token 和 401 恢复绑定 API 生命周期，HTTP 超时及正文关闭独立释放。
+- `account_recovery.go`：同账号请求共享恢复动作。只采用最终鉴权结果，旧请求晚返回时保留新状态。
+- `api.go`：控制面传输入口；默认不透传服务端错误正文，每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；网络失败通过 network_errors.go 记录错误分类、操作、系统错误码与耗时，不丢弃传输诊断；显式 CaptureErrorBody 将净化且截到 512 字的正文放进 Error.Body，仅用于指定接口诊断；读图片可指定 Accept。AfterReady 共享传输与关闭信号，业务请求等待设备证明且可取消。续期暂时失败返回 Status 0 / token_refresh_failed，取消不转成鉴权失败；token 和 401 恢复绑定 API 生命周期，HTTP 超时及正文关闭独立释放。 请求完成时发布账号恢复状态，自动换令牌期间不发中间通知。
 - `network_errors.go`：API 与远程能力发现共用的网络错误诊断；穿透包装与合并错误识别超时，按类型区分取消、DNS、证书、连接关闭与连接失败。日志只输出固定分类、白名单操作、数字错误码与耗时，不输出底层错误原文；界面文案和 Status 0 保持兼容。
 - `network_errors_windows.go`：用 Windows 常量补充 Winsock 与系统 I/O 超时判定，支持包装错误。
 - `network_errors_unix.go`：非 Windows 平台仅使用共用的标准超时判定，不解释 Windows 数字。
@@ -44,7 +45,7 @@
 - `localized.go`：展示字段清洗；多语言映射只留合法语言标签到非空文本，标签按 id 去重，读取路径只认本服务器路径。
 - `localized_test.go`：验证多语言、标签与读取路径的清洗只丢异常条目，解码不连累整行。
 - `api_test.go`：控制面传输契约验证；令牌刷新、错误字段及分页目录回归测试；失败日志带服务端原因摘要且不含 token。
-- `auth_test.go`：真实登录、凭据落盘与设备票据集成，验证发现暂时失败后首次登录即可连接设备；身份续期遇到断连、限流、服务端故障和异常响应不会误报重新登录，网络恢复后直接重试；验证 401 后续期失败、取消、错误脱敏、有效旧 token 兜底和 invalid_grant 保留网关密钥。
+- `auth_test.go`：真实登录、凭据落盘与设备票据集成，验证发现暂时失败后首次登录即可连接设备；身份续期遇到断连、限流、服务端故障和异常响应不会误报重新登录，网络恢复后直接重试；验证 401 后续期失败、取消、错误脱敏、有效旧 token 兜底和 invalid_grant 保留网关密钥。 验证等待设备证明的客户端共享状态，迟到的成功和资源权限错误不清除恢复提示。
 - `readiness_test.go`：验证业务等待、调用方取消及原握手不受阻；共享 Stop 同时取消等待和证明后的认证。
 - `resourceclient.go`：资源读写、共享与凭证接口；kb 共享从知识库详情核对所有权和授权，再复用统一共享接口，不将知识库纳入通用编辑接口。输入校验和公开预览委托同包模块，编辑器的 ETag 原样提交，冲突时不自动覆盖。头像通过同一保存请求提交，先核对服务端支持。
 - `skillupload.go`：技能创建、导入与替换；上传前复用 store 预检与规范化。400/413 拒绝保留至多 200 字的服务端 message 摘要，不透传 JSON 正文；无摘要的 413 单独报告上传大小限制。

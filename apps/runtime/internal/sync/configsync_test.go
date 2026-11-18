@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ConfigSync、分页模型目录 HTTP 替身与无默认对话/媒体模型的本机偏好替身。
- * [OUTPUT]: 验证非对话模型保留展示、视频能力校验，以及只有对话模型可选。
+ * [OUTPUT]: 验证暂时连接失败、鉴权与目录读取状态，验证非对话模型保留展示、视频能力校验，以及只有对话模型可选。
  * [POS]: sync 模型目录同步的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
@@ -205,5 +206,31 @@ func TestConfigSyncRejectsMalformedVideoCapabilities(t *testing.T) {
 	}
 	if rows, _ := validated["models"].([]any); len(rows) != 0 {
 		t.Fatalf("malformed video model was retained: %v", rows)
+	}
+}
+
+func TestModelSyncIdentifiesRecoverableConnectionErrors(t *testing.T) {
+	var responseCode atomic.Int32
+	api := packageAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		statusCode := int(responseCode.Load())
+		w.WriteHeader(statusCode)
+		if statusCode == http.StatusOK {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"version": "1", "models": []any{}, "model_gateway": map[string]any{"authentication": "api_key", "base_url": "https://example.invalid"},
+			})
+		}
+	})
+	c := New(Options{API: api, Keys: &staticKeys{key: &identity.GatewayKey{APIKey: "test"}}})
+	t.Cleanup(c.Stop)
+	for _, code := range []int{401, 403, 503, 200, 429} {
+		responseCode.Store(int32(code))
+		c.RefreshModels(t.Context())
+		status := c.Status()
+		if status.ConnectionError != (code == 401 || code == 503 || code == 429) {
+			t.Fatalf("HTTP %d: incorrect recovery flag: %+v", code, status)
+		}
+		if (status.FetchedAt != nil) != (code == 200 || code == 429) {
+			t.Fatalf("HTTP %d: incorrect last successful catalog read", code)
+		}
 	}
 }
