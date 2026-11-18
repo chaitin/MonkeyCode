@@ -1,4 +1,4 @@
-# [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）。
+# [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、npm 镜像、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）。
 # [OUTPUT]: 构建并验收 Linux 单文件；配置了上传根的正式发布交给 WebDAV 并验证公开下载路径，未配置时归档到 GitHub artifact。
 # [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -20,6 +20,13 @@ permissions:
 concurrency:
   group: runtime-release
   cancel-in-progress: false
+
+# 国内 runner 到 registry.npmjs.org 经常断流，pnpm install 会卡在下载阶段。
+# 与 ci.yml、build.yml 用同一个华为云镜像：它同步上游 tarball 的 integrity，锁文件的校验照旧开启。
+# pnpm 11 起不再读 npm_config_，只认 pnpm_config_/PNPM_CONFIG_；npm CLI 仍读 npm_config_，两者都要。
+env:
+  PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
+  NPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
 
 jobs:
   linux:
