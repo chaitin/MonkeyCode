@@ -1540,6 +1540,17 @@ export function ChatScreen({
                     loadMoreHistory();
                   }}
                   CellRendererComponent={MessageCell}
+                  /*
+                    关掉边界回弹。
+
+                    RN 的 bounces 默认 true，RNOH 直接映射成 ArkUI 的
+                    ARKUI_EDGE_EFFECT_SPRING——弹簧物理回弹，撞到上下边界会持续
+                    回弹一段，看起来像「滑一下弹来弹去」。Android 同一 prop 不生效
+                    （走 overScrollMode 的光晕），iOS 是橡皮筋，所以只有鸿蒙明显。
+                    overScrollMode 是 RNOH 里的优先路径，两个都写以对齐三端。
+                  */
+                  bounces={false}
+                  overScrollMode="never"
                   ListHeaderComponent={
                     hasOlder ? (
                       <TranscriptPill
