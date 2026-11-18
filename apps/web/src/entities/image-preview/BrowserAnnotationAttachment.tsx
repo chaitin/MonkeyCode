@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收固定标记图的来源、批注元数据与可选草稿修改回调。
- * [OUTPUT]: 缩略图、数量、图片加文字预览，以及仅草稿可用的非破坏式编辑。
+ * [OUTPUT]: 复用统一附件条的图标/缩略图和单行数量标题，保留固定截图与全文预览及草稿编辑。
  * [POS]: 输入框、队列和历史共用的截图批注附件卡片。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import type { BrowserAnnotationCapture, FileAttachment, WorkspaceScope } from '@
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@monkeyai/ui/components/dialog'
 import { host } from '@/services/host'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { loadImagePreview, imageSourceKey, type ImageSource } from './preview'
 import { annotationError } from './browser-annotation'
 import { BrowserAnnotationEditor } from './BrowserAnnotationEditor'
@@ -58,9 +59,9 @@ export function BrowserAnnotationAttachment({ source, annotation, scope, onChang
     finally { if (alive.current) setLoading(false) }
   }
   return <>
-    <button type="button" className="browser-annotation-chip" aria-label={'查看截图和 ' + annotation.items.length + ' 条批注'} onClick={() => { setOpen(true); if (!image) void retry() }}>
-      {image ? <img src={image} alt="带编号标记的网页截图" draggable={false} /> : <span>{loading ? '正在加载截图…' : '网页截图'}</span>}
-      <span>{annotation.items.length} 条批注</span>
+    <button type="button" className="attachment-card-content browser-annotation-chip" aria-label={'查看截图和 ' + annotation.items.length + ' 条批注'} onClick={() => { setOpen(true); if (!image) void retry() }}>
+      <span className="attachment-card-preview">{image ? <img src={image} alt="带编号标记的网页截图" draggable={false} /> : <FileTypeIcon path="网页批注.png" size={16} variant="attachment" />}</span>
+      <span className="attachment-card-title">网页批注 · {annotation.items.length} 条</span>
     </button>
     <Dialog open={open} onOpenChange={value => { setOpen(value); if (!value) setEditing(null) }}>
       <DialogContent className="sm:max-w-4xl" closeLabel="关闭预览">

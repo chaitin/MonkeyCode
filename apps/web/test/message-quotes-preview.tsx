@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 真实消息流、输入框、多段引用、混合附件与成果入口和隔离运行时。
- * [OUTPUT]: 提供不访问账号和真实模型的引用与原文下划线浏览器验收页；position 提供短列表，navigation 提供深处选段及首末滚动边界。
+ * [OUTPUT]: 提供不访问账号和真实模型的引用与原文下划线浏览器验收页；mixed 包含混合附件，annotation-only 验证单个批注附件，position 提供短列表，navigation 提供深处选段及首末滚动边界。
  * [POS]: message-quotes.browser.mjs 的独立夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserHost } from '@monkeyai/host-bridge'
-import type { MessageQuote, SessionDelivery, StoredMessage } from '@monkeyai/protocol'
+import type { BrowserAnnotation, MessageQuote, SessionDelivery, StoredMessage } from '@monkeyai/protocol'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import { installSelectScope } from '../src/shared/select-scope'
@@ -18,6 +18,7 @@ import '../src/app/emboss.css'
 
 installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: { _meta: { messageQuotes: { version: 1, multiple: true } } } } : {})
 const mixed = new URLSearchParams(location.search).has('mixed')
+const annotationOnly = new URLSearchParams(location.search).has('annotation-only')
 const navigation = new URLSearchParams(location.search).has('navigation')
 const boundary = navigation ? new URLSearchParams(location.search).get('boundary') : null
 const imageData = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#dbe5da"/><circle cx="80" cy="50" r="30" fill="#7c9878"/></svg>')
@@ -48,10 +49,15 @@ const messages: StoredMessage[] = [
 ]
 if (boundary === 'end') messages.splice(1)
 useSessions.setState({ ready: true, views: { s: { ...emptyView('s', '/preview'), status: 'idle', messages, ...(navigation ? { toolCalls: { 'navigation-read': { id: 'navigation-read', title: '读取资料', name: 'Read', status: 'completed', input: { file_path: '/preview/说明.md' }, output: '资料正文' } } } : {}) } } })
+const previewAnnotation: BrowserAnnotation = { version: 1, id: 'preview-annotation', url: 'https://example.com', title: '活动页面', capturedAt: 1, width: 160, height: 100, baseUri: 'file:///preview/annotation-base.png', items: [
+  { id: 'button', number: 1, text: '把按钮改成深蓝色。\n保留圆角。', rect: { x: .1, y: .2, width: .3, height: .2 } },
+  { id: 'title', number: 2, text: '副标题保持单行。', rect: { x: .1, y: .5, width: .7, height: .1 } },
+] }
 const previewFiles = [
   { name: '活动海报.png', uri: 'file:///preview/poster.png', size: 12000 },
   { name: '产品方案与交付说明的超长文件名用于验证省略效果.pdf', uri: 'file:///preview/brief.pdf', size: 32000 },
   { name: '工具调用索引.jsonl', uri: 'file:///preview/tools.jsonl', size: 1000 },
+  { name: '网页批注.png', uri: 'file:///preview/annotation.png', browserAnnotation: previewAnnotation },
 ]
 const delivery: SessionDelivery = { id: 'preview-delivery', turnId: 'preview-turn', messageId: 'preview-reply', toolCallId: 'preview-tool', at: 1, first: true, revision: 1, failed: [], presentation: { status: 'not_requested' }, items: [
   { id: 'pdf', kind: 'file', title: '产品方案', target: '/preview/brief.pdf', index: 0, verifiedAt: 1 },
@@ -67,9 +73,9 @@ function Preview() {
   const view = useSessions(state => state.views.s)
   const quoteMessage = useCallback((quote: MessageQuote) => { void composer.current?.quoteMessage(quote) }, [])
   useEffect(() => {
-    if (!mixed) return
-    composer.current?.insertMessage('请统一调整这些附件', previewFiles)
-    void composer.current?.quoteMessage({ sessionId: 's', messageId: 'source-a', role: 'assistant', at: 1000, text: '这是一条需要保持单行省略的长引用，查看完整内容不会改变发送快照。' })
+    if (!mixed && !annotationOnly) return
+    composer.current?.insertMessage('请统一调整这些附件', annotationOnly ? previewFiles.filter(file => file.browserAnnotation) : previewFiles)
+    if (mixed) void composer.current?.quoteMessage({ sessionId: 's', messageId: 'source-a', role: 'assistant', at: 1000, text: '这是一条需要保持单行省略的长引用，查看完整内容不会改变发送快照。' })
   }, [])
   return <main className="chat-page flex h-screen flex-col">
     <MessageQuoteControls ref={controls} container={container} sessionId="s" messages={view.messages} draftKey="quote-preview:s:s" queuedMessages={view.queue?.messages} onQuote={quoteMessage} />
@@ -77,11 +83,11 @@ function Preview() {
       <div className="chat-main">
         <TranscriptView view={view} onOpenFile={() => {}} onQuoteMessage={quoteMessage} onViewQuoteSource={viewSource} />
         {mixed && <div className="chat-column flex flex-col gap-3 py-3">
-          <UserMessage sessionId="s" id="preview-attachments" local parts={previewFiles.map(file => ({ type: 'file', name: file.name, uri: file.uri }))}>{null}</UserMessage>
+          <UserMessage sessionId="s" id="preview-attachments" local parts={previewFiles.map(file => ({ type: 'file', name: file.name, uri: file.uri, browserAnnotation: file.browserAnnotation }))}>{null}</UserMessage>
           <DeliverableCards deliveries={[delivery]} sessionId="s" cwd="/preview" onOpenFile={() => {}} onOpenBrowser={() => {}} />
         </div>}
         <div className="chat-column shrink-0 pb-4 pt-2">
-          <ConversationComposer ref={composer} draftKey="quote-preview:s:s" sessionId="s" mode="auto" modelControl={null} onModeChange={() => {}} quotesAvailable
+          <ConversationComposer ref={composer} draftKey="quote-preview:s:s" sessionId="s" mode="auto" modelControl={null} onModeChange={() => {}} quotesAvailable annotationsAvailable
             multipleQuotesAvailable selectedCanvasNodes={canvasNodes} onDismissCanvasNode={id => setCanvasNodes(nodes => nodes.filter(node => node.id !== id))}
             quoteControl={(quote, remove) => <MessageQuoteCard compact quote={quote} onRemove={remove} onViewSource={viewSource} />}
             onSubmit={async (text, _files, options) => {

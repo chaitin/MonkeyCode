@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实多段引用预览和本机 Chromium 或 Electron 22。
- * [OUTPUT]: 验证连续引用、「跳转原文」入口与来源跳转高亮且无描边或返回控件、长引用最多 240px、短引用收窄、窄栏收缩、混合附件、逐项移除和滚动。
+ * [OUTPUT]: 验证连续引用与来源跳转、混合与单个附件均不超过 240px、批注固定图和全文预览、窄栏删除及滚动。
  * [POS]: node apps/web/test/message-quotes.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -149,7 +149,7 @@ try {
     console.log((legacy ? 'Electron 22' : 'Chromium') + ' 多段引用验收通过：' + (dark ? '深色' : '浅色') + ' ' + width + 'px')
     await page.goto(server.resolvedUrls.local[0] + 'test/message-quotes-preview.html?mixed' + (dark ? '&dark' : ''))
     const mixedAttachments = page.locator('.composer-attachments')
-    await page.waitForFunction(() => document.querySelectorAll('.composer-attachments .attachment-card').length === 6)
+    await page.waitForFunction(() => document.querySelectorAll('.composer-attachments .attachment-card').length === 7)
     const mixedImage = mixedAttachments.locator('.attachment-image')
     await mixedImage.scrollIntoViewIfNeeded()
     await page.waitForFunction(() => document.querySelector('.composer-attachments .attachment-image')?.getAttribute('data-state') === 'ready')
@@ -172,19 +172,60 @@ try {
         if (card.kind === 'quote') {
           assert.ok(Math.abs(card.width - Math.min(240, grid.width)) < 1, '长引用宽度应限制在 240px 或可用宽度内：' + JSON.stringify(grid))
           assert.equal(card.clipped, true, '长引用摘要应截断，完整文字留在浮层中')
-        } else assert.ok(Math.abs(card.width - fileWidth) < 1, JSON.stringify(grid))
+        } else {
+          assert.ok(Math.abs(card.width - fileWidth) < 1, JSON.stringify(grid))
+          assert.ok(Math.abs(card.width - Math.min(240, grid.width)) < 1, '附件必须保持统一宽度，不能铺满输入区：' + JSON.stringify(card))
+        }
       }
     }
+    const annotation = mixedAttachments.locator('[data-attachment-kind="annotation"]')
+    await annotation.locator('img').waitFor()
+    const fixedImage = await annotation.locator('img').getAttribute('src')
+    const annotationSize = await mixedAttachments.evaluate(node => {
+      node.closest('.conversation-composer').style.width = '220px'
+      const card = node.querySelector('[data-attachment-kind="annotation"]'), bounds = card.getBoundingClientRect()
+      const content = card.querySelector('.attachment-card-content'), preview = card.querySelector('.attachment-card-preview').getBoundingClientRect()
+      const remove = card.querySelector('.attachment-card-action').getBoundingClientRect()
+      return { height: bounds.height, width: bounds.width, fileWidth: node.querySelector('[data-attachment-kind="file"]').getBoundingClientRect().width,
+        previewWidth: preview.width, previewHeight: preview.height, overflow: content.scrollWidth > content.clientWidth,
+        removeWidth: remove.width, removeVisible: remove.left >= bounds.left && remove.right <= bounds.right && remove.height === 20 }
+    })
+    assert.equal(annotationSize.height, 28, JSON.stringify(annotationSize))
+    assert.equal(annotationSize.width, annotationSize.fileWidth, JSON.stringify(annotationSize))
+    assert.equal(annotationSize.previewWidth, 18)
+    assert.equal(annotationSize.previewHeight, 18)
+    assert.equal(annotationSize.overflow, false)
+    assert.equal(annotationSize.removeWidth, 20)
+    assert.equal(annotationSize.removeVisible, true)
+    await mixedAttachments.evaluate(node => node.closest('.conversation-composer').style.removeProperty('width'))
+    await annotation.locator('.browser-annotation-chip').click()
+    const annotationDialog = page.getByRole('dialog')
+    await annotationDialog.waitFor()
+    assert.equal(await annotationDialog.locator('.browser-annotation-preview-image img').getAttribute('src'), fixedImage, '预览必须沿用附件的固定截图')
+    assert.equal(await annotationDialog.locator('.browser-annotation-comments li').count(), 2)
+    assert.equal(await annotationDialog.locator('.browser-annotation-comments li').first().locator('span').last().textContent(), '把按钮改成深蓝色。\n保留圆角。')
+    assert.equal(await annotationDialog.getByRole('button', { name: '编辑批注', exact: true }).isVisible(), true)
+    await page.keyboard.press('Escape')
+    await annotationDialog.waitFor({ state: 'hidden' })
     await mixedImage.click()
     await page.getByRole('dialog').waitFor()
     await page.keyboard.press('Escape')
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
-    await mixedAttachments.evaluate(node => { node.scrollTop = 0 })
+    const historyAnnotation = page.locator('[data-message-id="preview-attachments"] [data-attachment-kind="annotation"]')
+    await historyAnnotation.locator('.browser-annotation-chip').click()
+    await page.getByRole('dialog').waitFor()
+    assert.equal(await page.getByRole('dialog').getByRole('button', { name: '编辑批注', exact: true }).count(), 0, '历史批注仍只读')
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    await annotation.scrollIntoViewIfNeeded()
     await page.screenshot({ path: join(output, (legacy ? 'electron22-' : 'chromium-') + 'mixed-' + (dark ? 'dark-' : 'light-') + width + '.png') })
     const originalSize = await mixedAttachments.evaluate(node => ({
       card: node.querySelector('.attachment-card').getBoundingClientRect().width,
       available: node.clientWidth,
     }))
+    await annotation.locator('.attachment-card-action').click()
+    assert.equal(await mixedAttachments.locator('[data-attachment-kind="annotation"]').count(), 0)
+    assert.equal(await mixedAttachments.locator('.attachment-card').count(), 6, '只移除批注，不动其他附件')
     await mixedAttachments.locator('[data-attachment-kind="canvas"] .attachment-card-action').first().click()
     assert.equal(await mixedAttachments.locator('[data-attachment-kind="canvas"]').count(), 1)
     assert.equal(await mixedAttachments.locator('.message-quote-chip').count(), 1)
@@ -208,6 +249,17 @@ try {
     assert.equal(narrow.removeVisible, true, '窄栏不能挤掉移除按钮')
     await mixedAttachments.evaluate(node => node.closest('.conversation-composer').style.removeProperty('width'))
     console.log((legacy ? 'Electron 22' : 'Chromium') + ' 混合附件验收通过：' + (dark ? '深色' : '浅色') + ' ' + width + 'px')
+    await page.goto(server.resolvedUrls.local[0] + 'test/message-quotes-preview.html?annotation-only' + (dark ? '&dark' : ''))
+    await page.waitForFunction(() => document.querySelectorAll('.composer-attachments .attachment-card').length === 1)
+    const singleAnnotation = page.locator('.composer-attachments .attachment-card')
+    const singleSize = await singleAnnotation.evaluate(node => {
+      const bounds = node.getBoundingClientRect()
+      return { width: bounds.width, height: bounds.height, available: node.parentElement.clientWidth }
+    })
+    assert.ok(Math.abs(singleSize.width - Math.min(240, singleSize.available)) < 1, '单个批注附件也不能拉伸：' + JSON.stringify(singleSize))
+    assert.equal(singleSize.height, 28)
+    await singleAnnotation.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: join(output, (legacy ? 'electron22-' : 'chromium-') + 'single-annotation-' + (dark ? 'dark-' : 'light-') + width + '.png') })
     if (!app) await page.close()
   }
   assert.deepEqual(errors, [])
