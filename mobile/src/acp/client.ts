@@ -98,12 +98,30 @@ export class AcpError extends Error {
 export interface AcpClientOptions {
   /** 取票函数；内部串行与续期由 src/api/tickets 负责，本层不 import 它 */
   ticketProvider: (machineId: string) => Promise<TicketView>;
+  /**
+   * 放弃建连时回调一次（不再重试，或重试用尽）。
+   *
+   * 这一层是纯逻辑，不 import 界面：提示由注入方决定怎么显示。
+   * 只在上面的两个「真的要停了」的时刻调用，重连途中不打扰用户。
+   */
+  onFault?: (fault: AcpFault) => void;
   /** 测试可缩短退避；生产不传 */
   reconnectBaseMs?: number;
   reconnectMaxMs?: number;
   maxFailures?: number;
   /** 抖动源，测试可注入固定值 */
   random?: () => number;
+}
+
+/** 放弃建连时的失败描述；字段足以让界面说清「哪一层、什么码」。 */
+export interface AcpFault {
+  machineId: string;
+  /** 失败原因码，与 src/lib/link-failure.ts 的码表同一套 */
+  code: string;
+  /** 握手被服务端按 HTTP 拒掉时的状态码 */
+  status?: number;
+  /** 原始错误文案，排查用；不给用户看 */
+  message?: string;
 }
 
 interface PendingCall {
@@ -124,6 +142,7 @@ interface PendingServerRequest {
 
 export class WebSocketAcpClient implements AcpClient {
   private readonly ticketProvider: (machineId: string) => Promise<TicketView>;
+  private readonly onFault: ((fault: AcpFault) => void) | undefined;
   private readonly baseDelay: number;
   private readonly maxDelay: number;
   private readonly maxFailures: number;
@@ -163,6 +182,7 @@ export class WebSocketAcpClient implements AcpClient {
 
   constructor(options: AcpClientOptions) {
     this.ticketProvider = options.ticketProvider;
+    this.onFault = options.onFault;
     this.baseDelay = options.reconnectBaseMs ?? RECONNECT_BASE_MS;
     this.maxDelay = options.reconnectMaxMs ?? RECONNECT_MAX_MS;
     this.maxFailures = options.maxFailures ?? MAX_CONSECUTIVE_FAILURES;
@@ -371,18 +391,22 @@ export class WebSocketAcpClient implements AcpClient {
   private failNow(error: unknown): void {
     this.failures++;
     const code = reasonOf(error);
+    const status = error instanceof TransportError ? error.status : undefined;
     this.currentReason = code;
 
     if (!shouldRetryConnection(code)) {
-      log.warn('这类失败重试没有意义，停止重连', { code, failures: this.failures });
+      log.warn('这类失败重试没有意义，停止重连', { code, status, failures: this.failures });
       logEvent('link.giveup', 'error', {
         scope: 'acp',
         code,
+        /* 握手被 403 拒掉时把状态码一起记下：code 只能说明「被拒」，状态码说明「谁拒的」 */
+        ...(status !== undefined ? { status } : {}),
         failures: this.failures,
         reason: 'not_retryable',
       });
       this.currentPhase = 'failed';
       this.clearReconnectTimer();
+      this.emitFault(code, error, status);
       return;
     }
 
@@ -390,16 +414,37 @@ export class WebSocketAcpClient implements AcpClient {
       logEvent('link.giveup', 'error', {
         scope: 'acp',
         code,
+        ...(status !== undefined ? { status } : {}),
         failures: this.failures,
         reason: 'max_failures',
       });
       this.currentPhase = 'failed';
       this.clearReconnectTimer();
+      this.emitFault(code, error, status);
       return;
     }
     this.currentPhase = 'reconnecting';
     log.warn('ACP 断线，准备重连', { failures: this.failures });
     this.scheduleReconnect();
+  }
+
+  /** 放弃建连时通知注入方一次；回调抛错不能影响状态机。 */
+  private emitFault(
+    code: string,
+    error: unknown,
+    status: number | undefined,
+  ): void {
+    if (!this.onFault || this.machineId === null) return;
+    try {
+      this.onFault({
+        machineId: this.machineId,
+        code,
+        status,
+        message: error instanceof Error ? error.message : undefined,
+      });
+    } catch (fault) {
+      log.warn('onFault 回调抛错', describeError(fault));
+    }
   }
 
   private scheduleReconnect(): void {

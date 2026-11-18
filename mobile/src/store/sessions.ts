@@ -9,7 +9,7 @@ import { codeOf, createLogger, describeError } from '../lib/log';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { WebSocketAcpClient } from '../acp/client';
+import { WebSocketAcpClient, type AcpFault } from '../acp/client';
 import { ApiError } from '../api/http';
 import { logEvent } from '../log';
 import type { AcpClient, SessionService } from '../services';
@@ -18,6 +18,7 @@ import { normalizeSessionSummaryPatch } from '../session/normalize';
 import { ModelService } from '../session/models';
 import { SessionWriter } from '../session/writer';
 import type { ConnectionPhase, SessionStatus, SessionSummary } from '../types';
+import { showToast } from '../ui/toast';
 import {
   loadSessions as loadArchivedSessions,
   saveSessions as saveArchivedSessions,
@@ -122,11 +123,55 @@ export interface SessionRuntimeDeps {
   createModels(machineId: string, client: AcpClient): ModelService;
 }
 
+/** 握手被服务端按普通 HTTP 拒掉的两个码：数据流根本没起来，不是设备问题。 */
+const HANDSHAKE_FAULT_CODES = new Set([
+  'handshake_rejected',
+  'handshake_origin_port',
+]);
+
+/**
+ * 同一次故障只弹一条 toast。
+ *
+ * 重进页面、切换设备都会重新建连，同一个 403 会反复回来；
+ * 每次都弹会把界面刷满，而用户能做的事并没有变。
+ */
+let lastFaultKey: string | null = null;
+
+/** 测试用：清掉去重记忆。 */
+export function resetLinkFaultForTests(): void {
+  lastFaultKey = null;
+}
+
+/**
+ * 数据流连接失败的提示。
+ *
+ * 只在握手被拒时弹：这一类用户界面上看不到任何线索（连接从没建立，
+ * 没有阶段可挂横幅），而原因完全在服务器配置（来源白名单 / 端口），
+ * 不说明白用户无从下手。设备离线、网络不通已经有横幅，不再叠 toast。
+ */
+function reportLinkFault(fault: AcpFault): void {
+  if (!HANDSHAKE_FAULT_CODES.has(fault.code)) return;
+  const key = `${fault.machineId}#${fault.code}#${fault.status ?? ''}`;
+  if (key === lastFaultKey) return;
+  lastFaultKey = key;
+  logEvent('link.fault.toast', 'warn', {
+    scope: 'sessions',
+    code: fault.code,
+    status: fault.status ?? null,
+  });
+  showToast(
+    fault.code === 'handshake_origin_port'
+      ? t('link.dataStreamOriginPort')
+      : t('link.dataStreamRejected', { status: String(fault.status ?? 403) }),
+  );
+}
+
 function defaultDeps(): SessionRuntimeDeps {
   return {
     createClient: machineId =>
       new WebSocketAcpClient({
         ticketProvider: () => deviceService.ticket(machineId),
+        onFault: reportLinkFault,
       }),
     createService: (_machineId, client) =>
       new AcpSessionService({

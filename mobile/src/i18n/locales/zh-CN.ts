@@ -1730,6 +1730,8 @@ export const zhCN = {
     remoteDisabled: '本设备已关闭远程访问 · 在电脑上重新开启，或切换其他设备',
     offline: '设备不在线 · 确认电脑开着、MonkeyAI 正在运行，并已开启远程访问',
     offlineReconnecting: '设备不在线，正在重试…',
+    dataStreamRejected: '数据流连接失败 · 服务器拒绝了连接（HTTP {status}）',
+    dataStreamOriginPort: '数据流连接失败 · 服务器来源校验未通过（系统未在 Origin 中携带端口）',
   },
   errors: {
     join: '{message}。{hint}',

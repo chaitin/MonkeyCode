@@ -1599,6 +1599,8 @@ export const koKR = {
     remoteDisabled: '이 기기는 원격 접속이 꺼져 있습니다 · 컴퓨터에서 다시 켜거나 다른 기기로 바꾸세요',
     offline: '기기가 온라인이 아닙니다 · 컴퓨터 전원, MonkeyAI 실행, 원격 접속 켜짐을 확인하세요',
     offlineReconnecting: '기기가 온라인이 아닙니다. 다시 시도하는 중…',
+    dataStreamRejected: '데이터 스트림 연결 실패 · 서버가 연결을 거부했습니다(HTTP {status})',
+    dataStreamOriginPort: '데이터 스트림 연결 실패 · 서버 출처 검증에 실패했습니다(OS가 Origin에 포트를 넣지 않음)',
   },
   errors: {
     join: '{message} {hint}',

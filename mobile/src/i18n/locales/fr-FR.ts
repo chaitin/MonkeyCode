@@ -1645,6 +1645,8 @@ export const frFR = {
     remoteDisabled: "L'accès à distance est désactivé pour cet appareil · Réactivez-le sur votre ordinateur ou changez d'appareil",
     offline: "L'appareil est hors ligne · Vérifiez que l'ordinateur est allumé, que MonkeyAI tourne et que l'accès à distance est activé",
     offlineReconnecting: "L'appareil est hors ligne, nouvelle tentative…",
+    dataStreamRejected: 'Flux de données interrompu · Le serveur a refusé la connexion (HTTP {status})',
+    dataStreamOriginPort: "Flux de données interrompu · Le serveur a refusé l'origine de la requête (le système omet le port dans Origin)",
   },
   errors: {
     join: '{message} {hint}',

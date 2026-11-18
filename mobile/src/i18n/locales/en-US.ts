@@ -1624,6 +1624,8 @@ export const enUS = {
     remoteDisabled: 'Remote access is off for this device · Turn it back on from your computer, or switch devices',
     offline: 'Device is offline · Check that the computer is on, MonkeyAI is running, and remote access is enabled',
     offlineReconnecting: 'Device is offline, retrying…',
+    dataStreamRejected: 'Data stream failed · The server rejected the connection (HTTP {status})',
+    dataStreamOriginPort: 'Data stream failed · The server rejected the request origin (the OS omits the port from Origin)',
   },
   errors: {
     join: '{message} {hint}',

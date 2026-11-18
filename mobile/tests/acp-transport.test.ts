@@ -9,12 +9,16 @@ import {
   buildAcpUrl,
   openTransport,
   TRANSPORT_CONNECT_TIMEOUT_MS,
+  hasNonDefaultPort,
+  handshakeStatus,
   TransportErrorCode,
   type Transport,
+  type TransportError,
   type TransportCloseInfo,
 } from '../src/acp/transport';
 import { FrameTooLargeError } from '../src/acp/frame';
 import { REMOTE_ACP_FRAME_BYTES, RUNTIME_ACP_SUBPROTOCOL } from '../src/config';
+import { Platform } from 'react-native';
 
 /* ---------------- FakeWebSocket ---------------- */
 
@@ -75,6 +79,11 @@ class FakeWebSocket {
 
   serverClose(code = 1006, reason = 'gone'): void {
     this.emit('close', { code, reason, wasClean: false });
+  }
+
+  /** 模拟握手期的 error 事件；鸿蒙会把 HTTP 状态码塞在 message 里。 */
+  serverError(message: string): void {
+    this.emit('error', { message });
   }
 
   private emit(type: string, event: unknown): void {
@@ -242,5 +251,99 @@ describe('openTransport', () => {
     const opened = harness.transport.opened.catch((error: Error) => error);
     harness.transport.close();
     expect(await opened).toMatchObject({ code: TransportErrorCode.notOpen });
+  });
+});
+
+/*
+  升级请求被服务端按普通 HTTP 拒掉（4xx/5xx）时，close 事件恒为 1006，
+  状态码只出现在 error 事件的 message 里（鸿蒙形如 {"code":200,"data":"403"}）。
+  丢掉它就永远只能说「closed before open」，用户也不知道是服务器拒的。
+*/
+describe('握手被 HTTP 拒绝', () => {
+  const originalOS = Platform.OS;
+
+  afterEach(() => {
+    (Platform as { OS: string }).OS = originalOS;
+  });
+
+  /** 非默认端口，才能谈得上「丢端口」 */
+  const PORTED_BASE = 'http://10.55.32.106:8980/api/v1/endpoints/x/proxy/';
+
+  function openWith(httpBase: string): Harness {
+    const harness: Harness = {
+      transport: undefined as unknown as Transport,
+      messages: [],
+      closes: [],
+      errors: [],
+    };
+    harness.transport = openTransport({
+      httpBase,
+      ticket: TICKET,
+      onMessage: text => harness.messages.push(text),
+      onClose: info => harness.closes.push(info),
+      onError: error => harness.errors.push(error),
+    });
+    return harness;
+  }
+
+  it('只有 close 时不带状态码，仍是 transport_not_open', async () => {
+    const harness = openWith(PORTED_BASE);
+    const opened = harness.transport.opened.catch((error: TransportError) => error);
+    FakeWebSocket.last().serverClose(1006);
+    expect(await opened).toMatchObject({ code: TransportErrorCode.notOpen });
+  });
+
+  it('鸿蒙丢端口 + 403 → handshake_origin_port，并带状态码', async () => {
+    (Platform as { OS: string }).OS = 'harmony';
+    const harness = openWith(PORTED_BASE);
+    const opened = harness.transport.opened.catch((error: TransportError) => error);
+    const ws = FakeWebSocket.last();
+    ws.serverError('{"code":200,"data":"403"}');
+    ws.serverClose(1006);
+    expect(await opened).toMatchObject({
+      code: TransportErrorCode.originPort,
+      status: 403,
+    });
+  });
+
+  it('非鸿蒙的 403 只报 handshake_rejected，不猜成因', async () => {
+    (Platform as { OS: string }).OS = 'android';
+    const harness = openWith(PORTED_BASE);
+    const opened = harness.transport.opened.catch((error: TransportError) => error);
+    const ws = FakeWebSocket.last();
+    ws.serverError('{"code":200,"data":"403"}');
+    ws.serverClose(1006);
+    expect(await opened).toMatchObject({
+      code: TransportErrorCode.rejected,
+      status: 403,
+    });
+  });
+
+  it('默认端口上即使鸿蒙也不归到丢端口', async () => {
+    (Platform as { OS: string }).OS = 'harmony';
+    const harness = openWith('http://control.example.com/api/v1/endpoints/x/proxy/');
+    const opened = harness.transport.opened.catch((error: TransportError) => error);
+    const ws = FakeWebSocket.last();
+    ws.serverError('{"code":200,"data":"403"}');
+    ws.serverClose(1006);
+    expect(await opened).toMatchObject({ code: TransportErrorCode.rejected });
+  });
+
+  it('从 message 里取 4xx/5xx，不把 200 当状态', () => {
+    expect(handshakeStatus('{"code":200,"data":"403"}')).toBe(403);
+    expect(handshakeStatus('{"code":200,"data":502}')).toBe(502);
+    expect(handshakeStatus('WebSocket connection failed: 401')).toBe(401);
+    // code 恒为 200，不能被当成「状态 200」
+    expect(handshakeStatus('{"code":200,"data":"0"}')).toBeNull();
+    expect(handshakeStatus('boom')).toBeNull();
+    expect(handshakeStatus(null)).toBeNull();
+  });
+
+  it('只把非默认端口算作需要它的地址', () => {
+    expect(hasNonDefaultPort('http://host:8980/x')).toBe(true);
+    expect(hasNonDefaultPort('https://host:8443/x')).toBe(true);
+    expect(hasNonDefaultPort('http://host:80/x')).toBe(false);
+    expect(hasNonDefaultPort('https://host:443/x')).toBe(false);
+    expect(hasNonDefaultPort('https://host/x')).toBe(false);
   });
 });
