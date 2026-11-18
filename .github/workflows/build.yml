@@ -1,16 +1,17 @@
-# [INPUT]: PR/main/tag 源码、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
+# [INPUT]: main/tag 源码与手动触发、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
 # [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙需手动勾选）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单。
 # [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 默认跳过。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: build
 
 on:
-  pull_request:
+  # PR 不再自动跑这条流水线：Android/iOS 已经搬到 macOS runner，验证放在手动触发与
+  # main/tag 上；需要时在 Actions 页面 Run workflow 指定分支。
   push:
     branches: [main]
-    # tag 只在正式签名时用；PR/main 一律出未签名测试包。
+    # tag 只在正式签名时用；main 一律出未签名测试包。
     tags: ['v*']
-  # 鸿蒙包默认不构建（镜像和原生工具链最重）；需要时在 Actions 页面手动 Run workflow 并勾选。
+  # 鸿蒙包默认不构建（镜像和原生工具链最重）；日常测试包也走手动触发。
   workflow_dispatch:
     inputs:
       build-ohos:
@@ -39,8 +40,6 @@ env:
 
 jobs:
   android:
-    # 不在持久 self-hosted runner 上自动执行来自 fork 的代码或暴露上传凭据。
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     # 与 ios 同一批 macOS ARM64 runner：Android SDK 与 NDK 在 Apple Silicon 上原生可用，
     # 不必再维护一个只为打包 APK 的 Linux 容器镜像。runner 直接跑在宿主机上，
     # 不经过 Docker，所以 SDK 与 Gradle 缓存都落在 $HOME 下，跨 job 保留。
@@ -176,7 +175,7 @@ jobs:
       - name: 准备 Android 签名材料
         id: signing
         env:
-          # 只有 tag 构建才把正式密钥库交给这一步；PR/main 拿到空串，退回临时调试签名。
+          # 只有 tag 构建才把正式密钥库交给这一步；main 拿到空串，退回临时调试签名。
           ANDROID_KEYSTORE_BASE64: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
           ANDROID_KEY_ALIAS: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEY_ALIAS || '' }}
@@ -260,7 +259,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || 'builds/main' }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
@@ -271,8 +270,6 @@ jobs:
         run: rm -f -- "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE" "$RUNNER_TEMP/monkeyai-release.keystore"
 
   ios:
-    # 与 android / ohos 同一条：fork PR 不在持久 self-hosted runner 上执行。
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 90
     env:
@@ -367,7 +364,7 @@ jobs:
       - name: 判断 iOS 签名模式
         id: signing
         env:
-          # 只有 tag 构建才把凭据交给脚本；PR/main 拿到的是空串，等同未配置。
+          # 只有 tag 构建才把凭据交给脚本；main 拿到的是空串，等同未配置。
           IOS_CERT_P12_BASE64: ${{ github.ref_type == 'tag' && secrets.IOS_CERT_P12_BASE64 || '' }}
           IOS_PROVISIONING_PROFILE_BASE64: ${{ github.ref_type == 'tag' && secrets.IOS_PROVISIONING_PROFILE_BASE64 || '' }}
         run: |
@@ -485,7 +482,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || 'builds/main' }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
@@ -568,7 +565,7 @@ jobs:
       - name: 判定鸿蒙签名模式
         id: signing
         env:
-          # 只有 tag 构建才把凭据交给脚本；PR/main 拿到的是空串，等同未配置。
+          # 只有 tag 构建才把凭据交给脚本；main 拿到的是空串，等同未配置。
           OHOS_CERT_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_CERT_BASE64 || '' }}
           OHOS_PROFILE_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_PROFILE_BASE64 || '' }}
           OHOS_KEYSTORE_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_KEYSTORE_BASE64 || '' }}
@@ -607,7 +604,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || 'builds/main' }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
@@ -618,7 +615,6 @@ jobs:
   # linux-arm64 与 linux-x64 共用同一批 x64 runner：Go 关掉 CGO 交叉、Rust 走 zig 链接、Electron arm64 运行时由 electron-builder 下载，
   # 全程不执行 arm64 程序，所以不需要 arm64 主机或 qemu。产物里的每个二进制仍按目标架构逐个读回核对。
   desktop:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -731,7 +727,7 @@ jobs:
       - name: 判定桌面端签名模式
         id: signing
         env:
-          # 只有 tag 构建才把凭据交给脚本；PR/main 拿到的是空串，等同于未配置。
+          # 只有 tag 构建才把凭据交给脚本；main 拿到的是空串，等同于未配置。
           CSC_LINK: ${{ github.ref_type == 'tag' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
           WIN_SIGN_SERVER: ${{ github.ref_type == 'tag' && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
           WIN_SIGN_TOKEN: ${{ github.ref_type == 'tag' && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
@@ -830,7 +826,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || 'builds/main' }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"

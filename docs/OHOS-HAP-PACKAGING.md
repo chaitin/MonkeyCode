@@ -588,7 +588,7 @@ checkout（递归子模块，OHMYAGENT_TOKEN）
 → artifact-webdav.mjs --os ohos --arch arm64
 ```
 
-WebDAV 目录：PR 为 `builds/pr-<number>/<版本>/ohos/arm64/`，main 为 `builds/main/<版本>/ohos/arm64/`，tag 发行统一 `release/<tag>/ohos/arm64/`。
+WebDAV 目录：main 为 `builds/main/<版本>/ohos/arm64/`，tag 发行统一 `release/<tag>/ohos/arm64/`。
 `ARTIFACTS_WEBDAV` 缺失即失败，不回退 GitHub artifact。
 
 ### 5.2 tag 发行（`.github/workflows/desktop.yml` 的 `ohos` job）

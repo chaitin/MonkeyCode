@@ -85,10 +85,12 @@ test('APK 拒绝旧版本、错误 variant、错误文件及缺失元数据', t 
   assert.throws(() => stageAndroidArtifacts(root), /ENOENT/)
 })
 
-test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据只在 tag 构建注入', () => {
+test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只在 tag 构建注入', () => {
   const source = readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8')
   const workflow = load(source)
-  assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push', 'workflow_dispatch'])
+  // PR 不再自动跑这条流水线，只保留 main 推送、tag 与手动触发。
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['push', 'workflow_dispatch'])
+  assert.equal(workflow.on.pull_request, undefined, 'PR 触发已移除')
   assert.deepEqual(workflow.on.push.branches, ['main'])
   assert.deepEqual(workflow.on.push.tags, ['v*'])
   // 鸿蒙最重，默认不构建：只能手动触发并显式勾选。
@@ -103,12 +105,13 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   for (const [platform, job] of Object.entries(workflow.jobs)) {
     assert.deepEqual(job['runs-on'], runners[platform])
     if (platform === 'ohos') {
-      // 鸿蒙改成手动开关：PR/main/tag 一律跳过，不再按 fork 判断。
+      // 鸿蒙改成手动开关：main/tag 一律跳过，不按分支判断。
       assert.match(job.if, /workflow_dispatch/)
       assert.match(job.if, /inputs\.build-ohos/)
       assert.doesNotMatch(job.if, /head\.repo\.full_name/)
     } else {
-      assert.match(job.if, /head.repo.full_name == github.repository/)
+      // 没有 PR 触发也就没有 fork 代码来源，job 不再是持久 runner 上的外部代码。
+      assert.doesNotMatch(job.if ?? '', /pull_request/)
     }
     assert.ok(!JSON.stringify({ ...workflow.env, ...job.env }).includes('ARTIFACTS_WEBDAV'))
     const uploads = job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV)
@@ -119,9 +122,10 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
       : new RegExp(`--os ${platform} --arch arm64`)
     assert.match(uploads[0].run, osPattern)
     assert.match(uploads[0].run, /webdavConfiguration\(\)/)
-    // 同一 PR / 分支 / tag 只保留一份最新产物，重跑直接覆盖，不再按 run 分目录。
-    assert.match(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /builds\/.*pr-.*github.event.pull_request.number/)
+    // 同一分支 / tag 只保留一份最新产物，重跑直接覆盖，不再按 run 分目录。
     assert.doesNotMatch(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /github\.run_id|github\.run_attempt/)
+    // 没有 PR 触发：产物只分 release/<tag>/ 与 builds/main/。
+    assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ github.ref_type == 'tag' && 'release' || 'builds/main' }}")
     for (const step of job.steps) {
       if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/)
       if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false)
