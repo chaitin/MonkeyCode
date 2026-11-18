@@ -8,7 +8,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  Clipboard,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,6 +15,7 @@ import {
   type TextStyle,
 } from 'react-native';
 import { HapticPressable } from '../../ui/HapticPressable';
+import { copyText } from '../../lib/clipboard';
 import { useStyles, useTheme } from '../../ui/ThemeProvider';
 import type { Theme } from '../../ui/theme';
 import { Icon } from '../../ui/Icon';
@@ -25,6 +25,7 @@ import { InlineContent, ParagraphContent } from './Inline';
 import { MarkdownTable } from './MarkdownTable';
 import { parseMarkdown, type BlockToken } from './parse';
 import { t } from '../../i18n';
+import { showToast } from '../../ui/toast';
 
 export interface CodeBlockProps {
   lang: string;
@@ -47,7 +48,12 @@ export const CodeBlock = memo(function CodeBlockContent({
     [],
   );
   const copy = useCallback(() => {
-    Clipboard.setString(code);
+    try {
+      copyText(code);
+    } catch {
+      showToast(t('common.copyUnsupported'));
+      return;
+    }
     setCopied(true);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), 1500);

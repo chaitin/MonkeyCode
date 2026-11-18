@@ -2,7 +2,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
-  Clipboard,
   StyleSheet,
   Text,
   View,
@@ -16,6 +15,7 @@ import {
   requestSettings,
 } from '../api/settings';
 import { loadOrCreateMachineId } from '../lib/endpoint-id';
+import { copyText } from '../lib/clipboard';
 import { describeMobileClient } from '../lib/client-info';
 import { devicePlatformName } from '../lib/device-platform';
 import { DevicePlatformIcon } from '../components/DevicePlatformIcon';
@@ -398,8 +398,12 @@ function ConnectionDetails({
           onPress={
             clientId
               ? () => {
-                  Clipboard.setString(clientId);
-                  showToast(t('settingsX.clientIdCopied'));
+                  try {
+                    copyText(clientId);
+                    showToast(t('settingsX.clientIdCopied'));
+                  } catch {
+                    showToast(t('common.copyUnsupported'));
+                  }
                 }
               : undefined
           }
@@ -442,8 +446,12 @@ function ConnectionDetails({
         <SettingsButton
           variant="secondary"
           onPress={() => {
-            Clipboard.setString(diagnostic);
-            showToast(t('settingsX.diagnosticCopied'));
+            try {
+              copyText(diagnostic);
+              showToast(t('settingsX.diagnosticCopied'));
+            } catch {
+              showToast(t('common.copyUnsupported'));
+            }
           }}
         >
           <SettingsButton.Label>

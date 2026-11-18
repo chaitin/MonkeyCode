@@ -1,11 +1,12 @@
 /** Title operations share the desktop rename RPC and HeroUI form controls. */
 import React, { useEffect, useRef, useState } from 'react';
-import { Clipboard, Keyboard, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import { Dialog } from 'heroui-native/dialog';
 import { NativeTitleContextMenu } from './NativeTitleContextMenu';
 import { DrawerPanBoundary } from './ConversationDrawer';
 import { renameSessionTitle } from '../store/chat';
 import { sessionTitleSource } from '../store/sessions';
+import { copyText } from '../lib/clipboard';
 import {
   SettingsButton,
   SettingsInput,
@@ -99,7 +100,7 @@ export function TaskTitleMenu({
           Keyboard.dismiss();
           if (action === 'copy') {
             try {
-              Clipboard.setString(title);
+              copyText(title);
               showToast(t('comp.titleCopied'));
             } catch {
               showToast(t('comp.copyUnsupported'));

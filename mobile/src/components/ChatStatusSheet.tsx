@@ -1,6 +1,6 @@
 /** Independent native sheets for checklist, background tasks, context and workspace metadata. */
 import React, { useContext, useEffect, useState } from 'react';
-import { Clipboard, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { SessionTask } from '@monkeyai/protocol';
 import {
   backgroundTasks,
@@ -8,6 +8,7 @@ import {
   workspaceLabel,
 } from '../lib/chat-status';
 import { formatContextWindow } from '../lib/model-text';
+import { copyText } from '../lib/clipboard';
 import { t } from '../i18n';
 import { errorTextOf } from '../lib/error-text';
 import { ApiError } from '../api/http';
@@ -152,9 +153,7 @@ export function ChatStatusSheet({
             style={styles.copy}
             onPress={() => {
               try {
-                if (!Clipboard?.setString)
-                  throw new Error('clipboard_unavailable');
-                Clipboard.setString(value);
+                copyText(value);
                 showToast(t('common.copiedLabel', { label }));
               } catch {
                 showToast(t('common.copyUnsupported'));
