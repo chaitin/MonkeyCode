@@ -212,6 +212,7 @@ func (p *projection) beginInput(event *Event, message *EngineMessage, previousAt
 	turn.hasRequestID = true
 	turn.requestID = message.ID
 	split := splitAttachmentMessage(stringify(message.Params["message"]), p.info.Cwd)
+	applyAnnotationSnapshot(&split, event.InputSnapshot, p.info.Cwd)
 	parts := canvasNodeParts(split.CanvasNodes)
 	if split.Text != "" {
 		parts = append(parts, textPart("text", split.Text))
@@ -377,6 +378,7 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		turn := p.ensurePending(event, params)
 		if data["source"] == "steer" {
 			split := splitAttachmentMessage(stringify(data["message"]), p.info.Cwd)
+			applyAnnotationSnapshot(&split, event.InputSnapshot, p.info.Cwd)
 			at := parseMillis(event.At)
 			if last := turn.last(); last != nil && last.Role == "assistant" && len(last.Parts) == 0 {
 				turn.messages = turn.messages[:len(turn.messages)-1]
@@ -406,6 +408,7 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		}
 		if !hasUser {
 			split := splitAttachmentMessage(stringify(data["message"]), p.info.Cwd)
+			applyAnnotationSnapshot(&split, event.InputSnapshot, p.info.Cwd)
 			value := split.Text
 			parts := canvasNodeParts(split.CanvasNodes)
 			if value != "" {

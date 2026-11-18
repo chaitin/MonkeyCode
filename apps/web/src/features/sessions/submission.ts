@@ -41,7 +41,7 @@ export function createSessionSender(options: Options) {
     const queued = latest.status === 'running'
     const quotes = Array.isArray(quote) ? quote : quote ? [quote] : []
     const quoteData = messageQuoteFields(quotes)
-    const submission: LocalSubmission = { id: queueId, text, ...quoteData, attachments: attachments.map(file => ({ name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}) })) }
+    const submission: LocalSubmission = { id: queueId, text, ...quoteData, attachments: attachments.map(file => ({ name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}), ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })) }
     options.patch(id, v => ({ ...v, sending: true, submission: queued ? v.submission : submission, scrollTarget: { messageId: null, token: (v.scrollTarget?.token ?? 0) + 1 }, ...(queued ? {} : { messageArrival: { id: queueId, first: v.olderCursor === null && !v.messages.some(message => message.role === 'user') } }) }))
     const onUpload = (upload: AttachmentUploadProgress) => { if (options.current(current)) options.patch(id, v => v.submission?.id === queueId ? { ...v, submission: { ...v.submission, upload } } : v) }
     try {

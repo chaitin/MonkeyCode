@@ -4,6 +4,7 @@
  * [POS]: 复用扩展的快照/输入检查，发现时恢复持久页签；支持后台新建网页及宿主受限文件预览，不切换面板或系统焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { browserAutomation, browserDebugger } from './debugger-session'
 import { EventEmitter } from 'node:events'
 import type { EmbeddedDownloads } from './embedded-downloads'
 import { BROWSER_BUILTIN_CONNECTION_ID, BrowserControlError, browserOrigin, type BrowserBridgeRequest, type BrowserExtensionEvent, type BrowserListedTab, type BrowserScope, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
@@ -61,8 +62,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
       if (!page) throw new BrowserControlError('tab_not_granted')
       const { contents, owner } = page
       browserOrigin(contents.getURL(), true)
-      if (contents.debugger.isAttached()) throw new BrowserControlError('tab_in_use')
-      contents.debugger.attach('1.3')
+      const releaseDebugger = browserDebugger(contents)
       const backgroundThrottling = contents.getBackgroundThrottling()
       contents.setBackgroundThrottling(false)
       let focusIntent = 0
@@ -76,7 +76,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
           // 只补偿自动化引起的焦点扰动；用户输入或切换窗口后，旧命令不得覆盖新焦点意图。
           const hostFocused = !owner.isDestroyed() && owner.isFocused() && owner.webContents.isFocused()
           const intent = focusIntent
-          try { return await contents.debugger.sendCommand(method, params, sessionId || undefined) as T }
+          try { return await (sessionId ? contents.debugger.sendCommand(method, params, sessionId) : contents.debugger.sendCommand(method, params)) as T }
           finally {
             if (hostFocused && intent === focusIntent && !owner.isDestroyed() && owner.isFocused() && !owner.webContents.isFocused() && !contents.isDestroyed() && contents.isFocused()) owner.webContents.focus()
           }
@@ -104,7 +104,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
         owner.removeListener('blur', ownerBlurred)
         if (!contents.isDestroyed()) {
           contents.setBackgroundThrottling(backgroundThrottling)
-          if (contents.debugger.isAttached()) contents.debugger.detach()
+          releaseDebugger()
         }
       } }
       this.entries.set(id, entry)
@@ -115,17 +115,26 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
       contents.on('before-input-event', userInput)
       owner.on('blur', ownerBlurred)
       try {
-        await cdp.send(contents.id, 'Emulation.setFocusEmulationEnabled', { enabled: true })
-        return { page: await controller.initialize() }
+        return await browserAutomation(contents, async () => {
+          await cdp.send(contents.id, 'Emulation.setFocusEmulationEnabled', { enabled: true })
+          return { page: await controller.initialize() }
+        })
       }
       catch (error) { this.release(id); throw error }
     }
     if (!entry) throw new BrowserControlError('tab_not_granted')
     if (request.kind === 'pause') { entry.controller.pause(); return {} }
-    if (request.kind === 'resume') return { page: await entry.controller.resume({ ...request.grant }) }
+    if (request.kind === 'resume') {
+      const target = this.pagesFor(scope).find(page => page.contents.id === entry!.controller.tabId)
+      if (!target) throw new BrowserControlError('tab_not_granted')
+      return browserAutomation(target.contents, async () => ({ page: await entry!.controller.resume({ ...request.grant }) }))
+    }
     if (request.kind !== 'execute' || !this.tools.includes(request.tool)) throw new BrowserControlError('unsupported_capability')
     // 关闭面板后仍使用同一个已授权页面；页面被关闭/换会话则不能重新创建或串用。
     if (!this.pagesFor(scope).some(page => page.contents.id === entry!.controller.tabId)) throw new BrowserControlError('tab_not_granted')
+    const target = this.pagesFor(scope).find(page => page.contents.id === entry!.controller.tabId)
+    if (!target) throw new BrowserControlError('tab_not_granted')
+    return browserAutomation(target.contents, async () => {
     if (request.tool === 'browser_close_tab') {
       const page = await entry.controller.prepareCommand(request.tool, request.revision, request.deadline, options.signal ?? new AbortController().signal)
       if (!closeEmbeddedBrowserPage(scope, entry.controller.tabId)) throw new BrowserControlError('tab_not_granted')
@@ -146,6 +155,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
       else data = entry.downloads.cancel(id, String(request.args.downloadId))
       return { page, data }
     }
-    return entry.controller.execute(request.tool, request.args, request.revision, request.deadline, signal, request.files)
+    return entry!.controller.execute(request.tool, request.args, request.revision, request.deadline, signal, request.files)
+    })
   }
 }

@@ -4,7 +4,7 @@
  * [POS]: host-bridge 的工作区协议；前端与 preload 共用，原生资源由桌面宿主持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { DeviceFileLink, DeviceIdentity } from '@monkeyai/protocol'
+import type { BrowserAnnotation, BrowserAnnotationRect, DeviceFileLink, DeviceIdentity } from '@monkeyai/protocol'
 
 export interface WorkspaceScope {
   accountId: string
@@ -94,7 +94,25 @@ export interface ChromeProfileOffer {
   name?: string
 }
 export type BrowserTarget = WorkspaceScope & { tabId?: string }
+export interface BrowserAnnotationCapture {
+  id: string
+  dataUrl: string
+  baseUri: string
+  url: string
+  title: string
+  capturedAt: number
+  width: number
+  height: number
+  rect: BrowserAnnotationRect
+}
 export interface BrowserHost {
+  pickAnnotation?(scope: BrowserTarget): Promise<BrowserAnnotationCapture | null>
+  captureAnnotation?(scope: BrowserTarget): Promise<BrowserAnnotationCapture>
+  cancelAnnotation?(scope: BrowserTarget): Promise<void>
+  markAnnotations?(scope: BrowserTarget, annotation: BrowserAnnotation): Promise<boolean>
+  onAnnotationMarker?(listener: (value: BrowserTarget & { id: string; itemId: string }) => void): () => void
+  saveAnnotation?(scope: WorkspaceScope, annotation: BrowserAnnotation, image: string): Promise<import('./index').FileAttachment>
+
   /** 读取已有页面；进程重启后按保存的网址在后台重建，不显示原生视图或重放页面操作。 */
   restore(scope: WorkspaceScope): Promise<BrowserWorkspaceState>
   /** 仅当前地址与 pageTurnUrl 相同的幻灯片页面启用方向键和空格翻页。 */

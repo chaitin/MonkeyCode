@@ -87,6 +87,7 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
     './FileMentionMenu': { FileMentionMenu: 'FileMentionMenu' },
     './mention-query': mentionQuery,
     './mention-search': mentionSearch,
+    '@/entities/image-preview/BrowserAnnotationAttachment': { BrowserAnnotationAttachment: 'BrowserAnnotationAttachment' },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     '@/shared/FileTypeIcon': { FileTypeIcon: 'FileTypeIcon' },
     './skill-commands': skillModule.exports,

@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CanvasNode, HtmlCanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
-import { BrowserPane } from '@/features/workspace/BrowserPane'
+import { BrowserPane, type BrowserAnnotationActions } from '@/features/workspace/BrowserPane'
 import { connect } from '@/services/acp'
 import { clientFiles } from '@/services/acp/files'
 import { host, windowTarget } from '@/services/host'
@@ -17,7 +17,7 @@ import { SlidePageThumb } from './SlidePageThumb'
 import { assignSlidePages, deckSlideOrder, slideMarker } from './deck-slide-order'
 
 /** 幻灯片列表在左，顶部仍是浏览器。没有幻灯片时不显示左侧列表。 */
-export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, revision, deck, active, navigation, onShowCanvas, surfaceNavigation, navigationOnly, onClosePanel }: {
+export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, revision, deck, active, navigation, onShowCanvas, surfaceNavigation, navigationOnly, onClosePanel, annotation }: {
   scope: WorkspaceScope
   designPath: string
   nodes: CanvasNode[]
@@ -30,6 +30,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   surfaceNavigation?: ReactNode
   navigationOnly?: boolean
   onClosePanel?(): void
+  annotation?: BrowserAnnotationActions
 }) {
   const remote = windowTarget()?.transport === 'relay'
   const [footerPages, setFooterPages] = useState<Record<string, number>>({})
@@ -122,7 +123,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       </button>
     </li>)}
   </ol> : undefined
-  return <BrowserPane key={node ? 'artifact-preview' : 'default-browser'} scope={scope} active={active} navigation={node && !error ? displayed?.published.navigation ?? published?.navigation ?? navigation : null} navigationTarget="main" onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onClosePanel={onClosePanel} sidebar={node ? pages : undefined} letterbox={Boolean(node && deck && pages)} pageTurnUrl={node && deck && pages && !error ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (node?.type === 'image' ? '图片预览' : deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
+  return <BrowserPane annotation={annotation} key={node ? 'artifact-preview' : 'default-browser'} scope={scope} active={active} navigation={node && !error ? displayed?.published.navigation ?? published?.navigation ?? navigation : null} navigationTarget="main" onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onClosePanel={onClosePanel} sidebar={node ? pages : undefined} letterbox={Boolean(node && deck && pages)} pageTurnUrl={node && deck && pages && !error ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (node?.type === 'image' ? '图片预览' : deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
 }
 
 function ArtifactImagePreview({ scope, designPath, node, revision }: { scope: WorkspaceScope; designPath: string; node: ImageCanvasNode; revision: string }) {

@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `browser-annotation-smoke.mjs`：隔离真实 Electron、本机网页和实际 React 组件，验证原生点选不触发网页、就地多行输入、加入草稿、固定截图预览与网页编号恢复；输出截图，不调用模型，不替代 Win7 实机。
+
 - `remote-media.test.mjs`：实际文件 IPC、读取器与回环 HTTP 验证远程图片、音频、视频、MIME 和释放；跨设备与主动内容在网络前拒绝。
 
 - `knowledge-windows.test.mjs`：经真实 preload 验证账号范围、UUID 校验、窗口复用、关窗重开、崩溃重载及切账号销毁；未保存关闭默认继续编辑，仅确认后放弃，干净草稿直接关闭。

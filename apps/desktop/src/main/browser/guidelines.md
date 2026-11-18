@@ -4,6 +4,10 @@
 
 成员清单：
 
+- `annotations.ts`：原生无副作用点选、固定 PNG 捕获和按账号/会话隔离的原子素材保存；会话删除清理素材。
+- `annotation-markers.ts`：隔离上下文中的 closed shadow 编号装饰与可信回看通知；不注入批注正文，页面变化隐藏标记。
+- `debugger-session.ts`：引用计数调试租约及手动选择/整次自动化互斥，避免互相解绑。
+
 - `local-files.ts`：内置浏览器逐文件请求边界；工作目录取自可信 runtime，允许其与 /tmp（Windows 系统临时目录）内的普通文件；文档、脚本、图片和 iframe 都校验真实路径，拒绝越界链接及失效会话。
 
 - `capability.ts`：注册浏览器引擎服务和远程只读界面服务，同步能力生命周期。

@@ -15,6 +15,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { notifyError } from '@/shared/notify-error'
 import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
+import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { MessageQuoteCard } from './MessageQuote'
 import { submittingMessage } from './transcript'
@@ -85,7 +86,9 @@ export function PendingMessages({ sessionId, queue, error, disabled, running, on
           <div className="pending-content">
             {messageQuotes(message).map((quote, index) => <MessageQuoteCard key={index} quote={quote} onViewSource={onViewQuoteSource} />)}
             {message.text && <p className="pending-text" title={message.text}>{message.text}</p>}
-            {message.attachments.length > 0 && <div className="pending-files">{message.attachments.map(file => file.isImage
+            {message.attachments.length > 0 && <div className="pending-files">{message.attachments.map(file => file.browserAnnotation
+              ? <BrowserAnnotationAttachment key={file.path} annotation={file.browserAnnotation} source={{ kind: 'workspace', sessionId, path: file.path, fileRef: file.fileRef }} />
+              : file.isImage
               ? <AttachmentImage key={file.path} variant="chip" source={{ kind: 'workspace', sessionId, path: file.path, fileRef: file.fileRef }} name={file.name} />
               : <span key={file.path} title={file.name}><HugeiconsIcon icon={Attachment01Icon} size={12} /><span className="pending-file-name">{file.name}</span></span>)}</div>}
             {(submitting || unknown) && <span className="pending-state" role="status">{t(submitting ? 'session.queue.submitting' : 'session.queue.uncertain')}</span>}

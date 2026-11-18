@@ -19,6 +19,8 @@ import { consumePreviewPageTurn } from './preview-page-turn'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { followUiScale } from './ui-scale'
+import { markBrowserAnnotations } from './browser/annotation-markers'
+import { cancelBrowserAnnotation, captureBrowserAnnotation, pickBrowserAnnotation } from './browser/annotations'
 import { BrowserPopups } from './browser/popups'
 import { installBrowserLocalFiles } from './browser/local-files.ts'
 import { EmbeddedDownloads } from './browser/embedded-downloads'
@@ -389,6 +391,7 @@ export class BrowserHost {
     const page = this.pages.get(this.key(owner, scope))
     if (!page) return
     page.visible = false
+    cancelBrowserAnnotation(page.view.webContents)
     this.setPageVisible(page, false)
   }
 
@@ -409,6 +412,28 @@ export class BrowserHost {
     page.view.dispose()
     this.persist(owner, scope)
     if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:state', { ...page.state, closed: true })
+  }
+
+  async markAnnotations(owner: WorkspaceOwner, scope: BrowserTarget, annotation: import('@monkeyai/protocol').BrowserAnnotation) {
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page || page.view.webContents.isDestroyed()) return false
+    return markBrowserAnnotations(page.view.webContents, annotation, itemId => {
+      if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:annotation-marker', { ...scope, id: annotation.id, itemId })
+    })
+  }
+  async pickAnnotation(owner: WorkspaceOwner, scope: BrowserTarget) {
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page?.nativeVisible || page.state.loading || page.view.webContents.isDestroyed()) throw new Error(ErrorCode.annotationPageUnavailable)
+    return pickBrowserAnnotation(page.view.webContents)
+  }
+  async captureAnnotation(owner: WorkspaceOwner, scope: BrowserTarget) {
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page?.nativeVisible || page.view.webContents.isDestroyed()) throw new Error(ErrorCode.annotationPageUnavailable)
+    return captureBrowserAnnotation(page.view.webContents)
+  }
+  cancelAnnotation(owner: WorkspaceOwner, scope: BrowserTarget) {
+    const page = this.pages.get(this.key(owner, scope))
+    if (page && !page.view.webContents.isDestroyed()) cancelBrowserAnnotation(page.view.webContents)
   }
 
   async capture(owner: WorkspaceOwner, scope: BrowserTarget): Promise<string> {

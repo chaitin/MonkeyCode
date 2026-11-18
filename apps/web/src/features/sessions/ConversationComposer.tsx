@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, Layers01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import { isMessageQuote, isMessageQuotes, messageQuotes, messageQuoteFields, withMessageQuotes, MAX_MESSAGE_QUOTES, isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry } from '@monkeyai/protocol'
+import { BROWSER_ANNOTATION_LIMITS, isBrowserAnnotation, isMessageQuote, isMessageQuotes, messageQuotes, messageQuoteFields, withMessageQuotes, MAX_MESSAGE_QUOTES, isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry } from '@monkeyai/protocol'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/components/input-group'
@@ -18,6 +18,7 @@ import { host, windowTarget } from '@/services/host'
 import { clientUploads } from '@/services/acp/uploads'
 import { errorMessage, isReportedError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
+import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { ComposerMenu } from './ComposerMenu'
@@ -56,6 +57,7 @@ function ComposerBody({
   draftKey,
   sessionId,
   inputHistory,
+  annotationsAvailable,
   quotesAvailable,
   quoteControl,
   multipleQuotesAvailable,
@@ -291,6 +293,20 @@ function ComposerBody({
       updateDraft({ ...current, files: [...merged.values()] })
       positionInput({ text: joined, caret: joined.length })
     },
+    findAnnotation(id) {
+      return currentDraft.current.files.find(file => file.browserAnnotation?.id === id)
+    },
+    insertAnnotation(file) {
+      if (disabled || !annotationsAvailable || currentDraft.current.editing || goalArmed || !uploadsAvailable || pickingRef.current || beginningEdit.current || inFlight.current || !isBrowserAnnotation(file.browserAnnotation)) return false
+      const current = currentDraft.current
+      const others = current.files.filter(value => value.browserAnnotation?.id !== file.browserAnnotation!.id)
+      const count = others.filter(value => value.browserAnnotation).length
+      const itemCount = others.reduce((sum, value) => sum + (value.browserAnnotation?.items.length ?? 0), 0) + file.browserAnnotation.items.length
+      const textCount = [...others, file].reduce((sum, value) => sum + (value.browserAnnotation?.items.reduce((n, item) => n + Array.from(item.text).length, 0) ?? 0), 0)
+      if (count >= BROWSER_ANNOTATION_LIMITS.screenshots || itemCount > BROWSER_ANNOTATION_LIMITS.items || textCount > BROWSER_ANNOTATION_LIMITS.totalText) { showError(new Error('单条消息最多 8 张截图、32 条批注和 16000 字')); return false }
+      updateDraft({ ...current, files: [...others, file] })
+      return true
+    },
     restoreQuoteDraft(value) {
       const current = currentDraft.current
       if (disabled || newSession || inFlight.current || !quotesAvailable || goalArmed
@@ -407,9 +423,15 @@ function ComposerBody({
   const canDropFiles = () => !goalArmed && host.kind === 'electron' && uploadsAvailable && !pickingRef.current && !beginningEdit.current && !(inFlight.current && currentDraft.current.editing)
   const { draggingFiles, cancelFileDrag, onDragEnter, onDragOver, onDragLeave, onDrop, onPaste } = useComposerFileTransfer({ canDropFiles, pickingRef, addFiles })
   const visibleFiles: (FileAttachment & { queued?: boolean; fileRef?: DeviceFileRef })[] = [
-    ...(draft.editing?.attachments ?? []).map(file => ({ uri: file.path, name: file.name, queued: true, fileRef: file.fileRef })),
+    ...(draft.editing?.attachments ?? []).map(file => ({ uri: file.path, name: file.name, queued: true, fileRef: file.fileRef, browserAnnotation: file.browserAnnotation })),
     ...draft.files,
   ]
+  const removeFile = (file: (typeof visibleFiles)[number]) => {
+    const current = currentDraft.current
+    if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
+    else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
+    if (!file.queued && !file.fileRef && !inFlight.current) void clientUploads.discard(file.uri)
+  }
   const selectedQuotes = messageQuotes(draft)
   const quoteSupport = selectedQuotes.length === 0 || Boolean(quotesAvailable) && (selectedQuotes.length === 1 || Boolean(multipleQuotesAvailable))
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || !selectedQuotes.length && visibleFiles.length) && quoteSupport
@@ -439,6 +461,7 @@ function ComposerBody({
       if (!enabled) return
     }
     const sent = currentDraft.current
+    if ([...sent.files, ...(sent.editing?.attachments ?? [])].some(file => file.browserAnnotation) && !annotationsAvailable) { showError(new Error('当前运行时不支持批注，请更新后重试；草稿已保留')); return }
     if (messageQuotes(sent).length && (goalArmed || /^\s*\/(?:goal|compact)(?:\s|$)/u.test(sent.text))) { showError(new Error(t('quote.noCommand'))); return }
     const goalMatch = !sent.editing && /^\s*\/goal(?:\s+([\s\S]*))?$/u.exec(sent.text)
     const goalText = goalMatch ? (goalMatch[1] ?? '').trim() : sent.text.trim()
@@ -516,6 +539,11 @@ function ComposerBody({
         // 已卸载的引用由独立备份恢复，避免换账号后迟到的失败重新写回旧稿。
         const latest = peekDraft(draftKey)
         if (!latest?.text && !latest?.files.length && !messageQuotes(latest).length) updateDraft(sent)
+        else if (sent.files.some(file => file.browserAnnotation) && latest && !latest.editing) {
+          const files = new Map(sent.files.map(file => [file.browserAnnotation?.id ?? file.uri, file]))
+          for (const file of latest.files) files.set(file.browserAnnotation?.id ?? file.uri, file)
+          updateDraft({ ...sent, ...latest, text: [sent.text, latest.text].filter(Boolean).join('\n'), files: [...files.values()] })
+        }
       }
       showError(err)
     } finally {
@@ -640,23 +668,28 @@ function ComposerBody({
             input.current?.focus()
           }}><HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} /></Button>}
       </li>)}
-      {visibleFiles.map(file => <li key={'file:' + file.uri} className="composer-file attachment-card" data-attachment-kind={isImageFile(file.name) ? 'image' : 'file'}
+      {visibleFiles.map(file => <li key={'file:' + file.uri} className="composer-file attachment-card" data-attachment-kind={file.browserAnnotation ? 'annotation' : isImageFile(file.name) ? 'image' : 'file'}
         title={file.name + (file.size === undefined ? '' : '\n' + (file.size < 1024 ? file.size + ' B' : Math.ceil(file.size / 1024) + ' KB'))}>
-        <span className="attachment-card-preview">
+        {file.browserAnnotation ? <BrowserAnnotationAttachment annotation={file.browserAnnotation}
+          source={file.fileRef || file.queued ? { kind: 'workspace', sessionId: file.fileRef?.sessionId ?? sessionId!, path: file.uri, fileRef: file.fileRef } : { kind: 'host', uri: file.uri }}
+          scope={sessionId ? { accountId: draftKey.split(':')[0], sessionId } : undefined}
+          onRemove={disabled || submitting ? undefined : () => removeFile(file)}
+          onChange={disabled || submitting ? undefined : next => {
+            const current = currentDraft.current
+            if (inFlight.current) return false
+            if (file.queued && current.editing) updateDraft({ ...current, files: [...current.files, next], editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
+            else updateDraft({ ...current, files: current.files.map(item => item.uri === file.uri ? next : item) })
+            return true
+          }} /> : <span className="attachment-card-preview">
           {/* 保留执行设备身份与宿主图片来源；点击图标时才读取并放大。 */}
           {isImageFile(file.name) && (file.queued ? sessionId : true)
             ? <AttachmentImage variant="chip" source={file.fileRef || file.queued ? { kind: 'workspace', sessionId: file.fileRef?.sessionId ?? sessionId!, path: file.uri, fileRef: file.fileRef } : { kind: 'host', uri: file.uri }} name={file.name}><FileTypeIcon path={file.name} size={16} variant="attachment" /></AttachmentImage>
             : <FileTypeIcon path={file.name} size={20} variant="attachment" />}
-        </span>
-        <span className="composer-file-name attachment-card-title">{file.name}</span>
+        </span>}
+        {!file.browserAnnotation && <span className="composer-file-name attachment-card-title">{file.name}</span>}
         <Button type="button" variant="ghost" size="icon-xs" className="composer-file-remove attachment-card-action"
           aria-label={t('composer.removeAttachment', { name: file.name })} disabled={Boolean(draft.editing && submitting)}
-          onClick={() => {
-            const current = currentDraft.current
-            if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
-            else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
-            if (!file.queued && !file.fileRef && !inFlight.current) void clientUploads.discard(file.uri)
-          }}><HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} /></Button>
+          onClick={() => removeFile(file)}><HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} /></Button>
       </li>)}
     </ul>
   ) : null

@@ -98,6 +98,7 @@ type state struct {
 
 // EventInput 是要记录的一条引擎消息。
 type EventInput struct {
+	InputSnapshot  *InputSnapshot
 	Direction      string
 	Message        json.RawMessage
 	RequestMethod  string
@@ -550,7 +551,7 @@ func (s *Store) Record(id string, input EventInput) (*RecordedEvent, error) {
 	if at == "" {
 		at = nowISO()
 	}
-	event := &Event{Version: 1, Seq: st.lastSeq + 1, At: at, Direction: input.Direction, Message: input.Message, RequestMethod: input.RequestMethod, QueueMessageID: input.QueueMessageID}
+	event := &Event{Version: 1, Seq: st.lastSeq + 1, At: at, Direction: input.Direction, Message: input.Message, RequestMethod: input.RequestMethod, QueueMessageID: input.QueueMessageID, InputSnapshot: input.InputSnapshot}
 	line, err := encodeLine(event)
 	if err != nil {
 		return nil, err

@@ -17,6 +17,7 @@
       "result": {
         "agentCapabilities": {
           "_meta": {
+            "browserAnnotations": { "version": 1 },
             "capabilities": {},
             "goalMode": {
               "version": 1
@@ -353,6 +354,7 @@
       "result": {
         "agentCapabilities": {
           "_meta": {
+            "browserAnnotations": { "version": 1 },
             "capabilities": {
               "contract": {
                 "servers": [

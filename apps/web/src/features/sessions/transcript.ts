@@ -77,7 +77,7 @@ export function userMessageBody(text: string) {
 export function userMessageDraft(message: ViewMessage) {
   return {
     text: message.parts.flatMap(part => part.type === 'text' ? [userMessageBody(part.text)] : []).join('\n\n'),
-    files: message.parts.flatMap(part => part.type === 'file' && !part.canvasNodeId ? [{ name: part.name, uri: part.uri, fileRef: part.fileRef }] : []),
+    files: message.parts.flatMap(part => part.type === 'file' && !part.canvasNodeId ? [{ name: part.name, uri: part.uri, fileRef: part.fileRef, ...(part.browserAnnotation ? { browserAnnotation: part.browserAnnotation } : {}) }] : []),
   }
 }
 

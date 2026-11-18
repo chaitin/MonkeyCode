@@ -18,6 +18,8 @@ export interface ComposerHandle {
   focus(): void
   /** 把一条已发送消息的正文和附件放回输入框：已有内容就接在后面，附件按 URI 去重 */
   insertMessage(text: string, files: FileAttachment[]): void
+  findAnnotation(id: string): FileAttachment | undefined
+  insertAnnotation(file: FileAttachment): boolean
   quoteMessage(quote: MessageQuote): Promise<void>
   /** 只把失败引用备份填入空草稿，不自动发送。 */
   restoreQuoteDraft(draft: ComposerDraft): boolean
@@ -31,6 +33,7 @@ export interface ComposerProps {
   sessionId?: string
   /** 页面确认区间已到最新后提供已加载的输入，由新到旧排列；只回填草稿。 */
   inputHistory?: readonly { text: string; files: FileAttachment[] }[]
+  annotationsAvailable?: boolean
   quotesAvailable?: boolean
   multipleQuotesAvailable?: boolean
   quoteControl?(quote: MessageQuote, remove: () => void): ReactNode

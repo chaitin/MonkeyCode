@@ -20,6 +20,7 @@ import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/em
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import '@/shared/ui/attachment-card.css'
+import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
 import { friendlyError } from '@/shared/errors'
@@ -524,7 +525,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
         template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
         parts={[
           ...(submitting.text ? [{ type: 'text' as const, text: submitting.text }] : []),
-          ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef })),
+          ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
         ]}
       >
         {!inputStage && <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>}
@@ -548,7 +549,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
         template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
         parts={[
           ...(local.text ? [{ type: 'text' as const, text: local.text }] : []),
-          ...local.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}) })),
+          ...local.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}), ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
         ]}
       >
         {!inputStage && <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{localFooter}</div>}
@@ -788,6 +789,8 @@ export function UserMessage({ sessionId, id, arrivalId, parts, quote, quotes, on
       </div>)}
       {fileParts.map((part, index) => {
         const image = isImageFile(part.name)
+        if (part.browserAnnotation) return <div className="attachment-card" data-attachment-kind="annotation" key={'annotation:' + part.uri}><BrowserAnnotationAttachment annotation={part.browserAnnotation}
+          source={local && !part.fileRef ? { kind: 'host', uri: part.uri } : { kind: 'workspace', sessionId, path: part.uri, fileRef: part.fileRef }} /></div>
         const content = <>
           <span className="attachment-card-preview">{image
             ? <AttachmentImage source={local && !part.fileRef ? { kind: 'host', uri: part.uri } : { kind: 'workspace', sessionId, path: part.uri, fileRef: part.fileRef }} name={part.name} />
@@ -877,7 +880,7 @@ function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view:
     parts={[
       ...(message.canvasNodes ?? []).map(node => ({ type: 'canvas_node' as const, ...node })),
       ...(message.text ? [{ type: 'text' as const, text: message.text }] : []),
-      ...message.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef })),
+      ...message.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
     ]}
   >
     {index === count - 1 && <div className="message-footer max-w-full" data-role="user" role="status">

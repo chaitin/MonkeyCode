@@ -15,7 +15,7 @@ import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { host, windowTarget } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { clientTerminals } from '@/services/terminal/index.ts'
-import { BrowserPane } from './BrowserPane'
+import { BrowserPane, type BrowserAnnotationActions } from './BrowserPane'
 import { TerminalPane } from './TerminalPane'
 import { FilesWorkspace } from './FilesWorkspace'
 import { WorkspaceDeliverables } from './WorkspaceDeliverables'
@@ -33,13 +33,13 @@ const NO_FILES: SessionFileChange[] = []
 type RenderDeliverable = ComponentProps<typeof WorkspaceDeliverables>['renderItem']
 
 /** 工作区可放在右栏或设计主展示区；目录和改动文件由组合层传入，不读取会话 store。 */
-export function WorkspacePanel({ cwd, files = NO_FILES, renderDeliverable, browserControl, navigation, navigationOnly = false, fixedTab, active = true }: { cwd?: string; files?: SessionFileChange[]; renderDeliverable?: RenderDeliverable; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean; fixedTab?: WorkspaceTab; active?: boolean }) {
+export function WorkspacePanel({ cwd, files = NO_FILES, renderDeliverable, browserControl, navigation, navigationOnly = false, fixedTab, active = true, annotation }: { cwd?: string; files?: SessionFileChange[]; renderDeliverable?: RenderDeliverable; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean; fixedTab?: WorkspaceTab; active?: boolean; annotation?: BrowserAnnotationActions }) {
   const panel = useContextPanel()
   if ((!fixedTab && !panel.visible) || cwd === undefined) return null
-  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={cwd} files={files} renderDeliverable={renderDeliverable} browserControl={browserControl} navigation={navigation} navigationOnly={navigationOnly} fixedTab={fixedTab} active={active} />
+  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={cwd} files={files} renderDeliverable={renderDeliverable} browserControl={browserControl} navigation={navigation} navigationOnly={navigationOnly} fixedTab={fixedTab} active={active} annotation={annotation} />
 }
 
-function WorkspaceBody({ panel, cwd, files, renderDeliverable, browserControl, navigation, navigationOnly = false, fixedTab, active }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; renderDeliverable?: RenderDeliverable; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean; fixedTab?: WorkspaceTab; active: boolean }) {
+function WorkspaceBody({ panel, cwd, files, renderDeliverable, browserControl, navigation, navigationOnly = false, fixedTab, active, annotation }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; renderDeliverable?: RenderDeliverable; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean; fixedTab?: WorkspaceTab; active: boolean; annotation?: BrowserAnnotationActions }) {
   const { t } = useTranslation()
   const { scope } = panel
   const view = { ...panel.view, tab: (fixedTab ?? panel.view.tab) === 'changes' ? 'files' : fixedTab ?? panel.view.tab }
@@ -111,7 +111,7 @@ function WorkspaceBody({ panel, cwd, files, renderDeliverable, browserControl, n
               </> : <>
                 {modeRow && modeHeader}
                 <div className="workspace-embedded-browser">
-                  <BrowserPane scope={scope} active={active && view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} surfaceNavigation={navigation} navigationOnly={navigationOnly}
+                  <BrowserPane annotation={annotation} scope={scope} active={active && view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} surfaceNavigation={navigation} navigationOnly={navigationOnly}
                     toolbarStart={inPanel ? undefined : browserModes} toolbarEnd={modeRow ? undefined : collapseButton} />
                 </div>
               </>}

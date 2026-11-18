@@ -31,12 +31,13 @@ var uploadsDir = ".monkeyai/uploads"
 
 // AttachmentSource 是客户端给出的附件：本机路径与原名。
 type AttachmentSource struct {
-	Name         string
-	Path         string
-	CanvasNodeID string
-	Reader       io.Reader
-	Size         int64
-	SHA256       string
+	BrowserAnnotation *store.BrowserAnnotation
+	Name              string
+	Path              string
+	CanvasNodeID      string
+	Reader            io.Reader
+	Size              int64
+	SHA256            string
 }
 
 type staged struct {
@@ -123,7 +124,7 @@ func stageAttachments(workspace string, files []AttachmentSource) (*staged, erro
 			result.discard()
 			return nil, err
 		}
-		result.references = append(result.references, store.QueuedAttachment{Name: name, Path: uploadsDir + "/" + filepath.Base(batch) + "/" + filename, IsImage: imageFile.MatchString(sourceName), CanvasNodeID: file.CanvasNodeID})
+		result.references = append(result.references, store.QueuedAttachment{Name: name, Path: uploadsDir + "/" + filepath.Base(batch) + "/" + filename, IsImage: imageFile.MatchString(sourceName), CanvasNodeID: file.CanvasNodeID, BrowserAnnotation: file.BrowserAnnotation})
 	}
 	return result, nil
 }
@@ -190,6 +191,11 @@ func attachmentMessage(message string, files []store.QueuedAttachment, nodes []s
 	parts := []string{}
 	if message != "" {
 		parts = append(parts, message)
+	}
+	for _, file := range files {
+		if file.BrowserAnnotation != nil {
+			parts = append(parts, file.BrowserAnnotation.Prompt())
+		}
 	}
 	for _, file := range files {
 		kind := "文件"

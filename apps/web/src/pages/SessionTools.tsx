@@ -13,7 +13,7 @@ import { onDesignNotification } from '@/services/design'
 import { useDesignAvailable } from '@/services/design/availability'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { useSessions } from '@/features/sessions/store'
-import { BrowserPane } from '@/features/workspace/BrowserPane'
+import { BrowserPane, type BrowserAnnotationActions } from '@/features/workspace/BrowserPane'
 import { WorkbenchTools } from '@/features/workspace/WorkbenchTools'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { WorkspaceCanvasEntry } from '@/features/workspace/WorkspaceCanvasEntry'
@@ -22,7 +22,7 @@ import { claimEmbeddedBrowser, releaseEmbeddedBrowser } from '@/features/workspa
 import { DesignBrowserSurface } from './DesignBrowserSurface'
 import '@/features/workspace/workspace.css'
 
-export function SessionTools({ sessionId, scope, navigation, preview, deck = Boolean(preview?.deck), panels, onOpenPanel, onReplacePanel, onClosePanel, cwd, files, canvasDisabled, onEnableCanvas, renderDeliverable, design = false, children }: {
+export function SessionTools({ sessionId, scope, navigation, preview, deck = Boolean(preview?.deck), panels, onOpenPanel, onReplacePanel, onClosePanel, cwd, files, canvasDisabled, onEnableCanvas, renderDeliverable, design = false, children, annotation }: {
   sessionId: string
   scope: WorkspaceScope
   navigation: { id: number; url: string } | null
@@ -38,6 +38,7 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
   canvasDisabled?: boolean
   onEnableCanvas?(): Promise<void>
   design?: boolean
+  annotation?: BrowserAnnotationActions
   children?: ReactNode
 }) {
   const designAvailable = useDesignAvailable()
@@ -91,12 +92,12 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
         ? cloneElement(children, { onPreview: openPreview } as Record<string, unknown>)
         : children}</div>}
       renderPanel={(tool, active) => {
-        if (tool !== 'browser' || !design || (remote && !preview)) return <WorkspacePanel cwd={cwd} files={files} renderDeliverable={renderDeliverable} fixedTab={tool} active={active} navigationOnly={deck}
+        if (tool !== 'browser' || !design || (remote && !preview)) return <WorkspacePanel annotation={annotation} cwd={cwd} files={files} renderDeliverable={renderDeliverable} fixedTab={tool} active={active} navigationOnly={deck}
           browserControl={host.features?.browserControl !== false && <BrowserControlPanel scope={scope} active={active && tool === 'browser'} />} />
         return <div className={`design-surface-pane ${preview ? 'is-preview' : 'is-browser'}`}>
-          {researchHold ? <BrowserPane scope={scope} active={active} navigation={null} navigationOnly={deck} />
-            : preview ? <DesignBrowserSurface scope={scope} {...preview} deck={preview.deck && !imagePreview} focusedNodeId={previewNodeId} active={active} navigation={navigation} navigationOnly={deck} />
-            : <BrowserPane scope={scope} active={active} navigation={navigation} navigationOnly={deck} />}
+          {researchHold ? <BrowserPane annotation={annotation} scope={scope} active={active} navigation={null} navigationOnly={deck} />
+            : preview ? <DesignBrowserSurface annotation={annotation} scope={scope} {...preview} deck={preview.deck && !imagePreview} focusedNodeId={previewNodeId} active={active} navigation={navigation} navigationOnly={deck} />
+            : <BrowserPane annotation={annotation} scope={scope} active={active} navigation={navigation} navigationOnly={deck} />}
         </div>
       }} />
 }

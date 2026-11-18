@@ -38,6 +38,9 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `browser-annotations.test.ts`：编号、Unicode 预算、底图隔离、草稿恢复与历史复用的纯数据回归。
+- `browser-annotation-preview.html` / `browser-annotation-preview.tsx`：真实 BrowserPane、输入框和批注组件的隔离 Electron 夹具，不连接真实账号或模型。
+
 - `session-request-reminders.test.ts`：真实通知和会话状态验证前台去重、后台与离开后的补发、返回自动撤下、同一问题不重弹、新问题独立提醒、回答及撤销清理，以及历史浏览时的轻提示和用户主动定位。
 
 - `attachment-file-icons.test.ts`：成果与附件的单色分类、Word和HTML区分、默认文件树配色不变，以及图片图标的执行设备预览来源。

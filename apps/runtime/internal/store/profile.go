@@ -51,10 +51,11 @@ func Projects(profileDir string) ([]Project, error) {
 }
 
 type DraftFile struct {
-	Name    string          `json:"name"`
-	URI     string          `json:"uri"`
-	Size    *float64        `json:"size,omitempty"`
-	FileRef *device.FileRef `json:"fileRef,omitempty"`
+	BrowserAnnotation *BrowserAnnotation `json:"browserAnnotation,omitempty"`
+	Name              string             `json:"name"`
+	URI               string             `json:"uri"`
+	Size              *float64           `json:"size,omitempty"`
+	FileRef           *device.FileRef    `json:"fileRef,omitempty"`
 }
 
 type Draft struct {
@@ -98,6 +99,14 @@ func validateDraft(raw RawDraft) (Draft, bool) {
 			return Draft{}, false
 		}
 		draftFile := DraftFile{Name: name, URI: uri}
+		if value, present := file["browserAnnotation"]; present {
+			raw, _ := json.Marshal(value)
+			annotation, err := ParseBrowserAnnotation(raw)
+			if err != nil {
+				return Draft{}, false
+			}
+			draftFile.BrowserAnnotation = annotation
+		}
 		if value, supplied := file["fileRef"]; supplied {
 			data, _ := json.Marshal(value)
 			ref, err := device.ParseFileRef(data)

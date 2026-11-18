@@ -11,6 +11,7 @@ import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type SlideDeckExportRequest, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { addAccountChangeListener, currentAccount, isLoggedIn, profileDir, setBeforeAccountRemoval } from './accounts'
 import { BrowserHost } from './browser-host'
+import { BrowserAnnotationFiles } from './browser/annotations'
 import { BrowserWorkspaceStore } from './browser/workspace-state'
 import { HtmlPreviewHost } from './html-preview-host'
 import { OfficePreviewHost } from './office-preview-host'
@@ -21,7 +22,7 @@ import { addCapabilityProvider, captureRemoteRuntime, runtimeRequest, runtimeTar
 import { renderCapability } from './capabilities/render'
 import { removeBrowserAccount } from './browser/setup'
 import { bindEmbeddedBrowser, reportEmbeddedBrowserVisibility } from './browser/research'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, isBrowserAnnotation } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { listSystemFonts } from './fonts'
 import { exportSlideDeck, exportSlideDeckToWorkspace } from './pptx-export'
@@ -72,6 +73,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     event.returnValue = true
   })
   const pages = new BrowserWorkspaceStore(profileDir)
+  const annotations = new BrowserAnnotationFiles(profileDir)
   const browser = new BrowserHost({ workspace: async scope => (await sessionWorkspace(scope)).cwd, readWorkspace: scope => pages.read(scope), saveWorkspace: (scope, state) => pages.write(scope, state), removeWorkspace: scope => pages.remove(scope) }),
     previews = new HtmlPreviewHost(),
     office = new OfficePreviewHost()
@@ -98,6 +100,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   }
   setSessionDeletedListener((accountId, sessionId) => {
     browser.forgetSession(accountId, sessionId)
+    void annotations.remove({ accountId, sessionId }).catch(error => console.warn('[browser] 批注素材清理失败:', error))
     previews.release(accountId, sessionId, undefined, true)
     office.release(accountId, sessionId, undefined, true)
   })
@@ -212,6 +215,30 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   handle('workspace:browser:capture', (args): [unknown] => [scope(args[0])], async (event, value) => {
     const { owner, scope } = await browserScope(event, value)
     return browser.capture(owner, scope)
+  })
+  handle('workspace:browser:annotation-pick', args => [scope(args[0])] as [unknown], async (event, value) => {
+    const { owner, scope: target } = await browserScope(event, value)
+    const capture = await browser.pickAnnotation(owner, target)
+    if (!capture) return null
+    activeScope(target)
+    return annotations.capture(target, capture)
+  })
+  handle('workspace:browser:annotation-capture', args => [scope(args[0])] as [unknown], async (event, value) => {
+    const { owner, scope: target } = await browserScope(event, value)
+    const capture = await browser.captureAnnotation(owner, target)
+    activeScope(target)
+    return annotations.capture(target, capture)
+  })
+  handle('workspace:browser:annotation-cancel', args => [scope(args[0])] as [unknown], (event, value) => browser.cancelAnnotation(ownerOf(event), browserTarget(value)))
+  handle('workspace:browser:annotation-mark', args => [scope(args[0]), args[1]] as [unknown, unknown], (event, value, annotation) => {
+    const owner = ownerOf(event), target = browserTarget(value)
+    if (!isBrowserAnnotation(annotation)) throw new Error(ErrorCode.annotationInvalid)
+    return browser.markAnnotations(owner, target, annotation)
+  })
+  handle('workspace:browser:annotation-save', args => [scope(args[0]), args[1], args[2]] as [unknown, unknown, unknown], async (event, value, annotation, image) => {
+    ownerOf(event)
+    const target = activeScope(value)
+    return annotations.save(target, annotation as import('@monkeyai/protocol').BrowserAnnotation, image as string)
   })
   handle('workspace:browser:navigate', (args): [unknown, string, number | undefined] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192), args[2] === undefined ? undefined : integer(args[2], ErrorCode.invalidBrowserUrl, 0, Number.MAX_SAFE_INTEGER)], async (event, value, input, navigationId) => {
     const { owner, scope } = await browserScope(event, value)

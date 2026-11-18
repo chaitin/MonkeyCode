@@ -17,6 +17,8 @@ export type { DirectoryRequest, DirectoryCreateRequest, DirectoryCreated, Direct
 export { configReadRevision, CONFIG_RESOURCE_READ_METHODS, isConfigResourceRead } from './config-reads.ts'
 export { latestGoal } from './goal.ts'
 export type { GoalPreferences, SessionGoal, SessionGoalSummary, SessionGoalRequest, SessionGoalResult } from './goal'
+export { BROWSER_ANNOTATION_LIMITS, isBrowserAnnotation, browserAnnotationText } from './browser-annotations.ts'
+export type { BrowserAnnotation, BrowserAnnotationItem, BrowserAnnotationRect } from './browser-annotations'
 export { SESSION_STATE_DETAIL_FIELDS } from './sessions.ts'
 export { parseInteractionReference, checkedInteractionBody, INTERACTION_ANSWER_MAX_BYTES, assertInteractionAnswerSize } from './interactions.ts'
 export type { InteractionReference, InteractionBody } from './interactions'

@@ -1,0 +1,175 @@
+/**
+ * [INPUT]: 依赖共享调试租约、可见原生页面和按账号隔离的本机素材目录。
+ * [OUTPUT]: 原生无副作用点选、固定 PNG 捕获及不可变批注附件保存；不读取网页正文。
+ * [POS]: 批注宿主边界；用户正文从不注入网页，底图不进入模型附件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { createHash, randomUUID } from 'node:crypto'
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { nativeImage, type WebContents } from 'electron'
+import type { BrowserAnnotationCapture, WorkspaceScope, FileAttachment } from '@monkeyai/host-bridge'
+import { ErrorCode, BROWSER_ANNOTATION_LIMITS as LIMITS, isBrowserAnnotation, type BrowserAnnotation, type BrowserAnnotationRect } from '@monkeyai/protocol'
+import { browserDebugger } from './debugger-session'
+
+const pickers = new WeakMap<WebContents, () => void>()
+const documentTokens = new WeakMap<WebContents, { id: string }>()
+const captureCleanup = new WeakMap<WebContents, () => Promise<void>>()
+export function setAnnotationCaptureCleanup(contents: WebContents, cleanup: () => Promise<void>): void { captureCleanup.set(contents, cleanup) }
+function documentToken(contents: WebContents) {
+  let token = documentTokens.get(contents)
+  if (!token) {
+    token = { id: randomUUID() }; documentTokens.set(contents, token)
+    const current = token
+    contents.on('did-start-navigation', (event: { isMainFrame?: boolean; isInPlace?: boolean }, _url?: string, inPlace?: boolean, mainFrame?: boolean) => {
+      if ((event.isMainFrame ?? mainFrame) && !(event.isInPlace ?? inPlace)) current.id = randomUUID()
+    })
+  }
+  return token.id
+}
+export function cancelBrowserAnnotation(contents: WebContents): void { pickers.get(contents)?.() }
+export async function captureBrowserAnnotation(contents: WebContents, rect: BrowserAnnotationRect = { x: 0, y: 0, width: 1, height: 1 }): Promise<BrowserAnnotationCapture> {
+  await captureCleanup.get(contents)?.()
+  const token = documentToken(contents), url = contents.getURL(), title = contents.getTitle()
+  const geometry = await contents.executeJavaScriptInIsolatedWorld(1971, [{ code: 'JSON.stringify([scrollX,scrollY,innerWidth,innerHeight,devicePixelRatio])' }])
+  const image = await contents.capturePage()
+  const after = await contents.executeJavaScriptInIsolatedWorld(1971, [{ code: 'JSON.stringify([scrollX,scrollY,innerWidth,innerHeight,devicePixelRatio])' }])
+  if (geometry !== after || contents.isDestroyed() || contents.getURL() !== url || documentToken(contents) !== token || image.isEmpty()) throw new Error(ErrorCode.annotationCaptureChanged)
+  const { width, height } = image.getSize(), bytes = image.toPNG()
+  if (!width || !height || width * height > LIMITS.pixels || Math.max(width, height) > LIMITS.edge || bytes.length > LIMITS.bytes) throw new Error(ErrorCode.annotationCaptureTooLarge)
+  return { id: createHash('sha256').update(token + String(geometry)).update(bytes).digest('hex'), dataUrl: 'data:image/png;base64,' + bytes.toString('base64'), baseUri: '', url, title: title.slice(0, 1024), capturedAt: Date.now(), width, height, rect }
+}
+export function pickBrowserAnnotation(contents: WebContents): Promise<BrowserAnnotationCapture | null> {
+  cancelBrowserAnnotation(contents)
+  const release = browserDebugger(contents, true)
+  return new Promise((resolvePick, reject) => {
+    let finished = false, selecting = false
+    const send = (method: string, params: Record<string, unknown> = {}, sessionId?: string) => sessionId ? contents.debugger.sendCommand(method, params, sessionId) : contents.debugger.sendCommand(method, params)
+    const sessions = new Set<string>()
+    const cleanup = async () => {
+      contents.debugger.removeListener('message', onMessage)
+      contents.debugger.removeListener('detach', cancel)
+      contents.removeListener('before-input-event', onKey)
+      contents.removeListener('did-start-navigation', cancelNavigation)
+      contents.removeListener('destroyed', cancel)
+      if (pickers.get(contents) === cancel) pickers.delete(contents)
+      if (!contents.isDestroyed()) {
+        await Promise.allSettled([undefined, ...sessions].map(sessionId => send('Overlay.setInspectMode', { mode: 'none', highlightConfig: {} }, sessionId)))
+        await send('Overlay.hideHighlight').catch(() => {})
+      }
+      release()
+    }
+    const finish = async (capture?: BrowserAnnotationCapture, error?: unknown) => {
+      if (finished) return
+      finished = true
+      await cleanup()
+      if (error) reject(error)
+      else resolvePick(capture ?? null)
+    }
+    function cancel() { void finish() }
+    function cancelNavigation(event: { isMainFrame?: boolean }, _url?: string, _inPlace?: boolean, mainFrame?: boolean) { if (event.isMainFrame ?? mainFrame) cancel() }
+    function onKey(event: { preventDefault(): void }, input: { key: string; type: string }) {
+      if (input.key === 'Escape' && input.type === 'keyDown') { event.preventDefault(); cancel() }
+    }
+    async function enable(sessionId?: string) {
+      await send('DOM.enable', {}, sessionId)
+      if (finished) return
+      await send('Overlay.enable', {}, sessionId)
+      if (finished) return
+      await send('Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig: { showInfo: false, contentColor: { r: 247, g: 91, b: 55, a: 0.12 }, borderColor: { r: 247, g: 91, b: 55, a: 1 } } }, sessionId)
+      if (finished) await send('Overlay.setInspectMode', { mode: 'none', highlightConfig: {} }, sessionId).catch(() => {})
+    }
+    function onMessage(_event: unknown, method: string, params: { backendNodeId?: number; sessionId?: string; targetInfo?: { type?: string } }, sessionId?: string) {
+      if (finished) return
+      if (method === 'Target.attachedToTarget' && params.targetInfo?.type === 'iframe' && params.sessionId) {
+        sessions.add(params.sessionId)
+        // 跨进程页面无法获得可靠根视口坐标时明确转区域批注，不发送错误坐标。
+        void enable(params.sessionId).catch(() => {})
+      }
+      if (method !== 'Overlay.inspectNodeRequested' || selecting || !params.backendNodeId) return
+      selecting = true
+      void (async () => {
+        if (sessionId) throw new Error(ErrorCode.annotationUseRegion)
+        const model = await send('DOM.getBoxModel', { backendNodeId: params.backendNodeId }, sessionId) as { model: { border: number[] } }
+        const metrics = await send('Page.getLayoutMetrics') as { cssVisualViewport?: { clientWidth: number; clientHeight: number }; visualViewport: { clientWidth: number; clientHeight: number } }
+        const view = metrics.cssVisualViewport ?? metrics.visualViewport, quad = model.model.border
+        const xs = [quad[0], quad[2], quad[4], quad[6]], ys = [quad[1], quad[3], quad[5], quad[7]]
+        const x = Math.max(0, Math.min(...xs) / view.clientWidth), y = Math.max(0, Math.min(...ys) / view.clientHeight)
+        const right = Math.min(1, Math.max(...xs) / view.clientWidth), bottom = Math.min(1, Math.max(...ys) / view.clientHeight)
+        if (right <= x || bottom <= y) throw new Error(ErrorCode.annotationUseRegion)
+        await send('Overlay.setInspectMode', { mode: 'none', highlightConfig: {} })
+        await send('Overlay.hideHighlight')
+        const capture = await captureBrowserAnnotation(contents, { x, y, width: right - x, height: bottom - y })
+        await finish(capture)
+      })().catch(error => { void finish(undefined, error) })
+    }
+    pickers.set(contents, cancel)
+    contents.debugger.on('message', onMessage)
+    contents.debugger.on('detach', cancel)
+    contents.on('before-input-event', onKey)
+    contents.on('did-start-navigation', cancelNavigation)
+    contents.on('destroyed', cancel)
+    void enable().catch(error => { void finish(undefined, error) })
+  })
+}
+
+export class BrowserAnnotationFiles {
+  private writes = new Map<string, Promise<unknown>>()
+  constructor(private readonly directory: (accountId: string) => string) {}
+  private root(scope: WorkspaceScope): string { return join(this.directory(scope.accountId), 'browser-annotations', scope.sessionId) }
+  private png(dataUrl: string): Buffer {
+    if (typeof dataUrl !== 'string' || dataUrl.length > Math.ceil(LIMITS.bytes * 4 / 3) + 64 || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(dataUrl)) throw new Error(ErrorCode.annotationInvalidImage)
+    const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64')
+    if (bytes.length < 24 || bytes.length > LIMITS.bytes || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new Error(ErrorCode.annotationInvalidImage)
+    const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20)
+    if (!width || !height || width * height > LIMITS.pixels || Math.max(width, height) > LIMITS.edge) throw new Error(ErrorCode.annotationCaptureTooLarge)
+    return bytes
+  }
+  private async write(scope: WorkspaceScope, name: string, bytes: Buffer): Promise<string> {
+    const root = this.root(scope)
+    const previous = this.writes.get(root) ?? Promise.resolve()
+    const operation = previous.catch(() => {}).then(() => this.writeFile(root, name, bytes))
+    this.writes.set(root, operation)
+    try { return await operation } finally { if (this.writes.get(root) === operation) this.writes.delete(root) }
+  }
+  private async writeFile(root: string, name: string, bytes: Buffer): Promise<string> {
+    await mkdir(root, { recursive: true, mode: 0o700 })
+    const path = join(root, name)
+    const existing = await lstat(path).catch(() => null)
+    if (existing) {
+      if (!existing.isFile() || existing.isSymbolicLink() || existing.size !== bytes.length || !(await readFile(path)).equals(bytes)) throw new Error(ErrorCode.annotationInvalidImage)
+      return pathToFileURL(path).href
+    }
+    const usage = await Promise.all((await readdir(root)).map(name => stat(join(root, name)).then(info => info.size)))
+    if (usage.reduce((a, b) => a + b, 0) + bytes.length > 256 * 1024 * 1024) throw new Error(ErrorCode.annotationStorageFull)
+    const temporary = join(root, randomUUID() + '.tmp')
+    const file = await open(temporary, 'wx', 0o600)
+    try {
+      try { await file.writeFile(bytes); await file.sync() } finally { await file.close() }
+      await rename(temporary, path)
+    } catch (error) { await rm(temporary, { force: true }).catch(() => {}); throw error }
+    return pathToFileURL(path).href
+  }
+  async remove(scope: WorkspaceScope): Promise<void> {
+    const root = this.root(scope)
+    await this.writes.get(root)?.catch(() => {})
+    await rm(root, { recursive: true, force: true })
+  }
+  async capture(scope: WorkspaceScope, capture: BrowserAnnotationCapture): Promise<BrowserAnnotationCapture> {
+    const bytes = this.png(capture.dataUrl)
+    const baseUri = await this.write(scope, createHash('sha256').update(bytes).digest('hex') + '-base.png', bytes)
+    return { ...capture, baseUri }
+  }
+  async save(scope: WorkspaceScope, annotation: BrowserAnnotation, image: string): Promise<FileAttachment> {
+    if (!isBrowserAnnotation(annotation) || !annotation.baseUri) throw new Error(ErrorCode.annotationInvalid)
+    const path = fileURLToPath(annotation.baseUri)
+    if (dirname(resolve(path)) !== resolve(this.root(scope)) || !path.endsWith('-base.png')) throw new Error(ErrorCode.annotationInvalid)
+    const info = await lstat(path)
+    if (!info.isFile() || info.isSymbolicLink() || info.size > LIMITS.bytes || await realpath(path) !== join(await realpath(this.root(scope)), basename(path))) throw new Error(ErrorCode.annotationInvalidImage)
+    const base = nativeImage.createFromBuffer(await readFile(path)), bytes = this.png(image), marked = nativeImage.createFromBuffer(bytes)
+    const size = marked.getSize(), baseSize = base.getSize()
+    if (marked.isEmpty() || base.isEmpty() || size.width !== annotation.width || size.height !== annotation.height || baseSize.width !== size.width || baseSize.height !== size.height) throw new Error(ErrorCode.annotationInvalidImage)
+    return { name: '网页批注-' + annotation.items.length + '.png', uri: await this.write(scope, createHash('sha256').update(bytes).digest('hex') + '.png', bytes), size: bytes.length, browserAnnotation: annotation }
+  }
+}

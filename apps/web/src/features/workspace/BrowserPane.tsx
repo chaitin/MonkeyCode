@@ -8,18 +8,23 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Globe02Icon } from '@hugeicons/core-free-icons'
+import { AiDrawingIcon, Globe02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 import { inspirationLogo, inspirationLogoBackground, inspirationRegion, inspirationSiteMark, inspirationSites, inspirationWindow, INSPIRATION_CATEGORY_ORDER, INSPIRATION_VISIBLE_COUNT, type InspirationCategoryId, type InspirationRegion, type InspirationSite } from './browser-inspiration'
 import { BrowserLoginOffer, BrowserChrome } from './BrowserChrome'
+import { BrowserAnnotationEditor } from '@/entities/image-preview/BrowserAnnotationEditor'
+import { annotationError } from '@/entities/image-preview/browser-annotation'
+import type { BrowserAnnotationCapture, FileAttachment } from '@monkeyai/host-bridge'
 import { NativeViewport } from './NativeViewport'
+
+export interface BrowserAnnotationActions { available: boolean; find(id: string): FileAttachment | undefined; save(file: FileAttachment): boolean }
 
 const MAX_BROWSER_TABS = 16
 
-export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel }: {
+export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel, annotation }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -39,9 +44,13 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   surfaceNavigation?: ReactNode
   navigationOnly?: boolean
   onClosePanel?(): void
+  annotation?: BrowserAnnotationActions
 }) {
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
+  const [annotationCapture, setAnnotationCapture] = useState<{ capture: BrowserAnnotationCapture; region: boolean; selectedId?: string } | null>(null)
+  const [annotationPicking, setAnnotationPicking] = useState(false)
+  const annotationEpoch = useRef(0)
   const [url, setUrl] = useState('')
   const [state, setState] = useState<BrowserState | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -363,14 +372,53 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     address.current?.focus()
     address.current?.select()
   }, [activeTab])
+  useEffect(() => {
+    annotationEpoch.current++
+    setAnnotationCapture(null)
+    setAnnotationPicking(false)
+    const target = { ...scope, tabId: activeTab }
+    return () => { annotationEpoch.current++; void host.browser.cancelAnnotation?.(target).catch(() => {}) }
+  }, [scope.accountId, scope.sessionId, activeTab, active])
+  useEffect(() => host.browser.onAnnotationMarker?.(value => {
+    if (!active || value.accountId !== scope.accountId || value.sessionId !== scope.sessionId || (value.tabId || 'main') !== activeTab) return
+    const file = annotation?.find(value.id), data = file?.browserAnnotation
+    if (!data?.baseUri) { toast.info('此批注已发送或移除，可在聊天记录中查看固定截图'); return }
+    const epoch = annotationEpoch.current
+    void host.previewAttachment(data.baseUri).then(preview => {
+      if (epoch !== annotationEpoch.current || preview.kind !== 'image') return
+      setAnnotationCapture({ capture: { ...data, baseUri: data.baseUri!, dataUrl: preview.dataUrl, rect: data.items.find(item => item.id === value.itemId)?.rect ?? data.items[0].rect }, region: false, selectedId: value.itemId })
+    }).catch(error => toast.error(annotationError(error)))
+  }), [active, scope.accountId, scope.sessionId, activeTab, annotation])
+  const startAnnotation = async (region = false) => {
+    if (annotationPicking || !annotation || !active) return
+    const epoch = annotationEpoch.current
+    setAnnotationPicking(true)
+    try {
+      const capture = region ? await host.browser.captureAnnotation!(targetRef.current) : await host.browser.pickAnnotation!(targetRef.current)
+      if (!capture || epoch !== annotationEpoch.current) return
+      const image = new Image(); image.src = capture.dataUrl; await image.decode()
+      if (epoch === annotationEpoch.current) setAnnotationCapture({ capture, region })
+    } catch (error) { if (epoch === annotationEpoch.current) toast.error(annotationError(error)) }
+    finally { if (epoch === annotationEpoch.current) setAnnotationPicking(false) }
+  }
   const viewScope: BrowserTarget = { ...scope, tabId: activeTab }
   const blank = !state || state.url === 'about:blank'
   const viewport = (
-    <NativeViewport surface="browser" identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && hydrated && restored?.ok && !visibleContent && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
+    <NativeViewport surface="browser" identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && !annotationCapture && hydrated && restored?.ok && !visibleContent && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
       snapshotKey={state && state.url !== 'about:blank' && !state.error ? JSON.stringify([state.url, state.loading, activeTab]) : null}
       show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept} hide={() => host.browser.hide(viewScope)}
       capture={() => host.browser.capture(viewScope)} onError={() => setError('host')}>
-      {visibleContent ?? (error ? (
+      {annotationCapture && annotation ? <BrowserAnnotationEditor key={annotationCapture.capture.id} capture={annotationCapture.capture} region={annotationCapture.region}
+        initial={annotation.find(annotationCapture.capture.id)?.browserAnnotation} selectedId={annotationCapture.selectedId}
+        onClose={() => setAnnotationCapture(null)}
+        onCommit={async (value, image) => {
+          const epoch = annotationEpoch.current
+          const file = await host.browser.saveAnnotation!(scope, value, image)
+          if (epoch !== annotationEpoch.current) throw new Error('会话已切换，本次批注未加入新会话')
+          if (!annotation.save(file)) throw new Error('聊天输入框暂不可用，批注已保留，请稍后重试')
+          void host.browser.markAnnotations?.(viewScope, value).then(marked => { if (!marked && epoch === annotationEpoch.current) toast.info('批注已加入聊天；网页已变化，未叠加旧画面的标记') }).catch(() => {})
+          setAnnotationCapture(null)
+        }} /> : visibleContent ?? (error ? (
         <div className="workspace-placeholder" role="alert">
           <GlobePlaceholder />
           <p>{t('workspace.browser.errors.' + error)}</p>
@@ -402,7 +450,15 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
         onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel}
         onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked}
         onImportCookies={canImportCookies ? importChrome : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing}
-        toolbarStart={toolbarStart} toolbarEnd={toolbarEnd}
+        toolbarStart={toolbarStart} toolbarEnd={<>
+          {annotation && host.browser.pickAnnotation && <Button type="button" size="sm" variant="ghost" disabled={Boolean(!annotation.available || visibleContent || blank || state?.loading || annotationCapture)} aria-pressed={annotationPicking}
+            title={!annotation.available ? '当前运行时不支持批注，请更新并重启客户端' : annotationPicking ? '按 Esc 取消选择' : '选择网页元素并添加批注'}
+            onClick={() => { if (annotationPicking) void host.browser.cancelAnnotation?.(targetRef.current); else void startAnnotation() }}>
+            <HugeiconsIcon icon={AiDrawingIcon} size={15} />{annotationPicking ? '取消' : '批注'}
+          </Button>}
+          {annotation && host.browser.captureAnnotation && <Button type="button" size="sm" variant="ghost" disabled={Boolean(!annotation.available || visibleContent || blank || state?.loading || annotationCapture || annotationPicking)} title="为 Canvas、视频或任意画面框选批注" onClick={() => void startAnnotation(true)}>框选</Button>}
+          {toolbarEnd}
+        </>}
       />
       {chromeOffer && active && <BrowserLoginOffer
         canImport={Boolean(state?.url && state.url !== 'about:blank')}

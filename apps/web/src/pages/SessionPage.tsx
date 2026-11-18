@@ -12,7 +12,7 @@
  * 聊天与产物区共用同款卡片和菜单，只向当前输入框追加正文或设备附件，不覆盖草稿或自动发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { supportsMessageQuotes } from '@/services/acp'
+import { supportsBrowserAnnotations, supportsMessageQuotes } from '@/services/acp'
 import { MessageQuoteCard, MessageQuoteControls, type MessageQuoteControlsHandle } from '@/features/sessions/MessageQuote'
 import { QuoteRecovery, type QuoteRecoveryHandle } from '@/features/sessions/QuoteRecovery'
 import type { MessageQuote } from '@monkeyai/protocol'
@@ -180,6 +180,7 @@ export function SessionPage() {
   const quoteMessage = useCallback((quote: MessageQuote) => { void composerRef.current?.quoteMessage(quote) }, [])
   const quotesAvailable = ready && supportsMessageQuotes()
   const addToChat = useCallback((text: string, files: FileAttachment[]) => { composerRef.current?.insertMessage(text, files) }, [])
+  const browserAnnotations = ready ? { available: supportsBrowserAnnotations(), find: (id: string) => composerRef.current?.findAnnotation(id), save: (file: FileAttachment) => composerRef.current?.insertAnnotation(file) ?? false } : undefined
   const renderDeliverable = useCallback<NonNullable<ComponentProps<typeof SessionTools>['renderDeliverable']>>((item, origin) =>
     <DeliverableCard item={item} sessionId={origin.sessionId} cwd={origin.cwd} onOpenFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onAddToChat={ready ? addToChat : undefined} />,
   [workspace.openWorkspaceFile, workspace.openBrowser, ready, addToChat])
@@ -439,6 +440,7 @@ export function SessionPage() {
               disabled={!quotesAvailable || awaitingUserChoice} onRestore={draft => composerRef.current?.restoreQuoteDraft(draft) ?? false} />
             <ConversationComposer
               ref={composerRef}
+              annotationsAvailable={supportsBrowserAnnotations()}
               prepareQuoteSend={draft => quoteRecovery.current!.prepare(draft)}
               appearance={view.design ? 'canvas' : 'default'}
               selectedCanvasNodes={view.design && canvasSelection?.nodeIds.length ? canvasSelectedContentNodes(canvasDocument?.nodes ?? [], canvasSelection?.nodeIds ?? []).map(node => ({ id: node.id, title: node.title?.trim() || node.id, ...(node.type === 'text' && node.content.trim() ? { preview: node.content.replace(/\s+/g, ' ').trim().slice(0, 160) } : {}) })) : undefined}
@@ -532,7 +534,7 @@ export function SessionPage() {
     <div className="chat-page flex h-full flex-col">
       {sessionHeader}{conversation}
       <WorkspaceToolsPortal key="tools">
-        <SessionTools key={JSON.stringify(workspace.scope)} design={Boolean(view.design)} cwd={view.cwd} files={view.files} canvasDisabled={expertDisabled} onEnableCanvas={async () => { try { await setExpert(view.id, 'monkeyai-design') } catch (error) { throw new Error(errorMessage(error)) } }} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} renderDeliverable={renderDeliverable}
+        <SessionTools annotation={browserAnnotations} key={JSON.stringify(workspace.scope)} design={Boolean(view.design)} cwd={view.cwd} files={view.files} canvasDisabled={expertDisabled} onEnableCanvas={async () => { try { await setExpert(view.id, 'monkeyai-design') } catch (error) { throw new Error(errorMessage(error)) } }} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} renderDeliverable={renderDeliverable}
           deck={isDeck} panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool}
           preview={view.design && showsBrowserPreview ? {
             designPath: view.design.localDesignPath,
