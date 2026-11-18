@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖兼容旧原生事件的日志解码、投影、活动时间恢复与原子文件写入。
- * [OUTPUT]: 恢复独立交付账本的最大修订；提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录；检查点保留已投影的 Goal 标识，恢复不重复目标输入。
+ * [OUTPUT]: 交付回执作为真实协议记录且不生成正文或成果；恢复独立交付账本的最大修订；提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录；检查点保留已投影的 Goal 标识，恢复不重复目标输入。
  * [POS]: 旧检查点从原始事件补全任务名称，不继承过期名称；会话存储入口；上报队列不进入 meta.json。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,7 +29,7 @@ const OutlineTextChars = 200
 
 const maxPageBytes = 8 * 1024 * 1024
 
-var conversationRequests = map[string]bool{"session/sendMessage": true, "session/steer": true, "session/switchMode": true, "session/setThinking": true, "session/compact": true, "session/destroy": true, "cancel": true, "permission/respond": true, "question/respond": true}
+var conversationRequests = map[string]bool{"session/sendMessage": true, "session/steer": true, "session/switchMode": true, "session/setThinking": true, "session/compact": true, "session/destroy": true, "cancel": true, "permission/respond": true, "question/respond": true, "delivery/respond": true}
 
 type checkpoint struct {
 	SchemaVersion    int    `json:"schema_version"`

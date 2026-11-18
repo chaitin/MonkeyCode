@@ -38,6 +38,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `present-files.test.ts`：验证内置成果交付动作、真实标题与安全文件名摘要；参数不变成自动导航或新的成果事实。
 - `browser-annotations.test.ts`：编号、Unicode 预算、底图隔离、草稿恢复与历史复用的纯数据回归。
 - `browser-annotation-preview.html` / `browser-annotation-preview.tsx`：真实 BrowserPane、输入框和批注组件的隔离 Electron 夹具，不连接真实账号或模型。
 

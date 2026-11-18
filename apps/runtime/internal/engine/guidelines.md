@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `present_files.go` / `present_files_test.go`：接收内置交付请求，身份与 arguments 分离，回传真实结果或错误并核对确认；新建与恢复按引擎能力协商 presentFiles，合并而不覆盖 goalMode。
+
 - `goal.go` / `goal_test.go`：显式协商 Goal 能力与恢复确认，转发幂等控制、新建目标 Token 预算、并发版本和持久快照；普通轮次结束不等于目标完成。
 - `goal_integration_test.go`：显式指定真实引擎，用本机模型协议替身验证目标循环、暂停重试、编辑、重启确认、独立问答、完成与清除；真实事件进入存储后，目标输入先于助手输出，内部续跑不冒充用户且重启不重复。
 

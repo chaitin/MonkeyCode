@@ -357,6 +357,14 @@ func (e *OhMyAgent) dispatch(method string, raw json.RawMessage) {
 		for _, handler := range e.handlers.Permission {
 			handler(request)
 		}
+	case "delivery/request":
+		var request DeliveryRequest
+		if json.Unmarshal(raw, &request) != nil || request.RequestID == "" || request.SessionID == "" || request.ToolCallID == "" {
+			return
+		}
+		for _, handler := range e.handlers.Delivery {
+			handler(&request)
+		}
 	case "question/request":
 		requestID := stringify(params["request_id"])
 		e.mu.Lock()
@@ -487,9 +495,16 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 		request["tool_use_summaries"] = *params.ToolUseSummaries
 	}
 	e.toolSummaryMu.Unlock()
+	var hostCapabilities []string
+	if e.Info().Has("presentFiles") {
+		hostCapabilities = append(hostCapabilities, "presentFiles")
+	}
 	if params.GoalMode && e.Info().Has("goalMode") {
-		request["host_capabilities"] = []string{"goalMode"}
+		hostCapabilities = append(hostCapabilities, "goalMode")
 		request["goal_resume_policy"] = "confirm"
+	}
+	if len(hostCapabilities) > 0 {
+		request["host_capabilities"] = hostCapabilities
 	}
 	if params.SessionID != "" {
 		request["session_id"] = params.SessionID

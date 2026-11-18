@@ -4,7 +4,7 @@
  * [POS]: 含多段引用数量、总预算与旧端提示、失败备份和“跳转原文”导航文案的全局中文界面资源，聚合浏览器、计费与设置模块文本。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
- * 成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供“查看源码”入口。
+ * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供“查看源码”入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingZh } from './image-processing.ts'
@@ -533,7 +533,7 @@ export default {
       command: '执行命令', read: '读取文件', write: '写入文件', edit: '修改文件', patch: '应用修改', editNotebook: '修改笔记本',
       glob: '查找文件', grep: '搜索内容', code: '查看代码信息', agent: '委派任务', taskUpdate: '更新任务', taskOutput: '查看任务结果', taskStop: '停止任务',
       webFetch: '读取网页', webSearch: '搜索网页', skill: '使用技能', skillSearch: '搜索技能', toolSearch: '搜索工具', capabilitySearch: '查找工具和技能', skillLoad: '加载技能', toolLoad: '加载工具',
-      listResources: '列出资源', readResource: '读取资源', enterPlan: '开始规划', exitPlan: '完成规划', ask: '询问用户',
+      listResources: '列出资源', readResource: '读取资源', enterPlan: '开始规划', exitPlan: '完成规划', ask: '询问用户', presentFiles: '交付成果',
       sendMessage: '发送协作消息', sendUserMessage: '发送消息', workflow: '执行工作流', enterWorktree: '创建独立工作区', exitWorktree: '退出独立工作区',
       memoryRead: '读取记忆', memoryWrite: '保存记忆', memorySearch: '搜索记忆', memoryDelete: '删除记忆',
       commandBackground: '后台运行命令', agentBackground: '后台委派任务', agentResume: '唤醒子代理', schedule: '创建定时任务', scheduleList: '查看定时任务', scheduleDelete: '删除定时任务',

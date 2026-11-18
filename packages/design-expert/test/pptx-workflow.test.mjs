@@ -7,7 +7,7 @@ const workflow = JSON.parse(await readFile(new URL('skills/ppt-designer/workflow
 const route = workflow.routes.find(route => route.id === 'create-deck')
 const step = id => route.steps.find(step => step.id === id)
 const exporter = 'mcp__monkeyai-canvas__canvas_export_pptx'
-const present = 'mcp__monkey_deliverables__present_files'
+const present = 'PresentFiles'
 
 test('PPT 所有转移与实际前置步骤有效', () => {
   for (const route of workflow.routes) {
@@ -47,7 +47,7 @@ test('四次导出只能凭真实执行回执自动推进，每步一次且先�
 test('交付必须登记真实成果并请求现有预览，不把生成留给用户', () => {
   for (const id of ['deliver', 'deliver-with-issues']) {
     assert.deepEqual(step(id).outcome_prerequisites.completed, [[present]])
-    assert.match(step(id).instructions, /present_files.*display=auto/)
+    assert.match(step(id).instructions, /PresentFiles.*display=auto/)
     assert.match(step(id).instructions, /用户明确不要打开时用 none/)
     assert.match(step(id).instructions, /不要求用户点击按钮生成/)
   }

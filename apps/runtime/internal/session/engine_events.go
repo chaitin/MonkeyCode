@@ -27,6 +27,7 @@ func (m *Manager) bindEngine() {
 	handlers.Event = append(handlers.Event, m.onEngineEvent)
 	handlers.Permission = append(handlers.Permission, m.onPermission)
 	handlers.Question = append(handlers.Question, m.onQuestion)
+	handlers.Delivery = append(handlers.Delivery, m.onDeliveryRequest)
 	handlers.RequestCancelled = append(handlers.RequestCancelled, func(info engine.RequestCancelled) {
 		m.mu.Lock()
 		_, ok := m.sessions[info.SessionID]

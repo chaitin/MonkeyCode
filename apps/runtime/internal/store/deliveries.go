@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 )
 
-const DeliveryToolName = "mcp__monkey_deliverables__present_files"
+const DeliveryToolName = "PresentFiles"
 
 type Deliverable struct {
 	ID         string `json:"id"`
@@ -88,7 +88,7 @@ func (s *Store) DeliveryCall(id, callID string) (*DeliveryCall, error) {
 	}
 	tool := st.pending.toolCalls[callID]
 	if tool == nil || tool.Name != DeliveryToolName || tool.Status != "in_progress" {
-		return nil, errors.New("交付必须来自当前轮次的真实 present_files 调用")
+		return nil, errors.New("交付必须来自当前轮次的真实 PresentFiles 调用")
 	}
 	c := &DeliveryCall{TurnID: st.pending.id, Cwd: st.info.Cwd, Input: append(json.RawMessage{}, tool.Input...)}
 	for _, m := range st.pending.messages {

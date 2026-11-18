@@ -4,7 +4,7 @@
  * [POS]: 与中文资源键结构保持一致，包含多段引用数量、总预算与旧端提示、失败备份及“Jump to source”原文导航的英文界面文案。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
- * 成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供 View source 入口。
+ * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供 View source 入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingEn } from './image-processing.ts'
@@ -554,7 +554,7 @@ export default {
       command: 'Run command', read: 'Read file', write: 'Write file', edit: 'Edit file', patch: 'Apply changes', editNotebook: 'Edit notebook',
       glob: 'Find files', grep: 'Search content', code: 'Inspect code', agent: 'Delegate task', taskUpdate: 'Update task', taskOutput: 'View task result', taskStop: 'Stop task',
       webFetch: 'Read webpage', webSearch: 'Search the web', skill: 'Use skill', skillSearch: 'Search skills', toolSearch: 'Search tools', capabilitySearch: 'Find tools and skills', skillLoad: 'Load skill', toolLoad: 'Load tools',
-      listResources: 'List resources', readResource: 'Read resource', enterPlan: 'Start planning', exitPlan: 'Finish planning', ask: 'Ask user',
+      listResources: 'List resources', readResource: 'Read resource', enterPlan: 'Start planning', exitPlan: 'Finish planning', ask: 'Ask user', presentFiles: 'Deliver files',
       sendMessage: 'Send agent message', sendUserMessage: 'Send message', workflow: 'Run workflow', enterWorktree: 'Create worktree', exitWorktree: 'Leave worktree',
       memoryRead: 'Read memory', memoryWrite: 'Save memory', memorySearch: 'Search memory', memoryDelete: 'Delete memory',
       commandBackground: 'Run command in background', agentBackground: 'Delegate background task', agentResume: 'Resume sub-agent', schedule: 'Schedule task', scheduleList: 'List scheduled tasks', scheduleDelete: 'Delete scheduled task',
