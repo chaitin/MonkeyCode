@@ -1,3 +1,7 @@
+// [INPUT]: 依赖账号 HTTP 替身、积分与反馈接口。
+// [OUTPUT]: 验证分页解析、错误信封、缓存与反馈上传。
+// [POS]: billing 包的控制面契约回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package billing
 
 import (

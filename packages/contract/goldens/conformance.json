@@ -241,6 +241,48 @@
       }
     }
   },
+  "_monkeyai/environments/specifications": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/environments/hosts": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/environments/runtime": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
   "_monkeyai/environments/change": {
     "notObject": {
       "code": -32602,
@@ -1115,6 +1157,20 @@
       }
     },
     "empty": "ok"
+  },
+  "_monkeyai/preferences/connector-credential/set": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_connectorId"
+      }
+    }
   },
   "_monkeyai/preferences/model-thinking/set": {
     "notObject": {

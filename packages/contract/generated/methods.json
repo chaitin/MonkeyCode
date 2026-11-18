@@ -540,10 +540,67 @@
       }
     },
     {
+      "name": "_monkeyai/environments/specifications",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "全局云电脑规格目录",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/environments/hosts",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "当前账号已授权的宿主与计价",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "page": {
+            "type": "number"
+          },
+          "page_size": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/environments/runtime",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "云电脑 runtime 版本与更新条件",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/environments/change",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "提交原始幂等键和目标代次；创建使用管理员默认规格",
+      "summary": "提交原始幂等键和目标代次；创建绑定规格版本，更新绑定 runtime 版本",
       "params": {
         "fields": {
           "serverUrl": {
@@ -557,8 +614,25 @@
               "create",
               "start",
               "stop",
-              "delete"
+              "delete",
+              "upgrade"
             ]
+          },
+          "specification_id": {
+            "type": "string",
+            "optional": true
+          },
+          "specification_version": {
+            "type": "number",
+            "optional": true
+          },
+          "host_id": {
+            "type": "string",
+            "optional": true
+          },
+          "version": {
+            "type": "string",
+            "optional": true
           },
           "name": {
             "type": "string",
@@ -576,7 +650,7 @@
             "type": "string"
           }
         },
-        "checks": "创建名称非空且不超过 128 UTF-8 字节，无首尾空白或控制字符；变更 ID 为 UUID、generation 为正安全整数；request_key 为 1–128 个协议字符"
+        "checks": "创建名称不超过 128 UTF-8 字节，所选规格绑定 ID 与正整数版本；旧创建可按原键重放。变更绑定环境 ID 和正整数代次，升级另绑定三段版本号。"
       }
     },
     {

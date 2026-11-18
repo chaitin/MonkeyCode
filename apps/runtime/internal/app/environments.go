@@ -1,18 +1,18 @@
 // [INPUT]: 依赖控制面云环境客户端、当前账号和 ACP 参数表。
-// [OUTPUT]: 注册云电脑列表、详情、操作历史和幂等变更，返回可判定与未知结果。
+// [OUTPUT]: 注册云电脑实例、规格、宿主、运行时与操作历史查询，转发幂等变更并区分确定和未知结果。
 // [POS]: 控制端账号代理；核对服务端与用户，远程执行通道不开放这些方法。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
-	"github.com/chaitin/MonkeyAI/runtime/internal/tunnel"
 )
 
 func environmentResult(data any, err error, write bool) any {
@@ -31,7 +31,7 @@ func environmentResult(data any, err error, write bool) any {
 		if api.Status == 401 {
 			code = "auth_required"
 		}
-		if api.Status == 403 {
+		if api.Status == 403 && api.Code != "host_access_denied" {
 			code = "permission_denied"
 		}
 		if api.Status == 404 && code == "unavailable" {
@@ -48,7 +48,7 @@ func environmentResult(data any, err error, write bool) any {
 }
 
 func (a *App) registerEnvironments() {
-	for _, name := range []string{"list", "get", "operations", "change"} {
+	for _, name := range []string{"list", "get", "operations", "change", "specifications", "hosts", "runtime"} {
 		a.withParams("_monkeyai/environments/"+name, func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 			if a.api == nil {
 				return environmentResult(nil, &controlplane.Error{Status: 401}, false), nil
@@ -59,7 +59,8 @@ func (a *App) registerEnvironments() {
 			var data any
 			var err error
 			id, _ := p["id"].(string)
-			if name == "list" || name == "operations" {
+			switch name {
+			case "list", "hosts", "operations":
 				page, size := p["page"].(float64), p["page_size"].(float64)
 				if page != math.Trunc(page) || size != math.Trunc(size) || page < 1 || page > 100000 || size < 1 || size > 100 {
 					return environmentResult(nil, controlplane.ErrEnvironmentInput, false), nil
@@ -70,18 +71,24 @@ func (a *App) registerEnvironments() {
 					if errors.As(err, &failure) && failure.Status == 404 {
 						err = &controlplane.Error{Status: 404, Code: "unsupported"}
 					}
+				} else if name == "hosts" {
+					data, err = a.api.EnvironmentHosts(ctx, int(page), int(size))
 				} else {
 					data, err = a.api.EnvironmentOperations(ctx, id, int(page), int(size))
 				}
-			} else if name == "get" {
+			case "get":
 				data, err = a.api.GetEnvironment(ctx, a.opts.UserID, id)
-			} else {
-				generation, _ := p["generation"].(float64)
-				if generation < 0 || generation > float64(tunnel.MaxSafeInteger) || generation != math.Trunc(generation) {
+			case "specifications":
+				data, err = a.api.EnvironmentSpecifications(ctx)
+			case "runtime":
+				data, err = a.api.EnvironmentRuntime(ctx, id)
+			case "change":
+				var change controlplane.EnvironmentChange
+				raw, errEncode := json.Marshal(p)
+				if errEncode != nil || json.Unmarshal(raw, &change) != nil {
 					return environmentResult(nil, controlplane.ErrEnvironmentInput, false), nil
 				}
-				label, _ := p["name"].(string)
-				data, err = a.api.MutateEnvironment(ctx, a.opts.UserID, p["action"].(string), id, label, p["request_key"].(string), uint64(generation))
+				data, err = a.api.MutateEnvironment(ctx, a.opts.UserID, change)
 			}
 			return environmentResult(data, err, name == "change"), nil
 		})

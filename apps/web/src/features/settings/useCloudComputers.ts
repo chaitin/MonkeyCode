@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖当前账号、云电脑控制面客户端与轮询间隔。
- * [OUTPUT]: 提供分页状态、跨页设备身份索引、退避刷新、待确认请求恢复和显式变更动作。
+ * [OUTPUT]: 提供服务端实例分页、跨页身份索引与变更提交；规格冲突后重读目录。
  * [POS]: 设备设置的云电脑状态；账号切换隔离迟到结果，读取失败保留最后快照并禁用操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ENVIRONMENT_POLL_MS, ENVIRONMENT_MAX_BACKOFF_MS, type CloudEnvironment, type EnvironmentIssue } from '@monkeyai/protocol'
+import { ENVIRONMENT_POLL_MS, ENVIRONMENT_MAX_BACKOFF_MS, type CloudEnvironment, type EnvironmentIssue, type EnvironmentSpecification } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
-import { environmentClient, type NewEnvironmentChange, type PendingEnvironmentChange } from '@/services/environments'
+import { environmentClient, type NewEnvironmentChange } from '@/services/environments'
 
 export function useCloudComputers(enabled: boolean, refreshKey: number) {
   const account = useAuth(state => state.account)
@@ -18,16 +18,16 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
   const [machinesIssue, setMachinesIssue] = useState<EnvironmentIssue | null>(null)
   const [page, setPage] = useState(1)
   const [supported, setSupported] = useState(false)
+  const [specifications, setSpecifications] = useState<EnvironmentSpecification[]>([])
+  const [catalogError, setCatalogError] = useState('')
+  const [catalogRevision, reloadCatalog] = useState(0)
   const [issue, setIssue] = useState<EnvironmentIssue | null>(null)
   const [actionIssue, setActionIssue] = useState<EnvironmentIssue | null>(null)
-  const [pending, setPending] = useState<PendingEnvironmentChange[]>([])
-  const [storageReady, setStorageReady] = useState(false)
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
   const alive = useRef(false)
   const sending = useRef(false)
   const readVersion = useRef(0)
-  const recordVersion = useRef(0)
   const refresh = useCallback(() => { readVersion.current++; setRevision(value => value + 1) }, [])
 
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
@@ -44,19 +44,6 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
     }).finally(() => { if (!controller.signal.aborted) setMachinesLoading(false) })
     return () => { controller.abort() }
   }, [client, enabled, refreshKey])
-  useEffect(() => {
-    if (!enabled || !client) return
-    if (sending.current) return
-    let canceled = false
-    const version = recordVersion.current
-    void client.pending().then(records => {
-      if (!canceled && version === recordVersion.current) { setPending(records); setStorageReady(true) }
-    }).catch(() => {
-      if (!canceled && version === recordVersion.current) { setStorageReady(false); setActionIssue({ code: 'environment_storage_unavailable', uncertain: false }) }
-    })
-    return () => { canceled = true }
-  }, [client, enabled, refreshKey])
-
   useEffect(() => {
     if (!enabled || !client) return
     let canceled = false, delay = ENVIRONMENT_POLL_MS
@@ -84,19 +71,43 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
     return () => { canceled = true; clearTimeout(timer) }
   }, [client, enabled, page, revision, refreshKey])
 
-  const change = async (input: NewEnvironmentChange | PendingEnvironmentChange): Promise<boolean> => {
-    if (!client || sending.current || !storageReady) return false
-    if (!('key' in input) && (pending.length || issue || !supported)) return false
-    readVersion.current++; recordVersion.current++
+  useEffect(() => {
+    setSpecifications([])
+    setCatalogError('')
+    if (!enabled || !supported || !client) return
+    let active = true
+    void client.specifications().then(result => {
+      if (!active) return
+      if (result.error) setCatalogError(['not_found', 'unsupported'].includes(result.error.code) ? 'catalog_unsupported' : result.error.code)
+      else {
+        setSpecifications(result.data.items)
+        if (!result.data.items.length) setCatalogError('empty_catalog')
+      }
+    }).catch(() => { if (active) setCatalogError('unavailable') })
+    return () => { active = false }
+  }, [client, enabled, supported, refreshKey, catalogRevision])
+
+  const canChange = supported && !issue && !busy
+  const canCreate = canChange && specifications.length > 0
+  const change = async (input: NewEnvironmentChange): Promise<boolean> => {
+    if (!client || sending.current || !(input.action === 'create' ? canCreate : canChange)) return false
+    readVersion.current++
     sending.current = true; setBusy(true); setActionIssue(null)
     try {
-      const record = 'key' in input ? input : await client.prepare(input)
+      const record = await client.prepare(input)
       if (!alive.current) return false
-      setPending(value => value.some(item => item.key === record.key) ? value : [...value, record])
-      const result = await client.send(record)
+      let result = await client.send(record)
+      // --- 当前申请的回执丢失时，只用原键原参数再发一次。 ---
+      if (alive.current && input.action === 'create' && result.error?.uncertain &&
+          ['unavailable', 'invalid_environment_response'].includes(result.error.code)) {
+        result = await client.send(record)
+      }
       if (!alive.current) return false
-      if (!result.error?.uncertain) setPending(value => value.filter(item => item.key !== record.key))
       setActionIssue(result.error ?? null)
+      if (result.error && ['specification_changed', 'specification_unavailable'].includes(result.error.code)) {
+        setSpecifications([])
+        reloadCatalog(value => value + 1)
+      }
       if (result.data) {
         setItems(value => [result.data.environment, ...value.filter(item => item.id !== result.data.environment.id)])
         if (result.data.environment.machine_id) setMachineIds(value => new Set([...value, result.data.environment.machine_id!]))
@@ -111,6 +122,6 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
       if (alive.current) { setBusy(false); refresh() }
     }
   }
-  return { client, items, machineIds, machinesLoading, machinesIssue, page, setPage, supported, issue, actionIssue, pending, busy, change, refresh, canChange: supported && !issue && storageReady && !busy && !pending.length }
+  return { specifications, catalogError, canCreate, client, items, machineIds, machinesLoading, machinesIssue, page, setPage, supported, issue, actionIssue, clearActionIssue: () => setActionIssue(null), busy, change, refresh, canChange }
 }
 export type CloudComputersState = ReturnType<typeof useCloudComputers>

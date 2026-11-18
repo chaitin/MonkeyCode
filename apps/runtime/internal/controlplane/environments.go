@@ -1,5 +1,5 @@
 // [INPUT]: 依赖当前账号 OAuth、云环境 HTTP 接口和设备身份校验。
-// [OUTPUT]: 提供有界分页、详情、操作记录和带原始幂等键的创建与启停删除；按现行服务端契约读取，不要求开发稿中的 compute_reserved。
+// [OUTPUT]: 读取账号环境与预付账务，按原键提交规格、宿主、目标代次及 runtime 版本。
 // [POS]: 云电脑控制面传输；只投影客户端字段，不暴露宿主路径，不自动重做业务操作。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -26,20 +26,28 @@ var ErrEnvironmentResponse = errors.New("invalid_environment_response")
 var environmentRequestKey = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`)
 
 type Environment struct {
-	ID                 string  `json:"id"`
-	UserID             string  `json:"user_id"`
-	Name               string  `json:"name"`
-	MachineID          *string `json:"machine_id"`
-	Generation         uint64  `json:"generation"`
-	ObservedGeneration uint64  `json:"observed_generation"`
-	Desired            string  `json:"desired"`
-	Phase              string  `json:"phase"`
-	Stale              bool    `json:"stale"`
-	RuntimeReady       bool    `json:"runtime_ready"`
-	Connectable        bool    `json:"connectable"`
-	StorageRetained    bool    `json:"storage_retained"`
-	WorkloadVerified   bool    `json:"workload_verified"`
-	Reason             string  `json:"reason"`
+	Usage *struct {
+		At          string   `json:"at"`
+		CPUCores    *float64 `json:"cpu_cores,omitempty"`
+		MemoryBytes *uint64  `json:"memory_bytes,omitempty"`
+	} `json:"usage,omitempty"`
+	UsageStale         bool                `json:"usage_stale,omitempty"`
+	RuntimeVersion     string              `json:"runtime_version,omitempty"`
+	Billing            *EnvironmentBilling `json:"billing,omitempty"`
+	ID                 string              `json:"id"`
+	UserID             string              `json:"user_id"`
+	Name               string              `json:"name"`
+	MachineID          *string             `json:"machine_id"`
+	Generation         uint64              `json:"generation"`
+	ObservedGeneration uint64              `json:"observed_generation"`
+	Desired            string              `json:"desired"`
+	Phase              string              `json:"phase"`
+	Stale              bool                `json:"stale"`
+	RuntimeReady       bool                `json:"runtime_ready"`
+	Connectable        bool                `json:"connectable"`
+	StorageRetained    bool                `json:"storage_retained"`
+	WorkloadVerified   bool                `json:"workload_verified"`
+	Reason             string              `json:"reason"`
 	Spec               struct {
 		Resource struct {
 			CPUMillis   uint64 `json:"cpu_millis"`
@@ -48,6 +56,8 @@ type Environment struct {
 	} `json:"spec"`
 }
 type EnvironmentOperation struct {
+	Kind          string  `json:"kind,omitempty"`
+	TargetVersion string  `json:"target_version,omitempty"`
 	ID            string  `json:"id"`
 	EnvironmentID string  `json:"environment_id"`
 	Generation    uint64  `json:"generation"`
@@ -195,7 +205,21 @@ func (a *API) EnvironmentOperations(ctx context.Context, id string, page, size i
 	}
 	return out, nil
 }
-func (a *API) MutateEnvironment(ctx context.Context, userID, action, id, name, key string, generation uint64) (EnvironmentReceipt, error) {
+
+type EnvironmentChange struct {
+	Action               string  `json:"action"`
+	ID                   string  `json:"id"`
+	Name                 string  `json:"name"`
+	RequestKey           string  `json:"request_key"`
+	Generation           uint64  `json:"generation"`
+	SpecificationID      *string `json:"specification_id"`
+	SpecificationVersion *uint64 `json:"specification_version"`
+	HostID               *string `json:"host_id"`
+	Version              string  `json:"version"`
+}
+
+func (a *API) MutateEnvironment(ctx context.Context, userID string, change EnvironmentChange) (EnvironmentReceipt, error) {
+	action, id, name, key, generation := change.Action, change.ID, change.Name, change.RequestKey, change.Generation
 	var out EnvironmentReceipt
 	if !environmentRequestKey.MatchString(key) {
 		return out, ErrEnvironmentInput
@@ -207,6 +231,19 @@ func (a *API) MutateEnvironment(ctx context.Context, userID, action, id, name, k
 			return out, ErrEnvironmentInput
 		}
 		body["name"] = name
+		// 历史创建只带名称。原键重放必须保留该请求体。
+		if change.SpecificationID != nil || change.SpecificationVersion != nil || change.HostID != nil {
+			if change.SpecificationID == nil || !tunnel.ValidUUID(*change.SpecificationID) || change.SpecificationVersion == nil || *change.SpecificationVersion == 0 || *change.SpecificationVersion > tunnel.MaxSafeInteger {
+				return out, ErrEnvironmentInput
+			}
+			body["specification_id"], body["specification_version"] = *change.SpecificationID, *change.SpecificationVersion
+			if change.HostID != nil {
+				if !tunnel.ValidUUID(*change.HostID) {
+					return out, ErrEnvironmentInput
+				}
+				body["host_id"] = *change.HostID
+			}
+		}
 	} else {
 		if !tunnel.ValidUUID(id) || generation == 0 || generation > tunnel.MaxSafeInteger {
 			return out, ErrEnvironmentInput
@@ -214,6 +251,13 @@ func (a *API) MutateEnvironment(ctx context.Context, userID, action, id, name, k
 		body["generation"] = generation
 		path += "/" + id
 		switch action {
+		case "upgrade":
+			if !environmentRuntimeVersion.MatchString(change.Version) {
+				return out, ErrEnvironmentInput
+			}
+			path += "/runtime/upgrade"
+			desired = "stopped"
+			body["version"] = change.Version
 		case "start":
 			path += "/start"
 		case "stop":
@@ -228,7 +272,7 @@ func (a *API) MutateEnvironment(ctx context.Context, userID, action, id, name, k
 	}
 	err := a.environmentJSON(ctx, path, method, body, &out)
 	// 幂等重试可返回历史操作和更晚的环境目标，不能要求两个代次相等。
-	if err == nil && (!out.Environment.valid(userID) || !out.Operation.valid(out.Environment.ID) || out.Operation.Desired != desired || out.Operation.Generation > out.Environment.Generation || (action != "create" && out.Environment.ID != id)) {
+	if err == nil && (!out.Environment.valid(userID) || !out.Operation.valid(out.Environment.ID) || out.Operation.Desired != desired || (action == "upgrade" && (out.Operation.Kind != "runtime_upgrade" || out.Operation.TargetVersion != change.Version)) || out.Operation.Generation > out.Environment.Generation || (action != "create" && out.Environment.ID != id)) {
 		err = ErrEnvironmentResponse
 	}
 	return out, err

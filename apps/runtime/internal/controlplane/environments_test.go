@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP 替身、账号云环境 API 与幂等请求。
-// [OUTPUT]: 验证正式契约无计算预留字段的响应、开发稿额外字段兼容、路径、分页、DELETE 正文、原键重试、身份隔离和不可信回执拒绝。
+// [OUTPUT]: 验证正式契约无计算预留字段的响应、开发稿额外字段兼容、路径、分页、DELETE 正文、原键重试、版本化规格、宿主费率、停机更新、身份隔离和不可信回执拒绝。
 // [POS]: 云电脑控制面契约回归；不创建真实云资源。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -62,7 +62,7 @@ func TestEnvironmentCurrentServerContract(t *testing.T) {
 			api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
 			defer api.Stop()
 			for range 2 {
-				got, err := api.MutateEnvironment(t.Context(), user, "create", "", "test", "original-key", 0)
+				got, err := api.MutateEnvironment(t.Context(), user, EnvironmentChange{Action: "create", ID: "", Name: "test", RequestKey: "original-key", Generation: 0})
 				if err != nil || got.Environment.ID != id || got.Environment.Connectable || got.Operation.Status != "pending" {
 					t.Fatal("valid accepted creation or recovery was rejected", got, err)
 				}
@@ -81,6 +81,7 @@ func TestEnvironmentMutationsKeepExactKeysAndDeleteBody(t *testing.T) {
 	user := uuid.NewString()
 	e := environmentFixture(user)
 	var requests []map[string]any
+	specID, hostID, version := uuid.NewString(), uuid.NewString(), uint64(2)
 	action := "create"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer oauth" || r.Header.Get("Cache-Control") != "no-store" {
@@ -91,6 +92,9 @@ func TestEnvironmentMutationsKeepExactKeysAndDeleteBody(t *testing.T) {
 			path += "/" + e.ID
 		}
 		switch action {
+		case "upgrade":
+			path += "/runtime/upgrade"
+			desired = "stopped"
 		case "start":
 			path += "/start"
 		case "stop":
@@ -112,15 +116,26 @@ func TestEnvironmentMutationsKeepExactKeysAndDeleteBody(t *testing.T) {
 		current := e
 		current.Generation, current.ObservedGeneration = 5, 5
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(EnvironmentReceipt{Environment: current, Operation: operationFixture(e, desired)})
+		operation := operationFixture(e, desired)
+		if action == "upgrade" {
+			operation.Kind, operation.TargetVersion = "runtime_upgrade", "1.2.3"
+		}
+		_ = json.NewEncoder(w).Encode(EnvironmentReceipt{Environment: current, Operation: operation})
 	}))
 	defer server.Close()
 	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
 	defer api.Stop()
-	for _, value := range []string{"create", "start", "stop", "delete"} {
+	for _, value := range []string{"create", "start", "stop", "delete", "upgrade"} {
 		action = value
+		change := EnvironmentChange{Action: action, ID: e.ID, Name: e.Name, RequestKey: "saved-request", Generation: 1}
+		if action == "create" {
+			change.SpecificationID, change.SpecificationVersion, change.HostID = &specID, &version, &hostID
+		}
+		if action == "upgrade" {
+			change.Version = "1.2.3"
+		}
 		for range 2 {
-			_, err := api.MutateEnvironment(t.Context(), user, action, e.ID, e.Name, "saved-request", 1)
+			_, err := api.MutateEnvironment(t.Context(), user, change)
 			if err != nil {
 				t.Fatal(action, err)
 			}
@@ -129,6 +144,9 @@ func TestEnvironmentMutationsKeepExactKeysAndDeleteBody(t *testing.T) {
 		if action == "create" {
 			delete(want, "generation")
 			want["name"] = e.Name
+			want["specification_id"], want["specification_version"], want["host_id"] = specID, float64(version), hostID
+		} else if action == "upgrade" {
+			want["version"] = "1.2.3"
 		}
 		if !reflect.DeepEqual(requests[len(requests)-1], want) || !reflect.DeepEqual(requests[len(requests)-2], want) {
 			t.Fatalf("request was changed: %#v", requests)
@@ -136,12 +154,12 @@ func TestEnvironmentMutationsKeepExactKeysAndDeleteBody(t *testing.T) {
 	}
 	before := len(requests)
 	for _, name := range []string{"", " spaced", strings.Repeat("中", 43), "a\n", "a\u0085"} {
-		if _, err := api.MutateEnvironment(t.Context(), user, "create", "", name, "key", 0); !errors.Is(err, ErrEnvironmentInput) {
+		if _, err := api.MutateEnvironment(t.Context(), user, EnvironmentChange{Action: "create", ID: "", Name: name, RequestKey: "key", Generation: 0}); !errors.Is(err, ErrEnvironmentInput) {
 			t.Fatal(name, err)
 		}
 	}
 	for _, key := range []string{"", "a/b", strings.Repeat("a", 129)} {
-		if _, err := api.MutateEnvironment(t.Context(), user, "delete", e.ID, "", key, 1); !errors.Is(err, ErrEnvironmentInput) {
+		if _, err := api.MutateEnvironment(t.Context(), user, EnvironmentChange{Action: "delete", ID: e.ID, Name: "", RequestKey: key, Generation: 1}); !errors.Is(err, ErrEnvironmentInput) {
 			t.Fatal(key, err)
 		}
 	}
@@ -235,9 +253,65 @@ func TestEnvironmentFailureIsNotAutomaticallyRetried(t *testing.T) {
 	defer server.Close()
 	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
 	defer api.Stop()
-	_, err := api.MutateEnvironment(t.Context(), uuid.NewString(), "create", "", "test", "persisted-key", 0)
+	_, err := api.MutateEnvironment(t.Context(), uuid.NewString(), EnvironmentChange{Action: "create", ID: "", Name: "test", RequestKey: "persisted-key", Generation: 0})
 	var failure *Error
 	if !errors.As(err, &failure) || failure.Code != "runtime_unavailable" || requests != 1 {
 		t.Fatal(requests, err)
+	}
+}
+
+func TestEnvironmentCatalogHostAndRuntimeRoutes(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	catalog := `{"revision":3,"items":[{"id":"` + id + `","version":2,"cpu_millis":2000,"memory_bytes":4294967296}]}`
+	hostBilling := `{"enabled":true,"cpu_credits_per_core_hour":"0.000001","memory_credits_per_gib_hour":"50"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Cache-Control") != "no-store" || r.Header.Get("Authorization") != "Bearer oauth" {
+			t.Error("invalid authenticated read")
+		}
+		var body string
+		switch r.URL.RequestURI() {
+		case "/api/v1/environment-specifications":
+			body = catalog
+		case "/api/v1/environment-hosts?page=2&page_size=100":
+			body = `{"page":2,"page_size":100,"items":[{"id":"` + id + `","name":"arm","architecture":"arm64","available":true,"billing":` + hostBilling + `}]}`
+		case "/api/v1/environments/" + id + "/runtime":
+			body = `{"current_version":"1.0.0","latest_version":"2.0.0","update_available":true,"can_update":true}`
+		default:
+			t.Error("unexpected route", r.URL.RequestURI())
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	out, err := api.EnvironmentSpecifications(t.Context())
+	if err != nil || len(out.Items) != 1 || out.Items[0].Version != 2 || *out.Revision != 3 {
+		t.Fatal(out, err)
+	}
+	hosts, err := api.EnvironmentHosts(t.Context(), 2, 100)
+	if err != nil || len(hosts.Items) != 1 || hosts.Items[0].Billing.CPU != "0.000001" {
+		t.Fatal(hosts, err)
+	}
+	for _, invalid := range []string{
+		`{"cpu_credits_per_core_hour":"1","memory_credits_per_gib_hour":"2"}`,
+		`{"enabled":true,"cpu_credits_per_core_hour":"1","memory_credits_per_gib_hour":"-2"}`,
+		`{"enabled":true,"cpu_credits_per_core_hour":"wrong","memory_credits_per_gib_hour":"2"}`,
+	} {
+		hostBilling = invalid
+		if _, err := api.EnvironmentHosts(t.Context(), 2, 100); !errors.Is(err, ErrEnvironmentResponse) {
+			t.Fatalf("accepted invalid host billing %s: %v", invalid, err)
+		}
+	}
+	info, err := api.EnvironmentRuntime(t.Context(), id)
+	if err != nil || !info.CanUpdate || info.LatestVersion != "2.0.0" {
+		t.Fatal(info, err)
+	}
+	catalog = `{"revision":4,"items":[]}`
+	if out, err = api.EnvironmentSpecifications(t.Context()); err != nil || len(out.Items) != 0 {
+		t.Fatal(out, err)
+	}
+	catalog = `{"items":[{"id":"` + id + `","cpu_millis":2000,"memory_bytes":4294967296}]}`
+	if _, err = api.EnvironmentSpecifications(t.Context()); !errors.Is(err, ErrEnvironmentResponse) {
+		t.Fatal(err)
 	}
 }

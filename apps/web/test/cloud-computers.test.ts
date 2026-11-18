@@ -6,11 +6,12 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { environmentCanStart, environmentConnectable, environmentState, isEnvironmentName, type CloudEnvironment, type EnvironmentResult, type EnvironmentReceipt } from '../../../packages/protocol/src/environments.ts'
+import { environmentHourlyEstimate, environmentCanStart, environmentConnectable, environmentState, isEnvironmentName, type CloudEnvironment, type EnvironmentResult, type EnvironmentReceipt } from '../../../packages/protocol/src/environments.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 import type { EnvironmentClient, PendingEnvironmentChange } from '../src/services/environments/index.ts'
 
 const scope = { serverUrl: 'https://server.test', userId: '10000000-0000-4000-8000-000000000001' }
+const selection = { specification_id: '11111111-1111-4111-8111-111111111111', specification_version: 2, host_id: '22222222-2222-4222-8222-222222222222' }
 const environment: CloudEnvironment = {
   id: '10000000-0000-4000-8000-000000000002', user_id: scope.userId, name: '项目 A', machine_id: '10000000-0000-4000-8000-000000000003',
   generation: 3, observed_generation: 3, desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true,
@@ -29,7 +30,13 @@ function fixture() {
       return respond()
     } },
     '@/services/acp/record-database': { RecordDatabase: class {
-      async list() { return structuredClone([...rows.values()]) }
+      async findOrPut(record: PendingEnvironmentChange, matches: (row: unknown) => boolean) {
+        if (failStorage) throw new Error('disk full')
+        const existing = [...rows.values()].find(matches)
+        if (existing) return structuredClone(existing)
+        rows.set(record.key, structuredClone(record))
+        return record
+      }
       async put(record: PendingEnvironmentChange) { if (failStorage) throw new Error('disk full'); rows.set(record.key, structuredClone(record)) }
       async remove(key: string) { if (failStorage) throw new Error('disk full'); rows.delete(key) }
     } },
@@ -41,7 +48,7 @@ function fixture() {
 test('unknown creation survives reopening and recovery uses the exact key and name', async t => {
   for (const code of ['response_lost', 'invalid_environment_response']) await t.test(code, async () => {
     const f = fixture()
-    const record = await f.client.prepare({ action: 'create', name: '项目 A' })
+    const record = await f.client.prepare({ action: 'create', ...selection, name: '项目 A' })
     assert.equal(f.calls.length, 0)
     f.respond(async () => {
       if (code === 'response_lost') throw new Error('response lost')
@@ -50,7 +57,7 @@ test('unknown creation survives reopening and recovery uses the exact key and na
     const result = await f.client.send(record)
     assert.equal(result.error?.uncertain, true)
     const reopened = f.factory(scope)
-    const [saved] = await reopened.pending()
+    const saved = await reopened.prepare({ action: 'create', ...selection, name: '项目 A' })
     assert.deepEqual(saved.mutation, record.mutation)
     f.respond(async () => receipt)
     assert.deepEqual(await reopened.send(saved), receipt)
@@ -84,12 +91,12 @@ test('a definitive generation conflict during recovery retires the old request f
     f.respond(async () => { throw new Error('response lost') })
     await f.client.send(record)
     const reopened = f.factory(scope)
-    const [saved] = await reopened.pending()
+    const saved = await reopened.prepare({ action, id: environment.id, generation: 3 })
     const conflict = { data: null, error: { code: 'generation_conflict', uncertain: false } }
     f.respond(async () => conflict)
     assert.deepEqual(await reopened.send(saved), conflict, action)
     assert.deepEqual(f.calls[0].params, f.calls[1].params)
-    assert.deepEqual(await reopened.pending(), [])
+    assert.equal(f.rows.size, 0)
     const next = await reopened.prepare({ action, id: environment.id, generation: 4 })
     assert.notEqual(next.mutation.request_key, record.mutation.request_key)
     f.respond(async () => receipt)
@@ -105,19 +112,19 @@ for (const [outcome, result] of Object.entries({
 })) {
   test(`reopening shares the active request when its outcome is ${outcome}`, async () => {
     const f = fixture()
-    const record = await f.client.prepare({ action: 'create', name: '项目 A' })
+    const record = await f.client.prepare({ action: 'create', ...selection, name: '项目 A' })
     const replies: ((value: typeof result) => void)[] = []
     f.respond(() => new Promise(resolve => { replies.push(resolve) }))
     const first = f.client.send(record)
     const reopened = f.factory(scope)
-    const [saved] = await reopened.pending()
+    const saved = await reopened.prepare({ action: 'create', ...selection, name: '项目 A' })
     const recovery = reopened.send(saved)
     await new Promise(resolve => setImmediate(resolve))
     const requests = f.calls.length
     for (const reply of replies) reply(result)
     assert.deepEqual(await Promise.all([first, recovery]), [result, result])
     assert.equal(requests, 1, 'the remounted view must share the in-flight request')
-    const remaining = await f.factory(scope).pending()
+    const remaining = [...f.rows.values()]
     if (result.error?.uncertain) {
       assert.equal(remaining.length, 1)
       assert.deepEqual(remaining[0].mutation, record.mutation)
@@ -125,20 +132,20 @@ for (const [outcome, result] of Object.entries({
       await reopened.send(remaining[0])
       assert.deepEqual(f.calls[0].params, f.calls[1].params)
     }
-    assert.deepEqual(await reopened.pending(), [])
+    assert.equal(f.rows.size, 0)
   })
 }
 
 test('a failed storage commit releases the in-flight request without sending', async () => {
   const f = fixture()
-  const record = await f.client.prepare({ action: 'create', name: '项目 A' })
+  const record = await f.client.prepare({ action: 'create', ...selection, name: '项目 A' })
   f.failStorage()
   await assert.rejects(f.client.send(record), /disk full/)
   assert.equal(f.calls.length, 0)
   f.failStorage(false)
   assert.deepEqual(await f.client.send(record), receipt)
   assert.equal(f.calls.length, 1)
-  assert.deepEqual(await f.client.pending(), [])
+  assert.equal(f.rows.size, 0)
 })
 
 test('a definitive initial conflict permits a new user decision; storage failure never sends', async () => {
@@ -148,22 +155,36 @@ test('a definitive initial conflict permits a new user decision; storage failure
   assert.equal((await f.client.send(record)).error?.uncertain, false)
   assert.equal(f.rows.size, 0)
   f.failStorage()
-  await assert.rejects(f.client.prepare({ action: 'create', name: 'another' }))
+  await assert.rejects(f.client.prepare({ action: 'create', ...selection, name: 'another' }))
   await assert.rejects(f.client.send(record))
   assert.equal(f.calls.length, 1)
 })
 
 test('recovery is isolated by both user and server; corrupted records block new writes', async () => {
   const f = fixture()
-  const record = await f.client.prepare({ action: 'create', name: '项目 A' })
+  const record = await f.client.prepare({ action: 'create', ...selection, name: '项目 A' })
   for (const other of [{ ...scope, userId: 'other' }, { ...scope, serverUrl: 'https://other.test' }]) {
     const client = f.factory(other)
-    assert.deepEqual(await client.pending(), [])
+    const own = await client.prepare({ action: 'create', ...selection, name: '项目 A' })
+    assert.notEqual(own.mutation.request_key, record.mutation.request_key)
     await assert.rejects(client.send(record), /account_changed/)
   }
   assert.equal(f.calls.length, 0)
   f.rows.set(record.key, { ...record, mutation: { action: 'create', name: 'invalid', request_key: 'different-key' } })
-  await assert.rejects(f.client.pending(), /environment_storage_unavailable/)
+  await assert.rejects(f.client.prepare({ action: 'create', ...selection, name: 'invalid' }), /environment_storage_unavailable/)
+})
+
+test('only identical submissions share a saved key; starting an existing namesake is independent', async () => {
+  const f = fixture()
+  const input = { action: 'create' as const, ...selection, name: '1111' }
+  const [first, retry] = await Promise.all([f.client.prepare(input), f.factory(scope).prepare(input)])
+  assert.equal(retry.key, first.key)
+  for (const changed of [{ ...input, name: '2222' }, { ...input, specification_version: 3 }, { ...input, host_id: undefined }]) {
+    assert.notEqual((await f.client.prepare(changed)).key, first.key)
+  }
+  const start = await f.client.prepare({ action: 'start', id: environment.id, generation: 3 })
+  assert.deepEqual(await f.client.send(start), receipt)
+  assert.equal(f.rows.has(first.key), true)
 })
 
 test('old observations and process running do not imply a connectable device', () => {
@@ -206,4 +227,43 @@ test('device identity discovery rejects partial indexes and stops after cancella
   const before = f.calls.length
   await assert.rejects(f.client.machineIds(controller.signal), /aborted/)
   assert.equal(f.calls.length, before + 1)
+})
+
+test('legacy name-only creation replays exactly and a definitive missing-spec rejection unlocks it', async () => {
+  const f = fixture()
+  const mutation = { action: 'create' as const, name: '旧请求', request_key: 'legacy-key' }
+  const key = JSON.stringify([JSON.stringify(scope), mutation.request_key])
+  f.rows.set(key, { key, scope, mutation, attempted: true })
+  const record = await f.client.prepare({ action: 'create', ...selection, name: '旧请求' })
+  f.respond(async () => ({ data: null, error: { code: 'invalid_request', uncertain: false } }))
+  assert.equal((await f.client.send(record)).error?.uncertain, false)
+  assert.deepEqual(f.calls[0].params, { ...scope, ...mutation })
+  assert.equal(f.rows.size, 0)
+})
+
+test('replay releases the creation key after a definitive scheduling or billing refusal', async () => {
+  for (const code of ['specification_changed', 'specification_unavailable', 'insufficient_credits', 'host_access_denied']) {
+    const f = fixture()
+    const record = await f.client.prepare({ action: 'create', name: 'A', ...selection })
+    f.respond(async () => { throw new Error('timeout') })
+    await f.client.send(record)
+    f.respond(async () => ({ data: null, error: { code, uncertain: false } }))
+    assert.equal((await f.client.send(record)).error?.uncertain, false)
+    assert.deepEqual(f.calls[0], f.calls[1])
+    assert.equal(f.rows.size, 0)
+  }
+})
+
+test('an older runtime can still return details when its version query is missing', async () => {
+  const f = fixture()
+  f.respond(async () => { throw Object.assign(new Error('Method not found'), { code: -32601 }) })
+  assert.deepEqual(await f.client.runtime(environment.id), { data: null, error: { code: 'unsupported', uncertain: false } })
+  f.respond(async () => ({ data: environment }))
+  assert.deepEqual(await f.client.get(environment.id), { data: environment })
+})
+
+test('hourly estimates combine fractional resources before rounding to a microcredit', () => {
+  const spec = { id: selection.specification_id, version: 2, cpu_millis: 100, memory_bytes: 2 ** 29 }
+  assert.equal(environmentHourlyEstimate(spec, { enabled: true, cpu_credits_per_core_hour: '0.000003', memory_credits_per_gib_hour: '0.000001' }), '0.000001')
+  assert.equal(environmentHourlyEstimate(spec, { enabled: true, cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' }), '35')
 })

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主设备目录、账号云电脑状态、固定窗口目标、手机配对与别名保存弹窗。
- * [OUTPUT]: 连续展示本机、云电脑与其他设备；按全量云设备身份去重，手机配对置底，账号切换重置视图。
+ * [INPUT]: 依赖宿主设备目录、账号云电脑状态、固定窗口目标与别名保存弹窗。
+ * [OUTPUT]: 连续展示本机、云电脑与其他设备；按全量云设备身份去重，账号切换重置视图。
  * [POS]: 设备设置的选择界面；远程窗口首帧即隔离本机开关，目标与访问凭据由 main 确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -92,7 +92,7 @@ function DeviceDirectoryContent() {
         <Button variant="ghost" size="icon-sm" disabled={loading} aria-label={t('settings.remoteAccess.refresh')} title={t('settings.remoteAccess.refresh')} onClick={refreshAll}>
           {loading ? <Spinner className="size-4" /> : <HugeiconsIcon icon={RefreshIcon} size={16} />}
         </Button>
-        <AddDeviceDialog onRefresh={refreshAll} onCreateCloud={cloud.canChange ? () => setCreatingCloud(true) : undefined} />
+        <AddDeviceDialog onRefresh={refreshAll} onCreateCloud={cloud.canCreate ? () => setCreatingCloud(true) : undefined} />
       </div>
     </header>
     <section aria-label={t('settings.remoteAccess.thisComputer')} className="space-y-3">

@@ -1,25 +1,59 @@
 /**
  * [INPUT]: 依赖账号 RPC、云环境协议和严格提交的 IndexedDB 记录库。
- * [OUTPUT]: 提供账号查询、全量设备身份索引和变更恢复；合并同键在途请求，确定代次冲突结束恢复。
- * [POS]: 云电脑控制面服务；当前渲染进程内的发送与记录提交不依赖页面生命周期，未知结果保留原请求。
+ * [OUTPUT]: 读取规格、授权宿主、运行时和设备身份索引。仅在提交操作时查找相同参数的请求键；合并同键发送。
+ * [POS]: 云电脑控制面服务；请求键按账号隔离，服务端回执决定实例状态。只读 RPC 各自返回错误，旧 runtime 缺少方法时报告 unsupported。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { MONKEYAI_METHODS as M, ENVIRONMENT_PAGE_SIZE, isEnvironmentMutation, type CloudEnvironment, type EnvironmentMutation, type EnvironmentScope, type EnvironmentOperation, type EnvironmentPage, type EnvironmentReceipt, type EnvironmentResult } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M, ENVIRONMENT_PAGE_SIZE, isEnvironmentMutation, type EnvironmentCatalog, type EnvironmentHost, type EnvironmentRuntime, type EnvironmentSelection, type CloudEnvironment, type EnvironmentMutation, type EnvironmentScope, type EnvironmentOperation, type EnvironmentPage, type EnvironmentReceipt, type EnvironmentResult } from '@monkeyai/protocol'
 import { requestAccount } from '@/services/account'
 import { RecordDatabase } from '@/services/acp/record-database'
 
 export interface PendingEnvironmentChange { key: string; scope: EnvironmentScope; mutation: EnvironmentMutation; attempted: boolean }
-export type NewEnvironmentChange = { action: 'create'; name: string } | { action: 'start' | 'stop' | 'delete'; id: string; generation: number }
+export type NewEnvironmentChange =
+  | ({ action: 'create'; name: string } & EnvironmentSelection)
+  | { action: 'upgrade'; id: string; generation: number; version: string }
+  | { action: 'start' | 'stop' | 'delete'; id: string; generation: number }
 const database = new RecordDatabase('monkeyai-environments', 'requests', 'environment_storage_unavailable')
 const inFlight = new Map<string, { record: PendingEnvironmentChange; task: Promise<EnvironmentResult<EnvironmentReceipt>> }>()
+
+function sameChange(saved: EnvironmentMutation, input: NewEnvironmentChange): boolean {
+  if (saved.action === 'create' && input.action === 'create') {
+    if (saved.name !== input.name) return false
+    // --- 无规格的旧申请先按原键核对，已受理的申请不会重复扣费。 ---
+    return !saved.specification_id || (saved.specification_id === input.specification_id &&
+      saved.specification_version === input.specification_version && saved.host_id === input.host_id)
+  }
+  if (saved.action === 'create' || input.action === 'create' || saved.action !== input.action) return false
+  return saved.id === input.id && saved.generation === input.generation &&
+    (input.action !== 'upgrade' || (saved.action === 'upgrade' && saved.version === input.version))
+}
 
 export function environmentClient(scope: EnvironmentScope) {
   const owner = { serverUrl: scope.serverUrl.replace(/\/+$/, ''), userId: scope.userId }
   const scopeKey = JSON.stringify(owner)
   const key = (mutation: EnvironmentMutation) => JSON.stringify([scopeKey, mutation.request_key])
-  const query = <T>(method: string, params: object) => requestAccount<EnvironmentResult<T>>(method, { ...params, ...owner })
+  const query = async <T>(method: string, params: object): Promise<EnvironmentResult<T>> => {
+    try { return await requestAccount<EnvironmentResult<T>>(method, { ...params, ...owner }) }
+    catch (error) {
+      const unsupported = typeof error === 'object' && error !== null && 'code' in error && error.code === -32601
+      return { data: null, error: { code: unsupported ? 'unsupported' : 'unavailable', uncertain: !unsupported && method === M.environmentsChange.name } }
+    }
+  }
   return {
     list: (page: number) => query<EnvironmentPage<CloudEnvironment>>(M.environmentsList.name, { page, page_size: ENVIRONMENT_PAGE_SIZE }),
+    specifications: () => query<EnvironmentCatalog>(M.environmentsSpecifications.name, {}),
+    runtime: (id: string) => query<EnvironmentRuntime>(M.environmentsRuntime.name, { id }),
+    async hosts(signal: AbortSignal): Promise<EnvironmentResult<EnvironmentHost[]>> {
+      const hosts = new Map<string, EnvironmentHost>()
+      const pageSize = 100
+      for (let page = 1; !signal.aborted; page++) {
+        const result = await query<EnvironmentPage<EnvironmentHost>>(M.environmentsHosts.name, { page, page_size: pageSize })
+        if (result.error) return result
+        for (const host of result.data.items) hosts.set(host.id, host)
+        if (result.data.items.length < pageSize) return { data: [...hosts.values()] }
+      }
+      throw new Error('aborted')
+    },
     async machineIds(signal: AbortSignal): Promise<EnvironmentResult<string[]>> {
       const ids = new Set<string>()
       const pageSize = 100
@@ -34,23 +68,17 @@ export function environmentClient(scope: EnvironmentScope) {
     },
     get: (id: string) => query<CloudEnvironment>(M.environmentsGet.name, { id }),
     operations: (id: string, page: number) => query<EnvironmentPage<EnvironmentOperation>>(M.environmentsOperations.name, { id, page, page_size: ENVIRONMENT_PAGE_SIZE }),
-    async pending(): Promise<PendingEnvironmentChange[]> {
-      const records = await database.list()
-      return records.filter((value): value is PendingEnvironmentChange => {
-        if (!value || typeof value !== 'object') throw new Error('environment_storage_unavailable')
-        const record = value as PendingEnvironmentChange
-        if (typeof record.scope?.serverUrl !== 'string' || typeof record.scope?.userId !== 'string') throw new Error('environment_storage_unavailable')
-        if (record.scope.serverUrl !== owner.serverUrl || record.scope.userId !== owner.userId) return false
-        if (!isEnvironmentMutation(record.mutation) || typeof record.attempted !== 'boolean' || record.key !== key(record.mutation)) throw new Error('environment_storage_unavailable')
-        return true
-      })
-    },
     async prepare(input: NewEnvironmentChange): Promise<PendingEnvironmentChange> {
       const mutation: EnvironmentMutation = { ...input, request_key: crypto.randomUUID() }
-      if (!isEnvironmentMutation(mutation)) throw new Error('invalid_environment_input')
+      if (!isEnvironmentMutation(mutation) || (input.action === 'create' && !input.specification_id)) throw new Error('invalid_environment_input')
       const record = { key: key(mutation), scope: owner, mutation, attempted: false }
-      await database.put(record)
-      return record
+      return database.findOrPut(record, (value): value is PendingEnvironmentChange => {
+        const row = value as Partial<PendingEnvironmentChange> | null
+        if (row?.scope?.userId !== owner.userId || row.scope.serverUrl !== owner.serverUrl ||
+            !isEnvironmentMutation(row.mutation) || !sameChange(row.mutation, input)) return false
+        if (row.key !== key(row.mutation) || typeof row.attempted !== 'boolean') throw new Error('environment_storage_unavailable')
+        return true
+      })
     },
     async send(record: PendingEnvironmentChange): Promise<EnvironmentResult<EnvironmentReceipt>> {
       if (record.scope.serverUrl !== owner.serverUrl || record.scope.userId !== owner.userId || !isEnvironmentMutation(record.mutation) || record.key !== key(record.mutation)) throw new Error('account_changed')
@@ -64,13 +92,16 @@ export function environmentClient(scope: EnvironmentScope) {
         const recovering = record.attempted
         await database.put({ ...record, attempted: true })
         record.attempted = true
-        let result: EnvironmentResult<EnvironmentReceipt>
-        try { result = await query<EnvironmentReceipt>(M.environmentsChange.name, record.mutation) }
-        catch { return { data: null, error: { code: 'unavailable', uncertain: true } } }
+        const result = await query<EnvironmentReceipt>(M.environmentsChange.name, record.mutation)
         if (result.error) {
-          // 后端先查原键记录再查代次；确定代次冲突说明旧请求未受理且不能再执行。
-          const generationRejected = record.mutation.action !== 'create' && result.error.code === 'generation_conflict' && !result.error.uncertain
-          if ((recovering && !generationRejected) || result.error.code === 'idempotency_conflict') return { data: null, error: { ...result.error, uncertain: true } }
+          // --- 服务端先查创建键，再校验规格、调度宿主和预扣积分。 ---
+          const mutation = record.mutation
+          const rejected = !result.error.uncertain && (mutation.action === 'create'
+            ? ['specification_changed', 'specification_unavailable', 'configuration_unavailable', 'runtime_network_required',
+                'capacity_unavailable', 'host_unavailable', 'host_access_denied', 'billing_unavailable', 'insufficient_credits'].includes(result.error.code)
+              || (!mutation.specification_id && result.error.code === 'invalid_request')
+            : result.error.code === 'generation_conflict')
+          if ((recovering && !rejected) || result.error.code === 'idempotency_conflict') return { data: null, error: { ...result.error, uncertain: true } }
         }
         if (!result.error || !result.error.uncertain) await database.remove(record.key)
         return result

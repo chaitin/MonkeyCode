@@ -61,7 +61,19 @@ window.monkeyai = {
     if (method.endsWith('/list')) {
       const page = request.page ?? 1, size = request.page_size ?? 20
       data = { items: items.slice((page - 1) * size, page * size), page, page_size: size }
-    } else if (method.endsWith('/get')) data = items.find(item => item.id === request.id)
+    } else if (method.endsWith('/specifications')) data = { revision: 1, items: [{ id: uuid(501), version: 1, ...base.spec.resource }] }
+    else if (method.endsWith('/hosts')) data = { items: [{ id: uuid(502), name: '开发宿主', architecture: 'amd64', available: true, billing: { enabled: true, cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' } }], page: 1, page_size: 100 }
+    else if (method.endsWith('/runtime')) {
+      const env = items.find(item => item.id === request.id)
+      data = { current_version: env?.runtime_version || '1.0.0', latest_version: '1.1.0', update_available: env?.runtime_version !== '1.1.0', can_update: env?.phase === 'stopped' }
+    } else if (method.endsWith('/get')) {
+      const item = items.find(row => row.id === request.id)
+      data = item?.id === base.id && item.desired === 'running' ? {
+        ...item,
+        usage: { at: new Date().toISOString(), cpu_cores: .72, memory_bytes: 1.5 * 1024 ** 3 },
+        billing: { enabled: true, state: 'running', hourly_credits: '400', settled_credits: '800', prepaid_until: new Date(Date.now() + 1800000).toISOString() },
+      } : item
+    }
     else if (method.endsWith('/operations')) data = { items: request.id === base.id && params.get('history') !== 'empty' ? [
       { id: uuid(301), environment_id: base.id, generation: 3, desired: 'running', status: 'succeeded', reason: '', created_at: '2026-11-05T09:50:07.435969Z', finished_at: '2026-11-05T09:50:08Z' },
       { id: uuid(302), environment_id: base.id, generation: 2, desired: 'stopped', status: 'succeeded', reason: '', created_at: '2026-11-05T09:49:56.758322Z', finished_at: '2026-11-05T09:49:57Z' },
@@ -72,7 +84,8 @@ window.monkeyai = {
         : { ...items.find(item => item.id === request.id)! }
       if (request.action !== 'create') {
         environment.generation++; environment.observed_generation = environment.generation
-        environment.desired = request.action === 'start' ? 'running' : request.action === 'stop' ? 'stopped' : 'deleted'
+        environment.desired = request.action === 'start' ? 'running' : request.action === 'delete' ? 'deleted' : 'stopped'
+        if (request.action === 'upgrade') environment.runtime_version = request.version
         environment.phase = environment.desired
         environment.connectable = environment.runtime_ready = environment.desired === 'running'
       }

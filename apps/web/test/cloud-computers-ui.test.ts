@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实云电脑 hook、添加入口与管理视图，使用可控账号和控制面替身。
- * [OUTPUT]: 验证设备身份索引、按目标和当前观察代次隐藏删除实例、列表与记录分页、连接门禁、确认、原请求恢复和账号响应隔离。
+ * [OUTPUT]: 验证紧凑目录、共享选择框提交规格与估价、按代次更新、设备身份去重、连接门禁、回执丢失重试及账号隔离。
  * [POS]: 云电脑设备页交互回归；替换弹窗原语，不绕过业务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,18 +17,21 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
+const spec = { id: '11111111-1111-4111-8111-111111111111', version: 2, cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 }
 const e: CloudEnvironment = { id: 'env', user_id: 'a', name: '项目 A', machine_id: 'machine', generation: 3, observed_generation: 3, desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true, storage_retained: true, workload_verified: false, reason: '', spec: { resource: { cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 } } }
 const receipt = (environment = e): EnvironmentResult<EnvironmentReceipt> => ({ data: { environment, operation: { id: 'op', environment_id: environment.id, generation: environment.generation, desired: environment.desired, status: 'pending', reason: '', created_at: '2026-11-05T00:00:00Z', finished_at: null } } })
 
-async function fixture(t: TestContext, options: { environment?: CloudEnvironment; items?: CloudEnvironment[]; pending?: PendingEnvironmentChange[]; machineIds?: string[] } = {}) {
+async function fixture(t: TestContext, options: { environment?: CloudEnvironment; items?: CloudEnvironment[]; machineIds?: string[]; specs?: typeof spec[] } = {}) {
   const account = create(() => ({ account: { id: 'a', user: { id: 'a', name: 'A' }, server: { url: 'https://server.test' } } }))
   const prepared: NewEnvironmentChange[] = [], sent: PendingEnvironmentChange[] = [], opened: string[] = []
   let listing: EnvironmentResult<EnvironmentPage<CloudEnvironment>> = { data: { items: options.items ?? [options.environment ?? e], page: 1, page_size: 20 } }
   let state!: CloudComputersState
   const client: EnvironmentClient = {
+    specifications: async () => ({ data: { revision: 5, items: options.specs ?? [spec] } }),
+    hosts: async () => ({ data: [{ id: 'host', name: 'host', available: true, architecture: 'amd64', billing: { enabled: true, cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' } }] }),
+    runtime: async () => ({ data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: false } }),
     machineIds: async () => ({ data: options.machineIds ?? [] }),
     list: async () => listing, get: async id => ({ data: listing.data?.items.find(item => item.id === id) ?? e }), operations: async () => ({ data: { items: [], page: 1, page_size: 20 } }),
-    pending: async () => options.pending ?? [],
     prepare: async input => { prepared.push(input); return { key: 'key', scope: { serverUrl: 'https://server.test', userId: 'a' }, mutation: { ...input, request_key: 'original-key' }, attempted: false } },
     send: async record => { sent.push(record); return receipt() },
   }
@@ -51,7 +54,7 @@ async function fixture(t: TestContext, options: { environment?: CloudEnvironment
   function Content() {
     state = useCloudComputers(true, 0)
     const [creating, setCreating] = React.useState(false)
-    return React.createElement(React.Fragment, null, React.createElement(Add, { onRefresh: state.refresh, onCreateCloud: state.canChange ? () => setCreating(true) : undefined }), React.createElement(View, { state, creating, onCreatingChange: setCreating }))
+    return React.createElement(React.Fragment, null, React.createElement(Add, { onRefresh: state.refresh, onCreateCloud: state.canCreate ? () => setCreating(true) : undefined }), React.createElement(View, { state, creating, onCreatingChange: setCreating }))
   }
   function Wrapper() { const id = account(s => s.account.id); return React.createElement(Content, { key: id }) }
   const node = document.createElement('div'); document.body.append(node)
@@ -64,7 +67,7 @@ async function fixture(t: TestContext, options: { environment?: CloudEnvironment
   return { node, buttons, click, refresh, state: () => state, account, client, prepared, sent, opened, listing: (value: typeof listing) => { listing = value } }
 }
 
-test('creation is offered only after the account API is available and uses the default configuration', async t => {
+test('creation is offered only after the account API is available and requires an explicit specification version', async t => {
   const f = await fixture(t)
   await f.click('settings.devices.add')
   await f.click('settings.cloudComputers.create')
@@ -73,8 +76,27 @@ test('creation is offered only after the account API is available and uses the d
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, '项目 B')
     input.dispatchEvent(new window.Event('input', { bubbles: true }))
   })
+  assert.equal(f.buttons('settings.cloudComputers.create').at(-1)!.disabled, true)
+  const [config, host] = f.node.querySelectorAll<HTMLButtonElement>('form [role=combobox]')
+  assert.equal(config.textContent, 'settings.cloudComputers.chooseSpec')
+  assert.equal(host.textContent, 'settings.cloudComputers.autoHost')
+  await React.act(async () => config.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  const option = document.querySelector<HTMLElement>('[role=option]')!
+  assert.match(option.textContent ?? '', /resources cpu=2 memory=4/)
+  await React.act(async () => option.click())
+  assert.match(f.node.querySelector('form [role=status]')?.textContent ?? '', /settings\.cloudComputers\.estimate credits=400/)
+  f.client.send = async () => ({ data: null, error: { code: 'specification_changed', uncertain: false } })
   await f.click('settings.cloudComputers.create', true)
-  assert.deepEqual(f.prepared, [{ action: 'create', name: '项目 B' }])
+  assert.equal(input.value, '项目 B')
+  assert.equal(config.textContent, 'settings.cloudComputers.chooseSpec')
+  assert.equal(f.buttons('settings.cloudComputers.create').at(-1)!.disabled, true)
+  assert.equal(f.prepared.length, 1)
+  await React.act(async () => config.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  await React.act(async () => document.querySelector<HTMLElement>('[role=option]')!.click())
+  f.client.send = async record => { f.sent.push(record); return receipt() }
+  await f.click('settings.cloudComputers.create', true)
+  assert.equal(f.prepared.length, 2)
+  assert.deepEqual(f.prepared[1], { action: 'create', name: '项目 B', specification_id: spec.id, specification_version: 2 })
   assert.equal(f.sent[0].mutation.request_key, 'original-key')
   assert.equal(f.node.querySelector('[role=dialog]'), null)
   f.listing({ data: null, error: { code: 'unsupported', uncertain: false } }); await f.refresh()
@@ -82,11 +104,25 @@ test('creation is offered only after the account API is available and uses the d
   assert.equal(f.buttons('settings.cloudComputers.create').length, 0)
 })
 
-test('the cloud section offers creation without opening Add device', async t => {
+test('direct creation shows host availability and lets the user choose a host', async t => {
   const f = await fixture(t)
+  const pricing = { enabled: true, cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' }
+  f.client.hosts = async () => ({ data: [
+    { id: 'unavailable', name: 'Offline', available: false, architecture: 'amd64', billing: pricing },
+    { id: 'available', name: 'Build', available: true, architecture: 'arm64', billing: pricing },
+  ] })
   assert.equal(f.buttons('settings.cloudComputers.create').length, 1)
   await f.click('settings.cloudComputers.create')
-  assert.ok(f.node.querySelector('[role=dialog] input'))
+  const host = f.node.querySelectorAll<HTMLButtonElement>('form [role=combobox]')[1]
+  await React.act(async () => host.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  const [automatic, offline, build] = document.querySelectorAll<HTMLElement>('[role=option]')
+  assert.equal(automatic.getAttribute('aria-selected'), 'true')
+  assert.equal(offline.getAttribute('aria-disabled'), 'true')
+  await React.act(async () => {
+    build.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    build.click()
+  })
+  assert.equal(host.textContent, 'Build · arm64')
   assert.equal(f.prepared.length, 0)
 })
 
@@ -137,8 +173,10 @@ test('successful history does not imply a ready connection and an empty history 
     id: `op-${index}`, environment_id: e.id, generation: index + 1, desired: 'running' as const,
     status: 'succeeded' as const, reason: '', created_at: '2026-11-05T09:50:07.435969Z', finished_at: null,
   })) : [], page, page_size: 20 } })
+  assert.doesNotMatch(f.node.querySelector('[data-cloud-list]')!.textContent ?? '', /cloudComputers\.resources/)
   await f.click(e.name)
   const dialog = f.node.querySelector('[role=dialog]')!
+  assert.match(dialog.textContent ?? '', /cloudComputers\.resources cpu=2 memory=4/)
   assert.match(dialog.textContent ?? '', /states.connecting/)
   assert.match(dialog.textContent ?? '', /operationStates.succeeded/)
   assert.equal(dialog.querySelectorAll('time').length, 20)
@@ -174,28 +212,36 @@ test('stop and delete require separate confirmations and preserve the observed g
   }
 })
 
-test('restored requests block new creation and retry the original request', async t => {
-  const saved: PendingEnvironmentChange = { key: 'saved', scope: { serverUrl: 'https://server.test', userId: 'a' }, mutation: { action: 'stop', id: e.id, generation: 1, request_key: 'old-key' }, attempted: true }
-  const f = await fixture(t, { pending: [saved] })
-  assert.equal(f.state().canChange, false)
-  assert.equal(f.buttons('settings.cloudComputers.create')[0].disabled, true)
-  await f.click('settings.cloudComputers.recover')
-  assert.deepEqual(f.sent, [saved])
-  assert.equal(f.prepared.length, 0)
+test('a lost creation receipt never locks a stopped computer returned by the server', async t => {
+  const stopped: CloudEnvironment = { ...e, name: '1111', desired: 'stopped', phase: 'stopped', connectable: false }
+  const f = await fixture(t, { environment: stopped })
+  f.client.send = async record => {
+    f.sent.push(record)
+    return { data: null, error: { code: 'unavailable', uncertain: true } }
+  }
+  await React.act(async () => { await f.state().change({ action: 'create', name: stopped.name, specification_id: spec.id, specification_version: 2 }) })
+  assert.equal(f.prepared.length, 1)
+  assert.equal(f.sent.length, 2)
+  assert.deepEqual(f.sent[0], f.sent[1])
+  assert.equal(f.buttons('settings.cloudComputers.recover').length, 0)
+  assert.equal(f.buttons('settings.cloudComputers.create')[0].disabled, false)
+  assert.equal(f.buttons('settings.cloudComputers.actions.start')[0].disabled, false)
+  await f.click('settings.cloudComputers.actions.start')
+  assert.match(f.node.querySelector('[role=dialog]')?.textContent ?? '', /startHint/)
+  f.client.send = async () => receipt()
+  await f.click('settings.cloudComputers.actions.start', true)
+  assert.deepEqual(f.prepared.at(-1), { action: 'start', id: e.id, generation: 3 })
 })
 
-test('a definitive recovery conflict unlocks actions after refreshing the current generation', async t => {
-  const saved: PendingEnvironmentChange = { key: 'saved', scope: { serverUrl: 'https://server.test', userId: 'a' }, mutation: { action: 'stop', id: e.id, generation: 1, request_key: 'old-key' }, attempted: true }
-  const f = await fixture(t, { pending: [saved] })
+test('a definitive conflict refreshes the server generation without resubmitting', async t => {
+  const f = await fixture(t)
   f.client.send = async () => ({ data: null, error: { code: 'generation_conflict', uncertain: false } })
   f.listing({ data: { items: [{ ...e, generation: 4 }], page: 1, page_size: 20 } })
-  assert.equal(f.state().canChange, false)
-  await f.click('settings.cloudComputers.recover')
-  assert.deepEqual(f.state().pending, [])
+  await React.act(async () => { await f.state().change({ action: 'stop', id: e.id, generation: 3 }) })
   assert.equal(f.state().canChange, true)
   assert.equal(f.state().items[0].generation, 4)
   assert.equal(f.state().actionIssue?.code, 'generation_conflict')
-  assert.equal(f.prepared.length, 0, 'a conflict must not trigger an automatic new mutation')
+  assert.equal(f.prepared.length, 1)
 })
 
 test('late list responses cannot enter a different account', async t => {
@@ -230,11 +276,37 @@ test('switching accounts during request persistence prevents sending from the ol
   let finish!: (record: PendingEnvironmentChange) => void
   f.client.prepare = () => new Promise(resolve => { finish = resolve })
   let changing!: Promise<boolean>
-  await React.act(async () => { changing = f.state().change({ action: 'create', name: 'old account' }) })
+  await React.act(async () => { changing = f.state().change({ action: 'create', name: 'old account', specification_id: spec.id, specification_version: 2 }) })
   await React.act(async () => f.account.setState({ account: { id: 'b', user: { id: 'b', name: 'B' }, server: { url: 'https://other.test' } } }))
   await React.act(async () => {
     finish({ key: 'old', scope: { serverUrl: 'https://server.test', userId: 'a' }, mutation: { action: 'create', name: 'old account', request_key: 'old-key' }, attempted: false })
     await changing
   })
   assert.equal(f.sent.length, 0)
+})
+
+test('an empty specification catalog disables creation while existing computers remain manageable', async t => {
+  const f = await fixture(t, { specs: [] })
+  assert.equal(f.state().canCreate, false)
+  assert.equal(f.state().canChange, true)
+  assert.match(f.node.textContent ?? '', /empty_catalog/)
+  assert.equal(f.buttons('settings.cloudComputers.create')[0].disabled, true)
+  assert.equal(f.buttons('settings.cloudComputers.actions.stop')[0].disabled, false)
+})
+
+test('a changed specification reloads the catalog without automatically retrying', async t => {
+  const f = await fixture(t)
+  f.client.specifications = async () => ({ data: { revision: 6, items: [{ ...spec, version: 3 }] } })
+  f.client.send = async () => ({ data: null, error: { code: 'specification_changed', uncertain: false } })
+  await React.act(async () => { await f.state().change({ action: 'create', name: 'A', specification_id: spec.id, specification_version: 2 }) })
+  assert.equal(f.state().specifications[0].version, 3)
+  assert.equal(f.prepared.length, 1)
+})
+
+test('stopped runtime upgrade pins the displayed release and observed generation', async t => {
+  const f = await fixture(t, { environment: { ...e, desired: 'stopped', phase: 'stopped', connectable: false } })
+  f.client.runtime = async () => ({ data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: true } })
+  await f.click(e.name)
+  await f.click('settings.cloudComputers.actions.upgrade')
+  assert.deepEqual(f.prepared, [{ action: 'upgrade', id: e.id, generation: 3, version: '1.1.0' }])
 })

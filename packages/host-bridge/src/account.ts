@@ -10,6 +10,7 @@ export const ACCOUNT_REQUEST_METHODS = [
   '_monkeyai/kb/permissions/list', '_monkeyai/kb/permissions/update', '_monkeyai/kb/documents/restudy',
   '_monkeyai/kb/documents/move', '_monkeyai/kb/documents/batch',
   '_monkeyai/kb/documents/list', '_monkeyai/kb/documents/get', '_monkeyai/kb/documents/save', '_monkeyai/kb/documents/delete',
+  '_monkeyai/environments/specifications', '_monkeyai/environments/hosts', '_monkeyai/environments/runtime',
   '_monkeyai/environments/list', '_monkeyai/environments/get', '_monkeyai/environments/operations', '_monkeyai/environments/change',
   '_monkeyai/billing/account', '_monkeyai/billing/entries', '_monkeyai/feedback/submit',
   '_monkeyai/resources/recipients', '_monkeyai/resources/share', '_monkeyai/users/search', '_monkeyai/groups/search',

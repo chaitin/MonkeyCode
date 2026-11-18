@@ -7,7 +7,7 @@
 /** 服务端积分是十进制字符串，跨进程不转成浮点数。 */
 export type CreditAmount = string
 /** 已知取值，用于筛选和文案；记录里的取值见 CreditEntry。 */
-export const BILLING_CATEGORIES = ['model', 'tool', 'image', 'other'] as const
+export const BILLING_CATEGORIES = ['model', 'tool', 'image', 'environment', 'other'] as const
 export const BILLING_MODES = ['local', 'remote'] as const
 export const CREDIT_ENTRY_TYPES = ['charge', 'refund'] as const
 export type BillingCategory = typeof BILLING_CATEGORIES[number]

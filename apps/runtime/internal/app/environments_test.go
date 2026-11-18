@@ -64,7 +64,7 @@ func TestEnvironmentsAreAccountScopedAndNotRemoteMethods(t *testing.T) {
 	if json.Unmarshal(reply.Result, &out) != nil || out.Error.Code != "unsupported" {
 		t.Fatalf("old server was not recognized: %s", reply.Result)
 	}
-	for _, method := range []string{"list", "get", "operations", "change"} {
+	for _, method := range []string{"list", "get", "operations", "change", "specifications", "hosts", "runtime"} {
 		if _, allowed := remoteScope("_monkeyai/environments/"+method, nil); allowed {
 			t.Fatal("remote execution can access account environments")
 		}
@@ -78,6 +78,8 @@ func TestEnvironmentResultSeparatesRejectionFromUnknownOutcome(t *testing.T) {
 		uncertain bool
 	}{
 		{&controlplane.Error{Status: 409, Code: "generation_conflict"}, "generation_conflict", false},
+		{&controlplane.Error{Status: 403, Code: "host_access_denied"}, "host_access_denied", false},
+		{&controlplane.Error{Status: 402, Code: "insufficient_credits"}, "insufficient_credits", false},
 		{&controlplane.Error{Status: 403}, "permission_denied", false},
 		{&controlplane.Error{Status: 401}, "auth_required", false},
 		{&controlplane.Error{Status: 408}, "unavailable", true},
@@ -89,5 +91,41 @@ func TestEnvironmentResultSeparatesRejectionFromUnknownOutcome(t *testing.T) {
 		if out["code"] != test.code || out["uncertain"] != test.uncertain {
 			t.Fatal(test, out)
 		}
+	}
+}
+
+func TestEnvironmentCreateRPCForwardsSelectionAndPreservesAdmissionError(t *testing.T) {
+	user, specID, hostID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/environments" {
+			t.Errorf("unexpected route %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if len(body) != 5 || body["specification_id"] != specID || body["specification_version"] != float64(7) || body["host_id"] != hostID || body["name"] != "项目" || body["request_key"] != "project-1" {
+			t.Errorf("incorrect creation payload %#v", body)
+		}
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = w.Write([]byte(`{"error":{"code":"insufficient_credits","message":"余额不足"}}`))
+	}))
+	defer server.Close()
+	api := controlplane.New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	a := &App{opts: Options{UserID: user}, api: api, router: jsonrpc.NewRouter(), clients: session.NewRegistry(nil)}
+	a.registerEnvironments()
+	wire := newRemoteTestTransport()
+	conn := a.Connect(t.Context(), wire, false)
+	defer conn.Close()
+	reply := wire.call(t, "_monkeyai/environments/change", map[string]any{"serverUrl": server.URL, "userId": user, "specification_id": specID, "specification_version": 7, "host_id": hostID, "name": "项目", "request_key": "project-1", "action": "create"})
+	var result struct {
+		Error struct {
+			Code      string
+			Uncertain bool
+		}
+	}
+	if reply.Error != nil || json.Unmarshal(reply.Result, &result) != nil || result.Error.Code != "insufficient_credits" || result.Error.Uncertain {
+		t.Fatal(reply.Error, string(reply.Result))
 	}
 }

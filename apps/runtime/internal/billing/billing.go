@@ -1,3 +1,7 @@
+// [INPUT]: 依赖账号控制面、积分记录和反馈附件契约。
+// [OUTPUT]: 提供账号余额、计费策略、明细解析和反馈提交。
+// [POS]: billing 的账号客户端，明细查询参数由 entries.go 校验。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package billing 是账号级的只读查询（积分与计费状态）与反馈提交。
 // 与原 TS 内核（已删除）的 packages/runtime/src/server/{billing-client,feedback-client}.ts 对应：失败放在 {data, error} 信封里，
 // 服务端返回的正文可能含内部字段，格式不对的原因只进 runtime 日志。
@@ -15,7 +19,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -32,13 +35,9 @@ const (
 	policyTTL  = 5 * time.Minute
 )
 
-// 已知取值，用于筛选和文案；服务端以后新增的取值原样透传
 var (
-	billingCategories = []string{"model", "tool", "image", "other"}
-	billingModes      = []string{"local", "remote"}
-	creditEntryTypes  = []string{"charge", "refund"}
-	creditAmount      = regexp.MustCompile(`^-?\d{1,18}(?:\.\d{1,6})?$`)
-	billingTimestamp  = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$`)
+	creditAmount     = regexp.MustCompile(`^-?\d{1,18}(?:\.\d{1,6})?$`)
+	billingTimestamp = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$`)
 )
 
 func contains(list []string, value string) bool {
@@ -446,14 +445,6 @@ func (c *Client) readOverview(ctx context.Context) map[string]any {
 	return map[string]any{"data": data, "error": nil}
 }
 
-// validateEntriesQuery 只保留契约里的字段：page 整数 1–100000、page_size 整数 1–100；content 不超过 200 个 UTF-8 字节；
-// category、mode、entry_type 取计费枚举；from、until 是计费时间戳且 from 早于 until。
-// ValidateEntriesQuery 只校验参数：没登录服务器时也要像 TS 一样先拒绝不合法的查询。
-func ValidateEntriesQuery(params map[string]any) error {
-	_, err := validateEntriesQuery(params)
-	return err
-}
-
 // ValidateFeedback 只校验参数：没登录服务器时也要像 TS 一样先拒绝不合法的反馈。
 func ValidateFeedback(params map[string]any) error {
 	_, err := validateFeedback(params)
@@ -472,93 +463,6 @@ func parseLooseTime(value string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, last
-}
-
-func validateEntriesQuery(params map[string]any) (map[string]any, error) {
-	out := map[string]any{}
-	for _, field := range []struct {
-		key string
-		max int64
-	}{{"page", 100_000}, {"page_size", 100}} {
-		value, present := params[field.key]
-		if !present {
-			continue
-		}
-		n, ok := isSafeInteger(value)
-		if _, isNumber := value.(float64); !isNumber || !ok || n < 1 || n > field.max {
-			return nil, jsonrpc.InvalidParams("invalid_" + field.key)
-		}
-		out[field.key] = n
-	}
-	if value, present := params["content"]; present {
-		content, ok := value.(string)
-		if !ok || len(content) > 200 {
-			return nil, jsonrpc.InvalidParams("invalid_content")
-		}
-		out["content"] = content
-	}
-	for _, field := range []struct {
-		key    string
-		values []string
-	}{{"category", billingCategories}, {"mode", billingModes}, {"entry_type", creditEntryTypes}} {
-		value, present := params[field.key]
-		if !present {
-			continue
-		}
-		s, ok := value.(string)
-		if !ok || !contains(field.values, s) {
-			return nil, jsonrpc.InvalidParams("invalid_" + field.key)
-		}
-		out[field.key] = s
-	}
-	for _, key := range []string{"from", "until"} {
-		value, present := params[key]
-		if !present {
-			continue
-		}
-		if !isBillingTimestamp(value) {
-			return nil, jsonrpc.InvalidParams("invalid_" + key)
-		}
-		out[key] = value
-	}
-	if from, ok := parseTimestamp(out["from"]); ok {
-		if until, ok := parseTimestamp(out["until"]); ok && !from.Before(until) {
-			return nil, jsonrpc.InvalidParams("invalid_time_range")
-		}
-	}
-	return out, nil
-}
-
-// Entries 是积分消费与退款记录的一页：{data, error}；参数不合法时返回 *jsonrpc.Error。
-func (c *Client) Entries(ctx context.Context, params map[string]any) (map[string]any, error) {
-	query, err := validateEntriesQuery(params)
-	if err != nil {
-		return nil, err
-	}
-	values := url.Values{}
-	for key, value := range query {
-		switch typed := value.(type) {
-		case int64:
-			values.Set(key, strconv.FormatInt(typed, 10))
-		default:
-			values.Set(key, fmt.Sprint(typed))
-		}
-	}
-	if c.isStopped() {
-		return map[string]any{"data": nil, "error": "unavailable"}, nil
-	}
-	raw, fetchErr := c.json(ctx, "/api/v1/billing/entries?"+values.Encode())
-	var data map[string]any
-	if fetchErr == nil {
-		data, fetchErr = c.entriesPage(raw, query)
-	}
-	if fetchErr != nil {
-		return map[string]any{"data": nil, "error": c.issue(fetchErr, "/api/v1/billing/entries")}, nil
-	}
-	if c.isStopped() {
-		return map[string]any{"data": nil, "error": "unavailable"}, nil
-	}
-	return map[string]any{"data": data, "error": nil}, nil
 }
 
 // ---------- 反馈 ----------

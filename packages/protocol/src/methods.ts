@@ -185,6 +185,11 @@ const modelsCreateManyParams = described({ inputs: 'array' }, `inputs 1–${MAX_
 })
 
 /** 只挑选白名单字段：账务查询不能指定其他账号或任意服务端地址。 */
+const ENVIRONMENT_CHANGE_FIELDS = {
+  serverUrl: 'string', userId: 'string', action: ['create', 'start', 'stop', 'delete', 'upgrade'],
+  specification_id: 'string?', specification_version: 'number?', host_id: 'string?', version: 'string?',
+  name: 'string?', id: 'string?', generation: 'number?', request_key: 'string',
+} as const
 const BILLING_ENTRIES_FIELDS = { page: 'number?', page_size: 'number?', content: 'string?', category: 'string?', mode: 'string?', entry_type: 'string?', from: 'string?', until: 'string?' } as const
 const billingEntriesParams = described(BILLING_ENTRIES_FIELDS, '只保留这些字段；page 整数 1–100000、page_size 整数 1–100；content 不超过 200 个 UTF-8 字节；category、mode、entry_type 取计费枚举；from、until 是计费时间戳且 from 早于 until（invalid_time_range）', function (value: unknown): CreditEntriesQuery {
   const input = shape<CreditEntriesQuery>(BILLING_ENTRIES_FIELDS)(value)
@@ -336,11 +341,14 @@ export const MONKEYAI_METHODS = {
   environmentsList: request<EnvironmentScope & { page: number; page_size: number }>('_monkeyai/environments/list', '当前账号的云电脑分页；不缓存', shape({ serverUrl: 'string', userId: 'string', page: 'number', page_size: 'number' })),
   environmentsGet: request<EnvironmentScope & { id: string }>('_monkeyai/environments/get', '云电脑目标、观察代次与连接就绪状态', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   environmentsOperations: request<EnvironmentScope & { id: string; page: number; page_size: number }>('_monkeyai/environments/operations', '云电脑操作记录分页', shape({ serverUrl: 'string', userId: 'string', id: 'string', page: 'number', page_size: 'number' })),
-  environmentsChange: request<EnvironmentScope & EnvironmentMutation>('_monkeyai/environments/change', '提交原始幂等键和目标代次；创建使用管理员默认规格', described(
-    { serverUrl: 'string', userId: 'string', action: ['create', 'start', 'stop', 'delete'], name: 'string?', id: 'string?', generation: 'number?', request_key: 'string' },
-    '创建名称非空且不超过 128 UTF-8 字节，无首尾空白或控制字符；变更 ID 为 UUID、generation 为正安全整数；request_key 为 1–128 个协议字符',
+  environmentsSpecifications: request<EnvironmentScope>('_monkeyai/environments/specifications', '全局云电脑规格目录', shape({ serverUrl: 'string', userId: 'string' })),
+  environmentsHosts: request<EnvironmentScope & { page: number; page_size: number }>('_monkeyai/environments/hosts', '当前账号已授权的宿主与计价', shape({ serverUrl: 'string', userId: 'string', page: 'number', page_size: 'number' })),
+  environmentsRuntime: request<EnvironmentScope & { id: string }>('_monkeyai/environments/runtime', '云电脑 runtime 版本与更新条件', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
+  environmentsChange: request<EnvironmentScope & EnvironmentMutation>('_monkeyai/environments/change', '提交原始幂等键和目标代次；创建绑定规格版本，更新绑定 runtime 版本', described(
+    ENVIRONMENT_CHANGE_FIELDS,
+    '创建名称不超过 128 UTF-8 字节，所选规格绑定 ID 与正整数版本；旧创建可按原键重放。变更绑定环境 ID 和正整数代次，升级另绑定三段版本号。',
     value => {
-      const input = shape<EnvironmentScope & EnvironmentMutation>({ serverUrl: 'string', userId: 'string', action: ['create', 'start', 'stop', 'delete'], name: 'string?', id: 'string?', generation: 'number?', request_key: 'string' })(value)
+      const input = shape<EnvironmentScope & EnvironmentMutation>(ENVIRONMENT_CHANGE_FIELDS)(value)
       if (!isEnvironmentMutation(input)) throw new InvalidParams('invalid_environment_input')
       return input
     },

@@ -19,6 +19,7 @@
 - [internal/atomicfile/guidelines.md](internal/atomicfile/guidelines.md)
 - [internal/capability/guidelines.md](internal/capability/guidelines.md)
 - [internal/access/guidelines.md](internal/access/guidelines.md)
+- [internal/billing/guidelines.md](internal/billing/guidelines.md)：积分账户、消费类别筛选与反馈。
 - [internal/controlplane/guidelines.md](internal/controlplane/guidelines.md)
 - [internal/discovery/guidelines.md](internal/discovery/guidelines.md)
 - [internal/device/guidelines.md](internal/device/guidelines.md)
