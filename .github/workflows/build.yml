@@ -1,16 +1,19 @@
-# [INPUT]: PR/main/tag 源码、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
+# [INPUT]: main/tag 源码与手动触发、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
 # [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙需手动勾选）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单。
 # [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 默认跳过。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: build
 
 on:
-  pull_request:
+  # PR 不再自动跑这条流水线：Android/iOS 已经搬到 macOS runner，验证放在手动触发与
+  # main/tag 上；需要时在 Actions 页面 Run workflow 指定分支。
   push:
     branches: [main]
-    # tag 只在正式签名时用；PR/main 一律出未签名测试包。
+    # tag 只在正式签名时用；main 一律出未签名测试包。
     tags: ['v*']
-  # 鸿蒙包默认不构建（镜像和原生工具链最重）；需要时在 Actions 页面手动 Run workflow 并勾选。
+  # 手动触发：在 Actions 页面 Run workflow 时可以直接选中 PR 的来源分支，等同于手动跑
+  # 那次 PR 的 build.yml（fork PR 的分支不在本仓库里，选不到，需要先推到同仓分支）。
+  # 手动跑的产物落在 builds/manual/<分支 slug>/，不会覆盖 builds/main/。
   workflow_dispatch:
     inputs:
       build-ohos:
@@ -36,41 +39,48 @@ env:
   # Linux 桌面包要下载官方 Node 归档（scripts/node-runtime.mjs）。nodejs.org 在容器里
   # 经常超时，改走华为云镜像；脚本仍按锁里的 sha256 校验，镜像不通会自动回落官网。
   MONKEYAI_NODE_DIST_MIRROR: https://mirrors.huaweicloud.com/nodejs/
+  # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。整条流水线的所有 job 都可能装
+  # Rust（桌面端 office 预览服务、Win7 的 ripgrep 与 xwin、鸿蒙的 vectorizer），所以放在
+  # workflow 级而不是 desktop job 里。中科大的镜子只同步了 channel manifest，实际 tar.xz
+  # 返回 403（Cloudflare 拦），装不上工具链，因此用 rsproxy。
+  # DIST_SERVER 不带 /rustup 后缀（rustup 自己拼 dist/），UPDATE_ROOT 才是装脚本目录。
+  # 与 .github/ci-image 两个 Dockerfile 保持同一套源。
+  RUSTUP_DIST_SERVER: https://rsproxy.cn
+  RUSTUP_UPDATE_ROOT: https://rsproxy.cn/rustup
 
 jobs:
   android:
-    # 不在持久 self-hosted runner 上自动执行来自 fork 的代码或暴露上传凭据。
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    # 与 ios 同一批 macOS ARM64 runner：Android SDK 与 NDK 在 Apple Silicon 上原生可用，
+    # 不必再维护一个只为打包 APK 的 Linux 容器镜像。runner 直接跑在宿主机上，
+    # 不经过 Docker，所以 SDK 与 Gradle 缓存都落在 $HOME 下，跨 job 保留。
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
-    container:
-      # 与 ci.yml 的 Linux job 同一个镜像；JDK 由 setup-java 装进 toolcache，Node 镜像自带。
-      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
-      options: --init
-      volumes:
-        # SDK/NDK/CMake 全在 $ANDROID_HOME 下面，挂宿主机持久目录，首次为空时由 setup-android 下载。
-        - /opt/android-sdk:/opt/android-sdk
-        - /opt/monkeyai-ci-cache:/ci-cache
     env:
       ANDROID_CI_KEYSTORE: monkeyai-android-${{ github.run_id }}-${{ github.run_attempt }}.keystore
-      ANDROID_HOME: /opt/android-sdk
-      ANDROID_SDK_ROOT: /opt/android-sdk
-      # 容器每次重建，~/.gradle 不保留；指到持久目录，发行包与依赖只下一次。
-      GRADLE_USER_HOME: /ci-cache/gradle
     defaults:
       run:
         shell: bash
     steps:
-      # 宿主机目录不存在时 Docker 会建一个 root 所有的空目录，容器用户写不进去；
-      # 镜像带免密 sudo（ci.yml 也是这么处理 /ci-cache 的）。
+      # 自托管 macOS 没有容器，路径写在 $HOME 下：Android SDK 由 setup-android 首次下载后常驻，
+      # Gradle 缓存也常驻，后面的 job 只下缺失的依赖。job 级 env 不做 shell 展开，
+      # 带 $HOME 的路径必须在这一步写进 GITHUB_ENV。
       - name: 准备 Android 构建目录
         run: |
-          for dir in /opt/android-sdk /ci-cache/gradle; do
-            sudo -n install -d -m 0775 "$dir"
+          set -euo pipefail
+          sdk="$HOME/.cache/monkeyai/android-sdk"
+          gradle="$HOME/.gradle"
+          for dir in "$sdk" "$gradle"; do
+            mkdir -p "$dir"
             if [ ! -w "$dir" ]; then
-              sudo -n chown -R "$(id -u):$(id -g)" "$dir"
+              echo "::error::$dir 不存在或当前用户不可写，请在 runner 上修正权限后重试"
+              exit 1
             fi
           done
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "GRADLE_USER_HOME=$gradle"
+          } >> "$GITHUB_ENV"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -86,16 +96,33 @@ jobs:
       # github.com/adoptium/temurin17-binaries 的 release，国内 runner 下这 190 MB 很慢。
       # 改成自己从清华的 Adoptium 镜像取（实测 40 MB/s 上下），再用 jdkfile 交给 setup-java
       # 装进 toolcache；签名换成核对 Adoptium API 公布的 sha256，镜像没同步到新补丁时回退官方链接。
+      # Apple Silicon 必须是 aarch64 的 JDK，否则 Gradle 得经 Rosetta 跑。
       - name: 准备 JDK 17 归档
         id: jdk
         run: |
           set -euo pipefail
-          meta=$(curl -fsSL 'https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse')
-          mapfile -t pkg < <(echo "$meta" | jq -r '.[0].binary.package | .name, .checksum, .link')
-          archive="$RUNNER_TEMP/${pkg[0]}"
-          curl -fsSL -o "$archive" "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/linux/${pkg[0]}" \
-            || curl -fsSL -o "$archive" "${pkg[2]}"
-          echo "${pkg[1]}  $archive" | sha256sum -c -
+          # 用 node 解析 JSON、用 shasum 校验：macOS 自带 bash 3.2 没有 mapfile，
+          # 也没有 sha256sum。
+          meta=$(curl -fsSL 'https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=aarch64&image_type=jdk&os=mac&vendor=eclipse')
+          pkg=$(printf '%s' "$meta" | node -e '
+            let body = "";
+            process.stdin.on("data", chunk => body += chunk);
+            process.stdin.on("end", () => {
+              const { name, checksum, link } = JSON.parse(body)[0].binary.package;
+              process.stdout.write(`${name}\t${checksum}\t${link}`);
+            });
+          ')
+          name=$(printf '%s' "$pkg" | cut -f1)
+          checksum=$(printf '%s' "$pkg" | cut -f2)
+          link=$(printf '%s' "$pkg" | cut -f3)
+          archive="$RUNNER_TEMP/$name"
+          curl -fsSL -o "$archive" "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/aarch64/mac/$name" \
+            || curl -fsSL -o "$archive" "$link"
+          actual=$(shasum -a 256 "$archive" | cut -d' ' -f1)
+          if [ "$actual" != "$checksum" ]; then
+            echo "::error::JDK 归档 sha256 不符：期望 $checksum，实际 $actual"
+            exit 1
+          fi
           echo "path=$archive" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -107,10 +134,35 @@ jobs:
           # 不触发下载（Gradle 9 上那把下载器已经坏了，见 gradle.properties 的说明）。
           java-version: '17'
 
+      # action 自己下载 commandline-tools 并接受许可；首次构建会在这里把 SDK 装进
+      # ANDROID_SDK_ROOT（$HOME 下的持久目录），之后的 job 只补缺失组件。
+      # NDK r27、build-tools 36 与 CMake 3.22.1 在 macOS 上都有 arm64 支持
+      # （cmake 与 ninja 是 universal binary，已核对 Mach-O 头），不需要 Rosetta。
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           log-accepted-android-sdk-licenses: false
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
+
+      # SDK 装在 $HOME 下，路径由 setup-android 决定；这里先确认组包真正要用的两个
+      # 工具能在当前机器上执行，免得等到 Gradle 阶段才报晦涩的链接错误。
+      # find 的 -perm 语法在 BSD 与 GNU 上不一致，用 test -x 判可执行。
+      - name: 核对 Android SDK 工具
+        run: |
+          set -euo pipefail
+          echo "SDK: $ANDROID_SDK_ROOT"
+          for tool in aapt2 apksigner; do
+            found=$(find "$ANDROID_SDK_ROOT/build-tools" -name "$tool" -type f | head -1)
+            if [ -z "$found" ] || [ ! -x "$found" ]; then
+              echo "::error::SDK 里没有可执行的 $tool（找 SDK 下 build-tools）"
+              exit 1
+            fi
+          done
+          cmake_bin=$(find "$ANDROID_SDK_ROOT/cmake" -path '*/bin/cmake' -type f | head -1)
+          if [ -z "$cmake_bin" ]; then
+            echo "::error::SDK 里没有 cmake，RN 的 C++ 模块编不出来"
+            exit 1
+          fi
+          "$cmake_bin" --version | head -1
 
       - name: 安装并检查手机依赖
         run: |
@@ -133,7 +185,7 @@ jobs:
       - name: 准备 Android 签名材料
         id: signing
         env:
-          # 只有 tag 构建才把正式密钥库交给这一步；PR/main 拿到空串，退回临时调试签名。
+          # 只有 tag 构建才把正式密钥库交给这一步；main 拿到空串，退回临时调试签名。
           ANDROID_KEYSTORE_BASE64: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
           ANDROID_KEY_ALIAS: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEY_ALIAS || '' }}
@@ -144,7 +196,10 @@ jobs:
           if [ "${{ github.ref_type }}" = tag ] \
             && [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] \
             && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/monkeyai-release.keystore"
+            # macOS 的 base64 是 BSD 版（-D 解码），GNU 用 -d；用 node 解码省掉分支。
+            ANDROID_KEYSTORE_BASE64_VALUE="$ANDROID_KEYSTORE_BASE64" node -e '
+              process.stdout.write(Buffer.from(process.env.ANDROID_KEYSTORE_BASE64_VALUE, "base64"));
+            ' > "$RUNNER_TEMP/monkeyai-release.keystore"
             {
               echo "ANDROID_SIGNING_STORE_FILE=$RUNNER_TEMP/monkeyai-release.keystore"
               echo "ANDROID_SIGNING_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
@@ -210,11 +265,13 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/mobile-release-info.mjs --tag "$RELEASE_TAG"
 
+      # 前缀留空交给 artifact-webdav.mjs 推导：tag → release/，main → builds/main/，
+      # 手动指定其他分支（含跑某个 PR）→ builds/manual/<分支 slug>/，不会覆盖 main 的产物。
       - name: 上传 Android 产物到 WebDAV
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || '' }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
@@ -225,8 +282,6 @@ jobs:
         run: rm -f -- "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE" "$RUNNER_TEMP/monkeyai-release.keystore"
 
   ios:
-    # 与 android / ohos 同一条：fork PR 不在持久 self-hosted runner 上执行。
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 90
     env:
@@ -321,7 +376,7 @@ jobs:
       - name: 判断 iOS 签名模式
         id: signing
         env:
-          # 只有 tag 构建才把凭据交给脚本；PR/main 拿到的是空串，等同未配置。
+          # 只有 tag 构建才把凭据交给脚本；main 拿到的是空串，等同未配置。
           IOS_CERT_P12_BASE64: ${{ github.ref_type == 'tag' && secrets.IOS_CERT_P12_BASE64 || '' }}
           IOS_PROVISIONING_PROFILE_BASE64: ${{ github.ref_type == 'tag' && secrets.IOS_PROVISIONING_PROFILE_BASE64 || '' }}
         run: |
@@ -439,7 +494,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || '' }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
@@ -522,7 +577,7 @@ jobs:
       - name: 判定鸿蒙签名模式
         id: signing
         env:
-          # 只有 tag 构建才把凭据交给脚本；PR/main 拿到的是空串，等同未配置。
+          # 只有 tag 构建才把凭据交给脚本；main 拿到的是空串，等同未配置。
           OHOS_CERT_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_CERT_BASE64 || '' }}
           OHOS_PROFILE_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_PROFILE_BASE64 || '' }}
           OHOS_KEYSTORE_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_KEYSTORE_BASE64 || '' }}
@@ -561,7 +616,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || '' }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
@@ -572,7 +627,6 @@ jobs:
   # linux-arm64 与 linux-x64 共用同一批 x64 runner：Go 关掉 CGO 交叉、Rust 走 zig 链接、Electron arm64 运行时由 electron-builder 下载，
   # 全程不执行 arm64 程序，所以不需要 arm64 主机或 qemu。产物里的每个二进制仍按目标架构逐个读回核对。
   desktop:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -628,17 +682,15 @@ jobs:
       # 与 winCodeSign 都按 `<release>/<file>` 布局（如 nsis-3.0.4.1/nsis-3.0.4.1.7z）。
       # 校验照旧：工具集版本带的 sha256 由 @electron/get 核对，sha512 由 electron-builder 自行核对。
       ELECTRON_BUILDER_BINARIES_MIRROR: https://mirrors.huaweicloud.com/electron-builder-binaries/
-      # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。走 rsproxy：中科大的镜子
-      # 只同步了 channel manifest，实际 tar.xz 返回 403（Cloudflare 拦），装不上工具链。
-      # DIST_SERVER 不带 /rustup 后缀（rustup 自己拼 dist/），UPDATE_ROOT 才是装脚本目录。
-      # 与 .github/ci-image 两个 Dockerfile 保持同一套源。
-      RUSTUP_DIST_SERVER: https://rsproxy.cn
-      RUSTUP_UPDATE_ROOT: https://rsproxy.cn/rustup
       # cargo 的索引与 crate 缓存放到 workspace 上一级的持久盘，与 PNPM_CONFIG_STORE_DIR 同一处。
       # 不设的话用镜像里的 /usr/local/cargo：那是构建镜像时以 root 建的，容器以 ci（uid 1001）
       # 运行，cargo zigbuild 往里写 crate 会 Permission denied（镜像里 cargo-zigbuild 已装好，
       # 缺的只是这个可写目录）。非 Linux 平台不用 cargo，多设一个变量无影响。
       CARGO_HOME: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home', github.workspace) || '' }}
+      # Win7 的兼容 Go SDK 是从 GitHub release 下的 79 MB 归档，跨境很慢，一次传不完就会在
+      # 180 秒超时。缓存放到 workspace 上一级：checkout 的 git clean 只清仓库目录，扫不到它，
+      # 下一次 job 直接命中已核验的归档。脚本仍按锁里的 sha256 校验，坏缓存会被丢掉重下。
+      MONKEYAI_TOOLCHAIN_CACHE: ${{ format('{0}/../.toolchain-cache', github.workspace) }}
     container:
       image: ${{ matrix.platform == 'linux' && 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest' || '' }}
       options: --init
@@ -681,7 +733,7 @@ jobs:
       - name: 判定桌面端签名模式
         id: signing
         env:
-          # 只有 tag 构建才把凭据交给脚本；PR/main 拿到的是空串，等同于未配置。
+          # 只有 tag 构建才把凭据交给脚本；main 拿到的是空串，等同于未配置。
           CSC_LINK: ${{ github.ref_type == 'tag' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
           WIN_SIGN_SERVER: ${{ github.ref_type == 'tag' && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
           WIN_SIGN_TOKEN: ${{ github.ref_type == 'tag' && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
@@ -780,7 +832,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || '' }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"

@@ -6,6 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
@@ -14,6 +15,9 @@ import { dirname, join } from 'node:path'
 import { createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath } from './runtime-release.mjs'
 import { publishRuntime } from './publish-runtime.mjs'
 import { webdavRequest } from './artifact-webdav.mjs'
+
+const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
+const { load } = require('js-yaml')
 
 async function fixture(t, { fallback = false, arch = 'x64' } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'runtime-publish-')), files = new Map(), calls = [], collections = new Set(['/upload/'])
@@ -161,3 +165,24 @@ for (const arch of ['x64', 'arm64']) {
   })
 
 }
+
+test('配置了上传根才算交付给 WebDAV，未配置时工作流仍归档 GitHub artifact', async () => {
+  const { publicDownloadConfigured } = await import('./publish-runtime.mjs')
+  // 专用上传根优先；没有时回落到共用的 ARTIFACTS_WEBDAV。
+  assert.equal(publicDownloadConfigured({ MONKEYAI_RUNTIME_UPLOAD_URL: 'https://dav.example.test/rt/' }), true)
+  assert.equal(publicDownloadConfigured({ ARTIFACTS_WEBDAV: 'https://dav.example.test/artifacts/' }), true)
+  assert.equal(publicDownloadConfigured({ MONKEYAI_RUNTIME_UPLOAD_URL: 'https://dav.example.test/rt/', ARTIFACTS_WEBDAV: 'https://dav.example.test/artifacts/' }), true)
+  // 空串与纯空白等同于未配置，不要把一个空格当成上传根。
+  for (const environment of [{}, { ARTIFACTS_WEBDAV: '' }, { MONKEYAI_RUNTIME_UPLOAD_URL: '   ' }, { ARTIFACTS_WEBDAV: '  ', MONKEYAI_RUNTIME_UPLOAD_URL: '' }]) {
+    assert.equal(publicDownloadConfigured(environment), false, JSON.stringify(environment))
+  }
+})
+
+test('runtime 工作流只在上传根缺失时归档 GitHub artifact', () => {
+  const workflow = load(readFileSync(new URL('../.github/workflows/runtime.yml', import.meta.url), 'utf8'))
+  const publish = workflow.jobs.linux.steps.find(step => step.name === 'Publish and verify public downloads')
+  assert.equal(publish.id, 'publish')
+  const upload = workflow.jobs.linux.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
+  // 与 desktop.yml 同一套：脚本输出 configured，避免在 if 里直接引用 Secret。
+  assert.equal(upload.if, "steps.publish.outputs.configured != 'true'")
+})

@@ -37,7 +37,7 @@
 - `OHMYAGENT-INTEGRATION-PLAN.md`：OhMyAgent 接入原则、接口与资源模型。
 - `OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md`：远端停止的引擎契约；上游已合入，当前锁定版本通过真实引擎和远程 ACP 接入回归，执行设备安装包与双机 UI 仍待验收。
 - `OHMYAGENT-MCP-INSECURE-REQUIREMENTS.md`：已交付的 MCP insecure 契约；明确 resource_config 的 stdio RPC 字段位置、HTTP/SSE 接线和真实引擎验证边界。
-- `OHOS-HAP-PACKAGING.md`：鸿蒙双端 HAP 的完整打包流程；工具链锁定关系、镜像内的本地手动打包、按端增量重打、签名模式与材料布局、PR/main 与 tag 两条 CI 路径、验证清单与排错。
+- `OHOS-HAP-PACKAGING.md`：鸿蒙双端 HAP 的完整打包流程；工具链锁定关系、镜像内的本地手动打包、按端增量重打、签名模式与材料布局、main 与 tag 两条 CI 路径、验证清单与排错。
 - `PACKAGING-RELEASE-PLAN.md`：打包与发布流水线的根因分析、封闭发行方案、分阶段实施与验收。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
 - `PPTX-VISUAL-RELEVANCE-BACKLOG.md`：PPTX 配图与官方页面、真实产品相关性的待改进项；记录已验证的规则冲突、来源校验缺口、改进方向和验收标准，尚未实施。

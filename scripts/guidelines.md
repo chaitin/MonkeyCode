@@ -69,7 +69,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `win7-css-fallbacks.mjs`：就地展开 Tailwind 优化器生成的 `(color:color-mix(in lab,red,red))` 静态能力探测，混色转换为 RGB 后该探测恒真；保留外层条件、样式层和源码顺序，未知探测仍不放行。提供已审查的继承色、滚动条与布局回退；滚动条颜色 auto 重置兼容颜色变量，不残留祖先颜色；用户气泡的代码按主色前景色混色；文件引用不要求 data-user-markdown，悬停也按同一前景色，冰川蓝和磨砂灰按浮雕字色覆盖，保留原规则的条件、样式层、声明顺序和选择器优先级；placeholder 按百分比换算透明度；浮雕普通输入框的最小高度按已核对的 1.5 行高换算 lh，未知场景仍拒绝。
 - `win7-css-transform.mjs`：组合默认浅色根规则、命名根主题、明暗强调色与壁纸属性（含根级 `.dark` 的独立透明度覆盖），按类和类型优先级及源码顺序求值，区分根级 `:root.dark` 与普通 `.dark` 子树；`:root:not(.dark):not([data-theme])` 按三重优先级仅作用于未选命名主题的浅色根；别名先求值再继承，动态值须登记默认值；生成根活动标记下的运行时规则并镜像深色子树；明确限定命名主题的局部变量按根状态展开，其余未知局部颜色和跨层级联仍拒绝。
 
-- `win7-toolchain.mjs`：准备固定 Librazy SDK，按宿主解包 tar.gz 或 ZIP；核验兼容源码，统一生成并校验仓库、发布提交与归档来源；检查 PE 架构、导入、Root 句柄删除及 Openat 回退链接。
+- `win7-toolchain.mjs`：准备固定 Librazy SDK，按宿主解包 tar.gz 或 ZIP；核验兼容源码，统一生成并校验仓库、发布提交与归档来源；检查 PE 架构、导入、Root 句柄删除及 Openat 回退链接。SDK 归档经 `download.mjs` 下载（79 MB，慢链路靠续传+重试），缓存目录由 `MONKEYAI_TOOLCHAIN_CACHE` 指定，CI 指到 workspace 外避免被 checkout 清掉。
 - `win7-toolchain.test.mjs`：拒绝损坏归档、被改动的 SDK 源码和旧版或混合来源记录；源码摘要兼容 LF/CRLF，校验过程不改源码。
 - `pe-file.mjs`：只读解析架构、导入、节与签名区域，以及版本资源里的文件版本（按资源目录逐级定位，不搜特征字节）；两者共用一份带边界检查的头部与节表解析；不加载代码。
 - `pe-file.test.mjs`：验证固定摘要、损坏输入与兼容边界；真实 Windows 二进制的文件版本、没有版本资源与版本资源残缺。
@@ -150,6 +150,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `win-sign.mjs`：Windows Authenticode 签名的唯一实现；electron-builder 的 `win.signtoolOptions.sign` 钩子是两个 `scripts/win-sign.cjs`：`apps/desktop/scripts/` 里那份含实现，`apps/desktop-win7/scripts/` 里那份只转发过去。Win7 不能直接写 `../desktop/scripts/win-sign.cjs`——electron-builder 26 的 `resolveFunction` 只接受 workspace root 内的钩子路径，而 pnpm workspace 根在上两级，且它 `getWorkspaceRoot()` 在 workspace 探测失败时会退化成 projectDir，于是跨包路径必被判越界。读签名时 `Get-AuthenticodeSignature` 只负责信任链状态，签名者证书在它返回 `$null` 时用 `X509Certificate.CreateFromSignedFile` 兜底（实测 pwsh.exe 在资源管理器里签名有效，cmdlet 却给出空 Status 与空 Subject），状态为空时不判定为无效签名。其余内容：签名平台配置、上传签名并原子替换、PE 签名表解析、签名者识别与发布者核对；跨平台读取签名者未签名属性中的 RFC 3161/传统时间戳，补足 Windows 未返回时间戳证书的情况；附 inspect/sign 命令行。
 - `win-sign.test.mjs`：用本机 http 服务验证上传、轮询取回与失败不改文件；验证 PE 与时间戳解析、Windows 漏判回退、主题解析、签名者识别与发布者匹配。
 
+- `prepare-win7-rust.mjs`：Win7 的固定 Rust、nightly rust-src 与 xwin。nightly 清单的手写下载按 `RUSTUP_DIST_SERVER` 先镜像后官方（路径照搬、摘要仍按锁校验）；`cargo install xwin` 用独立 CARGO_HOME，只对 rsproxy 写 sparse 索引，已有 `replace-with` 时不覆盖。顶层副作用收在 `isMain` 后面，测试可以安全 import；`prepare-win7-rust.test.mjs` 覆盖镜像推导与非法值，纳入 test:package。
+- `download.mjs`：构建输入的下载层；`downloadFile` 用 `<target>.part` 断点续传（Range 不被支持时从头写）、按次重试、摘要核验通过才改名成目标文件，超时保留已下载字节，其余错误清掉临时文件。`download.test.mjs` 覆盖续传、摘要不符、忽略 Range 与全部失败的报错格式；纳入 test:package。
 - `node-runtime.mjs`：按官方锁文件准备 Linux x64/arm64 Node；下载、缓存、二进制与许可逐层核验，失败保留旧产物，开发和打包共用。归档地址默认取官网，`MONKEYAI_NODE_DIST_MIRROR` 可指向镜像（`.../dist/` 或 `.../dist/vX.Y.Z/` 都认，http/https 皆可），镜像在前、官网兜底；两个来源共用锁里的 sha256，镜像不通或摘要不符都会继续回落到下一个来源。不复用 `NPM_CONFIG_REGISTRY`：那是包仓库，二进制目录各家不同。
 - `node-runtime.test.mjs`：验证坏下载、坏缓存不覆盖旧 Node，以及未知架构拒绝和 Linux 打包步骤；纳入 test:package。
 

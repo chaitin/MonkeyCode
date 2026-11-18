@@ -85,10 +85,12 @@ test('APK 拒绝旧版本、错误 variant、错误文件及缺失元数据', t 
   assert.throws(() => stageAndroidArtifacts(root), /ENOENT/)
 })
 
-test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据只在 tag 构建注入', () => {
+test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只在 tag 构建注入', () => {
   const source = readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8')
   const workflow = load(source)
-  assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push', 'workflow_dispatch'])
+  // PR 不再自动跑这条流水线，只保留 main 推送、tag 与手动触发。
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['push', 'workflow_dispatch'])
+  assert.equal(workflow.on.pull_request, undefined, 'PR 触发已移除')
   assert.deepEqual(workflow.on.push.branches, ['main'])
   assert.deepEqual(workflow.on.push.tags, ['v*'])
   // 鸿蒙最重，默认不构建：只能手动触发并显式勾选。
@@ -98,17 +100,18 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
   assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'ios', 'ohos'])
-  // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；desktop 由 matrix 决定。
-  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}' }
+  // 手机端 Android 与 iOS 都跑在 macOS ARM64 上（宿主机，不经容器）；鸿蒙是 Linux 容器；desktop 由 matrix 决定。
+  const runners = { android: ['self-hosted', 'macOS', 'ARM64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}' }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
     assert.deepEqual(job['runs-on'], runners[platform])
     if (platform === 'ohos') {
-      // 鸿蒙改成手动开关：PR/main/tag 一律跳过，不再按 fork 判断。
+      // 鸿蒙改成手动开关：main/tag 一律跳过，不按分支判断。
       assert.match(job.if, /workflow_dispatch/)
       assert.match(job.if, /inputs\.build-ohos/)
       assert.doesNotMatch(job.if, /head\.repo\.full_name/)
     } else {
-      assert.match(job.if, /head.repo.full_name == github.repository/)
+      // 没有 PR 触发也就没有 fork 代码来源，job 不再是持久 runner 上的外部代码。
+      assert.doesNotMatch(job.if ?? '', /pull_request/)
     }
     assert.ok(!JSON.stringify({ ...workflow.env, ...job.env }).includes('ARTIFACTS_WEBDAV'))
     const uploads = job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV)
@@ -119,25 +122,38 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
       : new RegExp(`--os ${platform} --arch arm64`)
     assert.match(uploads[0].run, osPattern)
     assert.match(uploads[0].run, /webdavConfiguration\(\)/)
-    // 同一 PR / 分支 / tag 只保留一份最新产物，重跑直接覆盖，不再按 run 分目录。
-    assert.match(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /builds\/.*pr-.*github.event.pull_request.number/)
+    // 同一分支 / tag 只保留一份最新产物，重跑直接覆盖，不再按 run 分目录。
     assert.doesNotMatch(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /github\.run_id|github\.run_attempt/)
+    // 非 tag 时前缀留空，交给 artifact-webdav.mjs 按 GITHUB_REF_NAME 推导：
+    // main → builds/main/，手动指定其他分支（含跑某个 PR）→ builds/manual/<slug>/。
+    // 不能写死 builds/main，否则手动跑 PR 分支会覆盖 main 的产物。
+    assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ github.ref_type == 'tag' && 'release' || '' }}")
     for (const step of job.steps) {
       if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/)
       if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false)
     }
   }
   const android = workflow.jobs.android
-  // 镜像构建，但 SDK/NDK/CMake 挂宿主机持久目录，避免每次重下 1–2 GB。
-  assert.match(android.container.image, /ubuntu-ci-runner/)
-  assert.ok(android.container.volumes.includes('/opt/android-sdk:/opt/android-sdk'))
-  assert.equal(android.env.ANDROID_HOME, '/opt/android-sdk')
-  assert.equal(android.env.ANDROID_SDK_ROOT, '/opt/android-sdk')
-  assert.equal(android.env.GRADLE_USER_HOME, '/ci-cache/gradle')
+  // 直接跑在 macOS 宿主机上：没有容器，SDK 与 Gradle 缓存落在 $HOME 下，跨 job 保留。
+  assert.equal(android.container, undefined, 'Android job 不再使用容器')
+  assert.equal(android.env.ANDROID_HOME, undefined, '带 $HOME 的路径在第一步写进 GITHUB_ENV')
   const sdkDir = android.steps.find(step => step.name === '准备 Android 构建目录')
-  assert.match(sdkDir.run, /for dir in \/opt\/android-sdk \/ci-cache\/gradle/)
-  assert.match(sdkDir.run, /sudo -n install -d -m 0775 "\$dir"/)
-  assert.match(sdkDir.run, /sudo -n chown -R "\$\(id -u\):\$\(id -g\)" "\$dir"/)
+  assert.match(sdkDir.run, /sdk="\$HOME\/\.cache\/monkeyai\/android-sdk"/)
+  assert.match(sdkDir.run, /gradle="\$HOME\/\.gradle"/)
+  assert.match(sdkDir.run, /echo "ANDROID_HOME=\$sdk"/)
+  assert.match(sdkDir.run, /echo "ANDROID_SDK_ROOT=\$sdk"/)
+  assert.match(sdkDir.run, /echo "GRADLE_USER_HOME=\$gradle"/)
+  assert.match(sdkDir.run, /\} >> "\$GITHUB_ENV"/)
+  // macOS 自带 bash 3.2 没有 mapfile、也没有 shasum 之外的工具；不跑 sudo。
+  assert.doesNotMatch(sdkDir.run, /sudo/)
+  assert.ok(android.steps.indexOf(sdkDir) < android.steps.findIndex(step => step.uses?.startsWith('android-actions/setup-android@')), 'SDK 目录要在 setup-android 之前准备好')
+  // NDK r27、build-tools 36 与 CMake 3.22.1（cmake/ninja 是 universal binary）在 macOS 上都是
+  // arm64 原生，不需要 Rosetta；SDK 就绪后核对一下组包要用的工具确实能执行。
+  const sdkCheck = android.steps.find(step => step.name === '核对 Android SDK 工具')
+  assert.ok(sdkCheck, 'setup-android 之后要核对 SDK 工具')
+  for (const tool of ['aapt2', 'apksigner', 'cmake']) assert.match(sdkCheck.run, new RegExp(`find \\$ANDROID_SDK_ROOT/build-tools|${tool}`))
+  assert.match(sdkCheck.run, /-x "\$found"/)
+  assert.doesNotMatch(JSON.stringify(android.steps), /Rosetta|rosetta/, 'Android job 不需要 Rosetta')
   // 预热步骤也会调 ./gradlew，按 assembleRelease 认真正的构建步骤。
   const build = android.steps.find(step => step.run?.includes('assembleRelease'))
   assert.equal(build.env.APP_BUILD_MODE, 'prod')
@@ -155,8 +171,12 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   // 核对 Adoptium 公布的 sha256，再以 jdkfile 交给 setup-java。
   assert.equal(javaStep.with.distribution, 'jdkfile')
   const jdkStep = android.steps.find(step => step.id === 'jdk')
-  assert.match(jdkStep.run, /mirrors\.tuna\.tsinghua\.edu\.cn\/Adoptium\/17\/jdk\/x64\/linux\//)
-  assert.match(jdkStep.run, /sha256sum -c -/)
+  // Apple Silicon 用 aarch64 的 macOS 归档，否则 Gradle 得经 Rosetta 跑。
+  assert.match(jdkStep.run, /architecture=aarch64&image_type=jdk&os=mac/)
+  assert.match(jdkStep.run, /mirrors\.tuna\.tsinghua\.edu\.cn\/Adoptium\/17\/jdk\/aarch64\/mac\//)
+  // macOS 自带 bash 3.2 没有 mapfile、也没有 sha256sum：JSON 交给 node，摘要交给 shasum。
+  assert.match(jdkStep.run, /node -e/)
+  assert.match(jdkStep.run, /shasum -a 256/)
   assert.equal(javaStep.with.jdkFile, '${{ steps.jdk.outputs.path }}')
   const gradleProperties = readFileSync(new URL('../mobile/android/gradle.properties', import.meta.url), 'utf8')
   assert.match(gradleProperties, /^org\.gradle\.java\.installations\.auto-download=false$/m)
@@ -289,8 +309,11 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   // electron-builder 的辅助二进制（nsis、winCodeSign 等）也走同一站点，否则仍要从 GitHub release 拉。
   assert.match(desktop.env.ELECTRON_BUILDER_BINARIES_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron-builder-binaries\/$/)
   // rustup 与 crates 都走 rsproxy：中科大的镜子只同步了 channel manifest，实际 tar.xz 返回 403。
-  assert.equal(desktop.env.RUSTUP_DIST_SERVER, 'https://rsproxy.cn')
-  assert.equal(desktop.env.RUSTUP_UPDATE_ROOT, 'https://rsproxy.cn/rustup')
+  // 每个 job 都可能装 Rust（桌面 office 预览服务、Win7 的 ripgrep 与 xwin、鸿蒙 vectorizer），
+  // 所以放在 workflow 级 env，而不是只配 desktop 的 job 级 env。
+  assert.equal(workflow.env.RUSTUP_DIST_SERVER, 'https://rsproxy.cn')
+  assert.equal(workflow.env.RUSTUP_UPDATE_ROOT, 'https://rsproxy.cn/rustup')
+  assert.equal(desktop.env.RUSTUP_DIST_SERVER, undefined, 'job 级不再重复配置')
   // crates 也只能靠配置文件换源；已配过的 runner 不要被覆盖。
   const rustStep = desktop.steps.find(step => step.name === '安装固定的 Rust 工具链')
   assert.match(rustStep.run, /sparse\+https:\/\/rsproxy\.cn\/index\//)
