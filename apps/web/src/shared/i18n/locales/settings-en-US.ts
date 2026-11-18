@@ -331,6 +331,7 @@ export const settingsEn = {
     edit: 'Edit',
     remove: 'Delete',
     save: 'Save',
+    deleting: 'Deleting…', processing: 'Working…',
     saving: 'Saving…',
     saved: 'Saved',
     savedNextSession: 'Saved. Applies to new sessions',

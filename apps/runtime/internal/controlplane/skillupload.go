@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 API 认证传输、资源版本与所有权校验，以及 store 技能预检和 ZIP 规范化。
- * [OUTPUT]: 提供技能创建、导入与替换；ErrSkillPackageRejected 保留服务端拒绝分类和有界原因摘要。
+ * [OUTPUT]: 提供技能创建、导入与替换；ErrSkillPackageRejected 保留服务端拒绝分类和有界原因摘要。 上传请求使用两分钟预算。
  * [POS]: ResourceClient 的技能上传边界；校验失败不上传，明确拒绝不丢失具体原因，不透传响应正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"mime/multipart"
 	"net/http"
+	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
@@ -56,7 +57,7 @@ func (c *ResourceClient) upload(ctx context.Context, data []byte, id, etag strin
 		headers = http.Header{}
 	}
 	headers.Set("Content-Type", form.FormDataContentType())
-	response, err := c.fetchDetail(ctx, path, RequestOptions{Method: method, Headers: headers, Body: body.Bytes()})
+	response, err := c.fetchDetail(ctx, path, RequestOptions{Method: method, Headers: headers, Body: body.Bytes(), Timeout: 2 * time.Minute})
 	if err != nil {
 		// 只保留已净化的 message 摘要；不透传 JSON 正文、references 或堆栈。
 		var failure *Error

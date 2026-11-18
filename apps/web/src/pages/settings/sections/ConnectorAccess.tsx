@@ -228,7 +228,7 @@ function CredentialEditor({ connector, credentialId, onClose }: { connector: Ser
 function CredentialRevoke({ connector, credentialId, onClose }: { connector: ServerConnector; credentialId: string; onClose(): void }) {
   const { t } = useTranslation(), state = useCredential(connector.id, credentialId)
   const revoke = useSettings(s => s.revokeCredential)
-  return <ResourceDialog title={t('settings.credentials.revoke')} description={t('settings.credentials.revokeHint', { name: state.detail?.credential.name ?? '' })} submitLabel={t('settings.credentials.revoke')} destructive loading={state.loading} error={state.error} reload={state.reload} valid={Boolean(state.detail)} onClose={onClose} onSave={() => revoke(connector.id, credentialId, state.detail!.etag)} />
+  return <ResourceDialog title={t('settings.credentials.revoke')} description={t('settings.credentials.revokeHint', { name: state.detail?.credential.name ?? '' })} submitLabel={t('settings.credentials.revoke')} busyLabel={t('settings.common.processing')} destructive loading={state.loading} error={state.error} reload={state.reload} valid={Boolean(state.detail)} onClose={onClose} onSave={() => revoke(connector.id, credentialId, state.detail!.etag)} />
 }
 
 function CredentialOAuth({ connector, credentialId, onClose }: { connector: ServerConnector; credentialId?: string; onClose(): void }) {

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
-// [OUTPUT]: 注册账号知识库及资源读写、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。
+// [OUTPUT]: 注册账号知识库及资源读写、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。 规则写入回执直接更新本机目录。规则删除就地撤下，其他资源删除后在后台核对目录。
 // [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方，知识库共享不刷新配置目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -21,7 +21,7 @@ import (
 )
 
 // 设置页与资源目录：模型操作走服务端，其余本机配置由 LocalConfig 保存；服务端资源的读写经 ResourceClient，
-// 改完刷新相关目录与专家目录，再让活动会话热更新。
+// 个人规则直接发布回执；资源编辑按类别刷新目录并热更新活动会话。
 
 var resourceDirectories = map[string]string{"rule": "rules", "skill": "skills", "expert": "experts", "connector": "connectors"}
 
@@ -49,18 +49,50 @@ func (a *App) resourceMutation(ctx context.Context, conn *jsonrpc.Conn, kind str
 	return out, nil
 }
 
+// 本机与远程共用规则写入回执。编辑可能影响专家清单，后台单独读取。
+func (a *App) afterResourceSave(ctx context.Context, kind, id string, detail *controlplane.ResourceDetail) {
+	if a.resources == nil {
+		return
+	}
+	if kind != "rule" {
+		if id == "" {
+			a.refreshResourceDirectories(ctx, []string{resourceDirectories[kind]})
+		} else {
+			a.afterResourceMutation(ctx, kind)
+		}
+		return
+	}
+	var refresh []string
+	if a.resources.PublishSavedRule(detail) {
+		a.library.Refresh()
+	} else {
+		refresh = append(refresh, "rules")
+	}
+	if id != "" {
+		refresh = append(refresh, "experts")
+	}
+	if len(refresh) > 0 {
+		go a.resources.RefreshAfterMutation(context.Background(), refresh)
+	}
+}
+
 func (a *App) afterResourceMutation(ctx context.Context, kind string) {
 	directory, synced := resourceDirectories[kind]
 	if a.resources == nil || !synced {
 		return
 	}
-	kinds := []string{"experts"}
 	if directory != "experts" {
-		kinds = []string{directory, "experts"}
+		go a.resources.RefreshAfterMutation(context.Background(), []string{"experts"})
 	}
+	a.refreshResourceDirectories(ctx, []string{directory})
+}
+
+func (a *App) refreshResourceDirectories(ctx context.Context, kinds []string) {
 	a.resources.RefreshAfterMutation(ctx, kinds)
+	if a.isClosing() {
+		return
+	}
 	a.sessions.Resources().RefreshCatalogs()
-	go a.sessions.Resources().Apply(context.Background())
 }
 
 // skillUploadError 保留拒绝分类和服务端的有界原因摘要，不透传响应正文。
@@ -318,20 +350,42 @@ func (a *App) registerResources() {
 		return a.resourceClient.ExpertDetails(ctx, p["id"].(string))
 	})
 	a.withParams("_monkeyai/resources/save", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		kind := p["kind"].(string)
-		return a.resourceMutation(ctx, conn, kind, func(client *controlplane.ResourceClient) (any, error) {
-			detail, err := client.Save(ctx, kind, p["input"], optionalText(p["id"]), optionalText(p["etag"]))
-			if err != nil {
-				return nil, err
-			}
-			return detail, nil
-		})
+		if _, err := a.requireCatalog(); err != nil {
+			return nil, err
+		}
+		kind, id := p["kind"].(string), optionalText(p["id"])
+		detail, err := a.resourceClient.Save(ctx, kind, p["input"], id, optionalText(p["etag"]))
+		if err != nil {
+			return nil, err
+		}
+		a.afterResourceSave(ctx, kind, id, detail)
+		if kind == "rule" {
+			a.broadcast("_monkeyai/config/changed", map[string]any{})
+		}
+		return map[string]any{"config": a.configReply(ctx, conn), "result": detail}, nil
 	})
 	a.withParams("_monkeyai/resources/delete", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		kind := p["kind"].(string)
-		return a.resourceMutation(ctx, conn, kind, func(client *controlplane.ResourceClient) (any, error) {
-			return nil, client.Delete(ctx, kind, p["id"].(string), p["etag"].(string))
-		})
+		if _, err := a.requireCatalog(); err != nil {
+			return nil, err
+		}
+		id := p["id"].(string)
+		if err := a.resourceClient.Delete(ctx, kind, id, p["etag"].(string)); err != nil {
+			return nil, err
+		}
+		if a.resources != nil {
+			a.resources.ForgetDeleted(resourceDirectories[kind], strings.ToLower(id))
+			a.library.Refresh()
+			a.broadcast("_monkeyai/config/changed", map[string]any{})
+			if kind != "rule" {
+				kinds := []string{resourceDirectories[kind]}
+				if kind != "expert" {
+					kinds = append(kinds, "experts")
+				}
+				go a.resources.RefreshAfterMutation(context.Background(), kinds)
+			}
+		}
+		return map[string]any{"config": a.configReply(ctx, conn)}, nil
 	})
 	a.withConfigReadParams("_monkeyai/resources/skills/content", func(ctx context.Context, p params) (any, error) {
 		if a.resources == nil {
@@ -401,22 +455,27 @@ func (a *App) registerResources() {
 		return store.InspectSkillImports(stringList(p["paths"])), nil
 	})
 	a.withParams("_monkeyai/resources/skills/import", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, conn, "skill", func(client *controlplane.ResourceClient) (any, error) {
-			detail, err := client.ImportSkill(ctx, p["path"].(string), optionalText(p["id"]), optionalText(p["etag"]))
-			if err != nil {
-				return nil, skillUploadError(err)
-			}
-			return detail, nil
-		})
+		if _, err := a.requireCatalog(); err != nil {
+			return nil, err
+		}
+		id := optionalText(p["id"])
+		detail, err := a.resourceClient.ImportSkill(ctx, p["path"].(string), id, optionalText(p["etag"]))
+		if err != nil {
+			return nil, skillUploadError(err)
+		}
+		a.afterResourceSave(ctx, "skill", id, detail)
+		return map[string]any{"result": detail, "config": a.configReply(ctx, conn)}, nil
 	})
 	a.withParams("_monkeyai/resources/skills/create", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, conn, "skill", func(client *controlplane.ResourceClient) (any, error) {
-			detail, err := client.CreateSkill(ctx, p["name"].(string), p["description"].(string), p["content"].(string))
-			if err != nil {
-				return nil, skillUploadError(err)
-			}
-			return detail, nil
-		})
+		if _, err := a.requireCatalog(); err != nil {
+			return nil, err
+		}
+		detail, err := a.resourceClient.CreateSkill(ctx, p["name"].(string), p["description"].(string), p["content"].(string))
+		if err != nil {
+			return nil, skillUploadError(err)
+		}
+		a.afterResourceSave(ctx, "skill", "", detail)
+		return map[string]any{"result": detail, "config": a.configReply(ctx, conn)}, nil
 	})
 	a.withParams("_monkeyai/resources/recipients", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()

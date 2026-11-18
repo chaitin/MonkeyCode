@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
  * [OUTPUT]: 提供资源读写、含知识库的共享和连接器凭证接口；输入校验、公开预览与技能上传由同包独立文件实现。
- * [POS]: 控制面资源客户端；普通资源核对所有权，知识库内容校验独立权限，保留调用方的 ETag。
+ * [POS]: 控制面资源客户端；编辑详情核对所有权，修改和删除由个人资源接口在事务中核对所有者和版本。知识库内容校验独立权限。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package controlplane
@@ -190,9 +190,6 @@ func (c *ResourceClient) Save(ctx context.Context, kind string, input any, id, e
 		if headers, err = revisionHeader(etag, ""); err != nil {
 			return nil, err
 		}
-		if _, err := c.Get(ctx, kind, id); err != nil {
-			return nil, err
-		}
 		method = http.MethodPut
 		if resourceID, err = store.ResourceID(id); err != nil {
 			return nil, err
@@ -224,10 +221,11 @@ func (c *ResourceClient) Delete(ctx context.Context, kind, id, etag string) erro
 	if err != nil {
 		return err
 	}
-	if _, err := c.Get(ctx, kind, id); err != nil {
+	resourceID, err := store.ResourceID(id)
+	if err != nil {
 		return err
 	}
-	path, err := endpoint(kind, id)
+	path, err := endpoint(kind, resourceID)
 	if err != nil {
 		return err
 	}

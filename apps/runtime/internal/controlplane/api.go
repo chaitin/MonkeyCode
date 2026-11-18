@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 HTTP、OAuth 令牌提供器、可选前置条件信号与 JSON。
- * [OUTPUT]: 提供可取消等待的控制面请求、账号恢复状态和安全错误；网络失败记录类型、系统错误码与耗时，AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。
+ * [OUTPUT]: 提供可取消等待的控制面请求、账号恢复状态和安全错误；网络失败记录类型、系统错误码与耗时，AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。 分页目录合并时保留读取期间保存的行，并过滤已确认删除的编号。
  * [POS]: 控制面传输入口；不透传服务端错误正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -388,11 +388,13 @@ type page struct {
 
 // Catalog 是按页拉取的目录；ETag 与正文一起驻留内存，冷启动始终获取完整正文。
 type Catalog struct {
-	mu        sync.Mutex
-	Value     Document
-	FetchedAt string
-	pages     map[int]page
-	etag      string
+	mu           sync.Mutex
+	Value        Document
+	FetchedAt    string
+	deletedIDs   map[string]bool
+	saveRevision uint64
+	pages        map[int]page
+	etag         string
 }
 
 // Validate 校验并归一化一份目录文档（含 version 与 key 对应的数组）。
@@ -404,6 +406,8 @@ type Validate func(value Document) (Document, error)
 func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, validate Validate) (bool, error) {
 	c.mu.Lock()
 	previousPages := c.pages
+	before := c.Value
+	saveRevision := c.saveRevision
 	c.mu.Unlock()
 	pending := map[int]page{}
 	read := func(number int) (Document, error) {
@@ -542,7 +546,10 @@ func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, v
 	previousVersion, _ := c.Value["version"].(string)
 	changed := c.Value == nil || previousVersion != version
 	c.pages = pending
-	c.Value = value
+	if saveRevision != c.saveRevision {
+		value = mergeSavedRows(key, before, c.Value, value)
+	}
+	c.Value = c.withoutDeleted(key, value, true)
 	c.FetchedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	return changed, nil
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 封装独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。
+ * [OUTPUT]: 封装独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。远程文本资源写入确认后在后台读取执行设备快照。账号代理变更仅同步受影响的资源目录。
  * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，凭证记忆与整份资源偏好串行保存，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,6 +50,7 @@ import type {
   CredentialPatch,
   ExpertDetailsView,
   ExpertImportPreview,
+  ExpertImportProgress,
   ExpertImportResult,
   UserSkill,
   LocalMcpTestResult,
@@ -228,7 +229,7 @@ interface SettingsState {
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
   discoverSkills(paths: string[]): Promise<SkillImportSource[]>
   discoverExpert(path: string): Promise<ExpertImportPreview>
-  importExpert(path: string, sha256: string, connectors: Record<string, string>, hasAvatar?: boolean): Promise<ExpertImportResult>
+  importExpert(path: string, sha256: string, connectors: Record<string, string>, hasAvatar?: boolean, onProgress?: (value: ExpertImportProgress) => void): Promise<ExpertImportResult>
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill> | ResourceWriteReceipt>
   getRecipients(kind: ShareableResourceType, id: string): Promise<ResourceRecipients>
@@ -333,17 +334,36 @@ export const useSettings = create<SettingsState>((set, get) => {
       })
       if (epoch !== generation) throw new Error(STALE)
       await acknowledgeOperation(receipt)
-      try { await get().syncNow() } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
       if (epoch !== generation) throw new Error(STALE)
+      // 文本写入由目标设备执行，目录已发布；后台读该设备的快照即可。
+      void get().load()
       return receipt as T
     }
     const response = await query<{ result: T; config: ConfigView | ConfigReadReference }>(method, params, beforeSend)
     // 知识库独立分页，授权摘要由分区刷新；共享成功无需读取执行设备的配置。
     if (method === 'share' && (params as { kind?: string })?.kind === 'kb') return response.result
+    if (method === 'delete' && (params as { kind: string }).kind === 'rule') {
+      const revision = configReadRevision(response.config)
+      if (revision !== undefined) {
+        if (epoch !== generation) throw new Error(STALE)
+        configMinimum = Math.max(configMinimum ?? 0, revision)
+        const { id } = params as { id: string }
+        set(({ config }) => {
+          if (!config || config.viewRevision > revision) return {}
+          return { config: { ...config,
+            server: { ...config.server, rules: (config.server.rules ?? []).filter(rule => rule.id !== id) },
+            resourceRules: (config.resourceRules ?? []).filter(rule => rule.referenceId !== id),
+          } }
+        })
+        void get().load()
+        return response.result
+      }
+    }
     if (windowTarget?.()?.transport === 'relay' && isAccountRequestMethod(name)) {
       // 账号写入回执里的配置来自本机代理，不能覆盖目标设备的执行配置。
       if (epoch !== generation) throw new Error(STALE)
-      try { await get().syncNow() } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
+      const kind = method === 'share' ? (params as { kind: ShareableResourceType }).kind : 'connector'
+      try { await refreshKind(kind) } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
       if (epoch !== generation) throw new Error(STALE)
       return response.result
     }
@@ -355,6 +375,12 @@ export const useSettings = create<SettingsState>((set, get) => {
     await acceptReply(await scoped((agent) => agent.request<ConfigView | ConfigReadReference>(method, params)), restart, epoch)
     // 同步目录是读取流程，调用方必须取得新视图后才能继续凭证或目录操作。
     if (method === '_monkeyai/config/sync' && configMinimum !== undefined && (get().config?.viewRevision ?? -1) < configMinimum) throw new Error(get().error ?? ErrorCode.configReadFailed)
+  }
+  const refreshKind = async (kind: ShareableResourceType) => {
+    await apply('_monkeyai/config/sync', { kind })
+    const config = get().config
+    const error = kind === 'model' ? config?.models.status?.error : config?.resourceSyncStatus?.[kind + 's']?.error
+    if (error) throw new Error(error)
   }
   const saveResourcePreference = (save: () => Promise<void>) => {
     const current = generation
@@ -455,10 +481,19 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
       return query('experts/discover', { path })
     },
-    importExpert: async (path, sha256, connectors, hasAvatar = false) => {
+    importExpert: async (path, sha256, connectors, hasAvatar = false, onProgress) => {
       if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
-      return mutate('experts/import', { path, sha256, connectors }, false,
-        hasAvatar ? agent => clientResourceSupport.assertExpertImportAvatar(agent) : undefined)
+      const epoch = generation
+      const progressId = onProgress ? crypto.randomUUID() : undefined
+      let unwatch: (() => void) | undefined
+      try {
+        return await mutate('experts/import', { path, sha256, connectors, ...(progressId && { progressId }) }, false, agent => {
+          if (hasAvatar) clientResourceSupport.assertExpertImportAvatar(agent)
+          if (progressId && onProgress) unwatch = clientResourceSupport.watchImport(progressId, value => {
+            if (epoch === generation) onProgress(value)
+          })
+        })
+      } finally { unwatch?.() }
     },
     importSkills: async (sources, onProgress) => {
       const current = generation
@@ -510,7 +545,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       const epoch = generation
       const result = await query<ConnectorAuthorizationStatus>('connectors/authorization', { id })
       if (result.status === 'succeeded') {
-        try { await get().syncNow() } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
+        try { await get().refreshConnectors() } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
       }
       if (epoch !== generation) throw new Error(STALE)
       return result
@@ -582,11 +617,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       const error = get().config?.models.status?.error ?? Object.values(get().config?.resourceSyncStatus ?? {}).find(status => status.error)?.error
       if (error) throw new Error(error)
     },
-    refreshConnectors: async () => {
-      await apply('_monkeyai/config/sync', {})
-      const error = get().config?.resourceSyncStatus?.connectors?.error
-      if (error) throw new Error(error)
-    },
+    refreshConnectors: () => refreshKind('connector'),
     restartEngine: async () => {
       await scoped((agent) => agent.request('_monkeyai/runtime/restart', {}))
       set({ needsRestart: false })

@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 分发独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。
+ * [OUTPUT]: 分发独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。 专家导入收到本次步骤通知后重新计时。
  * [POS]: 消息引用仅在当前连接声明版本 1 时启用，多段另需 multiple=true；当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import * as acp from '@agentclientprotocol/sdk'
 import i18next from 'i18next'
-import type { SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
+import type { ExpertImportProgress, SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 import { openWebSocket, webSocketStream } from './websocket-stream'
 import { attachOperations, clientOperations } from './operations'
@@ -182,7 +182,9 @@ function withTimeouts(agent: acp.ClientContext, remote = false): acp.ClientConte
     if (limit === null) return pending
     const sessionId = (params as { sessionId?: unknown } | undefined)?.sessionId
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      let unwatch: (() => void) | undefined
+      const expire = () => {
+        unwatch?.()
         reject(new AcpTimeoutError(method, limit))
         try {
           void host.reportAcpTimeout?.({
@@ -193,14 +195,24 @@ function withTimeouts(agent: acp.ClientContext, remote = false): acp.ClientConte
             elapsedMs: Math.max(0, Math.round(performance.now() - started)),
           }).catch(() => {})
         } catch { /* 旧宿主或日志故障不影响原有超时结果。 */ }
-      }, limit)
+      }
+      let timer = setTimeout(expire, limit)
+      const progressId = (params as { progressId?: unknown } | undefined)?.progressId
+      if (method === '_monkeyai/resources/experts/import' && typeof progressId === 'string') {
+        unwatch = clientResourceSupport.watchImport(progressId, () => {
+          clearTimeout(timer)
+          timer = setTimeout(expire, limit)
+        })
+      }
       pending.then(
         (value) => {
           clearTimeout(timer)
+          unwatch?.()
           resolve(value)
         },
         (error) => {
           clearTimeout(timer)
+          unwatch?.()
           reject(error)
         },
       )
@@ -342,6 +354,8 @@ export function connect(): Promise<acp.ClientContext> {
             if (active()) handlers.onConfigChanged()
           },
         )
+        .onNotification('_monkeyai/resources/experts/import_progress', p => p as { progressId: string; progress: ExpertImportProgress },
+          ({ params }) => { if (active()) clientResourceSupport.importProgress(params.progressId, params.progress) })
         .onNotification('_monkeyai/resources/skills/packages/changed', p => p as SkillPackagesChanged,
           ({ params }) => { if (active()) handlers.onSkillPackagesChanged?.(params) })
         .connect(channel())

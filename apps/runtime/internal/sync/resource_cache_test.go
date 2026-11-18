@@ -1,5 +1,5 @@
 // [INPUT]: 依赖资源同步、HTTP 目录替身和真实文件替换失败。
-// [OUTPUT]: 验证缓存保存失败后相同内容可重试，成功后不重复写盘。
+// [OUTPUT]: 验证缓存写盘重试，以及含总数的旧规则缓存经保存和删除后仍能离线读取。
 // [POS]: 规则离线目录与专家依赖缓存的持久化回归；不改变目录就绪语义。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package sync
@@ -13,7 +13,35 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
+
+func TestRuleReceiptsPreserveLegacyCacheCount(t *testing.T) {
+	root := t.TempDir()
+	original := map[string]any{"id": "original", "name": "已有规则", "content": "旧正文"}
+	if err := store.WriteJSON(rulesCacheFile(root), map[string]any{"version": "v1", "total_count": 1, "rules": []any{original}}); err != nil {
+		t.Fatal(err)
+	}
+	r := managedResources(t, root, nil)
+	check := func(want int) {
+		t.Helper()
+		doc := readRulesCache(root)
+		if doc == nil || doc["total_count"] != float64(want) {
+			t.Fatalf("旧格式缓存无法重读，期望 %d 行，得到 %v", want, doc)
+		}
+	}
+	const id = "b58af937-1fb8-4347-9ca0-e15519ea51c0"
+	for _, revision := range []float64{1, 2} {
+		r.PublishSavedRule(&controlplane.ResourceDetail{Resource: map[string]any{
+			"id": id, "name": "新规则", "content": "正文", "revision": revision,
+		}})
+		check(2)
+	}
+	r.ForgetDeleted("rules", id)
+	check(1)
+}
 
 func TestRuleCacheRetriesFailedWriteAfter304(t *testing.T) {
 	var requests atomic.Int32

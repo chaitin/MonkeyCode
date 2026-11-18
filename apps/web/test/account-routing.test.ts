@@ -45,7 +45,7 @@ test('a remote credential save keeps the remote configuration and reports refres
   const loader = createSourceLoader({
     '@/services/host': { host: {}, windowTarget: () => ({ transport: 'relay' }) },
     '@/services/account': { requestAccount: async (method: string) => { accountCalls.push(method); return { result: { id: 'credential' }, config: { ...config, resourcePreferences: { enabled: { 'skill/mac': true } } } } } },
-    '@/services/acp': { connect: async () => ({ request: async (method: string) => { targetCalls.push(method); throw new Error('Target refresh failed') } }) },
+    '@/services/acp': { connect: async () => ({ request: async (method: string, params: unknown) => { targetCalls.push(method); assert.deepEqual(params, { kind: 'connector' }); throw new Error('Target refresh failed') } }) },
     '@/services/acp/config-reads': { clientConfigReads: { read: async () => config } },
   })
   const { useSettings } = loader.load(loader.source('features/settings/store.ts')) as typeof import('../src/features/settings/store')

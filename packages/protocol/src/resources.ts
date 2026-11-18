@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型协议中的用户摘要。
- * [OUTPUT]: 导出资源定义、授权、凭证、工具、含知识库的共享与专家 ZIP 导入协议类型，以及头像保存、ZIP 导入能力和图片响应版本。
+ * [OUTPUT]: 导出资源定义、授权、凭证、工具、含知识库的共享与专家 ZIP 导入协议类型，以及头像保存、ZIP 导入能力和图片响应版本。 专家导入结果区分复用和新建，声明可继续状态。
  * [POS]: 客户端与运行时的资源契约；凭证详情与含网关的目录视图分开定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -167,11 +167,20 @@ export interface ExpertImportPreview {
   /** 导入不保存的发布元数据，例如 slug 和 tags。 */
   ignoredFields: string[]
 }
+export interface ExpertImportProgress {
+  completed: number
+  total: number
+  stage: 'checking' | 'skill' | 'rule' | 'expert'
+  name: string
+}
+
 /** 跨资源创建不是事务；失败时保留已确认创建的个人资源，不自动重放。 */
 export interface ExpertImportResult {
   expert?: ResourceDetail<UserExpert>
-  skills: { name: string; id: string }[]
-  rules: { name: string; id: string }[]
+  skills: { name: string; id: string; reused?: boolean }[]
+  rules: { name: string; id: string; reused?: boolean }[]
+  canResume?: boolean
+  cause?: 'timeout' | 'connection' | 'conflict'
   error?: string
   failedResource?: string
   outcomeUnknown?: boolean

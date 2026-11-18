@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 连接封装、可控 WebSocket 和宿主端点。
- * [OUTPUT]: 验证请求期限、超时诊断及日志故障隔离、取消与断线错误，隔离各类能力的连接生命周期。
+ * [OUTPUT]: 验证请求期限、超时诊断及日志故障隔离、取消与断线错误，隔离各类能力的连接生命周期；仅当前导入的进度延长其等待期限。
  * [POS]: ACP 等待行为回归；目录与文件能力不改变普通请求期限。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,7 @@ import * as errors from '../src/shared/errors.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
+import { ClientResourceSupport } from '../src/services/acp/resource-support.ts'
 import { TerminalClient } from '../src/services/terminal/client.ts'
 
 const require = createRequire(import.meta.url)
@@ -55,6 +56,7 @@ function fakeTimers(t: any, match: (delay: number) => boolean) {
 
 function service(reportAcpTimeout?: HostApi['reportAcpTimeout']) {
   const module = { exports: {} as any }
+  const resourceSupport = new ClientResourceSupport()
   const terminals = new TerminalClient(async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'secret' }))
   new Function('require', 'exports', 'module', compile('../src/services/acp/index.ts'))(
     (id: string) => {
@@ -71,7 +73,7 @@ function service(reportAcpTimeout?: HostApi['reportAcpTimeout']) {
       if (id === './interaction-reads') return { clientInteractionReads: { attach() {}, detach() {} } }
       if (id === './capability-writes') return { clientCapabilityWrites: { attach() {}, detach() {} } }
       if (id === './resource-writes') return { clientResourceWrites: { attach() {}, detach() {} } }
-      if (id === './resource-support') return { clientResourceSupport: { attach() {}, detach() {} } }
+      if (id === './resource-support') return { clientResourceSupport: resourceSupport }
       if (id === '../terminal/index.ts') return { clientTerminals: terminals }
       if (id === '@/services/host') return { host: { reportAcpTimeout, getRuntimeEndpoint: async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'secret' }) } }
       if (id === '@monkeyai/protocol') return protocol
@@ -94,7 +96,7 @@ function service(reportAcpTimeout?: HostApi['reportAcpTimeout']) {
     assert.ok(init, 'initialize must be sent')
     socket.receive(JSON.stringify({ jsonrpc: '2.0', id: init.id, result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: {} } }))
     const agent = await connecting
-    return { agent, sent, reply: (method: string, result: unknown) => {
+    return { agent, sent, socket, reply: (method: string, result: unknown) => {
       const request = sent.find((message) => message.method === method)
       assert.ok(request, `request ${method} must be sent`)
       socket.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }))
@@ -186,4 +188,28 @@ test('history and configuration loading reset their busy flags when a request ti
   assert.equal(store.getState().views.s.configuring, false)
   assert.equal(store.getState().views.s.mode, 'auto', 'a failed mode change leaves the mode untouched')
   store.getState().reset()
+})
+
+test('只有同一导入的真实进度延长等待期限', async t => {
+  const { api, open } = service()
+  t.after(() => api.disconnect())
+  const timers = fakeTimers(t, delay => delay === api.EXPERT_IMPORT_TIMEOUT_MS)
+  const { agent, socket, reply } = await open(t)
+  const method = '_monkeyai/resources/experts/import'
+  const pending = agent.request(method, { progressId: 'current' })
+  await tick()
+  const original = [...timers.pending.keys()]
+  const notify = async (progressId: string) => {
+    socket.receive(JSON.stringify({ jsonrpc: '2.0', method: '_monkeyai/resources/experts/import_progress',
+      params: { progressId, progress: { stage: 'skill', name: 'bid-fill', completed: 2, total: 6 } } }))
+    await settle()
+  }
+  await notify('other')
+  assert.deepEqual([...timers.pending.keys()], original)
+  await notify('current')
+  assert.equal(timers.pending.size, 1)
+  assert.notDeepEqual([...timers.pending.keys()], original)
+  reply(method, {})
+  await pending
+  assert.equal(timers.pending.size, 0)
 })

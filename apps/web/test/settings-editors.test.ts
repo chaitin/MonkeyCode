@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。
+ * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。 确认导入进度来自运行时。 删除覆盖目录版本、冲突重读与旧版目录。
  * [POS]: 设置界面的集成交互回归；覆盖资源页头动作、目录加载与空态、筛选布局、表单状态、菜单实时选中数量、打开期间的排序稳定性和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -113,7 +113,7 @@ function load(file: string): any {
   )
   return module.exports
 }
-const { ResourceDialog } = load(resolve(source, 'pages/settings/ResourceEditor.tsx'))
+const { ResourceDialog, ResourceDeleteDialog } = load(resolve(source, 'pages/settings/ResourceEditor.tsx'))
 const { ResourceSharingDialog } = load(resolve(source, 'pages/settings/sections/ResourceSharingDialog.tsx'))
 const { ModelsSection } = load(resolve(source, 'pages/settings/sections/ModelsSection.tsx'))
 const { SkillsSection } = load(resolve(source, 'pages/settings/sections/SkillsSection.tsx'))
@@ -874,7 +874,7 @@ test('专家解析期间可关闭，解析本身不写入', async t => {
 
 test('专家只读预览确认后仅提交一次，等待禁止关闭，不伪造进度，成功显示个人资源', async t => {
   let finish!: (value: unknown) => void, closed = 0
-  const writes: unknown[] = []
+  const writes: unknown[][] = []
   await mount(t, ExpertImportDialog, {
     discoverExpert: async () => expertPreview(),
     importExpert: (...args: unknown[]) => { writes.push(args); return new Promise(resolve => { finish = resolve }) },
@@ -898,11 +898,16 @@ test('专家只读预览确认后仅提交一次，等待禁止关闭，不伪�
   assert.equal(dialog.querySelectorAll('[data-import-skills] > li').length, 1)
   assert.doesNotMatch(dialog.textContent!, /settings.experts.importIgnoredHint/, '不再单独提示哪些发布字段不会保留')
   assert.equal(dialog.querySelector('input, textarea'), null)
-  assert.deepEqual(writes, [])
+  assert.equal(writes.length, 0)
   const confirm = button('settings.experts.confirmImport', dialog)
   await React.act(async () => { confirm.click(); confirm.click(); await tick() })
-  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', {}, true]])
-  assert.equal(dialog.querySelector('[role="progressbar"]'), null)
+  assert.deepEqual(writes.map(args => args.slice(0, 4)), [['/expert.zip', 'preview-sha', {}, true]])
+  assert.equal(dialog.querySelector('progress'), null)
+  const report = writes[0]![4] as (value: import('@monkeyai/protocol').ExpertImportProgress) => void
+  await React.act(async () => report({ completed: 1, total: 3, stage: 'skill', name: 'bid-fill' }))
+  assert.match(dialog.textContent!, /settings.experts.importStage.skill: bid-fill/)
+  assert.equal(dialog.querySelector('progress')?.value, 1)
+  assert.equal(dialog.querySelector('progress')?.max, 3)
   assert.equal(button('settings.common.cancel', dialog).disabled, true)
   await click(button('settings.common.close', dialog))
   assert.equal(closed, 0)
@@ -917,7 +922,7 @@ test('专家只读预览确认后仅提交一次，等待禁止关闭，不伪�
 test('专家连接器需要逐个明确映射真实 ID，禁止重复并展示规则', async t => {
   const data = config()
   data.server.connectors = [{ id: 'uuid-one', name: 'First connector', slug: 'docs' }, { id: 'uuid-two', name: 'Second connector', slug: 'search' }]
-  const writes: unknown[] = []
+  const writes: unknown[][] = []
   await mount(t, ExpertImportDialog, {
     config: data,
     discoverExpert: async () => ({ ...expertPreview(), connectors: ['docs', 'search'], rules: [{ slug: 'style', name: 'Style rule' }], promptTruncated: true }),
@@ -929,7 +934,7 @@ test('专家连接器需要逐个明确映射真实 ID，禁止重复并展示�
   assert.equal(dialog.querySelector('[role="tab"][aria-selected="true"]')!.textContent, 'settings.experts.systemPrompt')
   await click(review)
   assert.equal(dialog.querySelector('[role="tab"][aria-selected="true"]')!.textContent, 'settings.sections.tools2')
-  assert.deepEqual(writes, [], '主按钮先引导完成映射，不猜测 ID 或发起导入')
+  assert.equal(writes.length, 0, '主按钮先引导完成映射，不猜测 ID 或发起导入')
   assert.match(dialog.querySelector('label[for="expert-import-connector-0"]')!.textContent!, /docs.*settings.experts.importBindTo/, '依赖标识和绑定动作共同标记右侧选择器')
   assert.match(dialog.textContent!, /Style rule/)
   assert.equal(dialog.querySelectorAll('[data-import-rules] li').length, 1)
@@ -961,7 +966,7 @@ test('专家连接器需要逐个明确映射真实 ID，禁止重复并展示�
   const confirm = button('settings.experts.confirmImport', dialog)
   assert.equal(confirm.disabled, false)
   await click(confirm)
-  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', { docs: 'uuid-one', search: 'uuid-two' }, true]])
+  assert.deepEqual(writes.map(args => args.slice(0, 4)), [['/expert.zip', 'preview-sha', { docs: 'uuid-one', search: 'uuid-two' }, true]])
 })
 
 test('专家部分失败保留已创建列表、错误和未知结果警告，不提供重试', async t => {
@@ -973,34 +978,34 @@ test('专家部分失败保留已创建列表、错误和未知结果警告，�
   const dialog = document.querySelector('[role="dialog"]')!
   await click(button('settings.experts.confirmImport', dialog))
   const results = dialog.querySelector('[aria-label="settings.experts.importResults"]')!
-  assert.match(results.textContent!, /HTTP 500.*settings.experts.importFailedResource.*settings.experts.importUnknown.*Created skill.*skill-id.*Created rule.*rule-id.*settings.experts.importRetained/s)
+  assert.match(results.textContent!, /settings.experts.importHttpError.*settings.experts.importUnknown.*Created skill.*Created rule/s)
   assert.doesNotMatch(results.textContent!, /settings.experts.importCreated:/)
   assert.equal(dialog.querySelectorAll('button').length, 2, '只剩关闭按钮，不提供重新导入')
   assert.equal(writes, 1)
 })
 
 test('旧预览即使没显示图片也要求 ZIP 头像能力，发送前拒绝不提示结果未知', async t => {
-  const writes: unknown[] = []
+  const writes: unknown[][] = []
   await mount(t, ExpertImportDialog, {
     discoverExpert: async () => ({ ...expertPreview(), avatar: undefined, ignoredFields: ['slug', 'avatar'] }),
     importExpert: async (...args: unknown[]) => { writes.push(args); throw new Error('expert_avatar_runtime_unsupported') },
   }, { path: '/expert.zip', onClose: () => {} })
   const dialog = document.querySelector('[role="dialog"]')!
   await click(button('settings.experts.confirmImport', dialog))
-  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', {}, true]])
+  assert.deepEqual(writes.map(args => args.slice(0, 4)), [['/expert.zip', 'preview-sha', {}, true]])
   assert.match(dialog.textContent!, /settings.experts.avatar.runtimeUnsupported/)
   assert.doesNotMatch(dialog.textContent!, /settings.experts.importUnknown/)
 })
 
 test('不含头像的 ZIP 不要求头像导入能力', async t => {
-  const writes: unknown[] = []
+  const writes: unknown[][] = []
   await mount(t, ExpertImportDialog, {
     discoverExpert: async () => ({ ...expertPreview(), avatar: undefined, ignoredFields: ['slug'] }),
     importExpert: async (...args: unknown[]) => { writes.push(args); return { skills: [], rules: [] } },
   }, { path: '/expert.zip', onClose: () => {} })
   const dialog = document.querySelector('[role="dialog"]')!
   await click(button('settings.experts.confirmImport', dialog))
-  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', {}, false]])
+  assert.deepEqual(writes.map(args => args.slice(0, 4)), [['/expert.zip', 'preview-sha', {}, false]])
 })
 
 test('专家传输错误视为结果未知且可关闭', async t => {
@@ -1011,7 +1016,7 @@ test('专家传输错误视为结果未知且可关闭', async t => {
   }, { path: '/expert.zip', onClose: () => { closed++ } })
   const dialog = document.querySelector('[role="dialog"]')!
   await click(button('settings.experts.confirmImport', dialog))
-  assert.match(dialog.textContent!, /connection lost.*settings.experts.importUnknown/s)
+  assert.match(dialog.textContent!, /settings.experts.importStopped.*settings.experts.importUnknown/s)
   await click(button('settings.common.close', dialog))
   assert.equal(closed, 1)
 })
@@ -1714,6 +1719,38 @@ test('resource editor blocks repeated submission and dismissal while saving, ret
   assert.equal(calls, 2)
   assert.equal(closes, 1)
   assert.deepEqual(messages, ['settings.resources.saved'])
+})
+
+test('删除使用列表版本，冲突后由用户重读详情并再次确认', async (t) => {
+  const calls: string[] = []
+  let closed = false
+  await mount(t, ResourceDeleteDialog, {
+    getResource: async () => { calls.push('GET'); return { resource: { name: '新名称' }, etag: '"8"' } },
+    deleteResource: async (_kind: string, _id: string, etag: string) => {
+      calls.push(etag)
+      if (etag === '"7"') throw new Error('HTTP 412')
+    },
+  }, { kind: 'rule', item: { id: 'rule1', name: '原名称', revision: 7 }, onClose: () => { closed = true } })
+  assert.deepEqual(calls, [])
+  await submit()
+  assert.deepEqual(calls, ['"7"'])
+  assert.equal(closed, false)
+  await click(button('settings.resources.reload'))
+  assert.deepEqual(calls, ['"7"', 'GET'])
+  assert.match(document.querySelector('[role="dialog"]')!.textContent!, /新名称/)
+  await submit()
+  assert.deepEqual(calls, ['"7"', 'GET', '"8"'])
+  assert.equal(closed, true)
+})
+
+test('旧目录缺少版本时删除读取一次详情', async (t) => {
+  const calls: string[] = []
+  await mount(t, ResourceDeleteDialog, {
+    getResource: async () => { calls.push('GET'); return { resource: { name: '旧规则' }, etag: '"3"' } },
+    deleteResource: async (_kind: string, _id: string, etag: string) => { calls.push(etag) },
+  }, { kind: 'rule', item: { id: 'rule1', name: '旧规则' }, onClose: () => {} })
+  await submit()
+  assert.deepEqual(calls, ['GET', '"3"'])
 })
 
 test('resource editor handles synchronous save failures without getting stuck', async (t) => {

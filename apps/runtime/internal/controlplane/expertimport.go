@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 store 已整体预检的专家包、头像能力、ResourceClient 和 API 生命周期。
-// [OUTPUT]: 先核对头像再顺序创建技能、规则及带头像的专家；保留部分结果与头像拒绝原因，408 回执按未知处理。
+// [OUTPUT]: 核对头像后顺序导入技能、规则和专家。进度模式先核对个人依赖，返回复用标记、失败位置和可继续状态。
 // [POS]: 专家导入编排；不覆盖、回滚或重试整个包。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -13,9 +13,19 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
+type ExpertImportProgress struct {
+	Completed int    `json:"completed"`
+	Total     int    `json:"total"`
+	Stage     string `json:"stage"`
+	Name      string `json:"name"`
+}
+
+type ExpertImportObserver func(ExpertImportProgress)
+
 type ExpertImportResource struct {
-	Name string `json:"name"`
-	ID   string `json:"id"`
+	Name   string `json:"name"`
+	ID     string `json:"id"`
+	Reused bool   `json:"reused,omitempty"`
 }
 
 type ExpertImportResult struct {
@@ -24,12 +34,23 @@ type ExpertImportResult struct {
 	Rules          []ExpertImportResource `json:"rules"`
 	Error          string                 `json:"error,omitempty"`
 	FailedResource string                 `json:"failedResource,omitempty"`
+	CanResume      bool                   `json:"canResume,omitempty"`
+	Cause          string                 `json:"cause,omitempty"`
 	OutcomeUnknown bool                   `json:"outcomeUnknown,omitempty"`
 }
 
 // ImportExpert 只接收已整体预检的包。输入校验失败返回 error；能力拒绝与执行失败返回 result、nil，
 // 已确认创建的资源保留在 result 中，调用方不得把整个包自动重试。
 func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPackage, connectors map[string]string) (*ExpertImportResult, error) {
+	return c.importExpert(ctx, pkg, connectors, nil)
+}
+
+// ImportExpertWithProgress 核对个人依赖，逐步上报真实进度；旧调用保留原有回执。
+func (c *ResourceClient) ImportExpertWithProgress(ctx context.Context, pkg *store.ExpertPackage, connectors map[string]string, progress ExpertImportObserver) (*ExpertImportResult, error) {
+	return c.importExpert(ctx, pkg, connectors, progress)
+}
+
+func (c *ResourceClient) importExpert(ctx context.Context, pkg *store.ExpertPackage, connectors map[string]string, progress ExpertImportObserver) (*ExpertImportResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -93,7 +114,8 @@ func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPack
 			return result, nil
 		}
 	}
-	for _, s := range steps {
+	dependencies := importDependencyIndex{}
+	for index, s := range steps {
 		// Stop 后不可进入下一次 token 获取，避免用户切换后继续写入。
 		if err := ctx.Err(); err != nil {
 			result.Error, result.FailedResource = "Expert import canceled", s.kind+":"+s.name
@@ -103,13 +125,30 @@ func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPack
 			result.Error, result.FailedResource = "Expert import canceled", s.kind+":"+s.name
 			return result, nil
 		}
+		// 进度的分母包括最终专家。读取目录时还没有发送本步骤的写请求。
+		id := ""
+		var err error
+		if progress != nil && s.kind != "expert" {
+			progress(ExpertImportProgress{index, len(steps), "checking", s.name})
+			id, err = dependencies.match(ctx, c, s.kind, s.name, s.data, s.input)
+			if err != nil {
+				result.Error, result.FailedResource = err.Error(), s.kind+":"+s.name
+				result.CanResume = result.Error == "expert_import_catalog_unavailable"
+				return result, nil
+			}
+		}
+		reused := id != ""
 		writeCtx, attempt := TrackWriteAttempt(ctx)
 		var detail *ResourceDetail
-		var err error
-		if s.kind == "skill" {
-			detail, err = c.upload(writeCtx, s.data, "", "")
-		} else {
-			detail, err = c.Save(writeCtx, s.kind, s.input, "", "")
+		if !reused {
+			if progress != nil {
+				progress(ExpertImportProgress{index, len(steps), s.kind, s.name})
+			}
+			if s.kind == "skill" {
+				detail, err = c.upload(writeCtx, s.data, "", "")
+			} else {
+				detail, err = c.Save(writeCtx, s.kind, s.input, "", "")
+			}
 		}
 		if err != nil {
 			result.Error, result.FailedResource = "Expert import failed", s.kind+":"+s.name
@@ -126,18 +165,36 @@ func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPack
 				}
 				result.OutcomeUnknown = attempt.Sent()
 			}
-			if result.OutcomeUnknown {
+			if progress != nil {
+				if result.OutcomeUnknown {
+					result.CanResume = s.kind != "expert"
+				} else if apiErr != nil {
+					result.CanResume = apiErr.Status == 0 || apiErr.Status == http.StatusTooManyRequests
+				}
+				switch {
+				case apiErr != nil && (apiErr.Status == 408 || strings.HasPrefix(apiErr.Detail, "reason=timeout ")):
+					result.Cause = "timeout"
+				case apiErr != nil && apiErr.Status == http.StatusConflict:
+					result.Cause = "conflict"
+					result.CanResume = s.kind != "expert"
+				case apiErr != nil && apiErr.Status == 0 && attempt.Sent():
+					result.Cause = "connection"
+				}
+			}
+			if result.OutcomeUnknown && progress == nil {
 				result.Error += "; creation outcome unknown, do not automatically retry"
 			}
 			return result, nil
 		}
-		id := detail.Resource["id"].(string)
+		if !reused {
+			id = detail.Resource["id"].(string)
+		}
 		switch s.kind {
 		case "skill":
-			result.Skills = append(result.Skills, ExpertImportResource{Name: s.name, ID: id})
+			result.Skills = append(result.Skills, ExpertImportResource{Name: s.name, ID: id, Reused: reused})
 			expert["skill_ids"] = append(expert["skill_ids"].([]any), id)
 		case "rule":
-			result.Rules = append(result.Rules, ExpertImportResource{Name: s.name, ID: id})
+			result.Rules = append(result.Rules, ExpertImportResource{Name: s.name, ID: id, Reused: reused})
 			expert["rule_ids"] = append(expert["rule_ids"].([]any), id)
 		case "expert":
 			result.Expert = detail

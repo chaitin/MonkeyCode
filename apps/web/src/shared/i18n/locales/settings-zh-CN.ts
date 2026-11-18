@@ -331,6 +331,7 @@ export const settingsZh = {
     edit: '编辑',
     remove: '删除',
     save: '保存',
+    deleting: '正在删除…', processing: '正在处理…',
     saving: '正在保存…',
     saved: '已保存',
     savedNextSession: '已保存，新会话生效',

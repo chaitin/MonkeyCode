@@ -1,5 +1,5 @@
 // [INPUT]: 本机专家 ZIP 路径、预检摘要、连接器映射及个人资源客户端。
-// [OUTPUT]: 注册专家包预检和导入 RPC；依赖创建后一次刷新相关目录。
+// [OUTPUT]: 注册专家包预检和导入 RPC；向发起连接报告已完成数量与当前资源，进度模式在后台刷新相关目录。
 // [POS]: 仅本机路径入口，不开放远程 ACP，不自动重放跨资源写入。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
@@ -23,6 +24,12 @@ func (a *App) registerExpertImports() {
 	a.withParams("_monkeyai/resources/experts/import", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if _, err := a.requireCatalog(); err != nil {
 			return nil, err
+		}
+		progressID, tracksProgress := p["progressId"].(string)
+		if tracksProgress {
+			if _, err := store.ResourceID(progressID); err != nil {
+				return nil, jsonrpc.InvalidParams("invalid_progress_id")
+			}
 		}
 		mapping := map[string]string{}
 		for slug, value := range objectOf(p["connectors"]) {
@@ -40,7 +47,14 @@ func (a *App) registerExpertImports() {
 			return nil, errors.New("专家 ZIP 已发生变化，请重新选择并预览后导入")
 		}
 		// 所有资源都从同一份内存快照创建，不在上传途中重新读取来源 ZIP。
-		result, err := a.resourceClient.ImportExpert(ctx, pkg, mapping)
+		var result *controlplane.ExpertImportResult
+		if progressID != "" {
+			result, err = a.resourceClient.ImportExpertWithProgress(ctx, pkg, mapping, func(progress controlplane.ExpertImportProgress) {
+				conn.Notify("_monkeyai/resources/experts/import_progress", map[string]any{"progressId": progressID, "progress": progress})
+			})
+		} else {
+			result, err = a.resourceClient.ImportExpert(ctx, pkg, mapping)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -55,9 +69,11 @@ func (a *App) registerExpertImports() {
 			}
 			if len(kinds) > 0 || result.Expert != nil || result.OutcomeUnknown {
 				kinds = append(kinds, "experts")
-				a.resources.RefreshAfterMutation(ctx, kinds)
-				a.sessions.Resources().RefreshCatalogs()
-				go a.sessions.Resources().Apply(context.Background())
+				if progressID != "" {
+					go a.resources.RefreshAfterMutation(context.Background(), kinds)
+				} else {
+					a.refreshResourceDirectories(ctx, kinds)
+				}
 			}
 		}
 		return map[string]any{"result": result, "config": a.configReply(ctx, conn)}, nil

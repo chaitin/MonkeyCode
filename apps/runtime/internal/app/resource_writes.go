@@ -1,5 +1,5 @@
 // [INPUT]: 依赖资源客户端、ETag、持久操作、已验证设备身份及有界 HTTP 正文。
-// [OUTPUT]: 持久受理文本资源写入，只返回资源编号和版本；观察端断线不撤销执行。
+// [OUTPUT]: 持久受理文本资源写入，只返回资源编号和版本；规则保存回执返回前更新执行设备的目录。观察端断线不撤销执行。
 // [POS]: 资源大正文的数据入口；连接器凭据和本机路径导入不进入此协议。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -125,8 +125,8 @@ func (a *App) resourceWriteHTTP(w http.ResponseWriter, r *http.Request, auth *ac
 			}
 			return nil, err
 		}
-		// 目录刷新归已受理任务；观察端离线后仍完成，去重查询不重复刷新。
-		a.afterResourceMutation(ctx, kind)
+		// 回执发布归已受理任务；观察端断线及去重查询不会重放创建。
+		a.afterResourceSave(ctx, kind, optionalText(payload["id"]), detail)
 		a.broadcast("_monkeyai/config/changed", map[string]any{})
 		return map[string]any{"kind": kind, "resourceId": detail.Resource["id"], "etag": detail.ETag}, nil
 	}, release)

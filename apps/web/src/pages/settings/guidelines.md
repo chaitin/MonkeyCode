@@ -15,7 +15,7 @@
 - `ClampedText.tsx`：说明文字截断与全文气泡；测量实际高度后决定是否显示。
 - `HeaderEditor.tsx`：请求头行编辑、校验与遮蔽值转换；凭证、新建连接器和本地 MCP 共用。
 - `InterfaceSizeControl.tsx`：原生六档界面大小滑块，宽度至多 320px。当前档位用灰色跟在标题旁；已经是默认值时不显示恢复默认，偏离时用淡字，不跟当前值抢颜色。档位显示文字、标准对应 100%；拖动时只更新档位描述，原生 change 在松开或键盘调整时提交全局偏好；读屏文字仍带默认标记。
-- `ResourceEditor.tsx`：共享按钮、资源操作菜单与编辑、删除、预览弹窗；共享文字带 resource-share-label，资源窄栏保留可访问名称并收起文字。成功且仍挂载时调用 onSaved，再关闭。失败保留输入，resetKey 清除旧提交错误而不重建弹窗，reloadOnFailure 限定提交失败后的资源重读条件；错误复用共享本地化并保留具体原因。className 可追加容器宽度；只读详情支持 className、头部 media 与 metadata，正文暴露 resource-details-body 样式槽；其他资源仍沿用默认布局。
+- `ResourceEditor.tsx`：共享按钮、资源操作菜单与编辑、删除、预览弹窗；共享文字带 resource-share-label，资源窄栏保留可访问名称并收起文字。成功且仍挂载时调用 onSaved，再关闭。失败保留输入，resetKey 清除旧提交错误而不重建弹窗，reloadOnFailure 限定提交失败后的资源重读条件；错误复用共享本地化并保留具体原因。className 可追加容器宽度；只读详情支持 className、头部 media 与 metadata，正文暴露 resource-details-body 样式槽；其他资源仍沿用默认布局。 删除回执等待显示“正在删除”，自定义动作可指定等待文案。 删除固定列表版本，缺少版本或用户主动重载时读取详情。
 - `ResourceCreateWizard.tsx`：专家与技能共用的创建方式弹窗；统一标题、图标与说明布局，仅返回选项标识，导入和写入由分区执行。
 - `ResourceGroup.tsx`：分类与共享工具栏组合；默认启用及团队标签收进筛选弹层，搜索占位可缩短而保留完整可访问名称；空分类无筛选条件时收起检索；查询与分页交给 useResourceLibrary。
 - `ResourceLayout.tsx`：局部卡片与列表布局状态及切换按钮；默认卡片，切换只改容器属性，不重建条目或改变查询。

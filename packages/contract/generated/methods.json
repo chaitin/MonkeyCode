@@ -1970,9 +1970,14 @@
       "name": "_monkeyai/config/sync",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "立即刷新服务端目录",
+      "summary": "刷新指定类别；省略类别时刷新全部服务端目录",
       "params": {
-        "fields": {}
+        "fields": {
+          "kind": {
+            "type": "string",
+            "optional": true
+          }
+        }
       }
     },
     {
@@ -2441,7 +2446,7 @@
       "name": "_monkeyai/resources/experts/import",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；部分失败不自动重试",
+      "summary": "核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；携带 progressId 时上报步骤并复用内容相同的个人依赖",
       "params": {
         "fields": {
           "path": {
@@ -2452,6 +2457,10 @@
           },
           "connectors": {
             "type": "object"
+          },
+          "progressId": {
+            "type": "string",
+            "optional": true
           }
         }
       }
@@ -2902,6 +2911,12 @@
           }
         }
       }
+    },
+    {
+      "name": "_monkeyai/resources/experts/import_progress",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "本机专家导入的当前步骤与已完成数量，仅通知发起连接"
     },
     {
       "name": "_monkeyai/resources/skills/packages/changed",

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
- * [OUTPUT]: 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。
- * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入，成功且仍挂载时通知调用方。
+ * [OUTPUT]: 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 删除有独立等待文案，其他操作可提供 busyLabel。
+ * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入。删除固定用户看到的版本；旧目录缺少版本或用户选择重新加载时读取详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Children, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -108,6 +108,7 @@ export function ResourceDialog({
   reloadOnFailure,
   destructive = false,
   submitLabel,
+  busyLabel,
   successText,
   wide = false,
   className,
@@ -127,6 +128,7 @@ export function ResourceDialog({
   reloadOnFailure?: (error: unknown) => boolean
   destructive?: boolean
   submitLabel?: string
+  busyLabel?: string
   successText?: string
   /** 表格式内容放不进默认宽度时加宽 */
   wide?: boolean
@@ -238,7 +240,7 @@ export function ResourceDialog({
             </Button>
             <Button type="submit" variant={destructive ? 'destructive' : 'default'} disabled={!valid || loading || Boolean(error) || busy}>
               {busy && <Spinner />}
-              {busy ? t('settings.common.saving') : (submitLabel ?? t(destructive ? 'settings.common.remove' : 'settings.common.save'))}
+              {busy ? (busyLabel ?? t(destructive ? 'settings.common.deleting' : 'settings.common.saving')) : (submitLabel ?? t(destructive ? 'settings.common.remove' : 'settings.common.save'))}
             </Button>
           </DialogFooter>
         </form>
@@ -247,21 +249,25 @@ export function ResourceDialog({
   )
 }
 
-export function ResourceDeleteDialog({ kind, item, onClose }: { kind: ManagedResourceType; item: { id: string; name: string }; onClose: () => void }) {
+export function ResourceDeleteDialog({ kind, item, onClose }: { kind: ManagedResourceType; item: { id: string; name: string; revision?: number }; onClose: () => void }) {
   const { t } = useTranslation()
-  const state = useResourceDetail(kind, item.id)
+  // 固定打开弹窗时的名称和版本；后台列表更新不能代替用户确认新版本。
+  const [listed] = useState(item)
+  const [readDetail, setReadDetail] = useState(() => !Number.isSafeInteger(listed.revision) || (listed.revision ?? 0) < 1)
+  const state = useResourceDetail(kind, readDetail ? listed.id : null)
+  const etag = readDetail ? state.detail?.etag : `"${listed.revision}"`
   const remove = useSettings((s) => s.deleteResource)
   return (
     <ResourceDialog
-      title={t('settings.resources.deleteTitle', { name: state.detail?.resource.name ?? item.name })}
+      title={t('settings.resources.deleteTitle', { name: state.detail?.resource.name ?? listed.name })}
       description={t('settings.resources.deleteHint')}
       destructive
       onClose={onClose}
       loading={state.loading}
       error={state.error}
-      reload={state.reload}
-      valid={Boolean(state.detail)}
-      onSave={() => remove(kind, item.id, state.detail!.etag)}
+      reload={() => readDetail ? state.reload() : setReadDetail(true)}
+      valid={Boolean(etag)}
+      onSave={() => remove(kind, listed.id, etag!)}
     />
   )
 }

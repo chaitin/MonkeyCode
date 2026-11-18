@@ -470,8 +470,10 @@ var methodFields = map[string][]fieldRule{
 		{Key: "tokens", Type: "object", Optional: true},
 		{Key: "gatewayKey", Type: "object", Optional: true},
 	},
-	"_monkeyai/config/get":  {},
-	"_monkeyai/config/sync": {},
+	"_monkeyai/config/get": {},
+	"_monkeyai/config/sync": {
+		{Key: "kind", Type: "string", Optional: true},
+	},
 	"_monkeyai/preferences/model-thinking/set": {
 		{Key: "model", Type: "string"},
 		{Key: "thinking", Type: "thinking"},
@@ -581,6 +583,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "path", Type: "string"},
 		{Key: "sha256", Type: "string"},
 		{Key: "connectors", Type: "object"},
+		{Key: "progressId", Type: "string", Optional: true},
 	},
 	"_monkeyai/resources/save": {
 		{Key: "kind", Enum: []string{"rule", "skill", "connector", "expert"}},

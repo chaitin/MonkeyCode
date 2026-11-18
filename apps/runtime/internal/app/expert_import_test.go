@@ -1,5 +1,5 @@
 // [INPUT]: 真实本机与远程 ACP、专家 ZIP 夹具及个人资源 HTTP mock。
-// [OUTPUT]: 验证只读预览、完整导入、预写拒绝、未知写入后目录刷新与远程路径隔离。
+// [OUTPUT]: 验证只读预览、完整导入、预写拒绝、未知写入后目录刷新与远程路径隔离。 检查进度仅发送到发起连接。
 // [POS]: 专家导入 RPC 接线回归，不直接调用导入处理函数。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -530,5 +530,55 @@ func TestExpertImportRemoteRejectsLocalPaths(t *testing.T) {
 	}
 	if requests.Load() != 0 {
 		t.Fatalf("远程请求访问了控制面：%d", requests.Load())
+	}
+}
+
+func TestExpertImportProgressOnlyOnCallingConnection(t *testing.T) {
+	a, _ := configApp(t, access.ResourcesManage, access.SessionRead)
+	path, original := expertImportRPCFixture(t, false)
+	expertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/api/v1/skills" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"version": "v1", "skills": []any{}})
+			return
+		}
+		if r.Method != "POST" || r.URL.Path != "/api/v1/skills" {
+			t.Errorf("超时后意外请求 %s %s", r.Method, r.URL)
+		}
+		w.WriteHeader(http.StatusRequestTimeout)
+	})
+	wire := expertImportLocalRPC(t, a)
+	observer := expertImportLocalRPC(t, a)
+	id := uuid.NewString()
+	reply, events := fileProjectionRPC(t, wire, "_monkeyai/resources/experts/import", map[string]any{
+		"path": path, "sha256": fmt.Sprintf("%x", sha256.Sum256(original)), "progressId": id,
+		"connectors": map[string]string{"published-search": uuid.NewString()},
+	})
+	var result struct {
+		Result controlplane.ExpertImportResult `json:"result"`
+	}
+	if err := json.Unmarshal(reply.Result, &result); err != nil || !result.Result.CanResume || result.Result.Cause != "timeout" {
+		t.Fatalf("错误回执 %s", reply.Result)
+	}
+	var steps []string
+	for _, event := range events {
+		if event.Method != "_monkeyai/resources/experts/import_progress" {
+			continue
+		}
+		var item struct {
+			ID   string                            `json:"progressId"`
+			Step controlplane.ExpertImportProgress `json:"progress"`
+		}
+		if err := json.Unmarshal(event.Params, &item); err != nil || item.ID != id || item.Step.Completed != 0 || item.Step.Total != 2 || item.Step.Name != "analyzer" {
+			t.Fatalf("错误进度 %s", event.Params)
+		}
+		steps = append(steps, item.Step.Stage)
+	}
+	if !reflect.DeepEqual(steps, []string{"checking", "skill"}) {
+		t.Fatalf("步骤 %v", steps)
+	}
+	select {
+	case event := <-observer.out:
+		t.Fatalf("无关窗口收到通知 %s", event)
+	default:
 	}
 }

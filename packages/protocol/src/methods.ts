@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证的独立写入入口。
+ * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证的独立写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { CHAT_PROTOCOLS } from './models.ts'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import { FEEDBACK_CATEGORIES, FEEDBACK_CONTENT_MAX, FEEDBACK_IDEMPOTENCY_KEY, FEEDBACK_IMAGE_BYTES_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_IMAGES_TOTAL_BYTES_MAX, FEEDBACK_RATING_MAX, FEEDBACK_RATING_MIN, parseFeedbackImage, type FeedbackSubmitRequest } from './feedback.ts'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
-import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceImageKind, ResourceInputs, ShareableResourceType, SkillPackagesChanged } from './resources'
+import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceImageKind, ResourceInputs, ShareableResourceType, ExpertImportProgress, SkillPackagesChanged } from './resources'
 import type { LocalMcpServer } from './mcp'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import { isManifestError, parseCapabilityManifest, type CapabilitiesSnapshot, type CapabilityManifest, type CapabilityResetRequest, type CapabilitySessionRequest } from './capabilities.ts'
@@ -429,7 +429,7 @@ export const MONKEYAI_METHODS = {
   authLogout: request<Record<string, never>>('_monkeyai/auth/logout', '退出登录：撤销这台设备的网关密钥与 OAuth token，删除凭据文件；宿主随后更新账号索引', shape({})),
   authCredentials: request<{ server: string; tokens?: Record<string, unknown>; gatewayKey?: Record<string, unknown> }>('_monkeyai/auth/credentials', '宿主能力连接向当前服务器交接登录凭据。只给 server 时重读 login 子命令已保存的凭据。校验后按本机开关恢复设备、恢复上报并在后台刷新目录。退出期间拒绝交接', shape({ server: 'string', tokens: 'object?', gatewayKey: 'object?' })),
   configGet: request<Record<string, never>>('_monkeyai/config/get', '设置页视图；mcp[] 的 headers/env 值一律为空串，maskedKeys 列出磁盘上有值的键', shape({})),
-  configSync: request<Record<string, never>>('_monkeyai/config/sync', '立即刷新服务端目录', shape({})),
+  configSync: request<{ kind?: ManagedResourceType | 'model' }>('_monkeyai/config/sync', '刷新指定类别；省略类别时刷新全部服务端目录', shape({ kind: 'string?' })),
   preferencesModelThinkingSet: request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', '记住某模型下次的思考深度', shape({ model: 'string', thinking: 'thinking' })),
   preferencesConnectorCredentialSet: request<{ connectorId: string; credentialId: string }>('_monkeyai/preferences/connector-credential/set', '记住明确选择的连接器凭证；改账号默认绑定并清除旧凭证的工具选择，不启用连接器或修改已有会话', shape({ connectorId: 'string', credentialId: 'string' })),
   drafts: request<Record<string, never>>('_monkeyai/drafts', '本机所有未发送的输入草稿，客户端连上后读一次', shape({})),
@@ -461,7 +461,7 @@ export const MONKEYAI_METHODS = {
   resourcesGet: request<{ kind: ManagedResourceType; id: string }>('_monkeyai/resources/get', '读取资源详情', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId })),
   resourcesExpertsDetails: request<{ id: string }>('_monkeyai/resources/experts/details', '按需读取专家指令与依赖，不准备技能包', shape(byId)),
   resourcesExpertsDiscover: request<{ path: string }>('_monkeyai/resources/experts/discover', '只读预检本机专家发布 ZIP，返回依赖与内容摘要', shape({ path: 'string' })),
-  resourcesExpertsImport: request<{ path: string; sha256: string; connectors: Record<string, string> }>('_monkeyai/resources/experts/import', '核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；部分失败不自动重试', shape({ path: 'string', sha256: 'string', connectors: 'object' })),
+  resourcesExpertsImport: request<{ path: string; sha256: string; connectors: Record<string, string>; progressId?: string }>('_monkeyai/resources/experts/import', '核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；携带 progressId 时上报步骤并复用内容相同的个人依赖', shape({ path: 'string', sha256: 'string', connectors: 'object', progressId: 'string?' })),
   resourcesSave: request<{ kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', input: 'object' })),
   resourcesDelete: request<{ kind: ManagedResourceType; id: string; etag: string }>('_monkeyai/resources/delete', '删除资源', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, etag: 'string' })),
   // 不可共享的类型由资源客户端给出明确原因，这里只要求是字符串
@@ -496,6 +496,7 @@ export const MONKEYAI_METHODS = {
   designResourcesToken: request<{ target: 'respub' | 'monkeyai-media' }>('_monkeyai/design/resources/token', '按目标申请短期设计资源 token：respub 用于 hub，monkeyai-media 仅用于本地媒体；machine_id 由 runtime 自行填充，token 只留在内存', shape({ target: ['respub', 'monkeyai-media'], refresh: 'boolean?' })),
 
   // ---------- 运行时 → 客户端 ----------
+  expertImportProgress: notify<{ progressId: string; progress: ExpertImportProgress }>('_monkeyai/resources/experts/import_progress', '本机专家导入的当前步骤与已完成数量，仅通知发起连接'),
   skillPackagesChanged: notify<SkillPackagesChanged>('_monkeyai/resources/skills/packages/changed', '技能包状态增量'),
   sessionState: notify<SessionStateNotification>('_monkeyai/session/state', '会话元信息变化（状态、标题、模型等）'),
   sessionInteractionRequest: ask<InteractionReference>('_monkeyai/session/interaction/request', '按投递引用读取交互正文；回答仍走持久受理入口'),

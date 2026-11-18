@@ -1,14 +1,14 @@
 /**
  * [INPUT]: 本机 ZIP 路径、专家预检/导入仓库、当前连接器目录、共享 ExpertPreview 与错误文案。
- * [OUTPUT]: 单栏页签预览、连接器映射、一次性确认及结果；带头像时要求 ZIP 头像能力，预检错误翻译具体原因。
- * [POS]: 专家库导入弹窗；提交后禁止关闭和重提，不伪造进度或回滚已创建资源。
+ * [OUTPUT]: 预览依赖、显式映射连接器，展示运行时进度和本地化的部分结果。支持核对已保存依赖后继续。
+ * [POS]: 专家库导入弹窗；仅在请求进行时锁定提交，运行时确认可继续后才提供恢复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { BookOpen01Icon, Cancel01Icon, FileZipIcon, GraduationCapIcon, McpServerIcon, Shield01Icon } from '@hugeicons/core-free-icons'
-import type { ExpertImportPreview, ExpertImportResult } from '@monkeyai/protocol'
+import type { ExpertImportPreview, ExpertImportProgress, ExpertImportResult } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
@@ -27,11 +27,11 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
   const [preview, setPreview] = useState<ExpertImportPreview | null>(null)
   const [mapping, setMapping] = useState<Record<string, string>>({})
   const [result, setResult] = useState<ExpertImportResult | null>(null)
+  const [progress, setProgress] = useState<ExpertImportProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState('instructions')
   const bodyRef = useRef<HTMLDivElement>(null)
   const sending = useRef(false)
-  const submitted = useRef(false)
   const active = useRef(true)
   const busy = phase === 'importing'
   const slugs = [...new Set(preview?.connectors ?? [])]
@@ -53,13 +53,14 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
   }, [path, discover])
 
   async function confirmImport() {
-    if (submitted.current || sending.current || phase !== 'preview' || !preview || error || !valid) return
-    submitted.current = true
+    if (sending.current || (phase !== 'preview' && !(phase === 'done' && result?.canResume)) || !preview || error || !valid) return
+    setResult(null)
+    setProgress(null)
     sending.current = true
     setPhase('importing')
     try {
       const hasAvatar = Boolean(preview.avatar) || preview.ignoredFields.includes('avatar')
-      const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])), hasAvatar)
+      const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])), hasAvatar, update => { if (active.current) setProgress(update) })
       if (active.current) {
         setResult(value)
         if (value.expert) onCreated?.()
@@ -80,6 +81,21 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
     requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>('#expert-import-connector-' + Math.max(0, index))?.focus())
   }
 
+  const failure = result?.failedResource?.match(/^(skill|rule|expert):(.+)$/s)
+  const resource = failure ? t('settings.experts.importItem.' + failure[1], { name: failure[2] }) : ''
+  const rawError = result?.error?.split('; creation outcome unknown')[0] ?? ''
+  const status = rawError.match(/HTTP (\d{3})\b/)?.[1]
+  let reason = ''
+  if (result?.cause === 'timeout' || status === '408') reason = t('settings.experts.importTimeout')
+  else if (result?.cause === 'connection') reason = t('settings.experts.importConnection')
+  else if (rawError === 'expert_import_catalog_unavailable') reason = t('settings.experts.importCatalogUnavailable')
+  else if (rawError === 'expert_import_dependency_conflict') reason = t('settings.experts.importDependencyConflict')
+  else if (result?.cause === 'conflict' || status === '409') reason = t('settings.experts.importConflict')
+  else if (status) reason = t('settings.experts.importHttpError', { status })
+  else if (rawError && !['Expert import failed', 'Expert import canceled'].includes(rawError)) {
+    const translated = friendlyError(rawError, t)
+    if (translated !== rawError || !result?.outcomeUnknown) reason = translated
+  }
   return <Dialog open onOpenChange={(open, details) => {
     if (open) return
     if (sending.current) details.cancel()
@@ -105,7 +121,16 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
       <div ref={bodyRef} data-slot="resource-details-body" className="min-h-0 overflow-y-auto overscroll-contain">
         {phase === 'parsing' && <p role="status" className="expert-details-state flex items-center justify-center gap-3 text-muted-foreground"><Spinner />{t('settings.skills.parsingImport')}</p>}
         {error && <p role="alert" className="expert-details-state break-words text-sm text-destructive">{error === 'expert_import_local_only' ? t('settings.experts.importLocalOnly') : friendlyError(error, t)}</p>}
-        {preview && phase !== 'done' && <ExpertPreview prompt={preview.prompt} promptTruncated={preview.promptTruncated} value={tab} onValueChange={setTab} groups={[
+        {busy && <div role="status" aria-live="polite" className="expert-details-state space-y-3">
+          <p className="flex items-center gap-2 font-medium"><Spinner />{progress
+            ? t('settings.experts.importStage.' + progress.stage, { name: progress.name })
+            : t('settings.experts.importPreparing')}</p>
+          {progress && <>
+            <progress className="block h-2 w-full" aria-label={t('settings.experts.importResults')} value={progress.completed} max={progress.total} />
+            <p className="text-sm text-muted-foreground">{t('settings.experts.importCount', { done: progress.completed, total: progress.total })}</p>
+          </>}
+        </div>}
+        {preview && phase === 'preview' && <ExpertPreview prompt={preview.prompt} promptTruncated={preview.promptTruncated} value={tab} onValueChange={setTab} groups={[
           { id: 'skills', label: t('settings.sections.skills'), count: preview.skills.length, content:
             <ul data-import-skills aria-label={t('settings.sections.skills')}>
               {preview.skills.map((skill, index) => <ExpertResourceRow key={index} name={skill.name} description={skill.description}
@@ -132,18 +157,26 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
         ]} />}
         {result && <section aria-label={t('settings.experts.importResults')} className="expert-details-state space-y-3 border-t text-sm">
           {result.expert && <p role="status">{t('settings.experts.importCreated', { name: result.expert.resource.name })}</p>}
-          {result.error && <p role="alert" className="break-words text-destructive">{friendlyError(result.error, t)}</p>}
-          {result.failedResource && <p className="break-words text-destructive">{t('settings.experts.importFailedResource', { resource: result.failedResource })}</p>}
-          {(result.outcomeUnknown || (!result.expert && !result.error)) && <p role="alert" className="text-destructive">{t('settings.experts.importUnknown')}</p>}
+          {!result.expert && <div role="alert" className="space-y-2">
+            <p className="font-medium">{resource
+              ? t(result.outcomeUnknown ? 'settings.experts.importUnconfirmedItem' : 'settings.experts.importStoppedItem', { resource })
+              : t('settings.experts.importStopped')}</p>
+            {reason && <p className="break-words">{reason}</p>}
+            {failure && failure[1] !== 'expert' && <p>{t('settings.experts.importExpertPending')}</p>}
+            {(result.outcomeUnknown || !result.error) && !result.canResume && <p>{t('settings.experts.importUnknown')}</p>}
+          </div>}
           {(result.skills.length > 0 || result.rules.length > 0) && <>
-            <h3 className="font-medium">{t('settings.experts.importCreatedResources')}</h3>
-            <ul className="space-y-1">{(['skills', 'rules'] as const).flatMap(kind => result[kind].map(item => <li key={kind + item.id} className="break-words">{t(kind === 'skills' ? 'settings.liveResources.kinds.skill' : 'settings.liveResources.rules')}: {item.name} · {item.id}</li>))}</ul>
+            <h3 className="font-medium">{t('settings.experts.importReadyResources')}</h3>
+            <ul className="space-y-1">{(['skills', 'rules'] as const).flatMap(kind => result[kind].map(item => <li key={kind + item.id} className="break-words">{item.name}{item.reused && <span className="ml-2 text-muted-foreground">{t('settings.experts.importReused')}</span>}</li>))}</ul>
           </>}
-          {(!result.expert || result.error || result.outcomeUnknown) && <p className="text-muted-foreground">{t('settings.experts.importRetained')}</p>}
+          {result.canResume && <p className="text-muted-foreground">{t('settings.experts.importResumeHint')}</p>}
         </section>}
       </div>
       <DialogFooter className="border-t px-6 py-4">
-        {phase === 'done' ? <Button onClick={onClose}>{t('settings.common.close')}</Button> : <>
+        {phase === 'done' ? <>
+          <Button variant={result?.canResume ? 'outline' : 'default'} onClick={onClose}>{t('settings.common.close')}</Button>
+          {result?.canResume && <Button onClick={() => void confirmImport()} disabled={!valid}>{t('settings.experts.importResume')}</Button>}
+        </> : <>
           <DialogClose render={<Button variant="outline" disabled={busy} />}>{t('settings.common.cancel')}</DialogClose>
           <Button disabled={phase !== 'preview' || !preview || Boolean(error)} onClick={needsMapping ? chooseConnections : () => void confirmImport()}>
             {busy && <Spinner />}<span role={busy ? 'status' : undefined}>{t(busy ? 'settings.experts.importing' : needsMapping ? 'settings.experts.reviewImportConnections' : 'settings.experts.confirmImport')}</span>

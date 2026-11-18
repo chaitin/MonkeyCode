@@ -26,7 +26,7 @@ function fixture(remote: boolean, support: unknown) {
   const { clientResourceSupport } = loader.load(loader.source('services/acp/resource-support.ts')) as typeof import('../src/services/acp/resource-support')
   const { useSettings } = loader.load(loader.source('features/settings/store.ts')) as typeof import('../src/features/settings/store')
   clientResourceSupport.attach(agent, support)
-  useSettings.setState({ syncNow: async () => {} })
+  useSettings.setState({ load: async () => {} })
   return { store: useSettings, writes, operations, support: clientResourceSupport, reconnect: () => { agent = { request: agent.request } as unknown as ClientContext } }
 }
 

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ConfigSync、控制面请求和 store 资源标识校验。
- * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。
+ * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。 写入方及按类别同步入口共用 RefreshModelsAfterMutation。
  * [POS]: sync 的模型写入边界，修改后等待并刷新内存目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -119,8 +119,8 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 
 func modelPath(id string) string { return "/api/v1/models/" + url.PathEscape(id) }
 
-// awaitModels 等掉在途的目录刷新，再刷新一次：写入后的目录要立刻反映出来。
-func (c *ConfigSync) awaitModels(ctx context.Context) {
+// RefreshModelsAfterMutation 等掉在途的目录刷新，再刷新一次：写入后的目录要立刻反映出来。
+func (c *ConfigSync) RefreshModelsAfterMutation(ctx context.Context) {
 	c.mu.Lock()
 	running := c.modelsRun
 	c.mu.Unlock()
@@ -164,7 +164,7 @@ func (c *ConfigSync) SaveModel(ctx context.Context, id string, input any) (map[s
 	if err := c.o.API.Request(ctx, path, method, body, &item); err != nil {
 		return nil, err
 	}
-	c.awaitModels(ctx)
+	c.RefreshModelsAfterMutation(ctx)
 	return item, nil
 }
 
@@ -195,7 +195,7 @@ func (c *ConfigSync) CreateModels(ctx context.Context, inputs any) ([]map[string
 		}
 		results = append(results, result)
 	}
-	c.awaitModels(ctx)
+	c.RefreshModelsAfterMutation(ctx)
 	return results, nil
 }
 
@@ -207,7 +207,7 @@ func (c *ConfigSync) DeleteModel(ctx context.Context, id string) error {
 	if err := c.o.API.Request(ctx, modelPath(id), "DELETE", nil, nil); err != nil {
 		return err
 	}
-	c.awaitModels(ctx)
+	c.RefreshModelsAfterMutation(ctx)
 	return nil
 }
 
@@ -350,6 +350,6 @@ func (c *ConfigSync) changeModelSharing(ctx context.Context, id string, userIDs,
 	if err := c.o.API.Request(ctx, "/api/v1/resources/shares", method, body, nil); err != nil {
 		return err
 	}
-	c.awaitModels(ctx)
+	c.RefreshModelsAfterMutation(ctx)
 	return nil
 }

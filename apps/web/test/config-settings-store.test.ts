@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
- * [OUTPUT]: 验证配置保存后的读取失败、后续偏好修改、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存，失败重试和迟到响应保持隔离。
+ * [OUTPUT]: 验证配置保存后的读取失败、后续偏好修改、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程新建规则在配置读取完成前返回回执。
  * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,7 @@ function fixture() {
       return { ...params, viewRevision: server.viewRevision }
     }
     if (method === '_monkeyai/resources/save') return resourceResult
+    if (method === '_monkeyai/resources/delete') return { config: ref(server.viewRevision + 1) }
     server = { ...server, viewRevision: server.viewRevision + 1 }
     if (method === '_monkeyai/config/goals/set') server.goals = { default_token_budget: params.default_token_budget as number | null ?? 200_000_000 }
     if (method === '_monkeyai/resources/preferences/set') server.resourcePreferences = structuredClone(params) as unknown as ResourcePreferences
@@ -209,7 +210,28 @@ test('account reset rejects an old mutation view and clears its minimum revision
   assert.equal(f.store.getState().config?.viewRevision, 1)
 })
 
-test('a confirmed remote resource save returns its receipt even when configuration refresh fails', async t => {
+test('远程删除收到确认就返回，较慢的配置读取按回执修订完成', async () => {
+  const f = fixture()
+  const server = f.server()
+  server.server.rules = [{ id: 'rule1' }, { id: 'other' }] as ConfigView['server']['rules']
+  server.resourceRules = [{ referenceId: 'rule1' }, { referenceId: 'other' }] as ConfigView['resourceRules']
+  await f.store.getState().load()
+  const revision = f.server().viewRevision + 1
+  let publish!: (value: ConfigView) => void
+  f.setRead(() => new Promise(resolve => { publish = resolve }))
+  await f.store.getState().deleteResource('rule', 'rule1', '"7"')
+  await tick()
+  assert.deepEqual(f.requests.map(request => request.method), ['_monkeyai/resources/delete'])
+  assert.equal(f.reads.at(-1), revision)
+  assert.equal(f.store.getState().loading, true)
+  assert.deepEqual(f.store.getState().config?.server.rules.map(rule => rule.id), ['other'])
+  assert.deepEqual(f.store.getState().config?.resourceRules.map(rule => rule.referenceId), ['other'])
+  publish({ ...f.store.getState().config!, viewRevision: revision })
+  await tick()
+  assert.equal(f.store.getState().config?.viewRevision, revision)
+})
+
+test('远程新建规则只读执行设备的快照，读取失败仍返回创建回执', async t => {
   const f = fixture()
   const entries = new Map<string, unknown>()
   const target = { serverId: crypto.randomUUID(), userId: crypto.randomUUID(), machineId: crypto.randomUUID(), transport: 'relay' as const, name: 'Win' }
@@ -223,10 +245,18 @@ test('a confirmed remote resource save returns its receipt even when configurati
   const receipt = { kind: 'rule', resourceId: crypto.randomUUID(), etag: '"2"' }
   f.resource(receipt)
   await f.store.getState().load()
-  f.setRead(async () => { throw new Error('config_read_failed') })
+  const previousReads = f.reads.length
+  let failRead!: (error: Error) => void
+  f.setRead(() => new Promise((_resolve, reject) => { failRead = reject }))
   const result = await f.store.getState().saveResource('rule', { name: 'saved', content: 'body' })
+  await tick()
   assert.deepEqual(result, receipt)
   assert.equal(f.requests.filter(request => request.method === '_monkeyai/resources/save').length, 1)
+  assert.equal(f.requests.some(request => request.method === '_monkeyai/config/sync'), false)
+  assert.equal(f.reads.length, previousReads + 1)
+  assert.equal(f.store.getState().loading, true)
+  failRead(new Error('config_read_failed'))
+  await tick()
   assert.equal(f.store.getState().error, 'config_read_failed')
   assert.equal(entries.size, 0, 'confirmed receipt is acknowledged without replaying the mutation')
 })

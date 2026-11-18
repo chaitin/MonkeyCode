@@ -44,7 +44,7 @@
 - `index.ts`：各客户端共享的协议入口；协议公共导出。导出 SessionGoalSummary。
 - `interactions.ts`：交互正文与投递校验；答案按 Go JSON 转义规则计量，限制提交字节。
 - `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。本机 MCP 配置包含显式 tls_insecure_skip_verify 与凭据遮蔽标记。
-- `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。
+- `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。 配置同步可指定模型或一种托管资源。
 - `model-capabilities.ts`：实现 model-capabilities 的模块边界；入口 catalogCapabilities。
 - `model-gateway.ts`：网关调用标识。服务端目录的 model 经历过“等于资源 id”“等于上游型号”“上游型号@资源 id”三种取值。
 - `models.ts`：模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。 配置同步可选标记 connectionError 供工作台展示恢复入口。
@@ -55,7 +55,7 @@
 - `operations.ts`：持久操作、队列回执和互斥的准备/执行取消目标；参数摘要由执行端计算。
 - `uploads.ts`：既有槽位、用途与文件引用契约；聊天 64 MiB、设计导入 30 MiB、设计导出 16 GiB，块上限 1 MiB；缺省用途兼容旧记录。
 - `resource-ownership.ts`：共享资源分类、展示归属与分组；本机来源优先归个人，服务端按所有者区分团队、本人和他人分享。调用方先筛选需要展示的资源，再计算分类。
-- `resources.ts`：资源、授权、凭证与导入契约；ShareableResourceType 以 kb 表示整库共享，用户和分组授权分别保留，根组表示全部成员。含专家 ZIP 预检摘要、依赖清单和个人资源导入的部分成功结果。预检可带角色设定正文（过长时由 runtime 截断并标记）与头像 data URL，头像完成校验后用于预览，并随专家正文导入保存。AgentConnector 带可选 slug，只用于展示名被翻译时补出原始标识。
+- `resources.ts`：资源、授权、凭证与导入契约；ShareableResourceType 以 kb 表示整库共享，用户和分组授权分别保留，根组表示全部成员。含专家 ZIP 预检摘要、依赖清单和个人资源导入的部分成功结果。预检可带角色设定正文（过长时由 runtime 截断并标记）与头像 data URL，头像完成校验后用于预览，并随专家正文导入保存。AgentConnector 带可选 slug，只用于展示名被翻译时补出原始标识。 专家导入声明逐项进度、依赖复用和可继续状态。
 - `runtime-endpoint.ts`：运行时地址与子协议；远程 ACP 请求按 JSON-RPC 信封的 UTF-8 大小限制为 1 MiB；端点另携带中转能力写入版本及票据权限，与 Go 入口一致。
 - `terminal.ts`：终端能力、会话内槽位生命周期与独立 WebSocket 帧；槽位 0–7、默认 0，列表允许同会话不同槽位；固定解析配置、2000 行滚动历史、尺寸与字节预算。
 - `runtime-resources.ts`：资源偏好、工具筛选、连接器服务键与会话快照；配置版本随观察到的资源选择返回。
