@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信窗口 IPC、本机 runtime 状态、Electron 电源事件与防休眠接口。
- * [OUTPUT]: 提供本机远程访问开关和状态通知；macOS/Windows 开启访问且接电时阻止空闲休眠，允许熄屏。
+ * [OUTPUT]: 提供本机远程访问开关和状态通知。macOS/Windows 接电时为重连待命，暂停、撤销或重试终止后释放防休眠。
  * [POS]: 主进程持有防休眠请求；runtime 状态失效仅释放本机请求，不触发页面查询；拔电、休眠与退出也释放。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,12 +16,12 @@ export function setupDeviceAccess(): void {
   // ---- 接电待命 ----
   // 电源切换事件仅在这两个平台受支持；未知平台不把“读不到电池”当成接电。
   const powerSupported = process.platform === 'darwin' || process.platform === 'win32'
-  let enabled = false, suspended = false, quitting = false
+  let standby = false, suspended = false, quitting = false
   let blockerId: number | undefined
   const syncPower = () => {
     let keepAwake = false
     try {
-      keepAwake = powerSupported && enabled && !suspended && !quitting && powerMonitor.isOnBatteryPower() === false
+      keepAwake = powerSupported && standby && !suspended && !quitting && powerMonitor.isOnBatteryPower() === false
     } catch {
       writeLog('warn', 'main', 'remote access power source unavailable')
     }
@@ -44,8 +44,10 @@ export function setupDeviceAccess(): void {
     catch (error) { throw runtimeReasonError(error) }
   })
   setDeviceRemoteChangedListener(status => {
-    // 隧道暂时断线仍按已保存的开启意图待命。
-    enabled = status?.device?.enabled === true
+    // 旧 runtime 只给出原因码。独立身份绑定即使重试，也不能恢复已被拒绝的发布。
+    const denied = ['device_revoked', 'permission_denied', 'device_identity_required', 'device_identity_mismatch'].includes(status?.reason ?? '')
+    const stopped = status?.phase === 'error' && status.retrying === false
+    standby = status?.device?.enabled === true && status.phase !== 'paused' && !status.restoreRequired && !denied && !stopped
     syncPower()
     // 状态失效只清理主进程；页面重查会自动启动 runtime，可能重启正在停用的旧账号。
     if (status === null) return

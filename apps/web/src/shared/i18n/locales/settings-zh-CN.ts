@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
- * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。
+ * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。远程访问撤销后提示恢复，凭据暂不可读时提示重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloudComputersZh } from './cloud-computers.ts'
@@ -58,8 +58,13 @@ export const settingsZh = {
     lidWindowsHint: '合盖使用：请在系统电源选项中，将接通电源时的“关闭盖子的操作”设为“不采取任何操作”。手动睡眠或退出应用后将无法访问。',
     lidMacHint: '合盖使用需要接通电源、连接外接显示器和键盘鼠标。手动睡眠或退出应用后将无法访问。',
     saving: '正在保存…', refresh: '刷新状态', relogin: '退出并重新登录', failed: '暂时无法更新远程访问，请检查网络或重新登录后重试。', failedWithCode: '暂时无法更新远程访问，请检查网络或重新登录后重试。错误代码 {{code}}',
+    restore: '重新开启远程访问',
+    retryCredentials: '重新读取登录凭据',
     phases: { idle: '尚未连接', checking: '正在检查远程访问', disabled: '远程访问已关闭', connecting: '正在连接', online: '已连接，可从其他设备访问', revocation_pending: '本机访问已关闭，正在同步服务器', unsupported: '当前服务器尚未提供远程访问', paused: '远程访问已暂停', error: '远程访问暂不可用' },
-    reasons: { remote_access_unsupported: '当前服务器尚未提供远程访问。', device_process_conflict: '这个设备身份已由另一个进程使用，请先退出另一实例。', device_revoked: '远程访问已关闭，请在该设备上重新开启远程访问。', permission_denied: '当前登录没有远程访问权限。退出登录后重新登录一次，登录时会申请这项权限。', device_identity_required: '请重新登录以确认这台电脑的身份。', device_identity_mismatch: '设备身份与当前账号或服务器不一致。', device_state_unavailable: '无法读取或保存本机设备数据。请提供诊断日志以便排查。', device_revocation_pending: '正在同步之前的关闭操作，完成后可重新开启。', authorization_state_unavailable: '服务器暂时无法核验权限，请稍后重试。' },
+    reasons: {
+      credentials_unavailable: '暂时无法读取这台电脑保存的登录凭据，请重试。',
+      remote_access_unsupported: '当前服务器尚未提供远程访问。', device_process_conflict: '这个设备身份已由另一个进程使用，请先退出另一实例。', device_revoked: '服务器已撤销此设备的远程访问。开关显示本机保存的设置。', permission_denied: '当前登录没有远程访问权限。退出登录后重新登录一次，登录时会申请这项权限。', device_identity_required: '请重新登录以确认这台电脑的身份。', device_identity_mismatch: '设备身份与当前账号或服务器不一致。', device_state_unavailable: '无法读取或保存本机设备数据。请提供诊断日志以便排查。', device_revocation_pending: '正在同步之前的关闭操作，完成后可重新开启。', authorization_state_unavailable: '服务器暂时无法核验权限，请稍后重试。'
+    },
   },
   credentials: {
     enableHint: '此连接器需要配置凭证。请添加或重新授权凭证，完成后点击“启用连接器”。',

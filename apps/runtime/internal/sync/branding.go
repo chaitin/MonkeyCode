@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前 ConfigSync 的公开品牌接口与生命周期锁。
- * [OUTPUT]: 品牌内存快照、并发请求合并、失败保留和变化通知。
+ * [OUTPUT]: 提供品牌内存快照、并发请求合并、失败保留和变化通知。退出时取消在途读取。
  * [POS]: 身份同步独立于模型目录版本；每次会话输入重新验证，定时刷新覆盖自主轮次。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,7 +49,9 @@ func (c *ConfigSync) RefreshBranding(ctx context.Context) {
 		close(done)
 		c.mu.Unlock()
 	}()
-	value, err := c.o.API.Branding(ctx)
+	read, cancelRead := c.readContext(ctx)
+	value, err := c.o.API.Branding(read)
+	cancelRead()
 	c.mu.Lock()
 	stopped := c.stopped
 	changed := false

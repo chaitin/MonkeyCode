@@ -1,13 +1,12 @@
 // [INPUT]: 依赖本机客户端角色、账号身份、设备绑定和网关配置。
 // [OUTPUT]: 注册登录凭据重读、退出和能力进程模型凭据方法。
-// [POS]: App 的账号与内部凭据边界；本机设备证明独立于远程访问开关。
+// [POS]: App 的账号与内部凭据边界。交接、重读重试和退出串行。凭据验证后恢复设备和上报。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
@@ -16,13 +15,9 @@ import (
 
 func (a *App) registerAuth() {
 	a.withParams("_monkeyai/auth/logout", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		if a.deviceService != nil {
-			remoteCtx, cancelRemote := context.WithTimeout(ctx, 2*time.Second)
-			if err := a.deviceService.Logout(remoteCtx); err != nil {
-				a.log("remote access revoke pending on logout")
-			}
-			cancelRemote()
-		}
+		a.authMu.Lock()
+		defer a.authMu.Unlock()
+		a.beginLogout()
 		a.reporting.Pause()
 		if a.configSync != nil {
 			// 网关密钥的撤销要用 access token，先撤它再撤 token
@@ -36,11 +31,16 @@ func (a *App) registerAuth() {
 		}
 		// 账号已退出：在线客户端（尤其是设计能力进程）要丢掉按旧身份拿到的 token 与目录
 		a.broadcast("_monkeyai/auth/changed", map[string]any{})
+		a.logoutEpoch.Add(1)
 		return map[string]any{}, nil
 	})
 	a.withParams("_monkeyai/auth/credentials", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if !a.clients.IsCapability(conn) {
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "capability_only"}}
+		}
+		epoch := a.logoutEpoch.Load()
+		if epoch%2 != 0 {
+			return nil, jsonrpc.InvalidRequest("logout_in_progress")
 		}
 		if _, err := p.requireString("server"); err != nil {
 			return nil, err
@@ -63,36 +63,24 @@ func (a *App) registerAuth() {
 		if handoff.Server != a.opts.ServerURL {
 			return nil, jsonrpc.InvalidParams("server_mismatch")
 		}
+		a.authMu.Lock()
+		defer a.authMu.Unlock()
+		if a.logoutEpoch.Load() != epoch {
+			return nil, jsonrpc.InvalidRequest("logout_in_progress")
+		}
 		if a.deviceService != nil {
-			a.deviceService.Pause()
+			a.deviceService.PauseCredentials()
 		}
 		if handoff.Tokens == nil && handoff.GatewayKey == nil {
-			// 只给 server：宿主刚用 login 子命令替这个账号登录，凭据在文件里，重读并入
-			if err := a.identity.Reload(); err != nil {
-				a.log("credentials reload failed: " + err.Error())
-				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "credentials_unavailable"}}
+			if err := a.reloadCredentials(ctx); err != nil {
+				return nil, err
 			}
-		} else if err := a.identity.Adopt(handoff); err != nil {
-			// 内存里已经换上，这次运行能用；没落盘要让宿主知道，它那份不能删
-			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "Internal error", Data: map[string]any{"reason": "credentials_write_failed"}}
-		}
-		if a.configSync != nil {
-			_ = a.configSync.Refresh(ctx)
-		}
-		for _, changed := range a.onCredentialsChanged {
-			changed()
-		}
-		// 换上新身份后要通知在线客户端：设计能力进程据此丢弃旧账号的 respub token 与目录快照，
-		// 否则会继续拿旧 token 访问 hub，直到 token 过期或重启客户端。
-		a.broadcast("_monkeyai/auth/changed", map[string]any{})
-		a.mu.Lock()
-		a.closing = false
-		a.mu.Unlock()
-		a.reporting.Resume()
-		if a.deviceService != nil {
-			if err := a.deviceService.LoginChanged(ctx); err != nil {
-				a.log("remote access remains stopped after login")
+		} else {
+			a.reloadPending.Store(false)
+			if err := a.identity.Adopt(handoff); err != nil {
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "Internal error", Data: map[string]any{"reason": "credentials_write_failed"}}
 			}
+			a.resumeCredentials(ctx)
 		}
 		return map[string]any{}, nil
 	})
@@ -168,4 +156,63 @@ func (a *App) registerAuth() {
 		}
 		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "videoConfig": model.VideoConfig, "headers": headers}, nil
 	})
+}
+
+// 调用方持有 authMu。退出准备和最终撤销共用同一次暂停。
+func (a *App) beginLogout() {
+	if a.logoutEpoch.Load()%2 != 0 {
+		return
+	}
+	a.logoutEpoch.Add(1)
+	a.reloadPending.Store(false)
+	if a.deviceService != nil {
+		a.deviceService.PauseCredentials()
+	}
+}
+
+// 只有宿主交接已保存凭据时才能留下重试请求。退出准备和退出都在 authMu 内作废它。
+func (a *App) retryCredentialReload(ctx context.Context) bool {
+	epoch := a.logoutEpoch.Load()
+	if !a.reloadPending.Load() {
+		return false
+	}
+	a.authMu.Lock()
+	defer a.authMu.Unlock()
+	if a.reloadPending.Load() && a.logoutEpoch.Load() == epoch {
+		_ = a.reloadCredentials(ctx)
+	}
+	return true
+}
+
+// 调用方持有 authMu。每次都重新验证文件的服务器、账号和 OAuth client。
+func (a *App) reloadCredentials(ctx context.Context) error {
+	if err := a.identity.Reload(); err != nil {
+		a.log("credentials reload failed: " + err.Error())
+		if !a.reloadPending.Swap(true) {
+			a.broadcast("_monkeyai/device/remote/changed", map[string]any{})
+		}
+		return jsonrpc.InvalidRequest("credentials_unavailable")
+	}
+	a.reloadPending.Store(false)
+	a.resumeCredentials(ctx)
+	return nil
+}
+
+func (a *App) resumeCredentials(ctx context.Context) {
+	for _, changed := range a.onCredentialsChanged {
+		changed()
+	}
+	a.broadcast("_monkeyai/auth/changed", map[string]any{})
+	a.mu.Lock()
+	a.closing = false
+	a.mu.Unlock()
+	a.reporting.Resume()
+	if a.deviceService != nil {
+		if err := a.deviceService.LoginChanged(ctx); err != nil {
+			a.log("remote access remains stopped after login")
+		}
+	}
+	if a.configSync != nil {
+		a.configSync.RequestRefresh(ctx)
+	}
 }

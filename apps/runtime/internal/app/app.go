@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖交付范围网关、身份、设备绑定、持久操作、终端、上传、会话存储、知识库范围网关、引擎和配置同步。
- * [OUTPUT]: 提供 App 生命周期；独立业务等待设备证明，客户端从服务端品牌生成身份字符串，按系统错误码保留非空工作区。
+ * [OUTPUT]: 提供 App 生命周期。会话上报使用账号 API。独立运行时的设备登记和执行资源等待设备证明。客户端从服务端品牌生成身份字符串，按系统错误码保留非空工作区。
  * [POS]: 组装运行时子系统；托管沿用 profile 凭据，独立模式分开执行数据与授权路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
@@ -120,8 +121,12 @@ type App struct {
 	designBridge *http.Client
 	// onCredentialsChanged 在账号或凭据变化时执行，用于清空按账号派生的缓存
 	onCredentialsChanged []func()
-	billing              *billing.Client
-	feedback             *billing.Feedback
+	authMu               sync.Mutex
+	// 退出开始和结束时各推进一次。奇数表示正在退出，凭据交接只接受同一偶数代次。
+	logoutEpoch   atomic.Uint64
+	reloadPending atomic.Bool
+	billing       *billing.Client
+	feedback      *billing.Feedback
 	// defaultSkillPreparations 是设置页刚勾上的默认技能在后台准备的任务
 	defaultSkillPreparations map[string]*skillPreparation
 	mu                       sync.Mutex
@@ -157,7 +162,8 @@ func New(opts Options) (*App, error) {
 	}
 	a := &App{opts: opts, router: jsonrpc.NewRouter()}
 	log := a.log
-	var bindingAPI *controlplane.API
+	var accountAPI *controlplane.API
+	var deviceReady chan struct{}
 	var onBound func()
 	a.local = store.NewLocalConfig(opts.ProfileDir, opts.DataKey, false)
 	sessions, err := store.NewStore(opts.ProfileDir, func(id string, err error) { log("session " + id + " is unreadable and was skipped: " + err.Error()) })
@@ -178,12 +184,12 @@ func New(opts Options) (*App, error) {
 		a.api = controlplane.New(opts.ServerURL, func(ctx context.Context) (string, error) { return a.identity.AccessToken(ctx) })
 		a.api.Log = log
 		a.api.Rejected = a.identity.Rejected
-		bindingAPI = a.api
+		accountAPI = a.api
 		if opts.DeploymentMode == remote.Standalone {
-			// OAuth 兑换只固定待证明的设备；模型密钥、设备资料和会话上报须等待私钥证明。
-			ready := make(chan struct{})
-			onBound = sync.OnceFunc(func() { close(ready) })
-			a.api = bindingAPI.AfterReady(ready)
+			// 执行资源和设备资料等待私钥证明。会话统计使用当前登录凭据独立上传。
+			deviceReady = make(chan struct{})
+			onBound = sync.OnceFunc(func() { close(deviceReady) })
+			a.api = accountAPI.AfterReady(deviceReady)
 		}
 		a.billing = billing.NewClient(a.api, opts.UserID, log)
 		a.feedback = billing.NewFeedback(a.api, opts.ClientVersion, opts.Platform, log)
@@ -220,7 +226,7 @@ func New(opts Options) (*App, error) {
 		if opts.DeploymentMode == remote.Standalone {
 			device.ClientType = "runtime"
 		}
-		a.reporting, err = reporting.New(reporting.Options{ProfileDir: opts.ProfileDir, API: a.api, Device: device, Log: log, EngineVersion: func() string {
+		a.reporting, err = reporting.New(reporting.Options{ProfileDir: opts.ProfileDir, API: accountAPI, Device: device, DeviceReady: deviceReady, Log: log, EngineVersion: func() string {
 			if info := eng.Info(); info != nil {
 				return info.Version
 			}
@@ -358,8 +364,8 @@ func New(opts Options) (*App, error) {
 			ProfileDir: opts.ProfileDir, ServerURL: opts.ServerURL, UserID: opts.UserID,
 			CredentialsDir: opts.CredentialsDir, DeploymentMode: opts.DeploymentMode, ExecutionSeed: opts.ExecutionSeed,
 			MachineID: opts.MachineID, DeviceName: opts.DeviceName, DataKey: opts.DataKey,
-			Discover: bindingAPI.DiscoverRuntime, AccessToken: a.identity.AccessToken, Log: log, OnBound: onBound,
-		}, Handlers: a.RemoteHandlers(), Revoke: bindingAPI.RevokeDevice, Changed: func(remote.ServiceStatus) { go a.broadcast("_monkeyai/device/remote/changed", map[string]any{}) }})
+			Discover: accountAPI.DiscoverRuntime, AccessToken: a.identity.AccessToken, Log: log, OnBound: onBound,
+		}, Handlers: a.RemoteHandlers(), Revoke: accountAPI.RevokeDevice, Changed: func(remote.ServiceStatus) { go a.broadcast("_monkeyai/device/remote/changed", map[string]any{}) }})
 		a.deviceService.Start()
 	}
 	return a, nil

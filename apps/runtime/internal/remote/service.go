@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设备身份、用户开关、服务端发现、启动时 HTTP 传输、条件撤销和 endpoint。
-// [OUTPUT]: 提供本机远程状态、显式启停、在线发现刷新和账号启停；本地开关沿用已有状态，联网连接和撤销复用发现与完整身份校验；显式变更共用故障日志。
+// [OUTPUT]: 提供本机开关、重试状态及待恢复的服务端撤销。唤醒且已登录后按本机开关恢复连接。
 // [POS]: 托管与独立执行端共用的生命周期入口；状态代次隔离迟到网络结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -24,11 +24,14 @@ const (
 )
 
 type ServiceStatus struct {
-	Phase     string                `json:"phase"`
-	Supported bool                  `json:"supported"`
-	Device    *Snapshot             `json:"device,omitempty"`
-	Reason    string                `json:"reason,omitempty"`
-	Clock     *access.ClockEstimate `json:"clock,omitempty"`
+	Phase     string `json:"phase"`
+	Supported bool   `json:"supported"`
+	// Retrying 描述错误后的后台重试；RestoreRequired 保留服务端已确认的撤销。
+	Retrying        bool                  `json:"retrying"`
+	RestoreRequired bool                  `json:"restoreRequired,omitempty"`
+	Device          *Snapshot             `json:"device,omitempty"`
+	Reason          string                `json:"reason,omitempty"`
+	Clock           *access.ClockEstimate `json:"clock,omitempty"`
 }
 
 type ServiceOptions struct {
@@ -43,17 +46,21 @@ type ServiceOptions struct {
 }
 
 type Service struct {
-	opts       ServiceOptions
-	binding    *Binding
-	mu         sync.Mutex
-	op         sync.Mutex
-	generation uint64
-	cancel     context.CancelFunc
-	endpoint   *Endpoint
-	state      *State
-	status     ServiceStatus
-	closed     bool
-	refresh    chan struct{}
+	opts    ServiceOptions
+	binding *Binding
+	// lifecycle 串行凭据切换、自动启动和本机关闭落盘。启用的网络发现可被关闭打断。
+	lifecycle         sync.Mutex
+	credentialsPaused bool
+	suspended         bool
+	mu                sync.Mutex
+	op                sync.Mutex
+	generation        uint64
+	cancel            context.CancelFunc
+	endpoint          *Endpoint
+	state             *State
+	status            ServiceStatus
+	closed            bool
+	refresh           chan struct{}
 }
 
 func NewService(options ServiceOptions) *Service {
@@ -126,17 +133,25 @@ func (s *Service) interrupt() (context.Context, uint64, error) {
 	return ctx, generation, nil
 }
 
-func (s *Service) update(generation uint64, status ServiceStatus) {
+func (s *Service) update(generation uint64, status ServiceStatus) ServiceStatus {
 	s.mu.Lock()
 	if s.closed || s.generation != generation {
+		current := copyStatus(s.status)
 		s.mu.Unlock()
-		return
+		return current
+	}
+	// 服务端撤销独立于本次故障。关闭本机开关或收到发布回执才清除。
+	status.RestoreRequired = (s.status.RestoreRequired || status.Reason == "device_revoked") &&
+		(status.Device == nil || status.Device.Enabled)
+	if status.Phase != "error" && status.Phase != "revocation_pending" {
+		status.Retrying = false
 	}
 	s.status = copyStatus(status)
 	s.mu.Unlock()
 	if s.opts.Changed != nil {
 		s.opts.Changed(copyStatus(status))
 	}
+	return status
 }
 
 func (s *Service) logError(err error) {
@@ -146,6 +161,15 @@ func (s *Service) logError(err error) {
 }
 
 func (s *Service) Start() {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	s.suspended = false
+	if !s.credentialsPaused {
+		s.startLocked()
+	}
+}
+
+func (s *Service) startLocked() {
 	ctx, generation, err := s.interrupt()
 	if err != nil {
 		return
@@ -153,29 +177,61 @@ func (s *Service) Start() {
 	go s.run(ctx, generation, false)
 }
 
-// Refresh 在线时合并发现请求；配置不变就保留连接，未连接时沿用重试入口。
+// Refresh 合并在线发现或唤醒正在退避的重试，保留当前发布授权。工作已停止时重新核验。
 func (s *Service) Refresh() {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	if s.credentialsPaused || s.suspended {
+		return
+	}
 	s.mu.Lock()
-	phase, closed := s.status.Phase, s.closed
-	if !closed && phase == "online" {
+	phase, closed, retrying := s.status.Phase, s.closed, s.status.Retrying
+	if !closed && (phase == "online" || retrying) {
 		select {
 		case s.refresh <- struct{}{}:
 		default:
 		}
 	}
 	s.mu.Unlock()
-	if !closed && phase != "online" && phase != "connecting" && phase != "checking" {
-		s.Start()
+	if !closed && !retrying && phase != "online" && phase != "connecting" && phase != "checking" {
+		s.startLocked()
 	}
 }
 
 // SetEnabled 只由本机用户入口调用；启用请求返回后后台连接，关闭请求先断开现有入口。
 func (s *Service) SetEnabled(ctx context.Context, enabled bool) (ServiceStatus, error) {
-	return s.change(ctx, enabled, true)
+	return s.change(ctx, &enabled)
 }
 
-func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStatus, error) {
+// enabled 为 nil 时只重读用户意图，不改写开关，也不申请恢复已撤销的访问。
+func (s *Service) change(ctx context.Context, enabled *bool) (ServiceStatus, error) {
+	s.lifecycle.Lock()
+	if enabled == nil {
+		s.credentialsPaused = false
+	}
+	resume := !s.credentialsPaused && !s.suspended
+	explicitEnable := enabled != nil && *enabled
+	if explicitEnable && !resume {
+		status := s.Status()
+		err := ErrDisabled
+		if s.credentialsPaused {
+			err = ErrCredentials
+			status.Reason = ErrCredentials.Error()
+		}
+		s.lifecycle.Unlock()
+		return status, err
+	}
 	lifetime, generation, err := s.interrupt()
+	if explicitEnable {
+		if err == nil {
+			status := s.Status()
+			status.Phase, status.Reason = "checking", ""
+			s.update(generation, status)
+		}
+		s.lifecycle.Unlock()
+	} else {
+		defer s.lifecycle.Unlock()
+	}
 	if err != nil {
 		return s.Status(), err
 	}
@@ -190,15 +246,10 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 	defer stop()
 	state, err := s.loadStored()
 	if err != nil {
-		s.logError(err)
-		status := s.Status()
-		status.Phase = "error"
-		status.Reason = serviceReason(err)
-		s.update(generation, status)
-		return s.Status(), err
+		return s.changeFailed(generation, nil, err)
 	}
 	var metadata *controlplane.RuntimeMetadata
-	if enabled {
+	if explicitEnable {
 		if s.opts.Discover == nil {
 			err = ErrUnsupported
 		} else {
@@ -217,7 +268,7 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 			var value Snapshot
 			value, err = state.Snapshot()
 			if err == nil && value.PendingRevoke {
-				err = s.syncRevoke(ctx, state, metadata)
+				_, err = s.syncRevoke(ctx, state, metadata)
 			}
 		}
 		if err == nil {
@@ -228,28 +279,22 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 		err = ErrStateChanged
 	}
 	if err != nil {
-		s.logError(err)
-		status := s.Status()
-		status.Phase = "error"
-		status.Reason = serviceReason(err)
-		s.update(generation, status)
-		return s.Status(), err
+		return s.changeFailed(generation, state, err)
 	}
-	status := ServiceStatus{Phase: "disabled", Supported: metadata != nil && metadata.Features["runtime_relay"]}
+	status := ServiceStatus{Phase: "checking", Supported: s.opts.supports(metadata)}
 	if state != nil {
-		value, writeErr := state.SetEnabled(enabled)
+		var value Snapshot
+		var writeErr error
+		if enabled == nil {
+			value, writeErr = state.Snapshot()
+		} else {
+			value, writeErr = state.SetEnabled(*enabled)
+		}
 		if writeErr != nil {
-			s.logError(writeErr)
-			status := s.Status()
-			status.Phase = "error"
-			status.Reason = serviceReason(writeErr)
-			if value, readErr := state.Snapshot(); readErr == nil {
-				status.Device = &value
-			}
-			s.update(generation, status)
-			return s.Status(), writeErr
+			return s.changeFailed(generation, state, writeErr)
 		}
 		status.Device = &value
+		status.Phase = "disabled"
 		if value.PendingRevoke {
 			status.Phase = "revocation_pending"
 		}
@@ -257,56 +302,59 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 			status.Phase = "connecting"
 		}
 	}
+	if !resume {
+		status.Phase = "paused"
+	}
 	if !s.current(generation) {
 		return s.Status(), ErrStateChanged
 	}
-	s.update(generation, status)
+	status = s.update(generation, status)
 	if resume {
-		go s.run(lifetime, generation, enabled)
+		go s.run(lifetime, generation, explicitEnable)
 	}
-	return copyStatus(status), nil
+	return status, nil
 }
 
-// LoginChanged 关闭旧发布，再仅恢复设备身份；新登录不能自动恢复远程访问。
+func (s *Service) changeFailed(generation uint64, state *State, err error) (ServiceStatus, error) {
+	s.logError(err)
+	status := s.Status()
+	status.Phase, status.Reason, status.Retrying = "error", serviceReason(err), false
+	if state != nil {
+		if value, readErr := state.Snapshot(); readErr == nil {
+			status.Device = &value
+		}
+	}
+	return s.update(generation, status), err
+}
+
+// LoginChanged 关闭旧连接，保留本机开关；用新凭据重验身份和权限，不恢复已撤销的访问。
 func (s *Service) LoginChanged(ctx context.Context) error {
-	_, err := s.change(ctx, false, true)
+	_, err := s.change(ctx, nil)
 	return err
 }
 
-// Logout 在撤销用户 OAuth 之前同步设备关闭；失败仍保留待同步状态。
-func (s *Service) Logout(ctx context.Context) error {
-	status, err := s.change(ctx, false, false)
-	if err != nil || status.Device == nil || !status.Device.PendingRevoke {
-		return err
-	}
-	s.op.Lock()
-	defer s.op.Unlock()
-	if s.opts.Discover == nil {
-		return ErrUnsupported
-	}
-	metadata, err := s.opts.Discover(ctx)
-	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if metadata == nil {
-		return ErrUnsupported
-	}
-	state, err := s.openState(metadata)
-	if err != nil {
-		return err
-	}
-	return s.syncRevoke(ctx, state, metadata)
+// PauseCredentials 在退出或更换凭据前断开连接。只有 LoginChanged 能恢复连接。
+func (s *Service) PauseCredentials() {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	s.credentialsPaused = true
+	s.pause()
 }
 
-// Pause 用于账号切换或休眠；不改用户保存的开关。
+// Pause 暂停当前连接，唤醒后由 Start 重新核对凭据和开关。
 func (s *Service) Pause() {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	s.suspended = true
+	s.pause()
+}
+
+func (s *Service) pause() {
 	_, generation, err := s.interrupt()
 	if err == nil {
 		status := s.Status()
 		status.Phase = "paused"
+		status.Reason = ""
 		s.update(generation, status)
 	}
 }
@@ -338,31 +386,30 @@ func (s *Service) openState(metadata *controlplane.RuntimeMetadata) (*State, err
 	return OpenState(s.opts.stateOptions(metadata.ServerID))
 }
 
-func (s *Service) syncRevoke(ctx context.Context, state *State, metadata *controlplane.RuntimeMetadata) error {
+func (s *Service) syncRevoke(ctx context.Context, state *State, metadata *controlplane.RuntimeMetadata) (bound bool, err error) {
 	if s.opts.Revoke == nil {
-		return ErrUnsupported
+		return false, ErrUnsupported
 	}
 	value, err := state.Snapshot()
 	if err != nil || !value.PendingRevoke {
-		return err
+		return false, err
 	}
 	err = s.opts.Revoke(ctx, s.opts.MachineID, value.RegistrationVersion)
-	if controlplane.IsStatus(err, 412) && metadata != nil && metadata.Features["device_binding"] {
-		token, tokenErr := s.opts.AccessToken(ctx)
-		if tokenErr != nil {
-			return tokenErr
+	if err != nil && metadata != nil && metadata.Features["device_binding"] &&
+		(controlplane.IsStatus(err, http.StatusPreconditionFailed) || serviceReason(err) == "permission_denied") {
+		// 新凭据可能尚未绑定。确认本机身份后只重试一次条件撤销。
+		if _, bindErr := s.bindIdentity(ctx, metadata, state); bindErr != nil {
+			return false, bindErr
 		}
-		if _, bindErr := s.binding.bindState(ctx, metadata, state, token); bindErr != nil {
-			return bindErr
-		}
+		bound = true
 		value, err = state.Snapshot()
 		if err != nil {
-			return err
+			return bound, err
 		}
 		err = s.opts.Revoke(ctx, s.opts.MachineID, value.RegistrationVersion)
 	}
 	if err != nil {
-		return err
+		return bound, err
 	}
-	return state.ConfirmRevoked(value.Generation)
+	return bound, state.ConfirmRevoked(value.Generation)
 }

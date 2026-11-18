@@ -51,7 +51,7 @@
 - `video-parameters.ts`：视频平台上限与大小写分辨率、条件匹配、模式/型号约束交集及参数类型校验，由设置、画布和媒体网关共用。
 - `projects.ts`：实现 projects 的模块边界；入口 PROJECT_SORTS、ProjectSort、DEFAULT_PROJECT_SORT、isProjectSort。
 - `reporting.ts`：前端只读统计状态；不包含报告正文或凭据；ReportingStatus 类型。
-- `remote-service.ts`：本机远程开关、生命周期与授时诊断；设备身份完整，不包含 token 或私钥。
+- `remote-service.ts`：本机远程开关、生命周期与授时诊断。区分当前故障、后台重试与服务端撤销待恢复状态。
 - `operations.ts`：持久操作、队列回执和互斥的准备/执行取消目标；参数摘要由执行端计算。
 - `uploads.ts`：既有槽位、用途与文件引用契约；聊天 64 MiB、设计导入 30 MiB、设计导出 16 GiB，块上限 1 MiB；缺省用途兼容旧记录。
 - `resource-ownership.ts`：共享资源分类、展示归属与分组；本机来源优先归个人，服务端按所有者区分团队、本人和他人分享。调用方先筛选需要展示的资源，再计算分类。

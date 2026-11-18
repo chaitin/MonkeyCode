@@ -1,5 +1,5 @@
 // [INPUT]: 依赖原地址设备状态、新地址凭据和真实 HTTP/HTTPS 中转。
-// [OUTPUT]: 验证换地址后复用原身份、离线关闭和发现重试；未确认服务器前不发布或撤销。
+// [OUTPUT]: 验证换地址后复用设备身份。离线退出保留开关，手动关闭保存撤销，联网恢复须先确认服务端。
 // [POS]: 连接地址变更的生命周期回归；复用既有开关、发现和身份核验流程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -111,15 +111,17 @@ func TestServiceAddressChangeHonorsAccessIntent(t *testing.T) {
 			case "relogin":
 				err = s.LoginChanged(context.Background())
 			case "logout":
-				err = s.Logout(context.Background())
+				s.PauseCredentials()
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			enabled := action == "start" || action == "enable"
-			if enabled {
+			enabled := action == "start" || action == "enable" || action == "relogin" || action == "logout"
+			if action == "logout" {
+				serviceWait(t, s, "paused")
+			} else if enabled {
 				serviceWait(t, s, "online")
-			} else if action != "logout" {
+			} else {
 				serviceWait(t, s, "disabled")
 			}
 			got := snapshot(t, openState(t, f.stateOptions))
@@ -218,7 +220,7 @@ func TestServiceAddressChangeRetriesDiscoveryWithoutReplacingState(t *testing.T)
 }
 
 func TestServiceAddressChangePersistsOfflineClose(t *testing.T) {
-	for _, action := range []string{"disable", "logout", "relogin"} {
+	for _, action := range []string{"disable", "logout"} {
 		for _, credentials := range []string{"present", "missing"} {
 			t.Run(action+"/"+credentials, func(t *testing.T) {
 				f := serviceSetup(t)
@@ -251,21 +253,17 @@ func TestServiceAddressChangePersistsOfflineClose(t *testing.T) {
 				case "disable":
 					_, err = s.SetEnabled(context.Background(), false)
 				case "logout":
-					err = s.Logout(context.Background())
-				case "relogin":
-					err = s.LoginChanged(context.Background())
+					s.PauseCredentials()
 				}
-				if action == "logout" {
-					if !errors.Is(err, offline) {
-						t.Fatalf("logout lost pending revocation error: %v", err)
-					}
-				} else if err != nil {
+				if err != nil {
 					t.Fatal("local close required discovery or credentials", err)
 				}
 				s.Close()
 				want := before
-				want.Enabled, want.PendingRevoke = false, true
-				want.Generation++
+				if action == "disable" {
+					want.Enabled, want.PendingRevoke = false, true
+					want.Generation++
+				}
 				if got := snapshot(t, old); got != want || authenticated.Load() != 0 {
 					t.Fatalf("offline close lost intent or contacted an unverified server: %+v", got)
 				}
@@ -274,11 +272,18 @@ func TestServiceAddressChangePersistsOfflineClose(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				// 重登并重启后只同步撤销和设备身份；重新开放必须再次显式开启。
+				// 同一账号重新登录并启动时，读取退出或手动关闭留下的开关。
 				owner := saveAddressCredentials(t, f.stateOptions, f.token)
 				recovered := f.options
 				recovered.AccessToken = owner.AccessToken
 				next := newServiceForTest(t, recovered)
+				if action == "logout" {
+					status := serviceWait(t, next, "online")
+					if status.Device == nil || !status.Device.Enabled || status.Device.Generation != before.Generation || status.Device.PublicKey != before.PublicKey {
+						t.Fatal("restart after logout lost the enabled device")
+					}
+					return
+				}
 				status := serviceWait(t, next, "disabled")
 				if status.Device == nil || status.Device.Enabled || status.Device.PendingRevoke || status.Device.PublicKey != before.PublicKey {
 					t.Fatalf("restart lost persisted close intent: %+v", status)
@@ -425,17 +430,20 @@ func TestServiceAddressChangeRequiresConfirmedServer(t *testing.T) {
 					cancel()
 				}
 				if action == "logout" {
-					err = s.Logout(ctx)
-				} else {
-					_, err = s.SetEnabled(ctx, true)
+					s.PauseCredentials()
+					if after, readErr := os.ReadFile(file); readErr != nil || !bytes.Equal(before, after) {
+						t.Fatal("logout touched the saved switch", readErr)
+					}
+					return
 				}
+				_, err = s.SetEnabled(ctx, true)
 				if err == nil || failure == "unavailable" && !errors.Is(err, unavailable) {
 					t.Fatalf("unconfirmed server was adopted or lost the discovery failure: %v", err)
 				}
 				if failure == "cancelled" && !errors.Is(err, context.Canceled) {
 					t.Fatalf("cancelled discovery lost its cause: %v", err)
 				}
-				if (failure == "missing" || failure == "no_discovery") && (!errors.Is(err, ErrUnsupported) || action == "enable" && s.Status().Reason != ErrUnsupported.Error()) {
+				if (failure == "missing" || failure == "no_discovery") && (!errors.Is(err, ErrUnsupported) || s.Status().Reason != ErrUnsupported.Error()) {
 					t.Fatalf("missing discovery was mistaken for an identity conflict: %v, %+v", err, s.Status())
 				}
 				if failure == "credentials" && !errors.Is(err, ErrCredentials) {

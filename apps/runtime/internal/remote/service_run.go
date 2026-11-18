@@ -1,5 +1,5 @@
 // [INPUT]: 依赖服务状态代次、可信发现、设备开关和 endpoint 生命周期。
-// [OUTPUT]: 执行身份恢复、撤销重试与发布重连；每轮发现后核对完整身份，再绑定、发布或撤销；控制回执落盘即通知绑定完成。
+// [OUTPUT]: 核对设备身份，执行绑定、撤销和发布重连。保留发布拒绝原因，按独立绑定的结果决定重试。
 // [POS]: Service 的后台协调循环；在线能力变化重建隧道，沿用授权和开关，控制 ready 落盘后才消费恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -18,10 +18,20 @@ import (
 
 var errEndpointChanged = errors.New("remote endpoint configuration changed")
 
+// 发布结果和绑定回执只属于当前凭据、当前启停代次。
+type serviceRun struct {
+	restoreRevoked bool
+	identityBound  bool
+	publishDenied  error
+	bindErr        error
+}
+
 func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 	delay := s.opts.RetryMin
+	run := serviceRun{restoreRevoked: restore}
 	for ctx.Err() == nil && s.current(generation) {
-		err := s.reconcile(ctx, generation, &restore)
+		run.bindErr = nil
+		err := s.reconcile(ctx, generation, &run)
 		if ctx.Err() != nil || !s.current(generation) {
 			return
 		}
@@ -35,6 +45,9 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 		}
 		status := s.Status()
 		status.Reason = serviceReason(err)
+		if run.publishDenied != nil {
+			status.Reason = serviceReason(run.publishDenied)
+		}
 		if errors.Is(err, ErrUnsupported) {
 			status.Supported = false
 		}
@@ -45,11 +58,16 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 		} else {
 			status.Phase = "error"
 		}
-		s.update(generation, status)
 		// 开启意图与待撤销记录驱动发现重试；身份和凭据不符仍终止恢复。
 		retryDiscovery := status.Device != nil && (status.Device.Enabled || status.Device.PendingRevoke) &&
 			(errors.Is(err, ErrUnsupported) || errors.Is(err, controlplane.ErrRuntimeMetadata) || errors.Is(err, controlplane.ErrRuntimeUpgrade))
-		if terminalServiceError(err) && !retryDiscovery {
+		status.Retrying = !terminalServiceError(err) || retryDiscovery
+		if run.bindErr != nil {
+			s.logError(run.bindErr)
+			status.Retrying = !terminalServiceError(run.bindErr)
+		}
+		s.update(generation, status)
+		if !status.Retrying {
 			return
 		}
 		wait := delay + time.Duration(rand.Int64N(int64(delay/4+1)))
@@ -58,13 +76,17 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 		case <-ctx.Done():
 			timer.Stop()
 			return
+		case <-s.refresh:
+			timer.Stop()
+			delay = s.opts.RetryMin
+			continue
 		case <-timer.C:
 		}
 		delay = min(delay*2, s.opts.RetryMax)
 	}
 }
 
-func (s *Service) reconcile(ctx context.Context, generation uint64, restore *bool) error {
+func (s *Service) reconcile(ctx context.Context, generation uint64, run *serviceRun) error {
 	if s.opts.Discover == nil || s.opts.AccessToken == nil {
 		return ErrUnsupported
 	}
@@ -72,7 +94,7 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 	if err != nil {
 		return err
 	}
-	if state != nil {
+	if state != nil && run.publishDenied == nil {
 		value, err := state.Snapshot()
 		if err != nil {
 			return err
@@ -115,10 +137,11 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 			s.op.Unlock()
 			return context.Canceled
 		}
-		err = s.syncRevoke(ctx, state, metadata)
+		bound, revokeErr := s.syncRevoke(ctx, state, metadata)
 		s.op.Unlock()
-		if err != nil {
-			return err
+		run.identityBound = run.identityBound || bound
+		if revokeErr != nil {
+			return revokeErr
 		}
 		value, err = state.Snapshot()
 		if err != nil {
@@ -126,36 +149,57 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 		}
 	}
 	if !value.Enabled {
-		if metadata.Features["device_binding"] {
-			token, err := s.opts.AccessToken(ctx)
+		if metadata.Features["device_binding"] && !run.identityBound {
+			bound, err := s.bindIdentity(ctx, metadata, state)
 			if err != nil {
 				return err
 			}
-			if _, err = s.binding.bindState(ctx, metadata, state, token); err != nil {
-				return err
-			}
-			value, err = state.Snapshot()
-			if err != nil {
-				return err
-			}
+			value = *bound.Device
 		}
 		s.update(generation, ServiceStatus{Phase: "disabled", Supported: s.opts.supports(metadata), Device: &value})
 		return nil
 	}
-	if !s.opts.supports(metadata) {
-		return ErrUnsupported
+	var endpoint *Endpoint
+	if run.publishDenied != nil {
+		err = run.publishDenied
+	} else if s.opts.supports(metadata) {
+		s.update(generation, ServiceStatus{Phase: "connecting", Supported: true, Device: &value})
+		endpoint, err = StartEndpoint(ctx, EndpointOptions{State: state, Metadata: metadata, AccessToken: s.opts.AccessToken, HTTPClient: s.opts.HTTPClient, Handlers: s.opts.Handlers,
+			Hello: tunnel.Hello{Type: "hello", Version: tunnel.Version, Channel: "control", Intent: "publish", BootID: s.binding.bootID, DisplayName: s.opts.DeviceName, Platform: runtime.GOOS, Arch: runtime.GOARCH, DeploymentMode: s.opts.deploymentMode(), RestoreRevoked: run.restoreRevoked},
+			OnControlReady: func() {
+				run.restoreRevoked = false
+				run.identityBound = true
+				s.mu.Lock()
+				if !s.closed && s.generation == generation {
+					s.status.RestoreRequired = false
+				}
+				s.mu.Unlock()
+				if s.opts.OnBound != nil {
+					s.opts.OnBound()
+				}
+			},
+		})
+	} else {
+		err = ErrUnsupported
 	}
-	s.update(generation, ServiceStatus{Phase: "connecting", Supported: true, Device: &value})
-	endpoint, err := StartEndpoint(ctx, EndpointOptions{State: state, Metadata: metadata, AccessToken: s.opts.AccessToken, HTTPClient: s.opts.HTTPClient, Handlers: s.opts.Handlers,
-		Hello: tunnel.Hello{Type: "hello", Version: tunnel.Version, Channel: "control", Intent: "publish", BootID: s.binding.bootID, DisplayName: s.opts.DeviceName, Platform: runtime.GOOS, Arch: runtime.GOARCH, DeploymentMode: s.opts.deploymentMode(), RestoreRevoked: *restore},
-		OnControlReady: func() {
-			*restore = false
-			if s.opts.OnBound != nil {
-				s.opts.OnBound()
-			}
-		},
-	})
 	if err != nil {
+		reason := serviceReason(err)
+		if reason == "permission_denied" || reason == "device_revoked" {
+			run.publishDenied = err
+		}
+		if ctx.Err() == nil && !run.identityBound && metadata.Features["device_binding"] &&
+			(errors.Is(err, ErrUnsupported) || run.publishDenied != nil) {
+			// 界面立即显示发布结果。身份绑定可独立重试，不能重新发布已被拒绝的设备。
+			status := ServiceStatus{Phase: "error", Reason: reason, Supported: s.opts.supports(metadata), Device: &value, Retrying: true}
+			s.update(generation, status)
+			var bound BindingStatus
+			bound, run.bindErr = s.bindIdentity(ctx, metadata, state)
+			if run.bindErr == nil {
+				run.identityBound = true
+				status.Device = bound.Device
+				s.update(generation, status)
+			}
+		}
 		return err
 	}
 	defer endpoint.Close()
@@ -197,6 +241,14 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 			return err
 		}
 	}
+}
+
+func (s *Service) bindIdentity(ctx context.Context, metadata *controlplane.RuntimeMetadata, state *State) (BindingStatus, error) {
+	token, err := s.opts.AccessToken(ctx)
+	if err != nil {
+		return BindingStatus{}, err
+	}
+	return s.binding.bindState(ctx, metadata, state, token)
 }
 
 func (s *Service) refreshEndpoint(ctx context.Context, generation uint64, endpoint *Endpoint, metadata *controlplane.RuntimeMetadata) error {

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖上报存储、引擎类型与控制面客户端。
+ * [INPUT]: 依赖上报存储、引擎类型与账号 API。独立执行端提供设备资料可登记的信号。
  * [OUTPUT]: 提供登记、开启、轮次封存、删除与同步状态接口；开轮兜底登记，不覆盖旧文件，未知策略下保存新轮次边界，原始日志删除等待策略确认及报告生成。
  * 开轮固定执行专家；借用父快照只影响专家技能的资源命名空间。
  * [POS]: 会话生命周期与后台上传之间的协调层；分别保留元数据与轮次的退避。
@@ -26,6 +26,7 @@ type Options struct {
 	ProfileDir    string
 	API           *controlplane.API
 	Device        Device
+	DeviceReady   <-chan struct{}
 	EngineVersion func() string
 	Log           func(string)
 }

@@ -10,7 +10,7 @@
 
 - `tls_login_test.go`：真实 HTTPS 验证发现阶段拒绝不可信证书；保留已有可信根后的授权、登录保存、续期和退出撤销。
 
-- `login_test.go`：管道驱动 login/logout；验证保存握手、取消撤销、安装版和开发版回调入口及独立运行隔离。
+- `login_test.go`：管道驱动 login/logout，验证保存握手、取消撤销、回调入口及独立运行隔离。桌面回退退出撤销凭据并保留设备开关。
 - `main.go`：命令分派与旧宿主登录协议；run 读取安装记录，--state-dir 显式选择独立运行，不读取 Desktop init。托管 login、logout 按输入或已有凭据限定 CA 来源；提供公共证书导出与离线验证子命令。
 - `run.go`：沿安装账号和状态根前台启动，不接受身份或路径覆盖；正常信号收尾与子进程失败分别返回。
 - `serve.go`：两种部署共用的 App、本机 HTTP 和有界收尾；只有托管入口监听 stdin EOF。按启动配置绑定服务端 CA 范围。
@@ -24,7 +24,7 @@
 - `system_unix.go`：uname 读取独立设备的内核版本，不执行外部命令。
 - `system_windows.go`：RtlGetVersion 读取独立设备的 Windows 版本和 build。
 - `standalone_test.go`：真实子进程、HTTP 授权和 yamux 验证无 stdin 启动、旧会话读取、重启及退出互斥。
-- `standalone_startup_test.go`：延迟设备证明时拒绝业务请求，验证绑定后自动申请密钥及上报设备，等待期间可退出；无需客户端重连。
+- `standalone_startup_test.go`：阻塞远程握手时以登录凭据上传会话和轮次。独立设备资料与网关密钥在证明后发送。
 - `standalone_engine_test.go`：可选真实引擎验证远程创建、消息执行和持久回复；模型 HTTP 使用本机替身。
 - `serve_test.go`：同一个 profile 已经有运行时在跑（哪怕是正在退出的旧进程）：serve 报 profile_locked 退出，由宿主退避重试，不会两个进程同时改一份数据。
 

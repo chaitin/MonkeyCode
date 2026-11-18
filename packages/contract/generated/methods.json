@@ -1528,7 +1528,7 @@
       "name": "_monkeyai/auth/logout/prepare",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "宿主退出前停止新输入、收尾会话并尝试排空统计上报；未确认报告留在当前账号",
+      "summary": "宿主退出前暂停设备、停止接收凭据与新输入，收尾会话并尝试排空统计。未确认报告留在当前账号",
       "params": {
         "fields": {}
       }
@@ -1676,7 +1676,7 @@
       "name": "_monkeyai/device/remote/status",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "本机远程访问状态；refresh 重试未连接的服务，只给宿主能力连接，不含凭据",
+      "summary": "宿主能力连接读取本机远程访问状态。refresh 可重试待校验的凭据、唤醒当前重连或刷新服务发现。响应不含凭据",
       "params": {
         "fields": {
           "refresh": {
@@ -1866,7 +1866,7 @@
       "name": "_monkeyai/auth/credentials",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "宿主把刚登录的 token 交给正在运行的 runtime（只给能力进程，_meta.role = capability）：并进凭据文件、立刻刷新目录，不用重启。只给 server 表示凭据已由 login 子命令写进凭据文件，runtime 重读并入。server 必须是 runtime 正在用的服务器",
+      "summary": "宿主能力连接向当前服务器交接登录凭据。只给 server 时重读 login 子命令已保存的凭据。校验后按本机开关恢复设备、恢复上报并在后台刷新目录。退出期间拒绝交接",
       "params": {
         "fields": {
           "server": {

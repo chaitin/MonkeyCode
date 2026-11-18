@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设备安装身份、执行公钥、预期控制面 ID、授权发现和既有凭据 Session。
-// [OUTPUT]: 提供独立 runtime 的设备码授权、可展示信息及设备授权回执。
+// [OUTPUT]: 提供独立 runtime 的设备码授权与回执。执行权限须与请求匹配，旧服务端的上报 scope 可省略。
 // [POS]: 无浏览器授权流程；申请前核对控制面，device_code/token 不出包，保存成功后才能宣布完成。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -19,6 +19,8 @@ import (
 )
 
 const maxDeviceAuthorizationLifetime = time.Hour
+
+const legacyReportScope = "session:report"
 
 // DeviceVerification 是唯一可交给界面的授权信息，不包含兑换用的 device_code。
 type DeviceVerification struct {
@@ -79,6 +81,12 @@ func authorizeDevice(ctx context.Context, o DeviceLoginOptions, wait func(contex
 	}
 	if o.ExpectServerID != "" && (!deviceUUID(o.ExpectServerID) || endpoints.ServerID != o.ExpectServerID) {
 		return nil, deviceOAuthError("server_mismatch")
+	}
+	if !slices.Contains(endpoints.Scopes, legacyReportScope) {
+		scopes = withoutLegacyReport(scopes)
+	}
+	if len(scopes) == 0 {
+		return nil, deviceOAuthError("device_authorization_unsupported")
 	}
 	for _, scope := range scopes {
 		if !slices.Contains(endpoints.Scopes, scope) {
@@ -173,6 +181,13 @@ func deviceContextError(ctx context.Context, err error) error {
 	return err
 }
 
+func withoutLegacyReport(scopes []string) []string {
+	if i := slices.Index(scopes, legacyReportScope); i >= 0 {
+		return slices.Delete(scopes, i, i+1)
+	}
+	return scopes
+}
+
 func finishDeviceAuthorization(ctx context.Context, o DeviceLoginOptions, server string, endpoints deviceEndpoints, scopes []string, response map[string]any) (*Session, error) {
 	access, _ := response["access_token"].(string)
 	refresh, _ := response["refresh_token"].(string)
@@ -199,6 +214,9 @@ func finishDeviceAuthorization(ctx context.Context, o DeviceLoginOptions, server
 	scope, _ := response["scope"].(string)
 	approved := strings.Fields(scope)
 	slices.Sort(approved)
+	if !slices.Contains(approved, legacyReportScope) {
+		scopes = withoutLegacyReport(scopes)
+	}
 	if serverID != endpoints.ServerID || machineID != o.MachineID || !deviceUUID(grantID) || !slices.Equal(approved, scopes) {
 		return discard(deviceOAuthError("invalid_device_grant"))
 	}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、控制面替身与加密凭据文件。
- * [OUTPUT]: 验证凭据交接、换发、角色隔离、公开品牌无凭据、撤销顺序和日志保密。
+ * [OUTPUT]: 验证凭据交接、换发、角色隔离、公开品牌无凭据、退出准备后拒绝交接、撤销顺序和日志保密。
  * [POS]: 跨进程的账号身份契约回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -71,6 +71,9 @@ test('handed-over tokens are sealed, refreshed before expiry, and revoked in ord
   assert.ok(branding.length > 0)
   assert.ok(branding.every((request) => request.authorization === null), JSON.stringify(branding))
   assert.deepEqual(plaintextFiles(rt.profileDir, ['relogin-access', 'relogin-refresh']), [])
+  await host.request('_monkeyai/auth/logout/prepare', {})
+  const lateHandoff = await host.call('_monkeyai/auth/credentials', { server: cp!.url })
+  assert.deepEqual('error' in lateHandoff ? lateHandoff.error.data : null, { reason: 'logout_in_progress' })
   await host.close()
   await page.close()
 

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话生命周期、上报服务和宿主连接身份。
  * [OUTPUT]: 提供统计状态与退出准备的 ACP 请求。
- * [POS]: app 的统计接口；退出准备完成后才撤销凭据。
+ * [POS]: app 的统计接口；退出准备取消凭据重读并暂停设备，排空会话统计后才撤销凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package app
@@ -19,6 +19,9 @@ func (a *App) registerReporting() {
 		if !a.clients.IsCapability(conn) {
 			return nil, jsonrpc.InvalidParams("capability_only")
 		}
+		a.authMu.Lock()
+		defer a.authMu.Unlock()
+		a.beginLogout()
 		a.mu.Lock()
 		a.closing = true
 		a.mu.Unlock()

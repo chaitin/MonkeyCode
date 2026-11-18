@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实远程设置组件、React DOM 和宿主状态替身。
- * [OUTPUT]: 验证本机开关、通知和账号隔离；其他设备排除全量云设备身份，离线仍可重命名，仅在线常驻打开。
+ * [OUTPUT]: 验证本机开关、未知与读取失败、撤销后显式恢复及失败重试、凭据重读、通知和账号隔离；其他设备排除全量云设备身份，离线仍可重命名，仅在线常驻打开。
  * [POS]: 设置页的异步身份边界回归；控件原语只替换为原生表单元素。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,7 +39,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: import('node:test').TestContext, initial = state(false), options: { platform?: string; directory?: boolean; target?: DeviceTarget | null; listError?: string; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[] } = {}) {
+async function fixture(t: import('node:test').TestContext, initial = state(false), options: { platform?: string; directory?: boolean; target?: DeviceTarget | null; listError?: string; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
   let logouts = 0
   const account = create(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
   const listeners = new Set<() => void>()
@@ -53,7 +53,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
     list: async () => { directoryReads++; if (options.listError) throw new Error(options.listError); return { supported: true, devices: options.devices ?? [] } },
     open: async (machineId: string, options?: { newWindow?: boolean }) => { opens.push({ machineId, options }) },
   }, remoteAccess: {
-    status: async (_refresh?: boolean): Promise<RemoteServiceStatus> => { statusReads++; return value },
+    status: async (_refresh?: boolean): Promise<RemoteServiceStatus> => { statusReads++; return options.readStatus ? options.readStatus() : value },
     setEnabled: async (enabled: boolean): Promise<RemoteServiceStatus> => { writes.push(enabled); value = state(enabled); return value },
     onChanged: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
   } }
@@ -98,11 +98,49 @@ test('remote access settings use the local host and refresh from notifications',
 
 test('unsupported server cannot be enabled while a saved enable can still be turned off', async t => {
   const unsupported = await fixture(t, { phase: 'unsupported', supported: false })
-  assert.equal(unsupported.toggle().disabled, true)
+  assert.equal(unsupported.toggle(), null)
+  assert.match(unsupported.node.textContent ?? '', /settings.remoteAccess.phases.unsupported/)
   const enabled = await fixture(t, { ...state(true, 'error'), supported: false })
   assert.equal(enabled.toggle().disabled, false)
   await React.act(async () => { enabled.toggle().click() })
   assert.deepEqual(enabled.writes, [false])
+})
+
+test('initial status is pending or unavailable instead of an unchecked switch', async t => {
+  const first = deferred<RemoteServiceStatus>()
+  const waiting = await fixture(t, state(true), { readStatus: () => first.promise })
+  assert.equal(waiting.toggle(), null)
+  assert.match(waiting.node.textContent ?? '', /settings.remoteAccess.phases.checking/)
+  await React.act(async () => { first.resolve(state(true)) })
+  assert.equal(waiting.toggle().getAttribute('aria-checked'), 'true')
+
+  const failed = await fixture(t, state(true), { readStatus: async () => { throw new Error('device_state_unavailable') } })
+  assert.equal(failed.toggle(), null)
+  assert.match(failed.node.querySelector('[role=alert]')!.textContent!, /device_state_unavailable/)
+  assert.deepEqual(failed.writes, [])
+})
+
+test('missing device snapshots never report a saved enable as disabled', async t => {
+  const f = await fixture(t, state(true))
+  for (const phase of ['idle', 'checking', 'disabled', 'error'] as const) {
+    f.setStatus({ phase, supported: false, ...(phase === 'error' ? { reason: 'device_state_unavailable' } : {}) })
+    await React.act(async () => { f.listeners.forEach(listener => listener()) })
+    assert.equal(f.toggle(), null)
+    assert.doesNotMatch(f.node.textContent ?? '', /phases.disabled/)
+  }
+  f.setStatus(state(true))
+  await React.act(async () => { f.listeners.forEach(listener => listener()) })
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
+  assert.deepEqual(f.writes, [])
+})
+
+test('a failed refresh retains the confirmed switch and shows the failure', async t => {
+  const f = await fixture(t, state(true))
+  f.host.remoteAccess.status = async () => { throw new Error('device_state_unavailable') }
+  await React.act(async () => { f.listeners.forEach(listener => listener()) })
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
+  assert.match(f.node.querySelector('[role=alert]')!.textContent!, /device_state_unavailable/)
+  assert.deepEqual(f.writes, [])
 })
 
 test('late status from the previous account cannot enter the new account', async t => {
@@ -206,6 +244,51 @@ test('a login without remote access permission offers to sign out and in again',
   assert.equal([...other.node.querySelectorAll('button')].some(button => button.textContent === 'settings.remoteAccess.relogin'), false)
   const unknown = await fixture(t, { ...state(false, 'error'), reason: 'device_binding_failed' })
   assert.match(unknown.node.textContent ?? '', /settings\.remoteAccess\.failedWithCode code=device_binding_failed/)
+})
+
+test('a revoked device with a saved enable offers one explicit restore', async t => {
+  const f = await fixture(t, { ...state(true, 'error'), reason: 'device_revoked' })
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
+  assert.deepEqual(f.writes, [])
+  const restore = [...f.node.querySelectorAll('button')].find(button => button.textContent === 'settings.remoteAccess.restore')!
+  await React.act(async () => { restore.click() })
+  assert.deepEqual(f.writes, [true])
+})
+
+test('a failed restore shows the attempt error and can be retried directly', async t => {
+  const f = await fixture(t, { ...state(true, 'error'), reason: 'device_revoked' })
+  let calls = 0
+  f.host.remoteAccess.setEnabled = async enabled => {
+    assert.equal(enabled, true)
+    if (++calls === 1) {
+      f.setStatus({ ...state(true, 'error'), reason: 'device_binding_failed', restoreRequired: true })
+      throw new Error('device_binding_failed')
+    }
+    f.setStatus(state(true))
+    return state(true)
+  }
+  const restore = () => [...f.node.querySelectorAll('button')].find(b => b.textContent === 'settings.remoteAccess.restore')
+  await React.act(async () => { restore()!.click() })
+  assert.match(f.node.querySelector('[role=alert]')!.textContent!, /device_binding_failed/)
+  assert.ok(restore(), 'the user can retry without refreshing the page or turning access off')
+  await React.act(async () => { restore()!.click() })
+  assert.equal(calls, 2)
+  assert.equal(restore(), undefined)
+})
+
+test('a failed credential handoff can be retried without signing out', async t => {
+  const f = await fixture(t, { ...state(true, 'paused'), reason: 'credentials_unavailable' })
+  const refreshes: boolean[] = []
+  f.host.remoteAccess.status = async refresh => {
+    refreshes.push(refresh === true)
+    return state(true)
+  }
+  const retry = [...f.node.querySelectorAll('button')].find(b => b.textContent === 'settings.remoteAccess.retryCredentials')
+  assert.ok(retry)
+  await React.act(async () => { retry.click() })
+  assert.deepEqual(refreshes, [true])
+  assert.deepEqual(f.writes, [])
+  assert.equal(f.logouts(), 0)
 })
 
 test('device list failures name a known reason and stay generic otherwise', async t => {

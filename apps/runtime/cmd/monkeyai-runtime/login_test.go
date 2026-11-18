@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 login/logout 命令、stdin/stdout 管道与控制面 HTTP 替身。
-// [OUTPUT]: 验证宿主保存握手、取消撤销、独立登录与回调页的桌面入口。
+// [OUTPUT]: 验证宿主登录握手、回调页与退出。回退出口撤销账号凭据并保留本机远程开关。
 // [POS]: 运行时登录子命令的集成回归；浏览器与宿主由测试分别驱动。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -20,7 +20,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/device"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
+	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
+	"github.com/google/uuid"
 )
 
 // login / logout 子命令的协议在进程内跑一遍：stdin/stdout 换成管道，控制面是 httptest 替身，"浏览器"由测试扮演。
@@ -353,7 +356,7 @@ func TestExpectedUserMismatchRevokesAndFails(t *testing.T) {
 	}
 }
 
-func TestReloginKeepsTheGatewayKeyForTheSameUserOnlyAndLogoutRevokesEverything(t *testing.T) {
+func TestReloginKeepsTheGatewayKeyForTheSameUserAndLogoutPreservesDevicePreference(t *testing.T) {
 	s := newStub(t)
 	profile := filepath.Join(t.TempDir(), "profile")
 	hosted := func() {
@@ -385,11 +388,21 @@ func TestReloginKeepsTheGatewayKeyForTheSameUserOnlyAndLogoutRevokesEverything(t
 		t.Fatalf("the replaced set must be revoked: %v", revoked)
 	}
 	// 另一个用户登进同一个目录：密钥不能接着用
-	s.setUser("user-2")
+	other := uuid.NewString()
+	s.setUser(other)
 	hosted()
 	stored, err = identity.ReadCredentials(filepath.Join(profile, identity.CredentialsFile), dataKey)
-	if err != nil || stored == nil || stored.GatewayKey != nil || stored.UserID != "user-2" {
+	if err != nil || stored == nil || stored.GatewayKey != nil || stored.UserID != other {
 		t.Fatalf("after another user's login: %+v %v", stored, err)
+	}
+	state, err := remote.OpenState(remote.StateOptions{ProfileDir: profile, ServerURL: s.server.URL, DataKey: dataKey,
+		Identity: device.Identity{ServerID: uuid.NewString(), UserID: other, MachineID: uuid.NewString()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preference, err := state.SetEnabled(true)
+	if err != nil {
+		t.Fatal(err)
 	}
 	// 退出登录：撤销 token、删文件
 	before := len(s.revokedTokens())
@@ -407,6 +420,9 @@ func TestReloginKeepsTheGatewayKeyForTheSameUserOnlyAndLogoutRevokesEverything(t
 	}
 	if _, err := os.Stat(filepath.Join(profile, identity.CredentialsFile)); !os.IsNotExist(err) {
 		t.Fatal("the credentials file survived the logout")
+	}
+	if got, err := state.Snapshot(); err != nil || got != preference {
+		t.Fatal("hosted logout changed the saved remote preference", err)
 	}
 	// 再退一次：没有文件也报 done
 	again := run(t, logout, "--profile-dir", profile)

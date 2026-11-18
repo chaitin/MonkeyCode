@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面 OAuth 客户端、会话快照、已生成报告与封存时间。
- * [OUTPUT]: 提供设置轮询、设备登记和独立调度的元数据与轮次上传；HTTP 403 保留原因并自动退避重试，明确归属冲突永久停止，健康会话优先。
+ * [OUTPUT]: 提供设置轮询、设备登记和会话上传。独立设备等待证明时继续上传会话。HTTP 403 保留原因并退避，明确归属冲突停止。
  * [POS]: 后台传输层；不等待报告构建，按请求职责保留确认、错误和退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -204,6 +204,13 @@ func (s *Service) refreshPolicy(ctx context.Context) {
 	s.applyPolicy(enabled, response.Header.Get("ETag"))
 }
 func (s *Service) registerDevice(ctx context.Context) {
+	if ready := s.opts.DeviceReady; ready != nil {
+		select {
+		case <-ready:
+		default:
+			return
+		}
+	}
 	ctx, release, err := s.networkContext(ctx)
 	if err != nil {
 		s.log("device register skipped: machine_id=" + s.opts.Device.MachineID + " error=" + err.Error())

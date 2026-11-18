@@ -147,9 +147,9 @@
 
 谁持有会话，谁上报。上报绑定在宿主 runtime，多端控制只是多个 ACP 客户端连到同一个 runtime，服务端桥接只转发。每次会话级写入带 `X-MAI-Machine-ID`。首次会话 PUT 在同一事务里校验归属并以 `UPDATE … SET device_id = $machine WHERE id = $id AND owner_user_id = $user AND device_id IS NULL` 认领空宿主，占位会话因此可被后到的宿主认领；绑定后其它机器的写入返回 409 `not_host`，普通 PUT 不能改宿主，客户端不重试并标记。游标冲突只是同一宿主的续传信号，不承担排他。「这条输入是谁发的」由轮次的 `input.origin` 回答，本机取宿主标识，桥接来的取桥接注入的 `source`，需要在 `initialize` 处理里保存 `clientInfo`。引擎的 `session/handoff` 目前不使用。
 
-上述是原上报契约。远程接入后，设备证明把 OAuth 授权族绑定到 owner/machine；服务端从该绑定校验 session:report 和会话宿主，X-MAI-Machine-ID 只做一致性检查。托管关闭远程后仍可用有效绑定上报；新登录通过只认证握手恢复绑定，不恢复远程开关。已验证设备不降级接受旧自报身份，见[服务端设备证明契约](REMOTE-RUNTIME-BACKEND.md#4-设备证明与后续独立授权)。
+会话登记与轮次上传使用有效登录凭据并核对账号、宿主和会话归属。两项操作均无需业务 scope。X-MAI-Machine-ID 用于宿主一致性检查。已验证设备继续要求可信身份，服务端适配状态见[服务端设备证明契约](REMOTE-RUNTIME-BACKEND.md#4-设备证明与后续独立授权)。
 
-独立运行补充：会话 `client.type=runtime` 描述执行宿主，Desktop 托管为 desktop；控制端来源继续使用 input.origin。服务端会话枚举、数据库 CHECK、统计筛选和管理端展示均需接受 runtime。2026-10-22 的缺口与验收清单见[独立会话上报补齐](REMOTE-RUNTIME-BACKEND.md#101-独立运行会话上报补齐2026-10-22)。独立客户端在设备证明完成后才发送业务请求，OAuth 已兑换不等于设备已绑定。
+独立运行补充：会话 `client.type=runtime` 描述执行宿主，Desktop 托管为 desktop；控制端来源继续使用 input.origin。服务端会话枚举、数据库 CHECK、统计筛选和管理端展示均需接受 runtime。2026-10-22 的缺口与验收清单见[独立会话上报补齐](REMOTE-RUNTIME-BACKEND.md#101-独立运行会话上报补齐2026-10-22)。独立客户端登录后即可读取上报策略、登记会话和上传轮次。网关密钥和设备资料仍等待设备证明。
 
 ### 2.5 设置与开关
 

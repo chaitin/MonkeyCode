@@ -1,6 +1,6 @@
-// [INPUT]: 依赖本机能力连接、控制面设备 API、设备服务状态和显式开关请求。
+// [INPUT]: 依赖本机能力连接、控制面设备 API、凭据重读和设备服务状态。
 // [OUTPUT]: 注册账号云电脑入口、设备目录、别名、本机远程状态与开关，并提供独立 CLI 状态。
-// [POS]: 宿主到执行设备服务的边界；远程普通客户端不能操作发布开关。
+// [POS]: 宿主到执行设备服务的边界。宿主主动刷新可重试凭据重读，状态通知只查询快照。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
@@ -98,10 +98,14 @@ func (a *App) registerDeviceService() {
 		if a.deviceService == nil {
 			return remote.ServiceStatus{Phase: "unsupported"}, nil
 		}
-		if p["refresh"] == true {
+		if p["refresh"] == true && !a.retryCredentialReload(ctx) {
 			a.deviceService.Refresh()
 		}
-		return a.deviceService.Status(), nil
+		status := a.deviceService.Status()
+		if a.reloadPending.Load() {
+			status.Reason = "credentials_unavailable"
+		}
+		return status, nil
 	})
 	a.withParams("_monkeyai/device/remote/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if !a.clients.IsCapability(conn) {

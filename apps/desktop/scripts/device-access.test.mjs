@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 device-access、CapabilityHost，以及电源、IPC 和 ACP 连接替身。
- * [OUTPUT]: 验证接电待命、断网保持、拔电与退出释放、休眠恢复顺序和连接恢复后的状态重读。
+ * [OUTPUT]: 验证接电待命、断网重试期间保持、暂停及身份或权限校验终止后释放、休眠恢复顺序和重连后的状态重读。
  * [POS]: 桌面电源策略回归；不修改测试机器电源设置，原生休眠效果另做真机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -99,6 +99,24 @@ for (const platform of ['darwin', 'win32']) {
     assert.equal(f.active.size, 0, 'late callbacks cannot keep the computer awake while quitting')
   })
 
+  test(`${platform}: paused or denied access releases standby until the runtime resumes`, () => {
+    const stopped = [
+      remote(true, 'paused'),
+      { ...remote(true, 'error'), reason: 'device_binding_failed', retrying: false },
+      { ...remote(true, 'error'), reason: 'device_binding_failed', restoreRequired: true, retrying: true },
+      ...['device_revoked', 'permission_denied', 'device_identity_required', 'device_identity_mismatch'].map(reason => ({ ...remote(true, 'error'), reason })),
+    ]
+    for (const status of stopped) {
+      const f = fixture({ platform, initial: remote(true) })
+      f.changed(status); f.power.emit('on-ac')
+      assert.equal(f.active.size, 0)
+      f.changed(remote(true, 'connecting'))
+      assert.equal(f.active.size, 1)
+      f.changed({ ...remote(true, 'error'), reason: 'device_binding_failed', retrying: true })
+      assert.equal(f.active.size, 1)
+    }
+  })
+
   test(`${platform}: explicit sleep releases power immediately and preserves ordered suspend/resume requests`, async () => {
     const f = fixture({ platform, initial: remote(true) }), sleeping = deferred()
     f.runtime.runtimeRequest = async (method, params) => { f.requests.push({ method, params }); if (params.state === 'suspend') await sleeping.promise }
@@ -108,11 +126,13 @@ for (const platform of ['darwin', 'win32']) {
     assert.equal(f.active.size, 0, 'a paused service still remembers enabled but cannot reacquire during sleep')
     await settle()
     f.power.emit('resume')
-    assert.equal(f.active.size, 1)
+    assert.equal(f.active.size, 0, 'resume waits for the runtime to leave the paused phase')
     await settle()
     assert.deepEqual(f.requests.map(value => value.params.state), ['suspend'])
     sleeping.resolve(); await settle()
     assert.deepEqual(f.requests, ['suspend', 'resume'].map(state => ({ method: M.deviceRemotePower.name, params: { state } })))
+    f.changed(remote(true, 'connecting'))
+    assert.equal(f.active.size, 1)
     f.power.emit('suspend'); f.battery(true); f.power.emit('resume')
     assert.equal(f.active.size, 0, 'resume rechecks power even if the battery event was missed')
   })

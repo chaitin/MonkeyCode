@@ -1,5 +1,5 @@
-// [INPUT]: 依赖真实中转、持久设备状态和服务生命周期。
-// [OUTPUT]: 验证显式恢复的握手重试和确认后撤销，覆盖启停、重连与迟到操作隔离。
+// [INPUT]: 依赖可配置授权的真实中转、持久设备状态和服务生命周期。
+// [OUTPUT]: 验证显式恢复的握手重试和确认后撤销；刷新保留在途开启请求，手动关闭可中断它。
 // [POS]: 发布服务的生命周期回归，不依赖 Desktop 界面。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -36,10 +36,22 @@ type serviceFixture struct {
 
 func serviceSetup(t *testing.T) *serviceFixture {
 	t.Helper()
+	return serviceSetupWithGrants(t, nil)
+}
+
+func serviceSetupWithGrants(t *testing.T, extra []relayfixture.Grant) *serviceFixture {
+	t.Helper()
 	opts := stateOptions(t)
 	f := &serviceFixture{admin: strings.Repeat("a", 32), token: strings.Repeat("p", 32), stateOptions: opts}
 	var err error
-	f.relay, err = relayfixture.New(relayfixture.Config{ServerID: opts.Identity.ServerID, AdminToken: f.admin, Grants: []relayfixture.Grant{{Token: f.token, ID: uuid.NewString(), UserID: opts.Identity.UserID, Scopes: []string{"device:bind", "device:publish", "device:manage"}}}})
+	grants := []relayfixture.Grant{{Token: f.token, ID: uuid.NewString(), UserID: opts.Identity.UserID, Scopes: []string{"device:bind", "device:publish", "device:manage"}}}
+	for _, grant := range extra {
+		if grant.UserID == "" {
+			grant.UserID = opts.Identity.UserID
+		}
+		grants = append(grants, grant)
+	}
+	f.relay, err = relayfixture.New(relayfixture.Config{ServerID: opts.Identity.ServerID, AdminToken: f.admin, Grants: grants})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,16 +210,54 @@ func TestOfflineDisableSurvivesRestartAndOnlyExplicitEnableRestores(t *testing.T
 	if err := restarted.LoginChanged(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if status := serviceWait(t, restarted, "disabled"); status.Device.Enabled {
-		t.Fatal("new login automatically restored access")
+	if status := serviceWait(t, restarted, "online"); !status.Device.Enabled {
+		t.Fatal("new login lost explicitly enabled access")
 	}
+}
+
+func TestRefreshDuringExplicitEnablePreservesRequest(t *testing.T) {
+	f := serviceSetup(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	discover := f.options.Discover
+	var hold atomic.Bool
+	f.options.Discover = func(ctx context.Context) (*controlplane.RuntimeMetadata, error) {
+		if hold.Swap(false) {
+			close(entered)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-release:
+			}
+		}
+		return discover(ctx)
+	}
+	s := newServiceForTest(t, f.options)
+	serviceWait(t, s, "disabled")
+	hold.Store(true)
+	enabled := make(chan error, 1)
+	go func() { _, err := s.SetEnabled(t.Context(), true); enabled <- err }()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("enable did not start discovery")
+	}
+	s.Refresh()
+	close(release)
+	if err := <-enabled; err != nil {
+		t.Fatal("refresh discarded the user's enable request", err)
+	}
+	serviceWait(t, s, "online")
 }
 
 func TestDisableInterruptsAnEnableWaitingForDiscovery(t *testing.T) {
 	f := serviceSetup(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	options := f.options
+	var attempts atomic.Int32
 	options.Discover = func(ctx context.Context) (*controlplane.RuntimeMetadata, error) {
+		if attempts.Add(1) > 1 {
+			return nil, nil
+		}
 		close(entered)
 		select {
 		case <-ctx.Done():
@@ -225,7 +275,7 @@ func TestDisableInterruptsAnEnableWaitingForDiscovery(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("enable did not request discovery")
 	}
-	if _, err := s.change(context.Background(), false, false); err != nil {
+	if _, err := s.SetEnabled(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	select {

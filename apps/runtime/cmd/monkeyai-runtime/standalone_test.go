@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实子进程、设备码 HTTP 替身、Go 中转替身和磁盘会话。
-// [OUTPUT]: 验证无 stdin 登录、standalone 发布、远程读取旧会话、重启身份和进程互斥。
+// [OUTPUT]: 验证独立执行端以设备权限登录和发布、读取旧会话、重启身份与进程互斥。
 // [POS]: 独立命令的端到端回归；使用产品握手和 ACP，不代表真实服务端已验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -177,7 +177,7 @@ func newStandaloneFixture(t *testing.T) *standaloneFixture {
 		publisher: strings.Repeat("p", 32), controller: strings.Repeat("c", 32)}
 	var err error
 	f.relay, err = relayfixture.New(relayfixture.Config{ServerID: f.serverID, AdminToken: strings.Repeat("a", 32), Grants: []relayfixture.Grant{
-		{Token: f.publisher, ID: f.grantID, UserID: f.userID, Scopes: []string{"device:bind", "device:publish", "session:report"}},
+		{Token: f.publisher, ID: f.grantID, UserID: f.userID, Scopes: []string{"device:bind", "device:publish"}},
 		{Token: f.controller, ID: uuid.NewString(), UserID: f.userID, Scopes: []string{"device:connect", "session:read", "session:control"}},
 	}})
 	if err != nil {
@@ -207,7 +207,7 @@ func (f *standaloneFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		metadata["token_endpoint"] = base + "/oauth/token"
 		metadata["revocation_endpoint"] = base + "/oauth/revoke"
 		metadata["grant_types_supported"] = []string{"urn:ietf:params:oauth:grant-type:device_code", "refresh_token"}
-		metadata["scopes_supported"] = []string{"device:bind", "device:publish", "session:report"}
+		metadata["scopes_supported"] = []string{"device:bind", "device:publish"}
 		features := metadata["monkeyai_runtime"].(map[string]any)["features"].(map[string]any)
 		features["runtime_relay"], features["device_grant"], features["desktop_managed"] = true, true, false
 		_ = json.NewEncoder(w).Encode(metadata)

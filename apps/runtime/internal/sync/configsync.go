@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面模型目录、identity 网关密钥和资源同步接口。
- * [OUTPUT]: 提供配置同步、模型视图、网关密钥、品牌身份和同步状态；调用方可取消等待，共享刷新独立完成。
+ * [OUTPUT]: 提供配置同步、模型视图、网关密钥与品牌身份。登录触发后台刷新，显式同步可等待同一任务。退出取消目录读取并撤销已保存的密钥。
  * [POS]: sync 的配置生命周期入口，与 resources.go 协作刷新账号配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,6 +60,8 @@ type Options struct {
 // ConfigSync 维护模型目录与网关密钥。
 type ConfigSync struct {
 	o           Options
+	reads       context.Context
+	cancelReads context.CancelFunc
 	directory   controlplane.Catalog
 	mu          gosync.Mutex
 	state       string
@@ -84,7 +86,8 @@ type ConfigSync struct {
 
 // New 建同步器。
 func New(o Options) *ConfigSync {
-	return &ConfigSync{o: o, state: "idle", skipped: map[string]bool{}}
+	reads, cancel := context.WithCancel(context.Background())
+	return &ConfigSync{o: o, reads: reads, cancelReads: cancel, state: "idle", skipped: map[string]bool{}}
 }
 
 // UserID 是当前用户。
@@ -243,12 +246,16 @@ func (c *ConfigSync) Status() Status {
 
 // Start 立即刷新一次并每五分钟刷一次。
 func (c *ConfigSync) Start() {
-	go func() { _ = c.Refresh(context.Background()) }()
 	c.mu.Lock()
+	if c.stopped || c.ticker != nil {
+		c.mu.Unlock()
+		return
+	}
 	c.ticker = time.NewTicker(pollInterval)
 	c.stopPoll = make(chan struct{})
 	ticker, stop := c.ticker, c.stopPoll
 	c.mu.Unlock()
+	c.RequestRefresh(context.Background())
 	go func() {
 		for {
 			select {
@@ -263,8 +270,15 @@ func (c *ConfigSync) Start() {
 
 // Stop 停止刷新。
 func (c *ConfigSync) Stop() {
+	c.stopRefresh()
+	c.o.API.Stop()
+}
+
+// 目录读取可以取消。已开始的密钥写入需先完成，退出才能撤销最终落盘的密钥。
+func (c *ConfigSync) stopRefresh() (running, models <-chan struct{}) {
 	c.mu.Lock()
 	c.stopped = true
+	c.cancelReads()
 	if c.ticker != nil {
 		c.ticker.Stop()
 		c.ticker = nil
@@ -273,37 +287,46 @@ func (c *ConfigSync) Stop() {
 		close(c.stopPoll)
 		c.stopPoll = nil
 	}
+	running, models = c.running, c.modelsRun
 	c.mu.Unlock()
 	if c.o.Resources != nil {
 		c.o.Resources.Stop()
 	}
-	c.o.API.Stop()
+	return running, models
+}
+
+func (c *ConfigSync) readContext(ctx context.Context) (context.Context, func()) {
+	read, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(c.reads, cancel)
+	return read, func() { stop(); cancel() }
 }
 
 // Refresh 刷新模型目录与资源目录；并发调用共享同一次，取消只结束本次等待。
 func (c *ConfigSync) Refresh(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	c.mu.Lock()
-	if c.stopped {
-		c.mu.Unlock()
-		return nil
-	}
-	done := c.running
+	done := c.RequestRefresh(ctx)
 	if done == nil {
-		done = make(chan struct{})
-		c.running = done
-		// 共享任务不继承发起方的取消；每个调用方用自己的 context 等待。
-		go c.runRefresh(context.WithoutCancel(ctx), done)
+		return ctx.Err()
 	}
-	c.mu.Unlock()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-done:
 		return ctx.Err()
 	}
+}
+
+// RequestRefresh 启动或复用后台刷新，返回完成信号。同步器停止时不再启动任务。
+func (c *ConfigSync) RequestRefresh(ctx context.Context) <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped || ctx.Err() != nil {
+		return nil
+	}
+	if c.running == nil {
+		c.running = make(chan struct{})
+		go c.runRefresh(context.WithoutCancel(ctx), c.running)
+	}
+	return c.running
 }
 
 func (c *ConfigSync) runRefresh(ctx context.Context, done chan struct{}) {
@@ -361,9 +384,11 @@ func (c *ConfigSync) refreshModels(ctx context.Context) {
 	}()
 	changed := false
 	var errs []string
-	directoryChanged, err := c.directory.RefreshList(ctx, c.o.API, "/api/v1/models", "models", func(value controlplane.Document) (controlplane.Document, error) {
+	read, cancelRead := c.readContext(ctx)
+	directoryChanged, err := c.directory.RefreshList(read, c.o.API, "/api/v1/models", "models", func(value controlplane.Document) (controlplane.Document, error) {
 		return c.validateDirectory(value)
 	})
+	cancelRead()
 	if err != nil {
 		errs = append(errs, err.Error())
 	} else {
@@ -683,20 +708,9 @@ func (c *ConfigSync) ensureKey(ctx context.Context) (bool, error) {
 
 // RevokeKey 先停止刷新并等待当前请求结束，再清除本地凭据，避免退出期间重新创建密钥。
 func (c *ConfigSync) RevokeKey(ctx context.Context) {
-	c.mu.Lock()
-	c.stopped = true
-	if c.ticker != nil {
-		c.ticker.Stop()
-		c.ticker = nil
-	}
-	if c.stopPoll != nil {
-		close(c.stopPoll)
-		c.stopPoll = nil
-	}
-	running := c.running
-	c.mu.Unlock()
-	if c.o.Resources != nil {
-		c.o.Resources.Stop()
+	running, models := c.stopRefresh()
+	if models != nil {
+		<-models
 	}
 	if running != nil {
 		<-running
@@ -707,6 +721,7 @@ func (c *ConfigSync) RevokeKey(ctx context.Context) {
 	c.mu.Unlock()
 	c.o.Keys.SetKey(nil)
 	if key != nil {
-		_ = c.o.API.Request(ctx, "/api/v1/api-keys/"+url.PathEscape(key.ID), "DELETE", nil, nil)
+		// 同离线退出：用当前 OAuth 撤销本人已保存的密钥，服务端校验归属。
+		_ = c.o.API.AfterReady(nil).Request(ctx, "/api/v1/api-keys/"+url.PathEscape(key.ID), "DELETE", nil, nil)
 	}
 }

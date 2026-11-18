@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 standalone 子进程、可延迟的设备证明和既有中转替身。
-// [OUTPUT]: 验证首次绑定前不申请调用密钥或上报设备，绑定后自动继续，退出不等待绑定。
+// [OUTPUT]: 验证远程握手不可用时会话与轮次仍上传。设备资料与调用密钥等待首次证明。
 // [POS]: 独立启动时序回归；不连接 Desktop，不用重新打开页面触发重试。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -14,7 +14,96 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/installation"
+	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"github.com/google/uuid"
 )
+
+func TestStandaloneReportsWithoutBridgeOrReportScope(t *testing.T) {
+	f := newStandaloneFixture(t)
+	root := filepath.Join(t.TempDir(), "standalone")
+	login := startRuntimeChild(t, "login", "--device-code", "--state-dir", root, "--server", f.http.URL)
+	login.event(t, "done")
+	login.wait(t, true)
+	i, err := installation.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := i.ActiveAccount()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := reporting.New(reporting.Options{ProfileDir: i.DataDir(account), Device: reporting.Device{MachineID: i.MachineID, ClientType: "runtime"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer seed.Stop()
+	id := uuid.NewString()
+	if err := seed.Begin(reporting.Begin{Info: &store.SessionInfo{ID: id, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}, Transient: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Finish(id, &engine.TurnStopped{SessionID: id, StopReason: "complete"}); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/sessions/" + id
+	uploaded := make(chan string, 4)
+	f.mu.Lock()
+	scope := f.scope
+	f.beforeHTTP = func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/api/v1/endpoint-bridge":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case "/api/v1/settings":
+			_, _ = w.Write([]byte(`{"settings":{"session_reporting":{"enabled":true}}}`))
+		case path, path + "/turns":
+			if r.Header.Get("Authorization") != "Bearer "+f.publisher || r.Header.Get("X-MAI-Machine-ID") != i.MachineID {
+				t.Error("report missing authenticated account or host")
+				w.WriteHeader(http.StatusUnauthorized)
+				return true
+			}
+			if r.URL.Path == path && r.Method == http.MethodPut {
+				var metadata reporting.Session
+				if err := json.NewDecoder(r.Body).Decode(&metadata); err != nil {
+					t.Error(err)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]int64{"state_seq": metadata.StateSeq, "acked_turn": 0})
+			} else if r.URL.Path == path+"/turns" && r.Method == http.MethodPost {
+				_, _ = w.Write([]byte(`{"acked_turn":1}`))
+			} else {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return true
+			}
+			uploaded <- r.Method
+		default:
+			return false
+		}
+		return true
+	}
+	f.mu.Unlock()
+	if scope != "device:bind device:publish" {
+		t.Fatalf("expected the device grant without a reporting scope, got %q", scope)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := startRuntimeChild(t, "serve", "--state-dir", root, "--engine-bin", executable)
+	defer child.stop(t)
+	child.event(t, "ready")
+	for _, want := range []string{http.MethodPut, http.MethodPost} {
+		select {
+		case got := <-uploaded:
+			if got != want {
+				t.Fatalf("report request %s, want %s", got, want)
+			}
+		case <-time.After(8 * time.Second):
+			t.Fatalf("report %s waited for remote publication", want)
+		}
+	}
+}
 
 func TestStandaloneWaitsForDeviceBinding(t *testing.T) {
 	for _, test := range []struct {

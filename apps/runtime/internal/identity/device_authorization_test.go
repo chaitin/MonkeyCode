@@ -1,5 +1,5 @@
 // [INPUT]: 依赖隔离 HTTP 控制面、真实凭据封装和可记录的轮询等待。
-// [OUTPUT]: 验证设备授权参数、轮询、client 归属、失败撤销和跨源拒绝。
+// [OUTPUT]: 验证执行授权、可选的旧上报 scope、轮询、client 归属与失败撤销。
 // [POS]: 独立授权的协议与持久化回归；不创建真实用户授权或部署服务端。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -28,6 +28,7 @@ type deviceAuthFixture struct {
 	options                   DeviceLoginOptions
 	serverID, grantID, userID string
 	accessToken, refreshToken string
+	wantScope                 string
 	mu                        sync.Mutex
 	requests                  map[string][]url.Values
 	errors                    []string
@@ -40,6 +41,7 @@ type deviceAuthFixture struct {
 func newDeviceAuthFixture(t *testing.T) *deviceAuthFixture {
 	t.Helper()
 	f := &deviceAuthFixture{serverID: uuid.NewString(), grantID: uuid.NewString(), userID: uuid.NewString(), accessToken: "access-secret", refreshToken: "refresh-secret", requests: map[string][]url.Values{}}
+	f.wantScope = "device:bind device:publish session:report"
 	f.options = DeviceLoginOptions{MachineID: uuid.NewString(), ExecutionPublicKey: base64.RawURLEncoding.EncodeToString(testKey(t)), DisplayName: "执行服务器", Platform: "darwin", Arch: "arm64", Scopes: []string{"session:report", "device:publish", "device:bind"}, Authorize: func(value DeviceVerification) { f.shown = append(f.shown, value) }}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -58,7 +60,7 @@ func newDeviceAuthFixture(t *testing.T) *deviceAuthFixture {
 		case "/.well-known/oauth-authorization-server":
 			response = map[string]any{"issuer": f.server.URL, "device_authorization_endpoint": f.server.URL + "/oauth/device/authorization", "token_endpoint": f.server.URL + "/oauth/token", "revocation_endpoint": f.server.URL + "/oauth/revoke", "grant_types_supported": []string{deviceGrantType, "refresh_token"}, "scopes_supported": desktopOAuthScopes, "monkeyai_runtime": map[string]any{"server_id": f.serverID, "features": map[string]bool{"device_grant": true}}}
 		case "/oauth/device/authorization":
-			if r.PostForm.Get("client_id") != RuntimeClientID || r.PostForm.Get("machine_id") != f.options.MachineID || r.PostForm.Get("execution_public_key") != f.options.ExecutionPublicKey || r.PostForm.Get("scope") != "device:bind device:publish session:report" || r.PostForm.Get("platform") != "macos" {
+			if r.PostForm.Get("client_id") != RuntimeClientID || r.PostForm.Get("machine_id") != f.options.MachineID || r.PostForm.Get("execution_public_key") != f.options.ExecutionPublicKey || r.PostForm.Get("scope") != f.wantScope || r.PostForm.Get("platform") != "macos" {
 				t.Error("invalid device authorization request")
 			}
 			response = map[string]any{"device_code": "private-device-code", "user_code": "ABCD-EFGH", "verification_uri": f.server.URL + "/device", "verification_uri_complete": f.server.URL + "/device?user_code=ABCD-EFGH", "expires_in": 600}
@@ -135,6 +137,33 @@ func TestDeviceAuthorizationRejectsUnexpectedServerBeforeRequestingCode(t *testi
 	defer f.mu.Unlock()
 	if len(f.requests["/oauth/device/authorization"]) != 0 {
 		t.Fatal("requested a device code from the wrong control plane")
+	}
+}
+
+func TestDeviceAuthorizationAcceptsMissingReportScope(t *testing.T) {
+	for _, advertised := range []bool{false, true} {
+		t.Run(map[bool]string{false: "not advertised", true: "not granted"}[advertised], func(t *testing.T) {
+			f := newDeviceAuthFixture(t)
+			const execution = "device:bind device:publish"
+			if !advertised {
+				f.wantScope = execution
+			}
+			f.mutate = func(path string, value map[string]any) {
+				switch path {
+				case "/.well-known/oauth-authorization-server":
+					if !advertised {
+						value["scopes_supported"] = strings.Fields(execution)
+					}
+				case "/oauth/token":
+					value["scope"] = execution
+				}
+			}
+			session, err := f.authorize(t.Context())
+			if err != nil || session.DeviceAuthorization().Scope != execution {
+				t.Fatal("device login required or recorded an ungranted report scope", err)
+			}
+			session.Discard()
+		})
 	}
 }
 

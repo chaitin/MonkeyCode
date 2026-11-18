@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ConfigSync、可控的资源同步屏障与本机控制面 HTTP 替身。
- * [OUTPUT]: 验证目录同步的发起方和合并等待方都能取消等待，共享刷新继续；已取消请求不启动刷新。
+ * [OUTPUT]: 验证目录刷新共享与独立取消。退出时中止等待设备证明的目录读取，并用当前账号撤销已保存的密钥。
  * [POS]: 配置刷新等待的生命周期回归；覆盖新建会话资源重试的截止时间边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
+	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 )
 
 type blockedCatalogRefresh struct {
@@ -24,6 +25,49 @@ type blockedCatalogRefresh struct {
 	release chan struct{}
 	once    gosync.Once
 	calls   atomic.Int32
+}
+
+func TestLogoutRevokesKnownKeyWhileCatalogAwaitsDeviceProof(t *testing.T) {
+	var deleted atomic.Int32
+	reading := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/auth/v1/branding" {
+			close(reading)
+			<-r.Context().Done()
+			return
+		}
+		if r.Method == http.MethodDelete && r.URL.Path == "/api/v1/api-keys/old-key" && r.Header.Get("Authorization") == "Bearer owner" {
+			deleted.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(server.Close)
+	api := controlplane.New(server.URL, func(context.Context) (string, error) { return "owner", nil }).AfterReady(make(chan struct{}))
+	keys := &staticKeys{key: &identity.GatewayKey{ID: "old-key"}}
+	config := New(Options{API: api, Keys: keys})
+	done := config.RequestRefresh(t.Context())
+	loggedOut := make(chan struct{})
+	go func() {
+		defer close(loggedOut)
+		select {
+		case <-reading:
+			config.RevokeKey(t.Context())
+		case <-t.Context().Done():
+		}
+	}()
+	t.Cleanup(func() { config.Stop(); <-loggedOut })
+	select {
+	case <-loggedOut:
+	case <-time.After(2 * time.Second):
+		t.Fatal("logout waited for device proof")
+	}
+	<-done
+	if keys.Key() != nil || deleted.Load() != 1 {
+		t.Fatal("logout did not revoke the saved account key")
+	}
 }
 
 func (r *blockedCatalogRefresh) RefreshAll(ctx context.Context) error {

@@ -397,7 +397,7 @@ export const MONKEYAI_METHODS = {
 
   // ---------- 运行时与设置 ----------
   reportingStatus: request<Record<string, never>>('_monkeyai/reporting/status', '当前账号的会话统计上报策略与同步状态，不含会话正文', shape({})),
-  authLogoutPrepare: request<Record<string, never>>('_monkeyai/auth/logout/prepare', '宿主退出前停止新输入、收尾会话并尝试排空统计上报；未确认报告留在当前账号', shape({})),
+  authLogoutPrepare: request<Record<string, never>>('_monkeyai/auth/logout/prepare', '宿主退出前暂停设备、停止接收凭据与新输入，收尾会话并尝试排空统计。未确认报告留在当前账号', shape({})),
   runtimeStatus: request<Record<string, never>>('_monkeyai/runtime/status', '运行时诊断信息', shape({})),
   operationGet: request<{ operationId: string }>('_monkeyai/operations/get', '查询当前执行设备的持久操作受理结果；未知结果不自动重放', shape({ operationId: 'string' })),
   uploadCreate: request<UploadRequest>('_monkeyai/uploads/create', '创建绑定设备、会话和摘要的上传槽位；uploadId 重试参数必须相同', shape({ sessionId: 'string', uploadId: 'string', name: 'string', size: 'number', sha256: 'string', purpose: 'string?' })),
@@ -406,7 +406,7 @@ export const MONKEYAI_METHODS = {
   uploadComplete: request<UploadCompleteRequest>('_monkeyai/uploads/complete', '按 operationId 持久受理上传完成；校验摘要后原子发布', shape({ sessionId: 'string', uploadId: 'string', _meta: 'object' })),
   interactionAnswer: request<{ sessionId: string; requestId: string; interactionVersion: string; answerId: string; response: Record<string, unknown>; _meta: { operationId: string } }>('_monkeyai/session/interaction/answer', '按交互版本持久受理唯一答案；operationId 与 answerId 相同，落选回答返回 already_resolved', shape({ sessionId: 'string', requestId: 'string', interactionVersion: 'string', answerId: 'string', response: 'object', _meta: 'object' })),
   runtimeRestart: request<Record<string, never>>('_monkeyai/runtime/restart', '重启引擎', shape({})),
-  deviceRemoteStatus: request<{ refresh?: boolean }>('_monkeyai/device/remote/status', '本机远程访问状态；refresh 重试未连接的服务，只给宿主能力连接，不含凭据', shape({ refresh: 'boolean?' })),
+  deviceRemoteStatus: request<{ refresh?: boolean }>('_monkeyai/device/remote/status', '宿主能力连接读取本机远程访问状态。refresh 可重试待校验的凭据、唤醒当前重连或刷新服务发现。响应不含凭据', shape({ refresh: 'boolean?' })),
   devicesList: request<Record<string, never>>('_monkeyai/devices/list', '当前账号的设备目录；只给宿主能力连接，服务端身份来自可信发现', shape({})),
   devicesRename: request<{ serverId: string; userId: string; machineId: string; alias: string }>('_monkeyai/devices/rename', '修改设备别名；只给宿主能力连接，核对服务端和账号，不要求目标在线', shape({ serverId: 'string', userId: 'string', machineId: 'string', alias: 'string' })),
   devicesConnect: request<{ serverId: string; machineId: string; connectionId?: string }>('_monkeyai/devices/connect', '申请或续期选定设备的访问票据；只给宿主能力连接，不提供 OAuth', shape({ serverId: 'string', machineId: 'string', connectionId: 'string?' })),
@@ -419,7 +419,7 @@ export const MONKEYAI_METHODS = {
   gatewayImageModel: request<{ sessionId?: string; modelId?: string }>('_monkeyai/gateway/image-model', '指定或默认图片模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程', shape({ sessionId: 'string?', modelId: 'string?' })),
   gatewayVideoModel: request<{ sessionId?: string; modelId?: string }>('_monkeyai/gateway/video-model', '指定或默认视频模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程', shape({ sessionId: 'string?', modelId: 'string?' })),
   authLogout: request<Record<string, never>>('_monkeyai/auth/logout', '退出登录：撤销这台设备的网关密钥与 OAuth token，删除凭据文件；宿主随后更新账号索引', shape({})),
-  authCredentials: request<{ server: string; tokens?: Record<string, unknown>; gatewayKey?: Record<string, unknown> }>('_monkeyai/auth/credentials', '宿主把刚登录的 token 交给正在运行的 runtime（只给能力进程，_meta.role = capability）：并进凭据文件、立刻刷新目录，不用重启。只给 server 表示凭据已由 login 子命令写进凭据文件，runtime 重读并入。server 必须是 runtime 正在用的服务器', shape({ server: 'string', tokens: 'object?', gatewayKey: 'object?' })),
+  authCredentials: request<{ server: string; tokens?: Record<string, unknown>; gatewayKey?: Record<string, unknown> }>('_monkeyai/auth/credentials', '宿主能力连接向当前服务器交接登录凭据。只给 server 时重读 login 子命令已保存的凭据。校验后按本机开关恢复设备、恢复上报并在后台刷新目录。退出期间拒绝交接', shape({ server: 'string', tokens: 'object?', gatewayKey: 'object?' })),
   configGet: request<Record<string, never>>('_monkeyai/config/get', '设置页视图；mcp[] 的 headers/env 值一律为空串，maskedKeys 列出磁盘上有值的键', shape({})),
   configSync: request<Record<string, never>>('_monkeyai/config/sync', '立即刷新服务端目录', shape({})),
   preferencesModelThinkingSet: request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', '记住某模型下次的思考深度', shape({ model: 'string', thinking: 'thinking' })),

@@ -60,9 +60,9 @@ runtime 在 attach 中校验视图代次及旧附着归属，确认替换后拒�
 - 每个 Desktop/Mobile 安装持有自己的用户授权族；执行设备的用户凭据不交给控制端。
 - 每个发布授权族只绑定一个 owner/machine，刷新保留绑定；不能凭 token 改绑另一安装。
 - 托管 runtime 使用本次 Desktop 授权，独立 runtime 使用限定本设备的执行授权。两者的凭据目录和刷新写入者分开。
-- 设备身份绑定、发布远程访问、申请目标连接、上报会话分别校验 scope；设备私钥证明不自动赋予 OAuth 未授予的权限。
+- 设备绑定、远程发布和连接申请分别校验 scope；设备私钥证明不自动赋予 OAuth 未授予的权限。
 - 普通客户端使用 session:read、session:control、files:read、files:write、resources:manage 等业务权限。device:manage 是显式设备管理；本机宿主和能力凭据只在本机使用。
-- 身份绑定使用 device:bind，发布使用 device:publish，连接申请使用 device:connect，会话上报使用 session:report；正式授权范围和兼容映射由接口结构定义列出。
+- 身份绑定使用 device:bind，发布使用 device:publish，连接申请使用 device:connect。会话和轮次上报属于登录宿主的基础能力。
 - 独立执行授权可以证明本设备、发布服务和上报自己的会话，不能申请控制另一设备的 ticket。
 - 旧 token 不自动获得新增权限。其他用户的设备与不存在的设备，对普通查询统一返回 404。
 - 本机 Host、Origin 和 token 检查保持；隧道入口单独建立 AccessContext。缺少 Origin、上下文或自报 capability 不能提升为本机身份。
@@ -74,7 +74,7 @@ Desktop 登录使用 client_id=monkeyai-desktop，在 `/oauth/authorize` 的 sco
 device:bind device:connect device:manage device:publish files:read files:write resources:manage session:control session:read session:report
 ```
 
-客户端复用同一次 OAuth 发现请求，取上述固定清单与 scopes_supported 的交集；未知权限不申请，重复项只保留一次。旧服务端未声明这些权限时省略 scope，保留已有登录语义。远程服务端应在发现中列出已实现的权限，并为 Desktop 配置相应的可授权范围；支持声明不代表用户已获授权。
+session:report 仅用于兼容仍声明该权限的旧服务端。客户端复用同一次 OAuth 发现请求，取上述固定清单与 scopes_supported 的交集；未知权限不申请，重复项只保留一次。旧服务端未声明这些权限时省略 scope，保留已有登录语义。远程服务端应在发现中列出已实现的权限，并为 Desktop 配置相应的可授权范围；支持声明不代表用户已获授权。
 
 scope 只进入用户确认的新授权请求。授权码兑换、刷新和撤销不追加 scope；已有授权不会因升级客户端或刷新 token 获得新权限。普通客户端或服务端升级不要求重新登录；只有新增权限超出已有授权，或刷新凭据已失效时，才需要重新授权。以服务端实际批准的授权为准。
 
@@ -128,9 +128,17 @@ owner 和 grant_id 来自认证。服务端按 owner/machine 查询设备，验�
 
 ### 远程关闭后的宿主认证
 
-证明后的 oauth_grants 保存 user、machine、已验证 keyId 和允许的角色。会话上报使用当前有效的、带 session:report 的设备绑定授权；Principal 从这份记录取得宿主，不要求隧道在线。
+会话登记 `PUT /api/v1/sessions/{id}` 与轮次上传 `POST /api/v1/sessions/{id}/turns` 使用当前登录凭据。
+服务端按上报策略、账号和会话宿主验收。执行设备的证明须独立于远程发布权限。
+跨账号或跨宿主写入仍须拒绝，已绑定会话不能仅凭请求头改换宿主。
 
-托管设备关闭远程只改变远程访问状态和版本，不删除设备公钥、host 授权族的机器绑定或本机上报权限。换发同族 token 保留绑定；重新登录获得新授权族时，使用 bind_identity 恢复绑定。此动作不能复活远程入口或替换正在发布的授权。
+2026-11-18 核对 MonkeyCode `f51a3b75`。当前 `identity/middleware.go` 的独立运行路由和 `endpoint/execution.go` 的宿主认证仍检查 `session:report`。
+服务端需在上述两个写入入口移除业务 scope 门槛，并提供与远程业务权限无关的宿主身份校验。
+客户端仍保留旧服务端拒收的统计，并按原游标重试。
+
+证明后的 oauth_grants 保存 user、machine、已验证 keyId 和允许的角色。会话上报验证登录身份、宿主及会话归属。服务端应对本人本机的会话登记和轮次上传免除业务 scope。
+
+托管设备关闭远程只改变远程访问状态和版本，不删除设备公钥、host 授权族的机器绑定。换发同族 token 保留绑定。同一 server/user/machine 重新登录取得新授权族时，保留原本机开关；已关闭时使用 bind_identity 恢复绑定，此动作不建立远程入口或替换发布授权。原开关已开启时，关闭旧连接，用新凭据完成 publish 证明并重新核验权限；不附带 restore_revoked，不绕过服务端撤销。服务器仅提供设备绑定、拒绝发布或已撤销远程访问时，客户端可独立完成 bind_identity。显式退出断开当前隧道并撤销登录凭据，保留本机开关和已有待撤销记录。
 
 独立执行授权被撤销后不能用绑定缓存继续上报。设备绑定、授权族、用户状态和上报策略均需校验。旧 token 未证明设备时只适用未升级的兼容上报路径；不得改写已验证设备的会话宿主，需返回 device_identity_required 并保留待传数据。
 
@@ -148,13 +156,13 @@ owner 和 grant_id 来自认证。服务端按 owner/machine 查询设备，验�
 
 成功响应增加 server_id、machine_id、grant_id 和已批准 scope。执行端验证 /api/v1/me 后原子落盘，控制握手证明后才能发布执行服务；待证明授权不能上报为已上线。取消或落盘失败撤销未采用的凭据，--json 不输出秘密。
 
-2026-10-20 客户端已接通设备码 CLI、独立安装身份和 standalone 发布；真实服务端联合验收仍待完成。设备码 token 响应须包含非空 access_token/refresh_token、Bearer token_type、正整数 expires_in、上述三个小写 UUID 和空格分隔的 scope 字符串。client 将调用方请求的 scopes 作为必需权限；批准集合不匹配会拒绝采用并撤销已取得的 token。发现、验证地址和 token/revoke 端点必须与配置的 server 同源；设备码流程不跟随重定向、不猜测未声明的设备授权入口。
+2026-10-20 客户端已接通设备码 CLI、独立安装身份和 standalone 发布；真实服务端联合验收仍待完成。设备码 token 响应须包含非空 access_token/refresh_token、Bearer token_type、正整数 expires_in、上述三个小写 UUID 和空格分隔的 scope 字符串。CLI 必须获批 `device:bind` 和 `device:publish`。发现声明 `session:report` 时才兼容申请该项，回执可包含或省略它。缺少必需权限、包含未申请权限或重复权限时，客户端拒绝采用并撤销刚取得的 token。发现、验证地址和 token/revoke 端点必须与配置的 server 同源；设备码流程不跟随重定向、不猜测未声明的设备授权入口。
 
 interval 省略时使用 5 秒，slow_down 每次增加 5 秒；expires_in 和 interval 使用整数秒，设备码有效期客户端最多接受一小时。尚未兑换时取消只停止轮询，待服务端申请记录到期；已经取得 token 后，用户校验、归属校验、保存失败或取消会撤销该 token。兑换网络失败不自动重新申请设备码，也不把未知结果当成成功。
 
 同设备重授权保留安装身份和公钥，替换专用执行授权。同机托管接管沿用原 machine_id、私钥和会话数据，先停止旧执行进程，再经新独立授权证明切换 deployment_mode；解绑原 host_grant_id，但不撤销 Desktop 自身的用户授权。
 
-独立 CLI 固定申请 `device:bind device:publish session:report`。执行所需的模型、资源读取及本网关密钥仍按专用授权的设备归属校验，不能因此允许申请其他设备的 ticket。发布要求 runtime_relay 与 device_grant，不能额外要求 desktop_managed；hello 使用 standalone，设备上报 client_type 使用 runtime。
+执行所需的模型、资源读取及本网关密钥仍按专用授权的设备归属校验，不能因此允许申请其他设备的 ticket。发布要求 runtime_relay 与 device_grant，不能额外要求 desktop_managed；hello 使用 standalone，设备上报 client_type 使用 runtime。
 
 首个用户安装面向 Linux Server，见 [Headless 安装设计](RUNTIME-INSTALLATION-PLAN.md)。安装器以最终运行账号完成现有设备码 login，退出后再由 systemd 启动 serve；安装状态复用本机记录和 status，公开设备回执由安装器生成。自有服务器接入不另增安装配对 REST 接口。客户端发行链路负责完整包，服务端团队仍需验证上述执行授权和上线契约。Desktop 原地接管后续单独验收。
 
@@ -620,7 +628,7 @@ sessions.device_id 沿用执行安装含义；owner 与 device_id 从认证的�
 
 未绑定会话只能由认证宿主逐条认领。旧行已带 device_id 时必须匹配；属于其他设备返回 session_host_conflict，不能因用户相同就改宿主。历史统计继续按原序号补传；只有实时在线摘要才要求活动 boot/epoch。
 
-托管关闭远程后，已绑定且仍有效的 session:report 授权继续上传。首次绑定或重登录的只认证握手见第 4 节；已验证设备的写入不降级到自报 machine_id。旧客户端需要升级时保留报告并给出 device_identity_required。
+会话登记与轮次上传使用登录凭据，按组织上报策略执行。托管和独立执行端均可在远程关闭时发送。首次绑定或重登录的只认证握手见第 4 节；已验证设备的写入不降级到自报 machine_id。旧客户端需要升级时保留报告并给出 device_identity_required。
 
 session_index 在服务端目录验收后启用。未启用时按目标 session/list 查询，只展示客户端已有的离线缓存。组织策略禁止会话元数据上传时不启用聚合目录；中转不默认保存正文。
 
@@ -636,7 +644,7 @@ session_index 在服务端目录验收后启用。未启用时按目标 session/
 
 | 位置 | 修改要求 |
 | --- | --- |
-| `monkeyai/backend/internal/session/agent.go` | `validateSessionInput` 的 client.type 枚举加入 runtime；机器、用户、授权族和 session:report 校验继续执行 |
+| `monkeyai/backend/internal/session/agent.go` | `validateSessionInput` 的 client.type 枚举加入 runtime；机器、用户和授权族继续校验。上报 scope 的新契约见第 4 节 |
 | `monkeyai/backend/migrations/` | 新增增量迁移，放宽 sessions_client_type_check，保留 desktop/web/extension/mobile/unknown 并加入 runtime；只改 Go 校验仍会被数据库拒绝 |
 | `monkeyai/backend/internal/stats/reporting_filter.go` | client_type 筛选接受 runtime；统计按真实宿主归类 |
 | `monkeyai/backend/api/agent.yaml`、`api/admin.yaml` | 同步请求体与筛选参数枚举，更新生成结果 |

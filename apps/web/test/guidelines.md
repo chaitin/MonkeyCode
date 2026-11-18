@@ -71,6 +71,10 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 - 任务更新名称回归由 `tool-presentation.test.ts`、`execution-trace.test.ts` 与 `transcript-render.test.ts` 覆盖：只更新状态时关联真实名称，跨消息与迟到结果同步，普通与批量步骤一致，未知名称不展示 ID，原始详情不变。
 
+- `composer-queue-enter.test.ts`：验证运行中空输入回车按顺序插队，同一条不重复发送，长按不连发。暂停队列或 Shift+Enter 不触发插队。
+- `queue-actions.test.ts`：验证队首选择跳过暂停、在途、正在编辑和补充指令条目。
+- `new-session.test.ts`：验证新会话沿用当前项目。项目缺失或已删除时回到通用入口，路由保留编码。
+
 - `remote-design-preview.test.ts`：使用真实文件协调器验证远程 HTML/PPT 预览、翻页与隐藏释放；禁止 ACP 正文读取、临时发布和本机会话浏览器。
 
 `home-project-session`、`session-page`、`session-design-preferences`、`session-tasks-ui` 与 `tool-summary-ui` 的页面夹具替换资源计数接口，真实投影与选择行为由独立回归覆盖。
@@ -527,7 +531,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
 - `resources.test.ts`：回归场景包括：ownership separates team, personal and incoming shares without treating recipients as owners。
-- `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；其他设备按全量身份索引排除跨页及已删除云电脑，同名自有设备保留；StrictMode 下远程设备页不读取或订阅本机访问状态。开启前的待命说明绑定开关读屏描述，合盖指引跟随实际宿主平台，不支持的平台不承诺防休眠。所有设备均有重命名菜单，仅在线设备常驻打开按钮并打开新窗口；打开时禁用重复请求、失败可重试，设置保持打开。没有远程权限时提供重新登录，设备列表失败按原因码显示文案。
+- `remote-access-settings.test.ts`：验证服务端撤销后可显式恢复，恢复失败或凭据暂不可读时可直接重试。本机设置开关、初次等待、未知快照、读取失败、通知和迟到回应隔离；未知状态不显示关闭，刷新失败保留已确认值；其他设备按全量身份索引排除跨页及已删除云电脑，同名自有设备保留；StrictMode 下远程设备页不读取或订阅本机访问状态。开启前的待命说明绑定开关读屏描述，合盖指引跟随实际宿主平台，不支持的平台不承诺防休眠。所有设备均有重命名菜单，仅在线设备常驻打开按钮并打开新窗口；打开时禁用重复请求、失败可重试，设置保持打开。没有远程权限时提供重新登录，设备列表失败按原因码显示文案。
 - `session-controls.browser.mjs`：真实首页与会话在四主题、宽窄窗口中验证统一模型分类、搜索聚焦无内框且尺寸稳定、键盘选择、独立媒体保存、视口边界；命名主题不套 320px 菜单上限，空间足够时没有外层滚动条，深度选中底色与底板、未选项区分；分类页签关联面板，模型与深度共用导航且高亮互不串用，调深度后弹窗保留；延迟保存时模型行节点、明度和弹层位置不变，交互仍禁用；真实帧采样核对选中底板滑动和最终对齐，同一模型刷新档位后重新对齐；真实滚轮可将各分类长列表滚到底，切换分类后滚动归零且弹层位置不变；四主题矮窗包含上下文和只看提示时，列表不覆盖底部设置，整窗滚轮可达底部，压缩与管理不被遮挡；截图写临时目录。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复；入口只放模型名，深度分段聚焦与保存不高亮模型行，调完不关闭；异步保存期间菜单忙碌、不插入只看提示且压缩禁用；上下文用量、进度条、压缩与 80%/用满告警小点，执行中只看态能打开但不能修改；搜不到模型时 ↓ 落到当前深度。滑板组件在替身里不测量。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。

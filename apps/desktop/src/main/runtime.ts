@@ -60,7 +60,7 @@ const STOP_GRACE_MS = 10_000
 const STOP_KILL_MS = 3_000
 const READY_TIMEOUT_MS = 20_000
 const LOGOUT_TIMEOUT_MS = 10_000
-/** 重新登录后让运行时重读凭据（它顺手刷新目录，要走网络）的上限 */
+/** 重新登录后等待运行时确认凭据交接的上限 */
 const RELOAD_TIMEOUT_MS = 15_000
 
 let child: ChildProcess | null = null
