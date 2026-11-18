@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖设置目录、资源偏好、会话快照、内置服务标识和连接器凭证解析规则。
+ * [INPUT]: 依赖设置目录、资源偏好、会话快照、专家工具范围与连接器凭证解析规则。
  * [OUTPUT]: 导出能力选择投影、继承默认知识库的草稿偏好与技能命令推导函数；单次选库覆盖默认值，普通规则保留显式选择与专家引用。
  * [POS]: composer 的纯数据层；新建会话不预列内置连接器；服务端连接器默认关闭，知识库从连接器投影移除，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials, selectedCredential } from '@/features/settings/connector-context'
-import type { ConversationRule, ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
+import type { ConversationRule, ExpertSummary, MCPTool, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
 import { connectorServerKey, DESIGN_CANVAS_MCP_NAME, DESIGN_MEDIA_MCP_NAME, KNOWLEDGE_BASE_CONNECTOR_ID, isInfrastructureTool } from '@monkeyai/protocol'
 import type { ConfigView } from '@/features/settings/store'
 import { inheritLocalization, resourceBaseName, resourceSearchText } from '@/features/settings/localized'
@@ -29,6 +29,8 @@ export interface CapabilityChoice extends ResourceOwnership {
 
 export interface ToolConnection extends CapabilityChoice {
   tools: CapabilityChoice[]
+  /** 目录只有元数据时，由菜单按需读取。同一份工具响应按最新偏好与专家范围投影。 */
+  lookup?: { key: string; connectorId: string; credentialId?: string; project(tools: MCPTool[]): CapabilityChoice[] }
   /** 已登记且未被用户连接器占名的内置服务；仅用于显示名称。 */
   builtin?: 'browser' | 'canvas' | 'media'
   /** 服务端连接器有图标时：目录 id 与图标路径 */
@@ -158,35 +160,48 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
   keys.delete(connectorServerKey(KNOWLEDGE_BASE_CONNECTOR_ID))
   const connections = [...keys].map(key => {
     const catalog = config.server.connectors.find(c => connectorServerKey(c.id) === key)
-    const resolvedOnly = catalog ? undefined : state?.connectors?.find(c => connectorServerKey(c.id) === key)
+    const resolved = state?.connectors?.find(c => connectorServerKey(c.id) === key)
     const local = config.mcp.find(c => c.name === key)
-    const runtimeName = catalog?.runtimeName ?? resolvedOnly?.runtimeName ?? local?.runtimeName ?? key
+    const runtimeName = catalog?.runtimeName ?? resolved?.runtimeName ?? local?.runtimeName ?? key
     const item = items.find(i => i.kind === 'mcp_server' && i.name === runtimeName)
     const selected = prefs.enabled['mcp/' + key] ?? item?.enabled ?? false
     const credential = catalog?.authorization_mode === 'independent' ? selectedCredential(catalog, prefs.connector_bindings) : undefined
-    const resolved = state?.connectors?.find(c => c.id === catalog?.id)
     const sameCredential = !catalog || catalog.authorization_mode !== 'independent' || resolved?.credential_id === credential?.id && Boolean(credential)
-    const effectiveTools = resolved && sameCredential ? resolved.tools ?? [] : catalog?.authorization_mode === 'independent' ? credential?.tools ?? [] : catalog?.tools ?? []
+    const resolvedTools = sameCredential ? resolved?.tools : undefined
+    const listedTools = catalog?.authorization_mode === 'independent' ? credential?.tools : catalog?.tools
+    const dependency = expert?.connectors?.find(c => c.connector_id === (catalog ?? resolved)?.id)
+    const inScope = (name: string) => (!dependency?.tool_allowlist?.length || dependency.tool_allowlist.includes(name)) && !dependency?.tool_denylist?.includes(name)
     const children = (sameCredential ? items : []).filter(i => i.kind === 'tool' && i.parent_id?.startsWith('mcp-server/') && decodeName(i.parent_id.slice('mcp-server/'.length)) === runtimeName)
     // 名称字符不受支持的工具没有下发给引擎
     const unsupported = new Set(state?.connectorIssues?.filter(issue => issue.code === 'tool_name_unsupported' && catalog && issue.connector_id === catalog.id).flatMap(issue => issue.tools ?? []))
-    const toolNames = new Set([...effectiveTools.filter(t => t.enabled !== false).map(t => t.name), ...children.map(t => t.name)])
-    const tools = [...toolNames].map(tool => {
-      const item = children.find(t => t.name === tool)
-      return { id: key + '/' + tool, name: tool, description: effectiveTools.find(t => t.name === tool)?.description ?? '',
-        selected: prefs.tool_states[key]?.[tool] ?? item?.enabled ?? true, locked: item?.reason === 'session_policy' || item?.reason === 'filtered', issue: unsupported.has(tool) ? 'toolNameUnsupported' : selected ? problem(item) : undefined,
-        change: { kind: 'mcp_tool', server: key, name: tool, enabled: true } as NonNullable<CapabilityChoice['change']> }
-    })
-    const hostCapability = !catalog && !resolvedOnly && !local ? capabilityOf.get(key) : undefined
+    function project(definitions: MCPTool[]): CapabilityChoice[] {
+      const visible = definitions.filter(tool => tool.enabled !== false && inScope(tool.name))
+      const descriptions = new Map(visible.map(tool => [tool.name, tool.description]))
+      const byName = new Map(children.map(child => [child.name, child]))
+      // 已解析目录决定可选范围。快照只补充开关状态，避免迟到的旧工具重新出现。
+      const names = resolvedTools ? [...descriptions.keys()] : [...new Set([...descriptions.keys(), ...children.map(child => child.name).filter(inScope)])]
+      return names.map(name => {
+        const child = byName.get(name)
+        return { id: key + '/' + name, name, description: descriptions.get(name) ?? '',
+          selected: prefs.tool_states[key]?.[name] ?? child?.enabled ?? true, locked: child?.reason === 'session_policy' || child?.reason === 'filtered', issue: unsupported.has(name) ? 'toolNameUnsupported' : selected ? problem(child) : undefined,
+          change: { kind: 'mcp_tool', server: key, name, enabled: true } }
+      })
+    }
+    const authorized = catalog?.authorization_mode === 'independent' ? Boolean(credential) : catalog?.authorization_mode === 'none' || ['authorized', 'not_required'].includes(catalog?.authorization_status ?? '')
+    const lookup = catalog && authorized && !resolvedTools && !listedTools?.length && !children.length ? {
+      key: JSON.stringify([catalog.id, catalog.authorization_mode, credential?.id ?? catalog.credential_id, credential?.revision, credential?.config_revision, credential?.tools_version ?? catalog.tools_version]),
+      connectorId: catalog.id, credentialId: credential?.id, project,
+    } : undefined
+    const hostCapability = !catalog && !resolved && !local ? capabilityOf.get(key) : undefined
     const builtin: ToolConnection['builtin'] = hostCapability === 'browser' ? 'browser'
       : hostCapability === 'design' && key === DESIGN_CANVAS_MCP_NAME ? 'canvas'
       : hostCapability === 'design' && key === DESIGN_MEDIA_MCP_NAME ? 'media' : undefined
-    return { ...sourceOf(builtin === 'browser' ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: key, name: catalog?.name ?? resolvedOnly?.name ?? key, description: local ? 'localConnection' : '', search: catalog ? resourceSearchText(catalog) : undefined, selected, builtin,
+    return { ...sourceOf(builtin === 'browser' ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: key, name: catalog?.name ?? resolved?.name ?? key, description: local ? 'localConnection' : '', search: catalog ? resourceSearchText(catalog) : undefined, selected, builtin, lookup,
       ...(catalog?.icon_path ? { icon: { id: catalog.id, path: catalog.icon_path } } : {}),
-      locked: Boolean(expert?.connectors?.some(c => c.connector_id === catalog?.id && c.required)),
+      locked: Boolean(dependency?.required),
       ...(catalog?.authorization_mode === 'independent' ? { credential: { connectorId: catalog.id, selectedId: prefs.connector_bindings[catalog.id] ?? credential?.id ?? '', name: credential?.name, choices: availableCredentials(catalog).map(c => ({ id: c.id, name: c.name })) } } : {}),
-      issue: catalog?.authorization_mode === 'independent' ? !credential ? availableCredentials(catalog).length ? 'credentialRequired' : 'authorizationRequired' : problem(item) : catalog && !['authorized', 'not_required'].includes(catalog.authorization_status ?? '') ? 'authorizationRequired' : problem(item),
-      change: { kind: 'resource', id: 'mcp/' + key, enabled: true } as NonNullable<CapabilityChoice['change']>, tools }
+      issue: catalog && !authorized ? catalog.authorization_mode === 'independent' && availableCredentials(catalog).length ? 'credentialRequired' : 'authorizationRequired' : problem(item),
+      change: { kind: 'resource', id: 'mcp/' + key, enabled: true } as NonNullable<CapabilityChoice['change']>, tools: project(resolvedTools ?? listedTools ?? []) }
   })
   return { builtin, connections }
 }

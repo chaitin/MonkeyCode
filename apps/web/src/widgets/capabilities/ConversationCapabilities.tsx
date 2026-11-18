@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 useCapabilitySelection 的共享选择投影、草稿变更回调与凭证配置请求入口。
+ * [INPUT]: 依赖当前账号、useCapabilitySelection 的共享选择投影、草稿变更回调与凭证配置请求入口。
  * [OUTPUT]: 组合能力、知识库与专家菜单；多选入口显示当前勾选数量，知识库范围、资源选择和执行专家选择分别提交。
  * [POS]: composer 的能力协调器；配置凭证不写全局开关，启用动作只写当前对话；只有没凭证可用时才在面板顶部给修复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,6 +11,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { ComposerSubmenu } from '@/features/sessions/ComposerMenu'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
 import { useSettings } from '@/features/settings/store'
+import { useAuth } from '@/entities/account/store'
 import { useConnectorSetup } from '@/features/settings/connector-setup'
 import { ExpertPanel, RulesPanel, SkillsPanel, ToolsPanel, type CapabilitySection } from './CapabilityPickers'
 import type { ToolConnection } from './capability-choices'
@@ -39,6 +40,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   draft: { changes: ResourcePreferenceChange[]; onChange(change: ResourcePreferenceChange): void; onExpertChange?(id: string): void }
 })) {
   const { t } = useTranslation()
+  const account = useAuth(s => s.account)
   const { config, state, preferences, rules, skills, tools, counts } = useCapabilitySelection({
     sessionId: props.sessionId, expertId: props.expertId, configurationRevision: props.configurationRevision, changes: props.draft?.changes,
   })
@@ -116,7 +118,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
       {blockedConnection && <Button size="xs" variant="outline" className="m-2" disabled={common.disabled || common.loading} onClick={() => void configureConnection(blockedConnection).catch(notifyError)}>
         {t('capabilities.tools.configureConnection', { name: blockedConnection.name })}
       </Button>}
-      <ToolsPanel {...common} {...tools} onChange={change} onConfigureConnection={configureConnection} />
+      <ToolsPanel key={JSON.stringify([account?.server?.url, account?.id, props.sessionId])} {...common} {...tools} onChange={change} onConfigureConnection={configureConnection} />
     </ComposerSubmenu>
   </>
 }

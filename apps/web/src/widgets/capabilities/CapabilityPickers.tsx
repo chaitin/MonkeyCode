@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖能力选择投影、当前对话的写入回调、凭证配置入口、共用搜索框与固定配色专家默认头像。
+ * [INPUT]: 依赖能力选择投影、按需读取的连接器工具目录、当前对话的写入回调、凭证配置入口、共用搜索框与固定配色专家默认头像。
  * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；专家项固定名称与单行简介，省略来源与技能清单；技能显示成「显示名 /命令名」，未协商通过的远程设计专家保留可见并置灰；通用助理和设计专家固定在专家列表上方，不随选中重排，并使用内置头像，设计专家与侧栏、输入框共用小图，用户上传的头像和设计小图一样在 24px 底块里留 2px，看起来与内置头像、默认头像一样大，无头像专家使用固定配色默认头像，连接器保留首字占位，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
  * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；内置专家不参与这次重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -27,6 +27,7 @@ import { SkillName } from '@/shared/ui/SkillName'
 import { PickerSearchInput } from '@/shared/ui/PickerSearchInput'
 import { describeTool } from '@/entities/tool-call/presentation'
 import type { CapabilityChoice, ToolConnection } from './capability-choices'
+import { useConnectorToolCatalogs } from './useConnectorToolCatalogs'
 
 export type CapabilitySection = 'rules' | 'skills' | 'tools' | 'experts' | 'knowledgeBases'
 interface PanelProps {
@@ -189,7 +190,9 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
   }
   const { ordered: builtinTools } = useMenuOrder(builtin.map(translateBuiltin), selectedFirst)
   const visibleBuiltin = builtinTools.filter(item => matches(item, query))
-  const namedConnections = connections.map(connection => {
+  const searching = !view && Boolean(query.trim())
+  const catalogs = useConnectorToolCatalogs(connections, view?.kind === 'connection' ? view.id : undefined, searching)
+  const namedConnections = catalogs.rows.map(connection => {
     if (!connection.builtin) return connection
     const name = t('capabilities.tools.builtinConnections.' + connection.builtin)
     const description = connection.builtin === 'browser' ? t(host.platform === 'ohos' ? 'browserControl.hintOhos' : 'browserControl.hint') : connection.description
@@ -197,7 +200,15 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
   })
   const { ordered: orderedConnections } = useMenuOrder(namedConnections, selectedFirst)
   const { ordered: connectionTools } = useMenuOrder(namedConnections.flatMap(connection => connection.tools), selectedFirst)
-  const visibleConnections = orderedConnections.filter(connection => matches(connection, query) || connection.tools.some(tool => matches(tool, query)))
+  const visibleConnections = orderedConnections.filter(connection => matches(connection, query) || connection.tools.some(tool => matches(tool, query)) || searching && connection.catalogError)
+  const searchingCatalogs = searching && namedConnections.some(connection => connection.catalogStatus === 'loading')
+  function connectionSummary(item: typeof namedConnections[number]) {
+    if (item.issue) return t('capabilities.issues.' + item.issue)
+    if (item.catalogError) return item.catalogError
+    if (item.catalogStatus === 'loading') return t('session.loading')
+    if (item.catalogStatus === 'unloaded') return t('settings.tools.availableTools')
+    return item.tools.length ? t('capabilities.tools.toolCount', { count: item.tools.length }) : t('capabilities.tools.noAvailableTools')
+  }
   const connection = view?.kind === 'connection' ? namedConnections.find(item => item.id === view.id) : undefined
   const credential = connection?.credential
   const needsAuth = connection?.issue === 'authorizationRequired' || Boolean(credential && !credential.choices.length)
@@ -260,7 +271,11 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
           <Search section="tools" query={toolQuery} onChange={setToolQuery} label={t('capabilities.tools.searchOperations')} />
           <div className="mt-2">
             {tools.map(item => <Choice key={item.id} item={item} disabled={Boolean(connection && !connection.selected) || props.loading || props.disabled} onChange={props.onChange} />)}
-            {!tools.length && <p className="capability-empty">{t(toolQuery ? 'capabilities.noMatches' : 'capabilities.tools.noAvailableTools')}</p>}
+            {connection?.catalogStatus === 'loading' ? <p role="status" className="capability-empty">{t('session.loading')}</p>
+              : connection?.catalogError && connection.lookup ? <div role="alert" className="capability-empty">
+                <p>{connection.catalogError}</p>
+                <DropdownMenuItem closeOnClick={false} onClick={() => catalogs.retry(connection.lookup!.key)}>{t('session.retry')}</DropdownMenuItem>
+              </div> : !tools.length && <p className="capability-empty">{t(toolQuery ? 'capabilities.noMatches' : 'capabilities.tools.noAvailableTools')}</p>}
           </div>
         </>}
       </>}
@@ -278,13 +293,14 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
         <DropdownMenuItem data-connector-id={item.id} closeOnClick={false} className="capability-group-trigger" onClick={() => open({ kind: 'connection', id: item.id }, matches(item, query) ? '' : query)}>
           <Initial name={item.name} image={item.icon && { kind: 'connector', ...item.icon }} />
           <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span>
-            <span className="capability-description">{item.issue ? t('capabilities.issues.' + item.issue) : item.tools.length ? t('capabilities.tools.toolCount', { count: item.tools.length }) : t('capabilities.tools.noAvailableTools')}</span>
+            <span className="capability-description">{connectionSummary(item)}</span>
           </span>
           <HugeiconsIcon icon={ArrowRight01Icon} className="size-3 text-muted-foreground" />
         </DropdownMenuItem>
         <ResourceSwitch name={item.name} checked={item.selected} disabled={item.locked || props.loading || props.disabled} save={enabled => saveConnection(item, enabled)} />
       </div>)}
-      {!visibleBuiltin.length && !visibleConnections.length && !props.loading && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'capabilities.tools.empty')}</p>}
+      {searchingCatalogs ? <p role="status" className="capability-empty">{t('session.loading')}</p>
+        : !visibleBuiltin.length && !visibleConnections.length && !props.loading && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'capabilities.tools.empty')}</p>}
     </div>
   </Panel>
 }

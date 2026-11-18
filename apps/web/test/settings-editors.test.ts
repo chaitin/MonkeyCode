@@ -532,7 +532,10 @@ test('composer pins the general expert before selected experts and keeps selecte
   ]
   catalog.server.connectors = ['team', 'mine', 'shared'].map((id, i) => ({ id, runtimeName: id, name: ['Alpha connection', 'Zulu connection', 'Middle connection'][i], scope: id, authorization_mode: 'none', authorization_status: 'not_required', tools: [] }))
   catalog.resourcePreferences.enabled = { 'mcp/server/mine': true }
-  const view = await mount(t, ConversationCapabilities, { config: catalog }, { expertId: 'mine', draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {} })
+  const view = await mount(t, ConversationCapabilities, { config: catalog, getConnectorTools: async (id: string) => {
+    assert.equal(id, 'mine')
+    return [{ name: 'lookup' }]
+  } }, { expertId: 'mine', draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {} })
   await openCapabilities(view, 'experts')
   let menu = activeSubmenu()!
   const experts = [...menu.querySelectorAll('[role="menuitemradio"]')]
@@ -543,6 +546,7 @@ test('composer pins the general expert before selected experts and keeps selecte
   await click(button('capabilities.tools.label', document.querySelector('.composer-options-menu')!))
   menu = activeSubmenu()!
   assert.match(menu.querySelector('.capability-connection')!.textContent!, /Zulu connection/)
+  assert.match(menu.querySelector('.capability-connection')!.textContent!, /capabilities.tools.toolCount/)
   assert.equal(menu.querySelectorAll('.capability-connection').length, 3)
   assert.doesNotMatch(menu.textContent!, /settings.resources.categories|capabilities.tools.connectionCount/)
 })

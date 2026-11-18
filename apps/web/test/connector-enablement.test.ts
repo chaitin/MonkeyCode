@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
  * [OUTPUT]: 验证目录占位与按需读取的工具数、凭证摘要、引导、目录同步、取消和重试。工具搜索覆盖名称与说明，切换凭证隔离迟到目录，配置凭证不写全局开关。
- * [POS]: 连接器的交互回归；通过真实菜单与弹窗验证默认、草稿和会话偏好的边界，以及菜单入口的选中数量。
+ * [POS]: 连接器的交互回归。通过真实菜单验证工具读取、凭证切换与重试，并检查工具开关的草稿和会话作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test, type TestContext } from 'node:test'
@@ -471,6 +471,76 @@ for (const scope of ['draft', 'session'] as const) {
     assert.equal(document.querySelector('[role="menuitemradio"]'), null, 'the picker gives way to the tool list once a credential is chosen')
   })
 }
+
+test('composer loads enabled connector tools, searches unopened catalogs and preserves draft switches', async t => {
+  const item = connector({ authorization_mode: 'centralized', authorization_status: 'authorized', tools: [] })
+  const other = { ...item, id: 'other', runtimeName: 'other', name: 'Other' }
+  const f = await fixture(t, item, true, 'draft')
+  const config = f.settings.getState().config
+  const calls: string[] = []
+  let finish!: (tools: { name: string }[]) => void
+  await act(async () => f.settings.setState({ config: { ...config, server: { ...config.server, connectors: [item, other] } },
+    getConnectorTools: async (id: string) => {
+      calls.push(id)
+      if (id === item.id) return new Promise(resolve => { finish = resolve })
+      return [{ name: 'airport_lookup' }]
+    },
+  }))
+  const row = (id: string) => document.querySelector<HTMLElement>(`[data-connector-id="server/${id}"]`)!
+  await f.openTools()
+  assert.deepEqual(calls, ['docs'])
+  assert.match(row('docs').textContent!, /session.loading/)
+  assert.match(row('other').textContent!, /settings.tools.availableTools/)
+  await f.click(row('docs'))
+  assert.ok(document.querySelector('[data-composer-connector-detail] [role="status"]'))
+  await act(async () => finish([{ name: 'search' }, { name: 'weather' }]))
+  const tool = document.querySelector<HTMLElement>('[role="menuitemcheckbox"][title="search"]')!
+  assert.equal(tool.getAttribute('aria-checked'), 'true')
+  await f.click(tool)
+  assert.equal(tool.getAttribute('aria-checked'), 'false')
+  assert.deepEqual(f.changes, [{ kind: 'mcp_tool', server: 'server/docs', name: 'search', enabled: false }])
+  await f.click(f.button('capabilities.tools.back'))
+  assert.match(row('docs').textContent!, /capabilities.tools.toolCount count=2/)
+  await f.input(document.querySelector<HTMLInputElement>('.capability-panel input')!, 'airport')
+  assert.equal(row('docs'), null)
+  await f.click(row('other'))
+  assert.ok(document.querySelector('[role="menuitemcheckbox"][title="airport_lookup"]'))
+  assert.deepEqual(calls, ['docs', 'other'])
+  assert.deepEqual(f.writes, [])
+})
+
+test('composer isolates live catalogs by credential, retries failed reads and respects an empty resolved session', async t => {
+  const item = connector({ credentials: [credential(), credential({ id: 'personal', name: 'Personal' })] })
+  const f = await fixture(t, item, true, 'session')
+  const calls: (string | undefined)[] = []
+  let finish!: (tools: { name: string }[]) => void
+  const bind = async (id: string) => act(async () => f.settings.setState(({ sessionResources }) => {
+    const session = sessionResources.session
+    return { sessionResources: { session: { ...session, preferences: { ...session.preferences, connector_bindings: { docs: id } } } } }
+  }))
+  f.settings.setState({ getConnectorTools: async (_id: string, credentialId?: string) => {
+    calls.push(credentialId)
+    if (credentialId === 'credential') return new Promise(resolve => { finish = resolve })
+    if (calls.length === 2) throw new Error('catalog unavailable')
+    return [{ name: 'personal_search' }]
+  } })
+  await bind('credential')
+  await f.openTools()
+  await f.click(document.querySelector<HTMLElement>('[data-connector-id="server/docs"]')!)
+  await bind('personal')
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /catalog unavailable/)
+  await f.click(f.button('session.retry'))
+  await act(async () => finish([{ name: 'work_private' }]))
+  const detail = document.querySelector('[data-composer-connector-detail]')!
+  assert.match(detail.textContent!, /personal_search/)
+  assert.doesNotMatch(detail.textContent!, /work_private/)
+  await act(async () => f.settings.setState(({ sessionResources }) => ({
+    sessionResources: { session: { ...sessionResources.session, connectors: [{ ...item, credential_id: 'personal', tools: [] }] } },
+  })))
+  assert.match(detail.textContent!, /capabilities.tools.noAvailableTools/)
+  assert.doesNotMatch(detail.textContent!, /personal_search/)
+  assert.deepEqual(calls, ['credential', 'personal', 'personal'])
+})
 
 test('composer does not silently replace an invalid saved binding with another available credential', async t => {
   const f = await fixture(t, connector({ credentials: [credential()] }), false, 'session')

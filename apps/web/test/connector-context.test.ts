@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖连接器凭证解析、真实草稿偏好投影和会话工具快照。
+ * [INPUT]: 依赖连接器凭证解析、真实草稿偏好投影、按需读取的工具和会话工具快照。
  * [OUTPUT]: 验证授权与凭证不自动启用连接器，显式选择和专家必需依赖生效，失效绑定不回退；长名称工具保持可选，字符问题单独提示；普通规则默认关闭，必选规则保持生效。
  * [POS]: 设置与会话的连接器选择回归；凭证决定工具目录，启用状态由资源偏好决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -106,8 +106,22 @@ test('an active expert shows resolved tool scope and keeps required connections 
   catalog.resourcePreferences.enabled['mcp/server/connector'] = false
   const prefs = draftPreferences(catalog, [], expert)
   prefs.connector_bindings.connector = 'a'
-  const row = toolChoices(catalog, prefs, { expert, connectors: [{ id: 'connector', credential_id: 'a', tools: [] }], snapshot: { items: [] } }).connections[0]
+  const snapshot = { items: [{ id: 'mcp-tool/workspace/old_read', kind: 'tool', name: 'old_read', parent_id: 'mcp-server/workspace', enabled: true }] }
+  const row = toolChoices(catalog, prefs, { expert, connectors: [{ id: 'connector', credential_id: 'a', tools: [] }], snapshot }).connections[0]
   assert.equal(row.selected, true); assert.equal(row.locked, true); assert.deepEqual(row.tools, [])
+  assert.equal(row.lookup, undefined)
+})
+
+test('live catalog projection applies the expert allowlist, denylist and saved tool switches', () => {
+  const config = fixture(), connector = config.server.connectors[0]
+  connector.credentials[0].tools = []
+  const expert = { connectors: [{ connector_id: connector.id, tool_allowlist: ['read', 'write', 'disabled'], tool_denylist: ['write'] }] }
+  const prefs = { ...config.resourcePreferences, connector_bindings: { connector: 'a' }, tool_states: { 'server/connector': { read: false } } }
+  const row = toolChoices(config, prefs, undefined, expert).connections[0]
+  assert.equal(row.lookup.credentialId, 'a')
+  const tools = row.lookup.project([{ name: 'other' }, { name: 'write' }, { name: 'disabled', enabled: false }, { name: 'read', description: 'Read documents' }])
+  assert.deepEqual(tools.map(({ name, description, selected }: any) => [name, description, selected]), [['read', 'Read documents', false]])
+  assert.deepEqual(tools[0].change, { kind: 'mcp_tool', name: 'read', server: 'server/connector', enabled: true })
 })
 
 test('composer choices preserve the same ownership and local origins as settings', () => {
