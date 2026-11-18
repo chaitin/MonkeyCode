@@ -724,9 +724,9 @@ export default {
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
     browser: {
       tabs: 'Browser tabs', emptyTab: 'New tab', closeTab: 'Close tab: {{title}}', copyLink: 'Copy link', copiedLink: 'Link copied', capture: 'Capture screenshot', download: 'Download',
-      open: 'Open browser', close: 'Collapse browser', address: 'URL or localhost address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab', more: 'More', importCookies: 'Import local cookies',
-      empty: 'Browse a page or preview your project', hint: 'Enter a URL or click a local server link in the terminal.', shownOnCanvas: 'The browser is open in the canvas area. Switch back to the canvas to show it here again.',
-      errors: { host: 'Browser connection failed. Restart the desktop app and try again.', url: 'Enter a valid HTTP or HTTPS URL.', load: 'Could not load this page. Check the URL or start the local server.' },
+      open: 'Open browser', close: 'Collapse browser', address: 'URL or local file path', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab', more: 'More', importCookies: 'Import local cookies',
+      empty: 'Browse a page or preview your project', hint: 'Enter a URL or the full path to a local HTML file.', shownOnCanvas: 'The browser is open in the canvas area. Switch back to the canvas to show it here again.',
+      errors: { host: 'Browser connection failed. Restart the desktop app and try again.', url: 'Enter a valid web URL, local file URL, or absolute file path.', load: 'Could not load this page. Check the URL or start the local server.' },
       inspiration: {
         title: 'Inspiration', search: 'Search or enter a URL', regionLabel: 'Site region', shuffle: 'Shuffle',
         region: { domestic: 'China', overseas: 'International' },

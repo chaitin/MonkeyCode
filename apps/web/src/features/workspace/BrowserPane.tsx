@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
  * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
- * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 BrowserChrome，空白页以紧凑目录展示 browser-inspiration 站点。
+ * [POS]: workspace 浏览器入口；绝对路径交给共享地址规则转换，起始页不将其发送到搜索引擎；展示动作交给宿主，工具栏交给 BrowserChrome。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -238,7 +238,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
       const normalized = browserUrl(input)
       const tabId = activeTabRef.current
       const previous = canonicalBrowserUrl(tabStates.current.get(tabId)?.url)
-      const offerAfterLoad = fromAddress && normalized !== 'about:blank' && normalized !== previous && host.features?.chromeImport !== false && !!host.browser?.chromeProfile
+      const offerAfterLoad = fromAddress && /^https?:/.test(normalized) && normalized !== previous && host.features?.chromeImport !== false && !!host.browser?.chromeProfile
       setUrl(normalized === 'about:blank' ? '' : normalized)
       if (!host.browser) throw new Error('host')
       if (offerAfterLoad) {
@@ -551,10 +551,10 @@ function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onVal
 function startPageUrl(input: string): string {
   const text = input.trim()
   if (!text) return 'about:blank'
-  const looksLikeUrl = /^[a-z][\w+.-]*:/i.test(text)
+  const looksLikeUrl = /^[\\/]/.test(text) || /^[a-z][\w+.-]*:/i.test(text)
     || /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]+\])(?::\d+)?(?:\/|$)/i.test(text)
     || /^[\w-]+(?:\.[\w-]+)+(?:[:/]\S*)?$/i.test(text)
-  return looksLikeUrl ? browserUrl(text) : `https://www.baidu.com/s?wd=${encodeURIComponent(text)}`
+  return looksLikeUrl ? text : `https://www.baidu.com/s?wd=${encodeURIComponent(text)}`
 }
 
 function GlobePlaceholder() {

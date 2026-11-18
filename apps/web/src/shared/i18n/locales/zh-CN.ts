@@ -702,9 +702,9 @@ export default {
     tabs: { browser: '浏览器', terminal: '终端', files: '文件', changes: '变更' },
     browser: {
       tabs: '浏览器标签页', emptyTab: '新标签页', closeTab: '关闭标签页：{{title}}', copyLink: '复制链接', copiedLink: '已复制链接', capture: '截图', download: '下载',
-      open: '打开浏览器', close: '收起浏览器', address: '网址或 localhost 地址', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开', newTab: '新建标签页', more: '更多', importCookies: '导入本机 Cookie',
-      empty: '在这里打开网页或预览项目', hint: '输入网址，或点击终端里的本地服务链接。', shownOnCanvas: '浏览器正在画布区域打开。切回「画布」后，这里会继续显示。',
-      errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的 HTTP 或 HTTPS 网址。', load: '页面加载失败，请检查网址或确认本地服务已启动。' },
+      open: '打开浏览器', close: '收起浏览器', address: '网址或本地文件路径', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开', newTab: '新建标签页', more: '更多', importCookies: '导入本机 Cookie',
+      empty: '在这里打开网页或预览项目', hint: '输入网址或本地 HTML 的完整路径。', shownOnCanvas: '浏览器正在画布区域打开。切回「画布」后，这里会继续显示。',
+      errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的网址、本地文件地址或完整文件路径。', load: '页面加载失败，请检查网址或确认本地服务已启动。' },
       inspiration: {
         title: '灵感导航', search: '搜索或输入网址', regionLabel: '站点地区', shuffle: '换一批',
         region: { domestic: '国内', overseas: '国际' },
