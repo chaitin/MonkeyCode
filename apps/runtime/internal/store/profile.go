@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 profile 路径、设备文件引用校验与 JSON 文件读写。
-// [OUTPUT]: 提供项目书签与草稿类型，以及项目读写、排序和草稿读取函数。
+// [OUTPUT]: 提供项目书签与含单段/多段引用快照的草稿类型，以及项目读写、排序和草稿读取函数。
 // [POS]: runtime 的 profile 数据文件边界；projects.json 与 drafts.json 按账号目录保存。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -58,8 +58,10 @@ type DraftFile struct {
 }
 
 type Draft struct {
-	Text  string      `json:"text"`
-	Files []DraftFile `json:"files"`
+	Text   string          `json:"text"`
+	Files  []DraftFile     `json:"files"`
+	Quote  *MessageQuote   `json:"quote,omitempty"`
+	Quotes []*MessageQuote `json:"quotes,omitempty"`
 }
 
 type DraftBook struct {
@@ -72,8 +74,10 @@ const maxDraftFiles = 100
 
 // RawDraft 是客户端给的草稿（未校验）。
 type RawDraft struct {
-	Text  any   `json:"text"`
-	Files []any `json:"files"`
+	Text   any             `json:"text"`
+	Files  []any           `json:"files"`
+	Quote  json.RawMessage `json:"quote,omitempty"`
+	Quotes json.RawMessage `json:"quotes,omitempty"`
 }
 
 // validateDraft 与 validateDraft 一致：空草稿等于没有草稿；超限或坏文件视为无效。
@@ -107,10 +111,14 @@ func validateDraft(raw RawDraft) (Draft, bool) {
 		}
 		files = append(files, draftFile)
 	}
-	if text == "" && len(files) == 0 {
+	quote, quotes, err := ParseMessageQuoteFields(raw.Quote, raw.Quotes)
+	if err != nil {
 		return Draft{}, false
 	}
-	return Draft{Text: text, Files: files}, true
+	if text == "" && len(files) == 0 && len(MessageQuotes(quote, quotes)) == 0 {
+		return Draft{}, false
+	}
+	return Draft{Text: text, Files: files, Quote: quote, Quotes: quotes}, true
 }
 
 // Drafts 读草稿本；单条坏了就当它不存在。

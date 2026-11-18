@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
  * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
- * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择。
+ * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
@@ -20,6 +20,7 @@ import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { followUiScale } from './ui-scale'
 import { BrowserPopups } from './browser/popups'
+import { installBrowserLocalFiles } from './browser/local-files.ts'
 import { EmbeddedDownloads } from './browser/embedded-downloads'
 import { installBrowserPermissions, forgetBrowserPermissions } from './browser/permissions'
 
@@ -52,8 +53,9 @@ export function browserTabId(scope: BrowserTarget): string {
   return tabId
 }
 
-/** 下载相关的宿主能力，测试里用替身注入 */
+/** 会话工作目录、页签持久化与下载的宿主能力，测试里用替身注入 */
 export interface BrowserHostOptions {
+  workspace(scope: WorkspaceScope): Promise<string>
   downloadsDir(): string
   fileExists(path: string): boolean
   notify(title: string, body: string, onClick?: () => void): void
@@ -70,6 +72,7 @@ const DOWNLOAD_LABELS: Record<Locale, { done: string; failed: string }> = {
 }
 
 const defaultOptions: BrowserHostOptions = {
+  workspace: async () => '',
   readWorkspace: () => undefined,
   saveWorkspace: () => {},
   removeWorkspace: () => {},
@@ -214,9 +217,9 @@ export class BrowserHost {
     return { tabs: pages.map(page => ({ ...page.state, ...(page.state.navigation ? { navigation: { ...page.state.navigation } } : {}) })), activeTabId: selected?.tabId ?? 'main' }
   }
 
-  /** 发现同会话全部 HTTP(S) 页面，包括后台检索页；不创建页面或改变可见性。 */
+  /** 发现同会话全部网页及本地预览，包括后台检索页；不创建页面或改变可见性。 */
   automationPages(scope: WorkspaceScope): { owner: WorkspaceOwner; contents: WebContents; tabId: string; active: boolean; downloads: EmbeddedDownloads }[] {
-    const pages = [...this.pages.values()].filter(page => page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && !page.owner.isDestroyed() && !page.view.webContents.isDestroyed() && /^https?:\/\//.test(page.view.webContents.getURL()))
+    const pages = [...this.pages.values()].filter(page => page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && !page.owner.isDestroyed() && !page.view.webContents.isDestroyed() && /^(?:https?|file):\/\//.test(page.view.webContents.getURL()))
       .map(page => ({ owner: page.owner, contents: page.view.webContents, tabId: page.tabId, active: page.visible }))
     return [...pages, ...this.popups.list(scope)].map(page => ({ ...page, downloads: this.automationDownloads }))
   }
@@ -256,6 +259,10 @@ export class BrowserHost {
     const isolated = session.fromPartition(partition)
     if (!this.permissionSessions.has(isolated)) {
       this.permissionSessions.add(isolated)
+      installBrowserLocalFiles(isolated, contentsId => {
+        const page = [...this.pages.values()].find(page => page.view.webContents.id === contentsId && !page.owner.isDestroyed() && !page.view.webContents.isDestroyed())
+        return page?.scope ?? this.popups.scope(contentsId)
+      }, scope => this.options.workspace(scope))
       installBrowserPermissions(isolated, scope.accountId, contents => this.popups.owns(scope.accountId, contents) || [...this.pages.values()].some(page => page.scope.accountId === scope.accountId && page.view.webContents === contents && !page.owner.isDestroyed()))
     }
     this.installDownloads(isolated, partition)

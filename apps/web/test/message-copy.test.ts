@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实转录、助手正文、折叠组件与页脚，隔离 DOM、会话状态与剪贴板替身。
- * [OUTPUT]: 验证复制范围随最外层过程开合、搜索展开与重挂变化，内部步骤和其他消息保持独立。
+ * [OUTPUT]: 验证复制范围随最外层过程开合、搜索展开与重挂变化，引用最终正文不展开过程，只有引用过程内正文才展开；内部步骤和其他消息保持独立。
  * [POS]: 消息复制的跨组件交互回归；保留真实展开状态传递，不连接运行时或读取文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -86,6 +86,19 @@ test('message copying follows only the outer process through toggles, search and
   await render()
   assert.equal(outer().getAttribute('aria-expanded'), 'false')
   await copy(answer)
+  const finalStart = whole.replace(/\s+/gu, ' ').indexOf('最终答复')
+  for (const id of ['a', 'b']) {
+    await render({ searchMatch: { messageId: id, source: 'quote', query: '最终答复', occurrence: 0, start: finalStart, end: finalStart + 4 } })
+    assert.equal(outer(id).getAttribute('aria-expanded'), 'false', '引用最终正文不打开执行过程')
+    await copy(answer, id)
+  }
+  await render({ searchMatch: { messageId: 'a', source: 'quote', query: '', occurrence: 0, start: 0, end: 0 } })
+  assert.equal(outer().getAttribute('aria-expanded'), 'false', '整条引用不打开执行过程')
+  await render({ searchMatch: { messageId: 'a', source: 'quote', query: '开始', occurrence: 0, start: 0, end: 2 } })
+  assert.equal(outer().getAttribute('aria-expanded'), 'true', '仅定位折叠过程内的正文时才展开')
+  await copy(whole)
+  await click(outer())
+  await render({ searchMatch: undefined })
   await click(outer())
   assert.equal(outer().getAttribute('aria-expanded'), 'true')
   await copy(whole)

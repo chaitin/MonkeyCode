@@ -821,6 +821,33 @@
       }
     },
     {
+      "name": "_monkeyai/session/delivery/result",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "确认原始发起连接的一次性展示结果，不重放打开动作",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "deliveryId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "dispatched",
+              "skipped",
+              "failed"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/session/messages",
       "direction": "client→runtime",
       "kind": "request",
@@ -835,6 +862,10 @@
             "optional": true
           },
           "cursor": {
+            "type": "string",
+            "optional": true
+          },
+          "messageId": {
             "type": "string",
             "optional": true
           },
@@ -895,6 +926,15 @@
           },
           "keepAttachments": {
             "type": "string[]",
+            "optional": true
+          },
+          "quote": {
+            "type": "object",
+            "optional": true,
+            "nullable": true
+          },
+          "quotes": {
+            "type": "array",
             "optional": true
           },
           "_meta": {
@@ -2790,6 +2830,12 @@
       "direction": "runtime→client",
       "kind": "request",
       "summary": "按投递引用读取交互正文；回答仍走持久受理入口"
+    },
+    {
+      "name": "_monkeyai/session/delivery",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "明确交付事实与仅面向发起连接的一次性展示意图"
     },
     {
       "name": "_monkeyai/session/message",

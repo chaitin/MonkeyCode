@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话 store、搜索与转录组件，可控历史读取、正文/工具/跨页小结通知、键盘和 DOM。
- * [OUTPUT]: 验证全历史查找不改阅读区、显式选择后跳转、换词清高亮、按钮回车、取消与缓存边界。
+ * [OUTPUT]: 验证全历史查找不改阅读区、显式选择后跳转、换词清高亮、引用居中及首末边界、闪两次及取消、按钮回车、取消与缓存边界。
  * [POS]: 当前对话搜索回归；不依赖运行时变更或浏览器原生查找。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -520,4 +520,74 @@ test('a selected cached result remains reachable after the latest page has moved
   assert.equal(fetches, 2)
   assert.deepEqual(f.store.getState().views.s!.messages.map(message => message.id), ['old'])
   assert.ok(f.container.querySelector('[data-message-id="old"][data-search-match]'))
+})
+
+test('引用定位只闪两次，取消后不复亮，搜索高亮不受影响', async t => {
+  const f = await fixture(t)
+  const registry = new Map<string, Set<Range>>()
+  const previous = new Map<string, PropertyDescriptor | undefined>(['CSS', 'Highlight'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]))
+  Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { highlights: registry } })
+  Object.defineProperty(globalThis, 'Highlight', { configurable: true, value: class extends Set<Range> { constructor(...ranges: Range[]) { super(ranges) } } })
+  t.after(() => {
+    for (const [name, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  })
+  await React.act(async () => f.patch({ messages: [message('latest', '前文 后段定位', 100, 'assistant')] }))
+  const location = { query: '后段定位', occurrence: 0, start: 3, end: 7 }
+  const navigate = async (quote = true) => {
+    await React.act(async () => f.store.getState().revealMessage('s', 'latest', null, { byId: true, search: { ...location, ...(quote ? { source: 'quote' as const } : {}) } }))
+    await f.dom.settle()
+  }
+  const tick = async (milliseconds: number) => { await React.act(async () => t.mock.timers.tick(milliseconds)) }
+  await navigate()
+  assert.equal([...registry.get('message-quote-navigation')!].map(range => range.toString()).join(''), '后段定位')
+  assert.equal(f.scrolls.at(-1)?.behavior, 'auto')
+  await tick(300)
+  assert.equal(registry.has('message-quote-navigation'), false)
+  await tick(300)
+  assert.equal(registry.has('message-quote-navigation'), true)
+  await tick(300)
+  assert.equal(registry.has('message-quote-navigation'), false)
+  assert.equal(f.store.getState().views.s!.searchMatch, undefined)
+
+  await navigate()
+  await React.act(async () => f.store.getState().clearSearchMatch('s'))
+  await tick(1200)
+  assert.equal(registry.has('message-quote-navigation'), false)
+
+  await navigate(false)
+  await tick(1500)
+  assert.equal(registry.has('conversation-search'), true)
+  assert.equal(registry.has('message-quote-navigation'), false)
+  await React.act(async () => f.store.getState().clearSearchMatch('s'))
+})
+
+test('引用按可见区域居中并受首末边界限制，搜索仍定位顶部', async t => {
+  const f = await fixture(t)
+  await React.act(async () => f.patch({ messages: [message('latest', '前文 后段定位', 100, 'assistant')] }))
+  const scroller = f.scrollRef.current!
+  scroller.getBoundingClientRect = () => ({ top: 100, bottom: 700, height: 600 } as DOMRect)
+  Object.defineProperties(scroller, { clientHeight: { configurable: true, value: 600 }, scrollHeight: { configurable: true, value: 2000 } })
+  let targetTop = 750
+  const bounds = () => ({ top: targetTop, bottom: targetTop + 20, height: 20 } as DOMRect)
+  window.Range.prototype.getBoundingClientRect = bounds
+  f.container.querySelector<HTMLElement>('[data-message-id="latest"]')!.getBoundingClientRect = bounds
+  const jump = async (quote = true, entire = false) => {
+    const location = entire ? { query: '', occurrence: 0, start: 0, end: 0 } : { query: '后段定位', occurrence: 0, start: 3, end: 7 }
+    await React.act(async () => f.store.getState().revealMessage('s', 'latest', null, { byId: true, search: { ...location, ...(quote ? { source: 'quote' as const } : {}) } }))
+    await f.dom.settle()
+    const top = f.scrolls.at(-1)?.top
+    await React.act(async () => f.store.getState().clearSearchMatch('s'))
+    return top
+  }
+  assert.equal(await jump(), 497, '引用文字的中心对齐可见区域中心')
+  targetTop = -300
+  assert.equal(await jump(), 0, '开头空间不足时不越过顶部')
+  targetTop = 2000
+  assert.equal(await jump(), 1400, '末尾空间不足时不越过底部')
+  targetTop = 750
+  assert.equal(await jump(true, true), 497, '整条引用也按实际消息范围居中')
+  assert.equal(await jump(false), 775, '普通搜索仍保留顶部 12px 间距')
 })

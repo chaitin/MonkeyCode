@@ -1,5 +1,5 @@
 // [INPUT]: 依赖资源目录、Library 解析、知识库权限校验、共享的目录重试与错误提示规则、技能包和会话准备期限。
-// [OUTPUT]: 按模型工具名上限准备专家、技能与资源配置；新建重试固定默认选择并按最新目录校验，目录过期、凭证失效或授权方式不再支持绑定时同步一次，持续凭证失效时点名连接器；维护会话采用结果。
+// [OUTPUT]: 准备专家、技能与资源配置，不按工具名长度过滤；新建重试固定默认选择并按最新目录校验，目录过期、凭证失效或授权方式不再支持绑定时同步一次，持续凭证失效时点名连接器；维护会话采用结果。
 // [POS]: 创建与输入准备的资源阶段；默认库失效时跳过，显式选库严格校验，为后续引擎激活提供配置。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -20,8 +20,7 @@ import (
 
 // prepareNew 在管理器锁外调用：确定专家、初始选择并解析连接，登记一份准备期引用（成功后由调用方释放）。
 // 目录过期、凭证失效或不支持绑定时同步一次，保留本次默认选择并按新目录重新准备。每次失败都释放本次准备引用。
-// limit 是新会话模型的工具名上限。
-func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool, deadline time.Time, limit int) (*Prepared, error) {
+func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool, deadline time.Time) (*Prepared, error) {
 	if r.deps.capabilities != nil {
 		r.deps.capabilities.Ready(ctx)
 	}
@@ -34,7 +33,7 @@ func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []s
 		if err != nil {
 			return nil, err
 		}
-		resolved, err := r.resolvePrepared(ctx, prepared, limit)
+		resolved, err := r.resolvePrepared(ctx, prepared)
 		if err == nil {
 			return resolved, nil
 		}
@@ -209,7 +208,7 @@ func (r *Resources) prepare(ctx context.Context, expertID string, changes []stor
 		r.RefreshCatalogs()
 	}
 	preparationID := "create-" + uuid.NewString()
-	if err := r.library().Retain(preparationID, r.library().Configuration(1, r.deps.apiKey(), expert, &preferences, nil, 0), expert); err != nil {
+	if err := r.library().Retain(preparationID, r.library().Configuration(1, r.deps.apiKey(), expert, &preferences, nil), expert); err != nil {
 		return nil, err
 	}
 	return &Prepared{Expert: expert, Preferences: preferences, PreparationID: preparationID}, nil
@@ -410,7 +409,7 @@ func (r *Resources) prepareSelected(ctx context.Context, preferences store.Resou
 	return changed, nil
 }
 
-func (r *Resources) resolvePrepared(ctx context.Context, prepared *Prepared, limit int) (*Prepared, error) {
+func (r *Resources) resolvePrepared(ctx context.Context, prepared *Prepared) (*Prepared, error) {
 	catalog := r.library().CurrentRevision()
 	resolved, err := r.library().ResolveConnectors(ctx, prepared.Preferences, prepared.Expert)
 	if err != nil {
@@ -426,7 +425,7 @@ func (r *Resources) resolvePrepared(ctx context.Context, prepared *Prepared, lim
 		r.deps.capabilities.Ready(ctx)
 	}
 	// 能力在会话拿到 ID 和工作目录之后再装（NewSession），这里只是账号资源
-	config := r.library().Configuration(1, r.deps.apiKey(), prepared.Expert, &bound, resolved.Connectors, limit)
+	config := r.library().Configuration(1, r.deps.apiKey(), prepared.Expert, &bound, resolved.Connectors)
 	if problem := r.nameProblem(config, prepared.Expert); problem != "" {
 		return nil, errors.New(problem)
 	}

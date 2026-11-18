@@ -1,5 +1,5 @@
 // [INPUT]: 依赖启动配置、宿主握手、服务器 TLS 策略、App、本机 HTTP/设计资源服务与退出信号。
-// [OUTPUT]: 提供托管和独立 serve 共用的启动、服务端 CA 范围、状态观测及有界收尾。
+// [OUTPUT]: 绑定本机交付 MCP；提供托管和独立 serve 共用的启动、服务端 CA 范围、状态观测及有界收尾。
 // [POS]: 两种部署方式共享执行生命周期；只有托管入口把 stdin EOF 解释为退出。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -141,8 +141,9 @@ func runRuntime(ctx context.Context, opts app.Options, token, origin string, rea
 	}
 	files := httpserver.NewWorkspaceFiles(a.WorkspaceCwd)
 	server, err = httpserver.Start(httpserver.Options{
-		Knowledge: http.HandlerFunc(a.KnowledgeHTTP),
-		Origins:   origins, Token: token, Log: func(line string) { logf("%s", line) },
+		Deliveries: http.HandlerFunc(a.DeliveriesHTTP),
+		Knowledge:  http.HandlerFunc(a.KnowledgeHTTP),
+		Origins:    origins, Token: token, Log: func(line string) { logf("%s", line) },
 		ACP: func(ws *websocket.Conn, page bool) {
 			logf("acp connection opened (websocket)")
 			conn := a.Connect(ctx, &httpserver.WebSocketTransport{Conn: ws}, page)

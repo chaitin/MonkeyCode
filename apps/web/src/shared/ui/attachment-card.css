@@ -1,0 +1,115 @@
+/*
+ * [INPUT]: 附件网格、类型图标或缩略图、单行标题与可选操作。
+ * [OUTPUT]: 输入区和消息附件每行一个，统一使用 28px 高的无边框附件条；用户消息附件保留 240px 宽并靠右逐项排列，窄栏收缩，长标题不撑开列。
+ * [POS]: 不读取附件数据，只统一附件入口的视觉，不改变正文媒体预览。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.attachment-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attachment-grid > * { min-width: 0; }
+.attachment-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 65%, transparent);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  text-decoration: none;
+}
+.attachment-card-preview {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--muted-foreground);
+}
+.attachment-card-preview > svg { width: 16px; height: 16px; }
+.attachment-card .attachment-card-content {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.attachment-card-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachment-card .attachment-card-action {
+  position: static;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  box-shadow: none;
+}
+.attachment-card .attachment-card-action:hover { background: var(--accent); color: var(--foreground); }
+:is(button, a).attachment-card:hover { background: var(--accent); }
+:is(button, a).attachment-card:focus-visible, .attachment-card-content:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.attachment-card-preview .attachment-image[data-variant='thumb'] {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 3px;
+}
+.attachment-card-preview .attachment-image[data-variant='thumb'] > img { object-fit: cover; }
+.attachment-card-preview .attachment-image-fallback { justify-content: center; padding: 0; }
+.attachment-card-preview :is(.attachment-image-name, .attachment-image-hint) { display: none; }
+.message-attachments { max-width: 640px; }
+.chat-message[data-role='user'] > .message-attachments {
+  justify-items: end;
+}
+.chat-message[data-role='user'] > .message-attachments > * {
+  width: 240px;
+  max-width: 100%;
+}
+.assistant-attachments .markdown-file-row { display: block; }
+.assistant-attachments .markdown-file-reference.attachment-card {
+  display: flex;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 0;
+  background: color-mix(in srgb, var(--muted) 65%, transparent);
+  color: var(--foreground);
+  font-size: 12px;
+  text-align: left;
+}
+.assistant-attachments button.attachment-card:hover { background: var(--accent); text-decoration: none; }

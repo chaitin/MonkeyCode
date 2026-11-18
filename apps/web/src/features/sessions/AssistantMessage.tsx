@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、当前会话任务名称、共用最终答复分界、外层过程展开回调、来源会话和文件、浏览器打开回调与页面传入的摘要开关。
- * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；查看结果与停止任务在原任务 ID 位置显示对应任务名称，单操作及多操作批次保持同样规则，原始调用记录不变；任务更新保留真实操作并以动作加 subject 展示，不被长描述或父脚本摘要覆盖，不从源码猜测名称；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；真实工具与技能搜索显示动作及查询，普通步骤与单操作批次均不被小结覆盖，不解析脚本；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览，二者允许拖选复制且不误触导航，网址使用关闭原生拖放的文字链接；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，摘要生成缺省关闭，开启摘要时多操作批次默认收起；关闭摘要时只显示“批量执行”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。消息确认结束后将最终正文之前的过程收进一个默认折叠入口，内部执行段直接展示步骤而不重复同名折叠，思考和工具详情仍独立展开；面板保留挂载且每次开合均按真实高度过渡，搜索定位会揭示该入口，压缩、错误与历史兼容提醒保持可见。
- * [POS]: 会话消息展示；助手附件独立可见，工具文件经执行设备验证后导航，复用正文的点击再验证与来源身份；压缩完成以简短信息行展示，活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
+ * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；查看结果与停止任务在原任务 ID 位置显示对应任务名称，单操作及多操作批次保持同样规则，原始调用记录不变；任务更新保留真实操作并关联真实任务名称，找不到名称时仅显示动作，不展示 ID，不被长描述或父脚本摘要覆盖，不从源码猜测名称；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；真实工具与技能搜索显示动作及查询，普通步骤与单操作批次均不被小结覆盖，不解析脚本；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览，二者允许拖选复制且不误触导航，网址使用关闭原生拖放的文字链接；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，摘要生成缺省关闭，开启摘要时多操作批次默认收起；关闭摘要时只显示“批量执行”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。同一轮生成图片汇总为一个主图和右侧可滚动缩略图组件，独立于正文分段与执行过程折叠，实时追加不重置选择。消息确认结束后将最终正文之前的过程收进一个默认折叠入口，内部执行段直接展示步骤而不重复同名折叠，思考和工具详情仍独立展开；面板保留挂载且每次开合均按真实高度过渡，搜索定位会揭示该入口，引用最终正文不展开该入口，仅引用过程内的正文时按需展开，压缩、错误与历史兼容提醒保持可见。
+ * [POS]: 任务引用仅显示动作及真实名称，不沿用批次小结；会话消息展示；助手附件独立可见且相邻文件共用等宽网格，工具文件经执行设备验证后导航，复用正文的点击再验证与来源身份；压缩完成以简短信息行展示，活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { memo, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon, BookOpen01Icon, CodeIcon, ComputerTerminal01Icon, File01Icon, FileEditIcon, Globe02Icon, Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
@@ -14,6 +14,8 @@ import { useMessageFiles } from './useMessageFiles'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { FileReference, MarkdownFileContext } from '@/shared/markdown/MarkdownFile'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
+import '@/shared/ui/attachment-card.css'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { continuedAgentId, describeTool, describeToolBatch, inputRecord, inputText, toolIdentity } from '@/entities/tool-call/presentation'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
@@ -22,6 +24,7 @@ import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { ToolName } from '@/entities/tool-call/ToolName'
 import type { ViewToolCall } from './store'
 import { completedReplyStart, groupAssistantParts, type ProcessBlock } from './message-blocks'
+import { searchRanges, type SearchLocation } from './conversation-search-text'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { HistoryNotice } from './HistoryNotice'
@@ -64,6 +67,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   parts,
   toolCalls,
   tasks,
+  taskSubjects,
   streaming,
   running,
   cwd = '',
@@ -71,6 +75,9 @@ export const AssistantMessage = memo(function AssistantMessage({
   onOpenWorkspaceFile,
   onOpenBrowser,
   inlineGeneratedImages = true,
+  imageCalls,
+  selectedImageId,
+  onSelectImage,
   summariesEnabled = true,
   completed = false,
   searchSelection,
@@ -80,6 +87,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   parts: MessagePart[]
   toolCalls: Record<string, ViewToolCall>
   tasks?: readonly SessionTask[]
+  taskSubjects?: ReadonlyMap<string, string>
   streaming: boolean
   running: boolean
   cwd?: string
@@ -88,6 +96,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   onOpenBrowser?: (url: string) => void
   /** 设计任务的图落在画布上，不再在对话里重复贴一张。 */
   inlineGeneratedImages?: boolean
+  /** 转录按真实轮次注入整轮图片；独立消息入口默认汇总自身全部分片。 */
+  imageCalls?: readonly ViewToolCall[]
+  selectedImageId?: string
+  onSelectImage?: (imageId: string) => void
   summariesEnabled?: boolean
   completed?: boolean
   searchSelection?: object
@@ -100,6 +112,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     .map(id => toolCalls[id]).filter(isVideoGeneration), [parts, toolCalls])
   const mediaCalls = useMemo(() => [...new Set(parts.flatMap(part => part.type === 'tool_call' ? [part.toolCallId] : []))].map(id => toolCalls[id]), [parts, toolCalls])
   const pendingVideos = useMemo(() => mediaCalls.filter(call => isPendingVideoGeneration(call, running)), [mediaCalls, running])
+  const pictures = useMemo(() => (imageCalls ?? mediaCalls).filter((call): call is ViewToolCall => inlineGeneratedImages ? isImageGeneration(call) : isPendingImageGeneration(call, running)), [imageCalls, mediaCalls, inlineGeneratedImages, running])
   // 回复里引用的工作区图片经本会话读取，相对路径按会话工作目录解析，工作区之外的读不到；远程图片点击后由宿主抓取
   const images = useMemo<MarkdownImages | undefined>(
     () =>
@@ -120,13 +133,13 @@ export const AssistantMessage = memo(function AssistantMessage({
         if (block.type === 'compaction') return <CompactionNotice key={block.index} part={block.part} />
         if (block.type === 'error') return <ErrorNotice key={block.index} part={block.part} />
         if (block.type === 'history_notice') return <HistoryNotice key={block.index} part={block.part} />
-        const pictures = sessionId ? imageCallsIn(block, toolCalls, inlineGeneratedImages, running) : []
-        return [
+        return (
           <ExecutionTrace
             key={block.index}
             block={block}
             toolCalls={toolCalls}
             tasks={tasks}
+            taskSubjects={taskSubjects}
             running={running}
             current={streaming && index === blocks.length - 1}
             lastPartIndex={parts.length - 1}
@@ -136,21 +149,39 @@ export const AssistantMessage = memo(function AssistantMessage({
             onOpenBrowser={onOpenBrowser}
             summariesEnabled={summariesEnabled}
             embedded={foldHistory}
-          />,
-          pictures.length ? <GeneratedImageRow key={`${block.index}-images`} label={copy('row', 'imageGeneration.row')}>{pictures.map(call => <GeneratedImage key={call.id} sessionId={sessionId!} call={call} />)}</GeneratedImageRow> : null,
-        ]
+          />
+        )
       }
+  const renderBlocks = (items: typeof blocks, offset = 0) => {
+    const rendered: ReactNode[] = []
+    for (let index = 0; index < items.length; index++) {
+      const block = items[index]!
+      if (block.type !== 'file') { rendered.push(renderBlock(block, offset + index)); continue }
+      const attachments: ReactNode[] = []
+      let next = block
+      while (true) {
+        attachments.push(<AssistantAttachment key={next.index} part={next.part} />)
+        const following = items[index + 1]
+        if (following?.type !== 'file') break
+        index++
+        next = following
+      }
+      rendered.push(<div key={'files:' + block.index} className="assistant-attachments attachment-grid">{attachments}</div>)
+    }
+    return rendered
+  }
   return (
     <MarkdownFileContext.Provider value={fileReferences ?? null}>
       {foldHistory ? <>
         <CompletedHistory searchSelection={searchSelection} onOpenChange={onHistoryOpenChange}>
           <div className="flex min-w-0 flex-col gap-2">
-            {history.filter(block => block.type !== 'error' && block.type !== 'compaction' && block.type !== 'history_notice' && block.type !== 'file').map(renderBlock)}
+            {renderBlocks(history.filter(block => block.type !== 'error' && block.type !== 'compaction' && block.type !== 'history_notice' && block.type !== 'file'))}
           </div>
         </CompletedHistory>
-        {history.filter(block => block.type === 'error' || block.type === 'compaction' || block.type === 'history_notice' || block.type === 'file').map(renderBlock)}
-        {blocks.slice(finalIndex).map((block, index) => renderBlock(block, finalIndex + index))}
-      </> : blocks.map(renderBlock)}
+        {renderBlocks(history.filter(block => block.type === 'error' || block.type === 'compaction' || block.type === 'history_notice' || block.type === 'file'))}
+        {renderBlocks(blocks.slice(finalIndex), finalIndex)}
+      </> : renderBlocks(blocks)}
+      {sessionId && pictures.length > 0 && <GeneratedImageRow key="generated-images" label={copy('row', 'imageGeneration.row')} selectedId={selectedImageId} onSelect={onSelectImage}>{pictures.map(call => <GeneratedImage key={call.id} sessionId={sessionId} call={call} />)}</GeneratedImageRow>}
       {sessionId && pendingVideos.map(call => <GeneratingVideo key={call.id} call={call} />)}
       {sessionId && videos.map(call => <GeneratedVideo key={call.id} sessionId={sessionId} call={call} />)}
     </MarkdownFileContext.Provider>
@@ -159,9 +190,9 @@ export const AssistantMessage = memo(function AssistantMessage({
 
 function AssistantAttachment({ part }: { part: Extract<MessagePart, { type: 'file' }> }) {
   const files = useContext(MarkdownFileContext)
-  const content = <><HugeiconsIcon icon={File01Icon} size={14} aria-hidden="true" /><span className="markdown-file-name">{part.name}</span></>
+  const content = <><span className="attachment-card-preview"><FileTypeIcon path={part.name} size={20} /></span><span className="markdown-file-name attachment-card-title">{part.name}</span></>
   return <div className="markdown-file-row">
-    {files ? <FileReference candidate={{ path: part.uri }}>{content}</FileReference> : <span>{content}</span>}
+    {files ? <FileReference className="attachment-card" candidate={{ path: part.uri }}>{content}</FileReference> : <span className="attachment-card" title={part.name}>{content}</span>}
   </div>
 }
 
@@ -169,7 +200,26 @@ function CompletedHistory({ searchSelection, onOpenChange, children }: { searchS
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const [revealed, setRevealed] = useState<object>()
-  const reveal = Boolean(searchSelection && searchSelection !== revealed)
+  const panel = useRef<HTMLDivElement>(null)
+  const quoteSelection = searchSelection && 'source' in searchSelection && searchSelection.source === 'quote' ? searchSelection as SearchLocation & { source: 'quote' } : undefined
+  const reveal = Boolean(searchSelection && searchSelection !== revealed && !quoteSelection)
+  useLayoutEffect(() => {
+    if (!quoteSelection) return
+    const content = panel.current
+    const row = content?.closest<HTMLElement>('[data-message-id]')
+    if (!content || !row) return
+    // 引用最终正文不展开过程，只揭示实际选段所在的折叠正文。
+    const inside = searchRanges(row, quoteSelection).some(range => {
+      let node = range.startContainer
+      while (!content.contains(node)) {
+        const root = node.getRootNode()
+        if (!(root instanceof ShadowRoot)) return false
+        node = root.host
+      }
+      return true
+    })
+    if (inside) setExpanded(true)
+  }, [quoteSelection])
   useEffect(() => {
     if (!reveal) return
     setRevealed(searchSelection)
@@ -187,30 +237,18 @@ function CompletedHistory({ searchSelection, onOpenChange, children }: { searchS
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
         <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
       </CollapsibleTrigger>
-      <CollapsibleContent keepMounted className="completed-reply-history-panel" role="region" aria-label={label}>
+      <CollapsibleContent ref={panel} keepMounted className="completed-reply-history-panel" role="region" aria-label={label}>
         {children}
       </CollapsibleContent>
     </Collapsible>
   )
 }
 
-/** 图片跟在包含这次生成的执行段后面，后续正文仍留在原位；同一调用只出现一次。 */
-function imageCallsIn(block: ProcessBlock, toolCalls: Record<string, ViewToolCall>, inlineGeneratedImages: boolean, running: boolean) {
-  const seen = new Set<string>()
-  return block.steps.flatMap(({ part }) => {
-    if (part.type !== 'tool_call' || seen.has(part.toolCallId)) return []
-    const call = toolCalls[part.toolCallId]
-    const visible = inlineGeneratedImages ? isImageGeneration(call) : isPendingImageGeneration(call, running)
-    if (!visible) return []
-    seen.add(part.toolCallId)
-    return [call]
-  })
-}
-
 function ExecutionTrace({
   block,
   toolCalls,
   tasks,
+  taskSubjects,
   running,
   current,
   lastPartIndex,
@@ -224,6 +262,7 @@ function ExecutionTrace({
   block: ProcessBlock
   toolCalls: Record<string, ViewToolCall>
   tasks?: readonly SessionTask[]
+  taskSubjects?: ReadonlyMap<string, string>
   running: boolean
   current: boolean
   lastPartIndex: number
@@ -271,7 +310,7 @@ function ExecutionTrace({
               <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
             ) : (
               <ToolStep
-                call={toolCalls[part.toolCallId]} tasks={tasks} running={running} cwd={cwd} sessionId={sessionId}
+                call={toolCalls[part.toolCallId]} tasks={tasks} taskSubjects={taskSubjects} running={running} cwd={cwd} sessionId={sessionId}
                 onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser}
                 programOpen={program ? programs[call.id] ?? (!summariesEnabled && children.length > 1) : undefined}
                 summariesEnabled={summariesEnabled}
@@ -329,7 +368,7 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
   )
 }
 
-function ToolStep({ call, tasks, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, programAutoExpanded = false, onProgramOpenChange, nestedCalls = [], summariesEnabled = true }: { call: ViewToolCall; tasks?: readonly SessionTask[]; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; programAutoExpanded?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[]; summariesEnabled?: boolean }) {
+function ToolStep({ call, tasks, taskSubjects, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, programAutoExpanded = false, onProgramOpenChange, nestedCalls = [], summariesEnabled = true }: { call: ViewToolCall; tasks?: readonly SessionTask[]; taskSubjects?: ReadonlyMap<string, string>; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; programAutoExpanded?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[]; summariesEnabled?: boolean }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const selection = useContext(ToolSearchContext)
@@ -339,7 +378,7 @@ function ToolStep({ call, tasks, running, cwd, sessionId, onOpenWorkspaceFile, o
   const [open, setOpen] = useToolSearchOpen(programOpen ?? expanded, onProgramOpenChange ?? setExpanded, [call.id])
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
   const labels = useServerLabels()
-  const { action, summary, fullSummary, code, isPath, target, filePath, scriptName } = describeTool(call, cwd, labels, tasks)
+  const { action, summary, fullSummary, code, isPath, target, filePath, scriptName } = describeTool(call, cwd, labels, tasks, taskSubjects)
   const fileReferences = useContext(MarkdownFileContext)
   const identity = action === 'other' && call.name ? toolIdentity(call.name, labels) : null
   const program = action === 'executeCode'
@@ -348,22 +387,23 @@ function ToolStep({ call, tasks, running, cwd, sessionId, onOpenWorkspaceFile, o
   const hasDetail = searching || recordShown || (!program || !hasChildren) && (call.input !== undefined || call.output !== undefined)
   const commandDescription = action === 'command' || action === 'commandBackground' ? inputText(inputRecord(call.input), 'description').trim() : ''
   const operationNames = nestedCalls.map(child => {
-    const described = describeTool(child, cwd, labels, tasks)
-    const description = described.action === 'taskUpdate' || described.action === 'toolSearch' || described.action === 'skillSearch' ? '' : inputText(inputRecord(child.input), 'description').trim()
+    const described = describeTool(child, cwd, labels, tasks, taskSubjects)
+    const description = described.action === 'taskUpdate' || described.action === 'taskOutput' || described.action === 'taskStop' || described.action === 'toolSearch' || described.action === 'skillSearch' ? '' : inputText(inputRecord(child.input), 'description').trim()
     return { action: described.action, description, label: described.action === 'workflow' && described.summary ? [t('tools.actions.workflow'), described.summary].join(' ') : description || [t('tools.actions.' + described.action), described.summary].filter(Boolean).join(' ') }
   })
-  const batchOperations = describeToolBatch(nestedCalls, cwd, labels, t('tools.targetSeparator'), tasks)
+  const batchOperations = describeToolBatch(nestedCalls, cwd, labels, t('tools.targetSeparator'), tasks, taskSubjects)
   const batchLabel = (full: boolean) => batchOperations.map(item => [t('tools.actions.' + item.action), full ? item.fullSummary : item.summary].filter(Boolean).join(' ')).join(' / ')
   const plainBatch = !summariesEnabled && operationNames.length > 1
   const programLabel = plainBatch ? t('tools.batchCall') : summary || (operationNames.length > 1 ? batchLabel(false)
     : (operationNames[0]?.label ?? t(active ? 'tools.preparing' : 'tools.runScript')))
-  const singlePresentation = singleChild ? describeTool(singleChild, cwd, labels, tasks) : undefined
+  const singlePresentation = singleChild ? describeTool(singleChild, cwd, labels, tasks, taskSubjects) : undefined
   const singleSearch = singlePresentation?.action === 'toolSearch' || singlePresentation?.action === 'skillSearch'
-  const programFullSummary = singleSearch ? [t('tools.actions.' + singlePresentation.action), singlePresentation.fullSummary].filter(Boolean).join(' ') : plainBatch ? programLabel : operationNames.length > 1 ? [summary, batchLabel(true)].filter(Boolean).join(' / ') : operationNames[0]?.action === 'taskUpdate' ? operationNames[0].label : fullSummary
+  const programFullSummary = singleSearch ? [t('tools.actions.' + singlePresentation.action), singlePresentation.fullSummary].filter(Boolean).join(' ') : plainBatch ? programLabel : operationNames.length > 1 ? [summary, batchLabel(true)].filter(Boolean).join(' / ') : singlePresentation && ['taskUpdate', 'taskOutput', 'taskStop'].includes(singlePresentation.action) ? operationNames[0].label : fullSummary
   const singleObject = singlePresentation?.scriptName || (singleSearch || singlePresentation?.isPath || singlePresentation?.target?.kind === 'url' || singlePresentation?.action === 'patch' || singlePresentation?.action === 'taskUpdate' || singlePresentation?.action === 'taskOutput' || singlePresentation?.action === 'taskStop' ? singlePresentation.summary : '')
   const workflowName = action === 'workflow' ? summary : singlePresentation?.action === 'workflow' ? singlePresentation.summary : ''
-  const taskUpdateLabel = action === 'taskUpdate' || singlePresentation?.action === 'taskUpdate' ? t('tools.actions.taskUpdate') : ''
-  const label = (singleSearch ? t('tools.actions.' + singlePresentation.action) : '') || taskUpdateLabel || (workflowName ? [t('tools.actions.workflow'), workflowName].join(' ') : '') || (program ? singleObject ? summary || operationNames[0].description || t('tools.actions.' + singlePresentation!.action) : programLabel : commandDescription || t('tools.actions.' + action))
+  const taskAction = singlePresentation?.action ?? action
+  const taskLabel = ['taskUpdate', 'taskOutput', 'taskStop'].includes(taskAction) ? t('tools.actions.' + taskAction) : ''
+  const label = (singleSearch ? t('tools.actions.' + singlePresentation.action) : '') || taskLabel || (workflowName ? [t('tools.actions.workflow'), workflowName].join(' ') : '') || (program ? singleObject ? summary || operationNames[0].description || t('tools.actions.' + singlePresentation!.action) : programLabel : commandDescription || t('tools.actions.' + action))
   const showSingleObject = Boolean(singleObject && !label.includes(singleObject))
   const caption = singleObject && label.endsWith(singleObject) ? label.slice(0, -singleObject.length).replace(/[\s·]+$/, '') : (showSingleObject ? label : '')
   const operationIcons = (program ? operationNames : [{ action }]).map(({ action }) => toolActionIcons[action] ?? Settings02Icon)
@@ -423,7 +463,7 @@ function ToolStep({ call, tasks, running, cwd, sessionId, onOpenWorkspaceFile, o
         {!singleChild && hasChildren && <ol className="execution-steps execution-program-steps">
           {nestedCalls.map(child => <li key={child.id} className="execution-step">
             {child.name === 'Agent' || continuedAgentId(child) ? <SubagentStep call={child} running={running} cwd={cwd} sessionId={sessionId} />
-              : <ToolStep call={child} tasks={tasks} running={running} cwd={cwd} sessionId={sessionId} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} summariesEnabled={summariesEnabled} />}
+              : <ToolStep call={child} tasks={tasks} taskSubjects={taskSubjects} running={running} cwd={cwd} sessionId={sessionId} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} summariesEnabled={summariesEnabled} />}
           </li>)}
         </ol>}
         {hasDetail && (!singleChild || searching || recordShown) && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} recordOnly />}

@@ -1,7 +1,7 @@
 // [INPUT]: 依赖引擎服务名分配、真实资源库与可控的连接器目录替身。
 // [OUTPUT]: 验证服务名确定、短且只含协议接受的字符，撞名逐档加长（目录外的连接器也一起分配）；resource_config 用派生的
-// 服务名并保留展示名称、按服务键读选择，名字不被模型接受的连接器工具不下发，专家必需的连接器因此不可用时拦住发送。
-// [POS]: 用户反馈工具名超过 128 个字符导致整轮失败的回归测试。
+// 服务名并保留展示名称、按服务键读选择，保留长名称工具，仅对名称字符不受支持的必需连接器拦住发送。
+// [POS]: 连接器名称适配、选择与工具可用性的回归测试。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -100,7 +100,7 @@ func TestConfigurationUsesServerNamesAndPreferenceKeys(t *testing.T) {
 		ToolStates:        map[string]map[string]bool{store.ConnectorServerKey(reportedConnector): {"search": false}, "飞书": {"send": false}},
 		ConnectorBindings: map[string]string{},
 	}
-	config := library.Configuration(1, "gateway-key", nil, &prefs, []map[string]any{connector}, 64)
+	config := library.Configuration(1, "gateway-key", nil, &prefs, []map[string]any{connector})
 	servers := map[string]int{}
 	for i, server := range config.MCPConfig.Servers {
 		servers[server.PreferenceKey] = i
@@ -116,25 +116,8 @@ func TestConfigurationUsesServerNamesAndPreferenceKeys(t *testing.T) {
 	if wanzhong.Name != "coqwcog" || wanzhong.DisplayName != "万众" || !*wanzhong.Enabled || wanzhong.ToolStates["search"] {
 		t.Fatalf("connector reads its choices by server key: %+v", wanzhong)
 	}
-	// 64 的上限下，95 个字符的那个工具不下发；停用的工具本来就不在白名单里
-	if strings.Join(wanzhong.ToolFilter.Whitelist, ",") != "search" {
-		t.Fatalf("over-limit tools must be dropped: %v", wanzhong.ToolFilter.Whitelist)
-	}
-	wide := library.Configuration(1, "gateway-key", nil, &prefs, []map[string]any{connector}, 128)
-	for _, server := range wide.MCPConfig.Servers {
-		if server.PreferenceKey == store.ConnectorServerKey(reportedConnector) && len(server.ToolFilter.Whitelist) != 2 {
-			t.Fatalf("within 128 both tools are sent: %v", server.ToolFilter.Whitelist)
-		}
-	}
-	for _, server := range config.MCPConfig.Servers {
-		if server.ToolFilter == nil {
-			continue
-		}
-		for _, tool := range server.ToolFilter.Whitelist {
-			if full := "mcp__" + server.Name + "__" + tool; len(full) > 64 {
-				t.Fatalf("%s exceeds the limit", full)
-			}
-		}
+	if len(wanzhong.ToolFilter.Whitelist) != 2 || len(wanzhong.DroppedTools) != 0 || len(wanzhong.ToolFilter.Blacklist) != 0 {
+		t.Fatalf("long tools must remain available: %+v", wanzhong)
 	}
 	// 送给引擎的 JSON 不带服务键
 	if data, _ := json.Marshal(config); strings.Contains(string(data), "server/") || strings.Contains(string(data), "PreferenceKey") {
@@ -152,38 +135,38 @@ func TestConfigurationDisablesConnectorWithoutToolsByID(t *testing.T) {
 	}
 	library := NewLibrary(profile, local, &connectorSource{ready: true, connectors: []map[string]any{connector}}, func(string) {})
 	prefs := store.ResourcePreferences{Enabled: map[string]bool{store.ConnectorEnabledKey(reportedConnector): true}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}
-	config := library.Configuration(1, "gateway-key", nil, &prefs, []map[string]any{connector}, 128)
+	config := library.Configuration(1, "gateway-key", nil, &prefs, []map[string]any{connector})
 	if len(config.MCPConfig.Servers) != 1 || *config.MCPConfig.Servers[0].Enabled {
 		t.Fatalf("a connector with no usable tools stays off: %+v", config.MCPConfig.Servers)
 	}
 }
 
-func TestConfigurationNeverReleasesOverLimitTools(t *testing.T) {
+func TestConfigurationNeverReleasesInvalidToolNames(t *testing.T) {
 	profile := t.TempDir()
 	local := store.NewLocalConfig(profile, make([]byte, 32), true)
-	long := strings.Repeat("x", 60)
+	long := "admin.tools.list"
 	gateway := map[string]any{"authentication": "api_key", "transport": "streamable_http", "required_scope": "mcp:invoke", "url": "https://gateway.invalid/mcp"}
 	only := map[string]any{"id": reportedConnector, "authorization_mode": "none", "authorization_status": "not_required", "capabilities": []any{"invoke"}, "mcp_gateway": gateway,
 		"tools": []any{map[string]any{"name": long}}}
 	library := NewLibrary(profile, local, &connectorSource{ready: true, connectors: []map[string]any{only}}, func(string) {})
 	prefs := store.ResourcePreferences{Enabled: map[string]bool{store.ConnectorEnabledKey(reportedConnector): true}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}
-	// 工具全部超限：白名单为空在引擎里表示不限，用户明确打开了也必须停用，并把超限的工具拉黑
-	server := library.Configuration(1, "gateway-key", nil, &prefs, []map[string]any{only}, 64).MCPConfig.Servers[0]
+	// 名称字符全部不受支持：空白名单不能使它们被重新放行。
+	server := library.Configuration(1, "gateway-key", nil, &prefs, []map[string]any{only}).MCPConfig.Servers[0]
 	if *server.Enabled || len(server.ToolFilter.Whitelist) != 0 || strings.Join(server.ToolFilter.Blacklist, ",") != long {
-		t.Fatalf("a connector whose tools are all over the limit must stay off with them blacklisted: %+v %+v", server, server.ToolFilter)
+		t.Fatalf("a connector whose tool names are all invalid must stay off with them blacklisted: %+v %+v", server, server.ToolFilter)
 	}
-	// 专家的白名单会改写过滤器：超限的工具靠黑名单挡住
+	// 专家的白名单不能重新放行不支持的名称字符。
 	mixed := map[string]any{"id": reportedConnector, "authorization_mode": "none", "authorization_status": "not_required", "capabilities": []any{"invoke"}, "mcp_gateway": gateway,
 		"tools": []any{map[string]any{"name": long}, map[string]any{"name": "search"}}}
 	expert := &CompiledExpert{ID: "expert", Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: reportedConnector, Required: true, ToolAllowlist: []string{long, "search"}}}}}
-	server = library.Configuration(1, "gateway-key", expert, &prefs, []map[string]any{mixed}, 64).MCPConfig.Servers[0]
+	server = library.Configuration(1, "gateway-key", expert, &prefs, []map[string]any{mixed}).MCPConfig.Servers[0]
 	if !*server.Enabled || strings.Join(server.ToolFilter.Whitelist, ",") != "search" || strings.Join(server.ToolFilter.Blacklist, ",") != long {
-		t.Fatalf("expert allowlist must not bring back over-limit tools: %+v", server.ToolFilter)
+		t.Fatalf("expert allowlist must not bring back invalid tool names: %+v", server.ToolFilter)
 	}
-	// 只有一部分超限、没有专家时：白名单本身就排除了它们
-	server = library.Configuration(1, "gateway-key", nil, &prefs, []map[string]any{mixed}, 64).MCPConfig.Servers[0]
+	// 没有专家时同样保留名称有效的工具。
+	server = library.Configuration(1, "gateway-key", nil, &prefs, []map[string]any{mixed}).MCPConfig.Servers[0]
 	if !*server.Enabled || strings.Join(server.ToolFilter.Whitelist, ",") != "search" {
-		t.Fatalf("partially over-limit connector keeps its usable tools: %+v", server.ToolFilter)
+		t.Fatalf("connector with some invalid tool names keeps its usable tools: %+v", server.ToolFilter)
 	}
 }
 
@@ -198,20 +181,36 @@ func TestLocalNamesEndingWithUnderscoreAreDerived(t *testing.T) {
 	}
 }
 
-func TestToolNamesLeaveLengthToTheEngineOutsideChatCompletions(t *testing.T) {
-	long := strings.Repeat("x", 120)
-	// 上限为 0：长度交给引擎（超过 128 字节缩成别名），只挡协议不接受的字符
-	kept, dropped := SplitToolNames("coqwcog", []string{"search", long, "admin.tools.list", "列表"}, 0)
-	if strings.Join(kept, ",") != "search,"+long || strings.Join(dropped, ",") != "admin.tools.list,列表" {
-		t.Fatalf("without a length limit only invalid characters are dropped: %v %v", kept, dropped)
-	}
-	for protocol, want := range map[string]int{"openai-chat": 64, "openai-responses": 0, "anthropic": 0, "something-else": 64} {
-		if got := (&engine.ModelConfig{Type: protocol}).ToolNameLimit(); got != want {
-			t.Fatalf("%s: want %d, got %d", protocol, want, got)
+func TestConfigurationKeepsLongRequiredTools(t *testing.T) {
+	profile := t.TempDir()
+	local := store.NewLocalConfig(profile, make([]byte, 32), true)
+	library := NewLibrary(profile, local, nil, func(string) {})
+	prefs := store.ResourcePreferences{Enabled: map[string]bool{store.ConnectorEnabledKey(reportedConnector): true}}
+	for _, length := range []int{65, 128, 4096} {
+		name := strings.Repeat("x", length)
+		connector := map[string]any{
+			"id": reportedConnector, "authorization_mode": "none", "authorization_status": "not_required", "capabilities": []any{"invoke"},
+			"mcp_gateway": map[string]any{"authentication": "api_key", "transport": "streamable_http", "required_scope": "mcp:invoke", "url": "https://gateway.invalid/mcp"},
+			"tools":       []any{map[string]any{"name": name}},
+		}
+		expert := &CompiledExpert{ID: "expert", Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: reportedConnector, Required: true, ToolAllowlist: []string{name}}}}}
+		config := library.Configuration(1, "gateway-key", expert, &prefs, []map[string]any{connector})
+		server := config.MCPConfig.Servers[0]
+		if !*server.Enabled || server.NameBlocked || len(server.DroppedTools) != 0 ||
+			len(server.ToolFilter.Blacklist) != 0 || strings.Join(server.ToolFilter.Whitelist, ",") != name {
+			t.Fatalf("tool of length %d was not preserved: %+v", length, server)
+		}
+		if problem := (&Resources{}).nameProblem(config, expert); problem != "" {
+			t.Fatalf("long required tool blocked sending: %s", problem)
 		}
 	}
-	if (*engine.ModelConfig)(nil).ToolNameLimit() != 64 {
-		t.Fatal("an unknown model falls back to the strictest limit")
+}
+
+func TestToolNamesLeaveLengthToTheEngine(t *testing.T) {
+	long := strings.Repeat("x", 4096)
+	kept, dropped := SplitToolNames([]string{"search", long, "admin.tools.list", "列表"})
+	if strings.Join(kept, ",") != "search,"+long || strings.Join(dropped, ",") != "admin.tools.list,列表" {
+		t.Fatalf("only invalid characters may be dropped: %v %v", kept, dropped)
 	}
 }
 
@@ -220,40 +219,37 @@ func TestRequiredConnectorWithoutSendableToolsBlocksSending(t *testing.T) {
 	local := store.NewLocalConfig(profile, make([]byte, 32), true)
 	gateway := map[string]any{"authentication": "api_key", "transport": "streamable_http", "required_scope": "mcp:invoke", "url": "https://gateway.invalid/mcp"}
 	connector := map[string]any{"id": reportedConnector, "name": "万众", "authorization_mode": "none", "authorization_status": "not_required", "capabilities": []any{"invoke"}, "mcp_gateway": gateway,
-		"tools": []any{map[string]any{"name": strings.Repeat("x", 60)}}}
+		"tools": []any{map[string]any{"name": "admin.tools.list"}}}
 	library := NewLibrary(profile, local, &connectorSource{ready: true, connectors: []map[string]any{connector}}, func(string) {})
 	prefs := store.ResourcePreferences{Enabled: map[string]bool{}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}
 	required := &CompiledExpert{ID: "expert", Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: reportedConnector, Required: true}}}}
 	optional := &CompiledExpert{ID: "expert", Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: reportedConnector}}}}
 	r := &Resources{}
-	if problem := r.nameProblem(library.Configuration(1, "gateway-key", required, &prefs, []map[string]any{connector}, 64), required); !strings.Contains(problem, "工具名不被当前模型接受") {
+	if problem := r.nameProblem(library.Configuration(1, "gateway-key", required, &prefs, []map[string]any{connector}), required); !strings.Contains(problem, "工具名含不支持的字符") {
 		t.Fatalf("a required connector with no sendable tools must block with a readable reason, got %q", problem)
 	}
-	if problem := r.nameProblem(library.Configuration(1, "gateway-key", optional, &prefs, []map[string]any{connector}, 64), optional); problem != "" {
+	if problem := r.nameProblem(library.Configuration(1, "gateway-key", optional, &prefs, []map[string]any{connector}), optional); problem != "" {
 		t.Fatalf("an optional connector is just turned off, got %q", problem)
 	}
-	if problem := r.nameProblem(library.Configuration(1, "gateway-key", required, &prefs, []map[string]any{connector}, 0), required); problem != "" {
-		t.Fatalf("protocols whose length the engine handles do not block, got %q", problem)
-	}
 	// 专家白名单会把过滤器改回它自己的清单：判断不能看白名单，要看可用的工具是不是都因名字被去掉
-	long := strings.Repeat("x", 60)
+	long := "admin.tools.list"
 	allowlisted := &CompiledExpert{ID: "expert", Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: reportedConnector, Required: true, ToolAllowlist: []string{long}}}}}
-	config := library.Configuration(1, "gateway-key", allowlisted, &prefs, []map[string]any{connector}, 64)
+	config := library.Configuration(1, "gateway-key", allowlisted, &prefs, []map[string]any{connector})
 	if server := config.MCPConfig.Servers[0]; *server.Enabled || !server.NameBlocked {
 		t.Fatalf("the connector must stay off and be marked as blocked by its names: %+v", server)
 	}
-	if problem := r.nameProblem(config, allowlisted); !strings.Contains(problem, "工具名不被当前模型接受") {
+	if problem := r.nameProblem(config, allowlisted); !strings.Contains(problem, "工具名含不支持的字符") {
 		t.Fatalf("an expert allowlist must not hide the block, got %q", problem)
 	}
-	// 连接器还有短名字的工具，但专家只允许那个超限的：同样是名字造成的
+	// 专家只允许字符不受支持的工具时，不能用其他有效工具掩盖问题。
 	mixed := map[string]any{"id": reportedConnector, "name": "万众", "authorization_mode": "none", "authorization_status": "not_required", "capabilities": []any{"invoke"}, "mcp_gateway": gateway,
 		"tools": []any{map[string]any{"name": long}, map[string]any{"name": "search"}}}
-	if problem := r.nameProblem(library.Configuration(1, "gateway-key", allowlisted, &prefs, []map[string]any{mixed}, 64), allowlisted); !strings.Contains(problem, "工具名不被当前模型接受") {
-		t.Fatalf("an allowlist naming only over-limit tools blocks too, got %q", problem)
+	if problem := r.nameProblem(library.Configuration(1, "gateway-key", allowlisted, &prefs, []map[string]any{mixed}), allowlisted); !strings.Contains(problem, "工具名含不支持的字符") {
+		t.Fatalf("an allowlist naming only invalid tool names blocks too, got %q", problem)
 	}
 	// 专家允许的工具根本不存在：不可用，但不是名字的问题，不按名字拦
 	ghost := &CompiledExpert{ID: "expert", Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: reportedConnector, Required: true, ToolAllowlist: []string{"ghost"}}}}}
-	if problem := r.nameProblem(library.Configuration(1, "gateway-key", ghost, &prefs, []map[string]any{mixed}, 64), ghost); problem != "" {
+	if problem := r.nameProblem(library.Configuration(1, "gateway-key", ghost, &prefs, []map[string]any{mixed}), ghost); problem != "" {
 		t.Fatalf("a stale allowlist is not a naming problem, got %q", problem)
 	}
 }
@@ -277,7 +273,7 @@ func TestConnectorsOutsideTheCatalogAreNamedTogether(t *testing.T) {
 	}
 	library := NewLibrary(profile, local, &connectorSource{}, func(string) {})
 	prefs := store.ResourcePreferences{Enabled: map[string]bool{store.ConnectorEnabledKey(a): true, store.ConnectorEnabledKey(b): true}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}
-	config := library.Configuration(1, "gateway-key", nil, &prefs, resolved, 64)
+	config := library.Configuration(1, "gateway-key", nil, &prefs, resolved)
 	if len(config.MCPConfig.Servers) != 2 || config.MCPConfig.Servers[0].Name == config.MCPConfig.Servers[1].Name {
 		t.Fatalf("both connectors must reach the engine under distinct names: %+v", config.MCPConfig.Servers)
 	}
@@ -286,7 +282,7 @@ func TestConnectorsOutsideTheCatalogAreNamedTogether(t *testing.T) {
 func TestAcceptedConfigRecordsServerKeysAndDroppedTools(t *testing.T) {
 	s := &LiveSession{}
 	config := &engine.ResourceConfig{MCPConfig: engine.MCPConfig{Servers: []engine.MCPServer{
-		{Name: "coqwcog", PreferenceKey: store.ConnectorServerKey(reportedConnector), Connector: &engine.MCPConnector{ID: reportedConnector}, DroppedTools: []string{"too_long"}},
+		{Name: "coqwcog", PreferenceKey: store.ConnectorServerKey(reportedConnector), Connector: &engine.MCPConnector{ID: reportedConnector}, DroppedTools: []string{"admin.tools.list"}},
 		{Name: "l1a2b3c", PreferenceKey: "飞书"},
 		{Name: "monkeyai_browser", ToolNamespace: "monkey_browser"},
 	}}}

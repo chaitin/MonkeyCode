@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖画布服务、会话工具上下文与 MCP 取消信号。
  * [OUTPUT]: 提供画布 MCP 工具、视频附加音轨参数、可空媒体目标与放置引用，以及参数失败的恢复指引；风格等待与截图传递取消信号，截图通道可显式选择，多素材预览提示保留独立位置与尺寸。
- * [POS]: 设计能力面向引擎的画布工具入口。
+ * [POS]: 设计能力面向引擎的画布工具入口；风格等待直接返回完整选择，选中空容器的等待也保留该回执；工作流导出只委托当前会话执行端，不接受自报路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageCapabilityFailure } from '@monkeyai/protocol'
@@ -143,12 +143,13 @@ export const CANVAS_TOOLS: Tool[] = [
     }, required: ['root_id', 'action'], additionalProperties: false },
   },
   { name: 'canvas_get_selection', description: '读取用户当前选择的节点标识和节点内容；选中收纳组时同时返回组内成员，groupId 表示所属组，分组并未合并正文；精修任务必须先调用。选中的 HTML 节点会额外返回可直接写入的 artifact_path；用户要求往该容器放置或修改网页内容时，无论容器是否为空都复用此节点并提交，不要复制或再创建 HTML 节点。首次填充空网页或演示文稿容器时，本工具会先等待用户选择或跳过设计风格。图片上有画笔、图形或文字时，额外返回 marked_source：这是用户看见的那张图，标注已经画在上面；source 仍是没有标注的原图，不要把标注写回原图。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'design_await_style_choice', description: '等待用户选择或跳过设计风格；选择完成后在同一轮继续。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'design_await_style_choice', description: '等待用户选择或跳过设计风格；返回所选风格名称、描述、规范全文和真实文件路径，直接在同一轮按返回内容继续，不等待额外用户消息或查模板。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'canvas_create_html', description: CREATE_HTML_DESCRIPTION + CREATE_SLIDE_DESCRIPTION, inputSchema: { type: 'object', properties: { title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, pass_through: { type: 'boolean' }, slide_index: { type: 'integer', minimum: 1, description: '演示文稿页序，从 1 开始且唯一。传入后画布按页码横向排页，该画布即可按此页序导出 PPTX；普通网页原型与海报请省略。' }, style_source: { type: 'string', enum: ['inherited'], description: '仅用于 edit-existing-deck，表示页面继承源 PPTX 的已验证 DESIGN.md。' } }, additionalProperties: false } },
   { name: 'canvas_create_text', description: '创建可编辑的备忘、剧本或分镜文本节点。已有选中文本时用 canvas_update_node 原位修改，不新建副本。content 使用 Markdown；新建分镜等下游文稿时传 source_node_id，自动沿用来源文本的尺寸和字号并记录正文快照，避免固定小卡片在缩放后不可读；传 text_role=storyboard 可在同一次创建中原子保存本镜正文、角色与来源，按镜增量写回，不先写整份工作稿。传 source_node_id 时应省略 x/y，由 Host 在来源右侧按固定三列网格排列；placement_node_id 可指定当前视觉设定等触发文稿，来源关联仍由 source_node_id 决定。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string', maxLength: 20000 }, text_role: { type: 'string', enum: [...textRoles], description: '本次创建的文稿角色，默认 note。分镜传 storyboard，与正文和来源一起原子保存。' }, source_node_id: { type: 'string', description: '来源文本节点 ID。未显式指定的宽高及文字样式继承来源，并记录 sourceNodeId/sourceContent。' }, placement_node_id: placementNodeSchema, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, anyOf: [{ required: ['source_node_id'] }, { required: ['x', 'y'] }], additionalProperties: false } },
   { name: 'canvas_add_artifact_asset', description: '把工作区内已有图片安全复制到指定 HTML Artifact，并返回可直接写入 HTML/CSS 的相对路径。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, source_path: { type: 'string' } }, required: ['node_id', 'source_path'], additionalProperties: false } },
   { name: 'canvas_commit_html', description: '验证 HTML 节点的 index.html 并提交到画布。' + HTML_ARTIFACT_SIZE_HINT, inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, allow_duplicate: { type: 'boolean', description: '仅当用户明确要求完全重复页面时设为 true。' } }, required: ['node_id'], additionalProperties: false } },
   { name: 'canvas_prepare_pptx', description: '依据当前设计画布中按 slide_index 排序的 HTML 页面生成可编辑 PPTX 导出清单，返回 manifest_path 和页数；画布上没有页序页面时拒绝。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'canvas_export_pptx', description: '仅在 PPT workflow 的 export 或 reexport 阶段调用一次，使用当前会话已提交页面生成真实可编辑 PPTX 并返回 exported、output_path、slide_count 和 validation；成功回执自动推进流程。无参数，不弹保存框，不要求用户手动生成。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'canvas_capture_preview', description: '使用真实隔离 Renderer 截取节点。网页原型和 PPTX 不传 include_node_ids。backend=desktop（默认）使用客户端隔离窗口；backend=browser 使用设备上已安装的独立无头 Chrome/Edge（Win7 兼容版不支持），可在默认通道故障时对比截图，不会自动回到默认通道。include_node_ids 用于图片设计的多素材合成，支持独立底图、真实文字层、Logo、产品图或吉祥物等图片，无文字时不需要空 HTML 层；会创建标题为「合成海报」的独立图片节点；prototype 与 slide_deck 会话传入 include_node_ids 会被拒绝。layout_mode=current 保留当前坐标、旋转、翻转、裁剪和透明度；layout_mode=align 以图片容器为基准把所有层拉成相同尺寸，只适合同尺寸整层重叠；多个独立尺寸素材使用 current，不用 align 拉满小 Logo、产品图或吉祥物。同一组参数失败后最多重试一次；再次失败应报告错误并停止，不得连续盲目重试。', inputSchema: { type: 'object', properties: { backend: { type: 'string', enum: ['desktop', 'browser'] }, node_id: { type: 'string' }, include_node_ids: { type: 'array', maxItems: 31, items: { type: 'string' } }, layout_mode: { type: 'string', enum: ['current', 'align'] } }, required: ['node_id'], additionalProperties: false } },
   {
     name: 'design_jury_submit',
@@ -249,12 +250,13 @@ export class CanvasTools {
   private readonly changed: Changed
   private readonly capture: Capture
   private readonly juryChanged: JuryChanged
+  private readonly exportPptx?: (sessionId: string) => Promise<Record<string, unknown>>
   private readonly catalog?: DesignCatalogSource
   private readonly usedLogoTemplates = new Map<string, Set<string>>()
   private readonly logoBatchPending = new Map<string, Promise<void>>()
   private readonly styleChoiceWaiters = new Map<string, Set<() => void>>()
 
-  constructor(options: { production?: CanvasProductionService; service: DesignCanvasService; session(headers: Record<string, unknown>): string; changed: Changed; capture: Capture; juryChanged: JuryChanged; catalog?: DesignCatalogSource }) {
+  constructor(options: { production?: CanvasProductionService; service: DesignCanvasService; session(headers: Record<string, unknown>): string; changed: Changed; capture: Capture; juryChanged: JuryChanged; catalog?: DesignCatalogSource; exportPptx?(sessionId: string): Promise<Record<string, unknown>> }) {
     this.service = options.service
     this.production = options.production
     this.session = options.session
@@ -262,6 +264,7 @@ export class CanvasTools {
     this.capture = options.capture
     this.juryChanged = options.juryChanged
     this.catalog = options.catalog
+    this.exportPptx = options.exportPptx
   }
 
   readonly handle: ToolHandler = async (name, args, context) => {
@@ -333,7 +336,9 @@ export class CanvasTools {
       // 选择可能恰好发生在首次读取与 waiter 注册之间；注册后补读一次避免永远悬挂。
       void this.service.styleChoice(sessionId).then(latest => { if (latest.decision || latest.styleRef) done() }).catch(error => { remove(); signal.removeEventListener('abort', aborted); reject(error) })
     })
-    return this.service.styleChoice(sessionId)
+    const latest = await this.service.styleChoice(sessionId)
+    if (signal.aborted) throw new Error('style_choice_wait_cancelled')
+    return latest
   }
 
   private async logoBatch(sessionId: string, excludeIds: string[] = []): Promise<Record<string, unknown>> {
@@ -419,14 +424,16 @@ export class CanvasTools {
     }
     if (name === 'canvas_get_selection') {
       const result = await this.service.getSelection(sessionId)
+      let styleChoice: Record<string, unknown> | undefined
       if (result.nodes.some(node => node.type === 'html' && node.empty)) {
         const choice = await this.service.styleChoice(sessionId)
+        styleChoice = choice
         if ((choice.designType === undefined || choice.designType === 'prototype' || choice.designType === 'slide_deck') && !choice.inheritedStyle && !choice.decision && !choice.styleRef) {
           if (!context) throw new Error('style_choice_wait_unavailable')
-          await this.awaitStyleChoice(sessionId, context.signal)
+          styleChoice = await this.awaitStyleChoice(sessionId, context.signal)
         }
       }
-      return { selection: result.selection, nodes: result.nodes }
+      return { selection: result.selection, nodes: result.nodes, ...(styleChoice ? { style_choice: styleChoice } : {}) }
     }
     if (name === 'canvas_create_html') {
       const title = optionalString(args.title), x = optionalNumber(args.x), y = optionalNumber(args.y), width = optionalNumber(args.width), height = optionalNumber(args.height), passThrough = optionalBoolean(args.pass_through)
@@ -517,6 +524,11 @@ export class CanvasTools {
       const result = await this.service.createLayerGroup(sessionId, { layers, x, y, width, height, replaceNodeId, placeBeside: !replaceOccupied, replaceOccupied })
       this.changed(sessionId, result.operation, result.document)
       return { group_id: result.groupId, nodes: result.nodes, document: result.document }
+    }
+    if (name === 'canvas_export_pptx') {
+      if (Object.keys(args).length) throw new Error('invalid_pptx_request')
+      if (!this.exportPptx) throw new Error('pptx_export_unavailable')
+      return this.exportPptx(sessionId)
     }
     if (name === 'canvas_prepare_pptx') {
       const result = await this.service.preparePptx(sessionId)

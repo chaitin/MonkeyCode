@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 排版判断源码、Office/PDF 替身与临时真实报告文件。
- * [OUTPUT]: 验证逐页文字/视觉检测、全稿问题汇总、失败不通过及本机渲染边界。
+ * [OUTPUT]: 验证逐页文字/视觉检测、全稿问题汇总、失败不通过、本机渲染边界与导出回执自动推进后的三轮修复上限。
  * [POS]: PPTX 导出校验回归；真实渲染另由 pptx-export-smoke.mjs 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -193,8 +193,13 @@ function deliveryPath(passingRound) {
     assert.ok(path.length < 20, '导出修复流程必须有限，不能无限回环')
     path.push(current)
     const round = Number(current.match(/-(\d)$/)?.[1] ?? 0)
-    const outcome = current.startsWith('batch-repair-') ? 'all_fixed' : current.startsWith('verify-') ? round === passingRound ? 'passed' : 'revise' : 'exported'
-    current = steps.get(current).transitions.manual[outcome]
+    const transitions = steps.get(current).transitions
+    if (current === 'export' || current.startsWith('reexport-')) {
+      current = transitions.tools.find(transition => transition.tool === 'mcp__monkeyai-canvas__canvas_export_pptx' && transition.field === 'exported' && transition.equals === 'true')?.target
+    } else {
+      const outcome = current.startsWith('batch-repair-') ? 'all_fixed' : current.startsWith('prepare-') ? 'ready' : round === passingRound ? 'passed' : 'revise'
+      current = transitions.manual[outcome]
+    }
     assert.ok(current, '流程必须有明确的下一步')
   }
   return { path, current }
@@ -205,7 +210,8 @@ test('workflow stops after exactly three complete repair batches and never start
   assert.deepEqual(path.filter(step => step.startsWith('batch-repair-')), ['batch-repair-1', 'batch-repair-2', 'batch-repair-3'])
   assert.deepEqual(path.filter(step => step === 'export' || step.startsWith('reexport-')), ['export', 'reexport-1', 'reexport-2', 'reexport-3'])
   for (let round = 1; round <= 3; round++) {
-    assert.deepEqual(steps.get(`batch-repair-${round}`).transitions.manual, { all_fixed: `reexport-${round}`, blocked: 'deliver-with-issues', cancelled: 'cancelled' })
+    assert.deepEqual(steps.get(`batch-repair-${round}`).transitions.manual, { all_fixed: `prepare-reexport-${round}`, blocked: 'deliver-with-issues', cancelled: 'cancelled' })
+    assert.equal(steps.get(`prepare-reexport-${round}`).transitions.manual.ready, `reexport-${round}`)
     assert.equal(steps.get(`verify-repair-${round}`).write_policy, 'observe')
   }
 })

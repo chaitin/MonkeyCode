@@ -1,10 +1,11 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量；菜单搜索外观由 PickerSearchInput 自带样式提供。
- * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；加号右上角用灰色角标显示资源数量，零项省略，权限在输入框宽于 600px 时显示模式文字，窄栏只留图标；加号仅在菜单打开时转 45 度变成叉，悬停提示不触发旋转，不铺灰圆；加号菜单左右留白加大，图文间距 12px，分隔线收到行内容两侧、不贴边贯穿；创建任务底边的权限下拉逐档带说明；长专家名在原宽度内单行省略，窄栏再按容器断点收起名称；模型分类由统一入口承载。 包含仅目标启动后出现的与输入框叠接、随主题轻微加灰且保持文字对比的无描边窄背板、自下向上露出、详情、编辑及常驻 Goal 入口，展开时仍保留目标控制；目标编辑复用共享输入组件，不叠加焦点外框；所有目标默认收起，收起时头部摘要单行省略；展开后头部只留状态和操作，说明最多四行，验收要求单独列开，超出部分在卡片内滚动，无验收结果时不渲染空报告，停止或等待原因、下一步与验收详情共用一层折叠，默认收起，文字恢复按钮保留在摘要行，窄栏允许控件换行，耗时与 Token 用量始终并列显示；有结果时只保留一层折叠；目标耗时与右侧按钮统一 24px 行高，保持视觉中心对齐。
+ * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式；引用、文件、图片和画布产物共用等宽单行附件卡片，附件区最多两行并支持内部滚动与键盘访问，滚动条悬停或聚焦时才显色，操作栏统一靠左，发送按钮统一靠右，外形为圆形并带一圈克制的金属高光；加号右上角用灰色角标显示资源数量，零项省略，权限在输入框宽于 600px 时显示模式文字，窄栏只留图标；加号仅在菜单打开时转 45 度变成叉，悬停提示不触发旋转，不铺灰圆；加号菜单左右留白加大，图文间距 12px，分隔线收到行内容两侧、不贴边贯穿；创建任务底边的权限下拉逐档带说明；长专家名在原宽度内单行省略，窄栏再按容器断点收起名称；模型分类由统一入口承载。 包含仅目标启动后出现的与输入框叠接、随主题轻微加灰且保持文字对比的无描边窄背板、自下向上露出、详情、编辑及常驻 Goal 入口，展开时仍保留目标控制；目标编辑复用共享输入组件，不叠加焦点外框；所有目标默认收起，收起时头部摘要单行省略；展开后头部只留状态和操作，说明最多四行，验收要求单独列开，超出部分在卡片内滚动，无验收结果时不渲染空报告，停止或等待原因、下一步与验收详情共用一层折叠，默认收起，文字恢复按钮保留在摘要行，窄栏允许控件换行，耗时与 Token 用量始终并列显示；有结果时只保留一层折叠；目标耗时与右侧按钮统一 24px 行高，保持视觉中心对齐。
  * [POS]: 会话与画布共用的输入区域样式入口，不依赖业务 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 @import './composer-layout.css';
+@import './attachment-card.css';
 
 .composer-stack { position: relative; display: flex; flex-direction: column; min-width: 0; isolation: isolate; }
 .composer-stack > .composer-frame { position: relative; z-index: 1; }
@@ -577,7 +578,7 @@ html:root .composer-menu.composer-options-menu {
   isolation: isolate;
   margin-left: 4px;
   border: 2px solid transparent;
-  border-radius: 10px;
+  border-radius: 999px;
   background-clip: padding-box;
 }
 .conversation-composer .composer-send:disabled {
@@ -966,41 +967,23 @@ button.composer-expert > .composer-expert-avatar {
   white-space: normal;
 }
 .composer-attachments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-height: 120px;
+  grid-auto-rows: 28px;
+  max-height: 66px;
+  overflow-x: hidden;
   overflow-y: auto;
-  padding: 14px 15px 0;
-  margin: 0;
-  list-style: none;
+  overscroll-behavior-y: contain;
+  padding: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
 }
-.composer-file:not(.composer-file-image) {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 5px 6px 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: color-mix(in oklab, var(--muted) 40%, var(--card));
-  font-size: var(--text-xs);
+.composer-attachments:hover,
+.composer-attachments:focus-within {
+  scrollbar-color: var(--muted-foreground) transparent;
 }
-.composer-file > svg {
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-}
-.composer-file-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 180px;
-}
-.composer-file-size {
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-}
+.composer-attachments::-webkit-scrollbar { width: 6px; }
+.composer-attachments::-webkit-scrollbar-thumb { border-radius: 999px; background: transparent; }
+.composer-attachments:hover::-webkit-scrollbar-thumb,
+.composer-attachments:focus-within::-webkit-scrollbar-thumb { background: var(--muted-foreground); }
 
 .composer-footnote {
   display: flex;
@@ -1083,11 +1066,6 @@ button.composer-expert > .composer-expert-avatar {
 }
 
 .composer-editing { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px 0; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: var(--weight-regular); }
-
-/* 图片附件在发送前直接展示缩略图，点击缩略图仍可打开放大查看器。 */
-.composer-file > .attachment-image[data-variant='thumb'] {
-  flex-shrink: 0;
-}
 
 /* 后台任务提示：同一状态行位置上唯一可点的变体，命中区和圆角对齐 TaskProgress 的触发行 */
 .composer-background {

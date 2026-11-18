@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Library 的编目、会话选择、已解析连接器、引擎协议和 serverhttp 已验证的产品 CA 源。
- * [OUTPUT]: 生成 resource_config；按模型工具名上限过滤工具，保留连接器展示名称和用途、本机 TLS 开关，对产品 CA 源下发 insecure。
+ * [OUTPUT]: 生成 resource_config；保留长名称工具，仅过滤不支持的名称字符，保留连接器展示名称和用途、本机 TLS 开关，对产品 CA 源下发 insecure。
  * [POS]: Library 到引擎的配置边界；合并本机与服务端 MCP，按库 ID 启用知识库，落实专家必需依赖和工具范围，不发起资源解析或改写偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,12 +49,11 @@ func anyToolEnabled(connector map[string]any) bool {
 	return false
 }
 
-// SplitToolNames 分出能下发的工具：含协议不接受的字符的一律放进 dropped（引擎不清理字符）；limit 大于 0 时，
-// 完整名 mcp__<服务名>__<工具> 超出它的也放进 dropped。limit 为 0 表示长度交给引擎（超过 128 字节会缩成别名）。
-func SplitToolNames(server string, tools []string, limit int) (kept, dropped []string) {
+// SplitToolNames 只过滤协议不接受的字符；名称长度由引擎的模型别名适配，不影响工具可用性。
+func SplitToolNames(tools []string) (kept, dropped []string) {
 	kept = []string{}
 	for _, tool := range tools {
-		if !modelSafe.MatchString(tool) || limit > 0 && len("mcp__"+server+"__"+tool) > limit {
+		if !modelSafe.MatchString(tool) {
 			dropped = append(dropped, tool)
 			continue
 		}
@@ -74,9 +73,8 @@ func exactToolNames(names []string) []string {
 	return out
 }
 
-// Configuration 算出会话的 resource_config。limit 是运行时要替引擎守的工具名长度上限（见 engine.ModelConfig.ToolNameLimit，
-// 0 表示长度交给引擎），名字不被模型接受的连接器工具不下发，记在 DroppedTools 上。
-func (l *Library) Configuration(revision int64, gatewayKey string, expert *CompiledExpert, preferences *store.ResourcePreferences, resolved []map[string]any, limit int) *engine.ResourceConfig {
+// Configuration 算出会话的 resource_config；名称字符不受支持的连接器工具记在 DroppedTools 上。
+func (l *Library) Configuration(revision int64, gatewayKey string, expert *CompiledExpert, preferences *store.ResourcePreferences, resolved []map[string]any) *engine.ResourceConfig {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var prefs store.ResourcePreferences
@@ -118,10 +116,10 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 		id, _ := connector["id"].(string)
 		serverName := names.Connector(id)
 		available := enabledToolNames(connector)
-		tools, dropped := SplitToolNames(serverName, available, limit)
+		tools, dropped := SplitToolNames(available)
 		filter := &engine.ToolFilter{Whitelist: tools}
 		if blocked := exactToolNames(dropped); len(blocked) > 0 {
-			// 超限的工具同时进黑名单：专家的白名单、能力的收窄规则改写白名单后也放不出它们
+			// 不支持的名称同时进黑名单：专家或能力改写白名单后也不能重新放行
 			filter.Blacklist = blocked
 		}
 		availableTools[id] = available

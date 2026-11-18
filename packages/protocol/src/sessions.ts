@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖模型思考选项、会话资源偏好与完整设备文件身份。
- * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态、触发阈值、目标用量及是否达标。 会话状态包含目标快照与目标能力。 错误记录通过可选 rawError 保留原始报错，兼容旧运行时。 未订阅正文的窗口通过 goalSummary 判断目标终态。 history_notice 独立保留非阻塞历史兼容提醒，不算正文或错误。
- * [POS]: 客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
+ * [INPUT]: 依赖单段/多段消息引用快照、模型思考选项、会话资源偏好与完整设备文件身份。
+ * [OUTPUT]: 历史携带可选交付列表，消息携带可选真实轮次；会话、消息、队列及 ACP 类型；文件通知的 fileChanges 只携带本次成功操作，历史与状态仍提供完整清单；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态、触发阈值、目标用量及是否达标。 会话状态包含目标快照与目标能力。 错误记录通过可选 rawError 保留原始报错，兼容旧运行时。 未订阅正文的窗口通过 goalSummary 判断目标终态。 history_notice 独立保留非阻塞历史兼容提醒，不算正文或错误。
+ * [POS]: 历史和状态通知携带可选的全会话任务名称映射；客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ModelThinking } from './models'
+import type { MessageQuote } from './message-quotes'
 import type { DeviceFileRef } from './devices'
 import type { ResourcePreferences, ResourcePreferenceChange } from './runtime-resources'
 import type { ReferencedAttachment, UploadedAttachment } from './uploads'
@@ -42,6 +43,8 @@ export interface QueuedMessage {
   text: string
   attachments: QueuedAttachment[]
   canvasNodes?: CanvasNodeReference[]
+  quote?: MessageQuote
+  quotes?: MessageQuote[]
   /** 原生 steer 已提交，收到引擎的 user_message 后才移出；order 保留相同内容的提交顺序。 */
   steer?: { state: 'pending' | 'unconfirmed'; order: number }
 }
@@ -70,9 +73,9 @@ export interface QueueInputAttachment { uri: string; name: string; canvasNodeId?
 export type SessionQueueRequest = { sessionId: string; _meta?: { operationId?: string } } & (
   | { action: 'get' }
   | { action: 'resume' }
-  | { action: 'add'; id: string; text: string; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; canvasNodes?: CanvasNodeReference[]; sendIfIdle?: boolean }
+  | { action: 'add'; id: string; text: string; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; canvasNodes?: CanvasNodeReference[]; quote?: MessageQuote; quotes?: MessageQuote[]; sendIfIdle?: boolean }
   | { action: 'beginEdit' | 'endEdit'; id: string; editId: string }
-  | { action: 'update'; id: string; text: string; keepAttachments?: string[]; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; editId?: string }
+  | { action: 'update'; id: string; text: string; keepAttachments?: string[]; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; quote?: MessageQuote | null; quotes?: MessageQuote[]; editId?: string }
   | { action: 'move'; id: string; beforeId: string | null }
   | { action: 'remove' | 'sendNow'; id: string }
 )
@@ -80,7 +83,10 @@ export interface SessionQueueResponse { sessionId: string; queue: SessionQueueSn
 /** 协商 queueHTTP 后 ACP 只返回修订；完整队列使用数据通道只读查询。 */
 export interface SessionQueueReceipt { sessionId: string; eventSeq: number; queueChanged: true }
 
-/** 成功的文件操作摘要，正文和修改内容仍保存在 replay 的工具记录里。 */
+/**
+ * 成功的文件操作摘要，正文和修改内容仍保存在 replay 的工具记录里。
+ * session/update 的 _meta.fileChanges 按路径合并到会话及 messageId 对应的回复，不替换完整清单。
+ */
 export interface SessionFileChange {
   path: string
   /** 远程响应由执行设备补充；路径只作展示，读取优先使用完整引用。 */
@@ -198,6 +204,8 @@ export type MessagePart =
  * 草稿是本机的：跟着 profile 落盘，不上传，也不参与会话历史。
  */
 export interface ComposerDraft {
+  quote?: MessageQuote
+  quotes?: MessageQuote[]
   text: string
   files: { name: string; uri: string; size?: number; fileRef?: DeviceFileRef }[]
 }
@@ -239,6 +247,10 @@ export interface SessionCompactResult {
 }
 
 export interface StoredMessage {
+  /** runtime 确定的真实执行轮次；插话产生的消息仍属于同一轮。 */
+  turnId?: string
+  quote?: MessageQuote
+  quotes?: MessageQuote[]
   id: string
   /** 发起这条输入的队列条目 ID，关联发送占位、实时确认和历史记录。 */
   queueMessageId?: string
@@ -352,6 +364,8 @@ export interface SessionInfo {
   parent?: SessionParent
   agent?: SessionAgent
   tasks?: SessionTask[]
+  /** 全会话任务 ID 到真实名称的展示投影，不随消息分页裁剪。 */
+  taskSubjects?: Record<string, string>
   /** session/new 的 _meta.capabilities：点名装进这个会话的能力及各自的负载，runtime 原样保存、不解释 */
   capabilities?: Record<string, Record<string, unknown>>
   /**
@@ -416,6 +430,7 @@ export interface SessionHistoryChangedNotification {
  * 不带游标的 older 是最新页；newer 读到文件尾也算到最新。到最新的页包含进行中的轮次，newerCursor 为 null。
  */
 export interface SessionHistoryPage {
+  deliveries?: import('./deliverables').SessionDelivery[]
   session: SessionInfo
   messages: StoredMessage[]
   toolCalls: Record<string, StoredToolCall>
@@ -490,6 +505,6 @@ export interface SessionStateNotification {
   messageTimings?: { id: string; startedAt: number; endedAt: number }[]
 }
 
-export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'plan', 'resourceIds', 'resourcePreferences'] as const
+export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'taskSubjects', 'plan', 'resourceIds', 'resourcePreferences'] as const
 export type SessionStateDetailField = (typeof SESSION_STATE_DETAIL_FIELDS)[number]
 export interface SessionStateDetails { sessionId: string; eventSeq: number; state: Pick<SessionInfo, SessionStateDetailField> }

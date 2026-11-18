@@ -312,7 +312,7 @@ func gatewayConfiguration(t *testing.T, protocol, modelURL, mcpURL string) (*eng
 		}}
 	}
 	preferences := store.ResourcePreferences{Enabled: map[string]bool{store.ConnectorEnabledKey("network-fixture"): true}}
-	resources := library.Configuration(1, "fixture", nil, &preferences, connectors, model.ToolNameLimit())
+	resources := library.Configuration(1, "fixture", nil, &preferences, connectors)
 	if len(resources.MCPConfig.Servers) != len(connectors) {
 		t.Fatal("gateway configuration lost its MCP server")
 	}

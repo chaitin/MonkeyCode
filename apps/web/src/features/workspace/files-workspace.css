@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 FilesWorkspace 和 FilesPane 的结构、共享主题变量；目录分割线复用 app/styles.css 的 --workspace-divider。
- * [OUTPUT]: 固定左上目录开关、可收起和调宽的目录树；滚动条空闲时透明且保留占位，路径提示支持长路径换行；窄面板目录覆盖正文，拖动边界不新增沟槽。
+ * [OUTPUT]: 固定左上目录开关、可收起和调宽的目录树；行尾复制按钮悬停或键盘聚焦可见，触屏常显；滚动条空闲时透明且保留占位，路径提示支持长路径换行；窄面板目录覆盖正文。
  * [POS]: 文件工具内部布局，不随专家类型变化；搜索外观由共享 InputGroup 与主题定义，本文件只约束其布局，不覆盖工作台外层几何。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,7 +20,11 @@
 .files-tree-search { flex-shrink: 0; width: auto; height: var(--control-height-compact); margin: 0 12px 10px; }
 .files-tree-scroll { flex: 1; min-height: 0; overflow: auto; margin-right: 4px; padding: 0 6px 10px; }
 .files-tree-scroll ul { list-style: none; margin: 0; padding: 0; }
-.files-tree-row { width: 100%; height: 32px; gap: 5px; justify-content: flex-start; padding-right: 7px; border-radius: 6px; font-size: var(--text-xs); }
+.files-tree-entry { display: flex; align-items: center; }
+.files-tree-copy { opacity: 0; }
+.files-tree-entry:hover .files-tree-copy, .files-tree-entry:focus-within .files-tree-copy { opacity: 1; }
+@media (hover: none) { .files-tree-copy { opacity: 1; } }
+.files-tree-row { flex: 1; min-width: 0; width: 100%; height: 32px; gap: 5px; justify-content: flex-start; padding-right: 7px; border-radius: 6px; font-size: var(--text-xs); }
 .files-tree-row > svg { flex-shrink: 0; }
 .files-tree-row[aria-expanded="true"]:not(:hover):not(:focus-visible) { background: transparent; }
 .files-tree-row[aria-selected="true"] { background: var(--accent); color: var(--accent-foreground); }

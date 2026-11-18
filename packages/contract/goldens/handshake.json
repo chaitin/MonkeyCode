@@ -39,6 +39,14 @@
           "resourceSupport": {
             "expertAvatar": 1,
             "expertImportAvatar": 1
+          },
+          "deliverables": {
+            "version": 1
+          },
+          "messageQuotes": {
+            "maxQuotes": 16,
+            "multiple": true,
+            "version": 1
           }
         }
       },

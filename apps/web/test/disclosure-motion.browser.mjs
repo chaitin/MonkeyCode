@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、生产 CSS 与隔离消息夹具。
- * [OUTPUT]: 逐帧验证文件列表及技术详情确有动画，展开期间标题与滚动位置不漂移，结束时间随内容自然移动。
+ * [OUTPUT]: 逐帧验证执行过程确有展开动画并且回复不再展示旧文件摘要，展开期间标题与滚动位置不漂移，结束时间随内容自然移动。
  * [POS]: node apps/web/test/disclosure-motion.browser.mjs；不连接账号、不执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,8 +28,8 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(server.resolvedUrls.local[0] + 'test/session-controls-preview.html?scene=session&idle')
     await page.locator('.conversation-composer').waitFor()
-    async function fixture(preview = false) {
-      await page.evaluate(async preview => {
+    async function fixture() {
+      await page.evaluate(async () => {
         const { useSessions } = await import('/src/features/sessions/store.ts')
         const now = Date.now()
         const call = { id: 'call', name: 'Bash', title: 'Bash', status: 'completed', input: { command: 'pwd' }, output: '/workspace' }
@@ -37,16 +37,17 @@ try {
           ...state.views['preview-session'], status: 'idle', loading: null, tasks: [], plan: [], ask: null, question: null,
           olderCursor: null, newerCursor: null, queue: { paused: false, messages: [] }, toolCalls: { call }, files: [],
           messages: [
-            { id: 'user', role: 'user', parts: [{ type: 'text', text: '展示文件列表' }], at: now - 60000 },
+            { id: 'user', role: 'user', parts: [{ type: 'text', text: '查看执行过程' }], at: now - 60000 },
             { id: 'assistant', role: 'assistant', parts: [
               { type: 'text', text: Array.from({ length: 35 }, (_, n) => '这是一段用于核对展开位置的回复 ' + n + '。').join('\n\n') },
               { type: 'tool_call', toolCallId: 'call' },
               { type: 'text', text: '文件已经保存，可以继续修改。' },
-            ], files: Array.from({ length: preview ? 5 : 1 }, (_, n) => ({ path: n === 0 ? (preview ? '说明.md' : 'gen_doc.py') : 'src/file-' + n + '.ts', operation: 'created' })), at: now, startedAt: now - 57000, endedAt: now },
+            ], files: [{ path: '说明.md', operation: 'created', toolCallId: 'call', messageId: 'assistant' }], at: now, startedAt: now - 57000, endedAt: now },
           ],
         } } }))
-      }, preview)
-      await page.locator('.reply-files-trigger').waitFor()
+      })
+      await page.locator('.completed-reply-history > .execution-summary').waitFor()
+      assert.equal(await page.locator('.reply-files').count(), 0, '普通改动不生成旧摘要')
       await page.evaluate(() => document.fonts.ready)
       await page.evaluate(() => { const s = document.querySelector('.chat-scroll'); s.scrollTop = s.scrollHeight })
       await page.waitForFunction(() => { const s = document.querySelector('.chat-scroll'); return s.scrollHeight - s.clientHeight - s.scrollTop < 3 })
@@ -94,35 +95,20 @@ try {
       assert.ok(samples.every(s => s.footer >= first.footer - 1), name + ' 结束时间不能先向上跳再往下长')
       assert.ok(samples.every(s => Math.abs((s.footer - first.footer) - (s.height - first.height)) < 1.5), name + ' 结束时间每帧都应跟随内容高度，不额外位移')
     }
-    await fixture(false)
-    const single = await sample('.reply-files-trigger', '.reply-files-body')
-    verify(single, '单文件')
-    await page.locator('.reply-files-trigger').click()
-    await page.waitForFunction(() => document.querySelector('.reply-files-trigger').getAttribute('aria-expanded') === 'false')
-    await page.locator('.reply-files-trigger').focus()
+    await fixture()
+    const trigger = page.locator('.completed-reply-history > .execution-summary')
+    const process = await sample('.completed-reply-history > .execution-summary', '.completed-reply-history-panel')
+    verify(process, '执行过程')
+    await trigger.click()
+    await trigger.focus()
     await page.keyboard.press('Enter')
-    assert.equal(await page.locator('.changed-file-row').isVisible(), true, '键盘仍可展开')
-    await page.locator('.reply-files-trigger').click()
-    await page.locator('.execution-summary').click()
-    await page.waitForFunction(() => document.querySelector('.execution-trace').getAnimations({ subtree: true }).every(a => a.playState !== 'running'))
-    await page.locator('.execution-tool-trigger').click()
-    await page.locator('.tool-call-details > summary').waitFor()
-    await page.waitForFunction(() => document.querySelector('.execution-trace').getAnimations({ subtree: true }).every(a => a.playState !== 'running'))
-    const technical = await sample('.tool-call-details > summary', '.tool-call-details > .execution-motion')
-    verify(technical, '技术详情')
+    await page.locator('.completed-reply-history-panel').waitFor()
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true', '键盘仍可展开')
     await page.screenshot({ path: join(output, width + '-details.png') })
-    await fixture(true)
-    const filesTrigger = page.locator('.reply-files-trigger')
-    // 保留消息 id 的数据更新不会重置用户选择。
-    if (await filesTrigger.getAttribute('aria-expanded') === 'true') await filesTrigger.click()
-    await page.waitForFunction(() => document.querySelector('.reply-files-body').getAnimations().length === 0)
-    const multiple = await sample('.reply-files-trigger', '.reply-files-body')
-    verify(multiple, '带预览的多文件')
-    await page.screenshot({ path: join(output, width + '-files.png') })
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await filesTrigger.click()
-    const reduced = await sample('.reply-files-trigger', '.reply-files-body')
-    assert.equal(await page.locator('.reply-files-body').evaluate(node => node.getAnimations().length), 0, '减少动态效果时无高度动画')
+    await trigger.click()
+    const reduced = await sample('.completed-reply-history > .execution-summary', '.completed-reply-history-panel')
+    assert.equal(await page.locator('.completed-reply-history-panel').evaluate(node => node.getAnimations().length), 0, '减少动态效果时无高度动画')
     assert.ok(reduced.at(-1).height > 0)
     await page.close()
     assert.deepEqual(errors, [])

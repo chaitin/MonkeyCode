@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
- * [POS]: 会话状态的纯转换层；助手资源分片保留独立附件与设备身份；不发出请求或修改持久数据。
+ * [OUTPUT]: 按独立修订合并交付和真实轮次，旧历史不覆盖新事实；文件改动增量按路径合并并独立记录修订，旧状态及向前翻页不回退文件清单，历史与重连仍读取完整快照；合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
+ * [POS]: 名称映射独立于消息分页，拒绝旧快照覆盖新名称；会话状态的纯转换层；助手资源分片保留独立附件与设备身份；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
@@ -11,6 +11,8 @@ import { latestGoal, codePointLength } from '@monkeyai/protocol'
 import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
 import type { HistoryLoad, LoadedPage, LocalSubmission, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 import { hasRunningAgents } from './attention.ts'
+import { mergeDeliveries } from './deliverables.ts'
+import type { SessionDeliveryNotification } from '@monkeyai/protocol'
 
 // 会话投影的纯函数 reducer：输入旧 view 和一条通知，输出新 view，不碰 store，也不发请求。
 // 正文、思考、工具按事件顺序追加为 parts，只合并相邻的同类文本块；工具后续更新只改工具数据，不改块的位置。
@@ -195,6 +197,16 @@ export function mergeToolCall(prev: ViewToolCall | undefined, u: ToolUpdate, met
   }
 }
 
+function mergeFileChanges(previous: SessionFileChange[], changes: SessionFileChange[]): SessionFileChange[] {
+  const key = (file: SessionFileChange) => {
+    const path = file.path.replaceAll('\\', '/')
+    return /^[a-z]:\//i.test(path) || path.startsWith('//') ? path.toLowerCase() : file.path
+  }
+  const files = new Map(previous.map(file => [key(file), file]))
+  for (const file of changes) files.set(key(file), file)
+  return [...files.values()]
+}
+
 /** session/update 对单个会话 view 的影响；没有 view 时调用方不用调这个函数 */
 export function applyUpdate(view: SessionView, notification: SessionNotification, ids: TranscriptIds = defaultIds): SessionView {
   const meta = notification._meta
@@ -206,7 +218,8 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
     ? { eventSeq: meta.eventSeq, updateIndex: meta.updateIndex } : undefined
   const content = !PASSIVE_UPDATES.has(notification.update.sessionUpdate)
   if (content && position && covered(previous?.lastUpdate, position)) return view
-  const next = reduceUpdate(view, notification, ids)
+  let next = reduceUpdate(view, notification, ids)
+  if (messageId && typeof meta?.turnId === 'string' && next.newerCursor === null) next = { ...next, messages: next.messages.map(message => message.id === messageId ? { ...message, turnId: meta.turnId as string } : message) }
   if (!content || !position || !messageId || next.newerCursor !== null) return next
   return { ...next, messages: next.messages.map(m => m.id === messageId ? { ...m, lastUpdate: position } : m) }
 }
@@ -214,7 +227,11 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
 function reduceUpdate(view: SessionView, notification: SessionNotification, ids: TranscriptIds): SessionView {
   const { update: u, _meta } = notification
   let v = view
-  if (Array.isArray(_meta?.files)) v = { ...v, files: _meta.files as unknown as SessionFileChange[] }
+  const filesSeq = typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : v.filesSeq
+  const currentFiles = (filesSeq ?? -1) >= (v.filesSeq ?? -1)
+  if (Array.isArray(_meta?.files) && currentFiles) v = { ...v, files: _meta.files as unknown as SessionFileChange[], filesSeq }
+  const fileChanges = Array.isArray(_meta?.fileChanges) ? _meta.fileChanges as unknown as SessionFileChange[] : undefined
+  if (fileChanges?.length && currentFiles) v = { ...v, files: mergeFileChanges(v.files, fileChanges), filesSeq }
   if (v.newerCursor !== null && !PASSIVE_UPDATES.has(u.sessionUpdate)) return v.newMessages ? v : { ...v, newMessages: true }
   const messageId = typeof _meta?.messageId === 'string' ? _meta.messageId : undefined
   const messageAt = typeof _meta?.messageAt === 'number' && Number.isFinite(_meta.messageAt) ? _meta.messageAt : undefined
@@ -275,8 +292,12 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
       const attached = v.messages.some((m) => m.parts.some((part) => part.type === 'tool_call' && part.toolCallId === next.id))
       const base = { ...v, toolCalls: { ...v.toolCalls, [next.id]: next } }
       const result = attached ? base : withAssistant(base, (m) => ({ ...m, parts: [...m.parts, { type: 'tool_call', toolCallId: next.id }] }), ids, messageId, messageAt, origin, messageStartedAt)
-      return Array.isArray(_meta?.messageFiles) && messageId
-        ? { ...result, messages: result.messages.map((message) => (message.id === messageId ? { ...message, files: _meta.messageFiles as unknown as SessionFileChange[] } : message)) }
+      if (Array.isArray(_meta?.messageFiles) && messageId) {
+        return { ...result, messages: result.messages.map(message => message.id === messageId ? { ...message, files: _meta.messageFiles as unknown as SessionFileChange[] } : message) }
+      }
+      const changes = fileChanges?.filter(file => file.messageId === messageId)
+      return changes?.length
+        ? { ...result, messages: result.messages.map(message => message.id === messageId ? { ...message, files: mergeFileChanges(message.files ?? [], changes) } : message) }
         : result
     }
     case 'compaction_update': {
@@ -388,9 +409,10 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     ...(currentConfig && state.mode ? { mode: state.mode } : {}),
     ...(currentConfig && state.configurationRevision !== undefined ? { configurationRevision: state.configurationRevision } : {}),
     ...(currentConfig && state.context ? { context: { used: state.context.used, size: state.context.window } } : {}),
-    ...(state.files ? { files: state.files } : {}),
+    ...(state.files && eventSeq >= (view.filesSeq ?? -1) ? { files: state.files, filesSeq: eventSeq } : {}),
     ...(state.plan ? { plan: state.plan as PlanEntry[] } : {}),
     ...(state.tasks ? { tasks: state.tasks } : {}),
+    ...(state.taskSubjects && eventSeq >= (view.taskSubjectsSeq ?? -1) ? { taskSubjects: state.taskSubjects, taskSubjectsSeq: eventSeq } : {}),
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
     // 错误和「是否已在转录里」同生同灭：只更一个会让旧标记挂在新错误上
@@ -425,7 +447,11 @@ export function summaryFromState(notification: SessionStateNotification): Partia
   }
 }
 
-export type BufferedEvent = { type: 'update'; value: SessionNotification; seq: number } | { type: 'state'; value: SessionStateNotification; seq: number } | { type: 'message'; value: SessionMessageNotification; seq: number }
+export function applyDelivery(view: SessionView, notification: SessionDeliveryNotification): SessionView {
+  return { ...view, deliveries: mergeDeliveries(view.deliveries, [notification.delivery]), messages: view.messages.map(message => message.id === notification.delivery.messageId && !message.turnId ? { ...message, turnId: notification.delivery.turnId } : message) }
+}
+
+export type BufferedEvent = { type: 'delivery'; value: SessionDeliveryNotification; seq: number } | { type: 'update'; value: SessionNotification; seq: number } | { type: 'state'; value: SessionStateNotification; seq: number } | { type: 'message'; value: SessionMessageNotification; seq: number }
 
 /**
  * 历史页加载期间到达的实时事件：序号不大于页面事件序号的已经包含在页面里，丢掉；
@@ -531,6 +557,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
       // 往前拼页不重放正文，才保留已有的更新版本。
       return snapshot ? snapshotMessage(previous.get(m.id), snapshot, page.eventSeq, mode !== 'older') : m
     }),
+    deliveries: mergeDeliveries(view.deliveries, page.deliveries).filter(delivery => messages!.some(message => message.turnId === delivery.turnId) || atLatest && delivery.revision > page.eventSeq),
     toolCalls: toolCalls!,
     pages: pages!,
     historySeq: atLatest ? page.eventSeq : view.historySeq,
@@ -541,8 +568,10 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     ...(mode === 'older' ? {} : { toolProgress: undefined }),
     context: currentConfig ? info.context ? { used: info.context.used, size: info.context.window } : undefined : view.context,
     plan: (info.plan ?? []) as PlanEntry[],
-    files: info.files ?? [],
+    // 向前翻页不回放实时事件，旧页清单不能抹掉加载期间收到的新改动。
+    ...(mode === 'older' && (view.filesSeq ?? -1) > page.eventSeq ? {} : { files: info.files ?? [], filesSeq: page.eventSeq }),
     tasks: info.tasks ?? [],
+    ...(info.taskSubjects && page.eventSeq >= (view.taskSubjectsSeq ?? -1) ? { taskSubjects: info.taskSubjects, taskSubjectsSeq: page.eventSeq } : {}),
     parent: info.parent,
     agent: info.agent,
     // 设计状态先按会话负载给出；打开会话后向设计能力要的那份（含风格选择）不被历史刷新盖掉

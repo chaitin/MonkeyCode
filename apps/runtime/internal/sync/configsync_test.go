@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 ConfigSync 与分页模型目录 HTTP 替身。
+ * [INPUT]: 依赖 ConfigSync、分页模型目录 HTTP 替身与无默认对话/媒体模型的本机偏好替身。
  * [OUTPUT]: 验证非对话模型保留展示、视频能力校验，以及只有对话模型可选。
  * [POS]: sync 模型目录同步的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -27,7 +27,8 @@ func (s *staticKeys) SetKey(key *identity.GatewayKey) { s.key = key }
 
 type noDefault struct{}
 
-func (noDefault) DefaultModel() string { return "" }
+func (noDefault) DefaultModel() string            { return "" }
+func (noDefault) DefaultMediaModel(string) string { return "" }
 
 func chatModel(id string) map[string]any {
 	return map[string]any{"id": id, "model": id, "display_name": id, "protocol": "openai_chat_completions", "ownership_type": "system", "context_window_tokens": 128000.0, "max_output_tokens": 4096.0, "supports_vision": false, "credit_multiplier": 1.0}

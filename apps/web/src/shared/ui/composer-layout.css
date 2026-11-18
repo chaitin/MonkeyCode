@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开与历史浏览状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
- * [OUTPUT]: 提供输入卡片、顶部附件、画布选区、展开浮层和按卡片宽度收缩的工具栏。创建任务与已有对话共用默认主题的 24px 圆角、淡边线和宽投影，浅色使用 4% 黑色细描边，聚焦只加深到 6%；命名主题与自定义背景保留自己的表面。宽栏正文左缘 24px，与加号图标、附件和待发送队列对齐。工具栏统一 36px 点击区、14px 文字和 16px 图标，金属发送按钮为 40px；卡片不宽于 600px 时缩到 32px 控件与 36px 发送，不宽于 420px 时缩到 28px 控件与 32px 发送，420px 以下缩紧色板，已启动目标的底栏标记只显示图标并保留读屏名称；设置目标时正文开头的蓝色标识与退出按钮在窄栏仍可见，最窄时隐藏模型箭头。专家名按原断点收起，模型名最后截断；设计入口未选时只留图标，选后显示缩略图或色板。附件由加号菜单添加，有附件、标签、画布选区或编辑提示时才占顶部内容行。附件缩略图保持 36px，选中画布容器条单行外框高 28px。展开按钮悬停、键盘聚焦或展开时显示，触屏常显；展开时目标浮条与输入框共同定位，首页底栏仍保留项目和权限。
+ * [OUTPUT]: 提供输入卡片、顶部附件、画布选区、展开浮层和按卡片宽度收缩的工具栏。创建任务与已有对话共用默认主题的 24px 圆角、淡边线和宽投影，浅色使用 4% 黑色细描边，聚焦只加深到 6%；命名主题与自定义背景保留自己的表面。宽栏正文左缘 24px，与加号图标、附件和待发送队列对齐。工具栏统一 34px 点击区、14px 文字和 16px 图标，圆形金属发送按钮为 38px；卡片不宽于 600px 时缩到 30px 控件与 34px 发送，不宽于 420px 时保留 28px 控件并缩到 30px 发送，420px 以下缩紧色板，已启动目标的底栏标记只显示图标并保留读屏名称；设置目标时正文开头的蓝色标识与退出按钮在窄栏仍可见，最窄时隐藏模型箭头。专家名按原断点收起，模型名最后截断；设计入口未选时只留图标，选后显示缩略图或色板。附件由加号菜单添加，有附件、标签、画布选区或编辑提示时才占顶部内容行。文件、图片、引用与选中画布产物统一使用等宽附件网格，卡片尺寸由 attachment-card.css 提供。展开按钮悬停、键盘聚焦或展开时显示，触屏常显；展开时目标浮条与输入框共同定位，首页底栏仍保留项目和权限。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。历史浏览提示在画布和窄栏中保持可见，长文案允许换行。
  * 资源数量显示在加号右上角，入口按角标宽度预留空间；窄栏仍显示角标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -60,37 +60,6 @@
 }
 .conversation-composer .composer-editor:has(> .composer-header) .composer-input-row {
   --composer-goal-top: 0px;
-}
-.composer-canvas-selection {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-.composer-canvas-selection-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.composer-canvas-selection-preview {
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-}
-.composer-canvas-selection .composer-file {
-  min-width: 0;
-  max-width: 100%;
-  /* 文件芯片靠 24px 叉按钮撑到 36px。选中容器只留一行标题，外框收到 28px。 */
-  min-height: 28px;
-  padding: 1px 4px 1px 8px;
-}
-.composer-canvas-selection .composer-file-remove {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
 }
 .composer-header-content {
   width: 100%;
@@ -256,11 +225,11 @@
 /* -- 工具栏：加号图标左缘与正文对齐，文字统一 14px，金属发送按钮留作视觉重点。
    左侧图标任何宽度都整颗保留；模型名不设固定上限，宽栏完整显示，只在真的放不下时才截断。 */
 :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
-  --composer-control-size: var(--control-height);
+  --composer-control-size: calc(var(--control-height) - 2px);
   --composer-control-font: var(--text-sm);
-  --composer-send-size: 40px;
+  --composer-send-size: 38px;
   gap: 8px;
-  padding: 6px 14px 8px;
+  padding: 6px 14px 8px 15px;
 }
 :is(.new-session-entry, .chat-column) > .conversation-composer .composer-tools {
   flex: 0 0 auto;
@@ -298,7 +267,7 @@
 :is(.new-session-entry, .chat-column) > .conversation-composer .composer-send {
   width: var(--composer-send-size);
   height: var(--composer-send-size);
-  border-radius: 14px;
+  border-radius: 999px;
 }
 /* 编辑提示和队列对齐正文；缩进随窄栏一起收紧。 */
 .chat-column > .conversation-composer:not([data-new-session]) .composer-editing {
@@ -366,16 +335,19 @@
 /* -- 按卡片宽度收缩：首页窄窗和会话窄栏共用同一阶梯，展开后恢复宽栏尺寸。 -- */
 @container composer (max-width: 600px) {
   :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
-    --composer-control-size: var(--control-height-sm);
+    --composer-control-size: calc(var(--control-height-sm) - 2px);
     --composer-control-font: var(--text-xs);
-    --composer-send-size: 36px;
-    padding: 6px 12px 8px;
+    --composer-send-size: 34px;
+    padding: 6px 12px 8px 13px;
   }
   :is(.new-session-entry, .chat-column) > .conversation-composer :is(.composer-editor, .composer-pending) {
     --composer-canvas-inset: 20px;
   }
   :is(.new-session-entry, .chat-column) > .conversation-composer :is(.composer-tools, .composer-actions) {
     gap: 2px;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-permission {
+    width: var(--composer-control-size);
   }
   .new-session-entry .conversation-composer .composer-footnote {
     padding-left: 11px;
@@ -384,7 +356,7 @@
 @container composer (max-width: 420px) {
   :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
     --composer-control-size: var(--control-height-compact);
-    --composer-send-size: 32px;
+    --composer-send-size: 30px;
     padding: 4px 8px 8px;
   }
   :is(.new-session-entry, .chat-column) > .conversation-composer :is(.composer-editor, .composer-pending) {
@@ -431,7 +403,7 @@
     padding-inline: 6px;
   }
   :is(.new-session-entry, .chat-column) > .conversation-composer .composer-send {
-    border-radius: 10px;
+    border-radius: 999px;
   }
   .new-session-entry .conversation-composer .composer-footnote {
     padding-left: 5px;
@@ -508,9 +480,6 @@
 .conversation-composer[data-canvas-layout] .composer-header > .composer-attachments {
   width: 100%;
 }
-.conversation-composer[data-canvas-layout] .composer-file-image .attachment-image[data-variant='thumb'] {
-  border-radius: 10px;
-}
 /* 展开态：在页面内容区内居中，面板尺寸与遮罩使用同一组边界。
    层级压在菜单/提示浮层（z-index 50）之下，展开时工具条上弹的菜单和提示才不会被面板盖住。 */
 .conversation-composer[data-expanded] .composer-stack {
@@ -559,57 +528,4 @@
   height: var(--composer-region-height, 100vh);
   border-radius: var(--composer-region-radius, 0px);
   background: rgb(0 0 0 / 0.2);
-}
-
-
-/* -- 附件：缩略图与画布素材入口共用尺寸。 -- */
-.composer-file-image {
-  position: relative;
-  display: inline-flex;
-  width: var(--composer-attachment-size, 36px);
-  height: var(--composer-attachment-size, 36px);
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.composer-file-image > .attachment-image[data-variant='thumb'],
-.composer-file-image .attachment-image[data-variant='thumb'] > img {
-  width: var(--composer-attachment-size, 36px);
-  height: var(--composer-attachment-size, 36px);
-  max-width: none;
-}
-.composer-file-image .attachment-image-fallback {
-  width: 100%;
-  height: 100%;
-  justify-content: center;
-  padding: 0;
-}
-.composer-file-image .attachment-image-fallback .attachment-image-name,
-.composer-file-image .attachment-image-fallback .attachment-image-hint {
-  display: none;
-}
-.composer-file-image > .composer-file-name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-.composer-file-image > .composer-file-size {
-  display: none;
-}
-.composer-file-image > .composer-file-remove {
-  position: absolute;
-  z-index: 1;
-  top: 2px;
-  right: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--card) 88%, transparent);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
 }

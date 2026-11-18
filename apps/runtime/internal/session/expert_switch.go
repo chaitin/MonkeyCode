@@ -238,7 +238,7 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 		}
 		view := viewOf(s)
 		view.Capabilities = capabilities
-		cfg := m.resources.decorate(m.resources.library().Configuration(m.resources.nextRevision(s), m.resources.deps.apiKey(), expert, &preferences, resolved.Connectors, model.ModelConfig.ToolNameLimit()), preferences, view.scope(), expert, m.deps.Clients.Language(client))
+		cfg := m.resources.decorate(m.resources.library().Configuration(m.resources.nextRevision(s), m.resources.deps.apiKey(), expert, &preferences, resolved.Connectors), preferences, view.scope(), expert, m.deps.Clients.Language(client))
 		if problem := m.resources.nameProblem(cfg, expert); problem != "" {
 			m.mu.Unlock()
 			return errors.New(problem)
@@ -278,7 +278,6 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 			if recovered != nil {
 				setPhase(s, PhaseReady, m.log)
 				s.capabilitySupportsImages = boolPtr(model.ModelConfig.SupportsImages != nil && *model.ModelConfig.SupportsImages)
-				s.toolNameLimit = intPtr(model.ModelConfig.ToolNameLimit())
 				if err := m.writeState(s, store.StatePatch{"goal": recovered.Goal, "goalModeAvailable": recovered.GoalModeAvailable}, false); err != nil {
 					m.mu.Unlock()
 					return err

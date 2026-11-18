@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、设计提供方、媒体替身和会话引擎夹具。
- * [OUTPUT]: 验证设计创建、风格选择、画布工具、媒体任务和附件契约。
+ * [OUTPUT]: 验证设计创建、风格选择、画布工具、媒体任务和附件契约；普通与隔离会话明确包含内置成果交付服务。
  * [POS]: 设计会话端到端回归；真实引擎场景显式选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -245,6 +245,7 @@ test('ordinary media profile exposes image and video generation without loading 
   const creation = f.created(sessionId)!
   assert.equal(creation.expert_id, undefined)
   assert.deepEqual(creation.preload_tools, [
+    'mcp__monkey_deliverables__present_files',
     'mcp__monkeyai-media__media_edit_image',
     'mcp__monkeyai-media__media_generate_image',
     'mcp__monkeyai-media__media_generate_video',
@@ -525,6 +526,7 @@ test('design session initializes its local workspace and its canvas and media to
   assert.equal(creation.expert_id, BUILTIN_DESIGN_EXPERT_ID)
   assert.ok(creation.resource_config.rules.some(rule => rule.path === join(f.workspace, '.monkeyai', 'design', canvasId!, 'DESIGN_TASK.md')), 'the task file is a session rule')
   assert.deepEqual(creation.preload_tools, [
+    'mcp__monkey_deliverables__present_files',
     ...DESIGN_CANVAS_TOOLS.map(name => `mcp__monkeyai-canvas__${name}`),
     ...MEDIA_MCP_TOOLS.map(name => `mcp__monkeyai-media__${name}`),
   ].sort())
@@ -750,10 +752,12 @@ test('one-click split runs in a run-once agent session and preserves its copy wh
   assert.deepEqual(isolatedConfig?.builtin_tools?.whitelist, ['Read'])
   assert.deepEqual(isolatedConfig?.rules, [], 'the layer agent gets no task rules or account resources')
   assert.deepEqual(isolatedCreate?.message.params?.preload_tools, [
+    'mcp__monkey_deliverables__present_files',
     'mcp__monkeyai-canvas__canvas_create_layer_group',
     'mcp__monkeyai-media__media_extract_layers',
   ])
   assert.deepEqual(isolatedConfig?.mcp_config?.servers?.map(server => [server.name, server.tool_filter?.whitelist]).sort(), [
+    ['monkey_deliverables', undefined],
     ['monkeyai-canvas', ['canvas_create_layer_group']],
     ['monkeyai-media', ['media_extract_layers']],
   ])

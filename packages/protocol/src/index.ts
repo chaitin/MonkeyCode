@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖协议包的领域类型、文件引用验证、图片状态/错误契约与常量。
- * [OUTPUT]: 提供知识库、云电脑控制面、设备与终端、设计画布及媒体制作契约的公共导出。 导出目标契约、默认预算设置与快照排序。 导出 SessionGoalSummary。
- * [POS]: 各客户端共享的协议入口。
+ * [OUTPUT]: 导出显式交付与展示回执契约；提供知识库、云电脑控制面、设备与终端、设计画布及媒体制作契约的公共导出。 导出目标契约、默认预算设置与快照排序。 导出 SessionGoalSummary。
+ * [POS]: 各客户端共享的协议入口，导出单段/多段引用的转换与校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
+export type { SessionDeliverable, SessionDelivery, SessionDeliveryNotification, DeliveryPresentation } from './deliverables'
 export * from './capability-policy.ts'
 export * from './capability-writes.ts'
 export * from './design-remote.ts'
@@ -64,6 +65,8 @@ export { MAX_IMAGE_MARKUPS, MAX_IMAGE_MARKUP_POINTS, MAX_IMAGE_MARKUP_TEXT, MAX_
 export type { DesignType, DesignTaskPhase, DesignSourceKind, DesignResourceKind, DesignResourceSource, DesignResourceSnapshot, DesignSnapshotParameter, DesignResourceRef, DesignFileRef, DesignCatalogItem, DesignCatalogRequest, DesignCatalogDetailRequest, DesignCatalog, DesignCatalogOrigin, DesignTaskSelection, DesignSnapshotState, DesignTaskState, DesignTaxonomy, DesignTaxonomyTerm, DesignResourcesConfig, DesignTokenRequest, DesignShortToken } from './design'
 export type { CanvasMediaUploadFormat, CanvasExtractedMediaImport, CanvasMediaImportSource, CanvasExportUploadRequest, CanvasDocument, CanvasNodeBase, ImageCanvasNode, ImageMarkup, ImageBrushMarkup, ImageShapeMarkup, ImageTextMarkup, HtmlCanvasNode, VideoCanvasNode, AudioCanvasNode, TextCanvasNode, GroupCanvasNode, CanvasTextStyle, CanvasTextRole, CanvasTextVersion, MediaProjectKind, MediaProjectTrackKind, MediaProjectTransform, MediaProjectMask, MediaProjectChromaKey, MediaProjectBlendMode, MediaProjectSpeedKeyframe, MediaProjectFreezeFrame, MediaProjectSpeedRamp, MediaProjectVolumeKeyframe, MediaProjectMediaClip, MediaProjectTextStyle, MediaProjectTextClip, MediaProjectClip, MediaProjectTrack, MediaProjectCanvasNode, MediaProjectEffect, MediaProjectEffectKind, MediaProjectEffectParameter, MediaProjectTransition, MediaProjectTransitionKind, VideoCanvasVersion, VideoGenerationParameters, VideoTimelineClip, VideoSequenceCanvas, VideoWatermark, VideoAudioTrack, VideoSubtitle, VideoColorLut, VideoColorGrading, CanvasNode, CanvasPoint, CanvasBezierAnchor, CanvasCrop, CanvasNodeCommonPatch, CanvasNodePatch, CanvasAtomicOperation, CanvasOperation, CanvasGetRequest, CanvasGetResponse, CanvasApplyRequest, CanvasApplyResponse, CanvasGenerationInput, CanvasGenerationTask, CanvasMediaRequest, CanvasMediaResponse, CanvasMediaProgressNotification, CanvasSelection, CanvasSelectionSetRequest, CanvasSelectionSetResponse, CanvasCompositeMode, CanvasPreviewLayer, CanvasPreviewRequestNotification, CanvasJuryResult, CanvasChangedNotification, CanvasActivityNotification } from './design-canvas'
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
+export { MAX_MESSAGE_QUOTE_CHARS, MAX_MESSAGE_QUOTES, isMessageQuote, isMessageQuotes, messageQuotes, messageQuoteFields, withMessageQuotes } from './message-quotes.ts'
+export type { MessageQuote, MessageQuoteFields } from './message-quotes'
 export { VIDEO_AUDIO_MAX_TRACKS, videoAudioProjectTracks } from './video-audio.ts'
 export { VIDEO_SEQUENCE_MAX_EDGE, videoSequenceCanvas, videoSequenceCrop } from './video-sequence.ts'
 export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_SEARCH_LIMIT_DEFAULT, WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_REFERENCE_BATCH_MAX, WORKSPACE_REFERENCE_PATH_MAX } from './sessions.ts'

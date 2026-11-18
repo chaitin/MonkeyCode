@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前窗口的会话提醒、账号、路由与宿主通知桥。
- * [OUTPUT]: 展示会话提醒并接收本窗口的系统通知点击；设置期间保留未读，只延后展示新到的完成提醒，不重播已展示提醒；已读或失效时回收系统通知。
+ * [OUTPUT]: 前台会话不重复提醒待回答请求，进入或返回会话时撤下已有提醒但保留待处理状态；同一请求只提醒一次，离开尚未提醒的会话时补发；设置期间保留未读，只延后展示新到的完成提醒，不重播已展示提醒；已读或失效时回收系统通知。
  * [POS]: 窗口内的通知消费；原生窗口归属由 Desktop main 校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,7 +57,7 @@ export function SessionNotifications() {
         description: notice.kind === 'error' && notice.message ? (viewing ? friendlyError(notice.message, t) : `${body}\n${friendlyError(notice.message, t)}`) : body,
         duration: notice.kind === 'request' ? Infinity : notice.kind === 'error' ? 8000 : 4000,
         closeButton: true,
-        action: viewing ? undefined : { label: t('notifications.open'), onClick: () => open(target) },
+        action: viewing ? undefined : { label: t(notice.kind === 'request' && notice.request === 'input' ? 'notifications.answer' : 'notifications.open'), onClick: () => open(target) },
       })
     }
     if (channel !== 'toast') void host.showSessionNotification?.({ ...target, kind: notice.kind, title, body }).catch(() => {})
@@ -69,11 +69,13 @@ export function SessionNotifications() {
     for (const notice of useSessions.getState().takeNotifications()) {
       const target = targetOf(notice)
       if (!target || !currentScope(target)) continue
+      if (useSessions.getState().attention[notice.sessionId]?.id !== notice.id) continue
       const previous = shown.current.get(notice.sessionId)
+      if (previous?.notice.id === notice.id) continue
       if (previous) {
         toast.dismiss(previous.notice.id)
         const oldTarget = targetOf(previous.notice)
-        if (oldTarget) void host.dismissSessionNotification?.(oldTarget).catch(() => {})
+        if (oldTarget && !previous.nativeDismissed) void host.dismissSessionNotification?.(oldTarget).catch(() => {})
       }
       const viewing = !settingsOpen && viewingSession(pathname, notice.sessionId)
       // The visible conversation already shows completion inline and requests as
@@ -101,20 +103,20 @@ export function SessionNotifications() {
   }, [notifications, t, navigate, pathname, settingsOpen])
 
   useEffect(() => {
-    // 正在查看的会话收到审批或提问时不提醒；窗口随后收进托盘或失去焦点，就补发一次提醒，
-    // 点系统通知仍走上面的唤起窗口逻辑；回到前台后由现有规则收掉
+    // 尚未提醒的请求在切走会话、打开设置或窗口转入后台后补发；已收起的提醒仍留在 shown 去重。
     const hidden = () => {
-      if (document.visibilityState === 'visible' && document.hasFocus()) return
-      const id = pathname.startsWith('/sessions/') ? decodeURIComponent(pathname.slice('/sessions/'.length)) : null
-      const notice = id ? useSessions.getState().attention[id] : undefined
-      if (!id || !notice || notice.kind !== 'request' || shown.current.has(id)) return
-      const target = targetOf(notice)
-      if (target && currentScope(target)) announce(notice, target, false)
+      for (const notice of Object.values(useSessions.getState().attention)) {
+        if (notice.kind !== 'request' || shown.current.has(notice.sessionId)) continue
+        if (!settingsOpen && viewingSession(pathname, notice.sessionId)) continue
+        const target = targetOf(notice)
+        if (target && currentScope(target)) announce(notice, target, false)
+      }
     }
+    hidden()
     window.addEventListener('blur', hidden)
     document.addEventListener('visibilitychange', hidden)
     return () => { window.removeEventListener('blur', hidden); document.removeEventListener('visibilitychange', hidden) }
-  }, [pathname, attention])
+  }, [pathname, attention, settingsOpen])
 
   useEffect(() => {
     if (settingsOpen) {
@@ -161,9 +163,18 @@ export function SessionNotifications() {
   useEffect(() => {
     const read = () => {
       if (settingsOpen || document.visibilityState !== 'visible' || !document.hasFocus()) return
-      const id = pathname.startsWith('/sessions/') ? decodeURIComponent(pathname.slice('/sessions/'.length)) : null
+      const match = /^\/sessions\/([^/]+)$/.exec(pathname)
+      const id = match ? decodeURIComponent(match[1]!) : null
       const notice = id ? useSessions.getState().attention[id] : undefined
-      if (id && notice && notice.kind !== 'request') {
+      if (id && notice?.kind === 'request') {
+        const entry = shown.current.get(id)
+        if (entry && !entry.nativeDismissed) {
+          toast.dismiss(entry.notice.id)
+          const target = targetOf(entry.notice)
+          if (target) void host.dismissSessionNotification?.(target).catch(() => {})
+          entry.nativeDismissed = true
+        }
+      } else if (id && notice) {
         if (notice.kind === 'success') toast.dismiss(notice.id)
         useSessions.getState().acknowledge(id)
       }

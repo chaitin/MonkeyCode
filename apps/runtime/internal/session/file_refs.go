@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证设备身份、会话工作区和存储投影。
-// [OUTPUT]: 为远程历史、消息、队列、文件变更和草稿补充完整引用。
+// [OUTPUT]: 为远程历史、显式交付、消息、队列、文件变更快照、增量和草稿补充完整引用。
 // [POS]: 会话出站投影边界；复制响应字段，不修改持久记录或共享快照。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -124,7 +124,7 @@ func (p *fileProjection) queue(queue map[string]any) map[string]any {
 
 func (p *fileProjection) metadata(value map[string]any) map[string]any {
 	out := maps.Clone(value)
-	for _, key := range []string{"files", "messageFiles"} {
+	for _, key := range []string{"files", "messageFiles", "fileChanges"} {
 		if files, ok := value[key].([]store.FileChange); ok {
 			out[key] = p.files(files)
 		}
@@ -184,12 +184,13 @@ func ClientHistory(ctx context.Context, page *store.HistoryPage) any {
 	}
 	return struct {
 		*store.HistoryPage
-		Session  any              `json:"session"`
-		Messages []*clientMessage `json:"messages"`
+		Session    any                    `json:"session"`
+		Messages   []*clientMessage       `json:"messages"`
+		Deliveries []clientDeliveryRecord `json:"deliveries,omitempty"`
 	}{page, struct {
 		*store.SessionInfo
 		Files []clientFileChange `json:"files"`
-	}{page.Session, p.files(page.Session.Files)}, messages}
+	}{page.Session, p.files(page.Session.Files)}, messages, p.deliveries(page.Deliveries)}
 }
 
 // ClientQueue 为队列请求的响应补引用，通知使用同一投影规则。

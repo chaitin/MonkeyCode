@@ -27,7 +27,7 @@ func TestConfigurationIncludesConnectorDiscoveryMetadata(t *testing.T) {
 		if hasResolvedMetadata {
 			resolved["name"], resolved["description"] = "销售平台", "查询业务机会"
 		}
-		config := library.Configuration(1, "fixture-key", nil, nil, []map[string]any{resolved}, 0)
+		config := library.Configuration(1, "fixture-key", nil, nil, []map[string]any{resolved})
 		if len(config.MCPConfig.Servers) != 2 {
 			t.Fatalf("expected local and remote servers: %+v", config.MCPConfig.Servers)
 		}

@@ -88,7 +88,7 @@ function fixture(options = {}) {
       this.listeners.destroyed?.()
     }
   }
-  const session = { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }) }
+  const session = { fromPartition: () => ({ webRequest: { onBeforeRequest() {} }, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }) }
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身
   const platform = modernPlatformFixture({ WebContentsView, session })
   if (options.legacy) platform.desktopPlatform().supportsWindowOpenView = false

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话投影、历史记录文件和游标编码。
-// [OUTPUT]: 提供历史分页和大纲读取，附带同一快照的会话元信息。
+// [OUTPUT]: 按真实轮次返回独立交付事实；提供历史分页、稳定消息编号定位和大纲读取，附带同一快照的会话元信息。
 // [POS]: Store 的历史查询边界，不写入业务配置。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -30,6 +30,7 @@ type PageOptions struct {
 	Limit     *float64
 	Cursor    string
 	Direction string
+	MessageID string
 }
 
 // Page 读一页历史。游标是 replay 里的记录边界（字节位置）：older 从边界往回读，newer 从边界往后读。
@@ -42,6 +43,9 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 	}
 	if st == nil {
 		return nil, errors.New("Session not found")
+	}
+	if err := loadDeliveries(st); err != nil {
+		return nil, err
 	}
 	limit := 50
 	if options.Limit != nil {
@@ -74,6 +78,48 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 		boundary = cursor.Offset
 	}
 	replay := filepath.Join(st.path, "replay.jsonl")
+	if options.MessageID != "" {
+		if options.Cursor != "" {
+			return nil, errors.New("Message lookup cannot use a cursor")
+		}
+		foundPending := false
+		if st.pending != nil {
+			for _, message := range st.pending.messages {
+				if message.ID == options.MessageID {
+					foundPending = true
+					break
+				}
+			}
+		}
+		if foundPending {
+			direction = "older"
+			boundary = st.replayBytes
+		} else {
+			found := false
+			err := readLinesReverse(replay, st.replayBytes, reverseOptions{}, func(line Line) error {
+				var rec ReplayRecord
+				if err := json.Unmarshal(line.Raw, &rec); err != nil {
+					return err
+				}
+				if rec.Version != ReplayVersion || rec.Message == nil {
+					return errors.New("Invalid replay record")
+				}
+				if rec.Message.ID == options.MessageID {
+					boundary = line.Start
+					found = true
+					return errStop
+				}
+				return nil
+			})
+			if err != nil && !errors.Is(err, errStop) {
+				return nil, err
+			}
+			if !found {
+				return nil, errors.New("Source message not found")
+			}
+			direction = "newer"
+		}
+	}
 	messages := []*Message{}
 	tools := map[string]*ToolCall{}
 	includePending := func() {
@@ -96,7 +142,7 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 		}
 	}
 	result := func(older, newer *string) *HistoryPage {
-		return &HistoryPage{Session: st.info.Clone(), EventSeq: st.viewSeq, Messages: messages, ToolCalls: tools, OlderCursor: older, NewerCursor: newer}
+		return &HistoryPage{Deliveries: pageDeliveries(st, messages), Session: st.info.Clone(), EventSeq: st.viewSeq, Messages: messages, ToolCalls: tools, OlderCursor: older, NewerCursor: newer}
 	}
 	if direction == "older" {
 		latest := options.Cursor == ""

@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案；侧栏提供远程连接入口和当前设备文案。
  * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、搜索工具与更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
- * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
+ * [POS]: 含多段引用数量、总预算与旧端提示、失败备份和“跳转原文”导航文案的全局中文界面资源，聚合浏览器、计费与设置模块文本。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
- * 加号入口用完整配置数量提供悬停与读屏提示。
+ * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
+ * 成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingZh } from './image-processing.ts'
@@ -13,6 +14,24 @@ import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
   imageProcessing: imageProcessingZh,
+  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openFolder: '打开文件夹', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
+  quote: {
+    label: '消息引用', user: '你', assistant: '助手', excerpt: '选段',
+    viewSource: '跳转原文', remove: '移除引用',
+    selection: '添加到对话', selectionActions: '选中文字操作', message: '引用消息', return: '返回阅读位置',
+    unavailable: '当前连接暂不支持引用。引用和草稿已保留，请更新执行端后重试。',
+    sourceUnavailable: '原文暂时无法定位。引用快照仍然保留。',
+    multipleUnavailable: '当前执行端暂不支持多段引用，请更新后重试。已有引用会继续保留。',
+    limit: '最多引用 {{count}} 段，总计不超过 64000 个字符。请先移除部分引用。',
+    position: '第 {{index}} 段引用，共 {{count}} 段',
+    tooLong: '无法引用这段内容。单次引用最多支持 64000 个字符，请缩短选段。',
+    noCommand: '引用不能与目标或压缩命令一起使用。请移除引用，或改为普通要求。',
+    recoveryTitle: '未确认的引用输入', recoveryRestore: '恢复输入', recoveryRemove: '移除备份',
+    recoveryHint: '请先核对会话。恢复只填写空草稿，不会自动发送。',
+    recoveryDraftExists: '当前草稿非空或正在提交。请先处理当前输入，备份会继续保留。',
+    recoveryStorage: '本机引用备份暂时无法读写。请先核对会话，再重试。',
+    draftChanged: '输入已更改，本次未发送。原输入保存在引用备份中。',
+  },
   goal: {
     usageUncertain: '部分调用未返回完整用量，继续前请先核对上一轮。', limitReached: '已达到目标的运行上限，当前版本不能在这里提高上限。',
     errors: { stale_goal: '目标状态与本次执行不一致。请核对当前目标后再继续。', goal_mode_unavailable: '当前会话暂不支持目标，请确认引擎已更新。', goal_exists: '当前已有目标，请编辑或清除后再创建。', invalid_limits: '目标已达到运行上限，暂时不能继续。', owner_changed: '目标的执行会话已变化，请重新打开会话。', invalid_transition: '当前目标状态不支持这个操作，请核对后重试。', confirmation_required: '这个操作需要你明确确认。', goal_not_found: '没有找到当前目标，请重新打开会话。', session_busy: '会话正在处理其他操作，请稍后再试。' },
@@ -211,7 +230,7 @@ export default {
   // 桌面端的右键菜单（Electron 不带默认菜单）
   edit: { undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴', selectAll: '全选', copyLink: '复制链接地址', openLink: '在浏览器中打开链接', copyImage: '复制图片' },
   status: { created: '未开始', running: '执行中', idle: '空闲', success: '已完成', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
-  notifications: { success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话' },
+  notifications: { success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话', answer: '前往回答' },
   errors: {
     listSeparator: '、',
     details: '详情', showDetails: '查看错误详情', hideDetails: '收起错误详情', originalError: '原始报错', copyOriginal: '复制原始报错',
@@ -434,6 +453,8 @@ export default {
     modelUnavailable: '模型不可用',
     latest: '回到最新',
     newMessages: '有新消息 · 回到最新',
+    pendingQuestion: '有问题待回答 · 前往回答',
+    pendingApproval: '有操作待确认 · 前往处理',
     composer: '输入消息，Enter 发送，Shift+Enter 换行',
     send: '发送',
     backgroundContinuation: '后台任务更新，自动继续',
@@ -805,7 +826,7 @@ export default {
       restricted: '受当前权限、专家要求或连接设置限制', connecting: '正在连接或准备…', finishing: '关闭中，等待已开始的操作完成',
       duplicateSkill: '与另一项技能重名，请保留其中一项', notDiscovered: '连接后确认是否可用', unavailable: '暂时不可用，请检查连接或重新加载',
       skillUnavailable: '所选技能暂时无法使用，请重试或取消选择', authorizationRequired: '需要授权', credentialRequired: '需要选择凭证',
-      toolNameUnsupported: '工具名超出当前模型的长度限制，这个对话里不可用',
+      toolNameUnsupported: '工具名含不支持的字符，这个对话里不可用',
     },
   },
   settings: settingsZh,

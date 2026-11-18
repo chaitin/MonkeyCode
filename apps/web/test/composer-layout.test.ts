@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
- * [OUTPUT]: 验证已有对话（普通与设计会话）和创建任务同一张卡片：没有顶部回形针，宽栏正文离卡片顶部 20px、左缘 24px，有附件时由顶部内容行承担上边距，展开按钮收在右上角 10px，只在悬停、键盘聚焦或已展开时出现且显示规则优先级不低于隐藏规则，卡片圆角、投影、边线与工具栏尺寸和首页一致，命名主题与自定义背景保留自己的卡片；设计风格和设计系统未选只留图标、选好显示缩略图或色板、没有缩略图时仍是图标；窄栏图标收到 28px 且整颗保留，目标模式只留图标，最窄去掉模型箭头，模型名最后截断；不改变画布节点输入框的专用布局；创建任务的展开按钮规则；首页自上而下为标题、卡片、分类，案例出现后标题间距不变；输入行数、新建任务项目入口可见性、附件样式隔离；所有输入框都由加号菜单添加附件、没有附件时不占顶部一行；缩略图保持原尺寸并另起一行、选中画布容器条单行外框高 28px、展开控制、等待问答时仍可停止与 Escape 按层退出。
+ * [OUTPUT]: 验证已有对话（普通与设计会话）和创建任务同一张卡片：没有顶部回形针，宽栏正文离卡片顶部 20px、左缘 24px，有附件时由顶部内容行承担上边距，展开按钮收在右上角 10px，只在悬停、键盘聚焦或已展开时出现且显示规则优先级不低于隐藏规则，卡片圆角、投影、边线与工具栏尺寸和首页一致，命名主题与自定义背景保留自己的卡片；设计风格和设计系统未选只留图标、选好显示缩略图或色板、没有缩略图时仍是图标；窄栏图标收到 28px 且整颗保留，目标模式只留图标，最窄去掉模型箭头，模型名最后截断；不改变画布节点输入框的专用布局；创建任务的展开按钮规则；首页自上而下为标题、卡片、分类，案例出现后标题间距不变；输入行数、新建任务项目入口可见性、附件样式隔离；所有输入框都由加号菜单添加附件、没有附件时不占顶部一行；混合附件共用等宽单行卡片与 18px 缩略图，移除按钮统一在右侧、展开控制、等待问答时仍可停止与 Escape 按层退出。
  * [POS]: 输入框布局回归入口；加号只在菜单展开时旋转，悬停提示不旋转；首页与会话都是两行，显式画布外观共用顶部附件布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,34 +10,23 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { composerCss, elements, fixture, settle, tick } from './helpers/composer.ts'
 
-test('thumbnail reset wins over file-chip padding in the actual CSS import order', () => {
+test('引用、画布产物和上传文件共用卡片尺寸，缩略图和操作不改变外框', () => {
   const { JSDOM } = createRequire(import.meta.url)('jsdom')
-  const rules = composerCss.match(/\.composer-file(?:-image|:not\(\.composer-file-image\))?\s*\{[^}]*\}/g)
-  assert.ok(rules)
-  const dom = new JSDOM(`<style>${rules.join('\n')}</style><div class="composer-file composer-file-image"></div><div class="composer-file"></div>`)
+  const rules = readFileSync(new URL('../src/shared/ui/attachment-card.css', import.meta.url), 'utf8')
+  const dom = new JSDOM(`<style>${rules}</style><div class="attachment-grid">${['file', 'image', 'canvas', 'quote'].map(kind => `<div class="attachment-card" data-kind="${kind}"><span class="attachment-card-title">附件</span><button class="attachment-card-action">×</button></div>`).join('')}</div>`)
   try {
-    const image = dom.window.getComputedStyle(dom.window.document.querySelector('.composer-file-image'))
-    assert.equal(image.paddingLeft, '0px')
-    assert.equal(image.paddingRight, '0px')
-    assert.equal(image.paddingTop, '0px')
-    assert.equal(image.paddingBottom, '0px')
-    assert.equal(image.display, 'inline-flex')
-    const file = dom.window.getComputedStyle(dom.window.document.querySelector('.composer-file:not(.composer-file-image)'))
-    assert.equal(file.paddingLeft, '8px', 'text attachments retain their chip padding')
+    for (const card of dom.window.document.querySelectorAll('.attachment-card')) {
+      const style = dom.window.getComputedStyle(card)
+      assert.equal(style.height, '28px')
+      assert.equal(style.paddingLeft, '6px')
+      assert.equal(style.paddingTop, '4px')
+      assert.equal(style.borderTopWidth, '0px')
+      assert.equal(style.display, 'flex')
+      const action = dom.window.getComputedStyle(card.querySelector('button'))
+      assert.equal(action.position, 'static')
+      assert.equal(action.width, '20px')
+    }
   } finally { dom.window.close() }
-})
-
-test('selected canvas chips stay flatter than file chips', () => {
-  assert.match(composerCss, /\.composer-canvas-selection \.composer-file\s*\{[^}]*min-height:\s*28px[^}]*padding:\s*1px 4px 1px 8px/s)
-  assert.match(composerCss, /\.composer-canvas-selection \.composer-file-remove\s*\{[^}]*width:\s*20px[^}]*height:\s*20px/s)
-  assert.doesNotMatch(composerCss, /\.composer-file:not\(\.composer-file-image\)\s*\{[^}]*min-height:\s*28px/s)
-})
-
-test('image attachments match the add control without visible metadata', () => {
-  assert.match(composerCss, /\.composer-file-image\s*\{[^}]*width:\s*var\(--composer-attachment-size, 36px\)[^}]*height:\s*var\(--composer-attachment-size, 36px\)/s)
-  assert.match(composerCss, /\.composer-file-image > \.composer-file-size\s*\{\s*display:\s*none/)
-  assert.match(composerCss, /\.composer-file-image > \.composer-file-remove\s*\{[^}]*top:\s*2px[^}]*right:\s*2px[^}]*width:\s*16px[^}]*height:\s*16px/s)
-  assert.match(composerCss, /\[data-canvas-layout\] \.composer-attachments\s*\{\s*padding:\s*0/)
 })
 
 test('waiting for a question blocks sending but never disables stopping the running turn', async () => {

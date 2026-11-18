@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实状态读取器和可控详情快照。
- * [OUTPUT]: 验证按字段合并、旧响应拒绝、控制摘要保留及历史覆盖。
+ * [OUTPUT]: 验证按字段合并、文件增量推进读取下限且不冒充完整快照、旧响应拒绝、控制摘要保留及历史覆盖。
  * [POS]: 控制流与状态详情并发时的顺序回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,6 +60,33 @@ test('history coverage and account reset prevent stale detail responses from rea
   await tick()
   assert.deepEqual(f.applied, [])
 })
+test('file deltas reject stale snapshots but keep the pending full read until it catches up', async () => {
+  const f = fixture()
+  const changed = { path: 'new.md', operation: 'created' as const, toolCallId: 'write', messageId: 'reply' }
+  const unseen = { ...changed, path: 'unseen.md', toolCallId: 'previous' }
+  f.reader.notice(notice(10, ['files']))
+  f.reader.update({ sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 'write' }, _meta: { eventSeq: 12, fileChanges: [changed] } })
+  assert.deepEqual(f.reader.notice({ ...notice(11, []), state: { files: [] } }).state, {}, 'a stale inline snapshot must not erase the delta')
+  f.reads[0].resolve(empty(10))
+  await tick()
+  assert.equal(f.applied.length, 0, 'the old full response must not be applied')
+  assert.equal(f.reads.length, 2, 'a delta does not replace the full read of unseen records')
+  f.reads[1].resolve({ ...empty(12), state: { ...empty(12).state, files: [unseen, changed] } })
+  await tick()
+  assert.deepEqual(f.applied.map(value => value.state), [{ files: [unseen, changed] }])
+  assert.deepEqual(f.errors, [])
+})
+
+test('an empty file delta does not advance the full snapshot revision', async () => {
+  const f = fixture()
+  f.reader.notice(notice(10, ['files']))
+  f.reader.update({ sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 'failed' }, _meta: { eventSeq: 12, fileChanges: [] } })
+  f.reads[0].resolve(empty(10))
+  await tick()
+  assert.deepEqual(f.applied.map(value => value.state), [{ files: [] }])
+  assert.equal(f.reads.length, 1)
+})
+
 test('file and plan updates on the incremental channel participate in the same field versions', async () => {
   const f = fixture()
   f.reader.notice(notice(10, ['files', 'plan']))

@@ -1,4 +1,4 @@
-// [INPUT]: 依赖引擎、会话存储、知识库范围网关、资源与上报依赖。
+// [INPUT]: 依赖交付范围网关、引擎、会话存储、知识库范围网关、资源与上报依赖。
 // [OUTPUT]: 组装 Manager，向临时会话注入父元数据存储；维护会话与客户端索引，输入前刷新部署身份与专家展示语言。
 // [POS]: session 的组合层，业务实现按职责分布在同包文件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,6 +7,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"github.com/chaitin/MonkeyAI/runtime/internal/delivery"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
@@ -49,6 +50,7 @@ func ModeState(mode string) map[string]any {
 
 // Deps 是管理器的依赖。
 type Deps struct {
+	Deliveries     *delivery.Gateway
 	Knowledge      *knowledge.Gateway
 	Reporting      *reporting.Service
 	Engine         *engine.OhMyAgent
@@ -81,11 +83,12 @@ type Manager struct {
 	resources      *Resources
 	oneShots       *OneShots
 	restartPending bool
+	deliveryEvent  chan struct{}
 }
 
 // NewManager 建管理器并挂上引擎事件。
 func NewManager(deps Deps) *Manager {
-	m := &Manager{deps: deps, sessions: map[string]*LiveSession{}}
+	m := &Manager{deps: deps, sessions: map[string]*LiveSession{}, deliveryEvent: make(chan struct{})}
 	m.approvals = NewApprovalQueue(ApprovalDeps{
 		Targets:         m.approvalTargets,
 		Journal:         store.NewInteractions(deps.ProfileDir),
@@ -104,6 +107,7 @@ func NewManager(deps Deps) *Manager {
 		Log:            deps.Log,
 	})
 	m.resources = newResources(resourcesDeps{
+		deliveries: deps.Deliveries,
 		knowledge:  deps.Knowledge,
 		engine:     deps.Engine,
 		library:    deps.Library,
@@ -137,17 +141,6 @@ func NewManager(deps Deps) *Manager {
 		supportsImages: func(s *LiveSession) bool {
 			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
 			return err == nil && configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
-		},
-		// 按交给引擎的那份模型配置取上限；模型目录一时取不到、或换模型途中，都不能按别的模型算
-		toolNameLimit: func(s *LiveSession) int {
-			if s.toolNameLimit != nil {
-				return *s.toolNameLimit
-			}
-			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
-			if err != nil {
-				return (*engine.ModelConfig)(nil).ToolNameLimit()
-			}
-			return configuration.ModelConfig.ToolNameLimit()
 		},
 		lock:   func() { m.mu.Lock() },
 		unlock: func() { m.mu.Unlock() },

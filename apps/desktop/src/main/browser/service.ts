@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖浏览器桥接、会话授权、引擎注入的父子会话身份、操作记录与 MCP 服务。
  * [OUTPUT]: 提供浏览器执行、子代理父会话授权继承、路径上传、跨重启浏览器选择、未知结果与弹窗恢复及界面只读查询。
- * [POS]: 桌面浏览器能力的业务入口；父子代理共享页面控制边界，操作记录及产物按调用会话隔离。
+ * [POS]: 桌面浏览器能力的业务入口；父子代理共享页面控制边界，操作记录及产物按调用会话隔离，本地文件仅交内置宿主复核目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { EventEmitter } from 'node:events'
@@ -34,9 +34,9 @@ const RECOVERY: Record<string, string> = {
 }
 function id(value: unknown): string { if (typeof value !== 'string' || !BROWSER_ID.test(value)) throw new BrowserControlError('invalid_browser_identity'); return value }
 function pageTools(tools: BrowserToolName[]): BrowserToolName[] { return [...new Set<BrowserToolName>([...tools, 'browser_recover'])] }
-function publicPage(page: BrowserPage): BrowserPage {
+function publicPage(page: BrowserPage, allowLocalFiles = false): BrowserPage {
   if (!page || typeof page.url !== 'string' || page.url.length > BROWSER_URL_LIMIT || typeof page.title !== 'string' || typeof page.documentVersion !== 'string') throw new BrowserControlError('invalid_bridge_message')
-  browserOrigin(page.url)
+  browserOrigin(page.url, allowLocalFiles)
   return { url: page.url, title: page.title.slice(0, 1024), documentVersion: id(page.documentVersion) }
 }
 
@@ -213,7 +213,9 @@ export class BrowserService extends EventEmitter {
   }
   /** A tab of the agent's own: no user page behind it, and the agent may close it. */
   private async createOpenedTab(scope: BrowserScope, url: string, signal: AbortSignal, browser?: string): Promise<BrowserTab> {
-    const epoch = this.descriptor, connectionId = this.openConnection(scope, browser)
+    const localFile = new URL(url).protocol === 'file:'
+    if (localFile && browser === 'external') throw new BrowserControlError('invalid_browser_url')
+    const epoch = this.descriptor, connectionId = this.openConnection(scope, localFile ? 'builtin' : browser)
     if (connectionId === this.embedded?.connectionId) {
       if (!this.embedded.open) throw new BrowserControlError('browser_builtin_unavailable')
       const page = await this.embedded.open(scope, url, signal)
@@ -437,8 +439,8 @@ export class BrowserService extends EventEmitter {
     this.changed(target.scope.sessionId)
   }
   private applyPage(target: Target, value: BrowserPage): void {
-    // publicPage rejects anything off the web, which is the only boundary left.
-    Object.assign(target.tab, publicPage(value))
+    // 文件只来自已安装目录守卫的内置宿主，扩展回执仍严格限于网页。
+    Object.assign(target.tab, publicPage(value, target.tab.connectionId === this.embedded?.connectionId))
   }
   private async onEvent(connectionId: string, event: BrowserExtensionEvent): Promise<void> {
     if (!event || typeof event !== 'object') throw new BrowserControlError('invalid_bridge_message')
@@ -511,7 +513,7 @@ export class BrowserService extends EventEmitter {
     let rejected: { store: BrowserOperationStore; record: BrowserOperationRecord } | undefined
     let failedTarget: Target | undefined
     try {
-      const { name, args } = parseBrowserTool(rawName, input)
+      const { name, args } = parseBrowserTool(rawName, input, true)
       const sessionId = id(meta.session_id), toolCallId = id(meta.tool_call_id)
       // Only engine-supplied lineage may borrow a parent's grant. An explicitly
       // registered session keeps its own policy, including disabled access.
@@ -545,6 +547,7 @@ export class BrowserService extends EventEmitter {
       if (name !== 'browser_tabs' && !opening && !builtinOnly) await this.attach(scope, String(args.tabId))
       const target = name === 'browser_tabs' || opening || builtinOnly ? undefined : this.target(scope, String(args.tabId))
       failedTarget = target
+      if (name === 'browser_navigate' && target?.tab.connectionId !== this.embedded?.connectionId) browserOrigin(String(args.url))
       operation.grantRevision = target?.tab.revision
       this.assertRunnable(scope, target, name)
       if (args.frameId !== undefined && !this.connection(target!.tab.connectionId)?.tools.includes('browser_frames')) throw new BrowserControlError('unsupported_capability')
@@ -643,7 +646,7 @@ export class BrowserService extends EventEmitter {
               result.data = { ...snapshot, unknownOperationId: target.tab.unknownOperationId }
             }
           }
-          operation.page = publicPage(result.page)
+          operation.page = publicPage(result.page, target.tab.connectionId === this.embedded?.connectionId)
           operation.artifacts = store.saveArtifacts(sessionId, name, result)
           operation.outcome = 'succeeded'; operation.endedAt = Date.now()
           operation.data = name === 'browser_snapshot' ? { snapshotId: (result.data as { snapshotId?: string })?.snapshotId, artifactId: operation.artifacts[0]?.id } : result.data

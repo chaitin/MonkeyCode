@@ -1,6 +1,6 @@
 // [INPUT]: 依赖引擎接口、资源快照和管理器状态锁。
-// [OUTPUT]: 恢复时重传最新摘要生成偏好；激活会话、按客户端展示语言和模型工具名上限合并热更新；专家切换期间暂停资源下发，资源引用保存失败时不下发，退出或关闭时回收资源任务。 恢复会话时同步真实目标快照并要求确认继续。
-// [POS]: 资源到引擎的生命周期边界；关闭时撤销知识库会话凭据，选择存储由 resource_selection 承担。
+// [OUTPUT]: 恢复时重传最新摘要生成偏好；激活会话、按客户端展示语言合并热更新，保留长名称工具；专家切换期间暂停资源下发，资源引用保存失败时不下发，退出或关闭时回收资源任务。 恢复会话时同步真实目标快照并要求确认继续。
+// [POS]: 资源到引擎的生命周期边界；关闭时撤销交付与知识库会话凭据，选择存储由 resource_selection 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -67,7 +67,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	if s.stored.ResourceRevision != nil {
 		baseRevision = *s.stored.ResourceRevision
 	}
-	if err := r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil, 0), expert); err != nil {
+	if err := r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil), expert); err != nil {
 		r.deps.unlock()
 		r.library().Release(id)
 		return nil, err
@@ -92,7 +92,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 		}
 		s.resourceExpert = expert
 		preferences = r.preferences(s)
-		if err := r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil, 0), expert); err != nil {
+		if err := r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil), expert); err != nil {
 			r.deps.unlock()
 			r.library().Release(id)
 			return nil, err
@@ -130,7 +130,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	if s.stored.ResourceRevision != nil {
 		baseRevision = *s.stored.ResourceRevision
 	}
-	resourceConfig := r.decorate(r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, resolved.Connectors, configuration.ModelConfig.ToolNameLimit()), preferences, ScopeOf(s), expert, r.language(id))
+	resourceConfig := r.decorate(r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, resolved.Connectors), preferences, ScopeOf(s), expert, r.language(id))
 	if problem := r.nameProblem(resourceConfig, expert); problem != "" {
 		s.connectorError = problem
 		r.notify(s)
@@ -180,7 +180,6 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	}
 	setPhase(s, PhaseReady, r.deps.log)
 	s.capabilitySupportsImages = boolPtr(configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
-	s.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
 	s.resourceExpert = expert
 	s.resourceError = ""
 	r.sent(s, resourceConfig)
@@ -354,7 +353,7 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 			}
 			r.rememberConnections(s, resolved)
 			prefs := r.preferences(s)
-			config = r.decorate(r.library().Configuration(r.nextRevision(s), r.deps.apiKey(), s.resourceExpert, &prefs, resolved.Connectors, r.deps.toolNameLimit(s)), prefs, ScopeOf(s), s.resourceExpert, r.language(s.stored.ID))
+			config = r.decorate(r.library().Configuration(r.nextRevision(s), r.deps.apiKey(), s.resourceExpert, &prefs, resolved.Connectors), prefs, ScopeOf(s), s.resourceExpert, r.language(s.stored.ID))
 			// 专家必需的连接器一个工具都下发不了：照常下发（服务已停用），拦住发送并说明原因
 			if problem := r.nameProblem(config, s.resourceExpert); problem != "" && s.connectorError == "" {
 				s.connectorError = problem
@@ -483,6 +482,9 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 // ---------- 生命周期钩子（锁内） ----------
 
 func (r *Resources) onEngineExit(s *LiveSession) {
+	if r.deps.deliveries != nil {
+		r.deps.deliveries.Forget(s.stored.ID)
+	}
 	r.mu.Lock()
 	delete(r.applied, s)
 	delete(r.resolvedFor, s)
@@ -501,6 +503,9 @@ func (r *Resources) onEngineExit(s *LiveSession) {
 }
 
 func (r *Resources) onClosing(s *LiveSession) {
+	if r.deps.deliveries != nil {
+		r.deps.deliveries.Forget(s.stored.ID)
+	}
 	if r.deps.knowledge != nil {
 		r.deps.knowledge.Forget(s.stored.ID)
 	}

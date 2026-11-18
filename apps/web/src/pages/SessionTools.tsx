@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖设计准入订阅、WorkbenchTools、WorkspacePanel、画布内容及显式工具开关。
- * [OUTPUT]: 为所有会话装配同一棵工具树，启用画布或交换面板不重挂文件与终端；节点预览打开对应浏览器内容，整份 PPT 预览由画布自行发起。
+ * [OUTPUT]: 为所有会话装配同一棵工具树，启用画布或交换面板不重挂文件与终端；节点预览打开对应浏览器内容，整份 PPT 预览由画布自行发起；将页面提供的产物卡片透传到文件面板，保留双列样式与草稿操作。
  * [POS]: SessionPage 的工具组合层；设计能力只扩展画布和浏览器内容；仅本机浏览器可见时持有原生浏览器，保留设计通知与重同步，检索不抢面板开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { cloneElement, isValidElement, useEffect, useState, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import type { WorkbenchTool } from '@/shared/session-ui-state'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { CanvasNode, SessionFileChange } from '@monkeyai/protocol'
@@ -22,7 +22,7 @@ import { claimEmbeddedBrowser, releaseEmbeddedBrowser } from '@/features/workspa
 import { DesignBrowserSurface } from './DesignBrowserSurface'
 import '@/features/workspace/workspace.css'
 
-export function SessionTools({ sessionId, scope, navigation, preview, deck = Boolean(preview?.deck), panels, onOpenPanel, onReplacePanel, onClosePanel, cwd, files, canvasDisabled, onEnableCanvas, design = false, children }: {
+export function SessionTools({ sessionId, scope, navigation, preview, deck = Boolean(preview?.deck), panels, onOpenPanel, onReplacePanel, onClosePanel, cwd, files, canvasDisabled, onEnableCanvas, renderDeliverable, design = false, children }: {
   sessionId: string
   scope: WorkspaceScope
   navigation: { id: number; url: string } | null
@@ -34,6 +34,7 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
   onClosePanel(tool: WorkbenchTool): void
   cwd?: string
   files?: SessionFileChange[]
+  renderDeliverable?: ComponentProps<typeof WorkspacePanel>['renderDeliverable']
   canvasDisabled?: boolean
   onEnableCanvas?(): Promise<void>
   design?: boolean
@@ -90,7 +91,7 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
         ? cloneElement(children, { onPreview: openPreview } as Record<string, unknown>)
         : children}</div>}
       renderPanel={(tool, active) => {
-        if (tool !== 'browser' || !design || (remote && !preview)) return <WorkspacePanel cwd={cwd} files={files} fixedTab={tool} active={active} navigationOnly={deck}
+        if (tool !== 'browser' || !design || (remote && !preview)) return <WorkspacePanel cwd={cwd} files={files} renderDeliverable={renderDeliverable} fixedTab={tool} active={active} navigationOnly={deck}
           browserControl={host.features?.browserControl !== false && <BrowserControlPanel scope={scope} active={active && tool === 'browser'} />} />
         return <div className={`design-surface-pane ${preview ? 'is-preview' : 'is-browser'}`}>
           {researchHold ? <BrowserPane scope={scope} active={active} navigation={null} navigationOnly={deck} />

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖兼容旧原生事件的日志解码、投影、活动时间恢复与原子文件写入。
- * [OUTPUT]: 提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录；检查点保留已投影的 Goal 标识，恢复不重复目标输入。
- * [POS]: 会话存储入口；上报队列不进入 meta.json。
+ * [OUTPUT]: 恢复独立交付账本的最大修订；提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录；检查点保留已投影的 Goal 标识，恢复不重复目标输入。
+ * [POS]: 旧检查点从原始事件补全任务名称，不继承过期名称；会话存储入口；上报队列不进入 meta.json。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package store
@@ -93,6 +93,7 @@ type state struct {
 	outline       *outlineIndex
 	flushTimer    *time.Timer
 	queue         *SessionQueue
+	deliveries    []deliveryRecord
 }
 
 // EventInput 是要记录的一条引擎消息。
@@ -373,6 +374,7 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 		// 子会话整个生命周期都在一轮里（父会话收尾时才结束），重放时先按运行中累积
 		initial := saved.SessionInfo.Clone()
 		initial.Files = []FileChange{}
+		initial.TaskSubjects = nil
 		if initial.Parent != nil {
 			initial.Status = "running"
 		} else {
@@ -424,6 +426,9 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 		seq := st.lastSeq
 		st.info.Relocations[n-1].Until = &seq
 		st.dirty = true
+	}
+	if err := loadDeliveries(st); err != nil {
+		return nil, err
 	}
 	s.cache[plan.id] = st
 	// 从磁盘装入意味着引擎里的进程和子代理都不在了

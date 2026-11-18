@@ -11,7 +11,7 @@
 - `account.ts`：知识库图标及正文图片读取、读写授权和重新学习仅走账号通道；包含知识库（含移动与批量操作）、资源共享、用户和分组搜索及云电脑控制面的账号请求白名单与错误信封，供主进程准入和 Web 账号服务共同使用。
 - `branding.ts`：无凭据读取公开品牌名称与 PNG Logo，图片转为 data URL；禁用 HTTP 缓存，限制响应与超时，HTTP 错误响应取消后返回 null；宿主识别的 certificate_untrusted 原样透传。按语言给默认品牌（zh 开头为「百智办公」，其余 MonkeyAI，同一语言复用同一对象）；服务器产品名留空原样返回，由界面按语言兜底。
 - `browser-control.ts`：定义浏览器连接、授权、控制与状态订阅接口，包含当前账号网站权限重置。
-- `browser-url.ts`：使用共享长度上限校验编码后的浏览器 URL，拒绝非网页协议。
+- `browser-url.ts`：使用共享长度上限校验编码后的浏览器 URL，准入本机 file:// 语法，实际工作目录与临时目录边界由内置宿主逐请求复核。
 - `design-csp.ts`：生成 web 内容的响应头 CSP；内置 hub 与匿名公开目录（design-prompt）的 origin 静态放行，服务端下发的设计资源 origin 只加入 img/media/connect，不放开脚本与默认来源。
 - `hotkeys.ts`：以物理键位规范化快捷键；宿主与前端共用匹配规则。
 - `index.ts`：可选 knowledgeBases.open 以账号范围和库 ID 打开独立原生窗口；可选 openDirectory 只请求本机目录打开，旧宿主可缺省；导出 HostApi、可选宿主能力范围、账号、手机配对、设备目录与别名写入、Linux x64/arm64 安装选择与下载回执、原生文件保存、视口诊断与存储位置契约；会话读取诊断只传阶段、标识、计数和固定错误类别；ACP 超时诊断只传方法、会话、传输类型和耗时，两类接口均允许旧宿主省略。附件携带设备引用，长期 OAuth 不进入界面；saveFile 等待选址与写入，取消返回 saved:false，浏览器版不支持；saveWorkspaceVideo 只传会话/路径/取消标识，由原生流式保存，不传大文件字节；品牌查询复用 branding.ts，迁移确认只回传主进程签发的 token。固定目标端点支持票据重验；工作台选择、应用设置、账号请求和偏好广播使用独立宿主入口。原生窗口和页面共用 36px 标题栏高度，页面按界面缩放换算占位。演示文稿生成与预览按内容校验复用；独立 saveSlideDeck 只另存会话工作区已有 presentation.pptx，不重新生成或校验、不依赖排版结果，取消返回 saved:false，缺失不回退导出。品牌读取保留 certificate_untrusted 错误。

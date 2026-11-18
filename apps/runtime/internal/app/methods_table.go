@@ -208,10 +208,17 @@ var methodFields = map[string][]fieldRule{
 		{Key: "id", Type: "string"},
 		{Key: "beforeId", Type: "string", Nullable: true},
 	},
+	"_monkeyai/session/delivery/result": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "deliveryId", Type: "string"},
+		{Key: "status", Enum: []string{"dispatched", "skipped", "failed"}},
+		{Key: "reason", Type: "string", Optional: true},
+	},
 	"_monkeyai/session/messages": {
 		{Key: "sessionId", Type: "string"},
 		{Key: "limit", Type: "number", Optional: true},
 		{Key: "cursor", Type: "string", Optional: true},
+		{Key: "messageId", Type: "string", Optional: true},
 		{Key: "direction", Type: "string", Optional: true},
 	},
 	"_monkeyai/session/queue": {
@@ -224,6 +231,8 @@ var methodFields = map[string][]fieldRule{
 		{Key: "text", Type: "string", Optional: true},
 		{Key: "attachments", Type: "array", Optional: true},
 		{Key: "keepAttachments", Type: "string[]", Optional: true},
+		{Key: "quote", Type: "object", Optional: true, Nullable: true},
+		{Key: "quotes", Type: "array", Optional: true},
 		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/session/outline": {

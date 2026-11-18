@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖知识库目录纯函数、账号客户端、真实页面和隔离 DOM。
+ * [INPUT]: 依赖知识库目录纯函数、账号客户端、真实页面和隔离 DOM。缺省图标客户端保持隔离且不读取图片。
  * [OUTPUT]: 验证排序邻居、循环拒绝、批量祖先合并、格式兼容和部分失败重试。
  * [POS]: 知识库写入与阅读回归；替换传输，不写真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -22,7 +22,7 @@ const loader = createSourceLoader({
   '@monkeyai/protocol': protocol, 'react-i18next': fakeTranslation(),
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', { className: 'markdown' }, text) },
-  '@/services/knowledge-bases': {},
+  '@/services/knowledge-bases': { knowledgeClient: () => ({ image: () => assert.fail('未设置图标时不应读取图片') }) },
   '@/features/settings/store': { useSettings: () => undefined },
   '@/shared/errors': { errorMessage: String, friendlyError: String },
   sonner: { toast: { success() {}, error() {} } },

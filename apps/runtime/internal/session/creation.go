@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎、资源协调器、能力生命周期与会话存储。
- * [OUTPUT]: 按本机偏好传入摘要生成开关；按客户端当前展示语言提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；持久会话建成后通知其他界面，并记住所用模型与凭证。 正常会话协商目标能力并在创建回执中返回快照，单轮会话不启用目标。
+ * [OUTPUT]: 交付资源先预分配可信会话 ID，失败撤销范围；按本机偏好传入摘要生成开关；按客户端当前展示语言提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；持久会话建成后通知其他界面，并记住所用模型与凭证。 正常会话协商目标能力并在创建回执中返回快照，单轮会话不启用目标。
  * [POS]: session 的创建边界；媒体选择按当前目录校验，未指定时恢复账号偏好；建成后只记住仍有效的显式选择，继承与回退不改写偏好；只将本次实际解析使用的独立凭证记为默认，关闭工具的历史选择仍留在会话；Manager 继续承担已建会话的调度与恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -323,7 +323,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			changes = append(changes, change)
 		}
 	}
-	prepared, err := m.resources.prepareNew(ctx, expertID, changes, hasChanges, preparationDeadline, configuration.ModelConfig.ToolNameLimit())
+	prepared, err := m.resources.prepareNew(ctx, expertID, changes, hasChanges, preparationDeadline)
 	if err != nil {
 		var invalid invalidParams
 		if errors.As(err, &invalid) {
@@ -356,6 +356,9 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		if m.deps.Knowledge != nil {
 			m.deps.Knowledge.Forget(preparedID)
 		}
+		if m.deps.Deliveries != nil {
+			m.deps.Deliveries.Forget(preparedID)
+		}
 		cleanup, cancel := creationCleanupContext(ctx)
 		defer cancel()
 		if activated != "" {
@@ -373,7 +376,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			_ = os.Remove(createdWorkspace)
 		}
 	}
-	if capabilities != nil || persistID != nil || len(prepared.Preferences.KnowledgeBaseIDs) > 0 {
+	if capabilities != nil || persistID != nil || len(prepared.Preferences.KnowledgeBaseIDs) > 0 || m.deps.Deliveries != nil {
 		id, err := m.deps.Engine.PrepareSession(ctx)
 		if err != nil {
 			abandon("")
@@ -469,7 +472,6 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.mu.Lock()
 	live := newLiveSession(stored, PhaseReady)
 	live.capabilitySupportsImages = boolPtr(supportsImages)
-	live.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
 	live.modelConfigStale = m.stale(configuration, &selectedThinking)
 	m.sessions[stored.ID] = live
 	m.deps.Clients.Watch(stored.ID, client)

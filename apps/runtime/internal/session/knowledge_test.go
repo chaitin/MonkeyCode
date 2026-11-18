@@ -125,7 +125,7 @@ func TestKnowledgeUsesExistingConnectorExecution(t *testing.T) {
 	if err != nil || len(resolved.Connectors) != 1 || len(resolved.Bindings) != 0 {
 		t.Fatal("knowledge required independent credentials", resolved, err)
 	}
-	config := library.Configuration(1, "account-gateway-key", nil, &preferences, resolved.Connectors, 0)
+	config := library.Configuration(1, "account-gateway-key", nil, &preferences, resolved.Connectors)
 	if len(config.MCPConfig.Servers) != 1 {
 		t.Fatal("missing knowledge MCP")
 	}

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话状态、引擎、提交占位和队列持久化。
-// [OUTPUT]: 提供队列提交与准备标识，记录对应执行或未确认结果。
+// [OUTPUT]: 统一封装全部引用快照与插话输入，提供队列提交与准备标识，记录对应执行或未确认结果。
 // [POS]: 队列调度层；queue.go 校验和保存列表，此处负责向引擎提交。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -118,7 +118,7 @@ func (m *Manager) claimDispatch(s *LiveSession, id string, immediate bool) (*dis
 	}
 	subCtx, cancel := context.WithCancelCause(context.Background())
 	steering := immediate && m.busy(s)
-	sub := &submission{id: id, ctx: subCtx, abort: cancel, automatic: !immediate, preparing: !isActive(s) || m.resources.needsPreparation(s), done: make(chan struct{})}
+	sub := &submission{id: id, quote: message.Quote, quotes: message.Quotes, ctx: subCtx, abort: cancel, automatic: !immediate, preparing: !isActive(s) || m.resources.needsPreparation(s), done: make(chan struct{})}
 	if !steering {
 		sub.preparationID = uuid.NewString()
 	}
@@ -169,7 +169,7 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 				}
 				steerGeneration = s.turnGeneration
 				m.mu.Unlock()
-				if err := m.deps.Engine.Steer(ctx, s.stored.ID, attachmentMessage(message.Text, message.Attachments, message.CanvasNodes)); err != nil {
+				if err := m.deps.Engine.Steer(ctx, s.stored.ID, attachmentMessage(store.QuotesInput(message.Text, store.MessageQuotes(message.Quote, message.Quotes)), message.Attachments, message.CanvasNodes)); err != nil {
 					dispatchErr = err
 					return
 				}

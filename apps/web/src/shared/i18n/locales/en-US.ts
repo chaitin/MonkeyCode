@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案；侧栏提供远程连接入口和当前设备文案。
  * [OUTPUT]: 提供英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
- * [POS]: 与中文资源键结构保持一致的英文界面文案。
+ * [POS]: 与中文资源键结构保持一致，包含多段引用数量、总预算与旧端提示、失败备份及“Jump to source”原文导航的英文界面文案。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
- * 加号入口用完整配置数量提供悬停与读屏提示。
+ * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
+ * 成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingEn } from './image-processing.ts'
@@ -16,6 +17,24 @@ type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
   imageProcessing: imageProcessingEn,
+  deliverables: { more: 'More actions', actions: 'More actions: {{title}}', openFolder: 'Open folder', addToChat: 'Add to chat', label: 'Deliverables', count: 'Deliverables ({{count}})', showAll: 'View more deliverables ({{count}})', collapse: 'Collapse', remoteLoopback: 'This address is local to the execution device and cannot be opened from this remote window.' },
+  quote: {
+    label: 'Message quote', user: 'You', assistant: 'Assistant', excerpt: 'Excerpt',
+    viewSource: 'Jump to source', remove: 'Remove quote',
+    selection: 'Add to chat', selectionActions: 'Selected text actions', message: 'Quote message', return: 'Back to reading',
+    unavailable: 'Quotes are unavailable on this connection. Your quote and draft are saved. Update the runtime and try again.',
+    sourceUnavailable: 'The source could not be located. The quote snapshot is preserved.',
+    multipleUnavailable: 'This runtime does not support multiple quotes yet. Update it and try again. Your quotes are preserved.',
+    limit: 'Quote up to {{count}} excerpts, with 64000 characters in total. Remove some quotes first.',
+    position: 'Quote {{index}} of {{count}}',
+    tooLong: 'This content cannot be quoted. Quotes support up to 64000 characters. Select a shorter excerpt.',
+    noCommand: 'Quotes cannot be used with goal or compact commands. Remove the quote or enter a regular request.',
+    recoveryTitle: 'Unconfirmed quoted input', recoveryRestore: 'Restore input', recoveryRemove: 'Remove backup',
+    recoveryHint: 'Check the conversation first. Restore only fills an empty draft and never sends it.',
+    recoveryDraftExists: 'The draft is not empty or a submission is in progress. Handle the current input first; the backup is preserved.',
+    recoveryStorage: 'Local quote backups cannot be read or saved right now. Check the conversation before trying again.',
+    draftChanged: 'Your input changed, so nothing was sent. The original input is kept in quote backups.',
+  },
   goal: {
     usageUncertain: 'Some calls did not return complete usage. Check the previous invocation before resuming.', limitReached: 'This goal reached its run limit. Raising limits here is not supported yet.',
     errors: { stale_goal: 'The goal state no longer matches this execution. Check the current goal before resuming.', goal_mode_unavailable: 'Goals are unavailable in this chat. Check that the engine is up to date.', goal_exists: 'A goal already exists. Edit or clear it first.', invalid_limits: 'The goal reached its run limit and cannot resume yet.', owner_changed: 'The goal execution session changed. Reopen the chat.', invalid_transition: 'This action is unavailable for the current goal state.', confirmation_required: 'This action requires your explicit confirmation.', goal_not_found: 'No current goal was found. Reopen the chat.', session_busy: 'The chat is handling another operation. Try again shortly.' },
@@ -223,7 +242,7 @@ export default {
     awaitingApproval: 'Needs approval',
     awaitingInput: 'Needs a reply',
   },
-  notifications: { success: 'Task completed', approval: 'Confirmation needed', input: 'Your answer is needed', error: 'Task failed', open: 'View conversation' },
+  notifications: { success: 'Task completed', approval: 'Confirmation needed', input: 'Your answer is needed', error: 'Task failed', open: 'View conversation', answer: 'Go to answer' },
   errors: {
     listSeparator: ', ',
     details: 'Details', showDetails: 'Show error details', hideDetails: 'Hide error details', originalError: 'Original error', copyOriginal: 'Copy original error',
@@ -455,6 +474,8 @@ export default {
     modelUnavailable: 'Model unavailable',
     latest: 'Latest messages',
     newMessages: 'New messages · Go to latest',
+    pendingQuestion: 'Answer needed · Go to answer',
+    pendingApproval: 'Confirmation needed · Review',
     composer: 'Type a message. Enter to send, Shift+Enter for newline',
     send: 'Send',
     backgroundContinuation: 'Continued automatically after a background task update',
@@ -827,7 +848,7 @@ export default {
       restricted: 'Limited by current permissions, expert requirements, or connection settings', connecting: 'Connecting or preparing…', finishing: 'Closing after current operations finish',
       duplicateSkill: 'Another skill uses this name. Keep one of them.', notDiscovered: 'Availability will be checked after connecting', unavailable: 'Currently unavailable. Check the connection or reload.',
       skillUnavailable: 'The selected skill is unavailable. Retry or deselect it.', authorizationRequired: 'Authorize this connection in tool settings first', credentialRequired: 'Choose a credential for this conversation',
-      toolNameUnsupported: 'This tool name exceeds the current model\'s length limit, so it is unavailable in this conversation',
+      toolNameUnsupported: 'This tool name contains unsupported characters, so it is unavailable in this conversation',
     },
   },
   settings: settingsEn,

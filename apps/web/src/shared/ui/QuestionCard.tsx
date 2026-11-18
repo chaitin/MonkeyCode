@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 问答类型、共享 UI 控件、国际化与错误文案。
- * [OUTPUT]: 提供 QuestionCard、问答展示类型、选项样式与 InteractionReadStatus。
+ * [OUTPUT]: 提供 QuestionCard、问答展示类型、选项样式与 InteractionReadStatus；回答框包含输入法结束后 500ms 一次性回车保护。
  * [POS]: 会话与设计确认共用的逐题问答控件；调用方负责保存，app/styles.css 提供卡片布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,8 +56,12 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const lastStep = useRef(step)
   const submitLock = useRef(false)
+  const composing = useRef(false)
+  const compositionEnterUntil = useRef(0)
   useEffect(() => {
     if (lastStep.current !== step) {
+      composing.current = false
+      compositionEnterUntil.current = 0
       const target = ask.questions[step]?.options.length === 0 ? inputRef.current : titleRef.current
       target?.focus()
     }
@@ -163,9 +167,21 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
                 placeholder={t('question.otherPlaceholder')}
                 value={custom[i] ?? ''}
                 onChange={e => typeAnswer(i, q, e.target.value)}
+                onCompositionStart={() => {
+                  composing.current = true
+                  compositionEnterUntil.current = 0
+                }}
+                onCompositionEnd={() => {
+                  composing.current = false
+                  compositionEnterUntil.current = Date.now() + 500
+                }}
                 onKeyDown={(e) => {
-                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                  if (e.key !== 'Enter' || e.shiftKey || composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
                   e.preventDefault()
+                  // 只拦选字结束后的第一次回车，再按仍可继续。
+                  const ignoreCompositionEnter = Date.now() < compositionEnterUntil.current
+                  compositionEnterUntil.current = 0
+                  if (ignoreCompositionEnter) return
                   if (lastQuestion && complete) void submit()
                   else if (!lastQuestion && answered(i)) setStep(i + 1)
                 }}

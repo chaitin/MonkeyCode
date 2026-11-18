@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `/deliverables/mcp`：复用 Host/Origin 检查，独立会话范围凭据与宿主 token 隔离；`deliveries_test.go` 经真实 HTTP 验证此边界。
+
 `/knowledge/mcp` 复用 Host/Origin 校验，由知识库网关验证独立会话凭据；宿主总 token 不授予知识库访问。
 
 - `knowledge_test.go`：真实 HTTP 验证知识库路由、Host/Origin 与凭据隔离，撤销一段会话不影响其他会话。

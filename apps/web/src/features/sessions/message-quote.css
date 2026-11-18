@@ -1,0 +1,24 @@
+/* [INPUT]: 引用快照卡片与正文选段工具条。
+ * [OUTPUT]: 输入区按内容收窄且不超过可用宽度的引用附件入口、限高全文浮层、历史卡片、首行选段后的紧凑原文跳转、原文引用细下划线与兼容 Chromium 108 的选区工具条；原文定位不添加返回按钮。
+ * [POS]: 会话引用局部样式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md */
+::highlight(message-quotes) { text-decoration: underline dotted currentColor; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.message-quote-card { display: flex; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--muted-foreground); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; text-align: left; }
+.message-quote-main { flex: 1; min-width: 0; }
+.message-quote-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--muted-foreground); font-size: 11px; }
+.message-quote-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 18px; max-height: 36px; }
+.message-quote-source, .message-quote-hover-source { height: auto; padding: 0; font-size: 11px; line-height: inherit; }
+.composer-quote-item > .message-quote-chip { width: fit-content; max-width: 100%; }
+.message-quote-chip-trigger { cursor: pointer; }
+.message-quote-chip-trigger:focus-visible, .message-quote-full-text:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.message-quote-chip-trigger > svg { flex-shrink: 0; }
+.message-quote-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-quote-chip .message-quote-chip-remove { font-size: 14px; }
+.message-quote-chip .message-quote-chip-remove:hover { color: var(--foreground); }
+.message-quote-hover { display: flex; flex-direction: column; gap: 8px; width: 360px; max-width: calc(100vw - 24px); max-height: min(320px, var(--available-height, calc(100vh - 24px))); padding: 12px 14px; border-radius: 12px; overflow: hidden; }
+.message-quote-hover .message-quote-heading { flex-shrink: 0; margin: 0; }
+.message-quote-full-text { min-height: 0; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; user-select: text; }
+.message-quote-hover-source { color: var(--muted-foreground); }
+.message-quote-selection { position: fixed; z-index: 45; display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-floating); user-select: none; }
+.message-quote-selection [data-slot="button"] { height: 28px; gap: 5px; padding: 0 8px; border-radius: 5px; font-size: 12px; font-weight: 500; }
+.message-quote-selection-divider { width: 1px; height: 16px; margin: 0 2px; flex-shrink: 0; background: var(--border); }

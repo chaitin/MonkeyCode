@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 Zustand、宿主能力、WorkspaceScope、设备文件引用及会话界面偏好。
  * [OUTPUT]: 工作区状态、导航、工具能力判断；宿主关闭设计能力时不打开或恢复画布。只有显式打开工具才追加面板，目标工具已打开时交换位置，未打开时替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源；旧变更入口归一到文件，范围、目录开关与宽度按会话保存。外部打开文件默认显示工作区文件，树内选择保留显式筛选。
- * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图。
+ * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图，显式产物总览仅保存在内存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
-import type { DeviceFileRef } from '@monkeyai/protocol'
+import type { DeviceFileRef, SessionDeliverable } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 import type { FileOrigin } from '@/shared/workspace-reference'
 import type { FilePosition } from '@/shared/markdown/file-reference'
@@ -41,6 +41,7 @@ export interface WorkspaceView {
   treeWidth?: number
   directory: string
   directoryOrigin?: FileOrigin
+  deliverables?: readonly SessionDeliverable[]
   changesSource?: ChangesSource
   browserBackend: BrowserBackend
   navigation: { id: number; url: string } | null
@@ -72,7 +73,7 @@ export const useWorkspacePanel = create<{
   setTreeWidth(scope: WorkspaceScope, treeWidth: number): void
   fileMode(scope: WorkspaceScope, mode: FileMode, tab?: 'files' | 'changes'): void
   fileList(scope: WorkspaceScope, tab?: 'files' | 'changes'): void
-  openDirectory(scope: WorkspaceScope, path: string, origin?: FileOrigin): void
+  openDirectory(scope: WorkspaceScope, path: string, origin?: FileOrigin, deliverables?: readonly SessionDeliverable[]): void
   selectBrowser(scope: WorkspaceScope, backend: BrowserBackend): void
   browse(scope: WorkspaceScope, url: string): void
 }>((set, get) => {
@@ -137,13 +138,13 @@ export const useWorkspacePanel = create<{
         ...(!existing?.navigation && panels.includes('browser') && saved.browserBackend === 'embedded' && saved.browserUrl ? { navigation: { id: 1, url: saved.browserUrl } } : {}),
       })
     },
-    selectFile: (scope, file, fileScope) => patch(scope, { tab: 'files', files: file, directoryOrigin: file.origin, fileScope: fileScope ?? 'all' }),
+    selectFile: (scope, file, fileScope) => patch(scope, { tab: 'files', files: file, directoryOrigin: file.origin, fileScope: fileScope ?? 'all', deliverables: undefined }),
     fileMode: (scope, mode) => {
       const file = get().views[key(scope)]?.files
       if (file) patch(scope, { tab: 'files', files: { ...file, mode } })
     },
     fileList: scope => patch(scope, { tab: 'files', files: null }),
-    openDirectory: (scope, path, origin) => patch(scope, { tab: 'files', directory: path, directoryOrigin: origin, fileScope: 'all', treeOpen: true, files: null }),
+    openDirectory: (scope, path, origin, deliverables) => patch(scope, { tab: 'files', directory: path, directoryOrigin: origin, fileScope: 'all', treeOpen: true, files: null, deliverables }),
     setFileScope: (scope, fileScope) => patch(scope, { fileScope }),
     setTreeOpen: (scope, treeOpen) => patch(scope, { treeOpen }),
     setTreeWidth: (scope, treeWidth) => { if (Number.isFinite(treeWidth)) patch(scope, { treeWidth: Math.round(Math.max(FILE_TREE_WIDTH.min, Math.min(FILE_TREE_WIDTH.max, treeWidth))) }) },

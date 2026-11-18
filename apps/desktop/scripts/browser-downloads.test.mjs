@@ -47,7 +47,7 @@ function fixture({ locale = 'zh-CN', pathApi, downloads }) {
     fromPartition: (name) => {
       if (!sessions.has(name)) {
         const emitter = new EventEmitter()
-        Object.assign(emitter, { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} })
+        Object.assign(emitter, { webRequest: { onBeforeRequest() {} }, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} })
         sessions.set(name, emitter)
       }
       return sessions.get(name)

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实输入框、输入历史转换、布局与文件传入 hook、底栏控件和草稿；样式按实际导入顺序读取，React 与宿主可控。
- * [OUTPUT]: 提供可指定宿主、浏览器平台和多格式剪贴板的输入框行为驱动器、样式、元素遍历与异步等待工具。目标栏在宿主边界使用展示替身。
+ * [INPUT]: 依赖真实输入框、输入历史转换、布局与文件传入 hook、底栏控件和草稿；样式含共用附件卡片并按实际导入顺序读取，React 与宿主可控。
+ * [OUTPUT]: 提供可指定宿主、浏览器平台和多格式剪贴板的输入框行为驱动器、样式、元素遍历与异步等待工具。目标栏与文件类型图标在展示边界使用替身。
  * [POS]: composer 行为和布局测试共用的夹具，按测试隔离草稿与宿主回调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ new Function('require', 'exports', 'module', skillCode)((name: string) => name =
 const code = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/ConversationComposer.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
-export const composerCss = ['composer-layout.css', 'composer.css'].map(name => readFileSync(new URL('../../src/shared/ui/' + name, import.meta.url), 'utf8')).join('\n')
+export const composerCss = ['composer-layout.css', 'attachment-card.css', 'composer.css'].map(name => readFileSync(new URL('../../src/shared/ui/' + name, import.meta.url), 'utf8')).join('\n')
 const controlsCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/ComposerControls.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
 const layoutCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/useComposerLayout.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const fileTransferCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/useComposerFileTransfer.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
@@ -88,6 +88,7 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
     './mention-query': mentionQuery,
     './mention-search': mentionSearch,
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
+    '@/shared/FileTypeIcon': { FileTypeIcon: 'FileTypeIcon' },
     './skill-commands': skillModule.exports,
     './drafts': drafts,
     './composer-history': composerHistory,
@@ -182,7 +183,7 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
         },
         filenames: () =>
           nodes()
-            .filter((node) => node.props.className === 'composer-file-name')
+            .filter((node) => node.props.className?.split(' ').includes('composer-file-name'))
             .map((node) => node.props.children),
         attachmentImages: () => nodes().filter((node) => node.type === 'AttachmentImage'),
         key: (options: Record<string, unknown> = {}) => {

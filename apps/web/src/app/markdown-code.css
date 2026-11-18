@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 markstream-react 的代码块、高亮层节点与共享主题变量。
- * [OUTPUT]: 提供代码块外观、宽度约束与高度切换样式；长行在代码区内横向滚动。
+ * [OUTPUT]: 提供代码块外观、宽度约束与高亮/纯文本高度切换样式；长行在代码区内横向滚动。
  * [POS]: app 的 Markdown 代码样式，由 styles.css 在第三方样式之后引入，与 shared/markdown/CodeBlock.tsx 配合。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,6 +25,11 @@
 /* 高亮面板从预估高度切换到真实高度时直接定位，避免贴底滚动追逐高度过渡。 */
 .markstream-react .code-editor-container {
   transition: none;
+}
+
+/* 纯文本回退的高度上限来自库的内联样式，展开时同样需要解除。 */
+.markstream-react .code-block-body--expanded .code-fallback-plain {
+  max-height: none !important;
 }
 
 /* ---------------- 紧凑代码块与工具栏 ---------------- */

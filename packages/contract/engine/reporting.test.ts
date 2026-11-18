@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎、Go runtime 和开启统计的控制面替身。
- * [OUTPUT]: 验证上报会话的创建与恢复，以及首轮发现、轮内热更新和临时能力会话的 MCP 工具名称与归属。
+ * [OUTPUT]: 验证上报会话的创建与恢复，以及首轮发现、轮内热更新和临时能力会话的 MCP 工具名称与归属；连接器未发现的前置检查不包含内置交付工具。
  * [POS]: 防止上报接入绕过引擎的会话预分配契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -92,7 +92,9 @@ test('reporting preserves distinct MCP tool names discovered during the first tu
   await live.page.call('_monkeyai/resources/preferences/set', { enabled: { ['mcp/server/' + connectorId]: true }, tool_states: {}, builtin_tools: {}, connector_bindings: {} })
   const { sessionId } = await newSession(live.page, live.rt)
   const before = await live.page.request<{ snapshot: { items: { id: string }[] } }>('_monkeyai/session/resources', { sessionId })
-  assert.ok(!before.snapshot.items.some(item => item.id.startsWith('mcp-tool/')), 'the opening snapshot has not discovered any MCP tool')
+  assert.deepEqual(before.snapshot.items
+    .filter(item => item.id.startsWith('mcp-tool/') && !item.id.startsWith('mcp-tool/monkey_deliverables/'))
+    .map(item => item.id), [], 'the opening snapshot has not discovered connector tools')
   assert.equal((await prompt(live.page, sessionId, '查询两次客户，并审核一次。')).stopReason, 'end_turn')
   assert.deepEqual(live.model.errors, [])
   assert.deepEqual(mcp.requests.filter(request => request.method === 'tools/call').map(request => (request.params as { name: string }).name), ['lookup', 'review', 'lookup'])

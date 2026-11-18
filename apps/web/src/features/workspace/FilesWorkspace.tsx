@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话文件记录、统一工作区状态、目录读取层、宿主目录打开接口、FileViewer 与 FileTreeResize。
- * [OUTPUT]: 合并目录和改动入口；左侧可收起、调宽文件树，目录随对话文件记录刷新；右侧复用内容、预览与差异，来源会话不变。
+ * [OUTPUT]: 合并目录和改动入口；左侧可收起、调宽文件树并按来源目录复制完整路径，目录随对话文件记录刷新；右侧复用内容、预览与差异，来源会话不变。
  * [POS]: WorkspacePanel 的唯一文件工具；树的显隐不卸载读取器，窄面板使用覆盖式目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -124,7 +124,7 @@ function FilesWorkspaceBody({ scope, cwd, files, view, active }: { scope: Worksp
     <Button ref={toggle} variant="ghost" size="icon-sm" className="files-tree-toggle" aria-label={t(treeOpen ? 'workspace.fileTree.collapse' : 'workspace.fileTree.expand')} aria-expanded={treeOpen} aria-controls={treeId} onClick={() => setTreeOpen(!treeOpen)}><HugeiconsIcon icon={SidebarRight01Icon} size={16} /></Button>
     {narrow && treeOpen && <button className="files-tree-scrim" aria-label={t('workspace.fileTree.collapse')} onClick={() => { setTreeOpen(false); toggle.current?.focus() }} />}
     <aside id={treeId} className="files-tree" hidden={!treeOpen} aria-label={t('workspace.fileTree.title')}>
-      <FilesPane nodes={nodes} outsideNodes={outsideNodes} directories={data.directories} fileScope={fileScope} git={data.changes?.git === true} query={query} expanded={expanded} selected={selected} sessionId={sessionId} loading={loading} error={error} truncated={searching && data.search.data?.truncated}
+      <FilesPane cwd={cwd} nodes={nodes} outsideNodes={outsideNodes} directories={data.directories} fileScope={fileScope} git={data.changes?.git === true} query={query} expanded={expanded} selected={selected} sessionId={sessionId} loading={loading} error={error} truncated={searching && data.search.data?.truncated}
         onOpenWorkspace={host.kind === 'electron' && windowTarget()?.transport !== 'relay' && cwd ? () => void (host.openDirectory ? host.openDirectory(cwd) : host.revealInFolder(cwd)).catch(error => notifyError(error)) : undefined}
         onScope={value => useWorkspacePanel.getState().setFileScope(scope, value)} onQuery={setQuery} onToggle={path => setExpanded(current => { const next = new Set(current); if (next.has(path)) next.delete(path); else next.add(path); return next })}
         onSelect={node => { if (node.file) useWorkspacePanel.getState().selectFile(scope, node.file, fileScope); if (narrow) { setTreeOpen(false); toggle.current?.focus() } }} onLoad={(path, offset) => void data.load(path, offset)} onRefresh={data.refresh} />
