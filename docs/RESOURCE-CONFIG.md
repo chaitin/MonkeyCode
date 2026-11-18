@@ -393,7 +393,7 @@ item 的 id 约定（客户端就是按这个匹配的）：
 
 两个来源，落点都是「内容摘要目录」：
 
-- **服务端**：`ResourceSync.ensureSkill()` / `ensureExpert()` 按显式需求调用 `SkillPackages`。目录刷新不下载；点击技能详情缺少缓存时只准备该包，不改变默认或会话选择；相同账号、授权上下文和包版本合并任务。网络并发 4、异步解包并发 2，校验 ZIP SHA-256，限制 20 MiB ZIP、50 MiB 展开、5000 文件及 512 KiB manifest，唯一临时目录校验完再原子发布。
+- **服务端**：`ResourceSync.ensureSkill()` / `ensureExpert()` 按显式需求调用 `SkillPackages`。目录刷新不下载；点击技能详情缺少缓存时只准备该包，不改变默认或会话选择；相同账号、授权上下文和包版本合并任务。网络并发 4、异步解包并发 2，校验 ZIP SHA-256，限制 20 MiB ZIP、50 MiB 展开及 512 KiB manifest，唯一临时目录校验完再原子发布。
 - **本机导入**：`importSkill()`（`engines/ohmyagent/config.ts`）。要求根目录就有 `SKILL.md`，frontmatter 的 `name` 必须匹配 `[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}`；`publishPackage()` 按内容摘要建版本目录，旁边写 `resource.json`。
 
 `skillMeta()` 从 frontmatter 取 `name` / `description` / `visibility`；`invokable = visibility !== 'internal' && name 不含空白和斜杠`，决定这个技能能不能当 `/命令` 用。技能包读取有指纹缓存（文件名 + 大小 + mtime），总量上限 64 MiB，按最久未用淘汰。

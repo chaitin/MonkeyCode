@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖本机资源文件、store 的校验与原子写入，以及 Library 编目后的规则、技能和专家定义。
+ * [INPUT]: 依赖本机资源文件、store 共用的技能目录字节上限与原子写入，以及 Library 编目后的规则、技能和专家定义。
  * [OUTPUT]: 提供本机技能导入删除、专家定义读写、技能与专家包编译；按内容摘要发布版本目录，保留专家展示翻译。
  * [POS]: Library 的资源包边界；从定义与依赖生成引擎可读文件，目录编目由 library.go 驱动，引用和回收交给 library_lifetime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -67,8 +67,8 @@ func readSkillDirectory(root string) ([]zipEntry, error) {
 			return errors.New("Skill packages can only include regular files")
 		}
 		total += info.Size()
-		if total > 50*1024*1024 || len(entries) >= 500 {
-			return errors.New("Skill packages allow at most 500 files and 50 MiB of contents")
+		if err := store.CheckSkillDirectorySize(total); err != nil {
+			return err
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {

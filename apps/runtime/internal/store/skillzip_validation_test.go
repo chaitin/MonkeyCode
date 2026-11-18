@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖技能 ZIP 导入入口、标准库 ZIP 和原始字节夹具。
- * [OUTPUT]: 验证目录负载、数据描述符、文件计数、包大小和路径复杂度边界。
+ * [OUTPUT]: 验证目录负载、数据描述符、包大小和路径复杂度边界。覆盖大量小文件的导入、上传和 ZIP64 打包。
  * [POS]: store 技能 ZIP 审查问题的回归测试，共用 skillzip_test.go 夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -35,7 +36,7 @@ func TestSkillZipRejectsDirectoryPayload(t *testing.T) {
 	}
 }
 
-func TestSkillZipPreservesLocalFileCountLimit(t *testing.T) {
+func TestSkillZipAcceptsManyDirectoryEntries(t *testing.T) {
 	for _, separator := range []string{"/", `\`} {
 		t.Run(separator, func(t *testing.T) {
 			files := []importZipFile{{"SKILL.md", importManifest, 0644}}
@@ -48,26 +49,41 @@ func TestSkillZipPreservesLocalFileCountLimit(t *testing.T) {
 			if err != nil || len(entries) != 2501 {
 				t.Fatalf("2501 files and 2500 directories must remain importable locally: %d, %v", len(entries), err)
 			}
-			// 上传按全部条目（含目录）套本机上限：5001 个条目超出 5000，本机只计算普通文件。
-			if _, err := ReadSkillPackage(file); err == nil || err.Error() != "skill_package_too_many_entries" {
-				t.Fatalf("upload entry limit: %v", err)
+			upload, err := ReadSkillPackage(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unpacked, _, err := ReadSkillArchive(upload)
+			if err != nil || len(unpacked) != len(entries) {
+				t.Fatalf("uploaded entries: %d, %v", len(unpacked), err)
 			}
 		})
 	}
 }
 
-func TestSkillZipDoesNotMirrorServerFileCountPolicy(t *testing.T) {
-	// 服务端的文件数策略（历史上是 500）由服务端判定并以 skill_package_rejected 回报；本机只守 5000 的资源上限。
-	files := []importZipFile{{"SKILL.md", importManifest, 0644}}
-	for i := 0; i < 600; i++ {
-		files = append(files, importZipFile{fmt.Sprintf("file-%03d", i), "x", 0644})
+func TestSkillFolderWithManyFilesRoundTripsThroughUpload(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "SKILL.md"), []byte(importManifest), 0600); err != nil {
+		t.Fatal(err)
 	}
-	file := importZipPath(t, importZip(t, files))
-	if entries, err := ReadSkillEntries(file); err != nil || len(entries) != 601 {
-		t.Fatalf("601 files must import locally: %d, %v", len(entries), err)
+	for i := 0; i < 5000; i++ {
+		name := fmt.Sprintf("file-%04d", i)
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := ReadSkillPackage(file); err != nil {
-		t.Fatalf("601 files must be uploadable from the client: %v", err)
+	upload, err := ReadSkillPackage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _, err := ReadSkillArchive(upload)
+	if err != nil || len(entries) != 5001 {
+		t.Fatalf("directory upload: %d files, %v", len(entries), err)
+	}
+	for _, entry := range entries {
+		if entry.Name != "SKILL.md" && string(entry.Data) != entry.Name {
+			t.Fatalf("changed contents: %s", entry.Name)
+		}
 	}
 }
 
@@ -205,14 +221,24 @@ func TestSkillZipBoundsOutputWhileCopyingAndClosing(t *testing.T) {
 	}
 }
 
-func TestSkillZipRejectsMoreThan5000RegularFiles(t *testing.T) {
-	files := []importZipFile{{"SKILL.md", importManifest, 0644}}
-	for i := 0; i < 5000; i++ {
-		files = append(files, importZipFile{fmt.Sprintf("file-%04d", i), "x", 0644})
+func TestSkillDirectoryPackingUsesZIP64ForLargeFileCounts(t *testing.T) {
+	entries := make([]ZipEntry, 1<<16)
+	for i := range entries {
+		entries[i].Name = fmt.Sprintf("file-%d", i)
 	}
-	file := importZipPath(t, importZip(t, files))
-	if _, err := ReadSkillEntries(file); err == nil || err.Error() != "Too many files in ZIP" {
-		t.Fatalf("regular file limit: %v", err)
+	entries[0] = ZipEntry{Name: "SKILL.md", Data: []byte(importManifest)}
+	raw, err := writeZip(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 标准 ZIP 结束记录之前必须有 ZIP64 定位器，避免计数截断到 16 位。
+	const trailerSize = 22 + 20 // 无注释的标准结束记录与 ZIP64 定位器。
+	if len(raw) < trailerSize || !bytes.HasPrefix(raw[len(raw)-trailerSize:], []byte("PK\x06\x07")) {
+		t.Fatal("missing ZIP64 locator")
+	}
+	unpacked, _, err := ReadSkillArchive(raw)
+	if err != nil || len(unpacked) != len(entries) {
+		t.Fatalf("ZIP64 directory round-trip: got %d files, %v", len(unpacked), err)
 	}
 }
 
@@ -273,7 +299,7 @@ func TestSkillZipPathBudgets(t *testing.T) {
 						{"local", func() error { _, err := ReadSkillEntries(file); return err }},
 						{"upload", func() error { _, err := ReadSkillPackage(file); return err }},
 						{"expert budget", func() error {
-							_, err := readBoundedZip(raw, expertMaxPackage, expertMaxContent, expertMaxEntries, expertMaxEntries)
+							_, err := readBoundedZip(raw, expertMaxPackage, expertMaxContent, expertMaxEntries)
 							return err
 						}},
 					}

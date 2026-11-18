@@ -1,15 +1,15 @@
 /**
  * [INPUT]: 依赖本机文件系统、skillzip 有界 ZIP 解析、skillmanifest 共用校验和 YAML 元信息。
- * [OUTPUT]: 提供技能包读取、创建、发现、预检和指纹，内存预检供专家拆包复用。
+ * [OUTPUT]: 提供技能包读取、创建、发现、预检和指纹。导入、缓存迁移与编译共用技能目录的展开字节上限。目录打包支持 ZIP64。
  * [POS]: store 的技能导入边界，供资源上传和本机技能配置共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package store
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/flate"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,12 +31,11 @@ import (
 // 技能包：读取本机 ZIP 或目录、打包上传、发现来源并校验元信息。
 // ZIP 预检、上传和下载统一使用 skillzip.go 的有界读取与路径规范化。
 
-// 体积类限额保护本机内存并防 zip bomb；文件数只是本机资源上限，不镜像服务端的策略限额。
+// 分别限制技能 ZIP、展开内容和入口清单的字节数。
 // 服务端拒绝时由控制面以 ErrSkillPackageRejected 回报，界面按原因码提示，正文不透传。
 const (
 	skillMaxPackage  = 20 * 1024 * 1024
 	skillMaxContent  = 50 * 1024 * 1024
-	skillMaxFiles    = 5000
 	skillMaxMarkdown = 512 * 1024
 )
 
@@ -46,64 +45,46 @@ type ZipEntry struct {
 	Data []byte
 }
 
-// writeZip 与 TS 的 zip() 一致：deflate、UTF-8 文件名标志、固定属性。
+// writeZip 保持既有 deflate 压缩、UTF-8 标志和固定时间，条目计数由标准库按需写入 ZIP64。
 func writeZip(entries []ZipEntry) ([]byte, error) {
-	var files, directory bytes.Buffer
-	offset := 0
+	var output, compressed bytes.Buffer
+	archive := zip.NewWriter(&skillZipWriter{out: &output, remaining: skillMaxPackage})
+	compressor, err := flate.NewWriter(&compressed, flate.DefaultCompression)
+	if err != nil {
+		return nil, err
+	}
 	for _, entry := range entries {
-		name := []byte(entry.Name)
-		var compressed bytes.Buffer
-		writer, err := flate.NewWriter(&compressed, flate.DefaultCompression)
+		compressed.Reset()
+		compressor.Reset(&compressed)
+		if _, err := compressor.Write(entry.Data); err != nil {
+			return nil, err
+		}
+		if err := compressor.Close(); err != nil {
+			return nil, err
+		}
+		// 使用原包头字段，使普通 ZIP 在升级后仍得到相同的内容摘要。
+		file, err := archive.CreateRaw(&zip.FileHeader{
+			Name:               entry.Name,
+			Method:             zip.Deflate,
+			Flags:              0x800,
+			CreatorVersion:     20,
+			ReaderVersion:      20,
+			ModifiedDate:       33,
+			CRC32:              crc32.ChecksumIEEE(entry.Data),
+			CompressedSize64:   uint64(compressed.Len()),
+			UncompressedSize64: uint64(len(entry.Data)),
+		})
 		if err != nil {
 			return nil, err
 		}
-		if _, err := writer.Write(entry.Data); err != nil {
+		if _, err := file.Write(compressed.Bytes()); err != nil {
 			return nil, err
 		}
-		if err := writer.Close(); err != nil {
-			return nil, err
-		}
-		checksum := crc32.ChecksumIEEE(entry.Data)
-		local := make([]byte, 30)
-		binary.LittleEndian.PutUint32(local[0:], 0x04034b50)
-		binary.LittleEndian.PutUint16(local[4:], 20)
-		binary.LittleEndian.PutUint16(local[6:], 0x800)
-		binary.LittleEndian.PutUint16(local[8:], 8)
-		binary.LittleEndian.PutUint16(local[12:], 33)
-		binary.LittleEndian.PutUint32(local[14:], checksum)
-		binary.LittleEndian.PutUint32(local[18:], uint32(compressed.Len()))
-		binary.LittleEndian.PutUint32(local[22:], uint32(len(entry.Data)))
-		binary.LittleEndian.PutUint16(local[26:], uint16(len(name)))
-		central := make([]byte, 46)
-		binary.LittleEndian.PutUint32(central[0:], 0x02014b50)
-		binary.LittleEndian.PutUint16(central[4:], 20)
-		binary.LittleEndian.PutUint16(central[6:], 20)
-		binary.LittleEndian.PutUint16(central[8:], 0x800)
-		binary.LittleEndian.PutUint16(central[10:], 8)
-		binary.LittleEndian.PutUint16(central[14:], 33)
-		binary.LittleEndian.PutUint32(central[16:], checksum)
-		binary.LittleEndian.PutUint32(central[20:], uint32(compressed.Len()))
-		binary.LittleEndian.PutUint32(central[24:], uint32(len(entry.Data)))
-		binary.LittleEndian.PutUint16(central[28:], uint16(len(name)))
-		binary.LittleEndian.PutUint32(central[42:], uint32(offset))
-		files.Write(local)
-		files.Write(name)
-		files.Write(compressed.Bytes())
-		directory.Write(central)
-		directory.Write(name)
-		offset += len(local) + len(name) + compressed.Len()
 	}
-	end := make([]byte, 22)
-	binary.LittleEndian.PutUint32(end[0:], 0x06054b50)
-	binary.LittleEndian.PutUint16(end[8:], uint16(len(entries)))
-	binary.LittleEndian.PutUint16(end[10:], uint16(len(entries)))
-	binary.LittleEndian.PutUint32(end[12:], uint32(directory.Len()))
-	binary.LittleEndian.PutUint32(end[16:], uint32(offset))
-	out := append(append(files.Bytes(), directory.Bytes()...), end...)
-	if len(out) > skillMaxPackage {
-		return nil, errors.New("Skill ZIP exceeds 20 MiB")
+	if err := archive.Close(); err != nil {
+		return nil, err
 	}
-	return out, nil
+	return output.Bytes(), nil
 }
 
 var skillPackageName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
@@ -247,6 +228,14 @@ func hasManifestEntry(entries []ZipEntry) bool {
 	return false
 }
 
+// CheckSkillDirectorySize 校验单个技能目录中普通文件的累计内容字节数。
+func CheckSkillDirectorySize(contentBytes int64) error {
+	if contentBytes > skillMaxContent {
+		return errors.New("ZIP contents exceed the size limit")
+	}
+	return nil
+}
+
 // readSkillFolder 读目录里的全部普通文件（相对路径用 /）。
 func readSkillFolder(root string) ([]ZipEntry, error) {
 	entries := []ZipEntry{}
@@ -279,11 +268,8 @@ func readSkillFolder(root string) ([]ZipEntry, error) {
 				return errors.New("Skill packages can only include regular files")
 			}
 			total += info.Size()
-			if total > skillMaxContent {
-				return errors.New("ZIP contents exceed the size limit")
-			}
-			if len(entries) >= skillMaxFiles {
-				return errors.New("Too many files in ZIP")
+			if err := CheckSkillDirectorySize(total); err != nil {
+				return err
 			}
 			data, err := os.ReadFile(file)
 			if err != nil {

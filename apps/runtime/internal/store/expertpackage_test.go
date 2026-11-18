@@ -370,11 +370,16 @@ func TestExpertPackageBudgetsAndSource(t *testing.T) {
 		t.Fatalf("expert entry budget: %v", err)
 	}
 	files = expertTestFiles("agents/expert.md", false)
-	for i := 0; i < skillMaxFiles; i++ {
-		files = append(files, importZipFile{fmt.Sprintf("skills/alpha/empty/%d/", i), "", os.ModeDir | 0755})
+	for i := 0; i < 5000; i++ {
+		files = append(files, importZipFile{fmt.Sprintf("skills/alpha/refs/%d", i), "x", 0644})
 	}
-	if _, err := ReadExpertPackage(importZipPath(t, importZip(t, files))); err == nil || !strings.Contains(err.Error(), "5000") {
-		t.Fatalf("child skill entry budget: %v", err)
+	pkg, err := ReadExpertPackage(importZipPath(t, importZip(t, files)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha := pkg.Skills[1]
+	if alpha.Name != "alpha" || alpha.FileCount != 5001 {
+		t.Fatalf("expected all files in alpha, got %s with %d files", alpha.Name, alpha.FileCount)
 	}
 }
 

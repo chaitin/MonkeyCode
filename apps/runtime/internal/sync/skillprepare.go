@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖控制面下载、store 共用技能校验、缓存队列与本机文件系统。
+ * [INPUT]: 依赖控制面下载、store 的技能 ZIP 校验与目录字节上限、缓存队列及本机文件系统。
  * [OUTPUT]: 实现技能包下载、摘要验证、解包、旧缓存复制与原子发布。
  * [POS]: skillpackages.go 的准备阶段；与上传共用入口规则，并在发布前再次核对授权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -234,7 +234,6 @@ func (p *SkillPackages) prepare(entry *packageEntry) (PreparedPackage, error) {
 // copyLegacy 把专家技能包从旧位置复制过来；超限或内容不符时报错让调用方走下载。
 func (p *SkillPackages) copyLegacy(ctx context.Context, source PackageSource, temporary string, legacy *cacheEntry, publish func() (PreparedPackage, error)) (PreparedPackage, error) {
 	from := p.legacyPath(source)
-	var files int
 	var bytes int64
 	err := filepath.Walk(from, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -251,9 +250,8 @@ func (p *SkillPackages) copyLegacy(ctx context.Context, source PackageSource, te
 		if info.IsDir() {
 			return os.MkdirAll(dest, 0o700)
 		}
-		files++
 		bytes += info.Size()
-		if files > maxPackageFiles || bytes > maxContentBytes {
+		if err := store.CheckSkillDirectorySize(bytes); err != nil {
 			return errors.New("Legacy skill cache exceeds limits")
 		}
 		data, err := os.ReadFile(path)

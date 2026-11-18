@@ -26,7 +26,6 @@ type skillZip struct {
 	entries    []ZipEntry
 	changed    bool
 	maxContent int
-	maxFiles   int
 }
 
 const (
@@ -52,7 +51,7 @@ func readSkillZip(file string) (*skillZip, error) {
 }
 
 func readSkillZipBytes(data []byte) (*skillZip, error) {
-	result, err := readBoundedZip(data, skillMaxPackage, skillMaxContent, skillMaxFiles, 0)
+	result, err := readBoundedZip(data, skillMaxPackage, skillMaxContent, 0)
 	if err != nil {
 		if errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil, errors.New("skill_package_truncated")
@@ -101,8 +100,8 @@ func skillMetadata(name string) bool {
 	return false
 }
 
-// readBoundedZip 校验所有原始负载；maxEntries 为 0 时保留本机技能仅计普通文件的语义。
-func readBoundedZip(data []byte, maxPackage, maxContent, maxFiles, maxEntries int) (*skillZip, error) {
+// readBoundedZip 校验所有原始负载；仅专家发布包通过 maxEntries 限制外层条目数。
+func readBoundedZip(data []byte, maxPackage, maxContent, maxEntries int) (*skillZip, error) {
 	if len(data) > maxPackage {
 		return nil, errors.New("ZIP exceeds compressed size limit")
 	}
@@ -114,7 +113,7 @@ func readBoundedZip(data []byte, maxPackage, maxContent, maxFiles, maxEntries in
 	if maxEntries > 0 && len(archive.File) > maxEntries {
 		return nil, errors.New("Too many entries in ZIP")
 	}
-	result := &skillZip{data: data, archive: archive, names: make([]string, len(archive.File)), maxContent: maxContent, maxFiles: maxFiles}
+	result := &skillZip{data: data, archive: archive, names: make([]string, len(archive.File)), maxContent: maxContent}
 	if err := result.validateHeaders(); err != nil {
 		return nil, err
 	}
@@ -132,7 +131,6 @@ func (z *skillZip) validateHeaders() error {
 		file     bool
 	}
 	root := &pathNode{}
-	files := 0
 	var expanded uint64
 	for i, file := range z.archive.File {
 		if len(file.Name) > zipMaxPathBytes {
@@ -191,15 +189,8 @@ func (z *skillZip) validateHeaders() error {
 		if file.Method != zip.Store && file.Method != zip.Deflate {
 			return fmt.Errorf("unsupported zip method %d for %q", file.Method, file.Name)
 		}
-		if strings.HasSuffix(name, "/") {
-			if file.UncompressedSize64 != 0 {
-				return errors.New("Skill packages cannot include non-empty directories")
-			}
-		} else {
-			files++
-			if files > z.maxFiles {
-				return errors.New("Too many files in ZIP")
-			}
+		if directory && file.UncompressedSize64 != 0 {
+			return errors.New("Skill packages cannot include non-empty directories")
 		}
 		if file.UncompressedSize64 > uint64(z.maxContent)-expanded {
 			return errors.New("ZIP contents exceed the size limit")
@@ -247,10 +238,6 @@ func (z *skillZip) readEntries() error {
 }
 
 func (z *skillZip) packageBytes() ([]byte, error) {
-	// 上传按全部条目（含目录）套本机上限；本机读取仅在 validateHeaders 中计算普通文件。服务端策略限额由服务端判定。
-	if len(z.archive.File) > skillMaxFiles {
-		return nil, errors.New("skill_package_too_many_entries")
-	}
 	if !z.changed {
 		return z.data, nil
 	}

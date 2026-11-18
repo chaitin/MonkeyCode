@@ -44,7 +44,7 @@
 - `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取，旧工作目录下的绝对路径换到当前目录。
 - `files.go`：JSON 编码与读写；文件替换与 JSON 读取委托 atomicfile（Windows 上替换瞬间的共享冲突会重试），WriteDurable 为统计提交提供可确认落盘。
 - `expertpackage.go`：专家发布 ZIP 的 manifest、完整依赖及头像预检；内存拆包，不写用户目录。头像校验后用于预览并随专家保存，缺失或损坏即拒绝；角色设定预览超过 100 KiB 时按字符边界截断，导入保留全文。
-- `expertpackage_test.go`：验证两种 prompt 路径、可选规则、顺序、完整文件权限及附属 SKILL.md 保留、依赖名称与校验原因、独立技能根拒绝、ZIP 安全及大小预算；头像预览与提交一致，缺图或坏图拒绝导入。
+- `expertpackage_test.go`：验证两种 prompt 路径、可选规则、顺序、完整文件权限、超过 5000 文件的技能拆包及附属 SKILL.md 保留、依赖名称与校验原因、独立技能根拒绝、ZIP 安全及大小预算；头像预览与提交一致，缺图或坏图拒绝导入。
 - `interactions.go`：按持久 JSON 转义计算答案预算；先保存唯一回答，再记录引擎确认或未知结果。
 - `interactions_test.go`：唯一答案、版本隔离、重复回答和持久化失败回归。
 - `index.go`：含当前专家身份、配置版本与跨端已读时刻的会话摘要读取与列表排序；读取时修正旧活动时间及搬家路径，打开会话时才落盘，不加载全部历史。列表附后台子代理运行标记，未载入的磁盘会话不算运行。列表附带 GoalSummary。
@@ -66,13 +66,13 @@
 - `configuration_revision_test.go`：配置版本与状态版本独立，组合变更只递增一次；重启保留，列表同步专家身份与配置版本，落盘失败不能报成功。
 - `sessions_race_test.go`：改状态只写真正变了的字段：会话记录与管理器里的实例共享同一个对象，会话 id、cwd 这类不变的字段不被重写。
 - `sessions_test.go`：验证 sessions 的行为；入口 newHistoryFixture、open、create、path。
-- `skillpackage.go`：技能包读写、发现和预检；预检复用 ReadSkillArchive，与上传和下载使用同一 ZIP/ZIP64 解析器。上传前校验入口，目录导入忽略 macOS 元数据，错误区分文件数和内容大小。
+- `skillpackage.go`：技能包读写、发现和预检。预检、上传与下载共用 ZIP/ZIP64 解析器。上传前校验入口，目录导入忽略 macOS 元数据。目录打包按需生成 ZIP64。CheckSkillDirectorySize 为导入、编译和旧缓存迁移校验累计内容字节数。
 - `skillmanifest.go`：导入、上传和下载共用入口契约；选取唯一技能根目录，允许根内附属 SKILL.md，分别报告结构、UTF-8、YAML、必填字段和 512 KiB 指令上限。
 - `skillmanifest_test.go`：三条入口的一致性回归；覆盖小型 ZIP64、附属入口、独立技能冲突、具体校验原因、macOS 元数据清理、普通文件保真及压缩流损坏与截断。
-- `skillzip.go`：技能与专家包共用有界原包校验，拒绝路径冲突并核对 CRC、描述符与目录负载；技能在完整性校验后移除 __MACOSX 和 .DS_Store，必要时保留压缩内容与权限重写。ReadSkillArchive 供预检和下载复用校验；本机普通文件和上传全部条目分别受 5000 上限保护，不镜像服务端策略。
+- `skillzip.go`：技能与专家包共用有界原包校验，拒绝路径冲突并核对 CRC、描述符与目录负载；技能在完整性校验后移除 __MACOSX 和 .DS_Store，必要时保留压缩内容与权限重写。ReadSkillArchive 供预检和下载复用字节限额和入口校验。专家发布包在外层单独校验条目总数。
 - `skillpackage_test.go`：验证 YAML 元信息、UTF-8 解码和文件 URL 转换。
 - `skillzip_test.go`：验证技能 ZIP 的 Windows 路径兼容、内容保真和不安全路径拒绝。
-- `skillzip_validation_test.go`：验证目录负载、原始校验和、文件计数和重写大小限制；本机不镜像服务端的 500 文件策略。
+- `skillzip_validation_test.go`：验证目录负载、原始校验和及重写字节上限。覆盖 5001 文件的目录上传和 65536 文件的 ZIP64 计数。
 - `task_notifications_test.go`：验证停止通知在父会话空闲、运行中或错误时只更新命令与子代理状态；正常完成、失败及就绪通知保留，旧检查点重建移除停止思考且不改原始日志。
 - `task_user_stops_test.go`：验证后台命令与子代理的用户停止记录在检查点升级重建后保留。
 - `task_subjects.go`：从成功的 TaskCreate/TaskGet、TaskUpdate 重命名及 TaskList 清单结果投影全会话名称，不把 manual 任务混入后台任务，不解析脚本或进程预览；仅变化时替换映射。

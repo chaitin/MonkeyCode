@@ -132,7 +132,7 @@ func ReadExpertPackage(source string) (*ExpertPackage, error) {
 	if err != nil {
 		return nil, errors.New("无法读取专家 ZIP")
 	}
-	z, err := readBoundedZip(data, expertMaxPackage, expertMaxContent, expertMaxEntries, expertMaxEntries)
+	z, err := readBoundedZip(data, expertMaxPackage, expertMaxContent, expertMaxEntries)
 	if err != nil {
 		return nil, fmt.Errorf("专家 ZIP 校验失败: %w", err)
 	}
@@ -262,15 +262,13 @@ func ReadExpertPackage(source string) (*ExpertPackage, error) {
 		var buffer bytes.Buffer
 		writer := zip.NewWriter(&skillZipWriter{out: &buffer, remaining: skillMaxPackage})
 		entries := []ZipEntry{}
-		count := 0
 		var expanded uint64
 		for i, file := range z.archive.File {
 			if !strings.HasPrefix(z.names[i], prefix) || z.names[i] == prefix {
 				continue
 			}
-			count++
-			if count > skillMaxFiles || file.UncompressedSize64 > uint64(skillMaxContent)-expanded {
-				return nil, fmt.Errorf("技能 %q 超过 5000 条目或 50 MiB 展开限额", name)
+			if file.UncompressedSize64 > uint64(skillMaxContent)-expanded {
+				return nil, fmt.Errorf("技能 %q 超过 50 MiB 展开限额", name)
 			}
 			expanded += file.UncompressedSize64
 			relative := strings.TrimPrefix(z.names[i], prefix)

@@ -97,8 +97,6 @@ var (
 
 const (
 	maxPackageBytes  = 20 * 1024 * 1024
-	maxContentBytes  = 50 * 1024 * 1024
-	maxPackageFiles  = 5000
 	maxManifestBytes = 512 * 1024
 	downloadTimeout  = 60 * time.Second
 )

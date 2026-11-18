@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 依赖隔离的 Go runtime、控制面与引擎替身，通过公开 ACP 接口操作资源和会话。
  * [OUTPUT]: 验证资源目录、专家依赖与显式选择下发；目录新增连接器不影响旧会话；已选连接器失效后可关闭并继续对话。
+ *           验证共享专家的私有技能从下载到引擎收到的包保留全部文件。
  * [POS]: 资源协议的进程级回归；金样冻结目录与配置，新建、热更新和恢复共享选择边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { GATEWAY_KEY, jsonFile, type ServerResources } from '../src/control-plane.ts'
 import { expectGolden } from '../src/golden.ts'
@@ -148,6 +149,36 @@ test('server and local resources reach the session state and the engine configur
     engine: n.value({ created, updated }),
     server: n.value(server),
   })
+})
+
+test('a shared expert starts with all 5001 files in its private skill', { timeout: 90_000 }, async (t) => {
+  const files: Record<string, string> = { 'SKILL.md': SKILL_MD }
+  for (let i = 1; i <= 5000; i++) files[`reference-${i}.txt`] = String(i)
+  const archive = zip(files)
+  const author = { id: 'expert-author', name: 'Expert Author' }
+  const skill = { ...SKILL_ROW, ownership_type: 'user', user: author, package_sha256: sha256(archive), package_size_bytes: archive.length }
+  const { rt } = await scenario(t, { resources: {
+    experts: [{ id: EXPERT, name: '共享专家', version: 'v1', manifest_path: MANIFEST_PATH, available: true, ownership_type: 'user', user: author }],
+    files: {
+      [MANIFEST_PATH]: jsonFile({ expert_id: EXPERT, prompt: '检查参考资料', version: 'v1', available: true, skills: [skill], rules: [], connectors: [], issues: [] }),
+      [skill.download_path]: { body: archive, headers: { 'content-type': 'application/zip' } },
+    },
+  } })
+  // 首次准备会在同一请求中解包并编译 5001 个文件。
+  const page = await client(rt, { timeoutMs: 60_000 })
+  await newSession(page, rt, { profile: EXPERT })
+  const create = rt.engineLog().find(({ direction, message }) => direction === 'in' && message.method === 'session/create')
+  assert.ok(create, 'the runtime created the expert session')
+  const params = create.message.params as { expert_id: string; resource_config: { experts: { id: string; path: string; enabled: boolean }[] } }
+  assert.equal(params.expert_id, EXPERT)
+  const expert = params.resource_config.experts.find(({ id }) => id === EXPERT)
+  assert.ok(expert?.enabled)
+  const manifest = JSON.parse(readFileSync(join(expert.path, 'expert.json'), 'utf8')) as { skills: { path: string }[] }
+  const [compiledSkill] = manifest.skills
+  assert.ok(compiledSkill)
+  const directory = join(expert.path, compiledSkill.path)
+  assert.deepEqual(readdirSync(directory).sort(), Object.keys(files).sort())
+  assert.equal(readFileSync(join(directory, 'reference-5000.txt'), 'utf8'), '5000')
 })
 
 test('new catalog connectors and their authorization issues do not block existing sessions', { timeout: 60_000 }, async (t) => {
