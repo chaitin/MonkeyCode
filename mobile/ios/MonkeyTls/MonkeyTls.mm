@@ -19,6 +19,7 @@
 
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 #import <React/RCTBridgeModule.h>
 #import <React/RCTLog.h>
@@ -326,34 +327,56 @@ static void MonkeyInstallHTTPChallengeHandler(void) {
 #pragma mark - WebSocket：替换 SRWebSocket 的 securityPolicy
 
 /**
- * SRSecurityPolicy 的校验钩子选择器。
+ * SRWebSocket 用 CFStream 自己建 TLS，不走 NSURLSession。
  *
- * 用 NSSelectorFromString 而不是 @selector(...)：SRSecurityPolicy 是预编译
- * 进 ReactNativeDependencies 的，拿不到头文件，@selector 会报
- * "Undeclared selector"（Clang 只对已知声明的方法做选择器补全）。
+ * 关键：SRSecurityPolicy 有两个开关
+ *   1. certificateChainValidationEnabled —— 控制 CFNetwork 层是否校验证书链
+ *   2. evaluateServerTrust:forDomain:     —— SocketRocket 拿到 trust 后再问一次
+ *
+ * 只覆写第 2 个不够。第 1 个仍是 YES 时，CFNetwork 在 TLS 握手阶段就拒绝了，
+ * 根本走不到我们的回调——症状是 `SSLHandshake failed (-9807)`
+ * （errSSLXChainInvalid），而我们的代码看起来完全没被执行。
+ *
+ * 所以两处都要覆写：关掉 CFNetwork 层，把决定权收到 evaluate 里。
  */
 static SEL MonkeyEvaluateSelector(void) {
   return NSSelectorFromString(@"evaluateServerTrust:forDomain:");
 }
 
+/** SRSecurityPolicy 的只读属性，返回 CFNetwork 层是否校验证书链。 */
+static SEL MonkeyChainValidationSelector(void) {
+  return NSSelectorFromString(@"certificateChainValidationEnabled");
+}
+
+/** 关掉 CFNetwork 层校验；真正的判断在 evaluateServerTrust:forDomain:。 */
+static BOOL MonkeyChainValidationDisabled(id self, SEL _cmd) {
+  return NO;
+}
+
 /**
- * SRWebSocket 用 streams 自己建 TLS，不走 NSURLSession，所以只能换它的
- * securityPolicy。SRSecurityPolicy 拿不到头文件——这里用 runtime 动态造一个
- * 子类覆写 evaluateServerTrust:forDomain:。
+ * 校验一条 chain。
+ *
+ * 分两种情况：
+ * - pin host：链必须由产品 CA 签发，**不查主机名**（产品 CA 签的叶证书常常不是
+ *   请求用的域名，内网 IP、临时环境都常见）
+ * - 其他 host：走系统默认评估，链与主机名都查
+ *
+ * 由于 CFNetwork 层已被关掉，非 pin host 的安全**完全依赖这里**调用系统评估。
+ * 漏掉这条分支等于对全世界关掉证书校验。
  */
 static BOOL MonkeyEvaluateServerTrust(id self, SEL _cmd, SecTrustRef serverTrust,
                                      NSString *domain) {
   MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
-  if (![policy shouldPinHost:domain]) {
-    // 不在 pin 范围：交回父类的默认评估（系统根）
-    Method super = class_getInstanceMethod(NSClassFromString(@"SRSecurityPolicy"), _cmd);
-    if (super == NULL) return NO;
-    // 显式转成目标签名：ObjC++ 不允许 void* 隐式转函数指针
-    BOOL (*fn)(id, SEL, SecTrustRef, NSString *) =
-        (BOOL (*)(id, SEL, SecTrustRef, NSString *))method_getImplementation(super);
-    return fn(self, _cmd, serverTrust, domain);
+  if ([policy shouldPinHost:domain]) {
+    BOOL ok = [policy evaluateTrust:serverTrust];
+    RCTLogInfo(@"[MonkeyTls] WS 校验 %@ -> %@", domain, ok ? @"通过" : @"拒绝");
+    return ok;
   }
-  return [policy evaluateTrust:serverTrust];
+  // 非 pin host：交给系统，链、有效期、主机名都查
+  CFErrorRef error = NULL;
+  BOOL ok = SecTrustEvaluateWithError(serverTrust, &error);
+  if (error != NULL) CFRelease(error);
+  return ok;
 }
 
 /** 动态创建 SRSecurityPolicy 的子类；同样不用 dispatch_once，拿不到基类时下次重试。 */
@@ -371,30 +394,75 @@ static Class MonkeyPolicyClass(void) {
   if (subclass == Nil) {
     subclass = objc_allocateClassPair(base, name, 0);
     if (subclass == Nil) return Nil;
-    SEL selector = MonkeyEvaluateSelector();
-    Method inherited = class_getInstanceMethod(base, selector);
-    if (inherited != NULL) {
-      class_addMethod(subclass, selector, (IMP)MonkeyEvaluateServerTrust,
-                      method_getTypeEncoding(inherited));
+
+    // 1. 关掉 CFNetwork 层校验，否则握手阶段就被拒（-9807）
+    SEL chainSelector = MonkeyChainValidationSelector();
+    Method chainMethod = class_getInstanceMethod(base, chainSelector);
+    const char *chainTypes = chainMethod != NULL ? method_getTypeEncoding(chainMethod) : "c@:";
+    if (!class_addMethod(subclass, chainSelector, (IMP)MonkeyChainValidationDisabled, chainTypes)) {
+      RCTLogWarn(@"[MonkeyTls] 无法覆写 certificateChainValidationEnabled");
     }
+
+    // 2. 接住真正的校验
+    SEL evaluateSelector = MonkeyEvaluateSelector();
+    Method evaluateMethod = class_getInstanceMethod(base, evaluateSelector);
+    if (evaluateMethod != NULL) {
+      class_addMethod(subclass, evaluateSelector, (IMP)MonkeyEvaluateServerTrust,
+                      method_getTypeEncoding(evaluateMethod));
+    } else {
+      RCTLogWarn(@"[MonkeyTls] SRSecurityPolicy 没有 evaluateServerTrust:forDomain:");
+    }
+
     objc_registerClassPair(subclass);
   }
   policyClass = subclass;
   return policyClass;
 }
 
-/** 原 open 的实现指针；swizzle 后由 MonkeyWebSocketOpen 转发过去。 */
-static void (*MonkeyOriginalOpen)(id, SEL) = NULL;
+/**
+ * 造一个「不做 CFNetwork 层校验」的 policy 实例。
+ *
+ * 优先用 SRSecurityPolicy 自己的初始化方法 `initWithCertificateChainValidationEnabled:`：
+ * 它是实例级设置，比覆写 getter 更可靠（内部若直接读 ivar，覆写 getter 就无效）。
+ * 没有这个方法时退回普通 init + 我们覆写的 getter。
+ */
+static id MonkeyMakePolicy(Class policyClass) {
+  if (policyClass == Nil) return nil;
+  SEL selector = NSSelectorFromString(@"initWithCertificateChainValidationEnabled:");
+  if ([policyClass instancesRespondToSelector:selector]) {
+    id allocated = [policyClass alloc];
+    id (*fn)(id, SEL, BOOL) = (id (*)(id, SEL, BOOL))objc_msgSend;
+    id policy = fn(allocated, selector, NO);
+    if (policy != nil) return policy;
+  }
+  return [[policyClass alloc] init];
+}
 
-/** 建连前把 policy 换成我们的子类，然后调用原实现。 */
+/**
+ * 建连前决定用哪个 securityPolicy。
+ *
+ * **只对 pin 的来源换成我们的子类**：非 pin 的 wss 连接保留基类的 policy
+ * （CFNetwork 层照常校验、系统根照常生效），不会因为我们的介入而放宽。
+ */
 static void MonkeyWebSocketOpen(id socketInstance, SEL _cmd) {
-  Class policyClass = MonkeyPolicyClass();
-  if (policyClass != Nil) {
-    @try {
-      id policy = [[policyClass alloc] init];
-      [socketInstance setValue:policy forKey:@"securityPolicy"];
-    } @catch (NSException *exception) {
-      RCTLogWarn(@"[MonkeyTls] 设置 WebSocket securityPolicy 失败：%@", exception.reason);
+  NSString *host = nil;
+  @try {
+    // SRWebSocket 的 url 属性是 NSURL
+    NSURL *url = [socketInstance valueForKey:@"url"];
+    if ([url isKindOfClass:[NSURL class]]) host = url.host;
+  } @catch (NSException *exception) {
+    RCTLogWarn(@"[MonkeyTls] 读不到 SRWebSocket 的 url：%@", exception.reason);
+  }
+
+  if (host != nil && [[MonkeyTlsTrust shared] shouldPinHost:host]) {
+    id policy = MonkeyMakePolicy(MonkeyPolicyClass());
+    if (policy != nil) {
+      @try {
+        [socketInstance setValue:policy forKey:@"securityPolicy"];
+        RCTLogInfo(@"[MonkeyTls] WS 使用产品 CA：%@", host);
+      } @catch (NSException *exception) {
+        RCTLogWarn(@"[MonkeyTls] 设置 WebSocket securityPolicy 失败：%@", exception.reason);
+      }
     }
   }
   if (MonkeyOriginalOpen != NULL) MonkeyOriginalOpen(socketInstance, _cmd);
