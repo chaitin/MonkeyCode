@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Zustand、宿主能力、WorkspaceScope、设备文件引用及会话界面偏好。
  * [OUTPUT]: 工作区状态、导航、工具能力判断；宿主关闭设计能力时不打开或恢复画布。只有显式打开工具才追加面板，目标工具已打开时交换位置，未打开时替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源；旧变更入口归一到文件，范围、目录开关与宽度按会话保存。外部打开文件默认显示工作区文件，树内选择保留显式筛选。
- * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图，显式产物总览仅保存在内存。
+ * [POS]: workspace 页签、文件选择和导航状态；本机 HTML 浏览保留源码选择与来源，并复用浏览器面板；按账号与会话隔离内存视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -29,6 +29,7 @@ export interface FileSelection {
   origin?: FileOrigin
   position?: FilePosition
 }
+export interface BrowserNavigation { id: number; url: string; file?: FileSelection }
 export interface WorkspaceView {
   tab: WorkspaceTab
   panels?: WorkbenchTool[]
@@ -44,7 +45,7 @@ export interface WorkspaceView {
   deliverables?: readonly SessionDeliverable[]
   changesSource?: ChangesSource
   browserBackend: BrowserBackend
-  navigation: { id: number; url: string } | null
+  navigation: BrowserNavigation | null
 }
 export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'files', files: null, directory: '', fileScope: 'all', browserBackend: 'embedded', navigation: null }
 const key = (scope: WorkspaceScope) => `${scope.accountId}:${scope.sessionId}`
@@ -76,6 +77,8 @@ export const useWorkspacePanel = create<{
   openDirectory(scope: WorkspaceScope, path: string, origin?: FileOrigin, deliverables?: readonly SessionDeliverable[]): void
   selectBrowser(scope: WorkspaceScope, backend: BrowserBackend): void
   browse(scope: WorkspaceScope, url: string): void
+  previewHtml(scope: WorkspaceScope, file: FileSelection, url: string): void
+  leaveHtmlPreview(scope: WorkspaceScope): void
 }>((set, get) => {
   const save = (scope: WorkspaceScope, view: WorkspaceView) => {
     const { changes, changesSource, ...current } = view
@@ -150,5 +153,17 @@ export const useWorkspacePanel = create<{
     setTreeWidth: (scope, treeWidth) => { if (Number.isFinite(treeWidth)) patch(scope, { treeWidth: Math.round(Math.max(FILE_TREE_WIDTH.min, Math.min(FILE_TREE_WIDTH.max, treeWidth))) }) },
     selectBrowser: (scope, browserBackend) => patch(scope, { tab: 'browser', browserBackend }),
     browse: (scope, url) => patch(scope, { tab: 'browser', browserBackend: 'embedded', navigation: { id: (get().views[key(scope)]?.navigation?.id ?? 0) + 1, url } }),
+    leaveHtmlPreview: scope => {
+      const navigation = get().views[key(scope)]?.navigation
+      if (navigation?.file) patch(scope, { navigation: { id: navigation.id, url: navigation.url } })
+    },
+    previewHtml: (scope, file, url) => {
+      const view = get().views[key(scope)], panels = view?.panels ?? []
+      const source: FileSelection = { ...file, mode: 'content' }
+      save(scope, { ...EMPTY_WORKSPACE, ...view, tab: 'browser', browserBackend: 'embedded', files: source,
+        navigation: { id: (view?.navigation?.id ?? 0) + 1, url, file: source },
+        panels: panels.includes('browser') ? panels : panels.includes('files') ? panels.map(tool => tool === 'files' ? 'browser' : tool) : [...panels, 'browser'],
+      })
+    },
   }
 })

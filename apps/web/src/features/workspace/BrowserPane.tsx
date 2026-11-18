@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
  * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
- * [POS]: workspace 浏览器入口；绝对路径交给共享地址规则转换，起始页不将其发送到搜索引擎；展示动作交给宿主，工具栏交给 BrowserChrome。
+ * [POS]: workspace 浏览器入口；本地文件页可返回调用方提供的源码入口，离开该文件后隐藏；绝对路径复用共享转换，起始页不将其发送到搜索引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -24,7 +24,7 @@ export interface BrowserAnnotationActions { available: boolean; find(id: string)
 
 const MAX_BROWSER_TABS = 16
 
-export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel, annotation }: {
+export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel, annotation, fileSource }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -45,6 +45,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   navigationOnly?: boolean
   onClosePanel?(): void
   annotation?: BrowserAnnotationActions
+  fileSource?: { url: string; open(): void }
 }) {
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
@@ -448,7 +449,8 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
         onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly}
         onNewTab={newTab} canNewTab={tabs.length < MAX_BROWSER_TABS} onFocusHost={() => host.browser.focusHost?.()}
         onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel}
-        onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked}
+        onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl}
+        onViewSource={fileSource && !visibleContent && samePreview(state?.url, fileSource.url) ? fileSource.open : undefined} bookmarked={bookmarked}
         onImportCookies={canImportCookies ? importChrome : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing}
         toolbarStart={toolbarStart} toolbarEnd={<>
           {annotation && host.browser.pickAnnotation && <Button type="button" size="sm" variant="ghost" disabled={Boolean(!annotation.available || visibleContent || blank || state?.loading || annotationCapture)} aria-pressed={annotationPicking}

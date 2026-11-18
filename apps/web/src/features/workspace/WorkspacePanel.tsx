@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设备目标、终端能力、带来源会话的文件/目录及显式双列产物总览状态与页面注入的卡片、浏览器占用与各面板。
  * [OUTPUT]: 提供工作区与独立工具内容；fixedTab 固定面板身份，active 控制后台副作用，多个工具不再互相替换。工作区页签保持瞬间换色，不使用分段滑板。
- * [POS]: workspace 组合入口；终端按目标能力开放，只有用户切入页签产生创建意图。鸿蒙不提供应用内浏览器。
+ * [POS]: workspace 组合入口；本机 HTML 按来源会话展示浏览器并可返回源码；终端仅显式切入时创建，鸿蒙不提供应用内浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
@@ -20,7 +20,7 @@ import { TerminalPane } from './TerminalPane'
 import { FilesWorkspace } from './FilesWorkspace'
 import { WorkspaceDeliverables } from './WorkspaceDeliverables'
 import { WorkspaceViewModes } from './WorkspaceToolbar'
-import type { WorkspaceTab } from './store'
+import { useWorkspacePanel, type WorkspaceTab } from './store'
 import { useEmbeddedBrowserHolder } from './embedded-browser-lease'
 import './workspace.css'
 
@@ -46,7 +46,15 @@ function WorkspaceBody({ panel, cwd, files, renderDeliverable, browserControl, n
   const terminalSupport = useSyncExternalStore(clientTerminals.subscribe, clientTerminals.snapshot)
   const remote = windowTarget()?.transport === 'relay'
   const unavailable = t('errors.codes.remote_host_unsupported')
-  const canvasOwnsBrowser = useEmbeddedBrowserHolder() === `canvas:${scope.sessionId}`
+  const browserHolder = useEmbeddedBrowserHolder()
+  const browserFile = view.navigation?.file
+  const canvasOwnsBrowser = !browserFile && browserHolder === `canvas:${scope.sessionId}`
+  const browserScope = browserFile?.origin ? { ...scope, sessionId: browserFile.origin.sessionId } : scope
+  const fileSource = browserFile && view.navigation ? { url: view.navigation.url, open: () => {
+    const workspace = useWorkspacePanel.getState()
+    workspace.selectFile(scope, { ...browserFile, mode: 'content' })
+    workspace.replaceTool(scope, 'browser', 'files')
+  } } : undefined
   const embeddedBrowser = host.platform !== 'ohos'
   const browserBackend = embeddedBrowser && browserControl ? view.browserBackend : browserControl ? 'personal' : 'embedded'
   const showBrowserModes = Boolean(browserControl && !navigationOnly)
@@ -111,7 +119,7 @@ function WorkspaceBody({ panel, cwd, files, renderDeliverable, browserControl, n
               </> : <>
                 {modeRow && modeHeader}
                 <div className="workspace-embedded-browser">
-                  <BrowserPane annotation={annotation} scope={scope} active={active && view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} surfaceNavigation={navigation} navigationOnly={navigationOnly}
+                  <BrowserPane annotation={annotation} fileSource={fileSource} scope={browserScope} active={active && view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} surfaceNavigation={navigation} navigationOnly={navigationOnly}
                     toolbarStart={inPanel ? undefined : browserModes} toolbarEnd={modeRow ? undefined : collapseButton} />
                 </div>
               </>}

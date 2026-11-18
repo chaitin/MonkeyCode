@@ -4,7 +4,7 @@
  * [POS]: 与中文资源键结构保持一致，包含多段引用数量、总预算与旧端提示、失败备份及“Jump to source”原文导航的英文界面文案。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
- * 成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案。
+ * 成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供 View source 入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingEn } from './image-processing.ts'
@@ -724,7 +724,7 @@ export default {
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
     browser: {
       tabs: 'Browser tabs', emptyTab: 'New tab', closeTab: 'Close tab: {{title}}', copyLink: 'Copy link', copiedLink: 'Link copied', capture: 'Capture screenshot', download: 'Download',
-      open: 'Open browser', close: 'Collapse browser', address: 'URL or local file path', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab', more: 'More', importCookies: 'Import local cookies',
+      open: 'Open browser', close: 'Collapse browser', address: 'URL or local file path', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab', more: 'More', importCookies: 'Import local cookies', viewSource: 'View source',
       empty: 'Browse a page or preview your project', hint: 'Enter a URL or the full path to a local HTML file.', shownOnCanvas: 'The browser is open in the canvas area. Switch back to the canvas to show it here again.',
       errors: { host: 'Browser connection failed. Restart the desktop app and try again.', url: 'Enter a valid web URL, local file URL, or absolute file path.', load: 'Could not load this page. Check the URL or start the local server.' },
       inspiration: {

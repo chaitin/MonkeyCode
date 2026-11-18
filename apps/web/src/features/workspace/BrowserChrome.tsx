@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、共享 UI、国际化、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供 BrowserChrome、BrowserTabs 与 BrowserLoginOffer；标签常驻，加号紧随标签，地址栏独立一行；支持方向键切换标签及工具栏扩展。
+ * [OUTPUT]: 提供 BrowserChrome、BrowserTabs 与 BrowserLoginOffer；标签常驻，加号紧随标签，地址栏独立一行；支持方向键切换标签及工具栏扩展；文件源码入口收入更多菜单，不挤占窄栏地址框。
  * [POS]: workspace 中普通浏览与设计预览共用的浏览器外观；只展示状态和触发回调，不创建原生视图。幻灯片可显式隐藏标签栏。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ import { Input } from '@monkeyai/ui/components/input'
 import type { BrowserState } from '@monkeyai/host-bridge'
 import './browser-chrome.css'
 
-export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, canNewTab = true, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onCopy, bookmarked, onImportCookies, importCookiesLabel, importing = false, toolbarStart, toolbarEnd }: {
+export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, canNewTab = true, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onCopy, onViewSource, bookmarked, onImportCookies, importCookiesLabel, importing = false, toolbarStart, toolbarEnd }: {
   state: BrowserState | null
   url: string
   addressRef: RefObject<HTMLInputElement | null>
@@ -35,6 +35,7 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
   onCapture(): void
   onOpenExternal(): void
   onCopy(): void
+  onViewSource?(): void
   bookmarked: boolean
   onImportCookies?(): void
   importCookiesLabel?: string
@@ -80,6 +81,7 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-max min-w-48 whitespace-nowrap">
             <DropdownMenuItem disabled={!canLeave} onClick={onCopy}>{t(bookmarked ? 'workspace.browser.copiedLink' : 'workspace.browser.copyLink')}</DropdownMenuItem>
+            {onViewSource && <DropdownMenuItem onClick={onViewSource}>{t('workspace.browser.viewSource')}</DropdownMenuItem>}
             <DropdownMenuItem disabled={!canLeave} onClick={onCapture}>{t('workspace.browser.capture')}</DropdownMenuItem>
             <DropdownMenuItem disabled={!canLeave} onClick={() => onAction('download')}>{t('workspace.browser.download')}</DropdownMenuItem>
             {onImportCookies && <DropdownMenuItem disabled={!canLeave || importing} onClick={onImportCookies}>{importCookiesLabel}</DropdownMenuItem>}

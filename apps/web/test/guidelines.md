@@ -424,6 +424,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `browser-chrome-preview.tsx`：真实 BrowserChrome 与对话滚动条；覆盖单标签、多标签、键盘和宽窄面板，不加载设计画布样式，不连接账号或外部网站。
 - `browser-pane.test.ts`：使用真实 BrowserChrome 验证单标签常驻和新标签创建。空白页每类展示 5 个带本地真实图标的灵感站点，换一批按目录轮换，切换地区后重新从第一窗开始；目录固定为 79 个不重复站点。紧凑目录不渲染重复说明或强调站点名，图标为 16px 并有首字回退，透明空图替换、Savee 白标、Design360 亮绿标及 Stash 灰标深底有回归断言，地区切换保留选中语义与数量。设计预览刷新停留在预览标签，新标签地址编辑不被覆盖；关闭最后一个主标签或非主标签时，宿主关闭通知不会复活旧页或留下重复标签，统一回到空白主标签。
 - `browser-inspiration.browser.mjs`：真实 Chromium 加载 BrowserPane 与生产样式，在国内/国际全部轮换窗口及明暗主题下逐个解码 79 个本地图标，校验透明度、标志内容、实际 16px 衬底上的像素对比，不以文件存在或文字回退代替 Logo 验收；截图保存在临时目录，不访问外部网站。
+- `html-browser-open.test.ts`：真实交付卡片与文件树打开本机 HTML 进入可批注浏览器，保留其他工具及来源会话，可返回源码并重复打开；验证离开文件隐藏源码入口、设计预览分流及再次主动预览画布、显式源码与变更、非 HTML、远程、无内置宿主及迟到读取不劫持选择。
 - `browser-local-path.test.ts`：验证 POSIX 与 Windows 绝对路径、中文空格及特殊字符的文件地址转换；外部导航、地址栏、起始页和恢复共用规范化，不将本地路径发往搜索引擎，不自动提示登录导入；拒绝网络文件、非法协议、空字节和编码后超长地址，普通网页与本地服务保持原规则。
 - `browser-preview.test.ts`：验证预览资格由画布产物决定，排除隐藏、草稿和空图片。
 - `browser-state.test.ts`：回归场景包括：delayed status from the previous runtime cannot restore its browser connection。

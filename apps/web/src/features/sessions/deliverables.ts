@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 显式交付事实、消息真实轮次与独立修订。
- * [OUTPUT]: 合并交付通知与历史，按轮次去重并定位唯一成果区。
+ * [OUTPUT]: 合并交付通知与历史，按轮次去重并定位唯一成果区；本机原生浏览器可用时 HTML 文件即使没有显式预览声明也默认预览。
  * [POS]: 不读取普通文件改动、正文链接或任意工具返回。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,5 +30,5 @@ export function deliveredItems(deliveries: SessionDelivery[]): SessionDeliverabl
   return [...items.values()]
 }
 
-export const deliverableMode = (item: SessionDeliverable): 'preview' | 'content' =>
-  item.preview || /\.(?:md|markdown|png|jpe?g|gif|webp|bmp|svg|avif|heic|mp4|m4v|webm|mov|ogv)$/i.test(item.target) ? 'preview' : 'content'
+export const deliverableMode = (item: SessionDeliverable, htmlBrowser = false): 'preview' | 'content' =>
+  item.preview || htmlBrowser && /\.html?$/i.test(item.target) || /\.(?:md|markdown|png|jpe?g|gif|webp|bmp|svg|avif|heic|mp4|m4v|webm|mov|ogv)$/i.test(item.target) ? 'preview' : 'content'
