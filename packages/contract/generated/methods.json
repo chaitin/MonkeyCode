@@ -1918,6 +1918,22 @@
       }
     },
     {
+      "name": "_monkeyai/preferences/connector-credential/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "记住明确选择的连接器凭证；改账号默认绑定并清除旧凭证的工具选择，不启用连接器或修改已有会话",
+      "params": {
+        "fields": {
+          "connectorId": {
+            "type": "string"
+          },
+          "credentialId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/drafts",
       "direction": "client→runtime",
       "kind": "request",

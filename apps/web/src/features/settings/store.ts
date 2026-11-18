@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 封装独立的摘要展示和生成偏好；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库和默认目标预算写入。
- * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
+ * [OUTPUT]: 封装独立的摘要展示和生成偏好；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。
+ * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，凭证记忆与整份资源偏好串行保存，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -238,6 +238,7 @@ interface SettingsState {
   updateCredential(id: string, credentialId: string, input: CredentialPatch, etag: string): Promise<CredentialDetail>
   revokeCredential(id: string, credentialId: string, etag: string): Promise<void>
   setSessionCredential(sessionId: string, connectorId: string, credentialId: string): Promise<void>
+  rememberConnectorCredential(connectorId: string, credentialId: string): Promise<void>
   testConnector(id: string, credentialId?: string): Promise<ConnectorTestResult>
   getConnectorTools(id: string, credentialId?: string): Promise<MCPTool[]>
   authorizeConnector(id: string, name: string, credentialId?: string, etag?: string): Promise<ConnectorAuthorization>
@@ -354,10 +355,18 @@ export const useSettings = create<SettingsState>((set, get) => {
     // 同步目录是读取流程，调用方必须取得新视图后才能继续凭证或目录操作。
     if (method === '_monkeyai/config/sync' && configMinimum !== undefined && (get().config?.viewRevision ?? -1) < configMinimum) throw new Error(get().error ?? ErrorCode.configReadFailed)
   }
-  const changeResources = (change: (prefs: ResourcePreferences) => ResourcePreferences) => {
+  const saveResourcePreference = (save: () => Promise<void>) => {
     const current = generation
     const task = resourceSave.catch(() => {}).then(async () => {
       if (current !== generation) throw new Error(STALE)
+      await save()
+    })
+    resourceSave = task
+    return task
+  }
+  const changeResources = (change: (prefs: ResourcePreferences) => ResourcePreferences) =>
+    saveResourcePreference(async () => {
+      const current = generation
       if (configMinimum !== undefined && (get().config?.viewRevision ?? -1) < configMinimum) {
         const fresh = await scoped(agent => clientConfigReads.read<ConfigView>(agent, configMinimum ?? 0))
         if (current !== generation) throw new Error(STALE)
@@ -368,9 +377,6 @@ export const useSettings = create<SettingsState>((set, get) => {
       const next = change(prefs)
       if (next !== prefs) await apply('_monkeyai/resources/preferences/set', next)
     })
-    resourceSave = task
-    return task
-  }
   const changeSessionResource = (sessionId: string, change: ResourcePreferenceChange): Promise<void> => {
     const current = generation
     const expectedRevision = get().sessionResources[sessionId]?.configurationRevision ?? 0
@@ -485,6 +491,17 @@ export const useSettings = create<SettingsState>((set, get) => {
     updateCredential: (id, credentialId, input, etag) => mutate('connectors/credentials/update', { id, credentialId, input, etag }),
     revokeCredential: (id, credentialId, etag) => mutate('connectors/credentials/revoke', { id, credentialId, etag }),
     setSessionCredential: (sessionId, connectorId, credentialId) => changeSessionResource(sessionId, { kind: 'connector_credential', connectorId, credentialId }),
+    rememberConnectorCredential: (connectorId, credentialId) => saveResourcePreference(async () => {
+      const saved = await scoped(agent => agent.request<{ connectorId: string; credentialId: string; viewRevision: number }>('_monkeyai/preferences/connector-credential/set', { connectorId, credentialId }))
+      configMinimum = Math.max(configMinimum ?? 0, saved.viewRevision)
+      set(({ config }) => {
+        if (!config || config.viewRevision > saved.viewRevision) return {}
+        const prefs = config.resourcePreferences, toolStates = { ...prefs.tool_states }
+        if (prefs.connector_bindings[saved.connectorId] !== saved.credentialId) delete toolStates[connectorServerKey(saved.connectorId)]
+        return { config: { ...config, resourcePreferences: { ...prefs, tool_states: toolStates,
+          connector_bindings: { ...prefs.connector_bindings, [saved.connectorId]: saved.credentialId } } } }
+      })
+    }),
     testConnector: (id, credentialId) => mutate('connectors/test', { id, credentialId }),
     getConnectorTools: (id, credentialId) => query('connectors/tools', { id, credentialId }),
     authorizeConnector: (id, name, credentialId, etag) => query('connectors/authorize', { id, name, credentialId, etag }),

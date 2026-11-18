@@ -96,7 +96,7 @@ func (r *Resources) change(ctx context.Context, s *LiveSession, change store.Pre
 	r.notify(s)
 	r.deps.unlock()
 	if change.Kind == "connector_credential" {
-		r.rememberBindings(map[string]string{change.ConnectorID: change.CredentialID})
+		r.rememberBindings(map[string]string{change.ConnectorID: change.CredentialID}, false)
 	}
 	r.queue(ctx, s)
 	r.deps.lock()

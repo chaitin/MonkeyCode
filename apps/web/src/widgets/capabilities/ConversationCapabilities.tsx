@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖当前账号、useCapabilitySelection 的共享选择投影、草稿变更回调与凭证配置请求入口。
- * [OUTPUT]: 组合能力、知识库与专家菜单；多选入口显示当前勾选数量，知识库范围、资源选择和执行专家选择分别提交。
+ * [INPUT]: 依赖当前账号、useCapabilitySelection 的共享选择投影、页面提供的异步草稿变更回调与凭证配置请求入口。
+ * [OUTPUT]: 组合能力、知识库与专家菜单；多选入口显示当前勾选数量，知识库范围、资源选择和执行专家选择分别提交；草稿凭证的持久化与生命周期由页面负责。
  * [POS]: composer 的能力协调器；配置凭证不写全局开关，启用动作只写当前对话；只有没凭证可用时才在面板顶部给修复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,7 +37,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   draft?: never
 } | {
   sessionId?: never
-  draft: { changes: ResourcePreferenceChange[]; onChange(change: ResourcePreferenceChange): void; onExpertChange?(id: string): void }
+  draft: { changes: ResourcePreferenceChange[]; onChange(change: ResourcePreferenceChange): void | Promise<void>; onExpertChange?(id: string): void }
 })) {
   const { t } = useTranslation()
   const account = useAuth(s => s.account)
@@ -64,7 +64,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   useEffect(() => () => { request.current++ }, [props.sessionId, load])
   const change = async (change: ResourcePreferenceChange) => {
     if (props.draft) {
-      props.draft.onChange(change)
+      await props.draft.onChange(change)
       if (change.kind === 'resource' && change.enabled && change.id.startsWith('skill/server/')) {
         try { await prepareSkill(change.id.slice('skill/server/'.length)) }
         catch { throw new Error(t('capabilities.issues.skillUnavailable')) }

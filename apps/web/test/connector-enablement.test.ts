@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
  * [OUTPUT]: 验证目录占位与按需读取的工具数、凭证摘要、引导、目录同步、取消和重试；已知凭证不触发全量同步，新增或变化的凭证在慢同步期间可见，同步后才能启用。工具搜索覆盖名称与说明，切换凭证隔离迟到目录，配置凭证不写全局开关。
- * [POS]: 连接器的交互回归。通过真实菜单验证工具读取、凭证切换与重试，并检查工具开关的草稿和会话作用域。
+ * [POS]: 连接器的交互回归。通过真实菜单验证工具读取、凭证切换与重试，并检查工具开关的草稿和会话作用域；确认凭证后新草稿复用绑定，启用开关仍独立。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test, type TestContext } from 'node:test'
@@ -125,6 +125,10 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
   let settings: UseBoundStore<StoreApi<Record<string, any>>>
   const refresh = { run: async () => {} }
   async function requestConfig(method: string, params: any) {
+    if (method === '_monkeyai/preferences/connector-credential/set') {
+      if (failures.has('remember')) throw failures.get('remember')
+      return { connectorId: params.connectorId, credentialId: params.credentialId, viewRevision: (settings.getState().config.viewRevision ?? 0) + 1 }
+    }
     if (method === '_monkeyai/resources/preferences/set') {
       preferenceSaves++
       const previous = settings.getState().config.resourcePreferences.enabled
@@ -200,17 +204,19 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
   const { ToolsSection } = loader.load(loader.source('pages/settings/sections/ToolsSection.tsx'))
   const { ComposerMenu } = loader.load(loader.source('features/sessions/ComposerMenu.tsx'))
   const { ConversationCapabilities } = loader.load(loader.source('widgets/capabilities/ConversationCapabilities.tsx'))
+  const { useDraftResourceChange } = loader.load(loader.source('widgets/capabilities/useDraftResourceChange.ts'))
   const { ConnectorSetupDialog } = loader.load(loader.source('pages/settings/sections/ConnectorSetupDialog.tsx'))
   const { useConnectorSetup } = loader.load(loader.source('features/settings/connector-setup.ts'))
   const { replaceDraftChange, draftPreferences } = loader.load(loader.source('widgets/capabilities/capability-choices.ts'))
   let currentChanges: any[] = []
   function Screen() {
     const [draft, setDraft] = useState<any[]>([])
+    const changeDraft = useDraftResourceChange(JSON.stringify([account.id, location.pathname]), (change: any) => { changes.push(change); setDraft(previous => replaceDraftChange(previous, change)) })
     currentChanges = draft
     if (!scope) return createElement(ToolsSection)
     return createElement(Fragment, null,
       createElement(ComposerMenu, { children: (close: () => void) => createElement(ConversationCapabilities, {
-        ...(scope === 'session' ? { sessionId: 'session' } : { draft: { changes: draft, onChange: (change: any) => { changes.push(change); setDraft(previous => replaceDraftChange(previous, change)) }, onExpertChange() {} } }),
+        ...(scope === 'session' ? { sessionId: 'session' } : { draft: { changes: draft, onChange: changeDraft, onExpertChange() {} } }),
         onCloseMenu: close, onManage: (section: string) => messages.push('manage:' + section),
       }) }),
       createElement(ConnectorSetupDialog))
@@ -257,6 +263,7 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
   const navigate = async (pathname: string) => { location.pathname = pathname; await act(async () => root.render(createElement(Screen))) }
   const switchAccount = async () => { account = { id: 'other', user: { id: 'other' } }; await act(async () => root.render(createElement(Screen))) }
   return { settings, writes, creations, opened, messages, failures, listCalls: () => listCalls, toggle, button, click, input, submit, addHeaders,
+    newDraft: () => act(async () => root.render(createElement(Screen, { key: 'next-draft' }))),
     sessionWrites, credentialWrites, changes, openTools, currentEnabled, navigate, switchAccount, setup: useConnectorSetup, refresh, refreshCalls: () => refreshCalls, preferenceSaves: () => preferenceSaves,
     nextConversationEnabled: () => draftPreferences(settings.getState().config, []).enabled['mcp/server/docs'] }
 }
@@ -413,7 +420,9 @@ for (const scope of ['draft', 'session'] as const) {
       if (scope === 'draft') assert.deepEqual(f.changes.at(-1), { kind: 'connector_credential', connectorId: 'docs', credentialId: 'credential' })
       else assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
       assert.deepEqual(f.writes, [], 'configuring a conversation never writes the global switch')
-      assert.deepEqual(f.settings.getState().config.resourcePreferences, defaults)
+      assert.deepEqual(f.settings.getState().config.resourcePreferences, scope === 'draft'
+        ? { ...defaults, connector_bindings: { ...defaults.connector_bindings, docs: 'credential' } }
+        : defaults)
       assert.equal(f.nextConversationEnabled(), false)
       await f.openTools()
       assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
@@ -557,11 +566,32 @@ test('composer does not silently replace an invalid saved binding with another a
   assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
 })
 
+test('a late credential confirmation cannot enable the draft after leaving the setup page', async t => {
+  const f = await fixture(t, connector(), undefined, 'draft')
+  let finish!: () => void
+  const original = f.settings.getState().rememberConnectorCredential
+  await act(async () => f.settings.setState({ rememberConnectorCredential: async (...args: unknown[]) => {
+    await new Promise<void>(resolve => { finish = resolve }); await original(...args)
+  } }))
+  await f.openTools()
+  await f.click(f.toggle())
+  await f.addHeaders()
+  await f.click(f.button('settings.credentials.enable'))
+  await f.navigate('/projects/next')
+  await act(async () => { finish(); await tick() })
+  assert.equal(f.settings.getState().config.resourcePreferences.connector_bindings.docs, 'credential')
+  assert.equal(f.currentEnabled(), false)
+  assert.deepEqual(f.changes, [])
+})
+
 test('a remembered credential is reused only after the user enables the next conversation', async t => {
   const f = await fixture(t, connector({ credentials: [credential(), credential({ id: 'personal', name: 'Personal' })] }), undefined, 'draft')
   assert.equal(f.nextConversationEnabled(), false)
-  // runtime 建会话后把用过的凭证记进全局偏好并推送配置
-  await act(async () => f.settings.setState(({ config }) => ({ config: { ...config, resourcePreferences: { ...config.resourcePreferences, connector_bindings: { docs: 'personal' } } } })))
+  await f.openTools()
+  await f.click(f.toggle())
+  await f.click([...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')][1])
+  assert.equal(f.settings.getState().config.resourcePreferences.connector_bindings.docs, 'personal')
+  await f.newDraft()
   assert.equal(f.nextConversationEnabled(), false, 'remembering a credential must not change the default switch')
   await f.openTools()
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false')

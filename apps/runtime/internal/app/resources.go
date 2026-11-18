@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
-// [OUTPUT]: 注册账号知识库及资源读写、专家包导入与热更新；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。
+// [OUTPUT]: 注册账号知识库及资源读写、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。
 // [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方，知识库共享不刷新配置目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -103,6 +103,31 @@ func (a *App) afterLocalChange(ctx context.Context, conn *jsonrpc.Conn) map[stri
 }
 
 func (a *App) registerResources() {
+	a.withParams("_monkeyai/preferences/connector-credential/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if _, err := a.requireCatalog(); err != nil {
+			return nil, err
+		}
+		connectorID, err := store.ResourceID(p["connectorId"].(string))
+		if err != nil {
+			return nil, jsonrpc.InvalidParams("invalid_connector_id")
+		}
+		credentialID, err := store.ResourceID(p["credentialId"].(string))
+		if err != nil {
+			return nil, jsonrpc.InvalidParams("invalid_credential_id")
+		}
+		if err := a.library.ValidateChange(store.PreferenceChange{Kind: "connector_credential", ConnectorID: connectorID, CredentialID: credentialID}, nil); err != nil {
+			return nil, err
+		}
+		changed, err := a.local.RememberConnectorBindings(map[string]string{connectorID: credentialID})
+		if err != nil {
+			return nil, err
+		}
+		revision := a.nextConfigRevision()
+		if changed {
+			a.broadcast("_monkeyai/config/changed", map[string]any{})
+		}
+		return map[string]any{"connectorId": connectorID, "credentialId": credentialID, "viewRevision": revision}, nil
+	})
 	a.registerKnowledge()
 	a.resourceWriteSlots = make(chan struct{}, 2)
 	a.registerExpertImports()

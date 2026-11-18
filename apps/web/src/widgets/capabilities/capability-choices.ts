@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置目录、资源偏好、会话快照、专家工具范围与连接器凭证解析规则。
- * [OUTPUT]: 导出能力选择投影、继承默认知识库的草稿偏好与技能命令推导函数；单次选库覆盖默认值，普通规则保留显式选择与专家引用。
+ * [OUTPUT]: 导出能力选择投影、继承默认知识库的草稿偏好与技能命令推导函数；单次选库覆盖默认值，普通规则保留显式选择与专家引用；改选凭证时移除该连接器此前的草稿工具开关。
  * [POS]: composer 的纯数据层；新建会话不预列内置连接器；服务端连接器默认关闭，知识库从连接器投影移除，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -97,7 +97,8 @@ export function ruleChoices(config: ConfigView, prefs: ResourcePreferences, expe
 
 export function replaceDraftChange(changes: ResourcePreferenceChange[], change: ResourcePreferenceChange): ResourcePreferenceChange[] {
   const key = (c: ResourcePreferenceChange) => c.kind === 'skill_selection' || c.kind === 'knowledge_selection' ? [c.kind] : c.kind === 'connector_credential' ? ['connector_credential', c.connectorId] : c.kind === 'resource' ? ['resource', c.id] : c.kind === 'mcp_tool' ? ['mcp_tool', c.server, c.name] : ['builtin_tool', c.name]
-  return [...changes.filter(c => JSON.stringify(key(c)) !== JSON.stringify(key(change))), change]
+  return [...changes.filter(c => JSON.stringify(key(c)) !== JSON.stringify(key(change)) &&
+    !(change.kind === 'connector_credential' && c.kind === 'mcp_tool' && c.server === connectorServerKey(change.connectorId))), change]
 }
 
 function problem(item?: RuntimeResourceItem): string | undefined {

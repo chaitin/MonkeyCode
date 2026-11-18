@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实账号目录与 LocalConfig 的原子偏好写入。
-// [OUTPUT]: 验证并发草稿、项目与各用途模型偏好持久化；凭证记忆保留默认开关。
+// [OUTPUT]: 验证并发草稿、项目与各用途模型偏好持久化；凭证记忆保留默认开关并隔离工具选择，创建初始化不覆盖明确选择。
 // [POS]: 本机偏好的存储回归，使用隔离目录检查重启恢复和账号隔离。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -61,11 +61,11 @@ func TestConcurrentDraftAndProjectWritesKeepEveryEntry(t *testing.T) {
 	}
 }
 
-// 会话用过的凭证记成新会话默认：只写有变化的条目，非法 ID 跳过，已有的默认开关原样保留。
+// 明确选择记成新会话默认：只重置该连接器的工具选择，非法 ID 跳过，默认开关原样保留。
 func TestRememberConnectorBindingsKeepsOtherDefaults(t *testing.T) {
 	local := NewLocalConfig(t.TempDir(), bytes.Repeat([]byte{7}, 32), false)
 	connector, credential, other := "11111111-1111-4111-8111-111111111111", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	if _, err := local.SetResourcePreferences(ResourcePreferences{Enabled: map[string]bool{ConnectorEnabledKey(connector): false}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}); err != nil {
+	if _, err := local.SetResourcePreferences(ResourcePreferences{Enabled: map[string]bool{ConnectorEnabledKey(connector): false}, ToolStates: map[string]map[string]bool{ConnectorServerKey(connector): {"read": false}, "local": {"write": false}}, ConnectorBindings: map[string]string{}}); err != nil {
 		t.Fatal(err)
 	}
 	changed, err := local.RememberConnectorBindings(map[string]string{connector: credential, "not an id": credential})
@@ -79,11 +79,44 @@ func TestRememberConnectorBindingsKeepsOtherDefaults(t *testing.T) {
 	if enabled, set := got.Enabled[ConnectorEnabledKey(connector)]; !set || enabled {
 		t.Fatalf("remembering a credential must not touch the explicit default switch, got %v", got.Enabled)
 	}
+	if _, exists := got.ToolStates[ConnectorServerKey(connector)]; exists || len(got.ToolStates["local"]) != 1 {
+		t.Fatalf("a new credential must clear only its connector's tool choices: %v", got.ToolStates)
+	}
+	got.ToolStates[ConnectorServerKey(connector)] = map[string]bool{"read": false}
+	if _, err := local.SetResourcePreferences(got); err != nil {
+		t.Fatal(err)
+	}
 	if changed, err := local.RememberConnectorBindings(map[string]string{connector: credential}); err != nil || changed {
 		t.Fatalf("an unchanged binding must not rewrite preferences, changed %v err %v", changed, err)
 	}
+	if len(local.ResourcePreferences().ToolStates[ConnectorServerKey(connector)]) != 1 {
+		t.Fatal("confirming the same credential erased its tool choices")
+	}
 	if changed, err := local.RememberConnectorBindings(map[string]string{connector: other}); err != nil || !changed || local.ResourcePreferences().ConnectorBindings[connector] != other {
 		t.Fatalf("the latest credential wins, changed %v err %v bindings %v", changed, err, local.ResourcePreferences().ConnectorBindings)
+	}
+	if len(local.ResourcePreferences().ToolStates[ConnectorServerKey(connector)]) != 0 {
+		t.Fatal("switching credentials retained the previous identity's tool choices")
+	}
+}
+
+func TestInitializeConnectorBindingsKeepsExplicitChoicesAndSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	local := NewLocalConfig(dir, nil, true)
+	connector, otherConnector := "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	first, latest := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	if _, err := local.RememberConnectorBindings(map[string]string{connector: latest}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := local.InitializeConnectorBindings(map[string]string{connector: first, otherConnector: first}); err != nil {
+		t.Fatal(err)
+	}
+	reopened := NewLocalConfig(dir, nil, true).ResourcePreferences()
+	if reopened.ConnectorBindings[connector] != latest || reopened.ConnectorBindings[otherConnector] != first || len(reopened.Enabled) != 0 {
+		t.Fatalf("initial use replaced an explicit choice or enabled a connector: %+v", reopened)
+	}
+	if len(NewLocalConfig(t.TempDir(), nil, true).ResourcePreferences().ConnectorBindings) != 0 {
+		t.Fatal("another account inherited credential memory")
 	}
 }
 

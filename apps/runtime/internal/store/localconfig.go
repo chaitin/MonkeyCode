@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
 // [OUTPUT]: 提供 LocalConfig、各用途的默认模型、独立的摘要展示和默认关闭的生成偏好、资源路径与 MCP 配置校验函数；资源偏好校验交给 resource_preferences，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
-// [POS]: runtime 的本机配置读写边界，逐段引用草稿限定原会话；串行保存执行偏好与草稿，读取时保留默认知识库并迁移旧连接器键；加密本机 MCP 凭据，会话用过的凭证记为默认绑定。
+// [POS]: runtime 的本机配置读写边界，逐段引用草稿限定原会话；串行保存执行偏好与草稿，读取时保留默认知识库并迁移旧连接器键；加密本机 MCP 凭据，明确选择立即记为默认绑定，建会话只初始化缺省绑定，换凭证清除该连接器的工具选择。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -288,9 +288,18 @@ func (l *LocalConfig) SetResourcePreferences(value ResourcePreferences) (Resourc
 	return clean, l.patch(map[string]any{"resources": clean, "skillSelectionVersion": 2})
 }
 
-// RememberConnectorBindings 记住会话实际用上的凭证，作为之后新会话的默认绑定（和记住模型一个思路）；
-// 返回是否真的改了。ID 不合法的条目跳过，其余默认选择原样保留。
+// RememberConnectorBindings 记住用户明确选择的凭证，作为之后新会话的默认绑定；
+// 返回是否真的改了。ID 不合法的条目跳过，换凭证清除该连接器的工具选择，其余默认偏好原样保留。
 func (l *LocalConfig) RememberConnectorBindings(bindings map[string]string) (bool, error) {
+	return l.rememberConnectorBindings(bindings, false)
+}
+
+// InitializeConnectorBindings 仅补充首次实际使用的凭证，不覆盖用户已经确认的选择。
+func (l *LocalConfig) InitializeConnectorBindings(bindings map[string]string) (bool, error) {
+	return l.rememberConnectorBindings(bindings, true)
+}
+
+func (l *LocalConfig) rememberConnectorBindings(bindings map[string]string, initializeOnly bool) (bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	current := l.storedResourcePreferences()
@@ -304,8 +313,11 @@ func (l *LocalConfig) RememberConnectorBindings(bindings map[string]string) (boo
 		if err != nil {
 			continue
 		}
-		if current.ConnectorBindings[cleanID] == cleanCredential {
+		if current.ConnectorBindings[cleanID] == cleanCredential || initializeOnly && current.ConnectorBindings[cleanID] != "" {
 			continue
+		}
+		if !initializeOnly {
+			delete(current.ToolStates, ConnectorServerKey(cleanID))
 		}
 		current.ConnectorBindings[cleanID] = cleanCredential
 		changed = true

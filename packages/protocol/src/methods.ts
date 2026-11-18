@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区。
+ * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证的独立写入入口。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -423,6 +423,7 @@ export const MONKEYAI_METHODS = {
   configGet: request<Record<string, never>>('_monkeyai/config/get', '设置页视图；mcp[] 的 headers/env 值一律为空串，maskedKeys 列出磁盘上有值的键', shape({})),
   configSync: request<Record<string, never>>('_monkeyai/config/sync', '立即刷新服务端目录', shape({})),
   preferencesModelThinkingSet: request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', '记住某模型下次的思考深度', shape({ model: 'string', thinking: 'thinking' })),
+  preferencesConnectorCredentialSet: request<{ connectorId: string; credentialId: string }>('_monkeyai/preferences/connector-credential/set', '记住明确选择的连接器凭证；改账号默认绑定并清除旧凭证的工具选择，不启用连接器或修改已有会话', shape({ connectorId: 'string', credentialId: 'string' })),
   drafts: request<Record<string, never>>('_monkeyai/drafts', '本机所有未发送的输入草稿，客户端连上后读一次', shape({})),
   draftSet: request<{ target: DraftTarget; draft: ComposerDraft | null }>('_monkeyai/draft/set', '保存或清除一个输入框的草稿；draft 为 null 表示清除', shape({ target: 'object', draft: 'object|null' })),
   resourcesPreferencesSet: request<ResourcePreferences>('_monkeyai/resources/preferences/set', '新会话的资源默认选择', shape({ enabled: 'object', tool_states: 'object', builtin_tools: 'object?', connector_bindings: 'object', knowledge_base_ids: 'string[]?' })),

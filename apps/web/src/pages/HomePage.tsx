@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计、共享资源选择投影、凭证配置入口和服务器品牌名称与 Logo。
- * [OUTPUT]: 发送前检查已启用连接器的凭证选择，未确定时保留草稿并打开选择弹窗；通过后交接到创建中对话页，再创建会话与提交首条消息。页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎，创建交接保留目标输入标记以显示气泡上方标签。
+ * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计、共享资源选择投影、页面持有的草稿变更入口、凭证配置入口和服务器品牌名称与 Logo。
+ * [OUTPUT]: 发送前检查已启用连接器的凭证选择，未确定时保留草稿并打开选择弹窗，确认后先保存默认绑定再更新草稿；通过后交接到创建中对话页，再创建会话与提交首条消息。页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎，创建交接保留目标输入标记以显示气泡上方标签。
  * [POS]: 对话与媒体模型共用分类菜单；媒体选择优先使用页面草稿，否则回显执行设备的账号默认值；创建只提交显式选择，其余由 runtime 继承。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * 设计偏好随首条消息提交，启用条件与选择入口一致，不要求预先确定设计类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -22,6 +22,7 @@ import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { useCapabilitySelection } from '@/widgets/capabilities/useCapabilitySelection'
+import { useDraftResourceChange } from '@/widgets/capabilities/useDraftResourceChange'
 import { ExpertChip } from '@/widgets/capabilities/ExpertChip'
 import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCommand'
 import { catalogSkills, draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
@@ -83,6 +84,7 @@ export function HomePage() {
   const experts = config?.experts.filter(expert => !config.expertIssues[expert.id]) ?? []
   const [expert, setExpert] = useState(requestedExpert)
   const [resourceChanges, setResourceChanges] = useState<ResourcePreferenceChange[]>([])
+  const changeResource = useDraftResourceChange(JSON.stringify([accountId, projectId, requestedExpert]), change => setResourceChanges(previous => replaceDraftChange(previous, change)))
   const prepareSkillCommand = usePrepareSkillCommand({ onDraftChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)) })
   const [design, setDesign] = useState<DesignTaskSelection | undefined>(() => requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined)
   const [designPrimary, setDesignPrimary] = useState<DesignPrimaryCategory>()
@@ -179,9 +181,8 @@ export function HomePage() {
       !credential.choices.some(choice => choice.id === credential.selectedId))
     if (unresolved?.credential) {
       const { connectorId, selectedId } = unresolved.credential
-      showConnectorSetup({ connectorId, credentialId: selectedId, onEnable: async credentialId => {
-        setResourceChanges(previous => replaceDraftChange(previous, { kind: 'connector_credential', connectorId, credentialId }))
-      } })
+      showConnectorSetup({ connectorId, credentialId: selectedId,
+        onEnable: credentialId => changeResource({ kind: 'connector_credential', connectorId, credentialId }) })
       // 弹窗已提供恢复入口；提交失败让输入框保留原稿，不创建等待页或重复报错。
       throw new ReportedError(t('capabilities.issues.credentialRequired'))
     }
@@ -262,7 +263,7 @@ export function HomePage() {
             skillsLoading={!config}
             resourceCount={resourceCount}
             capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities expertId={activeExpert} disabled={!ready || busy} onManage={settingsDialog.show} onCloseMenu={closeMenu} onUseSkill={useSkill}
-              draft={{ changes: resourceChanges, onChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)), onExpertChange: selectExpert }} />}
+              draft={{ changes: resourceChanges, onChange: changeResource, onExpertChange: selectExpert }} />}
             expertControl={<ExpertChip expertId={activeExpert} disabled={!ready || busy} onSelect={selectExpert} onManage={settingsDialog.show} />}
             mode={mode}
             onModeChange={setMode}

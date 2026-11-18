@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖连接器凭证解析、真实草稿偏好投影、按需读取的工具和会话工具快照。
- * [OUTPUT]: 验证授权与凭证不自动启用连接器，显式选择和专家必需依赖生效，失效绑定不回退；长名称工具保持可选，字符问题单独提示；普通规则默认关闭，必选规则保持生效。
+ * [OUTPUT]: 验证授权与凭证不自动启用连接器，显式选择和专家必需依赖生效，失效绑定不回退；默认绑定提前更新时仍清除旧身份的草稿工具开关；长名称工具保持可选，字符问题单独提示；普通规则默认关闭，必选规则保持生效。
  * [POS]: 设置与会话的连接器选择回归；凭证决定工具目录，启用状态由资源偏好决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -91,6 +91,19 @@ test('changing a draft credential enables the connection and clears the precedin
   assert.deepEqual(toolChoices(catalog, prefs).connections[0].tools.map((t: any) => t.name), ['b_read'])
   const changes = replaceDraftChange([{ kind: 'connector_credential', connectorId: 'connector', credentialId: 'a' }], { kind: 'connector_credential', connectorId: 'connector', credentialId: 'b' })
   assert.equal(changes.length, 1)
+})
+test('remembering a new default before projecting the draft cannot retain old tool choices', () => {
+  const catalog = fixture()
+  catalog.resourcePreferences.connector_bindings = { connector: 'b' }
+  const changes = replaceDraftChange([
+    { kind: 'connector_credential', connectorId: 'connector', credentialId: 'a' },
+    { kind: 'mcp_tool', server: 'server/connector', name: 'a_read', enabled: false },
+    { kind: 'mcp_tool', server: 'server/other', name: 'read', enabled: false },
+  ], { kind: 'connector_credential', connectorId: 'connector', credentialId: 'b' })
+  const prefs = draftPreferences(catalog, changes)
+  assert.equal(prefs.connector_bindings.connector, 'b')
+  assert.equal(prefs.tool_states['server/connector'], undefined)
+  assert.deepEqual(prefs.tool_states['server/other'], { read: false })
 })
 test('stale credential inventories cannot cross selections, and revoked bindings stay visible as unresolved', () => {
   const catalog = fixture(), prefs = draftPreferences(catalog, [{ kind: 'connector_credential', connectorId: 'connector', credentialId: 'b' }])

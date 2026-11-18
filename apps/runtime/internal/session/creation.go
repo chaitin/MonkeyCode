@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖引擎、资源协调器、能力生命周期与会话存储。
- * [OUTPUT]: 交付资源先预分配可信会话 ID，失败撤销范围；按本机偏好传入摘要生成开关；按客户端当前展示语言提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；持久会话建成后通知其他界面，并记住所用模型与凭证。 正常会话协商目标能力并在创建回执中返回快照，单轮会话不启用目标。
- * [POS]: session 的创建边界；媒体选择按当前目录校验，未指定时恢复账号偏好；建成后只记住仍有效的显式选择，继承与回退不改写偏好；只将本次实际解析使用的独立凭证记为默认，关闭工具的历史选择仍留在会话；Manager 继续承担已建会话的调度与恢复。
+ * [OUTPUT]: 交付资源先预分配可信会话 ID，失败撤销范围；按本机偏好传入摘要生成开关；按客户端当前展示语言提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；持久会话建成后通知其他界面，并记住所用模型、初始化缺省凭证。 正常会话协商目标能力并在创建回执中返回快照，单轮会话不启用目标。
+ * [POS]: session 的创建边界；媒体选择按当前目录校验，未指定时恢复账号偏好；建成后只记住仍有效的显式选择，继承与回退不改写偏好；只以本次实际解析使用的独立凭证补充缺省默认值，已有默认值和会话选择保持独立；Manager 继续承担已建会话的调度与恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -487,7 +487,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.mu.Unlock()
 	m.resources.queue(ctx, live)
 	m.rememberModel(modelID)
-	// 关闭工具的历史绑定不是本次使用的凭证，不能覆盖其他会话刚改过的默认选择。
+	// 首次使用可以补充默认凭证；迟到的创建回执不能覆盖用户在其他草稿或会话里的新选择。
 	usedBindings := map[string]string{}
 	for _, connector := range prepared.Resolved.Connectors {
 		if connector["authorization_mode"] != "independent" {
@@ -498,7 +498,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			usedBindings[id] = credential
 		}
 	}
-	m.resources.rememberBindings(usedBindings)
+	m.resources.rememberBindings(usedBindings, true)
 	response := map[string]any{"goal": created.Goal, "goalModeAvailable": created.GoalModeAvailable, "cwd": cwd, "isDefaultWorkspace": isDefaultWorkspace, "model": modelID, "thinking": selectedThinking, "contextWindow": nil}
 	if info.MediaImageModelID != "" {
 		response["mediaImageModelId"] = info.MediaImageModelID

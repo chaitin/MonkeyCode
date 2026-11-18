@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证访问上下文、现有 ACP 路由与客户端登记表。
-// [OUTPUT]: 展示回执要求会话控制权限；远程 ACP、正文读取、文件、上传、逐工具 MCP 和持久能力命令；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。允许经已有会话授权边界调用目标控制，默认预算设置要求资源管理权限。
+// [OUTPUT]: 展示回执与默认凭证写入要求会话控制权限；远程 ACP、正文读取、文件、上传、逐工具 MCP 和持久能力命令；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。允许经已有会话授权边界调用目标控制，默认预算设置要求资源管理权限。
 // [POS]: 隧道授权到会话业务的边界；缺少权限时不能退回本机角色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -87,7 +87,7 @@ _monkeyai/terminal/get _monkeyai/terminal/list _monkeyai/terminal/open _monkeyai
 _monkeyai/projects/create _monkeyai/projects/update _monkeyai/projects/remove _monkeyai/projects/move
 _monkeyai/session/rename _monkeyai/sessions/delete _monkeyai/session/compact _monkeyai/session/flags _monkeyai/session/subscribe
 _monkeyai/session/resources/set _monkeyai/session/expert/set _monkeyai/session/model/set _monkeyai/session/media-models/set _monkeyai/session/thinking/set _monkeyai/draft/set
-_monkeyai/preferences/model-thinking/set _monkeyai/session/interaction/answer`,
+_monkeyai/preferences/model-thinking/set _monkeyai/preferences/connector-credential/set _monkeyai/session/interaction/answer`,
 		access.FilesRead: `_monkeyai/workspace/list _monkeyai/workspace/read _monkeyai/workspace/stat _monkeyai/workspace/resolve
 _monkeyai/workspace/changes _monkeyai/workspace/diff _monkeyai/workspace/search
 _monkeyai/session/workspace _monkeyai/session/files/preview _monkeyai/workspace/link _monkeyai/files/link`,

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力、会话工作目录与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；下发交付与知识库配置前绑定会话范围及工作目录；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，采用凭证记为新会话默认绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；下发交付与知识库配置前绑定会话范围及工作目录；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，明确切换记为默认绑定，创建完成只初始化缺省绑定。
  * [POS]: 资源协调器的组合边界；旧会话迁移不继承默认知识库；共用目录重试规则覆盖删除、凭证失效和不支持绑定的授权方式变更；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -729,13 +729,17 @@ func (r *Resources) rememberConnections(s *LiveSession, result *Resolved) {
 	}
 }
 
-// rememberBindings 把会话实际用上的凭证记成新会话的默认绑定；和记模型一样，只在新建成功和用户明确切换时记，
+// rememberBindings 保存明确选择；创建完成只初始化缺少的默认值，避免迟到回执覆盖新选择。
 // 恢复旧会话不记。不持锁调用；记下了就通知界面刷新配置。
-func (r *Resources) rememberBindings(bindings map[string]string) {
+func (r *Resources) rememberBindings(bindings map[string]string, initializeOnly bool) {
 	if r.deps.local == nil || len(bindings) == 0 {
 		return
 	}
-	changed, err := r.deps.local.RememberConnectorBindings(bindings)
+	remember := r.deps.local.RememberConnectorBindings
+	if initializeOnly {
+		remember = r.deps.local.InitializeConnectorBindings
+	}
+	changed, err := remember(bindings)
 	if err != nil {
 		if r.deps.log != nil {
 			r.deps.log("remember credentials: " + err.Error())

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实资源库、会话管理器、隔离引擎替身与可分别控制本机目录和服务端授权方式的目录替身。
- * [OUTPUT]: 验证非独立授权绑定清理、关闭全部 MCP 和首次目录发布时保留独立凭证；新建不记未使用的凭证，避免覆盖并发默认选择；新建、恢复、热更新和专家切换覆盖授权方式变化，切换下发启用的必需 MCP，失败保留原选择。
+ * [OUTPUT]: 验证非独立授权绑定清理、关闭全部 MCP 和首次目录发布时保留独立凭证；新建完成不以已使用或未使用的凭证覆盖并发默认选择；新建、恢复、热更新和专家切换覆盖授权方式变化，切换下发启用的必需 MCP，失败保留原选择。
  * [POS]: 连接器授权方式变更的回归；检查解析请求、引擎挂载和会话持久化，避免移除绑定时误关专家依赖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -171,35 +171,39 @@ func TestFirstCatalogPublicationDoesNotDiscardCredentialSelection(t *testing.T) 
 	}
 }
 
-func TestNewSessionDoesNotRememberUnusedCredentialOverConcurrentDefault(t *testing.T) {
-	source := &connectorSource{ready: true, connectors: []map[string]any{
-		independentConnector(connectorKept, credentialKept, credentialOther), nonIndependentConnector(connectorDeleted, "none"),
-	}}
-	m, _ := resourcesManager(t, source)
-	preferences := bothEnabled(map[string]string{connectorKept: credentialKept})
-	preferences.Enabled[store.ConnectorEnabledKey(connectorKept)] = false
-	if _, err := m.deps.Local.SetResourcePreferences(preferences); err != nil {
-		t.Fatal(err)
-	}
-	// 本次准备已捕获 A；另一会话在此时将之后新会话的默认凭证改成 B。
-	source.resolve = func(input map[string]any) (*resourcesync.ExpertManifest, error) {
-		if _, err := m.deps.Local.RememberConnectorBindings(map[string]string{connectorKept: credentialOther}); err != nil {
-			t.Fatal(err)
-		}
-		return source.answer(input), nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	created, err := m.NewSession(ctx, t.TempDir(), map[string]any{"model": "fixture"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := m.deps.Store.Get(created["sessionId"].(string))
-	if err != nil || info.ResourcePreferences.ConnectorBindings[connectorKept] != credentialKept {
-		t.Fatalf("the session must retain its captured choice: %+v %v", info, err)
-	}
-	if got := m.deps.Local.ResourcePreferences().ConnectorBindings[connectorKept]; got != credentialOther {
-		t.Fatalf("an unused credential must not overwrite the concurrent default: %s", got)
+func TestNewSessionDoesNotOverwriteConcurrentCredentialDefault(t *testing.T) {
+	for name, enabled := range map[string]bool{"disabled": false, "enabled": true} {
+		t.Run(name, func(t *testing.T) {
+			source := &connectorSource{ready: true, connectors: []map[string]any{
+				independentConnector(connectorKept, credentialKept, credentialOther), nonIndependentConnector(connectorDeleted, "none"),
+			}}
+			m, _ := resourcesManager(t, source)
+			preferences := bothEnabled(map[string]string{connectorKept: credentialKept})
+			preferences.Enabled[store.ConnectorEnabledKey(connectorKept)] = enabled
+			if _, err := m.deps.Local.SetResourcePreferences(preferences); err != nil {
+				t.Fatal(err)
+			}
+			// 本次准备已捕获 A；另一会话在此时将之后新会话的默认凭证改成 B。
+			source.resolve = func(input map[string]any) (*resourcesync.ExpertManifest, error) {
+				if _, err := m.deps.Local.RememberConnectorBindings(map[string]string{connectorKept: credentialOther}); err != nil {
+					t.Fatal(err)
+				}
+				return source.answer(input), nil
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			created, err := m.NewSession(ctx, t.TempDir(), map[string]any{"model": "fixture"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := m.deps.Store.Get(created["sessionId"].(string))
+			if err != nil || info.ResourcePreferences.ConnectorBindings[connectorKept] != credentialKept {
+				t.Fatalf("the session must retain its captured choice: %+v %v", info, err)
+			}
+			if got := m.deps.Local.ResourcePreferences().ConnectorBindings[connectorKept]; got != credentialOther {
+				t.Fatalf("a late creation must not overwrite the concurrent default: %s", got)
+			}
+		})
 	}
 }
 

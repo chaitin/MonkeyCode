@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
- * [OUTPUT]: 验证配置保存后的读取失败、后续偏好修改、并发默认选库、批量结果、默认目标预算及账号切换。
+ * [OUTPUT]: 验证配置保存后的读取失败、后续偏好修改、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存，失败重试和迟到响应保持隔离。
  * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,8 +21,16 @@ function fixture() {
   let read: () => Promise<ConfigView> = fresh
   const results: ModelCreateResult[] = [{ index: 0, id: 'created-model' }, { index: 1, error: 'invalid_model' }]
   let resourceResult: unknown
+  let remember: () => Promise<void> = async () => {}
   const agent = { request: async (method: string, params: Record<string, unknown>) => {
     requests.push({ method, params })
+    if (method === '_monkeyai/preferences/connector-credential/set') {
+      await remember()
+      if (server.resourcePreferences.connector_bindings[String(params.connectorId)] !== params.credentialId) delete server.resourcePreferences.tool_states['server/' + String(params.connectorId)]
+      server.resourcePreferences.connector_bindings[String(params.connectorId)] = String(params.credentialId)
+      server = { ...server, viewRevision: server.viewRevision + 1 }
+      return { ...params, viewRevision: server.viewRevision }
+    }
     if (method === '_monkeyai/resources/save') return resourceResult
     server = { ...server, viewRevision: server.viewRevision + 1 }
     if (method === '_monkeyai/config/goals/set') server.goals = { default_token_budget: params.default_token_budget as number | null ?? 200_000_000 }
@@ -37,8 +45,67 @@ function fixture() {
   })
   const { useSettings } = loader.load(loader.source('features/settings/store.ts')) as typeof import('../src/features/settings/store')
   const operations = loader.load(loader.source('services/acp/operations.ts')) as typeof import('../src/services/acp/operations')
-  return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value } }
+  return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value }, setRemember: (value: typeof remember) => { remember = value } }
 }
+
+test('credential memory serializes with defaults without enabling connections or changing sessions', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  await Promise.all([
+    f.store.getState().rememberConnectorCredential('docs', 'work'),
+    f.store.getState().setKnowledgeBaseEnabled('kb-a', true),
+    f.store.getState().rememberConnectorCredential('docs', 'personal'),
+    f.store.getState().setResourceEnabled('rule/first', true),
+  ])
+  assert.deepEqual(f.server().resourcePreferences.connector_bindings, { docs: 'personal' })
+  assert.deepEqual(f.store.getState().config?.resourcePreferences.connector_bindings, { docs: 'personal' })
+  assert.deepEqual(f.server().resourcePreferences.knowledge_base_ids, ['kb-a'])
+  assert.deepEqual(f.server().resourcePreferences.enabled, { 'rule/first': true })
+  assert.ok(f.requests.every(request => !request.method.startsWith('_monkeyai/session/')))
+})
+
+test('a config read started before confirmation cannot erase the remembered credential', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  const stale = structuredClone(f.store.getState().config!)
+  let finish!: (config: ConfigView) => void
+  f.setRead(() => new Promise(resolve => { finish = resolve }))
+  const loading = f.store.getState().load()
+  await tick()
+  await f.store.getState().rememberConnectorCredential('docs', 'work')
+  finish(stale)
+  await loading
+  assert.deepEqual(f.store.getState().config?.resourcePreferences.connector_bindings, { docs: 'work' })
+  f.setRead(f.fresh)
+  await f.store.getState().setResourceEnabled('rule/first', true)
+  assert.deepEqual(f.server().resourcePreferences.connector_bindings, { docs: 'work' })
+})
+
+test('failed credential memory preserves the previous choice and can retry', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  await f.store.getState().rememberConnectorCredential('docs', 'work')
+  f.setRemember(async () => { throw new Error('Disk full') })
+  await assert.rejects(f.store.getState().rememberConnectorCredential('docs', 'personal'), /Disk full/)
+  assert.deepEqual(f.store.getState().config?.resourcePreferences.connector_bindings, { docs: 'work' })
+  f.setRemember(async () => {})
+  await f.store.getState().rememberConnectorCredential('docs', 'personal')
+  assert.deepEqual(f.store.getState().config?.resourcePreferences.connector_bindings, { docs: 'personal' })
+})
+
+test('account changes discard late credential memory responses', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  let finish!: () => void
+  f.setRemember(() => new Promise(resolve => { finish = resolve }))
+  const saving = f.store.getState().rememberConnectorCredential('docs', 'work')
+  const rejected = assert.rejects(saving, /Account changed/)
+  await tick()
+  f.store.getState().reset()
+  finish()
+  await rejected
+  assert.equal(f.store.getState().config, null)
+})
 
 test('knowledge defaults serialize with other preferences, deduplicate and preserve unrelated choices', async () => {
   const f = fixture()

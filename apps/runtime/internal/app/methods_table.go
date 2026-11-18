@@ -457,6 +457,10 @@ var methodFields = map[string][]fieldRule{
 		{Key: "model", Type: "string"},
 		{Key: "thinking", Type: "thinking"},
 	},
+	"_monkeyai/preferences/connector-credential/set": {
+		{Key: "connectorId", Type: "string"},
+		{Key: "credentialId", Type: "string"},
+	},
 	"_monkeyai/drafts": {},
 	"_monkeyai/draft/set": {
 		{Key: "target", Type: "object"},
