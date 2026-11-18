@@ -27,6 +27,20 @@
       }
     }
   },
+  "_monkeyai/kb/assets/get": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
   "_monkeyai/kb/save": {
     "notObject": {
       "code": -32602,
