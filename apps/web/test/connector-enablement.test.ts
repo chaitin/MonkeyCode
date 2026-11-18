@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
- * [OUTPUT]: 按可访问名称操作真实菜单，验证凭证摘要、引导、目录同步、取消和重试；工具搜索覆盖名称与说明，切换凭证隔离迟到目录，配置凭证不写全局开关。
+ * [OUTPUT]: 验证目录占位与按需读取的工具数、凭证摘要、引导、目录同步、取消和重试。工具搜索覆盖名称与说明，切换凭证隔离迟到目录，配置凭证不写全局开关。
  * [POS]: 连接器的交互回归；通过真实菜单与弹窗验证默认、草稿和会话偏好的边界，以及菜单入口的选中数量。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,24 +45,29 @@ test('catalog setup entry opens credentials without enabling the connector', asy
   assert.deepEqual(f.writes, [])
 })
 
-test('catalog distinguishes unknown tool count from an explicitly empty catalog', async t => {
-  const f = await fixture(t, connector({ authorization_mode: 'none', tools: undefined }))
-  assert.equal(document.querySelector('.connector-resource-tools'), null)
-  await act(async () => f.settings.setState(({ config }) => ({ config: { ...config, server: { connectors: [connector({ authorization_mode: 'none', tools: [] })] } } })))
-  assert.match(document.querySelector('.connector-resource-tools')!.textContent!, /settings.tools.toolCount count=0/)
-  await f.click(f.button('settings.tools.catalog.toolsFor name=Documents'))
-  assert.ok(document.querySelector('[role="dialog"]'))
+test('catalog shows a tool count when the list includes tools and a details link when it omits them', async t => {
+  const item = connector({ authorization_mode: 'none', tools: [{ name: 'search' }] })
+  const f = await fixture(t, item)
+  const toolsButton = () => f.button('settings.tools.catalog.toolsFor name=Documents')
+  assert.equal(toolsButton().textContent, 'settings.tools.toolCount count=1')
+  await act(async () => f.settings.setState(({ config }) => ({ config: { ...config, server: { connectors: [{ ...item, tools: undefined }] } } })))
+  assert.equal(toolsButton().textContent, 'settings.tools.availableTools')
+  await f.click(toolsButton())
+  assert.equal(document.querySelector('.connector-tools-toolbar h3 span')?.textContent, '0')
   assert.deepEqual(f.writes, [])
 })
 
-test('tool search matches original names and descriptions without requesting or enabling tools', async t => {
-  const f = await fixture(t, connector({ authorization_mode: 'centralized' }))
+test('an empty list placeholder opens live tools that can be searched without reloading', async t => {
+  const f = await fixture(t, connector({ authorization_mode: 'centralized', tools: [] }))
   let loads = 0
   f.settings.setState({ getConnectorTools: async () => { loads++; return [
     { name: 'airport_weather', description: 'Read airport forecasts' },
     { name: 'browser_control', description: 'Click, type and capture browser screenshots' },
   ] } })
-  await f.click(f.button('Documents'))
+  const toolsButton = f.button('settings.tools.catalog.toolsFor name=Documents')
+  assert.equal(toolsButton.textContent, 'settings.tools.availableTools')
+  await f.click(toolsButton)
+  assert.equal(document.querySelector('.connector-tools-toolbar h3 span')?.textContent, '2')
   const search = document.querySelector<HTMLInputElement>('[aria-label="settings.tools.catalog.search"]')!
   const names = () => [...document.querySelectorAll('.connector-tools-list .tool-name')].map(node => node.textContent)
   assert.deepEqual(names(), ['airport_weather', 'browser_control'])

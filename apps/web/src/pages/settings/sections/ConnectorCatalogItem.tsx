@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖连接器目录、可用凭证规则和资源头像；业务操作与默认开关由分区注入。
  * [OUTPUT]: 导出 ConnectorCatalogItem 与 ConnectorCatalogEntry；标签位于说明下方，卡片说明最多两行，列表一行；页脚区分创建者与访问操作。
- * [POS]: 连接器专用目录条目；只读取目录快照，不测试连接，不把授权或默认启用当作连接正常。
+ * [POS]: 连接器专用目录条目，只读取目录快照。列表可用空工具数组占位，此时通过详情入口按需查看工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ReactNode } from 'react'
@@ -56,9 +56,9 @@ export function ConnectorCatalogItem({ entry, tags, actions, toggle, onOpen }: {
       <div className="connector-resource-access">
         {independent ? <Button variant={credentials ? 'link' : 'secondary'} size="sm" className="connector-resource-credentials" data-needs-setup={!credentials || undefined} aria-label={t('settings.tools.catalog.credentialsFor', { name })} onClick={onOpen}>
           {t(credentials ? 'settings.tools.catalog.availableCredentials' : 'settings.tools.catalog.configure', { count: credentials })}
-        </Button> : <>
-          {connector?.tools && <Button variant="link" size="sm" className="connector-resource-tools" aria-label={t('settings.tools.catalog.toolsFor', { name })} onClick={onOpen}>{t('settings.tools.toolCount', { count: connector.tools.length })}</Button>}
-        </>}
+        </Button> : connector && <Button variant="link" size="sm" className="connector-resource-tools" aria-label={t('settings.tools.catalog.toolsFor', { name })} onClick={onOpen}>
+          {connector.tools?.length ? t('settings.tools.toolCount', { count: connector.tools.length }) : t('settings.tools.availableTools')}
+        </Button>}
       </div>
       <div className="connector-resource-default">{toggle}</div>
     </div>
