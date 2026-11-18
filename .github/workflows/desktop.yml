@@ -1,21 +1,27 @@
-# [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、runtime 验签公钥、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
+# [INPUT]: 依赖手动触发（workflow_dispatch）、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、runtime 验签公钥、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
 # [OUTPUT]: 构建现代、Win7 安装包与鸿蒙 HAP/.app，并校验包内终端，产物传 WebDAV 或 GitHub artifact；现代目标缺凭据时标记 unsigned，Win7 保持严格签名并提供原生验收工具包；无 GUI 会话时 Electron 冒烟失败但不阻断 job。
-# [POS]: 暂停的 tag 发行入口，当前由 build.yml 出包；保留 self-hosted 构建、桌面验收与鸿蒙镜像步骤，不恢复缓存。
+# [POS]: 已停用的发行入口，当前由 build.yml 出包；整条 workflow 仅手动触发，保留 self-hosted 构建、桌面验收与鸿蒙镜像步骤，不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
-# 推送版本 tag 后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
+# 手动触发后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
 # 现代目标签名凭据缺失时降级为 --unsigned（五个目标 unsigned: false，不强制未签名）；Win7 不自动降级。版本来源与更新地址门禁始终保留。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
 # Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；job 容器需支持 xvfb-run，测试开关不影响发行 sandbox。
 # Windows 安装器的原生升级烟测设了 continue-on-error：共享 runner 上弹窗确认会超时，失败只记 warning，回归由 ci.yml 的 windows job 守。
 # Electron 冒烟需要 GUI 会话：macOS 无人登录 GUI 时 Electron 连不上 WindowServer 会崩溃。scripts/desktop-session.mjs 探测后写 available；无 GUI 时冒烟以 rc=1 明确失败但 continue-on-error 放行，有 GUI 时失败照常让 job 失败。
-# 当前 build 与 ohos 两个 job 都用 `if: false` 临时停用：同样的目标已由 build.yml 在 PR/main/tag 上统一构建，
-# 避免 tag 推送时两边重复跑。恢复时删掉两个 job 的 if 行，并同步去掉 build.yml 的 desktop/ohos job。
+# desktop 的 build job 仍用 `if: false` 停用：现代四目标与 Win7 已由 build.yml 统一构建。
+# 整条 workflow 不再由 tag 触发，只能手动 Run workflow；ohos job 还需勾选 run-ohos 才执行。
 name: desktop
 
 on:
-  push:
-    tags:
-      - 'v*'
+  # 整条 workflow 不自动触发：不再跟随 v* tag 推送执行（tag 出包统一由 build.yml 负责，
+  # 两边在同一个 tag 上各跑一遍既慢又容易产生产物归属不清）。
+  # 需要时在 Actions 页面 Run workflow 手动运行；鸿蒙 job 还要额外勾选 run-ohos。
+  workflow_dispatch:
+    inputs:
+      run-ohos:
+        description: '构建鸿蒙 HAP 与 .app（非 tag 分支会跳过发行门禁）'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -405,9 +411,8 @@ jobs:
   # 官方 Electron OHOS 运行时（$HARMONY_RUNTIME_DIR），不再需要 setup-go 或 rustup：
   # 两套 Rust 工具链也预装在镜像里。Node 与 pnpm 仍由 workflow 提供，避免镜像里有两份 Node。
   ohos:
-    # 临时停用：鸿蒙双端 HAP 与 .app 已由 build.yml 的 ohos job 在同一个镜像里构建，避免 tag 上重复。
-    # 恢复时删掉下面这行 if。
-    if: ${{ false }}
+    # 本 workflow 只能手动触发，这里再要求勾选 run-ohos：不勾就等于什么都不跑。
+    if: ${{ inputs.run-ohos }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:
@@ -530,17 +535,22 @@ jobs:
           OHOS_KEY_PWD: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEY_PWD || '' }}
           OHOS_STORE_PWD: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_STORE_PWD || '' }}
         # --unsigned 是强制开关；不给它时由 package-ohos.mjs 自己按凭据判定（与 CI 同口径）
+        # 手动在非 tag 分支上跑时跳过发行门禁（要求 v tag + 在 origin/main + 干净工作区），
+        # 否则这条路径永远跑不起来；tag 上仍然严格校验。
         run: |
-          node scripts/package-ohos.mjs ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
+          node scripts/package-ohos.mjs \
+            ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }} \
+            ${{ github.ref_type != 'tag' && '--skip-gate' || '' }}
 
       - name: Upload artifacts to WebDAV
         id: upload-webdav
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          # tag 发行统一落在 <WebDAV 根>/release/<tag>/<平台>/<架构>/。
-          ARTIFACTS_WEBDAV_PREFIX: release
-          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_name }}
+          # tag 发行统一落在 <WebDAV 根>/release/<tag>/<平台>/<架构>/；
+          # 手动跑在分支上时不指定前缀，交给 artifact-webdav.mjs 推导成 builds/manual/<分支 slug>/。
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || '' }}
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: node scripts/artifact-webdav.mjs --os ohos --arch arm64
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

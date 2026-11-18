@@ -79,7 +79,9 @@ jobs:
           MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
           MONKEYAI_RUNTIME_UPLOAD_URL: ${{ secrets.MONKEYAI_RUNTIME_UPLOAD_URL }}
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
-          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}
+          # 与 build.yml / desktop.yml 同一口径：内网 WebDAV 常用自签证书，默认跳过校验；
+          # 要开启就把 ARTIFACTS_WEBDAV_INSECURE 设成 0（脚本只认精确的 '1'，空串等于严格校验）。
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
         run: node scripts/publish-runtime.mjs
       # 未配置上传根的测试构建（或 workflow_dispatch 不发布）才归档到 GitHub。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
