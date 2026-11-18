@@ -1,6 +1,9 @@
 # apps/web/test/
 
 `home-project-session.test.ts` 同时验证媒体默认模型的异步回显、创建只提交显式选择、只选一类时另一类继续跟随配置更新、逐项选择合并，以及切换项目后的默认值恢复。
+首页凭证检查使用真实资源选择投影；覆盖多份凭证未选、失效绑定、无凭证与专家必需连接器，验证跳转和创建前打开配置、确认仅更新草稿。关闭的连接器、有效绑定和唯一可用凭证直接放行。
+- `composer-submit-preflight.test.ts`：新会话发送前已显示恢复入口时保留文本和附件、不重复弹错；凭证就绪不自动发送，用户再次发送才清空草稿。
+`connector-enablement.test.ts` 以挂起的同步请求验证凭证先展示；已有凭证无需全量刷新，新增与变化的凭证须等可调用目录更新，同步失败可见且可重试。
 
 `summary-generation-settings.test.ts` 验证外观页的摘要生成与显示独立、旧配置默认关闭、保存期间禁用、失败回显及执行设备配置接线。
 
@@ -77,7 +80,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 - `remote-design-preview.test.ts`：使用真实文件协调器验证远程 HTML/PPT 预览、翻页与隐藏释放；禁止 ACP 正文读取、临时发布和本机会话浏览器。
 
-`home-project-session`、`session-page`、`session-design-preferences`、`session-tasks-ui` 与 `tool-summary-ui` 的页面夹具替换资源计数接口，真实投影与选择行为由独立回归覆盖。
+`session-page`、`session-design-preferences`、`session-tasks-ui` 与 `tool-summary-ui` 的页面夹具替换资源计数接口，真实投影与选择行为由独立回归覆盖。`home-project-session` 使用真实选择投影验证发送前的凭证检查。
 
 - `composer-resource-count.test.ts`：真实加号菜单与共享投影验证四类总数、菜单选择回显、关闭后更新、零项隐藏和专家版本切换；专家自带技能、内置工具及连接器子工具不重复计数。
 

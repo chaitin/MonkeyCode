@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
- * [OUTPUT]: 验证目录占位与按需读取的工具数、凭证摘要、引导、目录同步、取消和重试。工具搜索覆盖名称与说明，切换凭证隔离迟到目录，配置凭证不写全局开关。
+ * [OUTPUT]: 验证目录占位与按需读取的工具数、凭证摘要、引导、目录同步、取消和重试；已知凭证不触发全量同步，新增或变化的凭证在慢同步期间可见，同步后才能启用。工具搜索覆盖名称与说明，切换凭证隔离迟到目录，配置凭证不写全局开关。
  * [POS]: 连接器的交互回归。通过真实菜单验证工具读取、凭证切换与重试，并检查工具开关的草稿和会话作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -677,6 +677,35 @@ test('explicit default switches survive credential catalog refreshes', async t =
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false', 'restoring authorization must not turn the switch back on')
 })
 
+test('known credentials appear without starting a full configuration refresh', async t => {
+  const f = await fixture(t, connector({ credentials: [credential(), credential({ id: 'personal' })] }))
+  f.refresh.run = () => new Promise<void>(() => {})
+  await f.click(f.button('settings.tools.catalog.credentialsFor name=Documents'))
+  assert.equal(document.querySelectorAll('[role="radio"]').length, 2)
+  assert.equal(f.refreshCalls(), 0)
+})
+
+for (const existing of [false, true]) test(`${existing ? 'changed' : 'new'} credentials appear while catalog synchronization is pending`, async t => {
+  const f = await fixture(t, connector({ credentials: existing ? [credential()] : [] }), false, 'session')
+  const latest = credential({ revision: 2, config_revision: 2 })
+  f.settings.setState({ listCredentials: async () => [latest] })
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  f.refresh.run = async () => {
+    await pending
+    const config = f.settings.getState().config
+    f.settings.setState({ config: { ...config, server: { ...config.server, connectors: [connector({ credentials: [latest] })] } } })
+  }
+  await act(async () => { f.setup.getState().show({ connectorId: 'docs', onEnable: async () => {} }); await tick() })
+  assert.match(document.querySelector('[role="radio"]')!.textContent!, /Work/)
+  assert.equal(f.button('settings.credentials.enable').disabled, true, '旧版本的网关信息不能放行新凭证')
+  assert.equal(f.refreshCalls(), 1)
+  await act(async () => { finish(); await tick() })
+  assert.equal(f.button('settings.credentials.enable').disabled, false)
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  assert.equal(f.refreshCalls(), 1, '目录更新后不重复同步')
+})
+
 test('newly listed credentials refresh the older connector catalog before enabling', async t => {
   const f = await fixture(t, connector(), false, 'session')
   let unavailable = true
@@ -704,29 +733,33 @@ test('newly listed credentials refresh the older connector catalog before enabli
 
 test('connector catalog synchronization failures remain visible and retryable', async t => {
   const f = await fixture(t, connector(), false, 'session')
+  f.settings.setState({ listCredentials: async () => [credential()] })
   f.failures.set('refresh', new Error('Connector catalog unavailable'))
   await f.openTools()
   await f.click(f.toggle())
   assert.match(document.querySelector('[role="alert"]')!.textContent!, /Connector catalog unavailable/)
   assert.equal(f.button('settings.credentials.enable').disabled, true)
   f.failures.delete('refresh')
+  f.refresh.run = async () => {
+    const config = f.settings.getState().config
+    f.settings.setState({ config: { ...config, server: { ...config.server, connectors: [connector({ credentials: [credential()] })] } } })
+  }
   await f.click(f.button('settings.resources.reload'))
   assert.equal(document.querySelector('[role="alert"]'), null)
-  await f.addHeaders()
   await f.click(f.button('settings.credentials.enable'))
   assert.equal(f.currentEnabled(), true)
 })
 
 test('unrelated model synchronization errors do not block connector credential setup', async t => {
   const f = await fixture(t, connector(), false, 'session')
+  f.settings.setState({ listCredentials: async () => [credential()] })
   f.refresh.run = async () => {
     const config = f.settings.getState().config
-    f.settings.setState({ config: { ...config, models: { status: { error: 'Models unavailable' } } } })
+    f.settings.setState({ config: { ...config, server: { ...config.server, connectors: [connector({ credentials: [credential()] })] }, models: { status: { error: 'Models unavailable' } } } })
   }
   await f.openTools()
   await f.click(f.toggle())
   assert.equal(document.querySelector('[role="alert"]'), null)
-  await f.addHeaders()
   assert.equal(f.button('settings.credentials.enable').disabled, false)
   await f.click(f.button('settings.credentials.enable'))
   assert.equal(f.currentEnabled(), true)

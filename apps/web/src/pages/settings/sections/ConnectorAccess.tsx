@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的凭证、目录同步、授权和工具接口，以及共享工具目录、搜索框、资源头像与外部浏览器入口。
- * [OUTPUT]: 提供连接器详情、凭证配置与可检索工具目录；用途摘要直接展示，完整名称和说明按需展开，凭证错误可选择复制。
+ * [OUTPUT]: 提供连接器详情、凭证配置与可检索工具目录；凭证读取后立即展示，目录版本或授权信息不一致时才同步，新增或变化的凭证同步后可启用；用途摘要直接展示，完整名称和说明按需展开，凭证错误可选择复制。
  * [POS]: 连接器分区的访问配置界面；内置知识库读取目录自带工具，不访问普通连接器接口；请求头与 OAuth 共用服务端凭证目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
-import type { ConnectorCredential, CredentialDetail, CredentialPatch, MCPTool } from '@monkeyai/protocol'
+import type { AgentCredential, ConnectorCredential, CredentialDetail, CredentialPatch, MCPTool } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
@@ -34,6 +34,12 @@ import './connector-access.css'
 function credentialStatus(t: ReturnType<typeof useTranslation>['t'], credential: ConnectorCredential) {
   const status = credential.authorization_status === 'authorized' ? credential.connection_status : credential.authorization_status
   return t('settings.credentials.status.' + status, { defaultValue: status })
+}
+
+/** 新读取的凭证须与可调用目录一致，不能用旧网关状态启用已变化的凭证。 */
+function matchesCredential(catalog: AgentCredential, credential: ConnectorCredential) {
+  return catalog.id === credential.id && catalog.revision === credential.revision && catalog.config_revision === credential.config_revision &&
+    catalog.authorization_status === credential.authorization_status && (credential.authorization_status !== 'authorized' || Boolean(catalog.mcp_gateway))
 }
 
 function useCredential(id: string, credentialId?: string) {
@@ -64,6 +70,7 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
   const builtinKnowledge = current.id === KNOWLEDGE_BASE_CONNECTOR_ID
   const [credentials, setCredentials] = useState<ConnectorCredential[]>([]), [selected, setSelected] = useState(initialCredentialId)
   const [loading, setLoading] = useState(independent), [error, setError] = useState<unknown>(null), [retry, setRetry] = useState(0)
+  const [syncing, setSyncing] = useState(false)
   const [action, setAction] = useState<{ kind: 'edit' | 'oauth' | 'revoke'; id?: string } | null>(null)
   const [testing, setTesting] = useState(false)
   const [enabling, setEnabling] = useState(false), [enableError, setEnableError] = useState<unknown>(null)
@@ -72,19 +79,23 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
   useEffect(() => {
     if (!independent) return
     let active = true
-    setLoading(true); setError(null)
+    setLoading(true); setSyncing(false); setError(null)
     void list(connector.id).then(async values => {
-      if (!active) return
-      await refresh()
       if (!active) return
       const choices = values.filter(c => c.authorization_status !== 'revoked')
       setCredentials(choices)
       setSelected(previous => choices.some(c => c.id === previous) ? previous : choices.length === 1 ? choices[0].id : '')
-    }).catch(error => { if (active) setError(error) }).finally(() => { if (active) setLoading(false) })
+      setLoading(false)
+      const catalog = current.credentials ?? []
+      if (catalog.length !== values.length || values.some(value => !catalog.some(credential => matchesCredential(credential, value)))) {
+        setSyncing(true)
+        await refresh()
+      }
+    }).catch(error => { if (active) setError(error) }).finally(() => { if (active) { setLoading(false); setSyncing(false) } })
     return () => { active = false }
   }, [connector.id, independent, fingerprint, list, refresh, retry])
   const chosen = credentials.find(c => c.id === selected)
-  const canEnable = !independent || availableCredentials(current).some(credential => (!requireCredential || credential.id === selected) && credentials.some(value => value.id === credential.id && value.authorization_status === 'authorized'))
+  const canEnable = !independent || availableCredentials(current).some(credential => (!requireCredential || credential.id === selected) && credentials.some(value => matchesCredential(credential, value)))
   const changed = () => { setAction(null); setRetry(n => n + 1) }
   async function testSelected() {
     if (busy.current) return
@@ -115,7 +126,7 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
         {onEnable && <p className="connector-access-description">{t(requireCredential ? 'settings.credentials.enableSelectionHint' : 'settings.credentials.enableHint')}</p>}
         {independent && <div className="space-y-3">
           <div className="flex items-center justify-between"><p className="text-sm font-medium">{t('settings.credentials.title')}</p><Button size="sm" variant={onEnable && !canEnable ? 'default' : 'outline'} disabled={enabling} onClick={() => setAction({ kind: current.authorization_method === 'oauth' ? 'oauth' : 'edit' })}>{t('settings.credentials.add')}</Button></div>
-          {loading && <Spinner />}
+          {(loading || syncing) && <Spinner />}
           {Boolean(error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error)} <Button size="xs" variant="link" onClick={() => setRetry(n => n + 1)}>{t('settings.resources.reload')}</Button></p>}
           {!loading && !error && !credentials.length && <p className="text-sm text-muted-foreground">{t('settings.credentials.empty')}</p>}
           <div role="radiogroup" aria-label={t('settings.credentials.select')} className="space-y-1">

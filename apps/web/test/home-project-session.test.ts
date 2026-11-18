@@ -1,9 +1,9 @@
 /**
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
- * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。 验证首页协商 Goal 后传递持续目标创建选项，计划模式和未支持时禁用。
+ * [OUTPUT]: 验证未选凭证时发送前打开配置入口、不创建等待页，确认后再次发送携带绑定；验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。 验证首页协商 Goal 后传递持续目标创建选项，计划模式和未支持时禁用。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
  * 未定设计类型时，首条消息仍携带已选偏好，并交接给后续会话；媒体默认值只作回显，创建仅提交显式选择，另一用途继续跟随配置更新。
- * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
+ * 凭证检查使用真实资源选择投影，配置请求和会话创建使用可控边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -11,12 +11,20 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { createInstance } from 'i18next'
 import zh from '../src/shared/i18n/locales/zh-CN.ts'
-import type { Project, DesignTaskSelection } from '@monkeyai/protocol'
+import type { Project, DesignTaskSelection, AgentConnector, ExpertSummary } from '@monkeyai/protocol'
+import type { ConnectorSetupRequest } from '../src/features/settings/connector-setup.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 const first: Project = { id: 'first', name: 'First', cwd: '/workspace/first', createdAt: '' }
 const second: Project = { id: 'second', name: 'Second', cwd: '/workspace/second', createdAt: '' }
+
+function independentConnector(ids = ['work', 'personal']): AgentConnector {
+  return { id: 'docs', name: '致用', authorization_mode: 'independent', capabilities: ['catalog', 'invoke'],
+    credentials: ids.map(id => ({ id, connector_id: 'docs', user: null, name: id, revision: 1,
+      authorization_status: 'authorized', connection_status: 'unknown', tools: [],
+      mcp_gateway: { url: 'https://example.invalid/mcp', transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' } })) }
+}
 
 async function fixture(t: any, initialProjectId?: string, features?: { design: boolean }) {
   const dom = createMarkdownDom()
@@ -34,6 +42,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   let locationState: unknown = null
   const texts: string[] = []
   const navigations: { path: string; options: any }[] = []
+  const setups: ConnectorSetupRequest[] = []
   let creationWait: Promise<void> | undefined
   const requests: { cwd: string; text: string; options: { projectId?: string; resourceChanges?: unknown[]; profile?: string; design?: DesignTaskSelection } }[] = []
   const sessions = {
@@ -49,11 +58,11 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     },
   }
   const settings = { config: {
-    experts: [], expertIssues: {},
+    experts: [], expertIssues: {}, expertSummaries: [] as ExpertSummary[],
     models: { all: [{ id: 'model', ready: true }], default_model_id: 'model', default_image_model_id: '', default_video_model_id: '' },
     resourceSkills: [], resourceRules: [], mcp: [],
-    resourcePreferences: { connector_bindings: {}, enabled: {}, tool_states: {}, builtin_tools: {} },
-    server: { experts: [], skills: [], rules: [], connectors: [] },
+    resourcePreferences: { connector_bindings: {} as Record<string, string>, enabled: {} as Record<string, boolean>, tool_states: {}, builtin_tools: {} },
+    server: { experts: [], skills: [], rules: [], connectors: [] as AgentConnector[] },
   }, load: async () => {}, error: null }
   const empty = () => null
   const loader = createSourceLoader({
@@ -65,13 +74,12 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/entities/branding/BrandLogo': { BrandLogo: empty },
     '@/features/sessions/store': { useSessions: (select: any) => select(sessions) },
     '@/features/settings/store': { useSettings: (select: any) => select(settings) },
+    '@/features/settings/connector-setup': { useConnectorSetup: (select: any) => select({ show: (request: ConnectorSetupRequest) => setups.push(request) }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
     '@/widgets/capabilities/ConversationCapabilities': { ConversationCapabilities: empty },
-    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
-    '@/widgets/capabilities/capability-choices': { draftSkillCommands: () => [], replaceDraftChange: () => [], catalogSkills: (config: any) => config.resourceSkills ?? [] },
     '@/widgets/capabilities/ExpertChip': { ExpertChip: (props: any) => React.createElement('button', { 'data-expert-picker': true, 'data-expert-id': props.expertId, onClick: () => props.onSelect(props.expertId ? '' : 'monkeyai-design') }) },
     '@/widgets/capabilities/usePrepareSkillCommand': { usePrepareSkillCommand: () => async () => {} },
-    '@/features/settings/useLocalized': { useLocalizedConfig: () => settings.config },
+    '@/features/settings/useLocalized': { useLocalizedConfig: () => settings.config, useLocalizedExpert: (expert: unknown) => expert },
     '@/entities/account/store': { useAuth: (select: any) => select({ account: { id: 'account' } }) },
     '@/entities/branding/useBranding': { useBranding: () => ({ productName: 'MonkeyAI' }) },
     '@/entities/workspace-search/search': { searchWorkspaceFiles: async () => [] },
@@ -107,7 +115,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     dom.close()
   })
   return {
-    render, requests, container, texts, navigations,
+    render, requests, container, texts, navigations, setups,
     waitForCreation: (promise: Promise<void>) => { creationWait = promise },
     creations: loader.load(loader.source('features/sessions/creation.ts')),
     settings: () => settings.config,
@@ -126,6 +134,72 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     submit: () => React.act(async () => composer.onSubmit('Task', [])),
   }
 }
+
+test('已启用连接器未选凭证时立即打开选择入口，确认后再次发送才创建会话', async t => {
+  const f = await fixture(t)
+  f.settings().server.connectors = [independentConnector()]
+  f.settings().resourcePreferences.enabled['mcp/server/docs'] = true
+  await f.render()
+  const attachments = [{ name: '图.png', uri: 'file:///图.png' }]
+  await assert.rejects(f.composer().onSubmit('hello', attachments), (error: any) => error.reported === true)
+  assert.equal(f.navigations.length, 0)
+  assert.equal(f.requests.length, 0)
+  assert.deepEqual(Object.keys(f.creations.useSessionCreations.getState().entries), [])
+  assert.equal(f.composer().disabled, false)
+  assert.equal(f.setups[0].connectorId, 'docs')
+  assert.equal(f.setups[0].credentialId, '')
+  await React.act(async () => f.setups[0].onEnable('personal'))
+  assert.equal(f.requests.length, 0, '选择凭证不自动发送原稿')
+  assert.deepEqual(f.settings().resourcePreferences.connector_bindings, {}, '选择只属于当前草稿')
+  await React.act(async () => f.composer().onSubmit('hello', attachments))
+  assert.equal(f.requests.length, 1)
+  assert.deepEqual(f.requests[0].options.resourceChanges, [{ kind: 'connector_credential', connectorId: 'docs', credentialId: 'personal' }])
+  const token = f.navigations[0].path.split('/').at(-1)!
+  const entry = f.creations.useSessionCreations.getState().entries[token]
+  assert.equal(entry.text, 'hello')
+  assert.deepEqual(entry.attachments, attachments)
+})
+
+for (const kind of ['disabled', 'bound', 'unique'] as const) {
+  test(`连接器 ${kind} 不要求重复选择凭证`, async t => {
+    const f = await fixture(t)
+    f.settings().server.connectors = [independentConnector(kind === 'unique' ? ['work'] : undefined)]
+    f.settings().resourcePreferences.enabled['mcp/server/docs'] = kind !== 'disabled'
+    if (kind === 'bound') f.settings().resourcePreferences.connector_bindings.docs = 'personal'
+    await f.render()
+    await f.submit()
+    assert.equal(f.requests.length, 1)
+    assert.deepEqual(f.setups, [])
+  })
+}
+
+for (const kind of ['deleted', 'revoked', 'missing'] as const) {
+  test(`已启用连接器凭证 ${kind} 时发送前配置，不擅自替换凭证`, async t => {
+    const f = await fixture(t)
+    const connector = independentConnector(kind === 'missing' ? [] : undefined)
+    if (kind === 'revoked') connector.credentials![0].authorization_status = 'revoked'
+    f.settings().server.connectors = [connector]
+    f.settings().resourcePreferences.enabled['mcp/server/docs'] = true
+    if (kind !== 'missing') f.settings().resourcePreferences.connector_bindings.docs = kind === 'deleted' ? 'gone' : 'work'
+    await f.render()
+    await assert.rejects(f.composer().onSubmit('hello', []), (error: any) => error.reported === true)
+    assert.deepEqual(f.requests, [])
+    assert.deepEqual(f.navigations, [])
+    assert.equal(f.setups[0].connectorId, 'docs')
+  })
+}
+
+test('专家必需连接器也在发送前要求选择凭证', async t => {
+  const f = await fixture(t)
+  f.settings().server.connectors = [independentConnector()]
+  f.settings().expertSummaries = [{ id: 'writer', name: 'Writer', description: '', skills: [], connectors: [{ connector_id: 'docs', required: true }] }]
+  await f.render()
+  await f.selectExpert('writer')
+  await assert.rejects(f.composer().onSubmit('hello', []), (error: any) => error.reported === true)
+  assert.deepEqual(f.requests, [])
+  assert.deepEqual(f.navigations, [])
+  assert.equal(f.setups[0].connectorId, 'docs')
+})
 
 test('首页回显媒体默认模型，创建时交给运行时继承', async t => {
   const f = await fixture(t)
