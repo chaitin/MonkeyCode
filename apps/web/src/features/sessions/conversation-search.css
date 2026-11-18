@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 搜索面板、结果当前项状态、既有主题颜色与固定查找黄色。
- * [OUTPUT]: 紧凑悬浮面板、起点命中被遮挡时的底部停靠、独立滚动结果和浏览器式搜索与引用定位黄色文字高亮，不给定位消息添加外圈描边或改变正文尺寸。
+ * [OUTPUT]: 紧凑悬浮面板、起点命中被遮挡时的底部停靠、独立滚动结果和浏览器式搜索黄色文字高亮；引用跳转的虚线由 message-quote.css 提供，不给定位消息添加外圈描边或改变正文尺寸。
  * [POS]: 对话内搜索的展示层，保留 Chromium 108 可用的布局与文字高亮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,4 +48,4 @@
 .conversation-search-pages { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 6px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted-foreground); }
 .conversation-search-error { display: flex; align-items: center; gap: 6px; padding: 4px 12px 8px; color: var(--destructive); font-size: 12px; overflow-wrap: anywhere; }
 /* Chromium 108 支持自定义文字高亮，不改写 React 管理的正文。 */
-::highlight(conversation-search), ::highlight(message-quote-navigation) { background-color: #ffff00; color: #202124; }
+::highlight(conversation-search) { background-color: #ffff00; color: #202124; }
