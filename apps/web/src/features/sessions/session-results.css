@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖工具进度、生成图片/视频与全局主题变量。
- * [OUTPUT]: 工具进度、单项预览与多媒体主预览及右侧滚动缩略图，保留完整画面和窄栏可用性。
+ * [OUTPUT]: 工具进度、单项预览与多媒体主预览及右侧滚动缩略图，图片下载浮于右下角，保留完整画面和窄栏可用性。
  * [POS]: 会话媒体及执行进度的共享样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -97,6 +97,7 @@
 .message-generated-image-thumbnail-placeholder { font-size: var(--text-sm); }
 .message-generated-image-thumbnail[data-state="error"] { color: var(--destructive); }
 .message-generated-image {
+  position: relative;
   width: min(100%, 320px, calc(220px * var(--generated-image-aspect, 1)));
   margin-block: 10px;
 }
@@ -130,28 +131,37 @@
   object-fit: contain;
 }
 .message-generated-image-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 8px;
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  aspect-ratio: var(--generated-image-aspect, 1);
+  pointer-events: none;
 }
 .message-generated-image-download {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
   display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: transparent;
-  color: var(--muted-foreground);
+  background: var(--background);
+  color: var(--foreground);
   cursor: pointer;
+  pointer-events: auto;
 }
 .message-generated-image-download:hover:not(:disabled) { background: var(--muted); color: var(--foreground); }
 .message-generated-image-download:disabled { opacity: .5; cursor: default; }
 .message-generated-image-download:focus-visible,
 .message-generated-image-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .message-generated-image-error { margin: 6px 0 0; color: var(--destructive); font-size: var(--text-xs); }
+@media (hover: hover) and (pointer: fine) {
+  .message-generated-image-download { opacity: 0; pointer-events: none; }
+  .message-generated-image:hover .message-generated-image-download,
+  .message-generated-image:focus-within .message-generated-image-download,
+  .message-generated-image-download[aria-busy="true"] { opacity: 1; pointer-events: auto; }
+}
