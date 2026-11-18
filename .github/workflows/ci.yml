@@ -1,8 +1,8 @@
 # [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎、鸿蒙构建镜像与带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Windows 原生验证升级交互与文件网络，运行时集成使用 race；Go 测试、漏洞扫描与构建共用锁定工具链；鸿蒙预检工具链并编译原生组件；全局设置 Go/npm 国内镜像。
-# [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，鸿蒙复用发版镜像，Windows x64 使用 self-hosted runner，check 汇总结果。
+# [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Windows 原生验证升级交互与文件网络，运行时集成使用 race；Go 测试、漏洞扫描与构建共用锁定工具链；鸿蒙 job 手动触发时预检工具链并编译原生组件；全局设置 Go/npm 国内镜像。
+# [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，鸿蒙复用发版镜像且默认跳过，Windows x64 使用 self-hosted runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
-# 主分支与 PR 校验代码，并在 Windows 构建隔离安装夹具；发行包仍由 desktop.yml 在 tag 上构建。
+# 主分支与 PR 校验代码，手动触发时可额外跑鸿蒙预检；并在 Windows 构建隔离安装夹具；发行包仍由 desktop.yml 在 tag 上构建。
 # Linux 任务（quality、integration、ohos、check）只认 self-hosted runner，不回退 ubuntu-latest；runner 需支持免密 sudo，供 setup-chrome 装浏览器依赖。
 name: ci
 
@@ -11,6 +11,14 @@ on:
   push:
     branches:
       - main
+  # 手动触发：鸿蒙 job 默认跳过（镜像最重、依赖 DevEco SDK 与 Electron OHOS 运行时），
+  # 需要时在 Actions 页面 Run workflow 并勾选 run-ohos 才跑。
+  workflow_dispatch:
+    inputs:
+      run-ohos:
+        description: '运行鸿蒙 job（SDK/运行时预检与原生组件编译）'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,7 +60,8 @@ jobs:
         run: |
           test "$QUALITY" = success
           test "$INTEGRATION" = success
-          test "$OHOS" = success
+          # 鸿蒙 job 默认跳过（只有手动勾选 run-ohos 才跑），跳过不算失败。
+          test "$OHOS" = success || test "$OHOS" = skipped
           test "$WINDOWS" = success
           test "$WIN7" = success
 
@@ -254,9 +263,13 @@ jobs:
           compression-level: 0
 
   # 鸿蒙出包依赖 ohos-hap-builder 镜像里的 DevEco SDK、官方 Electron OHOS 运行时与两条 Rust 工具链，
-  # 这些都不受 pnpm 锁文件约束，镜像、SDK 或 Electron 漂移时应该在 PR 里失败，而不是等 tag 发版。
+  # 这些都不受 pnpm 锁文件约束，镜像、SDK 或 Electron 漂移时要能提前发现，而不是等 tag 发版。
   # 这里只做环境预检与原生组件编译：类型、lint 与打包脚本测试已由 quality 覆盖，HAP 组装留给发版 job。
+  #
+  # 默认跳过：这个 job 要拉一个带 DevEco SDK 的大镜像、跑两套 Rust 工具链，比其它 job 慢一个量级，
+  # 而它防的漂移是低频事件。需要时在 Actions 页面 Run workflow 并勾选 run-ohos。
   ohos:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run-ohos }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 60
     container:
