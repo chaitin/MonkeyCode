@@ -12,7 +12,7 @@ import { createServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { artifactFiles, artifactSources, uploadArtifacts, uploadMobileReleaseInfo, webdavConfiguration, webdavConfigured, webdavDestination, webdavRequest } from './artifact-webdav.mjs'
+import { artifactFiles, artifactSlug, artifactSources, defaultArtifactPrefix, uploadArtifacts, uploadMobileReleaseInfo, webdavConfiguration, webdavConfigured, webdavDestination, webdavRequest } from './artifact-webdav.mjs'
 
 import { tlsFixture } from './fixtures/tls.mjs'
 
@@ -50,10 +50,11 @@ test('Win7 上传只读取独立宿主，并落在版本下的 win7/x64 目录',
   assert.equal(sources.updates, join(root, 'apps/desktop-win7/dist/updates/win7/x64'))
   assert.equal(sources.checksums, join(root, 'apps/desktop-win7/dist/SHA256SUMS-win7-x64.txt'))
   const remote = await server(t)
-  const result = await uploadArtifacts(root, target, { environment: { ARTIFACTS_WEBDAV: remote.base + '/dav/' }, log: () => {} })
-  assert.equal(result.destination, remote.base + '/dav/26.1016.5/win7/x64/')
+  // 前缀不显式给时按 main 分支推导成 builds/main。
+  const result = await uploadArtifacts(root, target, { environment: { ARTIFACTS_WEBDAV: remote.base + '/dav/', GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: 'main' }, log: () => {} })
+  assert.equal(result.destination, remote.base + '/dav/builds/main/26.1016.5/win7/x64/')
   assert.equal(remote.requests.filter(request => request.method === 'PUT').length, 4)
-  assert.ok(remote.requests.filter(request => request.method === 'PUT').every(request => request.path.startsWith('/dav/26.1016.5/win7/x64/')))
+  assert.ok(remote.requests.filter(request => request.method === 'PUT').every(request => request.path.startsWith('/dav/builds/main/26.1016.5/win7/x64/')))
   assert.throws(() => webdavDestination('26.1016.5', { ...target, arch: 'arm64' }, remote.base), /Windows x64/)
 })
 
@@ -157,21 +158,22 @@ test('配置错误不泄露原始 URL 或密码，目标按版本、平台、架
 test('本地 HTTP WebDAV 收到正确的 MKCOL、Basic Auth、编码路径及二进制 PUT，索引最后上传', async t => {
   const { root, target } = fixture(t)
   const { requests, base } = await server(t, request => {
-    assert.ok(request.path.startsWith('/dav/team/26.1016.5/'), '不对 WebDAV 根目录或服务路由前缀发 MKCOL')
-    return request.method === 'MKCOL' && request.path === '/dav/team/26.1016.5/' ? 405 : 201
+    assert.ok(request.path.startsWith('/dav/team/'), '不对 WebDAV 根目录或服务路由前缀发 MKCOL')
+    return request.method === 'MKCOL' && request.path === '/dav/team/builds/main/26.1016.5/' ? 405 : 201
   })
   const url = new URL('/dav/team/', base)
   url.username = 'user%40team'
   url.password = 'p%3Ass%40'
   const logs = []
-  const result = await uploadArtifacts(root, target, { environment: { ARTIFACTS_WEBDAV: url.href }, log: line => logs.push(line) })
-  assert.deepEqual(result, { version: '26.1016.5', destination: `${base}/dav/team/26.1016.5/win/x64/`, count: 4 })
+  const result = await uploadArtifacts(root, target, { environment: { ARTIFACTS_WEBDAV: url.href, GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: 'main' }, log: line => logs.push(line) })
+  assert.deepEqual(result, { version: '26.1016.5', destination: `${base}/dav/team/builds/main/26.1016.5/win/x64/`, count: 4 })
   const dirs = requests.filter(request => request.method === 'MKCOL').map(request => request.path)
-  assert.deepEqual(dirs, ['/dav/team/26.1016.5/', '/dav/team/26.1016.5/win/', '/dav/team/26.1016.5/win/x64/', '/dav/team/26.1016.5/win/x64/%E9%99%84%E5%8A%A0%E6%96%87%E4%BB%B6/'])
+  // 前缀本身的两级目录（builds、builds/main）同理由 MKCOL 建出来。
+  assert.deepEqual(dirs, ['/dav/team/builds/', '/dav/team/builds/main/', '/dav/team/builds/main/26.1016.5/', '/dav/team/builds/main/26.1016.5/win/', '/dav/team/builds/main/26.1016.5/win/x64/', '/dav/team/builds/main/26.1016.5/win/x64/%E9%99%84%E5%8A%A0%E6%96%87%E4%BB%B6/'])
   assert.ok(requests.every(request => request.authorization === `Basic ${Buffer.from('user@team:p:ss@').toString('base64')}`))
   const puts = requests.filter(request => request.method === 'PUT')
   assert.equal(puts.length, 4)
-  assert.equal(puts.at(-1).path, '/dav/team/26.1016.5/win/x64/latest.yml')
+  assert.equal(puts.at(-1).path, '/dav/team/builds/main/26.1016.5/win/x64/latest.yml')
   assert.deepEqual(puts.find(request => request.path.endsWith('MonkeyAI%20installer%20%231.exe')).body, Buffer.from([0, 1, 2, 255]))
   assert.equal(puts.find(request => request.path.endsWith('a%2Bb.blockmap')).body.toString(), 'blockmap')
   assert.equal(puts.find(request => request.path.endsWith('SHA256SUMS-win-x64.txt')).body.toString(), 'deadbeef  installer.exe\n')
@@ -245,4 +247,28 @@ test('未配置时 CLI 不要求产物存在并写 configured=false 供 GitHub a
   })
   assert.match(result, /使用 GitHub artifact/)
   assert.equal(readFileSync(output, 'utf8'), 'configured=false\n')
+})
+
+test('没给前缀时按触发方式推导：tag 发行、main 主目录、其他分支隔离', () => {
+  assert.equal(defaultArtifactPrefix({ GITHUB_REF_TYPE: 'tag', GITHUB_REF_NAME: 'v26.1016.5' }), 'release')
+  assert.equal(defaultArtifactPrefix({ GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: 'main' }), 'builds/main')
+  // 手动跑某个 PR 分支：必须与 main 分开，否则会覆盖 main 的产物。
+  assert.equal(defaultArtifactPrefix({ GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: 'fix/ci-win7-go-download' }), 'builds/manual/fix-ci-win7-go-download')
+  assert.equal(defaultArtifactPrefix({ GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: 'feat/a.b_c' }), 'builds/manual/feat-a-b_c')
+  // 拿不到 ref 名时也不生成非法目录。
+  assert.equal(defaultArtifactPrefix({}), 'builds/manual/unknown')
+  for (const value of ['', '   ', '///', '..', '../../etc']) {
+    assert.match(artifactSlug(value), /^[a-zA-Z0-9_-]+$/)
+  }
+})
+
+test('显式前缀仍然优先，手动分支前缀能通过目录校验', async t => {
+  const { root, target } = fixture(t)
+  const remote = await server(t)
+  const environment = { ARTIFACTS_WEBDAV: remote.base + '/dav/', GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: 'fix/ci-win7-go-download' }
+  const result = await uploadArtifacts(root, target, { environment, log: () => {} })
+  assert.equal(result.destination, remote.base + '/dav/builds/manual/fix-ci-win7-go-download/26.1016.5/win/x64/')
+  // 显式给了就用给的（CI 里 tag 明确传 release）。
+  const explicit = await uploadArtifacts(root, target, { environment: { ...environment, ARTIFACTS_WEBDAV_PREFIX: 'release', ARTIFACTS_WEBDAV_VERSION_DIR: 'v26.1016.5' }, log: () => {} })
+  assert.equal(explicit.destination, remote.base + '/dav/release/v26.1016.5/win/x64/')
 })

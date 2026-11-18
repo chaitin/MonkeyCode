@@ -21,6 +21,25 @@ export function webdavConfigured(environment = process.env) {
   return Boolean(environment.ARTIFACTS_WEBDAV?.trim())
 }
 
+/** 分支名里的 `/`、`.` 等不能直接当目录：压成一段合法 slug。 */
+export function artifactSlug(refName) {
+  const slug = String(refName ?? '').trim().replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+  return slug || 'unknown'
+}
+
+/**
+ * 没显式给 ARTIFACTS_WEBDAV_PREFIX 时按触发方式推导前缀。
+ *
+ * tag 是发行包，落 `release/`；main 落 `builds/main/`；其余（含手动
+ * workflow_dispatch 指定某个 PR 分支）落 `builds/manual/<分支 slug>/`。
+ * 手动跑 PR 分支时必须与 main 分开，否则一次手动构建会覆盖 main 的产物。
+ */
+export function defaultArtifactPrefix(environment = process.env) {
+  if (environment.GITHUB_REF_TYPE === 'tag') return 'release'
+  if (environment.GITHUB_REF_NAME === 'main') return 'builds/main'
+  return `builds/manual/${artifactSlug(environment.GITHUB_REF_NAME)}`
+}
+
 /** URL 中的 userinfo 解码后转换为 Basic Auth；原始 URL 不能用于日志、错误或命令行。 */
 export function webdavConfiguration(environment = process.env) {
   const value = environment.ARTIFACTS_WEBDAV?.trim()
@@ -113,7 +132,8 @@ export function webdavRequest(url, { method, authorization, file, headers = {}, 
 export async function uploadArtifacts(project, target, { environment = process.env, request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
   const config = webdavConfiguration(environment)
   const version = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8')).version
-  const destination = webdavDestination(version, target, config.base, environment.ARTIFACTS_WEBDAV_PREFIX?.trim() ?? '', environment.ARTIFACTS_WEBDAV_VERSION_DIR?.trim() || version)
+  const prefix = environment.ARTIFACTS_WEBDAV_PREFIX?.trim() || defaultArtifactPrefix(environment)
+  const destination = webdavDestination(version, target, config.base, prefix, environment.ARTIFACTS_WEBDAV_VERSION_DIR?.trim() || version)
   const files = artifactFiles(artifactSources(project, target))
   return uploadWebdavFiles(config, destination, files, { request, sleep, attempts, log }).then(result => ({ ...result, version }))
 }

@@ -124,8 +124,10 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     assert.match(uploads[0].run, /webdavConfiguration\(\)/)
     // 同一分支 / tag 只保留一份最新产物，重跑直接覆盖，不再按 run 分目录。
     assert.doesNotMatch(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /github\.run_id|github\.run_attempt/)
-    // 没有 PR 触发：产物只分 release/<tag>/ 与 builds/main/。
-    assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ github.ref_type == 'tag' && 'release' || 'builds/main' }}")
+    // 非 tag 时前缀留空，交给 artifact-webdav.mjs 按 GITHUB_REF_NAME 推导：
+    // main → builds/main/，手动指定其他分支（含跑某个 PR）→ builds/manual/<slug>/。
+    // 不能写死 builds/main，否则手动跑 PR 分支会覆盖 main 的产物。
+    assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ github.ref_type == 'tag' && 'release' || '' }}")
     for (const step of job.steps) {
       if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/)
       if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false)

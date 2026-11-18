@@ -10,13 +10,13 @@ OhMyAgent 源码位于 `vendor/ohmyagent` Git submodule，主仓库记录经过�
 
 `.github/workflows/build.yml` 在 main 推送、`v*` tag 与手动 `workflow_dispatch` 时运行；PR 不再自动触发（Android/iOS 已迁到 macOS runner，验证改在合并后或手动跑）。Android 与 iOS 都用 `[self-hosted, macOS, ARM64]`（宿主机，不经容器；Android SDK 与 Gradle 缓存落在 `$HOME` 下持久复用），鸿蒙 job 使用 `[self-hosted, linux, x64]` 容器；出于持久 runner 与凭据安全，fork PR 不自动执行。
 
-1. 配置 `ARTIFACTS_WEBDAV`（建议仓库 Secret，支持 URL 编码后的用户名/密码），缺失即失败，不回退 GitHub artifact。手动 `workflow_dispatch` 需要用默认分支或指定 ref 的代码，产物落到 `builds/main/`。`ARTIFACTS_WEBDAV_INSECURE` 沿用 desktop.yml 默认 `1`；受信任证书应显式设为 `0`。
+1. 配置 `ARTIFACTS_WEBDAV`（建议仓库 Secret，支持 URL 编码后的用户名/密码），缺失即失败，不回退 GitHub artifact。手动 `workflow_dispatch` 可以选任意本仓库分支（PR 的来源分支就在列表里，fork PR 需先推到同仓分支），跑的是该 ref 的 build.yml，产物落到 `builds/manual/<分支 slug>/`；选 `main` 才落 `builds/main/`。`ARTIFACTS_WEBDAV_INSECURE` 沿用 desktop.yml 默认 `1`；受信任证书应显式设为 `0`。
 2. Android runner（macOS ARM64）需能下载 JDK 17（清华 Adoptium 镜像的 aarch64 归档）与 Android SDK 36 / build-tools 36.0.0 / NDK 27.1.12297006 / CMake 3.22.1，这些组件在 macOS 上都有 arm64 支持，不需要 Rosetta；首次构建由 `setup-android` 把 SDK 装进 `$HOME/.cache/monkeyai/android-sdk`，之后跨 job 复用；鸿蒙 runner 需 Docker，且已登录现有 `ohos-hap-builder` 私有镜像仓库。私有子模块使用 `OHMYAGENT_TOKEN`（未配置则尝试 `github.token`）。
 3. 桌面 runtime 下载能力沿用 `MONKEYAI_UPDATE_BASE_URL` 与 `MONKEYAI_RUNTIME_PUBLIC_KEY`；正式可用的下载配置应预先提供。工作流不注入正式 Android/鸿蒙签名材料。
 
 产物包含 ARM64 Android prod/release APK、鸿蒙桌面/手机 release HAP、双端 unsigned `.app` 和 SHA256 清单。Android 每次临时生成调试签名并在结束时清理，因此不同构建及已有安装之间可能无法直接覆盖安装；鸿蒙需另行签名才能安装。
 
-WebDAV 路径：main 使用 `builds/main/<version>/<android|ohos>/arm64/`，tag 发行统一 `release/<tag>/<平台>/<架构>/`（与 desktop.yml 同目录）。执行 `pnpm test:build` 验证归档、工作流结构与本地模拟 WebDAV 上传。
+WebDAV 路径：main 使用 `builds/main/<version>/<android|ohos>/arm64/`，tag 发行统一 `release/<tag>/<平台>/<架构>/`（与 desktop.yml 同目录）；手动指定其他分支（含在 Actions 页面选 PR 的来源分支 Run workflow）落到 `builds/manual/<分支 slug>/`。执行 `pnpm test:build` 验证归档、工作流结构与本地模拟 WebDAV 上传。
 
 ## 本地准备
 
