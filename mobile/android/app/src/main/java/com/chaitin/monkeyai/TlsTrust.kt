@@ -1,0 +1,184 @@
+package com.chaitin.monkeyai
+
+import android.content.Context
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import okhttp3.OkHttpClient
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+
+/**
+ * TLS 信任策略（Android）。
+ *
+ * [INPUT]: 依赖 res/raw/product_ca.pem 里的产品 CA、系统信任库与 OkHttp。
+ * [OUTPUT]: 提供 MonkeyTls.setOrigin(origin)；对外暴露 applyTo(builder, context)
+ *           供 MainApplication 与 WebSocketModule 各装配一次。
+ * [POS]: Android 侧 TLS 信任的唯一判定点；HTTP 与 WebSocket 共用同一套判定。
+ * [PROTOCOL]:
+ *   1. **不能用 network_security_config 的 domain-config**：它要求写死域名，
+ *      而用户可以在任何 host 上部署服务端。只能在代码里按来源匹配。
+ *   2. 只对本机服务端来源生效（scheme + host + port 全等），其余请求保持系统根，
+ *      否则更新检查、第三方模型这些外部 HTTPS 会一起失败。
+ *   3. 产品 CA **替换**系统根，不是追加：一张 CA 签发到错误域名上的证书也不会
+ *      被别的主机接受。
+ *   4. WebSocket 不走 OkHttpClientProvider（RN 的 WebSocketModule 自己 new
+ *      Builder），所以 MainApplication 要单独给 setCustomClientBuilder 挂一次。
+ *   5. 退出登录时 JS 传空串，必须清回系统信任。
+ */
+object TlsTrust {
+  /** 产品 CA 打包在 res/raw；换 CA 时同步换文件。 */
+  private const val CA_RES = R.raw.product_ca
+
+  private var switchingManager: X509TrustManager? = null
+  private var sslContext: SSLContext? = null
+
+  /** 当前 pin 的来源；null 表示全部走系统默认校验。 */
+  @Volatile
+  private var pinnedOrigin: String? = null
+
+  /** 把任意 URL 归一成 scheme://host[:port]，与鸿蒙、iOS 侧逐字一致的规则。 */
+  fun normalizeOrigin(value: String?): String? {
+    if (value == null) return null
+    val matched = Regex("^(https?)://([^/?#]+)", RegexOption.IGNORE_CASE)
+      .find(value.trim()) ?: return null
+    val scheme = matched.groupValues[1].lowercase()
+    var authority = matched.groupValues[2].lowercase()
+    // 凭据不属于来源：https://user:pass@host 的来源是 https://host
+    val at = authority.lastIndexOf('@')
+    if (at >= 0) authority = authority.substring(at + 1)
+    return if (authority.isEmpty()) null else "$scheme://$authority"
+  }
+
+  /**
+   * 这个 host 是否属于被 pin 的来源。
+   *
+   * TrustManager 只拿到主机名、拿不到端口；端口在建立连接时已经由 URL 决定，
+   * 所以按主机名匹配即可——攻击者无法在别的端口上冒充同一个主机名。
+   */
+  private fun hostMatches(host: String?): Boolean {
+    val origin = pinnedOrigin ?: return false
+    if (host.isNullOrEmpty()) return false
+    val originHost = origin.substringAfter("://").substringBefore(':')
+    return originHost == host.lowercase()
+  }
+
+  /** 系统默认的 TrustManager；拿不到就不 pin（宁可连不上也不误信）。 */
+  private fun systemTrustManager(): X509TrustManager? = try {
+    val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+    factory.init(null as KeyStore?)
+    factory.trustManagers.filterIsInstance<X509TrustManager>().firstOrNull()
+  } catch (error: Exception) {
+    null
+  }
+
+  /** 只信任产品 CA 的 TrustManager。 */
+  private fun productTrustManager(context: Context): X509TrustManager? = try {
+    val certificate = context.resources.openRawResource(CA_RES).use { stream ->
+      CertificateFactory.getInstance("X.509").generateCertificate(stream) as X509Certificate
+    }
+    val keyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+      load(null, null)
+      setCertificateEntry("monkeyai-product-ca", certificate)
+    }
+    val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+    factory.init(keyStore)
+    factory.trustManagers.filterIsInstance<X509TrustManager>().firstOrNull()
+  } catch (error: Exception) {
+    null
+  }
+
+  /**
+   * 按主机名在「系统根」与「产品 CA」之间切换的校验器。
+   *
+   * 单例 OkHttpClient 被所有请求共用，只能在 checkServerTrusted 里分流；
+   * 换 client 做不到按来源区分。
+   */
+  private class SwitchingTrustManager(
+    private val system: X509TrustManager,
+    private val product: X509TrustManager,
+    private val isPinnedHost: (String?) -> Boolean,
+  ) : X509TrustManager {
+    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+      system.checkClientTrusted(chain, authType)
+    }
+
+    /** 不带主机名的重载：无法判断来源，按系统根处理（保守）。 */
+    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+      system.checkServerTrusted(chain, authType)
+    }
+
+    override fun checkServerTrusted(
+      chain: Array<out X509Certificate>?,
+      authType: String?,
+      host: String?,
+    ) {
+      if (isPinnedHost(host) && chain != null) {
+        product.checkServerTrusted(chain, authType)
+      } else {
+        system.checkServerTrusted(chain, authType, host)
+      }
+    }
+
+    override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers
+  }
+
+  private fun manager(context: Context): X509TrustManager? {
+    switchingManager?.let { return it }
+    if (pinnedOrigin == null) return null
+    val system = systemTrustManager() ?: return null
+    val product = productTrustManager(context) ?: return null
+    val switching = SwitchingTrustManager(system, product, ::hostMatches)
+    switchingManager = switching
+    return switching
+  }
+
+  /** 把判定装进 OkHttp；未 pin 时什么都不做，保持 RN 默认行为。 */
+  fun applyTo(builder: OkHttpClient.Builder, context: Context) {
+    if (pinnedOrigin == null) return
+    val trust = manager(context) ?: return
+    val ssl = sslContext ?: try {
+      SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+        .also { sslContext = it }
+    } catch (error: Exception) {
+      return
+    }
+    builder.sslSocketFactory(ssl.socketFactory, trust)
+  }
+
+  /** JS 调进来的入口；空串表示回到系统默认。 */
+  fun setOrigin(origin: String?) {
+    pinnedOrigin = normalizeOrigin(origin)
+    // 来源变了就丢掉旧的管理器，下次 applyTo 重新按新来源构造
+    switchingManager = null
+    sslContext = null
+  }
+
+  fun currentOrigin(): String = pinnedOrigin ?: ""
+
+  /** 测试用：清空内部状态。 */
+  fun reset() {
+    pinnedOrigin = null
+    switchingManager = null
+    sslContext = null
+  }
+}
+
+/**
+ * JS 侧的 TurboModule：把当前服务端来源交给 [TlsTrust]。
+ *
+ * 名字必须与 JS 侧 src/lib/tls-trust.ts 的 TLS_MODULE 逐字一致。
+ */
+class TlsModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+  override fun getName() = "MonkeyTls"
+
+  /** 空串 = 不 pin。 */
+  @ReactMethod
+  fun setOrigin(origin: String) {
+    TlsTrust.setOrigin(origin)
+  }
+}

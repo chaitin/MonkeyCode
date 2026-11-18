@@ -1,0 +1,75 @@
+/**
+ * [INPUT]: 依赖各端原生模块 MonkeyTls（鸿蒙 ArkTS / Android Kotlin / iOS ObjC）。
+ * [OUTPUT]: 提供 setTrustedServerOrigin(serverUrl | null)，把当前服务端来源交给原生网络栈。
+ * [POS]: TLS 信任策略的唯一入口；登录态变化时由 App.tsx 调用，其余代码不碰。
+ * [PROTOCOL]:
+ *   1. 产品 CA 只对本机服务端来源生效，其余请求走系统根。来源比较是
+ *      scheme + host + port 全等（见各端实现）。
+ *   2. 退出登录必须传 null：否则上一个账号的服务器仍被信任。
+ *   3. 原生模块缺失时只记日志、不抛错——TLS 策略是增强能力，
+ *      缺了它就是「自签服务器连不上」，不应该让 App 启动失败。
+ *   4. 三端的原生实现都在同一次登录态变化里被调用，任何一端缺模块都会在日志里留痕。
+ */
+
+import { Platform, TurboModuleRegistry } from 'react-native';
+
+import { createLogger } from '../lib/log';
+
+const log = createLogger('tls');
+
+/** 原生模块名；三端必须逐字一致。 */
+export const TLS_MODULE = 'MonkeyTls';
+
+interface TlsModule {
+  /** 传空串或不传表示不 pin，回到系统默认校验。 */
+  setOrigin(origin: string): void;
+  /** 当前生效的来源，空串表示未 pin。部分端可能没实现。 */
+  currentOrigin?(): string;
+}
+
+function nativeModule(): TlsModule | null {
+  try {
+    const module = TurboModuleRegistry.get(TLS_MODULE) as TlsModule | null;
+    return module && typeof module.setOrigin === 'function' ? module : null;
+  } catch (error) {
+    log.warn('取 TLS 模块失败', { error: String(error) });
+    return null;
+  }
+}
+
+/**
+ * 把 serverUrl 归一成 `scheme://host[:port]`。
+ *
+ * 原生侧各自也会归一并比较；这里先归一只是为了让日志里看到的就是真正被比较的值。
+ * 解析失败返回空串。
+ */
+export function originOf(serverUrl: string | null | undefined): string {
+  if (!serverUrl) return '';
+  const matched = /^(https?):\/\/([^/?#]+)/i.exec(serverUrl.trim());
+  if (!matched) return '';
+  const scheme = matched[1].toLowerCase();
+  let authority = matched[2].toLowerCase();
+  const at = authority.lastIndexOf('@');
+  if (at >= 0) authority = authority.slice(at + 1);
+  return authority ? `${scheme}://${authority}` : '';
+}
+
+/**
+ * 告诉原生网络栈：这个来源用产品 CA 校验。
+ *
+ * 传 null 或空串表示回到系统默认（退出登录、未登录、http 服务器）。
+ */
+export function setTrustedServerOrigin(serverUrl: string | null): void {
+  const origin = originOf(serverUrl);
+  const module = nativeModule();
+  if (!module) {
+    log.info('TLS 模块不可用，跳过证书固定', { platform: String(Platform.OS), origin });
+    return;
+  }
+  try {
+    module.setOrigin(origin);
+    log.info('已设置受信服务端来源', { origin: origin || '(system default)' });
+  } catch (error) {
+    log.warn('设置受信服务端来源失败', { error: String(error) });
+  }
+}

@@ -33,6 +33,8 @@ target 'MonkeyAI' do
   pod 'MonkeyDeviceInfo', :path => './MonkeyDeviceInfo'
   pod 'MonkeyCrashLogs', :path => './MonkeyCrashLogs'
   pod 'MonkeyAppLogs', :path => './MonkeyAppLogs'
+  # TLS 信任：产品 CA 只对本机服务端来源生效（见 ios/MonkeyTls/MonkeyTls.mm）
+  pod 'MonkeyTls', :path => './MonkeyTls'
 
   post_install do |installer|
     react_native_post_install(

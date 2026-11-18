@@ -1,15 +1,21 @@
 /**
  * [INPUT]: 依赖 ohpm 解包后的 harmony/oh_modules/@rnoh/react-native-openharmony 源码。
- * [OUTPUT]: 让 RNOH 的 WebSocket 建连时带上 supportOriginPort。
+ * [OUTPUT]: 让 RNOH 的 WebSocket 建连时带上 supportOriginPort 与 caPath。
  * [POS]: 鸿蒙打包的补丁阶段，必须在 `ohpm install` 之后、hvigorw 之前；
  *        直接改 oh_modules 会在下次 ohpm install 被整包覆盖，所以要每次重建。
- * [PROTOCOL]: API 26 起 @ohos.net.webSocket 才有 supportOriginPort，见 SDK 的
- *             @ohos.net.webSocket.d.ts；低版本忽略该字段，不会报错。
+ * [PROTOCOL]:
+ *   1. supportOriginPort 需要 API 26，见 @ohos.net.webSocket.d.ts；低版本忽略该字段。
+ *   2. caPath 需要 API 11，且**替换**系统根而不是追加。传空串等于用系统默认。
+ *   3. 两处都靠标记幂等：已注入就不再动，重复构建安全。
  *
- * 为什么需要：鸿蒙 netstack 用 libwebsockets 生成握手头，`i.origin` 为空时
- * 自己拼成 `scheme://host`——**端口被丢掉**。服务端按 MONKEYAI_PUBLIC_URL
- * 全等比对 Origin，带非默认端口时直接 403，而客户端只能看到 close 1006。
- * 客户端塞自定义 Origin 头没用：系统那条排在前面，Go 的 Header.Get 取第一条。
+ * 为什么需要 supportOriginPort：鸿蒙 netstack 用 libwebsockets 生成握手头，
+ * `i.origin` 为空时自己拼成 `scheme://host`——**端口被丢掉**。服务端按
+ * MONKEYAI_PUBLIC_URL 全等比对 Origin，带非默认端口时直接 403，客户端只能看到
+ * close 1006。客户端塞自定义 Origin 头没用：系统那条排在前面，Go 的 Header.Get
+ * 取第一条。
+ *
+ * 为什么需要 caPath：RNOH 只在 HTTP 侧透传了 caPathProvider，WebSocket 没有入口。
+ * 服务端用产品 CA 自签的证书，不把 CA 交给 netstack 就握手失败。
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -27,16 +33,55 @@ const TARGET = join(
   'harmony/oh_modules/@rnoh/react-native-openharmony/src/main/ets/RNOHCorePackage/turboModules/WebSocketTurboModule.ts',
 )
 
-/** 幂等标记：已经打过就不再动。 */
-const MARKER = 'supportOriginPort'
+/** WebSocketModuleOptions 的类型扩展：让 RNInstanceOptions.webSocketOptions 能带 caPathProvider。 */
+const OPTIONS_MARKER = 'caPathProvider?: (url: string) => string'
+const OPTIONS_ANCHOR = `export type WebSocketModuleOptions = {\n`
+const OPTIONS_PATCH = `  /**
+   * [monkeyai patch] Per-URL CA bundle path. Empty string means "use the system roots".
+   * Mirrors RNInstanceOptions.caPathProvider so WebSocket can honour the same policy as HTTP.
+   */
+  caPathProvider?: (url: string) => string;
+`
 
-/** 插入点：紧接在 wsOptions 创建之后。 */
-const ANCHOR = '    const wsOptions: webSocket.WebSocketRequestOptions = {};\n'
-
-const PATCH = `    // [monkeyai patch] 鸿蒙 netstack 默认拼 Origin 只到 scheme://host，端口被丢掉；
+/** 建连时的两处注入。 */
+const CONNECT_MARKER = 'wsOptions.supportOriginPort = true'
+const CONNECT_ANCHOR = '    const wsOptions: webSocket.WebSocketRequestOptions = {};\n'
+const CONNECT_PATCH = `    // [monkeyai patch] 鸿蒙 netstack 默认拼 Origin 只到 scheme://host，端口被丢掉；
     // 服务端按 PublicURL 全等比对会直接 403。API 26 起支持保留端口。
     wsOptions.supportOriginPort = true;
+    // [monkeyai patch] WebSocket 握手也要能信任产品 CA：HTTP 走 RNInstanceOptions
+    // 的 caPathProvider，WS 原本没有任何入口。空串表示用系统根。
+    const wsCaPath = this.ctx.rnInstance.getWebSocketOptions?.()?.caPathProvider?.(url);
+    if (wsCaPath) {
+      wsOptions.caPath = wsCaPath;
+    }
 `
+
+/**
+ * [monkeyai patch] worker 侧也要能拿到 UIAbilityContext。
+ *
+ * caPathProvider 是个函数，只能在 worker 内创建；而它要返回的 CA 沙箱路径必须由
+ * context.filesDir 拼出来。原实现调用 createWorkerRNInstanceConfig 时不传 context，
+ * 这里补上——否则 worker 里的 caPathProvider 拿不到路径，等于没有 pin。
+ */
+const WORKER_CTX = {
+  file: join(
+    root,
+    'harmony/oh_modules/@rnoh/react-native-openharmony/src/main/ets/setupRNOHWorker.ets',
+  ),
+  marker: 'createWorkerRNInstanceConfig: ((rnInstanceName: string, uiAbilityContext?',
+  edits: [
+    {
+      from: '  createWorkerRNInstanceConfig: ((rnInstanceName: string) => WorkerRNInstanceConfig);',
+      to:
+        '  createWorkerRNInstanceConfig: ((rnInstanceName: string, uiAbilityContext?: common.UIAbilityContext) => WorkerRNInstanceConfig);',
+    },
+    {
+      from: '            const rnInstanceConfig = config.createWorkerRNInstanceConfig(rnInstanceName);',
+      to: '            const rnInstanceConfig = config.createWorkerRNInstanceConfig(rnInstanceName, uiAbilityContext);',
+    },
+  ],
+}
 
 /**
  * 给解包后的 RNOH 打补丁。
@@ -52,19 +97,58 @@ export function patchRnohWebSocket(projectRoot = root) {
   if (!existsSync(file)) {
     throw new Error(`未找到 RNOH 的 WebSocket 模块，ohpm install 是否成功？${file}`)
   }
-  const source = readFileSync(file, 'utf8')
-  if (source.includes(MARKER)) return { file, changed: false }
 
-  const at = source.indexOf(ANCHOR)
-  if (at < 0) {
-    throw new Error('RNOH 的 WebSocket 模块结构与预期不符，无法注入 supportOriginPort')
+  let source = readFileSync(file, 'utf8')
+  const before = source
+
+  if (!source.includes(OPTIONS_MARKER)) {
+    const at = source.indexOf(OPTIONS_ANCHOR)
+    if (at < 0) {
+      throw new Error('RNOH 的 WebSocket 模块结构与预期不符，无法注入 caPathProvider')
+    }
+    const insertAt = at + OPTIONS_ANCHOR.length
+    source = source.slice(0, insertAt) + OPTIONS_PATCH + source.slice(insertAt)
   }
-  const insertAt = at + ANCHOR.length
-  writeFileSync(file, source.slice(0, insertAt) + PATCH + source.slice(insertAt))
+
+  if (!source.includes(CONNECT_MARKER)) {
+    const at = source.indexOf(CONNECT_ANCHOR)
+    if (at < 0) {
+      throw new Error('RNOH 的 WebSocket 模块结构与预期不符，无法注入 supportOriginPort / caPath')
+    }
+    const insertAt = at + CONNECT_ANCHOR.length
+    source = source.slice(0, insertAt) + CONNECT_PATCH + source.slice(insertAt)
+  }
+
+  const changed = source !== before
+  if (changed) writeFileSync(file, source)
+
+  const worker = patchWorkerContext(projectRoot)
+  return { file, changed: changed || worker.changed }
+}
+
+/** worker 侧补 context；与 WebSocket 补丁分开是因为目标是另一个文件。 */
+function patchWorkerContext(projectRoot) {
+  const file = join(
+    projectRoot,
+    'harmony/oh_modules/@rnoh/react-native-openharmony/src/main/ets/setupRNOHWorker.ets',
+  )
+  if (!existsSync(file)) {
+    throw new Error(`未找到 RNOH 的 worker 入口，ohpm install 是否成功？${file}`)
+  }
+  let source = readFileSync(file, 'utf8')
+  if (source.includes(WORKER_CTX.marker)) return { file, changed: false }
+
+  for (const { from, to } of WORKER_CTX.edits) {
+    if (!source.includes(from)) {
+      throw new Error(`setupRNOHWorker.ets 结构与预期不符，找不到：${from.trim()}`)
+    }
+    source = source.replace(from, to)
+  }
+  writeFileSync(file, source)
   return { file, changed: true }
 }
 
 if (invokedDirectly) {
   const { file, changed } = patchRnohWebSocket()
-  console.log(`${changed ? '已注入' : '已存在'} supportOriginPort → ${file}`)
+  console.log(`${changed ? '已注入' : '已存在'} supportOriginPort + caPath → ${file}`)
 }

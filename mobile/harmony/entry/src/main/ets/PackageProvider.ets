@@ -63,6 +63,11 @@ import MonkeyHoldingHandPackage from './holdinghand/MonkeyHoldingHandPackage';
   整节不显示，日志也不会落盘（JS 侧会退化成只输出到控制台）。
 */
 import MonkeyAppLogsPackage from './applogs/MonkeyAppLogsPackage';
+/*
+  TLS 信任策略：产品 CA 只用于本机服务端来源，其余走系统根。
+  没有它时用自签证书的服务器连不上（HTTP 与 WebSocket 都是）。
+*/
+import MonkeyTlsPackage from './tls/MonkeyTlsPackage';
 
 export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
   return [
@@ -79,5 +84,6 @@ export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
     new MonkeyQrScannerPackage(ctx),
     new MonkeyHoldingHandPackage(ctx),
     new MonkeyAppLogsPackage(ctx),
+    new MonkeyTlsPackage(ctx),
   ];
 }

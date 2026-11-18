@@ -1,0 +1,283 @@
+/**
+ * TLS 信任策略（iOS）。
+ *
+ * [INPUT]: 依赖随包的 product_ca.pem、Security 框架，以及 RN 的
+ *          RCTHTTPRequestHandler（HTTP）与 SocketRocket 的 SRWebSocket（WS）。
+ * [OUTPUT]: MonkeyTls TurboModule 的 setOrigin，以及两条网络栈上的信任判定。
+ * [POS]: iOS 侧 TLS 信任的唯一判定点；HTTP 与 WebSocket 共用同一份「来源 + CA」。
+ * [PROTOCOL]:
+ *   1. 只对 https/wss 且与本机服务端同源（scheme + host + port 全等）的请求生效，
+ *      其余一律交回系统默认——否则更新检查、第三方模型这些外部 HTTPS 会一起失败。
+ *   2. 产品 CA **替换**系统根（SecTrustSetAnchorCertificatesOnly(true)），不是追加。
+ *   3. RN 的 RCTHTTPRequestHandler 没有实现 didReceiveChallenge，所以这里是运行时
+ *      给它补一个方法；SRWebSocket 没有按来源的钩子，所以替换它建连时的
+ *      securityPolicy。两者都用 runtime API，不引入编译期依赖——SocketRocket 是
+ *      预编译进 ReactNativeDependencies 的，拿不到头文件。
+ *   4. 任何一步装不上都只记日志，不影响启动：此时自签服务器连不上，
+ *      但公网服务与明文服务器仍然可用。
+ */
+
+#import <Foundation/Foundation.h>
+#import <Security/Security.h>
+#import <objc/runtime.h>
+#import <React/RCTBridgeModule.h>
+#import <React/RCTLog.h>
+
+#pragma mark - 信任判定
+
+/**
+ * 把 PEM 转成 DER。
+ *
+ * SecCertificateCreateWithData 只认 DER，直接喂 PEM 文本会返回 NULL——
+ * 这是最容易在真机上才发现的一个坑（模拟器上同样失败，只是错误信息更含糊）。
+ */
+static NSData *MonkeyDERFromPEM(NSString *text) {
+  if (text.length == 0) return nil;
+  NSArray<NSString *> *lines = [text componentsSeparatedByCharactersInSet:
+                                          [NSCharacterSet newlineCharacterSet]];
+  NSMutableString *base64 = [NSMutableString string];
+  BOOL inside = NO;
+  for (NSString *line in lines) {
+    NSString *trimmed = [line stringByTrimmingCharactersInSet:
+                                  [NSCharacterSet whitespaceCharacterSet]];
+    if ([trimmed hasPrefix:@"-----BEGIN CERTIFICATE-----"]) {
+      inside = YES;
+      continue;
+    }
+    if ([trimmed hasPrefix:@"-----END CERTIFICATE-----"]) break;
+    if (inside && trimmed.length > 0) [base64 appendString:trimmed];
+  }
+  if (base64.length == 0) return nil;
+  return [[NSData alloc] initWithBase64EncodedString:base64
+                                             options:NSDataBase64DecodingIgnoreUnknownCharacters];
+}
+
+@interface MonkeyTlsTrust : NSObject
+@property (nonatomic, copy, nullable) NSString *pinnedOrigin;
++ (instancetype)shared;
+/** 从 mainBundle 读产品 CA；失败返回 NULL。 */
+- (SecCertificateRef)productCertificate CF_RETURNS_RETAINED;
+/** 这个 host 是否属于被 pin 的来源（TrustManager / challenge 只拿得到 host）。 */
+- (BOOL)shouldPinHost:(nullable NSString *)host;
+/** 用产品 CA 评估这条链；返回 YES 表示接受。 */
+- (BOOL)evaluateTrust:(SecTrustRef)trust;
+@end
+
+@implementation MonkeyTlsTrust
+
++ (instancetype)shared {
+  static MonkeyTlsTrust *shared = nil;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    shared = [MonkeyTlsTrust new];
+  });
+  return shared;
+}
+
+/// 归一成 scheme://host[:port]，与鸿蒙、Android 侧逐字一致的规则。
+static NSString *MonkeyNormalizeOrigin(NSString *value) {
+  if (value.length == 0) return nil;
+  NSURLComponents *components =
+      [NSURLComponents componentsWithString:[value stringByTrimmingCharactersInSet:
+                                                    [NSCharacterSet whitespaceCharacterSet]]];
+  NSString *scheme = components.scheme.lowercaseString;
+  if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) return nil;
+  NSString *host = components.host.lowercaseString;
+  if (host.length == 0) return nil;
+  NSNumber *port = components.port;
+  if (port == nil) return [NSString stringWithFormat:@"%@://%@", scheme, host];
+  return [NSString stringWithFormat:@"%@://%@:%@", scheme, host, port];
+}
+
+- (SecCertificateRef)productCertificate {
+  static SecCertificateRef certificate = NULL;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    NSURL *url = [[NSBundle mainBundle] URLForResource:@"product_ca" withExtension:@"pem"];
+    if (url == nil) {
+      RCTLogWarn(@"[MonkeyTls] 包里找不到 product_ca.pem，证书固定不可用");
+      return;
+    }
+    NSString *text = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
+    NSData *der = MonkeyDERFromPEM(text);
+    if (der == nil) {
+      RCTLogWarn(@"[MonkeyTls] product_ca.pem 解析失败");
+      return;
+    }
+    certificate = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der);
+    if (certificate == NULL) {
+      RCTLogWarn(@"[MonkeyTls] product_ca.pem 不是有效的 X.509 证书");
+    }
+  });
+  return certificate;
+}
+
+- (BOOL)shouldPinHost:(NSString *)host {
+  if (host.length == 0 || self.pinnedOrigin.length == 0) return NO;
+  NSURLComponents *components = [NSURLComponents componentsWithString:self.pinnedOrigin];
+  return [components.host.lowercaseString isEqualToString:host.lowercaseString];
+}
+
+- (BOOL)evaluateTrust:(SecTrustRef)trust {
+  SecCertificateRef anchor = [self productCertificate];
+  if (anchor == NULL || trust == NULL) return NO;
+  NSArray *anchors = @[(__bridge id)anchor];
+  if (SecTrustSetAnchorCertificates(trust, (__bridge CFArrayRef)anchors) != errSecSuccess) return NO;
+  // 只信这一张：系统根不参与，避免产品 CA 的证书在别的主机上也被接受
+  SecTrustSetAnchorCertificatesOnly(trust, true);
+  CFErrorRef error = NULL;
+  BOOL ok = SecTrustEvaluateWithError(trust, &error);
+  if (error != NULL) CFRelease(error);
+  return ok;
+}
+
+@end
+
+#pragma mark - HTTP：给 RCTHTTPRequestHandler 补 didReceiveChallenge
+
+/**
+ * RCTHTTPRequestHandler 的 NSURLSession 以 self 为 delegate，但它没有实现
+ * didReceiveChallenge，所以自签证书一律被系统拒绝。这里在运行时补上。
+ */
+static void MonkeyHTTPDidReceiveChallenge(id self, SEL _cmd, NSURLSession *session,
+                                          NSURLAuthenticationChallenge *challenge,
+                                          void (^completionHandler)(NSURLSessionAuthChallengeDisposition,
+                                                                    NSURLCredential *)) {
+  NSURLProtectionSpace *space = challenge.protectionSpace;
+  SecTrustRef trust = space.serverTrust;
+  MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
+  BOOL pinned = [policy shouldPinHost:space.host] && trust != NULL;
+  if (!pinned || ![policy evaluateTrust:trust]) {
+    // 不在 pin 范围或评估失败：交回系统默认（失败时系统会按原样拒绝）
+    completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+    return;
+  }
+  completionHandler(NSURLSessionAuthChallengeUseCredential,
+                    [NSURLCredential credentialForTrust:trust]);
+}
+
+static void MonkeyInstallHTTPChallengeHandler(void) {
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    Class handler = NSClassFromString(@"RCTHTTPRequestHandler");
+    if (handler == Nil) {
+      RCTLogWarn(@"[MonkeyTls] 找不到 RCTHTTPRequestHandler，HTTP 证书固定不可用");
+      return;
+    }
+    SEL selector = @selector(URLSession:didReceiveChallenge:completionHandler:);
+    if (class_addMethod(handler, selector, (IMP)MonkeyHTTPDidReceiveChallenge,
+                        "v@:@@@?")) {
+      RCTLogInfo(@"[MonkeyTls] 已为 RCTHTTPRequestHandler 装上证书挑战处理");
+    }
+  });
+}
+
+#pragma mark - WebSocket：替换 SRWebSocket 的 securityPolicy
+
+/**
+ * SRWebSocket 用 streams 自己建 TLS，不走 NSURLSession，所以只能换它的
+ * securityPolicy。SRSecurityPolicy 是预编译进来的类，拿不到头文件——
+ * 这里用 runtime 动态造一个子类覆写 evaluateServerTrust:forDomain:。
+ */
+static BOOL MonkeyEvaluateServerTrust(id self, SEL _cmd, SecTrustRef serverTrust,
+                                     NSString *domain) {
+  MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
+  if (![policy shouldPinHost:domain]) {
+    // 不在 pin 范围：交回父类的默认评估（系统根）
+    Method super = class_getInstanceMethod(NSClassFromString(@"SRSecurityPolicy"), _cmd);
+    if (super == NULL) return NO;
+    BOOL (*fn)(id, SEL, SecTrustRef, NSString *) = (void *)method_getImplementation(super);
+    return fn(self, _cmd, serverTrust, domain);
+  }
+  return [policy evaluateTrust:serverTrust];
+}
+
+/** 动态创建 SRSecurityPolicy 的子类；重复调用只建一次。 */
+static Class MonkeyPolicyClass(void) {
+  static Class policyClass = Nil;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    Class base = NSClassFromString(@"SRSecurityPolicy");
+    if (base == Nil) {
+      RCTLogWarn(@"[MonkeyTls] 找不到 SRSecurityPolicy，WebSocket 证书固定不可用");
+      return;
+    }
+    const char *name = "MonkeySRWebSocketSecurityPolicy";
+    Class subclass = objc_allocateClassPair(base, name, 0);
+    if (subclass == Nil) {
+      subclass = objc_getClass(name);
+    } else {
+      SEL selector = @selector(evaluateServerTrust:forDomain:);
+      Method inherited = class_getInstanceMethod(base, selector);
+      if (inherited != NULL) {
+        class_addMethod(subclass, selector, (IMP)MonkeyEvaluateServerTrust,
+                        method_getTypeEncoding(inherited));
+      }
+      objc_registerClassPair(subclass);
+    }
+    policyClass = subclass;
+  });
+  return policyClass;
+}
+
+/** 原 open 的实现指针；swizzle 后由 MonkeyWebSocketOpen 转发过去。 */
+static void (*MonkeyOriginalOpen)(id, SEL) = NULL;
+
+/** 建连前把 policy 换成我们的子类，然后调用原实现。 */
+static void MonkeyWebSocketOpen(id socketInstance, SEL _cmd) {
+  Class policyClass = MonkeyPolicyClass();
+  if (policyClass != Nil) {
+    @try {
+      id policy = [[policyClass alloc] init];
+      [socketInstance setValue:policy forKey:@"securityPolicy"];
+    } @catch (NSException *exception) {
+      RCTLogWarn(@"[MonkeyTls] 设置 WebSocket securityPolicy 失败：%@", exception.reason);
+    }
+  }
+  if (MonkeyOriginalOpen != NULL) MonkeyOriginalOpen(socketInstance, _cmd);
+}
+
+static void MonkeyInstallWebSocketPolicy(void) {
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    Class socket = NSClassFromString(@"SRWebSocket");
+    if (socket == Nil) {
+      RCTLogWarn(@"[MonkeyTls] 找不到 SRWebSocket，WebSocket 证书固定不可用");
+      return;
+    }
+    Method method = class_getInstanceMethod(socket, @selector(open));
+    if (method == NULL) return;
+    MonkeyOriginalOpen = (void (*)(id, SEL))method_getImplementation(method);
+    method_setImplementation(method, (IMP)MonkeyWebSocketOpen);
+    RCTLogInfo(@"[MonkeyTls] 已接管 SRWebSocket 的 securityPolicy");
+  });
+}
+
+#pragma mark - TurboModule
+
+@interface MonkeyTls : NSObject <RCTBridgeModule>
+@end
+
+@implementation MonkeyTls
+
+RCT_EXPORT_MODULE(MonkeyTls)
+
++ (BOOL)requiresMainQueueSetup {
+  return NO;
+}
+
+/**
+ * 空串表示不 pin，回到系统默认校验。
+ *
+ * 钩子在这里装而不是 +load：+load 时 RN 的类与 SocketRocket 可能还没加载完，
+ * 那时 NSClassFromString 会返回 Nil，钩子就永远装不上了。
+ */
+RCT_EXPORT_METHOD(setOrigin : (NSString *)origin) {
+  MonkeyInstallHTTPChallengeHandler();
+  MonkeyInstallWebSocketPolicy();
+  [MonkeyTlsTrust shared].pinnedOrigin = MonkeyNormalizeOrigin(origin);
+  RCTLogInfo(@"[MonkeyTls] 受信服务端来源 = %@",
+             [MonkeyTlsTrust shared].pinnedOrigin ?: @"(system default)");
+}
+
+@end

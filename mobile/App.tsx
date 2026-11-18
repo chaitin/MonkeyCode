@@ -70,6 +70,7 @@ import { ModelFormScreen } from './src/screens/ModelFormScreen';
 import { SplashScreen } from './src/screens/SplashScreen';
 import { EXIT_HINT, createBackExitGuard } from './src/lib/back-exit';
 import { offlineReadOnlyText } from './src/lib/link-failure';
+import { setTrustedServerOrigin } from './src/lib/tls-trust';
 import { isConnectable } from './src/lib/contract';
 import {
   deviceEntryState,
@@ -319,6 +320,9 @@ function wireModelSource(session: AuthSession | null): void {
 function wireSources(session: AuthSession | null): void {
   wireDeviceSource(session);
   wireModelSource(session);
+  // TLS 信任：产品 CA 只对本机服务端来源生效。退出登录必须清掉，
+  // 否则上一个账号的服务器仍被信任。
+  setTrustedServerOrigin(session ? session.serverUrl : null);
   bindRoleConfig(session ? roleKey(session.serverUrl, session.userId) : null);
   bindAccountKey(
     session ? accountKeyOf(session.serverUrl, session.userId) : null,

@@ -59,6 +59,23 @@ class MonkeyDeviceInfoTurboModule : public ArkTSTurboModule {
 };
 
 /**
+ * ArkTS 侧 MonkeyTlsTurboModule 的 CPP 包装。
+ *
+ * setOrigin / currentOrigin 都是同步方法（ArkTS 侧直接 return），
+ * 所以用 ARK_METHOD_METADATA —— 用错的话 JS 会拿到一个 Promise 而不是值。
+ */
+class MonkeyTlsTurboModule : public ArkTSTurboModule {
+ public:
+  MonkeyTlsTurboModule(const ArkTSTurboModule::Context ctx, const std::string name)
+      : ArkTSTurboModule(ctx, name) {
+    methodMap_ = {
+        ARK_METHOD_METADATA(setOrigin, 1),
+        ARK_METHOD_METADATA(currentOrigin, 0),
+    };
+  }
+};
+
+/**
  * ArkTS 侧 MonkeyFileTransferTurboModule 的 CPP 包装。
  *
  * 四个方法都返回 Promise（pick / pickImage / digest / upload 都是 async），
@@ -167,6 +184,9 @@ class MonkeyTurboModuleFactoryDelegate : public TurboModuleFactoryDelegate {
     }
     if (name == "MonkeyDeviceInfo") {
       return std::make_shared<MonkeyDeviceInfoTurboModule>(ctx, name);
+    }
+    if (name == "MonkeyTls") {
+      return std::make_shared<MonkeyTlsTurboModule>(ctx, name);
     }
     if (name == "MonkeyFileTransfer") {
       return std::make_shared<MonkeyFileTransferTurboModule>(ctx, name);
