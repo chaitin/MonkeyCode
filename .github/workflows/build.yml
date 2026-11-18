@@ -639,6 +639,10 @@ jobs:
       # 运行，cargo zigbuild 往里写 crate 会 Permission denied（镜像里 cargo-zigbuild 已装好，
       # 缺的只是这个可写目录）。非 Linux 平台不用 cargo，多设一个变量无影响。
       CARGO_HOME: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home', github.workspace) || '' }}
+      # Win7 的兼容 Go SDK 是从 GitHub release 下的 79 MB 归档，跨境很慢，一次传不完就会在
+      # 180 秒超时。缓存放到 workspace 上一级：checkout 的 git clean 只清仓库目录，扫不到它，
+      # 下一次 job 直接命中已核验的归档。脚本仍按锁里的 sha256 校验，坏缓存会被丢掉重下。
+      MONKEYAI_TOOLCHAIN_CACHE: ${{ format('{0}/../.toolchain-cache', github.workspace) }}
     container:
       image: ${{ matrix.platform == 'linux' && 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest' || '' }}
       options: --init

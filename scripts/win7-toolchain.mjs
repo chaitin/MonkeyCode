@@ -5,16 +5,15 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { copyFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
 import { inspectWin7Imports } from './win7-imports.mjs'
 import { extractArchive, windowsBsdtar } from './tar-extract.mjs'
+import { downloadFile } from './download.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 export const toolchainLock = JSON.parse(readFileSync(new URL('../build/toolchains/go-win7.lock.json', import.meta.url), 'utf8'))
@@ -65,21 +64,37 @@ async function archiveFor(asset, cache, localArchive) {
     if (await fileHash(file) !== asset.sha256) throw new Error(`Cached Go SDK checksum mismatch: ${file}`)
     return file
   }
-  const temporary = file + '.' + randomUUID() + '.tmp'
+  if (localArchive) {
+    // 预置归档：校验不过就不落进缓存，和下载来的走同一条摘要约束。
+    const temporary = file + '.' + randomUUID() + '.tmp'
+    try {
+      await copyFile(localArchive, temporary)
+      if (await fileHash(temporary) !== asset.sha256) throw new Error('Downloaded Go SDK checksum mismatch')
+      await rename(temporary, file)
+      return file
+    } finally { rmSync(temporary, { force: true }) }
+  }
+  // 79 MB 的归档在慢链路上一次传不完：downloadFile 会续传并按次重试，
+  // 摘要不符才丢掉重来，避免超时直接判死整个 Win7 打包。
   try {
-    if (localArchive) await copyFile(localArchive, temporary)
-    else {
-      const response = await fetch(asset.url, { signal: AbortSignal.timeout(180_000) })
-      if (!response.ok || !response.body) throw new Error(`Go SDK download failed: HTTP ${response.status}`)
-      await pipeline(Readable.fromWeb(response.body), createWriteStream(temporary, { flags: 'wx' }))
-    }
-    if (await fileHash(temporary) !== asset.sha256) throw new Error('Downloaded Go SDK checksum mismatch')
-    await rename(temporary, file)
-    return file
-  } finally { rmSync(temporary, { force: true }) }
+    return await downloadFile(asset.url, file, { sha256: asset.sha256, label: 'Win7 Go SDK' })
+  } catch (error) {
+    // 摘要不符沿用既有的报错措辞，调用方与回归用例都按它判断。
+    if (error instanceof Error && error.message.includes('摘要不符')) throw new Error('Downloaded Go SDK checksum mismatch')
+    throw error
+  }
 }
 
-export async function prepareWin7Go({ cache = join(root, '.cache/toolchains'), localArchive = process.env.MONKEYAI_GO_WIN7_ARCHIVE } = {}) {
+/**
+ * 工具链归档缓存。默认在仓库内；CI 用 MONKEYAI_TOOLCHAIN_CACHE 指到 workspace 外，
+ * 因为 checkout 的 git clean 会把仓库里的 .cache 一起删掉，每次都得重下 79 MB。
+ */
+export function toolchainCache(environment = process.env) {
+  const configured = (environment.MONKEYAI_TOOLCHAIN_CACHE || '').trim()
+  return configured || join(root, '.cache/toolchains')
+}
+
+export async function prepareWin7Go({ cache = toolchainCache(), localArchive = process.env.MONKEYAI_GO_WIN7_ARCHIVE } = {}) {
   const host = `${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch === 'x64' ? 'amd64' : process.arch}`
   const asset = toolchainLock.assets[host]
   if (!asset) throw new Error(`No locked Win7 Go SDK for build host ${host}`)
