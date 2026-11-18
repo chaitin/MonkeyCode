@@ -62,7 +62,10 @@ async function fixture(t: TestContext, options: { remote?: boolean; supported?: 
     '@monkeyai/ui/components/dialog': {
       Dialog: ({ open, children, onOpenChange }: React.PropsWithChildren<{ open: boolean; onOpenChange(value: boolean): void }>) => open ? React.createElement(DialogContext.Provider, { value: () => onOpenChange(false) }, React.createElement('div', { role: 'dialog', onKeyDown: (event: React.KeyboardEvent) => { if (event.key === 'Escape') onOpenChange(false) } }, children)) : null,
       DialogContent: Plain,
-      DialogClose: ({ render, children }: { render?: React.ReactElement; children?: React.ReactNode }) => render ? React.cloneElement(render, {}, children) : React.createElement('button', null, children),
+      DialogClose: ({ render, children }: { render?: React.ReactElement<React.ButtonHTMLAttributes<HTMLButtonElement>>; children?: React.ReactNode }) => {
+        const onClick = React.useContext(DialogContext) ?? undefined
+        return React.cloneElement(render ?? React.createElement('button'), { onClick }, children)
+      },
       DialogHeader: Plain, DialogTitle: Plain, DialogDescription: Plain, DialogFooter: Plain,
     },
   })
@@ -157,8 +160,8 @@ test('the dialog is a two-step wizard: download QR first, sign-in QR only after 
   assert.ok(dialog().textContent?.includes('settings.pairing.downloadTitle'))
   assert.ok(dialog().textContent?.includes('settings.pairing.quickSignIn'))
   assert.equal(signInQr(), null, 'the sign-in QR stays hidden before the user confirms the install')
-  // 抽屉收起的内容仍在 DOM 里，用 aria-hidden 判断哪一步被收起。
-  const collapsed = () => [...dialog().querySelectorAll('[aria-hidden="true"]')]
+  // 收起的步骤正文仍在 DOM 中。编号、连线和按钮也可能带 aria-hidden。
+  const collapsed = () => dialog().querySelectorAll('ol li [aria-hidden="true"] p')
   assert.equal(collapsed().length, 1, 'only one step is collapsed at a time')
   assert.ok(collapsed()[0].textContent?.includes('settings.pairing.introduction'), 'step 2 content stays collapsed')
 
@@ -203,7 +206,7 @@ test('a scanned phone opens the code form and success waits for the phone to con
   assert.ok(f.dialog()?.textContent?.includes('settings.pairing.waitingPhone'))
   f.setStatus('joined')
   await f.advance()
-  assert.equal(f.dialog()?.querySelector('[role=textbox]'), null, 'a delayed joined state cannot undo approval')
+  assert.ok(!f.dialog()?.querySelector('[role=textbox]'), 'a delayed joined state cannot undo approval')
   f.setStatus('consumed')
   await f.advance()
   assert.ok(f.dialog()?.textContent?.includes('settings.pairing.doneTitle'))
@@ -212,6 +215,18 @@ test('a scanned phone opens the code form and success waits for the phone to con
   await f.advance(120_000)
   assert.equal(f.reads(), reads, 'a completed pairing stops polling')
   assert.equal(f.dialog(), null, 'the success dialog closes itself')
+})
+
+test('a delayed approval response preserves a pairing already consumed by the phone', async t => {
+  const confirmation = deferred<void>()
+  const f = await fixture(t, { approve: () => confirmation.promise })
+  await f.openDialog()
+  await f.join()
+  await f.input('ABCD-2345')
+  f.setStatus('consumed')
+  await f.advance()
+  await React.act(async () => confirmation.resolve())
+  assert.ok(f.dialog()?.textContent?.includes('settings.pairing.doneTitle'))
 })
 
 test('eight non-editable slots separate two groups of four and automatically submit the eighth character', async t => {

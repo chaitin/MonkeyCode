@@ -565,7 +565,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `sidebar-rail-style.test.ts`：验证调宽竖条在深色、冰川蓝、磨砂灰使用和浅色同一档明度差的实色，浅色仍回退辅助字色，且壳层与组件都不挂系统提示。
 - `sidebar-logout.test.ts`：侧栏账号菜单复用退出确认与等待；取消不退出，侧栏重挂不丢失进度，宿主未完成时禁止重复提交和关闭，完成后回到登录页。
 - `sidebar-selection.test.ts`：完整设备目标与真实设计协商验证只读标记实时更新、断线保留布局、重连权限不足或旧运行时恢复只读；历史仍可打开，切回通用后不受旧摘要和保留画布影响；同时验证组合键多选、范围选择、普通导航及单次批量删除。
-- `sidebar-avatar.test.ts`：验证展开后账号头像仍是 28px，采用会话列表的左内边距，底边距与收起态相同，两行名字不超出 32px 行高。
+- `sidebar-avatar.test.ts`：验证展开后账号头像仍是 28px，左侧对齐会话列表，右侧为手机配对和设置留位，底边距与收起态相同，两行名字不超出 32px 行高。
 - `sidebar-update.test.ts`：验证账号菜单与设置共用更新操作，文案、红点、检查 / 查看行为及安装中禁用一致；已有版本或检查中直接查看不重复检查，跳过版本保留手动入口；头像提示更新、行尾仅保留设置齿轮，更新操作不导航，卸载清理订阅。 未配置更新时隐藏两处入口，按更新文案区分联系二维码按钮，缺失断言只比较是否存在。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。
 - `skill-import.test.ts`：验证真实仓库的技能预览、串行导入、失败原因保留与账号隔离。

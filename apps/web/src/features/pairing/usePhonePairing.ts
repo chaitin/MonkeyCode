@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖宿主配对接口、二维码渲染与配对码输入原语。
- * [OUTPUT]: 导出 usePhonePairing（会话、轮询、批准、复用缓存）与 READY 判定；离开页面停止轮询并缓存未扫码的会话。
- * [POS]: 手机配对的前端状态层；设置页的配对分区与侧栏的手机配对弹窗共用这一份逻辑。
+ * [INPUT]: 依赖宿主配对接口、当前账号和二维码链接规范化。
+ * [OUTPUT]: 提供 usePhonePairing、reusableSession 与 clearPairingCache。按当前会话接收回执，批准后只等待手机完成或服务端终止。
+ * [POS]: 手机配对的前端状态层。打开配对弹窗时启动轮询，关闭时保留同账号未扫码的会话。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -39,6 +39,7 @@ export function usePhonePairing() {
   const [session, setSession] = useState<PairingSession | null>(() => reusableSession(owner))
   const [phase, setPhase] = useState<PairingPhase>(() => reusableSession(owner) ? 'waiting' : 'creating')
   const [device, setDevice] = useState('')
+  const activeSession = useRef<PairingSession | null>(null)
   const restart = useRef<() => void>(() => undefined)
 
   useEffect(() => {
@@ -50,7 +51,6 @@ export function usePhonePairing() {
     let settled = false
     let reading = false
     let generation = 0
-    let current: PairingSession | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
     let tick: ReturnType<typeof setInterval> | undefined
 
@@ -64,14 +64,14 @@ export function usePhonePairing() {
       if (disposed || settled) return
       settled = true
       stop()
-      current = null
+      activeSession.current = null
       cached = null
       setSession(null)
       setDevice('')
       setPhase('error')
     }
     const finish = (live: PairingSession, next: PairingPhase) => {
-      if (disposed || settled || current !== live) return
+      if (disposed || settled || activeSession.current !== live) return
       settled = true
       stop()
       cached = null
@@ -83,8 +83,8 @@ export function usePhonePairing() {
       settled = false
       reading = false
       stop()
-      const previous = current
-      current = null
+      const previous = activeSession.current
+      activeSession.current = null
       cached = null
       if (previous) {
         // 旧码不再展示，但界面里的状态仍以新会话为准。
@@ -109,7 +109,7 @@ export function usePhonePairing() {
           ttl,
           joined: false,
         }
-        current = live
+        activeSession.current = live
         cached = live
         cachedOwner = owner
         setSession(live)
@@ -122,7 +122,7 @@ export function usePhonePairing() {
       }
     }
     const countdown = (live: PairingSession) => {
-      if (disposed || settled || current !== live) return
+      if (disposed || settled || activeSession.current !== live) return
       if (Date.now() >= live.expiresAt) {
         // 已扫码的会话按服务端期限结束；没人扫码就静默换一张新码。
         if (live.joined) finish(live, 'expired')
@@ -132,11 +132,11 @@ export function usePhonePairing() {
       if (!live.joined && Date.now() >= live.refreshAt) void start()
     }
     const read = async (live: PairingSession) => {
-      if (disposed || settled || current !== live || reading) return
+      if (disposed || settled || activeSession.current !== live || reading) return
       reading = true
       try {
         const status = await pairing.status(live.pairingId)
-        if (disposed || settled || current !== live) return
+        if (disposed || settled || activeSession.current !== live) return
         if (status.status === 'consumed') {
           finish(live, 'done')
           return
@@ -150,7 +150,8 @@ export function usePhonePairing() {
         if (status.status === 'joined' || status.status === 'approved') {
           live.joined = true
           if (status.device) setDevice([status.device.displayName, status.device.platform].filter(Boolean).join(' · '))
-          setPhase(status.status)
+          const next = status.status
+          setPhase(previous => previous === 'approved' ? previous : next)
         }
         const expiresAt = Date.parse(status.expiresAt)
         if (Number.isFinite(expiresAt)) {
@@ -162,11 +163,11 @@ export function usePhonePairing() {
         // 单次网络抖动保留当前界面；服务端期限仍会结束本次配对。
       } finally {
         reading = false
-        if (!disposed && !settled && current === live) timer = setTimeout(() => { void read(live) }, POLL_MS)
+        if (!disposed && !settled && activeSession.current === live) timer = setTimeout(() => { void read(live) }, POLL_MS)
       }
     }
     const adopt = (live: PairingSession) => {
-      current = live
+      activeSession.current = live
       settled = false
       reading = false
       cached = null
@@ -189,8 +190,8 @@ export function usePhonePairing() {
       disposed = true
       stop()
       restart.current = () => undefined
-      const live = current
-      current = null
+      const live = activeSession.current
+      activeSession.current = null
       if (!live) return
       if (live.joined || settled) {
         // 已扫码或已到终态的会话不再复用；手机上可能还停在这张码上。
@@ -204,9 +205,9 @@ export function usePhonePairing() {
   }, [pairing, owner])
 
   const approve = useCallback(async (code: string) => {
-    if (!session || !pairing) return
+    if (!session || !pairing || activeSession.current !== session) return
     await pairing.approve(session.pairingId, code)
-    setPhase('approved')
+    if (activeSession.current === session) setPhase(previous => previous === 'joined' ? 'approved' : previous)
   }, [session, pairing])
 
   const restartPairing = useCallback(() => restart.current(), [])
