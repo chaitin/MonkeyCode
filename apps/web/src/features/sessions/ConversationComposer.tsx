@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收成果卡片追加的正文或设备附件，并沿用附件门禁；依赖独立多段消息引用标签、数量与总预算校验和发送前持久备份、composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout、useComposerFileTransfer 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。引用、文件、图片与选中画布产物共用一个等宽单行附件网格，单色类型图标在左、标题居中省略、移除在右；完整描述和文件大小保留在悬停提示中，图片点击图标时读取并放大，多附件在两行限高区域内滚动。 支持 /goal、加号菜单中的目标入口与目标启动后才从输入框背后露出的窄背板；设置目标时在正文开头显示蓝色目标标识与退出按钮，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，已启动标签保持原有位置和模式名称。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行且草稿无正文、无附件时，主按钮显示实心方块停止态；有补充草稿时保留排队发送与状态行停止入口。运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。引用、文件、图片与选中画布产物共用一个等宽单行附件网格，单色类型图标在左、标题居中省略、移除在右；完整描述和文件大小保留在悬停提示中，图片点击图标时读取并放大，多附件在两行限高区域内滚动。 支持 /goal、加号菜单中的目标入口与目标启动后才从输入框背后露出的窄背板；设置目标时在正文开头显示蓝色目标标识与退出按钮，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，已启动标签保持原有位置和模式名称。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。资源总数由页面注入并传给加号菜单。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -413,6 +413,7 @@ function ComposerBody({
   const selectedQuotes = messageQuotes(draft)
   const quoteSupport = selectedQuotes.length === 0 || Boolean(quotesAvailable) && (selectedQuotes.length === 1 || Boolean(multipleQuotesAvailable))
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || !selectedQuotes.length && visibleFiles.length) && quoteSupport
+  const showStop = !newSession && Boolean(running && stopAction) && !draft.editing && !draft.text.trim() && !visibleFiles.length
   // 运行中、草稿为空且有可插队消息时，Enter 不再加入队列，而是按顺序发送下一条。
   // 已交出的 id 记在 ref 里：队列快照回来之前再按 Enter 不会重发同一条。
   // 下一条必须在按键当下重新算，渲染时算好的值不会跟着 ref 更新。
@@ -678,7 +679,7 @@ function ComposerBody({
           {!activeWork && <span className="composer-activity-dot" aria-hidden="true" />}
           <span className={'composer-activity-label' + (activeWork && currentActivity !== 'running' ? ' activity-shine' : '')}>{t('composer.activity.' + currentActivity)}</span>
         </div>}</div>
-        {running && stopAction && !goalControl?.executing && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={controlsDisabled}
+        {running && stopAction && !goalControl?.executing && !showStop && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={controlsDisabled}
           aria-label={stopLabel} title={stopLabel + (expanded ? '' : ' · Esc')} onClick={() => void stopAction!().catch(showError)}>
           <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{stopLabel}
         </Button>}
@@ -780,12 +781,12 @@ function ComposerBody({
                   type="button"
                   size="icon-sm"
                   className="composer-send"
-                  disabled={!canSend}
-                  aria-label={t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
-                  title={t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
-                  onClick={() => void submit()}
+                  disabled={showStop ? controlsDisabled : !canSend}
+                  aria-label={showStop ? stopLabel : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
+                  title={showStop ? stopLabel + (expanded ? '' : ' · Esc') : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
+                  onClick={showStop ? () => void stopAction!().catch(showError) : () => void submit()}
                 >
-                  {!newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
+                  {showStop ? <span className="composer-stop-icon" aria-hidden="true" /> : !newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
                 </Button>
               </div>
             </InputGroupAddon>

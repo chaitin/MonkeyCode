@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实输入框、画布与生产 CSS，隔离预览运行时及本机 Chromium。
- * [OUTPUT]: 验证生成及三种图片操作输入框的无金属外圈的实心圆形发送按钮与卡片样式和对话一致，对话输入框没有顶部回形针、画布节点保留素材槽，脚本参考提示与视频进度不重叠，生成占位不展示示例尺寸。
+ * [OUTPUT]: 验证生成及三种图片操作输入框的统一为 32px、无金属外圈的实心圆形发送按钮与卡片样式和对话一致，对话输入框没有顶部回形针、画布节点保留素材槽，脚本参考提示与视频进度不重叠，生成占位不展示示例尺寸。
  * [POS]: node apps/web/test/canvas-composers.browser.mjs；不调用模型或写真实工作区。
  */
 import assert from 'node:assert/strict'
@@ -35,7 +35,9 @@ try {
     const chat = page.locator('[data-composer="conversation"]')
     await chat.locator('.composer-send').waitFor()
     await chat.locator('textarea').fill('')
-    assert.equal((await style(chat.locator('.composer-send'))).borderRadius, '999px', '发送按钮保持圆形')
+    const initialSendStyle = await style(chat.locator('.composer-send'))
+    assert.deepEqual([initialSendStyle.width, initialSendStyle.height], ['32px', '32px'], '发送按钮统一为 32px')
+    assert.equal(initialSendStyle.borderRadius, '999px', '发送按钮保持圆形')
     for (const pseudo of ['::before', '::after']) assert.equal((await style(chat.locator('.composer-send'), pseudo)).content, 'none', '发送按钮不绘制金属外圈')
     for (const kind of ['image', 'video']) {
       const composer = page.locator(`[data-composer="${kind}"]`)
