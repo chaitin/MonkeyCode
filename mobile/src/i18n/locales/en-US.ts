@@ -1336,6 +1336,10 @@ export const enUS = {
     localDisplay: 'This device',
     userMarkdown: 'User message Markdown',
     userMarkdownHint: 'Show bold, code, lists, and other formatting.',
+
+    chatAlignTop: 'Align conversations to the top',
+    chatAlignTopHint:
+      'Start short conversations at the top of the list, like reading a document. Turn off to keep them above the composer.',
     motionReduced: 'Reduced motion',
     motionReducedHint: 'Fewer page transitions and expand animations.',
     haptics: 'Haptics',

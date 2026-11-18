@@ -108,6 +108,7 @@ import { useChatScroll } from '../ui/use-chat-scroll';
 import { fileTransferSupported } from '../native/file-transfer';
 import { toModelOption } from '../api/models';
 import { useChat } from '../store/chat';
+import { useUI } from '../store/ui';
 import { useMarkTaskRead } from '../store/task-reads';
 import { reportTaskRead } from '../store/sessions';
 import {
@@ -433,6 +434,12 @@ export function ChatScreen({
   initialTitle,
 }: ChatScreenProps): React.JSX.Element {
   const theme = useTheme();
+  /*
+    消息少时从顶部排还是贴底，是纯阅读偏好（设置 → 对话展示 → 本机显示）。
+    只在列表内容不满一屏时起作用：内容超出一屏后两者完全一样，
+    滚动与「跟随新消息」照旧。
+  */
+  const { chatAlignTop } = useUI();
   const { width: viewportWidth } = useWindowDimensions();
   const attention = useTaskAttention(machineId);
   /*
@@ -1574,6 +1581,7 @@ export function ChatScreen({
                   style={[styles.list, !initialBottomReady && styles.listHidden]}
                   contentContainerStyle={[
                     styles.listContent,
+                    chatAlignTop && styles.listContentTop,
                     bulkClosing && styles.closingListContent,
                     {
                       minHeight: bulkClosing
@@ -2001,6 +2009,8 @@ const makeStyles = (theme: Theme) =>
       // Markdown, tables, code blocks and message actions share this inset.
       paddingHorizontal: theme.space.lg,
     },
+    /** 顶部对齐（设置里可切）：短对话从列表顶部往下排，不浮在屏幕下半部分。 */
+    listContentTop: { justifyContent: 'flex-start' },
     emptyRetry: {
       marginTop: theme.space.md,
       paddingHorizontal: theme.gutter,

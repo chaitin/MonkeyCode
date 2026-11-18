@@ -1313,6 +1313,10 @@ export const jaJP = {
     localDisplay: 'この端末での表示',
     userMarkdown: 'ユーザーメッセージの Markdown',
     userMarkdownHint: '太字・コード・リストなどの書式を表示します。',
+
+    chatAlignTop: '会話を上揃えにする',
+    chatAlignTopHint:
+      '会話が少ないときはリストの上から並べ、文書のように読めます。オフにすると入力欄の上に寄せます。',
     motionReduced: 'アニメーションを減らす',
     motionReducedHint: '画面遷移と展開アニメーションを抑えます。',
     haptics: '振動フィードバック',

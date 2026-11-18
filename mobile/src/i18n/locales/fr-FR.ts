@@ -1357,6 +1357,10 @@ export const frFR = {
     localDisplay: 'Sur cet appareil',
     userMarkdown: 'Markdown des messages',
     userMarkdownHint: 'Affiche le gras, le code, les listes et d\'autres mises en forme.',
+
+    chatAlignTop: 'Aligner la conversation en haut',
+    chatAlignTopHint:
+      'Les conversations courtes commencent en haut de la liste, comme un document. Désactivez pour les garder au-dessus du champ de saisie.',
     motionReduced: 'Animations réduites',
     motionReducedHint: 'Moins de transitions de page et d\'animations de dépliage.',
     haptics: 'Retour haptique',

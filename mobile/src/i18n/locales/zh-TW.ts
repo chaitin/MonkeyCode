@@ -1299,6 +1299,9 @@ export const zhTW = {
     localDisplay: '本機顯示',
     userMarkdown: '使用者訊息 Markdown',
     userMarkdownHint: '顯示粗體、程式碼與清單等排版。',
+    chatAlignTop: '對話頂部對齊',
+    chatAlignTopHint:
+      '對話內容較少時從清單頂部開始排列，像閱讀文件；關閉則貼在輸入框上方。',
     motionReduced: '精簡動效',
     motionReducedHint: '減少頁面切換與內容收展動畫。',
     haptics: '震動回饋',

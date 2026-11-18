@@ -27,6 +27,7 @@ import {
 } from '../store/archive-size';
 import { useRuntimeConnectionStatus } from '../store/runtime-status';
 import {
+  setChatAlignTop,
   setHaptics,
   setMotionReduced,
   setUserMarkdown,
@@ -140,6 +141,13 @@ export function SettingsDetailScreen({
               description={t('settingsX.userMarkdownHint')}
               value={ui.userMarkdown}
               onValueChange={setUserMarkdown}
+            />
+            <SettingsControlField
+              testID="settings-chat-align-top"
+              label={t('settingsX.chatAlignTop')}
+              description={t('settingsX.chatAlignTopHint')}
+              value={ui.chatAlignTop}
+              onValueChange={setChatAlignTop}
             />
           </SettingsSection>
           <ToolSummaryPreference

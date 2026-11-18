@@ -1316,6 +1316,10 @@ export const thTH = {
     localDisplay: 'การแสดงบนเครื่องนี้',
     userMarkdown: 'Markdown ของข้อความผู้ใช้',
     userMarkdownHint: 'แสดงตัวหนา โค้ด รายการ และรูปแบบอื่น ๆ',
+
+    chatAlignTop: 'จัดบทสนทนาชิดด้านบน',
+    chatAlignTopHint:
+      'บทสนทนาสั้นจะเริ่มจากด้านบนของรายการเหมือนอ่านเอกสาร ปิดเพื่อให้ชิดเหนือช่องพิมพ์',
     motionReduced: 'ลดแอนิเมชัน',
     motionReducedHint: 'ลดการเปลี่ยนหน้าและแอนิเมชันการขยาย',
     haptics: 'การสั่นตอบสนอง',

@@ -1442,6 +1442,9 @@ export const zhCN = {
     localDisplay: '本机显示',
     userMarkdown: '用户消息 Markdown',
     userMarkdownHint: '显示加粗、代码与列表等排版。',
+    chatAlignTop: '对话顶部对齐',
+    chatAlignTopHint:
+      '对话内容较少时从列表顶部开始排列，像阅读文档；关闭则贴在输入框上方。',
     motionReduced: '精简动效',
     motionReducedHint: '减少页面切换与内容收展动画。',
     haptics: '震动反馈',
