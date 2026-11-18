@@ -314,7 +314,10 @@ static void MonkeyInstallHTTPChallengeHandler(void) {
     RCTLogWarn(@"[MonkeyTls] 暂时找不到 RCTHTTPRequestHandler，下次注册时重试");
     return;
   }
-  SEL selector = @selector(URLSession:didReceiveChallenge:completionHandler:);
+  // RCTHTTPRequestHandler 未实现该方法时我们新装一个；已实现则替换实现。
+  // 用 NSSelectorFromString：RCTHTTPRequestHandler 的声明在静态库里不一定可见，
+  // @selector 会报 Undeclared selector。
+  SEL selector = NSSelectorFromString(@"URLSession:didReceiveChallenge:completionHandler:");
   BOOL ok = MonkeyEnsureMethod(handler, selector, (IMP)MonkeyHTTPDidReceiveChallenge, "v@:@@@?");
   if (ok) {
     installed = YES;
@@ -418,6 +421,9 @@ static Class MonkeyPolicyClass(void) {
   policyClass = subclass;
   return policyClass;
 }
+
+/** 原 open 的实现指针；swizzle 后由 MonkeyWebSocketOpen 转发过去。 */
+static void (*MonkeyOriginalOpen)(id, SEL) = NULL;
 
 /**
  * 造一个「不做 CFNetwork 层校验」的 policy 实例。
@@ -547,7 +553,8 @@ RCT_EXPORT_METHOD(diagnose
   Class handler = NSClassFromString(@"RCTHTTPRequestHandler");
   BOOL handlerInstalled =
       handler != Nil &&
-      class_getInstanceMethod(handler, @selector(URLSession:didReceiveChallenge:completionHandler:)) != NULL;
+      class_getInstanceMethod(
+          handler, NSSelectorFromString(@"URLSession:didReceiveChallenge:completionHandler:")) != NULL;
   resolve(@{
     @"platform" : @"ios",
     @"handlerInstalled" : @(handlerInstalled),
