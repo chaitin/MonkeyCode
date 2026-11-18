@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 图片生成记录、真实 React DOM 与限时文件读取替身。
- * [OUTPUT]: 验证安全提取、无重复生成提示的对话生成面、按原图比例限制尺寸、实际尺寸纠偏，以及失败重试。
+ * [OUTPUT]: 验证安全提取、无成功提示和底部描述的对话生成面、按原图比例限制尺寸、实际尺寸纠偏，以及容器内失败提示与重试。
  * [POS]: 对话图片预览回归，不调用生图模型，点阵组件用可观察替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -74,7 +74,7 @@ test('an in-progress image call reserves the generation surface before any file 
   const surface = f.container.querySelector('[data-slot="image-generation"]')
   assert.equal(surface?.getAttribute('data-state'), 'generating')
   assert.doesNotMatch(surface?.textContent ?? '', /正在生成图片/)
-  assert.match(surface?.textContent ?? '', /a quiet mountain/)
+  assert.doesNotMatch(surface?.textContent ?? '', /a quiet mountain/)
   assert.equal(f.container.querySelector('img'), null)
   assert.equal(f.requests.length, 0)
 })
@@ -116,12 +116,15 @@ test('a completed image appears in the same surface and a failed read can be ret
   await f.render()
   await f.reveal()
   await React.act(async () => { await Promise.resolve(); await Promise.resolve() })
-  assert.match(f.container.querySelector('[data-state="error"]')?.textContent ?? '', /图片暂时无法显示/)
+  assert.equal(f.container.querySelector('[data-state="error"]')?.textContent, '')
+  assert.match(f.container.querySelector('.message-generated-image-status[role="alert"]')?.textContent ?? '', /图片暂时无法显示/)
   f.respond(async () => ({ url: 'http://localhost/files/sunset.png' }))
   const retry = [...f.container.querySelectorAll('button')].find(button => button.textContent === '重试')
   assert.ok(retry)
+  assert.ok(retry.closest('.message-generated-image-status'))
   await React.act(async () => { retry.click(); await Promise.resolve(); await Promise.resolve() })
   const image = f.container.querySelector('img')
   assert.equal(image?.getAttribute('src'), 'http://localhost/files/sunset.png')
-  assert.equal(f.container.querySelector('[data-state="complete"]')?.textContent?.includes('图片已生成'), true)
+  assert.doesNotMatch(f.container.textContent ?? '', /图片已生成|a quiet mountain/)
+  assert.equal(f.container.querySelector('.message-generated-image-status'), null)
 })

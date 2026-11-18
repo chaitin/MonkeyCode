@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 消息所属会话、图片生成/改图工具调用与工作区限时文件读取。
- * [OUTPUT]: 对话记录内按比例占位的生成面，生成中仅保留点阵，完成后按图片实际比例等比缩放，支持放大与右下角浮动下载；多图模式提供可选缩略图。
+ * [OUTPUT]: 对话记录内按比例占位的生成面，生成中仅保留点阵，排队、读取和失败提示置于容器内，不展示成功提示或底部描述，支持按实际比例缩放、放大与右下角下载；多图模式提供可选缩略图。
  * [POS]: AssistantMessage 的可见产物，不放入可折叠的执行过程，不打开画布或文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -116,6 +116,7 @@ export function GeneratedImage({ sessionId, call, variant = 'preview', selected,
   const waitingForUrl = status === 'complete' && !current?.url && !current?.failed
   const displayStatus: ImageGenerationStatus = current?.failed ? 'error' : waitingForUrl ? 'generating' : status
   const statusKey = current?.failed ? 'unavailable' : waitingForUrl ? 'loading' : status
+  const showStatus = statusKey !== 'generating' && displayStatus !== 'complete'
   const retry = () => { automaticRetry.current = false; setAttempt(value => value + 1) }
   const save = async () => {
     if (!path || saving) return
@@ -171,15 +172,11 @@ export function GeneratedImage({ sessionId, call, variant = 'preview', selected,
   return <section ref={setElement} className="message-generated-image" style={{ '--generated-image-aspect': variant === 'gallery' ? 1 : aspectWidth / aspectHeight } as CSSProperties} aria-label={copy('preview', 'imageGeneration.preview')}>
     <ImageGeneration
       status={displayStatus}
-      prompt={variant === 'gallery' ? undefined : prompt}
-      label={variant === 'gallery' ? prompt : undefined}
-      showStatus={statusKey !== 'generating' && (variant !== 'gallery' || displayStatus !== 'complete')}
+      label={prompt || copy('preview', 'imageGeneration.preview')}
+      showStatus={false}
       resolution={resolution}
       aspectRatio={variant === 'gallery' ? '1 / 1' : aspectRatio}
       size="fluid"
-      statusText={copy(statusKey === 'unavailable' ? 'unavailable' : statusKey, `imageGeneration.${statusKey}`)}
-      retryLabel={copy('retry', 'imageGeneration.retry')}
-      onRetry={current?.failed ? retry : undefined}
       mediaClassName="[&_img]:object-contain [&>*]:object-contain"
     >
       {current?.url && !current.failed ? <button type="button" className="message-generated-image-open" aria-label={copy('open', 'image.open')} onClick={() => setOpen(true)}>
@@ -192,6 +189,10 @@ export function GeneratedImage({ sessionId, call, variant = 'preview', selected,
         }} />
       </button> : null}
     </ImageGeneration>
+    {showStatus && <div className={'message-generated-image-status' + (displayStatus === 'error' ? ' is-error' : '')} role={displayStatus === 'error' ? 'alert' : 'status'}>
+      <span>{copy(statusKey, `imageGeneration.${statusKey}`)}</span>
+      {current?.failed && <button type="button" onClick={retry}>{copy('retry', 'imageGeneration.retry')}</button>}
+    </div>}
     {status === 'complete' && path && <div className="message-generated-image-actions">
       <button type="button" className="message-generated-image-download" aria-label={copy(saving ? 'saving' : 'save', saving ? 'imageGeneration.saving' : 'imageGeneration.save')} title={copy(saving ? 'saving' : 'save', saving ? 'imageGeneration.saving' : 'imageGeneration.save')} aria-busy={saving} disabled={saving} onClick={() => void save()}><HugeiconsIcon icon={Download04Icon} size={16} strokeWidth={1.6} aria-hidden="true" /></button>
     </div>}

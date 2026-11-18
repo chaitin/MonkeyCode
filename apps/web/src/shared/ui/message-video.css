@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 WorkspaceVideoPlayer、GeneratedVideoControls 与主题变量。
- * [OUTPUT]: 定义按比例受限的视频外框、状态遮罩、操作菜单和全屏布局。
+ * [OUTPUT]: 定义按比例受限的视频外框、状态遮罩、生成视频的右下角浮动下载、操作菜单和全屏布局。
  * [POS]: 对话与文件播放器共用外观；播放条基础样式归 video-playback.css。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -77,5 +77,16 @@
 .message-video-speed-menu { width: 140px; }
 .message-video-rate { margin-left: auto; font-size: var(--text-xs); color: var(--muted-foreground); }
 .message-video-playback-error { position: absolute; top: 8px; left: 8px; right: 8px; padding: 8px; border-radius: 6px; color: #fff; background: rgb(0 0 0 / .8); font-size: var(--text-xs); }
+.message-video.is-generated .video-playback-controls { padding-right: 46px; }
+.message-video.is-generated .video-playback-row { flex-wrap: wrap; }
+.message-video-actions.is-floating { position: absolute; z-index: 5; right: 8px; bottom: 8px; padding: 0; }
+.message-video-actions.is-floating > .message-video-download { border: 1px solid var(--border); background: var(--background); color: var(--foreground); }
+.message-video-actions.is-floating > button:not(.message-video-download) { position: absolute; right: 0; bottom: 36px; padding: 6px 8px; white-space: nowrap; background: var(--background); color: var(--foreground); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) {
+  .message-video-actions.is-floating { opacity: 0; pointer-events: none; }
+  .message-video-picture:hover .message-video-actions.is-floating,
+  .message-video-picture:focus-within .message-video-actions.is-floating,
+  .message-video-actions.is-floating[aria-busy="true"] { opacity: 1; pointer-events: auto; }
+}
 .message-video-picture:fullscreen { width: 100%; height: 100%; max-height: none; }
 .message-video-picture:fullscreen video { max-height: none; }

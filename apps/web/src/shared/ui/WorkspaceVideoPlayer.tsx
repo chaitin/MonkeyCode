@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 来源会话的视频路径、尺寸和激活状态。
- * [OUTPUT]: 按真实比例同步外框与画面尺寸，提供懒加载、前台视频互斥且不受自动预览干扰、离屏释放、缓冲超时、续签恢复及流式下载反馈。
+ * [OUTPUT]: 按真实比例同步外框与画面尺寸，生成视频在画面右下角下载，提供懒加载、前台视频互斥且不受自动预览干扰、离屏释放、缓冲超时、续签恢复及流式下载反馈。
  * [POS]: 对话与文件视频共用的媒体生命周期；不持有整文件字节。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -213,7 +213,11 @@ export function WorkspaceVideoPlayer({ sessionId, path, fileRef, width, height, 
     finally { if (download.current === abort && !abort.signal.aborted) { download.current = null; setSaving(false) } }
   }
   const showVideo = active && !released && source && !error
-  return <section ref={setElement} className={'message-video' + (generated ? '' : ' workspace-video-preview')} style={{ '--message-video-aspect': ratio } as CSSProperties} aria-label={t('video.preview')}>
+  const downloadActions = <>
+    <button type="button" className="message-video-download" aria-label={t(saving ? 'video.saving' : 'video.save')} title={t(saving ? 'video.saving' : 'video.save')} aria-busy={saving} disabled={saving} onClick={() => void save()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5" /></svg></button>
+    {saving && <button type="button" onClick={() => { download.current?.abort(); download.current = null; setSaving(false) }}>{t('video.cancelDownload')}</button>}
+  </>
+  return <section ref={setElement} className={'message-video' + (generated ? ' is-generated' : ' workspace-video-preview')} style={{ '--message-video-aspect': ratio } as CSSProperties} aria-label={t('video.preview')}>
     <div className="message-video-picture" style={{ aspectRatio: String(ratio) }}>
       {showVideo && <><video key={`${source.url}-${source.revision}`} ref={media} src={source.url} playsInline preload="metadata" aria-label={t('video.preview')} />
         <GeneratedVideoControls video={media} source={`${source.url}-${source.revision}`} durationMs={durationMs} saving={saving} onDownload={() => void save()} /></>}
@@ -221,12 +225,12 @@ export function WorkspaceVideoPlayer({ sessionId, path, fileRef, width, height, 
         <span>{t(error || (released || !active ? 'video.pausedOffscreen' : showVideo ? 'video.buffering' : 'video.loading'))}</span>
         {error && <button type="button" onClick={retry}>{t('session.retry')}</button>}
       </div>}
+      {generated && <div className="message-video-actions is-floating" aria-busy={saving}>{downloadActions}</div>}
     </div>
-    <div className="message-video-actions">
-      <span>{generated ? t('video.generated') : t('video.preview')}{durationMs ? ` · ${Math.round(durationMs / 100) / 10} s` : ''}</span>
-      <button type="button" className="message-video-download" aria-label={t(saving ? 'video.saving' : 'video.save')} title={t(saving ? 'video.saving' : 'video.save')} aria-busy={saving} disabled={saving} onClick={() => void save()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5" /></svg></button>
-      {saving && <button type="button" onClick={() => { download.current?.abort(); download.current = null; setSaving(false) }}>{t('video.cancelDownload')}</button>}
-    </div>
+    {!generated && <div className="message-video-actions">
+      <span>{t('video.preview')}{durationMs ? ` · ${Math.round(durationMs / 100) / 10} s` : ''}</span>
+      {downloadActions}
+    </div>}
     {saveError && <p className="message-video-error" role="alert">{t(saveError)}</p>}
     {performanceWarning && <p className="message-video-warning" role="status">{t('video.performanceWarning')}</p>}
   </section>
