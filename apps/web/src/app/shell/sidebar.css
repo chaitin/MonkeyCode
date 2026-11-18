@@ -518,7 +518,8 @@ html.dark:not([data-theme]) {
 .app-sidebar .sidebar-user-button {
   position: relative;
   height: 32px;
-  padding: 0 36px 0 8px;
+  /* 右端留出手机配对与设置两个 26px 按钮加间距的位置，名字和邮箱在自己的格子里省略。 */
+  padding: 0 64px 0 8px;
   gap: 4px;
   overflow: visible;
   border-radius: 7px;
@@ -597,7 +598,7 @@ html.dark:not([data-theme]) {
   right: 6px;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 .app-sidebar .sidebar-user-settings {
   display: flex;

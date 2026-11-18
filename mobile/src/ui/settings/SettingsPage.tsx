@@ -11,10 +11,14 @@ import { ResourceLoading } from './ResourceLoading';
 import { showToast } from '../toast';
 import { t } from '../../i18n';
 
-/** Bottom actions share one gap above the system navigation area. */
+/**
+ * Bottom actions share one gap above the system navigation area.
+ * 底部按钮离屏幕下沿要留出可读的呼吸位：系统导航区已经由 inset 让出，
+ * 这里再补一个 lg（24）的间距，比卡片间距更松，手指不会误触系统手势区。
+ */
 export function useSettingsFooterPadding(): number {
   const theme = useTheme();
-  return useBottomBarInset() + theme.space.gap;
+  return useBottomBarInset() + theme.space.lg;
 }
 
 export function SettingsHeader({

@@ -151,7 +151,8 @@ describe('LoginScreen', () => {
     const tree = await render(fakeService(async () => SESSION));
     const all = texts(tree);
 
-    expect(all).toContain('MonkeyAI');
+    // 中文模式下欢迎页字标用中文名。
+    expect(all).toContain('百智办公');
     expect(all).toContain('添加服务器');
     expect(all.join('')).toContain('继续登录');
     // 服务器地址在输入框的 value 上，且不再预填任何默认服务器（T30）
@@ -226,7 +227,7 @@ describe('LoginScreen', () => {
     expect(
       tree.root.findAllByProps({ testID: 'login-server-input' }),
     ).toHaveLength(0);
-    expect(texts(tree).join('|')).toContain('MonkeyAI');
+    expect(texts(tree).join('|')).toContain('百智办公');
 
     await ReactTestRenderer.act(async () => {
       resolveSignIn(SESSION);

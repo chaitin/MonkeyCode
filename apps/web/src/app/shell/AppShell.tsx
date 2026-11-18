@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖会话路由、工作区作用域、操作恢复、品牌状态、导航、工作区面板、搜索、退出与凭证配置弹窗。
+ * [INPUT]: 依赖会话路由、工作区作用域、操作恢复、品牌状态、导航、工作区面板、搜索、退出、凭证配置与手机配对弹窗。
  * [OUTPUT]: 所有会话共用 SessionWorkspace 的对话容器、四边停靠与工具插槽；路由页面通过同一工具插槽提供普通工具与设计内容；标记会话路由供收起侧栏按面板间隙居中；提供窗口标题，不展示顶部设备入口。
  * [POS]: 已登录页面的组合根；标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,6 +11,7 @@ import { LogoutDialog } from '@/features/auth/LogoutDialog'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
 import { ConnectorSetupDialog } from '@/pages/settings/sections/ConnectorSetupDialog'
+import { PhonePairingHost } from '@/features/pairing/PhonePairingHost'
 import { usePrefs } from '@/shared/prefs/store'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
@@ -54,6 +55,7 @@ export function AppShell() {
       <LogoutDialog />
       <SearchDialog />
       <ConnectorSetupDialog />
+      <PhonePairingHost />
       <SessionNotifications />
     </SidebarProvider>
   )

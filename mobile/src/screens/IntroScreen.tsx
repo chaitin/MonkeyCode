@@ -35,6 +35,8 @@ export interface IntroScreenProps {
   /** 注入服务实例，默认用单例 */
   service?: AuthService;
   onPairing?(payload: PairPayload): void;
+  /** 递增标记：配对失败返回本屏时直接拉起扫码。 */
+  autoScan?: number;
 }
 
 /** 本屏的登录阶段：只有这三档够用，细分状态交给 login-flow。 */
@@ -79,6 +81,7 @@ export function IntroScreen({
   onSignedIn,
   service = auth,
   onPairing,
+  autoScan,
 }: IntroScreenProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -177,9 +180,10 @@ export function IntroScreen({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* 品牌区：字标是这一屏的第一个视觉锚点 */}
+        {/* 品牌区：字标是这一屏的第一个视觉锚点。名字跟随界面语言，
+            中文显示「百智办公」，其余语言沿用 MonkeyAI（与 lib/app-name.ts 一致）。 */}
         <View style={styles.brand}>
-          <Text style={styles.wordmark}>MonkeyAI</Text>
+          <Text style={styles.wordmark}>{t('c7.appName')}</Text>
           <Text style={styles.subtitle}>{t('intro.tagline')}</Text>
         </View>
 
@@ -237,6 +241,7 @@ export function IntroScreen({
             testID="intro-scan-login"
             onPairing={onPairing}
             onManualLogin={openAddressSheet}
+            autoScan={autoScan}
             disabled={busy}
           />
         </View>

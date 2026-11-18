@@ -22,6 +22,7 @@ import { accountLabel, useAuth } from '@/entities/account/store'
 import { useSignIn } from '@/features/auth/useSignIn'
 import { useLogoutDialog } from '@/features/auth/logout-dialog'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
+import { PhonePairingButton } from '@/features/pairing/PhonePairingButton'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { UpdateAction } from '@/features/updates/UpdateAction'
 import { UpdateBadge } from '@/features/updates/UpdateBadge'
@@ -176,6 +177,7 @@ export function SidebarUserMenu() {
         </DropdownMenu>
         {/* 行尾齿轮直达设置；更新操作统一在账号菜单里。 */}
         <span className="sidebar-user-tail">
+          <PhonePairingButton />
           <button
             type="button"
             className={cn('sidebar-user-settings', settingsOpen && 'is-active')}

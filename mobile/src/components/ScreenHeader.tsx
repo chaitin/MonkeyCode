@@ -202,7 +202,9 @@ export function ScreenNav({
           testID={backTestID}
           accessibilityRole="button"
           accessibilityLabel={`${backLabel}${
-            leadingBadge ? `，${leadingBadge} 个任务待确认` : ''
+            leadingBadge
+              ? t('c6.tasksPending', { count: leadingBadge })
+              : ''
           }${hasUnread ? t('c6.newReply') : ''}`}
           onPress={onBack}
           disabled={backDisabled}

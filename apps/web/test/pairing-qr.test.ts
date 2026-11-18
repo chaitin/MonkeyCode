@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pairingQrSvg } from '../src/pages/settings/sections/pairing-qr.ts'
+import { pairingQrSvg, toSchemePayload } from '../src/features/pairing/pairing-qr.ts'
 
 test('生成带 viewBox 的 svg 且包含模块路径', () => {
   const svg = pairingQrSvg('monkeyai-mobile://pair/scan?v=1&server=https%3A%2F%2Fa.com&id=x&secret=y')
@@ -19,4 +19,15 @@ test('内容不同则路径不同', () => {
   const first = pairingQrSvg('monkeyai-mobile://pair/scan?secret=a')
   const second = pairingQrSvg('monkeyai-mobile://pair/scan?secret=b')
   assert.notEqual(first, second)
+})
+
+test('登录码统一成自定义 scheme，query 原样保留', () => {
+  const query = 'v=1&server=https%3A%2F%2Fwork.test&id=x&secret=y'
+  assert.equal(toSchemePayload(`monkeyai-mobile://pair/scan?${query}`), `monkeyai-mobile://pair/scan?${query}`)
+  assert.equal(toSchemePayload(`https://work.baizhi.cloud/app-link/scan/?${query}`), `monkeyai-mobile://pair/scan?${query}`)
+  assert.equal(toSchemePayload(`https://work.baizhi.cloud/app-link/scan?${query}`), `monkeyai-mobile://pair/scan?${query}`)
+})
+
+test('不认识的前缀原样返回，不改写内容', () => {
+  assert.equal(toSchemePayload('https://other.test/x?y=1'), 'https://other.test/x?y=1')
 })

@@ -118,7 +118,8 @@ describe('IntroScreen 文案与结构', () => {
     const tree = await render();
     const all = texts(tree).join('|');
 
-    expect(all).toContain('MonkeyAI');
+    // 中文模式下字标用中文名，与 lib/app-name.ts 的约定一致。
+    expect(all).toContain('百智办公');
     expect(all).toContain('企业级 AI 办公工作台');
 
     expect(all).toContain('危险操作，先问你一句');

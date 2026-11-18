@@ -913,7 +913,7 @@ export const zhHK = {
     fetchingCode: '正在取得配對碼…',
     rejected: '電腦端拒絕咗呢次配對，請重新掃碼。',
     loginFailed: '登入失敗，請檢查網絡同系統密鑰庫再重新掃碼。',
-    busy: '呢台電腦正在配對其他手機，請重新產生二維碼。',
+    busy: '呢個二維碼已經被用過，請喺桌面端重新掃碼登入。',
     disconnected: '連線中斷，請重新掃碼。',
     serverFailed: '連線伺服器失敗，請檢查網絡再重新掃碼。',
     failed: '配對失敗，請檢查網絡再重新掃碼。',
@@ -1197,6 +1197,8 @@ export const zhHK = {
     back: '返去',
     newReply: '，有任務收到新回覆',
     headerTitle: '{title}',
+    tasksPending: '，{count} 個任務待確認',
+    callsCount: '，{count} 次呼叫',
   },
   c7: {
     queueHint: '處理緊，{count} 條訊息排緊隊，可以繼續加',

@@ -50,18 +50,23 @@ const token = {
 const complete = jest.fn();
 const service = { completePairingLogin: complete } as unknown as AuthService;
 let tree: Renderer.ReactTestRenderer;
-async function mount(onSignedIn = jest.fn(), onCancel = jest.fn()) {
+async function mount(
+  onSignedIn = jest.fn(),
+  onCancel = jest.fn(),
+  onRescan = jest.fn(),
+) {
   await act(async () => {
     tree = Renderer.create(
       <PairingScreen
         payload={payload}
         onSignedIn={onSignedIn}
         onCancel={onCancel}
+        onRescan={onRescan}
         service={service}
       />,
     );
   });
-  return { onSignedIn, onCancel };
+  return { onSignedIn, onCancel, onRescan };
 }
 async function advance(ms: number) {
   await act(async () => {
@@ -247,6 +252,7 @@ it.each(['denied', 'expired', 'error'])(
     expect(poll).toHaveBeenCalledTimes(1);
     expect(complete).not.toHaveBeenCalled();
     expect(onSignedIn).not.toHaveBeenCalled();
+    // 失败态保留「重新扫码」：回到上一页并重新拉起相机，而不是留在原地。
     expect(JSON.stringify(tree.toJSON())).toContain('重新扫码');
   },
 );
@@ -274,4 +280,55 @@ it('a normal parent rerender preserves the pairing and cancellation state', asyn
   expect(join).toHaveBeenCalledTimes(1);
   await advance(5000);
   expect(poll).toHaveBeenCalledTimes(1);
+});
+it('shows only the reason when the pairing code cannot be fetched', async () => {
+  join.mockRejectedValue(
+    Object.assign(new Error('conflict'), { code: 'pairing_already_joined' }),
+  );
+  await mount();
+  const rendered = JSON.stringify(tree.toJSON());
+  expect(rendered).toContain('该二维码已被使用，请在桌面端重新扫码进行登录。');
+  // 取码阶段就失败时不再顶一行标题，只留原因。
+  expect(rendered).not.toContain('未能完成登录');
+});
+it('keeps the failure title when the pairing fails after the code is shown', async () => {
+  poll.mockResolvedValue({ kind: 'denied' });
+  await mount();
+  await advance(5000);
+  const rendered = JSON.stringify(tree.toJSON());
+  expect(rendered).toContain('未能完成登录');
+  expect(rendered).toContain('电脑端已拒绝这次配对，请重新扫码。');
+});
+it('the rescan button returns to the scanner instead of only leaving the page', async () => {
+  const { onSignedIn, onCancel, onRescan } = await mount(
+    jest.fn(),
+    jest.fn(),
+    jest.fn(),
+  );
+  await advance(5000);
+  poll.mockResolvedValue({ kind: 'expired' });
+  await advance(5000);
+  expect(JSON.stringify(tree.toJSON())).toContain('重新扫码');
+  const button = tree.root.find(
+    n =>
+      n.props.testID === 'pairing-cancel' &&
+      typeof n.props.onPress === 'function',
+  );
+  await act(async () => button.props.onPress());
+  expect(onRescan).toHaveBeenCalledTimes(1);
+  // 重新扫码不等于退出：返回原页面的回调不该被调用。
+  expect(onCancel).not.toHaveBeenCalled();
+  expect(onSignedIn).not.toHaveBeenCalled();
+});
+it('the footer button still cancels while the pairing is running', async () => {
+  const { onCancel, onRescan } = await mount();
+  expect(JSON.stringify(tree.toJSON())).toContain('取消配对');
+  const button = tree.root.find(
+    n =>
+      n.props.testID === 'pairing-cancel' &&
+      typeof n.props.onPress === 'function',
+  );
+  await act(async () => button.props.onPress());
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(onRescan).not.toHaveBeenCalled();
 });

@@ -34,12 +34,18 @@ export function PairingScreen({
   payload,
   onSignedIn,
   onCancel,
+  onRescan,
   active = true,
   service = auth,
 }: {
   payload: PairPayload;
   onSignedIn(session: AuthSession): void;
   onCancel(): void;
+  /**
+   * 失败后的「重新扫码」：回到来时的页面并直接拉起扫码界面。
+   * 配对链接来自二维码里的 secret，原地重试拿不到新的，必须重新扫一次。
+   */
+  onRescan?(): void;
   active?: boolean;
   service?: AuthService;
 }) {
@@ -49,12 +55,14 @@ export function PairingScreen({
   const [joined, setJoined] = useState<JoinedPairing | null>(null);
   const [left, setLeft] = useState(0);
   const [message, setMessage] = useState('');
+  // 取配对码（join）阶段就失败时只有原因，不再顶一行「未能完成登录」。
+  const [errorBeforeCode, setErrorBeforeCode] = useState(false);
   const [team, setTeam] = useState<{
     serverUrl: string;
     name: string;
   } | null>(null);
-  const callbacks = useRef({ onSignedIn, onCancel });
-  callbacks.current = { onSignedIn, onCancel };
+  const callbacks = useRef({ onSignedIn, onCancel, onRescan });
+  callbacks.current = { onSignedIn, onCancel, onRescan };
   const cancelRun = useRef<() => void>(() => undefined);
 
   useEffect(() => {
@@ -67,6 +75,7 @@ export function PairingScreen({
     const controller = new AbortController();
     let expiresAt = 0;
     let delay = 5000;
+    let gotCode = false;
     const clear = () => {
       clearTimeout(timer);
       clearInterval(tick);
@@ -77,6 +86,7 @@ export function PairingScreen({
       terminal = true;
       clear();
       controller.abort();
+      setErrorBeforeCode(!gotCode);
       setPhase('error');
       setMessage(text);
     };
@@ -88,6 +98,7 @@ export function PairingScreen({
     setPhase('joining');
     setJoined(null);
     setMessage('');
+    setErrorBeforeCode(false);
     setTeam(null);
     // 团队名来自二维码指向的服务器；并行读取，不拖延配对码与有效期。
     readBranding(payload.serverUrl)
@@ -121,6 +132,7 @@ export function PairingScreen({
           },
         });
         if (cancelled || terminal) return;
+        gotCode = true;
         setJoined(result);
         setPhase('waiting');
         delay = Math.max(result.interval, 2) * 1000;
@@ -231,7 +243,15 @@ export function PairingScreen({
       footer={
         <SettingsButton
           variant="secondary"
-          onPress={cancel}
+          onPress={() => {
+            // 失败态没有可重试的对象：先停掉轮询，再回上一页拉起扫码。
+            if (phase !== 'error') {
+              cancel();
+              return;
+            }
+            cancelRun.current();
+            (callbacks.current.onRescan ?? callbacks.current.onCancel)();
+          }}
           testID="pairing-cancel"
         >
           <SettingsButton.Label>
@@ -280,9 +300,11 @@ export function PairingScreen({
             </>
           ) : phase === 'error' ? (
             <>
-              <SettingsCard.Title style={styles.cardTitle}>
-                {t('vx.loginNotCompleted')}
-              </SettingsCard.Title>
+              {errorBeforeCode ? null : (
+                <SettingsCard.Title style={styles.cardTitle}>
+                  {t('vx.loginNotCompleted')}
+                </SettingsCard.Title>
+              )}
               <Text style={styles.error} accessibilityRole="alert">
                 {message}
               </Text>

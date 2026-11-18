@@ -5,6 +5,7 @@
  */
 
 import {
+  APP_LINK_PAIR_URL,
   PAIR_SCHEME,
   isPairLink,
   parsePairPayload,
@@ -27,6 +28,28 @@ function payload(overrides: Record<string, string> = {}): string {
 describe('parsePairPayload', () => {
   test('接受合法配对链接', () => {
     expect(parsePairPayload(payload())).toEqual({
+      serverUrl: 'https://work.chaitin.net',
+      pairingId: ID,
+      secret: SECRET,
+    });
+  });
+
+  test('接受官网 https 形式的配对链接', () => {
+    expect(
+      parsePairPayload(payload().replace(PAIR_SCHEME, APP_LINK_PAIR_URL)),
+    ).toEqual({
+      serverUrl: 'https://work.chaitin.net',
+      pairingId: ID,
+      secret: SECRET,
+    });
+    expect(
+      parsePairPayload(
+        payload().replace(
+          PAIR_SCHEME,
+          APP_LINK_PAIR_URL.replace(/\/$/, ''),
+        ),
+      ),
+    ).toEqual({
       serverUrl: 'https://work.chaitin.net',
       pairingId: ID,
       secret: SECRET,
@@ -83,7 +106,28 @@ describe('parsePairPayload', () => {
 
   test('isPairLink 只认本 App 的配对路径', () => {
     expect(isPairLink(payload())).toBe(true);
+    expect(
+      isPairLink(payload().replace(PAIR_SCHEME, APP_LINK_PAIR_URL)),
+    ).toBe(true);
+    expect(
+      isPairLink(
+        payload().replace(PAIR_SCHEME, APP_LINK_PAIR_URL.replace(/\/$/, '')),
+      ),
+    ).toBe(true);
     expect(isPairLink('monkeyai-mobile://oauth/callback?code=x')).toBe(false);
     expect(isPairLink('monkeyai-mobile://pair/other?v=1')).toBe(false);
+    expect(
+      isPairLink(
+        payload().replace(PAIR_SCHEME, 'https://evil.example/app-link/scan'),
+      ),
+    ).toBe(false);
+    expect(
+      isPairLink(
+        payload().replace(
+          PAIR_SCHEME,
+          'https://work.baizhi.cloud/app-link/scan/other',
+        ),
+      ),
+    ).toBe(false);
   });
 });

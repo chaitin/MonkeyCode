@@ -9,6 +9,8 @@
  *      host 是 `pair`、path 是 `/scan`。
  *   3. 配对链接解析失败（参数不对、版本不对）与「不是配对链接」同待遇：
  *      都不弹界面，只记一条 warn。
+ *   4. https 形式（官网 app-link/scan/）与自定义 scheme 共用同一套配对参数，
+ *      分类结果也必须是 pair，不能当成未知深链丢掉。
  */
 
 import { isPairLink, parsePairPayload, type PairPayload } from './qr-payload';

@@ -46,6 +46,9 @@ apps/runtime/internal/bundledengine/payload/
 # Playwright MCP 调试产物
 .playwright-mcp/
 
+# OpenChamber 的会话截图与本地状态
+.openchamber/
+
 # 鸿蒙签名材料（私钥、AGC 证书与 Profile）：本地生成，绝不入库。
 # 不带尾斜杠：/signature/ 只匹配目录，多个 worktree 共用材料时常把 signature
 # 做成注册到共用目录的符号链接，那样链接本身会漏进 git status。

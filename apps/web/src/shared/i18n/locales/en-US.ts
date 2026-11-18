@@ -100,6 +100,7 @@ export default {
     website: 'Website',
     hideIdentity: 'Hide name and email',
     accountMenu: 'Account menu',
+    phonePairing: 'Connect mobile app',
     viewCredits: 'View credits',
     newSession: 'New session',
     remoteConnection: 'Remote connection',

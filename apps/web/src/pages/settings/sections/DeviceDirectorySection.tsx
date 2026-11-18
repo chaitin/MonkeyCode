@@ -20,7 +20,6 @@ import { errorMessage } from '@/shared/errors'
 import { DevicePlatformIcon } from '@/shared/DevicePlatformIcon'
 import { DeviceStatus } from '@/shared/DeviceStatus'
 import { AddDeviceDialog } from './AddDeviceDialog'
-import { PhonePairingSection } from './PhonePairingSection'
 import { ResourceActions, ResourceDialog } from '../ResourceEditor'
 import { useCloudComputers } from '@/features/settings/useCloudComputers'
 import { CloudComputersSection } from './CloudComputersSection'
@@ -131,7 +130,6 @@ function DeviceDirectoryContent() {
         })}
       </ul>}
     </section>
-    {host.pairing && <PhonePairingSection />}
     {editing && <DeviceRenameDialog key={editing.machineId} target={editing} onSave={alias => rename(editing, alias)} onClose={() => setEditing(null)} />}
   </div>
 }

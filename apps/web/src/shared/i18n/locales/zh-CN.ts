@@ -97,6 +97,7 @@ export default {
     website: '官网',
     hideIdentity: '隐藏名字和邮箱',
     accountMenu: '账号菜单',
+    phonePairing: '连接手机 APP',
     viewCredits: '查看积分',
     newSession: '新建会话',
     remoteConnection: '远程连接',

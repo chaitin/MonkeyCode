@@ -19,6 +19,7 @@
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = MonkeyAI/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = MonkeyAI/Info.plist; sourceTree = "<group>"; };
 		13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = PrivacyInfo.xcprivacy; path = MonkeyAI/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A1B2C3D4000000000000000C /* MonkeyAI.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = MonkeyAI.entitlements; path = MonkeyAI/MonkeyAI.entitlements; sourceTree = "<group>"; };
 		3B4392A12AC88292D35C810B /* Pods-MonkeyAI.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MonkeyAI.debug.xcconfig"; path = "Target Support Files/Pods-MonkeyAI/Pods-MonkeyAI.debug.xcconfig"; sourceTree = "<group>"; };
 		5709B34CF0A7D63546082F79 /* Pods-MonkeyAI.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MonkeyAI.release.xcconfig"; path = "Target Support Files/Pods-MonkeyAI/Pods-MonkeyAI.release.xcconfig"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-MonkeyAI.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-MonkeyAI.a"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -52,6 +53,7 @@
 				A1B2C3D40000000000000002 /* InfoPlist.strings */,
 				A1B2C3D40000000000000008 /* MonkeySplashScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
+				A1B2C3D4000000000000000C /* MonkeyAI.entitlements */,
 			);
 			name = MonkeyAI;
 			sourceTree = "<group>";
@@ -138,6 +140,11 @@
 				TargetAttributes = {
 					13B07F861A680F5B00A75B9A = {
 						LastSwiftMigration = 1120;
+						SystemCapabilities = {
+							com.apple.AssociatedDomains = {
+								enabled = 1;
+							};
+						};
 					};
 				};
 			};
@@ -334,6 +341,7 @@
 					"-ObjC",
 					"-lc++",
 				);
+				CODE_SIGN_ENTITLEMENTS = MonkeyAI/MonkeyAI.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chaitin.monkeyai;
 				PRODUCT_NAME = MonkeyAI;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -372,6 +380,7 @@
 					"-ObjC",
 					"-lc++",
 				);
+				CODE_SIGN_ENTITLEMENTS = MonkeyAI/MonkeyAI.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chaitin.monkeyai;
 				PRODUCT_NAME = MonkeyAI;
 				PROVISIONING_PROFILE_SPECIFIER = "";

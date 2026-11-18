@@ -1,15 +1,23 @@
 /**
  * [INPUT]: 依赖无。纯字符串解析，不发起网络请求。
- * [OUTPUT]: 解析 monkeyai-mobile://pair/scan 配对链接，失败返回 null。
+ * [OUTPUT]: 解析 monkeyai-mobile://pair/scan 与
+ *           https://work.baizhi.cloud/app-link/scan/ 两种配对链接，失败返回 null。
  * [POS]: 二维码、系统相机深链、手工粘贴三种输入的统一入口。
  * [PROTOCOL]:
- *   1. scheme 必须是 App 已注册的 `monkeyai-mobile`，否则系统相机唤不起 App。
+ *   1. 两种前缀都必须与 App/官网注册的路径完全一致：自定义 scheme 靠系统直接唤起，
+ *      https 形式靠 Universal Link / App Link / App Linking 唤起。官网统一使用
+ *      /app-link/scan/（带尾斜杠），同时兼容早期不带斜杠的链接。
  *   2. 不能用 RN 的 URL polyfill：它只把 http/https 当 host，自定义 scheme 的
  *      host 会解析成空串。这里按字符串拆分，规则与 src/lib/oauth-url.ts 一致。
  *   3. 只认四个参数；出现未知参数直接拒绝，避免把任意深链当成配对请求。
  */
 
 export const PAIR_SCHEME = 'monkeyai-mobile://pair/scan';
+/** 官网二维码使用 https 形式，系统浏览器/相机可按通用链接唤起 App。 */
+export const APP_LINK_PAIR_URL = 'https://work.baizhi.cloud/app-link/scan/';
+/** 兼容早期不带尾斜杠的链接；新生成的二维码统一带斜杠。 */
+const LEGACY_APP_LINK_PAIR_URL = 'https://work.baizhi.cloud/app-link/scan';
+const PAIR_PREFIXES = [PAIR_SCHEME, APP_LINK_PAIR_URL, LEGACY_APP_LINK_PAIR_URL];
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -26,8 +34,10 @@ export interface PairPayload {
 
 export function parsePairPayload(value: string): PairPayload | null {
   const raw = value.trim();
-  const prefix = `${PAIR_SCHEME}?`;
-  if (!raw.startsWith(prefix)) return null;
+  const prefix = PAIR_PREFIXES.map(item => `${item}?`).find(item =>
+    raw.startsWith(item),
+  );
+  if (!prefix) return null;
 
   const params = new Map<string, string>();
   for (const pair of raw.slice(prefix.length).split('&')) {
@@ -74,5 +84,6 @@ function isServerUrl(value: string): boolean {
 
 /** 判断一条深链是不是配对链接；只用于分流，解析失败仍按「不是配对」处理。 */
 export function isPairLink(value: string): boolean {
-  return value.trim().startsWith(`${PAIR_SCHEME}?`);
+  const raw = value.trim();
+  return PAIR_PREFIXES.some(prefix => raw.startsWith(`${prefix}?`));
 }

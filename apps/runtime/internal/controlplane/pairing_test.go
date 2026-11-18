@@ -41,6 +41,7 @@ func TestCreatePairingRejectsBadPayload(t *testing.T) {
 		{"错误 scheme", `{"pairing_id":"` + testPairingID + `","secret":"` + testPairingSecret + `","qr_payload":"monkeyai://pair/scan?server=@@SERVER@@","expires_in":60}`},
 		{"过期窗口不合理", `{"pairing_id":"` + testPairingID + `","secret":"` + testPairingSecret + `","qr_payload":"monkeyai-mobile://pair/scan?server=@@SERVER@@","expires_in":3600}`},
 		{"缺少服务端", `{"pairing_id":"` + testPairingID + `","secret":"` + testPairingSecret + `","qr_payload":"monkeyai-mobile://pair/scan?id=x","expires_in":60}`},
+		{"错误 https 域名", `{"pairing_id":"` + testPairingID + `","secret":"` + testPairingSecret + `","qr_payload":"https://evil.example/app-link/scan?v=1&server=@@SERVER@@&id=` + testPairingID + `&secret=` + testPairingSecret + `","expires_in":60}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -80,6 +81,29 @@ func TestCreatePairingAcceptsValidPayload(t *testing.T) {
 	}
 	if result.ExpiresIn != 60 || result.ID != testPairingID {
 		t.Fatalf("结果不合规: %+v", result)
+	}
+}
+
+func TestCreatePairingAcceptsAppLinkPayload(t *testing.T) {
+	for _, prefix := range []string{
+		"https://work.baizhi.cloud/app-link/scan/?",
+		"https://work.baizhi.cloud/app-link/scan?",
+	} {
+		t.Run(prefix, func(t *testing.T) {
+			api, _ := pairingAPI(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"pairing_id":"` + testPairingID + `","secret":"` + testPairingSecret +
+					`","qr_payload":"` + prefix + `v=1&server=http%3A%2F%2F` + r.Host +
+					`&id=` + testPairingID + `&secret=` + testPairingSecret + `","expires_in":60}`))
+			})
+			result, err := api.CreatePairing(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.ExpiresIn != 60 || result.ID != testPairingID {
+				t.Fatalf("结果不合规: %+v", result)
+			}
+		})
 	}
 }
 

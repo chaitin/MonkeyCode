@@ -63,6 +63,8 @@ export interface LoginScreenProps {
   /** managing 模式下点当前登录账号 */
   onBack?: () => void;
   onPairing?(payload: PairPayload): void;
+  /** 递增标记：配对失败返回本屏时直接拉起扫码。 */
+  autoScan?: number;
 }
 
 type LoginPhase =
@@ -185,6 +187,7 @@ export function LoginScreen({
   managing = false,
   onBack,
   onPairing,
+  autoScan,
 }: LoginScreenProps): React.JSX.Element {
   const motionReduced = useMotionReduced();
   const theme = useTheme();
@@ -594,6 +597,7 @@ export function LoginScreen({
           testID="login-server-display"
           onPairing={onPairing}
           onManualLogin={openAdd}
+          autoScan={autoScan}
           disabled={busy}
         />
       </View>
