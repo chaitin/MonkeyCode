@@ -15,6 +15,8 @@
 - `BACKEND-INTEGRATION-REQUIREMENTS.md`：技能库客户端与 MonkeyCode 后端的接口约定。
 - `BROWSER-CONTROL-PLAN.md`：内置与扩展浏览器的现行架构；协议 4、页面引用、密码/文件/脚本、弹窗权限、未知结果恢复与验收入口。
 - `BROWSER-CONTROL.md`：浏览器控制的使用入口、父子代理授权与记录隔离、能力边界及辅助进程重启、停用生命周期。
+- `EMBEDDED-BROWSER-ANNOTATION-PLAN.md`：由 Codex 编写的内置浏览器网页元素批注方案；定义工具栏入口、隔离世界点选、元素定位、输入框衔接、与 Agent 交互互斥、Win7 兼容和验收入口，尚未实施。
+- `EMBEDDED-BROWSER-ANNOTATION-PLAN-OMA.md`：由 OMA 编写的同一功能方案；明确截图对应快捷键、隔离世界结果轮询、输入框注入、焦点与 Agent 互斥、缩放边界和验收命令，并逐项对照 Codex 版差异，尚未实施。
 - `BUILDING.md`：本地构建准备、发布文件白名单、引擎版本与平台核验；包含打 tag 前的 Web 测试与 Win7 构建检查、发行必填配置、runtime x64/arm64 构建和 WebDAV 上传步骤。
 - `BUILD-ENV.md`：打包相关环境变量总表。按通用 / 桌面端（Windows 签名平台、macOS 证书与公证）/ 手机端（Android、iOS、鸿蒙 HAP）/ 上传与更新分组，列出本地变量名与 CI Secret 的对应关系、tag 才读签名材料的触发规则，以及降级与装机相关的错误码。
 - `CREATIVE-WORKFLOW-DECOUPLING.md`：文稿、分镜、视频与工程的独立操作设计；已确认产品方向，分批实施中（进度见第12节），规定来源版本、局部任务、授权恢复与开发验收；不承担旧制作模型兼容，要求删除被替代实现与死代码。
