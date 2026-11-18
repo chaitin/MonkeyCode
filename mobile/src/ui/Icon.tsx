@@ -54,6 +54,7 @@ import Shield from 'lucide-react-native/icons/shield';
 import Sparkles from 'lucide-react-native/icons/sparkles';
 import Square from 'lucide-react-native/icons/square';
 import SquarePen from 'lucide-react-native/icons/square-pen';
+import MessageCirclePlus from 'lucide-react-native/icons/message-circle-plus';
 import Sun from 'lucide-react-native/icons/sun';
 import TriangleExclamationPoint from 'lucide-react-native/icons/triangle-exclamation-point';
 import Terminal from 'lucide-react-native/icons/square-terminal';
@@ -109,6 +110,7 @@ const ICONS = {
   logout: LogOut,
   more: Ellipsis,
   'messages-square': MessagesSquare,
+  'message-circle-plus': MessageCirclePlus,
   network: Network,
   palette: Palette,
   pencil: Pencil,

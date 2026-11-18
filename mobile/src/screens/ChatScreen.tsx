@@ -398,7 +398,7 @@ function ChatHeader({
               onPress={onNewTask}
               style={styles.newTaskButton}
             >
-              <Icon name="edit" size={20} color={theme.color.textSecondary} />
+              <Icon name="message-circle-plus" size={20} color={theme.color.textSecondary} />
             </HapticPressable>
           ) : null}
           {onOpenWorkspace ? (
