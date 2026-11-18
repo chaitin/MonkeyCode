@@ -53,7 +53,7 @@ jobs:
     # 与 ios 同一批 macOS ARM64 runner：Android SDK 与 NDK 在 Apple Silicon 上原生可用，
     # 不必再维护一个只为打包 APK 的 Linux 容器镜像。runner 直接跑在宿主机上，
     # 不经过 Docker，所以 SDK 与 Gradle 缓存都落在 $HOME 下，跨 job 保留。
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     env:
       ANDROID_CI_KEYSTORE: monkeyai-android-${{ github.run_id }}-${{ github.run_attempt }}.keystore
