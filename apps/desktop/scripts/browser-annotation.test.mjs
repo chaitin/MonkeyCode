@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 生产批注按键判定和会话编排，注入网页与可信视图替身。
- * [OUTPUT]: 验证组合输入、完整按键周期、属性草稿恢复、迟到属性回执和目标消失重选，独立编号的显示与收起，以及截图反馈的动态高度和迟到隐藏。
+ * [OUTPUT]: 验证组合输入、完整按键周期、属性草稿恢复、迟到属性回执和目标消失重选，独立编号的显示与收起，以及截图反馈的动态高度和迟到隐藏；非截图路径拒绝写入剪贴板。
  * [POS]: 不改既有宿主测试；真实命中和预览由 browser-annotation-smoke.mjs 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -90,6 +90,7 @@ function fixture() {
   }
   const { BrowserAnnotationSession } = load('annotation-session', {
     '@monkeyai/protocol': { BROWSER_ANNOTATION_LIMITS: { text: 2000 } },
+    '../../platform': { desktopPlatform: () => assert.fail('非截图回归不应写入剪贴板') },
     './annotation-runtime': { annotationRuntime: async () => runtime },
     './annotation-properties': properties,
     './annotation-surface': { AnnotationSurface: Surface },

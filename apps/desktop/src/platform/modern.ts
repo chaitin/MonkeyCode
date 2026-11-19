@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API，以及共用的手动跳转适配。
- * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；接入 Chromium 新页保留 opener，页面销毁后仍可安全重复回收；网络请求可指定 session。
+ * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；接入 Chromium 新页保留 opener，页面销毁后仍可安全重复回收；网络请求可指定 session，图片剪贴板使用异步 ClipboardItem 写入。
  * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；原生视图用独立裁切层保持顶部直角，内容尺寸不变；后台浏览器摘下以保留宿主焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { BrowserWindow, View, WebContentsView, net, protocol, session, webContents } from 'electron'
+import { BrowserWindow, ClipboardItem, clipboard, View, WebContentsView, net, protocol, session, webContents } from 'electron'
 import type { DesktopPlatform, NativeView, NativeViewOptions, NativeWorkbench } from './index'
 import { preventPreviewNavigation } from './frame-navigation'
 import { fetchNetwork } from './network'
@@ -70,6 +70,7 @@ export const modernPlatform: DesktopPlatform = {
   updateUrlEnvironment: 'MONKEYAI_UPDATE_URL',
   userDataEnvironment: 'MONKEYAI_USER_DATA',
   WebSocket,
+  writeClipboardImage: png => clipboard.write([new ClipboardItem({ 'image/png': new Blob([Uint8Array.from(png)], { type: 'image/png' }) })]),
   createWorkbench(ownerId, windowId, preferences) {
     let owner = BrowserWindow.fromId(windowId)
     if (!owner || workbenches.has(ownerId)) throw new Error('Invalid workbench owner')

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实 Electron、生产 BrowserHost/原生批注视图、React 组件与动态 Canvas。
- * [OUTPUT]: 验证工具条截图与未保存反馈、统一点选/拖选、空格与编号放行、属性草稿恢复、失效目标重选及明确发送门禁。
- * [POS]: 隔离 profile 与回环网页；不访问用户会话，不调用模型；--legacy 使用正式兼容构建与 CSS 转换验证 Electron 22；--display 单独验证就绪、提示关闭、顶层弹窗及独立编号，不冒充系统焦点验收。
+ * [OUTPUT]: 记录实际视口遮挡来源，验证工具条截图写入真实剪贴板、不遮挡网页的剪贴板复制成功提示及未发送编号和输入持续可见、统一点选/拖选、空格与编号放行、属性草稿恢复、失效目标重选及明确发送门禁。
+ * [POS]: 隔离 profile 与回环网页；不访问用户会话，不调用模型；--legacy 使用正式兼容构建与 CSS 转换验证 Electron 22；--display 单独验证就绪、提示关闭、顶层弹窗及独立编号；附加 --capture 直接开启批注，只聚焦截图路径，不检查入口悬浮提示，不冒充系统焦点验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -15,6 +15,7 @@ import { buildWin7Css } from '../../../scripts/build-win7-css.mjs'
 const root = fileURLToPath(new URL('../../..',import.meta.url))
 const legacy = process.argv.includes('--legacy')
 const display = process.argv.includes('--display')
+const captureOnly = process.argv.includes('--capture')
 const pendingImages = new Set()
 const webRequire = createRequire(join(root,'apps/web/package.json'))
 const { _electron } = webRequire('playwright')
@@ -48,7 +49,7 @@ const browser=Object.fromEntries(['restore','show','hide','navigate','action','c
 browser.onState=listener=>subscribe('workspace:browser:state',listener);browser.onFocusAddress=()=>()=>{};
 browser.onAnnotationMarker=listener=>subscribe('workspace:browser:annotation-marker',listener);
 browser.onAnnotationEvent=listener=>subscribe('workspace:browser:annotation-event',listener);
-contextBridge.exposeInMainWorld('annotationTest',{browser,submit:files=>ipcRenderer.invoke('annotation-test:submit',files),previewAttachment:uri=>ipcRenderer.invoke('annotation-test:preview',uri)});
+contextBridge.exposeInMainWorld('annotationTest',{browser,reportNativeViewport:report=>ipcRenderer.invoke('annotation-test:viewport-report',report),submit:files=>ipcRenderer.invoke('annotation-test:submit',files),previewAttachment:uri=>ipcRenderer.invoke('annotation-test:preview',uri)});
 `)
 const entry = `
 import {app,BrowserWindow,ipcMain} from 'electron'
@@ -60,13 +61,19 @@ import {browserDebugger} from ${JSON.stringify(join(root,'apps/desktop/src/main/
 import {BrowserAnnotationFiles} from ${JSON.stringify(join(root,'apps/desktop/src/main/browser/annotations.ts'))}
 import {installDesktopPlatform} from ${JSON.stringify(join(root,'apps/desktop/src/platform/index.ts'))}
 import {${legacy ? 'platform' : 'modernPlatform'} as platform} from ${JSON.stringify(join(root,legacy ? 'apps/desktop-win7/src/adapters/platform.ts' : 'apps/desktop/src/platform/modern.ts'))}
-app.setName('网页批注隔离验收');app.setPath('userData',join(${JSON.stringify(directory)},'profile'));installDesktopPlatform(platform)
+app.setName('网页批注隔离验收');app.setPath('userData',join(${JSON.stringify(directory)},'profile'))
+installDesktopPlatform({...platform,createView(...args){
+ const view=platform.createView(...args),setVisible=view.setVisible.bind(view)
+ view.annotationSmokeVisible=false
+ view.setVisible=visible=>{setVisible(visible);view.annotationSmokeVisible=visible}
+ return view
+}})
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({width:1440,height:960,show:true,webPreferences:{preload:join(${JSON.stringify(directory)},'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
  const files=new BrowserAnnotationFiles(()=>join(${JSON.stringify(directory)},'assets'))
  const browser=new BrowserHost({workspace:async()=>${JSON.stringify(directory)},locale:()=> 'zh-CN',storeAnnotationCapture:async(scope,capture)=>{if(state.holdCapture)await new Promise(resolve=>{state.resumeCapture=resolve});return files.capture(scope,capture)}})
  const scope={accountId:'annotation-test',sessionId:'annotation-session',tabId:'main'}
- const state={browser,win,scope,files,events:[],keys:[],navigations:0,saved:[],submits:[],failSave:false,failSubmit:false,capture:async path=>writeFile(path,(await win.capturePage()).toPNG())}
+ const state={browser,win,scope,files,events:[],viewportReports:[],keys:[],navigations:0,saved:[],submits:[],failSave:false,failSubmit:false,capture:async path=>writeFile(path,(await win.capturePage()).toPNG())}
  const send=win.webContents.send.bind(win.webContents)
  win.webContents.send=(channel,value)=>{if(channel==='workspace:browser:annotation-event')state.events.push({event:value.type,active:value.active,ids:value.ids});return send(channel,value)}
  ipcMain.handle('annotation-test:browser',async(event,name,target,...args)=>{
@@ -78,6 +85,7 @@ app.whenReady().then(async()=>{
    }
    return browser[name](win,target,...args)
  })
+ ipcMain.handle('annotation-test:viewport-report',(event,report)=>{if(event.sender!==win.webContents)throw new Error('测试归属错误');state.viewportReports.push(report)})
  ipcMain.handle('annotation-test:submit',(event,files)=>{
    if(event.sender!==win.webContents)throw new Error('测试归属错误')
    if(state.failSubmit){state.failSubmit=false;throw new Error('烟测注入：消息发送失败')}
@@ -121,7 +129,7 @@ try {
   },{code:expression,display})
   const state=()=>app.evaluate(()=>{
     const s=globalThis.annotationSmoke,p=[...s.browser.pages.values()][0],a=p?.annotations
-    return {documentReady:p?.state.documentReady,loading:p?.state.loading,active:a?.active,paused:a?.runtime.paused,pending:Boolean(a?.pending),editing:Boolean(a?.current),picking:Boolean(a?.runtime.pending),count:a?.count(),nativeVisible:p?.nativeVisible,navigations:s.navigations,submits:s.submits.length,saved:s.saved.map(file=>({uri:file.uri,annotation:file.browserAnnotation})),point:a?.current?.capture.point,rect:a?.current?.capture.rect,number:a?.current?.number,editorBounds:a?.editorBounds(),bounds:p?.annotationBounds}
+    return {documentReady:p?.state.documentReady,loading:p?.state.loading,active:a?.active,paused:a?.runtime.paused,pending:Boolean(a?.pending),editing:Boolean(a?.current),picking:Boolean(a?.runtime.pending),count:a?.count(),nativeVisible:p?.nativeVisible,editorVisible:a?.editor?.view.annotationSmokeVisible,pinVisible:a?.pin?.view.annotationSmokeVisible,toolbarVisible:a?.toolbar?.view.annotationSmokeVisible,navigations:s.navigations,submits:s.submits.length,saved:s.saved.map(file=>({uri:file.uri,annotation:file.browserAnnotation})),point:a?.current?.capture.point,rect:a?.current?.capture.rect,number:a?.current?.number,editorBounds:a?.editorBounds(),bounds:p?.annotationBounds}
   })
   // 原生视图不在主页面截图中；组合实际 WebContents 的捕获，仅供界面验收，不冒充系统屏幕截图。
   const screenshot=async name=>{
@@ -257,6 +265,13 @@ try {
     return (await Promise.all(nodes.map(async n=>{
       const i=n.attributes.indexOf('aria-label'),{model}=await c.debugger.sendCommand('DOM.getBoxModel',{nodeId:n.nodeId}).catch(error=>{if(/Could not compute box model|Could not find node with given id/.test(error.message))return {};throw error})
       if(!model)return null
+      const {object}=await c.debugger.sendCommand('DOM.resolveNode',{nodeId:n.nodeId})
+      let visible
+      try {
+        const result=await c.debugger.sendCommand('Runtime.callFunctionOn',{objectId:object.objectId,functionDeclaration:'function(){const style=getComputedStyle(this);return !this.hidden&&style.display!=="none"&&style.visibility!=="hidden"}',returnByValue:true})
+        visible=result.result.value
+      } finally {await c.debugger.sendCommand('Runtime.releaseObject',{objectId:object.objectId})}
+      if(!visible)return null
       const q=model.border
       return {label:n.attributes[i+1],x:(q[0]+q[2]+q[4]+q[6])/4,y:(q[1]+q[3]+q[5]+q[7])/4}
     }))).filter(Boolean).sort((a,b)=>a.label.localeCompare(b.label))
@@ -278,11 +293,17 @@ try {
     await waitFor(state,s=>s.documentReady&&s.loading,'主文档已就绪但图片仍在加载')
     assert.equal(await website('document.readyState'),'interactive')
     const start=page.getByRole('button',{name:'批注',exact:true})
-    assert.equal(await start.isEnabled(),true,'不能等待挂起图片才允许批注')
-    await start.hover()
-    await page.locator('[data-slot="tooltip-content"]').waitFor({state:'visible'})
-    await waitFor(state,s=>!s.nativeVisible,'真实提示覆盖原生网页')
-    await start.click()
+    await waitFor(()=>start.isEnabled(),undefined,'主文档就绪后批注入口可用，不能等待挂起图片')
+    if(captureOnly) await app.evaluate(async()=>{
+      const s=globalThis.annotationSmoke
+      await s.browser.annotate(s.win,s.scope,{type:'start'})
+    })
+    else {
+      await start.hover()
+      await page.locator('[data-slot="tooltip-content"]').waitFor({state:'visible'})
+      await waitFor(state,s=>!s.nativeVisible,'真实提示覆盖原生网页')
+      await start.click()
+    }
     await ready()
     assert.equal((await state()).loading,true,'批注开启不能中断资源加载')
     assert.equal(await page.locator('[data-slot="tooltip-content"]').count(),0,'开启前提示必须完全退场')
@@ -320,6 +341,7 @@ try {
     assert.equal((await state()).submits,0,'保存前不得发消息')
     await clickSurface('editor','save');await ready()
     assert.equal((await state()).count,1)
+    assert.deepEqual(await markerState(),['编辑批注 1'],'保存后未发送的编号必须实际可见')
     await website(`(()=>{const d=document.createElement('dialog');d.id='annotation-modal';d.style.cssText='width:360px;height:220px;transform:translate(20px,12px) scale(.95);overflow:visible;background:#172337;color:white';d.innerHTML='<h2 id="modal-target">弹窗里的批注</h2>';document.body.append(d);d.showModal()})()`)
     const mounted=()=>website(`Boolean(document.querySelector('#annotation-modal > div[style*="2147483647"]'))`)
     await waitFor(mounted,undefined,'标记层进入网页模态顶层')
@@ -327,31 +349,64 @@ try {
     assert.ok(Math.abs(origin.x)<1&&Math.abs(origin.y)<1,'模态弹窗平移与缩放不能偏移网页编号：'+JSON.stringify(origin))
     await clickWebsite('#modal-target')
     assert.equal(await surface('pin','document.querySelector("#marker-number").textContent'),'2')
+    assert.deepEqual(await markerState(),['编辑批注 1'],'新批注底图捕获完成必须立即恢复已有编号')
     await website(`document.querySelector('#annotation-modal > div[style*="2147483647"]').remove()`)
     await waitFor(mounted,undefined,'网页移除装饰层后自动恢复')
     assert.equal((await state()).editing,true)
     assert.equal(await surface('pin','document.querySelector("#marker-number").textContent'),'2')
     await screenshot('10-modal-native-marker.png')
-    await clickSurface('toolbar','capture')
-    await waitFor(state,s=>s.editing&&s.rect?.width===1&&s.rect?.height===1,'工具条截图打开整页批注')
-    assert.deepEqual((await state()).rect,{x:0,y:0,width:1,height:1},'截图工具必须截取整个当前画面')
-    assert.equal((await state()).submits,0,'截图不得自动发送')
     await typeText('截图前的未保存文字')
+    // 原生捕获不能让验收机当前鼠标位置意外打开聊天栏的无关提示。
+    await page.mouse.move(10,10)
+    await waitFor(()=>page.locator('[data-slot="tooltip-content"]').count(),count=>count===0,'关闭无关悬浮提示')
+    const reportsBeforeCapture=await app.evaluate(()=>globalThis.annotationSmoke.viewportReports.length)
     const beforeCapture=await app.evaluate(()=>[...globalThis.annotationSmoke.browser.pages.values()][0].annotations.current.capture.id)
     await clickSurface('toolbar','capture')
-    await waitFor(()=>surface('editor','document.querySelector("#error").textContent'),value=>value.includes('请先保存或关闭'),'未保存批注的截图操作提示')
-    const notice=await app.evaluate(async()=>{
-      const a=[...globalThis.annotationSmoke.browser.pages.values()][0].annotations,c=a.editor.view.webContents
-      return a.editor.view.withFrameCapture(()=>c.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const e=document.querySelector("#error"),r=e.getBoundingClientRect();resolve({text:e.textContent,bottom:r.bottom,height:innerHeight})})))'))
-    })
-    assert.ok(notice.bottom<=notice.height,'截图操作提示必须完整可见，不能被旧高度裁掉：'+JSON.stringify(notice))
+    await waitFor(()=>surface('toolbar','!document.querySelector("#notice").hidden&&document.querySelector("#notice").textContent==="截图已复制到剪贴板"'),undefined,'原生工具条截图成功提示')
+    const copied=await app.evaluate(async({clipboard,nativeImage},legacy)=>{
+      let image
+      if(legacy) image=clipboard.readImage()
+      else {
+        const item=(await clipboard.read()).find(item=>item.types.includes('image/png'))
+        if(!item)throw new Error('剪贴板缺少 PNG 图片')
+        const blob=await item.getType('image/png')
+        image=nativeImage.createFromBuffer(Buffer.from(await blob.arrayBuffer()))
+      }
+      const a=[...globalThis.annotationSmoke.browser.pages.values()][0].annotations
+      return {empty:image.isEmpty(),size:image.getSize(),png:image.toPNG().subarray(0,8).toString('hex'),expected:{width:a.current.capture.width,height:a.current.capture.height}}
+    },legacy)
+    assert.equal(copied.empty,false,'成功提示出现时剪贴板必须含有实际图片')
+    assert.equal(copied.png,'89504e470d0a1a0a','剪贴板截图必须是可读 PNG')
+    assert.deepEqual(copied.size,copied.expected,'截图只包含当前网页画面，不包含工具条或整个工作台')
+    assert.equal((await state()).submits,0,'截图不得自动发送')
+    assert.equal((await state()).count,1,'截图不得新增批注附件')
     assert.equal(await app.evaluate(()=>[...globalThis.annotationSmoke.browser.pages.values()][0].annotations.current.capture.id),beforeCapture,'截图操作不得覆盖未保存批注')
     assert.equal(await surface('editor','document.querySelector("textarea").value'),'截图前的未保存文字')
+    const assertDraftVisible=async()=>{
+      const s=await state()
+      assert.equal(s.nativeVisible,true,'截图成功提示不能隐藏网页')
+      assert.equal(s.editorVisible,true,'截图前后正在编辑的输入条必须实际可见')
+      assert.equal(s.pinVisible,true,'当前编号必须实际可见')
+      assert.equal(s.toolbarVisible,true)
+      assert.equal(s.submits,0,'提示消失也不能自动发送')
+      assert.deepEqual(await markerState(),['编辑批注 1'],'已保存但未发送的编号必须实际可见')
+      assert.equal(await surface('editor','document.querySelector("textarea").value'),'截图前的未保存文字')
+    }
+    await assertDraftVisible()
+    assert.equal(await page.locator('[data-sonner-toast]').count(),0,'不得用遮挡原生网页的全局 Toast 报截图成功')
     await screenshot('11-toolbar-capture-notice.png')
+    await waitFor(async()=>{
+      await assertDraftVisible()
+      return surface('toolbar','document.querySelector("#notice").hidden')
+    },undefined,'成功提示自动消失且批注持续可见')
+    await assertDraftVisible()
+    const captureReports=await app.evaluate((_electron,start)=>globalThis.annotationSmoke.viewportReports.slice(start),reportsBeforeCapture)
+    assert.ok(captureReports.every(report=>report.state==='visible'),'整个复制和提示过程不得切换为隐藏或缓存画面：'+JSON.stringify(captureReports))
+    await screenshot('12-unsent-annotations-visible.png')
     await website('document.querySelector("#annotation-modal").close()')
     await app.evaluate(()=>{const s=globalThis.annotationSmoke;s.browser.contents(s.win,s.scope).stop()})
     assert.deepEqual(errors,[])
-    console.log(JSON.stringify({ok:true,electron:await app.evaluate(()=>process.versions.electron),documentReadyBeforeResources:true,tooltipStart:true,nativeMarkerPixels:blue,captureClean:true,bodyIsolated:true,toolbarCapture:true,unsavedCaptureNotice:true,modalMarker:true,decorationRemount:true,systemFocusVerified:false,output}))
+    console.log(JSON.stringify({ok:true,electron:await app.evaluate(()=>process.versions.electron),documentReadyBeforeResources:true,tooltipStart:!captureOnly,nativeMarkerPixels:blue,captureClean:true,bodyIsolated:true,toolbarCapture:true,clipboardImage:true,unsavedCapturePreserved:true,unsentAnnotationsVisible:true,nativeCaptureNotice:true,modalMarker:true,decorationRemount:true,systemFocusVerified:false,output}))
   }else{
   await waitFor(()=>website('document.readyState'),value=>value==='complete')
   assert.equal(await page.getByRole('button',{name:'框选',exact:true}).count(),0,'框选只能作为批注手势，不能保留独立入口')
@@ -710,7 +765,7 @@ try {
   console.log(JSON.stringify({ok:true,electron:await app.evaluate(()=>process.versions.electron),continuousAnnotations:2,singleEntry:true,codexHint:true,unifiedGestures:true,reverseRegion:true,clickTolerance:true,spaceInteraction:true,spaceMarkerPassthrough:true,spaceModifierGuard:true,propertyDraftResume:true,propertyEditResume:true,missingTargetReselect:true,immediateMarker:true,markerWhilePreparing:true,propertyEditor:true,propertyPreview:true,propertyCancel:true,propertyOnlySave:true,propertyCompare:true,propertyScroll:true,markerEdit:true,regionSelect:true,lastItemDelete:true,scrollGeometry:true,narrowLayout:true,navigationInvalidation:true,clickPoint:true,realTimeCanvas:true,saveFailureRetry:true,sendFailureRetry:true,websiteClicks:await website('clicks'),navigationCountUnchanged:true,explicitSendOnly:true,output}))
   }
 } catch(error) {
-  if(app)console.error(JSON.stringify(await app.evaluate(()=>{const s=globalThis.annotationSmoke,a=s&&[...s.browser.pages.values()][0]?.annotations;return {ownerFocused:s?.win.isFocused(),websiteFocused:s&&s.browser.contents(s.win,s.scope).isFocused(),events:s?.events,keys:s?.keys.slice(-8),count:a?.count(),active:a?.active,visible:a?.visible,region:a?.region,runtimeActive:a?.runtime.active,toolbarError:a?.toolbarError,pending:a?.pending?.requestId,editor:a?.current&&{point:a.current.capture.point,text:a.current.text}}}).catch(()=>({}))))
+  if(app)console.error(JSON.stringify(await app.evaluate(()=>{const s=globalThis.annotationSmoke,a=s&&[...s.browser.pages.values()][0]?.annotations;return {ownerFocused:s?.win.isFocused(),websiteFocused:s&&s.browser.contents(s.win,s.scope).isFocused(),events:s?.events,viewportReports:s?.viewportReports,keys:s?.keys.slice(-8),count:a?.count(),active:a?.active,visible:a?.visible,region:a?.region,runtimeActive:a?.runtime.active,toolbarError:a?.toolbarError,pending:a?.pending?.requestId,editor:a?.current&&{point:a.current.capture.point,text:a.current.text}}}).catch(()=>({}))))
   if(page)await page.screenshot({path:join(output,'failure.png'),timeout:5000}).catch(()=>{})
   throw error
 } finally {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖平台 NativeView、固定应用 HTML 和当前编辑状态。
- * [OUTPUT]: 按内容调高的输入条、完整截图反馈、可滚动属性面板、独立编号及带悬浮提示的持续工具条；最小 binding 转交真实用户动作。
+ * [OUTPUT]: 按内容调高的输入条、可滚动属性面板、独立编号及带画面复制入口、原生成功提示和悬浮提示的持续工具条；最小 binding 转交真实用户动作。
  * [POS]: 不加载远程资源、不提供 preload 或完整宿主桥，两代 Electron 共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { Rectangle } from 'electron'
 import { desktopPlatform, type NativeView } from '../../platform'
 import { ANNOTATION_PROPERTY_FIELDS, type AnnotationProperties, type AnnotationPropertyField } from './annotation-properties'
-export interface AnnotationSurfaceState { text?: string; number?: number; editing?: boolean; busy?: boolean; error?: string; count?: number; hidden?: boolean; confirm?: boolean; anchor?: string; properties?: AnnotationProperties | null; maxHeight?: number }
+export interface AnnotationSurfaceState { text?: string; number?: number; editing?: boolean; busy?: boolean; error?: string; notice?: string; count?: number; hidden?: boolean; confirm?: boolean; anchor?: string; properties?: AnnotationProperties | null; maxHeight?: number }
 export interface AnnotationSurfaceAction { type: string; text?: string; dx?: number; dy?: number; height?: number; addOnly?: boolean; anchor?: string; values?: Record<string, string> }
 export class AnnotationSurface {
   readonly view: NativeView
@@ -83,7 +83,7 @@ function surfaceHtml(kind: 'editor' | 'toolbar' | 'marker') {
       button('compare','按住查看原网页','<path d="M12 3v18M9 5H4v14h5M15 5h5v14h-5"/>') +
       button('discard','丢弃全部批注','<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>') + '<i></i>' +
       '<button type="button" data-action="send" class="primary" id="send" aria-label="发送批注；按住 Ctrl 或 ⌘ 仅加入聊天" title="发送批注 · 按住 Ctrl / ⌘ 仅加入聊天">发送</button>' + '</span><span id="confirm" hidden>丢弃全部？<button type="button" data-action="confirm-discard">丢弃</button><button type="button" data-action="cancel-discard">保留</button></span>' +
-      button('close','退出批注，保留草稿',close) + '</nav><p id="error" role="alert" hidden></p></div><div id="toolbar-tooltip" role="tooltip" hidden></div>'
+      button('close','退出批注，保留草稿',close) + '</nav><p id="error" role="alert" hidden></p><p id="notice" role="status" hidden></p></div><div id="toolbar-tooltip" role="tooltip" hidden></div>'
   return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"><title>网页批注' + (kind === 'editor' ? '输入条' : kind === 'marker' ? '编号' : '工具条') + '</title><style>' + SURFACE_CSS + '</style>' + content + '</html>'
 }
 function propertyFieldsHtml() {
@@ -187,8 +187,9 @@ i{height:16px;border-left:1px solid #575757;margin:0 2px}
 #confirm:not([hidden]){display:flex}
 #confirm button{width:auto;padding:0 8px;font-size:11px}
 #confirm button:first-of-type{color:#ffb4a9}
-#error{margin:7px 6px 2px;color:#bd483b;font-size:11px;line-height:17px;max-height:36px;overflow:auto;overflow-wrap:anywhere}
+#error,#notice{margin:7px 6px 2px;color:#bd483b;font-size:11px;line-height:17px;max-height:36px;overflow:auto;overflow-wrap:anywhere}
 .toolbar #error{color:#ffb4a9}
+#notice{color:#b2e4c0}
 #toolbar-tooltip{position:fixed;top:8px;left:8px;z-index:1;width:max-content;max-width:calc(100% - 16px);padding:6px 9px;border:1px solid #555;border-radius:7px;background:#252525;color:#f5f5f5;box-shadow:0 2px 8px #0003;font-size:12px;line-height:18px;overflow-wrap:anywhere;pointer-events:none}
 [hidden]{display:none!important}
 @media(max-width:340px){nav{gap:2px}.toolbar{padding-left:5px;padding-right:5px}#count{font-size:11px;margin-right:2px}.actions{gap:1px}.toolbar button{width:24px}#drag{width:12px}.toolbar #send{min-width:40px;padding:0 7px}i{margin:0}}
@@ -206,7 +207,7 @@ function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar' | 'marker', 
   let dragging: { x: number; y: number } | null = null, comparing = false
   const button = (action: string) => document.querySelector<HTMLButtonElement>('[data-action="'+action+'"]')
   const tooltip = document.getElementById('toolbar-tooltip')
-  let tooltipButton: HTMLButtonElement | null = null, tooltipTimer: number | undefined
+  let tooltipButton: HTMLButtonElement | null = null, tooltipTimer: number | undefined, noticeTimer: number | undefined
   const resize = () => {
     if (input) { input.style.height = '30px'; input.style.height = Math.max(30,Math.min(108,input.scrollHeight)) + 'px' }
     const shell = document.querySelector<HTMLElement>('.shell')!
@@ -378,6 +379,12 @@ function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar' | 'marker', 
       const marker = document.getElementById('marker-number'); if (marker && state.number !== undefined) { marker.textContent = String(state.number); marker.setAttribute('aria-label','正在批注 '+state.number) }
       const count = document.getElementById('total'); if (count && state.count !== undefined) count.textContent = String(state.count)
       const error = document.getElementById('error')!; if (state.error !== undefined) { error.textContent = state.error; error.hidden = !state.error }
+      const notice = document.getElementById('notice')
+      if (notice && state.notice !== undefined) {
+        clearTimeout(noticeTimer)
+        notice.textContent = state.notice; notice.hidden = !state.notice
+        if (state.notice) noticeTimer = window.setTimeout(() => { notice.hidden = true; resize() }, 2500)
+      }
       for (const control of document.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement | HTMLInputElement | HTMLSelectElement>('button,textarea,input,select')) control.disabled = busy
       if (input) renderProperties()
       if (input) { button('save')!.disabled = busy || !input.value.trim() && !properties?.changes.length || Array.from(input.value.trim()).length > 2000; button('delete')!.hidden = !editing }

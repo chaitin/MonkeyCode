@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原生网页、共享调试租约、真实指针及受限属性编辑值。
- * [OUTPUT]: 箭头光标点选/拖选、可恢复装饰层与即时编号、空格完整点击放行、组合输入保护及目标失效通知。
+ * [OUTPUT]: 箭头光标点选/拖选、同步恢复装饰层与即时编号、空格完整点击放行、组合输入保护及目标失效通知。
  * [POS]: 第三方页的隔离装饰层；不接收批注正文、底图或消息发送能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -254,7 +254,7 @@ function pageRuntime(binding: string, createProperties: typeof annotationPropert
   })
   for (const type of ['click','dblclick','mousedown','mouseup','contextmenu','dragstart']) hit.addEventListener(type, stop)
   hit.addEventListener('pointercancel', () => { start = null; dragging = false; outline.hidden = true })
-  const tick = () => {
+  const render = () => {
     if (!alive) return
     mount()
     for (const mark of markers) {
@@ -276,11 +276,15 @@ function pageRuntime(binding: string, createProperties: typeof annotationPropert
       const position = JSON.stringify(point)
       if (position !== lastPosition) { lastPosition = position; emit({ type: 'position', point }) }
     }
+  }
+  const tick = () => {
+    if (!alive) return
+    render()
     frame = requestAnimationFrame(tick)
   }
   global.__annotation = {
     properties,
-    active(value: boolean) { active = value; if (!value) spaceHeld = false },
+    active(value: boolean) { active = value; if (!value) spaceHeld = false; else render() },
     suspend(value: boolean) { paused = value; layer.classList.toggle('suspended',value) },
     viewport() {
       const anchor = String(++sequence)
@@ -288,8 +292,8 @@ function pageRuntime(binding: string, createProperties: typeof annotationPropert
       return { anchor, rect: { x: 0, y: 0, width: 1, height: 1 }, point: { x: .5, y: .5 } }
     },
     mode(value: boolean, area = false, block = false, number?: number) { selecting = value; region = area; start = null; dragging = false; outline.hidden = true; if (number !== undefined) { pin.textContent = String(number); pin.setAttribute('aria-label','正在批注 '+number) } hit.style.pointerEvents = value || block ? 'auto' : 'none' },
-    hide(value: boolean) { hidden = value; layer.style.visibility = value ? 'hidden' : ''; outline.hidden = true; pin.hidden = true },
-    track(anchor: string | null, number: number | null) { tracked = anchor; lastPosition = ''; if (number !== null) { pin.textContent = String(number); pin.setAttribute('aria-label','正在批注 '+number) } if (!anchor) { outline.hidden = true; pin.hidden = true } },
+    hide(value: boolean) { hidden = value; layer.style.visibility = value ? 'hidden' : ''; outline.hidden = true; pin.hidden = true; render() },
+    track(anchor: string | null, number: number | null) { tracked = anchor; lastPosition = ''; if (number !== null) { pin.textContent = String(number); pin.setAttribute('aria-label','正在批注 '+number) } if (!anchor) { outline.hidden = true; pin.hidden = true } render() },
     marks(items: AnnotationGeometry[]) {
       layer.replaceChildren()
       markers = items.map(data => {
@@ -302,6 +306,7 @@ function pageRuntime(binding: string, createProperties: typeof annotationPropert
       })
       // 标记在命中层上方，持续点选时仍能回到已有批注。
       shadow.append(layer)
+      render()
     },
     dispose() { alive = false; removeEventListener('keydown',key,true); removeEventListener('keyup',key,true); removeEventListener('blur',blur); cancelAnimationFrame(frame); properties.dispose(); anchors.clear(); root.remove(); delete global.__annotation }
   }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主 browser 持续批注与草稿回执、能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，统一批注入口与点选/拖动提示，提示完全关闭且原生视图恢复后才开启；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
+ * [OUTPUT]: 提供 BrowserPane，截图完成通知不遮挡原生网页，统一批注入口与点选/拖动提示，提示完全关闭且原生视图恢复后才开启；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
  * [POS]: workspace 浏览器入口；本地文件页可返回调用方提供的源码入口，离开该文件后隐藏；绝对路径复用共享转换，起始页不将其发送到搜索引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -397,6 +397,8 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   useEffect(() => host.browser.onAnnotationEvent?.(event => {
     if (!active || event.accountId !== scope.accountId || event.sessionId !== scope.sessionId || (event.tabId || 'main') !== activeTab) return
     if (event.type === 'state') { setAnnotationPicking(event.active); return }
+    // 成功提示由原生工具条显示；全局 Toast 会让 NativeViewport 藏起网页和批注。
+    if (event.type === 'captured') return
     const epoch = annotationEpoch.current, target = { ...scope, tabId: activeTab }
     void (async () => {
       let failure: string | undefined

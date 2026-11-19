@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收账号、会话、标签和视图边界；不依赖具体宿主实现。
- * [OUTPUT]: 导出浏览器跨进程页面恢复、普通页签标记、一次性选中及关闭通知、导航消费记录、HTML/Office 预览及视口诊断与顶部直角裁切标记；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
+ * [OUTPUT]: 导出批注截图复制完成事件、浏览器跨进程页面恢复、普通页签标记、一次性选中及关闭通知、导航消费记录、HTML/Office 预览及视口诊断与顶部直角裁切标记；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
  * [POS]: host-bridge 的工作区协议；持续批注区分文档就绪与资源加载，以请求回执协调可信浮层与聊天草稿，原生资源由桌面宿主持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -115,6 +115,7 @@ export type BrowserAnnotationCommand =
   | { type: 'result'; requestId: string; error?: string }
 export type BrowserAnnotationEvent = BrowserTarget & (
   | { type: 'state'; active: boolean }
+  | { type: 'captured' }
   | { type: 'save'; requestId: string; capture: BrowserAnnotationCapture; annotation: BrowserAnnotation }
   | { type: 'discard' | 'send'; requestId: string; ids: string[] }
 )

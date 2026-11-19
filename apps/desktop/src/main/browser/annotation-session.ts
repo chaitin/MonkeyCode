@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 接收可见网页、可信工作台身份、固定截图保存器和草稿回执。
- * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、独立可信编号兜底、工具条提示空间、可信预览回滚及显式发送。
+ * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、独立可信编号兜底、截图写入剪贴板后的原生成功提示、工具条提示空间、可信预览回滚及显式发送。
  * [POS]: 宿主编排实时页面与独立可信视图；只有显式工具条发送才请求既有聊天发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
 import type { Rectangle, WebContents } from 'electron'
+import { desktopPlatform } from '../../platform'
 import type { BrowserAnnotationCapture, BrowserAnnotationCommand, BrowserAnnotationEvent, BrowserTarget } from '@monkeyai/host-bridge'
 import { BROWSER_ANNOTATION_LIMITS as LIMITS, type BrowserAnnotation } from '@monkeyai/protocol'
 import type { WorkspaceOwner } from '../workbench-owner'
@@ -39,6 +40,7 @@ export class BrowserAnnotationSession {
   private region = false
   private hidden = false
   private comparing = false
+  private capturing = false
   private pointVisible = true
   private toolbarError = ''
   private nextNumber = 1
@@ -72,6 +74,7 @@ export class BrowserAnnotationSession {
     this.runtime.onDispose = () => this.dispose()
   }
   private emit(event: Omit<Extract<BrowserAnnotationEvent, { type: 'state' }>, keyof BrowserTarget>): void
+  private emit(event: { type: 'captured' }): void
   private emit(event: { type: 'save'; requestId: string; capture: BrowserAnnotationCapture; annotation: BrowserAnnotation } | { type: 'discard' | 'send'; requestId: string; ids: string[] }): void
   private emit(event: any) { if (!this.disposed && !this.owner.isDestroyed()) this.notify({ ...this.scope, ...event }) }
   async command(command: BrowserAnnotationCommand) {
@@ -173,11 +176,11 @@ export class BrowserAnnotationSession {
   }
   private zoom() { return this.owner.webContents.getZoomFactor() }
   private count() { return [...this.records.values()].reduce((sum, record) => sum+record.annotation.items.length, 0) }
-  private async showToolbar(error?: string) {
+  private async showToolbar(error?: string, notice?: string) {
     if (error !== undefined) this.toolbarError = error
     if (!this.active || !this.visible || this.disposed) return
     this.toolbar ??= new AnnotationSurface(this.owner.id, 'toolbar', event => { void this.toolbarAction(event).catch(error => this.showToolbar(this.error(error)).catch(() => this.stop())) })
-    await this.toolbar.show(this.toolbarBounds(), { count: this.count(), hidden: this.hidden, busy: Boolean(this.pending), error: this.toolbarError }, false, this.zoom())
+    await this.toolbar.show(this.toolbarBounds(), { count: this.count(), hidden: this.hidden, busy: Boolean(this.pending) || this.capturing, error: this.toolbarError, ...(notice !== undefined ? { notice } : {}) }, false, this.zoom())
   }
   private async showEditor(focus: boolean, error?: string) {
     if (!this.current || !this.active || !this.visible || !this.pointVisible || this.disposed) return
@@ -288,7 +291,7 @@ export class BrowserAnnotationSession {
   private async toolbarAction(event: AnnotationSurfaceAction) {
     if (event.type === 'resize' && Number.isFinite(event.height)) { this.toolbarHeight = Math.max(58,Math.min(180,event.height!)); this.toolbar?.bounds(this.toolbarBounds()); return }
     if (event.type === 'failed') { this.stop(); return }
-    if (this.pending || !this.active) return
+    if (this.pending || !this.active || this.capturing && event.type !== 'close') return
     if (event.type === 'move' && Number.isFinite(event.dx) && Number.isFinite(event.dy)) {
       this.offset.x += Math.max(-1000,Math.min(1000,event.dx!)); this.offset.y += Math.max(-1000,Math.min(1000,event.dy!)); this.toolbar?.bounds(this.toolbarBounds()); return
     }
@@ -299,9 +302,21 @@ export class BrowserAnnotationSession {
     if (event.type === 'close') { await this.editorActions; this.stop(); this.owner.webContents.focus(); return }
     if (event.type === 'discard' || event.type === 'cancel-discard') { await this.toolbar?.update({ confirm: event.type === 'discard' }); return }
     if (event.type === 'capture') {
-      if (this.current && (this.current.text.trim() || this.current.properties?.changes.length)) { await this.showEditor(true,'请先保存或关闭这条批注'); return }
-      this.generation++; this.runtime.cancelPick()
-      await this.open(await this.runtime.viewport(),this.generation); return
+      this.capturing = true
+      const generation = this.generation
+      try {
+        await this.showToolbar('', '')
+        const image = await this.contents.capturePage()
+        if (generation !== this.generation || this.disposed || !this.active || !this.visible) return
+        if (image.isEmpty()) throw new Error('未能截取当前画面')
+        await desktopPlatform().writeClipboardImage(image.toPNG())
+        if (generation === this.generation && !this.disposed && this.active && this.visible) {
+          await this.showToolbar('', '截图已复制到剪贴板')
+          this.emit({ type: 'captured' })
+        }
+      } catch { throw new Error('截图复制失败，请重试') }
+      finally { this.capturing = false; await this.showToolbar() }
+      return
     }
     if (event.type === 'send' && this.draft?.needsTarget) { await this.showToolbar('请先重新选择目标并保存这条批注'); return }
     const ids = [...this.records.keys()]
