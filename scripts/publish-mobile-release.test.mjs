@@ -46,6 +46,8 @@ function fixture(t) {
   })
   const dependencies = {
     store, environment: { OTA_PUBLIC_BASE_URL: 'https://download.example.invalid/mobile/', OTA_IOS_APP_STORE_URL: 'https://apps.apple.com/cn/app/id123456' }, log() {}, now: () => '2026-11-11T08:00:00Z',
+    // 测试不打印进度条：默认实现会往 stderr 写完成行，污染验收输出。
+    progress: () => ({ update() {}, done() {}, fail() {} }),
     // 真实流程里 CI 先上传候选，sync 才读得到；这里由 prepare 同步落盘，已种入的候选优先。
     async prepare(tag) {
       const info = structuredClone(candidates.get(tag) ?? candidate(tag.slice(1)))

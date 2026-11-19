@@ -52,14 +52,18 @@ export function createOssStore(config, client = new OSS({ ...config, secure: tru
   return {
     get,
     assertOwner,
-    async put(path, contents, { immutable = false, private: privateObject = false, contentType = 'application/json; charset=utf-8' } = {}) {
+    async put(path, contents, { immutable = false, private: privateObject = false, contentType = 'application/json; charset=utf-8', progress } = {}) {
       await assertOwner()
-      await invoke(() => client.put(key(path), contents, { headers: {
-        'Cache-Control': privateObject ? 'no-store' : immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
-        'Content-Type': contentType,
-        'x-oss-object-acl': privateObject ? 'private' : 'public-read',
-        ...(immutable ? { 'x-oss-forbid-overwrite': 'true' } : {}),
-      } }))
+      await invoke(() => client.put(key(path), contents, {
+        headers: {
+          'Cache-Control': privateObject ? 'no-store' : immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+          'Content-Type': contentType,
+          'x-oss-object-acl': privateObject ? 'private' : 'public-read',
+          ...(immutable ? { 'x-oss-forbid-overwrite': 'true' } : {}),
+        },
+        // ali-oss 的 progress 回调给 0..1 的比例，调用方自己换算成字节。
+        ...(progress ? { progress } : {}),
+      }))
     },
     async lock(action) {
       const versioning = await invoke(() => client.getBucketVersioning(config.bucket))
