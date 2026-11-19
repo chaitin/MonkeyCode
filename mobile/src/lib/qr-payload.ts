@@ -25,6 +25,9 @@ const UUID =
 const SECRET = /^[A-Za-z0-9_-]{43,64}$/;
 const ALLOWED = ['v', 'server', 'id', 'secret'];
 
+/** 官网域名；手机 APP 下载入口就挂在它的 clients 片段上。 */
+const APP_DOWNLOAD_HOSTS = ['work.baizhi.cloud'];
+
 export interface PairPayload {
   /** 已去掉尾斜杠的服务端地址。 */
   serverUrl: string;
@@ -80,6 +83,36 @@ function isServerUrl(value: string): boolean {
   if (value.includes('?') || value.includes('#')) return false;
   const afterScheme = value.replace(/^https?:\/\//, '');
   return afterScheme.length > 0 && !afterScheme.startsWith('/');
+}
+
+/**
+ * 判断一条内容是不是官网「下载手机 APP」入口的二维码。
+ *
+ * 桌面端配对弹层第一步的二维码不是登录码，而是官网的下载入口
+ * （`apps/web/src/shared/links.ts` 的 MOBILE_APP_DOWNLOAD_URL）。
+ * 手机扫到它说明用户扫错了那一个，要给出「请在电脑上点『我已安装好 APP』」
+ * 的专门提示，而不是笼统的「请扫描登录二维码」。
+ *
+ * 只认官网域名 + clients 片段：查询串（utm_*）与尾斜杠都忽略，
+ * 因为跳转链接上会带来源参数。
+ */
+export function isAppDownloadQr(value: string): boolean {
+  /*
+    这里同样不用 URL：RN 的 polyfill 对 hash / 自定义 scheme 的处理不可靠，
+    而判断只需要「scheme、host、路径片段」三件事，按字符串拆更稳。
+  */
+  const raw = value.trim();
+  const match = /^https?:\/\/([^/?#\s]+)([^?#\s]*)(?:\?[^#\s]*)?(?:#([^\s]*))?/i.exec(
+    raw,
+  );
+  if (!match) return false;
+  const host = match[1].toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '');
+  if (!APP_DOWNLOAD_HOSTS.includes(host)) return false;
+  const segments = `${match[2]} ${match[3] ?? ''}`
+    .toLowerCase()
+    .split(/[\s/#?&]+/)
+    .filter(Boolean);
+  return segments.includes('clients');
 }
 
 /** 判断一条深链是不是配对链接；只用于分流，解析失败仍按「不是配对」处理。 */

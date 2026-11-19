@@ -124,7 +124,7 @@ const OPERATIONS = new Set<WorkspaceOperation>([
 
 /** 响应异常统一成 invalid_response，和 HTTP 通道保持同一个错误码。 */
 function invalid(detail: string): ApiError {
-  return new ApiError(ClientError.invalidResponse, 0, t('c7.wsBadResponse', { detail }));
+  return new ApiError(ClientError.invalidResponse, 0, t('api.ws.badResponse', { detail }));
 }
 
 /** 缺参数属于本端调用错误，单独给一个码，便于上层区分「没发出去」和「发出去坏了」。 */
@@ -234,7 +234,7 @@ export async function readWorkspace(
 
   const kind = asString(record.kind) as WorkspaceReadKind | null;
   if (!kind || !READ_KINDS.has(kind)) {
-    throw invalid(t('c7.unknownFileKind', { kind: String(record.kind) }));
+    throw invalid(t('api.ws.unknownKind', { kind: String(record.kind) }));
   }
 
   const read: WorkspaceRead = {
@@ -277,7 +277,7 @@ export async function changesWorkspace(
     const path = asString(file?.path);
     const operation = asString(file?.operation) as WorkspaceOperation | null;
     if (!file || !path || !operation || !OPERATIONS.has(operation)) {
-      throw invalid(t('c7.changeMissingPath', { index: index + 1 }));
+      throw invalid(t('api.ws.entryMissingFields', { index: index + 1 }));
     }
     const change: WorkspaceChange = {
       path,
@@ -305,7 +305,7 @@ export async function diffWorkspace(
 ): Promise<WorkspaceDiff> {
   const sessionId = requireSessionId(params.sessionId);
   if (typeof params.path !== 'string' || params.path.length === 0) {
-    throw badRequest(t('c7.missingPath'));
+    throw badRequest(t('api.ws.missingPath'));
   }
 
   const result = await client.request<unknown>('_monkeyai/workspace/diff', {

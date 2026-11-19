@@ -9,13 +9,13 @@
 import React from 'react';
 import {
   ActivityIndicator,
-  Clipboard,
   StyleSheet,
   Text,
   View,
   type TextStyle,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
+import { copyText } from '../lib/clipboard';
 
 import type { WorkspaceEntry, WorkspaceOperation } from '../api/workspace';
 import { OPERATION_MARK, OPERATION_TEXT } from '../api/workspace';
@@ -97,8 +97,12 @@ export function FileTree({
               }}
               onPress={() => onPressEntry(entry)}
               onLongPress={() => {
-                Clipboard.setString(entry.path);
-                showToast(t('comp.pathCopied'));
+                try {
+                  copyText(entry.path);
+                  showToast(t('comp.pathCopied'));
+                } catch {
+                  showToast(t('common.copyUnsupported'));
+                }
               }}
               style={({ pressed }) => [
                 styles.row,

@@ -69,6 +69,13 @@ export const UI_KEYS = {
   chatBackgroundOpacity: 'ui.chatBackgroundOpacity',
   userMarkdown: 'ui.userMarkdown',
   /**
+   * 对话内容从列表顶部开始排（默认开）还是贴底。
+   *
+   * 顶部对齐像文档，短对话从列表顶端往下排；关掉则像即时通讯，贴在输入框上方。
+   * 这是纯阅读偏好，只影响本机渲染，不发给设备。
+   */
+  chatAlignTop: 'ui.chatAlignTop',
+  /**
    * 界面语言。
    *
    * 没存过时跟随系统（首次启动按手机语言选），一旦用户手动选过就一直是那个值。
@@ -84,6 +91,8 @@ export interface UIState {
   /** Background opacity, 10%–50%; shared by the image and its header repaint. */
   chatBackgroundOpacity: number;
   userMarkdown: boolean;
+  /** 对话内容顶部对齐（默认开）；false 时贴底（聊天软件形态） */
+  chatAlignTop: boolean;
   /** 精简动效：开启后页面切换不做位移与淡入 */
   motionReduced: boolean;
   /** 用户是否手动改过精简动效；true 后启动检测不再覆盖 */
@@ -133,6 +142,7 @@ const DEFAULT_STATE: UIState = {
   chatBackground: null,
   chatBackgroundOpacity: DEFAULT_CHAT_BACKGROUND_OPACITY,
   userMarkdown: false,
+  chatAlignTop: true,
   motionReduced: false,
   motionReducedUserSet: false,
   haptics: true,
@@ -208,6 +218,7 @@ export function loadUI(): Promise<void> {
         UI_KEYS.chatBackground,
         UI_KEYS.chatBackgroundOpacity,
         UI_KEYS.userMarkdown,
+        UI_KEYS.chatAlignTop,
       ]);
       const storedMotionReduced = map[UI_KEYS.motionReduced];
       const storedMotionReducedUserSet =
@@ -224,6 +235,8 @@ export function loadUI(): Promise<void> {
             : DEFAULT_CHAT_BACKGROUND_OPACITY,
         ),
         userMarkdown: map[UI_KEYS.userMarkdown] === '1',
+        // 只有明确写过的 '0' 才算关闭；读不到（老用户首次升级）保持默认开
+        chatAlignTop: map[UI_KEYS.chatAlignTop] !== '0',
         motionReduced: storedMotionReduced === '1',
         // 旧版本没有单独的「用户改过」标记：只要存过精简动效，就视为手动设置。
         // 自动检测会同时写 '0'，避免下次启动被误判成用户选择。
@@ -338,6 +351,13 @@ export function setChatBackground(value: string | null): void {
 export function setUserMarkdown(value: boolean): void {
   state = { ...state, userMarkdown: value };
   persist(UI_KEYS.userMarkdown, value ? '1' : '0');
+  emit();
+}
+
+export function setChatAlignTop(value: boolean): void {
+  if (state.chatAlignTop === value) return;
+  state = { ...state, chatAlignTop: value };
+  persist(UI_KEYS.chatAlignTop, value ? '1' : '0');
   emit();
 }
 

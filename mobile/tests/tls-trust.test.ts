@@ -37,3 +37,32 @@ describe('originOf', () => {
     expect(originOf('不是地址')).toBe('');
   });
 });
+
+/*
+  ws / wss 必须与 http / https 归一到同一个来源。
+
+  鸿蒙的 caPathProvider 收到的是完整 WS 地址（wss://host/.../acp）。
+  只认 http(s) 时它返回 null → caPath 为空 → skipServerCertVerification
+  也不设置 → 115 的 wss 连接必然失败（日志：CAPATH not found + load system CA）。
+
+  而 http 的服务器（10.55.32.106:8980）没暴露这个问题，因为 ws 明文不需要证书。
+*/
+describe('originOf 的 ws 支持', () => {
+  it('wss 归一成 https', () => {
+    expect(originOf('wss://115.159.57.250/api/v1/endpoints/x/proxy/acp')).toBe(
+      'https://115.159.57.250',
+    );
+  });
+
+  it('ws 归一成 http', () => {
+    expect(originOf('ws://10.55.32.106:8980/api/v1/endpoints/x/proxy/acp')).toBe(
+      'http://10.55.32.106:8980',
+    );
+  });
+
+  it('同一台服务器用 https 登录、wss 建连，来源一致', () => {
+    expect(originOf('https://115.159.57.250')).toBe(
+      originOf('wss://115.159.57.250/api/v1/endpoints/x/proxy/acp'),
+    );
+  });
+});

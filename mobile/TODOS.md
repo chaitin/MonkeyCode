@@ -240,7 +240,7 @@
 | 分组 | 设置首页条目 | 能力编号 | 二级页内容／摆放方式 |
 |---|---|---|---|
 | 偏好 | 外观与显示 | 01、03、05–06 | 明暗模式沿用三张缩略图，选中项使用与主题色相同的浅色背景块，不画选中边框；预设主题色 8 色排成两行；自定义背景、显示比例；不提供主题风格或自定义主题色 |
-| 偏好 | 对话展示 | 10–11 | 用户消息 Markdown、工具小结 |
+| 偏好 | 对话展示 | 10–11 | 用户消息 Markdown、对话顶部对齐（默认开）、工具小结 |
 | 偏好 | 对话形象 | 12–16 | 首页入口右侧显示「我的角色名 / AI 角色名」；独立页面编辑自己与助手的昵称／头像、恢复默认形象 |
 | 偏好 | 交互反馈 | 08–09 | 精简动效、震动反馈 |
 | 偏好 | 语言 | 07 | 独立入口；当前只有简体中文，英文界面尚待接入，不提供无效的切换按钮 |
@@ -390,3 +390,5 @@
 - 2026-11-10：错误记录改成可读形态。runtime 借 `agent_message_chunk` 的壳推错误（正文 `⚠️ reason`、载荷在 `_meta.reason` / `_meta.rawError`），手机端之前把壳当正文显示成「⚠️ engine_cancelled」、历史里的 error part 又直接摆原始码。现在实时路径把它拆成 error part，`mobile/src/components/ErrorNotice.tsx` 显示中文说明 + 一句怎么办，`详情` 展开给引擎原文与错误码；理由本身就是人话时直接显示。码表补齐 engine_* / session_* / upstream_* / context_overflow / tool_name_rejected。172 套件 / 2089 用例通过。
 
 - 2026-11-10：错误记录只留一行说明。「怎么办」不再单独占一行（连续几条错误会把正文顶开），挪进「详情」；有建议或引擎原文时才给详情入口，两者都没有就只剩一行结论。
+
+- 2026-11-19：修两处交互缺陷并补扫码文案。①**换设备 / 换账号后仍停在对话页**：`App.tsx` 增加「服务器 + 账号 + 设备」作用域效应，作用域一变就把 `chat` / `workspace` 送回新建对话页，同时把 `sheetOrigin` 改写成 `tasks`（设备弹层是从对话页或侧栏打开的，否则关掉弹层又弹回旧会话）；账号切换回调也走同一个 `resetToNewConversation`。判据抽到 `src/lib/conversation-scope.ts`，附纯函数用例。②**非全面屏 iPhone（SE2）上 sheet 标题被列表盖住**：根因是 iOS 原生 formSheet 把面板里第一个 ScrollView 的 frame 重设成整块 sheet 尺寸（`react-native-screens` 的 `correctScrollViewFrame` 兜底），列表从面板原点开始画、压住标题；`SheetContent` 改为「标题 → 裁切宿主 → 列表」，标题 `flexShrink: 0` 且不透明，宿主 `overflow: hidden` 把越界裁在标题下方。③**扫到 APP 下载二维码只说「请扫描登录二维码」**：新增 `isAppDownloadQr()`（官网域名 + `clients` 片段，忽略尾斜杠、`#`/路径写法与 utm 参数，不用 RN 的 URL polyfill），`ScanLoginButton` 分流到新文案 `c2.appDownloadQr`，九种语言补齐。199 套件 / 2329 用例通过，类型检查通过，lint 0 errors；唯一失败为既有的 `tests/build-config.test.ts`（本地构建注入的版本号 26.1114.1 与 `package.json` 26.1118.2 不一致，与本次改动无关）。

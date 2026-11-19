@@ -105,7 +105,7 @@ function DirectoryRow({
       testID={`directory-row-${entry.path}`}
       accessibilityRole="button"
       accessibilityLabel={
-        entry.home ? t('dir.homeEntry', { name: entry.name }) : entry.name
+        entry.home ? t('api.homeEntry', { name: entry.name }) : entry.name
       }
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
@@ -135,7 +135,7 @@ export function DirectoryScreen({
   const deviceName = useMemo(() => {
     const found = devices.find(item => item.machineId === machineId);
     const label = found?.displayName?.trim();
-    return label || machineId || t('dir.device');
+    return label || machineId || t('api.device');
   }, [devices, machineId]);
 
   const [page, setPage] = useState<DirectoryPage | null>(null);
@@ -218,7 +218,7 @@ export function DirectoryScreen({
   useEffect(() => {
     if (!machineId) {
       setLoading(false);
-      setError({ code: 'no_machine', text: t('dir.noDevices') });
+      setError({ code: 'no_machine', text: t('api.noDevices') });
       return undefined;
     }
     const runtime = acquireRuntime(machineId);
@@ -281,18 +281,18 @@ export function DirectoryScreen({
     ? error.text
     : landed
     ? target === 'newProject'
-      ? t('dir.canUseAsProject')
-      : t('dir.canUseAsWorkdir')
-    : t('dir.notOpened');
+      ? t('api.canUseAsProject')
+      : t('api.canUseAsWorkdir')
+    : t('api.notOpened');
 
   return (
     <View style={styles.screen}>
       <View style={{ height: insets.top + theme.navHeight }}>
         <ScreenNav
           backTestID="directory-back"
-          backLabel={backLabel ?? t('dir.backToNewTask')}
+          backLabel={backLabel ?? t('api.backToNewTask')}
           onBack={onBack}
-          title={title ?? t('dir.title')}
+          title={title ?? t('api.title')}
           subtitle={
             <View style={styles.headerDevice}>
               <View style={styles.deviceDot} />
@@ -313,7 +313,7 @@ export function DirectoryScreen({
             value={pathInput}
             onChangeText={setPathInput}
             onSubmitEditing={openTyped}
-            placeholder={t('dir.pathPlaceholder')}
+            placeholder={t('api.pathPlaceholder')}
             placeholderTextColor={theme.color.textFaint}
             autoCorrect={false}
             autoCapitalize="none"
@@ -328,7 +328,7 @@ export function DirectoryScreen({
           onPress={openTyped}
           style={({ pressed }) => [styles.open, pressed && styles.openPressed]}
         >
-          <Text style={styles.openText}>{t('dir.open')}</Text>
+          <Text style={styles.openText}>{t('api.open')}</Text>
         </HapticPressable>
       </View>
 
@@ -344,7 +344,7 @@ export function DirectoryScreen({
           <HapticPressable
             testID="directory-parent"
             accessibilityRole="button"
-            accessibilityLabel={t('dir.up')}
+            accessibilityLabel={t('api.up')}
             accessibilityState={{ disabled: loading || !page?.parent }}
             disabled={loading || !page?.parent}
             onPress={() => {
@@ -358,7 +358,7 @@ export function DirectoryScreen({
             ]}
           >
             <Icon name="chevron-left" size={14} color={theme.color.textMuted} />
-            <Text style={styles.rootText}>{t('dir.up')}</Text>
+            <Text style={styles.rootText}>{t('api.up')}</Text>
           </HapticPressable>
         }
         renderItem={({ item }) => {
@@ -376,7 +376,7 @@ export function DirectoryScreen({
               ]}
             >
               <Text style={[styles.rootText, active && styles.rootTextActive]}>
-                {item.home ? t('dir.home') : item.name}
+                {item.home ? t('api.home') : item.name}
               </Text>
             </HapticPressable>
           );
@@ -399,7 +399,7 @@ export function DirectoryScreen({
               <View style={styles.emptyIcon}>
                 <Icon name="folder" size={17} color={theme.color.textMuted} />
               </View>
-              <Text style={styles.emptyTitle}>{t('dir.cannotOpen')}</Text>
+              <Text style={styles.emptyTitle}>{t('api.cannotOpen')}</Text>
               <Text style={styles.emptyText}>{error.text}</Text>
               <HapticPressable
                 accessibilityRole="button"
@@ -410,7 +410,7 @@ export function DirectoryScreen({
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.retryText}>{t('dir.retry')}</Text>
+                <Text style={styles.retryText}>{t('api.retry')}</Text>
               </HapticPressable>
             </View>
           ) : page && page.entries.length === 0 ? (
@@ -418,7 +418,7 @@ export function DirectoryScreen({
               <View style={styles.emptyIcon}>
                 <Icon name="folder" size={17} color={theme.color.textMuted} />
               </View>
-              <Text style={styles.emptyTitle}>{t('dir.noSubfolders')}</Text>
+              <Text style={styles.emptyTitle}>{t('api.noSubfolders')}</Text>
               <Text style={styles.emptyText}>
                 {t('vx.canUseCurrent')}
               </Text>
@@ -450,8 +450,8 @@ export function DirectoryScreen({
                     >
                       <Text style={styles.retryText}>
                         {moreError === 'directory_changed'
-                          ? t('dir.reload')
-                          : t('dir.retry')}
+                          ? t('api.reload')
+                          : t('api.retry')}
                       </Text>
                     </HapticPressable>
                   </View>
@@ -476,11 +476,11 @@ export function DirectoryScreen({
         <View style={styles.footerRow}>
           <HapticPressable
             accessibilityRole="button"
-            accessibilityLabel={t('dir.cancelSelection')}
+            accessibilityLabel={t('api.cancelSelection')}
             onPress={onBack}
             style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
           >
-            <Text style={styles.cancelText}>{t('dir.cancel')}</Text>
+            <Text style={styles.cancelText}>{t('api.cancel')}</Text>
           </HapticPressable>
           <HapticPressable
             testID="directory-confirm"

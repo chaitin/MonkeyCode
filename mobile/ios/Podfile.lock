@@ -40,6 +40,8 @@ PODS:
     - React-Core
   - MonkeyQrScanner (1.0.0):
     - React-Core
+  - MonkeyTls (1.0.0):
+    - React-Core
   - RCTDeprecation (0.84.1)
   - RCTRequired (0.84.1)
   - RCTSwiftUI (0.84.1)
@@ -2298,6 +2300,7 @@ DEPENDENCIES:
   - MonkeyDeviceInfo (from `./MonkeyDeviceInfo`)
   - MonkeyFileTransfer (from `./MonkeyFileTransfer`)
   - MonkeyQrScanner (from `./MonkeyQrScanner`)
+  - MonkeyTls (from `./MonkeyTls`)
   - RCTDeprecation (from `../node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)
   - RCTRequired (from `../node_modules/react-native/Libraries/Required`)
   - RCTSwiftUI (from `../node_modules/react-native/ReactApple/RCTSwiftUI`)
@@ -2404,6 +2407,8 @@ EXTERNAL SOURCES:
     :path: "./MonkeyFileTransfer"
   MonkeyQrScanner:
     :path: "./MonkeyQrScanner"
+  MonkeyTls:
+    :path: "./MonkeyTls"
   RCTDeprecation:
     :path: "../node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation"
   RCTRequired:
@@ -2580,6 +2585,7 @@ SPEC CHECKSUMS:
   MonkeyDeviceInfo: 88047585386c42d70d5be4677d2bc307ecb93ffb
   MonkeyFileTransfer: f5b3eeef1c027297ea6465913d533d98963c57c0
   MonkeyQrScanner: 0c81644560d9df9acfe3a0568d0f6a5c1b987aa7
+  MonkeyTls: 01a0a4bab826a81fdbc23bf4cb2b0d2452beb57e
   RCTDeprecation: af44b104091a34482596cd9bd7e8d90c4e9b4bd7
   RCTRequired: bb77b070f75f53398ce43c0aaaa58337cebe2bf6
   RCTSwiftUI: afc0a0a635860da1040a0b894bfd529da06d7810
@@ -2663,6 +2669,6 @@ SPEC CHECKSUMS:
   RNWorklets: 86ed3e831983de01f7cbada982008109ff35b51d
   Yoga: c0b3f2c7e8d3e327e450223a2414ca3fa296b9a2
 
-PODFILE CHECKSUM: 3601e4b5699bfa278a9486ecaa705c060ec855c1
+PODFILE CHECKSUM: 0cb9c409dc418288c363c24780dd527be810d15d
 
 COCOAPODS: 1.15.2

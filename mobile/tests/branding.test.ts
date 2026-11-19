@@ -125,3 +125,52 @@ describe('readBranding', () => {
     expect(error).toBeInstanceOf(BrandingError);
   });
 });
+
+/*
+  trust 决定这台服务器会不会被登记为「用产品 CA 校验」。
+
+  默认 false，因为团队名预热会对每个已保存账号调本函数——其中可能有公网证书
+  的服务器（如 work.chaitin.net，Google Trust Services 签发）。一旦登记，
+  请求就会被挂上产品 CA 校验的 remoteValidation 回调，而 netstack 在那种情况下
+  会**关掉默认证验**，公网证书直接 CERTIFICATE_VERIFY_FAILED。
+
+  真实事故：鸿蒙上 14 个发往 work.chaitin.net 的请求全部握手失败。
+*/
+describe('readBranding 的 trust 开关', () => {
+  /** 用 isolateModules 重新加载模块，才能让 doMock 生效。 */
+  function loadWithMockedTrust(): { readBranding: typeof readBranding; setTrusted: jest.Mock } {
+    let setTrusted!: jest.Mock;
+    let loaded!: typeof readBranding;
+    jest.isolateModules(() => {
+      setTrusted = jest.fn(async () => undefined);
+      jest.doMock('../src/lib/tls-trust', () => ({
+        setTrustedServerOrigin: setTrusted,
+      }));
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      loaded = require('../src/api/branding').readBranding;
+      jest.dontMock('../src/lib/tls-trust');
+    });
+    return { readBranding: loaded, setTrusted };
+  }
+
+  it('默认不登记：预热账号时不会污染受信集合', async () => {
+    const { readBranding: probe, setTrusted } = loadWithMockedTrust();
+    const fetchImpl = mockFetch(reply({ workspace_name: 'a', product_name: 'b' }));
+
+    await probe(SERVER, { fetchImpl });
+
+    expect(setTrusted).not.toHaveBeenCalled();
+  });
+
+  it('trust: true 时先登记再发请求', async () => {
+    const { readBranding: probe, setTrusted } = loadWithMockedTrust();
+    const fetchImpl = mockFetch(reply({ workspace_name: 'a', product_name: 'b' }));
+
+    await probe(SERVER, { fetchImpl, trust: true });
+
+    expect(setTrusted).toHaveBeenCalledWith(SERVER);
+    // 登记必须早于请求：否则首跳走系统根，自签服务器直接失败
+    const registeredAt = setTrusted.mock.invocationCallOrder[0];
+    expect(registeredAt).toBeLessThan(fetchImpl.mock.invocationCallOrder[0]);
+  });
+});

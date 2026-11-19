@@ -47,6 +47,7 @@ import {
   setSessionRuntimeDeps,
 } from '../src/store/sessions';
 import type { SessionRuntimeDeps } from '../src/store/sessions';
+import { resetUIForTests, setChatAlignTop } from '../src/store/ui';
 import type { AcpClient, SessionService } from '../src/services';
 import type { ChatMessage, SessionModes } from '../src/types';
 
@@ -1326,6 +1327,22 @@ describe('ChatScreen', () => {
     } finally {
       dismiss.mockRestore();
     }
+  });
+  it('对话顶部对齐默认打开，关掉后回到贴底', async () => {
+    resetUIForTests();
+    const rendered = await renderChat();
+    const justify = () => {
+      const list = rendered.root.findByType(FlatList);
+      return StyleSheet.flatten(list.props.contentContainerStyle)
+        .justifyContent;
+    };
+    // 默认开：短对话从列表顶部往下排
+    expect(justify()).toBe('flex-start');
+    await ReactTestRenderer.act(async () => setChatAlignTop(false));
+    expect(justify()).toBe('flex-end');
+    await ReactTestRenderer.act(async () => setChatAlignTop(true));
+    expect(justify()).toBe('flex-start');
+    resetUIForTests();
   });
   it('输入区覆盖完整消息视口，按实际高度为末条消息留空间且不采样自己', async () => {
     const rendered = await renderChat();

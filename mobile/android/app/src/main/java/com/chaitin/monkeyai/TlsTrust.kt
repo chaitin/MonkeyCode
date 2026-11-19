@@ -1,12 +1,15 @@
 package com.chaitin.monkeyai
 
 import android.content.Context
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import okhttp3.OkHttpClient
+import okhttp3.internal.tls.OkHostnameVerifier
 import java.net.Socket
 import java.security.KeyStore
+import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
@@ -41,9 +44,16 @@ object TlsTrust {
   private var switchingManager: X509TrustManager? = null
   private var sslContext: SSLContext? = null
 
-  /** 当前 pin 的来源；null 表示全部走系统默认校验。 */
+  /**
+   * 受信的服务器来源集合。
+   *
+   * 用集合而不是单值：品牌探针会并发请求多台已保存的服务器，
+   * 单值会被后来的调用覆盖，先发的那台就落回系统根、自签证书直接失败。
+   *
+   * @Volatile + 整体替换（不原地改）：读多写少，换引用比加锁便宜。
+   */
   @Volatile
-  private var pinnedOrigin: String? = null
+  private var pinnedOrigins: Set<String> = emptySet()
 
   /** 把任意 URL 归一成 scheme://host[:port]，与鸿蒙、iOS 侧逐字一致的规则。 */
   fun normalizeOrigin(value: String?): String? {
@@ -59,16 +69,17 @@ object TlsTrust {
   }
 
   /**
-   * 这个 host 是否属于被 pin 的来源。
+   * 这个 host 是否属于某个受信来源。
    *
    * TrustManager 只拿到主机名、拿不到端口；端口在建立连接时已经由 URL 决定，
    * 所以按主机名匹配即可——攻击者无法在别的端口上冒充同一个主机名。
    */
   private fun hostMatches(host: String?): Boolean {
-    val origin = pinnedOrigin ?: return false
     if (host.isNullOrEmpty()) return false
-    val originHost = origin.substringAfter("://").substringBefore(':')
-    return originHost == host.lowercase()
+    val target = host.lowercase()
+    return pinnedOrigins.any { origin ->
+      origin.substringAfter("://").substringBefore(':') == target
+    }
   }
 
   /** 系统默认的 TrustManager；拿不到就不 pin（宁可连不上也不误信）。 */
@@ -115,8 +126,44 @@ object TlsTrust {
     private val systemExtended: X509ExtendedTrustManager? =
         system as? X509ExtendedTrustManager
 
-    private fun chosen(host: String?): X509TrustManager =
-        if (isPinnedHost(host)) product else system
+    /**
+     * 校验服务器证书。
+     *
+     * pinned host 上**先试产品 CA，失败再退回系统根**：
+     * 团队常同时有「产品 CA 自签的私有部署」和「公网证书的服务器」
+     * （如 work.chaitin.net 用 Google Trust Services），
+     * 只认产品 CA 会让后者全部握手失败。
+     *
+     * 两条路的严格程度不同，这是有意的：
+     * - 产品 CA：产品 CA 直接签发的叶证书即接受，**不查主机名**
+     *   （自签部署的证书常常不是请求用的域名）
+     * - 系统根：链由系统根验证后，**必须再验主机名**——否则一张任意域名的
+     *   免费公共证书就能冒充，等于没有防护
+     */
+    private fun verifyPinned(
+      chain: Array<out X509Certificate>?,
+      authType: String?,
+      host: String?,
+    ) {
+      try {
+        product.checkServerTrusted(chain, authType)
+        return
+      } catch (productFailure: Exception) {
+        // 不是产品 CA 签发的，继续走系统根
+      }
+      try {
+        system.checkServerTrusted(chain, authType)
+      } catch (systemFailure: Exception) {
+        throw systemFailure
+      }
+      // 链合法但可能不是这个域名的证书，必须自己验主机名
+      val leaf = chain?.firstOrNull()
+      if (host.isNullOrEmpty() || leaf == null || !OkHostnameVerifier.verify(host, leaf)) {
+        throw CertificateException(
+          "叶片证书与主机名不匹配：$host",
+        )
+      }
+    }
 
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
       system.checkClientTrusted(chain, authType)
@@ -145,9 +192,8 @@ object TlsTrust {
     ) {
       val host = (socket as? SSLSocket)?.handshakeSession?.peerHost
           ?: socket?.inetAddress?.hostAddress
-      val target = chosen(host)
-      if (target === product) {
-        product.checkServerTrusted(chain, authType)
+      if (isPinnedHost(host)) {
+        verifyPinned(chain, authType, host)
         return
       }
       systemExtended?.checkServerTrusted(chain, authType, socket)
@@ -169,9 +215,8 @@ object TlsTrust {
       engine: SSLEngine?,
     ) {
       val host = engine?.peerHost
-      val target = chosen(host)
-      if (target === product) {
-        product.checkServerTrusted(chain, authType)
+      if (isPinnedHost(host)) {
+        verifyPinned(chain, authType, host)
         return
       }
       systemExtended?.checkServerTrusted(chain, authType, engine)
@@ -183,7 +228,7 @@ object TlsTrust {
 
   private fun manager(context: Context): X509TrustManager? {
     switchingManager?.let { return it }
-    if (pinnedOrigin == null) return null
+    if (pinnedOrigins.isEmpty()) return null
     val system = systemTrustManager() ?: return null
     val product = productTrustManager(context) ?: return null
     val switching = SwitchingTrustManager(system, product, ::hostMatches)
@@ -193,7 +238,7 @@ object TlsTrust {
 
   /** 把判定装进 OkHttp；未 pin 时什么都不做，保持 RN 默认行为。 */
   fun applyTo(builder: OkHttpClient.Builder, context: Context) {
-    if (pinnedOrigin == null) return
+    if (pinnedOrigins.isEmpty()) return
     val trust = manager(context) ?: return
     val ssl = sslContext ?: try {
       SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
@@ -202,21 +247,37 @@ object TlsTrust {
       return
     }
     builder.sslSocketFactory(ssl.socketFactory, trust)
+    /*
+      主机名不许匹配也要放行。
+
+      产品 CA 签的叶证书常常不是请求用的域名（例如证书 CN 是 monkeyai.local、
+      实际连的是内网 IP）。OkHttp 在握手之后还会做一次主机名校验，
+      那一步会把链已经通过的连接再拒掉。
+
+      安全边界改由「叶证书必须由产品 CA 直接签发」承担——这一点已经由上面的
+      TrustManager 保证：pin 来源的握手只有产品 CA 签的链能过。所以这里对
+      pin 来源放行主机名，其他主机仍走 OkHttp 默认校验。
+    */
+    builder.hostnameVerifier { host, session ->
+      if (hostMatches(host)) true
+      else OkHostnameVerifier.verify(host, session)
+    }
   }
 
   /** JS 调进来的入口；空串表示回到系统默认。 */
   fun setOrigin(origin: String?) {
-    pinnedOrigin = normalizeOrigin(origin)
-    // 来源变了就丢掉旧的管理器，下次 applyTo 重新按新来源构造
+    val normalized = normalizeOrigin(origin)
+    pinnedOrigins = if (normalized == null) emptySet() else pinnedOrigins + normalized
+    // 集合变了就丢掉旧的管理器，下次 applyTo 重新按新集合构造
     switchingManager = null
     sslContext = null
   }
 
-  fun currentOrigin(): String = pinnedOrigin ?: ""
+  fun currentOrigin(): String = pinnedOrigins.joinToString(",")
 
   /** 测试用：清空内部状态。 */
   fun reset() {
-    pinnedOrigin = null
+    pinnedOrigins = emptySet()
     switchingManager = null
     sslContext = null
   }
@@ -230,9 +291,16 @@ object TlsTrust {
 class TlsModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   override fun getName() = "MonkeyTls"
 
-  /** 空串 = 不 pin。 */
+  /**
+   * 空串表示清空全部（退出登录）；非空表示把这台服务器加入受信集合。
+   *
+   * 用 Promise 而不是普通 @ReactMethod：后者派发到 RN 的原生模块队列异步执行，
+   * JS 拿到的是 undefined、不会等它跑完。而我们的用法是「先登记来源、再发请求」，
+   * 异步就等于没登记——探针那一步仍然走系统根，证书校验必然失败。
+   */
   @ReactMethod
-  fun setOrigin(origin: String) {
+  fun setOrigin(origin: String, promise: Promise) {
     TlsTrust.setOrigin(origin)
+    promise.resolve(null)
   }
 }

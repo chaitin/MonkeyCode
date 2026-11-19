@@ -21,10 +21,22 @@ const log = createLogger('tls');
 export const TLS_MODULE = 'MonkeyTls';
 
 interface TlsModule {
-  /** 传空串或不传表示不 pin，回到系统默认校验。 */
-  setOrigin(origin: string): void;
-  /** 当前生效的来源，空串表示未 pin。部分端可能没实现。 */
+  /**
+   * 传空串表示清空全部（退出登录）；非空表示加入受信集合。
+   *
+   * 必须是 Promise：原生侧派发到模块队列异步执行，
+   * 不 await 就发请求等于没登记。
+   */
+  setOrigin(origin: string): Promise<void>;
+  /** 当前受信来源，调试用。部分端可能没实现。 */
   currentOrigin?(): string;
+  /**
+   * 诊断：补丁是否装上、受信集合、CA 是否读到。
+   *
+   * 定位证书问题时先看这个，不用靠读日志猜。
+   * 三端字段一致（platform / handlerInstalled / websocketInstalled / origins / caLoaded）。
+   */
+  diagnose?(): Promise<Record<string, unknown>>;
 }
 
 function nativeModule(): TlsModule | null {
@@ -40,14 +52,21 @@ function nativeModule(): TlsModule | null {
 /**
  * 把 serverUrl 归一成 `scheme://host[:port]`。
  *
+ * ws / wss 也认：鸿蒙的 caPathProvider 收到的是完整 WS 地址
+ * （`wss://host/.../acp`），只认 http/https 会让它返回空串，
+ * 于是 caPath 与 skip 都不设，wss 连接必然失败。
+ * ws 视同 http、wss 视同 https，让「登录用 https、连 WS 用 wss」落到同一来源。
+ *
  * 原生侧各自也会归一并比较；这里先归一只是为了让日志里看到的就是真正被比较的值。
  * 解析失败返回空串。
  */
 export function originOf(serverUrl: string | null | undefined): string {
   if (!serverUrl) return '';
-  const matched = /^(https?):\/\/([^/?#]+)/i.exec(serverUrl.trim());
+  const matched = /^(https?|wss?):\/\/([^/?#]+)/i.exec(serverUrl.trim());
   if (!matched) return '';
-  const scheme = matched[1].toLowerCase();
+  let scheme = matched[1].toLowerCase();
+  if (scheme === 'ws') scheme = 'http';
+  else if (scheme === 'wss') scheme = 'https';
   let authority = matched[2].toLowerCase();
   const at = authority.lastIndexOf('@');
   if (at >= 0) authority = authority.slice(at + 1);
@@ -57,9 +76,17 @@ export function originOf(serverUrl: string | null | undefined): string {
 /**
  * 告诉原生网络栈：这个来源用产品 CA 校验。
  *
- * 传 null 或空串表示回到系统默认（退出登录、未登录、http 服务器）。
+ * 传 null 或空串表示清空全部（退出登录、未登录）。
+ *
+ * 是**加入集合**而不是覆盖：品牌探针会并发请求多台已保存的服务器，
+ * 覆盖会让先发的那台落回系统根、自签证书直接失败。
+ *
+ * **返回 Promise，调用方必须 await**：原生方法派发到模块队列异步执行，
+ * 不等它就发请求，等于这条来源还没登记——自签服务器必然握手失败。
  */
-export function setTrustedServerOrigin(serverUrl: string | null): void {
+export async function setTrustedServerOrigin(
+  serverUrl: string | null,
+): Promise<void> {
   const origin = originOf(serverUrl);
   const module = nativeModule();
   if (!module) {
@@ -67,9 +94,33 @@ export function setTrustedServerOrigin(serverUrl: string | null): void {
     return;
   }
   try {
-    module.setOrigin(origin);
-    log.info('已设置受信服务端来源', { origin: origin || '(system default)' });
+    await module.setOrigin(origin);
+    log.info('已设置受信服务端来源', { origin: origin || '(cleared)' });
   } catch (error) {
     log.warn('设置受信服务端来源失败', { error: String(error) });
+  }
+}
+
+/**
+ * 诊断当前 TLS 状态。
+ *
+ * 排查自签服务器连不上时先调这个：补丁没装上（pod 没 install、
+ * 类名对不上）与「装上了但来源没登记」是两种完全不同的故障，
+ * 从日志里分不出来。
+ */
+export async function diagnoseTlsTrust(): Promise<Record<string, unknown>> {
+  const module = nativeModule();
+  if (!module) {
+    return { platform: String(Platform.OS), module: 'missing' };
+  }
+  if (typeof module.diagnose !== 'function') {
+    return { platform: String(Platform.OS), module: 'no-diagnose' };
+  }
+  try {
+    const result = await module.diagnose();
+    log.info('TLS 诊断', result);
+    return result;
+  } catch (error) {
+    return { platform: String(Platform.OS), error: String(error) };
   }
 }

@@ -3,6 +3,7 @@ import Renderer, { act } from 'react-test-renderer';
 import { PairingScreen } from '../src/screens/PairingScreen';
 import { joinPairing, pollPairingToken } from '../src/api/pairing';
 import { readBranding } from '../src/api/branding';
+import { setTrustedServerOrigin } from '../src/lib/tls-trust';
 import type { AuthService } from '../src/services';
 
 jest.mock(
@@ -22,7 +23,11 @@ jest.mock('../src/api/branding', () => ({
 jest.mock('../src/lib/endpoint-id', () => ({
   loadOrCreateMachineId: async () => 'machine',
 }));
+jest.mock('../src/lib/tls-trust', () => ({
+  setTrustedServerOrigin: jest.fn(async () => undefined),
+}));
 const join = joinPairing as jest.Mock;
+const trust = setTrustedServerOrigin as jest.Mock;
 const poll = pollPairingToken as jest.Mock;
 const branding = readBranding as jest.Mock;
 const payload = {
@@ -91,6 +96,10 @@ afterEach(async () => {
 });
 it('fetches the scanned server team name and shows the destination before the code', async () => {
   await mount();
+  /*
+    登记改由 setTrustedServerOrigin 负责（见 PairingScreen 的 run 开头），
+    readBranding 不再自己登记：它在登记完成后才发，只是取团队名显示。
+  */
   expect(branding).toHaveBeenCalledWith(payload.serverUrl);
   const rendered = JSON.stringify(tree.toJSON());
   expect(rendered).toContain('扫码成功，即将登录到：');
@@ -331,4 +340,20 @@ it('the footer button still cancels while the pairing is running', async () => {
   await act(async () => button.props.onPress());
   expect(onCancel).toHaveBeenCalledTimes(1);
   expect(onRescan).not.toHaveBeenCalled();
+});
+
+/*
+  登记必须在 joinPairing 之前完成。
+
+  setTrustedServerOrigin 要跨线程调原生模块。如果它和 joinPairing 并行发出，
+  配对请求会抢在登记之前到达服务器，走系统默认校验——自签证书的服务器直接
+  失败。鸿蒙上 115 连不上就是这个原因：日志里连 addOrigin 都来不及打。
+*/
+it('先登记受信来源再提交配对', async () => {
+  await mount();
+
+  expect(trust).toHaveBeenCalledWith(payload.serverUrl);
+  const registeredAt = trust.mock.invocationCallOrder[0];
+  const joinedAt = join.mock.invocationCallOrder[0];
+  expect(registeredAt).toBeLessThan(joinedAt);
 });

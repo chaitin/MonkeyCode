@@ -19,6 +19,7 @@
 
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 #import <React/RCTBridgeModule.h>
 #import <React/RCTLog.h>
@@ -53,10 +54,21 @@ static NSData *MonkeyDERFromPEM(NSString *text) {
 }
 
 @interface MonkeyTlsTrust : NSObject
-@property (nonatomic, copy, nullable) NSString *pinnedOrigin;
+/**
+ * 受信的服务器来源集合。
+ *
+ * 用集合而不是单值：品牌探针会并发请求多台已保存的服务器，
+ * 单值会被后来的调用覆盖，先发的那台就落回系统根、自签证书直接失败。
+ */
+@property (nonatomic, strong) NSMutableSet<NSString *> *pinnedOrigins;
 + (instancetype)shared;
-/** 从 mainBundle 读产品 CA；失败返回 NULL。 */
-- (SecCertificateRef)productCertificate CF_RETURNS_RETAINED;
+/**
+ * 从包里读产品 CA；失败返回 NULL。
+ *
+ * 不加 CF_RETURNS_RETAINED：返回的是进程内缓存的那个对象，调用方不得释放。
+ * 标成 retained 会让 ARC 在调用点插入 release，第二次调用就用到了野指针。
+ */
+- (SecCertificateRef)productCertificate;
 /** 这个 host 是否属于被 pin 的来源（TrustManager / challenge 只拿得到 host）。 */
 - (BOOL)shouldPinHost:(nullable NSString *)host;
 /** 用产品 CA 评估这条链；返回 YES 表示接受。 */
@@ -70,6 +82,7 @@ static NSData *MonkeyDERFromPEM(NSString *text) {
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
     shared = [MonkeyTlsTrust new];
+    shared.pinnedOrigins = [NSMutableSet set];
   });
   return shared;
 }
@@ -89,45 +102,155 @@ static NSString *MonkeyNormalizeOrigin(NSString *value) {
   return [NSString stringWithFormat:@"%@://%@:%@", scheme, host, port];
 }
 
+/**
+ * 找到随包的 product_ca.pem。
+ *
+ * 两个位置都试：静态库 pod（默认）把 resources 放进 app bundle 根目录，
+ * 而 use_frameworks! 时资源进的是 framework bundle。只查 mainBundle 会在
+ * 后者下静默失败——CA 读不到就等于没 pin，症状还是 -1202。
+ */
+static NSURL *MonkeyProductCAURL(void) {
+  NSURL *url = [[NSBundle mainBundle] URLForResource:@"product_ca" withExtension:@"pem"];
+  if (url != nil) return url;
+  // framework 场景：从本类所在的 bundle 里找
+  NSBundle *own = [NSBundle bundleForClass:[MonkeyTlsTrust class]];
+  if (own != nil && own != [NSBundle mainBundle]) {
+    url = [own URLForResource:@"product_ca" withExtension:@"pem"];
+  }
+  return url;
+}
+
 - (SecCertificateRef)productCertificate {
   static SecCertificateRef certificate = NULL;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    NSURL *url = [[NSBundle mainBundle] URLForResource:@"product_ca" withExtension:@"pem"];
-    if (url == nil) {
-      RCTLogWarn(@"[MonkeyTls] 包里找不到 product_ca.pem，证书固定不可用");
-      return;
-    }
-    NSString *text = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
-    NSData *der = MonkeyDERFromPEM(text);
-    if (der == nil) {
-      RCTLogWarn(@"[MonkeyTls] product_ca.pem 解析失败");
-      return;
-    }
-    certificate = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der);
-    if (certificate == NULL) {
-      RCTLogWarn(@"[MonkeyTls] product_ca.pem 不是有效的 X.509 证书");
-    }
-  });
+  static BOOL attempted = NO;
+  // 不用 dispatch_once：读失败时留一次重试机会（例如资源稍后才就位）
+  if (attempted) return certificate;
+  attempted = YES;
+
+  NSURL *url = MonkeyProductCAURL();
+  if (url == nil) {
+    RCTLogWarn(@"[MonkeyTls] 包里找不到 product_ca.pem，证书固定不可用");
+    return NULL;
+  }
+  NSString *text = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
+  NSData *der = MonkeyDERFromPEM(text);
+  if (der == nil) {
+    RCTLogWarn(@"[MonkeyTls] product_ca.pem 解析失败");
+    return NULL;
+  }
+  certificate = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der);
+  if (certificate == NULL) {
+    RCTLogWarn(@"[MonkeyTls] product_ca.pem 不是有效的 X.509 证书");
+  }
   return certificate;
 }
 
 - (BOOL)shouldPinHost:(NSString *)host {
-  if (host.length == 0 || self.pinnedOrigin.length == 0) return NO;
-  NSURLComponents *components = [NSURLComponents componentsWithString:self.pinnedOrigin];
-  return [components.host.lowercaseString isEqualToString:host.lowercaseString];
+  if (host.length == 0 || self.pinnedOrigins.count == 0) return NO;
+  NSString *target = host.lowercaseString;
+  for (NSString *origin in self.pinnedOrigins) {
+    NSURLComponents *components = [NSURLComponents componentsWithString:origin];
+    if ([components.host.lowercaseString isEqualToString:target]) return YES;
+  }
+  return NO;
 }
 
+/**
+ * 叶证书的签发者是否就是产品 CA。
+ *
+ * 与桌面端同一条规则（docs/RUNTIME-ARCHITECTURE.md:333）：**名称兼容仅限产品 CA
+ * 直接签发的叶证书**。用归一化后的 issuer/subject 编码比较，
+ * 免去解析 CN 字符串的编码差异。
+ */
+/**
+ * 取证书链。
+ *
+ * iOS 15 起 SecTrustGetCertificateAtIndex / SecTrustGetCertificateCount 已弃用，
+ * 替代品是 SecTrustCopyCertificateChain。项目最低 iOS 15.1，可以直接用新 API；
+ * 不用 availability 分支是因为旧 API 只会产生警告、不会让构建失败，
+ * 但既然最低版本已经够，就不留这段噪音。
+ */
+static CFArrayRef MonkeyCopyCertificateChain(SecTrustRef trust) CF_RETURNS_RETAINED {
+  if (trust == NULL) return NULL;
+  return SecTrustCopyCertificateChain(trust);
+}
+
+/**
+ * 叶证书的签发者是否就是产品 CA。
+ *
+ * 与桌面端同一条规则（docs/RUNTIME-ARCHITECTURE.md:333）：**名称兼容仅限产品 CA
+ * 直接签发的叶证书**。用归一化后的 issuer/subject 编码比较，
+ * 免去解析 CN 字符串的编码差异。
+ */
+static BOOL MonkeyLeafIssuedByAnchor(SecTrustRef trust, SecCertificateRef anchor) {
+  if (trust == NULL || anchor == NULL) return NO;
+  CFArrayRef chain = MonkeyCopyCertificateChain(trust);
+  if (chain == NULL) return NO;
+  BOOL same = NO;
+  if (CFArrayGetCount(chain) > 0) {
+    SecCertificateRef leaf = (SecCertificateRef)CFArrayGetValueAtIndex(chain, 0);
+    if (leaf != NULL) {
+      CFDataRef leafIssuer = SecCertificateCopyNormalizedIssuerSequence(leaf);
+      CFDataRef anchorSubject = SecCertificateCopyNormalizedSubjectSequence(anchor);
+      same = leafIssuer != NULL && anchorSubject != NULL && CFEqual(leafIssuer, anchorSubject);
+      if (leafIssuer != NULL) CFRelease(leafIssuer);
+      if (anchorSubject != NULL) CFRelease(anchorSubject);
+    }
+  }
+  CFRelease(chain);
+  return same;
+}
+
+/**
+ * 用产品 CA 评估证书链，**不做主机名校验**。
+ *
+ * 原 trust 带着 SSL 策略（内含主机名检查），而产品 CA 签的叶证书常常不是
+ * 请求用的域名——例如证书 CN 是 monkeyai.local、实际连的是 115.159.57.250。
+ * 直接对原 trust 评估会以 -1202（证书对该服务器无效）失败，
+ * 而链本身是好的。
+ *
+ * 所以按证书链重建一个只做 X509 基础校验的 trust：链、有效期、用途照旧由系统
+ * 评估，只有主机名这一项不做。主机名不再构成信任边界，取而代之的是
+ * 「叶证书必须由产品 CA 直接签发」（见 MonkeyLeafIssuedByAnchor）——
+ * 攻击者拿不到产品 CA 签的叶证书就无法冒充。
+ */
 - (BOOL)evaluateTrust:(SecTrustRef)trust {
   SecCertificateRef anchor = [self productCertificate];
   if (anchor == NULL || trust == NULL) return NO;
+  if (!MonkeyLeafIssuedByAnchor(trust, anchor)) return NO;
+
+  CFArrayRef existingChain = MonkeyCopyCertificateChain(trust);
+  if (existingChain == NULL) return NO;
+  CFIndex count = CFArrayGetCount(existingChain);
+  if (count < 1) {
+    CFRelease(existingChain);
+    return NO;
+  }
+  NSMutableArray *chain = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
+  for (CFIndex index = 0; index < count; index++) {
+    SecCertificateRef certificate =
+        (SecCertificateRef)CFArrayGetValueAtIndex(existingChain, index);
+    if (certificate != NULL) [chain addObject:(__bridge id)certificate];
+  }
+  CFRelease(existingChain);
+  if (chain.count == 0) return NO;
+
+  SecPolicyRef policy = SecPolicyCreateBasicX509();
+  SecTrustRef rebuilt = NULL;
+  OSStatus status = SecTrustCreateWithCertificates((__bridge CFArrayRef)chain, policy, &rebuilt);
+  CFRelease(policy);
+  if (status != errSecSuccess || rebuilt == NULL) return NO;
+
   NSArray *anchors = @[(__bridge id)anchor];
-  if (SecTrustSetAnchorCertificates(trust, (__bridge CFArrayRef)anchors) != errSecSuccess) return NO;
-  // 只信这一张：系统根不参与，避免产品 CA 的证书在别的主机上也被接受
-  SecTrustSetAnchorCertificatesOnly(trust, true);
-  CFErrorRef error = NULL;
-  BOOL ok = SecTrustEvaluateWithError(trust, &error);
-  if (error != NULL) CFRelease(error);
+  BOOL ok = NO;
+  if (SecTrustSetAnchorCertificates(rebuilt, (__bridge CFArrayRef)anchors) == errSecSuccess) {
+    // 只信这一张：系统根不参与，别的主机拿不到产品 CA 的证书就没法冒充
+    SecTrustSetAnchorCertificatesOnly(rebuilt, true);
+    CFErrorRef error = NULL;
+    ok = SecTrustEvaluateWithError(rebuilt, &error);
+    if (error != NULL) CFRelease(error);
+  }
+  CFRelease(rebuilt);
   return ok;
 }
 
@@ -146,111 +269,244 @@ static void MonkeyHTTPDidReceiveChallenge(id self, SEL _cmd, NSURLSession *sessi
   NSURLProtectionSpace *space = challenge.protectionSpace;
   SecTrustRef trust = space.serverTrust;
   MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
-  BOOL pinned = [policy shouldPinHost:space.host] && trust != NULL;
-  if (!pinned || ![policy evaluateTrust:trust]) {
-    // 不在 pin 范围或评估失败：交回系统默认（失败时系统会按原样拒绝）
-    completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
-    return;
-  }
-  completionHandler(NSURLSessionAuthChallengeUseCredential,
-                    [NSURLCredential credentialForTrust:trust]);
-}
-
-static void MonkeyInstallHTTPChallengeHandler(void) {
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    Class handler = NSClassFromString(@"RCTHTTPRequestHandler");
-    if (handler == Nil) {
-      RCTLogWarn(@"[MonkeyTls] 找不到 RCTHTTPRequestHandler，HTTP 证书固定不可用");
+  if (trust != NULL && [policy shouldPinHost:space.host]) {
+    if ([policy evaluateTrust:trust]) {
+      RCTLogInfo(@"[MonkeyTls] HTTP 校验 %@ -> 通过（产品 CA）", space.host);
+      completionHandler(NSURLSessionAuthChallengeUseCredential,
+                        [NSURLCredential credentialForTrust:trust]);
       return;
     }
-    SEL selector = @selector(URLSession:didReceiveChallenge:completionHandler:);
-    if (class_addMethod(handler, selector, (IMP)MonkeyHTTPDidReceiveChallenge,
-                        "v@:@@@?")) {
-      RCTLogInfo(@"[MonkeyTls] 已为 RCTHTTPRequestHandler 装上证书挑战处理");
-    }
-  });
+    /*
+      pinned host 上产品 CA 不认：交给系统的完整校验（链 + 有效期 + 主机名）。
+      evaluateTrust 只读原 trust、在重建出来的副本上设锚点，
+      所以这里原 trust 没有被改坏，PerformDefaultHandling 仍然是严格校验。
+    */
+    RCTLogInfo(@"[MonkeyTls] HTTP 校验 %@ -> 交给系统根", space.host);
+  }
+  completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+}
+
+/**
+ * 装上补偿方法：已存在就替换实现，不存在就新增。
+ *
+ * 不能只用 class_addMethod：RN 的版本一旦自己实现了 didReceiveChallenge，
+ * class_addMethod 会返回 NO（方法已存在），我们的实现就静默失效。
+ * 也不能只用 method_setImplementation：方法不存在时它会崩溃。
+ */
+static BOOL MonkeyEnsureMethod(Class cls, SEL selector, IMP implementation, const char *types) {
+  if (cls == Nil) return NO;
+  Method existing = class_getInstanceMethod(cls, selector);
+  if (existing != NULL) {
+    method_setImplementation(existing, implementation);
+    return YES;
+  }
+  return class_addMethod(cls, selector, implementation, types);
+}
+
+/**
+ * 装 HTTP 的证书挑战处理。
+ *
+ * **不用 dispatch_once**：RN 的类是按链接顺序加载的，第一次调用时
+ * RCTHTTPRequestHandler 可能还没有注册到运行时，NSClassFromString 返回 Nil。
+ * dispatch_once 会把这次失败永久记住，之后再也不会重试——表现就是
+ * 「代码看着对，但补丁从未生效」。改成静态标志，拿不到类就不置位，
+ * 下次调用（每次 setOrigin）自然重试。
+ */
+static void MonkeyInstallHTTPChallengeHandler(void) {
+  static BOOL installed = NO;
+  if (installed) return;
+
+  Class handler = NSClassFromString(@"RCTHTTPRequestHandler");
+  if (handler == Nil) {
+    RCTLogWarn(@"[MonkeyTls] 暂时找不到 RCTHTTPRequestHandler，下次注册时重试");
+    return;
+  }
+  // RCTHTTPRequestHandler 未实现该方法时我们新装一个；已实现则替换实现。
+  // 用 NSSelectorFromString：RCTHTTPRequestHandler 的声明在静态库里不一定可见，
+  // @selector 会报 Undeclared selector。
+  SEL selector = NSSelectorFromString(@"URLSession:didReceiveChallenge:completionHandler:");
+  BOOL ok = MonkeyEnsureMethod(handler, selector, (IMP)MonkeyHTTPDidReceiveChallenge, "v@:@@@?");
+  if (ok) {
+    installed = YES;
+    RCTLogInfo(@"[MonkeyTls] HTTP 证书挑战处理已就位");
+  } else {
+    RCTLogWarn(@"[MonkeyTls] 无法为 RCTHTTPRequestHandler 装证书挑战处理");
+  }
 }
 
 #pragma mark - WebSocket：替换 SRWebSocket 的 securityPolicy
 
 /**
- * SRWebSocket 用 streams 自己建 TLS，不走 NSURLSession，所以只能换它的
- * securityPolicy。SRSecurityPolicy 是预编译进来的类，拿不到头文件——
- * 这里用 runtime 动态造一个子类覆写 evaluateServerTrust:forDomain:。
+ * SRWebSocket 用 CFStream 自己建 TLS，不走 NSURLSession。
+ *
+ * 关键：SRSecurityPolicy 有两个开关
+ *   1. certificateChainValidationEnabled —— 控制 CFNetwork 层是否校验证书链
+ *   2. evaluateServerTrust:forDomain:     —— SocketRocket 拿到 trust 后再问一次
+ *
+ * 只覆写第 2 个不够。第 1 个仍是 YES 时，CFNetwork 在 TLS 握手阶段就拒绝了，
+ * 根本走不到我们的回调——症状是 `SSLHandshake failed (-9807)`
+ * （errSSLXChainInvalid），而我们的代码看起来完全没被执行。
+ *
+ * 所以两处都要覆写：关掉 CFNetwork 层，把决定权收到 evaluate 里。
+ */
+static SEL MonkeyEvaluateSelector(void) {
+  return NSSelectorFromString(@"evaluateServerTrust:forDomain:");
+}
+
+/** SRSecurityPolicy 的只读属性，返回 CFNetwork 层是否校验证书链。 */
+static SEL MonkeyChainValidationSelector(void) {
+  return NSSelectorFromString(@"certificateChainValidationEnabled");
+}
+
+/** 关掉 CFNetwork 层校验；真正的判断在 evaluateServerTrust:forDomain:。 */
+static BOOL MonkeyChainValidationDisabled(id self, SEL _cmd) {
+  return NO;
+}
+
+/**
+ * 校验一条 chain。
+ *
+ * 分两种情况：
+ * - pin host：链必须由产品 CA 签发，**不查主机名**（产品 CA 签的叶证书常常不是
+ *   请求用的域名，内网 IP、临时环境都常见）
+ * - 其他 host：走系统默认评估，链与主机名都查
+ *
+ * 由于 CFNetwork 层已被关掉，非 pin host 的安全**完全依赖这里**调用系统评估。
+ * 漏掉这条分支等于对全世界关掉证书校验。
  */
 static BOOL MonkeyEvaluateServerTrust(id self, SEL _cmd, SecTrustRef serverTrust,
                                      NSString *domain) {
   MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
-  if (![policy shouldPinHost:domain]) {
-    // 不在 pin 范围：交回父类的默认评估（系统根）
-    Method super = class_getInstanceMethod(NSClassFromString(@"SRSecurityPolicy"), _cmd);
-    if (super == NULL) return NO;
-    BOOL (*fn)(id, SEL, SecTrustRef, NSString *) = (void *)method_getImplementation(super);
-    return fn(self, _cmd, serverTrust, domain);
+  if ([policy shouldPinHost:domain] && [policy evaluateTrust:serverTrust]) {
+    RCTLogInfo(@"[MonkeyTls] WS 校验 %@ -> 通过（产品 CA）", domain);
+    return YES;
   }
-  return [policy evaluateTrust:serverTrust];
+  /*
+    pinned host 上产品 CA 不认（例如服务器用公网证书），退回系统完整校验。
+
+    不能在这里直接返回 NO：团队常同时有「产品 CA 自签的私有部署」与
+    「公网证书的服务器」，只认产品 CA 会让后者全部连不上。
+
+    系统这条路的 trust 带着 SSL 策略，链、有效期、**主机名**都会被校验；
+    与产品 CA 那条（允许域名不匹配）不同，这里不做任何放宽。
+  */
+  CFErrorRef error = NULL;
+  BOOL ok = SecTrustEvaluateWithError(serverTrust, &error);
+  if (error != NULL) CFRelease(error);
+  RCTLogInfo(@"[MonkeyTls] WS 校验 %@ -> %@（系统根）", domain, ok ? @"通过" : @"拒绝");
+  return ok;
 }
 
-/** 动态创建 SRSecurityPolicy 的子类；重复调用只建一次。 */
+/** 动态创建 SRSecurityPolicy 的子类；同样不用 dispatch_once，拿不到基类时下次重试。 */
 static Class MonkeyPolicyClass(void) {
   static Class policyClass = Nil;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    Class base = NSClassFromString(@"SRSecurityPolicy");
-    if (base == Nil) {
-      RCTLogWarn(@"[MonkeyTls] 找不到 SRSecurityPolicy，WebSocket 证书固定不可用");
-      return;
+  if (policyClass != Nil) return policyClass;
+
+  Class base = NSClassFromString(@"SRSecurityPolicy");
+  if (base == Nil) {
+    RCTLogWarn(@"[MonkeyTls] 暂时找不到 SRSecurityPolicy，下次建连时重试");
+    return Nil;
+  }
+  const char *name = "MonkeySRWebSocketSecurityPolicy";
+  Class subclass = objc_getClass(name);
+  if (subclass == Nil) {
+    subclass = objc_allocateClassPair(base, name, 0);
+    if (subclass == Nil) return Nil;
+
+    // 1. 关掉 CFNetwork 层校验，否则握手阶段就被拒（-9807）
+    SEL chainSelector = MonkeyChainValidationSelector();
+    Method chainMethod = class_getInstanceMethod(base, chainSelector);
+    const char *chainTypes = chainMethod != NULL ? method_getTypeEncoding(chainMethod) : "c@:";
+    if (!class_addMethod(subclass, chainSelector, (IMP)MonkeyChainValidationDisabled, chainTypes)) {
+      RCTLogWarn(@"[MonkeyTls] 无法覆写 certificateChainValidationEnabled");
     }
-    const char *name = "MonkeySRWebSocketSecurityPolicy";
-    Class subclass = objc_allocateClassPair(base, name, 0);
-    if (subclass == Nil) {
-      subclass = objc_getClass(name);
+
+    // 2. 接住真正的校验
+    SEL evaluateSelector = MonkeyEvaluateSelector();
+    Method evaluateMethod = class_getInstanceMethod(base, evaluateSelector);
+    if (evaluateMethod != NULL) {
+      class_addMethod(subclass, evaluateSelector, (IMP)MonkeyEvaluateServerTrust,
+                      method_getTypeEncoding(evaluateMethod));
     } else {
-      SEL selector = @selector(evaluateServerTrust:forDomain:);
-      Method inherited = class_getInstanceMethod(base, selector);
-      if (inherited != NULL) {
-        class_addMethod(subclass, selector, (IMP)MonkeyEvaluateServerTrust,
-                        method_getTypeEncoding(inherited));
-      }
-      objc_registerClassPair(subclass);
+      RCTLogWarn(@"[MonkeyTls] SRSecurityPolicy 没有 evaluateServerTrust:forDomain:");
     }
-    policyClass = subclass;
-  });
+
+    objc_registerClassPair(subclass);
+  }
+  policyClass = subclass;
   return policyClass;
 }
 
 /** 原 open 的实现指针；swizzle 后由 MonkeyWebSocketOpen 转发过去。 */
 static void (*MonkeyOriginalOpen)(id, SEL) = NULL;
 
-/** 建连前把 policy 换成我们的子类，然后调用原实现。 */
+/**
+ * 造一个「不做 CFNetwork 层校验」的 policy 实例。
+ *
+ * 优先用 SRSecurityPolicy 自己的初始化方法 `initWithCertificateChainValidationEnabled:`：
+ * 它是实例级设置，比覆写 getter 更可靠（内部若直接读 ivar，覆写 getter 就无效）。
+ * 没有这个方法时退回普通 init + 我们覆写的 getter。
+ */
+static id MonkeyMakePolicy(Class policyClass) {
+  if (policyClass == Nil) return nil;
+  SEL selector = NSSelectorFromString(@"initWithCertificateChainValidationEnabled:");
+  if ([policyClass instancesRespondToSelector:selector]) {
+    id allocated = [policyClass alloc];
+    id (*fn)(id, SEL, BOOL) = (id (*)(id, SEL, BOOL))objc_msgSend;
+    id policy = fn(allocated, selector, NO);
+    if (policy != nil) return policy;
+  }
+  return [[policyClass alloc] init];
+}
+
+/**
+ * 建连前决定用哪个 securityPolicy。
+ *
+ * **只对 pin 的来源换成我们的子类**：非 pin 的 wss 连接保留基类的 policy
+ * （CFNetwork 层照常校验、系统根照常生效），不会因为我们的介入而放宽。
+ */
 static void MonkeyWebSocketOpen(id socketInstance, SEL _cmd) {
-  Class policyClass = MonkeyPolicyClass();
-  if (policyClass != Nil) {
-    @try {
-      id policy = [[policyClass alloc] init];
-      [socketInstance setValue:policy forKey:@"securityPolicy"];
-    } @catch (NSException *exception) {
-      RCTLogWarn(@"[MonkeyTls] 设置 WebSocket securityPolicy 失败：%@", exception.reason);
+  NSString *host = nil;
+  @try {
+    // SRWebSocket 的 url 属性是 NSURL
+    NSURL *url = [socketInstance valueForKey:@"url"];
+    if ([url isKindOfClass:[NSURL class]]) host = url.host;
+  } @catch (NSException *exception) {
+    RCTLogWarn(@"[MonkeyTls] 读不到 SRWebSocket 的 url：%@", exception.reason);
+  }
+
+  if (host != nil && [[MonkeyTlsTrust shared] shouldPinHost:host]) {
+    id policy = MonkeyMakePolicy(MonkeyPolicyClass());
+    if (policy != nil) {
+      @try {
+        [socketInstance setValue:policy forKey:@"securityPolicy"];
+        RCTLogInfo(@"[MonkeyTls] WS 使用产品 CA：%@", host);
+      } @catch (NSException *exception) {
+        RCTLogWarn(@"[MonkeyTls] 设置 WebSocket securityPolicy 失败：%@", exception.reason);
+      }
     }
   }
   if (MonkeyOriginalOpen != NULL) MonkeyOriginalOpen(socketInstance, _cmd);
 }
 
 static void MonkeyInstallWebSocketPolicy(void) {
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    Class socket = NSClassFromString(@"SRWebSocket");
-    if (socket == Nil) {
-      RCTLogWarn(@"[MonkeyTls] 找不到 SRWebSocket，WebSocket 证书固定不可用");
-      return;
-    }
-    Method method = class_getInstanceMethod(socket, @selector(open));
-    if (method == NULL) return;
-    MonkeyOriginalOpen = (void (*)(id, SEL))method_getImplementation(method);
-    method_setImplementation(method, (IMP)MonkeyWebSocketOpen);
-    RCTLogInfo(@"[MonkeyTls] 已接管 SRWebSocket 的 securityPolicy");
-  });
+  static BOOL installed = NO;
+  if (installed) return;
+
+  Class socket = NSClassFromString(@"SRWebSocket");
+  if (socket == Nil) {
+    RCTLogWarn(@"[MonkeyTls] 暂时找不到 SRWebSocket，下次注册时重试");
+    return;
+  }
+  Method method = class_getInstanceMethod(socket, @selector(open));
+  if (method == NULL) {
+    RCTLogWarn(@"[MonkeyTls] SRWebSocket 没有 open 方法，无法接管 securityPolicy");
+    return;
+  }
+  MonkeyOriginalOpen = (void (*)(id, SEL))method_getImplementation(method);
+  method_setImplementation(method, (IMP)MonkeyWebSocketOpen);
+  installed = YES;
+  RCTLogInfo(@"[MonkeyTls] 已接管 SRWebSocket 的 securityPolicy");
 }
 
 #pragma mark - TurboModule
@@ -267,17 +523,60 @@ RCT_EXPORT_MODULE(MonkeyTls)
 }
 
 /**
- * 空串表示不 pin，回到系统默认校验。
+ * 空串表示清空全部（退出登录）；非空表示把这台服务器加入受信集合。
+ *
+ * 是加入而不是覆盖：品牌探针会并发探多台服务器，覆盖会让先发的那台失败。
  *
  * 钩子在这里装而不是 +load：+load 时 RN 的类与 SocketRocket 可能还没加载完，
  * 那时 NSClassFromString 会返回 Nil，钩子就永远装不上了。
+ *
+ * **必须带 resolver**：RCT_EXPORT_METHOD 默认派发到模块的 methodQueue 上异步执行，
+ * JS 那边拿到的是 undefined，不会等它跑完。而我们的用法是「先登记来源、再发请求」，
+ * 异步就等于没登记——探针那一步仍然走系统根，-1202。
+ * 带 resolver 后 JS 侧拿到 Promise，await 之后再发请求才是安全的。
  */
-RCT_EXPORT_METHOD(setOrigin : (NSString *)origin) {
+RCT_EXPORT_METHOD(setOrigin
+                  : (NSString *)origin resolver
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject) {
   MonkeyInstallHTTPChallengeHandler();
   MonkeyInstallWebSocketPolicy();
-  [MonkeyTlsTrust shared].pinnedOrigin = MonkeyNormalizeOrigin(origin);
+  MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
+  NSString *normalized = MonkeyNormalizeOrigin(origin);
+  if (normalized == nil) {
+    [policy.pinnedOrigins removeAllObjects];
+  } else {
+    [policy.pinnedOrigins addObject:normalized];
+  }
   RCTLogInfo(@"[MonkeyTls] 受信服务端来源 = %@",
-             [MonkeyTlsTrust shared].pinnedOrigin ?: @"(system default)");
+             policy.pinnedOrigins.count == 0 ? @"(none)"
+                                             : [policy.pinnedOrigins.allObjects componentsJoinedByString:@", "]);
+  resolve(nil);
+}
+
+/**
+ * 诊断用：一次性回答「补丁到底装上没有」。
+ *
+ * 定位 -1202 时全靠肉眼读日志猜，这里把三个关键事实直接给出来：
+ * 补丁装没装、受信集合是什么、包里有没有 CA。
+ * 返回的字段名与 Android / 鸿蒙侧保持一致，方便三端对比。
+ */
+RCT_EXPORT_METHOD(diagnose
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject) {
+  MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
+  Class handler = NSClassFromString(@"RCTHTTPRequestHandler");
+  BOOL handlerInstalled =
+      handler != Nil &&
+      class_getInstanceMethod(
+          handler, NSSelectorFromString(@"URLSession:didReceiveChallenge:completionHandler:")) != NULL;
+  resolve(@{
+    @"platform" : @"ios",
+    @"handlerInstalled" : @(handlerInstalled),
+    @"websocketInstalled" : @(NSClassFromString(@"MonkeySRWebSocketSecurityPolicy") != Nil),
+    @"origins" : policy.pinnedOrigins.allObjects ?: @[],
+    @"caLoaded" : @([policy productCertificate] != NULL),
+  });
 }
 
 @end

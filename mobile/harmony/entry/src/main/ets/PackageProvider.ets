@@ -68,6 +68,11 @@ import MonkeyAppLogsPackage from './applogs/MonkeyAppLogsPackage';
   没有它时用自签证书的服务器连不上（HTTP 与 WebSocket 都是）。
 */
 import MonkeyTlsPackage from './tls/MonkeyTlsPackage';
+/*
+  剪贴板：RNOH 没有实现 RN 的 Clipboard TurboModule，JS 侧调 Clipboard.setString
+  既不报错也不生效，界面还会弹「已复制」。这里补一个原生实现。
+*/
+import MonkeyClipboardPackage from './clipboard/MonkeyClipboardPackage';
 
 export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
   return [
@@ -85,5 +90,6 @@ export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
     new MonkeyHoldingHandPackage(ctx),
     new MonkeyAppLogsPackage(ctx),
     new MonkeyTlsPackage(ctx),
+    new MonkeyClipboardPackage(ctx),
   ];
 }

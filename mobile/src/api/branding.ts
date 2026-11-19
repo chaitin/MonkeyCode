@@ -15,6 +15,7 @@
  */
 
 import { createLogger } from '../lib/log';
+import { setTrustedServerOrigin } from '../lib/tls-trust';
 
 const log = createLogger('branding');
 
@@ -85,8 +86,32 @@ export function parseBranding(value: unknown): Branding | null {
  */
 export async function readBranding(
   serverUrl: string,
-  options: { timeoutMs?: number; fetchImpl?: typeof fetch } = {},
+  options: {
+    timeoutMs?: number;
+    fetchImpl?: typeof fetch;
+    /**
+     * 是否把这台服务器登记为受信来源（用产品 CA 校验它的证书）。
+     *
+     * 默认 false。只有「用户主动指定要连这台服务器」的入口才传 true：
+     * 登录、扫码配对。预热已保存账号的团队名不能传——那是后台批量探测，
+     * 里面可能有公网证书的服务器（如 work.chaitin.net），
+     * 一旦登记就会被产品 CA 校验，直接 CERTIFICATE_VERIFY_FAILED。
+     */
+    trust?: boolean;
+  } = {},
 ): Promise<Branding> {
+  /*
+    先登记受信来源，**并且等它完成**，再发请求。
+
+    这个函数是**登录流程的第一跳**（login-flow 在拿授权码之前先探品牌），
+    而 setTrustedServerOrigin 原本只在登录成功后的 wireSources 里调用——
+    于是探品牌这一步永远走系统根，自签服务器直接 -1202。
+    放在这里等于「用户一旦指定了某台服务器，它就用产品 CA 校验」。
+
+    必须 await：原生方法派发到模块队列异步执行，不等它就发请求等于没登记。
+  */
+  if (options.trust) await setTrustedServerOrigin(serverUrl);
+
   const doFetch = options.fetchImpl ?? fetch;
   const controller = new AbortController();
   const timer = setTimeout(

@@ -76,6 +76,23 @@ class MonkeyTlsTurboModule : public ArkTSTurboModule {
 };
 
 /**
+ * ArkTS 侧 MonkeyClipboardTurboModule 的 CPP 包装。
+ *
+ * setString 是同步方法（ArkTS 侧直接 return），getString 返回 Promise
+ * （async 方法），所以两者用不同的元数据宏——用错的话 JS 会拿到错误形状。
+ */
+class MonkeyClipboardTurboModule : public ArkTSTurboModule {
+ public:
+  MonkeyClipboardTurboModule(const ArkTSTurboModule::Context ctx, const std::string name)
+      : ArkTSTurboModule(ctx, name) {
+    methodMap_ = {
+        ARK_METHOD_METADATA(setString, 1),
+        ARK_ASYNC_METHOD_METADATA(getString, 0),
+    };
+  }
+};
+
+/**
  * ArkTS 侧 MonkeyFileTransferTurboModule 的 CPP 包装。
  *
  * 四个方法都返回 Promise（pick / pickImage / digest / upload 都是 async），
@@ -187,6 +204,9 @@ class MonkeyTurboModuleFactoryDelegate : public TurboModuleFactoryDelegate {
     }
     if (name == "MonkeyTls") {
       return std::make_shared<MonkeyTlsTurboModule>(ctx, name);
+    }
+    if (name == "MonkeyClipboard") {
+      return std::make_shared<MonkeyClipboardTurboModule>(ctx, name);
     }
     if (name == "MonkeyFileTransfer") {
       return std::make_shared<MonkeyFileTransferTurboModule>(ctx, name);

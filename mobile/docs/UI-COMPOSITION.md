@@ -61,6 +61,8 @@ HeroUI 动效通过 Provider 的 `animation: 'disable-all'` 接口控制。自�
 
 设备和模型选择共用 `SheetContent`、`SheetCloseButton` 和 `SheetSelectionIndicator`，授权页复用关闭按钮。列表使用原生 [fitToContents](https://reactnavigation.org/docs/native-stack-navigator/#sheetalloweddetents)，根据实测头部与列表内容确定高度；屏幕边界只负责限制长列表。iOS 底部安全区由原生 detent 提供，JS 不重复添加，最后一个分组不留额外间距。
 
+`SheetContent` 的内部顺序固定为「标题 → 列表宿主 → 列表」：列表外面多包一层 `overflow: hidden` 的 flex 宿主，标题 `flexShrink: 0` 且不透明。原因是 iOS 原生 formSheet 会把面板里第一个 ScrollView 的 frame 重设成整块 sheet 的尺寸（`react-native-screens` 的 `correctScrollViewFrame` 兜底），列表于是从面板原点开始画、盖住标题——设备多到需要滚动时必现（SE2 一类非全面屏尤其明显）。宿主把这次越界裁在标题下方。
+
 过程组的 Accordion 使用 `animation.layout.value` 接口和 `Accordion.Content`；工具组、正文分段、消息列表单元共用 `MESSAGE_LAYOUT_TRANSITION`，保持展开与收起时的移动一致。`MessageFlow` 统一读取减少动态效果设置。
 
 ### 首页可用空间与动效

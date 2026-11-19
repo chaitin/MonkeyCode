@@ -18,6 +18,7 @@ import {
   loadUI,
   resetUIForTests,
   setActiveMachineId,
+  setChatAlignTop,
   setMotionReduced,
   setMotionReducedAuto,
   setSessionGroupCollapsed,
@@ -27,6 +28,35 @@ import {
 beforeEach(async () => {
   await AsyncStorage.clear();
   resetUIForTests();
+});
+
+describe('对话顶部对齐', () => {
+  it('默认打开：老用户没有这个键时也从顶部排', async () => {
+    expect(uiSnapshot().chatAlignTop).toBe(true);
+    await loadUI();
+    expect(uiSnapshot().chatAlignTop).toBe(true);
+  });
+
+  it('关掉后能读回，且明确写的是关闭', async () => {
+    setChatAlignTop(false);
+    expect(uiSnapshot().chatAlignTop).toBe(false);
+    expect(await AsyncStorage.getItem(UI_KEYS.chatAlignTop)).toBe('0');
+
+    resetUIForTests();
+    await loadUI();
+    expect(uiSnapshot().chatAlignTop).toBe(false);
+  });
+
+  it('打开时写 1，重复设置不产生新对象', async () => {
+    const before = uiSnapshot();
+    setChatAlignTop(true);
+    expect(uiSnapshot()).toBe(before);
+    expect(await AsyncStorage.getItem(UI_KEYS.chatAlignTop)).toBeNull();
+
+    setChatAlignTop(false);
+    setChatAlignTop(true);
+    expect(await AsyncStorage.getItem(UI_KEYS.chatAlignTop)).toBe('1');
+  });
 });
 
 describe('任务分组折叠状态', () => {

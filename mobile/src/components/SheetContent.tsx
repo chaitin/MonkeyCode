@@ -97,30 +97,45 @@ export function SheetContent({
         </View>
         <SheetCloseButton onPress={onClose} testID={closeTestID} />
       </View>
-      <ScrollView
-        testID={`${testID}-scroll`}
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.body,
-          bodyInset === 'header' ? styles.bodyHeaderInset : null,
-          { paddingBottom: bottomPadding },
-        ]}
-        automaticallyAdjustContentInsets={false}
-        contentInsetAdjustmentBehavior="never"
-        onContentSizeChange={(_width, contentHeight) =>
-          setBodyHeight(contentHeight)
-        }
-        keyboardShouldPersistTaps="handled"
-      >
-        {children}
-      </ScrollView>
+      {/*
+        列表必须装在一个裁切的宿主里，不能直接挂在面板下。
+
+        iOS 原生 formSheet 会把面板里的 ScrollView 重新铺到面板原点
+        （react-native-screens 的 correctScrollViewFrame 兜底：setFrame 成整个
+        sheet 的尺寸），于是列表从面板顶部开始画，把标题和说明盖住——
+        设备多到需要滚动的机型上必现。多一层 flex 宿主后，即使原生再来改
+        frame，原点也是宿主左上角（标题下方），多出来的高度被裁掉。
+      */}
+      <View style={styles.scrollHost}>
+        <ScrollView
+          testID={`${testID}-scroll`}
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.body,
+            bodyInset === 'header' ? styles.bodyHeaderInset : null,
+            { paddingBottom: bottomPadding },
+          ]}
+          automaticallyAdjustContentInsets={false}
+          contentInsetAdjustmentBehavior="never"
+          onContentSizeChange={(_width, contentHeight) =>
+            setBodyHeight(contentHeight)
+          }
+          keyboardShouldPersistTaps="handled"
+        >
+          {children}
+        </ScrollView>
+      </View>
     </View>
   );
 }
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    panel: { flexGrow: 0, flexShrink: 1 },
+    panel: { flexGrow: 0, flexShrink: 1, overflow: 'hidden' },
     header: {
+      // 标题永远压不住：内容再怎么被原生挪位置，也从标题下沿开始。
+      flexShrink: 0,
+      zIndex: 1,
+      backgroundColor: theme.color.bgSubtle,
       flexDirection: 'row',
       alignItems: 'flex-start',
       gap: theme.space.gap,
@@ -143,6 +158,8 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.section,
       color: theme.color.textSecondary,
     },
+    /** 列表宿主：原生若把 ScrollView 撑到整块 sheet，也只在这里面溢出，被裁掉。 */
+    scrollHost: { flexGrow: 0, flexShrink: 1, overflow: 'hidden' },
     scroll: { flexGrow: 0, flexShrink: 1 },
     body: { paddingHorizontal: theme.space.gap + 2 },
     bodyHeaderInset: { paddingHorizontal: theme.space.md + 4 },

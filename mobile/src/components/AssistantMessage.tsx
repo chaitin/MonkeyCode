@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Markdown 渲染、ToolCallCard、Clipboard / showToast 与 theme token。
+ * [INPUT]: 依赖 Markdown 渲染、ToolCallCard、src/lib/clipboard 的 copyText / showToast 与 theme token。
  * [OUTPUT]: 助手消息：正文始终按源顺序保留在主层，工具可折叠；首个工具、完成和错误不重挂已有正文；隐藏 thought，无可展示内容不生成空壳，无正文不显示复制；名行只留头像与名称，轮次结束后操作行右侧显示「结束于 X · 用时 Y」。
  * [POS]: 聊天页助手侧的唯一渲染点；按 part 类型分派，未知类型已在归一阶段丢弃。
  * [PROTOCOL]: 稳定分段见 docs/UI-COMPOSITION.md「对话轮次与执行过程」，不推断 commentary / final。
@@ -7,7 +7,6 @@
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Clipboard,
   Image,
   ScrollView,
   StyleSheet,
@@ -32,6 +31,7 @@ import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { Icon } from '../ui/Icon';
 import { showToast } from '../ui/toast';
+import { copyText } from '../lib/clipboard';
 import { roleDisplayName, type AssistantRole } from '../store/role';
 import type {
   ChatMessage,
@@ -688,15 +688,13 @@ function ActionRow({
       return;
     }
     /*
-      Clipboard 已从 RN 核心标记废弃，但仍是三端唯一零依赖的实现；
-      鸿蒙端 RNOH 不保证提供它，所以取不到时退回提示「手动选择文本」，
-      而不是让整条消息因为一次复制崩掉。
+      走 src/lib/clipboard 的统一入口而不是 RN 的 Clipboard：
+      RNOH 没有实现 Clipboard TurboModule，直接调它不报错也不生效，
+      界面还会弹「已复制」——用户粘贴出来是空的。
+      统一入口在鸿蒙上走原生 MonkeyClipboard，真的失败会抛错。
     */
     try {
-      if (!Clipboard || typeof Clipboard.setString !== 'function') {
-        throw new Error('clipboard_unavailable');
-      }
-      Clipboard.setString(text);
+      copyText(text);
     } catch {
       showToast(t('common.copyUnsupported'));
       return;

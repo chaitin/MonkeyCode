@@ -7,6 +7,7 @@
 import {
   APP_LINK_PAIR_URL,
   PAIR_SCHEME,
+  isAppDownloadQr,
   isPairLink,
   parsePairPayload,
 } from '../src/lib/qr-payload';
@@ -129,5 +130,39 @@ describe('parsePairPayload', () => {
         ),
       ),
     ).toBe(false);
+  });
+});
+
+describe('isAppDownloadQr', () => {
+  test('识别桌面端配对弹层第一步的下载码', () => {
+    // 与 apps/web/src/shared/links.ts 的 MOBILE_APP_DOWNLOAD_URL 一致
+    expect(isAppDownloadQr('https://work.baizhi.cloud/#clients')).toBe(true);
+  });
+
+  test('忽略尾斜杠、utm 来源参数与路径大小写差异', () => {
+    for (const value of [
+      'https://work.baizhi.cloud/#clients',
+      'https://work.baizhi.cloud#clients',
+      'https://work.baizhi.cloud/#Clients',
+      'https://www.work.baizhi.cloud/#clients',
+      'https://work.baizhi.cloud/#clients?utm_source=monkeyai-desktop',
+      'https://work.baizhi.cloud/clients',
+      '  https://work.baizhi.cloud/#clients  ',
+    ]) {
+      expect(isAppDownloadQr(value)).toBe(true);
+    }
+  });
+
+  test('登录二维码与其他网址都不算下载码', () => {
+    for (const value of [
+      payload(),
+      'https://work.baizhi.cloud/',
+      'https://work.baizhi.cloud/#other',
+      'https://evil.example/#clients',
+      'not a url',
+      '',
+    ]) {
+      expect(isAppDownloadQr(value)).toBe(false);
+    }
   });
 });
