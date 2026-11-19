@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 package-config 的宿主路径与目标、产物版本、WebDAV 环境变量及 Node HTTP/HTTPS、文件流。
- * [OUTPUT]: 校验 WebDAV URL、可选构建前缀与版本目录，递归创建目录并流式上传产物；输出 configured 供发行 CI 选择 GitHub artifact。
+ * [OUTPUT]: 校验 WebDAV URL，递归建目录并流式上传产物；支持校验 GET 成功响应的字节流，输出 configured 供 CI 选择归档位置。
  * [POS]: 桌面、鸿蒙与 Android 的 WebDAV 上传入口；tag 发行落在 release/<tag>/<平台>/<架构>，PR/main 落在 builds/ 前缀下；Win7/mobile 来源独立，凭据仅用于 Basic Auth 且不写日志。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -106,8 +106,8 @@ export function artifactFiles(sources) {
   return files.sort((a, b) => Number(/\.ya?ml$/i.test(a.path)) - Number(/\.ya?ml$/i.test(b.path)))
 }
 
-/** 请求不跟随重定向，错误只输出状态码；每次重试重新打开文件，安装包不会整段读进内存。 */
-export function webdavRequest(url, { method, authorization, file, headers = {}, insecure = false, timeout = 180_000 }) {
+/** 上传时流式读取文件。GET 返回 200 时可用 verifyResponse 校验响应流；请求不跟随重定向。 */
+export function webdavRequest(url, { method, authorization, file, headers = {}, insecure = false, timeout = 180_000, verifyResponse }) {
   return new Promise((resolve, reject) => {
     const req = (url.startsWith('https:') ? https : http).request(url, {
       method,
@@ -117,8 +117,18 @@ export function webdavRequest(url, { method, authorization, file, headers = {}, 
         ...(authorization ? { authorization } : {}),
         ...(file ? { 'content-length': statSync(file).size, 'content-type': 'application/octet-stream' } : { 'content-length': 0 }),
       },
-    }, response => {
+    }, async response => {
       response.on('error', () => reject(new Error('WebDAV 响应中断')))
+      if (verifyResponse && response.statusCode === 200) {
+        try {
+          await verifyResponse(response)
+          resolve(200)
+        } catch (error) {
+          reject(error)
+          response.destroy()
+        }
+        return
+      }
       response.on('end', () => resolve(response.statusCode ?? 0))
       response.resume()
     })

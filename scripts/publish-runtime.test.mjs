@@ -1,17 +1,19 @@
 /**
  * [INPUT]: 依赖真实本地 HTTP/WebDAV 替身、发行签名和隔离产物。
- * [OUTPUT]: 验证 x64/arm64 独立平台目录和带版本文件，专用根公开下载后才更新 latest.json、共享根只暂存，损坏与同版本覆盖会停止发布；发布中重建本地目录不改变本次文件快照。
+ * [OUTPUT]: 验证 CI 按目标架构构建、验收和上传。共享 WebDAV 在 desktop/runtime 下暂存两个架构，专用根校验公开下载；同时覆盖文件快照、损坏与版本覆盖。
  * [POS]: Headless 发布链路回归；不访问或写入正式下载源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath } from './runtime-release.mjs'
 import { publishRuntime } from './publish-runtime.mjs'
 import { webdavRequest } from './artifact-webdav.mjs'
@@ -25,7 +27,7 @@ async function fixture(t, { fallback = false, arch = 'x64' } = {}) {
   let corrupt = false
   const server = createServer(async (req, res) => {
     const upload = req.url.startsWith('/upload/')
-    const relative = upload ? req.url.slice('/upload/'.length) : (fallback ? 'runtime/' : '') + req.url.slice('/public/runtime/'.length)
+    const relative = upload ? req.url.slice('/upload/'.length) : (fallback ? 'desktop/runtime/' : '') + req.url.slice('/public/runtime/'.length)
     calls.push(`${req.method} ${req.url}`)
     if (upload && req.headers.authorization !== 'Basic ' + Buffer.from('user:test-password').toString('base64')) { res.writeHead(401); res.end(); return }
     if (!upload) assert.equal(req.headers.authorization, undefined)
@@ -110,10 +112,11 @@ for (const arch of ['x64', 'arm64']) {
   test(`${arch}: first publication from the shared WebDAV root stages runtime without public verification`, async t => {
     const f = await fixture(t, { fallback: true, arch })
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
-    assert.ok(f.calls.indexOf('MKCOL /upload/runtime/') < f.calls.indexOf('MKCOL /upload/runtime/linux/'))
-    assert.ok(f.files.has(`runtime/linux/${arch}/latest.json`))
-    assert.ok(f.files.has(`runtime/linux/${arch}/monkeyai-runtime-26.1019.7-linux-${arch}`))
-    assert.ok(f.files.has(`runtime/linux/${arch}/LICENSES-26.1019.7.txt`))
+    assert.deepEqual([...f.files.keys()], [
+      `desktop/runtime/linux/${arch}/monkeyai-runtime-26.1019.7-linux-${arch}`,
+      `desktop/runtime/linux/${arch}/LICENSES-26.1019.7.txt`,
+      `desktop/runtime/linux/${arch}/latest.json`,
+    ])
     // 共享根没有公开映射：上传后不访问公开产物，也不回读公开索引；上传前只读取一次频道以拒绝降级。
     assert.equal(f.calls.includes('GET /public/runtime/' + runtimeArtifactPath(f.manifest.version, arch)), false)
     assert.equal(f.calls.filter(call => call === 'GET /public/runtime/' + runtimeChannelPath(arch)).length, 1)
@@ -130,6 +133,19 @@ for (const arch of ['x64', 'arm64']) {
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
     assert.ok(f.files.has(`linux/${arch}/latest.json`))
   })
+
+  for (const name of ['binary', 'license']) {
+    test(`${arch}: shared WebDAV refuses a conflicting ${name} before updating the channel`, async t => {
+      const f = await fixture(t, { arch, fallback: true })
+      const relative = name === 'binary' ? f.manifest.artifacts[0].path : runtimeLicensePath(f.manifest.version, arch)
+      const existing = Buffer.from(readFileSync(join(f.directory, relative)))
+      existing[0] ^= 1
+      f.files.set('desktop/runtime/' + relative, existing)
+      await assert.rejects(publishRuntime(f.directory, { arch, environment: f.environment, log() {} }), /checksum mismatch/)
+      assert.deepEqual(f.files.get('desktop/runtime/' + relative), existing)
+      assert.ok(!f.calls.includes(`PUT /upload/desktop/runtime/${runtimeChannelPath(arch)}`))
+    })
+  }
 
   test(`${arch}: a corrupt public route cannot promote a downloaded version`, async t => {
     const f = await fixture(t, { arch }); f.corrupt()
@@ -178,11 +194,30 @@ test('配置了上传根才算交付给 WebDAV，未配置时工作流仍归档 
   }
 })
 
-test('runtime 工作流只在上传根缺失时归档 GitHub artifact', () => {
+test('runtime 工作流按架构构建、验收和上传，分别归档 GitHub artifact', () => {
   const workflow = load(readFileSync(new URL('../.github/workflows/runtime.yml', import.meta.url), 'utf8'))
-  const publish = workflow.jobs.linux.steps.find(step => step.name === 'Publish and verify public downloads')
+  const job = workflow.jobs.linux
+  assert.deepEqual(job.strategy.matrix.arch, ['x64', 'arm64'])
+  assert.equal(job.env.RUNTIME_ARCH, '${{ matrix.arch }}')
+  const build = job.steps.find(step => step.name === 'Build single-file runtime')
+  assert.match(build.run, /package-runtime\.mjs --arch "\$RUNTIME_ARCH"/)
+  assert.match(build.run, /package-runtime\.mjs --development --arch "\$RUNTIME_ARCH"/)
+  const verify = job.steps.find(step => step.run?.includes('scripts/test-runtime-install.mjs'))
+  assert.match(verify.run, /--arch "\$RUNTIME_ARCH"/)
+  const publish = job.steps.find(step => step.name === 'Publish and verify public downloads')
   assert.equal(publish.id, 'publish')
-  const upload = workflow.jobs.linux.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
+  assert.match(publish.run, /--arch "\$RUNTIME_ARCH"/)
+  const upload = job.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
+  assert.equal(upload.with.name, 'monkeyai-runtime-linux-${{ matrix.arch }}')
   // 与 desktop.yml 同一套：脚本输出 configured，避免在 if 里直接引用 Secret。
   assert.equal(upload.if, "steps.publish.outputs.configured != 'true'")
+})
+
+test('CI 未配置 WebDAV 时，发布入口成功返回 configured=false 供后续归档', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'runtime-publish-ci-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const output = join(directory, 'output')
+  const script = fileURLToPath(new URL('./publish-runtime.mjs', import.meta.url))
+  execFileSync(process.execPath, [script, '--arch', 'arm64'], { env: { GITHUB_OUTPUT: output }, stdio: 'pipe' })
+  assert.equal(readFileSync(output, 'utf8').trim(), 'configured=false')
 })

@@ -16,12 +16,12 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - platformRelease 对所有平台统一合并跳版日志：完整归档中「上一平台发布版 < 版本 ≤ 本次平台发布版」的原始条目按数值版本升序串接，跳版条目在本版日志之前；首次发布汇总此前归档，无后续发布的日志不倒灌。先按完整历史分段合并，再截取最近五版。只生成公开投影，不修改私有原始日志或擅自去重；重复生成幂等，勘误、补标、撤回自动重算区间。
 - `mobile-release-info.test.mjs`、`mobile-webdav-state.test.mjs`、`publish-mobile-release.test.mjs`：移动日志、真实工具输出解析、WebDAV ETag/条件请求、发布顺序、平台状态、幂等编辑、iOS 渠道与 TestFlight 链接、dry-run 与锁边界；纳入 test:mobile-ota。
 - `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、main/tag 与手动触发、Android 的 Linux x64 容器和持久缓存、iOS 的 macOS ARM64 构建机及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。
-- `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；PR/main 构建不覆盖 tag 发行目录。
+- `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；支持 runtime 发布器通过 `webdavRequest` 校验 HTTP 200 响应流。PR/main 构建不覆盖 tag 发行目录。
 - `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
 - `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
 - `runtime-release.test.mjs`：验证两种架构的版本产物、单公钥验签、架构错配拒绝、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖。
-- `publish-runtime.mjs`：首次联网前复制并校验本次发行快照，上传期间不再读取可重建的输出目录，成功或失败都删除快照；沿共享上传根创建 runtime/linux/<arch>，--arch 默认 x64；上传不可覆盖的版本文件；配置专用上传根时核验公开下载后更新同目录 latest.json，沿用共享根时只暂存、不访问公开下载。
-- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根暂存时不访问公开下载、发布中重建输出的隔离、损坏路由与覆盖拒绝。
+- `publish-runtime.mjs`：首次联网前复制并校验本次发行快照，上传期间不再读取可重建的输出目录，成功或失败都删除快照；沿共享上传根创建 `desktop/runtime/linux/<arch>/`，--arch 默认 x64；上传不可覆盖的版本文件，遇到 HTTP 412 时从 WebDAV 流式读取已有文件并校验大小和 SHA-256；配置专用上传根时核验公开下载后更新同目录 latest.json，沿用共享根时先读取公开索引检查版本，再暂存程序、许可和索引。
+- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根下的 `desktop/runtime/` 暂存路径、CI 架构参数、无上传根时的归档回退、发布中重建输出的隔离及同名文件冲突。
 - `runtime-installer-config.mjs`：从公开下载根和单公钥生成安装配置；required 用于正式打包和发布预检，开发可缺省，错误不泄露密钥。
 - `runtime-installer-config.d.mts`：上述构建配置与正式发行必填选项的类型边界。
 - `test-runtime-install.mjs`：--arch 选择 x64/arm64，测试程序、Docker 平台和缓存保持一致；bash、tcsh 各用全新 systemd 容器验收完整生命周期；普通容器另验自动手动模式、直接启动和维护互斥；复用测试与发行物，不挂载宿主数据。

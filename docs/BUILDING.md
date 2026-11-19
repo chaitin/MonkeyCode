@@ -293,7 +293,7 @@ pnpm test:runtime-install --arch arm64
 | `MONKEYAI_RUNTIME_SIGNING_KEY` | 仅 runtime 构建步骤读取的 Ed25519 PKCS#8 PEM 私钥 |
 | `MONKEYAI_RUNTIME_PUBLIC_KEY` | 对应的 SPKI PEM 公钥；Desktop 正式打包和发布上传必填，runtime 组包若提供则核验与私钥匹配 |
 | `MONKEYAI_RUNTIME_UPLOAD_URL` | 可选的 runtime 专用 WebDAV 根，直接对应公开的 `/runtime/` 文件集合；配置后发布才会校验公开下载 |
-| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `runtime/`；只做暂存，不校验公开下载，公开发布由外部流程完成 |
+| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `desktop/runtime/`；只做暂存，不校验公开下载，公开发布由外部流程完成 |
 
 发行只配置一对密钥。公钥在 Actions Variables 配置，私钥与上传凭据使用 Secrets。Desktop 工作流只接收公钥；签名私钥和上传凭据从 Go、引擎及前端构建子进程环境中剥离。不要将私钥写入 public key 配置。
 
@@ -305,11 +305,11 @@ pnpm test:runtime-install --arch arm64
 pnpm publish:runtime --arch arm64
 ```
 
-`publish:runtime` 验证本地签名与文件摘要，首次联网前复制并核验私有快照；后续上传均读取该快照，原输出目录重建不改变本次发行。成功或失败都会清理快照。发布使用 `If-None-Match: *` 保护带版本号的程序和许可。配置专用上传根时，随后从公开 URL 下载核对字节，最后只更新所选架构的 `linux/<arch>/latest.json`；沿用共享 `ARTIFACTS_WEBDAV` 时只上传并在共享根更新索引，作为待发布快照，不访问公开源。该 JSON 同时包含 keyId、base64 payload 和签名。沿用 ARTIFACTS_WEBDAV 时，先在该根创建 runtime/，再创建所选的 linux/<arch>/ 目录；后续版本共用目录并保留旧文件。专用上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不更新索引。共享根只保证暂存快照完整，公开校验由外部发布流程负责。
+`publish:runtime` 验证本地签名与文件摘要，首次联网前复制并核验私有快照；后续上传均读取该快照，原输出目录重建不改变本次发行。成功或失败都会清理快照。发布使用 `If-None-Match: *` 保护带版本号的程序和许可。如果同名文件已存在，脚本从 WebDAV 回读并比对大小和 SHA-256。内容冲突时发布失败，保留原索引。配置专用上传根时，随后从公开 URL 下载核对字节，最后只更新所选架构的 `linux/<arch>/latest.json`；沿用共享 `ARTIFACTS_WEBDAV` 时，先读公开索引以防版本降级，再暂存文件和签名索引。该 JSON 同时包含 keyId、base64 payload 和签名。共享 WebDAV 下的完整目录为 `desktop/runtime/linux/x64/` 和 `desktop/runtime/linux/arm64/`。脚本逐级创建目录，后续版本在同一架构目录中保留旧文件。专用上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不更新索引。共享根只保证暂存快照完整，公开校验由外部发布流程负责。
 
 例如公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，则专用上传根应指向该公开根下 `/runtime/` 对应的 WebDAV 地址，并把 `dist/runtime/linux/x64/` 的文件上传到对应的 `runtime/linux/x64/` 目录。索引地址是其下的 `latest.json`；先上传程序与许可，再更新索引。公开目录沿用 Desktop 的“平台／架构目录 + 带版本文件名”规则；构建归档的版本目录不参与客户端下载寻址。
 
-`.github/workflows/runtime.yml` 仍默认构建 x64，支持版本 tag 正式发布和手动开发构建；ARM64 当前通过上述命令单独构建、验收和发布。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页显式选择目标设备的 x64 或 ARM64；核验对应频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
+`.github/workflows/runtime.yml` 在版本 tag 发行和手动开发构建中均运行 x64、ARM64 两个任务。每个任务使用同一架构参数打包并验收。ARM64 任务在 x64 runner 上启用 QEMU 运行安装测试容器。发布时各自上传对应架构的产物。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页显式选择目标设备的 x64 或 ARM64；核验对应频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
 
 独立包的更新源与公钥编入 bundle-info 的 updates 字段。正式构建从签名私钥导出唯一公钥，签名标识固定为 `runtime-v1`。已安装命令 `sudo monkeyai-runtime upgrade` 使用该信任根检查当前运行架构的索引，下载校验完成后按安装模式升级。未发布索引或开发包缺少可信公钥时，可直接运行新文件，例如 `sudo ./monkeyai-runtime-26.1029.2-linux-x64 upgrade`。
 
