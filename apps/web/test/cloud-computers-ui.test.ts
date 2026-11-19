@@ -235,6 +235,20 @@ test('successful history does not imply a ready connection and an empty history 
   assert.equal(dialog.querySelectorAll('time').length, 20)
 })
 
+test('a stale observation explains why Open is unavailable until a fresh ready observation arrives', async t => {
+  const f = await fixture(t, { environment: { ...e, stale: true, connectable: false, runtime_ready: false } })
+  const status = f.node.querySelector('[data-cloud-status=offline]')
+  assert.ok(status)
+  assert.equal(status.textContent, 'settings.cloudComputers.states.offline')
+  assert.equal(status.getAttribute('title'), 'settings.cloudComputers.offlineHint')
+  assert.equal(f.buttons('settings.devices.openAction').length, 0)
+  await f.click(e.name)
+  assert.match(f.node.querySelector('[role=dialog]')?.textContent ?? '', /cloudComputers\.offlineHint/)
+  f.listing({ data: { items: [e], page: 1, page_size: 20 } }); await f.refresh()
+  assert.equal(f.node.querySelector('[data-cloud-status=offline]'), null)
+  assert.equal(f.buttons('settings.devices.openAction')[0]?.disabled, false)
+})
+
 test('process running waits for readiness; read failures preserve the snapshot but disable opening', async t => {
   const f = await fixture(t, { environment: { ...e, connectable: false } })
   assert.equal(f.buttons('settings.devices.openAction').length, 0)

@@ -51,6 +51,7 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
     {active.length > 0 && <ul data-cloud-list="active" className="divide-y divide-border/50 overflow-hidden rounded-lg bg-muted/35">
       {active.map(environment => {
         const status = environmentState(environment)
+        const statusLabel = t(`${prefix}states.${status}`)
         const removed = environment.desired === 'deleted'
         const connectable = environmentConnectable(environment)
         const canStart = environmentCanStart(environment)
@@ -65,8 +66,8 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
             {connecting && <Spinner className="size-3" />}{t(connecting ? 'settings.devices.opening' : 'settings.devices.openAction')}
             {!connecting && <HugeiconsIcon icon={ArrowUpRight01Icon} size={14} className="size-3.5" aria-hidden="true" />}
           </Button> : canStart ? <Button size="sm" variant="secondary" className="col-start-3 row-start-1 min-w-14 justify-self-start max-sm:row-span-2" disabled={!state.canChange} onClick={() => setConfirmation({ action: 'start', environment })}>{t(`${prefix}actions.start`)}</Button>
-            : <span data-cloud-status={status} title={t(`${prefix}states.${status}`)} className={`flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs max-sm:col-start-2 max-sm:col-span-2 max-sm:row-start-2 max-sm:mt-0.5 ${status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>
-            <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dot}`} /><span className="truncate">{t(`${prefix}states.${status}`)}</span>
+            : <span data-cloud-status={status} title={status === 'offline' ? t(prefix + 'offlineHint') : statusLabel} className={`flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs max-sm:col-start-2 max-sm:col-span-2 max-sm:row-start-2 max-sm:mt-0.5 ${status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>
+            <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dot}`} /><span className="truncate">{statusLabel}</span>
           </span>}
           <div className="col-start-4 row-start-1 max-sm:row-span-2">
             <ResourceActions name={environment.name}>

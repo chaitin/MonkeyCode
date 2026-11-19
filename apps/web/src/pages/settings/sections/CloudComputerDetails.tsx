@@ -42,6 +42,7 @@ export function CloudComputerDetails({ initial, client, canChange, onUpgrade, ac
     return () => { canceled = true; clearTimeout(timer) }
   }, [client, initial.id, page])
   const p = 'settings.cloudComputers.'
+  const status = environmentState(environment)
   const billing = environment.billing
   const usage = environment.usage
   const error = failure || actionError
@@ -50,7 +51,7 @@ export function CloudComputerDetails({ initial, client, canChange, onUpgrade, ac
     usage?.memory_bytes != null && t(p + 'usedMemory', { memory: Number((usage.memory_bytes / 1024 ** 3).toFixed(2)) }),
   ].filter(Boolean).join(' · ')
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}><DialogContent className="max-h-[85vh] overflow-auto sm:max-w-md">
-    <DialogHeader><DialogTitle className="break-words pr-6">{environment.name}</DialogTitle><DialogDescription>{t(`${p}states.${environmentState(environment)}`)}</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle className="break-words pr-6">{environment.name}</DialogTitle><DialogDescription>{status === 'offline' ? t(p + 'offlineHint') : t(`${p}states.${status}`)}</DialogDescription></DialogHeader>
     {error && <p role="alert" className="text-sm text-destructive">{t(`${p}errors.${error}`, { defaultValue: t(`${p}errors.unavailable`) })}</p>}
     <dl className="flex flex-wrap justify-between gap-x-4 gap-y-2 rounded-lg bg-muted/35 p-3 text-sm">
       <dt className="text-muted-foreground">{t(`${p}spec`)}</dt><dd>{t(`${p}resources`, { cpu: environment.spec.resource.cpu_millis / 1000, memory: Number((environment.spec.resource.memory_bytes / (1024 ** 3)).toFixed(2)) })}</dd>
