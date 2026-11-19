@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、文档就绪后的批注与键盘接管及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
+ * [OUTPUT]: 提供批注原标签只读定位及 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、文档就绪后的批注与键盘接管及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图及独立可信批注浮层；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -431,9 +431,17 @@ export class BrowserHost {
     if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:state', { ...page.state, closed: true })
   }
 
-  async annotate(owner: WorkspaceOwner, scope: BrowserTarget, command: BrowserAnnotationCommand): Promise<void> {
+  async annotate(owner: WorkspaceOwner, scope: BrowserTarget, command: BrowserAnnotationCommand): Promise<BrowserTarget | void> {
+    if (command.type === 'locate') {
+      const page = [...this.pages.values()].find(page => page.owner === owner && page.scope.accountId === scope.accountId && !page.view.webContents.isDestroyed() && page.annotations?.hasAnnotation(command.id, command.itemId))
+      if (!page) throw new Error('原网页已关闭或内容已变化，无法定位这条批注')
+      return { accountId: page.scope.accountId, sessionId: page.scope.sessionId, tabId: page.tabId }
+    }
     const page = this.pages.get(this.key(owner, scope))
-    if (!page || page.view.webContents.isDestroyed()) return
+    if (!page || page.view.webContents.isDestroyed()) {
+      if (command.type === 'edit') throw new Error('原网页已关闭，无法修改这条批注')
+      return
+    }
     if (command.type === 'stop' || command.type === 'result') { await page.annotations?.command(command); return }
     if (!page.nativeVisible) throw new Error('网页暂时被界面遮挡，请关闭浮层后重试')
     if (!page.state.documentReady || page.state.error) throw new Error(ErrorCode.annotationPageUnavailable)

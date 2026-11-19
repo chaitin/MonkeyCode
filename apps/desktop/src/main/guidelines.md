@@ -4,6 +4,8 @@
 
 内部能力地图见 [capabilities/guidelines.md](capabilities/guidelines.md)。
 
+批注 locate 命令由 workspace-host 校验有界 ID，browser-host 只在同工作台、同账号的现存批注记录中定位原会话和标签，不创建页面、不导航、不打开编辑器；edit 在原页面失效时明确报错。
+
 成员清单：
 
 - `app-window.ts`：统一主窗口与附属窗口的尺寸、屏幕内错位、标题栏和主题订阅；主窗口关窗收进托盘，附属窗口正常销毁。

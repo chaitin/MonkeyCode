@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收可见网页、可信工作台身份、固定截图保存器和草稿回执。
- * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、选择态真实悬入接回键盘、独立可信编号兜底、截图写入剪贴板后的原生成功提示、工具条提示空间、可信预览回滚、目标证据保真及显式发送。
+ * [OUTPUT]: 原始批注查找与失效编辑明确报错、文字/属性草稿退出恢复、失效目标重选、选择态真实悬入接回键盘、独立可信编号兜底、截图写入剪贴板后的原生成功提示、工具条提示空间、可信预览回滚、目标证据保真及显式发送。
  * [POS]: 宿主编排实时页面与独立可信视图；只有显式工具条发送才请求既有聊天发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,6 +49,7 @@ export class BrowserAnnotationSession {
   private disposed = false
   private deferredSync?: BrowserAnnotation[]
   get isDisposed() { return this.disposed }
+  hasAnnotation(id: string, itemId: string) { return !this.disposed && Boolean(this.records.get(id)?.annotation.items.some(item => item.id === itemId)) }
   constructor(
     private owner: WorkspaceOwner,
     private scope: BrowserTarget,
@@ -107,9 +108,10 @@ export class BrowserAnnotationSession {
       const record = this.records.get(command.id)
       if (record && command.annotation) record.annotation = command.annotation
       const item = record?.annotation.items.find(value => value.id === command.itemId)
-      if (!record || !item || this.pending) return
+      if (!record || !item) throw new Error('原网页内容已变化，无法定位这条批注')
+      if (this.pending) throw new Error('批注正在保存，请稍后再修改')
       const anchor = annotationCaptureAnchor(this.contents, command.id, item.point)
-      if (!anchor) return
+      if (!anchor) throw new Error('原网页内容已变化，无法定位这条批注')
       this.generation++; this.runtime.cancelPick(); this.runtime.setActive(true); this.active = true
       this.current = { capture: { ...record.capture, rect: item.rect, point: item.point, target: item.target }, anchor, text: this.propertyTexts.get(item.id) ?? item.text, itemId: item.id, number: item.number }
       this.editorOffset = { x: 0, y: 0 }

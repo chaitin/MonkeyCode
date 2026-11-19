@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计准入订阅、WorkbenchTools、WorkspacePanel、画布内容及显式工具开关。
- * [OUTPUT]: 为所有会话装配同一棵工具树，启用画布或交换面板不重挂文件与终端；节点预览打开对应浏览器内容，整份 PPT 预览由画布自行发起；将页面提供的产物卡片透传到文件面板，保留双列样式与草稿操作。
+ * [OUTPUT]: 附件修改优先展示原始实时网页且不重载；为所有会话装配同一棵工具树，启用画布或交换面板不重挂文件与终端；节点预览打开对应浏览器内容，整份 PPT 预览由画布自行发起；将页面提供的产物卡片透传到文件面板，保留双列样式与草稿操作。
  * [POS]: SessionPage 的工具组合层；显式 HTML 文件导航优先于画布预览和检索占用；设计能力只扩展画布和浏览器内容，保留通知与重同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,12 +45,13 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
   const designAvailable = useDesignAvailable()
   const remote = windowTarget()?.transport === 'relay'
   const [researchHold, setResearchHold] = useState(false)
+  const annotationBrowser = useWorkspacePanel(state => state.views[`${scope.accountId}:${scope.sessionId}`]?.annotationBrowser)
   // 设计预览需要应用内视图；鸿蒙仅保留普通工具里的个人浏览器。
   const embeddedBrowser = host.platform !== 'ohos'
   const [previewNodeId, setPreviewNodeId] = useState<string>()
   const leaseId = `canvas:${sessionId}`
   const browserActive = design && !remote && embeddedBrowser && panels.includes('browser')
-  const canvasBrowserActive = browserActive && !navigation?.file
+  const canvasBrowserActive = browserActive && !navigation?.file && !annotationBrowser
   // 通知恢复后补读断线期间的画布与设计状态，不改变用户的面板开关。
   useEffect(() => design ? onDesignNotification({
     canvasChanged: value => useDesignCanvas.getState().changed(value),
@@ -95,7 +96,7 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
         ? cloneElement(children, { onPreview: openPreview } as Record<string, unknown>)
         : children}</div>}
       renderPanel={(tool, active) => {
-        if (tool !== 'browser' || !design || navigation?.file || (remote && !preview)) return <WorkspacePanel annotation={annotation} cwd={cwd} files={files} renderDeliverable={renderDeliverable} fixedTab={tool} active={active} navigationOnly={deck}
+        if (tool !== 'browser' || !design || annotationBrowser || navigation?.file || (remote && !preview)) return <WorkspacePanel annotation={annotation} cwd={cwd} files={files} renderDeliverable={renderDeliverable} fixedTab={tool} active={active} navigationOnly={deck}
           browserControl={host.features?.browserControl !== false && <BrowserControlPanel scope={scope} active={active && tool === 'browser'} />} />
         return <div className={`design-surface-pane ${preview ? 'is-preview' : 'is-browser'}`}>
           {researchHold ? <BrowserPane annotation={annotation} scope={scope} active={active} navigation={null} navigationOnly={deck} />

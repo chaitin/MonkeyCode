@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实 Electron、生产 BrowserHost/原生批注视图、React 组件与动态 Canvas。
  * [OUTPUT]: 记录实际视口遮挡来源，验证工具条截图写入真实剪贴板、不遮挡网页的剪贴板复制成功提示及未发送编号和输入持续可见、统一点选/拖选、空格与编号放行、属性草稿恢复、失效目标重选及明确发送门禁。
- * [POS]: --space 单独验证工具栏返回选取区接回键盘、空格点击及松开恢复，编辑中不抢焦点；隔离 profile 与回环网页；不访问用户会话，不调用模型；--legacy 使用正式兼容构建与 CSS 转换验证 Electron 22；--display 单独验证就绪、提示关闭、顶层弹窗及独立编号；附加 --capture 直接开启批注，只聚焦截图路径，不检查入口悬浮提示，不冒充系统焦点验收。
+ * [POS]: --space 单独验证工具栏返回选取区接回键盘、空格点击及松开恢复，编辑中不抢焦点；--edit 单独验证编号重开、附件返回原标签编辑、弹窗退场门禁、窄窗输入和删除同步，使用不可聚焦验收窗口避免真实键盘干扰，不依赖系统前台焦点。隔离 profile 与回环网页；不访问用户会话，不调用模型；--legacy 使用正式兼容构建与 CSS 转换验证 Electron 22；--display 单独验证就绪、提示关闭、顶层弹窗及独立编号；附加 --capture 直接开启批注，只聚焦截图路径，不检查入口悬浮提示，不冒充系统焦点验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -14,8 +14,9 @@ import { electronBinary, electronEnvironment } from './electron-environment.mjs'
 import { buildWin7Css } from '../../../scripts/build-win7-css.mjs'
 const root = fileURLToPath(new URL('../../..',import.meta.url))
 const legacy = process.argv.includes('--legacy')
+const editOnly = process.argv.includes('--edit')
 const spaceOnly = process.argv.includes('--space')
-const display = process.argv.includes('--display')
+const display = process.argv.includes('--display') || editOnly
 const captureOnly = process.argv.includes('--capture')
 const pendingImages = new Set()
 const webRequire = createRequire(join(root,'apps/web/package.json'))
@@ -70,7 +71,7 @@ installDesktopPlatform({...platform,createView(...args){
  return view
 }})
 app.whenReady().then(async()=>{
- const win=new BrowserWindow({width:1440,height:960,show:true,webPreferences:{preload:join(${JSON.stringify(directory)},'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
+ const win=new BrowserWindow({width:1440,height:960,show:true,focusable:${!editOnly},webPreferences:{preload:join(${JSON.stringify(directory)},'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
  const files=new BrowserAnnotationFiles(()=>join(${JSON.stringify(directory)},'assets'))
  const browser=new BrowserHost({workspace:async()=>${JSON.stringify(directory)},locale:()=> 'zh-CN',storeAnnotationCapture:async(scope,capture)=>{if(state.holdCapture)await new Promise(resolve=>{state.resumeCapture=resolve});return files.capture(scope,capture)}})
  const scope={accountId:'annotation-test',sessionId:'annotation-session',tabId:'main'}
@@ -282,10 +283,16 @@ try {
     const marks=await waitFor(markerGeometry,marks=>marks.some(mark=>mark.label==='编辑批注 '+number&&mark.x>0&&mark.y>0),'编号布局稳定')
     const mark=marks.find(mark=>mark.label==='编辑批注 '+number)
     assert.ok(mark,'已保存编号必须存在')
-    await app.evaluate((_electron,mark)=>{
+    await app.evaluate(async(_electron,{mark,display})=>{
       const s=globalThis.annotationSmoke,c=s.browser.contents(s.win,s.scope),r={x:Math.round(mark.x),y:Math.round(mark.y)}
-      c.sendInputEvent({type:'mouseMove',...r});c.sendInputEvent({type:'mouseDown',...r,button:'left',clickCount:1});c.sendInputEvent({type:'mouseUp',...r,button:'left',clickCount:1})
-    },mark)
+      if(display){
+        await c.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',...r})
+        await c.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',...r,button:'left',buttons:1,clickCount:1})
+        await c.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',...r,button:'left',buttons:0,clickCount:1})
+      }else{
+        c.sendInputEvent({type:'mouseMove',...r});c.sendInputEvent({type:'mouseDown',...r,button:'left',clickCount:1});c.sendInputEvent({type:'mouseUp',...r,button:'left',clickCount:1})
+      }
+    },{mark,display})
     await waitFor(state,s=>s.editing,'真实编号点击回编辑')
     await waitFor(()=>surface('editor','document.querySelector("textarea").dataset.number==='+JSON.stringify(String(number))+'&&!document.querySelector("#delete").hidden'),undefined,'编号编辑界面就绪')
   }
@@ -329,6 +336,91 @@ try {
     assert.equal(await surface('editor','document.querySelector("textarea").value'),'保留输入焦点')
     assert.deepEqual(errors,[])
     console.log(JSON.stringify({ok:true,electron:await app.evaluate(()=>process.versions.electron),toolbarFocusReturn:true,spaceClick:true,releaseRestoresSelection:true,editorFocusPreserved:true}))
+  }else if(editOnly){
+    await waitFor(state,s=>s.documentReady&&s.nativeVisible,'网页可见')
+    await app.evaluate(async()=>{const s=globalThis.annotationSmoke;await s.browser.annotate(s.win,s.scope,{type:'start'})})
+    await ready()
+    await clickWebsite('h1')
+    await typeText('标记点原文')
+    await clickSurface('editor','save');await ready()
+    const original=(await state()).saved.at(-1).annotation
+    for(let i=0;i<2;i++){
+      await clickMarker(1)
+      assert.equal(await surface('editor','document.querySelector("textarea").value'),'标记点原文')
+      await clickSurface('editor','options');await clickSurface('editor','cancel');await ready()
+    }
+    await clickSurface('toolbar','close');await waitFor(state,s=>!s.active)
+    const identity=await website('documentIdentity'), navigations=(await state()).navigations
+    await page.getByRole('button',{name:'新建标签页',exact:true}).click()
+    const address=page.locator('.design-browser-address')
+    await address.fill(new URL('/annotation-fixture?second-tab',origin).href);await address.press('Enter')
+    await waitFor(()=>page.locator('[data-browser-tab="main"] [aria-selected="true"]').count(),count=>count===0,'切换到其他网页标签')
+    const attachment=page.getByRole('button',{name:'查看截图和 1 条批注',exact:true})
+    await attachment.click()
+    assert.equal(await page.getByRole('button',{name:'编辑批注',exact:true}).count(),0)
+    assert.equal(await page.getByRole('button',{name:'删除附件',exact:true}).count(),0)
+    await page.getByRole('button',{name:'修改批注 1',exact:true}).click()
+    await waitFor(state,s=>s.nativeVisible&&s.editing&&s.editorVisible,'预览退场后原网页打开原生编辑框')
+    assert.equal(await page.locator('.browser-annotation-dialog').count(),0)
+    assert.equal(await page.locator('.browser-annotation-editor').count(),0)
+    assert.equal(await page.locator('[data-browser-tab="main"] [aria-selected="true"]').count(),1)
+    assert.equal(await surface('editor','document.querySelector("textarea").value'),'标记点原文')
+    await typeText('返回网页修改后的内容')
+    await clickSurface('editor','save');await ready()
+    assert.equal((await state()).saved.at(-1).annotation.items[0].text,'返回网页修改后的内容')
+    await clickSurface('toolbar','close');await waitFor(state,s=>!s.active)
+    await attachment.click()
+    await page.getByRole('button',{name:'编辑截图标记 1',exact:true}).click()
+    await waitFor(state,s=>s.editing&&s.editorVisible,'截图编号返回原网页')
+    await typeText('取消的内容')
+    await clickSurface('editor','options');await clickSurface('editor','cancel');await ready()
+    await clickSurface('toolbar','close');await waitFor(state,s=>!s.active)
+    await app.evaluate(()=>globalThis.annotationSmoke.win.setSize(900,620))
+    await waitFor(()=>page.evaluate(()=>innerWidth),width=>width<1000,'窄窗口')
+    await attachment.click()
+    await page.getByRole('button',{name:'修改批注 1',exact:true}).click()
+    await waitFor(state,s=>s.editing&&s.editorVisible,'窄窗原网页编辑')
+    assert.equal(await surface('editor','document.querySelector("textarea").value'),'返回网页修改后的内容')
+    await typeText('窄窗口仍可输入')
+    await screenshot('13-annotation-edit-webpage.png')
+    await clickSurface('editor','save');await ready()
+    assert.equal((await state()).saved.at(-1).annotation.id,original.id)
+    assert.equal((await state()).count,1,'修改不能新增批注')
+    assert.equal(await website('documentIdentity'),identity,'回到原标签修改不能重新加载原网页')
+    assert.equal((await state()).navigations,navigations,'编辑不导航或重新截图')
+    await clickSurface('toolbar','close');await waitFor(state,s=>!s.active)
+    await attachment.click()
+    await page.locator('.browser-annotation-comment-text').filter({hasText:'窄窗口仍可输入'}).waitFor()
+    await page.screenshot({path:join(output,'13-annotation-edit-preview.png')})
+    const ownership=await app.evaluate(async()=>{
+      const s=globalThis.annotationSmoke,note=s.saved.at(-1).browserAnnotation
+      const locate={type:'locate',id:note.id,itemId:note.items[0].id}
+      const target=await s.browser.annotate(s.win,{...s.scope,sessionId:'different-chat'},locate)
+      let denied=false;try{await s.browser.annotate(s.win,{...s.scope,accountId:'other-account'},locate)}catch{denied=true}
+      return {target,denied}
+    })
+    assert.deepEqual(ownership,{target:{accountId:'annotation-test',sessionId:'annotation-session',tabId:'main'},denied:true},'定位来源网页不跨工作台或账号')
+    await page.getByRole('button',{name:'删除批注 1',exact:true}).click()
+    await waitFor(()=>attachment.count(),count=>count===0,'删除最后一条移除附件')
+    await waitFor(state,s=>s.count===0,'删除同步到网页')
+    assert.deepEqual(await markerState(),[],'删除同时移除网页标记')
+    assert.equal((await state()).submits,0,'修改和删除不发送聊天')
+    await waitFor(state,s=>s.nativeVisible,'删除后恢复原网页')
+    await app.evaluate(async()=>{const s=globalThis.annotationSmoke;await s.browser.annotate(s.win,s.scope,{type:'start'})})
+    await ready();await clickWebsite('h1');await typeText('页面失效仍保留草稿')
+    await clickSurface('editor','save');await ready()
+    const stale=(await state()).saved.at(-1).annotation
+    await clickSurface('toolbar','close');await waitFor(state,s=>!s.active)
+    await app.evaluate(async(_electron,url)=>{const s=globalThis.annotationSmoke;await s.browser.navigate(s.win,s.scope,url)},new URL('/annotation-fixture?navigated',origin).href)
+    await waitFor(state,s=>s.documentReady,'显式导航后的文档')
+    await attachment.click()
+    await page.getByRole('button',{name:'修改批注 '+stale.items[0].number,exact:true}).click()
+    await page.locator('.browser-annotation-error').filter({hasText:'原网页已关闭或内容已变化'}).waitFor()
+    assert.equal(await page.locator('.browser-annotation-dialog').count(),1,'失效时保留预览和草稿')
+    assert.equal(await page.locator('.browser-annotation-editor').count(),0)
+    assert.equal((await state()).saved.at(-1).annotation.items[0].text,'页面失效仍保留草稿')
+    assert.deepEqual(errors,[])
+    console.log(JSON.stringify({ok:true,electron:await app.evaluate(()=>process.versions.electron),markerReopen:true,attachmentEdit:true,originalTab:true,modalExit:true,noReload:true,cancel:true,previewMarkerEdit:true,lastItemDelete:true,markerSync:true,narrowLayout:true,invalidPage:true,accountIsolation:true,systemFocusVerified:false,output}))
   }else if(display){
     await waitFor(state,s=>s.documentReady&&s.loading,'主文档已就绪但图片仍在加载')
     assert.equal(await website('document.readyState'),'interactive')
