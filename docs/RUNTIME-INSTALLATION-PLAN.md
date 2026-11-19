@@ -53,7 +53,7 @@ systemd 模式安装完成后，断开 SSH、关闭控制端 Desktop 不停止�
 
 ### 包内容与发布
 
-首批产物是一个名为 `monkeyai-runtime` 的 Linux 可执行文件。`bundled` 构建通过 go:embed 内嵌压缩的 OMA、配对清单和许可。setup 将 OMA 原子释放到管理员拥有的版本目录，核对长度及摘要，运行账号只读执行。用户不单独下载引擎或配置其路径；内部仍采用 OMA 子进程及 stdio 协议。
+首批产物是一个名为 `monkeyai-runtime` 的 Linux 可执行文件。`bundled` 构建通过 go:embed 内嵌压缩的 OMA、配对清单和许可。setup 将 OMA 原子释放到管理员拥有的版本目录，核对长度及摘要，再由运行账号执行。用户不单独下载引擎或配置其路径；内部仍采用 OMA 子进程及 stdio 协议。
 
 包内不含 Electron、Node、编译器、用户数据、测试二进制或设备密钥。用户任务需要的 Git、Python 等工具由实际工作负载决定，不把“runtime 安装完成”解释成已安装全部开发环境。
 
@@ -85,13 +85,13 @@ systemd 模式安装完成后，断开 SSH、关闭控制端 Desktop 不停止�
 
 1. 核验完整包、管理员权限、Linux amd64/arm64 和账号查询工具。发现不支持的目标时，在修改系统前退出。
 2. 获取安装锁，读取已有安装记录。相同安装转为恢复或升级，不同归属不能静默覆盖。
-3. 首次安装检测 systemd，记录 systemd 或 manual；已有记录沿用原模式。选择已有非 root 用户，准备程序、状态目录和环境；仅 systemd 模式准备 unit，此时不启动进程。
+3. 首次安装检测 systemd，记录 systemd 或 manual；已有记录沿用原模式。选择已有 Linux 运行账号，准备程序、状态目录和环境；仅 systemd 模式准备 unit，此时不启动进程。
 4. 将自身及内嵌资源放入独立版本目录，核对摘要并拒绝同名不同内容，不接受目录或程序符号链接。
-5. 用最终运行账号核对程序、工作目录与网络环境。状态目录归该账号所有，不能先由 root 创建身份和凭据后再搬过去。
+5. 用最终运行账号核对程序、工作目录与网络环境。由该账号在自己的状态目录中创建身份和凭据。
 
-程序目录和安装记录由管理员写入，运行账号只读执行。安装记录保存版本、serviceMode、用户名称、UID/GID、主目录、登录 shell 与绑定目标。安装器不创建或删除 Linux 用户。已有服务不属于本安装时报告冲突；manual 不覆盖或绕过冲突的系统服务文件。
+程序目录和安装记录由管理员写入。选用 root 时，任务也具有这些文件的写权限。安装记录保存版本、serviceMode、用户名称、UID/GID、主目录、登录 shell 与绑定目标。安装器不创建或删除 Linux 用户。已有服务不属于本安装时报告冲突；manual 不覆盖或绕过冲突的系统服务文件。
 
-首次安装默认读取 sudo 提供的 SUDO_USER 和 SUDO_UID，并核对系统用户记录。root 直接安装须用 `--run-as <Linux 用户名>` 指定已有用户；不猜测首个用户，也不以 root 执行任务。后续安装沿用记录中的用户，不随管理员登录账号切换。当前按全新安装开发，不提供旧专用账号的数据迁移。
+首次经 sudo 安装时，默认读取 SUDO_USER 和 SUDO_UID，并核对系统用户记录。直接以 root 安装时，任务默认用 root 运行。两种入口均可用 `--run-as <Linux 用户名>` 显式选择已有账号。显式空账号会报错。存在 sudo 标记时，自动选择需要完整的发起者名称和 UID。后续安装沿用记录中的用户，不随管理员登录账号切换。当前按全新安装开发，不提供旧专用账号的数据迁移。
 
 发现 Desktop 数据时不自动导入。已有手动 CLI 的状态根也必须显式选择并验证归属、权限与锁，不能猜测“最近使用的账号”。本批用户安装默认创建全新的执行环境。
 
@@ -156,9 +156,9 @@ manual 使用同一完整包，释放同一版本的 OMA 和许可，并按同�
 sudo /usr/local/bin/monkeyai-runtime run
 ```
 
-回执使用固定命令入口的绝对路径，不依赖 PATH 或下载目录。经 sudo 安装时，命令带 sudo 前缀；直接以 root 安装时返回 `/usr/local/bin/monkeyai-runtime run`，不要求额外安装 sudo。两种入口都会按记录切换到日常运行用户。
+回执使用固定命令入口的绝对路径，不依赖 PATH 或下载目录。经 sudo 安装时，命令带 sudo 前缀；直接以 root 安装时返回 `/usr/local/bin/monkeyai-runtime run`，不要求额外安装 sudo。两种入口均使用记录中的运行账号。
 
-run 读取已有安装的运行账号、活动版本、状态根和环境配置。入口切换到记录中的非 root 用户与附加组，加载其登录 shell，然后启动原有 `serve`；不使用当前调用者的 HOME 替换运行账号。无需再次填写 server、state-dir 或 engine-bin，也不重新授权。
+run 读取已有安装的运行账号、活动版本、状态根和环境配置。入口使用记录中的运行账号及其附加组，加载其登录 shell，然后启动原有 `serve`；不使用当前调用者的 HOME 替换运行账号。无需再次填写 server、state-dir 或 engine-bin，也不重新授权。
 
 run 持续占用当前终端并输出 runtime 的 stdout/stderr。Ctrl+C 或 SIGTERM 触发原有有界收尾；不 fork 守护进程、不新增日志轮转。另开终端执行 `sudo monkeyai-runtime status` 查询；仍以实际远程状态判断上线，启动命令被接受不等于 online。
 
@@ -173,7 +173,7 @@ run 持续占用当前终端并输出 runtime 的 stdout/stderr。Ctrl+C 或 SIG
 | 运行维护锁 | `/var/lib/monkeyai-runtime.maintenance.lock`，空文件，运行账号可访问，父目录由管理员拥有 |
 | 状态根 | `/var/lib/monkeyai-runtime`，运行账号私有 |
 | 用户主目录与缓存 | 使用运行用户的真实 HOME；缓存遵循用户的 XDG 配置或工具默认值 |
-| 运行账号 | sudo 发起者，或 `--run-as` 指定的已有非 root 用户；保留附加组 |
+| 运行账号 | 首次默认使用 sudo 发起者或直接登录的 root，支持 `--run-as` 指定已有用户，保留附加组 |
 | systemd unit | 仅 systemd 模式写 `/etc/systemd/system/monkeyai-runtime.service`，0644，不含凭据 |
 | 运行环境 | `/etc/monkeyai-runtime/environment.json`；安装器生成私有的 service.env |
 | 命令入口 | `/usr/local/bin/monkeyai-runtime`，指向已安装版本 |
@@ -328,7 +328,7 @@ manual 复用相同的包校验、版本目录和待切换记录。维护准入�
 | 验收 | 通过标准 |
 | --- | --- |
 | 干净服务器 | 无 Desktop、Go、Node；完整包安装后可从 Mac／Win Desktop 创建会话并执行任务 |
-| 运行账号 | login 和 serve 使用同一非 root UID；身份权限正确，默认工作区可写；终端按目标与中转协商能力验收 |
+| 运行账号 | login 和 serve 使用同一记录 UID，覆盖 root 和普通用户；身份权限正确，默认工作区可写；终端按目标与中转协商能力验收 |
 | 授权与恢复 | 拒绝、过期、SSH 中断、保存失败均可重跑；身份不变，不错误选择账号 |
 | systemd 常驻 | 安装后断开 SSH 或退出控制端，任务继续；服务器重启后无需登录即可上线 |
 | manual 前台运行 | 无 systemd 时完成安装和授权；run 使用记录用户与环境，信号可收尾；不宣称后台或开机常驻 |

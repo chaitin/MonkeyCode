@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号、宿主发行核验、云电脑可用时的创建回调、共享弹窗与导航图标。
- * [OUTPUT]: 接入自有设备或转交云电脑申请；安装按 Linux 架构隔离下载结果。
+ * [OUTPUT]: 接入自有设备或转交云电脑申请；按 Linux 架构隔离下载结果，说明首次安装选用的任务账号。
  * [POS]: 应用级设备添加弹窗；每页只承担一个步骤，返回时作废旧下载与查询结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -109,7 +109,10 @@ export function AddDeviceDialog({ onRefresh, onCreateCloud }: { onRefresh(): voi
           {availability && !availability.available && <p role="status" className="py-3 text-sm leading-relaxed text-muted-foreground">{t(`settings.devices.install.reasons.${availability.reason}`)}</p>}
           {availability?.available && <>
             <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed">
-              <li>{t(downloaded ? 'settings.devices.install.transfer' : 'settings.devices.install.run', { arch: availability.arch === 'arm64' ? 'ARM64' : 'x64' })}</li>
+              <li>
+                <span>{t(downloaded ? 'settings.devices.install.transfer' : 'settings.devices.install.run', { arch: availability.arch === 'arm64' ? 'ARM64' : 'x64' })}</span>
+                <span className="block text-muted-foreground">{t('settings.devices.install.runAs')}</span>
+              </li>
               <li>{t('settings.devices.install.authorize')}</li>
               <li>{t('settings.devices.install.finish')}</li>
             </ol>

@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖运行账号查询、systemctl、登录 shell、UID/GID 和现有 CLI 事件。
-// [OUTPUT]: 允许 Linux amd64/arm64 安装，探测 systemd；降权复用登录环境执行命令，并提供服务启停。
+// [OUTPUT]: 允许 Linux amd64/arm64 安装，探测 systemd；以记录账号加载登录环境并执行命令，并提供服务启停。
 // [POS]: 系统安装的 Linux 适配，不代替 runtime 的身份与业务协议。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -168,7 +168,7 @@ func (*linuxSystem) Run(ctx context.Context, account Account, binary string, arg
 	return last, nil
 }
 
-// Foreground 直接交接终端；与授权命令共用降权和登录环境，不解析 runtime 输出。
+// Foreground 直接交接终端；与授权命令共用运行身份和登录环境，不解析 runtime 输出。
 func (*linuxSystem) Foreground(ctx context.Context, account Account, binary string, args []string, environment map[string]string) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

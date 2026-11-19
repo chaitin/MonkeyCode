@@ -52,10 +52,10 @@
 - `REMOTE-RUNTIME-RELAY-HEARTBEAT.md`：控制隧道失联窗口、关闭原因日志和故障隔离验收。记录新旧 runtime 与 relay 独立升级时的连接与恢复结果。
 - `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排互控、独立运行、Mobile 和更新；一期收尾区分用户已确认问题、部署缺口、待验收流程与暂缓项。
 - `REMOTE-RUNTIME-SCENARIOS.md`：Mac、Win、Headless、Mobile 的操作与故障验收；覆盖旧会话、数据归属、审批、文件和身份隔离。
-- `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron、双机联调与 115 历史证据；记录 rebase 后的授权合并、构建和回归，以及能力协商、发现恢复、文件域名刷新和测试包边界；区分桌面连接、执行端控制与数据断线，说明会话读取日志的版本要求、请求关联与阶段边界。
+- `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron、双机联调、独立 runtime 的 root 安装验收与 115 历史证据；记录 rebase 后的授权合并、构建和回归，以及能力协商、发现恢复、文件域名刷新和测试包边界；区分桌面连接、执行端控制与数据断线，说明会话读取日志的版本要求、请求关联与阶段边界。
 - `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 实现已合入且有 Windows 测试包，服务端终端能力和 Windows 原生行为仍待部署验收。
 - `REMOTE-TERMINAL-BACKEND.md`：交给服务端团队的终端实施契约；定义代理、鉴权、子协议、候选预算、生命周期、错误和真实后端验收，不依赖本地后端草稿。
-- `RUNTIME-INSTALLATION-PLAN.md`：Linux x64/arm64 单文件安装与发布；首次选择并记录 systemd/manual，复用系统路径与日常用户；区分服务自动启停、前台 run 及停机维护，测试证据另行记录。
+- `RUNTIME-INSTALLATION-PLAN.md`：Linux x64/arm64 单文件安装与发布；首次选择并记录 systemd/manual，复用系统路径并记录 Linux 运行账号；区分服务自动启停、前台 run 及停机维护，测试证据另行记录。
 - `STANDALONE-RUNTIME.md`：独立 runtime 的开发构建与手动联调；区分系统安装的 run 和源码 serve，说明手动托管的环境、生命周期及维护边界。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定；含连接器发现目录、元数据脱敏与热更新边界。
 - `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建预算、OAuth 归属、回环登录及独立运行的安装身份、凭据路径与生命周期，以及文件根句柄与身份复核。

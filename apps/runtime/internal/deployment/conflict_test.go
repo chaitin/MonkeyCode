@@ -1,7 +1,7 @@
 //go:build !windows
 
 // [INPUT]: 依赖真实安装文件和可控运行中服务。
-// [OUTPUT]: 验证旧记录、权限与入口冲突可区分，拒绝时不停止服务或改写安装。
+// [OUTPUT]: 验证 root 记录必须显式保存 UID/GID；区分旧记录、权限与入口冲突，拒绝时保留运行中的安装。
 // [POS]: 安装诊断回归；不把诊断增强当作放宽归属校验。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -15,6 +15,30 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestRootRecordRequiresExplicitIDs(t *testing.T) {
+	m := Manager{Paths: Paths{Config: t.TempDir()}}
+	path := filepath.Join(m.Paths.Config, "install.json")
+	for _, tc := range []struct {
+		ids   string
+		valid bool
+	}{
+		{`"uid":0,"gid":0`, true},
+		{`"gid":0`, false},
+		{`"uid":0`, false},
+		{`"uid":null,"gid":0`, false},
+		{`"uid":0,"gid":null`, false},
+	} {
+		data := `{"schema":1,"account":{"name":"root","home":"/root","shell":"/bin/bash",` + tc.ids + `}}`
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := m.readRecord()
+		if tc.valid && err != nil || !tc.valid && !errors.Is(err, ErrConflict) {
+			t.Fatalf("ids %s: got %v", tc.ids, err)
+		}
+	}
+}
 
 func TestUpgradeConflictDiagnosticsPreserveInstallation(t *testing.T) {
 	cases := []struct {

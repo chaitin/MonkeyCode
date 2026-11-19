@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖显式测试安装包、无 systemd 的隔离 Linux 容器、真实引擎与 standaloneFixture。
-// [OUTPUT]: 验证自动选择手动模式、日常用户直接启动、运行中维护拒绝及停止后的升级和卸载。
+// [OUTPUT]: 验证模糊账号拒绝安装、root 首装与引擎进程 UID，以及手动模式的普通用户启动、维护互斥与卸载。
 // [POS]: 安装生命周期的手动模式验收；systemctl 计数桩禁止隐式访问系统服务。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -52,6 +52,9 @@ func TestStandaloneManualInstallation(t *testing.T) {
 		}
 	}
 	t.Cleanup(assertNoSystemd)
+	if !t.Run("root-login", func(t *testing.T) { verifyDirectRootInstallation(t, installer, deployment.ServiceManual) }) {
+		t.FailNow()
+	}
 	run := func(name string, args ...string) []byte {
 		t.Helper()
 		output, err := exec.CommandContext(t.Context(), name, args...).CombinedOutput()
@@ -73,7 +76,7 @@ func TestStandaloneManualInstallation(t *testing.T) {
 	if err := os.Chown(profile, 1550, 1550); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir("/etc/monkeyai-runtime", 0700); err != nil {
+	if err := os.MkdirAll("/etc/monkeyai-runtime", 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile("/etc/monkeyai-runtime/environment.json", []byte(`{"WORKSPACE_CONFIG_ENV":"from_service_config"}`), 0600); err != nil {
@@ -233,6 +236,91 @@ func TestStandaloneManualInstallation(t *testing.T) {
 		t.Fatal("manual purge retained state", err)
 	}
 	assertNoSystemd()
+}
+
+// 在普通账号创建前，以设置页给出的 setup 参数验证 root 安装、授权和执行。
+func verifyDirectRootInstallation(t *testing.T, installer, mode string) {
+	t.Helper()
+	for _, tc := range []struct {
+		args   []string
+		env    []string
+		reason string
+	}{
+		{args: []string{"--run-as="}, reason: "--run-as 需要指定"},
+		{env: []string{"SUDO_USER=", "SUDO_UID="}, reason: "installation_run_user_required"},
+		{env: []string{"SUDO_GID=1000"}, reason: "installation_run_user_required"},
+		{env: []string{"SUDO_COMMAND=/bin/sh"}, reason: "installation_run_user_required"},
+	} {
+		cmd := exec.CommandContext(t.Context(), installer, append([]string{"setup", "--install-only", "--json"}, tc.args...)...)
+		cmd.Env = append(os.Environ(), tc.env...)
+		if output, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(output, []byte(tc.reason)) {
+			t.Fatalf("ambiguous identity accepted or wrong diagnostic: args=%v env=%v err=%v output=%s", tc.args, tc.env, err, output)
+		}
+		if _, err := os.Stat("/etc/monkeyai-runtime/install.json"); !os.IsNotExist(err) {
+			t.Fatal("refused setup left an installation record", err)
+		}
+	}
+	f := newStandaloneFixture(t)
+	run := func(args ...string) []byte {
+		t.Helper()
+		data, err := exec.CommandContext(t.Context(), installer, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, data)
+		}
+		return data
+	}
+	run("setup", "--server", f.http.URL, "--server-id", f.serverID, "--user", f.userID)
+	var record deployment.Record
+	data, err := os.ReadFile("/etc/monkeyai-runtime/install.json")
+	if err != nil || json.Unmarshal(data, &record) != nil || record.Account.Name != "root" || record.Account.UID != 0 || record.ServiceMode != mode {
+		t.Fatal("wrong root installation record", record.Account, record.ServiceMode, err)
+	}
+	readStatus := func() deployment.Status {
+		t.Helper()
+		var status deployment.Status
+		if err := json.Unmarshal(run("status"), &status); err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+	status := readStatus()
+	if !status.Authorized || status.MachineID == "" {
+		t.Fatal("root setup did not authorize the device")
+	}
+	var child *runtimeChild
+	if mode == deployment.ServiceManual {
+		child = startManualRuntime(t)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		status = readStatus()
+		if status.Running && status.PID > 0 && status.Remote != nil && status.Remote.Phase == "online" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("root runtime did not go online", status)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	binary, err := filepath.EvalSymlinks("/usr/local/bin/monkeyai-runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MONKEYAI_STANDALONE_ENGINE_BIN", filepath.Join(filepath.Dir(binary), "ohmyagent"))
+	if session := f.readRemoteSession(t, status.MachineID, ""); session == "" {
+		t.Fatal("root runtime did not execute the engine task")
+	}
+	pid := strconv.Itoa(status.PID)
+	for _, process := range []string{pid, engineChildPID(t, pid)} {
+		proc, err := os.ReadFile("/proc/" + process + "/status")
+		if err != nil || !bytes.Contains(proc, []byte("\nUid:\t0\t0\t0\t0\n")) {
+			t.Fatal("expected UID 0 for process", process, err)
+		}
+	}
+	if child != nil {
+		child.stop(t)
+	}
+	run("uninstall", "--purge", "--yes", "--json")
 }
 
 // 运行实际安装入口；stdin 关闭，SIGINT 模拟用户在前台按 Ctrl+C。

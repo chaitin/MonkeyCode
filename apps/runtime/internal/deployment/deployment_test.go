@@ -134,6 +134,10 @@ func (s *fakeSystem) Run(_ context.Context, account Account, _ string, args []st
 func deploymentFixture(t *testing.T) (*Manager, *fakeSystem) {
 	t.Helper()
 	root := t.TempDir()
+	// 模拟系统安装目录的管理员权限，即使容器的 umask 为 0000。
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	program := filepath.Join(root, "download")
 	if err := os.WriteFile(program, []byte("runtime fixture"), 0755); err != nil {
 		t.Fatal(err)

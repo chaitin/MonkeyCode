@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收设备安装页传入的目标架构、账号名称和服务器插值。
- * [OUTPUT]: 提供 deviceInstallZh、deviceInstallEn 的安装、ID 接入、架构选择与失败提示。
+ * [OUTPUT]: 提供设备安装、任务运行账号、ID 接入、架构选择与失败提示的中英文文案。
  * [POS]: settings.devices.install 的双语资源；由两种 settings 词表聚合，不读取宿主状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,8 @@ export const deviceInstallZh = {
   desktopSteps: '在另一台设备安装桌面客户端，登录同一账号，并开启「设置 → 设备 → 远程访问」。',
   checking: '正在获取安装包…', retry: '重试', back: '返回', viewDevices: '查看已有设备',
   architecture: '目标设备架构',
-  run: '在 Linux {{arch}} 设备上，用日常账号执行安装命令。', transfer: '将安装文件传到 Linux {{arch}} 设备，保留下载时的文件名，再执行安装命令。',
+  run: '在 Linux {{arch}} 设备上执行安装命令。', transfer: '将安装文件传到 Linux {{arch}} 设备，保留下载时的文件名，再执行安装命令。',
+  runAs: '首次安装时，直接用 root 执行会让任务以 root 权限运行。普通用户通过 sudo 安装时，任务使用该用户的权限。',
   authorize: '按终端提示，在浏览器确认设备授权。', finish: '按终端提示启动后，返回设备列表打开。前台运行需保持终端连接。',
   connectInstalled: '通过设备 ID 连接', machineId: '设备 ID', machineIdPlaceholder: '粘贴安装终端中的设备 ID',
   invalidMachineId: '请输入完整的设备 ID。', waitingDevice: '正在等待该设备上线…', cancelWait: '取消等待', deviceNotOnline: '尚未找到已上线的设备，请确认设备 ID、授权账号和服务器网络后重试。',
@@ -24,7 +25,8 @@ export const deviceInstallEn = {
   desktopSteps: 'Install the desktop app on the other device, sign in to the same account, and enable Settings → Devices → Remote access.',
   checking: 'Getting the installer…', retry: 'Retry', back: 'Back', viewDevices: 'View existing devices',
   architecture: 'Target device architecture',
-  run: 'Run the installation command on your Linux {{arch}} device as your usual user.', transfer: 'Transfer the installer to your Linux {{arch}} device, keep its downloaded filename, then run the installation command.',
+  run: 'Run the installation command on your Linux {{arch}} device.', transfer: 'Transfer the installer to your Linux {{arch}} device, keep its downloaded filename, then run the installation command.',
+  runAs: 'On first install, running the command directly as root gives tasks root privileges. Installing through sudo as a regular user runs tasks with that user’s privileges.',
   authorize: 'Follow the terminal instructions to authorize the device in your browser.', finish: 'Start as instructed, then return to the device list. Keep the terminal connected when running in the foreground.',
   connectInstalled: 'Connect by device ID', machineId: 'Device ID', machineIdPlaceholder: 'Paste the device ID from the installation terminal',
   invalidMachineId: 'Enter the complete device ID.', waitingDevice: 'Waiting for this device to come online…', cancelWait: 'Cancel waiting', deviceNotOnline: 'The device is not online yet. Check the device ID, authorized account, and server network, then retry.',

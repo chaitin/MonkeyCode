@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证新建会话下方的远程连接直达设备设置、行尾的系统图标与短名称、账号菜单内的设备子菜单、可切换设备筛选、当前设备勾选与无操作、独立窗口与返回本机、目录刷新及原位重试、长名称、键盘和四主题；保留状态、改名与 x64/ARM64 安装选择回归。
+ * [OUTPUT]: 验证新建会话下方的远程连接直达设备设置、行尾的系统图标与短名称、账号菜单内的设备子菜单、可切换设备筛选、当前设备勾选与无操作、独立窗口与返回本机、目录刷新及原位重试、长名称、键盘和四主题；保留状态、改名、x64/ARM64 安装选择与 root 权限提示回归。
  * [POS]: 设备导航及设置页的浏览器回归。使用合成账号和设备，按真实布局测量宽窄窗口的开关与标题间距。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -138,7 +138,8 @@ try {
   await page.getByRole('button', { name: '下载安装文件', exact: true }).click()
   await page.getByText('将安装文件传到 Linux x64 设备，保留下载时的文件名，再执行安装命令。', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Linux ARM64', exact: true }).click()
-  await page.getByText('在 Linux ARM64 设备上，用日常账号执行安装命令。', { exact: true }).waitFor()
+  await page.getByText('在 Linux ARM64 设备上执行安装命令。', { exact: true }).waitFor()
+  await page.getByText('首次安装时，直接用 root 执行会让任务以 root 权限运行。', { exact: false }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Linux ARM64', exact: true }).getAttribute('aria-pressed'), 'true')
   assert.match(await page.getByRole('dialog').last().locator('pre').textContent(), /linux\/arm64/)
   await page.screenshot({ animations: 'disabled', path: join(output, 'add-standalone-arm64.png') })
