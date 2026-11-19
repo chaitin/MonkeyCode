@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收固定标记图的来源、批注元数据与可选草稿修改回调。
- * [OUTPUT]: 复用统一附件条的图标/缩略图和单行数量标题，保留固定截图与全文预览及草稿编辑。
+ * [OUTPUT]: 复用统一附件条的图标/缩略图和单行数量标题，保留固定截图与全文预览及草稿编辑，不提供截图下载，只读预览不留空操作栏。
  * [POS]: 输入框、队列和历史共用的截图批注附件卡片。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -78,11 +78,10 @@ export function BrowserAnnotationAttachment({ source, annotation, scope, onChang
             <div className="browser-annotation-preview-image">{image ? <img src={image} alt="实际发送给 AI 的固定截图" /> : <Button type="button" variant="outline" disabled={loading} onClick={() => void retry()}>重试加载截图</Button>}</div>
             <ol className="browser-annotation-comments">{annotation.items.map(item => <li key={item.id}><span className="browser-annotation-number">{item.number}</span><span>{item.text}</span></li>)}</ol>
           </div>
-          <div className="browser-annotation-preview-controls">
+          {(onRemove || (onChange && scope && annotation.baseUri)) && <div className="browser-annotation-preview-controls">
             {onRemove && <Button type="button" variant="ghost" onClick={() => { onRemove(); setOpen(false) }}>删除附件</Button>}
             {onChange && scope && annotation.baseUri && <Button type="button" variant="outline" disabled={loading} onClick={() => void edit()}>编辑批注</Button>}
-            {image && <Button type="button" variant="outline" onClick={() => void host.saveImage(image, '网页批注.png').catch(error => setError(annotationError(error)))}>保存截图</Button>}
-          </div>
+          </div>}
           <p className="text-xs text-muted-foreground">最终发送此截图与批注文字，不会重新截图。请检查画面中是否包含敏感信息。</p>
         </>}
         {error && <p role="alert" className="browser-annotation-error">{error}</p>}

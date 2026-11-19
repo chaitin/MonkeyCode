@@ -5,7 +5,7 @@
 成员清单：
 
 - `BrowserAnnotationEditor.tsx`：在可信主界面上定格网页截图并就地编辑，支持点选/框选、多行、稳定编号和保存失败保留。
-- `BrowserAnnotationAttachment.tsx`：复用统一附件条的 18px 缩略图和单行数量标题，点击查看固定截图与全文，草稿可编辑/删除，队列和历史只读。
+- `BrowserAnnotationAttachment.tsx`：复用统一附件条的 18px 缩略图和单行数量标题，点击查看固定截图与全文，草稿可编辑/删除，队列和历史只读且不显示底部操作栏；不提供截图下载。
 - `browser-annotation.ts`：固定底图的本地 PNG 标记合成及宿主保存，不重新截取网页。
 - `browser-annotation.css`：编辑、选框、编号及批注入口样式；不覆盖共享附件条的宽度、28px 高度或输入框附件限高。
 
