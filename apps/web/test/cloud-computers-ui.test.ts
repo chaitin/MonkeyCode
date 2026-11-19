@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实云电脑 hook、添加入口与管理视图，使用可控账号和控制面替身。
- * [OUTPUT]: 验证目录、规格与估价、设备身份和账号隔离。覆盖版本面板停机确认、取消、冲突回读、停稳后升级及旧接口兼容。
+ * [OUTPUT]: 验证目录、规格与估价、设备身份和账号隔离。检查积分小数精度与历史日期分组。验证列表标志与详情版本图标均导航至更新面板。覆盖版本面板停机确认、取消、冲突回读、停稳后升级及旧接口兼容。
  * [POS]: 云电脑设备页交互回归；替换弹窗原语，不绕过业务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,7 +21,7 @@ const spec = { id: '11111111-1111-4111-8111-111111111111', version: 2, cpu_milli
 const e: CloudEnvironment = { id: 'env', user_id: 'a', name: '项目 A', machine_id: 'machine', generation: 3, observed_generation: 3, desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true, storage_retained: true, workload_verified: false, reason: '', spec: { resource: { cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 } } }
 const receipt = (environment = e): EnvironmentResult<EnvironmentReceipt> => ({ data: { environment, operation: { id: 'op', environment_id: environment.id, generation: environment.generation, desired: environment.desired, status: 'pending', reason: '', created_at: '2026-11-05T00:00:00Z', finished_at: null } } })
 
-async function fixture(t: TestContext, options: { environment?: CloudEnvironment; items?: CloudEnvironment[]; machineIds?: string[]; indexWait?: Promise<void>; specs?: typeof spec[] } = {}) {
+async function fixture(t: TestContext, options: { environment?: CloudEnvironment; items?: CloudEnvironment[]; machineIds?: string[]; indexWait?: Promise<void>; specs?: typeof spec[]; runtime?: EnvironmentClient['runtime'] } = {}) {
   const account = create(() => ({ account: { id: 'a', user: { id: 'a', name: 'A' }, server: { url: 'https://server.test' } } }))
   const prepared: NewEnvironmentChange[] = [], sent: PendingEnvironmentChange[] = [], opened: string[] = []
   let listing: EnvironmentResult<EnvironmentPage<CloudEnvironment>> = { data: { items: options.items ?? [options.environment ?? e], page: 1, page_size: 20 } }
@@ -30,7 +30,7 @@ async function fixture(t: TestContext, options: { environment?: CloudEnvironment
   const client: EnvironmentClient = {
     specifications: async () => ({ data: { revision: 5, items: options.specs ?? [spec] } }),
     hosts: async () => ({ data: [{ id: 'host', name: 'host', available: true, architecture: 'amd64', billing: { cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' } }] }),
-    runtime: async () => ({ data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: false } }),
+    runtime: options.runtime ?? (async () => ({ data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: false } })),
     machineIds: async (_signal, firstPage) => {
       const result = await firstPage
       await options.indexWait
@@ -144,12 +144,13 @@ test('a failed host read identifies the host list and sends no creation request'
 })
 
 test('a free computer still shows its historical charges', async t => {
-  const f = await fixture(t, { environment: { ...e, billing: { state: 'free', hourly_credits: '0', settled_credits: '200' } } })
+  const f = await fixture(t, { environment: { ...e, billing: { state: 'free', hourly_credits: '0', settled_credits: '1000.000001' } } })
   await f.click(e.name)
   const detail = f.node.querySelector('[role=dialog]')!
   assert.match(detail.textContent ?? '', /billingStates\.free/)
-  assert.match(detail.textContent ?? '', /hourly credits=0/)
-  assert.match(detail.textContent ?? '', /settled credits=200/)
+  const values = [...detail.querySelectorAll('dl dt')].map(label => [label.textContent, label.nextElementSibling?.textContent])
+  assert.ok(values.some(([label, value]) => label?.endsWith('hourlyRate') && value?.endsWith('credits=0')))
+  assert.ok(values.some(([label, value]) => label?.endsWith('settledTotal') && value?.endsWith('credits=1,000.000001')))
 })
 
 test('starting a priced computer shows its hourly price without a billing switch', async t => {
@@ -218,7 +219,7 @@ test('details show the current operation independently of successful history and
   const f = await fixture(t, { environment: { ...e, desired: 'stopped', generation: 4, connectable: false } })
   f.client.operations = async (_id, page = 1) => ({ data: { items: page === 1 ? Array.from({ length: 20 }, (_, index) => ({
     id: `op-${index}`, environment_id: e.id, generation: index + 1, desired: 'running' as const,
-    status: 'succeeded' as const, reason: '', created_at: '2026-11-05T09:50:07.435969Z', finished_at: null,
+    status: 'succeeded' as const, reason: '', created_at: index < 2 ? '2026-11-05T09:50:07.435969Z' : '2026-11-04T09:50:07.435969Z', finished_at: null,
   })) : [], page, page_size: 20 } })
   assert.doesNotMatch(f.node.querySelector('[data-cloud-list]')!.textContent ?? '', /cloudComputers\.resources/)
   await f.click(e.name)
@@ -227,6 +228,12 @@ test('details show the current operation independently of successful history and
   assert.match(dialog.textContent ?? '', /states\.stopping/)
   assert.match(dialog.textContent ?? '', /operationStates.succeeded/)
   assert.equal(dialog.querySelectorAll('time').length, 20)
+  const days = [...dialog.querySelectorAll('h4')].map(heading => heading.textContent)
+  assert.equal(days.length, 2)
+  assert.notEqual(days[0], days[1])
+  const firstTime = dialog.querySelector('time')!
+  assert.equal(firstTime.dateTime, '2026-11-05T09:50:07.435969Z')
+  assert.equal(firstTime.getAttribute('aria-label'), days[0] + ' ' + firstTime.textContent)
   assert.equal(f.buttons('settings.devices.openAction').length, 0)
   await f.click('settings.cloudComputers.next')
   assert.match(dialog.textContent ?? '', /historyEmpty/)
@@ -387,12 +394,122 @@ test('a changed specification reloads the catalog without automatically retrying
   assert.equal(f.prepared.length, 1)
 })
 
-test('stopped runtime upgrade pins the displayed release and observed generation', async t => {
+test('a list update badge opens the selected runtime panel and clears after its installed version changes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const installed = { ...e, runtime_version: '1.0.0' }
+  const items: CloudEnvironment[] = [
+    installed, { ...installed, id: 'current' }, { ...installed, id: 'pending' },
+    { ...installed, id: 'gone', desired: 'deleted' }, { ...e, id: 'unknown' },
+  ]
+  const reads: string[] = []
+  let upgraded = false
+  const f = await fixture(t, { items, runtime: async id => {
+    reads.push(id)
+    return { data: { current_version: upgraded ? '1.1.0' : '1.0.0', latest_version: '1.1.0', update_available: id !== 'current' && !upgraded,
+      can_update: false, operation: id === 'pending' ? receipt().data!.operation : undefined } }
+  } })
+  const badge = 'settings.cloudComputers.hasUpdate'
+  assert.deepEqual(reads, [e.id, 'current', 'pending'])
+  assert.equal(f.buttons(badge).length, 1)
+  assert.equal(f.buttons(badge)[0].closest('li')?.dataset.cloudRow, e.id)
+  await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+  assert.equal(reads.length, 3)
+  await f.click(badge)
+  assert.match(f.node.querySelector('[role=dialog]')!.textContent!, /latest version=1.1.0/)
+  assert.deepEqual(f.prepared, [])
+  upgraded = true
+  f.listing({ data: { items: [{ ...installed, runtime_version: '1.1.0' }], page: 1, page_size: 20 } })
+  await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+  assert.equal(f.buttons(badge).length, 0)
+})
+
+test('a fresh runtime response updates the list badge before its five-minute cache expires', async t => {
+  const installed = { ...e, runtime_version: '1.0.0' }
+  const f = await fixture(t, { environment: installed })
+  const badge = 'settings.cloudComputers.hasUpdate'
+  assert.equal(f.buttons(badge).length, 1)
+  f.client.runtime = async () => ({ data: { current_version: '1.0.0', latest_version: '1.0.0', update_available: false, can_update: false } })
+  await f.click(badge)
+  assert.match(f.node.querySelector('[role=dialog]')!.textContent!, /runtimeCurrent/)
+  assert.equal(f.buttons(badge).length, 0)
+})
+
+test('a failed pending upgrade becomes available to retry on the next list poll', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const operation = receipt().data!.operation
+  const f = await fixture(t, { environment: { ...e, runtime_version: '1.0.0' }, runtime: async () => ({
+    data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: false, operation },
+  }) })
+  assert.equal(f.buttons('settings.cloudComputers.hasUpdate').length, 0)
+  operation.status = 'failed'
+  await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+  assert.equal(f.buttons('settings.cloudComputers.hasUpdate').length, 1)
+})
+
+test('a late background version check cannot restore a badge cleared by the selected panel', async t => {
+  const installed = { ...e, runtime_version: '1.0.0' }
+  let finish!: (result: Awaited<ReturnType<EnvironmentClient['runtime']>>) => void
+  const f = await fixture(t, { environment: installed, runtime: () => new Promise(resolve => { finish = resolve }) })
+  const release = { current_version: '1.0.0', latest_version: '1.0.0', update_available: false, can_update: false }
+  f.client.runtime = async () => ({ data: release })
+  await f.click('settings.cloudComputers.actions.upgrade')
+  assert.match(f.node.querySelector('[role=dialog]')!.textContent!, /runtimeCurrent/)
+  await React.act(async () => finish({ data: { ...release, latest_version: '1.1.0', update_available: true } }))
+  assert.equal(f.buttons('settings.cloudComputers.hasUpdate').length, 0)
+})
+
+for (const switchTo of ['page', 'account']) {
+  test(`a late version check is ignored after switching ${switchTo}`, async t => {
+    const installed = { ...e, runtime_version: '1.0.0' }
+    let finish!: (result: Awaited<ReturnType<EnvironmentClient['runtime']>>) => void
+    const f = await fixture(t, { environment: installed, runtime: () => new Promise(resolve => { finish = resolve }) })
+    const release = { current_version: '1.0.0', latest_version: '1.0.0', update_available: false, can_update: false }
+    f.client.runtime = async () => ({ data: release })
+    await React.act(async () => {
+      if (switchTo === 'page') f.state().setPage(2)
+      else f.account.setState({ account: { id: 'b', user: { id: 'b', name: 'B' }, server: { url: 'https://other.test' } } })
+    })
+    await React.act(async () => finish({ data: { ...release, latest_version: '1.1.0', update_available: true } }))
+    assert.equal(f.buttons('settings.cloudComputers.hasUpdate').length, 0)
+  })
+}
+
+test('the version icon opens the runtime panel before submitting the displayed release and generation', async t => {
   const f = await fixture(t, { environment: { ...e, desired: 'stopped', phase: 'stopped', connectable: false } })
   f.client.runtime = async () => ({ data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: true } })
   await f.click(e.name)
+  const details = f.node.querySelector('[role=dialog]')!
+  const icon = details.querySelector<HTMLButtonElement>('dd button[aria-label="settings.cloudComputers.upgradeTarget version=1.1.0"]')
+  assert.ok(icon)
+  assert.equal(icon.closest('dd')?.textContent, '1.0.0')
+  assert.doesNotMatch(details.textContent!, /1\.1\.0|upgradeStopHint/)
+  await React.act(async () => icon.click())
+  assert.deepEqual(f.prepared, [])
   await f.click('settings.cloudComputers.upgradeTarget version=1.1.0')
   assert.deepEqual(f.prepared, [{ action: 'upgrade', id: e.id, generation: 3, version: '1.1.0' }])
+})
+
+test('details show the update icon only for a confirmed release without an upgrade in progress', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = await fixture(t, { environment: { ...e, runtime_version: '1.0.0' } })
+  const version = { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: false }
+  await f.click(e.name)
+  const icon = () => f.node.querySelector('[role=dialog] dd button')
+  assert.ok(icon())
+  const pending = receipt().data!.operation
+  for (const state of [
+    { ...version, operation: { ...pending, kind: 'runtime_upgrade', target_version: '1.1.0' } },
+    { ...version, latest_version: '' },
+    { ...version, update_available: false },
+  ]) {
+    f.client.runtime = async () => ({ data: state })
+    await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+    assert.equal(icon(), null)
+  }
+  f.client.runtime = async () => ({ data: null, error: { code: 'unsupported', uncertain: false } })
+  await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+  assert.equal(icon(), null)
+  assert.match(f.node.querySelector('[role=dialog]')!.textContent!, /1\.0\.0/)
 })
 
 test('the runtime menu reads only the selected computer and explains why an update is blocked', async t => {

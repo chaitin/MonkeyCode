@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖云电脑生命周期与设备 ID；宿主打开入口重新查询设备目录。
+ * [INPUT]: 依赖云电脑生命周期、实例新版提示与设备 ID；宿主打开入口重新查询设备目录。
  * [OUTPUT]: 提供列表、申请和启停删除确认。版本面板可发起停机，确认结束后回到所选实例并重读版本。
  * [POS]: 设备设置的云资源视图；目标和当前观察代次均确认删除后隐藏实例，失败与进行中的操作保持可见。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowUpRight01Icon, PlusSignIcon, ServerStack01Icon } from '@hugeicons/core-free-icons'
+import { ArrowUpRight01Icon, MonitorCloudIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { environmentState, ENVIRONMENT_PAGE_SIZE, type CloudEnvironment } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
@@ -58,6 +58,7 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
         const status = environmentState(environment)
         const statusLabel = t(`${prefix}states.${status}`)
         const removed = environment.desired === 'deleted'
+        const update = state.runtimeUpdateFor(environment)
         const machineId = status === 'running' ? environment.machine_id : null
         const canStart = status === 'stopped'
         const hasAction = !!machineId || canStart
@@ -65,8 +66,13 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
         const changing = ['starting', 'stopping', 'deleting'].includes(status)
         const dot = status === 'failed' ? 'bg-destructive' : changing ? 'bg-primary-text' : 'bg-muted-foreground/35'
         return <li key={environment.id} data-cloud-row={environment.id} className="grid min-h-12 grid-cols-[20px_minmax(0,1fr)_7.5rem_32px] items-center gap-x-3 px-4 py-2 transition-colors hover:bg-muted/35 motion-reduce:transition-none max-sm:grid-cols-[20px_minmax(0,1fr)_auto_32px]">
-          <HugeiconsIcon icon={ServerStack01Icon} size={20} className="text-muted-foreground max-sm:row-span-2" aria-hidden="true" />
-          <button type="button" className={`min-w-0 truncate rounded-sm text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring ${hasAction ? 'max-sm:row-span-2' : 'max-sm:col-span-2'}`} title={environment.name} onClick={() => setDetails({ environment, view: 'details' })}>{environment.name}</button>
+          <HugeiconsIcon icon={MonitorCloudIcon} size={20} className="text-muted-foreground max-sm:row-span-2" aria-hidden="true" />
+          <div className={`flex min-w-0 items-center gap-2 ${hasAction ? 'max-sm:row-span-2' : 'max-sm:col-span-2'}`}>
+            <button type="button" className="min-w-0 truncate rounded-sm text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title={environment.name} onClick={() => setDetails({ environment, view: 'details' })}>{environment.name}</button>
+            {update && <button type="button" className="shrink-0 rounded-md bg-primary-text/8 px-1.5 py-0.5 text-xs font-medium text-primary-text hover:bg-primary-text/15 focus-visible:outline-2 focus-visible:outline-ring"
+              aria-label={t(prefix + 'viewRuntimeUpdate', { name: environment.name, version: update })} title={t(prefix + 'runtimeUpdateHint', { version: update })}
+              onClick={() => setDetails({ environment, view: 'runtime' })}>{t(prefix + 'hasUpdate')}</button>}
+          </div>
           {machineId ? <Button size="sm" variant="secondary" className="col-start-3 row-start-1 min-w-14 justify-self-start max-sm:row-span-2" aria-label={t('settings.devices.openNamed', { name: environment.name })} disabled={!!state.issue || opening !== null || state.busy} onClick={() => { void open(machineId) }}>
             {connecting && <Spinner className="size-3" />}{t(connecting ? 'settings.devices.opening' : 'settings.devices.openAction')}
             {!connecting && <HugeiconsIcon icon={ArrowUpRight01Icon} size={14} className="size-3.5" aria-hidden="true" />}
@@ -100,9 +106,11 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
       </DialogContent>}
     </Dialog>
     {details && !confirmation && state.client && <CloudComputerDetails
-      key={details.environment.id}
+      key={details.environment.id + details.view}
       initial={state.items.find(item => item.id === details.environment.id) ?? details.environment}
       view={details.view}
+      onRuntimeRead={state.recordRuntime}
+      onShowRuntime={() => setDetails({ ...details, view: 'runtime' })}
       client={state.client}
       canChange={state.canChange}
       onRequestStop={environment => { state.clearActionIssue(); setConfirmation({ action: 'stop', environment }) }}

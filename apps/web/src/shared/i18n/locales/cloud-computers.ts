@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖云电脑状态、服务端错误码和数据保留语义。
- * [OUTPUT]: 提供申请、启停删除、预付账务及操作记录的中英文文案。版本面板说明何时需要停机，并命名停机操作。
+ * [OUTPUT]: 提供申请、启停删除、预付账务及操作记录的中英文文案。详情分别翻译账务标签与金额单位。列表标志与版本图标提示可升级至哪个版本。版本面板说明何时需要停机。
  * [POS]: 设置词表的云电脑分区；不承诺删除数据、计费额度或实例就绪。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,8 +9,10 @@ export const cloudComputersZh = {
   chooseSpec: '选择规格', host: '宿主机', autoHost: '自动选择',
   estimate: '预计每小时 {{credits}} 积分',
   usage: '最近用量', usedCores: '{{cpu}} 核', usedMemory: '{{memory}} GiB',
-  settled: '累计已结算 {{credits}} 积分', prepaid: '已付费至 {{time}}',
-  runtimeVersion: '当前运行时版本：{{version}}', latest: '可用版本：{{version}}',
+  hourlyRate: '小时单价', settledTotal: '累计已结算', prepaidThrough: '已付费至', creditAmount: '{{credits}} 积分',
+  runtimeLabel: '运行时版本', runtimeVersion: '当前运行时版本：{{version}}', latest: '可用版本：{{version}}',
+  hasUpdate: '有更新', viewRuntimeUpdate: '查看“{{name}}”的运行时更新 {{version}}',
+  runtimeUpdateHint: '可升级至 {{version}}',
   rates: '每小时单价：每核 {{cpu}} 积分，每 GiB 内存 {{memory}} 积分。',
   startHint: '收费云电脑启动时预付一小时。同一台云电脑在已付费时段内重启不会重复扣费。',
   unknownVersion: '未确认', upgradeTarget: '更新运行时至 {{version}}',
@@ -72,8 +74,10 @@ export const cloudComputersEn = {
   chooseSpec: 'Select a configuration', host: 'Host', autoHost: 'Automatic',
   estimate: 'Estimated {{credits}} credits per hour',
   usage: 'Latest usage', usedCores: '{{cpu}} cores', usedMemory: '{{memory}} GiB',
-  settled: '{{credits}} credits settled', prepaid: 'Prepaid until {{time}}',
-  runtimeVersion: 'Current runtime version: {{version}}', latest: 'Available version: {{version}}',
+  hourlyRate: 'Hourly rate', settledTotal: 'Total settled', prepaidThrough: 'Prepaid until', creditAmount: '{{credits}} credits',
+  runtimeLabel: 'Runtime version', runtimeVersion: 'Current runtime version: {{version}}', latest: 'Available version: {{version}}',
+  hasUpdate: 'Update', viewRuntimeUpdate: 'View runtime update {{version}} for {{name}}',
+  runtimeUpdateHint: 'Update available: {{version}}',
   rates: 'Hourly rates are {{cpu}} credits per core and {{memory}} credits per GiB of memory.',
   startHint: 'Paid computers prepay one hour on start. Restarting the same computer within a prepaid hour incurs no additional charge.',
   unknownVersion: 'Unconfirmed', upgradeTarget: 'Update runtime to {{version}}',

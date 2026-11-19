@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设备页、云电脑服务、主题样式与共享设置导航；注入内存控制面及宿主替身。
- * [OUTPUT]: 提供多设备及云电脑多状态、操作记录场景；支持宽窄窗口、深浅主题及创建确认交互。
+ * [OUTPUT]: 提供多设备及云电脑多状态、新版与已安装版本、操作记录场景；支持宽窄窗口、深浅主题及创建确认交互。
  * [POS]: 云电脑浏览器验收夹具；请求使用独立预览账号，创建与启停仅修改内存，不连接真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,7 +23,7 @@ const uuid = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0
 const userId = uuid(1)
 const serverUrl = 'https://cloud-preview.invalid'
 const base: CloudEnvironment = {
-  id: uuid(2), user_id: userId, name: '开发工作台', machine_id: uuid(3), generation: 3, observed_generation: 3,
+  id: uuid(2), user_id: userId, name: '开发工作台', runtime_version: '1.0.0', machine_id: uuid(3), generation: 3, observed_generation: 3,
   desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true,
   storage_retained: true, workload_verified: false, reason: '', spec: { resource: { cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 } },
 }
@@ -31,7 +31,7 @@ const deleted: CloudEnvironment = { ...base, id: uuid(4), name: '临时测试环
 let items = [base, deleted, { ...deleted, id: uuid(5), name: '旧版构建环境' }]
 if (params.get('scene') === 'mixed') items = [base,
   { ...base, id: uuid(6), name: '文档与数据处理工作台 · 长名称布局检查', desired: 'stopped', phase: 'stopped', runtime_ready: false, connectable: false },
-  { ...base, id: uuid(7), name: '持续集成环境', phase: 'starting', runtime_ready: false, connectable: false },
+  { ...base, id: uuid(7), name: '持续集成环境', runtime_version: '1.1.0', phase: 'starting', runtime_ready: false, connectable: false },
   { ...base, id: uuid(8), name: '等待清理的实例', desired: 'deleted', phase: 'failed', runtime_ready: false, connectable: false }, deleted,
 ]
 if (params.get('scene') === 'deleted') items = Array.from({ length: 21 }, (_, i) => ({ ...deleted, id: uuid(100 + i), name: `历史实例 ${i + 1}` }))

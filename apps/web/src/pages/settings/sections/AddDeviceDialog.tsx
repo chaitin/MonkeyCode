@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RuntimeInstallArch, RuntimeInstallAvailability } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, ComputerIcon, ServerStack01Icon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, ComputerIcon, MonitorCloudIcon, ServerStack01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { useAuth } from '@/entities/account/store'
@@ -81,7 +81,7 @@ export function AddDeviceDialog({ onRefresh, onCreateCloud }: { onRefresh(): voi
         </DialogHeader>
         {kind === 'choose' && <div className="space-y-2">
           {onCreateCloud && <Button variant="outline" className="h-auto min-h-14 w-full justify-start gap-3 px-4 py-3" onClick={() => { changeOpen(false); onCreateCloud() }}>
-            <HugeiconsIcon icon={ServerStack01Icon} className="size-5 text-muted-foreground" aria-hidden="true" />
+            <HugeiconsIcon icon={MonitorCloudIcon} className="size-5 text-muted-foreground" aria-hidden="true" />
             <span className="min-w-0 flex-1 whitespace-normal text-left">{t('settings.cloudComputers.create')}</span>
             <HugeiconsIcon icon={ArrowRight01Icon} className="ml-auto text-muted-foreground" aria-hidden="true" />
           </Button>}
