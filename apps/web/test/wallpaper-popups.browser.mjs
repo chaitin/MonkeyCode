@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实公共浮层、对话大纲、ThemeBackground、隔离壁纸与本机 Chromium。
- * [OUTPUT]: 验证四主题静/动态壁纸下浮层底色、装饰浓度与滑杆；浅色保留清晰纸底且不穿字，原有实底菜单与反色提示不变，关闭壁纸恢复，覆盖输入、焦点、滚动与窄窗。
+ * [OUTPUT]: 验证四主题静/动态壁纸下浮层底色、装饰浓度与滑杆；覆盖弹窗右上角关闭、输入、焦点、滚动、窄窗与关闭壁纸后的恢复。
  * [POS]: node apps/web/test/wallpaper-popups.browser.mjs；截图写临时目录，不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -185,8 +185,15 @@ try {
         await page.locator('[data-scroll-body]').evaluate(node => { node.scrollTop = 70 })
         assert.ok(await page.locator('[data-scroll-body]').evaluate(node => node.scrollTop) > 0)
         await page.screenshot({ path: join(output, theme + '-' + kind + '-dialog.png'), animations: 'disabled' })
-      }
-      if (name === 'alert-dialog-content') {
+        const closeButton = popup.getByRole('button', { name: '关闭弹窗', exact: true })
+        const dialogBox = await popup.boundingBox()
+        const buttonBox = await closeButton.boundingBox()
+        const top = buttonBox.y - dialogBox.y
+        const right = dialogBox.x + dialogBox.width - buttonBox.x - buttonBox.width
+        assert.ok(top >= 0 && top <= 24 && right >= 0 && right <= 24, `关闭按钮应在右上角，实际距顶部 ${top}px、右边 ${right}px`)
+        await closeButton.click()
+        await popup.waitFor({ state: 'detached' })
+      } else if (name === 'alert-dialog-content') {
         await page.getByRole('button', { name: '取消', exact: true }).click()
         await popup.waitFor({ state: 'detached' })
       } else await close(page, name)

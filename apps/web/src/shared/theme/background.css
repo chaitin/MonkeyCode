@@ -2,7 +2,7 @@
  * [INPUT]: 依赖本机背景偏好生成的 CSS 变量、根主题状态与工作台布局。
  * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；控件按不同比例跟着界面透明度，对话和四工具由外壳统一加实承托，共用不占位的细线圆角轮廓，不画内外阴影，文件树、源码行号与浏览器子栏不重复铺底，浏览器与终端标签共用半透明高亮，不另铺白色选中块，会话输入区保留承托底色、半透明细边与轻聚焦环，候选浮层保持绝对定位，并提供背景预览样式。新建会话在壁纸下的轮廓画在盒子上，选择器压过描边按钮的外扩阴影。
  * 普通按钮、对话抓手、侧栏入口及菜单/子菜单在壁纸下共用半透明前景高亮；账号行只在外扩层铺一次高亮；主操作、危险操作、禁用和焦点不合并。侧栏整行入口在壁纸下共用高亮底色，覆盖新建会话、项目、任务、文件夹、归档展开与添加项目，尺寸仍由侧栏统一控制。侧栏各状态共用主题字色的轻遮罩，靠近右缘逐渐淡出，保留壁纸连贯且不改变占位；悬停展开的右缘只留淡线与贴边短阴影。
- * 浅色浮层使用主题弹层纸色，壁纸装饰仅保留窗口浓度的 24%；静图与动态画布一致，底色始终不透明以阻断后方文字；深色与无壁纸保持原样。
+ * 浮层在不透明底色与内容之间绘制静图或动态画布，子元素沿用组件自身的定位。浅色浮层使用主题弹层纸色，壁纸装饰仅保留窗口浓度的 24%。
  * [POS]: 共享主题的背景层；会话壳层保持透明，对话与工具只由各自外壳绘制承托和轮廓；只改变外壳，不覆盖画布作品与文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -534,8 +534,10 @@ html[data-custom-background] :is(
   [data-slot='select-content'],
   [data-slot='popover-content'],
   [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content']
+  [data-slot='alert-dialog-content'],
+  .conversation-outline-panel
 ) {
+  /* 隔离层内，负层级的壁纸画在容器底色之上、普通内容之下。 */
   isolation: isolate;
   overflow: hidden;
   background-color: var(--sidebar) !important;
@@ -561,11 +563,12 @@ html[data-custom-background] :is(
   [data-slot='select-content'],
   [data-slot='popover-content'],
   [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content']
+  [data-slot='alert-dialog-content'],
+  .conversation-outline-panel
 ) > canvas.theme-background-popup {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   width: 100%;
   height: 100%;
   opacity: var(--theme-popup-wallpaper-opacity, var(--theme-background-opacity, .3));
@@ -584,12 +587,13 @@ html[data-custom-background] :is(
   [data-slot='select-content'],
   [data-slot='popover-content'],
   [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content']
+  [data-slot='alert-dialog-content'],
+  .conversation-outline-panel
 )::before {
   content: '' !important;
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   border-radius: inherit;
   background-image: var(--theme-background-image);
   background-size: 100vw 100vh;
@@ -598,63 +602,6 @@ html[data-custom-background] :is(
   filter: blur(var(--theme-background-blur, 8px));
   opacity: var(--theme-popup-wallpaper-opacity, var(--theme-background-opacity, .3));
   pointer-events: none;
-}
-
-html[data-custom-background] :is(
-  .sidebar-popup,
-  .composer-menu,
-  .design-canvas-settings,
-  .design-canvas-asset-sidebar,
-  .search-dialog,
-  [data-slot='dropdown-menu-content'],
-  [data-slot='dropdown-menu-sub-content'],
-  [data-slot='select-content'],
-  [data-slot='popover-content'],
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content']
-) > *:not(canvas) {
-  position: relative;
-  z-index: 1;
-}
-
-/* 大纲保留自己的绝对定位，底色与壁纸装饰沿用其他浮层的层级。
-   不能用 backdrop-filter：祖先带 transform 时采样不到外层，等于没糊，正文会透上来。 */
-html[data-custom-background] .conversation-outline-panel {
-  isolation: isolate;
-  overflow: hidden;
-  background-color: var(--sidebar) !important;
-  background-image: none !important;
-}
-
-html[data-custom-background] .conversation-outline-panel::before {
-  content: '' !important;
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  border-radius: inherit;
-  background-image: var(--theme-background-image);
-  background-size: 100vw 100vh;
-  background-position: center;
-  background-repeat: no-repeat;
-  filter: blur(var(--theme-background-blur, 8px));
-  opacity: var(--theme-popup-wallpaper-opacity, var(--theme-background-opacity, .3));
-  pointer-events: none;
-}
-
-html[data-custom-background] .conversation-outline-panel > canvas.theme-background-popup {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  width: 100%;
-  height: 100%;
-  opacity: var(--theme-popup-wallpaper-opacity, var(--theme-background-opacity, .3));
-  filter: blur(var(--theme-background-blur, 8px));
-  pointer-events: none;
-}
-
-html[data-custom-background] .conversation-outline-panel > *:not(canvas) {
-  position: relative;
-  z-index: 1;
 }
 
 /* 默认 25% 壁纸时浮层只留 6% 装饰，滑杆拉满也保留 76% 的纸色。
