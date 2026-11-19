@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖交付范围网关、身份、设备绑定、持久操作、终端、上传、会话存储、知识库范围网关、引擎和配置同步。
+ * [INPUT]: 依赖内置成果交付、身份、设备绑定、持久操作、终端、上传、会话存储、知识库范围网关、引擎和配置同步。
  * [OUTPUT]: 提供 App 生命周期，记录终端、RPC 注册、后台上报、资源编目与设备服务的启动进度。会话上报使用账号 API。独立运行时的设备登记和执行资源等待设备证明。客户端从服务端品牌生成身份字符串，按系统错误码保留非空工作区。
  * [POS]: 组装运行时子系统，账号恢复状态变化时广播配置更新；托管沿用 profile 凭据，独立模式分开执行数据与授权路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -25,7 +25,6 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/billing"
 	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
-	"github.com/chaitin/MonkeyAI/runtime/internal/delivery"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
@@ -75,7 +74,6 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
-	deliveries        *delivery.Gateway
 	knowledge         *knowledge.Gateway
 	terminals         *terminal.Manager
 	terminalHTTPReady bool
@@ -275,13 +273,8 @@ func New(opts Options) (*App, error) {
 		}
 		return result.(*controlplane.ResourceDetail).Resource, nil
 	}, opts.UserID)
-	a.deliveries = delivery.New(func(ctx context.Context, scope string, meta delivery.Meta, req delivery.Request, hash string) (any, error) {
-		return a.sessions.PresentFiles(ctx, scope, meta, req, hash)
-	})
-	a.onCredentialsChanged = append(a.onCredentialsChanged, a.deliveries.Reset)
 	a.registerDeliveries()
 	a.sessions = session.NewManager(session.Deps{
-		Deliveries:   a.deliveries,
 		Knowledge:    a.knowledge,
 		Reporting:    a.reporting,
 		Capabilities: a.capabilities,

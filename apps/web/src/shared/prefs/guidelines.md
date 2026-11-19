@@ -5,6 +5,7 @@
 成员清单：
 
 所有会话统一写入 workspaceChatSide、workspaceChatWidth 和 workspaceChatHeight。
+浏览器页头使用设备级 browserTabsExpanded 布尔偏好，默认显示工具导航；切换到标签模式会原位替换工具导航，不增加高度；手动选择持久化并在工作台间同步，标签数量变化不改写它。
 停靠支持四边，宽度限制 320–960px，高度限制 220–720px。
 designChat 字段只用于旧布局恢复；每个会话的明确选择优先于全局默认。
 

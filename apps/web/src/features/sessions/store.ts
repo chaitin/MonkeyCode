@@ -12,7 +12,7 @@ import { messageQuotes } from '@monkeyai/protocol'
 import type { SessionGoalRequest, SessionGoalResult, DraftBook, SessionCompactResult, SessionHistoryPage, SessionToolSummaryNotification, SessionMessageNotification, SessionOutline, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
-import { connect, methods, setHandlers, supportsMessageQuotes, type Answer } from '@/services/acp'
+import { connect, methods, setHandlers, supportsBrowserAnnotations, supportsMessageQuotes, type Answer } from '@/services/acp'
 import { requestWithRecovery, acknowledgeOperation, recoverOperation, cancelWithRecovery, clientOperations } from '@/services/acp/operations'
 import type { CreationRecovery } from '@/services/acp/operation-storage'
 import { clientUploads, type AttachmentUploadProgress } from '@/services/acp/uploads'
@@ -616,6 +616,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         // 草稿存在运行时的 profile 里。写入口每次连上都要换成新连接的；
         // 只有挂载新账号（带 scope）时才读回来填缓存，重连时缓存里可能有更新的内容，不能被盘上的旧值盖掉。
         setDraftWriter((target, draft) => {
+          if (draft?.files.some(file => file.browserAnnotation) && !supportsBrowserAnnotations()) return false
           if (messageQuotes(draft).length && !supportsMessageQuotes(messageQuotes(draft).length)) return false
           return agent.request('_monkeyai/draft/set', { target, draft })
         })
@@ -825,6 +826,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         const agent = await connect()
         if (!connection.current(current)) throw new Error('Account changed')
         if (request.action === 'add' || request.action === 'update') {
+          if (request.attachments?.some(file => file.browserAnnotation) && !supportsBrowserAnnotations()) throw new Error('当前运行时不支持网页批注，草稿已保留')
           const count = 'quotes' in request ? Math.max(2, request.quotes?.length ?? 0) : messageQuotes(request).length
           if (('quote' in request || 'quotes' in request) && !supportsMessageQuotes(count)) throw new Error(i18next.t(count > 1 ? 'quote.multipleUnavailable' : 'quote.unavailable'))
         } else if (request.action === 'sendNow' || request.action === 'resume') {

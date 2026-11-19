@@ -6,6 +6,7 @@
  */
 import type { StoredMessage } from '@monkeyai/protocol'
 import type { ToolCallView } from '@/entities/tool-call/types'
+import { turnMediaGroups } from './generated-media.ts'
 
 const IMAGE_TOOLS = new Set(['media_generate_image', 'media_edit_image'])
 const GENERATED_IMAGE = /^\.monkeyai\/media\/generated\/[a-zA-Z0-9-]+\.(?:png|jpe?g|webp)$/i
@@ -25,39 +26,9 @@ export function isPendingImageGeneration(call: ToolCallView | undefined, running
   return running || call.status === 'pending' || call.status === 'in_progress'
 }
 
-/** 只有压缩、错误或历史提醒的助手记录走独立信息行，不能承载图片组。 */
-const systemRecord = (message: StoredMessage) => message.parts.length > 0 &&
-  message.parts.every(part => part.type === 'compaction' || part.type === 'error' || part.type === 'history_notice')
-
-export interface TurnImageGroup {
-  /** 轮次或旧消息的稳定身份，图片组只按它保持选择。 */
-  key: string
-  /** 本轮最后一条已加载的助手消息；图片组跟在这条消息之后。 */
-  messageId: string
-  calls: ToolCallView[]
-}
-
-/** 按真实轮次汇总；同一轮拆成多条助手消息时只保留一个组，并锚定最后一条。旧记录缺轮次时各自成组。 */
-export function turnImageGroups(messages: readonly StoredMessage[], toolCalls: Record<string, ToolCallView>): TurnImageGroup[] {
-  const groups = new Map<string, { key: string; messageId: string; calls: ToolCallView[]; seen: Set<string> }>()
-  for (const message of messages) {
-    if (message.role !== 'assistant' || systemRecord(message)) continue
-    const key = message.turnId ? 'turn:' + message.turnId : 'message:' + message.id
-    let group = groups.get(key)
-    if (!group) {
-      group = { key, messageId: message.id, calls: [], seen: new Set() }
-      groups.set(key, group)
-    }
-    group.messageId = message.id
-    for (const part of message.parts) {
-      if (part.type !== 'tool_call' || group.seen.has(part.toolCallId)) continue
-      const call = toolCalls[part.toolCallId]
-      if (!isImageGeneration(call)) continue
-      group.seen.add(part.toolCallId)
-      group.calls.push(call)
-    }
-  }
-  return [...groups.values()].filter(group => group.calls.length > 0).map(({ key, messageId, calls }) => ({ key, messageId, calls }))
+/** 图片和视频共用真实轮次与消息锚点规则，分别汇总。 */
+export function turnImageGroups(messages: readonly StoredMessage[], toolCalls: Record<string, ToolCallView>) {
+  return turnMediaGroups(messages, toolCalls, isImageGeneration)
 }
 
 export interface GeneratedImageResult { path: string; width?: number; height?: number }

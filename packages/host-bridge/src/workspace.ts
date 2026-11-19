@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 接收账号、会话、标签和视图边界；不依赖具体宿主实现。
- * [OUTPUT]: 导出浏览器跨进程页面恢复、普通页签标记、一次性选中及关闭通知、导航消费记录、HTML/Office 预览及视口诊断与顶部直角裁切标记；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
- * [POS]: host-bridge 的工作区协议；前端与 preload 共用，原生资源由桌面宿主持有。
+ * [OUTPUT]: 导出当前页面的受限外部打开、批注截图复制完成事件、浏览器跨进程页面恢复、普通页签标记、一次性选中及关闭通知、导航消费记录、HTML/Office 预览及视口诊断与顶部直角裁切标记；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
+ * [POS]: host-bridge 的工作区协议；locate 只读定位同工作台和账号的原始批注标签，不创建或导航页面；持续批注区分文档就绪与资源加载，以请求回执协调可信浮层与聊天草稿，原生资源由桌面宿主持有；捕获可携带只读目标摘要。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { DeviceFileLink, DeviceIdentity } from '@monkeyai/protocol'
+import type { BrowserAnnotation, BrowserAnnotationRect, BrowserAnnotationTarget, DeviceFileLink, DeviceIdentity } from '@monkeyai/protocol'
 
 export interface WorkspaceScope {
   accountId: string
@@ -78,6 +78,8 @@ export interface BrowserState extends WorkspaceScope {
   url: string
   title: string
   loading: boolean
+  /** 主文档已可交互；图片等资源未完成不阻止批注。 */
+  documentReady?: boolean
   canGoBack: boolean
   canGoForward: boolean
   error?: string
@@ -94,7 +96,44 @@ export interface ChromeProfileOffer {
   name?: string
 }
 export type BrowserTarget = WorkspaceScope & { tabId?: string }
+export interface BrowserAnnotationCapture {
+  id: string
+  dataUrl: string
+  baseUri: string
+  url: string
+  title: string
+  capturedAt: number
+  width: number
+  height: number
+  rect: BrowserAnnotationRect
+  point?: { x: number; y: number }
+  /** 采集时的有界目标证据，不能用于执行网页操作。 */
+  target?: BrowserAnnotationTarget
+}
+export type BrowserAnnotationCommand =
+  | { type: 'start'; region?: boolean }
+  | { type: 'stop' }
+  | { type: 'locate'; id: string; itemId: string }
+  | { type: 'edit'; id: string; itemId: string; annotation?: BrowserAnnotation }
+  | { type: 'result'; requestId: string; error?: string }
+export type BrowserAnnotationEvent = BrowserTarget & (
+  | { type: 'state'; active: boolean }
+  | { type: 'captured' }
+  | { type: 'save'; requestId: string; capture: BrowserAnnotationCapture; annotation: BrowserAnnotation }
+  | { type: 'discard' | 'send'; requestId: string; ids: string[] }
+)
 export interface BrowserHost {
+  /** 持续批注由宿主持有实时网页和独立可信输入视图；保存请求只写草稿。 */
+  annotate?(scope: BrowserTarget, command: BrowserAnnotationCommand): Promise<BrowserTarget | void>
+  syncAnnotations?(scope: WorkspaceScope, annotations: BrowserAnnotation[]): Promise<void>
+  onAnnotationEvent?(listener: (event: BrowserAnnotationEvent) => void): () => void
+  pickAnnotation?(scope: BrowserTarget): Promise<BrowserAnnotationCapture | null>
+  captureAnnotation?(scope: BrowserTarget): Promise<BrowserAnnotationCapture>
+  cancelAnnotation?(scope: BrowserTarget): Promise<void>
+  markAnnotations?(scope: BrowserTarget, annotation: BrowserAnnotation): Promise<boolean>
+  onAnnotationMarker?(listener: (value: BrowserTarget & { id: string; itemId: string }) => void): () => void
+  saveAnnotation?(scope: WorkspaceScope, annotation: BrowserAnnotation, image: string): Promise<import('./index').FileAttachment>
+
   /** 读取已有页面；进程重启后按保存的网址在后台重建，不显示原生视图或重放页面操作。 */
   restore(scope: WorkspaceScope): Promise<BrowserWorkspaceState>
   /** 仅当前地址与 pageTurnUrl 相同的幻灯片页面启用方向键和空格翻页。 */
@@ -104,6 +143,8 @@ export interface BrowserHost {
   capture(scope: BrowserTarget): Promise<string>
   navigate(scope: BrowserTarget, url: string, navigationId?: number): Promise<BrowserState>
   action(scope: BrowserTarget, action: BrowserAction): Promise<BrowserState>
+  /** 仅打开该标签当前页面；本地文件须经宿主复核范围和 HTML 类型。 */
+  openExternal(scope: BrowserTarget, url: string): Promise<void>
   chromeProfile?(): Promise<ChromeProfileOffer>
   importChromeCookies?(scope: BrowserTarget, url: string): Promise<{ imported: number; skipped: number }>
   /** 把焦点交回窗口，避免内嵌页面吃掉工具栏的第一次点击。 */

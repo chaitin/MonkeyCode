@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 React 插槽与引用类型、宿主附件和会话协议。
- * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件，queue 让运行中的空输入回车逐条插队。 包含目标栏、目标控制和创建目标的提交选项。
+ * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件，queue 让运行中的空输入回车逐条插队。 包含回到原网页的批注修改回调、目标栏、目标控制和创建目标的提交选项。
  * [POS]: 含独立多段引用标签、发送前备份及空稿恢复的会话输入框类型边界；模型、思考深度与上下文用量统一由 modelControl 注入，资源总数由页面投影后注入，组件继续重导出原有公共类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ReactNode, Ref } from 'react'
-import type { FileAttachment } from '@monkeyai/host-bridge'
-import type { ComposerDraft, MessageQuote, SessionGoal, SessionGoalRequest, QueuedMessage, SessionPermissionMode, SessionQueueSnapshot, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
+import type { BrowserTarget, FileAttachment } from '@monkeyai/host-bridge'
+import type { BrowserAnnotation, ComposerDraft, MessageQuote, SessionGoal, SessionGoalRequest, QueuedMessage, SessionPermissionMode, SessionQueueSnapshot, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
 
 export type ComposerActivity = 'preparing' | 'uploading' | 'submitting' | 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
 
@@ -18,6 +18,10 @@ export interface ComposerHandle {
   focus(): void
   /** 把一条已发送消息的正文和附件放回输入框：已有内容就接在后面，附件按 URI 去重 */
   insertMessage(text: string, files: FileAttachment[]): void
+  findAnnotation(id: string): FileAttachment | undefined
+  insertAnnotation(file: FileAttachment): boolean
+  removeAnnotations(ids: string[]): boolean
+  sendAnnotations(ids: string[]): Promise<boolean>
   quoteMessage(quote: MessageQuote): Promise<void>
   /** 只把失败引用备份填入空草稿，不自动发送。 */
   restoreQuoteDraft(draft: ComposerDraft): boolean
@@ -31,6 +35,9 @@ export interface ComposerProps {
   sessionId?: string
   /** 页面确认区间已到最新后提供已加载的输入，由新到旧排列；只回填草稿。 */
   inputHistory?: readonly { text: string; files: FileAttachment[] }[]
+  annotationsAvailable?: boolean
+  onAnnotationsChange?(annotations: BrowserAnnotation[]): void
+  onAnnotationEdit?(target: BrowserTarget, id: string, itemId: string): void
   quotesAvailable?: boolean
   multipleQuotesAvailable?: boolean
   quoteControl?(quote: MessageQuote, remove: () => void): ReactNode

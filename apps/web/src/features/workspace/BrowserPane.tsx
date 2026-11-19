@@ -1,25 +1,31 @@
 /**
- * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
- * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 BrowserChrome，空白页以紧凑目录展示 browser-inspiration 站点。
+ * [INPUT]: 依赖宿主 browser 持续批注与草稿回执、能力范围、React 状态和 NativeViewport。
+ * [OUTPUT]: 提供 BrowserPane，附件修改切回原标签并等待浮层退场和原生视图恢复后打开同一编辑框；截图完成通知不遮挡原生网页，外部打开失败只提示且隔离迟到回执，不替换内置页面；地址栏前的四角选框加光标批注入口与点选/拖动提示，提示完全关闭且原生视图恢复后才开启；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可打开系统浏览器、进入连接管理及手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
+ * [POS]: workspace 浏览器入口；本地文件页可返回调用方提供的源码入口，离开该文件后隐藏；绝对路径复用共享转换，起始页不将其发送到搜索引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Globe02Icon } from '@hugeicons/core-free-icons'
+import { CursorRectangleSelection01Icon, Globe02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 import { inspirationLogo, inspirationLogoBackground, inspirationRegion, inspirationSiteMark, inspirationSites, inspirationWindow, INSPIRATION_CATEGORY_ORDER, INSPIRATION_VISIBLE_COUNT, type InspirationCategoryId, type InspirationRegion, type InspirationSite } from './browser-inspiration'
 import { BrowserLoginOffer, BrowserChrome } from './BrowserChrome'
+import { renderBrowserAnnotation, annotationError } from '@/entities/image-preview/browser-annotation'
+import type { FileAttachment } from '@monkeyai/host-bridge'
 import { NativeViewport } from './NativeViewport'
+import type { BrowserAnnotationEditRequest } from './store'
+
+export interface BrowserAnnotationActions { available: boolean; find(id: string): FileAttachment | undefined; save(file: FileAttachment): boolean; remove?(ids: string[]): boolean; send?(ids: string[]): Promise<boolean> }
 
 const MAX_BROWSER_TABS = 16
 
-export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel }: {
+export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, onManageBrowser, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel, annotation, annotationEdit, onAnnotationEditHandled, fileSource }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -34,17 +40,31 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   content?: ReactNode
   contentTitle?: string
   onReloadContent?(): void
+  onManageBrowser?(): void
   toolbarStart?: ReactNode
   toolbarEnd?: ReactNode
   surfaceNavigation?: ReactNode
   navigationOnly?: boolean
   onClosePanel?(): void
+  annotation?: BrowserAnnotationActions
+  annotationEdit?: BrowserAnnotationEditRequest
+  onAnnotationEditHandled?(requestId: string): void
+  fileSource?: { url: string; open(): void }
 }) {
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
+  const [annotationPicking, setAnnotationPicking] = useState(false)
+  const [annotationStarting, setAnnotationStarting] = useState(false)
+  const [annotationHintOpen, setAnnotationHintOpen] = useState(false)
+  const annotationHintVisible = useRef(false)
+  const annotationViewVisible = useRef(false)
+  const annotationStart = useRef<{ epoch: number; target: BrowserTarget } | null>(null)
+  const annotationEpoch = useRef(0)
+  const pendingAnnotationEdit = useRef<{ request: BrowserAnnotationEditRequest; epoch: number } | null>(null)
   const [url, setUrl] = useState('')
   const [state, setState] = useState<BrowserState | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const externalOpenEpoch = useRef(0)
   const [bookmarked, setBookmarked] = useState(false)
   const [chromeOffer, setChromeOffer] = useState<string>()
   const [importing, setImporting] = useState(false)
@@ -52,6 +72,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const tabsRef = useRef(tabs)
   const setTabList = (next: typeof tabs) => { tabsRef.current = next; setTabs(next) }
   const [activeTab, setActiveTab] = useState('main')
+  useEffect(() => () => { externalOpenEpoch.current += 1 }, [scope.accountId, scope.sessionId, active, activeTab, state?.url])
   const navigated = useRef<number | null>(null)
   const scopeKey = JSON.stringify([scope.accountId, scope.sessionId])
   const [restored, setRestored] = useState<{ scope: string; ok: boolean } | null>(null)
@@ -229,7 +250,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
       const normalized = browserUrl(input)
       const tabId = activeTabRef.current
       const previous = canonicalBrowserUrl(tabStates.current.get(tabId)?.url)
-      const offerAfterLoad = fromAddress && normalized !== 'about:blank' && normalized !== previous && host.features?.chromeImport !== false && !!host.browser?.chromeProfile
+      const offerAfterLoad = fromAddress && /^https?:/.test(normalized) && normalized !== previous && host.features?.chromeImport !== false && !!host.browser?.chromeProfile
       setUrl(normalized === 'about:blank' ? '' : normalized)
       if (!host.browser) throw new Error('host')
       if (offerAfterLoad) {
@@ -277,8 +298,15 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const capture = () => {
     void host.browser.capture(targetRef.current).then(dataUrl => host.saveImage(dataUrl, 'browser.jpg')).catch(() => setError('host'))
   }
-  const openExternal = () => {
-    if (state?.url) void host.openExternal(state.url).catch(() => setError('load'))
+  const openExternal = async () => {
+    if (!active || !state?.url || state.url === 'about:blank') return
+    const epoch = ++externalOpenEpoch.current, target = targetRef.current, pageUrl = state.url
+    try {
+      if (host.kind === 'electron') await host.browser.openExternal(target, pageUrl)
+      else await host.openExternal(pageUrl)
+    } catch {
+      if (epoch === externalOpenEpoch.current) toast.error(t('workspace.browser.errors.external'))
+    }
   }
   const importChrome = () => {
     if (!state?.url || state.url === 'about:blank' || !host.browser.importChromeCookies) return
@@ -363,12 +391,107 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     address.current?.focus()
     address.current?.select()
   }, [activeTab])
+  useEffect(() => {
+    annotationEpoch.current++
+    setAnnotationPicking(false)
+    setAnnotationStarting(false)
+    setAnnotationHintOpen(false)
+    annotationStart.current = null
+    const target = { ...scope, tabId: activeTab }
+    return () => { annotationEpoch.current++; void host.browser.annotate?.(target, { type: 'stop' }).catch(() => {}) }
+  }, [scope.accountId, scope.sessionId, activeTab, active])
+  const annotationActions = useRef(annotation)
+  annotationActions.current = annotation
+  useEffect(() => host.browser.onAnnotationMarker?.(value => {
+    if (!active || value.accountId !== scope.accountId || value.sessionId !== scope.sessionId || (value.tabId || 'main') !== activeTab) return
+    const data = annotationActions.current?.find(value.id)?.browserAnnotation
+    if (!data?.baseUri) { toast.info('此批注已发送或移除，可在聊天记录中查看固定截图'); return }
+    void host.browser.annotate?.({ ...scope, tabId: activeTab }, { type: 'edit', id: value.id, itemId: value.itemId, annotation: data }).catch(error => toast.error(annotationError(error)))
+  }), [active, scope.accountId, scope.sessionId, activeTab])
+  useEffect(() => host.browser.onAnnotationEvent?.(event => {
+    if (!active || event.accountId !== scope.accountId || event.sessionId !== scope.sessionId || (event.tabId || 'main') !== activeTab) return
+    if (event.type === 'state') { setAnnotationPicking(event.active); return }
+    // 成功提示由原生工具条显示；全局 Toast 会让 NativeViewport 藏起网页和批注。
+    if (event.type === 'captured') return
+    const epoch = annotationEpoch.current, target = { ...scope, tabId: activeTab }
+    void (async () => {
+      let failure: string | undefined
+      try {
+        const actions = annotationActions.current
+        if (!actions?.available) throw new Error('当前输入框不支持批注，草稿已保留')
+        if (event.type === 'save') {
+          const image = await renderBrowserAnnotation(event.capture.dataUrl,event.annotation)
+          const file = await host.browser.saveAnnotation!(scope,event.annotation,image)
+          if (epoch !== annotationEpoch.current) throw new Error('会话已切换，本次批注未加入新会话')
+          if (!actions.save(file)) throw new Error('聊天输入框暂不可用或批注超出上限，请稍后重试')
+        } else if (event.type === 'discard') {
+          if (!actions.remove?.(event.ids)) throw new Error('聊天输入框暂不可用，批注未丢弃')
+        } else if (!await actions.send?.(event.ids)) throw new Error('发送未完成，批注草稿已保留')
+      } catch (error) { failure = annotationError(error).slice(0,1024) }
+      await host.browser.annotate?.(target,{ type: 'result', requestId: event.requestId, ...(failure ? { error: failure } : {}) })
+    })().catch(error => { if (epoch === annotationEpoch.current) toast.error(annotationError(error)) })
+  }), [active, scope.accountId, scope.sessionId, activeTab])
+  const flushAnnotationEdit = () => {
+    const pending = pendingAnnotationEdit.current
+    if (!pending || annotationHintVisible.current || !annotationViewVisible.current || (pending.request.tabId || 'main') !== activeTabRef.current) return
+    pendingAnnotationEdit.current = null
+    onAnnotationEditHandled?.(pending.request.requestId)
+    if (pending.epoch !== annotationEpoch.current) return
+    const data = annotationActions.current?.find(pending.request.id)?.browserAnnotation
+    if (!data?.baseUri) { toast.info('此批注已发送或移除，可在聊天记录中查看固定截图'); return }
+    void host.browser.annotate?.({ ...scope, tabId: activeTabRef.current }, { type: 'edit', id: pending.request.id, itemId: pending.request.itemId, annotation: data })
+      .catch(error => { if (pending.epoch === annotationEpoch.current) toast.error(annotationError(error)) })
+  }
+  useEffect(() => {
+    if (!annotationEdit || !active) return
+    return () => onAnnotationEditHandled?.(annotationEdit.requestId)
+  }, [scope.accountId, scope.sessionId, active, annotationEdit?.requestId])
+  useEffect(() => {
+    if (!annotationEdit || !active || !hydrated || !restored?.ok) return
+    const tabId = annotationEdit.tabId || 'main'
+    if (!tabsRef.current.some(tab => tab.id === tabId)) {
+      onAnnotationEditHandled?.(annotationEdit.requestId)
+      toast.error('原网页已关闭，无法修改这条批注')
+      return
+    }
+    if (tabId !== activeTabRef.current) {
+      annotationViewVisible.current = false
+      showTab(tabId)
+      return
+    }
+    pendingAnnotationEdit.current = { request: annotationEdit, epoch: annotationEpoch.current }
+    flushAnnotationEdit()
+    return () => {
+      if (pendingAnnotationEdit.current?.request === annotationEdit) {
+        pendingAnnotationEdit.current = null
+      }
+    }
+  }, [annotationEdit?.requestId, active, hydrated, restored?.ok, activeTab])
+  const flushAnnotationStart = () => {
+    const request = annotationStart.current
+    if (!request || annotationHintVisible.current || !annotationViewVisible.current) return
+    annotationStart.current = null
+    if (request.epoch !== annotationEpoch.current) return
+    void (async () => {
+      try { await host.browser.annotate?.(request.target,{ type: 'start' }) }
+      catch (error) { if (request.epoch === annotationEpoch.current) { setAnnotationPicking(false); toast.error(annotationError(error)) } }
+      finally { if (request.epoch === annotationEpoch.current) setAnnotationStarting(false) }
+    })()
+  }
+  const startAnnotation = () => {
+    if (!annotation?.available || !active || annotationStarting) return
+    annotationStart.current = { epoch: annotationEpoch.current, target: { ...targetRef.current } }
+    setAnnotationStarting(true)
+    setAnnotationHintOpen(false)
+    flushAnnotationStart()
+  }
   const viewScope: BrowserTarget = { ...scope, tabId: activeTab }
   const blank = !state || state.url === 'about:blank'
   const viewport = (
     <NativeViewport surface="browser" identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && hydrated && restored?.ok && !visibleContent && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
       snapshotKey={state && state.url !== 'about:blank' && !state.error ? JSON.stringify([state.url, state.loading, activeTab]) : null}
-      show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept} hide={() => host.browser.hide(viewScope)}
+      show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept}
+      onVisibilityChange={visible => { annotationViewVisible.current = visible; if (visible) { flushAnnotationEdit(); flushAnnotationStart() } }} hide={() => host.browser.hide(viewScope)}
       capture={() => host.browser.capture(viewScope)} onError={() => setError('host')}>
       {visibleContent ?? (error ? (
         <div className="workspace-placeholder" role="alert">
@@ -400,9 +523,24 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
         onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly}
         onNewTab={newTab} canNewTab={tabs.length < MAX_BROWSER_TABS} onFocusHost={() => host.browser.focusHost?.()}
         onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel}
-        onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked}
+        onCapture={capture} onOpenExternal={openExternal} onManageBrowser={onManageBrowser} onCopy={copyUrl}
+        onViewSource={fileSource && !visibleContent && samePreview(state?.url, fileSource.url) ? fileSource.open : undefined} bookmarked={bookmarked}
         onImportCookies={canImportCookies ? importChrome : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing}
-        toolbarStart={toolbarStart} toolbarEnd={toolbarEnd}
+        toolbarEnd={toolbarEnd}
+        toolbarStart={toolbarStart || annotation && host.browser.annotate ? <>
+          {toolbarStart}
+          {annotation && host.browser.annotate && <Tooltip open={annotationHintOpen}
+            onOpenChange={open => { if (open) annotationHintVisible.current = true; setAnnotationHintOpen(open) }}
+            onOpenChangeComplete={open => { annotationHintVisible.current = open; if (!open) { flushAnnotationEdit(); flushAnnotationStart() } }}>
+            <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" className="browser-annotation-toggle" aria-label={annotationPicking ? '退出批注' : '批注'} disabled={Boolean(!annotation.available || visibleContent || blank || annotationStarting || !annotationPicking && state?.documentReady === false)} aria-pressed={annotationPicking} aria-busy={annotationStarting}
+              onClick={() => { if (annotationPicking) void host.browser.annotate?.(targetRef.current,{ type: 'stop' }); else void startAnnotation() }} />}>
+              <HugeiconsIcon icon={CursorRectangleSelection01Icon} size={18} strokeWidth={1.5} aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="max-w-[calc(100vw-24px)] text-center">
+              {!annotation.available ? '当前运行时不支持批注，请更新并重启客户端' : <span><span className="block font-medium">{annotationPicking ? '退出批注' : '批注'}</span>点击任意位置即可添加批注，也可拖动选取区域。<br />按住 <kbd className="rounded-sm border border-current px-1 font-sans">空格键</kbd> 时可暂时操作网页。</span>}
+            </TooltipContent>
+          </Tooltip>}
+        </> : undefined}
       />
       {chromeOffer && active && <BrowserLoginOffer
         canImport={Boolean(state?.url && state.url !== 'about:blank')}
@@ -495,10 +633,10 @@ function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onVal
 function startPageUrl(input: string): string {
   const text = input.trim()
   if (!text) return 'about:blank'
-  const looksLikeUrl = /^[a-z][\w+.-]*:/i.test(text)
+  const looksLikeUrl = /^[\\/]/.test(text) || /^[a-z][\w+.-]*:/i.test(text)
     || /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]+\])(?::\d+)?(?:\/|$)/i.test(text)
     || /^[\w-]+(?:\.[\w-]+)+(?:[:/]\S*)?$/i.test(text)
-  return looksLikeUrl ? browserUrl(text) : `https://www.baidu.com/s?wd=${encodeURIComponent(text)}`
+  return looksLikeUrl ? text : `https://www.baidu.com/s?wd=${encodeURIComponent(text)}`
 }
 
 function GlobePlaceholder() {

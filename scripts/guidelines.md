@@ -16,8 +16,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `mobile-webdav-state.mjs`：按规范化公开根的 SHA256 隔离单份 `.mobile-release-state/<scope>.json`，保存 publicBase/updatedAt/versions；原始候选保持不可变。所有命令需 WebDAV，读写限 32 MiB；新文件 If-None-Match:*、已有文件强 ETag/If-Match，写后读回校验。OSS 共享锁内先保存 WebDAV，再更新快照，冲突/读取失败不降级空状态；中断重跑。OSS 已发布而 WebDAV 状态缺失时拒绝写入，迁移需受控进行，禁止用五版公开日志还原完整历史。
 - 平台快照含 platform/updatedAt/latest/versions，无 recentVersions 或详情 platforms；latest 为最高版 {version,versionCode} 或 null。WebDAV 完整状态先过滤本平台发布，再数值降序取五版，不删除完整历史。快照预检 ≤4 MiB、匿名校验，三平台不保证原子同步；OSS 旧归档/索引不读写、不自动删除。生成快照时按 tag 从 CI 候选读 changelog 并互校 sha256，状态文件另做服务器 ETag 条件更新。
 - platformRelease 对所有平台统一合并跳版日志：完整归档中「上一平台发布版 < 版本 ≤ 本次平台发布版」的原始条目按数值版本升序串接，跳版条目在本版日志之前；首次发布汇总此前归档，无后续发布的日志不倒灌。先按完整历史分段合并，再截取最近五版。只生成公开投影，不修改私有原始日志或擅自去重；重复生成幂等，勘误、补标、撤回自动重算区间。
-- `mobile-release-info.test.mjs`、`mobile-webdav-state.test.mjs`、`publish-mobile-release.test.mjs`、`progress.test.mjs`：移动日志、真实工具输出解析、WebDAV ETag/条件请求、发布顺序、平台状态、幂等编辑、iOS 渠道与 TestFlight 链接、dry-run 与锁边界、应用市场上传顺序与进度条；纳入 test:mobile-ota。
-- `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、PR/main 工作流及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。
+- `mobile-release-info.test.mjs`、`mobile-webdav-state.test.mjs`、`publish-mobile-release.test.mjs`、`progress.test.mjs`：移动日志、真实工具输出解析、WebDAV ETag/条件请求、发布顺序、平台状态、幂等编辑、iOS 渠道与 TestFlight 链接、dry-run 与锁边界、进度条；纳入 test:mobile-ota。
+- `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、main/tag 与手动触发、Android 的 Linux x64 容器和持久缓存、iOS 的 macOS ARM64 构建机及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。
 - `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；PR/main 构建不覆盖 tag 发行目录。
 - `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
 - `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。

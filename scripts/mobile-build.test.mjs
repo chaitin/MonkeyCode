@@ -148,8 +148,9 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(sdkDir.run, /for dir in \/opt\/android-sdk \/ci-cache\/gradle/)
   assert.match(sdkDir.run, /sudo -n install -d -m 0775 "\$dir"/)
   assert.match(sdkDir.run, /sudo -n chown -R "\$\(id -u\):\$\(id -g\)" "\$dir"/)
-  // 目录必须在 checkout 之前建好：容器里 checkout 之后就轮不到这一步了。
+  // 目录必须在 checkout 与 setup-android 之前建好：容器里 checkout 之后就轮不到这一步了。
   assert.ok(android.steps.indexOf(sdkDir) < android.steps.findIndex(step => step.uses?.startsWith('actions/checkout@')), '构建目录要在 checkout 之前准备好')
+  assert.ok(android.steps.indexOf(sdkDir) < android.steps.findIndex(step => step.uses?.startsWith('android-actions/setup-android@')), 'SDK 挂载目录应在安装前准备好')
   // 预热步骤也会调 ./gradlew，按 assembleRelease 认真正的构建步骤。
   const build = android.steps.find(step => step.run?.includes('assembleRelease') && step.env?.APP_BUILD_MODE)
   assert.equal(build.env.APP_BUILD_MODE, 'prod')

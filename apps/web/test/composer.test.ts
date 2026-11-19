@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框与草稿逻辑，以及共享的 React 和宿主替身。
- * [OUTPUT]: 验证实时画布选区提示、叉掉单个容器且不改草稿、提交、Windows 换行、单色附件图标及图片来源、补全、权限（会话底栏单击切换，创建任务卡片底边带文字下拉并逐档说明）与队列编辑，以及等待用户选择时的停止行为。
+ * [OUTPUT]: 验证实时画布选区提示、叉掉单个容器且不改草稿、提交、Windows 换行、单色附件图标及图片来源、补全、权限（会话底栏单击切换，创建任务卡片底边带文字下拉并逐档说明）与队列编辑，以及运行中空草稿的主按钮停止态、补充草稿的排队发送和等待用户选择时的停止行为。
  * [POS]: 会话输入区行为回归；外观与展开布局由 composer-layout.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -777,15 +777,15 @@ test('an empty attachment-only edit stays in save mode and cancellation restores
   assert.equal(composer.input().props.value, 'Original')
 })
 
-test('stop stays in the task status row while the primary button only sends or saves', async () => {
+test('运行中空草稿用主按钮停止，有补充草稿时保留发送和保存', async () => {
   const f = fixture()
   let stopped = 0
   const composer = f.mount('single-action', { running: true, onCancel: async () => { stopped++ }, onSaveQueuedMessage: async () => {} })
   assert.equal(composer.mainButtons().length, 1)
   assert.ok(composer.button('session.cancel'))
-  assert.equal(composer.statusButtons()[0].props['aria-label'], 'session.cancel')
-  assert.equal(composer.mainButtons()[0].props['aria-label'], 'session.queue.add')
-  assert.equal(composer.mainButtons()[0].props.disabled, true)
+  assert.equal(composer.statusButtons().length, 0)
+  assert.equal(composer.mainButtons()[0].props['aria-label'], 'session.cancel')
+  assert.equal(composer.mainButtons()[0].props.disabled, false)
   composer.text('Next task')
   assert.equal(composer.mainButtons().length, 1)
   assert.ok(composer.button('session.queue.add'))
@@ -835,10 +835,10 @@ test('the stop action remains outside a custom task progress slot and respects d
   let stopped = 0
   const progress = jsx.jsx('div', { className: 'custom-progress', children: 'Current step' })
   const composer = f.mount('progress-stop', { running: true, activitySlot: progress, onCancel: async () => { stopped++ }, disabled: true })
-  assert.equal(composer.statusButtons().length, 1)
+  assert.equal(composer.statusButtons().length, 0)
   assert.equal(composer.button('session.cancel').props.disabled, true)
   assert.equal(elements(progress).some(node => node.props?.['aria-label'] === 'session.cancel'), false)
-  assert.equal(composer.mainButtons()[0].props['aria-label'], 'session.queue.add')
+  assert.equal(composer.mainButtons()[0].props['aria-label'], 'session.cancel')
   for (const activity of ['running', 'awaitingApproval', 'awaitingInput']) {
     Object.assign(composer.props, { activity, controlsDisabled: true })
     assert.equal(composer.button('session.cancel').props.disabled, true)

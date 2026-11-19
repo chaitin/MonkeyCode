@@ -1,17 +1,20 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
- * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
+ * [OUTPUT]: 提供批注原标签只读定位及 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、文档就绪后的批注与键盘接管及下载文件名去重与授权下载跟踪；当前页外部打开复核会话、真实路径与 HTML 类型。 原生视口保留工具栏下方直角与底部圆角。
+ * [POS]: 主进程按工作台、账号与会话托管浏览器视图及独立可信批注浮层；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { WorkspaceOwner } from './workbench-owner'
 import { app, Notification, shell, session, type HandlerDetails, type LoadURLOptions, type Session, type WebContents, type WebContentsViewConstructorOptions, type WindowOpenHandlerResponse } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
 import { browserUrl, type BrowserBounds, type BrowserState, type BrowserWorkspaceState, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, type BrowserAnnotation } from '@monkeyai/protocol'
+import type { BrowserAnnotationCapture, BrowserAnnotationCommand } from '@monkeyai/host-bridge'
+import type { BrowserAnnotationSession } from './browser/annotation-session'
 import { forwardHotkey } from './hotkeys'
 import { chromeProfileSummary, readChromeCookies } from './chrome-login'
 import { decryptDpapi } from './dpapi'
@@ -19,8 +22,11 @@ import { consumePreviewPageTurn } from './preview-page-turn'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { followUiScale } from './ui-scale'
+import { markBrowserAnnotations } from './browser/annotation-markers'
+import { cancelBrowserAnnotation, captureBrowserAnnotation, pickBrowserAnnotation } from './browser/annotations'
 import { BrowserPopups } from './browser/popups'
-import { installBrowserLocalFiles } from './browser/local-files.ts'
+import { browserLocalFile, installBrowserLocalFiles } from './browser/local-files.ts'
+import { openBrowserPage } from './browser/external-open.ts'
 import { EmbeddedDownloads } from './browser/embedded-downloads'
 import { installBrowserPermissions, forgetBrowserPermissions } from './browser/permissions'
 
@@ -38,6 +44,9 @@ interface Page {
   preserveHostFocus: boolean
   pageTurnUrl?: string
   loaded?: Promise<void>
+  annotationBounds?: Electron.Rectangle
+  annotations?: BrowserAnnotationSession
+  annotationReady?: Promise<BrowserAnnotationSession>
 }
 
 export interface SavedBrowserWorkspace {
@@ -56,6 +65,7 @@ export function browserTabId(scope: BrowserTarget): string {
 /** 会话工作目录、页签持久化与下载的宿主能力，测试里用替身注入 */
 export interface BrowserHostOptions {
   workspace(scope: WorkspaceScope): Promise<string>
+  openExternal(url: string, assertCurrent: () => Promise<void>): Promise<void>
   downloadsDir(): string
   fileExists(path: string): boolean
   notify(title: string, body: string, onClick?: () => void): void
@@ -64,6 +74,7 @@ export interface BrowserHostOptions {
   readWorkspace(scope: WorkspaceScope): SavedBrowserWorkspace | undefined
   saveWorkspace(scope: WorkspaceScope, state: SavedBrowserWorkspace): void
   removeWorkspace(scope: WorkspaceScope): void
+  storeAnnotationCapture(scope: WorkspaceScope, capture: BrowserAnnotationCapture): Promise<BrowserAnnotationCapture>
 }
 
 const DOWNLOAD_LABELS: Record<Locale, { done: string; failed: string }> = {
@@ -73,9 +84,11 @@ const DOWNLOAD_LABELS: Record<Locale, { done: string; failed: string }> = {
 
 const defaultOptions: BrowserHostOptions = {
   workspace: async () => '',
+  openExternal: (url, assertCurrent) => openBrowserPage(url, assertCurrent, app, shell),
   readWorkspace: () => undefined,
   saveWorkspace: () => {},
   removeWorkspace: () => {},
+  storeAnnotationCapture: async (_scope, capture) => capture,
   downloadsDir: () => app.getPath('downloads'),
   fileExists: existsSync,
   notify: (title, body, onClick) => {
@@ -127,6 +140,7 @@ export class BrowserHost {
     // 顺序不能反：新建的原生视图默认可绘制，先显示再挂载会多出一瞬的可见状态。
     page.view.setVisible(visible)
     page.nativeVisible = visible
+    page.annotations?.visibility(visible)
     // 首次展示可能扰动窗口内部焦点；收起已聚焦页面时也要把输入交回主界面。
     if (ownerFocused && page.owner.isFocused() && !page.owner.webContents.isFocused() && (hostFocused || !visible && browserFocused)) page.owner.webContents.focus()
   }
@@ -270,7 +284,7 @@ export class BrowserHost {
     // 后台页不挂载，但必须有可布局的视口；零尺寸会让正常的填写和点击都被判为不可交互。
     const [width, height] = owner.getContentSize()
     view.setBounds({ x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, height) })
-    const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
+    const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, documentReady: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     const contents = view.webContents
     contents.on('destroyed', () => {
@@ -279,8 +293,11 @@ export class BrowserHost {
     })
     followUiScale(contents)
     // 页面脚本的延迟导航在工具返回之后仍会抢原生焦点，不能只在命令完成时补救。
-    contents.on('did-start-navigation', details => {
-      if (details.isMainFrame) page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
+    contents.on('did-start-navigation', (details, _url, inPlace, mainFrame) => {
+      if (details.isMainFrame ?? mainFrame) {
+        page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
+        if (!(details.isSameDocument ?? inPlace)) page.state.documentReady = false
+      }
     })
     contents.on('focus', () => { setImmediate(() => this.restoreHostFocus(page)) })
     contents.on('before-mouse-event', (_event, input) => {
@@ -303,7 +320,8 @@ export class BrowserHost {
       page.state.error = undefined
       send()
     })
-    contents.on('did-stop-loading', send)
+    contents.on('dom-ready', () => { page.state.documentReady = true; send() })
+    contents.on('did-stop-loading', () => { page.state.documentReady = !page.state.error; send() })
     contents.on('did-navigate', send)
     contents.on('did-navigate-in-page', send)
     contents.on('page-title-updated', send)
@@ -314,6 +332,8 @@ export class BrowserHost {
       }
     })
     contents.on('render-process-gone', () => {
+      page.annotations?.dispose()
+      page.state.documentReady = false
       page.state.error = 'browser_process_exited'
       send()
     })
@@ -369,12 +389,14 @@ export class BrowserHost {
     const [width, height] = owner.getContentSize()
     const x = Math.max(0, Math.min(width, Math.round(bounds.x * zoom))),
       y = Math.max(0, Math.min(height, Math.round(bounds.y * zoom)))
-    page.view.setBounds({
+    page.annotationBounds = {
       x,
       y,
       width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))),
       height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))),
-    })
+    }
+    page.view.setBounds(page.annotationBounds)
+    page.annotations?.layout(page.annotationBounds)
     page.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)), bounds.squareTop === true)
     page.visible = bounds.width > 0 && bounds.height > 0
     if (page.visible) { page.userOpened = true; page.lastShown = ++this.shownSequence }
@@ -389,6 +411,7 @@ export class BrowserHost {
     const page = this.pages.get(this.key(owner, scope))
     if (!page) return
     page.visible = false
+    cancelBrowserAnnotation(page.view.webContents)
     this.setPageVisible(page, false)
   }
 
@@ -406,9 +429,68 @@ export class BrowserHost {
     const page = this.pages.get(key)
     if (!page) return
     this.pages.delete(key)
+    page.annotations?.dispose()
     page.view.dispose()
     this.persist(owner, scope)
     if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:state', { ...page.state, closed: true })
+  }
+
+  async annotate(owner: WorkspaceOwner, scope: BrowserTarget, command: BrowserAnnotationCommand): Promise<BrowserTarget | void> {
+    if (command.type === 'locate') {
+      const page = [...this.pages.values()].find(page => page.owner === owner && page.scope.accountId === scope.accountId && !page.view.webContents.isDestroyed() && page.annotations?.hasAnnotation(command.id, command.itemId))
+      if (!page) throw new Error('原网页已关闭或内容已变化，无法定位这条批注')
+      return { accountId: page.scope.accountId, sessionId: page.scope.sessionId, tabId: page.tabId }
+    }
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page || page.view.webContents.isDestroyed()) {
+      if (command.type === 'edit') throw new Error('原网页已关闭，无法修改这条批注')
+      return
+    }
+    if (command.type === 'stop' || command.type === 'result') { await page.annotations?.command(command); return }
+    if (!page.nativeVisible) throw new Error('网页暂时被界面遮挡，请关闭浮层后重试')
+    if (!page.state.documentReady || page.state.error) throw new Error(ErrorCode.annotationPageUnavailable)
+    if (!page.annotations || page.annotations.isDisposed) {
+      page.annotationReady ??= (async () => {
+        const { BrowserAnnotationSession } = await import('./browser/annotation-session')
+        const controller = new BrowserAnnotationSession(owner, { ...page.scope, tabId: page.tabId }, page.view.webContents,
+          capture => this.options.storeAnnotationCapture(page.scope,capture),
+          event => { if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:annotation-event',event) },
+          (id,itemId) => { if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:annotation-marker',{ ...page.scope, tabId: page.tabId, id, itemId }) })
+        try { await controller.initialize() } catch (error) { controller.dispose(); throw error }
+        if (this.pages.get(this.key(owner,scope)) !== page || !page.nativeVisible) { controller.dispose(); throw new Error(ErrorCode.annotationPageUnavailable) }
+        page.annotations = controller
+        if (page.annotationBounds) controller.layout(page.annotationBounds)
+        return controller
+      })()
+      try { await page.annotationReady } finally { page.annotationReady = undefined }
+    }
+    if (command.type === 'start') page.preserveHostFocus = false
+    await page.annotations!.command(command)
+  }
+  async syncAnnotations(owner: WorkspaceOwner, scope: WorkspaceScope, annotations: BrowserAnnotation[]) {
+    await Promise.all([...this.pages.values()].filter(page => page.owner === owner && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId).map(async page => page.annotations?.sync(annotations)))
+  }
+
+  async markAnnotations(owner: WorkspaceOwner, scope: BrowserTarget, annotation: import('@monkeyai/protocol').BrowserAnnotation) {
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page || page.view.webContents.isDestroyed()) return false
+    return markBrowserAnnotations(page.view.webContents, annotation, itemId => {
+      if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:annotation-marker', { ...scope, id: annotation.id, itemId })
+    })
+  }
+  async pickAnnotation(owner: WorkspaceOwner, scope: BrowserTarget) {
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page?.nativeVisible || !page.state.documentReady || page.state.error || page.view.webContents.isDestroyed()) throw new Error(ErrorCode.annotationPageUnavailable)
+    return pickBrowserAnnotation(page.view.webContents)
+  }
+  async captureAnnotation(owner: WorkspaceOwner, scope: BrowserTarget) {
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page?.nativeVisible || page.view.webContents.isDestroyed()) throw new Error(ErrorCode.annotationPageUnavailable)
+    return captureBrowserAnnotation(page.view.webContents)
+  }
+  cancelAnnotation(owner: WorkspaceOwner, scope: BrowserTarget) {
+    const page = this.pages.get(this.key(owner, scope))
+    if (page && !page.view.webContents.isDestroyed()) cancelBrowserAnnotation(page.view.webContents)
   }
 
   async capture(owner: WorkspaceOwner, scope: BrowserTarget): Promise<string> {
@@ -439,6 +521,7 @@ export class BrowserHost {
     if (navigationId !== undefined) page.state.navigation = { id: navigationId, url }
     page.state.error = undefined
     page.state.loading = true
+    page.state.documentReady = false
     this.setPageVisible(page, page.visible && url !== 'about:blank')
     // 加载前记录主界面是否持有输入；检索会连续导航，每次都要按需交还。
     page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
@@ -461,6 +544,31 @@ export class BrowserHost {
       if (url && url !== 'about:blank') contents.downloadURL(url)
     } else throw new Error(ErrorCode.invalidBrowserAction)
     return { ...page.state }
+  }
+
+  async openExternal(owner: WorkspaceOwner, scope: BrowserTarget, expectedUrl: string, assertScope: () => void): Promise<void> {
+    const key = this.key(owner, scope), page = this.pages.get(key)
+    const assertPage = () => {
+      assertScope()
+      if (!page || owner.isDestroyed() || this.pages.get(key) !== page || page.view.webContents.isDestroyed() || page.view.webContents.getURL() !== expectedUrl) throw new Error(ErrorCode.invalidBrowserUrl)
+    }
+    assertPage()
+    const parsed = new URL(browserUrl(expectedUrl))
+    let destination = parsed.href, localPath: string | undefined
+    if (parsed.protocol === 'file:') {
+      localPath = await browserLocalFile(expectedUrl, await this.options.workspace(page!.scope))
+      if (![fileURLToPath(parsed), localPath].every(path => /^\.html?$/i.test(extname(path)))) throw new Error(ErrorCode.invalidBrowserUrl)
+      const canonical = pathToFileURL(localPath)
+      canonical.search = parsed.search
+      canonical.hash = parsed.hash
+      destination = canonical.href
+    } else if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error(ErrorCode.invalidBrowserUrl)
+    await this.options.openExternal(destination, async () => {
+      assertPage()
+      // 默认浏览器查询期间文件或会话可能失效；在实际唤起前重新核验。
+      if (localPath && await browserLocalFile(destination, await this.options.workspace(page!.scope)) !== localPath) throw new Error(ErrorCode.invalidBrowserUrl)
+      assertPage()
+    })
   }
 
   chromeProfile() {
@@ -499,6 +607,7 @@ export class BrowserHost {
       this.hydrated.delete(this.workspaceKey(page.owner, page.scope))
       this.saved.delete(this.workspaceKey(page.owner, page.scope))
       this.pages.delete(key)
+      page.annotations?.dispose()
       page.view.dispose()
     }
   }

@@ -43,11 +43,12 @@ type QueueRequest struct {
 
 // QueueAttachmentInput 是客户端给的附件引用。
 type QueueAttachmentInput struct {
-	URI          string
-	UploadID     string
-	FileRef      *device.FileRef
-	Name         string
-	CanvasNodeID string
+	BrowserAnnotation *store.BrowserAnnotation
+	URI               string
+	UploadID          string
+	FileRef           *device.FileRef
+	Name              string
+	CanvasNodeID      string
 	// Source 只能由应用层校验上传或文件身份后注入，不从协议参数解码。
 	Source *AttachmentSource
 }
@@ -220,7 +221,9 @@ func (m *Manager) attachmentSources(files []QueueAttachmentInput) ([]AttachmentS
 	var out []AttachmentSource
 	for _, file := range files {
 		if file.Source != nil {
-			out = append(out, *file.Source)
+			source := *file.Source
+			source.BrowserAnnotation = file.BrowserAnnotation
+			out = append(out, source)
 			continue
 		}
 		if !strings.HasPrefix(file.URI, "file:") {
@@ -233,7 +236,7 @@ func (m *Manager) attachmentSources(files []QueueAttachmentInput) ([]AttachmentS
 		if err != nil {
 			return nil, queueError("attachment_not_local: " + file.Name)
 		}
-		out = append(out, AttachmentSource{Name: file.Name, Path: path, CanvasNodeID: file.CanvasNodeID})
+		out = append(out, AttachmentSource{Name: file.Name, Path: path, CanvasNodeID: file.CanvasNodeID, BrowserAnnotation: file.BrowserAnnotation})
 	}
 	return out, nil
 }
@@ -557,6 +560,19 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 					}
 				}
 				next := store.QueuedMessage{ID: id, Text: strings.TrimSpace(request.Text), Attachments: append(kept, stagedFiles.references...), CanvasNodes: canvasNodes, Quote: quote, Quotes: quotes}
+				annotationCount, itemCount, textCount := 0, 0, 0
+				for _, file := range next.Attachments {
+					if file.BrowserAnnotation != nil {
+						annotationCount++
+						itemCount += len(file.BrowserAnnotation.Items)
+						for _, item := range file.BrowserAnnotation.Items {
+							textCount += len([]rune(item.Text))
+						}
+					}
+				}
+				if annotationCount > 8 || itemCount > 32 || textCount > 16000 {
+					return jsonrpc.InvalidParams("invalid_browser_annotation")
+				}
 				if next.Text == "" && len(next.Attachments) == 0 {
 					return jsonrpc.InvalidParams("empty_prompt")
 				}

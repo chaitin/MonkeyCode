@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 PendingMessages 的队列结构、拖动状态与全局设计变量。
- * [OUTPUT]: 提供待发送队列、附件摘要和行内操作样式，支持键盘聚焦与触屏操作。
+ * [OUTPUT]: 提供待发送队列、正文下方的统一附件条和行内操作样式，附件宽高由 attachment-card.css 提供，支持键盘聚焦与触屏操作。
  * [POS]: sessions 的队列展示样式；正文对齐由共享 composer-layout.css 定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,14 +24,9 @@
 .pending-item:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); }
 .pending-grip { display: flex; flex-shrink: 0; justify-content: center; align-items: center; width: 15px; height: 22px; color: var(--muted-foreground); opacity: .35; cursor: grab; }
 .pending-item:hover .pending-grip, .pending-item:focus-within .pending-grip { opacity: .75; }
-.pending-content { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; }
+.pending-content { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; }
 .pending-content > .pending-state { flex-shrink: 0; white-space: nowrap; }
 .pending-text { flex: 0 1 auto; min-width: 0; overflow: hidden; margin: 0; white-space: nowrap; text-overflow: ellipsis; line-height: 22px; user-select: text; }
-.pending-files { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
-.pending-text + .pending-files { max-width: 50%; }
-.pending-files > span, .pending-files > .attachment-image[data-variant='chip'] { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; max-width: 160px; height: 19px; border-radius: 4px; padding: 0 5px; background: var(--muted); color: var(--muted-foreground); font-size: var(--text-xs); line-height: 19px; }
-.pending-files svg { flex-shrink: 0; }
-.pending-file-name, .pending-files .attachment-image-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pending-actions { display: flex; flex-shrink: 0; align-items: center; gap: 1px; }
 .pending-actions button { width: 22px; height: 22px; color: var(--muted-foreground); }
 .pending-actions button:hover { color: var(--foreground); }

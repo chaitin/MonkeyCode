@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 依赖工具进度、生成图片与全局主题变量。
- * [OUTPUT]: 工具进度、单图预览与多图主图及右侧滚动缩略图，保留原图比例和窄栏可用性。
+ * [INPUT]: 依赖工具进度、生成图片/视频与全局主题变量。
+ * [OUTPUT]: 工具进度、单项预览与多媒体主预览及右侧滚动缩略图，图片状态和异常置于画面内，状态文字不铺底，冰川蓝未完成主图及缩略图保留浅底与细边，下载浮于右下角，保留完整画面和窄栏可用性。
  * [POS]: 会话媒体及执行进度的共享样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,6 +44,18 @@
   width: min(100%, 400px, calc(400px * var(--generated-image-aspect, 1)));
   margin-block: 0;
 }
+.message-generated-image-main > .message-video { width: 100%; margin-block: 0; }
+.message-generated-images[data-media="video"][data-gallery] .message-video-picture:not(:fullscreen) { aspect-ratio: 1 !important; }
+.message-generated-video-thumbnail-play {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / .65);
+  color: #fff;
+}
 .message-generated-image-rail { position: relative; min-width: 0; }
 .message-generated-image-thumbnails {
   position: absolute;
@@ -71,6 +83,10 @@
   color: var(--muted-foreground);
   cursor: pointer;
 }
+:where(:root[data-theme='century-blue']) .message-generated-image-thumbnail:where(:not([data-state='complete'])) {
+  border-color: var(--emboss-menu-border);
+  background: var(--emboss-control);
+}
 .message-generated-image-thumbnail:hover { border-color: var(--muted-foreground); }
 .message-generated-image-thumbnail[aria-pressed="true"] { border-color: var(--primary); outline: 1px solid var(--primary); }
 .message-generated-image-thumbnail:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
@@ -85,10 +101,19 @@
 .message-generated-image-thumbnail-placeholder { font-size: var(--text-sm); }
 .message-generated-image-thumbnail[data-state="error"] { color: var(--destructive); }
 .message-generated-image {
+  position: relative;
   width: min(100%, 320px, calc(220px * var(--generated-image-aspect, 1)));
   margin-block: 10px;
 }
-.message-generated-images > .message-generated-image { margin-block: 0; }
+.message-generated-images > .message-generated-image,
+.message-generated-images > .message-video { margin-block: 0; }
+/* 冰川蓝的 muted 与阅读面同色；同时换掉画框和点阵底色，不改主题变量或成图。 */
+:root[data-theme='century-blue'] .message-generated-image [data-slot='image-generation']:not([data-state='complete']) .bg-muted {
+  background: var(--emboss-control);
+}
+:root[data-theme='century-blue'] .message-generated-image [data-slot='image-generation']:not([data-state='complete']) [role='img'] {
+  border: 1px solid var(--emboss-menu-border);
+}
 /* 动效可能把 none 留成 blur(0px)；完成态覆盖内联残值，避免 Chromium 108 重复合成。 */
 .message-generated-image [data-state="complete"] [data-image-media] {
   filter: none !important;
@@ -116,29 +141,56 @@
   height: 100%;
   object-fit: contain;
 }
-.message-generated-image-actions {
+.message-generated-image-status {
+  position: absolute;
+  inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
-  margin-top: 8px;
+  padding: 16px;
   color: var(--muted-foreground);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
+  text-align: center;
+  pointer-events: none;
+}
+.message-generated-image-status.is-error { color: var(--destructive); }
+.message-generated-image-status > button { padding: 6px 8px; border-radius: 6px; background: var(--background); }
+.message-generated-image-status > button { border: 1px solid var(--border); color: var(--foreground); cursor: pointer; pointer-events: auto; }
+.message-generated-image-actions {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  aspect-ratio: var(--generated-image-aspect, 1);
+  pointer-events: none;
 }
 .message-generated-image-download {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
   display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: transparent;
-  color: var(--muted-foreground);
+  background: var(--background);
+  color: var(--foreground);
   cursor: pointer;
+  pointer-events: auto;
 }
 .message-generated-image-download:hover:not(:disabled) { background: var(--muted); color: var(--foreground); }
 .message-generated-image-download:disabled { opacity: .5; cursor: default; }
 .message-generated-image-download:focus-visible,
+.message-generated-image-status > button:focus-visible,
 .message-generated-image-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.message-generated-image-error { margin: 6px 0 0; color: var(--destructive); font-size: var(--text-xs); }
+.message-generated-image-error { position: absolute; right: 8px; bottom: 44px; left: 8px; margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--background); color: var(--destructive); font-size: var(--text-xs); }
+@media (hover: hover) and (pointer: fine) {
+  .message-generated-image-download { opacity: 0; pointer-events: none; }
+  .message-generated-image:hover .message-generated-image-download,
+  .message-generated-image:focus-within .message-generated-image-download,
+  .message-generated-image-download[aria-busy="true"] { opacity: 1; pointer-events: auto; }
+}

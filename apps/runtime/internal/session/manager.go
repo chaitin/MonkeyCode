@@ -7,7 +7,6 @@ package session
 import (
 	"context"
 	"encoding/json"
-	"github.com/chaitin/MonkeyAI/runtime/internal/delivery"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
@@ -50,7 +49,6 @@ func ModeState(mode string) map[string]any {
 
 // Deps 是管理器的依赖。
 type Deps struct {
-	Deliveries     *delivery.Gateway
 	Knowledge      *knowledge.Gateway
 	Reporting      *reporting.Service
 	Engine         *engine.OhMyAgent
@@ -107,7 +105,6 @@ func NewManager(deps Deps) *Manager {
 		Log:            deps.Log,
 	})
 	m.resources = newResources(resourcesDeps{
-		deliveries: deps.Deliveries,
 		knowledge:  deps.Knowledge,
 		engine:     deps.Engine,
 		library:    deps.Library,

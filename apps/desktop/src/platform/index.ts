@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 类型、宿主能力契约与 Web 请求类型。
- * [OUTPUT]: 定义宿主身份、原生新页接入能力、视图创建参数、标题栏背景策略、传输、截图作用域与工作台接口；圆角可指定保留顶部直角。
+ * [OUTPUT]: 定义宿主身份、原生新页接入能力、视图创建参数、标题栏背景策略、传输、截图作用域、图片剪贴板与工作台接口；圆角可指定保留顶部直角。
  * [POS]: 桌面版本差异边界；业务只能读取已安装实现，平台不依赖主进程业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,7 @@ export interface NativeView {
   withFrameCapture<T>(capture: () => Promise<T>): Promise<T>
   setBounds(bounds: Rectangle): void
   setBorderRadius(radius: number, squareTop?: boolean): void
+  setBackgroundColor(color: string): void
   setVisible(visible: boolean): void
   dispose(): void
   canGoBack(): boolean
@@ -55,6 +56,7 @@ export interface DesktopPlatform {
   readonly WebSocket: typeof WebSocket
   readonly designProviderEntry?: string
   readonly imageWorkerEntry?: string
+  writeClipboardImage(png: Buffer): Promise<void>
   createWorkbench(ownerId: number, windowId: number, preferences: WebPreferences): NativeWorkbench
   createView(ownerId: number, partition: string, options?: NativeViewOptions): NativeView
   registerAppProtocol(scheme: string, handler: ProtocolHandler): void

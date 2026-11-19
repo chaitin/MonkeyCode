@@ -38,6 +38,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const theme = usePrefs((s) => s.theme)
   const accent = usePrefs((s) => s.accent)
   const customAccent = usePrefs((s) => s.customAccent)
+  const wideChat = usePrefs(s => s.wideChat)
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-wide-chat', wideChat)
+  }, [wideChat])
   const uiScale = usePrefs((s) => s.uiScale)
   useLayoutEffect(() => {
     // 页面缩放由桌面宿主执行；这里只供原生标题栏的 CSS 占位换算，不能再给 DOM 叠加 zoom。

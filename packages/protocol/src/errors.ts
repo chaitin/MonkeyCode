@@ -10,6 +10,13 @@
 // 前端自己产生的错误（请求超时、通道关闭）也用这里的码，方便统一映射到 i18n。
 
 export const ErrorCode = {
+  annotationInvalid: 'annotation_invalid',
+  annotationInvalidImage: 'annotation_invalid_image',
+  annotationUseRegion: 'annotation_use_region',
+  annotationPageUnavailable: 'annotation_page_unavailable',
+  annotationCaptureChanged: 'annotation_capture_changed',
+  annotationCaptureTooLarge: 'annotation_capture_too_large',
+  annotationStorageFull: 'annotation_storage_full',
   imageProcessingUnavailable: 'image_processing_unavailable',
   imageVectorizationUnavailable: 'image_vectorization_unavailable',
   // 运行时监督（main → renderer）

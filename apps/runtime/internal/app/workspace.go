@@ -1,5 +1,5 @@
 // [INPUT]: 依赖工作区路径校验、文件服务和 JSON-RPC 请求上下文。
-// [OUTPUT]: 工作区浏览、文件读取、Git 查询、批量文件引用验证和受限链接路由；HTTP 就绪时绑定文件、交付与知识库范围入口。
+// [OUTPUT]: 工作区浏览、文件读取、Git 查询、批量文件引用验证和受限链接路由；HTTP 就绪时绑定文件与知识库范围入口。
 // [POS]: runtime 的工作区接口边界；会话确定目录，HTTP 文件服务提供签名访问地址。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -28,9 +28,6 @@ import (
 func (a *App) AttachHTTP(httpBase string, files *httpserver.WorkspaceFiles) {
 	if a.knowledge != nil {
 		a.knowledge.Attach(httpBase)
-	}
-	if a.deliveries != nil {
-		a.deliveries.Attach(httpBase)
 	}
 	a.mu.Lock()
 	a.files = &attachedFiles{base: httpBase, service: files}

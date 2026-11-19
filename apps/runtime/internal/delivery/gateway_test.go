@@ -1,5 +1,5 @@
-// [INPUT]: 实际 MCP HTTP 请求、范围凭据与临时文件。
-// [OUTPUT]: 验证单工具契约、严格参数、元数据隔离、逐项核验与安全回环探测。
+// [INPUT]: 内置工具纯参数、临时文件与受限本机 HTTP 探针。
+// [OUTPUT]: 验证严格参数、拒绝模型自报身份、逐项核验与安全回环探测。
 // [POS]: 不连接第三方服务；不执行命令。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package delivery
@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -28,44 +27,6 @@ func TestParseRejectsModelIdentityAndDefaultsToCards(t *testing.T) {
 	_, explicit, _ := Parse(json.RawMessage(`{"display":"none","items":[{"target":"/a"}]}`))
 	if h != explicit {
 		t.Fatal("等价参数不是同一幂等身份")
-	}
-}
-func TestGatewayListsOnlyPresentFilesAndRevokesScope(t *testing.T) {
-	calls := 0
-	g := New(func(ctx context.Context, scope string, meta Meta, r Request, hash string) (any, error) {
-		calls++
-		if scope != "s" || meta.ToolCallID != "call" {
-			t.Error("来源上下文丢失")
-		}
-		return map[string]any{"accepted": true}, nil
-	})
-	g.Attach("http://127.0.0.1")
-	server := g.Bind("s")
-	send := func(method, params, auth string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, Path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
-		r.Header.Set("Authorization", auth)
-		w := httptest.NewRecorder()
-		g.ServeHTTP(w, r)
-		return w
-	}
-	list := send("tools/list", "{}", server.Headers["Authorization"])
-	if list.Code != 200 || strings.Count(list.Body.String(), `"name":"present_files"`) != 1 {
-		t.Fatal(list.Body.String())
-	}
-	bad := send("tools/call", `{"name":"present_files","arguments":{"items":[{"target":"/a"}]}}`, server.Headers["Authorization"])
-	if calls != 0 || !strings.Contains(bad.Body.String(), "error") {
-		t.Fatal("缺少可信元数据仍调用业务")
-	}
-	send("tools/call", `{"name":"present_files","arguments":{"items":[{"target":"/a"}]},"_meta":{"session_id":"s","tool_call_id":"call"}}`, server.Headers["Authorization"])
-	if calls != 1 {
-		t.Fatal("真实调用未受理")
-	}
-	if send("tools/list", "{}", "Bearer host-token").Code != 401 {
-		t.Fatal("宿主凭据获得交付权限")
-	}
-	g.Forget("s")
-	if send("tools/list", "{}", server.Headers["Authorization"]).Code != 401 {
-		t.Fatal("已撤销凭据仍有效")
 	}
 }
 func TestValidateUsesAllowedFilesAndDoesNotPromoteOtherTypes(t *testing.T) {

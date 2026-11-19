@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号恢复快照、执行设备归属、目录同步、浏览器授权和全局通知。
+ * [INPUT]: 依赖组合根注入的配置订阅与同步、账号恢复快照、执行设备归属、浏览器授权和全局通知。
  * [OUTPUT]: 后台同步、前台失败与浏览器授权共用一条可操作通知。同账号授权后重读目录，切账号后返回首页。
  * [POS]: 已登录工作台的恢复入口；通知位置由全局 Toaster 决定，远程设备在其宿主恢复授权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,15 +9,19 @@ import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { useAuth } from '@/entities/account/store'
-import { useSettings } from '@/features/settings/store'
 import { host, windowTarget } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 import { handleAccountErrors } from '@/shared/notify-error'
 import { LoginProgress } from './LoginProgress'
 import { useSignIn } from './useSignIn'
-import { accountErrorAction, handleReauthentication, openReauthentication, recoveryAction, type RecoveryAction } from './account-recovery'
+import { accountErrorAction, handleReauthentication, openReauthentication, recoveryAction, type RecoveryAction, type RecoveryConfig } from './account-recovery'
 
-export function AccountRecovery() {
+interface RecoverySettings {
+  getState(): { config: RecoveryConfig | null; syncNow(): Promise<void> }
+  subscribe(listener: (state: { config: RecoveryConfig | null }) => void): () => void
+}
+
+export function AccountRecovery({ settings }: { settings: RecoverySettings }) {
   const { t } = useTranslation()
   const accountId = useAuth(s => s.account?.id)
   const navigate = useNavigate()
@@ -45,7 +49,7 @@ export function AccountRecovery() {
     let active = true
     let pendingRetry: object | undefined
     let authorizing = false
-    let snapshotAction = recoveryAction(useSettings.getState().config)
+    let snapshotAction = recoveryAction(settings.getState().config)
     function show(action: RecoveryAction, detail?: string) {
       const needsLogin = localLogin && action === 'sign_in'
       const title = t(action === 'retry' ? 'settings.recovery.retryHint' : localLogin ? 'settings.recovery.expired' : 'settings.recovery.deviceExpired')
@@ -65,14 +69,14 @@ export function AccountRecovery() {
       pendingRetry = attempt
       toast.loading(t('settings.recovery.retrying'), { id, description: undefined, action: undefined, duration: Infinity })
       try {
-        await useSettings.getState().syncNow()
+        await settings.getState().syncNow()
         if (!active || pendingRetry !== attempt) return
         if (snapshotAction) show(snapshotAction)
         else toast.dismiss(id)
       } catch (error) {
         if (!active || pendingRetry !== attempt) return
         const message = errorMessage(error)
-        const cause = accountErrorAction(useSettings.getState().config, message)
+        const cause = accountErrorAction(settings.getState().config, message)
         const action = cause ?? snapshotAction
         if (action) show(action, cause === 'retry' ? t('settings.recovery.stillUnavailable') : cause ? undefined : message)
         else toast.error(message, { id, action: undefined, description: undefined, duration: 8000 })
@@ -80,7 +84,7 @@ export function AccountRecovery() {
     }
 
     if (snapshotAction) show(snapshotAction)
-    const unsubscribe = useSettings.subscribe(({ config }) => {
+    const unsubscribe = settings.subscribe(({ config }) => {
       const next = recoveryAction(config)
       if (snapshotAction === next) return
       snapshotAction = next
@@ -90,7 +94,7 @@ export function AccountRecovery() {
     })
     const stopReporting = handleAccountErrors((message, owner) => {
       if (owner && owner !== accountId) return false
-      const action = accountErrorAction(useSettings.getState().config, message)
+      const action = accountErrorAction(settings.getState().config, message)
       if (!action) return false
       if (!pendingRetry && !authorizing) show(action)
       return true
@@ -123,7 +127,7 @@ export function AccountRecovery() {
       toast.dismiss(id)
       stopLogin()
     }
-  }, [accountId, id, navigate, signIn, t])
+  }, [accountId, id, navigate, settings, signIn, t])
 
   return null
 }

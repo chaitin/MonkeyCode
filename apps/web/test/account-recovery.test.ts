@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实恢复提示、登录 hook、配置选择器与可控账号宿主。
+ * [INPUT]: 依赖真实恢复提示、登录 hook、注入的配置存储与可控账号宿主。
  * [OUTPUT]: 验证重试、同账号授权、跨页面提示去重、旧运行时和远程设备动作。
  * [POS]: 工作台账号恢复回归；通过通知动作发起恢复，不发起真实账号授权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -66,13 +66,12 @@ test('retry and same-account sign-in work in place across workspace and settings
     'react-router': { useNavigate: () => navigate },
     '@/services/host': { host: { kind: 'electron' }, windowTarget: () => remote ? { transport: 'relay' } : null },
     '@/entities/account/store': { useAuth: auth },
-    '@/features/settings/store': { useSettings: settings },
   })
   const { AccountRecovery } = loader.load(loader.source('features/auth/AccountRecovery.tsx'))
   const { reportAccountError, notifyError } = loader.load(loader.source('shared/notify-error.ts'))
   const node = document.createElement('div'), root = createRoot(node)
   t.after(async () => { await React.act(async () => root.unmount()) })
-  const mount = (key: string) => React.act(async () => root.render(React.createElement(AccountRecovery, { key })))
+  const mount = (key: string) => React.act(async () => root.render(React.createElement(AccountRecovery, { key, settings })))
   const notice = () => feedback.get('account-recovery:owner')!
   const click = () => notice().action!.onClick({ preventDefault() {} })
   await mount('local')

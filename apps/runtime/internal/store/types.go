@@ -220,25 +220,26 @@ func migrateToolFilter(filter ToolFilter) ToolFilter {
 
 // Part 是消息里的一段：text / thought / tool_call / file / compaction / error / history_notice / canvas_node。
 type Part struct {
-	Type          string  `json:"type"`
-	Text          *string `json:"text,omitempty"`
-	ToolCallID    string  `json:"toolCallId,omitempty"`
-	Name          string  `json:"name,omitempty"`
-	URI           string  `json:"uri,omitempty"`
-	CanvasNodeID  string  `json:"canvasNodeId,omitempty"`
-	Kind          string  `json:"kind,omitempty"`
-	Status        string  `json:"status,omitempty"`
-	TokensSaved   *int64  `json:"tokensSaved,omitempty"`
-	BeforeTokens  *int64  `json:"beforeTokens,omitempty"`
-	AfterTokens   *int64  `json:"afterTokens,omitempty"`
-	TriggerTokens *int64  `json:"triggerTokens,omitempty"`
-	TargetTokens  *int64  `json:"targetTokens,omitempty"`
-	TargetReached *bool   `json:"targetReached,omitempty"`
-	Reason        string  `json:"reason,omitempty"`
-	RawError      string  `json:"rawError,omitempty"`
-	ID            string  `json:"id,omitempty"`
-	Title         string  `json:"title,omitempty"`
-	NodeType      string  `json:"nodeType,omitempty"`
+	BrowserAnnotation *BrowserAnnotation `json:"browserAnnotation,omitempty"`
+	Type              string             `json:"type"`
+	Text              *string            `json:"text,omitempty"`
+	ToolCallID        string             `json:"toolCallId,omitempty"`
+	Name              string             `json:"name,omitempty"`
+	URI               string             `json:"uri,omitempty"`
+	CanvasNodeID      string             `json:"canvasNodeId,omitempty"`
+	Kind              string             `json:"kind,omitempty"`
+	Status            string             `json:"status,omitempty"`
+	TokensSaved       *int64             `json:"tokensSaved,omitempty"`
+	BeforeTokens      *int64             `json:"beforeTokens,omitempty"`
+	AfterTokens       *int64             `json:"afterTokens,omitempty"`
+	TriggerTokens     *int64             `json:"triggerTokens,omitempty"`
+	TargetTokens      *int64             `json:"targetTokens,omitempty"`
+	TargetReached     *bool              `json:"targetReached,omitempty"`
+	Reason            string             `json:"reason,omitempty"`
+	RawError          string             `json:"rawError,omitempty"`
+	ID                string             `json:"id,omitempty"`
+	Title             string             `json:"title,omitempty"`
+	NodeType          string             `json:"nodeType,omitempty"`
 }
 
 func textPart(kind, text string) Part { return Part{Type: kind, Text: &text} }
@@ -320,6 +321,7 @@ type EngineMessage struct {
 
 // Event 是 events.jsonl 的一行：日志信封加引擎原始消息。
 type Event struct {
+	InputSnapshot  *InputSnapshot  `json:"inputSnapshot,omitempty"`
 	Version        int             `json:"version"`
 	Seq            int64           `json:"seq"`
 	At             string          `json:"at"`

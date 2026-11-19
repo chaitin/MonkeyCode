@@ -138,6 +138,14 @@ func parseQueueRequest(p params) (session.QueueRequest, error) {
 					return request, jsonrpc.InvalidParams("invalid_attachment")
 				}
 				input := session.QueueAttachmentInput{Name: name, FileRef: fileRef}
+				if value, present := attachment["browserAnnotation"]; present {
+					encoded, _ := json.Marshal(value)
+					annotation, err := store.ParseBrowserAnnotation(encoded)
+					if err != nil {
+						return request, jsonrpc.InvalidParams("invalid_browser_annotation")
+					}
+					input.BrowserAnnotation = annotation
+				}
 				if uri != nil {
 					input.URI = *uri
 				}

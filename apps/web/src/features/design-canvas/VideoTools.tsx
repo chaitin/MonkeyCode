@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共用媒体地址 hook、视频播放控件、字幕水印和模型参数约束。
- * [OUTPUT]: 提供视频容器、预览、生成输入与参数选择。
+ * [OUTPUT]: 提供视频容器、预览、生成输入与参数选择；全部参考素材和首尾帧复用 180px × 28px 附件条，保留素材配置与移除。
  * [POS]: 画布视频组合层；素材读取沿工程共用通道，播放行为复用共享控件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,7 @@ import { sequenceCanvasRatio, sequenceCanvasSize, sequencePanCrop, sequenceClips
 import { scriptGenerationDuration, scriptReferenceBindings, scriptReferenceErrors, videoPromptWithTexts } from './video-script-materials'
 import { submitOnEnter } from '@/shared/ui/prompt-keys'
 import { ColorField } from '@/shared/ui/ColorField'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import '@/shared/ui/composer.css'
 
 type ComposerMode = 'text' | 'reference' | 'first' | 'last' | 'first-last'
@@ -1171,16 +1172,21 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
     <div className="design-video-composer-body">
       <div className={'design-video-frame-slots' + (generationMode === 'text' ? ' is-text-mode' : '')}>
         {addMaterial}
+        {(frameSlots.length > 0 || selectedMedia.length > 0 || referenceFrames.length > 0 || selectedTexts.length > 0) && <div className="composer-attachments attachment-grid" aria-label="参考素材附件">
         {frameSlots.map(role => {
           const label = role === 'first_frame' ? '首帧' : '尾帧'
           const selected = role === 'first_frame' ? firstFrame : lastFrame
-          return <Popover key={role} open={framePicker === role} onOpenChange={open => changePicker(role, open)}><PopoverTrigger render={<button type="button" className={'design-video-frame-slot' + (selected ? ' has-frame' : '')} aria-label={`配置${label}`} title={selected?.title} disabled={disabled || submitting} />}>{selected ? <FrameThumb sessionId={sessionId} sourcePath={selected.sourcePath} /> : <span>＋</span>}<small>{label}</small></PopoverTrigger>{framePicker === role && materialPicker}</Popover>
+          return <Popover key={role} open={framePicker === role} onOpenChange={open => changePicker(role, open)}><PopoverTrigger render={<button type="button" className={'design-video-frame-slot attachment-card' + (selected ? ' has-frame' : '')} aria-label={`配置${label}`} title={selected?.title} disabled={disabled || submitting} />}>
+            <span className="attachment-card-preview">{selected ? <FrameThumb sessionId={sessionId} sourcePath={selected.sourcePath} /> : <MaterialIcon image />}</span>
+            <span className="attachment-card-title">{selected ? `${label} · ${selected.title}` : `添加${label}`}</span>
+          </PopoverTrigger>{framePicker === role && materialPicker}</Popover>
         })}
         {generationMode === 'reference' && selectedMedia.map(option => {
           const options = videoReferenceOptions[option.id]
-          return <span className="design-video-text-attachment" key={option.id}>
+          return <span className="design-video-text-attachment attachment-card" key={option.id} title={option.title}>
+            <span className="attachment-card-preview"><FileTypeIcon path={option.role === 'reference_audio' ? '参考音频.wav' : '参考视频.mp4'} size={16} variant="attachment" /></span>
             {supportsVideoReferenceOptions && option.role === 'reference_video' ? <Popover open={videoReferenceId === option.id} onOpenChange={open => { setVideoReferenceId(open ? option.id : undefined); if (open) { setSettingsOpen(false); setModelOpen(false); setFramePicker(undefined) } }}>
-              <PopoverTrigger render={<button type="button" className="design-video-reference-trigger" aria-label={`配置参考视频 ${option.title}`} title="设置参考起点与声音" disabled={disabled || submitting} />}><span>参考视频 · {option.title}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m5 6 3 3 3-3" /></svg></PopoverTrigger>
+              <PopoverTrigger render={<button type="button" className="design-video-reference-trigger attachment-card-content" aria-label={`配置参考视频 ${option.title}`} title="设置参考起点与声音" disabled={disabled || submitting} />}><span className="attachment-card-title">参考视频 · {option.title}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m5 6 3 3 3-3" /></svg></PopoverTrigger>
               {videoReferenceId === option.id && <PopoverContent align="start" sideOffset={8} className="design-video-reference-settings" aria-label={`参考视频设置 ${option.title}`} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}>
                 <label><span>起点（秒）</span><input type="number" min={0} step="any" placeholder="默认" aria-label={`参考起点 ${option.title}`} value={options?.startSeconds ?? ''} aria-invalid={Boolean(options?.invalidStart || options?.startSeconds?.trim() && (!Number.isFinite(Number(options.startSeconds)) || Number(options.startSeconds) < 0))} disabled={disabled || submitting} onChange={event => setVideoReferenceOptions(values => ({ ...values, [option.id]: { ...values[option.id], startSeconds: event.target.value, invalidStart: event.target.validity.badInput } }))} /></label>
                 <div><span>参考声音</span><Select value={options?.requireAudio === undefined ? 'default' : String(options.requireAudio)} disabled={disabled || submitting} onValueChange={value => { if (value !== null) setVideoReferenceOptions(values => ({ ...values, [option.id]: { ...values[option.id], requireAudio: value === 'default' ? undefined : value === 'true' } })) }}>
@@ -1188,18 +1194,22 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
                   <SelectContent className="canvas-select-menu design-video-reference-menu" positionerClassName="canvas-select-positioner" align="start" alignItemWithTrigger={false} sideOffset={5} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}><SelectItem className="canvas-select-item" value="default">默认</SelectItem><SelectItem className="canvas-select-item" value="true">使用</SelectItem><SelectItem className="canvas-select-item" value="false">不使用</SelectItem></SelectContent>
                 </Select></div>
               </PopoverContent>}
-            </Popover> : <span>{MEDIA_ROLE_LABELS[option.role]} · {option.title}</span>}
-            <button type="button" aria-label={`移除${MEDIA_ROLE_LABELS[option.role]} ${option.title}`} disabled={disabled || submitting} onClick={() => removeMedia(option.id)}>×</button>
+            </Popover> : <span className="attachment-card-title">{MEDIA_ROLE_LABELS[option.role]} · {option.title}</span>}
+            <button type="button" className="attachment-card-action" aria-label={`移除${MEDIA_ROLE_LABELS[option.role]} ${option.title}`} disabled={disabled || submitting} onClick={() => removeMedia(option.id)}>×</button>
           </span>
         })}
-        {generationMode === 'reference' && referenceFrames.map(frame => <button type="button" className="design-video-frame-slot has-frame" aria-label={`移除参考图 ${frame.title}`} title={frame.title} key={frame.id} disabled={disabled || submitting} onClick={() => setReferenceIds(ids => ids.filter(id => id !== frame.id))}><FrameThumb sessionId={sessionId} sourcePath={frame.sourcePath} /></button>)}
+        {generationMode === 'reference' && referenceFrames.map(frame => <button type="button" className="design-video-frame-slot has-frame attachment-card" aria-label={`移除参考图 ${frame.title}`} title={frame.title} key={frame.id} disabled={disabled || submitting} onClick={() => setReferenceIds(ids => ids.filter(id => id !== frame.id))}>
+          <span className="attachment-card-preview"><FrameThumb sessionId={sessionId} sourcePath={frame.sourcePath} /></span>
+          <span className="attachment-card-title">{frame.title}</span><span className="attachment-card-action" aria-hidden="true">×</span>
+        </button>)}
         {selectedTexts.map(text => {
           const label = textMaterialLabel(text)
-          return <span className="design-video-text-attachment" key={text.id} title={`${label.title}\n${text.content}`}>
-            <MaterialIcon /><span>{label.title}</span>
-            <button type="button" aria-label={`移除文本附件 ${label.title}`} disabled={disabled || submitting} onClick={() => { setSelectedTexts(texts => texts.filter(item => item.id !== text.id)); setMaterialError('') }}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg></button>
+          return <span className="design-video-text-attachment attachment-card" key={text.id} title={`${label.title}\n${text.content}`}>
+            <span className="attachment-card-preview"><MaterialIcon /></span><span className="attachment-card-title">{label.title}</span>
+            <button type="button" className="attachment-card-action" aria-label={`移除文本附件 ${label.title}`} disabled={disabled || submitting} onClick={() => { setSelectedTexts(texts => texts.filter(item => item.id !== text.id)); setMaterialError('') }}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg></button>
           </span>
         })}
+        </div>}
       </div>
       <Button type="button" variant="ghost" size="icon-sm" className="design-video-expand" aria-label={expanded ? '收起输入框' : '展开输入框'} title={expanded ? '收起输入框' : '展开输入框'} onClick={() => setExpanded(value => !value)}>
         <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />

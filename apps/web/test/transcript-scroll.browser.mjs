@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、输入框、发送编排和贴底库，生产 CSS 与隔离预览运行时。
- * [OUTPUT]: 验证上翻后空闲发送、快速回执、等待回执、多行输入收缩及流式跟随与退出；运行中入队由气泡回归单独覆盖。
+ * [OUTPUT]: 验证真实点击/Enter 发送时气泡动画完整可见、发送后靠上但不贴顶、插队等待和正式回执不弹跳、短回复与插队共用原留白、长回复继续跟随、快速/延迟回执、多行输入收缩、窗口改高与手动退出；历史导航清除留白。
  * [POS]: node apps/web/test/transcript-scroll.browser.mjs；只替换入队应答，不调用模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,11 +39,29 @@ try {
       const view = () => store.getState().views[id]
       const patch = changes => store.setState(state => ({ views: { ...state.views, [id]: { ...state.views[id], ...changes } } }))
       let slow = false, accept, sequence = 0
+      const arrivals = []
+      const animate = Element.prototype.animate
+      Element.prototype.animate = function (...args) {
+        const animation = animate.apply(this, args)
+        if (this.classList.contains('message-arrival-snapshot')) {
+          const record = { started: performance.now(), duration: animation.effect.getTiming().duration }
+          arrivals.push(record)
+          animation.finished.then(
+            () => Object.assign(record, { finished: true, elapsed: performance.now() - record.started }),
+            () => Object.assign(record, { finished: false, elapsed: performance.now() - record.started }),
+          )
+        }
+        return animation
+      }
       store.setState({ send: createSessionSender({
         epoch: () => 0, current: () => true, view,
         patch: (_id, update) => store.setState(state => ({ views: { ...state.views, [id]: update(state.views[id]) } })),
         latest: async () => { throw new Error('此场景已经在最新区间') },
         queue: async request => {
+          if (view().status === 'running') {
+            patch({ queue: { paused: false, messages: [{ id: request.id, text: request.text, attachments: [], steer: { state: 'pending', order: 1 } }] } })
+            return
+          }
           if (slow) await new Promise(resolve => { accept = resolve })
           patch({ status: 'running', messages: [...view().messages, { id: request.id, queueMessageId: request.id, role: 'user', at: Date.now(), parts: [{ type: 'text', text: request.text }] }] })
         },
@@ -53,11 +71,17 @@ try {
         parts: [{ type: 'text', text: `第 ${i + 1} 条历史消息。\n\n${'这段正文用于验证长会话里的阅读位置。'.repeat(12)}` }],
       })) })
       window.transcriptScroll = {
+        arrivals,
+        confirmSteer: () => {
+          const [message] = view().queue.messages
+          patch({ queue: { paused: false, messages: [] }, messages: [...view().messages, { id: 'confirmed-steer', role: 'user', queueMessageId: message.id, origin: { type: 'steer', state: 'received' }, at: Date.now(), parts: [{ type: 'text', text: message.text }] }] })
+        },
         idle: () => patch({ status: 'idle' }),
         slow: () => { slow = true },
         accept: () => { slow = false; accept() },
         submission: () => view().submission?.id,
-        appendReply: () => patch({ status: 'running', messages: [...view().messages, { id: `reply-${++sequence}`, role: 'assistant', at: Date.now(), parts: [{ type: 'text', text: '新增回复内容。\n\n'.repeat(12) }] }] }),
+        appendReply: (paragraphs = 12) => patch({ status: 'running', messages: [...view().messages, { id: `reply-${++sequence}`, role: 'assistant', at: Date.now(), parts: [{ type: 'text', text: '新增回复内容。\n\n'.repeat(paragraphs) }] }] }),
+        navigate: () => store.getState().revealMessage(id, 'history-2', null),
       }
     })
     const bottom = () => page.waitForFunction(() => {
@@ -76,6 +100,37 @@ try {
       await page.locator('.chat-latest-button').waitFor()
     }
     const position = () => scroller.evaluate(node => node.scrollTop)
+    const userTop = () => page.evaluate(() => {
+      const node = document.querySelector('.chat-scroll')
+      const row = [...node.querySelectorAll('[data-role="user"][data-message-id]')].at(-1)
+      return row.getBoundingClientRect().top - node.getBoundingClientRect().top
+    })
+    const anchored = async () => {
+      await bottom()
+      await page.locator('.message-arrival-snapshot').waitFor({ state: 'detached' })
+      await page.waitForFunction(() => {
+        const node = document.querySelector('.chat-scroll')
+        const row = [...node.querySelectorAll('[data-role="user"][data-message-id]')].at(-1)
+        const offset = Math.max(48, Math.min(112, node.clientHeight * 0.18))
+        return row && Math.abs(row.getBoundingClientRect().top - node.getBoundingClientRect().top - offset) < 3
+      }).catch(async error => {
+        console.error('发送定位几何', await page.evaluate(() => {
+          const node = document.querySelector('.chat-scroll'), content = node.querySelector('.chat-history-reveal')
+          const row = [...node.querySelectorAll('[data-role="user"][data-message-id]')].at(-1)
+          return { height: node.clientHeight, scrollTop: node.scrollTop, scrollHeight: node.scrollHeight, padding: getComputedStyle(content).paddingBottom, contentHeight: content.getBoundingClientRect().height, userTop: row.getBoundingClientRect().top - node.getBoundingClientRect().top }
+        }))
+        throw error
+      })
+    }
+    const padding = () => page.locator('.chat-history-reveal').evaluate(node => parseFloat(getComputedStyle(node).paddingBottom))
+    const arrived = async count => {
+      const arrivals = await page.evaluate(() => window.transcriptScroll.arrivals)
+      if (reducedMotion === 'reduce') { assert.deepEqual(arrivals, []); return }
+      assert.equal(arrivals.length, count, '每次发送只播放一次入场动画')
+      const last = arrivals.at(-1)
+      assert.equal(last.finished, true, '发送操作本身不能取消动画：' + JSON.stringify(last))
+      assert.ok(last.elapsed >= last.duration - 50, '动画必须完整播放，不能只闪过一帧：' + JSON.stringify(last))
+    }
     const keepsReading = async () => {
       const before = await position()
       await page.evaluate(() => window.transcriptScroll.appendReply())
@@ -89,12 +144,34 @@ try {
     // 本轮结束后发送；运行中发送只入队，不会出现提交占位。
     await page.evaluate(() => window.transcriptScroll.idle())
     // 同一微任务内完成入队；发送中的占位可能根本不提交到 DOM。
-    await input.fill('快速发送后回到底部')
+    await input.fill('快速发送后抬到上方，但不贴顶')
     await input.press('Enter')
-    await bottom()
+    await anchored()
+    await arrived(1)
     assert.equal(await input.inputValue(), '')
+    const sentTop = await userTop()
+    const initialPadding = await padding()
+    await page.evaluate(() => window.transcriptScroll.appendReply(1))
+    await bottom()
+    assert.ok(Math.abs(await userTop() - sentTop) < 3, '短回复在下方展开，不逐字推走新消息')
+    assert.ok(await padding() < initialPadding, '回复占用下方留白，不叠加空白')
+    const original = page.locator('[data-role="user"][data-message-id]').last()
+    const originalId = await original.getAttribute('data-message-id')
+    await input.fill('再看看')
+    await input.press('Enter')
+    await page.locator('[data-message-id^="steer:"]').filter({ hasText: '再看看' }).waitFor()
+    await arrived(1)
+    await page.evaluate(() => window.transcriptScroll.confirmSteer())
+    await page.locator('[data-message-id="confirmed-steer"]').filter({ hasText: '再看看' }).waitFor()
+    await bottom()
+    await settle()
+    const originalTop = await scroller.locator('[data-message-id="' + originalId + '"]').evaluate(row => row.getBoundingClientRect().top - row.closest('.chat-scroll').getBoundingClientRect().top)
+    assert.ok(Math.abs(originalTop - sentTop) < 3, '插队追加在后面，不能拉回历史或再次上顶')
+    await arrived(1)
+    await page.screenshot({ path: join(output, `${reducedMotion}-anchored.png`), animations: 'disabled' })
     await page.evaluate(() => window.transcriptScroll.appendReply())
     await bottom()
+    assert.equal(await padding(), 24, '长回复填满留白后恢复普通底边距')
     await up()
     await keepsReading()
 
@@ -104,7 +181,8 @@ try {
     await page.evaluate(() => window.transcriptScroll.slow())
     await page.locator('.composer-send').click()
     await page.waitForFunction(() => Boolean(window.transcriptScroll.submission()))
-    await bottom()
+    await anchored()
+    await arrived(2)
     assert.equal(await page.locator('[data-message-id^="submission:"]').count(), 1)
     await up()
     const reading = await position()
@@ -113,19 +191,31 @@ try {
     await settle()
     assert.ok(Math.abs(await position() - reading) < 2, '迟到回执不能再次覆盖用户的上翻')
 
-    // 连续发送必须每次都恢复贴底；点击和 Enter 走同一行为。
+    // 连续发送重新预留阅读空间；点击和 Enter 走同一行为，改高窗口也保留上方间距。
     await page.evaluate(() => window.transcriptScroll.idle())
     await input.fill('再次发送')
     await page.locator('.composer-send').click()
-    await bottom()
+    await anchored()
+    await arrived(3)
+    await page.setViewportSize({ width: 1180, height: 960 })
+    await anchored()
+    await page.setViewportSize({ width: 720, height: 680 })
+    await anchored()
     await page.evaluate(() => window.transcriptScroll.appendReply())
     await bottom()
     assert.equal(await page.locator('.chat-latest-button').count(), 0)
+    await page.evaluate(() => window.transcriptScroll.navigate())
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chat-scroll')
+      const row = node.querySelector('[data-message-id="history-2"]')
+      return row && Math.abs(row.getBoundingClientRect().top - node.getBoundingClientRect().top - 12) < 3
+    })
+    assert.equal(await padding(), 24, '历史导航不保留发送留白')
     assert.deepEqual(errors, [])
     await page.screenshot({ path: join(output, `${reducedMotion}.png`), animations: 'disabled' })
     await page.close()
   }
-  process.stdout.write(`通过：上翻后发送、快速/延迟回执、多行输入收缩、后续输出跟随与手动退出，以及减少动态效果。截图：${output}\n`)
+  process.stdout.write(`通过：真实回车/点击发送动画完整播放、发送上移留白、短回复保持位置、长回复跟随、快速/延迟回执、多行输入收缩、窗口变化、手动退出和历史导航，以及减少动态效果。截图：${output}\n`)
 } finally {
   await browser?.close()
   await server.close()

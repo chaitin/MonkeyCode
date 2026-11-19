@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力、会话工作目录与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；下发交付与知识库配置前绑定会话范围及工作目录；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，明确切换记为默认绑定，创建完成只初始化缺省绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；下发知识库配置前绑定会话范围及工作目录；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，明确切换记为默认绑定，创建完成只初始化缺省绑定。
  * [POS]: 资源协调器的组合边界；旧会话迁移不继承默认知识库；共用目录重试规则覆盖删除、凭证失效和不支持绑定的授权方式变更；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
-	"github.com/chaitin/MonkeyAI/runtime/internal/delivery"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
@@ -61,7 +60,6 @@ type Configuration struct {
 
 // resourcesDeps 是协调器从管理器拿的依赖。
 type resourcesDeps struct {
-	deliveries  *delivery.Gateway
 	knowledge   *knowledge.Gateway
 	engine      *engine.OhMyAgent
 	library     *Library
@@ -190,17 +188,6 @@ func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.Re
 	config.MCPConfig.Servers = servers
 	if !knowledgeEnabled && r.deps.knowledge != nil {
 		r.deps.knowledge.Forget(scope.ID)
-	}
-	if r.deps.deliveries != nil {
-		if server := r.deps.deliveries.Bind(scope.ID); server != nil {
-			kept := config.MCPConfig.Servers[:0]
-			for _, old := range config.MCPConfig.Servers {
-				if old.Name != delivery.ServerName {
-					kept = append(kept, old)
-				}
-			}
-			config.MCPConfig.Servers = append(kept, *server)
-		}
 	}
 	config.Identity = r.identity()
 	config.ResponseLanguage = language

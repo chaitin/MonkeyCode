@@ -1,4 +1,4 @@
-// [INPUT]: 显式指定的真实引擎、stdio 适配器、本机模型替身与实际交付 MCP。
+// [INPUT]: 显式指定的真实引擎、stdio 适配器、本机模型替身与内置 PresentFiles。
 // [OUTPUT]: 验证协议协商、可信调用元数据、原始工具参数核对和事实落盘。
 // [POS]: 跨进程契约回归；没有指定验收二进制时明确跳过。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,12 +16,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chaitin/MonkeyAI/runtime/internal/delivery"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"strings"
 )
 
 func TestDeliveriesWithRealEngine(t *testing.T) {
+	for _, model := range []string{"test", "deepseek-fixture"} {
+		t.Run(model, func(t *testing.T) { testDeliveriesWithRealEngine(t, model) })
+	}
+}
+
+func testDeliveriesWithRealEngine(t *testing.T, modelName string) {
 	bin := os.Getenv("MONKEYAI_TEST_DELIVERIES_ENGINE")
 	if bin == "" {
 		t.Skip("设置 MONKEYAI_TEST_DELIVERIES_ENGINE 后核验真实引擎契约")
@@ -38,14 +44,13 @@ func TestDeliveriesWithRealEngine(t *testing.T) {
 	}
 	defer disk.FlushAll()
 	m := &Manager{deps: Deps{Store: disk, Clients: NewRegistry(nil)}, sessions: map[string]*LiveSession{}, deliveryEvent: make(chan struct{})}
-	gateway := delivery.New(m.PresentFiles)
-	peer := httptest.NewServer(gateway)
-	defer peer.Close()
-	gateway.Attach(peer.URL)
 	var issued atomic.Bool
 	arguments, _ := json.Marshal(map[string]any{"items": []any{map[string]any{"target": path, "title": "报告"}}})
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
+			Messages []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
 			Stream bool              `json:"stream"`
 			Tools  []json.RawMessage `json:"tools"`
 		}
@@ -62,7 +67,34 @@ func TestDeliveriesWithRealEngine(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		delta, reason := map[string]any{"role": "assistant", "content": "报告已交付"}, "stop"
 		if len(body.Tools) > 0 && issued.CompareAndSwap(false, true) {
-			delta = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "provider-delivery-call", "type": "function", "function": map[string]any{"name": store.DeliveryToolName, "arguments": string(arguments)}}}}
+			catalogFound := false
+			for _, message := range body.Messages {
+				var content string
+				if json.Unmarshal(message.Content, &content) == nil && strings.Contains(content, `"name":"PresentFiles"`) && strings.Contains(content, `"input_schema"`) {
+					catalogFound = true
+				}
+			}
+			if modelName == "test" {
+				for _, raw := range body.Tools {
+					var definition struct {
+						Function struct {
+							Name   string          `json:"name"`
+							Schema json.RawMessage `json:"parameters"`
+						} `json:"function"`
+					}
+					if json.Unmarshal(raw, &definition) == nil && definition.Function.Name == "PresentFiles" && strings.Contains(string(definition.Function.Schema), `"items"`) {
+						catalogFound = true
+					}
+				}
+			}
+			if !catalogFound {
+				t.Error("首次请求没有内置 PresentFiles 的完整定义")
+			}
+			code, _ := json.Marshal(map[string]string{"code": "text((await tools.PresentFiles(" + string(arguments) + ")).content);"})
+			delta = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "provider-delivery-call", "type": "function", "function": map[string]any{"name": "ExecuteCode", "arguments": string(code)}}}}
+			if modelName == "test" {
+				delta = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "provider-delivery-call", "type": "function", "function": map[string]any{"name": "PresentFiles", "arguments": string(arguments)}}}}
+			}
 			reason = "tool_calls"
 		}
 		for _, choice := range []any{map[string]any{"index": 0, "delta": delta}, map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": reason}} {
@@ -77,6 +109,8 @@ func TestDeliveriesWithRealEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Stop()
+	m.deps.Engine = e
+	e.Handlers().Delivery = append(e.Handlers().Delivery, m.onDeliveryRequest)
 	recordErrors := make(chan error, 16)
 	e.Handlers().Message = append(e.Handlers().Message, func(exchange engine.Exchange) {
 		m.mu.Lock()
@@ -112,9 +146,8 @@ func TestDeliveriesWithRealEngine(t *testing.T) {
 	m.mu.Unlock()
 	_, err = e.CreateSession(ctx, engine.CreateSessionParams{
 		SessionID: id, Cwd: cwd, PermissionMode: "bypassPermissions", Model: "test",
-		PreloadTools:   []string{store.DeliveryToolName},
-		ModelConfig:    &engine.ModelConfig{Name: "test", Type: "openai-chat", Model: "test", BaseURL: model.URL, APIKey: "fixture", ContextWindow: 128000, MaxOutput: 1000},
-		ResourceConfig: &engine.ResourceConfig{Revision: 1, Rules: []engine.ResourceRef{}, Skills: []engine.ResourceRef{}, Experts: []engine.ResourceRef{}, BuiltinTools: engine.ToolFilter{}, MCPConfig: engine.MCPConfig{Servers: []engine.MCPServer{*gateway.Bind(id)}}},
+		ModelConfig:    &engine.ModelConfig{Name: "test", Type: "openai-chat", Model: modelName, BaseURL: model.URL, APIKey: "fixture", ContextWindow: 128000, MaxOutput: 1000},
+		ResourceConfig: &engine.ResourceConfig{Revision: 1, Rules: []engine.ResourceRef{}, Skills: []engine.ResourceRef{}, Experts: []engine.ResourceRef{}, BuiltinTools: engine.ToolFilter{}, MCPConfig: engine.MCPConfig{Servers: []engine.MCPServer{}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -141,6 +174,9 @@ func TestDeliveriesWithRealEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(page.Deliveries) != 1 {
+		for _, tool := range page.ToolCalls {
+			t.Logf("实际工具记录: %+v", tool)
+		}
 		t.Fatalf("没有持久交付事实：%+v", page.ToolCalls)
 	}
 	d := page.Deliveries[0]

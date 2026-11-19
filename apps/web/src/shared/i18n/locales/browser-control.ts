@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 无运行时依赖；文案由浏览器设置、控制面板与工具详情消费。
  * [OUTPUT]: 导出 browserControlZh 与 browserControlEn。
- * [POS]: 浏览器界面的中英文词表，统一连接、权限和页面操作反馈。
+ * [POS]: 浏览器界面的中英文词表，统一连接、权限、更多菜单管理入口和返回网页及页面操作反馈。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const browserControlZh = {
   resetSitePermissions: '重置网站权限', sitePermissionsHint: '清除当前账号在内置浏览器中保存的网站权限选择。刷新网页后，网站再次申请时会重新询问；Chrome / Edge 的权限不受影响。', sitePermissionsReset: '网站权限选择已重置，请刷新网页后重试', sitePermissionsResetFailed: '重置网站权限失败，请重试',
+  manageSystemBrowser: '管理系统浏览器', backToPage: '返回网页',
   title: '系统浏览器', embedded: '百智办公浏览器', cloud: '云浏览器', cloudSoon: '云浏览器即将推出', panelTitle: '让 AI 帮你操作网页', hint: '百智办公可以在你的 Chrome 或 Edge 中查看网页、点击和填写内容，沿用已登录的账号。',
   hintOhos: '百智办公可以在你的海泰浏览器或华为浏览器中查看网页、点击和填写内容，沿用已登录的账号。',
   sitePermissionsHintOhos: '清除当前账号在内置浏览器中保存的网站权限选择。刷新网页后，网站再次申请时会重新询问；海泰浏览器和华为浏览器的权限不受影响。',
@@ -88,6 +89,7 @@ export const browserControlZh = {
 }
 export const browserControlEn = {
   resetSitePermissions: 'Reset website permissions', sitePermissionsHint: 'Clear saved website permission choices for this account in the built-in browser. Reload the page to request permission again. Chrome and Edge permissions are unaffected.', sitePermissionsReset: 'Website permission choices reset. Reload the page and try again.', sitePermissionsResetFailed: 'Could not reset website permissions. Try again.',
+  manageSystemBrowser: 'Manage system browser', backToPage: 'Back to page',
   title: 'System browser', embedded: 'MonkeyAI browser', cloud: 'Cloud browser', cloudSoon: 'Cloud browser is coming soon', panelTitle: 'Let AI work in your browser', hint: 'MonkeyAI can read pages, click and fill in forms in your Chrome or Edge, using your signed-in accounts.',
   hintOhos: 'MonkeyAI can read pages, click and fill in forms in Haitai Browser or Huawei Browser, using your signed-in accounts.',
   sitePermissionsHintOhos: 'Clear saved website permission choices for this account in the built-in browser. Reload the page to request permission again. Haitai Browser and Huawei Browser permissions are unaffected.',

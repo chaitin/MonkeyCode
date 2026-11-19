@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实创建页、会话页、历史读取与生产样式；只替换宿主和 ACP 应答，禁用文件监听以隔离并行编辑。
- * [OUTPUT]: 逐帧验证首条消息提交快于路由或仍在提交时均不隐藏已显示的正文图片，不因创建交接重读历史；重连和重开仍正常读取。
+ * [OUTPUT]: 创建页入场落定后逐帧验证首条消息提交快于路由或仍在提交时均不隐藏已显示的正文图片，定位真实阅读列而不匹配只读动画快照，不因创建交接重读历史；重连和重开仍正常读取。
  * [POS]: node apps/web/test/session-creation-handoff.browser.mjs；覆盖宽窄窗口与减少动态效果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -93,8 +93,8 @@ try {
           // 只对目标会话恢复真实读取；此前切出预览会话不属于本次交接。
           store.setState({ open: window.handoffRealOpen })
         }, { protocolVersion: PROTOCOL_VERSION, submitted })
-        await page.locator('.chat-message[data-role="user"] > .bg-primary').waitFor()
-        await page.locator('.chat-message .attachment-image img').waitFor()
+        await page.locator('.chat-main .chat-message[data-role="user"] > .bg-primary').waitFor()
+        await page.locator('.chat-main .chat-message .attachment-image img').waitFor()
         const frames = (count = 8) => page.evaluate(count => new Promise(resolve => {
           const tick = () => --count ? requestAnimationFrame(tick) : resolve()
           requestAnimationFrame(tick)

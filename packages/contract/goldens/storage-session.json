@@ -7,7 +7,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 3,
+        "id": 2,
         "method": "session/switchMode",
         "params": {
           "permission_mode": "default",
@@ -22,7 +22,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 3,
+        "id": 2,
         "result": {
           "permission_mode": "default"
         }
@@ -36,7 +36,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 4,
+        "id": 3,
         "method": "session/sendMessage",
         "params": {
           "message": "echo:第一轮 👋",
@@ -51,7 +51,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 4,
+        "id": 3,
         "result": {
           "status": "ok"
         }
@@ -208,7 +208,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 5,
+        "id": 4,
         "method": "session/sendMessage",
         "params": {
           "message": "tool:Read:文件内容",
@@ -223,7 +223,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 5,
+        "id": 4,
         "result": {
           "status": "ok"
         }
@@ -343,7 +343,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 6,
+        "id": 5,
         "method": "permission/respond",
         "params": {
           "approved": true,
@@ -358,7 +358,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 6,
+        "id": 5,
         "result": {
           "status": "ok"
         }
@@ -538,7 +538,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 7,
+        "id": 6,
         "method": "session/destroy",
         "params": {
           "session_id": "<id:1>"
@@ -552,7 +552,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 7,
+        "id": 6,
         "result": {
           "status": "ok"
         }

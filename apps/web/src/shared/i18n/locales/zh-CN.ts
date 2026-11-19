@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案；侧栏提供远程连接入口和当前设备文案。
- * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、搜索工具与更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
+ * [OUTPUT]: 提供浏览器标签页头切换和中文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、搜索工具与更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
  * [POS]: 含多段引用数量、总预算与旧端提示、失败备份和“跳转原文”导航文案的全局中文界面资源，聚合浏览器、计费与设置模块文本。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
- * 成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案。
+ * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供“查看源码”入口；浏览器提供带数量的标签栏开合文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingZh } from './image-processing.ts'
@@ -533,7 +533,7 @@ export default {
       command: '执行命令', read: '读取文件', write: '写入文件', edit: '修改文件', patch: '应用修改', editNotebook: '修改笔记本',
       glob: '查找文件', grep: '搜索内容', code: '查看代码信息', agent: '委派任务', taskUpdate: '更新任务', taskOutput: '查看任务结果', taskStop: '停止任务',
       webFetch: '读取网页', webSearch: '搜索网页', skill: '使用技能', skillSearch: '搜索技能', toolSearch: '搜索工具', capabilitySearch: '查找工具和技能', skillLoad: '加载技能', toolLoad: '加载工具',
-      listResources: '列出资源', readResource: '读取资源', enterPlan: '开始规划', exitPlan: '完成规划', ask: '询问用户',
+      listResources: '列出资源', readResource: '读取资源', enterPlan: '开始规划', exitPlan: '完成规划', ask: '询问用户', presentFiles: '交付成果',
       sendMessage: '发送协作消息', sendUserMessage: '发送消息', workflow: '执行工作流', enterWorktree: '创建独立工作区', exitWorktree: '退出独立工作区',
       memoryRead: '读取记忆', memoryWrite: '保存记忆', memorySearch: '搜索记忆', memoryDelete: '删除记忆',
       commandBackground: '后台运行命令', agentBackground: '后台委派任务', agentResume: '唤醒子代理', schedule: '创建定时任务', scheduleList: '查看定时任务', scheduleDelete: '删除定时任务',
@@ -701,10 +701,11 @@ export default {
     title: '工作区', toggle: '打开或关闭工作区', open: '打开工作区', close: '收起工作区', canvas: '画布', surfaces: '主展示区',
     tabs: { browser: '浏览器', terminal: '终端', files: '文件', changes: '变更' },
     browser: {
-      tabs: '浏览器标签页', emptyTab: '新标签页', closeTab: '关闭标签页：{{title}}', copyLink: '复制链接', copiedLink: '已复制链接', capture: '截图', download: '下载',
-      open: '打开浏览器', close: '收起浏览器', address: '网址或 localhost 地址', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开', newTab: '新建标签页', more: '更多', importCookies: '导入本机 Cookie',
-      empty: '在这里打开网页或预览项目', hint: '输入网址，或点击终端里的本地服务链接。', shownOnCanvas: '浏览器正在画布区域打开。切回「画布」后，这里会继续显示。',
-      errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的 HTTP 或 HTTPS 网址。', load: '页面加载失败，请检查网址或确认本地服务已启动。' },
+      expandTabs: '显示标签页（{{count}}）', collapseTabs: '显示工具导航（{{count}} 个标签）', showTools: '返回工具导航',
+      tabs: '浏览器标签页', emptyTab: '新标签页', closeTab: '关闭标签页：{{title}}', copyLink: '复制链接', copiedLink: '已复制链接', capture: '截图', copiedCapture: '截图已保存到剪贴板', download: '下载',
+      open: '打开浏览器', close: '收起浏览器', address: '网址或本地文件路径', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开', newTab: '新建标签页', more: '更多', importCookies: '导入本机 Cookie', viewSource: '查看源码',
+      empty: '在这里打开网页或预览项目', hint: '输入网址或本地 HTML 的完整路径。', shownOnCanvas: '浏览器正在画布区域打开。切回「画布」后，这里会继续显示。',
+      errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的网址、本地文件地址或完整文件路径。', load: '页面加载失败，请检查网址或确认本地服务已启动。', external: '无法在系统浏览器中打开此页面，内置页面不受影响。' },
       inspiration: {
         title: '灵感导航', search: '搜索或输入网址', regionLabel: '站点地区', shuffle: '换一批',
         region: { domestic: '国内', overseas: '国际' },

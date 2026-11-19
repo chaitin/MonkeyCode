@@ -6,7 +6,9 @@
 
 成员清单：
 
-- `deliveries.go`：暴露 runtime 自持交付 MCP；展示回执只允许当前发起连接，远程还需会话控制权限；initialize 声明 deliverables.version=1。
+- `browser_annotations_integration_test.go`：真实 ACP 与测试引擎验证仅批注发送、排队编辑、插话、固定图片和文字投影；initialize 声明 browserAnnotations.version=1。
+
+- `deliveries.go`：内置 PresentFiles 复用成果通知，不再挂载交付 MCP；展示回执只允许当前发起连接，远程还需会话控制权限；initialize 声明 deliverables.version=1。
 
 - `message_quotes_test.go`：引用省略、null 移除、同会话、正文及选段参数回归。
 - `message_quotes_integration_test.go`：真实 ACP、队列编辑、普通发送和运行中插入的引用封装回归。

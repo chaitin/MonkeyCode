@@ -5,7 +5,7 @@
  * 搜索唤起请求与选中匹配分离，不保存面板打开状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { MessageQuote, SessionGoalSummary, SessionGoal, StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState, DeviceFileRef } from '@monkeyai/protocol'
+import type { BrowserAnnotation, MessageQuote, SessionGoalSummary, SessionGoal, StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState, DeviceFileRef } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { QuestionCardAsk } from '@/shared/ui/QuestionCard'
@@ -100,7 +100,7 @@ export interface LocalSubmission {
   quotes?: MessageQuote[]
   id: string
   text: string
-  attachments: { name: string; uri: string; fileRef?: DeviceFileRef }[]
+  attachments: { name: string; uri: string; fileRef?: DeviceFileRef; browserAnnotation?: BrowserAnnotation }[]
   upload?: { index: number; count: number; sent: number; total: number }
 }
 

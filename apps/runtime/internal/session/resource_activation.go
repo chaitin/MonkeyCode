@@ -482,9 +482,6 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 // ---------- 生命周期钩子（锁内） ----------
 
 func (r *Resources) onEngineExit(s *LiveSession) {
-	if r.deps.deliveries != nil {
-		r.deps.deliveries.Forget(s.stored.ID)
-	}
 	r.mu.Lock()
 	delete(r.applied, s)
 	delete(r.resolvedFor, s)
@@ -503,9 +500,6 @@ func (r *Resources) onEngineExit(s *LiveSession) {
 }
 
 func (r *Resources) onClosing(s *LiveSession) {
-	if r.deps.deliveries != nil {
-		r.deps.deliveries.Forget(s.stored.ID)
-	}
 	if r.deps.knowledge != nil {
 		r.deps.knowledge.Forget(s.stored.ID)
 	}

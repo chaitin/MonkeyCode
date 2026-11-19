@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、CSS 动画、遮挡判断与诊断适配器，以及调用方注入的展示、隐藏和截图动作。
- * [OUTPUT]: 导出 NativeViewport，同步原生视图、缓存画面与宿主诊断记录，跟踪缩放、弹窗及 Toast 状态变化。
+ * [OUTPUT]: 导出 NativeViewport，同步原生视图、缓存画面与宿主诊断记录，跟踪缩放、弹窗及 Toast 状态变化，通知调用方原生视图实际可用。
  * [POS]: workspace 浏览器、HTML 与 Office 预览共用的原生视图生命周期。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,18 +23,19 @@ interface Props<T> {
   className: string
   show(bounds: BrowserBounds): Promise<T>
   onShown?(value: T): void
+  onVisibilityChange?(visible: boolean): void
   hide(): Promise<void>
   capture(): Promise<string>
   onError(): void
   children?: ReactNode
 }
 /** 原生视图下始终保留最近一次成功画面，仅在 DOM 浮层实际遮挡时切换。 */
-export function NativeViewport<T>({ surface, identity, snapshotKey = identity, active = true, className, show, onShown, hide, capture, onError, children }: Props<T>) {
+export function NativeViewport<T>({ surface, identity, snapshotKey = identity, active = true, className, show, onShown, onVisibilityChange, hide, capture, onError, children }: Props<T>) {
   const { t } = useTranslation()
   const viewport = useRef<HTMLDivElement>(null)
   const snapshot = useRef<HTMLDivElement>(null)
-  const callbacks = useRef({ show, onShown, hide, capture, onError })
-  callbacks.current = { show, onShown, hide, capture, onError }
+  const callbacks = useRef({ show, onShown, onVisibilityChange, hide, capture, onError })
+  callbacks.current = { show, onShown, onVisibilityChange, hide, capture, onError }
   useEffect(() => {
     const element = viewport.current, layer = snapshot.current
     if (!active || !element || !layer) return
@@ -80,6 +81,7 @@ export function NativeViewport<T>({ surface, identity, snapshotKey = identity, a
       const visible = document.visibilityState !== 'hidden' && rect.width > 0 && rect.height > 0
       const obstruction = visible ? nativeViewportObstruction(element, rect) : null
       const obscured = obstruction !== null
+      if (!visible || obscured) callbacks.current.onVisibilityChange?.(false)
       const bounds = nativeViewportBounds(element)
       report(!visible ? 'hidden' : obscured ? 'obscured' : 'visible', rect, obstruction, 'ready' in layer.dataset)
       const key = !visible ? 'hidden' : obscured ? 'obscured' : JSON.stringify(bounds)
@@ -98,6 +100,7 @@ export function NativeViewport<T>({ surface, identity, snapshotKey = identity, a
           if (valid(operation)) {
             live = true
             api.onShown?.(value)
+            callbacks.current.onVisibilityChange?.(true)
             // 给首次展示/缩放后的原生页面留出绘制时间，之后最多每秒采集一次。
             if (snapshotKey !== null) {
               clearTimeout(captureTimer)
@@ -171,6 +174,7 @@ export function NativeViewport<T>({ surface, identity, snapshotKey = identity, a
     return () => {
       report('released', element.getBoundingClientRect(), null, 'ready' in layer.dataset)
       current = false
+      callbacks.current.onVisibilityChange?.(false)
       generation++
       cancelAnimationFrame(scheduled)
       cancelAnimationFrame(painting)

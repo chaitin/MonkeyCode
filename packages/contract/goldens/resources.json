@@ -869,15 +869,6 @@
               "enabled": true,
               "available": false,
               "status": "disconnected"
-            },
-            {
-              "id": "mcp-server/monkey_deliverables",
-              "kind": "mcp_server",
-              "name": "monkey_deliverables",
-              "source": "client",
-              "enabled": true,
-              "available": false,
-              "status": "disconnected"
             }
           ]
         },
@@ -1163,15 +1154,6 @@
               "enabled": true,
               "available": false,
               "status": "disconnected"
-            },
-            {
-              "id": "mcp-server/monkey_deliverables",
-              "kind": "mcp_server",
-              "name": "monkey_deliverables",
-              "source": "client",
-              "enabled": true,
-              "available": false,
-              "status": "disconnected"
             }
           ]
         },
@@ -1385,15 +1367,6 @@
               "id": "mcp-server/<connector-name>",
               "kind": "mcp_server",
               "name": "<connector-name>",
-              "source": "client",
-              "enabled": true,
-              "available": false,
-              "status": "disconnected"
-            },
-            {
-              "id": "mcp-server/monkey_deliverables",
-              "kind": "mcp_server",
-              "name": "monkey_deliverables",
               "source": "client",
               "enabled": true,
               "available": false,
@@ -1660,15 +1633,6 @@
               "enabled": true,
               "available": false,
               "status": "disconnected"
-            },
-            {
-              "id": "mcp-server/monkey_deliverables",
-              "kind": "mcp_server",
-              "name": "monkey_deliverables",
-              "source": "client",
-              "enabled": true,
-              "available": false,
-              "status": "disconnected"
             }
           ]
         },
@@ -1883,19 +1847,6 @@
                   "provider": "<connector>"
                 },
                 "tool_states": {}
-              },
-              {
-                "name": "monkey_deliverables",
-                "display_name": "成果交付",
-                "description": "明确交付用户需要的成果；不是文件改动清单。",
-                "transport": "streamable-http",
-                "url": "http://127.0.0.1:<port>/deliverables/mcp",
-                "headers": {
-                  "Authorization": "Bearer <delivery-token:1>"
-                },
-                "tool_states": {
-                  "present_files": true
-                }
               }
             ]
           },
@@ -1968,19 +1919,6 @@
                   "provider": "<connector>"
                 },
                 "tool_states": {}
-              },
-              {
-                "name": "monkey_deliverables",
-                "display_name": "成果交付",
-                "description": "明确交付用户需要的成果；不是文件改动清单。",
-                "transport": "streamable-http",
-                "url": "http://127.0.0.1:<port>/deliverables/mcp",
-                "headers": {
-                  "Authorization": "Bearer <delivery-token:2>"
-                },
-                "tool_states": {
-                  "present_files": true
-                }
               }
             ]
           },
@@ -2056,19 +1994,6 @@
                 "provider": "<connector>"
               },
               "tool_states": {}
-            },
-            {
-              "name": "monkey_deliverables",
-              "display_name": "成果交付",
-              "description": "明确交付用户需要的成果；不是文件改动清单。",
-              "transport": "streamable-http",
-              "url": "http://127.0.0.1:<port>/deliverables/mcp",
-              "headers": {
-                "Authorization": "Bearer <delivery-token:1>"
-              },
-              "tool_states": {
-                "present_files": true
-              }
             }
           ]
         },

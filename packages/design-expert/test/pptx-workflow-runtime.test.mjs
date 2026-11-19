@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
 test('真实 workflow 运行时约束续改、导出回执、单向修复和交付登记', async t => {
-  const engine = fileURLToPath(new URL('../../../vendor/ohmyagent/', import.meta.url))
+  const engine = process.env.MONKEYAI_OHMYAGENT_SRC || fileURLToPath(new URL('../../../vendor/ohmyagent/', import.meta.url))
   const manifest = fileURLToPath(new URL('../skills/ppt-designer/workflow.json', import.meta.url))
   const temp = await mkdtemp(join(tmpdir(), 'pptx-workflow-runtime-'))
   t.after(() => rm(temp, { recursive: true, force: true }))
@@ -20,7 +20,7 @@ import (
 )
 const pptxExport = "mcp__monkeyai-canvas__canvas_export_pptx"
 const pptxPrepare = "mcp__monkeyai-canvas__canvas_prepare_pptx"
-const pptxPresent = "mcp__monkey_deliverables__present_files"
+const pptxPresent = "PresentFiles"
 
 func pptxFlow(t *testing.T) *WorkflowRuntime {
  t.Helper()
@@ -103,7 +103,7 @@ func TestPptxWorkflowMissingExportDoesNotFakeDelivery(t *testing.T) {
   const overlay = join(temp, 'overlay.json')
   await writeFile(overlay, JSON.stringify({ Replace: { [join(engine, 'internal/skills/monkeyai_pptx_workflow_test.go')]: source } }))
   const result = spawnSync('go', ['test', '-race', '-overlay', overlay, './internal/skills', '-run', '^TestPptxWorkflow', '-count=1', '-v'], {
-    cwd: engine, env: { ...process.env, MONKEYAI_PPTX_WORKFLOW: manifest, GOPROXY: 'off', GOTOOLCHAIN: 'auto' }, encoding: 'utf8', timeout: 120000,
+    cwd: engine, env: { ...process.env, MONKEYAI_PPTX_WORKFLOW: manifest, GOPROXY: 'off', GOTOOLCHAIN: process.env.GOTOOLCHAIN || 'auto' }, encoding: 'utf8', timeout: 120000,
   })
   assert.equal(result.status, 0, [result.error?.message, result.stdout, result.stderr].filter(Boolean).join('\n'))
 })
