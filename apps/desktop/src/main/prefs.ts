@@ -29,6 +29,7 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   customAccent: value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value),
   locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
   sidebarOpen: value => typeof value === 'boolean',
+  wideChat: value => typeof value === 'boolean',
   browserTabsExpanded: value => typeof value === 'boolean',
   // 侧栏账号行是否把名字和邮箱打码
   hideIdentity: value => typeof value === 'boolean',

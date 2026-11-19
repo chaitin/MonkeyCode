@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖共享 UI 变量、工作台结构、Markdown 渲染样式与 markdown-code.css 的代码块布局。
  * [OUTPUT]: 待处理交互的回到最新入口复用浮动按钮面色并按文字加宽；提供 auto-hide-scrollbar，文件树和对话正文滚动时显示滑块，空闲时透明且保留占位；对话滚动区不加渐隐遮罩。会话历史初始定位后整块以 300ms 淡入，减少动态效果时直接显示，不加位移或滤镜。提供 --workspace-divider，统一对话页头、工具页头和文件树的分割线。提供 --workspace-side-gap 统一面板横向留白与侧栏抓手位置；提供 --workspace-top-gap，统一普通及设计会话面板与停靠提示的顶部留白，四种主题均为 0px；侧栏品牌区在此基础上增加 8px 顶部内边距。普通与设计会话共用两侧和底部 8px 的外层留白规则，切换模式时侧栏手柄到面板的距离不变。提供工作台布局、面板宽度响应与文字选择边界；所有 Markdown 共用阅读字重，第三方控件映射到主题字重。浅色和冰川蓝的会话正文与语义强调沿用 QwenWork 的约 92% 黑色，执行过程保留浅灰，不跟外壳字色。默认深色沿用 Codex 的柔和浅灰正文、90.4% 白色强调与49.8% 白色过程字；菜单与媒体参数浮层统一复用浮层面色，不沿用阅读面或卡片面色；磨砂灰维持原来的字色。默认深色的墨色用户气泡按 Codex 实际截图使用 #252525 底色与 #dfdfdf 字色，不复用输入区或卡片底色；其他强调色、命名主题与壁纸保持原配色。用户 Markdown 继承气泡字色。自定义主题色的已开启开关用主色字色绘制滑块，避免浅底配白滑块失去对比。浅色和深色下自定义主题色的用户气泡用所选原色，字色按对比度翻转，不描边、不加阴影。界面默认禁选，显式正文保留选择，Markdown 无序待办用复选框替代圆点，换行留在正文列，待办标签继承正文选区，全选不跨区；问答输入以对称内边距保持单行居中，多行复用旧内核增高回退；回到最新使用与阅读背景适度区分的柔和灰色无描边圆形底色和高对比箭头，默认浅色使用近白底，悬停及按下只轻微加灰，其他主题保留原有层次，键盘聚焦保留焦点圈。
- * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度，创建中与正式会话的消息滚动区共用双侧滚动条占位，普通会话内容区沿用外层面板圆角供展开遮罩读取。
+ * [POS]: app 的样式入口；首页与会话共用普通 900px、宽版 1100px 的对话列上限，消息在列内两侧各留 16px，创建中与正式会话的消息滚动区共用双侧滚动条占位，普通会话内容区沿用外层面板圆角供展开遮罩读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 @import "@monkeyai/ui/styles.css";
@@ -343,13 +343,19 @@ html [data-interaction='question'].question-card [data-slot='button'].question-s
   .chat-history-reveal[data-transcript-revealed="true"] { transition: none; }
 }
 
+:root { --chat-column-limit: 900px; }
+:root[data-wide-chat] { --chat-column-limit: 1100px; }
 .chat-column {
-  /* 按聊天面板计算，避免滚动条占位让消息区和输入框宽度不同。 */
-  width: calc(100cqw - clamp(32px, 5cqw, 64px));
+  --chat-column-inset: 16px;
+  width: calc(100% - 2 * var(--chat-column-inset));
   min-width: 0;
-  max-width: clamp(48rem, 75cqw, 72rem);
+  max-width: min(100%, var(--chat-column-limit));
   margin-inline: auto;
-  padding-inline: clamp(8px, 1.25cqw, 16px);
+}
+/* 正文留白在列内；输入框留白在列外，宽屏时卡片比输入框窄 32px。 */
+.chat-scroll > .chat-column {
+  width: 100%;
+  padding-inline: var(--chat-column-inset);
 }
 
 /* 消息流两端的拼接哨兵：不占高度，露出来就触发加载。
@@ -400,7 +406,7 @@ html [data-interaction='question'].question-card [data-slot='button'].question-s
 
 /* 会话页正文区：左边是 14px 宽的大纲导航轨，右边是消息流与输入框。这里不能加 position，
    否则消息流里的绝对定位元素会以它为基准，把它们在滚动内容深处的位置变成外层容器的溢出。
-   阅读列按完整正文区计算，与首页使用相同的内容宽度；导航轨不再缩窄输入框。 */
+   阅读列按扣除导航轨后的可用宽度居中，与首页使用相同的最大宽度。 */
 .chat-body {
   container-type: inline-size;
   display: flex;

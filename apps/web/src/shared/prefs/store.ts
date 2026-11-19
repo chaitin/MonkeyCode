@@ -42,6 +42,8 @@ export interface Prefs {
   sidebarWidth?: number
   /** 侧栏账号行把名字和邮箱打码（李***、y***@…），共用屏幕时不把身份亮出来；反馈截图时不看这个开关也临时打码 */
   hideIdentity: boolean
+  /** 使用 1100px 宽版对话列，而非默认 900px。 */
+  wideChat: boolean
   /** 用户气泡是否排版加粗、行内代码和代码块。默认开。只影响本机展示，不改变发出去的原文 */
   renderUserMarkdown: boolean
   /** 旧设计会话的停靠偏好，保留读取兼容 */
@@ -68,6 +70,7 @@ export const DEFAULT_PREFS: Prefs = {
   sidebarOpen: true,
   browserTabsExpanded: false,
   hideIdentity: false,
+  wideChat: false,
   renderUserMarkdown: true,
   designChatSide: 'right',
   workspaceChatSide: 'left',
