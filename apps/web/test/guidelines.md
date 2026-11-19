@@ -613,7 +613,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `tool-summary-ui.test.ts`：验证摘要让位于等待提示、任务计划优先；回复已有活动行时不重复运行文案，查看历史时恢复摘要或默认状态。
 - `transcript-scroll.test.ts`：真实 store 与转录接线，验证快速发送、延迟回执、空闲/运行中历史窗口、导航被新发送替换、减少动态效果及历史失败不提交。
 - `transcript-scroll.browser.mjs`：真实会话页、输入框、发送编排和贴底库；验证真实点击/Enter 发送时入场动画只播放一次且完整结束，发送后气泡靠上但不贴顶、短回复消耗留白且保持位置、长回复继续跟随、快速/延迟回执、多行输入收缩、窗口改尺寸、手动上翻退出和历史导航清除留白；隔离队列应答，覆盖减少动态效果，截图写临时目录。
-- `transcript-render.test.ts`：验证实时与历史的独立压缩记录只显示简短信息行及释放量，不带页脚；中英文使用真实文案，覆盖千位分组、已知为零、用量未知和本地截断回退，错误、文件、日期与运行提示保留，原始记录不变。验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载，收到补充消息后不显示等待详情，分段时间不伪装整轮结束。
+- `transcript-render.test.ts`：验证实时与历史的独立压缩记录只显示简短信息行及释放量，不带页脚；中英文使用真实文案，覆盖千位分组、已知为零、用量未知和本地截断回退，错误、文件、日期与运行提示保留，原始记录不变。验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载，收到补充消息后不显示等待详情，分段时间不伪装整轮结束。插队消息出现时保留阅读位置，点审批或提问后才跳转。
 - `user-markdown.test.ts`：验证用户气泡排版行首标题、一个或两个星号的加粗、行内代码和围栏代码块，单个换行、下划线、行中井号和 HTML 保持原文，代码块内的路径不画成文件引用；开关关闭后星号和标题记号回到原文，文件引用仍可点。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份；实时错误保留原文并忽略非字符串详情。
 - `updates.test.ts`：验证更新页与真实弹窗的 Logo、产品名和更新提示同步切换与回退，品牌请求合并；验证更新推送优先于迟到查询，以及真实弹窗与设置交互；按宿主策略展示退出或手动安装说明，稍后保留已下载状态，仅点击重启并安装才请求安装。安装复检与调度期间禁止取消、稍后和 Escape 关闭；sidebar-update.test.ts 同时验证菜单与设置入口禁用。
