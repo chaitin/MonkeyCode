@@ -1,5 +1,5 @@
 // [INPUT]: 依赖服务状态代次、可信发现、设备开关和 endpoint 生命周期。
-// [OUTPUT]: 核对设备身份，执行绑定、撤销和发布重连。保留发布拒绝原因，按独立绑定的结果决定重试。
+// [OUTPUT]: 核对设备身份，执行绑定、撤销和发布重连。上线后重置退避，保留隧道中断和发布拒绝原因。
 // [POS]: Service 的后台协调循环；在线能力变化重建隧道，沿用授权和开关，控制 ready 落盘后才消费恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -7,6 +7,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"runtime"
 	"time"
@@ -44,6 +45,9 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 			continue
 		}
 		status := s.Status()
+		if status.Phase == "online" {
+			delay = s.opts.RetryMin
+		}
 		status.Reason = serviceReason(err)
 		if run.publishDenied != nil {
 			status.Reason = serviceReason(run.publishDenied)
@@ -71,6 +75,9 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 			return
 		}
 		wait := delay + time.Duration(rand.Int64N(int64(delay/4+1)))
+		if s.opts.Log != nil {
+			s.opts.Log(fmt.Sprintf("remote retry: delay_ms=%d", wait.Milliseconds()))
+		}
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
@@ -277,6 +284,9 @@ func (s *Service) refreshEndpoint(ctx context.Context, generation uint64, endpoi
 }
 
 func serviceReason(err error) string {
+	if errors.Is(err, tunnel.ErrClosed) {
+		return tunnel.ErrClosed.Error()
+	}
 	if errors.Is(err, ErrUnsupported) {
 		return ErrUnsupported.Error()
 	}

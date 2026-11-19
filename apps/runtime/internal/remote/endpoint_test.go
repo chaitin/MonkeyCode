@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 WS/WSS/yamux、中转签名、runtime App、可选发布服务和原会话目录。
-// [OUTPUT]: 验证真实会话读取和修改、跨租约周期自动续租、数据重建、撤销与故障宽限。
+// [OUTPUT]: 验证真实会话读取和修改、跨周期续租、数据重建与撤销；区分控制端掉线和执行端隧道断开。
 // [POS]: 客户端发布到 runtime 业务的集成回归；不以回声服务替代会话验证。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote_test
@@ -450,6 +450,25 @@ func TestEndpointStopsWhenControlChannelIsLost(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(f.profile, "runtime", "sessions", f.sessionID, "meta.json")); err != nil {
 		t.Fatal("disconnect destroyed session", err)
+	}
+}
+
+func TestDesktopSocketLossKeepsRuntimeOnlineForAnotherObserver(t *testing.T) {
+	f := endpointSetup(t)
+	first := f.connect(f.ticket(map[string]any{}))
+	second := f.connect(f.ticket(map[string]any{}))
+	rpc(t, first, "initialize", map[string]any{})
+	rpc(t, second, "initialize", map[string]any{})
+	if err := first.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
+	if reply := rpc(t, second, "session/list", map[string]any{}); reply["error"] != nil {
+		t.Fatal(string(reply["error"]))
+	}
+	select {
+	case <-f.endpoint.Done():
+		t.Fatal("desktop disconnect stopped the runtime tunnel")
+	default:
 	}
 }
 

@@ -562,6 +562,18 @@ corepack pnpm --filter @monkeyai/desktop dev
 
 客户端日志位于指定测试目录的 `logs/main.log`。记录出错时间、Mac/Win 角色和界面错误；服务端用相同时间对照握手及代理日志。不要附上 token、ticket 或设备私钥。
 
+### 桌面出现 Failed to fetch
+
+桌面和执行端各自连接 relay。先按故障时间查看执行端 `journalctl -u monkeyai-runtime`，再用同一台设备验证桌面请求。
+
+| 同一时间的观测 | 可以确定的范围 |
+| --- | --- |
+| 同一 PID 记录 `tunnel_closed`，随后 `connecting → online` | 执行端重建了到 relay 的发布连接。旧版可能写成 `device_binding_failed: tunnel_closed`。仅凭这组日志无法确定先关闭连接的一端。 |
+| 执行端保持在线，已有 ACP 会话仍可列出会话，随后记录 `remote data tunnel reconnected` | 执行端单独重建了 HTTP 数据通道。历史或队列读取可能在此期间失败。 |
+| 另一台桌面经独立网络，能同时列出同设备的会话并读取队列 | 同一时刻控制与数据通道都服务了第二台桌面。排查第一台桌面的票据、网络和 relay 代理请求。 |
+
+新版执行端的监听退出日志带有 `channel=control` 或 `channel=data`。`cause` 表示本端观察到的错误。按设备的 `machine_id` 对照 relay 日志。旧版 relay 在 `relay.probe.failed` 后直接关闭路由。部署控制心跳修复后，这个事件仅表示某次探测失败。查同一 `boot_id`、`lease_epoch` 的 `relay.route.closed`，其中 `reason=heartbeat_timeout` 和 `last_seen_age_ms` 给出持续失联回收的依据。桌面的单次 HTTP 失败可按下节的 `requestId` 对照。
+
 ### 会话历史长期 loading
 
 当前源码为会话 HTTP 读取增加 `[session-read]` 日志。控制端需加载新版主进程、preload 和 Web；执行端需运行新版 runtime。已安装的旧版本不会补记历史请求。默认日志目录为 Windows 的 `%APPDATA%\MonkeyAI\logs`、macOS 的 `~/Library/Application Support/MonkeyAI/logs`；自定义数据目录以设置页诊断显示的位置为准。复现后保留 `main.log` 及轮转文件 `main.log.1` 至 `main.log.3`。

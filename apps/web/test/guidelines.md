@@ -361,7 +361,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `session-configuration.test.ts`：模式切换回执丢失时查询真实状态，不重发切换；恢复期间切换账号丢弃旧错误；配置版本在等待连接前捕获，冲突不重放，旧回执和通知不能覆盖新设置。媒体选择覆盖版本回执、历史与广播的时序隔离。
 
 - `cancel-target.test.ts`：连接等待期间保持点击时捕获的取消目标，不改为下一轮标识。
-- `session-reads.test.ts`：大历史、换票、断流及身份预算回归；取消沿用 Fetch 的 signal 覆盖规则，票据等待受期限约束，Chromium 正文 AbortError 保留超时原因；诊断关联请求且隔离原始错误，日志故障不影响读取。
+- `session-reads.test.ts`：大历史、换票、断流及身份预算回归；取消沿用 Fetch 的 signal 覆盖规则，票据等待受期限约束，Chromium 正文 AbortError 保留超时原因；诊断关联请求且隔离原始错误，日志故障不影响读取。验证同目标只读补读、总期限、网络错误分类与写入不重放。
 - `queue-reader.test.ts`：通知合并、修订追赶、旧结果隔离和失败后重试。
 - `queue-http-store.test.ts`：实际 store 消费队列修订和正文；准备就绪不报完成，迟到准备快照与已发出输入不抹掉结果；已确认发送不会因刷新失败报发送失败，账号切换隔离旧结果。
 - `history-refresh.test.ts`：刷新通知合并、修订追赶、导航完成后的阅读位置及断线隔离。

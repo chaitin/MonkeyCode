@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
- * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。远程访问撤销后提示恢复，凭据暂不可读时提示重试。
+ * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloudComputersZh } from './cloud-computers.ts'
@@ -67,6 +67,7 @@ export const settingsZh = {
     phases: { idle: '尚未连接', checking: '正在检查远程访问', disabled: '远程访问已关闭', connecting: '正在连接', online: '已连接，可从其他设备访问', revocation_pending: '本机访问已关闭，正在同步服务器', unsupported: '当前服务器尚未提供远程访问', paused: '远程访问已暂停', error: '远程访问暂不可用' },
     reasons: {
       credentials_unavailable: '暂时无法读取这台电脑保存的登录凭据，请重试。',
+      tunnel_closed: '远程连接已断开，正在自动重连。',
       remote_access_unsupported: '当前服务器尚未提供远程访问。', device_process_conflict: '这个设备身份已由另一个进程使用，请先退出另一实例。', device_revoked: '服务器已撤销此设备的远程访问。开关显示本机保存的设置。', permission_denied: '当前登录没有远程访问权限。请重新登录以申请这项权限。', device_identity_required: '请重新登录以确认这台电脑的身份。', device_identity_mismatch: '设备身份与当前账号或服务器不一致。', device_state_unavailable: '无法读取或保存本机设备数据。请提供诊断日志以便排查。', device_revocation_pending: '正在同步之前的关闭操作，完成后可重新开启。', authorization_state_unavailable: '服务器暂时无法核验权限，请稍后重试。'
     },
   },

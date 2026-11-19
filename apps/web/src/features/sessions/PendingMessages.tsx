@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖队列快照、附件预览与调用方的队列变更入口。
+ * [INPUT]: 依赖队列快照、附件预览、错误本地化与调用方的队列变更入口。
  * [OUTPUT]: 展示可复制的排队正文，引用、文件、图片和批注共用 180px × 28px 附件条与只读预览，提供手柄/键盘排序、编辑、删除和立即发送动作。
  * [POS]: 会话队列视图；附件预览沿用执行设备给出的文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,6 +13,7 @@ import type { MessageQuote, QueuedMessage, SessionQueueRequest, SessionQueueSnap
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { notifyError } from '@/shared/notify-error'
+import { friendlyError } from '@/shared/errors'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import '@/shared/ui/attachment-card.css'
 import { useListReorder } from '@/shared/ui/useListReorder'
@@ -69,7 +70,7 @@ export function PendingMessages({ sessionId, queue, error, disabled, running, on
       </button>
       {queue?.paused && <><span className="pending-state" role="status">{t('session.queue.paused')}</span><Button className="pending-resume" size="xs" variant="ghost" disabled={locked || Boolean(uncertain)} onClick={() => void act({ sessionId, action: 'resume' })}><HugeiconsIcon icon={PlayIcon} size={12} />{t('session.queue.resume')}</Button></>}
     </div>}
-    {error && <div className="pending-warning" role="alert">{error}<Button size="xs" variant="ghost" disabled={locked} onClick={() => void act({ sessionId, action: 'get' })}>{t('session.retry')}</Button></div>}
+    {error && <div className="pending-warning" role="alert">{friendlyError(error, t)}<Button size="xs" variant="ghost" disabled={locked} onClick={() => void act({ sessionId, action: 'get' })}>{t('session.retry')}</Button></div>}
     {uncertain && <p className="pending-warning" role="status">{t('session.queue.uncertainHint')}</p>}
     {!collapsed && messages.length > 0 && <ol className="pending-list" {...reorder.listProps}>
       {messages.map(message => {

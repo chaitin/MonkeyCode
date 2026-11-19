@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已启用设备状态、可信发现结果、token 提供器和远程业务回调。
-// [OUTPUT]: 提供控制发布确认、仅承载 ACP 的控制通道、独立数据通道、续租与撤销观察。
+// [OUTPUT]: 提供控制发布、数据附着与重连；事件流终止时取消整个代次并保留首个关闭原因。
 // [POS]: 执行端已授权发布的生命周期；不承担界面开关或宿主进程监督。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -34,7 +34,7 @@ type EndpointOptions struct {
 type Endpoint struct {
 	opts        EndpointOptions
 	ctx         context.Context
-	cancel      context.CancelFunc
+	cancel      context.CancelCauseFunc
 	control     *tunnel.Connection
 	client      *controlClient
 	leases      *access.Manager
@@ -44,7 +44,6 @@ type Endpoint struct {
 	data        *tunnel.Connection
 	dataHTTP    *httpserver.RemoteServer
 	refreshing  map[string]bool
-	err         error
 	done        chan struct{}
 	once        sync.Once
 }
@@ -71,7 +70,7 @@ func StartEndpoint(ctx context.Context, options EndpointOptions) (*Endpoint, err
 	if err != nil {
 		return nil, err
 	}
-	lifetime, cancel := context.WithCancel(ctx)
+	lifetime, cancel := context.WithCancelCause(ctx)
 	e := &Endpoint{opts: options, ctx: lifetime, cancel: cancel, done: make(chan struct{}), refreshing: map[string]bool{}}
 	e.verifier = verifier
 	success := false
@@ -97,14 +96,13 @@ func StartEndpoint(ctx context.Context, options EndpointOptions) (*Endpoint, err
 		return nil, err
 	}
 	e.client = newControlClient(e.control.Streams, e.leases)
-	watchReady, watchResult := make(chan struct{}), make(chan error, 1)
-	go func() { watchResult <- e.client.watch(lifetime, watchReady, e.refresh) }()
+	watchReady := make(chan struct{})
+	// 从发布开始就将事件流与整个代次绑定，数据握手期间也能及时响应关闭或撤销。
+	go func() { cancel(e.client.watch(lifetime, watchReady, e.refresh)) }()
 	select {
 	case <-watchReady:
-	case err := <-watchResult:
-		return nil, err
 	case <-lifetime.Done():
-		return nil, lifetime.Err()
+		return nil, context.Cause(lifetime)
 	}
 	handlers := options.Handlers
 	handlers.Leases, handlers.Exchange = e.leases, e.client.exchange
@@ -115,17 +113,27 @@ func StartEndpoint(ctx context.Context, options EndpointOptions) (*Endpoint, err
 	if err != nil {
 		return nil, err
 	}
-	if err := e.connectData(); err != nil {
+	err = e.connectData()
+	if cause := context.Cause(lifetime); cause != nil {
+		return nil, cause
+	}
+	if err != nil {
 		return nil, err
 	}
 	success = true
-	go e.run(watchResult)
+	go e.run()
 	return e, nil
 }
 
 func (e *Endpoint) Ready() tunnel.Ready   { return e.control.Ready() }
 func (e *Endpoint) Done() <-chan struct{} { return e.done }
-func (e *Endpoint) Err() error            { e.mu.Lock(); defer e.mu.Unlock(); return e.err }
+func (e *Endpoint) Err() error {
+	err := context.Cause(e.ctx)
+	if err == context.Canceled {
+		return nil
+	}
+	return err
+}
 func (e *Endpoint) UpdateSigningKeys(keys []access.SigningKey) error {
 	return e.verifier.ReplaceKeys(keys)
 }
@@ -186,7 +194,7 @@ func (e *Endpoint) connectData() error {
 	return nil
 }
 
-func (e *Endpoint) run(watchResult <-chan error) {
+func (e *Endpoint) run() {
 	defer e.Close()
 	ticker := time.NewTicker(e.opts.RenewInterval)
 	defer ticker.Stop()
@@ -200,13 +208,10 @@ func (e *Endpoint) run(watchResult <-chan error) {
 		case <-e.ctx.Done():
 			return
 		case <-e.control.Streams.Done():
-			e.fail(tunnel.ErrClosed)
+			e.cancel(e.control.Streams.ClosedError(tunnel.ErrClosed))
 			return
 		case <-e.leases.Done():
-			e.fail(access.ErrRevoked)
-			return
-		case err := <-watchResult:
-			e.fail(err)
+			e.cancel(access.ErrRevoked)
 			return
 		case <-ticker.C:
 			for _, id := range e.leases.ActiveConnections() {
@@ -222,12 +227,15 @@ func (e *Endpoint) run(watchResult <-chan error) {
 			go func() { rebuilt <- e.reconnectData() }()
 		case err := <-rebuilt:
 			if err != nil {
-				e.fail(err)
+				e.cancel(err)
 				return
 			}
 			e.mu.Lock()
 			dataDone = e.data.Streams.Done()
 			e.mu.Unlock()
+			if e.opts.Handlers.Log != nil {
+				e.opts.Handlers.Log("remote data tunnel reconnected")
+			}
 		}
 	}
 }
@@ -243,7 +251,7 @@ func (e *Endpoint) reconnectData() error {
 			return e.ctx.Err()
 		case <-e.control.Streams.Done():
 			timer.Stop()
-			return tunnel.ErrClosed
+			return e.control.Streams.ClosedError(tunnel.ErrClosed)
 		}
 		if err := e.connectData(); err == nil {
 			return nil
@@ -257,11 +265,9 @@ func (e *Endpoint) reconnectData() error {
 	}
 }
 
-func (e *Endpoint) fail(err error) { e.mu.Lock(); e.err = err; e.mu.Unlock() }
-
 func (e *Endpoint) Close() {
 	e.once.Do(func() {
-		e.cancel()
+		e.cancel(nil)
 		if e.leases != nil {
 			e.leases.Close()
 		}
