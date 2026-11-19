@@ -1,6 +1,13 @@
 /** Compact mobile navigation and a shared, keyboard-aware settings layout. */
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../Icon';
 import { useStyles, useTheme } from '../ThemeProvider';
@@ -63,7 +70,9 @@ export function SettingsHeader({
             onPress={() =>
               onRefresh().catch(error =>
                 showToast(
-                  error instanceof Error ? error.message : t('c5.refreshFailed'),
+                  error instanceof Error
+                    ? error.message
+                    : t('c5.refreshFailed'),
                 ),
               )
             }
@@ -93,6 +102,7 @@ export function SettingsPage({
   refreshing,
   children,
   insetContent = true,
+  renderScrollBody,
 }: {
   title: string;
   onBack(): void;
@@ -104,6 +114,10 @@ export function SettingsPage({
   children: React.ReactNode;
   /** Authentication pages reuse the layout while keeping their original margins. */
   insetContent?: boolean;
+  renderScrollBody?: (
+    header: React.ReactElement,
+    contentStyle: StyleProp<ViewStyle>,
+  ) => React.ReactNode;
 }) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -111,6 +125,18 @@ export function SettingsPage({
   const footerPadding = useSettingsFooterPadding();
   const contentBottom = footer ? 28 : insets.bottom + 28;
   const contentInset = insetContent ? 8 * theme.scale : 0;
+  const contentStyle = [
+    styles.content,
+    { paddingBottom: contentBottom, paddingHorizontal: contentInset },
+  ];
+  const content = (
+    <>
+      {description ? (
+        <Text style={styles.description}>{description}</Text>
+      ) : null}
+      {children}
+    </>
+  );
   return (
     <SettingsScope style={styles.page}>
       <SettingsHeader
@@ -120,20 +146,18 @@ export function SettingsPage({
         onRefresh={onRefresh}
         refreshing={refreshing}
       />
-      <ScrollView
-        style={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: contentBottom, paddingHorizontal: contentInset },
-        ]}
-      >
-        {description ? (
-          <Text style={styles.description}>{description}</Text>
-        ) : null}
-        {children}
-      </ScrollView>
+      {renderScrollBody ? (
+        renderScrollBody(content, contentStyle)
+      ) : (
+        <ScrollView
+          style={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={contentStyle}
+        >
+          {content}
+        </ScrollView>
+      )}
       {footer ? (
         <View
           style={[

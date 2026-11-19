@@ -152,6 +152,36 @@ test.each<ResourcePage>(['experts', 'skills', 'rules', 'connectors'])(
   },
 );
 
+test('长技能列表保留描述但不会在首屏创建所有技能行', async () => {
+  const previous = mockConfig.server.skills;
+  mockConfig.server.skills = Array.from({ length: 200 }, (_, i) => ({
+    id: String(i),
+    name: '技能 ' + i,
+    description: '完整描述 ' + i,
+  }));
+  let tree: ReactTestRenderer.ReactTestRenderer | undefined;
+  try {
+    tree = await mountScreen(
+      <ResourceSettingsScreen
+        page="skills"
+        machineId="machine"
+        deviceName="电脑"
+        onBack={() => {}}
+        onSelect={() => {}}
+      />,
+    );
+    const rows = tree.root.findAllByType(SettingsRow);
+    expect(rows[0].props.subtitle).toBe('完整描述 0');
+    expect(rows.length).toBeLessThan(200);
+    expect(rows.some(row => row.props.testID === 'resource-row-199')).toBe(
+      false,
+    );
+  } finally {
+    mockConfig.server.skills = previous;
+    await act(async () => tree?.unmount());
+  }
+});
+
 test('mandatory rules have a required label and no default switch, optional rules can be changed', async () => {
   const tree = await mountScreen(
     <ResourceSettingsScreen
@@ -228,7 +258,8 @@ test('the catalog mounts its rows only after the page itself is on screen', asyn
   expect(tree.root.findAllByType(SettingsRow)).toHaveLength(0);
   // 等待这一帧时给出 HeroUI Spinner，而不是一片空白。
   expect(
-    tree.root.findAll(n => n.props.accessibilityLabel === '正在读取资源').length,
+    tree.root.findAll(n => n.props.accessibilityLabel === '正在读取资源')
+      .length,
   ).toBeGreaterThan(0);
   await act(async () => {
     await new Promise(resolve => setTimeout(resolve, 0));
