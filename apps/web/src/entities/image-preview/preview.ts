@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机 ACP、完整文件引用、远程文件协调器和宿主图片读取。
- * [OUTPUT]: 提供图片来源类型、imageSourceKey、cachedImagePreview、loadImagePreview 与 resetImagePreviews；已完成的预览可同步复用，避免消息交接时退回占位。
+ * [OUTPUT]: 提供图片来源与有容量上限的预览缓存。附件共享结果，文档可按本次读取单独缓存。
  * [POS]: 图片预览的数据入口；统一来源键并限制内存缓存容量。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,7 +21,8 @@ export type ImagePreview = { kind: 'image'; url: string } | { kind: 'unavailable
 
 const MAX_ENTRIES = 48
 type CachedPreview = { pending: Promise<ImagePreview>; preview?: ImagePreview }
-const cache = new Map<string, CachedPreview>()
+export type ImagePreviewCache = Map<string, CachedPreview>
+const sharedCache: ImagePreviewCache = new Map()
 
 export const imageSourceKey = (source: ImageSource): string => {
   const key = source.kind === 'workspace' ? JSON.stringify(['workspace', source.sessionId, source.path, source.fileRef ? deviceFileKey(source.fileRef) : null]) : source.kind === 'host' ? `host:${source.uri}` : `remote:${source.url}`
@@ -40,12 +41,12 @@ async function fetchPreview(source: ImageSource): Promise<ImagePreview> {
 }
 
 /** 只读已完成的结果，不触发读取；来源与设备隔离规则和异步缓存相同。 */
-export function cachedImagePreview(source: ImageSource): ImagePreview | undefined {
+export function cachedImagePreview(source: ImageSource, cache = sharedCache): ImagePreview | undefined {
   return cache.get(imageSourceKey(source))?.preview
 }
 
 /** 同一来源复用请求和结果；调用抛错不缓存，达到上限时淘汰最久未用的项。 */
-export function loadImagePreview(source: ImageSource, refresh = false): Promise<ImagePreview> {
+export function loadImagePreview(source: ImageSource, refresh = false, cache = sharedCache): Promise<ImagePreview> {
   const key = imageSourceKey(source)
   if (refresh && cache.get(key)?.preview) cache.delete(key)
   const cached = cache.get(key)
@@ -74,5 +75,5 @@ export function loadImagePreview(source: ImageSource, refresh = false): Promise<
 
 /** 账号切换或测试之间清空 */
 export function resetImagePreviews(): void {
-  cache.clear()
+  sharedCache.clear()
 }

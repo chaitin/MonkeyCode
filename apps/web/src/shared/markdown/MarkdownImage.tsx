@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖图片节点、上层注入的图片读取能力与宿主外链入口。
- * [OUTPUT]: 导出 MarkdownImage、MarkdownImageContext 与 MarkdownImages。
+ * [OUTPUT]: 导出 MarkdownImage 与读取上下文。调用方可按文档位置解析原始资源地址。
  * [POS]: Markdown 的图片边界；区分内嵌、远程与资源路径，不自行读取文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,7 +16,9 @@ import { host } from '@/services/host'
 // 其余资源路径由上层选择工作区或知识库读取能力；这里不绑定业务，也不依赖 entities。
 
 export interface MarkdownImages {
-  /** 资源路径的图片；返回 null 表示这条路径无法显示 */
+  /** 将原始资源地址解析为读取路径。缺省时只解码地址。 */
+  resolvePath?(src: string): string | null
+  /** 展示解析后的资源路径。 */
   render(path: string, alt: string): ReactNode | null
   /** 远程图片：由上层决定是否提供点击加载；不提供时只能在系统浏览器打开 */
   renderRemote?(url: string, alt: string): ReactNode | null
@@ -56,7 +58,8 @@ export function MarkdownImage({ node }: NodeComponentProps<ImageNode>) {
       </button>
     )
   }
-  const rendered = images?.render(decodePath(src), alt)
+  const path = images?.resolvePath ? images.resolvePath(src) : decodePath(src)
+  const rendered = path && images?.render(path, alt)
   if (rendered) return <>{rendered}</>
   return (
     <span className="markdown-image-unavailable" title={src}>
