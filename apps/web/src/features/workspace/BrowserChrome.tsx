@@ -1,20 +1,20 @@
 /**
  * [INPUT]: 依赖 React、共享 UI、国际化、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供 BrowserChrome、BrowserTabs 与 BrowserLoginOffer；标签常驻，加号紧随标签，地址栏独立一行；支持方向键切换标签及工具栏扩展；文件源码入口收入更多菜单，不挤占窄栏地址框。
+ * [OUTPUT]: 提供 BrowserChrome、BrowserTabs 与 BrowserLoginOffer；标签常驻，加号紧随标签，地址栏独立一行；支持方向键切换标签及工具栏扩展；更多菜单按登录导入、页面操作与系统浏览器管理分组，Cookie 导入保持首项、管理置底；文件源码入口也收入菜单，不挤占窄栏地址框。
  * [POS]: workspace 中普通浏览与设计预览共用的浏览器外观；只展示状态和触发回调，不创建原生视图。幻灯片可显式隐藏标签栏。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Add01Icon, AiDrawingIcon, ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon } from '@hugeicons/core-free-icons'
+import { Add01Icon, AiDrawingIcon, ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Globe02Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Input } from '@monkeyai/ui/components/input'
 import type { BrowserState } from '@monkeyai/host-bridge'
 import './browser-chrome.css'
 
-export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, canNewTab = true, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onCopy, onViewSource, bookmarked, onImportCookies, importCookiesLabel, importing = false, toolbarStart, toolbarEnd }: {
+export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, canNewTab = true, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onManageBrowser, onCopy, onViewSource, bookmarked, onImportCookies, importCookiesLabel, importing = false, toolbarStart, toolbarEnd }: {
   state: BrowserState | null
   url: string
   addressRef: RefObject<HTMLInputElement | null>
@@ -34,6 +34,7 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
   onClosePanel?(): void
   onCapture(): void
   onOpenExternal(): void
+  onManageBrowser?(): void
   onCopy(): void
   onViewSource?(): void
   bookmarked: boolean
@@ -73,18 +74,26 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
           }
         }}
       />
-      <span className="design-browser-nav-group">
-        <IconButton label={t('workspace.browser.external')} disabled={!canLeave} onClick={onOpenExternal} icon={LinkSquare01Icon} />
+      <span className="design-browser-nav-group browser-toolbar-actions">
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.more')} title={t('workspace.browser.more')} />}>
             <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-max min-w-48 whitespace-nowrap">
-            <DropdownMenuItem disabled={!canLeave} onClick={onCopy}>{t(bookmarked ? 'workspace.browser.copiedLink' : 'workspace.browser.copyLink')}</DropdownMenuItem>
-            {onViewSource && <DropdownMenuItem onClick={onViewSource}>{t('workspace.browser.viewSource')}</DropdownMenuItem>}
-            <DropdownMenuItem disabled={!canLeave} onClick={onCapture}>{t('workspace.browser.capture')}</DropdownMenuItem>
-            <DropdownMenuItem disabled={!canLeave} onClick={() => onAction('download')}>{t('workspace.browser.download')}</DropdownMenuItem>
-            {onImportCookies && <DropdownMenuItem disabled={!canLeave || importing} onClick={onImportCookies}>{importCookiesLabel}</DropdownMenuItem>}
+          <DropdownMenuContent align="end" className="browser-more-menu">
+            {onImportCookies && <div role="group" className="browser-menu-group">
+              <DropdownMenuItem disabled={!canLeave || importing} onClick={onImportCookies}>{importCookiesLabel}</DropdownMenuItem>
+            </div>}
+            <div role="group" className="browser-menu-group">
+              {!navigationOnly && <DropdownMenuItem disabled={!canNewTab} aria-label={t('workspace.browser.newTab')} onClick={onNewTab}>{t('workspace.browser.newTab')}</DropdownMenuItem>}
+              <DropdownMenuItem disabled={!canLeave} onClick={onOpenExternal}>{t('workspace.browser.external')}</DropdownMenuItem>
+              <DropdownMenuItem disabled={!canLeave} onClick={onCopy}>{t(bookmarked ? 'workspace.browser.copiedLink' : 'workspace.browser.copyLink')}</DropdownMenuItem>
+              {onViewSource && <DropdownMenuItem onClick={onViewSource}>{t('workspace.browser.viewSource')}</DropdownMenuItem>}
+              <DropdownMenuItem disabled={!canLeave} onClick={onCapture}>{t('workspace.browser.capture')}</DropdownMenuItem>
+              <DropdownMenuItem disabled={!canLeave} onClick={() => onAction('download')}>{t('workspace.browser.download')}</DropdownMenuItem>
+            </div>
+            {onManageBrowser && <div role="group" className="browser-menu-group">
+              <DropdownMenuItem onClick={onManageBrowser}>{t('browserControl.manageSystemBrowser')}</DropdownMenuItem>
+            </div>}
           </DropdownMenuContent>
         </DropdownMenu>
       </span>

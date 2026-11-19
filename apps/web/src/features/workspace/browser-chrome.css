@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 BrowserChrome 的结构及共享主题变量。
- * [OUTPUT]: 提供浅色白底且随主题切换的常驻标签栏、当前标签与地址栏衔接、窄栏收缩及横向滚动样式。
+ * [OUTPUT]: 提供浅色白底且随主题切换的常驻标签栏、当前标签与地址栏衔接、窄栏收缩及横向滚动样式；更多菜单使用圆角紧凑分组与柔和高亮。
  * [POS]: workspace 的浏览器外观；由 BrowserChrome 引入，不依赖设计画布样式，也不改变终端标签。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -130,3 +130,30 @@
 .design-browser-address { flex: 1; min-width: 0; width: 0; height: 30px; border-radius: 8px; color: var(--muted-foreground); font-size: var(--text-sm); text-align: left; }
 .design-browser-address:focus { color: var(--foreground); outline: 1px solid var(--ring); outline-offset: -1px; }
 .design-browser-address:focus::placeholder { color: transparent; }
+.design-browser-nav .browser-toolbar-actions > [data-slot='dropdown-menu-trigger'][aria-expanded='true'] { background: color-mix(in oklab, var(--foreground) 3.5%, var(--background)); }
+html:root .browser-more-menu[data-slot='dropdown-menu-content'][role='menu'] {
+  width: max-content;
+  min-width: min(240px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border-radius: 16px;
+  white-space: nowrap;
+}
+.browser-more-menu .browser-menu-group + .browser-menu-group::before {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--border);
+}
+html:root .browser-more-menu[data-slot='dropdown-menu-content'] [data-slot='dropdown-menu-item'] {
+  min-height: var(--control-height-compact);
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+html:root:not([data-theme]) .browser-more-menu [data-slot='dropdown-menu-item']:not([data-disabled]):is(:hover, :focus, [data-highlighted]) {
+  background: color-mix(in oklab, var(--popover-foreground) 5%, var(--popover));
+  color: var(--popover-foreground);
+}
