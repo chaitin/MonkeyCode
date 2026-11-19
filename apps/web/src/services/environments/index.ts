@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号 RPC、云环境协议和严格提交的 IndexedDB 记录库。
- * [OUTPUT]: 读取规格、授权宿主、运行时和设备身份索引。仅在提交操作时查找相同参数的请求键；合并同键发送。
+ * [OUTPUT]: 读取规格、授权宿主和运行时。设备身份扫描复用列表首批结果，写操作按相同参数复用请求键。
  * [POS]: 云电脑控制面服务；请求键按账号隔离，服务端回执决定实例状态。只读 RPC 各自返回错误，旧 runtime 缺少方法时报告 unsupported。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,8 +39,10 @@ export function environmentClient(scope: EnvironmentScope) {
       return { data: null, error: { code: unsupported ? 'unsupported' : 'unavailable', uncertain: !unsupported && method === M.environmentsChange.name } }
     }
   }
+  const list = (page: number, pageSize = ENVIRONMENT_PAGE_SIZE) =>
+    query<EnvironmentPage<CloudEnvironment>>(M.environmentsList.name, { page, page_size: pageSize })
   return {
-    list: (page: number) => query<EnvironmentPage<CloudEnvironment>>(M.environmentsList.name, { page, page_size: ENVIRONMENT_PAGE_SIZE }),
+    list,
     specifications: () => query<EnvironmentCatalog>(M.environmentsSpecifications.name, {}),
     runtime: (id: string) => query<EnvironmentRuntime>(M.environmentsRuntime.name, { id }),
     async hosts(signal: AbortSignal): Promise<EnvironmentResult<EnvironmentHost[]>> {
@@ -54,16 +56,15 @@ export function environmentClient(scope: EnvironmentScope) {
       }
       throw new Error('aborted')
     },
-    async machineIds(signal: AbortSignal): Promise<EnvironmentResult<string[]>> {
+    async machineIds(signal: AbortSignal, firstPage: ReturnType<typeof list>): Promise<EnvironmentResult<string[]>> {
       const ids = new Set<string>()
-      const pageSize = 100
-      for (let page = 1; ; page++) {
-        if (signal.aborted) throw new Error('aborted')
-        const result = await query<EnvironmentPage<CloudEnvironment>>(M.environmentsList.name, { page, page_size: pageSize })
+      let result = await firstPage
+      for (;;) {
         if (signal.aborted) throw new Error('aborted')
         if (result.error) return result
         for (const item of result.data.items) if (item.machine_id) ids.add(item.machine_id)
-        if (result.data.items.length < pageSize) return { data: [...ids] }
+        if (result.data.items.length < result.data.page_size) return { data: [...ids] }
+        result = await list(result.data.page + 1, result.data.page_size)
       }
     },
     get: (id: string) => query<CloudEnvironment>(M.environmentsGet.name, { id }),

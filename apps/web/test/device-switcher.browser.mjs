@@ -261,7 +261,7 @@ try {
   await page.keyboard.press('Tab')
   await disabledStatus.focus()
   await page.getByRole('tooltip').waitFor()
-  assert.equal(await page.getByRole('tooltip').innerText(), '在那台设备的「设置 → 设备」中开启远程访问。')
+  assert.equal(await page.getByRole('tooltip').innerText(), '在这台设备的「设置 → 设备」中开启远程访问。')
   await page.screenshot({ animations: 'disabled', path: join(output, 'device-status-tip.png') })
   await page.getByRole('button', { name: '刷新状态', exact: true }).focus()
   await page.getByRole('tooltip').waitFor({ state: 'hidden' })

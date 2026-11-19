@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设备 UUID、名称校验、积分定点换算和服务端云环境契约。
+ * [INPUT]: 依赖设备 UUID、名称校验、积分定点换算和服务端全局单价。兼容旧宿主目录显式关闭计费。
  * [OUTPUT]: 提供云电脑查询、幂等变更、回执类型与状态判断；包含全局规格、授权宿主、预付计费及停机更新。
  * [POS]: 账号控制面契约；环境 ID 不替代 machine_id，202 不代表设备可连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -21,11 +21,11 @@ export interface EnvironmentHost {
   architecture: string
   available: boolean
   reason?: string
-  billing: { enabled: boolean; cpu_credits_per_core_hour: string; memory_credits_per_gib_hour: string }
+  billing: { enabled?: boolean; cpu_credits_per_core_hour: string; memory_credits_per_gib_hour: string }
 }
 /** 按服务端整小时算法估价，先合计 CPU 与内存，再四舍五入到百万分之一积分。 */
 export function environmentHourlyEstimate(spec: EnvironmentSpecification, pricing: EnvironmentHost['billing']): string | null {
-  if (!pricing.enabled || !isCreditAmount(pricing.cpu_credits_per_core_hour) || !isCreditAmount(pricing.memory_credits_per_gib_hour)) return null
+  if (pricing.enabled === false || !isCreditAmount(pricing.cpu_credits_per_core_hour) || !isCreditAmount(pricing.memory_credits_per_gib_hour)) return null
   const gib = 1024n ** 3n
   const denominator = 1000n * gib
   const cpu = creditUnits(pricing.cpu_credits_per_core_hour) * BigInt(spec.cpu_millis) * gib
@@ -43,8 +43,8 @@ export interface EnvironmentRuntime {
   operation?: EnvironmentOperation
 }
 export interface EnvironmentBilling {
-  enabled: boolean
-  state: 'disabled' | 'waiting' | 'running' | 'stopped' | 'unknown'
+  enabled?: boolean
+  state: 'free' | 'disabled' | 'waiting' | 'running' | 'stopped' | 'unknown'
   hourly_credits: string
   settled_credits: string
   prepaid_until?: string

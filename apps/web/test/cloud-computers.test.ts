@@ -209,7 +209,7 @@ test('device identity discovery scans all pages and includes deleted computers',
       { ...environment, machine_id: null },
     ], page, page_size } }
   })
-  assert.deepEqual(await f.client.machineIds(new AbortController().signal), { data: [environment.machine_id, 'deleted-machine'] })
+  assert.deepEqual(await f.client.machineIds(new AbortController().signal, f.client.list(1, 100)), { data: [environment.machine_id, 'deleted-machine'] })
   assert.deepEqual(f.calls.map(call => call.params.page), [1, 2])
   assert.ok(f.calls.every(call => call.params.serverUrl === scope.serverUrl && call.params.userId === scope.userId))
 })
@@ -219,13 +219,13 @@ test('device identity discovery rejects partial indexes and stops after cancella
   const controller = new AbortController()
   f.respond(async () => f.calls.length === 1 ? { data: { items: Array.from({ length: 100 }, () => environment), page: 1, page_size: 100 } }
     : { data: null, error: { code: 'unavailable', uncertain: false } })
-  assert.deepEqual(await f.client.machineIds(controller.signal), { data: null, error: { code: 'unavailable', uncertain: false } })
+  assert.deepEqual(await f.client.machineIds(controller.signal, f.client.list(1, 100)), { data: null, error: { code: 'unavailable', uncertain: false } })
   f.respond(async () => {
     controller.abort()
     return { data: { items: Array.from({ length: 100 }, () => environment), page: 1, page_size: 100 } }
   })
   const before = f.calls.length
-  await assert.rejects(f.client.machineIds(controller.signal), /aborted/)
+  await assert.rejects(f.client.machineIds(controller.signal, f.client.list(1, 100)), /aborted/)
   assert.equal(f.calls.length, before + 1)
 })
 
@@ -264,6 +264,8 @@ test('an older runtime can still return details when its version query is missin
 
 test('hourly estimates combine fractional resources before rounding to a microcredit', () => {
   const spec = { id: selection.specification_id, version: 2, cpu_millis: 100, memory_bytes: 2 ** 29 }
-  assert.equal(environmentHourlyEstimate(spec, { enabled: true, cpu_credits_per_core_hour: '0.000003', memory_credits_per_gib_hour: '0.000001' }), '0.000001')
+  assert.equal(environmentHourlyEstimate(spec, { cpu_credits_per_core_hour: '0.000003', memory_credits_per_gib_hour: '0.000001' }), '0.000001')
+  assert.equal(environmentHourlyEstimate(spec, { cpu_credits_per_core_hour: '0', memory_credits_per_gib_hour: '0' }), '0')
+  assert.equal(environmentHourlyEstimate(spec, { enabled: false, cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' }), null)
   assert.equal(environmentHourlyEstimate(spec, { enabled: true, cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' }), '35')
 })

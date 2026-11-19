@@ -21,17 +21,23 @@ const spec = { id: '11111111-1111-4111-8111-111111111111', version: 2, cpu_milli
 const e: CloudEnvironment = { id: 'env', user_id: 'a', name: '项目 A', machine_id: 'machine', generation: 3, observed_generation: 3, desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true, storage_retained: true, workload_verified: false, reason: '', spec: { resource: { cpu_millis: 2000, memory_bytes: 4 * 1024 ** 3 } } }
 const receipt = (environment = e): EnvironmentResult<EnvironmentReceipt> => ({ data: { environment, operation: { id: 'op', environment_id: environment.id, generation: environment.generation, desired: environment.desired, status: 'pending', reason: '', created_at: '2026-11-05T00:00:00Z', finished_at: null } } })
 
-async function fixture(t: TestContext, options: { environment?: CloudEnvironment; items?: CloudEnvironment[]; machineIds?: string[]; specs?: typeof spec[] } = {}) {
+async function fixture(t: TestContext, options: { environment?: CloudEnvironment; items?: CloudEnvironment[]; machineIds?: string[]; indexWait?: Promise<void>; specs?: typeof spec[] } = {}) {
   const account = create(() => ({ account: { id: 'a', user: { id: 'a', name: 'A' }, server: { url: 'https://server.test' } } }))
   const prepared: NewEnvironmentChange[] = [], sent: PendingEnvironmentChange[] = [], opened: string[] = []
   let listing: EnvironmentResult<EnvironmentPage<CloudEnvironment>> = { data: { items: options.items ?? [options.environment ?? e], page: 1, page_size: 20 } }
+  const listReads: [number, number][] = []
   let state!: CloudComputersState
   const client: EnvironmentClient = {
     specifications: async () => ({ data: { revision: 5, items: options.specs ?? [spec] } }),
-    hosts: async () => ({ data: [{ id: 'host', name: 'host', available: true, architecture: 'amd64', billing: { enabled: true, cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' } }] }),
+    hosts: async () => ({ data: [{ id: 'host', name: 'host', available: true, architecture: 'amd64', billing: { cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' } }] }),
     runtime: async () => ({ data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: false } }),
-    machineIds: async () => ({ data: options.machineIds ?? [] }),
-    list: async () => listing, get: async id => ({ data: listing.data?.items.find(item => item.id === id) ?? e }), operations: async () => ({ data: { items: [], page: 1, page_size: 20 } }),
+    machineIds: async (_signal, firstPage) => {
+      const result = await firstPage
+      await options.indexWait
+      return result.error ? result : { data: options.machineIds ?? result.data.items.flatMap(item => item.machine_id ? [item.machine_id] : []) }
+    },
+    list: async (page, size = 20) => { listReads.push([page, size]); return listing },
+    get: async id => ({ data: listing.data?.items.find(item => item.id === id) ?? e }), operations: async () => ({ data: { items: [], page: 1, page_size: 20 } }),
     prepare: async input => { prepared.push(input); return { key: 'key', scope: { serverUrl: 'https://server.test', userId: 'a' }, mutation: { ...input, request_key: 'original-key' }, attempted: false } },
     send: async record => { sent.push(record); return receipt() },
   }
@@ -64,7 +70,7 @@ async function fixture(t: TestContext, options: { environment?: CloudEnvironment
   const buttons = (key: string) => [...node.querySelectorAll('button')].filter(button => button.textContent === key)
   const click = async (key: string, last = false) => { const button = last ? buttons(key).at(-1) : buttons(key)[0]; assert.ok(button, `missing ${key}`); await React.act(async () => button.click()) }
   const refresh = async () => { await React.act(async () => state.refresh()) }
-  return { node, buttons, click, refresh, state: () => state, account, client, prepared, sent, opened, listing: (value: typeof listing) => { listing = value } }
+  return { node, buttons, click, refresh, listReads, state: () => state, account, client, prepared, sent, opened, listing: (value: typeof listing) => { listing = value } }
 }
 
 test('creation is offered only after the account API is available and requires an explicit specification version', async t => {
@@ -126,6 +132,31 @@ test('direct creation shows host availability and lets the user choose a host', 
   assert.equal(f.prepared.length, 0)
 })
 
+test('a failed host read identifies the host list and sends no creation request', async t => {
+  const f = await fixture(t)
+  f.client.hosts = async () => ({ data: null, error: { code: 'invalid_environment_response', uncertain: false } })
+  await f.click('settings.cloudComputers.create')
+  const form = f.node.querySelector('form')!
+  assert.match(form.querySelector('[role=alert]')?.textContent ?? '', /^settings\.cloudComputers\.errors\.hosts_load_failed\b/)
+  assert.equal(form.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled, true)
+  assert.equal(f.prepared.length, 0)
+})
+
+test('a free computer still shows its historical charges', async t => {
+  const f = await fixture(t, { environment: { ...e, billing: { state: 'free', hourly_credits: '0', settled_credits: '200' } } })
+  await f.click(e.name)
+  const detail = f.node.querySelector('[role=dialog]')!
+  assert.match(detail.textContent ?? '', /billingStates\.free/)
+  assert.match(detail.textContent ?? '', /hourly credits=0/)
+  assert.match(detail.textContent ?? '', /settled credits=200/)
+})
+
+test('starting a priced computer shows its hourly price without a billing switch', async t => {
+  const f = await fixture(t, { environment: { ...e, desired: 'stopped', phase: 'stopped', connectable: false, runtime_ready: false, billing: { state: 'stopped', hourly_credits: '400', settled_credits: '200' } } })
+  await f.click('settings.cloudComputers.actions.start')
+  assert.match(f.node.querySelector('[role=dialog]')?.textContent ?? '', /hourly credits=400/)
+})
+
 test('confirmed deleted instances disappear while incomplete deletions remain visible', async t => {
   const deleted: CloudEnvironment = { ...e, id: 'deleted', name: '旧实例', desired: 'deleted', phase: 'deleted', connectable: false, runtime_ready: false }
   const f = await fixture(t, { items: [e, deleted,
@@ -141,6 +172,21 @@ test('confirmed deleted instances disappear while incomplete deletions remain vi
   assert.equal(f.node.querySelector('details'), null)
   assert.doesNotMatch(f.node.textContent ?? '', /旧实例/)
   assert.equal(f.prepared.length, 0)
+})
+
+test('opening reads the first batch once and displays only the first twenty computers', async t => {
+  const items = Array.from({ length: 36 }, (_, i) => ({ ...e, id: String(i), machine_id: 'machine-' + i }))
+  let finishIndex!: () => void
+  const indexWait = new Promise<void>(resolve => { finishIndex = resolve })
+  const f = await fixture(t, { items, indexWait })
+  assert.equal(f.state().machinesLoading, true)
+  assert.deepEqual(f.listReads, [[1, 100]])
+  assert.equal(f.node.querySelectorAll('[data-cloud-row]').length, 20)
+  await React.act(async () => finishIndex())
+  assert.equal(f.state().machinesLoading, false)
+  assert.equal(f.state().machineIds.size, 36)
+  await f.click('settings.cloudComputers.next')
+  assert.deepEqual(f.listReads, [[1, 100], [2, 20]])
 })
 
 test('a page containing only deleted instances still offers the next page', async t => {
@@ -253,6 +299,19 @@ test('late list responses cannot enter a different account', async t => {
   await React.act(async () => f.account.setState({ account: { id: 'b', user: { id: 'b', name: 'B' }, server: { url: 'https://other.test' } } }))
   await React.act(async () => finish({ data: { items: [{ ...e, name: 'OLD ACCOUNT' }], page: 1, page_size: 20 } }))
   assert.doesNotMatch(f.node.textContent ?? '', /OLD ACCOUNT/)
+})
+
+test('starting a computer updates its row on the current page without moving it before its neighbors', async t => {
+  const stopped = { ...e, id: 'second', desired: 'stopped' as const, phase: 'stopped' as const, connectable: false }
+  const items = [e, stopped]
+  const f = await fixture(t, { items })
+  f.listing({ data: { items, page: 2, page_size: 20 } })
+  await React.act(async () => f.state().setPage(2))
+  f.client.send = async () => receipt({ ...e, id: stopped.id, generation: 4 })
+  f.client.list = () => new Promise(() => {})
+  await React.act(async () => { await f.state().change({ action: 'start', id: stopped.id, generation: 3 }) })
+  assert.equal(f.state().page, 2)
+  assert.deepEqual(f.state().items.map(item => [item.id, item.generation]), [[e.id, 3], [stopped.id, 4]])
 })
 
 test('a list sent before a mutation cannot overwrite the accepted target', async t => {

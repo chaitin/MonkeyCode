@@ -39,7 +39,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: import('node:test').TestContext, initial = state(false), options: { platform?: string; directory?: boolean; target?: DeviceTarget | null; listError?: string; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
+async function fixture(t: import('node:test').TestContext, initial = state(false), options: { platform?: string; directory?: boolean; target?: DeviceTarget | null; listError?: string; readDirectory?: () => Promise<DeviceDirectory>; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; classifying?: (refreshKey: number) => boolean; indexError?: (refreshKey: number) => boolean; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
   let logouts = 0
   const reauth: string[] = []
   const account = create(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
@@ -51,7 +51,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   let value = initial
   const host = { platform: options.platform ?? 'darwin', devices: {
     target: async () => options.target ?? null,
-    list: async () => { directoryReads++; if (options.listError) throw new Error(options.listError); return { supported: true, devices: options.devices ?? [] } },
+    list: async () => { directoryReads++; if (options.listError) throw new Error(options.listError); if (options.readDirectory) return options.readDirectory(); return { supported: true, devices: options.devices ?? [] } },
     open: async (machineId: string, options?: { newWindow?: boolean }) => { opens.push({ machineId, options }) },
   }, remoteAccess: {
     status: async (_refresh?: boolean): Promise<RemoteServiceStatus> => { statusReads++; return options.readStatus ? options.readStatus() : value },
@@ -61,7 +61,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   const loader = createSourceLoader({
     '@/features/auth/account-recovery': { openReauthentication: (accountId: string) => reauth.push(accountId) },
     './AddDeviceDialog': { AddDeviceDialog: () => null },
-    '@/features/settings/useCloudComputers': { useCloudComputers: () => ({ items: [], machineIds: new Set(options.cloudMachineIds), canChange: false }) },
+    '@/features/settings/useCloudComputers': { useCloudComputers: (_enabled: boolean, refreshKey: number) => ({ items: [], supported: true, machinesLoading: options.classifying?.(refreshKey), machinesIssue: options.indexError?.(refreshKey) ? { code: 'unavailable', uncertain: false } : null, machineIds: new Set(options.cloudMachineIds), canChange: false }) },
     './CloudComputersSection': { CloudComputersSection: () => null },
     '../ResourceEditor': { ResourceDialog: () => null, ResourceActions: ({ children }: React.PropsWithChildren) => React.createElement('div', null, children) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -179,19 +179,56 @@ test('a local device settings page still loads the directory and local access sw
   assert.deepEqual(f.writes, [true])
 })
 
+test('directory and access are read together and late results cannot insert above a visible section', async t => {
+  const directory = deferred<DeviceDirectory>()
+  const status = deferred<RemoteServiceStatus>()
+  const f = await fixture(t, state(false), { directory: true, readDirectory: () => directory.promise, readStatus: () => status.promise })
+  const others = () => f.node.querySelector('[aria-label="settings.devices.otherDevices"]')
+  assert.ok(f.reads().directory && f.reads().status)
+  assert.equal(others(), null)
+  await React.act(async () => directory.resolve({ supported: true, devices: [] }))
+  assert.equal(others(), null)
+  await React.act(async () => status.resolve(state(false)))
+  const empty = others()?.querySelector('p')
+  assert.match(empty?.textContent ?? '', /settings.devices.empty/)
+
+  const next = deferred<DeviceDirectory>()
+  f.host.devices.list = () => next.promise
+  await React.act(async () => f.node.querySelector<HTMLButtonElement>('[aria-label="settings.remoteAccess.refresh"]')!.click())
+  assert.equal(others()?.querySelector('p'), empty)
+  await React.act(async () => next.resolve({ supported: true, devices: [] }))
+})
+
+test('an empty device directory is shown immediately while cloud identities are loading', async t => {
+  const f = await fixture(t, state(false), { directory: true, devices: [], classifying: () => true })
+  assert.match(f.node.textContent!, /settings.devices.empty/)
+  assert.doesNotMatch(f.node.textContent!, /settings.devices.loading/)
+})
+
 test('other devices exclude cloud identities outside the current page, including deleted clouds', async t => {
   const remote: DeviceDirectory['devices'][number] = {
     target: { serverId: 'server', userId: 'user', machineId: 'own-computer', transport: 'relay', name: 'Same name' },
     platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true,
   }
-  const f = await fixture(t, state(false), { directory: true, cloudMachineIds: ['unvisited-cloud', 'deleted-cloud'], devices: [
+  const options = { directory: true, classifying: (key: number) => key === 1, indexError: (key: number) => key >= 2, cloudMachineIds: ['unvisited-cloud', 'deleted-cloud'], devices: [
     remote, { ...remote, target: { ...remote.target, machineId: 'unvisited-cloud' } },
-    { ...remote, target: { ...remote.target, machineId: 'deleted-cloud' }, status: 'offline' },
-  ] })
+    { ...remote, target: { ...remote.target, machineId: 'deleted-cloud' }, status: 'offline' as const },
+  ] }
+  const f = await fixture(t, state(false), options)
   assert.equal(f.node.querySelectorAll('[data-device-row="remote"]').length, 1)
   const button = f.node.querySelector<HTMLButtonElement>('button[aria-label^="settings.devices.openNamed"]')!
   await React.act(async () => button.click())
   assert.deepEqual(f.opens, [{ machineId: 'own-computer', options: { newWindow: true } }])
+  options.devices = [...options.devices, { ...remote, target: { ...remote.target, machineId: 'unknown', name: 'Unclassified device' } }]
+  await React.act(async () => f.node.querySelector<HTMLButtonElement>('[aria-label="settings.remoteAccess.refresh"]')!.click())
+  assert.equal(f.node.querySelectorAll('[data-device-row="remote"]').length, 1)
+  assert.match(f.node.querySelector('[data-device-row="remote"]')!.textContent!, /Same name/)
+  assert.doesNotMatch(f.node.textContent!, /Unclassified device/)
+  await React.act(async () => f.node.querySelector<HTMLButtonElement>('[aria-label="settings.remoteAccess.refresh"]')!.click())
+  assert.equal(f.node.querySelectorAll('[data-device-row="remote"]').length, 1)
+  assert.equal(button.disabled, true)
+  assert.match(f.node.querySelector('[role=alert]')?.textContent ?? '', /unavailable/)
+  assert.doesNotMatch(f.node.textContent!, /Unclassified device/)
 })
 
 test('device settings offer one new-window action per remote device and keep Settings open', async t => {

@@ -263,7 +263,7 @@ func TestEnvironmentFailureIsNotAutomaticallyRetried(t *testing.T) {
 func TestEnvironmentCatalogHostAndRuntimeRoutes(t *testing.T) {
 	const id = "11111111-1111-4111-8111-111111111111"
 	catalog := `{"revision":3,"items":[{"id":"` + id + `","version":2,"cpu_millis":2000,"memory_bytes":4294967296}]}`
-	hostBilling := `{"enabled":true,"cpu_credits_per_core_hour":"0.000001","memory_credits_per_gib_hour":"50"}`
+	hostBilling := `{"cpu_credits_per_core_hour":"100","memory_credits_per_gib_hour":"50"}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("Cache-Control") != "no-store" || r.Header.Get("Authorization") != "Bearer oauth" {
 			t.Error("invalid authenticated read")
@@ -289,11 +289,18 @@ func TestEnvironmentCatalogHostAndRuntimeRoutes(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	hosts, err := api.EnvironmentHosts(t.Context(), 2, 100)
-	if err != nil || len(hosts.Items) != 1 || hosts.Items[0].Billing.CPU != "0.000001" {
+	if err != nil || len(hosts.Items) != 1 || hosts.Items[0].Billing.CPU != "100" || hosts.Items[0].Billing.Memory != "50" || hosts.Items[0].Billing.Enabled != nil {
 		t.Fatal(hosts, err)
 	}
+	hostBilling = `{"enabled":false,"cpu_credits_per_core_hour":"0.000001","memory_credits_per_gib_hour":"0"}`
+	hosts, err = api.EnvironmentHosts(t.Context(), 2, 100)
+	if err != nil || len(hosts.Items) != 1 || hosts.Items[0].Billing.Enabled == nil || *hosts.Items[0].Billing.Enabled {
+		t.Fatal("legacy billing switch was lost", hosts, err)
+	}
 	for _, invalid := range []string{
-		`{"cpu_credits_per_core_hour":"1","memory_credits_per_gib_hour":"2"}`,
+		`{}`,
+		`{"cpu_credits_per_core_hour":"1"}`,
+		`{"memory_credits_per_gib_hour":"2"}`,
 		`{"enabled":true,"cpu_credits_per_core_hour":"1","memory_credits_per_gib_hour":"-2"}`,
 		`{"enabled":true,"cpu_credits_per_core_hour":"wrong","memory_credits_per_gib_hour":"2"}`,
 	} {

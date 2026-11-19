@@ -58,7 +58,7 @@ export function CloudComputerDetails({ initial, client, canChange, onUpgrade, ac
     {sample && <p className="text-xs text-muted-foreground">{t(p + 'usage')} · {sample}{environment.usage_stale && <> · {t(p + 'staleSample')}</>}</p>}
     {billing && <section className="space-y-1 text-sm">
       <h3 className="font-medium">{t(p + 'billingStates.' + billing.state)}</h3>
-      {billing.enabled && <p>{t(p + 'hourly', { credits: billing.hourly_credits })}</p>}
+      {billing.state !== 'disabled' && <p>{t(p + 'hourly', { credits: billing.hourly_credits })}</p>}
       <p>{t(p + 'settled', { credits: billing.settled_credits })}</p>
       {billing.prepaid_until && <p>{t(p + 'prepaid', { time: new Date(billing.prepaid_until).toLocaleString(i18n.language) })}</p>}
       {billing.budget?.low_balance && <p>{t(p + 'lowBalance', { balance: billing.budget.balance })}</p>}

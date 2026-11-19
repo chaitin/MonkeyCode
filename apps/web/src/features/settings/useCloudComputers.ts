@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖当前账号、云电脑控制面客户端与轮询间隔。
- * [OUTPUT]: 提供服务端实例分页、跨页身份索引与变更提交；规格冲突后重读目录。
+ * [OUTPUT]: 设备页首屏和跨页身份索引共用第一批实例。提供首次列表等待状态。生命周期和升级回执原位更新当前行，随后从服务端刷新。
  * [POS]: 设备设置的云电脑状态；账号切换隔离迟到结果，读取失败保留最后快照并禁用操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ENVIRONMENT_POLL_MS, ENVIRONMENT_MAX_BACKOFF_MS, type CloudEnvironment, type EnvironmentIssue, type EnvironmentSpecification } from '@monkeyai/protocol'
+import { ENVIRONMENT_PAGE_SIZE, ENVIRONMENT_POLL_MS, ENVIRONMENT_MAX_BACKOFF_MS, type CloudEnvironment, type EnvironmentIssue, type EnvironmentSpecification } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
-import { environmentClient, type NewEnvironmentChange } from '@/services/environments'
+import { environmentClient, type EnvironmentClient, type NewEnvironmentChange } from '@/services/environments'
 
 export function useCloudComputers(enabled: boolean, refreshKey: number) {
   const account = useAuth(state => state.account)
@@ -28,35 +28,37 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
   const alive = useRef(false)
   const sending = useRef(false)
   const readVersion = useRef(0)
+  const firstPage = useRef<ReturnType<EnvironmentClient['list']> | null>(null)
   const refresh = useCallback(() => { readVersion.current++; setRevision(value => value + 1) }, [])
 
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => {
     if (!enabled || !client) { setMachinesLoading(false); return }
     const controller = new AbortController()
-    setMachinesLoading(true); setMachinesIssue(null)
-    void client.machineIds(controller.signal).then(result => {
+    setMachinesLoading(true)
+    firstPage.current = client.list(1, 100)
+    void client.machineIds(controller.signal, firstPage.current).then(result => {
       if (controller.signal.aborted) return
       if (result.data) setMachineIds(value => new Set([...value, ...result.data]))
       setMachinesIssue(result.error?.code === 'unsupported' ? null : result.error ?? null)
     }).catch(() => {
       if (!controller.signal.aborted) setMachinesIssue({ code: 'unavailable', uncertain: false })
     }).finally(() => { if (!controller.signal.aborted) setMachinesLoading(false) })
-    return () => { controller.abort() }
+    return () => { controller.abort(); firstPage.current = null }
   }, [client, enabled, refreshKey])
   useEffect(() => {
     if (!enabled || !client) return
     let canceled = false, delay = ENVIRONMENT_POLL_MS
     let timer: ReturnType<typeof setTimeout> | undefined
-    const poll = async () => {
+    const poll = async (initial?: ReturnType<EnvironmentClient['list']>) => {
       const version = readVersion.current
       let failure: EnvironmentIssue | null = null
       try {
-        const result = await client.list(page)
+        const result = await (initial ?? client.list(page))
         if (canceled || version !== readVersion.current) return
         failure = result.error ?? null
         if (result.data) {
-          setItems(result.data.items); setSupported(true)
+          setItems(result.data.items.slice(0, ENVIRONMENT_PAGE_SIZE)); setSupported(true)
           setMachineIds(value => new Set([...value, ...result.data.items.flatMap(item => item.machine_id ? [item.machine_id] : [])]))
         }
         if (result.error?.code === 'unsupported') setSupported(false)
@@ -67,23 +69,25 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
       delay = failure ? Math.min(delay * 2, ENVIRONMENT_MAX_BACKOFF_MS) : ENVIRONMENT_POLL_MS
       timer = setTimeout(() => { void poll() }, delay)
     }
-    void poll()
+    // --- 只复用同次打开或手动刷新的首批。轮询和写入回读都发新请求。 ---
+    void poll(page === 1 ? firstPage.current ?? undefined : undefined)
+    firstPage.current = null
     return () => { canceled = true; clearTimeout(timer) }
   }, [client, enabled, page, revision, refreshKey])
 
   useEffect(() => {
-    setSpecifications([])
-    setCatalogError('')
-    if (!enabled || !supported || !client) return
+    if (!enabled || !supported || !client) { setSpecifications([]); setCatalogError(''); return }
     let active = true
     void client.specifications().then(result => {
       if (!active) return
-      if (result.error) setCatalogError(['not_found', 'unsupported'].includes(result.error.code) ? 'catalog_unsupported' : result.error.code)
-      else {
+      if (result.error) {
+        setSpecifications([])
+        setCatalogError(['not_found', 'unsupported'].includes(result.error.code) ? 'catalog_unsupported' : result.error.code)
+      } else {
         setSpecifications(result.data.items)
-        if (!result.data.items.length) setCatalogError('empty_catalog')
+        setCatalogError(result.data.items.length ? '' : 'empty_catalog')
       }
-    }).catch(() => { if (active) setCatalogError('unavailable') })
+    }).catch(() => { if (active) { setSpecifications([]); setCatalogError('unavailable') } })
     return () => { active = false }
   }, [client, enabled, supported, refreshKey, catalogRevision])
 
@@ -109,9 +113,14 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
         reloadCatalog(value => value + 1)
       }
       if (result.data) {
-        setItems(value => [result.data.environment, ...value.filter(item => item.id !== result.data.environment.id)])
-        if (result.data.environment.machine_id) setMachineIds(value => new Set([...value, result.data.environment.machine_id!]))
-        setPage(1)
+        const environment = result.data.environment
+        if (input.action === 'create') {
+          setPage(1)
+          setItems(value => page === 1 ? [environment, ...value.filter(item => item.id !== environment.id)].slice(0, ENVIRONMENT_PAGE_SIZE) : [environment])
+        } else {
+          setItems(value => value.map(item => item.id === environment.id ? environment : item))
+        }
+        if (environment.machine_id) setMachineIds(value => new Set([...value, environment.machine_id!]))
       }
       return !result.error
     } catch {
@@ -122,6 +131,7 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
       if (alive.current) { setBusy(false); refresh() }
     }
   }
-  return { specifications, catalogError, canCreate, client, items, machineIds, machinesLoading, machinesIssue, page, setPage, supported, issue, actionIssue, clearActionIssue: () => setActionIssue(null), busy, change, refresh, canChange }
+  const initialListPending = enabled && !!client && !supported && !issue
+  return { specifications, catalogError, canCreate, client, items, machineIds, machinesLoading, machinesIssue, page, setPage, supported, initialListPending, issue, actionIssue, clearActionIssue: () => setActionIssue(null), busy, change, refresh, canChange }
 }
 export type CloudComputersState = ReturnType<typeof useCloudComputers>

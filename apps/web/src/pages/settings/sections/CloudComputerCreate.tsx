@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号规格目录、授权宿主、单价、共享 Select 与幂等变更入口。
- * [OUTPUT]: 呈现版本化规格、授权宿主与整小时估价，支持键盘提交所选参数。
+ * [OUTPUT]: 呈现版本化规格、授权宿主与整小时估价，区分宿主机读取失败与提交失败。
  * [POS]: 设备页两个申请入口共用此表单，版本变更要求重新选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,12 +33,12 @@ export function CloudComputerCreate({ state, client, onClose }: { state: CloudCo
     const controller = new AbortController()
     void client.hosts(controller.signal).then(result => {
       if (controller.signal.aborted) return
-      if (result.error) setHostError(result.error.code)
+      if (result.error) setHostError(['invalid_environment_response', 'unavailable'].includes(result.error.code) ? 'hosts_load_failed' : result.error.code)
       else {
         setHosts(result.data)
         if (!result.data.some(host => host.available)) setHostError('no_hosts')
       }
-    }).catch(() => { if (!controller.signal.aborted) setHostError('unavailable') })
+    }).catch(() => { if (!controller.signal.aborted) setHostError('hosts_load_failed') })
     return () => controller.abort()
   }, [client])
   const spec = state.specifications.find(item => choice === item.id + '/' + item.version)
@@ -84,7 +84,7 @@ export function CloudComputerCreate({ state, client, onClose }: { state: CloudCo
             <SelectContent>{hostOptions.map(item => <SelectItem key={item.value} value={item.value} disabled={item.disabled}>{item.label}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        {host?.billing.enabled && <div className="space-y-1" role="status">
+        {host && host.billing.enabled !== false && <div className="space-y-1" role="status">
           {estimate !== null && <p className="text-sm">{t(p + 'estimate', { credits: estimate })}</p>}
           <p className="text-xs text-muted-foreground">{t(p + 'rates', { cpu: host.billing.cpu_credits_per_core_hour, memory: host.billing.memory_credits_per_gib_hour })}</p>
         </div>}

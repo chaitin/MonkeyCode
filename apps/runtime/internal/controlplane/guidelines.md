@@ -23,7 +23,7 @@
 
 - `expertimport_avatar_test.go`：真实 ZIP 到 HTTP 请求验证头像保真、创建顺序、预检失败零写入及依赖上传后头像能力失效的结果；不连接真实账号。
 
-- `environment_catalog.go`：读取版本化规格、分页授权宿主及实例更新能力，校验计费开关和非负费率，投影本人预付账务。
+- `environment_catalog.go`：读取版本化规格、分页授权宿主及实例更新能力。校验 CPU 和内存单价，透传旧版可选计费开关和本人预付账务。
 - `environments.go`：读取账号实例、用量和历史。按原键提交创建、启停、删除与运行时更新，核对归属和回执。
 - `environments_test.go`：HTTP 夹具验证规格与宿主目录、版本、原键重放、更新回执、DELETE 正文和账号隔离。
 

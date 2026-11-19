@@ -34,7 +34,7 @@ async function fixture(t: TestContext) {
     '@/entities/account/store': { useAuth: account },
     '@/features/settings/store': { useSettings: () => ({}) },
     '@/services/host': { host: { devices }, windowTarget: () => null },
-    './RemoteAccessSection': { RemoteAccessSection: () => null },
+    './RemoteAccessSection': { RemoteAccessSection: ({ onRead }: { onRead(): void }) => { React.useEffect(onRead, [onRead]); return null } },
     './AddDeviceDialog': { AddDeviceDialog: () => null },
     '@/features/settings/useCloudComputers': { useCloudComputers: () => ({ items: [], machineIds: new Set(), canChange: false }) },
     './CloudComputersSection': { CloudComputersSection: () => null },

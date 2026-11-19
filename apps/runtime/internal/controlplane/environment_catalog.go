@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号 OAuth、全局规格、授权宿主与实例 runtime 查询接口。
-// [OUTPUT]: 提供规格版本、宿主单价、预付账务和可更新版本的客户端投影。
+// [OUTPUT]: 提供规格版本、宿主单价、预付账务和可更新版本。旧计费开关仅在服务端返回时透传。
 // [POS]: 云电脑控制面只读目录；创建和升级使用查询结果锁定目标。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -16,7 +16,7 @@ var environmentRuntimeVersion = regexp.MustCompile(`^[0-9]{1,8}\.[0-9]{1,8}\.[0-
 var environmentHourlyRate = regexp.MustCompile(`^\d{1,18}(?:\.\d{1,6})?$`)
 
 type EnvironmentBilling struct {
-	Enabled        bool   `json:"enabled"`
+	Enabled        *bool  `json:"enabled,omitempty"`
 	State          string `json:"state"`
 	HourlyCredits  string `json:"hourly_credits"`
 	SettledCredits string `json:"settled_credits"`
@@ -63,7 +63,7 @@ type EnvironmentHost struct {
 	Available    bool   `json:"available"`
 	Reason       string `json:"reason,omitempty"`
 	Billing      struct {
-		Enabled *bool  `json:"enabled"`
+		Enabled *bool  `json:"enabled,omitempty"`
 		CPU     string `json:"cpu_credits_per_core_hour"`
 		Memory  string `json:"memory_credits_per_gib_hour"`
 	} `json:"billing"`
@@ -82,7 +82,7 @@ func (a *API) EnvironmentHosts(ctx context.Context, page, size int) (Environment
 		return out, ErrEnvironmentResponse
 	}
 	for _, h := range out.Items {
-		if !tunnel.ValidUUID(h.ID) || h.Billing.Enabled == nil || !environmentHourlyRate.MatchString(h.Billing.CPU) || !environmentHourlyRate.MatchString(h.Billing.Memory) {
+		if !tunnel.ValidUUID(h.ID) || !environmentHourlyRate.MatchString(h.Billing.CPU) || !environmentHourlyRate.MatchString(h.Billing.Memory) {
 			return out, ErrEnvironmentResponse
 		}
 	}

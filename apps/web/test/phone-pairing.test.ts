@@ -121,7 +121,7 @@ test('the device page no longer mounts a pairing card', async t => {
     '@/services/host': { host: f.host, windowTarget: () => null },
     '@/shared/notify-error': { notifyError: () => {} },
     '@/entities/account/store': { useAuth: f.account },
-    './RemoteAccessSection': { RemoteAccessSection: () => null },
+    './RemoteAccessSection': { RemoteAccessSection: ({ onRead }: { onRead(): void }) => { React.useEffect(onRead, [onRead]); return null } },
     './AddDeviceDialog': { AddDeviceDialog: () => null },
     '@/features/settings/useCloudComputers': { useCloudComputers: () => ({ items: [], machineIds: new Set(), canChange: false }) },
     './CloudComputersSection': { CloudComputersSection: () => null },

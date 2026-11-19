@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、宿主远程访问接口、状态通知、页面刷新序号与共享加载指示器。
- * [OUTPUT]: 设备需要重新授权时打开当前账号的登录入口。显示本机开关、接电待命与合盖指引。凭据重读失败或服务端撤销后提供对应的重试操作。
+ * [OUTPUT]: 返回状态或错误时通知设备页可展示后续分区。显示开关与待命指引，按实际状态提供重试或重新授权入口。
  * [POS]: 设备设置的本机入口；状态归 runtime，账号变化后丢弃旧响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ import { useAuth } from '@/entities/account/store'
 import { errorMessage } from '@/shared/errors'
 import { openReauthentication } from '@/features/auth/account-recovery'
 
-export function RemoteAccessSection({ refreshKey = 0 }: { refreshKey?: number }) {
+export function RemoteAccessSection({ refreshKey = 0, onRead }: { refreshKey?: number; onRead?: () => void }) {
   const { t } = useTranslation()
   const id = useId()
   const platform = getHost().platform
@@ -40,6 +40,8 @@ export function RemoteAccessSection({ refreshKey = 0 }: { refreshKey?: number })
       if (alive.current && currentAccount.current === accountKey && sequence.current === request) setFailure(errorMessage(error))
     }
   }, [accountKey])
+  const settled = status !== null || !!failure
+  useEffect(() => { if (settled) onRead?.() }, [settled, onRead])
 
   useEffect(() => {
     alive.current = true

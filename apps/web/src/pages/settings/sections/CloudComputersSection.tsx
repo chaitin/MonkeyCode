@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖云电脑状态、设备打开入口、共享图标与弹窗及双语文案。
- * [OUTPUT]: 按设备列表的行高展示名称、操作或状态。申请、详情和启停删除确认使用共享弹窗。
+ * [OUTPUT]: 按设备页的首屏显示顺序呈现云电脑列表，规格提示放在申请按钮旁。申请、详情和启停删除确认使用共享弹窗。
  * [POS]: 设备设置的云资源视图；目标和当前观察代次均确认删除后隐藏实例，失败与进行中的操作保持可见。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,7 +21,7 @@ import { CloudComputerDetails } from './CloudComputerDetails'
 
 const prefix = 'settings.cloudComputers.'
 const isDeleted = (environment: CloudEnvironment) => environment.desired === 'deleted' && environmentState(environment) === 'deleted'
-export function CloudComputersSection({ state, creating, onCreatingChange }: { state: CloudComputersState; creating: boolean; onCreatingChange(value: boolean): void }) {
+export function CloudComputersSection({ state, creating, onCreatingChange, hidden }: { state: CloudComputersState; creating: boolean; onCreatingChange(value: boolean): void; hidden?: boolean }) {
   const { t } = useTranslation()
   const [confirmation, setConfirmation] = useState<{ action: 'start' | 'stop' | 'delete'; environment: CloudEnvironment } | null>(null)
   const [details, setDetails] = useState<CloudEnvironment | null>(null)
@@ -37,14 +37,14 @@ export function CloudComputersSection({ state, creating, onCreatingChange }: { s
     finally { setOpening(null) }
   }
   if (!state.supported && (!state.issue || state.issue.code === 'unsupported')) return null
-  return <section aria-label={t(`${prefix}title`)} className="space-y-2">
+  return <section hidden={hidden} aria-label={t(`${prefix}title`)} className="space-y-2">
     <div className="flex min-h-8 items-center justify-between gap-3">
-      <h3 className="text-xs font-medium text-muted-foreground">{t(`${prefix}title`)}</h3>
+      <h3 className="shrink-0 text-xs font-medium text-muted-foreground">{t(`${prefix}title`)}</h3>
+      {state.catalogError && <p role="status" title={message(state.catalogError)} className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{message(state.catalogError)}</p>}
       {state.supported && <Button size="sm" variant="outline" disabled={!state.canCreate} onClick={() => onCreatingChange(true)}>
         <HugeiconsIcon icon={PlusSignIcon} size={14} aria-hidden="true" />{t(`${prefix}create`)}
       </Button>}
     </div>
-    {state.catalogError && <p role="status" className="text-sm text-muted-foreground">{message(state.catalogError)}</p>}
     {state.issue && <p role="alert" className="text-sm text-destructive">{message(state.issue.code)}</p>}
     {openFailed && <p role="alert" className="text-sm text-destructive">{t(`${prefix}openFailed`)}</p>}
     {state.supported && !active.length && <p className="py-2 text-xs text-muted-foreground">{t(`${prefix}${state.page > 1 || state.items.length >= ENVIRONMENT_PAGE_SIZE ? 'pageEmpty' : 'empty'}`)}</p>}
@@ -87,7 +87,7 @@ export function CloudComputersSection({ state, creating, onCreatingChange }: { s
     <Dialog open={confirmation !== null} onOpenChange={value => { if (!value && !state.busy) { state.clearActionIssue(); setConfirmation(null) } }}>
       {confirmation && <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle>{t(`${prefix}confirmTitle`, { action: t(`${prefix}actions.${confirmation.action}`), name: confirmation.environment.name })}</DialogTitle><DialogDescription>{t(`${prefix}${confirmation.action}Hint`)}</DialogDescription></DialogHeader>
-        {confirmation.action === 'start' && confirmation.environment.billing?.enabled && <p className="text-sm">{t(prefix + 'hourly', { credits: confirmation.environment.billing.hourly_credits })}</p>}
+        {confirmation.action === 'start' && confirmation.environment.billing && confirmation.environment.billing.state !== 'disabled' && <p className="text-sm">{t(prefix + 'hourly', { credits: confirmation.environment.billing.hourly_credits })}</p>}
         {state.actionIssue && <p role="alert" className="text-sm text-destructive">{message(state.actionIssue.code)}</p>}
         <DialogFooter><Button variant="outline" disabled={state.busy} onClick={() => { state.clearActionIssue(); setConfirmation(null) }}>{t(`${prefix}close`)}</Button><Button variant={confirmation.action === 'delete' ? 'destructive' : 'default'} disabled={!state.canChange} onClick={() => { void state.change({ action: confirmation.action, id: confirmation.environment.id, generation: confirmation.environment.generation }).then(ok => { if (ok) setConfirmation(null) }) }}>{t(`${prefix}actions.${confirmation.action}`)}</Button></DialogFooter>
       </DialogContent>}
