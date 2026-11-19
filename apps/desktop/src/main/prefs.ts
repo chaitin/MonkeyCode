@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 设备目录、可信工作台列表与原子文件替换。
- * [OUTPUT]: 校验并广播共用工作区的四边停靠与宽高；提供设备偏好、缩放、自定义主题色与本地背景校验、工作台偏好广播和稳定 machine_id。
+ * [OUTPUT]: 校验并广播共用工作区的四边停靠与宽高；提供浏览器标签栏开合、设备偏好、缩放、自定义主题色与本地背景校验、工作台偏好广播和稳定 machine_id。
  * [POS]: 宿主设备身份来源；renderer 不可改写机器标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,6 +29,8 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   customAccent: value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value),
   locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
   sidebarOpen: value => typeof value === 'boolean',
+  wideChat: value => typeof value === 'boolean',
+  browserTabsExpanded: value => typeof value === 'boolean',
   // 侧栏账号行是否把名字和邮箱打码
   hideIdentity: value => typeof value === 'boolean',
   // 用户气泡是否排版加粗和代码块；只影响本机展示

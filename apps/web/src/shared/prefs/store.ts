@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主偏好读写、广播与 Zustand。
- * [OUTPUT]: 保存统一工作区的四边停靠和宽高，兼容旧设计字段；提供界面偏好、自定义主题色与本地背景的校验、恢复、保存与跨工作台同步；背景草稿不落盘。
+ * [OUTPUT]: 保存统一工作区的四边停靠和宽高，兼容旧设计字段；提供浏览器标签栏开合、界面偏好、自定义主题色与本地背景的校验、恢复、保存与跨工作台同步；背景草稿不落盘。
  * [POS]: Web 的设备级界面偏好，持久化由宿主承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,10 +37,13 @@ export interface Prefs {
   customAccent: string
   locale: Locale
   sidebarOpen: boolean
+  browserTabsExpanded: boolean
   /** 用户拖动过的侧栏宽度（像素）；未设置时用组件默认的 16rem，所以默认值不落盘 */
   sidebarWidth?: number
   /** 侧栏账号行把名字和邮箱打码（李***、y***@…），共用屏幕时不把身份亮出来；反馈截图时不看这个开关也临时打码 */
   hideIdentity: boolean
+  /** 使用 1100px 宽版对话列，而非默认 900px。 */
+  wideChat: boolean
   /** 用户气泡是否排版加粗、行内代码和代码块。默认开。只影响本机展示，不改变发出去的原文 */
   renderUserMarkdown: boolean
   /** 旧设计会话的停靠偏好，保留读取兼容 */
@@ -65,7 +68,9 @@ export const DEFAULT_PREFS: Prefs = {
   customAccent: '#7C3AED',
   locale: 'zh-CN',
   sidebarOpen: true,
+  browserTabsExpanded: false,
   hideIdentity: false,
+  wideChat: false,
   renderUserMarkdown: true,
   designChatSide: 'right',
   workspaceChatSide: 'left',

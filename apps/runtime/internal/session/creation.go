@@ -356,9 +356,6 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		if m.deps.Knowledge != nil {
 			m.deps.Knowledge.Forget(preparedID)
 		}
-		if m.deps.Deliveries != nil {
-			m.deps.Deliveries.Forget(preparedID)
-		}
 		cleanup, cancel := creationCleanupContext(ctx)
 		defer cancel()
 		if activated != "" {
@@ -376,7 +373,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			_ = os.Remove(createdWorkspace)
 		}
 	}
-	if capabilities != nil || persistID != nil || len(prepared.Preferences.KnowledgeBaseIDs) > 0 || m.deps.Deliveries != nil {
+	if capabilities != nil || persistID != nil || len(prepared.Preferences.KnowledgeBaseIDs) > 0 {
 		id, err := m.deps.Engine.PrepareSession(ctx)
 		if err != nil {
 			abandon("")

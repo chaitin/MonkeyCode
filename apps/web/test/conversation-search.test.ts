@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话 store、搜索与转录组件，可控历史读取、正文/工具/跨页小结通知、键盘和 DOM。
- * [OUTPUT]: 验证全历史查找不改阅读区、显式选择后跳转、换词清高亮、引用居中及首末边界、闪两次及取消、按钮回车、取消与缓存边界。
+ * [OUTPUT]: 验证全历史查找不改阅读区、显式选择后跳转、换词清高亮、引用居中及首末边界、用户与助手的选段和整条引用虚线闪两次及取消、按钮回车、取消与缓存边界。
  * [POS]: 当前对话搜索回归；不依赖运行时变更或浏览器原生查找。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -522,7 +522,7 @@ test('a selected cached result remains reachable after the latest page has moved
   assert.ok(f.container.querySelector('[data-message-id="old"][data-search-match]'))
 })
 
-test('引用定位只闪两次，取消后不复亮，搜索高亮不受影响', async t => {
+test('用户与助手的选段和整条引用虚线只闪两次，取消后不复亮，搜索高亮不受影响', async t => {
   const f = await fixture(t)
   const registry = new Map<string, Set<Range>>()
   const previous = new Map<string, PropertyDescriptor | undefined>(['CSS', 'Highlight'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]))
@@ -534,28 +534,57 @@ test('引用定位只闪两次，取消后不复亮，搜索高亮不受影响',
       else Reflect.deleteProperty(globalThis, name)
     }
   })
-  await React.act(async () => f.patch({ messages: [message('latest', '前文 后段定位', 100, 'assistant')] }))
-  const location = { query: '后段定位', occurrence: 0, start: 3, end: 7 }
-  const navigate = async (quote = true) => {
+  const selection = { query: '后段定位', occurrence: 0, start: 3, end: 7 }
+  const navigate = async (quote = true, entire = false) => {
+    const location = entire ? { query: '', occurrence: 0, start: 0, end: 0 } : selection
     await React.act(async () => f.store.getState().revealMessage('s', 'latest', null, { byId: true, search: { ...location, ...(quote ? { source: 'quote' as const } : {}) } }))
     await f.dom.settle()
   }
   const tick = async (milliseconds: number) => { await React.act(async () => t.mock.timers.tick(milliseconds)) }
-  await navigate()
-  assert.equal([...registry.get('message-quote-navigation')!].map(range => range.toString()).join(''), '后段定位')
-  assert.equal(f.scrolls.at(-1)?.behavior, 'auto')
-  await tick(300)
-  assert.equal(registry.has('message-quote-navigation'), false)
-  await tick(300)
-  assert.equal(registry.has('message-quote-navigation'), true)
-  await tick(300)
-  assert.equal(registry.has('message-quote-navigation'), false)
-  assert.equal(f.store.getState().views.s!.searchMatch, undefined)
+  for (const role of ['user', 'assistant'] as const) for (const entire of [false, true]) {
+    await React.act(async () => f.patch({ messages: [message('latest', '前文 后段定位', 100, role)] }))
+    await navigate(true, entire)
+    const row = f.container.querySelector<HTMLElement>('[data-message-id="latest"]')!
+    assert.equal([...registry.get('message-quote-navigation')!].map(range => range.toString()).join(''), entire ? '前文 后段定位' : '后段定位')
+    assert.equal(row.dataset.quoteNavigationStart, entire ? '0' : '3')
+    assert.equal(row.dataset.quoteNavigationEnd, entire ? 'Infinity' : '7')
+    assert.equal(f.scrolls.at(-1)?.behavior, 'auto')
+    await tick(300)
+    assert.equal(registry.has('message-quote-navigation'), false)
+    await tick(300)
+    assert.equal(registry.has('message-quote-navigation'), true)
+    await tick(300)
+    assert.equal(registry.has('message-quote-navigation'), false)
+    assert.ok(f.store.getState().views.s!.searchMatch, '第二次熄灭间隔结束前保留目标，避免常驻划线提前盖回来')
+    await tick(300)
+    assert.equal(registry.has('message-quote-navigation'), false)
+    assert.equal(f.store.getState().views.s!.searchMatch, undefined)
+    assert.equal(row.hasAttribute('data-quote-navigation-start'), false)
+    assert.equal(row.hasAttribute('data-quote-navigation-end'), false)
+  }
 
   await navigate()
   await React.act(async () => f.store.getState().clearSearchMatch('s'))
   await tick(1200)
   assert.equal(registry.has('message-quote-navigation'), false)
+  assert.equal(f.container.querySelector('[data-quote-navigation-start]'), null)
+
+  await navigate(true, true)
+  await navigate()
+  await tick(300)
+  await navigate(true, true)
+  assert.equal([...registry.get('message-quote-navigation')!].map(range => range.toString()).join(''), '前文 后段定位')
+  await tick(300)
+  assert.equal(registry.has('message-quote-navigation'), false, '新跳转替换旧计时器，旧选段不复亮')
+  await React.act(async () => f.store.getState().clearSearchMatch('s'))
+
+  const matchMedia = window.matchMedia
+  window.matchMedia = query => ({ ...matchMedia(query), matches: true })
+  await navigate()
+  await tick(300)
+  assert.equal(registry.has('message-quote-navigation'), true, '减少动态效果时保留静态虚线')
+  await tick(600)
+  assert.equal(f.store.getState().views.s!.searchMatch, undefined)
 
   await navigate(false)
   await tick(1500)

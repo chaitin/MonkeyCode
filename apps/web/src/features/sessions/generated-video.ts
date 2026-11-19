@@ -1,10 +1,16 @@
 /**
  * [INPUT]: 对话记录中媒体工具的状态与 JSON 结果。
- * [OUTPUT]: 识别成功的视频生成调用，提取受限的本地视频路径和展示尺寸。
+ * [OUTPUT]: 按真实轮次汇总视频调用，识别成功及进行中状态，提取受限的本地视频路径和展示尺寸。
  * [POS]: 对话视频卡片的结果边界，不接受模型正文或工具返回的远程地址。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { StoredMessage } from '@monkeyai/protocol'
 import type { ToolCallView } from '@/entities/tool-call/types'
+import { turnMediaGroups } from './generated-media.ts'
+
+export function turnVideoGroups(messages: readonly StoredMessage[], toolCalls: Record<string, ToolCallView>) {
+  return turnMediaGroups(messages, toolCalls, call => isVideoTool(call?.name))
+}
 
 export function isVideoTool(name: string | undefined): boolean {
   return name?.split('__').at(-1) === 'media_generate_video'

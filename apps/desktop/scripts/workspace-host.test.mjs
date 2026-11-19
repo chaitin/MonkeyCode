@@ -62,6 +62,7 @@ function fixture(remote = false, attach = true) {
     './fonts': { listSystemFonts: async () => [] },
     './accounts': { addAccountChangeListener() {}, currentAccount: () => remote ? { id: 'acct' } : null, isLoggedIn: () => remote, profileDir: () => '', setBeforeAccountRemoval(fn) { removal = fn } },
     './browser-host': { BrowserHost },
+    './browser/annotations': { BrowserAnnotationFiles: class {} },
     './browser/workspace-state': loadModule(join(desktop, 'browser/workspace-state.ts'), { '@monkeyai/host-bridge': bridge }),
     './html-preview-host': { HtmlPreviewHost },
     './office-preview-host': { OfficePreviewHost },

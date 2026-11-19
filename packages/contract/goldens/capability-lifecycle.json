@@ -17,6 +17,7 @@
       "result": {
         "agentCapabilities": {
           "_meta": {
+            "browserAnnotations": { "version": 1 },
             "capabilities": {},
             "goalMode": {
               "version": 1
@@ -353,6 +354,7 @@
       "result": {
         "agentCapabilities": {
           "_meta": {
+            "browserAnnotations": { "version": 1 },
             "capabilities": {
               "contract": {
                 "servers": [
@@ -704,19 +706,6 @@
         },
         "mcp_config": {
           "servers": [
-            {
-              "name": "monkey_deliverables",
-              "transport": "streamable-http",
-              "url": "http://127.0.0.1:<port>/deliverables/mcp",
-              "headers": {
-                "Authorization": "Bearer <delivery-token:1>"
-              },
-              "tool_states": {
-                "present_files": true
-              },
-              "display_name": "成果交付",
-              "description": "明确交付用户需要的成果；不是文件改动清单。"
-            },
             {
               "name": "contract-tools",
               "transport": "streamable-http",

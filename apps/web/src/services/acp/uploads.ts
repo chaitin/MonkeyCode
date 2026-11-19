@@ -23,7 +23,7 @@ function supportOf(value: unknown): UploadSupport | null {
 }
 
 export function queueAttachments(files: readonly FileAttachment[]): (QueueInputAttachment | ReferencedAttachment)[] {
-  return files.map(file => file.fileRef ? { name: file.name, fileRef: file.fileRef } : { name: file.name, uri: file.uri })
+  return files.map(file => ({ ...(file.fileRef ? { name: file.name, fileRef: file.fileRef } : { name: file.name, uri: file.uri }), ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) }))
 }
 
 export class ClientUploads {
@@ -179,7 +179,7 @@ export class ClientUploads {
         if (support.fileReferences !== true) throw new Error(ErrorCode.uploadsUnavailable)
         const fileRef = parseDeviceFileRef(file.fileRef)
         if (deviceKey(fileRef) !== deviceKey(connection.target) || fileRef.sessionId !== request.sessionId) throw new Error(ErrorCode.deviceTargetChanged)
-        return { fileRef, name: file.name, ...(file.canvasNodeId ? { canvasNodeId: file.canvasNodeId } : {}) }
+        return { fileRef, name: file.name, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}), ...(file.canvasNodeId ? { canvasNodeId: file.canvasNodeId } : {}) }
       }
       if (file.uploadId === undefined) uploadSourceId(file.uri)
       return file
@@ -190,7 +190,7 @@ export class ClientUploads {
       if (file.fileRef || file.uploadId !== undefined) { attachments.push(file); continue }
       const index = uploads.length + 1
       const entry = await this.upload(connection, request.sessionId, file.uri, (sent, total) => onProgress?.({ index, count, sent, total }))
-      uploads.push(entry); attachments.push({ uploadId: entry.uploadId, name: entry.name })
+      uploads.push(entry); attachments.push({ uploadId: entry.uploadId, name: entry.name, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })
     }
     this.current(connection)
     const prepared = { ...request, attachments }

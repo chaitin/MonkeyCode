@@ -4,6 +4,8 @@
  * [POS]: 历史和状态通知携带可选的全会话任务名称映射；客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { BrowserAnnotation } from './browser-annotations'
+
 import type { ModelThinking } from './models'
 import type { MessageQuote } from './message-quotes'
 import type { DeviceFileRef } from './devices'
@@ -37,7 +39,7 @@ export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 export interface CanvasNodeReference { id: string; title: string; nodeType: 'image' | 'html' | 'video' | 'audio' | 'text' | 'media-project' }
 
 /** 已复制到会话工作区的附件；path 是工作区内的相对路径。 */
-export interface QueuedAttachment { name: string; path: string; isImage: boolean; canvasNodeId?: string; fileRef?: DeviceFileRef }
+export interface QueuedAttachment { browserAnnotation?: BrowserAnnotation; name: string; path: string; isImage: boolean; canvasNodeId?: string; fileRef?: DeviceFileRef }
 export interface QueuedMessage {
   id: string
   text: string
@@ -69,7 +71,7 @@ export interface SessionQueueSnapshot extends SessionQueue {
   editingIds?: string[]
 }
 /** canvasNodeId：附件来自画布选区的哪个节点（界面经设计能力的 canvas_selected_sources 拿到） */
-export interface QueueInputAttachment { uri: string; name: string; canvasNodeId?: string; fileRef?: never; uploadId?: never }
+export interface QueueInputAttachment { browserAnnotation?: BrowserAnnotation; uri: string; name: string; canvasNodeId?: string; fileRef?: never; uploadId?: never }
 export type SessionQueueRequest = { sessionId: string; _meta?: { operationId?: string } } & (
   | { action: 'get' }
   | { action: 'resume' }
@@ -194,7 +196,7 @@ export type MessagePart =
   | { type: 'thought'; text: string }
   | { type: 'history_notice'; text: string }
   | { type: 'tool_call'; toolCallId: string }
-  | { type: 'file'; name: string; uri: string; canvasNodeId?: string; fileRef?: DeviceFileRef }
+  | { type: 'file'; browserAnnotation?: BrowserAnnotation; name: string; uri: string; canvasNodeId?: string; fileRef?: DeviceFileRef }
   | CompactionPart
   | ErrorPart
   | ({ type: 'canvas_node' } & CanvasNodeReference)
@@ -207,7 +209,7 @@ export interface ComposerDraft {
   quote?: MessageQuote
   quotes?: MessageQuote[]
   text: string
-  files: { name: string; uri: string; size?: number; fileRef?: DeviceFileRef }[]
+  files: { name: string; uri: string; size?: number; fileRef?: DeviceFileRef; browserAnnotation?: BrowserAnnotation }[]
 }
 
 /** 草稿的归属：已有会话，或首页那个还没创建会话的输入框（按项目分，不属于任何项目时是 'general'） */

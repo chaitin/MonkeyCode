@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实活动内容与执行状态。
- * [OUTPUT]: 活动中默认限高 208px 并跟随，关闭摘要导致的批次默认展开仍保持限高与跟随；点开工具后窗口高度为限高加上展开内容，调用记录仍跟在工具后面；刚点开时也不把滚动条拉回底部。光标在记录上滚动时，动的是执行过程滚动条；这条已经到头才继续滚对话。收起后回到限高跟随。历史展开不限高。
+ * [OUTPUT]: 活动中默认限高 208px 并跟随，关闭摘要导致的批次默认展开仍保持限高与跟随；点开工具后窗口高度为限高加上展开内容，调用记录仍跟在工具后面；刚点开时也不把滚动条拉回底部。光标在记录上滚动时，动的是执行过程滚动条；这条已经到头才继续滚对话。收起后回到限高跟随。历史展开不限高；提供展开高度同步检查，搜索在扩高落地后再定位。
  * [POS]: AssistantMessage 的活动流容器，复用消息流已有的滚动实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,10 @@ function expandedLength(root: HTMLElement) {
     const content = tool.querySelector(':scope > [data-slot="collapsible-content"]')
     return sum + (content?.getBoundingClientRect().height ?? 0)
   }, 0)
+}
+
+export function activityViewportSettled(root: HTMLElement) {
+  return Number.parseFloat(getComputedStyle(root).maxHeight) === LIMIT + Math.ceil(expandedLength(root))
 }
 
 function wheelDelta(event: WheelEvent, viewport: HTMLElement) {

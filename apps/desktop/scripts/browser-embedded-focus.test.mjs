@@ -29,6 +29,7 @@ new Function('require', 'exports', 'module', code)(id => {
   if (id === '@monkeyai/protocol/browser') return protocol
   if (id === '../../../../browser-extension/src/page.ts') return { BrowserPageController: Controller }
   if (id === './research.ts') return { embeddedBrowserPages: () => [] }
+  if (id === './debugger-session') return createRequire(path)('./debugger-session.ts')
   return require(id)
 }, module.exports, module)
 

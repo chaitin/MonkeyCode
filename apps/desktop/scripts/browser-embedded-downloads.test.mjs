@@ -18,7 +18,7 @@ function load(name, dependencies = {}) {
   const path = fileURLToPath(new URL('../src/main/browser/' + name + '.ts', import.meta.url))
   const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(id => id === '@monkeyai/protocol/browser' ? protocol : id in dependencies ? dependencies[id] : require(id), module.exports, module)
+  new Function('require', 'exports', 'module', code)(id => id === '@monkeyai/protocol/browser' ? protocol : id in dependencies ? dependencies[id] : id === './debugger-session' ? load('debugger-session') : require(id), module.exports, module)
   return module.exports
 }
 const { EmbeddedDownloads } = load('embedded-downloads')

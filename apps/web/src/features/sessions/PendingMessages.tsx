@@ -1,20 +1,23 @@
 /**
  * [INPUT]: 依赖队列快照、附件预览与调用方的队列变更入口。
- * [OUTPUT]: 逐段展示可恢复的引用卡片与可复制的排队消息正文，提供手柄/键盘排序、编辑、删除和立即发送动作。
+ * [OUTPUT]: 展示可复制的排队正文，引用、文件、图片和批注共用 180px × 28px 附件条与只读预览，提供手柄/键盘排序、编辑、删除和立即发送动作。
  * [POS]: 会话队列视图；附件预览沿用执行设备给出的文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, ArrowUpRight01Icon, Attachment01Icon, Cancel01Icon, DragDropVerticalIcon, Edit02Icon, PlayIcon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, ArrowUpRight01Icon, Cancel01Icon, DragDropVerticalIcon, Edit02Icon, PlayIcon } from '@hugeicons/core-free-icons'
 import { messageQuotes } from '@monkeyai/protocol'
 import type { MessageQuote, QueuedMessage, SessionQueueRequest, SessionQueueSnapshot } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { notifyError } from '@/shared/notify-error'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
+import '@/shared/ui/attachment-card.css'
 import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
+import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { MessageQuoteCard } from './MessageQuote'
 import { submittingMessage } from './transcript'
@@ -76,6 +79,7 @@ export function PendingMessages({ sessionId, queue, error, disabled, running, on
         const rowLocked = locked || submitting || editing
         const sendLabel = unknown ? 'session.queue.resend' : running ? 'session.queue.steerNow' : 'session.queue.sendNow'
         const handle = reorder.handleProps(message.id)
+        const quotes = messageQuotes(message)
         // 只从手柄开始排序，避免整行 draggable 抢走正文选区；行仍负责落点和键盘排序。
         return <li key={message.id} className="pending-item" tabIndex={0} {...reorder.itemProps(message.id)} {...handle} draggable={false} onDragStart={event => {
           if (event.target instanceof Element && event.target.closest('.pending-grip')) handle.onDragStart(event)
@@ -83,11 +87,18 @@ export function PendingMessages({ sessionId, queue, error, disabled, running, on
           <ListDropIndicator placement={reorder.placement(message.id)} />
           <span className="pending-grip" draggable={handle.draggable} title={t('session.queue.reorderHint')} aria-hidden="true">{submitting ? <Spinner className="size-3" /> : <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />}</span>
           <div className="pending-content">
-            {messageQuotes(message).map((quote, index) => <MessageQuoteCard key={index} quote={quote} onViewSource={onViewQuoteSource} />)}
             {message.text && <p className="pending-text" title={message.text}>{message.text}</p>}
-            {message.attachments.length > 0 && <div className="pending-files">{message.attachments.map(file => file.isImage
-              ? <AttachmentImage key={file.path} variant="chip" source={{ kind: 'workspace', sessionId, path: file.path, fileRef: file.fileRef }} name={file.name} />
-              : <span key={file.path} title={file.name}><HugeiconsIcon icon={Attachment01Icon} size={12} /><span className="pending-file-name">{file.name}</span></span>)}</div>}
+            {(quotes.length > 0 || message.attachments.length > 0) && <div className="pending-files composer-attachments attachment-grid">
+              {quotes.map((quote, index) => <div key={'quote:' + index}><MessageQuoteCard compact quote={quote} onViewSource={onViewQuoteSource} /></div>)}
+              {message.attachments.map(file => <span key={file.path} className="attachment-card" data-attachment-kind={file.browserAnnotation ? 'annotation' : file.isImage ? 'image' : 'file'} title={file.name}>
+                {file.browserAnnotation
+                  ? <BrowserAnnotationAttachment annotation={file.browserAnnotation} source={{ kind: 'workspace', sessionId, path: file.path, fileRef: file.fileRef }} />
+                  : <><span className="attachment-card-preview">{file.isImage
+                    ? <AttachmentImage variant="chip" source={{ kind: 'workspace', sessionId, path: file.path, fileRef: file.fileRef }} name={file.name}><FileTypeIcon path={file.name} size={16} variant="attachment" /></AttachmentImage>
+                    : <FileTypeIcon path={file.name} size={16} variant="attachment" />}</span>
+                    <span className="pending-file-name attachment-card-title">{file.name}</span></>}
+              </span>)}
+            </div>}
             {(submitting || unknown) && <span className="pending-state" role="status">{t(submitting ? 'session.queue.submitting' : 'session.queue.uncertain')}</span>}
           </div>
           <div className="pending-actions">

@@ -53,9 +53,8 @@ var (
 // Options 配置本机 HTTP 面。
 type Options struct {
 	// Knowledge 独立核对会话范围凭据，不使用宿主总 token。
-	Deliveries http.Handler
-	Knowledge  http.Handler
-	Terminal   func(http.ResponseWriter, *http.Request)
+	Knowledge http.Handler
+	Terminal  func(http.ResponseWriter, *http.Request)
 	// Origins 是放行的页面来源，如 app://monkeyai
 	Origins []string
 	// Token 是宿主给的本机连接 token（base64url 的 32 字节）
@@ -177,10 +176,6 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Path
-	if path == "/deliverables/mcp" && h.opts.Deliveries != nil {
-		h.opts.Deliveries.ServeHTTP(w, r)
-		return
-	}
 	if path == "/knowledge/mcp" && h.opts.Knowledge != nil {
 		h.opts.Knowledge.ServeHTTP(w, r)
 		return

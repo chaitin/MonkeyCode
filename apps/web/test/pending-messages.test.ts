@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实队列组件、草稿状态、DOM 与可控提交回调。
- * [OUTPUT]: 验证排队操作、手柄/键盘排序隔离正文、重连编辑占用和附件展示。
+ * [OUTPUT]: 验证排队操作、手柄/键盘排序隔离正文、重连编辑占用和统一附件条展示。
  * [POS]: 队列界面回归；宿主替身明确使用本机目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -276,6 +276,8 @@ test('queued image attachments are clickable chips read through the session whil
   assert.equal(image.dataset.path, '.monkeyai/uploads/attachment-1/1-shot.png')
   assert.equal(image.dataset.session, 's')
   assert.equal(image.dataset.variant, 'chip', 'the queue keeps a plain chip that opens the viewer on click')
-  assert.deepEqual([...f.container.querySelectorAll('.pending-files > span')].map(node => node.textContent), ['shot.png', 'doc.pdf'])
+  assert.deepEqual([...f.container.querySelectorAll('.pending-files .attachment-card-title')].map(node => node.textContent), ['shot.png', 'doc.pdf'])
+  assert.ok(f.container.querySelector('.pending-files.composer-attachments.attachment-grid'))
+  assert.equal(f.container.querySelectorAll('.pending-files > .attachment-card').length, 2)
   assert.equal(f.container.querySelectorAll('.pending-image').length, 1, 'non-image files get no thumbnail')
 })

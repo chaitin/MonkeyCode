@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实输入框、画布与生产 CSS，隔离预览运行时及本机 Chromium。
- * [OUTPUT]: 验证生成及三种图片操作输入框的发送按钮与卡片样式和对话一致，对话输入框没有顶部回形针、画布节点保留素材槽，脚本参考提示与视频进度不重叠，生成占位不展示示例尺寸。
+ * [OUTPUT]: 验证生成及三种图片操作输入框的统一为 32px、无金属外圈的实心圆形发送按钮与卡片样式和对话一致，对话输入框没有顶部回形针、画布节点保留素材槽，脚本参考提示与视频进度不重叠，生成占位不展示示例尺寸。
  * [POS]: node apps/web/test/canvas-composers.browser.mjs；不调用模型或写真实工作区。
  */
 import assert from 'node:assert/strict'
@@ -27,7 +27,7 @@ try {
   await page.route('**/*', route => /^https?:/.test(route.request().url()) && !route.request().url().startsWith(server.resolvedUrls.local[0]) ? route.abort() : route.continue())
   const style = (locator, pseudo) => locator.evaluate((el, pseudo) => {
     const s = getComputedStyle(el, pseudo)
-    return Object.fromEntries(['width', 'height', 'borderRadius', 'borderWidth', 'borderStyle', 'backgroundColor', 'color', 'boxShadow', 'opacity', 'backgroundImage'].map(key => [key, s[key]]))
+    return Object.fromEntries(['width', 'height', 'borderRadius', 'borderWidth', 'borderStyle', 'backgroundColor', 'color', 'boxShadow', 'opacity', 'backgroundImage', 'content'].map(key => [key, s[key]]))
   }, pseudo)
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) for (const width of [1280, 480]) {
     await page.setViewportSize({ width, height: 960 })
@@ -35,12 +35,16 @@ try {
     const chat = page.locator('[data-composer="conversation"]')
     await chat.locator('.composer-send').waitFor()
     await chat.locator('textarea').fill('')
+    const initialSendStyle = await style(chat.locator('.composer-send'))
+    assert.deepEqual([initialSendStyle.width, initialSendStyle.height], ['32px', '32px'], '发送按钮统一为 32px')
+    assert.equal(initialSendStyle.borderRadius, '999px', '发送按钮保持圆形')
+    for (const pseudo of ['::before', '::after']) assert.equal((await style(chat.locator('.composer-send'), pseudo)).content, 'none', '发送按钮不绘制金属外圈')
     for (const kind of ['image', 'video']) {
       const composer = page.locator(`[data-composer="${kind}"]`)
       // 对话输入框的添加附件在加号菜单里，没有可比的素材按钮；画布节点的素材槽保留自己的虚线框。
       assert.equal(await chat.locator('.composer-attachment').count(), 0, '对话输入框没有顶部回形针')
       assert.deepEqual(await style(composer.locator('.composer-send')), await style(chat.locator('.composer-send')), `${theme}/${width}/${kind}: .composer-send 应与对话一致`)
-      for (const pseudo of ['::before', '::after']) assert.deepEqual(await style(composer.locator('.composer-send'), pseudo), await style(chat.locator('.composer-send'), pseudo), '发送按钮保留相同金属圈')
+      for (const pseudo of ['::before', '::after']) assert.deepEqual(await style(composer.locator('.composer-send'), pseudo), await style(chat.locator('.composer-send'), pseudo), '发送按钮保持相同的无外圈样式')
       const frameStyle = async locator => locator.evaluate(el => { const s = getComputedStyle(el); return [s.borderRadius, s.backgroundColor, s.boxShadow] })
       assert.deepEqual(await frameStyle(composer.locator('.composer-frame')), await frameStyle(chat.locator('.composer-frame')), '整块输入框的圆角、背景和阴影一致')
       const frame = await composer.locator('.composer-frame').boundingBox()
@@ -89,7 +93,7 @@ try {
       const action = page.locator('form.design-background-composer')
       await action.waitFor()
       assert.deepEqual(await style(action.locator('.composer-send')), sendStyle, `${label}发送按钮与对话一致`)
-      assert.deepEqual(await style(action.locator('.composer-send'), '::before'), sendRing, `${label}保留相同金属圈`)
+      assert.deepEqual(await style(action.locator('.composer-send'), '::before'), sendRing, `${label}保持相同的无外圈样式`)
       assert.deepEqual(await action.evaluate(el => { const s = getComputedStyle(el); return [s.borderRadius, s.backgroundColor, s.boxShadow] }), frameStyle, `${label}外框与对话一致`)
       assert.equal(await action.locator('textarea').evaluate(el => el === document.activeElement), true, '打开后自动聚焦')
       const input = await action.locator('textarea').boundingBox(), bar = await action.locator('.design-background-composer-bar').boundingBox()

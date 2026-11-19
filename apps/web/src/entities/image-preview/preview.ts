@@ -45,8 +45,9 @@ export function cachedImagePreview(source: ImageSource): ImagePreview | undefine
 }
 
 /** 同一来源复用请求和结果；调用抛错不缓存，达到上限时淘汰最久未用的项。 */
-export function loadImagePreview(source: ImageSource): Promise<ImagePreview> {
+export function loadImagePreview(source: ImageSource, refresh = false): Promise<ImagePreview> {
   const key = imageSourceKey(source)
+  if (refresh && cache.get(key)?.preview) cache.delete(key)
   const cached = cache.get(key)
   if (cached) {
     cache.delete(key)

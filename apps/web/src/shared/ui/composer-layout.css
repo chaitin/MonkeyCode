@@ -1,8 +1,8 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开与历史浏览状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
- * [OUTPUT]: 提供输入卡片、顶部附件、画布选区、展开浮层和按卡片宽度收缩的工具栏。创建任务与已有对话共用默认主题的 24px 圆角、淡边线和宽投影，浅色使用 4% 黑色细描边，聚焦只加深到 6%；命名主题与自定义背景保留自己的表面。宽栏正文左缘 24px，与加号图标、附件和待发送队列对齐。工具栏统一 34px 点击区、14px 文字和 16px 图标，圆形金属发送按钮为 38px；卡片不宽于 600px 时缩到 30px 控件与 34px 发送，不宽于 420px 时保留 28px 控件并缩到 30px 发送，420px 以下缩紧色板，已启动目标的底栏标记只显示图标并保留读屏名称；设置目标时正文开头的蓝色标识与退出按钮在窄栏仍可见，最窄时隐藏模型箭头。专家名按原断点收起，模型名最后截断；设计入口未选时只留图标，选后显示缩略图或色板。附件由加号菜单添加，有附件、标签、画布选区或编辑提示时才占顶部内容行。文件、图片、引用与选中画布产物统一使用等宽附件网格，卡片尺寸由 attachment-card.css 提供。展开按钮悬停、键盘聚焦或展开时显示，触屏常显；展开时目标浮条与输入框共同定位，首页底栏仍保留项目和权限。
+ * [OUTPUT]: 提供输入卡片、顶部附件、画布选区、展开浮层和按卡片宽度收缩的工具栏。创建任务与已有对话共用默认主题的 24px 圆角、淡边线和宽投影，浅色使用 4% 黑色细描边，聚焦只加深到 6%；默认深色按 Codex 实际输入区使用 #343434 底色、2.5% 白色细边，聚焦为 8.4%，展开使用更亮的浮层底色；命名主题与自定义背景保留自己的表面。宽栏正文左缘 24px，与加号图标、附件和待发送队列对齐。工具栏统一 34px 点击区、14px 文字和 16px 图标；卡片不宽于 600px 时缩到 30px 控件，不宽于 420px 时保留 28px 控件；发送与停止按钮在首页、会话、画布及所有宽度下固定为 32px 实心圆形，420px 以下缩紧色板，已启动目标的底栏标记只显示图标并保留读屏名称；设置目标时正文开头的蓝色标识与退出按钮在窄栏仍可见，最窄时隐藏模型箭头。专家名按原断点收起，模型名最后截断；设计入口未选时只留图标，选后显示缩略图或色板。附件由加号菜单添加，有附件、标签、画布选区或编辑提示时才占顶部内容行。文件、图片、引用与选中画布产物统一使用等宽附件网格，卡片尺寸由 attachment-card.css 提供。展开按钮悬停、键盘聚焦或展开时显示，触屏常显；展开时目标浮条与输入框共同定位，首页底栏仍保留项目和权限。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。历史浏览提示在画布和窄栏中保持可见，长文案允许换行。
- * 资源数量显示在加号右上角，入口按角标宽度预留空间；窄栏仍显示角标。
+ * 资源数量显示在加号右上角，入口按角标宽度预留空间；窄栏仍显示角标。加号与专家入口不叠加左外边距，专家左内边距为 2px。创建中与正式会话在没有顶部内容行时，两行最小高度包含正文实际的 20px 上内边距和 8px 下内边距，避免占位文字换行造成跳高。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .composer-pending {
@@ -171,6 +171,10 @@
   font-size: var(--text-base);
   line-height: 1.6;
 }
+/* 两行最小高度要包含实际内边距，不能等较长的占位提示换行后才补高。 */
+.chat-column > .conversation-composer:not([data-new-session]) .composer-editor:not(:has(> .composer-header)) .composer-input {
+  min-height: calc(var(--composer-input-rows, 2) * 1.6em + 28px);
+}
 .chat-column > .conversation-composer:not([data-new-session]) .composer-editor:has(> .composer-header) .composer-input {
   padding-top: 0;
 }
@@ -211,23 +215,30 @@
 :root:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame:focus-within {
   border-color: rgb(0 0 0 / 6%);
 }
+:root.dark:not([data-theme]):not([data-custom-background]) .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame,
+:root.dark:not([data-theme]):not([data-custom-background]) :is(.design-image-composer, .design-video-composer, .design-background-composer),
 :root.dark:not([data-theme]):not([data-custom-background]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame,
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface,
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame {
-  border-color: rgb(255 255 255 / 14%);
+  border-color: rgb(255 255 255 / 2.5%);
+  background: #343434;
   box-shadow: 0 16px 40px -24px rgb(0 0 0 / 70%);
 }
+:root.dark:not([data-theme]):not([data-custom-background]) .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame:focus-within,
+:root.dark:not([data-theme]):not([data-custom-background]) :is(.design-image-composer, .design-video-composer, .design-background-composer):focus-within,
 :root.dark:not([data-theme]):not([data-custom-background]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame:focus-within,
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface:focus-within,
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame:focus-within {
-  border-color: rgb(255 255 255 / 22%);
+  border-color: var(--border);
 }
-/* -- 工具栏：加号图标左缘与正文对齐，文字统一 14px，金属发送按钮留作视觉重点。
+:root.dark:not([data-theme]):not([data-custom-background]) .conversation-composer[data-expanded] .composer-frame {
+  background: var(--popover);
+}
+/* -- 工具栏：加号图标左缘与正文对齐，文字统一 14px，实心发送按钮留作视觉重点。
    左侧图标任何宽度都整颗保留；模型名不设固定上限，宽栏完整显示，只在真的放不下时才截断。 */
 :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
   --composer-control-size: calc(var(--control-height) - 2px);
   --composer-control-font: var(--text-sm);
-  --composer-send-size: 38px;
   gap: 8px;
   padding: 6px 14px 8px 15px;
 }
@@ -264,11 +275,6 @@
   width: 16px;
   height: 16px;
 }
-:is(.new-session-entry, .chat-column) > .conversation-composer .composer-send {
-  width: var(--composer-send-size);
-  height: var(--composer-send-size);
-  border-radius: 999px;
-}
 /* 编辑提示和队列对齐正文；缩进随窄栏一起收紧。 */
 .chat-column > .conversation-composer:not([data-new-session]) .composer-editing {
   padding: 0;
@@ -299,7 +305,8 @@
   gap: 6px;
   height: var(--composer-control-size);
   max-width: 12em;
-  padding: 0 8px 0 6px;
+  margin-left: 0;
+  padding: 0 8px 0 2px;
   border-radius: 10px;
   color: color-mix(in oklab, var(--foreground) 55%, var(--muted-foreground));
   font-size: var(--text-sm);
@@ -337,7 +344,6 @@
   :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
     --composer-control-size: calc(var(--control-height-sm) - 2px);
     --composer-control-font: var(--text-xs);
-    --composer-send-size: 34px;
     padding: 6px 12px 8px 13px;
   }
   :is(.new-session-entry, .chat-column) > .conversation-composer :is(.composer-editor, .composer-pending) {
@@ -356,7 +362,6 @@
 @container composer (max-width: 420px) {
   :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
     --composer-control-size: var(--control-height-compact);
-    --composer-send-size: 30px;
     padding: 4px 8px 8px;
   }
   :is(.new-session-entry, .chat-column) > .conversation-composer :is(.composer-editor, .composer-pending) {
@@ -401,9 +406,6 @@
   }
   :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-model {
     padding-inline: 6px;
-  }
-  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-send {
-    border-radius: 999px;
   }
   .new-session-entry .conversation-composer .composer-footnote {
     padding-left: 5px;

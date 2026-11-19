@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话 store、发送编排和转录组件，以及可控 ACP 及连接订阅、DOM 与贴底边界。
- * [OUTPUT]: 验证快速提交、历史加载、上传等待、导航替换与后台更新的滚动语义。
+ * [OUTPUT]: 验证快速提交、历史加载、插队保持阅读位置、上传等待、导航替换与后台更新的滚动语义。
  * [POS]: 发送到转录的接线回归；浏览器几何由 transcript-scroll.browser.mjs 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -88,9 +88,20 @@ test('fast local sends retain one bottom request until a committed transcript co
   assert.equal(f.stops(), 0, 'sending must not unlock following to reveal the user row')
 })
 
-for (const status of ['idle', 'running'] as const) test(`sending from a ${status} history window waits for latest before requesting bottom`, async t => {
+test('queueing while running keeps the current history window and reading position', async t => {
   const f = await fixture(t)
-  f.patch({ status, newerCursor: 'newer', ...(status === 'running' ? { queue: { paused: false, submittingId: 'previous', messages: [] } } : {}) })
+  f.patch({ status: 'running', newerCursor: 'newer' })
+  await f.mount()
+  await React.act(async () => f.store.getState().send('s', '再看看'))
+  assert.deepEqual(f.requests, ['_monkeyai/session/queue'])
+  assert.equal(f.store.getState().views.s!.newerCursor, 'newer')
+  assert.deepEqual(f.scrolls, [])
+})
+
+test('sending from an idle history window waits for latest before requesting bottom', async t => {
+  const status = 'idle'
+  const f = await fixture(t)
+  f.patch({ status, newerCursor: 'newer' })
   let finish!: (page: SessionHistoryPage) => void
   f.read(() => new Promise(resolve => { finish = resolve }))
   await f.mount()

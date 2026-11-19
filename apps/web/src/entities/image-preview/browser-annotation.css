@@ -1,0 +1,50 @@
+/* [INPUT]: 应用主题、归一化截图几何与共享附件条尺寸。[OUTPUT]: 原网页编辑入口、可点击编号、逐条修改删除、简短目标标签、紧凑批注入口及按截图比例收紧的单栏弹窗，批注紧随截图且不重复放置编辑操作栏，不覆盖统一附件条尺寸。[POS]: 可信批注界面；兼容 Chromium 108。 */
+.browser-annotation-editor { position:absolute; inset:0; z-index:3; display:flex; align-items:center; justify-content:center; background:var(--background); overflow:hidden; }
+.browser-annotation-image { position:relative; flex:none; touch-action:none; cursor:crosshair; }
+.browser-annotation-image > img { display:block; width:100%; height:100%; pointer-events:none; user-select:none; }
+.browser-annotation-selection, .browser-annotation-mark { position:absolute; border:2px solid #2f93ff; background:rgba(47,147,255,.06); pointer-events:none; }
+.browser-annotation-mark { pointer-events:auto; cursor:pointer; padding:0; }
+.browser-annotation-mark > span, .browser-annotation-number { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:50%; color:#fff; background:#2f93ff; font:600 12px/1 sans-serif; }
+.browser-annotation-mark > span { position:absolute; top:-12px; left:-12px; }
+.browser-annotation-popover { position:absolute; z-index:2; max-height:calc(100% - 24px); overflow:auto; padding:14px; border:1px solid var(--border); border-radius:14px; background:var(--popover); color:var(--popover-foreground); box-shadow:0 8px 32px rgba(0,0,0,.16); cursor:default; }
+.browser-annotation-popover header, .browser-annotation-popover footer { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.browser-annotation-popover header strong { display:flex; align-items:center; gap:8px; font-size:13px; }
+.browser-annotation-popover header > button { width:24px; height:24px; font-size:22px; color:var(--muted-foreground); cursor:pointer; }
+.browser-annotation-popover textarea { display:block; width:100%; min-height:76px; max-height:180px; margin:12px 0; resize:vertical; border:0; outline:none; color:inherit; background:transparent; font:inherit; font-size:13px; line-height:1.6; }
+.browser-annotation-popover footer { flex-wrap:wrap; }
+.browser-annotation-popover footer small { margin-right:auto; color:var(--muted-foreground); font-size:11px; }
+.browser-annotation-key-hint { display:block; margin-top:10px; color:var(--muted-foreground); font-size:10px; }
+.browser-annotation-error { margin:8px 0; color:var(--destructive); font-size:12px; }
+.browser-annotation-caption { position:absolute; left:12px; right:12px; bottom:12px; display:flex; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--border); border-radius:10px; padding:8px 12px; background:var(--popover); color:var(--muted-foreground); font-size:11px; pointer-events:none; }
+.browser-annotation-caption button { pointer-events:auto; }
+.browser-annotation-chip { display:flex; align-items:center; gap:6px; min-width:0; max-width:100%; text-align:left; cursor:pointer; }
+.browser-annotation-chip .attachment-card-preview > img { display:block; width:100%; height:100%; object-fit:cover; object-position:top; border-radius:3px; }
+.browser-annotation-dialog[data-slot="dialog-content"] { display:flex; flex-direction:column; gap:0; width:calc(100% - 32px); max-width:clamp(360px,calc(56vh * var(--browser-annotation-ratio) + 40px),880px); padding:0; overflow:hidden; }
+.browser-annotation-dialog-header { flex-shrink:0; padding:18px 56px 16px 20px; }
+.browser-annotation-dialog-header [data-slot="dialog-title"] { font-size:14px; line-height:20px; }
+.browser-annotation-page-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.browser-annotation-preview { min-height:0; padding:0 20px; overflow:auto; }
+.browser-annotation-preview-image { display:flex; align-items:center; justify-content:center; min-width:0; min-height:120px; }
+.browser-annotation-preview-frame { position:relative; max-width:100%; }
+.browser-annotation-preview-marker { position:absolute; transform:translate(-50%,-50%); border:2px solid #fff; padding:0; cursor:pointer; }
+.browser-annotation-preview-marker:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+.browser-annotation-preview-image img { display:block; width:auto; height:auto; max-width:100%; max-height:56vh; border-radius:8px; object-fit:contain; }
+.browser-annotation-comments { margin:0; padding:0; list-style:none; }
+.browser-annotation-comments li { display:flex; flex-wrap:wrap; align-items:flex-start; gap:10px; padding:16px 0; }
+.browser-annotation-comments li + li { border-top:1px solid var(--border); }
+.browser-annotation-comments .browser-annotation-number { flex-shrink:0; width:20px; height:20px; margin-top:2px; font-size:11px; }
+.browser-annotation-comment-body { flex:1 1 160px; min-width:0; }
+.browser-annotation-target { display:flex; align-items:center; gap:7px; min-width:0; margin:1px 0 5px; color:var(--muted-foreground); font-size:11px; line-height:18px; }
+.browser-annotation-target-kind { flex-shrink:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid var(--border); border-radius:4px; padding:0 5px; }
+.browser-annotation-target-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.browser-annotation-comment-text { min-width:0; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:24px; }
+.browser-annotation-comment-actions { display:flex; flex-shrink:0; gap:2px; margin-left:auto; }
+.browser-annotation-comment-actions > button { padding:0 8px; }
+.browser-annotation-remove { color:var(--muted-foreground); }
+.browser-annotation-remove:hover { color:var(--destructive); }
+.browser-annotation-dialog > .browser-annotation-error { flex-shrink:0; margin:0; padding:0 20px 12px; }
+@media (max-width:640px) {
+  .browser-annotation-dialog-header { padding:16px 52px 14px 16px; }
+  .browser-annotation-preview { padding:0 16px; }
+  .browser-annotation-dialog > .browser-annotation-error { padding:0 16px 12px; }
+}

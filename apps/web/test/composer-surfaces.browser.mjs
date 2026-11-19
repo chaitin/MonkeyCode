@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、普通/设计会话及侧栏，生产主题和隔离预览运行时。
- * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/半透明细边/轻聚焦环/展开/草稿、命令与文件候选浮层定位，以及浮雕主题内部平整和控件状态。冰川蓝首页与普通/设计对话输入卡片共用微白底色、无描边宽投影与圆角，分类按钮使用无描边浅灰底。
+ * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/半透明细边/轻聚焦环/展开/草稿、命令与文件候选浮层定位，以及浮雕主题内部平整、无金属外圈的实心圆形发送按钮和控件状态。冰川蓝首页与普通/设计对话输入卡片共用微白底色、无描边宽投影与圆角，分类按钮使用无描边浅灰底。
  * [POS]: node apps/web/test/composer-surfaces.browser.mjs；不连接账号、模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -79,16 +79,16 @@ try {
     assert.equal(await shadow(page.locator('.composer-surface')), 'none')
     await flat(frame.locator('button'))
     for (const pseudo of ['::before', '::after']) {
-      const metal = await send.evaluate((el, pseudo) => { const s = getComputedStyle(el, pseudo); return { content: s.content, background: s.backgroundImage } }, pseudo)
-      assert.notEqual(metal.content, 'none', '发送保留原有彩色金属圈')
-      assert.match(metal.background, /conic-gradient/, '金属反射和流光不属于浮雕阴影')
+      const ring = await send.evaluate((el, pseudo) => { const s = getComputedStyle(el, pseudo); return { content: s.content, background: s.backgroundImage } }, pseudo)
+      assert.equal(ring.content, 'none', '发送不再绘制外圈')
+      assert.equal(ring.background, 'none', '发送不再绘制金属反射或流光')
     }
     assert.equal(await send.isDisabled(), true)
     const disabledBackground = await background(send)
     await input.fill('平整按钮验收草稿')
     await settle()
     assert.equal(await send.isEnabled(), true)
-    assert.ok(Number(await send.evaluate(el => getComputedStyle(el, '::before').opacity)) > 0, '可用发送按钮的金属圈可见')
+    assert.equal(await send.evaluate(el => getComputedStyle(el).borderRadius), '999px', '发送按钮保持圆形')
     assert.notEqual(await background(send), disabledBackground, '发送可用状态应明显区分')
     await page.keyboard.press('Tab'); await send.focus()
     assert.equal(await send.evaluate(el => getComputedStyle(el).outlineWidth), '2px')

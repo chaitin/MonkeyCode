@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖画布节点、工具栏、属性面板与共享主题变量；外层几何由 workspace/session-workspace.css 定义。
- * [OUTPUT]: 提供画布和媒体工程界面样式；来源页签、生成方式、水印分段、序列分段和素材视图的选中底板滑动，按钮自己不再铺选中底。新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，底部工具条按组换行，图片输入区默认紧凑并保留展开。容器右键、图片更多、新建容器、添加轨道、选素材、转场、裁剪比例、导出、片段菜单和画布小下拉左右留白加大，图文间距 12px，分隔线收到行内容两侧、不贴边贯穿。浏览器工具栏样式归 workspace/browser-chrome.css。当前画布左上角入口不被后面挂着的浏览器或文件页关掉。
+ * [OUTPUT]: 提供画布和媒体工程界面样式；视频输入框全部参考素材和首尾帧复用共享附件尺寸与外观；来源页签、生成方式、水印分段、序列分段和素材视图的选中底板滑动，按钮自己不再铺选中底。新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，底部工具条按组换行，图片输入区默认紧凑并保留展开。容器右键、图片更多、新建容器、添加轨道、选素材、转场、裁剪比例、导出、片段菜单和画布小下拉左右留白加大，图文间距 12px，分隔线收到行内容两侧、不贴边贯穿。浏览器工具栏样式归 workspace/browser-chrome.css。当前画布左上角入口不被后面挂着的浏览器或文件页关掉。
  * [POS]: 设计画布样式入口；浮窗与对话框仅统一外缘，提示使用更轻阴影，不改变坐标、尺寸和选择控制线；用户作品的字体由内容数据决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -3021,17 +3021,11 @@ button.design-video-model:hover,button.design-video-model[aria-expanded="true"] 
 .design-video-frame-slots.is-text-mode { min-height:52px; box-sizing:border-box }
 .design-video-frame-slots.is-text-mode ~ textarea { min-height:min(166px,calc(var(--canvas-composer-max-height,100vh) - 98px)) }
 .design-video-composer.is-expanded .design-video-frame-slots.is-text-mode ~ textarea { min-height:min(368px,calc(var(--canvas-composer-max-height,100vh) - 98px)) }
-.design-video-text-attachment { display:flex; box-sizing:border-box; min-width:0; max-width:100%; height:36px; align-items:center; gap:7px; padding:0 7px 0 10px; border:1px solid var(--border); border-radius:9px; color:var(--foreground); background:var(--muted); font-size:var(--text-xs) }
-.design-video-text-attachment > svg { width:16px; height:16px; flex:none; color:var(--muted-foreground) }
-.design-video-text-attachment > span { min-width:0; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.design-video-text-attachment > button { display:grid; width:24px; height:24px; flex:none; place-items:center; padding:0; border:0; border-radius:5px; color:var(--muted-foreground); background:transparent }
-.design-video-text-attachment > button svg { width:12px; height:12px }
-.design-video-text-attachment > button:hover:not(:disabled) { color:var(--foreground); background:var(--background) }
+.design-video-text-attachment .attachment-card-action { display:grid; place-items:center; cursor:pointer }
+.design-video-text-attachment .attachment-card-action svg { width:12px; height:12px }
 .design-video-text-attachment > button:focus-visible { outline:2px solid var(--ring); outline-offset:1px }
-.design-video-text-attachment > button:disabled { opacity:.45; cursor:not-allowed }
-.design-video-text-attachment > button.design-video-reference-trigger { display:flex; width:auto; min-width:0; max-width:220px; flex:1 1 auto; gap:4px; color:var(--foreground) }
-.design-video-reference-trigger > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.design-video-reference-trigger > svg { flex:none }
+.design-video-text-attachment > button:disabled,.design-video-frame-slot:disabled { opacity:.45; cursor:not-allowed }
+.design-video-reference-trigger > svg { width:12px; height:12px; flex:none }
 .design-video-reference-settings { display:grid; width:min(252px,calc(100vw - 32px)); box-sizing:border-box; gap:12px; padding:12px; border:1px solid var(--border-floating); border-radius:12px; color:var(--foreground); background:var(--card); box-shadow:var(--shadow-floating); font-size:var(--text-xs) }
 .design-video-reference-settings > label,.design-video-reference-settings > div { display:grid; grid-template-columns:74px minmax(0,1fr); align-items:center; gap:8px }
 .design-video-reference-settings input { width:100%; min-width:0; box-sizing:border-box; height:var(--control-height-sm); padding:0 8px; border:1px solid var(--border); border-radius:6px; color:var(--foreground); background:var(--background); font:inherit }
@@ -3039,13 +3033,7 @@ button.design-video-model:hover,button.design-video-model[aria-expanded="true"] 
 .design-video-reference-menu { min-width:var(--anchor-width); font-size:var(--text-xs) }
 .design-video-frame-slots .design-video-add { position:static; flex:none; align-self:flex-start }
 .design-video-frame-slots ~ textarea { padding-top:14px }
-.design-video-frame-slot { position:relative; display:flex; width:84px; height:58px; flex:none; flex-direction:column; align-items:center; justify-content:center; overflow:hidden; border:1px dashed var(--border); border-radius:8px; color:var(--muted-foreground); background:var(--background); font-size:18px }
-.design-video-frame-slot.has-frame { border-style:solid }
-.design-video-frame-slot img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
-.design-video-frame-slot > span,.design-video-frame-slot > small { position:relative; z-index:1; max-width:72px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.design-video-frame-slot > svg { position:relative; z-index:1; width:20px; height:20px; margin-bottom:2px }
-.design-video-frame-slot.has-frame > span,.design-video-frame-slot.has-frame > small { padding:1px 4px; border-radius:4px; color:white; background:rgba(0,0,0,.56) }
-.design-video-frame-slot > small { position:absolute; right:4px; bottom:3px; font-size:var(--text-xs) }
+.design-video-frame-slot { cursor:pointer }
 .design-video-frame-picker { display:flex; box-sizing:border-box; width:min(340px,calc(100vw - 32px)); max-height:min(420px,var(--available-height,420px)); flex-direction:column; overflow:hidden; padding:0; border:1px solid var(--border-floating); border-radius:14px; color:var(--foreground); background:var(--card); box-shadow:var(--shadow-floating) }
 .design-video-material-header { position:relative; display:flex; flex:none; flex-direction:column; gap:4px; padding:14px 16px 12px }
 .design-video-material-header::after { content:''; position:absolute; right:12px; bottom:0; left:12px; height:1px; background:var(--border) }

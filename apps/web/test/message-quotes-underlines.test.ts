@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实正文节点、草稿订阅、引用范围与隔离的高亮注册表。
- * [OUTPUT]: 验证准确选段、多段去重、移除、队列与已发送保留、原文重建及会话隔离。
+ * [OUTPUT]: 验证准确选段、多段去重、移除、队列与已发送保留、原文重建、会话隔离及跳转期间的目标范围让出与恢复，重叠引用不遮住闪烁。
  * [POS]: 原文引用下划线回归；不拆写正文，不占用用户选区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -73,6 +73,23 @@ test('引用准确标记第二处重复文字，多段去重且移除不修改�
   const entire = { ...second, text: '第一段**正文**\n\n第二段正文', selection: undefined }
   await render([source, { id: 'whole', role: 'user', at: 4, parts: [], quote: entire }])
   assert.deepEqual(ranges().map(range => range.toString()), ['第一段', '正文', '第二段正文'], '整条引用只标正文节点，不连带中间控件')
+  await render([source, { id: 'whole', role: 'user', at: 4, parts: [], quotes: [entire, { ...entire, text: '正文', selection: { start: 3, end: 5 } }] }])
+  const row = container.querySelector<HTMLElement>('[data-message-id="source"]')!
+  row.dataset.quoteNavigationStart = '3'
+  row.dataset.quoteNavigationEnd = '5'
+  await dom.settle()
+  assert.deepEqual(ranges().map(range => range.toString()), ['第一段', '第二段正文'], '仅扣除目标选段，重叠的整条引用也不能遮住熄灭间隔，其他划线保留')
+  row.querySelector('strong')!.innerHTML = '<em>正文</em>'
+  await dom.settle()
+  assert.deepEqual(ranges().map(range => range.toString()), ['第一段', '第二段正文'], '正文重建时仍保持目标范围让出')
+  row.dataset.quoteNavigationStart = '0'
+  row.dataset.quoteNavigationEnd = 'Infinity'
+  await dom.settle()
+  assert.equal(highlights.has('message-quotes'), false, '整条引用跳转时让出所有正文划线')
+  delete row.dataset.quoteNavigationStart
+  delete row.dataset.quoteNavigationEnd
+  await dom.settle()
+  assert.deepEqual(ranges().map(range => range.toString()), ['第一段', '正文', '第二段正文', '正文'], '结束或取消导航后恢复全部原有引用划线')
 })
 
 test('草稿订阅跟随恢复、删除和账号清理，并可解除订阅', () => {

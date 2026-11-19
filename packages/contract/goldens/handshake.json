@@ -23,6 +23,7 @@
           "close": {}
         },
         "_meta": {
+          "browserAnnotations": { "version": 1 },
           "capabilities": {},
           "terminal": {
             "maxAttachmentsPerTerminal": 4,

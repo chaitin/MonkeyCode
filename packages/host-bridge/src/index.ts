@@ -31,7 +31,7 @@ export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.
 export { UI_SCALES, DEFAULT_UI_SCALE, isUiScale, uiScaleFactor, stepUiScale, type UiScale } from './ui-scale.ts'
 export { BACKGROUND_IMAGE_MAX_LENGTH, DEFAULT_BACKGROUND_OPTIONS, isCustomBackground, parseWallpaperRef, wallpaperRef, type CustomBackground, type WallpaperKind } from './theme-background.ts'
 export type { KeyStroke } from './hotkeys'
-export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost } from './workspace'
+export type { BrowserAnnotationCommand, BrowserAnnotationEvent, BrowserAnnotationCapture, WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost } from './workspace'
 export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVisibility, NativeViewportObstructionReason } from './workspace'
 import { ErrorCode, type EnvironmentScope, type RuntimeEndpoint, type RemoteServiceStatus, type DeviceDirectory, type DeviceIdentity, type DeviceTarget, type DeviceFileRef } from '@monkeyai/protocol'
 
@@ -100,6 +100,7 @@ export interface NativeSessionNotification extends SessionNotificationTarget {
 }
 
 export interface FileAttachment {
+  browserAnnotation?: import('@monkeyai/protocol').BrowserAnnotation
   name: string
   uri: string
   size?: number
@@ -686,7 +687,7 @@ export function createBrowserHost(): HostApi {
     onHotkey: () => () => {},
     htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, render: unsupported, revoke: async () => {} },
     officePreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
-    browser: { restore: unsupported, show: unsupported, hide: async () => {}, close: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {}, onResearch: () => () => {}, reportBuiltinVisibility: async () => {}, onBuiltinVisibility: () => () => {} },
+    browser: { restore: unsupported, show: unsupported, hide: async () => {}, close: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, openExternal: unsupported, onState: () => () => {}, onFocusAddress: () => () => {}, onResearch: () => () => {}, reportBuiltinVisibility: async () => {}, onBuiltinVisibility: () => () => {} },
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, exportExtension: unsupported, resetSitePermissions: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
     edit: { command: unsupported, copyImage: unsupported },
     dataLocation: { get: unsupported, usage: unsupported, pick: unsupported, apply: unsupported },

@@ -1,7 +1,6 @@
 /* 成果默认卡片底色、淡边与轻微投影，悬停时改为柔和灰底且无投影，移出后恢复；卡片外框与正文左对齐，底部为页脚留出 12px；局部放大，不影响输入区附件，查看更多入口使用主题常规字重，兼容 Chromium 108。 */
 .deliverables { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 12px; min-width: 0; }
-.deliverables-list.attachment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
-.deliverables-list > .deliverable:only-child { grid-column: 1 / -1; width: fit-content; }
+.workspace-deliverables .deliverables-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
 .deliverables-toggle { align-self: flex-start; gap: 4px; padding-inline: 0; color: var(--muted-foreground); font-weight: var(--weight-regular); text-decoration: none; }
 .deliverables-toggle:hover { color: var(--foreground); text-decoration: none; }
 .deliverables-toggle-chevron { flex-shrink: 0; width: 14px; height: 14px; }
@@ -17,6 +16,12 @@
 .deliverable-card .attachment-card-preview > svg[data-file-kind='archive'] { color: var(--color-amber-600); }
 .deliverable-card .attachment-card-preview > svg { width: 24px; height: 24px; }
 .deliverable-card .deliverable-more.attachment-card-action { width: 28px; height: 28px; border-radius: 6px; }
+.deliverable-card .deliverable-more.attachment-card-action:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background-color: var(--emboss-hover, color-mix(in srgb, var(--foreground) 14%, var(--card)));
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent);
+  cursor: pointer;
+}
 .deliverable { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .deliverable-card.attachment-card:hover { border-color: transparent; background: color-mix(in srgb, var(--foreground) 4%, var(--background)); box-shadow: none; }
 .deliverable-link { justify-content: flex-start; cursor: pointer; }
@@ -24,6 +29,12 @@
 .deliverable-link svg { flex-shrink: 0; }
 .deliverable-more { opacity: 0; pointer-events: none; }
 .deliverable-card:hover .deliverable-more, .deliverable-card:focus-within .deliverable-more, .deliverable-more[data-popup-open] { opacity: 1; pointer-events: auto; }
+/* 对话卡片沿用附件网格的单列宽度；工作区总览仍使用紧凑双列。 */
+.deliverables .deliverable-card { padding: 0 16px; border-radius: 20px; border-color: color-mix(in srgb, var(--border) 55%, transparent); box-shadow: 0 2px 8px rgb(0 0 0 / 4%); }
+.deliverables .deliverable-link { align-self: stretch; height: auto; gap: 10px; }
+.deliverables .attachment-card-preview { width: 24px; height: 24px; border: 0; background: transparent; }
+.deliverables .attachment-card-preview > svg[data-file-kind='code'] { color: var(--color-orange-500); }
+.deliverables .deliverable-more { opacity: 1; pointer-events: auto; }
 .deliverable-menu { width: max-content; min-width: 11rem; max-width: calc(100vw - 16px); }
 @media (hover: none) { .deliverable-more { opacity: 1; pointer-events: auto; } }
 @media (prefers-reduced-motion: reduce) { .deliverable-card.attachment-card { transition: none; } }

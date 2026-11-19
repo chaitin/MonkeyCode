@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 shadcn.css 基础色值、Tailwind 主题指令与 dark/data-theme/data-accent 状态。
- * [OUTPUT]: 提供字体、字号、控件尺寸、默认浅色 #FEFEFE 主背景与 #F8F8F8 侧栏底色、浮层淡描边与提示、菜单、对话框三级柔和阴影、弹层动效及八种强调色；统一强调字重，并保留嵌套语义字重。
+ * [OUTPUT]: 提供字体、字号、控件尺寸、默认浅色 #FEFEFE 主背景与 #F8F8F8 侧栏底色、参考 Codex 的默认深色中性灰阶与透明边线、浮层淡描边与提示、菜单、对话框三级柔和阴影、弹层动效及八种强调色；统一强调字重，并保留嵌套语义字重。
  * [POS]: 共享样式的产品主题层；在生成的 preset 后加载，供工作台与命名主题复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -101,6 +101,28 @@ pre,
 :root:not(.dark):not([data-theme]) {
   --background: #fefefe;
   --sidebar: #f8f8f8;
+}
+
+/* -- 默认深色：按 Codex 实际界面的阅读面、侧栏和浮层映射灰阶；命名主题继续覆盖自己的配色。 -- */
+.dark {
+  --background: #181818;
+  --foreground: #dfdfdf;
+  --card: #232323;
+  --card-foreground: #dfdfdf;
+  --popover: #363636;
+  --popover-foreground: #dfdfdf;
+  --secondary: #282828;
+  --secondary-foreground: #dfdfdf;
+  --muted: #282828;
+  --muted-foreground: rgb(255 255 255 / 71%);
+  --accent: #2d2d2d;
+  --accent-foreground: #dfdfdf;
+  --border: rgb(255 255 255 / 8.4%);
+  --sidebar: #272727;
+  --sidebar-foreground: #dfdfdf;
+  --sidebar-accent: #363636;
+  --sidebar-accent-foreground: #dfdfdf;
+  --sidebar-border: rgb(255 255 255 / 8.4%);
 }
 
 /* -- 控件密度与层级：常规工作台 / 辅助入口 / 专业工具 -- */

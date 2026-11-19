@@ -275,6 +275,7 @@ type Handlers struct {
 	Event            []func(event *Event)
 	Permission       []func(request *PermissionRequest)
 	Question         []func(request *QuestionRequest)
+	Delivery         []func(request *DeliveryRequest)
 	RequestCancelled []func(info RequestCancelled)
 	GoalChanged      []func(sessionID string, goal json.RawMessage)
 	TurnStarted      []func(sessionID, source string)

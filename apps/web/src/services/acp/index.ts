@@ -31,6 +31,8 @@ import type { SessionHistoryChangedNotification } from '@monkeyai/protocol'
 
 export type SessionUpdateHandler = (n: acp.SessionNotification) => void
 export type PermissionHandler = (req: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>
+let browserAnnotationsSupported = false
+export const supportsBrowserAnnotations = () => browserAnnotationsSupported && Boolean(connection && !connection.signal.aborted)
 let goalModeSupported = false
 export const supportsGoalMode = () => goalModeSupported
 let messageQuotesSupported = false
@@ -374,6 +376,7 @@ export function connect(): Promise<acp.ClientContext> {
       connection = conn
       const connectedAgent = withTimeouts(conn.agent, opened.endpoint?.target?.transport === 'relay')
       const quoteSupport = initialized.agentCapabilities?._meta?.messageQuotes as { version?: number; multiple?: boolean } | undefined
+      browserAnnotationsSupported = (initialized.agentCapabilities?._meta?.browserAnnotations as { version?: number } | undefined)?.version === 1
       messageQuotesSupported = quoteSupport?.version === 1
       multipleMessageQuotesSupported = quoteSupport?.multiple === true
       goalModeSupported = (initialized.agentCapabilities?._meta?.goalMode as { version?: number } | undefined)?.version === 1
@@ -410,6 +413,7 @@ export function connect(): Promise<acp.ClientContext> {
 
 /** 账号切换后运行时会重启，旧通道作废 */
 export function disconnect(): void {
+  browserAnnotationsSupported = false
   messageQuotesSupported = false
   multipleMessageQuotesSupported = false
   clientTerminals.detach()

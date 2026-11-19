@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖可信工作台 IPC、设备绑定、账号生命周期、本机 runtime、平台能力与各原生宿主。
- * [OUTPUT]: 注册工作区原生接口并透传截图通道、诊断标识与取消信号，PPTX 下载与生成分离，内部能力提供执行端字体与无弹窗导出；按工作台、会话和账号释放资源，接入页签持久化并在删除会话时清理；按用户选择清空账号浏览数据。
- * [POS]: 工作区原生能力的装配层；浏览器本地预览目录由 runtime 确认，远程窗口数据由 device-session 清理。
+ * [OUTPUT]: 注册批注原标签只读定位及工作区原生接口并透传截图通道、诊断标识与取消信号，PPTX 下载与生成分离，内部能力提供执行端字体与无弹窗导出；按工作台、会话和账号释放资源，接入页签持久化并在删除会话时清理；按用户选择清空账号浏览数据。
+ * [POS]: 工作区原生能力的装配层；浏览器本地预览目录由 runtime 确认，当前页面外部打开按账号和主 frame 复核，远程窗口数据由 device-session 清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { WorkspaceOwner } from './workbench-owner'
@@ -11,17 +11,18 @@ import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type SlideDeckExportRequest, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { addAccountChangeListener, currentAccount, isLoggedIn, profileDir, setBeforeAccountRemoval } from './accounts'
 import { BrowserHost } from './browser-host'
+import { BrowserAnnotationFiles } from './browser/annotations'
 import { BrowserWorkspaceStore } from './browser/workspace-state'
 import { HtmlPreviewHost } from './html-preview-host'
 import { OfficePreviewHost } from './office-preview-host'
 import { startCacheSweep } from './office-preview-cache'
 import { remoteHtmlResources, remoteOfficeSource } from './files'
-import { flag, handle, integer, record, text, trustedWorkspace, workspaceOwner } from './ipc'
+import { captureMainFrame, flag, handle, integer, mainFrameAlive, record, text, trustedWorkspace, workspaceOwner } from './ipc'
 import { addCapabilityProvider, captureRemoteRuntime, runtimeRequest, runtimeTarget, setSessionDeletedListener } from './runtime'
 import { renderCapability } from './capabilities/render'
 import { removeBrowserAccount } from './browser/setup'
 import { bindEmbeddedBrowser, reportEmbeddedBrowserVisibility } from './browser/research'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, isBrowserAnnotation } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { listSystemFonts } from './fonts'
 import { exportSlideDeck, exportSlideDeckToWorkspace } from './pptx-export'
@@ -72,7 +73,8 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     event.returnValue = true
   })
   const pages = new BrowserWorkspaceStore(profileDir)
-  const browser = new BrowserHost({ workspace: async scope => (await sessionWorkspace(scope)).cwd, readWorkspace: scope => pages.read(scope), saveWorkspace: (scope, state) => pages.write(scope, state), removeWorkspace: scope => pages.remove(scope) }),
+  const annotations = new BrowserAnnotationFiles(profileDir)
+  const browser = new BrowserHost({ workspace: async scope => (await sessionWorkspace(scope)).cwd, readWorkspace: scope => pages.read(scope), saveWorkspace: (scope, state) => pages.write(scope, state), removeWorkspace: scope => pages.remove(scope), storeAnnotationCapture: (scope, capture) => { activeScope(scope); return annotations.capture(scope, capture) } }),
     previews = new HtmlPreviewHost(),
     office = new OfficePreviewHost()
   startCacheSweep()
@@ -98,6 +100,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   }
   setSessionDeletedListener((accountId, sessionId) => {
     browser.forgetSession(accountId, sessionId)
+    void annotations.remove({ accountId, sessionId }).catch(error => console.warn('[browser] 批注素材清理失败:', error))
     previews.release(accountId, sessionId, undefined, true)
     office.release(accountId, sessionId, undefined, true)
   })
@@ -213,6 +216,54 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     const { owner, scope } = await browserScope(event, value)
     return browser.capture(owner, scope)
   })
+  handle('workspace:browser:annotate', args => {
+    const command = record(args[1],ErrorCode.annotationInvalid)
+    const type = command.type
+    if (type === 'start') {
+      if (command.region !== undefined && typeof command.region !== 'boolean') throw new Error(ErrorCode.annotationInvalid)
+      return [scope(args[0]), { type, region: command.region === true }] as const
+    }
+    if (type === 'stop') return [scope(args[0]), { type }] as const
+    if (type === 'locate') return [scope(args[0]), { type, id: text(command.id,ErrorCode.annotationInvalid,80), itemId: text(command.itemId,ErrorCode.annotationInvalid,80) }] as const
+    if (type === 'edit') {
+      if (command.annotation !== undefined && (!isBrowserAnnotation(command.annotation) || command.annotation.id !== command.id)) throw new Error(ErrorCode.annotationInvalid)
+      return [scope(args[0]), { type, id: text(command.id,ErrorCode.annotationInvalid,80), itemId: text(command.itemId,ErrorCode.annotationInvalid,80), annotation: command.annotation as import('@monkeyai/protocol').BrowserAnnotation | undefined }] as const
+    }
+    if (type === 'result') return [scope(args[0]), { type, requestId: text(command.requestId,ErrorCode.annotationInvalid,80), ...(command.error === undefined ? {} : { error: text(command.error,ErrorCode.annotationInvalid,1024) }) }] as const
+    throw new Error(ErrorCode.annotationInvalid)
+  }, async (event, value, command) => {
+    const { owner, scope: target } = await browserScope(event,value)
+    return browser.annotate(owner,target,command)
+  })
+  handle('workspace:browser:annotation-sync', args => {
+    const values = args[1]
+    if (!Array.isArray(values) || values.length > 8 || !values.every(isBrowserAnnotation)) throw new Error(ErrorCode.annotationInvalid)
+    return [scope(args[0]),values] as [unknown, import('@monkeyai/protocol').BrowserAnnotation[]]
+  }, (event,value,annotations) => browser.syncAnnotations(ownerOf(event),activeScope(value),annotations))
+  handle('workspace:browser:annotation-pick', args => [scope(args[0])] as [unknown], async (event, value) => {
+    const { owner, scope: target } = await browserScope(event, value)
+    const capture = await browser.pickAnnotation(owner, target)
+    if (!capture) return null
+    activeScope(target)
+    return annotations.capture(target, capture)
+  })
+  handle('workspace:browser:annotation-capture', args => [scope(args[0])] as [unknown], async (event, value) => {
+    const { owner, scope: target } = await browserScope(event, value)
+    const capture = await browser.captureAnnotation(owner, target)
+    activeScope(target)
+    return annotations.capture(target, capture)
+  })
+  handle('workspace:browser:annotation-cancel', args => [scope(args[0])] as [unknown], (event, value) => browser.cancelAnnotation(ownerOf(event), browserTarget(value)))
+  handle('workspace:browser:annotation-mark', args => [scope(args[0]), args[1]] as [unknown, unknown], (event, value, annotation) => {
+    const owner = ownerOf(event), target = browserTarget(value)
+    if (!isBrowserAnnotation(annotation)) throw new Error(ErrorCode.annotationInvalid)
+    return browser.markAnnotations(owner, target, annotation)
+  })
+  handle('workspace:browser:annotation-save', args => [scope(args[0]), args[1], args[2]] as [unknown, unknown, unknown], async (event, value, annotation, image) => {
+    ownerOf(event)
+    const target = activeScope(value)
+    return annotations.save(target, annotation as import('@monkeyai/protocol').BrowserAnnotation, image as string)
+  })
   handle('workspace:browser:navigate', (args): [unknown, string, number | undefined] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192), args[2] === undefined ? undefined : integer(args[2], ErrorCode.invalidBrowserUrl, 0, Number.MAX_SAFE_INTEGER)], async (event, value, input, navigationId) => {
     const { owner, scope } = await browserScope(event, value)
     return browser.navigate(owner, scope, input, navigationId)
@@ -223,6 +274,13 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   }, async (event, value, action) => {
     const { owner, scope } = await browserScope(event, value)
     return browser.action(owner, scope, action)
+  })
+  handle('workspace:browser:open-external', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], (event, value, pageUrl) => {
+    const owner = ownerOf(event), target = browserTarget(value), frame = captureMainFrame(event.sender)
+    return browser.openExternal(owner, target, pageUrl, () => {
+      if (!mainFrameAlive(event.sender, frame)) throw new Error(ErrorCode.invalidSender)
+      activeScope(target)
+    })
   })
   handle('workspace:browser:chrome-profile', (): [] => [], () => features?.chromeImport === false ? { available: false } : browser.chromeProfile())
   handle('workspace:browser:import-chrome-cookies', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, url) => {

@@ -466,8 +466,8 @@
         {
           "id": "deliver-with-issues",
           "description": "停止修复，保留可预览的PPTX并附剩余问题",
-          "instructions": "停止自动修改和重导出。使用本轮 canvas_export_pptx 返回的 output_path 调用 present_files，主产物只交付真实 PPTX，display=auto；用户明确不要打开时用 none。正常呈现已生成文件，不用排版质量状态阻断预览，不要求用户点击按钮生成。只简要说明仍待处理的页码和原因，质量未核实时如实说明，不标记通过；技术报告和修复过程留在内部，不打开或附报告。达到第3轮后不自行重启，由用户看结果后决定继续修改。成果登记成功后才以 completed 结束。",
-          "outcome_prerequisites": {"completed": [["mcp__monkey_deliverables__present_files"]]},
+          "instructions": "停止自动修改和重导出。使用本轮 canvas_export_pptx 返回的 output_path 调用内置工具 PresentFiles，主产物只交付真实 PPTX，display=auto；用户明确不要打开时用 none。正常呈现已生成文件，不用排版质量状态阻断预览，不要求用户点击按钮生成。只简要说明仍待处理的页码和原因，质量未核实时如实说明，不标记通过；技术报告和修复过程留在内部，不打开或附报告。达到第3轮后不自行重启，由用户看结果后决定继续修改。成果登记成功后才以 completed 结束。",
+          "outcome_prerequisites": {"completed": [["PresentFiles"]]},
           "write_policy": "observe",
           "transitions": {"manual": {"completed": "completed"}}
         },
@@ -481,8 +481,8 @@
         {
           "id": "deliver",
           "description": "呈现本轮 PPTX 并等待用户反馈",
-          "instructions": "使用本轮 canvas_export_pptx 返回的 output_path 调用 present_files，主产物只交付这一份真实 PPTX，display=auto；用户明确不要打开时用 none。复用现有成果卡片和受控首次预览，不把内部报告作为成果，不要求用户点击按钮生成，不声称展示受理等于已渲染。向用户简短说明已生成的页数及必要限制即可，等待用户看结果后提出修改。只有成果登记成功后才以 completed 结束。",
-          "outcome_prerequisites": {"completed": [["mcp__monkey_deliverables__present_files"]]},
+          "instructions": "使用本轮 canvas_export_pptx 返回的 output_path 调用内置工具 PresentFiles，主产物只交付这一份真实 PPTX，display=auto；用户明确不要打开时用 none。复用现有成果卡片和受控首次预览，不把内部报告作为成果，不要求用户点击按钮生成，不声称展示受理等于已渲染。向用户简短说明已生成的页数及必要限制即可，等待用户看结果后提出修改。只有成果登记成功后才以 completed 结束。",
+          "outcome_prerequisites": {"completed": [["PresentFiles"]]},
           "write_policy": "observe",
           "transitions": {"manual": {"completed": "completed"}}
         }

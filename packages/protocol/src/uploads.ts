@@ -53,8 +53,8 @@ export interface UploadSupport {
 
 export interface UploadIdentity { sessionId: string; uploadId: string }
 export interface UploadCompleteRequest extends UploadIdentity { _meta: { operationId: string } }
-export interface UploadedAttachment { uploadId: string; name: string; uri?: never; fileRef?: never; canvasNodeId?: never }
-export interface ReferencedAttachment { fileRef: DeviceFileRef; name: string; uri?: never; uploadId?: never; canvasNodeId?: string }
+export interface UploadedAttachment { browserAnnotation?: import('./browser-annotations').BrowserAnnotation; uploadId: string; name: string; uri?: never; fileRef?: never; canvasNodeId?: never }
+export interface ReferencedAttachment { browserAnnotation?: import('./browser-annotations').BrowserAnnotation; fileRef: DeviceFileRef; name: string; uri?: never; uploadId?: never; canvasNodeId?: string }
 
 export function parseUploadRequest(value: unknown): UploadRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(ErrorCode.invalidUploadResponse)

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
- * [OUTPUT]: 验证已有对话（普通与设计会话）和创建任务同一张卡片：没有顶部回形针，宽栏正文离卡片顶部 20px、左缘 24px，有附件时由顶部内容行承担上边距，展开按钮收在右上角 10px，只在悬停、键盘聚焦或已展开时出现且显示规则优先级不低于隐藏规则，卡片圆角、投影、边线与工具栏尺寸和首页一致，命名主题与自定义背景保留自己的卡片；设计风格和设计系统未选只留图标、选好显示缩略图或色板、没有缩略图时仍是图标；窄栏图标收到 28px 且整颗保留，目标模式只留图标，最窄去掉模型箭头，模型名最后截断；不改变画布节点输入框的专用布局；创建任务的展开按钮规则；首页自上而下为标题、卡片、分类，案例出现后标题间距不变；输入行数、新建任务项目入口可见性、附件样式隔离；所有输入框都由加号菜单添加附件、没有附件时不占顶部一行；混合附件共用等宽单行卡片与 18px 缩略图，移除按钮统一在右侧、展开控制、等待问答时仍可停止与 Escape 按层退出。
+ * [OUTPUT]: 验证已有对话（普通与设计会话）和创建任务同一张卡片：没有顶部回形针，宽栏正文离卡片顶部 20px、左缘 24px，有附件时由顶部内容行承担上边距，展开按钮收在右上角 10px，只在悬停、键盘聚焦或已展开时出现且显示规则优先级不低于隐藏规则，卡片圆角、投影、边线与工具栏尺寸和首页一致，命名主题与自定义背景保留自己的卡片；设计风格和设计系统未选只留图标、选好显示缩略图或色板、没有缩略图时仍是图标；窄栏图标收到 28px 且整颗保留，目标模式只留图标，最窄去掉模型箭头，模型名最后截断；不改变画布节点输入框的专用布局；创建任务的展开按钮规则；首页自上而下为标题、卡片、分类，案例出现后标题间距不变；输入行数、新建任务项目入口可见性、附件样式隔离；所有输入框都由加号菜单添加附件、没有附件时不占顶部一行；混合附件共用等宽单行卡片与 18px 缩略图，移除按钮统一在右侧、展开控制、运行时空草稿使用主按钮停止、有补充草稿时保留排队发送，目标运行时停止沿用暂停动作，等待问答时仍可停止与 Escape 按层退出。
  * [POS]: 输入框布局回归入口；加号只在菜单展开时旋转，悬停提示不旋转；首页与会话都是两行，显式画布外观共用顶部附件布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,6 +27,46 @@ test('引用、画布产物和上传文件共用卡片尺寸，缩略图和操�
       assert.equal(action.width, '20px')
     }
   } finally { dom.window.close() }
+})
+
+test('运行中空草稿使用主按钮停止，补充草稿仍可排队发送', async () => {
+  for (const appearance of ['default', 'canvas', 'video'] as const) {
+    let stopped = 0
+    const submitted: string[] = []
+    const composer = fixture().mount(`running-action-${appearance}`, {
+      appearance, running: true, onCancel: async () => { stopped++ },
+      onSubmit: async (text: string) => { submitted.push(text) },
+    })
+    const stop = composer.button('session.cancel')
+    assert.equal(stop.props.className, 'composer-send')
+    assert.equal(stop.props.disabled, false)
+    assert.ok(elements(stop).some(node => node.props.className === 'composer-stop-icon'))
+    assert.equal(composer.statusButtons().length, 0, '空草稿不重复展示状态行停止入口')
+    await stop.props.onClick()
+    assert.equal(stopped, 1)
+    composer.text('补充要求')
+    const send = composer.button('session.queue.add')
+    assert.equal(send.props.className, 'composer-send')
+    assert.equal(send.props.disabled, false)
+    assert.equal(composer.button('session.cancel').props.className, 'composer-stop', '输入补充内容时仍可单独停止')
+    send.props.onClick()
+    await tick()
+    assert.deepEqual(submitted, ['补充要求'])
+    assert.equal(stopped, 1, '排队发送不会误触停止')
+    assert.equal(composer.button('session.cancel').props.className, 'composer-send', '草稿清空后恢复主按钮停止态')
+  }
+})
+
+test('目标运行时主按钮沿用暂停动作', async () => {
+  const actions: string[] = []
+  const composer = fixture().mount('running-goal-action', {
+    running: true, goalControl: { available: true, executing: true, onAction: async (action: string) => { actions.push(action) } },
+    onCancel: async () => { throw new Error('不应取消普通会话') },
+  })
+  const stop = composer.button('goal.pause')
+  assert.equal(stop.props.className, 'composer-send')
+  await stop.props.onClick()
+  assert.deepEqual(actions, ['pause'])
 })
 
 test('waiting for a question blocks sending but never disables stopping the running turn', async () => {

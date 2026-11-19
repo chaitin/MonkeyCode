@@ -1,18 +1,18 @@
 /**
  * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
- * [OUTPUT]: 按来源切换本机/鉴权远程视频、文档、源码与差异，支持复制来源文件完整路径；视频独占可用预览区，已有画布导航的PPTX可隐藏重复工具栏。
+ * [OUTPUT]: 按来源切换本机/鉴权远程视频、文档、源码与差异；已读取的本机 HTML 预览转到可批注浏览器并保留源码来源；其他文件预览不变。
  * [POS]: workspace 统一文件读取器；按引用的来源会话读取，源码支持行号定位；嵌入目录工作区时模式位于路径行，差异按需加载并交给 FileChanges；文件区不展示工具执行卡片。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionFilePreview, WorkspaceDiff } from '@monkeyai/protocol'
-import type { WorkspaceScope } from '@monkeyai/host-bridge'
+import { browserUrl, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { connect } from '@/services/acp'
 import { clientFiles } from '@/services/acp/files'
-import { windowTarget } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { FileChanges } from './FileChanges'
 import { htmlRequiresServer, isVideoPreviewPath, scrollableHtmlPreview } from '@/shared/file-preview'
@@ -23,7 +23,7 @@ import { OfficePreview } from './OfficePreview'
 import { VideoFilePreview } from './VideoFilePreview'
 import { useWorkspacePanel, type FileSelection, type FileMode } from './store'
 import { WorkspaceToolbar, WorkspaceViewModes } from './WorkspaceToolbar'
-import { parentDirectory, workspaceRelativePath } from './workspace-path'
+import { parentDirectory, workspaceAbsolutePath, workspaceRelativePath } from './workspace-path'
 import './file-panel.css'
 
 const OFFICE = /\.(docx|pptx|xlsx|pdf)$/i
@@ -102,6 +102,19 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
     ...(hasChanges ? ['changes' as const] : []),
   ]
   const mode = modes.includes(file.mode) ? file.mode : hasVideoPreview ? 'preview' : modes[0]
+  let htmlBrowserUrl: string | undefined
+  if (file.mode === 'preview' && data?.kind === 'html' && /\.html?$/i.test(data.path) && loaded.current === requestKey && !remote && host.kind === 'electron' && host.platform !== 'ohos' && host.browser) {
+    try {
+      const url = browserUrl(workspaceAbsolutePath(data.path, cwd))
+      if (url.startsWith('file:')) htmlBrowserUrl = url
+    } catch { /* 非本机地址继续走原文件预览，不猜测网址或扩大读取权限。 */ }
+  }
+  useEffect(() => {
+    if (!active || loading || error || !htmlBrowserUrl) return
+    const workspace = useWorkspacePanel.getState()
+    if (workspace.views[scope.accountId + ':' + scope.sessionId]?.files !== file) return
+    workspace.previewHtml(scope, { ...file, origin: file.origin ?? { sessionId: sourceScope.sessionId, cwd } }, htmlBrowserUrl)
+  }, [active, loading, error, htmlBrowserUrl, scope.accountId, scope.sessionId, file, sourceScope.sessionId, cwd])
   const relative = workspaceRelativePath(file.path, cwd)
   const back = () => relative !== null
     ? useWorkspacePanel.getState().openDirectory(scope, parentDirectory(relative), file.origin)
@@ -152,6 +165,8 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
             <MarkdownPreview scope={sourceScope} path={remote ? data.path : file.path} content={data.content ?? ''} active={active} />
           ) : mode === 'preview' && isOffice && active ? (
             <OfficePreview scope={sourceScope} path={file.path} fileRef={file.fileRef} />
+          ) : mode === 'preview' && htmlBrowserUrl ? (
+            <div className="file-panel-empty" role="status"><Spinner className="size-4" />{t('session.loading')}</div>
           ) : mode === 'preview' && data.kind === 'html' && !remote && htmlRequiresServer(data.content ?? '') ? (
             <div className="file-panel-empty">
               <p>{t('workspace.files.needsServer')}</p>

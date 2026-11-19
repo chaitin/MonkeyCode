@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API，以及共用的手动跳转适配。
- * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；接入 Chromium 新页保留 opener，页面销毁后仍可安全重复回收；网络请求可指定 session。
- * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；原生视图用独立裁切层保持顶部直角，内容尺寸不变；后台浏览器摘下以保留宿主焦点。
+ * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；接入 Chromium 新页保留 opener，页面销毁后仍可安全重复回收；网络请求可指定 session，图片剪贴板使用异步 ClipboardItem 写入。
+ * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；外壳与原生网页同步圆角，内容尺寸和位置不变；后台浏览器摘下以保留宿主焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { BrowserWindow, View, WebContentsView, net, protocol, session, webContents } from 'electron'
+import { BrowserWindow, ClipboardItem, clipboard, View, WebContentsView, net, protocol, session, webContents } from 'electron'
 import type { DesktopPlatform, NativeView, NativeViewOptions, NativeWorkbench } from './index'
 import { preventPreviewNavigation } from './frame-navigation'
 import { fetchNetwork } from './network'
@@ -28,6 +28,8 @@ function nativeView(owner: () => BrowserWindow, container: View, partition: stri
     clip.setBounds({ x: 0, y: -inset, width: area.width, height: area.height + inset })
     clip.setBorderRadius(rounded)
     view.setBounds({ x: 0, y: inset, width: area.width, height: area.height })
+    // 原生网页不继承普通 View 的裁切，必须同步设置才能保住面板底角。
+    view.setBorderRadius(rounded)
   }
   let attached = !options?.detachWhenHidden, disposed = false
   if (attached) container.addChildView(frame)
@@ -37,6 +39,7 @@ function nativeView(owner: () => BrowserWindow, container: View, partition: stri
     webContents: contents,
     withFrameCapture: capture => capture(),
     setBounds: bounds => { area = bounds; layout() },
+    setBackgroundColor: color => view.setBackgroundColor(color),
     setBorderRadius: (value, top) => { radius = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0; squareTop = top === true; layout() },
     setVisible: visible => {
       if (disposed) return
@@ -69,6 +72,7 @@ export const modernPlatform: DesktopPlatform = {
   updateUrlEnvironment: 'MONKEYAI_UPDATE_URL',
   userDataEnvironment: 'MONKEYAI_USER_DATA',
   WebSocket,
+  writeClipboardImage: png => clipboard.write([new ClipboardItem({ 'image/png': new Blob([Uint8Array.from(png)], { type: 'image/png' }) })]),
   createWorkbench(ownerId, windowId, preferences) {
     let owner = BrowserWindow.fromId(windowId)
     if (!owner || workbenches.has(ownerId)) throw new Error('Invalid workbench owner')

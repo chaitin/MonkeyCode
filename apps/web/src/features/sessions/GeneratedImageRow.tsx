@@ -1,16 +1,17 @@
 /**
- * [INPUT]: 同一轮对话汇总的图片卡片和可访问名称。
- * [OUTPUT]: 单图保留原展示；多图显示主图和右侧可滚动缩略图，支持点击及方向键切换；首次展示也保存图片 ID，供调用方在补早页与重挂后保留选择。
- * [POS]: AssistantMessage 的整轮图片组，不识别工具结果，不按正文或执行步骤拆分。
+ * [INPUT]: 同一轮对话汇总的图片或视频卡片、媒体类型和可访问名称。
+ * [OUTPUT]: 单项保留原展示；多项显示主预览和右侧可滚动缩略图，支持点击及方向键切换；首次展示也保存调用 ID，供补早页与重挂后保留选择。
+ * [POS]: AssistantMessage 的整轮媒体组，图片和视频分开展示，不按正文或执行步骤拆分。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Children, cloneElement, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { GeneratedImageProps } from './GeneratedImage'
+import type { GeneratedVideoProps } from './GeneratedVideo'
 import { useGenerationCopy } from './generation-copy'
 
-export function GeneratedImageRow({ label, selectedId, onSelect, children }: { label: string; selectedId?: string; onSelect?: (imageId: string) => void; children: ReactNode }) {
+export function GeneratedImageRow({ label, media = 'image', selectedId, onSelect, children }: { label: string; media?: 'image' | 'video'; selectedId?: string; onSelect?: (id: string) => void; children: ReactNode }) {
   const copy = useGenerationCopy()
-  const pictures = Children.toArray(children).filter(isValidElement<GeneratedImageProps>)
+  const pictures = Children.toArray(children).filter(isValidElement<GeneratedImageProps | GeneratedVideoProps>)
   const [internalId, setInternalId] = useState<string>()
   const chosen = selectedId ?? internalId
   const active = pictures.find(picture => picture.props.call.id === chosen) ?? pictures[0]
@@ -21,7 +22,7 @@ export function GeneratedImageRow({ label, selectedId, onSelect, children }: { l
   }
   const thumbnails = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    // 默认展示也是选择；临时缺页时的回退不能覆盖已经记住的图片。
+    // 默认展示也是选择；临时缺页时的回退不能覆盖已经记住的媒体。
     if (chosen !== undefined || !activeId) return
     setInternalId(activeId)
     onSelect?.(activeId)
@@ -36,8 +37,8 @@ export function GeneratedImageRow({ label, selectedId, onSelect, children }: { l
     else if (bottom > rail.scrollTop + rail.clientHeight) rail.scrollTop = bottom - rail.clientHeight
   }, [activeId, pictures.length])
 
-  if (pictures.length < 2) return <div className="message-generated-images" role="region" aria-label={label}>{children}</div>
-  return <div className="message-generated-images" data-gallery="" role="region" aria-label={label}>
+  if (pictures.length < 2) return <div className="message-generated-images" data-media={media} role="region" aria-label={label}>{children}</div>
+  return <div className="message-generated-images" data-media={media} data-gallery="" role="region" aria-label={label}>
     <div className="message-generated-image-main">{active && cloneElement(active, { variant: 'gallery' })}</div>
     <div className="message-generated-image-rail">
       <div ref={thumbnails} className="message-generated-image-thumbnails" role="group" aria-label={label} onKeyDown={event => {
@@ -54,7 +55,7 @@ export function GeneratedImageRow({ label, selectedId, onSelect, children }: { l
         {pictures.map((picture, index) => cloneElement(picture, {
           variant: 'thumbnail',
           selected: picture.props.call.id === activeId,
-          thumbnailLabel: `${copy('preview', 'imageGeneration.preview')} ${index + 1}`,
+          thumbnailLabel: `${media === 'video' ? copy('videoPreview', 'video.preview') : copy('preview', 'imageGeneration.preview')} ${index + 1}`,
           onSelect: () => choose(picture.props.call.id),
         }))}
       </div>

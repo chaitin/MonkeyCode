@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 node:test、组件加载器、真实文件协调器及工作区预览组件。
+ * [INPUT]: 依赖 node:test、组件加载器、共享浏览器地址转换、真实文件协调器及工作区预览组件。
  * [OUTPUT]: 验证聊天文件入口真正展开面板且保留来源、工作区改动文件选择、文件 HTML 滚动兜底、资源释放、动画期间的原生视图恢复与诊断事件。
  * [POS]: web/test 的工作区交互回归；宿主与绘制调度由测试替身控制。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,7 +13,7 @@ import * as presentation from '../src/entities/tool-call/presentation.ts'
 import * as preview from '../src/shared/file-preview.ts'
 import * as nativeViewport from '../src/features/workspace/native-viewport.ts'
 import * as nativeViewportDiagnostics from '../src/features/workspace/native-viewport-diagnostics.ts'
-import type { NativeViewportDiagnostic } from '@monkeyai/host-bridge'
+import { browserUrl, type NativeViewportDiagnostic } from '@monkeyai/host-bridge'
 import type { DeviceFileRef } from '@monkeyai/protocol'
 import * as htmlArtifact from '../src/entities/design-canvas/html-artifact.ts'
 import * as workspacePath from '../src/features/workspace/workspace-path.ts'
@@ -91,6 +91,7 @@ async function fixture(language = 'zh-CN') {
     '@monkeyai/ui/components/collapsible': new Proxy({}, { get: (_, key) => String(key) }),
     '@monkeyai/ui/components/button': { Button: 'Button' },
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
+    '@monkeyai/host-bridge': { browserUrl },
     '@/features/workspace/useContextPanel': { useContextPanel: () => panel },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     '@/services/host': { host: { revealInFolder: async () => {} }, windowTarget: () => null },

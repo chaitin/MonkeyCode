@@ -42,6 +42,7 @@ const THEMES: Theme[] = ['system', 'light', 'dark', 'century-blue', 'textured-gr
 function AppearanceSection() {
   const { t } = useTranslation()
   const theme = usePrefs((s) => s.theme)
+  const wideChat = usePrefs(s => s.wideChat)
   const locale = usePrefs((s) => s.locale)
   const update = usePrefs((s) => s.update)
   // 生成偏好保存在执行设备，立即同步当前和后续会话。
@@ -67,6 +68,14 @@ function AppearanceSection() {
       <AccentControl />
       <BackgroundControl />
       {host.kind === 'electron' && <InterfaceSizeControl />}
+      <section className="flex flex-col gap-3">
+        <h3 className="text-sm font-medium">{t('settings.appearance.chatWidth')}</h3>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('settings.appearance.chatWidth')}>
+          {([false, true] as const).map(wide => <Button key={String(wide)} size="sm" variant={wideChat === wide ? 'default' : 'outline'} aria-pressed={wideChat === wide} onClick={() => update({ wideChat: wide })}>
+            {t(wide ? 'settings.appearance.chatWidthWide' : 'settings.appearance.chatWidthNormal')}
+          </Button>)}
+        </div>
+      </section>
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.language')}</h3>
         <div className="flex flex-wrap gap-2" role="group" aria-label={t('settings.appearance.language')}>

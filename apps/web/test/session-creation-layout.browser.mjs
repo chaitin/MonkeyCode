@@ -1,22 +1,26 @@
 /**
- * [INPUT]: 真实创建中页面、会话页面、工作台壳与生产样式管线。
+ * [INPUT]: 真实创建中页面、会话页面、工作台壳、生产样式管线与本机 Chromium 或 Electron 22。
  * [OUTPUT]: 核对四主题、宽窄屏和侧栏开关下，外框、页头、阅读列、日期、气泡和输入框交接前后坐标一致；创建页头两侧圆角与外框一致；消息滚动区的可用宽度与双侧滚动条占位保持一致。
- * [POS]: 手动浏览器回归：node apps/web/test/session-creation-layout.browser.mjs。
+ * [POS]: 手动浏览器回归：node apps/web/test/session-creation-layout.browser.mjs [--electron22]；兼容回归不代替 Win7 真机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { build, preview } from 'vite'
+import { buildWin7Css } from '../../../scripts/build-win7-css.mjs'
+import { electronEnvironment } from '../../desktop/scripts/electron-environment.mjs'
 
 const require = createRequire(import.meta.url)
 const { createServer } = require('vite')
-const { chromium } = require('playwright')
+const { chromium, _electron } = require('playwright')
 const web = fileURLToPath(new URL('../', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-creation-layout-'))
-const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } })
+const legacy = process.argv.includes('--electron22')
+const config = { root: web, configFile: join(web, 'vite.config.ts'), logLevel: 'error' }
 const selectors = [
   '.session-workspace-chat',
   '[data-slot="page-header"]',
@@ -30,13 +34,36 @@ const selectors = [
   '.composer-frame',
   '.composer-input',
 ]
-let browser
+let server, browser, app
 try {
-  await server.listen()
-  const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path))
-  assert.ok(executablePath, '没有可用的本机 Chromium')
-  browser = await chromium.launch({ executablePath, headless: true })
-  const page = await browser.newPage()
+  let page
+  if (legacy) {
+    const outDir = join(output, 'dist-win7')
+    const entry = join(web, 'test/session-controls-preview.ts')
+    await build({ ...config, mode: 'win7', plugins: [{
+      name: 'creation-layout-legacy-preview',
+      transform(code, id) { if (id === entry) return "import '../src/app/legacy';\n" + code },
+    }], build: { outDir, cssCodeSplit: false, reportCompressedSize: false, rollupOptions: { input: join(web, 'test/session-controls-preview.html') } } })
+    await buildWin7Css(outDir, { reportFile: join(output, 'win7-css.json'), pages: ['test/session-controls-preview.html'] })
+    server = await preview({ ...config, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } })
+    const main = join(output, 'electron22.cjs')
+    writeFileSync(main, [
+      "const { app, BrowserWindow } = require('electron');",
+      "app.setPath('userData', " + JSON.stringify(join(output, 'profile')) + ");",
+      "app.whenReady().then(() => { app.dock?.hide(); new BrowserWindow({ show: false, width: 1440, height: 900, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } }).loadURL('about:blank'); });",
+    ].join('\n'))
+    const load = createRequire(new URL('../../desktop-win7/package.json', import.meta.url))
+    app = await _electron.launch({ executablePath: load('electron'), args: [main], env: electronEnvironment(), timeout: 30000 })
+    page = await app.firstWindow()
+    console.log(JSON.stringify(await app.evaluate(() => ({ electron: process.versions.electron, chrome: process.versions.chrome }))))
+  } else {
+    server = await createServer({ ...config, server: { host: '127.0.0.1', port: 0, strictPort: false } })
+    await server.listen()
+    const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path))
+    assert.ok(executablePath, '没有可用的本机 Chromium')
+    browser = await chromium.launch({ executablePath, headless: true })
+    page = await browser.newPage()
+  }
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   const metrics = () => page.evaluate(selectors => Object.fromEntries(selectors.map(selector => {
@@ -50,7 +77,8 @@ try {
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) {
     for (const width of [1440, 390]) {
       for (const sidebar of [false, true]) {
-        await page.setViewportSize({ width, height: 900 })
+        if (app) await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setContentSize(width, 900), width)
+        else await page.setViewportSize({ width, height: 900 })
         const name = theme + '-' + width + (sidebar ? '-sidebar' : '')
         await page.goto(new URL('/test/session-controls-preview.html?scene=session-creation&background&theme=' + theme + (sidebar ? '&sidebar' : ''), server.resolvedUrls.local[0]).href)
         await page.getByRole('status').filter({ hasText: '正在创建任务' }).waitFor()
@@ -88,6 +116,8 @@ try {
   assert.deepEqual(errors, [], '浏览器不产生运行错误')
   console.log(JSON.stringify({ checks, output }))
 } finally {
+  await app?.close()
   await browser?.close()
-  await server.close()
+  if (server?.close) await server.close()
+  else if (server) await new Promise(resolve => server.httpServer.close(resolve))
 }

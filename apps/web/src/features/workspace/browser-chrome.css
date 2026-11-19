@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 BrowserChrome 的结构及共享主题变量。
- * [OUTPUT]: 提供常驻标签栏、当前标签与地址栏衔接、窄栏收缩及横向滚动样式。
+ * [OUTPUT]: 提供浅色白底且随主题切换的同位标签页头、单行地址行、轻边控件、无描边纯标签图标开关，以及圆角紧凑分组的更多菜单。
  * [POS]: workspace 的浏览器外观；由 BrowserChrome 引入，不依赖设计画布样式，也不改变终端标签。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,7 @@
   flex-direction: column;
   width: 100%;
   min-width: 0;
+  container-type: inline-size;
   background: var(--background);
   color: var(--foreground);
 }
@@ -24,6 +25,7 @@
 }
 .browser-surface-navigation .design-surface-switch { position: static; z-index: auto; }
 .browser-panel-close { margin-left: auto; }
+.browser-tabs-region[hidden] { display: none; }
 .design-browser-tabs {
   display: flex;
   flex: none;
@@ -31,10 +33,10 @@
   gap: 4px;
   min-width: 0;
   height: 38px;
-  padding: 4px 8px 0;
-  background: color-mix(in oklab, var(--foreground) 4%, var(--background));
+  padding: 4px 8px;
+  background: var(--background);
 }
-.design-browser-chrome .design-browser-tab-list {
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-list {
   display: flex;
   flex: 0 1 auto;
   align-self: stretch;
@@ -43,23 +45,23 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
-.design-browser-chrome .design-browser-tab-list::-webkit-scrollbar { display: none; }
-.design-browser-chrome .design-browser-tab {
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-list::-webkit-scrollbar { display: none; }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab {
   position: relative;
   display: flex;
-  flex: 0 1 200px;
+  flex: 0 1 auto;
   align-items: center;
-  width: 200px;
+  width: auto;
   min-width: 100px;
   max-width: 220px;
   padding: 0 6px 0 10px;
-  border-radius: 8px 8px 0 0;
+  border-radius: 10px;
   color: var(--muted-foreground);
   font-size: var(--text-sm);
 }
-.design-browser-chrome .design-browser-tab:hover { background: color-mix(in oklab, var(--background) 55%, transparent); }
-.design-browser-chrome .design-browser-tab.is-active { background: var(--background); color: var(--foreground); }
-.design-browser-chrome .design-browser-tab:not(.is-active) + .design-browser-tab:not(.is-active)::before {
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab:hover { background: color-mix(in oklab, var(--foreground) 2.5%, var(--background)); }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab.is-active { background: color-mix(in oklab, var(--foreground) 3.5%, var(--background)); color: var(--foreground); }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab:not(.is-active) + .design-browser-tab:not(.is-active)::before {
   content: '';
   position: absolute;
   top: 9px;
@@ -68,7 +70,7 @@
   width: 1px;
   background: var(--workspace-divider);
 }
-.design-browser-chrome .design-browser-tab-main {
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-main {
   display: flex;
   flex: 1;
   align-items: center;
@@ -83,10 +85,10 @@
   text-align: left;
   cursor: pointer;
 }
-.design-browser-chrome .design-browser-tab-main svg { flex: none; }
-.design-browser-chrome .design-browser-tab-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.design-browser-chrome .design-browser-tab-close,
-.design-browser-chrome .design-browser-tab-add {
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-main svg { flex: none; }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-close,
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-add {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -100,33 +102,135 @@
   color: inherit;
   cursor: pointer;
 }
-.design-browser-chrome .design-browser-tab-close { margin-left: 4px; }
-.design-browser-chrome .design-browser-tab-add { width: 28px; height: 28px; margin-bottom: 3px; }
-.design-browser-chrome .design-browser-tab-close:hover,
-.design-browser-chrome .design-browser-tab-add:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
-.design-browser-chrome .design-browser-tab-add:disabled { opacity: .35; cursor: default; }
-.design-browser-chrome :is(.design-browser-tab-main, .design-browser-tab-close, .design-browser-tab-add):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-close { margin-left: 4px; }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-add { width: 24px; height: 24px; color: var(--muted-foreground); }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-close:hover,
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-add:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-add:disabled { opacity: .35; cursor: default; }
+:is(.design-browser-chrome, .browser-tabs-header) :is(.design-browser-tab-main, .design-browser-tab-close, .design-browser-tab-add):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .design-browser-nav {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  height: 44px;
-  padding: 6px 8px;
+  height: var(--panel-header-height);
+  padding: 8px;
   border-bottom: 1px solid var(--workspace-divider);
   background: var(--background);
 }
 .design-browser-nav-group { display: inline-flex; flex: none; align-items: center; gap: 2px; }
+.browser-navigation-controls {
+  height: var(--control-height-sm);
+  padding: 1px 2px;
+  border: 1px solid color-mix(in oklab, var(--border) 45%, transparent);
+  border-radius: 999px;
+  background: var(--background);
+}
+.design-browser-nav .browser-nav-button {
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  border-radius: 50%;
+  color: var(--foreground);
+  box-shadow: none;
+}
+.design-browser-nav .browser-nav-button:disabled { opacity: .28; }
+.browser-nav-divider { width: 1px; height: 14px; margin: 0 2px; background: var(--workspace-divider); }
+.browser-toolbar-start { display: inline-flex; flex: none; align-items: center; gap: 8px; }
+.browser-toolbar-actions { gap: 8px; margin-left: auto; }
+.design-browser-nav .browser-annotation-toggle,
+.design-browser-nav .browser-toolbar-actions > button {
+  flex: none;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+  border: 1px solid color-mix(in oklab, var(--border) 45%, transparent);
+  border-radius: 50%;
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: none;
+}
+.design-browser-nav .browser-nav-button:hover:not(:disabled),
+.design-browser-nav .browser-annotation-toggle:hover:not(:disabled),
+.design-browser-nav .browser-toolbar-actions > button:hover:not(:disabled) { background: color-mix(in oklab, var(--foreground) 3.5%, var(--background)); }
+.design-browser-nav .browser-annotation-toggle[aria-pressed="true"] {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--primary-text) 10%, var(--background));
+  color: var(--primary-text);
+}
+.design-browser-nav .browser-annotation-toggle[aria-pressed="true"]:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--primary-text) 16%, var(--background));
+}
 .design-browser-address,
 .design-browser-address:focus,
 .design-browser-address:focus-visible {
-  border: 0;
-  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  border: 1px solid color-mix(in oklab, var(--border) 45%, transparent);
+  background: var(--background);
   box-shadow: none;
   --tw-ring-shadow: 0 0 #0000;
   --tw-ring-offset-shadow: 0 0 #0000;
 }
-.design-browser-address { flex: 1; min-width: 0; width: 0; height: 30px; border-radius: 8px; color: var(--muted-foreground); font-size: var(--text-sm); text-align: left; }
-.design-browser-address:focus { color: var(--foreground); outline: 1px solid var(--ring); outline-offset: -1px; }
+.design-browser-address {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  max-width: min(720px, 65%);
+  height: var(--control-height-sm);
+  padding: 0 14px;
+  border-radius: 999px;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  text-align: center;
+  text-overflow: ellipsis;
+}
+.design-browser-address:focus { text-align: left; outline: 1px solid var(--ring); outline-offset: -1px; }
 .design-browser-address:focus::placeholder { color: transparent; }
+.design-browser-nav .browser-toolbar-actions > .browser-tabs-toggle {
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.design-browser-nav .browser-tabs-toggle[aria-expanded="true"] { background: color-mix(in oklab, var(--foreground) 3.5%, var(--background)); color: var(--foreground); }
+.design-browser-nav .browser-tabs-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.design-browser-nav .browser-toolbar-actions > [data-slot='dropdown-menu-trigger'][aria-expanded='true'] { background: color-mix(in oklab, var(--foreground) 3.5%, var(--background)); }
+html:root .browser-more-menu[data-slot='dropdown-menu-content'][role='menu'] {
+  width: max-content;
+  min-width: min(240px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border-radius: 16px;
+  white-space: nowrap;
+}
+.browser-more-menu .browser-menu-group + .browser-menu-group::before {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--border);
+}
+html:root .browser-more-menu[data-slot='dropdown-menu-content'] [data-slot='dropdown-menu-item'] {
+  min-height: var(--control-height-compact);
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+html:root:not([data-theme]) .browser-more-menu [data-slot='dropdown-menu-item']:not([data-disabled]):is(:hover, :focus, [data-highlighted]) {
+  background: color-mix(in oklab, var(--popover-foreground) 5%, var(--popover));
+  color: var(--popover-foreground);
+}
+.browser-tabs-header { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; height: 100%; }
+.browser-tabs-header > .design-browser-tabs { flex: 1; min-width: 0; height: 36px; padding: 3px 0; background: transparent; }
+.browser-tabs-back { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
+.browser-tabs-back:hover { background: color-mix(in oklab, var(--foreground) 3.5%, var(--background)); color: var(--foreground); }
+.browser-tabs-back:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.browser-surface-navigation { height: var(--panel-header-height); }
+.browser-surface-tools { display: flex; flex: 1; min-width: 0; align-items: center; }
+.browser-surface-tools[hidden], .browser-tabs-header[hidden] { display: none; }
+@container (max-width: 420px) {
+  .design-browser-nav, .browser-toolbar-actions { gap: 4px; }
+}

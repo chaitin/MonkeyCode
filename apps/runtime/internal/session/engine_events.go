@@ -27,6 +27,7 @@ func (m *Manager) bindEngine() {
 	handlers.Event = append(handlers.Event, m.onEngineEvent)
 	handlers.Permission = append(handlers.Permission, m.onPermission)
 	handlers.Question = append(handlers.Question, m.onQuestion)
+	handlers.Delivery = append(handlers.Delivery, m.onDeliveryRequest)
 	handlers.RequestCancelled = append(handlers.RequestCancelled, func(info engine.RequestCancelled) {
 		m.mu.Lock()
 		_, ok := m.sessions[info.SessionID]
@@ -231,9 +232,20 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 	} else if message.Method == "event/stream" && message.Params["type"] == "user_message" && data != nil && data["source"] == "steer" {
 		queueMessageID = m.steerMessageID(s, stringOf(data["message"]))
 	}
+	var inputSnapshot *store.InputSnapshot
+	if queueMessageID != "" {
+		if queue, err := m.deps.Store.Queue(s.stored.ID); err == nil {
+			for _, queued := range queue.Messages {
+				if queued.ID == queueMessageID {
+					inputSnapshot = store.AnnotationInputSnapshot(queued)
+					break
+				}
+			}
+		}
+	}
 	title, titleSource := s.stored.Title, s.stored.TitleSource
 	taskSubjects := s.stored.TaskSubjects
-	recorded, err := m.deps.Store.Record(s.stored.ID, store.EventInput{Direction: exchange.Direction, Message: exchange.Message, RequestMethod: exchange.RequestMethod, QueueMessageID: queueMessageID})
+	recorded, err := m.deps.Store.Record(s.stored.ID, store.EventInput{Direction: exchange.Direction, Message: exchange.Message, RequestMethod: exchange.RequestMethod, QueueMessageID: queueMessageID, InputSnapshot: inputSnapshot})
 	if err != nil {
 		m.log("record failed: " + err.Error())
 		return
