@@ -37,6 +37,7 @@ import {
   useComposerBottomInset,
 } from '../ui/app-design';
 import { useTaskAttention } from '../store/attention';
+import { isHarmony } from '../lib/harmony-device-info';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -173,6 +174,7 @@ export function NewTaskScreen({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
+  const harmony = isHarmony();
   // 根容器只让键盘；贴底的操作区自己让出系统导航区。
   const barInset = useComposerBottomInset();
   const [composerHeight, setComposerHeight] = useState(barInset + 64);
@@ -574,8 +576,19 @@ export function NewTaskScreen({
         }}
       >
         <Animated.ScrollView
+          testID="new-task-welcome-scroll"
           style={styles.scroll}
           keyboardShouldPersistTaps="handled"
+          /*
+            鸿蒙关掉中间区域的边界回弹。
+
+            RNOH 把 bounces 直接映射成 ArkUI 的弹簧边缘效果：滑到上下边界会
+            来回弹几段，看起来像「滑一下弹来弹去」。overScrollMode 是 RNOH
+            里的优先路径，两个都写。只在鸿蒙改，iOS 的橡皮筋与 Android 的
+            光晕都保持原手感。
+          */
+          bounces={!harmony}
+          overScrollMode={harmony ? 'never' : 'auto'}
           contentContainerStyle={[
             styles.welcomeContent,
             { paddingTop: welcomeTopInset },

@@ -84,7 +84,7 @@ jest.mock('../src/store/devices', () => {
 });
 
 import ReactTestRenderer from 'react-test-renderer';
-import { AppState, StyleSheet, TextInput } from 'react-native';
+import { AppState, Platform, StyleSheet, TextInput } from 'react-native';
 import { makeTheme } from '../src/ui/theme';
 import { appName } from '../src/lib/app-name';
 import { getHomeGreeting, getHomeHeadline } from '../src/lib/task-home';
@@ -960,4 +960,37 @@ test('主界面入口打开任务抽屉和设备选择；离线时可保留草�
   });
   await flush();
   expect(calls.some(call => call.method === 'session/new')).toBe(false);
+});
+
+describe('新对话中间区域的边界回弹', () => {
+  const originalOS = Platform.OS;
+
+  afterEach(() => {
+    Platform.OS = originalOS;
+  });
+
+  /** 带 bounces 的那一层才是真正的 ScrollView。 */
+  function welcomeScroll(): ReactTestRenderer.ReactTestInstance {
+    const node = byTestId('new-task-welcome-scroll').find(
+      item => typeof item.props.bounces === 'boolean',
+    );
+    if (!node) throw new Error('找不到中间区域的 ScrollView');
+    return node;
+  }
+
+  it('鸿蒙关掉 overscroll：bounces 与 overScrollMode 都关', async () => {
+    Platform.OS = 'harmony' as typeof Platform.OS;
+    await render();
+
+    expect(welcomeScroll().props.bounces).toBe(false);
+    expect(welcomeScroll().props.overScrollMode).toBe('never');
+  });
+
+  it('其他平台保持系统默认回弹，不改 iOS 橡皮筋与 Android 光晕', async () => {
+    Platform.OS = 'ios' as typeof Platform.OS;
+    await render();
+
+    expect(welcomeScroll().props.bounces).toBe(true);
+    expect(welcomeScroll().props.overScrollMode).toBe('auto');
+  });
 });
