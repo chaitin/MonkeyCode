@@ -1340,6 +1340,9 @@ export const enUS = {
     chatAlignTop: 'Align conversations to the top',
     chatAlignTopHint:
       'Start short conversations at the top of the list, like reading a document. Turn off to keep them above the composer.',
+    messageAnchorBubble: 'Show message anchor bubble',
+    messageAnchorBubbleHint:
+      'While reading a long reply, show its prompt at the top; tap to jump back to that message.',
     motionReduced: 'Reduced motion',
     motionReducedHint: 'Fewer page transitions and expand animations.',
     haptics: 'Haptics',

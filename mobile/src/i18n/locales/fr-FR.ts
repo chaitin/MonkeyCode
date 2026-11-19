@@ -1361,6 +1361,9 @@ export const frFR = {
     chatAlignTop: 'Aligner la conversation en haut',
     chatAlignTopHint:
       'Les conversations courtes commencent en haut de la liste, comme un document. Désactivez pour les garder au-dessus du champ de saisie.',
+    messageAnchorBubble: 'Afficher la bulle de repère du message',
+    messageAnchorBubbleHint:
+      'Pendant la lecture d’une longue réponse, affiche la question correspondante en haut ; touchez-la pour y revenir.',
     motionReduced: 'Animations réduites',
     motionReducedHint: 'Moins de transitions de page et d\'animations de dépliage.',
     haptics: 'Retour haptique',

@@ -1302,6 +1302,9 @@ export const zhTW = {
     chatAlignTop: '對話頂部對齊',
     chatAlignTopHint:
       '對話內容較少時從清單頂部開始排列，像閱讀文件；關閉則貼在輸入框上方。',
+    messageAnchorBubble: '顯示訊息定位氣泡',
+    messageAnchorBubbleHint:
+      '回覆較長時，向上捲動會在頂部顯示對應提問，點一下回到那則訊息。',
     motionReduced: '精簡動效',
     motionReducedHint: '減少頁面切換與內容收展動畫。',
     haptics: '震動回饋',
