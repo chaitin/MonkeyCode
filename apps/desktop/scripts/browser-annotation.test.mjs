@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 生产批注按键判定和会话编排，注入网页与可信视图替身。
+ * [INPUT]: 生产批注按键判定和会话编排，注入网页、系统主题与可信视图替身。
  * [OUTPUT]: 验证组合输入、完整按键周期、属性草稿恢复、迟到属性回执和目标消失重选，独立编号的显示与收起，以及截图反馈的动态高度和迟到隐藏；非截图路径拒绝写入剪贴板。
  * [POS]: 不改既有宿主测试；真实命中和预览由 browser-annotation-smoke.mjs 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -49,7 +49,7 @@ test('原生按键使用同一保护，失焦或退出不残留暂停状态', as
   assert.ok(commands.some(command => command.expression?.includes('__annotation.suspend(true)')))
 })
 function surfaceFixture() {
-  const { AnnotationSurface } = load('annotation-surface', { '../../platform': {}, './annotation-properties': properties })
+  const { AnnotationSurface } = load('annotation-surface', { electron: { nativeTheme: { shouldUseDarkColors: false } }, '../../platform': {}, './annotation-properties': properties })
   const surface = Object.create(AnnotationSurface.prototype), calls = []
   Object.assign(surface, { ready: Promise.resolve(), disposed: false, visibilityGeneration: 0, view: {
     webContents: { setZoomFactor() {} }, setBounds: bounds => calls.push(['bounds',bounds]), setBorderRadius() {}, setVisible: value => calls.push(['visible',value]),

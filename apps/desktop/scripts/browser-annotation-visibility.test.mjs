@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 生产网页批注/原生工具条运行时与暂停逐帧重绘的隔离 DOM。
+ * [INPUT]: 生产网页批注/原生工具条运行时与系统主题替身与暂停逐帧重绘的隔离 DOM。
  * [OUTPUT]: 验证未发送标记同步恢复、主动隐藏优先，以及剪贴板复制成功提示独立消退且不发送批注。
  * [POS]: 不访问用户页面，不调用系统剪贴板；覆盖显示状态而非只检查草稿数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -73,7 +73,7 @@ test('目标离屏时恢复装饰层不能把编号强行显示到视口外', t 
 test('截图成功提示留在可信工具条，普通更新不清除，定时结束只收起提示', t => {
   const path = new URL('../src/main/browser/annotation-surface.ts',import.meta.url)
   const code = ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
-  const module = {exports:{}}, dependencies = {'../../platform':{},'./annotation-properties':{}}
+  const module = {exports:{}}, dependencies = {electron:{nativeTheme:{shouldUseDarkColors:false}},'../../platform':{},'./annotation-properties':{}}
   new Function('require','exports','module',code+'\nmodule.exports.testSurface={surfaceHtml,surfaceRuntime};')(id => dependencies[id] ?? require(id),module.exports,module)
   const {surfaceHtml,surfaceRuntime} = module.exports.testSurface
   const dom = new JSDOM(surfaceHtml('toolbar'),{runScripts:'outside-only'})

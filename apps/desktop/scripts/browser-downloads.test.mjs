@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖浏览器宿主、下载事件与界面缩放替身。
+ * [INPUT]: 依赖浏览器宿主、下载事件与支持原生圆角的视图替身。
  * [OUTPUT]: 用 POSIX 和 Windows 路径验证重名避让、下载目录、在途路径预留、通知与语言切换。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -41,6 +41,7 @@ function fixture({ locale = 'zh-CN', pathApi, downloads }) {
     }
     setVisible() {}
     setBounds() {}
+    setBorderRadius() {}
   }
   const sessions = new Map()
   const session = {
