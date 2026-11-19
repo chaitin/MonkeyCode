@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、输入框、发送编排和贴底库，生产 CSS 与隔离预览运行时。
- * [OUTPUT]: 验证真实点击/Enter 发送时气泡动画完整可见、发送后靠上但不贴顶、短回复消耗留白、长回复继续跟随、快速/延迟回执、多行输入收缩、窗口改高与手动退出；历史导航清除留白。
+ * [OUTPUT]: 验证真实点击/Enter 发送时气泡动画完整可见、发送后靠上但不贴顶、短回复与插队共用原留白、长回复继续跟随、快速/延迟回执、多行输入收缩、窗口改高与手动退出；历史导航清除留白。
  * [POS]: node apps/web/test/transcript-scroll.browser.mjs；只替换入队应答，不调用模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -147,6 +147,16 @@ try {
     await bottom()
     assert.ok(Math.abs(await userTop() - sentTop) < 3, '短回复在下方展开，不逐字推走新消息')
     assert.ok(await padding() < initialPadding, '回复占用下方留白，不叠加空白')
+    const original = page.locator('[data-role="user"][data-message-id]').last()
+    const originalId = await original.getAttribute('data-message-id')
+    await input.fill('再看看')
+    await input.press('Enter')
+    await page.locator('[data-role="user"][data-message-id]').filter({ hasText: '再看看' }).waitFor()
+    await bottom()
+    await settle()
+    const originalTop = await scroller.locator('[data-message-id="' + originalId + '"]').evaluate(row => row.getBoundingClientRect().top - row.closest('.chat-scroll').getBoundingClientRect().top)
+    assert.ok(Math.abs(originalTop - sentTop) < 3, '插队追加在后面，不能拉回历史或再次上顶')
+    await arrived(1)
     await page.screenshot({ path: join(output, `${reducedMotion}-anchored.png`), animations: 'disabled' })
     await page.evaluate(() => window.transcriptScroll.appendReply())
     await bottom()
