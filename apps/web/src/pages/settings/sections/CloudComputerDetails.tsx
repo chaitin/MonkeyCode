@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号详情、运行时能力与操作记录 API，复用设备页的幂等更新入口。
  * [OUTPUT]: 显示规格、采样用量、预付账务、版本及操作记录。按本机时区显示时间，读取失败保留实例快照。
- * [POS]: 云电脑详情和已停止实例的版本更新入口；当前连接状态与历史操作成功分开呈现。
+ * [POS]: 云电脑详情和已停止实例的版本更新入口；实例生命周期与列表共用判断，历史操作单独展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
@@ -51,7 +51,7 @@ export function CloudComputerDetails({ initial, client, canChange, onUpgrade, ac
     usage?.memory_bytes != null && t(p + 'usedMemory', { memory: Number((usage.memory_bytes / 1024 ** 3).toFixed(2)) }),
   ].filter(Boolean).join(' · ')
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}><DialogContent className="max-h-[85vh] overflow-auto sm:max-w-md">
-    <DialogHeader><DialogTitle className="break-words pr-6">{environment.name}</DialogTitle><DialogDescription>{status === 'offline' ? t(p + 'offlineHint') : t(`${p}states.${status}`)}</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle className="break-words pr-6">{environment.name}</DialogTitle><DialogDescription>{t(`${p}states.${status}`)}</DialogDescription></DialogHeader>
     {error && <p role="alert" className="text-sm text-destructive">{t(`${p}errors.${error}`, { defaultValue: t(`${p}errors.unavailable`) })}</p>}
     <dl className="flex flex-wrap justify-between gap-x-4 gap-y-2 rounded-lg bg-muted/35 p-3 text-sm">
       <dt className="text-muted-foreground">{t(`${p}spec`)}</dt><dd>{t(`${p}resources`, { cpu: environment.spec.resource.cpu_millis / 1000, memory: Number((environment.spec.resource.memory_bytes / (1024 ** 3)).toFixed(2)) })}</dd>

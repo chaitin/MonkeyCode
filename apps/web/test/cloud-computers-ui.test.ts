@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实云电脑 hook、添加入口与管理视图，使用可控账号和控制面替身。
- * [OUTPUT]: 验证紧凑目录、共享选择框提交规格与估价、按代次更新、设备身份去重、连接门禁、回执丢失重试及账号隔离。
+ * [OUTPUT]: 验证紧凑目录、共享选择框提交规格与估价、按代次更新、设备身份去重、按设备 ID 打开、回执丢失重试及账号隔离。
  * [POS]: 云电脑设备页交互回归；替换弹窗原语，不绕过业务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,11 +42,12 @@ async function fixture(t: TestContext, options: { environment?: CloudEnvironment
     send: async record => { sent.push(record); return receipt() },
   }
   const Plain = ({ children }: React.PropsWithChildren) => React.createElement('div', null, children)
+  const devices = { open: async (id: string) => { opened.push(id) } }
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@/entities/account/store': { useAuth: account }, '@/services/environments': { environmentClient: () => client },
-    '@/services/host': { host: { devices: { open: async (id: string) => { opened.push(id) } } } },
+    '@/services/host': { host: { devices } },
     '../ResourceEditor': { ResourceActions: Plain },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/input': { Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => React.createElement('input', props) },
@@ -70,7 +71,7 @@ async function fixture(t: TestContext, options: { environment?: CloudEnvironment
   const buttons = (key: string) => [...node.querySelectorAll('button')].filter(button => button.textContent === key)
   const click = async (key: string, last = false) => { const button = last ? buttons(key).at(-1) : buttons(key)[0]; assert.ok(button, `missing ${key}`); await React.act(async () => button.click()) }
   const refresh = async () => { await React.act(async () => state.refresh()) }
-  return { node, buttons, click, refresh, listReads, state: () => state, account, client, prepared, sent, opened, listing: (value: typeof listing) => { listing = value } }
+  return { node, buttons, click, refresh, listReads, state: () => state, account, client, prepared, sent, devices, opened, listing: (value: typeof listing) => { listing = value } }
 }
 
 test('creation is offered only after the account API is available and requires an explicit specification version', async t => {
@@ -213,8 +214,8 @@ test('cloud device identities include unvisited pages and survive pagination and
   assert.equal(f.state().machineIds.size, 0)
 })
 
-test('successful history does not imply a ready connection and an empty history page can go back', async t => {
-  const f = await fixture(t, { environment: { ...e, connectable: false } })
+test('details show the current operation independently of successful history and paginate back', async t => {
+  const f = await fixture(t, { environment: { ...e, desired: 'stopped', generation: 4, connectable: false } })
   f.client.operations = async (_id, page = 1) => ({ data: { items: page === 1 ? Array.from({ length: 20 }, (_, index) => ({
     id: `op-${index}`, environment_id: e.id, generation: index + 1, desired: 'running' as const,
     status: 'succeeded' as const, reason: '', created_at: '2026-11-05T09:50:07.435969Z', finished_at: null,
@@ -223,7 +224,7 @@ test('successful history does not imply a ready connection and an empty history 
   await f.click(e.name)
   const dialog = f.node.querySelector('[role=dialog]')!
   assert.match(dialog.textContent ?? '', /cloudComputers\.resources cpu=2 memory=4/)
-  assert.match(dialog.textContent ?? '', /states.connecting/)
+  assert.match(dialog.textContent ?? '', /states\.stopping/)
   assert.match(dialog.textContent ?? '', /operationStates.succeeded/)
   assert.equal(dialog.querySelectorAll('time').length, 20)
   assert.equal(f.buttons('settings.devices.openAction').length, 0)
@@ -235,29 +236,39 @@ test('successful history does not imply a ready connection and an empty history 
   assert.equal(dialog.querySelectorAll('time').length, 20)
 })
 
-test('a stale observation explains why Open is unavailable until a fresh ready observation arrives', async t => {
+test('an expired running report still opens the bound device through the host', async t => {
   const f = await fixture(t, { environment: { ...e, stale: true, connectable: false, runtime_ready: false } })
-  const status = f.node.querySelector('[data-cloud-status=offline]')
-  assert.ok(status)
-  assert.equal(status.textContent, 'settings.cloudComputers.states.offline')
-  assert.equal(status.getAttribute('title'), 'settings.cloudComputers.offlineHint')
-  assert.equal(f.buttons('settings.devices.openAction').length, 0)
+  await f.click('settings.devices.openAction')
+  assert.deepEqual(f.opened, [e.machine_id])
   await f.click(e.name)
-  assert.match(f.node.querySelector('[role=dialog]')?.textContent ?? '', /cloudComputers\.offlineHint/)
+  assert.match(f.node.querySelector('[role=dialog]')?.textContent ?? '', /states\.running/)
+})
+
+test('a running computer gains the Open action when its device ID arrives', async t => {
+  const f = await fixture(t, { environment: { ...e, machine_id: null, connectable: false, runtime_ready: false } })
+  assert.equal(f.node.querySelector('[data-cloud-status=running]')?.textContent, 'settings.cloudComputers.states.running')
+  assert.equal(f.buttons('settings.devices.openAction').length, 0)
   f.listing({ data: { items: [e], page: 1, page_size: 20 } }); await f.refresh()
-  assert.equal(f.node.querySelector('[data-cloud-status=offline]'), null)
   assert.equal(f.buttons('settings.devices.openAction')[0]?.disabled, false)
 })
 
-test('process running waits for readiness; read failures preserve the snapshot but disable opening', async t => {
-  const f = await fixture(t, { environment: { ...e, connectable: false } })
-  assert.equal(f.buttons('settings.devices.openAction').length, 0)
-  assert.match(f.node.textContent ?? '', /states.connecting/)
-  f.listing({ data: { items: [e], page: 1, page_size: 20 } }); await f.refresh()
+test('a fresh running report can open without readiness flags; a list failure disables the cached action', async t => {
+  const f = await fixture(t, { environment: { ...e, stale: false, connectable: false, runtime_ready: false } })
   await f.click('settings.devices.openAction'); assert.deepEqual(f.opened, ['machine'])
   f.listing({ data: null, error: { code: 'unavailable', uncertain: false } }); await f.refresh()
   assert.match(f.node.textContent ?? '', /项目 A/)
   assert.equal(f.buttons('settings.devices.openAction')[0].disabled, true)
+})
+
+test('a rejected device open can be retried when the host comes back online', async t => {
+  const f = await fixture(t, { environment: { ...e, stale: true, connectable: false, runtime_ready: false } })
+  t.mock.method(f.devices, 'open', async () => { throw new Error('device_offline') }, { times: 1 })
+  await f.click('settings.devices.openAction')
+  assert.equal(f.node.querySelector('[role=alert]')?.textContent, 'settings.cloudComputers.openFailed')
+  assert.deepEqual(f.opened, [])
+  await f.click('settings.devices.openAction')
+  assert.equal(f.node.querySelector('[role=alert]'), null)
+  assert.deepEqual(f.opened, [e.machine_id])
 })
 
 test('stop and delete require separate confirmations and preserve the observed generation', async t => {

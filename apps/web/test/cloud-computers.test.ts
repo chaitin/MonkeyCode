@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖真实云电脑客户端、协议状态函数、可控账号请求与持久记录替身。
- * [OUTPUT]: 验证跨页设备身份索引、发送前落盘、响应丢失或契约错误后的原键恢复、同键请求合并、账号隔离和代次就绪判断。
+ * [OUTPUT]: 验证跨页设备身份索引、发送前落盘、响应丢失或契约错误后的原键恢复、同键请求合并、账号隔离和生命周期判断。
  * [POS]: 云电脑控制面恢复回归；不访问真实账号或创建云资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { environmentHourlyEstimate, environmentCanStart, environmentConnectable, environmentState, isEnvironmentName, type CloudEnvironment, type EnvironmentResult, type EnvironmentReceipt } from '../../../packages/protocol/src/environments.ts'
+import { environmentHourlyEstimate, environmentState, isEnvironmentName, type CloudEnvironment, type EnvironmentResult, type EnvironmentReceipt } from '../../../packages/protocol/src/environments.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 import type { EnvironmentClient, PendingEnvironmentChange } from '../src/services/environments/index.ts'
 
@@ -187,14 +187,16 @@ test('only identical submissions share a saved key; starting an existing namesak
   assert.equal(f.rows.has(first.key), true)
 })
 
-test('old observations and process running do not imply a connectable device', () => {
-  assert.equal(environmentConnectable(environment), true)
-  for (const changed of [{ connectable: false }, { runtime_ready: false }, { stale: true }, { machine_id: null }, { observed_generation: 2 }]) assert.equal(environmentConnectable({ ...environment, ...changed }), false)
-  assert.equal(environmentState({ ...environment, connectable: false }), 'connecting')
+test('lifecycle shows the requested operation until its generation is confirmed', () => {
+  assert.equal(environmentState({ ...environment, phase: 'pending', observed_generation: 0 }), 'starting')
+  assert.equal(environmentState({ ...environment, generation: 4 }), 'starting')
+  assert.equal(environmentState({ ...environment, desired: 'stopped', generation: 4 }), 'stopping')
   assert.equal(environmentState({ ...environment, desired: 'deleted', generation: 4 }), 'deleting')
-  assert.equal(environmentCanStart({ ...environment, desired: 'stopped', phase: 'stopped' }), true)
-  assert.equal(environmentCanStart({ ...environment, desired: 'stopped', phase: 'stopped', stale: true }), true)
-  assert.equal(environmentCanStart({ ...environment, desired: 'stopped', phase: 'stopped', generation: 4 }), false)
+  assert.equal(environmentState({ ...environment, desired: 'stopped', phase: 'stopped', stale: true }), 'stopped')
+  assert.equal(environmentState({ ...environment, desired: 'deleted', phase: 'failed' }), 'failed')
+})
+
+test('environment names use the device alias byte limit', () => {
   assert.equal(isEnvironmentName('中'.repeat(42) + 'ab'), true)
   for (const name of ['中'.repeat(43), '', ' name ', 'a\n', 'a\u0085b']) assert.equal(isEnvironmentName(name), false)
 })

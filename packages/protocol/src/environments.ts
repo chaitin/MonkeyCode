@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设备 UUID、名称校验、积分定点换算和服务端全局单价。兼容旧宿主目录显式关闭计费。
- * [OUTPUT]: 提供云电脑查询、幂等变更、回执类型与状态判断；包含全局规格、授权宿主、预付计费及停机更新。
+ * [OUTPUT]: 提供云电脑查询、规格、账务与幂等变更契约。列表和详情共用实例生命周期。
  * [POS]: 账号控制面契约；环境 ID 不替代 machine_id，202 不代表设备可连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -119,17 +119,9 @@ export function isEnvironmentMutation(value: unknown): value is EnvironmentMutat
     && typeof v.id === 'string' && environmentUUID.test(v.id)
     && Number.isSafeInteger(v.generation) && (v.generation as number) > 0
 }
-export function environmentConnectable(e: CloudEnvironment): boolean {
-  return e.connectable && e.runtime_ready && !e.stale && !!e.machine_id
-    && e.desired === 'running' && e.phase === 'running' && e.observed_generation === e.generation
-}
-export function environmentCanStart(e: CloudEnvironment): boolean {
-  return e.desired === 'stopped' && e.phase === 'stopped' && e.observed_generation === e.generation
-}
-export function environmentState(e: CloudEnvironment): EnvironmentPhase | 'offline' | 'connecting' {
-  if (e.observed_generation !== e.generation) return e.desired === 'deleted' ? 'deleting' : e.desired === 'stopped' ? 'stopping' : 'preparing'
-  if (e.phase === 'deleted' || e.phase === 'stopped' || e.phase === 'failed') return e.phase
-  if (e.stale) return 'offline'
-  if (e.phase === 'running' && !environmentConnectable(e)) return 'connecting'
-  return e.phase
+export function environmentState(e: CloudEnvironment) {
+  // --- 宿主确认当前操作后，上报目标状态或失败；等待期间显示操作进度。 ---
+  if (e.observed_generation === e.generation && (e.phase === e.desired || e.phase === 'failed')) return e.phase
+  if (e.desired === 'running') return 'starting'
+  return e.desired === 'stopped' ? 'stopping' : 'deleting'
 }
