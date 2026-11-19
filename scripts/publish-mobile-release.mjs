@@ -78,6 +78,25 @@ function validateIos(value) {
   }
 }
 function iosReady(ios) { try { validateIos(ios); return true } catch { return false } }
+/**
+ * 鸿蒙只有应用市场跳转链接，没有安装产物，也不从环境变量取：
+ * 内测期每个版本的市场链接都不同，必须由发布命令按版本显式给出。
+ */
+function httpsUrl(value, message) {
+  let url
+  try { url = new URL(value) } catch { throw new Error(message) }
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) throw new Error(message)
+  return url.href
+}
+function harmonyosMetadata(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('--add harmonyos 需要 --download-url 指定本版本的应用市场链接')
+  return { downloadUrl: httpsUrl(value.trim(), '--download-url 必须是无凭据的 HTTPS 地址') }
+}
+function validateHarmonyos(value) {
+  if (!value || typeof value !== 'object') throw new Error('鸿蒙下载元数据不完整')
+  return { downloadUrl: httpsUrl(value.downloadUrl, '鸿蒙下载地址必须是无凭据的 HTTPS 地址') }
+}
+function harmonyosReady(harmonyos) { try { validateHarmonyos(harmonyos); return true } catch { return false } }
 function validateInfo(info, version) {
   if (!info || info.version !== version || !validVersion(version) || info.tag !== `v${version}` || !/^[a-f\d]{40,64}$/.test(info.commit ?? '')) throw new Error('候选版本身份不合法')
   if (info.android) {
@@ -98,6 +117,7 @@ function validateInfo(info, version) {
     delete result.changelog.toTag
   }
   if (result.ios !== undefined) result.ios = validateIos(result.ios)
+  if (result.harmonyos !== undefined) result.harmonyos = validateHarmonyos(result.harmonyos)
   return result
 }
 /** CI 候选是 changelog 的唯一来源；校验其结构，但不写进发布状态。 */
@@ -113,7 +133,7 @@ function validateCandidate(value, version) {
 function checkPlatform(info, platform) {
   if (platform === 'android' && info.android?.artifacts?.length) return
   if (platform === 'ios' && iosReady(info.ios)) return
-  if (platform === 'harmonyos' && /^https:\/\//.test(info.harmonyos?.downloadUrl ?? '')) return
+  if (platform === 'harmonyos' && harmonyosReady(info.harmonyos)) return
   throw new Error(`${platform} 下载元数据未就绪，不能标注公开发布`)
 }
 function getInfo(archive, version) {
@@ -131,6 +151,7 @@ async function readArchive(store, { listTags, readCandidate, readPublished }) {
   // 1. 三个公开快照只用来取最大 updatedAt；release-ios.json 同时兜底旧版本的 iOS 跳转信息。
   let updatedAt = null
   const snapshotIos = {}
+  const snapshotHarmonyos = {}
   for (const platform of PLATFORMS) {
     const object = await store.get(`release-${platform}.json`)
     if (!object) continue
@@ -138,10 +159,12 @@ async function readArchive(store, { listTags, readCandidate, readPublished }) {
     const time = release?.updatedAt
     if (!Number.isFinite(Date.parse(time))) throw new Error('OSS 入口时间无效，不覆盖远端数据')
     if (!updatedAt || Date.parse(time) > Date.parse(updatedAt)) updatedAt = time
-    if (platform !== 'ios') continue
+    if (platform !== 'ios' && platform !== 'harmonyos') continue
     for (const [version, info] of Object.entries(release?.versions ?? {})) {
       // 旧快照可能缺渠道或链接不完整，忽略后由发布标记或环境变量补齐。
-      try { snapshotIos[version] = validateIos(info?.ios) } catch { /* 忽略无效历史 */ }
+      if (platform === 'ios') { try { snapshotIos[version] = validateIos(info?.ios) } catch { /* 忽略无效历史 */ } }
+      // 鸿蒙链接逐版本不同，发布标记是唯一真源；快照只作为标记丢失时的兜底。
+      else { try { snapshotHarmonyos[version] = validateHarmonyos(info?.harmonyos) } catch { /* 忽略无效历史 */ } }
     }
   }
 
@@ -154,7 +177,7 @@ async function readArchive(store, { listTags, readCandidate, readPublished }) {
   // 3. 版本元数据来自 CI 候选，平台归属与 iOS 渠道来自各 tag 自己的发布标记。
   const versions = {}
   for (const { tag, lastModified } of entries) {
-    const { platforms, ios: markerIos } = await readPublished(tag)
+    const { platforms, ios: markerIos, harmonyos: markerHarmonyos } = await readPublished(tag)
     const record = await readCandidate(tag)
     if (!record) {
       // 标记说它发布过，却读不到候选：宁可失败也不能用空元数据覆盖线上快照。
@@ -165,7 +188,8 @@ async function readArchive(store, { listTags, readCandidate, readPublished }) {
     const publishedAt = record.publishedAt ?? lastModified
     if (typeof publishedAt !== 'string' || !Number.isFinite(Date.parse(publishedAt))) throw new Error(`${tag} 无法确定首次发布时间（候选缺 publishedAt，目录也没有 Last-Modified）`)
     const ios = markerIos ?? snapshotIos[tag.slice(1)]
-    versions[tag.slice(1)] = { ...record, publishedAt, platforms, ...(ios ? { ios } : {}) }
+    const harmonyos = markerHarmonyos ?? snapshotHarmonyos[tag.slice(1)]
+    versions[tag.slice(1)] = { ...record, publishedAt, platforms, ...(ios ? { ios } : {}), ...(harmonyos ? { harmonyos } : {}) }
   }
   return { updatedAt, versions }
 }
@@ -194,7 +218,8 @@ export function candidateReader(environment = process.env, read = readRemote) {
 }
 
 /**
- * 每个 tag 目录下的一份小标记：该版本已发布到哪些平台，以及 iOS 使用哪个渠道和链接。
+ * 每个 tag 目录下的一份小标记：该版本已发布到哪些平台、iOS 使用哪个渠道和链接、
+ * 鸿蒙跳转哪个应用市场地址。
  *
  * 不放在中心状态文件里，因为五版窗口外的版本仍要被记住；也不写进 CI 候选，
  * 否则重跑 tag 构建会覆盖人工发布状态。文件很小，随 tag 生命周期存在。
@@ -215,11 +240,15 @@ export function publishedStore(environment = process.env, request = publicationR
       try { value = JSON.parse(result.bytes.toString('utf8')) } catch { throw new Error(`${tag} 的发布标记不是有效 JSON`) }
       const platforms = value?.platforms
       if (!Array.isArray(platforms) || platforms.some(platform => !PLATFORMS.includes(platform)) || new Set(platforms).size !== platforms.length) throw new Error(`${tag} 的发布标记平台列表无效`)
-      return { platforms, ...(value.ios === undefined ? {} : { ios: validateIos(value.ios) }) }
+      return {
+        platforms,
+        ...(value.ios === undefined ? {} : { ios: validateIos(value.ios) }),
+        ...(value.harmonyos === undefined ? {} : { harmonyos: validateHarmonyos(value.harmonyos) }),
+      }
     },
-    async write(tag, { platforms, ios }) {
+    async write(tag, { platforms, ios, harmonyos }) {
       const url = new URL(`release/${tag}/`, config.base).href + PUBLISHED_PATH
-      const record = { platforms: [...platforms], ...(ios ? { ios } : {}) }
+      const record = { platforms: [...platforms], ...(ios ? { ios } : {}), ...(harmonyos ? { harmonyos } : {}) }
       const body = Buffer.from(JSON.stringify(record, null, 2) + '\n')
       const result = await request(url, { method: 'PUT', ...options, body, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
       if (![200, 201, 204].includes(result.status)) throw new Error(`WebDAV 发布标记写入失败：HTTP ${result.status}`)
@@ -268,8 +297,9 @@ export function platformRelease(archive, platform, updatedAt) {
     for (const item of source.changelog.items) items.push(item)
     if (!source.platforms.includes(platform)) continue
     const { platforms: _platforms, ...info } = source
-    // iOS 跳转链接只对本平台快照有意义，避免其他平台客户端解析到不支持的商店地址。
+    // 商店跳转链接只对本平台快照有意义，避免其他平台客户端解析到不支持的商店地址。
     if (platform !== 'ios') delete info.ios
+    if (platform !== 'harmonyos') delete info.harmonyos
     releases.push([version, { ...info, changelog: { ...info.changelog, items } }])
     items = []
   }
@@ -379,6 +409,9 @@ export async function publishMobileRelease(command, options, { store, prepare = 
   // 显式渠道在标注 iOS 时按环境变量重新取链接；未指定则沿用发布标记里已记录的信息。
   const channel = options['ios-channel'] === undefined ? undefined : iosChannel(options['ios-channel'])
   if (channel && command === 'alter-platforms' && !(options.add ?? '').split(',').includes('ios')) throw new Error('--ios-channel 只能与 --add ios 一起使用')
+  // 鸿蒙内测每个版本的市场链接都不同，所以链接随命令给出，而不是从环境变量取。
+  const downloadUrl = options['download-url']
+  if (downloadUrl !== undefined && (command !== 'alter-platforms' || !platformList(options.add).includes('harmonyos'))) throw new Error('--download-url 只能与 --add harmonyos 一起使用')
   const dryRun = Boolean(options['dry-run'])
   listTags ??= tagLister(environment)
   readCandidate ??= candidateReader(environment, publicRead)
@@ -399,7 +432,7 @@ export async function publishMobileRelease(command, options, { store, prepare = 
         let info = validateInfo(candidate.info, version)
         const existing = archive.versions[version]
         // iOS 跳转链接是分发元数据，可随渠道调整，不参与“同版本”身份比对。
-        const identity = value => { const clone = structuredClone(value); delete clone.changelog; delete clone.platforms; delete clone.publishedAt; delete clone.ios; return JSON.stringify(clone) }
+        const identity = value => { const clone = structuredClone(value); delete clone.changelog; delete clone.platforms; delete clone.publishedAt; delete clone.ios; delete clone.harmonyos; return JSON.stringify(clone) }
         if (existing) {
           // 已登记过：只比身份和 APK。已发布过的以快照为准，未发布的采用本次参数。
           if (identity(existing) !== identity(info)) throw new Error('同版本身份或 APK 不同，拒绝覆盖正式版本')
@@ -442,12 +475,18 @@ export async function publishMobileRelease(command, options, { store, prepare = 
         if (add.some(platform => remove.includes(platform))) throw new Error('同一平台不能同时添加和移除')
         // 重新标注 iOS 时按本次渠道重新取链接；未指定渠道则沿用发布标记里已记录的信息。
         const ios = add.includes('ios') ? (channel ? iosMetadata(environment, channel) : info.ios ?? iosMetadata(environment)) : info.ios
-        const target = { ...info, ...(ios ? { ios } : {}) }
+        // 鸿蒙链接逐版本不同：显式 --download-url 覆盖，否则沿用标记里这一版记录的链接。
+        let harmonyos = info.harmonyos
+        if (add.includes('harmonyos')) {
+          if (downloadUrl !== undefined) harmonyos = harmonyosMetadata(downloadUrl)
+          else if (!harmonyos || !harmonyosReady(harmonyos)) throw new Error('--add harmonyos 需要 --download-url 指定本版本的应用市场链接')
+        }
+        const target = { ...info, ...(ios ? { ios } : {}), ...(harmonyos ? { harmonyos } : {}) }
         for (const platform of add) checkPlatform(target, platform)
         archive.versions[version] = { ...target, platforms: PLATFORMS.filter(platform => !remove.includes(platform) && (add.includes(platform) || info.platforms.includes(platform))) }
       }
       // 先把平台标记写进各自 tag（真源），再重建三个公开快照。
-      if (!dryRun) for (const record of Object.values(archive.versions)) await writePublished(record.tag, { platforms: record.platforms, ios: record.ios })
+      if (!dryRun) for (const record of Object.values(archive.versions)) await writePublished(record.tag, { platforms: record.platforms, ios: record.ios, harmonyos: record.harmonyos })
       await commitRelease(store, archive, now, publicRead, environment, dryRun, notes)
       if (dryRun) { log(`预演：${command} ${version}，不写 OSS`); return }
       // 别名放在快照之后：它只是给人工下载的固定入口，客户端更新仍只认平台快照里的带版本路径。
@@ -465,11 +504,11 @@ export async function publishMobileRelease(command, options, { store, prepare = 
 if (isMain(import.meta.url)) {
   try {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: Object.fromEntries([
-      ...['tag', 'version', 'published-platforms', 'add', 'remove', 'ios-channel'].map(key => [key, { type: 'string' }]),
+      ...['tag', 'version', 'published-platforms', 'add', 'remove', 'ios-channel', 'download-url'].map(key => [key, { type: 'string' }]),
       ...['dry-run', 'help'].map(key => [key, { type: 'boolean' }]),
     ]) })
     if (values.help || !positionals.length) {
-      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms> [--tag vYY.MDD.N | --version YY.MDD.N] [--ios-channel app-store|testflight] [--dry-run]\nchangelog 只认 CI 产物，不支持人工编辑；iOS 链接取 OTA_IOS_APP_STORE_URL / OTA_IOS_TESTFLIGHT_URL；配置优先取环境变量，其次读 $cwd/.env；示例见 mobile/docs/OTA.md')
+      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms> [--tag vYY.MDD.N | --version YY.MDD.N] [--ios-channel app-store|testflight] [--add harmonyos --download-url https://…] [--dry-run]\nchangelog 只认 CI 产物，不支持人工编辑；iOS 链接取 OTA_IOS_APP_STORE_URL / OTA_IOS_TESTFLIGHT_URL；鸿蒙应用市场链接逐版本不同，用 --download-url 指定；配置优先取环境变量，其次读 $cwd/.env；示例见 mobile/docs/OTA.md')
     } else {
       if (positionals.length !== 1) throw new Error('只允许一个子命令')
       // 先合并 .env 再取配置：命令行/CI 已设置的同名变量优先。

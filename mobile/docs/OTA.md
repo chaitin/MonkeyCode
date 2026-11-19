@@ -74,7 +74,7 @@ sync 主机需要 Java 和 Android SDK build-tools，通过 ANDROID_HOME / ANDRO
 
 WebDAV 的 `release/<tag>/.mobile-release-info/` 是 CI 原始候选，也是 changelog 的唯一来源：sync 从它读取并校验日志与实际 APK，生成平台快照时再按版本重新读取。候选不可被人工改写。
 
-发布状态没有中心文件，而是每个 tag 下的 `.mobile-release-info/published.json`：`{platforms:[...], ios?}`，只记录该版本发布到哪些平台以及 iOS 渠道链接（`{bundleId,channel,appStoreUrl?,testFlightUrl?}`）。版本表由 WebDAV `release/` 的 tag 目录、各 tag 的 CI 候选和发布标记共同重建；changelog 始终取自 CI 候选，不写进标记。标记读取或校验失败直接停止，不回退 OSS 或空状态。
+发布状态没有中心文件，而是每个 tag 下的 `.mobile-release-info/published.json`：`{platforms:[...], ios?, harmonyos?}`，只记录该版本发布到哪些平台、iOS 渠道链接（`{bundleId,channel,appStoreUrl?,testFlightUrl?}`）和鸿蒙应用市场地址（`{downloadUrl}`）。版本表由 WebDAV `release/` 的 tag 目录、各 tag 的 CI 候选和发布标记共同重建；changelog 始终取自 CI 候选，不写进标记。标记读取或校验失败直接停止，不回退 OSS 或空状态。鸿蒙链接逐版本不同，必须留在标记里，否则重建快照会丢；`release-harmonyos.json` 只在标记缺失时兜底。
 
 ### OSS 锁与权限要求
 
@@ -103,9 +103,12 @@ node scripts/publish-mobile-release.mjs sync --tag v26.1111.1
 node scripts/publish-mobile-release.mjs alter-platforms --version 26.1111.1 --add android
 node scripts/publish-mobile-release.mjs alter-platforms --version 26.1111.1 --add ios
 node scripts/publish-mobile-release.mjs alter-platforms --version 26.1111.1 --remove ios
+node scripts/publish-mobile-release.mjs alter-platforms --version 26.1111.1 --add harmonyos --download-url https://appgallery.huawei.com/app/C123456789
 ```
 
-`--add` / `--remove` 接受逗号分隔的 `android,ios,harmonyos`，同一平台不能同时增删。iOS 命令代表操作者已确认目标链接**实际可下载**：`--add ios` 默认按 `app-store` 渠道取 `OTA_IOS_APP_STORE_URL`；发布内测版时加 `--ios-channel testflight` 取 `OTA_IOS_TESTFLIGHT_URL`。渠道链接记录在该 tag 的发布标记里，后续重建沿用，只有显式指定 `--ios-channel` 才重新取。审核通过或仅上传 archive 不等于已上架。平台下载元数据不完整时拒绝添加。协议保留 `harmonyos` 标记，但没有鸿蒙官方下载信息时不能标注，本期也不提供鸿蒙安装器。
+`--add` / `--remove` 接受逗号分隔的 `android,ios,harmonyos`，同一平台不能同时增删。iOS 命令代表操作者已确认目标链接**实际可下载**：`--add ios` 默认按 `app-store` 渠道取 `OTA_IOS_APP_STORE_URL`；发布内测版时加 `--ios-channel testflight` 取 `OTA_IOS_TESTFLIGHT_URL`。渠道链接记录在该 tag 的发布标记里，后续重建沿用，只有显式指定 `--ios-channel` 才重新取。审核通过或仅上传 archive 不等于已上架。平台下载元数据不完整时拒绝添加。
+
+鸿蒙内测期每个版本的应用市场链接都不同，所以链接不用环境变量，而是随命令用 `--download-url` 逐版本给出（必须是无凭据的 HTTPS 地址），并记录在该 tag 的发布标记里：重建快照、重新标注同一版本时沿用，只有显式传参才覆盖。`--download-url` 只能与 `--add harmonyos` 一起使用；缺链接时拒绝标注。协议保留 `harmonyos` 标记，本期也不提供鸿蒙安装器，只有跳转应用市场。
 
 alter-platforms 每次从 WebDAV tag 目录、CI 候选和发布标记重建版本表，修改目标版本后写回标记，再重生成 OSS 三个平台快照；不下载 APK、不人工改写候选、不以旧版本 JSON 为真源。目标版本必须先 sync。标记已经保存但 OSS 发布中断时，重跑原命令可恢复；三平台文件不保证原子同时更新。
 

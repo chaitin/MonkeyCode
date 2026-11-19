@@ -46,9 +46,9 @@ function fixture(t) {
   })
   const dependencies = {
     store, environment: { OTA_PUBLIC_BASE_URL: 'https://download.example.invalid/mobile/', OTA_IOS_APP_STORE_URL: 'https://apps.apple.com/cn/app/id123456' }, log() {}, now: () => '2026-11-11T08:00:00Z',
-    // 真实流程里 CI 先上传候选，sync 才读得到；这里由 prepare 同步落盘。
+    // 真实流程里 CI 先上传候选，sync 才读得到；这里由 prepare 同步落盘，已种入的候选优先。
     async prepare(tag) {
-      const info = candidate(tag.slice(1))
+      const info = structuredClone(candidates.get(tag) ?? candidate(tag.slice(1)))
       candidates.set(tag, structuredClone(info))
       return { info, previousTag: 'v26.1110.1', files: [{ file, artifact: info.android.artifacts[0] }], cleanup() {} }
     },
@@ -56,8 +56,8 @@ function fixture(t) {
     async listTags() { return [...candidates.keys()].map(tag => ({ tag, lastModified: '2026-11-11T08:00:00Z' })) },
     async readCandidate(tag) { return candidates.has(tag) ? structuredClone(candidates.get(tag)) : null },
     // 每个 tag 一份发布标记，替代中心状态文件；除平台外还记住 iOS 渠道链接。
-    async readPublished(tag) { const value = published.get(tag); return { platforms: [...(value?.platforms ?? [])], ...(value?.ios ? { ios: structuredClone(value.ios) } : {}) } },
-    async writePublished(tag, record) { published.set(tag, { platforms: [...record.platforms], ...(record.ios ? { ios: structuredClone(record.ios) } : {}) }) },
+    async readPublished(tag) { const value = published.get(tag); return { platforms: [...(value?.platforms ?? [])], ...(value?.ios ? { ios: structuredClone(value.ios) } : {}), ...(value?.harmonyos ? { harmonyos: structuredClone(value.harmonyos) } : {}) } },
+    async writePublished(tag, record) { published.set(tag, { platforms: [...record.platforms], ...(record.ios ? { ios: structuredClone(record.ios) } : {}), ...(record.harmonyos ? { harmonyos: structuredClone(record.harmonyos) } : {}) }) },
   }
   const seedCandidate = info => candidates.set(info.tag, structuredClone(info))
   const setNotes = (version, items) => { notesOverride.set(version, [...items]); const c = candidates.get(`v${version}`); if (c) c.changelog = { ...c.changelog, items } }
@@ -71,6 +71,7 @@ function fixture(t) {
     locks: () => locks,
     candidateOf: tag => structuredClone(candidates.get(tag)),
     publishedOf: tag => [...(published.get(tag)?.platforms ?? [])],
+    marketOf: tag => (published.get(tag)?.harmonyos ? structuredClone(published.get(tag).harmonyos) : undefined),
     seedPublished: (tag, platforms) => published.set(tag, { platforms: [...platforms] }),
   }
 }
@@ -365,7 +366,7 @@ test('所有 dry-run 不取写锁、不写任何对象；非法平台与无下�
   await f.run('alter-platforms', { version: '26.1111.1', add: 'android', 'dry-run': true })
   assert.deepEqual(f.publishedOf('v26.1111.1'), previousPublished)
   assert.equal(f.locks(), locks)
-  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'harmonyos' }), /下载元数据/)
+  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'harmonyos' }), /--download-url/)
   assert.throws(() => platformList('android|ios'))
 })
 
@@ -523,6 +524,70 @@ test('CI 候选没有 iOS 信息时按环境变量补齐，后续版本重建不
   f.dependencies.now = () => '2026-11-12T08:00:00Z'
   await f.run('sync', { tag: 'v26.1111.2', 'published-platforms': 'android' })
   assert.deepEqual(f.release('ios').versions['26.1111.1'].ios, expected)
+})
+
+test('鸿蒙链接逐版本由 --download-url 给出，写进发布标记后重建不丢，也不进其他平台快照', async t => {
+  const f = fixture(t)
+  await f.run('sync', { tag: 'v26.1111.1' })
+  // 链接是必需参数：缺失、非 HTTPS、带凭据、配错平台都直接拒绝。
+  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'harmonyos' }), /--download-url/)
+  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'harmonyos', 'download-url': 'http://appgallery.huawei.com/app/C1' }), /HTTPS/)
+  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'harmonyos', 'download-url': 'https://user:pass@appgallery.huawei.com/app/C1' }), /HTTPS/)
+  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'android', 'download-url': 'https://appgallery.huawei.com/app/C1' }), /--add harmonyos/)
+  await assert.rejects(f.run('sync', { tag: 'v26.1111.1', 'download-url': 'https://appgallery.huawei.com/app/C1' }), /--add harmonyos/)
+
+  const first = 'https://appgallery.huawei.com/app/C1111'
+  await f.run('alter-platforms', { version: '26.1111.1', add: 'harmonyos', 'download-url': first })
+  assert.deepEqual(f.release('harmonyos').versions['26.1111.1'].harmonyos, { downloadUrl: first })
+  assert.equal(f.release('harmonyos').latest.version, '26.1111.1')
+  assert.deepEqual(f.marketOf('v26.1111.1'), { downloadUrl: first })
+
+  // 预演不写标记；也不改这一版已记录的链接。
+  const writes = f.writes.length
+  await f.run('alter-platforms', { version: '26.1111.1', add: 'harmonyos', 'download-url': 'https://appgallery.huawei.com/app/C9999', 'dry-run': true })
+  assert.equal(f.writes.length, writes)
+  assert.deepEqual(f.marketOf('v26.1111.1'), { downloadUrl: first })
+
+  // 只有本平台快照带鸿蒙跳转；Android 客户端不会解析到应用市场地址。
+  await f.run('alter-platforms', { version: '26.1111.1', add: 'android' })
+  assert.equal(f.release().versions['26.1111.1'].harmonyos, undefined)
+  // 重新标注鸿蒙时不必重复给链接：标记里这一版记录的链接会被沿用，不会串到下个版本。
+  await f.run('alter-platforms', { version: '26.1111.1', add: 'harmonyos' })
+  assert.deepEqual(f.release('harmonyos').versions['26.1111.1'].harmonyos, { downloadUrl: first })
+
+  // 内测每版链接不同：下一版用新的 --download-url，旧版保持自己的链接。
+  f.dependencies.now = () => '2026-11-12T08:00:00Z'
+  await f.run('sync', { tag: 'v26.1111.2' })
+  const second = 'https://appgallery.huawei.com/app/C2222'
+  await f.run('alter-platforms', { version: '26.1111.2', add: 'harmonyos', 'download-url': second })
+  const versions = f.release('harmonyos').versions
+  assert.equal(versions['26.1111.2'].harmonyos.downloadUrl, second)
+  assert.equal(versions['26.1111.1'].harmonyos.downloadUrl, first)
+  assert.equal(f.release('harmonyos').latest.version, '26.1111.2')
+
+  // CI 候选自带 harmonyos 时同样可用，不必再传 --download-url。
+  const seeded = f.candidate('26.1111.3')
+  seeded.harmonyos = { downloadUrl: 'https://appgallery.huawei.com/app/C3333' }
+  f.seedCandidate(seeded)
+  await f.run('sync', { tag: 'v26.1111.3' })
+  await f.run('alter-platforms', { version: '26.1111.3', add: 'harmonyos' })
+  assert.equal(f.release('harmonyos').versions['26.1111.3'].harmonyos.downloadUrl, 'https://appgallery.huawei.com/app/C3333')
+})
+
+test('旧发布标记没有鸿蒙链接时，用现有 release-harmonyos.json 兜底重建', async t => {
+  const f = fixture(t)
+  const updatedAt = '2026-11-11T08:00:00Z'
+  f.seedCandidate(f.candidate('26.1111.1'))
+  f.seedPublished('v26.1111.1', ['harmonyos'])
+  f.objects.set('release-harmonyos.json', Buffer.from(JSON.stringify({
+    platform: 'harmonyos', updatedAt, latest: { version: '26.1111.1', versionCode: 26111101 },
+    versions: {
+      '26.1111.1': { version: '26.1111.1', publishedAt: updatedAt, changelog: { items: ['1'] },
+        harmonyos: { downloadUrl: 'https://appgallery.huawei.com/app/C1111' } },
+    },
+  })))
+  await f.run('sync', { tag: 'v26.1111.2', 'published-platforms': 'android' })
+  assert.deepEqual(f.release('harmonyos').versions['26.1111.1'].harmonyos, { downloadUrl: 'https://appgallery.huawei.com/app/C1111' })
 })
 
 test('旧发布标记没有 iOS 链接时，用现有 release-ios.json 兜底重建', async t => {

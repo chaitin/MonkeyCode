@@ -69,7 +69,7 @@ OTA_PUBLIC_BASE_URL 与 APP_RELEASE_URL 指向同一公开 HTTPS 目录，不带
 
 1. bucket **必须从未启用版本控制**。已经启用或暂停版本控制均不符合发布锁要求，脚本会拒绝写入。
 2. RAM 需要 bucket 级 oss:GetBucketVersioning、目标 prefix 的 GetObject/PutObject；DeleteObject 可仅授予 .mobile-publish.lock。不再列举 OSS，不需要 oss:ListObjects。
-3. OSS 仅保存 APK、release-<platform>.json 和私有发布锁，不再读写 versions/*.json。版本历史与平台状态由 WebDAV tag 目录、各 tag 的 CI 候选和 `.mobile-release-info/published.json` 发布标记重建；标记只存 platforms 与 iOS 渠道链接，不含 changelog，文案始终取自各 tag 的 CI 候选。写标记需强 ETag/条件 PUT，不能将该目录匿名公开；也不改 CI tag 候选。
+3. OSS 仅保存 APK、release-<platform>.json 和私有发布锁，不再读写 versions/*.json。版本历史与平台状态由 WebDAV tag 目录、各 tag 的 CI 候选和 `.mobile-release-info/published.json` 发布标记重建；标记只存 platforms、iOS 渠道链接与鸿蒙应用市场链接，不含 changelog，文案始终取自各 tag 的 CI 候选。写标记需强 ETag/条件 PUT，不能将该目录匿名公开；也不改 CI tag 候选。
 4. APK 使用 immutable 长缓存；JSON 使用 `no-cache` 和 ETag。CDN 必须尊重 JSON 重验证，公开地址不得跳转到登录页或其他地址。
 
 ## 2. 准备两端日志并推送 tag
@@ -171,7 +171,7 @@ node scripts/publish-mobile-release.mjs sync --tag "$TAG"
 ```text
 apk/MonkeyAI-26.1111.2-android-arm64.apk
   └─ 验证 APK 公开下载内容
-WebDAV release/<tag>/.mobile-release-info/published.json（platforms 与 iOS 渠道链接，不含 changelog；写入后读回核验）
+WebDAV release/<tag>/.mobile-release-info/published.json（platforms、iOS 渠道链接与鸿蒙应用市场链接，不含 changelog；写入后读回核验）
 release-android.json / release-ios.json / release-harmonyos.json
   └─ 内嵌最新版本及日志、下载元数据，每份上传后核验公开内容
 apk/MonkeyAI-latest.apk
@@ -219,6 +219,17 @@ node scripts/publish-mobile-release.mjs alter-platforms --version "$VERSION" --a
 ```
 
 渠道与链接记录在该 tag 的发布标记里：未显式传 --ios-channel 时沿用已记录信息，后续 sync/alter 不会退回其他渠道。执行后，若该版为最高 iOS 已发布版本，release-ios.json.latest 才推进。iOS 不下载 IPA，只跳商店或 TestFlight；缺失下载信息不能用日志编辑补写，需重新标注或修正环境变量，不要手改快照。
+
+### 开放鸿蒙：逐版本指定应用市场链接
+
+鸿蒙内测期每个版本的华为应用市场链接都不同，链接不来自环境变量，而是随命令用 `--download-url` 给出；只接受无凭据的 HTTPS 地址，缺链接会拒绝标注。
+
+```bash
+node scripts/publish-mobile-release.mjs alter-platforms --version "$VERSION" --add harmonyos --download-url https://appgallery.huawei.com/app/C123456789 --dry-run
+node scripts/publish-mobile-release.mjs alter-platforms --version "$VERSION" --add harmonyos --download-url https://appgallery.huawei.com/app/C123456789
+```
+
+链接写入该 tag 的发布标记 `harmonyos.downloadUrl`，重新标注同一版本或后续重建三份快照时沿用，不会串到别的版本；要改就再传一次 `--download-url`。`--download-url` 只能与 `--add harmonyos` 一起使用。鸿蒙不下载 HAP，只在更新提示里跳转应用市场。
 
 ### 检查公开结果
 
