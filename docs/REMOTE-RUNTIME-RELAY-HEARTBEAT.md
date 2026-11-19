@@ -4,6 +4,23 @@
 
 **目标是在控制通道可恢复的短暂停顿期间保住原连接。** relay 每 15 秒探测一次。上次确认设备可达后，连续 45 秒没有收到有效 Pong，才按失联回收该设备路由。控制连接明确关闭、控制事件流终止或设备授权撤销时，仍立即结束对应路由。[远程运行时协议](REMOTE-RUNTIME-BACKEND.md)
 
+## 独立升级兼容性
+
+2026-11-19 用四种版本组合分别验证了桌面托管和独立设备授权两种模式，共八组。旧 runtime 取发布标签 `v26.1119.1`（`209e7395`），修复版取 `2bcaa23d`。旧 relay 取修复前的提交 `fca31afb`，修复版取 `a8f2e13e`。两端沿用 tunnel v1、ACP v1 和 runtime API v1。本次心跳修复沿用现有设备证明、票据和数据库结构。
+
+| runtime | relay | 上线后空闲 65 秒 | 随后暂停控制通道读取 30 秒再恢复 |
+| --- | --- | --- | --- |
+| 旧版 | 旧版 | 原连接可用 | runtime 自动重新上线，路由代次从 1 变为 2 |
+| 旧版 | 修复版 | 原连接可用 | runtime 自动重新上线，路由代次从 1 变为 2 |
+| 修复版 | 旧版 | 原连接可用 | runtime 自动重新上线，路由代次从 1 变为 2 |
+| 修复版 | 修复版 | 原连接可用 | 原 ACP 连接和票据继续可用，路由代次保持为 1 |
+
+每组使用对应提交的 runtime 远程服务、relay 和隔离 PostgreSQL。测试预置设备授权与一个已有会话，通过真实 WebSocket 握手、签名票据、ACP `session/list` 和 HTTP 队列读取核对目标设备及会话。空闲前后均使用原连接。故障注入只暂停 runtime 读取控制 WebSocket，数据通道照常工作。发生重连的六组均使用新票据重新打开 ACP，读回同一会话，队列返回 200。测试没有运行模型任务，也没有覆盖部署时进程重启的在途请求。
+
+新版 runtime 仍响应旧 relay 主动发出的 Ping，也能读取旧 relay 的控制心跳。旧 runtime 保留自己的 yamux 主动探测。任一端仍为旧版时，一次探测应答超时就可能关闭原连接。可以先部署 relay，再逐台替换 runtime。两端都更新后，才在上述 30 秒停顿中保住原连接。
+
+表中旧 relay 已支持独立设备授权。更早的服务端如果缺少 `runtime_relay` 或 `device_grant` 能力，独立 runtime 无法发布设备。
+
 ## 故障怎样传到桌面
 
 桌面和执行端 runtime 分别连接 relay。runtime 的控制通道承载 ACP 会话和授权通知，数据通道承载队列、历史等 HTTP 读取。一次控制探测触发 `closeRoute` 后，relay 会同时回收该代次（`lease_epoch`）的两条通道和观察连接。桌面正在读取的请求可能随之出现 `Failed to fetch`。[路由回收实现](https://github.com/chaitin/MonkeyCode/blob/1992e87a7a6344cdcac58dc2b0426136046f5b40/monkeyai/backend/internal/relay/service.go#L274-L318)

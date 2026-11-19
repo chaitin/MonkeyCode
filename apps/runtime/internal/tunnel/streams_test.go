@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 WebSocket、yamux 对端和标准库的关闭错误。
-// [OUTPUT]: 验证控制流漏回 Pong 后仍可读写，以及各通道的脱敏日志分类。
+// [OUTPUT]: 验证执行端回应旧 relay 的 Ping、控制流容忍漏回 Pong，以及各通道的脱敏日志分类。
 // [POS]: 隧道传输诊断回归，与端点的实际断线恢复测试互补。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package tunnel
@@ -56,6 +56,11 @@ func TestControlStreamSurvivesOneMissingPong(t *testing.T) {
 		stream, err := peer.AcceptStream()
 		if err == nil {
 			defer stream.Close()
+			// 旧 relay 主动探测。执行端关闭主动保活后仍须回 Pong。
+			if _, err := peer.Ping(); err != nil {
+				t.Errorf("执行端没有回应 relay 的 Ping: %v", err)
+				return
+			}
 			_, _ = io.Copy(stream, stream)
 		}
 	}))

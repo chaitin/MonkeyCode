@@ -49,7 +49,7 @@
 - `REMOTE-DESIGN-PLAN.md`：桌面互连设计的实现与验收边界；命令、上传和结果查询复用既有组件，保留权限、修订与执行端导出。
 - `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、设备码必需权限与兼容权限、授权族绑定、租约、文件代理及会话宿主；在线能力变化重新协商，传输协议跟随 server 的 HTTP/HTTPS 配置。
 - `REMOTE-RUNTIME-BACKEND-FIXES.md`：PR #1401 的当前联调状态；记录五组关键回归、开发来源及双机会话和文件读取通过，记录控制探测对短暂停顿的兼容缺口及待验收范围。
-- `REMOTE-RUNTIME-RELAY-HEARTBEAT.md`：交给 MonkeyCode 后端的控制隧道修复说明，定位探测提前关闭路由的代码，约定失联窗口、关闭原因日志与故障隔离验收。
+- `REMOTE-RUNTIME-RELAY-HEARTBEAT.md`：控制隧道失联窗口、关闭原因日志和故障隔离验收。记录新旧 runtime 与 relay 独立升级时的连接与恢复结果。
 - `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排互控、独立运行、Mobile 和更新；一期收尾区分用户已确认问题、部署缺口、待验收流程与暂缓项。
 - `REMOTE-RUNTIME-SCENARIOS.md`：Mac、Win、Headless、Mobile 的操作与故障验收；覆盖旧会话、数据归属、审批、文件和身份隔离。
 - `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron、双机联调与 115 历史证据；记录 rebase 后的授权合并、构建和回归，以及能力协商、发现恢复、文件域名刷新和测试包边界；区分桌面连接、执行端控制与数据断线，说明会话读取日志的版本要求、请求关联与阶段边界。
