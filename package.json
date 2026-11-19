@@ -21,6 +21,7 @@
     "browser:smoke": "pnpm browser:prepare && node scripts/browser-smoke.mjs",
     "test:browser": "pnpm --filter @monkeyai/browser-extension test && go -C apps/browser-native-host test -p 4 ./...",
     "engine": "node scripts/engine.mjs",
+    "engine:check": "node scripts/engine-models.mjs",
     "dpapi": "node scripts/dpapi.mjs",
     "test:dpapi": "go -C apps/dpapi vet ./... && go -C apps/dpapi test -p 4 ./...",
     "runtime:go": "node scripts/runtime-go.mjs",

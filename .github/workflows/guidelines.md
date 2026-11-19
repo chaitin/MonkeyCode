@@ -24,7 +24,7 @@ iOS job 与 Android 同口径：日常包不做正式签名。iOS 在「安装 P
 - `runtime.yml`：Linux x64 与 ARM64 单文件的 tag 发行及手动构建。每个矩阵任务按目标架构打包、验收并上传。ARM64 的安装验收通过 QEMU 在 x64 runner 上运行。发布步骤输出 `configured`（`MONKEYAI_RUNTIME_UPLOAD_URL` 或 `ARTIFACTS_WEBDAV` 任一非空即为真），配了就跳过随后的 `upload-artifact`，与 desktop.yml 同一套「脚本输出 rather than 在 if 里引用 Secret」的写法；未配置（或手动触发但不发布）时仍归档到 GitHub artifact。顶层 env 只有 `PNPM_CONFIG_REGISTRY` 与 `NPM_CONFIG_REGISTRY`（华为云 npm 镜像），覆盖 `pnpm install` 与打包脚本里的 npm CLI；Go 依赖仍走默认源，尚未配 `GOPROXY`。
 
 - `ci-image.yml`：仅 main 分支上镜像相关文件变更时触发，在 Linux x64 self-hosted runner 上构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
-- `ci.yml`：PR 与 main 的日常校验；quality、integration、ohos、windows、win7 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具与 Electron 文件网络回归；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞并在桌面集成测试前从持久缓存或镜像准备并启动锁定版本的 Electron，ohos 预检鸿蒙工具链并编译原生组件，check 汇总全部结果。
+- `ci.yml`：PR 与 main 的日常校验；quality、integration、ohos、windows、win7 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具与 Electron 文件网络回归；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 先按锁定引擎核对两份模型表，扫描依赖漏洞，并在桌面集成测试前从持久缓存或镜像准备并启动锁定版本的 Electron，ohos 预检鸿蒙工具链并编译原生组件，check 汇总全部结果。
 - `desktop.yml`：build 与 ohos 两个 job 当前用 `if: false` 临时停用（同样的目标由 build.yml 在 main/tag 上统一构建，避免 tag 重复跑一遍），恢复时删掉 if 行并同步去掉 build.yml 的 desktop/ohos job；原本职责是：现代四目标、Win7 与鸿蒙 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败；该步骤 `continue-on-error`，因为共享 runner 上原生弹窗的确认会超时（弹窗内容与退出码都对），失败只记 warning 不阻断发行，回归仍由 ci.yml 的 windows job 守，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
 手机端补充：两个 ohos job 额外使用 pnpm 10.32.1 安装 mobile 独立依赖，运行手机类型检查、Jest 与双端脚本测试。

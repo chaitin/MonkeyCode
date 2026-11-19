@@ -110,7 +110,7 @@ git add packages/protocol/src/engine-models.json apps/runtime/internal/models/en
 git commit -m "chore: 更新内置 Agent"
 ```
 
-`pnpm engine` 同步模型能力表（思考档位、上下文、输出上限、图片输入），两份副本一起写：前端用的 `packages/protocol/src/engine-models.json` 和 Go 内核嵌入的 `apps/runtime/internal/models/engine-models.json`。子模块指针及这两份能力表应在同一次提交中更新；两份不一致时 `pnpm test:runtime-go` 直接失败。
+`pnpm engine` 同步模型能力表（思考档位、上下文、输出上限、图片输入），两份副本一起写：前端用的 `packages/protocol/src/engine-models.json` 和 Go 内核嵌入的 `apps/runtime/internal/models/engine-models.json`。子模块指针及这两份能力表应在同一次提交中更新；运行 `pnpm engine:check` 可只读核对两份副本与锁定引擎的修订及模型内容。PR、main 的 integration 检查和正式发版准备复用此规则。
 
 ## 更新模型品牌图标
 
@@ -147,7 +147,7 @@ Base UI + Tailwind 冲突，所以只用同一套图标的静态 SVG，匹配规
 
 ## GitHub Actions
 
-工作流只在推送 `vYY.MDD.N` tag 时启动。推荐 `pnpm release:prepare`：它要求在干净、与 origin/main 一致的 main 上运行，算出下一个版本（日期按 Asia/Shanghai，且必须高于当前版本和所有已有 tag），第一次运行生成 `release-notes/<版本>.md` 模板并停下，填好后再运行一次，先运行 Web 测试和完整 Win7 前端构建（含类型检查与 CSS 兼容转换），通过后才更新版本、提交 `chore: 准备 <版本> 发布` 并打 tag；失败不改版本、不创建提交或 tag。运行前须安装工作区依赖，加 `--push` 直接推送 main 和 tag。手工流程也须先通过 `pnpm --filter @monkeyai/web test` 和 `pnpm --filter @monkeyai/web build:win7`，再执行 `pnpm version:date`，填写日志，提交版本号和日志，创建并推送对应 tag。CI 会检查三者一致、执行发行门禁，并递归检出子模块。
+工作流只在推送 `vYY.MDD.N` tag 时启动。推荐 `pnpm release:prepare`：它要求在干净、与 origin/main 一致的 main 上运行，算出下一个版本（日期按 Asia/Shanghai，且必须高于当前版本和所有已有 tag），第一次运行生成 `release-notes/<版本>.md` 模板并停下，填好后再运行一次，先检查两份引擎模型表，再运行 Web 测试和完整 Win7 前端构建（含类型检查与 CSS 兼容转换），通过后才更新版本、提交 `chore: 准备 <版本> 发布` 并打 tag；失败不改版本、不创建提交或 tag。运行前须安装工作区依赖，加 `--push` 直接推送 main 和 tag。手工流程也须先通过 `pnpm engine:check`、`pnpm --filter @monkeyai/web test` 和 `pnpm --filter @monkeyai/web build:win7`，再执行 `pnpm version:date`，填写日志，提交版本号和日志，创建并推送对应 tag。CI 会检查三者一致、执行发行门禁，并递归检出子模块。
 
 两个仓库为私有仓库时，创建一个可以读取 `chaitin/MonkeyAI` 和 `chaitin/OhMyAgent` 的 fine-grained PAT，仓库权限只需 `Contents: read`，将它保存为 MonkeyAI 的 Actions secret `OHMYAGENT_TOKEN`。也可以使用组织级同名 secret，并在访问策略中允许 MonkeyAI 使用。如果组织要求审批，需要先完成审批。
 

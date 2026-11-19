@@ -99,7 +99,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `artifact-webdav.test.mjs`：验证 Win7 目录隔离，并用本地 HTTP/自签名 HTTPS 服务验证 TLS 开关隔离、目录创建、Basic Auth、编码路径、上传内容和重试；覆盖凭据脱敏、配置校验、本地产物缺失拦截与 GitHub 回退。
 - `desktop-session.mjs`：探测当前机器有无 GUI 登录会话（macOS 看 /dev/console 属主）；默认写 available 并告警，`--require` 在无 GUI 时以退出码 1 失败，供 workflow 的 continue-on-error 决定是否放行需要 WindowServer 的 Electron 冒烟；Linux 与 Windows 恒为可用，查询失败也按可用处理以免掩盖真实崩溃。
 - `desktop-session.test.mjs`：验证有／无 GUI 的判定、非 macOS 放行、查询失败不静默跳过、探测与 --require 的告警文案差异，以及命令入口只在 --require 时以退出码表态。
-- `engine-models.mjs`：实现 engine-models 的模块边界；入口 ENGINE_MODEL_COPIES、syncEngineModels；比较时归一化换行，Windows 的 CRLF 检出不会被重写成未提交改动。
+- `engine-models.mjs`：从引擎生成 Web 和 Go 模型表。engine:check 只读核对两份完整内容并输出锁定修订，构建只写有差异的副本，保留 CRLF 检出。
 - `engine-models.test.mjs`：引擎的模型能力表有两份副本：前端用的和 Go 内核嵌入的。pnpm engine 必须两份一起写，不然 pnpm test:runtime-go 的核对会失败；CRLF 检出保持原样，真实差异仍写回 LF。
 - `engine-source.mjs`：实现 engine-source 的模块边界；入口 ENGINE_SUBMODULE、pinnedEngineRevision、resolveEngineSource。
 - `engine-source.test.mjs`：验证 engine-source 的行为。
@@ -133,8 +133,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
-- `release.mjs`：一键发版准备：算下一个版本，同时准备桌面及 release-notes/mobile 的手机日志；桌面沿用非空要求，手机允许清空文件表示无变更，但未填写模板不通过。Web 测试与完整 Win7 前端构建通过后才更新统一版本、提交两份日志并打 tag，可选推送并触发 build.yml。
-- `release.test.mjs`：用临时 origin 仓库验证发版准备流程、Web 检查顺序，以及测试或兼容构建失败时不修改版本、不提交、不打 tag、不推送。
+- `release.mjs`：一键发版准备：算下一个版本，同时准备桌面及 release-notes/mobile 的手机日志；桌面沿用非空要求，手机允许清空文件表示无变更，但未填写模板不通过。先按锁定引擎核对两份模型表，再跑 Web 测试与完整 Win7 前端构建，通过后才更新统一版本、提交两份日志并打 tag，可选推送并触发 build.yml。
+- `release.test.mjs`：用临时 origin 与引擎子模块验证发版顺序。模型表过期、Web 测试或兼容构建失败时核对版本、提交及本地与远端标签。
 - `runtime-go.mjs`：编译前核对协议源定义与 JSON、Go 产物，过期则拒绝构建；用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可；Windows 目标另准备锁定的 WinPTY 资源目录。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
 - `release-preflight.test.mjs`：验证跨平台发行配置和 runtime 公钥必填、无依赖预检、凭据隔离、鸿蒙提前检查，以及工具链、缓存和 sandbox 开关。
