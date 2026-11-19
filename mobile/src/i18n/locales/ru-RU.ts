@@ -505,6 +505,11 @@ export const ruRU = {
     waitingOutput: '(ожидание вывода терминала…)',
   },
   newTask: {
+    chooseLocation: 'Выбрать проект/папку',
+    myProjects: 'Мои проекты',
+    recentLocations: 'Недавние',
+    addDirectoryProject: 'Добавить эту папку как проект?',
+    noLocations: 'Список пуст',
     contextTools: 'контекст {window} · вызовы инструментов',
     uploading: 'Загрузка {progress} %',
     creating: 'Создание…',

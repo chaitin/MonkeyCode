@@ -1,6 +1,17 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { FlatList } from 'react-native';
+import { Alert, FlatList } from 'react-native';
+import { listProjects } from '../src/api/projects';
+import { createNewProject } from '../src/store/projects';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest'),
+);
+jest.mock('../src/api/projects', () => ({
+  ...jest.requireActual('../src/api/projects'),
+  listProjects: jest.fn(),
+}));
+jest.mock('../src/store/projects', () => ({ createNewProject: jest.fn() }));
 import { DirectoryScreen } from '../src/screens/DirectoryScreen';
 import { listDirectories, type DirectoryPage } from '../src/api/directories';
 
@@ -58,7 +69,7 @@ it('shows the parent pill even without root shortcuts and opens the reported par
     offset: 0,
   });
 });
-it('disables the parent pill at the top level and while a directory is loading', async () => {
+it('加载中和根目录均不显示返回上一层', async () => {
   let resolve!: (value: ReturnType<typeof page>) => void;
   list.mockImplementationOnce(
     () =>
@@ -67,10 +78,13 @@ it('disables the parent pill at the top level and while a directory is loading',
       }),
   );
   await mount();
-  expect(parentButton().props.disabled).toBe(true);
+  expect(tree.root.findAllByProps({ testID: 'directory-parent' })).toHaveLength(
+    0,
+  );
   await act(async () => resolve(page(null)));
-  expect(parentButton().props.disabled).toBe(true);
-  await act(async () => parentButton().props.onPress());
+  expect(tree.root.findAllByProps({ testID: 'directory-parent' })).toHaveLength(
+    0,
+  );
   expect(list).toHaveBeenCalledTimes(1);
 });
 
@@ -86,6 +100,67 @@ const press = (id: string) =>
         node.props.testID === id && typeof node.props.onPress === 'function',
     )
     .props.onPress();
+
+it('从目录添加项目需确认；新项目已选中但须点底部才提交，下次从最近使用打开', async () => {
+  const pick = jest.fn();
+  const project = {
+    id: 'p',
+    name: 'demo',
+    cwd: '/work/project/demo',
+    missing: false,
+  };
+  await AsyncStorage.clear();
+  list.mockResolvedValue({ ...page('/work'), entries: [entry('demo')] });
+  (listProjects as jest.Mock).mockResolvedValue([project]);
+  (createNewProject as jest.Mock).mockResolvedValue(project);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const open = async () => {
+    await act(async () => {
+      tree = Renderer.create(
+        <DirectoryScreen
+          machineId="m"
+          accountKey="account"
+          onBack={jest.fn()}
+          onPick={pick}
+        />,
+      );
+    });
+  };
+  try {
+    await open();
+    await act(async () => press('directory-add-/work/project/demo'));
+    expect(createNewProject).not.toHaveBeenCalled();
+    expect(alert.mock.calls[0][1]).toBe(project.cwd);
+    await act(async () => {
+      await alert.mock.calls[0][2]?.[1].onPress?.();
+    });
+    expect(createNewProject).toHaveBeenCalledWith('m', 'demo', project.cwd);
+    expect(
+      tree.root.findAllByProps({ accessibilityRole: 'radio' })[0].props
+        .accessibilityState.checked,
+    ).toBe(true);
+    expect(pick).not.toHaveBeenCalled();
+    await act(async () => press('directory-confirm'));
+    expect(pick).toHaveBeenCalledWith(project.cwd, {
+      id: 'p',
+      name: 'demo',
+      cwd: project.cwd,
+    });
+    await act(async () => tree.unmount());
+    await open();
+    expect(
+      tree.root.findAllByProps({ testID: 'directory-tab-recent' })[0].props
+        .accessibilityState.selected,
+    ).toBe(true);
+    const radio = tree.root.findAllByProps({ accessibilityRole: 'radio' })[0];
+    await act(async () => radio.props.onPress());
+    expect(pick).toHaveBeenCalledTimes(1);
+    await act(async () => press('directory-confirm'));
+    expect(pick).toHaveBeenCalledTimes(2);
+  } finally {
+    alert.mockRestore();
+  }
+});
 
 it('appends on scroll, preserves loaded rows, and suppresses duplicate requests', async () => {
   list.mockResolvedValueOnce({

@@ -442,6 +442,11 @@ export const zhTW = {
     waitingOutput: '（等待終端機輸出…）',
   },
   newTask: {
+    chooseLocation: '選擇專案/目錄',
+    myProjects: '我的專案',
+    recentLocations: '最近使用',
+    addDirectoryProject: '將此目錄新增為專案？',
+    noLocations: '暫無記錄',
     contextTools: '{window} 上下文 · 工具呼叫',
     uploading: '上傳 {progress}%',
     creating: '建立中…',

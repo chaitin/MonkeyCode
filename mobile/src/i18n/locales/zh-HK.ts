@@ -442,6 +442,11 @@ export const zhHK = {
     waitingOutput: '（等待終端輸出…）',
   },
   newTask: {
+    chooseLocation: '選擇項目/目錄',
+    myProjects: '我的項目',
+    recentLocations: '最近使用',
+    addDirectoryProject: '將此目錄加為項目？',
+    noLocations: '暫無記錄',
     contextTools: '{window} 上下文 · 工具呼叫',
     uploading: '上載 {progress}%',
     creating: '建立中…',

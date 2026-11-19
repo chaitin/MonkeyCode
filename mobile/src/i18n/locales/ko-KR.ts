@@ -454,6 +454,11 @@ export const koKR = {
     waitingOutput: '(터미널 출력을 기다리는 중…)',
   },
   newTask: {
+    chooseLocation: '프로젝트/폴더 선택',
+    myProjects: '내 프로젝트',
+    recentLocations: '최근 사용',
+    addDirectoryProject: '이 폴더를 프로젝트로 추가할까요?',
+    noLocations: '항목 없음',
     contextTools: '{window} 컨텍스트 · 도구 호출',
     uploading: '업로드 {progress}%',
     creating: '만드는 중…',

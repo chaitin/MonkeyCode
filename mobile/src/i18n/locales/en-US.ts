@@ -479,6 +479,11 @@ export const enUS = {
     waitingOutput: '(waiting for terminal output…)',
   },
   newTask: {
+    chooseLocation: 'Select project/folder',
+    myProjects: 'My projects',
+    recentLocations: 'Recently used',
+    addDirectoryProject: 'Add this folder as a project?',
+    noLocations: 'No entries yet',
     contextTools: '{window} context · tool calls',
     uploading: 'Uploading {progress}%',
     creating: 'Creating…',

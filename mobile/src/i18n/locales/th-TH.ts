@@ -459,6 +459,11 @@ export const thTH = {
     waitingOutput: '(รอเอาต์พุตจากเทอร์มินัล…)',
   },
   newTask: {
+    chooseLocation: 'เลือกโปรเจกต์/โฟลเดอร์',
+    myProjects: 'โปรเจกต์ของฉัน',
+    recentLocations: 'ใช้ล่าสุด',
+    addDirectoryProject: 'เพิ่มโฟลเดอร์นี้เป็นโปรเจกต์หรือไม่',
+    noLocations: 'ยังไม่มีรายการ',
     contextTools: 'คอนเท็กซ์ {window} · การเรียกเครื่องมือ',
     uploading: 'อัปโหลด {progress}%',
     creating: 'กำลังสร้าง…',

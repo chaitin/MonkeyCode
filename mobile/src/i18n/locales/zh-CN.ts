@@ -585,6 +585,11 @@ export const zhCN = {
     waitingOutput: '（等待终端输出…）',
   },
   newTask: {
+    chooseLocation: '选择项目/目录',
+    myProjects: '我的项目',
+    recentLocations: '最近使用',
+    addDirectoryProject: '将此目录添加为项目？',
+    noLocations: '暂无记录',
     contextTools: '{window} 上下文 · 工具调用',
     uploading: '上传 {progress}%',
     creating: '创建中…',

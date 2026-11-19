@@ -1374,11 +1374,14 @@ function AppShell({
       case 'directory':
         return (
           <DirectoryScreen
+            key={JSON.stringify([session?.serverUrl, session?.userId, currentMachineId, r.target])}
+            accountKey={session ? accountKeyOf(session.serverUrl, session.userId) : undefined}
+            target={r.target === 'newProject' ? 'newProject' : 'workdir'}
             machineId={currentMachineId ?? ''}
             title={
               r.target === 'newProject'
                 ? t('app.chooseProjectFolder')
-                : t('app.chooseWorkingDirectory')
+                : t('newTask.chooseLocation')
             }
             backLabel={
               r.target === 'newProject'
@@ -1394,7 +1397,7 @@ function AppShell({
                   : { name: 'newTask', from: r.from },
               )
             }
-            onPick={path => {
+            onPick={(path, project) => {
               // 从项目管理进来：选完目录直接建项目，再回管理页
               if (r.target === 'newProject') {
                 createProjectFromDirectory(path).catch(() => undefined);
@@ -1402,8 +1405,8 @@ function AppShell({
               }
               setPicked(prev => ({
                 ...prev,
-                directory: path,
-                project: undefined,
+                directory: project ? undefined : path,
+                project,
               }));
               setRoute(
                 r.from === 'tasks'

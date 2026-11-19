@@ -500,6 +500,11 @@ export const frFR = {
     waitingOutput: '(en attente de la sortie du terminal…)',
   },
   newTask: {
+    chooseLocation: 'Choisir un projet/dossier',
+    myProjects: 'Mes projets',
+    recentLocations: 'Récents',
+    addDirectoryProject: 'Ajouter ce dossier comme projet ?',
+    noLocations: 'Aucun élément',
     contextTools: '{window} de contexte · appels d’outils',
     uploading: 'Envoi {progress} %',
     creating: 'Création…',

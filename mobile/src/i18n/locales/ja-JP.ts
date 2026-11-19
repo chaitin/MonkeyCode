@@ -456,6 +456,11 @@ export const jaJP = {
     waitingOutput: '（ターミナル出力を待っています…）',
   },
   newTask: {
+    chooseLocation: 'プロジェクト/フォルダを選択',
+    myProjects: 'マイプロジェクト',
+    recentLocations: '最近使用',
+    addDirectoryProject: 'このフォルダをプロジェクトに追加しますか？',
+    noLocations: '項目はありません',
     contextTools: '{window} コンテキスト · ツール呼び出し',
     uploading: 'アップロード {progress}%',
     creating: '作成中…',
