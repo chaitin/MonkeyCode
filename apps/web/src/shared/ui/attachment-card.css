@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 附件网格、类型图标或缩略图、单行标题与可选操作。
- * [OUTPUT]: 输入区和消息附件每行一个，统一使用 240px 宽、28px 高的无边框附件条；窄栏只收缩，用户消息靠右逐项排列，长标题不撑开列。
+ * [OUTPUT]: 输入区附件按可用宽度并排换行，消息附件每行一个；统一使用 240px 宽、28px 高的无边框附件条；窄栏只收缩，用户消息靠右逐项排列，长标题不撑开列。
  * [POS]: 不读取附件数据，只统一附件入口的视觉，不改变正文媒体预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,7 +16,8 @@
   list-style: none;
 }
 .attachment-grid > * { min-width: 0; }
-.composer-attachments.attachment-grid { grid-template-columns: minmax(0, 240px); }
+.composer-attachments.attachment-grid { display: flex; flex-wrap: wrap; }
+.composer-attachments.attachment-grid > * { flex: 0 0 240px; max-width: 100%; }
 .attachment-card {
   display: flex;
   align-items: center;

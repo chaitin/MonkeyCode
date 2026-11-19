@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享调试租约、可见原生页面和按账号隔离的本机素材目录。
- * [OUTPUT]: 原生无副作用点选、固定 PNG 捕获及不可变批注附件保存；不读取网页正文。
+ * [OUTPUT]: 原生无副作用点选、不等待外部资源的固定 PNG 捕获及不可变批注附件保存；不读取网页正文。
  * [POS]: 批注宿主边界；用户正文从不注入网页，底图不进入模型附件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,32 +26,45 @@ function documentToken(contents: WebContents) {
   if (!token) {
     token = { id: randomUUID() }; documentTokens.set(contents, token)
     const current = token
-    contents.on('did-start-navigation', (event: { isMainFrame?: boolean; isInPlace?: boolean }, _url?: string, inPlace?: boolean, mainFrame?: boolean) => {
-      if ((event.isMainFrame ?? mainFrame) && !(event.isInPlace ?? inPlace)) current.id = randomUUID()
+    contents.on('did-start-navigation', (event: { isMainFrame?: boolean; isSameDocument?: boolean; isInPlace?: boolean }, _url?: string, inPlace?: boolean, mainFrame?: boolean) => {
+      if ((event.isMainFrame ?? mainFrame) && !(event.isSameDocument ?? event.isInPlace ?? inPlace)) current.id = randomUUID()
     })
   }
   return token.id
 }
 export function cancelBrowserAnnotation(contents: WebContents): void { pickers.get(contents)?.() }
-export async function captureBrowserAnnotation(contents: WebContents, rect: BrowserAnnotationRect = { x: 0, y: 0, width: 1, height: 1 }, point?: { x: number; y: number }, anchor?: string): Promise<BrowserAnnotationCapture> {
-  return annotationWithoutVisuals(contents, async () => {
-  const token = documentToken(contents), url = contents.getURL(), title = contents.getTitle()
-  const geometry = await contents.executeJavaScriptInIsolatedWorld(1971, [{ code: 'JSON.stringify([scrollX,scrollY,innerWidth,innerHeight,devicePixelRatio])' }])
-  const image = await contents.capturePage()
-  const after = await contents.executeJavaScriptInIsolatedWorld(1971, [{ code: 'JSON.stringify([scrollX,scrollY,innerWidth,innerHeight,devicePixelRatio])' }])
-  if (geometry !== after || contents.isDestroyed() || contents.getURL() !== url || documentToken(contents) !== token || image.isEmpty()) throw new Error(ErrorCode.annotationCaptureChanged)
-  const { width, height } = image.getSize(), bytes = image.toPNG()
-  if (!width || !height || width * height > LIMITS.pixels || Math.max(width, height) > LIMITS.edge || bytes.length > LIMITS.bytes) throw new Error(ErrorCode.annotationCaptureTooLarge)
-  const id = createHash('sha256').update(token + String(geometry)).update(bytes).digest('hex')
-  if (anchor) {
-    let anchors = captureAnchors.get(contents)
-    if (!anchors) { anchors = new Map(); captureAnchors.set(contents, anchors) }
-    // 只保留当前文档的有限定位线索；不把 DOM 引用写进附件。
-    for (const [key, value] of anchors) if (value.document !== token) anchors.delete(key)
-    anchors.set(id + ':' + JSON.stringify(point ?? null), { document: token, anchor })
-    while (anchors.size > 64) anchors.delete(anchors.keys().next().value!)
-  }
-  return { id, dataUrl: 'data:image/png;base64,' + bytes.toString('base64'), baseUri: '', url, title: title.slice(0, 1024), capturedAt: Date.now(), width, height, rect, ...(point ? { point } : {}) }
+export async function captureBrowserAnnotation(contents: WebContents, rect: BrowserAnnotationRect = { x: 0, y: 0, width: 1, height: 1 }, point?: { x: number; y: number }, anchor?: string, debuggerSend?: WebContents['debugger']['sendCommand']): Promise<BrowserAnnotationCapture> {
+  return annotationWithoutVisuals(contents, async runtime => {
+    // 人工批注已经独占调试连接，沿用该租约而不是与自己争抢。
+    const release = runtime || debuggerSend ? undefined : browserDebugger(contents)
+    try {
+      const token = documentToken(contents), url = contents.getURL(), title = contents.getTitle()
+      const send = debuggerSend ?? ((method: string, params: Record<string, unknown> = {}) => contents.debugger.sendCommand(method,params))
+      const { frameTree } = await send('Page.getFrameTree') as { frameTree: { frame: { id: string } } }
+      const { executionContextId } = await send('Page.createIsolatedWorld',{ frameId: frameTree.frame.id, worldName: 'monkeyai-annotation-capture' }) as { executionContextId: number }
+      // executeJavaScript 系列会等待 load；CDP 只读几何允许图片等资源仍在加载。
+      const readGeometry = async () => {
+        const value = await send('Runtime.evaluate',{ contextId: executionContextId, expression: 'JSON.stringify([scrollX,scrollY,innerWidth,innerHeight,devicePixelRatio])', returnByValue: true })
+        if (value.exceptionDetails || typeof value.result?.value !== 'string') throw new Error(ErrorCode.annotationCaptureChanged)
+        return value.result.value as string
+      }
+      const geometry = await readGeometry()
+      const image = await contents.capturePage()
+      const after = await readGeometry()
+      if (geometry !== after || contents.isDestroyed() || contents.getURL() !== url || documentToken(contents) !== token || image.isEmpty()) throw new Error(ErrorCode.annotationCaptureChanged)
+      const { width, height } = image.getSize(), bytes = image.toPNG()
+      if (!width || !height || width * height > LIMITS.pixels || Math.max(width, height) > LIMITS.edge || bytes.length > LIMITS.bytes) throw new Error(ErrorCode.annotationCaptureTooLarge)
+      const id = createHash('sha256').update(token + String(geometry)).update(bytes).digest('hex')
+      if (anchor) {
+        let anchors = captureAnchors.get(contents)
+        if (!anchors) { anchors = new Map(); captureAnchors.set(contents, anchors) }
+        // 只保留当前文档的有限定位线索；不把 DOM 引用写进附件。
+        for (const [key, value] of anchors) if (value.document !== token) anchors.delete(key)
+        anchors.set(id + ':' + JSON.stringify(point ?? null), { document: token, anchor })
+        while (anchors.size > 64) anchors.delete(anchors.keys().next().value!)
+      }
+      return { id, dataUrl: 'data:image/png;base64,' + bytes.toString('base64'), baseUri: '', url, title: title.slice(0, 1024), capturedAt: Date.now(), width, height, rect, ...(point ? { point } : {}) }
+    } finally { release?.() }
   })
 }
 export function pickBrowserAnnotation(contents: WebContents): Promise<BrowserAnnotationCapture | null> {
@@ -114,7 +127,7 @@ export function pickBrowserAnnotation(contents: WebContents): Promise<BrowserAnn
         if (right <= x || bottom <= y) throw new Error(ErrorCode.annotationUseRegion)
         await send('Overlay.setInspectMode', { mode: 'none', highlightConfig: {} })
         await send('Overlay.hideHighlight')
-        const capture = await captureBrowserAnnotation(contents, { x, y, width: right - x, height: bottom - y })
+        const capture = await captureBrowserAnnotation(contents, { x, y, width: right - x, height: bottom - y }, undefined, undefined, send)
         await finish(capture)
       })().catch(error => { void finish(undefined, error) })
     }

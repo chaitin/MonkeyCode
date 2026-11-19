@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实多段引用预览和本机 Chromium 或 Electron 22。
- * [OUTPUT]: 验证连续引用、选段与整条来源跳转只闪两次黄色细虚线、结束恢复原色且不铺黄底、混合与单个附件均不超过 240px、批注固定图和全文预览、窄栏删除及滚动。
+ * [OUTPUT]: 验证连续引用、选段与整条来源跳转只闪两次黄色细虚线、结束恢复原色且不铺黄底、混合附件宽栏并排且窄栏换行、单个附件不超过 240px、批注固定图和全文预览、窄栏删除及滚动。
  * [POS]: node apps/web/test/message-quotes.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -194,16 +194,17 @@ try {
     await mixedImage.scrollIntoViewIfNeeded()
     await page.waitForFunction(() => document.querySelector('.composer-attachments .attachment-image')?.getAttribute('data-state') === 'ready')
     const sizes = await page.locator('.composer-attachments, .message-attachments').evaluateAll(grids => grids.map(grid => ({
-      width: grid.clientWidth, scrollWidth: grid.scrollWidth,
+      composer: grid.classList.contains('composer-attachments'), width: grid.clientWidth, scrollWidth: grid.scrollWidth,
       cards: [...grid.querySelectorAll('.attachment-card')].map(card => {
         const rect = card.getBoundingClientRect(), style = getComputedStyle(card)
         const label = card.querySelector('.attachment-card-title')
-        return { kind: card.dataset.attachmentKind, width: rect.width, height: rect.height, border: style.borderTopWidth,
+        return { kind: card.dataset.attachmentKind, left: rect.left, top: rect.top, width: rect.width, height: rect.height, border: style.borderTopWidth,
           ellipsis: label && getComputedStyle(label).textOverflow, clipped: label && label.scrollWidth > label.clientWidth }
       }),
     })))
     for (const grid of sizes) {
       assert.ok(grid.scrollWidth <= grid.width + 1, JSON.stringify(grid))
+      if (grid.composer && grid.width >= 486) assert.ok(grid.cards.some((card,index) => index > 0 && Math.abs(card.top-grid.cards[index-1].top) < 1 && card.left > grid.cards[index-1].left), '宽输入框内附件应并排：'+JSON.stringify(grid))
       const fileWidth = grid.cards.find(card => card.kind !== 'quote')?.width
       for (const card of grid.cards) {
         assert.ok(Math.abs(card.height - 28) < 1, JSON.stringify(card))

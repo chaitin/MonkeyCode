@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖平台 NativeView、固定应用 HTML 和当前编辑状态。
- * [OUTPUT]: 紧凑输入条、可滚动属性面板及持续工具条；最小 binding 转交真实用户动作。
+ * [OUTPUT]: 按内容调高的输入条、完整截图反馈、可滚动属性面板、独立编号及持续工具条；最小 binding 转交真实用户动作。
  * [POS]: 不加载远程资源、不提供 preload 或完整宿主桥，两代 Electron 共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,8 +15,9 @@ export class AnnotationSurface {
   private contextId = 0
   private binding = 'annotation_surface_' + randomUUID().replaceAll('-', '')
   private disposed = false
+  private visibilityGeneration = 0
   private ready: Promise<void>
-  constructor(ownerId: number, kind: 'editor' | 'toolbar', private notify: (event: AnnotationSurfaceAction) => void) {
+  constructor(ownerId: number, kind: 'editor' | 'toolbar' | 'marker', private notify: (event: AnnotationSurfaceAction) => void) {
     this.view = desktopPlatform().createView(ownerId, 'annotation-surface-' + randomUUID(), { detachWhenHidden: true })
     this.view.setBackgroundColor('#00000000')
     const contents = this.view.webContents
@@ -50,10 +51,14 @@ export class AnnotationSurface {
     await this.view.webContents.debugger.sendCommand('Runtime.evaluate', { contextId: this.contextId, expression: 'globalThis.__annotationSurface.update(' + JSON.stringify(state) + ')' })
   }
   async show(bounds: Rectangle, state: AnnotationSurfaceState, focus = false, zoom = 1) {
-    await this.update(state)
-    if (this.disposed) return
+    const generation = ++this.visibilityGeneration
+    await this.ready
+    if (this.disposed || generation !== this.visibilityGeneration) return
     this.view.webContents.setZoomFactor(zoom)
+    // 内容更新会回传新高度，不能再用调用时的旧边界覆盖。
     this.bounds(bounds)
+    await this.update(state)
+    if (this.disposed || generation !== this.visibilityGeneration) return
     this.view.setVisible(true)
     if (focus) {
       this.view.webContents.focus()
@@ -61,17 +66,17 @@ export class AnnotationSurface {
     }
   }
   bounds(bounds: Rectangle) { if (!this.disposed) { this.view.setBounds(bounds); this.view.setBorderRadius(0) } }
-  hide() { if (!this.disposed) this.view.setVisible(false) }
+  hide() { this.visibilityGeneration++; if (!this.disposed) this.view.setVisible(false) }
   dispose() { if (this.disposed) return; this.disposed = true; this.view.dispose() }
 }
-function surfaceHtml(kind: 'editor' | 'toolbar') {
+function surfaceHtml(kind: 'editor' | 'toolbar' | 'marker') {
   const icon = (path: string) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg>'
   const button = (action: string, label: string, path: string, extra = '') => '<button type="button" data-action="' + action + '" aria-label="' + label + '" title="' + label + '" ' + extra + '>' + icon(path) + '</button>'
   const camera = '<path d="M5 6h3l2-3h4l2 3h3a2 2 0 0 1 2 2v11H3V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="12" r="3.5"/>'
   const eye = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'
   const close = '<path d="m6 6 12 12M6 18 18 6"/>'
   const send = '<path d="m5 12 7-7 7 7M12 5v15"/>'
-  const content = kind === 'editor'
+  const content = kind === 'marker' ? '<div class="shell marker-badge" id="marker-number" role="status" aria-label="当前批注编号"></div>' : kind === 'editor'
     ? '<form class="shell editor" aria-label="网页批注输入条"><div class="input-row">' + button('options','编辑属性','<path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>','id="options" aria-expanded="false"') + '<textarea id="text" rows="1" aria-label="批注内容" placeholder="添加评论…" maxlength="4000"></textarea>' + button('save','保存批注',send,'class="primary save"') + '</div><div id="editor-menu" hidden><div class="property-heading"><code id="element-tag">读取元素…</code><button type="button" id="editor-drag" data-action="editor-drag" aria-label="移动属性面板" title="拖动属性面板">⠿</button></div><div id="property-fields">' + propertyFieldsHtml() + '</div><p id="properties-unavailable" hidden>框选区域不支持编辑元素属性。</p><div class="property-footer"><button data-action="cancel" type="button" class="property-cancel">取消</button><button data-action="delete" type="button" id="delete">删除批注</button></div></div><p id="error" role="alert" hidden></p></form>'
     : '<div class="shell toolbar"><nav aria-label="网页批注工具条">' + button('drag','移动批注工具条','<path d="M8 7h.01M8 12h.01M8 17h.01M15 7h.01M15 12h.01M15 17h.01"/>','id="drag"') + '<span id="count"><span class="caption">正在批注 · </span><span id="total">0</span></span><span class="actions">' +
       button('capture','截取当前画面',camera) + button('visibility','隐藏标记',eye,'id="visibility" aria-pressed="false"') +
@@ -79,7 +84,7 @@ function surfaceHtml(kind: 'editor' | 'toolbar') {
       button('discard','丢弃全部批注','<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>') + '<i></i>' +
       '<button type="button" data-action="send" class="primary" id="send" aria-label="发送批注；按住 Ctrl 或 ⌘ 仅加入聊天" title="发送批注 · 按住 Ctrl / ⌘ 仅加入聊天">发送</button>' + '</span><span id="confirm" hidden>丢弃全部？<button type="button" data-action="confirm-discard">丢弃</button><button type="button" data-action="cancel-discard">保留</button></span>' +
       button('close','退出批注，保留草稿',close) + '</nav><p id="error" role="alert" hidden></p></div>'
-  return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"><title>网页批注' + (kind === 'editor' ? '输入条' : '工具条') + '</title><style>' + SURFACE_CSS + '</style>' + content + '</html>'
+  return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"><title>网页批注' + (kind === 'editor' ? '输入条' : kind === 'marker' ? '编号' : '工具条') + '</title><style>' + SURFACE_CSS + '</style>' + content + '</html>'
 }
 function propertyFieldsHtml() {
   const control = (field: AnnotationPropertyField) => {
@@ -108,6 +113,7 @@ button:focus-visible{outline:2px solid #2f93ff;outline-offset:2px}
 button:disabled{opacity:.42;cursor:default}
 button svg{width:17px;height:17px;pointer-events:none}
 .shell{width:100%;box-shadow:0 2px 5px rgba(0,0,0,.08),0 5px 16px rgba(0,0,0,.1)}
+.marker-badge{width:26px;height:26px;border:2px solid white;border-radius:8px;background:#2f93ff;color:white;font:600 12px/22px sans-serif;text-align:center;box-shadow:0 1px 4px #0004;user-select:none}
 .editor{margin:0;padding:7px 8px;border:1px solid rgba(0,0,0,.045);border-radius:24px;background:#fff;color:#292929}
 .input-row{display:flex;align-items:center;gap:7px;min-height:30px}
 #options{width:25px;color:#8d9095}
@@ -189,7 +195,7 @@ i{height:16px;border-left:1px solid #575757;margin:0 2px}
 @media(max-width:240px){nav{flex-wrap:wrap}.actions{order:1;flex-basis:100%;justify-content:center}.toolbar [data-action="close"]{margin-left:auto}}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 `
-function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar', fields: AnnotationPropertyField[]) {
+function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar' | 'marker', fields: AnnotationPropertyField[]) {
   const global = globalThis as any
   let anchor = '', properties: AnnotationProperties | null = null, maxHeight = 420, ratio: number | null = null
   const emit = (value: AnnotationSurfaceAction) => global[binding](JSON.stringify({ ...value, text: value.text ?? input?.value, anchor }))
@@ -324,6 +330,7 @@ function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar', fields: Ann
       if (state.maxHeight !== undefined) maxHeight = Math.min(420,state.maxHeight)
       if (state.properties !== undefined) properties = state.properties
       if (input && state.number !== undefined) input.setAttribute('data-number',String(state.number))
+      const marker = document.getElementById('marker-number'); if (marker && state.number !== undefined) { marker.textContent = String(state.number); marker.setAttribute('aria-label','正在批注 '+state.number) }
       const count = document.getElementById('total'); if (count && state.count !== undefined) count.textContent = String(state.count)
       const error = document.getElementById('error')!; if (state.error !== undefined) { error.textContent = state.error; error.hidden = !state.error }
       for (const control of document.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement | HTMLInputElement | HTMLSelectElement>('button,textarea,input,select')) control.disabled = busy
@@ -336,5 +343,6 @@ function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar', fields: Ann
     },
     focus() { input?.focus(); input?.setSelectionRange(input.value.length,input.value.length) }
   }
+  addEventListener('resize', resize)
   resize()
 }

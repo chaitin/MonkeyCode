@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主 browser 持续批注与草稿回执、能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，统一批注入口与点选/拖动提示；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
+ * [OUTPUT]: 提供 BrowserPane，统一批注入口与点选/拖动提示，提示完全关闭且原生视图恢复后才开启；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
  * [POS]: workspace 浏览器入口；本地文件页可返回调用方提供的源码入口，离开该文件后隐藏；绝对路径复用共享转换，起始页不将其发送到搜索引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,6 +50,11 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
   const [annotationPicking, setAnnotationPicking] = useState(false)
+  const [annotationStarting, setAnnotationStarting] = useState(false)
+  const [annotationHintOpen, setAnnotationHintOpen] = useState(false)
+  const annotationHintVisible = useRef(false)
+  const annotationViewVisible = useRef(false)
+  const annotationStart = useRef<{ epoch: number; target: BrowserTarget } | null>(null)
   const annotationEpoch = useRef(0)
   const [url, setUrl] = useState('')
   const [state, setState] = useState<BrowserState | null>(null)
@@ -375,6 +380,9 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   useEffect(() => {
     annotationEpoch.current++
     setAnnotationPicking(false)
+    setAnnotationStarting(false)
+    setAnnotationHintOpen(false)
+    annotationStart.current = null
     const target = { ...scope, tabId: activeTab }
     return () => { annotationEpoch.current++; void host.browser.annotate?.(target, { type: 'stop' }).catch(() => {}) }
   }, [scope.accountId, scope.sessionId, activeTab, active])
@@ -407,18 +415,31 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
       await host.browser.annotate?.(target,{ type: 'result', requestId: event.requestId, ...(failure ? { error: failure } : {}) })
     })().catch(error => { if (epoch === annotationEpoch.current) toast.error(annotationError(error)) })
   }), [active, scope.accountId, scope.sessionId, activeTab])
-  const startAnnotation = async () => {
-    if (!annotation?.available || !active) return
-    const epoch = annotationEpoch.current
-    try { await host.browser.annotate?.(targetRef.current,{ type: 'start' }) }
-    catch (error) { if (epoch === annotationEpoch.current) { setAnnotationPicking(false); toast.error(annotationError(error)) } }
+  const flushAnnotationStart = () => {
+    const request = annotationStart.current
+    if (!request || annotationHintVisible.current || !annotationViewVisible.current) return
+    annotationStart.current = null
+    if (request.epoch !== annotationEpoch.current) return
+    void (async () => {
+      try { await host.browser.annotate?.(request.target,{ type: 'start' }) }
+      catch (error) { if (request.epoch === annotationEpoch.current) { setAnnotationPicking(false); toast.error(annotationError(error)) } }
+      finally { if (request.epoch === annotationEpoch.current) setAnnotationStarting(false) }
+    })()
+  }
+  const startAnnotation = () => {
+    if (!annotation?.available || !active || annotationStarting) return
+    annotationStart.current = { epoch: annotationEpoch.current, target: { ...targetRef.current } }
+    setAnnotationStarting(true)
+    setAnnotationHintOpen(false)
+    flushAnnotationStart()
   }
   const viewScope: BrowserTarget = { ...scope, tabId: activeTab }
   const blank = !state || state.url === 'about:blank'
   const viewport = (
     <NativeViewport surface="browser" identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && hydrated && restored?.ok && !visibleContent && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
       snapshotKey={state && state.url !== 'about:blank' && !state.error ? JSON.stringify([state.url, state.loading, activeTab]) : null}
-      show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept} hide={() => host.browser.hide(viewScope)}
+      show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept}
+      onVisibilityChange={visible => { annotationViewVisible.current = visible; if (visible) flushAnnotationStart() }} hide={() => host.browser.hide(viewScope)}
       capture={() => host.browser.capture(viewScope)} onError={() => setError('host')}>
       {visibleContent ?? (error ? (
         <div className="workspace-placeholder" role="alert">
@@ -454,8 +475,10 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
         onViewSource={fileSource && !visibleContent && samePreview(state?.url, fileSource.url) ? fileSource.open : undefined} bookmarked={bookmarked}
         onImportCookies={canImportCookies ? importChrome : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing}
         toolbarStart={toolbarStart} toolbarEnd={<>
-          {annotation && host.browser.annotate && <Tooltip>
-            <TooltipTrigger render={<Button type="button" size="sm" variant="ghost" disabled={Boolean(!annotation.available || visibleContent || blank || state?.loading)} aria-pressed={annotationPicking}
+          {annotation && host.browser.annotate && <Tooltip open={annotationHintOpen}
+            onOpenChange={open => { if (open) annotationHintVisible.current = true; setAnnotationHintOpen(open) }}
+            onOpenChangeComplete={open => { annotationHintVisible.current = open; if (!open) flushAnnotationStart() }}>
+            <TooltipTrigger render={<Button type="button" size="sm" variant="ghost" disabled={Boolean(!annotation.available || visibleContent || blank || annotationStarting || !annotationPicking && state?.documentReady === false)} aria-pressed={annotationPicking} aria-busy={annotationStarting}
               onClick={() => { if (annotationPicking) void host.browser.annotate?.(targetRef.current,{ type: 'stop' }); else void startAnnotation() }} />}>
               <HugeiconsIcon icon={AiDrawingIcon} size={15} />{annotationPicking ? '退出批注' : '批注'}
             </TooltipTrigger>

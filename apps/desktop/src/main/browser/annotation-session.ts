@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收可见网页、可信工作台身份、固定截图保存器和草稿回执。
- * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、即时编号、可信预览回滚及显式发送。
+ * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、独立可信编号兜底、可信预览回滚及显式发送。
  * [POS]: 宿主编排实时页面与独立可信视图；只有显式工具条发送才请求既有聊天发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ type Editor = { capture: BrowserAnnotationCapture; anchor: string; text: string;
 export class BrowserAnnotationSession {
   private runtime!: AnnotationRuntime
   private editor?: AnnotationSurface
+  private pin?: AnnotationSurface
   private toolbar?: AnnotationSurface
   private records = new Map<string, Record>()
   private current?: Editor
@@ -37,6 +38,8 @@ export class BrowserAnnotationSession {
   private visible = true
   private region = false
   private hidden = false
+  private comparing = false
+  private pointVisible = true
   private toolbarError = ''
   private nextNumber = 1
   private generation = 0
@@ -54,11 +57,13 @@ export class BrowserAnnotationSession {
   ) {}
   async initialize() {
     this.runtime = await annotationRuntime(this.contents)
+    this.runtime.onPause = paused => { if (paused) this.pin?.hide(); else if (this.current) void this.showEditor(false).catch(() => {}) }
     this.runtime.onPosition = point => {
       if (!this.current) return
+      this.pointVisible = point !== null
       if (point) { this.point = point; this.editor?.bounds(this.editorBounds()) }
       // 目标滚出视口后暂停浮层，回来后保留原输入而不是删除批注。
-      if (!point) this.editor?.hide()
+      if (!point) this.hideEditor()
       else if (this.visible && this.active && this.editorCurrent === this.current) void this.showEditor(false).catch(() => {})
     }
     this.runtime.onMissing = anchor => {
@@ -84,6 +89,7 @@ export class BrowserAnnotationSession {
       if (this.draft && !this.draft.needsTarget) {
         const current = this.current = this.draft; this.draft = undefined
         this.point = current.capture.point ?? { x: .5, y: .5 }
+        this.pointVisible = true
         await this.runtime.propertyAction('resume',current.anchor)
         if (this.current !== current || !this.active || this.disposed) return
         if (current.properties) current.properties = await this.runtime.properties(current.anchor)
@@ -102,6 +108,7 @@ export class BrowserAnnotationSession {
       this.current = { capture: { ...record.capture, rect: item.rect, point: item.point }, anchor, text: this.propertyTexts.get(item.id) ?? item.text, itemId: item.id, number: item.number }
       this.editorOffset = { x: 0, y: 0 }
       this.point = item.point ?? { x: item.rect.x, y: item.rect.y }
+      this.pointVisible = true
       await this.runtime.track(anchor,item.number); await this.showToolbar(); await this.showEditor(true)
       this.emit({ type: 'state', active: true })
     }
@@ -110,14 +117,14 @@ export class BrowserAnnotationSession {
     this.bounds = bounds
     if (this.active && this.visible) {
       this.toolbar?.bounds(this.toolbarBounds())
-      if (this.current) this.editor?.bounds(this.editorBounds())
+      if (this.current) { this.editor?.bounds(this.editorBounds()); this.pin?.bounds(this.pinBounds()) }
     }
   }
   visibility(visible: boolean) {
     this.visible = visible
     if (!visible) {
       if (!this.pending) this.generation++
-      this.runtime.cancelPick(); this.runtime.setActive(false); this.editor?.hide(); this.toolbar?.hide()
+      this.runtime.cancelPick(); this.runtime.setActive(false); this.hideEditor(); this.toolbar?.hide()
     } else if (this.active && !this.disposed) {
       try { this.runtime.setActive(true) } catch { this.stop(); return }
       void this.showToolbar().then(() => this.current ? this.showEditor(false) : this.choose()).catch(() => this.stop())
@@ -132,6 +139,11 @@ export class BrowserAnnotationSession {
     const x = this.bounds.x+this.point.x*this.bounds.width, y = this.bounds.y+this.point.y*this.bounds.height
     return this.clamp({ x: x+10*zoom+this.editorOffset.x, y: (y+14*zoom+height <= this.bounds.y+this.bounds.height ? y+14*zoom : y-height-14*zoom)+this.editorOffset.y, width, height })
   }
+  private pinBounds(): Rectangle {
+    const size = Math.min(42*this.zoom(),this.bounds.width,this.bounds.height)
+    return this.clamp({ x: this.bounds.x+this.point.x*this.bounds.width-size/2, y: this.bounds.y+this.point.y*this.bounds.height-size/2, width: size, height: size })
+  }
+  private hideEditor() { this.editor?.hide(); this.pin?.hide() }
   private clamp(r: Rectangle): Rectangle {
     return { x: Math.round(Math.max(this.bounds.x,Math.min(this.bounds.x+this.bounds.width-r.width,r.x))), y: Math.round(Math.max(this.bounds.y,Math.min(this.bounds.y+this.bounds.height-r.height,r.y))), width: Math.max(1,Math.round(r.width)), height: Math.max(1,Math.round(r.height)) }
   }
@@ -168,9 +180,13 @@ export class BrowserAnnotationSession {
     await this.toolbar.show(this.toolbarBounds(), { count: this.count(), hidden: this.hidden, busy: Boolean(this.pending), error: this.toolbarError }, false, this.zoom())
   }
   private async showEditor(focus: boolean, error?: string) {
-    if (!this.current || !this.active || !this.visible || this.disposed) return
+    if (!this.current || !this.active || !this.visible || !this.pointVisible || this.disposed) return
     this.editor ??= new AnnotationSurface(this.owner.id, 'editor', event => { this.editorActions = this.editorActions.then(() => this.editorAction(event)).catch(error => this.showEditor(false,this.error(error)).catch(() => this.stop())) })
     const current = this.current
+    // 网页样式或顶层弹窗不能盖住正在编辑的编号；截图仍只捕获原网页。
+    this.pin ??= new AnnotationSurface(this.owner.id,'marker',() => {})
+    if (!this.hidden && !this.comparing && !this.runtime.isPaused) await this.pin.show(this.pinBounds(),{ number: current.number },false,this.zoom())
+    if (this.current !== current || !this.active || !this.visible || !this.pointVisible || this.disposed) { this.pin.hide(); return }
     await this.editor.show(this.editorBounds(), { ...(focus ? { text: current.text } : {}), anchor: current.anchor, properties: current.properties, maxHeight: this.bounds.height / this.zoom(), number: current.number, editing: Boolean(current.itemId), busy: Boolean(this.pending), ...(error !== undefined ? { error } : {}) }, focus, this.zoom())
     if (focus && this.current === current) this.editorCurrent = current
   }
@@ -192,7 +208,7 @@ export class BrowserAnnotationSession {
     await this.runtime.propertyAction('remove',anchor)
     if (this.current !== current || !this.active || this.disposed) return
     this.draft = { ...current, text, properties: undefined, needsTarget: true }
-    this.current = undefined; this.editorCurrent = undefined; this.editor?.hide()
+    this.current = undefined; this.editorCurrent = undefined; this.hideEditor()
     await this.runtime.track(null)
     await this.showToolbar('原目标已消失，文字和属性说明已保留，请重新选择目标。')
     if (this.visible && this.owner.isFocused()) this.contents.focus()
@@ -206,6 +222,7 @@ export class BrowserAnnotationSession {
     if (needsTarget) await this.showToolbar('')
     this.editorOffset = { x: 0, y: 0 }
     this.point = selection.point
+    this.pointVisible = true
     await this.runtime.track(selection.anchor,this.current.number)
     await this.showEditor(true, '')
   }
@@ -238,7 +255,7 @@ export class BrowserAnnotationSession {
     if (event.type === 'cancel') {
       await this.runtime.propertyAction('rollback',this.current.anchor); this.current.properties = await this.runtime.properties(this.current.anchor)
       if (!this.current.itemId && this.current.text) this.draft = this.current
-      this.current = undefined; this.editorCurrent = undefined; this.editor?.hide(); await this.runtime.track(null); this.contents.focus(); this.choose(); return
+      this.current = undefined; this.editorCurrent = undefined; this.hideEditor(); await this.runtime.track(null); this.contents.focus(); this.choose(); return
     }
     if (event.type !== 'save' && event.type !== 'delete') return
     const current = this.current
@@ -265,7 +282,7 @@ export class BrowserAnnotationSession {
     } else { this.records.delete(annotation.id); await removeBrowserAnnotationMarkers(this.contents,[annotation.id]) }
     await this.flushSync()
     if (!current.itemId) this.nextNumber++
-    this.current = undefined; this.editor?.hide(); await this.runtime.track(null); await this.showToolbar()
+    this.current = undefined; this.hideEditor(); await this.runtime.track(null); await this.showToolbar()
     this.contents.focus(); this.choose()
   }
   private async toolbarAction(event: AnnotationSurfaceAction) {
@@ -276,9 +293,9 @@ export class BrowserAnnotationSession {
       this.offset.x += Math.max(-1000,Math.min(1000,event.dx!)); this.offset.y += Math.max(-1000,Math.min(1000,event.dy!)); this.toolbar?.bounds(this.toolbarBounds()); return
     }
     if (event.type === 'home') { this.offset = { x: 0, y: 0 }; this.toolbar?.bounds(this.toolbarBounds()); return }
-    if (event.type === 'visibility') { this.hidden = !this.hidden; await this.runtime.hide(this.hidden); await this.showToolbar(); return }
-    if (event.type === 'compare-start') { await this.runtime.propertyPreview(false); await this.runtime.visuals(true); return }
-    if (event.type === 'compare-end') { await this.runtime.propertyPreview(true); await this.runtime.visuals(this.hidden); return }
+    if (event.type === 'visibility') { this.hidden = !this.hidden; await this.runtime.hide(this.hidden); if (this.hidden) this.pin?.hide(); else await this.showEditor(false); await this.showToolbar(); return }
+    if (event.type === 'compare-start') { this.comparing = true; this.pin?.hide(); await this.runtime.propertyPreview(false); await this.runtime.visuals(true); return }
+    if (event.type === 'compare-end') { this.comparing = false; await this.runtime.propertyPreview(true); await this.runtime.visuals(this.hidden); await this.showEditor(false); return }
     if (event.type === 'close') { await this.editorActions; this.stop(); this.owner.webContents.focus(); return }
     if (event.type === 'discard' || event.type === 'cancel-discard') { await this.toolbar?.update({ confirm: event.type === 'discard' }); return }
     if (event.type === 'capture') {
@@ -304,23 +321,23 @@ export class BrowserAnnotationSession {
     await this.flushSync()
     await this.toolbar?.update({ confirm: false })
     if (event.type === 'send') { this.stop(); this.owner.webContents.focus() }
-    else { this.current = undefined; this.draft = undefined; this.editor?.hide(); await this.runtime.track(null); await this.showToolbar(); this.choose() }
+    else { this.current = undefined; this.draft = undefined; this.hideEditor(); await this.runtime.track(null); await this.showToolbar(); this.choose() }
   }
   stop() {
-    this.generation++; this.active = false
+    this.generation++; this.active = false; this.comparing = false
     if (this.current && (this.current.text || this.current.properties?.changes.length)) {
       this.draft = this.current
       void this.runtime?.propertyAction('suspend',this.current.anchor).catch(() => {})
     }
     this.current = undefined; this.editorCurrent = undefined; this.runtime?.cancelPick(); this.runtime?.setActive(false)
     void this.runtime?.track(null).catch(() => {})
-    this.editor?.hide(); this.toolbar?.hide()
+    this.hideEditor(); this.toolbar?.hide()
     this.pending?.resolve('批注已暂停，草稿已保留')
     this.emit({ type: 'state', active: false })
   }
   private error(error: unknown) { return error instanceof Error ? error.message.slice(0,1024) : '批注操作失败，请重试' }
   dispose() {
     if (this.disposed) return
-    this.stop(); this.disposed = true; this.editor?.dispose(); this.toolbar?.dispose(); this.records.clear(); this.draft = undefined
+    this.stop(); this.disposed = true; this.editor?.dispose(); this.pin?.dispose(); this.toolbar?.dispose(); this.records.clear(); this.draft = undefined
   }
 }

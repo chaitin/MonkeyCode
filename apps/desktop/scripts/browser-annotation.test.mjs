@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 生产批注按键判定和会话编排，注入网页与可信视图替身。
- * [OUTPUT]: 验证组合输入、完整按键周期、属性草稿恢复、迟到属性回执和目标消失重选。
+ * [OUTPUT]: 验证组合输入、完整按键周期、属性草稿恢复、迟到属性回执和目标消失重选，独立编号的显示与收起，以及截图反馈的动态高度和迟到隐藏。
  * [POS]: 不改既有宿主测试；真实命中和预览由 browser-annotation-smoke.mjs 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,6 +47,31 @@ test('原生按键使用同一保护，失焦或退出不残留暂停状态', as
   runtime.key(event, input); runtime.setActive(false); assert.equal(runtime.paused, false)
   await Promise.resolve()
   assert.ok(commands.some(command => command.expression?.includes('__annotation.suspend(true)')))
+})
+function surfaceFixture() {
+  const { AnnotationSurface } = load('annotation-surface', { '../../platform': {}, './annotation-properties': properties })
+  const surface = Object.create(AnnotationSurface.prototype), calls = []
+  Object.assign(surface, { ready: Promise.resolve(), disposed: false, visibilityGeneration: 0, view: {
+    webContents: { setZoomFactor() {} }, setBounds: bounds => calls.push(['bounds',bounds]), setBorderRadius() {}, setVisible: value => calls.push(['visible',value]),
+  } })
+  return { surface, calls }
+}
+test('截图提示回传的新高度不被显示前的旧边界覆盖', async () => {
+  const { surface, calls } = surfaceFixture()
+  const bounds = { x: 10, y: 20, width: 336, height: 62 }
+  surface.update = async () => surface.bounds({ ...bounds, height: 110 })
+  await surface.show(bounds,{ error: '请先保存或关闭这条批注' })
+  assert.equal(calls.filter(call => call[0] === 'bounds').at(-1)[1].height,110)
+  assert.deepEqual(calls.at(-1),['visible',true])
+})
+test('显示准备期间隐藏浮层，迟到更新不得使其重新出现', async () => {
+  const { surface, calls } = surfaceFixture()
+  let resume
+  surface.update = () => new Promise(resolve => { resume = resolve })
+  const showing = surface.show({ x: 0, y: 0, width: 336, height: 62 },{})
+  await Promise.resolve()
+  surface.hide(); resume(); await showing
+  assert.equal(calls.some(call => call[0] === 'visible' && call[1] === true),false)
 })
 function fixture() {
   const calls = [], capture = { id: 'old-capture', point: { x: .2, y: .3 }, rect: { x: .1, y: .2, width: .3, height: .4 } }
@@ -166,6 +191,54 @@ test('目标被删除后保留文字和属性说明，允许退出重进后再�
   assert.match(session.current.text, /保留这段说明/)
   assert.match(session.current.text, /字号：26px → 38px/)
   assert.equal(session.current.properties, undefined, '旧属性不能自动套到新目标')
+})
+test('独立编号跟随输入条显示，隐藏、空格和对比原页时同步收起', async () => {
+  const { session, runtime, calls } = fixture()
+  runtime.hide = async () => {}
+  runtime.propertyPreview = async () => {}
+  runtime.visuals = async () => {}
+  await session.initialize()
+  await session.showEditor(false)
+  assert.equal(session.pin.state.number,7)
+  assert.ok(calls.some(call => call[0] === 'show' && call[1] === 'marker'))
+  runtime.isPaused = true; runtime.onPause(true)
+  assert.deepEqual(calls.at(-1),['hide','marker'])
+  const pausedShows = calls.filter(call => call[0] === 'show' && call[1] === 'marker').length
+  await session.showEditor(false)
+  assert.equal(calls.filter(call => call[0] === 'show' && call[1] === 'marker').length,pausedShows)
+  runtime.isPaused = false; runtime.onPause(false)
+  await session.toolbarAction({ type: 'visibility' })
+  assert.equal(session.hidden,true)
+  assert.ok(calls.some(call => call[0] === 'hide' && call[1] === 'marker'))
+  await session.toolbarAction({ type: 'visibility' })
+  await session.toolbarAction({ type: 'compare-start' })
+  const shown = calls.filter(call => call[0] === 'show' && call[1] === 'marker').length
+  await session.showEditor(false)
+  assert.equal(calls.filter(call => call[0] === 'show' && call[1] === 'marker').length,shown)
+  await session.toolbarAction({ type: 'compare-end' })
+  assert.ok(calls.filter(call => call[0] === 'show' && call[1] === 'marker').length > shown)
+  session.stop()
+  assert.deepEqual(calls.at(-2),['hide','marker'])
+})
+test('目标离开视口时独立编号不被后续输入更新重新显示', async () => {
+  const { session, runtime, calls } = fixture()
+  await session.initialize(); await session.showEditor(false)
+  runtime.onPosition(null)
+  const shown = calls.filter(call => call[0] === 'show').length
+  await session.showEditor(false)
+  assert.equal(calls.filter(call => call[0] === 'show').length,shown)
+  assert.ok(calls.some(call => call[0] === 'hide' && call[1] === 'marker'))
+})
+test('独立编号尚未显示时目标离屏，迟到回执不能重新打开输入条', async () => {
+  const { session, runtime, calls } = fixture()
+  await session.initialize(); await session.showEditor(false)
+  let resume
+  session.pin.show = () => new Promise(resolve => { resume = resolve })
+  const shown = calls.filter(call => call[0] === 'show' && call[1] === 'editor').length
+  const opening = session.showEditor(false)
+  runtime.onPosition(null)
+  resume(); await opening
+  assert.equal(calls.filter(call => call[0] === 'show' && call[1] === 'editor').length,shown)
 })
 test('已保存条目的目标消失后仍编辑固定截图，不重复创建附件', async () => {
   const { session, runtime, calls } = fixture()

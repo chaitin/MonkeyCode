@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实交付卡片、文件目录、文件读取器、工作区状态和浏览器面板，隔离宿主与文件读取。
+ * [INPUT]: 真实交付卡片、文件目录、文件读取器、工作区状态和浏览器面板，按持续批注及原生视口可见性契约隔离宿主与文件读取。
  * [OUTPUT]: 验证本机 HTML 默认进可批注浏览器、源码返回、来源会话、设计预览分流及其他文件和远程文件不变。
  * [POS]: HTML 默认打开行为回归；不访问用户文件、不启动服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,7 +7,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
-import type { BrowserState, BrowserTarget } from '@monkeyai/host-bridge'
+import type { BrowserAnnotationCommand, BrowserState, BrowserTarget } from '@monkeyai/host-bridge'
 import type { SessionFilePreview } from '@monkeyai/protocol'
 import type { FileSelection } from '../src/features/workspace/store.ts'
 import type { FileTreeNode } from '../src/features/workspace/file-tree.ts'
@@ -31,13 +31,14 @@ async function fixture(t: TestContext, options: { remote?: boolean; native?: boo
     restore: async (target: BrowserTarget) => ({ activeTabId: 'main', tabs: [...states.values()].filter(state => state.sessionId === target.sessionId) }),
     navigate: async (target: BrowserTarget, url: string, id?: number) => {
       navigations.push({ target, url })
-      const state: BrowserState = { ...target, tabId: target.tabId ?? 'main', url, title: '贪吃蛇', loading: false, canGoBack: false, canGoForward: false, ...(id === undefined ? {} : { navigation: { id, url } }) }
+      const state: BrowserState = { ...target, tabId: target.tabId ?? 'main', url, title: '贪吃蛇', loading: false, documentReady: true, canGoBack: false, canGoForward: false, ...(id === undefined ? {} : { navigation: { id, url } }) }
       states.set(target.sessionId, state)
       return state
     },
     onState: (listener: (state: BrowserState) => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }, onFocusAddress: () => () => {}, show: async () => {}, hide: async () => {},
-    capture: async () => '', pickAnnotation: async (target: BrowserTarget) => { picks.push(target); return null },
-    captureAnnotation: async () => null, cancelAnnotation: async () => {}, close: async () => {},
+    capture: async () => '',
+    annotate: async (target: BrowserTarget, command: BrowserAnnotationCommand) => { if (command.type === 'start') picks.push(target) },
+    close: async () => {},
   }
   const TabsContext = React.createContext('')
   const wrapper = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
@@ -81,7 +82,12 @@ async function fixture(t: TestContext, options: { remote?: boolean; native?: boo
     './MarkdownPreview': { MarkdownPreview: () => React.createElement('div', { 'data-markdown': true }) },
     './OfficePreview': { OfficePreview: () => React.createElement('div', { 'data-office': true }) },
     './VideoFilePreview': { VideoFilePreview: () => React.createElement('div', { 'data-video': true }) },
-    './NativeViewport': { NativeViewport: wrapper },
+    './NativeViewport': { NativeViewport: ({ active, onVisibilityChange, children }: React.PropsWithChildren<{ active?: boolean; onVisibilityChange?: (visible: boolean) => void }>) => {
+      const notify = React.useRef(onVisibilityChange)
+      notify.current = onVisibilityChange
+      React.useLayoutEffect(() => { notify.current?.(Boolean(active)); return () => notify.current?.(false) }, [active])
+      return React.createElement('div', null, children)
+    } },
     './TerminalPane': { TerminalPane: () => null },
     './embedded-browser-lease': { useEmbeddedBrowserHolder: () => null },
     '@/features/workspace/embedded-browser-lease': { claimEmbeddedBrowser() {}, releaseEmbeddedBrowser() {} },

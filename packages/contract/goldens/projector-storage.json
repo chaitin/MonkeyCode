@@ -7,7 +7,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 3,
+        "id": 2,
         "method": "session/switchMode",
         "params": {
           "permission_mode": "default",
@@ -22,7 +22,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 3,
+        "id": 2,
         "result": {
           "permission_mode": "default"
         }
@@ -36,7 +36,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 4,
+        "id": 3,
         "method": "session/sendMessage",
         "params": {
           "message": "echo:第一轮 👋 こんにちは",
@@ -51,7 +51,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 4,
+        "id": 3,
         "result": {
           "status": "ok"
         }
@@ -229,7 +229,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 5,
+        "id": 4,
         "method": "session/sendMessage",
         "params": {
           "message": "tool:Read:文件内容",
@@ -244,7 +244,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 5,
+        "id": 4,
         "result": {
           "status": "ok"
         }
@@ -364,7 +364,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 6,
+        "id": 5,
         "method": "permission/respond",
         "params": {
           "approved": true,
@@ -379,7 +379,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 6,
+        "id": 5,
         "result": {
           "status": "ok"
         }
@@ -559,7 +559,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 7,
+        "id": 6,
         "method": "session/sendMessage",
         "params": {
           "message": "tool:Write",
@@ -574,7 +574,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 7,
+        "id": 6,
         "result": {
           "status": "ok"
         }
@@ -694,7 +694,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 8,
+        "id": 7,
         "method": "permission/respond",
         "params": {
           "approved": false,
@@ -709,7 +709,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 8,
+        "id": 7,
         "result": {
           "status": "ok"
         }
@@ -889,7 +889,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 9,
+        "id": 8,
         "method": "session/sendMessage",
         "params": {
           "message": "question:选择|要哪一个？|甲,乙",
@@ -904,7 +904,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 9,
+        "id": 8,
         "result": {
           "status": "ok"
         }
@@ -1052,7 +1052,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 10,
+        "id": 9,
         "method": "question/respond",
         "params": {
           "answers": [
@@ -1075,7 +1075,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 10,
+        "id": 9,
         "result": {
           "status": "ok"
         }
@@ -1255,7 +1255,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 11,
+        "id": 10,
         "method": "session/sendMessage",
         "params": {
           "message": "summary:检查了代码",
@@ -1270,7 +1270,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 11,
+        "id": 10,
         "result": {
           "status": "ok"
         }
@@ -1664,7 +1664,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 12,
+        "id": 11,
         "method": "session/sendMessage",
         "params": {
           "message": "agent:探索:子代理结果",
@@ -1679,7 +1679,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 12,
+        "id": 11,
         "result": {
           "status": "ok"
         }
@@ -1994,7 +1994,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 13,
+        "id": 12,
         "method": "session/sendMessage",
         "params": {
           "message": "bgagent:后台探索:80",
@@ -2009,7 +2009,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 13,
+        "id": 12,
         "result": {
           "status": "ok"
         }
@@ -2464,7 +2464,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 14,
+        "id": 13,
         "method": "session/sendMessage",
         "params": {
           "message": "background:构建:80",
@@ -2479,7 +2479,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 14,
+        "id": 13,
         "result": {
           "status": "ok"
         }
@@ -2910,7 +2910,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 15,
+        "id": 14,
         "method": "session/sendMessage",
         "params": {
           "message": "error:模型服务不可用",
@@ -2925,7 +2925,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 15,
+        "id": 14,
         "result": {
           "status": "ok"
         }
@@ -3015,7 +3015,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 16,
+        "id": 15,
         "method": "session/sendMessage",
         "params": {
           "message": "hang",
@@ -3030,7 +3030,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 16,
+        "id": 15,
         "result": {
           "status": "ok"
         }
@@ -3065,7 +3065,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 17,
+        "id": 16,
         "method": "cancel",
         "params": {
           "session_id": "<id:1>"
@@ -3093,7 +3093,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 17,
+        "id": 16,
         "result": {
           "status": "ok",
           "stopped": true
@@ -3108,7 +3108,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 18,
+        "id": 17,
         "method": "session/switchMode",
         "params": {
           "permission_mode": "plan",
@@ -3123,7 +3123,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 18,
+        "id": 17,
         "result": {
           "permission_mode": "plan"
         }
@@ -3137,7 +3137,7 @@
       "direction": "out",
       "message": {
         "jsonrpc": "2.0",
-        "id": 19,
+        "id": 18,
         "method": "session/destroy",
         "params": {
           "session_id": "<id:1>"
@@ -3151,7 +3151,7 @@
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
-        "id": 19,
+        "id": 18,
         "result": {
           "status": "ok"
         }

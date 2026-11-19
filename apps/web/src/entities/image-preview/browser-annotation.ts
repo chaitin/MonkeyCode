@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖固定底图、用户批注和归一化选区。
- * [OUTPUT]: 合成预览与最终发送共用的 PNG；编号落在实际点击点，不在发送阶段重新截图。
+ * [OUTPUT]: 合成预览与最终发送共用的 PNG；编号落在实际点击点，不在发送阶段重新截图；文档未就绪不与浮层遮挡混报。
  * [POS]: 批注图片的唯一绘制规则，独立于第三方网页。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -41,6 +41,6 @@ export function annotationError(error: unknown): string {
   if (message.includes('annotation_capture_changed')) return '截图期间页面发生了变化，请重新选择'
   if (message.includes('annotation_capture_too_large')) return '截图超过尺寸或 8 MiB 上限，请缩小视口后重试'
   if (message.includes('annotation_storage_full')) return '批注素材空间已满，未添加本次批注'
-  if (message.includes('annotation_page_unavailable')) return '请先打开网页并等待加载完成'
+  if (message.includes('annotation_page_unavailable')) return '网页内容尚未准备好，请稍后再试'
   return message
 }

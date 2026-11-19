@@ -15,7 +15,7 @@
 - `BACKEND-INTEGRATION-REQUIREMENTS.md`：技能库客户端与 MonkeyCode 后端的接口约定。
 - `BROWSER-CONTROL-PLAN.md`：内置与扩展浏览器的现行架构；协议 4、页面引用、密码/文件/脚本、弹窗权限、未知结果恢复与验收入口。
 - `EMBEDDED-BROWSER-ANNOTATION-DESIGN.md`：内置浏览器单入口点选/拖动批注、固定画面分组、草稿与历史规则，以及 D01–D24 验收标准；主链路已实现，完整验收仍有待验证项。
-- `EMBEDDED-BROWSER-ANNOTATION-IMPLEMENTATION.md`：截图加批注文字的方案与落地记录；第 15 节说明实时网页与独立可信输入条/工具条、持久附件、队列投影、两代 Electron 证据及未验证边界；15.4 单列草稿/空格/目标消失补漏及本轮真实宿主焦点阻塞，不沿用旧结果充当新增交互已验收。
+- `EMBEDDED-BROWSER-ANNOTATION-IMPLEMENTATION.md`：截图加批注文字的方案与落地记录；第 15 节说明实时网页与独立可信输入条/工具条、持久附件、队列投影、两代 Electron 证据及未验证边界；15.4 记录草稿/空格/目标消失补漏及系统焦点阻塞；15.5 记录加载误报、独立编号与附件并排修复、两代显示回归和兼容构建证据；15.6 记录截图提醒高度修复、两代按钮验证及未保存内容保护，不以显示回归代替系统焦点或 Win7 实机验收。
 - `BROWSER-CONTROL.md`：浏览器控制的使用入口、父子代理授权与记录隔离、能力边界及辅助进程重启、停用生命周期。
 - `BUILDING.md`：本地构建准备、发布文件白名单、引擎版本与平台核验；包含打 tag 前的 Web 测试与 Win7 构建检查、发行必填配置、runtime x64/arm64 构建和 WebDAV 上传步骤。
 - `BUILD-ENV.md`：打包相关环境变量总表。按通用 / 桌面端（Windows 签名平台、macOS 证书与公证）/ 手机端（Android、iOS、鸿蒙 HAP）/ 上传与更新分组，列出本地变量名与 CI Secret 的对应关系、tag 才读签名材料的触发规则，以及降级与装机相关的错误码。

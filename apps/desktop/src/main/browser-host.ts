@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、显式批注的键盘接管及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
+ * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、文档就绪后的批注与键盘接管及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图及独立可信批注浮层；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -280,7 +280,7 @@ export class BrowserHost {
     // 后台页不挂载，但必须有可布局的视口；零尺寸会让正常的填写和点击都被判为不可交互。
     const [width, height] = owner.getContentSize()
     view.setBounds({ x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, height) })
-    const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
+    const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, documentReady: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     const contents = view.webContents
     contents.on('destroyed', () => {
@@ -289,8 +289,11 @@ export class BrowserHost {
     })
     followUiScale(contents)
     // 页面脚本的延迟导航在工具返回之后仍会抢原生焦点，不能只在命令完成时补救。
-    contents.on('did-start-navigation', details => {
-      if (details.isMainFrame) page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
+    contents.on('did-start-navigation', (details, _url, inPlace, mainFrame) => {
+      if (details.isMainFrame ?? mainFrame) {
+        page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
+        if (!(details.isSameDocument ?? inPlace)) page.state.documentReady = false
+      }
     })
     contents.on('focus', () => { setImmediate(() => this.restoreHostFocus(page)) })
     contents.on('before-mouse-event', (_event, input) => {
@@ -313,7 +316,8 @@ export class BrowserHost {
       page.state.error = undefined
       send()
     })
-    contents.on('did-stop-loading', send)
+    contents.on('dom-ready', () => { page.state.documentReady = true; send() })
+    contents.on('did-stop-loading', () => { page.state.documentReady = !page.state.error; send() })
     contents.on('did-navigate', send)
     contents.on('did-navigate-in-page', send)
     contents.on('page-title-updated', send)
@@ -325,6 +329,7 @@ export class BrowserHost {
     })
     contents.on('render-process-gone', () => {
       page.annotations?.dispose()
+      page.state.documentReady = false
       page.state.error = 'browser_process_exited'
       send()
     })
@@ -430,7 +435,8 @@ export class BrowserHost {
     const page = this.pages.get(this.key(owner, scope))
     if (!page || page.view.webContents.isDestroyed()) return
     if (command.type === 'stop' || command.type === 'result') { await page.annotations?.command(command); return }
-    if (!page.nativeVisible || page.state.loading) throw new Error(ErrorCode.annotationPageUnavailable)
+    if (!page.nativeVisible) throw new Error('网页暂时被界面遮挡，请关闭浮层后重试')
+    if (!page.state.documentReady || page.state.error) throw new Error(ErrorCode.annotationPageUnavailable)
     if (!page.annotations || page.annotations.isDisposed) {
       page.annotationReady ??= (async () => {
         const { BrowserAnnotationSession } = await import('./browser/annotation-session')
@@ -462,7 +468,7 @@ export class BrowserHost {
   }
   async pickAnnotation(owner: WorkspaceOwner, scope: BrowserTarget) {
     const page = this.pages.get(this.key(owner, scope))
-    if (!page?.nativeVisible || page.state.loading || page.view.webContents.isDestroyed()) throw new Error(ErrorCode.annotationPageUnavailable)
+    if (!page?.nativeVisible || !page.state.documentReady || page.state.error || page.view.webContents.isDestroyed()) throw new Error(ErrorCode.annotationPageUnavailable)
     return pickBrowserAnnotation(page.view.webContents)
   }
   async captureAnnotation(owner: WorkspaceOwner, scope: BrowserTarget) {
@@ -503,6 +509,7 @@ export class BrowserHost {
     if (navigationId !== undefined) page.state.navigation = { id: navigationId, url }
     page.state.error = undefined
     page.state.loading = true
+    page.state.documentReady = false
     this.setPageVisible(page, page.visible && url !== 'about:blank')
     // 加载前记录主界面是否持有输入；检索会连续导航，每次都要按需交还。
     page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()

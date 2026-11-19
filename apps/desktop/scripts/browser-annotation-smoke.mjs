@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实 Electron、生产 BrowserHost/原生批注视图、React 组件与动态 Canvas。
- * [OUTPUT]: 验证统一点选/拖选、空格与编号放行、属性草稿恢复、失效目标重选及明确发送门禁。
- * [POS]: 隔离 profile 与回环网页；不访问用户会话，不调用模型；--legacy 使用正式兼容构建与 CSS 转换验证 Electron 22。
+ * [OUTPUT]: 验证工具条截图与未保存反馈、统一点选/拖选、空格与编号放行、属性草稿恢复、失效目标重选及明确发送门禁。
+ * [POS]: 隔离 profile 与回环网页；不访问用户会话，不调用模型；--legacy 使用正式兼容构建与 CSS 转换验证 Electron 22；--display 单独验证就绪、提示关闭、顶层弹窗及独立编号，不冒充系统焦点验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -14,6 +14,8 @@ import { electronBinary, electronEnvironment } from './electron-environment.mjs'
 import { buildWin7Css } from '../../../scripts/build-win7-css.mjs'
 const root = fileURLToPath(new URL('../../..',import.meta.url))
 const legacy = process.argv.includes('--legacy')
+const display = process.argv.includes('--display')
+const pendingImages = new Set()
 const webRequire = createRequire(join(root,'apps/web/package.json'))
 const { _electron } = webRequire('playwright')
 const sharp = createRequire(new URL('../package.json',import.meta.url))('sharp')
@@ -23,7 +25,10 @@ const directory = mkdtempSync(join(tmpdir(),'monkeyai-annotation-'))
 const output = process.env.MONKEYAI_ANNOTATION_OUTPUT || join(root,'.cache/browser-annotation-smoke'+(legacy ? '-legacy' : ''))
 mkdirSync(output,{recursive:true})
 const fixture = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>项目概览</title><style>*{box-sizing:border-box}body{margin:0;background:#f6f8fb;color:#172337;font:15px system-ui;min-height:1600px}header{height:68px;background:white;border-bottom:1px solid #e8edf4;padding:22px 30px;font-weight:650}main{padding:30px}h1{font-size:26px;margin:0 0 8px}.hint{color:#7b8799}section{display:flex;gap:18px;margin:24px 0}article{background:white;border:1px solid #e7ecf3;border-radius:16px;padding:20px;flex:1}strong{font-size:27px;display:block;margin-top:12px}button{background:#ff7651;color:white;border:0;border-radius:10px;padding:14px 26px;font-size:15px;cursor:pointer}.panel{background:white;border:1px solid #e7ecf3;border-radius:16px;padding:22px}canvas{display:block;width:100%;height:190px;margin:20px 0;border-radius:12px}input{padding:9px;border:1px solid #ddd;border-radius:6px}</style><header>工作空间　 /　 项目概览<button id="space-action" style="float:right;padding:3px 8px;font-size:12px" onclick="window.spaceClicks++">网页交互</button></header><main><h1>让每一个想法，有序发生</h1><div class="hint">连续批注不会重载网页，也不会暂停动画。</div><section><article>进行中项目<strong id="counter">12</strong></article><article>本周已完成<strong id="property-target" style="font-family:Arial Narrow;color:rgb(25,95,75);font-size:24.8px">000</strong></article></section><div class="panel"><input id="draft" value="网站里的未保存内容"><canvas id="canvas" width="700" height="190"></canvas><button id="action" onclick="window.clicks++">创建新项目</button></div></main><script>window.clicks=0;window.spaceClicks=0;window.documentIdentity=crypto.randomUUID();window.framesDrawn=0;function draw(){const c=document.querySelector("canvas"),x=c.getContext("2d");window.framesDrawn++;x.fillStyle="#253e64";x.fillRect(0,0,c.width,c.height);x.fillStyle="#ff9b71";x.beginPath();x.arc(50+(window.framesDrawn*3)%600,95,27,0,7);x.fill();x.fillStyle="white";x.font="18px sans-serif";x.fillText("Canvas animation "+window.framesDrawn,24,35);document.querySelector("#counter").textContent=String(window.framesDrawn);requestAnimationFrame(draw)}draw()</script></html>'
-const fixtureServer=s=>{s.middlewares.use('/annotation-fixture',(_req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fixture)})}
+const fixtureServer=s=>{
+  s.middlewares.use('/annotation-slow-image',(_req,res)=>{pendingImages.add(res);res.on('close',()=>pendingImages.delete(res))})
+  s.middlewares.use('/annotation-fixture',(_req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(display?fixture.replace('<main>','<img src="/annotation-slow-image" width="1" height="1"><main>'):fixture)})
+}
 const config={root:join(root,'apps/web'),configFile:join(root,'apps/web/vite.config.ts'),cacheDir:join(directory,'vite'),logLevel:'error',plugins:[{name:'annotation-fixture',configureServer:fixtureServer,configurePreviewServer:fixtureServer}]}
 let server
 if(legacy){
@@ -51,6 +56,7 @@ import {readFile,writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {join,resolve,sep} from 'node:path'
 import {BrowserHost} from ${JSON.stringify(join(root,'apps/desktop/src/main/browser-host.ts'))}
+import {browserDebugger} from ${JSON.stringify(join(root,'apps/desktop/src/main/browser/debugger-session.ts'))}
 import {BrowserAnnotationFiles} from ${JSON.stringify(join(root,'apps/desktop/src/main/browser/annotations.ts'))}
 import {installDesktopPlatform} from ${JSON.stringify(join(root,'apps/desktop/src/platform/index.ts'))}
 import {${legacy ? 'platform' : 'modernPlatform'} as platform} from ${JSON.stringify(join(root,legacy ? 'apps/desktop-win7/src/adapters/platform.ts' : 'apps/desktop/src/platform/modern.ts'))}
@@ -85,6 +91,7 @@ app.whenReady().then(async()=>{
  globalThis.annotationSmoke=state
  await win.loadURL(${JSON.stringify(new URL('/test/browser-annotation-preview.html',origin).href)})
  const c=browser.contents(win,scope)
+ ${display ? 'state.releaseObserve=browserDebugger(c)' : ''}
  c.on('did-start-navigation',(...args)=>{if(args[0].isMainFrame??args[3])state.navigations++})
  c.on('before-input-event',(_event,input)=>state.keys.push({type:input.type,key:input.key,code:input.code}))
 })
@@ -105,25 +112,50 @@ try {
   app=await _electron.launch({executablePath,args:[join(directory,'main.cjs')],env:electronEnvironment(),timeout:30000})
   page=await app.firstWindow()
   const errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(15000)
-  const website=expression=>app.evaluate(async(_electron,code)=>{const s=globalThis.annotationSmoke;return s.browser.contents(s.win,s.scope).executeJavaScript(code)},expression)
+  const website=expression=>app.evaluate(async(_electron,{code,display})=>{
+    const s=globalThis.annotationSmoke,c=s.browser.contents(s.win,s.scope)
+    if(!display)return c.executeJavaScript(code)
+    const result=await c.debugger.sendCommand('Runtime.evaluate',{expression:code,returnByValue:true,awaitPromise:true})
+    if(result.exceptionDetails)throw new Error(result.exceptionDetails.text)
+    return result.result.value
+  },{code:expression,display})
   const state=()=>app.evaluate(()=>{
     const s=globalThis.annotationSmoke,p=[...s.browser.pages.values()][0],a=p?.annotations
-    return {active:a?.active,paused:a?.runtime.paused,pending:Boolean(a?.pending),editing:Boolean(a?.current),picking:Boolean(a?.runtime.pending),count:a?.count(),nativeVisible:p?.nativeVisible,navigations:s.navigations,submits:s.submits.length,saved:s.saved.map(file=>({uri:file.uri,annotation:file.browserAnnotation})),point:a?.current?.capture.point,rect:a?.current?.capture.rect,number:a?.current?.number,editorBounds:a?.editorBounds(),bounds:p?.annotationBounds}
+    return {documentReady:p?.state.documentReady,loading:p?.state.loading,active:a?.active,paused:a?.runtime.paused,pending:Boolean(a?.pending),editing:Boolean(a?.current),picking:Boolean(a?.runtime.pending),count:a?.count(),nativeVisible:p?.nativeVisible,navigations:s.navigations,submits:s.submits.length,saved:s.saved.map(file=>({uri:file.uri,annotation:file.browserAnnotation})),point:a?.current?.capture.point,rect:a?.current?.capture.rect,number:a?.current?.number,editorBounds:a?.editorBounds(),bounds:p?.annotationBounds}
   })
   // 原生视图不在主页面截图中；组合实际 WebContents 的捕获，仅供界面验收，不冒充系统屏幕截图。
   const screenshot=async name=>{
-    const snapshot=await app.evaluate(async()=>{
+    const snapshot=await app.evaluate(async(_electron,{legacy,details})=>{
       const s=globalThis.annotationSmoke,p=[...s.browser.pages.values()][0],a=p?.annotations
       const image=await s.win.webContents.capturePage(),layers=[]
+      const add=async(view,bounds,trusted=false)=>{
+        const image=await view.withFrameCapture(async()=>{
+          // 旧内核在首次改尺寸后可能仍返回旧帧；只等待可信浮层，不等待网页资源加载。
+          if(legacy&&trusted)await view.webContents.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+          return view.webContents.capturePage()
+        })
+        const geometry=details&&trusted?await view.webContents.executeJavaScript('(()=>{const r=document.querySelector(".shell").getBoundingClientRect();return{width:innerWidth,height:innerHeight,dpr:devicePixelRatio,rect:{x:r.x,y:r.y,width:r.width,height:r.height}}})()'):undefined
+        layers.push({bounds,size:image.getSize(),geometry,png:image.toPNG().toString('base64')})
+      }
       if(p?.nativeVisible){
-        layers.push({bounds:p.annotationBounds,png:(await p.view.webContents.capturePage()).toPNG().toString('base64')})
+        await add(p.view,p.annotationBounds)
         if(a?.active&&a.visible){
-          layers.push({bounds:a.toolbarBounds(),png:(await a.toolbar.view.webContents.capturePage()).toPNG().toString('base64')})
-          if(a.current)layers.push({bounds:a.editorBounds(),png:(await a.editor.view.webContents.capturePage()).toPNG().toString('base64')})
+          await add(a.toolbar.view,a.toolbarBounds(),true)
+          if(a.current&&a.pin&&!a.hidden&&!a.comparing&&!a.runtime.isPaused)await add(a.pin.view,a.pinBounds(),true)
+          if(a.current)await add(a.editor.view,a.editorBounds(),true)
         }
       }
       return {base:image.toPNG().toString('base64'),layers}
-    })
+    },{legacy,details:process.env.MONKEYAI_ANNOTATION_CAPTURE_DETAILS==='1'})
+    if(process.env.MONKEYAI_ANNOTATION_CAPTURE_DETAILS==='1'){
+      const details=[]
+      for(let i=0;i<snapshot.layers.length;i++){
+        const {png,...layer}=snapshot.layers[i],bytes=Buffer.from(png,'base64')
+        writeFileSync(join(output,name+'.layer-'+i+'.png'),bytes)
+        details.push({...layer,png:await sharp(bytes).metadata()})
+      }
+      writeFileSync(join(output,name+'.json'),JSON.stringify(details,null,2))
+    }
     const layers=await Promise.all(snapshot.layers.map(async layer=>({input:await sharp(Buffer.from(layer.png,'base64')).resize(layer.bounds.width,layer.bounds.height).png().toBuffer(),left:layer.bounds.x,top:layer.bounds.y})))
     await sharp(Buffer.from(snapshot.base,'base64')).composite(layers).png().toFile(join(output,name))
   }
@@ -137,10 +169,15 @@ try {
       const selector=JSON.stringify('[data-action="'+action+'"]')
       return c.executeJavaScript('(()=>{const e=document.querySelector('+selector+');if(!e||e.disabled||e.hidden)return null;const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),ready:r.width>0&&r.height>0&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth}})()')
     },{kind,action}),p=>p?.ready,'原生按钮 '+action+' 完整显示')
-    await app.evaluate((_electron,{kind,point})=>{
+    await app.evaluate(async(_electron,{kind,point,display})=>{
       const s=globalThis.annotationSmoke,c=[...s.browser.pages.values()][0].annotations[kind].view.webContents,r={x:point.x,y:point.y}
-      c.sendInputEvent({type:'mouseDown',...r,button:'left',clickCount:1});c.sendInputEvent({type:'mouseUp',...r,button:'left',clickCount:1})
-    },{kind,point})
+      if(display){
+        await c.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',...r,button:'left',buttons:1,clickCount:1})
+        await c.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',...r,button:'left',buttons:0,clickCount:1})
+      }else{
+        c.sendInputEvent({type:'mouseDown',...r,button:'left',clickCount:1});c.sendInputEvent({type:'mouseUp',...r,button:'left',clickCount:1})
+      }
+    },{kind,point,display})
   }
   const typeText=async text=>{await app.evaluate(async(_electron,text)=>{
     const s=globalThis.annotationSmoke,c=[...s.browser.pages.values()][0].annotations.editor.view.webContents
@@ -176,10 +213,16 @@ try {
   const clickWebsite=async(selector,rx=.5,ry=.5,waitEditor=true)=>{
     await ready()
     const point=await website('(()=>{const r=document.querySelector('+JSON.stringify(selector)+').getBoundingClientRect();return {x:r.x+r.width*'+rx+',y:r.y+r.height*'+ry+'}})()')
-    await app.evaluate((_electron,point)=>{
+    await app.evaluate(async(_electron,{point,display})=>{
       const s=globalThis.annotationSmoke,c=s.browser.contents(s.win,s.scope),r={x:Math.round(point.x),y:Math.round(point.y)}
-      c.sendInputEvent({type:'mouseMove',...r});c.sendInputEvent({type:'mouseDown',...r,button:'left',clickCount:1});c.sendInputEvent({type:'mouseUp',...r,button:'left',clickCount:1})
-    },point)
+      if(display){
+        await c.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',...r})
+        await c.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',...r,button:'left',buttons:1,clickCount:1})
+        await c.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',...r,button:'left',buttons:0,clickCount:1})
+      }else{
+        c.sendInputEvent({type:'mouseMove',...r});c.sendInputEvent({type:'mouseDown',...r,button:'left',clickCount:1});c.sendInputEvent({type:'mouseUp',...r,button:'left',clickCount:1})
+      }
+    },{point,display})
     if(waitEditor){
       await waitFor(state,s=>s.editing,'点击后打开输入条')
       const number=(await state()).number
@@ -231,6 +274,85 @@ try {
     await waitFor(()=>surface('editor','document.querySelector("textarea").dataset.number==='+JSON.stringify(String(number))+'&&!document.querySelector("#delete").hidden'),undefined,'编号编辑界面就绪')
   }
   await page.getByRole('button',{name:'批注',exact:true}).waitFor()
+  if(display){
+    await waitFor(state,s=>s.documentReady&&s.loading,'主文档已就绪但图片仍在加载')
+    assert.equal(await website('document.readyState'),'interactive')
+    const start=page.getByRole('button',{name:'批注',exact:true})
+    assert.equal(await start.isEnabled(),true,'不能等待挂起图片才允许批注')
+    await start.hover()
+    await page.locator('[data-slot="tooltip-content"]').waitFor({state:'visible'})
+    await waitFor(state,s=>!s.nativeVisible,'真实提示覆盖原生网页')
+    await start.click()
+    await ready()
+    assert.equal((await state()).loading,true,'批注开启不能中断资源加载')
+    assert.equal(await page.locator('[data-slot="tooltip-content"]').count(),0,'开启前提示必须完全退场')
+    await clickWebsite('#canvas')
+    assert.equal(await surface('pin','document.querySelector("#marker-number").textContent'),'1')
+    // PNG 色彩转换可能产生一两级通道偏差，仍需实际不透明的蓝色像素。
+    const isBlue=(pixels,i)=>Math.abs(pixels[i]-47)<=2&&Math.abs(pixels[i+1]-147)<=2&&pixels[i+2]>=253&&pixels[i+3]>240
+    const painted=await waitFor(async()=>{
+      const pin=await app.evaluate(async()=>{
+        const a=[...globalThis.annotationSmoke.browser.pages.values()][0].annotations
+        return (await a.pin.view.webContents.capturePage()).toPNG().toString('base64')
+      })
+      const bytes=Buffer.from(pin,'base64')
+      const {data:pixels,info}=await sharp(bytes).ensureAlpha().raw().toBuffer({resolveWithObject:true})
+      let blue=0
+      const colors=new Map()
+      for(let i=0;i<pixels.length;i+=4){
+        if(isBlue(pixels,i))blue++
+        const color=[...pixels.subarray(i,i+4)].join(',');colors.set(color,(colors.get(color)||0)+1)
+      }
+      await sharp(bytes).png().toFile(join(output,'09-native-marker-view.png'))
+      return {blue,width:info.width,height:info.height,colors:[...colors].sort((a,b)=>b[1]-a[1]).slice(0,4)}
+    },value=>value.blue>100,'编号首帧实际绘制蓝色像素')
+    const blue=painted.blue
+    const fixed=await app.evaluate(()=>[...globalThis.annotationSmoke.browser.pages.values()][0].annotations.current.capture)
+    const fixedImage=sharp(Buffer.from(fixed.dataUrl.split(',')[1],'base64'))
+    const {width:fixedWidth,height:fixedHeight}=await fixedImage.metadata()
+    const fixedPixels=await fixedImage.extract({left:Math.max(0,Math.round(fixed.point.x*fixedWidth)-15),top:Math.max(0,Math.round(fixed.point.y*fixedHeight)-15),width:30,height:30}).ensureAlpha().raw().toBuffer()
+    let capturedBlue=0
+    for(let i=0;i<fixedPixels.length;i+=4)if(isBlue(fixedPixels,i))capturedBlue++
+    assert.equal(capturedBlue,0,'固定截图不得混入网页编号或独立原生编号')
+    await screenshot('09-loading-and-native-marker.png')
+    await typeText('动画不必停止，固定当前截图')
+    assert.equal(await website('document.body.innerText.includes("动画不必停止，固定当前截图")'),false,'批注正文不得进入网页')
+    assert.equal((await state()).submits,0,'保存前不得发消息')
+    await clickSurface('editor','save');await ready()
+    assert.equal((await state()).count,1)
+    await website(`(()=>{const d=document.createElement('dialog');d.id='annotation-modal';d.style.cssText='width:360px;height:220px;transform:translate(20px,12px) scale(.95);overflow:visible;background:#172337;color:white';d.innerHTML='<h2 id="modal-target">弹窗里的批注</h2>';document.body.append(d);d.showModal()})()`)
+    const mounted=()=>website(`Boolean(document.querySelector('#annotation-modal > div[style*="2147483647"]'))`)
+    await waitFor(mounted,undefined,'标记层进入网页模态顶层')
+    const origin=await website(`(()=>{const r=document.querySelector('#annotation-modal > div[style*="2147483647"]').getBoundingClientRect();return{x:r.x,y:r.y}})()`)
+    assert.ok(Math.abs(origin.x)<1&&Math.abs(origin.y)<1,'模态弹窗平移与缩放不能偏移网页编号：'+JSON.stringify(origin))
+    await clickWebsite('#modal-target')
+    assert.equal(await surface('pin','document.querySelector("#marker-number").textContent'),'2')
+    await website(`document.querySelector('#annotation-modal > div[style*="2147483647"]').remove()`)
+    await waitFor(mounted,undefined,'网页移除装饰层后自动恢复')
+    assert.equal((await state()).editing,true)
+    assert.equal(await surface('pin','document.querySelector("#marker-number").textContent'),'2')
+    await screenshot('10-modal-native-marker.png')
+    await clickSurface('toolbar','capture')
+    await waitFor(state,s=>s.editing&&s.rect?.width===1&&s.rect?.height===1,'工具条截图打开整页批注')
+    assert.deepEqual((await state()).rect,{x:0,y:0,width:1,height:1},'截图工具必须截取整个当前画面')
+    assert.equal((await state()).submits,0,'截图不得自动发送')
+    await typeText('截图前的未保存文字')
+    const beforeCapture=await app.evaluate(()=>[...globalThis.annotationSmoke.browser.pages.values()][0].annotations.current.capture.id)
+    await clickSurface('toolbar','capture')
+    await waitFor(()=>surface('editor','document.querySelector("#error").textContent'),value=>value.includes('请先保存或关闭'),'未保存批注的截图操作提示')
+    const notice=await app.evaluate(async()=>{
+      const a=[...globalThis.annotationSmoke.browser.pages.values()][0].annotations,c=a.editor.view.webContents
+      return a.editor.view.withFrameCapture(()=>c.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const e=document.querySelector("#error"),r=e.getBoundingClientRect();resolve({text:e.textContent,bottom:r.bottom,height:innerHeight})})))'))
+    })
+    assert.ok(notice.bottom<=notice.height,'截图操作提示必须完整可见，不能被旧高度裁掉：'+JSON.stringify(notice))
+    assert.equal(await app.evaluate(()=>[...globalThis.annotationSmoke.browser.pages.values()][0].annotations.current.capture.id),beforeCapture,'截图操作不得覆盖未保存批注')
+    assert.equal(await surface('editor','document.querySelector("textarea").value'),'截图前的未保存文字')
+    await screenshot('11-toolbar-capture-notice.png')
+    await website('document.querySelector("#annotation-modal").close()')
+    await app.evaluate(()=>{const s=globalThis.annotationSmoke;s.browser.contents(s.win,s.scope).stop()})
+    assert.deepEqual(errors,[])
+    console.log(JSON.stringify({ok:true,electron:await app.evaluate(()=>process.versions.electron),documentReadyBeforeResources:true,tooltipStart:true,nativeMarkerPixels:blue,captureClean:true,bodyIsolated:true,toolbarCapture:true,unsavedCaptureNotice:true,modalMarker:true,decorationRemount:true,systemFocusVerified:false,output}))
+  }else{
   await waitFor(()=>website('document.readyState'),value=>value==='complete')
   assert.equal(await page.getByRole('button',{name:'框选',exact:true}).count(),0,'框选只能作为批注手势，不能保留独立入口')
   const hint=page.locator('[data-slot="tooltip-content"]')
@@ -586,8 +708,23 @@ try {
   assert.equal(await attachments.count(),attachmentCountBeforeNavigation,'导航只清网页标记，保留聊天草稿')
   assert.deepEqual(errors,[])
   console.log(JSON.stringify({ok:true,electron:await app.evaluate(()=>process.versions.electron),continuousAnnotations:2,singleEntry:true,codexHint:true,unifiedGestures:true,reverseRegion:true,clickTolerance:true,spaceInteraction:true,spaceMarkerPassthrough:true,spaceModifierGuard:true,propertyDraftResume:true,propertyEditResume:true,missingTargetReselect:true,immediateMarker:true,markerWhilePreparing:true,propertyEditor:true,propertyPreview:true,propertyCancel:true,propertyOnlySave:true,propertyCompare:true,propertyScroll:true,markerEdit:true,regionSelect:true,lastItemDelete:true,scrollGeometry:true,narrowLayout:true,navigationInvalidation:true,clickPoint:true,realTimeCanvas:true,saveFailureRetry:true,sendFailureRetry:true,websiteClicks:await website('clicks'),navigationCountUnchanged:true,explicitSendOnly:true,output}))
+  }
 } catch(error) {
-  if(app)console.error(JSON.stringify(await app.evaluate(()=>{const s=globalThis.annotationSmoke,a=s&&[...s.browser.pages.values()][0]?.annotations;return {ownerFocused:s?.win.isFocused(),websiteFocused:s&&s.browser.contents(s.win,s.scope).isFocused(),events:s?.events,keys:s?.keys.slice(-8),count:a?.count(),active:a?.active,visible:a?.visible,region:a?.region,runtimeActive:a?.runtime.active,pending:a?.pending?.requestId,editor:a?.current&&{point:a.current.capture.point,text:a.current.text}}}).catch(()=>({}))))
-  if(page)await page.screenshot({path:join(output,'failure.png')}).catch(()=>{})
+  if(app)console.error(JSON.stringify(await app.evaluate(()=>{const s=globalThis.annotationSmoke,a=s&&[...s.browser.pages.values()][0]?.annotations;return {ownerFocused:s?.win.isFocused(),websiteFocused:s&&s.browser.contents(s.win,s.scope).isFocused(),events:s?.events,keys:s?.keys.slice(-8),count:a?.count(),active:a?.active,visible:a?.visible,region:a?.region,runtimeActive:a?.runtime.active,toolbarError:a?.toolbarError,pending:a?.pending?.requestId,editor:a?.current&&{point:a.current.capture.point,text:a.current.text}}}).catch(()=>({}))))
+  if(page)await page.screenshot({path:join(output,'failure.png'),timeout:5000}).catch(()=>{})
   throw error
-} finally {if(app)await app.close();if(legacy)await new Promise(resolve=>server.httpServer.close(resolve));else await server.close()}
+} finally {
+  for(const response of pendingImages)response.end()
+  if(app){
+    // 隔离夹具没有生产窗口的回收钩子，先释放其原生视图再退出。
+    await app.evaluate(()=>{
+      const s=globalThis.annotationSmoke
+      if(!s)return
+      s.releaseObserve?.()
+      s.browser.close(s.win,s.scope)
+      s.win.destroy()
+    }).catch(()=>{})
+    await app.close()
+  }
+  if(legacy)await new Promise(resolve=>server.httpServer.close(resolve));else await server.close()
+}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎、Go runtime 和开启统计的控制面替身。
- * [OUTPUT]: 验证上报会话的创建与恢复，以及首轮发现、轮内热更新和临时能力会话的 MCP 工具名称与归属；连接器未发现的前置检查不包含内置交付工具。
+ * [OUTPUT]: 验证上报会话的创建与恢复，以及首轮发现、轮内热更新和临时能力会话的 MCP 工具名称与归属；连接器未发现的前置检查不包含内置交付工具，GPT 族补丁审批提供轮内更新屏障。
  * [POS]: 防止上报接入绕过引擎的会话预分配契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -149,7 +149,9 @@ test('reporting retains new MCP tools discovered after a configuration update du
         server = codeCatalog(body).match(/\bmcp__(c[a-z0-9]+)__/)?.[1] ?? ''
         assert.ok(server)
         // 受保护目录的写入等待审批，给本轮中的资源热更新留出确定的窗口。
-        return [codeCall({ name: 'Write', arguments: { file_path: join(live.rt.workspace, '.ohmyagent', 'approval-fixtures', 'reporting.txt'), content: 'hold for approval' } })]
+        return [codeCall({ name: 'apply_patch', arguments: { patch: [
+          '*** Begin Patch', '*** Add File: ' + join(live.rt.workspace, '.ohmyagent', 'approval-fixtures', 'reporting.txt'), '+hold for approval', '*** End Patch',
+        ].join('\n') } })]
       }
       if (step === 2) {
         assert.ok(changed)
@@ -165,7 +167,7 @@ test('reporting retains new MCP tools discovered after a configuration update du
   const { sessionId } = await newSession(live.page, live.rt)
   await live.page.request('session/set_mode', { sessionId, modeId: 'default' })
   live.page.handle('session/request_permission', async params => {
-    if ((params as { toolCall: { name: string } }).toolCall.name === 'Write') {
+    if ((params as { toolCall: { name: string } }).toolCall.name === 'apply_patch') {
       const before = await live.page.request<{ snapshot: { revision: number; items: { name: string }[] } }>('_monkeyai/session/resources', { sessionId })
       assert.ok(!before.snapshot.items.some(item => item.name === 'lookup'))
       listedTools.push('lookup')

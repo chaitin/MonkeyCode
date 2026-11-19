@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原生网页、共享调试租约、真实指针及受限属性编辑值。
- * [OUTPUT]: 点选/拖选、即时编号、空格完整点击放行、组合输入保护及目标失效通知。
+ * [OUTPUT]: 箭头光标点选/拖选、可恢复装饰层与即时编号、空格完整点击放行、组合输入保护及目标失效通知。
  * [POS]: 第三方页的隔离装饰层；不接收批注正文、底图或消息发送能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,8 @@ export class AnnotationRuntime {
   private paused = false
   private hidden = false
   onMarker?: (key: string) => void
+  onPause?: (paused: boolean) => void
+  get isPaused() { return this.paused }
   onMissing?: (anchor: string) => void
   onPosition?: (point: { x: number; y: number } | null) => void
   onDispose?: () => void
@@ -62,8 +64,8 @@ export class AnnotationRuntime {
     else if (event.type === 'missing' && typeof event.anchor === 'string' && event.anchor.length <= 80) this.onMissing?.(event.anchor)
     else if (event.type === 'position' && (event.point === null || event.point && [event.point.x,event.point.y].every(Number.isFinite))) this.onPosition?.(event.point ?? null)
   }
-  private navigation = (event: { isMainFrame?: boolean; isInPlace?: boolean }, _url?: string, inPlace?: boolean, mainFrame?: boolean) => {
-    if ((event.isMainFrame ?? mainFrame) && !(event.isInPlace ?? inPlace)) this.dispose()
+  private navigation = (event: { isMainFrame?: boolean; isSameDocument?: boolean; isInPlace?: boolean }, _url?: string, inPlace?: boolean, mainFrame?: boolean) => {
+    if ((event.isMainFrame ?? mainFrame) && !(event.isSameDocument ?? event.isInPlace ?? inPlace)) this.dispose()
   }
   private key = (event: { preventDefault(): void }, input: Input) => {
     if (!this.active) return
@@ -74,6 +76,7 @@ export class AnnotationRuntime {
   }
   private suspend(paused: boolean) {
     this.paused = paused
+    this.onPause?.(paused)
     void this.evaluate('globalThis.__annotation.suspend(' + JSON.stringify(paused) + ');globalThis.__annotation.mode(' + JSON.stringify(this.active && !paused && Boolean(this.pending)) + ',' + JSON.stringify(this.region) + ',' + JSON.stringify(this.active && !paused) + ')').catch(() => {})
   }
   private blur = () => { if (this.paused) this.suspend(false) }
@@ -155,21 +158,37 @@ export function annotationRuntime(contents: WebContents): Promise<AnnotationRunt
   if (!value) { value = AnnotationRuntime.create(contents); runtimes.set(contents, value); void value.catch(() => { if (runtimes.get(contents) === value) runtimes.delete(contents) }) }
   return value
 }
-export async function annotationWithoutVisuals<T>(contents: WebContents, capture: () => Promise<T>): Promise<T> {
+export async function annotationWithoutVisuals<T>(contents: WebContents, capture: (runtime?: AnnotationRuntime) => Promise<T>): Promise<T> {
   const runtime = await runtimes.get(contents)
-  return runtime ? runtime.withoutVisuals(capture) : capture()
+  return runtime ? runtime.withoutVisuals(() => capture(runtime)) : capture()
 }
 
 // 此函数只进入第三方页的隔离世界；参数和通知均不包含正文。
 function pageRuntime(binding: string, createProperties: typeof annotationPropertyRuntime, fields: typeof ANNOTATION_PROPERTY_FIELDS, spaceState: typeof annotationSpaceState) {
   const global = globalThis as any, emit = (value: unknown) => global[binding](JSON.stringify(value))
   const root = document.createElement('div')
-  root.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;'
+  root.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;transform-origin:0 0!important;z-index:2147483647!important;pointer-events:none!important;'
   const shadow = root.attachShadow({ mode: 'closed' })
-  shadow.innerHTML = '<style>*{box-sizing:border-box}.hit{position:absolute;inset:0;cursor:crosshair;touch-action:none}.outline{position:absolute;border:1.5px solid #2f93ff;background:rgba(47,147,255,.06);pointer-events:none}.marker{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid white;border-radius:8px;background:#2f93ff;color:white;font:600 12px/22px sans-serif;text-align:center;padding:0;cursor:pointer;pointer-events:auto;box-shadow:0 1px 4px #0004}.pin,.suspended .marker{pointer-events:none}.box{position:absolute;border:1px solid #2f93ff;background:transparent;pointer-events:none}</style>'
+  shadow.innerHTML = '<style>[hidden]{display:none!important}*{box-sizing:border-box}.hit{position:absolute;inset:0;cursor:default;touch-action:none}.outline{position:absolute;border:1.5px solid #2f93ff;background:rgba(47,147,255,.06);pointer-events:none}.marker{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid white;border-radius:8px;background:#2f93ff;color:white;font:600 12px/22px sans-serif;text-align:center;padding:0;cursor:pointer;pointer-events:auto;box-shadow:0 1px 4px #0004}.pin,.suspended .marker{pointer-events:none}.box{position:absolute;border:1px solid #2f93ff;background:transparent;pointer-events:none}</style>'
   const hit = document.createElement('div'), outline = document.createElement('div'), pin = document.createElement('div'), layer = document.createElement('div')
   hit.className = 'hit'; outline.className = 'outline'; pin.className = 'marker pin'; pin.setAttribute('role','status'); outline.hidden = true; pin.hidden = true
-  shadow.append(layer, hit, outline, pin); document.documentElement.append(root)
+  shadow.append(layer, hit, outline, pin)
+  let mountLayout = ''
+  const mount = () => {
+    const dialogs = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')]
+    const parent = dialogs.reverse().find(dialog => dialog.matches(':modal')) ?? document.fullscreenElement ?? document.documentElement
+    if (root.parentElement !== parent) { parent.append(root); mountLayout = '' }
+    if (parent === document.documentElement) { root.style.setProperty('transform','none','important'); return }
+    const rect = parent.getBoundingClientRect()
+    const layout = [rect.left,rect.top,rect.width,rect.height,getComputedStyle(parent).transform].join(',')
+    if (mountLayout === layout) return
+    mountLayout = layout
+    // 模态弹窗属于特殊顶层；抵消其平移与缩放，仍按网页视口定位编号。
+    root.style.setProperty('transform','none','important')
+    const area = root.getBoundingClientRect(), sx = area.width/innerWidth, sy = area.height/innerHeight
+    if (sx > 0 && sy > 0) root.style.setProperty('transform','matrix('+1/sx+',0,0,'+1/sy+','+-area.left/sx+','+-area.top/sy+')','important')
+  }
+  mount()
   const anchors = new Map<string, { element?: Element; rx: number; ry: number; x: number; y: number; width: number; height: number }>()
   const properties = createProperties(anchor => anchors.get(anchor)?.element, fields)
   let sequence = 0, active = false, paused = false, spaceHeld = false, selecting = false, region = false, dragging = false, hidden = false, start: { x: number; y: number } | null = null
@@ -237,6 +256,7 @@ function pageRuntime(binding: string, createProperties: typeof annotationPropert
   hit.addEventListener('pointercancel', () => { start = null; dragging = false; outline.hidden = true })
   const tick = () => {
     if (!alive) return
+    mount()
     for (const mark of markers) {
       const r = geometry(mark.data.anchor), visible = Boolean(r && !hidden && r.x >= 0 && r.y >= 0 && r.x <= innerWidth && r.y <= innerHeight)
       mark.button.hidden = !visible; mark.box.hidden = !visible
