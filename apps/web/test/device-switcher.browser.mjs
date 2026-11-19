@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
  * [OUTPUT]: 验证新建会话下方的远程连接直达设备设置、行尾的系统图标与短名称、账号菜单内的设备子菜单、可切换设备筛选、当前设备勾选与无操作、独立窗口与返回本机、目录刷新及原位重试、长名称、键盘和四主题；保留状态、改名与 x64/ARM64 安装选择回归。
- * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
+ * [POS]: 设备导航及设置页的浏览器回归。使用合成账号和设备，按真实布局测量宽窄窗口的开关与标题间距。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -250,6 +250,11 @@ try {
     assert.equal(await page.getByRole('button', { name: '重命名', exact: true }).count(), 0, 'rename lives in the row menu')
     assert.equal(await page.getByRole('button', { name: '刷新状态', exact: true }).count(), 1)
     assert.equal(await page.getByRole('region', { name: '这台电脑', exact: true }).getByText('远程访问已关闭', { exact: true }).count(), 0, 'the switch communicates the normal off state')
+    const switchGap = await page.getByRole('switch', { name: '允许其他设备远程访问', exact: true }).evaluate(control => {
+      const title = document.getElementById(control.getAttribute('aria-labelledby')).getBoundingClientRect()
+      return title.left - control.getBoundingClientRect().right
+    })
+    assert.ok(switchGap >= 0 && switchGap <= 16, '宽窄窗口的开关都应紧靠标题左侧')
     assert.equal(await page.locator('[data-settings-scroll]').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true, 'device settings must not overflow horizontally')
     if (viewport.width >= 640) {
       const heights = await page.locator('[data-device-row="remote"]').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height))

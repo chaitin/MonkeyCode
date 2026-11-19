@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实云电脑 hook、添加入口与管理视图，使用可控账号和控制面替身。
- * [OUTPUT]: 验证目录、规格与估价、设备身份和账号隔离。覆盖菜单按需查版本、停机升级、受理后查询进度及旧接口兼容。
+ * [OUTPUT]: 验证目录、规格与估价、设备身份和账号隔离。覆盖版本面板停机确认、取消、冲突回读、停稳后升级及旧接口兼容。
  * [POS]: 云电脑设备页交互回归；替换弹窗原语，不绕过业务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -410,8 +410,90 @@ test('the runtime menu reads only the selected computer and explains why an upda
   assert.match(dialog.textContent!, /项目 B/)
   assert.match(dialog.textContent!, /runtimeVersion version=1.0.0/)
   assert.match(dialog.textContent!, /latest version=1.1.0/)
-  assert.match(dialog.textContent!, /请先停止环境并等待宿主确认/)
+  assert.match(dialog.textContent!, /upgradeStopHint/)
+  assert.doesNotMatch(dialog.textContent!, /宿主确认/)
+  assert.ok(f.buttons('settings.cloudComputers.stopComputer')[0])
   assert.equal(f.buttons('settings.cloudComputers.upgradeTarget version=1.1.0').length, 0)
+  assert.deepEqual(f.prepared, [])
+})
+
+test('stopping from the update dialog returns to the same version check and waits for a confirmed stop', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const target = { ...e, id: 'other', name: '项目 B', generation: 7, observed_generation: 7 }
+  const f = await fixture(t, { items: [e, target] })
+  const click = (key: string) => f.click('settings.cloudComputers.' + key, true)
+  await click('actions.upgrade')
+  await click('stopComputer')
+  const dialog = () => f.node.querySelector('[role=dialog]')!
+  assert.match(dialog().textContent!, /stopHint/)
+  await click('close')
+  assert.match(dialog().textContent!, /项目 B/)
+  assert.deepEqual(f.prepared, [])
+
+  await click('stopComputer')
+  const stopping = { ...target, generation: 8, desired: 'stopped' as const }
+  f.client.send = async () => {
+    f.listing({ data: { items: [e, stopping], page: 1, page_size: 20 } })
+    return receipt(stopping)
+  }
+  await click('actions.stop')
+  assert.deepEqual(f.prepared, [{ action: 'stop', id: target.id, generation: 7 }])
+  assert.match(dialog().textContent!, /项目 B.*states.stopping/)
+  assert.doesNotMatch(dialog().textContent!, /stopComputer|upgradeStopHint|upgradeTarget/)
+
+  const stopped = { ...stopping, phase: 'stopped' as const, observed_generation: 8 }
+  f.client.get = async () => ({ data: stopped })
+  f.client.runtime = async () => ({ data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: true } })
+  await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+  assert.match(dialog().textContent!, /states.stopped/)
+  assert.equal(f.prepared.length, 1)
+  await click('upgradeTarget version=1.1.0')
+  assert.deepEqual(f.prepared[1], { action: 'upgrade', id: target.id, generation: 8, version: '1.1.0' })
+})
+
+test('a rejected stop rechecks the selected computer before a manual retry', async t => {
+  const f = await fixture(t)
+  await f.click('settings.cloudComputers.actions.upgrade')
+  await f.click('settings.cloudComputers.stopComputer')
+  f.client.send = async () => {
+    f.client.get = async () => ({ data: { ...e, generation: 6, observed_generation: 6 } })
+    return { data: null, error: { code: 'generation_conflict', uncertain: false } }
+  }
+  await f.click('settings.cloudComputers.actions.stop', true)
+  assert.match(f.node.querySelector('[role=dialog] [role=alert]')!.textContent!, /generation_conflict/)
+  assert.equal(f.prepared.length, 1)
+  await f.click('settings.cloudComputers.stopComputer')
+  await f.click('settings.cloudComputers.actions.stop', true)
+  assert.deepEqual(f.prepared[1], { action: 'stop', id: e.id, generation: 6 })
+})
+
+test('an unrelated update restriction on a running computer does not offer to stop it', async t => {
+  const f = await fixture(t)
+  f.client.runtime = async () => ({ data: {
+    current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: false, reason: '环境尚不支持保留容器更新 runtime',
+  } })
+  await f.click('settings.cloudComputers.actions.upgrade')
+  const dialog = f.node.querySelector('[role=dialog]')!
+  assert.match(dialog.textContent!, /环境尚不支持/)
+  assert.doesNotMatch(dialog.textContent!, /stopComputer|upgradeStopHint/)
+})
+
+test('a release and consistent runtime and lifecycle reads are required before offering a stop', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = await fixture(t)
+  const release = { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: true }
+  f.client.runtime = async () => ({ data: release })
+  await f.click('settings.cloudComputers.actions.upgrade')
+  const dialog = f.node.querySelector('[role=dialog]')!
+  assert.doesNotMatch(dialog.textContent!, /stopComputer|upgradeStopHint|upgradeTarget/)
+
+  f.client.runtime = async () => ({ data: { ...release, latest_version: '', can_update: false } })
+  await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+  assert.doesNotMatch(dialog.textContent!, /stopComputer|upgradeStopHint|upgradeTarget/)
+
+  f.client.runtime = async () => ({ data: { ...release, can_update: false } })
+  await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+  assert.match(dialog.textContent!, /stopComputer/)
   assert.deepEqual(f.prepared, [])
 })
 

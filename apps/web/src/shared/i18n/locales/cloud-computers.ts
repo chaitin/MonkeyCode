@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖云电脑状态、服务端错误码和数据保留语义。
- * [OUTPUT]: 提供申请、启停删除、预付账务及操作记录的中英文文案。版本检查说明停机条件与最新版本状态。
+ * [OUTPUT]: 提供申请、启停删除、预付账务及操作记录的中英文文案。版本面板说明何时需要停机，并命名停机操作。
  * [POS]: 设置词表的云电脑分区；不承诺删除数据、计费额度或实例就绪。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,7 +16,7 @@ export const cloudComputersZh = {
   unknownVersion: '未确认', upgradeTarget: '更新运行时至 {{version}}',
   runtimeCurrent: '已是最新版本。',
   noNewerRuntime: '暂无可用更新。',
-  upgradeStopHint: '请先在云电脑菜单中选择「停止」，等待宿主确认后再更新。',
+  upgradeStopHint: '更新前需要先停止这台云电脑。', stopComputer: '停止云电脑',
   billingStates: { free: '当前免费', disabled: '未启用计费', waiting: '等待计费', running: '按小时计费中', stopped: '计费已停止', unknown: '计费状态未确认' },
   billingReasons: { insufficient_credits: '余额不足以续费', billing_unavailable: '计费服务暂不可用' },
   hourly: '每小时 {{credits}} 积分', lowBalance: '余额 {{balance}} 积分，不足以为全部运行中的云电脑续付一小时。', billingStop: '计费停止原因：{{reason}}',
@@ -58,7 +58,7 @@ export const cloudComputersZh = {
     configuration_unavailable: '默认镜像或运行时尚未就绪，请联系管理员。',
     capacity_unavailable: '暂无已授权且配置就绪的在线宿主，请稍后重试或联系管理员。',
     host_unavailable: '原宿主暂不可用，请等待恢复或联系管理员。',
-    environment_must_stop: '请先停止云电脑，等待宿主确认后再试。',
+    environment_must_stop: '请先停止这台云电脑，再重试。',
     environment_deleted: '云电脑已进入删除流程，不能恢复运行。',
     runtime_unavailable: '服务端尚未启用云电脑所需的远程连接能力。',
     not_found: '云电脑不存在或当前账号无权访问。',
@@ -79,7 +79,7 @@ export const cloudComputersEn = {
   unknownVersion: 'Unconfirmed', upgradeTarget: 'Update runtime to {{version}}',
   runtimeCurrent: 'The runtime is up to date.',
   noNewerRuntime: 'No update is available.',
-  upgradeStopHint: 'Choose Stop in the cloud computer menu and wait for the host to confirm before updating.',
+  upgradeStopHint: 'Stop this cloud computer before updating.', stopComputer: 'Stop cloud computer',
   billingStates: { free: 'Currently free', disabled: 'Billing disabled', waiting: 'Awaiting billing', running: 'Hourly billing active', stopped: 'Billing stopped', unknown: 'Billing status unconfirmed' },
   billingReasons: { insufficient_credits: 'Insufficient balance for renewal', billing_unavailable: 'Billing unavailable' },
   hourly: '{{credits}} credits per hour', lowBalance: 'Your balance of {{balance}} credits cannot renew all running computers for another hour.', billingStop: 'Billing stop reason: {{reason}}',
@@ -120,7 +120,7 @@ export const cloudComputersEn = {
     configuration_unavailable: 'The default image or runtime is unavailable. Contact your administrator.',
     capacity_unavailable: 'No authorized host is online and ready. Try again later or contact your administrator.',
     host_unavailable: 'The original host is unavailable. Wait for recovery or contact your administrator.',
-    environment_must_stop: 'Stop the computer and wait for the host to confirm before trying again.',
+    environment_must_stop: 'Stop this cloud computer, then try again.',
     environment_deleted: 'This computer is being deleted and cannot be restarted.',
     runtime_unavailable: 'The server has not enabled remote connectivity for cloud computers.',
     not_found: 'This computer does not exist or is not accessible to this account.',

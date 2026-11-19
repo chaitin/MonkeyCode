@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖云电脑生命周期与设备 ID；宿主打开入口重新查询设备目录。
- * [OUTPUT]: 呈现云电脑列表、申请和启停删除确认。行菜单按需打开实例详情或运行时更新窗口。
+ * [OUTPUT]: 提供列表、申请和启停删除确认。版本面板可发起停机，确认结束后回到所选实例并重读版本。
  * [POS]: 设备设置的云资源视图；目标和当前观察代次均确认删除后隐藏实例，失败与进行中的操作保持可见。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,6 +28,13 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
   const [openFailed, setOpenFailed] = useState(false)
   const active = state.items.filter(environment => environmentState(environment) !== 'deleted')
   const message = (code: string) => t(`${prefix}errors.${code}`, { defaultValue: t(`${prefix}errors.unavailable`) })
+  const confirmChange = async () => {
+    if (!confirmation) return
+    const { action, environment } = confirmation
+    const ok = await state.change({ action, id: environment.id, generation: environment.generation })
+    // --- 从版本面板发起时，失败也回到该实例，显示错误并重读可用操作。 ---
+    if (ok || details) setConfirmation(null)
+  }
   const open = async (machineId: string) => {
     setOpening(machineId); setOpenFailed(false)
     try { await host.devices.open(machineId, { newWindow: true }) }
@@ -89,15 +96,16 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
         <DialogHeader><DialogTitle>{t(`${prefix}confirmTitle`, { action: t(`${prefix}actions.${confirmation.action}`), name: confirmation.environment.name })}</DialogTitle><DialogDescription>{t(`${prefix}${confirmation.action}Hint`)}</DialogDescription></DialogHeader>
         {confirmation.action === 'start' && confirmation.environment.billing && confirmation.environment.billing.state !== 'disabled' && <p className="text-sm">{t(prefix + 'hourly', { credits: confirmation.environment.billing.hourly_credits })}</p>}
         {state.actionIssue && <p role="alert" className="text-sm text-destructive">{message(state.actionIssue.code)}</p>}
-        <DialogFooter><Button variant="outline" disabled={state.busy} onClick={() => { state.clearActionIssue(); setConfirmation(null) }}>{t(`${prefix}close`)}</Button><Button variant={confirmation.action === 'delete' ? 'destructive' : 'default'} disabled={!state.canChange} onClick={() => { void state.change({ action: confirmation.action, id: confirmation.environment.id, generation: confirmation.environment.generation }).then(ok => { if (ok) setConfirmation(null) }) }}>{t(`${prefix}actions.${confirmation.action}`)}</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" disabled={state.busy} onClick={() => { state.clearActionIssue(); setConfirmation(null) }}>{t(`${prefix}close`)}</Button><Button variant={confirmation.action === 'delete' ? 'destructive' : 'default'} disabled={!state.canChange} onClick={() => { void confirmChange() }}>{t(`${prefix}actions.${confirmation.action}`)}</Button></DialogFooter>
       </DialogContent>}
     </Dialog>
-    {details && state.client && <CloudComputerDetails
+    {details && !confirmation && state.client && <CloudComputerDetails
       key={details.environment.id}
-      initial={details.environment}
+      initial={state.items.find(item => item.id === details.environment.id) ?? details.environment}
       view={details.view}
       client={state.client}
       canChange={state.canChange}
+      onRequestStop={environment => { state.clearActionIssue(); setConfirmation({ action: 'stop', environment }) }}
       onUpgrade={(id, generation, version) => state.change({ action: 'upgrade', id, generation, version })}
       actionError={state.actionIssue?.code ?? state.issue?.code}
       onClose={() => {

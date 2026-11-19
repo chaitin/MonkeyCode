@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
+ * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,10 +57,8 @@ export const settingsZh = {
   },
   remoteAccess: {
     thisComputer: '这台电脑', allow: '允许其他设备远程访问',
-    keepAwakeHint: '开启后，接通电源时保持电脑唤醒，屏幕可正常关闭。使用电池时遵循系统睡眠设置。',
-    keepAwakeUnavailableHint: '远程访问期间，请保持电脑唤醒、联网并运行本应用。',
-    lidWindowsHint: '合盖使用：请在系统电源选项中，将接通电源时的“关闭盖子的操作”设为“不采取任何操作”。手动睡眠或退出应用后将无法访问。',
-    lidMacHint: '合盖使用需要接通电源、连接外接显示器和键盘鼠标。手动睡眠或退出应用后将无法访问。',
+    purpose: '从手机或其他电脑发起任务，由这台电脑执行。',
+    connectHint: '在其他设备上登录同一账号，选择这台电脑即可运行任务。',
     saving: '正在保存…', refresh: '刷新状态', relogin: '重新登录', failed: '暂时无法更新远程访问，请检查网络或重新登录后重试。', failedWithCode: '暂时无法更新远程访问，请检查网络或重新登录后重试。错误代码 {{code}}',
     restore: '重新开启远程访问',
     retryCredentials: '重新读取登录凭据',
