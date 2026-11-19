@@ -49,7 +49,7 @@
 - `VideoColorTools.tsx`：视频调色预览与参数对话框。
 - `VideoSubtitleTimeline.tsx`：视频字幕时间轴编辑。
 - `VideoSubtitleTools.tsx`：视频字幕叠加预览与属性面板。
-- `VideoTools.tsx`：视频节点、生成参数、剪辑和水印交互。生成方式、序列分段和水印分段的选中底板滑动。
+- `VideoTools.tsx`：视频节点、生成参数、剪辑和水印交互；文本、图片、音频、视频参考与首尾帧复用共享的 180px × 28px 附件条，保留配置与移除。生成方式、序列分段和水印分段的选中底板滑动。
 - `audio-extraction.ts`：从视频提取音频并生成文件名。
 - `audio-extraction.worker.ts`：在 Worker 中执行音频提取。
 - `browser-export-pptx.ts`：浏览器打包幻灯片；远程截图在执行端生成，正文经文件通道读取，结束或失败释放素材代理。
@@ -66,7 +66,7 @@
 - `composer-geometry.ts`：画布输入框位置与视口避让尺寸。
 - `container-placement.ts`：新节点落点和标签排布。
 - `crop-geometry.ts`：裁剪比例、适配和拖动计算。
-- `design-canvas.css`：画布及编辑界面样式；工作区几何由 workspace/session-workspace.css 定义，工具外框与导航行由 workbench.css 定义；浏览器标签和地址栏由 workspace/browser-chrome.css 定义。容器右键、图片更多、新建容器、添加轨道、选素材、转场、裁剪比例、导出、片段菜单和画布小下拉左右留白加大，图文间距 12px，分隔线收到行内容两侧、不贴边贯穿。
+- `design-canvas.css`：画布及编辑界面样式；视频参考附件尺寸由共享 attachment-card.css 提供，不保留独立的 36px 文本标签或 84px × 58px 图片槽；工作区几何由 workspace/session-workspace.css 定义，工具外框与导航行由 workbench.css 定义；浏览器标签和地址栏由 workspace/browser-chrome.css 定义。容器右键、图片更多、新建容器、添加轨道、选素材、转场、裁剪比例、导出、片段菜单和画布小下拉左右留白加大，图文间距 12px，分隔线收到行内容两侧、不贴边贯穿。
 - `download-image.ts`：画布图片与 SVG 下载。
 - `export-pptx.ts`：幻灯片导出能力判断、下载和错误转换。
 - `image-markups.ts`：图片标注尺寸、拖动、缩放和擦除计算。

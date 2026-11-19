@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实多段引用预览和本机 Chromium 或 Electron 22。
- * [OUTPUT]: 验证连续引用、选段与整条来源跳转只闪两次黄色细虚线、结束恢复原色且不铺黄底、混合附件宽栏并排且窄栏换行、单个附件不超过 240px、批注固定图和全文预览、窄栏删除及滚动。
+ * [OUTPUT]: 验证连续引用、选段与整条来源跳转只闪两次黄色细虚线、结束恢复原色且不铺黄底、混合附件宽栏并排且窄栏换行、输入框所有附件统一为 180px、历史保持 240px、批注固定图和全文预览、队列与视频全部参考附件等宽、首尾帧和参考视频设置、窄栏删除及滚动。
  * [POS]: node apps/web/test/message-quotes.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -95,7 +95,7 @@ try {
     assert.equal(await chips.count(), 2)
     assert.match(await draft.textContent(), /选段目标/)
     const shortWidth = await chips.last().evaluate(node => node.getBoundingClientRect().width)
-    assert.ok(shortWidth > 0 && shortWidth < 240, '短引用应随文字收窄，而不是固定占满 240px')
+    assert.equal(shortWidth, 180, '短引用也必须与其他输入框附件等宽')
     const geometry = await draft.evaluate(node => {
       const card = node.getBoundingClientRect(), field = document.querySelector('textarea.composer-input').getBoundingClientRect()
       return { cardBottom: card.bottom, fieldTop: field.top, right: card.right, width: innerWidth }
@@ -204,18 +204,20 @@ try {
     })))
     for (const grid of sizes) {
       assert.ok(grid.scrollWidth <= grid.width + 1, JSON.stringify(grid))
-      if (grid.composer && grid.width >= 486) assert.ok(grid.cards.some((card,index) => index > 0 && Math.abs(card.top-grid.cards[index-1].top) < 1 && card.left > grid.cards[index-1].left), '宽输入框内附件应并排：'+JSON.stringify(grid))
+      if (grid.composer && grid.width >= 366) assert.ok(grid.cards.some((card,index) => index > 0 && Math.abs(card.top-grid.cards[index-1].top) < 1 && card.left > grid.cards[index-1].left), '宽输入框内附件应并排：'+JSON.stringify(grid))
       const fileWidth = grid.cards.find(card => card.kind !== 'quote')?.width
+      const expectedWidth = Math.min(grid.composer ? 180 : 240, grid.width)
       for (const card of grid.cards) {
         assert.ok(Math.abs(card.height - 28) < 1, JSON.stringify(card))
         assert.equal(card.border, '0px')
         assert.equal(card.ellipsis, 'ellipsis')
         if (card.kind === 'quote') {
-          assert.ok(Math.abs(card.width - Math.min(240, grid.width)) < 1, '长引用宽度应限制在 240px 或可用宽度内：' + JSON.stringify(grid))
+          assert.ok(Math.abs(card.width - expectedWidth) < 1, '引用必须复用所在区域的统一附件宽度：' + JSON.stringify(grid))
+          assert.ok(Math.abs(card.width - fileWidth) < 1, '引用不能单独收窄：' + JSON.stringify(grid))
           assert.equal(card.clipped, true, '长引用摘要应截断，完整文字留在浮层中')
         } else {
           assert.ok(Math.abs(card.width - fileWidth) < 1, JSON.stringify(grid))
-          assert.ok(Math.abs(card.width - Math.min(240, grid.width)) < 1, '附件必须保持统一宽度，不能铺满输入区：' + JSON.stringify(card))
+          assert.ok(Math.abs(card.width - expectedWidth) < 1, '附件必须保持统一宽度，不能铺满输入区：' + JSON.stringify(card))
         }
       }
     }
@@ -244,7 +246,7 @@ try {
     await annotationDialog.waitFor()
     assert.equal(await annotationDialog.locator('.browser-annotation-preview-image img').getAttribute('src'), fixedImage, '预览必须沿用附件的固定截图')
     assert.equal(await annotationDialog.locator('.browser-annotation-comments li').count(), 2)
-    assert.equal(await annotationDialog.locator('.browser-annotation-comments li').first().locator('span').last().textContent(), '把按钮改成深蓝色。\n保留圆角。')
+    assert.equal(await annotationDialog.locator('.browser-annotation-comments li').first().textContent(), '1把按钮改成深蓝色。\n保留圆角。')
     assert.equal(await annotationDialog.getByRole('button', { name: '编辑批注', exact: true }).isVisible(), true)
     await page.keyboard.press('Escape')
     await annotationDialog.waitFor({ state: 'hidden' })
@@ -285,7 +287,7 @@ try {
       return { width: bounds.width, available: node.clientWidth, clipped: label.scrollWidth > label.clientWidth,
         removeVisible: remove.left >= bounds.left && remove.right <= bounds.right && remove.width > 0 }
     })
-    assert.ok(narrow.available < 240 && Math.abs(narrow.width - narrow.available) < 1, JSON.stringify(narrow))
+    assert.ok(narrow.available < 180 && Math.abs(narrow.width - narrow.available) < 1, JSON.stringify(narrow))
     assert.equal(narrow.clipped, true)
     assert.equal(narrow.removeVisible, true, '窄栏不能挤掉移除按钮')
     await mixedAttachments.evaluate(node => node.closest('.conversation-composer').style.removeProperty('width'))
@@ -297,10 +299,72 @@ try {
       const bounds = node.getBoundingClientRect()
       return { width: bounds.width, height: bounds.height, available: node.parentElement.clientWidth }
     })
-    assert.ok(Math.abs(singleSize.width - Math.min(240, singleSize.available)) < 1, '单个批注附件也不能拉伸：' + JSON.stringify(singleSize))
+    assert.ok(Math.abs(singleSize.width - Math.min(180, singleSize.available)) < 1, '单个批注附件也不能拉伸：' + JSON.stringify(singleSize))
     assert.equal(singleSize.height, 28)
     await singleAnnotation.scrollIntoViewIfNeeded()
     await page.screenshot({ path: join(output, (legacy ? 'electron22-' : 'chromium-') + 'single-annotation-' + (dark ? 'dark-' : 'light-') + width + '.png') })
+    await page.goto(server.resolvedUrls.local[0] + 'test/message-quotes-preview.html?input-attachments' + (dark ? '&dark' : ''))
+    const checkInputAttachments = async (grid, count) => {
+      await grid.locator('.attachment-card').last().waitFor()
+      assert.equal(await grid.locator('.attachment-card').count(), count)
+      const sizes = await grid.evaluate(node => {
+        const style = getComputedStyle(node), available = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        return [...node.querySelectorAll('.attachment-card')].map(card => {
+          const bounds = card.getBoundingClientRect(), preview = card.querySelector('.attachment-card-preview').getBoundingClientRect()
+          const action = card.querySelector('.attachment-card-action')?.getBoundingClientRect()
+          return { width: bounds.width, height: bounds.height, available, previewWidth: preview.width, previewHeight: preview.height,
+            actionVisible: !action || action.left >= bounds.left && action.right <= bounds.right }
+        })
+      })
+      for (const size of sizes) {
+        assert.ok(Math.abs(size.width - Math.min(180, size.available)) < 1, JSON.stringify(size))
+        assert.equal(size.height, 28, JSON.stringify(size))
+        assert.equal(size.previewWidth, 18, JSON.stringify(size))
+        assert.equal(size.previewHeight, 18, JSON.stringify(size))
+        assert.equal(size.actionVisible, true, JSON.stringify(size))
+      }
+    }
+    const queue = page.locator('[data-composer="queue"]')
+    const queueFiles = queue.locator('.pending-files')
+    await checkInputAttachments(queueFiles, 5)
+    await queueFiles.locator('.browser-annotation-chip').click()
+    await page.getByRole('dialog').waitFor()
+    assert.equal(await page.getByRole('dialog').getByRole('button', { name: '编辑批注', exact: true }).count(), 0, '排队批注保留只读预览')
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    await queue.hover()
+    await queue.getByRole('button', { name: '编辑', exact: true }).click()
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.queueEdited), 'true')
+    const video = page.locator('[data-composer="video"]')
+    await video.locator('.design-video-settings-trigger').click()
+    await video.getByRole('tab', { name: '全能参考', exact: true }).click()
+    await video.locator('.design-video-settings-trigger').click()
+    for (const name of ['分镜脚本', '产品参考图', '配音参考', '动作参考']) {
+      await video.getByRole('button', { name: '添加参考素材', exact: true }).click()
+      await page.getByRole('option', { name, exact: true }).click()
+    }
+    const videoFiles = video.locator('.composer-attachments')
+    await checkInputAttachments(videoFiles, 4)
+    await video.getByRole('button', { name: '配置参考视频 动作参考', exact: true }).click()
+    const referenceStart = page.getByRole('spinbutton', { name: '参考起点 动作参考', exact: true })
+    await referenceStart.fill('0')
+    assert.equal(await referenceStart.inputValue(), '0')
+    await page.keyboard.press('Escape')
+    await video.getByRole('button', { name: '移除参考音频 配音参考', exact: true }).click()
+    await checkInputAttachments(videoFiles, 3)
+    for (const [grid, count] of [[queueFiles, 5], [videoFiles, 3]]) {
+      await grid.evaluate(node => { node.style.width = '140px' })
+      await checkInputAttachments(grid, count)
+      await grid.evaluate(node => node.style.removeProperty('width'))
+    }
+    await page.screenshot({ path: join(output, (legacy ? 'electron22-' : 'chromium-') + 'input-attachments-' + (dark ? 'dark-' : 'light-') + width + '.png'), fullPage: true })
+    await video.locator('.design-video-settings-trigger').click()
+    await video.getByRole('tab', { name: '首尾帧', exact: true }).click()
+    await video.locator('.design-video-settings-trigger').click()
+    await video.getByRole('button', { name: '配置首帧', exact: true }).click()
+    await page.getByRole('option', { name: '产品参考图', exact: true }).click()
+    await checkInputAttachments(videoFiles, 3)
+    console.log((legacy ? 'Electron 22' : 'Chromium') + ' 队列与视频附件验收通过：' + (dark ? '深色' : '浅色') + ' ' + width + 'px')
     if (!app) await page.close()
   }
   assert.deepEqual(errors, [])
