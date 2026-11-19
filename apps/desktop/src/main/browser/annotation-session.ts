@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收可见网页、可信工作台身份、固定截图保存器和草稿回执。
- * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、独立可信编号兜底、可信预览回滚及显式发送。
+ * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、独立可信编号兜底、工具条提示空间、可信预览回滚及显式发送。
  * [POS]: 宿主编排实时页面与独立可信视图；只有显式工具条发送才请求既有聊天发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -286,7 +286,7 @@ export class BrowserAnnotationSession {
     this.contents.focus(); this.choose()
   }
   private async toolbarAction(event: AnnotationSurfaceAction) {
-    if (event.type === 'resize' && Number.isFinite(event.height)) { this.toolbarHeight = Math.max(58,Math.min(110,event.height!)); this.toolbar?.bounds(this.toolbarBounds()); return }
+    if (event.type === 'resize' && Number.isFinite(event.height)) { this.toolbarHeight = Math.max(58,Math.min(180,event.height!)); this.toolbar?.bounds(this.toolbarBounds()); return }
     if (event.type === 'failed') { this.stop(); return }
     if (this.pending || !this.active) return
     if (event.type === 'move' && Number.isFinite(event.dx) && Number.isFinite(event.dy)) {

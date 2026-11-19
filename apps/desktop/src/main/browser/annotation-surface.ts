@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖平台 NativeView、固定应用 HTML 和当前编辑状态。
- * [OUTPUT]: 按内容调高的输入条、完整截图反馈、可滚动属性面板、独立编号及持续工具条；最小 binding 转交真实用户动作。
+ * [OUTPUT]: 按内容调高的输入条、完整截图反馈、可滚动属性面板、独立编号及带悬浮提示的持续工具条；最小 binding 转交真实用户动作。
  * [POS]: 不加载远程资源、不提供 preload 或完整宿主桥，两代 Electron 共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -79,11 +79,11 @@ function surfaceHtml(kind: 'editor' | 'toolbar' | 'marker') {
   const content = kind === 'marker' ? '<div class="shell marker-badge" id="marker-number" role="status" aria-label="当前批注编号"></div>' : kind === 'editor'
     ? '<form class="shell editor" aria-label="网页批注输入条"><div class="input-row">' + button('options','编辑属性','<path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>','id="options" aria-expanded="false"') + '<textarea id="text" rows="1" aria-label="批注内容" placeholder="添加评论…" maxlength="4000"></textarea>' + button('save','保存批注',send,'class="primary save"') + '</div><div id="editor-menu" hidden><div class="property-heading"><code id="element-tag">读取元素…</code><button type="button" id="editor-drag" data-action="editor-drag" aria-label="移动属性面板" title="拖动属性面板">⠿</button></div><div id="property-fields">' + propertyFieldsHtml() + '</div><p id="properties-unavailable" hidden>框选区域不支持编辑元素属性。</p><div class="property-footer"><button data-action="cancel" type="button" class="property-cancel">取消</button><button data-action="delete" type="button" id="delete">删除批注</button></div></div><p id="error" role="alert" hidden></p></form>'
     : '<div class="shell toolbar"><nav aria-label="网页批注工具条">' + button('drag','移动批注工具条','<path d="M8 7h.01M8 12h.01M8 17h.01M15 7h.01M15 12h.01M15 17h.01"/>','id="drag"') + '<span id="count"><span class="caption">正在批注 · </span><span id="total">0</span></span><span class="actions">' +
-      button('capture','截取当前画面',camera) + button('visibility','隐藏标记',eye,'id="visibility" aria-pressed="false"') +
+      button('capture','截取屏幕截图',camera) + button('visibility','隐藏标记',eye,'id="visibility" aria-pressed="false"') +
       button('compare','按住查看原网页','<path d="M12 3v18M9 5H4v14h5M15 5h5v14h-5"/>') +
       button('discard','丢弃全部批注','<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>') + '<i></i>' +
       '<button type="button" data-action="send" class="primary" id="send" aria-label="发送批注；按住 Ctrl 或 ⌘ 仅加入聊天" title="发送批注 · 按住 Ctrl / ⌘ 仅加入聊天">发送</button>' + '</span><span id="confirm" hidden>丢弃全部？<button type="button" data-action="confirm-discard">丢弃</button><button type="button" data-action="cancel-discard">保留</button></span>' +
-      button('close','退出批注，保留草稿',close) + '</nav><p id="error" role="alert" hidden></p></div>'
+      button('close','退出批注，保留草稿',close) + '</nav><p id="error" role="alert" hidden></p></div><div id="toolbar-tooltip" role="tooltip" hidden></div>'
   return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"><title>网页批注' + (kind === 'editor' ? '输入条' : kind === 'marker' ? '编号' : '工具条') + '</title><style>' + SURFACE_CSS + '</style>' + content + '</html>'
 }
 function propertyFieldsHtml() {
@@ -189,6 +189,7 @@ i{height:16px;border-left:1px solid #575757;margin:0 2px}
 #confirm button:first-of-type{color:#ffb4a9}
 #error{margin:7px 6px 2px;color:#bd483b;font-size:11px;line-height:17px;max-height:36px;overflow:auto;overflow-wrap:anywhere}
 .toolbar #error{color:#ffb4a9}
+#toolbar-tooltip{position:fixed;top:8px;left:8px;z-index:1;width:max-content;max-width:calc(100% - 16px);padding:6px 9px;border:1px solid #555;border-radius:7px;background:#252525;color:#f5f5f5;box-shadow:0 2px 8px #0003;font-size:12px;line-height:18px;overflow-wrap:anywhere;pointer-events:none}
 [hidden]{display:none!important}
 @media(max-width:340px){nav{gap:2px}.toolbar{padding-left:5px;padding-right:5px}#count{font-size:11px;margin-right:2px}.actions{gap:1px}.toolbar button{width:24px}#drag{width:12px}.toolbar #send{min-width:40px;padding:0 7px}i{margin:0}}
 @media(max-width:300px){#count .caption{display:none}}
@@ -204,13 +205,55 @@ function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar' | 'marker', 
   let busy = false, editing = false, addOnly = false, height = 0
   let dragging: { x: number; y: number } | null = null, comparing = false
   const button = (action: string) => document.querySelector<HTMLButtonElement>('[data-action="'+action+'"]')
+  const tooltip = document.getElementById('toolbar-tooltip')
+  let tooltipButton: HTMLButtonElement | null = null, tooltipTimer: number | undefined
   const resize = () => {
     if (input) { input.style.height = '30px'; input.style.height = Math.max(30,Math.min(108,input.scrollHeight)) + 'px' }
     const shell = document.querySelector<HTMLElement>('.shell')!
     const propertyFields = document.getElementById('property-fields')
     if (propertyFields && !document.getElementById('editor-menu')?.hidden) propertyFields.style.maxHeight = Math.max(0,Math.min(220,maxHeight-(document.querySelector<HTMLElement>('.input-row')?.offsetHeight ?? 40)-105)) + 'px'
-    const next = Math.min(420, Math.ceil(shell.scrollHeight + 18))
+    let tooltipHeight = 0
+    if (tooltip) {
+      if (!tooltip.hidden && tooltipButton) {
+        tooltipHeight = tooltip.offsetHeight + 6
+        const rect = tooltipButton.getBoundingClientRect()
+        tooltip.style.left = Math.max(8, Math.min(innerWidth - tooltip.offsetWidth - 8, rect.x + rect.width / 2 - tooltip.offsetWidth / 2)) + 'px'
+      }
+      // 向上扩展原生视图并留出提示高度，工具条按钮的屏幕位置保持不变。
+      document.body.style.paddingTop = 8 + tooltipHeight + 'px'
+    }
+    const next = Math.min(420, Math.ceil(shell.scrollHeight + 18 + tooltipHeight))
     if (height !== next) { height = next; emit({ type: 'resize', height: next }) }
+  }
+  const hideTooltip = () => {
+    clearTimeout(tooltipTimer)
+    tooltipButton?.removeAttribute('aria-describedby'); tooltipButton = null
+    if (tooltip && !tooltip.hidden) { tooltip.hidden = true; resize() }
+  }
+  const showTooltip = (target: HTMLButtonElement) => {
+    if (!tooltip || tooltipButton !== target) return
+    tooltip.textContent = target.dataset.tooltip ?? ''
+    tooltip.hidden = false; target.setAttribute('aria-describedby',tooltip.id); resize()
+  }
+  if (tooltip) {
+    for (const control of document.querySelectorAll<HTMLButtonElement>('.toolbar button[title]')) {
+      control.dataset.tooltip = control.title; control.removeAttribute('title')
+    }
+    document.addEventListener('pointermove', event => {
+      const target = (event.target as Element).closest<HTMLButtonElement>('button[data-tooltip]')
+      if (target === tooltipButton) return
+      hideTooltip()
+      if (target && !dragging && !comparing) {
+        tooltipButton = target; tooltipTimer = window.setTimeout(() => showTooltip(target),250)
+      }
+    })
+    document.documentElement.addEventListener('pointerleave', hideTooltip)
+    document.addEventListener('pointerdown', hideTooltip, true)
+    document.addEventListener('focusin', event => {
+      const target = (event.target as Element).closest<HTMLButtonElement>('button[data-tooltip]')
+      if (target?.matches(':focus-visible')) { hideTooltip(); tooltipButton = target; showTooltip(target) }
+    })
+    document.addEventListener('focusout', hideTooltip)
   }
   const save = () => {
     if (!input || busy || !input.value.trim() && !properties?.changes.length || Array.from(input.value.trim()).length > 2000) return
@@ -274,11 +317,12 @@ function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar' | 'marker', 
   })
   document.addEventListener('keydown', event => {
     addOnly = event.metaKey || event.ctrlKey
+    if (event.key === 'Escape' && !event.isComposing && tooltip && !tooltip.hidden) { event.preventDefault(); hideTooltip(); return }
     if (event.key === 'Escape' && !event.isComposing && !busy) { event.preventDefault(); emit({ type: kind === 'editor' ? 'cancel' : 'close' }) }
     if (event.target === compare && (event.key === ' ' || event.key === 'Enter') && !busy) { event.preventDefault(); if (!comparing) { comparing = true; emit({ type: 'compare-start' }) } }
   })
   document.addEventListener('keyup', event => { addOnly = event.metaKey || event.ctrlKey; if (event.target === compare) endCompare() })
-  addEventListener('blur', () => { addOnly = false; endCompare(); dragging = null })
+  addEventListener('blur', () => { addOnly = false; endCompare(); dragging = null; hideTooltip() })
   document.getElementById('property-fields')?.addEventListener('change', event => {
     if (!event.isTrusted || busy) return
     const control = event.target as HTMLInputElement | HTMLSelectElement
@@ -318,6 +362,7 @@ function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar' | 'marker', 
   }
   global.__annotationSurface = {
     update(state: AnnotationSurfaceState) {
+      hideTooltip()
       if (typeof state.busy === 'boolean') busy = state.busy
       if (typeof state.editing === 'boolean') editing = state.editing
       if (input && state.text !== undefined) {
@@ -337,7 +382,7 @@ function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar' | 'marker', 
       if (input) renderProperties()
       if (input) { button('save')!.disabled = busy || !input.value.trim() && !properties?.changes.length || Array.from(input.value.trim()).length > 2000; button('delete')!.hidden = !editing }
       if (state.count !== undefined && button('send')) button('send')!.disabled = busy || !state.count
-      if (state.hidden !== undefined) { const visibility = button('visibility')!; visibility.setAttribute('aria-pressed',String(state.hidden)); visibility.setAttribute('aria-label',state.hidden ? '显示标记' : '隐藏标记'); visibility.title = state.hidden ? '显示标记' : '隐藏标记' }
+      if (state.hidden !== undefined) { const visibility = button('visibility')!; visibility.setAttribute('aria-pressed',String(state.hidden)); visibility.setAttribute('aria-label',state.hidden ? '显示标记' : '隐藏标记'); visibility.dataset.tooltip = state.hidden ? '显示标记' : '隐藏标记' }
       if (state.confirm !== undefined) { document.getElementById('confirm')!.hidden = !state.confirm; document.querySelector<HTMLElement>('.actions')!.hidden = state.confirm }
       resize()
     },
