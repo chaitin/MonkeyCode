@@ -1,7 +1,7 @@
 {
   "name": "monkeyai-chat",
   "description": "回声聊天室 - RNOH 跨端 Demo",
-  "version": "26.1119.3",
+  "version": "26.1119.4",
   "modelVersion": "5.0.0",
   "license": "ISC",
   "repository": {},
