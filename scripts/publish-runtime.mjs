@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已签名 runtime 产物、公开下载配置和现有 WebDAV 上传器。
- * [OUTPUT]: 按 --arch 将发行快照上传到共享根的 desktop/runtime/ 或专用根。重跑时核验已有程序和许可的大小及 SHA-256，再更新索引。
+ * [OUTPUT]: 按 --arch 将已签名快照上传到共享根的 release/v<version>/runtime/ 或专用根。重跑时核验已有程序和许可的大小及 SHA-256，再更新索引。
  * [POS]: Headless 的发布步骤；专用根才承诺归档即公开可下载，失败时不推广新版本；共享根的公开发布由外部流程完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,7 +50,6 @@ export async function publishRuntime(directory, { arch = 'x64', environment = pr
   // 专用根承诺直接对应公开的 /runtime/；共享根只作暂存，公开发布由外部流程完成。
   const uploadUrl = environment.MONKEYAI_RUNTIME_UPLOAD_URL?.trim()
   const upload = webdavConfiguration({ ...environment, ARTIFACTS_WEBDAV: uploadUrl || environment.ARTIFACTS_WEBDAV })
-  const uploadPrefix = uploadUrl ? '' : 'desktop/runtime/'
   const channelFile = join(directory, channel)
   if (!lstatSync(channelFile).isFile() || lstatSync(channelFile).size > 96*1024) throw new Error('Signed runtime channel is missing or invalid')
   const envelope = JSON.parse(readFileSync(channelFile, 'utf8'))
@@ -58,6 +57,7 @@ export async function publishRuntime(directory, { arch = 'x64', environment = pr
   if (!Number.isFinite(Date.parse(manifest.expiresAt)) || Date.parse(manifest.expiresAt) <= Date.now()) throw new Error('Runtime release has expired')
   verifyRuntimeArtifacts(directory, manifest)
   if (manifest.artifacts[0].arch !== arch) throw new Error('Runtime channel architecture mismatch')
+  const uploadPrefix = uploadUrl ? '' : `release/v${manifest.version}/runtime/`
   // 组包会替换平台目录；首次联网前冻结全部上传输入，网络等待期间不再读原目录。
   const snapshot = mkdtempSync(join(tmpdir(), 'monkeyai-runtime-publish-'))
   try {

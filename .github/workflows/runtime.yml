@@ -1,5 +1,5 @@
 # [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、npm 镜像、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）。
-# [OUTPUT]: 分别构建和验收 Linux x64、ARM64 单文件；正式发行在共享 WebDAV 的 desktop/runtime/linux/<arch>/ 暂存，或通过专用上传根发布并校验公开下载。
+# [OUTPUT]: 分别构建和验收 Linux x64、ARM64 单文件；正式发行在共享 WebDAV 的 release/<tag>/runtime/linux/<arch>/ 暂存，或通过专用上传根发布并校验公开下载。
 # [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: Runtime

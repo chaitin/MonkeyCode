@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实本地 HTTP/WebDAV 替身、发行签名和隔离产物。
- * [OUTPUT]: 验证 CI 按目标架构构建、验收和上传。共享 WebDAV 在 desktop/runtime 下暂存两个架构，专用根校验公开下载；同时覆盖文件快照、损坏与版本覆盖。
+ * [OUTPUT]: 验证 CI 按目标架构构建、验收和上传。共享 WebDAV 按发行 tag 和架构分别保存快照与索引，专用根校验公开下载。
  * [POS]: Headless 发布链路回归；不访问或写入正式下载源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,7 +27,7 @@ async function fixture(t, { fallback = false, arch = 'x64' } = {}) {
   let corrupt = false
   const server = createServer(async (req, res) => {
     const upload = req.url.startsWith('/upload/')
-    const relative = upload ? req.url.slice('/upload/'.length) : (fallback ? 'desktop/runtime/' : '') + req.url.slice('/public/runtime/'.length)
+    const relative = upload ? req.url.slice('/upload/'.length) : req.url.slice('/public/runtime/'.length)
     calls.push(`${req.method} ${req.url}`)
     if (upload && req.headers.authorization !== 'Basic ' + Buffer.from('user:test-password').toString('base64')) { res.writeHead(401); res.end(); return }
     if (!upload) assert.equal(req.headers.authorization, undefined)
@@ -109,18 +109,30 @@ for (const arch of ['x64', 'arm64']) {
     })
   }
 
-  test(`${arch}: first publication from the shared WebDAV root stages runtime without public verification`, async t => {
+  test(`${arch}: shared WebDAV keeps a signed snapshot per release tag across retries and new versions`, async t => {
     const f = await fixture(t, { fallback: true, arch })
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    const first = `release/v26.1019.7/runtime/linux/${arch}`
     assert.deepEqual([...f.files.keys()], [
-      `desktop/runtime/linux/${arch}/monkeyai-runtime-26.1019.7-linux-${arch}`,
-      `desktop/runtime/linux/${arch}/LICENSES-26.1019.7.txt`,
-      `desktop/runtime/linux/${arch}/latest.json`,
+      `${first}/monkeyai-runtime-26.1019.7-linux-${arch}`,
+      `${first}/LICENSES-26.1019.7.txt`,
+      `${first}/latest.json`,
     ])
     // 共享根没有公开映射：上传后不访问公开产物，也不回读公开索引；上传前只读取一次频道以拒绝降级。
     assert.equal(f.calls.includes('GET /public/runtime/' + runtimeArtifactPath(f.manifest.version, arch)), false)
     assert.equal(f.calls.filter(call => call === 'GET /public/runtime/' + runtimeChannelPath(arch)).length, 1)
+    const firstSnapshot = new Map(f.files)
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    assert.deepEqual(f.files, firstSnapshot)
+    const next = f.next('26.1119.3')
+    await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    for (const [path, bytes] of firstSnapshot) assert.deepEqual(f.files.get(path), bytes)
+    const prefix = 'release/v26.1119.3/runtime/'
+    for (const path of [next.artifacts[0].path, runtimeLicensePath(next.version, arch)]) {
+      assert.deepEqual(f.files.get(prefix + path), readFileSync(join(f.directory, path)))
+    }
+    const channel = runtimeChannelPath(arch)
+    assert.deepEqual(JSON.parse(f.files.get(prefix + channel)), JSON.parse(readFileSync(join(f.directory, channel))))
   })
 
   test(`${arch}: publishing verifies the user-facing artifact before uploading the channel`, async t => {
@@ -140,10 +152,11 @@ for (const arch of ['x64', 'arm64']) {
       const relative = name === 'binary' ? f.manifest.artifacts[0].path : runtimeLicensePath(f.manifest.version, arch)
       const existing = Buffer.from(readFileSync(join(f.directory, relative)))
       existing[0] ^= 1
-      f.files.set('desktop/runtime/' + relative, existing)
+      const prefix = `release/v${f.manifest.version}/runtime/`
+      f.files.set(prefix + relative, existing)
       await assert.rejects(publishRuntime(f.directory, { arch, environment: f.environment, log() {} }), /checksum mismatch/)
-      assert.deepEqual(f.files.get('desktop/runtime/' + relative), existing)
-      assert.ok(!f.calls.includes(`PUT /upload/desktop/runtime/${runtimeChannelPath(arch)}`))
+      assert.deepEqual(f.files.get(prefix + relative), existing)
+      assert.ok(!f.calls.includes(`PUT /upload/${prefix}${runtimeChannelPath(arch)}`))
     })
   }
 
