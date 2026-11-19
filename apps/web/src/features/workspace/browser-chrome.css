@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 BrowserChrome 的结构及共享主题变量。
- * [OUTPUT]: 提供常驻标签栏、当前标签与地址栏衔接、窄栏收缩及横向滚动样式。
+ * [OUTPUT]: 提供浅色白底且随主题切换的常驻标签栏、当前标签与地址栏衔接、窄栏收缩及横向滚动样式。
  * [POS]: workspace 的浏览器外观；由 BrowserChrome 引入，不依赖设计画布样式，也不改变终端标签。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,7 +32,7 @@
   min-width: 0;
   height: 38px;
   padding: 4px 8px 0;
-  background: color-mix(in oklab, var(--foreground) 4%, var(--background));
+  background: var(--background);
 }
 .design-browser-chrome .design-browser-tab-list {
   display: flex;
