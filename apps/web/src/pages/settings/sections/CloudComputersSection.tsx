@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖云电脑生命周期与设备 ID；宿主打开入口重新查询设备目录。
- * [OUTPUT]: 按设备页的首屏显示顺序呈现云电脑列表，规格提示放在申请按钮旁。申请、详情和启停删除确认使用共享弹窗。
+ * [OUTPUT]: 呈现云电脑列表、申请和启停删除确认。行菜单按需打开实例详情或运行时更新窗口。
  * [POS]: 设备设置的云资源视图；目标和当前观察代次均确认删除后隐藏实例，失败与进行中的操作保持可见。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,7 +23,7 @@ const prefix = 'settings.cloudComputers.'
 export function CloudComputersSection({ state, creating, onCreatingChange, hidden }: { state: CloudComputersState; creating: boolean; onCreatingChange(value: boolean): void; hidden?: boolean }) {
   const { t } = useTranslation()
   const [confirmation, setConfirmation] = useState<{ action: 'start' | 'stop' | 'delete'; environment: CloudEnvironment } | null>(null)
-  const [details, setDetails] = useState<CloudEnvironment | null>(null)
+  const [details, setDetails] = useState<{ environment: CloudEnvironment; view: 'details' | 'runtime' } | null>(null)
   const [opening, setOpening] = useState<string | null>(null)
   const [openFailed, setOpenFailed] = useState(false)
   const active = state.items.filter(environment => environmentState(environment) !== 'deleted')
@@ -59,7 +59,7 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
         const dot = status === 'failed' ? 'bg-destructive' : changing ? 'bg-primary-text' : 'bg-muted-foreground/35'
         return <li key={environment.id} data-cloud-row={environment.id} className="grid min-h-12 grid-cols-[20px_minmax(0,1fr)_7.5rem_32px] items-center gap-x-3 px-4 py-2 transition-colors hover:bg-muted/35 motion-reduce:transition-none max-sm:grid-cols-[20px_minmax(0,1fr)_auto_32px]">
           <HugeiconsIcon icon={ServerStack01Icon} size={20} className="text-muted-foreground max-sm:row-span-2" aria-hidden="true" />
-          <button type="button" className={`min-w-0 truncate rounded-sm text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring ${hasAction ? 'max-sm:row-span-2' : 'max-sm:col-span-2'}`} title={environment.name} onClick={() => setDetails(environment)}>{environment.name}</button>
+          <button type="button" className={`min-w-0 truncate rounded-sm text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring ${hasAction ? 'max-sm:row-span-2' : 'max-sm:col-span-2'}`} title={environment.name} onClick={() => setDetails({ environment, view: 'details' })}>{environment.name}</button>
           {machineId ? <Button size="sm" variant="secondary" className="col-start-3 row-start-1 min-w-14 justify-self-start max-sm:row-span-2" aria-label={t('settings.devices.openNamed', { name: environment.name })} disabled={!!state.issue || opening !== null || state.busy} onClick={() => { void open(machineId) }}>
             {connecting && <Spinner className="size-3" />}{t(connecting ? 'settings.devices.opening' : 'settings.devices.openAction')}
             {!connecting && <HugeiconsIcon icon={ArrowUpRight01Icon} size={14} className="size-3.5" aria-hidden="true" />}
@@ -69,7 +69,8 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
           </span>}
           <div className="col-start-4 row-start-1 max-sm:row-span-2">
             <ResourceActions name={environment.name}>
-              <DropdownMenuItem onClick={() => setDetails(environment)}>{t(`${prefix}details`)}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setDetails({ environment, view: 'details' })}>{t(`${prefix}details`)}</DropdownMenuItem>
+              {!removed && <DropdownMenuItem onClick={() => setDetails({ environment, view: 'runtime' })}>{t(`${prefix}actions.upgrade`)}</DropdownMenuItem>}
               {!removed && !canStart && <DropdownMenuItem disabled={!state.canChange} onClick={() => setConfirmation({ action: 'stop', environment })}>{t(`${prefix}actions.stop`)}</DropdownMenuItem>}
               {(!removed || status === 'failed') && <DropdownMenuItem disabled={!state.canChange} onClick={() => setConfirmation({ action: 'delete', environment })}>{t(`${prefix}actions.delete`)}</DropdownMenuItem>}
             </ResourceActions>
@@ -91,6 +92,19 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
         <DialogFooter><Button variant="outline" disabled={state.busy} onClick={() => { state.clearActionIssue(); setConfirmation(null) }}>{t(`${prefix}close`)}</Button><Button variant={confirmation.action === 'delete' ? 'destructive' : 'default'} disabled={!state.canChange} onClick={() => { void state.change({ action: confirmation.action, id: confirmation.environment.id, generation: confirmation.environment.generation }).then(ok => { if (ok) setConfirmation(null) }) }}>{t(`${prefix}actions.${confirmation.action}`)}</Button></DialogFooter>
       </DialogContent>}
     </Dialog>
-    {details && state.client && <CloudComputerDetails key={details.id} initial={details} client={state.client} canChange={state.canChange} onUpgrade={(id, generation, version) => state.change({ action: 'upgrade', id, generation, version })} actionError={state.actionIssue?.code} onClose={() => { state.clearActionIssue(); setDetails(null) }} />}
+    {details && state.client && <CloudComputerDetails
+      key={details.environment.id}
+      initial={details.environment}
+      view={details.view}
+      client={state.client}
+      canChange={state.canChange}
+      onUpgrade={(id, generation, version) => state.change({ action: 'upgrade', id, generation, version })}
+      actionError={state.actionIssue?.code ?? state.issue?.code}
+      onClose={() => {
+        if (state.busy) return
+        state.clearActionIssue()
+        setDetails(null)
+      }}
+    />}
   </section>
 }

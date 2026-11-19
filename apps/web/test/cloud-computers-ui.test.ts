@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实云电脑 hook、添加入口与管理视图，使用可控账号和控制面替身。
- * [OUTPUT]: 验证紧凑目录、共享选择框提交规格与估价、按代次更新、设备身份去重、按设备 ID 打开、回执丢失重试及账号隔离。
+ * [OUTPUT]: 验证目录、规格与估价、设备身份和账号隔离。覆盖菜单按需查版本、停机升级、受理后查询进度及旧接口兼容。
  * [POS]: 云电脑设备页交互回归；替换弹窗原语，不绕过业务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { after, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { create } from 'zustand'
-import type { CloudEnvironment, EnvironmentResult, EnvironmentPage, EnvironmentReceipt } from '@monkeyai/protocol'
+import { ENVIRONMENT_POLL_MS, type CloudEnvironment, type EnvironmentResult, type EnvironmentPage, type EnvironmentReceipt } from '@monkeyai/protocol'
 import type { EnvironmentClient, NewEnvironmentChange, PendingEnvironmentChange } from '../src/services/environments/index.ts'
 import type { CloudComputersState } from '../src/features/settings/useCloudComputers.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
@@ -391,6 +391,83 @@ test('stopped runtime upgrade pins the displayed release and observed generation
   const f = await fixture(t, { environment: { ...e, desired: 'stopped', phase: 'stopped', connectable: false } })
   f.client.runtime = async () => ({ data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: true } })
   await f.click(e.name)
-  await f.click('settings.cloudComputers.actions.upgrade')
+  await f.click('settings.cloudComputers.upgradeTarget version=1.1.0')
   assert.deepEqual(f.prepared, [{ action: 'upgrade', id: e.id, generation: 3, version: '1.1.0' }])
+})
+
+test('the runtime menu reads only the selected computer and explains why an update is blocked', async t => {
+  const f = await fixture(t, { items: [e, { ...e, id: 'other', name: '项目 B' }] })
+  const history = t.mock.method(f.client, 'operations')
+  const info = t.mock.method(f.client, 'runtime', async () => ({ data: {
+    current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: false, reason: '请先停止环境并等待宿主确认',
+  } }))
+  await f.refresh()
+  assert.equal(info.mock.callCount(), 0)
+  await f.click('settings.cloudComputers.actions.upgrade', true)
+  const dialog = f.node.querySelector('[role=dialog]')!
+  assert.deepEqual(info.mock.calls.map(call => call.arguments), [['other']])
+  assert.equal(history.mock.callCount(), 0)
+  assert.match(dialog.textContent!, /项目 B/)
+  assert.match(dialog.textContent!, /runtimeVersion version=1.0.0/)
+  assert.match(dialog.textContent!, /latest version=1.1.0/)
+  assert.match(dialog.textContent!, /请先停止环境并等待宿主确认/)
+  assert.equal(f.buttons('settings.cloudComputers.upgradeTarget version=1.1.0').length, 0)
+  assert.deepEqual(f.prepared, [])
+})
+
+test('the runtime menu follows an accepted upgrade to completion without starting the computer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const stopped: CloudEnvironment = { ...e, desired: 'stopped', phase: 'stopped', generation: 5, observed_generation: 5 }
+  const f = await fixture(t, { environment: { ...stopped, generation: 3, observed_generation: 3 } })
+  f.client.get = async () => ({ data: stopped })
+  const release = { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: true }
+  f.client.runtime = async () => ({ data: release })
+  await f.click('settings.cloudComputers.actions.upgrade')
+  assert.deepEqual(f.prepared, [])
+  const accepted = receipt({ ...stopped, generation: 6 }).data!
+  accepted.operation = { ...accepted.operation, kind: 'runtime_upgrade', generation: 6, target_version: release.latest_version }
+  f.client.send = async () => {
+    f.client.get = async () => ({ data: accepted.environment })
+    f.client.runtime = async () => ({ data: { ...release, can_update: false, operation: accepted.operation } })
+    return { data: accepted }
+  }
+  await f.click('settings.cloudComputers.upgradeTarget version=1.1.0')
+  assert.deepEqual(f.prepared, [{ action: 'upgrade', id: e.id, generation: 5, version: '1.1.0' }])
+  assert.match(f.node.querySelector('[role=dialog] [role=status]')!.textContent!, /operationStates.pending/)
+  assert.equal(f.buttons('settings.cloudComputers.upgradeTarget version=1.1.0').length, 0)
+  f.client.get = async () => ({ data: { ...accepted.environment, observed_generation: 6 } })
+  f.client.runtime = async () => ({ data: { ...release, current_version: '1.1.0', update_available: false, operation: { ...accepted.operation, status: 'succeeded' } } })
+  await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+  const dialog = f.node.querySelector('[role=dialog]')!
+  assert.match(dialog.textContent!, /operationStates.succeeded/)
+  assert.match(dialog.textContent!, /runtimeVersion version=1.1.0/)
+  assert.match(dialog.textContent!, /states.stopped/)
+  assert.equal(f.prepared.length, 1)
+})
+
+test('the runtime menu reports a missing version API and preserves a known version', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = await fixture(t, { environment: { ...e, runtime_version: '1.0.0' } })
+  const info = t.mock.method(f.client, 'runtime', async () => ({ data: null, error: { code: 'unsupported', uncertain: false } }))
+  await f.click('settings.cloudComputers.actions.upgrade')
+  const dialog = f.node.querySelector('[role=dialog]')!
+  assert.match(dialog.textContent!, /runtimeVersion version=1.0.0/)
+  assert.match(dialog.textContent!, /runtime_update_unsupported/)
+  assert.equal(dialog.querySelector('button'), null)
+  assert.deepEqual(f.prepared, [])
+  await React.act(async () => t.mock.timers.tick(ENVIRONMENT_POLL_MS))
+  assert.equal(info.mock.callCount(), 1)
+})
+
+test('a running computer ahead of the server release has no update or stop prompt', async t => {
+  const f = await fixture(t)
+  f.client.runtime = async () => ({ data: {
+    current_version: '1.2.0', latest_version: '1.1.0', update_available: false, can_update: false, reason: '请先停止环境并等待宿主确认',
+  } })
+  await f.click('settings.cloudComputers.actions.upgrade')
+  const dialog = f.node.querySelector('[role=dialog]')!
+  assert.match(dialog.textContent!, /runtimeVersion version=1\.2\.0/)
+  assert.match(dialog.textContent!, /noNewerRuntime/)
+  assert.doesNotMatch(dialog.textContent!, /请先停止|upgradeStopHint|latest version=1\.1\.0/)
+  assert.deepEqual(f.prepared, [])
 })
