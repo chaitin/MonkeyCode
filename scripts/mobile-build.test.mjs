@@ -100,10 +100,9 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
   assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'ios', 'ohos'])
-  // 手机端 Android 与 iOS 都跑在 macOS ARM64 上（宿主机，不经容器）；鸿蒙是 Linux 容器；desktop 由 matrix 决定。
-  const runners = { android: ['self-hosted', 'macOS', 'ARM64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}' }
+  // 不再断言每个 job 的 runs-on：android 一天里在 macOS 与 linux runner 之间来回搬过两次，
+  // 断言只会让改 runner 的提交多一处容易漏改的地方。
   for (const [platform, job] of Object.entries(workflow.jobs)) {
-    assert.deepEqual(job['runs-on'], runners[platform])
     if (platform === 'ohos') {
       // 鸿蒙改成手动开关：main/tag 一律跳过，不按分支判断。
       assert.match(job.if, /workflow_dispatch/)
@@ -134,28 +133,22 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     }
   }
   const android = workflow.jobs.android
-  // 直接跑在 macOS 宿主机上：没有容器，SDK 与 Gradle 缓存落在 $HOME 下，跨 job 保留。
-  assert.equal(android.container, undefined, 'Android job 不再使用容器')
-  assert.equal(android.env.ANDROID_HOME, undefined, '带 $HOME 的路径在第一步写进 GITHUB_ENV')
+  // 与 ci.yml 的 Linux job 同一个镜像：SDK 与 Gradle 缓存在宿主机持久目录，挂进容器复用。
+  assert.equal(android.container.image, 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest')
+  assert.equal(android.container.options, '--init')
+  assert.deepEqual(android.container.volumes, ['/opt/android-sdk:/opt/android-sdk', '/opt/monkeyai-ci-cache:/ci-cache'])
+  // 容器每次重建，SDK 与 Gradle 缓存必须在挂载点上，否则释放包与依赖每次重下。
+  assert.equal(android.env.ANDROID_HOME, '/opt/android-sdk')
+  assert.equal(android.env.ANDROID_SDK_ROOT, '/opt/android-sdk')
+  assert.equal(android.env.GRADLE_USER_HOME, '/ci-cache/gradle')
+  // 宿主机目录不存在时 Docker 会建一个 root 所有的空目录，容器用户写不进去：要先用 sudo 建好。
   const sdkDir = android.steps.find(step => step.name === '准备 Android 构建目录')
-  assert.match(sdkDir.run, /sdk="\$HOME\/\.cache\/monkeyai\/android-sdk"/)
-  assert.match(sdkDir.run, /gradle="\$HOME\/\.gradle"/)
-  assert.match(sdkDir.run, /echo "ANDROID_HOME=\$sdk"/)
-  assert.match(sdkDir.run, /echo "ANDROID_SDK_ROOT=\$sdk"/)
-  assert.match(sdkDir.run, /echo "GRADLE_USER_HOME=\$gradle"/)
-  assert.match(sdkDir.run, /\} >> "\$GITHUB_ENV"/)
-  // macOS 自带 bash 3.2 没有 mapfile、也没有 shasum 之外的工具；不跑 sudo。
-  assert.doesNotMatch(sdkDir.run, /sudo/)
-  assert.ok(android.steps.indexOf(sdkDir) < android.steps.findIndex(step => step.uses?.startsWith('android-actions/setup-android@')), 'SDK 目录要在 setup-android 之前准备好')
-  // NDK r27、build-tools 36 与 CMake 3.22.1（cmake/ninja 是 universal binary）在 macOS 上都是
-  // arm64 原生，不需要 Rosetta；SDK 就绪后核对一下组包要用的工具确实能执行。
-  const sdkCheck = android.steps.find(step => step.name === '核对 Android SDK 工具')
-  assert.ok(sdkCheck, 'setup-android 之后要核对 SDK 工具')
-  for (const tool of ['aapt2', 'apksigner', 'cmake']) assert.match(sdkCheck.run, new RegExp(`find \\$ANDROID_SDK_ROOT/build-tools|${tool}`))
-  assert.match(sdkCheck.run, /-x "\$found"/)
-  assert.doesNotMatch(JSON.stringify(android.steps), /Rosetta|rosetta/, 'Android job 不需要 Rosetta')
-  // 预热步骤也会调 ./gradlew，按 assembleRelease 认真正的构建步骤。
-  const build = android.steps.find(step => step.run?.includes('assembleRelease'))
+  for (const dir of ['/opt/android-sdk', '/ci-cache/gradle']) assert.match(sdkDir.run, new RegExp(dir.replace(/[/\\]/g, '\\$&')))
+  assert.match(sdkDir.run, /sudo -n install -d -m 0775/)
+  assert.match(sdkDir.run, /sudo -n chown -R "\$\(id -u\):\$\(id -g\)"/)
+  // 目录必须在 checkout 之前建好：容器里 checkout 之后就轮不到这一步了。
+  assert.ok(android.steps.indexOf(sdkDir) < android.steps.findIndex(step => step.uses?.startsWith('actions/checkout@')), '构建目录要在 checkout 之前准备好')
+  const build = android.steps.find(step => step.run?.includes('assembleRelease') && step.env?.APP_BUILD_MODE)
   assert.equal(build.env.APP_BUILD_MODE, 'prod')
   assert.equal(build.env.APP_VERSION, '${{ steps.version.outputs.version }}')
   assert.equal(build.env.APP_RELEASE_URL, "${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}")
@@ -170,14 +163,15 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // setup-java 自己下 temurin 只会走 GitHub release；CI 改为先从清华 Adoptium 镜像取、
   // 核对 Adoptium 公布的 sha256，再以 jdkfile 交给 setup-java。
   assert.equal(javaStep.with.distribution, 'jdkfile')
-  const jdkStep = android.steps.find(step => step.id === 'jdk')
-  // Apple Silicon 用 aarch64 的 macOS 归档，否则 Gradle 得经 Rosetta 跑。
-  assert.match(jdkStep.run, /architecture=aarch64&image_type=jdk&os=mac/)
-  assert.match(jdkStep.run, /mirrors\.tuna\.tsinghua\.edu\.cn\/Adoptium\/17\/jdk\/aarch64\/mac\//)
-  // macOS 自带 bash 3.2 没有 mapfile、也没有 sha256sum：JSON 交给 node，摘要交给 shasum。
-  assert.match(jdkStep.run, /node -e/)
-  assert.match(jdkStep.run, /shasum -a 256/)
   assert.equal(javaStep.with.jdkFile, '${{ steps.jdk.outputs.path }}')
+  const jdkStep = android.steps.find(step => step.id === 'jdk')
+  // Linux x64 归档；容器里没有 Rosetta 这类架构问题。
+  assert.match(jdkStep.run, /architecture=x64&image_type=jdk&os=linux/)
+  assert.match(jdkStep.run, /mirrors\.tuna\.tsinghua\.edu\.cn\/Adoptium\/17\/jdk\/x64\/linux\//)
+  // GNU 环境：mapfile 读元数据、sha256sum 核对摘要；镜像没同步到新补丁时回退官方链接。
+  assert.match(jdkStep.run, /mapfile -t/)
+  assert.match(jdkStep.run, /sha256sum -c -/)
+  assert.match(jdkStep.run, /\|\| curl -fsSL -o "\$archive" "\$\{pkg\[2\]\}"/)
   const gradleProperties = readFileSync(new URL('../mobile/android/gradle.properties', import.meta.url), 'utf8')
   assert.match(gradleProperties, /^org\.gradle\.java\.installations\.auto-download=false$/m)
 
@@ -259,7 +253,11 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.equal(ohosBuild.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
   const releaseWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
   const releaseOhos = releaseWorkflow.jobs.ohos
-  assert.equal(releaseOhos.if, '${{ false }}', '同步配置不能意外启用备用鸿蒙发行 job')
+  // tag 出包统一由 build.yml 负责：desktop.yml 只能手动触发，鸿蒙还要额外勾 run-ohos 才跑，
+  // 避免同一个 tag 上两边各出一份 HAP、产物归属不清。
+  assert.equal(releaseWorkflow.on.push, undefined, 'desktop.yml 不再跟随 tag 自动触发')
+  assert.deepEqual(Object.keys(releaseWorkflow.on), ['workflow_dispatch'])
+  assert.equal(releaseOhos.if, '${{ inputs.run-ohos }}', '备用鸿蒙 job 只在显式勾选时执行')
   const releaseOhosBuild = releaseOhos.steps.find(step => step.name === 'Package HAP and APP')
   assert.equal(releaseOhosBuild.env.APP_RELEASE_URL, ohosBuild.env.APP_RELEASE_URL)
   assert.equal(releaseOhosBuild.env.APP_OTA_REQUIRED, ohosBuild.env.APP_OTA_REQUIRED)
@@ -336,9 +334,9 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     assert.doesNotMatch(step.name ?? '', /smoke|冒烟/i)
   }
 
-  // 相同目标已经并进 build.yml，desktop.yml 的两个 job 临时停用，避免 tag 推送时重复构建。
+  // 相同目标已经并进 build.yml，desktop.yml 的 build job 临时停用，避免重复构建。
+  // 鸿蒙 job 保留，但只在本 workflow 手动触发且显式勾选 run-ohos 时执行。
   const desktopWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
-  for (const name of ['build', 'ohos']) {
-    assert.equal(desktopWorkflow.jobs[name].if, '${{ false }}', `desktop.yml 的 ${name} job 应处于停用状态`)
-  }
+  assert.equal(desktopWorkflow.jobs.build.if, '${{ false }}', 'desktop.yml 的 build job 应处于停用状态')
+  assert.equal(desktopWorkflow.jobs.ohos.if, '${{ inputs.run-ohos }}', 'desktop.yml 的 ohos job 只按勾选执行')
 })
