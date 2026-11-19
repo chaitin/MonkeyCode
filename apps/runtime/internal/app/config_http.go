@@ -1,5 +1,5 @@
 // [INPUT]: 依赖配置视图、资源查询、参数表和资源管理权限。
-// [OUTPUT]: 提供配置修订回执与资源正文读取，ACP 和 HTTP 共用参数校验。
+// [OUTPUT]: 提供配置修订回执与资源正文读取；本机设置页可在写入后按修订后台取视图，ACP 和 HTTP 共用参数校验。
 // [POS]: 配置传输边界；查询可准备缓存，设置写入、主动重试和测试命令不能走此入口。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -16,9 +16,21 @@ import (
 
 func (a *App) configReply(ctx context.Context, conn *jsonrpc.Conn) map[string]any {
 	if access.FromContext(ctx) != nil && a.clients.ConfigHTTP(conn) {
-		return map[string]any{"_meta": map[string]any{"configRead": map[string]any{"version": 1, "viewRevision": a.nextConfigRevision()}}}
+		return a.configReference()
 	}
 	return a.configView()
+}
+
+func (a *App) configReference() map[string]any {
+	return map[string]any{"_meta": map[string]any{"configRead": map[string]any{"version": 1, "viewRevision": a.nextConfigRevision()}}}
+}
+
+func (a *App) catalogWriteReply(ctx context.Context, conn *jsonrpc.Conn, p params) map[string]any {
+	mode := catalogRefreshMode(p)
+	if access.FromContext(ctx) == nil && (mode == "background" || mode == "afterCredential") {
+		return a.configReference()
+	}
+	return a.configReply(ctx, conn)
 }
 
 func (a *App) configReadHTTP(w http.ResponseWriter, r *http.Request, auth *access.Context) {

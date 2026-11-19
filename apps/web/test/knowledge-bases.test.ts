@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库客户端、真实 React 页面与隔离 DOM，替换账号传输。
- * [OUTPUT]: 验证账号隔离、分类总数与分页、文本导入、只读权限、原生窗口与目录、原 ETag，以及功能缺失空态、网络重试和轮询刷新。
+ * [OUTPUT]: 验证账号隔离、按类别刷新总数与分页、文本导入、只读权限、原生窗口与目录、原 ETag，以及功能缺失空态、网络重试和轮询刷新。
  * [POS]: 桌面知识库资源接入回归；不写真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -65,11 +65,13 @@ test('knowledge import preserves UTF-8 Markdown and rejects binary, oversized an
 test('knowledge UI opens a native window, preserves the catalog and reads documents on a separate page', { timeout: UI_TEST_TIMEOUT }, async () => {
   const useAuth = create(() => ({ account: { user: { id: 'me' }, server: { url: 'https://server.test' } } }))
   const requests: Record<string, unknown>[] = [], writes: unknown[][] = [], opened: unknown[][] = []
+  const countReads: unknown[] = []
+  let detailReads = 0
   const team = { id: 'team-kb', name: '团队资料', description: '团队文档', ownership_type: 'system', user: { id: 'admin', name: '管理员' }, document_count: 1, learned_count: 1, tags: [], index_job_summary: { pending: 0, running: 0 }, embedding_configured: false }
   const mine = { ...team, id: 'my-kb', name: '个人资料', ownership_type: 'user', user: { id: 'me', name: '我' } }
   const client = {
-    list: async (query: Record<string, unknown>) => { if (query.page_size !== 1) requests.push(query); return { knowledge_bases: [query.owner === 'mine' ? mine : team], total_count: query.owner === 'mine' ? 3 : query.owner === 'shared' ? 7 : 21, page: query.page, page_size: query.page_size } },
-    get: async () => ({ resource: mine, etag: '"3"' }),
+    list: async (query: Record<string, unknown>) => { if (query.page_size === 1) countReads.push(query.owner); else requests.push(query); return { knowledge_bases: [query.owner === 'mine' ? mine : team], total_count: query.owner === 'mine' ? 3 : query.owner === 'shared' ? 7 : 21, page: query.page, page_size: query.page_size } },
+    get: async () => { detailReads++; return { resource: mine, etag: '"3"' } },
     save: async (...args: unknown[]) => { writes.push(args); return { resource: mine, etag: '"4"' } },
     directory: async () => [{ id: 'doc', kb_id: team.id, title: '指南', status: 'learned', parent_id: 'folder' }, { id: 'folder', title: '参考', node_type: 'folder' }],
     document: async () => ({ id: 'doc', title: '指南', content: '共享正文', source_type: 'text' }),
@@ -119,6 +121,17 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     await click('settings.resources.categories.mine')
     assert.equal(requests.at(-1)?.page, 1)
     assert.equal(container.querySelector('.knowledge-pagination'), null, 'single-page categories have no footer statistics')
+    await click('settings.knowledgeBases.create')
+    const input = document.querySelector<HTMLInputElement>('#kb-name')!
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, '新建资料')
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    const listsBefore = requests.length, countsBefore = countReads.length
+    await click('settings.common.save')
+    assert.equal(writes.length, 1)
+    assert.deepEqual(requests.slice(listsBefore).map(row => row.owner), ['mine'])
+    assert.deepEqual(countReads.slice(countsBefore), ['mine'])
     const { KnowledgeBaseDetails } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDetails.tsx'))
     await React.act(async () => { root.render(React.createElement(KnowledgeBaseDetails, { client, kb: team, userId: 'me' })) })
     assert.equal(document.querySelector('[role=dialog]'), null, 'the whole knowledge base is a page')
@@ -133,7 +146,12 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     const { KnowledgeBaseDialog } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDialogs.tsx'))
     await React.act(async () => { root.render(React.createElement(KnowledgeBaseDialog, { client, id: mine.id, onClose() {}, onSaved() {} })) })
     await React.act(async () => { document.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
-    assert.deepEqual(writes[0], [{ name: mine.name, description: mine.description }, mine.id, '"3"'])
+    assert.deepEqual(writes.at(-1), [{ name: mine.name, description: mine.description }, mine.id, '"3"'])
+    const before = detailReads
+    await React.act(async () => { root.render(React.createElement(KnowledgeBaseDialog, { key: 'listed', client, id: mine.id, initial: { ...mine, revision: 8 }, onClose() {}, onSaved() {} })) })
+    await React.act(async () => { document.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
+    assert.equal(detailReads, before)
+    assert.deepEqual(writes.at(-1), [{ name: mine.name, description: mine.description }, mine.id, '"8"'])
   } finally { await React.act(async () => { root.unmount() }); container.remove() }
 })
 

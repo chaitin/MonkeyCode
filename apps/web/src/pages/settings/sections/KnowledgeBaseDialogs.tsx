@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖知识库客户端、查询生命周期、共享头像字段与资源弹窗。
  * [OUTPUT]: 提供知识库元信息、图标草稿与文件夹表单；图标随元信息保存，文档正文交给原地编辑器。
+ * 目录行含有效版本时用该版本填表，冲突后重读。
  * [POS]: 知识库表单边界；保留读取时的 ETag/文件夹版本，冲突与权限撤回不覆盖草稿，保存回传节点 ID。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { KnowledgeDocumentSummary } from '@monkeyai/protocol'
+import type { KnowledgeBase, KnowledgeDocumentSummary } from '@monkeyai/protocol'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Textarea } from '@monkeyai/ui/components/textarea'
@@ -20,9 +21,15 @@ import { ResourceAvatarField } from '../ResourceAvatarField'
 type DialogProps = { client: KnowledgeClient; onClose(): void; onSaved(nodeId?: string): void }
 type ContentAccess = { versioned?: boolean; writeAllowed?: boolean; onFailure?(): void }
 
-export function KnowledgeBaseDialog({ client, id, remove = false, onClose, onSaved }: DialogProps & { id?: string; remove?: boolean }) {
+export function KnowledgeBaseDialog({ client, id, initial, remove = false, onClose, onSaved }: DialogProps & { id?: string; initial?: KnowledgeBase; remove?: boolean }) {
   const { t } = useTranslation()
-  const load = useCallback(() => id ? client.get(id) : Promise.resolve(null), [client, id])
+  // 使用打开时看到的版本。发生冲突后，用户可以重读详情再确认。
+  const [readDetail, setReadDetail] = useState(!initial || initial.id !== id || typeof initial.name !== 'string' || typeof initial.description !== 'string' || !Number.isSafeInteger(initial.revision) || initial.revision < 1)
+  const load = useCallback(() => {
+    if (!id) return Promise.resolve(null)
+    if (readDetail || !initial) return client.get(id)
+    return Promise.resolve({ resource: initial, etag: `"${initial.revision}"` })
+  }, [client, id, initial, readDetail])
   const state = useKnowledgeQuery(load)
   const allowed = state.data?.resource.permissions === undefined || state.data.resource.permissions?.[remove ? 'can_delete_knowledge_base' : 'can_manage_knowledge_base'] === true
   const [name, setName] = useState(''), [description, setDescription] = useState('')
@@ -33,7 +40,7 @@ export function KnowledgeBaseDialog({ client, id, remove = false, onClose, onSav
   }, [state.data])
   return <ResourceDialog title={remove ? t('settings.resources.deleteTitle', { name }) : t(id ? 'settings.knowledgeBases.edit' : 'settings.knowledgeBases.create')}
     description={remove ? t('settings.knowledgeBases.deleteHint') : undefined} destructive={remove}
-    onClose={onClose} onSaved={onSaved} loading={state.loading} error={state.error} reload={state.refresh}
+    onClose={onClose} onSaved={onSaved} loading={state.loading} error={state.error} reload={() => readDetail ? state.refresh() : setReadDetail(true)}
     valid={allowed && !preparingAvatar && Boolean(name.trim()) && (!id || Boolean(state.data))}
     onSave={() => remove ? client.remove(id!, state.data!.etag) : client.save({ name: name.trim(), description, ...(avatar !== undefined ? { avatar } : {}) }, id, state.data?.etag)}>
     {!allowed && <p role="alert" className="text-sm text-destructive">{t('settings.knowledgeBases.writeForbidden')}</p>}

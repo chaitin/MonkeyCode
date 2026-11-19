@@ -2136,6 +2136,10 @@
           },
           "input": {
             "type": "object"
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         }
       }
@@ -2172,6 +2176,10 @@
         "fields": {
           "inputs": {
             "type": "array"
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         },
         "checks": "inputs 1–50 条，每条是对象（missing_inputs、too_many_inputs、invalid_inputs）"
@@ -2217,6 +2225,10 @@
         "fields": {
           "id": {
             "type": "string"
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         }
       }
@@ -2243,6 +2255,10 @@
         "fields": {
           "servers": {
             "type": "array",
+            "optional": true
+          },
+          "_meta": {
+            "type": "object",
             "optional": true
           }
         }
@@ -2330,6 +2346,10 @@
         "fields": {
           "experts": {
             "type": "array",
+            "optional": true
+          },
+          "_meta": {
+            "type": "object",
             "optional": true
           }
         }
@@ -2490,6 +2510,10 @@
           },
           "input": {
             "type": "object"
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         }
       }
@@ -2514,6 +2538,10 @@
           },
           "etag": {
             "type": "string"
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         }
       }
@@ -2703,6 +2731,10 @@
           "etag": {
             "type": "string",
             "optional": true
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         }
       }
@@ -2722,6 +2754,10 @@
           },
           "content": {
             "type": "string"
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         }
       }
@@ -2767,6 +2803,10 @@
           },
           "input": {
             "type": "object"
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         }
       }

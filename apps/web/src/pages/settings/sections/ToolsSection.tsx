@@ -59,7 +59,7 @@ export function ToolsSection() {
   const category = library.category
   const getTags = useSettings(s => s.getConnectorTags)
   const actions = <>
-    <RefreshResources />
+    <RefreshResources kind="connector" />
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button size="sm" disabled={!config} />}><HugeiconsIcon icon={PlusSignIcon} size={14} />{t('settings.tools.addTitle')}<HugeiconsIcon icon={ArrowDown01Icon} size={14} /></DropdownMenuTrigger>
       <DropdownMenuContent align="end">

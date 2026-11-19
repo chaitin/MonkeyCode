@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器详情、保存与凭证创建接口，以及 ResourceDialog 表单框架和请求头编辑器。
- * [OUTPUT]: 导出 ConnectorDialog（创建或修改连接器，创建及首份凭证保存成功后通知列表）和 looksLikeSecret（描述里的密钥形态识别）。
+ * [OUTPUT]: 导出 ConnectorDialog（创建或修改连接器，首份凭证提交后统一核对目录）和 looksLikeSecret（描述里的密钥形态识别）。
  * [POS]: 连接器定义编辑器；描述只属于连接器本身，密钥只进凭证。新建请求头认证时一并保存首份个人凭证，已有凭证由 ConnectorAccess 管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,8 +32,8 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
   const [form, setForm] = useState({ name: '', description: '', url: '', auth: 'none', authorizationUrl: '', tokenUrl: '', clientId: '', scopes: '', secret: '' })
   // 新建时顺手保存的首份凭证：默认给一行 Authorization，填值或删行都行，空值不放行。
   const [headers, setHeaders] = useState<HeaderRow[]>([{ key: 'Authorization', value: '' }])
-  // 连接器已建成但凭证保存失败时，重试只按新版本号更新定义并补凭证，不再重复创建。
-  const created = useRef<{ id: string; etag: string } | null>(null)
+  // 连接器已建成但凭证保存失败时，定义相同时只补凭证，修改表单时带已确认版本更新定义，不再重复创建。
+  const created = useRef<{ id: string; etag: string; definition: string } | null>(null)
   useEffect(() => {
     if (detail.detail) {
       const p = detail.detail.resource
@@ -86,10 +86,14 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
           await save('connector', input, id, detail.detail?.etag)
           return
         }
-        const result = await save('connector', input, created.current?.id, created.current?.etag)
-        created.current = { id: result.resource.id, etag: result.etag }
-        if (inlineCredential && headers.length) {
-          await createCredential(result.resource.id, { name: t('settings.credentials.defaultName'), http_headers: Object.fromEntries(headers.map((row) => [row.key.trim(), row.value])) })
+        const withCredential = inlineCredential && headers.length > 0
+        const definition = JSON.stringify(input)
+        if (!created.current || created.current.definition !== definition) {
+          const result = await save('connector', input, created.current?.id, created.current?.etag, withCredential ? 'afterCredential' : undefined)
+          created.current = { id: result.resource.id, etag: result.etag, definition }
+        }
+        if (withCredential) {
+          await createCredential(created.current.id, { name: t('settings.credentials.defaultName'), http_headers: Object.fromEntries(headers.map((row) => [row.key.trim(), row.value])) }, 'background')
         }
       }}
     >

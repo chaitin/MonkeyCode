@@ -1,5 +1,5 @@
 // [INPUT]: 本机 ACP、远程持久写入、创建回执与可阻塞的规则及专家列表。
-// [OUTPUT]: 验证创建只提交一次，写入期间发出的旧列表保留新规则，后续目录可正常撤下规则；编辑和删除不等列表响应。
+// [OUTPUT]: 验证创建只提交一次，写入期间发出的旧列表保留新规则，后续目录可正常撤下规则；编辑和删除在会话资源重新编目前即可读取。
 // [POS]: 设置页新建规则的端到端回归，两种入口共用测试控制面。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
+	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	configsync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/google/uuid"
 )
@@ -156,15 +157,19 @@ func TestRuleEditAndDeleteKeepOnlyNecessaryRequests(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("规则列表未进入在途读取")
 	}
-	fileProjectionRPC(t, wire, "_monkeyai/resources/save", map[string]any{"kind": "rule", "id": id, "etag": `"1"`, "input": map[string]any{"name": "新名", "content": "新正文"}})
+	background := map[string]any{"catalogRefresh": "background"}
+	fileProjectionRPC(t, wire, "_monkeyai/resources/save", map[string]any{"_meta": background, "kind": "rule", "id": id, "etag": `"1"`, "input": map[string]any{"name": "新名", "content": "新正文"}})
 	unblock()
 	<-refreshed
 	rows := a.resources.ServerRules()
 	if len(rows) != 1 || rows[0].Name != "新名" || rows[0].Content != "新正文" || !rows[0].Required {
 		t.Fatalf("旧列表覆盖了新内容或丢失目录属性 %+v", rows)
 	}
-	fileProjectionRPC(t, wire, "_monkeyai/resources/delete", map[string]any{"kind": "rule", "id": id, "etag": `"2"`})
-	if len(a.resources.ServerRules()) != 0 || reads.Load() != 2 || edits.Load() != 1 || deletes.Load() != 1 {
+	if rules := a.configView()["resourceRules"].([]session.ConversationRule); len(rules) != 1 || rules[0].Content != "新正文" || !rules[0].Required {
+		t.Fatalf("设置页未使用已经确认的规则 %v", rules)
+	}
+	fileProjectionRPC(t, wire, "_monkeyai/resources/delete", map[string]any{"_meta": background, "kind": "rule", "id": id, "etag": `"2"`})
+	if len(a.configView()["resourceRules"].([]session.ConversationRule)) != 0 || len(a.resources.ServerRules()) != 0 || reads.Load() != 2 || edits.Load() != 1 || deletes.Load() != 1 {
 		t.Fatalf("规则目录未更新或发生重复请求，GET=%d PUT=%d DELETE=%d", reads.Load(), edits.Load(), deletes.Load())
 	}
 }

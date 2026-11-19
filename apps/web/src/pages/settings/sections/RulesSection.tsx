@@ -36,7 +36,7 @@ export function RulesSection() {
   })), [config?.server.rules, config?.resourcePreferences.enabled, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
-  const actions = <><RefreshResources /><ResourceCreateButton label={t('settings.rules.create')} disabled={!config} onClick={() => setEditing({ id: null })} /></>
+  const actions = <><RefreshResources kind="rule" /><ResourceCreateButton label={t('settings.rules.create')} disabled={!config} onClick={() => setEditing({ id: null })} /></>
   if (loading && !config) return <ResourcePage section="rules" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="rules" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   return (

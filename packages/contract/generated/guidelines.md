@@ -14,7 +14,7 @@
 - `device-proof.schema.json`：生成的挑战签名结构。
 
 JSON 文件由 `pnpm --filter @monkeyai/contract export` 生成，不手工修改。
-`node scripts/gen-go-methods.mjs` 同步生成 methods.json 与 Go 参数表。
+`node scripts/gen-go-methods.mjs` 同步生成 methods.json 与 Go 参数表。设置写入的可选 _meta 声明由协议源定义维护。
 
 capability-manifest.schema.json 包含 remote 逐工具策略、修订空间和上传能力；跨字段同注册者约束由解析器校验。
 

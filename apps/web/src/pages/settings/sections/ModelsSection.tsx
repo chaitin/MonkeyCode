@@ -38,7 +38,7 @@ export function ModelsSection() {
   })), [config?.models.all, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
-  const actions = <><RefreshResources /><ResourceCreateButton label={t('settings.models.addTitle')} disabled={!config?.models.status} onClick={() => setEditing({ id: null })} /></>
+  const actions = <><RefreshResources kind="model" /><ResourceCreateButton label={t('settings.models.addTitle')} disabled={!config?.models.status} onClick={() => setEditing({ id: null })} /></>
   if (loading && !config) return <ResourcePage section="models" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="models" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   const { all, status } = config.models

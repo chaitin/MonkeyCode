@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。 确认导入进度来自运行时。 删除覆盖目录版本、冲突重读与旧版目录。
+ * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。 确认导入进度来自运行时。 首份连接器凭证失败可单独补交。删除覆盖目录版本、冲突重读与旧版目录。
  * [POS]: 设置界面的集成交互回归；覆盖资源页头动作、目录加载与空态、筛选布局、表单状态、菜单实时选中数量、打开期间的排序稳定性和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1644,12 +1644,11 @@ test('a new header-auth connector takes its first credential inline and a retry 
   assert.equal(secret.type, 'password')
   assert.equal(button('settings.common.save').disabled, false)
   await submit()
-  assert.deepEqual(writes, [['connector', { name: 'Docs', description: '', url: 'https://mcp.example.test', authorization_mode: 'independent', authorization_method: 'http_header' }, undefined, undefined]])
-  assert.deepEqual(credentials, [['new-id', { name: 'settings.credentials.defaultName', http_headers: { Authorization: 'Bearer abc' } }]])
+  assert.deepEqual(writes, [['connector', { name: 'Docs', description: '', url: 'https://mcp.example.test', authorization_mode: 'independent', authorization_method: 'http_header' }, undefined, undefined, 'afterCredential']])
+  assert.deepEqual(credentials, [['new-id', { name: 'settings.credentials.defaultName', http_headers: { Authorization: 'Bearer abc' } }, 'background']])
   assert.match(document.querySelector('[role="alert"]')!.textContent!, /credential failed/)
   await submit()
-  assert.equal(writes.length, 2, 'the connector is updated in place instead of being created twice')
-  assert.deepEqual(writes[1]!.slice(2), ['new-id', '"1"'])
+  assert.equal(writes.length, 1, 'retrying the credential does not resend the confirmed definition')
   assert.equal(credentials.length, 2)
   assert.equal(document.querySelector('[role="alert"]'), null)
 })

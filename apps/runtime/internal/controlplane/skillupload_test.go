@@ -52,66 +52,64 @@ func TestImportSkillNormalizesWindowsZipForCreateAndReplace(t *testing.T) {
 					w.WriteHeader(http.StatusUnauthorized)
 					return
 				}
-				if !(replace && r.Method == http.MethodGet && r.URL.Path == "/api/v1/skills/"+id) {
-					if r.Method != method || r.URL.Path != path || (replace && r.Header.Get("If-Match") != `"1"`) {
-						t.Errorf("unexpected upload: %s %s, If-Match %q", r.Method, r.URL.Path, r.Header.Get("If-Match"))
-						w.WriteHeader(http.StatusBadRequest)
-						return
-					}
-					if err := r.ParseMultipartForm(1 << 20); err != nil {
-						t.Errorf("multipart: %v", err)
-						w.WriteHeader(http.StatusBadRequest)
-						return
-					}
-					defer r.MultipartForm.RemoveAll()
-					file, header, err := r.FormFile("package")
-					if err != nil {
-						t.Errorf("package: %v", err)
-						w.WriteHeader(http.StatusBadRequest)
-						return
-					}
-					defer file.Close()
-					if header.Header.Get("Content-Type") != "application/zip" {
-						t.Error("unexpected package content type")
-					}
-					data, err := io.ReadAll(file)
-					if err != nil {
-						t.Errorf("package bytes: %v", err)
-						w.WriteHeader(http.StatusBadRequest)
-						return
-					}
-					z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-					if err != nil {
-						t.Errorf("uploaded ZIP: %v", err)
-						w.WriteHeader(http.StatusBadRequest)
-						return
-					}
-					want := map[string]string{"SKILL.md": manifest, "tools/resolve.py": script}
-					for _, entry := range z.File {
-						if strings.Contains(entry.Name, `\`) {
-							t.Errorf("server rejected backslash: %q", entry.Name)
-							w.WriteHeader(http.StatusBadRequest)
-							return
-						}
-						reader, err := entry.Open()
-						if err != nil {
-							t.Errorf("uploaded entry: %v", err)
-							w.WriteHeader(http.StatusBadRequest)
-							return
-						}
-						content, err := io.ReadAll(reader)
-						reader.Close()
-						expected, exists := want[entry.Name]
-						if err != nil || !exists || string(content) != expected {
-							t.Errorf("uploaded entry content changed: %q: %v", entry.Name, err)
-						}
-						delete(want, entry.Name)
-					}
-					if len(want) != 0 {
-						t.Errorf("missing uploaded files: %v", want)
-					}
-					uploads.Add(1)
+				if r.Method != method || r.URL.Path != path || (replace && r.Header.Get("If-Match") != `"1"`) {
+					t.Errorf("unexpected upload: %s %s, If-Match %q", r.Method, r.URL.Path, r.Header.Get("If-Match"))
+					w.WriteHeader(http.StatusBadRequest)
+					return
 				}
+				if err := r.ParseMultipartForm(1 << 20); err != nil {
+					t.Errorf("multipart: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				defer r.MultipartForm.RemoveAll()
+				file, header, err := r.FormFile("package")
+				if err != nil {
+					t.Errorf("package: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				defer file.Close()
+				if header.Header.Get("Content-Type") != "application/zip" {
+					t.Error("unexpected package content type")
+				}
+				data, err := io.ReadAll(file)
+				if err != nil {
+					t.Errorf("package bytes: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+				if err != nil {
+					t.Errorf("uploaded ZIP: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				want := map[string]string{"SKILL.md": manifest, "tools/resolve.py": script}
+				for _, entry := range z.File {
+					if strings.Contains(entry.Name, `\`) {
+						t.Errorf("server rejected backslash: %q", entry.Name)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					reader, err := entry.Open()
+					if err != nil {
+						t.Errorf("uploaded entry: %v", err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					content, err := io.ReadAll(reader)
+					reader.Close()
+					expected, exists := want[entry.Name]
+					if err != nil || !exists || string(content) != expected {
+						t.Errorf("uploaded entry content changed: %q: %v", entry.Name, err)
+					}
+					delete(want, entry.Name)
+				}
+				if len(want) != 0 {
+					t.Errorf("missing uploaded files: %v", want)
+				}
+				uploads.Add(1)
 				w.Header().Set("ETag", `"1"`)
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = io.WriteString(w, `{"id":"`+id+`","revision":1,"ownership_type":"user","user":{"id":"owner"}}`)

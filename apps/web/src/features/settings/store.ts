@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 封装独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。远程文本资源写入确认后在后台读取执行设备快照。账号代理变更仅同步受影响的资源目录。
+ * [OUTPUT]: 封装独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。
  * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，凭证记忆与整份资源偏好串行保存，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -210,11 +210,11 @@ interface SettingsState {
   saveDisplay(patch: { tool_summaries?: boolean; tool_use_summaries?: boolean }): Promise<void>
   saveGoals(preferences: GoalPreferences): Promise<void>
   saveExperts(experts: Omit<Expert, 'source'>[]): Promise<void>
-  syncNow(): Promise<void>
+  syncNow(kind?: ManagedResourceType | 'model'): Promise<void>
   refreshConnectors(): Promise<void>
   restartEngine(): Promise<void>
   getResource<K extends ManagedResourceType>(kind: K, id: string): Promise<ResourceDetail<ManagedResources[K]>>
-  saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string): Promise<ResourceDetail<ManagedResources[K]> | (K extends 'connector' ? never : ResourceWriteReceipt)>
+  saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string, refresh?: 'afterCredential'): Promise<ResourceDetail<ManagedResources[K]> | (K extends 'connector' ? never : ResourceWriteReceipt)>
   deleteResource(kind: ManagedResourceType, id: string, etag: string): Promise<void>
   getSkillManifest(id: string): Promise<SkillManifest>
   getExpertDetails(id: string): Promise<ExpertDetailsView>
@@ -236,7 +236,7 @@ interface SettingsState {
   shareResource(kind: ShareableResourceType, id: string, targets: ShareTargets, remove?: boolean): Promise<void>
   listCredentials(id: string): Promise<ConnectorCredential[]>
   getCredential(id: string, credentialId: string): Promise<CredentialDetail>
-  createCredential(id: string, input: CredentialInput): Promise<CredentialDetail>
+  createCredential(id: string, input: CredentialInput, refresh?: 'background'): Promise<CredentialDetail>
   updateCredential(id: string, credentialId: string, input: CredentialPatch, etag: string): Promise<CredentialDetail>
   revokeCredential(id: string, credentialId: string, etag: string): Promise<void>
   setSessionCredential(sessionId: string, connectorId: string, credentialId: string): Promise<void>
@@ -291,12 +291,13 @@ export const useSettings = create<SettingsState>((set, get) => {
   }
 
   // 变更回执已经确认成功；显示视图读取失败独立报告，不能让调用方重发变更。
-  const acceptReply = async (value: ConfigView | ConfigReadReference, restart: boolean, epoch: number): Promise<void> => {
+  const acceptReply = async (value: ConfigView | ConfigReadReference, restart: boolean, epoch: number, background = false): Promise<void> => {
     if (generation !== epoch) throw new Error(STALE)
     const revision = configReadRevision(value)
     if (revision === undefined) { acceptConfig(value as ConfigView, restart); return }
     configMinimum = Math.max(configMinimum ?? 0, revision)
     if (restart) set({ needsRestart: true })
+    if (background) { void get().load(); return }
     try {
       const config = await scoped(agent => clientConfigReads.read<ConfigView>(agent, configMinimum ?? 0))
       if (generation !== epoch) throw new Error(STALE)
@@ -323,7 +324,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       throw typeof details === 'string' ? new Error(details) : error
     })
   }
-  const mutate = async <T>(method: string, params: unknown, restart = false, beforeSend?: (agent: ClientContext) => void): Promise<T> => {
+  const mutate = async <T>(method: string, params: Record<string, unknown>, restart = false, beforeSend?: (agent: ClientContext) => void, refresh?: 'background' | 'afterCredential'): Promise<T> => {
     const epoch = generation
     const name = '_monkeyai/resources/' + method
     if (windowTarget?.()?.transport === 'relay' && isResourceWriteRequest(name, params)) {
@@ -335,11 +336,15 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (epoch !== generation) throw new Error(STALE)
       await acknowledgeOperation(receipt)
       if (epoch !== generation) throw new Error(STALE)
-      // 文本写入由目标设备执行，目录已发布；后台读该设备的快照即可。
+      // 目标设备已确认文本写入，目录由该设备核对，控制端只读配置快照。
       void get().load()
       return receipt as T
     }
-    const response = await query<{ result: T; config: ConfigView | ConfigReadReference }>(method, params, beforeSend)
+    const response = await query<{ result: T; config: ConfigView | ConfigReadReference }>(method, refresh ? { ...params, _meta: { catalogRefresh: refresh } } : params, beforeSend)
+    if (refresh === 'afterCredential') {
+      if (epoch !== generation) throw new Error(STALE)
+      return response.result
+    }
     // 知识库独立分页，授权摘要由分区刷新；共享成功无需读取执行设备的配置。
     if (method === 'share' && (params as { kind?: string })?.kind === 'kb') return response.result
     if (method === 'delete' && (params as { kind: string }).kind === 'rule') {
@@ -363,16 +368,17 @@ export const useSettings = create<SettingsState>((set, get) => {
       // 账号写入回执里的配置来自本机代理，不能覆盖目标设备的执行配置。
       if (epoch !== generation) throw new Error(STALE)
       const kind = method === 'share' ? (params as { kind: ShareableResourceType }).kind : 'connector'
-      try { await refreshKind(kind) } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
+      const task = reconcileKind(kind, epoch)
+      if (!refresh) await task
       if (epoch !== generation) throw new Error(STALE)
       return response.result
     }
-    await acceptReply(response.config, restart, epoch)
+    await acceptReply(response.config, restart, epoch, Boolean(refresh))
     return response.result
   }
-  const apply = async (method: string, params: unknown, restart = false) => {
+  const apply = async (method: string, params: object, restart = false, background = false) => {
     const epoch = generation
-    await acceptReply(await scoped((agent) => agent.request<ConfigView | ConfigReadReference>(method, params)), restart, epoch)
+    await acceptReply(await scoped((agent) => agent.request<ConfigView | ConfigReadReference>(method, background ? { ...params, _meta: { catalogRefresh: 'background' } } : params)), restart, epoch, background)
     // 同步目录是读取流程，调用方必须取得新视图后才能继续凭证或目录操作。
     if (method === '_monkeyai/config/sync' && configMinimum !== undefined && (get().config?.viewRevision ?? -1) < configMinimum) throw new Error(get().error ?? ErrorCode.configReadFailed)
   }
@@ -381,6 +387,10 @@ export const useSettings = create<SettingsState>((set, get) => {
     const config = get().config
     const error = kind === 'model' ? config?.models.status?.error : config?.resourceSyncStatus?.[kind + 's']?.error
     if (error) throw new Error(error)
+  }
+  const reconcileKind = async (kind: ShareableResourceType, epoch: number) => {
+    if (epoch !== generation) return
+    try { await refreshKind(kind) } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
   }
   const saveResourcePreference = (save: () => Promise<void>) => {
     const current = generation
@@ -464,8 +474,8 @@ export const useSettings = create<SettingsState>((set, get) => {
     error: null,
     needsRestart: false,
     getResource: (kind, id) => query('get', { kind, id }),
-    saveResource: (kind, input, id, etag) => mutate('save', { kind, input, id, etag }),
-    deleteResource: (kind, id, etag) => mutate('delete', { kind, id, etag }),
+    saveResource: (kind, input, id, etag, refresh) => mutate('save', { kind, input, id, etag }, false, undefined, refresh ?? 'background'),
+    deleteResource: (kind, id, etag) => mutate('delete', { kind, id, etag }, false, undefined, 'background'),
     getSkillManifest: (id) => query('skills/manifest', { id }),
     getExpertDetails: (id) => query('experts/details', { id }),
     getSkillContent: (id) => query('skills/content', { id }),
@@ -475,7 +485,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     getResourceImage: (kind, id) => query<ResourceImage>('image', { kind, id }),
     prepareSkill: id => query('skills/prepare', { id }),
     retrySkill: id => query('skills/retry', { id }),
-    uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }),
+    uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }, false, undefined, 'background'),
     discoverSkills: (paths) => query('skills/discover', { paths }),
     discoverExpert: async (path) => {
       if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
@@ -518,12 +528,20 @@ export const useSettings = create<SettingsState>((set, get) => {
       onProgress?.({ completed: results.length, total: sources.length, results: [...results] })
       return results
     },
-    createSkill: (input) => mutate('skills/create', input),
+    createSkill: (input) => mutate('skills/create', input, false, undefined, 'background'),
     getRecipients: (kind, id) => query('recipients', { kind, id }),
     shareResource: (kind, id, targets, remove = false) => mutate('share', { kind, id, ...targets, remove }),
     listCredentials: id => query('connectors/credentials', { id }),
     getCredential: (id, credentialId) => query('connectors/credentials/get', { id, credentialId }),
-    createCredential: (id, input) => mutate('connectors/credentials/create', { id, input }),
+    createCredential: async (id, input, refresh) => {
+      const epoch = generation
+      try { return await mutate<CredentialDetail>('connectors/credentials/create', { id, input }, false, undefined, refresh) }
+      catch (error) {
+        // 定义已经保存；凭证失败时仍发布该连接器，用户可按原 ID 补凭证。
+        if (refresh) void reconcileKind('connector', epoch)
+        throw error
+      }
+    },
     updateCredential: (id, credentialId, input, etag) => mutate('connectors/credentials/update', { id, credentialId, input, etag }),
     revokeCredential: (id, credentialId, etag) => mutate('connectors/credentials/revoke', { id, credentialId, etag }),
     setSessionCredential: (sessionId, connectorId, credentialId) => changeSessionResource(sessionId, { kind: 'connector_credential', connectorId, credentialId }),
@@ -590,16 +608,16 @@ export const useSettings = create<SettingsState>((set, get) => {
     getModel: (id) => scoped((agent) => clientConfigReads.request<UserModel>(agent, '_monkeyai/config/models/get', { id })),
     searchGroups: (query, limit = 20) => scopedAccount<GroupSummary[]>('_monkeyai/groups/search', { q: query, limit }),
     searchUsers: (query) => scopedAccount<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }),
-    saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }),
+    saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }, false, true),
     discoverModels: async (input) => (await scoped((agent) => agent.request<DiscoverModelsResult>('_monkeyai/config/models/discover', input))).models,
     testModel: (input) => scoped((agent) => agent.request<ModelTestResult>('_monkeyai/config/models/test', input)),
     createModels: async (inputs) => {
       const epoch = generation
-      const response = await scoped((agent) => agent.request<{ results: ModelCreateResult[]; config: ConfigView | ConfigReadReference }>('_monkeyai/config/models/create-many', { inputs }))
-      await acceptReply(response.config, false, epoch)
+      const response = await scoped((agent) => agent.request<{ results: ModelCreateResult[]; config: ConfigView | ConfigReadReference }>('_monkeyai/config/models/create-many', { inputs, _meta: { catalogRefresh: 'background' } }))
+      await acceptReply(response.config, false, epoch, true)
       return response.results
     },
-    deleteModel: (id) => apply('_monkeyai/config/models/delete', { id }),
+    deleteModel: (id) => apply('_monkeyai/config/models/delete', { id }, false, true),
     rememberThinking: async (model, thinking) => {
       const saved = await attempt((agent) => agent.request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', { model, thinking }), null)
       if (!saved) return
@@ -607,12 +625,13 @@ export const useSettings = create<SettingsState>((set, get) => {
         state.config ? { config: { ...state.config, models: { ...state.config.models, thinking: { ...state.config.models.thinking, [saved.model]: saved.thinking } } } } : {},
       )
     },
-    saveMcp: (servers) => apply('_monkeyai/config/mcp/set', { servers }),
+    saveMcp: (servers) => apply('_monkeyai/config/mcp/set', { servers, _meta: { catalogRefresh: 'background' } }),
     testMcp: (server) => scoped((agent) => agent.request<LocalMcpTestResult>('_monkeyai/config/mcp/test', { server })),
     saveDisplay: (patch) => apply('_monkeyai/config/display/set', patch),
     saveGoals: (preferences) => apply('_monkeyai/config/goals/set', preferences),
-    saveExperts: (experts) => apply('_monkeyai/config/experts/set', { experts }, false),
-    syncNow: async () => {
+    saveExperts: (experts) => apply('_monkeyai/config/experts/set', { experts, _meta: { catalogRefresh: 'background' } }),
+    syncNow: async kind => {
+      if (kind) return refreshKind(kind)
       await apply('_monkeyai/config/sync', {}, false)
       const error = get().config?.models.status?.error ?? Object.values(get().config?.resourceSyncStatus ?? {}).find(status => status.error)?.error
       if (error) throw new Error(error)

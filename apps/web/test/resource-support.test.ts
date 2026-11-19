@@ -46,7 +46,7 @@ test('支持头像的连接保留头像和版本，仅提交一次；换连接�
     const f = fixture(remote, { expertAvatar: 1 })
     const input = { name: 'Writer', avatar: null }
     await f.store.getState().saveResource('expert', input, 'existing', '"7"')
-    assert.deepEqual(remote ? f.operations : f.writes, [{ method: '_monkeyai/resources/save', params: { kind: 'expert', input, id: 'existing', etag: '"7"' } }])
+    assert.deepEqual(remote ? f.operations : f.writes, [{ method: '_monkeyai/resources/save', params: { kind: 'expert', input, id: 'existing', etag: '"7"', ...(!remote && { _meta: { catalogRefresh: 'background' } }) } }])
     f.reconnect()
     await assert.rejects(f.store.getState().saveResource('expert', input), /expert_avatar_runtime_unsupported/)
     f.support.detach()

@@ -101,7 +101,7 @@ export function ExpertsSection() {
   const category = library.category
   const getTags = useSettings(s => s.getExpertTags)
   const viewing = config?.server.experts.find(expert => expert.id === viewingId)
-  const actions = <><RefreshResources /><ResourceCreateButton label={t('settings.experts.create')} disabled={!config} onClick={() => setWizard(true)} /></>
+  const actions = <><RefreshResources kind="expert" /><ResourceCreateButton label={t('settings.experts.create')} disabled={!config} onClick={() => setWizard(true)} /></>
   if (loading && !config) return <ResourcePage section="experts" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="experts" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   const missingSkillsText = (missing?: RemovedSkill[]) => {

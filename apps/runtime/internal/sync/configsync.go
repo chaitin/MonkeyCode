@@ -105,13 +105,13 @@ func (c *ConfigSync) log(line string) {
 }
 
 func (c *ConfigSync) parsed() ([]models.AgentModel, *models.Gateway) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	value := c.directory.Current()
 	if value == nil {
 		return nil, nil
 	}
 	version, _ := value["version"].(string)
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.cachedKey == version && c.cached != nil {
 		return c.cached, c.cachedGate
 	}

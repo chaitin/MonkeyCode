@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
- * [OUTPUT]: 验证配置保存后的读取失败、后续偏好修改、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程新建规则在配置读取完成前返回回执。
+ * [OUTPUT]: 验证配置保存后的读取失败、后续偏好修改、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程规则及模型写入在配置读取完成前返回回执。
  * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { ModelCreateResult, ResourcePreferences } from '@monkeyai/protocol'
+import type { CreateUserModelInput, ModelCreateResult, ResourcePreferences } from '@monkeyai/protocol'
 import type { ClientContext } from '@agentclientprotocol/sdk'
 import type { ConfigView } from '../src/features/settings/store'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -152,8 +152,26 @@ test('batch results remain available even when the updated configuration cannot 
   await f.store.getState().load()
   f.setRead(async () => { throw new Error('config_read_failed') })
   assert.deepEqual(await f.store.getState().createModels([]), f.results)
+  await tick()
   assert.equal(f.requests.length, 1)
   assert.equal(f.store.getState().error, 'config_read_failed')
+})
+
+test('模型增删改与批量创建在执行设备的配置读取阻塞时仍返回', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  let finish!: (config: ConfigView) => void
+  f.setRead(() => new Promise(resolve => { finish = resolve }))
+  const model: CreateUserModelInput = { model_id: 'test', display_name: 'Test', protocol: 'openai_responses', base_url: 'https://models.example', api_key: 'fixture', advanced_config: { context_window_tokens: 8192, max_output_tokens: 1024, supports_vision: false } }
+  await f.store.getState().saveModel(model)
+  await f.store.getState().saveModel(model, 'item')
+  await f.store.getState().deleteModel('item')
+  assert.deepEqual(await f.store.getState().createModels([]), f.results)
+  assert.equal(f.requests.length, 4)
+  assert.ok(f.requests.every(request => (request.params._meta as { catalogRefresh?: string }).catalogRefresh === 'background'))
+  f.setRead(f.fresh)
+  finish(await f.fresh())
+  await tick()
 })
 
 test('an older background read cannot replace the view after a newer accepted configuration receipt', async () => {

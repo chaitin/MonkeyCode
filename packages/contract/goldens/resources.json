@@ -305,6 +305,7 @@
             "error": null
           }
         },
+        "accountRecovery": "",
         "capabilities": {},
         "models": {
           "default_model_id": "model",

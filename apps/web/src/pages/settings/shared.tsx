@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖设置仓库、会话连接状态、宿主路径入口与统一错误提示。
- * [OUTPUT]: 导出配置加载 hook（按界面语言本地化）、加载提示、刷新入口、重启提示与可复制的路径行。
+ * [OUTPUT]: 导出配置加载 hook（按界面语言本地化）、加载提示、单类目录刷新入口、重启提示与可复制的路径行。
  * [POS]: 设置分区的共享交互；运行时就绪后读取配置；手动刷新失败交给共享通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { ManagedResourceType } from '@monkeyai/protocol'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -78,7 +79,7 @@ export function SectionLoading() {
   )
 }
 
-export function RefreshResources() {
+export function RefreshResources({ kind }: { kind: ManagedResourceType | 'model' }) {
   const { t } = useTranslation()
   const refresh = useSettings((s) => s.syncNow)
   const ready = useSessions((s) => s.ready)
@@ -103,7 +104,7 @@ export function RefreshResources() {
         if (inFlight.current) return
         inFlight.current = true
         setBusy(true)
-        void refresh()
+        void refresh(kind)
           .catch((error) => {
             if (active.current) notifyError(error)
           })

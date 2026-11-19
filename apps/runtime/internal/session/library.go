@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、本机偏好、能力专家清单和各职责文件提供的资源编译与生命周期能力。
- * [OUTPUT]: 提供资源库、目录快照、专家查找、规则选择和引擎服务名；普通规则默认关闭，保留显式选择与专家引用。
+ * [OUTPUT]: 提供资源库、目录快照、专家查找、共用的规则投影和引擎服务名；普通规则默认关闭，保留显式选择与专家引用。
  * [POS]: session 的资源编目入口；包读写与编译交给 library_packages，连接器解析交给 library_connectors，引擎配置交给 library_configuration，选择校验、规则落盘和版本回收沿用各自入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -246,6 +246,22 @@ func (l *Library) owned(path string) bool {
 	return ownedPackage.MatchString(rel) || ownedExpertSkill.MatchString(rel)
 }
 
+// ConversationRules 将同一份目录行转换为设置页和会话共用的规则视图。
+func ConversationRules(server []resourcesync.ServerRule, userRules string) []ConversationRule {
+	rules := []ConversationRule{}
+	for _, rule := range server {
+		source := "team"
+		if rule.OwnershipType == "user" {
+			source = "personal"
+		}
+		rules = append(rules, ConversationRule{ID: "rule/server/" + rule.ID, ReferenceID: rule.ID, Name: rule.Name, Content: rule.Content, OwnershipType: rule.OwnershipType, User: rule.User, Revision: revisionOf(rule.Revision), Scope: rule.Scope, Origin: "server", Source: source, Required: rule.Required, NameI18n: rule.NameI18n, DescriptionI18n: rule.DescriptionI18n})
+	}
+	if strings.TrimSpace(userRules) != "" {
+		rules = append(rules, ConversationRule{ID: "rule/local/my-rules", ReferenceID: "local/my-rules", Name: "我的规则", Content: userRules, Source: "personal", Origin: "local", Scope: "mine", Required: false})
+	}
+	return rules
+}
+
 // Refresh 重新编目：服务端目录与本机资源一起编成规则文件、技能包与专家包。
 func (l *Library) Refresh() {
 	l.mu.Lock()
@@ -262,24 +278,15 @@ func (l *Library) Refresh() {
 			}
 		}
 	}
-	rules := []ConversationRule{}
-	ruleContents := map[string]string{}
+	var serverRules []resourcesync.ServerRule
 	if l.source != nil {
-		for _, rule := range l.source.ServerRules() {
-			source := "team"
-			if rule.OwnershipType == "user" {
-				source = "personal"
-			}
-			rules = append(rules, ConversationRule{ID: "rule/server/" + rule.ID, ReferenceID: rule.ID, Name: rule.Name, Content: rule.Content, OwnershipType: rule.OwnershipType, User: rule.User, Revision: revisionOf(rule.Revision), Scope: rule.Scope, Origin: "server", Source: source, Required: rule.Required, NameI18n: rule.NameI18n, DescriptionI18n: rule.DescriptionI18n})
-			ruleContents[rule.ID] = rule.Content
-		}
+		serverRules = l.source.ServerRules()
 	}
-	userRules := l.local.MyRules()
-	if strings.TrimSpace(userRules) != "" {
-		rules = append(rules, ConversationRule{ID: "rule/local/my-rules", ReferenceID: "local/my-rules", Name: "我的规则", Content: userRules, Source: "personal", Origin: "local", Scope: "mine", Required: false})
-		ruleContents["local/my-rules"] = userRules
+	l.Rules = ConversationRules(serverRules, l.local.MyRules())
+	ruleContents := make(map[string]string, len(l.Rules))
+	for _, rule := range l.Rules {
+		ruleContents[rule.ReferenceID] = rule.Content
 	}
-	l.Rules = rules
 	if err := syncRuleFiles(l.profileDir, l.Rules, l.source == nil || l.source.RulesReady(), l.log); err != nil {
 		l.log("rule files: " + err.Error())
 	}

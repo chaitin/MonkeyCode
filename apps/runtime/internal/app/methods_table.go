@@ -511,6 +511,7 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/config/models/save": {
 		{Key: "id", Type: "string", Optional: true},
 		{Key: "input", Type: "object"},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/config/models/discover": {
 		{Key: "protocol", Enum: []string{"openai_chat_completions", "openai_responses", "anthropic"}},
@@ -519,6 +520,7 @@ var methodFields = map[string][]fieldRule{
 	},
 	"_monkeyai/config/models/create-many": {
 		{Key: "inputs", Type: "array"},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/config/models/test": {
 		{Key: "id", Type: "string", Optional: true},
@@ -529,12 +531,14 @@ var methodFields = map[string][]fieldRule{
 	},
 	"_monkeyai/config/models/delete": {
 		{Key: "id", Type: "string"},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/config/models/default": {
 		{Key: "id", Type: "string"},
 	},
 	"_monkeyai/config/mcp/set": {
 		{Key: "servers", Type: "array", Optional: true},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/config/mcp/test": {
 		{Key: "server", Type: "object"},
@@ -554,6 +558,7 @@ var methodFields = map[string][]fieldRule{
 	},
 	"_monkeyai/config/experts/set": {
 		{Key: "experts", Type: "array", Optional: true},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/config/skills/import": {
 		{Key: "path", Type: "string"},
@@ -590,11 +595,13 @@ var methodFields = map[string][]fieldRule{
 		{Key: "id", Type: "string", Optional: true},
 		{Key: "etag", Type: "string", Optional: true},
 		{Key: "input", Type: "object"},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/resources/delete": {
 		{Key: "kind", Enum: []string{"rule", "skill", "connector", "expert"}},
 		{Key: "id", Type: "string"},
 		{Key: "etag", Type: "string"},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/resources/recipients": {
 		{Key: "kind", Type: "string"},
@@ -636,11 +643,13 @@ var methodFields = map[string][]fieldRule{
 		{Key: "path", Type: "string"},
 		{Key: "id", Type: "string", Optional: true},
 		{Key: "etag", Type: "string", Optional: true},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/resources/skills/create": {
 		{Key: "name", Type: "string"},
 		{Key: "description", Type: "string"},
 		{Key: "content", Type: "string"},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/resources/connectors/credentials": {
 		{Key: "id", Type: "string"},
@@ -652,6 +661,7 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/resources/connectors/credentials/create": {
 		{Key: "id", Type: "string"},
 		{Key: "input", Type: "object"},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/resources/connectors/credentials/update": {
 		{Key: "id", Type: "string"},

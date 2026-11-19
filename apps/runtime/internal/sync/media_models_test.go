@@ -1,5 +1,5 @@
 // [INPUT]: 个人媒体模型输入与控制面 HTTP 替身。
-// [OUTPUT]: 验证五类接入、无密钥编辑、写入刷新、共享以及所有权保护。
+// [OUTPUT]: 验证五类接入、无密钥编辑、写入刷新、删除后旧列表晚到、共享以及所有权保护。
 // [POS]: sync 个人媒体模型管理回归；不连接真实服务商。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package sync
@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 )
@@ -106,7 +109,7 @@ func TestPersonalMediaSaveAndSharing(t *testing.T) {
 	})
 	c := New(Options{API: api, UserID: owner, Keys: &staticKeys{key: &identity.GatewayKey{ID: "key", APIKey: "gateway-key"}}})
 	t.Cleanup(c.Stop)
-	if _, err := c.SaveModel(context.Background(), "", mediaInput("image", "agnes", "agnes-image-2.5-flash")); err != nil {
+	if _, err := c.SaveModel(context.Background(), "", mediaInput("image", "agnes", "agnes-image-2.5-flash"), false); err != nil {
 		t.Fatal(err)
 	}
 	if posted["kind"] != "image" || posted["provider"] != "agnes" || refreshes != 1 {
@@ -125,5 +128,49 @@ func TestPersonalMediaSaveAndSharing(t *testing.T) {
 	}
 	if shared != nil {
 		t.Fatal("unauthorized sharing reached write endpoint")
+	}
+}
+
+func TestDeleteModelKeepsConfirmedRemovalWhenListReturnsLate(t *testing.T) {
+	const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	api := packageAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodDelete && r.URL.Path == modelPath(id):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/models":
+			<-gate
+			_ = json.NewEncoder(w).Encode(map[string]any{"version": "v1", "models": []any{chatModel(id), chatModel("keep")}, "model_gateway": map[string]any{"authentication": "api_key", "base_url": "https://gateway.example/v1"}})
+		default:
+			t.Errorf("意外的请求 %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	c := New(Options{API: api, UserID: "owner", Keys: &staticKeys{key: &identity.GatewayKey{ID: "k", APIKey: "sk"}}})
+	t.Cleanup(c.Stop)
+	c.directory.Seed(map[string]any{"version": "v1", "models": []any{chatModel(id), chatModel("keep")}})
+	if len(c.Models()) != 2 {
+		t.Fatal("模型目录未初始化")
+	}
+	published := make(chan struct{}, 1)
+	c.OnStatus = func() { published <- struct{}{} }
+	if err := c.DeleteModel(t.Context(), strings.ToUpper(id), true); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		if rows := c.Models(); len(rows) != 1 || rows[0].ID != "keep" {
+			t.Fatalf("删除后的目录 %v", rows)
+		}
+	}
+	check()
+	release()
+	select {
+	case <-published:
+		check()
+	case <-time.After(3 * time.Second):
+		t.Fatal("后台模型目录未发布")
 	}
 }

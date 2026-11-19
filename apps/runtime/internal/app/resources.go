@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
-// [OUTPUT]: 注册账号知识库及资源读写、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。 规则写入回执直接更新本机目录。规则删除就地撤下，其他资源删除后在后台核对目录。
+// [OUTPUT]: 注册账号知识库及资源读写、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。 规则回执直接更新本机目录。设置页可要求后台核对其他资源目录。规则删除就地撤下，其他资源删除后在后台核对目录。
 // [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方，知识库共享不刷新配置目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -33,7 +33,7 @@ func (a *App) requireCatalog() (*configsync.ConfigSync, error) {
 }
 
 // resourceMutation 执行服务端写入并返回配置视图；仅配置目录中的资源触发清单刷新与会话热更新。
-func (a *App) resourceMutation(ctx context.Context, conn *jsonrpc.Conn, kind string, operation func(client *controlplane.ResourceClient) (any, error)) (any, error) {
+func (a *App) resourceMutation(ctx context.Context, conn *jsonrpc.Conn, p params, kind string, operation func(client *controlplane.ResourceClient) (any, error)) (any, error) {
 	if _, err := a.requireCatalog(); err != nil {
 		return nil, err
 	}
@@ -41,50 +41,44 @@ func (a *App) resourceMutation(ctx context.Context, conn *jsonrpc.Conn, kind str
 	if err != nil {
 		return nil, err
 	}
-	a.afterResourceMutation(ctx, kind)
-	out := map[string]any{"config": a.configReply(ctx, conn)}
+	a.afterResourceWrite(ctx, kind, optionalText(p["id"]), nil, catalogRefreshMode(p))
+	out := map[string]any{"config": a.catalogWriteReply(ctx, conn, p)}
 	if result != nil {
 		out["result"] = result
 	}
 	return out, nil
 }
 
-// 本机与远程共用规则写入回执。编辑可能影响专家清单，后台单独读取。
-func (a *App) afterResourceSave(ctx context.Context, kind, id string, detail *controlplane.ResourceDetail) {
-	if a.resources == nil {
-		return
-	}
-	if kind != "rule" {
-		if id == "" {
-			a.refreshResourceDirectories(ctx, []string{resourceDirectories[kind]})
-		} else {
-			a.afterResourceMutation(ctx, kind)
-		}
-		return
-	}
-	var refresh []string
-	if a.resources.PublishSavedRule(detail) {
-		a.library.Refresh()
-	} else {
-		refresh = append(refresh, "rules")
-	}
-	if id != "" {
-		refresh = append(refresh, "experts")
-	}
-	if len(refresh) > 0 {
-		go a.resources.RefreshAfterMutation(context.Background(), refresh)
-	}
+// 目录刷新只影响回执时机，不参与服务端写入。旧客户端仍可等待本类完整目录。
+func catalogRefreshMode(p params) string {
+	mode, _ := objectOf(p["_meta"])["catalogRefresh"].(string)
+	return mode
 }
 
-func (a *App) afterResourceMutation(ctx context.Context, kind string) {
+func (a *App) afterResourceWrite(ctx context.Context, kind, id string, detail *controlplane.ResourceDetail, mode string) {
 	directory, synced := resourceDirectories[kind]
-	if a.resources == nil || !synced {
+	if a.resources == nil || !synced || kind == "connector" && detail != nil && mode == "afterCredential" {
 		return
 	}
-	if directory != "experts" {
+	refresh := []string{directory}
+	ruleReceipt := kind == "rule" && detail != nil
+	if ruleReceipt && a.resources.PublishSavedRule(detail) {
+		if mode != "background" {
+			a.library.Refresh()
+		}
+		refresh = nil
+	}
+	if id != "" && kind != "expert" {
 		go a.resources.RefreshAfterMutation(context.Background(), []string{"experts"})
 	}
-	a.refreshResourceDirectories(ctx, []string{directory})
+	if len(refresh) == 0 {
+		return
+	}
+	if ruleReceipt || mode == "background" {
+		go a.resources.RefreshAfterMutation(context.Background(), refresh)
+		return
+	}
+	a.refreshResourceDirectories(ctx, refresh)
 }
 
 func (a *App) refreshResourceDirectories(ctx context.Context, kinds []string) {
@@ -128,8 +122,13 @@ func objectOf(value any) map[string]any {
 	return object
 }
 
-// afterLocalChange 让本机配置的变化传到活动会话，再给出设置页视图。
-func (a *App) afterLocalChange(ctx context.Context, conn *jsonrpc.Conn) map[string]any {
+// 本机写入已落盘，设置页可先读本机资源，活动会话在后台应用变更。
+func (a *App) afterLocalChange(ctx context.Context, conn *jsonrpc.Conn, p params) map[string]any {
+	if catalogRefreshMode(p) == "background" {
+		view := a.configReply(ctx, conn)
+		go a.sessions.Resources().Apply(context.Background())
+		return view
+	}
 	a.sessions.Resources().Apply(ctx)
 	return a.configReply(ctx, conn)
 }
@@ -241,10 +240,10 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := catalog.SaveModel(ctx, optionalText(p["id"]), p["input"]); err != nil {
+		if _, err := catalog.SaveModel(ctx, optionalText(p["id"]), p["input"], catalogRefreshMode(p) == "background"); err != nil {
 			return nil, err
 		}
-		return a.configReply(ctx, conn), nil
+		return a.catalogWriteReply(ctx, conn, p), nil
 	})
 	// 新增模型前替前端向服务商拉型号列表：不依赖服务端目录，服务端同步失败时也能用
 	a.withParams("_monkeyai/config/models/discover", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -301,11 +300,11 @@ func (a *App) registerResources() {
 				return nil, jsonrpc.InvalidParams("invalid_inputs")
 			}
 		}
-		results, err := catalog.CreateModels(ctx, p["inputs"])
+		results, err := catalog.CreateModels(ctx, p["inputs"], catalogRefreshMode(p) == "background")
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"results": results, "config": a.configReply(ctx, conn)}, nil
+		return map[string]any{"results": results, "config": a.catalogWriteReply(ctx, conn, p)}, nil
 	})
 	a.withParams("_monkeyai/config/models/delete", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()
@@ -313,13 +312,14 @@ func (a *App) registerResources() {
 			return nil, err
 		}
 		id := p["id"].(string)
-		if err := catalog.DeleteModel(ctx, id); err != nil {
+		if err := catalog.DeleteModel(ctx, id, catalogRefreshMode(p) == "background"); err != nil {
 			return nil, err
 		}
-		if a.local.DefaultModel() == id {
+		normalized, _ := store.ResourceID(id)
+		if saved := a.local.DefaultModel(); saved == id || normalized != "" && saved == normalized {
 			_ = a.local.SetDefaultModel("")
 		}
-		return a.configReply(ctx, conn), nil
+		return a.catalogWriteReply(ctx, conn, p), nil
 	})
 	a.withParams("_monkeyai/config/models/default", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id := p["id"].(string)
@@ -358,11 +358,11 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, err
 		}
-		a.afterResourceSave(ctx, kind, id, detail)
+		a.afterResourceWrite(ctx, kind, id, detail, catalogRefreshMode(p))
 		if kind == "rule" {
 			a.broadcast("_monkeyai/config/changed", map[string]any{})
 		}
-		return map[string]any{"config": a.configReply(ctx, conn), "result": detail}, nil
+		return map[string]any{"config": a.catalogWriteReply(ctx, conn, p), "result": detail}, nil
 	})
 	a.withParams("_monkeyai/resources/delete", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		kind := p["kind"].(string)
@@ -375,7 +375,9 @@ func (a *App) registerResources() {
 		}
 		if a.resources != nil {
 			a.resources.ForgetDeleted(resourceDirectories[kind], strings.ToLower(id))
-			a.library.Refresh()
+			if kind != "rule" || catalogRefreshMode(p) != "background" {
+				a.library.Refresh()
+			}
 			a.broadcast("_monkeyai/config/changed", map[string]any{})
 			if kind != "rule" {
 				kinds := []string{resourceDirectories[kind]}
@@ -385,7 +387,7 @@ func (a *App) registerResources() {
 				go a.resources.RefreshAfterMutation(context.Background(), kinds)
 			}
 		}
-		return map[string]any{"config": a.configReply(ctx, conn)}, nil
+		return map[string]any{"config": a.catalogWriteReply(ctx, conn, p)}, nil
 	})
 	a.withConfigReadParams("_monkeyai/resources/skills/content", func(ctx context.Context, p params) (any, error) {
 		if a.resources == nil {
@@ -463,8 +465,8 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, skillUploadError(err)
 		}
-		a.afterResourceSave(ctx, "skill", id, detail)
-		return map[string]any{"result": detail, "config": a.configReply(ctx, conn)}, nil
+		a.afterResourceWrite(ctx, "skill", id, detail, catalogRefreshMode(p))
+		return map[string]any{"result": detail, "config": a.catalogWriteReply(ctx, conn, p)}, nil
 	})
 	a.withParams("_monkeyai/resources/skills/create", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if _, err := a.requireCatalog(); err != nil {
@@ -474,8 +476,8 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, skillUploadError(err)
 		}
-		a.afterResourceSave(ctx, "skill", "", detail)
-		return map[string]any{"result": detail, "config": a.configReply(ctx, conn)}, nil
+		a.afterResourceWrite(ctx, "skill", "", detail, catalogRefreshMode(p))
+		return map[string]any{"result": detail, "config": a.catalogWriteReply(ctx, conn, p)}, nil
 	})
 	a.withParams("_monkeyai/resources/recipients", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()
@@ -506,7 +508,7 @@ func (a *App) registerResources() {
 			}
 			return map[string]any{"config": a.configReply(ctx, conn)}, nil
 		}
-		return a.resourceMutation(ctx, conn, kind, func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, p, kind, func(client *controlplane.ResourceClient) (any, error) {
 			return nil, client.Share(ctx, kind, p["id"].(string), stringList(p["user_ids"]), stringList(p["group_ids"]), remove)
 		})
 	})
@@ -523,16 +525,12 @@ func (a *App) registerResources() {
 		return a.resourceClient.Credential(ctx, p["id"].(string), p["credentialId"].(string))
 	})
 	a.withParams("_monkeyai/resources/connectors/credentials/create", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, conn, "connector", func(client *controlplane.ResourceClient) (any, error) {
-			detail, err := client.CreateCredential(ctx, p["id"].(string), p["input"])
-			if err != nil {
-				return nil, err
-			}
-			return detail, nil
+		return a.resourceMutation(ctx, conn, p, "connector", func(client *controlplane.ResourceClient) (any, error) {
+			return client.CreateCredential(ctx, p["id"].(string), p["input"])
 		})
 	})
 	a.withParams("_monkeyai/resources/connectors/credentials/update", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, conn, "connector", func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, p, "connector", func(client *controlplane.ResourceClient) (any, error) {
 			detail, err := client.UpdateCredential(ctx, p["id"].(string), p["credentialId"].(string), p["input"], p["etag"].(string))
 			if err != nil {
 				return nil, err
@@ -541,12 +539,12 @@ func (a *App) registerResources() {
 		})
 	})
 	a.withParams("_monkeyai/resources/connectors/credentials/revoke", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, conn, "connector", func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, p, "connector", func(client *controlplane.ResourceClient) (any, error) {
 			return nil, client.RevokeCredential(ctx, p["id"].(string), p["credentialId"].(string), p["etag"].(string))
 		})
 	})
 	a.withParams("_monkeyai/resources/connectors/test", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, conn, "connector", func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, p, "connector", func(client *controlplane.ResourceClient) (any, error) {
 			return client.TestConnector(ctx, p["id"].(string), optionalText(p["credentialId"]))
 		})
 	})
@@ -580,7 +578,7 @@ func (a *App) registerResources() {
 		if _, err := a.local.SetMcp(servers); err != nil {
 			return nil, &jsonrpc.Error{Code: -32000, Message: err.Error()}
 		}
-		return a.afterLocalChange(ctx, conn), nil
+		return a.afterLocalChange(ctx, conn, p), nil
 	})
 	a.withParams("_monkeyai/config/mcp/test", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		var server store.MCPServer
@@ -603,7 +601,7 @@ func (a *App) registerResources() {
 		if err := a.local.SetMyRules(optionalText(p["content"])); err != nil {
 			return nil, err
 		}
-		return a.afterLocalChange(ctx, conn), nil
+		return a.afterLocalChange(ctx, conn, p), nil
 	})
 	a.withParams("_monkeyai/config/workspace/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		next := stringList(p["additional_directories"])
@@ -635,17 +633,17 @@ func (a *App) registerResources() {
 		if _, err := session.SetLocalExperts(a.opts.ProfileDir, listAny(p["experts"]), reserved); err != nil {
 			return nil, err
 		}
-		return a.afterLocalChange(ctx, conn), nil
+		return a.afterLocalChange(ctx, conn, p), nil
 	})
 	a.withParams("_monkeyai/config/skills/import", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if _, err := session.ImportLocalSkill(a.opts.ProfileDir, p["path"].(string)); err != nil {
 			return nil, err
 		}
-		return a.afterLocalChange(ctx, conn), nil
+		return a.afterLocalChange(ctx, conn, p), nil
 	})
 	a.withParams("_monkeyai/config/skills/remove", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		session.RemoveLocalSkill(a.opts.ProfileDir, p["name"].(string))
-		return a.afterLocalChange(ctx, conn), nil
+		return a.afterLocalChange(ctx, conn, p), nil
 	})
 	a.withParams("_monkeyai/billing/account", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if a.billing == nil {

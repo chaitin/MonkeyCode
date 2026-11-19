@@ -121,9 +121,9 @@ export function SkillsSection() {
       if (active.current) setPicking(false)
     }
   }
-  const actions = <><RefreshResources /><ResourceCreateButton label={t('settings.skills.create')} disabled={!config || picking} onClick={() => setCreating(true)} /></>
+  const actions = <><RefreshResources kind="skill" /><ResourceCreateButton label={t('settings.skills.create')} disabled={!config || picking} onClick={() => setCreating(true)} /></>
   const sharedRecovery = recoveryAction(config) && accountErrorAction(config, catalogStatus?.error)
-  const retryCatalog = !sharedRecovery && <Button size="sm" variant="outline" disabled={refreshing} onClick={() => { setRefreshing(true); void syncNow().catch(error => {
+  const retryCatalog = !sharedRecovery && <Button size="sm" variant="outline" disabled={refreshing} onClick={() => { setRefreshing(true); void syncNow('skill').catch(error => {
     if (active.current) notifyError(error)
   }).finally(() => setRefreshing(false)) }}>{t('settings.resources.reload')}</Button>
   if (loading && !config) return <ResourcePage section="skills" actions={actions}><SectionLoading /></ResourcePage>

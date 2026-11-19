@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ConfigSync、控制面请求和 store 资源标识校验。
- * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。 写入方及按类别同步入口共用 RefreshModelsAfterMutation。
- * [POS]: sync 的模型写入边界，修改后等待并刷新内存目录。
+ * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。 设置页可在后台核对模型目录与网关密钥，删除回执立即撤下对应模型。
+ * [POS]: sync 的模型写入边界，目录与网关密钥沿用同一次同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package sync
@@ -20,7 +20,7 @@ import (
 
 // 个人模型的增删改与共享（与 sync/config-sync.ts 的 getModel / saveModel / createModels / deleteModel /
 // searchUsers / getModelRecipients / shareModel / revokeModelShare 对应）。服务端仍是授权的最终执行方；
-// 写入前都先读详情验证所有权，写完等掉在途的目录刷新再刷新一次。
+// 模型写入走个人端点；共享按详情核验所有者。
 
 // MaxModelsCreate 是批量新建一次最多的条数。
 const MaxModelsCreate = 50
@@ -130,6 +130,23 @@ func (c *ConfigSync) RefreshModelsAfterMutation(ctx context.Context) {
 	c.refreshModels(context.WithoutCancel(ctx))
 }
 
+// UUID 个人模型由写接口核实所有权；旧目录可使用不透明 ID，沿用详情核验。
+func (c *ConfigSync) personalModelID(ctx context.Context, id string) (string, error) {
+	if normalized, err := store.ResourceID(id); err == nil {
+		return normalized, nil
+	}
+	_, err := c.GetModel(ctx, id)
+	return id, err
+}
+
+func (c *ConfigSync) refreshAfterModelWrite(ctx context.Context, background bool) {
+	if background {
+		go c.RefreshModelsAfterMutation(context.WithoutCancel(ctx))
+	} else {
+		c.RefreshModelsAfterMutation(ctx)
+	}
+}
+
 // GetModel 读一条个人模型的详情；不是当前用户的模型按错误处理。
 func (c *ConfigSync) GetModel(ctx context.Context, id string) (map[string]any, error) {
 	var item map[string]any
@@ -145,31 +162,29 @@ func (c *ConfigSync) GetModel(ctx context.Context, id string) (map[string]any, e
 }
 
 // SaveModel 新建（id 为空）或更新一条个人模型。
-func (c *ConfigSync) SaveModel(ctx context.Context, id string, input any) (map[string]any, error) {
+func (c *ConfigSync) SaveModel(ctx context.Context, id string, input any, background bool) (map[string]any, error) {
 	body, err := validateModelInput(input, id == "")
 	if err != nil {
 		return nil, err
 	}
-	// 服务端仍是授权的最终执行方；读取编辑详情也验证所有权
-	if id != "" {
-		if _, err := c.GetModel(ctx, id); err != nil {
-			return nil, err
-		}
-	}
 	path, method := "/api/v1/models", "POST"
 	if id != "" {
-		path, method = modelPath(id), "PUT"
+		modelID, err := c.personalModelID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		path, method = modelPath(modelID), "PUT"
 	}
 	var item map[string]any
 	if err := c.o.API.Request(ctx, path, method, body, &item); err != nil {
 		return nil, err
 	}
-	c.RefreshModelsAfterMutation(ctx)
+	c.refreshAfterModelWrite(ctx, background)
 	return item, nil
 }
 
 // CreateModels 批量新建：先把每条都按单条规则校验完，任一条不合法就一条都不建；然后逐条 POST 汇报结果，目录只刷新一次。
-func (c *ConfigSync) CreateModels(ctx context.Context, inputs any) ([]map[string]any, error) {
+func (c *ConfigSync) CreateModels(ctx context.Context, inputs any, background bool) ([]map[string]any, error) {
 	list, ok := inputs.([]any)
 	if !ok || len(list) < 1 || len(list) > MaxModelsCreate {
 		return nil, fmt.Errorf("Provide 1–%d models", MaxModelsCreate)
@@ -195,19 +210,27 @@ func (c *ConfigSync) CreateModels(ctx context.Context, inputs any) ([]map[string
 		}
 		results = append(results, result)
 	}
-	c.RefreshModelsAfterMutation(ctx)
+	c.refreshAfterModelWrite(ctx, background)
 	return results, nil
 }
 
 // DeleteModel 删除一条个人模型。
-func (c *ConfigSync) DeleteModel(ctx context.Context, id string) error {
-	if _, err := c.GetModel(ctx, id); err != nil {
+func (c *ConfigSync) DeleteModel(ctx context.Context, id string, background bool) error {
+	id, err := c.personalModelID(ctx, id)
+	if err != nil {
 		return err
 	}
 	if err := c.o.API.Request(ctx, modelPath(id), "DELETE", nil, nil); err != nil {
 		return err
 	}
-	c.RefreshModelsAfterMutation(ctx)
+	c.mu.Lock()
+	c.directory.Forget("models", id)
+	c.cached = nil
+	c.mu.Unlock()
+	if c.OnChanged != nil {
+		c.OnChanged()
+	}
+	c.refreshAfterModelWrite(ctx, background)
 	return nil
 }
 

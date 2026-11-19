@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证的独立写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。
+ * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证的独立写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -132,6 +132,8 @@ const notify = <P>(name: `_monkeyai/${string}`, summary: string) => method(name,
 const ask = <P>(name: `_monkeyai/${string}`, summary: string) => method(name, 'runtime→client', 'request', summary, passthrough<P>())
 
 const session = { sessionId: 'string' } as const
+/** 写入已确认时可后台取目录。afterCredential 只用于紧随首份凭证写入的连接器定义。 */
+type CatalogWriteMeta = { _meta?: { catalogRefresh?: 'background' | 'afterCredential'; operationId?: string } }
 type ConfigurationMeta = { _meta?: { expectedRevision?: number } }
 function configurationParams<P>(fields: Record<string, Rule>): (value: unknown) => P & ConfigurationMeta {
   const rules = { ...fields, _meta: 'object?' as const }
@@ -176,8 +178,8 @@ const modelTestParams = described({ id: 'string?', protocol: 'string?', base_url
 })
 
 /** 批量新建：这里只管条数与形状，每一条仍由运行时按单条规则校验 */
-const modelsCreateManyParams = described({ inputs: 'array' }, `inputs 1–${MAX_MODELS_CREATE} 条，每条是对象（missing_inputs、too_many_inputs、invalid_inputs）`, function (value: unknown): { inputs: CreateUserModelInput[] } {
-  const input = shape<{ inputs: unknown[] }>({ inputs: 'array' })(value)
+const modelsCreateManyParams = described({ inputs: 'array', _meta: 'object?' }, `inputs 1–${MAX_MODELS_CREATE} 条，每条是对象（missing_inputs、too_many_inputs、invalid_inputs）`, function (value: unknown): { inputs: CreateUserModelInput[] } {
+  const input = shape<{ inputs: unknown[] } & CatalogWriteMeta>({ inputs: 'array', _meta: 'object?' })(value)
   if (!input.inputs.length) throw new InvalidParams('missing_inputs')
   if (input.inputs.length > MAX_MODELS_CREATE) throw new InvalidParams('too_many_inputs')
   if (!input.inputs.every(isRecord)) throw new InvalidParams('invalid_inputs')
@@ -439,19 +441,19 @@ export const MONKEYAI_METHODS = {
   configModelsRecipients: request<{ id: string }>('_monkeyai/config/models/recipients', '模型的共享对象', shape(byId)),
   configModelsShare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/share', '共享模型', shape({ ...byId, user_ids: 'string[]' })),
   configModelsUnshare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/unshare', '撤销模型共享', shape({ ...byId, user_ids: 'string[]' })),
-  configModelsSave: request<{ id?: string; input: UserModelInput }>('_monkeyai/config/models/save', '新建或修改个人模型', shape({ id: 'string?', input: 'object' })),
+  configModelsSave: request<CatalogWriteMeta & { id?: string; input: UserModelInput }>('_monkeyai/config/models/save', '新建或修改个人模型', shape({ id: 'string?', input: 'object', _meta: 'object?' })),
   configModelsDiscover: request<DiscoverModelsInput>('_monkeyai/config/models/discover', '新增模型前用填写的接口地址和密钥向服务商拉取可选型号；运行时代发请求，密钥只用于本次', shape({ protocol: CHAT_PROTOCOLS, base_url: 'string', api_key: 'string' })),
-  configModelsCreateMany: request<{ inputs: CreateUserModelInput[] }>('_monkeyai/config/models/create-many', '批量新建个人模型：先全部校验再逐条创建并汇报每条结果，目录只刷新一次', modelsCreateManyParams),
+  configModelsCreateMany: request<CatalogWriteMeta & { inputs: CreateUserModelInput[] }>('_monkeyai/config/models/create-many', '批量新建个人模型：先全部校验再逐条创建并汇报每条结果，目录只刷新一次', modelsCreateManyParams),
   configModelsTest: request<ModelTestRequest>('_monkeyai/config/models/test', '发一次最小请求确认模型能调通：给 id 测已保存的模型（经网关），给接入信息测还没保存的草稿（直连服务商）；调不通是正常结果，带分类原因返回', modelTestParams),
-  configModelsDelete: request<{ id: string }>('_monkeyai/config/models/delete', '删除个人模型', shape(byId)),
+  configModelsDelete: request<CatalogWriteMeta & { id: string }>('_monkeyai/config/models/delete', '删除个人模型', shape({ ...byId, _meta: 'object?' })),
   configModelsDefault: request<{ id: string }>('_monkeyai/config/models/default', '设置默认模型', shape(byId)),
-  configMcpSet: request<{ servers?: unknown[] }>('_monkeyai/config/mcp/set', '保存本机 MCP 配置；同名服务器里值为空串的 header/env 键保留已保存的值，非空覆盖，缺失即删除', shape({ servers: 'array?' })),
+  configMcpSet: request<CatalogWriteMeta & { servers?: unknown[] }>('_monkeyai/config/mcp/set', '保存本机 MCP 配置；同名服务器里值为空串的 header/env 键保留已保存的值，非空覆盖，缺失即删除', shape({ servers: 'array?', _meta: 'object?' })),
   configMcpTest: request<{ server: LocalMcpServer }>('_monkeyai/config/mcp/test', '测试一条本机 MCP 配置：值为空串的 header/env 键用同名服务器已保存的值补齐，握手并列出工具；不保存，结果不含凭据', shape({ server: 'object' })),
   configRulesSet: request<{ content?: string }>('_monkeyai/config/rules/set', '保存本机规则', shape({ content: 'string?' })),
   configWorkspaceSet: request<{ additional_directories?: string[] }>('_monkeyai/config/workspace/set', '保存额外工作目录；引擎只在启动时读取它，返回值的 requiresRestart 为 true 时需重启引擎才生效', shape({ additional_directories: 'string[]?' })),
   configDisplaySet: request<{ tool_summaries?: boolean; tool_use_summaries?: boolean }>('_monkeyai/config/display/set', '保存摘要偏好；tool_summaries 为旧展示偏好，tool_use_summaries 仅控制当前和后续会话的执行中进度摘要生成，默认关闭；执行后批次小结不再生成', shape({ tool_summaries: 'boolean?', tool_use_summaries: 'boolean?' })),
   configGoalsSet: request<GoalPreferences>('_monkeyai/config/goals/set', '保存新建持续目标的默认 Token 预算；正安全整数，null 恢复系统默认的 200000000 Token，不改变已有目标', shape({ default_token_budget: 'number|null' })),
-  configExpertsSet: request<{ experts?: unknown[] }>('_monkeyai/config/experts/set', '保存本机专家', shape({ experts: 'array?' })),
+  configExpertsSet: request<CatalogWriteMeta & { experts?: unknown[] }>('_monkeyai/config/experts/set', '保存本机专家', shape({ experts: 'array?', _meta: 'object?' })),
   configSkillsImport: request<{ path: string }>('_monkeyai/config/skills/import', '导入本机技能', shape({ path: 'string' })),
   configSkillsRemove: request<{ name: string }>('_monkeyai/config/skills/remove', '移除本机技能', shape({ name: 'string' })),
   groupsSearch: request<{ q: string; limit?: number }>('_monkeyai/groups/search', '搜索分组（共享对象）；q 为空时按名称列出前 limit 个', shape({ q: 'string', limit: 'number?' })),
@@ -462,8 +464,8 @@ export const MONKEYAI_METHODS = {
   resourcesExpertsDetails: request<{ id: string }>('_monkeyai/resources/experts/details', '按需读取专家指令与依赖，不准备技能包', shape(byId)),
   resourcesExpertsDiscover: request<{ path: string }>('_monkeyai/resources/experts/discover', '只读预检本机专家发布 ZIP，返回依赖与内容摘要', shape({ path: 'string' })),
   resourcesExpertsImport: request<{ path: string; sha256: string; connectors: Record<string, string>; progressId?: string }>('_monkeyai/resources/experts/import', '核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；携带 progressId 时上报步骤并复用内容相同的个人依赖', shape({ path: 'string', sha256: 'string', connectors: 'object', progressId: 'string?' })),
-  resourcesSave: request<{ kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', input: 'object' })),
-  resourcesDelete: request<{ kind: ManagedResourceType; id: string; etag: string }>('_monkeyai/resources/delete', '删除资源', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, etag: 'string' })),
+  resourcesSave: request<CatalogWriteMeta & { kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', input: 'object', _meta: 'object?' })),
+  resourcesDelete: request<CatalogWriteMeta & { kind: ManagedResourceType; id: string; etag: string }>('_monkeyai/resources/delete', '删除资源', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, etag: 'string', _meta: 'object?' })),
   // 不可共享的类型由资源客户端给出明确原因，这里只要求是字符串
   resourcesRecipients: request<{ kind: ShareableResourceType; id: string }>('_monkeyai/resources/recipients', '资源的直接共享对象 { users, groups }', shape({ kind: 'string', ...byId })),
   resourcesShare: request<{ kind: ShareableResourceType; id: string; user_ids?: string[]; group_ids?: string[]; remove?: boolean }>('_monkeyai/resources/share', '共享或撤销共享资源', shape({ kind: 'string', ...byId, user_ids: 'string[]?', group_ids: 'string[]?', remove: 'boolean?' })),
@@ -478,11 +480,11 @@ export const MONKEYAI_METHODS = {
   resourcesSkillRetry: request<{ id: string }>('_monkeyai/resources/skills/retry', '重试一个技能包', shape(byId)),
   resourcesSkillsManifest: request<{ id: string }>('_monkeyai/resources/skills/manifest', '读取技能清单', shape(byId)),
   resourcesSkillsDiscover: request<{ paths: string[] }>('_monkeyai/resources/skills/discover', '解析待导入的技能路径', shape({ paths: 'string[]' })),
-  resourcesSkillsImport: request<{ path: string; id?: string; etag?: string }>('_monkeyai/resources/skills/import', '导入或替换技能包', shape({ path: 'string', id: 'string?', etag: 'string?' })),
-  resourcesSkillsCreate: request<{ name: string; description: string; content: string }>('_monkeyai/resources/skills/create', '新建 Markdown 技能', shape({ name: 'string', description: 'string', content: 'string' })),
+  resourcesSkillsImport: request<CatalogWriteMeta & { path: string; id?: string; etag?: string }>('_monkeyai/resources/skills/import', '导入或替换技能包', shape({ path: 'string', id: 'string?', etag: 'string?', _meta: 'object?' })),
+  resourcesSkillsCreate: request<CatalogWriteMeta & { name: string; description: string; content: string }>('_monkeyai/resources/skills/create', '新建 Markdown 技能', shape({ name: 'string', description: 'string', content: 'string', _meta: 'object?' })),
   resourcesConnectorsCredentials: request<{ id: string }>('_monkeyai/resources/connectors/credentials', '连接器的凭证列表', shape(byId)),
   resourcesConnectorsCredentialsGet: request<{ id: string; credentialId: string }>('_monkeyai/resources/connectors/credentials/get', '读取凭证', shape({ ...byId, credentialId: 'string' })),
-  resourcesConnectorsCredentialsCreate: request<{ id: string; input: CredentialInput }>('_monkeyai/resources/connectors/credentials/create', '新建凭证', shape({ ...byId, input: 'object' })),
+  resourcesConnectorsCredentialsCreate: request<CatalogWriteMeta & { id: string; input: CredentialInput }>('_monkeyai/resources/connectors/credentials/create', '新建凭证', shape({ ...byId, input: 'object', _meta: 'object?' })),
   resourcesConnectorsCredentialsUpdate: request<{ id: string; credentialId: string; input: CredentialPatch; etag: string }>('_monkeyai/resources/connectors/credentials/update', '修改凭证', shape({ ...byId, credentialId: 'string', input: 'object', etag: 'string' })),
   resourcesConnectorsCredentialsRevoke: request<{ id: string; credentialId: string; etag: string }>('_monkeyai/resources/connectors/credentials/revoke', '撤销凭证', shape({ ...byId, credentialId: 'string', etag: 'string' })),
   resourcesConnectorsTest: request<{ id: string; credentialId?: string }>('_monkeyai/resources/connectors/test', '测试连接器', shape({ ...byId, credentialId: 'string?' })),

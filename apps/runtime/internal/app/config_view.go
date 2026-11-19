@@ -1,4 +1,4 @@
-// [INPUT]: 依赖模型、资源和能力快照，以及本机配置。
+// [INPUT]: 依赖模型、资源和能力快照、本机配置与会话共用的规则投影。
 // [OUTPUT]: 构造设置视图、账号恢复动作、模型目录与专家依赖缺失信息，提供各用途可用的默认模型，保留本机及能力专家的名称和简介翻译，提供新目标默认预算；预算配置读取失败时不伪装成无上限。
 // [POS]: App 的资源视图投影；资源写入由 resources.go 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -392,7 +392,7 @@ func (a *App) configView() map[string]any {
 		"rules":               a.local.MyRules(),
 		"resourcePreferences": a.local.ResourcePreferences(),
 		"resourceSkills":      resourceSkills,
-		"resourceRules":       library.Rules,
+		"resourceRules":       session.ConversationRules(serverRules, a.local.MyRules()),
 		"rulesReady":          source == nil || source.RulesReady(),
 		"expertSummaries":     expertSummaries,
 		"server":              map[string]any{"rules": serverRules, "skills": serverSkillRows, "experts": serverExpertRows, "connectors": connectorRows},
