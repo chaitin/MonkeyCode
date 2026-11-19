@@ -15,12 +15,34 @@ import { Pressable, type PressableProps } from 'react-native';
 
 import { haptic, type HapticKind } from '../lib/haptics';
 
+import { useTheme } from './ThemeProvider';
+import { foregroundFor, mix } from './palettes';
+import type { Theme } from './theme';
+
+export function iconInteractionStyle(
+  pressed: boolean,
+  hovered: boolean,
+  theme: Theme,
+  fill?: string,
+) {
+  if (!pressed && !hovered) return undefined;
+  return {
+    backgroundColor: fill
+      ? mix(fill, foregroundFor(fill), pressed ? 0.22 : 0.12)
+      : pressed
+      ? theme.color.cardPressed
+      : theme.color.bgPressed,
+    opacity: pressed ? 0.88 : 0.96,
+  };
+}
+
 export interface HapticPressableProps extends PressableProps {
   /**
    * 点击时的震感；默认 light（选中、切页这一档）。
    * 传 'none' 表示不在这里震——调用方会在动作真正完成后自己给结果反馈。
    */
   feedback?: HapticKind | 'none';
+  iconFeedback?: boolean;
   /** 长按的震感；默认 medium，与长按进入多选的手感一致 */
   longPressFeedback?: HapticKind | 'none';
 }
@@ -30,11 +52,44 @@ export function HapticPressable({
   longPressFeedback = 'medium',
   onPress,
   onLongPress,
+  iconFeedback = false,
+  style,
+  onHoverIn,
+  onHoverOut,
   ...rest
 }: HapticPressableProps): React.JSX.Element {
+  const theme = useTheme();
+  const [hovered, setHovered] = React.useState(false);
+  const active =
+    iconFeedback && !rest.disabled && Boolean(onPress || onLongPress);
   return (
     <Pressable
       {...rest}
+      onHoverIn={
+        active
+          ? event => {
+              setHovered(true);
+              onHoverIn?.(event);
+            }
+          : onHoverIn
+      }
+      onHoverOut={
+        iconFeedback
+          ? event => {
+              setHovered(false);
+              onHoverOut?.(event);
+            }
+          : onHoverOut
+      }
+      style={
+        active
+          ? state => [
+              { borderRadius: theme.radius.sm },
+              typeof style === 'function' ? style(state) : style,
+              iconInteractionStyle(state.pressed, hovered, theme),
+            ]
+          : style
+      }
       onPress={
         onPress
           ? event => {

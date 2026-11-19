@@ -22,6 +22,7 @@ export function SheetCloseButton({
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      iconFeedback
       hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => [styles.close, pressed && styles.pressed]}

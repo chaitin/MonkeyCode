@@ -5,11 +5,12 @@
  * [PROTOCOL]: 见 mobile/docs/OTA.md；所有写命令共用分发根发布锁。
  */
 import { createHash } from 'node:crypto'
-import { createWriteStream, mkdtempSync, rmSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { pipeline } from 'node:stream/promises'
 import { Transform, Writable } from 'node:stream'
 import { parseArgs } from 'node:util'
@@ -24,6 +25,20 @@ import { createProgress, formatBytes } from './progress.mjs'
 import { compareVersions, isValidVersion, parseVersion, versionCodeOf } from './version-format.mjs'
 
 const PLATFORMS = ['android', 'ios', 'harmonyos']
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+/**
+ * 远端安装包的本地缓存目录。
+ *
+ * APK 与 App Pack 都是百兆级，同一个 tag 常常要重跑（改 OSS 平台标记、补传应用市场），
+ * 每次都从 WebDAV 重下几分钟没有意义。缓存目录不进仓库、不进发行物，只是本机加速。
+ *
+ * 关闭：MONKEYAI_RELEASE_CACHE=0；换位置：MONKEYAI_RELEASE_CACHE_DIR=<目录>。
+ */
+export function releaseCache(environment = process.env) {
+  if ((environment.MONKEYAI_RELEASE_CACHE ?? '').trim() === '0') return null
+  const configured = environment.MONKEYAI_RELEASE_CACHE_DIR?.trim()
+  return configured ? resolve(configured) : join(root, '.cache/release-packages')
+}
 const serialize = value => Buffer.from(JSON.stringify(value, null, 2) + '\n')
 const parse = object => JSON.parse(object.bytes.toString('utf8'))
 const validVersion = value => isValidVersion(parseVersion(value)) && !value.startsWith('v')
@@ -389,6 +404,63 @@ function remoteLength(url, { authorization, insecure = false } = {}) {
 }
 
 /**
+ * 本地文件的摘要与大小；缓存命中判定要用与远端清单同一套 sha256。
+ * 251 MB 的包读一遍约一秒，比重新下载快一个数量级。
+ */
+async function fileDigest(file) {
+  const hash = createHash('sha256')
+  let size = 0
+  await new Promise((resolve, reject) => {
+    const stream = createReadStream(file)
+    stream.on('data', chunk => { size += chunk.length; hash.update(chunk) })
+    stream.on('end', resolve)
+    stream.on('error', reject)
+  })
+  return { size, sha256: hash.digest('hex') }
+}
+
+/**
+ * 取一个远端安装包，优先用本地缓存。
+ *
+ * 缓存以文件名为键、以摘要为准：同名文件存在但摘要对不上（重新出过包、上次下到一半、
+ * 文件被改动）一律丢弃重下，绝不把不可信的字节交给后续的上传或校验。
+ *
+ * 下载先写 `<name>.<pid>.part` 再改名，中断不会在缓存里留下半截文件冒充完整包；
+ * 带 pid 是为了两次 sync 同时跑同一个 tag 时不互相截断。
+ */
+async function fetchPackage(url, { name, sha256: expected, size: expectedSize, cache, directory, read, options, onProgress, log }) {
+  if (!cache) {
+    const file = join(directory, name)
+    const result = await read(url, { ...options, file, limit: expectedSize || 4 * 1024 ** 3, onProgress })
+    if (expected && result.sha256 !== expected) throw new Error(`${name} 与期望摘要不一致`)
+    return { file, ...result, cached: false }
+  }
+  mkdirSync(cache, { recursive: true, mode: 0o700 })
+  const target = join(cache, name)
+  if (existsSync(target)) {
+    const actual = await fileDigest(target)
+    const sizeOk = !expectedSize || actual.size === expectedSize
+    if (actual.sha256 === expected && sizeOk) {
+      onProgress?.(actual.size)
+      log(`命中本地缓存，跳过下载：${name}（${formatBytes(actual.size)}）`)
+      return { file: target, ...actual, cached: true }
+    }
+    rmSync(target, { force: true })
+    log(`本地缓存与远端清单不符，重新下载：${name}`)
+  }
+  const part = `${target}.${process.pid}.part`
+  try {
+    const result = await read(url, { ...options, file: part, limit: expectedSize || 4 * 1024 ** 3, onProgress })
+    if (expected && result.sha256 !== expected) throw new Error(`${name} 与期望摘要不一致`)
+    renameSync(part, target)
+    return { file: target, ...result, cached: false }
+  } catch (error) {
+    rmSync(part, { force: true })
+    throw error
+  }
+}
+
+/**
  * 取本 tag 的鸿蒙 App Pack。
  *
  * 用 package-ohos 生成的 SHA256SUMS-ohos-arm64.txt 挑包：清单里既有文件名也有摘要，
@@ -409,14 +481,20 @@ export async function harmonyosAppPack(tag, { environment = process.env, read = 
   const url = storeUrl(base, pack.name)
   const expected = await remoteLength(url, options)
   const reporter = progress(`下载鸿蒙 App Pack ${pack.name}`, expected)
-  let file
   try {
-    file = join(directory, pack.name)
-    const result = await read(url, { ...options, file, limit: 4 * 1024 ** 3, onProgress: bytes => reporter?.update(bytes) })
-    if (result.sha256 !== pack.hash) throw new Error(`鸿蒙 App Pack 与校验清单摘要不一致：${pack.name}`)
+    const result = await fetchPackage(url, {
+      name: pack.name,
+      sha256: pack.hash,
+      cache: releaseCache(environment),
+      directory,
+      read,
+      options,
+      onProgress: bytes => reporter?.update(bytes),
+      log,
+    })
     reporter?.done()
-    log(`鸿蒙 App Pack 已就绪：${pack.name}（${formatBytes(result.size)}）`)
-    return { file, name: pack.name, size: result.size, sha256: result.sha256 }
+    log(`鸿蒙 App Pack 已就绪：${pack.name}（${formatBytes(result.size)}${result.cached ? '，来自本地缓存' : ''}）`)
+    return { file: result.file, name: pack.name, size: result.size, sha256: result.sha256, cached: result.cached }
   } catch (error) {
     reporter?.fail()
     throw error
@@ -437,23 +515,34 @@ export async function prepareCandidate(tag, { environment = process.env, inspect
     if (markdown.sha256 !== info.changelog.sha256 || JSON.stringify(changelogItems(markdown.bytes.toString())) !== JSON.stringify(info.changelog.items)) throw new Error('WebDAV 日志与候选快照摘要不一致')
     const expectedCertificate = environment.OTA_ANDROID_CERT_SHA256?.replaceAll(':', '').toLowerCase()
     if (!/^[a-f\d]{64}$/.test(expectedCertificate ?? '')) throw new Error('同步必须配置可信的 OTA_ANDROID_CERT_SHA256（正式 APK 签名公钥指纹）')
+    const cache = releaseCache(environment)
     const files = []
     for (const artifact of info.android.artifacts) {
-      const file = join(temporary, basename(artifact.path))
+      const name = basename(artifact.path)
       // APK 是百兆级文件，没有进度条时看起来像卡死。
-      const reporter = progress(`下载 APK ${basename(artifact.path)}`, artifact.size)
+      const reporter = progress(`下载 APK ${name}`, artifact.size)
       let result
       try {
-        result = await read(storeUrl(base, artifact.path), { ...options, file, limit: artifact.size, onProgress: bytes => reporter?.update(bytes) })
+        result = await fetchPackage(storeUrl(base, artifact.path), {
+          name,
+          sha256: artifact.sha256,
+          size: artifact.size,
+          cache,
+          directory: temporary,
+          read,
+          options,
+          onProgress: bytes => reporter?.update(bytes),
+          log,
+        })
       } catch (error) {
         reporter?.fail()
         throw error
       }
       reporter?.done()
       if (result.size !== artifact.size || result.sha256 !== artifact.sha256) throw new Error('WebDAV APK 与候选快照摘要不一致')
-      const actual = inspect(file, { environment })
+      const actual = inspect(result.file, { environment })
       if (actual.certificateSha256 !== expectedCertificate || actual.certificateSha256 !== info.android.certificateSha256 || actual.applicationId !== info.android.applicationId || actual.version !== info.version || actual.versionCode !== info.android.versionCode || actual.minSdk !== info.android.minSdk || !actual.abis.includes(artifact.abi)) throw new Error('实际 APK 身份或正式签名与可信配置不一致')
-      files.push({ file, artifact })
+      files.push({ file: result.file, artifact, cached: result.cached })
     }
     if (environment.OTA_IOS_APP_STORE_URL) info.ios = iosMetadata(environment, 'app-store')
     const final = structuredClone(info)
@@ -628,7 +717,7 @@ if (isMain(import.meta.url)) {
       ...['dry-run', 'help', 'appgallery', 'no-progress'].map(key => [key, { type: 'boolean' }]),
     ]) })
     if (values.help || !positionals.length) {
-      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms> [--tag vYY.MDD.N | --version YY.MDD.N] [--ios-channel app-store|testflight] [--add harmonyos --download-url https://…] [--appgallery] [--dry-run]\nchangelog 只认 CI 产物，不支持人工编辑；iOS 链接取 OTA_IOS_APP_STORE_URL / OTA_IOS_TESTFLIGHT_URL；鸿蒙应用市场链接逐版本不同，用 --download-url 指定；--appgallery 额外把本 tag 的鸿蒙 .app 上传到应用市场（需要 AGC_CLIENT_ID / AGC_CLIENT_SECRET / AGC_APP_ID），进度条写 stderr，--no-progress 关闭；配置优先取环境变量，其次读 $cwd/.env；示例见 mobile/docs/OTA.md')
+      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms> [--tag vYY.MDD.N | --version YY.MDD.N] [--ios-channel app-store|testflight] [--add harmonyos --download-url https://…] [--appgallery] [--dry-run]\nchangelog 只认 CI 产物，不支持人工编辑；iOS 链接取 OTA_IOS_APP_STORE_URL / OTA_IOS_TESTFLIGHT_URL；鸿蒙应用市场链接逐版本不同，用 --download-url 指定；--appgallery 额外把本 tag 的鸿蒙 .app 上传到应用市场（需要 AGC_APP_ID，以及 AGC_SERVICE_ACCOUNT 服务账号凭证或 AGC_CLIENT_ID + AGC_CLIENT_SECRET），进度条写 stderr，--no-progress 关闭；配置优先取环境变量，其次读 $cwd/.env；示例见 mobile/docs/OTA.md')
     } else {
       if (positionals.length !== 1) throw new Error('只允许一个子命令')
       // 先合并 .env 再取配置：命令行/CI 已设置的同名变量优先。

@@ -199,6 +199,7 @@ export function ScreenNav({
       />
       <View style={styles.navInner}>
         <HapticPressable
+          iconFeedback
           testID={backTestID}
           accessibilityRole="button"
           accessibilityLabel={`${backLabel}${

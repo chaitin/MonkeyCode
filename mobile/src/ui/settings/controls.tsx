@@ -39,7 +39,7 @@ import { PortalHost } from 'heroui-native/portal';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ScopedTheme, ScopedVariables } from 'uniwind';
 import { haptic, type HapticKind } from '../../lib/haptics';
-import { HapticPressable } from '../HapticPressable';
+import { HapticPressable, iconInteractionStyle } from '../HapticPressable';
 import { useMotionReduced } from '../motion';
 import { useTheme } from '../ThemeProvider';
 import { INPUT_FOCUS_CLASS_NAME } from '../input-focus';
@@ -273,7 +273,9 @@ export function SettingsPressable({
   onPress,
   style,
   ...props
-}: Omit<PressableProps, 'children'> & { children?: React.ReactNode }) {
+}: Omit<React.ComponentProps<typeof HapticPressable>, 'children'> & {
+  children?: React.ReactNode;
+}) {
   return (
     <HapticPressable
       {...props}
@@ -296,6 +298,8 @@ function SettingsButtonRoot({
   variant = 'primary',
   size = 'md',
   isIconOnly = false,
+  onHoverIn,
+  onHoverOut,
   feedback = 'light',
   ...props
 }: PressableProps & {
@@ -306,17 +310,46 @@ function SettingsButtonRoot({
 }) {
   const theme = useTheme();
   const [pressed, setPressed] = useState(false);
+  const [hovered, setHovered] = useState(false);
   return (
     <Button
       {...props}
       variant={variant}
       size={size}
       isIconOnly={isIconOnly}
+      onHoverIn={
+        isIconOnly && !disabled
+          ? e => {
+              setHovered(true);
+              onHoverIn?.(e);
+            }
+          : onHoverIn
+      }
+      onHoverOut={
+        isIconOnly
+          ? e => {
+              setHovered(false);
+              onHoverOut?.(e);
+            }
+          : onHoverOut
+      }
       isDisabled={disabled ?? false}
       style={explicitStyle([
         styles.button,
         { borderRadius: theme.radius.lg },
         typeof style === 'function' ? style({ pressed }) : style,
+        isIconOnly &&
+          !disabled &&
+          iconInteractionStyle(
+            pressed,
+            hovered,
+            theme,
+            variant === 'primary'
+              ? theme.color.primary
+              : variant === 'danger'
+              ? theme.color.danger
+              : undefined,
+          ),
       ])}
       onPress={event => {
         if (feedback !== 'none') haptic(feedback);

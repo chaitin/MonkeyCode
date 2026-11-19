@@ -57,14 +57,19 @@ export function SettingsSection({
   children,
   testID,
   padded = false,
-}: SettingsSectionProps) {
+  first = true,
+  last = true,
+}: SettingsSectionProps & { first?: boolean; last?: boolean }) {
   const theme = useTheme();
   return (
     <View
       testID={testID}
-      style={{ marginTop: 20 * theme.scale, marginHorizontal: theme.gutter }}
+      style={{
+        marginTop: first ? 20 * theme.scale : 0,
+        marginHorizontal: theme.gutter,
+      }}
     >
-      <SettingsSectionHeading label={label} value={value} />
+      {first ? <SettingsSectionHeading label={label} value={value} /> : null}
       {/* 说明紧跟标题：先解释这一组是干什么的，再看下面的卡片 */}
       {description ? (
         <Text
@@ -81,7 +86,14 @@ export function SettingsSection({
           <SettingsCard.Body>{children}</SettingsCard.Body>
         </SettingsCard>
       ) : (
-        <SettingsListGroup>{children}</SettingsListGroup>
+        <SettingsListGroup
+          style={[
+            !first && { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+            !last && { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
+          ]}
+        >
+          {children}
+        </SettingsListGroup>
       )}
     </View>
   );

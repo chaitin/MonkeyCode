@@ -37,6 +37,7 @@ export const OAUTH_REDIRECT_URI = 'monkeyai-mobile://oauth/callback';
 /** Desktop 同时承担执行端与控制端时申请的完整权限；移动端只要控制端那部分。 */
 export const OAUTH_SCOPES = [
   'device:connect',
+  'environment:read',
   'session:read',
   'session:control',
   'files:read',
