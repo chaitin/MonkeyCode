@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台、设置、账单、正文、白板与终端显示器，Vite 生产样式及 Chromium。
- * [OUTPUT]: 实际鼠标拖选、原生剪贴板、编辑与会话多选回归；文件链接和行内路径拖选不误开，单击与键盘仍可打开；点进预览或对话后全选不跨区。覆盖深浅主题，截图写临时目录。
+ * [OUTPUT]: 实际鼠标拖选、原生剪贴板、编辑与会话多选回归；覆盖 Markdown 待办正文和加粗片段的复制；文件链接和行内路径拖选不误开，单击与键盘仍可打开；点进预览或对话后全选不跨区。覆盖深浅主题，截图写临时目录。
  * [POS]: 独立运行 node apps/web/test/text-selection.browser.mjs；加 --files-only 只核对文件引用；只使用合成数据，不连接真实账号或执行命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -58,7 +58,7 @@ async function drag(page, locator, selectable = true, whole = false) {
     const copied = await page.evaluate(() => navigator.clipboard.readText())
     assert.notEqual(copied, 'selection-test-sentinel', `${locator}: 原生复制没有写入`)
     assert.ok(copied.trim(), `${locator}: 剪贴板保留正文`)
-    if (whole) assert.equal(copied, text, `${locator}: 完整复制文件文字`)
+    if (whole) assert.equal(copied, text, `${locator}: 复制内容与选区一致`)
   }
   checks++
   return text
@@ -121,7 +121,7 @@ try {
     await style(page.locator('[data-markdown] .markdown-table-copy'), 'none')
     await style(page.locator('[data-nested] button'), 'none')
     await drag(page, page.locator('[data-nested] button'), false)
-    await drag(page, page.locator('[data-file] pre'))
+    await drag(page, page.locator('[data-file] .file-panel-source'))
     await drag(page, page.locator('[data-approval] .tool-text').first())
     await drag(page, page.locator('[data-approval] dd').first())
     await style(page.locator('[data-approval] dt').first(), 'none')
@@ -146,12 +146,18 @@ try {
     assert.match(await page.locator('[data-terminal-selection]').textContent(), /Terminal copy/)
     checks++
     const previewText = page.locator('[data-select-fixture="preview"] .select-text')
-    const chatText = page.locator('[data-select-fixture="chat"] .select-text')
+    const chat = page.locator('[data-select-fixture="chat"]')
+    const chatText = chat.getByText('对话正文可全选', { exact: true })
+    const pendingTask = chat.getByText('选出今天最重要的一件事，写清完成标准', { exact: true })
+    const completedText = chat.locator('strong')
     await previewText.click()
     await style(previewText, 'text')
     await style(chatText, 'none')
+    await style(pendingTask, 'none')
     await style(page.getByRole('textbox', { name: '对话输入' }), 'none')
     assert.match(await drag(page, previewText), /预览正文可全选/)
+    assert.equal((await drag(page, pendingTask, true, true)).trim(), '选出今天最重要的一件事，写清完成标准')
+    assert.equal(await drag(page, completedText, true, true), '完成情况')
     await chatText.click()
     await style(chatText, 'text')
     await style(previewText, 'none')

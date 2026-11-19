@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实正文、工具审批、文件、问答、终端显示器与生产样式，隔离预览运行时。
- * [OUTPUT]: accent-links 使用真实 Markdown 与主题 Provider 对照浅色主题填充、文件链接、网页链接和普通代码；验证默认禁选与正文例外、嵌套控件和原生编辑；记录文件打开次数以核对拖选不误开；临时报告用合成元数据与正文验证失效说明，终端只写合成输出，不运行命令。另放对话、文件搜索与真实源码正文，核对全选不跨区且不选中占位文字。
+ * [OUTPUT]: accent-links 使用真实 Markdown 与主题 Provider 对照浅色主题填充、文件链接、网页链接和普通代码；验证默认禁选与正文例外、嵌套控件和原生编辑；记录文件打开次数以核对拖选不误开；临时报告用合成元数据与正文验证失效说明，终端只写合成输出，不运行命令。对话夹具展示已完成和未完成的 Markdown 待办项，配合文件搜索与真实源码正文，核对全选不跨区且不选中占位文字。
  * [POS]: text-selection.browser.mjs 的本地夹具；工作台、设置、账单和白板另用各自真实页面夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -69,11 +69,17 @@ function Preview() {
     <section data-nested className="select-text"><span>可复制的内容</span><Button>不可选择的操作</Button></section>
     <section data-file><FileSource content={'const fileContent = "copyable"\nsecond line'} /></section>
     <section data-approval><ToolDetails approval cwd="/preview/workspace" call={{ id: 'approval', name: 'Bash', title: 'Bash', status: 'pending', input: { command: 'pnpm test', timeout: 120000 } }} /></section>
-    <section data-read><ToolDetails call={{ id: 'read', name: 'Read', title: 'Read', status: 'completed', input: { file_path: '/preview/file.ts' }, output: '1\tconst result = 42\n2\tconsole.log(result)' }} /></section>
+    <section data-read><ToolDetails disclosure={false} call={{ id: 'read', name: 'Read', title: 'Read', status: 'completed', input: { file_path: '/preview/file.ts' }, output: '1\tconst result = 42\n2\tconsole.log(result)' }} /></section>
     <QuestionCard ask={{ requestId: 'question', resolve() {}, questions: [{ header: '选择', question: '这一段问题正文允许复制吗？', multiSelect: false, options: [{ label: '允许', description: '选择该答案，不拖选标签' }] }] }} onSubmit={() => { document.documentElement.dataset.answered = 'true' }} onSkip={() => {}} />
     <div role="alert">错误详情可以复制<Button>重试按钮不可选</Button></div>
     <TerminalPreview />
-    <section className="chat-page" data-select-fixture="chat"><div className="chat-scroll"><p className="select-text">对话正文可全选</p></div><textarea className="conversation-composer" aria-label="对话输入" placeholder="描述任务，输入 / 使用技能" /></section>
+    <section className="chat-page" data-select-fixture="chat">
+      <div className="chat-scroll">
+        <p className="select-text">对话正文可全选</p>
+        <Markdown variant="chat" text={'- [ ] 选出今天最重要的一件事，写清完成标准\n- [x] 回顾**完成情况**'} />
+      </div>
+      <textarea className="conversation-composer" aria-label="对话输入" placeholder="描述任务，输入 / 使用技能" />
+    </section>
     <section className="workspace-panel" data-select-fixture="preview">
       <input aria-label="搜索文件" placeholder="搜索文件" />
       <div className="file-panel-body"><FileSource path=".gitignore" content={'预览正文可全选\nbin/\n.DS_Store\n'} /></div>

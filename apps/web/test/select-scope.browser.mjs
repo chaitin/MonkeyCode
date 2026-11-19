@@ -114,7 +114,7 @@ try {
     const composer = page.getByRole('textbox', { name: '对话输入', exact: true })
     const focusActions = app ? ['menu', ...actions.filter(action => action !== 'menu')] : actions
     for (const action of focusActions) {
-      await page.locator('[data-select-fixture="chat"] .chat-scroll p').click()
+      await page.getByText('对话正文可全选', { exact: true }).click()
       await tabTo(page, body + ' .file-source-scroll')
       // 只通过真实 Tab 切换到文件，不点击正文或调用 focus() 补救。
       await selectAll(page, action)
