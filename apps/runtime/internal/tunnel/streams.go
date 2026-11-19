@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已完成握手的 WebSocket、长期 context 和通道类型。
-// [OUTPUT]: 提供有界的 yamux 流及脱敏关闭原因；执行端控制通道由控制事件流判定失联。
+// [OUTPUT]: 提供有界的 yamux 流及脱敏关闭原因。执行端通过控制事件判活，数据流半关闭后限时等待中转读完响应。
 // [POS]: 隧道字节传输层；不把远程流伪装成本机连接，也不隐式授予业务权限。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package tunnel
@@ -44,8 +44,11 @@ func NewStreams(ctx context.Context, ws *websocket.Conn, client bool, channel st
 		config.EnableKeepAlive = !client
 		config.ConnectionWriteTimeout = HeartbeatTimeout - HeartbeatInterval
 		config.StreamOpenTimeout = HeartbeatTimeout
+		config.StreamCloseTimeout = time.Second
+	} else {
+		// 与 relay 的数据流关闭期限一致。过早发送 RST 会丢弃对端尚未读完的响应。
+		config.StreamCloseTimeout = 10 * time.Second
 	}
-	config.StreamCloseTimeout = time.Second
 	config.LogOutput = io.Discard
 	conn := websocket.NetConn(ctx, ws, websocket.MessageBinary)
 	// NetConn 会撤销旧上限，在取得适配器后重新设置外层消息预算。

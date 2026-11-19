@@ -1,11 +1,13 @@
 // [INPUT]: 依赖真实 WebSocket、yamux 对端和标准库的关闭错误。
-// [OUTPUT]: 验证执行端回应旧 relay 的 Ping、控制流容忍漏回 Pong，以及各通道的脱敏日志分类。
+// [OUTPUT]: 验证控制流心跳、关闭原因分类及数据流半关闭后 relay 仍可读完 HTTP 响应。
 // [POS]: 隧道传输诊断回归，与端点的实际断线恢复测试互补。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package tunnel
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -18,6 +20,95 @@ import (
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
 )
+
+func TestDataStreamDrainsResponseAfterRuntimeClose(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		size             int
+		readHeadersEarly bool
+	}{
+		{"queue", 293, false},
+		{"messages", 261702, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			body := bytes.Repeat([]byte("x"), tc.size)
+			closed := make(chan struct{})
+			bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ws, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer ws.CloseNow()
+				data, err := NewStreams(ctx, ws, true, "data")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				srv := &http.Server{
+					Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						if n, err := w.Write(body); err != nil || n != len(body) {
+							t.Errorf("runtime 写入 %d/%d 字节: %v", n, len(body), err)
+						}
+					}),
+					ConnState: func(_ net.Conn, state http.ConnState) {
+						if state == http.StateClosed {
+							close(closed)
+						}
+					},
+				}
+				_ = srv.Serve(data)
+			}))
+			defer bridge.Close()
+			ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(bridge.URL, "http"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ws.CloseNow()
+			relay, err := yamux.Server(websocket.NetConn(ctx, ws, websocket.MessageBinary), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer relay.Close()
+			stream, err := relay.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stream.Close()
+			if _, err := io.WriteString(stream, "POST /read/session HTTP/1.1\r\nHost: device.internal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			delayRelayRead := func() {
+				t.Helper()
+				select {
+				case <-closed:
+				case <-ctx.Done():
+					t.Fatal("runtime 未关闭响应流")
+				}
+				time.Sleep(1800 * time.Millisecond)
+			}
+			// 慢读发生在响应头之前或正文期间，两处都必须保留已写入的字节。
+			if !tc.readHeadersEarly {
+				delayRelayRead()
+			}
+			res, err := http.ReadResponse(bufio.NewReader(stream), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if tc.readHeadersEarly {
+				delayRelayRead()
+			}
+			got, err := io.ReadAll(res.Body)
+			if err != nil || res.StatusCode != http.StatusOK || !bytes.Equal(got, body) {
+				t.Fatalf("relay 收到 HTTP %d，%d/%d 字节: %v", res.StatusCode, len(got), len(body), err)
+			}
+		})
+	}
+}
 
 // yamux v0 的 Ping ACK 是独立的 12 字节帧头。只丢第一个应答，业务流正常传输。
 type omitFirstPong struct {
