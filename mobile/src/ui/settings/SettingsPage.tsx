@@ -41,6 +41,7 @@ export function SettingsHeader({
     <View style={[styles.header, { paddingTop: insets.top }]}>
       <View style={styles.navigation}>
         <SettingsPressable
+          iconFeedback
           testID={backTestID}
           accessibilityRole="button"
           accessibilityLabel={t('uiX.back')}

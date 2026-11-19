@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖 ui/Icon 与主题 token。
- * [OUTPUT]: 统一的可点图标按钮：44 可点区域、36 按下底色、禁用变浅。
+ * [OUTPUT]: 统一的可点图标按钮：44 可点区域、整块圆角交互底色、禁用变浅。
  * [POS]: 头部工具条与列表行的唯一图标按钮实现。
  * [PROTOCOL]: 不要用 Text 拼字符图标；新增图标先加在 ui/Icon.tsx。
  */
 
-import React, { useCallback, useState } from 'react';
+import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { HapticPressable } from './HapticPressable';
 
@@ -37,11 +37,7 @@ export function IconButton({
 }: IconButtonProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const [pressed, setPressed] = useState(false);
   const interactive = !disabled && typeof onPress === 'function';
-
-  const onPressIn = useCallback(() => setPressed(true), []);
-  const onPressOut = useCallback(() => setPressed(false), []);
 
   return (
     <HapticPressable
@@ -51,38 +47,33 @@ export function IconButton({
       accessibilityState={{ disabled: !interactive }}
       disabled={!interactive}
       onPress={onPress}
-      onPressIn={interactive ? onPressIn : undefined}
-      onPressOut={interactive ? onPressOut : undefined}
+      iconFeedback
       hitSlop={4}
-      style={styles.outer}>
-      <View
-        style={[
-          styles.inner,
-          interactive && pressed && styles.pressed,
-          !interactive && styles.disabled,
-        ]}>
+      style={styles.outer}
+    >
+      <View style={[styles.inner, !interactive && styles.disabled]}>
         <Icon name={name} size={size} color={color ?? theme.color.text} />
       </View>
     </HapticPressable>
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  outer: {
-    width: theme.circle,
-    height: theme.circle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  inner: {
-    width: 36,
-    height: 36,
-    borderRadius: theme.radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: { backgroundColor: theme.color.bgPressed },
-  disabled: { opacity: 0.35 },
-});
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    outer: {
+      width: theme.circle,
+      height: theme.circle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    inner: {
+      width: 36,
+      height: 36,
+      borderRadius: theme.radius.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    disabled: { opacity: 0.35 },
+  });
 
 export default IconButton;
