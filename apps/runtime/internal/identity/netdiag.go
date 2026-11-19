@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/hostaddr"
+	"github.com/chaitin/MonkeyAI/runtime/internal/netdns"
 )
 
 // networkClass 把 http.Client 的失败归成固定类别，便于按关键字筛查日志。
@@ -178,12 +179,22 @@ func networkDetail(serverURL, class, resolver, detail string) string {
 
 // overrideDetail 说明宿主有没有为这台主机交出解析结果。解析失败时它是关键区分点：
 // override=none 表示桌面主进程也没解析出来，问题在设备网络而不是 runtime 的解析器。
+// dns= 标出宿主是否下发了系统 DNS 服务器：有它却仍解析失败，说明该服务器也答不出来。
 func overrideDetail(host string) string {
+	out := " dns=" + dnsState()
 	addresses := hostaddr.Lookup(host)
 	if len(addresses) == 0 {
-		return " override=none"
+		return out + " override=none"
 	}
-	return " override=" + strings.Join(addresses, ",")
+	return out + " override=" + strings.Join(addresses, ",")
+}
+
+// dnsState 只报有没有替换上游，不打印服务器地址以外的信息。
+func dnsState() string {
+	if len(netdns.Servers(os.Getenv(netdns.Env))) == 0 {
+		return "system"
+	}
+	return "overridden"
 }
 
 // contentDetail 让非 2xx 与正文有问题时带上响应元数据：类型与长度能区分网关 HTML 页、

@@ -61,23 +61,25 @@ function run(command, args, options = {}) {
 }
 
 /**
- * fileshare：重新激活持久化的目录授权。dialog.showOpenDialog 选的目录只是临时授权，
- * C++ 层会 persistPermission，但重启后没人 activatePermission，访问就变 EACCES。
- * 与 deviceinfo 一样用 dlsym 运行时查符号，纯 C。
+ * 用 OHOS clang 把 harmony/native 下的纯 C 模块编成 .node。
+ *
+ * 三个模块都不链接 SDK 里的 .so，符号留给运行时 dlsym —— Electron 主进程未必已经
+ * 加载那些库，而链接失败会让整个模块 dlopen 失败。共同点就这几行，集中在这里。
  */
-export function buildFileShare(project, { environment = process.env } = {}) {
+function buildNativeModule(project, { name, environment = process.env }) {
   const { clang, sysroot } = sdk(project, environment)
-  const source = join(project, 'harmony/native/fileshare.c')
+  const source = join(project, `harmony/native/${name}.c`)
   if (!existsSync(source)) throw new Error(`找不到 ${source}`)
-  const out = join(ohosBinDir(project), 'fileshare.node')
+  const out = join(ohosBinDir(project), `${name}.node`)
   mkdirSync(dirname(out), { recursive: true })
 
-  console.log(`building fileshare with OHOS clang → ${out}`)
+  console.log(`building ${name} with OHOS clang → ${out}`)
   run(clang, [
     `--target=aarch64-linux-ohos`, `--sysroot=${sysroot}`,
     '-shared', '-fPIC', '-O2',
-    '-DNODE_GYP_MODULE_NAME=fileshare', '-DNAPI_VERSION=8',
+    `-DNODE_GYP_MODULE_NAME=${name}`, '-DNAPI_VERSION=8',
     `-I${sysroot}/usr/include`,
+    // 未定义符号留给运行时（dlsym 走的是 libc 的符号表，不需要额外链接）
     '-Wl,--unresolved-symbols=ignore-all',
     '-o', out, source,
   ])
@@ -87,31 +89,33 @@ export function buildFileShare(project, { environment = process.env } = {}) {
 }
 
 /**
+ * fileshare：重新激活持久化的目录授权。dialog.showOpenDialog 选的目录只是临时授权，
+ * C++ 层会 persistPermission，但重启后没人 activatePermission，访问就变 EACCES。
+ * 与 deviceinfo 一样用 dlsym 运行时查符号，纯 C。
+ */
+export function buildFileShare(project, { environment = process.env } = {}) {
+  return buildNativeModule(project, { name: 'fileshare', environment })
+}
+
+/**
  * deviceinfo：读 HarmonyOS 的发行版名称与增量版本号，供 Electron 主进程填报 device 字段。
  * 源码在 harmony/native/deviceinfo.c，用 dlsym 在运行时查符号，不链接 libdeviceinfo，
  * 所以不需要 sysroot 里有对应的 .so，也不会因为宿主没加载它而加载失败。
  * 纯 C。
  */
 export function buildDeviceInfo(project, { environment = process.env } = {}) {
-  const { clang, sysroot } = sdk(project, environment)
-  const source = join(project, 'harmony/native/deviceinfo.c')
-  if (!existsSync(source)) throw new Error(`找不到 ${source}`)
-  const out = join(ohosBinDir(project), 'deviceinfo.node')
-  mkdirSync(dirname(out), { recursive: true })
+  return buildNativeModule(project, { name: 'deviceinfo', environment })
+}
 
-  console.log(`building deviceinfo with OHOS clang → ${out}`)
-  run(clang, [
-    `--target=aarch64-linux-ohos`, `--sysroot=${sysroot}`,
-    '-shared', '-fPIC', '-O2',
-    '-DNODE_GYP_MODULE_NAME=deviceinfo', '-DNAPI_VERSION=8',
-    `-I${sysroot}/usr/include`,
-    // 未定义符号留给运行时（dlsym 走的是 libc 的符号表，不需要额外链接）
-    '-Wl,--unresolved-symbols=ignore-all',
-    '-o', out, source,
-  ])
-  chmodSync(out, 0o755)
-  console.log(`  ${(statSync(out).size / 1024).toFixed(1)} KB`)
-  return out
+/**
+ * netdns：读鸿蒙当前默认网络的 DNS 服务器地址。
+ *
+ * 系统真正生效的 DNS 在 netmanager 里，而 /etc/resolv.conf 是系统分区的旧文件、应用改不了；
+ * 纯 Go 子进程（runtime、ohmyagent）只认那个文件，于是内网域名解析不了。
+ * 这里把真实地址取出来交给它们。需要 ohos.permission.GET_NETWORK_INFO。
+ */
+export function buildNetDns(project, { environment = process.env } = {}) {
+  return buildNativeModule(project, { name: 'netdns', environment })
 }
 
 /** vectorizer 源码缓存：clone 一次，之后只切 tag，避免每次构建都拉整个仓库 */
@@ -188,6 +192,7 @@ export function buildOhosNativeModules(project, options) {
   return {
     deviceinfo: buildDeviceInfo(project, options),
     fileshare: buildFileShare(project, options),
+    netdns: buildNetDns(project, options),
     vectorizer: buildVectorizer(project, options),
   }
 }
@@ -196,5 +201,6 @@ if (isMain(import.meta.url)) {
   const only = process.argv[2]
   if (!only || only === 'deviceinfo') buildDeviceInfo(root)
   if (!only || only === 'fileshare') buildFileShare(root)
+  if (!only || only === 'netdns') buildNetDns(root)
   if (!only || only === 'vectorizer') buildVectorizer(root)
 }

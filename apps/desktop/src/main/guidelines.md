@@ -20,7 +20,7 @@
 
 - `os-info.ts`：读取并缓存系统名称、系统版本和设备名；鸿蒙版本来自随包 deviceinfo 原生模块，供登记与诊断共用。
 - `runtime-env.ts`：仅鸿蒙启动子进程时补充 shell 环境，并把调用方解析好的服务端地址并进子进程环境；普通平台继承现有环境。
-- `server-addresses.ts`：鸿蒙上先用 Chromium 的解析器、再用 node:dns 解析服务端主机名，结果按 60 秒缓存并包成运行时读得懂的环境变量；IPv4 优先，解析不出时返回空对象让运行时保持原有行为。
+- `server-addresses.ts`：鸿蒙上组装子进程的解析环境，两级措施一起下发——`netdns.node` 读出系统实际在用的 DNS 服务器（`MONKEYAI_DNS_SERVER`，根本解法），再用 Chromium 的解析器（node:dns 兜底）解析服务端主机名（`MONKEYAI_SERVER_ADDRS`，DNS 也不通时的兜底）。地址按 60 秒缓存、IPv4 优先；读写任一环失败都只少一个变量，子进程保持原有行为。
 - `runtime-installer.ts`：设备页按目标 Linux x64/arm64 下载，核对账号和主 frame；仅服务器能力发现使用当前账号 CA，发行清单与下载沿用系统验证；校验文件后按实际保存名返回离线命令，失败使用共享错误码。
 - `runtime-installer-release.ts`：按所选架构核验平台索引、签名和版本产物；两类安装命令均检查目标 Linux 架构，共用 root 直接执行与普通用户 sudo 分支；在线命令绑定摘要，离线命令使用宿主给出的文件名并从标准输入计算摘要。
 - `ohos-file-access.ts`：鸿蒙 picker 返回后固定目录授权；本机 runtime 就绪后恢复项目与会话目录授权。

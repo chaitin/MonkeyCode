@@ -9,7 +9,7 @@ import type { AuthUser } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
 import { runtimeOutputLogger } from './logging'
 import { runtimeSpawnEnv } from './runtime-env'
-import { serverAddressEnv } from './server-addresses'
+import { resolutionEnv } from './server-addresses'
 import { runtimeBin } from './runtime-bin'
 
 // 登录与退出登录是 Go 运行时的两个子命令（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：main 只拉起它、经 stdin 交数据密钥、
@@ -90,7 +90,7 @@ function launch(args: string[], extra?: Record<string, string>): ChildProcess {
 export async function runLogin(options: LoginOptions): Promise<AuthUser> {
   // 鸿蒙上系统解析器给不了内网域名：先让宿主用 Chromium 解析，再把地址交给运行时。
   // 解析不出来就不带变量，运行时的既有行为不变。
-  const extra = await serverAddressEnv(options.server)
+  const extra = await resolutionEnv(options.server)
   // 已经取消的登录连进程都不起
   if (options.signal.aborted) throw new CodedError(ErrorCode.loginCancelled)
   return new Promise<AuthUser>((resolve, reject) => {
@@ -167,7 +167,7 @@ export async function runLogin(options: LoginOptions): Promise<AuthUser> {
 /** 让运行时撤销这个 profile 保管的凭据并删掉文件；做不到也返回（调用方删文件兜底），只记日志 */
 export async function runLogout(profileDir: string, dataKey: string, server: string): Promise<void> {
   // 撤销要连服务端，鸿蒙上同样需要宿主解析出的地址。
-  const extra = await serverAddressEnv(server)
+  const extra = await resolutionEnv(server)
   return new Promise<void>(resolve => {
     let proc: ChildProcess
     try {

@@ -16,7 +16,7 @@ import { runtimeOutputLogger, writeLog } from './logging'
 import { deviceName, osName as deviceOsName, osVersion } from './os-info'
 import { engineBin, runtimeBin } from './runtime-bin'
 import { runtimeSpawnEnv } from './runtime-env'
-import { serverAddressEnv } from './server-addresses'
+import { resolutionEnv } from './server-addresses'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
 import type { Account } from '@monkeyai/host-bridge'
 import type { RuntimeEndpoint, DeviceTarget, DeviceDirectory, DeviceTicket, RemoteServiceStatus } from '@monkeyai/protocol'
@@ -184,7 +184,7 @@ async function start(account: Account): Promise<void> {
   activeProfile = profile
   activeServerUrl = account.server.url
   // 与二进制准备并行：鸿蒙上这一步要走 Chromium 的解析器，串在 spawn 前面会白等一次
-  const addresses = serverAddressEnv(account.server.url)
+  const addresses = resolutionEnv(account.server.url)
   const idle = () => {
     status = 'stopped'
     activeAccountId = null

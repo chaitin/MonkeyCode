@@ -336,7 +336,12 @@ Go 先走系统 TLS。服务端验证失败且产品 CA 独立验链通过，才
 
 `monkeyai-runtime certificates` 导出相同的公共 CA。桌面通过 init 交付 CA，通过 runtime 消息交付当前服务端地址。设计进程只为该完整来源创建带产品 CA 的 Undici 连接池；第三方目录、Logo 预览、媒体和跨来源跳转保留 Node 默认信任。切换服务端或断开时销毁旧池。OpenSSL 验证链、有效期与用途，名称兼容仅限产品 CA 直接签发的叶证书。没有账号级证书开关，也不修改系统信任库。
 
-鸿蒙的 `/etc/resolv.conf` 位于系统分区，内容是出厂预置的公共 DNS，应用改不了也刷新不了；runtime 是纯 Go 解析器（关闭 CGO），只读这个文件，因此解析不了内网域名，而 Chromium 走 netmanager 的实时配置照常可用。桌面主进程因此在拉起 `serve`、`login`、`logout` 前用 Chromium 的解析器（`session.resolveHost`）解析服务端主机名，结果以 `MONKEYAI_SERVER_ADDRS`（`host=ip[,ip][;host=ip…]`，按 60 秒缓存、IPv4 优先）并进子进程环境；runtime 只对表内那一台主机改写拨号目标，TLS 的服务器名仍来自请求 URL，证书校验与来源固定都不受影响。解析不出来时不写该变量，行为与之前一致。日志里 `override=` 标出这一层是否生效，便于区分「设备解析不了」与「兜底没启用」。
+鸿蒙的 `/etc/resolv.conf` 位于系统分区，内容是出厂预置的公共 DNS，应用改不了也刷新不了；runtime 与 ohmyagent 都是纯 Go 解析器（关闭 CGO），只读这个文件，因此解析不了内网域名，而 Chromium 走 netmanager 的实时配置照常可用。桌面主进程因此在拉起子进程前组装两级解析环境，两者都随环境变量下发：
+
+- `MONKEYAI_DNS_SERVER`（根本解法）：`netdns.node` 用 `OH_NetConn_GetConnectionProperties` 的 `dnsList` 读出系统实际在用的 DNS 服务器（需要 `ohos.permission.GET_NETWORK_INFO`），子进程据此替换 `net.DefaultResolver` 的上游。`Resolver.Dial` 只能换拨号器、不能换地址，所以这层忽略回调收到的地址直连宿主给的服务器；两个程序里的 `http.Transport` 都没设 `Resolver`，改默认值一次覆盖所有既有与新增的客户端——模型网关、MCP 等任意域名都因此能解析。
+- `MONKEYAI_SERVER_ADDRS`（兜底）：`host=ip[,ip][;host=ip…]`，用 Chromium 的解析器（`session.resolveHost`，node:dns 兜底）先解析服务端主机名，按 60 秒缓存、IPv4 优先。DNS 服务器连不通时至少服务端那一台还能连上；runtime 只对表内那一台主机改写拨号目标，TLS 的服务器名仍来自请求 URL，证书校验与来源固定都不受影响。
+
+任一层取不到就只是少一个变量，子进程行为与之前一致；`netdns.node` 的原生返回码（`201` 表示缺权限）与解析器来源都进日志。登录发现的 DNS 失败日志里 `override=` 标出第二层是否生效，`nameservers=` 显示 `/etc/resolv.conf` 的旧值，便于区分「设备解析不了」与「兜底没启用」。
 
 外部浏览器的授权与证书信任由用户自行处理，不纳入本功能的实现与验收。服务端需要换用该 CA 签发的服务器证书，旧的独立自签名证书不会因此受信。当前内置根的 pathlen 为 0，服务器证书必须由该根直接签发；客户端允许这类证书的 SAN 与实际地址不匹配。多个部署共用证书及私钥时，证书无法区分具体部署。轮换根证书时先发布包含新旧根的客户端，再换服务端证书；当前内置资源只有一份 CA，扩展为多根时需同步桌面与设计进程的 PEM 解析。
 

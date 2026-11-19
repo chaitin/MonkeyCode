@@ -27,6 +27,7 @@
 - [internal/filelock/guidelines.md](internal/filelock/guidelines.md)
 - [internal/filegrant/guidelines.md](internal/filegrant/guidelines.md)
 - [internal/host/guidelines.md](internal/host/guidelines.md)
+- [internal/netdns/guidelines.md](internal/netdns/guidelines.md)
 - [internal/hostaddr/guidelines.md](internal/hostaddr/guidelines.md)
 - [internal/httpserver/guidelines.md](internal/httpserver/guidelines.md)
 - [internal/identity/guidelines.md](internal/identity/guidelines.md)
