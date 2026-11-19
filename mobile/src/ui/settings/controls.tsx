@@ -554,6 +554,7 @@ function SettingsListItem({
   onLongPress,
   ...props
 }: React.ComponentProps<typeof ListGroup.Item>) {
+  const theme = useTheme();
   return (
     <ListGroup.Item
       {...props}
@@ -561,6 +562,9 @@ function SettingsListItem({
         explicitStyle([
           styles.listItem,
           typeof style === 'function' ? style(state) : style,
+          state.pressed && !props.disabled && (onPress || onLongPress)
+            ? { backgroundColor: theme.color.cardPressed }
+            : undefined,
         ])
       }
       onPress={

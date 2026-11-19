@@ -208,6 +208,7 @@ export function TaskSidebar({
                 />
                 <HapticPressable
                   testID="drawer-settings"
+                  iconFeedback
                   accessibilityRole="button"
                   accessibilityLabel={t('comp.openSettings')}
                   onPress={() => {
