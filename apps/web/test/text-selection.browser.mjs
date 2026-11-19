@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台、设置、账单、正文、白板与终端显示器，Vite 生产样式及 Chromium。
- * [OUTPUT]: 实际鼠标拖选、原生剪贴板、编辑与会话多选回归；覆盖 Markdown 待办正文和加粗片段的复制；文件链接和行内路径拖选不误开，单击与键盘仍可打开；点进预览或对话后全选不跨区。覆盖深浅主题，截图写临时目录。
+ * [OUTPUT]: 实际鼠标拖选、原生剪贴板、编辑与会话多选回归；核对混合嵌套 Markdown 列表的标记及待办换行后的文字位置，覆盖待办正文和加粗片段的复制；文件链接和行内路径拖选不误开，单击与键盘仍可打开；点进预览或对话后全选不跨区。覆盖深浅主题，截图写临时目录。
  * [POS]: 独立运行 node apps/web/test/text-selection.browser.mjs；加 --files-only 只核对文件引用；只使用合成数据，不连接真实账号或执行命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -150,6 +150,18 @@ try {
     const chatText = chat.getByText('对话正文可全选', { exact: true })
     const pendingTask = chat.getByText('选出今天最重要的一件事，写清完成标准', { exact: true })
     const completedText = chat.locator('strong')
+    const markers = await chat.locator('.markdown li').evaluateAll(items => items.map(item => getComputedStyle(item).listStyleType))
+    assert.deepEqual(markers, ['none', 'disc', 'none', 'disc', 'none', 'decimal'], '无序待办用复选框，普通项与有序项保留各自的标记')
+    const layout = await pendingTask.evaluate(node => {
+      const checkbox = node.closest('li').querySelector('input[type="checkbox"]')
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const lines = Array.from(range.getClientRects(), rect => ({ top: rect.top, left: rect.left }))
+      return { lines, checkboxRight: checkbox.getBoundingClientRect().right }
+    })
+    assert.ok(new Set(layout.lines.map(line => line.top)).size > 1, '窄栏待办实际发生换行')
+    assert.ok(layout.lines.every(line => line.left >= layout.checkboxRight), '每行文字均位于复选框右侧')
+    checks += 3
     await previewText.click()
     await style(previewText, 'text')
     await style(chatText, 'none')
