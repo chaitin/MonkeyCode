@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖平台 NativeView、固定应用 HTML 和当前编辑状态。
- * [OUTPUT]: 按内容调高的输入条、可滚动属性面板、独立编号及带画面复制入口、原生成功提示和悬浮提示的持续工具条；最小 binding 转交真实用户动作。
+ * [INPUT]: 依赖平台 NativeView、固定应用 HTML、可信工作台主题变量、宿主原生明暗状态和当前编辑状态。
+ * [OUTPUT]: 同步应用明暗/命名主题和预设/自定义按钮色的输入条、属性面板及工具条；保留独立编号、画面复制反馈和悬浮提示，最小 binding 转交真实用户动作。
  * [POS]: 不加载远程资源、不提供 preload 或完整宿主桥，两代 Electron 共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
-import type { Rectangle } from 'electron'
+import { nativeTheme, type Rectangle, type WebContents } from 'electron'
 import { desktopPlatform, type NativeView } from '../../platform'
 import { ANNOTATION_PROPERTY_FIELDS, type AnnotationProperties, type AnnotationPropertyField } from './annotation-properties'
 export interface AnnotationSurfaceState { text?: string; number?: number; editing?: boolean; busy?: boolean; error?: string; notice?: string; count?: number; hidden?: boolean; confirm?: boolean; anchor?: string; properties?: AnnotationProperties | null; maxHeight?: number }
@@ -17,7 +17,9 @@ export class AnnotationSurface {
   private disposed = false
   private visibilityGeneration = 0
   private ready: Promise<void>
-  constructor(ownerId: number, kind: 'editor' | 'toolbar' | 'marker', private notify: (event: AnnotationSurfaceAction) => void) {
+  private themeGeneration = 0
+  private stopFollowingTheme?: () => void
+  constructor(ownerId: number, kind: 'editor' | 'toolbar' | 'marker', private notify: (event: AnnotationSurfaceAction) => void, themeOwner?: WebContents) {
     this.view = desktopPlatform().createView(ownerId, 'annotation-surface-' + randomUUID(), { detachWhenHidden: true })
     this.view.setBackgroundColor('#00000000')
     const contents = this.view.webContents
@@ -42,8 +44,30 @@ export class AnnotationSurface {
       await contents.debugger.sendCommand('Runtime.addBinding', { name: this.binding, executionContextId: this.contextId })
       const result = await contents.debugger.sendCommand('Runtime.evaluate', { contextId: this.contextId, expression: '(' + surfaceRuntime.toString() + ')(' + JSON.stringify(this.binding) + ',' + JSON.stringify(kind) + ',' + JSON.stringify(ANNOTATION_PROPERTY_FIELDS) + ')' })
       if (result.exceptionDetails) throw new Error('批注界面初始化失败')
+      if (kind !== 'marker') {
+        // 原生主题不保证已加载的独立视图重算媒体查询，显式推送并同步可信工作台的实际主题变量。
+        const { onPrefsChanged } = await import('../prefs')
+        if (this.disposed) return
+        const refresh = () => { void this.applyTheme(themeOwner).catch(() => {}) }
+        const unsubscribe = onPrefsChanged((_next, patch) => {
+          if (['theme', 'accent', 'customAccent'].some(key => Object.hasOwn(patch, key))) refresh()
+        })
+        nativeTheme.on('updated', refresh)
+        this.stopFollowingTheme = () => { unsubscribe(); nativeTheme.off('updated', refresh) }
+        await this.applyTheme(themeOwner)
+      }
     })()
     void this.ready.catch(() => { if (!this.disposed) this.notify({ type: 'failed' }) })
+  }
+  private async applyTheme(owner?: WebContents) {
+    const generation = ++this.themeGeneration
+    const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+    const variables: Record<string, string> = owner && !owner.isDestroyed()
+      ? await owner.executeJavaScript('(' + applicationTheme.toString() + ')()') : {}
+    if (this.disposed || generation !== this.themeGeneration) return
+    await this.view.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
+    if (this.disposed || generation !== this.themeGeneration) return
+    await this.view.webContents.debugger.sendCommand('Runtime.evaluate', { contextId: this.contextId, expression: 'Object.entries(' + JSON.stringify(variables) + ').forEach(([name,value])=>document.documentElement.style.setProperty(name,value))' })
   }
   async update(state: AnnotationSurfaceState) {
     await this.ready
@@ -67,7 +91,36 @@ export class AnnotationSurface {
   }
   bounds(bounds: Rectangle) { if (!this.disposed) { this.view.setBounds(bounds); this.view.setBorderRadius(0) } }
   hide() { this.visibilityGeneration++; if (!this.disposed) this.view.setVisible(false) }
-  dispose() { if (this.disposed) return; this.disposed = true; this.view.dispose() }
+  dispose() { if (this.disposed) return; this.disposed = true; this.stopFollowingTheme?.(); this.view.dispose() }
+}
+// 只在可信应用页面读取；不把被批注网页的样式或脚本带入浮层。
+async function applicationTheme(): Promise<Record<string, string>> {
+  // 偏好广播后等待布局阶段写完根节点；隐藏工作台用超时兜底，不阻塞浮层创建。
+  await new Promise<void>(resolve => {
+    const timer = setTimeout(resolve, 100)
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve() }))
+  })
+  const style = getComputedStyle(document.documentElement)
+  const mapping: Record<string, string> = {
+    '--popover': '--popover', '--popover-foreground': '--popover-foreground',
+    '--muted': '--muted', '--muted-foreground': '--muted-foreground',
+    '--border': '--border', '--input': '--input', '--ring': '--ring',
+    '--primary': '--primary', '--primary-foreground': '--primary-foreground',
+    '--primary-hover': '--primary-hover', '--selection-foreground': '--primary-text',
+    '--hover': '--accent', '--active': '--accent', '--selection': '--accent',
+  }
+  const context = document.createElement('canvas').getContext('2d')!
+  const result: Record<string, string> = {}
+  for (const [name, source] of Object.entries(mapping)) {
+    let value = style.getPropertyValue(source).trim()
+    if (!value) continue
+    if (name === '--input' && value === 'transparent') value = style.getPropertyValue('--border').trim()
+    // 将应用已解析的颜色落成两代内核都能读取的 sRGB，不复制 oklch 或运行时 var 表达式。
+    context.clearRect(0, 0, 1, 1); context.fillStyle = value; context.fillRect(0, 0, 1, 1)
+    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
+    result[name] = 'rgba(' + [r, g, b, a! / 255].join(',') + ')'
+  }
+  return result
 }
 function surfaceHtml(kind: 'editor' | 'toolbar' | 'marker') {
   const icon = (path: string) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg>'
@@ -102,95 +155,97 @@ function propertyFieldsHtml() {
   for (const group of ['padding','margin']) html += '<div class="property-row spacing-row"><button type="button" class="spacing-label" data-action="spacing-' + group + '" aria-expanded="false">' + (group === 'padding' ? '内边距' : '外边距') + ' <span>›</span></button><div class="spacing-controls" data-spacing="' + group + '">' + ANNOTATION_PROPERTY_FIELDS.filter(field => field.group === group).map((field,index) => '<label><small>' + ['上','右','下','左'][index] + '</small>' + control(field) + '</label>').join('') + '</div></div>'
   return html
 }
+// 独立视图的安全兜底配色；实际主题和按钮颜色从可信应用页面同步。
 const SURFACE_CSS = `
+:root{color-scheme:light;--primary:#262626;--primary-foreground:#fafafa;--primary-hover:#464646;--popover:#fff;--popover-foreground:#252525;--muted:#f5f5f5;--muted-foreground:#737373;--border:#e5e5e5;--input:#d4d4d4;--ring:#8a8a8a;--border-floating:rgba(0,0,0,.05);--shadow-floating:0 4px 24px rgba(0,0,0,.08);--shadow-tooltip:0 2px 10px rgba(0,0,0,.06);--hover:rgba(0,0,0,.045);--active:rgba(0,0,0,.08);--scrollbar:#b8b8b8;--selection:#e8f1ff;--selection-foreground:#1d5fbf;--destructive:#b42318;--success:#237345}
+@media(prefers-color-scheme:dark){
+:root{color-scheme:dark;--primary:#e5e5e5;--primary-foreground:#262626;--primary-hover:#b9b9b9;--popover:#363636;--popover-foreground:#dfdfdf;--muted:#2d2d2d;--muted-foreground:#b8b8b8;--border:#484848;--input:#595959;--border-floating:rgba(255,255,255,.08);--shadow-floating:0 4px 24px rgba(0,0,0,.2);--shadow-tooltip:0 2px 10px rgba(0,0,0,.16);--hover:rgba(255,255,255,.1);--active:rgba(255,255,255,.16);--scrollbar:#707070;--selection:#414955;--selection-foreground:#aacdff;--destructive:#ffb4a9;--success:#b2e4c0}
+}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
 body{padding:8px;font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
 button,textarea{font:inherit}
 button{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;cursor:pointer;transition:background-color .12s,color .12s,opacity .12s}
-button:hover{background:rgba(0,0,0,.045)}
-button:focus-visible{outline:2px solid #2f93ff;outline-offset:2px}
+button:hover{background:var(--hover)}
+button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 button:disabled{opacity:.42;cursor:default}
 button svg{width:17px;height:17px;pointer-events:none}
-.shell{width:100%;box-shadow:0 2px 5px rgba(0,0,0,.08),0 5px 16px rgba(0,0,0,.1)}
+.shell{width:100%;box-shadow:var(--shadow-floating)}
 .marker-badge{width:26px;height:26px;border:2px solid white;border-radius:8px;background:#2f93ff;color:white;font:600 12px/22px sans-serif;text-align:center;box-shadow:0 1px 4px #0004;user-select:none}
-.editor{margin:0;padding:7px 8px;border:1px solid rgba(0,0,0,.045);border-radius:24px;background:#fff;color:#292929}
+.editor{margin:0;padding:7px 8px;border:1px solid var(--border-floating);border-radius:24px;background:var(--popover);color:var(--popover-foreground)}
 .input-row{display:flex;align-items:center;gap:7px;min-height:30px}
-#options{width:25px;color:#8d9095}
-#options:hover,#options[aria-expanded="true"]{color:#42464d;background:#f3f4f6}
-textarea{display:block;flex:1;min-width:0;width:100%;min-height:30px;max-height:108px;resize:none;border:0;outline:none;background:transparent;color:#303236;padding:5px 0;font:13px/20px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
-textarea::placeholder{color:#b4b6ba}
-.save.primary{width:28px;height:28px;align-self:flex-end;border-radius:50%;background:#2e76d9;color:#fff;margin-bottom:1px}
-.save.primary:hover{background:#2467c4}
-.save.primary:disabled{opacity:1;background:#aeafb1;color:#fff}
+#options{width:25px;color:var(--muted-foreground)}
+#options:hover,#options[aria-expanded="true"]{color:var(--popover-foreground);background:var(--muted)}
+textarea{display:block;flex:1;min-width:0;width:100%;min-height:30px;max-height:108px;resize:none;border:0;outline:none;background:transparent;color:var(--popover-foreground);padding:5px 0;font:13px/20px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+textarea::placeholder{color:var(--muted-foreground)}
+.save.primary{width:28px;height:28px;align-self:flex-end;border-radius:50%;background:var(--primary);color:var(--primary-foreground);margin-bottom:1px}
+.save.primary:hover{background:var(--primary-hover)}
+.save.primary:disabled{opacity:.42}
 .save svg{width:16px;height:16px}
-.editor.properties-open{padding:7px 0 0;background:#2e2e2e;color:#b5b5b5;border-color:rgba(255,255,255,.08);overflow:hidden}
+.editor.properties-open{padding:7px 0 0;overflow:hidden}
 .properties-open .input-row{padding:0 10px 5px}
-.properties-open #options{background:#414141;color:#b8b8b8;border-radius:50%}
-.properties-open textarea{color:#e4e4e4}
-.properties-open textarea::placeholder{color:#858585}
+.properties-open #options{background:var(--muted);color:var(--popover-foreground);border-radius:50%}
 #editor-menu{font-size:12px;line-height:18px}
-.property-heading{height:28px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:#393939}
-.property-heading code{font:11px ui-monospace,SFMono-Regular,Consolas,monospace;color:#a9a9a9}
-#editor-drag{width:22px;height:24px;color:#979797;cursor:grab;font-size:17px}
+.property-heading{height:28px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:var(--muted)}
+.property-heading code{font:11px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--muted-foreground)}
+#editor-drag{width:22px;height:24px;color:var(--muted-foreground);cursor:grab;font-size:17px}
 #editor-drag:active{cursor:grabbing}
 #property-fields{max-height:220px;overflow-y:auto;overflow-x:hidden;padding:2px 14px 8px}
 #property-fields::-webkit-scrollbar{width:5px}
-#property-fields::-webkit-scrollbar-thumb{background:#555;border-radius:4px}
+#property-fields::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:4px}
 .property-row{display:flex;align-items:center;gap:8px;min-height:36px}
-.property-section{border-top:1px solid #414141;padding-top:7px;margin-top:5px}
+.property-section{border-top:1px solid var(--border);padding-top:7px;margin-top:5px}
 .property-label{flex:1;min-width:0;white-space:nowrap}
-.property-control{display:flex;align-items:center;min-width:0;width:156px;height:29px;border:1px solid #505050;border-radius:10px;overflow:hidden}
-.property-control input,.property-control select{width:100%;min-width:0;height:27px;border:0;outline:none;background:transparent;color:#b9b9b9;padding:0 10px;font:11px ui-monospace,SFMono-Regular,Consolas,monospace;text-overflow:ellipsis}
-.property-control:focus-within{border-color:#8a8a8a}
+.property-control{display:flex;align-items:center;min-width:0;width:156px;height:29px;border:1px solid var(--input);border-radius:10px;overflow:hidden}
+.property-control input,.property-control select{width:100%;min-width:0;height:27px;border:0;outline:none;background:transparent;color:var(--popover-foreground);padding:0 10px;font:11px ui-monospace,SFMono-Regular,Consolas,monospace;text-overflow:ellipsis}
+.property-control:focus-within{border-color:var(--ring)}
 .property-control input:disabled{opacity:.4}
-.property-control select{color-scheme:dark;padding-right:2px}
-.property-control select option{background:#303030;color:#ddd}
+.property-control select{padding-right:2px}
+.property-control select option{background:var(--popover);color:var(--popover-foreground)}
 .property-control input.color-swatch{width:23px;min-width:23px;height:21px;padding:0;margin-left:6px;border-radius:7px;cursor:pointer}
 .color-swatch::-webkit-color-swatch-wrapper{padding:0}
 .color-swatch::-webkit-color-swatch{border:0;border-radius:6px}
-.property-unit{padding-right:11px;color:#969696;font:11px ui-monospace,SFMono-Regular,Consolas,monospace}
-#aspect{width:20px;height:24px;margin-right:auto;color:#858585}
-#aspect[aria-pressed="true"]{color:#9fc6ff;background:#414955}
-.spacing-label{width:88px;justify-content:flex-start;gap:5px;height:28px;font-size:12px;color:#b5b5b5}
+.property-unit{padding-right:11px;color:var(--muted-foreground);font:11px ui-monospace,SFMono-Regular,Consolas,monospace}
+#aspect{width:20px;height:24px;margin-right:auto;color:var(--muted-foreground)}
+#aspect[aria-pressed="true"]{color:var(--selection-foreground);background:var(--selection)}
+.spacing-label{width:88px;justify-content:flex-start;gap:5px;height:28px;font-size:12px;color:var(--popover-foreground)}
 .spacing-label[aria-expanded="true"] span{transform:rotate(90deg)}
-.spacing-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;min-width:0;border:1px solid #505050;border-radius:10px;overflow:hidden}
+.spacing-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;min-width:0;border:1px solid var(--input);border-radius:10px;overflow:hidden}
 .spacing-controls label{min-width:0;text-align:center}
-.spacing-controls label+label{border-left:1px solid #464646}
-.spacing-controls small{display:none;font-size:9px;color:#8f8f8f}
+.spacing-controls label+label{border-left:1px solid var(--border)}
+.spacing-controls small{display:none;font-size:9px;color:var(--muted-foreground)}
 .spacing-controls.expanded small{display:block}
 .spacing-controls .property-control{width:100%;border:0;border-radius:0}
 .spacing-controls input{padding:0 3px;text-align:center}
 .spacing-controls .property-unit{display:none}
-.property-footer{height:42px;border-top:1px solid #424242;display:flex;align-items:center;gap:8px;padding:6px 10px}
-.property-footer .property-cancel{width:auto;height:26px;padding:0 9px;border:1px solid #555;border-radius:14px;color:#d0d0d0;font-size:12px}
-.property-footer #delete{width:auto;height:25px;padding:0 5px;color:#e0a29b;font-size:11px}
+.property-footer{height:42px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;padding:6px 10px}
+.property-footer .property-cancel{width:auto;height:26px;padding:0 9px;border:1px solid var(--input);border-radius:14px;color:var(--popover-foreground);font-size:12px}
+.property-footer #delete{width:auto;height:25px;padding:0 5px;color:var(--destructive);font-size:11px}
 .property-footer .save{margin-left:auto}
-#properties-unavailable{padding:12px 14px;margin:0;font-size:12px;color:#aaa}
+#properties-unavailable{padding:12px 14px;margin:0;font-size:12px;color:var(--muted-foreground)}
 @media(max-width:300px){.property-control{width:132px}.property-label{font-size:11px}.spacing-label{width:70px}.property-row{gap:5px}#property-fields{padding-left:10px;padding-right:10px}}
-.toolbar{padding:6px 7px;border:1px solid rgba(255,255,255,.07);border-radius:12px;background:#2e2e2e;color:#d8d8d8}
+.toolbar{padding:6px 7px;border:1px solid var(--border-floating);border-radius:12px;background:var(--popover);color:var(--popover-foreground)}
 nav{display:flex;align-items:center;gap:5px;min-height:30px}
-.toolbar button:hover{background:rgba(255,255,255,.1);color:#fff}
-.toolbar button:active{background:rgba(255,255,255,.16)}
-.toolbar button:disabled{color:#a5a5a5}
-#drag{width:15px;color:#9b9b9b;cursor:grab}
+.toolbar button:hover{background:var(--hover);color:var(--popover-foreground)}
+.toolbar button:active{background:var(--active)}
+.toolbar button:disabled{color:var(--muted-foreground)}
+#drag{width:15px;color:var(--muted-foreground);cursor:grab}
 #drag:active{cursor:grabbing}
-#count{flex-shrink:0;white-space:nowrap;margin-right:4px;color:#e4e4e4;font-size:12px;letter-spacing:.1px}
+#count{flex-shrink:0;white-space:nowrap;margin-right:4px;color:var(--popover-foreground);font-size:12px;letter-spacing:.1px}
 .actions{display:flex;align-items:center;gap:4px;margin-left:auto}
-.toolbar #send{width:auto;min-width:45px;padding:0 11px;border-radius:11px;background:#2c6ed5;color:#fff;font-size:12px;font-weight:500}
-.toolbar #send:hover{background:#397fe5}
+.toolbar #send{width:auto;min-width:45px;padding:0 11px;border-radius:11px;background:var(--primary);color:var(--primary-foreground);font-size:12px;font-weight:500}
+.toolbar #send:hover{background:var(--primary-hover)}
 .toolbar #send:disabled{opacity:.42}
-.toolbar [data-action="close"]{width:23px;color:#b7b7b7}
+.toolbar [data-action="close"]{width:23px;color:var(--muted-foreground)}
 .toolbar [data-action="close"] svg{width:14px;height:14px}
-i{height:16px;border-left:1px solid #575757;margin:0 2px}
+i{height:16px;border-left:1px solid var(--input);margin:0 2px}
 #confirm{align-items:center;justify-content:flex-end;gap:4px;flex:1;white-space:nowrap;font-size:11px}
 #confirm:not([hidden]){display:flex}
 #confirm button{width:auto;padding:0 8px;font-size:11px}
-#confirm button:first-of-type{color:#ffb4a9}
-#error,#notice{margin:7px 6px 2px;color:#bd483b;font-size:11px;line-height:17px;max-height:36px;overflow:auto;overflow-wrap:anywhere}
-.toolbar #error{color:#ffb4a9}
-#notice{color:#b2e4c0}
-#toolbar-tooltip{position:fixed;top:8px;left:8px;z-index:1;width:max-content;max-width:calc(100% - 16px);padding:6px 9px;border:1px solid #555;border-radius:7px;background:#252525;color:#f5f5f5;box-shadow:0 2px 8px #0003;font-size:12px;line-height:18px;overflow-wrap:anywhere;pointer-events:none}
+#confirm button:first-of-type{color:var(--destructive)}
+#error,#notice{margin:7px 6px 2px;color:var(--destructive);font-size:11px;line-height:17px;max-height:36px;overflow:auto;overflow-wrap:anywhere}
+#notice{color:var(--success)}
+#toolbar-tooltip{position:fixed;top:8px;left:8px;z-index:1;width:max-content;max-width:calc(100% - 16px);padding:6px 9px;border:1px solid var(--border);border-radius:7px;background:var(--popover);color:var(--popover-foreground);box-shadow:var(--shadow-tooltip);font-size:12px;line-height:18px;overflow-wrap:anywhere;pointer-events:none}
 [hidden]{display:none!important}
 @media(max-width:340px){nav{gap:2px}.toolbar{padding-left:5px;padding-right:5px}#count{font-size:11px;margin-right:2px}.actions{gap:1px}.toolbar button{width:24px}#drag{width:12px}.toolbar #send{min-width:40px;padding:0 7px}i{margin:0}}
 @media(max-width:300px){#count .caption{display:none}}

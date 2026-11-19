@@ -179,12 +179,12 @@ export class BrowserAnnotationSession {
   private async showToolbar(error?: string, notice?: string) {
     if (error !== undefined) this.toolbarError = error
     if (!this.active || !this.visible || this.disposed) return
-    this.toolbar ??= new AnnotationSurface(this.owner.id, 'toolbar', event => { void this.toolbarAction(event).catch(error => this.showToolbar(this.error(error)).catch(() => this.stop())) })
+    this.toolbar ??= new AnnotationSurface(this.owner.id, 'toolbar', event => { void this.toolbarAction(event).catch(error => this.showToolbar(this.error(error)).catch(() => this.stop())) }, this.owner.webContents)
     await this.toolbar.show(this.toolbarBounds(), { count: this.count(), hidden: this.hidden, busy: Boolean(this.pending) || this.capturing, error: this.toolbarError, ...(notice !== undefined ? { notice } : {}) }, false, this.zoom())
   }
   private async showEditor(focus: boolean, error?: string) {
     if (!this.current || !this.active || !this.visible || !this.pointVisible || this.disposed) return
-    this.editor ??= new AnnotationSurface(this.owner.id, 'editor', event => { this.editorActions = this.editorActions.then(() => this.editorAction(event)).catch(error => this.showEditor(false,this.error(error)).catch(() => this.stop())) })
+    this.editor ??= new AnnotationSurface(this.owner.id, 'editor', event => { this.editorActions = this.editorActions.then(() => this.editorAction(event)).catch(error => this.showEditor(false,this.error(error)).catch(() => this.stop())) }, this.owner.webContents)
     const current = this.current
     // 网页样式或顶层弹窗不能盖住正在编辑的编号；截图仍只捕获原网页。
     this.pin ??= new AnnotationSurface(this.owner.id,'marker',() => {})

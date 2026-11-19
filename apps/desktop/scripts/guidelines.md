@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `browser-annotation-theme-smoke.mjs`：真实生产批注浮层经偏好写入验证浅色、深色、世纪蓝、质感灰和系统主题；检查首次输入条、展开属性、原生下拉控件、提示及状态文字的对比度，以及八种预设/自定义按钮色的正常、悬停和禁用态；切换后草稿/焦点保留，保存明暗截图；--legacy 使用 Electron 22，不替代 Win7 实机。
+
 - `browser-annotation-tooltips-smoke.mjs`：隔离真实批注会话及可信工具条；验证七个按钮悬浮提示、禁用发送、隐藏/显示文案、键盘焦点、Escape 仅收起提示、窄视口不裁切及按钮屏幕位置稳定；--legacy 使用 Electron 22，不访问用户网页。
 
 - `browser-annotation-visibility.test.mjs`：运行生产隔离装饰层，暂停 RAF 后验证清洁底图捕获恢复与新编号同步定位；主动隐藏和离屏仍优先；真实工具条 DOM 验证成功提示不会被普通更新清除，定时结束只收起提示。
