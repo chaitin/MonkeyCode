@@ -5,7 +5,7 @@
   "name": "electron",
   "description": "百智办公 (MonkeyAI) Entry",
   "main": "",
-  "version": "26.1119.1",
+  "version": "26.1119.2",
   "dependencies": {
     "web_engine": "file:../web_engine"
   }
