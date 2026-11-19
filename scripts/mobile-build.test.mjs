@@ -100,9 +100,10 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
   assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'ios', 'ohos'])
-  // 不再断言每个 job 的 runs-on：android 一天里在 macOS 与 linux runner 之间来回搬过两次，
-  // 断言只会让改 runner 的提交多一处容易漏改的地方。
+  // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；desktop 由 matrix 决定。
+  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}' }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
+    assert.deepEqual(job['runs-on'], runners[platform], `${platform} 的构建机器不符合预期`)
     if (platform === 'ohos') {
       // 鸿蒙改成手动开关：main/tag 一律跳过，不按分支判断。
       assert.match(job.if, /workflow_dispatch/)
@@ -144,10 +145,12 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // 宿主机目录不存在时 Docker 会建一个 root 所有的空目录，容器用户写不进去：要先用 sudo 建好。
   const sdkDir = android.steps.find(step => step.name === '准备 Android 构建目录')
   for (const dir of ['/opt/android-sdk', '/ci-cache/gradle']) assert.match(sdkDir.run, new RegExp(dir.replace(/[/\\]/g, '\\$&')))
-  assert.match(sdkDir.run, /sudo -n install -d -m 0775/)
-  assert.match(sdkDir.run, /sudo -n chown -R "\$\(id -u\):\$\(id -g\)"/)
+  assert.match(sdkDir.run, /for dir in \/opt\/android-sdk \/ci-cache\/gradle/)
+  assert.match(sdkDir.run, /sudo -n install -d -m 0775 "\$dir"/)
+  assert.match(sdkDir.run, /sudo -n chown -R "\$\(id -u\):\$\(id -g\)" "\$dir"/)
   // 目录必须在 checkout 之前建好：容器里 checkout 之后就轮不到这一步了。
   assert.ok(android.steps.indexOf(sdkDir) < android.steps.findIndex(step => step.uses?.startsWith('actions/checkout@')), '构建目录要在 checkout 之前准备好')
+  // 预热步骤也会调 ./gradlew，按 assembleRelease 认真正的构建步骤。
   const build = android.steps.find(step => step.run?.includes('assembleRelease') && step.env?.APP_BUILD_MODE)
   assert.equal(build.env.APP_BUILD_MODE, 'prod')
   assert.equal(build.env.APP_VERSION, '${{ steps.version.outputs.version }}')
@@ -253,10 +256,12 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.equal(ohosBuild.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
   const releaseWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
   const releaseOhos = releaseWorkflow.jobs.ohos
-  // tag 出包统一由 build.yml 负责：desktop.yml 只能手动触发，鸿蒙还要额外勾 run-ohos 才跑，
-  // 避免同一个 tag 上两边各出一份 HAP、产物归属不清。
+  // 备用工作流不跟随 tag；鸿蒙只在手动启动且显式勾选时构建。
   assert.equal(releaseWorkflow.on.push, undefined, 'desktop.yml 不再跟随 tag 自动触发')
   assert.deepEqual(Object.keys(releaseWorkflow.on), ['workflow_dispatch'])
+  const gate = releaseWorkflow.on.workflow_dispatch.inputs['run-ohos']
+  assert.equal(gate.type, 'boolean')
+  assert.equal(gate.default, false)
   assert.equal(releaseOhos.if, '${{ inputs.run-ohos }}', '备用鸿蒙 job 只在显式勾选时执行')
   const releaseOhosBuild = releaseOhos.steps.find(step => step.name === 'Package HAP and APP')
   assert.equal(releaseOhosBuild.env.APP_RELEASE_URL, ohosBuild.env.APP_RELEASE_URL)
@@ -335,8 +340,5 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   }
 
   // 相同目标已经并进 build.yml，desktop.yml 的 build job 临时停用，避免重复构建。
-  // 鸿蒙 job 保留，但只在本 workflow 手动触发且显式勾选 run-ohos 时执行。
-  const desktopWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
-  assert.equal(desktopWorkflow.jobs.build.if, '${{ false }}', 'desktop.yml 的 build job 应处于停用状态')
-  assert.equal(desktopWorkflow.jobs.ohos.if, '${{ inputs.run-ohos }}', 'desktop.yml 的 ohos job 只按勾选执行')
+  assert.equal(releaseWorkflow.jobs.build.if, '${{ false }}', '备用桌面构建应保持停用')
 })
