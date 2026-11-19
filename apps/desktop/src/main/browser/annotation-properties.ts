@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前文档的单个元素锚点和可信属性表单的有界值。
- * [OUTPUT]: 属性回显、可暂停恢复的未保存预览及普通文字变更说明。
+ * [OUTPUT]: 属性回显、可暂停恢复的未保存预览、当前空文本预览判定及普通文字变更说明。
  * [POS]: 不读取整页结构；只允许固定文本/样式字段，不执行 HTML、脚本或资源地址。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -132,6 +132,10 @@ export function annotationPropertyRuntime(resolve: (anchor: string) => Element |
   }
   return {
     read, update,
+    hasEmptyText(anchor: string) {
+      const current = entries.get(anchor), text = (current?.suspended ? current.saved : current?.patch)?.get('text')
+      return preview && text !== undefined && !text.trim()
+    },
     suspend(anchor: string) { const current = entries.get(anchor); if (current) { current.suspended = true; render(current.element) } },
     resume(anchor: string) { const current = entries.get(anchor); if (current) { current.suspended = false; render(current.element) } },
     checkpoint(anchor: string) { const current = entry(anchor); if (current) current.saved = new Map(current.patch) },

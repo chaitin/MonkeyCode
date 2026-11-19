@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原生网页、共享调试租约、真实指针及受限属性编辑值。
- * [OUTPUT]: 箭头点选/拖选、有界目标证据快照、同步编号、真实悬入选取区的键盘焦点请求、空格完整点击放行、组合输入保护及目标失效通知。
+ * [OUTPUT]: 箭头点选/拖选、有界目标证据快照、同步编号、空文本预览的编辑定位保留、真实悬入选取区的键盘焦点请求、空格完整点击放行、组合输入保护及目标失效通知。
  * [POS]: 第三方页的隔离装饰层；不接收批注正文、底图或消息发送能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -262,8 +262,15 @@ function pageRuntime(binding: string, createProperties: typeof annotationPropert
     const a = anchors.get(anchor)
     if (!a) return null
     if (a.element && !a.element.isConnected) return null
-    const r = a.element?.getBoundingClientRect() ?? { left: a.x - scrollX, top: a.y - scrollY, width: a.width, height: a.height }
-    if (r.width <= 0 || r.height <= 0) return null
+    let r = a.element?.getBoundingClientRect() ?? { left: a.x - scrollX, top: a.y - scrollY, width: a.width, height: a.height }
+    if (r.width <= 0 || r.height <= 0) {
+      // 清空行内文本会收缩布局，但不应关闭它自己的编辑器；真正隐藏或移除仍失效。
+      if (!a.element || !properties.hasEmptyText(anchor) || !a.element.getClientRects().length) return null
+      const visibility = getComputedStyle(a.element).visibility
+      if (visibility === 'hidden' || visibility === 'collapse') return null
+      r = { left: r.left, top: r.top, width: r.width || a.width, height: r.height || a.height }
+    }
+    a.width = r.width; a.height = r.height
     return { x: r.left + r.width * a.rx, y: r.top + r.height * a.ry, left: r.left, top: r.top, width: r.width, height: r.height }
   }
   const place = (element: HTMLElement, r: { left: number; top: number; width: number; height: number }) => { element.style.left = r.left + 'px'; element.style.top = r.top + 'px'; element.style.width = r.width + 'px'; element.style.height = r.height + 'px' }
