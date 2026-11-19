@@ -714,6 +714,7 @@ export const thTH = {
   },
 
   comp: {
+    cloudComputer: 'คอมพิวเตอร์คลาวด์',
     codeSource: 'ซอร์สของ {name}',
     notPreviewable: 'ดูตัวอย่างไม่ได้',
     binaryNoPreview: 'ไฟล์ไบนารี ยังไม่รองรับการดูตัวอย่าง',
@@ -1320,6 +1321,9 @@ export const thTH = {
     chatAlignTop: 'จัดบทสนทนาชิดด้านบน',
     chatAlignTopHint:
       'บทสนทนาสั้นจะเริ่มจากด้านบนของรายการเหมือนอ่านเอกสาร ปิดเพื่อให้ชิดเหนือช่องพิมพ์',
+    messageAnchorBubble: 'แสดงป้ายระบุข้อความ',
+    messageAnchorBubbleHint:
+      'ขณะอ่านคำตอบยาว จะแสดงคำถามที่เกี่ยวข้องด้านบน แตะเพื่อกลับไปยังข้อความนั้น',
     motionReduced: 'ลดแอนิเมชัน',
     motionReducedHint: 'ลดการเปลี่ยนหน้าและแอนิเมชันการขยาย',
     haptics: 'การสั่นตอบสนอง',

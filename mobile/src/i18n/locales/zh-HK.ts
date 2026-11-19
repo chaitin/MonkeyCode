@@ -697,6 +697,7 @@ export const zhHK = {
   },
 
   comp: {
+    cloudComputer: '雲電腦',
     codeSource: '{name} 原始碼',
     notPreviewable: '睇唔到',
     binaryNoPreview: '二進位檔案，暫時唔支援預覽',
@@ -1302,6 +1303,9 @@ export const zhHK = {
     chatAlignTop: '對話頂部對齊',
     chatAlignTopHint:
       '對話內容較少時由清單頂部開始排，似睇文件；熄咗就貼住輸入框上方。',
+    messageAnchorBubble: '顯示訊息定位氣泡',
+    messageAnchorBubbleHint:
+      '回覆較長時，向上捲動會喺頂部顯示對應提問，點一下返去嗰條訊息。',
     motionReduced: '精簡動效',
     motionReducedHint: '減少頁面切換同內容收展動畫。',
     haptics: '震動回饋',

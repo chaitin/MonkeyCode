@@ -292,6 +292,8 @@ function wireDeviceSource(session: AuthSession | null): void {
     // 缓存按「服务器 + 用户 + 设备」隔离，userId 必须一起注入
     userId: session.userId,
     getToken: () => auth.accessToken(),
+    // 没有 environment:read 的旧授权查不到云电脑，跳过而不是每轮吃 403
+    scopes: session.scopes,
   });
 }
 
@@ -1725,6 +1727,7 @@ function AppShell({
               currentDevice?.displayName || t('app.selectDevice')
             }
             devicePlatform={currentDevice?.platform}
+            deviceCloud={currentDevice?.cloud}
             deviceOnline={Boolean(
               currentDevice && isConnectable(currentDevice),
             )}

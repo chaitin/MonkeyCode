@@ -1,13 +1,17 @@
 /**
- * [INPUT]: 依赖 src/api/devices 的目录拉取、src/api/tickets 的票据管理与 React 订阅原语。
- * [OUTPUT]: 提供设备列表缓存、30 秒静默刷新、useDevices 钩子与 DeviceService 实现。
- * [POS]: 设备名单与票据的唯一来源；界面只读它，不自己发请求。
+ * [INPUT]: 依赖 src/api/devices 的目录拉取、src/api/environments 的云电脑列表、src/api/tickets 的票据管理与 React 订阅原语。
+ * [OUTPUT]: 提供设备列表缓存（含云电脑标记）、30 秒静默刷新、useDevices 钩子与 DeviceService 实现。
+ * [POS]: 设备名单与票据的唯一来源；界面只读它，不自己发请求。云电脑只给设备打标，不改变连接与票据路径。
  * [PROTOCOL]: 刷新节奏与 stale 阈值见 docs/IMPLEMENTATION-PLAN.md 第 13.4 节。
  */
 
 import { useCallback, useEffect, useState } from 'react';
 
 import { listDevices } from '../api/devices';
+import {
+  environmentMachineIds,
+  listCloudEnvironments,
+} from '../api/environments';
 import { resetTaskAttention } from './attention';
 import { resetTaskUnread } from './reply-alerts';
 import { resetReportedReads } from './task-reads';
@@ -36,6 +40,11 @@ export interface DeviceSource {
   userId: string;
   /** 取当前 access token；允许异步，内部会等它 */
   getToken: () => string | Promise<string>;
+  /**
+   * 登录时授予的权限。含 `environment:read` 才会查询云电脑；
+   * 旧授权缺少该权限时跳过，避免每轮刷新都收一次 403。
+   */
+  scopes?: readonly string[];
 }
 
 export interface DeviceStateError {
@@ -85,6 +94,15 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let inflight: Promise<void> | null = null;
 /** 票据管理随登录态创建；未登录时为 null */
 let tickets: TicketManager | null = null;
+/**
+ * 最近一次成功读到的云电脑 machine_id。
+ *
+ * 云电脑查询失败时保留这一份：设备表每 30 秒刷新，读失败一次就让
+ * 图标整批闪回普通设备，用户会以为设备换了类型。
+ */
+let cloudMachineIds = new Set<string>();
+/** 服务端明确不支持或该授权缺 environment:read 时不再发请求。 */
+let cloudQueryBlocked = false;
 
 function snapshot(): DeviceSnapshot {
   return {
@@ -142,12 +160,63 @@ export function setDeviceSource(source: DeviceSource | null): void {
   state.error = null;
   state.updatedAt = null;
   state.loading = false;
+  // 云电脑身份随账号走：换服务端、换用户都不能沿用上一份标记
+  cloudMachineIds = new Set();
+  cloudQueryBlocked = false;
   emit();
   // 登录态通常在页面挂载之后才注入，这里补一次首拉
   log.info('setDeviceSource', { signedIn: Boolean(source), listeners: listeners.size });
   if (source && listeners.size > 0) {
     refreshDevices().catch(() => undefined);
   }
+}
+
+/**
+ * 读云电脑的 machine_id 集合。
+ *
+ * 返回 null 表示本次没读到（没有权限、服务端不支持、网络失败），
+ * 调用方保留上一次结果，避免图标在两次刷新之间闪回。
+ */
+async function readCloudMachineIds(
+  source: DeviceSource,
+  token: string,
+): Promise<Set<string> | null> {
+  if (cloudQueryBlocked) return null;
+  if (source.scopes && !source.scopes.includes('environment:read')) {
+    cloudQueryBlocked = true;
+    log.info('当前授权不含 environment:read，跳过云电脑查询');
+    return null;
+  }
+  try {
+    const environments = await listCloudEnvironments(source.serverUrl, token);
+    return environmentMachineIds(environments);
+  } catch (error) {
+    /*
+      403 / 404 表示这个账号或这个服务端没有云电脑能力，
+      每 30 秒再问一次只会刷满失败日志；网络与 5xx 下次继续试。
+    */
+    if (
+      error instanceof ApiError &&
+      (error.status === 403 || error.status === 404)
+    ) {
+      cloudQueryBlocked = true;
+    }
+    log.warn('云电脑读取失败，保留上一次标记', {
+      code: (error as { code?: string })?.code,
+      status: error instanceof ApiError ? error.status : undefined,
+    });
+    return null;
+  }
+}
+
+/**
+ * 给设备目录打上云电脑标记。未标记的设备保持原对象，
+ * 避免整张列表因一次刷新全部换引用。
+ */
+function markCloudDevices(devices: DeviceEntry[], ids: Set<string>) {
+  return devices.map(device =>
+    ids.has(device.machineId) ? { ...device, cloud: true } : device,
+  );
 }
 
 /**
@@ -172,19 +241,36 @@ export function refreshDevices(silent = false): Promise<void> {
       const directory = await listDevices(source.serverUrl, token);
       // 期间可能已切换账号，旧响应直接丢弃
       if (state.source !== source) return;
+      /*
+        目录先落地：云电脑接口慢或挂起时，设备列表不能跟着一起等。
+        先用上一次的云标记渲染，云电脑回来后再原位合并一次。
+      */
+      state.devices = markCloudDevices(
+        directory.devices,
+        cloudMachineIds,
+      );
+      state.error = null;
+      state.updatedAt = Date.now();
+      // 先让列表可见；云电脑标记迟到时再合并一次
+      emit();
       log.info('目录已更新', {
         count: directory.devices.length,
         total: directory.total,
         availability: directory.devices.map(d => d.availability),
       });
-      state.devices = directory.devices;
-      state.error = null;
-      state.updatedAt = Date.now();
       logEvent('device.list.result', 'info', {
         scope: 'devices',
         count: directory.devices.length,
         ms: Date.now() - listStartedAt,
         silent,
+      });
+
+      const cloudIds = await readCloudMachineIds(source, token);
+      if (cloudIds === null || state.source !== source) return;
+      cloudMachineIds = cloudIds;
+      state.devices = markCloudDevices(state.devices, cloudIds);
+      log.info('云电脑标记已合并', {
+        cloud: state.devices.filter(device => device.cloud).length,
       });
     } catch (error) {
       if (state.source !== source) return;
@@ -366,4 +452,6 @@ export function resetDeviceStoreForTests(): void {
   state.loading = false;
   state.error = null;
   state.updatedAt = null;
+  cloudMachineIds = new Set();
+  cloudQueryBlocked = false;
 }

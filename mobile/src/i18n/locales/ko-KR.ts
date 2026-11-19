@@ -709,6 +709,7 @@ export const koKR = {
   },
 
   comp: {
+    cloudComputer: '클라우드 PC',
     codeSource: '{name} 소스',
     notPreviewable: '미리 볼 수 없음',
     binaryNoPreview: '바이너리 파일이라 미리보기를 지원하지 않습니다',
@@ -1315,6 +1316,9 @@ export const koKR = {
     chatAlignTop: '대화를 위쪽에 정렬',
     chatAlignTopHint:
       '대화가 적을 때 목록 위쪽부터 배치해 문서처럼 읽습니다. 끄면 입력창 위에 붙습니다.',
+    messageAnchorBubble: '메시지 위치 말풍선 표시',
+    messageAnchorBubbleHint:
+      '긴 답변을 읽을 때 상단에 해당 질문을 표시합니다. 누르면 그 메시지로 돌아갑니다.',
     motionReduced: '동작 줄이기',
     motionReducedHint: '화면 전환과 펼침 애니메이션을 줄입니다.',
     haptics: '진동 피드백',

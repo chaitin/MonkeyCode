@@ -31,6 +31,7 @@ const BINARY_LAYOUT = {
   'vectorizer.node': 'electron/libs/arm64-v8a/vectorizer/vectorizer.node',
   'deviceinfo.node': 'electron/libs/arm64-v8a/deviceinfo.node',
   'fileshare.node': 'electron/libs/arm64-v8a/fileshare.node',
+  'netdns.node': 'electron/libs/arm64-v8a/netdns.node',
 }
 
 /**

@@ -19,6 +19,7 @@ import {
   resetUIForTests,
   setActiveMachineId,
   setChatAlignTop,
+  setMessageAnchorBubble,
   setMotionReduced,
   setMotionReducedAuto,
   setSessionGroupCollapsed,
@@ -56,6 +57,37 @@ describe('对话顶部对齐', () => {
     setChatAlignTop(false);
     setChatAlignTop(true);
     expect(await AsyncStorage.getItem(UI_KEYS.chatAlignTop)).toBe('1');
+  });
+});
+
+describe('消息定位气泡', () => {
+  it('默认打开：老用户没有这个键时也显示', async () => {
+    expect(uiSnapshot().messageAnchorBubble).toBe(true);
+    await loadUI();
+    expect(uiSnapshot().messageAnchorBubble).toBe(true);
+  });
+
+  it('关掉后能读回，且明确写的是关闭', async () => {
+    setMessageAnchorBubble(false);
+    expect(uiSnapshot().messageAnchorBubble).toBe(false);
+    expect(await AsyncStorage.getItem(UI_KEYS.messageAnchorBubble)).toBe(
+      '0',
+    );
+
+    resetUIForTests();
+    await loadUI();
+    expect(uiSnapshot().messageAnchorBubble).toBe(false);
+  });
+
+  it('打开时写 1，重复设置不产生新对象', async () => {
+    const before = uiSnapshot();
+    setMessageAnchorBubble(true);
+    expect(uiSnapshot()).toBe(before);
+    expect(await AsyncStorage.getItem(UI_KEYS.messageAnchorBubble)).toBeNull();
+
+    setMessageAnchorBubble(false);
+    setMessageAnchorBubble(true);
+    expect(await AsyncStorage.getItem(UI_KEYS.messageAnchorBubble)).toBe('1');
   });
 });
 

@@ -72,3 +72,31 @@ it('用户消息滚出视口超过 72dp 后显示，并能算出回滚目标', (
     disclosure.dispose();
   }
 });
+
+it('关闭消息定位气泡后，即使滚过阈值也不显示', () => {
+  const disclosure = new ProcessDisclosure();
+  disclosure.recordLayout('u1', { index: 0, y: 0, height: 20 });
+  disclosure.recordLayout('a1', { index: 1, y: 20, height: 300 });
+  let controls!: ReturnType<typeof useTopUserJump>;
+  function Harness() {
+    controls = useTopUserJump({
+      messages,
+      disclosure,
+      viewOffset: 80,
+      enabled: false,
+      getScrollOffset: () => 200,
+    });
+    return null;
+  }
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    act(() => {
+      tree = Renderer.create(<Harness />);
+    });
+    act(() => controls.onScroll(200));
+    expect(controls.visible).toBe(false);
+  } finally {
+    act(() => tree.unmount());
+    disclosure.dispose();
+  }
+});

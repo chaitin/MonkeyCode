@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、注入的 WebSocket。
+ * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、宿主解析出的服务端地址、注入的 WebSocket。
  * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据；本机远程状态按账号和进程隔离，停止时作废。记录启动 PID 和等待 ready 期间的 stderr 静默时长。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,6 +16,7 @@ import { runtimeOutputLogger, writeLog } from './logging'
 import { deviceName, osName as deviceOsName, osVersion } from './os-info'
 import { engineBin, runtimeBin } from './runtime-bin'
 import { runtimeSpawnEnv } from './runtime-env'
+import { resolutionEnv } from './server-addresses'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
 import type { Account } from '@monkeyai/host-bridge'
 import type { RuntimeEndpoint, DeviceTarget, DeviceDirectory, DeviceTicket, RemoteServiceStatus } from '@monkeyai/protocol'
@@ -182,6 +183,8 @@ async function start(account: Account): Promise<void> {
   activeAccountId = account.id
   activeProfile = profile
   activeServerUrl = account.server.url
+  // 与二进制准备并行：鸿蒙上这一步要走 Chromium 的解析器，串在 spawn 前面会白等一次
+  const addresses = resolutionEnv(account.server.url)
   const idle = () => {
     status = 'stopped'
     activeAccountId = null
@@ -215,7 +218,7 @@ async function start(account: Account): Promise<void> {
     system_locale: app.getSystemLocale(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     electron_version: process.versions.electron,
   }, serverUrl: account.server.url, userId: account.user.id, deviceName: deviceName(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(legacy ? { credentials: { server: account.server.url, ...legacy } } : {}) }
-  const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...runtimeSpawnEnv() })
+  const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...runtimeSpawnEnv(await addresses) })
   child = proc
   // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
   const stdout = runtimeOutputLogger('stdout')

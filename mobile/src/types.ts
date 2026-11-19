@@ -53,6 +53,8 @@ export type DeviceAvailability =
 /** 设备 + 派生出的可用性原因，界面直接用。 */
 export interface DeviceEntry extends RemoteDeviceView {
   availability: DeviceAvailability;
+  /** 服务端云电脑环境映射到这台设备；界面据此换云图标与「云电脑」系统名。 */
+  cloud?: boolean;
 }
 
 /* ---------------- ACP 连接状态 ---------------- */

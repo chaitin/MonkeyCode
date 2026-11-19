@@ -1,4 +1,4 @@
-/** Shared monochrome device artwork; HarmonyOS uses the Huawei petals. No font or network dependency. */
+/** Shared monochrome device artwork; HarmonyOS uses the Huawei petals and cloud computers a cloud. No font or network dependency. */
 import React from 'react';
 import { View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
@@ -18,11 +18,14 @@ const HUAWEI_PATH =
 
 export function DevicePlatformIcon({
   platform,
+  cloud = false,
   size = 18,
   color,
   testID,
 }: {
   platform?: string;
+  /** 云电脑没有可信的平台上报：统一画一朵云，不猜远端操作系统。 */
+  cloud?: boolean;
   size?: number;
   color?: string;
   testID?: string;
@@ -31,7 +34,9 @@ export function DevicePlatformIcon({
   const ink = color ?? theme.color.textSecondary;
   const os = devicePlatform(platform);
   let artwork: React.ReactNode;
-  if (os === 'windows') {
+  if (cloud) {
+    artwork = <Icon name="cloud" size={size} color={ink} />;
+  } else if (os === 'windows') {
     artwork = (
       <Svg width={size} height={size} viewBox="0 0 24 24" fill={ink}>
         <Path d="M2 4.5 10.5 3.3v8H2zm10-1.4L22 1.7v9.6H12zM2 12.7h8.5v8L2 19.5zm10 0h10v9.6l-10-1.4z" />

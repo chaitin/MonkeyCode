@@ -711,6 +711,7 @@ export const jaJP = {
   },
 
   comp: {
+    cloudComputer: 'クラウド PC',
     codeSource: '{name} のソース',
     notPreviewable: 'プレビューできません',
     binaryNoPreview: 'バイナリファイルのため、プレビューに対応していません',
@@ -1317,6 +1318,9 @@ export const jaJP = {
     chatAlignTop: '会話を上揃えにする',
     chatAlignTopHint:
       '会話が少ないときはリストの上から並べ、文書のように読めます。オフにすると入力欄の上に寄せます。',
+    messageAnchorBubble: 'メッセージ位置バブルを表示',
+    messageAnchorBubbleHint:
+      '長い返信を読むとき、上部に対応する質問を表示します。タップするとそのメッセージに戻ります。',
     motionReduced: 'アニメーションを減らす',
     motionReducedHint: '画面遷移と展開アニメーションを抑えます。',
     haptics: '振動フィードバック',

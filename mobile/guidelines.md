@@ -15,6 +15,7 @@ Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页�
 ## 模块边界
 
 - `src/api/`、`src/lib/contract.ts`：REST 请求、边界解码与归一；不要用类型断言代替运行时校验。
+- `src/api/environments.ts`：云电脑列表只读，按每页 100 项、上限 10 页拉取并以 `machine_id` 给设备打标；授权不含 `environment:read` 或返回 403/404 时本次登录跳过，读取失败保留上一次标记，任何失败都不影响设备目录与连接。
 - `src/acp/`、`src/session/`：连接、票据使用、会话通知和写操作；执行状态属于远端 runtime。
 - `src/store/`、`src/types.ts`：客户端状态和 UI 视图；线协议类型优先 `import type` 复用 `@monkeyai/protocol`，不维护重复结构体。
 - `src/screens/`、`src/components/`、`src/ui/`：RN 界面和平台差异；不要直接依赖 Web DOM 或桌面宿主。
@@ -48,7 +49,7 @@ Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页�
 - 对话的 `message*` 角色使用原字号的 95% 与原行高的 104%，正文 400、正文粗体与一级标题 700、其余标题 600，段落额外留白，列表项采用紧凑的 4pt 间距（随应用显示比例缩放）；侧栏 `sidebarTask*` 保持 90%。不修改输入、导航或应用整体显示比例；Markdown 表格的可见内容与隐藏测量层使用同一 `messageTable` 角色。
 - `src/ui/theme.ts`、`palettes.ts`：文字角色随显示比例派生；紧凑布局减少内容留白，侧栏淡主题色与纯白/纯黑搜索底色使用独立 token。选中块相对卡片保留明确色差，深色通用次级／三级按钮使用更亮的卡片按下色作底，避免与卡片混在一起。
 - `src/components/ScreenHeader.tsx`：任务列表入口的角标统一在图标右上角，两种状态互斥——有待确认时是闪烁的红色圆点（减少动态效果时保持常亮，周期 1.4s），只有未读时是静止的绿色圆点（`success`）；两者同时成立时红点优先。
-- `src/components/DrawerTasks.tsx`、`DrawerTaskSearch.tsx`：「等你确认」由两个来源取并集：本地的实时集合（打开过这条会话）与 runtime 在摘要里给的 `pendingInteraction`（冷启动、从没打开过也能标）；当前打开的那一条不标。它与完成态共用同一块高亮底，区别只在行右一颗实心主色圆里的问号（问号用与行底色相同的颜色，看起来是挖空的）；有问号时不再追加 `· 未读`。项目区之下是普通任务，按本机时区分成今天／昨天／本周／上周／这个月／很久以前，空组不渲染、没有普通任务时整块不画；分组标题（含「项目」）加粗，与任务行拉开层级。搜索当前设备未归档任务的名称，点选下拉结果仅展开项目并滚动定位；设备入口复用现有设备 sheet，宽度随主机名收缩，箭头紧邻名称，长名称单行截断。设备入口和列表行共用 `DevicePlatformIcon`，按上报平台显示图标，鸿蒙使用华为花瓣标志；`device-groups.ts` 排除无执行能力设备，计数和空状态基于过滤结果。
+- `src/components/DrawerTasks.tsx`、`DrawerTaskSearch.tsx`：「等你确认」由两个来源取并集：本地的实时集合（打开过这条会话）与 runtime 在摘要里给的 `pendingInteraction`（冷启动、从没打开过也能标）；当前打开的那一条不标。它与完成态共用同一块高亮底，区别只在行右一颗实心主色圆里的问号（问号用与行底色相同的颜色，看起来是挖空的）；有问号时不再追加 `· 未读`。项目区之下是普通任务，按本机时区分成今天／昨天／本周／上周／这个月／很久以前，空组不渲染、没有普通任务时整块不画；分组标题（含「项目」）加粗，与任务行拉开层级。搜索当前设备未归档任务的名称，点选下拉结果仅展开项目并滚动定位；设备入口复用现有设备 sheet，宽度随主机名收缩，箭头紧邻名称，长名称单行截断。设备入口和列表行共用 `DevicePlatformIcon`，按上报平台显示图标，鸿蒙使用华为花瓣标志；`device-groups.ts` 排除无执行能力设备，计数和空状态基于过滤结果；云电脑按 `src/api/environments.ts` 的 `machine_id` 打标，图标换成云、系统名写「云电脑」，在线时在「在线」组之前单独成组，离线仍按普通离线设备归组。
 - `src/components/SheetContent.tsx`、`SheetControls.tsx`：设备与模型选择按自然内容高度展开，空间不足时列表滚动；iOS 原生 `fitToContents` 已包含底部安全区，不重复叠加；关闭按钮和选中标记共用同一实现。UIKit 的内容自适应 sheet 不能套主页面的 `flex: 1` 容器；Android／鸿蒙已定高的 `SheetPanel` 内层作用域则需撑满面板，以便测量并上报自然内容高度。路由只序列化种类，回调仍由 store 持有。Android 自绘面板在标题上方和内容底部各额外留一档 8pt（随显示比例缩放），避免贴边；iOS 原生 detent 保持系统留白。
 - `src/components/ChatStatusBar.tsx`、`ChatStatusSheet.tsx`：对话标题独占导航行；工作位置与任务状态使用 26pt / 32pt 的紧凑行高（随显示比例），不画底部分隔线；共享几何同时用于顶栏背景和列表让位。下方工作位置左对齐、分支右对齐，有分支时各最多占 48%，无分支时项目／目录可占满整行，长名省略后可查看全文。位置详情的名称与工作目录小标题旁提供复制按钮，只复制真实完整值，未知值不提供复制。有明确 projectId 才显示项目及真实名称，手选目录和独立工作区分别标记；独立工作区且明确非 Git 时隐藏整行，并同步缩短背景、列表与跳转留白。清单、后台任务、上下文分别打开独立原生 sheet，不设共用 Tab，不在正文顶部固定长清单；HeroUI/Portal 手势作用域根据 `SheetHeightContext` 区分有界面板与 UIKit 自适应宿主，避免有界面板中 `flex: 0` 塌缩导致 sheet 空白。上下文读取实际 used/window，未知用量不伪造 0%；旧 runtime 通过 changes 只读判断 Git，新分支名称需执行端支持 workspace.branch。状态恢复与推送按会话隔离，迟到查询不覆盖新推送；后台返回同步完成前显示同步中。
 - `src/components/TaskTitleMenu.tsx`：长按标题使用 iOS `UIEditMenuInteraction` 与 Android `ActionMode.TYPE_FLOATING` 文字编辑工具条，其他平台使用系统操作对话框；改名弹窗使用紧凑居中布局，标题自然换行和文字操作按钮；表单组合 HeroUI `Dialog`、`SettingsInput` 和 `SettingsButton.Label`，复用 runtime rename RPC，支持恢复自动标题，迟到结果按设备和任务校验；顶栏新建对话位于工作区左侧，侧栏不重复显示新建按钮。

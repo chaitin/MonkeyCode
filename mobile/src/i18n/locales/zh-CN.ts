@@ -840,6 +840,7 @@ export const zhCN = {
   },
 
   comp: {
+    cloudComputer: '云电脑',
     codeSource: '{name} 源码',
     notPreviewable: '不可预览',
     binaryNoPreview: '二进制文件，暂不支持预览',
@@ -1445,6 +1446,9 @@ export const zhCN = {
     chatAlignTop: '对话顶部对齐',
     chatAlignTopHint:
       '对话内容较少时从列表顶部开始排列，像阅读文档；关闭则贴在输入框上方。',
+    messageAnchorBubble: '显示消息定位气泡',
+    messageAnchorBubbleHint:
+      '回复较长时，向上滚动会在顶部显示对应提问，点击回到那条消息。',
     motionReduced: '精简动效',
     motionReducedHint: '减少页面切换与内容收展动画。',
     haptics: '震动反馈',

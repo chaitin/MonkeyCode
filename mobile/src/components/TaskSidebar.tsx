@@ -23,6 +23,8 @@ export interface SidebarContentProps {
   machineId: string;
   deviceLabel: string;
   devicePlatform?: string;
+  /** 当前设备是云电脑：侧栏图标换成云。 */
+  deviceCloud?: boolean;
   deviceOnline: boolean;
   deviceLoading?: boolean;
   remoteAccessDisabled?: boolean;
@@ -57,6 +59,7 @@ export function TaskSidebar({
   machineId,
   deviceLabel,
   devicePlatform,
+  deviceCloud = false,
   activeSessionId,
   busy = false,
   onOpenSession,
@@ -101,6 +104,7 @@ export function TaskSidebar({
               <DrawerDeviceButton
                 label={deviceLabel}
                 platform={devicePlatform}
+                cloud={deviceCloud}
                 onPress={() => {
                   if (!busy) onDevice();
                 }}

@@ -29,6 +29,7 @@ import { useRuntimeConnectionStatus } from '../store/runtime-status';
 import {
   setChatAlignTop,
   setHaptics,
+  setMessageAnchorBubble,
   setMotionReduced,
   setUserMarkdown,
   useUI,
@@ -148,6 +149,13 @@ export function SettingsDetailScreen({
               description={t('settingsX.chatAlignTopHint')}
               value={ui.chatAlignTop}
               onValueChange={setChatAlignTop}
+            />
+            <SettingsControlField
+              testID="settings-message-anchor-bubble"
+              label={t('settingsX.messageAnchorBubble')}
+              description={t('settingsX.messageAnchorBubbleHint')}
+              value={ui.messageAnchorBubble}
+              onValueChange={setMessageAnchorBubble}
             />
           </SettingsSection>
           <ToolSummaryPreference

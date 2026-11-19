@@ -1,15 +1,20 @@
 /**
  * [INPUT]: 依赖 src/types 的 DeviceEntry 与 DeviceAvailability。
- * [OUTPUT]: 把设备按可用性切成三组，并给出组标题与组内排序。
+ * [OUTPUT]: 把设备按可用性切成四组（云电脑 / 在线 / 离线 / 未开启远程访问），并给出组标题与组内排序。
  * [POS]: 设备切换 sheet 的分组规则；页面只负责渲染，不做分类。
- * [PROTOCOL]: 组顺序固定为 在线 → 离线 → 未开启远程访问；新增 availability 值必须归到某一组。
+ * [PROTOCOL]: 组顺序固定为 云电脑 → 在线 → 离线 → 未开启远程访问；
+ *             只有在线且标记为云电脑的设备进第一组，其余按 availability 归组。
  */
 
 import type { DeviceAvailability, DeviceEntry } from '../types';
 import { t } from '../i18n';
 
 /** 分组类型，顺序即展示顺序。 */
-export type DeviceGroupKind = 'available' | 'offline' | 'remote_disabled';
+export type DeviceGroupKind =
+  | 'cloud'
+  | 'available'
+  | 'offline'
+  | 'remote_disabled';
 
 export interface DeviceGroup {
   kind: DeviceGroupKind;
@@ -22,6 +27,7 @@ export interface DeviceGroup {
 /** 分组标题。用「在线 / 离线」而不是「可用 / 不可用」：说的是设备当下状态，不是能力评价。 */
 /** 分组标题。用取值函数：常量表会在模块加载时固化文案。 */
 export const DEVICE_GROUP_TITLE: Record<DeviceGroupKind, () => string> = {
+  cloud: () => t('comp.cloudComputer'),
   available: () => t('comp.online'),
   offline: () => t('comp.offline'),
   remote_disabled: () => t('comp.remoteOff'),
@@ -61,14 +67,18 @@ function byName(a: DeviceEntry, b: DeviceEntry): number {
 }
 
 /**
- * 把设备分成三组。
+ * 把设备分成四组。
  *
  * 空组不返回：一个「离线（0 台）」的分组只占位置、不提供信息。
  * 组内按名字排——设备列表会定时刷新，按到达顺序排会让同一条
  * 在列表里上下游走，用户刚记住的位置就变了。
+ *
+ * 云电脑只在「在线」时单独成组：停机或离线的云电脑和普通离线设备
+ * 要做的事一样（去看一眼状态），没必要占一个总是空着的组标题。
  */
 export function groupDevices(devices: DeviceEntry[]): DeviceGroup[] {
   const buckets: Record<DeviceGroupKind, DeviceEntry[]> = {
+    cloud: [],
     available: [],
     offline: [],
     remote_disabled: [],
@@ -77,10 +87,15 @@ export function groupDevices(devices: DeviceEntry[]): DeviceGroup[] {
   for (const device of devices) {
     const kind = GROUP_OF[device.availability];
     if (kind === null || device.executionSupported === false) continue;
-    buckets[kind].push(device);
+    buckets[device.cloud && kind === 'available' ? 'cloud' : kind].push(device);
   }
 
-  const order: DeviceGroupKind[] = ['available', 'offline', 'remote_disabled'];
+  const order: DeviceGroupKind[] = [
+    'cloud',
+    'available',
+    'offline',
+    'remote_disabled',
+  ];
   const groups: DeviceGroup[] = [];
   for (const kind of order) {
     const list = buckets[kind];

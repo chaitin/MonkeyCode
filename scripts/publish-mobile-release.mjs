@@ -1,6 +1,6 @@
 /**
- * [INPUT]: WebDAV tag 候选、阿里云 OSS 环境变量、显式的平台发布操作。
- * [OUTPUT]: WebDAV 完整发布状态、OSS APK/平台快照；OSS 不保存独立版本 JSON。
+ * [INPUT]: WebDAV tag 候选、阿里云 OSS 环境变量、AGC 应用市场凭据、显式的平台发布操作。
+ * [OUTPUT]: WebDAV 完整发布状态、OSS APK/平台快照、可选的 AGC App Pack；OSS 不保存独立版本 JSON。
  * [POS]: 人工移动端分发入口，不构建、不签名、不自动操作 App Store。
  * [PROTOCOL]: 见 mobile/docs/OTA.md；所有写命令共用分发根发布锁。
  */
@@ -19,6 +19,8 @@ import { changelogItems, inspectApk, sha256 } from './mobile-release-info.mjs'
 import { createOssStore, ossConfiguration, safeRelativePath } from './mobile-oss.mjs'
 import { publicationRequest } from './mobile-webdav-state.mjs'
 import { mergeEnvFile } from './env-file.mjs'
+import { appGalleryConfiguration, uploadAppPackage } from './harmonyos-appgallery.mjs'
+import { createProgress, formatBytes } from './progress.mjs'
 import { compareVersions, isValidVersion, parseVersion, versionCodeOf } from './version-format.mjs'
 
 const PLATFORMS = ['android', 'ios', 'harmonyos']
@@ -341,7 +343,7 @@ async function commitRelease(store, archive, now, publicRead, environment, dryRu
 }
 
 /** 不跟随重定向；WebDAV TLS 例外仅作用于明确的源请求。 */
-export async function readRemote(url, { file, discard = false, authorization, insecure = false, limit = 4 * 1024 ** 2 } = {}) {
+export async function readRemote(url, { file, discard = false, authorization, insecure = false, limit = 4 * 1024 ** 2, onProgress } = {}) {
   const hash = createHash('sha256')
   let size = 0
   const chunks = []
@@ -356,6 +358,8 @@ export async function readRemote(url, { file, discard = false, authorization, in
     if (size > limit) { done(new Error('远端文件超过大小限制')); return }
     hash.update(chunk)
     if (!file && !discard) chunks.push(chunk)
+    // 进度用累计字节数：调用方不需要自己加。
+    onProgress?.(size)
     done(null, chunk)
   } })
   if (file) await pipeline(response, meter, createWriteStream(file, { mode: 0o600 }))
@@ -363,7 +367,63 @@ export async function readRemote(url, { file, discard = false, authorization, in
   return { size, sha256: hash.digest('hex'), ...(file || discard ? {} : { bytes: Buffer.concat(chunks) }) }
 }
 
-export async function prepareCandidate(tag, { environment = process.env, inspect = inspectApk, read = readRemote } = {}) {
+/**
+ * 下载前问一次长度，只用于进度条。HEAD 失败或没有 Content-Length 时返回 0，
+ * 调用方退化成一个不知道总量的传输，不影响下载本身。
+ */
+function remoteLength(url, { authorization, insecure = false } = {}) {
+  return new Promise(resolve => {
+    const req = (url.startsWith('https:') ? https : http).request(url, {
+      method: 'HEAD',
+      ...(url.startsWith('https:') ? { rejectUnauthorized: !insecure } : {}),
+      headers: { ...(authorization ? { authorization } : {}) },
+    }, response => {
+      response.resume()
+      const value = Number(response.headers['content-length'])
+      resolve(response.statusCode === 200 && Number.isSafeInteger(value) && value > 0 ? value : 0)
+    })
+    req.setTimeout(15_000, () => req.destroy())
+    req.on('error', () => resolve(0))
+    req.end()
+  })
+}
+
+/**
+ * 取本 tag 的鸿蒙 App Pack。
+ *
+ * 用 package-ohos 生成的 SHA256SUMS-ohos-arm64.txt 挑包：清单里既有文件名也有摘要，
+ * 比按命名规则猜文件可靠，也顺手挡掉了未签名包——AGC 会直接拒收那种包。
+ */
+export async function harmonyosAppPack(tag, { environment = process.env, read = readRemote, directory, log = () => {}, progress = () => null } = {}) {
+  const config = webdavConfiguration(environment)
+  const base = new URL(`release/${tag}/ohos/arm64/`, config.base).href
+  const options = { authorization: config.authorization, insecure: config.insecure }
+  const manifest = await read(storeUrl(base, 'SHA256SUMS-ohos-arm64.txt'), options)
+  const entries = manifest.bytes.toString('utf8').split('\n')
+    .map(line => /^([a-f\d]{64})\s+(\S+\.app)$/.exec(line.trim()))
+    .filter(Boolean)
+    .map(([, hash, name]) => ({ hash, name }))
+  if (!entries.length) throw new Error(`${tag} 的鸿蒙校验清单里没有 .app；请确认该 tag 的鸿蒙 job 已出包`)
+  const pack = entries.find(entry => !/-unsigned\.app$/.test(entry.name))
+  if (!pack) throw new Error(`${tag} 只有未签名的鸿蒙 App Pack，应用市场只接受正式签名的包`)
+  const url = storeUrl(base, pack.name)
+  const expected = await remoteLength(url, options)
+  const reporter = progress(`下载鸿蒙 App Pack ${pack.name}`, expected)
+  let file
+  try {
+    file = join(directory, pack.name)
+    const result = await read(url, { ...options, file, limit: 4 * 1024 ** 3, onProgress: bytes => reporter?.update(bytes) })
+    if (result.sha256 !== pack.hash) throw new Error(`鸿蒙 App Pack 与校验清单摘要不一致：${pack.name}`)
+    reporter?.done()
+    log(`鸿蒙 App Pack 已就绪：${pack.name}（${formatBytes(result.size)}）`)
+    return { file, name: pack.name, size: result.size, sha256: result.sha256 }
+  } catch (error) {
+    reporter?.fail()
+    throw error
+  }
+}
+
+export async function prepareCandidate(tag, { environment = process.env, inspect = inspectApk, read = readRemote, appgallery = false, progress = () => null, log = () => {} } = {}) {
   if (!/^v\d+\.\d+\.\d+$/.test(tag) || !isValidVersion(parseVersion(tag))) throw new Error('需要正式 tag')
   const config = webdavConfiguration(environment)
   const base = new URL(`release/${tag}/`, config.base).href
@@ -380,7 +440,16 @@ export async function prepareCandidate(tag, { environment = process.env, inspect
     const files = []
     for (const artifact of info.android.artifacts) {
       const file = join(temporary, basename(artifact.path))
-      const result = await read(storeUrl(base, artifact.path), { ...options, file, limit: artifact.size })
+      // APK 是百兆级文件，没有进度条时看起来像卡死。
+      const reporter = progress(`下载 APK ${basename(artifact.path)}`, artifact.size)
+      let result
+      try {
+        result = await read(storeUrl(base, artifact.path), { ...options, file, limit: artifact.size, onProgress: bytes => reporter?.update(bytes) })
+      } catch (error) {
+        reporter?.fail()
+        throw error
+      }
+      reporter?.done()
       if (result.size !== artifact.size || result.sha256 !== artifact.sha256) throw new Error('WebDAV APK 与候选快照摘要不一致')
       const actual = inspect(file, { environment })
       if (actual.certificateSha256 !== expectedCertificate || actual.certificateSha256 !== info.android.certificateSha256 || actual.applicationId !== info.android.applicationId || actual.version !== info.version || actual.versionCode !== info.android.versionCode || actual.minSdk !== info.android.minSdk || !actual.abis.includes(artifact.abi)) throw new Error('实际 APK 身份或正式签名与可信配置不一致')
@@ -389,6 +458,8 @@ export async function prepareCandidate(tag, { environment = process.env, inspect
     if (environment.OTA_IOS_APP_STORE_URL) info.ios = iosMetadata(environment, 'app-store')
     const final = structuredClone(info)
     final.android.artifacts = files.map(({ artifact }) => ({ ...artifact, path: `apk/${basename(artifact.path)}` }))
+    // App Pack 只在需要上传应用市场时下载：它是两百多兆，普通同步没必要付这个带宽。
+    const harmonyos = appgallery ? await harmonyosAppPack(tag, { environment, read, directory: temporary, log, progress }) : null
     const readPrevious = async previousTag => {
       if (!/^v\d+\.\d+\.\d+$/.test(previousTag) || !isValidVersion(parseVersion(previousTag))) throw new Error('前序 tag 不合法')
       const previousBase = new URL(`release/${previousTag}/`, config.base).href
@@ -397,11 +468,11 @@ export async function prepareCandidate(tag, { environment = process.env, inspect
       if (notes.sha256 !== previous.info.changelog.sha256 || JSON.stringify(changelogItems(notes.bytes.toString())) !== JSON.stringify(previous.info.changelog.items)) throw new Error('前序候选日志摘要不一致')
       return previous
     }
-    return { info: final, previousTag, files, cleanup, readPrevious }
+    return { info: final, previousTag, files, ...(harmonyos ? { harmonyos } : {}), cleanup, readPrevious }
   } catch (error) { cleanup(); throw error }
 }
 
-export async function publishMobileRelease(command, options, { store, prepare = prepareCandidate, environment = process.env, publicRead = readRemote, now = () => new Date().toISOString(), log = console.log, notes, listTags, readCandidate, readPublished, writePublished } = {}) {
+export async function publishMobileRelease(command, options, { store, prepare = prepareCandidate, environment = process.env, publicRead = readRemote, now = () => new Date().toISOString(), log = console.log, notes, listTags, readCandidate, readPublished, writePublished, progress = createProgress(), uploadApp = uploadAppPackage, appGalleryConfig = appGalleryConfiguration } = {}) {
   const version = options.version ?? options.tag?.replace(/^v/, '')
   if (!validVersion(version ?? '')) throw new Error('请提供合法 --version 或 --tag')
   if (!['sync', 'alter-platforms'].includes(command)) throw new Error('未知移动端发布子命令；changelog 只认 CI 产物，不支持人工编辑')
@@ -412,6 +483,11 @@ export async function publishMobileRelease(command, options, { store, prepare = 
   // 鸿蒙内测每个版本的市场链接都不同，所以链接随命令给出，而不是从环境变量取。
   const downloadUrl = options['download-url']
   if (downloadUrl !== undefined && (command !== 'alter-platforms' || !platformList(options.add).includes('harmonyos'))) throw new Error('--download-url 只能与 --add harmonyos 一起使用')
+  // 上传应用市场是真实的上架动作，必须显式开关；只在 sync 上有意义。
+  const appgallery = Boolean(options.appgallery)
+  if (appgallery && command !== 'sync') throw new Error('--appgallery 只能与 sync 一起使用')
+  // 凭据先行校验：否则会先下完两百多兆的 App Pack 才因为少个环境变量失败。
+  const galleryConfig = appgallery ? appGalleryConfig(environment) : null
   const dryRun = Boolean(options['dry-run'])
   listTags ??= tagLister(environment)
   readCandidate ??= candidateReader(environment, publicRead)
@@ -423,7 +499,26 @@ export async function publishMobileRelease(command, options, { store, prepare = 
   let latestApk = null
   try {
     // 建立完整本地快照再取得 OSS 锁，避免 WebDAV 下载长时间占锁。
-    if (command === 'sync') candidate = await prepare(options.tag, { environment })
+    // 预演不下载 App Pack：两百多兆的包在 dry-run 里没有任何用途。
+    if (command === 'sync') candidate = await prepare(options.tag, { environment, appgallery: appgallery && !dryRun, progress, log })
+    // 应用市场同样放在锁外：一次上传可能要几分钟，不该占着 OSS 的发布锁。
+    if (command === 'sync' && appgallery) {
+      if (dryRun) {
+        log(`预演：跳过上传 ${candidate.harmonyos?.name ?? '鸿蒙 App Pack'} 到应用市场`)
+      } else {
+        if (!candidate.harmonyos) throw new Error('没有可供上传的鸿蒙 App Pack；请确认该 tag 的鸿蒙 job 已出正式签名包')
+        const reporter = progress(`上传鸿蒙 App Pack 到应用市场`, candidate.harmonyos.size)
+        let uploaded
+        try {
+          uploaded = await uploadApp(candidate.harmonyos.file, { config: galleryConfig, log, onProgress: bytes => reporter?.update(bytes) })
+        } catch (error) {
+          reporter?.fail()
+          throw error
+        }
+        reporter?.done()
+        log(`应用市场已收到 ${uploaded.fileName}（${formatBytes(uploaded.size)}，sha256 ${uploaded.sha256.slice(0, 12)}…）`)
+      }
+    }
     const mutate = async () => {
       // 完整版本表由 OSS 快照 + WebDAV tag 目录推出，没有独立状态文件。
       const archive = await readArchive(store, { listTags, readCandidate, readPublished })
@@ -453,8 +548,26 @@ export async function publishMobileRelease(command, options, { store, prepare = 
           const path = info.android.artifacts[index].path
           const old = await store.get(path)
           if (old && (old.bytes.length !== artifact.size || sha256(old.bytes) !== artifact.sha256)) throw new Error('OSS 已有同版本不同 APK，拒绝覆盖')
-          if (!old) await store.put(path, file, { immutable: true, contentType: 'application/vnd.android.package-archive' })
-          const verification = await publicRead(storeUrl(environment.OTA_PUBLIC_BASE_URL, path), { limit: artifact.size, discard: true })
+          if (!old) {
+            // ali-oss 的 progress 给的是 0..1 的比例，换算回字节再交给统一的进度条。
+            const reporter = progress(`上传 APK 到 OSS ${basename(artifact.path)}`, artifact.size)
+            try {
+              await store.put(path, file, { immutable: true, contentType: 'application/vnd.android.package-archive', progress: fraction => reporter?.update(Math.round(fraction * artifact.size)) })
+            } catch (error) {
+              reporter?.fail()
+              throw error
+            }
+            reporter?.done()
+          }
+          const verifyReporter = progress(`校验公开下载 ${basename(artifact.path)}`, artifact.size)
+          let verification
+          try {
+            verification = await publicRead(storeUrl(environment.OTA_PUBLIC_BASE_URL, path), { limit: artifact.size, discard: true, onProgress: bytes => verifyReporter?.update(bytes) })
+          } catch (error) {
+            verifyReporter?.fail()
+            throw error
+          }
+          verifyReporter?.done()
           if (verification.sha256 !== artifact.sha256 || verification.size !== artifact.size) throw new Error('OSS 公开下载 APK 校验失败，不推进索引')
         }
         archive.versions[version] = info
@@ -491,7 +604,14 @@ export async function publishMobileRelease(command, options, { store, prepare = 
       if (dryRun) { log(`预演：${command} ${version}，不写 OSS`); return }
       // 别名放在快照之后：它只是给人工下载的固定入口，客户端更新仍只认平台快照里的带版本路径。
       if (latestApk) {
-        await store.put(LATEST_APK_PATH, latestApk.file, { contentType: 'application/vnd.android.package-archive' })
+        const reporter = progress(`更新固定下载入口 ${LATEST_APK_PATH}`, latestApk.artifact.size)
+        try {
+          await store.put(LATEST_APK_PATH, latestApk.file, { contentType: 'application/vnd.android.package-archive', progress: fraction => reporter?.update(Math.round(fraction * latestApk.artifact.size)) })
+        } catch (error) {
+          reporter?.fail()
+          throw error
+        }
+        reporter?.done()
         const verification = await publicRead(storeUrl(environment.OTA_PUBLIC_BASE_URL, LATEST_APK_PATH), { limit: latestApk.artifact.size, discard: true })
         if (verification.sha256 !== latestApk.artifact.sha256 || verification.size !== latestApk.artifact.size) throw new Error('OSS 最新 APK 别名校验失败，请重试发布')
       }
@@ -505,17 +625,21 @@ if (isMain(import.meta.url)) {
   try {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: Object.fromEntries([
       ...['tag', 'version', 'published-platforms', 'add', 'remove', 'ios-channel', 'download-url'].map(key => [key, { type: 'string' }]),
-      ...['dry-run', 'help'].map(key => [key, { type: 'boolean' }]),
+      ...['dry-run', 'help', 'appgallery', 'no-progress'].map(key => [key, { type: 'boolean' }]),
     ]) })
     if (values.help || !positionals.length) {
-      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms> [--tag vYY.MDD.N | --version YY.MDD.N] [--ios-channel app-store|testflight] [--add harmonyos --download-url https://…] [--dry-run]\nchangelog 只认 CI 产物，不支持人工编辑；iOS 链接取 OTA_IOS_APP_STORE_URL / OTA_IOS_TESTFLIGHT_URL；鸿蒙应用市场链接逐版本不同，用 --download-url 指定；配置优先取环境变量，其次读 $cwd/.env；示例见 mobile/docs/OTA.md')
+      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms> [--tag vYY.MDD.N | --version YY.MDD.N] [--ios-channel app-store|testflight] [--add harmonyos --download-url https://…] [--appgallery] [--dry-run]\nchangelog 只认 CI 产物，不支持人工编辑；iOS 链接取 OTA_IOS_APP_STORE_URL / OTA_IOS_TESTFLIGHT_URL；鸿蒙应用市场链接逐版本不同，用 --download-url 指定；--appgallery 额外把本 tag 的鸿蒙 .app 上传到应用市场（需要 AGC_CLIENT_ID / AGC_CLIENT_SECRET / AGC_APP_ID），进度条写 stderr，--no-progress 关闭；配置优先取环境变量，其次读 $cwd/.env；示例见 mobile/docs/OTA.md')
     } else {
       if (positionals.length !== 1) throw new Error('只允许一个子命令')
       // 先合并 .env 再取配置：命令行/CI 已设置的同名变量优先。
       const environment = mergeEnvFile()
       const config = ossConfiguration(environment)
       // 公开根以 OSS 配置为准（已规范化末尾斜杠），避免两处填写不一致。
-      await publishMobileRelease(positionals[0], values, { store: createOssStore(config), environment: { ...environment, OTA_PUBLIC_BASE_URL: config.publicBase } })
+      await publishMobileRelease(positionals[0], values, { store: createOssStore(config), environment: { ...environment, OTA_PUBLIC_BASE_URL: config.publicBase }, progress: createProgress({ enabled: !values['no-progress'] }) })
     }
-  } catch (error) { console.error(error.message); process.exitCode = 1 }
+  } catch (error) {
+    // 带上「失败」二字：否则一行裸错误很容易被当成上一条进度日志的尾巴。
+    console.error(`✗ 失败：${error.message}`)
+    process.exitCode = 1
+  }
 }

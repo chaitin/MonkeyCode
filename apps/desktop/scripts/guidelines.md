@@ -41,7 +41,8 @@
 - `ui-scale-smoke.mjs`：真实 Electron 22/现代版在六档缩放和三种模拟 DPI 下核对标题栏占位、原生视图边界和逻辑视口、新页面恢复、导出分区隔离；命令为 `node apps/desktop/scripts/ui-scale-smoke.mjs`，仅写临时目录，本机内核结果不替代 Win7 实机验收。
 
 - `runtime-installer.test.mjs`：实际单公钥的 x64/arm64 索引与版本文件验签；两种架构共用 shell 和 IPC 回归，错误架构不执行，root 不调用 sudo，普通用户仍通过 sudo；发现使用所选服务器 CA，发行请求含同源下载仍保持系统验证；真实 shell 验证改名、空格、引号和换行，篡改不执行；IPC 回传实际保存名对应的命令。
-- `runtime-env.test.mjs`：验证鸿蒙 shell 注入与显式覆盖，其他平台不复制宿主环境。
+- `runtime-env.test.mjs`：验证鸿蒙 shell 注入与显式覆盖、额外环境变量合并，其他平台不复制宿主环境。
+- `server-addresses.test.mjs`：验证鸿蒙同时下发系统 DNS 服务器与服务端地址覆盖、优先用 Chromium 解析、node 兜底、IPv4 优先与 60 秒缓存；netdns.node 缺失或 DNS 列表为空时仍下发地址覆盖并留诊断日志（含原生返回码）；字面量地址与其他平台不解析。
 
 - `native-view-corners.test.mjs`：验证原生网页直接收到圆角，尺寸变化、模式切换和清除同步裁切，隐藏后重挂不丢失；不扩大或上移网页，不把替身断言当作像素验收。
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。

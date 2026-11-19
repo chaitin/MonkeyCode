@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/lib/device-groups 的纯函数。
- * [OUTPUT]: 覆盖三组切分、组顺序、空组省略与组内稳定排序。
+ * [OUTPUT]: 覆盖四组切分、组顺序、云电脑单独成组、空组省略与组内稳定排序。
  * [POS]: 设备切换 sheet 分组的回归；组顺序写错会让用户先看到一堆离线设备。
  * [PROTOCOL]: 组顺序与 availability 映射见 src/lib/device-groups.ts。
  */
@@ -48,10 +48,53 @@ describe('groupDevices', () => {
     ]);
   });
 
-  it('组标题就是 sheet 里的三个词', () => {
+  it('组标题就是 sheet 里的四个词', () => {
     expect(DEVICE_GROUP_TITLE.available()).toBe('在线');
     expect(DEVICE_GROUP_TITLE.offline()).toBe('离线');
     expect(DEVICE_GROUP_TITLE.remote_disabled()).toBe('未开启远程访问');
+    expect(DEVICE_GROUP_TITLE.cloud()).toBe('云电脑');
+  });
+
+  it('在线云电脑单独成组，并排在在线组之前', () => {
+    const groups = groupDevices([
+      device('local', 'available'),
+      device('cloud-a', 'available', { cloud: true }),
+      device('cloud-b', 'available', { cloud: true }),
+      device('o', 'offline'),
+    ]);
+    expect(groups.map(group => group.kind)).toEqual([
+      'cloud',
+      'available',
+      'offline',
+    ]);
+    expect(groups[0].title).toBe('云电脑');
+    expect(groups[0].devices.map(item => item.displayName)).toEqual([
+      'cloud-a',
+      'cloud-b',
+    ]);
+    // 普通在线设备不受影响
+    expect(groups[1].devices.map(item => item.displayName)).toEqual(['local']);
+  });
+
+  it('离线云电脑留在离线组，不占云电脑组标题', () => {
+    const groups = groupDevices([
+      device('cloud-off', 'offline', { cloud: true }),
+      device('cloud-on', 'available', { cloud: true }),
+    ]);
+    expect(groups.map(group => group.kind)).toEqual(['cloud', 'offline']);
+    expect(groups[1].devices.map(item => item.displayName)).toEqual([
+      'cloud-off',
+    ]);
+  });
+
+  it('无执行能力的云电脑不进入任何分组', () => {
+    const groups = groupDevices([
+      device('cloud-phone', 'no_execution', {
+        cloud: true,
+        executionSupported: false,
+      }),
+    ]);
+    expect(groups).toEqual([]);
   });
 
   it('空组不出现，避免「离线 0 台」这种空标题', () => {
