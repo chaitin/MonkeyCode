@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 runtime-bin 的进程入口、日志适配器与账号传入的登录选项。
+ * [INPUT]: 依赖 runtime-bin 的进程入口、日志适配器、账号传入的登录选项与服务端地址解析。
  * [OUTPUT]: 提供 runLogin、runLogout、LoginError 和登录目标类型。
- * [POS]: 桌面与 runtime 登录子命令的协议边界；传递页面选项，token 始终留在 runtime。
+ * [POS]: 桌面与 runtime 登录子命令的协议边界；传递页面选项与宿主解析出的服务端地址，token 始终留在 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -9,6 +9,7 @@ import type { AuthUser } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
 import { runtimeOutputLogger } from './logging'
 import { runtimeSpawnEnv } from './runtime-env'
+import { serverAddressEnv } from './server-addresses'
 import { runtimeBin } from './runtime-bin'
 
 // 登录与退出登录是 Go 运行时的两个子命令（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：main 只拉起它、经 stdin 交数据密钥、
@@ -76,8 +77,8 @@ function isUser(value: unknown): value is AuthUser {
   return Boolean(user && typeof user === 'object' && typeof user.id === 'string' && user.id && typeof user.name === 'string')
 }
 
-function launch(args: string[]): ChildProcess {
-  const proc = spawn(runtimeBin(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...runtimeSpawnEnv() })
+function launch(args: string[], extra?: Record<string, string>): ChildProcess {
+  const proc = spawn(runtimeBin(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...runtimeSpawnEnv(extra) })
   const stderr = runtimeOutputLogger('stderr')
   proc.stderr?.on('data', (chunk: Buffer) => stderr.write(chunk))
   proc.on('exit', () => stderr.flush())
@@ -86,16 +87,16 @@ function launch(args: string[]): ChildProcess {
   return proc
 }
 
-export function runLogin(options: LoginOptions): Promise<AuthUser> {
+export async function runLogin(options: LoginOptions): Promise<AuthUser> {
+  // 鸿蒙上系统解析器给不了内网域名：先让宿主用 Chromium 解析，再把地址交给运行时。
+  // 解析不出来就不带变量，运行时的既有行为不变。
+  const extra = await serverAddressEnv(options.server)
+  // 已经取消的登录连进程都不起
+  if (options.signal.aborted) throw new CodedError(ErrorCode.loginCancelled)
   return new Promise<AuthUser>((resolve, reject) => {
-    // 已经取消的登录连进程都不起
-    if (options.signal.aborted) {
-      reject(new CodedError(ErrorCode.loginCancelled))
-      return
-    }
     let proc: ChildProcess
     try {
-      proc = launch(['login', '--server', options.server, '--no-browser', '--lang', options.lang, ...(options.desktopReturn ? ['--desktop-return', options.desktopReturn] : [])])
+      proc = launch(['login', '--server', options.server, '--no-browser', '--lang', options.lang, ...(options.desktopReturn ? ['--desktop-return', options.desktopReturn] : [])], extra)
     } catch (error) {
       console.error(`[main] runtime login could not start: ${(error as Error).message}`)
       reject(new LoginError(ErrorCode.runtimeUnavailable))
@@ -164,11 +165,13 @@ export function runLogin(options: LoginOptions): Promise<AuthUser> {
 }
 
 /** 让运行时撤销这个 profile 保管的凭据并删掉文件；做不到也返回（调用方删文件兜底），只记日志 */
-export function runLogout(profileDir: string, dataKey: string, server: string): Promise<void> {
+export async function runLogout(profileDir: string, dataKey: string, server: string): Promise<void> {
+  // 撤销要连服务端，鸿蒙上同样需要宿主解析出的地址。
+  const extra = await serverAddressEnv(server)
   return new Promise<void>(resolve => {
     let proc: ChildProcess
     try {
-      proc = launch(['logout', '--profile-dir', profileDir, ...(server ? ['--server', server] : [])])
+      proc = launch(['logout', '--profile-dir', profileDir, ...(server ? ['--server', server] : [])], extra)
     } catch (error) {
       console.warn(`[main] runtime logout could not start: ${(error as Error).message}`)
       resolve()

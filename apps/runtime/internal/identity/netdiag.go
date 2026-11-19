@@ -1,5 +1,5 @@
-// [INPUT]: 依赖标准网络错误链、目标主机名与系统解析配置。
-// [OUTPUT]: 提供网络失败归类、原文摘要、响应元数据与目标、解析器信息。
+// [INPUT]: 依赖标准网络错误链、目标主机名、系统解析配置与宿主交付的解析结果。
+// [OUTPUT]: 提供网络失败归类、原文摘要、响应元数据、目标与解析器信息及地址兜底状态。
 // [POS]: identity 登录诊断边界；类别是枚举便于筛查，detail 保留被拒地址与内核原因便于定位。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -14,6 +14,8 @@ import (
 	"os"
 	"strings"
 	"syscall"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/hostaddr"
 )
 
 // networkClass 把 http.Client 的失败归成固定类别，便于按关键字筛查日志。
@@ -165,13 +167,23 @@ func networkDetail(serverURL, class, resolver, detail string) string {
 		}
 		out = " class=" + class + " target=" + targetKind(host) + " resolver=" + resolver
 		if strings.HasPrefix(class, "dns_") {
-			out += nameserverDetail()
+			out += nameserverDetail() + overrideDetail(host)
 		}
 	}
 	if detail != "" {
 		out += " detail=" + quoteDetail(detail)
 	}
 	return out
+}
+
+// overrideDetail 说明宿主有没有为这台主机交出解析结果。解析失败时它是关键区分点：
+// override=none 表示桌面主进程也没解析出来，问题在设备网络而不是 runtime 的解析器。
+func overrideDetail(host string) string {
+	addresses := hostaddr.Lookup(host)
+	if len(addresses) == 0 {
+		return " override=none"
+	}
+	return " override=" + strings.Join(addresses, ",")
 }
 
 // contentDetail 让非 2xx 与正文有问题时带上响应元数据：类型与长度能区分网关 HTML 页、
