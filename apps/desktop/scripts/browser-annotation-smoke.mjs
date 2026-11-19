@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实 Electron、生产 BrowserHost/原生批注视图、React 组件与动态 Canvas。
  * [OUTPUT]: 记录实际视口遮挡来源，验证工具条截图写入真实剪贴板、不遮挡网页的剪贴板复制成功提示及未发送编号和输入持续可见、统一点选/拖选、空格与编号放行、属性草稿恢复、失效目标重选及明确发送门禁。
- * [POS]: 隔离 profile 与回环网页；不访问用户会话，不调用模型；--legacy 使用正式兼容构建与 CSS 转换验证 Electron 22；--display 单独验证就绪、提示关闭、顶层弹窗及独立编号；附加 --capture 直接开启批注，只聚焦截图路径，不检查入口悬浮提示，不冒充系统焦点验收。
+ * [POS]: --space 单独验证工具栏返回选取区接回键盘、空格点击及松开恢复，编辑中不抢焦点；隔离 profile 与回环网页；不访问用户会话，不调用模型；--legacy 使用正式兼容构建与 CSS 转换验证 Electron 22；--display 单独验证就绪、提示关闭、顶层弹窗及独立编号；附加 --capture 直接开启批注，只聚焦截图路径，不检查入口悬浮提示，不冒充系统焦点验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -14,6 +14,7 @@ import { electronBinary, electronEnvironment } from './electron-environment.mjs'
 import { buildWin7Css } from '../../../scripts/build-win7-css.mjs'
 const root = fileURLToPath(new URL('../../..',import.meta.url))
 const legacy = process.argv.includes('--legacy')
+const spaceOnly = process.argv.includes('--space')
 const display = process.argv.includes('--display')
 const captureOnly = process.argv.includes('--capture')
 const pendingImages = new Set()
@@ -289,7 +290,46 @@ try {
     await waitFor(()=>surface('editor','document.querySelector("textarea").dataset.number==='+JSON.stringify(String(number))+'&&!document.querySelector("#delete").hidden'),undefined,'编号编辑界面就绪')
   }
   await page.getByRole('button',{name:'批注',exact:true}).waitFor()
-  if(display){
+  if(spaceOnly){
+    await waitFor(state,s=>s.documentReady&&s.nativeVisible,'网页可见')
+    await app.evaluate(({app})=>{app.focus({steal:true});globalThis.annotationSmoke.win.focus()})
+    await waitFor(()=>app.evaluate(()=>globalThis.annotationSmoke.win.isFocused()),undefined,'隔离验收窗口位于前台')
+    await page.getByRole('button',{name:'批注',exact:true}).click();await ready()
+    await page.mouse.move(10,10)
+    const point=await website('(()=>{const r=document.querySelector("#space-action").getBoundingClientRect();return{x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
+    await app.evaluate(({app})=>{app.focus({steal:true});globalThis.annotationSmoke.win.focus()})
+    await app.evaluate((_electron,point)=>{
+      const s=globalThis.annotationSmoke,c=s.browser.contents(s.win,s.scope)
+      c.sendInputEvent({type:'mouseMove',x:-10,y:point.y})
+      s.win.webContents.focus()
+    },point)
+    await waitFor(()=>app.evaluate(()=>globalThis.annotationSmoke.win.webContents.isFocused()),undefined,'工具栏持有键盘焦点')
+    await app.evaluate((_electron,point)=>{const s=globalThis.annotationSmoke;s.browser.contents(s.win,s.scope).sendInputEvent({type:'mouseMove',...point})},point)
+    await waitFor(()=>app.evaluate(()=>{const s=globalThis.annotationSmoke;return {focused:s.browser.contents(s.win,s.scope).isFocused(),ownerFocused:s.win.isFocused()}}),s=>s.focused,'从工具栏返回选取区后接回键盘')
+    await app.evaluate(()=>{const s=globalThis.annotationSmoke;s.browser.contents(s.win,s.scope).sendInputEvent({type:'keyDown',keyCode:'Space'})})
+    await waitFor(state,s=>s.paused,'返回网页后按住空格临时操作')
+    await app.evaluate((_electron,point)=>{
+      const s=globalThis.annotationSmoke,c=s.browser.contents(s.win,s.scope)
+      c.sendInputEvent({type:'mouseDown',...point,button:'left',clickCount:1})
+      c.sendInputEvent({type:'mouseUp',...point,button:'left',clickCount:1})
+    },point)
+    await waitFor(()=>website('spaceClicks'),n=>n===1,'空格期间实际点击网页按钮')
+    assert.equal((await state()).editing,false,'临时操作不能新建批注')
+    await app.evaluate(()=>{const s=globalThis.annotationSmoke;s.browser.contents(s.win,s.scope).sendInputEvent({type:'keyUp',keyCode:'Space'})})
+    await waitFor(state,s=>s.picking&&!s.paused,'松开空格恢复批注')
+    assert.notEqual(await website('document.elementFromPoint('+point.x+','+point.y+')?.id'),'space-action')
+    await clickWebsite('h1')
+    await typeText('保留输入焦点')
+    await app.evaluate((_electron,point)=>{
+      const s=globalThis.annotationSmoke,c=s.browser.contents(s.win,s.scope)
+      c.sendInputEvent({type:'mouseMove',x:-10,y:point.y})
+      c.sendInputEvent({type:'mouseMove',...point})
+    },point)
+    assert.equal(await app.evaluate(()=>[...globalThis.annotationSmoke.browser.pages.values()][0].annotations.editor.view.webContents.isFocused()),true,'编辑中移动鼠标不能抢走输入焦点')
+    assert.equal(await surface('editor','document.querySelector("textarea").value'),'保留输入焦点')
+    assert.deepEqual(errors,[])
+    console.log(JSON.stringify({ok:true,electron:await app.evaluate(()=>process.versions.electron),toolbarFocusReturn:true,spaceClick:true,releaseRestoresSelection:true,editorFocusPreserved:true}))
+  }else if(display){
     await waitFor(state,s=>s.documentReady&&s.loading,'主文档已就绪但图片仍在加载')
     assert.equal(await website('document.readyState'),'interactive')
     const start=page.getByRole('button',{name:'批注',exact:true})

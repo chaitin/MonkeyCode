@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收可见网页、可信工作台身份、固定截图保存器和草稿回执。
- * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、独立可信编号兜底、截图写入剪贴板后的原生成功提示、工具条提示空间、可信预览回滚、目标证据保真及显式发送。
+ * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、选择态真实悬入接回键盘、独立可信编号兜底、截图写入剪贴板后的原生成功提示、工具条提示空间、可信预览回滚、目标证据保真及显式发送。
  * [POS]: 宿主编排实时页面与独立可信视图；只有显式工具条发送才请求既有聊天发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,6 +59,9 @@ export class BrowserAnnotationSession {
   ) {}
   async initialize() {
     this.runtime = await annotationRuntime(this.contents)
+    this.runtime.onFocus = () => {
+      if (this.active && this.visible && !this.current && !this.pending && !this.disposed && this.owner.isFocused()) this.contents.focus()
+    }
     this.runtime.onPause = paused => { if (paused) this.pin?.hide(); else if (this.current) void this.showEditor(false).catch(() => {}) }
     this.runtime.onPosition = point => {
       if (!this.current) return

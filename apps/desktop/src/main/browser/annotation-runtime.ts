@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原生网页、共享调试租约、真实指针及受限属性编辑值。
- * [OUTPUT]: 箭头点选/拖选、有界目标证据快照、同步编号、空格完整点击放行、组合输入保护及目标失效通知。
+ * [OUTPUT]: 箭头点选/拖选、有界目标证据快照、同步编号、真实悬入选取区的键盘焦点请求、空格完整点击放行、组合输入保护及目标失效通知。
  * [POS]: 第三方页的隔离装饰层；不接收批注正文、底图或消息发送能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,7 @@ export class AnnotationRuntime {
   private paused = false
   private hidden = false
   onMarker?: (key: string) => void
+  onFocus?: () => void
   onPause?: (paused: boolean) => void
   get isPaused() { return this.paused }
   onMissing?: (anchor: string) => void
@@ -61,7 +62,8 @@ export class AnnotationRuntime {
       if (selection.target !== undefined && !isBrowserAnnotationTarget(selection.target)) return
       const resolve = this.pending; this.pending = undefined
       void this.evaluate('globalThis.__annotation.mode(false,' + JSON.stringify(this.region) + ',' + JSON.stringify(this.active && !this.paused) + ')').then(() => resolve(selection), () => resolve(null))
-    } else if (event.type === 'marker' && !this.paused && typeof event.key === 'string') this.onMarker?.(event.key)
+    } else if (event.type === 'focus' && this.active && this.pending && !this.paused) this.onFocus?.()
+    else if (event.type === 'marker' && !this.paused && typeof event.key === 'string') this.onMarker?.(event.key)
     else if (event.type === 'missing' && typeof event.anchor === 'string' && event.anchor.length <= 80) this.onMissing?.(event.anchor)
     else if (event.type === 'position' && (event.point === null || event.point && [event.point.x,event.point.y].every(Number.isFinite))) this.onPosition?.(event.point ?? null)
   }
@@ -280,6 +282,8 @@ function pageRuntime(binding: string, createProperties: typeof annotationPropert
   }
   const blur = () => { spaceHeld = false }
   addEventListener('keydown',key,true); addEventListener('keyup',key,true); addEventListener('blur',blur)
+  // 工具栏与网页属于不同的原生视图；只在真实指针返回选取区时接回键盘。
+  root.addEventListener('pointerenter', event => { if (active && selecting && event.isTrusted) emit({ type: 'focus' }) })
   // 小幅手抖仍算单击；超过容差后即保持框选，不因回拖切回元素选择。
   hit.addEventListener('pointermove', event => {
     if (!selecting || !event.isTrusted) return
