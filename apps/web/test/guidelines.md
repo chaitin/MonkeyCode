@@ -41,6 +41,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `conversation-search-location.browser.mjs` / `conversation-search-location-preview.html` / `conversation-search-location-preview.tsx`：真实转录与搜索面板验证单操作合并标题、小结覆盖及文件导航仍能定位子工具，换词保留展开、手动收起后重选可揭示；验证同词 5 条记录用按钮及 Enter 连续循环 12 次，目标逐条对应且高亮不丢失；验证运行中 60 步列表的前后命中同时在内外阅读区可见，等待开合动画与实际扩高后仍准确，窄屏对话起点的命中不被搜索浮层遮挡；覆盖宽窄窗口、普通及减少动态效果，`--electron22` 验证 Chromium 108；仅使用假历史，不连接真实账号，不代替 Win7 真机。
 
 - `present-files.test.ts`：验证内置成果交付动作、真实标题与安全文件名摘要；参数不变成自动导航或新的成果事实。
+- `browser-annotation-targets.test.ts` / `fixtures/browser-annotation-target.json`：目标白名单、Unicode/总量预算、网页证据与用户意见分区、旧格式及草稿/历史复用；固定样本同时由 Go 读取。
+- `browser-annotation-target-editor.test.ts`：真实编辑器验证改正文保留目标、重画区域清除旧元素和点位、新捕获保留自己的点击点。
 - `browser-annotations.test.ts`：编号、Unicode 预算、底图隔离、草稿恢复与历史复用的纯数据回归。
 - `browser-annotation-capture.test.ts`：真实 BrowserPane 验证截图完成事件不再弹出遮挡原生网页的全局成功提示，账号/会话/标签及可见性隔离仍不保存或发送批注。
 - `browser-annotation-session.test.ts`：实际 Composer 的批注保存、范围删除、显式发送门禁、发送失败保留和重试；验证归一化点击点有界。

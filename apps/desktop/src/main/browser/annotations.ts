@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享调试租约、可见原生页面和按账号隔离的本机素材目录。
- * [OUTPUT]: 原生无副作用点选、不等待外部资源的固定 PNG 捕获及不可变批注附件保存；不读取网页正文。
+ * [OUTPUT]: 原生无副作用点选、不等待外部资源的固定 PNG 捕获及不可变批注附件保存；元素信息仅取有界摘要，不读取整页或表单值。
  * [POS]: 批注宿主边界；用户正文从不注入网页，底图不进入模型附件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,9 +10,9 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { nativeImage, type WebContents } from 'electron'
 import type { BrowserAnnotationCapture, WorkspaceScope, FileAttachment } from '@monkeyai/host-bridge'
-import { ErrorCode, BROWSER_ANNOTATION_LIMITS as LIMITS, isBrowserAnnotation, type BrowserAnnotation, type BrowserAnnotationRect } from '@monkeyai/protocol'
+import { ErrorCode, BROWSER_ANNOTATION_LIMITS as LIMITS, isBrowserAnnotation, isBrowserAnnotationTarget, type BrowserAnnotation, type BrowserAnnotationRect } from '@monkeyai/protocol'
 import { browserDebugger } from './debugger-session'
-import { annotationWithoutVisuals } from './annotation-runtime'
+import { annotationTarget, annotationWithoutVisuals } from './annotation-runtime'
 
 const pickers = new WeakMap<WebContents, () => void>()
 const documentTokens = new WeakMap<WebContents, { id: string }>()
@@ -63,7 +63,7 @@ export async function captureBrowserAnnotation(contents: WebContents, rect: Brow
         anchors.set(id + ':' + JSON.stringify(point ?? null), { document: token, anchor })
         while (anchors.size > 64) anchors.delete(anchors.keys().next().value!)
       }
-      return { id, dataUrl: 'data:image/png;base64,' + bytes.toString('base64'), baseUri: '', url, title: title.slice(0, 1024), capturedAt: Date.now(), width, height, rect, ...(point ? { point } : {}) }
+      return { id, dataUrl: 'data:image/png;base64,' + bytes.toString('base64'), baseUri: '', url, title: title.slice(0, 1024), capturedAt: Date.now(), width, height, rect, ...(point ? { point } : {}), target: { kind: 'region' } }
     } finally { release?.() }
   })
 }
@@ -127,7 +127,17 @@ export function pickBrowserAnnotation(contents: WebContents): Promise<BrowserAnn
         if (right <= x || bottom <= y) throw new Error(ErrorCode.annotationUseRegion)
         await send('Overlay.setInspectMode', { mode: 'none', highlightConfig: {} })
         await send('Overlay.hideHighlight')
-        const capture = await captureBrowserAnnotation(contents, { x, y, width: right - x, height: bottom - y }, undefined, undefined, send)
+        const { frameTree } = await send('Page.getFrameTree')
+        const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'monkeyai-annotation-target' })
+        const { object } = await send('DOM.resolveNode', { backendNodeId: params.backendNodeId, executionContextId })
+        let target
+        try {
+          const result = await send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function(){return (' + annotationTarget.toString() + ')(this,' + JSON.stringify(LIMITS.target) + ')}', returnByValue: true })
+          if (result.exceptionDetails) throw new Error(ErrorCode.annotationUseRegion)
+          target = result.result?.value
+          if (target !== undefined && !isBrowserAnnotationTarget(target)) throw new Error(ErrorCode.annotationUseRegion)
+        } finally { await send('Runtime.releaseObject', { objectId: object.objectId }).catch(() => {}) }
+        const capture = { ...await captureBrowserAnnotation(contents, { x, y, width: right - x, height: bottom - y }, undefined, undefined, send), target }
         await finish(capture)
       })().catch(error => { void finish(undefined, error) })
     }

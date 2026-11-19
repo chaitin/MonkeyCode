@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖协议包的领域类型、文件引用验证、图片状态/错误契约与常量。
  * [OUTPUT]: 导出显式交付与展示回执契约；提供知识库、云电脑控制面、设备与终端、设计画布及媒体制作契约的公共导出。 导出目标契约、默认预算设置与快照排序。 导出 SessionGoalSummary。 导出专家导入进度。
- * [POS]: 各客户端共享的协议入口，导出单段/多段引用的转换与校验。
+ * [POS]: 各客户端共享的协议入口，导出单段/多段引用及批注目标证据的转换与校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
@@ -17,8 +17,8 @@ export type { DirectoryRequest, DirectoryCreateRequest, DirectoryCreated, Direct
 export { configReadRevision, CONFIG_RESOURCE_READ_METHODS, isConfigResourceRead } from './config-reads.ts'
 export { latestGoal } from './goal.ts'
 export type { GoalPreferences, SessionGoal, SessionGoalSummary, SessionGoalRequest, SessionGoalResult } from './goal'
-export { BROWSER_ANNOTATION_LIMITS, isBrowserAnnotation, browserAnnotationText } from './browser-annotations.ts'
-export type { BrowserAnnotation, BrowserAnnotationItem, BrowserAnnotationRect } from './browser-annotations'
+export { BROWSER_ANNOTATION_LIMITS, isBrowserAnnotation, isBrowserAnnotationTarget, browserAnnotationText } from './browser-annotations.ts'
+export type { BrowserAnnotation, BrowserAnnotationItem, BrowserAnnotationRect, BrowserAnnotationTarget } from './browser-annotations'
 export { SESSION_STATE_DETAIL_FIELDS } from './sessions.ts'
 export { parseInteractionReference, checkedInteractionBody, INTERACTION_ANSWER_MAX_BYTES, assertInteractionAnswerSize } from './interactions.ts'
 export type { InteractionReference, InteractionBody } from './interactions'

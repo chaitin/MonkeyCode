@@ -1,4 +1,4 @@
-/* [INPUT]: 应用主题、归一化截图几何与共享附件条尺寸。[OUTPUT]: 固定附件编辑层、编号和紧凑批注入口，不覆盖统一附件条尺寸。[POS]: 可信批注界面；兼容 Chromium 108。 */
+/* [INPUT]: 应用主题、归一化截图几何与共享附件条尺寸。[OUTPUT]: 固定附件编辑层、编号、简短目标标签和紧凑批注入口，不覆盖统一附件条尺寸。[POS]: 可信批注界面；兼容 Chromium 108。 */
 .browser-annotation-editor { position:absolute; inset:0; z-index:3; display:flex; align-items:center; justify-content:center; background:var(--background); overflow:hidden; }
 .browser-annotation-image { position:relative; flex:none; touch-action:none; cursor:crosshair; }
 .browser-annotation-image > img { display:block; width:100%; height:100%; pointer-events:none; user-select:none; }
@@ -27,3 +27,7 @@
 .browser-annotation-preview-controls { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:16px; }
 .browser-annotation-dialog-editor { position:relative; height:70vh; min-height:320px; }
 @media (max-width:640px) { .browser-annotation-preview { grid-template-columns:minmax(0,1fr); } .browser-annotation-comments { max-height:25vh; } }
+.browser-annotation-comment-body { flex:1; min-width:0; }
+.browser-annotation-target { display:flex; align-items:center; gap:7px; min-width:0; margin:1px 0 5px; color:var(--muted-foreground); font-size:11px; line-height:18px; }
+.browser-annotation-target-kind { flex-shrink:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid var(--border); border-radius:4px; padding:0 5px; }
+.browser-annotation-target-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

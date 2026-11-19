@@ -56,7 +56,8 @@ input.go、queue_dispatch.go 和 engine_events.go 共用 store.QuotesInput，发
 - `history_notices_test.go`：验证历史兼容提醒实时传递、空提醒消费，以及不改变错误和执行状态。
 - `compaction_status_test.go`：验证压缩状态映射及微压缩不产生提示。
 - `compaction_details_test.go`：验证压缩成功的用量、阈值和未达目标结果完整透传，跳过只发送状态。
-- `inputs.go`：流式复制本机附件和已完成上传；队列副本独立保存，上传流在复制时再次核对大小和摘要。
+- `inputs.go`：流式复制本机附件和已完成上传；队列副本独立保存，上传流在复制时再次核对大小和摘要；带目标上下文的批注显式关联对应标记图片路径。
+- `browser_annotation_targets_test.go`：验证多张截图与批注的关联、用户意见和网页证据分区，以及底图/几何/URL 凭据不进入模型正文。
 - `inputs_test.go`：十进制附件编号、URI 与消息格式；上传流的大小和摘要不符时回收整批副本。
 - `expert_display.go` / `expert_display_test.go`：按客户端界面语言选择专家名称与简介，精确、同语种与原文回退顺序和界面一致；创建、资源热更新、恢复和专家切换均下发同一展示投影，不改写专家包与提示词。
 - `identity_test.go`：检查客户端身份字符串原样发给引擎，覆盖普通/单轮创建、恢复、身份热更新与清空。

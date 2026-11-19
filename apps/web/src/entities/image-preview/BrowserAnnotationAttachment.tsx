@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收固定标记图的来源、批注元数据与可选草稿修改回调。
- * [OUTPUT]: 复用统一附件条的图标/缩略图和单行数量标题，保留固定截图与全文预览及草稿编辑，不提供截图下载，只读预览不留空操作栏。
+ * [OUTPUT]: 复用统一附件条的图标/缩略图和单行数量标题，以简短目标标签展示批注，保留固定截图与全文预览及草稿编辑，不提供截图下载，只读预览不留空操作栏。
  * [POS]: 输入框、队列和历史共用的截图批注附件卡片。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,7 +46,7 @@ export function BrowserAnnotationAttachment({ source, annotation, scope, onChang
     try {
       const base = await loadImagePreview({ kind: 'host', uri: annotation.baseUri })
       if (base.kind !== 'image') throw new Error('原始底图暂不可用，现有截图和批注仍可查看')
-      if (alive.current) setEditing({ id: annotation.id, dataUrl: base.url, baseUri: annotation.baseUri, width: annotation.width, height: annotation.height, url: annotation.url, title: annotation.title, capturedAt: annotation.capturedAt, rect: item?.rect ?? annotation.items[0].rect })
+      if (alive.current) setEditing({ id: annotation.id, dataUrl: base.url, baseUri: annotation.baseUri, width: annotation.width, height: annotation.height, url: annotation.url, title: annotation.title, capturedAt: annotation.capturedAt, rect: item?.rect ?? annotation.items[0].rect, point: (item ?? annotation.items[0]).point, target: (item ?? annotation.items[0]).target })
     } catch (error) { if (alive.current) setError(annotationError(error)) }
     finally { if (alive.current) setLoading(false) }
   }
@@ -76,7 +76,16 @@ export function BrowserAnnotationAttachment({ source, annotation, scope, onChang
         </div> : <>
           <div className="browser-annotation-preview">
             <div className="browser-annotation-preview-image">{image ? <img src={image} alt="实际发送给 AI 的固定截图" /> : <Button type="button" variant="outline" disabled={loading} onClick={() => void retry()}>重试加载截图</Button>}</div>
-            <ol className="browser-annotation-comments">{annotation.items.map(item => <li key={item.id}><span className="browser-annotation-number">{item.number}</span><span>{item.text}</span></li>)}</ol>
+            <ol className="browser-annotation-comments">{annotation.items.map(item => <li key={item.id}>
+              <span className="browser-annotation-number">{item.number}</span>
+              <div className="browser-annotation-comment-body">
+                {item.target && <div className="browser-annotation-target">
+                  <span className="browser-annotation-target-kind">{item.target.kind === 'region' ? '区域' : item.target.role || item.target.tag}</span>
+                  {item.target.kind === 'element' && item.target.name && <span className="browser-annotation-target-name" title={item.target.name}>{item.target.name}</span>}
+                </div>
+                <p className="browser-annotation-comment-text select-text">{item.text}</p>
+              </div>
+            </li>)}</ol>
           </div>
           {(onRemove || (onChange && scope && annotation.baseUri)) && <div className="browser-annotation-preview-controls">
             {onRemove && <Button type="button" variant="ghost" onClick={() => { onRemove(); setOpen(false) }}>删除附件</Button>}

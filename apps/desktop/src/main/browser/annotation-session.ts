@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收可见网页、可信工作台身份、固定截图保存器和草稿回执。
- * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、独立可信编号兜底、截图写入剪贴板后的原生成功提示、工具条提示空间、可信预览回滚及显式发送。
+ * [OUTPUT]: 文字/属性草稿退出恢复、失效目标重选、独立可信编号兜底、截图写入剪贴板后的原生成功提示、工具条提示空间、可信预览回滚、目标证据保真及显式发送。
  * [POS]: 宿主编排实时页面与独立可信视图；只有显式工具条发送才请求既有聊天发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -108,7 +108,7 @@ export class BrowserAnnotationSession {
       const anchor = annotationCaptureAnchor(this.contents, command.id, item.point)
       if (!anchor) return
       this.generation++; this.runtime.cancelPick(); this.runtime.setActive(true); this.active = true
-      this.current = { capture: { ...record.capture, rect: item.rect, point: item.point }, anchor, text: this.propertyTexts.get(item.id) ?? item.text, itemId: item.id, number: item.number }
+      this.current = { capture: { ...record.capture, rect: item.rect, point: item.point, target: item.target }, anchor, text: this.propertyTexts.get(item.id) ?? item.text, itemId: item.id, number: item.number }
       this.editorOffset = { x: 0, y: 0 }
       this.point = item.point ?? { x: item.rect.x, y: item.rect.y }
       this.pointVisible = true
@@ -218,7 +218,7 @@ export class BrowserAnnotationSession {
     this.choose()
   }
   private async open(selection: AnnotationSelection, generation: number) {
-    const capture = await this.prepare(await captureBrowserAnnotation(this.contents, selection.rect, selection.point, selection.anchor))
+    const capture = await this.prepare({ ...await captureBrowserAnnotation(this.contents, selection.rect, selection.point, selection.anchor), target: selection.target })
     if (generation !== this.generation || this.disposed || !this.active || !this.visible) return
     const needsTarget = this.draft?.needsTarget
     this.current = { capture, anchor: selection.anchor, text: this.draft?.text ?? '', number: this.nextNumber }; this.draft = undefined
@@ -265,7 +265,7 @@ export class BrowserAnnotationSession {
     const text = annotationPropertyText(typeof event.text === 'string' ? event.text : current.text,current.properties)
     if (event.type === 'save' && (!text || Array.from(text).length > LIMITS.text)) { await this.showEditor(false,'批注和属性变更说明合计不能超过 '+LIMITS.text+' 字'); return }
     const previous = this.records.get(current.capture.id)?.annotation
-    const item = { id: current.itemId ?? randomUUID(), number: current.number, text, rect: current.capture.rect, point: current.capture.point }
+    const item = { id: current.itemId ?? randomUUID(), number: current.number, text, rect: current.capture.rect, point: current.capture.point, ...(current.capture.target ? { target: current.capture.target } : {}) }
     const items = event.type === 'delete' ? previous?.items.filter(value => value.id !== current.itemId) ?? [] : current.itemId ? previous?.items.map(value => value.id === current.itemId ? item : value) ?? [item] : [...(previous?.items ?? []),item]
     const annotation: BrowserAnnotation = { version: 1, id: current.capture.id, url: current.capture.url, title: current.capture.title, capturedAt: current.capture.capturedAt, width: current.capture.width, height: current.capture.height, baseUri: current.capture.baseUri, items }
     const generation = this.generation

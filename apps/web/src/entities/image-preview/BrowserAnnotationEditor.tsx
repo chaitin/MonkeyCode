@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收固定底图、可选已有批注及显式保存回调。
- * [OUTPUT]: 可信截图编辑层，支持元素选区、拖拽区域、稳定编号、多行输入与编辑删除。
+ * [OUTPUT]: 可信截图编辑层，支持元素选区、拖拽区域、稳定编号、多行输入与编辑删除；改文字保留目标快照，重画区域清除元素信息。
  * [POS]: 固定附件编辑层；网页就地输入由独立原生浮层承载，保存只交付聊天草稿。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,7 @@ export function BrowserAnnotationEditor({ capture, initial, selectedId, region =
   const [rect, setRect] = useState<BrowserAnnotationRect | null>(selected?.rect ?? (region ? null : capture.rect))
   const [text, setText] = useState(selected?.text ?? '')
   const [editing, setEditing] = useState<string | null>(selected?.id ?? null)
+  const [selection, setSelection] = useState<Pick<BrowserAnnotationItem, 'point' | 'target'>>(() => selected ? { point: selected.point, target: selected.target } : region ? { target: { kind: 'region' } } : { point: capture.point, target: capture.target })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -68,10 +69,10 @@ export function BrowserAnnotationEditor({ capture, initial, selectedId, region =
   const save = () => {
     if (!rect || !text.trim() || busy) return
     const existing = items.find(item => item.id === editing)
-    const item = { id: existing?.id ?? crypto.randomUUID(), number: existing?.number ?? nextNumber.current, rect, text: text.trim(), ...(existing?.point ? { point: existing.point } : {}) }
+    const item = { id: existing?.id ?? crypto.randomUUID(), number: existing?.number ?? nextNumber.current, rect, text: text.trim(), ...selection }
     void persist(existing ? items.map(value => value.id === editing ? item : value) : [...items, item])
   }
-  const select = (item: BrowserAnnotationItem) => { setEditing(item.id); setRect(item.rect); setText(item.text); setError(''); input.current?.focus() }
+  const select = (item: BrowserAnnotationItem) => { setEditing(item.id); setRect(item.rect); setSelection({ point: item.point, target: item.target }); setText(item.text); setError(''); input.current?.focus() }
   const popupWidth = Math.min(320, Math.max(200, size.width - 24))
   const left = rect ? Math.max(12, Math.min(size.width - popupWidth - 12, rect.x * size.width)) : 12
   const preferredTop = rect ? (rect.y + rect.height) * size.height + 12 : 12
@@ -82,7 +83,7 @@ export function BrowserAnnotationEditor({ capture, initial, selectedId, region =
         if (busy || (event.target as HTMLElement).closest('button, textarea, .browser-annotation-popover')) return
         const start = point(event)
         drag.current = start; event.currentTarget.setPointerCapture(event.pointerId)
-        setEditing(null); setRect({ ...start, width: 0.001, height: 0.001 })
+        setEditing(null); setSelection({ target: { kind: 'region' } }); setRect({ ...start, width: 0.001, height: 0.001 })
       }}
       onPointerMove={event => {
         if (!drag.current) return
