@@ -668,6 +668,7 @@ export function NewTaskScreen({
             >
               <DevicePlatformIcon
                 platform={device?.platform}
+                cloud={device?.cloud}
                 size={16 * theme.scale}
                 color={theme.color.textMuted}
               />

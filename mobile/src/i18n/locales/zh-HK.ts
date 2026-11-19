@@ -697,6 +697,7 @@ export const zhHK = {
   },
 
   comp: {
+    cloudComputer: '雲電腦',
     codeSource: '{name} 原始碼',
     notPreviewable: '睇唔到',
     binaryNoPreview: '二進位檔案，暫時唔支援預覽',

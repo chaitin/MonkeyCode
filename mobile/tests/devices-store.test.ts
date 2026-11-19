@@ -43,19 +43,51 @@ const OFFLINE = {
   status: 'offline',
 };
 
+const CLOUD_ENVIRONMENT = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: '云端工作机',
+  machine_id: ONLINE.machine_id,
+  phase: 'running',
+  desired: 'running',
+};
+
 function directory(items: unknown[]) {
   return { items, total: items.length, page: 1, page_size: 100, version: 1 };
 }
 
-function mockDirectory(items: unknown[] = [ONLINE, OFFLINE]) {
-  const fetchMock = jest.fn(async () =>
-    new Response(JSON.stringify(directory(items)), {
+/** 云电脑列表没有 total：空数组就代表「这个人没有云电脑」。 */
+function environmentPage(items: unknown[] = []) {
+  return { items, page: 1, page_size: 100 };
+}
+
+function mockDirectory(
+  items: unknown[] = [ONLINE, OFFLINE],
+  environments: unknown[] = [],
+) {
+  const fetchMock = jest.fn(async (input: unknown) => {
+    const url = String(input);
+    const body = url.includes('/api/v1/environments')
+      ? environmentPage(environments)
+      : directory(items);
+    return new Response(JSON.stringify(body), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
-    }),
-  );
+    });
+  });
   global.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
+}
+
+/**
+ * 只看设备目录请求。
+ *
+ * 云电脑是每次刷新附带读取的，次数断言必须排除它，
+ * 否则「目录只拉一次」这类语义会被附带请求放大成 2 次。
+ */
+function directoryCalls(fetchMock: jest.Mock): string[] {
+  return fetchMock.mock.calls
+    .map(call => String(call[0]))
+    .filter(url => !url.includes('/api/v1/environments'));
 }
 
 beforeEach(() => {
@@ -82,7 +114,7 @@ describe('设备目录 store', () => {
 
     await refreshDevices();
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(directoryCalls(fetchMock)).toHaveLength(1);
     const devices = await deviceService.list();
     expect(devices.map(d => d.displayName)).toEqual(['LIFERAY-PC', 'desktop']);
     // 可用性由 normalize 派生：离线那台判成 offline
@@ -105,13 +137,13 @@ describe('设备目录 store', () => {
     const fetchMock = mockDirectory();
     setDeviceSource({ serverUrl: SERVER, userId: USER, getToken: async () => 'token' });
     await refreshDevices();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(directoryCalls(fetchMock)).toHaveLength(1);
 
     // 再次注入同一份登录态：应跳过，不发第二个请求
     setDeviceSource({ serverUrl: SERVER, userId: USER, getToken: async () => 'token' });
     await Promise.resolve();
     await Promise.resolve();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(directoryCalls(fetchMock)).toHaveLength(1);
   });
 
   it('换服务器时重建', async () => {
@@ -122,8 +154,9 @@ describe('设备目录 store', () => {
     setDeviceSource({ serverUrl: 'https://work.chaitin.net', userId: USER, getToken: async () => 't2' });
     await refreshDevices();
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const secondUrl = String((fetchMock.mock.calls as unknown as string[][])[1][0]);
+    const calls = directoryCalls(fetchMock);
+    expect(calls).toHaveLength(2);
+    const secondUrl = calls[1];
     expect(secondUrl).toContain('work.chaitin.net');
   });
 
@@ -156,6 +189,91 @@ describe('设备目录 store', () => {
 
   it('stale 阈值是 60 秒', () => {
     expect(DEVICE_STALE_MS).toBe(60_000);
+  });
+
+  it('云电脑环境对应的设备带上 cloud 标记', async () => {
+    mockDirectory([ONLINE, OFFLINE], [CLOUD_ENVIRONMENT]);
+    setDeviceSource({ serverUrl: SERVER, userId: USER, getToken: async () => 'token' });
+
+    await refreshDevices();
+
+    const devices = deviceSnapshotForTests().devices;
+    expect(
+      devices.find(device => device.machineId === ONLINE.machine_id)?.cloud,
+    ).toBe(true);
+    // 不在任何环境里的设备保持普通设备
+    expect(
+      devices.find(device => device.machineId === OFFLINE.machine_id)?.cloud,
+    ).toBeUndefined();
+  });
+
+  it('云电脑读取失败不影响设备目录', async () => {
+    global.fetch = jest.fn(async (input: unknown) => {
+      if (String(input).includes('/api/v1/environments')) {
+        return new Response(
+          JSON.stringify({ error: { code: 'server_error' } }),
+          { status: 500 },
+        );
+      }
+      return new Response(JSON.stringify(directory([ONLINE])), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+    setDeviceSource({ serverUrl: SERVER, userId: USER, getToken: async () => 'token' });
+
+    await refreshDevices();
+
+    const snapshot = deviceSnapshotForTests();
+    expect(snapshot.devices).toHaveLength(1);
+    expect(snapshot.devices[0].cloud).toBeUndefined();
+    // 云电脑只是附加信息，不能把目录标记成失败
+    expect(snapshot.error).toBeNull();
+  });
+
+  it('云电脑 403 后不再重复询问，目录仍正常刷新', async () => {
+    const fetchMock = jest.fn(async (input: unknown) => {
+      if (String(input).includes('/api/v1/environments')) {
+        return new Response(
+          JSON.stringify({ error: { code: 'permission_denied' } }),
+          { status: 403 },
+        );
+      }
+      return new Response(JSON.stringify(directory([ONLINE])), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    setDeviceSource({ serverUrl: SERVER, userId: USER, getToken: async () => 'token' });
+
+    await refreshDevices();
+    await refreshDevices(true);
+
+    const environmentCalls = fetchMock.mock.calls
+      .map(call => String(call[0]))
+      .filter(url => url.includes('/api/v1/environments'));
+    expect(environmentCalls).toHaveLength(1);
+    expect(directoryCalls(fetchMock)).toHaveLength(2);
+  });
+
+  it('授权不含 environment:read 时不发云电脑请求', async () => {
+    const fetchMock = mockDirectory([ONLINE], [CLOUD_ENVIRONMENT]);
+    setDeviceSource({
+      serverUrl: SERVER,
+      userId: USER,
+      getToken: async () => 'token',
+      scopes: ['session:read', 'session:control'],
+    });
+
+    await refreshDevices();
+
+    expect(
+      fetchMock.mock.calls.some(call =>
+        String(call[0]).includes('/api/v1/environments'),
+      ),
+    ).toBe(false);
+    expect(deviceSnapshotForTests().devices[0].cloud).toBeUndefined();
   });
 });
 

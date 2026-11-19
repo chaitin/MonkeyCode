@@ -840,6 +840,7 @@ export const zhCN = {
   },
 
   comp: {
+    cloudComputer: '云电脑',
     codeSource: '{name} 源码',
     notPreviewable: '不可预览',
     binaryNoPreview: '二进制文件，暂不支持预览',

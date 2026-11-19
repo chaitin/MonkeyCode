@@ -714,6 +714,7 @@ export const thTH = {
   },
 
   comp: {
+    cloudComputer: 'คอมพิวเตอร์คลาวด์',
     codeSource: 'ซอร์สของ {name}',
     notPreviewable: 'ดูตัวอย่างไม่ได้',
     binaryNoPreview: 'ไฟล์ไบนารี ยังไม่รองรับการดูตัวอย่าง',

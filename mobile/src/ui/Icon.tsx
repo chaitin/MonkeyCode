@@ -17,6 +17,7 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import ChevronUp from 'lucide-react-native/icons/chevron-up';
 import Circle from 'lucide-react-native/icons/circle';
 import CircleDot from 'lucide-react-native/icons/circle-dot';
+import Cloud from 'lucide-react-native/icons/cloud';
 import Code from 'lucide-react-native/icons/code';
 import Copy from 'lucide-react-native/icons/copy';
 import Database from 'lucide-react-native/icons/database';
@@ -90,6 +91,7 @@ const ICONS = {
   'chevron-up': ChevronUp,
   'square-terminal': Terminal,
   circle: Circle,
+  cloud: Cloud,
   close: X,
   code: Code,
   copy: Copy,

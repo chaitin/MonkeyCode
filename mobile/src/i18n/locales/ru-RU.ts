@@ -760,6 +760,7 @@ export const ruRU = {
   },
 
   comp: {
+    cloudComputer: 'Облачный компьютер',
     codeSource: 'Исходник {name}',
     notPreviewable: 'Предпросмотр недоступен',
     binaryNoPreview: 'Двоичный файл — предпросмотр не поддерживается',

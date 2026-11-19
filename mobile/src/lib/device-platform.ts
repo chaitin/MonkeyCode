@@ -41,7 +41,12 @@ const NAMES: Record<DevicePlatform, string> = {
   ios: 'iOS',
   unknown: t('c7.unknownPlatform'),
 };
-export function devicePlatformName(platform?: string): string {
+export function devicePlatformName(
+  platform?: string,
+  cloud?: boolean,
+): string {
+  // 云电脑的系统由平台提供，不是设备上报的操作系统
+  if (cloud) return t('comp.cloudComputer');
   const os = devicePlatform(platform);
   return os === 'unknown' ? platform?.trim() || NAMES.unknown : NAMES[os];
 }

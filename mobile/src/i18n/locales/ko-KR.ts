@@ -709,6 +709,7 @@ export const koKR = {
   },
 
   comp: {
+    cloudComputer: '클라우드 PC',
     codeSource: '{name} 소스',
     notPreviewable: '미리 볼 수 없음',
     binaryNoPreview: '바이너리 파일이라 미리보기를 지원하지 않습니다',

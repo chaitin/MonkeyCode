@@ -755,6 +755,7 @@ export const frFR = {
   },
 
   comp: {
+    cloudComputer: 'Ordinateur cloud',
     codeSource: 'Source de {name}',
     notPreviewable: 'Aperçu impossible',
     binaryNoPreview: 'Fichier binaire — aperçu non pris en charge',

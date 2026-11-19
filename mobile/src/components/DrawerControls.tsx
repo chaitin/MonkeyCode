@@ -24,10 +24,12 @@ import { t } from '../i18n';
 export function DrawerDeviceButton({
   label,
   platform,
+  cloud = false,
   onPress,
 }: {
   label: string;
   platform?: string;
+  cloud?: boolean;
   onPress(): void;
 }) {
   const theme = useTheme();
@@ -42,6 +44,7 @@ export function DrawerDeviceButton({
     >
       <DevicePlatformIcon
         platform={platform}
+        cloud={cloud}
         size={18}
         color={theme.color.textMuted}
       />

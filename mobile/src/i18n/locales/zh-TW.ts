@@ -697,6 +697,7 @@ export const zhTW = {
   },
 
   comp: {
+    cloudComputer: '雲電腦',
     codeSource: '{name} 原始碼',
     notPreviewable: '無法預覽',
     binaryNoPreview: '二進位檔案，暫不支援預覽',

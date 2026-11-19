@@ -711,6 +711,7 @@ export const jaJP = {
   },
 
   comp: {
+    cloudComputer: 'クラウド PC',
     codeSource: '{name} のソース',
     notPreviewable: 'プレビューできません',
     binaryNoPreview: 'バイナリファイルのため、プレビューに対応していません',

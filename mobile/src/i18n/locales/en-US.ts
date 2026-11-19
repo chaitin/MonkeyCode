@@ -734,6 +734,7 @@ export const enUS = {
   },
 
   comp: {
+    cloudComputer: 'Cloud computer',
     codeSource: '{name} source',
     notPreviewable: 'Not previewable',
     binaryNoPreview: 'Binary file — preview is not supported yet',
