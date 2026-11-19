@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { sha256 } from './mobile-release-info.mjs'
-import { harmonyosAppPack, publishMobileRelease, platformList, prepareCandidate, platformRelease } from './publish-mobile-release.mjs'
+import { harmonyosAppPack, publishMobileRelease, platformList, prepareCandidate, platformRelease, releaseCache } from './publish-mobile-release.mjs'
 import { createOssStore, ossConfiguration, safeRelativePath } from './mobile-oss.mjs'
 import { createServer } from 'node:http'
 import { readRemote } from './publish-mobile-release.mjs'
@@ -354,7 +354,7 @@ for (const legacy of [false, true]) test(`WebDAV ${legacy ? '旧' : '新'}候选
     info.changelog.toTag = info.tag
   } else info.previousTag = 'v26.1110.1'
   const prepared = await prepareCandidate(info.tag, {
-    environment: { ARTIFACTS_WEBDAV: 'https://files.example.invalid/root/', OTA_ANDROID_CERT_SHA256: info.android.certificateSha256 },
+    environment: { ARTIFACTS_WEBDAV: 'https://files.example.invalid/root/', OTA_ANDROID_CERT_SHA256: info.android.certificateSha256, MONKEYAI_RELEASE_CACHE: '0' },
     inspect: () => ({ ...info.android, version: info.version, abis: ['arm64-v8a'] }),
     async read(url, options) {
       const bytes = url.endsWith('/release-entry.json') ? Buffer.from(JSON.stringify(info))
@@ -727,7 +727,7 @@ test('鸿蒙 App Pack 按校验清单挑正式包并核对摘要', async t => {
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
-  const environment = { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/` }
+  const environment = { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/`, MONKEYAI_RELEASE_CACHE: '0' }
   const progress = []
   const pack = await harmonyosAppPack('v26.1111.1', {
     environment, directory,
@@ -741,6 +741,116 @@ test('鸿蒙 App Pack 按校验清单挑正式包并核对摘要', async t => {
   assert.equal(progress.at(-1), signed.length)
 })
 
+test('本地包缓存命中时跳过下载，摘要不符则丢弃重下', async t => {
+  // 同一 tag 常要重跑（改平台标记、补传应用市场），251 MB 的包不该每次重下。
+  const cacheRoot = mkdtempSync(join(tmpdir(), 'mobile-cache-test-'))
+  const workdir = mkdtempSync(join(tmpdir(), 'mobile-pack-test-'))
+  t.after(() => rmSync(cacheRoot, { recursive: true, force: true }))
+  t.after(() => rmSync(workdir, { recursive: true, force: true }))
+  const signed = Buffer.from('正式签名 App Pack 内容')
+  const name = 'MonkeyAI-26.1111.1-ohos-arm64.app'
+  const manifest = `${sha256(signed)}  ${name}\n`
+  let downloads = 0
+  const server = createServer((request, response) => {
+    if (request.method === 'HEAD') { response.writeHead(200, { 'Content-Length': String(signed.length) }).end(); return }
+    if (request.url.endsWith('SHA256SUMS-ohos-arm64.txt')) { response.end(manifest); return }
+    if (request.url.endsWith('.app')) { downloads++; response.end(signed); return }
+    response.writeHead(404).end()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
+  const cache = join(cacheRoot, 'cache')
+  const environment = { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/`, MONKEYAI_RELEASE_CACHE_DIR: cache }
+
+  const first = await harmonyosAppPack('v26.1111.1', { environment, directory: workdir })
+  assert.equal(first.cached, false)
+  assert.equal(downloads, 1)
+  // 包落在缓存目录，而不是被 cleanup 掉的临时目录。
+  assert.equal(first.file, join(cache, name))
+
+  // 第二次：同名的包直接复用，不再发出下载请求。
+  const second = await harmonyosAppPack('v26.1111.1', { environment, directory: workdir })
+  assert.equal(second.cached, true)
+  assert.equal(downloads, 1, '命中缓存时不应重新下载')
+  assert.equal(second.sha256, sha256(signed))
+
+  // 缓存被换掉：摘要对不上就必须重下，不能把不可信的字节交出去。
+  writeFileSync(first.file, Buffer.from('被篡改的包'))
+  const third = await harmonyosAppPack('v26.1111.1', { environment, directory: workdir })
+  assert.equal(third.cached, false)
+  assert.equal(downloads, 2)
+  assert.equal(third.sha256, sha256(signed))
+  assert.deepEqual(readFileSync(third.file), signed)
+
+  // 关掉缓存后写临时目录，不碰缓存。
+  const environmentOff = { ...environment, MONKEYAI_RELEASE_CACHE: '0' }
+  const plain = await harmonyosAppPack('v26.1111.1', { environment: environmentOff, directory: workdir })
+  assert.equal(plain.cached, false)
+  assert.equal(plain.file, join(workdir, name))
+  assert.equal(downloads, 3)
+})
+
+test('下载中断不会在缓存里留下半截包', async t => {
+  const cacheRoot = mkdtempSync(join(tmpdir(), 'mobile-cache-test-'))
+  t.after(() => rmSync(cacheRoot, { recursive: true, force: true }))
+  const signed = Buffer.from('正式签名 App Pack 内容')
+  const name = 'MonkeyAI-26.1111.1-ohos-arm64.app'
+  // 声明的长度比实际发送的多：pipeline 会因流提前结束而报错。
+  const server = createServer((request, response) => {
+    if (request.method === 'HEAD') { response.writeHead(200, { 'Content-Length': String(signed.length) }).end(); return }
+    if (request.url.endsWith('SHA256SUMS-ohos-arm64.txt')) { response.end(`${sha256(signed)}  ${name}\n`); return }
+    response.writeHead(200, { 'Content-Length': String(signed.length + 1000) })
+    response.write(signed)
+    response.destroy()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
+  const cache = join(cacheRoot, 'cache')
+  const environment = { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/`, MONKEYAI_RELEASE_CACHE_DIR: cache }
+  await assert.rejects(harmonyosAppPack('v26.1111.1', { environment, directory: cacheRoot }))
+  // .part 被删掉、正式名字没出现：下次不会把半截包当缓存命中。
+  assert.equal(existsSync(join(cache, name)), false)
+  assert.deepEqual(readdirSync(cache).filter(entry => entry.includes('.part')), [])
+})
+
+test('APK 也走同一套缓存：命中后不再下载', async t => {
+  const f = fixture(t)
+  const info = f.candidate('26.1111.1')
+  info.previousTag = 'v26.1110.1'
+  const markdown = Buffer.from('- 手机变化。\n')
+  Object.assign(info.changelog, { items: ['手机变化。'], path: '.mobile-release-info/changelog.md', sha256: sha256(markdown) })
+  const cache = mkdtempSync(join(tmpdir(), 'mobile-cache-test-'))
+  t.after(() => rmSync(cache, { recursive: true, force: true }))
+  const environment = { ARTIFACTS_WEBDAV: 'https://files.example.invalid/root/', OTA_ANDROID_CERT_SHA256: info.android.certificateSha256, MONKEYAI_RELEASE_CACHE_DIR: cache }
+  let downloads = 0
+  const read = async (url, options) => {
+    const bytes = url.endsWith('/release-entry.json') ? Buffer.from(JSON.stringify(info))
+      : url.endsWith('/changelog.md') ? markdown : readFileSync(f.file)
+    if (!url.endsWith('.apk')) return { bytes, size: bytes.length, sha256: sha256(bytes) }
+    downloads++
+    if (options.file) writeFileSync(options.file, bytes)
+    return { size: bytes.length, sha256: sha256(bytes) }
+  }
+  const options = { environment, inspect: () => ({ ...info.android, version: info.version, abis: ['arm64-v8a'] }), read }
+  const first = await prepareCandidate(info.tag, options)
+  assert.equal(downloads, 1)
+  assert.equal(first.files[0].file, join(cache, 'MonkeyAI-26.1111.1-android-arm64.apk'))
+  // APK 在 cleanup 之后仍然可用：它不在被删掉的临时目录里。
+  first.cleanup()
+  assert.ok(existsSync(first.files[0].file))
+  const second = await prepareCandidate(info.tag, options)
+  t.after(second.cleanup)
+  assert.equal(downloads, 1, '第二次同步不该重新下载同名 APK')
+  assert.equal(second.files[0].cached, true)
+})
+
+test('cache 目录解析：默认在仓库 .cache 下，环境变量可覆盖，0 表示关闭', () => {
+  assert.equal(releaseCache({}), join(resolve(import.meta.dirname, '..'), '.cache/release-packages'))
+  assert.equal(releaseCache({ MONKEYAI_RELEASE_CACHE_DIR: '/tmp/x', MONKEYAI_RELEASE_CACHE: '0' }), null)
+  assert.equal(releaseCache({ MONKEYAI_RELEASE_CACHE_DIR: '/tmp/x' }), '/tmp/x')
+  assert.equal(releaseCache({ MONKEYAI_RELEASE_CACHE: ' ' }), join(resolve(import.meta.dirname, '..'), '.cache/release-packages'))
+})
+
 test('校验清单里只有未签名包或没有 .app 时拒绝上传', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'mobile-pack-test-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
@@ -752,7 +862,7 @@ test('校验清单里只有未签名包或没有 .app 时拒绝上传', async t 
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
     await assert.rejects(harmonyosAppPack('v26.1111.1', {
-      environment: { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/` },
+      environment: { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/`, MONKEYAI_RELEASE_CACHE: '0' },
       directory,
     }), pattern)
   }
