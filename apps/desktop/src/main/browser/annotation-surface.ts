@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖平台 NativeView、固定应用 HTML、可信工作台主题变量、宿主原生明暗状态和当前编辑状态。
- * [OUTPUT]: 同步应用明暗/命名主题和预设/自定义按钮色的输入条、属性面板及工具条；保留独立编号、画面复制反馈和悬浮提示，最小 binding 转交真实用户动作。
+ * [OUTPUT]: 同步应用明暗/命名主题和预设/自定义按钮色的输入条、属性面板及工具条；属性输入即时上报并刷新保存状态，保留独立编号、画面复制反馈和悬浮提示，最小 binding 转交真实用户动作。
  * [POS]: 不加载远程资源、不提供 preload 或完整宿主桥，两代 Electron 共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -379,7 +379,8 @@ function surfaceRuntime(binding: string, kind: 'editor' | 'toolbar' | 'marker', 
   })
   document.addEventListener('keyup', event => { addOnly = event.metaKey || event.ctrlKey; if (event.target === compare) endCompare() })
   addEventListener('blur', () => { addOnly = false; endCompare(); dragging = null; hideTooltip() })
-  document.getElementById('property-fields')?.addEventListener('change', event => {
+  // 属性输入不能等到失焦才提交，否则仍在打字时保存按钮会保持禁用。
+  document.getElementById('property-fields')?.addEventListener('input', event => {
     if (!event.isTrusted || busy) return
     const control = event.target as HTMLInputElement | HTMLSelectElement
     const key = control.dataset.property ?? control.dataset.color

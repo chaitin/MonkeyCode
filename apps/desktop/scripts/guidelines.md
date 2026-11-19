@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `browser-annotation-save.test.mjs`：生产表单验证评论输入即时更新保存按钮、全部属性控件未失焦即上报、颜色选择器输入、属性还原、伪造事件拒绝和忙碌/字数门禁。
+
 - `browser-annotation-space.test.mjs`：工具栏返回网页的焦点回归；仅真实指针悬入当前选取区可接回键盘，编辑中、提交中、隐藏、销毁和后台窗口均不抢焦点。
 
 - `browser-annotation-targets.test.mjs`：运行生产目标采集和会话编排，验证表单/编辑区/隐藏内容不采集、摘要预算、Shadow DOM 定位、隔离世界回执校验及原生保存和编辑保真。
