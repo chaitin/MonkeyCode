@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供批注原标签只读定位及 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、文档就绪后的批注与键盘接管及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
+ * [OUTPUT]: 提供批注原标签只读定位及 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、文档就绪后的批注与键盘接管及下载文件名去重与授权下载跟踪；当前页外部打开复核会话、真实路径与 HTML 类型。 原生视口保留工具栏下方直角与底部圆角。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图及独立可信批注浮层；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { WorkspaceOwner } from './workbench-owner'
 import { app, Notification, shell, session, type HandlerDetails, type LoadURLOptions, type Session, type WebContents, type WebContentsViewConstructorOptions, type WindowOpenHandlerResponse } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
@@ -24,7 +25,8 @@ import { followUiScale } from './ui-scale'
 import { markBrowserAnnotations } from './browser/annotation-markers'
 import { cancelBrowserAnnotation, captureBrowserAnnotation, pickBrowserAnnotation } from './browser/annotations'
 import { BrowserPopups } from './browser/popups'
-import { installBrowserLocalFiles } from './browser/local-files.ts'
+import { browserLocalFile, installBrowserLocalFiles } from './browser/local-files.ts'
+import { openBrowserPage } from './browser/external-open.ts'
 import { EmbeddedDownloads } from './browser/embedded-downloads'
 import { installBrowserPermissions, forgetBrowserPermissions } from './browser/permissions'
 
@@ -63,6 +65,7 @@ export function browserTabId(scope: BrowserTarget): string {
 /** 会话工作目录、页签持久化与下载的宿主能力，测试里用替身注入 */
 export interface BrowserHostOptions {
   workspace(scope: WorkspaceScope): Promise<string>
+  openExternal(url: string, assertCurrent: () => Promise<void>): Promise<void>
   downloadsDir(): string
   fileExists(path: string): boolean
   notify(title: string, body: string, onClick?: () => void): void
@@ -81,6 +84,7 @@ const DOWNLOAD_LABELS: Record<Locale, { done: string; failed: string }> = {
 
 const defaultOptions: BrowserHostOptions = {
   workspace: async () => '',
+  openExternal: (url, assertCurrent) => openBrowserPage(url, assertCurrent, app, shell),
   readWorkspace: () => undefined,
   saveWorkspace: () => {},
   removeWorkspace: () => {},
@@ -540,6 +544,31 @@ export class BrowserHost {
       if (url && url !== 'about:blank') contents.downloadURL(url)
     } else throw new Error(ErrorCode.invalidBrowserAction)
     return { ...page.state }
+  }
+
+  async openExternal(owner: WorkspaceOwner, scope: BrowserTarget, expectedUrl: string, assertScope: () => void): Promise<void> {
+    const key = this.key(owner, scope), page = this.pages.get(key)
+    const assertPage = () => {
+      assertScope()
+      if (!page || owner.isDestroyed() || this.pages.get(key) !== page || page.view.webContents.isDestroyed() || page.view.webContents.getURL() !== expectedUrl) throw new Error(ErrorCode.invalidBrowserUrl)
+    }
+    assertPage()
+    const parsed = new URL(browserUrl(expectedUrl))
+    let destination = parsed.href, localPath: string | undefined
+    if (parsed.protocol === 'file:') {
+      localPath = await browserLocalFile(expectedUrl, await this.options.workspace(page!.scope))
+      if (![fileURLToPath(parsed), localPath].every(path => /^\.html?$/i.test(extname(path)))) throw new Error(ErrorCode.invalidBrowserUrl)
+      const canonical = pathToFileURL(localPath)
+      canonical.search = parsed.search
+      canonical.hash = parsed.hash
+      destination = canonical.href
+    } else if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error(ErrorCode.invalidBrowserUrl)
+    await this.options.openExternal(destination, async () => {
+      assertPage()
+      // 默认浏览器查询期间文件或会话可能失效；在实际唤起前重新核验。
+      if (localPath && await browserLocalFile(destination, await this.options.workspace(page!.scope)) !== localPath) throw new Error(ErrorCode.invalidBrowserUrl)
+      assertPage()
+    })
   }
 
   chromeProfile() {

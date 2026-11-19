@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
- * [OUTPUT]: 暴露 window.monkeyai，包含按请求隔离的临时登录链接与取消、读取与 ACP 超时诊断、目标 Linux 架构选择、安装下载与别名写入、手机配对、独立 PPTX 另存、本机目录打开、知识库独立窗口、工作台、账号、偏好、浏览器权限、Blob 分块暂存和上传订阅。
+ * [OUTPUT]: 暴露 window.monkeyai，包含按请求隔离的临时登录链接与取消、读取与 ACP 超时诊断、目标 Linux 架构选择、安装下载与别名写入、手机配对、独立 PPTX 另存、本机目录打开、知识库独立窗口、工作台、账号、偏好、浏览器权限、Blob 分块暂存和上传订阅，以及当前浏览器页面的受限外部打开。
  * [POS]: 隔离渲染进程与主进程；持续批注转交显式草稿请求与回执，所有参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -192,6 +192,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       saveAnnotation: (scope, annotation, image) => ipcRenderer.invoke('workspace:browser:annotation-save', scope, annotation, image),
       navigate: (sessionId, url, navigationId) => ipcRenderer.invoke('workspace:browser:navigate', sessionId, url, navigationId),
       action: (sessionId, action) => ipcRenderer.invoke('workspace:browser:action', sessionId, action),
+      openExternal: (scope, url) => ipcRenderer.invoke('workspace:browser:open-external', scope, url),
       chromeProfile: () => ipcRenderer.invoke('workspace:browser:chrome-profile'),
       importChromeCookies: (scope, url) => ipcRenderer.invoke('workspace:browser:import-chrome-cookies', scope, url),
       onState: listener => subscribe('workspace:browser:state', listener),

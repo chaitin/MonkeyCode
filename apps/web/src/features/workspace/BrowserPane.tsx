@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主 browser 持续批注与草稿回执、能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，附件修改切回原标签并等待浮层退场和原生视图恢复后打开同一编辑框；截图完成通知不遮挡原生网页，统一批注入口与点选/拖动提示，提示完全关闭且原生视图恢复后才开启；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
+ * [OUTPUT]: 提供 BrowserPane，附件修改切回原标签并等待浮层退场和原生视图恢复后打开同一编辑框；截图完成通知不遮挡原生网页，外部打开失败只提示且隔离迟到回执，不替换内置页面；地址栏前的四角选框加光标批注入口与点选/拖动提示，提示完全关闭且原生视图恢复后才开启；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可打开系统浏览器、进入连接管理及手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
  * [POS]: workspace 浏览器入口；本地文件页可返回调用方提供的源码入口，离开该文件后隐藏；绝对路径复用共享转换，起始页不将其发送到搜索引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AiDrawingIcon, Globe02Icon } from '@hugeicons/core-free-icons'
+import { CursorRectangleSelection01Icon, Globe02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
@@ -25,7 +25,7 @@ export interface BrowserAnnotationActions { available: boolean; find(id: string)
 
 const MAX_BROWSER_TABS = 16
 
-export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel, annotation, annotationEdit, onAnnotationEditHandled, fileSource }: {
+export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, onManageBrowser, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel, annotation, annotationEdit, onAnnotationEditHandled, fileSource }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -40,6 +40,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   content?: ReactNode
   contentTitle?: string
   onReloadContent?(): void
+  onManageBrowser?(): void
   toolbarStart?: ReactNode
   toolbarEnd?: ReactNode
   surfaceNavigation?: ReactNode
@@ -63,6 +64,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const [url, setUrl] = useState('')
   const [state, setState] = useState<BrowserState | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const externalOpenEpoch = useRef(0)
   const [bookmarked, setBookmarked] = useState(false)
   const [chromeOffer, setChromeOffer] = useState<string>()
   const [importing, setImporting] = useState(false)
@@ -70,6 +72,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const tabsRef = useRef(tabs)
   const setTabList = (next: typeof tabs) => { tabsRef.current = next; setTabs(next) }
   const [activeTab, setActiveTab] = useState('main')
+  useEffect(() => () => { externalOpenEpoch.current += 1 }, [scope.accountId, scope.sessionId, active, activeTab, state?.url])
   const navigated = useRef<number | null>(null)
   const scopeKey = JSON.stringify([scope.accountId, scope.sessionId])
   const [restored, setRestored] = useState<{ scope: string; ok: boolean } | null>(null)
@@ -295,8 +298,15 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const capture = () => {
     void host.browser.capture(targetRef.current).then(dataUrl => host.saveImage(dataUrl, 'browser.jpg')).catch(() => setError('host'))
   }
-  const openExternal = () => {
-    if (state?.url) void host.openExternal(state.url).catch(() => setError('load'))
+  const openExternal = async () => {
+    if (!active || !state?.url || state.url === 'about:blank') return
+    const epoch = ++externalOpenEpoch.current, target = targetRef.current, pageUrl = state.url
+    try {
+      if (host.kind === 'electron') await host.browser.openExternal(target, pageUrl)
+      else await host.openExternal(pageUrl)
+    } catch {
+      if (epoch === externalOpenEpoch.current) toast.error(t('workspace.browser.errors.external'))
+    }
   }
   const importChrome = () => {
     if (!state?.url || state.url === 'about:blank' || !host.browser.importChromeCookies) return
@@ -513,23 +523,24 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
         onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly}
         onNewTab={newTab} canNewTab={tabs.length < MAX_BROWSER_TABS} onFocusHost={() => host.browser.focusHost?.()}
         onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel}
-        onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl}
+        onCapture={capture} onOpenExternal={openExternal} onManageBrowser={onManageBrowser} onCopy={copyUrl}
         onViewSource={fileSource && !visibleContent && samePreview(state?.url, fileSource.url) ? fileSource.open : undefined} bookmarked={bookmarked}
         onImportCookies={canImportCookies ? importChrome : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing}
-        toolbarStart={toolbarStart} toolbarEnd={<>
+        toolbarEnd={toolbarEnd}
+        toolbarStart={toolbarStart || annotation && host.browser.annotate ? <>
+          {toolbarStart}
           {annotation && host.browser.annotate && <Tooltip open={annotationHintOpen}
             onOpenChange={open => { if (open) annotationHintVisible.current = true; setAnnotationHintOpen(open) }}
             onOpenChangeComplete={open => { annotationHintVisible.current = open; if (!open) { flushAnnotationEdit(); flushAnnotationStart() } }}>
-            <TooltipTrigger render={<Button type="button" size="sm" variant="ghost" disabled={Boolean(!annotation.available || visibleContent || blank || annotationStarting || !annotationPicking && state?.documentReady === false)} aria-pressed={annotationPicking} aria-busy={annotationStarting}
+            <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" className="browser-annotation-toggle" aria-label={annotationPicking ? '退出批注' : '批注'} disabled={Boolean(!annotation.available || visibleContent || blank || annotationStarting || !annotationPicking && state?.documentReady === false)} aria-pressed={annotationPicking} aria-busy={annotationStarting}
               onClick={() => { if (annotationPicking) void host.browser.annotate?.(targetRef.current,{ type: 'stop' }); else void startAnnotation() }} />}>
-              <HugeiconsIcon icon={AiDrawingIcon} size={15} />{annotationPicking ? '退出批注' : '批注'}
+              <HugeiconsIcon icon={CursorRectangleSelection01Icon} size={18} strokeWidth={1.5} aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-[calc(100vw-24px)] text-center">
-              {!annotation.available ? '当前运行时不支持批注，请更新并重启客户端' : <span>点击任意位置即可添加批注，也可拖动选取区域。<br />按住 <kbd className="rounded-sm border border-current px-1 font-sans">空格键</kbd> 时可暂时操作网页。</span>}
+              {!annotation.available ? '当前运行时不支持批注，请更新并重启客户端' : <span><span className="block font-medium">{annotationPicking ? '退出批注' : '批注'}</span>点击任意位置即可添加批注，也可拖动选取区域。<br />按住 <kbd className="rounded-sm border border-current px-1 font-sans">空格键</kbd> 时可暂时操作网页。</span>}
             </TooltipContent>
           </Tooltip>}
-          {toolbarEnd}
-        </>}
+        </> : undefined}
       />
       {chromeOffer && active && <BrowserLoginOffer
         canImport={Boolean(state?.url && state.url !== 'about:blank')}

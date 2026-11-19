@@ -687,7 +687,7 @@ export function createBrowserHost(): HostApi {
     onHotkey: () => () => {},
     htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, render: unsupported, revoke: async () => {} },
     officePreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
-    browser: { restore: unsupported, show: unsupported, hide: async () => {}, close: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {}, onResearch: () => () => {}, reportBuiltinVisibility: async () => {}, onBuiltinVisibility: () => () => {} },
+    browser: { restore: unsupported, show: unsupported, hide: async () => {}, close: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, openExternal: unsupported, onState: () => () => {}, onFocusAddress: () => () => {}, onResearch: () => () => {}, reportBuiltinVisibility: async () => {}, onBuiltinVisibility: () => () => {} },
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, exportExtension: unsupported, resetSitePermissions: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
     edit: { command: unsupported, copyImage: unsupported },
     dataLocation: { get: unsupported, usage: unsupported, pick: unsupported, apply: unsupported },

@@ -12,6 +12,8 @@
 - `annotation-markers.ts`：按文档身份与锚点恢复多张固定画面的 closed shadow 编号组；不做全像素匹配，不注入批注正文。
 - `debugger-session.ts`：引用计数调试租约及手动选择/整次自动化互斥，避免互相解绑。
 
+- `external-open.ts`：将已验证的当前本地 HTML 显式交给默认网页浏览器，而非文件关联；macOS/Windows 查询 HTTPS 默认应用，Linux 使用默认浏览器 desktop 登记；无 shell 参数拼接，实际启动前异步复核范围，HTTP(S) 沿用原系统入口。
+
 - `local-files.ts`：内置浏览器逐文件请求边界；工作目录取自可信 runtime，允许其与 /tmp（Windows 系统临时目录）内的普通文件；文档、脚本、图片和 iframe 都校验真实路径，拒绝越界链接及失效会话。
 
 - `capability.ts`：注册浏览器引擎服务和远程只读界面服务，同步能力生命周期。

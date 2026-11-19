@@ -45,6 +45,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `browser-annotation-target-editor.test.ts`：真实编辑器验证改正文保留目标、重画区域清除旧元素和点位、新捕获保留自己的点击点。
 - `browser-annotations.test.ts`：编号、Unicode 预算、底图隔离、草稿恢复与历史复用的纯数据回归。
 - `browser-chrome-header.test.ts`：真实页头与浏览器验证工具导航/标签同位切换、正文不重建、焦点归还、键盘和关闭、新建上限、数量变化不改模式、偏好恢复与广播、幻灯片及多面板隔离；同时验证宿主布尔白名单。
+- `browser-external-open.test.ts`：真实 BrowserPane 验证当前标签专用入口、外部打开失败只通知并保留页面，以及账号/会话/标签/网址/可见性/卸载后的迟到失败隔离。
 - `browser-annotation-capture.test.ts`：真实 BrowserPane 验证截图完成事件不再弹出遮挡原生网页的全局成功提示，账号/会话/标签及可见性隔离仍不保存或发送批注。
 - `browser-annotation-edit.test.ts`：真实附件验证修改和截图编号关闭预览、回到原网页且不渲染截图编辑器或重复按钮、删除重绘与稳定编号、最后一条移除附件、失效原网页与保存失败保留、迟到定位隔离和历史只读。
 - `browser-annotation-route.test.ts`：真实 BrowserPane 和 store 验证原会话/标签定位、原生视图恢复门禁、关闭时取消、失效标签、账号隔离、不导航以及编辑回执不切换其他会话。

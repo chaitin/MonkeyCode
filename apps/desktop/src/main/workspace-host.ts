@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖可信工作台 IPC、设备绑定、账号生命周期、本机 runtime、平台能力与各原生宿主。
  * [OUTPUT]: 注册批注原标签只读定位及工作区原生接口并透传截图通道、诊断标识与取消信号，PPTX 下载与生成分离，内部能力提供执行端字体与无弹窗导出；按工作台、会话和账号释放资源，接入页签持久化并在删除会话时清理；按用户选择清空账号浏览数据。
- * [POS]: 工作区原生能力的装配层；浏览器本地预览目录由 runtime 确认，远程窗口数据由 device-session 清理。
+ * [POS]: 工作区原生能力的装配层；浏览器本地预览目录由 runtime 确认，当前页面外部打开按账号和主 frame 复核，远程窗口数据由 device-session 清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { WorkspaceOwner } from './workbench-owner'
@@ -17,7 +17,7 @@ import { HtmlPreviewHost } from './html-preview-host'
 import { OfficePreviewHost } from './office-preview-host'
 import { startCacheSweep } from './office-preview-cache'
 import { remoteHtmlResources, remoteOfficeSource } from './files'
-import { flag, handle, integer, record, text, trustedWorkspace, workspaceOwner } from './ipc'
+import { captureMainFrame, flag, handle, integer, mainFrameAlive, record, text, trustedWorkspace, workspaceOwner } from './ipc'
 import { addCapabilityProvider, captureRemoteRuntime, runtimeRequest, runtimeTarget, setSessionDeletedListener } from './runtime'
 import { renderCapability } from './capabilities/render'
 import { removeBrowserAccount } from './browser/setup'
@@ -274,6 +274,13 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   }, async (event, value, action) => {
     const { owner, scope } = await browserScope(event, value)
     return browser.action(owner, scope, action)
+  })
+  handle('workspace:browser:open-external', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], (event, value, pageUrl) => {
+    const owner = ownerOf(event), target = browserTarget(value), frame = captureMainFrame(event.sender)
+    return browser.openExternal(owner, target, pageUrl, () => {
+      if (!mainFrameAlive(event.sender, frame)) throw new Error(ErrorCode.invalidSender)
+      activeScope(target)
+    })
   })
   handle('workspace:browser:chrome-profile', (): [] => [], () => features?.chromeImport === false ? { available: false } : browser.chromeProfile())
   handle('workspace:browser:import-chrome-cookies', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, url) => {
