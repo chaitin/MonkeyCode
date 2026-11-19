@@ -32,9 +32,11 @@ harmony/
 | 内容 | 来源 |
 |---|---|
 | `libelectron.so` `libadapter.so` `libffmpeg.so` `libvk_swiftshader.so`、`resfile/` 下的 Chromium 资源、`web_engine/` 全部源码 | `harmonyos-app-builder` 镜像里的 `$HARMONY_RUNTIME_DIR` |
-| `monkeyai-runtime` `ohmyagent` `office-preview-server` `rg` `deviceinfo.node` `fileshare.node` `vectorizer.node` | 各 `scripts/*.mjs` 编译产出 |
+| `monkeyai-runtime` `ohmyagent` `office-preview-server` `rg` `deviceinfo.node` `fileshare.node` `netdns.node` `vectorizer.node` | 各 `scripts/*.mjs` 编译产出 |
 
-`deviceinfo.node` 是本仓唯一的自有原生模块（源码见 `harmony/native/deviceinfo.c`）：
+`netdns.node` 读取系统 DNS 配置。
+
+`deviceinfo.node` 读取设备信息（源码见 `harmony/native/deviceinfo.c`）：
 Electron 主进程上报给服务端的 `device.platform` / `device.os_version` 需要
 `distributionOSName` 与 `incrementalVersion`，而 `node:os` 在鸿蒙上只有内核版本、
 `process.getSystemVersion()` 走的是 `OH_GetDistributionOSVersion`（发行版版本，不是增量构建号）。

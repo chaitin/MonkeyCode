@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖目标平台、flavor 与资源目录，包括 WinPTY 子目录及 Linux 独立 Node。
- * [OUTPUT]: 按 flavor 提供 Resources/bin 的精确清单、electron-builder 过滤器与顶层条目白名单的核验函数。
+ * [OUTPUT]: 提供桌面资源清单与过滤器，以及鸿蒙原生产物在 HAP 中的路径和精确校验。
  * [POS]: 安装包内容的唯一清单；electron-builder.yml 的 bin 过滤器和打包前后的核验都以它为准。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -101,16 +101,8 @@ export function resourcesProblems(resources, os, flavor) {
   return [...extras.map(name => `Resources 混入清单之外的条目：${name}`), ...binDirectoryProblems(join(resources, 'bin'), os, flavor)]
 }
 
-/**
- * 鸿蒙 HAP 的 electron/libs/arm64-v8a 必须恰好包含这些文件。
- * 前 4 个来自官方 Electron OHOS 运行时（镜像里的 ${HARMONY_RUNTIME_DIR}/libs），
- * 其余由 scripts/*.mjs 编译产出。清单之外的文件说明有残留或漏了复制，打包前直接失败。
- */
-export const OHOS_LIBS = [
-  'libelectron.so',
-  'libadapter.so',
-  'libffmpeg.so',
-  'libvk_swiftshader.so',
+/** 源目录中的产物按文件名读取，HAP 中按下列相对路径安装。 */
+export const OHOS_ARTIFACT_PATHS = [
   'monkeyai-runtime',
   'ohmyagent',
   'office-preview-server',
@@ -119,6 +111,16 @@ export const OHOS_LIBS = [
   'vectorizer/vectorizer.node',
   'deviceinfo.node',
   'fileshare.node',
+  'netdns.node',
+]
+
+/** 镜像提供四个 Electron 动态库，其余文件来自本次构建。 */
+export const OHOS_LIBS = [
+  'libelectron.so',
+  'libadapter.so',
+  'libffmpeg.so',
+  'libvk_swiftshader.so',
+  ...OHOS_ARTIFACT_PATHS,
 ]
 
 /** libs 目录与清单的差异；缺一个就装上起不来，多一个是上一次构建的残留 */

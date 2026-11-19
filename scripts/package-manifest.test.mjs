@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖产物清单、electron-builder 配置与真实的 FileMatcher。
- * [OUTPUT]: 验证 bin 过滤器与清单一致、过滤器只放行清单文件、Resources 与 bin 的核验结果。
+ * [OUTPUT]: 验证 bin 过滤器与清单一致、过滤器只放行清单文件、Resources 与 bin 的核验结果，以及鸿蒙 HAP 对 netdns 的收录。
  * [POS]: 产物清单回归；新增二进制漏改 YAML 或清单、目录里混进残留文件都在这里失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { BIN_FILTER, BIN_PROGRAMS, GO_PROGRAMS, RUST_PROGRAMS, WINDOWS_PROGRAMS, LINUX_PROGRAMS, binDirectoryProblems, binFiles, goPrograms, programFile, resourceEntryAllowed, resourcesProblems } from './package-manifest.mjs'
+import { BIN_FILTER, BIN_PROGRAMS, GO_PROGRAMS, RUST_PROGRAMS, WINDOWS_PROGRAMS, LINUX_PROGRAMS, OHOS_LIBS, ohosLibsProblems, binDirectoryProblems, binFiles, goPrograms, programFile, resourceEntryAllowed, resourcesProblems } from './package-manifest.mjs'
 
 const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
 const { load: yaml } = load('js-yaml')
@@ -25,6 +25,20 @@ function temporary(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   return root
 }
+
+test('鸿蒙 HAP 必须包含 netdns.node，并继续拒绝额外的库', t => {
+  const root = temporary(t)
+  for (const file of OHOS_LIBS) {
+    mkdirSync(dirname(join(root, file)), { recursive: true })
+    writeFileSync(join(root, file), '')
+  }
+  const dns = join(root, 'netdns.node')
+  writeFileSync(dns, '')
+  assert.deepEqual(ohosLibsProblems(root), [])
+  rmSync(dns)
+  writeFileSync(join(root, 'unexpected.node'), '')
+  assert.deepEqual(ohosLibsProblems(root), ['libs 缺少 netdns.node', 'libs 混入清单之外的文件：unexpected.node'])
+})
 
 /** 用真实配置建 extraResources 的匹配器；返回 to 以 name 结尾的那个 */
 function matcherFor(root, target, name) {

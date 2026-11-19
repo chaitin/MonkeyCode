@@ -1,17 +1,18 @@
 /**
  * [INPUT]: 依赖 DevEco command-line-tools 的 SDK、镜像里的 Electron OHOS 运行时、
- *          固定的 Go/Rust 工具链、harmony/build-profile.json5 与 HarmonyOS 原生构建产物。
+ *          固定的 Go/Rust 工具链、harmony/build-profile.json5 与 package-manifest 中的鸿蒙原生产物清单。
  * [OUTPUT]: 构建前校验鸿蒙环境，构建后核对随包二进制均为 aarch64 且没有 TLSDESC 重定位。
  * [POS]: 鸿蒙的日常 CI 预检；只读检查，不触发下载或编译。发版 job 与 PR 共用同一套判定。
- * [PROTOCOL]: 变更时更新此头部，然后检查 .github/workflows/guidelines.md
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync } from 'node:child_process'
 import { accessSync, constants as fsConstants, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMain } from './is-main.mjs'
 import { COMPATIBLE_VERSION } from './harmony-hap-sign.mjs'
 import { ohosNativeDir, goEnvironment, pinnedGoToolchain, pinnedRustChannel, VECTORIZER_RUST_CHANNEL } from './toolchains.mjs'
+import { OHOS_ARTIFACT_PATHS } from './package-manifest.mjs'
 import { ohosBinDir } from './ohos-native-node-bin.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -70,17 +71,8 @@ export const RUNTIME_FILES = [
   'web_engine/src/main/resources/resfile/electron',
 ]
 
-/** 随包二进制清单；顺序与 package-manifest 的 OHOS_LIBS 一致，但不含镜像提供的 4 个 .so */
-export const OHOS_ARTIFACTS = [
-  'monkeyai-runtime',
-  'ohmyagent',
-  'office-preview-server',
-  'rg',
-  'vectorizer.node',
-  'deviceinfo.node',
-  'fileshare.node',
-  'font_subtitution.yaml',
-]
+/** 编译目录是平铺的，安装路径可包含子目录。 */
+export const OHOS_ARTIFACTS = OHOS_ARTIFACT_PATHS.map(file => basename(file))
 
 /** compatibleSdkVersion 形如 "6.0.0(20)"，取括号里的 API 级别 */
 export function compatibleApi(text) {
