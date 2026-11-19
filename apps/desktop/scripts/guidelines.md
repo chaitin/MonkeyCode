@@ -43,6 +43,7 @@
 - `runtime-installer.test.mjs`：实际单公钥的 x64/arm64 索引与版本文件验签；两种架构共用 shell 和 IPC 回归，错误架构不执行，root 不调用 sudo，普通用户仍通过 sudo；发现使用所选服务器 CA，发行请求含同源下载仍保持系统验证；真实 shell 验证改名、空格、引号和换行，篡改不执行；IPC 回传实际保存名对应的命令。
 - `runtime-env.test.mjs`：验证鸿蒙 shell 注入与显式覆盖，其他平台不复制宿主环境。
 
+- `native-view-corners.test.mjs`：验证原生网页直接收到圆角，尺寸变化、模式切换和清除同步裁切，隐藏后重挂不丢失；不扩大或上移网页，不把替身断言当作像素验收。
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。
 - `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 API，含 WebFrameMain.isDestroyed；验证两版工作台的预览归属、移动、捕获计数和回收；嵌套截图失败与销毁仍释放各自状态。被主进程 fork 出来的实例（IPC 通道加 ELECTRON_RUN_AS_NODE）直接退出，以同名结尾的深链不受影响。
 - `platform-smoke.mjs`：验证顶部直角时裁切层延伸而网页尺寸不变，恢复四角裁切；真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
