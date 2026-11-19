@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、输入框、发送编排和贴底库，生产 CSS 与隔离预览运行时。
- * [OUTPUT]: 验证真实点击/Enter 发送时气泡动画完整可见、发送后靠上但不贴顶、短回复与插队共用原留白、长回复继续跟随、快速/延迟回执、多行输入收缩、窗口改高与手动退出；历史导航清除留白。
+ * [OUTPUT]: 验证真实点击/Enter 发送时气泡动画完整可见、发送后靠上但不贴顶、插队等待和正式回执不弹跳、短回复与插队共用原留白、长回复继续跟随、快速/延迟回执、多行输入收缩、窗口改高与手动退出；历史导航清除留白。
  * [POS]: node apps/web/test/transcript-scroll.browser.mjs；只替换入队应答，不调用模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -58,6 +58,10 @@ try {
         patch: (_id, update) => store.setState(state => ({ views: { ...state.views, [id]: update(state.views[id]) } })),
         latest: async () => { throw new Error('此场景已经在最新区间') },
         queue: async request => {
+          if (view().status === 'running') {
+            patch({ queue: { paused: false, messages: [{ id: request.id, text: request.text, attachments: [], steer: { state: 'pending', order: 1 } }] } })
+            return
+          }
           if (slow) await new Promise(resolve => { accept = resolve })
           patch({ status: 'running', messages: [...view().messages, { id: request.id, queueMessageId: request.id, role: 'user', at: Date.now(), parts: [{ type: 'text', text: request.text }] }] })
         },
@@ -68,6 +72,10 @@ try {
       })) })
       window.transcriptScroll = {
         arrivals,
+        confirmSteer: () => {
+          const [message] = view().queue.messages
+          patch({ queue: { paused: false, messages: [] }, messages: [...view().messages, { id: 'confirmed-steer', role: 'user', queueMessageId: message.id, origin: { type: 'steer', state: 'received' }, at: Date.now(), parts: [{ type: 'text', text: message.text }] }] })
+        },
         idle: () => patch({ status: 'idle' }),
         slow: () => { slow = true },
         accept: () => { slow = false; accept() },
@@ -151,7 +159,10 @@ try {
     const originalId = await original.getAttribute('data-message-id')
     await input.fill('再看看')
     await input.press('Enter')
-    await page.locator('[data-role="user"][data-message-id]').filter({ hasText: '再看看' }).waitFor()
+    await page.locator('[data-message-id^="steer:"]').filter({ hasText: '再看看' }).waitFor()
+    await arrived(1)
+    await page.evaluate(() => window.transcriptScroll.confirmSteer())
+    await page.locator('[data-message-id="confirmed-steer"]').filter({ hasText: '再看看' }).waitFor()
     await bottom()
     await settle()
     const originalTop = await scroller.locator('[data-message-id="' + originalId + '"]').evaluate(row => row.getBoundingClientRect().top - row.closest('.chat-scroll').getBoundingClientRect().top)
