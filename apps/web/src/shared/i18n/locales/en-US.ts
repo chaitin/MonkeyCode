@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案；侧栏提供远程连接入口和当前设备文案。
- * [OUTPUT]: 提供英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
+ * [OUTPUT]: 提供浏览器标签页头切换和英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
  * [POS]: 与中文资源键结构保持一致，包含多段引用数量、总预算与旧端提示、失败备份及“Jump to source”原文导航的英文界面文案。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
- * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供 View source 入口。
+ * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供 View source 入口；浏览器提供带数量的标签栏开合文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingEn } from './image-processing.ts'
@@ -723,6 +723,7 @@ export default {
     title: 'Workspace', toggle: 'Toggle workspace', open: 'Open workspace', close: 'Collapse workspace', canvas: 'Canvas', surfaces: 'Main view',
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
     browser: {
+      expandTabs: 'Show tabs ({{count}})', collapseTabs: 'Show tools ({{count}} tabs)', showTools: 'Back to tools',
       tabs: 'Browser tabs', emptyTab: 'New tab', closeTab: 'Close tab: {{title}}', copyLink: 'Copy link', copiedLink: 'Link copied', capture: 'Capture screenshot', download: 'Download',
       open: 'Open browser', close: 'Collapse browser', address: 'URL or local file path', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab', more: 'More', importCookies: 'Import local cookies', viewSource: 'View source',
       empty: 'Browse a page or preview your project', hint: 'Enter a URL or the full path to a local HTML file.', shownOnCanvas: 'The browser is open in the canvas area. Switch back to the canvas to show it here again.',

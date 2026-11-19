@@ -88,7 +88,7 @@
 - `pptx-export.ts`：校验工作区导出路径，保存快照变更使用共享 pptxValidationStale 错误码；整稿导出一次后检查全部页，内容未变时复用同一 PPTX 及报告，不创建离屏窗口；改页只使内容缓存失效，不自动导出；只读预览显式复用未变产物，报告缺失/检查不可用也不重复导出或复检；主动校对仍检查报告有效性；用户下载另走 file-save.ts，不经过本导出/校验流程。检查异常、报告/缓存记录失败仍返回已生成文件及未核实状态，不阻止预览。导出接口自带的保存门禁仍拒绝硬错误/检查未完成，疑似差异只接受显式提交的同一文件摘要，不弹原生警告；用户下载不再调用该保存门禁。保存框结束后校验并写入同一份不可变字节快照，防止产物被替换。
 - `pptx-layout-check.ts`：对原稿/实际 PPTX 的文字、页面比例、位置/换行、越界和位图差异做纯判断；原生图表区域跳过像素及文字匹配，结构仍由导出器验证；像素差异是疑似问题，不直接判损坏。
 - `pptx-layout-validation.ts`：内部失败使用可读诊断，只通过校验结果返回失败状态，不冒充跨 IPC 错误码；仅通过本机 Office 服务转换实际 PPTX 字节，隔离 Chromium/PDF.js 逐页渲染并与安全 HTML 原稿对照；扫描全部问题页，单页失败继续，未完成不标通过；写入带页码与对照图的 HTML/JSON 报告，说明批量修复、每轮统一复检及最多3轮；回收仅本轮窗口/预览会话。
-- `prefs.ts`：保存设备偏好与稳定 machine_id；向所有工作台广播界面偏好，renderer 不可改写机器标识。renderer 可写的键有白名单，自定义主题色 customAccent 仅收六位十六进制色号，自定义背景沿用共享有界位图或本机壁纸引用校验，仅写本机，动图和视频字节不进偏好文件；侧栏宽度 `sidebarWidth` 只收 200–480 像素，与 apps/web 的范围一致；`renderUserMarkdown` 只收布尔值；共用 `workspaceChatSide` 收四边停靠，`workspaceChatWidth` 收 320–960 像素，`workspaceChatHeight` 收 220–720 像素；旧 designChat 字段保留兼容。
+- `prefs.ts`：保存设备偏好与稳定 machine_id；向所有工作台广播界面偏好，renderer 不可改写机器标识。renderer 可写的键有白名单，自定义主题色 customAccent 仅收六位十六进制色号，自定义背景沿用共享有界位图或本机壁纸引用校验，仅写本机，动图和视频字节不进偏好文件；侧栏宽度 `sidebarWidth` 只收 200–480 像素，与 apps/web 的范围一致；`renderUserMarkdown` 与浏览器标签栏展开偏好 `browserTabsExpanded` 只收布尔值；共用 `workspaceChatSide` 收四边停靠，`workspaceChatWidth` 收 320–960 像素，`workspaceChatHeight` 收 220–720 像素；旧 designChat 字段保留兼容。
 - `preview-page-turn.ts`：实现 preview-page-turn 的模块边界；入口 previewPageTurn、consumePreviewPageTurn。
 - `renderer-recovery.ts`：主窗口渲染进程消失（崩溃、OOM、被杀）后的自动恢复策略：崩了原地重载；紧接着又崩就退回首页。
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
