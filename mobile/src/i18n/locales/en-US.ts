@@ -479,6 +479,11 @@ export const enUS = {
     waitingOutput: '(waiting for terminal output…)',
   },
   newTask: {
+    chooseLocation: 'Select project/folder',
+    myProjects: 'My projects',
+    recentLocations: 'Recently used',
+    addDirectoryProject: 'Add this folder as a project?',
+    noLocations: 'No entries yet',
     contextTools: '{window} context · tool calls',
     uploading: 'Uploading {progress}%',
     creating: 'Creating…',
@@ -974,6 +979,10 @@ export const enUS = {
     scanAgain: 'Scan again',
   },
   c2: {
+    guideDesktop: 'Sign in on your computer',
+    guideConnect: 'Click “Connect mobile app” at bottom left',
+    guideInstalled: 'Click “I have installed the app”',
+    startScan: 'Start scanning',
     scanLogin: 'Scan to sign in',
     noScanner: 'This device cannot scan. Use the system camera, or long-press to enter the server address.',
     openingCamera: 'Opening the camera…',
@@ -1322,6 +1331,8 @@ export const enUS = {
     logShare: '{name}\n{size} KB · tap to share',
   },
   settingsX: {
+    calculateCache: 'Calculate cache size',
+    calculatingCache: 'Calculating…',
     conversation: 'Conversation display',
     interaction: 'Interaction feedback',
     language: 'Language',

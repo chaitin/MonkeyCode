@@ -459,6 +459,11 @@ export const thTH = {
     waitingOutput: '(รอเอาต์พุตจากเทอร์มินัล…)',
   },
   newTask: {
+    chooseLocation: 'เลือกโปรเจกต์/โฟลเดอร์',
+    myProjects: 'โปรเจกต์ของฉัน',
+    recentLocations: 'ใช้ล่าสุด',
+    addDirectoryProject: 'เพิ่มโฟลเดอร์นี้เป็นโปรเจกต์หรือไม่',
+    noLocations: 'ยังไม่มีรายการ',
     contextTools: 'คอนเท็กซ์ {window} · การเรียกเครื่องมือ',
     uploading: 'อัปโหลด {progress}%',
     creating: 'กำลังสร้าง…',
@@ -954,6 +959,10 @@ export const thTH = {
     scanAgain: 'สแกนใหม่',
   },
   c2: {
+    guideDesktop: 'เข้าสู่ระบบบนคอมพิวเตอร์',
+    guideConnect: 'กดเชื่อมต่อแอปมือถือที่มุมซ้ายล่าง',
+    guideInstalled: 'กดติดตั้งแอปแล้ว',
+    startScan: 'เริ่มสแกน',
     scanLogin: 'สแกนเพื่อเข้าสู่ระบบ',
     noScanner: 'อุปกรณ์นี้สแกนไม่ได้ ใช้กล้องของระบบ หรือกดค้างเพื่อกรอกที่อยู่เซิร์ฟเวอร์',
     openingCamera: 'กำลังเปิดกล้อง…',
@@ -1302,6 +1311,8 @@ export const thTH = {
     logShare: '{name}\n{size} KB · แตะเพื่อแชร์',
   },
   settingsX: {
+    calculateCache: 'คำนวณขนาดแคช',
+    calculatingCache: 'กำลังคำนวณ…',
     conversation: 'การแสดงบทสนทนา',
     interaction: 'การตอบสนองการโต้ตอบ',
     language: 'ภาษา',

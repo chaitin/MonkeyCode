@@ -16,7 +16,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { createLogger } from '../lib/log';
 import { logEvent } from '../log';
-import { utf8 } from '../lib/encoding';
 import type { ChatMessage, SessionSummary, ToolCallDetail } from '../types';
 
 const log = createLogger('archive');
@@ -27,6 +26,39 @@ export const ARCHIVE_VERSION = 2;
 const SESSIONS_PREFIX = 'archive.sessions.';
 const CHAT_PREFIX = 'archive.chat.';
 const INDEX_PREFIX = 'archive.index.';
+const sizeKey = (key: string) => 'archive.size.' + key;
+
+// 只扫描本次读写的原始字符串，不分配一份等大的 Uint8Array。长快照分段让出 JS 线程。
+async function utf8Bytes(raw: string): Promise<number> {
+  let bytes = 0;
+  for (let i = 0; i < raw.length; ) {
+    const end = Math.min(i + 65536, raw.length);
+    while (i < end) {
+      const cp = raw.codePointAt(i)!;
+      bytes += cp < 128 ? 1 : cp < 2048 ? 2 : cp <= 65535 ? 3 : 4;
+      i += cp > 65535 ? 2 : 1;
+    }
+    if (i < raw.length)
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+  }
+  return bytes;
+}
+
+function measurement(
+  raw: string | null | undefined,
+): { bytes: number; savedAt: number } | null {
+  if (!raw) return null;
+  try {
+    const m = JSON.parse(raw);
+    return Number.isSafeInteger(m?.bytes) &&
+      m.bytes >= 0 &&
+      Number.isFinite(m.savedAt)
+      ? m
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** 会话列表的缓存键。scope 形如 `https://host#userId#machineId`。 */
 export function sessionsKey(scope: string): string {
@@ -97,17 +129,51 @@ export function subscribeArchiveChanges(
 function notifyArchiveChange(scope: string) {
   changeListeners.forEach(listener => listener(scope));
 }
-function serialize(
-  scope: string,
-  operation: () => Promise<void>,
-): Promise<void> {
-  const pending = (writes.get(scope) ?? Promise.resolve())
+function enqueue<T>(scope: string, operation: () => Promise<T>): Promise<T> {
+  // 账号级清理/手动盘点与设备写入互斥；盘点每读一条即释放队列。
+  const lane = scope.slice(0, scope.lastIndexOf('#') + 1) || scope;
+  const pending = (writes.get(lane) ?? Promise.resolve())
     .catch(() => undefined)
-    .then(operation)
-    .then(() => notifyArchiveChange(scope));
-  writes.set(scope, pending);
+    .then(operation);
+  const tail = pending.then(
+    () => {},
+    () => {},
+  );
+  writes.set(lane, tail);
   return pending.finally(() => {
-    if (writes.get(scope) === pending) writes.delete(scope);
+    if (writes.get(lane) === tail) writes.delete(lane);
+  });
+}
+
+function serialize(scope: string, operation: () => Promise<void>) {
+  return enqueue(scope, operation).then(() => notifyArchiveChange(scope));
+}
+
+// 先向调用方交付已解析的快照；旧数据的补记留在同一作用域队列内，不能覆盖后来的写入。
+function readSnapshot<T>(
+  scope: string,
+  key: string,
+): Promise<Envelope<T> | null> {
+  return new Promise((resolve, reject) => {
+    enqueue(scope, async () => {
+      const sizes = sizeKey(key);
+      const values = await AsyncStorage.getMany([key, sizes]);
+      const raw = values[key];
+      const snapshot = parseEnvelope<T>(raw);
+      resolve(snapshot);
+      if (
+        !raw ||
+        !snapshot ||
+        measurement(values[sizes])?.savedAt === snapshot.savedAt
+      )
+        return;
+      const bytes = await utf8Bytes(raw);
+      await AsyncStorage.setItem(
+        sizes,
+        JSON.stringify({ bytes, savedAt: snapshot.savedAt }),
+      );
+      notifyArchiveChange(scope);
+    }).catch(reject);
   });
 }
 
@@ -145,7 +211,12 @@ async function write<T>(
     data,
   };
   try {
-    await AsyncStorage.setItem(key, JSON.stringify(envelope));
+    const raw = JSON.stringify(envelope);
+    const bytes = await utf8Bytes(raw);
+    await AsyncStorage.setMany({
+      [key]: raw,
+      [sizeKey(key)]: JSON.stringify({ bytes, savedAt }),
+    });
   } catch (error) {
     // 缓存写失败不影响任何功能，只记一笔：下次还能再写
     log.info('写入缓存失败', { key, error: String(error) });
@@ -164,9 +235,9 @@ export async function loadSessions(
 ): Promise<SessionSummary[] | null> {
   if (!scope) return null;
   try {
-    const data = parse<SessionSummary[]>(
-      await AsyncStorage.getItem(sessionsKey(scope)),
-    );
+    const data = (
+      await readSnapshot<SessionSummary[]>(scope, sessionsKey(scope))
+    )?.data;
     if (!Array.isArray(data)) return null;
     // 只保留形状完整的条目：旧版本写下的脏数据不该让列表页崩掉
     return data.filter(
@@ -187,9 +258,7 @@ export function saveSessions(
   sessions: SessionSummary[],
 ): Promise<void> {
   if (!scope) return Promise.resolve();
-  return write(sessionsKey(scope), sessions).then(() =>
-    notifyArchiveChange(scope),
-  );
+  return serialize(scope, () => write(sessionsKey(scope), sessions));
 }
 
 /** 读回某个会话的对话正文；没有时返回 null。 */
@@ -199,8 +268,9 @@ export async function loadChat(
 ): Promise<ChatArchiveView | null> {
   if (!scope || !sessionId) return null;
   try {
-    const envelope = parseEnvelope<ChatArchive>(
-      await AsyncStorage.getItem(chatKey(scope, sessionId)),
+    const envelope = await readSnapshot<ChatArchive>(
+      scope,
+      chatKey(scope, sessionId),
     );
     if (!envelope || !Array.isArray(envelope.data?.messages)) return null;
     const data = envelope.data;
@@ -242,7 +312,11 @@ export async function saveChat(
   if (!scope || !sessionId) return;
   return serialize(scope, async () => {
     if (options && !options.canWrite()) return;
-    const previous = await loadChat(scope, sessionId);
+    const key = chatKey(scope, sessionId);
+    // 新格式不用把旧正文再搬回 JS，仅旧记录需读原始时间戳。
+    const previous =
+      measurement(await AsyncStorage.getItem(sizeKey(key))) ??
+      parseEnvelope<ChatArchive>(await AsyncStorage.getItem(key));
     if (
       options &&
       ((previous?.savedAt ?? null) !== options.expectedSavedAt ||
@@ -281,11 +355,12 @@ export async function clearScope(scope: string | null): Promise<void> {
     try {
       const raw = parse<string[]>(await AsyncStorage.getItem(indexKey(scope)));
       const ids = Array.isArray(raw) ? raw : [];
-      await AsyncStorage.removeMany([
+      const keys = [
         sessionsKey(scope),
         indexKey(scope),
         ...ids.map(id => chatKey(scope, id)),
-      ]);
+      ];
+      await AsyncStorage.removeMany(keys.flatMap(key => [key, sizeKey(key)]));
     } catch {
       // 清缓存失败无害：键里带 server#user#machine，换哪个都不会读到
     }
@@ -313,25 +388,54 @@ export async function accountArchiveBytes(
   serverUrl: string,
   userId: string,
 ): Promise<number> {
-  const keys = await accountArchiveKeys(serverUrl, userId);
-  if (!keys.length) return 0;
-  const values = await AsyncStorage.getMany(keys);
-  return Object.values(values).reduce(
-    (n, value) => n + (value ? utf8(value).byteLength : 0),
-    0,
-  );
+  return (await accountArchiveUsage(serverUrl, userId)).bytes;
 }
+
+export async function accountArchiveUsage(serverUrl: string, userId: string) {
+  const keys = await accountArchiveKeys(serverUrl, userId);
+  let bytes = 0,
+    partial = false;
+  for (let i = 0; i < keys.length; i += 256) {
+    const batch = keys.slice(i, i + 256).map(sizeKey);
+    const values = await AsyncStorage.getMany(batch);
+    for (const key of batch) {
+      const m = measurement(values[key]);
+      if (m) bytes += m.bytes;
+      else partial = true;
+    }
+  }
+  return { bytes, partial };
+}
+/** 只有用户明确点击计算时才遍历正文。逐条计量，避免一次传回整个账号的归档。 */
+export async function recalculateAccountArchiveSize(
+  serverUrl: string,
+  userId: string,
+) {
+  const scope = serverUrl + '#' + userId + '#';
+  const keys = await accountArchiveKeys(serverUrl, userId);
+  for (const key of keys) {
+    await enqueue(scope, async () => {
+      const raw = await AsyncStorage.getItem(key);
+      if (raw === null) return;
+      const bytes = await utf8Bytes(raw);
+      const savedAt = parseEnvelope<unknown>(raw)?.savedAt ?? 0;
+      await AsyncStorage.setItem(
+        sizeKey(key),
+        JSON.stringify({ bytes, savedAt }),
+      );
+    });
+  }
+  notifyArchiveChange(scope);
+}
+
 export async function clearAccountArchives(
   serverUrl: string,
   userId: string,
 ): Promise<void> {
   const prefix = `${serverUrl}#${userId}#`;
-  await Promise.all(
-    [...writes]
-      .filter(([scope]) => scope.startsWith(prefix))
-      .map(([, pending]) => pending.catch(() => undefined)),
-  );
-  const keys = await accountArchiveKeys(serverUrl, userId);
-  if (keys.length) await AsyncStorage.removeMany(keys);
-  notifyArchiveChange(prefix);
+  await serialize(prefix, async () => {
+    const keys = await accountArchiveKeys(serverUrl, userId);
+    if (keys.length)
+      await AsyncStorage.removeMany(keys.flatMap(key => [key, sizeKey(key)]));
+  });
 }

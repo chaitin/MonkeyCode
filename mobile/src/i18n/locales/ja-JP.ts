@@ -456,6 +456,11 @@ export const jaJP = {
     waitingOutput: '（ターミナル出力を待っています…）',
   },
   newTask: {
+    chooseLocation: 'プロジェクト/フォルダを選択',
+    myProjects: 'マイプロジェクト',
+    recentLocations: '最近使用',
+    addDirectoryProject: 'このフォルダをプロジェクトに追加しますか？',
+    noLocations: '項目はありません',
     contextTools: '{window} コンテキスト · ツール呼び出し',
     uploading: 'アップロード {progress}%',
     creating: '作成中…',
@@ -951,6 +956,10 @@ export const jaJP = {
     scanAgain: '再スキャン',
   },
   c2: {
+    guideDesktop: 'パソコンでログイン',
+    guideConnect: '左下の「モバイルアプリを接続」を押す',
+    guideInstalled: '「インストール済み」を押す',
+    startScan: 'スキャン開始',
     scanLogin: 'スキャンしてログイン',
     noScanner: 'この端末ではスキャンできません。システムカメラを使うか、長押ししてサーバーアドレスを入力してください。',
     openingCamera: 'カメラを起動しています…',
@@ -1299,6 +1308,8 @@ export const jaJP = {
     logShare: '{name}\n{size} KB · タップして共有',
   },
   settingsX: {
+    calculateCache: 'キャッシュサイズを計算',
+    calculatingCache: '計算中…',
     conversation: '会話の表示',
     interaction: '操作のフィードバック',
     language: '言語',

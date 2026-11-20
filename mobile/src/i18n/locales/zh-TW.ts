@@ -442,6 +442,11 @@ export const zhTW = {
     waitingOutput: '（等待終端機輸出…）',
   },
   newTask: {
+    chooseLocation: '選擇專案/目錄',
+    myProjects: '我的專案',
+    recentLocations: '最近使用',
+    addDirectoryProject: '將此目錄新增為專案？',
+    noLocations: '暫無記錄',
     contextTools: '{window} 上下文 · 工具呼叫',
     uploading: '上傳 {progress}%',
     creating: '建立中…',
@@ -937,6 +942,10 @@ export const zhTW = {
     scanAgain: '重新掃碼',
   },
   c2: {
+    guideDesktop: '登入電腦版',
+    guideConnect: '點左下角「連接手機 APP」',
+    guideInstalled: '點「我已安裝好 APP」',
+    startScan: '開始掃碼',
     scanLogin: '掃碼登入',
     noScanner: '本機沒有可用的掃碼能力，請用系統相機掃描，或長按填入伺服器位址。',
     openingCamera: '正在開啟相機…',
@@ -1285,6 +1294,8 @@ export const zhTW = {
     logShare: '{name}\n{size} KB · 點擊分享',
   },
   settingsX: {
+    calculateCache: '計算快取大小',
+    calculatingCache: '正在計算…',
     conversation: '對話展示',
     interaction: '互動回饋',
     language: '語言',

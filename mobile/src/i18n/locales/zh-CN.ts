@@ -585,6 +585,11 @@ export const zhCN = {
     waitingOutput: '（等待终端输出…）',
   },
   newTask: {
+    chooseLocation: '选择项目/目录',
+    myProjects: '我的项目',
+    recentLocations: '最近使用',
+    addDirectoryProject: '将此目录添加为项目？',
+    noLocations: '暂无记录',
     contextTools: '{window} 上下文 · 工具调用',
     uploading: '上传 {progress}%',
     creating: '创建中…',
@@ -1080,6 +1085,10 @@ export const zhCN = {
     scanAgain: '重新扫码',
   },
   c2: {
+    guideDesktop: '登录电脑端',
+    guideConnect: '点左下角「连接手机 APP」',
+    guideInstalled: '点「我已安装好 APP」',
+    startScan: '开始扫码',
     scanLogin: '扫码登录',
     noScanner: '本机没有可用的扫码能力，请用系统相机扫描，或长按填入服务器地址。',
     openingCamera: '正在打开相机…',
@@ -1428,6 +1437,8 @@ export const zhCN = {
     logShare: '{name}\n{size} KB · 点击分享',
   },
   settingsX: {
+    calculateCache: '计算缓存大小',
+    calculatingCache: '正在计算…',
     conversation: '对话展示',
     interaction: '交互反馈',
     language: '语言',

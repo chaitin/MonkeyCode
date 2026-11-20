@@ -505,6 +505,11 @@ export const ruRU = {
     waitingOutput: '(ожидание вывода терминала…)',
   },
   newTask: {
+    chooseLocation: 'Выбрать проект/папку',
+    myProjects: 'Мои проекты',
+    recentLocations: 'Недавние',
+    addDirectoryProject: 'Добавить эту папку как проект?',
+    noLocations: 'Список пуст',
     contextTools: 'контекст {window} · вызовы инструментов',
     uploading: 'Загрузка {progress} %',
     creating: 'Создание…',
@@ -1000,6 +1005,10 @@ export const ruRU = {
     scanAgain: 'Сканировать снова',
   },
   c2: {
+    guideDesktop: 'Войдите на компьютере',
+    guideConnect: 'Слева внизу выберите «Подключить приложение»',
+    guideInstalled: 'Нажмите «Приложение установлено»',
+    startScan: 'Сканировать',
     scanLogin: 'Сканировать для входа',
     noScanner: 'Это устройство не умеет сканировать. Используйте системную камеру или нажмите и удерживайте, чтобы ввести адрес сервера.',
     openingCamera: 'Открытие камеры…',
@@ -1348,6 +1357,8 @@ export const ruRU = {
     logShare: '{name}\n{size} КБ · нажмите, чтобы поделиться',
   },
   settingsX: {
+    calculateCache: 'Рассчитать размер кеша',
+    calculatingCache: 'Вычисление…',
     conversation: 'Отображение диалога',
     interaction: 'Отклик интерфейса',
     language: 'Язык',

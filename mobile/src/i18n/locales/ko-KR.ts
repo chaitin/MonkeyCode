@@ -454,6 +454,11 @@ export const koKR = {
     waitingOutput: '(터미널 출력을 기다리는 중…)',
   },
   newTask: {
+    chooseLocation: '프로젝트/폴더 선택',
+    myProjects: '내 프로젝트',
+    recentLocations: '최근 사용',
+    addDirectoryProject: '이 폴더를 프로젝트로 추가할까요?',
+    noLocations: '항목 없음',
     contextTools: '{window} 컨텍스트 · 도구 호출',
     uploading: '업로드 {progress}%',
     creating: '만드는 중…',
@@ -949,6 +954,10 @@ export const koKR = {
     scanAgain: '다시 스캔',
   },
   c2: {
+    guideDesktop: '컴퓨터에서 로그인',
+    guideConnect: '왼쪽 아래의 모바일 앱 연결 선택',
+    guideInstalled: '앱 설치 완료 선택',
+    startScan: '스캔 시작',
     scanLogin: '스캔하여 로그인',
     noScanner: '이 기기에서는 스캔할 수 없습니다. 시스템 카메라를 쓰거나 길게 눌러 서버 주소를 입력하세요.',
     openingCamera: '카메라를 여는 중…',
@@ -1297,6 +1306,8 @@ export const koKR = {
     logShare: '{name}\n{size} KB · 눌러서 공유',
   },
   settingsX: {
+    calculateCache: '캐시 크기 계산',
+    calculatingCache: '계산 중…',
     conversation: '대화 표시',
     interaction: '상호작용 피드백',
     language: '언어',

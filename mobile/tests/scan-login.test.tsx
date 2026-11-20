@@ -1,5 +1,5 @@
 import React from 'react';
-import { NativeModules } from 'react-native';
+import { Modal, NativeModules } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { IntroScreen } from '../src/screens/IntroScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
@@ -71,6 +71,14 @@ beforeEach(() => {
   signIn.mockReset();
   NativeModules.MonkeyQrScanner = { scan };
 });
+
+async function startFromGuide(id = 'intro-scan-login') {
+  const before = scan.mock.calls.length;
+  await act(async () => button(id).props.onPress());
+  expect(scan).toHaveBeenCalledTimes(before);
+  await act(async () => button('scan-guide-start').props.onPress());
+  await act(async () => tree.root.findAllByType(Modal).find(n => n.props.onDismiss)?.props.onDismiss());
+}
 afterEach(async () => {
   if (tree) await act(async () => tree.unmount());
   delete NativeModules.MonkeyQrScanner;
@@ -121,9 +129,7 @@ it.each(['intro', 'empty', 'accounts', 'signedout'] as const)(
       ),
     ).toHaveLength(0);
     scan.mockResolvedValue(LINK);
-    await act(async () => {
-      button(id).props.onPress();
-    });
+    await startFromGuide(id);
     expect(onPairing).toHaveBeenCalledTimes(1);
     expect(onPairing).toHaveBeenCalledWith({
       serverUrl: 'https://work.test',
@@ -208,19 +214,13 @@ it('camera cancellation is quiet; invalid QR and denied permission never start p
     .mockRejectedValueOnce(
       Object.assign(new Error('没有相机权限'), { code: 'camera_denied' }),
     );
-  await act(async () => {
-    button('intro-scan-login').props.onPress();
-  });
+  await startFromGuide();
   expect(
     tree.root.findAllByProps({ testID: 'intro-scan-login-error' }),
   ).toHaveLength(0);
-  await act(async () => {
-    button('intro-scan-login').props.onPress();
-  });
+  await startFromGuide();
   expect(JSON.stringify(tree.toJSON())).toContain('登录二维码');
-  await act(async () => {
-    button('intro-scan-login').props.onPress();
-  });
+  await startFromGuide();
   expect(JSON.stringify(tree.toJSON())).toContain('允许访问相机');
   expect(onPairing).not.toHaveBeenCalled();
   expect(
@@ -238,9 +238,7 @@ it('scanning the app download QR points to the second step instead of the generi
     />,
   );
   scan.mockResolvedValueOnce('https://work.baizhi.cloud/#clients');
-  await act(async () => {
-    button('intro-scan-login').props.onPress();
-  });
+  await startFromGuide();
   const shown = JSON.stringify(tree.toJSON());
   expect(shown).toContain('APP 下载二维码');
   expect(shown).toContain('我已安装好 APP');
@@ -261,6 +259,7 @@ it('repeated taps do not launch concurrent scanners, and a late result after lea
     button('intro-scan-login').props.onPress();
     button('intro-scan-login').props.onPress();
   });
+  await startFromGuide();
   expect(scan).toHaveBeenCalledTimes(1);
   await act(async () => tree.unmount());
   await act(async () => {

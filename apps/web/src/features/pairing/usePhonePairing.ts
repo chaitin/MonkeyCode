@@ -39,6 +39,7 @@ export function usePhonePairing() {
   const [session, setSession] = useState<PairingSession | null>(() => reusableSession(owner))
   const [phase, setPhase] = useState<PairingPhase>(() => reusableSession(owner) ? 'waiting' : 'creating')
   const [device, setDevice] = useState('')
+  const [deviceName, setDeviceName] = useState('')
   const activeSession = useRef<PairingSession | null>(null)
   const restart = useRef<() => void>(() => undefined)
 
@@ -79,6 +80,7 @@ export function usePhonePairing() {
     }
     const start = async () => {
       if (disposed) return
+      setDeviceName('')
       const request = ++generation
       settled = false
       reading = false
@@ -137,6 +139,7 @@ export function usePhonePairing() {
       try {
         const status = await pairing.status(live.pairingId)
         if (disposed || settled || activeSession.current !== live) return
+        if (status.device?.displayName?.trim()) setDeviceName(status.device.displayName.trim())
         if (status.status === 'consumed') {
           finish(live, 'done')
           return
@@ -212,5 +215,5 @@ export function usePhonePairing() {
 
   const restartPairing = useCallback(() => restart.current(), [])
 
-  return { session, phase, device, approve, restart: restartPairing }
+  return { session, phase, device, deviceName, approve, restart: restartPairing }
 }
