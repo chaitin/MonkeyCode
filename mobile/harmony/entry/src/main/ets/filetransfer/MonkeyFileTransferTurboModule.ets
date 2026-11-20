@@ -24,12 +24,24 @@
  *      DocumentViewPicker 带 uiAbilityContext，附件上传一直正常。
  *      选完必须复制进 filesDir —— 原文件在用户自己的目录里，用户删掉或移动后
  *      头像就没了。
+ *   8. 分享 / 打开已下载文件（documentAction）必须先把文件复制进沙箱：
+ *      应用间分享只认 el1/el2 base 与 distributedfiles 下的
+ *      `file://<bundleName>/...`（share-app-file.md），picker 给的
+ *      `file://docs/...` 授权转授不出去。want.type 也不能传 `* / *`
+ *      （不支持），要按后缀查 UTD；查不到就省略 type 让系统按后缀判断。
+ *   9. 只授予接收方**读**权限。副本在沙箱里，写权限只会让第三方改写我们的
+ *      文件，改动也回不到用户选定的原文件，没有收益。副本按操作分目录、
+ *      保留 24 小时，不做「每次清空」——那会删掉接收方正在读的上一份。
  */
 
 import { picker } from '@kit.CoreFileKit';
 import { fileIo } from '@kit.CoreFileKit';
+import { fileUri } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { http } from '@kit.NetworkKit';
+import { uniformTypeDescriptor } from '@kit.ArkData';
+import { systemShare } from '@kit.ShareKit';
+import { Want, wantConstant } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
   AnyThreadTurboModule,
@@ -57,6 +69,14 @@ const IMAGE_SUFFIX_FILTER = 'Images|.jpg,.jpeg,.png,.gif,.webp,.bmp,.heic,.heif'
  * 文件选择器按后缀过滤，用户可以把任意文件改名成 .jpg，所以必须自己卡大小。
  */
 const AVATAR_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * 分享 / 打开用的临时副本保留多久。
+ *
+ * 短了会把接收方还没打开的副本删掉；长了会在缓存目录里堆积。
+ * 一天足够覆盖「分享出去、隔一会儿再点开」的常见路径。
+ */
+const STAGED_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** 读取文件头若干字节，用于判断真实类型；后缀不可信。 */
 const HEADER_BYTES = 12;
@@ -154,10 +174,205 @@ function displayNameOf(uri: string): string {
   return name || 'file';
 }
 
+/**
+ * 系统「没有可打开方式」时会退回的通用类型。
+ *
+ * 只是兜底：能查到预置类型就走具体类型，目标应用才能按类型匹配上
+ * （见 utdOf）。
+ */
+const GENERAL_FILE_TYPE = 'general.file';
+
+/**
+ * 后缀 → 标准化数据类型（UTD）。
+ *
+ * 为什么必须给具体类型：startAbility 的 type 传 `* / *` 是**不支持**的
+ * （见 file-processing-apps-startup.md 表 1），系统匹配不到任何应用，直接弹出
+ * 「暂无可用打开方式」——之前分享和打开都失败就是这个原因。
+ *
+ * `getUniformDataTypeByFilenameExtension` 对没预置的后缀返回 `flex.` 开头的
+ * 动态类型，任何应用都不会声明它，传下去同样等于「没有可打开方式」。这种情况
+ * 返回 undefined，让调用方**不带 type**：不带时系统按 URI 后缀自行判断。
+ */
+function utdOf(name: string): string | undefined {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return undefined;
+  try {
+    const type = uniformTypeDescriptor.getUniformDataTypeByFilenameExtension(
+      name.slice(dot).toLowerCase(),
+    );
+    return type && !type.startsWith('flex.') ? type : undefined;
+  } catch (error) {
+    const err = error as BusinessError;
+    console.warn(`[MonkeyFileTransfer] 推断文件类型失败：${err.code} ${err.message}`);
+    return undefined;
+  }
+}
+
+/** 暂存到沙箱、准备交给其他应用的文件。 */
+interface StagedFile {
+  /** file://<bundleName>/... 形式，见 fileUri.getUriFromPath */
+  uri: string;
+  name: string;
+  /** 推断不出时为空，调用方据此决定是否省略 want.type */
+  utd?: string;
+}
+
+/**
+ * 「让用户选打开方式」的参数。
+ *
+ * 不传时系统按默认应用或自身策略决定，可能出现「点了打开却没有任何反应」
+ * （默认应用未设置）。显式要求弹选择框，与 Android 的 createChooser 一致。
+ */
+function showPickerParameters(): Record<string, Object> {
+  const parameters: Record<string, Object> = {};
+  parameters['ohos.ability.params.showDefaultPicker'] = true;
+  return parameters;
+}
+
+/**
+ * 文件名净化。
+ *
+ * 名字最终会拼进 cacheDir 下的路径，`../` 或分隔符会把文件写到目录之外，
+ * 控制字符则会让部分应用打不开。只在沙箱内，仍然要挡住。
+ */
+function safeFileName(name: string): string {
+  const cleaned = name
+    .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '_')
+    .replace(/^\.+/, '_')
+    .trim();
+  const limited = cleaned.slice(0, 120);
+  return limited || 'file';
+}
+
 interface DownloadedFile {uri: string; path: string}
 export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
+  /**
+   * 分享 / 用其他应用打开已下载的文件。
+   *
+   * 原来的实现直接把 picker 给的 `file://docs/...` 连同 `type: '* / *'` 丢给
+   * startAbility，两个问题叠在一起，表现就是「暂无可用打开方式」：
+   *
+   *   1. `* / *` 不是合法的 want.type（file-processing-apps-startup.md 表 1
+   *      明确「不支持传」），系统匹配不到任何应用。
+   *   2. 应用间分享只认**本应用沙箱内**的文件：可分享目录是
+   *      el1/el2 的 base 与 distributedfiles，URI 必须是
+   *      `file://<bundleName>/<path>`（share-app-file.md）。picker 返回的
+   *      `file://docs/...` 属主是「文件管理」，那份授权只能自己用，
+   *      转授不出去——所以先复制进 cacheDir 再分享。
+   */
   async documentAction(uri: string, share: boolean): Promise<void> {
-    await this.ctx.uiAbilityContext.startAbility({action: share ? 'ohos.want.action.sendData' : 'ohos.want.action.viewData', uri, flags: 1, type: '*/*'});
+    const staged = this.stageForAction(uri);
+    if (share) {
+      await this.shareFile(staged);
+      return;
+    }
+    await this.viewFile(staged);
+  }
+
+  /** 把待分享的文件复制进缓存目录，返回沙箱 URI 与推断出的类型。 */
+  private stageForAction(sourceUri: string): StagedFile {
+    const context = this.ctx.uiAbilityContext;
+    const root = `${context.cacheDir}/file-actions`;
+    if (!fileIo.accessSync(root)) {
+      fileIo.mkdirSync(root);
+    }
+    this.pruneStaged(root);
+    const name = safeFileName(decodeURI(displayNameOf(sourceUri)));
+    /*
+      每次操作一个独立子目录。
+
+      不能像早先那样每次清空整个目录：接收方还在预览文件 A 时，用户回 App
+      分享了文件 B，清空会把 A 一起删掉，对方读的就是一个已经消失的路径。
+    */
+    const dir = `${root}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    fileIo.mkdirSync(dir);
+    const targetPath = `${dir}/${name}`;
+    this.copyFileViaUri(sourceUri, targetPath);
+    return { uri: fileUri.getUriFromPath(targetPath), name, utd: utdOf(name) };
+  }
+
+  /**
+   * 清掉超过保留期的旧副本。
+   *
+   * 目录名以十进制创建时间开头（见 stageForAction），按名字判断年龄就够了，
+   * 不必逐个 stat。命中不了就跳过：清理失败不该影响这一次分享。
+   */
+  private pruneStaged(root: string): void {
+    let names: string[] = [];
+    try {
+      names = fileIo.listFileSync(root);
+    } catch {
+      return;
+    }
+    const cutoff = Date.now() - STAGED_TTL_MS;
+    for (const entry of names) {
+      const separator = entry.indexOf('-');
+      if (separator <= 0) continue;
+      const created = Number(entry.slice(0, separator));
+      if (!Number.isFinite(created) || created > cutoff) continue;
+      try {
+        fileIo.rmdirSync(`${root}/${entry}`);
+      } catch {
+        /* 删不掉也不影响本次分享 */
+      }
+    }
+  }
+
+  /** 用系统里能处理该类型的应用打开；有多种时才让用户选。 */
+  private async viewFile(staged: StagedFile): Promise<void> {
+    const want: Want = {
+      action: 'ohos.want.action.viewData',
+      uri: staged.uri,
+      /*
+        只授予读权限。
+
+        写权限授出去只会落在沙箱副本上（改动不回写用户选定的原文件），
+        却让第三方应用能改写我们沙箱里的内容，没有收益。只读也堵住了
+        「对方把副本改坏、下次打开看到脏数据」这条路径。
+      */
+      flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION,
+      parameters: showPickerParameters(),
+    };
+    // 推断不出类型时省略 type，系统会按 URI 后缀自行判断
+    if (staged.utd) want.type = staged.utd;
+    await this.ctx.uiAbilityContext.startAbility(want);
+  }
+
+  /**
+   * 拉起系统分享面板。
+   *
+   * HarmonyOS 上「分享」的默认入口是 Share Kit 的系统面板（等同 Android 的
+   * ACTION_SEND 选择器、iOS 的 UIActivityViewController）。个别设备没有这个
+   * 系统能力时退回 sendData 走普通 startAbility 匹配。
+   */
+  private async shareFile(staged: StagedFile): Promise<void> {
+    const context = this.ctx.uiAbilityContext;
+    if (canIUse('SystemCapability.Collaboration.SystemShare')) {
+      try {
+        const record: systemShare.SharedRecord = {
+          // 分享面板要求必填 utd；推断不出时用通用文件类型
+          utd: staged.utd ?? GENERAL_FILE_TYPE,
+          uri: staged.uri,
+          title: staged.name,
+        };
+        await new systemShare.ShareController(new systemShare.SharedData(record)).show(
+          context,
+          {},
+        );
+        return;
+      } catch (error) {
+        const err = error as BusinessError;
+        console.warn(`[MonkeyFileTransfer] 系统分享面板不可用：${err.code} ${err.message}`);
+      }
+    }
+    const want: Want = {
+      action: 'ohos.want.action.sendData',
+      uri: staged.uri,
+      flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION,
+      parameters: showPickerParameters(),
+    };
+    if (staged.utd) want.type = staged.utd;
+    await context.startAbility(want);
   }
   async downloadDocument(name: string, url: string, transferId: string): Promise<DownloadedFile | null> {
     const options = new picker.DocumentSaveOptions();
@@ -367,7 +582,7 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
     try {
       const target = fileIo.openSync(
         targetPath,
-        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE,
+        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC,
       );
       try {
         fileIo.copyFileSync(source.fd, target.fd);
