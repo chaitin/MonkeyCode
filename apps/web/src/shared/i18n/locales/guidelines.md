@@ -95,7 +95,7 @@ home.designPlaceholders 按设计分类给出首页输入提示，未选分类�
 技能导入、替换和准备共用中英文错误文案；专家预检错误保留技能名称并复用具体原因；说明已确认的原因和恢复动作，标明本机限额，服务端拒绝无摘要时不罗列猜测。
 zh-CN 与 en-US 的 support 文案由设置更新页和反馈共用，涵盖微信群、二维码放大与咨询购买。
 资源的 mine 分类统一显示「我创建的」与「Created by me」，技能导入提示沿用相同分类名。
-本机连接器入口使用「新建本机连接器」与「New local connector」。
+本机连接器入口使用「新建本机连接器」与「New local connector」。两个连接器表单共享「跳过 TLS 证书校验」的中英文标签。个人连接器保存回执未确认 TLS 设置时，提示检查 runtime 和服务端版本。
 composer 的内置连接器统一为「内置浏览器 / 内置画布 / 内置媒体」，英文为「Built-in browser / Built-in canvas / Built-in media」；共用 capabilities.tools.builtinConnections 文案键。
 composer.recallHint、composer.historyHint 与 composer.historyNewestHint 同步提供中英文的输入历史入口、当前位置/已加载条目数、↑ 更早和 ↓ 更新提示；最新一条明确提示 ↓ 返回空草稿。编辑后恢复普通发送提示。
 模型、规则、技能及连接器的创建按钮与新建弹窗共用文案键。

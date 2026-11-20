@@ -449,6 +449,8 @@ export const settingsZh = {
     noAuth: '无需认证',
     headerAuth: '请求头认证',
     authMethod: '认证方式',
+    skipTlsVerify: '跳过 TLS 证书校验',
+    tlsSettingUnconfirmed: '连接器已保存，但未能确认所选的 TLS 设置。请检查执行设备的 runtime 和服务端版本后重试。',
     descriptionPlaceholder: '这个连接器用来做什么',
     descriptionHint: '会展示给所有能看到此连接器的人，不要填写密钥或请求头。',
     descriptionSecret: '描述里像是填了密钥。描述会公开展示，请求头凭证请填在下方“我的凭证”里。',

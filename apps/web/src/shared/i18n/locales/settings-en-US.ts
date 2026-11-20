@@ -449,6 +449,8 @@ export const settingsEn = {
     noAuth: 'No authentication',
     headerAuth: 'HTTP headers',
     authMethod: 'Authentication method',
+    skipTlsVerify: 'Skip TLS certificate verification',
+    tlsSettingUnconfirmed: 'The connector was saved, but the selected TLS setting could not be confirmed. Check the runtime and server versions, then retry.',
     descriptionPlaceholder: 'What this connector is for',
     descriptionHint: 'Shown to everyone who can see this connector. Never put keys or headers here.',
     descriptionSecret: 'This looks like a secret. Descriptions are visible to others; put header credentials under “My credentials” below.',

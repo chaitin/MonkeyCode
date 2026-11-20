@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
  * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。 确认导入进度来自运行时。 首份连接器凭证失败可单独补交。删除覆盖目录版本、冲突重读与旧版目录。
- * [POS]: 设置界面的集成交互回归；覆盖资源页头动作、目录加载与空态、筛选布局、表单状态、菜单实时选中数量、打开期间的排序稳定性和资源操作的作用域。
+ * [POS]: 设置界面的集成交互回归；覆盖资源目录与表单、连接器 TLS 开关的测试和保存、菜单排序与资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test, type TestContext } from 'node:test'
@@ -1585,13 +1585,16 @@ test('editing a server expert preserves unchanged unavailable dependencies and c
 test('connector detail load errors are distinct from save conflicts and reload restores editable fields', async (t) => {
   let reads = 0
   const writes: unknown[][] = []
-  const resource = { id: 'connection', name: 'My connection', url: 'https://mcp.example.test', description: 'Saved description', authorization_mode: 'none' }
+  const resource = { id: 'connection', name: 'My connection', url: 'https://mcp.example.test', description: 'Saved description', authorization_mode: 'none', skip_tls_verify: true }
   await mount(t, ConnectorDialog, {
     getResource: async () => {
       if (++reads === 1) throw { data: { details: 'resource_revision_unavailable' } }
       return { resource, etag: '"1"' }
     },
-    saveResource: async (...args: unknown[]) => { writes.push(args) },
+    saveResource: async (...args: unknown[]) => {
+      writes.push(args)
+      return { resource: { ...resource, skip_tls_verify: writes.length === 1 }, etag: '"' + (writes.length + 1) + '"' }
+    },
   }, { id: resource.id, onClose: () => {} })
   const error = document.querySelector('[role="alert"]')!
   assert.match(error.textContent!, /settings.resources.versionUnavailable/)
@@ -1601,15 +1604,22 @@ test('connector detail load errors are distinct from save conflicts and reload r
   assert.equal(reads, 2)
   assert.equal((document.getElementById('connector-name') as HTMLInputElement).value, resource.name)
   assert.equal((document.getElementById('connector-url') as HTMLInputElement).value, resource.url)
+  const tls = document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]')!
+  assert.equal(tls.getAttribute('aria-checked'), 'true')
+  await click(tls)
   assert.equal(document.querySelector('[role="alert"]'), null)
   assert.equal(button('settings.common.save').disabled, false)
   await type('connector-name', 'Renamed')
   await submit()
-  assert.deepEqual(writes, [['connector', { name: 'Renamed', description: resource.description, url: resource.url, authorization_mode: 'none', authorization_method: null }, resource.id, '"1"']])
+  const input = { name: 'Renamed', description: resource.description, url: resource.url, skip_tls_verify: false, authorization_mode: 'none', authorization_method: null }
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.tools.tlsSettingUnconfirmed/)
+  await submit()
+  assert.deepEqual(writes.map(args => args.slice(0, 4)), [['connector', input, resource.id, '"1"'], ['connector', input, resource.id, '"2"']])
+  assert.equal(document.querySelector('[role="alert"]'), null)
 })
 
-async function chooseConnectorAuth(label: string) {
-  await click(document.getElementById('connector-auth') as HTMLElement)
+async function chooseConnectorOption(id: string, label: string) {
+  await click(document.getElementById(id)!)
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === label)
   assert.ok(option, label)
   await React.act(async () => { option.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); option.click(); await tick() })
@@ -1617,9 +1627,14 @@ async function chooseConnectorAuth(label: string) {
 
 test('a new header-auth connector takes its first credential inline and a retry only fills in what failed', async (t) => {
   const writes: unknown[][] = [], credentials: unknown[][] = []
+  let refreshes = 0
   let failCredential = true
   await mount(t, ConnectorDialog, {
-    saveResource: async (...args: unknown[]) => { writes.push(args); return { resource: { id: 'new-id' }, etag: '"1"' } },
+    refreshConnectors: async () => { refreshes++ },
+    saveResource: async (...args: unknown[]) => {
+      writes.push(args)
+      return { resource: { id: 'new-id', ...(writes.length > 1 && { skip_tls_verify: true }) }, etag: '"' + writes.length + '"' }
+    },
     createCredential: async (...args: unknown[]) => {
       credentials.push(args)
       if (failCredential) { failCredential = false; throw new Error('credential failed') }
@@ -1630,7 +1645,10 @@ test('a new header-auth connector takes its first credential inline and a retry 
   assert.equal((document.getElementById('connector-description') as HTMLTextAreaElement).placeholder, 'settings.tools.descriptionPlaceholder')
   await type('connector-name', 'Docs')
   await type('connector-url', 'https://mcp.example.test')
-  await chooseConnectorAuth('settings.tools.headerAuth')
+  const tls = document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]')!
+  assert.equal(tls.getAttribute('aria-checked'), 'false')
+  await click(tls)
+  await chooseConnectorOption('connector-auth', 'settings.tools.headerAuth')
   assert.equal((document.getElementById('connector-header-0') as HTMLInputElement).value, 'Authorization')
   assert.equal(document.querySelector('[data-testid="credentials-managed-hint"]'), null)
   assert.equal(button('settings.common.save').disabled, true, 'an Authorization row without a value does not pass')
@@ -1644,12 +1662,18 @@ test('a new header-auth connector takes its first credential inline and a retry 
   assert.equal(secret.type, 'password')
   assert.equal(button('settings.common.save').disabled, false)
   await submit()
-  assert.deepEqual(writes, [['connector', { name: 'Docs', description: '', url: 'https://mcp.example.test', authorization_mode: 'independent', authorization_method: 'http_header' }, undefined, undefined, 'afterCredential']])
+  assert.deepEqual(writes, [['connector', { name: 'Docs', description: '', url: 'https://mcp.example.test', skip_tls_verify: true, authorization_mode: 'independent', authorization_method: 'http_header' }, undefined, undefined, 'afterCredential']])
+  assert.deepEqual(credentials, [])
+  assert.equal(refreshes, 1)
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.tools.tlsSettingUnconfirmed/)
+  await submit()
+  assert.deepEqual(writes[1], ['connector', writes[0][1], 'new-id', '"1"', 'afterCredential'])
   assert.deepEqual(credentials, [['new-id', { name: 'settings.credentials.defaultName', http_headers: { Authorization: 'Bearer abc' } }, 'background']])
   assert.match(document.querySelector('[role="alert"]')!.textContent!, /credential failed/)
   await submit()
-  assert.equal(writes.length, 1, 'retrying the credential does not resend the confirmed definition')
+  assert.equal(writes.length, 2, 'retrying the credential does not resend the confirmed definition')
   assert.equal(credentials.length, 2)
+  assert.equal(refreshes, 1)
   assert.equal(document.querySelector('[role="alert"]'), null)
 })
 
@@ -2504,12 +2528,41 @@ for (const insecure of [true, false, undefined]) test(`local MCP editing and tes
   })
   await click(button('settings.resources.categories.mine'))
   await click(button('Private', view))
+  assert.equal(document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]')!.getAttribute('aria-checked'), String(insecure ?? false))
   await type('s-name', 'Renamed')
   await click(button('settings.tools.test', document.querySelector('[role="dialog"]')!))
   await submit()
   const expected = { ...data.mcp[0], name: 'Renamed', headers: undefined }
   assert.deepEqual(probes, [expected])
   assert.deepEqual(writes, [[expected]])
+})
+
+test('a new local HTTP connector uses the selected TLS setting for testing and saving', async t => {
+  const probes: unknown[] = [], writes: unknown[] = []
+  await mount(t, ToolsSection, {
+    config: config(),
+    testMcp: async (server: unknown) => { probes.push(server); return { ok: true, tools: [], durationMs: 1 } },
+    saveMcp: async (servers: unknown) => { writes.push(servers) },
+  })
+  await click(button('settings.tools.addTitle'))
+  await click(button('settings.tools.addLocal'))
+  assert.equal(document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]'), null)
+  await type('s-name', 'Private')
+  await chooseConnectorOption('s-transport', 'settings.tools.http')
+  await type('s-url', 'https://mcp.invalid')
+  const tls = document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]')!
+  assert.equal(tls.getAttribute('aria-checked'), 'false')
+  await click(tls)
+  const dialog = document.querySelector('[role="dialog"]')!
+  await click(button('settings.tools.test', dialog))
+  const expected = { name: 'Private', transport: 'streamable-http', url: 'https://mcp.invalid', headers: undefined }
+  assert.deepEqual(probes, [{ ...expected, tls_insecure_skip_verify: true }])
+  await click(tls)
+  assert.equal(dialog.querySelector('[role="status"]'), null)
+  await click(button('settings.tools.test', dialog))
+  await submit()
+  assert.deepEqual(probes[1], { ...expected, tls_insecure_skip_verify: false })
+  assert.deepEqual(writes, [[probes[1]]])
 })
 
 test('personal media uses media editors while unknown kinds remain read-only', async (t) => {
