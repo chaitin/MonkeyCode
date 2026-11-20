@@ -70,6 +70,7 @@ Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页�
 - `src/ui/input-focus.ts`：HeroUI 普通、多行、带图标输入与侧栏搜索统一取消聚焦 outline／边框颜色；各原生文本输入也关闭 Android 系统下划线。保留焦点、光标、编辑和错误说明。
 - `src/store/attention.ts`：按设备保存实际交互请求的待回答标记；不可用运行状态推测审批，切换账号时清空。
 - Android `NativePageContainer` 负责独立 Surface 的 IME 避让和动画同步；App 根只为侧栏搜索及 Legacy 页面保留键盘空间。`NativePageHost` 将弹层挂到窗口独立层；`SheetPanel` 以实际视口和顶部安全区限制自然内容高度。`openSheet` 统一清除输入焦点；输入卡片仅在 surface 层执行底边固定的尺寸动画，祖先不叠加布局动画；背景模糊使用 `ComposerBackdropFrame` 沿相同底边收缩，通过 RN Animated 逐帧重排内部采样、染色和蒙版，避免父框缓动但子层已缩短而在底部漏出正文；键盘底边变化直接跟随。输入卡片的左右与底部留白同正文一致（`theme.space.lg`），收起与展开都对齐思考状态条左缘；系统导航区只补超出这一档的部分。
+- 工作区附件下载与聊天上传的原生数据面复用账号请求的 TLS 信任结论，不新增第二份 CA 逻辑：iOS 由 `MonkeyTlsHandleServerTrustChallenge`（`ios/MonkeyTls/MonkeyTls.h`）供 `MonkeyFileTransfer` 的下载／上传 `URLSessionDelegate` 调用，未命中受信来源或产品 CA 不认时回退 `.performDefaultHandling`；Android `TlsTrust.applyTo(HttpsURLConnection, Context)` 只在初始 host 已登记时替换 `SSLSocketFactory` 并放宽该 host 的主机名校验，其他 host 保持系统默认；鸿蒙在 `MonkeyFileTransferTurboModule` 的下载与 PUT 请求上按 `pinnedTls.matches(url)` 设置 `remoteValidation = 'skip'`，与 `PinnedHttpClient` 同一约定。受信来源仍只由 `setTrustedServerOrigin` 登记，禁止全局关闭 ATS 或证书校验；失败保留原始报错。
 
 ## 构建约束
 

@@ -21,6 +21,9 @@
 
 // 父类必须是 RCTEventEmitter：要往 JS 发上传进度事件
 @interface RCT_EXTERN_MODULE(MonkeyFileTransfer, RCTEventEmitter)
+RCT_EXTERN_METHOD(documentAction:(NSString *)uri share:(BOOL)share resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(downloadDocument:(NSString *)name url:(NSString *)url transferId:(NSString *)transferId resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 
 RCT_EXTERN_METHOD(pick:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)

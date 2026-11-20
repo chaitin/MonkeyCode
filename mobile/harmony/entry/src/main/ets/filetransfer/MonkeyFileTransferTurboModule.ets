@@ -35,6 +35,7 @@ import {
   AnyThreadTurboModule,
   AnyThreadTurboModuleContext,
 } from '@rnoh/react-native-openharmony/ts';
+import { pinnedTls } from '../tls/PinnedTls';
 
 /** 与 Android 侧 FileTransferModule.kt 的常量对齐。 */
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -153,7 +154,60 @@ function displayNameOf(uri: string): string {
   return name || 'file';
 }
 
+interface DownloadedFile {uri: string; path: string}
 export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
+  async documentAction(uri: string, share: boolean): Promise<void> {
+    await this.ctx.uiAbilityContext.startAbility({action: share ? 'ohos.want.action.sendData' : 'ohos.want.action.viewData', uri, flags: 1, type: '*/*'});
+  }
+  async downloadDocument(name: string, url: string, transferId: string): Promise<DownloadedFile | null> {
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [name];
+    const uris = await new picker.DocumentViewPicker(this.ctx.uiAbilityContext).save(options);
+    if (!uris.length) return null;
+    const progress = (received: number, total: number): void => {
+      this.ctx.rnInstance.emitDeviceEvent('MonkeyDocumentProgress', {id: transferId, received, total});
+    };
+    progress(0, -1);
+    const file = fileIo.openSync(uris[0], fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    const req = http.createHttp();
+    pinnedTls.prepare(this.ctx.uiAbilityContext);
+    const downloadOptions: http.HttpRequestOptions = {
+      method: http.RequestMethod.GET,
+      connectTimeout: CONNECT_TIMEOUT_MS,
+      readTimeout: IO_TIMEOUT_MS,
+    };
+    // 与 PinnedHttpClient 一致：受信来源交给产品 CA 模式，其余走系统根。
+    if (pinnedTls.matches(url)) downloadOptions.remoteValidation = 'skip';
+    let failed = false;
+    let received = 0;
+    let last = 0;
+    let total = -1;
+    try {
+      req.on('dataReceiveProgress', (p) => { total = p.totalSize; });
+      await new Promise<void>((resolve, reject) => {
+        let ended = false;
+        let status = 0;
+        const check = (): void => { if (ended && status !== 0) { if (status === 200 && !failed) resolve(); else reject(new Error('download_failed')); } };
+        req.on('dataReceive', (chunk: ArrayBuffer) => {
+          if (failed) return;
+          try {
+            let offset = 0;
+            while (offset < chunk.byteLength) {
+              const n = fileIo.writeSync(file.fd, offset === 0 ? chunk : chunk.slice(offset));
+              if (n <= 0) throw new Error('save_failed');
+              offset += n;
+            }
+            received += offset;
+            if (Date.now() - last >= 150) { last = Date.now(); progress(received, total); }
+          } catch { failed = true; }
+        });
+        req.on('dataEnd', () => { ended = true; check(); });
+        req.requestInStream(url, downloadOptions).then((code: number) => { status = code; check(); }).catch((e: BusinessError) => reject(e));
+      });
+      this.ctx.rnInstance.emitDeviceEvent('MonkeyDocumentProgress', {id: transferId, received, total: received, phase: 'saving'});
+    } finally { req.destroy(); fileIo.closeSync(file); }
+    return {uri:uris[0],path:decodeURI(uris[0])};
+  }
   /** TurboModule 名；必须与 JS 侧 HARMONY_FILE_TRANSFER_MODULE 一致。 */
   static readonly NAME = 'MonkeyFileTransfer';
 
@@ -448,7 +502,8 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
   private async putChunk(input: PutChunkInput): Promise<number | undefined> {
     const request = http.createHttp();
     try {
-      const response = await request.request(input.url, {
+      pinnedTls.prepare(this.ctx.uiAbilityContext);
+      const options: http.HttpRequestOptions = {
         method: http.RequestMethod.PUT,
         header: {
           'Authorization': `Bearer ${input.token}`,
@@ -460,7 +515,10 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
         connectTimeout: CONNECT_TIMEOUT_MS,
         readTimeout: IO_TIMEOUT_MS,
         expectDataType: http.HttpDataType.STRING,
-      });
+      };
+      // 附件上传与下载共用同一条数据面的信任结论。
+      if (pinnedTls.matches(input.url)) options.remoteValidation = 'skip';
+      const response = await request.request(input.url, options);
 
       const status = response.responseCode;
       if (status !== 204) {

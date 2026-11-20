@@ -17,4 +17,6 @@ Pod::Spec.new do |spec|
 
   # RCTEventEmitter / RCTPromiseResolveBlock 都在 React-Core 里
   spec.dependency 'React-Core'
+  # 下载 / 上传复用同一个产品 CA 与受信来源集合
+  spec.dependency 'MonkeyTls'
 end

@@ -19,6 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.UUID
+import javax.net.ssl.HttpsURLConnection
 
 /**
  * 本机文件选择与上传数据面。
@@ -39,6 +40,41 @@ class FileTransferModule(context: ReactApplicationContext) :
   private enum class PickKind { FILE, IMAGE }
 
   private var pendingPick: Promise? = null
+  private data class Download(val url: String, val id: String, val promise: Promise)
+  private var pendingSave: Download? = null
+
+  @ReactMethod
+  fun downloadDocument(name: String, url: String, transferId: String, promise: Promise) {
+    val activity = reactApplicationContext.currentActivity
+    if (activity == null || pendingSave != null) { promise.reject("save_unavailable", "无法打开文件选择器"); return }
+    try {
+      pendingSave = Download(url, transferId, promise)
+      activity.startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+        putExtra(Intent.EXTRA_TITLE, name)
+      }, REQUEST_SAVE)
+    } catch (e: Exception) { pendingSave = null; promise.reject("save_failed", e) }
+  }
+
+  @ReactMethod
+  fun documentAction(value: String, share: Boolean, promise: Promise) {
+    try {
+      val uri = Uri.parse(value); require(uri.scheme == "content")
+      val mime = reactApplicationContext.contentResolver.getType(uri) ?: "application/octet-stream"
+      val intent = if (share) Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri) }
+        else Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, mime) }
+      intent.clipData = android.content.ClipData.newRawUri("file", uri)
+      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      requireNotNull(reactApplicationContext.currentActivity).startActivity(Intent.createChooser(intent, null)); promise.resolve(null)
+    } catch (e: Exception) { promise.reject("unavailable", e) }
+  }
+
+  private fun reportDownload(id: String, received: Long, total: Long, phase: String = "download") {
+    reactApplicationContext.emitDeviceEvent("MonkeyDocumentProgress", Arguments.createMap().apply {
+      putString("id", id); putString("phase", phase); putDouble("received", received.toDouble()); putDouble("total", total.toDouble())
+    })
+  }
 
   /** 正在等待哪一类选择结果；onActivityResult 靠它分派。 */
   private var pendingKind: PickKind? = null
@@ -127,6 +163,39 @@ class FileTransferModule(context: ReactApplicationContext) :
       resultCode: Int,
       data: Intent?,
   ) {
+    if (requestCode == REQUEST_SAVE) {
+      val (url, id, promise) = pendingSave ?: return
+      pendingSave = null
+      val uri = data?.data
+      if (resultCode != Activity.RESULT_OK || uri == null) { promise.resolve(null); return }
+      reportDownload(id, 0, -1)
+      Thread {
+        try {
+          val conn = URL(url).openConnection() as HttpURLConnection
+          try {
+            if (conn is HttpsURLConnection) TlsTrust.applyTo(conn, reactApplicationContext)
+            conn.connectTimeout = 20000; conn.readTimeout = 60000
+            require(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
+            val total = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+            conn.inputStream.use { input ->
+              requireNotNull(reactApplicationContext.contentResolver.openOutputStream(uri, "wt")).use { output ->
+                val buffer = ByteArray(65536); var received = 0L; var last = 0L
+                while (true) {
+                  val size = input.read(buffer); if (size < 0) break
+                  output.write(buffer, 0, size); received += size
+                  val now = android.os.SystemClock.elapsedRealtime()
+                  if (now - last >= 150) { reportDownload(id, received, total); last = now }
+                }
+                require(total < 0 || total == received)
+                reportDownload(id, received, received, "saving")
+              }
+            }
+          } finally { conn.disconnect() }
+          promise.resolve(Arguments.createMap().apply { putString("uri", uri.toString()); putString("path", uri.lastPathSegment ?: uri.toString()) })
+        } catch (e: Exception) { promise.reject("save_failed", e) }
+      }.start()
+      return
+    }
     if (requestCode != REQUEST_PICK) return
     val promise = pendingPick ?: return
     val kind = pendingKind
@@ -322,6 +391,9 @@ class FileTransferModule(context: ReactApplicationContext) :
           setRequestProperty("Upload-Offset", offset.toString())
           setRequestProperty("Content-Type", "application/octet-stream")
         }
+        if (connection is HttpsURLConnection) {
+          TlsTrust.applyTo(connection, reactApplicationContext)
+        }
         try {
           connection.outputStream.use { it.write(buffer, 0, read) }
           val status = connection.responseCode
@@ -442,6 +514,7 @@ class FileTransferModule(context: ReactApplicationContext) :
 
   companion object {
     private const val REQUEST_PICK = 0x4d41
+    private const val REQUEST_SAVE = 0x4d53
     /** 头像允许的后缀；不在表里的按 jpg 存。 */
     private val IMAGE_SUFFIXES = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "bmp")
     private const val UPLOAD_PROGRESS_EVENT = "MonkeyFileUploadProgress"

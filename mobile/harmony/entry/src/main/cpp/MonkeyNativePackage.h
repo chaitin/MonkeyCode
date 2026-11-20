@@ -107,6 +107,8 @@ class MonkeyFileTransferTurboModule : public ArkTSTurboModule {
     methodMap_ = {
         ARK_ASYNC_METHOD_METADATA(pick, 0),
         ARK_ASYNC_METHOD_METADATA(pickImage, 0),
+        ARK_ASYNC_METHOD_METADATA(downloadDocument, 3),
+        ARK_ASYNC_METHOD_METADATA(documentAction, 2),
         ARK_ASYNC_METHOD_METADATA(digest, 1),
         ARK_ASYNC_METHOD_METADATA(upload, 1),
     };

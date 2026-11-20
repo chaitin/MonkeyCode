@@ -37,6 +37,7 @@ PODS:
   - MonkeyDeviceInfo (1.0.0):
     - React-Core
   - MonkeyFileTransfer (1.0.0):
+    - MonkeyTls
     - React-Core
   - MonkeyQrScanner (1.0.0):
     - React-Core
@@ -2583,9 +2584,9 @@ SPEC CHECKSUMS:
   MonkeyConversationBlur: ad7655b78d84d5c6e5561736c3e80ac758231a0c
   MonkeyCrashLogs: df1390fc930f64a8eb168b2a65d649acc61a53ad
   MonkeyDeviceInfo: 88047585386c42d70d5be4677d2bc307ecb93ffb
-  MonkeyFileTransfer: f5b3eeef1c027297ea6465913d533d98963c57c0
+  MonkeyFileTransfer: 43f00868128b77a5117af23fbb772994cbcf5252
   MonkeyQrScanner: 0c81644560d9df9acfe3a0568d0f6a5c1b987aa7
-  MonkeyTls: 01a0a4bab826a81fdbc23bf4cb2b0d2452beb57e
+  MonkeyTls: ab539bc2a4e2d25f2083f182ec4f9976d5ccf3a5
   RCTDeprecation: af44b104091a34482596cd9bd7e8d90c4e9b4bd7
   RCTRequired: bb77b070f75f53398ce43c0aaaa58337cebe2bf6
   RCTSwiftUI: afc0a0a635860da1040a0b894bfd529da06d7810
@@ -2669,6 +2670,6 @@ SPEC CHECKSUMS:
   RNWorklets: 86ed3e831983de01f7cbada982008109ff35b51d
   Yoga: c0b3f2c7e8d3e327e450223a2414ca3fa296b9a2
 
-PODFILE CHECKSUM: 0cb9c409dc418288c363c24780dd527be810d15d
+PODFILE CHECKSUM: 249f7dee91449a816d3552388fb92a3ffb5cf554
 
 COCOAPODS: 1.15.2
