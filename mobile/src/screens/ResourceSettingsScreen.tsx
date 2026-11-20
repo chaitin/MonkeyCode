@@ -39,6 +39,7 @@ import {
 } from '../lib/settings-resources';
 
 export type { ResourcePage } from '../lib/settings-resources';
+const emptyItems: SettingsResource[] = [];
 /** 页面标题。用取值函数：写成常量会在模块加载时就定下文案。 */
 const titles: Record<ResourcePage, () => string> = {
   experts: () => t('settingsDetail.experts'),
@@ -111,7 +112,7 @@ export function ResourceSettingsScreen({
     () => (config ? settingsResourceLists(config) : null),
     [config],
   );
-  const items = lists?.[page] || [];
+  const items = lists?.[page] ?? emptyItems;
   // 以小块为虚拟单元：同一来源仍是一张连续卡片，不让一个大分组撑满首帧。
   const chunks = useMemo(
     () =>
