@@ -219,9 +219,10 @@ function LegacyRouteNavigator({
                       更新提示不能点空白或下滑关掉：下载进度和「安装新版本」
                       都在这个弹层里。iOS 侧 gestureEnabled=false 会同步把
                       modalInPresentation 置真，同时禁掉手势与点外关闭。
+                      文件下载弹层允许点空白或下滑关闭，所以这里只拦更新提示。
                     */
                     gestureEnabled:
-                      !['app-update','workspace-download'].includes(sheetKind(screenRoute.params as Route) ?? ''),
+                      sheetKind(screenRoute.params as Route) !== 'app-update',
                     // UIKit selects the device-appropriate continuous corner radius.
                     // A fixed 18pt radius makes the bottom corners too square on iPhone.
                     sheetCornerRadius: -1,

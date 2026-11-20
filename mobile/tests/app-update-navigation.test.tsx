@@ -60,6 +60,7 @@ it('更新提示只能用右上角关闭：点空白和下滑都不关闭', asyn
   const { sheetAllowsBackdropDismiss } = require('../src/ui/NativePage') as typeof import('../src/ui/NativePage');
   expect(sheetAllowsBackdropDismiss('sheet:app-update')).toBe(false);
   expect(sheetAllowsBackdropDismiss('sheet:webauth')).toBe(false);
+  expect(sheetAllowsBackdropDismiss('sheet:workspace-download')).toBe(true);
   expect(sheetAllowsBackdropDismiss('sheet:device')).toBe(true);
   expect(sheetAllowsBackdropDismiss('sheet:model')).toBe(true);
   await act(async () => { prompt()(info); });
