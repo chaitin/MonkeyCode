@@ -7,10 +7,12 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
+import { useDesignUnavailableKey } from '@/services/design/availability'
 import { WorkbenchIcon } from './WorkbenchPanels'
 
 export function WorkspaceCanvasEntry({ onEnable, disabled = false, unavailable = false }: { onEnable(): Promise<void>; disabled?: boolean; unavailable?: boolean }) {
   const { t } = useTranslation()
+  const unavailableKey = useDesignUnavailableKey()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   return <div className="workbench-canvas-entry">
@@ -20,7 +22,7 @@ export function WorkspaceCanvasEntry({ onEnable, disabled = false, unavailable =
       setBusy(true); setError('')
       void onEnable().catch(error => setError(error instanceof Error ? error.message : String(error))).finally(() => setBusy(false))
     }}>{t(busy ? 'workbench.enablingCanvas' : 'workbench.enableCanvas')}</Button>
-    {(disabled || unavailable) && <p role="status">{t(unavailable ? 'design.remoteUnavailable' : 'workbench.canvasWait')}</p>}
+    {(disabled || unavailable) && <p role="status">{t(unavailable ? unavailableKey : 'workbench.canvasWait')}</p>}
     {error && <p role="alert" className="select-text">{error}</p>}
   </div>
 }

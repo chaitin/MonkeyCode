@@ -1,11 +1,13 @@
 // [INPUT]: 依赖能力清单、注册连接及变更订阅。
-// [OUTPUT]: 提供能力和 MCP 服务查找、存活归属与公开状态快照。
-// [POS]: 能力登记边界；连接断开注销其服务，清单更新替换注册值。
+// [OUTPUT]: 提供能力和 MCP 服务查找、存活归属与逐服务远程工具快照。
+// [POS]: 能力登记边界；连接断开注销其服务；每次注册和该次重置状态共同决定可用性。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package capability
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
@@ -18,7 +20,8 @@ import (
 type Registered struct {
 	Manifest *Manifest
 	// Owner 是注册它的连接，生命周期请求发给它
-	Owner *jsonrpc.Conn
+	Owner       *jsonrpc.Conn
+	ResetFailed bool
 }
 
 // ConflictError：服务名被别的能力占了。
@@ -32,8 +35,9 @@ type Status struct {
 	Version string   `json:"version"`
 	Servers []string `json:"servers"`
 	// State 为 degraded 时依赖的能力不在线
-	State   string   `json:"state"`
-	Missing []string `json:"missing,omitempty"`
+	State       string              `json:"state"`
+	Missing     []string            `json:"missing,omitempty"`
+	RemoteTools map[string][]string `json:"remoteTools,omitempty"`
 }
 
 // Snapshot 是全部在线能力与注册表 revision。
@@ -92,12 +96,26 @@ func (r *Registry) Register(manifest *Manifest, owner *jsonrpc.Conn) error {
 	if previous == nil {
 		r.order = append(r.order, manifest.ID)
 	}
-	if previous != nil && previous.Owner == owner && sameManifest(previous.Manifest, manifest) {
+	if previous != nil && !previous.ResetFailed && previous.Owner == owner && sameManifest(previous.Manifest, manifest) {
 		r.mu.Unlock()
 		return nil
 	}
 	r.changed()
 	return nil
+}
+
+// SetResetFailed 只发布当前注册实例的重置结果；旧请求晚到不得改变新实例状态。
+func (r *Registry) SetResetFailed(entry *Registered, failed bool) {
+	r.mu.Lock()
+	id := entry.Manifest.ID
+	if r.entries[id] != entry || entry.ResetFailed == failed {
+		r.mu.Unlock()
+		return
+	}
+	next := *entry
+	next.ResetFailed = failed
+	r.entries[id] = &next
+	r.changed()
 }
 
 func sameManifest(a, b *Manifest) bool {
@@ -205,7 +223,13 @@ func (r *Registry) status(id string) *Status {
 	if len(missing) > 0 {
 		state = "degraded"
 	}
-	return &Status{ID: id, Version: manifest.Version, Servers: manifest.ServerNames(), State: state, Missing: missing}
+	status := &Status{ID: id, Version: manifest.Version, Servers: manifest.ServerNames(), State: state, Missing: missing, RemoteTools: make(map[string][]string)}
+	for _, server := range manifest.Provides.MCP {
+		if server.Remote != nil {
+			status.RemoteTools[server.Name] = slices.Sorted(maps.Keys(server.Remote.Tools))
+		}
+	}
+	return status
 }
 
 // Snapshot 是公开状态的快照。

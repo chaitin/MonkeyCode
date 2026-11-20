@@ -1,3 +1,7 @@
+// [INPUT]: 依赖设计资源客户端、模板版本摘要与归档读取器。
+// [OUTPUT]: 校验并解包所选模板，生成引用真实工作区文件的说明。
+// [POS]: 任务创建与资源目录之间的模板物化边界。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'

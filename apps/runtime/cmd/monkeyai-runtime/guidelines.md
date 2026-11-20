@@ -31,4 +31,8 @@
 
 serve.go 保留既有 /cap 路由；本机携带操作元数据的命令由 App 受理，普通调用继续代理。远程入口单独使用租约权限。
 
+- `standalone_design.go`：从固定路径启动设计进程，通过 stdin 交付回环凭据，随父进程停止并对异常退出退避重启。
+
+- `standalone_design_test.go`：核对一次成功生成和一次失效模型请求总计只调用一次网关。通过中转夹具和模型网关替身验收完整 Linux 云设计组件。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

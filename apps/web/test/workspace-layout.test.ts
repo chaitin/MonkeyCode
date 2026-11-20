@@ -177,13 +177,13 @@ test('canvas activation follows remote negotiation and permission changes withou
   const endpoint = { target, httpBase: 'https://relay.test/proxy/', token: 'test', scopes: ['session:read', 'session:control', 'files:read', 'files:write'] }
   const support = { version: 2, maxBytes: protocol.CAPABILITY_WRITE_MAX_BYTES }
   const operations = { version: 1, methods: [protocol.CAPABILITY_INVOKE_METHOD] }
-  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, support, operations))
+  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, support, operations, { servers: ['monkeyai-design','monkeyai-design-write'] }))
   assert.equal(button.disabled, false, '已挂载的入口随协商结果开放，不依赖重新打开面板')
   await React.act(async () => button.click())
   assert.deepEqual(enabledCanvases.splice(0), ['monkeyai-design'])
-  await React.act(async () => clientCapabilityWrites.attach(agent, { ...endpoint, scopes: endpoint.scopes.filter(scope => scope !== 'files:write') }, support, operations))
+  await React.act(async () => clientCapabilityWrites.attach(agent, { ...endpoint, scopes: endpoint.scopes.filter(scope => scope !== 'files:write') }, support, operations, { servers: ['monkeyai-design','monkeyai-design-write'] }))
   assert.equal(button.disabled, true, '重连后缺少写权限仍禁用')
-  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, undefined, operations))
+  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, undefined, operations, { servers: ['monkeyai-design','monkeyai-design-write'] }))
   assert.equal(button.disabled, true, '旧运行时未声明能力仍禁用')
   remote = false
   await React.act(async () => root.render(React.createElement(module.exports.AppShell)))

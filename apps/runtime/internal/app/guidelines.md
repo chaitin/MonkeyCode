@@ -53,7 +53,7 @@
 - `remote_design_test.go`：验证没有新版设计提供方时，远程 ACP 在创建、隐式画布创建及专家切换前拒绝；不创建任务、不改变原会话，普通模式设置保持可用。
 - `remote_test.go`：经真实签名和 JSON-RPC 验证只读限制、能力角色拒绝、目标校验与撤销断连。
 - `remote_slow_reader_test.go`：阻塞远程观察者写入，验证会话锁和其他客户端的队列请求继续推进。
-- `remote_capabilities.go`：装配逐工具 MCP 与持久命令受理回调；核对设备、会话和设计准入，提供方变更先撤回旧流。
+- `remote_capabilities.go`：装配逐工具 MCP 与持久命令受理回调；核对设备、会话和设计准入，提供方变更先撤回旧流。设计会话准入核对同一注册者的私有命令服务、所需依赖与引擎状态。
 - `remote_capabilities_test.go`：真实 HTTP 验证只读 MCP、字段大小写、跨连接会话拒绝、凭据替换及断流。
 - `mcp_interop_test.go`：显式启用 Node 夹具时验证 MCP SDK 的初始化、工具查询、SSE 与会话终止。
 - `devices.go`：宿主专用设备目录、别名写入和票据入口；别名写入先核对服务端与账号，不依赖目标在线。票据附加已核验文件域名，并向独立 CLI 提供实际发布状态。宿主主动刷新可重试待重读的凭据，长期 OAuth 不交给 main 或 renderer。
@@ -117,13 +117,15 @@
 
 - `session_read_state_test.go`：验证已读时刻跨端广播与持久化；验证列表返回精简目标状态。
 - `session_pending_test.go`：验证列表包含待决交互，订阅只登记观察连接，不激活会话；缺失会话拒绝订阅。
-- `capability_writes.go`：通过既有 MCP tools/call 受理 20 MiB 命令并立即返回持久操作记录；同注册者路由、修订和权限预检，操作任务独立于观察连接，小回执保留结果未知状态。
-- `capability_writes_test.go`：真实提供方验证大正文、重复编号、回应丢失不重放，以及非法会话、版本和权限在持久受理前拒绝。
+- `capability_writes.go`：通过既有 MCP tools/call 受理 20 MiB 命令并立即返回持久操作记录；同注册者路由、修订和权限预检，操作任务独立于观察连接，小回执保留结果未知状态。 提供方明确确认图片模型缺失或预检失败且未提交时，持久记录保留失败原因。
+- `capability_writes_test.go`：真实提供方验证大正文、重复编号、回应丢失不重放，以及非法会话、版本和权限在持久受理前拒绝。 覆盖提交前失败、提交后失败及缺失提交证据的回执。
 
 - `knowledge_images_test.go`：真实 ACP 验证知识库图标的账号请求、图片与路径回执、跨账号和非法 ID 零请求，以及远程执行通道拒绝。
 
 - `knowledge_assets_test.go`：真实 ACP 验证正文图片账号读取、跨账号及非法路径拒绝，执行设备通道不能代取账号图片。
 
 - `connector_preferences_test.go`：真实 ACP、账号目录与偏好文件验证确认凭证立即落盘，不启用连接器或请求上游；拒绝失效凭证与只读连接。
+
+- `capability_snapshot.go`：将注册表和引擎状态投影到握手、列表及能力变更事件，公开目标服务的远程工具名。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

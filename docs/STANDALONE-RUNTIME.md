@@ -102,7 +102,7 @@ Win7 不能使用普通 Windows 构建。兼容工具链与 WinPTY 随附资源�
 
 独立模式仍使用原有设备证明、双通道中转、ACP、文件和终端协议。握手声明 `deployment_mode=standalone`，发布能力要求 `device_grant`，不要求 `desktop_managed`。
 
-仅 runtime 与引擎随此流程启动。浏览器、设计等能力须由目标机器实际提供；不能借用控制端的能力。终端是否可用还取决于目标平台及中转的 `terminal_ws` 声明。
+Linux 镜像可在 `/opt/monkeyai/design/` 安装匹配架构的整图设计组件。目录和程序由镜像维护者持有，执行用户只读。serve 通过私有管道启动并监督该进程。组件缺失时，普通会话仍使用原有引擎。浏览器等其他能力由目标机器提供。终端是否可用还取决于目标平台及中转的 `terminal_ws` 声明。
 
 首次 setup 默认使用 sudo 发起者，直接以 root 安装时默认使用 root。管理员可用 `--run-as <Linux 用户名>` 指定已有用户。重装沿用安装记录中的账号。login、systemd 服务与 manual 的 run 使用该用户的 HOME、登录 shell 与附加组；共用状态根并保持锁互斥。安装器不创建系统账号，不迁移旧专用账号的数据。系统安装用户直接使用第 0.1 节的入口；本节带显式路径的 serve 用于开发。macOS／Windows 的手动 CLI 不等于提供了原生系统服务，不能把现有 serve 直接登记为 Windows 服务。
 

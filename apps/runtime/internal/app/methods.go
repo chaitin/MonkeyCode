@@ -708,7 +708,6 @@ func (a *App) registerConfig() {
 			}
 			return nil, err
 		}
-		a.capabilities.Registered(manifest.ID)
 		return a.capabilitiesSnapshot(), nil
 	})
 	a.withParams("_monkeyai/capabilities/unregister", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -727,39 +726,6 @@ func (a *App) registerConfig() {
 
 func modelsValidateThinking(protocol string, thinking *engine.Thinking, model, baseURL string) (engine.Thinking, error) {
 	return models.ValidateThinking(protocol, thinking, model, baseURL)
-}
-
-// capabilitiesSnapshot 是在线能力及各自此刻是否生效。
-func (a *App) capabilitiesSnapshot() map[string]any {
-	snapshot := a.capabilityRegistry.Snapshot()
-	availability := a.capabilities.Summary()
-	list := []map[string]any{}
-	for _, status := range snapshot.Capabilities {
-		entry := map[string]any{"id": status.ID, "version": status.Version, "servers": status.Servers, "state": status.State}
-		if status.Missing != nil {
-			entry["missing"] = status.Missing
-		}
-		current, known := availability[status.ID]
-		entry["available"] = known && current.Available
-		if known && current.Reason != "" {
-			entry["reason"] = current.Reason
-		}
-		list = append(list, entry)
-	}
-	return map[string]any{"revision": snapshot.Revision, "capabilities": list}
-}
-
-// capabilityMeta 是 initialize 应答里按 id 索引的能力状态。
-func (a *App) capabilityMeta() map[string]any {
-	out := map[string]any{}
-	for _, status := range a.capabilityRegistry.Snapshot().Capabilities {
-		entry := map[string]any{"version": status.Version, "servers": status.Servers, "state": status.State}
-		if status.Missing != nil {
-			entry["missing"] = status.Missing
-		}
-		out[status.ID] = entry
-	}
-	return out
 }
 
 // CapabilityTarget 给 /cap/<server>/mcp 找转发目标；没有注册这个服务或注册它的连接已断开时为空。

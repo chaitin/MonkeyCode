@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖窗口设备目标、能力调用、持久操作恢复与设计通知契约。
- * [OUTPUT]: 提供设计工具调用、远程媒体槽位与本机二进制分块上传与画布、评审、会话和图片功能状态订阅。
+ * [OUTPUT]: 依照设备公布的清单提供设计工具调用、远程媒体槽位与本机二进制分块上传与画布、评审、会话和图片功能状态订阅。
  * [POS]: 设计界面到 MCP 的边界；按连接协商路由读取与持久命令，补读成功后消费回执，隔离连接代次与操作进度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,7 @@ import { requestWithRecovery, acknowledgeOperation, recoverOperation } from '@/s
 import { clientCapabilityWrites } from '@/services/acp/capability-writes'
 import { clientUploads } from '@/services/acp/uploads'
 import { uploadDesignImages } from './upload-images'
-import { remoteDesignAvailable } from './availability'
+import { remoteDesignAvailable, requireDesignTool } from './availability'
 export { remoteDesignAvailable, useDesignAvailable } from './availability'
 import { DESIGN_FEATURES_CHANGED, type DesignFeatures } from '@monkeyai/protocol'
 
@@ -41,10 +41,13 @@ export async function designCall<T>(tool: string, args: Record<string, unknown>,
   const generation = connectionGeneration
   const checkConnection = () => { if (generation !== connectionGeneration) throw new Error(ErrorCode.deviceTargetChanged) }
   const remote = windowTarget()?.transport === 'relay'
-  if (remote && !remoteDesignAvailable()) throw new Error(ErrorCode.remoteHostUnsupported)
   const policy = DESIGN_REMOTE_POLICY.tools[tool]
+  requireDesignTool(tool)
   if (policy?.mode !== 'operation' || !clientCapabilityWrites.available()) {
-    const value = await callCapability<T>(DESIGN_UI_MCP_NAME, tool, args, options)
+    const value = await callCapability<T>(DESIGN_UI_MCP_NAME, tool, args, options).catch((error: unknown) => {
+      if (remote && error instanceof Error && error.message.includes(ErrorCode.remoteHostUnsupported)) void clientCapabilityWrites.refresh()
+      throw error
+    })
     checkConnection()
     rememberCanvas(value, args.sessionId)
     if (tool === 'design_state') rememberState(value, args.sessionId)
@@ -160,7 +163,7 @@ export interface DesignListeners {
 
 /** 订阅设计能力推来的画布改动、评审结果与设计状态；返回取消函数 */
 export function onDesignNotification(listeners: DesignListeners): () => void {
-  return onCapabilityNotification(DESIGN_UI_MCP_NAME, (method, params) => {
+  const listen = () => onCapabilityNotification(DESIGN_UI_MCP_NAME, (method, params) => {
     if (method === DESIGN_CANVAS_CHANGED) rememberCanvas(params, params.sessionId)
     if (method === DESIGN_FEATURES_CHANGED) listeners.featuresChanged?.(params.features as DesignFeatures)
     if (method === DESIGN_CANVAS_CHANGED) listeners.canvasChanged?.(params as unknown as CanvasChangedNotification)
@@ -168,11 +171,21 @@ export function onDesignNotification(listeners: DesignListeners): () => void {
     else if (method === DESIGN_JURY_CHANGED) listeners.juryChanged?.(params as unknown as CanvasJuryResult)
     else if (method === DESIGN_STATE_CHANGED) { rememberState(params.design, params.sessionId); listeners.stateChanged?.(params as unknown as { sessionId: string; design: DesignTaskState }) }
   }, listeners.resync ? { resync: () => listeners.resync?.() } : {})
+  if (windowTarget()?.transport !== 'relay') return listen()
+  let stop: (() => void) | undefined
+  const sync = () => {
+    if (clientCapabilityWrites.catalogAvailable()) stop ??= listen()
+    else { stop?.(); stop = undefined }
+  }
+  const unsubscribe = clientCapabilityWrites.subscribe(sync)
+  sync()
+  return () => { unsubscribe(); stop?.() }
 }
 
 /** 远程媒体复用同一上传协调器；本机返回空值继续既有提供方上传。 */
-export async function uploadRemoteDesignMedia(sessionId: string, blob: Blob, format: string, purpose: 'design-import' | 'design-export', signal: AbortSignal) {
+export async function uploadRemoteDesignMedia(sessionId: string, blob: Blob, format: string, purpose: 'design-import' | 'design-export', signal: AbortSignal, tool?: string) {
   if (windowTarget()?.transport !== 'relay') return null
-  if (!remoteDesignAvailable()) throw new Error(ErrorCode.remoteHostUnsupported)
+  if (tool) requireDesignTool(tool)
+  else if (!remoteDesignAvailable()) throw new Error(ErrorCode.remoteHostUnsupported)
   return clientUploads.uploadBlob(await connect(), sessionId, blob, `media.${format}`, purpose, signal)
 }

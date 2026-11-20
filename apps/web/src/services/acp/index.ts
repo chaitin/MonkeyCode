@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 分发独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。 专家导入收到本次步骤通知后重新计时。
+ * [OUTPUT]: 分发目标能力快照与独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。 专家导入收到本次步骤通知后重新计时。
  * [POS]: 消息引用仅在当前连接声明版本 1 时启用，多段另需 multiple=true；当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import * as acp from '@agentclientprotocol/sdk'
 import i18next from 'i18next'
-import type { ExpertImportProgress, SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
+import type { CapabilitiesSnapshot, CapabilityStatus, ExpertImportProgress, SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 import { openWebSocket, webSocketStream } from './websocket-stream'
 import { attachOperations, clientOperations } from './operations'
@@ -301,6 +301,8 @@ export function connect(): Promise<acp.ClientContext> {
         .onNotification(acp.methods.client.session.update, ({ params }) => {
           if (active()) handlers.onUpdate(params)
         })
+        .onNotification('_monkeyai/capabilities/changed', p => p as CapabilitiesSnapshot,
+          ({ params }) => { if (active()) clientCapabilityWrites.update(params) })
         .onNotification('_monkeyai/session/delivery', p => p as import('@monkeyai/protocol').SessionDeliveryNotification,
           ({ params }) => { if (active()) handlers.onDelivery?.(params) })
         .onNotification(
@@ -390,7 +392,9 @@ export function connect(): Promise<acp.ClientContext> {
       clientSessionReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.sessionReads)
       clientConfigReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.configReads)
       clientInteractionReads.attach(opened.endpoint, initialized.agentCapabilities?._meta?.interactionReads)
-      clientCapabilityWrites.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.capabilityWrites, initialized.agentCapabilities?._meta?.operations)
+      clientCapabilityWrites.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.capabilityWrites, initialized.agentCapabilities?._meta?.operations,
+        (initialized.agentCapabilities?._meta?.capabilities as Record<string, CapabilityStatus> | undefined)?.design)
+      if (opened.endpoint?.target?.transport === 'relay') void clientCapabilityWrites.refresh()
       clientResourceWrites.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.resourceWrites)
       clientResourceSupport.attach(agentContext, initialized.agentCapabilities?._meta?.resourceSupport)
       clientTerminals.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.terminal)

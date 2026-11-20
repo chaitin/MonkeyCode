@@ -25,7 +25,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
 - `runtime-release.test.mjs`：验证两种架构的版本产物、单公钥验签、架构错配拒绝、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖。
 - `publish-runtime.mjs`：首次联网前复制并校验本次发行快照，上传期间不再读取可重建的输出目录，成功或失败都删除快照；按签名清单版本在共享根创建 `release/v<version>/runtime/linux/<arch>/`，--arch 默认 x64；上传不可覆盖的版本文件，遇到 HTTP 412 时从 WebDAV 流式读取已有文件并校验大小和 SHA-256；配置专用上传根时核验公开下载后更新同目录 latest.json，沿用共享根时先读取公开索引检查版本，再暂存程序、许可和索引。
-- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根下按 tag 和架构隔离的程序、许可与索引、CI 架构参数、无上传根时的归档回退、发布中重建输出的隔离及同名文件冲突。
+- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根下按 tag 和架构隔离的程序、许可与索引、CI 架构参数、无上传根时的归档回退、发布中重建输出的隔离及同名文件冲突。分别验证单文件 runtime 与云设计组件的归档路径。
 - `runtime-installer-config.mjs`：从公开下载根和单公钥生成安装配置；required 用于正式打包和发布预检，开发可缺省，错误不泄露密钥。
 - `runtime-installer-config.d.mts`：上述构建配置与正式发行必填选项的类型边界。
 - `test-runtime-install.mjs`：--arch 选择 x64/arm64，测试程序、Docker 平台和缓存保持一致；bash、tcsh 各用全新 systemd 容器验收完整生命周期；普通容器另验自动手动模式、直接启动和维护互斥；复用测试与发行物，不挂载宿主数据。
@@ -158,6 +158,10 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `download.mjs`：构建输入的下载层；`downloadFile` 用 `<target>.part` 断点续传（Range 不被支持时从头写）、按次重试、摘要核验通过才改名成目标文件，超时保留已下载字节，其余错误清掉临时文件。`download.test.mjs` 覆盖续传、摘要不符、忽略 Range 与全部失败的报错格式；纳入 test:package。
 - `node-runtime.mjs`：按官方锁文件准备 Linux x64/arm64 Node；下载、缓存、二进制与许可逐层核验，失败保留旧产物，开发和打包共用。归档地址默认取官网，`MONKEYAI_NODE_DIST_MIRROR` 可指向镜像（`.../dist/` 或 `.../dist/vX.Y.Z/` 都认，http/https 皆可），镜像在前、官网兜底；两个来源共用锁里的 sha256，镜像不通或摘要不符都会继续回落到下一个来源。不复用 `NPM_CONFIG_REGISTRY`：那是包仓库，二进制目录各家不同。
 - `node-runtime.test.mjs`：验证坏下载、坏缓存不覆盖旧 Node，以及未知架构拒绝和 Linux 打包步骤；纳入 test:package。
+
+- `package-cloud-design.mjs`：按架构打包 Node、Linux 原生图片库、设计服务与图片专家。
+
+- `test-cloud-design.mjs`：使用隔离容器和真实引擎验收设计归档、会话选模及重连后的文件读取。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 手机端与双端鸿蒙构建

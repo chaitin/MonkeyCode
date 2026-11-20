@@ -180,7 +180,7 @@ test('oversized remote configuration and notification requests preserve the ACP 
   const params = { rules: [{ content: '中'.repeat(360_000) }] }
   await assert.rejects(agent.request('_monkeyai/config/rules/set', params), /remote_request_too_large/)
   await assert.rejects(agent.notify('_monkeyai/config/rules/set', params), /remote_request_too_large/)
-  assert.equal(socket.sent.length, 1, 'only initialize reached the socket')
+  assert.deepEqual(socket.sent.map(message => message.method), ['initialize', '_monkeyai/capabilities/list'])
   assert.equal(state.disconnected, 0)
   assert.equal(await f.service.connect(), agent)
   const next = agent.request('session/list', {})

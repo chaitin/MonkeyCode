@@ -1,5 +1,5 @@
 // [INPUT]: 依赖安装状态根、设备码授权、服务器 TLS 策略、独立凭据目录、可选内嵌引擎校验及既有 App 和隧道。
-// [OUTPUT]: 接通独立登录、启动与退出；按登录输入或已保存账号限定 CA 范围，无需 Electron 或 stdin init。
+// [OUTPUT]: 接通独立登录、可选镜像设计组件与进程退出；按登录输入或已保存账号限定 CA 范围，无需 Electron 或 stdin init。
 // [POS]: Headless 命令编排；沿用设备目标、执行锁和业务协议，不迁移 Desktop 数据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -197,7 +197,15 @@ func standaloneServe(ctx context.Context, root, engineBin, permissionMode string
 		ClientVersion: app.Version, Platform: runtime.GOOS,
 		Device: reporting.Device{Platform: runtime.GOOS, OSVersion: systemVersion(), Arch: runtime.GOARCH},
 		Log:    func(line string) { logf("%s", line) }}
-	return runRuntime(ctx, opts, base64.RawURLEncoding.EncodeToString(token), "", func(_ *app.App, _ int) error {
+	hostToken := base64.RawURLEncoding.EncodeToString(token)
+	var stopDesign func()
+	defer func() {
+		if stopDesign != nil {
+			stopDesign()
+		}
+	}()
+	return runRuntime(ctx, opts, hostToken, "", func(_ *app.App, port int) error {
+		stopDesign = standaloneDesign(ctx, port, hostToken, account.ServerURL)
 		emit("ready", map[string]any{"version": app.Version, "machineId": i.MachineID, "deploymentMode": remote.Standalone})
 		return nil
 	}, observeStandalone(i, account))

@@ -220,7 +220,10 @@ test('runtime 工作流按架构构建、验收和上传，分别归档 GitHub a
   const publish = job.steps.find(step => step.name === 'Publish and verify public downloads')
   assert.equal(publish.id, 'publish')
   assert.match(publish.run, /--arch "\$RUNTIME_ARCH"/)
-  const upload = job.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
+  const uploads = job.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'))
+  const design = uploads.find(step => step.with.name === 'monkeyai-design-linux-${{ matrix.arch }}')
+  assert.equal(design.with.path, 'dist/cloud-design/linux-${{ matrix.arch }}/*.tar.gz')
+  const upload = uploads.find(step => step.with.name === 'monkeyai-runtime-linux-${{ matrix.arch }}')
   assert.equal(upload.with.name, 'monkeyai-runtime-linux-${{ matrix.arch }}')
   // 与 desktop.yml 同一套：脚本输出 configured，避免在 if 里直接引用 Secret。
   assert.equal(upload.if, "steps.publish.outputs.configured != 'true'")

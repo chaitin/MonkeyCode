@@ -46,7 +46,7 @@
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。
 - `SHARP-OPTIONAL-CAPABILITY-PLAN.md`：已实现的图像能力隔离与尚待执行的实机验收；定义一次隔离加载检测、执行端独立状态、按任务阶段准入、画布产物检查点、Agent 恢复范围和完整错误链路。
 - `REMOTE-RUNTIME-PLAN.md`：跨设备任务方案；从设备入口接入自有环境及后续云电脑，定义互控、独立运行、Mobile 和状态归属。
-- `REMOTE-DESIGN-PLAN.md`：桌面互连设计的实现与验收边界；命令、上传和结果查询复用既有组件，保留权限、修订与执行端导出。
+- `REMOTE-DESIGN-PLAN.md`：桌面互连设计的实现与验收边界；第 14 节给出云电脑设计入口误判、执行组件、存量升级及真机验收方案。含双架构构建、测试边界及镜像接入路径。
 - `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、设备码必需权限与兼容权限、授权族绑定、租约、文件代理及会话宿主；在线能力变化重新协商，传输协议跟随 server 的 HTTP/HTTPS 配置。
 - `REMOTE-RUNTIME-BACKEND-FIXES.md`：PR #1401 的当前联调状态；记录五组关键回归、开发来源及双机会话和文件读取通过，记录控制探测对短暂停顿的兼容缺口及待验收范围。
 - `REMOTE-RUNTIME-RELAY-HEARTBEAT.md`：控制隧道失联窗口、关闭原因日志和故障隔离验收。记录新旧 runtime 与 relay 独立升级时的连接与恢复结果。

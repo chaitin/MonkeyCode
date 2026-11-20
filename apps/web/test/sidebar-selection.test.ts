@@ -198,16 +198,16 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const endpoint = { target: remoteTarget, httpBase: 'https://relay.test/proxy/', token: 'ticket', scopes: ['session:read', 'session:control', 'files:read', 'files:write'] }
   const support = { version: 2, maxBytes: CAPABILITY_WRITE_MAX_BYTES }
   const operations = { version: 1, methods: [CAPABILITY_INVOKE_METHOD] }
-  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, support, operations))
+  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, support, operations, { servers: ['monkeyai-design','monkeyai-design-write'] }))
   assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '能力协商通过后，现有会话行立即移除只读标记')
   assert.doesNotMatch(link('design').textContent!, /design.remoteReadOnly/)
   assert.doesNotMatch(link('design').getAttribute('aria-label')!, /design.remoteReadOnly/)
   assert.equal(link('design').classList.contains('opacity-50'), false)
   await React.act(async () => clientCapabilityWrites.detach())
   assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '短暂断线保留已协商布局，与设计页面一致')
-  await React.act(async () => clientCapabilityWrites.attach(agent, { ...endpoint, scopes: endpoint.scopes.filter(scope => scope !== 'files:write') }, support, operations))
+  await React.act(async () => clientCapabilityWrites.attach(agent, { ...endpoint, scopes: endpoint.scopes.filter(scope => scope !== 'files:write') }, support, operations, { servers: ['monkeyai-design','monkeyai-design-write'] }))
   assert.equal(link('design').getAttribute('data-remote-readonly'), 'true', '重连后权限不完整，恢复只读提示')
-  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, undefined, operations))
+  await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, undefined, operations, { servers: ['monkeyai-design','monkeyai-design-write'] }))
   assert.equal(link('design').getAttribute('data-remote-readonly'), 'true', '重连旧运行时仍只读')
   await React.act(async () => useSessions.setState({ views: { design: { ...emptyView('design', '/w'), expertId: '', configurationRevision: 3, design } } }))
   assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '已确认切回通用后不被旧摘要误置灰')

@@ -4,7 +4,7 @@
  * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；内置专家不参与这次重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useDesignAvailable } from '@/services/design/availability'
+import { useDesignAvailable, useDesignUnavailableKey } from '@/services/design/availability'
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
 import { compareResourceNames } from '@/features/settings/resources'
 import { inheritLocalization, resourceSearchText } from '@/features/settings/localized'
@@ -350,6 +350,7 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const designAvailable = useDesignAvailable()
+  const unavailableKey = useDesignUnavailableKey()
   const remote = windowTarget()?.transport === 'relay' && !designAvailable
   const general: ExpertSummary = { id: '', name: t('home.generalExpert'), description: t('home.generalExpertHint'), skills: [] }
   const mark = (expert: ExpertSummary) => inheritLocalization({ ...expert, selected: expert.id === value }, expert)
@@ -359,10 +360,10 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   const { ordered } = useMenuOrder(experts.filter(expert => expert.id !== 'monkeyai-design').map(mark), selectedFirst)
   const pinnedVisible = pinned.filter(e => matches(e, query))
   const others = ordered.filter(e => matches(e, query))
-  const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id || 'general'} value={expert.id} disabled={props.disabled || (remote && expert.id === 'monkeyai-design')} closeOnClick={false} label={expert.name} className="capability-choice capability-expert-choice" title={remote && expert.id === 'monkeyai-design' ? t('design.remoteUnavailable') : expert.description}>
+  const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id || 'general'} value={expert.id} disabled={props.disabled || (remote && expert.id === 'monkeyai-design')} closeOnClick={false} label={expert.name} className="capability-choice capability-expert-choice" title={remote && expert.id === 'monkeyai-design' ? t(unavailableKey) : expert.description}>
     <Initial name={expert.name} image={{ kind: 'expert', id: expert.id, path: expert.avatar_path }} />
     <span className="min-w-0 flex-1"><span className="capability-name">{expert.name}</span>
-      <span className="capability-description">{remote && expert.id === 'monkeyai-design' ? t('design.remoteUnavailable') : expert.description}</span>
+      <span className="capability-description">{remote && expert.id === 'monkeyai-design' ? t(unavailableKey) : expert.description}</span>
     </span>
   </DropdownMenuRadioItem>
 

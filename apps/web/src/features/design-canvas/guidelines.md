@@ -17,7 +17,7 @@
 - `CanvasRecentResults.tsx`：展示新增结果并定位对应节点。
 - `CanvasSettings.tsx`：画布外观设置入口与面板。
 - `CropSelection.tsx`：画布裁剪选区交互。
-- `DesignCanvas.tsx`：画布组合入口，连接节点状态、编辑工具与页面操作。图片和 HTML 正文复用文件通道，连接恢复后重载失败资源；图片、GIF、视频下载与截帧使用鉴权素材。底部工具栏提供 PPT 校对、预览与下载，工具外框由 WorkbenchTools 承载。
+- `DesignCanvas.tsx`：画布组合入口，连接节点状态、编辑工具与页面操作。图片和 HTML 正文复用文件通道，连接恢复后重载失败资源；图片、GIF、视频下载与截帧使用鉴权素材。底部工具栏提供 PPT 校对、预览与下载，工具外框由 WorkbenchTools 承载。云端整图模式仅显示已交付的容器和图片操作。 拖入或选择文件时逐个核对导入工具，再读取元数据；可导入文件继续执行。
 - `GridSizePicker.tsx`：网格切片行列数选择。
 - `GridSliceSelection.tsx`：网格切片选区交互。
 - `HtmlElementEditor.tsx`：HTML 元素属性编辑与字体安装。
@@ -32,7 +32,7 @@
 - `MediaProjectFilmstrip.tsx`：时间轴片段胶片条，复用共享取帧缓存。
 - `MediaProjectInspectorEffects.tsx`：检查器中的效果参数编辑。
 - `MediaProjectMaskControls.tsx`：媒体工程蒙版参数编辑。
-- `MediaProjectMediaDialog.tsx`：媒体工程素材导入对话框。
+- `MediaProjectMediaDialog.tsx`：媒体工程素材导入对话框。 读取待导入素材前校验工程导入工具。
 - `MediaProjectSourcePicker.tsx`：选择和导入媒体工程素材。网格和列表切换的选中底板滑动。
 - `MediaProjectSpeedPanel.tsx`：播放速度与变速曲线编辑。
 - `MediaProjectTools.tsx`：媒体工程节点与独立编辑器，草稿保存和导出分离。轨道高度切换的选中底板滑动。
@@ -76,7 +76,7 @@
 - `media-project-adjustments.ts`：媒体变换、画中画和文字外观计算。
 - `media-project-arrange.ts`：时间轴片段移动、重叠交换和空隙收拢。
 - `media-project-blending.ts`：媒体工程混合模式选择。
-- `media-project-canvas-export.ts`：媒体原字节读取与分块上传，不经 Base64。
+- `media-project-canvas-export.ts`：媒体原字节读取与分块上传，不经 Base64。 远程文件导入把最终工具名传给槽位申请入口。
 - `media-project-chroma-key.ts`：色键默认值与颜色转换。
 - `media-project-clock.ts`：媒体播放时钟，区分逐帧与离散位置通知。
 - `media-project-crop.ts`：媒体裁剪比例和范围计算。

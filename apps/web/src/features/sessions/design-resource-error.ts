@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
-export type DesignResourceFailure = 'unsupported' | 'unconfigured' | 'unauthorized' | 'unavailable' | 'offline' | 'unknown'
+export type DesignResourceFailure = 'unsupported' | 'unconfigured' | 'unauthorized' | 'unavailable' | 'offline' | 'device' | 'permissions' | 'unknown'
 
 export interface DesignResourceFailureInfo {
   reason: DesignResourceFailure
@@ -23,7 +23,12 @@ const MAX_DETAIL = 200
  */
 export function designResourceFailure(error: unknown): DesignResourceFailureInfo {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
-  const text = message.toLowerCase()
+  const envelope = error as { error?: { code?: unknown }; code?: unknown } | null
+  const code = envelope?.error?.code ?? envelope?.code
+  const text = (typeof code === 'string' ? code + ' ' + message : message).toLowerCase()
+  if (text.includes('remote_host_unsupported')) return { reason: 'device' }
+  if (text.includes('permission_denied')) return { reason: 'permissions' }
+  if (text.includes('capability_unavailable')) return { reason: 'offline' }
   if (text.includes('design_not_configured')) return { reason: 'unconfigured' }
   if (text.includes('design_unsupported')) return { reason: 'unsupported' }
   if (text.includes('design_unauthorized')) return { reason: 'unauthorized' }

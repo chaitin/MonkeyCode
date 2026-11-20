@@ -339,3 +339,34 @@ func TestLocalCapabilityCallsWithoutOperationMetadataKeepLegacyPath(t *testing.T
 		t.Fatal("legacy local mutation was intercepted", response.Code, response.Body.String())
 	}
 }
+
+func TestCapabilityWriteFailureRequiresSubmissionEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failure  map[string]any
+		expected operation.State
+	}{
+		{"missing model", map[string]any{"reason": "media_model_not_configured", "submitted": false}, operation.Failed},
+		{"missing model on resume", map[string]any{"reason": "media_model_not_configured", "submitted": true}, operation.Unknown},
+		{"old provider", map[string]any{"reason": "media_model_not_configured"}, operation.Unknown},
+		{"native preflight", map[string]any{"error": "image_processing_unavailable", "reason": "unsupported_cpu", "submitted": false}, operation.Failed},
+		{"native postprocess", map[string]any{"error": "image_processing_unavailable", "reason": "runtime_failed", "submitted": true}, operation.Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, auth := capabilityWriteFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				var call struct{ ID string }
+				if err := json.NewDecoder(r.Body).Decode(&call); err != nil {
+					t.Error(err)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": call.ID, "result": map[string]any{"isError": true, "structuredContent": map[string]any{"result": tc.failure}}})
+			}, access.SessionRead, access.SessionControl, access.FilesRead, access.FilesWrite)
+			p := designWriteParams()
+			if response := writeCapabilityHTTP(t, a, auth, p); response.Code != 200 {
+				t.Fatal(response.Body.String())
+			}
+			if record := awaitCapability(t, a, auth, p); record.State != tc.expected {
+				t.Fatalf("unexpected operation state: %s", record.State)
+			}
+		})
+	}
+}

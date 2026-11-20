@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖画布、媒体、恢复协调器、图片状态及 runtime 请求接口。
- * [OUTPUT]: 提供设计目录、画布、媒体生成与恢复工具，发布可选功能状态及结构化错误。
+ * [OUTPUT]: 图片模型在生成前缺失时返回未提交原因。提供设计目录、画布、媒体生成与恢复工具，发布可选功能状态及结构化错误。
  * [POS]: 可信 UI 的 MCP 入口；自动分层先检查图片能力再创建 Agent，图片标题在任务受理后生成，原任务恢复不发起新生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { canvasCommandContext, uncommittedRevisionConflict } from './canvas/command-context.ts'
 import { pathToFileURL } from 'node:url'
+import { ImageModelNotConfiguredError } from './media/errors.ts'
 import { imageCapabilityFailure } from '@monkeyai/protocol'
 import { imageProcessing } from './media/image-processing.ts'
 import { RequestError } from '@agentclientprotocol/sdk'
@@ -460,6 +461,9 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     } catch (error) {
       const conflict = uncommittedRevisionConflict(error)
       if (conflict) return { ...structuredResult(conflict), isError: true }
+      if (error instanceof ImageModelNotConfiguredError && error.submitted === false && canvasCommandContext.getStore()) {
+        return { ...structuredResult({ reason: error.message, submitted: false }), isError: true }
+      }
       const failure = imageCapabilityFailure(error)
       if (failure) return { ...structuredResult(failure), isError: true }
       return { content: [{ type: 'text', text: errorReason(error) }], isError: true }

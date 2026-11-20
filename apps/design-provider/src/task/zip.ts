@@ -1,3 +1,7 @@
+// [INPUT]: 依赖ZIP 中央目录及 zlib 解压能力。
+// [OUTPUT]: 提供有文件数与解压大小限制的同步与可取消异步读取。
+// [POS]: 模板与技能归档的读取器。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { inflateRaw, inflateRawSync } from 'node:zlib'
 import { promisify } from 'node:util'
 

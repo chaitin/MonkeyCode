@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖媒体后端、图像处理、会话模型与产物存储。 图片依赖通过 imageProcessing 按需加载。
- * [OUTPUT]: 提供图片、视频及派生媒体操作和无凭据的模型查询，区分显式视频模型解析失败与默认模型未配置，并按调用绑定取消信号。
+ * [OUTPUT]: 提供图片、视频及派生媒体操作和无凭据的模型查询，保留图片模型缺失时的提交状态，区分显式视频模型解析失败与默认模型未配置，并按调用绑定取消信号。
  * [POS]: 媒体业务层；请求取消只作用于该调用的网络与后续保存，不修改共享服务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,7 @@ import { chromaKeyHex, rankChromaKeys, type ChromaKey } from './chroma-key.ts'
 import { assessTransparentCutout, chromaKeyToAlpha, imageDimensions, normalizeImage, prepareUpscaleSource, preserveSourceAlpha, tryLocalBackgroundRemoval } from './cutout.ts'
 import { refineRemovedBackground } from './cutout-refinement.ts'
 import { compositeEraseResult, prepareEraseEdit } from './erase.ts'
-import { MediaProviderError } from './errors.ts'
+import { ImageModelNotConfiguredError, MediaProviderError } from './errors.ts'
 import { parseLayers, type LayerSpec } from './layer-plan.ts'
 import { extractBoundedSubject, extractMaskedLayer, prepareBackgroundLayer } from './layer-mask.ts'
 import type { GenerateImageInput, GeneratedImage, GenerateVideoInput, MediaServiceDeps, MediaSource, MediaTaskOptions, ResolvedMediaModel, ResolvedVideoModel, VideoReferenceInput } from './types.ts'
@@ -299,7 +299,7 @@ export class MediaService {
       let image = checkpoint ? await readImageArtifact(this.deps, sessionId, checkpoint) : undefined
       let model = task?.modelId, providerModel = task?.providerModel
       if (!image) {
-        const config = resumeModel(await this.model(sessionId, task ? { model: task.modelId } : args), taskOptions)
+        const config = resumeModel(await this.model(sessionId, task ? { model: task.modelId } : args, submitted), taskOptions)
         if (!task) await this.ensureImageProcessing(false)
         submitted = task ? true : undefined
         image = await generateBackendImage(config, input, this.deps.fetch, this.deps.log, {
@@ -322,9 +322,9 @@ export class MediaService {
     }
   }
 
-  private async model(sessionId: string, args: Record<string, unknown>): Promise<ResolvedMediaModel> {
+  private async model(sessionId: string, args: Record<string, unknown>, submitted?: boolean): Promise<ResolvedMediaModel> {
     const config = await this.deps.resolveModel(sessionId, optionalString(args.model, 200, 'invalid_media_model'))
-    if (!config) throw new Error('media_model_not_configured')
+    if (!config) throw new ImageModelNotConfiguredError(submitted)
     validateConfig(config)
     return config
   }

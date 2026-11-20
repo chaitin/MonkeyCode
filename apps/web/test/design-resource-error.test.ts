@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设计目录错误分类及真实 MCP 包装格式。
+ * [OUTPUT]: 验证设备缺少设计服务、权限、网络和未知错误的展示依据。
+ * [POS]: 云电脑案例区的错误分类回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -27,4 +33,10 @@ test('未知原因保留截断后的原文，其余原因不带 detail', () => {
   assert.equal(designResourceFailure(new Error('design_unsupported')).detail, undefined)
   assert.equal(designResourceFailure(undefined).reason, 'unknown')
   assert.equal(designResourceFailureKey({ reason: 'offline' }), 'design.resourceFailure.offline')
+})
+
+test('云电脑缺少设计和票据权限不足分别说明原因', () => {
+  const message = 'Streamable HTTP error: Error POSTing to endpoint: {"error":{"code":"remote_host_unsupported"}}'
+  assert.deepEqual(designResourceFailure(new Error(message)), { reason: 'device' })
+  assert.deepEqual(designResourceFailure({ error: { code: 'permission_denied' } }), { reason: 'permissions' })
 })

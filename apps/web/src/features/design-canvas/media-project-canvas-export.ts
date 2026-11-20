@@ -1,32 +1,32 @@
 /**
  * [INPUT]: 依赖媒体 Blob、既有远程上传槽位、本机设计二进制接口及最终画布导入回调。
- * [OUTPUT]: 保持原始媒体字节与画质的分块导入，区分本地导入与工程导出预算，失败或取消时清理上传。
+ * [OUTPUT]: 校验目标工具后申请上传槽位，保持原始媒体字节与画质的分块导入，区分本地导入与工程导出预算，失败或取消时清理上传。
  * [POS]: 音视频共享原字节分块传输，文件内容不经 Base64 或 JSON 编解码。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { CANVAS_EXPORT_CHUNK_BYTES, MAX_CANVAS_EXPORT_BYTES, DESIGN_IMPORT_BYTES_MAX, type CanvasMediaUploadFormat } from '@monkeyai/protocol'
 import { designCall, designUploadChunk, uploadRemoteDesignMedia } from '@/services/design'
 
-export function withCanvasMediaFile<T>(sessionId: string, file: Blob, mime: string, signal: AbortSignal, commit: (uploadId: string) => Promise<T>): Promise<T> {
+export function withCanvasMediaFile<T>(tool: string, sessionId: string, file: Blob, mime: string, signal: AbortSignal, commit: (uploadId: string) => Promise<T>): Promise<T> {
   const formats: Record<string, CanvasMediaUploadFormat> = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/wav': 'wav', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a' }
   const format = formats[mime]
   if (!format) throw new Error('不支持的音视频格式')
-  return withMediaProjectExportUpload(sessionId, file, format, signal, commit, 'import')
+  return withMediaProjectExportUpload(sessionId, file, format, signal, commit, tool)
 }
 
-export async function withMediaProjectExportUpload<T>(sessionId: string, blob: Blob, format: CanvasMediaUploadFormat, signal: AbortSignal, commit: (uploadId: string) => Promise<T>, purpose?: 'import'): Promise<T> {
+export async function withMediaProjectExportUpload<T>(sessionId: string, blob: Blob, format: CanvasMediaUploadFormat, signal: AbortSignal, commit: (uploadId: string) => Promise<T>, importTool?: string): Promise<T> {
   const check = () => { if (signal.aborted) throw new DOMException('导出已取消', 'AbortError') }
   check()
   if (!blob.size || blob.size > MAX_CANVAS_EXPORT_BYTES) throw new Error('导出文件为空或超过 16 GB，请缩短工程后重试')
-  if (purpose === 'import' && blob.size > DESIGN_IMPORT_BYTES_MAX) throw new Error('每段视频或音频不能超过 30 MB')
-  const upload = await uploadRemoteDesignMedia(sessionId, blob, format, purpose === 'import' ? 'design-import' : 'design-export', signal)
+  if (importTool && blob.size > DESIGN_IMPORT_BYTES_MAX) throw new Error('每段视频或音频不能超过 30 MB')
+  const upload = await uploadRemoteDesignMedia(sessionId, blob, format, importTool ? 'design-import' : 'design-export', signal, importTool)
   if (upload) {
     let unknown = false
     try { check(); return await commit(upload.uploadId) }
     catch (error) { unknown = error instanceof Error && /^(outcome_unknown|operation_pending|device_target_changed)$/.test(error.message); throw error }
     finally { if (!unknown) await upload.dispose() }
   }
-  const { uploadId } = await designCall<{ uploadId: string }>('canvas_export_upload', { sessionId, action: 'begin', format, bytes: blob.size, ...(purpose ? { purpose } : {}) })
+  const { uploadId } = await designCall<{ uploadId: string }>('canvas_export_upload', { sessionId, action: 'begin', format, bytes: blob.size, ...(importTool ? { purpose: 'import' } : {}) })
   let committed = false, unknown = false
   try {
     check()

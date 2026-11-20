@@ -8,6 +8,8 @@
 
 > L2 | 父级: [guidelines.md](../../../../guidelines.md)
 
+两份词表提示所选图片模型失效或设备缺少当前设计工具。
+
 会话错误中英文同步提供详情展开、原始报错与复制入口。模型请求被拒时建议切换模型重试，不断言重试无效。
 待回答通知提供「前往回答」动作；历史浏览时的待回答和待确认轻提示保持中英文同步。
 
@@ -128,6 +130,8 @@ composer.recallHint、composer.historyHint 与 composer.historyNewestHint 同步
 
 design.remoteHistoryOnly 在中英文中说明当前版本或权限不满足远程设计要求，仍可查看历史、审批和文件。
 operationRecovery.design 在中英文中标识设计操作，避免恢复入口误显示为发送消息。
+
+设计入口和案例目录使用相同的设备不可用与权限不足原因文案。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 

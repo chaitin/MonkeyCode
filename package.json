@@ -25,6 +25,8 @@
     "dpapi": "node scripts/dpapi.mjs",
     "test:dpapi": "go -C apps/dpapi vet ./... && go -C apps/dpapi test -p 4 ./...",
     "runtime:go": "node scripts/runtime-go.mjs",
+    "package:cloud-design": "node scripts/package-cloud-design.mjs",
+    "test:cloud-design": "node scripts/test-cloud-design.mjs",
     "package:runtime": "node scripts/package-runtime.mjs",
     "publish:runtime": "node scripts/publish-runtime.mjs",
     "test:runtime-install": "node scripts/test-runtime-install.mjs",

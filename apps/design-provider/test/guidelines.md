@@ -13,7 +13,7 @@
 - `bundled-resources.test.ts`：验证离线目录、旧资源引用兼容及完整物化。
 - `design-resource-degrade.test.ts`：验证已选资源失败时拒绝创建并保留原因，调试与远程来源按约定降级。
 - `resource-fixtures.ts`：提供离线资源客户端、固定风格和系统、模板及 ZIP 字节，避免测试依赖远程目录。
-- `server-fetch.test.ts`：真实 HTTPS 验证服务端 CA 名称兼容、默认根保留、有效期/用途/未知 CA 拒绝；其他主机、端口和跨来源跳转不继承产品 CA。通过 DesignCapability 验证预览下载接线；全局 fetch 不变。
+- `server-fetch.test.ts`：真实 HTTPS 验证服务端 CA 名称兼容、默认根保留、有效期/用途/未知 CA 拒绝；其他主机、端口和跨来源跳转不继承产品 CA。通过 DesignCapability 验证预览下载接线；全局 fetch 不变。 真实代理验证 HTTP 和 HTTPS 隧道、NO_PROXY 直连及跳转后的证书隔离。
 
 - `expert-switch-real.test.ts`：显式启用真实引擎，验证提示词摘要及技能目录的双向替换、画布/已确认选择不变、能力和 runtime 重启恢复；不调用真实模型。
 - `harness.ts`：显式注入 WebSocket，组合真实 runtime、可显式指定的真实引擎或协议替身与设计能力；等能力注册和专家目录就绪后开放测试客户端。
@@ -34,5 +34,8 @@
 generation-recovery 增加零提交降级、原图阻塞投影、无凭据后处理恢复，以及缺失/变更原图不会重新生成的回归。
 
 - `design-commands.test.ts`：真实 runtime 代理至设计命令 MCP，验证小回执、画布提交、旧版本拒绝及连续截图凭回执推进修订；持久去重在 runtime 的 Go 用例验证。
+
+- `cloud-image-smoke.mjs`：通过中转提交一次生成，验证提供方重启、会话重连和原图字节一致。 同一 ACP 连接观察撤回与恢复后再次写入。模型缺失返回已失败的操作。
+- `cloud-media.test.ts`：普通会话使用会话选中的图片模型，产物直接写入工作区。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

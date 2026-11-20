@@ -1,5 +1,5 @@
 # [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、npm 镜像、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）。
-# [OUTPUT]: 分别构建和验收 Linux x64、ARM64 单文件；正式发行在共享 WebDAV 的 release/<tag>/runtime/linux/<arch>/ 暂存，或通过专用上传根发布并校验公开下载。
+# [OUTPUT]: 分别构建和验收 Linux x64、ARM64 单文件与云电脑整图设计组件；正式发行在共享 WebDAV 的 release/<tag>/runtime/linux/<arch>/ 暂存，或通过专用上传根发布并校验公开下载。
 # [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: Runtime
@@ -25,6 +25,7 @@ concurrency:
 # 与 ci.yml、build.yml 用同一个华为云镜像：它同步上游 tarball 的 integrity，锁文件的校验照旧开启。
 # pnpm 11 起不再读 npm_config_，只认 pnpm_config_/PNPM_CONFIG_；npm CLI 仍读 npm_config_，两者都要。
 env:
+  MONKEYAI_NODE_DIST_MIRROR: https://mirrors.huaweicloud.com/nodejs/
   PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
   NPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
 
@@ -82,6 +83,16 @@ jobs:
           cache-image: false
       - name: Verify systemd installation in an isolated container
         run: node scripts/test-runtime-install.mjs --arch "$RUNTIME_ARCH"
+      - name: Build and test the cloud image design component
+        run: |
+          node scripts/package-cloud-design.mjs --arch "$RUNTIME_ARCH"
+          node scripts/test-cloud-design.mjs --arch "$RUNTIME_ARCH"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monkeyai-design-linux-${{ matrix.arch }}
+          path: dist/cloud-design/linux-${{ matrix.arch }}/*.tar.gz
+          compression-level: 0
+          if-no-files-found: error
       # 配了上传根（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）就把产物交给 WebDAV，
       # 下一步不再重复传 GitHub artifact；脚本输出 configured，避免在 if 里直接引用 Secret。
       - name: Publish and verify public downloads

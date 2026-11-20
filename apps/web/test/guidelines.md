@@ -281,7 +281,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `composer-expanded.browser.mjs`：使用隔离的 Win7 生产构建与真实 Electron 22/现代版，检查首页和普通会话在基础深浅色、冰川蓝、磨砂灰、窄窗及 100%/125%/150% 缩放下的展开居中、四角可达、遮罩边界、改窗后重定位、重复展开、输入节点和草稿保留、Escape 与点击遮罩收起；普通会话没有顶部回形针和空的顶部内容行，正文从编辑区顶部开始，展开按钮落在正文右侧留白里；对照展开前后像素，验证背景压暗、面板圆角外侧不被遮罩染色，命名主题模糊规则实际生效。按宿主能力范围，设计会话仅在现代版验证。截图写临时目录，不连接真实账号或工作区。
 - `media-project-subtitles.test.ts`：容器字幕随原片时间同步，覆盖裁剪、移动、分割、变速、倒放和开放结束时间；导入快照、素材库复用、紧凑/工程播放器及带调色的视频导出分别在 sources、source-picker、player 和 adjustment-export 测试中验证。
 - `design-canvas-media-project.test.ts`：验证真实画布拖入素材保留原节点，并支持撤销。
-- `design-resource-error.test.ts`：验证设计资源错误原因与界面翻译键的映射。
+- `design-resource-error.test.ts`：验证设计资源错误原因与界面翻译键的映射。覆盖真实 SDK 包装的 remote_host_unsupported 文本和结构化错误。
 - `design-resource-media.test.ts`：验证素材 URL 保留快照身份，且不重复附加访问令牌。
 - `expert-import.test.ts`：专家 ZIP store 的只读预检、SHA 与真实连接器 ID 透传、部分失败/未知结果保留、账号 scoped 守卫、relay 本机路径禁用与写入后刷新失败不重放。`settings-editors.test.ts` 同时覆盖入口替换、取消/格式/多选、解析可关闭、只读确认、重复点击、连接器映射、部分结果与账号切换隔离；验证 ZIP 头像能力要求及本机拒绝不误报结果未知。
 - `image-sequence.test.ts`：验证图片序列排序、画幅、裁剪和播放时刻计算。
@@ -644,9 +644,11 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 
 - `image-features.test.ts`：验证图片状态的连接重置、实例/revision 排序、旧服务回退和执行端隔离。
 
+canvas-lock-isolation.test.ts 还覆盖整图设备混合拖入文件时，音视频在读取元数据前被拒绝而图片继续导入。
+
 画布组件夹具显式提供本机 windowTarget；canvas-lock-isolation 的账号替身同时支持 hook 选择器和 getState。production-workspace、canvas-context-menu、image-sequence-interactions、pptx-preview-actions 保留真实图片状态订阅，验证新增订阅不破坏原有交互。
 
-- `remote-design-transport.test.ts`：验证中转/runtime/操作恢复/权限组合、进度按操作隔离、连接切换停止旧上传及缓存回写、上传前版本冻结、补读失败保留完成回执并阻止重提，以及未知结果不重放。
+- `remote-design-transport.test.ts`：验证中转/runtime/操作恢复/权限组合、进度按操作隔离、连接切换停止旧上传及缓存回写、上传前版本冻结、补读失败保留完成回执并阻止重提，以及未知结果不重放。覆盖晚注册、撤回、陈旧快照和缺少提供方的旧设备。 逐工具断言覆盖图片设备和原连接恢复写入。
 
 uploads.test.ts 覆盖 Blob 暂存到原上传完成、取消及跨重连回收，禁止向其他设备取消旧槽位；operations.test.ts 覆盖 accepted/running 经原查询完成，丢失受理回应不重放；media-project-canvas-export.test.ts 覆盖远程通道选择与未知结果保留。
 

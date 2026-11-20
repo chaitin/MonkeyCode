@@ -41,7 +41,7 @@ input.go、queue_dispatch.go 和 engine_events.go 共用 store.QuotesInput，发
 - `approvals_fanout_test.go`：验证完全信任只放行本会话工具审批，不回答问题或影响其他会话；多控制端投递、首答与落选关闭、版本校验、无观察者等待和落盘故障。
 - `interaction_api.go`：受理前校验会话观察资格，已受理答案提交到审批仲裁。
 - `interaction_body.go`：交互引用与正文读取；绑定投递、连接、授权和交互版本，关闭或失效后拒绝读取。
-- `capabilities.go`：按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制；画布、浏览器、媒体仅通过 tool_namespace 改为 monkey_canvas、monkey_browser、monkey_media，持久服务键和权限标识不变。保留 MCP 原始地址与请求头。
+- `capabilities.go`：按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制；画布、浏览器、媒体仅通过 tool_namespace 改为 monkey_canvas、monkey_browser、monkey_media，持久服务键和权限标识不变。保留 MCP 原始地址与请求头。 引擎重置回执写入对应注册实例，可用性从当前注册读取。
 - `capabilities_test.go`：验证可选能力缺失不阻断会话、必需能力缺失仍拒绝；调用载荷移除 required 路由字段且不修改原输入。
 - `capabilityexperts.go`：能力随清单带来的专家包（清单的 provides.experts，docs/RUNTIME-ARCHITECTURE.md 4.1）：从能力给的本机目录读出来，保留名称与简介的翻译供界面使用；发布给引擎的执行清单只移除这两个展示字段，保留其他内容与严格校验。
 - `capabilityexperts_test.go`：验证专家包加载、双语名称与简介透传、执行清单仅剥离展示翻译且源文件不变、能力依赖约束；入口 writeFile、TestLoadCapabilityExpert。

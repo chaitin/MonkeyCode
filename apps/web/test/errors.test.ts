@@ -38,6 +38,10 @@ test('provider details unwrap nested gateway messages without rewriting or guess
 })
 
 test('remote size and configuration conflicts use localized actionable messages', () => {
+  assert.equal(errors.friendlyError({ message: 'Invalid params', data: { reason: 'media_model_not_configured', submitted: false } }, t), zhCN.errors.codes.media_model_not_configured)
+  assert.equal(errors.friendlyError(new Error('design_tool_unavailable'), t), zhCN.errors.codes.design_tool_unavailable)
+  const imageFailure = { schemaVersion: 1, error: 'image_processing_unavailable', executor: 'design_image', retryable: false, reason: 'unsupported_cpu', submitted: false }
+  assert.equal(errors.friendlyError({ data: { imageFailure } }, t), zhCN.imageProcessing.unsupported_cpu)
   assert.match(errors.friendlyError({ message: 'Invalid params', data: { reason: 'model_unavailable' } }, t), /刷新模型列表/)
   for (const code of ['remote_request_too_large', 'interaction_answer_too_large', 'configuration_conflict', 'configuration_version_required']) {
     const displayed = errors.friendlyError({ message: 'Invalid params', data: { reason: code } }, t)
