@@ -81,6 +81,8 @@ export function AppUpdateSheet({
             nestedScrollEnabled
             // 只有内容超过上限时才需要滚动；短日志保持自然高度。
             showsVerticalScrollIndicator
+            // 与 SheetContent 一致：安卓/鸿蒙不回弹，避免内容被拽出面板
+            overScrollMode={Platform.OS === 'ios' ? undefined : 'never'}
           >
             {info.changelog.items.length ? info.changelog.items.map((item, index) => (
               <Text key={`${index}:${item}`} style={styles.note}>• {item}</Text>

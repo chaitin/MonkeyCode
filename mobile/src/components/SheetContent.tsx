@@ -144,6 +144,15 @@ export function SheetContent({
           ]}
           automaticallyAdjustContentInsets={false}
           bounces={nativeFit ? false : undefined}
+          /*
+            安卓与鸿蒙禁掉边缘回弹。
+
+            iOS 靠 bounces=false 关闭；这两个平台的 `bounces` 不是同一套实现，
+            要显式写 overScrollMode='never'（RNOH 会映射成 ArkUI 的
+            ARKUI_EDGE_EFFECT_NONE）。弹层高度本来就贴着内容，往回拉会出现
+            顶部露出一条底色、内容被拽出面板再弹回的抖动，看起来像布局错位。
+          */
+          overScrollMode={nativeFit ? undefined : 'never'}
           scrollEnabled={!nativeFit || naturalHeight === undefined || naturalHeight > availableHeight}
           contentInsetAdjustmentBehavior="never"
           onContentSizeChange={(_width, contentHeight) =>
