@@ -45,6 +45,7 @@ export function ModelSheet({
       testID="model-picker-sheet"
       title={t('c3.chooseModel')}
       description={t('vx.onlyThisSession')}
+      scrollToBottomEdge
       closeTestID="model-picker-close"
       onClose={onClose}
     >
