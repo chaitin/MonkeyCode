@@ -95,18 +95,26 @@ jobs:
 
       # setup-java 的 temurin 没有镜像开关：它按版本问 Adoptium API，拿到的 link 就是
       # github.com/adoptium/temurin17-binaries 的 release，国内 runner 下这 190 MB 很慢。
-      # 改成自己从清华的 Adoptium 镜像取（实测 40 MB/s 上下），再用 jdkfile 交给 setup-java
-      # 装进 toolcache；签名换成核对 Adoptium API 公布的 sha256，镜像没同步到新补丁时回退官方链接。
+      # 改成按固定路径从清华的 Adoptium 镜像取（实测 40 MB/s 上下），再用 jdkfile 交给
+      # setup-java 装进 toolcache。版本和 sha256 都写死在下面，不再在 CI 里现问 API：
+      # 镜像同步落后于 latest，新补丁一发布这条路径就 404（17.0.21.1 就是这么断的）；
+      # 镜像上没有这个文件时回退同版本的官方 release，两条路径共用一个 sha256。
+      # 升级补丁版本改这三个变量，sha256 取自
+      # https://api.adoptium.net/v3/assets/release_name/eclipse/jdk-17.0.21%2B9?architecture=x64&image_type=jdk&os=linux&vendor=eclipse
       - name: 准备 JDK 17 归档
         id: jdk
+        env:
+          JDK_FILE: OpenJDK17U-jdk_x64_linux_hotspot_17.0.21_9.tar.gz
+          JDK_SHA256: 8b9b611d917e3dfd8419d3566b5949226f69b052fed7e109c1368add1dfe8711
+          JDK_RELEASE: jdk-17.0.21%2B9
         run: |
           set -euo pipefail
-          meta=$(curl -fsSL 'https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse')
-          mapfile -t pkg < <(echo "$meta" | jq -r '.[0].binary.package | .name, .checksum, .link')
-          archive="$RUNNER_TEMP/${pkg[0]}"
-          curl -fsSL -o "$archive" "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/linux/${pkg[0]}" \
-            || curl -fsSL -o "$archive" "${pkg[2]}"
-          echo "${pkg[1]}  $archive" | sha256sum -c -
+          archive="$RUNNER_TEMP/$JDK_FILE"
+          curl -fsSL --retry 3 -o "$archive" \
+              "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/linux/$JDK_FILE" \
+            || curl -fsSL --retry 3 -o "$archive" \
+              "https://github.com/adoptium/temurin17-binaries/releases/download/$JDK_RELEASE/$JDK_FILE"
+          echo "$JDK_SHA256  $archive" | sha256sum -c -
           echo "path=$archive" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
