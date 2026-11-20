@@ -956,6 +956,10 @@ export const jaJP = {
     scanAgain: '再スキャン',
   },
   c2: {
+    guideDesktop: 'パソコンでログイン',
+    guideConnect: '左下の「モバイルアプリを接続」を押す',
+    guideInstalled: '「インストール済み」を押す',
+    startScan: 'スキャン開始',
     scanLogin: 'スキャンしてログイン',
     noScanner: 'この端末ではスキャンできません。システムカメラを使うか、長押ししてサーバーアドレスを入力してください。',
     openingCamera: 'カメラを起動しています…',

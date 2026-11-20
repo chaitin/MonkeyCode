@@ -954,6 +954,10 @@ export const koKR = {
     scanAgain: '다시 스캔',
   },
   c2: {
+    guideDesktop: '컴퓨터에서 로그인',
+    guideConnect: '왼쪽 아래의 모바일 앱 연결 선택',
+    guideInstalled: '앱 설치 완료 선택',
+    startScan: '스캔 시작',
     scanLogin: '스캔하여 로그인',
     noScanner: '이 기기에서는 스캔할 수 없습니다. 시스템 카메라를 쓰거나 길게 눌러 서버 주소를 입력하세요.',
     openingCamera: '카메라를 여는 중…',

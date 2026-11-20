@@ -1000,6 +1000,10 @@ export const frFR = {
     scanAgain: 'Rescanner',
   },
   c2: {
+    guideDesktop: 'Connectez-vous sur ordinateur',
+    guideConnect: 'En bas à gauche, cliquez sur « Connecter le mobile »',
+    guideInstalled: 'Cliquez sur « Application installée »',
+    startScan: 'Scanner',
     scanLogin: 'Scanner pour se connecter',
     noScanner: 'Cet appareil ne peut pas scanner. Utilisez l\'appareil photo du système, ou appuyez longuement pour saisir l\'adresse du serveur.',
     openingCamera: 'Ouverture de l\'appareil photo…',

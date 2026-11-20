@@ -942,6 +942,10 @@ export const zhHK = {
     scanAgain: '重新掃碼',
   },
   c2: {
+    guideDesktop: '登入電腦版',
+    guideConnect: '點左下角「連接手機 APP」',
+    guideInstalled: '點「我已安裝好 APP」',
+    startScan: '開始掃碼',
     scanLogin: '掃碼登入',
     noScanner: '本機冇可用嘅掃碼能力，請用系統相機掃描，或者長按填入伺服器位址。',
     openingCamera: '正在開相機…',

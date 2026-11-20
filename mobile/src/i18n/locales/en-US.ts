@@ -979,6 +979,10 @@ export const enUS = {
     scanAgain: 'Scan again',
   },
   c2: {
+    guideDesktop: 'Sign in on your computer',
+    guideConnect: 'Click “Connect mobile app” at bottom left',
+    guideInstalled: 'Click “I have installed the app”',
+    startScan: 'Start scanning',
     scanLogin: 'Scan to sign in',
     noScanner: 'This device cannot scan. Use the system camera, or long-press to enter the server address.',
     openingCamera: 'Opening the camera…',
