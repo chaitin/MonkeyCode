@@ -321,7 +321,7 @@ export function SettingsScreen({
               ? cache.error
                 ? t('settingsHome.unavailable')
                 : t('settingsHome.loading')
-              : formatArchiveBytes(cache.value)
+              : formatArchiveBytes(cache.value, cache.partial)
           }
           onPress={open('cache')}
         />

@@ -1433,6 +1433,8 @@ export const zhCN = {
     logShare: '{name}\n{size} KB · 点击分享',
   },
   settingsX: {
+    calculateCache: '计算缓存大小',
+    calculatingCache: '正在计算…',
     conversation: '对话展示',
     interaction: '交互反馈',
     language: '语言',

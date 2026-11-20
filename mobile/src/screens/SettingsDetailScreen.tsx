@@ -20,7 +20,7 @@ import { describeMobileClient } from '../lib/client-info';
 import { devicePlatformName } from '../lib/device-platform';
 import { DevicePlatformIcon } from '../components/DevicePlatformIcon';
 import { haptic, supportsHaptics } from '../lib/haptics';
-import { clearAccountArchives } from '../store/archive';
+import { clearAccountArchives, recalculateAccountArchiveSize } from '../store/archive';
 import {
   useAccountArchiveSize,
   formatArchiveBytes,
@@ -266,6 +266,25 @@ function CachePreference() {
   const userId = session?.userId;
   const query = useAccountArchiveSize(serverUrl, userId);
   const [clearing, setClearing] = useState(false);
+  const [calculating, setCalculating] = useState(false);
+  const calculationActive = useRef(false);
+  const calculate = async () => {
+    if (!session || clearing || calculationActive.current) return;
+    calculationActive.current = true;
+    setCalculating(true);
+    setError(null);
+    try {
+      assertAccount(key);
+      await recalculateAccountArchiveSize(session.serverUrl, session.userId);
+      assertAccount(key);
+      await query.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('c7.readFailed'));
+    } finally {
+      calculationActive.current=false;
+      setCalculating(false);
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const clear = () =>
     Alert.alert(
@@ -307,7 +326,7 @@ function CachePreference() {
           value={
             query.value === null
               ? t('settingsX.reading')
-              : formatArchiveBytes(query.value)
+              : formatArchiveBytes(query.value, query.partial)
           }
         />
       </SettingsSection>
@@ -322,7 +341,15 @@ function CachePreference() {
       <View style={styles.actions}>
         <SettingsButton
           variant="secondary"
-          disabled={clearing || query.loading}
+          disabled={!session || clearing || calculating || query.loading}
+          testID="cache-calculate"
+          onPress={calculate}
+        >
+          <SettingsButton.Label>{calculating ? t('settingsX.calculatingCache') : t('settingsX.calculateCache')}</SettingsButton.Label>
+        </SettingsButton>
+        <SettingsButton
+          variant="secondary"
+          disabled={clearing || calculating || query.loading}
           onPress={clear}
         >
           <SettingsButton.Label>

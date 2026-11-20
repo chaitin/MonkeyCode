@@ -1304,6 +1304,8 @@ export const jaJP = {
     logShare: '{name}\n{size} KB · タップして共有',
   },
   settingsX: {
+    calculateCache: 'キャッシュサイズを計算',
+    calculatingCache: '計算中…',
     conversation: '会話の表示',
     interaction: '操作のフィードバック',
     language: '言語',

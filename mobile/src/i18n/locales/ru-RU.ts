@@ -1353,6 +1353,8 @@ export const ruRU = {
     logShare: '{name}\n{size} КБ · нажмите, чтобы поделиться',
   },
   settingsX: {
+    calculateCache: 'Рассчитать размер кеша',
+    calculatingCache: 'Вычисление…',
     conversation: 'Отображение диалога',
     interaction: 'Отклик интерфейса',
     language: 'Язык',

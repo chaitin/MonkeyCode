@@ -1348,6 +1348,8 @@ export const frFR = {
     logShare: '{name}\n{size} Ko · appuyez pour partager',
   },
   settingsX: {
+    calculateCache: 'Calculer la taille du cache',
+    calculatingCache: 'Calcul en cours…',
     conversation: 'Affichage des conversations',
     interaction: 'Retour d\'interaction',
     language: 'Langue',

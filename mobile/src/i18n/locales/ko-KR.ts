@@ -1302,6 +1302,8 @@ export const koKR = {
     logShare: '{name}\n{size} KB · 눌러서 공유',
   },
   settingsX: {
+    calculateCache: '캐시 크기 계산',
+    calculatingCache: '계산 중…',
     conversation: '대화 표시',
     interaction: '상호작용 피드백',
     language: '언어',

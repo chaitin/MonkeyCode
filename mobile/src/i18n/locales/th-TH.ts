@@ -1307,6 +1307,8 @@ export const thTH = {
     logShare: '{name}\n{size} KB · แตะเพื่อแชร์',
   },
   settingsX: {
+    calculateCache: 'คำนวณขนาดแคช',
+    calculatingCache: 'กำลังคำนวณ…',
     conversation: 'การแสดงบทสนทนา',
     interaction: 'การตอบสนองการโต้ตอบ',
     language: 'ภาษา',

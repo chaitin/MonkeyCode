@@ -1327,6 +1327,8 @@ export const enUS = {
     logShare: '{name}\n{size} KB · tap to share',
   },
   settingsX: {
+    calculateCache: 'Calculate cache size',
+    calculatingCache: 'Calculating…',
     conversation: 'Conversation display',
     interaction: 'Interaction feedback',
     language: 'Language',

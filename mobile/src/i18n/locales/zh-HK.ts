@@ -1290,6 +1290,8 @@ export const zhHK = {
     logShare: '{name}\n{size} KB · 點擊分享',
   },
   settingsX: {
+    calculateCache: '計算快取大小',
+    calculatingCache: '正在計算…',
     conversation: '對話展示',
     interaction: '互動回饋',
     language: '語言',
