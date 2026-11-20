@@ -86,14 +86,18 @@ export function SheetContent({
       >
         <View style={styles.headerBody}>
           <Text style={styles.title}>{title}</Text>
-          <Text
-            style={[
-              styles.description,
-              descriptionVariant === 'section' ? styles.descriptionSection : null,
-            ]}
-          >
-            {description}
-          </Text>
+          {description ? (
+            <Text
+              style={[
+                styles.description,
+                descriptionVariant === 'section'
+                  ? styles.descriptionSection
+                  : null,
+              ]}
+            >
+              {description}
+            </Text>
+          ) : null}
         </View>
         <SheetCloseButton onPress={onClose} testID={closeTestID} />
       </View>

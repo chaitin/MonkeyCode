@@ -1085,9 +1085,10 @@ export const zhCN = {
     scanAgain: '重新扫码',
   },
   c2: {
-    guideDesktop: '登录电脑端',
-    guideConnect: '点左下角「连接手机 APP」',
-    guideInstalled: '点「我已安装好 APP」',
+    guideDesktop: '打开电脑端，登录你想在手机上使用的账号。',
+    guideConnect: '在电脑端左下角，点击头像旁的「连接手机 APP」。',
+    guideInstalled: '在电脑弹窗中点击「我已安装好 APP」。',
+    guideScanCode: '点击下方「开始扫码」，扫描电脑弹窗第二步的登录二维码。',
     startScan: '开始扫码',
     scanLogin: '扫码登录',
     noScanner: '本机没有可用的扫码能力，请用系统相机扫描，或长按填入服务器地址。',

@@ -959,6 +959,7 @@ export const jaJP = {
     guideDesktop: 'パソコンでログイン',
     guideConnect: '左下の「モバイルアプリを接続」を押す',
     guideInstalled: '「インストール済み」を押す',
+    guideScanCode: '下の「スキャン開始」を押し、パソコンの手順2に表示されたログイン用QRコードを読み取ります。',
     startScan: 'スキャン開始',
     scanLogin: 'スキャンしてログイン',
     noScanner: 'この端末ではスキャンできません。システムカメラを使うか、長押ししてサーバーアドレスを入力してください。',

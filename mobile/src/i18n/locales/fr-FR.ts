@@ -1003,6 +1003,7 @@ export const frFR = {
     guideDesktop: 'Connectez-vous sur ordinateur',
     guideConnect: 'En bas à gauche, cliquez sur « Connecter le mobile »',
     guideInstalled: 'Cliquez sur « Application installée »',
+    guideScanCode: 'Appuyez sur « Scanner » ci-dessous et scannez le code de connexion de l’étape 2 sur votre ordinateur.',
     startScan: 'Scanner',
     scanLogin: 'Scanner pour se connecter',
     noScanner: 'Cet appareil ne peut pas scanner. Utilisez l\'appareil photo du système, ou appuyez longuement pour saisir l\'adresse du serveur.',

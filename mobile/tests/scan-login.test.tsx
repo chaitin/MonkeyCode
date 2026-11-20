@@ -1,5 +1,6 @@
 import React from 'react';
-import { Modal, NativeModules } from 'react-native';
+import { NativeModules } from 'react-native';
+import { ScanGuideSheet } from '../src/components/ScanLoginButton';
 import Renderer, { act } from 'react-test-renderer';
 import { IntroScreen } from '../src/screens/IntroScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
@@ -14,6 +15,9 @@ function SheetTestHost({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
+      {request?.kind === 'scan-guide' ? (
+        <ScanGuideSheet onStart={request.onStart} onClose={closeSheet} />
+      ) : null}
       {request?.kind === 'server' ? (
         <ServerSheet
           serverUrl={request.serverUrl}
@@ -77,7 +81,9 @@ async function startFromGuide(id = 'intro-scan-login') {
   await act(async () => button(id).props.onPress());
   expect(scan).toHaveBeenCalledTimes(before);
   await act(async () => button('scan-guide-start').props.onPress());
-  await act(async () => tree.root.findAllByType(Modal).find(n => n.props.onDismiss)?.props.onDismiss());
+  await act(async () => {
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
 }
 afterEach(async () => {
   if (tree) await act(async () => tree.unmount());

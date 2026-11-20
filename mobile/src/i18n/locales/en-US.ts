@@ -982,6 +982,7 @@ export const enUS = {
     guideDesktop: 'Sign in on your computer',
     guideConnect: 'Click “Connect mobile app” at bottom left',
     guideInstalled: 'Click “I have installed the app”',
+    guideScanCode: 'Tap “Start scanning” below and scan the sign-in QR code in step 2 on your computer.',
     startScan: 'Start scanning',
     scanLogin: 'Scan to sign in',
     noScanner: 'This device cannot scan. Use the system camera, or long-press to enter the server address.',

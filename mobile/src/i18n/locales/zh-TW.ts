@@ -945,6 +945,7 @@ export const zhTW = {
     guideDesktop: '登入電腦版',
     guideConnect: '點左下角「連接手機 APP」',
     guideInstalled: '點「我已安裝好 APP」',
+    guideScanCode: '點下方「開始掃碼」，掃描電腦彈窗第二步的登入 QR 碼。',
     startScan: '開始掃碼',
     scanLogin: '掃碼登入',
     noScanner: '本機沒有可用的掃碼能力，請用系統相機掃描，或長按填入伺服器位址。',

@@ -3,15 +3,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
-  Platform,
-  Pressable,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { openSheet } from '../store/sheets';
+import { SheetContent } from './SheetContent';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
 import {
@@ -30,6 +29,34 @@ import { SettingsButton } from '../ui/settings/controls';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { t } from '../i18n';
+
+function GuideStep({
+  number,
+  title,
+  last,
+  children,
+}: {
+  number: number;
+  title: string;
+  last: boolean;
+  children?: React.ReactNode;
+}) {
+  const styles = useStyles(makeStyles);
+  return (
+    <View style={styles.step}>
+      <View style={styles.rail}>
+        <View style={styles.badge}>
+          <Text style={styles.number}>{number}</Text>
+        </View>
+        {!last && <View style={styles.connector} />}
+      </View>
+      <View style={[styles.stepBody, !last && styles.betweenSteps]}>
+        <Text style={styles.instruction}>{title}</Text>
+        {children}
+      </View>
+    </View>
+  );
+}
 
 export function ScanLoginButton({
   onPairing,
@@ -51,10 +78,6 @@ export function ScanLoginButton({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [scanning, setScanning] = useState(false);
-  const [guide, setGuide] = useState(false);
-  const startAfterDismiss = useRef(false);
-  const { height, fontScale } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
   const [error, setError] = useState('');
   const mounted = useRef(true);
   const inFlight = useRef(false);
@@ -134,7 +157,12 @@ export function ScanLoginButton({
         }}
         onPress={() => {
           if (!disabled && !manualSelected.current && !inFlight.current)
-            setGuide(true);
+            openSheet({
+              kind: 'scan-guide',
+              onStart: () => {
+                if (mounted.current) void scan();
+              },
+            });
         }}
         style={styles.button}
       >
@@ -154,83 +182,6 @@ export function ScanLoginButton({
           {scanning ? t('c2.openingCamera') : t('c2.scanLogin')}
         </SettingsButton.Label>
       </SettingsButton>
-      <Modal
-        transparent
-        visible={guide}
-        animationType="none"
-        onRequestClose={() => setGuide(false)}
-        onDismiss={() => {
-          if (startAfterDismiss.current) {
-            startAfterDismiss.current = false;
-            void scan();
-          }
-        }}
-      >
-        <View style={styles.overlay}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            accessibilityRole="button"
-            accessibilityLabel={t('vx.close')}
-            onPress={() => setGuide(false)}
-          />
-          <View
-            accessibilityViewIsModal
-            style={[
-              styles.sheet,
-              { paddingBottom: Math.max(12, insets.bottom) },
-            ]}
-          >
-            <View style={styles.heading}>
-              <Text style={styles.title}>{t('c2.scanLogin')}</Text>
-              <HapticPressable
-                iconFeedback
-                accessibilityRole="button"
-                accessibilityLabel={t('vx.close')}
-                style={styles.close}
-                onPress={() => setGuide(false)}
-              >
-                <Icon name="close" size={18} color={theme.color.textMuted} />
-              </HapticPressable>
-            </View>
-            {(['guideDesktop', 'guideConnect', 'guideInstalled'] as const).map(
-              (label, index) => (
-                <View key={label} style={styles.step}>
-                  <Text style={styles.number}>{index + 1}</Text>
-                  <Text style={styles.instruction}>
-                    {t(('c2.' + label) as `c2.${typeof label}`)}
-                  </Text>
-                  {height / fontScale > 440 && index > 0 ? (
-                    <Image
-                      accessible={false}
-                      resizeMode="contain"
-                      style={styles.example}
-                      source={
-                        index === 1
-                          ? require('../assets/scan-guide/connect.png')
-                          : require('../assets/scan-guide/installed.png')
-                      }
-                    />
-                  ) : null}
-                </View>
-              ),
-            )}
-            <HapticPressable
-              testID="scan-guide-start"
-              accessibilityRole="button"
-              style={styles.start}
-              onPress={() => {
-                if (!guide || disabled) return;
-                setGuide(false);
-                // iOS 必须等指南退场，否则原生相机可能无法 present。
-                if (Platform.OS === 'ios') startAfterDismiss.current = true;
-                else void scan();
-              }}
-            >
-              <Text style={styles.buttonText}>{t('c2.startScan')}</Text>
-            </HapticPressable>
-          </View>
-        </View>
-      </Modal>
       {error ? (
         <Text
           testID={`${testID}-error`}
@@ -244,43 +195,119 @@ export function ScanLoginButton({
   );
 }
 
+export function ScanGuideSheet({
+  onStart,
+  onClose,
+}: {
+  onStart(): void;
+  onClose(): void;
+}) {
+  const styles = useStyles(makeStyles);
+  const { width, height, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const pending = useRef<null | (() => void)>(null);
+  // 等原生弹层卸载后再拉起相机，避免与退场转场争用 presenter。
+  useEffect(
+    () => () => {
+      const start = pending.current;
+      pending.current = null;
+      if (start) requestAnimationFrame(start);
+    },
+    [],
+  );
+  const available = Math.max(
+    0,
+    height - insets.top - insets.bottom - 80 - 180 * fontScale,
+  );
+  const shots = [
+    require('../assets/scan-guide/connect.png'),
+    require('../assets/scan-guide/installed.png'),
+  ];
+  const ratios = [302 / 81, 661 / 301];
+  return (
+    <SheetContent
+      title={t('c2.scanLogin')}
+      description=""
+      bodyInset="header"
+      testID="scan-guide"
+      closeTestID="scan-guide-close"
+      onClose={onClose}
+    >
+      <View style={{ height: 12 }} />
+      {(['guideDesktop', 'guideConnect', 'guideInstalled', 'guideScanCode'] as const).map(
+        (label, i) => (
+          <GuideStep
+            key={label}
+            number={i + 1}
+            last={i === 3}
+            title={t(('c2.' + label) as `c2.${typeof label}`)}
+          >
+            {(i === 1 || i === 2 ? [i - 1] : []).map(k => {
+              const w = Math.max(
+                0,
+                Math.min(
+                  width - 76,
+                  k === 0 ? 200 : 340,
+                  (available / 3) * ratios[k],
+                ),
+              );
+              return w > 0 ? (
+                <Image
+                  key={k}
+                  accessible={false}
+                  source={shots[k]}
+                  resizeMode="contain"
+                  style={{ width: w, height: w / ratios[k], borderRadius: 6 }}
+                />
+              ) : null;
+            })}
+          </GuideStep>
+        ),
+      )}
+      <HapticPressable
+        testID="scan-guide-start"
+        accessibilityRole="button"
+        style={styles.start}
+        onPress={() => {
+          if (!pending.current) {
+            pending.current = onStart;
+            onClose();
+          }
+        }}
+      >
+        <Text style={styles.buttonText}>{t('c2.startScan')}</Text>
+      </HapticPressable>
+    </SheetContent>
+  );
+}
+
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     entry: { gap: theme.space.sm },
-    overlay: {
-      flex: 1,
-      justifyContent: 'flex-end',
-      backgroundColor: 'rgba(0,0,0,0.48)',
-    },
-    sheet: {
-      paddingHorizontal: 20,
-      paddingTop: 10,
-      backgroundColor: theme.color.bgSubtle,
-      borderTopLeftRadius: 22,
-      borderTopRightRadius: 22,
-      gap: 4,
-    },
-    heading: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    title: { ...theme.typography.navigation, color: theme.color.text },
-    close: {
-      width: 44,
-      height: 44,
+    step: { flexDirection: 'row', gap: 12 },
+    rail: { width: 24, alignItems: 'center' },
+    badge: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
+      backgroundColor: theme.color.primary,
     },
-    step: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8 },
+    connector: { flex: 1, width: 1, backgroundColor: theme.color.borderStrong },
+    stepBody: { flex: 1, minWidth: 0, gap: 6, paddingBottom: 12 },
+    betweenSteps: { paddingBottom: 20 },
     number: {
-      width: 22,
       textAlign: 'center',
       ...theme.typography.label,
-      color: theme.color.primary,
+      color: theme.color.primaryForeground,
     },
-    instruction: { flex: 1, ...theme.typography.body, color: theme.color.text },
-    example: { width: '27%', height: 32, borderRadius: 7 },
+    instruction: {
+      minHeight: 24,
+      ...theme.typography.body,
+      color: theme.color.text,
+    },
+
     start: {
       marginTop: 6,
       minHeight: 46,

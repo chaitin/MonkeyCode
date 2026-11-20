@@ -957,6 +957,7 @@ export const koKR = {
     guideDesktop: '컴퓨터에서 로그인',
     guideConnect: '왼쪽 아래의 모바일 앱 연결 선택',
     guideInstalled: '앱 설치 완료 선택',
+    guideScanCode: '아래의 스캔 시작을 누르고 컴퓨터의 2단계에 표시된 로그인 QR 코드를 스캔하세요.',
     startScan: '스캔 시작',
     scanLogin: '스캔하여 로그인',
     noScanner: '이 기기에서는 스캔할 수 없습니다. 시스템 카메라를 쓰거나 길게 눌러 서버 주소를 입력하세요.',

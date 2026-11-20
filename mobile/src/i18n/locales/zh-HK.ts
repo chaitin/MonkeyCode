@@ -945,6 +945,7 @@ export const zhHK = {
     guideDesktop: '登入電腦版',
     guideConnect: '點左下角「連接手機 APP」',
     guideInstalled: '點「我已安裝好 APP」',
+    guideScanCode: '點下方「開始掃碼」，掃描電腦視窗第二步的登入二維碼。',
     startScan: '開始掃碼',
     scanLogin: '掃碼登入',
     noScanner: '本機冇可用嘅掃碼能力，請用系統相機掃描，或者長按填入伺服器位址。',

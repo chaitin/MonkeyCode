@@ -78,6 +78,7 @@ export interface WebAuthSheetRequest {
 }
 
 export type SheetRequest =
+  | { kind: 'scan-guide'; onStart(): void }
   | {
       kind: 'settings-choices';
       title: string;

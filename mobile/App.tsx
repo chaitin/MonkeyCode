@@ -62,6 +62,7 @@ import { ProjectScreen, type ProjectChoice } from './src/screens/ProjectScreen';
 import { ProjectsScreen } from './src/screens/ProjectsScreen';
 import { ProjectsManageScreen } from './src/screens/ProjectsManageScreen';
 import { DirectoryScreen } from './src/screens/DirectoryScreen';
+import { ScanGuideSheet } from './src/components/ScanLoginButton';
 import { WorkspaceScreen } from './src/screens/WorkspaceScreen';
 import { AppearanceScreen } from './src/screens/AppearanceScreen';
 import { RoleConfigScreen } from './src/screens/RoleConfigScreen';
@@ -1536,6 +1537,8 @@ function AppShell({
               dismissSheet();
             }}
           />
+        ) : shownSheet?.kind === 'scan-guide' ? (
+          <ScanGuideSheet onStart={shownSheet.onStart} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'server' ? (
           <ServerSheet
             serverUrl={shownSheet.serverUrl}
