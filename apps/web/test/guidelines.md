@@ -193,7 +193,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `cloud-computers-preview.html`：云电脑设备页的本地浏览器验收入口。
 - `cloud-computers-preview.tsx`：真实设备页与生产样式，账号 API 和宿主使用隔离替身；默认包含 8 台其他设备，`devices=many` 提供 24 台，`devices=none` 验证空态；`scene=mixed/deleted/empty`、`dark` 和 `lang=en` 验证设备排列、删除隐藏、状态与宽窄布局；混合场景包含有新版及已是最新的实例；默认详情含用量、计费与三条操作记录，`history=empty` 验证记录空态。不操作真实资源。
 
-- `expert-avatar-upload.browser.mjs`：真实 Chromium 验证 PNG 选图、WebP 缩放、保存回显及移除；检查浅色宽窗和深色窄窗布局，截图留在临时目录。
+- `expert-avatar-upload.browser.mjs`：真实 Chromium 验证 PNG 选图、WebP 缩放、保存回显及移除，覆盖浅色宽窗和深色窄窗。在冰川蓝宽窗与磨砂灰窄窗逐页签检查专家搜索文字与图标、计数的间距。截图留在临时目录。
 
 - `expert-avatar-upload.test.ts`：真实表单验证头像预览、创建、保留、替换、移除、准备中禁止提交、保存失败保留草稿、关闭和账号隔离；图片准备器验证格式、大小、等比缩放和位图释放。
 
