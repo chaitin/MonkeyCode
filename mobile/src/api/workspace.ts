@@ -215,6 +215,13 @@ export interface ReadWorkspaceParams {
   path: string;
 }
 
+export async function workspaceDownloadUrl(client: WorkspaceClient, params: ReadWorkspaceParams): Promise<string> {
+  const result = await client.request<unknown>('_monkeyai/workspace/link', {sessionId: params.sessionId, path: params.path, purpose: 'download'});
+  const url = asString(asRecord(result)?.url);
+  if (!url || !/^https?:\/\//i.test(url)) throw invalid(t('vx.noLinkUrl'));
+  return url;
+}
+
 /** 读一个文件；kind 决定界面怎么渲染，unavailable 时按 reason 出中文。 */
 export async function readWorkspace(
   client: WorkspaceClient,
@@ -537,4 +544,27 @@ export function describeWorkspaceError(error: unknown): string {
   }
   if (error instanceof Error && error.message) return error.message;
   return t('api.ws.readFailed');
+}
+
+export function describeDownloadFailure(stage: 'link'|'download'|'saving', error: unknown): string {
+  const e = asRecord(error);
+  const code = String(e?.code ?? '');
+  const message =
+    typeof error === 'string'
+      ? error
+      : error instanceof Error
+      ? error.message
+      : String(e?.message ?? '');
+  const http = /\bHTTP (\d{3})\b/i.exec(message)?.[1];
+  // 下载失败优先给可操作的原因；未知错误再附原始报错，便于定位设备/网络问题。
+  const known = Object.hasOwn(ERROR_TEXT, code) ? code : Object.keys(ERROR_TEXT).find(key => message === key);
+  const reason = known ? ERROR_TEXT[known]() : http === '403' ? t('api.ws.noPermission') : http ? 'HTTP ' + http :
+    /ENOSPC|no space left|out of space|空间不足/i.test(message) ? t('vx.downloadNoSpace') :
+    /timed? ?out|timeout|超时/i.test(message) ? t('api.shared.requestTimeout') :
+    /offline|not connected|network connection|unknownhost|network is unreachable|网络连接/i.test(message) ? t('api.shared.networkRetry') : '';
+  const label = t(stage === 'link' ? 'vx.downloadLinkFailed' : stage === 'saving' ? 'common.saveFailed' : 'vx.downloadFileFailed');
+  // 原始报错可能含签名链接或本地路径；这里按用户要求保留，截断超长文本避免撑坏弹层。
+  const raw = message.length > 600 ? message.slice(0, 600) + '…' : message;
+  const details = [reason, raw && raw !== reason && raw !== known ? raw : ''].filter(Boolean);
+  return details.length > 0 ? label + ' · ' + details.join(' · ') : label;
 }

@@ -9,7 +9,7 @@
  *             Authorization / Upload-Session-ID / Upload-Offset；见调研文档 §8.8.2。
  */
 
-import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
+import { DeviceEventEmitter, NativeEventEmitter, NativeModules, Platform } from 'react-native';
 
 import { logEvent } from '../log';
 import { bytesBucket } from '../log/redact';
@@ -57,6 +57,8 @@ export class FileTransferError extends Error {
 }
 
 interface NativeFileTransfer {
+  downloadDocument(name: string, url: string, transferId: string): Promise<SavedDocument | null>;
+  documentAction(uri:string,share:boolean):Promise<void>;
   /** iOS data-container root for this launch; it can change on app updates. */
   documentsDirectory?: string;
   pick(): Promise<PickedFile | null>;
@@ -119,7 +121,16 @@ function required(): NativeFileTransfer {
   return module;
 }
 
-/** 打开系统文件选择器；用户取消时返回 null。 */
+/** 仅在选定保存位置后开始报告进度；取消选择返回 false。 */
+export interface SavedDocument {uri:string;path:string}
+export const documentAction=(uri:string,share:boolean)=>required().documentAction(uri,share);
+export async function downloadDocument(name: string, url: string, id: string, progress: (received: number, total: number,phase:'download'|'saving') => void): Promise<SavedDocument|null> {
+  if (!/^https?:\/\//i.test(url) || !name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) throw new Error('invalid_file');
+  const emitter = Platform.OS === 'ios' ? new NativeEventEmitter(NativeModules.MonkeyFileTransfer) : DeviceEventEmitter;
+  const sub = emitter.addListener('MonkeyDocumentProgress', event => { if (event.id === id) progress(event.received, event.total,event.phase === 'saving'?'saving':'download'); });
+  try { return await required().downloadDocument(name, url, id); } finally { sub.remove(); }
+}
+
 export async function pickFile(): Promise<PickedFile | null> {
   return reportPick('file', async () => normalizePick(await required().pick(), 'file'));
 }

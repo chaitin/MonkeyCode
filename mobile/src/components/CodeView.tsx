@@ -109,7 +109,7 @@ export function CodeView({
         </View>
       ) : file.kind === 'unavailable' ? (
         <View testID="workspace-code-unavailable" style={styles.state}>
-          <Text style={styles.muted}>{unavailableText(file.reason)}</Text>
+          <Text style={styles.muted}>{file.reason === 'binary' || file.reason === 'too_large' ? t('vx.unpreviewableFileHint') : unavailableText(file.reason)}</Text>
         </View>
       ) : file.kind === 'image' ? (
         file.imageUrl ? (

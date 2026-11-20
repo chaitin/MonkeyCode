@@ -16,6 +16,7 @@ import React, {
 } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -90,6 +91,10 @@ import { t } from '../i18n';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomBarInset } from '../ui/keyboard';
 import { showToast } from '../ui/toast';
+import { downloadDocument } from '../native/file-transfer';
+import { describeDownloadFailure, workspaceDownloadUrl } from '../api/workspace';
+import { createDownloadState } from '../components/WorkspaceDownloadSheet';
+import { openSheet } from '../store/sheets';
 
 export interface WorkspaceScreenProps {
   machineId: string;
@@ -763,6 +768,8 @@ export function WorkspaceScreen({
   const [treeError, setTreeError] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [read, setRead] = useState<ReadState>(idleRead);
+  const [downloading, setDownloading] = useState(false);
+  const downloadPending = useRef(false);
   /** 连点两个文件时，只让最后一次读取落地。 */
   const readToken = useRef(0);
 
@@ -1082,9 +1089,36 @@ export function WorkspaceScreen({
         }}
       />
 
-      <Text style={styles.footnote}>
-        {t('vx.fileTreeHint')}
-      </Text>
+      <View style={[styles.fileFooter, { marginBottom: Platform.OS === 'ios' ? Math.min(insets.bottom, 12) : insets.bottom }]}>
+      {read.data && (read.data.kind !== 'unavailable' || read.data.reason === 'binary' || read.data.reason === 'too_large') && selectedPath && !read.loading && !read.error ? (
+        <HapticPressable testID="workspace-download" accessibilityRole="button"
+          accessibilityLabel={t('vx.downloadFile')} disabled={downloading}
+          accessibilityState={{ disabled: downloading, busy: downloading }} style={styles.downloadButton}
+          onPress={async () => {
+            if (downloadPending.current || !read.data) return;
+            downloadPending.current = true;
+            setDownloading(true);
+            const job = createDownloadState(selectedPath);
+            let shown = false;
+            let stage: 'link'|'download'|'saving' = 'link';
+            const show = () => {if (!shown) {shown = true; openSheet({kind:'workspace-download', name:baseName(selectedPath),job});}};
+            try {
+              if (Platform.OS === 'ios') show();
+              const url = await call(client => workspaceDownloadUrl(client, {sessionId,path:selectedPath}));
+              stage = 'download';
+              const saved = await downloadDocument(baseName(selectedPath),url,uuidV4(),(received,total,phase)=>{stage=phase;job.update({received,total,phase});show();});
+              if(saved){job.update({phase:'done',saved});show();} else job.update({phase:'cancelled'});
+            } catch (error) {
+              const failure = describeDownloadFailure(stage,error);
+              if(shown) job.update({phase:'failed',failure}); else showToast(failure);
+            }
+            finally { downloadPending.current = false; setDownloading(false); }
+          }}>
+          {downloading ? <ActivityIndicator size="small" color={theme.color.primary} /> : <Icon name="download" size={18} color={theme.color.primary} />}
+          <Text style={styles.retry}>{t('vx.downloadFile')}</Text>
+        </HapticPressable>
+      ) : <Text style={styles.fileFooterHint}>{t('vx.fileTreeHint')}</Text>}
+      </View>
     </View>
   );
 
@@ -1568,6 +1602,9 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md,
     },
 
+    fileFooter: { height: 44, flexShrink: 0, justifyContent: 'center' },
+    fileFooterHint: { ...theme.typography.caption, color: theme.color.textFaint, textAlign: 'center', paddingHorizontal: theme.space.md },
+    downloadButton: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.space.sm },
     footnote: {
       paddingHorizontal: theme.space.md,
       paddingTop: theme.space.sm,

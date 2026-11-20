@@ -13,6 +13,7 @@ import {
   baseName,
   changesWorkspace,
   countDiffLines,
+  describeDownloadFailure,
   describeWorkspaceError,
   diffWorkspace,
   listWorkspace,
@@ -495,5 +496,15 @@ describe('文案与路径工具', () => {
       '设备说了句话',
     );
     expect(describeWorkspaceError(null)).toBe('读取工作区失败');
+  });
+
+  it('下载失败保留原始报错，便于定位', () => {
+    const failure = describeDownloadFailure(
+      'download',
+      new Error('A TS error occurred: socket closed'),
+    );
+    expect(failure).toContain('无法开始下载');
+    expect(failure).toContain('A TS error occurred: socket closed');
+    expect(describeDownloadFailure('link', 'boom')).toContain('boom');
   });
 });

@@ -325,7 +325,7 @@ export function sheetAllowsBackdropDismiss(pageKey: string): boolean {
     授权页误关会让登录一直挂起；更新提示里有下载进度和待确认的安装，
     误触会丢进度。两者只接受右上角关闭。
   */
-  return !pageKey.endsWith(':webauth') && !pageKey.endsWith(':app-update');
+  return ![':webauth', ':app-update', ':workspace-download'].some(suffix => pageKey.endsWith(suffix));
 }
 
 export function NativePage({ pageKey }: { pageKey: string }) {

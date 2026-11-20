@@ -63,6 +63,7 @@ import { ProjectsScreen } from './src/screens/ProjectsScreen';
 import { ProjectsManageScreen } from './src/screens/ProjectsManageScreen';
 import { DirectoryScreen } from './src/screens/DirectoryScreen';
 import { ScanGuideSheet } from './src/components/ScanLoginButton';
+import { WorkspaceDownloadSheet } from './src/components/WorkspaceDownloadSheet';
 import { WorkspaceScreen } from './src/screens/WorkspaceScreen';
 import { AppearanceScreen } from './src/screens/AppearanceScreen';
 import { RoleConfigScreen } from './src/screens/RoleConfigScreen';
@@ -832,6 +833,7 @@ function AppShell({
         }
         // 弹层优先于页面返回：先收起它，再按一次才离开当前页
         if (route.name === 'sheet') {
+          if (route.kind === 'workspace-download') return true;
           /*
             弹层内容可能自带历史（授权页 WebView）。它先有机会消费这次返回：
             点进授权页的子页面之后按返回，应该后退一页而不是整个弹层消失。
@@ -1537,6 +1539,8 @@ function AppShell({
               dismissSheet();
             }}
           />
+        ) : shownSheet?.kind === 'workspace-download' ? (
+          <WorkspaceDownloadSheet name={shownSheet.name} job={shownSheet.job} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'scan-guide' ? (
           <ScanGuideSheet onStart={shownSheet.onStart} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'server' ? (
