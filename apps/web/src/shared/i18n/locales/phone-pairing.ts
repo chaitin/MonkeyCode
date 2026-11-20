@@ -5,6 +5,8 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const phonePairingZh = {
+  autoRemoteAfter: '当前没有可连接设备，手机登录成功后会开启本机远控。',
+  enableRemoteAfter: '扫码登录后 打开本机远控开关',
   title: '百智办公手机 APP',
   downloadTitle: '下载 APP',
   downloadBrowserPrefix: '手机浏览器访问',
@@ -24,6 +26,9 @@ export const phonePairingZh = {
   confirm: '验证并登录',
   waitingPhone: '已确认，正在等手机完成登录…',
   doneTitle: '手机端已登录',
+  doneTitleNamed: '手机端 {{deviceName}} 已登录',
+  doneRemoteOpenedNamed: '手机端 {{deviceName}} 已登录，本机远控开关已同步打开。',
+  doneRemoteOpened: '手机端已登录，本机远控开关已同步打开。',
   done: '配对完成。手机上已经可以直接使用，不需要再登录。',
   expiredTitle: '配对已超时',
   expired: '二维码或配对码已过期，请重新扫码登录。',
@@ -32,6 +37,8 @@ export const phonePairingZh = {
 } as const
 
 export const phonePairingEn = {
+  autoRemoteAfter: 'No devices are available. Remote access on this computer will turn on after mobile sign-in.',
+  enableRemoteAfter: 'Enable remote access on this computer after sign-in',
   title: 'MonkeyAI mobile app',
   downloadTitle: 'Download app',
   downloadBrowserPrefix: 'Visit',
@@ -51,6 +58,9 @@ export const phonePairingEn = {
   confirm: 'Verify and sign in',
   waitingPhone: 'Confirmed. Waiting for the phone to finish signing in…',
   doneTitle: 'Signed in on mobile',
+  doneTitleNamed: 'Signed in on {{deviceName}}',
+  doneRemoteOpenedNamed: 'Signed in on {{deviceName}}. Remote access on this computer is now enabled.',
+  doneRemoteOpened: 'Signed in on mobile. Remote access on this computer is now enabled.',
   done: 'Paired. The phone can be used right away without signing in again.',
   expiredTitle: 'Pairing timed out',
   expired: 'The QR code or pairing code has expired. Scan a new code to sign in again.',

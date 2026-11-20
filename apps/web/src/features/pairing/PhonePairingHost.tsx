@@ -7,11 +7,13 @@
 import { usePairingDialog } from './pairing-dialog'
 import { PhonePairingDialog } from './PhonePairingDialog'
 import { usePhonePairing } from './usePhonePairing'
+import { useAuth } from '@/entities/account/store'
 
 export function PhonePairingHost() {
   const open = usePairingDialog(state => state.open)
   const close = usePairingDialog(state => state.close)
-  return open ? <PhonePairingSession onClose={close} /> : null
+  const owner = useAuth(s => JSON.stringify([s.account?.server.url, s.account?.id]))
+  return open ? <PhonePairingSession key={owner} onClose={close} /> : null
 }
 
 /**
@@ -19,6 +21,6 @@ export function PhonePairingHost() {
  * 未扫码的码交给 usePhonePairing 的缓存在下次打开时复用。
  */
 function PhonePairingSession({ onClose }: { onClose(): void }) {
-  const { session, phase, device, approve } = usePhonePairing()
-  return <PhonePairingDialog phase={phase} session={session} device={device} onApprove={approve} onClose={onClose} />
+  const { session, phase, device, deviceName, approve } = usePhonePairing()
+  return <PhonePairingDialog phase={phase} session={session} device={device} deviceName={deviceName} onApprove={approve} onClose={onClose} />
 }

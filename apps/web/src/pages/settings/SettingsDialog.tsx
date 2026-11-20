@@ -16,6 +16,7 @@ import { cn } from '@monkeyai/ui/lib/utils'
 import { SETTINGS_SECTION_GROUPS, SETTINGS_SECTIONS } from '@/features/settings/sections'
 import { host, windowTarget } from '@/services/host'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
+import { PHONE_PAIRING_DESTINATION, usePairingDialog } from '@/features/pairing/pairing-dialog'
 import { useUpdateStatus } from '@/features/updates/useUpdateStatus'
 import { UpdateBadge } from '@/features/updates/UpdateBadge'
 import { SettingsSection } from './SettingsSection'
@@ -41,7 +42,9 @@ export function SettingsDialog() {
     return () => observer.disconnect()
   }, [section])
   useEffect(() => host.applicationSettings?.onOpen(value => {
-    if (!remote) show(SETTINGS_SECTIONS.find(item => item.id === value)?.id ?? 'account')
+    if (remote) return
+    if (value === PHONE_PAIRING_DESTINATION) usePairingDialog.getState().receive()
+    else show(SETTINGS_SECTIONS.find(item => item.id === value)?.id ?? 'account')
   }), [show, remote])
   useEffect(() => {
     if (remote && isOpen && host.applicationSettings) { close(); show(section) }
