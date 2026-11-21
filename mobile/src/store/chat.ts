@@ -3320,7 +3320,17 @@ export function useChat(
       try {
         return await runtime.service.fileLink(ref);
       } catch (error) {
-        log.warn('换取文件链接失败', describeError(error));
+        /*
+          把校验器给出的具体原因一起写进日志：附件显示「无法加载」时，
+          只看 describeError 通常是一句泛泛的「文件链接无效」，
+          分不清是设备没返回、还是 claims 与本次请求对不上。
+        */
+        const reason = (error as { reason?: string }).reason;
+        log.warn('换取文件链接失败', {
+          error: describeError(error),
+          reason,
+          machineId: active?.machineId,
+        });
         return null;
       }
     },

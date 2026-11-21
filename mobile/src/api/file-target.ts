@@ -36,8 +36,16 @@ const MAX_TTL_SECONDS = 300;
 /** grant 三段中 claims 的 base64url 长度上限，防止拿超大载荷撑内存 */
 const MAX_CLAIMS_CHARS = 12 * 1024;
 
-function invalid(): Error {
-  return new Error(t('vx.invalidFileLink'));
+/**
+ * 校验失败的统一出口。
+ *
+ * reason 只进日志与开发排查，界面仍显示一句人话——但排查时「到底是哪一步
+ * 没过」值千金，不写就只能靠猜。
+ */
+function invalid(reason: string): Error {
+  const error = new Error(t('vx.invalidFileLink'));
+  (error as Error & { reason?: string }).reason = reason;
+  return error;
 }
 
 /** httpBase 必须指向本设备的代理前缀，否则不可能是我们的地址。 */
@@ -46,7 +54,7 @@ function checkedBase(httpBase: string, machineId: string): URL {
   try {
     base = new URL(httpBase);
   } catch {
-    throw invalid();
+    throw invalid('httpBase: 不是合法 URL');
   }
   const proxyPath = `/api/v1/endpoints/${machineId}/proxy/`;
   if (
@@ -57,7 +65,7 @@ function checkedBase(httpBase: string, machineId: string): URL {
     base.hash ||
     !base.pathname.endsWith(proxyPath)
   ) {
-    throw invalid();
+    throw invalid(`httpBase: 不是本设备代理前缀 ${base.pathname}`);
   }
   return base;
 }
@@ -84,12 +92,12 @@ function decodeClaims(segment: string): string {
       codePoint = first & 0x07;
       width = 4;
     } else {
-      throw invalid();
+      throw invalid('claims: 非法 UTF-8');
     }
-    if (index + width > bytes.length) throw invalid();
+    if (index + width > bytes.length) throw invalid('claims: 截断');
     for (let offset = 1; offset < width; offset += 1) {
       const next = bytes[index + offset];
-      if ((next & 0xc0) !== 0x80) throw invalid();
+      if ((next & 0xc0) !== 0x80) throw invalid('claims: 续字节非法');
       codePoint = (codePoint << 6) | (next & 0x3f);
     }
     text += String.fromCodePoint(codePoint);
@@ -122,13 +130,13 @@ function checkedRemoteTarget(
     typeof raw.url !== 'string' ||
     raw.url.length > 32 * 1024
   ) {
-    throw invalid();
+    throw invalid('grant: 字段类型或 TTL 越界');
   }
   let address: URL;
   try {
     address = new URL(raw.url);
   } catch {
-    throw invalid();
+    throw invalid('grant: url 不是合法 URL');
   }
   if (
     address.username ||
@@ -136,7 +144,7 @@ function checkedRemoteTarget(
     address.search ||
     address.hash
   ) {
-    throw invalid();
+    throw invalid('grant: url 带凭据/查询/片段');
   }
   /*
     签发链接的前缀固定是 /endpoints/{machineId}/files/。这里不比对 origin：
@@ -145,7 +153,9 @@ function checkedRemoteTarget(
     校验过的 httpBase 下，所以 origin 只影响凭据提取，不影响请求去向。
   */
   const prefix = `/endpoints/${ref.machineId}/files/`;
-  if (!address.pathname.startsWith(prefix)) throw invalid();
+  if (!address.pathname.startsWith(prefix)) {
+    throw invalid(`grant: 路径不在 ${prefix} 下，实际 ${address.pathname.slice(0, 80)}`);
+  }
   const [grant, ...parts] = address.pathname.slice(prefix.length).split('/');
   const segments = grant?.split('.') ?? [];
   if (
@@ -155,7 +165,7 @@ function checkedRemoteTarget(
     segments[1].length > MAX_CLAIMS_CHARS ||
     !/^[A-Za-z0-9_-]{86}$/.test(segments[2])
   ) {
-    throw invalid();
+    throw invalid('grant: 段数/前缀/签名长度不符');
   }
   let path: string;
   let claims: Record<string, unknown>;
@@ -166,17 +176,21 @@ function checkedRemoteTarget(
         part => !part || part === '.' || part === '..' || /[/\\\u0000-\u001f\u007f]/.test(part),
       )
     ) {
-      throw invalid();
+      throw invalid('grant: 路径分段非法');
     }
     path = decoded.join('/');
     const parsed: unknown = JSON.parse(decodeClaims(segments[1]));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw invalid();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw invalid('grant: claims 不是对象');
+    }
     claims = parsed as Record<string, unknown>;
   } catch {
-    throw invalid();
+    throw invalid('grant: claims 解析失败');
   }
   const auth = claims.authorization;
-  if (!auth || typeof auth !== 'object' || Array.isArray(auth)) throw invalid();
+  if (!auth || typeof auth !== 'object' || Array.isArray(auth)) {
+    throw invalid('grant: 缺少 authorization');
+  }
   const authority = auth as Record<string, unknown>;
   /*
     claims 必须与本次请求逐项一致：设备可能返回另一个会话、另一份文件的链接，
@@ -193,7 +207,7 @@ function checkedRemoteTarget(
     authority.owner_user_id !== ref.userId ||
     authority.machine_id !== ref.machineId
   ) {
-    throw invalid();
+    throw invalid('claims: 与本次请求的设备/会话/路径/用途不一致');
   }
   const encodedPath = path.split('/').map(encodeURIComponent).join('/');
   return {
@@ -220,11 +234,13 @@ export function fileTarget(
     expected?: DeviceFileRef;
   },
 ): FileTarget {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalid('响应不是对象');
+  }
   const raw = value as Record<string, unknown>;
   const url = raw.url;
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
-    throw invalid();
+    throw invalid('响应缺少 http(s) url');
   }
   // 本地 runtime：签名在路径里，不需要票据
   if (raw.fileRef === undefined) {
@@ -237,7 +253,7 @@ export function fileTarget(
   }
   const ref = parseDeviceFileRef(raw.fileRef);
   if (options.expected && deviceFileKeyOf(ref) !== deviceFileKeyOf(options.expected)) {
-    throw invalid();
+    throw invalid('响应与期望的 fileRef 不一致');
   }
   return checkedRemoteTarget(
     raw,
