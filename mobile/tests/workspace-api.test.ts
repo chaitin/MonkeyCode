@@ -306,7 +306,8 @@ describe('readWorkspace', () => {
       sessionId: SESSION,
       path: 'a.png',
     });
-    expect(file.imageUrl).toBe('http://device/files/a.png');
+    // 服务端仍可能返回 image（旧版本/小图），解析时归到 linkUrl 上
+    expect(file.linkUrl).toBe('http://device/files/a.png');
   });
 
   it('未知 kind 报 invalid_response', async () => {

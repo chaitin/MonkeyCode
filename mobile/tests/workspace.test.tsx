@@ -61,7 +61,9 @@ type Handler = (params: Record<string, unknown>) => unknown;
 
 interface Fixture {
   list?: unknown | Handler;
+  stat?: unknown | Handler;
   read?: unknown | Handler;
+  link?: unknown | Handler;
   changes?: unknown | Handler;
   diff?: unknown | Handler;
 }
@@ -85,8 +87,12 @@ function fakeClient(fixture: Fixture): AcpClient {
       switch (method) {
         case '_monkeyai/workspace/list':
           return resolve(fixture.list, args);
+        case '_monkeyai/workspace/stat':
+          return resolve(fixture.stat, args);
         case '_monkeyai/workspace/read':
           return resolve(fixture.read, args);
+        case '_monkeyai/workspace/link':
+          return resolve(fixture.link, args);
         case '_monkeyai/workspace/changes':
           return resolve(fixture.changes, args);
         case '_monkeyai/workspace/diff':
@@ -273,9 +279,24 @@ describe('文件段', () => {
     return {
       list: (params: Record<string, unknown>) =>
         params.path === 'src' ? SRC_LISTING : ROOT_LISTING,
+      /*
+        stat 决定取数通道：图片与超过 512 KiB 的文本都走 link，正文不进 ACP。
+        拿不到 stat 时按格式判断，所以这里给一个正常的小文本返回值兜底。
+      */
+      stat: (params: Record<string, unknown>) => {
+        const path = params.path as string;
+        if (path === 'missing.ts') return { path, exists: false, size: 0, mtimeMs: 0 };
+        return { path, exists: true, size: 1024, mtimeMs: 0 };
+      },
+      link: (params: Record<string, unknown>) => ({
+        url: `http://device/files/${String(params.path)}`,
+        expires_in: 300,
+        expires_at: new Date(Date.now() + 300_000).toISOString(),
+      }),
       read: (params: Record<string, unknown>) => {
         const path = params.path as string;
         if (path === 'logo.png') {
+          // 新路径下图片走 link，read 不该被调用；留着是为了兜旧服务端
           return {
             path,
             kind: 'image',

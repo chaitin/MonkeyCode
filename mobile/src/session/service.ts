@@ -367,17 +367,21 @@ export class AcpSessionService implements SessionService {
    * 与 fileLink 的区别只在协议方法：远程模式返回的同样是 filegrant，本地模式
    * 返回带签名的 /files/ 地址。两者都由 fileTarget 归一。
    */
-  async downloadTarget(sessionId: string, path: string): Promise<FileTarget> {
+  async downloadTarget(
+    sessionId: string,
+    path: string,
+    purpose: 'download' | 'resource' = 'download',
+  ): Promise<FileTarget> {
     const result = await this.client.request<unknown>('_monkeyai/workspace/link', {
       sessionId,
       path,
-      purpose: 'download',
+      purpose,
     });
     const ticket = await this.getTicket();
     return fileTarget(result, {
       httpBase: ticket.httpBase,
       ticket: ticket.ticket,
-      purpose: 'download',
+      purpose,
     });
   }
 

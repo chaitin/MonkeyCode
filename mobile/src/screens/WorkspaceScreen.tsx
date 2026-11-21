@@ -93,7 +93,12 @@ import { useBottomBarInset } from '../ui/keyboard';
 import { showToast } from '../ui/toast';
 import { downloadDocument, openRemoteDocument } from '../native/file-transfer';
 import type { FileTarget } from '../api/file-target';
-import { describeDownloadFailure, workspaceDownloadUrl } from '../api/workspace';
+import { canPreview, fetchViaLink } from '../lib/workspace-preview';
+import {
+  describeDownloadFailure,
+  statWorkspace,
+  workspaceDownloadUrl,
+} from '../api/workspace';
 import { createDownloadState } from '../components/WorkspaceDownloadSheet';
 import { openSheet } from '../store/sheets';
 
@@ -763,12 +768,15 @@ export function WorkspaceScreen({
    * 保证老版本执行端仍能下载。
    */
   const downloadTarget = useCallback(
-    async (path: string): Promise<FileTarget> => {
+    async (
+      path: string,
+      purpose: 'download' | 'resource' = 'download',
+    ): Promise<FileTarget> => {
       const runtime = runtimeRef.current;
       if (!runtime) throw new Error(t('uiX.deviceNotReady'));
       await ensureConnected(runtime);
       if (runtime.service.downloadTarget) {
-        return runtime.service.downloadTarget(sessionId, path);
+        return runtime.service.downloadTarget(sessionId, path, purpose);
       }
       const url = await workspaceDownloadUrl(runtime.client, {
         sessionId,
@@ -861,12 +869,62 @@ export function WorkspaceScreen({
     [call, sessionId],
   );
 
+  /**
+   * 读一个文件用于预览。
+   *
+   * 先 stat 量大小，再决定走哪条通道：
+   *   - 常见文本格式且不超过 512 KiB → workspace/read，把正文拉上来逐行渲染；
+   *   - 其余（二进制、图片、超大文本）→ link，只签一个地址交给 HTTP 数据面。
+   *
+   * 后一条是这次改动的重点：read 会把整个文件塞进 JSON 走 ACP 回环，图片还会
+   * base64 膨胀 33%。点一张稍大的图就能把这 条连接拖断，表现为整个工作区
+   * 报「设备连接已断开」。
+   */
   const readFile = useCallback(
     async (path: string): Promise<void> => {
       const token = readToken.current + 1;
       readToken.current = token;
       setRead({ loading: true, error: null, data: null });
       try {
+        // stat 失败不阻断预览：拿不到大小就只按扩展名判断
+        const stat = await call(client =>
+          statWorkspace(client, { sessionId, path }),
+        ).catch(() => null);
+        if (readToken.current !== token) return;
+        if (stat && !stat.exists) {
+          setRead({
+            loading: false,
+            error: null,
+            data: { path, kind: 'unavailable', reason: 'missing' },
+          });
+          return;
+        }
+        /*
+          取数通道与能否预览分开判断：
+            fetchViaLink 决定正文走 ACP 还是签 link 走 HTTP；
+            canPreview 决定界面能不能渲染它。
+          一份 800 KiB 的 markdown 两者组合是「走 link 且可预览」，zip 是
+          「走 link 且不可预览」。
+        */
+        if (fetchViaLink(path, stat?.size)) {
+          const target = await downloadTarget(path, 'resource');
+          if (readToken.current !== token) return;
+          setRead({
+            loading: false,
+            error: null,
+            data: {
+              path,
+              kind: 'link',
+              linkUrl: target.url,
+              linkHeaders: target.authorization
+                ? { Authorization: target.authorization }
+                : undefined,
+              size: stat?.size,
+              previewable: canPreview(path),
+            },
+          });
+          return;
+        }
         const data = await call(client =>
           readWorkspace(client, { sessionId, path }),
         );
@@ -881,7 +939,7 @@ export function WorkspaceScreen({
         });
       }
     },
-    [call, sessionId],
+    [call, downloadTarget, sessionId],
   );
 
   /**

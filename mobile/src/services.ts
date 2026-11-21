@@ -219,7 +219,11 @@ export interface SessionService {
    * 与 fileLink 的区别只在协议方法：远程模式返回 filegrant，本地模式返回
    * 带签名的 /files/ 地址；两者都由同一个校验器归一。
    */
-  downloadTarget?(sessionId: string, path: string): Promise<FileTarget>;
+  downloadTarget?(
+    sessionId: string,
+    path: string,
+    purpose?: 'download' | 'resource',
+  ): Promise<FileTarget>;
   history(
     sessionId: string,
     limit?: number,

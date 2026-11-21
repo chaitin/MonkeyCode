@@ -49,6 +49,7 @@ export type WorkspaceReadKind =
   | 'html'
   | 'markdown'
   | 'image'
+  | 'link'
   | 'unavailable';
 
 /** 不可预览的原因；界面按它给中文。 */
@@ -63,8 +64,34 @@ export interface WorkspaceRead {
   kind: WorkspaceReadKind;
   /** 仅 unavailable 时有值；未知原因也原样透传 */
   reason?: string;
-  /** 仅 image 时有值 */
-  imageUrl?: string;
+  /**
+   * 仅 kind === 'link' 时有值：直接交给 <Image source> 或下载器的地址。
+   *
+   * 非文本格式或超过 INLINE_PREVIEW_MAX_BYTES 的文件不走 workspace/read
+   * 的正文通道——服务端会把整个文件塞进 JSON 走 ACP 回环，图片还会 base64
+   * 膨胀 33%，大文件足以把连接拖垮。这种情况改为先签一个 link 再交给
+   * HTTP 数据面。
+   *
+   * **取数方式与能否预览是两件事**：一份 800 KiB 的 markdown 仍然支持预览，
+   * 只是正文不该走 ACP；一份 zip 走 link 且不支持预览。见 canPreview。
+   */
+  linkUrl?: string;
+  /**
+   * linkUrl 需要的请求头。
+   *
+   * 远程执行设备签的 grant 必须带设备票据才读得到；本机 runtime 的签名链接
+   * 靠路径里的 HMAC 授权，这里为空。
+   */
+  linkHeaders?: Record<string, string>;
+  /** 仅 kind === 'link' 时有值：文件大小，界面用来提示为什么没有内联展示 */
+  size?: number;
+  /**
+   * 仅 kind === 'link' 时有值：这个格式能不能在应用内预览。
+   *
+   * 与 linkUrl 存在与否无关——大文本也走 link，但仍然可以预览；zip、pdf
+   * 这类走 link 且不可预览。界面据此决定渲染还是提示。
+   */
+  previewable?: boolean;
   /** 仅 text / html / markdown 时有值，可以是空串 */
   content?: string;
 }
@@ -251,10 +278,46 @@ export async function readWorkspace(
   const reason = asString(record.reason);
   if (reason) read.reason = reason;
   const imageUrl = asString(record.imageUrl);
-  if (imageUrl) read.imageUrl = imageUrl;
+  if (imageUrl) read.linkUrl = imageUrl;
   const content = asString(record.content);
   if (content !== null) read.content = content;
   return read;
+}
+
+/**
+ * 文件大小与修改时间（`_monkeyai/workspace/stat`）。
+ *
+ * 预览前先量一次：超过内联上限的文件直接走 link，不必把正文读上来。
+ * stat 只回轻量字段，比 read 便宜得多。
+ */
+export interface WorkspaceStat {
+  path: string;
+  exists: boolean;
+  size: number;
+  mtimeMs: number;
+}
+
+export async function statWorkspace(
+  client: WorkspaceClient,
+  params: ReadWorkspaceParams,
+): Promise<WorkspaceStat> {
+  const result = await client.request<unknown>('_monkeyai/workspace/stat', {
+    sessionId: requireSessionId(params.sessionId),
+    path: params.path,
+  });
+  const record = asRecord(result);
+  if (!record) return { path: params.path, exists: false, size: 0, mtimeMs: 0 };
+  const size = typeof record.size === 'number' && record.size >= 0 ? record.size : 0;
+  const mtimeMs =
+    typeof record.mtimeMs === 'number' && Number.isFinite(record.mtimeMs)
+      ? record.mtimeMs
+      : 0;
+  return {
+    path: asString(record.path) ?? params.path,
+    exists: record.exists === true,
+    size,
+    mtimeMs,
+  };
 }
 
 export interface ChangesWorkspaceParams {
