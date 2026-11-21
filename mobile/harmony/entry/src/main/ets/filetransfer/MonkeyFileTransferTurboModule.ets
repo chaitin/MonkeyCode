@@ -536,7 +536,16 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
       this.ctx.rnInstance.emitDeviceEvent('MonkeyDocumentProgress', {id: transferId, received, total});
     };
     progress(0, -1);
-    const file = fileIo.openSync(target, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    /*
+      必须带 CREATE：这个函数同时服务两条路径 —— downloadDocument 的 target 是
+      picker 返回的 URI（文件已存在，TRUNC 足够），而 openRemoteDocument /
+      cacheRemoteImage 的 target 是沙箱里的新路径（文件还不存在）。少了 CREATE
+      前者正常、后者直接抛错，表现就是「下载能用、打开和预览全失败」。
+    */
+    const file = fileIo.openSync(
+      target,
+      fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC,
+    );
     const req = http.createHttp();
     pinnedTls.prepare(this.ctx.uiAbilityContext);
     const downloadOptions: http.HttpRequestOptions = {
@@ -603,8 +612,18 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
       if (separator <= 0) continue;
       const created = Number(entry.slice(0, separator));
       if (!Number.isFinite(created) || created > cutoff) continue;
+      const path = `${root}/${entry}`;
       try {
-        fileIo.rmdirSync(`${root}/${entry}`);
+        /*
+          这个目录同时装文件和子目录：openRemoteDocument / cacheRemoteImage 存
+          单个文件，stageForAction 存「时间戳-随机」子目录。rmdirSync 只能删目录，
+          对文件会抛错，所以先看类型再选删除方式，否则缓存永远清不掉。
+        */
+        if (fileIo.lstatSync(path).isDirectory()) {
+          fileIo.rmdirSync(path);
+        } else {
+          fileIo.unlinkSync(path);
+        }
       } catch {
         /* 删不掉不影响本次操作 */
       }
