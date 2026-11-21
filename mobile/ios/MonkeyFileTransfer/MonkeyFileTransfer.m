@@ -19,11 +19,24 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTEventEmitter.h>
 
-// 父类必须是 RCTEventEmitter：要往 JS 发上传进度事件
+/*
+  桥接签名必须与 Swift 方法逐参数一致。
+
+  RCT_EXTERN_METHOD 展开后是 `NSSelectorFromString("name:url:transferId:...")`，
+  RN 再拿这个 selector 去类里找实现。Swift 侧加了参数而这里没同步，就会报
+  「method signature ... can not be found in the Objective-C definition」，
+  该方法在 JS 侧直接不可用。
+
+  改动 Swift 方法签名时，这里必须一起改。
+*/
 @interface RCT_EXTERN_MODULE(MonkeyFileTransfer, RCTEventEmitter)
 RCT_EXTERN_METHOD(documentAction:(NSString *)uri share:(BOOL)share resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 
-RCT_EXTERN_METHOD(downloadDocument:(NSString *)name url:(NSString *)url transferId:(NSString *)transferId resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(downloadDocument:(NSString *)name url:(NSString *)url transferId:(NSString *)transferId authorization:(NSString *)authorization resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(openRemoteDocument:(NSString *)name url:(NSString *)url transferId:(NSString *)transferId authorization:(NSString *)authorization resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(cacheRemoteImage:(NSString *)name url:(NSString *)url transferId:(NSString *)transferId authorization:(NSString *)authorization resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 
 RCT_EXTERN_METHOD(pick:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)
