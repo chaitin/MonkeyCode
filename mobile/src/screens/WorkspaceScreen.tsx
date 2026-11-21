@@ -91,7 +91,8 @@ import { t } from '../i18n';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomBarInset } from '../ui/keyboard';
 import { showToast } from '../ui/toast';
-import { downloadDocument } from '../native/file-transfer';
+import { downloadDocument, openRemoteDocument } from '../native/file-transfer';
+import type { FileTarget } from '../api/file-target';
 import { describeDownloadFailure, workspaceDownloadUrl } from '../api/workspace';
 import { createDownloadState } from '../components/WorkspaceDownloadSheet';
 import { openSheet } from '../store/sheets';
@@ -754,6 +755,30 @@ export function WorkspaceScreen({
     [],
   );
 
+  /**
+   * 取一次文件的下载目标（地址 + 可选认证头）。
+   *
+   * 远程设备返回的 grant 需要校验并归一到本机代理前缀，这部分在 service 里做
+   * （见 src/api/file-target.ts）；服务端不支持这条通道时退回旧的签名链接，
+   * 保证老版本执行端仍能下载。
+   */
+  const downloadTarget = useCallback(
+    async (path: string): Promise<FileTarget> => {
+      const runtime = runtimeRef.current;
+      if (!runtime) throw new Error(t('uiX.deviceNotReady'));
+      await ensureConnected(runtime);
+      if (runtime.service.downloadTarget) {
+        return runtime.service.downloadTarget(sessionId, path);
+      }
+      const url = await workspaceDownloadUrl(runtime.client, {
+        sessionId,
+        path,
+      });
+      return { url };
+    },
+    [sessionId],
+  );
+
   /* -- 文件段 -- */
   const [rootEntries, setRootEntries] = useState<WorkspaceEntry[]>([]);
   const [children, setChildren] = useState<Record<string, WorkspaceEntry[]>>(
@@ -768,7 +793,15 @@ export function WorkspaceScreen({
   const [treeError, setTreeError] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [read, setRead] = useState<ReadState>(idleRead);
-  const [downloading, setDownloading] = useState(false);
+  const [busy, setBusy] = useState<'open' | 'save' | null>(null);
+  /**
+   * 是否提供【打开】。
+   *
+   * 鸿蒙暂时不提供：那里没有「按类型打开任意文件」的通用入口（图库只声明
+   * photoPicker，文件管理的 FileOpen 只覆盖压缩包），点了必然落到「没有能
+   * 打开此类文件的应用」。等系统或目标应用补齐能力再放开。
+   */
+  const canOpenFile = String(Platform.OS) !== 'harmony';
   const downloadPending = useRef(false);
   /** 连点两个文件时，只让最后一次读取落地。 */
   const readToken = useRef(0);
@@ -849,6 +882,87 @@ export function WorkspaceScreen({
       }
     },
     [call, sessionId],
+  );
+
+  /**
+   * 打开 / 下载当前选中的文件。
+   *
+   * 两个动作共用「取下载目标」这一段，差别只在落地与后续：
+   *   open - 下到缓存并交给外部应用，不弹保存位置选择器；
+   *   save - 让用户选保存位置，再在弹层里分享或去文件管理器定位。
+   *
+   * 下载目标由 service.downloadTarget 给出：远程设备签的 grant 会被校验并
+   * 归一到本机代理前缀，同时带上设备票据，与桌面端走同一条路径。
+   */
+  const runFileAction = useCallback(
+    async (mode: 'open' | 'save'): Promise<void> => {
+      const path = selectedPath;
+      if (downloadPending.current || !path) return;
+      downloadPending.current = true;
+      setBusy(mode);
+      try {
+        const target = await downloadTarget(path);
+        if (mode === 'open') {
+          /*
+            打开失败时才提示。注意鸿蒙的兜底：原生侧找不到应用会把文件管理器
+            定位到已下载的缓存副本并正常返回，不算失败，不要弹提示。
+
+            真正失败（下载出错、连文件管理器都拉不起）时，提示里引导用户改用
+            【下载】把文件存到自己选定的位置。
+          */
+          try {
+            await openRemoteDocument(
+              baseName(path),
+              target.url,
+              uuidV4(),
+              () => undefined,
+              target.authorization,
+            );
+          } catch (error) {
+            showToast(describeDownloadFailure('open', error));
+          }
+          return;
+        }
+        const job = createDownloadState(path);
+        let shown = false;
+        let stage: 'link' | 'download' | 'saving' = 'link';
+        const show = () => {
+          if (shown) return;
+          shown = true;
+          openSheet({ kind: 'workspace-download', name: baseName(path), job });
+        };
+        try {
+          // iOS 的保存选择器是系统模态，会盖住进度；先弹层再选目录
+          if (Platform.OS === 'ios') show();
+          stage = 'download';
+          const saved = await downloadDocument(
+            baseName(path),
+            target.url,
+            uuidV4(),
+            (received, total, phase) => {
+              stage = phase;
+              job.update({ received, total, phase });
+              show();
+            },
+            target.authorization,
+          );
+          if (saved) {
+            job.update({ phase: 'done', saved });
+            show();
+          } else job.update({ phase: 'cancelled' });
+        } catch (error) {
+          const failure = describeDownloadFailure(stage, error);
+          if (shown) job.update({ phase: 'failed', failure });
+          else showToast(failure);
+        }
+      } catch (error) {
+        showToast(describeDownloadFailure('link', error));
+      } finally {
+        downloadPending.current = false;
+        setBusy(null);
+      }
+    },
+    [downloadTarget, selectedPath],
   );
 
   /** 目录点一下展开 / 收起；文件点一下读内容。 */
@@ -1091,32 +1205,43 @@ export function WorkspaceScreen({
 
       <View style={[styles.fileFooter, { marginBottom: Platform.OS === 'ios' ? Math.min(insets.bottom, 12) : insets.bottom }]}>
       {read.data && (read.data.kind !== 'unavailable' || read.data.reason === 'binary' || read.data.reason === 'too_large') && selectedPath && !read.loading && !read.error ? (
-        <HapticPressable testID="workspace-download" accessibilityRole="button"
-          accessibilityLabel={t('vx.downloadFile')} disabled={downloading}
-          accessibilityState={{ disabled: downloading, busy: downloading }} style={styles.downloadButton}
-          onPress={async () => {
-            if (downloadPending.current || !read.data) return;
-            downloadPending.current = true;
-            setDownloading(true);
-            const job = createDownloadState(selectedPath);
-            let shown = false;
-            let stage: 'link'|'download'|'saving' = 'link';
-            const show = () => {if (!shown) {shown = true; openSheet({kind:'workspace-download', name:baseName(selectedPath),job});}};
-            try {
-              if (Platform.OS === 'ios') show();
-              const url = await call(client => workspaceDownloadUrl(client, {sessionId,path:selectedPath}));
-              stage = 'download';
-              const saved = await downloadDocument(baseName(selectedPath),url,uuidV4(),(received,total,phase)=>{stage=phase;job.update({received,total,phase});show();});
-              if(saved){job.update({phase:'done',saved});show();} else job.update({phase:'cancelled'});
-            } catch (error) {
-              const failure = describeDownloadFailure(stage,error);
-              if(shown) job.update({phase:'failed',failure}); else showToast(failure);
-            }
-            finally { downloadPending.current = false; setDownloading(false); }
-          }}>
-          {downloading ? <ActivityIndicator size="small" color={theme.color.primary} /> : <Icon name="download" size={18} color={theme.color.primary} />}
-          <Text style={styles.retry}>{t('vx.downloadFile')}</Text>
-        </HapticPressable>
+        /*
+          【打开】【下载】并排。
+
+          两者都要先拿签名 URL 再下字节，区别只在落地位置和后续动作：
+            打开 - 下到应用缓存，直接交给外部应用，不打断用户；
+            下载 - 让用户选保存位置，再在弹层里分享或去文件管理器定位。
+
+          iOS 的下载弹层同时承担「进度可见」：它在选目录之前就要出现，否则
+          用户会以为长按没反应（iOS 选目录是系统模态，会把进度盖住）。
+
+          鸿蒙暂不提供【打开】：那里没有通用的「按类型打开任意文件」入口——
+          图库只声明了 photoPicker（选图，不吃 file:// URI），文件管理的
+          FileOpen 只覆盖压缩包，startAbility 对图片必定 16000019。等系统侧
+          或目标应用补齐能力再放开，只留【下载】。
+        */
+        <View style={styles.downloadRow}>
+          {canOpenFile ? (
+            <HapticPressable testID="workspace-open" accessibilityRole="button"
+              accessibilityLabel={t('vx.openFile')} disabled={busy !== null}
+              accessibilityState={{ disabled: busy !== null, busy: busy === 'open' }} style={styles.downloadButton}
+              onPress={() => runFileAction('open')}>
+              {busy === 'open'
+                ? <ActivityIndicator size="small" color={theme.color.primary} />
+                : <Icon name="external-link" size={18} color={theme.color.primary} />}
+              <Text style={styles.retry}>{t('vx.openFile')}</Text>
+            </HapticPressable>
+          ) : null}
+          <HapticPressable testID="workspace-download" accessibilityRole="button"
+            accessibilityLabel={t('vx.downloadFile')} disabled={busy !== null}
+            accessibilityState={{ disabled: busy !== null, busy: busy === 'save' }} style={styles.downloadButton}
+            onPress={() => runFileAction('save')}>
+            {busy === 'save'
+              ? <ActivityIndicator size="small" color={theme.color.primary} />
+              : <Icon name="download" size={18} color={theme.color.primary} />}
+            <Text style={styles.retry}>{t('vx.downloadFile')}</Text>
+          </HapticPressable>
+        </View>
       ) : <Text style={styles.fileFooterHint}>{t('vx.fileTreeHint')}</Text>}
       </View>
     </View>
@@ -1604,6 +1729,8 @@ const makeStyles = (theme: Theme) =>
     fileFooter: { height: 44, flexShrink: 0, justifyContent: 'center' },
     fileFooterHint: { ...theme.typography.caption, color: theme.color.textFaint, textAlign: 'center', paddingHorizontal: theme.space.md },
     downloadButton: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.space.sm },
+    /** 【打开】【下载】并排；两个都只是文字加图标，不铺底色，避免抢预览区。 */
+    downloadRow: { flexDirection: 'row', gap: theme.space.sm, flex: 1 },
     footnote: {
       paddingHorizontal: theme.space.md,
       paddingTop: theme.space.sm,

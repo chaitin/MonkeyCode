@@ -120,7 +120,20 @@ export function WorkspaceDownloadSheet({
             : percent + '%'}
         </Text>
         <View style={styles.actions}>
-          {[true, false].map(share => (
+          {[true, false].map(share => {
+            /*
+              第二个按钮三端统一成「打开下载目录」。
+
+              下载是把文件存到用户选定的位置，用户接下来要的往往是「文件在哪」，
+              不是「用哪个应用预览」。各端能用的入口不同：
+                鸿蒙 - filemanager://openDirectory，能直接选中该文件；
+                安卓 - ACTION_OPEN_DOCUMENT + EXTRA_INITIAL_URI，定位到所在目录；
+                iOS  - shareddocuments://，只能进「文件」app 让用户自己找。
+
+              想直接看内容请用工作区页脚的【打开】。
+            */
+            const openFolder = !share;
+            return (
             <HapticPressable
               key={String(share)}
               accessibilityRole="button"
@@ -154,7 +167,7 @@ export function WorkspaceDownloadSheet({
               }}
             >
               <Icon
-                name={share ? 'share' : 'external-link'}
+                name={share ? 'share' : openFolder ? 'folder-open' : 'external-link'}
                 size={16}
                 color={share ? theme.color.text : theme.color.primaryForeground}
               />
@@ -163,10 +176,15 @@ export function WorkspaceDownloadSheet({
                   color: share ? theme.color.text : theme.color.primaryForeground,
                 }}
               >
-                {share ? t('c4.share') : t('vx.openInApp')}
+                {share
+                  ? t('c4.share')
+                  : openFolder
+                  ? t('vx.openDownloadFolder')
+                  : t('vx.openInApp')}
               </Text>
             </HapticPressable>
-          ))}
+            );
+          })}
         </View>
       </View>
     </SheetContent>

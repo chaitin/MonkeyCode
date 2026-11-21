@@ -546,7 +546,7 @@ export function describeWorkspaceError(error: unknown): string {
   return t('api.ws.readFailed');
 }
 
-export function describeDownloadFailure(stage: 'link'|'download'|'saving', error: unknown): string {
+export function describeDownloadFailure(stage: 'link'|'download'|'saving'|'open', error: unknown): string {
   const e = asRecord(error);
   const code = String(e?.code ?? '');
   const message =
@@ -556,6 +556,23 @@ export function describeDownloadFailure(stage: 'link'|'download'|'saving', error
       ? error.message
       : String(e?.message ?? '');
   const http = /\bHTTP (\d{3})\b/i.exec(message)?.[1];
+  /*
+    打开失败与下载本身无关：链接拿到了、文件也落盘了，只是这台设备上没有
+    能处理该类型的应用。给它单独的文案，别把「未能获取下载链接」拼在前面，
+    那样读起来像是网络出了问题，把用户引向错误的排查方向。
+  */
+  if (stage === 'open') {
+    /*
+      原生侧用两种前缀表达「打不开」：
+        unavailable: …  没有能处理该类型的应用（16000019 / 16000001，或定位失败）
+        open_failed: …  其它原因（想定权限、文件被删、provider 异常）
+      前者给引导用户改用下载的文案，后者保留原始信息便于排查。
+    */
+    const noApp = /\bunavailable\b|没有能打开此类文件/i.test(message);
+    const raw = message.length > 200 ? message.slice(0, 200) + '…' : message;
+    if (noApp) return t('vx.noAppForFile');
+    return raw ? `${t('vx.openFileFailed')} · ${raw}` : t('vx.openFileFailed');
+  }
   // 下载失败优先给可操作的原因；未知错误再附原始报错，便于定位设备/网络问题。
   const known = Object.hasOwn(ERROR_TEXT, code) ? code : Object.keys(ERROR_TEXT).find(key => message === key);
   const reason = known ? ERROR_TEXT[known]() : http === '403' ? t('api.ws.noPermission') : http ? 'HTTP ' + http :
