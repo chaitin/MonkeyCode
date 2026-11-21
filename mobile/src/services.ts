@@ -16,6 +16,7 @@ import type {
 } from './types';
 import type { SessionDetails } from './session/normalize';
 import type { QueueSnapshotView } from './session/queue';
+import type { FileTarget } from './api/file-target';
 
 /* ---------------- M2：登录态 ---------------- */
 
@@ -203,12 +204,22 @@ export interface SessionService {
    */
   queue?(sessionId: string): Promise<QueueSnapshotView>;
   /**
-   * 把设备文件引用换成有时效的下载链接（`_monkeyai/files/link`）。
+   * 把设备文件引用换成有时效的下载目标（`_monkeyai/files/link`）。
    *
    * 远端消息的附件在手机上没有实体，只能让设备签一个 URL。链接默认 5 分钟
    * 过期，**不要缓存**，每次展示前重签。可选：旧服务端/测试实现可缺省。
+   *
+   * 返回的是已校验并归一的请求目标（含远程模式需要的 Authorization），
+   * 不是签发地址本身 —— 见 src/api/file-target.ts。
    */
-  fileLink?(ref: DeviceFileRef): Promise<string>;
+  fileLink?(ref: DeviceFileRef): Promise<FileTarget>;
+  /**
+   * 工作区文件 → 下载目标（`_monkeyai/workspace/link`）。
+   *
+   * 与 fileLink 的区别只在协议方法：远程模式返回 filegrant，本地模式返回
+   * 带签名的 /files/ 地址；两者都由同一个校验器归一。
+   */
+  downloadTarget?(sessionId: string, path: string): Promise<FileTarget>;
   history(
     sessionId: string,
     limit?: number,

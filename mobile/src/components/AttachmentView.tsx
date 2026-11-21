@@ -18,6 +18,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { FileTarget } from '../api/file-target';
 import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 
 import { HapticPressable } from '../ui/HapticPressable';
@@ -79,7 +80,8 @@ export interface AttachmentSource {
 export interface AttachmentViewProps {
   source: AttachmentSource;
   /** 换取远端链接；只有 fileRef 时需要 */
-  resolveLink?: (ref: DeviceFileRef) => Promise<string | null>;
+  /** 换取一次性下载目标：远程模式带认证头，本地模式只有地址 */
+  resolveLink?: (ref: DeviceFileRef) => Promise<FileTarget | null>;
   /** 用户气泡里是反白配色，样式要跟着变 */
   onPrimary?: boolean;
 }
@@ -106,6 +108,11 @@ export function AttachmentView({
   const name = attachmentName(source);
 
   const [url, setUrl] = useState<string | null>(source.uri ?? null);
+  /*
+    远程 grant 必须带设备票据才能读到；<Image> 不接受自定义请求头以外的方式，
+    所以把 Authorization 一路带到 source.headers。本地签名链接没有这一项。
+  */
+  const [headers, setHeaders] = useState<Record<string, string> | undefined>();
   const [preview, setPreview] = useState(false);
   const [pending, setPending] = useState(
     Boolean(source.fileRef && !source.uri),
@@ -139,8 +146,9 @@ export function AttachmentView({
       resolveLink(source.fileRef)
         .then(next => {
           if (cancelled?.()) return;
-          setUrl(next);
-          setFailed(next === null);
+          setUrl(next?.url ?? null);
+          setHeaders(next?.authorization ? { Authorization: next.authorization } : undefined);
+          setFailed(!next);
         })
         .catch(() => {
           if (!cancelled?.()) setFailed(true);
@@ -159,6 +167,7 @@ export function AttachmentView({
   useEffect(() => {
     if (source.uri || !source.fileRef || !resolveLink) {
       setUrl(source.uri ?? null);
+      setHeaders(undefined);
       setPending(false);
       setFailed(false);
       localGone.current = false;
@@ -171,8 +180,9 @@ export function AttachmentView({
     resolveLink(source.fileRef)
       .then(next => {
         if (cancelled) return;
-        setUrl(next);
-        setFailed(next === null);
+        setUrl(next?.url ?? null);
+        setHeaders(next?.authorization ? { Authorization: next.authorization } : undefined);
+        setFailed(!next);
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -230,7 +240,7 @@ export function AttachmentView({
       >
       <Image
         testID={`attachment-image-${name}`}
-        source={{ uri: url }}
+        source={{ uri: url, ...(headers ? { headers } : {}) }}
         style={[styles.image, box]}
         /*
           cover 而不是 contain：容器比例已经等于原图比例，
