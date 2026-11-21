@@ -167,6 +167,84 @@ describe('fileLink（_monkeyai/files/link）', () => {
     expect(target.authorization).toBe(`Bearer ${TICKET.ticket}`);
   });
 
+  it('把执行端给的大小与修改时间带出来，供缓存键使用', async () => {
+    const grant = { ...remoteGrant(REF), size: 2048, mtimeMs: 1_700_000_000_000 };
+    const { client } = makeClient(grant);
+    const service = createSessionService({ client, getTicket: async () => TICKET });
+    await expect(service.fileLink!(REF)).resolves.toMatchObject({
+      size: 2048,
+      mtimeMs: 1_700_000_000_000,
+    });
+  });
+
+  it('大小字段类型不对时当作没给，不因此拒绝整条链接', async () => {
+    const grant = { ...remoteGrant(REF), size: 'big', mtimeMs: null };
+    const { client } = makeClient(grant);
+    const service = createSessionService({ client, getTicket: async () => TICKET });
+    const target = await service.fileLink!(REF);
+    expect(target.size).toBeUndefined();
+    expect(target.mtimeMs).toBeUndefined();
+  });
+
+  it('老执行端不返回大小时，用 workspace/stat 补上，保证缓存键算得出来', async () => {
+    const grant = remoteGrant(REF); // 没有 size / mtimeMs
+    const request = jest.fn(async (method: string) => {
+      if (method === '_monkeyai/workspace/stat') {
+        return { path: REF.path, exists: true, size: 4096, mtimeMs: 1_700_000_000_123 };
+      }
+      return grant;
+    });
+    const client = {
+      connect: jest.fn(async () => undefined),
+      disconnect: jest.fn(async () => undefined),
+      phase: () => 'ready' as const,
+      reason: () => undefined,
+      state: () => ({ machineId: REF.machineId, phase: 'ready' as const }),
+      capabilities: () => ({}),
+      request: request as unknown as AcpClient['request'],
+      on: () => () => undefined,
+      onServerRequest: () => () => undefined,
+      respond: () => undefined,
+      cancelServerRequest: () => undefined,
+    } as unknown as AcpClient;
+    const service = createSessionService({ client, getTicket: async () => TICKET });
+
+    await expect(service.fileLink!(REF)).resolves.toMatchObject({
+      size: 4096,
+      mtimeMs: 1_700_000_000_123,
+    });
+    // 只用已有的 stat 通道，不做第二次签发
+    expect(request.mock.calls.map(call => call[0])).toEqual([
+      '_monkeyai/files/link',
+      '_monkeyai/workspace/stat',
+    ]);
+  });
+
+  it('stat 也拿不到时保持无大小，退化成每次都下载', async () => {
+    const grant = remoteGrant(REF);
+    const request = jest.fn(async (method: string) => {
+      if (method === '_monkeyai/workspace/stat') throw new Error('stat_failed');
+      return grant;
+    });
+    const client = {
+      connect: jest.fn(async () => undefined),
+      disconnect: jest.fn(async () => undefined),
+      phase: () => 'ready' as const,
+      reason: () => undefined,
+      state: () => ({ machineId: REF.machineId, phase: 'ready' as const }),
+      capabilities: () => ({}),
+      request: request as unknown as AcpClient['request'],
+      on: () => () => undefined,
+      onServerRequest: () => () => undefined,
+      respond: () => undefined,
+      cancelServerRequest: () => undefined,
+    } as unknown as AcpClient;
+    const service = createSessionService({ client, getTicket: async () => TICKET });
+
+    const target = await service.fileLink!(REF);
+    expect(target.size).toBeUndefined();
+  });
+
   it('claim 里的机器或路径对不上时拒绝，不照单全收设备返回的链接', async () => {
     const grant = remoteGrant(REF);
     // 换成另一台设备的 claim

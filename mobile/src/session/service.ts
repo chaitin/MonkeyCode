@@ -338,7 +338,7 @@ export class AcpSessionService implements SessionService {
    *
    * 远端消息的附件在手机上没有实体，只能拿 fileRef 去让设备签发一个 URL
    * （`_monkeyai/files/link`，需 `files:read`）。链接默认 5 分钟过期，
-   * 所以**不要缓存**：每次要展示都重新签一次。
+   * 所以**不要缓存链接本身**：每次要展示都重新签一次。
    *
    * 返回的不是签发地址本身：`fileTarget` 会把 grant 校验一遍并归一到本设备的
    * 代理前缀（`{httpBase}files/...`），同时给出该请求要带的票据。这样手机端与
@@ -353,12 +353,53 @@ export class AcpSessionService implements SessionService {
       _meta: { operationId: uuidV4() },
     });
     const ticket = await this.getTicket();
-    return fileTarget(result, {
+    const target = fileTarget(result, {
       httpBase: ticket.httpBase,
       ticket: ticket.ticket,
       purpose: 'download',
       expected: ref,
     });
+    if (target.size !== undefined && target.mtimeMs !== undefined) return target;
+    /*
+      老版本执行端签发链接时不带大小与修改时间（那是后加的字段）。没有它们就
+      算不出缓存键，同一张图每次都要重下。
+
+      这里补一次 `_monkeyai/workspace/stat`：这条 RPC 早就在所有版本里，拿
+      sessionId + path 就能问出大小与修改时间。多一次往返远比重下一张图便宜。
+      stat 失败不抛错 —— 退回「不缓存」，行为与改动前一致。
+    */
+    const stat = await this.readStat(ref.sessionId, ref.path);
+    if (!stat) return target;
+    return {
+      ...target,
+      size: target.size ?? stat.size,
+      mtimeMs: target.mtimeMs ?? stat.mtimeMs,
+    };
+  }
+
+  /** 只读地量一下文件；失败返回 null（缓存退化成每次都下载）。 */
+  private async readStat(
+    sessionId: string,
+    path: string,
+  ): Promise<{ size: number; mtimeMs: number } | null> {
+    try {
+      const result = await this.client.request<unknown>('_monkeyai/workspace/stat', {
+        sessionId,
+        path,
+      });
+      const record =
+        result && typeof result === 'object' && !Array.isArray(result)
+          ? (result as Record<string, unknown>)
+          : null;
+      if (!record || record.exists !== true) return null;
+      const size = record.size;
+      const mtimeMs = record.mtimeMs;
+      if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return null;
+      if (typeof mtimeMs !== 'number' || !Number.isFinite(mtimeMs)) return null;
+      return { size, mtimeMs };
+    } catch {
+      return null;
+    }
   }
 
   /**
