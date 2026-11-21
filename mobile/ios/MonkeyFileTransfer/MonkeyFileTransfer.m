@@ -36,7 +36,11 @@ RCT_EXTERN_METHOD(downloadDocument:(NSString *)name url:(NSString *)url transfer
 
 RCT_EXTERN_METHOD(openRemoteDocument:(NSString *)name url:(NSString *)url transferId:(NSString *)transferId authorization:(NSString *)authorization resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 
-RCT_EXTERN_METHOD(cacheRemoteImage:(NSString *)name url:(NSString *)url transferId:(NSString *)transferId authorization:(NSString *)authorization resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(cacheRemoteImage:(NSString *)name url:(NSString *)url transferId:(NSString *)transferId authorization:(NSString *)authorization cacheKey:(NSString *)cacheKey resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(cacheUsage:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(clearCache:(NSArray<NSString *> *)categories resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 
 RCT_EXTERN_METHOD(pick:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)

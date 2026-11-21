@@ -52,6 +52,7 @@ export function RemoteImage({
    */
   onError,
   onResolved,
+  cacheKey,
 }: {
   name: string;
   url: string;
@@ -70,6 +71,13 @@ export function RemoteImage({
    * 而本地副本已经落盘，直接给预览组件用，不必再下一次。
    */
   onResolved?(uri: string): void;
+  /**
+   * 内容寻址的缓存键（见 lib/file-cache）。
+   *
+   * 非空时原生会复用同键的已有副本，同一份文件不会重复下载。传 null 表示
+   * 服务端没给大小/修改时间，退化成每次都下载。
+   */
+  cacheKey?: string | null;
 }): React.JSX.Element {
   const theme = useTheme();
   const [local, setLocal] = useState<string | null>(null);
@@ -92,7 +100,14 @@ export function RemoteImage({
     let cancelled = false;
     setLocal(null);
     setFailed(false);
-    cacheRemoteImage(name, url, uuidV4(), () => undefined, authorization ?? '')
+    cacheRemoteImage(
+      name,
+      url,
+      uuidV4(),
+      () => undefined,
+      authorization ?? '',
+      cacheKey ?? '',
+    )
       .then(uri => {
         if (cancelled) return;
         setLocal(uri);
@@ -106,7 +121,7 @@ export function RemoteImage({
     return () => {
       cancelled = true;
     };
-  }, [authorization, name, url]);
+  }, [authorization, cacheKey, name, url]);
 
   if (failed) {
     return (

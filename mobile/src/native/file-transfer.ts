@@ -56,6 +56,31 @@ export class FileTransferError extends Error {
   }
 }
 
+/** 本地文件缓存的类目；与原生侧目录一一对应。 */
+export type CacheCategory =
+  | 'images'   // 远程图片副本（内容寻址）
+  | 'opened'   // 「打开」用的临时副本
+  | 'logs'     // 运行日志
+  | 'crashes'  // 崩溃日志
+  | 'updates'  // 已下载的更新包
+  | 'avatars'; // 头像副本
+
+/** 一类缓存的占用量。 */
+export interface CacheCategoryUsage {
+  category: CacheCategory;
+  bytes: number;
+  /** 该目录下的文件数；清理前告诉用户会删掉多少东西 */
+  files: number;
+}
+
+export interface CacheUsage {
+  categories: CacheCategoryUsage[];
+  /** 所有类目之和 */
+  total: number;
+  /** 有目录读不到，界面据此显示「≥」 */
+  partial: boolean;
+}
+
 interface NativeFileTransfer {
   /**
    * 下载到用户选定的保存位置。
@@ -71,7 +96,7 @@ interface NativeFileTransfer {
    * Image 实现里支持不一，失败时只表现成空白。走这条下载路径后 <Image>
    * 只读本地文件，三端一致。
    */
-  cacheRemoteImage(name: string, url: string, transferId: string, authorization: string): Promise<string>;
+  cacheRemoteImage(name: string, url: string, transferId: string, authorization: string, cacheKey: string): Promise<string>;
   /**
    * 把文件下到应用缓存目录，再用系统里能处理它的应用打开。
    *
@@ -80,6 +105,15 @@ interface NativeFileTransfer {
    */
   openRemoteDocument(name: string, url: string, transferId: string, authorization: string): Promise<void>;
   documentAction(uri:string,share:boolean):Promise<void>;
+  /**
+   * 按类目统计本地文件缓存占用。
+   *
+   * 与会话正文归档（AsyncStorage）分开：那边由 accountArchiveUsage 统计，
+   * 这边只算文件系统里的副本。
+   */
+  cacheUsage(): Promise<CacheUsage>;
+  /** 删除指定类目的缓存文件；传空数组表示全部。 */
+  clearCache(categories: CacheCategory[]): Promise<void>;
   /** iOS data-container root for this launch; it can change on app updates. */
   documentsDirectory?: string;
   pick(): Promise<PickedFile | null>;
@@ -131,7 +165,7 @@ function isSupportedPlatform(): boolean {
   return os === 'android' || os === 'ios' || os === 'harmony';
 }
 
-function required(): NativeFileTransfer {
+export function required(): NativeFileTransfer {
   const module = native();
   if (!isSupportedPlatform() || !module) {
     throw new FileTransferError(
@@ -177,14 +211,16 @@ export async function openRemoteDocument(name: string, url: string, id: string, 
 /**
  * 把远程图片下到本地缓存，返回本地 URI。
  *
- * 同一张图重复调用会各存一份（带时间戳），这是件好事：缓存目录按 TTL 清理，
- * 不需要维护「哪个 URL 对应哪个文件」的映射，也不必担心清理时误删正在显示的
- * 那一份。调用方自己按 URL 做记忆，避免同一次渲染里反复下载。
+ * `cacheKey` 是内容寻址的键（见 lib/file-cache）：同一份文件再次请求时原生
+ * 直接返回已有副本，不再走网络。键里含大小与修改时间，文件一改键就变，
+ * 不会拿旧内容冒充新版。
+ *
+ * 传空串表示这次不缓存 —— 服务端没给大小/时间时只能这样，退化成每次都下载。
  */
-export async function cacheRemoteImage(name: string, url: string, id: string, progress: (received: number, total: number) => void, authorization = ''): Promise<string> {
+export async function cacheRemoteImage(name: string, url: string, id: string, progress: (received: number, total: number) => void, authorization = '', cacheKey = ''): Promise<string> {
   assertRemote(name, url);
   const sub = subscribeProgress(id, progress);
-  try { return await required().cacheRemoteImage(name, url, id, authorization); } finally { sub.remove(); }
+  try { return await required().cacheRemoteImage(name, url, id, authorization, cacheKey); } finally { sub.remove(); }
 }
 
 export async function pickFile(): Promise<PickedFile | null> {

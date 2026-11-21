@@ -15,6 +15,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import java.io.File
 import java.io.InputStream
@@ -207,17 +208,31 @@ class FileTransferModule(context: ReactApplicationContext) :
    * 为什么不直接用 <Image source={{uri, headers}}>：跨请求认证头在各端的
    * 支持并不一致（Fresco 有实现，RNOH / iOS 未必照做），失败时又只表现成
    * 一块空白，没有任何错误信息。走这条已跑通的下载路径，图片落在本地，
-   * <Image> 只读 file://，三端行为一致。
+   * <Image> 只读本地文件，三端行为一致。
    *
    * 返回 content:// 而不是 file://：Fresco 读 file:// 需要额外的文件系统
    * 权限配置，content:// 由 FileProvider 统一授权，本进程内也可靠。
+   *
+   * `cacheKey` 非空时是内容寻址的缓存：同一个键复用已有文件，不再下载。
+   * 键由 JS 按「账号+机器+路径+大小+修改时间」算出，文件一改键就变，
+   * 不会拿旧内容冒充新版。空串表示不缓存（老服务端没给大小/时间）。
    */
   @ReactMethod
-  fun cacheRemoteImage(name: String, url: String, transferId: String, authorization: String, promise: Promise) {
+  fun cacheRemoteImage(name: String, url: String, transferId: String, authorization: String, cacheKey: String, promise: Promise) {
     Thread {
       try {
-        val target = stagedFile(name)
+        val target = if (cacheKey.isEmpty()) stagedFile(name) else cachedFile(cacheKey, name)
+        if (cacheKey.isNotEmpty() && target.isFile && target.length() > 0) {
+          // 命中的是同内容同版本的旧副本，直接把地址给它
+          promise.resolve(uriFor(target))
+          return@Thread
+        }
         reportDownload(transferId, 0, -1)
+        /*
+          先写 .part 再改名：并发或中途失败时不会留下一个「看起来完整、
+          其实只写了一半」的文件被下一次请求当成缓存命中。
+        */
+        val partial = File(target.parentFile, "${target.name}.part")
         try {
           val conn = URL(url).openConnection() as HttpURLConnection
           try {
@@ -225,23 +240,137 @@ class FileTransferModule(context: ReactApplicationContext) :
             conn.connectTimeout = 20000; conn.readTimeout = 60000
             if (authorization.isNotEmpty()) conn.setRequestProperty("Authorization", authorization)
             require(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
-            conn.inputStream.use { input -> target.outputStream().use { input.copyTo(it) } }
+            conn.inputStream.use { input -> partial.outputStream().use { input.copyTo(it) } }
           } finally { conn.disconnect() }
+          partial.renameTo(target)
         } catch (error: Exception) {
-          target.delete()
+          partial.delete()
           throw error
         }
-        promise.resolve(
-            FileProvider.getUriForFile(
-                reactApplicationContext,
-                "${reactApplicationContext.packageName}.workspacefiles",
-                target,
-            ).toString(),
-        )
+        promise.resolve(uriFor(target))
       } catch (e: Exception) {
         promise.reject("cache_failed", e)
       }
     }.start()
+  }
+
+  private fun uriFor(file: File): String =
+      FileProvider.getUriForFile(
+          reactApplicationContext,
+          "${reactApplicationContext.packageName}.workspacefiles",
+          file,
+      ).toString()
+
+  /**
+   * 内容寻址的缓存文件：`<cacheKey>.<ext>`。
+   *
+   * 键是十六进制，天然是合法文件名，不会再拼进路径分隔符。保留扩展名是因为
+   * 有的解码器（含 ArkUI）会按后缀猜格式，丢了后缀就只能靠内容嗅探。
+   */
+  private fun cachedFile(cacheKey: String, name: String): File {
+    val dir = File(reactApplicationContext.cacheDir, "images").apply { mkdirs() }
+    val ext = name.substringAfterLast('.', "").lowercase().takeIf { it.isNotEmpty() && it.length <= 8 && it.all { ch -> ch.isLetterOrDigit() } }
+    return File(dir, if (ext == null) cacheKey else "$cacheKey.$ext")
+  }
+
+  /**
+   * 按类目统计本地文件缓存占用。
+   *
+   * 与「本机缓存」（会话正文归档）分开：那边在 AsyncStorage 里，由 JS 统计；
+   * 这边是文件系统里的副本，必须问原生。两类语义不同，混在一起用户看不懂。
+   *
+   * 单个目录读不到只把它记为 0 并置 partial，不让整页空掉。
+   */
+  @ReactMethod
+  fun cacheUsage(promise: Promise) {
+    Thread {
+      try {
+        val categories = Arguments.createArray()
+        var total = 0L
+        var partial = false
+        for (entry in cacheDirs()) {
+          val (category, dir) = entry
+          val usage = try {
+            dirUsage(dir)
+          } catch (e: Exception) {
+            partial = true
+            null
+          }
+          val item = Arguments.createMap().apply {
+            putString("category", category)
+            putDouble("bytes", (usage?.first ?: 0L).toDouble())
+            putDouble("files", (usage?.second ?: 0).toDouble())
+          }
+          categories.pushMap(item)
+          total += usage?.first ?: 0L
+        }
+        promise.resolve(Arguments.createMap().apply {
+          putArray("categories", categories)
+          putDouble("total", total.toDouble())
+          putBoolean("partial", partial)
+        })
+      } catch (e: Exception) {
+        promise.reject("cache_usage_failed", e)
+      }
+    }.start()
+  }
+
+  /**
+   * 删除指定类目的缓存；传空数组表示全部。
+   *
+   * 只删内容不删目录本身：目录是后续读取的落点，删掉还得重建，且可能与
+   * 正在写入的请求抢同一个路径。
+   */
+  @ReactMethod
+  fun clearCache(categories: ReadableArray, promise: Promise) {
+    Thread {
+      try {
+        val wanted = HashSet<String>()
+        for (index in 0 until categories.size()) {
+          categories.getString(index)?.let { wanted.add(it) }
+        }
+        for ((category, dir) in cacheDirs()) {
+          if (wanted.isNotEmpty() && !wanted.contains(category)) continue
+          dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+        }
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("cache_clear_failed", e)
+      }
+    }.start()
+  }
+
+  /**
+   * 类目 → 实际目录。
+   *
+   * 顺序即界面顺序。「本机缓存」页展示的就是这里列出的东西，新增目录要
+   * 同时改这里和三端的对应实现。
+   */
+  private fun cacheDirs(): List<Pair<String, File>> {
+    val cache = reactApplicationContext.cacheDir
+    val files = reactApplicationContext.filesDir
+    return listOf(
+        "images" to File(cache, "images"),
+        "opened" to File(cache, "opened"),
+        "logs" to File(files, "app-logs"),
+        "crashes" to File(files, "crash-logs"),
+        "updates" to File(files, "app-updates"),
+        "avatars" to File(files, "avatars"),
+    )
+  }
+
+  /** 目录占用：字节数 + 文件数。目录不存在时是 0，不算异常。 */
+  private fun dirUsage(dir: File): Pair<Long, Int> {
+    if (!dir.isDirectory) return 0L to 0
+    var bytes = 0L
+    var files = 0
+    dir.walkTopDown().forEach { file ->
+      if (file.isFile) {
+        bytes += file.length()
+        files += 1
+      }
+    }
+    return bytes to files
   }
 
   /**

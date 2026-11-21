@@ -141,9 +141,27 @@ final class MonkeyFileTransfer: RCTEventEmitter {
   /// 不走 <Image source={{uri, headers}}>：跨请求认证头在 iOS 的 RN Image
   /// 上支持有限，失败时只表现成一块空白。这条下载路径已被「打开」验证可用，
   /// 图片落本地后 <Image> 只读文件，三端行为一致。
-  @objc(cacheRemoteImage:url:transferId:authorization:resolve:reject:)
-  func cacheRemoteImage(_ name: String, url: String, transferId: String, authorization: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+  ///
+  /// `cacheKey` 非空时是内容寻址的缓存：同一个键复用已有文件，不再下载。
+  /// 键由 JS 按「账号+机器+路径+大小+修改时间」算出，文件一改键就变。
+  @objc(cacheRemoteImage:url:transferId:authorization:cacheKey:resolve:reject:)
+  func cacheRemoteImage(_ name: String, url: String, transferId: String, authorization: String, cacheKey: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
     guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), let source = URL(string: url), ["https", "http"].contains(source.scheme ?? "") else { reject("invalid_file", "文件无效", nil); return }
+    let target: URL
+    do {
+      let dir = try Self.openedDirectory()
+      target = cacheKey.isEmpty
+        ? dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(safeFileName(name))")
+        : dir.appendingPathComponent(Self.cacheFileName(cacheKey, name))
+    } catch {
+      reject("cache_failed", error.localizedDescription, error)
+      return
+    }
+    // 命中：同内容同版本的旧副本直接返回，不再发请求
+    if !cacheKey.isEmpty, let size = try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64 ?? 0, size > 0 {
+      resolve(target.absoluteString)
+      return
+    }
     let emit: (String, Int64, Int64) -> Void = { phase, received, total in
       self.sendEvent(withName: "MonkeyDocumentProgress", body: ["id":transferId, "received":received, "total":total, "phase":phase] as [String:Any])
     }
@@ -151,17 +169,94 @@ final class MonkeyFileTransfer: RCTEventEmitter {
     let delegate = WorkspaceDownloadDelegate(progress: { emit("download", $0, $1) }) { tmp, error in
       do {
         if let error { throw error }; guard let tmp else { throw URLError(.badServerResponse) }
-        let dir = try Self.openedDirectory()
-        let safe = safeFileName(name)
-        let local = dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(safe)")
-        try? FileManager.default.removeItem(at: local)
-        try FileManager.default.moveItem(at: tmp, to: local)
-        resolve(local.absoluteString)
+        // 先移到 .part 再改名，避免半截文件被下次当成缓存命中
+        let partial = target.deletingLastPathComponent().appendingPathComponent("\(target.lastPathComponent).part")
+        try? FileManager.default.removeItem(at: partial)
+        try FileManager.default.moveItem(at: tmp, to: partial)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: partial, to: target)
+        resolve(target.absoluteString)
       } catch { reject("cache_failed", error.localizedDescription, error) }
     }
     let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
     MonkeyFileTransfer.startDownload(session, source: source, authorization: authorization)
     session.finishTasksAndInvalidate()
+  }
+
+  /// 内容寻址的缓存文件名：`<cacheKey>.<ext>`。
+  ///
+  /// 键是十六进制，天然是合法文件名。保留扩展名是因为部分解码路径会按后缀
+  /// 猜格式，丢了后缀只能靠内容嗅探。
+  private static func cacheFileName(_ cacheKey: String, _ name: String) -> String {
+    let ext = (name as NSString).pathExtension.lowercased()
+    let safeExt = (!ext.isEmpty && ext.count <= 8 && ext.allSatisfy { $0.isLetter || $0.isNumber }) ? ext : nil
+    return safeExt.map { "\(cacheKey).\($0)" } ?? cacheKey
+  }
+
+  /// 按类目统计本地文件缓存占用。
+  ///
+  /// 与会话正文归档分开：那边在 AsyncStorage 里由 JS 统计，这边是文件系统
+  /// 里的副本。单个目录读不到只记 0 并置 partial，不让整页空掉。
+  @objc(cacheUsage:reject:)
+  func cacheUsage(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    var categories: [[String: Any]] = []
+    var total: Int64 = 0
+    var partial = false
+    for (category, dir) in Self.cacheDirs() {
+      var bytes: Int64 = 0
+      var files = 0
+      if FileManager.default.fileExists(atPath: dir.path) {
+        do {
+          let contents = try FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles],
+          )
+          for entry in contents {
+            let values = try entry.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            if values.isRegularFile == true {
+              bytes += Int64(values.fileSize ?? 0)
+              files += 1
+            }
+          }
+        } catch {
+          partial = true
+        }
+      }
+      categories.append(["category": category, "bytes": bytes, "files": files])
+      total += bytes
+    }
+    resolve(["categories": categories, "total": total, "partial": partial])
+  }
+
+  /// 删除指定类目的缓存；空数组表示全部。只删内容不删目录本身。
+  @objc(clearCache:resolve:reject:)
+  func clearCache(_ categories: [String], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    let wanted = Set(categories)
+    for (category, dir) in Self.cacheDirs() {
+      if !wanted.isEmpty && !wanted.contains(category) { continue }
+      guard let entries = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
+      for entry in entries { try? FileManager.default.removeItem(at: entry) }
+    }
+    resolve(nil)
+  }
+
+  /// 类目 → 实际目录。顺序即界面顺序；新增目录要同时改三端。
+  ///
+  /// iOS 上图片副本与「打开」的临时副本共用 opened/ 一个目录（都由
+  /// openedDirectory 返回），所以只列一条，不重复计数。
+  private static func cacheDirs() -> [(String, URL)] {
+    let base = FileManager.default
+    let caches = base.urls(for: .cachesDirectory, in: .userDomainMask).first!
+    let documents = base.urls(for: .documentDirectory, in: .userDomainMask).first!
+    let support = base.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+    return [
+      ("images", caches.appendingPathComponent("opened", isDirectory: true)),
+      ("logs", caches.appendingPathComponent("app-logs", isDirectory: true)),
+      ("crashes", support.appendingPathComponent("crash-logs", isDirectory: true)),
+      ("updates", caches.appendingPathComponent("updates", isDirectory: true)),
+      ("avatars", documents.appendingPathComponent("avatars", isDirectory: true)),
+    ]
   }
 
   /// 下载到缓存目录后直接用外部应用打开；不弹保存位置选择器。

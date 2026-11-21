@@ -135,6 +135,7 @@ export function CodeView({
               name={baseName(file.path)}
               url={file.linkUrl}
               authorization={file.linkHeaders?.Authorization}
+              cacheKey={file.linkCacheKey}
               resizeMode="contain"
               style={styles.image}
               containerStyle={styles.imageBox}
