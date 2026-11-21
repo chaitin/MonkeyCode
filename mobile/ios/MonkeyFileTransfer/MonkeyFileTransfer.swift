@@ -154,7 +154,7 @@ final class MonkeyFileTransfer: RCTEventEmitter {
       do {
         if let error { throw error }; guard let tmp else { throw URLError(.badServerResponse) }
         let dir = try Self.openedDirectory()
-        let safe = Self.safeFileName(name)
+        let safe = safeFileName(name)
         // 名字带时间戳：同名文件二次打开不覆盖外部应用正在读的那一份
         let local = dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(safe)")
         try? FileManager.default.removeItem(at: local)
@@ -185,17 +185,21 @@ final class MonkeyFileTransfer: RCTEventEmitter {
   }
 
   /// 外部应用里有没有能处理该类型的。
-  /// 用 `UIDocumentInteractionController` 的菜单结果代替预查询——
-  /// iOS 没有「谁能打开这个类型」的公开查询接口。
+  ///
+  /// iOS 没有「谁能打开这个类型」的公开查询接口，所以不预检类型，直接下调
+  /// documentInteractionController 的菜单；它返回 false 就说明没有可用应用。
 
   /// 用 UIDocumentInteractionController 交给外部应用。
   ///
   /// 这里不用 UIActivityViewController：那是「分享」，会混进复制、AirDrop 等
   /// 入口；用户点的是「打开」，要的是能读这个文件的应用。
+  ///
+  /// 控制器必须被强引用到菜单关闭为止，否则选完应用就释放了 —— 所以挂在
+  /// openControllers 里，失败时（没弹出菜单）立刻移除，避免一直占着。
+  /// 本方法只在主线程调用（documentAction 已 dispatch 到 main），不需要锁。
   private static func presentOpen(for file: URL, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
     guard let host = topViewController() else { reject("unavailable", "当前没有可用的界面", nil); return }
     let controller = UIDocumentInteractionController(url: file)
-    // 控制器必须被强引用到菜单关闭为止，否则选完应用就释放了
     openControllers.append(controller)
     let presented = controller.presentOpenInMenu(from: host.view.bounds, in: host.view, animated: true)
     if presented { resolve(nil) } else {
