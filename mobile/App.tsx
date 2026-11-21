@@ -71,6 +71,7 @@ import { ModelScreen } from './src/screens/ModelScreen';
 import { ModelFormScreen } from './src/screens/ModelFormScreen';
 import { SplashScreen } from './src/screens/SplashScreen';
 import { EXIT_HINT, createBackExitGuard } from './src/lib/back-exit';
+import { cancelQrScan, qrScanActive } from './src/native/qr-scanner';
 import { offlineReadOnlyText } from './src/lib/link-failure';
 import { setTrustedServerOrigin } from './src/lib/tls-trust';
 import { isConnectable } from './src/lib/contract';
@@ -824,6 +825,19 @@ function AppShell({
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        /*
+          扫码界面开着时，返回键先关相机。
+
+          Android 上这个按键到不了原生覆盖层自己注册的 OnBackPressedCallback：
+          Bridgeless 的 ReactHostImpl.onBackPressed() 直接把 hardwareBackPress
+          发给 JS 并返回 true，系统不再往下派发。所以由这里认出扫码状态、
+          通知原生收尾；否则会一路走到「再按一次退出」，把相机留在黑屏上。
+        */
+        if (qrScanActive()) {
+          haptic('light');
+          cancelQrScan();
+          return true;
+        }
         if (drawerOpen && bulkBusy) return true;
         // 多选优先于一切导航：返回键先退出多选，再按一次才走正常的返回
         if (selection.active) {
@@ -1207,6 +1221,7 @@ function AppShell({
           <IntroScreen
             onSignedIn={onSignedIn}
             onPairing={payload => startPairing(payload, r)}
+            onRescan={() => setRoute({ ...r, autoScan: Date.now() })}
             autoScan={r.autoScan}
           />
         );
@@ -1242,6 +1257,7 @@ function AppShell({
           <LoginScreen
             managing={Boolean(session)}
             autoScan={r.autoScan}
+            onRescan={() => setRoute({ ...r, autoScan: Date.now() })}
             onSwitched={onAccountSwitched}
             onBack={
               session

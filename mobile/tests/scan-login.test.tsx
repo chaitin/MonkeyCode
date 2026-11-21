@@ -1,5 +1,5 @@
 import React from 'react';
-import { NativeModules } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import { ScanGuideSheet } from '../src/components/ScanLoginButton';
 import Renderer, { act } from 'react-test-renderer';
 import { IntroScreen } from '../src/screens/IntroScreen';
@@ -234,8 +234,7 @@ it('camera cancellation is quiet; invalid QR and denied permission never start p
   ).toHaveLength(0);
 });
 
-it('scanning the app download QR points to the second step instead of the generic login hint', async () => {
-  const onPairing = jest.fn();
+it('scanning the app download QR points to the second step instead of the generic login hint', async () => {  const onPairing = jest.fn();
   await mount(
     <IntroScreen
       onSignedIn={jest.fn()}
@@ -272,4 +271,45 @@ it('repeated taps do not launch concurrent scanners, and a late result after lea
     resolve(LINK);
   });
   expect(onPairing).not.toHaveBeenCalled();
+});
+
+it('Android 开始扫码改为让页面递增 autoScan，旧实例不再直接开相机', async () => {
+  const originalOS = Platform.OS;
+  Platform.OS = 'android' as typeof Platform.OS;
+  try {
+    const onRescan = jest.fn();
+    await mount(
+      <IntroScreen
+        onSignedIn={jest.fn()}
+        onPairing={jest.fn()}
+        onRescan={onRescan}
+        service={baseService}
+      />,
+    );
+    await act(async () => button('intro-scan-login').props.onPress());
+    await act(async () => button('scan-guide-start').props.onPress());
+    await act(async () => {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    });
+    // 弹层关闭会整页重建，旧实例里的 scan() 没人接收：改为交给 App 重挂载后扫。
+    expect(onRescan).toHaveBeenCalledTimes(1);
+    expect(scan).not.toHaveBeenCalled();
+  } finally {
+    Platform.OS = originalOS;
+  }
+});
+
+it('页面带 autoScan 重新挂载时直接拉起扫码', async () => {
+  await mount(
+    <IntroScreen
+      onSignedIn={jest.fn()}
+      onPairing={jest.fn()}
+      autoScan={1}
+      service={baseService}
+    />,
+  );
+  await act(async () => {
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+  expect(scan).toHaveBeenCalledTimes(1);
 });

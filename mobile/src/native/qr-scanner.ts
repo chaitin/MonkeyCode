@@ -45,6 +45,45 @@ interface QrFrame {
 interface QrScannerModule {
   scan(): Promise<string | QrFrame | null>;
   decodeImage?(base64: string): Promise<string | QrFrame | null>;
+  /** 关闭当前扫码界面（等同点「取消」），resolve(null)。 */
+  cancel?(): void;
+}
+
+/**
+ * 扫码界面是否开着。
+ *
+ * Android 的物理返回键到不了原生覆盖层的 OnBackPressedCallback：
+ * Bridgeless 下 ReactHostImpl.onBackPressed() 直接把 hardwareBackPress
+ * 发给 JS 并返回 true。所以返回键只能在 JS 里判断，见 App 的 BackHandler。
+ */
+let scanning = false;
+const scanListeners = new Set<(active: boolean) => void>();
+
+export function qrScanActive(): boolean {
+  return scanning;
+}
+
+export function subscribeQrScan(listener: (active: boolean) => void): () => void {
+  scanListeners.add(listener);
+  return () => {
+    scanListeners.delete(listener);
+  };
+}
+
+function setScanning(next: boolean): void {
+  if (scanning === next) return;
+  scanning = next;
+  for (const listener of [...scanListeners]) listener(next);
+}
+
+/** 关闭扫码界面；界面已经关掉时什么都不做。 */
+export function cancelQrScan(): void {
+  const found = module();
+  try {
+    found?.cancel?.();
+  } catch {
+    // 原生侧已经收尾：没有需要关闭的界面。
+  }
 }
 
 /** Decode downloaded image bytes without opening a camera or asking for camera access. */
@@ -82,7 +121,13 @@ export async function scanQr(): Promise<string | null> {
       throw new Error(QR_CAMERA_DENIED);
     }
   }
-  const value = await found.scan();
+  setScanning(true);
+  let value: string | QrFrame | null;
+  try {
+    value = await found.scan();
+  } finally {
+    setScanning(false);
+  }
   if (typeof value === 'string' || value === null) return value;
   // Platform.OS 的类型里没有 'harmony'（RNOH 才有），先取成字符串再比较。
   if (String(Platform.OS) === 'harmony') {
