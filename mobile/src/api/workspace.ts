@@ -86,6 +86,13 @@ export interface WorkspaceRead {
   /** 仅 kind === 'link' 时有值：文件大小，界面用来提示为什么没有内联展示 */
   size?: number;
   /**
+   * 仅 kind === 'link' 时有值：内容寻址的缓存键（见 lib/file-cache）。
+   *
+   * 由「账号+机器+路径+大小+修改时间」算出，同键的文件不会重复下载。
+   * 缺大小或修改时间时为 undefined，界面按「每次都下载」处理。
+   */
+  linkCacheKey?: string;
+  /**
    * 仅 kind === 'link' 时有值：这个格式能不能在应用内预览。
    *
    * 与 linkUrl 存在与否无关——大文本也走 link，但仍然可以预览；zip、pdf
