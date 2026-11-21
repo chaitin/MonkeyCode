@@ -200,6 +200,50 @@ class FileTransferModule(context: ReactApplicationContext) :
     }.start()
   }
 
+
+  /**
+   * 下载到缓存并返回可交给 <Image> 的地址。
+   *
+   * 为什么不直接用 <Image source={{uri, headers}}>：跨请求认证头在各端的
+   * 支持并不一致（Fresco 有实现，RNOH / iOS 未必照做），失败时又只表现成
+   * 一块空白，没有任何错误信息。走这条已跑通的下载路径，图片落在本地，
+   * <Image> 只读 file://，三端行为一致。
+   *
+   * 返回 content:// 而不是 file://：Fresco 读 file:// 需要额外的文件系统
+   * 权限配置，content:// 由 FileProvider 统一授权，本进程内也可靠。
+   */
+  @ReactMethod
+  fun cacheRemoteImage(name: String, url: String, transferId: String, authorization: String, promise: Promise) {
+    Thread {
+      try {
+        val target = stagedFile(name)
+        reportDownload(transferId, 0, -1)
+        try {
+          val conn = URL(url).openConnection() as HttpURLConnection
+          try {
+            if (conn is HttpsURLConnection) TlsTrust.applyTo(conn, reactApplicationContext)
+            conn.connectTimeout = 20000; conn.readTimeout = 60000
+            if (authorization.isNotEmpty()) conn.setRequestProperty("Authorization", authorization)
+            require(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
+            conn.inputStream.use { input -> target.outputStream().use { input.copyTo(it) } }
+          } finally { conn.disconnect() }
+        } catch (error: Exception) {
+          target.delete()
+          throw error
+        }
+        promise.resolve(
+            FileProvider.getUriForFile(
+                reactApplicationContext,
+                "${reactApplicationContext.packageName}.workspacefiles",
+                target,
+            ).toString(),
+        )
+      } catch (e: Exception) {
+        promise.reject("cache_failed", e)
+      }
+    }.start()
+  }
+
   /**
    * 缓存目录下的待打开文件。
    *

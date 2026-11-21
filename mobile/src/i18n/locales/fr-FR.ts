@@ -1558,6 +1558,8 @@ export const frFR = {
     openDownloadFolder: 'Afficher dans les fichiers',
     fileActionFailed: 'Aucune application disponible.',
     unpreviewableFileHint: 'Aperçu indisponible. Téléchargez le fichier pour l’ouvrir avec une application.',
+    fileTooLargeToPreview: 'Le fichier fait {size}, au-delà de la limite d\'aperçu. Utilisez Ouvrir ou Télécharger ci-dessous',
+    imageLoadFailed: 'Échec du chargement de l\'image, le lien a peut-être expiré. Utilisez Ouvrir ou Télécharger ci-dessous',
     fileSavedHint: 'Fichier enregistré. Ouvrez-le depuis le dossier choisi.',
     downloadFile: 'Télécharger le fichier',
     openFile: 'Ouvrir',

@@ -1537,6 +1537,8 @@ export const enUS = {
     openDownloadFolder: 'Show in Files',
     fileActionFailed: 'No app is available for this file.',
     unpreviewableFileHint: 'Preview unavailable. Download the file to open it in an app on this device.',
+    fileTooLargeToPreview: 'File is {size}, above the inline preview limit. Use Open or Download below',
+    imageLoadFailed: 'Image failed to load, the link may have expired. Use Open or Download below',
     fileSavedHint: 'File saved. Open it from the location you selected.',
     downloadFile: 'Download file',
     openFile: 'Open',

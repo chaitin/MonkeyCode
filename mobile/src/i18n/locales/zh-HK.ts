@@ -1499,6 +1499,8 @@ export const zhHK = {
     openDownloadFolder: '開啟下載資料夾',
     fileActionFailed: '無法使用應用程式處理此檔案。',
     unpreviewableFileHint: '此檔案暫不支援預覽，可下載後用本機 App 開啟。',
+    fileTooLargeToPreview: '檔案 {size}，超出內嵌預覽上限，請用下面【開啟】或【下載】睇',
+    imageLoadFailed: '圖片載入失敗，可能連結過期。可以撳下面【開啟】或【下載】睇',
     fileSavedHint: '檔案已儲存。請到所選位置，用本機 App 開啟。',
     downloadFile: '下載檔案',
     openFile: '開啟',

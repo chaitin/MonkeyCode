@@ -136,6 +136,34 @@ final class MonkeyFileTransfer: RCTEventEmitter {
     session.downloadTask(with: request).resume()
   }
 
+  /// 下载到缓存并返回可交给 <Image> 的 file:// 地址。
+  ///
+  /// 不走 <Image source={{uri, headers}}>：跨请求认证头在 iOS 的 RN Image
+  /// 上支持有限，失败时只表现成一块空白。这条下载路径已被「打开」验证可用，
+  /// 图片落本地后 <Image> 只读文件，三端行为一致。
+  @objc(cacheRemoteImage:url:transferId:authorization:resolve:reject:)
+  func cacheRemoteImage(_ name: String, url: String, transferId: String, authorization: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), let source = URL(string: url), ["https", "http"].contains(source.scheme ?? "") else { reject("invalid_file", "文件无效", nil); return }
+    let emit: (String, Int64, Int64) -> Void = { phase, received, total in
+      self.sendEvent(withName: "MonkeyDocumentProgress", body: ["id":transferId, "received":received, "total":total, "phase":phase] as [String:Any])
+    }
+    emit("download", 0, -1)
+    let delegate = WorkspaceDownloadDelegate(progress: { emit("download", $0, $1) }) { tmp, error in
+      do {
+        if let error { throw error }; guard let tmp else { throw URLError(.badServerResponse) }
+        let dir = try Self.openedDirectory()
+        let safe = safeFileName(name)
+        let local = dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(safe)")
+        try? FileManager.default.removeItem(at: local)
+        try FileManager.default.moveItem(at: tmp, to: local)
+        resolve(local.absoluteString)
+      } catch { reject("cache_failed", error.localizedDescription, error) }
+    }
+    let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+    MonkeyFileTransfer.startDownload(session, source: source, authorization: authorization)
+    session.finishTasksAndInvalidate()
+  }
+
   /// 下载到缓存目录后直接用外部应用打开；不弹保存位置选择器。
   ///
   /// 与 downloadDocument 的差别只有一处：省掉 UIDocumentPickerViewController

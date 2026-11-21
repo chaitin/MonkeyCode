@@ -1514,6 +1514,8 @@ export const jaJP = {
     openDownloadFolder: 'ダウンロード先を開く',
     fileActionFailed: '利用できるアプリがありません。',
     unpreviewableFileHint: 'プレビューできません。ダウンロードして端末のアプリで開けます。',
+    fileTooLargeToPreview: 'ファイルは {size} でインラインプレビューの上限を超えています。下の「開く」か「ダウンロード」を使ってください',
+    imageLoadFailed: '画像の読み込みに失敗しました。リンクが期限切れの可能性があります。下の「開く」か「ダウンロード」を使ってください',
     fileSavedHint: '保存しました。選んだ保存先から開けます。',
     downloadFile: 'ファイルをダウンロード',
     openFile: '開く',

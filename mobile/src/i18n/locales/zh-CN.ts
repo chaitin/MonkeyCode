@@ -1642,6 +1642,8 @@ export const zhCN = {
     openDownloadFolder: '打开下载目录',
     fileActionFailed: '当前没有可用的应用处理此文件。',
     unpreviewableFileHint: '该文件暂不支持预览，可下载后用本机 App 打开。',
+    fileTooLargeToPreview: '文件 {size}，超过内联预览上限，请用下方【打开】或【下载】查看',
+    imageLoadFailed: '图片加载失败，可能是链接已过期。可点下方【打开】或【下载】查看',
     fileSavedHint: '文件已保存。前往所选位置，用本机 App 打开。',
     downloadFile: '下载文件',
     openFile: '打开',

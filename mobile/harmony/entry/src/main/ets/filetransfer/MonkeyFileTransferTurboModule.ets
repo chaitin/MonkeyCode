@@ -428,6 +428,24 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
   }
 
   /**
+   * 下载到缓存并返回可交给 <Image> 的地址。
+   *
+   * 不走 <Image source={{uri, headers}}>：RNOH 的 Image 对自定义请求头的
+   * 支持不确定，失败时只表现成一块空白。这条下载路径已被「打开」验证可用。
+   */
+  async cacheRemoteImage(name: string, url: string, transferId: string, authorization: string): Promise<string> {
+    const context = this.ctx.uiAbilityContext;
+    const root = `${context.cacheDir}/images`;
+    if (!fileIo.accessSync(root)) {
+      fileIo.mkdirSync(root);
+    }
+    this.pruneDirectory(root);
+    const targetPath = `${root}/${Date.now()}-${safeFileName(decodeURI(name))}`;
+    await this.fetchTo(targetPath, url, transferId, false, authorization);
+    return fileUri.getUriFromPath(targetPath);
+  }
+
+  /**
    * 下载到缓存目录再用外部应用打开。
    *
    * 与 downloadDocument 的区别：不弹保存位置选择器。用户点「打开」是想立刻

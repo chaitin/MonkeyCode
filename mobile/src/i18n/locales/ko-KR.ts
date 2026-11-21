@@ -1512,6 +1512,8 @@ export const koKR = {
     openDownloadFolder: '다운로드 폴더 열기',
     fileActionFailed: '사용 가능한 앱이 없습니다.',
     unpreviewableFileHint: '미리 볼 수 없습니다. 다운로드한 후 기기의 앱에서 여세요.',
+    fileTooLargeToPreview: '파일이 {size}로 인라인 미리보기 한도를 넘었습니다. 아래 열기 또는 다운로드를 사용하세요',
+    imageLoadFailed: '이미지를 불러오지 못했습니다. 링크가 만료되었을 수 있습니다. 아래 열기 또는 다운로드를 사용하세요',
     fileSavedHint: '저장했습니다. 선택한 위치에서 여세요.',
     downloadFile: '파일 다운로드',
     openFile: '열기',

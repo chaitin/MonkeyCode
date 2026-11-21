@@ -27,10 +27,10 @@ import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { DeviceFileRef } from '../types';
 import { ImagePreview } from './ImagePreview';
+import { RemoteImage } from './RemoteImage';
 import { t } from '../i18n';
+import { isImagePath } from '../lib/workspace-preview';
 
-/** 能内联预览的图片后缀。 */
-const IMAGE_SUFFIX = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
 
 /**
  * 一条附件最多重签几次链接。
@@ -86,9 +86,6 @@ export interface AttachmentViewProps {
   onPrimary?: boolean;
 }
 
-function isImageName(name: string): boolean {
-  return IMAGE_SUFFIX.test(name);
-}
 
 /** 从路径里取最后一段当展示名；远端 fileRef 只有 path。 */
 export function attachmentName(source: AttachmentSource): string {
@@ -108,6 +105,20 @@ export function AttachmentView({
   const name = attachmentName(source);
 
   const [url, setUrl] = useState<string | null>(source.uri ?? null);
+  /**
+   * url 是否来自 resolveLink 换来的远程链接。
+   *
+   * 远程链接必须经 RemoteImage 先下载到本地（<Image> 的跨请求认证头在各端
+   * 支持不一）；source.uri 是本机已有的文件，直接渲染即可。
+   */
+  const [remote, setRemote] = useState(false);
+  /**
+   * 远程图片下载后的本地地址。
+   *
+   * 全屏预览必须用它：ImagePreview 里的 <Image> 只传 uri、不带认证头，
+   * 直接喂远程 url 会失败。本地副本已经落盘，复用即可。
+   */
+  const [localUri, setLocalUri] = useState<string | null>(null);
   /*
     远程 grant 必须带设备票据才能读到；<Image> 不接受自定义请求头以外的方式，
     所以把 Authorization 一路带到 source.headers。本地签名链接没有这一项。
@@ -127,6 +138,14 @@ export function AttachmentView({
   const localGone = useRef(false);
   /** 已经重签过几次链接；超过上限就不再自动重试，改为提示用户点一下 */
   const linkRetries = useRef(0);
+  /**
+   * 已经放弃自动重试。
+   *
+   * 在途的重签请求可能比「放弃」更晚返回：晚到的成功响应会把刚设上的失败态
+   * 又清掉，界面在「无法加载」和图片之间闪一下。置位后一律忽略在途结果，
+   * 只有用户手点「重试」才复位。
+   */
+  const gaveUp = useRef(false);
   /** 原图像素尺寸；拿到之前用一个 4:3 的占位，避免渲染时跳一下 */
   const [natural, setNatural] = useState<{
     width: number;
@@ -145,8 +164,10 @@ export function AttachmentView({
       setFailed(false);
       resolveLink(source.fileRef)
         .then(next => {
-          if (cancelled?.()) return;
+          if (cancelled?.() || gaveUp.current) return;
           setUrl(next?.url ?? null);
+          setRemote(Boolean(next?.url));
+          if (next?.url !== url) setLocalUri(null);
           setHeaders(next?.authorization ? { Authorization: next.authorization } : undefined);
           setFailed(!next);
         })
@@ -167,6 +188,8 @@ export function AttachmentView({
   useEffect(() => {
     if (source.uri || !source.fileRef || !resolveLink) {
       setUrl(source.uri ?? null);
+      setRemote(false);
+      gaveUp.current = false;
       setHeaders(undefined);
       setPending(false);
       setFailed(false);
@@ -179,8 +202,10 @@ export function AttachmentView({
     localGone.current = false;
     resolveLink(source.fileRef)
       .then(next => {
-        if (cancelled) return;
+        if (cancelled || gaveUp.current) return;
         setUrl(next?.url ?? null);
+        setRemote(Boolean(next?.url));
+        if (next?.url !== url) setLocalUri(null);
         setHeaders(next?.authorization ? { Authorization: next.authorization } : undefined);
         setFailed(!next);
       })
@@ -225,10 +250,11 @@ export function AttachmentView({
       resolveThroughLink();
       return;
     }
+    gaveUp.current = true;
     setFailed(true);
   }, [resolveLink, resolveThroughLink, source.fileRef]);
 
-  if (isImageName(name) && url && !failed) {
+  if (isImagePath(name) && url && !failed) {
     return (
       <>
       <HapticPressable
@@ -238,25 +264,47 @@ export function AttachmentView({
         onPress={() => setPreview(true)}
         style={{ alignSelf: 'flex-start' }}
       >
-      <Image
-        testID={`attachment-image-${name}`}
-        source={{ uri: url, ...(headers ? { headers } : {}) }}
-        style={[styles.image, box]}
-        /*
-          cover 而不是 contain：容器比例已经等于原图比例，
-          两者结果一样；但万一拿不到尺寸退回占位，cover 也不会留黑边。
-        */
-        resizeMode="cover"
-        onLoad={event => {
-          const size = event?.nativeEvent?.source;
-          if (size?.width && size?.height) {
-            setNatural({ width: size.width, height: size.height });
-          }
-        }}
-        onError={handleImageError}
-      />
+      {/*
+        远程附件（fileRef）必须走 RemoteImage：先下到本地再渲染。
+        <Image> 的跨请求认证头在各端支持不一，失败时只表现成空白 ——
+        这正是「对话里的图片显示无法加载」的来源。
+
+        本地 uri（自己刚发的附件）已经有本地文件，直接渲染即可。
+      */}
+      {remote ? (
+        <RemoteImage
+          testID={`attachment-image-${name}`}
+          name={name}
+          url={url}
+          authorization={headers?.Authorization}
+          /*
+            cover 而不是 contain：容器比例已经等于原图比例，
+            两者结果一样；但万一拿不到尺寸退回占位，cover 也不会留黑边。
+          */
+          resizeMode="cover"
+          style={[styles.image, box]}
+          containerStyle={box}
+          onLoadSize={size => setNatural(size)}
+          onError={handleImageError}
+          onResolved={setLocalUri}
+        />
+      ) : (
+        <Image
+          testID={`attachment-image-${name}`}
+          source={{ uri: url }}
+          style={[styles.image, box]}
+          resizeMode="cover"
+          onLoad={event => {
+            const size = event?.nativeEvent?.source;
+            if (size?.width && size?.height) {
+              setNatural({ width: size.width, height: size.height });
+            }
+          }}
+          onError={handleImageError}
+        />
+      )}
       </HapticPressable>
-      {preview ? <ImagePreview uri={url} name={name}
+      {preview ? <ImagePreview uri={localUri ?? url} name={name}
         onClose={() => setPreview(false)} onError={handleImageError} /> : null}
       </>
     );
@@ -290,6 +338,7 @@ export function AttachmentView({
             onPress={() => {
               linkRetries.current = 0;
               localGone.current = false;
+              gaveUp.current = false;
               resolveThroughLink();
             }}
           >

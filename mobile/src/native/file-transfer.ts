@@ -65,6 +65,14 @@ interface NativeFileTransfer {
    */
   downloadDocument(name: string, url: string, transferId: string, authorization: string): Promise<SavedDocument | null>;
   /**
+   * 下载到缓存并返回可直接交给 <Image> 的地址。
+   *
+   * 远程图片不能靠 <Image source={{uri, headers}}>：跨请求认证头在各端
+   * Image 实现里支持不一，失败时只表现成空白。走这条下载路径后 <Image>
+   * 只读本地文件，三端一致。
+   */
+  cacheRemoteImage(name: string, url: string, transferId: string, authorization: string): Promise<string>;
+  /**
    * 把文件下到应用缓存目录，再用系统里能处理它的应用打开。
    *
    * 与 downloadDocument 的区别：不弹保存位置选择器，用户点「打开」就该直接
@@ -164,6 +172,19 @@ export async function openRemoteDocument(name: string, url: string, id: string, 
   assertRemote(name, url);
   const sub = subscribeProgress(id, progress);
   try { await required().openRemoteDocument(name, url, id, authorization); } finally { sub.remove(); }
+}
+
+/**
+ * 把远程图片下到本地缓存，返回本地 URI。
+ *
+ * 同一张图重复调用会各存一份（带时间戳），这是件好事：缓存目录按 TTL 清理，
+ * 不需要维护「哪个 URL 对应哪个文件」的映射，也不必担心清理时误删正在显示的
+ * 那一份。调用方自己按 URL 做记忆，避免同一次渲染里反复下载。
+ */
+export async function cacheRemoteImage(name: string, url: string, id: string, progress: (received: number, total: number) => void, authorization = ''): Promise<string> {
+  assertRemote(name, url);
+  const sub = subscribeProgress(id, progress);
+  try { return await required().cacheRemoteImage(name, url, id, authorization); } finally { sub.remove(); }
 }
 
 export async function pickFile(): Promise<PickedFile | null> {
