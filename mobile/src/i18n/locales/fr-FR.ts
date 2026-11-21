@@ -15,7 +15,7 @@ export const frFR = {
     checking: 'Vérification', loading: 'Chargement…', saving: 'Enregistrement…',
     saveFailed: "Impossible d'enregistrer",
     copyLabel: 'Copier {label}', copiedLabel: '{label} copié',
-    copyUnsupported: "La copie en un geste n\'est pas prise en charge sur cet appareil. Appuyez longuement pour sélectionner le texte.",
+    copyUnsupported: "La copie en un geste n'est pas prise en charge sur cet appareil. Appuyez longuement pour sélectionner le texte.",
     noSelection: 'Aucun appareil sélectionné',
     copied: 'Copié',
   },

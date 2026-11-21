@@ -372,9 +372,9 @@ export function DirectoryScreen({
   );
 
   const openTyped = useCallback(() => {
-    const target = expandHome(pathInput, homePath);
-    if (!target) return;
-    openPath(target);
+    const nextPath = expandHome(pathInput, homePath);
+    if (!nextPath) return;
+    openPath(nextPath);
   }, [openPath, homePath, pathInput]);
 
   const loadMore = useCallback(() => {
@@ -498,7 +498,7 @@ export function DirectoryScreen({
                   accessibilityRole="button"
                   accessibilityState={{ selected: view === tab }}
                   onPress={() => {
-                    if (tab === 'projects') void showProjects();
+                    if (tab === 'projects') showProjects().catch(() => undefined);
                     else {
                       setView(tab);
                       setSelected(null);

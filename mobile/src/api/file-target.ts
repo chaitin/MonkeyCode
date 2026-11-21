@@ -180,7 +180,13 @@ function checkedRemoteTarget(
     const decoded = parts.map(part => decodeURIComponent(part));
     if (
       decoded.some(
-        part => !part || part === '.' || part === '..' || /[/\\\u0000-\u001f\u007f]/.test(part),
+        part =>
+          !part ||
+          part === '.' ||
+          part === '..' ||
+          // 文件名分段里出现控制字符一律拒绝，避免伪造日志或终端转义
+          // eslint-disable-next-line no-control-regex
+          /[/\\\u0000-\u001f\u007f]/.test(part),
       )
     ) {
       throw invalid('grant: 路径分段非法');

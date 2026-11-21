@@ -960,7 +960,7 @@ export function WorkspaceScreen({
         });
       }
     },
-    [call, downloadTarget, sessionId],
+    [call, downloadTarget, sessionId, accountKey, machineId],
   );
 
   /**

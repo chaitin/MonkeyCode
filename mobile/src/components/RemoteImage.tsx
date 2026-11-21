@@ -26,7 +26,8 @@ import {
 
 import { cacheRemoteImage } from '../native/file-transfer';
 import { uuidV4 } from '../lib/id';
-import { useTheme } from '../ui/ThemeProvider';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
+import type { Theme } from '../ui/theme';
 import { t } from '../i18n';
 
 export function RemoteImage({
@@ -80,6 +81,7 @@ export function RemoteImage({
   cacheKey?: string | null;
 }): React.JSX.Element {
   const theme = useTheme();
+  const styles = useStyles(makeStyles);
   const [local, setLocal] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   /*
@@ -115,7 +117,8 @@ export function RemoteImage({
       })
       .catch(() => {
         if (cancelled) return;
-        if (selfManaged) setFailed(true);
+        // 与 selfManaged 同义：调用方接管退路时不记录失败态
+        if (!onErrorRef.current) setFailed(true);
         onErrorRef.current?.();
       });
     return () => {
@@ -126,7 +129,7 @@ export function RemoteImage({
   if (failed) {
     return (
       <View testID={`${testID}-failed`} style={[styles.state, containerStyle]}>
-        <Text style={[styles.muted, { color: theme.color.textMuted }]}>
+        <Text style={styles.muted}>
           {t('vx.imageLoadFailed')}
         </Text>
       </View>
@@ -160,7 +163,16 @@ export function RemoteImage({
   );
 }
 
-const styles = StyleSheet.create({
-  state: { alignItems: 'center', justifyContent: 'center', padding: 12 },
-  muted: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
-});
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    state: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: theme.space.gap,
+    },
+    muted: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+      textAlign: 'center',
+    },
+  });

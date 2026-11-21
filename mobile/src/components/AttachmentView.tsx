@@ -128,6 +128,14 @@ export function AttachmentView({
 
   const [url, setUrl] = useState<string | null>(source.uri ?? null);
   /**
+   * 当前 url 的镜像。
+   *
+   * 在途的重签请求里要拿它和刚返回的地址比较（相同则保留已下载的本地副本），
+   * 但把它放进依赖会让 effect 因为自己 setUrl 而再次触发，所以只读 ref。
+   */
+  const urlRef = useRef(url);
+  urlRef.current = url;
+  /**
    * url 是否来自 resolveLink 换来的远程链接。
    *
    * 远程链接必须经 RemoteImage 先下载到本地（<Image> 的跨请求认证头在各端
@@ -197,7 +205,7 @@ export function AttachmentView({
           if (cancelled?.() || gaveUp.current) return;
           setUrl(next?.url ?? null);
           setRemote(Boolean(next?.url));
-          if (next?.url !== url) setLocalUri(null);
+          if (next?.url !== urlRef.current) setLocalUri(null);
           setCacheKey(cacheKeyFor(source.fileRef, next));
           setHeaders(next?.authorization ? { Authorization: next.authorization } : undefined);
           setFailed(!next);
@@ -237,7 +245,7 @@ export function AttachmentView({
         if (cancelled || gaveUp.current) return;
         setUrl(next?.url ?? null);
         setRemote(Boolean(next?.url));
-        if (next?.url !== url) setLocalUri(null);
+        if (next?.url !== urlRef.current) setLocalUri(null);
         setCacheKey(cacheKeyFor(source.fileRef, next));
         setHeaders(next?.authorization ? { Authorization: next.authorization } : undefined);
         setFailed(!next);
@@ -295,7 +303,7 @@ export function AttachmentView({
         accessibilityRole="button"
         accessibilityLabel={t('c3.viewImage', { name })}
         onPress={() => setPreview(true)}
-        style={{ alignSelf: 'flex-start' }}
+        style={styles.imagePress}
       >
       {/*
         远程附件（fileRef）必须走 RemoteImage：先下到本地再渲染。
@@ -398,6 +406,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bgSubtle,
       marginTop: theme.space.xs,
     },
+    imagePress: { alignSelf: 'flex-start' },
     row: {
       flexDirection: 'row',
       alignItems: 'center',
