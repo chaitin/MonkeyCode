@@ -694,33 +694,36 @@ function FeedbackForm() {
     </>
   );
 }
-const makeStyles = (t: Theme) =>
+const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    feedbackField: { marginHorizontal: t.gutter, marginTop: 20 * t.scale },
+    feedbackField: {
+      marginHorizontal: theme.gutter,
+      marginTop: 20 * theme.scale,
+    },
     counter: {
       marginTop: 6,
       textAlign: 'right',
-      ...t.typography.caption,
-      color: t.color.textMuted,
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
     },
     note: {
-      marginHorizontal: t.gutter,
-      marginTop: t.space.md,
-      ...t.typography.description,
-      color: t.color.textMuted,
+      marginHorizontal: theme.gutter,
+      marginTop: theme.space.md,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
     },
     /** 读取失败时的提示；与 QueryState 的错误样式一致 */
     errorText: {
-      marginHorizontal: t.gutter,
-      marginTop: t.space.md,
-      ...t.typography.description,
-      color: t.color.danger,
+      marginHorizontal: theme.gutter,
+      marginTop: theme.space.md,
+      ...theme.typography.description,
+      color: theme.color.danger,
     },
     actions: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: t.space.sm,
-      margin: t.gutter,
+      gap: theme.space.sm,
+      margin: theme.gutter,
     },
     editor: { minHeight: 180, textAlignVertical: 'top' },
   });

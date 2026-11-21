@@ -160,7 +160,7 @@ export function ScanLoginButton({
             openSheet({
               kind: 'scan-guide',
               onStart: () => {
-                if (mounted.current) void scan();
+                if (mounted.current) scan().catch(() => undefined);
               },
             });
         }}
@@ -233,7 +233,7 @@ export function ScanGuideSheet({
       closeTestID="scan-guide-close"
       onClose={onClose}
     >
-      <View style={{ height: 12 }} />
+      <View style={styles.spacer} />
       {(['guideDesktop', 'guideConnect', 'guideInstalled', 'guideScanCode'] as const).map(
         (label, i) => (
           <GuideStep
@@ -251,13 +251,14 @@ export function ScanGuideSheet({
                   (available / 3) * ratios[k],
                 ),
               );
+              const shotStyle = { width: w, height: w / ratios[k] };
               return w > 0 ? (
                 <Image
                   key={k}
                   accessible={false}
                   source={shots[k]}
                   resizeMode="contain"
-                  style={{ width: w, height: w / ratios[k], borderRadius: 6 }}
+                  style={[styles.shot, shotStyle]}
                 />
               ) : null;
             })}
@@ -284,6 +285,8 @@ export function ScanGuideSheet({
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     entry: { gap: theme.space.sm },
+    spacer: { height: theme.space.gap },
+    shot: { borderRadius: theme.radius.sm },
     step: { flexDirection: 'row', gap: 12 },
     rail: { width: 24, alignItems: 'center' },
     badge: {

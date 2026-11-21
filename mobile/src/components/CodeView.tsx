@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 api/workspace 的读取结果、Image、主题 token。
+ * [INPUT]: 依赖 api/workspace 的读取结果、主题 token。
  * [OUTPUT]: 代码预览：等宽逐行 + 行号列 + 按扩展名着色；图片走 Image；不可预览按原因出中文。
  * [POS]: 工作区「文件」段的下半部分；文件内容由页面拉取后传进来。
  * [PROTOCOL]: kind 只有 text / markdown / html 走源码渲染——本阶段不执行 HTML；
@@ -9,7 +9,6 @@
 import React, { useMemo } from 'react';
 import {
   ActivityIndicator,
-  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,7 +25,6 @@ import { syntaxColors, tokenSpans, useCodeLines } from './SyntaxText';
 import { RemoteImage } from './RemoteImage';
 import { t } from '../i18n';
 import {
-  INLINE_PREVIEW_MAX_BYTES,
   formatBytes,
   isImagePath,
 } from '../lib/workspace-preview';

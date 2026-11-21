@@ -711,7 +711,7 @@ export function NewTaskScreen({
               accessibilityLabel={t('newTask.chooseLocation')}
               onPress={onPickDirectory}
               disabled={busy || creating || !machineId}
-              style={[styles.contextChoice, mode !== 'none' && { paddingRight: 0 }]}
+              style={[styles.contextChoice, mode !== 'none' && styles.contextChoiceCompact]}
             >
               <Icon
                 name={project?.id ? 'folder-kanban' : 'folder'}
@@ -934,6 +934,7 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.xs,
       paddingHorizontal: theme.space.sm,
     },
+    contextChoiceCompact: { paddingRight: 0 },
     contextText: {
       textAlign: 'right',
       flexShrink: 1,
