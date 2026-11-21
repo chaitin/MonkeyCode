@@ -99,9 +99,9 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // desktop 的 linux 目标跑在阿里云的 ubuntu-ci-runner 里；凭据由 runner 的 docker login 提供。
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
-  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'ios', 'ohos'])
-  // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；desktop 由 matrix 决定。
-  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}' }
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'desktop-mac-arm64', 'desktop-mac-x64', 'ios', 'ohos'])
+  // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；桌面端三个 job 都由 matrix 决定。
+  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}', 'desktop-mac-arm64': '${{ matrix.os }}', 'desktop-mac-x64': '${{ matrix.os }}' }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
     assert.deepEqual(job['runs-on'], runners[platform], `${platform} 的构建机器不符合预期`)
     if (platform === 'ohos') {
@@ -116,8 +116,8 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     assert.ok(!JSON.stringify({ ...workflow.env, ...job.env }).includes('ARTIFACTS_WEBDAV'))
     const uploads = job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV)
     assert.equal(uploads.length, 1)
-    // desktop 一台 job 覆盖四个平台，平台与架构来自 matrix。
-    const osPattern = platform === 'desktop'
+    // 桌面端（desktop 与两个 macOS job）的平台与架构来自 matrix。
+    const osPattern = platform.startsWith('desktop')
       ? /--os \$\{\{ matrix\.platform \}\} --arch \$\{\{ matrix\.arch \}\}/
       : new RegExp(`--os ${platform} --arch arm64`)
     assert.match(uploads[0].run, osPattern)
@@ -254,6 +254,11 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(stage.run, /ditto -c -k/)
   assert.equal(ios.steps.find(step => step.name === '清理签名材料').if, '${{ always() }}')
   const ohos = workflow.jobs.ohos
+  // 鸿蒙等桌面端全部三个 job 结束：macOS 两个目标用 needs 串行，Windows / Linux 与它们并行。
+  assert.deepEqual(ohos.needs, ['desktop', 'desktop-mac-arm64', 'desktop-mac-x64'])
+  // 桌面端失败不阻塞鸿蒙出包：只拦取消，不再汇总 failure。
+  assert.match(ohos.if, /!contains\(needs\.\*\.result, 'cancelled'\)/)
+  assert.doesNotMatch(ohos.if, /'failure'/)
   assert.match(ohos.container.image, /ohos-hap-builder/)
   // --unsigned 只在判定为未签名时传，否则由 package-ohos 自己按凭据签名。
   const ohosBuild = ohos.steps.find(step => step.name === '构建桌面和手机 HAP 及双端 APP')
@@ -283,9 +288,17 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(iosSigning.run, /github\.ref_type.*!= "tag"/)
   for (const value of Object.values(iosSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
 
-  // desktop job 搬的是 desktop.yml 的构建段落：现代五目标（含 Linux arm64 交叉）+ Win7，不带类型检查、单测、冒烟与验收工具包。
+  // desktop job 搬的是 desktop.yml 的构建段落：Windows 与 Linux 四目标（含 Linux arm64 交叉），
+  // 不带类型检查、单测、冒烟与验收工具包；macOS 两个目标拆成独立 job，用 needs 严格串行。
   const desktop = workflow.jobs.desktop
-  assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['mac-arm64', 'mac-x64', 'win-x64', 'win7-x64', 'linux-x64', 'linux-arm64'])
+  assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['win-x64', 'win7-x64', 'linux-x64', 'linux-arm64'])
+  const macArm64 = workflow.jobs['desktop-mac-arm64']
+  const macX64 = workflow.jobs['desktop-mac-x64']
+  assert.deepEqual(macArm64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --arm64', platform: 'mac', artifact: 'mac-arm64', arch: 'arm64' }])
+  assert.deepEqual(macX64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --x64', platform: 'mac', artifact: 'mac-x64', arch: 'x64' }])
+  // 严格串行：x64 依赖 arm64；arm64 不依赖任何桌面 job，Windows / Linux 照旧与它并行。
+  assert.equal(macX64.needs, 'desktop-mac-arm64')
+  assert.equal(macArm64.needs, undefined)
   // Linux arm64 与 linux-x64 共用 x64 runner，靠交叉编译出包：不额外申请 arm64 主机。
   const linuxArm64 = desktop.strategy.matrix.include.find(entry => entry.artifact === 'linux-arm64')
   assert.deepEqual(linuxArm64, { os: ['self-hosted', 'linux', 'x64'], target: '--linux --arm64', platform: 'linux', artifact: 'linux-arm64', arch: 'arm64' })
