@@ -41,6 +41,21 @@ private let defaultChunkBytes = 512 * 1024
 /// 摘要分块比上传块小，降低峰值内存。
 private let digestChunkBytes = 256 * 1024
 private let ioTimeout: TimeInterval = 60
+/// 「打开」的缓存副本保留多久：够外部应用读完，又不至于长期堆积。
+private let openedTTL: TimeInterval = 24 * 60 * 60
+
+/// 正在呈现的打开菜单控制器；必须强引用到菜单关闭为止，否则选完应用就释放。
+private var openControllers: [UIDocumentInteractionController] = []
+
+/// 文件名净化：名字会拼进缓存路径，分隔符与控制字符都要挡掉。
+private func safeFileName(_ name: String) -> String {
+  let cleaned = name
+    .replacingOccurrences(of: "/", with: "_")
+    .replacingOccurrences(of: "\\", with: "_")
+    .replacingOccurrences(of: ":", with: "_")
+  let trimmed = cleaned.prefix(120)
+  return trimmed.isEmpty ? "file" : String(trimmed)
+}
 
 /// 进度事件名；与 JS 侧 DeviceEventEmitter 的监听名一致。
 private let progressEvent = "MonkeyFileUploadProgress"
@@ -67,8 +82,8 @@ final class MonkeyFileTransfer: RCTEventEmitter {
   private weak var folderPicker: UIDocumentPickerViewController?
   private var openController: UIDocumentInteractionController?
 
-  @objc(downloadDocument:url:transferId:resolve:reject:)
-  func downloadDocument(_ name: String, url: String, transferId: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+  @objc(downloadDocument:url:transferId:authorization:resolve:reject:)
+  func downloadDocument(_ name: String, url: String, transferId: String, authorization: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
     guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), let source = URL(string: url), ["https", "http"].contains(source.scheme ?? "") else { reject("invalid_file", "文件无效", nil); return }
     let emit: (String, Int64, Int64) -> Void = { phase, received, total in
       self.sendEvent(withName: "MonkeyDocumentProgress", body: ["id":transferId, "received":received, "total":total, "phase":phase] as [String:Any])
@@ -105,7 +120,89 @@ final class MonkeyFileTransfer: RCTEventEmitter {
       } catch { try? FileManager.default.removeItem(at: dir); reject("save_failed", error.localizedDescription, error) }
     }
     let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-    session.downloadTask(with: source).resume(); session.finishTasksAndInvalidate()
+    MonkeyFileTransfer.startDownload(session, source: source, authorization: authorization)
+    session.finishTasksAndInvalidate()
+  }
+
+  /// 发起带可选 Authorization 的下载任务。
+  ///
+  /// 远程执行设备的 grant 必须带设备票据才能读到；本地 runtime 的签名链接
+  /// 由路径里的 HMAC 授权，传空串就不加这个头。三端行为一致。
+  private static func startDownload(_ session: URLSession, source: URL, authorization: String) {
+    var request = URLRequest(url: source)
+    if !authorization.isEmpty {
+      request.setValue(authorization, forHTTPHeaderField: "Authorization")
+    }
+    session.downloadTask(with: request).resume()
+  }
+
+  /// 下载到缓存目录后直接用外部应用打开；不弹保存位置选择器。
+  ///
+  /// 与 downloadDocument 的差别只有一处：省掉 UIDocumentPickerViewController
+  /// 导出那一步。用户点「打开」是想立刻看到内容，多一次选目录只是阻碍。
+  /// 副本落在 caches/opened/，启动时清掉超过 TTL 的旧文件。
+  @objc(openRemoteDocument:url:transferId:authorization:resolve:reject:)
+  func openRemoteDocument(_ name: String, url: String, transferId: String, authorization: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), let source = URL(string: url), ["https", "http"].contains(source.scheme ?? "") else { reject("invalid_file", "文件无效", nil); return }
+    let emit: (String, Int64, Int64) -> Void = { phase, received, total in
+      self.sendEvent(withName: "MonkeyDocumentProgress", body: ["id":transferId, "received":received, "total":total, "phase":phase] as [String:Any])
+    }
+    // iOS 没有便宜的「谁能打开这个类型」查询；交给 presentOpenInMenu 自己
+    // 判断有没有可用应用（返回 false 即没有），避免下载完白等一场大文件
+    emit("download", 0, -1)
+    let delegate = WorkspaceDownloadDelegate(progress: { emit("download", $0, $1) }) { tmp, error in
+      do {
+        if let error { throw error }; guard let tmp else { throw URLError(.badServerResponse) }
+        let dir = try Self.openedDirectory()
+        let safe = Self.safeFileName(name)
+        // 名字带时间戳：同名文件二次打开不覆盖外部应用正在读的那一份
+        let local = dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(safe)")
+        try? FileManager.default.removeItem(at: local)
+        try FileManager.default.moveItem(at: tmp, to: local)
+        let size = try local.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        emit("saving", Int64(size), Int64(size))
+        DispatchQueue.main.async {
+          Self.presentOpen(for: local, resolve: resolve, reject: reject)
+        }
+      } catch { reject("open_failed", error.localizedDescription, error) }
+    }
+    let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+    MonkeyFileTransfer.startDownload(session, source: source, authorization: authorization)
+    session.finishTasksAndInvalidate()
+  }
+
+  /// 缓存目录下的 opened/；每次进入顺手清掉超期副本。
+  private static func openedDirectory() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("opened", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let cutoff = Date().addingTimeInterval(-openedTTL)
+    for entry in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+      let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+      if modified < cutoff { try? FileManager.default.removeItem(at: entry) }
+    }
+    return dir
+  }
+
+  /// 外部应用里有没有能处理该类型的。
+  /// 用 `UIDocumentInteractionController` 的菜单结果代替预查询——
+  /// iOS 没有「谁能打开这个类型」的公开查询接口。
+
+  /// 用 UIDocumentInteractionController 交给外部应用。
+  ///
+  /// 这里不用 UIActivityViewController：那是「分享」，会混进复制、AirDrop 等
+  /// 入口；用户点的是「打开」，要的是能读这个文件的应用。
+  private static func presentOpen(for file: URL, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard let host = topViewController() else { reject("unavailable", "当前没有可用的界面", nil); return }
+    let controller = UIDocumentInteractionController(url: file)
+    // 控制器必须被强引用到菜单关闭为止，否则选完应用就释放了
+    openControllers.append(controller)
+    let presented = controller.presentOpenInMenu(from: host.view.bounds, in: host.view, animated: true)
+    if presented { resolve(nil) } else {
+      openControllers.removeAll { $0 === controller }
+      try? FileManager.default.removeItem(at: file)
+      reject("unavailable", "没有能打开此类文件的应用", nil)
+    }
   }
 
   @objc(documentAction:share:resolve:reject:)
@@ -117,9 +214,21 @@ final class MonkeyFileTransfer: RCTEventEmitter {
         sheet.popoverPresentationController?.sourceView = host.view; sheet.popoverPresentationController?.sourceRect = host.view.bounds
         host.present(sheet, animated: true) { resolve(nil) }
       } else {
-        let controller = UIDocumentInteractionController(url: file); self.openController = controller
-        if controller.presentOpenInMenu(from: host.view.bounds, in: host.view, animated: true) { resolve(nil) } else { reject("unavailable", "没有可打开此文件的应用", nil) }
+        Self.openDocuments(resolve: resolve, reject: reject)
       }
+    }
+  }
+
+  /// 打开「文件」app。
+  ///
+  /// iOS 没有「在文件夹中显示」的 API，也没有鸿蒙那种 filemanager://openDirectory。
+  /// 下载时的保存位置由用户在 UIDocumentPicker 里选定，落点在各处，我们也无权
+  /// 再指过去。shareddocuments:// 是唯一能进「文件」app 的入口，用户在那里自己
+  /// 找——比原来的「用某个应用预览」更贴近「我要找这个文件」的意图。
+  private static func openDocuments(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard let url = URL(string: "shareddocuments://") else { reject("unavailable", "无法打开「文件」", nil); return }
+    UIApplication.shared.open(url, options: [:]) { opened in
+      if opened { resolve(nil) } else { reject("unavailable", "无法打开「文件」", nil) }
     }
   }
 

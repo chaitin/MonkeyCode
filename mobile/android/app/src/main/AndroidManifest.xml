@@ -37,6 +37,21 @@
         <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/crash_log_paths" />
       </provider>
       <!--
+        「打开」的工作区文件：下载到 cache/opened/ 后交给外部应用。
+
+        必须用 WorkspaceFileProvider 子类，不能直接复用
+        androidx.core.content.FileProvider：Android 按组件名注册 provider，
+        同名只保留第一个（上面的 appupdates），改 authority 也照样落到它上面，
+        chooser 查文件名时会抛 SecurityException 直接闪退。
+      -->
+      <provider
+        android:name=".WorkspaceFileProvider"
+        android:authorities="${applicationId}.workspacefiles"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/opened_file_paths" />
+      </provider>
+      <!--
         强制竖屏：整套界面都是按竖屏窄屏排的（底部胶囊、对话 composer、
         26 号大标题），横屏后每行只剩很窄的高度，列表与输入框都会挤。
         声明在 manifest 而不是运行时调 setRequestedOrientation：系统在创建

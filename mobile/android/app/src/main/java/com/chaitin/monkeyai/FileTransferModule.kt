@@ -1,11 +1,14 @@
 package com.chaitin.monkeyai
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -40,15 +43,28 @@ class FileTransferModule(context: ReactApplicationContext) :
   private enum class PickKind { FILE, IMAGE }
 
   private var pendingPick: Promise? = null
-  private data class Download(val url: String, val id: String, val promise: Promise)
+  /**
+   * 一次等待中的下载。
+   *
+   * authorization 是远程模式下的设备票据（`Bearer <ticket>`）；本地 runtime 的
+   * 签名链接由路径里的签名授权，传空串即可。这里只把它塞进请求头。
+   */
+  private data class Download(
+      val url: String,
+      val id: String,
+      val authorization: String,
+      val promise: Promise,
+  )
   private var pendingSave: Download? = null
+  /** 「打开」一次只允许一个：并发会互相覆盖剪贴板与 chooser。 */
+  @Volatile private var openPending = false
 
   @ReactMethod
-  fun downloadDocument(name: String, url: String, transferId: String, promise: Promise) {
+  fun downloadDocument(name: String, url: String, transferId: String, authorization: String, promise: Promise) {
     val activity = reactApplicationContext.currentActivity
     if (activity == null || pendingSave != null) { promise.reject("save_unavailable", "无法打开文件选择器"); return }
     try {
-      pendingSave = Download(url, transferId, promise)
+      pendingSave = Download(url, transferId, authorization, promise)
       activity.startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
         addCategory(Intent.CATEGORY_OPENABLE)
         type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
@@ -62,12 +78,147 @@ class FileTransferModule(context: ReactApplicationContext) :
     try {
       val uri = Uri.parse(value); require(uri.scheme == "content")
       val mime = reactApplicationContext.contentResolver.getType(uri) ?: "application/octet-stream"
-      val intent = if (share) Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri) }
-        else Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, mime) }
-      intent.clipData = android.content.ClipData.newRawUri("file", uri)
-      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      requireNotNull(reactApplicationContext.currentActivity).startActivity(Intent.createChooser(intent, null)); promise.resolve(null)
+      val activity = requireNotNull(reactApplicationContext.currentActivity)
+      if (share) {
+        val intent = Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri) }
+        intent.clipData = ClipData.newRawUri("file", uri)
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        activity.startActivity(Intent.createChooser(intent, null))
+      } else {
+        activity.startActivity(locateIntent(uri))
+      }
+      promise.resolve(null)
     } catch (e: Exception) { promise.reject("unavailable", e) }
+  }
+
+  /**
+   * 在系统文件管理器里定位文件。
+   *
+   * Android 没有「在文件夹中显示」这样的 API。最接近的是 ACTION_OPEN_DOCUMENT
+   * 配 EXTRA_INITIAL_URI：打开系统文件界面并把初始位置定在该文件所在目录，
+   * 用户能直接看到它。
+   *
+   * EXTRA_INITIAL_URI 从 API 26 才有；minSdk 是 24，更早的系统会忽略它，
+   * 仍然打开文件界面但停在默认位置，作为兜底可以接受。
+   */
+  private fun locateIntent(uri: Uri): Intent =
+      Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        setType("*/*")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          putExtra(DocumentsContract.EXTRA_INITIAL_URI, uri)
+        }
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+
+  /**
+   * 下载到应用缓存目录，再用外部应用打开。
+   *
+   * 与 downloadDocument 的区别：不弹保存位置选择器。用户点「打开」是想立刻
+   * 看到内容，多一次选目录只是阻碍。副本放在 cacheDir/opened/，进程内按文件
+   * 名（含时间戳）保留一段时间，启动时清理过期项，不占长期空间。
+   */
+  @ReactMethod
+  fun openRemoteDocument(name: String, url: String, transferId: String, authorization: String, promise: Promise) {
+    val activity = reactApplicationContext.currentActivity
+    if (activity == null) { promise.reject("unavailable", "当前没有可用的界面"); return }
+    if (openPending) { promise.reject("busy", "已有文件在打开"); return }
+    openPending = true
+    Thread {
+      try {
+        val mime = android.webkit.MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
+        val target = stagedFile(name)
+        reportDownload(transferId, 0, -1)
+        try {
+          val conn = URL(url).openConnection() as HttpURLConnection
+          try {
+            if (conn is HttpsURLConnection) TlsTrust.applyTo(conn, reactApplicationContext)
+            conn.connectTimeout = 20000; conn.readTimeout = 60000
+            if (authorization.isNotEmpty()) conn.setRequestProperty("Authorization", authorization)
+            require(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
+            val total = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+            conn.inputStream.use { input ->
+              target.outputStream().use { output ->
+                val buffer = ByteArray(65536); var received = 0L; var last = 0L
+                while (true) {
+                  val size = input.read(buffer); if (size < 0) break
+                  output.write(buffer, 0, size); received += size
+                  val now = android.os.SystemClock.elapsedRealtime()
+                  if (now - last >= 150) { reportDownload(transferId, received, total); last = now }
+                }
+                require(total < 0 || total == received)
+                reportDownload(transferId, received, received, "saving")
+              }
+            }
+          } finally { conn.disconnect() }
+        } catch (error: Exception) {
+          target.delete()
+          throw error
+        }
+        /*
+          交给 FileProvider，content:// 才能跨进程授予读权限（file:// 在 7.0+ 直接抛）。
+
+          这里调基类的静态方法：getUriForFile 按 authority 参数选 provider，
+          manifest 里那条用的是 WorkspaceFileProvider 子类（见该类的注释），
+          所以 authority 换成 .workspacefiles 才真正落到我们自己的 <paths> 上。
+        */
+        val uri = FileProvider.getUriForFile(
+            reactApplicationContext,
+            "${reactApplicationContext.packageName}.workspacefiles",
+            target,
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(uri, mime)
+          clipData = ClipData.newRawUri("file", uri)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val resolved = reactApplicationContext.packageManager
+            .queryIntentActivities(intent, 0)
+            .filter { it.activityInfo.packageName != reactApplicationContext.packageName }
+        if (resolved.isEmpty()) {
+          target.delete()
+          promise.reject("unavailable", "没有能打开此类文件的应用")
+          return@Thread
+        }
+        /*
+          恢复 createChooser：与旧版【用系统应用打开】行为一致，每次都让用户
+          选择用哪个应用。
+
+          之前点这里闪退的根因不在 chooser，而在 provider 注册冲突——三个
+          provider 共用 androidx.core.content.FileProvider 这个类名，system 只
+          保留第一个，chooser 查这个 URI 的显示名时就抛 SecurityException。
+          改成独立的 WorkspaceFileProvider 子类后，URI 与 <paths> 能对上，
+          chooser 可以正常解析。
+        */
+        activity.startActivity(Intent.createChooser(intent, null))
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("open_failed", e)
+      } finally { openPending = false }
+    }.start()
+  }
+
+  /**
+   * 缓存目录下的待打开文件。
+   *
+   * 文件名带上时间戳：同名文件二次打开不会覆盖正在被外部应用读着的那一份。
+   */
+  private fun stagedFile(name: String): File {
+    val dir = File(reactApplicationContext.cacheDir, "opened").apply { mkdirs() }
+    pruneOpenedFiles(dir)
+    val safe = name.replace(Regex("""[/\\:*?"<>|\u0000-\u001f]"""), "_").take(120).ifBlank { "file" }
+    return File(dir, "${System.currentTimeMillis()}-$safe")
+  }
+
+  /** 清掉超期的缓存副本；打不开或删不掉都跳过，不影响这次打开。 */
+  private fun pruneOpenedFiles(dir: File) {
+    val cutoff = System.currentTimeMillis() - OPENED_TTL_MS
+    dir.listFiles()?.forEach { file ->
+      val created = file.name.substringBefore('-').toLongOrNull()
+      if (created != null && created < cutoff) { runCatching { file.delete() } }
+    }
   }
 
   private fun reportDownload(id: String, received: Long, total: Long, phase: String = "download") {
@@ -164,7 +315,7 @@ class FileTransferModule(context: ReactApplicationContext) :
       data: Intent?,
   ) {
     if (requestCode == REQUEST_SAVE) {
-      val (url, id, promise) = pendingSave ?: return
+      val (url, id, authorization, promise) = pendingSave ?: return
       pendingSave = null
       val uri = data?.data
       if (resultCode != Activity.RESULT_OK || uri == null) { promise.resolve(null); return }
@@ -175,6 +326,7 @@ class FileTransferModule(context: ReactApplicationContext) :
           try {
             if (conn is HttpsURLConnection) TlsTrust.applyTo(conn, reactApplicationContext)
             conn.connectTimeout = 20000; conn.readTimeout = 60000
+            if (authorization.isNotEmpty()) conn.setRequestProperty("Authorization", authorization)
             require(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
             val total = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
             conn.inputStream.use { input ->
@@ -515,6 +667,8 @@ class FileTransferModule(context: ReactApplicationContext) :
   companion object {
     private const val REQUEST_PICK = 0x4d41
     private const val REQUEST_SAVE = 0x4d53
+    /** 「打开」的缓存副本保留多久：够外部应用读完，又不至于长期堆积。 */
+    private const val OPENED_TTL_MS = 24 * 60 * 60 * 1000L
     /** 头像允许的后缀；不在表里的按 jpg 存。 */
     private val IMAGE_SUFFIXES = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "bmp")
     private const val UPLOAD_PROGRESS_EVENT = "MonkeyFileUploadProgress"

@@ -41,7 +41,7 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { http } from '@kit.NetworkKit';
 import { uniformTypeDescriptor } from '@kit.ArkData';
 import { systemShare } from '@kit.ShareKit';
-import { Want, wantConstant } from '@kit.AbilityKit';
+import { OpenLinkOptions, Want, wantConstant } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
   AnyThreadTurboModule,
@@ -77,6 +77,16 @@ const AVATAR_MAX_BYTES = 10 * 1024 * 1024;
  * 一天足够覆盖「分享出去、隔一会儿再点开」的常见路径。
  */
 const STAGED_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** 隐式启动找不到匹配的 Ability（见 errorcode-ability.md 16000019）。 */
+const NO_MATCHING_ABILITY = 16000019;
+/** 显式指定的 Ability 不存在；这里一并当「没人能打开」处理。 */
+const ABILITY_NOT_FOUND = 16000001;
+
+/** 这两个码都表示「系统里没有能处理该文件的 Ability」。 */
+function isNoMatchingAbility(code: number): boolean {
+  return code === NO_MATCHING_ABILITY || code === ABILITY_NOT_FOUND;
+}
 
 /** 读取文件头若干字节，用于判断真实类型；后缀不可信。 */
 const HEADER_BYTES = 12;
@@ -218,6 +228,16 @@ interface StagedFile {
 }
 
 /**
+ * 文件管理器「在文件夹中显示」的 deep link。
+ *
+ * 与项目里 web_engine 的 FileManagerAdapter 用的是同一个入口：
+ * filemanager://openDirectory + parameters.fileUri。传文件 URI，文件管理器会
+ * 打开它所在目录并选中该文件；这是系统应用提供的公开能力，比隐式 startAbility
+ * 猜哪个应用能「查看」一个文件可靠得多。
+ */
+const OPEN_IN_FOLDER_LINK = 'filemanager://openDirectory';
+
+/**
  * 「让用户选打开方式」的参数。
  *
  * 不传时系统按默认应用或自身策略决定，可能出现「点了打开却没有任何反应」
@@ -247,26 +267,69 @@ function safeFileName(name: string): string {
 interface DownloadedFile {uri: string; path: string}
 export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
   /**
-   * 分享 / 用其他应用打开已下载的文件。
+   * 分享 / 在文件管理器中定位已保存的文件。
    *
-   * 原来的实现直接把 picker 给的 `file://docs/...` 连同 `type: '* / *'` 丢给
-   * startAbility，两个问题叠在一起，表现就是「暂无可用打开方式」：
+   * 两个动作差别很大，原先合成一条 `startAbility(type='* *')` 是错的：
    *
-   *   1. `* / *` 不是合法的 want.type（file-processing-apps-startup.md 表 1
-   *      明确「不支持传」），系统匹配不到任何应用。
-   *   2. 应用间分享只认**本应用沙箱内**的文件：可分享目录是
-   *      el1/el2 的 base 与 distributedfiles，URI 必须是
-   *      `file://<bundleName>/<path>`（share-app-file.md）。picker 返回的
-   *      `file://docs/...` 属主是「文件管理」，那份授权只能自己用，
-   *      转授不出去——所以先复制进 cacheDir 再分享。
+   *   1. `* *` 不是合法的 want.type（file-processing-apps-startup.md 表 1
+   *      明确不支持），系统匹配不到任何应用，弹出「暂无可用打开方式」。
+   *   2. 分享只能授出**本应用沙箱内**的 URI（share-app-file.md 的可分享目录是
+   *      el1/el2 的 base 与 distributedfiles），picker 给的 `file://docs/...`
+   *      属主是文件管理，转授不出去，目标应用读不到文件。
+   *
+   * 所以拆成两条：分享复制进 cacheDir 交给系统分享面板；定位直接用文件管理器
+   * 的 deep link 打开文件所在目录并选中它。
+   *
+   * 想直接看内容请走 openRemoteDocument：那是「下载到缓存再交给外部应用」，
+   * 与这里「文件已经保存在用户选定的位置」是两件事。
    */
   async documentAction(uri: string, share: boolean): Promise<void> {
-    const staged = this.stageForAction(uri);
     if (share) {
-      await this.shareFile(staged);
+      await this.shareFile(this.stageForAction(uri));
       return;
     }
-    await this.viewFile(staged);
+    await this.openInFolder(uri);
+  }
+
+  /**
+   * 在文件管理器中定位文件。
+   *
+   * 传 picker 返回的原始 URI 时，定位的是用户自己选定的位置；
+   * 打开失败后兜底调用时，传的是我们缓存里的副本——两种都能定位。
+   */
+  private async openInFolder(uri: string): Promise<void> {
+    const context = this.ctx.uiAbilityContext;
+    // ArkTS 不允许未声明类型的对象字面量，先声明再赋值
+    const parameters: Record<string, Object> = {};
+    parameters['fileUri'] = decodeURI(uri);
+    const options: OpenLinkOptions = { parameters };
+    try {
+      await context.openLink(OPEN_IN_FOLDER_LINK, options);
+    } catch (error) {
+      const err = error as BusinessError;
+      console.warn(`[MonkeyFileTransfer] 文件管理器定位失败：${err.code} ${err.message}`);
+      /*
+        设备上没有文件管理器、或该 deep link 不被支持时，用 URI 所在目录发一个
+        目录类型的 viewData 兜底。仍然失败就继续抛出，让 JS 层看到失败并提示，
+        而不是静默什么都不发生。
+      */
+      const directory = uri.slice(0, uri.lastIndexOf('/'));
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        uri: directory,
+        type: 'general.folder',
+        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION,
+      };
+      try {
+        await context.startAbility(want);
+      } catch (fallback) {
+        const detail = fallback as BusinessError;
+        // 兜底也失败：把两个错误码都带上，便于定位是 deep link 不支持还是没应用
+        throw new Error(
+          `unavailable: 无法定位文件（openLink ${err.code} / startAbility ${detail.code}）`,
+        );
+      }
+    }
   }
 
   /** 把待分享的文件复制进缓存目录，返回沙箱 URI 与推断出的类型。 */
@@ -318,26 +381,6 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
     }
   }
 
-  /** 用系统里能处理该类型的应用打开；有多种时才让用户选。 */
-  private async viewFile(staged: StagedFile): Promise<void> {
-    const want: Want = {
-      action: 'ohos.want.action.viewData',
-      uri: staged.uri,
-      /*
-        只授予读权限。
-
-        写权限授出去只会落在沙箱副本上（改动不回写用户选定的原文件），
-        却让第三方应用能改写我们沙箱里的内容，没有收益。只读也堵住了
-        「对方把副本改坏、下次打开看到脏数据」这条路径。
-      */
-      flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION,
-      parameters: showPickerParameters(),
-    };
-    // 推断不出类型时省略 type，系统会按 URI 后缀自行判断
-    if (staged.utd) want.type = staged.utd;
-    await this.ctx.uiAbilityContext.startAbility(want);
-  }
-
   /**
    * 拉起系统分享面板。
    *
@@ -374,16 +417,108 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
     if (staged.utd) want.type = staged.utd;
     await context.startAbility(want);
   }
-  async downloadDocument(name: string, url: string, transferId: string): Promise<DownloadedFile | null> {
+  async downloadDocument(name: string, url: string, transferId: string, authorization: string): Promise<DownloadedFile | null> {
     const options = new picker.DocumentSaveOptions();
     options.newFileNames = [name];
     const uris = await new picker.DocumentViewPicker(this.ctx.uiAbilityContext).save(options);
     if (!uris.length) return null;
+    // 用户选定位置后才会走到这里，失败即整体失败
+    await this.fetchTo(uris[0], url, transferId, true, authorization);
+    return {uri:uris[0],path:decodeURI(uris[0])};
+  }
+
+  /**
+   * 下载到缓存目录再用外部应用打开。
+   *
+   * 与 downloadDocument 的区别：不弹保存位置选择器。用户点「打开」是想立刻
+   * 看到内容，多一次选目录只是阻碍。副本放 cacheDir/opened/，按 TTL 清理。
+   */
+  /**
+   * 下载到缓存目录再用外部应用打开。
+   *
+   * 与 downloadDocument 的区别：不弹保存位置选择器。用户点「打开」是想立刻
+   * 看到内容，多一次选目录只是阻碍。副本放 cacheDir/opened/，按 TTL 清理。
+   *
+   * 没有应用能打开时的兜底：文件已经下载好了，不能白下。退回文件管理器定位
+   * 到这个副本（filemanager://openDirectory），用户至少能看到它、也能再分享。
+   * 鸿蒙上这尤其重要——图库只声明了 photoPicker，文件管理的 FileOpen 只覆盖
+   * 压缩包，图片走 startAbility 本来就是无匹配。
+   */
+  async openRemoteDocument(name: string, url: string, transferId: string, authorization: string): Promise<void> {
+    const context = this.ctx.uiAbilityContext;
+    const utd = utdOf(name);
+    const root = `${context.cacheDir}/opened`;
+    if (!fileIo.accessSync(root)) {
+      fileIo.mkdirSync(root);
+    }
+    this.pruneDirectory(root);
+    const targetPath = `${root}/${Date.now()}-${safeFileName(decodeURI(name))}`;
+    await this.fetchTo(targetPath, url, transferId, false, authorization);
+    const uri = fileUri.getUriFromPath(targetPath);
+    /*
+      先不带 type 试一次：文档明确说「如果不传 type，系统会尝试根据 uri 后缀名
+      判断文件类型进行匹配」，而且「如果传入 type，必须确保与 uri 的文件类型
+      一致，否则会导致无法匹配到合适的应用」。
+
+      我们只能按后缀查 UTD（getUniformDataTypeByFilenameExtension），如果目标
+      应用声明的是 MIME（image/jpeg）或更宽泛的类型（image/*、general.image），
+      传 general.jpeg 反而匹配不上。
+    */
+    try {
+      await context.startAbility({
+        action: 'ohos.want.action.viewData',
+        uri,
+        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION,
+        parameters: showPickerParameters(),
+      });
+      return;
+    } catch (error) {
+      const first = error as BusinessError;
+      if (!isNoMatchingAbility(first.code)) {
+        try { fileIo.unlinkSync(targetPath); } catch { /* 删不掉也不影响结果 */ }
+        throw new Error(`open_failed: ${first.code} ${first.message}`);
+      }
+      console.warn(`[MonkeyFileTransfer] 按后缀打开无匹配应用（${first.code}）`);
+    }
+    // 第二次：用 UTD 再试，覆盖目标只声明 UTD 的少数情况
+    if (utd) {
+      try {
+        await context.startAbility({
+          action: 'ohos.want.action.viewData',
+          uri,
+          type: utd,
+          flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION,
+          parameters: showPickerParameters(),
+        });
+        return;
+      } catch (error) {
+        const second = error as BusinessError;
+        if (!isNoMatchingAbility(second.code)) {
+          try { fileIo.unlinkSync(targetPath); } catch { /* 删不掉也不影响结果 */ }
+          throw new Error(`open_failed: ${second.code} ${second.message}`);
+        }
+        console.warn(`[MonkeyFileTransfer] 按 UTD(${utd}) 打开无匹配应用（${second.code}）`);
+      }
+    }
+    /*
+      两种尝试都是「没有应用能打开」：文件已经下载好了，不要删。
+      退回文件管理器定位这份副本，用户能看到它、能自己分享或另存。
+    */
+    await this.openInFolder(uri);
+  }
+
+  /**
+   * HTTP 下载并写入目标路径（URI 或沙箱路径）。
+   *
+   * `uri` 为 true 时目标是 picker 给的 URI，用 openSync 打开；false 时是沙箱
+   * 路径。两者都接受 fileIo.openSync，所以不分开写。
+   */
+  private async fetchTo(target: string, url: string, transferId: string, emitSaving: boolean, authorization: string): Promise<void> {
     const progress = (received: number, total: number): void => {
       this.ctx.rnInstance.emitDeviceEvent('MonkeyDocumentProgress', {id: transferId, received, total});
     };
     progress(0, -1);
-    const file = fileIo.openSync(uris[0], fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    const file = fileIo.openSync(target, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
     const req = http.createHttp();
     pinnedTls.prepare(this.ctx.uiAbilityContext);
     const downloadOptions: http.HttpRequestOptions = {
@@ -391,6 +526,17 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
       connectTimeout: CONNECT_TIMEOUT_MS,
       readTimeout: IO_TIMEOUT_MS,
     };
+    /*
+      远程执行设备的 grant 必须带设备票据才能读到；本地 runtime 的签名链接
+      由路径里的 HMAC 授权，传空串就不加这个头。三端行为一致。
+
+      ArkTS 不允许未声明类型的对象字面量，请求头要先声明成 Record 再赋给 options。
+    */
+    if (authorization.length > 0) {
+      const headers: Record<string, string> = {};
+      headers['Authorization'] = authorization;
+      downloadOptions.header = headers;
+    }
     // 与 PinnedHttpClient 一致：受信来源交给产品 CA 模式，其余走系统根。
     if (pinnedTls.matches(url)) downloadOptions.remoteValidation = 'skip';
     let failed = false;
@@ -419,9 +565,32 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
         req.on('dataEnd', () => { ended = true; check(); });
         req.requestInStream(url, downloadOptions).then((code: number) => { status = code; check(); }).catch((e: BusinessError) => reject(e));
       });
-      this.ctx.rnInstance.emitDeviceEvent('MonkeyDocumentProgress', {id: transferId, received, total: received, phase: 'saving'});
+      if (emitSaving) {
+        this.ctx.rnInstance.emitDeviceEvent('MonkeyDocumentProgress', {id: transferId, received, total: received, phase: 'saving'});
+      }
     } finally { req.destroy(); fileIo.closeSync(file); }
-    return {uri:uris[0],path:decodeURI(uris[0])};
+  }
+
+  /** 删除目录里超过 TTL 的条目；目录名以毫秒时间戳开头。 */
+  private pruneDirectory(root: string): void {
+    let names: string[] = [];
+    try {
+      names = fileIo.listFileSync(root);
+    } catch {
+      return;
+    }
+    const cutoff = Date.now() - STAGED_TTL_MS;
+    for (const entry of names) {
+      const separator = entry.indexOf('-');
+      if (separator <= 0) continue;
+      const created = Number(entry.slice(0, separator));
+      if (!Number.isFinite(created) || created > cutoff) continue;
+      try {
+        fileIo.rmdirSync(`${root}/${entry}`);
+      } catch {
+        /* 删不掉不影响本次操作 */
+      }
+    }
   }
   /** TurboModule 名；必须与 JS 侧 HARMONY_FILE_TRANSFER_MODULE 一致。 */
   static readonly NAME = 'MonkeyFileTransfer';

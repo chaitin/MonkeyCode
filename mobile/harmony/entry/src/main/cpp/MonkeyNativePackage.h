@@ -95,10 +95,14 @@ class MonkeyClipboardTurboModule : public ArkTSTurboModule {
 /**
  * ArkTS 侧 MonkeyFileTransferTurboModule 的 CPP 包装。
  *
- * 四个方法都返回 Promise（pick / pickImage / digest / upload 都是 async），
- * 所以全部用 ARK_ASYNC_METHOD_METADATA。
- * argc 与 JS 侧调用实参个数一致：pick / pickImage 无参、digest 一个 uri、
- * upload 一个 options 对象。
+ * 全部方法都返回 Promise（ArkTS 侧是 async），所以都用 ARK_ASYNC_METHOD_METADATA。
+ * argc 与 JS 侧调用实参个数一致。
+ *
+ * **新增方法时必须同时改三处**：
+ *   1. 本文件的 methodMap_（漏了就在 JS 侧拿到 undefined，调用报
+ *      "undefined is not a function"）；
+ *   2. ArkTS 侧 MonkeyFileTransferTurboModule.ets 的同名方法；
+ *   3. src/native/file-transfer.ts 的 NativeFileTransfer 接口。
  */
 class MonkeyFileTransferTurboModule : public ArkTSTurboModule {
  public:
@@ -107,7 +111,9 @@ class MonkeyFileTransferTurboModule : public ArkTSTurboModule {
     methodMap_ = {
         ARK_ASYNC_METHOD_METADATA(pick, 0),
         ARK_ASYNC_METHOD_METADATA(pickImage, 0),
-        ARK_ASYNC_METHOD_METADATA(downloadDocument, 3),
+        ARK_ASYNC_METHOD_METADATA(downloadDocument, 4),
+        // 下载到缓存后交给外部应用打开；不弹保存位置选择器
+        ARK_ASYNC_METHOD_METADATA(openRemoteDocument, 4),
         ARK_ASYNC_METHOD_METADATA(documentAction, 2),
         ARK_ASYNC_METHOD_METADATA(digest, 1),
         ARK_ASYNC_METHOD_METADATA(upload, 1),

@@ -57,7 +57,20 @@ export class FileTransferError extends Error {
 }
 
 interface NativeFileTransfer {
-  downloadDocument(name: string, url: string, transferId: string): Promise<SavedDocument | null>;
+  /**
+   * 下载到用户选定的保存位置。
+   *
+   * `authorization` 是远程模式下的设备票据（`Bearer <ticket>`）；本地 runtime
+   * 的签名链接不需要它，传空字符串。三端都只把它放进请求头，不参与其他逻辑。
+   */
+  downloadDocument(name: string, url: string, transferId: string, authorization: string): Promise<SavedDocument | null>;
+  /**
+   * 把文件下到应用缓存目录，再用系统里能处理它的应用打开。
+   *
+   * 与 downloadDocument 的区别：不弹保存位置选择器，用户点「打开」就该直接
+   * 看到内容。失败时 reject，缓存副本由原生按 TTL 自行清理。
+   */
+  openRemoteDocument(name: string, url: string, transferId: string, authorization: string): Promise<void>;
   documentAction(uri:string,share:boolean):Promise<void>;
   /** iOS data-container root for this launch; it can change on app updates. */
   documentsDirectory?: string;
@@ -124,11 +137,33 @@ function required(): NativeFileTransfer {
 /** 仅在选定保存位置后开始报告进度；取消选择返回 false。 */
 export interface SavedDocument {uri:string;path:string}
 export const documentAction=(uri:string,share:boolean)=>required().documentAction(uri,share);
-export async function downloadDocument(name: string, url: string, id: string, progress: (received: number, total: number,phase:'download'|'saving') => void): Promise<SavedDocument|null> {
-  if (!/^https?:\/\//i.test(url) || !name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) throw new Error('invalid_file');
+
+/** 下载进度事件的订阅；两个下载入口（保存 / 打开）共用同一条事件。 */
+function subscribeProgress(id: string, progress: (received: number, total: number, phase: 'download'|'saving') => void) {
   const emitter = Platform.OS === 'ios' ? new NativeEventEmitter(NativeModules.MonkeyFileTransfer) : DeviceEventEmitter;
-  const sub = emitter.addListener('MonkeyDocumentProgress', event => { if (event.id === id) progress(event.received, event.total,event.phase === 'saving'?'saving':'download'); });
-  try { return await required().downloadDocument(name, url, id); } finally { sub.remove(); }
+  return emitter.addListener('MonkeyDocumentProgress', event => { if (event.id === id) progress(event.received, event.total, event.phase === 'saving' ? 'saving' : 'download'); });
+}
+
+function assertRemote(name: string, url: string): void {
+  if (!/^https?:\/\//i.test(url) || !name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) throw new Error('invalid_file');
+}
+
+export async function downloadDocument(name: string, url: string, id: string, progress: (received: number, total: number,phase:'download'|'saving') => void, authorization = ''): Promise<SavedDocument|null> {
+  assertRemote(name, url);
+  const sub = subscribeProgress(id, progress);
+  try { return await required().downloadDocument(name, url, id, authorization); } finally { sub.remove(); }
+}
+
+/**
+ * 下载到缓存目录后直接交给外部应用打开。
+ *
+ * 不弹保存位置选择器：用户点「打开」是想立刻看到内容，多一次选目录只是阻碍。
+ * 缓存副本由原生侧按 TTL 清理，不需要用户关心它存在哪。
+ */
+export async function openRemoteDocument(name: string, url: string, id: string, progress: (received: number, total: number) => void, authorization = ''): Promise<void> {
+  assertRemote(name, url);
+  const sub = subscribeProgress(id, progress);
+  try { await required().openRemoteDocument(name, url, id, authorization); } finally { sub.remove(); }
 }
 
 export async function pickFile(): Promise<PickedFile | null> {
