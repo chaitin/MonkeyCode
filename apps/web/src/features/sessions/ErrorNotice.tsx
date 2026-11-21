@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖错误原因码、可选原始报错、共用错误解包与工具复制按钮。
- * [OUTPUT]: 提供单行错误提示与默认收起的原始报错详情，保留正文选择和完整复制。
+ * [OUTPUT]: 有原文的记录共用会话错误摘要，详情默认收起，展开可选择和复制完整原文。
  * [POS]: 会话消息流的错误展示边界；实时与历史共用，不重复播报历史错误。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import type { ErrorPart } from '@monkeyai/protocol'
-import { friendlyError, upstreamErrorMessage } from '@/shared/errors'
+import { friendlyError, sessionErrorSummary, upstreamErrorMessage } from '@/shared/errors'
 import { ToolCopyButton } from '@/entities/tool-call/ToolCopyButton'
 import './error-notice.css'
 
@@ -30,7 +30,7 @@ export function ErrorNotice({ part }: { part: ErrorPart }) {
     <div className="message-error-record" role="note">
       <div className="message-error">
         <HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden="true" />
-        <span className="message-error-text select-text">{friendlyError(part.reason, t)}</span>
+        <span className="message-error-text select-text">{raw ? sessionErrorSummary(part.reason, t) : friendlyError(part.reason, t)}</span>
         {raw && <button type="button" className="message-error-toggle" aria-expanded={open} aria-controls={detailsId} aria-label={t(open ? 'errors.hideDetails' : 'errors.showDetails')} onClick={() => setOpen(value => !value)}>
           {t('errors.details')}
           <HugeiconsIcon icon={ArrowRight01Icon} size={12} strokeWidth={1.7} aria-hidden="true" />

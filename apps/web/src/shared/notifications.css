@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖全局色彩和字体 token，以及 sonner 通知标记。
- * [OUTPUT]: 提供操作和会话通知的卡片样式；位置与堆叠方向由 Toaster 的 position 统一控制。
+ * [OUTPUT]: 会话错误卡片分行展示标题、原因、会话入口。原因最多两行，会话名单行省略。位置与堆叠方向由 Toaster 的 position 统一控制。
  * [POS]: 全局通知展示层，不覆盖通知容器锚点，不改变通知产生和点击路由。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,4 +23,72 @@
 .toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='success'] [data-icon] { color: var(--color-emerald-500); }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='warning'] [data-icon] { color: var(--color-amber-500); }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='error'] [data-icon] { color: var(--destructive); }
-.toaster [data-sonner-toast].cn-toast.session-toast:not([data-type='error']) [data-description] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.toaster [data-sonner-toast].cn-toast.session-toast [data-description] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.toaster [data-sonner-toast].session-toast[data-type='error'] {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+.toaster .cn-toast.session-toast[data-type='error'] [data-content],
+.toaster .cn-toast.session-toast[data-type='error'] [data-description] { display: contents; }
+.toaster .cn-toast.session-toast[data-type='error'] [data-icon] {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--destructive) 9%, transparent);
+}
+.toaster .cn-toast.session-toast[data-type='error'] [data-title] {
+  grid-area: 1 / 2 / 2 / -1;
+  padding-inline-end: 22px;
+}
+.session-toast-reason {
+  grid-column: 2 / -1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 3px;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  line-height: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.session-toast-session {
+  grid-column: 2;
+  min-width: 0;
+  margin-top: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toaster .cn-toast.session-toast[data-type='error'] [data-button] {
+  grid-column: 3;
+  justify-self: end;
+  gap: 4px;
+  height: 24px;
+  margin-top: 9px;
+  padding-inline: 6px;
+  background: transparent;
+  white-space: nowrap;
+}
+.toaster .cn-toast.session-toast[data-type='error'] [data-button]::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-top: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+.toaster .cn-toast.session-toast[data-type='error'] [data-close-button] {
+  top: 10px;
+  right: 10px;
+  transform: none;
+}

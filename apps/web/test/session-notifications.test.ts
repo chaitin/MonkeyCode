@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实会话状态、通知组件和受控宿主及审批。
  * [OUTPUT]: 验证准备阶段不报完成、设置开关不重播已展示提醒；覆盖新提醒的单次延后展示、未读保留，以及关闭设置时已读或失效的系统通知回收。
- * [POS]: 会话通知生命周期回归；使用实际可选答案并限制异步等待。
+ * [POS]: 会话通知生命周期回归；同时核对前后台错误摘要与会话归属。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { hasPendingStyleChoice, sessionBadgeStatus, sessionDisplayStatus } from '../src/features/sessions/session-status.ts'
@@ -110,7 +111,7 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
     React.createElement(Location), React.createElement(SessionNotifications)))))
   assert.equal(listeners.size, 1)
   let eventSeq = 0
-  const state = async (sessionId: string, status: string) => React.act(async () => handlers.onSessionState({ sessionId, state: { status }, eventSeq: ++eventSeq, finish: status === 'idle' }))
+  const state = async (sessionId: string, status: string, lastError?: string) => React.act(async () => handlers.onSessionState({ sessionId, state: { status, lastError }, eventSeq: ++eventSeq, finish: status === 'idle' }))
   // 冷会话先公布提交占位，激活后同步 goal:null；切换页面不能让这次同步冒充完成。
   const { emptyView } = load('transcript.ts')
   useSessions.setState({ views: { one: { ...emptyView('one', '/workspace'), status: 'idle' } } })
@@ -209,8 +210,17 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   await hiddenQuestion
   assert.equal(useSessions.getState().attention.one, undefined)
   assert.ok(dismissed.some(item => item.id === native.at(-1).id), 'answering dismisses the native notification')
-  await state('one', 'error')
+  const description = () => {
+    const content = document.createElement('div')
+    content.innerHTML = renderToStaticMarkup(toasts.at(-1).description)
+    return content
+  }
+  const unknown = 'unrecognized diagnostic\n' + 'stack frame\n'.repeat(30).trimEnd()
+  await state('one', 'error', unknown)
   assert.equal(toasts.at(-1).kind, 'error', 'errors must still notify in the active conversation')
+  assert.equal(toasts.at(-1).title, 'notifications.error')
+  assert.equal(description().querySelector('.session-toast-reason')?.textContent, unknown)
+  assert.equal(description().querySelector('.session-toast-session'), null)
   assert.equal(toasts.at(-1).action, undefined)
 
   let permission: any
@@ -224,9 +234,17 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   assert.ok(dismissed.some(item => item.id === requestId))
   assert.equal(useSessions.getState().attention.two, undefined)
 
-  await state('two', 'error')
+  await state('two', 'error', 'provider retry limit reached after 5 retries: Post "http://example.test/v1/messages": read tcp 127.0.0.1:1234->127.0.0.1:8080: wsarecv: An existing connection was forcibly closed by the remote host.')
   assert.equal(toasts.at(-1).kind, 'error')
+  assert.equal(toasts.at(-1).title, 'notifications.error')
+  assert.equal(description().querySelector('.session-toast-reason')?.textContent, 'errors.modelConnectionReset')
+  assert.equal(description().querySelector('.session-toast-session')?.textContent, 'two')
+  assert.equal(toasts.at(-1).action.label, 'notifications.open')
   const errorNotice = native.at(-1)
+  assert.equal(path, '/sessions/one')
+  await React.act(async () => toasts.at(-1).action.onClick())
+  assert.equal(path, '/sessions/two', '查看会话直接跳到发出错误通知的会话')
+  await React.act(async () => navigate('/sessions/one'))
   await React.act(async () => listeners.forEach(listener => listener(errorNotice)))
   assert.equal(path, '/sessions/two')
   // 设置遮挡了会话；窗口有焦点也不能把尚未看到的结果标成已读。
