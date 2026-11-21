@@ -22,6 +22,13 @@ import { DevicePlatformIcon } from '../components/DevicePlatformIcon';
 import { haptic, supportsHaptics } from '../lib/haptics';
 import { clearAccountArchives, recalculateAccountArchiveSize } from '../store/archive';
 import {
+  cacheStatsSupported,
+  clearCache,
+  readCacheUsage,
+  type CacheCategory,
+  type CacheUsage,
+} from '../lib/cache-stats';
+import {
   useAccountArchiveSize,
   formatArchiveBytes,
 } from '../store/archive-size';
@@ -265,6 +272,50 @@ function CachePreference() {
   const serverUrl = session?.serverUrl;
   const userId = session?.userId;
   const query = useAccountArchiveSize(serverUrl, userId);
+  /*
+    文件缓存（图片副本、日志、更新包…）在原生文件系统里，AsyncStorage 的
+    归档统计扫不到。两类语义不同：一个是会话正文，一个是磁盘上的副本，
+    所以分开列，各自清理。
+  */
+  const [files, setFiles] = useState<CacheUsage | null>(null);
+  const [filesError, setFilesError] = useState<string | null>(null);
+  const [clearingFiles, setClearingFiles] = useState(false);
+  const loadFiles = useCallback(() => {
+    if (!cacheStatsSupported()) return;
+    readCacheUsage()
+      .then(usage => {
+        setFiles(usage);
+        setFilesError(null);
+      })
+      .catch(() => setFilesError(t('uiX.readFailed')));
+  }, []);
+  useEffect(() => {
+    loadFiles();
+  }, [loadFiles]);
+  const clearFiles = (category?: CacheCategory) =>
+    Alert.alert(
+      t('settingsX.clearFileCacheTitle'),
+      category
+        ? t('settingsX.clearFileCacheOneConfirm', { name: cacheCategoryLabel(category) })
+        : t('settingsX.clearFileCacheConfirm'),
+      [
+        { text: t('settingsX.cancel'), style: 'cancel' },
+        {
+          text: t('settingsX.clear'),
+          style: 'destructive',
+          onPress: () => {
+            if (clearingFiles) return;
+            setClearingFiles(true);
+            clearCache(category ? [category] : undefined)
+              .then(ok => {
+                showToast(ok ? t('settingsX.cacheCleared') : t('settingsX.clearFailed'));
+                loadFiles();
+              })
+              .finally(() => setClearingFiles(false));
+          },
+        },
+      ],
+    );
   const [clearing, setClearing] = useState(false);
   const [calculating, setCalculating] = useState(false);
   const calculationActive = useRef(false);
@@ -322,7 +373,8 @@ function CachePreference() {
     <>
       <SettingsSection label={t('settingsX.localCache')}>
         <SettingsRow
-          label={t('settingsX.cacheSize')}
+          label={t('settingsX.archiveCache')}
+          subtitle={t('settingsX.archiveCacheHint')}
           value={
             query.value === null
               ? t('settingsX.reading')
@@ -357,9 +409,57 @@ function CachePreference() {
           </SettingsButton.Label>
         </SettingsButton>
       </View>
+
+      {cacheStatsSupported() ? (
+        <>
+          <SettingsSection label={t('settingsX.fileCache')}>
+            {(files?.categories ?? []).map(item => (
+              <SettingsRow
+                key={item.category}
+                testID={`cache-category-${item.category}`}
+                label={cacheCategoryLabel(item.category)}
+                subtitle={t('settingsX.fileCacheCount', { count: item.files })}
+                value={formatArchiveBytes(item.bytes, false)}
+                onPress={() => clearFiles(item.category)}
+              />
+            ))}
+            {files === null && !filesError ? (
+              <SettingsRow label={t('settingsX.reading')} />
+            ) : null}
+          </SettingsSection>
+          <Text style={styles.note}>
+            {files?.partial
+              ? t('settingsX.fileCachePartialNote')
+              : t('settingsX.fileCacheNote')}
+          </Text>
+          {filesError ? (
+            <Text style={styles.errorText}>{filesError}</Text>
+          ) : null}
+          <View style={styles.actions}>
+            <SettingsButton
+              variant="secondary"
+              disabled={clearingFiles}
+              testID="cache-clear-files"
+              onPress={() => clearFiles()}
+            >
+              <SettingsButton.Label>
+                {clearingFiles ? t('settingsX.clearing') : t('settingsX.clearFileCache')}
+              </SettingsButton.Label>
+            </SettingsButton>
+          </View>
+        </>
+      ) : null}
     </>
   );
 }
+
+/** 缓存类目 → 文案；未知类目原样显示，至少不是空白。 */
+function cacheCategoryLabel(category: CacheCategory): string {
+  const key = `settingsX.cacheCategory_${category}` as const;
+  const text = t(key);
+  return text === key ? category : text;
+}
+
 function ConnectionDetails({
   machineId,
   deviceName,
@@ -608,6 +708,13 @@ const makeStyles = (t: Theme) =>
       marginTop: t.space.md,
       ...t.typography.description,
       color: t.color.textMuted,
+    },
+    /** 读取失败时的提示；与 QueryState 的错误样式一致 */
+    errorText: {
+      marginHorizontal: t.gutter,
+      marginTop: t.space.md,
+      ...t.typography.description,
+      color: t.color.danger,
     },
     actions: {
       flexDirection: 'row',

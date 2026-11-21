@@ -1448,6 +1448,9 @@ function AppShell({
           <WorkspaceScreen
             machineId={currentMachineId ?? ''}
             sessionId={r.sessionId}
+            accountKey={
+              session ? accountKeyOf(session.serverUrl, session.userId) : undefined
+            }
             cwd={r.cwd}
             onBack={() =>
               setRoute({
