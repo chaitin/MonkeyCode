@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 IndexedDB 的严格提交事务和调用方指定的数据库与错误码。
- * [OUTPUT]: 读取、写入和删除记录；支持在同一写事务中复用匹配记录。
+ * [OUTPUT]: 读取、写入和删除记录。查找与新增共用写事务，优先精确匹配，其次返回调用方指定的恢复记录。
  * [POS]: 执行操作、上传与云电脑请求共用的本机持久化机制；领域校验留在各自存储模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,12 +50,13 @@ export class RecordDatabase {
       try { run(transaction.objectStore(this.store)) } catch (error) { transaction.abort(); reject(error) }
     })
   }
-  async findOrPut<T>(value: T, matches: (row: unknown) => row is T): Promise<T> {
+  async findOrPut<T>(value: T, matches: (row: unknown) => row is T, fallback?: (row: unknown) => row is T): Promise<T> {
     let result = value
     await this.write(store => {
       const request = store.getAll()
       request.onsuccess = () => {
-        const existing = (request.result as unknown[]).find(matches)
+        const rows = request.result as unknown[]
+        const existing = rows.find(matches) ?? (fallback && rows.find(fallback))
         if (existing !== undefined) result = existing
         else store.add(value)
       }

@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖当前账号、云电脑控制面客户端与轮询间隔。
  * [OUTPUT]: 设备页首屏和跨页身份索引共用第一批实例。提供首次列表等待状态。生命周期和升级回执原位更新当前行，随后从服务端刷新。后台按当前页实例检查新版，详情与更新面板的读取同步修正列表标志。
- * [POS]: 设备设置的云电脑状态；账号切换隔离迟到结果，读取失败保留最后快照并禁用操作。
+ * [POS]: 设备设置的云电脑状态。旧申请回执未知时保存原记录和新表单，等待用户选择。账号切换隔离迟到结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ENVIRONMENT_PAGE_SIZE, ENVIRONMENT_POLL_MS, ENVIRONMENT_MAX_BACKOFF_MS, type CloudEnvironment, type EnvironmentIssue, type EnvironmentResult, type EnvironmentRuntime, type EnvironmentSpecification } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
-import { environmentClient, type EnvironmentClient, type NewEnvironmentChange } from '@/services/environments'
+import { environmentClient, type EnvironmentClient, type NewEnvironmentChange, type PendingEnvironmentChange } from '@/services/environments'
 
 const RUNTIME_HINT_TTL_MS = 5 * 60_000
 
@@ -38,6 +38,7 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
   const [catalogRevision, reloadCatalog] = useState(0)
   const [issue, setIssue] = useState<EnvironmentIssue | null>(null)
   const [actionIssue, setActionIssue] = useState<EnvironmentIssue | null>(null)
+  const [legacyCreate, setLegacyCreate] = useState<{ input: Extract<NewEnvironmentChange, { action: 'create' }>; original: PendingEnvironmentChange } | null>(null)
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
   const alive = useRef(false)
@@ -145,13 +146,19 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
 
   const canChange = supported && !issue && !busy
   const canCreate = canChange && specifications.length > 0
-  const change = async (input: NewEnvironmentChange): Promise<boolean> => {
-    if (!client || sending.current || !(input.action === 'create' ? canCreate : canChange)) return false
+  const change = async (input: NewEnvironmentChange, decision?: PendingEnvironmentChange | 'separate'): Promise<boolean> => {
+    const original = typeof decision === 'object' ? decision : undefined
+    if (!client || sending.current || !(input.action === 'create' && !original ? canCreate : canChange)) return false
     readVersion.current++
     sending.current = true; setBusy(true); setActionIssue(null)
     try {
-      const record = await client.prepare(input)
+      const record = original ?? await client.prepare(input, decision === 'separate')
       if (!alive.current) return false
+      if (!decision && input.action === 'create' && input.image_id && record.mutation.action === 'create' && !record.mutation.image_id) {
+        setLegacyCreate({ input, original: record })
+        return false
+      }
+      setLegacyCreate(null)
       let result = await client.send(record)
       // --- 当前申请的回执丢失时，只用原键原参数再发一次。 ---
       if (alive.current && input.action === 'create' && result.error?.uncertain &&
@@ -188,6 +195,10 @@ export function useCloudComputers(enabled: boolean, refreshKey: number) {
     const hint = runtimeHints.get(row.id)
     return !issue && row.desired !== 'deleted' && hint?.generation === row.generation && hint.installed === row.runtime_version ? hint.target : ''
   }
-  return { runtimeUpdateFor, recordRuntime, specifications, catalogError, canCreate, client, items, machineIds, machinesLoading, machinesIssue, page, setPage, supported, initialListPending, issue, actionIssue, clearActionIssue: () => setActionIssue(null), busy, change, refresh, canChange }
+  const resolveLegacyCreate = (decision: 'recover' | 'separate') => legacyCreate
+    ? change(legacyCreate.input, decision === 'separate' ? decision : legacyCreate.original)
+    : Promise.resolve(false)
+  const clearActionIssue = () => { setActionIssue(null); setLegacyCreate(null) }
+  return { runtimeUpdateFor, recordRuntime, specifications, catalogError, canCreate, client, items, machineIds, machinesLoading, machinesIssue, page, setPage, supported, initialListPending, issue, actionIssue, clearActionIssue, legacyCreateName: legacyCreate?.input.name, resolveLegacyCreate, busy, change, refresh, canChange }
 }
 export type CloudComputersState = ReturnType<typeof useCloudComputers>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设备页、云电脑服务、主题样式与共享设置导航；注入内存控制面及宿主替身。
- * [OUTPUT]: 提供多设备及云电脑多状态、新版与已安装版本、操作记录场景；支持宽窄窗口、深浅主题及创建确认交互。
+ * [OUTPUT]: 提供云电脑多状态、长仓库名默认镜像与自选镜像、新版与已安装版本、操作记录场景；支持宽窄窗口、深浅主题及创建确认交互。
  * [POS]: 云电脑浏览器验收夹具；请求使用独立预览账号，创建与启停仅修改内存，不连接真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -62,6 +62,10 @@ window.monkeyai = {
       const page = request.page ?? 1, size = request.page_size ?? 20
       data = { items: items.slice((page - 1) * size, page * size), page, page_size: size }
     } else if (method.endsWith('/specifications')) data = { revision: 1, items: [{ id: uuid(501), version: 1, ...base.spec.resource }] }
+    else if (method.endsWith('/images')) data = [
+      { id: uuid(601), display_name: 'registry.example.test/environments/monkeyai-environment:runtime-26.1120.1-v26112001', architectures: ['amd64', 'arm64'], is_default: true },
+      { id: uuid(602), display_name: 'Ubuntu', architectures: ['amd64'], is_default: false },
+    ]
     else if (method.endsWith('/hosts')) data = { items: [{ id: uuid(502), name: '开发宿主', architecture: 'amd64', available: true, billing: { cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' } }], page: 1, page_size: 100 }
     else if (method.endsWith('/runtime')) {
       const env = items.find(item => item.id === request.id)

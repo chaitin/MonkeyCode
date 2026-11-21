@@ -148,6 +148,10 @@ var methodFields = map[string][]fieldRule{
 		{Key: "serverUrl", Type: "string"},
 		{Key: "userId", Type: "string"},
 	},
+	"_monkeyai/environments/images": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+	},
 	"_monkeyai/environments/hosts": {
 		{Key: "serverUrl", Type: "string"},
 		{Key: "userId", Type: "string"},
@@ -166,6 +170,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "specification_id", Type: "string", Optional: true},
 		{Key: "specification_version", Type: "number", Optional: true},
 		{Key: "host_id", Type: "string", Optional: true},
+		{Key: "image_id", Type: "string", Optional: true},
 		{Key: "version", Type: "string", Optional: true},
 		{Key: "name", Type: "string", Optional: true},
 		{Key: "id", Type: "string", Optional: true},

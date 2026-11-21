@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实云电脑 hook、添加入口与管理视图，使用可控账号和控制面替身。
- * [OUTPUT]: 验证目录、规格与估价、设备身份和账号隔离。检查积分小数精度与历史日期分组。验证列表标志与详情版本图标均导航至更新面板。覆盖版本面板停机确认、取消、冲突回读、停稳后升级及旧接口兼容。
+ * [OUTPUT]: 验证镜像预选、配置被拒后的目录刷新、旧申请恢复与另建、规格估价、设备身份和账号隔离。检查积分精度、历史分组与停机升级流程。
  * [POS]: 云电脑设备页交互回归；替换弹窗原语，不绕过业务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,6 +28,7 @@ async function fixture(t: TestContext, options: { environment?: CloudEnvironment
   const listReads: [number, number][] = []
   let state!: CloudComputersState
   const client: EnvironmentClient = {
+    images: async () => ({ data: null }),
     specifications: async () => ({ data: { revision: 5, items: options.specs ?? [spec] } }),
     hosts: async () => ({ data: [{ id: 'host', name: 'host', available: true, architecture: 'amd64', billing: { cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' } }] }),
     runtime: options.runtime ?? (async () => ({ data: { current_version: '1.0.0', latest_version: '1.1.0', update_available: true, can_update: false } })),
@@ -141,6 +142,132 @@ test('a failed host read identifies the host list and sends no creation request'
   assert.match(form.querySelector('[role=alert]')?.textContent ?? '', /^settings\.cloudComputers\.errors\.hosts_load_failed\b/)
   assert.equal(form.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled, true)
   assert.equal(f.prepared.length, 0)
+})
+
+async function chooseOption(field: HTMLElement, index: number) {
+  await React.act(async () => field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  const option = document.querySelectorAll<HTMLElement>('[role=option]')[index]
+  assert.ok(option)
+  await React.act(async () => {
+    option.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    option.click()
+  })
+}
+
+async function fillCreateForm(node: HTMLElement) {
+  const input = node.querySelector('form input')!
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, '开发')
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  await chooseOption(node.querySelector<HTMLElement>('form [role=combobox]')!, 0)
+  return node.querySelector<HTMLButtonElement>('form button[type=submit]')!
+}
+
+const amdImage = { id: '33333333-3333-4333-8333-333333333333', display_name: 'Linux', is_default: false, architectures: ['amd64'] }
+const armImage = { ...amdImage, id: '44444444-4444-4444-8444-444444444444', display_name: 'Arm', is_default: true, architectures: ['arm64'] }
+
+test('create sends the selected image ID, requires reselection after removal and accepts a host change after an architecture mismatch', async t => {
+  const f = await fixture(t)
+  let reads = 0
+  f.client.images = async () => ({ data: ++reads === 1 ? [amdImage, armImage] : [amdImage] })
+  f.client.send = async () => ({ data: null, error: { code: 'image_unavailable', uncertain: false } })
+  await f.click('settings.cloudComputers.create')
+  const submit = await fillCreateForm(f.node)
+  const [, image, host] = f.node.querySelectorAll<HTMLElement>('form [role=combobox]')
+  assert.match(image.textContent ?? '', /Arm/)
+  await chooseOption(host, 1)
+  assert.equal(submit.disabled, true)
+  assert.match(f.node.querySelector('form [role=alert]')!.textContent!, /image_architecture_mismatch/)
+  await chooseOption(host, 0)
+  await React.act(async () => submit.click())
+  assert.deepEqual(f.prepared[0], { action: 'create', name: '开发', specification_id: spec.id, specification_version: 2, image_id: armImage.id })
+  assert.equal(reads, 2)
+  const refreshed = f.node.querySelectorAll<HTMLElement>('form [role=combobox]')[1]
+  assert.equal(refreshed.textContent, 'settings.cloudComputers.chooseImage')
+  assert.equal(submit.disabled, true)
+  await chooseOption(refreshed, 0)
+  f.client.send = async () => ({ data: null, error: { code: 'image_architecture_mismatch', uncertain: false } })
+  await React.act(async () => submit.click())
+  assert.deepEqual(f.prepared[1], { ...f.prepared[0], image_id: amdImage.id })
+  assert.equal(f.node.querySelectorAll<HTMLElement>('form [role=combobox]')[1].textContent, amdImage.display_name)
+  assert.equal(submit.disabled, true)
+  await chooseOption(host, 1)
+  assert.equal(submit.disabled, false)
+  assert.equal(f.node.querySelector('form [role=alert]'), null)
+  f.client.send = async () => receipt()
+  await React.act(async () => submit.click())
+  assert.deepEqual(f.prepared[2], { ...f.prepared[1], host_id: 'host' })
+})
+
+test('a pending, failed or empty image catalog blocks creation; retry keeps the form and preselects the sole image', async t => {
+  const f = await fixture(t)
+  let resolve!: (result: Awaited<ReturnType<EnvironmentClient['images']>>) => void
+  f.client.images = () => new Promise(done => { resolve = done })
+  await f.click('settings.cloudComputers.create')
+  const submit = await fillCreateForm(f.node)
+  assert.equal(submit.disabled, true)
+  await React.act(async () => resolve({ data: null, error: { code: 'permission_denied', uncertain: false } }))
+  assert.match(f.node.querySelector('form [role=alert]')!.textContent!, /permission_denied/)
+  assert.equal(submit.disabled, true)
+  f.client.images = async () => ({ data: [] })
+  await f.click('settings.cloudComputers.reloadImages')
+  assert.match(f.node.querySelector('form [role=alert]')!.textContent!, /no_images/)
+  assert.equal(submit.disabled, true)
+  f.client.images = async () => ({ data: [amdImage] })
+  await f.click('settings.cloudComputers.reloadImages')
+  assert.equal(submit.disabled, false)
+  await React.act(async () => submit.click())
+  assert.deepEqual(f.prepared[0], { action: 'create', name: '开发', specification_id: spec.id, specification_version: 2, image_id: amdImage.id })
+})
+
+test('multiple images without a default require an explicit choice', async t => {
+  const f = await fixture(t)
+  f.client.images = async () => ({ data: [amdImage, { ...armImage, is_default: false }] })
+  await f.click('settings.cloudComputers.create')
+  const submit = await fillCreateForm(f.node)
+  assert.equal(submit.disabled, true)
+  await chooseOption(f.node.querySelectorAll<HTMLElement>('form [role=combobox]')[1], 0)
+  assert.equal(submit.disabled, false)
+})
+
+test('configuration errors recheck the submitted ID across a default change and removal', async t => {
+  const f = await fixture(t)
+  let catalog = [armImage, amdImage]
+  let reads = 0
+  f.client.images = async () => { reads++; return { data: catalog } }
+  f.client.send = async () => ({ data: null, error: { code: 'configuration_unavailable', uncertain: false } })
+  await f.click('settings.cloudComputers.create')
+  const submit = await fillCreateForm(f.node)
+  catalog = [{ ...armImage, is_default: false }, { ...amdImage, is_default: true }]
+  await React.act(async () => submit.click())
+  const image = () => f.node.querySelectorAll<HTMLElement>('form [role=combobox]')[1]
+  assert.equal(image().textContent, armImage.display_name)
+  assert.match(f.node.querySelector('form [role=alert]')!.textContent!, /configuration_unavailable/)
+  catalog = [{ ...armImage, id: '55555555-5555-4555-8555-555555555555', architectures: [] }, amdImage]
+  await React.act(async () => submit.click())
+  assert.equal(reads, 3)
+  assert.equal(image().textContent, 'settings.cloudComputers.chooseImage')
+  assert.match(f.node.querySelector('form [role=alert]')!.textContent!, /image_unavailable/)
+  assert.equal(submit.disabled, true)
+  await chooseOption(image(), 0)
+  assert.equal(image().textContent, amdImage.display_name)
+})
+
+for (const decision of ['recoverCreate', 'createSeparate']) test('unconfirmed default-image request: ' + decision, async t => {
+  const f = await fixture(t)
+  const old: PendingEnvironmentChange = { key: 'old', scope: { serverUrl: 'https://server.test', userId: 'a' }, attempted: true,
+    mutation: { action: 'create', name: '开发', specification_id: spec.id, specification_version: spec.version, request_key: 'old' } }
+  const prepare = f.client.prepare
+  f.client.prepare = (input, separate) => separate ? prepare(input) : Promise.resolve(old)
+  f.client.images = async () => ({ data: [armImage] })
+  await f.click('settings.cloudComputers.create')
+  const submit = await fillCreateForm(f.node)
+  await React.act(async () => submit.click())
+  assert.equal(f.sent.length, 0)
+  await f.click('settings.cloudComputers.' + decision)
+  assert.equal(f.sent.length, 1)
+  assert.deepEqual(f.sent[0].mutation, decision === 'recoverCreate' ? old.mutation : { ...old.mutation, request_key: 'original-key', image_id: armImage.id })
 })
 
 test('a free computer still shows its historical charges', async t => {

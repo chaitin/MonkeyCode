@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面云环境客户端、当前账号和 ACP 参数表。
-// [OUTPUT]: 注册云电脑实例、规格、宿主、运行时与操作历史查询，转发幂等变更并区分确定和未知结果。
+// [OUTPUT]: 注册云电脑查询与幂等变更。镜像目录 404 返回 null，已启用的空目录返回 []。
 // [POS]: 控制端账号代理；核对服务端与用户，远程执行通道不开放这些方法。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net/http"
 	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
@@ -48,7 +49,7 @@ func environmentResult(data any, err error, write bool) any {
 }
 
 func (a *App) registerEnvironments() {
-	for _, name := range []string{"list", "get", "operations", "change", "specifications", "hosts", "runtime"} {
+	for _, name := range []string{"list", "get", "operations", "change", "specifications", "images", "hosts", "runtime"} {
 		a.withParams("_monkeyai/environments/"+name, func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 			if a.api == nil {
 				return environmentResult(nil, &controlplane.Error{Status: 401}, false), nil
@@ -80,6 +81,12 @@ func (a *App) registerEnvironments() {
 				data, err = a.api.GetEnvironment(ctx, a.opts.UserID, id)
 			case "specifications":
 				data, err = a.api.EnvironmentSpecifications(ctx)
+			case "images":
+				data, err = a.api.EnvironmentImages(ctx)
+				if controlplane.IsStatus(err, http.StatusNotFound) {
+					// --- RPC 会把有切片类型的 nil 编码为 []。缺少接口须显式返回 JSON null。 ---
+					data, err = nil, nil
+				}
 			case "runtime":
 				data, err = a.api.EnvironmentRuntime(ctx, id)
 			case "change":

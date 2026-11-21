@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP 替身、账号云环境 API 与幂等请求。
-// [OUTPUT]: 验证正式契约无计算预留字段的响应、开发稿额外字段兼容、路径、分页、DELETE 正文、原键重试、版本化规格、宿主费率、停机更新、身份隔离和不可信回执拒绝。
+// [OUTPUT]: 验证镜像目录缺失、读取失败与混合架构条目，覆盖分页、DELETE 正文、原键重试、版本化规格、宿主费率、停机更新、身份隔离和不可信回执拒绝。
 // [POS]: 云电脑控制面契约回归；不创建真实云资源。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -320,5 +320,52 @@ func TestEnvironmentCatalogHostAndRuntimeRoutes(t *testing.T) {
 	catalog = `{"items":[{"id":"` + id + `","cpu_millis":2000,"memory_bytes":4294967296}]}`
 	if _, err = api.EnvironmentSpecifications(t.Context()); !errors.Is(err, ErrEnvironmentResponse) {
 		t.Fatal(err)
+	}
+}
+
+func TestEnvironmentImagesDistinguishesLegacyFromEmptyAndFailedReads(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	status := http.StatusOK
+	body := `{"items":[{"id":"` + id + `","display_name":"Dev","is_default":true,"architectures":["arm64"]}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/system-images" || r.Header.Get("Authorization") != "Bearer oauth" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	items, err := api.EnvironmentImages(t.Context())
+	if err != nil || len(items) != 1 || items[0].ID != id || !*items[0].IsDefault || items[0].Architectures[0] != "arm64" {
+		t.Fatal(items, err)
+	}
+	body = strings.Replace(body, `"items":[`, `"items":[{"id":"22222222-2222-4222-8222-222222222222","display_name":"Pending","is_default":false,"architectures":[]},`, 1)
+	if items, err = api.EnvironmentImages(t.Context()); err != nil || len(items) != 2 || items[0].Architectures == nil || items[1].ID != id {
+		t.Fatal("mixed architecture catalog", items, err)
+	}
+	body = `{"items":[]}`
+	if items, err = api.EnvironmentImages(t.Context()); err != nil || items == nil || len(items) != 0 {
+		t.Fatal("empty catalog", items, err)
+	}
+	for _, body = range []string{
+		`{}`, `{"items":null}`, `<html></html>`,
+		`{"items":[{"id":"` + id + `","display_name":"Dev","architectures":["arm64"]}]}`,
+		`{"items":[{"id":"` + id + `","display_name":"Dev","is_default":false}]}`,
+		`{"items":[{"id":"` + id + `","display_name":"Dev","is_default":false,"architectures":null}]}`,
+	} {
+		if _, err = api.EnvironmentImages(t.Context()); !errors.Is(err, ErrEnvironmentResponse) {
+			t.Fatal("malformed response", body, err)
+		}
+	}
+	status, body = http.StatusNotFound, "404 page not found"
+	if items, err = api.EnvironmentImages(t.Context()); !IsStatus(err, status) || items != nil {
+		t.Fatal("missing route", items, err)
+	}
+	for _, status = range []int{401, 403, 503} {
+		if _, err = api.EnvironmentImages(t.Context()); !IsStatus(err, status) {
+			t.Fatal(status, err)
+		}
 	}
 }

@@ -1,5 +1,5 @@
-// [INPUT]: 依赖账号 OAuth、全局规格、授权宿主与实例 runtime 查询接口。
-// [OUTPUT]: 提供规格版本、宿主单价、预付账务和可更新版本。旧计费开关仅在服务端返回时透传。
+// [INPUT]: 依赖账号 OAuth、镜像目录、全局规格、授权宿主与实例 runtime 查询接口。
+// [OUTPUT]: 提供镜像、规格版本、宿主单价、预付账务和可更新版本。保留镜像目录 HTTP 错误及每个镜像的架构数组，允许空数组。
 // [POS]: 云电脑控制面只读目录；创建和升级使用查询结果锁定目标。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -8,6 +8,8 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/tunnel"
 )
@@ -54,6 +56,34 @@ func (a *API) EnvironmentSpecifications(ctx context.Context) (EnvironmentCatalog
 		seen[item.ID] = true
 	}
 	return out, nil
+}
+
+type EnvironmentImage struct {
+	ID            string   `json:"id"`
+	DisplayName   string   `json:"display_name"`
+	Architectures []string `json:"architectures"`
+	IsDefault     *bool    `json:"is_default"`
+}
+
+func (a *API) EnvironmentImages(ctx context.Context) ([]EnvironmentImage, error) {
+	var out struct {
+		Items []EnvironmentImage `json:"items"`
+	}
+	if err := a.environmentJSON(ctx, "/api/v1/system-images", http.MethodGet, nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Items == nil {
+		return nil, ErrEnvironmentResponse
+	}
+	seen := make(map[string]bool, len(out.Items))
+	for _, item := range out.Items {
+		if !tunnel.ValidUUID(item.ID) || seen[item.ID] || strings.TrimSpace(item.DisplayName) == "" || item.IsDefault == nil ||
+			item.Architectures == nil || slices.Contains(item.Architectures, "") {
+			return nil, ErrEnvironmentResponse
+		}
+		seen[item.ID] = true
+	}
+	return out.Items, nil
 }
 
 type EnvironmentHost struct {

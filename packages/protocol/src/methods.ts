@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证的独立写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
+ * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证的独立写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -189,7 +189,7 @@ const modelsCreateManyParams = described({ inputs: 'array', _meta: 'object?' }, 
 /** 只挑选白名单字段：账务查询不能指定其他账号或任意服务端地址。 */
 const ENVIRONMENT_CHANGE_FIELDS = {
   serverUrl: 'string', userId: 'string', action: ['create', 'start', 'stop', 'delete', 'upgrade'],
-  specification_id: 'string?', specification_version: 'number?', host_id: 'string?', version: 'string?',
+  specification_id: 'string?', specification_version: 'number?', host_id: 'string?', image_id: 'string?', version: 'string?',
   name: 'string?', id: 'string?', generation: 'number?', request_key: 'string',
 } as const
 const BILLING_ENTRIES_FIELDS = { page: 'number?', page_size: 'number?', content: 'string?', category: 'string?', mode: 'string?', entry_type: 'string?', from: 'string?', until: 'string?' } as const
@@ -344,11 +344,12 @@ export const MONKEYAI_METHODS = {
   environmentsGet: request<EnvironmentScope & { id: string }>('_monkeyai/environments/get', '云电脑目标、观察代次与连接就绪状态', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   environmentsOperations: request<EnvironmentScope & { id: string; page: number; page_size: number }>('_monkeyai/environments/operations', '云电脑操作记录分页', shape({ serverUrl: 'string', userId: 'string', id: 'string', page: 'number', page_size: 'number' })),
   environmentsSpecifications: request<EnvironmentScope>('_monkeyai/environments/specifications', '全局云电脑规格目录', shape({ serverUrl: 'string', userId: 'string' })),
+  environmentsImages: request<EnvironmentScope>('_monkeyai/environments/images', '账号可选系统镜像与默认项；旧服务端返回 null', shape({ serverUrl: 'string', userId: 'string' })),
   environmentsHosts: request<EnvironmentScope & { page: number; page_size: number }>('_monkeyai/environments/hosts', '当前账号已授权的宿主与计价', shape({ serverUrl: 'string', userId: 'string', page: 'number', page_size: 'number' })),
   environmentsRuntime: request<EnvironmentScope & { id: string }>('_monkeyai/environments/runtime', '云电脑 runtime 版本与更新条件', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   environmentsChange: request<EnvironmentScope & EnvironmentMutation>('_monkeyai/environments/change', '提交原始幂等键和目标代次；创建绑定规格版本，更新绑定 runtime 版本', described(
     ENVIRONMENT_CHANGE_FIELDS,
-    '创建名称不超过 128 UTF-8 字节，所选规格绑定 ID 与正整数版本；旧创建可按原键重放。变更绑定环境 ID 和正整数代次，升级另绑定三段版本号。',
+    '创建名称不超过 128 UTF-8 字节，绑定规格 ID 与正整数版本、可选宿主和镜像 ID；旧创建可按原键重放。变更绑定环境 ID 和正整数代次，升级另绑定三段版本号。',
     value => {
       const input = shape<EnvironmentScope & EnvironmentMutation>(ENVIRONMENT_CHANGE_FIELDS)(value)
       if (!isEnvironmentMutation(input)) throw new InvalidParams('invalid_environment_input')

@@ -1,12 +1,16 @@
 /**
- * [INPUT]: 依赖云电脑状态、服务端错误码和数据保留语义。
- * [OUTPUT]: 提供申请、启停删除、预付账务及操作记录的中英文文案。详情分别翻译账务标签与金额单位。列表标志与版本图标提示可升级至哪个版本。版本面板说明何时需要停机。
+ * [INPUT]: 依赖云电脑状态、系统镜像目录、服务端错误码和数据保留语义。
+ * [OUTPUT]: 提供申请、旧申请恢复与另建提示、启停删除、预付账务及操作记录的中英文文案。详情分别翻译账务标签与金额单位。列表标志与版本图标提示可升级至哪个版本。版本面板说明何时需要停机。
  * [POS]: 设置词表的云电脑分区；不承诺删除数据、计费额度或实例就绪。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const cloudComputersZh = {
   title: '云电脑', create: '申请云电脑', name: '名称', empty: '暂无云电脑', close: '关闭', details: '详情与操作记录',
   chooseSpec: '选择规格', host: '宿主机', autoHost: '自动选择',
+  image: '系统镜像', chooseImage: '选择系统镜像', defaultImage: '{{name}}（默认）',
+  loadingImages: '正在读取系统镜像…', reloadImages: '重新读取镜像',
+  legacyCreateHint: '“{{name}}”有一笔使用服务端默认镜像的申请，结果尚未确认。恢复原申请会沿用原请求。按所选镜像另建可能创建第二台云电脑，并再次扣费。',
+  recoverCreate: '恢复原申请', createSeparate: '按所选镜像另建',
   estimate: '预计每小时 {{credits}} 积分',
   usage: '最近用量', usedCores: '{{cpu}} 核', usedMemory: '{{memory}} GiB',
   hourlyRate: '小时单价', settledTotal: '累计已结算', prepaidThrough: '已付费至', creditAmount: '{{credits}} 积分',
@@ -39,6 +43,10 @@ export const cloudComputersZh = {
     empty_catalog: '暂无可选规格，请联系管理员配置。',
     catalog_unsupported: '当前服务端缺少规格目录，暂时无法申请。',
     no_hosts: '当前账号没有可用的已授权宿主。',
+    no_images: '暂无可用的系统镜像，请联系管理员准备镜像。',
+    images_load_failed: '无法读取系统镜像，请重试。',
+    image_unavailable: '所选镜像已不可用，请重新选择。',
+    image_architecture_mismatch: '宿主架构与镜像不兼容，请更换镜像或宿主机。',
     hosts_load_failed: '无法读取宿主机列表，请重新打开申请窗口。',
     specification_changed: '所选规格已变更，请重新选择后提交。',
     specification_unavailable: '所选规格已下架，请重新选择。',
@@ -57,7 +65,7 @@ export const cloudComputersZh = {
     generation_conflict: '云电脑状态已被其他操作更新。已刷新状态，请检查后重新操作。',
     idempotency_conflict: '原请求与服务端记录不一致。请联系管理员核对，不要重复申请。',
     quota_exceeded: '云电脑数量已达上限。停止云电脑仍占名额，请联系管理员调整上限，或删除不再使用的云电脑。',
-    configuration_unavailable: '默认镜像或运行时尚未就绪，请联系管理员。',
+    configuration_unavailable: '系统镜像或运行时尚未就绪，请联系管理员。',
     capacity_unavailable: '暂无已授权且配置就绪的在线宿主，请稍后重试或联系管理员。',
     host_unavailable: '原宿主暂不可用，请等待恢复或联系管理员。',
     environment_must_stop: '请先停止这台云电脑，再重试。',
@@ -72,6 +80,10 @@ export const cloudComputersZh = {
 export const cloudComputersEn = {
   title: 'Cloud computers', create: 'Create cloud computer', name: 'Name', empty: 'No cloud computers', close: 'Close', details: 'Details and operations',
   chooseSpec: 'Select a configuration', host: 'Host', autoHost: 'Automatic',
+  image: 'System image', chooseImage: 'Select a system image', defaultImage: '{{name}} (default)',
+  loadingImages: 'Loading system images…', reloadImages: 'Reload images',
+  legacyCreateHint: 'A previous request for “{{name}}” used the server default image. Its result is unknown. Resume that request, or create a separate computer with the selected image. Creating another computer may incur a second charge.',
+  recoverCreate: 'Resume original request', createSeparate: 'Create separately',
   estimate: 'Estimated {{credits}} credits per hour',
   usage: 'Latest usage', usedCores: '{{cpu}} cores', usedMemory: '{{memory}} GiB',
   hourlyRate: 'Hourly rate', settledTotal: 'Total settled', prepaidThrough: 'Prepaid until', creditAmount: '{{credits}} credits',
@@ -104,6 +116,10 @@ export const cloudComputersEn = {
     empty_catalog: 'No configurations are available. Contact your administrator.',
     catalog_unsupported: 'This server does not provide a configuration catalog.',
     no_hosts: 'No authorized host is available for this account.',
+    no_images: 'No system images are available. Ask your administrator to prepare one.',
+    images_load_failed: 'Could not load system images. Try again.',
+    image_unavailable: 'The selected image is no longer available. Choose an image again.',
+    image_architecture_mismatch: 'The image and host architectures are incompatible. Choose another image or host.',
     hosts_load_failed: 'Could not load the host list. Reopen the request form to try again.',
     specification_changed: 'The configuration has changed. Select a configuration again.',
     specification_unavailable: 'The configuration is no longer available. Select another one.',
@@ -121,7 +137,7 @@ export const cloudComputersEn = {
     generation_conflict: 'Another operation changed this computer. The state is refreshing; review it before trying again.',
     idempotency_conflict: 'The saved request conflicts with the server record. Contact your administrator instead of creating a duplicate.',
     quota_exceeded: 'You have reached the cloud computer limit. Stopped computers still count. Ask your administrator to raise the limit, or delete computers you no longer need.',
-    configuration_unavailable: 'The default image or runtime is unavailable. Contact your administrator.',
+    configuration_unavailable: 'The system image or runtime is unavailable. Contact your administrator.',
     capacity_unavailable: 'No authorized host is online and ready. Try again later or contact your administrator.',
     host_unavailable: 'The original host is unavailable. Wait for recovery or contact your administrator.',
     environment_must_stop: 'Stop this cloud computer, then try again.',
