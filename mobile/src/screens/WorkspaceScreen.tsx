@@ -1470,7 +1470,6 @@ const makeStyles = (theme: Theme) =>
     treeScroll: { maxHeight: 300 },
     treeContent: { flexGrow: 0 },
     treeBox: {
-      backgroundColor: theme.color.bgSubtle,
       borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
     },
