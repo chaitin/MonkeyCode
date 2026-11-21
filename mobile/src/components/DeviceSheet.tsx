@@ -66,6 +66,7 @@ export function DeviceSheet({
       testID="device-sheet"
       title={t('uiX.switchDevice')}
       description={t('uiX.switchDeviceHint')}
+      scrollToBottomEdge
       closeTestID="device-sheet-close"
       onClose={onClose}
     >

@@ -14,6 +14,7 @@
 import { codeOf, createLogger, describeError } from '../lib/log';
 import { logEvent } from '../log';
 import { uuidV4 } from '../lib/id';
+import type { FileTarget } from '../api/file-target';
 import { InteractionBridge } from '../session/interaction';
 import type { ModelOption } from '../session/models';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -2399,7 +2400,7 @@ export function useChat(
    *
    * 远端 file part 只有 fileRef（设备上的路径），手机上不存在那个文件。
    */
-  resolveFileLink: (ref: DeviceFileRef) => Promise<string | null>;
+  resolveFileLink: (ref: DeviceFileRef) => Promise<FileTarget | null>;
   cancel: () => Promise<void>;
   answerPermission: (optionId: string) => Promise<void>;
   answerQuestion: (
@@ -3310,7 +3311,7 @@ export function useChat(
    * 不缓存：链接 5 分钟过期，缓存下来反而会在几分钟后变成死链。
    */
   const resolveFileLink = useCallback(
-    async (ref: DeviceFileRef): Promise<string | null> => {
+    async (ref: DeviceFileRef): Promise<FileTarget | null> => {
       const runtime = active;
       if (!runtime?.service.fileLink) {
         log.warn('当前设备不支持文件链接，附件无法显示');
@@ -3319,7 +3320,17 @@ export function useChat(
       try {
         return await runtime.service.fileLink(ref);
       } catch (error) {
-        log.warn('换取文件链接失败', describeError(error));
+        /*
+          把校验器给出的具体原因一起写进日志：附件显示「无法加载」时，
+          只看 describeError 通常是一句泛泛的「文件链接无效」，
+          分不清是设备没返回、还是 claims 与本次请求对不上。
+        */
+        const reason = (error as { reason?: string }).reason;
+        log.warn('换取文件链接失败', {
+          error: describeError(error),
+          reason,
+          machineId: active?.machineId,
+        });
         return null;
       }
     },

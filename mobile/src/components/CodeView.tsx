@@ -23,7 +23,13 @@ import { languageOfPath, type CodeLine } from '../lib/highlight';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { syntaxColors, tokenSpans, useCodeLines } from './SyntaxText';
+import { RemoteImage } from './RemoteImage';
 import { t } from '../i18n';
+import {
+  INLINE_PREVIEW_MAX_BYTES,
+  formatBytes,
+  isImagePath,
+} from '../lib/workspace-preview';
 
 /** 预览头里的类型标签。 */
 const KIND_TEXT: Record<WorkspaceRead['kind'], string> = {
@@ -31,6 +37,7 @@ const KIND_TEXT: Record<WorkspaceRead['kind'], string> = {
   markdown: 'Markdown',
   html: 'HTML',
   image: t('comp.image'),
+  link: t('comp.file'),
   unavailable: t('comp.notPreviewable'),
 };
 
@@ -109,26 +116,52 @@ export function CodeView({
         </View>
       ) : file.kind === 'unavailable' ? (
         <View testID="workspace-code-unavailable" style={styles.state}>
-          <Text style={styles.muted}>{unavailableText(file.reason)}</Text>
+          <Text style={styles.muted}>{file.reason === 'binary' || file.reason === 'too_large' ? t('vx.unpreviewableFileHint') : unavailableText(file.reason)}</Text>
         </View>
-      ) : file.kind === 'image' ? (
-        file.imageUrl ? (
+      ) : file.kind === 'link' ? (
+        /*
+          正文没经过 ACP：只签了地址。这里只管「怎么展示」，取数通道已经由
+          页面决定过了。previewable 是格式层面的结论，与大小无关 ——
+          一份 800 KiB 的 markdown 同样走 link，但它仍可预览。
+        */
+        file.previewable && isImagePath(file.path) && file.linkUrl ? (
+          /*
+            远程图片先落本地再渲染：<Image> 的跨请求认证头在各端支持不一，
+            失败时只表现成空白。RemoteImage 自己带加载与失败态。
+          */
           <View style={styles.imageBox}>
-            <Image
+            <RemoteImage
               testID="workspace-code-image"
-              accessibilityLabel={t('vx.previewOf', {
-          name: baseName(file.path),
-        })}
-              source={{ uri: file.imageUrl }}
+              name={baseName(file.path)}
+              url={file.linkUrl}
+              authorization={file.linkHeaders?.Authorization}
               resizeMode="contain"
               style={styles.image}
+              containerStyle={styles.imageBox}
+              accessibilityLabel={t('vx.previewOf', {
+                name: baseName(file.path),
+              })}
             />
           </View>
         ) : (
-          <View style={styles.state}>
-            <Text style={styles.muted}>{t('comp.imageMissing')}</Text>
+          <View testID="workspace-code-link" style={styles.state}>
+            <Text style={styles.muted}>
+              {!file.previewable
+                ? t('vx.unpreviewableFileHint')
+                : t('vx.fileTooLargeToPreview', {
+                    size: formatBytes(file.size ?? 0),
+                  })}
+            </Text>
           </View>
         )
+      ) : file.kind === 'image' ? (
+        /*
+          老的 read 通道仍可能返回 kind=image（旧服务端、小图）。这里只做兜底：
+          新路径下图片一律走 link，正文不经过 ACP。
+        */
+        <View style={styles.state}>
+          <Text style={styles.muted}>{t('comp.imageMissing')}</Text>
+        </View>
       ) : (
         <CodeLines content={file.content ?? ''} path={file.path} />
       )}

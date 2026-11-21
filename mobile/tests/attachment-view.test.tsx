@@ -143,7 +143,7 @@ describe('AttachmentView', () => {
     不换链接直接渲染 <Image> 只会是空白——这正是 T17/T26。
   */
   it('远端 fileRef 会去换链接，图片用换来的 URL 渲染', async () => {
-    const resolveLink = jest.fn(async () => 'https://device/files/abc');
+    const resolveLink = jest.fn(async () => ({ url: 'https://device/files/abc' }));
     const tree = render(
       <AttachmentView source={{ name: 'report.png', fileRef: REF }} resolveLink={resolveLink} />,
     );
@@ -158,7 +158,7 @@ describe('AttachmentView', () => {
   });
 
   it('非图片类型的远端附件显示为一行文件名，不内联', async () => {
-    const resolveLink = jest.fn(async () => 'https://device/files/abc');
+    const resolveLink = jest.fn(async () => ({ url: 'https://device/files/abc' }));
     const tree = render(
       <AttachmentView source={{ name: 'log.txt', fileRef: REF }} resolveLink={resolveLink} />,
     );
@@ -204,7 +204,7 @@ describe('AttachmentView', () => {
     本地那条路一定读不到，必须退回 fileRef 换链接。
   */
   it('本地 uri 读不到时退回 fileRef 换链接，成功就显示图片', async () => {
-    const resolveLink = jest.fn(async () => 'https://device/files/ok');
+    const resolveLink = jest.fn(async () => ({ url: 'https://device/files/ok' }));
     const tree = render(
       <AttachmentView
         source={{ name: 'IMG_2893.jpg', uri: 'file:///storage/emulated/0/x.jpg', fileRef: REF }}

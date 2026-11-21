@@ -10,24 +10,58 @@ import type { AcpClient } from '../src/services';
 import type { TicketView } from '../src/lib/contract';
 import type { DeviceFileRef } from '../src/types';
 
+// 三个身份字段都必须是 UUID：parseDeviceFileRef 按协议校验格式
 const REF: DeviceFileRef = {
-  serverId: 'srv-1',
-  userId: 'user-1',
-  machineId: 'machine-1',
+  serverId: '10000000-0000-4000-8000-000000000001',
+  userId: '10000000-0000-4000-8000-000000000002',
+  machineId: '10000000-0000-4000-8000-000000000003',
   sessionId: 'session-1',
-  path: '/home/me/notes.md',
+  // 相对工作区的路径；绝对路径以 / 开头时分段会出现空段，parseDeviceFileRef 会拒绝
+  path: 'home/me/notes.md',
 };
 
 const TICKET: TicketView = {
   connectionId: 'conn-1',
   machineId: 'machine-1',
+  // httpBase 必须正好指向本设备的代理前缀，否则 fileTarget 会拒绝
   httpBase:
-    'http://115.159.57.250/api/v1/endpoints/82bd4951-1fee-4689-aed4-6e57de26567a/proxy/',
+    'http://115.159.57.250/api/v1/endpoints/10000000-0000-4000-8000-000000000003/proxy/',
   ticket: 'ticket-value-for-tests-0123456789abcdef',
   version: 1,
   remainingMs: 60_000,
   scopes: ['session:read', 'files:read'],
 };
+
+
+/** 构造一份远程执行设备签发的 grant，形状与 filegrant.Link 一致。 */
+function remoteGrant(ref: DeviceFileRef): { url: string; fileRef: DeviceFileRef; expires_at: string; expires_in: number } {
+  const claims = {
+    type: 'monkeyai.file-grant.v1',
+    version: 1,
+    purpose: 'download',
+    session_id: ref.sessionId,
+    path: ref.path,
+    authorization: {
+      server_id: ref.serverId,
+      owner_user_id: ref.userId,
+      machine_id: ref.machineId,
+    },
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(claims));
+  // base64url，无填充
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const payload = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  const signature = 'a'.repeat(86);
+  const grant = `fg1.${payload}.${signature}`;
+  const encodedPath = ref.path.split('/').map(encodeURIComponent).join('/');
+  return {
+    url: `https://files.example.com/endpoints/${ref.machineId}/files/${grant}/${encodedPath}`,
+    fileRef: ref,
+    expires_at: new Date(Date.now() + 300_000).toISOString(),
+    expires_in: 300,
+  };
+}
 
 describe('file part 的归一（T17）', () => {
   it('远端附件带 fileRef 时保留它，uri 为空', () => {
@@ -85,7 +119,7 @@ describe('fileLink（_monkeyai/files/link）', () => {
       disconnect: jest.fn(async () => undefined),
       phase: () => 'ready' as const,
       reason: () => undefined,
-      state: () => ({ machineId: 'machine-1', phase: 'ready' as const }),
+      state: () => ({ machineId: REF.machineId, phase: 'ready' as const }),
       capabilities: () => ({}),
       request: request as unknown as AcpClient['request'],
       on: () => () => undefined,
@@ -96,11 +130,14 @@ describe('fileLink（_monkeyai/files/link）', () => {
     return { client, request };
   }
 
-  it('发 fileRef 与 purpose=download，返回 URL', async () => {
+  it('发 fileRef 与 purpose=download，返回可直接请求的目标', async () => {
     const { client, request } = makeClient({ url: 'https://device/files/abc' });
     const service = createSessionService({ client, getTicket: async () => TICKET });
 
-    await expect(service.fileLink!(REF)).resolves.toBe('https://device/files/abc');
+    // 没有 fileRef 的是本机签名链接：原样使用，不带认证头
+    await expect(service.fileLink!(REF)).resolves.toEqual({
+      url: 'https://device/files/abc',
+    });
 
     const [method, params] = request.mock.calls[0] as [string, Record<string, unknown>];
     expect(method).toBe('_monkeyai/files/link');
@@ -114,6 +151,28 @@ describe('fileLink（_monkeyai/files/link）', () => {
   it('服务端没给 url 时报错，不返回空串', async () => {
     const { client } = makeClient({ expires_in: 300 });
     const service = createSessionService({ client, getTicket: async () => TICKET });
-    await expect(service.fileLink!(REF)).rejects.toThrow('没有返回下载地址');
+    await expect(service.fileLink!(REF)).rejects.toThrow('文件链接无效');
+  });
+
+  it('远程 grant 归一到本机代理前缀并带设备票据', async () => {
+    const grant = remoteGrant(REF);
+    const { client } = makeClient(grant);
+    const service = createSessionService({ client, getTicket: async () => TICKET });
+
+    const target = await service.fileLink!(REF);
+    // 签发链接指向 files_origin，实际请求必须打到可信的 httpBase
+    expect(target.url).toBe(
+      `${TICKET.httpBase}files/${grant.url.split('/files/')[1]}`,
+    );
+    expect(target.authorization).toBe(`Bearer ${TICKET.ticket}`);
+  });
+
+  it('claim 里的机器或路径对不上时拒绝，不照单全收设备返回的链接', async () => {
+    const grant = remoteGrant(REF);
+    // 换成另一台设备的 claim
+    const tampered = { ...grant, fileRef: { ...REF, machineId: '10000000-0000-4000-8000-000000000009' } };
+    const { client } = makeClient(tampered);
+    const service = createSessionService({ client, getTicket: async () => TICKET });
+    await expect(service.fileLink!(REF)).rejects.toThrow();
   });
 });

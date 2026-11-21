@@ -18,6 +18,8 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
 
 /**
  * TLS 信任策略（Android）。
@@ -261,6 +263,34 @@ object TlsTrust {
     builder.hostnameVerifier { host, session ->
       if (hostMatches(host)) true
       else OkHostnameVerifier.verify(host, session)
+    }
+  }
+
+  /**
+   * 把同一套受信来源规则装进 HttpsURLConnection。
+   *
+   * 附件下载 / 上传用的是 HttpURLConnection，不经过 RN 的 OkHttpClient；
+   * 只给 OkHttp 装 TrustManager 覆盖不到这条数据面。
+   *
+   * 只改初始 host 被 pin 的连接；重定向到其他 host 时，TrustManager 会回退
+   * 系统根，HostnameVerifier 也继续走默认校验，不会把放宽带到别的主机。
+   */
+  fun applyTo(connection: HttpsURLConnection, context: Context) {
+    if (pinnedOrigins.isEmpty()) return
+    val host = connection.url.host
+    if (!hostMatches(host)) return
+    val trust = manager(context) ?: return
+    val ssl = sslContext ?: try {
+      SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+        .also { sslContext = it }
+    } catch (error: Exception) {
+      return
+    }
+    connection.sslSocketFactory = ssl.socketFactory
+    connection.hostnameVerifier = HostnameVerifier { target, session ->
+      // pin 来源的主机名已由 verifyPinned 处理；其他主机仍按系统默认严格检查。
+      if (hostMatches(target)) true
+      else HttpsURLConnection.getDefaultHostnameVerifier().verify(target, session)
     }
   }
 

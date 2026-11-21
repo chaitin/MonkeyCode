@@ -24,6 +24,8 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTLog.h>
 
+#import "MonkeyTls.h"
+
 #pragma mark - 信任判定
 
 /**
@@ -256,6 +258,41 @@ static BOOL MonkeyLeafIssuedByAnchor(SecTrustRef trust, SecCertificateRef anchor
 
 @end
 
+#pragma mark - 给其他网络栈的公开入口
+
+/**
+ * 受信 host 上的 server trust 挑战。
+ *
+ * 返回 YES 表示已经调用 completionHandler；返回 NO 时调用方必须回退
+ * 系统默认处理，不能自行放行——这条约定让附件下载 / 上传与 RN HTTP
+ * 共用同一份 CA 与来源集合。
+ */
+BOOL MonkeyTlsHandleServerTrustChallenge(
+    NSURLAuthenticationChallenge *challenge,
+    void (^completionHandler)(NSURLSessionAuthChallengeDisposition,
+                              NSURLCredential *_Nullable)) {
+  if (challenge == nil || completionHandler == nil) return NO;
+  NSURLProtectionSpace *space = challenge.protectionSpace;
+  if (![space.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust]) {
+    return NO;
+  }
+  SecTrustRef trust = space.serverTrust;
+  MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
+  if (trust == NULL || ![policy shouldPinHost:space.host]) return NO;
+  if ([policy evaluateTrust:trust]) {
+    RCTLogInfo(@"[MonkeyTls] %@ 校验 -> 通过（产品 CA）", space.host);
+    completionHandler(NSURLSessionAuthChallengeUseCredential,
+                      [NSURLCredential credentialForTrust:trust]);
+    return YES;
+  }
+  /*
+    pinned host 上产品 CA 不认：交回系统完整校验。evaluateTrust 只在重建的
+    trust 上设锚点，原 trust 没有被改坏，回退仍然是严格的。
+  */
+  RCTLogInfo(@"[MonkeyTls] %@ 校验 -> 交给系统根", space.host);
+  return NO;
+}
+
 #pragma mark - HTTP：给 RCTHTTPRequestHandler 补 didReceiveChallenge
 
 /**
@@ -266,23 +303,7 @@ static void MonkeyHTTPDidReceiveChallenge(id self, SEL _cmd, NSURLSession *sessi
                                           NSURLAuthenticationChallenge *challenge,
                                           void (^completionHandler)(NSURLSessionAuthChallengeDisposition,
                                                                     NSURLCredential *)) {
-  NSURLProtectionSpace *space = challenge.protectionSpace;
-  SecTrustRef trust = space.serverTrust;
-  MonkeyTlsTrust *policy = [MonkeyTlsTrust shared];
-  if (trust != NULL && [policy shouldPinHost:space.host]) {
-    if ([policy evaluateTrust:trust]) {
-      RCTLogInfo(@"[MonkeyTls] HTTP 校验 %@ -> 通过（产品 CA）", space.host);
-      completionHandler(NSURLSessionAuthChallengeUseCredential,
-                        [NSURLCredential credentialForTrust:trust]);
-      return;
-    }
-    /*
-      pinned host 上产品 CA 不认：交给系统的完整校验（链 + 有效期 + 主机名）。
-      evaluateTrust 只读原 trust、在重建出来的副本上设锚点，
-      所以这里原 trust 没有被改坏，PerformDefaultHandling 仍然是严格校验。
-    */
-    RCTLogInfo(@"[MonkeyTls] HTTP 校验 %@ -> 交给系统根", space.host);
-  }
+  if (MonkeyTlsHandleServerTrustChallenge(challenge, completionHandler)) return;
   completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
 }
 
