@@ -718,7 +718,8 @@ test('an unrelated update restriction on a running computer does not offer to st
   } })
   await f.click('settings.cloudComputers.actions.upgrade')
   const dialog = f.node.querySelector('[role=dialog]')!
-  assert.match(dialog.textContent!, /环境尚不支持/)
+  assert.match(dialog.textContent!, /errors\.runtime_update_unsupported/)
+  assert.doesNotMatch(dialog.textContent!, /保留容器更新 runtime/)
   assert.doesNotMatch(dialog.textContent!, /stopComputer|upgradeStopHint/)
 })
 

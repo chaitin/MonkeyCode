@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号详情、运行时与操作记录 API、停机和更新入口，以及共享的滚动反馈和积分格式。
  * [OUTPUT]: 固定设备标题与关闭入口，正文独立滚动。有新版时在版本号旁提供升级入口，账务保留积分精度，操作按本地日期分组。版本面板按实例状态提供停机或更新按钮，并轮询进度。缺少版本接口时结束更新窗口的轮询。
- * [POS]: 云电脑菜单的详情与更新共用版本展示、停机条件和提交入口。
+ * [POS]: 云电脑菜单的详情与更新共用版本展示、停机条件和提交入口。服务端返回的更新限制在此转为用户可读的提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
@@ -16,6 +16,18 @@ import { hasRuntimeUpdate, type CloudComputersState } from '@/features/settings/
 import { formatCredits } from '@/features/billing/format'
 import { observeScrollActivity } from '@/shared/scroll-activity'
 import type { EnvironmentClient } from '@/services/environments'
+
+// --- 版本查询也会返回服务端原文，统一对应到界面使用的原因码。 ---
+const updateReasonCodes = new Map([
+  ['环境已删除', 'environment_deleted'],
+  ['server 尚未配置 runtime 发行资源', 'runtime_update_unavailable'],
+  ['server runtime 资源尚未准备完成', 'runtime_update_unavailable'],
+  ['环境尚不支持保留容器更新 runtime', 'runtime_update_unsupported'],
+  ['请先停止环境并等待宿主确认', 'environment_must_stop'],
+  ['请先确认容器已停止', 'environment_must_stop'],
+  ['宿主离线', 'host_unavailable'],
+  ['请先升级宿主引擎', 'update_host_outdated'],
+])
 
 interface CloudComputerDetailsProps {
   initial: CloudEnvironment
@@ -88,9 +100,8 @@ export function CloudComputerDetails({ initial, view, client, canChange, onRunti
   const hasUpdate = hasRuntimeUpdate(runtime) && environment.desired !== 'deleted'
   const canUpgrade = hasUpdate && runtime.can_update && stopped
   const noNewerRelease = runtime?.current_version && runtime.latest_version && !runtime.update_available
-  // --- 旧版接口用原文表达停机条件，保留其他阻塞原因。 ---
-  const reason = runtime?.reason
-  const stopReason = reason === 'environment_must_stop' || reason === '请先停止环境并等待宿主确认' || reason === '请先确认容器已停止'
+  const reason = runtime?.reason && (updateReasonCodes.get(runtime.reason) ?? runtime.reason)
+  const stopReason = reason === 'environment_must_stop'
   const needsStop = hasUpdate && !runtime.can_update && (!reason || stopReason)
     && (environment.desired === 'running' || (status === 'failed' && environment.desired === 'stopped' && stopReason))
   const upgrade = async (version: string) => {
@@ -109,7 +120,7 @@ export function CloudComputerDetails({ initial, view, client, canChange, onRunti
       {!pending && noNewerRelease && t(p + (runtime.current_version === runtime.latest_version ? 'runtimeCurrent' : 'noNewerRuntime'))}
     </div>
     {needsStop && <p className="text-muted-foreground">{t(p + 'upgradeStopHint')}</p>}
-    {!pending && (runtime?.update_available || !runtime?.latest_version) && reason && !stopReason && <p className="text-muted-foreground">{reason}</p>}
+    {!pending && (runtime?.update_available || !runtime?.latest_version) && reason && !stopReason && <p className="text-muted-foreground">{t(p + 'errors.' + reason, { defaultValue: t(p + 'errors.update_blocked') })}</p>}
     {(needsStop || canUpgrade) && <div className="flex justify-end pt-2">
       {needsStop && <Button size="sm" disabled={!canChange || !!failure} onClick={() => onRequestStop(environment)}>{t(p + 'stopComputer')}</Button>}
       {canUpgrade && <Button size="sm" disabled={!canChange || !!failure} onClick={() => { void upgrade(runtime.latest_version) }}>{t(p + 'upgradeTarget', { version: runtime.latest_version })}</Button>}
