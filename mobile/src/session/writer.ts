@@ -356,6 +356,20 @@ export class SessionWriter {
   }
 
   /**
+   * 置顶或取消置顶一个会话。
+   *
+   * 只发改置顶这一个键：归档请求会顺带清掉置顶，反过来置顶不能碰归档状态。
+   * 置顶只影响列表排序，不打断正在跑的任务。
+   */
+  async setPinned(sessionId: string, pinned = true): Promise<void> {
+    await this.client.request('_monkeyai/session/flags', {
+      sessionId,
+      pinned,
+      _meta: { operationId: uuidV4() },
+    });
+  }
+
+  /**
    * 告诉 runtime「这个任务最新一轮我已经看过了」。
    *
    * 已读是跨端共享的事实：写进去之后，别的端（桌面、平板）就不再把它标成未读。

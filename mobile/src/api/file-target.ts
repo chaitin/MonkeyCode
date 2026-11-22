@@ -29,6 +29,13 @@ export interface FileTarget {
   url: string;
   /** 远程模式需要设备票据；本地 runtime 不带 */
   authorization?: string;
+  /**
+   * 文件大小与修改时间，用于本地缓存键。
+   *
+   * 执行端签发链接时顺手 stat；服务端没给就不缓存（见 lib/file-cache）。
+   */
+  size?: number;
+  mtimeMs?: number;
 }
 
 /** 远程 grant 的 TTL 上限（秒），与执行端签发窗口一致 */
@@ -173,7 +180,13 @@ function checkedRemoteTarget(
     const decoded = parts.map(part => decodeURIComponent(part));
     if (
       decoded.some(
-        part => !part || part === '.' || part === '..' || /[/\\\u0000-\u001f\u007f]/.test(part),
+        part =>
+          !part ||
+          part === '.' ||
+          part === '..' ||
+          // 文件名分段里出现控制字符一律拒绝，避免伪造日志或终端转义
+          // eslint-disable-next-line no-control-regex
+          /[/\\\u0000-\u001f\u007f]/.test(part),
       )
     ) {
       throw invalid('grant: 路径分段非法');
@@ -213,6 +226,7 @@ function checkedRemoteTarget(
   return {
     url: new URL(`files/${grant}/${encodedPath}`, base).href,
     authorization: `Bearer ${ticket}`,
+    ...sizing(raw),
   };
 }
 
@@ -249,7 +263,7 @@ export function fileTarget(
       服务端）。此时无从核对「是不是这台设备、这份文件」，只能依赖路径里的
       HMAC 由服务端验签；调用方的 expected 在这里不适用，不要因此拒绝。
     */
-    return { url };
+    return { url, ...sizing(raw) };
   }
   const ref = parseDeviceFileRef(raw.fileRef);
   if (options.expected && deviceFileKeyOf(ref) !== deviceFileKeyOf(options.expected)) {
@@ -262,6 +276,26 @@ export function fileTarget(
     options.purpose,
     options.ticket,
   );
+}
+
+/**
+ * 取服务端给的大小与修改时间。
+ *
+ * 只作缓存提示：类型不对就当没给，不让一个辅助字段弄坏整条链接。
+ */
+function sizing(raw: Record<string, unknown>): { size?: number; mtimeMs?: number } {
+  const size =
+    typeof raw.size === 'number' && Number.isSafeInteger(raw.size) && raw.size >= 0
+      ? raw.size
+      : undefined;
+  const mtimeMs =
+    typeof raw.mtimeMs === 'number' && Number.isFinite(raw.mtimeMs)
+      ? raw.mtimeMs
+      : undefined;
+  return {
+    ...(size === undefined ? {} : { size }),
+    ...(mtimeMs === undefined ? {} : { mtimeMs }),
+  };
 }
 
 function deviceFileKeyOf(ref: DeviceFileRef): string {

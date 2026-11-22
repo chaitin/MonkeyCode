@@ -62,11 +62,21 @@ describe('OAuth 客户端标识', () => {
   });
 
   it('scope 全部是服务端 scopes_supported 的子集', () => {
+    /*
+      服务端 scopes_supported 的快照（人工探测后固化）。
+
+      云电脑能力上线后服务端多了 environment:read / environment:manage，
+      桌面端在 apps/runtime/internal/identity/discovery.go 里已经把它们列进
+      desktopOAuthScopes，这里同步补上，否则手机端申请 environment:read 会被
+      这条断言判成「申请了服务端不支持的权限」。
+    */
     const supported = [
       'device:bind',
       'device:connect',
       'device:manage',
       'device:publish',
+      'environment:read',
+      'environment:manage',
       'files:read',
       'files:write',
       'resources:manage',

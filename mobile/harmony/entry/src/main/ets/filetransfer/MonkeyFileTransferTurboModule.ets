@@ -265,6 +265,29 @@ function safeFileName(name: string): string {
 }
 
 interface DownloadedFile {uri: string; path: string}
+
+/** 缓存类目；与 JS 侧 CacheCategory 一一对应。 */
+interface CacheCategoryUsage {
+  category: string;
+  bytes: number;
+  files: number;
+}
+
+interface CacheUsageResult {
+  categories: CacheCategoryUsage[];
+  total: number;
+  partial: boolean;
+}
+
+interface CacheDirEntry {
+  category: string;
+  dir: string;
+}
+
+interface DirUsage {
+  bytes: number;
+  files: number;
+}
 export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
   /**
    * 分享 / 在文件管理器中定位已保存的文件。
@@ -428,21 +451,141 @@ export class MonkeyFileTransferTurboModule extends AnyThreadTurboModule {
   }
 
   /**
+   * 按类目统计本地文件缓存占用。
+   *
+   * 与会话正文归档分开：那边在 AsyncStorage 里由 JS 统计，这边是文件系统
+   * 里的副本。单个目录读不到只记 0 并置 partial，不让整页空掉。
+   */
+  async cacheUsage(): Promise<CacheUsageResult> {
+    const categories: CacheCategoryUsage[] = [];
+    let total = 0;
+    let partial = false;
+    for (const entry of this.cacheDirs()) {
+      let bytes = 0;
+      let files = 0;
+      try {
+        const usage = this.dirUsage(entry.dir);
+        bytes = usage.bytes;
+        files = usage.files;
+      } catch (error) {
+        const err = error as BusinessError;
+        console.warn(`[MonkeyFileTransfer] 统计缓存失败 ${entry.category}：${err.code} ${err.message}`);
+        partial = true;
+      }
+      categories.push({ category: entry.category, bytes, files });
+      total += bytes;
+    }
+    return { categories, total, partial };
+  }
+
+  /** 删除指定类目的缓存；空数组表示全部。只删内容不删目录本身。 */
+  async clearCache(categories: string[]): Promise<void> {
+    for (const entry of this.cacheDirs()) {
+      if (categories.length > 0 && categories.indexOf(entry.category) < 0) continue;
+      try {
+        if (!fileIo.accessSync(entry.dir)) continue;
+        for (const name of fileIo.listFileSync(entry.dir)) {
+          const path = `${entry.dir}/${name}`;
+          try {
+            if (fileIo.lstatSync(path).isDirectory()) {
+              fileIo.rmdirSync(path);
+            } else {
+              fileIo.unlinkSync(path);
+            }
+          } catch {
+            /* 单个条目删不掉不影响其余 */
+          }
+        }
+      } catch {
+        /* 目录本身读不到就跳过 */
+      }
+    }
+  }
+
+  /**
+   * 类目 → 实际目录。顺序即界面顺序；新增目录要同时改三端。
+   *
+   * 鸿蒙的图片副本（cache/images）与「打开」副本（cache/opened）是分开的
+   * 两个目录，Android 同样，iOS 因共用 opened/ 只列一条。
+   */
+  private cacheDirs(): CacheDirEntry[] {
+    const context = this.ctx.uiAbilityContext;
+    return [
+      { category: 'images', dir: `${context.cacheDir}/images` },
+      { category: 'opened', dir: `${context.cacheDir}/opened` },
+      { category: 'logs', dir: `${context.filesDir}/app-logs` },
+      { category: 'crashes', dir: `${context.filesDir}/crash-logs` },
+      { category: 'updates', dir: `${context.filesDir}/app-updates` },
+      { category: 'avatars', dir: `${context.filesDir}/avatars` },
+    ];
+  }
+
+  /** 目录占用：字节数 + 文件数；目录不存在时是 0，不算异常。 */
+  private dirUsage(dir: string): DirUsage {
+    if (!fileIo.accessSync(dir)) return { bytes: 0, files: 0 };
+    let bytes = 0;
+    let files = 0;
+    const walk = (path: string): void => {
+      for (const name of fileIo.listFileSync(path)) {
+        const child = `${path}/${name}`;
+        const stat = fileIo.lstatSync(child);
+        if (stat.isDirectory()) {
+          walk(child);
+        } else if (stat.isFile()) {
+          bytes += stat.size;
+          files += 1;
+        }
+      }
+    };
+    walk(dir);
+    return { bytes, files };
+  }
+
+  /**
    * 下载到缓存并返回可交给 <Image> 的地址。
    *
    * 不走 <Image source={{uri, headers}}>：RNOH 的 Image 对自定义请求头的
    * 支持不确定，失败时只表现成一块空白。这条下载路径已被「打开」验证可用。
    */
-  async cacheRemoteImage(name: string, url: string, transferId: string, authorization: string): Promise<string> {
+  async cacheRemoteImage(name: string, url: string, transferId: string, authorization: string, cacheKey: string): Promise<string> {
     const context = this.ctx.uiAbilityContext;
     const root = `${context.cacheDir}/images`;
     if (!fileIo.accessSync(root)) {
       fileIo.mkdirSync(root);
     }
     this.pruneDirectory(root);
-    const targetPath = `${root}/${Date.now()}-${safeFileName(decodeURI(name))}`;
+    /*
+      cacheKey 非空时是内容寻址的缓存：同一个键复用已有文件，不再下载。
+      键由 JS 按「账号+机器+路径+大小+修改时间」算出，文件一改键就变，
+      不会拿旧内容冒充新版。空串表示不缓存（老服务端没给大小/时间）。
+    */
+    const targetPath = cacheKey.length > 0
+      ? `${root}/${this.cacheFileName(cacheKey, name)}`
+      : `${root}/${Date.now()}-${safeFileName(decodeURI(name))}`;
+    if (cacheKey.length > 0 && fileIo.accessSync(targetPath)) {
+      try {
+        if (fileIo.statSync(targetPath).size > 0) {
+          return fileUri.getUriFromPath(targetPath);
+        }
+      } catch {
+        /* 读不到就当没命中，往下重新下载 */
+      }
+    }
     await this.fetchTo(targetPath, url, transferId, false, authorization);
     return fileUri.getUriFromPath(targetPath);
+  }
+
+  /**
+   * 内容寻址的缓存文件名：`<cacheKey>.<ext>`。
+   *
+   * 键是十六进制，天然是合法文件名。保留扩展名是因为部分解码路径会按后缀
+   * 猜格式，丢了后缀只能靠内容嗅探。
+   */
+  private cacheFileName(cacheKey: string, name: string): string {
+    const dot = name.lastIndexOf('.');
+    const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
+    const safe = ext.length > 0 && ext.length <= 8 && /^[a-z0-9]+$/.test(ext);
+    return safe ? `${cacheKey}.${ext}` : cacheKey;
   }
 
   /**

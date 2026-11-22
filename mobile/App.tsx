@@ -71,6 +71,7 @@ import { ModelScreen } from './src/screens/ModelScreen';
 import { ModelFormScreen } from './src/screens/ModelFormScreen';
 import { SplashScreen } from './src/screens/SplashScreen';
 import { EXIT_HINT, createBackExitGuard } from './src/lib/back-exit';
+import { cancelQrScan, qrScanActive } from './src/native/qr-scanner';
 import { offlineReadOnlyText } from './src/lib/link-failure';
 import { setTrustedServerOrigin } from './src/lib/tls-trust';
 import { isConnectable } from './src/lib/contract';
@@ -110,8 +111,10 @@ import { InAppToast } from './src/components/InAppToast';
 import { ReplyBanner } from './src/components/ReplyBanner';
 import { setDeviceSource, useDevices } from './src/store/devices';
 import {
+  allPinnedSessions,
   archiveSessions,
   deleteSessions,
+  pinSessions,
   useSessionCreating,
 } from './src/store/sessions';
 import { exitSelection, useSessionSelection } from './src/store/selection';
@@ -519,6 +522,53 @@ function AppShell({
   }, [bulkBusy, selection.ids, selection.count]);
 
   /**
+   * 置顶 / 取消置顶所选。
+   *
+   * 方向按当前列表判断：选中的任务已经全部置顶时再点就是取消，
+   * 与桌面端侧栏的批量置顶同一口径。置顶可撤回，不需要确认。
+   */
+  const pinSelected = useCallback(async () => {
+    if (bulkBusy || selection.count === 0) return;
+    const next = !allPinnedSessions(selection.ids);
+    setBulkBusy(true);
+    try {
+      const result = await pinSessions(selection.ids, next);
+      exitSelection();
+      if (result.failed.length === 0) {
+        showToast(
+          next
+            ? t('app.pinnedCount', { count: result.done.length })
+            : t('app.unpinnedCount', { count: result.done.length }),
+        );
+      } else if (result.done.length === 0) {
+        showToast(
+          next
+            ? t('app.pinFailed', {
+                reason: result.failed[0]?.reason ?? t('common.unknownReason'),
+              })
+            : t('app.unpinFailed', {
+                reason: result.failed[0]?.reason ?? t('common.unknownReason'),
+              }),
+        );
+      } else {
+        showToast(
+          next
+            ? t('app.pinnedPartial', {
+                done: result.done.length,
+                failed: result.failed.length,
+              })
+            : t('app.unpinnedPartial', {
+                done: result.done.length,
+                failed: result.failed.length,
+              }),
+        );
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }, [bulkBusy, selection.ids, selection.count]);
+
+  /**
    * 删除所选。
    *
    * 归档可以反悔（任务还在归档区），删掉就没了，所以这里弹一次系统确认：
@@ -824,6 +874,19 @@ function AppShell({
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        /*
+          扫码界面开着时，返回键先关相机。
+
+          Android 上这个按键到不了原生覆盖层自己注册的 OnBackPressedCallback：
+          Bridgeless 的 ReactHostImpl.onBackPressed() 直接把 hardwareBackPress
+          发给 JS 并返回 true，系统不再往下派发。所以由这里认出扫码状态、
+          通知原生收尾；否则会一路走到「再按一次退出」，把相机留在黑屏上。
+        */
+        if (qrScanActive()) {
+          haptic('light');
+          cancelQrScan();
+          return true;
+        }
         if (drawerOpen && bulkBusy) return true;
         // 多选优先于一切导航：返回键先退出多选，再按一次才走正常的返回
         if (selection.active) {
@@ -1207,6 +1270,7 @@ function AppShell({
           <IntroScreen
             onSignedIn={onSignedIn}
             onPairing={payload => startPairing(payload, r)}
+            onRescan={() => setRoute({ ...r, autoScan: Date.now() })}
             autoScan={r.autoScan}
           />
         );
@@ -1242,6 +1306,7 @@ function AppShell({
           <LoginScreen
             managing={Boolean(session)}
             autoScan={r.autoScan}
+            onRescan={() => setRoute({ ...r, autoScan: Date.now() })}
             onSwitched={onAccountSwitched}
             onBack={
               session
@@ -1448,6 +1513,9 @@ function AppShell({
           <WorkspaceScreen
             machineId={currentMachineId ?? ''}
             sessionId={r.sessionId}
+            accountKey={
+              session ? accountKeyOf(session.serverUrl, session.userId) : undefined
+            }
             cwd={r.cwd}
             onBack={() =>
               setRoute({
@@ -1760,6 +1828,9 @@ function AppShell({
             onManageAccounts={openAccountManagement}
             onAccountSwitched={onAccountSwitched}
             onDevice={openDevicePicker}
+            onPin={() => {
+              pinSelected().catch(() => undefined);
+            }}
             onArchive={() => {
               archiveSelected().catch(() => undefined);
             }}

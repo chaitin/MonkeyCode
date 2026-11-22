@@ -94,6 +94,7 @@ import { showToast } from '../ui/toast';
 import { downloadDocument, openRemoteDocument } from '../native/file-transfer';
 import type { FileTarget } from '../api/file-target';
 import { canPreview, fetchViaLink } from '../lib/workspace-preview';
+import { fileCacheKey } from '../lib/file-cache';
 import {
   describeDownloadFailure,
   statWorkspace,
@@ -105,6 +106,12 @@ import { openSheet } from '../store/sheets';
 export interface WorkspaceScreenProps {
   machineId: string;
   sessionId: string;
+  /**
+   * 当前账号键（服务器 + 用户），参与文件缓存的身份判定。
+   *
+   * 缺省时不缓存：不同账号在可执行文件上可能有同名路径，混用会互相拿错。
+   */
+  accountKey?: string;
   /** 会话工作目录，头部展示 */
   cwd: string;
   onBack(): void;
@@ -729,6 +736,7 @@ function TerminalPane({
 export function WorkspaceScreen({
   machineId,
   sessionId,
+  accountKey,
   cwd,
   onBack,
 }: WorkspaceScreenProps): React.JSX.Element {
@@ -920,6 +928,19 @@ export function WorkspaceScreen({
                 ? { Authorization: target.authorization }
                 : undefined,
               size: stat?.size,
+              /*
+                缓存键用 stat 拿到的大小与修改时间，加上账号、设备与路径。
+                后端没给全时 fileCacheKey 返回 null，界面就每次都下载 ——
+                不能拿一个无法判断版本的键去复用旧文件。
+              */
+              linkCacheKey:
+                fileCacheKey({
+                  account: accountKey ?? null,
+                  machineId,
+                  path,
+                  size: stat?.size,
+                  mtimeMs: stat?.mtimeMs,
+                }) ?? undefined,
               previewable: canPreview(path),
             },
           });
@@ -939,7 +960,7 @@ export function WorkspaceScreen({
         });
       }
     },
-    [call, downloadTarget, sessionId],
+    [call, downloadTarget, sessionId, accountKey, machineId],
   );
 
   /**

@@ -30,6 +30,7 @@ import { ImagePreview } from './ImagePreview';
 import { RemoteImage } from './RemoteImage';
 import { t } from '../i18n';
 import { isImagePath } from '../lib/workspace-preview';
+import { fileCacheKey } from '../lib/file-cache';
 
 
 /**
@@ -87,6 +88,27 @@ export interface AttachmentViewProps {
 }
 
 
+/**
+ * 远程附件的缓存键。
+ *
+ * 身份来自 fileRef（服务器 + 用户 + 机器 + 路径），大小与修改时间来自签发
+ * 链接时执行端顺带的 stat。任一缺失就返回 null，调用方据此关闭缓存。
+ */
+function cacheKeyFor(
+  ref: DeviceFileRef | undefined,
+  target: FileTarget | null,
+): string | null {
+  if (!ref || !target) return null;
+  return fileCacheKey({
+    // 服务器 + 用户就是账号身份；两台服务器上的同名用户不会互相命中
+    account: `${ref.serverId}#${ref.userId}`,
+    machineId: ref.machineId,
+    path: ref.path,
+    size: target.size,
+    mtimeMs: target.mtimeMs,
+  });
+}
+
 /** 从路径里取最后一段当展示名；远端 fileRef 只有 path。 */
 export function attachmentName(source: AttachmentSource): string {
   if (source.name) return source.name;
@@ -106,6 +128,14 @@ export function AttachmentView({
 
   const [url, setUrl] = useState<string | null>(source.uri ?? null);
   /**
+   * 当前 url 的镜像。
+   *
+   * 在途的重签请求里要拿它和刚返回的地址比较（相同则保留已下载的本地副本），
+   * 但把它放进依赖会让 effect 因为自己 setUrl 而再次触发，所以只读 ref。
+   */
+  const urlRef = useRef(url);
+  urlRef.current = url;
+  /**
    * url 是否来自 resolveLink 换来的远程链接。
    *
    * 远程链接必须经 RemoteImage 先下载到本地（<Image> 的跨请求认证头在各端
@@ -119,6 +149,14 @@ export function AttachmentView({
    * 直接喂远程 url 会失败。本地副本已经落盘，复用即可。
    */
   const [localUri, setLocalUri] = useState<string | null>(null);
+  /*
+    远程图片的缓存键：账号 + 机器 + 路径 + 大小 + 修改时间。
+
+    大小与修改时间来自执行端签发链接时的 stat；老服务端不给就退回 null，
+    那时每次都会重新下载 —— 宁可多耗流量，也不能拿一个无法判断版本的键
+    去复用旧文件。
+  */
+  const [cacheKey, setCacheKey] = useState<string | null>(null);
   /*
     远程 grant 必须带设备票据才能读到；<Image> 不接受自定义请求头以外的方式，
     所以把 Authorization 一路带到 source.headers。本地签名链接没有这一项。
@@ -167,7 +205,8 @@ export function AttachmentView({
           if (cancelled?.() || gaveUp.current) return;
           setUrl(next?.url ?? null);
           setRemote(Boolean(next?.url));
-          if (next?.url !== url) setLocalUri(null);
+          if (next?.url !== urlRef.current) setLocalUri(null);
+          setCacheKey(cacheKeyFor(source.fileRef, next));
           setHeaders(next?.authorization ? { Authorization: next.authorization } : undefined);
           setFailed(!next);
         })
@@ -189,6 +228,7 @@ export function AttachmentView({
     if (source.uri || !source.fileRef || !resolveLink) {
       setUrl(source.uri ?? null);
       setRemote(false);
+      setCacheKey(null);
       gaveUp.current = false;
       setHeaders(undefined);
       setPending(false);
@@ -205,7 +245,8 @@ export function AttachmentView({
         if (cancelled || gaveUp.current) return;
         setUrl(next?.url ?? null);
         setRemote(Boolean(next?.url));
-        if (next?.url !== url) setLocalUri(null);
+        if (next?.url !== urlRef.current) setLocalUri(null);
+        setCacheKey(cacheKeyFor(source.fileRef, next));
         setHeaders(next?.authorization ? { Authorization: next.authorization } : undefined);
         setFailed(!next);
       })
@@ -262,7 +303,7 @@ export function AttachmentView({
         accessibilityRole="button"
         accessibilityLabel={t('c3.viewImage', { name })}
         onPress={() => setPreview(true)}
-        style={{ alignSelf: 'flex-start' }}
+        style={styles.imagePress}
       >
       {/*
         远程附件（fileRef）必须走 RemoteImage：先下到本地再渲染。
@@ -287,6 +328,7 @@ export function AttachmentView({
           onLoadSize={size => setNatural(size)}
           onError={handleImageError}
           onResolved={setLocalUri}
+          cacheKey={cacheKey}
         />
       ) : (
         <Image
@@ -364,6 +406,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bgSubtle,
       marginTop: theme.space.xs,
     },
+    imagePress: { alignSelf: 'flex-start' },
     row: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -61,12 +62,20 @@ function GuideStep({
 export function ScanLoginButton({
   onPairing,
   onManualLogin,
+  onRescan,
   autoScan,
   disabled = false,
   testID,
 }: {
   onPairing?(payload: PairPayload): void;
   onManualLogin(): void;
+  /**
+   * Android 弹层关闭会把当前页整页重建（见 NativePagePackage 的 reset），
+   * 旧实例里的 scan() 结果没有页面接收，表现成「点了开始扫码什么都不发生」。
+   * 提供这个回调时，改为让 App 在当前路由上递增 autoScan，
+   * 由重建后的页面自己拉起相机。
+   */
+  onRescan?(): void;
   /**
    * 递增标记：变了就自动拉起扫码，用于配对失败后「重新扫码」回到这一页。
    * 只认新值，同一标记重复渲染不会再次弹相机。
@@ -160,7 +169,16 @@ export function ScanLoginButton({
             openSheet({
               kind: 'scan-guide',
               onStart: () => {
-                if (mounted.current) void scan();
+                /*
+                  Android 的弹层关闭会整页重建（原生 reset），这个闭包属于
+                  即将销毁的旧实例：直接 scan() 拿到权限与二维码也没有页面接收。
+                  交给 App 递增 autoScan，让重建后的页面自己拉起扫码。
+                */
+                if (Platform.OS === 'android' && onRescan) {
+                  onRescan();
+                  return;
+                }
+                if (mounted.current) scan().catch(() => undefined);
               },
             });
         }}
@@ -233,7 +251,7 @@ export function ScanGuideSheet({
       closeTestID="scan-guide-close"
       onClose={onClose}
     >
-      <View style={{ height: 12 }} />
+      <View style={styles.spacer} />
       {(['guideDesktop', 'guideConnect', 'guideInstalled', 'guideScanCode'] as const).map(
         (label, i) => (
           <GuideStep
@@ -251,13 +269,14 @@ export function ScanGuideSheet({
                   (available / 3) * ratios[k],
                 ),
               );
+              const shotStyle = { width: w, height: w / ratios[k] };
               return w > 0 ? (
                 <Image
                   key={k}
                   accessible={false}
                   source={shots[k]}
                   resizeMode="contain"
-                  style={{ width: w, height: w / ratios[k], borderRadius: 6 }}
+                  style={[styles.shot, shotStyle]}
                 />
               ) : null;
             })}
@@ -284,6 +303,8 @@ export function ScanGuideSheet({
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     entry: { gap: theme.space.sm },
+    spacer: { height: theme.space.gap },
+    shot: { borderRadius: theme.radius.sm },
     step: { flexDirection: 'row', gap: 12 },
     rail: { width: 24, alignItems: 'center' },
     badge: {

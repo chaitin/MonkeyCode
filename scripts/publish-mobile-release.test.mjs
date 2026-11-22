@@ -417,6 +417,35 @@ test('阿里云发布锁拒绝已启用版本控制的 bucket，并用防覆盖�
   await assert.rejects(store.lock(() => {}), /版本控制/)
 })
 
+test('过期发布锁自动接管，未到期的锁拒绝抢占', async () => {
+  const objects = new Map()
+  const client = {
+    async getBucketVersioning() { return {} },
+    async get(key) { if (!objects.has(key)) throw { status: 404 }; return { content: objects.get(key), res: { headers: { etag: 'e' } } } },
+    async put(key, bytes, options) {
+      if (options.headers['x-oss-forbid-overwrite'] && objects.has(key)) throw { status: 409, code: 'FileAlreadyExists' }
+      objects.set(key, Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes))
+      return { res: { status: 200 } }
+    },
+    async delete(key) { objects.delete(key); return {} },
+  }
+  const store = createOssStore({ prefix: 'mobile', bucket: 'fixture' }, client)
+  // 未到期：必须报错，不能抢正在跑的发布
+  objects.set('mobile/.mobile-publish.lock', Buffer.from(JSON.stringify({ token: 'other', expiresAt: Date.now() + 10 * 60 * 1000 })))
+  await assert.rejects(store.lock(() => {}), /占用/)
+  assert.ok(objects.has('mobile/.mobile-publish.lock'), '未过期的锁不能被删除')
+  // 已过期：接管并正常收尾
+  objects.set('mobile/.mobile-publish.lock', Buffer.from(JSON.stringify({ token: 'crashed', expiresAt: Date.now() - 1000 })))
+  let ran = false
+  await store.lock(async () => { ran = true })
+  assert.equal(ran, true)
+  assert.equal(objects.has('mobile/.mobile-publish.lock'), false, '接管后收尾要释放锁')
+  // 内容损坏的锁按过期处理，否则一次写坏就永久锁死发布
+  objects.set('mobile/.mobile-publish.lock', Buffer.from('not json'))
+  await store.lock(async () => {})
+  assert.equal(objects.has('mobile/.mobile-publish.lock'), false)
+})
+
 test('较旧版本补标不覆盖较新 latest；中间 tag 未发布时日志仍并入下一发布版', async t => {
   const f = fixture(t)
   await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android' })

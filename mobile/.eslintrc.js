@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @react-native 的 ESLint 配置。
- * [OUTPUT]: RN lint、移动端语义文字规范和编码工具的位运算例外。
+ * [OUTPUT]: RN lint、移动端语义文字规范和编码/UTF-8 解码工具的位运算例外。
  * [POS]: 仓库级 lint 配置；no-bitwise 只对密码学工具关闭。
  * [PROTOCOL]: 变更时更新此头部，然后检查 docs/IMPLEMENTATION-NOTES.md
  */
@@ -43,8 +43,9 @@ module.exports = {
       },
     },
     {
-      // SHA-256 与 base64url 必须用位运算，否则会慢一个数量级
+      // SHA-256、base64url 与 UTF-8 解码必须用位运算，否则会慢一个数量级
       files: [
+        'src/api/file-target.ts',
         'src/lib/encoding.ts',
         'src/lib/id.ts',
         'src/lib/secure-store.ts',

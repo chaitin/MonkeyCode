@@ -118,13 +118,17 @@ function Content({ pageKey }: { pageKey: string }) {
     !isSheetPage && Platform.OS === 'android' && !androidLegacyIme
       ? 'native'
       : 'root';
+  const surface = useMemo(
+    () => ({ backgroundColor: isSheetPage ? 'transparent' : theme.color.bg }),
+    [isSheetPage, theme.color.bg],
+  );
   return (
     <View
       onLayout={event => setPageHeight(event.nativeEvent.layout.height)}
       // 弹层 Surface 透明，露出原生遮罩；点击由 SheetPanel 的透明区域处理。
       style={[
         styles.fill,
-        { backgroundColor: isSheetPage ? 'transparent' : theme.color.bg },
+        surface,
         jsImePad,
       ]}
     >

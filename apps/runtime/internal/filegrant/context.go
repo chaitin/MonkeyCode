@@ -15,6 +15,11 @@ type Link struct {
 	URL       string         `json:"url"`
 	ExpiresAt string         `json:"expires_at"`
 	ExpiresIn uint64         `json:"expires_in"`
+	// Size / MtimeMs 让客户端在下载前就能判断「本地这份是不是同一版」。
+	// 客户端据此做缓存键（账号+机器+路径+大小+修改时间），避免重复传输。
+	// 视为提示而非契约：缺失时客户端退化成每次都下载。
+	Size    int64 `json:"size,omitempty"`
+	MtimeMs int64 `json:"mtimeMs,omitempty"`
 }
 
 type Provider interface {

@@ -128,7 +128,7 @@ export class EndpointPublisher {
       serverUrl: account.serverUrl,
       platform: this.clientInfo()?.platform,
     });
-    void this.ensureRegistered();
+    this.ensureRegistered().catch(() => undefined);
   }
 
   /** 退出登录：忘掉注册状态，下次登录重新登记。 */

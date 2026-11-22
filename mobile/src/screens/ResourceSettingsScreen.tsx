@@ -488,16 +488,16 @@ export function ResourceSettingsScreen({
 function canEditResource(x: SettingsResource, userId?: string) {
   return x.ownership_type === 'user' && x.user?.id === userId;
 }
-const makeStyles = (t: Theme) =>
+const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     list: { flex: 1 },
-    message: { marginHorizontal: t.gutter, gap: t.space.sm },
-    muted: { ...t.typography.description, color: t.color.textMuted },
-    text: { ...t.typography.body, color: t.color.text },
+    message: { marginHorizontal: theme.gutter, gap: theme.space.sm },
+    muted: { ...theme.typography.description, color: theme.color.textMuted },
+    text: { ...theme.typography.body, color: theme.color.text },
     messageText: {
-      margin: t.gutter,
-      ...t.typography.description,
-      color: t.color.textMuted,
+      margin: theme.gutter,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
     },
     editor: { minHeight: 180, textAlignVertical: 'top' },
   });

@@ -35,6 +35,8 @@ export interface IntroScreenProps {
   /** 注入服务实例，默认用单例 */
   service?: AuthService;
   onPairing?(payload: PairPayload): void;
+  /** 「扫码指南」关闭后重新拉起扫码：Android 整页重建，交给 App 递增 autoScan。 */
+  onRescan?(): void;
   /** 递增标记：配对失败返回本屏时直接拉起扫码。 */
   autoScan?: number;
 }
@@ -81,6 +83,7 @@ export function IntroScreen({
   onSignedIn,
   service = auth,
   onPairing,
+  onRescan,
   autoScan,
 }: IntroScreenProps): React.JSX.Element {
   const theme = useTheme();
@@ -241,6 +244,7 @@ export function IntroScreen({
             testID="intro-scan-login"
             onPairing={onPairing}
             onManualLogin={openAddressSheet}
+            onRescan={onRescan}
             autoScan={autoScan}
             disabled={busy}
           />

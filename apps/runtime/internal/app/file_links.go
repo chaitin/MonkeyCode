@@ -81,6 +81,10 @@ func (a *App) remoteFileLink(ctx context.Context, ref device.FileRef, purpose st
 	if err != nil {
 		return filegrant.Link{}, jsonrpc.InvalidRequest(err.Error())
 	}
+	// 客户端用这两个字段做本地缓存键，避免同一份文件反复下载。
+	// 上面的 Stat 已经拿到，不额外付一次系统调用。
+	link.Size = info.Size()
+	link.MtimeMs = info.ModTime().UnixMilli()
 	return link, nil
 }
 

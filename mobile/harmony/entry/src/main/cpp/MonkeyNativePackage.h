@@ -113,7 +113,10 @@ class MonkeyFileTransferTurboModule : public ArkTSTurboModule {
         ARK_ASYNC_METHOD_METADATA(pickImage, 0),
         ARK_ASYNC_METHOD_METADATA(downloadDocument, 4),
         // 下载到缓存并返回本地地址，供 <Image> 渲染远程图片
-        ARK_ASYNC_METHOD_METADATA(cacheRemoteImage, 4),
+        ARK_ASYNC_METHOD_METADATA(cacheRemoteImage, 5),
+        // 本地文件缓存的统计与清理（设置 → 本机缓存）
+        ARK_ASYNC_METHOD_METADATA(cacheUsage, 0),
+        ARK_ASYNC_METHOD_METADATA(clearCache, 1),
         // 下载到缓存后交给外部应用打开；不弹保存位置选择器
         ARK_ASYNC_METHOD_METADATA(openRemoteDocument, 4),
         ARK_ASYNC_METHOD_METADATA(documentAction, 2),
