@@ -111,8 +111,10 @@ import { InAppToast } from './src/components/InAppToast';
 import { ReplyBanner } from './src/components/ReplyBanner';
 import { setDeviceSource, useDevices } from './src/store/devices';
 import {
+  allPinnedSessions,
   archiveSessions,
   deleteSessions,
+  pinSessions,
   useSessionCreating,
 } from './src/store/sessions';
 import { exitSelection, useSessionSelection } from './src/store/selection';
@@ -512,6 +514,53 @@ function AppShell({
             done: result.done.length,
             failed: result.failed.length,
           }),
+        );
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }, [bulkBusy, selection.ids, selection.count]);
+
+  /**
+   * 置顶 / 取消置顶所选。
+   *
+   * 方向按当前列表判断：选中的任务已经全部置顶时再点就是取消，
+   * 与桌面端侧栏的批量置顶同一口径。置顶可撤回，不需要确认。
+   */
+  const pinSelected = useCallback(async () => {
+    if (bulkBusy || selection.count === 0) return;
+    const next = !allPinnedSessions(selection.ids);
+    setBulkBusy(true);
+    try {
+      const result = await pinSessions(selection.ids, next);
+      exitSelection();
+      if (result.failed.length === 0) {
+        showToast(
+          next
+            ? t('app.pinnedCount', { count: result.done.length })
+            : t('app.unpinnedCount', { count: result.done.length }),
+        );
+      } else if (result.done.length === 0) {
+        showToast(
+          next
+            ? t('app.pinFailed', {
+                reason: result.failed[0]?.reason ?? t('common.unknownReason'),
+              })
+            : t('app.unpinFailed', {
+                reason: result.failed[0]?.reason ?? t('common.unknownReason'),
+              }),
+        );
+      } else {
+        showToast(
+          next
+            ? t('app.pinnedPartial', {
+                done: result.done.length,
+                failed: result.failed.length,
+              })
+            : t('app.unpinnedPartial', {
+                done: result.done.length,
+                failed: result.failed.length,
+              }),
         );
       }
     } finally {
@@ -1779,6 +1828,9 @@ function AppShell({
             onManageAccounts={openAccountManagement}
             onAccountSwitched={onAccountSwitched}
             onDevice={openDevicePicker}
+            onPin={() => {
+              pinSelected().catch(() => undefined);
+            }}
             onArchive={() => {
               archiveSelected().catch(() => undefined);
             }}
