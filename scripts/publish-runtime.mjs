@@ -143,7 +143,7 @@ export function publicDownloadConfigured(environment = process.env) {
 
 if (isMain(import.meta.url)) {
   const { values } = parseArgs({ options: { directory: { type: 'string' }, arch: { type: 'string', default: 'x64' }, design: { type: 'string' } } })
-  // 与 runtime.yml 对应：把同架构的设计组件一并发布到 runtime 目录。
+  // 发布历史独立组件时可显式传 --design；单文件工作流只传 --arch。
   const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const configured = publicDownloadConfigured()
   const output = process.env.GITHUB_OUTPUT

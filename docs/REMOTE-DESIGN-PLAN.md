@@ -301,7 +301,7 @@ HTML 资源与原生预览边界补充回归 61 项通过。Web 与 Desktop 最�
 
 首页选中海报后，`useDesignCatalog` 调用 `design_catalog`，经目标 runtime 的 `/cap/monkeyai-design/mcp` 读取案例。若目标没有存活、允许远程访问的同名服务，runtime 在转发前返回 HTTP 403 和 `remote_host_unsupported`。前端错误分类遗漏这个码，页面随即显示“未知原因”、MCP 原文和重试按钮。该请求发生在创建会话和调用图片模型之前。[目录入口](../apps/web/src/features/sessions/DesignTaskPicker.tsx) · [目标查找](../apps/runtime/internal/app/remote_capabilities.go) · [HTTP 返回](../apps/runtime/internal/httpserver/remote_capabilities.go) · [错误分类](../apps/web/src/features/sessions/design-resource-error.ts)
 
-远程入口只检查 `capabilityWrites.version=2`、操作恢复方法和四项权限。runtime 可以在没有设计提供方时声明该协议。本地用这组握手字段得到“可用”，把截图中的完整错误交给现行分类器得到 `unknown`。云电脑宿主启动 standalone 的 `serve --engine-bin`；本仓标准发行只内嵌任务引擎。现有设计进程还需要宿主投递启动消息，并通过能力清单声明对 `render` 的依赖。[客户端准入](../apps/web/src/services/acp/capability-writes.ts) · [协议声明](../apps/runtime/internal/app/capability_writes.go) · [独立发行](../scripts/package-runtime.mjs) · [设计进程入口](../apps/design-provider/src/index.ts) · [能力清单](../apps/design-provider/src/capability.ts)
+远程入口只检查 `capabilityWrites.version=2`、操作恢复方法和四项权限。runtime 可以在没有设计提供方时声明该协议。本地用这组握手字段得到“可用”，把截图中的完整错误交给现行分类器得到 `unknown`。云电脑宿主启动 standalone 的 `serve --engine-bin`；当时的标准发行只内嵌任务引擎。现有设计进程还需要宿主投递启动消息，并通过能力清单声明对 `render` 的依赖。[客户端准入](../apps/web/src/services/acp/capability-writes.ts) · [协议声明](../apps/runtime/internal/app/capability_writes.go) · [独立发行](../scripts/package-runtime.mjs) · [设计进程入口](../apps/design-provider/src/index.ts) · [能力清单](../apps/design-provider/src/capability.ts)
 
 现场核对取故障设备的 runtime 版本、镜像摘要和同一连接的 `_monkeyai/capabilities/list`。看 `design` 是否登记、公开服务是否包含 `monkeyai-design`、`state/missing` 和 `available/reason`。若提供方在线但目录报错，再核对该次请求与提供方的注册、退出时间。若目录正常而生成失败，再查该会话的图片或视频模型、网关授权及生成回执。截图无法确定具体实例的进程状态或账号模型配置。
 
@@ -314,11 +314,11 @@ HTML 资源与原生预览边界补充回归 61 项通过。Web 与 Desktop 最�
 ### 14.3 在云电脑上执行设计
 
 1. 首批交付一条可验收的图片路径。用户能选海报、看案例、选图片模型、生成一张图，并在云端工作区重新打开原图。普通会话的媒体工具也要能使用同一图片模型。模型解析复用现有会话级网关接口，凭据只交给执行端能力进程。[网关接口](../apps/runtime/internal/app/auth.go)
-2. 在云电脑镜像提供与 runtime 兼容的 Node、已有 design-provider、设计专家资源和对应架构的 sharp/libvips。给 standalone 增加宿主适配，沿既有能力注册协议启动进程，经私有进程通道交付回环端点和凭据。复用图片隔离预检。进程崩溃时撤回能力并退避重启；普通对话继续运行。
+2. Linux 单文件内嵌 Node、与桌面共用的 design-provider、整图专家资源和对应架构的 sharp/libvips。给 standalone 增加宿主适配，沿既有能力注册协议启动进程，经私有进程通道交付回环端点和凭据。复用图片隔离预检。进程崩溃时撤回能力并退避重启；普通对话继续运行。
 3. 按执行端实际工具开放功能。当前清单缺少 `render` 会标为 `degraded`。首批海报若用到截图验图，随首批交付云端无头渲染及中文字体；只通过纯图片生成的构建仅开放已测路径。UI、Agent 工具清单、预加载和 runtime 准入保持一致。视频生成单独验证模型受理、恢复和成片读取；网页截图、字体枚举、可编辑 PPTX 各自验收后开放。[注册状态](../apps/runtime/internal/capability/registry.go) · [桌面渲染接口](../apps/desktop/src/main/capabilities/render.ts)
-4. 工作区、画布、模型调用和产物归云电脑。控制端复用现有 MCP、持久操作及文件读取。无需新增中转业务 API。镜像由云电脑发行方按摘要发布；新建实例先灰度。存量实例须同时具备兼容的 runtime 与设计组件。现行停机更新只切换 runtime 发行物；对固定旧镜像，发布前须验证保留工作区的组件补装或镜像迁移路径。只有该实例已有可用升级路径时才显示升级操作。[云电脑更新契约](CLOUD-COMPUTERS.md)
+4. 工作区、画布、模型调用和产物归云电脑。控制端复用现有 MCP、持久操作及文件读取。无需新增中转业务 API。存量实例使用现有停机更新切换 runtime 发行物。设计组件随目标二进制切换，工作区仍归原实例。只有该实例已有可用升级路径时才显示升级操作。[云电脑更新契约](CLOUD-COMPUTERS.md)
 
-宿主发行契约只读核对至 MonkeyCode 的 `7a3a7bfe`。该版本接受单一 runtime 文件或约定的四个发行文件。若决定通过停机更新分发额外设计组件，需要同步设计宿主的校验、安装与回退流程。[宿主发行文件校验](https://github.com/chaitin/MonkeyCode/blob/7a3a7bfe78bc858b0f42cb12c0cb2d93f98c8f75/monkeyai/engine/internal/lifecycle/runtime.go) · [宿主启动命令](https://github.com/chaitin/MonkeyCode/blob/7a3a7bfe78bc858b0f42cb12c0cb2d93f98c8f75/monkeyai/engine/internal/driver/runtime.go)
+宿主发行契约只读核对至 MonkeyCode 的 `7a3a7bfe`。该版本接受单一 runtime 文件或约定的四个发行文件。设计资源随单文件签名，在实例内由 serve 准备。[宿主发行文件校验](https://github.com/chaitin/MonkeyCode/blob/7a3a7bfe78bc858b0f42cb12c0cb2d93f98c8f75/monkeyai/engine/internal/lifecycle/runtime.go) · [宿主启动命令](https://github.com/chaitin/MonkeyCode/blob/7a3a7bfe78bc858b0f42cb12c0cb2d93f98c8f75/monkeyai/engine/internal/driver/runtime.go)
 
 ### 14.4 验收及放量
 
@@ -328,25 +328,23 @@ HTML 资源与原生预览边界补充回归 61 项通过。Web 与 Desktop 最�
 | 提供方晚注册、退出、恢复或权限收窄 | 入口随目标状态更新；只读权限不能生成；旧连接的回包不能恢复写入。远程 Desktop 仍可正常创作。 |
 | 新云电脑选海报并生成 | 真实中转上加载案例、选择会话图片模型、得到真实远端文件；断开重连、关闭控制端再打开，仍能读取同一产物。 |
 | 目录超时、模型未配置或图片组件失败 | 分别指明失败环节；提交前已知无法执行时不发付费请求。已受理但回应丢失时查询原操作，不重复生成。 |
-| 镜像发行及存量更新 | Linux x64、arm64 分别跑安装、隔离探测及生成。旧环境保留已有会话和工作区；失败回退后普通会话可用。 |
+| 单文件发行及存量更新 | Linux x64、arm64 分别跑安装、隔离探测及生成。旧环境保留已有会话和工作区；失败回退后普通会话可用。 |
 
-### 14.5 构建、验收与镜像接入
+### 14.5 单文件构建与验收
 
 在仓库根目录执行以下命令。将 `x64` 换为 `arm64` 可构建并验收 ARM64 包。
 
 ```sh
-pnpm package:cloud-design --arch x64
+pnpm package:runtime --development --arch x64
 pnpm test:cloud-design --arch x64
 ```
 
-Runtime 工作流按架构产出 `dist/cloud-design/linux-<arch>/monkeyai-design-linux-<arch>.tar.gz`：配置上传根时它与 runtime 一起发布到同一个 WebDAV 目录（`<前缀>/v<version>/runtime/linux/<arch>/`），未配置时归档为 GitHub artifact。镜像维护者将匹配架构的归档解包至 `/opt/monkeyai/design/`，文件归 root 所有，运行用户只读。镜像须同时提供本次支持设计宿主的 runtime。新版单文件运行时也可以单独运行。
+验收已有发行版本的升级和回退时，给 `test:cloud-design` 追加 `--previous <同架构旧程序>`。验收分别从两个单文件释放配套的 OMA，引擎摘要和长度必须与各自的发行清单一致。
 
-若使用 Dockerfile，可将同架构归档放入构建上下文。以下为 x64 镜像示例。
+Runtime 工作流每个架构交付一个可执行文件。Desktop 与 Linux 独立 runtime 都从 `@monkeyai/design-provider` 的同一入口构建设计服务，共用目录、画布、媒体与 MCP 命令实现。Desktop 由 Electron 主进程启动，另提供 render；独立 runtime 用随包 Node 启动，按 `image-profile.ts` 开放整图工具并使用图片专家提示。新增图片操作只在共享服务实现一次，工具清单由 TypeScript 对照共享工具名检查，双端分别验证宿主能力。
 
-```dockerfile
-ADD --chown=0:0 monkeyai-design-linux-x64.tar.gz /opt/monkeyai/design/
-```
+直接执行 `serve --state-dir … --engine-bin …` 时，runtime 先核验状态根中的设计缓存。缓存与内嵌清单不符时，在私有暂存目录校验各文件后切换。升级和回退复用同一启动流程。基础镜像仍须能运行随包的 Linux Node 和原生图片库。
 
 容器验收使用真实的 Linux runtime、引擎、设计组件及设备中转实现。测试资源目录和模型网关位于容器回环地址。测试经过设备授权、读取海报案例、选择会话图片模型、创建画布与生成。不存在的图片模型返回 failed 与 media_model_not_configured。控制端停止设计子进程，在同一 ACP 连接上收到撤回及恢复通知后再次写入。重连后通过设备文件入口读取原始 PNG。两个架构均已通过。生产资源目录、账号授权和模型服务由实际云电脑灰度验收。
 
-灰度先验证新建实例。记录工作区旧文件，使用实际账号生成海报，确认重连后的原图和模型用量。存量实例待宿主提供保留工作区的组件升级或镜像迁移后放量。回退时切回已知可用的 runtime 和组件组合，保留工作区与会话数据。
+灰度先验证新建实例。记录工作区旧文件，使用实际账号生成海报，确认重连后的原图和模型用量。存量实例按现有流程停机更新 runtime，验证同一账号、会话和文件。回退到已知可用的 runtime 后复查原工作区。

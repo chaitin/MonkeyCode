@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖独立 runtime 的私有 stdin 管道、镜像内专家目录及隔离图片探测。
+ * [INPUT]: 依赖独立 runtime 的私有 stdin 管道、随包专家目录及隔离图片探测。
  * [OUTPUT]: 把一次启动配置交给已有 init/runtime 消息入口，父进程退出时关闭能力进程。
  * [POS]: Linux 图片提供方的宿主适配；凭据只进入当前进程内存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

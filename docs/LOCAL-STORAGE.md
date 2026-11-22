@@ -172,6 +172,8 @@ OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，�
 
 凭据读取与写入都持有短事务锁；取锁失败停止事务，不退回无锁写入。设备授权返回 Session 后仍需调用方选择独立凭据目录和数据密钥，保存失败须撤销已拿到的新 token；这一步不等于执行服务已上线。
 
+独立 Linux runtime 把随包设计代码释放到 `<state-dir>/design-cache/`。serve 在安装锁内复核文件清单，换版或内容损坏时从当前二进制重建。停机可取消校验与解压。新目录 `design-cache.next` 就绪后，serve 将旧目录改名为 `design-cache.old`，再移入新目录。两次改名之间中断时，下次启动先恢复旧目录。缓存不含账号凭据、画布或工作区文件。
+
 Linux 系统安装使用 sudo 发起者或 --run-as 指定的已有用户，状态根为该用户私有的 `/var/lib/monkeyai-runtime`。HOME 仍为真实用户主目录，用户工具缓存沿用其配置。程序和释放的 OMA 位于 `/opt/monkeyai-runtime/versions/<version>-<摘要前12位>`，由管理员写入。`/etc/monkeyai-runtime/install.json` 记录固定的 serviceMode（systemd/manual）、运行用户名称、UID/GID、主目录、shell、绑定目标、活动版本、待切换版本及 restartAfterUpgrade 重启意图；安装器不创建或删除 Linux 用户。environment.json 提供显式运行环境，service.env 供 systemd 使用，两者不写入 OAuth。manual 的 run 在子进程整个生命周期持有 install.lock，关闭启动检查与维护之间的空窗。卸载默认保留身份、数据及恢复记录；purge 删除固定状态根和安装配置，保留 install.lock 与状态根旁的空文件 `monkeyai-runtime.maintenance.lock`。运行命令与删除过程共用后者，避免状态目录删除后出现另一把锁。用户主目录、用户缓存与外部工作区保留。
 
 服务端声明 device_binding 后，runtime 在原目录创建 device.enc.json，保存 Ed25519 种子及 server/user/machine 归属。首次创建要求原凭据明确属于当前账号与服务器。密钥写入和登记确认使用持久原子替换；损坏、解密失败或身份不匹配时不覆盖原文件。只认证握手不启用远程访问。远程开关与待同步撤销一同保存，迟到 ready 不能越过本机状态代次；boot_id、活动连接和 restore_revoked 不落盘。设备文件保留到显式删除本机数据，不随凭据换发而更换。

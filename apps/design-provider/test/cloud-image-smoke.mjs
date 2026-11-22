@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖 standalone 测试中转、测试票据、已安装的目标架构组件与模型替身。
+ * [INPUT]: 依赖 standalone 测试中转、测试票据、单文件内嵌的目标架构组件与模型替身。
  * [OUTPUT]: 验证远端注册、海报案例、图片任务、模型失效、在线恢复通知和重连后的原图读取。
  * [POS]: 发行验收的控制端；只使用工作台公开的 ACP、MCP 和文件入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
+import { basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { on, once } from 'node:events'
 import { readdir, readFile } from 'node:fs/promises'
@@ -22,7 +23,8 @@ async function stopTestProvider(runtimePID) {
     } catch { continue }
     for (const child of children.trim().split(/\s+/).filter(Boolean)) {
       const command = await readFile('/proc/' + child + '/cmdline', 'utf8').catch(() => '')
-      if (command.split('\0')[1] === '/opt/monkeyai/design/design.cjs') {
+      const [, entry, mode] = command.split('\0')
+      if (entry && basename(entry) === 'design.cjs' && mode === '--standalone') {
         process.kill(Number(child), 'SIGTERM')
         return
       }
@@ -58,9 +60,12 @@ async function run() {
     socket.send(JSON.stringify({jsonrpc:'2.0', method, id, params}))
     return result
   }
-  const open = async () => {
+  const open = async phase => {
     const client = new Client({name:'cloud-image-smoke', version:'1'})
-    await client.connect(new StreamableHTTPClientTransport(new URL('cap/monkeyai-design/mcp', base), { fetch: request }))
+    const transport = new StreamableHTTPClientTransport(new URL('cap/monkeyai-design/mcp', base), { fetch: request })
+    await client.connect(transport).catch(cause => {
+      throw new Error(phase + '连接设计 MCP 失败', { cause })
+    })
     return client
   }
   await rpc('initialize', { protocolVersion: 1 })
@@ -77,9 +82,11 @@ async function run() {
   const status = await waitDesign()
   const tools = status.remoteTools['monkeyai-design']
   assert.ok(tools.includes('canvas_create_image') && !tools.includes('canvas_export_pptx'))
-  let client = await open()
+  let client = await open('首次注册后')
   const read = async (name, args) => {
-    const result = await client.callTool({ name, arguments: args })
+    const result = await client.callTool({ name, arguments: args }).catch(cause => {
+      throw new Error('读取设计工具失败: ' + name, { cause })
+    })
     assert.ok(!result.isError, JSON.stringify(result.content))
     return result.structuredContent.result
   }
@@ -103,7 +110,7 @@ async function run() {
     expertReady = config.expertSummaries.some(expert => expert.id === 'monkeyai-design')
     if (!expertReady) await delay(100)
   }
-  assert.ok(expertReady, '镜像内的图片专家须出现在可选专家目录')
+  assert.ok(expertReady, '随包的图片专家须出现在可选专家目录')
   const selection = {
     designType: 'image', designTypeSource: 'user', initialArtifactType: 'poster',
     templateRef: null, designSystemRef: null, mediaModelId: null,
@@ -174,7 +181,7 @@ async function run() {
     if (withdrawn && design?.available === true && design.state === 'ready') break
   }
   assert.ok(withdrawn)
-  client = await open()
+  client = await open('设计子进程重启后')
   await write('canvas_create_image', { x: 600, y: 0, width: 256, height: 256 })
   await client.close()
   const closed = once(socket, 'close')
@@ -183,7 +190,7 @@ async function run() {
   socket = connectACP()
   await once(socket, 'open')
   await rpc('initialize', { protocolVersion: 1 })
-  client = await open()
+  client = await open('控制端重连后')
   assert.deepEqual(await readImage(nodeId), original)
   await client.close()
   socket.close()

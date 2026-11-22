@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实本地 HTTP/WebDAV 替身、发行签名和隔离产物。
- * [OUTPUT]: 验证 CI 按目标架构构建、验收和上传。共享 WebDAV 按发行 tag 和架构分别保存快照与索引，专用根校验公开下载。
+ * [OUTPUT]: 验证 CI 编译前检查设计包类型，按目标架构验收随包设计并上传单一 runtime。共享 WebDAV 按发行 tag 和架构分别保存快照与索引，专用根校验公开下载。
  * [POS]: Headless 发布链路回归；不访问或写入正式下载源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -209,27 +209,29 @@ test('配置了上传根才算交付给 WebDAV，未配置时工作流仍归档 
   }
 })
 
-test('runtime 工作流按架构构建、验收和上传，分别归档 GitHub artifact', () => {
+test('runtime 工作流按架构构建、验收和上传，设计与 runtime 共用一个发行文件', () => {
   const workflow = load(readFileSync(new URL('../.github/workflows/runtime.yml', import.meta.url), 'utf8'))
   const job = workflow.jobs.linux
   assert.deepEqual(job.strategy.matrix.arch, ['x64', 'arm64'])
   assert.equal(job.env.RUNTIME_ARCH, '${{ matrix.arch }}')
   const build = job.steps.find(step => step.name === 'Build single-file runtime')
+  assert.ok(job.steps.slice(0, job.steps.indexOf(build)).some(step => step.run?.includes('pnpm --filter @monkeyai/design-provider typecheck')))
   assert.match(build.run, /package-runtime\.mjs --arch "\$RUNTIME_ARCH"/)
   assert.match(build.run, /package-runtime\.mjs --development --arch "\$RUNTIME_ARCH"/)
   const verify = job.steps.find(step => step.run?.includes('scripts/test-runtime-install.mjs'))
   assert.match(verify.run, /--arch "\$RUNTIME_ARCH"/)
   const publish = job.steps.find(step => step.name === 'Publish and verify public downloads')
   assert.equal(publish.id, 'publish')
-  assert.match(publish.run, /--arch "\$RUNTIME_ARCH"/)
-  // 设计组件与 runtime 同目录发布，镜像维护者只取一个目录。
-  assert.match(publish.run, /--design "dist\/cloud-design\/linux-\$RUNTIME_ARCH\/monkeyai-design-linux-\$RUNTIME_ARCH\.tar\.gz"/)
+  assert.equal(publish.run, 'node scripts/publish-runtime.mjs --arch "$RUNTIME_ARCH"')
   const uploads = job.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'))
-  const design = uploads.find(step => step.with.name === 'monkeyai-design-linux-${{ matrix.arch }}')
-  assert.equal(design.with.path, 'dist/cloud-design/linux-${{ matrix.arch }}/*.tar.gz')
-  const upload = uploads.find(step => step.with.name === 'monkeyai-runtime-linux-${{ matrix.arch }}')
+  const design = job.steps.find(step => step.run?.includes('scripts/test-cloud-design.mjs'))
+  assert.match(design.run, /--arch "\$RUNTIME_ARCH"/)
+  assert.ok(job.steps.indexOf(design) < job.steps.indexOf(publish))
+  assert.equal(uploads.length, 1)
+  const [upload] = uploads
   assert.equal(upload.with.name, 'monkeyai-runtime-linux-${{ matrix.arch }}')
-  // 与 desktop.yml 同一套：脚本输出 configured，避免在 if 里直接引用 Secret。
+  // configured 在发布步骤写入，提前归档会把尚未生成的输出当成空值。
+  assert.ok(job.steps.indexOf(publish) < job.steps.indexOf(upload))
   assert.equal(upload.if, "steps.publish.outputs.configured != 'true'")
 })
 

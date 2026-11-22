@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 Linux 镜像组件、真实引擎、现有 standalone 设备授权与中转夹具。
+// [INPUT]: 依赖 Linux 单文件发行物及其配对引擎、现有 standalone 设备授权与中转夹具。
 // [OUTPUT]: 验证独立程序启动设计子进程、远程模型选择、单次生成及通过中转读取原图。
-// [POS]: 镜像发行验收入口。仅在传入镜像测试控制端和真实引擎时运行。
+// [POS]: 单文件发行验收入口，直接执行产品二进制，可用前一版验证存量会话的升级和回退。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
@@ -18,13 +18,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/bundledengine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/installation"
 )
 
 func TestCloudDesignImagePackage(t *testing.T) {
+	binary := os.Getenv("MONKEYAI_DESIGN_SMOKE_RUNTIME")
 	client, engine := os.Getenv("MONKEYAI_DESIGN_SMOKE_CLIENT"), os.Getenv("MONKEYAI_STANDALONE_ENGINE_BIN")
-	if client == "" || engine == "" {
-		t.Skip("需要 Linux 镜像内的发行组件和验收客户端")
+	if client == "" || engine == "" || binary == "" {
+		t.Skip("需要 Linux 单文件 runtime、引擎和验收客户端")
 	}
 	f := newStandaloneFixture(t, "files:read", "files:write", "resources:manage")
 	var generated atomic.Int32
@@ -69,17 +71,43 @@ func TestCloudDesignImagePackage(t *testing.T) {
 	}
 	f.mu.Unlock()
 	root := filepath.Join(t.TempDir(), "state")
-	login := startRuntimeChild(t, "login", "--device-code", "--state-dir", root, "--server", f.http.URL, "--name", "图片设备")
+	previous := os.Getenv("MONKEYAI_DESIGN_SMOKE_PREVIOUS")
+	installer := binary
+	if previous != "" {
+		installer = previous
+	}
+	login := observeRuntimeChild(t, exec.Command(installer, "login", "--device-code", "--state-dir", root, "--server", f.http.URL, "--name", "图片设备"))
 	login.event(t, "done")
 	login.wait(t, true)
 	i, err := installation.Read(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := startRuntimeChild(t, "serve", "--state-dir", root, "--engine-bin", engine)
-	child.event(t, "ready")
-	child.waitOnline(t)
-	f.waitDeviceStatus(t, i.MachineID, "online")
+	start := func(program string) *runtimeChild {
+		t.Helper()
+		enginePath := filepath.Join(filepath.Dir(program), "ohmyagent")
+		raw, err := exec.Command(program, "bundle-info").Output()
+		var info bundledengine.Info
+		if err != nil || json.Unmarshal(raw, &info) != nil || bundledengine.VerifyFile(enginePath, info.EngineSHA256, info.EngineSize) != nil {
+			t.Fatalf("运行程序与准备的引擎不匹配: %s", program)
+		}
+		child := observeRuntimeChild(t, exec.Command(program, "serve", "--state-dir", root, "--engine-bin", enginePath))
+		child.event(t, "ready")
+		child.waitOnline(t)
+		f.waitDeviceStatus(t, i.MachineID, "online")
+		return child
+	}
+	var originalSession string
+	if previous != "" {
+		before := start(previous)
+		originalSession = f.readRemoteSession(t, i.MachineID, "")
+		before.stop(t)
+		f.waitDeviceStatus(t, i.MachineID, "offline")
+	}
+	child := start(binary)
+	if originalSession != "" {
+		f.readRemoteSession(t, i.MachineID, originalSession)
+	}
 	request, _ := http.NewRequest(http.MethodPost, f.http.URL+"/api/v1/endpoints/"+i.MachineID+"/connections", strings.NewReader("{}"))
 	request.Header.Set("Authorization", "Bearer "+f.controller)
 	response, err := f.http.Client().Do(request)
@@ -97,7 +125,7 @@ func TestCloudDesignImagePackage(t *testing.T) {
 	config, _ := json.Marshal(map[string]any{"base": ticket.Base, "token": ticket.Token, "workspace": t.TempDir(), "runtimePID": child.cmd.Process.Pid})
 	ctx, cancel := context.WithTimeout(t.Context(), 80*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(designDirectory, "monkeyai-node"), client)
+	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(client), "monkeyai-node"), client)
 	cmd.Stdin = bytes.NewReader(config)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("控制端 %v: %s", err, out)
@@ -106,4 +134,10 @@ func TestCloudDesignImagePackage(t *testing.T) {
 		t.Fatalf("期望网关收到一次生成请求，实际 %d", generated.Load())
 	}
 	child.stop(t)
+	if previous != "" {
+		f.waitDeviceStatus(t, i.MachineID, "offline")
+		restored := start(previous)
+		f.readRemoteSession(t, i.MachineID, originalSession)
+		restored.stop(t)
+	}
 }

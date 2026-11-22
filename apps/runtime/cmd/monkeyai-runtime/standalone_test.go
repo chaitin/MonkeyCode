@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实子进程、设备码 HTTP 替身、Go 中转替身和磁盘会话。
-// [OUTPUT]: 验证独立执行端以设备权限登录和发布、读取旧会话、重启身份与进程互斥。
+// [OUTPUT]: 支持测试入口及真实发行程序的进程夹具，验证独立执行端以设备权限登录和发布、读取旧会话、重启身份与进程互斥。
 // [POS]: 独立命令的端到端回归；使用产品握手和 ACP，不代表真实服务端已验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -61,6 +61,11 @@ func startRuntimeChild(t *testing.T, args ...string) *runtimeChild {
 	}
 	cmd := exec.Command(executable, append([]string{"-test.run=^TestStandaloneCommandProcess$", "--"}, args...)...)
 	cmd.Env = append(os.Environ(), childProcessEnv+"=1", "MONKEYAI_PROFILE_DIR=/ignored-desktop-profile")
+	return observeRuntimeChild(t, cmd)
+}
+
+func observeRuntimeChild(t *testing.T, cmd *exec.Cmd) *runtimeChild {
+	t.Helper()
 	// stdin 保持 nil，相当于 /dev/null；不模拟一个持续存活的 Desktop 宿主。
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -103,7 +108,7 @@ func startRuntimeChild(t *testing.T, args ...string) *runtimeChild {
 		}
 		if t.Failed() {
 			logs, _ := os.ReadFile(c.logs)
-			t.Logf("child %v stderr:\n%s", args, logs)
+			t.Logf("child %v stderr:\n%s", cmd.Args, logs)
 		}
 	})
 	return c

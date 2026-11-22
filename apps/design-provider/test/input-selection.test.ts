@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、设计能力、持久画布和协议引擎替身。
- * [OUTPUT]: 验证普通媒体消息发送、已消费插话、能力重启及画布输入隔离；查询失败不回退界面选区。
+ * [OUTPUT]: 验证普通媒体队列回合结束且能力重启后可继续发言，以及已消费插话和画布输入隔离。
  * [POS]: 消息输入生命周期的边界回归；无画布会话不承担画布契约，真实引用仍须校验，旧 runtime 保留兼容路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,6 +30,7 @@ test('ordinary media sessions send chat and queued image requests without a canv
   const previous = media()!.headers!.Authorization
   await f.restartDesign()
   await eventually(() => Boolean(media()?.headers?.Authorization && media()!.headers!.Authorization !== previous), 'ordinary session receives restarted media capability')
+  await eventually(async () => (await client.agent.request<SessionHistoryPage>(M.sessionMessages.name, { sessionId })).session.status === 'idle', 'queued image turn completes')
   assert.equal((await client.prompt(sessionId, '重启后继续聊天')).stopReason, 'end_turn')
   assert.equal(sent().length, 3)
   const page = await client.agent.request<SessionHistoryPage>(M.sessionMessages.name, { sessionId })

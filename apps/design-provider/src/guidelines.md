@@ -91,7 +91,7 @@
 
 canvas/export-uploads.ts 通过可信命令上下文消费 runtime 已核验的完成槽位，保留类型与用途预算；远程槽位的删除归 runtime。canvas/export-uploads.test.ts 覆盖该消费与来源隔离。
 
-- `image-profile.ts`：定义云端整图工具、远程授权范围及调用时的类型约束。
+- `image-profile.ts`：从共享画布、媒体和 UI 工具名中选取整图子集，类型检查拦截失效名称；同一子集约束注册和调用。
 
 - `standalone-host.ts`：从私有管道接收启动参数，用独立进程探测图片库，管道关闭时退出。
 

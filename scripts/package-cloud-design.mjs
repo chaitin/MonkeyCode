@@ -1,16 +1,18 @@
 /**
  * [INPUT]: 依赖锁定的 Linux Node、工作区原生依赖、设计源码、专家元数据与隔离图片探测。
- * [OUTPUT]: 按架构构建设计组件归档，供云电脑镜像解包到 /opt/monkeyai/design。
- * [POS]: 镜像组件构建入口，standalone runtime 发行清单继续沿用原格式。
+ * [OUTPUT]: 为 runtime 编译同架构设计服务，按摘要压缩资源，汇总原生依赖与进入 JS 产物的 npm 包许可。
+ * [POS]: 单文件发行的内部构建步骤，与 Desktop 共用设计源码及原生图片操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { execFileSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { prepareNodeRuntime } from './node-runtime.mjs'
+import { bundledNpmNotices } from './runtime-licenses.mjs'
 import { nativeModuleProblems } from './package-native.mjs'
 import { IMAGE_CANVAS } from '../apps/design-provider/src/image-profile.ts'
 
@@ -18,7 +20,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const { values } = parseArgs({ options: { arch: { type: 'string' }, out: { type: 'string' } } })
 const arch = values.arch ?? process.arch
 if (!['x64', 'arm64'].includes(arch)) throw new Error('Linux architecture must be x64 or arm64')
-const output = resolve(values.out ?? join(root, 'dist/cloud-design', 'linux-' + arch))
+if (!values.out) throw new Error('Missing runtime payload directory (--out)')
+const output = resolve(values.out)
 mkdirSync(output, { recursive: true })
 const node = await prepareNodeRuntime(root, arch)
 const stage = mkdtempSync(join(output, '.build-'))
@@ -55,9 +58,9 @@ try {
   const problems = nativeModuleProblems(modules, { os: 'linux', arch })
   if (problems.length) throw new Error(problems.join('\n'))
 
-  const common = { bundle: true, platform: 'node', format: 'cjs', target: 'node24', external: ['sharp','@neplex/vectorizer','undici','bufferutil','utf-8-validate'], legalComments: 'linked' }
-  await build({ ...common, entryPoints: [join(provider, 'src/index.ts')], outfile: join(component, 'design.cjs') })
-  await build({ ...common, stdin: { contents: "import { createImageOperations } from './operations.ts'; createImageOperations()({type:'probe'}).then(result => process.stdout.write(JSON.stringify(result)))", resolveDir: join(root, 'apps/desktop/src/image-worker') }, outfile: join(component, 'image-probe.cjs') })
+  const common = { absWorkingDir: root, metafile: true, bundle: true, platform: 'node', format: 'cjs', target: 'node24', external: ['sharp','@neplex/vectorizer','undici','bufferutil','utf-8-validate'], legalComments: 'linked' }
+  const design = await build({ ...common, entryPoints: [createRequire(join(provider, 'package.json')).resolve('@monkeyai/design-provider')], outfile: join(component, 'design.cjs') })
+  const probe = await build({ ...common, stdin: { contents: "import { createImageOperations } from './operations.ts'; createImageOperations()({type:'probe'}).then(result => process.stdout.write(JSON.stringify(result)))", resolveDir: join(root, 'apps/desktop/src/image-worker') }, outfile: join(component, 'image-probe.cjs') })
 
   const expert = join(component, 'design-expert')
   mkdirSync(expert)
@@ -73,10 +76,31 @@ try {
   writeFileSync(join(expert, 'bundle.json'), JSON.stringify(bundle, null, 2) + '\n')
   writeFileSync(join(expert, 'expert.json'), JSON.stringify(manifest, null, 2) + '\n')
   copyFileSync(join(provider, 'image-expert.md'), join(expert, manifest.prompt_file))
-  const archive = 'monkeyai-design-linux-' + arch + '.tar.gz'
-  execFileSync('tar', ['-czf', join(stage, archive), '-C', component, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
-  renameSync(join(stage, archive), join(output, archive))
-  console.info(join(output, archive))
+  // 每个文件的摘要同时标识内嵌内容和磁盘缓存，重复资源只嵌入一次。
+  const files = Object.create(null)
+  const notices = bundledNpmNotices(root, [design.metafile, probe.metafile])
+  const blobs = join(output, 'design')
+  mkdirSync(blobs)
+  for (const relative of readdirSync(component, { recursive: true }).sort()) {
+    const path = join(component, relative)
+    const name = relative.split(sep).join('/')
+    const info = lstatSync(path)
+    if (info.isDirectory()) {
+      files[name] = null
+      continue
+    }
+    if (!info.isFile()) throw new Error('Unsupported design resource: ' + name)
+    const data = readFileSync(path)
+    const sha256 = createHash('sha256').update(data).digest('hex')
+    files[name] = { sha256, size: data.length }
+    const blob = join(blobs, sha256 + '.gz')
+    if (!existsSync(blob)) writeFileSync(blob, gzipSync(data))
+    if (/(?:^|[._-])(?:licen[cs]es?|copying|notices?|legal)(?:$|[._-])/i.test(basename(path))) {
+      notices.push('\n--- design/' + name + ' ---\n' + data.toString('utf8'))
+    }
+  }
+  writeFileSync(join(output, 'design-files.json'), JSON.stringify(files))
+  writeFileSync(join(output, 'design-NOTICES.txt'), notices.join('\n'))
 } finally {
   rmSync(stage, { recursive: true, force: true })
 }

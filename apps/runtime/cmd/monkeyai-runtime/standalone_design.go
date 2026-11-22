@@ -1,6 +1,6 @@
-// [INPUT]: 依赖镜像内固定安装的 Node 与设计入口、runtime 私有端点和内置 CA。
+// [INPUT]: 依赖单文件内嵌的 Node 与设计入口、runtime 私有端点和内置 CA。
 // [OUTPUT]: 通过匿名管道交付启动凭据，收回退出进程，并在异常退出后退避重启。
-// [POS]: 独立 runtime 的可选设计宿主；组件随镜像安装，普通任务独立启动。
+// [POS]: 独立 runtime 的可选设计宿主；正式发行随程序切换组件，普通任务独立启动。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
@@ -16,20 +16,12 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/app"
+	"github.com/chaitin/MonkeyAI/runtime/internal/bundledengine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/serverhttp"
 )
 
-const designDirectory = "/opt/monkeyai/design"
-
-func standaloneDesign(ctx context.Context, port int, token, server string) func() {
+func standaloneDesign(ctx context.Context, stateDir string, port int, token, server string) func() {
 	if runtime.GOOS != "linux" {
-		return func() {}
-	}
-	entry := filepath.Join(designDirectory, "design.cjs")
-	if _, err := os.Stat(entry); err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			logf("design component unavailable: %v", err)
-		}
 		return func() {}
 	}
 	ctx, stop := context.WithCancel(ctx)
@@ -39,7 +31,16 @@ func standaloneDesign(ctx context.Context, port int, token, server string) func(
 		delay := time.Second
 		for ctx.Err() == nil {
 			started := time.Now()
-			err := runDesignProvider(ctx, designDirectory, port, token, server)
+			directory := "/opt/monkeyai/design"
+			var err error
+			if bundledengine.Available() {
+				directory, err = bundledengine.PrepareDesign(ctx, stateDir)
+			} else if _, err = os.Stat(filepath.Join(directory, "design.cjs")); errors.Is(err, os.ErrNotExist) {
+				return
+			}
+			if err == nil && ctx.Err() == nil {
+				err = runDesignProvider(ctx, directory, port, token, server)
+			}
 			if ctx.Err() != nil {
 				return
 			}

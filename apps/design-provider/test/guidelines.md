@@ -6,7 +6,7 @@
 
 - `style-choice-resume.test.ts`：真实 runtime/MCP 验证网页、PPT 与普通会话切换设计专家后的选择/跳过直接恢复等待，完整规范和真实路径从本地回传且不再查远程详情；空 HTML 选区保留风格回执，符号链接不能越出任务目录。
 
-- `input-selection.test.ts`：通过真实 runtime 验证普通媒体发送、运行中能力重启与已消费插话换目标；仅 ACK 不换目标，空引用重启后不回退界面；查询失败拒绝读取旧目标，旧 runtime 缺字段时保留兼容；已有画布的三种执行模式保留隔离，缺失画布与无效引用仍拒绝。
+- `input-selection.test.ts`：通过真实 runtime 验证能力重启且队列回合结束后普通媒体可继续发言，覆盖已消费插话换目标；仅 ACK 不换目标，空引用重启后不回退界面；查询失败拒绝读取旧目标，旧 runtime 缺字段时保留兼容；已有画布的三种执行模式保留隔离，缺失画布与无效引用仍拒绝。
 - `design-fetch.test.ts`：验证正常请求与 token 命中静默，HTTP 失败、网络异常与慢请求保留单条诊断；不泄露凭据、不消费正文，未知长度不误记为零。
 - `design-token-cache.test.ts`：验证 token 有效期、账号切换和在途结果隔离，诊断不包含 token。
 - `design-debug.test.ts`：验证开发环境配置许可、本地 token 签发与调试 hub 传输。
@@ -35,7 +35,7 @@ generation-recovery 增加零提交降级、原图阻塞投影、无凭据后处
 
 - `design-commands.test.ts`：真实 runtime 代理至设计命令 MCP，验证小回执、画布提交、旧版本拒绝及连续截图凭回执推进修订；持久去重在 runtime 的 Go 用例验证。
 
-- `cloud-image-smoke.mjs`：通过中转提交一次生成，验证提供方重启、会话重连和原图字节一致。 同一 ACP 连接观察撤回与恢复后再次写入。模型缺失返回已失败的操作。
+- `cloud-image-smoke.mjs`：直接连接单文件 runtime，通过中转提交一次生成，验证提供方重启、会话重连和原图字节一致。 同一 ACP 连接观察撤回与恢复后再次写入。模型缺失返回已失败的操作。MCP 连接错误标出首次注册、子进程重启或控制端重连阶段。
 - `cloud-media.test.ts`：普通会话使用会话选中的图片模型，产物直接写入工作区。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

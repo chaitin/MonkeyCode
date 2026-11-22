@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖发行格式、公开配置、Ed25519、隔离产物与真实组包入口。
- * [OUTPUT]: 验证 x64/arm64 输出隔离、ELF 错配拒绝、版本文件、单公钥验签及私钥隔离；未检出引擎时配置检查仍先执行，配置通过后保留来源门禁。
+ * [OUTPUT]: 验证 x64/arm64 输出隔离、ELF 错配拒绝、版本文件、单公钥验签及私钥隔离，检查默认开发构建遇到签名输出即停止。未检出引擎时配置检查仍先执行，配置通过后保留来源门禁。
  * [POS]: Headless 发布门禁的离线回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -147,6 +147,17 @@ test('packaging entry points reject missing installer trust and invalid signing 
       assert.equal(existsSync(join(standalone, 'apps/runtime/internal/bundledengine/payload')), false)
     }
   }
+})
+
+test('default development build preserves the installed signed output before any build starts', t => {
+  const project = standaloneFixture(t)
+  const channel = join(project, 'dist/runtime', runtimeChannelPath('arm64'))
+  mkdirSync(dirname(channel), { recursive: true })
+  writeFileSync(channel, 'existing signed channel')
+  assert.throws(() => execFileSync(process.execPath, ['scripts/package-runtime.mjs', '--development', '--arch', 'arm64'], {
+    cwd: project, env: { ...process.env, MONKEYAI_OHMYAGENT_SRC: '', MONKEYAI_OHMYAGENT_REV: '' }, stdio: 'pipe',
+  }), error => /--out dist\/runtime-dev/.test(error.stderr.toString()))
+  assert.equal(readFileSync(channel, 'utf8'), 'existing signed channel')
 })
 
 test('valid standalone signing configuration still requires the pinned engine before creating build inputs', t => {

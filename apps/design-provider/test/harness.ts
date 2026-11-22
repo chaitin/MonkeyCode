@@ -146,7 +146,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   await watcher.init()
   const revision = async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).revision
   await eventually(async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).capabilities.some(item => item.id === 'design'), 'design capability registration')
-  // 桌面专家随此夹具提供。云端普通媒体仅依赖注册；镜像里的整图专家由发行验收读取。
+  // 桌面专家随此夹具提供。云端普通媒体仅依赖注册；单文件内的整图专家由发行验收读取。
   if (!options.imagesOnly) await eventually(async () => {
     const view = await watcher.agent.request<{ expertSummaries: { id: string }[] }>(M.configGet.name, {})
     return view.expertSummaries.some(expert => expert.id === BUILTIN_DESIGN_EXPERT_ID)

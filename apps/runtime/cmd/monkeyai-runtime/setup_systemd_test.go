@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖显式测试安装程序和登录 shell、隔离 Linux systemd 环境及授权/中转替身。
-// [OUTPUT]: 验证直接以 root 安装和执行任务，以及普通用户的 bash/tcsh 安装生命周期；拒绝独立 BSD csh。
+// [OUTPUT]: 区分设计进程与引擎，验证直接以 root 安装和执行任务，以及普通用户的 bash/tcsh 安装生命周期；拒绝独立 BSD csh。
 // [POS]: 系统安装的原生验收；仅由专用容器脚本显式开启，不修改日常测试机器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -441,17 +441,31 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 func engineChildPID(t *testing.T, pid string) string {
 	t.Helper()
 	// Go 可从任意 OS 线程启动引擎，Linux 的 children 文件按线程记录。
-	var children []string
+	var engines []string
 	threads, err := filepath.Glob("/proc/" + pid + "/task/*/children")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range threads {
 		data, _ := os.ReadFile(path)
-		children = append(children, strings.Fields(string(data))...)
+		for _, child := range strings.Fields(string(data)) {
+			command, err := os.ReadFile("/proc/" + child + "/cmdline")
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			args := strings.Split(string(command), "\x00")
+			if err != nil || args[0] == "" {
+				t.Fatalf("读取子进程 %s 命令行失败: %v", child, err)
+			}
+			if args[0] == os.Getenv("MONKEYAI_STANDALONE_ENGINE_BIN") {
+				engines = append(engines, child)
+			} else if len(args) < 3 || filepath.Base(args[0]) != "monkeyai-node" || filepath.Base(args[1]) != "design.cjs" || args[2] != "--standalone" {
+				t.Fatalf("意外的 runtime 子进程 %s (%s)", child, args[0])
+			}
+		}
 	}
-	if len(children) != 1 {
-		t.Fatal("expected only the engine child after shell exec", children)
+	if len(engines) != 1 {
+		t.Fatal("expected one matching engine child after shell exec", engines)
 	}
-	return children[0]
+	return engines[0]
 }

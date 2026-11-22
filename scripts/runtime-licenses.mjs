@@ -1,13 +1,13 @@
 /**
- * [INPUT]: 依赖目标 runtime 与可选随附 Go 模块的依赖图、实际编译器和锁定的 xterm 许可。
- * [OUTPUT]: 在 runtime 旁生成第三方许可文件，并返回内容摘要。
+ * [INPUT]: 依赖目标 runtime 与随附 Go 模块的依赖图、设计 JS 产物的 esbuild 元数据、实际编译器和锁定的 xterm 许可。
+ * [OUTPUT]: 在 runtime 旁生成第三方许可文件，并返回内容摘要；按 JS 输出的实际输入收集 npm 包许可。
  * [POS]: 两版 runtime 共用的发行步骤；精确排除本地办公专家，保留其传递依赖，不把本机路径写入包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
@@ -63,4 +63,32 @@ export function buildRuntimeLicenses(project, { directory, go = 'go', env = proc
   mkdirSync(directory, { recursive: true })
   writeFileSync(join(directory, RUNTIME_LICENSE_FILE), contents)
   return { file: RUNTIME_LICENSE_FILE, sha256: hash(contents), modules: selected.map(module => `${module.name}@${module.version}`) }
+}
+
+// esbuild 的 legalComments 只保留源码注释。单独收集参与输出的 npm 包附带的许可文件。
+export function bundledNpmNotices(project, metafiles) {
+  const packages = new Set()
+  for (const metafile of metafiles) {
+    for (const output of Object.values(metafile.outputs)) {
+      for (const [file, { bytesInOutput }] of Object.entries(output.inputs)) {
+        const parts = file.split('/')
+        const at = parts.lastIndexOf('node_modules')
+        if (!bytesInOutput || at === -1) continue
+        const end = at + (parts[at + 1].startsWith('@') ? 3 : 2)
+        packages.add(resolve(project, parts.slice(0, end).join('/')))
+      }
+    }
+  }
+  const sections = []
+  for (const directory of [...packages].sort()) {
+    const { name, version } = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'))
+    const files = readdirSync(directory, { withFileTypes: true })
+      .filter(entry => entry.isFile() && /^(?:licen[cs]es?|copying|notices?|copyright)(?:$|[. _-])/i.test(entry.name))
+      .map(entry => entry.name).sort()
+    if (!files.length) throw new Error('Missing bundled dependency notices: ' + name + '@' + version)
+    for (const file of files) {
+      sections.push('\n--- ' + name + '@' + version + '/' + file + ' ---\n' + readFileSync(join(directory, file), 'utf8'))
+    }
+  }
+  return sections
 }

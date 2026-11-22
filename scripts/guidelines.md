@@ -21,11 +21,11 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `mobile-release-info.test.mjs`、`mobile-webdav-state.test.mjs`、`publish-mobile-release.test.mjs`、`progress.test.mjs`、`harmonyos-appgallery.test.mjs`：移动日志、真实工具输出解析、WebDAV ETag/条件请求、发布顺序、平台状态、幂等编辑、iOS 渠道与 TestFlight 链接、dry-run 与锁边界、应用市场上传顺序与进度条；纳入 test:mobile-ota。
 - `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、main/tag 与手动触发、Android 的 Linux x64 容器和持久缓存、iOS 的 macOS ARM64 构建机、桌面 macOS 两个目标的串行依赖、ohos 对桌面失败的放行及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。
 - `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；支持 runtime 发布器通过 `webdavRequest` 校验 HTTP 200 响应流。PR/main 构建不覆盖 tag 发行目录。
-- `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
-- `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
-- `runtime-release.test.mjs`：验证两种架构的版本产物、单公钥验签、架构错配拒绝、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖。
+- `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件内嵌引擎、设计文件及两者许可，在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；默认开发构建遇到同架构签名频道即停止，可用 --out 另选目录。只保留本次版本，构建失败保留原输出，私钥不进入子进程。
+- `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；提供开发输出目录的签名频道检查，签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
+- `runtime-release.test.mjs`：验证两种架构的版本产物、单公钥验签、架构错配拒绝、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖，默认开发构建保留同架构的签名输出。
 - `publish-runtime.mjs`：首次联网前复制并校验本次发行快照，上传期间不再读取可重建的输出目录，成功或失败都删除快照；按签名清单版本在共享根创建目录，前缀与 `build.yml` 的 `defaultArtifactPrefix` 一致（tag 为 `release/`，main 为 `builds/main/`，其余分支为 `builds/manual/<分支 slug>/`），其下再接 `v<version>/runtime/linux/<arch>/`，--arch 默认 x64；`--design` 把同架构的设计组件按构建产物原名（`monkeyai-design-linux-<arch>.tar.gz`）放进同一个 `linux/<arch>/` 目录，版本隔离由上级 `v<version>` 承担，组件不在签名清单里所以只做同名同内容回读校验；上传不可覆盖的版本文件，遇到 HTTP 412 时从 WebDAV 流式读取已有文件并校验大小和 SHA-256；配置专用上传根时核验公开下载（runtime 与组件各自校验）后更新同目录 latest.json，沿用共享根时先读取公开索引检查版本，再暂存程序、许可、组件和索引。
-- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根下按 tag 和架构隔离的程序、许可与索引、CI 架构参数、无上传根时的归档回退、发布中重建输出的隔离及同名文件冲突。分别验证单文件 runtime 与云设计组件的归档路径。
+- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根下按 tag 和架构隔离的程序、许可与索引、CI 架构参数、无上传根时的归档回退、发布中重建输出的隔离及同名文件冲突。验证设计验收先于发布，GitHub 回退只归档 runtime。
 - `runtime-installer-config.mjs`：从公开下载根和单公钥生成安装配置；required 用于正式打包和发布预检，开发可缺省，错误不泄露密钥。
 - `runtime-installer-config.d.mts`：上述构建配置与正式发行必填选项的类型边界。
 - `test-runtime-install.mjs`：--arch 选择 x64/arm64，测试程序、Docker 平台和缓存保持一致；bash、tcsh 各用全新 systemd 容器验收完整生命周期；普通容器另验自动手动模式、直接启动和维护互斥；复用测试与发行物，不挂载宿主数据。
@@ -53,8 +53,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `terminal-vt.mjs`：准备锁定解析资源；核对两端配置、滚动历史、精确依赖和内嵌摘要，并守住安装包探针里写死的 profile 与锁文件一致，source-only 不要求已安装 Node 依赖。
 - `terminal-test.mjs`：终端跨语言、真实浏览器/两版 Electron 的交互和小帧回放门禁；独立执行链路压力，Windows 可强制 WinPTY。
 - `terminal-package.mjs`：启动组包目录中的 runtime 和引擎，验证实际终端协议并记录二进制、许可摘要；Windows 上先核对随包 WinPTY 资源；不加载用户账号。
-- `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可；仅对模块名与真实本地目录同时匹配的内置办公专家排除第三方分类，仍检查其传递依赖；合并实际 Go 工具链与锁定 xterm 许可，随 runtime 分发。
-- `runtime-licenses.test.mjs`：用本地 Go 模块验证办公专家精确识别、传递及嵌套许可保留，拒绝缺失或空许可与名称或目录不匹配的豁免；纳入 `test:package`。
+- `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可；仅对模块名与真实本地目录同时匹配的内置办公专家排除第三方分类，仍检查其传递依赖；合并实际 Go 工具链与锁定 xterm 许可。按 esbuild 输出元数据收集进入设计 JS 的 npm 包许可。
+- `runtime-licenses.test.mjs`：用本地 Go 模块验证办公专家精确识别、传递及嵌套许可保留，拒绝缺失或空许可与名称或目录不匹配的豁免。验证设计 JS 许可按实际输出选取并去重。纳入 `test:package`。
 - `native-win7.mjs`：校验锁定的 node-pty npm 归档，从中只取 WinPTY 的 DLL、agent 与许可，准备 runtime 专用目录；不再提供 Node 绑定。
 - `native-win7.test.mjs`：验证 runtime 的 WinPTY 目录混入旧绑定或许可被替换时无法通过，锁文件只覆盖 DLL 与 agent。
 - `package-win7.test.mjs`：验证版本、资源与目标隔离；静态核对 MSVC 激活走 DevShell（真实验证由 win7 job 的 `pnpm package --win7` 完成，它必须实际调到 cl.exe）；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
@@ -159,9 +159,9 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `node-runtime.mjs`：按官方锁文件准备 Linux x64/arm64 Node；下载、缓存、二进制与许可逐层核验，失败保留旧产物，开发和打包共用。归档地址默认取官网，`MONKEYAI_NODE_DIST_MIRROR` 可指向镜像（`.../dist/` 或 `.../dist/vX.Y.Z/` 都认，http/https 皆可），镜像在前、官网兜底；两个来源共用锁里的 sha256，镜像不通或摘要不符都会继续回落到下一个来源。不复用 `NPM_CONFIG_REGISTRY`：那是包仓库，二进制目录各家不同。
 - `node-runtime.test.mjs`：验证坏下载、坏缓存不覆盖旧 Node，以及未知架构拒绝和 Linux 打包步骤；纳入 test:package。
 
-- `package-cloud-design.mjs`：按架构打包 Node、Linux 原生图片库、设计服务与图片专家。
+- `package-cloud-design.mjs`：由 package-runtime 调用。按架构组装 Node、原生图片库、共享设计服务及整图专家，生成 SHA-256 文件清单、压缩资源及包含 JS 和原生依赖的许可。
 
-- `test-cloud-design.mjs`：使用隔离容器和真实引擎验收设计归档、会话选模及重连后的文件读取。
+- `test-cloud-design.mjs`：普通用户直接运行单文件 serve，用隔离容器和真实引擎验收图片设计、会话选模与重连读取；传入 `--previous` 时分别释放两个程序的配套引擎，验证同一设备与历史会话的升级和回退。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 手机端与双端鸿蒙构建

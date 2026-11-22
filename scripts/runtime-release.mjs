@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖发行产物、Node Ed25519、SHA-256 和显式下载根。
- * [OUTPUT]: 提供 Linux x64/arm64 的目标映射、平台路径、签名索引和 ELF 校验；暂存通过后仅替换所选架构目录。
+ * [OUTPUT]: 提供 Linux x64/arm64 的目标映射、平台路径、签名索引和 ELF 校验；提供默认开发输出的签名频道检查。
  * [POS]: 独立 runtime 的发行格式与本地输出边界；不修改远端历史文件，不读取业务 OAuth。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,6 +59,13 @@ export function verifyRuntimeArtifacts(directory, manifest) {
     const data = readFileSync(path)
     if (hash(data) !== artifact.sha256) throw new Error('Runtime artifact checksum mismatch')
     verifyRuntimeELF(data, artifact.arch)
+  }
+}
+
+export function checkDevelopmentOutput(output, arch) {
+  const channel = join(output, runtimeChannelPath(arch))
+  if (lstatSync(channel, { throwIfNoEntry: false })) {
+    throw new Error('Development build would replace a signed runtime channel. Use --out dist/runtime-dev to choose a development output directory.')
   }
 }
 
