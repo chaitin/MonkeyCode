@@ -91,12 +91,6 @@ jobs:
         run: |
           node scripts/package-cloud-design.mjs --arch "$RUNTIME_ARCH"
           node scripts/test-cloud-design.mjs --arch "$RUNTIME_ARCH"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: monkeyai-design-linux-${{ matrix.arch }}
-          path: dist/cloud-design/linux-${{ matrix.arch }}/*.tar.gz
-          compression-level: 0
-          if-no-files-found: error
       # 配了上传根（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）就把产物交给 WebDAV，
       # 下一步不再重复传 GitHub artifact；脚本输出 configured，避免在 if 里直接引用 Secret。
       - name: Publish and verify public downloads
@@ -111,7 +105,15 @@ jobs:
           # 要开启就把 ARTIFACTS_WEBDAV_INSECURE 设成 0（脚本只认精确的 '1'，空串等于严格校验）。
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
         run: node scripts/publish-runtime.mjs --arch "$RUNTIME_ARCH"
-      # 未配置上传根的测试构建（或 workflow_dispatch 不发布）才归档到 GitHub。
+      # 归档条件必须排在发布步骤之后：configured 是上面那一步的输出，排在它前面读到的是空串，
+      # 永远为真、永远上传。两个 upload-artifact 用同一个条件，避免一边 WebDAV 一边 GitHub。
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.publish.outputs.configured != 'true'
+        with:
+          name: monkeyai-design-linux-${{ matrix.arch }}
+          path: dist/cloud-design/linux-${{ matrix.arch }}/*.tar.gz
+          compression-level: 0
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.publish.outputs.configured != 'true'
         with:
