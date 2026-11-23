@@ -177,24 +177,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(build.run, /android.injected.signing.store.file/)
 
   // RN 0.84 固定 jvmToolchain(17)：CI 必须装 17，并禁止 Gradle 自动下载 JDK。
-  const javaStep = android.steps.find(step => step.uses?.startsWith('actions/setup-java@'))
-  assert.equal(javaStep.with['java-version'], '17')
-  // setup-java 自己下 temurin 只会走 GitHub release；CI 改为按固定路径从教育网 Adoptium
-  // 镜像取、核对写死的 sha256，再以 jdkfile 交给 setup-java。
-  assert.equal(javaStep.with.distribution, 'jdkfile')
-  assert.equal(javaStep.with.jdkFile, '${{ steps.jdk.outputs.path }}')
-  const jdkStep = android.steps.find(step => step.id === 'jdk')
-  // 版本、文件名与摘要写死在 env 里：不在 CI 里现问 Adoptium API，latest 一发布而镜像
-  // 没跟上就会 404（17.0.21.1 那次就是这样）；Linux x64 归档，容器没有 Rosetta 问题。
-  assert.match(jdkStep.env.JDK_FILE, /^OpenJDK17U-jdk_x64_linux_hotspot_17\.\d+(?:\.\d+)*_\d+\.tar\.gz$/)
-  assert.match(jdkStep.env.JDK_SHA256, /^[a-f0-9]{64}$/)
-  assert.match(jdkStep.env.JDK_RELEASE, /^jdk-17\.\d+(?:\.\d+)*%2B\d+$/)
-  assert.match(jdkStep.run, /mirrors\.cernet\.edu\.cn\/Adoptium\/17\/jdk\/x64\/linux\/\$JDK_FILE/)
-  // GNU 环境：sha256sum 核对摘要；镜像上没有这个文件时回退同版本的官方 release，
-  // 两条路径共用一个摘要，回退不会放宽校验。
-  assert.match(jdkStep.run, /echo "\$JDK_SHA256  \$archive" \| sha256sum -c -/)
-  assert.match(jdkStep.run, /github\.com\/adoptium\/temurin17-binaries\/releases\/download\/\$JDK_RELEASE\/\$JDK_FILE/)
-  assert.doesNotMatch(jdkStep.run, /api\.adoptium\.net|mapfile/)
+  assert.ok(!android.steps.some(step => step.uses?.startsWith('actions/setup-java@') || step.id === 'jdk'))
   const gradleProperties = readFileSync(new URL('../mobile/android/gradle.properties', import.meta.url), 'utf8')
   assert.match(gradleProperties, /^org\.gradle\.java\.installations\.auto-download=false$/m)
 

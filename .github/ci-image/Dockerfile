@@ -1,5 +1,5 @@
 # [INPUT]: 依赖内网 portus 上的 ubuntu/node/go 基础镜像、公网 apt/rustup/pypi 源与自托管缓存；构建期安装 Linux CI 需要的编译链、Rust、zig、无头图形与打包工具。
-# [OUTPUT]: 一个可执行本仓库全部 Linux CI 任务的镜像，内置 Go、Node、两条 Rust 工具链（1.96.0 默认 + 1.89.0）与 zig，以非 root 的 ci 用户运行并带免密 sudo。
+# [OUTPUT]: 一个可执行本仓库全部 Linux CI 任务的镜像，内置 Go、Node、Temurin JDK 17、两条 Rust 工具链（1.96.0 默认 + 1.89.0）与 zig，以非 root 的 ci 用户运行并带免密 sudo。
 # [POS]: self-hosted runner 的 job 级 container 基础镜像；Chrome 仍由 workflow 的 setup 动作装进 runner 工具缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 .github/workflows/guidelines.md
 #
@@ -77,6 +77,23 @@ RUN set -eux; \
     node --version; \
     npm --version; \
     test -x /usr/local/go/bin/gofmt
+
+# Android Gradle 需要 JDK 17；归档仅在构建 amd64 CI 镜像时下载。
+ENV JAVA_HOME=/opt/temurin-17
+ENV PATH="$JAVA_HOME/bin:$PATH"
+ARG JDK_FILE=OpenJDK17U-jdk_x64_linux_hotspot_17.0.21_9.tar.gz
+ARG JDK_RELEASE=jdk-17.0.21%2B9
+ARG JDK_SHA256=8b9b611d917e3dfd8419d3566b5949226f69b052fed7e109c1368add1dfe8711
+RUN set -eu; \
+    archive=/tmp/temurin-17.tar.gz; \
+    curl -fsSL --retry 3 --retry-all-errors -x socks5://10.9.255.3:1080 -o "$archive" \
+      "https://github.com/adoptium/temurin17-binaries/releases/download/$JDK_RELEASE/$JDK_FILE"; \
+    echo "$JDK_SHA256  $archive" | sha256sum -c -; \
+    mkdir -p "$JAVA_HOME"; \
+    tar -xzf "$archive" --strip-components=1 -C "$JAVA_HOME"; \
+    rm "$archive"; \
+    java -version; \
+    javac -version
 
 # 非 root 用户：Electron 拒绝以 root 运行 sandbox，而 desktop 的沙箱授权又依赖 sudo -n。
 # 身份用 uid/gid 数字，不经用户名解析：基础镜像里若恰好已有同号用户，usermod -l 只改名字、
