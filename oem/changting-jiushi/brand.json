@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "changting-jiushi",
+  "names": {
+    "zh": "长亭酒肆",
+    "en": "Changting Tavern"
+  },
+  "tagline": {
+    "zh": "一壶酒，一段事",
+    "en": "A jug of wine, a tale to tell"
+  },
+  "team": {
+    "zh": "长亭酒肆",
+    "en": "Changting Tavern"
+  },
+  "server": {
+    "url": "https://jiushi.chaitin.net"
+  },
+  "update": {
+    "url": null
+  },
+  "support": {
+    "zh": "**长亭酒肆 · 技术支持**\n\n| 渠道 | 联系方式 | 响应时间 |\n|---|---|---|\n| 热线 | `400-820-1234` | 工作日 9:00–21:00 |\n| 邮箱 | `jiushi@chaitin.net` | 一个工作日内 |\n| 工单 | [提交工单](https://jiushi.chaitin.net/support) | 按优先级排期 |\n\n> 深夜班的掌柜可能在温酒，请优先走工单。\n\n**到店**：长亭路 12 号 · 后厨侧门进，找戴蓝布头巾的伙计。",
+    "en": "**Changting Tavern · Support**\n\n| Channel | Contact | Response |\n|---|---|---|\n| Hotline | `+86 400-820-1234` | Weekdays 9:00–21:00 |\n| Email | `jiushi@chaitin.net` | Within one business day |\n| Ticket | [Open a ticket](https://jiushi.chaitin.net/support) | By priority |\n\n> The night keeper may be warming wine; please use the ticket form first."
+  },
+  "accent": "#A67C00",
+  "background": {
+    "file": "background.webp",
+    "opacity": 22,
+    "blur": 2
+  },
+  "allowUserAccent": false,
+  "allowUserBackground": true,
+  "winkLogo": false,
+  "identity": {
+    "inherit": true
+  }
+}
