@@ -2,6 +2,7 @@
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
  * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除，目标输入沿用运行时的 u-goal- 消息标识；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；reply-fold 提供已结束回复的过程默认折叠预览；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；blocked 提供用量缺失停止原因与恢复操作，long-objective 验证多段长目标的单行摘要与下方滚动正文；goal-settings 提供默认预算配置预览，未自定义或留空恢复 2 亿 Token。
  * [POS]: test 的浏览器验收入口；select-scope 接入正式文字选择边界，供真实对话历史与输入隔离回归；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录默认返回完整空目录协议，tool-surfaces 提供隔离示例文件用于四工具壁纸验收；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
+ * account-recovery 使用 Web 宿主与正式 Providers，供浏览器在设置里触发账号恢复通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createElement, Fragment, useState } from 'react'
@@ -43,7 +44,7 @@ installPreviewRuntime(request => {
 })
 const platformParam = params.get('platform')
 const previewPlatform = platformParam === 'win32' || platformParam === 'linux' ? platformParam : 'darwin'
-window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: previewPlatform,
+window.monkeyai = { ...createBrowserHost(), kind: params.has('account-recovery') ? 'browser' : 'electron', platform: previewPlatform,
   getBranding: async () => ({ productName: 'MonkeyAI', workspaceName: '研发团队' }),
   getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
   pickFiles: async () => [], pickFolder: async () => '/workspace',
@@ -382,4 +383,14 @@ const router = createMemoryRouter(routes, { initialEntries })
 const content = createElement(Fragment, null, createElement('div', { className: 'app-titlebar', 'aria-hidden': true }), createElement(TooltipProvider, null, createElement(RouterProvider, { router })))
 const { ThemeProvider } = params.has('background') ? await import('../src/shared/theme/ThemeProvider') : { ThemeProvider: null }
 const { Toaster } = params.has('background') ? await import('@monkeyai/ui/components/sonner') : { Toaster: null }
-createRoot(document.getElementById('root')!).render(ThemeProvider && Toaster ? createElement(ThemeProvider, null, content, createElement(Toaster)) : content)
+const root = createRoot(document.getElementById('root')!)
+if (params.has('account-recovery')) {
+  const { Providers } = await import('../src/app/providers')
+  const setRecovery = (accountRecovery: 'retry' | '') =>
+    useSettings.setState(state => ({ config: { ...state.config!, accountRecovery } }))
+  window.addEventListener('preview:account-offline', () => setRecovery('retry'))
+  useSettings.setState({ syncNow: async () => setRecovery('') })
+  root.render(createElement(Providers, { children: content }))
+} else {
+  root.render(ThemeProvider && Toaster ? createElement(ThemeProvider, null, content, createElement(Toaster)) : content)
+}

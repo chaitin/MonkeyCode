@@ -1,9 +1,12 @@
 /*
  * [INPUT]: 依赖全局色彩和字体 token，以及 sonner 通知标记。
- * [OUTPUT]: 会话错误卡片分行展示标题、原因、会话入口。原因最多两行，会话名单行省略。位置与堆叠方向由 Toaster 的 position 统一控制。
- * [POS]: 全局通知展示层，不覆盖通知容器锚点，不改变通知产生和点击路由。
+ * [OUTPUT]: 会话错误卡片分行展示标题、原因、会话入口。原因最多两行，会话名单行省略。常规窗口按 Sonner 的 position 堆叠通知。
+ * [POS]: 全局通知展示层。窄屏设置将可见通知排在独立的顶部滚动区内，供设置弹窗避让。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+:root {
+  --app-toast-top: max(64px, calc(max(var(--titlebar-height), env(safe-area-inset-top, 0px)) + 4px));
+}
 /* All notifications share the same compact card, including operation errors. */
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] {
   gap: 10px;
@@ -91,4 +94,42 @@
   top: 10px;
   right: 10px;
   transform: none;
+}
+
+/* -------------------- 窄屏设置：可见通知按实际高度占位 -------------------- */
+@media (width < 40rem) {
+  :root[data-settings-open] {
+    /* 通知区内有 4px 留白，使首张卡片与工作台共用同一顶距。 */
+    --settings-notice-top: calc(var(--app-toast-top) - 4px);
+  }
+  :root[data-settings-open] .app-notifications {
+    position: fixed;
+    inset: var(--settings-notice-top) 12px auto;
+    z-index: 999999999;
+    max-height: 33svh;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  :root[data-settings-open] .app-notifications .toaster[data-y-position='top'] {
+    position: relative;
+    inset: auto;
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    padding: 4px;
+    overflow: clip;
+    transform: none;
+  }
+  :root[data-settings-open] .app-notifications [data-sonner-toast][data-y-position='top'][data-visible='true'] {
+    position: relative;
+    width: 100%;
+    height: auto;
+    touch-action: pan-y;
+  }
+  :root[data-settings-open] .app-notifications [data-y-position='top'][data-sonner-toast][data-mounted='true']:not([data-removed='true']) {
+    --y: translateY(0);
+  }
+  :root[data-settings-open] .app-notifications [data-y-position='top'][data-sonner-toast][data-visible='true'] > * {
+    opacity: 1;
+  }
 }
