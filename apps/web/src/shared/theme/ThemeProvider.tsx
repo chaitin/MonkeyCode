@@ -10,6 +10,7 @@ import { SelectContentDefaultsProvider } from '@monkeyai/ui/components/select'
 import { usePrefs } from '@/shared/prefs/store'
 import { ThemeBackground } from './ThemeBackground'
 import { customAccentVars, userBubbleVars } from './custom-accent'
+import { useEffectiveAppearance } from './useEffectiveAppearance'
 import './theme-transition.css'
 
 // 只创建一次 MediaQueryList；getSnapshot 每次渲染都会被调用，不能在里面反复 matchMedia
@@ -36,8 +37,12 @@ export function useIsDark(): boolean {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const dark = useIsDark()
   const theme = usePrefs((s) => s.theme)
-  const accent = usePrefs((s) => s.accent)
   const customAccent = usePrefs((s) => s.customAccent)
+  // 强调色的来源可能是服务端、OEM profile 或用户，统一由 useEffectiveAppearance 合并。
+  // 六位色号（任意来源）都走 custom 通道写 CSS 变量：data-accent 只认固定八档标识，
+  // 把 hex 写进 data-accent 会让 var(--primary) 全部落到兜底值。
+  const appearance = useEffectiveAppearance()
+  const accent = appearance.accentKind === 'hex' ? 'custom' : appearance.accent
   const wideChat = usePrefs(s => s.wideChat)
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute('data-wide-chat', wideChat)
@@ -58,13 +63,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (accent !== 'custom') return
     const style = document.documentElement.style
     const named = theme === 'century-blue' || theme === 'textured-gray'
-    const variables = { ...customAccentVars(customAccent, dark), ...(named ? {} : userBubbleVars(customAccent, dark)) }
+    // 自定义色既可能来自用户调色盘，也可能来自 OEM profile；两者共用同一条通道。
+    const color = accent === 'custom' && appearance.accentSource === 'user' ? customAccent : appearance.accent
+    const variables = { ...customAccentVars(color, dark), ...(named ? {} : userBubbleVars(color, dark)) }
     style.removeProperty('--user-bubble-edge')
     for (const [name, value] of Object.entries(variables)) style.setProperty(name, value)
     return () => {
       style.removeProperty('--user-bubble-edge')
       for (const name of Object.keys(variables)) style.removeProperty(name)
     }
-  }, [accent, customAccent, dark, theme])
+  }, [accent, customAccent, dark, theme, appearance.accent, appearance.accentSource])
   return <SelectContentDefaultsProvider value={theme === 'textured-gray' || theme === 'century-blue' ? embossedSelectDefaults : defaultSelectDefaults}><ThemeBackground />{children}</SelectContentDefaultsProvider>
 }

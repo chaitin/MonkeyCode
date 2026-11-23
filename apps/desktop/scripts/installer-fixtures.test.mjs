@@ -112,8 +112,12 @@ test('两版安装器按语言显示不同名称，快捷方式与卸载条目�
     const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
     const installer = join(root, config.nsis.include)
     const source = readFileSync(installer, 'utf8')
-    const call = source.match(/!macro customHeader\s+!insertmacro MonkeyAILangStrings "([^"]+)" "([^"]+)"/)
-    assert.deepEqual(call?.slice(1), [english, chinese], name)
+    // 品牌名优先取 OEM 包装层定义的 MONKEYAI_BRAND_*，未定义时回落到现网字面量；
+    // 这里核对两条分支都在，且回落值与现网一致。
+    const define = source.match(/!ifdef MONKEYAI_BRAND_EN\s+!insertmacro MonkeyAILangStrings "\$\{MONKEYAI_BRAND_EN\}" "\$\{MONKEYAI_BRAND_ZH\}"/)
+    assert.ok(define, `${name} 的 customHeader 必须优先使用 OEM 品牌变量`)
+    const call = source.match(/!else\s+!insertmacro MonkeyAILangStrings "([^"]+)" "([^"]+)"/)
+    assert.deepEqual(call?.slice(1), [english, chinese], `${name} 的回落名称必须与现网一致`)
     const include = source.match(/!include "\$\{__FILEDIR__\}[\\/]([^"]*windows-branding\.nsh)"/)
     assert.ok(include, `${name} 必须引用共享语言表`)
     // Windows 上的 makensis 要求反斜杠：按任一分隔符拆开再拼，Linux 上也能核对（同 scripts/package.mjs 的预检）

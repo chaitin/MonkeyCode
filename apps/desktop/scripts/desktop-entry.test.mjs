@@ -53,6 +53,12 @@ function fixture({ env = {}, platform = 'linux', iconEmpty = false, prefs = {}, 
     '@monkeyai/protocol': require('@monkeyai/protocol'),
     '../../resources/linux-desktop-entry.json': require('../resources/linux-desktop-entry.json'),
     './paths': { resourcesDir: '/resources' },
+    './locale': { oemBrand: () => ({
+      id: 'default',
+      names: { 'zh-CN': '百智办公', 'en-US': 'MonkeyAI' },
+      tagline: { zh: '企业级 AI 办公工作台', en: 'Enterprise AI Workspace' },
+      comment: { zh: '企业 AI 办公工作台', en: 'Enterprise AI Workbench' },
+    }) },
     './logging': { writeLog: (...args) => logs.push(args) },
     './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { patches.push(patch); prefs = { ...prefs, ...patch }; return prefs } },
   }

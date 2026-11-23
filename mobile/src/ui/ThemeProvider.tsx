@@ -35,6 +35,7 @@ import {
 } from './palettes';
 import { makeTheme, makeThemeWithPrimary, type Theme } from './theme';
 import { DEFAULT_DISPLAY_SCALE, type DisplayScale } from './scale';
+import { OEM } from '../oem';
 
 /** 偏好里的外观模式。follow 表示跟随系统。 */
 export type ThemeMode = 'follow' | 'light' | 'dark';
@@ -107,7 +108,9 @@ export function ThemeProvider({
 }: ThemeProviderProps): React.JSX.Element {
   const systemScheme = useColorScheme();
   const resolved = resolveMode(mode, systemScheme);
-  const targetPrimary = ACCENTS[accent][resolved];
+  // OEM 品牌色优先于用户选择：makeThemeWithPrimary 接受任意 #rrggbb，
+  // 所以品牌色直接当主色传进去，accent 名只用来标记当前选的是哪一档。
+  const targetPrimary = OEM.accent ?? ACCENTS[accent][resolved];
 
   /*
     当前「正在显示」的模式与主色。

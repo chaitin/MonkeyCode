@@ -5,11 +5,12 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 import { win7CssRecipe } from '../../scripts/win7-css-recipe.mjs'
 import { themeLab } from './dev/theme-lab/plugin'
+import { oemBackgroundAsset, oemConstants } from '../../scripts/oem-constants.mjs'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -53,6 +54,20 @@ function pptxEngine(): Plugin {
   }
 }
 
+/**
+ * OEM 品牌注入：标量走 define，背景图走 emitFile。
+ * 背景图不能塞进 define —— 1.4 MB 的图会变成巨型 JS 字符串，首包体积与解析都失控。
+ */
+function oemBranding(): Plugin {
+  const asset = oemBackgroundAsset()
+  return {
+    name: 'monkeyai-oem-branding',
+    generateBundle() {
+      if (asset) this.emitFile({ type: 'asset', fileName: 'oem/' + basename(asset.file), source: readFileSync(asset.file) })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const legacy = mode === 'win7'
   const recipe = legacy ? win7CssRecipe() : ''
@@ -62,7 +77,11 @@ export default defineConfig(({ mode }) => {
   resolve: {
     alias: { '@': resolve(import.meta.dirname, 'src') },
   },
-  plugins: [react(), tailwindcss(), pptxEngine(), themeLab(), ...(legacy ? [{ name: 'win7-entry', transformIndexHtml: (html: string) => html.replace('/src/app/main.tsx', '/src/app/main-win7.ts') }] : [])],
+  define: {
+    __MONKEYAI_OEM__: JSON.stringify(oemConstants()),
+    __MONKEYAI_OEM_BACKGROUND__: JSON.stringify(oemBackgroundAsset()?.url ?? null),
+  },
+  plugins: [react(), tailwindcss(), pptxEngine(), themeLab(), oemBranding(), ...(legacy ? [{ name: 'win7-entry', transformIndexHtml: (html: string) => html.replace('/src/app/main.tsx', '/src/app/main-win7.ts') }] : [])],
   build: { outDir: legacy ? 'dist-win7' : 'dist', emptyOutDir: true, ...(legacy ? { target: 'chrome108', cssTarget: 'chrome108', rollupOptions: { output: { entryFileNames: `assets/[name]-${recipe}-[hash].js`, chunkFileNames: `assets/[name]-${recipe}-[hash].js`, assetFileNames: (asset: { names: string[] }) => asset.names.some(name => name.endsWith('.css')) ? `assets/[name]-${recipe}-[hash][extname]` : 'assets/[name]-[hash][extname]' } } } : {}) },
   }
 })

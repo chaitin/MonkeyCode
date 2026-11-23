@@ -934,6 +934,7 @@ export const ruRU = {
     checkingServer: 'Проверка сервера…',
   },
   appearance: {
+    managedByOrg: 'Оформление в этой сборке настраивает {{name}}',
     accent: 'Акцентный цвет',
     title: 'Внешний вид',
     noBackground: 'Фон не задан',
@@ -1514,6 +1515,7 @@ export const ruRU = {
     connection: 'Состояние подключения',
     feedback: 'Сообщить о проблеме',
     joinGroup: 'Вступить в чат-группу',
+    contact: 'Поддержка',
     groupLinkFailed: 'Не удалось открыть ссылку группы. Убедитесь, что приложение установлено.',
     about: 'О приложении и обновления',
     checkUpdate: 'Проверить обновления',

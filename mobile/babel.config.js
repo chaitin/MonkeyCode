@@ -13,11 +13,12 @@
 
 const pkg = require('../apps/desktop/package.json');
 
-function inlineAppBuildEnv(types, APP_BUILD_MODE, APP_VERSION, APP_RELEASE_URL) {
+function inlineAppBuildEnv(types, APP_BUILD_MODE, APP_VERSION, APP_RELEASE_URL, APP_OEM_JSON) {
   const values = {
     APP_BUILD_MODE,
     APP_VERSION,
     APP_RELEASE_URL,
+    APP_OEM_JSON,
   };
 
   return {
@@ -76,12 +77,18 @@ module.exports = function configureBabel(api) {
     throw new Error('正式 tag 构建必须配置 APP_RELEASE_URL');
   }
 
-  api.cache.invalidate(() => `${APP_BUILD_MODE}:${APP_VERSION}:${APP_RELEASE_URL}`);
+  /*
+    OEM 也参与缓存键：换品牌后沿用上一次的转译结果，装出来还是旧名字。
+    用长度加首尾做指纹即可——同一 profile 的常量是稳定的，不必哈希全量 JSON。
+  */
+  const APP_OEM_JSON = (process.env.APP_OEM_JSON || '').trim();
+  const oemFingerprint = APP_OEM_JSON ? `${APP_OEM_JSON.length}:${APP_OEM_JSON.slice(0, 32)}:${APP_OEM_JSON.slice(-32)}` : 'none';
+  api.cache.invalidate(() => `${APP_BUILD_MODE}:${APP_VERSION}:${APP_RELEASE_URL}:${oemFingerprint}`);
 
   return {
     presets: ['module:@react-native/babel-preset'],
     plugins: [
-      props => inlineAppBuildEnv(props.types, APP_BUILD_MODE, APP_VERSION, APP_RELEASE_URL),
+      props => inlineAppBuildEnv(props.types, APP_BUILD_MODE, APP_VERSION, APP_RELEASE_URL, APP_OEM_JSON),
       // Must be last: transforms HeroUI's UI-thread animation callbacks.
       'react-native-worklets/plugin',
     ],

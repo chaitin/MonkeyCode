@@ -19,9 +19,30 @@ export const DEFAULT_BRANDING: Readonly<Branding> = { productName: 'MonkeyAI', w
 // 中文界面的产品名；对象按语言只建一份，zustand 选择器拿到稳定引用才不会反复渲染
 const DEFAULT_BRANDING_ZH: Readonly<Branding> = { productName: '百智办公', workspaceName: '' }
 
-/** 服务器没有品牌时的默认值：中文（zh 开头的任何语言标签）用「百智办公」，其余用 MonkeyAI */
+/**
+ * 构建期的 OEM 兜底品牌；由宿主（Vite/electron-vite）的 define 注入。
+ * Node 测试与浏览器版没有注入时返回 null，退回现网默认值。
+ */
+export interface OemFallback {
+  names: Record<'zh-CN' | 'en-US', string>
+  team: Record<'zh' | 'en', string>
+}
+
+declare const __MONKEYAI_OEM__: OemFallback | undefined
+
+function oemFallback(): OemFallback | null {
+  return typeof __MONKEYAI_OEM__ === 'undefined' ? null : __MONKEYAI_OEM__
+}
+
+/** 服务器没有品牌时的默认值：OEM profile 优先，其次按界面语言取现网默认值。 */
 export function defaultBranding(locale: string): Readonly<Branding> {
-  return locale.toLowerCase().startsWith('zh') ? DEFAULT_BRANDING_ZH : DEFAULT_BRANDING
+  const oem = oemFallback()
+  const zh = locale.toLowerCase().startsWith('zh')
+  if (oem) {
+    const short = zh ? 'zh' : 'en'
+    return { productName: oem.names[zh ? 'zh-CN' : 'en-US'], workspaceName: oem.team[short] }
+  }
+  return zh ? DEFAULT_BRANDING_ZH : DEFAULT_BRANDING
 }
 const TIMEOUT_MS = 5_000
 const MAX_BYTES = 64 * 1024

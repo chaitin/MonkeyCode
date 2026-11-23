@@ -8,7 +8,7 @@ import type { AccountSummary } from '../services';
 import { avatarText } from '../lib/accounts';
 import { useAccountGroups } from '../store/account-groups';
 import { useUI } from '../store/ui';
-import { LOCALES, t } from '../i18n';
+import { LOCALES, currentLocale, t } from '../i18n';
 import {
   useAccountArchiveSize,
   formatArchiveBytes,
@@ -37,6 +37,8 @@ import { SettingsCard, SettingsButton } from '../ui/settings/controls';
 import { useStyles } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
+import { Markdown } from '../components/markdown/Render';
+import { OEM, oemSupport } from '../oem';
 import { ResourceLoading } from '../ui/settings/ResourceLoading';
 import { openSheet } from '../store/sheets';
 import { checkForUpdates, useAppUpdate } from '../update/service';
@@ -174,6 +176,9 @@ export function SettingsScreen({
   const ui = useUI();
   const styles = useStyles(makeStyles);
   const communityLink = useCommunityLink();
+  // OEM 支持信息存在时新增一个分区；不替换原有「反馈问题」与「加入交流群」——
+  // 那两行分别是产品功能与社群入口，与客户的「技术支持」语义不同。
+  const supportMarkdown = oemSupport(currentLocale());
   const cache = useAccountArchiveSize(session?.serverUrl, session?.userId);
   const runtimeStatus = useRuntimeConnectionStatus(
     machineId ?? ui.activeMachineId,
@@ -339,7 +344,7 @@ export function SettingsScreen({
         {ui.chatDebug?.visible ? (
           <SettingsRow icon="code" label="Debug 参数" onPress={open('chatDebug')} />
         ) : null}
-        {communityLink ? (
+        {communityLink && !supportMarkdown ? (
           <SettingsRow
             icon="link"
             label={t('settingsHome.joinGroup')}
@@ -351,6 +356,13 @@ export function SettingsScreen({
           />
         ) : null}
       </SettingsSection>
+      {supportMarkdown ? (
+        <SettingsSection label={t('settingsHome.contact')} testID="settings-oem-support">
+          <View style={styles.supportBlock}>
+            <Markdown text={supportMarkdown} />
+          </View>
+        </SettingsSection>
+      ) : null}
       <SettingsSection
         label={t('settingsHome.about')}
         testID="settings-about"
@@ -393,6 +405,7 @@ export function SettingsScreen({
 }
 const makeStyles = (th: Theme) =>
   StyleSheet.create({
+    supportBlock: { paddingHorizontal: th.gutter, paddingVertical: th.space.md },
     // 有更新时行尾显示「小红点 + 新版本号」；小红点与侧栏设置图标共用同一颜色。
     updateValue: {
       flexDirection: 'row',

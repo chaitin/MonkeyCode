@@ -33,6 +33,12 @@ on:
         description: 'Cargo 索引（Git 地址，或带 sparse+ 前缀的稀疏索引）；例：sparse+https://rsproxy.cn/index/'
         type: string
         default: 'sparse+https://mirror.nyist.edu.cn/crates.io-index/'
+      # OEM 定制包：留空即现网品牌，构建路径与接入前完全一致。
+      oem-profile:
+        description: 'OEM 品牌 profile：oem/ 下的目录名（留空 = 现网品牌）'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -41,10 +47,12 @@ permissions:
   packages: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  # 带 profile 后缀：OEM 构建不能取消正在跑的 main / tag 发行构建。
+  group: build-${{ github.ref }}${{ inputs.oem-profile && format('-oem-{0}', inputs.oem-profile) || '' }}
   cancel-in-progress: true
 
 env:
+  MONKEYAI_OEM_PROFILE: ${{ inputs.oem-profile }}
   GOPROXY: https://goproxy.cn,direct
   GOSUMDB: sum.golang.google.cn
   # 手动触发时用上面三个 input 覆盖；push/tag 取默认值。两套 npm 变量都要给：
@@ -67,6 +75,61 @@ env:
   CI_CARGO_REGISTRY: ${{ inputs.cargo-registry || 'sparse+https://mirror.nyist.edu.cn/crates.io-index/' }}
 
 jobs:
+
+  # OEM：校验 profile 并算出品牌常量，供各端 job 复用。
+  # 只为「指定了 profile 的手动触发」而跑；不给 profile 时所有 job 照旧，不产生额外依赖。
+  prepare:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.oem-profile != '' }}
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 10
+    outputs:
+      brand: ${{ steps.verify.outputs.brand }}
+      brand_json: ${{ steps.verify.outputs.brand_json }}
+      enabled: ${{ steps.verify.outputs.enabled }}
+    container:
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+
+      # verify 与 apply 都要读 sharp 与 markdown-it。
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 校验 OEM profile
+        id: verify
+        run: |
+          set -euo pipefail
+          brand="${MONKEYAI_OEM_PROFILE:-}"
+          node scripts/oem.mjs verify --brand "$brand" --strict
+          {
+            echo "brand=$brand"
+            echo "enabled=true"
+            # 生成一次，供各端 job 直接复用，避免每个 job 重新读盘与解析素材。
+            node scripts/oem.mjs apply --target desktop --brand "$brand" >/dev/null
+            echo "brand_json=$(node -p "JSON.stringify(require('./oem/generated/'+process.env.MONKEYAI_OEM_PROFILE+'/brand.json'))")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 上传 OEM 生成产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: oem-generated
+          path: oem/generated/
+          retention-days: 3
   android:
     # 手动触发时勾了 build-ohos 就只跑鸿蒙，其余三个 job 一起跳过。
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
@@ -203,6 +266,10 @@ jobs:
           echo "::error::Gradle 发行包连续 3 次下载失败"
           exit 1
 
+      - name: 注入 OEM 品牌
+        if: ${{ inputs.oem-profile != '' }}
+        run: node scripts/oem.mjs apply --target android --brand "${{ inputs.oem-profile }}"
+
       - name: 构建 ARM64 prod release APK
         working-directory: mobile/android
         env:
@@ -210,7 +277,13 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.version }}
           APP_RELEASE_URL: ${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}
           APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
+          # OEM：APP_OEM_JSON 必须设在 gradlew 这一步——Metro 由 Gradle 拉起，子进程继承该环境。
+          APP_OEM_ID: ${{ inputs.oem-profile }}
         run: |
+          # 从生成的 brand.json 读常量；没指定 profile 时留空，Babel 侧会回落到现网默认值。
+          if [ -n "${{ inputs.oem-profile }}" ]; then
+            export APP_OEM_JSON="$(node -p "JSON.stringify(require('./oem/generated/${{ inputs.oem-profile }}/brand.json'))")"
+          fi
           ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a \
             "-Pandroid.injected.signing.store.file=$ANDROID_SIGNING_STORE_FILE" \
             "-Pandroid.injected.signing.store.password=$ANDROID_SIGNING_STORE_PASSWORD" \
@@ -232,7 +305,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || '' }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
@@ -378,6 +451,10 @@ jobs:
           security cms -D -i "$IOS_PROFILE_PATH" > "$RUNNER_TEMP/ios-profile.plist"
           echo "uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/ios-profile.plist")" >> "$GITHUB_OUTPUT"
 
+      - name: 注入 OEM 品牌
+        if: ${{ inputs.oem-profile != '' }}
+        run: node scripts/oem.mjs apply --target ios --brand "${{ inputs.oem-profile }}"
+
       - name: 构建 Release archive
         working-directory: mobile
         env:
@@ -386,7 +463,12 @@ jobs:
           APP_BUILD_MODE: prod
           APP_RELEASE_URL: ${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}
           APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
+          APP_OEM_ID: ${{ inputs.oem-profile }}
         run: |
+          # 从生成的 brand.json 读常量；没指定 profile 时留空。
+          if [ -n "${{ inputs.oem-profile }}" ]; then
+            export APP_OEM_JSON="$(node -p "JSON.stringify(require('./oem/generated/${{ inputs.oem-profile }}/brand.json'))")"
+          fi
           set -o pipefail
           args=(
             -workspace ios/MonkeyAI.xcworkspace
@@ -461,7 +543,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || '' }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
@@ -571,6 +653,10 @@ jobs:
             node scripts/signing-mode.mjs ohos false ohos-arm64
           fi
 
+      - name: 注入 OEM 品牌
+        if: ${{ inputs.oem-profile != '' }}
+        run: node scripts/oem.mjs apply --target harmony --brand "${{ inputs.oem-profile }}"
+
       - name: 构建桌面和手机 HAP 及双端 APP
         # --unsigned 是强制开关：只在判定为 unsigned时传，否则由 package-ohos 自己按凭据签名。
         env:
@@ -596,7 +682,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || '' }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
@@ -789,7 +875,11 @@ jobs:
           APPLE_API_KEY_ID: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
         run: |
-          if [ "${{ github.ref_type }}" = tag ]; then
+          if [ -n "${{ inputs.oem-profile }}" ]; then
+            # OEM 包：走测试包路径（未签名、不带更新地址）。package-ci 会触发发行门禁与
+            # 更新源校验，而 oem:apply 写入 oem/generated 之外的东西时容易踩到「工作区脏」。
+            pnpm exec node scripts/package.mjs ${{ matrix.target }} --unsigned --no-update
+          elif [ "${{ github.ref_type }}" = tag ]; then
             # package-ci 负责公证密钥落地、发行环境校验与发行门禁。
             pnpm exec node scripts/package-ci.mjs ${{ matrix.target }} ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
           else
@@ -801,7 +891,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || '' }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"

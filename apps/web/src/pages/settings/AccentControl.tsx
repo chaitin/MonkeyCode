@@ -9,6 +9,7 @@ import { ColorField } from '@/shared/ui/ColorField'
 import { useTranslation } from 'react-i18next'
 import { ColorSelector, ColorSelectorItem, ColorSelectorLabel, ColorSelectorList } from '@monkeyai/ui/components/color-selector'
 import { ACCENTS, usePrefs } from '@/shared/prefs/store'
+import { useEffectiveAppearance } from '@/shared/theme/useEffectiveAppearance'
 
 function normalizeHex(value: string): string | null {
   const hex = value.trim().replace(/^#/, '')
@@ -24,6 +25,11 @@ export function AccentControl() {
   const accent = usePrefs(s => s.accent)
   const customAccent = usePrefs(s => s.customAccent)
   const update = usePrefs(s => s.update)
+  // 色块显示「实际生效的强调色」而不是偏好原值：默认偏好是 brand（跟随 profile），
+  // 直接交给选择器会让所有色块都不选中。
+  const effective = useEffectiveAppearance()
+  const shown = effective.accentKind === 'hex' ? 'custom' : effective.accent
+  const shownCustom = effective.accentKind === 'hex' ? effective.accent : customAccent
 
   function apply(value: string) {
     const normalized = normalizeHex(value)
@@ -33,7 +39,7 @@ export function AccentControl() {
 
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <ColorSelector className="flex min-w-0 flex-wrap items-center gap-5" value={accent} onValueChange={value => {
+      <ColorSelector className="flex min-w-0 flex-wrap items-center gap-5" value={shown} onValueChange={value => {
         if (value === 'custom' || ACCENTS.includes(value as (typeof ACCENTS)[number])) update({ accent: value as typeof accent })
       }}>
         <ColorSelectorLabel className="mb-0">{t('settings.appearance.accent')}</ColorSelectorLabel>
@@ -52,9 +58,9 @@ export function AccentControl() {
           </div>
         </ColorSelectorList>
       </ColorSelector>
-      {accent === 'custom' && (
+      {shown === 'custom' && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <ColorField label={t('settings.appearance.pickAccent')} value={customAccent} onChange={apply} />
+          <ColorField label={t('settings.appearance.pickAccent')} value={shownCustom} onChange={apply} />
           <p id={hintId} className="max-w-md text-xs text-muted-foreground">{t('settings.appearance.customAccentHint')}</p>
         </div>
       )}

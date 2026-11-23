@@ -13,7 +13,7 @@ import { dialog, nativeImage, type BrowserWindow } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
 import type { LinuxDesktopEntryStatus } from '@monkeyai/host-bridge'
 import { linux } from '../../resources/linux-desktop-entry.json'
-import type { Locale } from './locale'
+import { oemBrand, type Locale } from './locale'
 import { readPrefs, writePrefsPatch } from './prefs'
 import { resourcesDir } from './paths'
 import { writeLog } from './logging'
@@ -31,7 +31,11 @@ const WM_CLASS = 'monkeyai'
 // 记下已经问过的那份可执行文件；换了 AppImage（文件名跟着版本走）就是新的情况，可以再问一次
 const DISMISS_KEY = 'linuxDesktopEntryDismissed'
 // 安装包与用户级入口共用 XDG 键；地区匹配由桌面环境完成。
-const entryCopy = { ...linux.desktop.entry, Comment: linux.description }
+const brand = oemBrand()
+const entryCopy = brand.id === 'default' ? { ...linux.desktop.entry, Comment: linux.description } : {
+  'Name[zh]': brand.names['zh-CN'], Comment: brand.names['en-US'] + ' - ' + brand.comment.en,
+  'Comment[zh]': brand.names['zh-CN'] + ' · ' + brand.comment.zh,
+}
 const LOCALIZED_KEY = 'linuxDesktopEntryLocalized'
 // 第一版保存 true，只补过中文名。第二版增加工作台简介。
 const ENTRY_COPY_VERSION = 2
@@ -71,7 +75,7 @@ export function desktopEntryContents(executable: string, passwordStore: string |
   return [
     '[Desktop Entry]',
     'Type=Application',
-    'Name=MonkeyAI',
+    `Name=${brand.names['en-US']}`,
     ...Object.entries(entryCopy).map(([key, value]) => `${key}=${value}`),
     // 路径可能带空格，按 spec 加引号；后端参数只接受固定取值，%U 交给应用处理
     `Exec=${exec}`,

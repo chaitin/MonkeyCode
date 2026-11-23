@@ -7,12 +7,16 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import { resolve } from 'node:path'
 import { runtimeInstallerConfig } from '../../scripts/runtime-installer-config.mjs'
+import { oemConstants } from '../../scripts/oem-constants.mjs'
 
 // 桌面壳只构建 main 与 preload。前端是 apps/web，开发时加载它的 dev server，打包时把它的产物装进 Resources/web。
 // 运行时是 Go 二进制（scripts/runtime-go.mjs 编到 resources/bin/），不经 Vite。
 export default defineConfig({
   main: {
-    define: { __MONKEYAI_RUNTIME_DISTRIBUTION__: JSON.stringify(runtimeInstallerConfig()) },
+    define: {
+      __MONKEYAI_RUNTIME_DISTRIBUTION__: JSON.stringify(runtimeInstallerConfig()),
+      __MONKEYAI_OEM__: JSON.stringify(oemConstants()),
+    },
     build: {
       // ws 的可选原生加速包。不排除的话 Vite 会把没装的可选依赖换成空对象，ws 以为加载成功，
       // 收到第一帧 32 字节以上的客户端消息就崩（bufferUtil.unmask is not a function）；排除后照常回退到纯 JS 实现

@@ -80,7 +80,7 @@ export function binDirectoryProblems(directory, os, flavor) {
 }
 
 /** Resources 顶层允许出现的条目：electron-builder 自己写的、extraResources 复制的，以及各平台专有的 */
-const COMMON_ENTRIES = ['app.asar', 'app.asar.unpacked', 'app-update.yml', 'bin', 'web', 'browser-extension', 'design-expert', 'tray', 'icon.png', 'fonts']
+const COMMON_ENTRIES = ['app.asar', 'app.asar.unpacked', 'app-update.yml', 'bin', 'web', 'browser-extension', 'design-expert', 'tray', 'icon.png', 'fonts', 'oem-manifest.json']
 const PLATFORM_ENTRIES = {
   mac: ['icon.icns', 'LICENSE.electron.txt', 'LICENSES.chromium.html', /^[A-Za-z0-9_-]+\.lproj$/],
   win: ['elevate.exe'],

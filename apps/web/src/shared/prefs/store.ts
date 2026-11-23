@@ -64,6 +64,7 @@ export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
   customBackground: null,
   uiScale: DEFAULT_UI_SCALE,
+  // 存的是用户的选择；OEM 品牌色在 useEffectiveAppearance 里优先于它生效，不进偏好。
   accent: 'ink',
   customAccent: '#7C3AED',
   locale: 'zh-CN',

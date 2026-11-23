@@ -122,14 +122,23 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.equal(dispatchInputs['npm-registry'].default, 'https://mirrors.cloud.tencent.com/npm/')
   assert.equal(dispatchInputs['rustup-mirror'].default, 'https://mirror.sjtu.edu.cn/rust-static')
   assert.equal(dispatchInputs['cargo-registry'].default, 'sparse+https://mirror.nyist.edu.cn/crates.io-index/')
+  assert.equal(workflow.on.workflow_dispatch.inputs['build-ohos'].default, false)
+  // OEM profile 留空即现网品牌，默认必须是空串而不是某个 profile 名。
+  assert.equal(workflow.on.workflow_dispatch.inputs['oem-profile'].default, '')
   // desktop 的 linux 目标跑在阿里云的 ubuntu-ci-runner 里；凭据由 runner 的 docker login 提供。
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
-  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'desktop-mac-arm64', 'desktop-mac-x64', 'ios', 'ohos'])
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'desktop-mac-arm64', 'desktop-mac-x64', 'ios', 'ohos', 'prepare'])
   // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；桌面端三个 job 都由 matrix 决定。
-  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}', 'desktop-mac-arm64': '${{ matrix.os }}', 'desktop-mac-x64': '${{ matrix.os }}' }
+  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}', 'desktop-mac-arm64': '${{ matrix.os }}', 'desktop-mac-x64': '${{ matrix.os }}', prepare: ['self-hosted', 'linux', 'x64'] }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
     assert.deepEqual(job['runs-on'], runners[platform], `${platform} 的构建机器不符合预期`)
+    // prepare 只做校验与生成，不产出安装包，也不碰 WebDAV。
+    if (platform === 'prepare') {
+      assert.match(job.if, /inputs\.oem-profile/, 'prepare 只在指定 profile 时运行')
+      assert.equal(job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV).length, 0)
+      continue
+    }
     if (platform === 'ohos') {
       // 鸿蒙改成手动开关：main/tag 一律跳过，不按分支判断。
       assert.match(job.if, /workflow_dispatch/)
@@ -153,7 +162,8 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     // 非 tag 时前缀留空，交给 artifact-webdav.mjs 按 GITHUB_REF_NAME 推导：
     // main → builds/main/，手动指定其他分支（含跑某个 PR）→ builds/manual/<slug>/。
     // 不能写死 builds/main，否则手动跑 PR 分支会覆盖 main 的产物。
-    assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ github.ref_type == 'tag' && 'release' || '' }}")
+    // OEM 构建落到 builds/oem/<profile>/，避免覆盖现网品牌的 main 与 release 产物。
+    assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}")
     for (const step of job.steps) {
       if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/)
       if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false)

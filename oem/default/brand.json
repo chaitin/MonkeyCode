@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "default",
+  "names": {
+    "zh": "百智办公",
+    "en": "MonkeyAI"
+  },
+  "tagline": {
+    "zh": "企业级 AI 办公工作台",
+    "en": "Enterprise AI Workspace"
+  },
+  "team": {
+    "zh": "",
+    "en": ""
+  },
+  "server": {
+    "url": null
+  },
+  "update": {
+    "url": null
+  },
+  "support": null,
+  "accent": null,
+  "background": null,
+  "allowUserAccent": true,
+  "allowUserBackground": true,
+  "winkLogo": true,
+  "identity": {
+    "inherit": true
+  }
+}

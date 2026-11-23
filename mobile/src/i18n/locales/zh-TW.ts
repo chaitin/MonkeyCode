@@ -869,6 +869,7 @@ export const zhTW = {
     checkingServer: '正在確認伺服器…',
   },
   appearance: {
+    managedByOrg: '本版本外觀由 {{name}} 統一設定',
     accent: '主題色',
     title: '外觀與顯示',
     noBackground: '尚未設定背景',
@@ -1448,6 +1449,7 @@ export const zhTW = {
     connection: '連線狀態',
     feedback: '回報問題',
     joinGroup: '加入交流群',
+    contact: '技術支援',
     groupLinkFailed: '無法開啟加群連結，請確認已安裝對應 App',
     about: '關於與更新',
     checkUpdate: '檢查更新',

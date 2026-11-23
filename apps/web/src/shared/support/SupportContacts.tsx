@@ -14,6 +14,28 @@ import { host } from '@/services/host'
 import { consultUrl } from '@/shared/links'
 import { notifyError } from '@/shared/notify-error'
 import wechatGroupQr from './wechat-group.png'
+import { oemBrand } from '@/entities/branding/oem'
+import { lazy, Suspense } from 'react'
+
+/**
+ * 取当前 profile 的技术支持 Markdown（按界面语言）。
+ * 没有配置时返回 null，调用方回落到内置格子。
+ */
+export function oemSupportMarkdown(locale = document.documentElement.lang || 'zh-CN'): string | null {
+  const brand = oemBrand()
+  if (!brand.support) return null
+  const text = locale.toLowerCase().startsWith('zh') ? brand.support.zh : brand.support.en
+  return text && text.trim() ? text : null
+}
+
+/**
+ * 受限 Markdown 用独立命名空间渲染：不注册 image / mermaid，解析层也不会有这类 token。
+ * 懒加载是为了不让反馈弹窗等不相关路径把 markstream 拖进首屏。
+ */
+const OemSupportMarkdown = lazy(async () => {
+  const { Markdown } = await import('@/shared/markdown/Markdown')
+  return { default: ({ text }: { text: string }) => <Markdown text={text} variant="document" /> }
+})
 
 function IconTile({ icon }: { icon: typeof WechatIcon }) {
   return (
@@ -48,6 +70,23 @@ export function SupportContacts({ placement, compact = false, children }: { plac
   const { t } = useTranslation()
   const [previewOpen, setPreviewOpen] = useState(false)
   const openConsult = () => void host.openExternal(consultUrl(placement)).catch(error => notifyError(error))
+  /*
+   * 只有在「关于」页才让 profile 的支持信息整块替换默认格子。
+   * 反馈弹窗的联系入口是「提交失败后去哪求助」的兜底，语义不同：
+   * 客户写了「请致电…」之后，反馈失败的用户会被引导去打电话而不是重试提交。
+   */
+  const oemSupport = placement === 'about' ? oemSupportMarkdown() : null
+  if (oemSupport) {
+    return (
+      <div className="rounded-xl border p-4">
+        <div className="markdown text-sm">
+          <Suspense fallback={null}>
+            <OemSupportMarkdown text={oemSupport} />
+          </Suspense>
+        </div>
+      </div>
+    )
+  }
   return (
     <>
       {compact ? (

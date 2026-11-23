@@ -869,6 +869,7 @@ export const zhHK = {
     checkingServer: '正在確認伺服器…',
   },
   appearance: {
+    managedByOrg: '本版本外觀由 {{name}} 統一設定',
     accent: '主題色',
     title: '外觀與顯示',
     noBackground: '仲未設定背景',
@@ -1448,6 +1449,7 @@ export const zhHK = {
     connection: '連接狀態',
     feedback: '回報問題',
     joinGroup: '加入交流群',
+    contact: '技術支援',
     groupLinkFailed: '開唔到加群連結，請確認裝咗對應 App',
     about: '關於同更新',
     checkUpdate: '檢查更新',

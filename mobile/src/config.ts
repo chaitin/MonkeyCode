@@ -7,6 +7,7 @@
  */
 
 import { APP_VERSION } from './build';
+import { OEM } from './oem';
 
 /*
   控制面地址不再有内置默认值（T30）。
@@ -25,7 +26,8 @@ import { APP_VERSION } from './build';
 export const CLIENT_VERSION = APP_VERSION;
 
 /** 客户端名与渠道：后台按这两项区分安装来源。 */
-export const CLIENT_NAME = 'MonkeyAI Mobile';
+// 上报名带 OEM 品牌后缀，后台据此区分定制包；默认 profile 仍是「MonkeyAI Mobile」。
+export const CLIENT_NAME = `${OEM.names['en-US']} Mobile`;
 
 /**
  * OAuth 公开客户端。服务端只登记了这一个移动端 client，

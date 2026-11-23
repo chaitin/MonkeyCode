@@ -15,7 +15,12 @@
 
 ; --- addLangs 之后展开；安装器和卸载程序共用同一份名称 ---
 !macro customHeader
-  !insertmacro MonkeyAILangStrings "MonkeyAI Legacy" "百智办公兼容版" MonkeyAICheck
+  ; 品牌名由 OEM 包装层定义；未定义时回落到现网名称。
+  !ifdef MONKEYAI_BRAND_EN
+    !insertmacro MonkeyAILangStrings "${MONKEYAI_BRAND_EN}" "${MONKEYAI_BRAND_ZH}" MonkeyAICheck
+  !else
+    !insertmacro MonkeyAILangStrings "MonkeyAI Legacy" "百智办公兼容版" MonkeyAICheck
+  !endif
 !macroend
 
 !ifndef BUILD_UNINSTALLER

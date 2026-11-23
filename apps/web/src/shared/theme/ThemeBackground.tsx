@@ -7,6 +7,7 @@
 import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from 'react'
 import { usePrefs } from '@/shared/prefs/store'
 import { useWallpaperSource } from './wallpaper-store'
+import { useEffectiveAppearance } from './useEffectiveAppearance'
 import './background.css'
 
 /** Node 测试环境没有 HTMLVideoElement，直接 instanceof 会抛 ReferenceError。 */
@@ -14,9 +15,11 @@ const isVideo = (node: HTMLImageElement | HTMLVideoElement | null): node is HTML
   typeof HTMLVideoElement !== 'undefined' && node instanceof HTMLVideoElement
 
 export function ThemeBackground() {
-  const saved = usePrefs(s => s.customBackground)
   const preview = usePrefs(s => s.backgroundPreview)
-  const background = preview === undefined ? saved : preview
+  // 品牌背景是构建期的普通 URL（不是 wallpaper: 引用），不能塞进 prefs.customBackground：
+  // isCustomBackground 只接受 data URL 或 wallpaper 引用，sanitize 会在启动时静默丢掉它。
+  const appearance = useEffectiveAppearance()
+  const background = preview === undefined ? appearance.background : preview
   const media = useWallpaperSource(background?.image, background?.rotation)
   const motion = media.kind !== 'static'
   const visual = media.url

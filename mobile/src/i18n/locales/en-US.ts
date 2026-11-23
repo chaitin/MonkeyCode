@@ -909,6 +909,7 @@ export const enUS = {
   },
   appearance: {
     accent: 'Accent color',
+    managedByOrg: 'Appearance is configured by {{name}} in this build',
     title: 'Appearance',
     noBackground: 'No background set',
     noImagePick: 'Picking images is not supported on this platform yet.',
@@ -1488,6 +1489,7 @@ export const enUS = {
     connection: 'Connection status',
     feedback: 'Report a problem',
     joinGroup: 'Join the chat group',
+    contact: 'Support',
     groupLinkFailed: 'Could not open the group link. Make sure the app is installed.',
     about: 'About and updates',
     checkUpdate: 'Check for updates',

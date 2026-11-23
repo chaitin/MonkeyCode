@@ -276,7 +276,13 @@ Var MonkeyAIIdentityFailure
 !macroend
 
 !macro customHeader
-  !insertmacro MonkeyAILangStrings "MonkeyAI" "百智办公" MonkeyAIUpdate
+  ; 品牌名由 OEM 包装层定义（scripts/oem.mjs 生成 brand-installer.nsh）；
+  ; 未定义时回落到现网名称，保证 default profile 与直接打包的行为完全一致。
+  !ifdef MONKEYAI_BRAND_EN
+    !insertmacro MonkeyAILangStrings "${MONKEYAI_BRAND_EN}" "${MONKEYAI_BRAND_ZH}" MonkeyAIUpdate
+  !else
+    !insertmacro MonkeyAILangStrings "MonkeyAI" "百智办公" MonkeyAIUpdate
+  !endif
   !ifndef BUILD_UNINSTALLER
   Function MonkeyAIInstFilesPre
     ${IfNot} ${isUpdated}

@@ -16,11 +16,13 @@ import { useSettings } from '@/features/settings/store'
 import { LOCALES, selectLocale } from '@/shared/i18n'
 import { errorMessage } from '@/shared/errors'
 import { usePrefs, type Theme } from '@/shared/prefs/store'
+import { useBranding } from '@/entities/branding/useBranding'
 import { revealTheme, themeRevealOrigin } from '@/shared/theme/theme-transition'
 import { host } from '@/services/host'
 import { InterfaceSizeControl } from './InterfaceSizeControl'
 import { BackgroundControl } from './BackgroundControl'
 import { AccentControl } from './AccentControl'
+import { oemBrand } from '@/entities/branding/oem'
 import { AccountSection } from './sections/AccountSection'
 import { DeviceDirectorySection } from './sections/DeviceDirectorySection'
 import { BillingRefresh, BillingSection } from './sections/BillingSection'
@@ -71,6 +73,7 @@ function DeviceDisplaySettings() {
 function AppearanceSection() {
   const { t, i18n } = useTranslation()
   const theme = usePrefs((s) => s.theme)
+  const brand = oemBrand()
   const wideChat = usePrefs(s => s.wideChat)
   const locale = i18n.language
   const update = usePrefs((s) => s.update)
@@ -90,8 +93,14 @@ function AppearanceSection() {
           ))}
         </div>
       </section>
-      <AccentControl />
-      <BackgroundControl />
+      {/* 锁定时整块不渲染：灰显会让用户反复点，隐藏 + 一句说明更省支持成本。 */}
+      {!brand.allowUserAccent || !brand.allowUserBackground ? (
+        <p className="text-xs text-muted-foreground">
+          {t('settings.appearance.managedByOrg', { name: brand.names['zh-CN'], defaultValue: '本版本外观由 {{name}} 统一配置' })}
+        </p>
+      ) : null}
+      {brand.allowUserAccent && <AccentControl />}
+      {brand.allowUserBackground && <BackgroundControl />}
       {host.kind === 'electron' && <InterfaceSizeControl />}
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.chatWidth')}</h3>

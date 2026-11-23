@@ -107,6 +107,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `gen-go-methods.mjs`：直接读取协议源定义，同步方法 JSON 与 Go 参数表；--check 同时核对两份产物，防止旧 JSON 和旧 Go 表相互验证。
 - `harmony-hap-dep-seed.mjs`：把镜像里的 Electron OHOS 运行时、编译好的随包二进制、web/dist 与 desktop/out 铺进 harmony/，按 package-manifest 的路径复制原生产物，应用 harmony/patches 补丁并核对 libs 清单。逐语言校验鸿蒙桌面首启正文的文件、语言与书写方向，按实际权限声明补齐十语系统提示。
 - `harmony-hap-sign.mjs`：鸿蒙签名；保留单 HAP 模板签名，双 HAP 使用官方 multiApp 组包并签外层；unsigned 双端模式仍生成 .app。
+- `oem.mjs`：OEM 注入的唯一入口。`verify` 校验 profile（结构、素材规格、URL 规则、受限 Markdown 白名单），`apply` 按 target 生成桌面注入产物（oem/generated/，已 gitignore）或原地写入手机三端原生资源，`restore` 还原手机端 tracked 文件，`list` 列出可用 profile。桌面只写 generated，手机写 tracked 文件并由 restore 兜底。
+- `oem-constants.mjs` / `oem-constants.d.mts`：构建期常量接缝。读 oem/generated/<brand>/brand.json 并给 Vite、electron-vite 与 vitest 内联；profile 缺失时回落到现网默认值，保证开发态与未接入时行为一致。
 - `is-main.mjs`：按真实路径判断模块是否作为命令入口执行；各脚本共用，经软链调用也不会静默跳过。
 - `layer-allowlist.json`：本目录的配置或资源文件。
 - `model-brand-icons.mjs`：把用到的品牌图标从 @lobehub/icons-static-svg 抽成内联字符串。

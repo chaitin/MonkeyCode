@@ -1063,6 +1063,7 @@ export const zhCN = {
   },
   appearance: {
     accent: '主题色',
+    managedByOrg: '本版本外观由 {{name}} 统一配置',
     title: '外观与显示',
     noBackground: '尚未设置背景',
     noImagePick: '当前平台暂不支持选择图片。',
@@ -1641,6 +1642,7 @@ export const zhCN = {
     connection: '连接状态',
     feedback: '反馈问题',
     joinGroup: '加入交流群',
+    contact: '技术支持',
     groupLinkFailed: '无法打开加群链接，请确认已安装对应 App',
     about: '关于与更新',
     checkUpdate: '检查更新',

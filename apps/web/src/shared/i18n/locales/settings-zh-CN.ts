@@ -203,6 +203,7 @@ export const settingsZh = {
     actionFailed: '账号操作失败',
   },
   appearance: {
+    managedByOrg: '本版本外观由 {{name}} 统一配置',
     background: '自定义背景',
     backgroundHint: '默认无背景。上传后居中铺满，动图和视频会静音循环，只存在本机。界面透明度控制面板透出多少壁纸，壁纸本身不变，不影响画布和预览。',
     backgroundLimits: 'PNG、JPEG、WebP、GIF，最大 20 MB；MP4、WebM，最大 30 MB、30 秒',

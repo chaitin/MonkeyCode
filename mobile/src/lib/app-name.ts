@@ -6,8 +6,11 @@
  */
 
 /** 中文变体统一用中文名，与 Android 的 values-zh-rCN / rTW / rHK 三份资源一致。 */
-export const NAME_ZH = '百智办公';
-export const NAME_DEFAULT = 'MonkeyAI';
+import { OEM } from '../oem';
+
+// 名字来自构建期 OEM 常量（Babel 内联的 APP_OEM_JSON）；默认 profile 仍是「百智办公 / MonkeyAI」。
+export const NAME_ZH = OEM.names['zh-CN'];
+export const NAME_DEFAULT = OEM.names['en-US'];
 
 /**
  * 从 locale 推断应用名。

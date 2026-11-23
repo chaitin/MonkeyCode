@@ -888,6 +888,7 @@ export const thTH = {
     checkingServer: 'กำลังตรวจสอบเซิร์ฟเวอร์…',
   },
   appearance: {
+    managedByOrg: 'รูปลักษณ์ในเวอร์ชันนี้กำหนดโดย {{name}}',
     accent: 'สีเน้น',
     title: 'รูปลักษณ์และการแสดงผล',
     noBackground: 'ยังไม่ได้ตั้งพื้นหลัง',
@@ -1468,6 +1469,7 @@ export const thTH = {
     connection: 'สถานะการเชื่อมต่อ',
     feedback: 'แจ้งปัญหา',
     joinGroup: 'เข้ากลุ่มแชท',
+    contact: 'การสนับสนุน',
     groupLinkFailed: 'เปิดลิงก์กลุ่มไม่ได้ ตรวจสอบว่าติดตั้งแอปที่เกี่ยวข้องแล้ว',
     about: 'เกี่ยวกับและการอัปเดต',
     checkUpdate: 'ตรวจสอบอัปเดต',

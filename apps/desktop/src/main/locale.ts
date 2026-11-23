@@ -9,8 +9,57 @@ import { defaultBranding, resolveDesktopLocale, type DesktopLocale } from '@monk
 
 export type Locale = DesktopLocale
 
+export interface OemBrand {
+  id: string
+  names: Record<'zh-CN' | 'en-US', string>
+  tagline: Record<'zh' | 'en', string>
+  comment: Record<'zh' | 'en', string>
+  team: Record<'zh' | 'en', string>
+  accent: string | null
+  allowUserAccent: boolean
+  allowUserBackground: boolean
+  winkLogo: boolean
+  serverUrl: string | null
+  updateUrl: string | null
+  support: { zh: string; en: string } | null
+  background: { opacity: number; blur: number; hasImage: boolean } | null
+}
+
+declare const __MONKEYAI_OEM__: OemBrand
+
+/** 现网默认值；构建期未注入时（测试、浏览器）用它，保证默认行为不变。 */
+export const DEFAULT_OEM: Readonly<OemBrand> = {
+  id: 'default',
+  names: { 'zh-CN': '百智办公', 'en-US': 'MonkeyAI' },
+  tagline: { zh: '企业级 AI 办公工作台', en: 'Enterprise AI Workspace' },
+  // 现网 .desktop 的 Comment 与 tagline 文案不同（Workbench vs Workspace），按原样保留。
+  comment: { zh: '企业 AI 办公工作台', en: 'Enterprise AI Workbench' },
+  team: { zh: '', en: '' },
+  accent: null,
+  allowUserAccent: true,
+  allowUserBackground: true,
+  winkLogo: true,
+  serverUrl: null,
+  updateUrl: null,
+  support: null,
+  background: null,
+}
+
+/** 构建期注入的 OEM 常量；没有注入时回落到现网默认值。 */
+export function oemBrand(): Readonly<OemBrand> {
+  return typeof __MONKEYAI_OEM__ === 'undefined' ? DEFAULT_OEM : __MONKEYAI_OEM__
+}
+
+// 产品名跟文案语言走。由构建期注入的 OEM 常量提供：
+// 默认 profile 是「百智办公 / MonkeyAI」，OEM profile 则是客户品牌。
+// 包名、数据目录、协议头这些标识符不随品牌变，这里只管用户看见的名字。
+// 经 oemBrand() 取值：Node 测试把本文件转译后在自定义 require 里执行，
+// 那里没有 electron-vite 的 define，直接引用会抛 ReferenceError。
+
+
 export function productName(locale: Locale): string {
-  return defaultBranding(locale).productName
+  const brand = oemBrand()
+  return brand.id === 'default' ? defaultBranding(locale).productName : brand.names[locale.startsWith('zh') ? 'zh-CN' : 'en-US']
 }
 
 export function resolveLocale(preferred: unknown, system: string, preview = true): Locale {

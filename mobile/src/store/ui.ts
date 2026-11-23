@@ -12,6 +12,7 @@ import { resolvePrivateImageUri } from '../native/file-transfer';
 
 import { asLocale, initialLocale, type Locale } from '../i18n';
 import { DEFAULT_ACCENT, type AccentName } from '../ui/palettes';
+import { OEM } from '../oem';
 import {
   DEFAULT_DISPLAY_SCALE,
   asDisplayScale,
@@ -24,6 +25,10 @@ import { isDevBuild } from '../lib/android-device-info';
 export const UI_KEYS = {
   themeMode: 'ui.themeMode',
   accent: 'ui.accent',
+  /** 用户是否手动改过强调色；锁定的 OEM 包不看这个值，也不写它 */
+  accentUserSet: 'ui.accentUserSet',
+  /** 用户是否手动设置或清空过背景；与 accentUserSet 同构 */
+  chatBackgroundUserSet: 'ui.chatBackgroundUserSet',
   motionReduced: 'ui.motionReduced',
   /**
    * 用户是否手动改过「精简动效」。
@@ -141,6 +146,10 @@ export interface UIState {
   activeMachineId: string | null;
   /** activeMachineId 属于哪个账号（`serverUrl#userId`）；换账号时据此清空 */
   activeMachineAccount: string | null;
+  /** 用户是否手动改过强调色；OEM 锁定时不写也不读 */
+  accentUserSet: boolean;
+  /** 用户是否手动设置或清空过背景 */
+  chatBackgroundUserSet: boolean;
   /** 是否已经看过首次启动的功能介绍 */
   introSeen: boolean;
   /**
@@ -186,6 +195,8 @@ const DEFAULT_STATE: UIState = {
   locale: initialLocale(),
   activeMachineId: null,
   activeMachineAccount: null,
+  accentUserSet: false,
+  chatBackgroundUserSet: false,
   introSeen: false,
   sessionGroupsCollapsed: {},
   drawerProjectsCollapsed: {},
@@ -241,6 +252,8 @@ export function loadUI(): Promise<void> {
       const map = await AsyncStorage.getMany([
         UI_KEYS.themeMode,
         UI_KEYS.accent,
+        UI_KEYS.accentUserSet,
+        UI_KEYS.chatBackgroundUserSet,
         UI_KEYS.motionReduced,
         UI_KEYS.motionReducedUserSet,
         UI_KEYS.activeMachineId,
@@ -293,6 +306,8 @@ export function loadUI(): Promise<void> {
           : initialLocale(),
         activeMachineId: map[UI_KEYS.activeMachineId] || null,
         activeMachineAccount: map[UI_KEYS.activeMachineAccount] || null,
+        accentUserSet: map[UI_KEYS.accentUserSet] === '1',
+        chatBackgroundUserSet: map[UI_KEYS.chatBackgroundUserSet] === '1',
         introSeen: map[UI_KEYS.introSeen] === '1',
         sessionGroupsCollapsed: parseCollapsed(map[UI_KEYS.sessionGroups]),
         drawerProjectsCollapsed: parseCollapsedScopes(
@@ -378,14 +393,17 @@ export function setThemeMode(mode: ThemeMode): void {
 
 export function setAccent(accent: AccentName): void {
   if (state.accent === accent) return;
-  state = { ...state, accent };
+  // 锁定的 OEM 包不记录「用户改过」：否则换回可编辑构建时会被误判成显式选择。
+  state = { ...state, accent, ...(OEM.allowUserAccent ? { accentUserSet: true } : {}) };
   persist(UI_KEYS.accent, accent);
+  if (OEM.allowUserAccent) persist(UI_KEYS.accentUserSet, '1');
   emit();
 }
 
 export function setChatBackground(value: string | null): void {
-  state = { ...state, chatBackground: resolvePrivateImageUri(value) };
+  state = { ...state, chatBackground: resolvePrivateImageUri(value), ...(OEM.allowUserBackground ? { chatBackgroundUserSet: true } : {}) };
   persist(UI_KEYS.chatBackground, value);
+  if (OEM.allowUserBackground) persist(UI_KEYS.chatBackgroundUserSet, '1');
   emit();
 }
 export function setUserMarkdown(value: boolean): void {

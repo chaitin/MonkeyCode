@@ -885,6 +885,7 @@ export const jaJP = {
     checkingServer: 'サーバーを確認しています…',
   },
   appearance: {
+    managedByOrg: 'このバージョンの外観は {{name}} が管理しています',
     accent: 'アクセントカラー',
     title: '外観と表示',
     noBackground: '背景は未設定',
@@ -1465,6 +1466,7 @@ export const jaJP = {
     connection: '接続状態',
     feedback: '問題を報告',
     joinGroup: 'チャットグループに参加',
+    contact: 'サポート',
     groupLinkFailed: 'グループのリンクを開けませんでした。対応アプリがインストールされているか確認してください。',
     about: '情報と更新',
     checkUpdate: '更新を確認',

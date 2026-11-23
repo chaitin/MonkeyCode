@@ -25,6 +25,7 @@ import { DISPLAY_SCALES, displayScaleLabel } from '../ui/scale';
 import type { Theme } from '../ui/theme';
 import { t } from '../i18n';
 import { useStyles, useTheme, type ThemeMode } from '../ui/ThemeProvider';
+import { OEM } from '../oem';
 /** 模式与标题用取值函数：常量表的 label 会在模块加载时就定下来，切语言不跟着变。 */
 const MODES: { key: ThemeMode; label: () => string }[] = [
   { key: 'follow', label: () => t('appearance.followSystem') },
@@ -143,6 +144,11 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
         testID="appearance-section-accent"
         padded
       >
+        {OEM.allowUserAccent ? null : (
+          <Text style={styles.muted} testID="appearance-accent-locked">
+            {t('appearance.managedByOrg', { name: OEM.names['zh-CN'] })}
+          </Text>
+        )}
         <View style={styles.colors}>
           {ACCENT_ORDER.map(key => (
             <SettingsButton
@@ -169,6 +175,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
           ))}
         </View>
       </SettingsSection>
+      {OEM.allowUserBackground ? (
       <SettingsSection label={t('appearance.customBackground')} padded>
         {ui.chatBackground ? (
           <View style={styles.backgroundPreview}>
@@ -263,6 +270,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
           </Text>
         ) : null}
       </SettingsSection>
+      ) : null}
       <SettingsSection
         label={t('appearance.scale')}
         value={displayScaleLabel(ui.displayScale)}

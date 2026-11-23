@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +23,7 @@ import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems, nodeWorkerFilesProblems } from './package-contents.mjs'
 import { binDirectoryProblems, binFiles, goPrograms, programFile, resourcesProblems, RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
+import { applyDesktop, writeBrandConstants, verifyProfile } from './oem.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
 import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
@@ -39,7 +40,7 @@ const { load: loadYaml } = require('js-yaml')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-export function packageCommands(project, target, feedUrl, notesFile, publisherName) {
+export function packageCommands(project, target, feedUrl, notesFile, publisherName, oemConfig) {
   const signingArgs = target.unsigned
     ? ['--config.forceCodeSigning=false', ...(target.os === 'mac' ? ['--config.mac.identity=null', '--config.mac.notarize=false', '--config.dmg.sign=false'] : []), ...(target.os === 'win' ? ['--config.win.signExecutable=false'] : [])]
     : target.os === 'mac' && !target.dir ? ['--config.forceCodeSigning=true', '--config.mac.type=distribution'] : []
@@ -65,7 +66,7 @@ export function packageCommands(project, target, feedUrl, notesFile, publisherNa
     { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', legacy ? 'build:win7' : 'build'] },
     { label: '检查 desktop 类型', cwd: desktop, args: ['--run', 'typecheck'] },
     { label: '构建 desktop', cwd: desktop, args: ['--run', 'build'] },
-    { label: '生成安装包', cwd: desktop, args: [join(desktop, 'node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...signingArgs, ...nameArgs, ...publisherArgs, ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
+    { label: '生成安装包', cwd: desktop, args: [join(desktop, 'node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...(oemConfig ? [`--config=${oemConfig}`] : []), ...signingArgs, ...nameArgs, ...publisherArgs, ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
   ]
 }
 
@@ -78,6 +79,27 @@ export function freeDiskBytes(path) {
 }
 
 const gib = bytes => `${(bytes / 1024 ** 3).toFixed(1)} GiB`
+
+
+/**
+ * 解析并生成 OEM 注入产物。
+ *
+ * 只有设置了 MONKEYAI_OEM_PROFILE 时才走 profile：默认路径完全不碰 oem/，
+ * 保证现网打包（包括发行 tag）与接入前逐字节一致。
+ */
+export async function resolveOem(project, target) {
+  const brand = process.env.MONKEYAI_OEM_PROFILE?.trim()
+  if (!brand) return null
+  const { problems, warnings, data } = await verifyProfile(brand, { strict: true })
+  for (const warning of warnings) console.warn(`[package] OEM 警告：${warning}`)
+  if (problems.length) throw new Error(`OEM profile 校验失败：\n  ${problems.join('\n  ')}`)
+  mkdirSync(join(project, 'oem/generated', brand), { recursive: true })
+  writeBrandConstants(brand, data)
+  const result = await applyDesktop(brand, data)
+  if (target.os === 'mac' && !result.hasIcns) throw new Error('macOS 目标需要 iconutil 生成 .icns；请在 macOS 上打包，或先在本机生成 icons/icon-mac.icns')
+  console.log(`[package] OEM：${brand}（${data.names.zh} / ${data.names.en}）`)
+  return { brand, ...result }
+}
 
 export function verifyDiskSpace(project, minimum = MINIMUM_FREE_BYTES, free = freeDiskBytes) {
   const available = free(join(project, 'apps/desktop'))
@@ -459,6 +481,7 @@ async function main() {
   const win7Inputs = verifyWin7BuildInputs(root, target)
   console.log(`[package] 目标：${target.os}-${target.arch}`)
   verifyDiskSpace(root)
+  const oem = await resolveOem(root, target)
   const release = Boolean(feed)
   const { version } = JSON.parse(readFileSync(join(desktopDirectory(root, target), 'package.json'), 'utf8'))
   if (release) {
@@ -472,7 +495,8 @@ async function main() {
       : '[package] 未配置签名平台：Windows 产物不签名，只能本地试装')
   }
   const notes = releaseNotesFile(root, process.env.MONKEYAI_RELEASE_NOTES, release)
-  const commands = packageCommands(root, target, feed, notes, signing.publisherName)
+  // OEM profile：格式化后的打包配置在 resolveOem 里生成，这里只取路径。
+  const commands = packageCommands(root, target, feed, notes, signing.publisherName, oem?.configFile)
   if (target.flavor === 'win7' && !(win7Inputs.MONKEYAI_WIN7_RIPGREP_DIR && win7Inputs.MONKEYAI_WIN7_OFFICE_DIR)) {
     console.log('[package] 准备 Win7 Rust 工具链')
     execFileSync(process.execPath, [join(root, 'scripts/prepare-win7-rust.mjs')], { cwd: root, stdio: 'inherit', env: buildEnvironment() })
@@ -482,7 +506,8 @@ async function main() {
   // 构建子进程拿不到签名与公证凭据；只有最后的 electron-builder 用完整环境
   const run = ({ label, cwd, args }, env = buildEnvironment()) => {
     console.log(`[package] ${label}`)
-    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: { ...env, ...win7Inputs } })
+    // 前端与桌面的构建进程都要拿到 OEM profile：Vite 与 electron-vite 在构建期内联常量。
+    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: { ...env, ...win7Inputs, ...(oem ? { MONKEYAI_OEM_PROFILE: oem.brand } : {}) } })
     if (label === '编译浏览器连接') {
       const helper = join(binaryDirectory(root, target), programFile('monkeyai-browser-host', target.os))
       if (!binaryMatchesTarget(helper, target)) throw new Error(`浏览器连接组件的平台或架构不匹配：${helper}`)

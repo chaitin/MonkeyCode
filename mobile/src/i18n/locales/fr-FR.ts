@@ -929,6 +929,7 @@ export const frFR = {
     checkingServer: 'Vérification du serveur…',
   },
   appearance: {
+    managedByOrg: "L'apparence est configurée par {{name}} dans cette version",
     accent: 'Couleur d\'accent',
     title: 'Apparence',
     noBackground: 'Aucun fond défini',
@@ -1509,6 +1510,7 @@ export const frFR = {
     connection: 'État de la connexion',
     feedback: 'Signaler un problème',
     joinGroup: 'Rejoindre le groupe de discussion',
+    contact: 'Assistance',
     groupLinkFailed: 'Impossible d\'ouvrir le lien du groupe. Vérifiez que l\'application est installée.',
     about: 'À propos et mises à jour',
     checkUpdate: 'Vérifier les mises à jour',

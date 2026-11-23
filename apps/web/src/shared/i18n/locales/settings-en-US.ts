@@ -204,6 +204,7 @@ export const settingsEn = {
     actionFailed: 'Account action failed',
   },
   appearance: {
+    managedByOrg: 'Appearance is configured by {{name}} in this build',
     background: 'Custom background',
     backgroundHint: 'No background by default. Uploaded media fills the window from the center. GIFs and videos loop muted and stay on this device. Interface transparency controls how much wallpaper the panels let through; the media itself stays unchanged. Canvas and previews stay unchanged.',
     backgroundLimits: 'PNG, JPEG, WebP or GIF, up to 20 MB; MP4 or WebM, up to 30 MB and 30 seconds',

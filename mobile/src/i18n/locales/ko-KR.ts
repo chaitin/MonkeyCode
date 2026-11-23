@@ -883,6 +883,7 @@ export const koKR = {
     checkingServer: '서버를 확인하는 중…',
   },
   appearance: {
+    managedByOrg: '이 빌드의 화면 구성은 {{name}}에서 관리합니다',
     accent: '강조 색',
     title: '화면과 표시',
     noBackground: '배경 없음',
@@ -1463,6 +1464,7 @@ export const koKR = {
     connection: '연결 상태',
     feedback: '문제 신고',
     joinGroup: '채팅 그룹 참여',
+    contact: '지원',
     groupLinkFailed: '그룹 링크를 열지 못했습니다. 해당 앱이 설치되어 있는지 확인하세요.',
     about: '정보 및 업데이트',
     checkUpdate: '업데이트 확인',
