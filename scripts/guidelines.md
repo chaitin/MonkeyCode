@@ -28,7 +28,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根下按 tag 和架构隔离的程序、许可与索引、CI 架构参数、无上传根时的归档回退、发布中重建输出的隔离及同名文件冲突。验证设计验收先于发布，GitHub 回退只归档 runtime。
 - `runtime-installer-config.mjs`：从公开下载根和单公钥生成安装配置；required 用于正式打包和发布预检，开发可缺省，错误不泄露密钥。
 - `runtime-installer-config.d.mts`：上述构建配置与正式发行必填选项的类型边界。
-- `test-runtime-install.mjs`：--arch 选择 x64/arm64，测试程序、Docker 平台和缓存保持一致；bash、tcsh 各用全新 systemd 容器验收完整生命周期；普通容器另验自动手动模式、直接启动和维护互斥；复用测试与发行物，不挂载宿主数据。
+- `test-runtime-install.mjs`：--arch 选择 x64/arm64，测试程序、Docker 平台和缓存保持一致，跨架构仿真为整组安装验收预留更长时限；bash、tcsh 各用全新 systemd 容器验收完整生命周期；普通容器另验自动手动模式、直接启动和维护互斥；复用测试与发行物，不挂载宿主数据。
 
 - `prepare-win7-acceptance.mjs`：使用同一锁定 SDK 生成 Root、PTY、VT 和生命周期探针；仅 Root 探针强制 Openat 回退，并注入目录查询参数错误，验证真实重试分支；连同锁定 WinPTY、官方 Electron、许可及摘要准备验收工具包。
 - `win7-acceptance.ps1`：PowerShell 2.0 验收入口；支持只执行 Go 终端原生探针，不使用发行主程序的 Node 模式。

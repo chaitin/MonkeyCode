@@ -36,7 +36,7 @@ jobs:
       matrix:
         arch: [x64, arm64]
     runs-on: [self-hosted, linux, x64]
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.arch == 'arm64' && 65 || 45 }}
     env:
       RUNTIME_ARCH: ${{ matrix.arch }}
     steps:
