@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
- * [OUTPUT]: 验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
+ * [OUTPUT]: 知识库详情 403 显示设备访问指引。验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
  * [POS]: 界面错误文案的集成回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,6 +47,19 @@ test('remote size and configuration conflicts use localized actionable messages'
     const displayed = errors.friendlyError({ message: 'Invalid params', data: { reason: code } }, t)
     assert.notEqual(displayed, code)
     assert.ok(/[\u4e00-\u9fff]/.test(displayed))
+  }
+})
+
+test('知识库详情 403 在即时错误和恢复记录中说明设备访问限制', () => {
+  const url = 'https://kb.example.test/api/v1/kb/18ba59d8-3142-47b4-a190-486f170dd8b3'
+  const denied = `GET ${url}: HTTP 403`
+  for (const failure of [new Error(denied), { message: 'Internal error', data: { details: denied } }]) {
+    assert.equal(errors.friendlyError(failure, t), zhCN.settings.knowledgeBases.selectionDenied)
+  }
+  const prefixed = denied.replace('/api/', '/team/monkeyai/api/')
+  assert.equal(errors.friendlyError(prefixed, t), zhCN.settings.knowledgeBases.selectionDenied)
+  for (const other of [`GET ${url}: HTTP 500`, `POST ${url}: HTTP 403`, `GET ${url}/documents: HTTP 403`]) {
+    assert.equal(errors.friendlyError(other, t), other)
   }
 })
 

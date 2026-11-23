@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
  * [OUTPUT]: 根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 上游模型响应按 JSON 的 error/message 解包并保留原文，提示更换已失效的图片模型；运行时 model_unavailable 提示更换模型或刷新目录。
- * [POS]: 界面错误展示边界。会话通知和转录共用模型重试摘要，调用方保留诊断原文。
+ * [POS]: 界面错误展示边界。知识库详情读取被拒时显示设备访问提示。会话通知和转录共用模型重试摘要，调用方保留诊断原文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { ErrorCode, errorCode, imageCapabilityFailure } from '@monkeyai/protocol'
@@ -333,6 +333,7 @@ export function friendlyError(error: unknown, t: TranslateError): string {
   const key = code && CODE_KEYS[code]
   if (key) return t(key)
   if (REASON_KEYS[message]) return t(REASON_KEYS[message])
+  if (/^GET https?:\/\/[^/?#\s]+(?:\/[^?#\s]*)?\/api\/v1\/kb\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}: HTTP 403$/i.test(message)) return t('settings.knowledgeBases.selectionDenied')
   if (/^skill_(?:not_found|unavailable|download_failed|checksum_mismatch|version_changed)(?::|$)/.test(message)) return t('capabilities.issues.skillUnavailable')
   const unsupported = message.match(/thinking effort "([^"]+)" is not supported by this model \(supported: ([^)]+)\)/)
   if (unsupported) {
