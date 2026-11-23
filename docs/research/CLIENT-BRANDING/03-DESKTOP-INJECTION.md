@@ -93,20 +93,70 @@ declare const __MONKEYAI_OEM__: OemBrand
 > 零改动。但它的 Node 测试（`apps/desktop/scripts/branding.test.mjs`）要能加载这个模块，
 > 所以文件里必须给一个 `typeof __MONKEYAI_OEM__ !== 'undefined'` 的运行时兜底。
 
-### 服务端覆盖保持
+### 服务端覆盖：三字段统一三态，且必须先识别「未配置」
 
-`useBranding.ts:23` 现在只对 `productName` 做「服务器留空则回落」。要扩到团队名：
+`useBranding.ts:23` 现在只对 `productName` 做「服务器留空则回落」，`workspaceName` 与 `logoDataUrl` 都直接采用服务端值。
+而服务端在**未配置**时返回的是非空默认值（`workspace_name = "Monkey AI"`、`product_name = "MonkeyAI"`，见
+`internal/identity/branding.go:14-15`），所以 OEM 包连到一台没配品牌的服务器，界面会显示「MonkeyAI / Monkey AI」而不是客户品牌。
+
+合并逻辑要同时做两件事：**识别「未配置」** + **三字段都回落**。
 
 ```ts
-const merged = {
-  productName: stored.productName || fallback.productName,
-  workspaceName: stored.workspaceName || fallback.workspaceName,
-  ...(stored.logoDataUrl ? { logoDataUrl: stored.logoDataUrl } : {}),
+// apps/web/src/entities/branding/merge.ts（新增，纯函数，便于单测）
+
+/** 服务端「未配置」时返回的内置值；与服务端 defaultProductName / defaultWorkspaceName 对齐。
+ *  这是过渡方案：服务端改为返回空串后，这张表可以整体删除。 */
+const SERVER_DEFAULTS = {
+  productName: ['monkeyai', '百智办公'],
+  workspaceName: ['monkey ai'],
+}
+
+export function mergeBranding(stored: Readonly<Branding> | undefined, fallback: Readonly<Branding>): Branding {
+  if (!stored) return fallback
+  const productName = stored.productName.trim()
+  const workspaceName = stored.workspaceName.trim()
+  return {
+    // 服务端值与内置默认相同时视为「没配」，回落构建期值
+    productName: productName && !SERVER_DEFAULTS.productName.includes(productName.toLowerCase())
+      ? stored.productName : fallback.productName,
+    workspaceName: workspaceName && !SERVER_DEFAULTS.workspaceName.includes(workspaceName.toLowerCase())
+      ? stored.workspaceName : fallback.workspaceName,
+    // Logo 只在服务端真的给了可用图片时覆盖
+    ...(stored.logoDataUrl ? { logoDataUrl: stored.logoDataUrl } : {}),
+  }
 }
 ```
 
-⚠️ 这会改变现有行为：以前服务器返回空团队名时界面隐藏团队名，改后会显示 OEM 团队名。
-对 `default` profile（`team` 为空串）行为不变，所以不影响现网。
+`useBranding` 改为调用它，`branding` 恒为非空（`fallback` 保底），调用方不再需要判空。
+
+⚠️ 三点：
+
+1. **比较用小写。** 服务端存的是管理员输入的原文，可能写成 `MonkeyAI` / `monkeyai` / `Monkey AI`，逐字比较会漏。
+2. **`logoDataUrl` 用展开而非三元表达式。** 服务端没 Logo 时保持 `fallback` 的字段缺失语义，不要写成 `logoDataUrl: undefined`——
+   那会让「有没有 Logo」这个判断从 `'logoDataUrl' in branding` 变成永远为真。
+3. **`fallback` 的来源不变**，仍是 `defaultBranding(locale)`（`packages/host-bridge/src/branding.ts`），它已经读了 `__MONKEYAI_OEM__`。
+
+### D1.1 构建期 Logo 与 `winkLogo`
+
+`BrandLogo.tsx:9-10` 硬编码 `@monkeyai/ui/assets/logo.png`，与 profile 无关。改为：
+
+```tsx
+// 构建期 Logo 由 Vite emitFile 产出到 /oem/logo.png（与背景图同一通道）
+const OEM_LOGO = __MONKEYAI_OEM_BACKGROUND__ ? '/oem/logo.png' : null
+```
+
+| 情形 | 显示 |
+|---|---|
+| 服务端 `logoDataUrl` 可用 | 服务端 Logo |
+| 服务端无 Logo / 解码失败 | 构建期 Logo（`/oem/logo.png`）；无 profile 时退回内置 `logo.png` |
+| `winkLogo: false` | 不切换 `logo-wink.png`，悬停无变化（桌面独有；手机无此动效） |
+
+⚠️ `winkLogo` 目前**声明了但从未被读取**（`apps/web/src/entities/branding/oem.ts:16` 有字段，`BrandLogo` 里没有消费）——
+这一项要一并接上，否则 `brand.json` 里写 `false` 不会生效，而文档已经承诺了它。
+
+⚠️ `BrandLogo` 的 `key={logoDataUrl || 'default'}` 要扩成包含构建期 Logo 的来源标识，否则从「无服务端 Logo」切到「有」时，
+`onError` 记下的 `failedSource` 会让新图直接跳过（现有逻辑只记服务端 URL）。
+
 
 ## 3.2 D2：Electron 主进程
 

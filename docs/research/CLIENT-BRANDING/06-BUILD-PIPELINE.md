@@ -91,7 +91,7 @@ B 的代价是每个客户一个长期分支，维护成本高。首版建议 A�
 
 ## 6.5 产物门禁
 
-现有门禁（`scripts/package.mjs` 尾部 `:511-537`）之外，OEM 需要四道：
+现有门禁（`scripts/package.mjs` 尾部 `:511-537`）之外，OEM 需要五道：
 
 ### G1：profile 与素材（打包前）
 
@@ -134,8 +134,14 @@ if (packed.id !== brand) throw new Error(`产物里的品牌是 \${packed.id}，
 | Android | `aapt dump badging` 的 `application-label` |
 | HarmonyOS | HAP 内 `module.json` + `resources.index` |
 
-G4 是唯一能证明「装出来的确实是这个客户品牌」的检查。建议至少先做 Android 与桌面——
-这两端的读回工具项目里都已经有了。
+### G5：应用内三态（可选但建议）
+
+起一个**未配置品牌**的服务端（或 stub 返回 `MonkeyAI` / `Monkey AI`），用 OEM 包连上去，断言界面显示的是 profile 的品牌，不是服务端的默认值。
+
+这一条只能靠端到端跑一次，单测覆盖不到「服务端返回默认值」这个具体形态。
+
+G4 是唯一能证明「装出来的确实是这个客户品牌」的检查；G5 是唯一能证明「服务端没配品牌时不会露出厂商默认值」的检查。
+建议至少先做 Android 与桌面——这两端的读回工具项目里都已经有了。
 
 ## 6.6 本地等价命令
 
@@ -162,13 +168,19 @@ cd ../.. && node scripts/oem.mjs restore --target mobile
 | `scripts/package-config.mjs` | `resolveUpdateFeed` 的调用方增加 OEM 兜底 | 见 6.2 |
 | `scripts/package-manifest.mjs` | `COMMON_ENTRIES` 加 `oem-manifest.json` | G2 |
 | `scripts/brand.mjs` | 增加 `--source` / `--out` | D5 |
-| `apps/web/vite.config.ts` | OEM 插件（define + emitFile） | D1 |
+| `apps/web/vite.config.ts` | OEM 插件（define + emitFile：背景图与 `logo.png`） | D1 |
 | `apps/web/src/oem/types.d.ts` | 新增类型声明 | D1 |
 | `apps/desktop/electron.vite.config.ts` | 增加 `__MONKEYAI_OEM__` define | D2 |
 | `apps/desktop/src/main/locale.ts` | 读注入值 | D2 |
 | `apps/desktop/src/main/desktop-entry.ts` | `NAME_ZH` / `COMMENT` 读注入值 | D2 |
 | `apps/desktop/src/main/index.ts` | `setupUpdater` 的 `override` 增加 `__MONKEYAI_OEM__.updateUrl` 兜底 | D6 |
 | `apps/web/src/features/auth/servers.ts` | `DEFAULT_SERVER_URL` 读注入值 | D6 |
+| `apps/web/src/entities/branding/merge.ts` | **新增**：三态合并（含服务端内置默认集合判定） | 00 §1.3 |
+| `apps/web/src/entities/branding/useBranding.ts` | 改为调用 `mergeBranding`，恒返回非空 | 00 §1.3 |
+| `apps/web/src/entities/branding/BrandLogo.tsx` | 接受构建期 Logo；接上 `winkLogo` | 03 §D1.1 |
+| `mobile/src/api/branding.ts` | `parseBranding` 增加 `logo_url`（只解析，不下载） | 04 §4.4 |
+| `mobile/src/oem/branding-store.ts` | **新增**：产品名/团队名/Logo 三态 store + Logo 落盘缓存 | 04 §4.4 |
+| `mobile/src/store/account-groups.ts` | 团队名回落从 host 改为 OEM 团队名 | 04 §4.4 |
 | `apps/web/src/shared/support/SupportContacts.tsx` | 有 OEM 支持信息时渲染受限 Markdown | D7 |
 | `apps/web/src/shared/support/OemSupportMarkdown.tsx` | 新增：独立 customId 的受限渲染 | D7 |
 | `mobile/src/screens/SettingsScreen.tsx` | 新增联系方式分区；有支持信息时隐藏「加入交流群」 | 04 §4.6 |

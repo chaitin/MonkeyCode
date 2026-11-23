@@ -41,6 +41,7 @@ oem/
   },
   "accent": "#1F5FA9",
   "background": { "file": "background.webp", "opacity": 20, "blur": 3 },
+  "logo": { "file": "logo.png" },
   "allowUserAccent": false,
   "allowUserBackground": false,
   "winkLogo": false,
@@ -54,7 +55,7 @@ oem/
 | `id` | string | ✓ | profile 标识 | `^[a-z0-9][a-z0-9_-]*$`，且等于目录名 |
 | `names.zh` / `names.en` | string | ✓ | 应用显示名 | 1–32 字符；不得含 `"`、`$`、`{`、`}`、换行 |
 | `tagline.zh` / `tagline.en` | string | | 启动页标语 | 0–48 字符，同上字符限制 |
-| `team.zh` / `team.en` | string | | 应用内团队名兜底 | 0–64 字符；空串表示未指定 |
+| `team.zh` / `team.en` | string | | 应用内团队名的构建期值 | 0–64 字符；空串表示未指定，此时界面隐藏团队名 |
 | `server.url` | string \| null | | 默认服务器地址，登录页预填 | HTTPS（或 `http` + 本机回环）；无凭据、查询、片段；末尾不留斜杠；null 表示不预填 |
 | `update.url` | string \| null | | 客户端更新服务根目录 | HTTPS（或 `http` + 本机回环）；无凭据、查询、片段；**不得**带 `release*.json` 文件名；null 表示沿用环境变量 |
 | `support.zh` / `support.en` | string | | 技术支持联系方式（Markdown） | 每种语言 ≤ 8 KiB；只允许受限语法子集（见 2.8）；`support` 为 null 或字段缺失/空串时沿用内置联系卡片 |
@@ -62,9 +63,10 @@ oem/
 | `background.file` | string | | 背景图文件名 | 必须位于同目录；扩展名 `.webp` / `.png` / `.jpg` |
 | `background.opacity` | number | | 背景不透明度（百分比） | 0–100，默认 25 |
 | `background.blur` | number | | 模糊半径（px） | 0–20，默认 3 |
+| `logo.file` | string | | 应用内 Logo 文件名 | 必须位于同目录，`.png`；规格见 2.3.1；null 或缺失时由 `icon-1024.png` 派生 |
 | `allowUserAccent` | boolean | ✓ | 是否允许用户在设置里改强调色 | — |
 | `allowUserBackground` | boolean | ✓ | 是否允许用户改背景 | — |
-| `winkLogo` | boolean | | 应用内 Logo 是否保留悬停眨眼动效 | 默认 `true`（与现网一致） |
+| `winkLogo` | boolean | | 应用内 Logo 是否保留悬停眨眼动效 | 默认 `true`（与现网一致）；仅桌面有此动效 |
 | `identity.inherit` | boolean | ✓ | 是否沿用现网 appId / bundle id / scheme | 首版只支持 `true` |
 
 ### 五条字段设计取舍
@@ -105,6 +107,28 @@ oem/
 | `icon-foreground.png` | 1024×1024，RGBA，必须有透明区 | 鸿蒙分层图标前景；**主体满画布交付**，不要在脚本里缩到 2/3 |
 | `icon-background.png` | 1024×1024，RGB，不能有 alpha | 鸿蒙分层图标背景；有透明像素会被应用市场驳回 |
 | `background.webp` | ≤1600px 长边，≤1.4 MB | 桌面与手机的默认背景；超过上限会在运行时被丢弃 |
+| `logo.png` | 512×512，RGBA，透明背景 | **应用内 Logo 的构建期值**（桌面与手机同源）。缺省时由 `icon-1024.png` 派生，见 2.3.1 |
+
+### 2.3.1 应用内 Logo 走独立文件，不复用启动器图标
+
+应用内 Logo 与启动器图标是**两个不同尺寸场景的产物**，不能共用一份：
+
+| 用途 | 文件 | 规格 | 原因 |
+|---|---|---|---|
+| 启动器 / 安装包图标 | `icon-1024.png` → 各平台派生 | 1024，满幅，无透明边距 | 系统会自行裁圆角，留边距会让图标显小 |
+| 应用内 Logo | `logo.png` | 512，RGBA，透明背景 | 界面里是叠在背景色上的图形，必须能透出底色 |
+
+直接用启动器图标当应用内 Logo 有两个问题：方形底块在浅色/深色主题下都会露出硬边；1024 的满幅图缩到 24–32 px 的界面位置会糊成一团。
+
+生成规则（由 `oem:apply` 执行）：
+
+```text
+有 oem/<id>/logo.png  → 校验规格（512、RGBA、有透明区、≤256 KiB）后直接使用
+没有                  → 由 icon-1024.png 派生：等比缩到 512、不裁圆角、保持原有透明边缘
+                        客户图若是白底方图，派生结果会带白底块，oem:verify 给 warning 提示补 logo.png
+```
+
+派生统一复用 `scripts/brand.mjs` 的 `kind: 'tile'` 缩放路径，不新增图像算法。
 
 > 鸿蒙分层图标是应用市场审核 2.1.4.3.1 的硬性要求，因此**客户必须同时提供前景与背景两张**。
 > 这一项不能让客户省，逻辑与断言已在 `mobile/scripts/generate-harmony-icons.py:63-72`。
@@ -116,7 +140,7 @@ oem/
 | 级别 | 检查 |
 |---|---|
 | 基础（总是执行） | `brand.json` 可解析；`id` 与目录名一致；必填字段存在且类型正确；字符集与长度限制 |
-| 严格（`--strict`） | `accent` 为合法 hex；背景文件存在、扩展名合法、尺寸与体积在限内；三张图标源图规格正确（复用鸿蒙分层断言）；`names` 不含 NSIS 敏感字符；`server.url` / `update.url` 通过 URL 校验（见 2.7）；`support.*` 通过语法白名单（见 2.8） |
+| 严格（`--strict`） | `accent` 为合法 hex；背景文件存在、扩展名合法、尺寸与体积在限内；三张图标源图规格正确（复用鸿蒙分层断言）；`logo.png` 若存在则校验 512/RGBA/有透明区/≤256 KiB；`names` 不含 NSIS 敏感字符；`server.url` / `update.url` 通过 URL 校验（见 2.7）；`support.*` 通过语法白名单（见 2.8） |
 
 ```sh
 node scripts/oem.mjs verify --brand bankx --strict
@@ -417,6 +441,7 @@ oem:verify --strict 对 support 的检查
   "support": null,
   "accent": null,
   "background": null,
+  "logo": null,
   "allowUserAccent": true,
   "allowUserBackground": true,
   "winkLogo": true,
@@ -424,9 +449,29 @@ oem:verify --strict 对 support 的检查
 }
 ```
 
-验收标准：用 `default` 出包，与改动前的产物**逐文件摘要一致**（图标 PNG、NSH 展开结果、
-InfoPlist.strings、string.json 全都要一致）。这一条是后续所有分期工作的地基，
-任何偏差都说明注入逻辑改变了默认路径。
+验收标准：用 `default` 出包，与改动前的产物**逐文件摘要一致**（图标 PNG、NSH 展开结果、`InfoPlist.strings`、`string.json` 全都要一致）。
+这一条是后续所有分期工作的地基，任何偏差都说明注入逻辑改变了默认路径。
+
+### 2.9.1 三态合并对 default 的行为
+
+`default` 的 `team` 是空串、`names` 与现网一致，所以三态合并对现网**零影响**——但有两个具体情形要确认，否则会静默改掉现状：
+
+| 情形 | 改动前 | 改动后（default） | 是否算行为变化 |
+|---|---|---|---|
+| 服务端返回 `product_name = 百智办公` | 显示「百智办公」 | 判定为「等同内置默认」→ 用构建期值「百智办公」 | 否（结果相同） |
+| 服务端返回 `product_name = MonkeyAI`、界面语言中文 | 显示「MonkeyAI」 | 判定为默认 → 用构建期值「百智办公」 | **是** |
+| 服务端返回 `workspace_name = Monkey AI` | 显示「Monkey AI」 | 判定为默认 → 构建期 `team` 为空 → 隐藏该行 | **是** |
+| 服务端没配，取构建期 `team`（default 为空串） | 隐藏 | 隐藏 | 否 |
+
+中间两行是**有意的行为变化**，但会改变现网观感：没配品牌的老部署，原来显示「MonkeyAI / Monkey AI」，改后中文界面显示「百智办公」、团队名那行消失。
+
+两个选项：
+
+1. **（推荐）接受这两行变化。** 「服务端没配品牌时显示厂商默认名」本身就不是有意设计，而是默认值泄漏；改后才是正确的兜底。
+2. 若必须零变化，把默认集合判定做成构建期开关（`default` profile 关掉，OEM profile 打开）。代价是多一个配置项与一条分支。
+
+⚠️ 无论选哪个，**必须在 CI 里跑一次 G5**（见 [06 §6.5](06-BUILD-PIPELINE.md)）——这两种情形单测都覆盖不到真实观感。
+
 
 > 冷知识：Electron 的 `app.getName()` 在打包后读的是 `package.json` 的 `name` 或
 > `productName`，而系统钥匙串用它给条目命名——所以"只改显示名"这条路能成立，

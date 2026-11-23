@@ -170,8 +170,7 @@ OEM 校验直接复用这两条。**客户必须同时提供前景与背景两�
 
 ### 注入方式：复用现有 Babel 内联
 
-`mobile/babel.config.js:16-21` 已经把 `APP_BUILD_MODE` / `APP_VERSION` / `APP_RELEASE_URL`
-内联成字面量（Hermes 没有完整的 `process` 实现）。加一项即可：
+`mobile/babel.config.js:16-21` 已经把 `APP_BUILD_MODE` / `APP_VERSION` / `APP_RELEASE_URL` 内联成字面量（Hermes 没有完整的 `process` 实现）。加一项即可：
 
 ```js
 const values = {
@@ -182,26 +181,11 @@ const values = {
 }
 ```
 
-消费侧新建 `mobile/src/oem.ts`：
-
-```ts
-export interface OemBrand {
-  id: string
-  names: { zh: string; en: string }
-  tagline: { zh: string; en: string }
-  team: { zh: string; en: string }
-  accent: string | null
-  allowUserAccent: boolean
-  allowUserBackground: boolean
-  backgroundModule: number | null
-}
-export const OEM: OemBrand = JSON.parse(process.env.APP_OEM_JSON || '{}')
-```
+消费侧 `mobile/src/oem.ts` 已经存在，`OEM` 常量可直接用。
 
 ### 背景图的静态引用
 
-Metro 只认静态 `require`，不能用运行时拼路径。做法：把背景图放在
-`mobile/assets/oem/background.png`（tracked 的默认图由 `oem:apply` 覆盖），
+Metro 只认静态 `require`，不能用运行时拼路径。做法：把背景图放在 `mobile/assets/oem/background.png`（tracked 的默认图由 `oem:apply` 覆盖），
 
 ```ts
 export const OEM_BACKGROUND = require('../assets/oem/background.png')
@@ -210,25 +194,64 @@ export const OEM_BACKGROUND_URI = Image.resolveAssetSource(OEM_BACKGROUND)?.uri 
 
 再喂给现有的 `ConversationBackground`（`mobile/src/components/ConversationBackground.tsx:79-87`）。
 
-⚠️ **技术风险最高的一项**：1.4 MB 静态图在 Android assets / iOS bundle / 鸿蒙 rawfile 三端的
-打包与读取行为需真机验证。建议首版只做 Android + iOS，鸿蒙降级为纯色/强调色。
+⚠️ **技术风险最高的一项**：1.4 MB 静态图在 Android assets / iOS bundle / 鸿蒙 rawfile 三端的打包与读取行为需真机验证。建议首版只做 Android + iOS，鸿蒙降级为纯色/强调色。
+
+### 应用内 Logo：与背景图同一套静态引用
+
+`oem:apply --target mobile` 把 profile 的 `logo.png`（见 02 §2.3.1）写到 `mobile/assets/oem/logo.png`，用静态 `require` 引入：
+
+```ts
+// mobile/src/oem/logo.ts
+export const OEM_LOGO = require('../../assets/oem/logo.png')
+```
+
+`default` profile 的 `assets/oem/logo.png` 就是现网的 `splash-icon.png` 副本（见 02 §2.9 的零行为变化要求）。
+
+⚠️ `splash-icon.png` 现在**不参与 OEM 注入**：它是一份独立的 tracked 文件，与 `oem/<id>/` 无关。
+所以定制包的首页与启动页至今显示的还是现网图标。这一项必须随本轮一起修，否则「应用内 Logo 有构建期值」这条只对桌面成立。
+
+### 三态取值：产品名、团队名、Logo
+
+手机端目前**只有构建期值**，服务端值从未被消费（`appName()` 只返回 `OEM.names`）。要补上服务端覆盖，按 00 §1.3 的三态规则：
+
+| 项 | 现状 | 改法 |
+|---|---|---|
+| 产品名 | `mobile/src/lib/app-name.ts:42` 的 `appName()` 只读 `OEM.names` | 新增 `mobile/src/oem/branding-store.ts`：`{ productName, workspaceName, logoUri }`，初值为 OEM 值；服务端值到达后按 §1.3 规则替换 |
+| 团队名 | `mobile/src/store/account-groups.ts:122` 失败时回落 **host 字符串** | 回落改为 OEM 团队名（`oemTeam()`，`mobile/src/oem.ts:69` 已就绪），host 只在 OEM 团队名也为空时使用 |
+| Logo | `TaskHomeContent.tsx:146`、`SplashScreen.tsx:97` 都 `require('../../assets/splash-icon.png')` | 改为读 store 的 `logoUri`；服务端 Logo 需先落盘再给 `Image`（`logo_url` 是网络地址，`Image` 不能直接用），见下 |
+
+### 手机端的 Logo 需要先下载并缓存
+
+桌面把服务端 Logo 转成 data URL 直接用（`packages/host-bridge/src/branding.ts` 的 `readLogo`）。手机不能照抄：
+
+| 约束 | 影响 |
+|---|---|
+| RN `Image` 不接受 8 MB 的 data URL | 会占用大量内存，且 Hermes 里 base64 解码慢 |
+| `logo_url` 带 `?v=` 版本号 | 可当作缓存键，换 Logo 自然失效 |
+| 现有 `mobile/src/lib/file-cache.ts` 已按 sha256 存文件 | 可直接复用，不需要新机制 |
+
+做法：`parseBranding` 只解析出 `logoUrl`（**不下载**），品牌 store 在后台把它下到 `file-cache`，成功后把本地 `file://` 给 `Image`。
+下载失败不改变当前显示（仍是构建期 Logo），下次进页面再试。
+
+⚠️ 这条链路是手机端新增的，`mobile/src/api/branding.ts:61` 的 `parseBranding` 目前只取两个名称字段，**不解析 `logo_url`**——
+且它的严格判定要求两个名称字段都是字符串，扩展时要保持这个边界（否则旧服务端会蒙混过关）。
 
 ### 逐项替换
 
 | 项 | 现状 | 改法 |
 |---|---|---|
-| JS 侧应用名 | `mobile/src/lib/app-name.ts:9-21` | `appName()` 读 `OEM.names`（按 locale 选 zh/en） |
+| JS 侧应用名 | `mobile/src/lib/app-name.ts:9-21` | 保留（启动器/系统层面用途），应用内显示改读品牌 store |
 | RN 配置名 | `mobile/app.json:2-3` 的 `displayName` | `oem:apply` 直接重写（Metro 读它） |
-| 上报客户端名 | `mobile/src/config.ts:28` `'MonkeyAI Mobile'` | 由 `OEM.names.en` 拼 |
-| 启动标语 | `src/i18n/locales/*.ts` 的 `app.tagline`（10 语言） | **不逐语言生成**：新增 `src/oem/tagline.ts` 覆盖 zh/en，其余语言回落 |
+| 上报客户端名 | `mobile/src/config.ts:28` | 由 `OEM.names.en` 拼（**不跟服务端**，避免上报口径随部署变化） |
+| 启动标语 | `src/i18n/locales/*.ts` 的 `app.tagline`（10 语言） | 新增 `src/oem/tagline.ts` 覆盖 zh/en，其余语言回落 |
 | 默认强调色 | `src/store/ui.ts:149` `DEFAULT_ACCENT` | 见 05 |
 | 默认背景 | `src/store/ui.ts:150` `null` | 见 05 |
 | 锁定开关 | 无 | 条件渲染，见 05 §5.4 |
-| 登录页默认服务器地址 | `mobile/src/screens/IntroScreen.tsx:94` `useState('')` | `useState(OEM.serverUrl ?? '')`；`lastServerUrl()` 回填仍优先 |
+| 登录页默认服务器地址 | `mobile/src/screens/IntroScreen.tsx:94` | `useState(OEM.serverUrl ?? '')`；`lastServerUrl()` 回填仍优先 |
 | 更新服务地址 | 由 `APP_RELEASE_URL` 注入（`mobile/src/build.ts:36`） | `oem:apply` 时把 `update.url` 写进构建环境 |
 
-`app-name.ts` 的文件头 `[PROTOCOL]` 已写明「改名时三处要同步：本文件、Android strings.xml、
-iOS InfoPlist.strings」。OEM 脚本必须**一次生成全部三处**，不能让人手改。
+`app-name.ts` 的文件头 `[PROTOCOL]` 已写明「改名时三处要同步：本文件、Android strings.xml、iOS InfoPlist.strings」。
+OEM 脚本必须**一次生成全部三处**，不能让人手改。
 
 ### 必须同步改 Babel 缓存键
 
@@ -243,6 +266,7 @@ api.cache.invalidate(() => `${APP_BUILD_MODE}:${APP_VERSION}:${APP_RELEASE_URL}`
 ```js
 api.cache.invalidate(() => `${APP_BUILD_MODE}:${APP_VERSION}:${APP_RELEASE_URL}:${APP_OEM_ID || 'default'}`)
 ```
+
 
 ## 4.5 默认服务器地址与更新源
 
