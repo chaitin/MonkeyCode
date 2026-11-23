@@ -24,7 +24,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
 - `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
 - `runtime-release.test.mjs`：验证两种架构的版本产物、单公钥验签、架构错配拒绝、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖。
-- `publish-runtime.mjs`：首次联网前复制并校验本次发行快照，上传期间不再读取可重建的输出目录，成功或失败都删除快照；按签名清单版本在共享根创建 `release/v<version>/runtime/linux/<arch>/`，--arch 默认 x64；上传不可覆盖的版本文件，遇到 HTTP 412 时从 WebDAV 流式读取已有文件并校验大小和 SHA-256；配置专用上传根时核验公开下载后更新同目录 latest.json，沿用共享根时先读取公开索引检查版本，再暂存程序、许可和索引。
+- `publish-runtime.mjs`：首次联网前复制并校验本次发行快照，上传期间不再读取可重建的输出目录，成功或失败都删除快照；按签名清单版本在共享根创建目录，前缀与 `build.yml` 的 `defaultArtifactPrefix` 一致（tag 为 `release/`，main 为 `builds/main/`，其余分支为 `builds/manual/<分支 slug>/`），其下再接 `v<version>/runtime/linux/<arch>/`，--arch 默认 x64；`--design` 把同架构的设计组件按构建产物原名（`monkeyai-design-linux-<arch>.tar.gz`）放进同一个 `linux/<arch>/` 目录，版本隔离由上级 `v<version>` 承担，组件不在签名清单里所以只做同名同内容回读校验；上传不可覆盖的版本文件，遇到 HTTP 412 时从 WebDAV 流式读取已有文件并校验大小和 SHA-256；配置专用上传根时核验公开下载（runtime 与组件各自校验）后更新同目录 latest.json，沿用共享根时先读取公开索引检查版本，再暂存程序、许可、组件和索引。
 - `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根下按 tag 和架构隔离的程序、许可与索引、CI 架构参数、无上传根时的归档回退、发布中重建输出的隔离及同名文件冲突。分别验证单文件 runtime 与云设计组件的归档路径。
 - `runtime-installer-config.mjs`：从公开下载根和单公钥生成安装配置；required 用于正式打包和发布预检，开发可缺省，错误不泄露密钥。
 - `runtime-installer-config.d.mts`：上述构建配置与正式发行必填选项的类型边界。

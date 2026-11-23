@@ -58,6 +58,8 @@ async function fixture(t, { fallback = false, arch = 'x64' } = {}) {
   const manifest = createRuntimeRelease({ version, runtimeRevision: 'runtime', engineRevision: 'engine', binary, arch })
   writeFileSync(join(directory, runtimeChannelPath(arch)), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
   const environment = { MONKEYAI_UPDATE_BASE_URL: base + '/public', [fallback ? 'ARTIFACTS_WEBDAV' : 'MONKEYAI_RUNTIME_UPLOAD_URL']: base.replace('://', '://user:test-password@') + '/upload/', MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) }
+  // 共享根的前缀按触发方式推导，与 build.yml 同一套。默认按 tag 发行，用例可覆盖成 main 或分支。
+  Object.assign(environment, { GITHUB_REF_TYPE: 'tag', GITHUB_REF_NAME: 'v26.1019.7' })
   const next = (version, targetArch = arch) => {
     const binary = join(directory, runtimeArtifactPath(version, targetArch)), bytes = Buffer.from(data)
     bytes.writeUInt16LE(targetArch === 'arm64' ? 183 : 62, 18)
@@ -220,6 +222,8 @@ test('runtime 工作流按架构构建、验收和上传，分别归档 GitHub a
   const publish = job.steps.find(step => step.name === 'Publish and verify public downloads')
   assert.equal(publish.id, 'publish')
   assert.match(publish.run, /--arch "\$RUNTIME_ARCH"/)
+  // 设计组件与 runtime 同目录发布，镜像维护者只取一个目录。
+  assert.match(publish.run, /--design "dist\/cloud-design\/linux-\$RUNTIME_ARCH\/monkeyai-design-linux-\$RUNTIME_ARCH\.tar\.gz"/)
   const uploads = job.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'))
   const design = uploads.find(step => step.with.name === 'monkeyai-design-linux-${{ matrix.arch }}')
   assert.equal(design.with.path, 'dist/cloud-design/linux-${{ matrix.arch }}/*.tar.gz')
@@ -236,4 +240,44 @@ test('CI 未配置 WebDAV 时，发布入口成功返回 configured=false 供后
   const script = fileURLToPath(new URL('./publish-runtime.mjs', import.meta.url))
   execFileSync(process.execPath, [script, '--arch', 'arm64'], { env: { GITHUB_OUTPUT: output }, stdio: 'pipe' })
   assert.equal(readFileSync(output, 'utf8').trim(), 'configured=false')
+})
+
+test('共享根按触发方式选择前缀：main 进 builds/main，其余分支进 builds/manual/<slug>', async t => {
+  for (const [ref, prefix] of [['main', 'builds/main'], ['feat/Design Canvas', 'builds/manual/feat-Design-Canvas']]) {
+    const f = await fixture(t, { fallback: true })
+    const environment = { ...f.environment, GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: ref }
+    await publishRuntime(f.directory, { environment, log() {} })
+    const base = `${prefix}/v${f.manifest.version}/runtime/linux/x64`
+    assert.deepEqual([...f.files.keys()].sort(), [
+      `${base}/LICENSES-${f.manifest.version}.txt`,
+      `${base}/latest.json`,
+      `${base}/monkeyai-runtime-${f.manifest.version}-linux-x64`,
+    ])
+    // 分支构建不得落进正式发行目录。
+    assert.equal([...f.files.keys()].some(path => path.startsWith('release/')), false)
+  }
+})
+
+test('设计组件与 runtime 同目录发布，重跑不覆盖、内容被改则拒绝', async t => {
+  const f = await fixture(t, { fallback: true })
+  const component = join(f.directory, 'monkeyai-design-linux-x64.tar.gz')
+  writeFileSync(component, 'design component bytes')
+  await publishRuntime(f.directory, { environment: f.environment, log() {}, design: component })
+  const directory = `release/v${f.manifest.version}/runtime/linux/x64`
+  // 与 monkeyai-runtime 落在同一个目录，文件名沿用构建产物原名。
+  assert.equal(f.files.get(`${directory}/monkeyai-design-linux-x64.tar.gz`)?.toString(), 'design component bytes')
+  assert.ok(f.files.has(`${directory}/monkeyai-runtime-${f.manifest.version}-linux-x64`))
+  // 重跑幂等：同名同内容时服务端返回 412，脚本回读校验后继续。
+  const before = new Map(f.files)
+  await publishRuntime(f.directory, { environment: f.environment, log() {}, design: component })
+  assert.deepEqual(f.files, before)
+  // 同名文件已被别的字节占用时不能覆盖。
+  writeFileSync(component, 'tampered component bytes')
+  await assert.rejects(publishRuntime(f.directory, { environment: f.environment, log() {}, design: component }), /checksum mismatch/)
+})
+
+test('没有设计组件时发布照常成立，目录里不出现 design 文件', async t => {
+  const f = await fixture(t, { fallback: true })
+  await publishRuntime(f.directory, { environment: f.environment, log() {} })
+  assert.equal([...f.files.keys()].some(path => path.includes('monkeyai-design-')), false)
 })
