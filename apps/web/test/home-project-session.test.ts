@@ -372,11 +372,12 @@ test('创建失败保留交接内容和返回地址，不自动重试', async t 
   let submission!: Promise<void>
   await React.act(async () => { submission = f.composer().onSubmit('Task', []) })
   const rejected = assert.rejects(submission, /creation failed/)
-  await React.act(async () => { reject(new Error('creation failed')); await rejected })
+  const failure = new Error('creation failed')
+  await React.act(async () => { reject(failure); await rejected })
   const token = f.navigations[0].path.split('/').at(-1)!
   const entry = f.creations.useSessionCreations.getState().entries[token]
   assert.equal(entry.text, 'Task')
-  assert.equal(entry.error, 'creation failed')
+  assert.equal(entry.error, failure)
   assert.equal(entry.returnTo, '/')
   assert.equal(f.requests.length, 1)
 })

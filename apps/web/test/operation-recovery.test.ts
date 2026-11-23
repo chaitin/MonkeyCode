@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实恢复组件、React DOM、会话入口和草稿替身。
- * [OUTPUT]: 验证存储失败的重试反馈、状态查询不重发、草稿保护和资源回执边界。
+ * [OUTPUT]: 恢复入口默认折叠，仅未决记录可查状态。验证存储失败的重试反馈、状态查询不重发、草稿保护和资源回执边界。
  * [POS]: 待确认提交的用户交互回归；消息发送必须仍由用户发起。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -77,7 +77,12 @@ test('storage failure without pending submissions explains retry progress and a 
 })
 
 test('checking and opening a recovered session never submit the original mutation', async t => {
-  const f = await fixture(t)
+  const f = await fixture(t, entry => { entry.state = 'outcome_unknown' })
+  const details = f.node.querySelector('details')!
+  assert.equal(details.open, false)
+  assert.equal(details.querySelector('summary')?.textContent, 'operationRecovery.title count=1')
+  details.querySelector('summary')!.click()
+  assert.equal(details.open, true)
   await f.click('refresh')
   await f.click('open')
   assert.deepEqual(f.calls, [['refresh', null], ['open', 'restored-session'], ['navigate', '/sessions/restored-session']])
@@ -119,6 +124,6 @@ test('resource recovery identifies the saved resource and never offers session o
   assert.match(f.node.textContent ?? '', /Remote rule/)
   assert.match(f.node.textContent ?? '', /operationRecovery.resourceId/)
   assert.doesNotMatch(f.node.textContent ?? '', /private body|operationRecovery.open|operationRecovery.restore/)
-  await f.click('refresh')
-  assert.deepEqual(f.calls, [['refresh', null]])
+  assert.doesNotMatch(f.node.textContent ?? '', /operationRecovery.refresh/)
+  assert.deepEqual(f.calls, [])
 })

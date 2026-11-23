@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案；侧栏提供远程连接入口和当前设备文案。
- * [OUTPUT]: 提供浏览器标签页头切换和英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供模型连接中断与重试失败摘要，以及原始报错的展开与复制文案。
+ * [OUTPUT]: 提供浏览器标签页头切换和英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 提交记录按数量折叠。会话错误提供模型连接中断与重试失败摘要，以及原始报错的展开与复制文案。
  * [POS]: 与中文资源键结构保持一致，包含多段引用数量、总预算与旧端提示、失败备份及“Jump to source”原文导航的英文界面文案。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
  * 能力菜单区分回复中、应用设置和其他操作的只读提示。
@@ -97,9 +97,9 @@ export default {
     storageHint: 'Recovery records could not be read, so new submissions are restricted. Tasks already running on the execution device continue.',
     resource: 'Save resource', resourceId: 'Resource ID: {{id}}',
     upload: 'Complete attachment upload', design: 'Design operation',
-    title: 'Submissions to confirm', refresh: 'Check status', create: 'Create session', message: 'Send message', answer: 'Answer a request', delete: 'Delete sessions', cancel: 'Stop this execution',
+    title: 'Review submissions ({{count}})', refresh: 'Check status', create: 'Create session', message: 'Send message', answer: 'Answer a request', delete: 'Delete sessions', cancel: 'Stop this execution',
     pending: 'Submitting', accepted: 'Accepted', running: 'In progress', completed: 'Confirmed', failed: 'Failed', outcome_unknown: 'Result unconfirmed', not_found: 'The execution device has not found this submission',
-    open: 'Open session', restore: 'Restore input', dismiss: 'Dismiss', hint: 'Restoring input only fills a draft. Dismissing this notice does not stop tasks already running on the device.',
+    open: 'Open session', restore: 'Restore to draft', dismiss: 'Dismiss',
     deletedSummary: '{{deleted}} deleted, {{failed}} not deleted',
   },
   browserControl: browserControlEn,
@@ -542,8 +542,8 @@ export default {
     renderRetry: 'Retry rendering',
     renderEmpty: '(no text to show)',
     creationDraftKept: 'The conversation wasn’t created. Your text and attachments have been kept.',
-    creationFailedHint: 'Your text and attachments are preserved. If delivery is uncertain, check pending submissions above before resending.',
-    returnToDraft: 'Return to draft',
+    creationFailedHint: 'Your draft is saved.',
+    returnToDraft: 'Edit draft',
     retry: 'Retry',
     delete: 'Delete session',
     thought: 'Reasoning',

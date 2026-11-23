@@ -1,13 +1,16 @@
 /**
  * [INPUT]: 创建交接状态、真实会话标识与用户原稿。
  * [OUTPUT]: 创建前沿用正式会话的导航占位、日期分隔与阅读列留白，展示对话气泡与禁用的共享输入框，目标输入保留气泡上方标签；首条气泡立即播放一次入场，挂载清理不冒充完成，落定后原位替换真实路由，创建请求不等待动效，交接状态保留到会话页实际挂载，上传和提交由会话页继续展示。
- * [POS]: 页面组合层；不发起或重试请求，账号通知已说明原因时只展示草稿去向。离开页面后不抢回导航。
+ * [POS]: 页面组合层。就地展示失败原因与原稿入口，挂载后签收对应的已确认失败。账号通知已说明原因时只展示草稿去向。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { AlertCircleIcon } from '@hugeicons/core-free-icons'
+import { acknowledgeOperation } from '@/services/acp/operations'
 import { useSessionCreations, forgetSessionCreation } from '@/features/sessions/creation'
 import { UserMessage } from '@/features/sessions/TranscriptView'
 import { animateMessageArrival } from '@/features/sessions/message-arrival'
@@ -26,6 +29,10 @@ export function SessionCreationPage() {
   const scroller = useRef<HTMLDivElement>(null)
   const [arrivedId, setArrivedId] = useState<string>()
   const present = Boolean(creation)
+  const failure = creation?.error
+  useEffect(() => {
+    if (failure instanceof Error) void acknowledgeOperation(failure)
+  }, [failure])
   useLayoutEffect(() => {
     if (!present || arrivedId === id) return
     const row = scroller.current?.querySelector<HTMLElement>('[data-message-arrival]')
@@ -63,12 +70,15 @@ export function SessionCreationPage() {
       ]}>
         {!creation.error && <div className="message-footer" data-role="user" role="status">{t('composer.activity.creating')}</div>}
       </UserMessage>
-      {creation.error && <div role={creation.accountErrorReported ? 'status' : 'alert'} className="text-sm">
-        {creation.accountErrorReported
-          ? <p>{t('session.creationDraftKept')}</p>
-          : <><p>{friendlyError(creation.error, t)}</p>
-            <p className="text-muted-foreground">{t('session.creationFailedHint')}</p></>}
-        <Button variant="outline" size="sm" onClick={() => { void navigate(creation.returnTo, { replace: true, flushSync: true }); forgetSessionCreation(id) }}>{t('session.returnToDraft')}</Button>
+      {failure && <div role={creation.accountErrorReported ? 'status' : 'alert'} className="flex max-w-full items-start gap-2.5 self-end text-sm">
+        <HugeiconsIcon icon={AlertCircleIcon} size={16} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="break-words leading-5">{creation.accountErrorReported ? t('session.creationDraftKept') : friendlyError(failure, t)}</p>
+          <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+            {!creation.accountErrorReported && <span>{t('session.creationFailedHint')}</span>}
+            <Button variant="link" size="sm" className="h-auto px-0 py-1 text-xs" onClick={() => { void navigate(creation.returnTo, { replace: true, flushSync: true }); forgetSessionCreation(id) }}>{t('session.returnToDraft')}</Button>
+          </div>
+        </div>
       </div>}
       <div className="chat-sentinel" aria-hidden="true" />
     </div></div>

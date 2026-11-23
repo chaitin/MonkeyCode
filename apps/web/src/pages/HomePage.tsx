@@ -217,7 +217,7 @@ export function HomePage() {
       )
     } catch (err) {
       const message = errorMessage(err)
-      updateSessionCreation(creationId, { error: message, accountErrorReported: reportAccountError(err, accountId) })
+      updateSessionCreation(creationId, { error: err instanceof Error ? err : message, accountErrorReported: reportAccountError(err, accountId) })
       setBusy(false)
       throw new ReportedError(message)
     }

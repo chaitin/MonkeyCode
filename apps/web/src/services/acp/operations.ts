@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖操作存储、可信窗口目标、互斥取消目标和 ACP 请求函数。
  * [OUTPUT]: 串行保存并恢复操作终态；受理记录复用查询循环等待终态；提交前交付操作编号供进度关联；取消回执校验目标和结果；存储失败保留脱敏诊断。
- * [POS]: 控制端的操作恢复协调器；重连只查询，业务代码确认消费后才移除记录。
+ * [POS]: 控制端的操作恢复协调器。重连或存储恢复后按原操作编号查询。创建页可用已确认失败的错误对象签收对应记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { CAPABILITY_INVOKE_METHOD, CAPABILITY_WRITE_MAX_BYTES, CAPABILITY_PENDING_MAX_BYTES, checkedCapabilityReceipt } from '@monkeyai/protocol'
@@ -96,6 +96,17 @@ export class ClientOperations {
     for (const listener of this.listeners) listener()
   }
 
+  private restoreEntries(entries: ClientOperation[]): void {
+    this.entries = new Map(entries.map(entry => {
+      const active = this.entries.get(entry.operationId)
+      if (entry.state === 'pending' && active?.state === 'pending') return [entry.operationId, active]
+      // 磁盘中的 pending 可能已送达执行端。只按原编号查询结果。
+      const state = entry.state === 'pending' ? 'outcome_unknown' : entry.state
+      return [entry.operationId, { ...entry, state, needsAttention: true }]
+    }))
+    this.publish(null)
+  }
+
   attach(target: DeviceTarget, support: unknown, request: Request): Connection {
     this.detach()
     const connection = { remote: target.transport === 'relay', target: parseDeviceIdentity({ serverId: target.serverId, userId: target.userId, machineId: target.machineId }), support: supportOf(support), request }
@@ -104,8 +115,7 @@ export class ClientOperations {
     this.publish(null)
     this.ready = this.storage.list(connection.target).then(entries => {
       if (this.connection !== connection) return
-      this.entries = new Map(entries.map(entry => [entry.operationId, { ...entry, needsAttention: true, ...(entry.state === 'pending' ? { state: 'outcome_unknown' as const } : {}) }]))
-      this.publish(null)
+      this.restoreEntries(entries)
     }).catch(error => { this.storageFailed(connection, undefined, error) })
     void this.ready.then(() => { if (this.connection === connection) void this.refresh() })
     return connection
@@ -211,9 +221,15 @@ export class ClientOperations {
         if (isObject(result)) this.results.set(result, { operationId: pending.operationId, key: pending.key })
         return result
       }
-      if (current?.state === 'failed' && current.error) throw responseError(current.error)
+      if (current?.state === 'failed' && current.error) throw this.failureReceipt(current, current.error)
       throw new Error(ErrorCode.outcomeUnknown)
     }
+  }
+
+  private failureReceipt(entry: ClientOperation, cause: NonNullable<ClientOperation['error']>): Error {
+    const error = responseError(cause)
+    if (entry.method === 'session/new') this.results.set(error, { operationId: entry.operationId, key: entry.key })
+    return error
   }
 
   private awaitCompletion(id: string, connection: Connection): Promise<unknown> {
@@ -227,7 +243,7 @@ export class ClientOperations {
         clearTimeout(timer); stop()
         if (this.connection !== connection) reject(new Error(ErrorCode.outcomeUnknown))
         else if (entry?.state === 'completed') resolve(entry.result)
-        else if (entry?.state === 'failed' && entry.error) reject(responseError(entry.error))
+        else if (entry?.state === 'failed' && entry.error) reject(this.failureReceipt(entry, entry.error))
         else reject(new Error(ErrorCode.outcomeUnknown))
       }
       stop = this.subscribe(inspect)
@@ -266,8 +282,7 @@ export class ClientOperations {
         try {
           const entries = await this.storage.list(connection.target)
           if (this.connection !== connection) return
-          this.entries = new Map(entries.map(entry => [entry.operationId, { ...entry, needsAttention: true }]))
-          this.publish(null)
+          this.restoreEntries(entries)
         } catch (error) { this.storageFailed(connection, undefined, error); return }
       }
       for (const entry of [...this.entries.values()]) {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实恢复协调器、可控存储与执行端请求替身。
- * [OUTPUT]: 验证提交预算、持久化顺序、终态防回退、断线恢复、目标隔离及取消回执校验。
+ * [OUTPUT]: 已确认的创建失败按回执签收，未知结果继续保留。验证提交预算、持久化顺序、终态防回退、断线恢复、目标隔离及取消回执校验。
  * [POS]: 控制端操作恢复的行为回归；不以请求重放模拟恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -174,6 +174,28 @@ test('opening with unreadable records reports the cause and retry actually reloa
   assert.equal(requests, 1)
 })
 
+test('存储恢复时仍在等待应答的请求继续等待原请求', async t => {
+  const f = fixture(t), sent = deferred<void>(), response = deferred<unknown>()
+  const requests: string[] = []
+  const connection = f.operations.attach(target, support, async method => {
+    requests.push(method)
+    if (method !== 'session/new') throw new Error('unexpected request')
+    sent.resolve()
+    return response.promise
+  })
+  const creation = f.operations.execute(connection, 'session/new', { cwd: '' })
+  await sent.promise
+  f.storage.beforeWrite = async () => { throw new Error('disk full') }
+  await assert.rejects(f.operations.execute(connection, '_monkeyai/session/queue', { action: 'add', sessionId: 'other' }), /operation_storage_unavailable/)
+  f.storage.beforeWrite = async () => {}
+  await f.operations.refresh()
+  assert.equal(f.operations.getSnapshot().entries[0].state, 'pending')
+  assert.equal(f.operations.getSnapshot().entries[0].needsAttention, undefined)
+  response.resolve({ sessionId: 'created' })
+  assert.deepEqual(await creation, { sessionId: 'created' })
+  assert.deepEqual(requests, ['session/new'])
+})
+
 test('an oversized remote message is rejected before journaling and leaves the slot reusable', async t => {
   const f = fixture(t), requests: string[] = []
   const connection = f.operations.attach(target, support, async method => { requests.push(method); return { sessionId: 'session' } })
@@ -205,6 +227,8 @@ test('reopening after a lost response queries the original ID and retains the fi
   await assert.rejects(f.operations.execute(connection, 'session/new', { cwd: '' }, { text: 'unsent first message', attachments: [], messageId: randomUUID() }), /outcome_unknown/)
   const entry = [...f.storage.records.values()][0]
   const reopened = fixture(t, f.storage)
+  const readRecords = f.storage.list.bind(f.storage)
+  f.storage.list = async () => { throw new Error('storage unavailable') }
   const queries: string[] = []
   reopened.operations.attach(target, support, async (method, params) => {
     queries.push(method)
@@ -212,6 +236,9 @@ test('reopening after a lost response queries the original ID and retains the fi
     return confirmed(entry)
   })
   await settle()
+  assert.equal(reopened.operations.getSnapshot().error, 'operation_storage_unavailable')
+  f.storage.list = readRecords
+  await reopened.operations.refresh()
   assert.equal(mutations, 1)
   assert.deepEqual(queries, ['_monkeyai/operations/get'])
   const recovered = reopened.operations.getSnapshot().entries[0]
@@ -219,6 +246,27 @@ test('reopening after a lost response queries the original ID and retains the fi
   assert.equal(recovered.state, 'completed')
   assert.equal(recovered.context?.text, 'unsent first message')
   assert.equal(recovered.needsAttention, true)
+})
+
+test('displaying a confirmed creation failure consumes only its own record', async t => {
+  const f = fixture(t)
+  const connection = f.operations.attach(target, support, async (method, params) => {
+    if (method === 'session/new') throw new Error('response lost')
+    const entry = f.operations.getSnapshot().entries.find(entry => entry.operationId === params.operationId)!
+    return { ...confirmed(entry), state: 'failed', result: undefined, sessionId: undefined, error: { code: -32602, message: 'denied' } }
+  })
+  const create = () => f.operations.execute(connection, 'session/new', { cwd: '' }).catch(error => error)
+  const first = await create()
+  const second = await create()
+  assert.ok(first instanceof Error && second instanceof Error)
+  assert.equal(first.message, 'denied')
+  assert.equal(second.message, 'denied')
+  const [firstEntry, secondEntry] = f.operations.getSnapshot().entries
+  await f.operations.acknowledge(second)
+  assert.ok(f.storage.records.has(firstEntry.key))
+  assert.ok(!f.storage.records.has(secondEntry.key))
+  await f.operations.acknowledge(first)
+  assert.equal(f.storage.records.size, 0)
 })
 
 test('an unknown result blocks another click until the user has inspected and dismissed it', async t => {
@@ -229,7 +277,10 @@ test('an unknown result blocks another click until the user has inspected and di
     const entry = [...f.storage.records.values()][0]
     return { ...confirmed(entry), state: 'outcome_unknown', result: undefined, error: { code: -32602, message: 'unknown', data: { reason: 'outcome_unknown' } } }
   })
-  await assert.rejects(f.operations.execute(connection, 'session/new', { cwd: '' }), /outcome_unknown/)
+  const failure = await f.operations.execute(connection, 'session/new', { cwd: '' }).catch(error => error)
+  assert.ok(failure instanceof Error)
+  assert.match(failure.message, /outcome_unknown/)
+  await f.operations.acknowledge(failure)
   await assert.rejects(f.operations.execute(connection, 'session/new', { cwd: '' }), /operation_pending/)
   assert.equal(mutations, 1)
   assert.equal(f.operations.getSnapshot().entries[0].state, 'outcome_unknown')
