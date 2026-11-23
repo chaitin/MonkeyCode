@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器桥接、账号、网站权限、能力服务与可信 IPC。
- * [OUTPUT]: 按宿主能力启用浏览器控制并同步辅助进程恢复状态；部分浏览器登记失败时随状态回传警告，复核当前账号后重置网站权限，跨 Electron 版本等待路径复制完成；退出时仅关闭已启用的检索服务，并释放桥接与控制服务。
+ * [OUTPUT]: 按宿主能力启用浏览器控制并同步辅助进程恢复状态；AppImage 把扩展复制到用户数据目录并展示稳定路径，失败只记日志并回退；部分浏览器登记失败时随状态回传警告，复核当前账号后重置网站权限，跨 Electron 版本等待路径复制完成；退出时仅关闭已启用的检索服务，并释放桥接与控制服务。
  * [POS]: 浏览器服务装配边界；停用不启动本机桥接或 MCP 服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,8 +11,10 @@ import { app, clipboard, dialog, shell } from 'electron'
 import { BROWSER_ID, type BrowserHostDescriptor, type BrowserHostStatus, type BrowserHostWarning, type BrowserScope } from '@monkeyai/protocol/browser'
 import { currentAccount, isLoggedIn, profileDir } from '../accounts'
 import { handle, integer, liveWindows, none, record, text, trustedWindow } from '../ipc'
+import { writeLog } from '../logging'
 import { resourcesDir } from '../paths'
 import { onPrefsChanged, readPrefs } from '../prefs'
+import { appImageExtensionDirectory, publishAppImageExtension } from './appimage-extension'
 import { exportHarmonyExtension, HarmonyBrowserBridge, HARMONY_BRIDGE_DIR, HUAWEI_EXTENSION_ROOT, isPrivateExtensionPath, isPublicExtensionPath, publishHarmonyExtension, readHarmonyExtensionLocation, writeHarmonyExtensionLocation } from './harmony-bridge'
 import { activatePersistedAccess, persistFileAccess } from '../ohos-file-access'
 import { NativeBrowserBridge } from './native-bridge'
@@ -72,6 +74,17 @@ export function setupBrowserControl(enabled = true): void {
     }
   }
   let extensionDirectory = ohos ? exportedDirectory : extensionSource
+  // AppImage 把资源挂在 /tmp 的随机目录里，退出就卸载，浏览器下次找不到这条路径。
+  // 复制到 userData 后路径固定，界面展示的也是这条稳定路径。
+  if (!ohos && app.isPackaged && process.env.APPIMAGE) {
+    const target = appImageExtensionDirectory(app.getPath('userData'))
+    try {
+      publishAppImageExtension(extensionSource, target, app.getVersion())
+      extensionDirectory = target
+    } catch (error) {
+      writeLog('warn', 'main', `AppImage 扩展复制失败，继续使用挂载点内的路径：${String(error)}`)
+    }
+  }
   const registration: NativeRegistrationOptions = { platform: process.platform, homeDir: homedir(), userData: app.getPath('userData'), executable, extensionDirectory: extensionSource, version: app.getVersion(), appImage: Boolean(process.env.APPIMAGE), configHome: process.env.XDG_CONFIG_HOME, development: !app.isPackaged }
   let extensionOrigin = ''
   try { extensionOrigin = `chrome-extension://${browserExtensionId(extensionSource)}/` } catch { /* 下面按缺扩展处理 */ }

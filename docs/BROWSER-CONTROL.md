@@ -24,7 +24,7 @@ pnpm dev
 2. 选择 Chrome 或 Edge，复制对应的扩展管理地址，在浏览器地址栏粘贴并打开。
 3. 开启「开发者模式」，点击加载已解压扩展的按钮，再复制并选择扩展文件夹。安装完成后自动显示已连接的浏览器；「检查连接」会重新查询宿主连接状态。
 
-扩展始终从签名包内的 `Resources/browser-extension` 加载，不复制到可写目录：同一个扩展 ID 落在用户可写的位置，等于把它交给任何能写主目录的进程。macOS 的选择框不能点进 `.app` 包，但「前往文件夹」（⌘⇧G）接受包内路径，所以按钮复制的就是那条路径（Windows 粘进「文件夹」栏，Linux 按 Ctrl+L）。开发环境直接用 `apps/browser-extension/dist-dev`。完整路径默认收在「查看文件夹路径」中。当前仓库交付可加载的扩展文件；商店发布是独立的发行步骤。
+扩展默认从签名包内的 `Resources/browser-extension` 加载，不复制到可写目录：同一个扩展 ID 落在用户可写的位置，等于把它交给任何能写主目录的进程。AppImage 是唯一例外：它把资源挂在 `/tmp/.mount_*` 的随机目录里，进程退出就卸载，浏览器记住的路径下次必然失效，所以启动时把扩展复制到 `${userData}/browser-extension`（默认 `~/.config/MonkeyAI/browser-extension`，目录 0700，按版本标记整份刷新），界面展示和复制按钮都用这条稳定路径；数据位置迁移后路径随之变化，需要在浏览器里重新选择一次扩展目录。其余平台（deb、Windows、macOS）仍只复制路径文本。macOS 的选择框不能点进 `.app` 包，但「前往文件夹」（⌘⇧G）接受包内路径，所以按钮复制的就是那条路径（Windows 粘进「文件夹」栏，Linux 按 Ctrl+L）。开发环境直接用 `apps/browser-extension/dist-dev`。完整路径默认收在「查看文件夹路径」中。当前仓库交付可加载的扩展文件；商店发布是独立的发行步骤。
 
 连上之后对话默认就带浏览器工具：直接说要打开的网址，或让 Agent 自己在 `browser_tabs` 里挑一个你已经打开的页面。「AI 使用的网页」列出本对话用过的网页，每张卡片并排提供「查看网页」「暂停 AI 操作」和「停止使用此网页」，操作结果通过 toast 提示。暂停后可自行操作，再点「继续 AI 操作」；停止使用会释放当前页面但不关闭网页，后续任务仍可重新使用。列表标题右侧的「关闭此对话的浏览器访问」会关闭本对话的全部浏览器工具。连接尚未完成时不显示空页面列表。
 
@@ -118,7 +118,7 @@ apps/web → ACP → Runtime → OhMyAgent → MCP（monkeyai_browser）→ Brow
 
 `pnpm package` 编译目标平台的 helper、构建扩展并复制到安装包，验证文件完整性、架构和扩展身份匹配。发行包排除开发版 helper。原有 Electron fuses 保持关闭 RunAsNode 等能力，helper 是独立 Go 程序。
 
-macOS / Linux 注册到用户级 Chrome 和 Edge NativeMessagingHosts；Windows 使用 HKCU 注册表键。逐个浏览器登记：某个浏览器写不进去（例如目录权限不允许）时只在连接状态里回传警告，其余浏览器照常完成安装与连接，全部失败才报错；未写成功的那个会在下次启动重试。AppImage 将 helper 复制到稳定的用户目录，避免引用卸载后消失的挂载路径。已经注册的安装实例会在下次启动时修复移动或更新后的路径。
+macOS / Linux 注册到用户级 Chrome 和 Edge NativeMessagingHosts；Windows 使用 HKCU 注册表键。逐个浏览器登记：某个浏览器写不进去（例如目录权限不允许）时只在连接状态里回传警告，其余浏览器照常完成安装与连接，全部失败才报错；未写成功的那个会在下次启动重试。AppImage 将 helper 与扩展分别复制到稳定的用户目录，避免引用卸载后消失的挂载路径。已经注册的安装实例会在下次启动时修复移动或更新后的路径。
 
 扩展商店为项目分配签名身份后，应更新发行版 `manifest.json` 的 public key，再重新构建扩展和 helper，使 `allowed_origins` 与商店扩展 ID 一致。私钥、商店凭证不进入仓库。
 
