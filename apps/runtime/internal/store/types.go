@@ -25,11 +25,13 @@ const SchemaVersion = 12
 type ToolFilter = engine.ToolFilter
 
 type ResourcePreferences struct {
-	KnowledgeBaseIDs  []string                   `json:"knowledge_base_ids,omitempty"`
-	Enabled           map[string]bool            `json:"enabled"`
-	ToolStates        map[string]map[string]bool `json:"tool_states"`
-	BuiltinTools      ToolFilter                 `json:"builtin_tools"`
-	ConnectorBindings map[string]string          `json:"connector_bindings"`
+	RequiredKnowledgeIDs []string                   `json:"required_knowledge_base_ids,omitempty"`
+	UserKnowledgeIDs     []string                   `json:"user_knowledge_base_ids,omitempty"`
+	KnowledgeBaseIDs     []string                   `json:"knowledge_base_ids,omitempty"`
+	Enabled              map[string]bool            `json:"enabled"`
+	ToolStates           map[string]map[string]bool `json:"tool_states"`
+	BuiltinTools         ToolFilter                 `json:"builtin_tools"`
+	ConnectorBindings    map[string]string          `json:"connector_bindings"`
 }
 
 // Thinking 是模型的思考设置，与引擎的同形。

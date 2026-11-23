@@ -231,7 +231,7 @@ interface SettingsState {
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
   discoverSkills(paths: string[]): Promise<SkillImportSource[]>
   discoverExpert(path: string): Promise<ExpertImportPreview>
-  importExpert(path: string, sha256: string, connectors: Record<string, string>, hasAvatar?: boolean, onProgress?: (value: ExpertImportProgress) => void): Promise<ExpertImportResult>
+  importExpert(path: string, sha256: string, connectors: Record<string, string>, hasAvatar?: boolean, onProgress?: (value: ExpertImportProgress) => void, knowledgeBases?: Record<string,string>): Promise<ExpertImportResult>
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill> | ResourceWriteReceipt>
   getRecipients(kind: ShareableResourceType, id: string): Promise<ResourceRecipients>
@@ -478,13 +478,13 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
       return query('experts/discover', { path })
     },
-    importExpert: async (path, sha256, connectors, hasAvatar = false, onProgress) => {
+    importExpert: async (path, sha256, connectors, hasAvatar = false, onProgress, knowledgeBases) => {
       if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
       const epoch = generation
       const progressId = onProgress ? crypto.randomUUID() : undefined
       let unwatch: (() => void) | undefined
       try {
-        return await mutate('experts/import', { path, sha256, connectors, ...(progressId && { progressId }) }, false, agent => {
+        return await mutate('experts/import', { path, sha256, connectors, ...(knowledgeBases && Object.keys(knowledgeBases).length ? {knowledgeBases} : {}), ...(progressId && { progressId }) }, false, agent => {
           if (hasAvatar) clientResourceSupport.assertExpertImportAvatar(agent)
           if (progressId && onProgress) unwatch = clientResourceSupport.watchImport(progressId, value => {
             if (epoch === generation) onProgress(value)

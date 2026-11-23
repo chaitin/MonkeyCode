@@ -35,6 +35,7 @@ type ExpertPackage struct {
 	SHA256, Slug, Name, Description, Prompt string
 	Skills                                  []ExpertPackageSkill
 	Rules                                   []ExpertPackageRule
+	KnowledgeBases, BoundKnowledgeIDs       []string
 	Connectors                              []string
 	IgnoredFields                           []string
 	// Avatar 是已校验的 data URL；预览与导入使用同一份图片。
@@ -59,11 +60,12 @@ type ExpertImportPreview struct {
 	Prompt          string `json:"prompt,omitempty"`
 	PromptTruncated bool   `json:"promptTruncated,omitempty"`
 	// Avatar 是包内头像的 data URL，确认后随专家正文保存。
-	Avatar        string                     `json:"avatar,omitempty"`
-	Skills        []ExpertImportPreviewSkill `json:"skills"`
-	Rules         []ExpertImportPreviewRule  `json:"rules"`
-	Connectors    []string                   `json:"connectors"`
-	IgnoredFields []string                   `json:"ignoredFields"`
+	Avatar         string                     `json:"avatar,omitempty"`
+	Skills         []ExpertImportPreviewSkill `json:"skills"`
+	Rules          []ExpertImportPreviewRule  `json:"rules"`
+	Connectors     []string                   `json:"connectors"`
+	KnowledgeBases []string                   `json:"knowledge_bases,omitempty"`
+	IgnoredFields  []string                   `json:"ignoredFields"`
 }
 
 type ExpertImportPreviewSkill struct {
@@ -81,7 +83,7 @@ type ExpertImportPreviewRule struct {
 // 所有数组始终编码为 []。
 func (p *ExpertPackage) Preview() ExpertImportPreview {
 	preview := ExpertImportPreview{
-		SHA256: p.SHA256, Name: p.Name, Description: p.Description,
+		SHA256: p.SHA256, Name: p.Name, Description: p.Description, KnowledgeBases: p.KnowledgeBases,
 		Skills: []ExpertImportPreviewSkill{}, Rules: []ExpertImportPreviewRule{},
 		Connectors: append([]string{}, p.Connectors...), IgnoredFields: append([]string{}, p.IgnoredFields...),
 	}
@@ -206,7 +208,7 @@ func ReadExpertPackage(source string) (*ExpertPackage, error) {
 		return nil, errors.New("depends_on 必须是合法对象")
 	}
 	for key := range dependencies {
-		if key != "skills" && key != "rules" && key != "connectors" {
+		if key != "skills" && key != "rules" && key != "connectors" && key != "knowledge_bases" {
 			return nil, fmt.Errorf("depends_on 不支持字段 %q", key)
 		}
 	}
@@ -224,6 +226,15 @@ func ReadExpertPackage(source string) (*ExpertPackage, error) {
 	p.Connectors, err = expertStringList(dependencies["connectors"], "depends_on.connectors", false)
 	if err != nil {
 		return nil, err
+	}
+	if raw, ok := dependencies["knowledge_bases"]; ok {
+		p.KnowledgeBases, err = expertStringList(raw, "depends_on.knowledge_bases", false)
+		if err != nil {
+			return nil, err
+		}
+		if len(p.KnowledgeBases) > KnowledgeSelectionLimit {
+			return nil, errors.New("知识库依赖超过上限")
+		}
 	}
 	skillSet, ruleSet := map[string]bool{}, map[string]bool{}
 	for _, name := range skills {

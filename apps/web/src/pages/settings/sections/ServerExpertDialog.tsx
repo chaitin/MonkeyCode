@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { ConnectorDependencies } from './ConnectorDependencies'
+import { ExpertKnowledgePicker } from './ExpertKnowledgePicker'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatModel } from '@monkeyai/protocol/models'
@@ -34,6 +35,7 @@ interface ExpertForm {
   model: string
   rules: string[]
   skills: string[]
+  books: string[]
   connectors: ConnectorDependency[]
 }
 type Choice = { id: string; label: string; name: string; meta: string; search: string }
@@ -54,13 +56,13 @@ function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
   const state = useResourceDetail('expert', id)
   const [avatar, setAvatar] = useState<string | null>()
   const [preparingAvatar, setPreparingAvatar] = useState(false)
-  const [form, setForm] = useState<ExpertForm>({ name: '', description: '', prompt: '', model: '', rules: [], skills: [], connectors: [] })
+  const [form, setForm] = useState<ExpertForm>({ name: '', description: '', prompt: '', model: '', rules: [], skills: [], books: [], connectors: [] })
   useEffect(() => {
     if (!state.detail) return
     const expert = state.detail.resource
     setAvatar(undefined)
     setPreparingAvatar(false)
-    setForm({ name: expert.name, description: expert.description ?? '', prompt: expert.prompt ?? '', model: expert.default_model_id ?? '', rules: expert.rule_ids ?? [], skills: expert.skill_ids ?? [], connectors: expert.connectors ?? [] })
+    setForm({ name: expert.name, description: expert.description ?? '', prompt: expert.prompt ?? '', model: expert.default_model_id ?? '', rules: expert.rule_ids ?? [], skills: expert.skill_ids ?? [], books: expert.knowledge_base_ids ?? [], connectors: expert.connectors ?? [] })
   }, [state.detail])
 
   /** slugOf：显示名被翻译时补进括号的原始标识；规则没有，技能用命令名 */
@@ -86,6 +88,7 @@ function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
   async function saveExpert() {
     const original = state.detail?.resource
     const input: UserExpertInput = { name: form.name }
+    if (JSON.stringify(form.books) !== JSON.stringify(original?.knowledge_base_ids ?? [])) input.knowledge_base_ids = form.books
     if (avatar !== undefined) input.avatar = avatar
     if (!original || form.description !== (original.description ?? '')) input.description = form.description
     if (!original || form.prompt !== (original.prompt ?? '')) input.prompt = form.prompt
@@ -101,6 +104,7 @@ function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
     { value: 'skills', label: t('settings.sections.skills'), count: form.skills.length },
     { value: 'rules', label: t('settings.sections.rules'), count: form.rules.length },
     { value: 'connectors', label: t('settings.sections.tools'), count: connectorCount },
+    { value: 'knowledge', label: t('settings.sections.knowledgeBases'), count: form.books.length },
   ]
 
   return (
@@ -146,6 +150,7 @@ function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
               </TabsTrigger>)}
             </TabsList>
             <div className="expert-dialog-tab-panels">
+              <TabsContent value="knowledge"><ExpertKnowledgePicker ids={form.books} onChange={books => setForm({...form, books})} /></TabsContent>
               <TabsContent value="skills" keepMounted>
                 <DependencyPicker label={t('settings.sections.skills')} findLabel={t('settings.experts.findSkills')} prefix="expert-skill" items={choices(config?.server.skills ?? [], skillSlug)} selected={form.skills} onChange={(skills) => setForm({ ...form, skills })} />
               </TabsContent>

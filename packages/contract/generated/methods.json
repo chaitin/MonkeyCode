@@ -2550,6 +2550,10 @@
           "connectors": {
             "type": "object"
           },
+          "knowledgeBases": {
+            "type": "object",
+            "optional": true
+          },
           "progressId": {
             "type": "string",
             "optional": true

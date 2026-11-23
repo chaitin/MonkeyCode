@@ -90,7 +90,7 @@ func ValidateResourcePreferences(value ResourcePreferences) (ResourcePreferences
 	if err != nil {
 		return ResourcePreferences{}, err
 	}
-	return ResourcePreferences{Enabled: enabled, ToolStates: toolStates, BuiltinTools: builtin, ConnectorBindings: bindings, KnowledgeBaseIDs: knowledge}, nil
+	return ResourcePreferences{Enabled: enabled, ToolStates: toolStates, BuiltinTools: builtin, ConnectorBindings: bindings, KnowledgeBaseIDs: knowledge, RequiredKnowledgeIDs: append([]string(nil), value.RequiredKnowledgeIDs...), UserKnowledgeIDs: append([]string(nil), value.UserKnowledgeIDs...)}, nil
 }
 
 // PreferenceChange 是会话内的一次资源选择变化。
@@ -117,6 +117,8 @@ func cloneBoolMap(input map[string]bool) map[string]bool {
 func (p ResourcePreferences) Clone() ResourcePreferences {
 	out := ResourcePreferences{Enabled: cloneBoolMap(p.Enabled), ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}
 	out.KnowledgeBaseIDs = append([]string(nil), p.KnowledgeBaseIDs...)
+	out.RequiredKnowledgeIDs = append([]string(nil), p.RequiredKnowledgeIDs...)
+	out.UserKnowledgeIDs = append([]string(nil), p.UserKnowledgeIDs...)
 	for k, v := range p.ToolStates {
 		out.ToolStates[k] = cloneBoolMap(v)
 	}

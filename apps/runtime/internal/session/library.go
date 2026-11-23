@@ -75,19 +75,20 @@ type ConnectorDependency struct {
 
 // ExpertDefinition 是专家的编写数据（LocalExpertDefinition）。
 type ExpertDefinition struct {
-	ID              string                 `json:"id"`
-	Name            string                 `json:"name"`
-	Description     string                 `json:"description"`
-	NameI18n        controlplane.Localized `json:"name_i18n,omitempty"`
-	DescriptionI18n controlplane.Localized `json:"description_i18n,omitempty"`
-	Category        string                 `json:"category,omitempty"`
-	Tags            []string               `json:"tags,omitempty"`
-	Prompt          string                 `json:"prompt"`
-	DefaultModel    string                 `json:"default_model"`
-	BuiltinTools    store.ToolFilter       `json:"builtin_tools"`
-	SkillIDs        []string               `json:"skill_ids"`
-	RuleIDs         []string               `json:"rule_ids"`
-	Connectors      []ConnectorDependency  `json:"connectors"`
+	KnowledgeBaseIDs []string               `json:"knowledge_base_ids,omitempty"`
+	ID               string                 `json:"id"`
+	Name             string                 `json:"name"`
+	Description      string                 `json:"description"`
+	NameI18n         controlplane.Localized `json:"name_i18n,omitempty"`
+	DescriptionI18n  controlplane.Localized `json:"description_i18n,omitempty"`
+	Category         string                 `json:"category,omitempty"`
+	Tags             []string               `json:"tags,omitempty"`
+	Prompt           string                 `json:"prompt"`
+	DefaultModel     string                 `json:"default_model"`
+	BuiltinTools     store.ToolFilter       `json:"builtin_tools"`
+	SkillIDs         []string               `json:"skill_ids"`
+	RuleIDs          []string               `json:"rule_ids"`
+	Connectors       []ConnectorDependency  `json:"connectors"`
 }
 
 // ExpertSkill 是专家摘要里的一个技能。
@@ -342,6 +343,7 @@ func (l *Library) Refresh() {
 			private := map[string]string{}
 			if m := expert.Manifest; m != nil {
 				definition.Prompt = m.Prompt
+				definition.KnowledgeBaseIDs = m.KnowledgeBaseIDs
 				if m.DefaultModelID != nil {
 					definition.DefaultModel = *m.DefaultModelID
 				}

@@ -777,7 +777,7 @@ async function chooseImport(view: HTMLElement) {
   await click(document.querySelector<HTMLElement>('[data-resource-create="import"]')!)
 }
 
-test('专家新建入口在三个分类都可见，向导列出三种创建方式并各走各的路径', async t => {
+test('专家新建入口在三个分类都可见，向导仅提供导入和手动创建', async t => {
   const data = config()
   data.experts = [{ id: 'old', name: 'Existing local', description: 'Local description', prompt: 'Local instructions', source: 'user', origin: 'local', scope: 'mine', skill_ids: [], rule_ids: [], connectors: [], builtin_tools: {}, default_model: '' }]
   const view = await mount(t, ExpertsSection, { config: data })
@@ -792,17 +792,9 @@ test('专家新建入口在三个分类都可见，向导列出三种创建方�
 
   await click(button('settings.experts.create', view))
   let dialog = document.querySelector('[role="dialog"]')!
-  for (const key of ['aiTitle', 'importTitle', 'manualTitle']) assert.match(dialog.textContent!, new RegExp('settings\\.experts\\.' + key), key)
-  // AI：带到新会话并只传一次性令牌
+  for (const key of ['importTitle', 'manualTitle']) assert.match(dialog.textContent!, new RegExp('settings\\.experts\\.' + key), key)
+  assert.equal(dialog.querySelector('[data-resource-create="ai"]'), null)
   assert.deepEqual(navigations, [])
-  await click(dialog.querySelector<HTMLElement>('[data-resource-create="ai"]')!)
-  assert.equal(navigations.length, 1)
-  assert.equal(navigations[0]![0], '/')
-  assert.equal(typeof (navigations[0]![1] as { state: { expertBuilder: string } }).state.expertBuilder, 'string')
-  assert.equal(document.querySelector('[role="dialog"]'), null, '选完就关闭向导')
-
-  // 手动：打开服务端专家表单
-  await click(button('settings.experts.create', view))
   await click(document.querySelector<HTMLElement>('[role="dialog"] [data-resource-create="manual"]')!)
   dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /settings.experts.addTitle/)

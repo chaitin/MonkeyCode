@@ -32,7 +32,7 @@ export function useCapabilitySelection({ sessionId, expertId, configurationRevis
     const counts = {
       rules: rules.filter(item => item.selected).length,
       skills: skills.filter(item => item.selected).length,
-      knowledgeBases: preferences?.knowledge_base_ids?.length ?? 0,
+      knowledgeBases: new Set([...(preferences?.knowledge_base_ids ?? []), ...(changes ? expert?.knowledgeBaseIds ?? [] : [])]).size,
       connections: tools.connections.filter(item => item.selected).length,
     }
     return { config, state, activeExpertId, preferences, rules, skills, tools, counts, total: Object.values(counts).reduce((sum, count) => sum + count, 0) }

@@ -606,6 +606,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "path", Type: "string"},
 		{Key: "sha256", Type: "string"},
 		{Key: "connectors", Type: "object"},
+		{Key: "knowledgeBases", Type: "object", Optional: true},
 		{Key: "progressId", Type: "string", Optional: true},
 	},
 	"_monkeyai/resources/save": {

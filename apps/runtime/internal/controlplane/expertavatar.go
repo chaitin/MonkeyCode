@@ -40,11 +40,15 @@ func validateExpertAvatar(value any) error {
 }
 
 func (c *ResourceClient) requireExpertAvatarSupport(ctx context.Context) error {
-	response, err := c.api.Fetch(ctx, "/api/v1/experts/avatar-support", RequestOptions{})
+	return c.requireExpertFeature(ctx, "avatar")
+}
+
+func (c *ResourceClient) requireExpertFeature(ctx context.Context, feature string) error {
+	response, err := c.api.Fetch(ctx, "/api/v1/experts/"+feature+"-support", RequestOptions{})
 	if err != nil {
 		var failure *Error
 		if errors.As(err, &failure) && (failure.Status == http.StatusNotFound || failure.Status == http.StatusMethodNotAllowed || failure.Status == http.StatusBadRequest && failure.Code == "invalid_reference") {
-			return errors.New("expert_avatar_unsupported")
+			return errors.New("expert_" + feature + "_unsupported")
 		}
 		return err
 	}
@@ -54,10 +58,10 @@ func (c *ResourceClient) requireExpertAvatarSupport(ctx context.Context) error {
 		Available bool `json:"available"`
 	}
 	if json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&support) != nil || support.Version != 1 {
-		return errors.New("expert_avatar_unsupported")
+		return errors.New("expert_" + feature + "_unsupported")
 	}
 	if !support.Available {
-		return errors.New("expert_avatar_unavailable")
+		return errors.New("expert_" + feature + "_unavailable")
 	}
 	return nil
 }

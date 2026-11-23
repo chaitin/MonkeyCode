@@ -11,6 +11,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
+	"slices"
 )
 
 func (r *Resources) validateKnowledgeSelection(ctx context.Context, preferences *store.ResourcePreferences, explicit bool) error {
@@ -45,4 +46,33 @@ func (l *Library) validateKnowledgeService() error {
 		}
 	}
 	return errors.New("当前服务器的知识库调用能力暂不可用，请刷新后重试")
+}
+
+// setExpertKnowledge keeps user choices separate so replacing an expert removes only its own additions.
+func setExpertKnowledge(p *store.ResourcePreferences, expert *CompiledExpert) error {
+	user := p.KnowledgeBaseIDs
+	if len(p.RequiredKnowledgeIDs) > 0 {
+		user = p.UserKnowledgeIDs
+	}
+	var required []string
+	if expert != nil {
+		required = expert.Definition.KnowledgeBaseIDs
+	}
+	merged := slices.Clone(user)
+	for _, id := range required {
+		if !slices.Contains(merged, id) {
+			merged = append(merged, id)
+		}
+	}
+	ids, err := store.ValidateKnowledgeSelection(merged)
+	if err != nil {
+		return err
+	}
+	p.KnowledgeBaseIDs = ids
+	p.RequiredKnowledgeIDs = slices.Clone(required)
+	p.UserKnowledgeIDs = nil
+	if len(required) > 0 {
+		p.UserKnowledgeIDs = slices.Clone(user)
+	}
+	return nil
 }

@@ -199,6 +199,11 @@ func (c *ResourceClient) Save(ctx context.Context, kind string, input any, id, e
 	if err != nil {
 		return nil, err
 	}
+	if _, changed := body["knowledge_base_ids"]; kind == "expert" && changed {
+		if err := c.requireExpertFeature(ctx, "knowledge"); err != nil {
+			return nil, err
+		}
+	}
 	if _, changed := body["avatar"]; kind == "expert" && changed {
 		if err := c.requireExpertAvatarSupport(ctx); err != nil {
 			return nil, err

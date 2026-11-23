@@ -12,6 +12,8 @@ export const expertSettingsZh = {
   offlineUnknownConnector: '此专家有必需的连接器未能连接。请在专家详情中查看必需连接器，再检查连接状态。',
   missingUnknownConnector: '此专家有必需的连接器在当前会话中不可用。请在专家详情中检查连接器依赖。',
   openSettings: '打开专家设置',
+  requiredKnowledge: '专家绑定',
+  knowledgeUnavailable: '当前服务器不支持专家绑定知识库，请升级服务器后重试。',
   avatar: {
     label: '头像（选填）', upload: '上传头像', replace: '更换头像', remove: '移除头像', preparing: '正在读取图片…',
     hint: 'PNG、JPEG 或 WebP，最大 5 MB。保存专家后生效。',
@@ -25,7 +27,7 @@ export const expertSettingsZh = {
   },
   create: '新建专家',
   createWizardTitle: '新建专家',
-  createWizardHint: '选择一种方式开始，三种方式最终都会得到一个可用的专家。',
+  createWizardHint: '导入专家 ZIP 包，或手动填写专家设定。',
   aiTitle: 'AI 创建专家',
   aiDescription: '描述你的需求，AI 会理解并搜索可用的技能和连接器，生成专属专家包；导入后即可使用。',
   importTitle: '导入专家 ZIP 包',
@@ -121,6 +123,8 @@ export const expertSettingsEn = {
   offlineUnknownConnector: 'A connector required by this expert failed to connect. Open the expert’s details to see its required connectors and check their status.',
   missingUnknownConnector: 'A connector required by this expert is unavailable in this conversation. Check the required connectors in the expert’s details.',
   openSettings: 'Open expert settings',
+  requiredKnowledge: 'Required by expert',
+  knowledgeUnavailable: 'This server does not support expert knowledge base bindings. Update the server and try again.',
   avatar: {
     label: 'Avatar (optional)', upload: 'Upload avatar', replace: 'Change avatar', remove: 'Remove avatar', preparing: 'Reading image…',
     hint: 'PNG, JPEG or WebP, up to 5 MB. Applied when you save the expert.',

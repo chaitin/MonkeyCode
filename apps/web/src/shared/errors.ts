@@ -208,6 +208,8 @@ const REASON_KEYS: Record<string, string> = {
   expert_avatar_invalid: 'settings.experts.avatar.invalidImage',
   expert_avatar_too_large: 'settings.experts.avatar.processedTooLarge',
   expert_avatar_unsupported: 'settings.experts.avatar.serverUnsupported',
+  expert_knowledge_unsupported: 'settings.experts.knowledgeUnavailable',
+  expert_knowledge_unavailable: 'settings.experts.knowledgeUnavailable',
   expert_avatar_runtime_unsupported: 'settings.experts.avatar.runtimeUnsupported',
   expert_avatar_unavailable: 'settings.experts.avatar.serverUnavailable',
   stale_goal: 'goal.errors.stale_goal',

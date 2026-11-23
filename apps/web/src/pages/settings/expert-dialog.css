@@ -26,7 +26,7 @@
 .expert-dialog-main input, .expert-dialog-main textarea { font-size: 14px; }
 .expert-dialog-main input { height: 40px; }
 .expert-dialog-instructions { flex: 1; }
-.expert-dialog-instructions textarea { min-height: 236px; flex: 1; resize: vertical; padding: 14px; line-height: 1.8; }
+.expert-dialog-instructions textarea { field-sizing: fixed; height: clamp(180px, 32dvh, 300px); flex: none; resize: none; overflow-y: auto; overscroll-behavior: contain; padding: 14px; line-height: 1.8; }
 
 /* ---- 资源栏：宽屏高度跟随正文，资源数量不撑高弹窗 ---- */
 .expert-dialog-resources { contain: size; display: flex; flex-direction: column; min-width: 0; padding: 28px 20px 20px; border-left: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 38%, var(--background)); }

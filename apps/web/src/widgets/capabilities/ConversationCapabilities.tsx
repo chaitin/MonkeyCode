@@ -46,6 +46,8 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     sessionId: props.sessionId, expertId: props.expertId, configurationRevision: props.configurationRevision, changes: props.draft?.changes,
   })
   const load = useSettings(s => s.loadResources)
+  const requiredBooks = props.draft ? config?.expertSummaries?.find(e => e.id===props.expertId)?.knowledgeBaseIds ?? [] : preferences?.required_knowledge_base_ids ?? []
+  const books = [...new Set([...(preferences?.knowledge_base_ids ?? []), ...requiredBooks])]
   const setResource = useSettings(s => s.setSessionResourceEnabled)
   const setTool = useSettings(s => s.setSessionToolEnabled)
   const setCredential = useSettings(s => s.setSessionCredential)
@@ -114,8 +116,8 @@ export function ConversationCapabilities(props: CapabilityProps & ({
       {feedback()}<SkillsPanel {...common} items={skills} onChange={change}
         onUseSkill={props.onUseSkill ? () => { props.onCloseMenu(); props.onUseSkill?.() } : undefined} />
     </ComposerSubmenu>
-    <ComposerSubmenu {...submenu} label={t('settings.sections.knowledgeBases')} count={counts.knowledgeBases} icon={LibraryIcon} onOpen={refresh}>
-      {failure}<KnowledgePicker ids={preferences?.knowledge_base_ids ?? []} disabled={common.disabled || common.loading} onChange={change} onManage={() => common.onManage('knowledgeBases')} />
+    <ComposerSubmenu {...submenu} label={t('settings.sections.knowledgeBases')} count={books.length} icon={LibraryIcon} onOpen={refresh}>
+      {failure}<KnowledgePicker ids={books} requiredIds={requiredBooks} disabled={common.disabled || common.loading} onChange={c => change(props.draft && c.kind==='knowledge_selection' ? {...c, ids:c.ids.filter(id => !requiredBooks.includes(id) || preferences?.knowledge_base_ids?.includes(id))} : c)} onManage={() => common.onManage('knowledgeBases')} />
     </ComposerSubmenu>
     <ComposerSubmenu {...submenu} label={t('capabilities.tools.label')} count={counts.connections} icon={McpServerIcon} onOpen={refresh}>
       {feedback()}

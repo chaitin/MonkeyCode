@@ -469,7 +469,7 @@ export const MONKEYAI_METHODS = {
   resourcesGet: request<{ kind: ManagedResourceType; id: string }>('_monkeyai/resources/get', '读取资源详情', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId })),
   resourcesExpertsDetails: request<{ id: string }>('_monkeyai/resources/experts/details', '按需读取专家指令与依赖，不准备技能包', shape(byId)),
   resourcesExpertsDiscover: request<{ path: string }>('_monkeyai/resources/experts/discover', '只读预检本机专家发布 ZIP，返回依赖与内容摘要', shape({ path: 'string' })),
-  resourcesExpertsImport: request<{ path: string; sha256: string; connectors: Record<string, string>; progressId?: string }>('_monkeyai/resources/experts/import', '核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；携带 progressId 时上报步骤并复用内容相同的个人依赖', shape({ path: 'string', sha256: 'string', connectors: 'object', progressId: 'string?' })),
+  resourcesExpertsImport: request<{ path: string; sha256: string; connectors: Record<string, string>; knowledgeBases?: Record<string,string>; progressId?: string }>('_monkeyai/resources/experts/import', '核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；携带 progressId 时上报步骤并复用内容相同的个人依赖', shape({ path: 'string', sha256: 'string', connectors: 'object', knowledgeBases: 'object?', progressId: 'string?' })),
   resourcesSave: request<CatalogWriteMeta & { kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', input: 'object', _meta: 'object?' })),
   resourcesDelete: request<CatalogWriteMeta & { kind: ManagedResourceType; id: string; etag: string }>('_monkeyai/resources/delete', '删除资源', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, etag: 'string', _meta: 'object?' })),
   // 不可共享的类型由资源客户端给出明确原因，这里只要求是字符串
