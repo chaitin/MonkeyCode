@@ -7,6 +7,7 @@
 - `.gitattributes`：保留 unified diff 补丁的语法空白；补丁本身以 git apply 校验。
 - `LAUNCHER-ICON-2026-11-07.md`：Android / iOS / 鸿蒙三端启动器图标切换的可行性、门槛与副作用；记录 activity-alias 入口改造、iOS 系统 alert 硬约束、鸿蒙 API 26 备用图标与双 HAP 合包实测，全部未在真机验证。
 - `CLIENT-BRANDING.md`：客户端品牌内容清单与 iOS 定制图标/名称的分发可行性；区分服务端运行时下发与构建期静态资源，对比 App Store、ABM 自定 App、TestFlight、Ad Hoc、Enterprise 的边界，未修改代码。
+- `CLIENT-BRANDING/`：OEM 定制实施方案。profile 契约（含服务器地址与更新源）、桌面与手机三端逐项注入方式、默认外观与锁定开关、打包接线、`workflow_dispatch` 出包与门禁；全部为方案，未修改代码。
 
 - `REMOTE-RUNTIME-REVIEW-2026-10-15.md`：首期实现 review 的缺陷、修复证据、检查结果和剩余审查范围。
 - `REMOTE-RUNTIME-INTEROP-AUDIT-2026-10-16.md`：522557ce 的缺陷复现及 d7e04187 的正式源码复验；记录八项竞态回归、115 开发来源及 Windows 会话和文件读取通过，保留未验收范围。
