@@ -347,6 +347,9 @@ G4 是唯一能证明「装出来的确实是这个客户品牌」的检查；G5
 
 ### 7.2 三个信任根
 
+> 看不懂「签名信封」是什么、为什么它能防篡改，先读 [10 §10.2 末尾的通俗版](10-CLIENT-RESOURCE-PACK.md#用大白话再说一遍)。
+
+
 | 根 | 防什么 | 谁持有 |
 |---|---|---|
 | **ES256 签名信封**（流水线私钥） | 源被篡改/接管、跨品牌替换、跨 feed 替换、降级重放 | 只有 CI |
@@ -361,16 +364,27 @@ G4 是唯一能证明「装出来的确实是这个客户品牌」的检查；G5
 monkeyai-client-<brand>-<version>.zip
 ├── release.json / manifest.json / CHECKSUMS.sha256
 └── client/<brand>/
-    ├── trust-android.json / trust-ios.json        手机信封
-    ├── release-android.json + *.apk               手机 feed 与产物
-    └── win/x64/{trust.json, latest.yml, *.exe, *.blockmap}
-         linux/x64|arm64/、mac/arm64/、win7/x64/…   桌面 feed 与产物
+    ├── android/{trust.json, release-android.json, *.apk}   手机 feed 与产物
+    └── win/x64/{trust.json, latest.yml, *.exe, *.blockmap}  桌面 feed 与产物
+         linux/x64|arm64/、mac/arm64/、win7/x64/… 同构
 ```
 
-三条硬规则：**包内相对路径就是分发 URL 的相对路径**（服务端不做重映射）；feed 与它引用的产物同目录；
-**一个包只能有一个版本、一个品牌，但可以只有部分平台**。
+四条硬规则：**包内相对路径就是分发 URL 的相对路径**（服务端不做重映射）；**一个 feed 一个目录**，feed 与它引用的产物同目录；
+**信封与 feed 同目录，一律叫 `trust.json`**（不再有 `trust-<platform>.json` 后缀）；
+**只装 Android 与桌面包，iOS / 鸿蒙不进包**——它们走 App Store 与应用市场，OEM 构建不要给它们注入 `APP_RELEASE_URL`。
 
 `update.url` 语义**完全不变**——仍是不含平台段的上传根。这是能复用现有分发链的前提。
+
+### 7.3.1 先看清它挡不住什么
+
+这个机制保护的是**「已装客户端如何拿到下一个版本」**，不是「这个包本身是谁给的」。两类边界必须提前说清：
+
+| 挡不住 | 说明 |
+|---|---|
+| **初次安装** | 用户第一次装的那个包，验签代码还没运行，什么都没验。只靠分发渠道 + 平台签名（Android 只校验「被某个证书签过」，不校验是不是我们的证书）。首包必须靠交付规范：客户内网 / 专属下载页 + 手工核对 SHA256 |
+| **整条 feed 被删** | 只删一个平台目录（信封 + feed + 产物一起删）时，包内仍然自洽，服务端看不出少了一个平台。补救：信封 payload 里写 `release.feeds` 全集，导入时比对 |
+
+完整的五类边界（含 blockmap 未绑定、旧信封重放、手动侧载）见 [10 §10.3.1](10-CLIENT-RESOURCE-PACK.md#1031-这个机制挡不住什么)。
 
 ### 7.4 信封
 
@@ -399,6 +413,9 @@ payload 绑定：`brand`、`feed`、`version` / `version_code`、`issued_at` / `
 **手机端首版不引任何 JS 密码学库，一律用操作系统自带的验签。** 这条直接决定信封算法是 **ES256（ECDSA P-256 + SHA-256）**：
 P-256 是三端系统 API 都原生支持、且不需要额外实现的唯一曲线。
 
+本轮资源包只含 Android（iOS / 鸿蒙走商店），所以实际只有 Android 走这条路；但算法按**三端通用**来选，
+以后要把这两端加回来时不用换钥、重签全部历史版本。
+
 | 端 | 系统能力 | 可用性 |
 |---|---|---|
 | Android | `Signature.getInstance("SHA256withECDSA")` | 全部版本（API 1 起） |
@@ -415,9 +432,6 @@ P-256 是三端系统 API 都原生支持、且不需要额外实现的唯一曲
 
 桌面不要为省事保留 Ed25519：两套算法就是两把私钥、两套流水线分支。
 
-📌 iOS 与鸿蒙**没有应用内安装产物**（只跳商店/市场），所以 `artifacts` 为空，改带 `store{channel,app_store_url}` /
-`store{download_url}`。这两端的更新安全性最终由 Apple / 华为的市场签名保证，不需要也不应该由信封承担。
-
 ### 7.6 服务端导入
 
 复用现有分块上传与 `preview → import` 事务链，新增 `internal/clientrelease` 分区（接口形状照 `DesignCatalog`）。
@@ -429,6 +443,7 @@ P-256 是三端系统 API 都原生支持、且不需要额外实现的唯一曲
 | 来源 | 受信 keyId、`alg=es256`、sig 64 字节、payload 严格 base64 | `client_signature_invalid` |
 | 内容 | 每个 document / artifact 的 size 与 sha256 相符，无多余或缺失文件 | `client_package_mismatch` |
 | 一致性 | manifest 头 == 载荷；feed 文档 == `artifacts`；信封路径 ↔ feed | `client_package_inconsistent` |
+| 完整性 | 每个载荷的 `release.feeds` 与 manifest 头列出的 feed 集合相等 | `client_package_incomplete` |
 | 时间 | 有效期窗口 | `client_release_expired` |
 | 幂等 | `(brand, descriptor_digest)` 已存在 → `already_imported` | — |
 
@@ -436,9 +451,11 @@ P-256 是三端系统 API 都原生支持、且不需要额外实现的唯一曲
 `unchecked file checksums`），只有 design 分区逐文件核。client 分区按 design 那一档做，
 否则「压缩包被截断一半」会一路走到存储层。
 
-存储：对象键 `client/sha256/<hex>`（内容寻址，跨版本跨品牌天然去重）+ 三张表
-`client_releases` / `client_release_feeds` / `client_release_files`。
-撤回是改 `status='revoked'`，该 release 的所有路径立刻 404。
+**导入后文件去哪了**：大文件（APK / exe / zip / AppImage / blockmap / 信封 / feed）进**对象存储**，
+键为 `client/sha256/<hex>`（内容寻址，跨版本跨品牌天然去重，写一次即不可变）；
+元数据与已验签载荷进 **PostgreSQL** 三张表 `client_releases` / `client_release_feeds` / `client_release_files`。
+信封 payload 存在 `client_release_feeds.payload`（jsonb），分发时直接从库里取，不再回对象存储。
+撤回是改 `status = revoked`，该 release 的所有路径立刻 404。详见 [10 §10.6](10-CLIENT-RESOURCE-PACK.md#106-服务端导入)。
 
 ### 7.7 服务端分发
 
@@ -454,7 +471,7 @@ chi 把同位置的 `{a}` 与 `{b}` 视为冲突模式，注册时会 panic。
 
 | 路径 | Cache-Control |
 |---|---|
-| `trust*.json`、`latest*.yml`、`release-*.json` | `no-cache` + ETag（换版本必须立刻可见） |
+| `trust.json`、`latest*.yml`、`release-*.json` | `no-cache` + ETag（换版本必须立刻可见） |
 | 安装包与 blockmap | `public, max-age=31536000, immutable`（路径带版本） |
 
 Range/条件请求**不要重写第三份**：`designcatalog/files.go:87` 的 `serveObject` 已处理单段/多段 Range、
@@ -467,7 +484,7 @@ nginx 需在现有 catch-all 之前插一段 `location ^~ /api/v1/updates/`（`p
 | 端 | 做法 | 关键点 |
 |---|---|---|
 | 桌面 | `electron-updater` 的 `provider: 'custom'`（`providerFactory.js:56`），继承 `GenericProvider`，在 `getLatestVersion` 里先验信封再解析 | `resolveFiles` 与下载器的 sha512 校验都不动 |
-| 手机 | 在 `decodeRelease` 之前加一层：取 `trust-<platform>.json` → 原生验签 → 取 feed → 比对文档哈希 → 交给 `decodeRelease` | `decodeRelease` 一行不改；信封与 feed 的 ETag 分开存 |
+| 手机 | 在 `decodeRelease` 之前加一层：取 `android/trust.json` → 原生验签 → 取 `android/release-android.json` → 比对文档哈希 → 交给 `decodeRelease` | `decodeRelease` 一行不改；feed 基址从品牌根改为 `android/`；信封与 feed 的 ETag 分开存 |
 
 ⚠️ 两个必须注意：
 

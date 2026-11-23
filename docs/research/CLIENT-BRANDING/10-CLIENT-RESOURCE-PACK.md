@@ -42,6 +42,61 @@
 
 所以这一版要做的不是「加一个哈希」，而是把**凭证与内容分离**：哈希写在客户端内嵌公钥能验证的签名信封里。
 
+### 用大白话再说一遍
+
+**我们担心的事**：客户自己运维的服务器可能被别人接管（或者本来就有人想搞事）。这时他能替换客户端会去下载的**任何**文件。
+
+**现在的做法为什么不管用**：客户端下载 `latest.yml`，里面写着「安装包的哈希是 abc123」。客户端下完安装包自己算一遍，确实是 abc123，就装了。
+
+问题在于 `latest.yml` 和安装包**放在一起**。能换安装包的人，也能顺手把 `latest.yml` 里那个哈希改掉。于是「对得上」这件事毫无意义——它对的是一个**假的基准**。
+
+打个比方：快递箱上贴张纸，写着「毛重 3 公斤」。到了站再称一遍，也是 3 公斤，你就签收了。可这张纸是发货人自己写的——他把货换成砖头的同时把纸上的数字改成砖头的重量，你照样对得上。
+
+**我们要的**：一张**只有我们才盖得出章**的运单。箱子谁都能换，章换不了。
+
+**具体怎么做**：多放一个文件 `trust.json`（就是「签名信封」）。它里面只有两样东西：
+
+- 一段文字（叫 payload），写着「这个版本的 `latest.yml` 应该是 512 字节、哈希 xyz789」
+- 这段文字的**签名**，用只有 CI 拿得到的私钥算出来的
+
+**为什么签名伪造不了**：签名的数学性质决定，**只有私钥持有者能生成「用对应公钥能验过」的签名**。私钥只在 CI 里，客户运维拿不到，所以他可以随便改文件，但造不出一份能让客户端认的 `trust.json`。
+
+**公钥为什么可以明文内置在客户端里**：公钥只能用来**验**，不能用来**签**。
+就像验钞机人人可以买，但印钞模板只有央行有——你把验钞机送给别人，不会让他获得印钞能力。所以公钥内联在安装包里、甚至公开贴在仓库里，都不影响安全。
+
+**客户端实际做的六步**：
+
+```text
+① 下载 trust.json
+② 用内置公钥验证签名  ← 回答「这份清单真的是我们写的吗」
+③ 从清单里读出「latest.yml 应该是 512 字节、哈希 xyz789」
+④ 下载 latest.yml，算哈希 ← 对上了，说明它没被改
+⑤ 从 latest.yml 里读出「安装包应该是 200 MB、哈希 abc123」
+⑥ 下载安装包，算哈希   ← 对上了，说明它没被换
+```
+
+三次比对（签名 → 文档 → 产物）全部通过才装。任何一步对不上就停下来，报「更新来源不可信」。
+
+**为什么中间要多验一次 `latest.yml`**：因为真正解析「安装包在哪」的是 `electron-updater` 与手机原生代码，它们读的就是 `latest.yml`。
+签名清单里当然可以直接写「安装包哈希」，但那等于把现有的下载与解析逻辑全部重写一遍。现在的分工是：**清单只负责证明「这份 `latest.yml` 是我们的」，剩下的事照旧交给现有代码**。改动小，出错面也小。
+
+**被接管之后攻击者还能做什么**：
+
+| 想干的事 | 能不能 | 结果 |
+|---|---|---|
+| 让客户端下不到更新 | 能 | 用户停在旧版本。这是可接受的降级，不是安全事故 |
+| 推一个自制的新版本 | **不能** | 签不出信封，客户端拒绝 |
+| 重放一个旧的签名版本 | 只能针对没装过新版的设备 | 见过的设备会记住「已接受过的最高版本」，拒绝倒退 |
+| 把 A 客户的签名喂给 B 客户的设备 | **不能** | 清单里绑了品牌名，对不上就拒 |
+
+**最后一句总结**：整个过程里，服务端只是「仓库」，负责存和发；**信任来自 CI 的私钥，客户端用内置公钥自行判断**。所以哪怕仓库被人完全接管，他也只能让更新停摆，不能让任何一个客户端装上不是我们发的包。
+
+### 两个常被追问的细节
+
+**「签名」和「哈希」到底差在哪？** 哈希是「算出来的」，谁都能算，所以谁都能给出一份自洽的哈希；签名是「算不出来的」，必须用私钥。哈希只能证明「没坏」，签名才能证明「谁发的」。
+
+**为什么不直接对安装包签名？** 能，但那样每加一个平台都要重做大文件签名，且 `electron-updater` 的差分下载（blockmap）会全部失效。现在把签名放在「几百字节的清单」上，安装包照旧交给现有下载器，代价只有一次小文件请求。
+
 ## 10.3 信任模型
 
 ### 三个互不替代的信任根
@@ -79,6 +134,55 @@ R1 是这一版新增的，也是唯一能覆盖 Linux 与「Android 签名校�
 | 签差分包 | blockmap 差分最终仍落到完整包校验；本期只签全量产物 |
 | 强制升级 / 远程卸载 | 本轮只解决「拿到可信的新版本」，不解决策略 |
 
+### 10.3.1 这个机制挡不住什么
+
+先划边界：它保护的是**「已安装的客户端如何拿到下一个版本」**，不是「这个包本身是谁给的」。五类挡不住的情形，前两类是必须现在就补的设计缺陷。
+
+| # | 挡不住 | 后果 | 现状 |
+|---|---|---|---|
+| 1 | **初次安装** | 用户第一次装上的那个包，验签代码还没跑起来，什么都没验 | **无解**。第一道防线只能是分发渠道 + 平台签名，见下 |
+| 2 | **整条 feed 被删** | 攻击者把 `win/x64/` 整个目录（信封+feed+产物）删掉，包内依然自洽 | **设计缺陷**，已补：信封里写 `release.feeds` 全集，见 [§10.4](#104-资源包结构) |
+| 3 | **blockmap 被换** | 差分下载失败或反复重试 | 未绑定。但最终产物仍要过 sha512，影响限于带宽与可用性，不会装上坏包 |
+| 4 | **旧信封重放给全新设备** | 从没检查过更新的设备，可能被推到「旧但真实」的版本 | 只能收窄窗口：`not_after`（400 天）+ 版本号单调 |
+| 5 | **用户手动侧载** | 用户自己从别处下 APK 装上 | 无解，与更新机制无关 |
+
+#### 关于第 1 条：初次安装真的防不了
+
+这是**引导（bootstrap）问题**，不是实现缺陷。客户端要验签，前提是它已经在运行；而「它怎么被装上来」发生在它运行之前，那个过程的任何保护都轮不到它参与。
+
+第一次装的那个包，可信度只来自三处：
+
+| 来源 | 强度 | 说明 |
+|---|---|---|
+| 你从哪拿到的 | 取决于渠道 | 客户内网、专属下载页、或邮件附件——这是唯一实质性的防线 |
+| Android 的 APK 签名 | 弱 | 系统只校验「这个 APK 被某个证书签过」，**不校验是不是我们的证书**。任何人的自签名包都能装 |
+| Windows Authenticode | 中 | 只在 SmartScreen 与已安装版本的升级路径上起作用；首次安装时用户仍可能点「仍要运行」 |
+
+所以首包必须靠**交付规范**兜底，且这件事不该假装能自动化：
+
+- 首包走客户内网或专属下载页，不放公网匿名目录；
+- 同时给客户一份首包的 SHA256，让他们自己比对（`sha256sum` 一行命令）；
+- iOS / 鸿蒙首包走 App Store / 应用市场，由平台审核与签名保证。
+
+> 换句话说：**这个机制把「更新」这条路封死了，但「第一次安装」这条路只能靠人和渠道**。任何声称能同时解决两者的方案，都要么在骗人，要么在客户端之外又加了一个信任根（例如首包自带一个硬件绑定的凭证）。
+
+#### 关于第 2 条：为什么「删掉一整个平台」以前是静默的
+
+信封只承诺「我这个 feed 里有什么」，没有承诺「本版本一共有几个 feed」。所以：
+
+```text
+原始包：android/ win/x64/ linux/x64/ mac/arm64/     ← 四个 feed，四个信封，四个 trust.json
+篡改后：android/ win/x64/ linux/x64/                ← 删掉 mac 整个目录
+```
+
+篡改后的包**内部完全自洽**：CHECKSUMS 重算一遍就对了（它本身不签名），四个信封变成三个，`envelopes` 头也跟着写三个。服务端看不出少了一个平台。
+
+影响是「mac 用户永远收不到这个版本的更新」，而且没有任何告警——这是最难发现的一类攻击：**它不制造错误，只制造沉默**。
+
+补救只需要 payload 里多一个数组：`release.feeds` 写全四个。删掉任何一个目录，剩下的信封都会「承诺了四个、实际只有三个」，导入时直接失败。
+
+⚠️ 客户端**看不到**这个校验结果——它只请求自己那个 feed，无从感知别的平台是否存在。所以这条只能在**导入时**（服务端诚实的前提下）拦住供应链传输中的篡改；服务端本身被接管时它拦不住，但那时客户端对**自己那个 feed** 的验签仍然有效。
+
 ## 10.4 资源包结构
 
 ### 目录
@@ -92,17 +196,19 @@ monkeyai-client-<brand>-<version>.zip
 ├── CHECKSUMS.sha256                  # 覆盖除自身外全部文件（按路径排序、两空格分隔，与 design 分区同规则）
 ├── client/
 │   └── <brand>/
-│       ├── trust-android.json        # 手机 Android 信封
-│       ├── trust-ios.json            # 手机 iOS 信封（只有跳转链接，没有产物）
-│       ├── release-android.json      # 手机 feed（形状 == 现有 release-<platform>.json）
-│       ├── MonkeyAI-<version>-android-arm64.apk
-│       ├── win/x64/trust.json        # 桌面 Windows 信封
-│       ├── win/x64/latest.yml
-│       ├── win/x64/MonkeyAI-<version>-win-x64.exe
-│       ├── win/x64/MonkeyAI-<version>-win-x64.exe.blockmap
+│       ├── android/                      # 手机只有一个平台，独立成目录
+│       │   ├── trust.json                # 信封：绑定 feed 与 APK
+│       │   ├── release-android.json      # feed（形状 == 现有 release-android.json）
+│       │   └── MonkeyAI-<version>-android-arm64.apk
+│       ├── win/x64/
+│       │   ├── trust.json                # 信封：绑定 feed 与 exe
+│       │   ├── latest.yml
+│       │   ├── MonkeyAI-<version>-win-x64.exe
+│       │   └── MonkeyAI-<version>-win-x64.exe.blockmap
+│       ├── win7/x64/{trust.json, latest.yml, *.exe, *.blockmap}
 │       ├── linux/x64/{trust.json, latest-linux.yml, *.AppImage, *.blockmap}
-│       ├── mac/arm64/{trust.json, latest-mac.yml, *.zip, *.blockmap}
-│       └── … win7/x64、linux/arm64、harmonyos 同理
+│       ├── linux/arm64/{trust.json, latest-linux-arm64.yml, …}
+│       └── mac/arm64/{trust.json, latest-mac.yml, *.zip, *.blockmap}
 └── agent/ design/ knowledge/         # 可选，本包不写
 ```
 
@@ -110,13 +216,18 @@ monkeyai-client-<brand>-<version>.zip
 
 1. **`client/<brand>/` 下的相对路径就是分发 URL 的相对路径。** 服务端不做任何重映射，
    导入时把 `client/<brand>/` 之后的部分直接写进 `client_release_files.path`。
-2. **feed 文档与它引用的安装包同处一个目录。** 桌面是 `{os}/{arch}/`（`GenericProvider` 把索引里的相对 URL 拼到 feed 目录后），
-   手机是品牌根（`releaseFileUrl(APP_RELEASE_URL, artifact.path)` 直接追加，见 `mobile/src/update/protocol.ts:88-93`）。
-   这条决定了 `update.url` 的语义**完全不变**——仍是「不含平台段的上传根」，与 `MONKEYAI_UPDATE_BASE_URL` 一致（`package-config.mjs:80-89`）。
-3. **信封与它覆盖的 feed 同目录。** 桌面 `<feedDir>/trust.json`，手机 `<brand>/trust-<platform>.json`。
-   客户端只需在当前 feed 目录取一次，不需要知道「品牌根」在哪。
-4. **一个包只能有一个版本、一个品牌，但可以只有部分平台。** 允许只放本次 CI 真打出来的平台；
-   每个 feed 的 `version` 必须等于包版本。
+2. **一个 feed 一个目录，feed 与它引用的产物同处该目录。**
+   桌面是 `{os}/{arch}/`（`GenericProvider` 把索引里的相对 URL 拼到 feed 目录后），手机是 `android/`。
+   两种模式下 feed 里引用的产物路径都**相对 feed 所在目录**，与 `electron-updater` 的既有语义一致。
+   这条让 `update.url` 的语义**完全不变**——仍是「不含平台段的上传根」，与 `MONKEYAI_UPDATE_BASE_URL` 一致（`package-config.mjs:80-89`）。
+3. **信封与它覆盖的 feed 同目录，一律叫 `trust.json`。**
+   既然每个 feed 都有自己的目录，就不再需要 `trust-<platform>.json` 这种后缀命名。
+   客户端只需在当前 feed 目录里取一次，不需要知道「品牌根」在哪。
+4. **只装 Android 与桌面包；iOS 与鸿蒙不进资源包。**
+   这两端没有应用内安装产物，更新靠 App Store / 应用市场。
+   因此 OEM 的 iOS / 鸿蒙构建**不要注入 `APP_RELEASE_URL`**——注入了只会让设备去请求一个不存在的
+   `android/` 之外的文件，检查更新 404。具体见 [04 §4.5](04-MOBILE-INJECTION.md)。
+   同理，「一个包只能有一个版本、一个品牌」仍然成立，但包里可以只有本次 CI 真打出来的那几个平台。
 
 ### `manifest.json` 的分区头
 
@@ -134,7 +245,7 @@ monkeyai-client-<brand>-<version>.zip
     "version_code": 26112301,
     "envelopes": [
       { "feed": "win/x64", "file": "win/x64/trust.json", "key_id": "client-release-v1", "payload_sha256": "sha256:…" },
-      { "feed": "android", "file": "trust-android.json", "key_id": "client-release-v1", "payload_sha256": "sha256:…" }
+      { "feed": "android", "file": "android/trust.json", "key_id": "client-release-v1", "payload_sha256": "sha256:…" }
     ]
   }
 }
@@ -143,7 +254,7 @@ monkeyai-client-<brand>-<version>.zip
 导入端要断言：每个信封的 `payload_sha256` 等于该文件解码后的 payload 哈希；`brand` / `version` / `version_code` 与各载荷一致；
 `envelopes` 覆盖 `client/` 下**全部** `trust*.json` 且数量相等。
 
-### 信封（`trust-*.json` / `trust.json`）
+### 信封（统一叫 `trust.json`，放在它覆盖的 feed 目录里）
 
 **信封形状**照 `scripts/runtime-release.mjs:44-50` 与 `apps/desktop/src/main/runtime-installer-release.ts:65-85` 那套已验证的写法，
 但**算法换成 ES256**（原因见 §10.8「验签依赖」）——形状可复用，算法不可复用，别直接套 `signRuntimeRelease()`。
@@ -179,7 +290,7 @@ payload（每个 feed 一份，**只覆盖自己**）：
 }
 ```
 
-手机 feed 把 `feed` 换成 `android`、`document.file` 换成 `release-android.json`，产物带安装包身份：
+手机 feed 把 `feed` 换成 `android`、`document.file` 换成 `android/release-android.json`，产物带安装包身份：
 
 ```jsonc
 { "name": "MonkeyAI-26.1123.1-android-arm64.apk",
@@ -187,12 +298,17 @@ payload（每个 feed 一份，**只覆盖自己**）：
   "signature": { "application_id": "com.chaitin.monkeyai", "cert_sha256": "…" } }
 ```
 
-iOS / 鸿蒙没有应用内安装产物，`artifacts` 为空，改带跳转信息：
+**每个信封还要写全「本版本应该有哪些 feed」**，这是为了堵一个真实缺口（见 [§10.3.1](#1031-这个机制挡不住什么) 第 2 条）：
 
 ```jsonc
-{ "feed": "ios", "document": { "file": "release-ios.json" }, "artifacts": [],
-  "store": { "channel": "app-store", "app_store_url": "https://apps.apple.com/…" } }
+"release": { "feeds": ["android", "win/x64", "linux/x64", "mac/arm64"] }
 ```
+
+删掉任意一个 feed 目录（信封 + feed + 产物一起删）后，剩下的信封仍自称「本版本有四个 feed」，
+服务端导入时发现包里只有三个，直接拒绝。没有这个字段，删掉一整个平台是**完全静默**的。
+
+iOS 与鸿蒙**不进资源包**，所以包里没有它们的 feed 与信封。这两端的更新走 App Store 与应用市场，
+安全性由平台签名保证，与本机制无关（这也是为什么本包只需要 Android 一份手机 feed）。
 
 | 字段 | 客户端拿它干什么 |
 |---|---|
@@ -231,6 +347,9 @@ iOS / 鸿蒙没有应用内安装产物，`artifacts` 为空，改带跳转信�
 | 版本 | `apps/desktop/package.json` 的 `version`（必须 `YY.MDD.N`，复用 `version-format.mjs`） |
 | 桌面 feed | `apps/desktop/dist/updates/<os>/<arch>/`（`stageUpdateFeed` 已整理好，见 `update-feed.mjs:52-88`） |
 | 手机产物 | `mobile/dist/updates/<platform>/<arch>/`（`mobile-artifacts.mjs` 产出） |
+
+⚠️ 手机产物**只收 `android`**。`mobile/dist/updates/` 下即使有 `ios/`、`harmonyos/`，也不进包——
+这两端走 App Store 与应用市场，装进资源包只会多一份永远用不上的体积。
 | 更新日志 | `release-notes/<version>.md`、`release-notes/mobile/<version>.md` |
 | 签名私钥 | `MONKEYAI_CLIENT_RELEASE_KEY`（PEM，CI Secret 或受保护环境的文件），**不入库、不进缓存、不打印** |
 | 公钥登记 | `oem/keys/<keyId>.pub`（tracked），用于核对 keyId 与私钥配对 |
@@ -240,6 +359,7 @@ iOS / 鸿蒙没有应用内安装产物，`artifacts` 为空，改带跳转信�
 ```text
 1. 读 brand.json 与 oem/generated/<brand>/oem-manifest.json，确认 id 与素材摘要一致
 2. 枚举 apps/desktop/dist/updates/*/*/ 与 mobile/dist/updates/*/*/，只接受白名单 (os, arch)
+    （桌面：win | win7 | mac | linux；手机：**只有 android**）
 3. 先验平台签名（R2），再把指纹写进信封：
      win/windows  → pe-file.mjs 读签名者 CN，必须等于 electron-builder.yml 的 publisherName
      mac          → codesign -dv 读 TeamIdentifier
@@ -250,6 +370,7 @@ iOS / 鸿蒙没有应用内安装产物，`artifacts` 为空，改带跳转信�
 5. 逐 feed 算 document 与 artifacts 的 sha256/size，组 payload，JCS 规范化后取字节
 6. ES256 签 payload 字节 → 该 feed 的信封；核对 keyId 与 oem/keys/<keyId>.pub 的 SPKI 一致
 7. 写 release.json / manifest.json / CHECKSUMS.sha256（除自身外全覆盖、按路径排序）
+   并给每个 payload 补 release.feeds 全集（防「整条 feed 被删」，见 §10.3.1）
 8. 固定写入顺序与 mtime（SOURCE_DATE_EPOCH）打包 zip，保证同输入同字节，便于复现与差分
 ```
 
@@ -305,11 +426,12 @@ func (s *Service) Apply(ctx context.Context, tx pgx.Tx, p *Package, actor, planD
 3. 身份：brand 匹配 ^[a-z0-9][a-z0-9_-]*$ 且等于 client/ 下的目录名；version 匹配 YY.MDD.N 且 version_code 由它重算相等
 4. 信封：schema/alg/key_id 白名单 → base64 严格解码（拒绝重编码不一致）→ ES256 验签
 5. 载荷：严格解码；brand/version/version_code 与 manifest 头逐项相等；信封路径与 feed 必须自洽
-   （win/x64/trust.json ↔ feed "win/x64"；trust-android.json ↔ feed "android"）
+   （win/x64/trust.json ↔ feed "win/x64"；android/trust.json ↔ feed "android"）
 6. 文件绑定：document 与每个 artifact 都存在于包内且 size/sha256 相符；
    client/<brand>/ 下不存在「既不是信封、也不是某信封的 document 或 artifact」的文件（多余即失败）
 7. feed 自洽：解析每个 feed 文档，其引用的产物必须与 payload.artifacts 一一对应（名字、size、sha256/sha512、versionCode）
-8. manifest 头：envelopes 覆盖 client/ 下全部 trust*.json、数量相等、payload_sha256 相符
+8. manifest 头：envelopes 覆盖 client/ 下全部 trust.json、数量相等、payload_sha256 相符；
+   且每个载荷里的 release.feeds 集合必须与 manifest 头列出的 feed 集合完全相等（防「整条 feed 被删」）
 9. CHECKSUMS：覆盖除自身外全部文件且哈希一致
 10. 时间：issued_at ≤ now+5min、now-400d ≤ issued_at、not_after > now、not_after ≤ issued_at+400d
 ```
@@ -332,6 +454,43 @@ func (s *Service) Apply(ctx context.Context, tx pgx.Tx, p *Package, actor, planD
 `descriptor_digest` 取「全部信封的 `payload_sha256` 按 feed 排序后的哈希」，即本包的签名身份指纹。
 
 ### 存储
+
+### 存储：文件到底落在哪
+
+这是「导入之后东西去哪了」的直接回答。**两类东西分开放**：大文件进对象存储，元数据与已验签载荷进 PostgreSQL。
+
+| 内容 | 落在哪 | 键 / 表 |
+|---|---|---|
+| APK / exe / zip / AppImage / blockmap | **对象存储** | `client/sha256/<64位hex>` |
+| `trust.json` / feed 文档（`latest.yml`、`release-android.json`） | **对象存储**（原字节，分发时要逐字节返回） | `client/sha256/<64位hex>` |
+| 信封 payload 的解析结果 | **PostgreSQL**，`client_release_feeds.payload`（jsonb） | 分发时无需再读对象存储 |
+| 品牌根相对路径 → 对象键的映射 | **PostgreSQL**，`client_release_files` | `path` → `object_key` |
+| 一次导入的元信息（版本、撤回状态、谁导入的） | **PostgreSQL**，`client_releases` | — |
+| 上传过程中的分块 | **对象存储**，临时前缀 | `resource-import/uploads/<upload_id>/<index>` |
+
+对象存储就是现有的那一个桶：`MONKEYAI_S3_BUCKET`（默认 `monkeyai-resources`），
+与设计资源同一套 `PutImmutable` / `HeadImmutable` / `GetRange`（`internal/resource/immutable.go`），
+只是前缀从 `design/sha256/` 换成 `client/sha256/`。**不新增存储依赖，也不新建桶。**
+
+```text
+monkeyai-resources (S3/MinIO)
+├── design/sha256/<hex>          ← 已有的设计资源
+├── resource-import/skills/<id>.zip   ← 已有的 agent 资源导入
+├── resource-import/uploads/<uuid>/<n> ← 本次上传的分块（临时，导入后清理）
+└── client/sha256/<hex>          ← 新增：客户端安装包、feed、信封
+```
+
+**为什么用内容寻址而不是按路径存**：
+
+1. **去重**：同一个 `26.1123.1` 的 APK，重打一次包（只改了更新日志）哈希不变，不会重复占空间；多个品牌共用同一个基础包也同理。
+2. **不可变**：键就是内容的哈希，天然保证「这个键下的字节永不改变」，与「安装包路径带版本号、永不覆盖」的语义一致。
+3. **写入可幂等**：`PutImmutable` 带 `IfNoneMatch: *`，已存在就核对哈希后跳过，重复导入不会翻倍占用。
+
+**路径映射为什么放数据库**：因为分发时是「按路径查」——客户端请求 `win/x64/latest.yml`，服务端要先知道这个路径对应哪个对象键、属于哪条 release、是否已撤回。
+这一步放在 PG 里是一次索引查询；放在对象存储里就得先 list 再匹配，既慢又贵。
+
+**上传分块会残留吗**：会短暂残留。导入成功或失败后清掉临时对象，`resource_import_uploads` 有 `expires_at`（24 小时）与 `cleaned_at` 字段兜底；
+最终一致但不保证立即清理——这点与现有 agent/design 导入的清理策略相同，不额外引入新机制。
 
 **内容寻址 + 三张表**，与设计资源同款（`resource/immutable.go:14-45` 的 `PutImmutable/HeadImmutable/GetRange`）：
 
@@ -363,7 +522,7 @@ CREATE INDEX client_releases_pick ON client_releases (brand, version_code DESC) 
 
 CREATE TABLE client_release_feeds (
     release_id     uuid NOT NULL REFERENCES client_releases(id) ON DELETE CASCADE,
-    feed           text NOT NULL,                 -- win/x64 | win7/x64 | mac/arm64 | linux/x64 | android | ios | harmonyos
+    feed           text NOT NULL,                 -- win/x64 | win7/x64 | mac/arm64 | linux/x64|arm64 | android（现阶段包里只有 android 与桌面）
     key_id         text NOT NULL,
     version_code   bigint NOT NULL CHECK (version_code > 0),
     issued_at      timestamptz NOT NULL,
@@ -440,7 +599,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 
 ```text
 path = 品牌根相对路径（去掉 /api/v1/updates/{brand}/ 前缀）
-feed = path 所属的 feed 名（win/x64/* → "win/x64"；trust-android.json / release-android.json → "android"）
+feed = path 所属的 feed 名（`win/x64/*` → "win/x64"；`android/*` → "android"）
 
 -- 1) 先定 release：该 brand 下「包含这个 feed 且 active」的最高 version_code
 SELECT r.id, r.version_code FROM client_releases r
@@ -562,12 +721,13 @@ const feedOptions = {
 ```ts
 // mobile/src/update/service.ts
 async function release() {
-  const trust = await json(releaseFileUrl(APP_RELEASE_URL, `trust-${platform}.json`));
+  const base = releaseFileUrl(APP_RELEASE_URL, 'android/');   // 品牌根 + 平台目录（本包只有 android）
+  const trust = await json(base + 'trust.json');
   // 验签交给系统：原生方法收 [envelopeJSON, feedName, brand]，内部用 KeyFactory/SecKey/cryptoFramework 校验
   const payload = await native.verifyReleaseEnvelope(JSON.stringify(trust), platform, OEM.id, UPDATE_PUBLIC_KEYS);
   // 失败时原生抛 update_untrusted；JS 侧不再有第二套密码学实现
-  const raw = await json(releaseFileUrl(APP_RELEASE_URL, payload.document.file));    // 复用现有 4 MiB / ETag 通道
-  if (cachedSha256(APP_RELEASE_URL + payload.document.file) !== payload.document.sha256) throw new Error(t('upd.untrusted'));
+  const raw = await json(base + payload.document.file.replace(/^android\//, ''));   // 复用现有 4 MiB / ETag 通道
+  if (cachedSha256(base + payload.document.file.replace(/^android\//, '')) !== payload.document.sha256) throw new Error(t('upd.untrusted'));
   assertFeedMatchesPayload(raw, payload);                                           // 版本码、产物名/sha256/size
   await acceptSerial(payload);                                                      // 落盘 (version_code, issued_at) 下限
   return decodeRelease(raw, platform);                                             // 形状不变
@@ -611,9 +771,9 @@ async function release() {
 |---|---|---|
 | `update.url` 语义 | 不含平台段的目录 | **不变** |
 | 桌面 feed 文件名 | `latest*.yml` | 不变 |
-| 手机 feed 文件名 | `release-<platform>.json` | 不变 |
+| 手机 feed 文件名 | `release-<platform>.json` | 不变，但**位置**从品牌根移到 `android/` 下 |
 | 桌面新增请求 | — | `<update.url>/{os}/{arch}/trust.json`（每次检查多一次小 GET） |
-| 手机新增请求 | — | `<update.url>/trust-<platform>.json`（同上） |
+| 手机新增请求 | — | `<update.url>/android/trust.json`（同上） |
 | 失败模式 | 网络错 / 服务不可用 | 新增「签名不可信」，文案与诊断码必须区分 |
 | 现有 OSS/WebDAV 分发 | 可用 | 仍可用：取信封会 404 → 视为「源没有签名信封」 |
 
@@ -642,7 +802,7 @@ CI                                  服务端                          客户端
  |                                                                                    |-- sha512 校验 + Authenticode 核对
 ```
 
-手机同一张图，把 `win/x64` 换成品牌根：`trust-android.json` → `release-android.json` → `.apk`。
+手机同一张图，把 `win/x64` 换成 `android`：`android/trust.json` → `android/release-android.json` → `android/*.apk`。
 
 ## 10.10 攻击面与对策
 
@@ -667,14 +827,15 @@ CI                                  服务端                          客户端
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | C0 | `oem/keys/` + `scripts/client-release.mjs`（打包 / 签名 / `--verify`）+ 负例测试 | 同输入两次打包字节一致；九个负例全部失败 |
-| C1 | 服务端 `clientrelease` 分区：Inspect / selectSections / Parse / 迁移 / 预览 / 导入 | 合法包导入成功且幂等；篡改包在预览阶段 400 |
+| C1 | 服务端 `clientrelease` 分区：Inspect / selectSections / Parse / 迁移 / 预览 / 导入 | 合法包导入成功且幂等；篡改包在预览阶段 400；**删掉任一 feed 目录也被拒**（`release.feeds` 完整性） |
 | C2 | 分发路由 + Range / ETag + nginx | `curl -H 'Range: bytes=0-1023'` 返回 206；撤回后立刻 404 |
 | C3 | 桌面自定义 provider + 内联公钥 | 本地 HTTPS 夹具走通检查 → 下载 → 安装；伪签名进入 `updateUntrusted` |
-| C4 | 手机信封验签（系统 API） | 三端真机检查更新；改一个字节的 feed 被拒；`brand` 不符被拒；P1363→DER 转换有单测 |
+| C4 | Android 信封验签（系统 API） | Android 真机检查更新；改一个字节的 feed 被拒；`brand` 不符被拒；P1363→DER 转换有单测 |
 | C5 | 撤回与运维：`/client-releases` 列表 / 撤回 + 管理台页面 | 撤回后客户端「已是最新」，不降级 |
 
-C0 与 C1 可并行；C3/C4 依赖 C2 有可访问的测试源。**C4 的三端真机验收不能省**：
-Android / iOS / 鸿蒙的系统验签 API 对 DER/P1363 的要求各不相同，鸿蒙的 RNOH 胶囊能否直接透传 ArrayBuffer 需实测。
+C0 与 C1 可并行；C3/C4 依赖 C2 有可访问的测试源。**C4 的真机验收不能省**：
+iOS 与鸿蒙不进资源包（走商店更新），所以本轮只需要 Android 真机；`Signature.getInstance("SHA256withECDSA")`
+在 API 24–36 各版本上的行为、以及 P1363→DER 的补零边界都要覆盖。
 
 验收口径与现有 OEM 验收并列，不替代：
 
@@ -683,6 +844,8 @@ Android / iOS / 鸿蒙的系统验签 API 对 DER/P1363 的要求各不相同，
 - [ ] 用另一个品牌的信封替换，客户端拒绝；把 mac 信封放到 win 目录，客户端拒绝
 - [ ] 撤回后新设备拿不到该版本，已安装设备不被降级
 - [ ] 服务端日志不出现 `payload`、`signature`、私钥路径与完整 URL 查询串
+- [ ] 从 `client/<brand>/` 下删掉任一 feed 目录后导入失败（不是静默接受）
+- [ ] **首次安装不在本机制覆盖范围内**：交付文档写明首包靠渠道 + 手工核对 SHA256（见 §10.3.1）
 
 ## 10.12 待决策与未验证
 
@@ -698,7 +861,7 @@ Android / iOS / 鸿蒙的系统验签 API 对 DER/P1363 的要求各不相同，
 未实测（全部结论来自静态阅读）：
 
 - `electron-updater` 的 `provider: 'custom'` 在本项目 Electron 39 / 6.8.9 组合下的实际行为（尤其 `app-update.yml` 与 `setFeedURL` 的优先级）
-- 鸿蒙 RNOH 胶囊把 ArrayBuffer 透传给 cryptoFramework 的实际行为（是否需要 base64 中转）
+- Android 各 ROM 上 `Signature` + `KeyFactory("EC")` 的可用性（P-256 是标准算法，理论上无差异，但需抽一台国产 ROM 验证）
 - 1 GB 级资源包在 32 × 64 MiB 分块与 nginx 64 MB 单块上限下的实际导入耗时
 - 多段 Range 经客户 CDN 后的行为（AppImage 差分下载依赖它）
 
