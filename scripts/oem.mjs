@@ -19,7 +19,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OEM_ROOT = join(ROOT, 'oem')
 const loadDesktop = createRequire(join(ROOT, 'apps/desktop/package.json'))
 const { load: loadYaml, dump: dumpYaml } = loadDesktop('js-yaml')
-const MarkdownIt = createRequire(join(ROOT, 'mobile/package.json'))('markdown-it')
 
 const TARGETS = ['profile', 'desktop', 'android', 'ios', 'harmony', 'mobile', 'all']
 
@@ -47,7 +46,6 @@ export function listBrands() {
     .map(entry => entry.name)
     .sort()
 }
-
 const isHex = value => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)
 const isText = value => typeof value === 'string' && value.trim() !== ''
 const TEMPLATE_UNSAFE = /["{}$]|[\u0000-\u001f]/
@@ -62,12 +60,42 @@ export function urlProblems(value, label) {
   if (url.search || url.hash) problems.push(label + ' 不能带查询参数或片段')
   return problems
 }
+/**
+ * support 的 Markdown 语法检查器。
+ *
+ * 用手机端实际在用的那个 markdown-it（mobile/node_modules）做基准，因为：
+ * - 手机 convert() 只认固定的一组块级 token，其余直接丢弃——这是真实的兼容性风险；
+ * - 桌面端用 markstream，比这更宽容，不需要按手机的尺度卡。
+ *
+ * 桌面打包 job 只装根依赖，那里拿不到 mobile 的解析器；此时**跳过语法检查**
+ * 而不是报错，也不是为此在根目录再装一份（版本必然与手机漂移，检查就失去意义）。
+ * 结构与素材校验在任何环境都照做。
+ */
+let markdownItCache
+let markdownItLoaded = false
+function markdownIt() {
+  if (markdownItLoaded) return markdownItCache
+  markdownItLoaded = true
+  try {
+    markdownItCache = createRequire(join(ROOT, 'mobile/package.json'))('markdown-it')
+  } catch {
+    markdownItCache = null
+  }
+  return markdownItCache
+}
+
+export function supportCheckerAvailable() {
+  return markdownIt() !== null
+}
+
+/** 手机端 convert() 支持的块级语法；不在这里的会被静默丢弃。 */
+const MOBILE_BLOCKS = '段落、标题、代码块、列表、引用、表格'
 
 const ALLOWED_TOKENS = new Set([
   'paragraph', 'text', 'strong', 'em', 's', 'code_inline', 'link', 'inline',
   'table', 'thead', 'tbody', 'tr', 'th', 'td',
   'bullet_list', 'ordered_list', 'list_item',
-  'heading', 'blockquote', 'hr', 'softbreak', 'hardbreak',
+  'heading', 'blockquote', 'fence', 'code_block', 'softbreak', 'hardbreak',
   'paragraph_open', 'paragraph_close', 'strong_open', 'strong_close',
   'em_open', 'em_close', 's_open', 's_close', 'link_open', 'link_close',
   'table_open', 'table_close', 'thead_open', 'thead_close', 'tbody_open', 'tbody_close',
@@ -81,15 +109,23 @@ export function supportProblems(text, label) {
   const problems = []
   if (typeof text !== 'string') return [label + ' 不是字符串']
   if (Buffer.byteLength(text, 'utf8') > 8192) problems.push(label + ' 超过 8 KiB')
+  const MarkdownIt = markdownIt()
+  // 没有解析器时只做长度检查：宁可不查，也不用一个和线上不一致的实现查。
+  if (!MarkdownIt) return problems
   const md = new MarkdownIt({ html: false, linkify: false })
   for (const token of md.parse(text, {})) {
     // 图片、行内链接、行内代码都在 inline 的 children 里：只看顶层会漏掉整类语法。
     for (const each of [token, ...(token.children ?? [])]) {
-      if (!ALLOWED_TOKENS.has(each.type)) problems.push(label + ' 含不允许的语法：' + each.type)
+      if (each.type === 'hr') {
+        problems.push(label + ' 含分隔线：手机端不渲染 hr，会整块消失（可用的块级语法只有' + MOBILE_BLOCKS + '）')
+        continue
+      }
+      if (!ALLOWED_TOKENS.has(each.type)) problems.push(label + ' 含手机端不支持的语法：' + each.type + '（可用：' + MOBILE_BLOCKS + '）')
       if (each.type === 'heading_open' && Number(each.tag.slice(1)) > 3) problems.push(label + ' 标题层级超过 3')
       if (each.type === 'link_open') {
         const href = each.attrGet('href') || ''
-        if (!/^https?:\/\//i.test(href)) problems.push(label + ' 的链接不是 http(s)：' + href)
+        // 两端的点击都只放行 http(s)：桌面 shell:openExternal 会拒绝其它协议，手机 Linking 同样失败。
+        if (!/^https?:\/\//i.test(href)) problems.push(label + ' 的链接不是 http(s)，点击不会打开：' + href)
       }
     }
   }
@@ -143,6 +179,10 @@ export async function verifyProfile(brand, { strict = false } = {}) {
         const text = data.support[lang]
         if (text === undefined || text === null || text === '') continue
         problems.push(...supportProblems(text, 'support.' + lang))
+      }
+      // 语法检查要用手机端的解析器；没有时明确说出来，别让人误以为已经查过。
+      if ((isText(data.support.zh) || isText(data.support.en)) && !supportCheckerAvailable()) {
+        warnings.push('未安装 mobile 依赖，已跳过 support 的 Markdown 语法检查（只校验了长度）；改用 --target mobile 前请先 pnpm --dir mobile install')
       }
       if (isText(data.support.zh) && !isText(data.support.en)) warnings.push('只提供了 support.zh，英文界面回退内置联系卡片')
       if (isText(data.support.en) && !isText(data.support.zh)) warnings.push('只提供了 support.en，中文界面回退内置联系卡片')

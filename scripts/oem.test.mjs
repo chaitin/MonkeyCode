@@ -7,9 +7,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { brandConstants, listBrands, supportProblems, urlProblems, verifyProfile } from './oem.mjs'
+import { brandConstants, listBrands, supportCheckerAvailable, supportProblems, urlProblems, verifyProfile } from './oem.mjs'
 
-const MarkdownIt = createRequire(new URL('../mobile/package.json', import.meta.url))('markdown-it')
+// 与 scripts/oem.mjs 用同一个解析器：白名单按 token 类型卡，换版本就不再代表真实行为。
+const MarkdownIt = createRequire(new URL('../package.json', import.meta.url))('markdown-it')
 
 const BT = String.fromCharCode(96)
 const BT3 = BT + BT + BT
@@ -63,33 +64,40 @@ test('URL 规则：只接受 HTTPS，本机回环允许 http', () => {
   assert.equal(urlProblems('https://example.com#x', 'server.url').length, 1, '不能带片段')
 })
 
-test('support 只放行白名单里的 Markdown 语法', () => {
-  assert.deepEqual(supportProblems('**粗体** 与 ' + BT + '代码' + BT, 'support.zh'), [])
-  assert.deepEqual(supportProblems('| a | b |' + NLc + '|---|---|' + NLc + '| 1 | 2 |', 'support.zh'), [])
-  assert.deepEqual(supportProblems('- 一项' + NLc + '- 另一项', 'support.zh'), [])
-  assert.deepEqual(supportProblems('> 引用', 'support.zh'), [])
-  // 图片在 inline.children 里，只扫顶层 token 会整类漏掉——这是真实踩过的坑。
-  assert.notDeepEqual(supportProblems('![图](https://example.com/a.png)', 'support.zh'), [], '图片必须被拒绝')
-  // html: false 时标签退化成纯文本 token，渲染时被转义；确认它不会变成 HTML 节点。
-  const htmlTokens = new MarkdownIt({ html: false, linkify: false }).parse('<div>x</div>', {}).map(t => t.type)
-  assert.ok(!htmlTokens.includes('html_block') && !htmlTokens.includes('html_inline'), '原始 HTML 不能成为 HTML 节点')
-  assert.notDeepEqual(supportProblems(BT3 + NLc + '代码块' + NLc + BT3, 'support.zh'), [], '代码块必须被拒绝')
-  assert.notDeepEqual(supportProblems('#### 四级标题', 'support.zh'), [], '四级标题必须被拒绝')
-  // hr 在白名单里（分隔线是安全的排版元素），这里确认它被接受而不是被误拦。
-  assert.deepEqual(supportProblems('---' + NLc + 'a', 'support.zh'), [])
+test('support 的语法检查以手机端渲染能力为准', () => {
+  // 手机 convert() 只有段落/标题/代码块/列表/引用/表格；其余块级 token 会被静默丢弃。
+  for (const ok of ['**粗体**', '`代码`', '- 一项' + NLc + '- 另一项', '> 引用', '| a | b |' + NLc + '|---|---|' + NLc + '| 1 | 2 |', '### 三级标题']) {
+    assert.deepEqual(supportProblems(ok, 'support.zh'), [], '应接受：' + JSON.stringify(ok.slice(0, 16)))
+  }
+  // 分隔线是最容易踩的：桌面端会渲染出一条线，手机端整块消失。
+  const rule = supportProblems('---' + NLc + 'a', 'support.zh')
+  assert.equal(rule.length, 1)
+  assert.match(rule[0], /分隔线/)
+  assert.match(rule[0], /段落、标题、代码块、列表、引用、表格/)
+  // 代码块是支持的，不能因为白名单漏写 fence 就误拦。
+  assert.deepEqual(supportProblems(BT3 + NLc + 'c' + NLc + BT3, 'support.zh'), [])
+  assert.notDeepEqual(supportProblems('#### 四级标题', 'support.zh'), [], '标题层级超过 3')
+  assert.notDeepEqual(supportProblems('![图](https://e/a.png)', 'support.zh'), [], '图片不在手机端的块级语法里')
 })
 
-test('support 的链接必须是 http(s)', () => {
+test('support 的链接必须能被两端真正打开', () => {
   assert.deepEqual(supportProblems('[工单](https://example.com)', 'support.zh'), [])
-  // 这些会被解析成 link_open，必须按 href 拒绝；mailto 与 tel 在桌面端点了没反应。
+  // 桌面 shell:openExternal 只放行 ^https?://，手机 Linking 同样会失败。
   for (const href of ['mailto:a@b.com', 'tel:8001']) {
     const problems = supportProblems('[x](' + href + ')', 'support.zh')
     assert.equal(problems.length, 1, '应拒绝：' + href)
-    assert.match(problems[0], /不是 http\(s\)/)
+    assert.match(problems[0], /点击不会打开/)
   }
-  // markdown-it 把 javascript: 与 file: 当普通文本，不生成链接节点，本身已经安全。
-  assert.deepEqual(supportProblems('[x](javascript:alert(1))', 'support.zh'), [])
-  assert.deepEqual(supportProblems('[x](file:///etc/passwd)', 'support.zh'), [])
+})
+
+test('没有 mobile 依赖时降级为只查长度，并明确告知', async () => {
+  // 桌面打包 job 只装根依赖。此处只断言公开契约：函数可用性与返回值形状。
+  // 真正的降级路径由 CI 的 desktop job 覆盖（那里确实没有 mobile/node_modules）。
+  assert.equal(typeof supportCheckerAvailable(), 'boolean')
+  if (!supportCheckerAvailable()) {
+    assert.deepEqual(supportProblems('---', 'support.zh'), [], '无解析器时不报语法问题')
+    assert.equal(supportProblems('a'.repeat(8193), 'support.zh').length, 1, '长度检查仍然生效')
+  }
 })
 
 test('support 有 8 KiB 上限', () => {

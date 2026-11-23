@@ -38,7 +38,7 @@ import { useStyles } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
 import { Markdown } from '../components/markdown/Render';
-import { OEM, oemSupport } from '../oem';
+import { oemSupport } from '../oem';
 import { ResourceLoading } from '../ui/settings/ResourceLoading';
 import { openSheet } from '../store/sheets';
 import { checkForUpdates, useAppUpdate } from '../update/service';
