@@ -21,7 +21,7 @@ OEM 信息收敛到一个构建期 profile（`oem/<id>/`），由 `scripts/oem.m
 以下标识**不随品牌变化**，本方案不改动。理由与牵连范围见 [01-CONTENT-INVENTORY.md](01-CONTENT-INVENTORY.md) 第二节。
 
 - `productName`（Windows exe 名、安装目录、macOS `.app` 名）
-- `appId` / Bundle ID / Android 包名 / 鸿蒙 bundleName
+- `appId` / Bundle ID / Android 包名 / 鸿蒙 bundleName（影响评估见 [09](09-BUNDLE-ID-SPLIT.md)，未实施）
 - URL scheme（`monkeyai` / `monkeyai-mobile`）与 OAuth client id
 - 更新**通道**（`publish.channel`，固定 `latest`）
 
@@ -46,6 +46,7 @@ OEM 信息收敛到一个构建期 profile（`oem/<id>/`），由 `scripts/oem.m
 | [06-BUILD-PIPELINE.md](06-BUILD-PIPELINE.md) | 打包入口接线与产物门禁 |
 | [07-CI-WORKFLOW-DISPATCH.md](07-CI-WORKFLOW-DISPATCH.md) | 用 `workflow_dispatch` 产出指定 profile 的各端安装包 |
 | [08-RISKS-AND-ROLLOUT.md](08-RISKS-AND-ROLLOUT.md) | 风险清单、分期、待决策项 |
+| [09-BUNDLE-ID-SPLIT.md](09-BUNDLE-ID-SPLIT.md) | 按 profile 独立 Bundle ID 的影响评估：各端签名、发布链路断点、两步建议 |
 
 ## 阅读顺序
 

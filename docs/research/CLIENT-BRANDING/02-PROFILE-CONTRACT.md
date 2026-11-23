@@ -89,7 +89,8 @@ oem/
 
 **`identity.inherit` 首版只允许 true。** 独立 appId 才是真正的多品牌隔离方案，但它牵连
 数据目录、钥匙串访问组、推送 topic、更新通道与 `publisherName` 校验（Windows 更新包的签名者核对）。
-字段先占位，实现留到后续版本。
+字段先占位，实现留到后续版本；各端签名与发布链路的完整影响见
+[09-BUNDLE-ID-SPLIT.md](09-BUNDLE-ID-SPLIT.md)。
 
 **联系方式用 Markdown，不用结构化字段。** 替代方案是 `support: { phone, email, ticketUrl, qq }` 这类
 固定字段，但客户给的东西千差万别：有的只留电话，有的要列三个工单系统，有的还要写服务时间与
