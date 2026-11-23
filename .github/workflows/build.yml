@@ -41,12 +41,11 @@ env:
   MONKEYAI_NODE_DIST_MIRROR: https://mirrors.huaweicloud.com/nodejs/
   # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。整条流水线的所有 job 都可能装
   # Rust（桌面端 office 预览服务、Win7 的 ripgrep 与 xwin、鸿蒙的 vectorizer），所以放在
-  # workflow 级而不是 desktop job 里。中科大的镜子只同步了 channel manifest，实际 tar.xz
-  # 返回 403（Cloudflare 拦），装不上工具链，因此用 rsproxy。
-  # DIST_SERVER 不带 /rustup 后缀（rustup 自己拼 dist/），UPDATE_ROOT 才是装脚本目录。
+  # workflow 级而不是 desktop job 里。
+  # DIST_SERVER 下取 dist/，UPDATE_ROOT 下取 rustup 安装程序。
   # 与 .github/ci-image 两个 Dockerfile 保持同一套源。
-  RUSTUP_DIST_SERVER: https://rsproxy.cn
-  RUSTUP_UPDATE_ROOT: https://rsproxy.cn/rustup
+  RUSTUP_DIST_SERVER: https://mirrors.cernet.edu.cn/rustup
+  RUSTUP_UPDATE_ROOT: https://mirrors.cernet.edu.cn/rustup/rustup
 
 jobs:
   android:
@@ -89,13 +88,17 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: 配置教育网 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
 
       # setup-java 的 temurin 没有镜像开关：它按版本问 Adoptium API，拿到的 link 就是
       # github.com/adoptium/temurin17-binaries 的 release，国内 runner 下这 190 MB 很慢。
-      # 改成按固定路径从清华的 Adoptium 镜像取（实测 40 MB/s 上下），再用 jdkfile 交给
+      # 改成按固定路径从教育网 Adoptium 镜像取，再用 jdkfile 交给
       # setup-java 装进 toolcache。版本和 sha256 都写死在下面，不再在 CI 里现问 API：
       # 镜像同步落后于 latest，新补丁一发布这条路径就 404（17.0.21.1 就是这么断的）；
       # 镜像上没有这个文件时回退同版本的官方 release，两条路径共用一个 sha256。
@@ -111,8 +114,8 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/$JDK_FILE"
           curl -fsSL --retry 3 -o "$archive" \
-              "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/linux/$JDK_FILE" \
-            || curl -fsSL --retry 3 -o "$archive" \
+              "https://mirrors.cernet.edu.cn/Adoptium/17/jdk/x64/linux/$JDK_FILE" \
+            || curl -fsSL --retry 3 --retry-all-errors -o "$archive" \
               "https://github.com/adoptium/temurin17-binaries/releases/download/$JDK_RELEASE/$JDK_FILE"
           echo "$JDK_SHA256  $archive" | sha256sum -c -
           echo "path=$archive" >> "$GITHUB_OUTPUT"
@@ -280,6 +283,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: 配置教育网 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
 
       - name: 恢复 RN 预编译产物
         run: |
@@ -504,6 +511,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: 配置教育网 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
+
       - name: 信任工作区
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
@@ -639,6 +650,7 @@ jobs:
       run:
         shell: bash
     env: &desktop_env
+      CI_CARGO_CACHE: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home-cernet', github.workspace) || '' }}
       # 三个平台统一显式指定 store，不依赖各自的家目录默认值：Linux 跑在容器里、
       # Windows 的 %LOCALAPPDATA% 不跨 job 保留，macOS 的 ~/Library/pnpm/store 实测
       # 也没有复用。放在 workspace 上一级的持久盘，checkout 的 git clean 只清仓库目录。
@@ -651,11 +663,6 @@ jobs:
       # 与 winCodeSign 都按 `<release>/<file>` 布局（如 nsis-3.0.4.1/nsis-3.0.4.1.7z）。
       # 校验照旧：工具集版本带的 sha256 由 @electron/get 核对，sha512 由 electron-builder 自行核对。
       ELECTRON_BUILDER_BINARIES_MIRROR: https://mirrors.huaweicloud.com/electron-builder-binaries/
-      # cargo 的索引与 crate 缓存放到 workspace 上一级的持久盘，与 PNPM_CONFIG_STORE_DIR 同一处。
-      # 不设的话用镜像里的 /usr/local/cargo：那是构建镜像时以 root 建的，容器以 ci（uid 1001）
-      # 运行，cargo zigbuild 往里写 crate 会 Permission denied（镜像里 cargo-zigbuild 已装好，
-      # 缺的只是这个可写目录）。非 Linux 平台不用 cargo，多设一个变量无影响。
-      CARGO_HOME: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home', github.workspace) || '' }}
       # Win7 的兼容 Go SDK 是从 GitHub release 下的 79 MB 归档，跨境很慢，一次传不完就会在
       # 180 秒超时。缓存放到 workspace 上一级：checkout 的 git clean 只清仓库目录，扫不到它，
       # 下一次 job 直接命中已核验的归档。脚本仍按锁里的 sha256 校验，坏缓存会被丢掉重下。
@@ -674,6 +681,10 @@ jobs:
           # 发行门禁要比对全部 tag 和 origin/main，非 tag 构建也照拉，保持两条路径一致。
           fetch-depth: 0
           fetch-tags: true
+
+      - name: 配置教育网 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
 
       # linux 跑在容器里，家目录不跨 job 保留，electron 每次都要重下 100 MB。这里把两处下载缓存
       # 放到 workspace 上一级的持久目录（和 PNPM_CONFIG_STORE_DIR 同一位置），checkout 的
@@ -746,21 +757,6 @@ jobs:
             rustup target add aarch64-unknown-linux-gnu --toolchain "$channel"
           fi
           rustup run "$channel" cargo --version
-
-          # crates 依赖同样跨境，而 [source] 表只能写在配置文件里、没有等价环境变量。
-          # 写进 CARGO_HOME；runner 上已经配过别的源时不覆盖（判据是有没有 replace-with）。
-          cargo_config="${CARGO_HOME:-$HOME/.cargo}/config.toml"
-          mkdir -p "$(dirname "$cargo_config")"
-          if ! grep -q 'replace-with' "$cargo_config" 2>/dev/null; then
-            cat >> "$cargo_config" <<'TOML'
-
-          [source.crates-io]
-          replace-with = "rsproxy-sparse"
-
-          [source.rsproxy-sparse]
-          registry = "sparse+https://rsproxy.cn/index/"
-          TOML
-          fi
 
       # Win7 兼容版的原生模块（PTY、VT、生命周期）要用 MSVC 现编，先激活 x64 MSVC 与 Windows SDK。
       - name: 激活 Win7 原生 MSVC

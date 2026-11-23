@@ -100,13 +100,12 @@ RUN set -eux; \
 #   - 1.89.0 是 vendor/docserver/office-preview-server/rust-toolchain.toml 的固定值
 # build.yml 的「安装固定的 Rust 工具链」会 rustup toolchain install 1.89.0，预装后直接返回。
 #
-# dist 走 rsproxy.cn：官方 static.rust-lang.org 国内常超时，中科大镜子只镜像了 manifest，
-# 实际 tar.xz 返回 403。与 Dockerfile.hap-builder 同一套源。
+# dist 走教育网 rustup 镜像。与 Dockerfile.hap-builder 同一套源。
 ARG RUST_DEFAULT_VERSION=1.96.0
 ARG RUST_OFFICE_VERSION=1.89.0
-ENV RUSTUP_DIST_SERVER=https://rsproxy.cn \
-    RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
-RUN curl --proto '=https' --tlsv1.2 -fsSL https://rsproxy.cn/rustup-init.sh \
+ENV RUSTUP_DIST_SERVER=https://mirrors.cernet.edu.cn/rustup \
+    RUSTUP_UPDATE_ROOT=https://mirrors.cernet.edu.cn/rustup/rustup
+RUN curl --proto '=https' --tlsv1.2 -fsSL "$RUSTUP_UPDATE_ROOT/rustup-init.sh" \
       | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "${RUST_DEFAULT_VERSION}" \
  && rustup toolchain install "${RUST_OFFICE_VERSION}" --profile minimal --no-self-update \
  && chmod -R a+w "$RUSTUP_HOME" "$CARGO_HOME" \
@@ -119,10 +118,10 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://rsproxy.cn/rustup-init.sh \
 RUN mkdir -p "$CARGO_HOME" \
  && cat > "$CARGO_HOME/config.toml" <<'TOML'
 [source.crates-io]
-replace-with = "rsproxy-sparse"
+replace-with = "cernet-sparse"
 
-[source.rsproxy-sparse]
-registry = "sparse+https://rsproxy.cn/index/"
+[source.cernet-sparse]
+registry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"
 TOML
 
 # Office 预览服务的 Linux 产物统一用 zig 链接到 glibc 2.28：宿主原生链接会吃到
