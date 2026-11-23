@@ -1,6 +1,6 @@
-// [INPUT]: 依赖任务选择、设计资源、命令预期修订、CanvasStore 和共享 atomicWrite。
+// [INPUT]: 依赖任务选择、按引用解析的设计资源、命令预期修订、CanvasStore 和共享 atomicWrite。
 // [OUTPUT]: 创建绑定原工作区的任务上下文。云电脑使用整图工具说明；桌面图片专项优先，海报/贺卡各自路由自动提供专项技能，image 仅兜底发现方法，共用 image-production 且不默认 HTML，保留完整评审；风格只追加到生图请求尾部。
-// [POS]: 设计任务文件入口；已有上下文须先成功读取，资源准备后比较状态修订，更新原子替换并递增修订。
+// [POS]: 设计任务文件入口；创建时按引用落盘，空选择直接更新。取源与落盘失败均保留资源身份。已有上下文须先成功读取，资源准备后比较状态修订，更新原子替换并递增修订。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { canvasCommandContext } from '../canvas/command-context.ts'
 import { randomUUID } from 'node:crypto'
@@ -13,6 +13,7 @@ import { RequestError } from '@agentclientprotocol/sdk'
 import { CanvasStore } from '../canvas/store.ts'
 import type { DesignContext } from '../sessions.ts'
 import { materializeDesignSystem, materializeVisualStyle, type PreparedDesignResource } from '../catalog/design-resources.ts'
+import type { ResolveDesignResource } from '../catalog/bundled-resources.ts'
 import type { DesignResourceClient } from '../catalog/resource-client.ts'
 import { templateInstructions, type PreparedDesignTemplate } from './template.ts'
 
@@ -20,10 +21,22 @@ import { IMAGE_CANVAS } from '../image-profile.ts'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+type TaskResources = DesignResourceClient | ResolveDesignResource
+
+async function prepareSelectedResource(
+  dir: string, ref: DesignResourceRef | null | undefined, resources: TaskResources | undefined,
+  source: DesignSourceKind, materialize: typeof materializeVisualStyle,
+) {
+  if (!ref) return null
+  if (!resources) throw new Error('design_resource_client_required')
+  const target = typeof resources === 'function' ? await resources(ref) : { client: resources, source }
+  return materialize(dir, ref, target.client, target.source)
+}
+
 /** 风格卡片选择发生在任务文件写完之后，必须回写上下文，后续轮次才能读到所选风格。 */
-export async function persistDesignStyleDecision(cwd: string, design: DesignTaskState, decision: 'selected' | 'skipped', styleRef: DesignResourceRef | null, resources: DesignResourceClient, source: DesignSourceKind = 'respub') {
+export async function persistDesignStyleDecision(cwd: string, design: DesignTaskState, decision: 'selected' | 'skipped', styleRef: DesignResourceRef | null, resources: TaskResources, source: DesignSourceKind = 'respub') {
   const dir = resolve(cwd, design.localDesignPath)
-  const resource = styleRef ? await materializeVisualStyle(dir, styleRef, resources, source) : null
+  const resource = await prepareSelectedResource(dir, styleRef, resources, source, materializeVisualStyle)
   const contextPath = join(dir, 'design-context.json')
   const context = JSON.parse(readFileSync(contextPath, 'utf8'))
   if (isRecord(context)) {
@@ -44,9 +57,9 @@ export async function persistDesignStyleDecision(cwd: string, design: DesignTask
   atomicWrite(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Visual style reference:.*$/m, reference))
 }
 
-export async function persistDesignSystemSelection(cwd: string, design: DesignTaskState, designSystemRef: DesignResourceRef | null, resources: DesignResourceClient, source: DesignSourceKind = 'respub') {
+export async function persistDesignSystemSelection(cwd: string, design: DesignTaskState, designSystemRef: DesignResourceRef | null, resources: TaskResources, source: DesignSourceKind = 'respub') {
   const dir = resolve(cwd, design.localDesignPath)
-  const resource = designSystemRef ? await materializeDesignSystem(dir, designSystemRef, resources, source) : null
+  const resource = await prepareSelectedResource(dir, designSystemRef, resources, source, materializeDesignSystem)
   const contextPath = join(dir, 'design-context.json')
   const context = JSON.parse(readFileSync(contextPath, 'utf8'))
   if (isRecord(context)) {
@@ -92,9 +105,10 @@ function designSystemInstruction(localDesignPath: string, ref: DesignResourceRef
 
 export function resourceRef(value: unknown, kind: DesignResourceRef['kind']): DesignResourceRef | null {
   if (value === null) return null
-  if (!isRecord(value) || value.kind !== kind || typeof value.id !== 'string' || !value.id || typeof value.version !== 'string' || !value.version || typeof value.digest !== 'string' || !value.digest)
+  if (!isRecord(value) || value.kind !== kind || typeof value.id !== 'string' || !value.id || typeof value.version !== 'string' || !value.version || typeof value.digest !== 'string' || !value.digest
+    || (value.publisherId != null && typeof value.publisherId !== 'string'))
     throw RequestError.invalidParams({ reason: `invalid_${kind.replace('-', '_')}_ref` })
-  return { kind, id: value.id, version: value.version, digest: value.digest }
+  return { kind, id: value.id, version: value.version, digest: value.digest, ...(value.publisherId ? { publisherId: value.publisherId } : {}) }
 }
 
 /** Validate client-owned routing metadata. Natural-language prompts never enter this function. */
@@ -152,7 +166,12 @@ export function designState(context: DesignContext): DesignTaskState {
   }
 }
 
-export async function initializeDesignTask(cwd: string, sessionId: string, selection: DesignTaskSelection, canvasStore = new CanvasStore(), template?: PreparedDesignTemplate, resources?: DesignResourceClient, source: DesignSourceKind = 'respub', imagesOnly = false): Promise<DesignTaskState> {
+export function selectedResourceError(ref: DesignResourceRef, error: unknown): RequestError {
+  const label = ref.kind === 'template' ? '模板' : ref.kind === 'style' ? '设计风格' : '设计系统'
+  return RequestError.invalidParams({ reason: `所选${label}「${ref.id}」准备失败，请重试或重新选择：${errorDetail(error)}`, resourceKind: ref.kind, resourceId: ref.id })
+}
+
+export async function initializeDesignTask(cwd: string, sessionId: string, selection: DesignTaskSelection, canvasStore = new CanvasStore(), template?: PreparedDesignTemplate, resources?: TaskResources, source: DesignSourceKind = 'respub', imagesOnly = false): Promise<DesignTaskState> {
   const canvasId = randomUUID()
   const localDesignPath = `.monkeyai/design/${canvasId}`
   const target = resolve(cwd, '.monkeyai', 'design', canvasId)
@@ -169,11 +188,9 @@ export async function initializeDesignTask(cwd: string, sessionId: string, selec
   const prepare = async (ref: DesignResourceRef | null | undefined, materialize: typeof materializeVisualStyle) => {
     if (!ref) return null
     try {
-      if (!resources) throw new Error('design_resource_client_required')
-      return await materialize(target, ref, resources, source)
+      return await prepareSelectedResource(target, ref, resources, source, materialize)
     } catch (error) {
-      const label = ref.kind === 'style' ? '设计风格' : '设计系统'
-      throw RequestError.invalidParams({ reason: `所选${label}「${ref.id}」准备失败，请重试或重新选择：${errorDetail(error)}`, resourceKind: ref.kind, resourceId: ref.id })
+      throw selectedResourceError(ref, error)
     }
   }
   const styleResources = await prepare(state.styleRef, materializeVisualStyle)

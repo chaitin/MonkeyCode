@@ -6,6 +6,7 @@
  * 能力菜单区分回复中、应用设置和其他操作的只读提示。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
  * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供“查看源码”入口；浏览器提供带数量的标签栏开合文案。
+ * 设计素材准备失败的提示保留资源类型、ID 和授权原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingZh } from './image-processing.ts'
@@ -369,6 +370,7 @@ export default {
     remoteUnavailable: '当前连接的版本或权限不支持远程设计，普通任务可正常使用。',
     remoteReadOnly: '远程只读',
     remoteHistoryOnly: '当前连接的版本或权限尚未满足远程设计要求。可查看历史、审批和文件；画布编辑与继续设计请在执行设备上完成。',
+    selectedResourceFailed: '所选{{kind}}「{{id}}」准备失败。{{reason}}。',
     comingSoon: '尚未开放', resourceMode: { online: '正在使用云端资源', public: '正在使用 OhMyInspire 的公开设计资源', snapshot: '正在使用服务端快照资源', bundled: '正在使用离线缓存资源', unknown: '设计资源来源未知' }, templatesLoadFailed: '模板加载失败，可重试；也可以直接描述需求开始创作。', resourcesUnavailable: '无法获取设计资源（{{reason}}）', resourceUnavailableHint: '可重试，也可选择内置的设计风格或设计系统开始创作。', resourceFailure: { device: '当前设备未提供设计能力，可切换到已启用设计的设备', permissions: '当前连接缺少所需的设计权限', unconfigured: '未配置可用的设计资源服务器', unsupported: '当前服务端未提供设计资源接口', unauthorized: '登录状态已失效，请重新登录', unavailable: '设计资源服务暂时不可用', offline: '设计能力未连接', unknown: '未知原因' },
     taskMode: '任务模式', primaryCategory: '一级设计分类', secondaryCategory: '二级设计分类', clearPrimaryCategory: '清除一级分类', selectType: '请先选择设计类型', categoryShort: { poster: '海报', logo: 'Logo', image: '图片', prototype: '网页', pptx: 'PPT', video: '视频' }, moreCategories: '更多分类', posterDesign: '海报设计', logoDesign: 'Logo 设计', brandDesign: '品牌设计', viralRecreation: '爆款复刻', memeDesign: '表情包设计', imageGeneration: '图片生成', prototypeDesign: '网页原型设计', pptxDesign: 'PPTX 设计', videoGeneration: '视频生成', gameDesign: '游戏设计', audioDesign: '音频设计', webPrototype: '网页原型', standardTask: '普通任务', designTask: '设计任务', type: '设计类型', category: '设计分类', unavailable: '暂不可用', previousExamples: '查看上一组案例', nextExamples: '查看下一组案例',
     carouselHint: '拖动、滚动或按左右方向键浏览，点击查看模板',

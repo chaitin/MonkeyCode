@@ -33,8 +33,8 @@
 - `resourceinput_test.go`：验证个人连接器新建与更新保留 TLS 开关的缺省、开启和关闭，拒绝非法类型。
 - `resourcepreview.go`：技能及专家公开清单的校验、依赖投影和多语言字段；与所有者编辑详情分开。
 
-- `design.go`：设计资源 config 读取与短期 token；config 与 token 都用服务端固定控制面路径（token 不读 config，服务端没有 config 接口时仍能签发 hub token），资源请求用 config 返回的 base；缓存 30 秒提前刷新、同目标 singleflight，切账号即失效。token 的命中/刷新/合并/签发/失败各写一行 `design resources:` 诊断，另记 `machine_id + target` 的请求体与失败时的响应正文（经 `RequestOptions.CaptureErrorBody`，压缩截断到 512 字，与 device register 口径一致）；不含 token、OAuth 或会话内容。
-- `design_test.go`：base 形态、快照组合与配置边界的回归。
+- `design.go`：设计资源 config 读取与短期 token；config 与 token 都用服务端固定控制面路径（token 不读 config，服务端没有 config 接口时仍能签发 hub token），资源请求用 config 返回的 base；缓存 30 秒提前刷新、同目标 singleflight，切账号即失效。token 的命中/刷新/合并/签发/失败各写一行 `design resources:` 诊断，另记 `machine_id + target` 的请求体与失败时的响应正文（经 `RequestOptions.CaptureErrorBody`，压缩截断到 512 字，与 device register 口径一致）；不含 token、OAuth 或会话内容。 401 与 403 分别报告登录失效与权限不足，均清除该目标旧 token。
+- `design_test.go`：base 形态、快照组合与配置边界的回归。 验证拒绝分类、凭据淘汰与在途刷新隔离。
 - `account_recovery.go`：同账号请求共享恢复动作。只采用最终鉴权结果，旧请求晚返回时保留新状态。
 - `api.go`：控制面传输入口；默认不透传服务端错误正文，每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；网络失败通过 network_errors.go 记录错误分类、操作、系统错误码与耗时，不丢弃传输诊断；显式 CaptureErrorBody 将净化且截到 512 字的正文放进 Error.Body，仅用于指定接口诊断；读图片可指定 Accept。AfterReady 共享传输与关闭信号，业务请求等待设备证明且可取消。续期暂时失败返回 Status 0 / token_refresh_failed，取消不转成鉴权失败；token 和 401 恢复绑定 API 生命周期，HTTP 超时及正文关闭独立释放。 请求完成时发布账号恢复状态，自动换令牌期间不发中间通知。
 - `network_errors.go`：API 与远程能力发现共用的网络错误诊断；穿透包装与合并错误识别超时，按类型区分取消、DNS、证书、连接关闭与连接失败。日志只输出固定分类、白名单操作、数字错误码与耗时，不输出底层错误原文；界面文案和 Status 0 保持兼容。

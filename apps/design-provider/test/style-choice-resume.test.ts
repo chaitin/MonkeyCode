@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime/MCP、设计能力、离线资源以及已落盘任务文件。
- * [OUTPUT]: 验证风格等待直接回传完整本地规范、跳过恢复、通用会话切换设计专家和空容器选区等待；拒绝规范符号链接越界。
+ * [OUTPUT]: 验证风格等待直接回传完整本地规范、目录拒绝时跳过并恢复、通用会话切换设计专家和空容器选区等待；拒绝规范符号链接越界。
  * [POS]: 风格选择保存与同轮等待结果的跨进程回归；普通用例使用协议引擎替身，专家切换使用已有真实引擎，均不调用模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,6 +29,8 @@ for (const kind of ['prototype', 'slide_deck', 'switched'] as const) {
   for (const decision of ['selected', 'skipped'] as const) {
     test(kind + ' 的' + decision + '直接回到原风格等待结果', { timeout: 30_000, skip: kind === 'switched' && !existsSync(ENGINE_BIN) ? '缺少已编译的真实引擎' : false }, async t => {
       const resources = createFixtureResources()
+      let probes = 0
+      if (decision === 'skipped') resources.available = async () => { probes++; throw new Error('design_forbidden') }
       const detail = resources.detail
       let detailCalls = 0
       resources.detail = async (...args) => { detailCalls++; return detail(...args) }
@@ -81,6 +83,7 @@ for (const kind of ['prototype', 'slide_deck', 'switched'] as const) {
       } else {
         assert.equal(result.result?.style, undefined)
         assert.equal(detailCalls, 0)
+        assert.equal(probes, 0)
       }
       const page = await client.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId })
       assert.equal(page.messages.length, 0, '保存选择和等待完成不合成用户补充指令')

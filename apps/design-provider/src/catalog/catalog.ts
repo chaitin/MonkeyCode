@@ -1,10 +1,12 @@
 /**
  * [INPUT]: 依赖统一设计资源客户端（respub / 匿名公开目录 / 服务端快照）与用户 MCP 摘要。
  * [OUTPUT]: 提供目录、详情、搜索与 taxonomy；完整目录用同一份归一化筛选查询和合并请求，成功结果缓存 60 秒，reset 清空账号缓存。
- * [POS]: design-provider 的目录装配层；由来源选择器决定远程或内置资源，失败时返回 error 而不是空目录。
+ * [POS]: design-provider 的目录装配层；签发被拒时仍展示内置风格和设计系统，模板目录返回真实原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { DESIGN_TYPES, type DesignCatalog, type DesignCatalogItem, type DesignCatalogOrigin, type DesignCatalogRequest, type DesignResourceKind, type DesignSourceKind, type DesignTaxonomy, type DesignType } from '@monkeyai/protocol'
+import { errorDetail } from '../errors.ts'
+import { isDesignAccessDenied } from './resource-errors.ts'
 import { DESIGN_NOT_CONFIGURED, type DesignResourceClient, type ListParams } from './resource-client.ts'
 
 const CATALOG_CACHE_TTL_MS = 60_000
@@ -19,7 +21,7 @@ export interface DesignCatalogSource {
   listAllDesignSystems(query: string, category: string): Promise<DesignCatalogItem[]>
   taxonomy(): Promise<DesignTaxonomy>
   /** 当前实际来源；不确定时返回 undefined */
-  origin(): Promise<DesignCatalogOrigin | undefined>
+  origin(kind?: DesignResourceKind): Promise<DesignCatalogOrigin | undefined>
   /** 账号或凭据变化时清空完整目录；旧请求完成后不能回填新缓存。 */
   reset?(): void
 }
@@ -35,8 +37,14 @@ export function designCatalogSource(
   bundled?: DesignResourceClient,
 ): DesignCatalogSource {
   let listings = new Map<string, { promise: Promise<DesignCatalogItem[]>; expiresAt: number }>()
-  const pick = async (): Promise<{ client: DesignResourceClient; source: DesignSourceKind; origin: DesignCatalogOrigin }> => {
-    const chosen = typeof source === 'function' ? await source() : source
+  const pick = async (kind?: DesignResourceKind): Promise<{ client: DesignResourceClient; source: DesignSourceKind; origin: DesignCatalogOrigin }> => {
+    let chosen: DesignCatalogOrigin | null
+    try {
+      chosen = typeof source === 'function' ? await source() : source
+    } catch (error) {
+      if (!bundled || (kind !== 'style' && kind !== 'design-system') || !isDesignAccessDenied(error)) throw error
+      chosen = 'bundled'
+    }
     if (chosen === 'bundled') {
       if (!bundled) throw new Error(DESIGN_NOT_CONFIGURED)
       // 内置资源不分来源，传任意合法值即可
@@ -63,7 +71,7 @@ export function designCatalogSource(
   const listAll = async (kind: DesignResourceKind, params: ListParams = {}): Promise<DesignCatalogItem[]> => {
     // 每轮读取持有自己的缓存；换账号后即使旧请求迟到，也只能写入已丢弃的 Map。
     const cache = listings
-    const target = await pick()
+    const target = await pick(kind)
     const query = Object.entries({ ...params, pageSize: params.pageSize ?? 100 })
       .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value] as const)
       .filter(([, value]) => value !== undefined && value !== '')
@@ -95,7 +103,7 @@ export function designCatalogSource(
     reset() { listings = new Map() },
     async list(kind, params) {
       if ((kind === 'style' || kind === 'design-system') && params?.page === undefined) return listAll(kind, params)
-      const target = await pick()
+      const target = await pick(kind)
       return target.client.list(target.source, kind, params)
     },
     async detail(kind, id) { const target = await pick(); return target.client.detail(target.source, kind, id) },
@@ -103,11 +111,9 @@ export function designCatalogSource(
       return listAll('design-system', { ...(query ? { q: query } : {}), ...(category ? { category } : {}) })
     },
     async taxonomy() { const target = await pick(); return target.client.taxonomy(target.source) },
-    async origin() {
+    async origin(kind) {
       try {
-        const chosen = typeof source === 'function' ? await source() : source
-        if (chosen === 'bundled') return bundled ? 'bundled' : undefined
-        return chosen ?? undefined
+        return (await pick(kind)).origin
       } catch {
         return undefined
       }
@@ -126,7 +132,7 @@ export async function loadDesignCatalog(
   const category = typeof params.category === 'string' ? params.category.trim() : ''
   const connected = hasOhMyInspireMcp(servers)
   // 来源在失败时也要能报出来：界面据此显示在线/快照/离线图标。
-  const origin = await source.origin()
+  const origin = await source.origin(params.resource === 'style' || params.resource === 'design-system' ? params.resource : undefined)
   const base = origin ? { resourceSource: origin } : {}
   try {
     if (params.resource === 'style') {
@@ -147,10 +153,10 @@ export async function loadDesignCatalog(
       designSystems: systemsResult.status === 'fulfilled' ? systemsResult.value : [],
       ohMyInspireMcpConnected: connected,
       ...base,
-      ...(failure === undefined ? {} : { error: failure instanceof Error ? failure.message : String(failure) }),
+      ...(failure === undefined ? {} : { error: errorDetail(failure) }),
     }
   } catch (error) {
-    return { templates: [], designSystems: [], ohMyInspireMcpConnected: connected, ...base, error: error instanceof Error ? error.message : String(error) }
+    return { templates: [], designSystems: [], ohMyInspireMcpConnected: connected, ...base, error: errorDetail(error) }
   }
 }
 

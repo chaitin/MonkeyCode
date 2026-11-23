@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计目录错误分类及真实 MCP 包装格式。
- * [OUTPUT]: 验证设备缺少设计服务、权限、网络和未知错误的展示依据。
+ * [OUTPUT]: 验证设备缺少设计服务、设备权限不足与登录失效、网络和未知错误的展示依据。
  * [POS]: 云电脑案例区的错误分类回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,8 @@ test('provider 原因码优先，其次能力离线与网络错误', () => {
   assert.equal(designResourceFailure(new Error('design_unavailable')).reason, 'unavailable')
   assert.equal(designResourceFailure(new Error('Streamable HTTP error: Error POSTing to endpoint: {"error":"not_found"}')).reason, 'offline')
   assert.equal(designResourceFailure(new Error('capability_call_failed')).reason, 'offline')
+  assert.deepEqual(designResourceFailure({ message: 'Invalid request', data: { reason: 'design_forbidden' } }), { reason: 'permissions' })
+  assert.deepEqual(designResourceFailure(new Error('HTTP 403')), { reason: 'permissions' })
   assert.equal(designResourceFailure(new Error('HTTP 401')).reason, 'unauthorized')
   assert.equal(designResourceFailure(new Error('HTTP 503')).reason, 'unavailable')
   assert.equal(designResourceFailure(new Error('fetch failed')).reason, 'unavailable')

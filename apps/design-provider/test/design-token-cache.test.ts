@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计资源传输与可控 ACP 请求。
- * [OUTPUT]: 验证 token 过期、账号切换、在途结果隔离和缓存命中静默；状态日志不含凭据。
+ * [OUTPUT]: 验证 token 过期、签发被拒后清除旧 token、账号切换、在途结果隔离和缓存命中静默；状态日志不含凭据。
  * [POS]: 设计资源凭据缓存回归；不连接真实 runtime 或 hub。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,23 @@ test('缓存的 token 已过期时不再拿来重试', async () => {
   assert.equal(first.token, 'expired')
   await assert.rejects(transport.token('respub', true), /unexpected/)
 })
+
+for (const reason of ['design_forbidden', 'design_unauthorized']) {
+  test(`签发被拒（${reason}）后丢弃仍有效的旧 token`, async () => {
+    let calls = 0
+    const denied = Object.assign(new Error('Invalid request'), { data: { reason } })
+    const transport = createDesignTransport({
+      request: async <T>(): Promise<T> => {
+        if (++calls === 1) return { token: 'previous', expires_at: '2030-01-01T00:00:00Z' } as T
+        throw denied
+      },
+      endpoint: () => null,
+    })
+    await transport.token('respub')
+    for (const refresh of [true, false]) await assert.rejects(transport.token('respub', refresh), err => err === denied)
+    assert.equal(calls, 3)
+  })
+}
 
 test('切换账号后 reset 清空进程内的 token 缓存，下次重新签发', async () => {
   let calls = 0

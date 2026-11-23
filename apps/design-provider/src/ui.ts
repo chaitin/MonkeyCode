@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布、媒体、恢复协调器、图片状态及 runtime 请求接口。
- * [OUTPUT]: 图片模型在生成前缺失时返回未提交原因。提供设计目录、画布、媒体生成与恢复工具，发布可选功能状态及结构化错误。
+ * [OUTPUT]: 跳过风格与清空系统直接保存到工作区。图片模型在生成前缺失时返回未提交原因。提供设计目录、画布、媒体生成与恢复工具，发布可选功能状态及结构化错误。
  * [POS]: 可信 UI 的 MCP 入口；自动分层先检查图片能力再创建 Agent，图片标题在任务受理后生成，原任务恢复不发起新生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,7 +19,8 @@ import type { CanvasProductionService } from './canvas/production.ts'
 import { parseCanvasOperation } from './canvas/store.ts'
 import { errorReason } from './canvas/tools.ts'
 import { loadDesignCatalog, loadDesignCatalogDetail, type DesignCatalogSource, type McpServerSummary } from './catalog/catalog.ts'
-import { DESIGN_NOT_CONFIGURED, type DesignResourceClient } from './catalog/resource-client.ts'
+import { selectDesignResource } from './catalog/bundled-resources.ts'
+import type { DesignResourceClient } from './catalog/resource-client.ts'
 import { runLayerAgent, type RuntimeRequest } from './layers.ts'
 import type { MediaService } from './media/media-service.ts'
 import type { DesignSessions } from './sessions.ts'
@@ -103,18 +104,6 @@ export interface UiToolOptions {
   bundled?: DesignResourceClient
 }
 
-/** 按来源挑客户端：内置资源不分 respub/本地，统一走 bundled 实例。 */
-function pickResources(
-  options: { resources: DesignResourceClient; bundled?: DesignResourceClient },
-  origin: 'respub' | 'ohmyinspire' | 'monkeyai' | 'bundled',
-): { client: DesignResourceClient; source: 'respub' | 'ohmyinspire' | 'monkeyai' } {
-  if (origin === 'bundled') {
-    if (!options.bundled) throw RequestError.invalidParams({ reason: DESIGN_NOT_CONFIGURED })
-    return { client: options.bundled, source: 'monkeyai' }
-  }
-  return { client: options.resources, source: origin }
-}
-
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const text = (value: unknown, reason: string): string => {
   if (typeof value !== 'string' || !value) throw RequestError.invalidParams({ reason })
@@ -136,7 +125,8 @@ function operationNodeIds(operation: CanvasOperation): string[] {
 }
 
 export function uiTools(options: UiToolOptions): ToolHandler {
-  const { canvas, media, sessions, catalog, source } = options
+  const { canvas, media, sessions, catalog } = options
+  const resolveResource = (ref: DesignResourceRef) => selectDesignResource(options, ref)
   canvas.activity.notify = value => options.notify(DESIGN_CANVAS_ACTIVITY, { ...value })
   const changed = (sessionId: string, result: { document: CanvasDocument; operation: CanvasOperation }) =>
     options.notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
@@ -224,8 +214,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       if (args.decision === 'selected' && (args.styleRef === undefined || args.styleRef === null)) throw RequestError.invalidParams({ reason: 'style_ref_required' })
       const styleRef = args.decision === 'selected' ? resourceRef(args.styleRef, 'style') : null
       if (args.decision === 'selected' && !styleRef) throw RequestError.invalidParams({ reason: 'style_ref_required' })
-      const target = pickResources(options, await source())
-      await persistDesignStyleDecision(context.cwd, current, args.decision, styleRef, target.client, target.source)
+      await persistDesignStyleDecision(context.cwd, current, args.decision, styleRef, resolveResource)
       options.resolveStyleChoice(sessionId)
       const design = designState(context)
       options.notify(DESIGN_STATE_CHANGED, { sessionId, design })
@@ -236,8 +225,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const context = await sessions.context(sessionId)
       const current = designState(context)
       const designSystemRef = args.designSystemRef === undefined || args.designSystemRef === null ? null : resourceRef(args.designSystemRef, 'design-system')
-      const target = pickResources(options, await source())
-      await persistDesignSystemSelection(context.cwd, current, designSystemRef, target.client, target.source)
+      await persistDesignSystemSelection(context.cwd, current, designSystemRef, resolveResource)
       const design = designState(context)
       options.notify(DESIGN_STATE_CHANGED, { sessionId, design })
       return design
@@ -430,14 +418,17 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     canvas_prepare_pptx: async args => canvas.preparePptxExport(text(args.sessionId, 'invalid_session_id')),
     design_resource_media: async args => {
       // 媒体地址有两种入口：按 ref + 相对 path 重新生成，或给服务端已生成的完整地址补 token。
-      if (typeof args.url === 'string') return (pickResources(options, await source())).client.mediaUrl(args.url, args.refresh === true)
+      if (typeof args.url === 'string') {
+        if (options.bundled && await options.bundled.isTrustedUrl(args.url)) return options.bundled.mediaUrl(args.url)
+        return options.resources.mediaUrl(args.url, args.refresh === true)
+      }
       const path = text(args.path, 'invalid_design_resource_path')
       if (path.split('/').some(part => !part || part === '.' || part === '..')) throw RequestError.invalidParams({ reason: 'invalid_design_resource_path' })
       const value = args.ref
       if (!record(value) || typeof value.kind !== 'string') throw RequestError.invalidParams({ reason: 'invalid_design_resource_ref' })
       const ref = resourceRef(value, value.kind as DesignResourceRef['kind'])
       if (!ref) throw RequestError.invalidParams({ reason: 'invalid_design_resource_ref' })
-      const target = pickResources(options, await source())
+      const target = await resolveResource(ref)
       return target.client.media(target.source, ref, path, args.refresh === true)
     },
   }

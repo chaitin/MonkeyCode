@@ -565,9 +565,9 @@ export type DesignSourceKind = 'respub' | 'monkeyai'
 规则：
 
 1. 默认先向服务端要短期 token（固定控制面路径），用它探测内置 respub base。
-2. 连接失败、超时、5xx、404、401/403 或其他「hub 用不了」的原因：才读取 `config`，改用 `monkeyai.base_url` 与服务端快照。这个结论不能固定到进程生命周期：探测失败后按 2s、4s、8s、16s、32s 递增并封顶 60s 自动重试，成功前持续重试；冷却期内复用上一次结论，避免每次打开目录都重复打签发接口。
-3. 签发 token 本身返回未登录/无权限（ACP `design_unauthorized`）：直接失败，继续请求本地也只会得到同样的鉴权错误。
-4. hub 对已签发的 token 返回 403：属于「hub 用不了」，按第 2 条改用服务端目录；只有服务端目录也不可用时才向用户报错。
+2. hub 连接失败、超时、5xx、404 或响应无效时，读取 `config` 并尝试服务端快照。探测按 2s、4s、8s、16s、32s 退避，最长 60s。重试窗口从本轮探测结束开始计算，同一身份的并发调用共享探测。
+3. 签发失败时先尝试匿名公开目录。若签发返回 401 或 403 且匿名目录不可用，远程素材保留签发原因。ACP 分别报告 `design_unauthorized`（登录失效）或 `design_forbidden`（设备权限不足）。
+4. hub 对已签发的 token 返回 401/403 时，也尝试匿名目录。匿名探测失败后可尝试服务端快照。已选内置风格或设计系统逐项核对引用，在设备本地读取。跳过风格或清除系统直接更新任务文件。
 5. 404/409：不自动替换资源，要求用户重新选择。
 6. 回退时：
    - 取本地 snapshot；
@@ -1112,7 +1112,7 @@ pnpm contract
 
 拿不到 hub 凭据时，客户端先用匿名公开目录，再回退服务端快照与内置资源。
 
-- 触发条件只有两类：取 hub token 失败（`transport.token()` 抛错，无论原因是 `design_unauthorized` 还是服务端缺签发配置的 `design_unavailable`），或 hub 对现有 token 明确回 401/403。网络、超时、5xx、非 JSON 一律不触发，维持原有的服务端快照顺序。
+- 触发条件只有两类：取 hub token 失败（`transport.token()` 抛错，含登录失效、设备权限不足及服务端缺签发配置），或 hub 对现有 token 明确回 401/403。网络、超时、5xx、非 JSON 一律不触发，维持原有的服务端快照顺序。
 - 判断发生在取 token 这一步：把它与随后的 hub 请求分开归类，否则 `design_unavailable` 会被当成普通不可用而绕过匿名目录。
 - 来源标识是第三个 `DesignSourceKind`：`ohmyinspire`；界面角标按「正在使用 OhMyInspire 的公开设计资源」展示。
 - base 是内置常量 `DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL`（`https://design-prompt.app.baizhi.cloud/openapi/v1`），匿名访问，不带 `Authorization`。

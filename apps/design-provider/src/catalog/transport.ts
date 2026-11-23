@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 请求通道、runtime 本机 HTTP 面与协议方法表。
- * [OUTPUT]: 提供 config/token/本机桥接/hub 四种传输，组装设计资源客户端；token 缓存命中静默，仅记录状态变化与失败。
+ * [OUTPUT]: 提供 config/token/本机桥接/hub 四种传输，组装设计资源客户端；签发被拒时清除旧凭据，暂时故障时可复用有效 token。
  * [POS]: design-provider 与 runtime、hub 之间的唯一网络出口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import type { RuntimeRequest } from '../layers.ts'
 import { createResourceClient, type DesignResourceClient, type ResourceTransport } from './resource-client.ts'
 import { createDesignFetchTrace, type DesignFetch } from './design-fetch.ts'
 import { signRespubToken, type DesignDebugConfig } from '../config.ts'
+import { isDesignAccessDenied } from './resource-errors.ts'
 import { errorDetail } from '../errors.ts'
 
 export interface DesignTransportOptions {
@@ -60,6 +61,11 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
       return value
     } catch (error) {
       // 端点不可达时用缓存配置继续；缓存里没有就照原样失败。
+      if (generation !== started) throw error
+      if (isDesignAccessDenied(error)) {
+        invalidate('config access denied')
+        throw error
+      }
       if (!cache.config) throw error
       note(`design resources config unavailable, using cached config: ${errorDetail(error)}`)
       return cache.config
@@ -87,6 +93,11 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
       // 期间换了账号：旧 token 属于上一个身份，不能再拿来兜底。
       if (generation !== startedGeneration) {
         note(`design resources token ${target} request failed after ${Date.now() - started}ms: ${reason} (credentials changed)`)
+        throw error
+      }
+      if (isDesignAccessDenied(error)) {
+        invalidate('token access denied')
+        note(`design resources token ${target} request failed after ${Date.now() - started}ms: ${reason}`)
         throw error
       }
       // 旧 token 已过期就不能再拿来用：宁可失败，也不要发一个注定 401 的请求。

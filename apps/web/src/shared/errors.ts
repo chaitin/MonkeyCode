@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
  * [OUTPUT]: 根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 上游模型响应按 JSON 的 error/message 解包并保留原文，提示更换已失效的图片模型；运行时 model_unavailable 提示更换模型或刷新目录。
- * [POS]: 界面错误展示边界。知识库详情读取被拒时显示设备访问提示。会话通知和转录共用模型重试摘要，调用方保留诊断原文。
+ * [POS]: 界面错误展示边界。设计素材准备失败时保留资源类型与 ID，翻译签发原因。知识库详情读取被拒时显示设备访问提示。会话通知和转录共用模型重试摘要，调用方保留诊断原文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { ErrorCode, errorCode, imageCapabilityFailure } from '@monkeyai/protocol'
@@ -196,6 +196,8 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
 
 /** 运行时用 invalid_params 的 reason 报的原因码；信封里只有 "Invalid params"，不翻就只能给用户看原因码本身 */
 const REASON_KEYS: Record<string, string> = {
+  design_forbidden: 'design.resourceFailure.permissions',
+  design_unauthorized: 'design.resourceFailure.unauthorized',
   kb_avatar_invalid: 'settings.knowledgeBases.avatar.invalidImage',
   kb_avatar_too_large: 'settings.knowledgeBases.avatar.processedTooLarge',
   kb_avatar_unavailable: 'settings.knowledgeBases.avatar.serverUnavailable',
@@ -323,6 +325,11 @@ export function friendlyError(error: unknown, t: TranslateError): string {
   if (dependency) {
     const reason = skillErrorMessage(dependency[2], t)
     if (reason) return t('settings.skills.dependencyInvalid', { name: dependency[1], reason })
+  }
+  const selected = /^所选(模板|设计风格|设计系统)「([^\r\n]+)」准备失败，请重试或重新选择：(design_forbidden|design_unauthorized)$/.exec(message)
+  if (selected) {
+    const kind = selected[1] === '模板' ? 'template' : selected[1] === '设计风格' ? 'style' : 'designSystem'
+    return t('design.selectedResourceFailed', { kind: t('design.' + kind), id: selected[2], reason: t(REASON_KEYS[selected[3]]!) })
   }
   const skillMessage = skillErrorMessage(message, t)
   if (skillMessage) return skillMessage

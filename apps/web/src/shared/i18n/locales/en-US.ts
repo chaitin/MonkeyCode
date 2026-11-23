@@ -6,6 +6,7 @@
  * 能力菜单区分回复中、应用设置和其他操作的只读提示。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
  * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供 View source 入口；浏览器提供带数量的标签栏开合文案。
+ * 设计素材准备失败的提示保留资源类型、ID 和授权原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingEn } from './image-processing.ts'
@@ -390,6 +391,7 @@ export default {
     remoteUnavailable: 'This connection’s versions or permissions do not support remote design. Standard tasks remain available.',
     remoteReadOnly: 'Read-only remotely',
     remoteHistoryOnly: 'This connection’s versions or permissions do not meet remote design requirements. You can view history, approvals and files. Use the execution device to edit or continue designing.',
+    selectedResourceFailed: 'Could not prepare {{kind}} “{{id}}”. {{reason}}.',
     comingSoon: 'Not available yet', resourceMode: { online: 'Using cloud resources', public: 'Using OhMyInspire public design resources', snapshot: 'Using server snapshot resources', bundled: 'Using offline cached resources', unknown: 'Design resource source unknown' }, templatesLoadFailed: 'Templates could not be loaded. Retry, or describe your task to start without one.', resourcesUnavailable: 'Design resources unavailable ({{reason}})', resourceUnavailableHint: 'Retry, or pick a bundled design style or design system to start.', resourceFailure: { device: 'Design is unavailable on this device. Switch to a device with design enabled.', permissions: 'This connection lacks the required design permissions', unconfigured: 'no design resources server is configured', unsupported: 'this server does not provide the design resources API', unauthorized: 'your session expired, please sign in again', unavailable: 'the design resources service is temporarily unavailable', offline: 'the design provider is not connected', unknown: 'unknown reason' },
     taskMode: 'Task mode', primaryCategory: 'Primary design category', secondaryCategory: 'Secondary design category', clearPrimaryCategory: 'Clear primary category', selectType: 'Select a design type first', categoryShort: { poster: 'Poster', logo: 'Logo', image: 'Image', prototype: 'Web', pptx: 'PPT', video: 'Video' }, moreCategories: 'More categories', posterDesign: 'Poster design', logoDesign: 'Logo design', brandDesign: 'Brand design', viralRecreation: 'Viral recreation', memeDesign: 'Meme design', imageGeneration: 'Image generation', prototypeDesign: 'Web prototype design', pptxDesign: 'PPTX design', videoGeneration: 'Video generation', gameDesign: 'Game design', audioDesign: 'Audio design', webPrototype: 'Web prototype', standardTask: 'Standard task', designTask: 'Design task', type: 'Design type', category: 'Design category', unavailable: 'Unavailable', previousExamples: 'View previous examples', nextExamples: 'View next examples',
     carouselHint: 'Drag, scroll or use arrow keys to browse. Click to preview a template.',

@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖仓库内置的风格、设计系统与系统包 JSON。
- * [OUTPUT]: 提供离线设计资源客户端：风格/系统目录与详情、媒体缩略图路径、按包生成的 ZIP。
- * [POS]: 远程来源全部不可用时的兜底；ref 沿用旧的 catalog-<digest> 算法，旧会话可命中。
+ * [OUTPUT]: 按类型、ID、版本、摘要和可选发布者识别内置引用。提供离线设计资源客户端：风格/系统目录与详情、媒体缩略图路径、按包生成的 ZIP。
+ * [POS]: 按引用确认内置资源。远程目录全部不可用时，目录查询可展示内置条目。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash } from 'node:crypto'
-import type { DesignCatalogItem, DesignFileRef, DesignResourceKind, DesignResourceRef, DesignSourceKind, DesignTaxonomy } from '@monkeyai/protocol'
+import type { DesignCatalogOrigin, DesignCatalogItem, DesignFileRef, DesignResourceKind, DesignResourceRef, DesignSourceKind, DesignTaxonomy } from '@monkeyai/protocol'
 import { DESIGN_NOT_CONFIGURED, type DesignResourceClient, type ListParams } from './resource-client.ts'
 import stylesJson from './design-styles.json' with { type: 'json' }
 import systemsJson from './design-systems.json' with { type: 'json' }
@@ -56,6 +56,29 @@ export function bundledStyleRef(id: string): DesignResourceRef | undefined {
 export function bundledDesignSystemRef(id: string): DesignResourceRef | undefined {
   const system = systems.find(item => item.id === id)
   return system ? { kind: 'design-system', id, version: versionOf(system.digest), digest: system.digest } : undefined
+}
+
+interface DesignResourceTarget {
+  client: DesignResourceClient
+  source: DesignSourceKind
+}
+
+export type ResolveDesignResource = (ref: DesignResourceRef) => Promise<DesignResourceTarget>
+
+/** 只有内置目录自己的完整引用可以直接读取随包文件。旧引用允许省略发布者。 */
+export async function selectDesignResource(options: {
+  resources: DesignResourceClient
+  bundled?: DesignResourceClient
+  source(): Promise<DesignCatalogOrigin>
+}, ref: DesignResourceRef): Promise<DesignResourceTarget> {
+  if (options.bundled && ref.version.startsWith('catalog-') && (!ref.publisherId || ref.publisherId === 'bundled')) {
+    const local = ref.kind === 'style' ? bundledStyleRef(ref.id)
+      : ref.kind === 'design-system' ? bundledDesignSystemRef(ref.id) : undefined
+    if (local?.version === ref.version && local.digest === ref.digest) return { client: options.bundled, source: 'monkeyai' }
+  }
+  const source = await options.source()
+  if (source !== 'bundled') return { client: options.resources, source }
+  throw new Error(DESIGN_NOT_CONFIGURED)
 }
 
 function styleItem(style: BundledStyle): DesignCatalogItem {
@@ -191,7 +214,7 @@ export function createBundledResources(): DesignResourceClient {
       return { url: value, expiresAt: '' }
     },
     async isTrustedUrl(value) {
-      return value.startsWith('/design-styles/')
+      return styles.some(style => value === `/design-styles/${style.id}.webp`)
     },
     async available() {
       return { respub: false, monkeyai: false, bundled: true }

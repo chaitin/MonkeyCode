@@ -1,13 +1,19 @@
+// [INPUT]: 依赖设计会话入口、资源传输替身与临时工作区。
+// [OUTPUT]: 验证空白画布和图片案例离线创建，内置与远程混选、离线清除和已选资源失败时的身份与原因。
+// [POS]: 覆盖创建会话时目录鉴权、匿名探测与工作区写入的边界。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { mkdtempSync, readFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { CapabilitySessionRequest } from '@monkeyai/protocol'
+import type { CapabilitySessionRequest, DesignCatalog, DesignTaskState } from '@monkeyai/protocol'
 import { initializeDesignTask } from '../src/task/task.ts'
-import { createBundledResources } from '../src/catalog/bundled-resources.ts'
+import { bundledDesignSystemRef, bundledStyleRef, createBundledResources } from '../src/catalog/bundled-resources.ts'
 import { DesignCapability } from '../src/capability.ts'
 import { createFixtureResources, designSystemRef, styleRef } from './resource-fixtures.ts'
+
+import { startDesign } from './harness.ts'
 
 const EXPERT_DIR = new URL('../../../packages/design-expert/', import.meta.url).pathname
 const digest = `sha256:${'a'.repeat(64)}`
@@ -98,6 +104,59 @@ function request(cwd: string, payload: Record<string, unknown>): CapabilitySessi
   return { sessionId: 'degrade-session', phase: 'creating', cwd, payload, model: { supportsImages: true } } as unknown as CapabilitySessionRequest
 }
 
+function deniedCatalog(t: TestContext, imagesOnly: boolean) {
+  const calls: string[] = []
+  const cap = new DesignCapability({
+    version: 'test', expertDir: EXPERT_DIR, imagesOnly, endpoint: () => null, debug: null, log: () => {},
+    request: async method => {
+      calls.push(method)
+      assert.equal(method, '_monkeyai/design/resources/token')
+      throw Object.assign(new Error('Invalid request'), { data: { reason: 'design_unauthorized' } })
+    },
+    fetch: async () => {
+      calls.push('anonymous')
+      throw new Error('Connect Timeout Error')
+    },
+  })
+  t.after(() => cap.close())
+  return { cap, calls }
+}
+
+const templateRef = { kind: 'template' as const, id: 'example', version: 'current:' + 'b'.repeat(64), digest }
+
+for (const ref of [null, templateRef]) test(`独立设备创建图片任务跳过目录探测（${ref ? '引用案例' : '空白画布'}）`, async t => {
+  const cwd = workspace(t)
+  const { cap, calls } = deniedCatalog(t, true)
+  const result = await cap.session(request(cwd, {
+    designType: 'image', designTypeSource: 'user', initialArtifactType: 'poster',
+    templateRef: ref, designSystemRef: null, mediaModelId: null,
+  }))
+  assert.deepEqual(calls, [])
+  const dir = join(cwd, String(result.payload?.localDesignPath))
+  const context = JSON.parse(readFileSync(join(dir, 'design-context.json'), 'utf8'))
+  assert.equal(context.canvasId, result.payload?.canvasId)
+  assert.deepEqual(context.templateRef, ref)
+  assert.equal(context.templateResources, undefined)
+  assert.ok(existsSync(join(dir, 'canvas.json')))
+})
+
+for (const [field, ref] of [
+  ['templateRef', templateRef], ['styleRef', selection.styleRef], ['designSystemRef', selection.designSystemRef],
+] as const) test(`目录拒绝授权且匿名源超时时，创建失败标明所选 ${ref.kind}`, async t => {
+  const cwd = workspace(t)
+  const { cap, calls } = deniedCatalog(t, false)
+  await assert.rejects(cap.session(request(cwd, {
+    ...selection, templateRef: null, styleRef: null, designSystemRef: null, [field]: ref,
+  })), (error: { data?: { reason?: string; resourceKind?: string; resourceId?: string } }) => {
+    assert.equal(error.data?.resourceKind, ref.kind)
+    assert.equal(error.data?.resourceId, ref.id)
+    assert.match(error.data?.reason ?? '', /design_unauthorized/)
+    return true
+  })
+  assert.deepEqual(calls, ['_monkeyai/design/resources/token', 'anonymous'])
+  assert.equal(existsSync(join(cwd, '.monkeyai/design')), false)
+})
+
 test('已选资源不可用时会话创建返回明确原因', async t => {
   const cwd = workspace(t)
   const { cap } = capability(cwd, { configError: 'design_unsupported', resourceError: 'design_unsupported' })
@@ -167,7 +226,6 @@ test('远程不可用时不能用内置资源静默替换已选远程资源', as
 test('内置资源客户端可直接物化内置风格与系统', async t => {
   const cwd = workspace(t)
   const bundled = createBundledResources()
-  const { bundledStyleRef, bundledDesignSystemRef } = await import('../src/catalog/bundled-resources.ts')
   const state = await initializeDesignTask(cwd, 'bundled', {
     designType: 'prototype', designTypeSource: 'user', templateRef: null,
     designSystemRef: bundledDesignSystemRef('apple')!, styleRef: bundledStyleRef('prototype-swiss-minimal')!, mediaModelId: null,
@@ -206,4 +264,59 @@ test('云端探测失败才请求 config；云端可用时不碰 config', async 
   const offline = await createClient({ cloudOk: false })
   assert.deepEqual(await offline.client.available(), { respub: false, monkeyai: false })
   assert.ok(offline.calls.includes('_monkeyai/design/resources/config'), '探测失败后才读 config')
+})
+
+test('内置风格与远程设计系统逐项准备，断网后可清除系统或选择内置风格', async t => {
+  const resources = createFixtureResources()
+  const detail = resources.detail
+  const reads: string[] = []
+  resources.detail = async (...args) => { reads.push(args[2]); return detail(...args) }
+  const f = await startDesign(t, { resources })
+  const client = f.client('mixed-resources')
+  await client.init()
+  t.after(() => client.close())
+  const localStyle = bundledStyleRef('prototype-swiss-minimal')!
+  const sessionId = await client.newSession({ capabilities: { design: { ...selection, styleRef: localStyle } } })
+  const state = await f.ui<DesignTaskState>('design_state', { sessionId })
+  assert.deepEqual(state.styleRef, localStyle)
+  assert.deepEqual(state.designSystemRef, selection.designSystemRef)
+  assert.ok(reads.includes(selection.designSystemRef.id))
+  assert.ok(!reads.includes(localStyle.id))
+  const root = join(f.workspace, state.localDesignPath)
+  const context = () => JSON.parse(readFileSync(join(root, 'design-context.json'), 'utf8'))
+  const revision = context().revision ?? 0
+  let probes = 0
+  resources.available = async () => {
+    probes++
+    throw Object.assign(new Error('Invalid request'), { data: { reason: 'design_forbidden' } })
+  }
+  await f.ui('design_system_set', { sessionId, designSystemRef: null })
+  await f.ui('design_style_decision', { sessionId, decision: 'selected', styleRef: localStyle })
+  assert.equal(probes, 0)
+  assert.equal(context().revision, revision + 2)
+  assert.equal(context().designSystemResources, null)
+  assert.equal(context().designSystemRef, null)
+  assert.deepEqual(context().styleRef, localStyle)
+  assert.ok(existsSync(join(root, context().styleResources.path, 'STYLE.md')))
+  const catalog = await f.ui<DesignCatalog>('design_catalog', { resource: 'style' })
+  assert.equal(catalog.resourceSource, 'bundled')
+  assert.ok(catalog.styles?.some(item => item.ref.id === localStyle.id))
+  const templates = await f.ui<DesignCatalog>('design_catalog', {})
+  assert.equal(templates.error, 'design_forbidden')
+  assert.equal(templates.templates.length, 0)
+  assert.ok(templates.designSystems.length > 0)
+})
+
+test('远程发布者、版本或摘要不同的同名风格不能命中内置资源', async t => {
+  const cwd = workspace(t)
+  const { cap, calls } = deniedCatalog(t, false)
+  const style = bundledStyleRef('prototype-swiss-minimal')!
+  for (const change of [{ publisherId: 'pub-1' }, { version: 'release:remote' }, { digest }]) {
+    await assert.rejects(cap.session(request(cwd, { ...selection, designSystemRef: null, styleRef: { ...style, ...change } })),
+      (err: { data?: { reason?: string } }) => err.data?.reason?.includes('design_unauthorized') === true)
+  }
+  assert.deepEqual(calls, ['_monkeyai/design/resources/token', 'anonymous'])
+  const result = await cap.session(request(cwd, { ...selection, styleRef: style, designSystemRef: bundledDesignSystemRef('apple') }))
+  assert.ok(result.payload?.canvasId)
+  assert.deepEqual(calls, ['_monkeyai/design/resources/token', 'anonymous'])
 })

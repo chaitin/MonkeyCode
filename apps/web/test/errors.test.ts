@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
- * [OUTPUT]: 知识库详情 403 显示设备访问指引。验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
+ * [OUTPUT]: 设计素材拒绝签发时保留资源 ID 并翻译原因。知识库详情 403 显示设备访问指引。验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
  * [POS]: 界面错误文案的集成回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,6 +47,15 @@ test('remote size and configuration conflicts use localized actionable messages'
     const displayed = errors.friendlyError({ message: 'Invalid params', data: { reason: code } }, t)
     assert.notEqual(displayed, code)
     assert.ok(/[\u4e00-\u9fff]/.test(displayed))
+  }
+})
+
+test('设计素材签发拒绝显示准确原因，创建失败时保留资源名称', () => {
+  for (const [code, key] of [['design_forbidden', 'permissions'], ['design_unauthorized', 'unauthorized']] as const) {
+    const expected = zhCN.design.resourceFailure[key]
+    assert.equal(errors.friendlyError(code, t), expected)
+    const failure = { message: 'Invalid params', data: { reason: `所选模板「example」准备失败，请重试或重新选择：${code}` } }
+    assert.equal(errors.friendlyError(failure, t), `所选模板「example」准备失败。${expected}。`)
   }
 })
 

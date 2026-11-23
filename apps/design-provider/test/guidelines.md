@@ -4,14 +4,14 @@
 
 成员清单：
 
-- `style-choice-resume.test.ts`：真实 runtime/MCP 验证网页、PPT 与普通会话切换设计专家后的选择/跳过直接恢复等待，完整规范和真实路径从本地回传且不再查远程详情；空 HTML 选区保留风格回执，符号链接不能越出任务目录。
+- `style-choice-resume.test.ts`：真实 runtime/MCP 验证网页、PPT 与普通会话切换设计专家后的选择/跳过直接恢复等待，完整规范和真实路径从本地回传且不再查远程详情；空 HTML 选区保留风格回执，符号链接不能越出任务目录。 跳过风格时确认目录请求数为零。
 
 - `input-selection.test.ts`：通过真实 runtime 验证能力重启且队列回合结束后普通媒体可继续发言，覆盖已消费插话换目标；仅 ACK 不换目标，空引用重启后不回退界面；查询失败拒绝读取旧目标，旧 runtime 缺字段时保留兼容；已有画布的三种执行模式保留隔离，缺失画布与无效引用仍拒绝。
 - `design-fetch.test.ts`：验证正常请求与 token 命中静默，HTTP 失败、网络异常与慢请求保留单条诊断；不泄露凭据、不消费正文，未知长度不误记为零。
-- `design-token-cache.test.ts`：验证 token 有效期、账号切换和在途结果隔离，诊断不包含 token。
+- `design-token-cache.test.ts`：验证 token 有效期、账号切换和在途结果隔离，诊断不包含 token。 刷新遇到 401 或 403 后旧 token 立即失效。
 - `design-debug.test.ts`：验证开发环境配置许可、本地 token 签发与调试 hub 传输。
 - `bundled-resources.test.ts`：验证离线目录、旧资源引用兼容及完整物化。
-- `design-resource-degrade.test.ts`：验证已选资源失败时拒绝创建并保留原因，调试与远程来源按约定降级。
+- `design-resource-degrade.test.ts`：模拟令牌被拒和匿名目录超时，验证空白图片任务与仅引用案例的任务零目录请求。模板包、风格或系统准备失败时核对资源身份与原因。覆盖调试与远程来源降级。 覆盖混合来源、发布者不匹配及离线清空系统。
 - `resource-fixtures.ts`：提供离线资源客户端、固定风格和系统、模板及 ZIP 字节，避免测试依赖远程目录。
 - `server-fetch.test.ts`：真实 HTTPS 验证服务端 CA 名称兼容、默认根保留、有效期/用途/未知 CA 拒绝；其他主机、端口和跨来源跳转不继承产品 CA。通过 DesignCapability 验证预览下载接线；全局 fetch 不变。 真实代理验证 HTTP 和 HTTPS 隧道、NO_PROXY 直连及跳转后的证书隔离。
 
