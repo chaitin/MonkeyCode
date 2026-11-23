@@ -9,8 +9,8 @@
 - `client_test.go`：跨 client 的读取、覆盖和退出隔离；重授权丢弃旧授权族网关密钥，保存失败可撤销新 token。
 - `logout.go`：按已保存的 OAuth client 刷新、撤销和条件删除凭据；不覆盖并发登录。
 - `device_discovery.go`：严格同源的设备授权发现和有界 JSON 传输；不猜测端点、不跟重定向，不泄露错误正文；证书失败保留独立原因码。
-- `device_authorization.go`：设备码申请、按 interval/slow_down 轮询、取消和授权回执校验。旧上报 scope 按服务端声明兼容，缺失时仍可登录。复用 Session 保存和撤销，不创建安装身份或发布隧道。
-- `device_authorization_test.go`：真实 HTTP 覆盖设备码流程、轮询间隔、缺少旧上报 scope、授权归属、失败清理和跨源/超长响应拒绝。
+- `device_authorization.go`：设备码申请、按 interval/slow_down 轮询、取消和授权回执校验。申请时按发现结果兼容旧上报 scope。回执核对身份，scope 仅作可选记录。复用 Session 保存和撤销，不创建安装身份或发布隧道。
+- `device_authorization_test.go`：真实 HTTP 覆盖设备码流程、轮询间隔、新版固定回执、缺省 scope、旧上报 scope、授权归属、失败清理和跨源/超长响应拒绝。
 - `credentials.go`：AES-GCM 凭据封装与原子文件读写；包外读取复用短锁，保留 clientId/deviceGrant，旧文件默认 Desktop。
 - `discovery.go`：共享 OAuth 端点解析及 client 归属字段；完整读取不超过 64 KiB 的单份 JSON，正文中断按传输失败重试且不缓存回退端点。登录权限包含云电脑 environment:read/manage，取本版与服务端声明的交集，直接 404 或有效文档未声明权限时兼容默认授权。网络、408、429 和 5xx 最多尝试三次，遵守不超过五秒的 Retry-After，超限或整数溢出则报错；错误响应、跳转后的 404 和无效声明不降级，同源跳转返回有效文档仍可登录。续期与撤销保留约定端点回退。日志记录状态、原因、传输失败类别与原文、目标类型、解析器、响应内容类型与长度、正文前 100 个字符、服务端声明的无效字段值；类别经 netdiag 归一，正文预览只取开头，凭据不记录。证书失败不重试，返回 certificate_untrusted。
 - `netdiag.go`：把登录传输失败归成固定类别（DNS、拒绝连接、不可达、沙箱拒绝、代理、超时等），并给出原文摘要、响应元数据、正文前 100 个字符、目标类型与解析器；DNS 失败还附上解析器配置与宿主地址兜底状态（`override=`），区分「设备解析不了」与「兜底没生效」。类别是枚举便于筛查，原文与正文预览保留被拒地址、内核原因与服务端实际返回，不含凭据。

@@ -144,25 +144,25 @@ owner 和 grant_id 来自认证。服务端按 owner/machine 查询设备，验�
 
 ### 独立执行的设备授权
 
-`POST /oauth/device/authorization` 使用表单编码，参数为 client_id=monkeyai-runtime、scope、machine_id、execution_public_key、display_name、platform、arch。显示信息不是身份凭据，设备、公钥和权限在申请后冻结。
+`POST /oauth/device/authorization` 使用表单编码，提交 client_id=monkeyai-runtime、machine_id、execution_public_key、display_name、platform、arch。客户端为兼容旧服务端也传入 scope。新版服务端将授权绑定到申请中的设备与公钥，并使用固定的执行端能力。[服务端设备授权契约](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/design/remote-runtime-protocol.md#L118)
 
 采用 [OAuth 设备授权流程](https://www.rfc-editor.org/rfc/rfc8628.html#section-3)。成功返回 device_code、user_code、verification_uri、expires_in、interval，可附 verification_uri_complete。默认 600 秒有效、初始 5 秒轮询；32 字节随机 device_code 只存 hash，短码用服务端 HMAC 索引，按来源和 client 限流。
 
 /device 使用现有浏览器登录、SSO 和 CSRF。已有 client-requests 查询增加 purpose=device，按短码展示冻结的设备、账号、公钥指纹、权限和到期时间；不返回 token、device_code 或私钥。登录关联使用独立设备申请字段，不冒用原 authorization_request_id。
 
-`POST /api/auth/v1/device/decision` 接收 request_id、decision 和批准后的 scopes，权限只能收窄。批准人来自浏览器会话；申请只能从 pending 进入 approved 或 denied，过期进入 expired，并发回答返回 device_request_resolved。已撤销设备的恢复须明确批准。
+`POST /api/auth/v1/device/decision` 接收 request_id 和 decision。用户批准或拒绝整套设备能力，旧字段 approved_scopes 仅供兼容。批准人来自浏览器会话。申请从 pending 进入 approved 或 denied，过期进入 expired，并发回答返回 device_request_resolved。已撤销设备的恢复须明确批准。
 
 `POST /oauth/token` 增加 device_code grant。pending、slow_down、拒绝、过期、重复消费按协议返回。兑换事务锁定申请、确认 owner/device、公钥与权限，签发专用授权族并标 consumed；只有一次成功，提交后响应丢失需重新授权。
 
-成功响应增加 server_id、machine_id、grant_id 和已批准 scope。执行端验证 /api/v1/me 后原子落盘，控制握手证明后才能发布执行服务；待证明授权不能上报为已上线。取消或落盘失败撤销未采用的凭据，--json 不输出秘密。
+成功响应包含 server_id、machine_id 和 grant_id。scope 为兼容字段。执行端验证 /api/v1/me 后原子落盘，控制握手证明后才能发布执行服务；待证明授权不能上报为已上线。取消或落盘失败撤销未采用的凭据，--json 不输出秘密。
 
-2026-10-20 客户端已接通设备码 CLI、独立安装身份和 standalone 发布；真实服务端联合验收仍待完成。设备码 token 响应须包含非空 access_token/refresh_token、Bearer token_type、正整数 expires_in、上述三个小写 UUID 和空格分隔的 scope 字符串。CLI 必须获批 `device:bind` 和 `device:publish`。发现声明 `session:report` 时才兼容申请该项，回执可包含或省略它。缺少必需权限、包含未申请权限或重复权限时，客户端拒绝采用并撤销刚取得的 token。发现、验证地址和 token/revoke 端点必须与配置的 server 同源；设备码流程不跟随重定向、不猜测未声明的设备授权入口。
+设备码 token 响应须包含非空 access_token/refresh_token、Bearer token_type、正整数 expires_in 和上述三个小写 UUID。客户端接受固定授权回执，也接受省略 scope 的回执。身份不匹配时撤销刚取得的 token。发现、验证地址和 token/revoke 端点必须与配置的 server 同源。设备码流程拒绝重定向，使用发现文档声明的设备授权入口。真实服务端联合验收仍待完成。
 
 interval 省略时使用 5 秒，slow_down 每次增加 5 秒；expires_in 和 interval 使用整数秒，设备码有效期客户端最多接受一小时。尚未兑换时取消只停止轮询，待服务端申请记录到期；已经取得 token 后，用户校验、归属校验、保存失败或取消会撤销该 token。兑换网络失败不自动重新申请设备码，也不把未知结果当成成功。
 
 同设备重授权保留安装身份和公钥，替换专用执行授权。同机托管接管沿用原 machine_id、私钥和会话数据，先停止旧执行进程，再经新独立授权证明切换 deployment_mode；解绑原 host_grant_id，但不撤销 Desktop 自身的用户授权。
 
-执行所需的模型、资源读取及本网关密钥仍按专用授权的设备归属校验，不能因此允许申请其他设备的 ticket。发布要求 runtime_relay 与 device_grant，不能额外要求 desktop_managed；hello 使用 standalone，设备上报 client_type 使用 runtime。
+执行端通过账号资源接口访问模型与知识库，资源模块校验账号的业务权限。网关密钥签发仍校验设备绑定。连接其他设备需要控制端授权。独立发布要求 runtime_relay 与 device_grant，hello 使用 standalone，设备上报 client_type 使用 runtime。
 
 首个用户安装面向 Linux Server，见 [Headless 安装设计](RUNTIME-INSTALLATION-PLAN.md)。安装器以最终运行账号完成现有设备码 login，退出后再由 systemd 启动 serve；安装状态复用本机记录和 status，公开设备回执由安装器生成。自有服务器接入不另增安装配对 REST 接口。客户端发行链路负责完整包，服务端团队仍需验证上述执行授权和上线契约。Desktop 原地接管后续单独验收。
 

@@ -1,41 +1,40 @@
 <!--
 [INPUT]: MonkeyCode 的 OAuth、设备绑定、资源授权和网关实现，以及 MonkeyAI 的设备授权和会话工具实现。
-[OUTPUT]: 桌面与独立 runtime 使用账号 AI 资源的授权设计、迁移顺序和验收标准。
-[POS]: 供后端、runtime 和客户端研发共同实施的设计提案。云电脑与自建设备共用独立 runtime 契约。
+[OUTPUT]: 桌面与独立 runtime 的资源授权现状、旧设备升级条件、登录兼容问题和验收用例。
+[POS]: 后端、runtime 和客户端共用的账号 AI 资源契约与联调说明。
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 -->
 
 # 桌面与独立 runtime 的账号 AI 资源授权设计
 
-**状态：设计提案，待实现。** 同一用户授予相同权限后，桌面托管 runtime、云电脑 runtime 和自建 runtime，对同一资源执行同一操作，应得到相同的授权结果。包括从零创建个人资源、读取共享资源、修改有写权限的内容，以及行使所有者已有的分享和删除权限。设备上实际安装了哪些执行组件，仍决定任务能否运行。
+**后端已合入主线，部署状态待确认。** 2026-11-23 核对 MonkeyCode `main@af8f9735`。桌面、云电脑和自建 runtime 的账号 AI 资源请求均由资源模块按账号权限裁决。已授权设备可沿用有效凭据。本仓 runtime 已适配新设备的固定授权回执。
 
-## 现状与根因
+## 旧版 403 的来历
 
-桌面登录和独立设备登录产生不同的 OAuth 授权。桌面使用 `monkeyai-desktop`。独立 runtime 自己发起设备码申请，申请绑定、发布、上报三个 scope。自建设备由用户批准；创建云电脑时，服务端根据这次创建操作核对设备身份并代为批准，runtime 再领取自己的凭据。服务端当前要求云电脑申请的 scope 集合与预设集合完全相等，只改 runtime 的申请会失败。[设备申请](https://github.com/chaitin/MonkeyAI/blob/93f4661bac247ba29116643ec140477d9a3b9ce1/apps/runtime/cmd/monkeyai-runtime/standalone.go#L82) · [云电脑批准逻辑](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/identity/runtime.go#L39)
+桌面使用 `monkeyai-desktop` 交互登录。云电脑和自建 runtime 使用 `monkeyai-runtime` 发起设备码申请。自建设备由用户批准，云电脑由环境控制流程核对该实例的机器身份和公钥后批准。服务端主线签发固定设备能力，老客户端提交的 scope 仍可被接收。[设备授权契约](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/design/remote-runtime-protocol.md#L116)
 
-在服务端基线 `7f647c95`，`RequireAgent` 已经解析出用户、授权记录、设备和 scopes。对于 `purpose=runtime`，它还会检查执行环境状态，然后用 `runtimeRoute` 按 HTTP 方法和 URL 再筛一次。访问模型目录可以通过，访问知识库详情却在知识库模块检查用户权限前收到 403。云电脑和自建设备都会进入这个分支。显式选库创建会话时，runtime 先通过 `GET /api/v1/kb/{id}` 校验访问权限。此时尚未调用 MCP。[身份与路由判断](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/identity/middleware.go#L85) · [显式选库与默认选库](https://github.com/chaitin/MonkeyAI/blob/93f4661bac247ba29116643ec140477d9a3b9ce1/apps/runtime/internal/session/knowledge.go#L16)
+在旧服务端基线 `7f647c95`，`RequireAgent` 已经解析出用户、授权记录、设备和 scopes。对于 `purpose=runtime`，它当时会检查执行环境状态，然后用 `runtimeRoute` 按 HTTP 方法和 URL 再筛一次。访问模型目录可以通过，访问知识库详情却在知识库模块检查用户权限前收到 403。云电脑和自建设备都会进入这个分支。显式选库创建会话时，runtime 先通过 `GET /api/v1/kb/{id}` 校验访问权限。此时尚未调用 MCP。[身份与路由判断](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/identity/middleware.go#L85) · [显式选库与默认选库](https://github.com/chaitin/MonkeyAI/blob/93f4661bac247ba29116643ec140477d9a3b9ce1/apps/runtime/internal/session/knowledge.go#L16)
 
 ## 授权由谁决定
 
 | 问题 | 负责方 | 规则 |
 | --- | --- | --- |
 | 谁在代表用户调用？ | 身份服务 | 校验凭据、用户、受众、有效期和撤销状态。独立设备沿用设备绑定与环境可执行状态校验，保留授权来源供撤销和审计。 |
-| 此次授权包含什么？ | OAuth 授权服务 | 两个客户端都可申请同一项账号 AI 资源授权。授权说明覆盖读取、调用、创建、修改、分享和删除本人有权操作的资源。批准结果记入授权记录。 |
 | 这个用户能对这个资源做什么？ | 资源所属模块 | 按用户、操作和目标资源校验所有权、共享权限、启用状态及既有业务约束。创建时没有资源 ID，由模块检查集合上的创建权，并以认证用户确定归属。 |
 | 操作代表哪台设备？ | 设备或令牌签发服务 | 发布执行端、为本机上报、领取绑定设备的素材令牌时，核对授权记录中的机器与目标机器。跨设备控制另按用户授予的连接、控制等权限校验。 |
 | 模型在本次会话里可以用什么？ | 执行任务的 runtime | 按本会话启用的工具和用户选中的资源限制模型调用。服务端每次仍校验该用户对目标资源的有效权限。 |
 
-**建议采用一项两端共用的 OAuth scope**，例如 `ai-resources:access`（提议名称）。它表示用户允许这个客户端代表自己操作账号 AI 资源。具体库是否可写、模型是否可用、个人技能是否可删除，由对应业务模块决定。现有 `resources:manage` 的定义是“管理目标设备资源配置”，与账号资源含义不同。[现有 scope 定义](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/identity/principal.go#L12)
+**账号 AI 资源直接使用现有账号权限。** 绑定设备时说明它可以代表用户使用和管理本人有权操作的 AI 资源。沿用现有登录和设备码授权协议。`resources:manage` 仍用于管理目标设备的资源配置。[现有 scope 定义](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/identity/principal.go#L12)
 
-## 服务端如何接入现有业务
+## 服务端主线的实现
 
-将已认证入口按操作职责注册。账号 AI 资源模块共用一个 OAuth 授权检查，再调用原有业务服务。模型、规则、技能、专家、连接器、知识库、设计素材和资源解析均适用。资源模块新增正常业务操作时自动继承该检查，研发只需定义该操作自身的业务权限。正文图片等独立挂载的资源入口归入相同策略。[当前模块注册及独立入口](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/app/app.go#L309)
+服务端已移除 `runtimeRoute` 的 URL 清单。账号 AI 资源路由统一使用 `RequireAccountResources`，独立设备通过 `Principal.IsRuntime` 核验授权用途、客户端与受众，再进入资源模块。模型、规则、技能、专家、连接器、知识库、设计素材、共享和资源解析均接入这一策略。运行环境状态仍由身份服务核验。[身份判断](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/backend/internal/identity/principal.go#L48) · [资源路由注册](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/backend/internal/app/app.go#L315)
 
-迁移整个 `runtimeRoute` 时，逐项给原有职责找到归属。设备绑定和发布走设备授权，会话上报走宿主身份，`/me` 等启动依赖保留原有契约，网关密钥的签发、轮换和撤销走其授权生命周期。云电脑申请、启停和计费、账号安全设置、后台管理沿用各自的授权。新路由必须归入对应的策略分组，完成核对后移除全局 URL 筛选。这样下一种 AI 资源可以直接沿用账号策略。[宿主上报校验](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/session/host.go#L21)
+账号交互操作使用 `RequireInteractive`，网关密钥操作使用 `RequireGatewayKeys`，本机上报校验宿主身份。访问其他设备仍走控制端授权。新账号资源只需挂到账号资源路由组，并在业务模块定义资源权限。[路由策略](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/backend/internal/identity/middleware.go#L140)
 
-业务操作使用现有协议。OAuth 用于资源目录和 REST 操作；模型与 MCP 网关使用各自的调用密钥及调用 scope。独立设备签发的网关密钥已经关联机器和 OAuth 授权记录。实施时让派生密钥的签发与使用都受父授权约束，验证撤销或收回资源授权后，旧密钥也无法继续使用相应能力。第三方连接器仍按用户选定的第三方凭证调用。[密钥签发](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/apikey/service.go#L81) · [网关认证查询](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/apikey/query.sql#L12)
+OAuth 用于目录和 REST 操作。知识库 MCP 通过带 `mcp:invoke` 的网关密钥调用。服务端核验独立设备派生密钥关联的机器、公钥和活动授权记录，资源模块逐次校验账号权限。撤销该设备授权后，其原有密钥也失效。[网关密钥认证](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/backend/internal/apikey/query.sql#L12)
 
-设计素材同时涉及账号和设备。目录与下载依照素材源的访问规则；为 `respub` 或 `monkeyai-media` 签发执行令牌时，还需校验目标机器。对已绑定的执行凭据，签发给认证记录中的机器，并检查请求传入的机器一致。账号拥有 A、B 两台设备时，A 不能以自己的执行身份为 B 领令牌。[现有素材签发](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/backend/internal/designcatalog/api.go#L221)
+设计素材目录按素材源规则开放。签发执行令牌时，服务端同时校验账号、目标机器与设备身份。[素材签发](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/backend/internal/designcatalog/api.go#L221)
 
 ## 用知识库验证完整设计
 
@@ -50,16 +49,15 @@
 | 用户启用工具，已选 A 库 | 模型可对 A 执行账号和工具配置允许的操作。检索省略库 ID 时，仅检索 A。 |
 | 模型新建 B 库 | 返回 B 的 ID。用户明确选入后，会话才可向 B 写文档。用户可以继续使用原选库范围。 |
 
-## 各端交付与升级顺序
+## 后端交付与存量设备
 
-1. **后端先发布兼容契约。** 在权限发现、设备码校验、桌面同意页和云电脑自动批准流程加入共同授权。云电脑批准与用户创建时同意的权限对应，再核对申请中的设备、公钥和 scope。新旧客户端并存时，批准逻辑须识别两种申请；已拒绝或已撤销的授权保持原状态。资源业务与网关接入共同策略。
-2. **runtime 接入两条登录路径。** 桌面托管走现有用户登录，独立设备走现有设备码授权。两者按服务端发现和实际需求申请共同 scope，并核对实际授予结果。后续请求继续使用各自的凭据。会话层单独完成空选库、工具装配、工具发现和调用时范围校验。
-3. **客户端表达用户意图。** 账号资源目录继续走已有账号入口；发往执行设备的会话携带工具启用状态与选中的资源 ID。界面允许启用建库工具后保持空选择。区分设备授权需要更新、该账号无权访问某个库、执行端缺少组件三种情况，并给出对应操作。
-4. **迁移存量授权与会话。** 旧客户端和旧授权继续使用原来获准的能力。需要新增授权时，由用户在既有授权流程中确认；刷新令牌只延续已批准范围。服务器先兼容旧申请，再发布 runtime 与客户端，最后退役旧授权判断。旧会话有选库时保留原范围；旧会话空选库且没有启用记录时保持关闭。升级后的用户可以主动启用建库工具。
+1. **已有云电脑。** 服务端先在 [#1573](https://github.com/chaitin/MonkeyCode/pull/1573) 引入委托 scope，又在 [#1576](https://github.com/chaitin/MonkeyCode/pull/1576) 改为固定设备能力。部署包含后者的版本后，仍有效的旧授权和网关密钥可直接使用，无需重新批准、重登、重启或为授权记录补写 scope。已过期、被撤销的授权仍然失效。[旧授权契约](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/design/remote-runtime-protocol.md#L124)
+2. **新建或重新登录的云电脑。** 服务端在设备码 token 回执中返回四项兼容 scope，包含 `account:ai-resources`。本仓 runtime 已移除回执与申请 scope 的相等校验。设备登录继续核对服务端、机器、授权 ID 和账号。旧版 runtime 仍可能因第四项返回 `invalid_device_grant`，新建或重登实例时应使用含此修复的 runtime。[服务端签发](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/backend/internal/identity/device.go#L463) · [runtime 回执校验](../apps/runtime/internal/identity/device_authorization.go)
+3. **空选库建库仍待实现。** 当前会话必须先选库才会启用知识库 MCP。让用户在空会话启用 `kb_create` 的方案见上表，需单独交付。
 
 ## 验收标准
 
-以同一账号分别在桌面本机、云电脑和自建设备执行。固定资源、角色、授权与会话选择，比较结果、资源归属和实际副作用。以下是交付时的验收用例，尚未在线上执行。
+服务端主线的集成测试覆盖同一账号三种来源的凭据、个人库创建和读取、`kb_search`、共享只读库拒写和设备撤销。下列用例还用于部署后联调，当前未对截图中的实例做端到端验证。[服务端集成测试](https://github.com/chaitin/MonkeyCode/blob/af8f9735ecd743d10add6b31c0046a930815ed61/monkeyai/backend/internal/app/accountresources_test.go#L70)
 
 | 用例 | 通过条件 |
 | --- | --- |
@@ -67,5 +65,5 @@
 | 知识库从零开始 | 空账号用 REST 创建个人库返回 201。另用空账号启用知识库工具，`tools/list` 包含 `kb_create`，实际调用成功。选入新库、写入含已知关键词的文档，等待学习完成，`kb_search` 能命中。 |
 | 角色与会话范围 | 同一只读共享库在三端都可读且拒绝内容写入；有写权限的协作者能写，所有者能按产品规则分享和删除。会话仅选 A 时，B 不出现在结果中。取消 A 的共享后再次调用，立即按新权限裁决。 |
 | 设备身份与授权生命周期 | A、B 同属一人。A 为本机领素材令牌、上报会话可成功，冒用 B 的执行身份失败。撤销 A 的授权后，用原 OAuth 凭据和原派生网关密钥调用均失败，B 继续工作。 |
-| 升级兼容 | 旧设备可续期并执行原有任务。缺少共同授权时返回可识别的授权原因，默认选库不会把该原因当作某个库已撤权而静默跳过。完成授权后，同一设备可用新能力。旧会话和显式关闭工具的会话保持原意。 |
+| 升级兼容 | 保持旧设备在线，使用原 OAuth 凭据和网关密钥重试选库、读取和检索。另在新设备完成首次登录，验证新版回执被接受。旧会话保留原选库。 |
 | 下一种资源 | 在账号 AI 资源组注册一个测试操作，只定义其资源权限。相同授权的桌面与独立设备都能调用，权限不足的账号均被拒绝，身份模块无需增加该操作的 URL。 |

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖隔离 HTTP 控制面、真实凭据封装和可记录的轮询等待。
-// [OUTPUT]: 验证执行授权、可选的旧上报 scope、轮询、client 归属与失败撤销。
+// [OUTPUT]: 验证新旧设备授权回执、可选 scope、轮询、client 归属与失败撤销。
 // [POS]: 独立授权的协议与持久化回归；不创建真实用户授权或部署服务端。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -173,6 +173,35 @@ func (f *deviceAuthFixture) count(path string) int {
 	return len(f.requests[path])
 }
 
+func TestDeviceAuthorizationAcceptsFixedAndOmittedScope(t *testing.T) {
+	for _, tc := range []struct{ name, scope string }{
+		{"fixed", "account:ai-resources device:bind device:publish session:report"},
+		{"omitted", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDeviceAuthFixture(t)
+			f.mutate = func(path string, response map[string]any) {
+				if path != "/oauth/token" {
+					return
+				}
+				if tc.scope == "" {
+					delete(response, "scope")
+				} else {
+					response["scope"] = tc.scope
+				}
+			}
+			session, err := f.authorize(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Discard()
+			if got := session.DeviceAuthorization().Scope; got != tc.scope {
+				t.Fatalf("recorded scope %q, want %q", got, tc.scope)
+			}
+		})
+	}
+}
+
 func TestDeviceAuthorizationPersistsOwnClientAndKeepsItThroughRefreshAndLogout(t *testing.T) {
 	for _, storedLogout := range []bool{false, true} {
 		name := "live"
@@ -280,7 +309,7 @@ func TestDeviceAuthorizationNeverDisplaysDeviceCodeOrUntrustedVerificationURL(t 
 }
 
 func TestDeviceAuthorizationRevokesTokensWhenGrantOrUserVerificationFails(t *testing.T) {
-	for _, field := range []string{"server_id", "machine_id", "grant_id", "scope", "token_type", "expires_in", "refresh_token", "user"} {
+	for _, field := range []string{"server_id", "machine_id", "grant_id", "token_type", "expires_in", "refresh_token", "user"} {
 		t.Run(field, func(t *testing.T) {
 			f := newDeviceAuthFixture(t)
 			if field == "user" {

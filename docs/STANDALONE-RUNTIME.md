@@ -70,7 +70,7 @@ Win7 不能使用普通 Windows 构建。兼容工具链与 WinPTY 随附资源�
 
 ## 2. 登录
 
-服务端须声明设备授权入口、device code grant、`device_grant` 和 `runtime_relay`。客户端 `monkeyai-runtime` 必须请求并获批 `device:bind` 和 `device:publish`。发现声明旧上报权限 `session:report` 时才兼容申请它，回执可省略该项。缺少必需权限、返回未请求的权限或重复权限都会导致登录失败。HTTP/HTTPS 跟随 `--server`。
+服务端须声明设备授权入口、device code grant、`device_grant` 和 `runtime_relay`。客户端 `monkeyai-runtime` 为兼容旧服务端请求 `device:bind` 和 `device:publish`，发现声明 `session:report` 时一并请求。登录回执核对服务器、机器、授权 ID 和账号。回执中的 `scope` 是可选记录，允许服务端返回固定能力集合。HTTP/HTTPS 跟随 `--server`。
 
 以下命令在程序所在目录执行。115 地址仅用于现有联调环境：
 

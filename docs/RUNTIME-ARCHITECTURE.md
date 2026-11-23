@@ -380,7 +380,7 @@ macOS 的 `pnpm dev` 先复制 Electron 到工程内的 `.cache/dev-electron/`�
 
 调用方提供安装 machine_id、执行公钥、设备资料和本次必需 scopes。展示回调只包含 userCode、verificationUri、可选完整验证地址、有效期和轮询间隔。兑换码和 token 保留在包内，不输出或持久保存。interval 缺省 5 秒；slow_down 每次增加 5 秒。设备码有效期有一小时上限，拒绝、过期、取消及网络失败结束本次流程，不自动申请新码或重放未知兑换结果。
 
-成功回执须匹配 server_id、machine_id，带合法 grant_id 和全部请求的必需权限，再以 access token 验证 `/api/v1/me`。返回的 Session 尚未落盘；调用方保存成功后才能宣布授权完成，保存失败调用 Discard 撤销新 token。独立授权与 Desktop 凭据记录实际 clientId，旧文件缺省 Desktop；刷新与撤销使用所属 client，不共享凭据文件，授权族改变不继承原网关密钥。
+成功回执须匹配 server_id、machine_id，带合法 grant_id，再以 access token 验证 `/api/v1/me`。回执中的 scope 仅作兼容记录，可省略。返回的 Session 尚未落盘；调用方保存成功后才能宣布授权完成，保存失败调用 Discard 撤销新 token。独立授权与 Desktop 凭据记录实际 clientId，旧文件缺省 Desktop；刷新与撤销使用所属 client，不共享凭据文件，授权族改变不继承原网关密钥。
 
 `cmd/monkeyai-runtime` 已接通 `login --device-code --state-dir`、独立 `serve`、`status` 和 `logout`。`internal/installation` 保存机器标识、受限文件密钥来源和账号目录映射。独立模式的 OAuth 凭据放在 auth 目录，执行数据放在 data 目录，App 显式选择 RuntimeClientID 和 standalone 发布。设备授权申请与隧道证明使用同一安装执行公钥。
 
