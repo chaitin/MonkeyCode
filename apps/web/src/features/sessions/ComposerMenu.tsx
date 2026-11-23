@@ -2,6 +2,7 @@
  * [INPUT]: 依赖输入框动作、页面注入的资源总数、能力状态和菜单组件。
  * [OUTPUT]: 提供加号入口的操作菜单、Markdown 排版开关及能力子菜单；可选数量在箭头前右对齐，零项省略。菜单打开时加号转成叉，不靠一块灰底表示展开。目标入口统一放在加号菜单中，能力不足时保留禁用项。
  * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。加号右上角的数量角标保留选择状态，零项只显示加号；悬停与读屏提供完整配置数量。排版开关只写本机展示偏好。
+ * 只读子菜单入口沿用灰色外观，展开后在列表顶部显示只读原因，读屏可从入口获取同一提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
@@ -68,12 +69,13 @@ function MarkdownToggle() {
   </DropdownMenuCheckboxItem>
 }
 
-export function ComposerSubmenu({ label, count = 0, icon, children, disabled, onOpen }: {
+export function ComposerSubmenu({ label, count = 0, icon, children, disabled, readOnlyHint, onOpen }: {
   label: string
   count?: number
   icon: ComponentProps<typeof HugeiconsIcon>['icon']
   children: ReactNode
   disabled?: boolean
+  readOnlyHint?: string
   onOpen?(): void
 }) {
   const { t } = useTranslation()
@@ -81,7 +83,7 @@ export function ComposerSubmenu({ label, count = 0, icon, children, disabled, on
   const trigger = useRef<HTMLDivElement>(null)
   const compact = useIsMobile()
   return <DropdownMenuSub open={open} onOpenChange={value => { setOpen(value); if (value) onOpen?.() }}>
-    <DropdownMenuSubTrigger ref={trigger} disabled={disabled} label={label} aria-label={count > 0 ? `${label} · ${count}` : label} openOnHover delay={140} closeDelay={120}
+    <DropdownMenuSubTrigger ref={trigger} disabled={disabled} className={readOnlyHint ? 'opacity-40' : undefined} label={label} aria-label={count > 0 ? `${label} · ${count}` : label} aria-description={readOnlyHint} openOnHover delay={140} closeDelay={120}
       onClick={() => { if (!disabled && !open) { setOpen(true); onOpen?.() } }}>
       <HugeiconsIcon icon={icon} size={16} /><span className="min-w-0 flex-1 truncate">{label}</span>
       {count > 0 && <span aria-hidden="true" className="shrink-0 text-xs tabular-nums text-muted-foreground">{count}</span>}
@@ -90,6 +92,7 @@ export function ComposerSubmenu({ label, count = 0, icon, children, disabled, on
       {compact && <DropdownMenuItem closeOnClick={false} className="capability-back" onClick={() => { setOpen(false); trigger.current?.focus() }}>
         <HugeiconsIcon icon={ArrowLeft01Icon} size={14} /><span>{t('composer.backToActions')}</span>
       </DropdownMenuItem>}
+      {readOnlyHint && <p role="note" className="capability-note shrink-0">{readOnlyHint}</p>}
       {children}
     </DropdownMenuSubContent>
   </DropdownMenuSub>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置目录、会话资源快照与 capability-choices 的选择规则。
- * [OUTPUT]: 提供 useCapabilitySelection，返回菜单条目、分类数量与已选总数。
+ * [OUTPUT]: 提供 useCapabilitySelection，返回当前专家 ID、菜单条目、分类数量与已选总数。
  * [POS]: 页面常驻计数和可卸载菜单共用的只读投影；草稿叠加默认偏好，会话按配置版本选择专家，不发起请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,8 +21,9 @@ export function useCapabilitySelection({ sessionId, expertId, configurationRevis
   const sessionExpert = useLocalizedExpert(state?.expert)
   return useMemo(() => {
     const useSnapshot = state && (state.configurationRevision ?? 0) >= (configurationRevision ?? 0)
-    const activeId = useSnapshot ? sessionExpert?.id ?? '' : expertId
-    const expert = (useSnapshot ? sessionExpert : undefined) ?? config?.expertSummaries.find(item => item.id === activeId)
+    const snapshotExpert = useSnapshot ? sessionExpert : undefined
+    const activeExpertId = snapshotExpert?.id ?? expertId ?? ''
+    const expert = snapshotExpert ?? config?.expertSummaries.find(item => item.id === activeExpertId)
     const preferences = changes && config ? draftPreferences(config, changes, expert) : state?.preferences
     const rules = config && preferences ? ruleChoices(config, preferences, expert, state) : []
     const skills = config && preferences ? skillChoices(config, preferences, expert, state) : []
@@ -34,6 +35,6 @@ export function useCapabilitySelection({ sessionId, expertId, configurationRevis
       knowledgeBases: preferences?.knowledge_base_ids?.length ?? 0,
       connections: tools.connections.filter(item => item.selected).length,
     }
-    return { config, state, preferences, rules, skills, tools, counts, total: Object.values(counts).reduce((sum, count) => sum + count, 0) }
+    return { config, state, activeExpertId, preferences, rules, skills, tools, counts, total: Object.values(counts).reduce((sum, count) => sum + count, 0) }
   }, [config, state, sessionExpert, expertId, configurationRevision, changes])
 }

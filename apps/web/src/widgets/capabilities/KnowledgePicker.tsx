@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、知识库分页查询与共享图标、当前会话或草稿的已选库。
- * [OUTPUT]: 提供独立知识库多选面板；功能缺失显示空态，加载失败允许重试。
+ * [OUTPUT]: 提供知识库多选面板。只读时保留搜索、翻页和重试，禁用选择、清空和管理入口。
  * [POS]: composer 的账号资源入口；不读取连接器开关，保存确认后才更新选中态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -63,11 +63,14 @@ function AccountKnowledgePicker({ ids, disabled, onChange, onManage, userId, ser
         onChange={event => { setQuery(event.target.value); setPage(1) }} onKeyDown={event => {
           if (event.key === 'ArrowDown') {
             event.preventDefault()
-            event.currentTarget.closest('[role="menu"]')?.querySelector<HTMLElement>('[role="menuitemcheckbox"]:not([aria-disabled="true"])')?.focus()
+            const list = event.currentTarget.closest('[role="menu"]')?.querySelector('.capability-list')
+            const next = list?.querySelector<HTMLElement>('[role="menuitemcheckbox"]:not([aria-disabled="true"])')
+              ?? list?.querySelector<HTMLElement>('[role="menuitemcheckbox"]')
+            next?.focus()
           }
           if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
         }} />
-      <p className="capability-note" role="status">{t(ids.length ? 'settings.knowledgeBases.selectedCount' : 'settings.knowledgeBases.selectionHint', { count: ids.length })}</p>
+      {(ids.length > 0 || !disabled) && <p className="capability-note" role="status">{t(ids.length ? 'settings.knowledgeBases.selectedCount' : 'settings.knowledgeBases.selectionHint', { count: ids.length })}</p>}
       {ids.length >= KNOWLEDGE_SELECTION_LIMIT && <p className="capability-note">{t('settings.knowledgeBases.selectionLimit', { count: KNOWLEDGE_SELECTION_LIMIT })}</p>}
       {Boolean(state.error) && <div role="alert" className="px-3 py-3 text-sm">
         <p className="font-medium">{t('settings.knowledgeBases.loadError')}</p>
@@ -96,7 +99,7 @@ function AccountKnowledgePicker({ ids, disabled, onChange, onManage, userId, ser
     {error && <p role="alert" className="px-3 py-2 text-sm text-destructive">{error}</p>}
     {(!unavailable || ids.length > 0) && <div className="capability-panel-footer">
       {ids.length > 0 && <DropdownMenuItem closeOnClick={false} disabled={busy} onClick={() => { void choose([]) }}>{t('settings.knowledgeBases.clearSelection')}</DropdownMenuItem>}
-      {!unavailable && <DropdownMenuItem onClick={onManage}>{t('settings.knowledgeBases.manage')}</DropdownMenuItem>}
+      {!unavailable && <DropdownMenuItem disabled={disabled} onClick={onManage}>{t('settings.knowledgeBases.manage')}</DropdownMenuItem>}
     </div>}
   </div>
 }
