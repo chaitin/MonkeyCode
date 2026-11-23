@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的专家目录、账号身份、新建向导与宿主文件选择。
- * [OUTPUT]: 导出 ExpertsSection；共享目录展示服务端与本机专家，描述和标签连续阅读，管理操作位于标题旁；所有分类提供个人专家创建入口。
- * [POS]: 设置页的专家分区；排除应用内置专家，向导分流 AI 会话、ZIP 导入与手动创建，后两者成功后显示未筛选的个人目录。
+ * [OUTPUT]: 导出 ExpertsSection；共享目录展示服务端与本机专家，描述和标签连续阅读，管理操作位于标题旁；可编辑账号目录时，各分类提供个人专家创建入口。
+ * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。设置页的专家分区；排除应用内置专家，向导分流 AI 会话、本机 ZIP 导入与手动创建，后两者成功后显示未筛选的个人目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { isChatModel } from '@monkeyai/protocol/models'
@@ -30,7 +30,7 @@ import { TagBadges } from '../TagFilter'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ExpertDetails } from '../ResourceItems'
-import { RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ManageInMain, RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { ServerExpertDialog } from './ServerExpertDialog'
 import { ExpertImportDialog } from './ExpertImportDialog'
@@ -74,7 +74,7 @@ export function ExpertsSection() {
       pickingRef.current = false
     }
   }
-  const { config, loading, error } = useSettingsData()
+  const { config, loading, error, catalogReadOnly } = useSettingsData()
   const save = useSettings((s) => s.saveExperts)
   // 向导只选路：AI 走新会话预填，导入沿用本机 ZIP 预检，手动打开服务端专家表单。
   function pickCreate(kind: ExpertCreateKind) {
@@ -101,7 +101,12 @@ export function ExpertsSection() {
   const category = library.category
   const getTags = useSettings(s => s.getExpertTags)
   const viewing = config?.server.experts.find(expert => expert.id === viewingId)
-  const actions = <><RefreshResources kind="expert" /><ResourceCreateButton label={t('settings.experts.create')} disabled={!config} onClick={() => setWizard(true)} /></>
+  const actions = <>
+    <RefreshResources kind="expert" />
+    {catalogReadOnly
+      ? <ManageInMain section="experts" />
+      : <ResourceCreateButton label={t('settings.experts.create')} disabled={!config} onClick={() => setWizard(true)} />}
+  </>
   if (loading && !config) return <ResourcePage section="experts" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="experts" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   const missingSkillsText = (missing?: RemovedSkill[]) => {
@@ -123,8 +128,8 @@ export function ExpertsSection() {
                 {category === 'team' && <TagBadges tags={value.expert.tags ?? []} onSelect={id => library.changeTags([id])} />}
               </>}
               metadata={resourceSharingSummary(expert, t)}
-              onOpen={() => category === 'mine' ? setServerEditing({ id: expert.id }) : setViewingId(expert.id)}
-              actions={category === 'mine' && <ResourceActions name={expert.name} onEdit={() => setServerEditing({ id: expert.id })} onShare={() => setSharingId(expert.id)} onDelete={() => setServerDeleting(value.expert)} />}
+              onOpen={() => !catalogReadOnly && category === 'mine' ? setServerEditing({ id: expert.id }) : setViewingId(expert.id)}
+              actions={category === 'mine' && <ResourceActions name={expert.name} onEdit={catalogReadOnly ? undefined : () => setServerEditing({ id: expert.id })} onShare={() => setSharingId(expert.id)} onDelete={catalogReadOnly ? undefined : () => setServerDeleting(value.expert)} />}
             />
             const local = value.expert
             const editable = category === 'mine' && local.source === 'user'
@@ -137,7 +142,7 @@ export function ExpertsSection() {
           })}
         </ResourceList>
       </ResourceGroup>
-      {wizard && <ExpertCreateWizard onPick={pickCreate} onClose={() => setWizard(false)} />}
+      {wizard && <ExpertCreateWizard allowImport={windowTarget?.()?.transport !== 'relay'} onPick={pickCreate} onClose={() => setWizard(false)} />}
       {importing?.accountKey === accountKey && <ExpertImportDialog key={accountKey + importing.path} path={importing.path} onCreated={library.showCreated} onClose={() => setImporting(null)} />}
       {viewing && <ExpertDetails key={viewing.id + ':' + viewing.version} expert={viewing} onClose={() => setViewingId(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'expert', id: sharing.id, name: sharing.name }} onClose={() => setSharingId(null)} />}

@@ -68,6 +68,7 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.sessionReadTooLarge]: 'errors.codes.session_read_too_large',
   [ErrorCode.sessionReadBusy]: 'errors.codes.session_read_busy',
   [ErrorCode.historySyncOverflow]: 'errors.codes.history_sync_overflow',
+  [ErrorCode.defaultResourceChangesUnavailable]: 'errors.codes.default_resource_changes_unavailable',
   [ErrorCode.configReadsUnavailable]: 'errors.codes.config_reads_unavailable',
   [ErrorCode.configReadFailed]: 'errors.codes.config_read_failed',
   [ErrorCode.configReadTooLarge]: 'errors.codes.config_read_too_large',

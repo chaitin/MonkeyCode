@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源目录、连接器和技能准备类型。
- * [OUTPUT]: 定义资源默认选择、会话知识库范围、引擎展示快照与带配置版本的会话资源状态。
+ * [OUTPUT]: 定义可原子写入的单项设备默认值。定义资源默认选择、会话知识库范围、引擎展示快照与带配置版本的会话资源状态。
  * [POS]: 客户端与 runtime 共用的资源契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -77,6 +77,10 @@ export type ResourcePreferenceChange =
   | { kind: 'mcp_tool'; server: string; name: string; enabled: boolean }
   | { kind: 'builtin_tool'; name: string; enabled: boolean }
   | { kind: 'connector_credential'; connectorId: string; credentialId: string }
+
+export type DefaultResourceChange =
+  | Extract<ResourcePreferenceChange, { kind: 'resource' | 'mcp_tool' | 'builtin_tool' }>
+  | { kind: 'knowledge_base'; id: string; enabled: boolean }
 
 export interface RuntimeResourceItem {
   id: string

@@ -249,6 +249,7 @@ export default {
       history_sync_overflow: '会话更新过快，暂时无法完整同步，请重试。',
       resource_writes_unavailable: '当前设备不支持安全提交资源正文，请更新执行端。', resource_writes_busy: '正在保存的资源较多，请稍后重试。', resource_write_too_large: '资源正文或待确认记录超出了大小限制。',
       interaction_reads_unavailable: '当前设备不支持读取交互正文，请更新执行端。', interaction_read_failed: '交互内容读取失败，请重试。', interaction_read_too_large: '交互正文超出了读取大小限制。', interaction_read_busy: '正在读取的内容较多，请稍后重试。',
+      default_resource_changes_unavailable: '请更新执行设备后再修改默认资源。',
       config_reads_unavailable: '当前设备不支持通过数据通道读取配置，请更新执行端。', config_read_failed: '配置视图读取失败，请重试加载。', config_read_too_large: '配置视图超出了读取大小限制。', config_read_busy: '正在读取的数据较多，请稍后重试加载配置。',
       invalid_cancel_target: '停止请求包含冲突的目标，请刷新会话后重试。',
       directories_unavailable: '当前设备暂不能浏览目录，请检查连接和权限。', invalid_directory_response: '目录信息与当前设备不匹配，请重新打开。',

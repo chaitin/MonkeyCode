@@ -261,6 +261,7 @@ export default {
       history_sync_overflow: 'Updates arrived too quickly to sync the conversation completely. Try again.',
       resource_writes_unavailable: 'Update the execution device to submit resource content safely.', resource_writes_busy: 'Too many resource saves are in progress. Try again shortly.', resource_write_too_large: 'Resource content or pending records exceed the size limit.',
       interaction_reads_unavailable: 'Update the execution device to read interaction details.', interaction_read_failed: 'Could not read the interaction. Try again.', interaction_read_too_large: 'The interaction exceeds the content size limit.', interaction_read_busy: 'Too many reads are in progress. Try again shortly.',
+      default_resource_changes_unavailable: 'Update the execution device to change default resources.',
       config_reads_unavailable: 'Update the execution device to read configuration through the data channel.', config_read_failed: 'Could not refresh the configuration view. Try loading it again.', config_read_too_large: 'The configuration view exceeds the read size limit.', config_read_busy: 'Too many data reads are in progress. Try loading the configuration again shortly.',
       invalid_cancel_target: 'The stop request contains conflicting targets. Refresh the conversation and try again.',
       directories_unavailable: 'Directory browsing is unavailable. Check the connection and permissions.', invalid_directory_response: 'The directory information does not match this device. Open the picker again.',

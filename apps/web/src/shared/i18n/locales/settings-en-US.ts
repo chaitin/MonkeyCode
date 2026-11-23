@@ -91,6 +91,7 @@ export const settingsEn = {
   title: 'Settings',
   close: 'Close settings',
   resources: {
+    manageInMain: 'Manage {{section}} in main window',
     layout: 'Directory layout', grid: 'Cards', list: 'Compact list', filters: 'Filter resources', clearSearch: 'Clear search',
     help: 'About {{name}}',
     categoriesLabel: 'Resource categories', operations: 'Actions', viewDetails: 'View details', clearFilters: 'Clear filters', noMatches: 'No matching resources', showMore: 'Show more', defaultUse: 'Enabled by default in new conversations', onlyDefaults: 'Only enabled by default',

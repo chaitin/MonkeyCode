@@ -346,6 +346,8 @@
         "mcp": [],
         "mcpError": null,
         "rules": "# 本机规则\n",
+        "defaultResourceChanges": true,
+        "accountResourceWrites": true,
         "resourcePreferences": {
           "enabled": {
             "skill/server/<skill>": true,

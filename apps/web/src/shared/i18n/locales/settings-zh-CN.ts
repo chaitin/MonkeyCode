@@ -91,6 +91,7 @@ export const settingsZh = {
   title: '设置',
   close: '关闭设置',
   resources: {
+    manageInMain: '在主窗口管理{{section}}',
     layout: '目录布局', grid: '双列卡片', list: '紧凑列表', filters: '筛选资源', clearSearch: '清空搜索',
     help: '{{name}}使用说明',
     categoriesLabel: '资源分类', operations: '操作', viewDetails: '查看详情', clearFilters: '清除筛选', noMatches: '没有匹配的资源', showMore: '显示更多', defaultUse: '新对话默认启用', onlyDefaults: '仅看默认启用',

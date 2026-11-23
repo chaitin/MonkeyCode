@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库、skill-library 检索、共享资源卡片与筛选工具栏、默认排序快照、创建向导及宿主文件选择。
  * [OUTPUT]: 导出 SkillsSection；共享目录按名称、命令、描述和标签展示，卡片描述最多两行，列表一行；管理菜单与默认开关分区，完整内容在详情查看。
- * [POS]: 设置页的技能分区；向导分流 ZIP、文件夹导入与手动创建，有成功项时显示未筛选的个人目录。
+ * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。设置页的技能分区；远程设备支持手动创建，本机另提供包导入与替换。创建成功后展示个人目录。
  *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。无缓存时区分同步、失败与空分类；账号故障由工作台提示一次。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,7 @@ import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { resourceSharingSummary, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { emptySkillQuery, indexSkills, querySkills, SKILL_BATCH_SIZE, type SkillQuery } from '@/features/settings/skill-library'
 import { useResourceDefaultOrder } from '@/features/settings/useResourceDefaultOrder'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceEmpty, ResourceList, ResourceRow, ResourcePage } from '../ResourceList'
@@ -33,7 +33,7 @@ import { ResourceCreateWizard } from '../ResourceCreateWizard'
 import { TagBadges } from '../TagFilter'
 import { ResourceToolbar } from '../ResourceToolbar'
 import { SkillName, skillLabel } from '@/shared/ui/SkillName'
-import { RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ManageInMain, RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { SkillImportDialog } from './SkillImportDialog'
 import { ReplaceSkillDialog } from './SkillReplaceDialog'
@@ -42,8 +42,9 @@ import { ErrorCode } from '@monkeyai/protocol'
 
 export function SkillsSection() {
   const { t } = useTranslation()
+  const remote = windowTarget()?.transport === 'relay'
   const userId = useAuth((s) => s.account?.user.id)
-  const { config, loading, error } = useSettingsData()
+  const { config, loading, error, catalogReadOnly } = useSettingsData()
   const accountKey = useAuth((s) => [s.account?.user.id, s.account?.server?.url].join('\n'))
   const packages = useSettings(s => s.skillPackages)
   const retrySkill = useSettings(s => s.retrySkill)
@@ -121,7 +122,13 @@ export function SkillsSection() {
       if (active.current) setPicking(false)
     }
   }
-  const actions = <><RefreshResources kind="skill" /><ResourceCreateButton label={t('settings.skills.create')} disabled={!config || picking} onClick={() => setCreating(true)} /></>
+  const actions = <>
+    <RefreshResources kind="skill" />
+    {catalogReadOnly
+      ? <ManageInMain section="skills" />
+      : <ResourceCreateButton label={t('settings.skills.create')} disabled={!config || picking}
+          onClick={() => remote ? setEditing({ id: null }) : setCreating(true)} />}
+  </>
   const sharedRecovery = recoveryAction(config) && accountErrorAction(config, catalogStatus?.error)
   const retryCatalog = !sharedRecovery && <Button size="sm" variant="outline" disabled={refreshing} onClick={() => { setRefreshing(true); void syncNow('skill').catch(error => {
     if (active.current) notifyError(error)
@@ -176,8 +183,8 @@ export function SkillsSection() {
                       <span role="status" className="text-xs text-destructive">{t('settings.skills.unavailable')}</span>
                       <Button size="xs" variant="outline" onClick={() => void retrySkill(skill.id).catch(() => toast.error(t('settings.skills.unavailable')))}>{t('settings.skills.retry')}</Button>
                     </div>}
-                    actions={skill && entry.category === 'mine' && <ResourceActions name={skill.name} onEdit={() => setEditing({ id: skill.id })} onShare={() => setSharing(skill)} onDelete={() => setDeleting(skill)}>
-                        <DropdownMenuItem onClick={() => setReplacing(skill)}>{t('settings.skills.replacePackage')}</DropdownMenuItem>
+                    actions={skill && entry.category === 'mine' && <ResourceActions name={skill.name} onEdit={catalogReadOnly ? undefined : () => setEditing({ id: skill.id })} onShare={() => setSharing(skill)} onDelete={catalogReadOnly ? undefined : () => setDeleting(skill)}>
+                        {!remote && <DropdownMenuItem onClick={() => setReplacing(skill)}>{t('settings.skills.replacePackage')}</DropdownMenuItem>}
                       </ResourceActions>}
                     toggle={<ResourceToggle id={entry.id} name={entry.name} defaultEnabled={false} />}
                   />

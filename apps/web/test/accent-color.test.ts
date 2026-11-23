@@ -435,11 +435,15 @@ test('open settings flattens interior controls without removing emboss outside t
   assert.equal(outside.matches(splitSelectors(flatInput[1]!).find(selector => selector.includes("[data-slot='input']")) ?? 'button'), false)
 
   let open = true
+  let closed = 0
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
-    '@/services/host': { host: { kind: 'web' }, windowTarget: () => ({ transport: 'local' }) },
+    '@/services/host': { host: { kind: 'web', applicationSettings: { onOpen: () => () => {}, closed: async () => { closed++ } } }, windowTarget: () => ({ transport: 'local' }) },
+    '@/features/sessions/store': { useSessions: (select: (s: object) => unknown) => select({ ready: true }) },
+    '@/features/settings/store': { useSettings: (select: (s: object) => unknown) => select({ config: null }) },
+    '@/features/sessions/DisconnectedBanner': { DisconnectedBanner: () => null },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: open, section: 'account', sections: [], show() {}, close() { open = false } }) },
     '@/features/updates/useUpdateStatus': { useUpdateStatus: () => ({ status: null }) },
     '@/features/updates/UpdateBadge': { UpdateBadge: () => null },
@@ -457,6 +461,7 @@ test('open settings flattens interior controls without removing emboss outside t
   open = false
   await act(async () => { root.render(createElement(SettingsDialog)) })
   assert.equal(document.documentElement.hasAttribute('data-settings-open'), false, 'closing settings restores emboss outside the dialog')
+  assert.equal(closed, 1, 'closing the application dialog restores the originating window once')
   await act(async () => root.unmount())
 })
 

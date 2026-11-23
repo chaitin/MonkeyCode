@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
- * [OUTPUT]: 验证配置保存后的读取失败、后续偏好修改、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程规则及模型写入在配置读取完成前返回回执。
+ * [OUTPUT]: 验证配置保存后的读取失败、后续单项偏好修改及旧设备写入保护、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程规则及模型写入在配置读取完成前返回回执。
  * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { CreateUserModelInput, ModelCreateResult, ResourcePreferences } from '@monkeyai/protocol'
+import type { CreateUserModelInput, ModelCreateResult, DefaultResourceChange } from '@monkeyai/protocol'
 import type { ClientContext } from '@agentclientprotocol/sdk'
 import type { ConfigView } from '../src/features/settings/store'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -14,7 +14,7 @@ import { createSourceLoader } from './helpers/load-source.ts'
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const ref = (viewRevision: number) => ({ _meta: { configRead: { version: 1, viewRevision } } })
 function fixture() {
-  let server = { viewRevision: 1, goals: { default_token_budget: 200_000_000 }, resourcePreferences: { enabled: {}, tool_states: {}, connector_bindings: {}, builtin_tools: {} }, server: { connectors: [] }, skillPackages: [] } as unknown as ConfigView
+  let server = { viewRevision: 1, defaultResourceChanges: true, goals: { default_token_budget: 200_000_000 }, resourcePreferences: { enabled: {}, tool_states: {}, connector_bindings: {}, builtin_tools: {} }, server: { connectors: [] }, skillPackages: [] } as unknown as ConfigView
   const requests: { method: string; params: Record<string, unknown> }[] = []
   const reads: number[] = []
   const fresh = async () => { server = { ...server, viewRevision: server.viewRevision + 1 }; return structuredClone(server) }
@@ -35,7 +35,16 @@ function fixture() {
     if (method === '_monkeyai/resources/delete') return { config: ref(server.viewRevision + 1) }
     server = { ...server, viewRevision: server.viewRevision + 1 }
     if (method === '_monkeyai/config/goals/set') server.goals = { default_token_budget: params.default_token_budget as number | null ?? 200_000_000 }
-    if (method === '_monkeyai/resources/preferences/set') server.resourcePreferences = structuredClone(params) as unknown as ResourcePreferences
+    if (method === '_monkeyai/resources/preferences/change') {
+      const change = params.change as DefaultResourceChange
+      if (change.kind === 'resource') server.resourcePreferences.enabled[change.id] = change.enabled
+      if (change.kind === 'knowledge_base') {
+        const ids = new Set(server.resourcePreferences.knowledge_base_ids)
+        if (change.enabled) ids.add(change.id)
+        else ids.delete(change.id)
+        server.resourcePreferences.knowledge_base_ids = [...ids]
+      }
+    }
     if (method === '_monkeyai/config/models/create-many') return { results, config: ref(server.viewRevision) }
     return ref(server.viewRevision)
   } }
@@ -48,6 +57,14 @@ function fixture() {
   const operations = loader.load(loader.source('services/acp/operations.ts')) as typeof import('../src/services/acp/operations')
   return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value }, setRemember: (value: typeof remember) => { remember = value } }
 }
+
+test('older devices keep their configuration readable and receive no full preference write', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  f.store.setState({ config: { ...f.server(), defaultResourceChanges: undefined } })
+  await assert.rejects(f.store.getState().setResourceEnabled('rule/first', true), /default_resource_changes_unavailable/)
+  assert.equal(f.requests.length, 0)
+})
 
 test('credential memory serializes with defaults without enabling connections or changing sessions', async () => {
   const f = fixture()
@@ -118,19 +135,18 @@ test('knowledge defaults serialize with other preferences, deduplicate and prese
   ])
   assert.deepEqual(f.server().resourcePreferences.knowledge_base_ids, ['kb-a', 'kb-b'])
   assert.deepEqual(f.server().resourcePreferences.enabled, { 'rule/first': true })
-  const count = f.requests.length
   await f.store.getState().setKnowledgeBaseEnabled('kb-a', true)
-  assert.equal(f.requests.length, count, 'enabling an existing default is a no-op')
+  assert.deepEqual(f.server().resourcePreferences.knowledge_base_ids, ['kb-a', 'kb-b'])
   await f.store.getState().setKnowledgeBaseEnabled('kb-a', false)
   assert.deepEqual(f.server().resourcePreferences.knowledge_base_ids, ['kb-b'])
   await f.store.getState().setKnowledgeBaseEnabled('kb-b', false)
   assert.deepEqual(f.server().resourcePreferences.knowledge_base_ids, [])
   assert.deepEqual(f.store.getState().config?.resourcePreferences.enabled, { 'rule/first': true })
   assert.equal(f.store.getState().needsRestart, false)
-  assert.ok(f.requests.every(request => request.method === '_monkeyai/resources/preferences/set'))
+  assert.ok(f.requests.every(request => request.method === '_monkeyai/resources/preferences/change'))
 })
 
-test('a confirmed save survives read failure and dependent preference writes refresh their base first', async () => {
+test('preference changes survive read failures and submit only the edited key', async () => {
   const f = fixture()
   await f.store.getState().load()
   f.setRead(async () => { throw new Error('config_read_failed') })
@@ -138,11 +154,10 @@ test('a confirmed save survives read failure and dependent preference writes ref
   assert.equal(f.requests.length, 1)
   assert.equal(f.server().resourcePreferences.enabled['rule/first'], true)
   assert.equal(f.store.getState().error, 'config_read_failed')
-  await assert.rejects(f.store.getState().setResourceEnabled('rule/second', true), /config_read_failed/)
-  assert.equal(f.requests.length, 1, 'no write is computed from the stale view')
-  f.setRead(f.fresh)
   await f.store.getState().setResourceEnabled('rule/second', true)
-  assert.deepEqual(f.requests[1].params.enabled, { 'rule/first': true, 'rule/second': true })
+  assert.deepEqual(f.requests[1].params, { change: { kind: 'resource', id: 'rule/second', enabled: true } })
+  f.setRead(f.fresh)
+  await f.store.getState().load()
   assert.deepEqual(f.store.getState().config?.resourcePreferences.enabled, { 'rule/first': true, 'rule/second': true })
   assert.equal(f.store.getState().error, null)
 })

@@ -1223,6 +1223,20 @@
       }
     }
   },
+  "_monkeyai/resources/preferences/change": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_change"
+      }
+    }
+  },
   "_monkeyai/resources/preferences/set": {
     "notObject": {
       "code": -32602,

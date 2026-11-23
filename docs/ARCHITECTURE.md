@@ -202,7 +202,7 @@ main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程�
 
 专家选择在 `session/new` 的 `_meta.profile` 中传。runtime 把资源目录、本机选择和 Connector 实例组合为 OhMyAgent 的统一 `resource_config`，创建和恢复会话均显式下发。专家使用 schema_version 1 的资源包；空工具白名单沿用新版的宿主工具继承语义。
 
-资源保存使用 `session/resources/update`，可在任务运行中执行。MCP、技能、候选专家和宿主工具共用一套配置与状态通知；模型切换仍为独立接口。`_monkeyai/resources/preferences/set` 仅保存新会话默认值；新建会话复制一份自己的资源选择，随后通过 `_monkeyai/session/resources/set` 按字段修改，只更新目标会话。资源选择保存在会话 meta，关闭、恢复与默认值变化均不会覆盖它。资源删除、连接参数和授权变化仍按实际可用范围同步，每个会话使用自己的开关。`resource_config` 的完整字段表、磁盘布局、下发时机与通知链路见 [RESOURCE-CONFIG.md](RESOURCE-CONFIG.md)。
+资源保存使用 `session/resources/update`，可在任务运行中执行。MCP、技能、候选专家和宿主工具共用一套配置与状态通知；模型切换仍为独立接口。设置页通过 `_monkeyai/resources/preferences/change` 原子更新一项设备默认值，旧客户端可用 `_monkeyai/resources/preferences/set` 整份替换；新建会话复制一份自己的资源选择，随后通过 `_monkeyai/session/resources/set` 按字段修改，只更新目标会话。资源选择保存在会话 meta，关闭、恢复与默认值变化均不会覆盖它。资源删除、连接参数和授权变化仍按实际可用范围同步，每个会话使用自己的开关。`resource_config` 的完整字段表、磁盘布局、下发时机与通知链路见 [RESOURCE-CONFIG.md](RESOURCE-CONFIG.md)。
 
 输入框底栏通过“更多操作”打开两级操作菜单：主菜单提供添加附件、规则、专家、技能和工具，子菜单中分别选择具体项目。技能多选，工具按连接归组，专家单选角色。新建前的技能/工具改动通过 `session/new._meta.resourceChanges` 在首次调用前应用；会话内的选择只修改目标会话。专家身份独立于技能/工具开关，更换角色明确新建对话。
 

@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
  * [OUTPUT]: 验证新建会话下方的远程连接直达设备设置、行尾的系统图标与短名称、账号菜单内的设备子菜单、可切换设备筛选、当前设备勾选与无操作、独立窗口与返回本机、目录刷新及原位重试、长名称、键盘和四主题；保留状态、改名、x64/ARM64 安装选择与 root 权限提示回归。
- * [POS]: 设备导航及设置页的浏览器回归。使用合成账号和设备，按真实布局测量宽窄窗口的开关与标题间距。
+ * [POS]: 使用合成账号和设备验证设置归属。设备齿轮读取目标机器的代理路径、配置、断线重试与独立设备的账号目录入口；设备目录仍使用应用窗口。
+ *        按真实布局测量宽窄窗口的开关与标题间距。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -149,11 +150,89 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1)
   assert.equal(await page.getByRole('dialog').count(), 1, 'finishing installation returns to the device list')
 
-  await page.goto(base + '&sidebar&device=win')
+  const target = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000004' }
+  let accountResourceWrites = true
+  const remoteReads = []
+  const remoteModel = { id: 'remote-model', display_name: '远端工作模型', model: 'remote-model', context_window_tokens: 8192, max_output_tokens: 1024, protocol: 'openai_responses', source: 'mine', ownership_type: 'user', user: { id: target.userId }, ready: true, credit_multiplier: 1 }
+  await page.route('**/api/v1/endpoints/*/proxy/read/config', async route => {
+    const request = route.request()
+    remoteReads.push({ path: new URL(request.url()).pathname, method: request.method(), body: request.postDataJSON() })
+    await route.fulfill({ json: { target, result: {
+      viewRevision: 3, defaultResourceChanges: true, accountResourceWrites, resourcePreferences: { enabled: {}, tool_states: {}, connector_bindings: {}, builtin_tools: {} },
+      models: { all: [remoteModel], status: { state: 'ready', fetchedAt: 1, keyPrefix: 'preview' }, thinking: {} },
+      goals: { default_token_budget: 75000 }, display: { tool_use_summaries: true },
+      experts: [], expertSummaries: [], resourceSkills: [], resourceRules: [], skills: [], mcp: [], server: {
+        rules: [{ id: 'rule-review', name: '设备审查规则', content: '规则正文', ownership_type: 'user', user: { id: target.userId } }],
+        skills: [], experts: [], connectors: [],
+      },
+    } } })
+  })
+  await page.goto(base + '&sidebar&device=win&goal-settings&device-config&device-offline')
   await page.evaluate(() => { delete document.documentElement.dataset.deviceAction })
   const remoteMark = page.locator('.sidebar-remote-device')
   await remoteMark.getByText('Windows 工作站', { exact: true }).waitFor()
   assert.equal(await remoteMark.getByRole('img', { name: 'Windows', exact: true }).count(), 1, '远程行尾展示那台机器的系统图标')
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const deviceSettings = page.getByRole('dialog', { name: '设置 · Windows 工作站', exact: true })
+  await deviceSettings.waitFor()
+  await deviceSettings.getByText(/目标设备暂时不可连接/).waitFor()
+  await deviceSettings.getByRole('button', { name: '重试', exact: true }).click()
+  const deviceNav = deviceSettings.getByRole('navigation')
+  assert.equal(await deviceNav.getByRole('button', { name: '模型', exact: true }).getAttribute('aria-current'), 'page')
+  await deviceSettings.getByRole('button', { name: '在主窗口管理模型', exact: true }).click()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { settings: 'models' })
+  await page.evaluate(() => { delete document.documentElement.dataset.deviceAction })
+  assert.equal(await deviceSettings.getByRole('button', { name: '新建模型', exact: true }).count(), 0)
+  await deviceSettings.getByRole('tab', { name: '我创建的' }).click()
+  await deviceSettings.getByText('远端工作模型', { exact: true }).click()
+  const modelDetails = page.getByRole('dialog', { name: '远端工作模型', exact: true })
+  await modelDetails.waitFor()
+  assert.equal(await modelDetails.getByRole('textbox').count(), 0)
+  await page.keyboard.press('Escape')
+  await modelDetails.waitFor({ state: 'hidden' })
+  await deviceNav.getByRole('button', { name: '目标', exact: true }).click()
+  await deviceSettings.getByLabel('默认 Token 预算', { exact: true }).waitFor()
+  assert.equal(await deviceSettings.getByLabel('默认 Token 预算', { exact: true }).inputValue(), '75000')
+  assert.ok(remoteReads.length > 0)
+  for (const read of remoteReads) assert.deepEqual(read, {
+    path: '/api/v1/endpoints/' + target.machineId + '/proxy/read/config', method: 'POST', body: { method: '_monkeyai/config/get', params: {} },
+  })
+  await deviceNav.getByRole('button', { name: '专家', exact: true }).click()
+  await deviceSettings.getByRole('button', { name: '新建专家', exact: true }).click()
+  const wizard = page.getByRole('dialog', { name: '新建专家', exact: true })
+  await wizard.waitFor()
+  assert.equal(await wizard.getByText('导入专家 ZIP 包', { exact: true }).count(), 0)
+  await page.keyboard.press('Escape')
+  await wizard.waitFor({ state: 'hidden' })
+  assert.equal(await deviceNav.getByRole('button', { name: '诊断', exact: true }).count(), 0)
+  await deviceNav.getByRole('button', { name: '外观', exact: true }).click()
+  await deviceSettings.getByRole('checkbox').waitFor()
+  assert.equal(await deviceSettings.getByRole('heading', { name: '主题', exact: true }).count(), 0)
+  await page.keyboard.press('Escape')
+  await deviceSettings.waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.deviceAction), undefined, '设备配置不向主窗口发送设置请求')
+
+  // 同一设备改用独立执行身份，目录定义交给主窗口；设备默认规则仍可在此切换。
+  accountResourceWrites = false
+  await page.goto(base + '&sidebar&device=win&goal-settings&device-config')
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  for (const [name, section] of [['规则', 'rules'], ['技能', 'skills'], ['专家', 'experts'], ['连接器', 'tools']]) {
+    await deviceNav.getByRole('button', { name, exact: true }).click()
+    await deviceSettings.getByRole('button', { name: '在主窗口管理' + name, exact: true }).click()
+    assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { settings: section })
+    if (section === 'rules') {
+      await deviceSettings.getByRole('tab', { name: '我创建的' }).click()
+      assert.ok(await deviceSettings.getByRole('switch', { name: /设备审查规则/ }).isEnabled())
+      await deviceSettings.getByRole('button', { name: '设备审查规则', exact: true }).click()
+      const details = page.getByRole('dialog', { name: '设备审查规则', exact: true })
+      await details.getByText('规则正文', { exact: true }).waitFor()
+      assert.equal(await details.getByRole('textbox').count(), 0)
+      await page.keyboard.press('Escape')
+      await details.waitFor({ state: 'hidden' })
+    }
+  }
+  await page.keyboard.press('Escape')
+  await deviceSettings.waitFor({ state: 'hidden' })
   await page.locator('.sidebar-remote').click()
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { settings: 'devices' })
   await page.evaluate(() => { delete document.documentElement.dataset.deviceAction })

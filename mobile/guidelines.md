@@ -15,6 +15,7 @@ Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页�
 ## 模块边界
 
 - `src/api/`、`src/lib/contract.ts`：REST 请求、边界解码与归一；不要用类型断言代替运行时校验。
+- `src/api/settings.ts`：读取目录校验必选项，提交单个设备默认开关。旧设备提示升级。
 - `src/api/environments.ts`：云电脑列表只读，按每页 100 项、上限 10 页拉取并以 `machine_id` 给设备打标；授权不含 `environment:read` 或返回 403/404 时本次登录跳过，读取失败保留上一次标记，任何失败都不影响设备目录与连接。
 - `src/acp/`、`src/session/`：连接、票据使用、会话通知和写操作；执行状态属于远端 runtime。
 - `src/store/`、`src/types.ts`：客户端状态和 UI 视图；线协议类型优先 `import type` 复用 `@monkeyai/protocol`，不维护重复结构体。

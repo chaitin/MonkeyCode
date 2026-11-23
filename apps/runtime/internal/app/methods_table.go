@@ -492,6 +492,9 @@ var methodFields = map[string][]fieldRule{
 		{Key: "target", Type: "object"},
 		{Key: "draft", Type: "object", Nullable: true},
 	},
+	"_monkeyai/resources/preferences/change": {
+		{Key: "change", Type: "object"},
+	},
 	"_monkeyai/resources/preferences/set": {
 		{Key: "enabled", Type: "object"},
 		{Key: "tool_states", Type: "object"},

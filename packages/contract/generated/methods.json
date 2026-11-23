@@ -2059,6 +2059,19 @@
       }
     },
     {
+      "name": "_monkeyai/resources/preferences/change",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按单项修改设备的新会话资源默认值",
+      "params": {
+        "fields": {
+          "change": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/resources/preferences/set",
       "direction": "client→runtime",
       "kind": "request",

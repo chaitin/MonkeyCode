@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实默认启用开关、资源目录 hook、共享 DOM 环境与设置及账号替身。
- * [OUTPUT]: 验证开关确认后更新，排序快照与实时筛选分离，重开、异步目录及账号切换正确重建排序。
+ * [OUTPUT]: 验证开关确认后更新和旧设备的升级提示，排序快照与实时筛选分离，重开、异步目录及账号切换正确重建排序。
  * [POS]: 资源默认值的状态与排序回归；原位可见性由浏览器回归覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,7 +31,6 @@ async function fixture(t: TestContext, options: { enabled?: boolean; save?: () =
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@/features/settings/store': { useSettings: settings },
-    '@/shared/errors': { errorMessage: (error: Error) => error.message },
     sonner: { toast: { success: (text: string, options: { id?: string | number }) => notices.push({ text, id: options.id }), error: (text: string) => errors.push(text) } },
   })
   const { ResourceToggle, ToolToggle } = loader.load(loader.source('features/settings/ResourceToggle.tsx'))
@@ -70,6 +69,13 @@ test('failed saves keep the previous value and report only the error', async t =
   assert.notEqual(f.toggle().getAttribute('aria-disabled'), 'true')
   assert.deepEqual(f.notices, [])
   assert.deepEqual(f.errors, ['保存失败'])
+})
+
+test('旧设备的默认开关保留原值并提示更新执行设备', async t => {
+  const f = await fixture(t, { save: async () => { throw new Error('default_resource_changes_unavailable') } })
+  await f.click()
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
+  assert.deepEqual(f.errors, ['errors.codes.default_resource_changes_unavailable'])
 })
 
 test('a connector awaiting credentials neither saves nor announces success', async t => {

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 ACP、账号目录同步、资源校验与本机偏好存储。
-// [OUTPUT]: 验证凭证选择立即持久化、不启用连接器、无需上游发现，失效凭证及只读连接不能写入。
+// [OUTPUT]: 验证会话控制权限不能修改设备资源默认值。验证凭证选择立即持久化、不启用连接器、无需上游发现，失效凭证及只读连接不能写入。
 // [POS]: 默认凭证入口的跨层回归；目录由 HTTP 替身提供，写入走生产路由与文件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -96,5 +96,22 @@ func TestConnectorCredentialPreferenceRequiresSessionControl(t *testing.T) {
 	t.Cleanup(conn.Close)
 	if reply := wire.call(t, "_monkeyai/preferences/connector-credential/set", map[string]any{"connectorId": "x", "credentialId": "y"}); reply.Error == nil || reply.Error.Code != jsonrpc.CodeInvalidRequest || reply.Error.Data.(map[string]any)["reason"] != "permission_denied" {
 		t.Fatalf("read-only connection accepted preference write: %+v", reply)
+	}
+}
+
+func TestDeviceResourceChangeRequiresResourceManagement(t *testing.T) {
+	a, auth := configApp(t, access.SessionRead, access.SessionControl)
+	wire := newRemoteTestTransport()
+	conn, err := a.ConnectRemote(context.Background(), wire, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	reply := wire.call(t, "_monkeyai/resources/preferences/change", map[string]any{"change": map[string]any{"kind": "resource", "id": "rule/server/first", "enabled": true}})
+	if reply.Error == nil || reply.Error.Code != jsonrpc.CodeInvalidRequest || reply.Error.Data.(map[string]any)["reason"] != "permission_denied" {
+		t.Fatalf("session control changed device defaults: %+v", reply)
+	}
+	if a.local.ResourcePreferences().Enabled["rule/server/first"] {
+		t.Fatal("denied request changed defaults")
 	}
 }

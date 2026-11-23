@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 ACP 配置入口、本机规则与 HTTP 读取。
-// [OUTPUT]: 验证大配置的小回执、设置落盘、只读白名单与独立权限。
+// [OUTPUT]: 验证大配置的小回执、设置落盘、只读白名单、独立权限与执行身份的目录编辑能力。
 // [POS]: 配置控制与数据分离的应用回归；本机格式保持原约定。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 )
 
 func configApp(t *testing.T, scopes ...string) (*App, *access.Context) {
@@ -114,6 +116,23 @@ func TestConfigHTTPSeparatesLargeViewsFromAcceptedWrites(t *testing.T) {
 	full, _ := fileProjectionRPC(t, local, "_monkeyai/config/get", map[string]any{}, 20*time.Second)
 	if !bytes.Contains(full.Result, []byte(large)) {
 		t.Fatal("local config format changed")
+	}
+}
+
+func TestConfigAdvertisesAccountCatalogWritesOnlyForDesktopIdentity(t *testing.T) {
+	a, auth := configApp(t, access.SessionRead, access.ResourcesManage)
+	a.resourceClient = controlplane.NewResourceClient(a.api, a.opts.UserID)
+	for _, mode := range []string{remote.DesktopManaged, remote.Standalone} {
+		a.opts.DeploymentMode = mode
+		response := configHTTP(t, a, auth, "_monkeyai/config/get")
+		var view struct {
+			Result struct {
+				AccountResourceWrites *bool `json:"accountResourceWrites"`
+			} `json:"result"`
+		}
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.Result.AccountResourceWrites == nil || *view.Result.AccountResourceWrites != (mode == remote.DesktopManaged) {
+			t.Fatalf("unexpected account catalog write support for %s: %s", mode, response.Body)
+		}
 	}
 }
 

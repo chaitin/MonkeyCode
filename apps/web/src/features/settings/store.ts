@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
  * [OUTPUT]: 封装独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。
- * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，凭证记忆与整份资源偏好串行保存，按回执修订拒绝旧配置，丢弃跨账号响应。
+ * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，变更确认与视图读取分开，按单项写入设备默认值，与凭证记忆在当前窗口按序提交，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -17,7 +17,7 @@ import { isResourceWriteRequest, type ResourceWriteReceipt } from '@monkeyai/pro
 import { requestWithRecovery, acknowledgeOperation } from '@/services/acp/operations'
 
 import { connectorServerKey, type GoalPreferences } from '@monkeyai/protocol'
-import type { CapabilityAvailability, ConfigStatus, ConversationRule, CreateUserModelInput, DiscoverModelsInput, DiscoverModelsResult, DiscoveredModel, ExpertSummary, LocalExpertDefinition, ModelCreateResult, ModelListing, ModelTestRequest, ModelTestResult, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import type { CapabilityAvailability, ConfigStatus, DefaultResourceChange, ConversationRule, CreateUserModelInput, DiscoverModelsInput, DiscoverModelsResult, DiscoveredModel, ExpertSummary, LocalExpertDefinition, ModelCreateResult, ModelListing, ModelTestRequest, ModelTestResult, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
   ConnectorAuthorization,
   ConnectorAuthorizationStatus,
@@ -121,6 +121,8 @@ export interface ConfigView {
   /** 在线能力是否生效；auto 的能力装进每个会话，它的服务出现在工具选择里 */
   capabilities?: Record<string, CapabilityAvailability>
   viewRevision: number
+  accountResourceWrites?: boolean
+  defaultResourceChanges?: boolean
   resourcePreferences: ResourcePreferences
   resourceSkills: (ResourceOwnership & LocalizedText & { id: string; name: string; description: string; version: string; enabled: boolean; commandName?: string; invokable?: boolean; error?: string })[]
   resourceRules: ConversationRule[]
@@ -401,18 +403,10 @@ export const useSettings = create<SettingsState>((set, get) => {
     resourceSave = task
     return task
   }
-  const changeResources = (change: (prefs: ResourcePreferences) => ResourcePreferences) =>
+  const changeResources = (change: DefaultResourceChange) =>
     saveResourcePreference(async () => {
-      const current = generation
-      if (configMinimum !== undefined && (get().config?.viewRevision ?? -1) < configMinimum) {
-        const fresh = await scoped(agent => clientConfigReads.read<ConfigView>(agent, configMinimum ?? 0))
-        if (current !== generation) throw new Error(STALE)
-        acceptConfig(fresh)
-      }
-      const prefs = get().config?.resourcePreferences
-      if (!prefs) throw new Error('Resource configuration is not loaded')
-      const next = change(prefs)
-      if (next !== prefs) await apply('_monkeyai/resources/preferences/set', next)
+      if (!get().config?.defaultResourceChanges) throw new Error(ErrorCode.defaultResourceChangesUnavailable)
+      await apply('_monkeyai/resources/preferences/change', { change })
     })
   const changeSessionResource = (sessionId: string, change: ResourcePreferenceChange): Promise<void> => {
     const current = generation
@@ -457,17 +451,10 @@ export const useSettings = create<SettingsState>((set, get) => {
       const value = await attempt((agent) => agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId }), null)
       if (value) get().receiveResources(value)
     },
-    setResourceEnabled: (id, enabled) => changeResources(p => ({ ...p, enabled: { ...p.enabled, [id]: enabled } })),
-    setKnowledgeBaseEnabled: (id, enabled) => changeResources(p => {
-      const ids = p.knowledge_base_ids ?? []
-      if (ids.includes(id) === enabled) return p
-      return { ...p, knowledge_base_ids: enabled ? [...ids, id] : ids.filter(value => value !== id) }
-    }),
-    setToolEnabled: (server, name, enabled) => changeResources(p => ({ ...p, tool_states: { ...p.tool_states, [server]: { ...p.tool_states[server], [name]: enabled } } })),
-    setBuiltinToolEnabled: (name, enabled) => changeResources(p => ({ ...p, builtin_tools: {
-      whitelist: enabled && p.builtin_tools.whitelist?.length ? [...new Set([...p.builtin_tools.whitelist, name])] : p.builtin_tools.whitelist,
-      blacklist: enabled ? (p.builtin_tools.blacklist ?? []).filter(n => n !== name) : [...new Set([...(p.builtin_tools.blacklist ?? []), name])],
-    } })),
+    setResourceEnabled: (id, enabled) => changeResources({ kind: 'resource', id, enabled }),
+    setKnowledgeBaseEnabled: (id, enabled) => changeResources({ kind: 'knowledge_base', id, enabled }),
+    setToolEnabled: (server, name, enabled) => changeResources({ kind: 'mcp_tool', server, name, enabled }),
+    setBuiltinToolEnabled: (name, enabled) => changeResources({ kind: 'builtin_tool', name, enabled }),
     config: null,
     status: null,
     loading: false,

@@ -129,12 +129,13 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
       if (failures.has('remember')) throw failures.get('remember')
       return { connectorId: params.connectorId, credentialId: params.credentialId, viewRevision: (settings.getState().config.viewRevision ?? 0) + 1 }
     }
-    if (method === '_monkeyai/resources/preferences/set') {
+    if (method === '_monkeyai/resources/preferences/change') {
       preferenceSaves++
-      const previous = settings.getState().config.resourcePreferences.enabled
-      for (const [id, value] of Object.entries(params.enabled)) if (value !== previous[id]) writes.push([id, value as boolean])
+      const { id, enabled } = params.change
+      const config = settings.getState().config
+      if (enabled !== config.resourcePreferences.enabled[id]) writes.push([id, enabled])
       if (failures.has('enable')) throw failures.get('enable')
-      return { ...settings.getState().config, resourcePreferences: params }
+      return { ...config, resourcePreferences: { ...config.resourcePreferences, enabled: { ...config.resourcePreferences.enabled, [id]: enabled } } }
     }
     assert.equal(method, '_monkeyai/config/sync')
     refreshCalls++
@@ -156,6 +157,7 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
   settings = loader.load(loader.source('features/settings/store.ts')).useSettings
   settings.setState({
     config: {
+      defaultResourceChanges: true,
       resourcePreferences: { enabled: enabled === undefined ? {} : { 'mcp/server/docs': enabled }, connector_bindings: {}, tool_states: {}, builtin_tools: {} },
       resourceSkills: [], resourceRules: [], expertSummaries: [],
       mcp: [], server: { connectors: [item] },
