@@ -1,7 +1,6 @@
 # 长亭酒肆 OEM Profile
 
-> 示例 profile，用于验证 [CLIENT-BRANDING 方案](../../CLIENT-BRANDING/README.md) 的 profile 契约。
-> 品牌设定与联系方式均为虚构示例，服务器地址与域名未实际部署。
+> 示例 profile，使用 [v2 契约](../../docs/research/CLIENT-BRANDING/02-PROFILE-CONTRACT.md) 与[主题 schema](../schemas/theme-v1.schema.json)。
 
 ## 用法
 
@@ -37,14 +36,12 @@ node scripts/oem.mjs restore --target mobile                          # 用完�
 | profile id | `chaitin-tavern` |
 | 产品名 | 长亭酒肆 / Changting Tavern |
 | 团队名 | 长亭 / Changting（刻意与产品名不同） |
-| 标语 | 一壶酒，一段事 / A jug of wine, a tale to tell |
 | 服务器地址 | `https://jiushi.chaitin.net`（示例） |
 | 更新源 | 未设置（`null`）——该 profile 不支持应用内更新 |
 | 强调色 | `#A67C00`（旧金） |
 | 背景 | 22% 不透明度，2px 模糊 |
 | 允许改强调色 | 否（锁定） |
 | 允许改背景 | 是 |
-| 眨眼 Logo | 关闭（客户只提供静态图） |
 
 ## 产品名与团队名分开
 
@@ -70,37 +67,10 @@ node scripts/oem.mjs restore --target mobile                          # 用完�
 两端都会按对比度自动调整填充或文字色（桌面 `custom-accent.ts` 的 `readableFill` / `readableText`，
 手机 `palettes.ts` 的 `foregroundFor`），所以只需保证源色本身不太浅。
 
-## 支持信息（Markdown）
+## 联系我们
 
-`support.zh` / `support.en` 的可用语法由**手机端渲染能力**决定，因为手机端是最受限的一端：
-`mobile/src/components/markdown/parse.ts` 的 `convert()` 只处理六类块级语法——
-**段落、标题（1–3 级）、代码块、列表、引用、表格**，外加行内加粗、斜体、删除线、行内代码与 http(s) 链接。
-不在这个集合里的块级 token 会被**静默丢弃**（不报错、不显示）。
-
-构建期按 token 类型校验（`scripts/oem.mjs` 的 `supportProblems`），基准是手机端实际在用的那个
-`markdown-it`（`mobile/node_modules`），不是另装一份——版本漂移会让检查结果不再代表线上行为。
-
-**分隔线 `---` 是这里最容易踩的坑**：桌面端会渲染出一条线，手机端整块消失。所以校验会直接拦掉它，
-并提示可用的六类语法。
-
-原始 HTML 不构成安全风险，两端本来就不进 DOM（桌面把 `html_block` 接管成纯文本，手机只遍历固定
-token 集），所以这条不是校验的重点；重点是**看得见与看不见的差异**。
-
-**本 profile 刻意不含邮箱与实体地址**，只保留工单、店内值守、内线电话三种渠道。原因：
-
-- 邮箱与内线电话在两端都点不开（桌面 `shell:openExternal` 只放行 `http(s)`，手机 `Linking` 同样失败），
-  写成行内代码又不如直接给工单入口——工单能带上下文（版本、账号、复现步骤），邮件不能。
-- 邮箱在桌面端点不动（`shell:openExternal` 只放行 `http(s)`，且错误被吞），写成行内代码又不如
-  直接给工单入口——工单能带上下文（版本、账号、复现步骤），邮件不能。
-- 实体地址是线下信息，放进应用内的联系卡片没有行动价值，反而会随门店搬迁过期。
-
-内线电话 `8001` 写成行内代码而非 `tel:` 链接，同样是因为桌面端不支持 `tel:`。
-
-总长度：中文 208 字节、英文 246 字节，远低于 8 KiB 上限。
+定制版本不显示「设置 → 更新 → 联系我们」，无需配置联系方式。
 
 ## 已知未做
-
-- 未实际打包。`scripts/oem.mjs` 与各端注入点仍是方案（见 [CLIENT-BRANDING](../../CLIENT-BRANDING/README.md)），
-  本文档目录内的 profile 是按其契约手写的，未经官方脚本校验器验证。
 - 图标未经真机/启动器确认，尤其是 Android 自适应图标裁切后的观感。
 - `update.url` 为空意味着该 profile 不能走 `APP_OTA_REQUIRED=1` 的发行路径。

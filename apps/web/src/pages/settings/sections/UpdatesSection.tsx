@@ -12,6 +12,7 @@ import type { AppInfo } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { friendlyError } from '@/shared/errors'
+import { oemBrand } from '@/entities/branding/oem'
 import { BrandLogo } from '@/entities/branding/BrandLogo'
 import { useBranding } from '@/entities/branding/useBranding'
 import { host } from '@/services/host'
@@ -107,13 +108,15 @@ export function UpdatesSection() {
           {error && <p role="alert" className="text-sm text-destructive">{friendlyError(error, t)}</p>}
         </div>
       </div>
-      <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium">{t('settings.about.contact')}</h3>
-        <SupportContacts placement="about">
-          <SupportItem icon={Globe02Icon} title={t('settings.about.website')} detail={WEBSITE_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')} onClick={() => openExternal(websiteUrl('about'))} />
-          <SupportItem icon={GithubIcon} title={t('settings.about.github')} detail={GITHUB_URL.replace(/^https?:\/\/github\.com\//, '')} onClick={() => openExternal(GITHUB_URL)} />
-        </SupportContacts>
-      </section>
+      {oemBrand().id === 'default' && (
+        <section className="flex flex-col gap-3">
+          <h3 className="text-sm font-medium">{t('settings.about.contact')}</h3>
+          <SupportContacts placement="about">
+            <SupportItem icon={Globe02Icon} title={t('settings.about.website')} detail={WEBSITE_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')} onClick={() => openExternal(websiteUrl('about'))} />
+            <SupportItem icon={GithubIcon} title={t('settings.about.github')} detail={GITHUB_URL.replace(/^https?:\/\/github\.com\//, '')} onClick={() => openExternal(GITHUB_URL)} />
+          </SupportContacts>
+        </section>
+      )}
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.about.credits')}</h3>
         <ul className="divide-y rounded-xl border">

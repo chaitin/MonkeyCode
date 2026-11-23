@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * [INPUT]: 依赖 oem/<brand>/brand.json、图标与背景素材、sharp 与 mobile 的 markdown-it。
+ * [INPUT]: 依赖 oem/<brand>/brand.json、图标与背景素材、sharp 与当前客户端固定的主题 schema。
  * [OUTPUT]: 校验 profile；按平台生成桌面注入产物、原地写入手机三端原生资源；可还原。
  * [POS]: OEM 注入的唯一入口；桌面只写 oem/generated，手机写 tracked 文件并配 verify/restore。
  * [PROTOCOL]: 变更时更新此头部，然后检查 docs/research/CLIENT-BRANDING/ 与 guidelines.md
@@ -12,6 +12,7 @@ import { createRequire } from 'node:module'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import Ajv from 'ajv'
 import sharp from 'sharp'
 import { isMain } from './is-main.mjs'
 
@@ -46,7 +47,6 @@ export function listBrands() {
     .map(entry => entry.name)
     .sort()
 }
-const isHex = value => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)
 const isText = value => typeof value === 'string' && value.trim() !== ''
 const TEMPLATE_UNSAFE = /["{}$]|[\u0000-\u001f]/
 
@@ -60,75 +60,21 @@ export function urlProblems(value, label) {
   if (url.search || url.hash) problems.push(label + ' 不能带查询参数或片段')
   return problems
 }
-/**
- * support 的 Markdown 语法检查器。
- *
- * 用手机端实际在用的那个 markdown-it（mobile/node_modules）做基准，因为：
- * - 手机 convert() 只认固定的一组块级 token，其余直接丢弃——这是真实的兼容性风险；
- * - 桌面端用 markstream，比这更宽容，不需要按手机的尺度卡。
- *
- * 桌面打包 job 只装根依赖，那里拿不到 mobile 的解析器；此时**跳过语法检查**
- * 而不是报错，也不是为此在根目录再装一份（版本必然与手机漂移，检查就失去意义）。
- * 结构与素材校验在任何环境都照做。
- */
-let markdownItCache
-let markdownItLoaded = false
-function markdownIt() {
-  if (markdownItLoaded) return markdownItCache
-  markdownItLoaded = true
-  try {
-    markdownItCache = createRequire(join(ROOT, 'mobile/package.json'))('markdown-it')
-  } catch {
-    markdownItCache = null
-  }
-  return markdownItCache
-}
+// 由目标客户端源码选择 schema，profile 不能自行启用未来版本的字段。
+const validateTheme = new Ajv({ allErrors: true }).compile(JSON.parse(
+  readFileSync(join(OEM_ROOT, 'schemas/theme-v1.schema.json'), 'utf8'),
+))
 
-export function supportCheckerAvailable() {
-  return markdownIt() !== null
-}
-
-/** 手机端 convert() 支持的块级语法；不在这里的会被静默丢弃。 */
-const MOBILE_BLOCKS = '段落、标题、代码块、列表、引用、表格'
-
-const ALLOWED_TOKENS = new Set([
-  'paragraph', 'text', 'strong', 'em', 's', 'code_inline', 'link', 'inline',
-  'table', 'thead', 'tbody', 'tr', 'th', 'td',
-  'bullet_list', 'ordered_list', 'list_item',
-  'heading', 'blockquote', 'fence', 'code_block', 'softbreak', 'hardbreak',
-  'paragraph_open', 'paragraph_close', 'strong_open', 'strong_close',
-  'em_open', 'em_close', 's_open', 's_close', 'link_open', 'link_close',
-  'table_open', 'table_close', 'thead_open', 'thead_close', 'tbody_open', 'tbody_close',
-  'tr_open', 'tr_close', 'th_open', 'th_close', 'td_open', 'td_close',
-  'bullet_list_open', 'bullet_list_close', 'ordered_list_open', 'ordered_list_close',
-  'list_item_open', 'list_item_close', 'heading_open', 'heading_close',
-  'blockquote_open', 'blockquote_close',
-])
-
-export function supportProblems(text, label) {
+export function contractProblems(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return ['brand.json 必须是对象']
   const problems = []
-  if (typeof text !== 'string') return [label + ' 不是字符串']
-  if (Buffer.byteLength(text, 'utf8') > 8192) problems.push(label + ' 超过 8 KiB')
-  const MarkdownIt = markdownIt()
-  // 没有解析器时只做长度检查：宁可不查，也不用一个和线上不一致的实现查。
-  if (!MarkdownIt) return problems
-  const md = new MarkdownIt({ html: false, linkify: false })
-  for (const token of md.parse(text, {})) {
-    // 图片、行内链接、行内代码都在 inline 的 children 里：只看顶层会漏掉整类语法。
-    for (const each of [token, ...(token.children ?? [])]) {
-      if (each.type === 'hr') {
-        problems.push(label + ' 含分隔线：手机端不渲染 hr，会整块消失（可用的块级语法只有' + MOBILE_BLOCKS + '）')
-        continue
-      }
-      if (!ALLOWED_TOKENS.has(each.type)) problems.push(label + ' 含手机端不支持的语法：' + each.type + '（可用：' + MOBILE_BLOCKS + '）')
-      if (each.type === 'heading_open' && Number(each.tag.slice(1)) > 3) problems.push(label + ' 标题层级超过 3')
-      if (each.type === 'link_open') {
-        const href = each.attrGet('href') || ''
-        // 两端的点击都只放行 http(s)：桌面 shell:openExternal 会拒绝其它协议，手机 Linking 同样失败。
-        if (!/^https?:\/\//i.test(href)) problems.push(label + ' 的链接不是 http(s)，点击不会打开：' + href)
-      }
-    }
+  if (data.schema !== 2) problems.push('schema 必须是 2：主题字段请迁入 theme')
+  for (const key of Object.keys(data)) {
+    if (!['schema', 'id', 'names', 'team', 'comment', 'server', 'update', 'theme'].includes(key)) problems.push('不支持的品牌字段：' + key)
   }
+  if (!validateTheme(data.theme)) problems.push(...validateTheme.errors.map(error =>
+    'theme' + error.instancePath + ' ' + (error.params.additionalProperty ?? error.params.missingProperty ?? '') + ' ' + error.message,
+  ))
   return problems
 }
 
@@ -151,42 +97,21 @@ export async function verifyProfile(brand, { strict = false } = {}) {
   const problems = []
   const warnings = []
 
-  if (data.schema !== 1) problems.push('schema 必须是 1')
+  problems.push(...contractProblems(data))
+  if (problems.length) return { problems, warnings, data, dir }
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(String(data.id || ''))) problems.push('id 只能用小写字母、数字、下划线或连字符')
   if (data.id !== brand) problems.push('id (' + data.id + ') 与目录名 (' + brand + ') 不一致')
 
   for (const lang of ['zh', 'en']) {
     if (!isText(data.names?.[lang])) problems.push('names.' + lang + ' 必填')
-    for (const key of ['tagline', 'team']) {
-      const value = data[key]?.[lang]
-      if (value === undefined || value === null) continue
-      if (typeof value !== 'string') { problems.push(key + '.' + lang + ' 必须是字符串'); continue }
-      if (value && TEMPLATE_UNSAFE.test(value)) problems.push(key + '.' + lang + ' 含引号、美元符号、花括号或控制字符')
-      if (key === 'tagline' && value.length > 48) problems.push('tagline.' + lang + ' 超过 48 字符')
-      if (key === 'team' && value.length > 64) problems.push('team.' + lang + ' 超过 64 字符')
-    }
+    const team = data.team?.[lang]
+    if (team != null && (typeof team !== 'string' || team.length > 64 || TEMPLATE_UNSAFE.test(team))) problems.push('team.' + lang + ' 必须是最多 64 字符的安全文本')
     if (isText(data.names?.[lang]) && data.names[lang].length > 32) problems.push('names.' + lang + ' 超过 32 字符')
     if (isText(data.names?.[lang]) && TEMPLATE_UNSAFE.test(data.names[lang])) problems.push('names.' + lang + ' 含引号、美元符号、花括号或控制字符')
     if (isText(data.team?.[lang]) && data.team[lang] === data.names?.[lang]) warnings.push('team.' + lang + ' 与产品名相同，界面会出现「产品名 · 产品名」')
   }
 
-  if (data.identity?.inherit !== true) warnings.push('identity.inherit 不是 true：本版本按继承处理，不改 appId')
-
   if (strict) {
-    if (data.accent !== null && data.accent !== undefined && !isHex(data.accent)) problems.push('accent 必须是 #rrggbb')
-    if (data.support) {
-      for (const lang of ['zh', 'en']) {
-        const text = data.support[lang]
-        if (text === undefined || text === null || text === '') continue
-        problems.push(...supportProblems(text, 'support.' + lang))
-      }
-      // 语法检查要用手机端的解析器；没有时明确说出来，别让人误以为已经查过。
-      if ((isText(data.support.zh) || isText(data.support.en)) && !supportCheckerAvailable()) {
-        warnings.push('未安装 mobile 依赖，已跳过 support 的 Markdown 语法检查（只校验了长度）；改用 --target mobile 前请先 pnpm --dir mobile install')
-      }
-      if (isText(data.support.zh) && !isText(data.support.en)) warnings.push('只提供了 support.zh，英文界面回退内置联系卡片')
-      if (isText(data.support.en) && !isText(data.support.zh)) warnings.push('只提供了 support.en，中文界面回退内置联系卡片')
-    }
     if (data.server?.url) problems.push(...urlProblems(data.server.url, 'server.url'))
     if (data.update?.url) {
       problems.push(...urlProblems(data.update.url, 'update.url'))
@@ -195,20 +120,18 @@ export async function verifyProfile(brand, { strict = false } = {}) {
     problems.push(...await imageProblems(join(dir, 'icon-1024.png'), { size: 1024, alpha: true }))
     problems.push(...await imageProblems(join(dir, 'icon-foreground.png'), { size: 1024, alpha: true, transparent: true }))
     problems.push(...await imageProblems(join(dir, 'icon-background.png'), { size: 1024, alpha: false }))
-    if (data.background) {
-      if (!data.background.file) problems.push('background.file 必填')
+    if (data.theme.background) {
+      if (!data.theme.background.file) problems.push('background.file 必填')
       else {
-        const file = join(dir, data.background.file)
-        if (!existsSync(file)) problems.push('缺少背景图：' + data.background.file)
+        const file = join(dir, data.theme.background.file)
+        if (!existsSync(file)) problems.push('缺少背景图：' + data.theme.background.file)
         else {
           const meta = await sharp(file).metadata()
           if (Math.max(meta.width, meta.height) > 1600) problems.push('背景图长边不能超过 1600，实际 ' + Math.max(meta.width, meta.height))
           if (statSync(file).size > 1400000) problems.push('背景图不能超过 1.4 MB')
         }
       }
-      const { opacity, blur } = data.background
-      if (opacity !== undefined && !(opacity >= 0 && opacity <= 100)) problems.push('background.opacity 必须在 0-100')
-      if (blur !== undefined && !(blur >= 0 && blur <= 20)) problems.push('background.blur 必须在 0-20')
+
     }
   }
   return { problems, warnings, data, dir }
@@ -219,18 +142,15 @@ export function brandConstants(data) {
   return {
     id: data.id,
     names: { 'zh-CN': data.names.zh, 'en-US': data.names.en },
-    tagline: { zh: data.tagline?.zh ?? '', en: data.tagline?.en ?? '' },
     // Linux .desktop 的 Comment 是应用菜单副标题；现网文案与 tagline 不一致，单独保留。
     comment: { zh: data.comment?.zh ?? '', en: data.comment?.en ?? '' },
     team: { zh: data.team?.zh ?? '', en: data.team?.en ?? '' },
-    accent: data.accent ?? null,
-    allowUserAccent: data.allowUserAccent !== false,
-    allowUserBackground: data.allowUserBackground !== false,
-    winkLogo: data.winkLogo !== false,
+    accent: data.theme.accent ?? null,
+    allowUserAccent: data.theme.allowUserAccent !== false,
+    allowUserBackground: data.theme.allowUserBackground !== false,
     serverUrl: data.server?.url ?? null,
     updateUrl: data.update?.url ?? null,
-    support: data.support ? { zh: data.support.zh ?? '', en: data.support.en ?? '' } : null,
-    background: data.background ? { opacity: data.background.opacity ?? 25, blur: data.background.blur ?? 3, hasImage: true } : null,
+    background: data.theme.background ? { opacity: data.theme.background.opacity ?? 25, blur: data.theme.background.blur ?? 3, hasImage: true } : null,
   }
 }
 
@@ -386,7 +306,7 @@ export async function applyDesktop(brand, data, { flavor = 'modern' } = {}) {
   writeFileSync(configFile, dumpYaml(config, { lineWidth: 200 }))
 
   const sources = {}
-  for (const name of ['icon-1024.png', 'icon-foreground.png', 'icon-background.png', data.background?.file].filter(Boolean)) {
+  for (const name of ['icon-1024.png', 'icon-foreground.png', 'icon-background.png', data.theme.background?.file].filter(Boolean)) {
     const file = join(profileDirectory(brand), name)
     if (existsSync(file)) sources[name] = 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex')
   }
@@ -500,9 +420,9 @@ export async function applyAndroid(brand, data) {
     writeAndroidStrings(join(ANDROID_RES, 'values-' + locale), data.names.zh)
   }
 
-  if (data.background) {
+  if (data.theme.background) {
     // 原生启动底色用背景主色，避免 JS 首帧前闪默认深色。
-    const bg = await sharp(join(profileDirectory(brand), data.background.file)).resize(8, 8).raw().toBuffer()
+    const bg = await sharp(join(profileDirectory(brand), data.theme.background.file)).resize(8, 8).raw().toBuffer()
     const hex = '#' + [bg[0], bg[1], bg[2]].map(v => v.toString(16).padStart(2, '0')).join('')
     const dir = join(ANDROID_RES, 'drawable')
     mkdirSync(dir, { recursive: true })
@@ -744,8 +664,8 @@ async function commandApply(options) {
   if (targets.has('desktop')) {
     const result = await applyDesktop(options.brand, data)
     notes.push(relative(ROOT, result.configFile) + (result.hasIcns ? '' : '（无 iconutil，mac 图标待生成）'))
-    if (data.background) {
-      const src = join(profileDirectory(options.brand), data.background.file)
+    if (data.theme.background) {
+      const src = join(profileDirectory(options.brand), data.theme.background.file)
       const dest = join(generatedDirectory(options.brand), 'desktop', 'background' + (src.endsWith('.webp') ? '.webp' : '.png'))
       mkdirSync(dirname(dest), { recursive: true })
       if (src.endsWith('.webp')) writeFileSync(dest, readFileSync(src))

@@ -16,6 +16,9 @@ importers:
 
   .:
     devDependencies:
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       ali-oss:
         specifier: 6.23.0
         version: 6.23.0

@@ -103,7 +103,9 @@ test('real update dialogs handle download, background progress, skip, reminders,
   const i18n = await initTestI18n(...DESKTOP_LOCALES.map(locale => locale.value))
   const switchLanguage = (locale: string) => React.act(async () => { await i18n.changeLanguage(locale) })
   await switchLanguage('en-US')
+  let profileId = 'default'
   const dependencies: Record<string, any> = {
+    '@/entities/branding/oem': { oemBrand: () => ({ id: profileId }) },
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     'react-i18next': require('react-i18next'),
     '@/services/host': { host },
@@ -148,13 +150,19 @@ test('real update dialogs handle download, background progress, skip, reminders,
     dom.close()
     globals.forEach((name, index) => { if (previous[index]) Object.defineProperty(globalThis, name, previous[index]!); else Reflect.deleteProperty(globalThis, name) })
   })
-  await React.act(async () => root.render(React.createElement(React.Fragment, null,
+  const renderSettings = () => React.act(async () => root.render(React.createElement(React.Fragment, null,
     React.createElement(Dialog, { open: true, onOpenChange: (open: boolean) => { settingsClosed = !open } },
       React.createElement(DialogContent, { 'data-updates-settings': true }, React.createElement(DialogTitle, null, 'Settings'), React.createElement(DialogDescription, null, 'App settings'), React.createElement(UpdatesSection))),
     React.createElement(UpdateDialog))))
+  await renderSettings()
   await dom.settle()
   const popup = () => document.querySelector('.update-dialog')
   const settings = () => document.querySelector('[data-updates-settings]')!
+  assert.ok(settings().textContent!.includes('settings.about.contact'))
+  profileId = 'chaitin-tavern'
+  await renderSettings()
+  assert.ok(!settings().textContent!.includes('settings.about.contact'))
+  assert.ok(!settings().textContent!.includes('settings.about.website'))
   const expectBranding = (productName: string, logo = '/logo.png') => {
     assert.ok(settings().textContent!.includes(productName), '版本卡片使用当前品牌名称')
     assert.equal(settings().querySelector('img')!.getAttribute('src'), logo)

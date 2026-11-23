@@ -1,5 +1,13 @@
 # 二、Profile 契约与注入工具
 
+## 当前构建契约（v2）
+
+以 [示例 brand.json](../../../oem/chaitin-tavern/brand.json) 为模板。顶层版本为 `schema: 2`；删除 `tagline`、`support`、`identity`、`winkLogo`，原有主题字段整体移入 `theme`。没有定制外观时写 `"theme": {}`。定制包隐藏设置 → 更新 → 联系我们整个区域，默认包和反馈入口不变。
+
+**按目标客户端版本选择契约**：从该客户端的发布标签读取 [主题 JSON Schema](../../../oem/schemas/theme-v1.schema.json)。当前源码固定消费 v1，构建不会联网获取最新 schema，也不允许 profile 自行声明支持新字段。今后扩展主题时新增 schema 版本并在支持它的客户端切换；不要回改已发布的 schema。可以用标准 JSON Schema 工具单独校验 `brand.json` 的 `theme` 对象，也可以运行 `node scripts/oem.mjs verify --brand <id> --strict` 校验整份配置与素材。
+
+以下为 v1 研究记录；与以上契约冲突处不再适用于当前构建。
+
 > 依赖：无。下游 03、04、05、06、07 全部消费本文定义的文件与命令。
 
 ## 2.1 目录布局

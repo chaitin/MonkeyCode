@@ -14,15 +14,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const FALLBACK = Object.freeze({
   id: 'default',
   names: { 'zh-CN': '百智办公', 'en-US': 'MonkeyAI' },
-  tagline: { zh: '企业级 AI 办公工作台', en: 'Enterprise AI Workspace' },
   team: { zh: '', en: '' },
   accent: null,
   allowUserAccent: true,
   allowUserBackground: true,
-  winkLogo: true,
   serverUrl: null,
   updateUrl: null,
-  support: null,
   background: null,
 })
 

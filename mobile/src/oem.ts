@@ -8,16 +8,13 @@
 export interface OemBrand {
   id: string
   names: Record<'zh-CN' | 'en-US', string>
-  tagline: Record<'zh' | 'en', string>
   comment: Record<'zh' | 'en', string>
   team: Record<'zh' | 'en', string>
   accent: string | null
   allowUserAccent: boolean
   allowUserBackground: boolean
-  winkLogo: boolean
   serverUrl: string | null
   updateUrl: string | null
-  support: { zh: string; en: string } | null
   background: { opacity: number; blur: number; hasImage: boolean } | null
 }
 
@@ -25,16 +22,13 @@ export interface OemBrand {
 const DEFAULT: OemBrand = {
   id: 'default',
   names: { 'zh-CN': '百智办公', 'en-US': 'MonkeyAI' },
-  tagline: { zh: '企业级 AI 办公工作台', en: 'Enterprise AI Workspace' },
   comment: { zh: '企业 AI 办公工作台', en: 'Enterprise AI Workbench' },
   team: { zh: '', en: '' },
   accent: null,
   allowUserAccent: true,
   allowUserBackground: true,
-  winkLogo: true,
   serverUrl: null,
   updateUrl: null,
-  support: null,
   background: null,
 }
 
@@ -42,7 +36,7 @@ function parse(injected: string | undefined): OemBrand {
   if (!injected || !injected.trim()) return DEFAULT
   try {
     const value = JSON.parse(injected) as Partial<OemBrand>
-    return { ...DEFAULT, ...value, names: { ...DEFAULT.names, ...value.names }, tagline: { ...DEFAULT.tagline, ...value.tagline }, comment: { ...DEFAULT.comment, ...value.comment }, team: { ...DEFAULT.team, ...value.team } }
+    return { ...DEFAULT, ...value, names: { ...DEFAULT.names, ...value.names }, comment: { ...DEFAULT.comment, ...value.comment }, team: { ...DEFAULT.team, ...value.team } }
   } catch {
     // 内联值坏掉不该让应用起不来：回落到现网品牌，症状是「名字没换」而不是白屏。
     return DEFAULT
@@ -61,16 +55,6 @@ export function oemName(locale: string | null | undefined): string {
   return isChinese(locale) ? OEM.names['zh-CN'] : OEM.names['en-US']
 }
 
-export function oemTagline(locale: string | null | undefined): string {
-  return isChinese(locale) ? OEM.tagline.zh : OEM.tagline.en
-}
-
 export function oemTeam(locale: string | null | undefined): string {
   return isChinese(locale) ? OEM.team.zh : OEM.team.en
-}
-
-export function oemSupport(locale: string | null | undefined): string | null {
-  if (!OEM.support) return null
-  const text = isChinese(locale) ? OEM.support.zh : OEM.support.en
-  return text && text.trim() ? text : null
 }

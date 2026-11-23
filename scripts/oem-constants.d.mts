@@ -7,15 +7,12 @@
 export interface OemBrand {
   id: string
   names: Record<'zh-CN' | 'en-US', string>
-  tagline: Record<'zh' | 'en', string>
   team: Record<'zh' | 'en', string>
   accent: string | null
   allowUserAccent: boolean
   allowUserBackground: boolean
-  winkLogo: boolean
   serverUrl: string | null
   updateUrl: string | null
-  support: { zh: string; en: string } | null
   background: { opacity: number; blur: number; hasImage: boolean } | null
 }
 

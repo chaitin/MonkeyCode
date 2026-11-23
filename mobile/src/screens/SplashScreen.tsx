@@ -24,13 +24,9 @@ import { APP_VERSION } from '../build';
 import { makeTheme, type Theme } from '../ui/theme';
 import { useMotionReduced } from '../ui/motion';
 import { useStyles } from '../ui/ThemeProvider';
-import { oemTagline } from '../oem';
-import { currentLocale } from '../i18n';
 
 /** 非原生包版本注入场景的默认展示值。 */
 export const SPLASH_VERSION = `v${APP_VERSION}`;
-/** OEM 提供标语时优先于 i18n 文案；没有则沿用现有翻译。 */
-export const splashTagline = (): string => oemTagline(currentLocale()) || t('app.tagline');
 
 export interface SplashScreenProps {
   /** false 时淡出，由父组件在切换路由后卸载 */
@@ -102,7 +98,7 @@ export function SplashScreen({
         <Text style={styles.name} testID="splash-name">
           {appName()}
         </Text>
-        <Text style={styles.tagline}>{splashTagline()}</Text>
+        <Text style={styles.tagline}>{t('app.tagline')}</Text>
       </View>
 
       <View style={styles.boot} pointerEvents="none">

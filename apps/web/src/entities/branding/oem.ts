@@ -7,16 +7,13 @@
 export interface OemBrand {
   id: string
   names: Record<'zh-CN' | 'en-US', string>
-  tagline: Record<'zh' | 'en', string>
   comment: Record<'zh' | 'en', string>
   team: Record<'zh' | 'en', string>
   accent: string | null
   allowUserAccent: boolean
   allowUserBackground: boolean
-  winkLogo: boolean
   serverUrl: string | null
   updateUrl: string | null
-  support: { zh: string; en: string } | null
   background: { opacity: number; blur: number; hasImage: boolean } | null
 }
 
@@ -26,16 +23,13 @@ declare const __MONKEYAI_OEM_BACKGROUND__: string | null
 const DECLARED: OemBrand = {
   id: 'default',
   names: { 'zh-CN': '百智办公', 'en-US': 'MonkeyAI' },
-  tagline: { zh: '企业级 AI 办公工作台', en: 'Enterprise AI Workspace' },
   comment: { zh: '企业 AI 办公工作台', en: 'Enterprise AI Workbench' },
   team: { zh: '', en: '' },
   accent: null,
   allowUserAccent: true,
   allowUserBackground: true,
-  winkLogo: true,
   serverUrl: null,
   updateUrl: null,
-  support: null,
   background: null,
 }
 
@@ -49,7 +43,7 @@ export function oemBackgroundUrl(): string | null {
 }
 
 /** 按界面语言取 OEM 文案；中文任何变体都算 zh。 */
-export function oemText(locale: string): { name: string; team: string; support: string | null } {
+export function oemText(locale: string): { name: string; team: string } {
   const brand = oemBrand()
   const zh = locale.toLowerCase().startsWith('zh')
   const key = zh ? 'zh-CN' : 'en-US'
@@ -57,6 +51,5 @@ export function oemText(locale: string): { name: string; team: string; support: 
   return {
     name: brand.names[key],
     team: brand.team[short],
-    support: brand.support?.[short] || null,
   }
 }
