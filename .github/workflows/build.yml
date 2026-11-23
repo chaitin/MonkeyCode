@@ -76,60 +76,6 @@ env:
 
 jobs:
 
-  # OEM：校验 profile 并算出品牌常量，供各端 job 复用。
-  # 只为「指定了 profile 的手动触发」而跑；不给 profile 时所有 job 照旧，不产生额外依赖。
-  prepare:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.oem-profile != '' }}
-    runs-on: [self-hosted, linux, x64]
-    timeout-minutes: 10
-    outputs:
-      brand: ${{ steps.verify.outputs.brand }}
-      brand_json: ${{ steps.verify.outputs.brand_json }}
-      enabled: ${{ steps.verify.outputs.enabled }}
-    container:
-      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
-      options: --init
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          submodules: recursive
-          persist-credentials: false
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .nvmrc
-
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-        with:
-          cache: false
-
-      # verify 与 apply 都要读 sharp 与 markdown-it。
-      - name: 安装依赖
-        run: pnpm install --frozen-lockfile
-
-      - name: 校验 OEM profile
-        id: verify
-        run: |
-          set -euo pipefail
-          brand="${MONKEYAI_OEM_PROFILE:-}"
-          node scripts/oem.mjs verify --brand "$brand" --strict
-          {
-            echo "brand=$brand"
-            echo "enabled=true"
-            # 生成一次，供各端 job 直接复用，避免每个 job 重新读盘与解析素材。
-            node scripts/oem.mjs apply --target desktop --brand "$brand" >/dev/null
-            echo "brand_json=$(node -p "JSON.stringify(require('./oem/generated/'+process.env.MONKEYAI_OEM_PROFILE+'/brand.json'))")"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: 上传 OEM 生成产物
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: oem-generated
-          path: oem/generated/
-          retention-days: 3
   android:
     # 手动触发时勾了 build-ohos 就只跑鸿蒙，其余三个 job 一起跳过。
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
@@ -181,10 +127,20 @@ jobs:
           node-version-file: .nvmrc
 
 
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           log-accepted-android-sdk-licenses: false
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
+
+      # 根依赖供 oem:apply 使用（sharp 做图标派生、js-yaml 改打包配置）。
+      # 只在指定 profile 时才有意义，但 pnpm install 本身很快且命中缓存。
+      - name: 安装根依赖
+        if: ${{ inputs.oem-profile != '' }}
+        run: pnpm install --frozen-lockfile
 
       - name: 安装并检查手机依赖
         run: |
@@ -373,6 +329,16 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
+
+      # 根依赖用仓库声明的 pnpm（packageManager 字段）；mobile 用的是独立的 10.32.1，
+      # 两套 lockfile 版本不同，不能混用同一个 pnpm。
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+
+      - name: 安装根依赖
+        if: ${{ inputs.oem-profile != '' }}
+        run: pnpm install --frozen-lockfile
 
       - name: 安装手机依赖
         run: npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile

@@ -274,9 +274,14 @@ async function writeDesktopIcons(brand, dir) {
   return out
 }
 
-/** iconutil 只在 macOS 上可用；其它平台返回 false，mac 打包时再生成。 */
+/**
+ * 生成 macOS 图标。
+ *
+ * iconutil 要求目录名以 .iconset 结尾，且每个尺寸要 icon_NxN.png 与 icon_NxN@2x.png；
+ * 缺任一项它会拒绝整个目录。只在 macOS 上有 iconutil，其它平台返回 false，由 mac 打包时补。
+ */
 async function writeMacIcns(dir, iconsDir) {
-  const iconset = join(dir, 'iconset')
+  const iconset = join(dir, 'icon.iconset')
   rmSync(iconset, { recursive: true, force: true })
   mkdirSync(iconset, { recursive: true })
   const source = join(iconsDir, 'icon-mac.png')
@@ -287,12 +292,17 @@ async function writeMacIcns(dir, iconsDir) {
   const target = join(iconsDir, 'icon-mac.icns')
   try {
     execFileSync('iconutil', ['-c', 'icns', iconset, '-o', target], { stdio: 'pipe' })
+  } catch (error) {
+    // ENOENT 才是「这台机器没有 iconutil」；其它错误（目录结构不对、磁盘满）必须报出来，
+    // 否则 macOS 上也会被当成「没有 iconutil」，排查时完全看不出真正原因。
+    if (error.code === 'ENOENT') return false
+    const detail = String(error.stderr ?? '').trim() || error.message
+    throw new Error('iconutil 生成 macOS 图标失败：' + detail)
+  } finally {
     rmSync(iconset, { recursive: true, force: true })
-    return true
-  } catch {
-    rmSync(iconset, { recursive: true, force: true })
-    return false
   }
+  if (!existsSync(target)) throw new Error('iconutil 没有产出 ' + relative(ROOT, target))
+  return true
 }
 
 function writeInfoPlistStrings(file, name) {
@@ -328,58 +338,61 @@ function writeNsisWrapper(file, data, originalPath) {
   writeFileSync(file, content)
 }
 
-export async function applyDesktop(brand, data) {
+export async function applyDesktop(brand, data, { flavor = 'modern' } = {}) {
   const dir = join(generatedDirectory(brand), 'desktop')
-  rmSync(dir, { recursive: true, force: true })
+  // win7 用独立的 electron-builder.yml 与 installer.nsh，图标目录也不同（apps/desktop-win7）。
+  // 两者必须分开生成，否则 win7 包会完全不带 OEM 品牌。
+  const legacy = flavor === 'win7'
+  if (!legacy) rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
 
   const iconsDir = await writeDesktopIcons(brand, dir)
   const hasIcns = await writeMacIcns(dir, iconsDir)
   writeInfoPlistStrings(join(dir, 'mac', 'InfoPlist.strings'), data.names.zh)
 
-  const desktopDir = join(ROOT, 'apps/desktop')
-  writeNsisWrapper(join(dir, 'nsis', 'brand-installer.nsh'), data, join(desktopDir, 'scripts/windows-installer.nsh'))
-  const win7Installer = join(ROOT, 'apps/desktop-win7/build/installer.nsh')
-  if (existsSync(win7Installer)) {
-    writeNsisWrapper(
-      join(dir, 'nsis', 'brand-installer-win7.nsh'),
-      { names: { en: data.names.en + ' Legacy', zh: data.names.zh + '兼容版' } },
-      win7Installer,
-    )
-  }
+  const desktopDir = join(ROOT, legacy ? 'apps/desktop-win7' : 'apps/desktop')
+  const nsisName = legacy ? 'brand-installer-win7.nsh' : 'brand-installer.nsh'
+  const nsisSource = legacy ? join(desktopDir, 'build/installer.nsh') : join(desktopDir, 'scripts/windows-installer.nsh')
+  // win7 的显示名与现网一致地额外带「兼容版」后缀。
+  const names = legacy ? { en: data.names.en + ' Legacy', zh: data.names.zh + '兼容版' } : data.names
+  writeNsisWrapper(join(dir, 'nsis', nsisName), { names }, nsisSource)
 
-  const config = loadYaml(readFileSync(join(desktopDir, 'electron-builder.yml'), 'utf8'))
+  const configPath = join(desktopDir, 'electron-builder.yml')
+  const config = loadYaml(readFileSync(configPath, 'utf8'))
   config.mac = config.mac || {}
-  config.mac.icon = hasIcns ? join(iconsDir, 'icon-mac.icns') : join(iconsDir, 'icon-mac.png')
   config.win = config.win || {}
   config.win.icon = join(iconsDir, 'icon.png')
-  config.linux = config.linux || {}
-  config.linux.icon = join(iconsDir, 'icon-linux.png')
-  if (config.linux.desktop?.entry) config.linux.desktop.entry['Name[zh]'] = data.names.zh
+  if (!legacy) {
+    config.mac.icon = hasIcns ? join(iconsDir, 'icon-mac.icns') : join(iconsDir, 'icon-mac.png')
+    config.linux = config.linux || {}
+    config.linux.icon = join(iconsDir, 'icon-linux.png')
+    if (config.linux.desktop?.entry) config.linux.desktop.entry['Name[zh]'] = data.names.zh
+    if (config.mac.extraResources) {
+      config.mac.extraResources = config.mac.extraResources.map(entry =>
+        entry.to && entry.to.endsWith('InfoPlist.strings') ? { ...entry, from: join(dir, 'mac', 'InfoPlist.strings') } : entry,
+      )
+    }
+  }
   config.extraResources = (config.extraResources || []).map(entry => {
     if (entry.from === 'resources/tray') return { ...entry, from: join(iconsDir, 'tray') }
     if (entry.from === 'resources/icon.png') return { ...entry, from: join(iconsDir, 'icon.png') }
     return entry
   })
   config.extraResources.push({ from: join(dir, 'oem-manifest.json'), to: 'oem-manifest.json' })
-  if (config.mac.extraResources) {
-    config.mac.extraResources = config.mac.extraResources.map(entry =>
-      entry.to && entry.to.endsWith('InfoPlist.strings') ? { ...entry, from: join(dir, 'mac', 'InfoPlist.strings') } : entry,
-    )
-  }
   config.nsis = config.nsis || {}
-  config.nsis.include = join(dir, 'nsis', 'brand-installer.nsh')
+  config.nsis.include = join(dir, 'nsis', nsisName)
 
-  writeFileSync(join(dir, 'electron-builder.yml'), dumpYaml(config, { lineWidth: 200 }))
+  const configFile = join(dir, legacy ? 'electron-builder-win7.yml' : 'electron-builder.yml')
+  writeFileSync(configFile, dumpYaml(config, { lineWidth: 200 }))
 
   const sources = {}
   for (const name of ['icon-1024.png', 'icon-foreground.png', 'icon-background.png', data.background?.file].filter(Boolean)) {
     const file = join(profileDirectory(brand), name)
     if (existsSync(file)) sources[name] = 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex')
   }
-  const manifest = { schema: 1, id: brand, sources, normalized: brandConstants(data) }
+  const manifest = { schema: 1, id: brand, flavor, sources, normalized: brandConstants(data) }
   writeFileSync(join(dir, 'oem-manifest.json'), JSON.stringify(manifest, null, 2) + String.fromCharCode(10))
-  return { dir, configFile: join(dir, 'electron-builder.yml'), hasIcns, iconsDir }
+  return { dir, configFile, hasIcns, iconsDir }
 }
 
 /** 主进程/前端构建时读的常量文件，写在 generated 下由打包器内联。 */

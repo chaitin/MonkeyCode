@@ -95,7 +95,8 @@ export async function resolveOem(project, target) {
   if (problems.length) throw new Error(`OEM profile 校验失败：\n  ${problems.join('\n  ')}`)
   mkdirSync(join(project, 'oem/generated', brand), { recursive: true })
   writeBrandConstants(brand, data)
-  const result = await applyDesktop(brand, data)
+  // win7 用独立的 electron-builder.yml 与 installer.nsh，必须按 flavor 生成对应的那份。
+  const result = await applyDesktop(brand, data, { flavor: target.flavor === 'win7' ? 'win7' : 'modern' })
   if (target.os === 'mac' && !result.hasIcns) throw new Error('macOS 目标需要 iconutil 生成 .icns；请在 macOS 上打包，或先在本机生成 icons/icon-mac.icns')
   console.log(`[package] OEM：${brand}（${data.names.zh} / ${data.names.en}）`)
   return { brand, ...result }

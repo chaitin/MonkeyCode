@@ -128,17 +128,11 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // desktop 的 linux 目标跑在阿里云的 ubuntu-ci-runner 里；凭据由 runner 的 docker login 提供。
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
-  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'desktop-mac-arm64', 'desktop-mac-x64', 'ios', 'ohos', 'prepare'])
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'desktop-mac-arm64', 'desktop-mac-x64', 'ios', 'ohos'])
   // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；桌面端三个 job 都由 matrix 决定。
-  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}', 'desktop-mac-arm64': '${{ matrix.os }}', 'desktop-mac-x64': '${{ matrix.os }}', prepare: ['self-hosted', 'linux', 'x64'] }
+  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}', 'desktop-mac-arm64': '${{ matrix.os }}', 'desktop-mac-x64': '${{ matrix.os }}' }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
     assert.deepEqual(job['runs-on'], runners[platform], `${platform} 的构建机器不符合预期`)
-    // prepare 只做校验与生成，不产出安装包，也不碰 WebDAV。
-    if (platform === 'prepare') {
-      assert.match(job.if, /inputs\.oem-profile/, 'prepare 只在指定 profile 时运行')
-      assert.equal(job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV).length, 0)
-      continue
-    }
     if (platform === 'ohos') {
       // 鸿蒙改成手动开关：main/tag 一律跳过，不按分支判断。
       assert.match(job.if, /workflow_dispatch/)
@@ -374,4 +368,39 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
 
   // 相同目标已经并进 build.yml，desktop.yml 的 build job 临时停用，避免重复构建。
   assert.equal(releaseWorkflow.jobs.build.if, '${{ false }}', '备用桌面构建应保持停用')
+})
+
+test('每个会跑 oem:apply 的 job 都先装了根依赖', () => {
+  const source = readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8')
+  const workflow = load(source)
+  // oem.mjs 顶层 import sharp、并从 apps/desktop 解析 js-yaml；
+  // 手机 job 只装 mobile 依赖时会直接 Cannot find module（上一次 CI 就是这么挂的）。
+  const needsRootDeps = ['android', 'ios', 'ohos', 'desktop', 'desktop-mac-arm64', 'desktop-mac-x64']
+  for (const name of needsRootDeps) {
+    const job = workflow.jobs[name]
+    assert.ok(job, name + ' 应存在')
+    const install = job.steps.findIndex(step => {
+      const run = step.run ?? ''
+      // ohos 的根安装和 mobile 安装写在同一段 run 里，按行判断而不是整段匹配。
+      return run.split('\n').some(line => /^\s*pnpm(@[\d.]+)? install --frozen-lockfile\s*$/.test(line))
+    })
+    assert.ok(install >= 0, name + ' 必须安装根依赖（oem.mjs 需要 sharp 与 js-yaml）')
+    const apply = job.steps.findIndex(step => (step.run ?? '').includes('oem.mjs apply') || (step.run ?? '').includes('package.mjs'))
+    if (apply >= 0) assert.ok(install < apply, name + ' 的根依赖安装必须在 OEM 注入之前')
+  }
+})
+
+test('没有 prepare job：OEM 校验由各端自己做，不依赖跨 job 产出', () => {
+  const source = readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8')
+  const workflow = load(source)
+  // GitHub 上 skipped job 会连带 skip 下游，而 OEM 构建只在手动触发时才有 profile；
+  // 曾经用 prepare 集中校验，结果它的 outputs 与 artifact 都没有消费者，白跑一轮。
+  assert.equal(workflow.jobs.prepare, undefined, 'prepare 不应存在')
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    assert.ok(!(job.needs ?? []).includes('prepare'), name + ' 不应依赖 prepare')
+  }
+  // 各端仍然各自校验一次：profile 有问题时在注入那一步就失败，而不是等打包到一半。
+  const appliers = Object.entries(workflow.jobs).filter(([, job]) =>
+    (job.steps ?? []).some(step => (step.run ?? '').includes('oem.mjs apply') || (step.run ?? '').includes('package.mjs')))
+  assert.ok(appliers.length >= 4, '桌面三端 + 手机三端应各自处理 OEM，实际：' + appliers.map(([n]) => n).join(', '))
 })
