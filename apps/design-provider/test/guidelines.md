@@ -35,7 +35,7 @@ generation-recovery 增加零提交降级、原图阻塞投影、无凭据后处
 
 - `design-commands.test.ts`：真实 runtime 代理至设计命令 MCP，验证小回执、画布提交、旧版本拒绝及连续截图凭回执推进修订；持久去重在 runtime 的 Go 用例验证。
 
-- `cloud-image-smoke.mjs`：直接连接单文件 runtime，通过中转提交一次生成，在原生和 QEMU 容器定位设计子进程，验证提供方重启、会话重连和原图字节一致。 同一 ACP 连接观察撤回与恢复后再次写入。模型缺失返回已失败的操作。MCP 连接错误标出首次注册、子进程重启或控制端重连阶段。
+- `cloud-image-smoke.mjs`：经中转验收单文件 runtime 的生图、模型失效、进程重启及重连后的原图。首次注册和重启按夹具给定时限等待，记录就绪、能力撤回与恢复的耗时。恢复后沿用原 ACP 连接写入。
 - `cloud-media.test.ts`：普通会话使用会话选中的图片模型，产物直接写入工作区。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

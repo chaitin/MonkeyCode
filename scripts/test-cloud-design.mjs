@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前架构的新旧单文件 runtime 各自内嵌的引擎、Go 测试程序和 Docker。
- * [OUTPUT]: 在离线 Linux 容器内经设备中转验收注册、选模、整图生成与文件读取。
+ * [OUTPUT]: 在离线 Linux 容器内验收设计注册、选模、生成与文件读取，按原生或跨架构运行分配等待时间。
  * [POS]: 单文件设计能力的发行门禁，普通用户在未预装组件的镜像直接运行 serve。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,8 @@ const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.
 const binary = resolve(values.artifact ?? join(project, 'dist/runtime', runtimeArtifactPath(version, arch)))
 const image = 'monkeyai-runtime-systemd:test-' + arch
 const platform = 'linux/' + goarch
+// 首次注册要解压并校验随包文件，重启还要再次校验。仿真沿用安装验收的架构判断。
+const registrationSeconds = arch === process.arch ? 25 : 120
 const stage = mkdtempSync(join(tmpdir(), 'monkeyai-cloud-design-'))
 const run = (command, args, options = {}) => execFileSync(command, args, { cwd: project, stdio: 'inherit', ...options })
 
@@ -57,9 +59,10 @@ try {
   if (values.previous) prepareArtifact(resolve(values.previous), 'previous')
   run('docker', ['run', '--rm', '--platform', platform, '--network', 'none', '--user', '1000:1000',
     '-e', 'MONKEYAI_DESIGN_SMOKE_RUNTIME=/test/current/monkeyai-runtime', '-e', 'HOME=/tmp', '-e', 'TMPDIR=/tmp', '-e', 'MONKEYAI_DESIGN_SMOKE_CLIENT=/test/smoke.cjs', '-e', 'MONKEYAI_STANDALONE_ENGINE_BIN=/test/current/ohmyagent',
+    '-e', `MONKEYAI_DESIGN_SMOKE_REGISTRATION_TIMEOUT=${registrationSeconds}s`,
     ...(values.previous ? ['-e', 'MONKEYAI_DESIGN_SMOKE_PREVIOUS=/test/previous/monkeyai-runtime'] : []),
     '-v', stage + ':/test:ro', '--entrypoint', '/test/service.test', image,
-    '-test.run=^TestCloudDesignImagePackage$', '-test.v', '-test.timeout=2m'])
+    '-test.run=^TestCloudDesignImagePackage$', '-test.v', `-test.timeout=${2 * registrationSeconds + 70}s`])
 } finally {
   rmSync(stage, { force: true, recursive: true })
 }

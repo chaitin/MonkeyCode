@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 standalone 测试中转、测试票据、原生或 QEMU 容器中的单文件设计组件与模型替身。
+ * [INPUT]: 依赖 standalone 测试中转、测试票据、注册时限、单文件设计组件与模型替身。
  * [OUTPUT]: 验证远端注册、海报案例、图片任务、模型失效、在线恢复通知和重连后的原图读取。
  * [POS]: 发行验收的控制端；只使用工作台公开的 ACP、MCP 和文件入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -37,7 +37,7 @@ async function stopTestProvider(runtimePID) {
 async function run() {
   const input = []
   for await (const chunk of process.stdin) input.push(chunk)
-  const { base, token, workspace, runtimePID } = JSON.parse(Buffer.concat(input).toString())
+  const { base, token, workspace, runtimePID, registrationTimeoutMs } = JSON.parse(Buffer.concat(input).toString())
   const request = (url, options = {}) => {
     const headers = new Headers(options.headers)
     headers.set('Authorization', 'Bearer ' + token)
@@ -70,17 +70,22 @@ async function run() {
     return client
   }
   await rpc('initialize', { protocolVersion: 1 })
+  const started = performance.now()
+  const report = message => process.stderr.write(`[cloud-design +${((performance.now() - started) / 1000).toFixed(1)}s] ${message}\n`)
   async function waitDesign() {
-    const until = Date.now() + 25000
+    report(`等待设计组件首次注册，时限 ${registrationTimeoutMs / 1000} 秒`)
+    let state
     do {
       const snapshot = await rpc('_monkeyai/capabilities/list', {})
       const design = snapshot.capabilities.find(cap => cap.id === 'design')
-      if (design?.state === 'ready') return design
-      await delay(80)
-    } while (Date.now() < until)
-    throw new Error('设计提供方未注册')
+      state = design?.state ?? '未注册'
+      if (state === 'ready') return design
+      await delay(250)
+    } while (performance.now() - started < registrationTimeoutMs)
+    throw new Error(`设计组件首次注册超时，最后状态为 ${state}`)
   }
   const status = await waitDesign()
+  report('设计组件已注册，开始验收图片生成')
   const tools = status.remoteTools['monkeyai-design']
   assert.ok(tools.includes('canvas_create_image') && !tools.includes('canvas_export_pptx'))
   let client = await open('首次注册后')
@@ -171,17 +176,22 @@ async function run() {
   await assert.rejects(write('canvas_generate_media', { nodeId: missingNode, kind: 'image', model: 'removed-image-model', prompt: '测试失效模型', parameters: {} }), error =>
     error.record?.state === 'failed' && error.record.error?.data?.reason === 'media_model_not_configured' && error.record.error.data.submitted === false)
   await client.close()
-  const changes = on(socket, 'message', { signal: AbortSignal.timeout(25_000) })
+  report('图片生成已通过，等待设计组件重启')
+  const changes = on(socket, 'message', { signal: AbortSignal.timeout(registrationTimeoutMs) })
   await stopTestProvider(runtimePID)
   let withdrawn = false
   for await (const [event] of changes) {
     const message = JSON.parse(event.data)
     if (message.method !== '_monkeyai/capabilities/changed') continue
     const design = message.params.capabilities.find(entry => entry.id === 'design')
-    if (!design) withdrawn = true
+    if (!design && !withdrawn) {
+      withdrawn = true
+      report('已收到设计能力撤回通知，等待重新注册')
+    }
     if (withdrawn && design?.available === true && design.state === 'ready') break
   }
   assert.ok(withdrawn)
+  report('设计组件已重新注册，开始验收重连')
   client = await open('设计子进程重启后')
   await write('canvas_create_image', { x: 600, y: 0, width: 256, height: 256 })
   await client.close()

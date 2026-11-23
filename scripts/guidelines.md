@@ -161,7 +161,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 - `package-cloud-design.mjs`：由 package-runtime 调用。按架构组装 Node、原生图片库、共享设计服务及整图专家，生成 SHA-256 文件清单、压缩资源及包含 JS 和原生依赖的许可。
 
-- `test-cloud-design.mjs`：普通用户直接运行单文件 serve，用隔离容器和真实引擎验收图片设计、会话选模与重连读取；传入 `--previous` 时分别释放两个程序的配套引擎，验证同一设备与历史会话的升级和回退。
+- `test-cloud-design.mjs`：在隔离容器内以普通用户运行单文件 serve，验收图片设计、会话选模与重连读取。按宿主与目标架构分配两次设计注册和整组验收时限。`--previous` 使用两版配套引擎验证升级和回退。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 手机端与双端鸿蒙构建
