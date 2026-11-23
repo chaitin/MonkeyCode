@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖显式测试安装程序和登录 shell、隔离 Linux systemd 环境及授权/中转替身。
-// [OUTPUT]: 区分设计进程与引擎，验证直接以 root 安装和执行任务，以及普通用户的 bash/tcsh 安装生命周期；拒绝独立 BSD csh。
+// [OUTPUT]: 在原生与 QEMU 环境区分设计进程与引擎，验证直接以 root 安装和执行任务，以及普通用户的 bash/tcsh 安装生命周期；拒绝独立 BSD csh。
 // [POS]: 系统安装的原生验收；仅由专用容器脚本显式开启，不修改日常测试机器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -453,7 +453,7 @@ func engineChildPID(t *testing.T, pid string) string {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			args := strings.Split(string(command), "\x00")
+			args := guestArgs(string(command))
 			if err != nil || args[0] == "" {
 				t.Fatalf("读取子进程 %s 命令行失败: %v", child, err)
 			}
@@ -468,4 +468,25 @@ func engineChildPID(t *testing.T, pid string) string {
 		t.Fatal("expected one matching engine child after shell exec", engines)
 	}
 	return engines[0]
+}
+
+func guestArgs(command string) []string {
+	args := strings.Split(strings.TrimSuffix(command, "\x00"), "\x00")
+	// binfmt 的 P 标记会在可执行文件路径之后保留原始 argv[0]。
+	if len(args) >= 2 && strings.HasPrefix(filepath.Base(args[0]), "qemu-") {
+		args = args[1:]
+		if len(args) >= 2 && args[0] == args[1] {
+			args = args[1:]
+		}
+	}
+	return args
+}
+
+func TestGuestArgs(t *testing.T) {
+	command := "/cache/monkeyai-node\x00/cache/design.cjs\x00--standalone\x00"
+	for _, prefix := range []string{"", "/usr/bin/qemu-aarch64\x00", "/usr/bin/qemu-aarch64\x00/cache/monkeyai-node\x00"} {
+		if got := strings.Join(guestArgs(prefix+command), "\x00"); got != strings.TrimSuffix(command, "\x00") {
+			t.Fatalf("guestArgs(%q) = %q", prefix+command, got)
+		}
+	}
 }

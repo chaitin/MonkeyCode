@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 standalone 测试中转、测试票据、单文件内嵌的目标架构组件与模型替身。
+ * [INPUT]: 依赖 standalone 测试中转、测试票据、原生或 QEMU 容器中的单文件设计组件与模型替身。
  * [OUTPUT]: 验证远端注册、海报案例、图片任务、模型失效、在线恢复通知和重连后的原图读取。
  * [POS]: 发行验收的控制端；只使用工作台公开的 ACP、MCP 和文件入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -23,8 +23,9 @@ async function stopTestProvider(runtimePID) {
     } catch { continue }
     for (const child of children.trim().split(/\s+/).filter(Boolean)) {
       const command = await readFile('/proc/' + child + '/cmdline', 'utf8').catch(() => '')
-      const [, entry, mode] = command.split('\0')
-      if (entry && basename(entry) === 'design.cjs' && mode === '--standalone') {
+      // 取 guest 命令的末尾三个参数，兼容 binfmt 在前面附加 QEMU 与程序路径。
+      const [node, entry, mode] = command.split('\0').slice(-4, -1)
+      if (node && basename(node) === 'monkeyai-node' && entry && basename(entry) === 'design.cjs' && mode === '--standalone') {
         process.kill(Number(child), 'SIGTERM')
         return
       }
