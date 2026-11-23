@@ -2,13 +2,13 @@
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计、共享资源选择投影、页面持有的草稿变更入口、凭证配置入口和服务器品牌名称与 Logo。
  * [OUTPUT]: 发送前检查已启用连接器的凭证选择，未确定时保留草稿并打开选择弹窗，确认后先保存默认绑定再更新草稿；通过后交接到创建中对话页，再创建会话与提交首条消息。页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎，创建交接保留目标输入标记以显示气泡上方标签。
  * [POS]: 创建失败保留原稿，账号错误交给工作台通知；对话与媒体模型共用分类菜单；媒体选择优先使用页面草稿，否则回显执行设备的账号默认值；创建只提交显式选择，其余由 runtime 继承。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
- * 仅在使用设计专家时提示远程设计不可用。设计偏好随首条消息提交。
+ * 仅在使用设计专家时提示远程设计不可用。设计偏好随首条消息提交。运行时连接错误使用共享原因码文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignAvailable, useDesignCatalogAvailable, useDesignImagesOnly, useDesignUnavailableKey } from '@/services/design/availability'
 import { useEffect, useRef, useState } from 'react'
 import { beginSessionCreation, updateSessionCreation } from '@/features/sessions/creation'
-import { errorMessage, ReportedError } from '@/shared/errors'
+import { errorMessage, friendlyError, ReportedError } from '@/shared/errors'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
@@ -278,7 +278,7 @@ export function HomePage() {
               (folderMissing ? t('errors.codes.project_folder_missing') : null) ??
               configError ??
               config?.models.status?.error ??
-              (connectError ? `${t('session.connectError')}: ${connectError}` : null)
+              (connectError ? `${t('session.connectError')}: ${friendlyError(connectError, t)}` : null)
             }
             modelControl={
               <SessionControls

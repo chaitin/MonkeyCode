@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
  * [OUTPUT]: 设计能力提示只出现于远程设计专家。验证未选凭证时发送前打开配置入口、不创建等待页，确认即保存默认绑定，失败重试、新草稿复用与再次发送携带绑定；验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。 验证首页协商 Goal 后传递持续目标创建选项，计划模式和未支持时禁用。
- * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
+ * [POS]: 首页创建项目会话的行为回归，覆盖连接授权提示与副作用执行前的提交窗口。
  * 未定设计类型时，首条消息仍携带已选偏好，并交接给后续会话；媒体默认值只作回显，创建仅提交显式选择，另一用途继续跟随配置更新。
  * 凭证检查使用真实资源选择投影，配置请求和会话创建使用可控边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -33,7 +33,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   const { createRoot } = await import('react-dom/client')
   let goalSupported = true
   const i18n = createInstance()
-  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: { design: { preference: zh.design.preference } } } }, interpolation: { escapeValue: false } })
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: { design: { preference: zh.design.preference }, session: { connectError: zh.session.connectError }, settings: { devices: zh.settings.devices } } } }, interpolation: { escapeValue: false } })
   let projectId = initialProjectId
   let search = ''
   let projects = [first, second]
@@ -51,7 +51,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   const requests: { cwd: string; text: string; options: { projectId?: string; resourceChanges?: unknown[]; profile?: string; design?: DesignTaskSelection } }[] = []
   const sessions = {
     ready: true,
-    connectError: null,
+    connectError: null as string | null,
     init: async () => {},
     create: async (cwd: string, text: string, options: { projectId?: string }, _attachments: unknown[], onCreated: (id: string) => void) => {
       assert.match(navigations.at(-1)!.path, /^\/sessions\/creating\//)
@@ -123,7 +123,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     dom.close()
   })
   return {
-    render, requests, container, texts, navigations, setups, remembered,
+    render, requests, container, texts, navigations, setups, remembered, sessions,
     failRemember: (error?: Error) => { rememberError = error },
     waitForCreation: (promise: Promise<void>) => { creationWait = promise },
     creations: loader.load(loader.source('features/sessions/creation.ts')),
@@ -145,6 +145,14 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     submit: () => React.act(async () => composer.onSubmit('Task', [])),
   }
 }
+
+test('远程票据被拒时首页显示目标设备的授权原因', async t => {
+  const f = await fixture(t, undefined, undefined, true)
+  f.sessions.ready = false
+  f.sessions.connectError = 'device_revoked'
+  await f.render()
+  assert.equal(f.composer().error, '无法连接运行时: 服务器未能确认目标设备的远程访问授权。')
+})
 
 test('已启用连接器未选凭证时立即打开选择入口，确认后再次发送才创建会话', async t => {
   const f = await fixture(t)

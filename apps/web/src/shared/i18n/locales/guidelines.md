@@ -72,6 +72,7 @@ home.generalExpertHint 说明问答、写作、资料分析与代码编写用途
 
 home.designPlaceholders 按设计分类给出首页输入提示，未选分类的设计专家仍用 home.designPlaceholder；design.categoryShort 是首页分类按钮的短名，读屏与悬停继续用原有全称键，短名须包含在全称里；design.moreCategories 是未开放分类菜单的入口名。中英文同步。
 
+工作台连接被服务端以 device_revoked 拒绝时，中英文提示目标设备的授权未通过核验。
 设备目录的 revoked 显示「远程访问已关闭」，与离线状态区分；恢复提示要求在目标设备重新开启远程访问，不直接展示撤销术语。只有需用户处理的状态提供一句提示；桌面端指向目标设备的设置，独立运行指向目标设备终端；在线和正常过渡状态不加说明。
 
 聚合模块的运行时相对导入保留 `.ts` 后缀，供 Node 直接加载文案测试。

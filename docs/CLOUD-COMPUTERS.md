@@ -25,6 +25,14 @@
 - 服务端确认可更新后，点击带目标版本的按钮，向 `POST /api/v1/environments/{id}/runtime/upgrade` 提交界面所示版本、已确认的代次和请求键。窗口收到回执后重新查询，并轮询更新结果。更新失败后按服务端能力决定能否重试。成功后由用户显式启动。[服务端运行时更新契约](https://github.com/chaitin/MonkeyCode/blob/972105eb96b8d5ec48d7220fb509b06176b0b459/monkeyai/design/environment-client-api.md#独立-runtime-更新)
 - 已安装版本高于服务端发行版本时，窗口显示暂无可用更新。旧 runtime 缺少版本接口时，更新窗口提示暂不支持并结束轮询。详情与历史仍可读取。历史记录区分创建、启停、删除及更新的目标版本。
 
+### 首次打开时收到 `403 device_revoked`
+
+桌面日志中，`POST /api/v1/endpoints/{machine_id}/connections` 返回 403 表示服务端拒绝签发票据。此时工作台尚未连接云电脑的 ACP。桌面在 IPC 边界保留票据错误的原因码，首页和断线提示按原因显示。
+
+MonkeyCode `05ee4d24` 存在影响新设备的首次发布路径。设备授权记录先保存申请的机器与密钥标识。首次发布握手读出的身份还缺少已绑定的标识。设备证明通过后，登记事务写入绑定，但中转路由保留握手开始时的身份。签发票据时，发布授权检查拒绝这份身份，并返回 `device_revoked`。关闭远程访问也可能返回同码，须结合首次发布时间和服务端记录区分。[新授权的写入](https://github.com/chaitin/MonkeyCode/blob/05ee4d2427597981a11c9aed22a5ef853a1778aa/monkeyai/backend/internal/identity/device.sql) · [登记后建立路由](https://github.com/chaitin/MonkeyCode/blob/05ee4d2427597981a11c9aed22a5ef853a1778aa/monkeyai/backend/internal/relay/bridge.go#L180-L196) · [发布授权校验](https://github.com/chaitin/MonkeyCode/blob/05ee4d2427597981a11c9aed22a5ef853a1778aa/monkeyai/backend/internal/identity/binding.go#L40-L47) · [连接票据](https://github.com/chaitin/MonkeyCode/blob/05ee4d2427597981a11c9aed22a5ef853a1778aa/monkeyai/backend/internal/relay/connection.go#L129-L138)
+
+停止原实例会中断任务，但保留数据和 runtime 授权。若命中上述路径，启动原实例后，新的控制连接可读取已提交的绑定。服务端修复应让路由使用登记成功后的已验证身份。回归需覆盖新机器直接发布后首次签票、读取会话，以及真实撤销后仍拒绝签票。[云电脑启停契约](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/design/environment-client-api.md#L19-L22)
+
 ## 预付计费
 
 宿主目录返回 CPU 和内存的全局单价。两项均为零时免费，实例账务状态为 `free`，仍展示历史结算金额。旧版目录显式返回 `billing.enabled: false` 时省略报价。
