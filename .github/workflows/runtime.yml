@@ -1,5 +1,5 @@
 # [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、npm 镜像、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）；pnpm 自安装目录取自 runner.temp，不落共享的 HOME。
-# [OUTPUT]: 分别构建和验收 Linux x64、ARM64 单文件与云电脑整图设计组件；正式发行在共享 WebDAV 的 release/<tag>/runtime/linux/<arch>/ 暂存，或通过专用上传根发布并校验公开下载。
+# [OUTPUT]: 分别构建和验收 Linux x64、ARM64 单文件与云电脑整图设计组件；设计组件与 runtime 同目录发布（monkeyai-design-linux-<arch>.tar.gz 紧挨着 monkeyai-runtime）；共享 WebDAV 按触发方式分目录暂存（tag 为 release/，main 为 builds/main/，其余分支为 builds/manual/<分支 slug>/，均接 v<version>/runtime/linux/<arch>/），或通过专用上传根发布并校验公开下载。
 # [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: Runtime
@@ -104,7 +104,8 @@ jobs:
           # 与 build.yml / desktop.yml 同一口径：内网 WebDAV 常用自签证书，默认跳过校验；
           # 要开启就把 ARTIFACTS_WEBDAV_INSECURE 设成 0（脚本只认精确的 '1'，空串等于严格校验）。
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-        run: node scripts/publish-runtime.mjs --arch "$RUNTIME_ARCH"
+        # 设计组件与 runtime 同目录发布，镜像维护者取一次就够；不带 --design 时行为不变。
+        run: node scripts/publish-runtime.mjs --arch "$RUNTIME_ARCH" --design "dist/cloud-design/linux-$RUNTIME_ARCH/monkeyai-design-linux-$RUNTIME_ARCH.tar.gz"
       # 归档条件必须排在发布步骤之后：configured 是上面那一步的输出，排在它前面读到的是空串，
       # 永远为真、永远上传。两个 upload-artifact 用同一个条件，避免一边 WebDAV 一边 GitHub。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

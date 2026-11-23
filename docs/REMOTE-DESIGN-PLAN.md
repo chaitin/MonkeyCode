@@ -339,7 +339,7 @@ pnpm package:cloud-design --arch x64
 pnpm test:cloud-design --arch x64
 ```
 
-Runtime 工作流按架构归档 `dist/cloud-design/linux-<arch>/monkeyai-design-linux-<arch>.tar.gz`。镜像维护者将匹配架构的归档解包至 `/opt/monkeyai/design/`，文件归 root 所有，运行用户只读。镜像须同时提供本次支持设计宿主的 runtime。新版单文件运行时也可以单独运行。
+Runtime 工作流按架构产出 `dist/cloud-design/linux-<arch>/monkeyai-design-linux-<arch>.tar.gz`：配置上传根时它与 runtime 一起发布到同一个 WebDAV 目录（`<前缀>/v<version>/runtime/linux/<arch>/`），未配置时归档为 GitHub artifact。镜像维护者将匹配架构的归档解包至 `/opt/monkeyai/design/`，文件归 root 所有，运行用户只读。镜像须同时提供本次支持设计宿主的 runtime。新版单文件运行时也可以单独运行。
 
 若使用 Dockerfile，可将同架构归档放入构建上下文。以下为 x64 镜像示例。
 

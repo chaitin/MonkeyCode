@@ -293,7 +293,7 @@ pnpm test:runtime-install --arch arm64
 | `MONKEYAI_RUNTIME_SIGNING_KEY` | 仅 runtime 构建步骤读取的 Ed25519 PKCS#8 PEM 私钥 |
 | `MONKEYAI_RUNTIME_PUBLIC_KEY` | 对应的 SPKI PEM 公钥；Desktop 正式打包和发布上传必填，runtime 组包若提供则核验与私钥匹配 |
 | `MONKEYAI_RUNTIME_UPLOAD_URL` | 可选的 runtime 专用 WebDAV 根，直接对应公开的 `/runtime/` 文件集合；配置后发布才会校验公开下载 |
-| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `release/v<version>/runtime/`，版本取自已验签的发行清单；只做暂存，不校验公开下载，公开发布由外部流程完成 |
+| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并按触发方式分目录：tag 追加 `release/v<version>/runtime/`，main 追加 `builds/main/v<version>/runtime/`，其余分支追加 `builds/manual/<分支 slug>/v<version>/runtime/`（与 build.yml 的 `defaultArtifactPrefix` 同一套规则）；版本取自已验签的发行清单；只做暂存，不校验公开下载，公开发布由外部流程完成 |
 
 发行只配置一对密钥。公钥在 Actions Variables 配置，私钥与上传凭据使用 Secrets。Desktop 工作流只接收公钥；签名私钥和上传凭据从 Go、引擎及前端构建子进程环境中剥离。不要将私钥写入 public key 配置。
 
@@ -305,7 +305,7 @@ pnpm test:runtime-install --arch arm64
 pnpm publish:runtime --arch arm64
 ```
 
-`publish:runtime` 验证本地签名与文件摘要，首次联网前复制并核验私有快照；后续上传均读取该快照，原输出目录重建不改变本次发行。成功或失败都会清理快照。发布使用 `If-None-Match: *` 保护带版本号的程序和许可。如果同名文件已存在，脚本从 WebDAV 回读并比对大小和 SHA-256。内容冲突时发布失败，保留原索引。配置专用上传根时，随后从公开 URL 下载核对字节，最后只更新所选架构的 `linux/<arch>/latest.json`；沿用共享 `ARTIFACTS_WEBDAV` 时，先读公开索引以防版本降级，再暂存文件和签名索引。该 JSON 同时包含 keyId、base64 payload 和签名。共享 WebDAV 按 `release/<tag>/runtime/linux/<arch>/` 逐级创建目录。以 `v26.1119.3` 为例，ARM64 归档到 `release/v26.1119.3/runtime/linux/arm64/`，x64 归档到同一 tag 的 `runtime/linux/x64/`。每个版本保留各自的程序、许可和 `latest.json`。专用上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不更新索引。共享根只保证暂存快照完整，公开校验由外部发布流程负责。
+`publish:runtime` 验证本地签名与文件摘要，首次联网前复制并核验私有快照；后续上传均读取该快照，原输出目录重建不改变本次发行。成功或失败都会清理快照。发布使用 `If-None-Match: *` 保护带版本号的程序和许可。如果同名文件已存在，脚本从 WebDAV 回读并比对大小和 SHA-256。内容冲突时发布失败，保留原索引。配置专用上传根时，随后从公开 URL 下载核对字节，最后只更新所选架构的 `linux/<arch>/latest.json`；沿用共享 `ARTIFACTS_WEBDAV` 时，先读公开索引以防版本降级，再暂存文件和签名索引。该 JSON 同时包含 keyId、base64 payload 和签名。共享 WebDAV 按触发方式分目录，规则与 `build.yml` 的 `defaultArtifactPrefix` 相同：tag 落 `release/v<version>/runtime/linux/<arch>/`，main 落 `builds/main/v<version>/runtime/linux/<arch>/`，其余分支落 `builds/manual/<分支 slug>/v<version>/runtime/linux/<arch>/`。以 tag `v26.1119.3` 为例，ARM64 归档到 `release/v26.1119.3/runtime/linux/arm64/`，x64 归档到同一 tag 的 `runtime/linux/x64/`；分支上的手动发布落进 `builds/`，不覆盖正式发行目录。每个版本保留各自的程序、许可和 `latest.json`；配了上传根时同目录还包含 `monkeyai-design-linux-<arch>.tar.gz`（`publish:runtime --design`，与程序同名规则，重跑按同名同内容校验）。专用上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不更新索引。共享根只保证暂存快照完整，公开校验由外部发布流程负责。
 
 例如公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，则专用上传根应指向该公开根下 `/runtime/` 对应的 WebDAV 地址，并把 `dist/runtime/linux/x64/` 的文件上传到对应的 `runtime/linux/x64/` 目录。索引地址是其下的 `latest.json`；先上传程序与许可，再更新索引。公开目录沿用 Desktop 的“平台／架构目录 + 带版本文件名”规则；构建归档的版本目录不参与客户端下载寻址。
 

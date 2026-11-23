@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖已签名 runtime 产物、公开下载配置和现有 WebDAV 上传器。
- * [OUTPUT]: 按 --arch 将已签名快照上传到共享根的 release/v<version>/runtime/ 或专用根。重跑时核验已有程序和许可的大小及 SHA-256，再更新索引。
+ * [INPUT]: 依赖已签名 runtime 产物、可选的云电脑设计组件、公开下载配置和现有 WebDAV 上传器。
+ * [OUTPUT]: 按 --arch 将已签名快照与可选的设计组件上传到共享根（按触发方式分 release/、builds/main/、builds/manual/<分支>/）或专用根。重跑时核验已有程序、许可与组件的大小及 SHA-256，再更新索引。
  * [POS]: Headless 的发布步骤；专用根才承诺归档即公开可下载，失败时不推广新版本；共享根的公开发布由外部流程完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,9 +11,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { webdavConfigured, webdavConfiguration, webdavRequest } from './artifact-webdav.mjs'
+import { defaultArtifactPrefix, webdavConfigured, webdavConfiguration, webdavRequest } from './artifact-webdav.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
-import { hash, verifyRuntimeArtifacts, verifyRuntimeEnvelope, runtimeLicensePath, runtimeChannelPath } from './runtime-release.mjs'
+import { hash, verifyRuntimeArtifacts, verifyRuntimeEnvelope, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath } from './runtime-release.mjs'
 import { compareVersions } from './version-format.mjs'
 import { isMain } from './is-main.mjs'
 
@@ -44,7 +44,7 @@ async function verifyPublicArtifact(url, artifact, fetch) {
   await verifyArtifactBytes(response.body, artifact)
 }
 
-export async function publishRuntime(directory, { arch = 'x64', environment = process.env, request = webdavRequest, fetchImpl = fetch, log = console.log } = {}) {
+export async function publishRuntime(directory, { arch = 'x64', design, environment = process.env, request = webdavRequest, fetchImpl = fetch, log = console.log } = {}) {
   const channel = runtimeChannelPath(arch)
   const release = runtimeInstallerConfig(environment, { required: true })
   // 专用根承诺直接对应公开的 /runtime/；共享根只作暂存，公开发布由外部流程完成。
@@ -57,7 +57,20 @@ export async function publishRuntime(directory, { arch = 'x64', environment = pr
   if (!Number.isFinite(Date.parse(manifest.expiresAt)) || Date.parse(manifest.expiresAt) <= Date.now()) throw new Error('Runtime release has expired')
   verifyRuntimeArtifacts(directory, manifest)
   if (manifest.artifacts[0].arch !== arch) throw new Error('Runtime channel architecture mismatch')
-  const uploadPrefix = uploadUrl ? '' : `release/v${manifest.version}/runtime/`
+  // 共享根与 build.yml 同一套前缀推导：tag 进 release/，main 进 builds/main/，其余分支进
+  // builds/manual/<slug>/。分支上的手动发布因此不会污染正式发行目录。专用根直接映射公开
+  // 的 /runtime/，不加前缀。
+  const uploadPrefix = uploadUrl ? '' : `${defaultArtifactPrefix(environment)}/v${manifest.version}/runtime/`
+  // 设计组件与 runtime 同目录：镜像维护者在一个目录里就能取到程序、许可和组件。版本隔离由
+  // 上级 v<version> 目录负责，所以文件名沿用构建产物原名（monkeyai-design-linux-<arch>.tar.gz）。
+  // 它不在签名清单里，因此只做同名同内容的回读校验，不参与频道签名。
+  let component
+  if (design) {
+    const path = resolve(design), info = lstatSync(path)
+    if (!info.isFile() || info.size < 1) throw new Error('Cloud design component is not a regular file')
+    // 用 '/' 拼接：relative 之后还会被 split('/') 逐级建目录，不能出现反斜杠。
+    component = { path, relative: `${dirname(runtimeArtifactPath(manifest.version, arch))}/monkeyai-design-linux-${arch}.tar.gz`, size: info.size, sha256: hash(readFileSync(path)) }
+  }
   // 组包会替换平台目录；首次联网前冻结全部上传输入，网络等待期间不再读原目录。
   const snapshot = mkdtempSync(join(tmpdir(), 'monkeyai-runtime-publish-'))
   try {
@@ -69,6 +82,7 @@ export async function publishRuntime(directory, { arch = 'x64', environment = pr
       if (!lstatSync(source).isFile()) throw new Error('Runtime upload source is not a regular file')
       copyFileSync(source, join(snapshot, relative))
     }
+    if (component) copyFileSync(component.path, join(snapshot, component.relative))
     writeFileSync(join(snapshot, channel), JSON.stringify(envelope) + '\n', { flag: 'wx' })
     verifyRuntimeArtifacts(snapshot, manifest)
     const active = await publicDocument(new URL(channel, release.base).href, fetchImpl)
@@ -99,9 +113,12 @@ export async function publishRuntime(directory, { arch = 'x64', environment = pr
     await put(artifact.path, artifact)
     const licenseBytes = readFileSync(join(snapshot, license))
     await put(license, { size: licenseBytes.length, sha256: hash(licenseBytes) })
+    if (component) await put(component.relative, { size: component.size, sha256: component.sha256 })
     // 共享根没有公开映射，无法验证公开下载；只保证暂存快照完整。
-    if (uploadUrl) await verifyPublicArtifact(new URL(artifact.path, release.base).href, artifact, fetchImpl)
-    else log('::warning::MONKEYAI_RUNTIME_UPLOAD_URL is not configured; the runtime is only staged in the shared WebDAV without public download verification')
+    if (uploadUrl) {
+      await verifyPublicArtifact(new URL(artifact.path, release.base).href, artifact, fetchImpl)
+      if (component) await verifyPublicArtifact(new URL(component.relative, release.base).href, component, fetchImpl)
+    } else log('::warning::MONKEYAI_RUNTIME_UPLOAD_URL is not configured; the runtime is only staged in the shared WebDAV without public download verification')
     // 一个签名信封原子替换，避免正文和签名来自不同版本。
     await put(channel)
     if (uploadUrl) {
@@ -125,10 +142,11 @@ export function publicDownloadConfigured(environment = process.env) {
 }
 
 if (isMain(import.meta.url)) {
-  const { values } = parseArgs({ options: { directory: { type: 'string' }, arch: { type: 'string', default: 'x64' } } })
+  const { values } = parseArgs({ options: { directory: { type: 'string' }, arch: { type: 'string', default: 'x64' }, design: { type: 'string' } } })
+  // 与 runtime.yml 对应：把同架构的设计组件一并发布到 runtime 目录。
   const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const configured = publicDownloadConfigured()
   const output = process.env.GITHUB_OUTPUT
   if (output) appendFileSync(output, `configured=${configured}\n`)
-  if (configured || !output) await publishRuntime(resolve(values.directory ?? join(project, 'dist/runtime')), { arch: values.arch })
+  if (configured || !output) await publishRuntime(resolve(values.directory ?? join(project, 'dist/runtime')), { arch: values.arch, design: values.design })
 }
