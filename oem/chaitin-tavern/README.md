@@ -6,10 +6,10 @@
 ## 用法
 
 ```sh
-node scripts/oem.mjs verify --brand changting-jiushi --strict
-node scripts/oem.mjs apply  --target desktop --brand changting-jiushi
-node scripts/oem.mjs apply  --target mobile  --brand changting-jiushi   # 会写 tracked 文件
-node scripts/oem.mjs restore --target mobile                            # 用完必须还原
+node scripts/oem.mjs verify --brand chaitin-tavern --strict
+node scripts/oem.mjs apply  --target desktop --brand chaitin-tavern
+node scripts/oem.mjs apply  --target mobile  --brand chaitin-tavern   # 会写 tracked 文件
+node scripts/oem.mjs restore --target mobile                          # 用完必须还原
 ```
 
 ## 素材
@@ -34,9 +34,10 @@ node scripts/oem.mjs restore --target mobile                            # 用完
 
 | 项 | 值 |
 |---|---|
-| 显示名 | 长亭酒肆 / Changting Tavern |
+| profile id | `chaitin-tavern` |
+| 产品名 | 长亭酒肆 / Changting Tavern |
+| 团队名 | 长亭 / Changting（刻意与产品名不同） |
 | 标语 | 一壶酒，一段事 / A jug of wine, a tale to tell |
-| 团队名 | 长亭酒肆 / Changting Tavern |
 | 服务器地址 | `https://jiushi.chaitin.net`（示例） |
 | 更新源 | 未设置（`null`）——该 profile 不支持应用内更新 |
 | 强调色 | `#A67C00`（旧金） |
@@ -44,6 +45,14 @@ node scripts/oem.mjs restore --target mobile                            # 用完
 | 允许改强调色 | 否（锁定） |
 | 允许改背景 | 是 |
 | 眨眼 Logo | 关闭（客户只提供静态图） |
+
+## 产品名与团队名分开
+
+两者在界面上是并列关系——侧栏顶部是「产品名 · 团队名」，浏览器标题是「产品名 · 团队名」，
+登录页团队名单独一行。所以团队名不能等于产品名，否则会出现「长亭酒肆 · 长亭酒肆」。
+
+`id` 用 `chaitin-tavern`（长亭 + 酒馆）而不是品牌中文名的拼音，是因为 profile id 会进目录名前缀
+（`builds/oem/<id>/...`），英文 id 在不同系统和 URL 里都不会有编码问题。
 
 ## 强调色的选择依据
 
@@ -67,17 +76,19 @@ node scripts/oem.mjs restore --target mobile                            # 用完
 链接（http(s)）、表格、列表、1–3 级标题、引用、分隔线**会被渲染。图片、代码块、公式、
 mermaid、原始 HTML 一律拒绝——构建期按 token 类型卡，不是靠正则扫原文。
 
-两个刻意的写法：
+**本 profile 刻意不含邮箱与实体地址**，只保留工单、店内值守、内线电话三种渠道。原因：
 
-- **电话与邮箱用行内代码，不用 `mailto:` / `tel:`**。桌面端 `shell:openExternal` 只放行 `http(s)`，
-  `[发邮件](mailto:…)` 在那里点了没反应且错误被吞掉；写成行内代码两端表现一致。
-- **工单链接是唯一的 `http(s)` 链接**，指向示例域名，实际交付时要换成客户真实地址。
+- 邮箱在桌面端点不动（`shell:openExternal` 只放行 `http(s)`，且错误被吞），写成行内代码又不如
+  直接给工单入口——工单能带上下文（版本、账号、复现步骤），邮件不能。
+- 实体地址是线下信息，放进应用内的联系卡片没有行动价值，反而会随门店搬迁过期。
 
-总长度 251 字节（中文），远低于 8 KiB 上限。
+内线电话 `8001` 写成行内代码而非 `tel:` 链接，同样是因为桌面端不支持 `tel:`。
+
+总长度：中文 208 字节、英文 246 字节，远低于 8 KiB 上限。
 
 ## 已知未做
 
 - 未实际打包。`scripts/oem.mjs` 与各端注入点仍是方案（见 [CLIENT-BRANDING](../../CLIENT-BRANDING/README.md)），
-  本文档目录内的 profile 是按其契约手写的，未经脚本校验器验证。
+  本文档目录内的 profile 是按其契约手写的，未经官方脚本校验器验证。
 - 图标未经真机/启动器确认，尤其是 Android 自适应图标裁切后的观感。
 - `update.url` 为空意味着该 profile 不能走 `APP_OTA_REQUIRED=1` 的发行路径。

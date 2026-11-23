@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "chaitin-tavern",
+  "names": {
+    "zh": "长亭酒肆",
+    "en": "Changting Tavern"
+  },
+  "tagline": {
+    "zh": "一壶酒，一段事",
+    "en": "A jug of wine, a tale to tell"
+  },
+  "team": {
+    "zh": "长亭",
+    "en": "Changting"
+  },
+  "server": {
+    "url": "https://work.chaitin.net"
+  },
+  "update": {
+    "url": null
+  },
+  "support": {
+    "zh": "**长亭酒肆 · 技术支持**\n\n| 渠道 | 服务内容 | 响应时间 |\n|---|---|---|\n| 在线工单 | [提交工单](https://help.chaitin.net/) | 按优先级排期 |\n| 店内值守 | 前台找当班掌柜 | 营业时间内即到即办 |\n| 紧急联络 | 拨内线 `8001`，报暗号「温一壶」 | 15 分钟内回电 |",
+    "en": "**Changting Tavern · Support**\n\n| Channel | What we handle | Response |\n|---|---|---|\n| Ticket | [Open a ticket](https://help.chaitin.net/) | By priority |\n| Front desk | Ask the keeper on duty | Same visit, during opening hours |\n| Urgent | Dial ext. `8001`, say \"warm a jug\" | Call back within 15 min |"
+  },
+  "accent": "#A67C00",
+  "background": {
+    "file": "background.webp",
+    "opacity": 22,
+    "blur": 2
+  },
+  "allowUserAccent": false,
+  "allowUserBackground": true,
+  "winkLogo": false,
+  "identity": {
+    "inherit": true
+  }
+}
