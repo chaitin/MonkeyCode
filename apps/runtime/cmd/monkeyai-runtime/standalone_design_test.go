@@ -1,4 +1,4 @@
-// [INPUT]: 依赖 Linux 单文件发行物及其配对引擎、现有 standalone 设备授权与中转夹具。
+// [INPUT]: 依赖 Linux 单文件发行物、配对引擎、设备授权与中转夹具，以及验收入口给定的注册时限。
 // [OUTPUT]: 验证独立程序启动设计子进程、远程模型选择、单次生成及通过中转读取原图。
 // [POS]: 单文件发行验收入口，直接执行产品二进制，可用前一版验证存量会话的升级和回退。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -122,13 +122,23 @@ func TestCloudDesignImagePackage(t *testing.T) {
 	if response.StatusCode != 200 || json.NewDecoder(response.Body).Decode(&ticket) != nil || ticket.Token == "" {
 		t.Fatal("签发测试连接失败")
 	}
-	config, _ := json.Marshal(map[string]any{"base": ticket.Base, "token": ticket.Token, "workspace": t.TempDir(), "runtimePID": child.cmd.Process.Pid})
-	ctx, cancel := context.WithTimeout(t.Context(), 80*time.Second)
+	registrationTimeout := 25 * time.Second
+	if raw := os.Getenv("MONKEYAI_DESIGN_SMOKE_REGISTRATION_TIMEOUT"); raw != "" {
+		registrationTimeout, err = time.ParseDuration(raw)
+		if err != nil || registrationTimeout.Milliseconds() < 1 {
+			t.Fatalf("无效的设计注册时限 %q", raw)
+		}
+	}
+	config, _ := json.Marshal(map[string]any{"base": ticket.Base, "token": ticket.Token, "workspace": t.TempDir(), "runtimePID": child.cmd.Process.Pid, "registrationTimeoutMs": registrationTimeout.Milliseconds()})
+	// 首次注册和重启各有一次等待，另给生图和重连预留时间。
+	ctx, cancel := context.WithTimeout(t.Context(), 2*registrationTimeout+30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(client), "monkeyai-node"), client)
 	cmd.Stdin = bytes.NewReader(config)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("控制端 %v: %s", err, out)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		_, cacheErr := os.Stat(filepath.Join(root, "design-cache", "design.cjs"))
+		t.Fatalf("设计验收控制端 %v（等待上下文 %v，设计入口已解压 %t）", err, ctx.Err(), cacheErr == nil)
 	}
 	if generated.Load() != 1 {
 		t.Fatalf("期望网关收到一次生成请求，实际 %d", generated.Load())
