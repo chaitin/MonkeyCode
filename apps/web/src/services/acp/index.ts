@@ -37,6 +37,8 @@ let goalModeSupported = false
 export const supportsGoalMode = () => goalModeSupported
 let messageQuotesSupported = false
 let multipleMessageQuotesSupported = false
+let fileSelectionsSupported = false
+export const supportsFileSelections = () => fileSelectionsSupported && Boolean(connection && !connection.signal.aborted)
 let quoteFilesSupported = false
 export const supportsMessageQuotes = (count = 1, files = false) => messageQuotesSupported && (!files || quoteFilesSupported) && (count <= 1 || multipleMessageQuotesSupported) && Boolean(connection && !connection.signal.aborted)
 const connectionListeners = new Set<(connected: boolean) => void>()
@@ -378,6 +380,7 @@ export function connect(): Promise<acp.ClientContext> {
       const connectedAgent = withTimeouts(conn.agent, opened.endpoint?.target?.transport === 'relay')
       const quoteSupport = initialized.agentCapabilities?._meta?.messageQuotes as { version?: number; multiple?: boolean; attachments?: boolean; fileVersions?: number } | undefined
       browserAnnotationsSupported = (initialized.agentCapabilities?._meta?.browserAnnotations as { version?: number } | undefined)?.version === 1
+      fileSelectionsSupported = initialized.agentCapabilities?._meta?.fileSelections === 1
       messageQuotesSupported = quoteSupport?.version === 1
       multipleMessageQuotesSupported = quoteSupport?.multiple === true
       quoteFilesSupported = quoteSupport?.attachments === true && quoteSupport.fileVersions === 1
@@ -419,6 +422,7 @@ export function disconnect(): void {
   messageQuotesSupported = false
   multipleMessageQuotesSupported = false
   quoteFilesSupported = false
+  fileSelectionsSupported = false
   clientTerminals.detach()
   generation++
   clientOperations.detach()

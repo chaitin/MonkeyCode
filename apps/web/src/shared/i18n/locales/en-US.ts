@@ -17,6 +17,7 @@ type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
   imageProcessing: imageProcessingEn,
+  fileSelection: { lines: 'L{{lines}}', range: 'The complete range will be verified and attached when sent', unavailable: 'Cannot add a file selection right now', limit: 'Add up to {{count}} file selections per message' },
   deliverables: { more: 'More actions', actions: 'More actions: {{title}}', openFolder: 'Open folder', showInFinder: 'Show in Finder', addToChat: 'Add to chat', label: 'Deliverables', count: 'Deliverables ({{count}})', showAll: 'View more deliverables ({{count}})', collapse: 'Collapse', remoteLoopback: 'This address is local to the execution device and cannot be opened from this remote window.' },
   quote: {
     fileChanged: '“{{name}}” has changed. Nothing was sent.', fileUnverified: '“{{name}}” has no original fingerprint. Its original version cannot be verified. Nothing was sent.', useCurrent: 'Use current version this time', textOnly: 'Quote text only',

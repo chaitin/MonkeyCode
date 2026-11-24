@@ -19,6 +19,9 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
+import type { SourceSelection } from '@monkeyai/protocol'
+import { FileSelectionCard } from './FileSelectionCard'
+import { splitLegacyFileSelections } from './legacy-file-selections'
 import '@/shared/ui/attachment-card.css'
 import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
@@ -652,7 +655,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
         template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
         parts={[
           ...(submitting.text ? [{ type: 'text' as const, text: submitting.text }] : []),
-          ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
+          ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, fileSelection: file.fileSelection, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
         ]}
       >
         {!inputStage && <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>}
@@ -668,7 +671,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       {local && <UserMessage
         sessionId={view.id}
         id={`submission:${local.id}`}
-        quote={local.quote} quotes={local.quotes}
+        quote={local.quote} quotes={local.quotes} fileSelections={local.fileSelections}
         onViewQuoteSource={onViewQuoteSource}
         arrivalId={arrival?.id === local.id ? arrival.id : undefined}
         onBeforeToggle={stopScroll}
@@ -885,18 +888,23 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
 }
 
 /** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览；目标输入沿用运行时的 u-goal- 消息标识，标签不依赖当前目标是否仍在执行。 */
-export function UserMessage({ sessionId, id, arrivalId, parts, quote, quotes, onViewQuoteSource, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; arrivalId?: string; parts: ViewMessage['parts']; quote?: MessageQuote; quotes?: MessageQuote[]; onViewQuoteSource?: (quote: MessageQuote) => void; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
+export function UserMessage({ sessionId, id, arrivalId, parts, fileSelections = [], quote, quotes, onViewQuoteSource, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; arrivalId?: string; parts: ViewMessage['parts']; fileSelections?: SourceSelection[]; quote?: MessageQuote; quotes?: MessageQuote[]; onViewQuoteSource?: (quote: MessageQuote) => void; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
   const { t } = useTranslation()
   const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
   const searchMatch = useSessions(state => { const match = state.views[sessionId]?.searchMatch; return match?.messageId === id ? match : undefined })
   const visible = visibleUserParts(parts)
-  const preference = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).preference] : []).filter(Boolean).join('\n')
+  const fileParts = visible.filter((part): part is FilePart => part.type === 'file')
+  const bodies = visible.flatMap(part => part.type === 'text' ? [part.text] : [])
+  const legacy = !local && !fileSelections.length && !fileParts.some(part => part.fileSelection) && bodies.length === 1
+    ? splitLegacyFileSelections(bodies[0]!, fileParts) : undefined
+  const display = (legacy ? [legacy.body] : bodies).map(splitDesignPreference)
+  const preference = display.map(part => part.preference).filter(Boolean).join('\n')
   const preferenceTags = preference ? splitDesignPreferenceTags(preference) : []
   const nodes = visible.filter(part => part.type === 'canvas_node')
-  const fileParts = visible.filter((part): part is FilePart => part.type === 'file')
   const attachedQuotes = messageQuotes({ quote, quotes })
-  const hasAttachments = Boolean(nodes.length || fileParts.length || attachedQuotes.length)
-  const text = visible.flatMap(part => part.type === 'text' ? [browserDisplay(splitDesignPreference(part.text).body)] : []).filter(Boolean)
+  const selections = legacy ? legacy.entries.filter(entry => !entry.file).map(entry => entry.selection) : fileSelections
+  const hasAttachments = Boolean(nodes.length || fileParts.length || selections.length || attachedQuotes.length)
+  const text = display.map(part => browserDisplay(part.body)).filter(Boolean)
   const hasChips = Boolean(template || preferenceTags.length)
   return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}${hasAttachments ? ' w-full' : ''}`} data-message-id={id} data-role="user" data-message-arrival={arrivalId}>
     {hasChips && <div className="flex max-w-full flex-col items-end gap-1">
@@ -915,7 +923,10 @@ export function UserMessage({ sessionId, id, arrivalId, parts, quote, quotes, on
         <span className="attachment-card-preview"><HugeiconsIcon icon={Layers01Icon} size={20} /></span>
         <span className="attachment-card-title">{part.title}</span>
       </div>)}
+      {selections.map((s, i) => <FileSelectionCard key={i} selection={s} />)}
       {fileParts.map((part, index) => {
+        const selection = part.fileSelection ?? legacy?.entries.find(entry => entry.file === part)?.selection
+        if (selection) return <FileSelectionCard key={part.uri} selection={selection} onOpenSnapshot={onOpenWorkspaceFile && (() => onOpenWorkspaceFile(part.uri, { label: part.name, fileRef: part.fileRef, mode: 'content' }))} />
         const image = isImageFile(part.name)
         if (part.browserAnnotation) return <div className="attachment-card" data-attachment-kind="annotation" key={'annotation:' + part.uri}><BrowserAnnotationAttachment annotation={part.browserAnnotation}
           source={local && !part.fileRef ? { kind: 'host', uri: part.uri } : { kind: 'workspace', sessionId, path: part.uri, fileRef: part.fileRef }} /></div>
@@ -1001,7 +1012,7 @@ function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view:
     parts={[
       ...(message.canvasNodes ?? []).map(node => ({ type: 'canvas_node' as const, ...node })),
       ...(message.text ? [{ type: 'text' as const, text: message.text }] : []),
-      ...message.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
+      ...message.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, fileSelection: file.fileSelection, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
     ]}
   >
     {index === count - 1 && <div className="message-footer max-w-full" data-role="user" role="status">

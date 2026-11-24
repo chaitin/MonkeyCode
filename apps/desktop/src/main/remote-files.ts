@@ -242,7 +242,8 @@ export class RemoteFiles {
       const data = Buffer.concat(chunks, bytes)
       if (image) return { path, kind: 'image', imageUrl: `data:${image};base64,${data.toString('base64')}` }
       let content: string
-      try { content = new TextDecoder('utf-8', { fatal: true }).decode(data) } catch { return { path, kind: 'unavailable', reason: 'binary' } }
+      // 保留文件开头的 BOM，让远程选区列号与内容摘要和执行设备使用同一份字节。
+      try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data) } catch { return { path, kind: 'unavailable', reason: 'binary' } }
       if (content.includes('\0')) return { path, kind: 'unavailable', reason: 'binary' }
       const kind = ['.html', '.htm'].includes(extension) ? 'html' : ['.md', '.markdown'].includes(extension) ? 'markdown' : 'text'
       return { path, kind, content }

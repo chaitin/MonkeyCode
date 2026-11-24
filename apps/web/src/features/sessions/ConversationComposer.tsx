@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, Layers01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import { BROWSER_ANNOTATION_LIMITS, isBrowserAnnotation, isMessageQuote, isMessageQuotes, messageQuotes, messageQuoteFields, withMessageQuotes, MAX_MESSAGE_QUOTES, isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand } from '@monkeyai/protocol'
+import { BROWSER_ANNOTATION_LIMITS, isBrowserAnnotation, isMessageQuote, isMessageQuotes, messageQuotes, messageQuoteFields, withMessageQuotes, MAX_MESSAGE_QUOTES, MAX_SOURCE_SELECTIONS, isSourceSelection, selectionLabel, isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand } from '@monkeyai/protocol'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/components/input-group'
@@ -62,6 +62,7 @@ function ComposerBody({
   draftKey,
   sessionId,
   inputHistory,
+  fileSelectionsAvailable,
   annotationsAvailable,
   onAnnotationsChange,
   onAnnotationEdit,
@@ -264,7 +265,7 @@ function ComposerBody({
     if (!goalControl?.available) { showError(new Error(t('goal.unavailable'))); return }
     if (currentGoal) { showError(new Error(t('goal.existing'))); return }
     if (running || currentDraft.current.editing) return
-    if (messageQuotes(currentDraft.current).length) { showError(new Error(t('quote.noCommand'))); return }
+    if (currentDraft.current.fileSelections?.length || messageQuotes(currentDraft.current).length) { showError(new Error(t('quote.noCommand'))); return }
     if (currentDraft.current.files.length) { showError(new Error(t('goal.noAttachments'))); return }
     setGoalArmed(true)
     setDismissedSlash(queryKey)
@@ -347,6 +348,17 @@ function ComposerBody({
       updateDraft({ ...current, files: [...merged.values()] })
       positionInput({ text: joined, caret: joined.length })
     },
+    addFileSelection(selection) {
+      const d = currentDraft.current
+      if (!fileSelectionsAvailable || disabled || goalArmed || d.editing || inFlight.current || beginningEdit.current || !isSourceSelection(selection)) { showError(new Error(t('fileSelection.unavailable'))); return false }
+      const entries = d.fileSelections ?? []
+      if (!entries.some(s => selectionLabel(s) === selectionLabel(selection) && s.text === selection.text && s.sha256 === selection.sha256)) {
+        if (entries.length >= MAX_SOURCE_SELECTIONS) { showError(new Error(t('fileSelection.limit', { count: MAX_SOURCE_SELECTIONS }))); return false }
+        updateDraft({ ...d, fileSelections: [...entries, selection] })
+      }
+      focusInput(d.text)
+      return true
+    },
     findAnnotation(id) {
       return currentDraft.current.files.find(file => file.browserAnnotation?.id === id)
     },
@@ -373,12 +385,12 @@ function ComposerBody({
     restoreQuoteDraft(value) {
       const current = currentDraft.current
       if (disabled || newSession || inFlight.current || !quotesAvailable || goalArmed
-        || current.text || current.files.length || messageQuotes(current).length || current.editing
+        || current.text || current.files.length || current.fileSelections?.length || messageQuotes(current).length || current.editing
         || !isMessageQuotes(messageQuotes(value)) || !messageQuotes(value).length
         || value.quote !== undefined && value.quotes !== undefined
         || messageQuotes(value).some(quote => quote.sessionId !== sessionId)
         || messageQuotes(value).length > 1 && !multipleQuotesAvailable) return false
-      updateDraft({ text: value.text, files: [...value.files], ...messageQuoteFields(messageQuotes(value)) })
+      updateDraft({ text: value.text, files: [...value.files], ...(value.fileSelections?.length ? { fileSelections: value.fileSelections } : {}), ...messageQuoteFields(messageQuotes(value)) })
       focusInput(value.text)
       return true
     },
@@ -495,20 +507,21 @@ function ComposerBody({
     else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
     if (!file.queued && !file.fileRef && !inFlight.current) void clientUploads.discard(file.uri)
   }
+  const fileSelections = draft.fileSelections ?? []
   const selectedQuotes = messageQuotes(draft)
   const unsupportedQuoteFiles = !quoteFilesAvailable && selectedQuotes.some(quote => quote.attachments?.length)
   const quoteSupport = !unsupportedQuoteFiles && (selectedQuotes.length === 0 || Boolean(quotesAvailable) && (selectedQuotes.length === 1 || Boolean(multipleQuotesAvailable)))
-  const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || !selectedQuotes.length && visibleFiles.length) && quoteSupport
-  const showStop = !newSession && Boolean(running && stopAction) && !draft.editing && !draft.text.trim() && !visibleFiles.length
+  const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || !selectedQuotes.length && visibleFiles.length) && quoteSupport && (!fileSelections.length || fileSelectionsAvailable)
+  const showStop = !newSession && Boolean(running && stopAction) && !draft.editing && !fileSelections.length && !draft.text.trim() && !visibleFiles.length
   // 运行中、草稿为空且有可插队消息时，Enter 不再加入队列，而是按顺序发送下一条。
   // 已交出的 id 记在 ref 里：队列快照回来之前再按 Enter 不会重发同一条。
   // 下一条必须在按键当下重新算，渲染时算好的值不会跟着 ref 更新。
   const queuedHandled = useRef<ReadonlySet<string>>(new Set())
-  const queuedReady = !newSession && Boolean(running) && !disabled && !submitting && !picking && !draft.editing && !goalArmed && !selectedQuotes.length && !draft.text.trim() && !draft.files.length
+  const queuedReady = !newSession && Boolean(running) && !disabled && !submitting && !picking && !draft.editing && !goalArmed && !fileSelections.length && !selectedQuotes.length && !draft.text.trim() && !draft.files.length
   const nextQueued = () => queuedReady ? sendableQueuedMessages(queue).find(message => !queuedHandled.current.has(message.id)) : undefined
   const canSendQueued = queuedReady && sendableQueuedMessages(queue).some(message => !queuedHandled.current.has(message.id))
   const recallEnabled = !newSession && !disabled && !configuring && !submitting && !picking && !draft.editing && !skillMenuOpen && !mentionMenuOpen
-  const canRecall = recallEnabled && !selectedQuotes.length && !draft.text && !draft.files.length && inputHistory?.some(entry => entry.text || entry.files.length)
+  const canRecall = recallEnabled && !fileSelections.length && !selectedQuotes.length && !draft.text && !draft.files.length && inputHistory?.some(entry => entry.text || entry.files.length)
   const browsing = recallEnabled ? recalledHistory.current : null
   const canvasLayout = newSession || appearance !== 'default'
   const inputRows = 2
@@ -526,7 +539,7 @@ function ComposerBody({
     }
     const sent = currentDraft.current
     if ([...sent.files, ...(sent.editing?.attachments ?? [])].some(file => file.browserAnnotation) && !annotationsAvailable) { showError(new Error('当前运行时不支持批注，请更新后重试；草稿已保留')); return }
-    if (messageQuotes(sent).length && (goalArmed || /^\s*\/(?:goal|compact)(?:\s|$)/u.test(sent.text))) { showError(new Error(t('quote.noCommand'))); return }
+    if ((sent.fileSelections?.length || messageQuotes(sent).length) && (goalArmed || /^\s*\/(?:goal|compact)(?:\s|$)/u.test(sent.text))) { showError(new Error(t('quote.noCommand'))); return }
     const goalMatch = !sent.editing && /^\s*\/goal(?:\s+([\s\S]*))?$/u.exec(sent.text)
     const goalText = goalMatch ? (goalMatch[1] ?? '').trim() : sent.text.trim()
     const goalAction = goalMatch && ['pause', 'resume', 'clear'].includes(goalText) ? goalText as 'pause' | 'resume' | 'clear' : null
@@ -594,7 +607,7 @@ function ComposerBody({
     let finishQuoteSend: ((accepted: boolean) => Promise<void>) | undefined
     if (messageQuotes(sent).length && prepareQuoteSend) {
       try {
-        finishQuoteSend = await prepareQuoteSend({ text: sent.text, files: sent.files, ...messageQuoteFields(messageQuotes(sent)) })
+        finishQuoteSend = await prepareQuoteSend({ text: sent.text, files: sent.files, ...(sent.fileSelections?.length ? { fileSelections: sent.fileSelections } : {}), ...messageQuoteFields(messageQuotes(sent)) })
         if (!mounted.current || peekDraft(draftKey) !== sent) {
           await finishQuoteSend(false)
           if (mounted.current) showError(new Error(t('quote.draftChanged')))
@@ -610,7 +623,9 @@ function ComposerBody({
       }
     }
     let accepted = false
-    if (!newSession) {
+    // 长选区须等执行设备核对版本。失败或切走时保留原稿，成功也只清除本次草稿。
+    const retainUntilAccepted = newSession || Boolean(sent.fileSelections?.length)
+    if (!retainUntilAccepted) {
       updateDraft(emptyDraft())
       input.current?.focus()
     }
@@ -618,16 +633,17 @@ function ComposerBody({
       if (goalAction) await goalControl!.onAction!(goalAction)
       else if (creatingGoal) { await onSubmit(goalText, sent.files, { goal: true }); if (mounted.current) setGoalArmed(false) }
       else if (compacting) await onCompact!()
+      else if (sent.fileSelections?.length) await onSubmit(sent.text.trim(), sent.files, { fileSelections: sent.fileSelections, ...messageQuoteFields(messageQuotes(sent)) })
       else if (messageQuotes(sent).length) await onSubmit(sent.text.trim(), sent.files, messageQuoteFields(messageQuotes(sent)))
       else await onSubmit(sent.text.trim(), sent.files)
       accepted = true
       // 新会话可能已在 onSubmit 中跳转并卸载输入框，仍须清掉已发送的草稿。
-      if (newSession && peekDraft(draftKey) === sent) updateDraft(emptyDraft())
+      if (retainUntilAccepted && peekDraft(draftKey) === sent) updateDraft(emptyDraft())
     } catch (err) {
-      if (!newSession && mounted.current) {
+      if (!retainUntilAccepted && mounted.current) {
         // 已卸载的引用由独立备份恢复，避免换账号后迟到的失败重新写回旧稿。
         const latest = peekDraft(draftKey)
-        if (!latest?.text && !latest?.files.length && !messageQuotes(latest).length) updateDraft(sent)
+        if (!latest?.text && !latest?.files.length && !latest?.fileSelections?.length && !messageQuotes(latest).length) updateDraft(sent)
         else if (sent.files.some(file => file.browserAnnotation) && latest && !latest.editing) {
           const files = new Map(sent.files.map(file => [file.browserAnnotation?.id ?? file.uri, file]))
           for (const file of latest.files) files.set(file.browserAnnotation?.id ?? file.uri, file)
@@ -754,8 +770,12 @@ function ComposerBody({
     })
     setVersionReview(null); updateDraft(withMessageQuotes(draft, quotes)); focusInput(draft.text)
   }
-  const attachments = selectedQuotes.length || canvasNodes.length || visibleFiles.length ? (
+  const attachments = fileSelections.length || selectedQuotes.length || canvasNodes.length || visibleFiles.length ? (
     <ul className="composer-attachments attachment-grid" aria-label={t('composer.attachments')} aria-live="polite">
+      {fileSelections.map((s, index) => <li key={index} className="composer-file attachment-card" title={selectionLabel(s) + '\n' + (s.text ?? t('fileSelection.range'))}>
+        <span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium">{selectionLabel(s)}</span><span className="block truncate text-xs text-muted-foreground">{s.text ?? t('fileSelection.range')}</span></span>
+        <Button type="button" variant="ghost" size="icon-xs" className="composer-file-remove attachment-card-action" aria-label={t('composer.removeAttachment', { name: selectionLabel(s) })} onClick={() => updateDraft({ ...currentDraft.current, fileSelections: currentDraft.current.fileSelections?.filter(x => x !== s) })}>×</Button>
+      </li>)}
       {selectedQuotes.map((quote, index) => <li className="composer-quote-item" key={'quote:' + JSON.stringify(quote)}>
         {quoteControl?.(quote, () => {
           updateDraft(withMessageQuotes(currentDraft.current, messageQuotes(currentDraft.current).filter(value => value !== quote)))

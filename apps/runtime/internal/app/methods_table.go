@@ -248,6 +248,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "sendIfIdle", Type: "boolean", Optional: true},
 		{Key: "editId", Type: "string", Optional: true},
 		{Key: "text", Type: "string", Optional: true},
+		{Key: "fileSelections", Type: "array", Optional: true},
 		{Key: "attachments", Type: "array", Optional: true},
 		{Key: "keepAttachments", Type: "string[]", Optional: true},
 		{Key: "quote", Type: "object", Optional: true, Nullable: true},

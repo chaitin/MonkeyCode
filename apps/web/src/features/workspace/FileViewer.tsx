@@ -156,7 +156,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
           ) : mode === 'changes' ? (
             <FileChanges diff={diff} content={data.content} tool={recorded?.tool ?? changeData?.tool ?? data.tool} path={file.path} cwd={cwd} />
           ) : mode === 'content' ? (
-            <FileSource content={data.content ?? ''} position={file.position} path={file.path} />
+            <FileSource content={data.content ?? ''} position={file.position} path={file.path} selectionPath={active && !error && loaded.current === requestKey && sourceScope.sessionId === scope.sessionId && relative && !relative.startsWith('@temporary/') ? relative : undefined} />
           ) : mode === 'preview' && hasVideoPreview && loaded.current === requestKey ? (
             <VideoFilePreview key={requestKey} scope={sourceScope} path={file.path} fileRef={file.fileRef} active={active} />
           ) : mode === 'preview' && data.kind === 'image' ? (

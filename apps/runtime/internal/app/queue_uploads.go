@@ -21,6 +21,9 @@ import (
 func (a *App) queueUploadTarget(ctx context.Context, input session.QueueRequest) (*device.Identity, error) {
 	auth := access.FromContext(ctx)
 	if auth != nil && !auth.Allows(access.FilesRead) {
+		if len(input.FileSelections) > 0 {
+			return nil, denied()
+		}
 		// 立即发送、恢复或只改正文会沿用持久引用；不能绕过新引用的读权限检查。
 		if input.Action == "resume" || input.Action == "sendNow" || input.Action == "update" && !input.HasQuote {
 			queue, err := a.store.Queue(input.SessionID)

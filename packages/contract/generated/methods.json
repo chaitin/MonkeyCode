@@ -994,6 +994,10 @@
             "type": "string",
             "optional": true
           },
+          "fileSelections": {
+            "type": "array",
+            "optional": true
+          },
           "attachments": {
             "type": "array",
             "optional": true

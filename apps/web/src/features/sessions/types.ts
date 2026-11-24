@@ -96,6 +96,7 @@ export type QuestionAsk = QuestionCardAsk
 
 /** 入队确认前的本地消息：正文与附件照用户所选显示，upload 只在远程目标上传附件时出现 */
 export interface LocalSubmission {
+  fileSelections?: import('@monkeyai/protocol').SourceSelection[]
   quote?: MessageQuote
   quotes?: MessageQuote[]
   id: string

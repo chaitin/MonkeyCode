@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -31,6 +32,7 @@ var uploadsDir = ".monkeyai/uploads"
 
 // AttachmentSource 是客户端给出的附件：本机路径与原名。
 type AttachmentSource struct {
+	FileSelection     *store.SourceSelection
 	BrowserAnnotation *store.BrowserAnnotation
 	Name              string
 	Path              string
@@ -132,7 +134,7 @@ func stageAttachments(workspace string, files []AttachmentSource) (*staged, erro
 			result.discard()
 			return nil, err
 		}
-		result.references = append(result.references, store.QueuedAttachment{Name: name, Path: uploadsDir + "/" + filepath.Base(batch) + "/" + filename, IsImage: imageFile.MatchString(sourceName), CanvasNodeID: file.CanvasNodeID, BrowserAnnotation: file.BrowserAnnotation})
+		result.references = append(result.references, store.QueuedAttachment{Name: name, Path: uploadsDir + "/" + filepath.Base(batch) + "/" + filename, IsImage: imageFile.MatchString(sourceName), CanvasNodeID: file.CanvasNodeID, BrowserAnnotation: file.BrowserAnnotation, FileSelection: file.FileSelection})
 	}
 	return result, nil
 }
@@ -200,6 +202,15 @@ func attachmentMessage(message string, files []store.QueuedAttachment, nodes []s
 		parts = append(parts, message)
 	}
 	for _, file := range files {
+		if s := file.FileSelection; s != nil {
+			description := fmt.Sprintf("文件选段 · %s:%d:%d–%d:%d（不含结束位置）；选段快照：%q", s.Path, s.StartLine, s.StartColumn, s.EndLine, s.EndColumn, file.Path)
+			if s.Text != nil {
+				description += "\n> " + strings.ReplaceAll(*s.Text, "\n", "\n> ") + "\n（选段结束）"
+			} else {
+				description += "；请分段读取快照。原文件 SHA-256：" + s.SHA256 + "；修改前请核对版本。"
+			}
+			parts = append(parts, description)
+		}
 		if file.BrowserAnnotation != nil {
 			if file.BrowserAnnotation.HasTargets() {
 				path, _ := json.Marshal(file.Path)

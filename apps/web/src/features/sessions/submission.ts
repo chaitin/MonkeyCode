@@ -6,7 +6,7 @@
  */
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { messageQuotes, messageQuoteFields } from '@monkeyai/protocol'
-import type { MessageQuote, CanvasNodeReference, QueueInputAttachment, SessionQueueRequest } from '@monkeyai/protocol'
+import type { MessageQuote, SourceSelection, CanvasNodeReference, QueueInputAttachment, SessionQueueRequest } from '@monkeyai/protocol'
 import { clientOperations } from '@/services/acp/operations'
 import type { CreationRecovery } from '@/services/acp/operation-storage'
 import { queueAttachments, type AttachmentUploadProgress } from '@/services/acp/uploads'
@@ -44,7 +44,7 @@ export function reconcileSendArrival(view: SessionView): SessionView {
 }
 
 export function createSessionSender(options: Options) {
-  return async (id: string, text: string, attachments: FileAttachment[] = [], canvasNodes: CanvasNodeReference[] = [], messageId?: string, quote?: MessageQuote | MessageQuote[]): Promise<void> => {
+  return async (id: string, text: string, attachments: FileAttachment[] = [], canvasNodes: CanvasNodeReference[] = [], messageId?: string, quote?: MessageQuote | MessageQuote[], fileSelections?: SourceSelection[]): Promise<void> => {
     const current = options.epoch()
     const view = options.view(id)
     if ((!view || !waitsForQueue(view)) && (view?.newerCursor !== null || view?.loading)) await options.latest(id)
@@ -59,7 +59,7 @@ export function createSessionSender(options: Options) {
     const queued = waitsForQueue(latest)
     const quotes = Array.isArray(quote) ? quote : quote ? [quote] : []
     const quoteData = messageQuoteFields(quotes)
-    const submission: LocalSubmission = { id: queueId, text, ...quoteData, attachments: attachments.map(file => ({ name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}), ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })) }
+    const submission: LocalSubmission = { id: queueId, text, ...(fileSelections?.length ? { fileSelections } : {}), ...quoteData, attachments: attachments.map(file => ({ name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}), ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })) }
     options.patch(id, v => ({ ...v, sending: true, submission,
       pendingArrival: queued || v.initializing ? undefined : { id: queueId, first: v.olderCursor === null && !v.messages.some(message => message.role === 'user') },
     }))
@@ -67,7 +67,7 @@ export function createSessionSender(options: Options) {
     try {
       // 画布图片沿用设计能力的文件引用，节点 ID 让消息里的画布节点对上附件。
       const selected = (!remote || remoteDesignAvailable()) && options.view(id)?.design && canvasNodes.length ? await designCall<QueueInputAttachment[]>('canvas_selected_sources', { sessionId: id, nodeIds: canvasNodes.map(node => node.id) }) : []
-      await options.queue({ sessionId: id, action: 'add', id: queueId, text, attachments: [...queueAttachments(attachments), ...selected], ...(canvasNodes.length ? { canvasNodes } : {}), ...quoteData, sendIfIdle: true }, { onUpload, ...(messageQuotes(quoteData).length ? { recovery: { text, attachments, messageId: queueId, ...quoteData } } : {}) })
+      await options.queue({ sessionId: id, action: 'add', id: queueId, text, ...(fileSelections?.length ? { fileSelections } : {}), attachments: [...queueAttachments(attachments), ...selected], ...(canvasNodes.length ? { canvasNodes } : {}), ...quoteData, sendIfIdle: true }, { onUpload, ...(messageQuotes(quoteData).length ? { recovery: { text, attachments, messageId: queueId, ...quoteData } } : {}) })
       if (options.current(current)) await clientOperations.acknowledgeCreation(id)
     } catch (error) {
       if (options.current(current)) options.patch(id, v => v.pendingArrival?.id === queueId ? { ...v, pendingArrival: undefined } : v)

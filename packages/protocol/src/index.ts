@@ -70,6 +70,7 @@ export type { CanvasMediaUploadFormat, CanvasExtractedMediaImport, CanvasMediaIm
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
 export { MAX_MESSAGE_QUOTE_CHARS, MAX_MESSAGE_QUOTES, isMessageQuote, isMessageQuotes, messageQuotes, messageQuoteFields, withMessageQuotes } from './message-quotes.ts'
 export type { MessageQuote, MessageQuoteFields } from './message-quotes'
+export { MAX_SOURCE_SELECTIONS, INLINE_SELECTION_CHARS, isSourceSelection, selectionLabel, type SourceSelection } from './file-selection.ts'
 export { VIDEO_AUDIO_MAX_TRACKS, videoAudioProjectTracks } from './video-audio.ts'
 export { VIDEO_SEQUENCE_MAX_EDGE, videoSequenceCanvas, videoSequenceCrop } from './video-sequence.ts'
 export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_SEARCH_LIMIT_DEFAULT, WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_REFERENCE_BATCH_MAX, WORKSPACE_REFERENCE_PATH_MAX } from './sessions.ts'

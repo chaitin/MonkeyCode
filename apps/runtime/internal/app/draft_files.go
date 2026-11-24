@@ -17,10 +17,11 @@ import (
 )
 
 type draftInput struct {
-	Text   any
-	Files  []any
-	Quote  json.RawMessage
-	Quotes json.RawMessage
+	FileSelections json.RawMessage
+	Text           any
+	Files          []any
+	Quote          json.RawMessage
+	Quotes         json.RawMessage
 }
 
 func (a *App) registerDrafts() {
@@ -40,6 +41,12 @@ func (a *App) registerDrafts() {
 				return nil, jsonrpc.InvalidParams("invalid_draft")
 			}
 			draft = &draftInput{Text: object["text"]}
+			if value, present := object["fileSelections"]; present {
+				draft.FileSelections, _ = json.Marshal(value)
+				if _, err := store.ParseSourceSelections(draft.FileSelections); err != nil {
+					return nil, jsonrpc.InvalidParams("invalid_file_selection")
+				}
+			}
 			if value, present := object["quote"]; present {
 				draft.Quote, _ = json.Marshal(value)
 				if _, err := store.ParseMessageQuote(draft.Quote); err != nil {
@@ -73,7 +80,7 @@ func (a *App) registerDrafts() {
 func (a *App) setDraft(ctx context.Context, sessionID, newSession string, draft *draftInput) (any, error) {
 	var raw *store.RawDraft
 	if draft != nil {
-		raw = &store.RawDraft{Text: draft.Text, Files: draft.Files, Quote: draft.Quote, Quotes: draft.Quotes}
+		raw = &store.RawDraft{Text: draft.Text, Files: draft.Files, Quote: draft.Quote, Quotes: draft.Quotes, FileSelections: draft.FileSelections}
 	}
 	book, err := a.local.SetDraft(sessionID, newSession, raw)
 	if err != nil {

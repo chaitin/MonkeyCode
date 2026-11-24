@@ -22,6 +22,7 @@ var queueIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
 
 // QueueRequest 是 _monkeyai/session/queue 的参数。
 type QueueRequest struct {
+	FileSelections  []store.SourceSelection
 	SessionID       string
 	Action          string
 	ID              string
@@ -476,6 +477,11 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 		saved := false
 		var stagedFiles *staged
 		sources, err := m.attachmentSources(request.Attachments)
+		if err == nil && len(request.FileSelections) > 0 {
+			var extra []AttachmentSource
+			extra, err = resolveSourceSelections(cwd, request.FileSelections)
+			sources = append(sources, extra...)
+		}
 		if err == nil {
 			stagedFiles, err = stageAttachments(cwd, sources)
 		}

@@ -8,6 +8,7 @@ import type { BrowserAnnotation } from './browser-annotations'
 
 import type { ModelThinking } from './models'
 import type { MessageQuote } from './message-quotes'
+import type { SourceSelection } from './file-selection'
 import type { DeviceFileRef } from './devices'
 import type { ResourcePreferences, ResourcePreferenceChange } from './runtime-resources'
 import type { ReferencedAttachment, UploadedAttachment } from './uploads'
@@ -39,7 +40,7 @@ export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 export interface CanvasNodeReference { id: string; title: string; nodeType: 'image' | 'html' | 'video' | 'audio' | 'text' | 'media-project' }
 
 /** 已复制到会话工作区的附件；path 是工作区内的相对路径。 */
-export interface QueuedAttachment { browserAnnotation?: BrowserAnnotation; name: string; path: string; isImage: boolean; canvasNodeId?: string; fileRef?: DeviceFileRef }
+export interface QueuedAttachment { fileSelection?: SourceSelection; browserAnnotation?: BrowserAnnotation; name: string; path: string; isImage: boolean; canvasNodeId?: string; fileRef?: DeviceFileRef }
 export interface QueuedMessage {
   id: string
   text: string
@@ -75,7 +76,7 @@ export interface QueueInputAttachment { browserAnnotation?: BrowserAnnotation; u
 export type SessionQueueRequest = { sessionId: string; _meta?: { operationId?: string } } & (
   | { action: 'get' }
   | { action: 'resume' }
-  | { action: 'add'; id: string; text: string; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; canvasNodes?: CanvasNodeReference[]; quote?: MessageQuote; quotes?: MessageQuote[]; sendIfIdle?: boolean }
+  | { action: 'add'; id: string; text: string; fileSelections?: SourceSelection[]; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; canvasNodes?: CanvasNodeReference[]; quote?: MessageQuote; quotes?: MessageQuote[]; sendIfIdle?: boolean }
   | { action: 'beginEdit' | 'endEdit'; id: string; editId: string }
   | { action: 'update'; id: string; text: string; keepAttachments?: string[]; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; quote?: MessageQuote | null; quotes?: MessageQuote[]; editId?: string }
   | { action: 'move'; id: string; beforeId: string | null }
@@ -197,7 +198,7 @@ export type MessagePart =
   | { type: 'thought'; text: string }
   | { type: 'history_notice'; text: string }
   | { type: 'tool_call'; toolCallId: string }
-  | { type: 'file'; browserAnnotation?: BrowserAnnotation; name: string; uri: string; canvasNodeId?: string; fileRef?: DeviceFileRef }
+  | { type: 'file'; fileSelection?: SourceSelection; browserAnnotation?: BrowserAnnotation; name: string; uri: string; canvasNodeId?: string; fileRef?: DeviceFileRef }
   | CompactionPart
   | ErrorPart
   | ({ type: 'canvas_node' } & CanvasNodeReference)
@@ -207,6 +208,7 @@ export type MessagePart =
  * 草稿是本机的：跟着 profile 落盘，不上传，也不参与会话历史。
  */
 export interface ComposerDraft {
+  fileSelections?: SourceSelection[]
   quote?: MessageQuote
   quotes?: MessageQuote[]
   text: string
