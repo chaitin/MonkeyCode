@@ -1,5 +1,6 @@
 body{background:var(--muted);color:var(--foreground);margin:0}
 .folder-demo{width:min(100% - 32px,600px);margin:clamp(12px,6vh,56px) auto}
+.folder-demo[data-interval]{width:min(100% - 32px,1200px)}
 .demo-heading{margin:0 4px 20px}.demo-heading p,.demo-heading small,.folder-demo footer,.demo-detail small{font-size:12px;color:var(--muted-foreground)}
 .demo-heading p span{padding:0 5px}.demo-heading h1{font-size:28px;font-weight:650;letter-spacing:-.04em;margin:4px 0}
 .folder-demo .schedule-page,.demo-detail{height:min(450px,65vh);min-height:290px;background:var(--background);border:1px solid var(--border);border-radius:14px;padding:8px}

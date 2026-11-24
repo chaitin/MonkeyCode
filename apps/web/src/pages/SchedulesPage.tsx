@@ -18,7 +18,8 @@ import {
   DialogContent,
   DialogTitle,
 } from '@monkeyai/ui/components/dialog'
-import { ScheduleEditor, ruleText } from './ScheduleEditor'
+import { ScheduleEditor } from './ScheduleEditor'
+import { ruleText } from '@/features/schedules/rule-text'
 import { ScheduleDetail } from './ScheduleDetail'
 import { ScheduleActionsMenu, useRunRemoval } from './ScheduleRunActions'
 import {
@@ -393,7 +394,7 @@ export function SchedulesPage() {
               open={openRun}
             />}
         />
-      ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} open={e=>{
+      ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
         const params=new URLSearchParams({due:String(e.due)})
         if(e.runId)params.set('run',e.runId)
         navigate('/schedules/'+encodeURIComponent(e.plan)+'?'+params,{state:{from:back}})

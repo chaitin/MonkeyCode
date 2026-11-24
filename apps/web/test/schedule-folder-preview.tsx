@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import { WeekBoard, localDay } from '../src/pages/ScheduleWeek'
+import { ScheduleActionsMenu } from '../src/pages/ScheduleRunActions'
+import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
 import type { Plan, Occurrence } from '../src/features/schedules/data'
 import { scheduleZh } from '../src/shared/i18n/locales/schedules'
 import '@monkeyai/ui/styles.css'
@@ -23,14 +25,25 @@ const examples = [
 const plans:Plan[]=examples.map(([day,h,m,name,prompt,color],i)=>({id:'demo-'+i,revision:1,enabled:true,next:+new Date(2026,10,day,h,m),name,prompt,color,rule:'daily',clock:'',zone:'',project:'',newChat:true,model:'',effort:'default',notice:'none'}))
 const receipts:Record<number,'completed'|'failed'>={0:'failed',2:'completed',3:'completed',4:'failed'}
 const events:Occurrence[]=plans.map((p,i)=>({plan:p.id,due:p.next,...(receipts[i]?{prompt:p.prompt,run:{id:'sample-run-'+i,plan:p.id,name:p.name,color:p.color,due:p.next,started:p.next,status:receipts[i]!,session:'',detail:'',manual:false}}:{})}))
+const intervalDemo=new URLSearchParams(location.search).get('example')==='interval'
+if(intervalDemo){
+  const first=+new Date(2026,10,24,16,30)
+  const plan:Plan={...plans[0]!,id:'interval-demo',name:'收集情报',prompt:'汇总最新情报。',color:'pink',rule:'interval:5m',clock:'16:30',next:first+5*60000}
+  plans.push(plan)
+  now.setHours(16,32)
+  for(let i=0;i<90;i++){
+    const due=first+i*5*60000
+    events.push({plan:plan.id,due,...(!i?{run:{id:'interval-first',plan:plan.id,name:plan.name,due,started:due,status:'completed',session:'',detail:'',manual:false}}:{})})
+  }
+}
 
 function Preview(){
-  const [day,choose]=useState(localDay(now)), [selected,select]=useState<Occurrence|null>(null)
+  const [day,choose]=useState(localDay(now)), [selected,select]=useState<Occurrence|null>(null), [log,openLog]=useState<Plan|null>(null)
   const plan=plans.find(p=>p.id===selected?.plan)
-  return <main className="folder-demo"><header className="demo-heading"><p>定时任务 <span>/</span> 周历</p><h1>任务清单</h1><small>点右侧彩签打开对应任务，点清单查看整组。</small></header>
-    {selected&&plan ? <section className="demo-detail"><button onClick={()=>select(null)}>‹ 返回周历</button><small>{new Date(selected.due).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {events.find(e=>e.run?.id && e.run.id===selected.runId)?.run?.status==='completed'?'已完成':selected.runId?'失败':'暂无运行记录'}</small><h2>{plan.name}</h2><p>{plan.prompt}</p></section> :
-      <section className="schedule-page sw-page"><WeekBoard day={day} choose={choose} now={now} plans={plans} events={events} open={select} query=""/></section>}
-    <footer>示例：周二的「整理周报」选了蓝色，「核对明日」选了紫色，「备份项目」未选色。</footer>
+  return <main className="folder-demo" data-interval={intervalDemo||undefined}><header className="demo-heading"><p>定时任务 <span>/</span> 周历</p><h1>{intervalDemo?'间隔任务':'任务清单'}</h1><small>{intervalDemo?'点「收集情报」，直接查看这项任务的运行记录。':'点右侧彩签打开对应任务，点清单查看整组。'}</small></header>
+    {log ? <section className="demo-detail"><button onClick={()=>openLog(null)}>‹ 返回周历</button><h2>{log.name} · 运行记录</h2>{events.filter(e=>e.plan===log.id && e.run).sort((a,b)=>b.due-a.due).map(e=><p key={e.run!.id}>{new Date(e.due).toLocaleTimeString('zh-CN')} · {i18n.t('schedule.'+e.run!.status)}</p>)}</section> : selected&&plan ? <section className="demo-detail"><button onClick={()=>select(null)}>‹ 返回周历</button><small>{new Date(selected.due).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {events.find(e=>e.run?.id && e.run.id===selected.runId)?.run?.status==='completed'?'已完成':selected.runId?'失败':'暂无运行记录'}</small><h2>{plan.name}</h2><p>{plan.prompt}</p></section> :
+      <section className="schedule-page sw-page"><WeekBoard day={day} choose={choose} now={now} plans={plans} events={events} openPlan={openLog} open={select} query="" menu={p=><ScheduleActionsMenu name={p.name}><DropdownMenuItem onClick={()=>select({plan:p.id,due:p.next})}>查看计划详情</DropdownMenuItem></ScheduleActionsMenu>}/></section>}
+    <footer>{intervalDemo?'示例数据 · 11 月 24 日 16:32':'示例：周二的「整理周报」选了蓝色，「核对明日」选了紫色，「备份项目」未选色。'}</footer>
   </main>
 }
 createRoot(document.getElementById('root')!).render(<Preview/>)
