@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Tiptap 编辑器、知识库表单与隔离 DOM，账号写入使用内存替身。缺省图标客户端保持隔离且不读取图片。
- * [OUTPUT]: 验证 Markdown 往返、视图切换、撤销、草稿退出、目录及路由离开确认、专注模式与保存期间禁用。
+ * [OUTPUT]: 验证 Markdown 往返、视图切换、保存首错焦点、快捷键、撤销、草稿退出、目录及路由离开确认、专注模式与保存期间禁用。
  * [POS]: 知识库正文编辑回归；不连接真实账号或改写服务端文档。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -230,4 +230,60 @@ test('inline editing fills the document pane, guards directory and route changes
     window.dispatchEvent(clean)
     assert.equal(clean.defaultPrevented, false, 'unmounted editor removes its close guard')
   } finally { await React.act(async () => root.unmount()); router.dispose(); container.remove() }
+})
+
+test('document save and keyboard shortcuts focus missing text in editable views', async () => {
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  let writes = 0
+  const client = { saveDocument: async () => { writes++; return { id: 'new' } } }
+  const fill = async (id: string, value: string) => React.act(async () => {
+    const input = document.getElementById(id)!
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  try {
+    await React.act(async () => root.render(React.createElement(KnowledgeDocumentEditor, { client, id: 'kb', onSaved() {}, onClose() {} })))
+    await dom.settle()
+    assert.equal(document.querySelector('[aria-invalid=true]'), null)
+    await click('settings.common.save')
+    assert.equal(document.activeElement?.id, 'kb-doc-title')
+    await fill('kb-doc-title', 'Notes')
+    await click('settings.common.save')
+    assert.equal(document.activeElement, document.querySelector('.tiptap'))
+    assert.equal(document.activeElement?.getAttribute('aria-invalid'), 'true')
+    await click('settings.knowledgeBases.documentOptions'); await click('settings.knowledgeBases.editor.preview')
+    const shortcut = (metaKey: boolean) => React.act(async () => {
+      document.querySelector('form')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 's', metaKey, ctrlKey: !metaKey, bubbles: true, cancelable: true }))
+    })
+    await shortcut(true)
+    const source = document.querySelector('textarea#kb-doc-content')
+    assert.ok(source)
+    assert.equal(document.activeElement, source)
+    assert.match(source.getAttribute('aria-describedby')!, /kb-doc-content-error/)
+    assert.equal(writes, 0)
+    await fill('kb-doc-content', 'Document text')
+    assert.equal(document.getElementById('kb-doc-content-error'), null)
+    await shortcut(false)
+    assert.equal(writes, 1)
+  } finally { await React.act(async () => root.unmount()); container.remove() }
+})
+
+test('empty folder names focus the title and cannot create a node', async () => {
+  const { KnowledgeFolderDialog } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDialogs.tsx'))
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  const titles: string[] = []
+  const client = { saveDocument: async (_id: string, input: { title: string }) => { titles.push(input.title); return { id: 'folder' } } }
+  try {
+    await React.act(async () => root.render(React.createElement(KnowledgeFolderDialog, { client, id: 'kb', onSaved() {}, onClose() {} })))
+    await click('settings.common.save')
+    assert.equal(document.activeElement?.id, 'kb-folder-name')
+    assert.equal(titles.length, 0)
+    await React.act(async () => {
+      const input = document.getElementById('kb-folder-name')!
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'Folder')
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    await click('settings.common.save')
+    assert.deepEqual(titles, ['Folder'])
+  } finally { await React.act(async () => root.unmount()); container.remove() }
 })

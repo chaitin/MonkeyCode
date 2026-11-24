@@ -551,7 +551,7 @@ export const settingsZh = {
     edit: '编辑规则',
     content: '规则内容',
     hint: '让助理按你的习惯回答和做事，例如使用中文、先给结论或遵守项目规范。常用规则可默认启用，必选规则始终生效。',
-    placeholder: '使用简体中文回答。\n先给结论，再说明依据。',
+    placeholder: '例如：先给结论，再说明依据。',
     teamTitle: '团队规则',
     mineTitle: '我的规则',
     mineHint: '在每个会话中按需选择。',

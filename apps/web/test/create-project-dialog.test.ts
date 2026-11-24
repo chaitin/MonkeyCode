@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖项目创建表单、真实弹窗和可控原生目录选择。
- * [OUTPUT]: 验证本机目录选择、名称补全、取消和保存失败。
+ * [OUTPUT]: 验证本机目录选择、名称补全、缺失字段定位、取消和保存失败。
  * [POS]: 项目表单回归；远程选择另由 directory-picker 测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,11 +68,20 @@ test('a project folder can be typed without a native picker and only the suggest
   assert.equal(f.name().value, 'second')
   await f.fill(f.name(), ' My project ')
   await f.fill(f.folder(), '   ')
-  assert.equal(document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, true)
-  await f.submit()
+  const save = document.querySelector<HTMLButtonElement>('button[type="submit"]')!
+  assert.equal(save.disabled, false)
+  await React.act(async () => save.click())
+  assert.equal(document.activeElement, f.folder())
+  assert.equal(f.folder().getAttribute('aria-describedby'), 'project-folder-error')
   assert.deepEqual(f.submitted, [])
   await f.fill(f.folder(), '  /workspace/a folder with spaces  ')
   assert.equal(f.name().value, ' My project ')
+  await f.fill(f.name(), '   ')
+  await f.submit()
+  assert.equal(document.activeElement, f.name())
+  assert.equal(document.getElementById('project-folder-error'), null)
+  assert.deepEqual(f.submitted, [])
+  await f.fill(f.name(), ' My project ')
   await f.submit()
   assert.deepEqual(f.submitted, [{ name: 'My project', cwd: '/workspace/a folder with spaces' }])
   assert.equal(f.created.length, 1)

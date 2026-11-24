@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖反馈草稿、截图校验、账号遮蔽、宿主截图、提交服务与 SupportContacts。
+ * [INPUT]: 依赖反馈草稿、截图校验、账号遮蔽、宿主截图、提交校验、提交服务与 SupportContacts。
  * [OUTPUT]: 提供 FeedbackDialog，组合反馈表单、截图预览与微信群和咨询入口。
  * [POS]: 全局唯一的反馈弹窗；打开前截图，关闭保留草稿，提交成功后清空；咨询来源标为 feedback。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { cn } from '@monkeyai/ui/lib/utils'
+import { useFormValidation } from '@/shared/ui/useFormValidation'
 import { ZoomViewer } from '@/shared/ui/ZoomViewer'
 import { holdIdentityMask } from '@/entities/account/identity'
 import { submitFeedback } from '@/services/feedback'
@@ -47,7 +48,8 @@ export function FeedbackDialog() {
   const [preview, setPreview] = useState<number | null>(null)
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
   const picker = useRef<HTMLInputElement>(null)
-  const canSend = !busy && (content.trim().length > 0 || images.length > 0)
+  const { field, validate } = useFormValidation(requested)
+  const contentField = field('feedback-content', content.trim() || images.length ? undefined : t('feedback.contentRequired'))
   const previewImage = preview !== null ? images[preview] : undefined
 
   const addFiles = async (files: File[]) => {
@@ -111,8 +113,8 @@ export function FeedbackDialog() {
     setPreview(index)
   }
 
-  const submit = async () => {
-    if (!canSend) return
+  const submit = async (form: HTMLFormElement) => {
+    if (busy || !validate(form)) return
     setBusy(true)
     setError(null)
     try {
@@ -149,7 +151,7 @@ export function FeedbackDialog() {
         <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(0,1fr)_14rem]">
           <form
             className="flex min-w-0 flex-col gap-4"
-            onSubmit={event => { event.preventDefault(); void submit() }}
+            onSubmit={event => { event.preventDefault(); void submit(event.currentTarget) }}
             onDragOver={event => event.preventDefault()}
             onDrop={onDrop}
           >
@@ -192,7 +194,7 @@ export function FeedbackDialog() {
                 <span className="text-xs tabular-nums text-muted-foreground" aria-hidden="true">{[...content].length}/{FEEDBACK_CONTENT_MAX}</span>
               </div>
               <Textarea
-                id="feedback-content"
+                {...contentField.props}
                 value={content}
                 onChange={event => { setError(null); update({ content: event.target.value }) }}
                 onPaste={onPaste}
@@ -203,6 +205,7 @@ export function FeedbackDialog() {
                 disabled={busy}
                 autoFocus
               />
+              {contentField.error}
             </div>
             <div className="flex min-w-0 flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
@@ -257,7 +260,7 @@ export function FeedbackDialog() {
               <Button type="button" variant="ghost" disabled={busy || isDraftEmpty(draft)} onClick={() => { setError(null); reset() }}>{t('feedback.clear')}</Button>
               <div className="flex gap-2">
                 <Button type="button" variant="outline" disabled={busy} onClick={close}>{t('feedback.close')}</Button>
-                <Button type="submit" disabled={!canSend}>
+                <Button type="submit" disabled={busy}>
                   {busy && <Spinner />}
                   {t(busy ? 'feedback.submitting' : 'feedback.submit')}
                 </Button>

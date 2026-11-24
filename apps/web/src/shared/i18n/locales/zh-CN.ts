@@ -212,6 +212,7 @@ export default {
     ratingValue: '{{value}} 星',
     ratingClear: '清除评分',
     content: '内容',
+    contentRequired: '请填写反馈内容或添加一张截图。',
     contentPlaceholder: '发生了什么？希望它怎样？',
     images: {
       label: '截图',

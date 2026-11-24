@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖专家详情与保存接口、本地化资源目录、头像字段、共享 Tabs 和连接器依赖编辑器。
+ * [INPUT]: 依赖专家详情与保存接口、本地化资源目录、头像与必填字段、共享 Tabs 和连接器依赖编辑器。
  * [OUTPUT]: 导出 ServerExpertDialog，创建或编辑个人专家，创建成功后通知列表。
  * [POS]: 专家分区的双栏编辑器；角色正文与可切换的资源列表分区，字段与页签直接标识用途，窄屏纵向排列。新建不绑定模型，编辑保留原配置并仅提交变化字段。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,7 +15,6 @@ import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
-import { Textarea } from '@monkeyai/ui/components/textarea'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
 import { useLocalizedConfig } from '@/features/settings/useLocalized'
@@ -23,6 +22,7 @@ import { resourceCategory } from '@/features/settings/resources'
 import { localizedNameWithSlug, skillSlug } from '@/features/settings/localized'
 import { ListFind, listFindText, listMatches } from './ListFind'
 import { ResourceDialog, useResourceDetail } from '../ResourceEditor'
+import { ResourceTextField, ResourceTextareaField } from '../ResourceForm'
 import { ExpertAvatarField } from './ExpertAvatarField'
 import '../expert-dialog.css'
 
@@ -113,26 +113,23 @@ function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
       loading={state.loading}
       error={state.error}
       reload={id ? state.reload : undefined}
-      valid={!preparingAvatar && Boolean(form.name.trim() && form.prompt.trim()) && (!id || Boolean(state.detail))}
+      validateFields
+      valid={!preparingAvatar && (!id || Boolean(state.detail))}
       onSave={saveExpert}
     >
       <div className="expert-dialog-layout">
         <div className="expert-dialog-main">
           <div className="expert-dialog-identity resource-avatar-identity">
             <ExpertAvatarField key={state.detail?.etag ?? 'new'} id={id} path={state.detail?.resource.avatar_path} value={avatar} onChange={setAvatar} onBusy={setPreparingAvatar} />
-            <Field>
-              <FieldLabel htmlFor="server-expert-name">{t('settings.experts.displayName')}</FieldLabel>
-              <Input autoFocus id="server-expert-name" placeholder={t('settings.experts.displayNamePlaceholder')} value={form.name} maxLength={200} required onChange={(event) => setForm({ ...form, name: event.target.value })} />
-            </Field>
+            <ResourceTextField autoFocus id="server-expert-name" label={t('settings.experts.displayName')} placeholder={t('settings.experts.displayNamePlaceholder')}
+              value={form.name} maxLength={200} onChange={event => setForm({ ...form, name: event.target.value })} />
           </div>
           <Field>
             <FieldLabel htmlFor="server-expert-description">{t('settings.experts.description')}</FieldLabel>
             <Input id="server-expert-description" placeholder={t('settings.experts.descriptionPlaceholder')} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
           </Field>
-          <Field className="expert-dialog-instructions">
-            <FieldLabel htmlFor="server-expert-prompt">{t('settings.experts.systemPrompt')}</FieldLabel>
-            <Textarea id="server-expert-prompt" placeholder={t('settings.experts.systemPromptPlaceholder')} value={form.prompt} rows={9} required onChange={(event) => setForm({ ...form, prompt: event.target.value })} />
-          </Field>
+          <ResourceTextareaField id="server-expert-prompt" label={t('settings.experts.systemPrompt')} fieldClassName="expert-dialog-instructions"
+            placeholder={t('settings.experts.systemPromptPlaceholder')} value={form.prompt} rows={9} onChange={event => setForm({ ...form, prompt: event.target.value })} />
           {id && <Field>
             <FieldLabel htmlFor="server-expert-model">{t('settings.experts.defaultModel')}</FieldLabel>
             <Select items={modelItems} value={form.model || FOLLOW} onValueChange={(value) => setForm({ ...form, model: value && value !== FOLLOW ? String(value) : '' })}>

@@ -1,5 +1,5 @@
 // [INPUT]: 资源 JSON 字段、标识格式与头像输入校验。
-// [OUTPUT]: 提供资源字段白名单和写入校验；连接器的 skip_tls_verify 可省略，显式值必须为布尔值。
+// [OUTPUT]: 校验资源写入字段；规则正文必须非空白并原样转发，连接器可省略布尔字段 skip_tls_verify。
 // [POS]: 控制面资源输入边界；保存和专家导入共用，不发出网络请求。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -7,6 +7,7 @@ package controlplane
 import (
 	"errors"
 	"net/url"
+	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
@@ -82,7 +83,8 @@ func inputFor(kind string, input any, creating bool) (map[string]any, error) {
 		}
 	}
 	if kind == "rule" {
-		if _, isString := body["content"].(string); !isString {
+		content, _ := body["content"].(string)
+		if strings.TrimSpace(content) == "" {
 			return nil, errors.New("Rule content is required")
 		}
 	}

@@ -79,6 +79,10 @@ async function undo() { await React.act(async () => { assert.ok(clear()); clear(
 
 test('知识库创建时选图只更新草稿，名称简介和图标通过账号通道一次保存', async t => {
   const f = await fixture(t)
+  await submit()
+  assert.equal(document.activeElement?.id, 'kb-name')
+  assert.equal(document.activeElement?.getAttribute('aria-describedby'), 'kb-name-error')
+  assert.deepEqual(f.calls, [])
   await fill('kb-name', '  新资料  '); await fill('kb-description', '完整\n简介')
   await pick()
   assert.equal(f.calls.length, 0)

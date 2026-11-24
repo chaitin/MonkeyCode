@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实资源目录、创建菜单、筛选浮层、表单及 React DOM，替换设置仓库与宿主。
- * [OUTPUT]: 验证创建与导入成功后切换个人目录，取消、失败和编辑不改变筛选。
+ * [OUTPUT]: 验证创建时的字段定位、规则编辑的正文校验与原文保存，以及创建、导入、取消和编辑后的目录状态。
  * [POS]: 资源创建后的导航回归，覆盖五类资源、媒体模型、本地 MCP 与部分导入成功。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -161,7 +161,26 @@ for (const item of cases) test(`creating a ${item.name} reveals the personal dir
   } else await click(button(item.add, view))
   if ('wizard' in item && item.wizard) await choose('manual')
   if ('kind' in item) await modelKind(item.kind!)
-  for (const [id, value] of Object.entries(item.fields)) await fill(id, value)
+  if (['expert', 'rule', 'skill'].includes(item.name)) {
+    const id = Object.keys(item.fields)[0]
+    assert.equal(document.getElementById(id + '-error'), null)
+    await click(button('settings.common.save', document.querySelector('[role="dialog"]')!))
+    assert.equal(document.activeElement?.id, id)
+    if (item.name === 'skill') {
+      await fill('skill-name', '中文')
+      await submit()
+      assert.equal(document.activeElement?.id, 'skill-name')
+      assert.match(document.getElementById('skill-name-error')!.textContent!, /settings.skills.nameHint/)
+    }
+  }
+  for (const [id, value] of Object.entries(item.fields)) {
+    if (id === 'server-expert-prompt' || id === 'skill-description' || id === 'rule-content') {
+      await submit()
+      assert.equal(document.activeElement?.id, id)
+      assert.equal(document.activeElement?.getAttribute('aria-describedby'), id + '-error')
+    }
+    await fill(id, value)
+  }
   selected(view, 'team')
   await submit()
   assert.ok(!document.querySelector('[role="dialog"]'), 'successful save closes the form')
@@ -201,8 +220,9 @@ for (const section of ['Rules', 'Skills']) test(`${section}: cancellation and fa
   assert.match(document.querySelector('[role="dialog"]')!.textContent!, /save failed/)
 })
 
-test('editing an existing rule preserves the personal directory search and default filter', async t => {
-  const { view } = await mount(t, sections.Rules)
+test('editing a rule rejects blank content and preserves Markdown, search and default filter on save', async t => {
+  const write = t.mock.fn(async (kind: string, input: unknown, id: string, _etag: string) => save(kind, input, id))
+  const { view } = await mount(t, sections.Rules, { saveResource: write })
   await React.act(async () => {
     save('rule', { name: 'existing-rule', content: '', required: true })
   })
@@ -210,8 +230,24 @@ test('editing an existing rule preserves the personal directory search and defau
   await fill(view.querySelector<HTMLInputElement>('[data-search-field] input')!, 'existing-rule')
   assert.equal(await defaultFilter(view, 'settings.resources', true), 'true')
   await click(button('existing-rule', view))
-  await fill('rule-content', 'Updated')
+  const body = document.querySelector<HTMLTextAreaElement>('#rule-content')!
+  const saveButton = button('settings.common.save', document.querySelector('[role="dialog"]')!)
+  assert.equal(body.required, true)
+  assert.equal(document.getElementById('rule-content-error'), null)
+  for (const blank of ['', ' \n\t', '\u0085']) {
+    await fill('rule-content', blank)
+    await click(saveButton)
+    assert.equal(document.activeElement, body)
+    assert.equal(body.getAttribute('aria-describedby'), 'rule-content-error')
+    assert.ok(document.getElementById('rule-content-error')?.textContent)
+    assert.equal(write.mock.callCount(), 0)
+  }
+  const markdown = '    keep indentation\n\n- second line\n'
+  await fill('rule-content', markdown)
+  assert.equal(document.getElementById('rule-content-error'), null)
   await submit()
+  assert.equal(write.mock.callCount(), 1)
+  assert.deepEqual(write.mock.calls[0].arguments, ['rule', { name: 'existing-rule', content: markdown }, 'rule-new', 'v1'])
   selected(view, 'mine')
   assert.equal(view.querySelector<HTMLInputElement>('[data-search-field] input')!.value, 'existing-rule')
   assert.equal(await defaultFilter(view, 'settings.resources'), 'true')

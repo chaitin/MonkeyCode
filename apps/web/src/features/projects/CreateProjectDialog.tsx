@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖按设备分派的目录选择、项目 store 与共享弹窗表单。
+ * [INPUT]: 依赖按设备分派的目录选择、项目 store、共享弹窗与提交校验。
  * [OUTPUT]: 提供 CreateProjectDialog，创建项目后将结果交回调用方。
  * [POS]: projects 的创建表单；目录变化时为未自定义的名称填入文件夹名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@monkeyai/ui/components/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { Label } from '@monkeyai/ui/components/label'
+import { useFormValidation } from '@/shared/ui/useFormValidation'
 import { errorMessage } from '@/shared/errors'
 import { useFolderPicker } from './useFolderPicker'
 import { useProjects } from './store'
@@ -31,6 +32,9 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const disabled = busy || picking
+  const { field, validate } = useFormValidation()
+  const folderField = field('project-folder', cwd.trim() ? undefined : t('settings.resources.fieldRequired', { field: t('composer.projectFolder') }))
+  const nameField = field('project-name', name.trim() ? undefined : t('settings.resources.fieldRequired', { field: t('projects.name') }))
   const setFolder = (path: string, chosen = false) => {
     setName(value => !value || value === folderName(cwd) ? folderName(path) : value)
     setCwd(path)
@@ -51,8 +55,8 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
       setPicking(false)
     }
   }
-  const submit = async () => {
-    if (disabled || !name.trim() || !cwd.trim()) return
+  const submit = async (form: HTMLFormElement) => {
+    if (disabled || !validate(form)) return
     setBusy(true)
     setError(null)
     try {
@@ -79,18 +83,19 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
           <DialogTitle>{t('projects.create')}</DialogTitle>
           <DialogDescription>{t('projects.createHint')}</DialogDescription>
         </DialogHeader>
-        <form
+        <form noValidate
           className="flex min-w-0 flex-col gap-5"
           onSubmit={(event) => {
             event.preventDefault()
-            void submit()
+            void submit(event.currentTarget)
           }}
         >
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor="project-folder">{t('composer.projectFolder')}</Label>
             <InputGroup>
               <InputGroupInput
-                id="project-folder"
+                {...folderField.props}
+                required
                 autoFocus
                 value={cwd}
                 onChange={(event) => setFolder(event.target.value)}
@@ -112,17 +117,20 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
                 </InputGroupButton>
               </InputGroupAddon>
             </InputGroup>
+            {folderField.error}
           </div>
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor="project-name">{t('projects.name')}</Label>
             <Input
-              id="project-name"
+              {...nameField.props}
+              required
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder={t('projects.namePlaceholder')}
               maxLength={80}
               disabled={disabled}
             />
+            {nameField.error}
           </div>
           {error && (
             <p role="alert" className="text-xs break-all text-destructive">
@@ -133,7 +141,7 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
             <Button type="button" variant="outline" disabled={disabled} onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={disabled || !name.trim() || !cwd.trim()}>
+            <Button type="submit" disabled={disabled}>
               {t(busy ? 'projects.creating' : 'projects.create')}
             </Button>
           </DialogFooter>

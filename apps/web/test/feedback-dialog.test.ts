@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实反馈组件、草稿仓库与隔离的截图和提交宿主。
- * [OUTPUT]: 验证自动截图、身份遮蔽、草稿恢复、附件预览与联系入口隔离。
+ * [OUTPUT]: 验证自动截图、身份遮蔽、正文或附件校验、草稿恢复、附件预览与联系入口隔离。
  * [POS]: 反馈交互回归；联系二维码不能被当作反馈截图提交。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -135,4 +135,18 @@ test('opening captures the page first, closing keeps the draft, reopening with a
   assert.match(input.idempotencyKey, /^[A-Za-z0-9_-]{1,128}$/)
   await until(() => container.querySelector('[data-dialog]') === null, 'closed after sending')
   assert.deepEqual([useFeedbackDialog.getState().draft.content, useFeedbackDialog.getState().draft.images.length], ['', 0])
+
+  await React.act(async () => useFeedbackDialog.getState().reveal())
+  const send = container.querySelector<HTMLButtonElement>('form button[type=submit]')!
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[role=radio]')!.click())
+  assert.equal(send.disabled, false)
+  await React.act(async () => send.click())
+  assert.equal(document.activeElement?.id, 'feedback-content')
+  assert.equal(container.querySelector('#feedback-content-error')?.textContent, 'feedback.contentRequired')
+  assert.equal(submitted.length, 1)
+  await React.act(async () => useFeedbackDialog.getState().addImages([{ name: 'shot.png', type: 'image/png', dataUrl: input.images[0], size: 5 }]))
+  assert.equal(container.querySelector('#feedback-content-error'), null)
+  await React.act(async () => send.click())
+  assert.equal(submitted.length, 2)
+  assert.equal((submitted[1] as { content?: string }).content, undefined)
 })

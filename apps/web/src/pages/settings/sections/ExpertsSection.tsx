@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设置仓库的专家目录、账号身份、新建向导与宿主文件选择。
+ * [INPUT]: 依赖设置仓库的专家目录、账号身份、必填字段、新建向导与宿主文件选择。
  * [OUTPUT]: 导出 ExpertsSection；共享目录展示服务端与本机专家，描述和标签连续阅读，管理操作位于标题旁；可编辑账号目录时，各分类提供个人专家创建入口。
  * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。设置页的专家分区；排除应用内置专家，向导分流 AI 会话、本机 ZIP 导入与手动创建，后两者成功后显示未筛选的个人目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,7 +15,6 @@ import { Badge } from '@monkeyai/ui/components/badge'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
-import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import type { RemovedSkill } from '@monkeyai/protocol'
 import { useSettings, type Expert, type ModelListing, type ServerExpert } from '@/features/settings/store'
@@ -28,6 +27,7 @@ import { useResourceLibrary, type ResourceLibraryEntry } from '@/features/settin
 import { ResourceGroup } from '../ResourceGroup'
 import { TagBadges } from '../TagFilter'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
+import { ResourceTextField, ResourceTextareaField } from '../ResourceForm'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ExpertDetails } from '../ResourceItems'
 import { ManageInMain, RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
@@ -190,38 +190,22 @@ function ExpertDialog({
   const isNew = expert === null
   const id = form.id.trim().toLowerCase()
   const idOk = /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) && (!isNew || !existing.includes(id))
-  const valid = idOk && Boolean(form.name.trim() && form.prompt.trim())
   const modelItems = { [FOLLOW]: t('settings.experts.followDefault'), ...Object.fromEntries(models.map((model) => [model.id, model.display_name])) }
   return (
     <ResourceDialog
       title={t(isNew ? 'settings.experts.addLocal' : 'settings.experts.editLocal')}
       successText={t('settings.common.savedNextSession')}
       onClose={onClose}
-      valid={valid}
+      validateFields
+      valid={isNew || idOk}
       onSave={() => onSave({ ...form, id })}
     >
       <div className="grid grid-cols-2 gap-4">
-        <Field>
-          <FieldLabel htmlFor="e-id">{t('settings.experts.name')}</FieldLabel>
-          <Input
-            id="e-id"
-            value={form.id}
-            placeholder={t('settings.experts.namePlaceholder')}
-            disabled={!isNew}
-            aria-invalid={form.id !== '' && !idOk ? true : undefined}
-            onChange={(e) => setForm({ ...form, id: e.target.value })}
-          />
-          <FieldDescription>{t('settings.experts.nameHint')}</FieldDescription>
-          {form.id !== '' && !idOk && (
-            <p role="alert" className="text-xs text-destructive">
-              {t('settings.experts.nameInvalid')}
-            </p>
-          )}
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="e-name">{t('settings.experts.displayName')}</FieldLabel>
-          <Input id="e-name" value={form.name} placeholder={t('settings.experts.displayNamePlaceholder')} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        </Field>
+        <ResourceTextField id="e-id" label={t('settings.experts.name')} value={form.id} disabled={!isNew}
+          issue={!idOk ? t('settings.experts.nameInvalid') : undefined} immediate={Boolean(form.id)} hint={t('settings.experts.nameHint')}
+          placeholder={t('settings.experts.namePlaceholder')} onChange={event => setForm({ ...form, id: event.target.value })} />
+        <ResourceTextField id="e-name" label={t('settings.experts.displayName')} value={form.name}
+          placeholder={t('settings.experts.displayNamePlaceholder')} onChange={event => setForm({ ...form, name: event.target.value })} />
       </div>
       <Field>
         <FieldLabel htmlFor="e-desc">{t('settings.experts.description')}</FieldLabel>
@@ -247,17 +231,8 @@ function ExpertDialog({
           </SelectContent>
         </Select>
       </Field>
-      <Field>
-        <FieldLabel htmlFor="e-prompt">{t('settings.experts.systemPrompt')}</FieldLabel>
-        <Textarea
-          id="e-prompt"
-          value={form.prompt}
-          placeholder={t('settings.experts.systemPromptPlaceholder')}
-          rows={8}
-          onChange={(e) => setForm({ ...form, prompt: e.target.value })}
-        />
-        <FieldDescription>{t('settings.experts.systemPromptHint')}</FieldDescription>
-      </Field>
+      <ResourceTextareaField id="e-prompt" label={t('settings.experts.systemPrompt')} value={form.prompt} rows={8}
+        placeholder={t('settings.experts.systemPromptPlaceholder')} onChange={event => setForm({ ...form, prompt: event.target.value })} />
       {(['whitelist', 'blacklist'] as const).map(key => <Field key={key}>
         <FieldLabel htmlFor={'e-' + key}>{t('settings.liveResources.' + key)}</FieldLabel>
         <ToolNamesInput id={'e-' + key} names={form.builtin_tools[key] ?? []} change={names => setForm({ ...form, builtin_tools: { ...form.builtin_tools, [key]: names } })} />

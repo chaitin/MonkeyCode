@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号正文读写及图片读取、版本与权限快照、共享 Markdown 编辑器和目录导航。
+ * [INPUT]: 依赖账号正文读写及图片读取、版本与权限快照、共享 Markdown 编辑器、提交校验与目录导航。
  * [OUTPUT]: 提供原地新建与编辑、专注模式、视图与导入菜单、保存及草稿离开确认。
  * [POS]: 知识库正文区域的编辑边界；固定操作栏，正文填满剩余空间，冲突保留原稿和读取版本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,6 +15,7 @@ import { Textarea } from '@monkeyai/ui/components/textarea'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
+import { useFormValidation } from '@/shared/ui/useFormValidation'
 import { MarkdownEditor, type MarkdownEditorMode } from '@/shared/markdown/MarkdownEditor'
 import { readKnowledgeFile, type KnowledgeClient } from '@/services/knowledge-bases'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
@@ -73,9 +74,22 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
   const plain = isPlainKnowledgeDocument(draft)
   const usage = `${(bytes / 1024).toFixed(1)} / ${KNOWLEDGE_DOCUMENT_MAX_BYTES / 1024} KiB`
   const disabled = busy || importing || state.loading
-  const valid = writeAllowed && Boolean(draft.title.trim() && draft.content.trim()) && bytes <= KNOWLEDGE_DOCUMENT_MAX_BYTES && (!documentId || Boolean(state.data))
-  async function save() {
-    if (!valid || disabled || state.error || sending.current || pendingLeave) return
+  const { field, reportInvalid } = useFormValidation(documentId ?? id)
+  const titleIssue = draft.title.trim() ? undefined : t('settings.resources.fieldRequired', { field: t('settings.knowledgeBases.title') })
+  const oversized = bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES
+  const contentIssue = oversized ? t('settings.knowledgeBases.contentLimit') : !draft.content.trim() ? t('settings.resources.fieldRequired', { field: t('settings.knowledgeBases.content') }) : undefined
+  const titleField = field('kb-doc-title', titleIssue)
+  const contentField = field('kb-doc-content', contentIssue, oversized)
+  const contentDescription = [contentField.props['aria-describedby'], 'kb-doc-usage'].filter(Boolean).join(' ')
+  const saveDisabled = disabled || !writeAllowed || Boolean(state.error) || Boolean(documentId && !state.data)
+  async function save(form: HTMLFormElement) {
+    if (saveDisabled || sending.current || pendingLeave) return
+    if (titleIssue || contentIssue) {
+      const revealSource = !titleIssue && !plain && mode === 'preview'
+      const selector = titleIssue ? '#kb-doc-title' : '#kb-doc-content'
+      reportInvalid(() => form.querySelector<HTMLElement>(selector), revealSource ? () => setMode('source') : undefined)
+      return
+    }
     sending.current = true; setBusy(true); setFailure('')
     try {
       const result = await client.saveDocument(id, { ...draft, title: draft.title.trim(), size_bytes: bytes, ...(!documentId ? { parent_id: parentId ?? null } : versioned ? { expected_revision: state.data!.revision } : {}) }, documentId)
@@ -92,8 +106,8 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
     }
   }
   return <>
-    <form className="knowledge-document-editor" data-view={plain ? 'plain' : mode} aria-label={t(documentId ? 'settings.knowledgeBases.editDocument' : 'settings.knowledgeBases.createDocument')} onSubmit={event => { event.preventDefault(); void save() }} onKeyDown={event => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); event.stopPropagation(); void save() }
+    <form noValidate className="knowledge-document-editor" data-view={plain ? 'plain' : mode} aria-label={t(documentId ? 'settings.knowledgeBases.editDocument' : 'settings.knowledgeBases.createDocument')} onSubmit={event => { event.preventDefault(); void save(event.currentTarget) }} onKeyDown={event => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); event.stopPropagation(); void save(event.currentTarget) }
     }}>
       <div className="knowledge-document-toolbar">
         {navigation ?? <span className="knowledge-breadcrumb">{t(documentId ? 'settings.knowledgeBases.editDocument' : 'settings.knowledgeBases.createDocument')}</span>}
@@ -113,11 +127,12 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
           </DropdownMenu>
           {onFocusChange && <Button type="button" size="icon-sm" variant="ghost" aria-label={t(focused ? 'settings.knowledgeBases.exitFocus' : 'settings.knowledgeBases.focusMode')} title={t(focused ? 'settings.knowledgeBases.exitFocus' : 'settings.knowledgeBases.focusMode')} aria-pressed={focused} onClick={onFocusChange}><HugeiconsIcon icon={focused ? ArrowShrinkIcon : ArrowExpandIcon} size={16} /></Button>}
           <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => requestLeave(onClose)}>{t('settings.common.cancel')}</Button>
-          <Button type="submit" size="sm" title={t(documentId ? versioned ? 'settings.knowledgeBases.documentEditHint' : 'settings.knowledgeBases.documentLegacyEditHint' : 'settings.knowledgeBases.writeHint')} disabled={!valid || disabled || Boolean(state.error)}>{busy && <Spinner />}{t(busy ? 'settings.common.saving' : 'settings.common.save')}</Button>
+          <Button type="submit" size="sm" title={t(documentId ? versioned ? 'settings.knowledgeBases.documentEditHint' : 'settings.knowledgeBases.documentLegacyEditHint' : 'settings.knowledgeBases.writeHint')} disabled={saveDisabled}>{busy && <Spinner />}{t(busy ? 'settings.common.saving' : 'settings.common.save')}</Button>
         </div>
       </div>
       <div className="knowledge-editor-heading">
-        <Textarea id="kb-doc-title" rows={1} aria-label={t('settings.knowledgeBases.title')} placeholder={t('settings.knowledgeBases.titlePlaceholder')} value={draft.title} maxLength={200} disabled={disabled} readOnly={!writeAllowed} onChange={event => setDraft(value => ({ ...value, title: event.target.value.replace(/[\r\n]+/g, ' ') }))} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); document.getElementById('kb-doc-content')?.focus() } }} required />
+        <Textarea {...titleField.props} rows={1} aria-label={t('settings.knowledgeBases.title')} placeholder={t('settings.knowledgeBases.titlePlaceholder')} value={draft.title} maxLength={200} disabled={disabled} readOnly={!writeAllowed} onChange={event => setDraft(value => ({ ...value, title: event.target.value.replace(/[\r\n]+/g, ' ') }))} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); document.getElementById('kb-doc-content')?.focus() } }} required />
+        {titleField.error}
       </div>
       <span id="kb-doc-usage" className="sr-only">{usage}</span>
       <input ref={fileRef} type="file" className="hidden" accept=".md,.markdown,.txt,text/plain,text/markdown" onChange={event => {
@@ -130,10 +145,10 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
       {!writeAllowed && <p className="knowledge-editor-error" role="alert">{t('settings.knowledgeBases.writeForbidden')}</p>}
       {failure && <p className="knowledge-editor-error" role="alert">{failure}</p>}
       {fileError && <p className="knowledge-editor-error" role="alert">{t('settings.knowledgeBases.fileInvalid')}</p>}
-      {bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES && <p className="knowledge-editor-error" role="alert">{t('settings.knowledgeBases.contentLimit')}</p>}
+      {contentField.props['aria-invalid'] && <p id="kb-doc-content-error" className="knowledge-editor-error" role="alert">{contentIssue}</p>}
       {state.error ? <KnowledgeError error={state.error} onRetry={state.refresh} /> : state.loading ? <KnowledgeLoading documents /> :
-        plain ? <Textarea id="kb-doc-content" aria-label={t('settings.knowledgeBases.content')} aria-describedby="kb-doc-usage" aria-invalid={bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES || undefined} readOnly={disabled || !writeAllowed} value={draft.content} onChange={event => setDraft(value => ({ ...value, content: event.target.value }))} className="knowledge-editor-plain" />
-          : <MarkdownEditor view={{ mode, onChange: setMode }} images={images} fill id="kb-doc-content" label={t('settings.knowledgeBases.content')} describedBy="kb-doc-usage" invalid={bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES} disabled={disabled || !writeAllowed} value={draft.content} onChange={content => setDraft(value => ({ ...value, content }))} labels={key => t('settings.knowledgeBases.editor.' + key)} />}
+        plain ? <Textarea id="kb-doc-content" aria-label={t('settings.knowledgeBases.content')} aria-describedby={contentDescription} aria-invalid={contentField.props['aria-invalid']} readOnly={disabled || !writeAllowed} value={draft.content} onChange={event => setDraft(value => ({ ...value, content: event.target.value }))} className="knowledge-editor-plain" />
+          : <MarkdownEditor view={{ mode, onChange: setMode }} images={images} fill id="kb-doc-content" label={t('settings.knowledgeBases.content')} describedBy={contentDescription} invalid={contentField.props['aria-invalid']} disabled={disabled || !writeAllowed} value={draft.content} onChange={content => setDraft(value => ({ ...value, content }))} labels={key => t('settings.knowledgeBases.editor.' + key)} />}
     </form>
     <AlertDialog open={Boolean(pendingLeave)} onOpenChange={open => { if (!open) { pendingLeaveRef.current?.cancel?.(); pendingLeaveRef.current = null; setPendingLeave(null) } }}><AlertDialogContent>
       <AlertDialogHeader><AlertDialogTitle>{t('settings.knowledgeBases.discardTitle')}</AlertDialogTitle><AlertDialogDescription>{t('settings.knowledgeBases.discardHint')}</AlertDialogDescription></AlertDialogHeader>

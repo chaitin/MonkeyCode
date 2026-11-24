@@ -29,8 +29,8 @@
 
 - `expertavatar.go`：个人专家头像 data URL 校验，复用 store 的完整图片校验；保存前查询服务端能力，旧服务端或存储不可用时拒绝写入。
 - `expertavatar_test.go`：验证头像创建、保留、替换、移除、版本锁、坏输入与不支持头像的服务端零写入。
-- `resourceinput.go`：资源字段白名单与输入校验；保存和专家导入共用，保留省略与 null 的区别。个人连接器仅在调用方传入布尔值时转发 skip_tls_verify。
-- `resourceinput_test.go`：验证个人连接器新建与更新保留 TLS 开关的缺省、开启和关闭，拒绝非法类型。
+- `resourceinput.go`：保存和专家导入共用资源字段白名单与校验，区分省略与 null。拒绝空白规则正文，保留有效正文原文。个人连接器仅在调用方传入布尔值时转发 skip_tls_verify。
+- `resourceinput_test.go`：验证规则新建与更新拒绝空白正文、保留 Markdown 原文。验证连接器 TLS 开关的缺省、开启、关闭与非法类型。
 - `resourcepreview.go`：技能及专家公开清单的校验、依赖投影和多语言字段；与所有者编辑详情分开。
 
 - `design.go`：设计资源 config 读取与短期 token；config 与 token 都用服务端固定控制面路径（token 不读 config，服务端没有 config 接口时仍能签发 hub token），资源请求用 config 返回的 base；缓存 30 秒提前刷新、同目标 singleflight，切账号即失效。token 的命中/刷新/合并/签发/失败各写一行 `design resources:` 诊断，另记 `machine_id + target` 的请求体与失败时的响应正文（经 `RequestOptions.CaptureErrorBody`，压缩截断到 512 字，与 device register 口径一致）；不含 token、OAuth 或会话内容。 401 与 403 分别报告登录失效与权限不足，均清除该目标旧 token。

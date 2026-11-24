@@ -215,6 +215,7 @@ export default {
     ratingValue: '{{value}} of 5',
     ratingClear: 'Clear rating',
     content: 'Details',
+    contentRequired: 'Enter feedback or attach a screenshot.',
     contentPlaceholder: 'What happened? What would you like instead?',
     images: {
       label: 'Screenshots',

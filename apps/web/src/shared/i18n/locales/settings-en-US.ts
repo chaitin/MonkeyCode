@@ -551,7 +551,7 @@ export const settingsEn = {
     edit: 'Edit rule',
     content: 'Rule content',
     hint: 'Tell your assistant how you want it to work, such as which language to use, leading with conclusions or following project conventions. Enable frequently used rules by default. Required rules always apply.',
-    placeholder: 'Reply in English.\nStart with the conclusion, then explain the reasoning.',
+    placeholder: 'For example, start with the conclusion, then explain the reasoning.',
     teamTitle: 'Team rules',
     mineTitle: 'My rules',
     mineHint: 'Choose for each conversation.',
