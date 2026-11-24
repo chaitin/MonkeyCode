@@ -84,6 +84,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   summariesEnabled = true,
   completed = false,
   initiallyOpen = false,
+  restoreCalls,
   searchSelection,
   onHistoryOpenChange,
 }: {
@@ -111,6 +112,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   summariesEnabled?: boolean
   completed?: boolean
   initiallyOpen?: boolean
+  restoreCalls?: readonly string[]
   searchSelection?: object
   onHistoryOpenChange?: (open: boolean) => void
 }) {
@@ -156,6 +158,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             onOpenBrowser={onOpenBrowser}
             summariesEnabled={summariesEnabled}
             embedded={foldHistory}
+            restoreCalls={restoreCalls}
           />
         )
       }
@@ -260,6 +263,7 @@ function ExecutionTrace({
   lastPartIndex,
   summariesEnabled,
   embedded,
+  restoreCalls,
   cwd,
   sessionId,
   onOpenWorkspaceFile,
@@ -274,6 +278,7 @@ function ExecutionTrace({
   lastPartIndex: number
   summariesEnabled: boolean
   embedded: boolean
+  restoreCalls?: readonly string[]
   cwd: string
   sessionId?: string
   onOpenWorkspaceFile?: OpenWorkspaceFile
@@ -283,8 +288,9 @@ function ExecutionTrace({
   const executing = running && current
   // 思考长出工具时保留同一个组件；后续工具追加复用视口，避免滚动位置重置。
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
-  const [expanded, setExpanded] = useState<boolean | undefined>(undefined)
-  const [programs, setPrograms] = useState<Record<string, boolean>>({})
+  const restoring = restoreCalls && block.steps.some(({ part }) => part.type === 'tool_call' && restoreCalls.includes(part.toolCallId))
+  const [expanded, setExpanded] = useState<boolean | undefined>(restoring || undefined)
+  const [programs, setPrograms] = useState<Record<string, boolean>>(restoring ? Object.fromEntries(restoreCalls!.map(id => [id, true])) : {})
   const manualOpen = expanded ?? (executing && !pureThought)
   useEffect(() => { if (!executing && pureThought) setExpanded(undefined) }, [executing, pureThought])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
@@ -323,6 +329,7 @@ function ExecutionTrace({
                 programAutoExpanded={program && programs[call.id] === undefined && !summariesEnabled && children.length > 1}
                 onProgramOpenChange={program ? next => setPrograms({ ...programs, [call.id]: next }) : undefined}
                 nestedCalls={children}
+                restoreCalls={restoreCalls}
               />
             )}
           </li>
@@ -374,9 +381,9 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
   )
 }
 
-function ToolStep({ call, tasks, taskSubjects, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, programAutoExpanded = false, onProgramOpenChange, nestedCalls = [], summariesEnabled = true }: { call: ViewToolCall; tasks?: readonly SessionTask[]; taskSubjects?: ReadonlyMap<string, string>; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; programAutoExpanded?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[]; summariesEnabled?: boolean }) {
+function ToolStep({ restoreCalls, call, tasks, taskSubjects, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, programAutoExpanded = false, onProgramOpenChange, nestedCalls = [], summariesEnabled = true }: { restoreCalls?: readonly string[]; call: ViewToolCall; tasks?: readonly SessionTask[]; taskSubjects?: ReadonlyMap<string, string>; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; programAutoExpanded?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[]; summariesEnabled?: boolean }) {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(restoreCalls?.includes(call.id) ?? false)
   const selection = useContext(ToolSearchContext)
   const searching = selection?.target.toolCallId === call.id
   const [recordShown, setRecordShown] = useState(false)
@@ -444,7 +451,7 @@ function ToolStep({ call, tasks, taskSubjects, running, cwd, sessionId, onOpenWo
   const status = failed ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool" data-active={active || undefined} data-program={program || undefined} data-viewport-expanded={open && !programAutoExpanded || undefined}>
+    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool" data-reading-tool={call.id} data-active={active || undefined} data-program={program || undefined} data-viewport-expanded={open && !programAutoExpanded || undefined}>
       <span className="execution-marker" role="img" data-status={status} title={t('session.executionStatus.' + status)} aria-label={t('session.executionStatus.' + status)}>
         <HugeiconsIcon icon={failed ? Alert02Icon : operationIcon} size={18} strokeWidth={1.6} aria-hidden="true" />
       </span>
@@ -473,7 +480,7 @@ function ToolStep({ call, tasks, taskSubjects, running, cwd, sessionId, onOpenWo
         {(!singleChild || showSingleStep) && hasChildren && <ol className="execution-steps execution-program-steps">
           {nestedCalls.map(child => <li key={child.id} className="execution-step">
             {child.name === 'Agent' || continuedAgentId(child) ? <SubagentStep call={child} running={running} cwd={cwd} sessionId={sessionId} />
-              : <ToolStep call={child} tasks={tasks} taskSubjects={taskSubjects} running={running} cwd={cwd} sessionId={sessionId} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} summariesEnabled={summariesEnabled} />}
+              : <ToolStep restoreCalls={restoreCalls} call={child} tasks={tasks} taskSubjects={taskSubjects} running={running} cwd={cwd} sessionId={sessionId} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} summariesEnabled={summariesEnabled} />}
           </li>)}
         </ol>}
         {hasDetail && (!singleChild || searching || recordShown) && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} recordOnly />}

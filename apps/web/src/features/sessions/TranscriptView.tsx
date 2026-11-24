@@ -27,7 +27,7 @@ import { friendlyError } from '@/shared/errors'
 import { formatBytes } from '@/shared/bytes'
 import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 import type { ComposerHandle } from './composer-types'
-import { ToolSearchContext } from '@/entities/tool-call/ToolSearchContext'
+import { ToolRecordReadingContext, ToolSearchContext } from '@/entities/tool-call/ToolSearchContext'
 import { sessionTaskSubjects } from './task-subjects'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
@@ -48,6 +48,7 @@ import { MessageQuoteCard, messageQuote } from './MessageQuote'
 import { UserMessageBubble } from './UserMessageBubble'
 import { animateMessageArrival } from './message-arrival'
 import { useSendScrollSpace } from './useSendScrollSpace'
+import type { ToolReadingPosition } from './types'
 import { GoalIcon } from './GoalPanel'
 import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { hasReplyActivity, replyActivity } from './reply-activity'
@@ -95,6 +96,32 @@ export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: Vi
 const escapeId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id)
 const rowOf = (scroller: HTMLElement, id: string) => scroller.querySelector<HTMLElement>(`[data-message-id="${escapeId(id)}"]`)
 
+function toolReadingPosition(scroller: HTMLElement, lastRead?: string): ToolReadingPosition | undefined {
+  const bounds = scroller.getBoundingClientRect()
+  const openByMessage = new Map<string, string[]>()
+  let anchor: ToolReadingPosition['anchor']
+  let bestTop = Infinity
+  for (const tool of scroller.querySelectorAll<HTMLElement>('[data-reading-tool][data-viewport-expanded]')) {
+    const viewport = tool.closest<HTMLElement>('.execution-viewport')
+    const messageId = tool.closest<HTMLElement>('[data-message-id]')?.dataset.messageId
+    if (!viewport || !messageId || tool.closest('[hidden], .completed-reply-history[data-closed]')) continue
+    const ids = openByMessage.get(messageId) ?? []
+    for (let node: HTMLElement | null = tool; node; node = node.parentElement?.closest('[data-reading-tool]') ?? null) {
+      if (!ids.includes(node.dataset.readingTool!)) ids.push(node.dataset.readingTool!)
+    }
+    openByMessage.set(messageId, ids)
+    const inner = viewport.getBoundingClientRect(), rect = tool.getBoundingClientRect()
+    const visibleTop = Math.max(rect.top, inner.top, bounds.top)
+    if (visibleTop >= Math.min(rect.bottom, inner.bottom, bounds.bottom)) continue
+    // 先选最近操作过且仍可见的调用；没有明确操作时，按屏幕上最先可读的位置选。
+    const priority = tool.dataset.readingTool === lastRead ? -Infinity : visibleTop
+    if (priority > bestTop) continue
+    bestTop = priority
+    anchor = { messageId, callId: tool.dataset.readingTool!, offset: rect.top - bounds.top, innerScroll: viewport.scrollTop }
+  }
+  return openByMessage.size ? { openByMessage, anchor } : undefined
+}
+
 type ReuseMessage = (message: ViewMessage) => void
 type FilePart = Extract<MessagePart, { type: 'file' }>
 
@@ -121,10 +148,12 @@ function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
   return (
     <StickToBottom key={view.id} className="conversation-transcript relative min-h-0 flex-1" resize={revealed && streaming ? 'smooth' : 'instant'} initial="instant">
       <ToolSearchContext.Provider value={toolSelection}>
+      <ToolRecordReadingContext.Provider value={view.readingMemory?.sessionId === view.id ? view.readingMemory : undefined}>
       <TranscriptContent view={view} revealed={revealed} onReveal={reveal} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} onReuseMessage={onReuseMessage} onQuoteMessage={onQuoteMessage} onViewQuoteSource={onViewQuoteSource} onOpenFeedback={onOpenFeedback} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <ConversationSearch sessionId={view.id} files={files} streamingId={streaming ? view.messages.at(-1)?.id : undefined} />
       <LatestPill view={view} questionShownElsewhere={questionShownElsewhere} />
       <MarkReadOnEnd view={view} />
+      </ToolRecordReadingContext.Provider>
       </ToolSearchContext.Provider>
     </StickToBottom>
   )
@@ -134,6 +163,22 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom, state: scrollState } = useStickToBottomContext()
   useSendScrollSpace(view)
+  const memory = view.readingMemory?.sessionId === view.id ? view.readingMemory : undefined
+  const [restoreTool, setRestoreTool] = useState(() => !view.scrollTarget && view.newerCursor === null ? memory?.tool : undefined)
+  const lastRead = useRef(restoreTool?.anchor?.callId)
+  const rememberInteraction = (event: { target: EventTarget | null }) => {
+    const id = event.target instanceof Element && event.target.closest<HTMLElement>('[data-reading-tool]')?.dataset.readingTool
+    if (id) lastRead.current = id
+  }
+  const latestRange = useRef(false)
+  latestRange.current = view.newerCursor === null && !view.scrollTarget && revealed
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current
+    if (!memory || !scroller) return
+    return () => {
+      if (latestRange.current && scroller.clientHeight) memory.tool = toolReadingPosition(scroller, lastRead.current)
+    }
+  }, [memory, scrollRef])
   useEffect(() => { if (scrollRef.current) return observeScrollActivity(scrollRef.current) }, [scrollRef])
   const hadPreview = useRef(false)
   const previewAnchor = useRef<{ id: string; offset: number } | undefined>(undefined)
@@ -165,7 +210,15 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
     const scroller = scrollRef.current
     if (!scroller) return
     // 已有消息不等后台刷新；只给贴底库和 ResizeObserver 两帧完成初始定位。
-    const align = () => { scroller.scrollTop = scroller.scrollHeight }
+    const align = () => {
+      const anchor = restoreTool?.anchor
+      const tool = anchor && rowOf(scroller, anchor.messageId)?.querySelector<HTMLElement>(`[data-reading-tool="${escapeId(anchor.callId)}"][data-viewport-expanded]`)
+      if (!tool || !anchor) { scroller.scrollTop = scroller.scrollHeight; return }
+      const viewport = tool.closest<HTMLElement>('.execution-viewport[data-active]')
+      if (viewport) viewport.scrollTop = anchor.innerScroll
+      stopScroll()
+      scroller.scrollTop += tool.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset
+    }
     align()
     let frame = requestAnimationFrame(() => {
       align()
@@ -175,7 +228,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       })
     })
     return () => cancelAnimationFrame(frame)
-  }, [revealed, waitingForHistory, view.scrollTarget, scrollRef, onReveal])
+  }, [revealed, waitingForHistory, view.scrollTarget, scrollRef, onReveal, restoreTool, stopScroll])
   const answer = useSessions((s) => s.answer)
   const setMode = useSessions((s) => s.setMode)
   const connected = useSessions((s) => s.ready)
@@ -514,9 +567,12 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   const questionProps: QuestionCardProps | undefined = view.question ? { ask: view.question, renderQuestionDetails, onSubmit: answers => answerQuestion(view.id, answers), onSkip: () => dismissQuestion(view.id) } : undefined
   return (
     <>
-    <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-history-reveal chat-column flex flex-col gap-4 py-6" data-transcript-revealed={revealed} aria-busy={!revealed || undefined} onClickCapture={event => {
+    <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-history-reveal chat-column flex flex-col gap-4 py-6" data-transcript-revealed={revealed} data-restoring-call={!revealed && Boolean(restoreTool) || undefined} aria-busy={!revealed || undefined} onPointerDownCapture={rememberInteraction} onFocusCapture={rememberInteraction} onWheelCapture={rememberInteraction} onClickCapture={event => {
       // 手动查看内容时退出贴底，不能把列表的高度动画抵消成整页向上滚动。
-      if ((event.target as Element).closest('[data-slot="collapsible-trigger"], summary')) stopScroll()
+      if ((event.target as Element).closest('[data-slot="collapsible-trigger"], summary')) {
+        stopScroll()
+        if (restoreTool) { setRestoreTool(undefined); if (memory) memory.tool = undefined }
+      }
     }}>
       <div ref={topRef} className="chat-sentinel" aria-hidden="true" />
       {revealed && (view.loading === 'older' || view.loading === 'latest' || view.loading === 'jump') && (
@@ -552,6 +608,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
             index={i}
             messageId={m.id}
             arrivalId={arrival?.id}
+            restoreCalls={restoreTool?.openByMessage.get(m.id)}
             template={m.id === firstUserId ? template : undefined}
             previousAt={view.messages[i - 1]?.at}
             continued={view.messages[i + 1]?.origin?.type === 'steer'}
@@ -771,6 +828,7 @@ function LatestPill({ view, questionShownElsewhere }: { view: SessionView; quest
 }
 
 interface MessageRowProps {
+  restoreCalls?: readonly string[]
   sessionId: string
   index: number
   messageId: string
@@ -954,7 +1012,7 @@ function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view:
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, inlineGeneratedImages, imageCalls, imageGroupKey, selectedImageId, onSelectImage, videoCalls, videoGroupKey, selectedVideoId, onSelectVideo, summariesEnabled, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, inlineGeneratedImages, imageCalls, imageGroupKey, selectedImageId, onSelectImage, videoCalls, videoGroupKey, selectedVideoId, onSelectVideo, summariesEnabled, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
   const { t } = useTranslation()
   const memory = useSessions(s => { const m = s.views[sessionId]?.readingMemory; return m?.sessionId === sessionId ? m : undefined })
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -1014,7 +1072,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
                 onBeforeToggle?.(); setStepsState('loading')
                 void readSteps(sessionId, messageId).then(() => setStepsState('opened'), () => setStepsState('failed'))
               }}>{t(stepsState === 'failed' ? 'session.retry' : stepsState === 'loading' ? 'session.loading' : 'session.executionProcess')}</Button>}
-              <AssistantMessage initiallyOpen={Boolean(memory?.expanded.has(messageId)) || stepsState === 'loading' || stepsState === 'opened'} sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={rememberHistory} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} videoCalls={videoCalls} selectedVideoId={selectedVideoId} onSelectVideo={videoGroupKey ? videoId => onSelectVideo(videoGroupKey, videoId) : undefined} summariesEnabled={summariesEnabled} />
+              <AssistantMessage restoreCalls={restoreCalls} initiallyOpen={Boolean(restoreCalls || memory?.expanded.has(messageId)) || stepsState === 'loading' || stepsState === 'opened'} sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={rememberHistory} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} videoCalls={videoCalls} selectedVideoId={selectedVideoId} onSelectVideo={videoGroupKey ? videoId => onSelectVideo(videoGroupKey, videoId) : undefined} summariesEnabled={summariesEnabled} />
               {deliveries.length > 0 && <DeliverableCards deliveries={deliveries} sessionId={sessionId} cwd={cwd} onOpenFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} />}
             </AssistantMessageBoundary>
           </div>

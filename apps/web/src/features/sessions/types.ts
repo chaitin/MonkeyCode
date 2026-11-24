@@ -104,9 +104,14 @@ export interface LocalSubmission {
   upload?: { index: number; count: number; sent: number; total: number }
 }
 
+export interface ToolReadingPosition {
+  openByMessage: Map<string, string[]>
+  anchor?: { messageId: string; callId: string; offset: number; innerScroll: number }
+}
+
 export interface SessionView {
-  // 折叠步骤跟随缓存视图；切换会话不恢复上次离开时的滚动位置。
-  readingMemory?: { sessionId: string; expanded: Set<string> }
+  // 只复用本会话的发送留白和正在看的调用，普通历史滚动仍从最新页打开。
+  readingMemory?: { sessionId: string; expanded: Set<string>; sendSpaceId?: string; tool?: ToolReadingPosition; fullRecords?: Set<string> }
   readingSupported?: boolean
   readingPreview?: { id?: string; role: string; text: string }[]
   deliveries?: import('@monkeyai/protocol').SessionDelivery[]

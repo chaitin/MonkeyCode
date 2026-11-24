@@ -111,6 +111,11 @@
 .execution-motion.is-open {
   grid-template-rows: 1fr;
 }
+/* 切回时在淡入前按已展开详情的真实高度定位，不重播展开动画。 */
+[data-restoring-call] .execution-motion {
+  grid-template-rows: 1fr;
+  transition: none;
+}
 /* clip 不建立滚动容器，详情里的滚轮才能滚到执行过程；hidden 会把滚轮吃掉。0fr 收起仍靠它裁切。 */
 .execution-motion > .execution-reveal {
   min-width: 0;

@@ -517,7 +517,8 @@ export const useSessions = create<SessionsState>((set, get) => {
         for (let attempt = 0; attempt < HISTORY_READ_ATTEMPTS; attempt++) {
           const compact = !messageId && mode !== 'jump' && !get().views[id]?.searchMatch
           const reading = !get().views[id]?.messages.length && mode === 'latest' ? 'open' : 'page'
-          const expanded = Array.from(get().views[id]?.readingMemory?.expanded ?? []).slice(-100)
+          const memory = get().views[id]?.readingMemory
+          const expanded = Array.from(new Set([...(memory?.expanded ?? []), ...(memory?.tool?.openByMessage.keys() ?? [])])).slice(-100)
           const result = await clientSessionReads.request<SessionHistoryPage | { readingPreview: NonNullable<SessionView['readingPreview']> }>(agent, '_monkeyai/session/messages', {
             sessionId: id,
             limit: HISTORY_PAGE_SIZE,

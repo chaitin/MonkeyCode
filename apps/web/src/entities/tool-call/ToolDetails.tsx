@@ -10,7 +10,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
 import { ArrowRight01Icon, File01Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
-import { ToolSearchContext } from './ToolSearchContext'
+import { ToolRecordReadingContext, ToolSearchContext } from './ToolSearchContext'
 import { toolRecordRange } from './tool-search'
 import { BrowserToolDetails } from './BrowserToolDetails'
 import { fetchToolDetail, fetchToolOutput } from './output'
@@ -72,16 +72,20 @@ function ToolParameters({ input, title }: { input: unknown; title?: ReactNode })
   )
 }
 
-function ToolText({ text, prose = false, search }: { text: string; prose?: boolean; search?: { callId: string; range?: [number, number] } }) {
+function ToolText({ text, prose = false, search, recordId }: { text: string; prose?: boolean; search?: { callId: string; range?: [number, number] }; recordId?: string }) {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
+  const memory = useContext(ToolRecordReadingContext)
+  const [expanded, setExpanded] = useState(Boolean(recordId && memory?.fullRecords?.has(recordId)))
   useEffect(() => { if (search && !expanded) setExpanded(true) }, [search, expanded])
   const preview = expanded || search ? text : text.slice(0, PREVIEW_CHARS).split('\n').slice(0, PREVIEW_LINES).join('\n')
   if (!text) return <p className="tool-empty">{t('tools.emptyContent')}</p>
   return (
     <>
       <pre className={'tool-text select-text' + (prose ? ' tool-prose' : '')} data-search-tool-call={search?.callId} data-search-start={search?.range?.[0]} data-search-end={search?.range?.[1]}>{preview}</pre>
-      {preview.length < text.length && <MoreButton onClick={() => setExpanded(true)} />}
+      {preview.length < text.length && <MoreButton onClick={() => {
+        if (recordId && memory) (memory.fullRecords ??= new Set()).add(recordId)
+        setExpanded(true)
+      }} />}
     </>
   )
 }
@@ -207,7 +211,7 @@ function CallRecord({ call, full, recordCall, recordFull, titled = true }: { cal
   const operation = snapshot(call, full)
   const record = JSON.stringify(recordCall ? { call: snapshot(recordCall, recordFull), operation } : operation, null, 2)
   return <Section title={titled ? t('tools.fullCallRecord') : undefined} copy={record}>
-    <ToolText text={record} search={selection?.target.toolCallId === call.id && selection.target.partKey !== 'label' && !recordCall ? { callId: call.id, range: toolRecordRange(operation, record, selection) } : undefined} />
+    <ToolText text={record} recordId={titled ? undefined : call.id} search={selection?.target.toolCallId === call.id && selection.target.partKey !== 'label' && !recordCall ? { callId: call.id, range: toolRecordRange(operation, record, selection) } : undefined} />
     {recordCall && <OutputNotice call={recordCall} full={recordFull} />}
   </Section>
 }
