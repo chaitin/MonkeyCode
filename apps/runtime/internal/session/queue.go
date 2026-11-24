@@ -22,6 +22,7 @@ var queueIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
 
 // QueueRequest 是 _monkeyai/session/queue 的参数。
 type QueueRequest struct {
+	FileSelections  []store.SourceSelection
 	SessionID       string
 	Action          string
 	ID              string
@@ -255,26 +256,9 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 			}
 		}
 	}
-	for _, quote := range quotes {
-		if request.Action != "add" && request.Action != "update" {
-			break
-		}
-		if quote.SessionID != request.SessionID {
-			return nil, jsonrpc.InvalidParams("invalid_message_quote")
-		}
-		page, err := m.deps.Store.Page(request.SessionID, store.PageOptions{MessageID: quote.MessageID})
-		if err != nil {
-			return nil, jsonrpc.InvalidParams("quote_source_unavailable")
-		}
-		found := false
-		for _, message := range page.Messages {
-			if message.ID == quote.MessageID && message.Role == quote.Role {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, jsonrpc.InvalidParams("quote_source_unavailable")
+	if request.Action == "add" || request.Action == "update" {
+		if _, err := m.resolveQuoteFiles(ctx, request.SessionID, quotes, true, nil); err != nil {
+			return nil, err
 		}
 	}
 	if err := m.deps.Store.Prepare(request.SessionID); err != nil {
@@ -493,6 +477,11 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 		saved := false
 		var stagedFiles *staged
 		sources, err := m.attachmentSources(request.Attachments)
+		if err == nil && len(request.FileSelections) > 0 {
+			var extra []AttachmentSource
+			extra, err = resolveSourceSelections(cwd, request.FileSelections)
+			sources = append(sources, extra...)
+		}
 		if err == nil {
 			stagedFiles, err = stageAttachments(cwd, sources)
 		}

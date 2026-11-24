@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、输入框、发送编排和贴底库，生产 CSS 与隔离预览运行时。
- * [OUTPUT]: 验证真实点击/Enter 发送时气泡动画完整可见、发送后靠上但不贴顶、插队等待和正式回执不弹跳、短回复与插队共用原留白、长回复继续跟随、快速/延迟回执、多行输入收缩、窗口改高与手动退出；历史导航清除留白。
+ * [OUTPUT]: 验证真实点击/Enter 发送时气泡动画完整可见、发送后靠上但不贴顶、收起调用后提问不下移、插队等待和正式回执不弹跳、短回复与插队共用原留白、长回复继续跟随、快速/延迟回执、多行输入收缩、窗口改高与手动退出；历史导航清除留白。
  * [POS]: node apps/web/test/transcript-scroll.browser.mjs；只替换入队应答，不调用模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,10 +34,10 @@ try {
     await input.waitFor()
     await page.evaluate(async () => {
       const { useSessions: store } = await import('/src/features/sessions/store.ts')
-      const { createSessionSender } = await import('/src/features/sessions/submission.ts')
+      const { createSessionSender, reconcileSendArrival } = await import('/src/features/sessions/submission.ts')
       const id = 'preview-session'
       const view = () => store.getState().views[id]
-      const patch = changes => store.setState(state => ({ views: { ...state.views, [id]: { ...state.views[id], ...changes } } }))
+      const patch = changes => store.setState(state => ({ views: { ...state.views, [id]: reconcileSendArrival({ ...state.views[id], ...changes }) } }))
       let slow = false, accept, sequence = 0
       const arrivals = []
       const animate = Element.prototype.animate
@@ -72,6 +72,10 @@ try {
       })) })
       window.transcriptScroll = {
         arrivals,
+        showCall: () => {
+          const call = { id: 'call', name: 'Bash', title: 'Bash', status: 'completed', input: { command: 'pwd', description: '查看核心类型与接口' }, output: Array.from({ length: 50 }, (_, i) => '记录 ' + i).join('\n') }
+          patch({ toolCalls: { call }, messages: [...view().messages, { id: 'running-tools', role: 'assistant', at: Date.now(), parts: [{ type: 'tool_call', toolCallId: call.id }] }] })
+        },
         confirmSteer: () => {
           const [message] = view().queue.messages
           patch({ queue: { paused: false, messages: [] }, messages: [...view().messages, { id: 'confirmed-steer', role: 'user', queueMessageId: message.id, origin: { type: 'steer', state: 'received' }, at: Date.now(), parts: [{ type: 'text', text: message.text }] }] })
@@ -122,7 +126,7 @@ try {
         throw error
       })
     }
-    const padding = () => page.locator('.chat-history-reveal').evaluate(node => parseFloat(getComputedStyle(node).paddingBottom))
+    const bottomSpace = () => page.locator('.chat-history-reveal').evaluate(node => node.getBoundingClientRect().bottom - node.lastElementChild.getBoundingClientRect().top)
     const arrived = async count => {
       const arrivals = await page.evaluate(() => window.transcriptScroll.arrivals)
       if (reducedMotion === 'reduce') { assert.deepEqual(arrivals, []); return }
@@ -150,11 +154,11 @@ try {
     await arrived(1)
     assert.equal(await input.inputValue(), '')
     const sentTop = await userTop()
-    const initialPadding = await padding()
+    const initialSpace = await bottomSpace()
     await page.evaluate(() => window.transcriptScroll.appendReply(1))
     await bottom()
     assert.ok(Math.abs(await userTop() - sentTop) < 3, '短回复在下方展开，不逐字推走新消息')
-    assert.ok(await padding() < initialPadding, '回复占用下方留白，不叠加空白')
+    assert.ok(await bottomSpace() < initialSpace, '回复占用下方留白，不叠加空白')
     const original = page.locator('[data-role="user"][data-message-id]').last()
     const originalId = await original.getAttribute('data-message-id')
     await input.fill('再看看')
@@ -171,7 +175,7 @@ try {
     await page.screenshot({ path: join(output, `${reducedMotion}-anchored.png`), animations: 'disabled' })
     await page.evaluate(() => window.transcriptScroll.appendReply())
     await bottom()
-    assert.equal(await padding(), 24, '长回复填满留白后恢复普通底边距')
+    assert.equal(await bottomSpace(), 24, '长回复填满留白后恢复普通底边距')
     await up()
     await keepsReading()
 
@@ -181,15 +185,14 @@ try {
     await page.evaluate(() => window.transcriptScroll.slow())
     await page.locator('.composer-send').click()
     await page.waitForFunction(() => Boolean(window.transcriptScroll.submission()))
-    await anchored()
-    await arrived(2)
-    assert.equal(await page.locator('[data-message-id^="submission:"]').count(), 1)
-    await up()
-    const reading = await position()
+    await settle()
+    await arrived(1)
+    assert.equal(await page.locator('[data-message-id^="submission:"]').count(), 0)
+    assert.ok(await page.locator('.pending-item[role="status"]').isVisible())
     await page.evaluate(() => window.transcriptScroll.accept())
     await page.waitForFunction(() => !window.transcriptScroll.submission())
-    await settle()
-    assert.ok(Math.abs(await position() - reading) < 2, '迟到回执不能再次覆盖用户的上翻')
+    await anchored()
+    await arrived(2)
 
     // 连续发送重新预留阅读空间；点击和 Enter 走同一行为，改高窗口也保留上方间距。
     await page.evaluate(() => window.transcriptScroll.idle())
@@ -210,7 +213,22 @@ try {
       const row = node.querySelector('[data-message-id="history-2"]')
       return row && Math.abs(row.getBoundingClientRect().top - node.getBoundingClientRect().top - 12) < 3
     })
-    assert.equal(await padding(), 24, '历史导航不保留发送留白')
+    assert.equal(await bottomSpace(), 24, '历史导航不保留发送留白')
+    await page.evaluate(() => window.transcriptScroll.idle())
+    await input.fill('查看项目代码结构')
+    await input.press('Enter')
+    await anchored()
+    await page.evaluate(() => window.transcriptScroll.showCall())
+    const call = page.locator('[data-message-id="running-tools"] button.execution-tool-trigger')
+    await call.click({ trial: true })
+    const before = await userTop()
+    await call.click()
+    await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('.execution-viewport')).maxHeight) > 208)
+    await call.click()
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.execution-viewport')).maxHeight === '208px')
+    await settle()
+    const after = await userTop()
+    assert.ok(Math.abs(after - before) < 3, '收起调用不推低已上移的提问：' + before + ' → ' + after)
     assert.deepEqual(errors, [])
     await page.screenshot({ path: join(output, `${reducedMotion}.png`), animations: 'disabled' })
     await page.close()

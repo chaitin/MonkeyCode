@@ -1,19 +1,18 @@
 /**
  * [INPUT]: 依赖宿主 browser 持续批注与草稿回执、能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，附件修改切回原标签并等待浮层退场和原生视图恢复后打开同一编辑框；截图完成通知不遮挡原生网页，外部打开失败只提示且隔离迟到回执，不替换内置页面；地址栏前的四角选框加光标批注入口与点选/拖动提示，提示完全关闭且原生视图恢复后才开启；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可打开系统浏览器、进入连接管理及手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
- * [POS]: workspace 浏览器入口；本地文件页可返回调用方提供的源码入口，离开该文件后隐藏；绝对路径复用共享转换，起始页不将其发送到搜索引擎。
+ * [OUTPUT]: 提供 BrowserPane，附件修改切回原标签并等待浮层退场和原生视图恢复后打开同一编辑框；截图完成通知不遮挡原生网页，外部打开失败只提示且隔离迟到回执，不替换内置页面；地址栏前的四角选框加光标批注入口与点选/拖动提示，提示完全关闭且原生视图恢复后才开启；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入回执只在原会话、原生标签实例和站点显示，手动刷新绑定点击时的文档，已写入后的中断提示先核对账号，不替换页面；登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可打开系统浏览器、进入连接管理及手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
+ * [POS]: workspace 浏览器入口；本地文件页可返回调用方提供的源码入口，离开该文件后隐藏；首页搜索框与地址栏共用输入判断，只搜索关键词，不将本机路径发送到搜索引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { CursorRectangleSelection01Icon, Globe02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
-import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
+import { browserUrl, type ChromeImportProfile, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
-import { errorMessage } from '@/shared/errors'
 import { inspirationLogo, inspirationLogoBackground, inspirationRegion, inspirationSiteMark, inspirationSites, inspirationWindow, INSPIRATION_CATEGORY_ORDER, INSPIRATION_VISIBLE_COUNT, type InspirationCategoryId, type InspirationRegion, type InspirationSite } from './browser-inspiration'
 import { BrowserLoginOffer, BrowserChrome } from './BrowserChrome'
 import { renderBrowserAnnotation, annotationError } from '@/entities/image-preview/browser-annotation'
@@ -24,6 +23,28 @@ import type { BrowserAnnotationEditRequest } from './store'
 export interface BrowserAnnotationActions { available: boolean; find(id: string): FileAttachment | undefined; save(file: FileAttachment): boolean; remove?(ids: string[]): boolean; send?(ids: string[]): Promise<boolean> }
 
 const MAX_BROWSER_TABS = 16
+
+// 只保留已改变登录状态的回执，不保留网址路径、配置名或 Cookie。切页和面板卸载不丢失迟到的回执。
+type ImportReceipt = 'partial' | 'interrupted' | 'imported'
+const importReceipts = new Map<string, { notice: ImportReceipt; tabInstanceId: string }>()
+const pendingReceiptTabs = new Map<symbol, string>()
+const receiptListeners = new Set<() => void>()
+function subscribeReceipts(listener: () => void) {
+  receiptListeners.add(listener)
+  return () => { receiptListeners.delete(listener) }
+}
+function forgetTabReceipts(instance?: string) {
+  if (!instance) return
+  for (const [request, tab] of pendingReceiptTabs) if (tab === instance) pendingReceiptTabs.delete(request)
+  for (const [key, receipt] of importReceipts) if (receipt.tabInstanceId === instance) importReceipts.delete(key)
+  for (const listener of receiptListeners) listener()
+}
+function rememberReceipt(key: string, receipt?: { notice: ImportReceipt; tabInstanceId: string }) {
+  importReceipts.delete(key)
+  if (receipt) importReceipts.set(key, receipt)
+  if (importReceipts.size > 64) importReceipts.delete(importReceipts.keys().next().value!)
+  for (const listener of receiptListeners) listener()
+}
 
 export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, onManageBrowser, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel, annotation, annotationEdit, onAnnotationEditHandled, fileSource }: {
   scope: WorkspaceScope
@@ -66,13 +87,32 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const [error, setError] = useState<string | null>(null)
   const externalOpenEpoch = useRef(0)
   const [bookmarked, setBookmarked] = useState(false)
-  const [chromeOffer, setChromeOffer] = useState<string>()
+  const [chromeOffer, setChromeOffer] = useState(false)
+  const [chooser, setChooser] = useState<{ profiles: ChromeImportProfile[]; selected: string } | null>(null)
   const [importing, setImporting] = useState(false)
+  const [importNotice, setImportNotice] = useState('')
+  const importRequest = useRef<symbol | null>(null)
   const [tabs, setTabs] = useState<{ id: string; title: string }[]>([{ id: 'main', title: '' }])
   const tabsRef = useRef(tabs)
   const setTabList = (next: typeof tabs) => { tabsRef.current = next; setTabs(next) }
   const [activeTab, setActiveTab] = useState('main')
+  const receiptKey = JSON.stringify([scope.accountId, scope.sessionId, activeTab, state?.tabInstanceId, state?.url && /^https?:/.test(state.url) ? new URL(state.url).origin : null])
+  const receipt = useSyncExternalStore(subscribeReceipts, () => importReceipts.get(receiptKey))
+  const priorReceipt = useRef<typeof receipt>(undefined)
+  const refreshingReceipt = useRef<symbol | null>(null)
+  const [refreshFailure, setRefreshFailure] = useState<typeof receipt>(undefined)
+  // 用户回到原站点再点导入时，先到的占用提示不能盖住随后到达的实际写入结果。
+  const showReceipt = !chooser && receipt && (!importNotice || (importNotice === 'busy' && receipt !== priorReceipt.current))
+  const shownNotice = showReceipt ? receipt.notice : importNotice
+  const clearNotice = () => { setImportNotice(''); if (showReceipt) rememberReceipt(receiptKey) }
   useEffect(() => () => { externalOpenEpoch.current += 1 }, [scope.accountId, scope.sessionId, active, activeTab, state?.url])
+  useLayoutEffect(() => {
+    setImporting(false)
+    setImportNotice('')
+    setChooser(null)
+    setRefreshFailure(undefined)
+    return () => { importRequest.current = null; refreshingReceipt.current = null }
+  }, [scope.accountId, scope.sessionId, active, activeTab, state?.url, state?.documentId, state?.tabInstanceId])
   const navigated = useRef<number | null>(null)
   const scopeKey = JSON.stringify([scope.accountId, scope.sessionId])
   const [restored, setRestored] = useState<{ scope: string; ok: boolean } | null>(null)
@@ -86,7 +126,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const tabStates = useRef(new Map<string, BrowserState>())
   const pendingFocus = useRef(false)
   const separateTabs = useRef(false)
-  const canImportCookies = host.features?.chromeImport !== false && !!host.browser?.importChromeCookies
+  const canImportCookies = !!state?.tabInstanceId && !!state.documentId && host.features?.chromeImport !== false && !!host.browser?.importChromeCookies
   const visibleContent = activeTab === 'main' ? content : undefined
   const visibleSidebar = activeTab === 'main' ? sidebar : undefined
   const displayTabs = content ? tabs.map(tab => tab.id === 'main' ? { ...tab, title: contentTitle?.trim() || '设计预览' } : tab) : tabs
@@ -99,7 +139,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const dismissLoginOffer = () => {
     pendingLoginOffer.current = null
     loginOfferEpoch.current += 1
-    setChromeOffer(undefined)
+    setChromeOffer(false)
   }
   const closeLoginOffer = () => {
     loginOfferDismissed.current = true
@@ -111,8 +151,8 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     if (host.features?.chromeImport === false || !host.browser?.chromeProfile) return
     const epoch = loginOfferEpoch.current
     void host.browser.chromeProfile().then(offer => {
-      if (epoch !== loginOfferEpoch.current || !offer.available) return
-      setChromeOffer(offer.name)
+      if (epoch !== loginOfferEpoch.current || !offer.profiles?.length) return
+      setChromeOffer(true)
     }).catch(() => {})
   }
   useEffect(() => {
@@ -183,6 +223,9 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     if (next.accountId !== scope.accountId || next.sessionId !== scope.sessionId) return
     const tabId = next.tabId || 'main'
     if (closed) {
+      forgetTabReceipts(next.tabInstanceId)
+      const live = tabStates.current.get(tabId)?.tabInstanceId
+      if (live && next.tabInstanceId && live !== next.tabInstanceId) return
       if (restoring.current) closedDuringRestore.current.add(tabId)
       removeTab(tabId)
       return
@@ -246,8 +289,9 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     dismissLoginOffer()
   }, [visibleContent])
   const navigate = async (input: string, navigationId?: number, fromAddress = false) => {
+    if (fromAddress && !input.trim()) return
     try {
-      const normalized = browserUrl(input)
+      const normalized = browserUrl(fromAddress ? addressOrSearch(input.trim()) : input)
       const tabId = activeTabRef.current
       const previous = canonicalBrowserUrl(tabStates.current.get(tabId)?.url)
       const offerAfterLoad = fromAddress && /^https?:/.test(normalized) && normalized !== previous && host.features?.chromeImport !== false && !!host.browser?.chromeProfile
@@ -256,7 +300,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
       if (offerAfterLoad) {
         pendingLoginOffer.current = null
         loginOfferEpoch.current += 1
-        setChromeOffer(undefined)
+        setChromeOffer(false)
       }
       const next = await host.browser.navigate(targetRef.current, normalized, navigationId)
       if (offerAfterLoad && activeTabRef.current === tabId) pendingLoginOffer.current = { tabId, requested: normalized, previous, seenLoading: next.loading }
@@ -291,6 +335,23 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
       .then(accept)
       .catch(() => setError('host'))
   }
+  const refreshReceipt = async () => {
+    if (!active || visibleContent || !showReceipt || !state?.documentId || !host.browser.reloadDocument || refreshingReceipt.current) return
+    const request = Symbol()
+    refreshingReceipt.current = request
+    setRefreshFailure(undefined)
+    try {
+      const refreshed = await host.browser.reloadDocument(targetRef.current, state.url, state.documentId)
+      if (refreshed && importReceipts.get(receiptKey) === receipt) {
+        if (refreshingReceipt.current === request) setImportNotice('')
+        rememberReceipt(receiptKey)
+      } else if (!refreshed && refreshingReceipt.current === request) setRefreshFailure(receipt)
+    } catch {
+      if (refreshingReceipt.current === request) setRefreshFailure(receipt)
+    } finally {
+      if (refreshingReceipt.current === request) refreshingReceipt.current = null
+    }
+  }
   const copyUrl = () => {
     if (!state?.url || state.url === 'about:blank') return
     void navigator.clipboard.writeText(state.url).then(() => setBookmarked(true)).catch(() => {})
@@ -308,20 +369,51 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
       if (epoch === externalOpenEpoch.current) toast.error(t('workspace.browser.errors.external'))
     }
   }
+  const chooseProfile = async () => {
+    if (!active || !state?.documentId || !/^https?:/.test(state.url) || !host.browser.chromeProfile || importRequest.current) return
+    dismissLoginOffer()
+    const request = Symbol()
+    importRequest.current = request
+    setImportNotice('loading')
+    setChooser(null)
+    try {
+      const { profiles } = await host.browser.chromeProfile()
+      if (importRequest.current !== request) return
+      if (!profiles.length) { setImportNotice('noProfiles'); return }
+      setChooser({ profiles, selected: profiles.length === 1 ? profiles[0].id : '' })
+      setImportNotice('')
+    } catch {
+      if (importRequest.current === request) setImportNotice('profilesFailed')
+    } finally {
+      if (importRequest.current === request) importRequest.current = null
+    }
+  }
   const importChrome = () => {
-    if (!state?.url || state.url === 'about:blank' || !host.browser.importChromeCookies) return
-    pendingLoginOffer.current = null
-    loginOfferEpoch.current += 1
+    if (!chooser?.selected) return
+    if (!active || !state?.tabInstanceId || !state.documentId || !/^https?:/.test(state.url) || !host.browser.importChromeCookies || importRequest.current) return
+    const request = Symbol()
+    importRequest.current = request
+    dismissLoginOffer()
+    setChooser(null)
+    const instance = state.tabInstanceId
+    pendingReceiptTabs.set(request, instance)
+    priorReceipt.current = importReceipts.get(receiptKey)
+    setImportNotice('importing')
     setImporting(true)
-    void host.browser.importChromeCookies(targetRef.current, state.url).then(result => {
+    void host.browser.importChromeCookies(targetRef.current, state.url, chooser.selected, state.documentId).then(result => {
+      if (!pendingReceiptTabs.has(request)) return
       if (result.imported > 0) {
-        toast.success(`已导入 ${result.imported} 条登录 Cookie，正在刷新页面`)
-        setChromeOffer(undefined)
-      } else toast.error('没有读取到可用于当前网站的登录 Cookie')
-    }).catch(error => {
-      setError('host')
-      toast.error(`Chrome 登录状态导入失败：${errorMessage(error)}`)
-    }).finally(() => setImporting(false))
+        rememberReceipt(receiptKey, { tabInstanceId: instance, notice: result.issue === 'interruptedAfterWrite' ? 'interrupted' : result.skipped ? 'partial' : 'imported' })
+        if (importRequest.current === request) setImportNotice('')
+      } else if (importRequest.current === request) {
+        setImportNotice(result.issue === 'busy' ? 'busy' : result.profileUnavailable ? 'profileGone' : result.skipped ? 'failed' : 'unavailable')
+      }
+    }).catch(() => {
+      if (importRequest.current === request) setImportNotice('failed')
+    }).finally(() => {
+      pendingReceiptTabs.delete(request)
+      if (importRequest.current === request) { importRequest.current = null; setImporting(false) }
+    })
   }
   const rememberTab = () => {
     if (state) tabStates.current.set(activeTabRef.current, { ...state, tabId: activeTabRef.current })
@@ -380,6 +472,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   const closeTab = (id: string) => {
     if (!tabsRef.current.some(tab => tab.id === id)) return
     const last = tabsRef.current.length === 1
+    forgetTabReceipts(tabStates.current.get(id)?.tabInstanceId)
     dismissLoginOffer()
     removeTab(id)
     void host.browser.close?.({ ...scope, tabId: id })
@@ -509,7 +602,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
         <BrowserStartPage
           value={url}
           onValue={setUrl}
-          onNavigate={(input, typed) => void navigate(startPageUrl(input), undefined, typed === true)}
+          onNavigate={(input, typed) => void navigate(input, undefined, typed === true)}
         />
       ) : null)}
     </NativeViewport>
@@ -518,14 +611,14 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   return (
     <div className="workspace-browser">
       <BrowserChrome
-        state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab}
+        active={active} state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab}
         onUrl={setUrl} onNavigate={() => void navigate(url, undefined, true)} onAction={action}
         onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly}
         onNewTab={newTab} canNewTab={tabs.length < MAX_BROWSER_TABS} onFocusHost={() => host.browser.focusHost?.()}
         onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel}
         onCapture={capture} onOpenExternal={openExternal} onManageBrowser={onManageBrowser} onCopy={copyUrl}
         onViewSource={fileSource && !visibleContent && samePreview(state?.url, fileSource.url) ? fileSource.open : undefined} bookmarked={bookmarked}
-        onImportCookies={canImportCookies ? importChrome : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing}
+        onImportCookies={canImportCookies && /^https?:/.test(state?.url ?? '') ? chooseProfile : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing}
         toolbarEnd={toolbarEnd}
         toolbarStart={toolbarStart || annotation && host.browser.annotate ? <>
           {toolbarStart}
@@ -542,12 +635,28 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
           </Tooltip>}
         </> : undefined}
       />
-      {chromeOffer && active && <BrowserLoginOffer
+      {chromeOffer && active && canImportCookies && !chooser && !shownNotice && <BrowserLoginOffer
         canImport={Boolean(state?.url && state.url !== 'about:blank')}
         importing={importing}
-        onImport={importChrome}
+        onImport={chooseProfile}
         onDismiss={closeLoginOffer}
       />}
+      {active && chooser && state?.url && <form className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-2 text-sm" onSubmit={event => { event.preventDefault(); importChrome() }}>
+        <p className="w-full break-all">{t('workspace.browser.cookieImport.scope', { site: new URL(state.url).host })}</p>
+        <label>{t('workspace.browser.cookieImport.source')} <select value={chooser.selected} onChange={event => setChooser({ ...chooser, selected: event.target.value })}>
+          <option value="" disabled>{t('workspace.browser.cookieImport.select')}</option>
+          {chooser.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+        </select></label>
+        <Button size="sm" type="submit" disabled={!chooser.selected}>{t('workspace.browser.cookieImport.confirm')}</Button>
+        <Button size="sm" variant="ghost" type="button" onClick={() => setChooser(null)}>{t('common.cancel')}</Button>
+      </form>}
+      {active && shownNotice && <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
+        <p role="status">{t('workspace.browser.cookieImport.' + shownNotice)}</p>
+        {showReceipt && refreshFailure === receipt && <span role="status">{t('workspace.browser.cookieImport.refreshUnavailable')}</span>}
+        {showReceipt && !visibleContent && state?.documentId && host.browser.reloadDocument && <Button size="sm" variant="outline" onClick={refreshReceipt}>{t('workspace.browser.cookieImport.refresh')}</Button>}
+        {['failed', 'profileGone', 'profilesFailed', 'noProfiles'].includes(shownNotice) && <Button size="sm" variant="outline" onClick={chooseProfile}>{t('session.retry')}</Button>}
+        {!['loading', 'importing'].includes(shownNotice) && <Button size="sm" variant="ghost" onClick={clearNotice}>{t('common.close')}</Button>}
+      </div>}
       {state?.loading && <div className="workspace-browser-loading" />}
       {visibleSidebar ? <div className={'design-browser-stage' + (letterbox && (visibleContent || samePreview(state?.url, navigation?.url)) ? ' is-letterbox' : '')}>{visibleSidebar}{viewport}</div> : viewport}
     </div>
@@ -593,12 +702,11 @@ function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onVal
   const [region, setRegion] = useState<InspirationRegion>(preferred)
   const [offset, setOffset] = useState(0)
   useEffect(() => { setRegion(preferred); setOffset(0) }, [preferred])
-  const submit = () => { if (value.trim()) onNavigate(value, true) }
   const searchLabel = t('workspace.browser.inspiration.search')
   return <div className="design-browser-start">
     <div className="design-browser-start-search-wrap">
       <img className="design-browser-start-mark" src="/browser-sites/monkeyai-browser.gif" alt="百智办公浏览器" />
-      <form className="design-browser-start-search" onSubmit={event => { event.preventDefault(); submit() }}>
+      <form className="design-browser-start-search" onSubmit={event => { event.preventDefault(); onNavigate(value, true) }}>
         <input value={value} onChange={event => onValue(event.target.value)} placeholder={searchLabel} aria-label={searchLabel} />
       </form>
     </div>
@@ -630,12 +738,10 @@ function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onVal
   </div>
 }
 
-function startPageUrl(input: string): string {
-  const text = input.trim()
-  if (!text) return 'about:blank'
+function addressOrSearch(text: string): string {
   const looksLikeUrl = /^[\\/]/.test(text) || /^[a-z][\w+.-]*:/i.test(text)
-    || /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]+\])(?::\d+)?(?:\/|$)/i.test(text)
-    || /^[\w-]+(?:\.[\w-]+)+(?:[:/]\S*)?$/i.test(text)
+    || /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]+\])(?::\d+)?(?:[/?#]|$)/i.test(text)
+    || /^[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+(?:[:/?#]\S*)?$/u.test(text)
   return looksLikeUrl ? text : `https://www.baidu.com/s?wd=${encodeURIComponent(text)}`
 }
 

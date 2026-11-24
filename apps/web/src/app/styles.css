@@ -303,6 +303,24 @@ html [data-interaction='question'].question-card [data-slot='button'].question-s
   container: session-header / inline-size;
 }
 
+.window-chat-restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  margin-left: 8px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  color: var(--muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.window-chat-restore:hover { color: var(--foreground); }
+.window-chat-restore:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
 @container session-header (max-width: 480px) {
   .session-header-action-label { display: none; }
   .session-header-action { width: var(--control-height-sm); padding-inline: 0; }

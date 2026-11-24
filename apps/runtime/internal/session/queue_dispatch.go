@@ -153,6 +153,11 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 				dispatchErr = err
 				return
 			}
+			quotedText, err := m.quotedText(s.stored.ID, message.Text, sub)
+			if err != nil {
+				dispatchErr = err
+				return
+			}
 			m.mu.Lock()
 			if err := m.currentSubmission(s, sub); err != nil {
 				m.mu.Unlock()
@@ -169,7 +174,7 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 				}
 				steerGeneration = s.turnGeneration
 				m.mu.Unlock()
-				if err := m.deps.Engine.Steer(ctx, s.stored.ID, attachmentMessage(store.QuotesInput(message.Text, store.MessageQuotes(message.Quote, message.Quotes)), message.Attachments, message.CanvasNodes)); err != nil {
+				if err := m.deps.Engine.Steer(ctx, s.stored.ID, attachmentMessage(quotedText, message.Attachments, message.CanvasNodes)); err != nil {
 					dispatchErr = err
 					return
 				}

@@ -1,0 +1,297 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "客户端主题配色 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "revision",
+    "light",
+    "dark"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "light": {
+      "$ref": "#/definitions/palette"
+    },
+    "dark": {
+      "$ref": "#/definitions/palette"
+    }
+  },
+  "definitions": {
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "background",
+        "foreground",
+        "card",
+        "card_foreground",
+        "popover",
+        "popover_foreground",
+        "primary",
+        "primary_foreground",
+        "primary_hover",
+        "primary_text",
+        "secondary",
+        "secondary_foreground",
+        "muted",
+        "muted_foreground",
+        "highlight",
+        "highlight_foreground",
+        "border",
+        "input_border",
+        "floating_border",
+        "focus_ring",
+        "sidebar",
+        "sidebar_foreground",
+        "sidebar_primary",
+        "sidebar_primary_foreground",
+        "sidebar_highlight",
+        "sidebar_highlight_foreground",
+        "sidebar_border",
+        "sidebar_focus_ring",
+        "user_bubble",
+        "user_bubble_foreground",
+        "chat_prose_color",
+        "chat_emphasis_color",
+        "chat_process_color",
+        "destructive",
+        "success",
+        "warning",
+        "info",
+        "chart_1",
+        "chart_2",
+        "chart_3",
+        "chart_4",
+        "chart_5"
+      ],
+      "properties": {
+        "background": {
+          "description": "页面底色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "foreground": {
+          "description": "页面正文",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "card": {
+          "description": "卡片底色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "card_foreground": {
+          "description": "卡片文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "popover": {
+          "description": "菜单与弹层底色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "popover_foreground": {
+          "description": "菜单与弹层文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "primary": {
+          "description": "主操作填充，不用作链接文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "primary_foreground": {
+          "description": "主操作文字与图标",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "primary_hover": {
+          "description": "主操作悬停或按下时的填充，沿用主操作文字色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "primary_text": {
+          "description": "页面上的主色文字、链接",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "secondary": {
+          "description": "次要控件底色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "secondary_foreground": {
+          "description": "次要控件文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "muted": {
+          "description": "弱化区域底色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "muted_foreground": {
+          "description": "次要说明文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "highlight": {
+          "description": "普通列表项交互高亮底色，不是品牌主色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "highlight_foreground": {
+          "description": "普通高亮项文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "border": {
+          "description": "通用边线",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "input_border": {
+          "description": "输入控件边线，不是输入框底色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "floating_border": {
+          "description": "浮层边线",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "focus_ring": {
+          "description": "键盘焦点环",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "sidebar": {
+          "description": "导航侧栏底色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "sidebar_foreground": {
+          "description": "侧栏文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "sidebar_primary": {
+          "description": "侧栏主操作填充",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "sidebar_primary_foreground": {
+          "description": "侧栏主操作文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "sidebar_highlight": {
+          "description": "侧栏交互高亮底色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "sidebar_highlight_foreground": {
+          "description": "侧栏高亮项文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "sidebar_border": {
+          "description": "侧栏分隔线",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "sidebar_focus_ring": {
+          "description": "侧栏键盘焦点环",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "user_bubble": {
+          "description": "用户消息气泡底色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "user_bubble_foreground": {
+          "description": "用户消息文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "chat_prose_color": {
+          "description": "助手回复正文",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "chat_emphasis_color": {
+          "description": "回复中的强调文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "chat_process_color": {
+          "description": "执行过程文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "destructive": {
+          "description": "危险操作或错误状态",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "success": {
+          "description": "成功或在线状态",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "warning": {
+          "description": "警告状态",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "info": {
+          "description": "一般信息状态",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "chart_1": {
+          "description": "图表第一序列",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "chart_2": {
+          "description": "图表第二序列",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "chart_3": {
+          "description": "图表第三序列",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "chart_4": {
+          "description": "图表第四序列",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "chart_5": {
+          "description": "图表第五序列",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        }
+      }
+    }
+  }
+}

@@ -80,6 +80,10 @@ export interface BrowserState extends WorkspaceScope {
   loading: boolean
   /** 主文档已可交互；图片等资源未完成不阻止批注。 */
   documentReady?: boolean
+  /** 当前已提交页面的临时标识；只用于绑定用户确认，不持久化。 */
+  documentId?: string
+  /** 原生标签本次生命周期；同一标签导航时不变，关闭重开不复用。 */
+  tabInstanceId?: string
   canGoBack: boolean
   canGoForward: boolean
   error?: string
@@ -91,10 +95,9 @@ export interface BrowserWorkspaceState {
   activeTabId: string
 }
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'download'
-export interface ChromeProfileOffer {
-  available: boolean
-  name?: string
-}
+export interface ChromeImportProfile { id: string; name: string }
+export interface ChromeProfileOffer { profiles: ChromeImportProfile[] }
+export interface ChromeImportResult { imported: number; skipped: number; profileUnavailable?: boolean; issue?: 'busy' | 'interruptedAfterWrite' }
 export type BrowserTarget = WorkspaceScope & { tabId?: string }
 export interface BrowserAnnotationCapture {
   id: string
@@ -143,10 +146,12 @@ export interface BrowserHost {
   capture(scope: BrowserTarget): Promise<string>
   navigate(scope: BrowserTarget, url: string, navigationId?: number): Promise<BrowserState>
   action(scope: BrowserTarget, action: BrowserAction): Promise<BrowserState>
+  /** 只刷新点击时仍存在的文档，不创建标签。 */
+  reloadDocument?(scope: BrowserTarget, url: string, documentId: string): Promise<boolean>
   /** 仅打开该标签当前页面；本地文件须经宿主复核范围和 HTML 类型。 */
   openExternal(scope: BrowserTarget, url: string): Promise<void>
   chromeProfile?(): Promise<ChromeProfileOffer>
-  importChromeCookies?(scope: BrowserTarget, url: string): Promise<{ imported: number; skipped: number }>
+  importChromeCookies?(scope: BrowserTarget, url: string, profileId: string, documentId: string): Promise<ChromeImportResult>
   /** 把焦点交回窗口，避免内嵌页面吃掉工具栏的第一次点击。 */
   focusHost?(): void
   onState(listener: (state: BrowserState) => void): () => void

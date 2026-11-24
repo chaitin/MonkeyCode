@@ -107,6 +107,8 @@
 :is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-close:hover,
 :is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-add:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 :is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-add:disabled { opacity: .35; cursor: default; }
+:is(.design-browser-chrome, .browser-tabs-header) .design-browser-tab-add[hidden],
+.window-tool-strip[hidden] { display: none; }
 :is(.design-browser-chrome, .browser-tabs-header) :is(.design-browser-tab-main, .design-browser-tab-close, .design-browser-tab-add):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .design-browser-nav {
   display: flex;
@@ -234,3 +236,18 @@ html:root:not([data-theme]) .browser-more-menu [data-slot='dropdown-menu-item']:
 @container (max-width: 420px) {
   .design-browser-nav, .browser-toolbar-actions { gap: 4px; }
 }
+
+/* 浏览器与终端页签共用顶栏外形，每排只使用自己面板的宽度。 */
+.window-browser-strip { --tool-left: var(--browser-lane-left, 100vw); --tool-right: var(--browser-lane-right, 0px); }
+.window-terminal-strip { --tool-left: var(--terminal-lane-left, 100vw); --tool-right: var(--terminal-lane-right, 0px); }
+.window-tab-area .window-tool-strip {
+  --start: calc(var(--tool-left) + var(--panel-tab-inset) - var(--tab-join-radius));
+  position: absolute; left: var(--start); bottom: 0;
+  width: max-content; max-width: max(0px, calc(min(100cqw, var(--tool-right)) - var(--start)));
+  height: 26px; overflow: hidden; pointer-events: auto; -webkit-app-region: no-drag;
+}
+.window-tool-strip[data-host-platform='darwin'] { height: calc(var(--workbench-cap-height) + var(--frame-gap) - 10px / var(--ui-scale, 1)); }
+.window-tool-strip.browser-tabs-header > .design-browser-tabs { height: 100%; padding: 0; gap: 2px; }
+.window-tool-strip.browser-tabs-header .design-browser-tab-list { gap: 2px; padding-inline: var(--tab-join-radius); }
+.window-tool-strip.browser-tabs-header .design-browser-tab { min-width: 78px; max-width: 168px; border-radius: 10px 10px 0 0; font-size: 12px; }
+.window-tool-strip.browser-tabs-header .design-browser-tab.is-active { z-index: 1; background: var(--background); }

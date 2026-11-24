@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 BrowserPane、浏览器工具栏与宿主替身。
- * [OUTPUT]: 验证标签关闭、预览刷新、登录导入和灵感目录，不创建原生视图。
+ * [OUTPUT]: 验证两处输入框的搜索与网址导航、标签关闭、预览刷新、登录导入和灵感目录，不创建原生视图。
  * [POS]: workspace 浏览器行为回归；共用工具页头不改变标签操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import * as React from 'react'
-import type { BrowserState } from '@monkeyai/host-bridge'
+import { browserUrl, type BrowserState } from '@monkeyai/host-bridge'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -60,7 +60,7 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
       navigations.push({ tabId: target.tabId, url })
       return { ...target, tabId: target.tabId ?? 'main', url, title: '', loading: false, canGoBack: false, canGoForward: false }
     },
-    onState: () => () => {}, onFocusAddress: () => () => {}, chromeProfile: async () => ({ available: false }),
+    onState: () => () => {}, onFocusAddress: () => () => {}, chromeProfile: async () => ({ profiles: [] }),
     action: async (_target: unknown, action: string) => { actions.push(action) }, capture: async () => '', show: async () => {}, hide: async () => {}, close: async () => {}, focusHost: async () => {},
   }
   const loader = createSourceLoader({
@@ -76,7 +76,7 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
       DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
       DropdownMenuItem: ({ children, onClick, disabled }: { children?: React.ReactNode; onClick?: () => void; disabled?: boolean }) => React.createElement('button', { type: 'button', disabled, onClick }, children),
     },
-    '@monkeyai/host-bridge': { browserUrl: (input: string) => input === 'about:blank' || /^https?:\/\//.test(input) ? input : `https://${input}` },
+    '@monkeyai/host-bridge': { browserUrl },
     '@/services/host': { host: { kind: 'electron', browser } },
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
     './NativeViewport': { NativeViewport: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children) },
@@ -133,13 +133,28 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
   assert.equal(container.querySelector('[data-site-id="zcool.com.cn"] .design-browser-site-mark')?.textContent, '站')
   assert.equal(container.querySelector('[data-region="domestic"]')?.getAttribute('aria-pressed'), 'true')
   assert.equal(container.querySelector('[data-region="domestic"] span')?.textContent, '39')
-  const startSearch = container.querySelector<HTMLInputElement>('.design-browser-start-search input')!
-  await React.act(async () => {
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(startSearch, '品牌设计')
-    startSearch.dispatchEvent(new window.Event('input', { bubbles: true }))
-  })
-  await React.act(async () => startSearch.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
-  assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'https://www.baidu.com/s?wd=%E5%93%81%E7%89%8C%E8%AE%BE%E8%AE%A1' })
+  const submitText = async (selector: string, value: string) => {
+    const input = container.querySelector<HTMLInputElement>(selector)!
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    await React.act(async () => input.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
+  }
+  for (const [selector, query] of [
+    ['.design-browser-start-search input', '海报 字体'],
+    ['.design-browser-address', '海报 配色'],
+    ['.design-browser-address', '品牌设计'],
+    ['.design-browser-address', 'C++ & 配色'],
+  ]) {
+    await submitText(selector, query)
+    assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'https://www.baidu.com/s?wd=' + encodeURIComponent(query) })
+  }
+  await submitText('.design-browser-address', 'example.test?view=1#top')
+  assert.equal(navigations.at(-1)?.url, 'https://example.test/?view=1#top')
+  const beforeBlank = navigations.length
+  await submitText('.design-browser-address', '   ')
+  assert.equal(navigations.length, beforeBlank)
   await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'a', sessionId: 's2b' }, active: true, navigationTarget: 'main', navigation: null })))
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-site-id="zcool.com.cn"]')!.click())
   assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'https://www.zcool.com.cn/' })
@@ -168,21 +183,23 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
 test('workspace browser offers Chrome cookie import only after a newly entered address loads', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
-  const imports: Array<{ accountId: string; sessionId: string; url: string }> = []
+  const imports: Array<{ accountId: string; sessionId: string; url: string; profileId: string; documentId: string }> = []
+  let reloads = 0, tabInstanceId = 'first-instance'
   let emitState: (state: { accountId: string; sessionId: string; tabId?: string; url: string; loading: boolean; error?: string }) => void = () => {}
   const browser = {
     restore: async () => ({ tabs: [], activeTabId: 'main' }),
     navigate: async (target: { accountId: string; sessionId: string; tabId?: string }, url: string) => ({ ...target, tabId: target.tabId ?? 'main', url, title: '', loading: true, canGoBack: false, canGoForward: false }),
     onState: (cb: typeof emitState) => { emitState = cb; return () => { if (emitState === cb) emitState = () => {} } },
     onFocusAddress: () => () => {},
-    chromeProfile: async () => ({ available: true, name: 'Default' }),
-    importChromeCookies: async (target: { accountId: string; sessionId: string }, url: string) => { imports.push({ ...target, url }); return { imported: 2, skipped: 0 } },
-    action: async () => {},
+    chromeProfile: async () => ({ profiles: [{ id: 'personal', name: '个人' }, { id: 'work', name: '工作' }] }),
+    importChromeCookies: async (target: { accountId: string; sessionId: string }, url: string, profileId: string, documentId: string): Promise<import('@monkeyai/host-bridge').ChromeImportResult> => { imports.push({ ...target, url, profileId, documentId }); return { imported: 2, skipped: 0 } },
+    action: async () => { throw Error('回执不能走普通标签刷新') },
+    reloadDocument: async (_target: object, url: string, documentId: string) => { assert.equal(url, 'https://other.test'); assert.equal(documentId, 'reloaded'); reloads++; return true },
     capture: async () => '',
     show: async () => {},
     hide: async () => {},
   }
-  const loaded = (url: string, scope = { accountId: 'a', sessionId: 's' }) => ({ ...scope, tabId: 'main', url, title: '', loading: false, canGoBack: false, canGoForward: false })
+  const loaded = (url: string, scope = { accountId: 'a', sessionId: 's' }, documentId = 'loaded') => ({ ...scope, tabId: 'main', tabInstanceId, url, documentId, title: '', loading: false, canGoBack: false, canGoForward: false })
   const fillAddress = async (value: string) => {
     const address = container.querySelector<HTMLInputElement>('input[aria-label="workspace.browser.address"]')!
     await React.act(async () => {
@@ -246,7 +263,7 @@ test('workspace browser offers Chrome cookie import only after a newly entered a
   assert.ok(button, 'a newly entered address should show the Chrome import offer after the page loads')
   assert.equal(button.disabled, false)
   assert.ok(container.querySelector('button[aria-label="workspace.browser.more"]'), 'the address bar ends with a more menu')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.design-browser-login button[aria-label="关闭"]')!.click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.design-browser-login button[aria-label="common.close"]')!.click())
   assert.equal(container.querySelector('.design-browser-login-import'), null, 'closing the offer hides it')
 
   const again = await fillAddress('https://other.test')
@@ -257,7 +274,110 @@ test('workspace browser offers Chrome cookie import only after a newly entered a
   assert.ok(importItem, 'the more menu keeps a manual cookie import')
   assert.equal(importItem.disabled, false)
   await React.act(async () => importItem.click())
-  assert.deepEqual(imports, [{ accountId: 'a', sessionId: 'blank', tabId: 'main', url: 'https://other.test' }])
+  const selectWork = async () => {
+    const select = container.querySelector('select')!
+    assert.equal(select.value, '')
+    assert.equal(select.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, true)
+    await React.act(async () => { select.value = 'work'; select.dispatchEvent(new window.Event('change', { bubbles: true })) })
+    await React.act(async () => select.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+  }
+  const cancel = container.querySelector('select')!.form!.querySelector<HTMLButtonElement>('button[type="button"]')!
+  await React.act(async () => cancel.click())
+  assert.equal(container.querySelector('select'), null)
+  assert.equal(imports.length, 0, '取消不读取 Cookie')
+  await React.act(async () => importItem.click())
+  await React.act(async () => emitState(loaded('https://other.test', { accountId: 'a', sessionId: 'blank' }, 'reloaded')))
+  assert.equal(container.querySelector('select'), null, '同址重载使旧选择失效，需要重新确认')
+  await React.act(async () => importItem.click())
+  assert.equal(imports.length, 0, '列出来源不是导入授权')
+  await selectWork()
+  assert.deepEqual(imports, [{ accountId: 'a', sessionId: 'blank', tabId: 'main', url: 'https://other.test', profileId: 'work', documentId: 'reloaded' }])
+  const notice = () => container.querySelector('[role="status"]')?.textContent
+  assert.equal(notice(), 'workspace.browser.cookieImport.imported')
+  assert.equal(reloads, 0)
+  const clickRefresh = () => React.act(async () => [...container.querySelectorAll('button')].find(b => b.textContent === 'workspace.browser.cookieImport.refresh')!.click())
+  const reloadOriginal = browser.reloadDocument
+  browser.reloadDocument = async () => false
+  await clickRefresh()
+  assert.equal(notice(), 'workspace.browser.cookieImport.imported', '宿主拒绝刷新不会删除回执')
+  assert.ok(container.textContent?.includes('workspace.browser.cookieImport.refreshUnavailable'))
+  assert.equal(container.querySelector('[role="alert"]'), null)
+  browser.reloadDocument = reloadOriginal
+  await clickRefresh()
+  assert.equal(reloads, 1)
+  for (const [result, expected] of [[{ imported: 0, skipped: 0, issue: 'busy' }, 'busy'], [{ imported: 0, skipped: 0, profileUnavailable: true }, 'profileGone'], [{ imported: 1, skipped: 1 }, 'partial'], [{ imported: 0, skipped: 0 }, 'unavailable'], [{ imported: 0, skipped: 2 }, 'failed'], [null, 'failed']] as const) {
+    browser.importChromeCookies = async () => { if (!result) throw new Error('模拟导入失败'); return result }
+    await React.act(async () => importItem.click())
+    await selectWork()
+    assert.equal(notice(), 'workspace.browser.cookieImport.' + expected)
+    assert.equal(container.querySelector('[role="alert"]'), null)
+    assert.equal(again.value, 'https://other.test')
+    assert.equal(importItem.disabled, false)
+  }
+  let rejectImport!: () => void
+  browser.importChromeCookies = () => new Promise((_resolve, reject) => { rejectImport = () => reject(new Error('迟到的导入结果')) })
+  await React.act(async () => importItem.click())
+  await selectWork()
+  await React.act(async () => emitState(loaded('https://next.test', { accountId: 'a', sessionId: 'blank' })))
+  await React.act(async () => rejectImport())
+  assert.equal(notice(), undefined)
+  assert.equal(container.querySelector('[role="alert"]'), null)
+  assert.equal(importItem.disabled, false)
+  // 迟到的中断回执不能盖住新站点；回到原标签原站点时仍能核对账号。
+  let finishImport!: (result: import('@monkeyai/host-bridge').ChromeImportResult) => void
+  browser.importChromeCookies = () => new Promise(resolve => { finishImport = resolve })
+  await React.act(async () => importItem.click())
+  await selectWork()
+  const navigateMock = (url: string) => React.act(async () => emitState(loaded(url, { accountId: 'a', sessionId: 'blank' })))
+  await navigateMock('https://unrelated.test')
+  await React.act(async () => finishImport({ imported: 1, skipped: 1, issue: 'interruptedAfterWrite' }))
+  assert.equal(notice(), undefined)
+  await navigateMock('https://next.test/account')
+  assert.equal(notice(), 'workspace.browser.cookieImport.interrupted')
+  const bar = container.querySelector('[role="status"]')!.parentElement!
+  assert.ok(![...bar.querySelectorAll('button')].some(button => button.textContent === 'session.retry'))
+  assert.equal(reloads, 1, '中断不自动刷新或重试')
+  await React.act(async () => [...bar.querySelectorAll('button')].find(b => b.textContent === 'common.close')!.click())
+  await navigateMock('https://unrelated.test')
+  await navigateMock('https://next.test')
+  assert.equal(notice(), undefined)
+  await React.act(async () => importItem.click())
+  await selectWork()
+  await navigateMock('https://unrelated.test')
+  await navigateMock('https://next.test')
+  browser.importChromeCookies = async () => ({ imported: 0, skipped: 0, issue: 'busy' })
+  await React.act(async () => importItem.click())
+  await selectWork()
+  assert.equal(notice(), 'workspace.browser.cookieImport.busy')
+  await React.act(async () => finishImport({ imported: 1, skipped: 0, issue: 'interruptedAfterWrite' }))
+  assert.equal(notice(), 'workspace.browser.cookieImport.interrupted', '占用提示不能遮住随后到达的写入回执')
+  assert.equal(reloads, 1)
+  // 手动刷新返回得晚：不能删掉新的导入回执。
+  let finishRefresh!: (ok: boolean) => void
+  browser.reloadDocument = () => new Promise(resolve => { finishRefresh = resolve })
+  await clickRefresh()
+  browser.importChromeCookies = async () => ({ imported: 2, skipped: 0 })
+  await React.act(async () => importItem.click())
+  await selectWork()
+  await React.act(async () => finishRefresh(true))
+  assert.equal(notice(), 'workspace.browser.cookieImport.imported')
+  // 旧回执已存在，还有一笔结果未返回。关闭后重用 main 和同一地址也不能继承任一笔。
+  browser.importChromeCookies = () => new Promise(resolve => { finishImport = resolve })
+  await React.act(async () => importItem.click())
+  await selectWork()
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="workspace.browser.closeTab"]')!.click())
+  tabInstanceId = 'second-instance'
+  await navigateMock('https://next.test')
+  assert.equal(notice(), undefined, '旧回执不能显示在重开的标签')
+  await React.act(async () => finishImport({ imported: 1, skipped: 0, issue: 'interruptedAfterWrite' }))
+  assert.equal(notice(), undefined, '关闭后迟到的回执也不能显示在重开的标签')
+  const reopenedImport = [...container.querySelectorAll('button')].find(item => item.textContent === 'workspace.browser.importCookies')!
+  browser.chromeProfile = async () => ({ profiles: [] })
+  await React.act(async () => reopenedImport.click())
+  assert.equal(notice(), 'workspace.browser.cookieImport.noProfiles')
+  browser.chromeProfile = async () => { throw new Error('配置不可读') }
+  await React.act(async () => reopenedImport.click())
+  assert.equal(notice(), 'workspace.browser.cookieImport.profilesFailed')
 })
 
 test('the only browser tab can be closed back to the start page', async t => {
@@ -271,7 +391,7 @@ test('the only browser tab can be closed back to the start page', async t => {
     navigate: async (target: { tabId?: string }, url: string) => { navigations.push(url); return { ...target, tabId: target.tabId ?? 'main', url, title: url === 'about:blank' ? '' : '含情社区', loading: false, canGoBack: false, canGoForward: false } },
     onState: (listener: typeof emitState) => { emitState = listener; return () => { emitState = () => {} } },
     onFocusAddress: () => () => {},
-    chromeProfile: async () => ({ available: false }),
+    chromeProfile: async () => ({ profiles: [] }),
     action: async () => {},
     capture: async () => '',
     show: async () => {},

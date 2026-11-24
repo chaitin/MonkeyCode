@@ -103,7 +103,7 @@ test('the search dialog lists recent sessions, finds sessions and projects by na
   await press('Enter', { isComposing: true })
   assert.deepEqual(navigations, [])
   await press('Enter')
-  assert.deepEqual(navigations, [{ to: '/sessions/alpha', options: { flushSync: true, replace: false } }])
+  assert.deepEqual(navigations, [{ to: '/sessions/alpha', options: { flushSync: true, replace: false, state: { reopenTaskTab: 'alpha' } } }])
   assert.equal(useSearchDialog.getState().open, false)
   assert.equal(input(), null)
 
@@ -117,7 +117,7 @@ test('the search dialog lists recent sessions, finds sessions and projects by na
   await type('alpine')
   await React.act(async () => { options()[0].dispatchEvent(new window.MouseEvent('mousemove', { bubbles: true })) })
   await React.act(async () => { options()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-  assert.deepEqual(navigations.at(-1), { to: '/projects/p1', options: { flushSync: true, replace: false } })
+  assert.deepEqual(navigations.at(-1), { to: '/projects/p1', options: { flushSync: true, replace: false, state: null } })
 
   await setOpen(true)
   await type('nothing here')

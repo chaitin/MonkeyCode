@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 依赖 Chrome 档案文件、Cookie 解密与调用时加载的 node:sqlite；Windows 密钥由宿主解开。
- * [OUTPUT]: 提供最近档案摘要、Cookie 读取与解密；不跨档案回退。
+ * [OUTPUT]: 列出可选档案，按确认的档案和网站只读导入；不跨档案回退、不复制整库。
  * [POS]: 主进程 Chrome 登录态导入边界；模块加载不要求宿主提供 SQLite。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFile } from 'node:child_process'
 import { createDecipheriv, createHash, pbkdf2Sync, timingSafeEqual } from 'node:crypto'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import type { ChromeProfileOffer } from '@monkeyai/host-bridge'
+import { ErrorCode } from '@monkeyai/protocol'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync as SQLiteDatabase } from 'node:sqlite'
@@ -15,11 +16,6 @@ import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 const CHROME_EPOCH_OFFSET = 11_644_473_600
-
-export interface ChromeProfileOffer {
-  available: boolean
-  name?: string
-}
 
 export interface ImportedCookie {
   url: string
@@ -53,10 +49,27 @@ export function chromeUserDataDir(): string | undefined {
   return candidates.find(dir => existsSync(join(dir, 'Local State')))
 }
 
+function listedProfiles(root: string) {
+  const state = JSON.parse(readFileSync(join(root, 'Local State'), 'utf8')) as { profile?: { last_used?: unknown; info_cache?: Record<string, { name?: string }> } }
+  const cache = state.profile?.info_cache ?? {}
+  const last = state.profile?.last_used === undefined ? 'Default' : state.profile.last_used
+  const directories = new Set([last, ...Object.keys(cache)])
+  const canonical = realpathSync(root)
+  return [...directories].flatMap(directory => {
+    if (typeof directory !== 'string' || !/^(?:Default|Profile [0-9]+)$/.test(directory)) return []
+    const path = join(canonical, directory)
+    const stat = statSync(path, { throwIfNoEntry: false })
+    if (!stat?.isDirectory() || realpathSync(path) !== path) return []
+    const name = cache[directory]?.name || directory
+    // 界面只持有不透明标识；同目录被删后重建也不能接续旧确认。
+    const id = createHash('sha256').update(JSON.stringify([path, stat.dev, stat.ino, stat.birthtimeMs, name])).digest('hex')
+    return [{ id, name, directory, path }]
+  })
+}
+
 export function chromeProfileSummary(root = chromeUserDataDir()): ChromeProfileOffer {
-  if (!root) return { available: false }
-  const profile = selectedProfile(root)
-  return profile ? { available: true, name: profile.name } : { available: false }
+  const profiles = root ? listedProfiles(root) : []
+  return { profiles: profiles.map(({ id, name, directory }) => ({ id, name: profiles.some(p => p.id !== id && p.name === name) ? name + ' (' + directory + ')' : name })) }
 }
 
 export function hostKeys(hostname: string): string[] {
@@ -93,39 +106,25 @@ export function decryptCookieValue(key: Buffer, encrypted: Buffer, hostKey?: str
   return undefined
 }
 
-export async function readChromeCookies(pageUrl: string, options: ChromeImportOptions = {}): Promise<ImportedCookie[]> {
+export async function readChromeCookies(pageUrl: string, profileId: string, options: ChromeImportOptions = {}) {
   const root = options.root ?? chromeUserDataDir()
-  if (!root || !['darwin', 'win32', 'linux'].includes(process.platform)) return []
   const page = new URL(pageUrl)
-  if (page.protocol !== 'https:' && page.protocol !== 'http:') return []
-  const profile = selectedProfile(root)
-  if (!profile) return []
-  const source = cookieStore(root, profile.directory)
-  if (!source) return []
+  if (!root || !/^https?:$/.test(page.protocol)) return null
+  const profile = listedProfiles(root).find(item => item.id === profileId)
+  if (!profile) return null
+  const source = cookieStore(profile.path)
+  if (!source) return { cookies: [], skipped: 0 }
   const key = await chromeEncryptionKey(root, options.decryptWindowsKey)
+  if (!listedProfiles(root).some(item => item.id === profileId)) return null
+  if (realpathSync(source) !== source) throw new Error(ErrorCode.chromeImportUnavailable)
   return readProfileCookies(page, key, source)
 }
 
-function selectedProfile(root: string): { directory: string; name: string } | undefined {
+export function readProfileCookies(page: URL, key: Buffer, source: string) {
+  // 直接只读查询；被 Chrome 或设备策略锁定时报告失败，不复制整库或绕过锁。
+  const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite')
+  const db = new DatabaseSync(source, { readOnly: true })
   try {
-    const state = JSON.parse(readFileSync(join(root, 'Local State'), 'utf8')) as { profile?: { last_used?: unknown; info_cache?: Record<string, { name?: string }> } }
-    // Cookie 数量不能代表用户身份；只读最近使用的档案，失败也不能静默切换到其他账号。
-    const directory = state.profile?.last_used === undefined ? 'Default' : state.profile.last_used
-    if (typeof directory !== 'string' || !directory || directory === '.' || directory === '..' || /[\/\\:\0]/.test(directory)) return undefined
-    return { directory, name: state.profile?.info_cache?.[directory]?.name || 'Chrome' }
-  } catch { return undefined }
-}
-
-export function readProfileCookies(page: URL, key: Buffer, source: string): ImportedCookie[] {
-  const temp = mkdtempSync(join(tmpdir(), 'chrome-cookies-'))
-  let db: SQLiteDatabase | undefined
-  try {
-    // 保留同步读取契约；只有实际导入 Cookie 时才要求宿主提供 SQLite。
-    const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite')
-    copyFileSync(source, join(temp, 'Cookies'))
-    for (const suffix of ['-wal', '-shm']) if (existsSync(source + suffix)) copyFileSync(source + suffix, join(temp, 'Cookies' + suffix))
-    db = new DatabaseSync(join(temp, 'Cookies'), { readOnly: true })
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cookies'").get()) return []
     let schemaVersion = 0
     try {
       schemaVersion = Number((db.prepare("SELECT value FROM meta WHERE key = 'version'").get() as { value?: unknown } | undefined)?.value ?? 0)
@@ -136,16 +135,14 @@ export function readProfileCookies(page: URL, key: Buffer, source: string): Impo
     const columns = db.prepare('PRAGMA table_info(cookies)').all() as unknown as { name: string }[]
     const unpartitioned = columns.some(column => column.name === 'top_frame_site_key') ? " AND top_frame_site_key = ''" : ''
     const rows = db.prepare(`SELECT host_key, name, value, encrypted_value, path, CAST(expires_utc / 1000000 AS INTEGER) AS expires_seconds, is_secure, is_httponly, samesite FROM cookies WHERE host_key IN (${placeholders})${unpartitioned}`).all(...keys) as unknown as CookieRow[]
-    return rows.flatMap(row => toCookie(page, key, row, schemaVersion))
-  } catch { return [] }
-  finally {
-    db?.close()
-    rmSync(temp, { recursive: true, force: true })
-  }
+    const eligible = rows.filter(row => !row.expires_seconds || row.expires_seconds - CHROME_EPOCH_OFFSET > Date.now() / 1000)
+    const cookies = eligible.flatMap(row => toCookie(page, key, row, schemaVersion))
+    return { cookies, skipped: eligible.length - cookies.length }
+  } finally { db.close() }
 }
 
-function cookieStore(root: string, profile: string): string | undefined {
-  return [join(root, profile, 'Network', 'Cookies'), join(root, profile, 'Cookies')].find(existsSync)
+function cookieStore(profile: string): string | undefined {
+  return [join(profile, 'Network', 'Cookies'), join(profile, 'Cookies')].find(path => statSync(path, { throwIfNoEntry: false })?.isFile())
 }
 
 async function chromeEncryptionKey(root: string, decryptWindows?: WindowsKeyDecryptor): Promise<Buffer> {

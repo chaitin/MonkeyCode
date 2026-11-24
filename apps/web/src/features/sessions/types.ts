@@ -61,6 +61,8 @@ export interface SessionSummary {
   configurationRevision?: number
   /** 设计任务元数据；不代表当前执行专家。 */
   design?: DesignTaskState
+  /** 侧栏卡片使用的首条用户输入；没有正文和附件时省略。 */
+  card?: SessionInfo['card']
 }
 
 export type ViewToolCall = ToolCallView
@@ -96,6 +98,7 @@ export type QuestionAsk = QuestionCardAsk
 
 /** 入队确认前的本地消息：正文与附件照用户所选显示，upload 只在远程目标上传附件时出现 */
 export interface LocalSubmission {
+  fileSelections?: import('@monkeyai/protocol').SourceSelection[]
   quote?: MessageQuote
   quotes?: MessageQuote[]
   id: string
@@ -104,7 +107,16 @@ export interface LocalSubmission {
   upload?: { index: number; count: number; sent: number; total: number }
 }
 
+export interface ToolReadingPosition {
+  openByMessage: Map<string, string[]>
+  anchor?: { messageId: string; callId: string; offset: number; innerScroll: number }
+}
+
 export interface SessionView {
+  // 只复用本会话的发送留白和正在看的调用，普通历史滚动仍从最新页打开。
+  readingMemory?: { sessionId: string; expanded: Set<string>; sendSpaceId?: string; tool?: ToolReadingPosition; fullRecords?: Set<string> }
+  readingSupported?: boolean
+  readingPreview?: { id?: string; role: string; text: string }[]
   deliveries?: import('@monkeyai/protocol').SessionDelivery[]
   goal?: SessionGoal | null
   goalModeAvailable?: boolean
@@ -119,6 +131,7 @@ export interface SessionView {
   isDefaultWorkspace?: boolean
   title: string
   model?: string
+  modelSwitches?: SessionInfo['modelSwitches']
   mediaImageModelId?: string
   mediaVideoModelId?: string
   expertId?: string
@@ -173,6 +186,8 @@ export interface SessionView {
   sending: boolean
   /** 入队确认前本客户端正在发送的消息；远程目标先上传附件再入队，上传期间靠它在消息流里占位并显示进度 */
   submission?: LocalSubmission
+  /** 本机空闲直发的预览身份，与一次性动画分开，直到队列改判或正式记录接手。 */
+  pendingArrival?: { id: string; first: boolean }
   /** 本机新发送的气泡入场请求；按队列 ID 跨占位与历史交接，播放结束或离开页面后清除，不进持久历史。 */
   messageArrival?: { id: string; first: boolean }
   /** 本轮工具执行的进度快照：按更大的 sequence 原地替换，轮次结束即清除。瞬态，不进历史 */

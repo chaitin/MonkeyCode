@@ -12,7 +12,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
-var stateDetailFields = []string{"files", "tasks", "taskSubjects", "plan", "resourceIds", "resourcePreferences"}
+var stateDetailFields = []string{"files", "tasks", "taskSubjects", "modelSwitches", "plan", "resourceIds", "resourcePreferences"}
 
 func (m *Manager) StateDetails(ctx context.Context, id string) (any, error) {
 	m.mu.Lock()
@@ -26,6 +26,9 @@ func (m *Manager) StateDetails(ctx context.Context, id string) (any, error) {
 	}
 	state := map[string]any{"files": info.Files, "tasks": []store.Task{}, "plan": []store.PlanItem{}, "resourceIds": []string{}}
 	state["taskSubjects"] = map[string]string{}
+	if info.ModelSwitches != nil {
+		state["modelSwitches"] = info.ModelSwitches
+	}
 	if info.TaskSubjects != nil {
 		state["taskSubjects"] = info.TaskSubjects
 	}

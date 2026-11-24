@@ -1,5 +1,5 @@
 /**
- * [INPUT]: SessionWorkspace、WorkspaceChatDock 的尺寸约束；app/styles.css 的 --workspace-divider 与侧栏的 --sidebar-rail-grip。
+ * [INPUT]: SessionWorkspace、WorkspaceChatDock 的尺寸约束；桌面外框提供的左右及底部留白，app/styles.css 的 --workspace-divider 与侧栏的 --sidebar-rail-grip。
  * [OUTPUT]: 提供所有会话共用的四边分栏、缩放、停靠提示及窄窗口布局；创建、加载与正式会话面板不绘制外侧边框，页头统一继承面板圆角；缩放手柄与侧栏、工作台统一为居中圆角短条。
  * [POS]: 工作区几何的唯一来源；画布和其他工具只定义各自内容。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,7 +8,7 @@
 
 .session-workspace {
   --workspace-panel-radius: 14px;
-  padding: var(--workspace-top-gap) var(--workspace-side-gap) 8px;
+  padding: var(--workspace-top-gap) var(--workspace-right-gap, var(--workspace-side-gap)) var(--workspace-bottom-gap, 8px) var(--workspace-left-gap, var(--workspace-side-gap));
   min-width: 0;
   position: relative;
   display: flex;
@@ -57,7 +57,7 @@
   position: absolute;
   z-index: 4;
   top: var(--workspace-top-gap);
-  bottom: 8px;
+  bottom: var(--workspace-bottom-gap, 8px);
   width: var(--workspace-chat-dock-preview-width, var(--workspace-chat-default-width));
   border: 1.5px dashed color-mix(in oklab, var(--foreground) 32%, transparent);
   border-radius: var(--workspace-panel-radius);
@@ -65,19 +65,19 @@
   pointer-events: none;
 }
 
-.session-workspace.is-docking[data-dock-preview='left']::after { left: var(--workspace-side-gap); }
-.session-workspace.is-docking[data-dock-preview='right']::after { right: var(--workspace-side-gap); }
+.session-workspace.is-docking[data-dock-preview='left']::after { left: var(--workspace-left-gap, var(--workspace-side-gap)); }
+.session-workspace.is-docking[data-dock-preview='right']::after { right: var(--workspace-right-gap, var(--workspace-side-gap)); }
 
 .session-workspace.is-docking[data-dock-preview='top']::after,
 .session-workspace.is-docking[data-dock-preview='bottom']::after {
-  right: var(--workspace-side-gap);
-  left: var(--workspace-side-gap);
+  right: var(--workspace-right-gap, var(--workspace-side-gap));
+  left: var(--workspace-left-gap, var(--workspace-side-gap));
   width: auto;
   height: var(--workspace-chat-dock-preview-band, var(--workspace-chat-default-height));
 }
 
 .session-workspace.is-docking[data-dock-preview='top']::after { bottom: auto; }
-.session-workspace.is-docking[data-dock-preview='bottom']::after { top: auto; bottom: 8px; }
+.session-workspace.is-docking[data-dock-preview='bottom']::after { top: auto; bottom: var(--workspace-bottom-gap, 8px); }
 
 .session-workspace-tools,
 .session-workspace-chat {
@@ -247,8 +247,46 @@ body.is-chat-resizing .workspace-chat-resize-handle::after {
   box-shadow: 0 8px 20px rgb(0 0 0 / 0.16);
 }
 
-.session-workspace-chat[hidden] {
+.session-workspace-chat[hidden],
+.session-workspace.is-chat-hidden > .session-workspace-chat {
   display: none;
+}
+
+.workspace-chat-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.workspace-chat-close:hover,
+.workspace-chat-close:focus-visible {
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  color: var(--foreground);
+}
+
+.workspace-chat-close:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.session-workspace.is-chat-hidden > .session-workspace-tools {
+  position: relative;
+}
+
+.session-workspace.is-chat-hidden > .session-workspace-tools > .window-chat-restore {
+  position: absolute;
+  z-index: 8;
+  top: calc((var(--panel-header-height) - 28px) / 2);
+  left: 12px;
 }
 
 @container session-workspace (max-width: 680px) {

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Alert02Icon, Comment01Icon, Copy01Icon, Edit02Icon, QuoteDownIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, Comment01Icon, Copy01Icon, Edit02Icon, QuoteIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import type { ViewMessage, ViewToolCall } from './store'
@@ -160,7 +160,7 @@ export function MessageFooter({ message, toolCalls = {}, historyOpen = false, co
       {duration !== undefined && <span className="message-duration">{t('session.duration.label', { duration: formatDuration(duration, t, i18n.language) })}</span>}
     </>
   const actions = <>
-      {text && onQuote && <Tooltip><TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="message-action" aria-label={t('quote.message')} onClick={onQuote} />}><HugeiconsIcon icon={QuoteDownIcon} size={14} strokeWidth={1.6} aria-hidden="true" /></TooltipTrigger><TooltipContent>{t('quote.message')}</TooltipContent></Tooltip>}
+      {text && onQuote && <Tooltip><TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="message-action" aria-label={t('quote.message')} onClick={onQuote} />}><HugeiconsIcon icon={QuoteIcon} size={16} className="size-4" strokeWidth={1.6} aria-hidden="true" /></TooltipTrigger><TooltipContent>{t('quote.message')}</TooltipContent></Tooltip>}
       {text && (
         <Tooltip>
           <TooltipTrigger render={

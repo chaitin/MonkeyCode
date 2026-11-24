@@ -67,7 +67,7 @@ function SearchPanel({ input, onClose }: { input: RefObject<HTMLInputElement | n
   const choose = (option: Option) => {
     const to = option.kind === 'project' ? `/projects/${option.project.id}` : `/sessions/${option.session.id}`
     onClose()
-    void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
+    void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash, state: option.kind === 'session' ? { reopenTaskTab: option.session.id } : null })
   }
   const row = (option: Option) => {
     const at = options.indexOf(option)

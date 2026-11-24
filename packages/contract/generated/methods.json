@@ -1014,6 +1014,10 @@
             "type": "string",
             "optional": true
           },
+          "fileSelections": {
+            "type": "array",
+            "optional": true
+          },
           "attachments": {
             "type": "array",
             "optional": true
@@ -1037,6 +1041,22 @@
           }
         },
         "checks": "get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项带 name，uri、uploadId、fileRef 三选一；fileRef 按设备文件引用校验，复用范围限同设备同会话；editId 同 id 的格式；_meta.operationId 提供时必须是 UUID，支持的动作由 initialize.operations.queueActions 声明"
+      }
+    },
+    {
+      "name": "_monkeyai/session/quote-files/check",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "检查引用原附件的版本，不接受客户端路径",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "quotes": {
+            "type": "array"
+          }
+        }
       }
     },
     {

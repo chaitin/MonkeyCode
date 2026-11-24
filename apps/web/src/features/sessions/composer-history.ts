@@ -18,7 +18,7 @@ export interface ComposerHistory {
 /** 只有空草稿可以进入浏览；往更新方向越过首条时恢复进入前的草稿。 */
 export function recallHistory(draft: Draft, history: ComposerHistory | null, entries: readonly HistoryEntry[] | undefined, direction: 'older' | 'newer'): { draft: Draft; history: ComposerHistory | null } | null {
   if (draft.editing || history && history.preview !== draft) return null
-  if (!history && (direction === 'newer' || draft.text || draft.files.length || draft.quote)) return null
+  if (!history && (direction === 'newer' || draft.text || draft.files.length || draft.fileSelections?.length || draft.quote)) return null
   const current = history ?? { entries: (entries ?? []).filter(entry => entry.text || entry.files.length), index: -1, original: draft, preview: draft }
   if (!current.entries.length) return null
   const index = direction === 'older' ? Math.min(current.index + 1, current.entries.length - 1) : current.index - 1

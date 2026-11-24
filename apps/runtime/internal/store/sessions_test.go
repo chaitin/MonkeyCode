@@ -425,3 +425,25 @@ func TestAssistantMessagesCarryTurnTimings(t *testing.T) {
 		t.Fatalf("latest assistant message = %+v", m)
 	}
 }
+
+func TestListCardPreviewUsesFirstUserMessage(t *testing.T) {
+	f := newHistoryFixture(t)
+	f.turn("先做标题和正文\n\n本次设计偏好：不要进卡片")
+	f.record("out", "session/sendMessage", map[string]any{"message": "第二条不进卡片\n[文件] .monkeyai/uploads/attachment-1/notes.txt\t\"notes.txt\""})
+	f.store.Release("session")
+	listed := f.store.List()
+	if len(listed) != 1 || listed[0].Card == nil || listed[0].Card.Text != "先做标题和正文" || len(listed[0].Card.Attachments) != 0 {
+		t.Fatalf("card = %#v", listed[0].Card)
+	}
+}
+
+func TestListCardPreviewKeepsAttachmentName(t *testing.T) {
+	f := newHistoryFixture(t)
+	f.start("整理反馈\n[图片] .monkeyai/uploads/attachment-1/shot.png\t\"shot.png\"")
+	f.finish()
+	f.store.Release("session")
+	card := f.store.List()[0].Card
+	if card == nil || card.Text != "整理反馈" || len(card.Attachments) != 1 || card.Attachments[0] != "shot.png" {
+		t.Fatalf("card = %#v", card)
+	}
+}

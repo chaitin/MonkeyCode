@@ -20,6 +20,7 @@ import (
 var attachmentPath = regexp.MustCompile(`^\.monkeyai/uploads/attachment-[A-Za-z0-9_-]+/[^\s/\\]+$`)
 
 type QueuedAttachment struct {
+	FileSelection     *SourceSelection   `json:"fileSelection,omitempty"`
 	BrowserAnnotation *BrowserAnnotation `json:"browserAnnotation,omitempty"`
 	Name              string             `json:"name"`
 	Path              string             `json:"path"`
@@ -118,11 +119,12 @@ func validQueue(raw json.RawMessage) (*SessionQueue, error) {
 		message := QueuedMessage{ID: id, Text: text, Attachments: []QueuedAttachment{}, CanvasNodes: m.CanvasNodes, Quote: quote, Quotes: quotes}
 		for _, rawFile := range m.Attachments {
 			var file struct {
-				Name              any             `json:"name"`
-				IsImage           any             `json:"isImage"`
-				Path              any             `json:"path"`
-				CanvasNodeID      any             `json:"canvasNodeId"`
-				BrowserAnnotation json.RawMessage `json:"browserAnnotation"`
+				FileSelection     *SourceSelection `json:"fileSelection"`
+				Name              any              `json:"name"`
+				IsImage           any              `json:"isImage"`
+				Path              any              `json:"path"`
+				CanvasNodeID      any              `json:"canvasNodeId"`
+				BrowserAnnotation json.RawMessage  `json:"browserAnnotation"`
 			}
 			if err := json.Unmarshal(rawFile, &file); err != nil {
 				return nil, bad
@@ -133,7 +135,7 @@ func validQueue(raw json.RawMessage) (*SessionQueue, error) {
 			if !ok1 || !ok2 || !ok3 || !attachmentPath.MatchString(path) || len(path) >= 3 && path[len(path)-3:] == "/.." {
 				return nil, bad
 			}
-			attachment := QueuedAttachment{Name: name, Path: path, IsImage: isImage}
+			attachment := QueuedAttachment{Name: name, Path: path, IsImage: isImage, FileSelection: file.FileSelection}
 			if len(file.BrowserAnnotation) > 0 {
 				annotation, err := ParseBrowserAnnotation(file.BrowserAnnotation)
 				if err != nil || !isImage {

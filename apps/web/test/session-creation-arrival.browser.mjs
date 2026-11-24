@@ -58,12 +58,12 @@ try {
         }
         await page.evaluate(async () => {
           const { useSessions: store } = await import('/src/features/sessions/store.ts')
-          const { createSessionSender } = await import('/src/features/sessions/submission.ts')
+          const { createSessionSender, reconcileSendArrival } = await import('/src/features/sessions/submission.ts')
           const { useSessionCreations, updateSessionCreation } = await import('/src/features/sessions/creation.ts')
           const state = window.creationArrival
           const id = 'preview-session'
           const [token, creation] = Object.entries(useSessionCreations.getState().entries)[0]
-          state.patch = changes => store.setState(s => ({ views: { ...s.views, [id]: { ...s.views[id], ...changes } } }))
+          state.patch = changes => store.setState(s => ({ views: { ...s.views, [id]: reconcileSendArrival({ ...s.views[id], ...changes }) } }))
           state.view = () => store.getState().views[id]
           state.patch({
             messages: [], initializing: true, status: 'created', loading: null,
@@ -121,12 +121,12 @@ try {
           window.creationArrival.patch({ status: 'idle' })
           window.creationArrival.send('next-input')
         })
+        await page.evaluate(() => window.creationArrival.accept())
         if (animated) {
           await page.locator('.message-arrival-snapshot').waitFor()
           assert.equal(await page.evaluate(() => window.creationArrival.animations.length), 2, '后续普通发送仍有动画')
           await page.evaluate(() => window.creationArrival.animations[1].finish())
         }
-        await page.evaluate(() => window.creationArrival.accept())
         await page.waitForFunction(() => !window.creationArrival.view().messageArrival && !document.querySelector('.message-arrival-snapshot'))
         assert.deepEqual(errors, [])
         console.log('创建气泡连续交接通过', { width, reducedMotion, timing })

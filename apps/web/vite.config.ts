@@ -9,6 +9,7 @@ import { resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 import { win7CssRecipe } from '../../scripts/win7-css-recipe.mjs'
+import { themeLab } from './dev/theme-lab/plugin'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -61,7 +62,7 @@ export default defineConfig(({ mode }) => {
   resolve: {
     alias: { '@': resolve(import.meta.dirname, 'src') },
   },
-  plugins: [react(), tailwindcss(), pptxEngine(), ...(legacy ? [{ name: 'win7-entry', transformIndexHtml: (html: string) => html.replace('/src/app/main.tsx', '/src/app/main-win7.ts') }] : [])],
+  plugins: [react(), tailwindcss(), pptxEngine(), themeLab(), ...(legacy ? [{ name: 'win7-entry', transformIndexHtml: (html: string) => html.replace('/src/app/main.tsx', '/src/app/main-win7.ts') }] : [])],
   build: { outDir: legacy ? 'dist-win7' : 'dist', emptyOutDir: true, ...(legacy ? { target: 'chrome108', cssTarget: 'chrome108', rollupOptions: { output: { entryFileNames: `assets/[name]-${recipe}-[hash].js`, chunkFileNames: `assets/[name]-${recipe}-[hash].js`, assetFileNames: (asset: { names: string[] }) => asset.names.some(name => name.endsWith('.css')) ? `assets/[name]-${recipe}-[hash][extname]` : 'assets/[name]-[hash][extname]' } } } : {}) },
   }
 })

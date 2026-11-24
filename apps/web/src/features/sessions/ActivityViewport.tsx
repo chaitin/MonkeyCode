@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实活动内容与执行状态。
  * [OUTPUT]: 活动中默认限高 208px 并跟随，关闭摘要导致的批次默认展开仍保持限高与跟随；点开工具后窗口高度为限高加上展开内容，调用记录仍跟在工具后面；刚点开时也不把滚动条拉回底部。光标在记录上滚动时，动的是执行过程滚动条；这条已经到头才继续滚对话。收起后回到限高跟随。历史展开不限高；提供展开高度同步检查，搜索在扩高落地后再定位。
- * [POS]: AssistantMessage 的活动流容器，复用消息流已有的滚动实现。
+ * [POS]: AssistantMessage 的活动流容器，复用消息流已有的滚动实现；收起时保留上翻位置，原本在末尾才恢复跟随。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -52,6 +52,8 @@ export function ActivityViewport({ active, label, children }: { active: boolean;
   const extraRef = useRef(0)
   const syncRef = useRef(() => {})
   const holdRef = useRef(0)
+  const openedAtEnd = useRef(true)
+  const closePosition = useRef<number | 'latest' | undefined>(undefined)
   activeRef.current = active
 
   const disarm = () => {
@@ -81,9 +83,9 @@ export function ActivityViewport({ active, label, children }: { active: boolean;
       if (holdRef.current) cancelAnimationFrame(holdRef.current)
       holdRef.current = 0
       if (!extraRef.current) return
+      closePosition.current ??= 'latest'
       extraRef.current = 0
       setExtra(0)
-      void scrollToBottom()
       return
     }
     disarm()
@@ -94,11 +96,24 @@ export function ActivityViewport({ active, label, children }: { active: boolean;
     setExtra(length)
   }
 
+  // 详情先消失、限高随后才恢复；在新限高下还原阅读位置，而非把尺寸变化当作回到底部。
+  useLayoutEffect(() => {
+    if (extra !== 0 || !active || closePosition.current === undefined) return
+    const top = closePosition.current
+    closePosition.current = undefined
+    if (top === 'latest') void scrollToBottom('instant')
+    else {
+      stopScroll()
+      state.scrollTop = top
+    }
+  }, [active, extra, state, stopScroll, scrollToBottom])
+
   useEffect(() => {
     if (active) return
     if (holdRef.current) cancelAnimationFrame(holdRef.current)
     holdRef.current = 0
     extraRef.current = 0
+    closePosition.current = undefined
     setExtra(0)
   }, [active])
 
@@ -156,12 +171,19 @@ export function ActivityViewport({ active, label, children }: { active: boolean;
       style={active && extra > 0 ? { maxHeight: LIMIT + extra } satisfies CSSProperties : undefined}
       onClickCapture={event => {
         const target = event.target as Element
+        const trigger = target.closest('.execution-tool [data-slot="collapsible-trigger"]')
+        const root = event.currentTarget
+        if (active && trigger) {
+          const atEnd = root.scrollHeight - root.clientHeight - root.scrollTop <= 2
+          if (!openTools(root).length) openedAtEnd.current = atEnd
+          closePosition.current = trigger.getAttribute('aria-expanded') === 'true' && !(openedAtEnd.current && atEnd) ? root.scrollTop : undefined
+        }
         if (target.closest('[data-slot="collapsible-trigger"], summary')) {
           disarm()
           stopScroll()
           holdWhileOpen()
         }
-        if (!target.closest('.execution-tool [data-slot="collapsible-trigger"]')) return
+        if (!trigger) return
         requestAnimationFrame(() => requestAnimationFrame(() => syncRef.current()))
       }}
       tabIndex={active ? 0 : undefined}

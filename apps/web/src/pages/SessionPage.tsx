@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 同会话多段引用的独立标签、完整提交与失败备份、原文导航与返回阅读位置、同任务专家切换、窗口设备目标、主/子会话文件和浏览器打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置；将默认关闭的摘要开关及全局反馈弹窗入口注入主、子会话转录视图。
- * [OUTPUT]: 即时登记受控首次展示，关闭或新输入使异步准备失效；提供 SessionPage，批注修改交回原网页编辑框而不导航；会话标题旁提供带明确归属及当前对话搜索入口的工具菜单，对话始终常驻且无收起操作，所有工具通过 WorkspaceToolsPortal 接入壳层，SessionTools 在启用设计能力时保持普通工具挂载，挂载后回收创建交接以免旧页误回首页；运行中空输入回车按队列顺序逐条插队，已暂停或在途条目不参与；首条消息提交完成前禁用新发送与配置，继续展示上传进度；创建交接沿用实时投影，首条提交快于路由时也不重复读取历史，重开与重连仍刷新；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，普通工具开关不改变对话停靠位置，查看更多产物在对话右侧打开双列同款卡片；页面不再持有分栏和尺寸偏好；组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。 目标创建和控制保留在同一会话。
+ * [OUTPUT]: 即时登记受控首次展示，关闭或新输入使异步准备失效；提供 SessionPage，批注修改交回原网页编辑框而不导航；会话标题旁提供带明确归属及当前对话搜索入口的工具菜单，关闭对话在对话栏右上角，所有工具通过 WorkspaceToolsPortal 接入壳层，SessionTools 在启用设计能力时保持普通工具挂载，挂载后回收创建交接以免旧页误回首页；运行中空输入回车按队列顺序逐条插队，已暂停或在途条目不参与；首条消息提交完成前禁用新发送与配置，继续展示上传进度；创建交接沿用实时投影，首条提交快于路由时也不重复读取历史，重开与重连仍刷新；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，普通工具开关不改变对话停靠位置，查看更多产物在对话右侧打开双列同款卡片；页面不再持有分栏和尺寸偏好；组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。 目标创建和控制保留在同一会话。
  * [POS]: 对话与媒体模型共用分类菜单，上下文用量与压缩也交给它，任务执行中只看不改；输入 /compact 与弹窗里的压缩共用同一动作。会话页面组合层；执行专家切换不卸载任务画布，设计专家实际写画布时每轮只自动展开一次，设计问答门禁仅约束设计执行器；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计专家的风格和设计系统入口不依赖任务类型。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 未协商通过的远程设计仅展示历史、审批与文件并可切回通用；普通执行保留输入，即使任务有画布也不查询本机设计服务；复用附件保留文件身份。
  * 消息复用与方向键召回共用正文、附件转换；仅最新区间且无待提交输入时提供已加载的输入历史。
  * 偏好入口、系统写回和消息附加共用同一启用条件；未定设计类型仍携带选择，切回普通专家后停止写回及附加。
@@ -12,10 +12,11 @@
  * 聊天与产物区共用同款卡片和菜单，只向当前输入框追加正文或设备附件，不覆盖草稿或自动发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { supportsBrowserAnnotations, supportsMessageQuotes } from '@/services/acp'
+import { connect, supportsBrowserAnnotations, supportsFileSelections, supportsMessageQuotes } from '@/services/acp'
 import { MessageQuoteCard, MessageQuoteControls, type MessageQuoteControlsHandle } from '@/features/sessions/MessageQuote'
 import { QuoteRecovery, type QuoteRecoveryHandle } from '@/features/sessions/QuoteRecovery'
-import type { MessageQuote } from '@monkeyai/protocol'
+import { FileSelectionAction } from '@/features/workspace/FileSelectionAction'
+import type { MessageQuote, SourceSelection } from '@monkeyai/protocol'
 import { useDesignAvailable } from '@/services/design/availability'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
@@ -61,7 +62,7 @@ import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { DesignProductionQuestion } from '@/pages/DesignProductionQuestion'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
 import { hasPendingStyleChoice, isDesignExecutor } from '@/features/sessions/session-status'
-import { submissionUpload, userInputHistory, userMessageDraft } from '@/features/sessions/transcript'
+import { localGoesInChat, localSubmission, submissionUpload, userInputHistory, userMessageDraft } from '@/features/sessions/transcript'
 import { designPreferencesKey, designTaskFilePath, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { useDeliverablePresentation } from './useDeliverablePresentation'
@@ -70,7 +71,7 @@ import { canvasSelectedContentNodes, canvasSelectionWithoutContentNode } from '@
 import { previewableArtifacts, supportsBrowserPreview } from '@/features/design-canvas/browser-preview'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { agentHtmlNodeIds, agentWritesCanvas } from '@/entities/design-canvas/activity'
-import { WorkspaceToolsPortal } from '@/features/workspace/SessionWorkspace'
+import { WorkspaceChatClose, WorkspaceToolsPortal } from '@/features/workspace/SessionWorkspace'
 import { SessionTools } from '@/pages/SessionTools'
 import { errorMessage } from '@/shared/errors'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
@@ -109,6 +110,7 @@ export function SessionPage() {
     entry.current = { id, connected, creating: hasSessionCreation(id) }
   }
   const creationHandoff = entry.current.creating
+  const lastOpenedScope = useRef<string | null>(null)
   const ready = connected && !view?.initializing
   const skillCommands = useSessionSkillCommands(id, ready && Boolean(view), view?.expertId)
   const { total: resourceCount } = useCapabilitySelection({ sessionId: id, expertId: view?.expertId, configurationRevision: view?.configurationRevision })
@@ -179,6 +181,7 @@ export function SessionPage() {
   const viewQuoteSource = useCallback((quote: MessageQuote) => quoteControls.current?.viewSource(quote), [])
   const quoteMessage = useCallback((quote: MessageQuote) => { void composerRef.current?.quoteMessage(quote) }, [])
   const quotesAvailable = ready && supportsMessageQuotes()
+  const addSelection = useCallback((s: SourceSelection) => composerRef.current?.addFileSelection(s) ?? false, [])
   const addToChat = useCallback((text: string, files: FileAttachment[]) => { composerRef.current?.insertMessage(text, files) }, [])
   const browserAnnotations = ready ? { available: supportsBrowserAnnotations(), find: (id: string) => composerRef.current?.findAnnotation(id), save: (file: FileAttachment) => composerRef.current?.insertAnnotation(file) ?? false, remove: (ids: string[]) => composerRef.current?.removeAnnotations(ids) ?? false, send: (ids: string[]) => composerRef.current?.sendAnnotations(ids) ?? Promise.resolve(false) } : undefined
   const renderDeliverable = useCallback<NonNullable<ComponentProps<typeof SessionTools>['renderDeliverable']>>((item, origin) =>
@@ -199,9 +202,11 @@ export function SessionPage() {
     // 创建交接已有实时投影；首条提交解锁输入框不等于重新进入会话，不能再插入一次历史加载。
     if (creationHandoff || useSessions.getState().views[id]?.initializing) return
     // 进入会话就算看过：完成、出错、中断的圆点在这里清掉，不依赖窗口焦点；待处理的请求要回答后才清
-    open(id).then(() => acknowledge(id)).catch((err: Error) => setLoadError(err.message))
+    const enterLatest = lastOpenedScope.current !== generationScope
+    lastOpenedScope.current = generationScope
+    open(id, enterLatest).then(() => acknowledge(id)).catch((err: Error) => setLoadError(err.message))
     void queue({ sessionId: id, action: 'get' }).catch(() => {})
-  }, [connected, id, creationHandoff, open, acknowledge, queue])
+  }, [connected, id, generationScope, creationHandoff, open, acknowledge, queue])
 
   useEffect(() => {
     if (host.platform === 'ohos' || windowTarget()?.transport === 'relay' || view?.design || !workspace.scope.accountId || !workspace.scope.sessionId) return
@@ -252,7 +257,7 @@ export function SessionPage() {
   if (!view) {
     return (
       <div className="chat-page flex h-full flex-col">
-        <PageHeader title={t('nav.newSession')} sidebarTrigger={false} />
+        <PageHeader title={t('nav.newSession')} />
         {(loadError || (ready && !known)) && <Empty className="flex-1">
           <EmptyHeader>
             <EmptyDescription>{t('session.notFound')}</EmptyDescription>
@@ -265,6 +270,7 @@ export function SessionPage() {
   const sessionTitle = view.title || (view.isDefaultWorkspace ? '' : view.cwd.split(/[\\/]/).filter(Boolean).pop()) || t('nav.newSession')
   const tools = <WorkbenchToolButtons key={JSON.stringify(workspace.scope)} scope={workspace.scope} sessionTitle={sessionTitle}
     panels={workspace.panels} layout={workspace.layout} onSearch={() => useSessions.getState().openSearch(view.id)} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />
+  const creationPreview = Boolean(view.initializing || creationHandoff) && view.olderCursor === null && !view.messages.some(m => m.role === 'user')
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   // 空输入回车插队：输入框按队列顺序挑一条，这里只负责转成 store 的 sendNow。
   // 这里在 view 的提前返回之后，不能挂 useCallback 之类的新钩子，否则钩子数量会随会话加载而变。
@@ -284,7 +290,7 @@ export function SessionPage() {
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
     return <div className="chat-page flex h-full flex-col">
-      <SessionHeader session={view} projectName={project?.name} tools={tools} sidebarTrigger={false} />
+      <SessionHeader session={view} projectName={project?.name} tools={tools} closeAction={<WorkspaceChatClose />} />
       <DisconnectedBanner />
       <div className="chat-column flex items-center gap-2 px-4 py-3">
         <p role="status" className="text-sm text-muted-foreground">{t(view.pendingExpertSwitch ? 'session.expertSwitchPending' : 'design.remoteHistoryOnly')}</p>
@@ -385,7 +391,7 @@ export function SessionPage() {
     const result = await compact(view.id)
     if (result?.skipped) toast.info(t('session.compaction.skipped'))
   }
-  const submitMessage = async (text: string, files: FileAttachment[], quote?: MessageQuote | MessageQuote[]) => {
+  const submitMessage = async (text: string, files: FileAttachment[], quote?: MessageQuote | MessageQuote[], selections?: SourceSelection[]) => {
     if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
     const canvas = useDesignCanvas.getState()
     const selected = canvasSelectedContentNodes(canvas.documents[view.id]?.nodes ?? [], canvas.selected[view.id]?.nodeIds ?? []).map(node => ({
@@ -397,6 +403,7 @@ export function SessionPage() {
     if (designPreferencesEnabled && systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
     const input: Parameters<typeof send> = [view.id, withDesignPreferences(text, designPreferencesEnabled, t('design.preference.header'), stylePreference(style), systemPreference(designSystem), view.design ? t('design.preference.location', { path: designTaskFilePath(view.cwd, view.design.localDesignPath), workspace: view.cwd }) : ''), files, view.design ? selected : undefined]
     if (quote) input[5] = quote
+    if (selections?.length) input[6] = selections
     await send(...input)
   }
   // 普通运行状态交给回复末尾；空槽抑制输入框重复文案，停止按钮独立保留，计划与等待提示优先。
@@ -444,6 +451,7 @@ export function SessionPage() {
               disabled={!quotesAvailable || awaitingUserChoice} onRestore={draft => composerRef.current?.restoreQuoteDraft(draft) ?? false} />
             <ConversationComposer
               ref={composerRef}
+              fileSelectionsAvailable={supportsFileSelections()}
               annotationsAvailable={supportsBrowserAnnotations()}
               onAnnotationEdit={workspace.editAnnotation}
               prepareQuoteSend={draft => quoteRecovery.current!.prepare(draft)}
@@ -460,7 +468,7 @@ export function SessionPage() {
                 <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
                 <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
               </> : undefined}
-              pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} onViewQuoteSource={quotesAvailable ? viewQuoteSource : undefined} />}
+              pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} creationPreview={creationPreview} directId={view.pendingArrival?.id} local={localGoesInChat(view, creationPreview) ? undefined : localSubmission(view)} error={view.queueError} disabled={!ready} running={running} onAction={queue} onOpenWorkspaceFile={workspace.openWorkspaceFile} onEdit={message => composerRef.current?.editQueuedMessage(message)} onViewQuoteSource={quotesAvailable ? viewQuoteSource : undefined} />}
               queue={view.queue}
               onSendQueued={sendQueued}
               draftKey={sessionDraftKey(accountId, view.id)}
@@ -469,7 +477,13 @@ export function SessionPage() {
               inputHistory={userInputHistory(view)}
               quotesAvailable={quotesAvailable}
               multipleQuotesAvailable={ready && supportsMessageQuotes(2)}
-              quoteControl={(quote, remove) => <MessageQuoteCard compact quote={quote} onRemove={remove} onViewSource={quotesAvailable ? viewQuoteSource : undefined} />}
+              quoteFilesAvailable={ready && supportsMessageQuotes(1, true)}
+              checkQuoteVersions={async quotes => {
+                const agent = await connect()
+                const { issues } = await agent.request<{ issues: {messageId:string; index:number; name:string; status:'changed'|'unverified'; sha256:string}[] }>('_monkeyai/session/quote-files/check', {sessionId:view.id, quotes})
+                return issues
+              }}
+              quoteControl={(quote, remove, removeFile) => <MessageQuoteCard compact quote={quote} onRemove={remove} onRemoveFile={removeFile} onViewSource={quotesAvailable ? viewQuoteSource : undefined} />}
               running={running}
               activity={activity}
               activitySlot={activitySlot}
@@ -480,7 +494,7 @@ export function SessionPage() {
               onModeChange={(mode) => setMode(view.id, mode)}
               searchFiles={(query, signal) => searchWorkspaceFiles({ sessionId: view.id }, query, signal)}
               onAnnotationsChange={annotations => { void host.browser.syncAnnotations?.(workspace.view.annotationBrowser?.target ?? (workspace.view.navigation?.file?.origin ? { ...workspace.scope, sessionId: workspace.view.navigation.file.origin.sessionId } : workspace.scope), annotations).catch(() => {}) }}
-              onSubmit={(text, files, options) => options?.goal ? useSessions.getState().goalAction(view.id, 'create', text) : submitMessage(text, files, options?.quotes ?? options?.quote)}
+              onSubmit={(text, files, options) => options?.goal ? useSessions.getState().goalAction(view.id, 'create', text) : submitMessage(text, files, options?.quotes ?? options?.quote, options?.fileSelections)}
               onBeginQueuedEdit={async (id, editId) => {
                 if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
 
@@ -534,12 +548,13 @@ export function SessionPage() {
   </>
 
   const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)}
-    tools={tools} sidebarTrigger={false} />
+    tools={tools} closeAction={<WorkspaceChatClose />} />
 
   return (
     <div className="chat-page flex h-full flex-col">
       {sessionHeader}{conversation}
       <WorkspaceToolsPortal key="tools">
+        <FileSelectionAction.Provider value={ready && supportsFileSelections() && !awaitingUserChoice && !view.pendingExpertSwitch ? addSelection : undefined}>
         <SessionTools annotation={browserAnnotations} key={JSON.stringify(workspace.scope)} design={Boolean(view.design)} cwd={view.cwd} files={view.files} canvasDisabled={expertDisabled} onEnableCanvas={async () => { try { await setExpert(view.id, 'monkeyai-design') } catch (error) { throw new Error(errorMessage(error)) } }} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} renderDeliverable={renderDeliverable}
           deck={isDeck} panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool}
           preview={view.design && showsBrowserPreview ? {
@@ -586,6 +601,7 @@ export function SessionPage() {
             }
           }} />}
         </SessionTools>
+        </FileSelectionAction.Provider>
       </WorkspaceToolsPortal>
     </div>
   )

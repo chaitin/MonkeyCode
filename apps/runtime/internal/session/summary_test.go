@@ -1,6 +1,6 @@
 // [INPUT]: 依赖真实状态写入、会话存储和观察端、侧栏、能力进程连接。
 // [OUTPUT]: 验证侧栏专家身份与配置版本、执行、后台任务及活动时间同步；正文只给观察端，重启不恢复运行标记。 验证目标状态独立广播、清除与摘要体积边界。
-// [POS]: 列表通知的边界回归；覆盖大任务正文与队列连续执行。
+// [POS]: 列表通知的边界回归；覆盖大任务正文、队列连续执行及关闭会话时的并发事件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -195,5 +195,44 @@ func TestSidebarListDoesNotReviveAgentsAfterRestart(t *testing.T) {
 	t.Cleanup(reopened.FlushAll)
 	if listed := reopened.List(); len(listed) != 1 || listed[0].AgentsRunning {
 		t.Fatalf("restarted agent is marked running: %+v", listed)
+	}
+}
+
+func TestApprovalDrainSummaryDuringEngineEvents(t *testing.T) {
+	disk, err := store.NewStore(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(disk.FlushAll)
+	const id = "s"
+	if _, err := disk.Create(&store.SessionInfo{ID: id, Cwd: t.TempDir(), Status: "idle"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := disk.Live(id)
+	if err != nil || info == nil {
+		t.Fatalf("live session: %v, %v", info, err)
+	}
+	m := &Manager{deps: Deps{Store: disk, Clients: NewRegistry(nil)}, sessions: map[string]*LiveSession{id: {stored: info}}}
+	m.approvals = NewApprovalQueue(ApprovalDeps{PendingChanged: m.notifyPendingChange})
+	before := disk.Sequence(id)
+	const count = 32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range count {
+			m.onEngineMessage(engine.Exchange{SessionID: id, Direction: "in", Message: json.RawMessage(`{"jsonrpc":"2.0","method":"turn/started","params":{"session_id":"s"}}`)})
+		}
+	}()
+	// 关闭时即使队列为空也会发摘要，此时引擎仍可更新同一个会话的活动时间。
+	for {
+		m.approvals.Drain(t.Context(), id)
+		select {
+		case <-done:
+			if got := disk.Sequence(id); got != before+count {
+				t.Fatalf("projected %d events, want %d", got-before, count)
+			}
+			return
+		default:
+		}
 	}
 }

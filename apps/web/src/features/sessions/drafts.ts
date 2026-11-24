@@ -11,7 +11,7 @@ import { messageQuotes, messageQuoteFields, type ComposerDraft, type DraftBook, 
 // 所以关掉应用、切账号、去登录页再回来，没发出去的字都还在。打字时按防抖写回，
 // 断连前由 sessions store 调 flushDrafts 把最后一次改动送出去。
 
-type DraftContent = { text: string; files: FileAttachment[] } & MessageQuoteFields
+type DraftContent = { text: string; files: FileAttachment[] } & MessageQuoteFields & Pick<ComposerDraft, 'fileSelections'>
 export type Draft = DraftContent & {
   /** 编辑借用主输入框；原草稿随本会话保留，保存或取消后恢复。 */
   editing?: { id: string; editId?: string; original: DraftContent; attachments: QueuedAttachment[] } & MessageQuoteFields
@@ -43,8 +43,8 @@ function targetOf(key: string): DraftTarget | null {
 /** 落盘的是"还没发出去的内容"：正在编辑待发送消息时，存的是被它顶下去的原草稿 */
 function persistable(draft: Draft | undefined): ComposerDraft | null {
   const content = draft?.editing?.original ?? draft
-  if (!content || (!content.text && content.files.length === 0 && !messageQuotes(content).length)) return null
-  return { text: content.text, files: content.files, ...messageQuoteFields(messageQuotes(content)) }
+  if (!content || (!content.text && content.files.length === 0 && !content.fileSelections?.length && !messageQuotes(content).length)) return null
+  return { text: content.text, files: content.files, ...(content.fileSelections?.length ? { fileSelections: content.fileSelections } : {}), ...messageQuoteFields(messageQuotes(content)) }
 }
 
 const WRITE_DELAY_MS = 400
@@ -64,7 +64,7 @@ export function hydrateDrafts(accountId: string, book: DraftBook): void {
   for (const [entries, keyOf] of [[book.sessions, (id: string) => sessionDraftKey(accountId, id)], [book.newSessions, (id: string) => newSessionDraftKey(accountId, id)]] as const) {
     for (const [id, draft] of Object.entries(entries ?? {})) {
       const key = keyOf(id)
-      if (!unsaved.has(key)) drafts.set(key, { text: draft.text, files: draft.files, ...messageQuoteFields(messageQuotes(draft)) })
+      if (!unsaved.has(key)) drafts.set(key, { text: draft.text, files: draft.files, ...(draft.fileSelections?.length ? { fileSelections: draft.fileSelections } : {}), ...messageQuoteFields(messageQuotes(draft)) })
     }
   }
   notifyDrafts()
@@ -120,7 +120,7 @@ export function peekDraft(key: string): Draft | undefined {
 }
 
 export function saveDraft(key: string, draft: Draft): void {
-  if (draft.text || draft.files.length || messageQuotes(draft).length || draft.editing) drafts.set(key, draft)
+  if (draft.text || draft.files.length || draft.fileSelections?.length || messageQuotes(draft).length || draft.editing) drafts.set(key, draft)
   else drafts.delete(key)
   scheduleWrite(key)
   notifyDrafts()

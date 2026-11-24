@@ -52,7 +52,7 @@ func (a *App) registerInitialize() {
 			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "capability_role_not_allowed"})
 		}
 		a.clients.SetCapability(conn, capability)
-		meta := map[string]any{"browserAnnotations": map[string]any{"version": 1}, "capabilities": a.capabilityMeta(), "resourceSupport": map[string]any{"expertAvatar": 1}, "goalMode": map[string]any{"version": 1}, "messageQuotes": map[string]any{"version": 1, "multiple": true, "maxQuotes": store.MaxMessageQuotes}, "deliverables": map[string]any{"version": 1}}
+		meta := map[string]any{"fileSelections": 1, "browserAnnotations": map[string]any{"version": 1}, "capabilities": a.capabilityMeta(), "resourceSupport": map[string]any{"expertAvatar": 1}, "goalMode": map[string]any{"version": 1}, "messageQuotes": map[string]any{"version": 1, "multiple": true, "attachments": true, "fileVersions": 1, "maxQuotes": store.MaxMessageQuotes}, "deliverables": map[string]any{"version": 1}}
 		if access.FromContext(ctx) == nil {
 			meta["resourceSupport"].(map[string]any)["expertImportAvatar"] = 1
 		}

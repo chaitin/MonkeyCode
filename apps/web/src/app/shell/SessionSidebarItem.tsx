@@ -77,7 +77,7 @@ export function SessionSidebarItem({ session: s, listPosition, listSize, pathnam
             onSelect(event.shiftKey)
             return
           }
-          void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
+          void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash, state: { reopenTaskTab: s.id } })
         }} />}>
         <span className="inline-flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
           <SessionExpertIcon session={s} />

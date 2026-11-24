@@ -1,4 +1,4 @@
-import { BROWSER_UI_CHANGED, BROWSER_UI_MCP_NAME, type BrowserArtifactContent, type BrowserOperation, type BrowserSessionState } from '@monkeyai/protocol/browser'
+import { BROWSER_UI_CHANGED, BROWSER_UI_MCP_NAME, type BrowserMention, type BrowserArtifactContent, type BrowserOperation, type BrowserSessionState } from '@monkeyai/protocol/browser'
 import type { CapabilitiesSnapshot } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
@@ -15,6 +15,7 @@ export async function browserState(sessionId: string): Promise<BrowserSessionSta
   const browser = capabilities?.capabilities.find(item => item.id === 'browser')
   return browser?.reason === 'mcp_name_conflict' ? { ...state, enabled: false, reason: 'browser_mcp_name_conflict' } : state
 }
+export function browserMentions(sessionId: string): Promise<BrowserMention[]> { return callCapability(BROWSER_UI_MCP_NAME, 'browser_mentions', { session_id: sessionId }) }
 export async function browserOperation(sessionId: string, toolCallId: string): Promise<BrowserOperation | null> { return callCapability(BROWSER_UI_MCP_NAME, 'browser_operation', { session_id: sessionId, tool_call_id: toolCallId }) }
 export async function browserArtifact(sessionId: string, artifactId: string): Promise<BrowserArtifactContent> { return callCapability(BROWSER_UI_MCP_NAME, 'browser_artifact', { session_id: sessionId, artifact_id: artifactId }) }
 export async function enableBrowser(sessionId: string, enabled: boolean): Promise<void> { await (await connect()).request(M.sessionResourcesSet.name, { sessionId, change: { kind: 'resource', id: 'mcp/monkeyai_browser', enabled } }) }

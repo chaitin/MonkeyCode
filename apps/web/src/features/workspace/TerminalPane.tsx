@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖终端标签服务、单终端显示器、共享菜单、对话框与 Tooltip。
- * [OUTPUT]: 提供浏览器式终端标签、新建、选中及确认关闭；退出后保留输出。
+ * [OUTPUT]: 提供终端标签、新建、选中及确认关闭；标签与加号位于终端面板内，退出后保留输出。
  * [POS]: workspace 终端入口；标签归当前对话，进程归目标 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -61,8 +61,8 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
     else void close(slot, state.info?.terminalId)
   }
   const canAdd = Boolean(support) && tabs.slots.length < (support?.multiplePerSession ? 8 : 1)
-  return <div className="workspace-terminal-pane">
-    <div className="workspace-browser-tabs workspace-terminal-tabs">
+  const actions = entry && <TerminalActions entry={entry} onList={() => setListOpen(true)} />
+  const controls = <>
       <div className="design-browser-tab-list" role="tablist" aria-label={t('workspace.tabs.terminal')} onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
         const index = tabs.slots.indexOf(tabs.active ?? 0)
@@ -74,9 +74,10 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
       }}>
         {tabs.slots.map(slot => <TerminalTab key={slot} entry={workspace.entry(slot)} selected={slot === tabs.active} disabled={tabs.creating || busy} onSelect={() => workspace.select(slot)} onClose={() => requestClose(slot)} />)}
       </div>
-      <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={t('workspace.terminal.new')} disabled={!canAdd || tabs.creating} onClick={create} />}><HugeiconsIcon icon={Add01Icon} size={16} /></TooltipTrigger><TooltipContent>{t(support && !support.multiplePerSession ? 'workspace.terminal.requiresUpdate' : 'workspace.terminal.new')}</TooltipContent></Tooltip>
-      {entry && <TerminalActions entry={entry} onList={() => setListOpen(true)} />}
-    </div>
+      <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={t('workspace.terminal.new')} hidden={!tabs.slots.length} disabled={!canAdd || tabs.creating} onClick={create} />}><HugeiconsIcon icon={Add01Icon} size={16} /></TooltipTrigger><TooltipContent>{t(support && !support.multiplePerSession ? 'workspace.terminal.requiresUpdate' : 'workspace.terminal.new')}</TooltipContent></Tooltip>
+  </>
+  return <div className="workspace-terminal-pane">
+    <div className="workspace-browser-tabs workspace-terminal-tabs">{controls}{actions}</div>
     {entry ? <TerminalSessionPane key={tabs.active} scope={scope} entry={entry} active={active} /> : <div className="workspace-terminal-empty"><HugeiconsIcon icon={ComputerTerminal01Icon} size={28} /><p>{t('workspace.terminal.empty')}</p><Button variant="secondary" size="sm" disabled={!support || tabs.creating} onClick={create}>{t('workspace.terminal.new')}</Button></div>}
     <Dialog open={closing !== null} onOpenChange={open => { if (!open && !busy) setClosing(null) }}>
       <DialogContent><DialogHeader><DialogTitle>{t('workspace.terminal.closeTitle', { number: (closing?.slot ?? 0) + 1 })}</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">{t('workspace.terminal.endHint')}</p>{failure != null && <p role="alert" className="text-sm text-destructive">{friendlyError(failure, t)}</p>}<div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={() => setClosing(null)}>{t('common.cancel')}</Button><Button disabled={busy} onClick={() => { if (closing !== null) void close(closing.slot, closing.terminalId) }}>{t('workspace.terminal.end')}</Button></div></DialogContent>

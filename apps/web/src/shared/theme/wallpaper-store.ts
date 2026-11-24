@@ -1,11 +1,13 @@
 /**
  * [INPUT]: 动图或视频 Blob，以及偏好里的 wallpaper 引用。
- * [OUTPUT]: IndexedDB 中的本机副本和可复用的 blob URL；删除时先清库，再等两帧后释放 URL。
+ * [OUTPUT]: 静图按保存方向共享临时显示副本；IndexedDB 中的本机副本和可复用的 blob URL；删除时先清库，再等两帧后释放 URL。
  * [POS]: 自定义动态壁纸的字节仓库；偏好 JSON 只存引用，不存媒体本身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
-import { parseWallpaperRef, wallpaperRef, type WallpaperKind } from '@monkeyai/host-bridge'
+import { parseWallpaperRef, wallpaperRef, type CustomBackground, type WallpaperKind } from '@monkeyai/host-bridge'
+
+import { acquireTurnedImage } from './wallpaper-rotation'
 
 const DB_NAME = 'monkeyai-wallpaper'
 const STORE = 'media'
@@ -97,8 +99,16 @@ export async function deleteWallpaper(ref: string): Promise<void> {
   requestAnimationFrame(() => requestAnimationFrame(() => URL.revokeObjectURL(url)))
 }
 
-export function useWallpaperSource(image: string | null | undefined): { url: string | null; kind: 'static' | WallpaperKind; missing: boolean } {
+export function useWallpaperSource(image: string | null | undefined, rotation: CustomBackground['rotation'] = 0): { url: string | null; kind: 'static' | WallpaperKind; missing: boolean } {
   const parsed = image ? parseWallpaperRef(image) : null
+  const [turned, setTurned] = useState<{ image: string; rotation: number; url: string } | null>(null)
+  useEffect(() => {
+    if (!image || parsed || !rotation) { setTurned(null); return }
+    let active = true
+    const lease = acquireTurnedImage(image, rotation)
+    void lease.url.then(url => { if (active) setTurned({ image, rotation, url }) }, () => { if (active) setTurned({ image, rotation, url: image }) })
+    return () => { active = false; lease.release() }
+  }, [image, rotation, parsed?.id])
   const [motionUrl, setMotionUrl] = useState<string | null>(null)
   const [missing, setMissing] = useState(false)
   useEffect(() => {
@@ -119,6 +129,9 @@ export function useWallpaperSource(image: string | null | undefined): { url: str
     })
     return () => { cancelled = true }
   }, [image, parsed?.id, parsed?.kind])
-  if (!image || !parsed) return { url: image ?? null, kind: 'static', missing: false }
+  if (!parsed) {
+    const turnedUrl = turned && turned.image === image && turned.rotation === rotation ? turned.url : null
+    return { url: rotation ? turnedUrl : image ?? null, kind: 'static', missing: false }
+  }
   return { url: motionUrl, kind: parsed.kind, missing }
 }

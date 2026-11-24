@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、共享 UI、国际化、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供 BrowserChrome、BrowserTabs 与 BrowserLoginOffer；标签与工具导航共用页头，默认显示工具导航并记住手动选择，地址栏保留纯标签图标开关，更多菜单可新建标签；地址行按导航胶囊、批注、地址胶囊与右侧更多排列；支持方向键切换标签及工具栏扩展；更多菜单按登录导入、页面操作与系统浏览器管理分组，Cookie 导入保持首项，管理入口置底；文件源码入口也收入菜单，不挤占窄栏地址框。
+ * [OUTPUT]: 提供 BrowserChrome、BrowserTabs 与 BrowserLoginOffer；标签与工具导航共用页头，默认显示工具导航并记住手动选择，地址栏提示可搜索或输入网址，保留纯标签图标开关，更多菜单可新建标签；地址行按导航胶囊、批注、地址胶囊与右侧更多排列；支持方向键切换标签及工具栏扩展；更多菜单按登录导入、页面操作与系统浏览器管理分组，Cookie 导入保持首项，管理入口置底；文件源码入口也收入菜单，不挤占窄栏地址框。
  * [POS]: workspace 中普通浏览与设计预览共用的浏览器外观；只展示状态和触发回调，不创建原生视图。幻灯片可显式隐藏标签栏。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ import { usePrefs } from '@/shared/prefs/store'
 import { WorkbenchHeaderContext } from './WorkbenchHeader'
 import './browser-chrome.css'
 
-export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, canNewTab = true, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onManageBrowser, onCopy, onViewSource, bookmarked, onImportCookies, importCookiesLabel, importing = false, toolbarStart, toolbarEnd }: {
+export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, active = true, navigationOnly = false, onNewTab, canNewTab = true, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onManageBrowser, onCopy, onViewSource, bookmarked, onImportCookies, importCookiesLabel, importing = false, toolbarStart, toolbarEnd }: {
   state: BrowserState | null
   url: string
   addressRef: RefObject<HTMLInputElement | null>
@@ -29,6 +29,7 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
   onShowCanvas?(): void
   surfaceNavigation?: ReactNode
   navigationOnly?: boolean
+  active?: boolean
   onNewTab(): void
   canNewTab?: boolean
   onFocusHost?(): void
@@ -62,19 +63,20 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
   }
   useLayoutEffect(() => {
     if (!header) return
-    header.setTabsVisible(tabsExpanded && !navigationOnly)
+    header.setTabsVisible(active && tabsExpanded && !navigationOnly)
     return () => header.setTabsVisible(false)
-  }, [header, tabsExpanded, navigationOnly])
+  }, [header, active, tabsExpanded, navigationOnly])
   useEffect(() => {
     if (tabsExpanded) tabsRegion.current?.querySelector<HTMLElement>('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [tabsExpanded, header?.target])
+  const tabControls = <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} loading={state?.loading} onNewTab={onNewTab} canNewTab={canNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} />
   const tabsRow = !navigationOnly && <div id={tabsId} ref={tabsRegion} className="browser-tabs-region browser-tabs-header" hidden={!tabsExpanded} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTabsExpanded(false) }
   }}>
     <button type="button" className="browser-tabs-back" aria-label={t('workspace.browser.showTools')} title={t('workspace.browser.showTools')} onClick={() => setTabsExpanded(false)}>
       <HugeiconsIcon icon={ArrowLeft01Icon} size={15} aria-hidden="true" />
     </button>
-    <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} loading={state?.loading} onNewTab={onNewTab} canNewTab={canNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} />
+    {tabControls}
   </div>
   const hasLocalNavigation = Boolean(surfaceNavigation || onShowCanvas || onClosePanel)
   return <div className="design-browser-chrome" onPointerEnter={onFocusHost}>
@@ -99,7 +101,7 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
         className="design-browser-address"
         value={url}
         onChange={event => onUrl(event.target.value)}
-        placeholder={t('workspace.browser.address')}
+        placeholder={t('workspace.browser.inspiration.search')}
         aria-label={t('workspace.browser.address')}
         onFocus={event => event.currentTarget.select()}
         onKeyDown={event => {
@@ -176,21 +178,22 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, loading = false, o
         </div>
       })}
     </div>
-    <button type="button" className="design-browser-tab-add" aria-label={t('workspace.browser.newTab')} title={t('workspace.browser.newTab')} disabled={!canNewTab} onClick={onNewTab}>
+    <button type="button" className="design-browser-tab-add" hidden={!tabs.length} aria-label={t('workspace.browser.newTab')} title={t('workspace.browser.newTab')} disabled={!canNewTab} onClick={onNewTab}>
       <HugeiconsIcon icon={Add01Icon} size={16} />
     </button>
   </div>
 }
 
 export function BrowserLoginOffer({ canImport, importing, onImport, onDismiss }: { canImport: boolean; importing: boolean; onImport(): void; onDismiss(): void }) {
+  const { t } = useTranslation()
   return <div className="design-browser-login">
     <span className="design-browser-login-icon" aria-hidden="true"><HugeiconsIcon icon={Shield01Icon} size={16} /></span>
     <span>
-      <strong>从 Chrome 导入登录状态</strong>
-      <small>检测到可导入的 Chrome Profile，可将 Cookie 复制到 Browser。</small>
+      <strong>{t('workspace.browser.importCookies')}</strong>
+      <small>{t('workspace.browser.cookieImport.offer')}</small>
     </span>
-    <Button type="button" variant="outline" size="sm" className="design-browser-login-import" disabled={importing || !canImport} onClick={onImport}>{importing ? '导入中…' : '导入'}</Button>
-    <Button type="button" variant="ghost" size="icon-xs" aria-label="关闭" title="关闭" onClick={onDismiss}>
+    <Button type="button" variant="outline" size="sm" className="design-browser-login-import" disabled={importing || !canImport} onClick={onImport}>{t('workspace.browser.cookieImport.' + (importing ? 'importing' : 'select'))}</Button>
+    <Button type="button" variant="ghost" size="icon-xs" aria-label={t('common.close')} title={t('common.close')} onClick={onDismiss}>
       <HugeiconsIcon icon={Cancel01Icon} size={14} />
     </Button>
   </div>

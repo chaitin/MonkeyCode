@@ -12,7 +12,7 @@ import { messageQuotes } from '@monkeyai/protocol'
 import type { SessionGoalRequest, SessionGoalResult, DraftBook, SessionCompactResult, SessionHistoryPage, SessionToolSummaryNotification, SessionMessageNotification, SessionOutline, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
-import { connect, methods, setHandlers, supportsBrowserAnnotations, supportsMessageQuotes, type Answer } from '@/services/acp'
+import { connect, methods, setHandlers, supportsBrowserAnnotations, supportsFileSelections, supportsMessageQuotes, type Answer } from '@/services/acp'
 import { requestWithRecovery, acknowledgeOperation, recoverOperation, cancelWithRecovery, clientOperations } from '@/services/acp/operations'
 import type { CreationRecovery } from '@/services/acp/operation-storage'
 import { clientUploads, type AttachmentUploadProgress } from '@/services/acp/uploads'
@@ -34,7 +34,7 @@ import { host, windowTarget } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { createSessionConfigurator } from './configuration'
-import { createSessionSender } from './submission'
+import { createSessionSender, reconcileSendArrival } from './submission'
 import { useSessionCreations } from './creation'
 import { createAttention, hasRunningAgents } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
@@ -84,7 +84,8 @@ interface SessionsState {
   /** 关掉工具小结开关时收掉还挂在屏幕上的进度条；运行时那边已经不再下发了 */
   clearToolProgress(): void
   refresh(): Promise<void>
-  open(id: string): Promise<void>
+  open(id: string, enterLatest?: boolean): Promise<void>
+  readSteps(id: string, messageId: string): Promise<void>
   /** 往前拼一页更早的消息；已到开头或正在加载时什么都不做 */
   loadOlder(id: string): Promise<void>
   /** 往后拼一页更新的消息；已到最新或正在加载时什么都不做 */
@@ -178,7 +179,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     set((s) => {
       const v = s.views[id]
       if (!v) return s
-      const next = fn(v)
+      const next = reconcileSendArrival(fn(v))
       return next === v ? s : { views: { ...s.views, [id]: next } }
     })
   }
@@ -442,7 +443,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       notifications: [],
       views: Object.fromEntries(
         Object.entries(st.views).map(([id, v]) => {
-          return [id, { ...v, loading: null, sending: false, submission: undefined, configuring: false, initializing: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
+          return [id, { ...v, loading: null, sending: false, submission: undefined, pendingArrival: undefined, messageArrival: undefined, configuring: false, initializing: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
         }),
       ),
       sessions: remote ? st.sessions : st.sessions.map(x => x.status === 'running' || x.agentsRunning ? { ...x, status: x.status === 'running' ? 'interrupted' : x.status, agentsRunning: false } : x),
@@ -514,11 +515,22 @@ export const useSessions = create<SessionsState>((set, get) => {
         const agent = await connect()
         const direction = readDirection ?? (mode === 'older' || mode === 'newer' ? mode : mode === 'jump' ? 'newer' : undefined)
         for (let attempt = 0; attempt < HISTORY_READ_ATTEMPTS; attempt++) {
-          let page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', {
+          const compact = !messageId && mode !== 'jump' && !get().views[id]?.searchMatch
+          const reading = !get().views[id]?.messages.length && mode === 'latest' ? 'open' : 'page'
+          const memory = get().views[id]?.readingMemory
+          const expanded = Array.from(new Set([...(memory?.expanded ?? []), ...(memory?.tool?.openByMessage.keys() ?? [])])).slice(-100)
+          const result = await clientSessionReads.request<SessionHistoryPage | { readingPreview: NonNullable<SessionView['readingPreview']> }>(agent, '_monkeyai/session/messages', {
             sessionId: id,
             limit: HISTORY_PAGE_SIZE,
+            ...(compact && (reading === 'open' || get().views[id]?.readingSupported) ? { _meta: { reading, ...(expanded.length ? { expanded } : {}) } } : {}),
             ...(byId && messageId ? { messageId } : { ...(cursor ? { cursor } : {}), ...(direction ? { direction } : {}) }),
           })
+          if (!connection.current(current) || historyBuffers.get(id) !== buffer || !get().views[id]) return
+          let page: SessionHistoryPage
+          if ('readingPreview' in result) {
+            patchView(id, v => ({ ...v, readingPreview: result.readingPreview }))
+            page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', { sessionId: id, limit: HISTORY_PAGE_SIZE, _meta: { reading: 'tail' } })
+          } else page = result
           if (byId && messageId && !page.messages.some(message => message.id === messageId)) throw new Error('Source message not found')
           // 最新页可能因新消息而前移；选中旧结果时继续向前读，找到目标后才替换显示区间。
           const visited = new Set<string>()
@@ -616,8 +628,10 @@ export const useSessions = create<SessionsState>((set, get) => {
         // 草稿存在运行时的 profile 里。写入口每次连上都要换成新连接的；
         // 只有挂载新账号（带 scope）时才读回来填缓存，重连时缓存里可能有更新的内容，不能被盘上的旧值盖掉。
         setDraftWriter((target, draft) => {
+          if (draft?.fileSelections?.length && !supportsFileSelections()) return false
           if (draft?.files.some(file => file.browserAnnotation) && !supportsBrowserAnnotations()) return false
-          if (messageQuotes(draft).length && !supportsMessageQuotes(messageQuotes(draft).length)) return false
+          const quotes = messageQuotes(draft)
+          if (quotes.length && !supportsMessageQuotes(quotes.length, quotes.some(q => q.attachments?.length))) return false
           return agent.request('_monkeyai/draft/set', { target, draft })
         })
         flushDrafts()
@@ -686,12 +700,12 @@ export const useSessions = create<SessionsState>((set, get) => {
       }
     },
 
-    open: async (id) => {
+    open: async (id, enterLatest = false) => {
       const view = get().views[id]
-      // 停在历史中间的区间是不变的，回来时原样保留；但审批和提问卡片只在最新区间显示，有待处理的就回到最新。
+      // 切入主会话默认读最新页；原地重连和明确的消息定位仍保留历史区间。
       // 区间在最新的用最新页刷新尾部，没有区间的拉最新页
       const pending = Boolean(view?.ask || view?.question)
-      if (view && view.newerCursor !== null && view.messages.length && !pending) {
+      if (view && view.newerCursor !== null && view.messages.length && !pending && (!enterLatest || view.scrollTarget?.messageId != null)) {
         if (!view.parent) pruneViews(id)
         return
       }
@@ -700,6 +714,20 @@ export const useSessions = create<SessionsState>((set, get) => {
       const loaded = get().views[id]
       if (loaded?.design) refreshDesign(id)
       if (loaded && !loaded.parent) pruneViews(id)
+    },
+    readSteps: async (id, messageId) => {
+      const epoch = connection.epoch(), original = get().views[id]?.messages.find(m => m.id === messageId)
+      if (!original?.deferredSteps) return
+      const agent = await connect()
+      if (!connection.current(epoch)) return
+      const page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', { sessionId: id, messageId, limit: 2, _meta: { reading: 'steps' } })
+      if (!connection.current(epoch)) return
+      const message = page.messages.find(m => m.id === messageId)
+      if (!message || message.deferredSteps) throw new Error(ErrorCode.sessionReadFailed)
+      patchView(id, v => !v.messages.some(m => m.id === messageId && m.deferredSteps && (m.lastUpdate?.eventSeq ?? 0) <= page.eventSeq) ? v : ({ ...v,
+        messages: v.messages.map(m => m.id === messageId ? { ...m, parts: message.parts, deferredSteps: undefined } : m),
+        toolCalls: { ...page.toolCalls, ...v.toolCalls },
+      }))
     },
     loadOlder: async (id) => {
       const view = get().views[id]
@@ -715,7 +743,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       const view = get().views[id]
       if (!view) return
       patchView(id, (v) => ({ ...v, ...(options?.byId ? { quoteSourceError: undefined } : {}), searchMatch: options?.search ? { messageId, ...options.search } : undefined, scrollTarget: { messageId, token: (v.scrollTarget?.token ?? 0) + 1, ...(options?.offset !== undefined ? { offset: options.offset } : {}) } }))
-      if (!view.messages.some((m) => m.id === messageId)) void loadHistory(id, options?.byId || options?.search ? 'jump' : cursor === null ? 'latest' : 'jump', cursor, options?.direction, options?.byId || options?.search ? messageId : undefined, options?.byId)
+      if (!view.messages.some((m) => m.id === messageId && !m.deferredSteps && !(options?.search?.tool && view.toolCalls[options.search.tool.toolCallId]?.deferredDetail))) void loadHistory(id, options?.byId || options?.search ? 'jump' : cursor === null ? 'latest' : 'jump', cursor, options?.direction, options?.byId || options?.search ? messageId : undefined, options?.byId)
     },
     openSearch: id => patchView(id, view => ({ ...view, searchRequest: (view.searchRequest ?? 0) + 1 })),
     clearSearchMatch: id => patchView(id, view => view.searchMatch ? { ...view, searchMatch: undefined } : view),
@@ -827,11 +855,13 @@ export const useSessions = create<SessionsState>((set, get) => {
         if (!connection.current(current)) throw new Error('Account changed')
         if (request.action === 'add' || request.action === 'update') {
           if (request.attachments?.some(file => file.browserAnnotation) && !supportsBrowserAnnotations()) throw new Error('当前运行时不支持网页批注，草稿已保留')
+          if (request.action === 'add' && request.fileSelections?.length && !supportsFileSelections()) throw new Error(i18next.t('fileSelection.unavailable'))
           const count = 'quotes' in request ? Math.max(2, request.quotes?.length ?? 0) : messageQuotes(request).length
+          if (messageQuotes(request).some(q => q.attachments?.length) && !supportsMessageQuotes(1, true)) throw new Error(i18next.t('quote.filesUnavailable'))
           if (('quote' in request || 'quotes' in request) && !supportsMessageQuotes(count)) throw new Error(i18next.t(count > 1 ? 'quote.multipleUnavailable' : 'quote.unavailable'))
         } else if (request.action === 'sendNow' || request.action === 'resume') {
           const messages = get().views[request.sessionId]?.queue?.messages ?? []
-          if (messages.some(message => messageQuotes(message).length && !supportsMessageQuotes(messageQuotes(message).length) && (request.action === 'resume' || message.id === request.id))) throw new Error(i18next.t('quote.unavailable'))
+          if (messages.some(message => messageQuotes(message).length && !supportsMessageQuotes(messageQuotes(message).length, messageQuotes(message).some(q => q.attachments?.length)) && (request.action === 'resume' || message.id === request.id))) throw new Error(i18next.t('quote.unavailable'))
         }
         const prepared = await clientUploads.prepare(agent, request, options?.onUpload)
         if (!connection.current(current)) throw new Error('Account changed')

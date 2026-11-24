@@ -58,6 +58,11 @@ test('wallpaper refs stay local and do not accept remote or svg payloads', () =>
   const background = { image, opacity: 25, blur: 3, x: 50, y: 50 }
   assert.deepEqual(parseWallpaperRef(image), { kind: 'image', id: '4b1c2d3e-5f60-4123-8abc-def012345678' })
   assert.equal(isCustomBackground(background), true)
+  assert.equal(isCustomBackground({ ...background, rotation: 90 }), false)
+  const still = { ...background, image: 'data:image/webp;base64,UklGRg==' }
+  for (const rotation of [0, 90, 180, 270]) assert.equal(isCustomBackground({ ...still, rotation }), true)
+  for (const rotation of [-90, 45, 360, '90', undefined]) assert.equal(isCustomBackground({ ...still, rotation }), false)
+  assert.equal(isCustomBackground({ ...still, extra: 90 }), false)
   assert.equal(isCustomBackground({ ...background, image: 'wallpaper:video:not-a-uuid' }), false)
   assert.equal(isCustomBackground({ ...background, image: 'https://example.invalid/live.mp4' }), false)
   assert.equal(isCustomBackground({ ...background, image: 'data:image/gif;base64,R0lG' }), false)

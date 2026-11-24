@@ -63,7 +63,7 @@
 :is(.app-sidebar, [data-mobile='true']) [data-sidebar='menu-button']:has(> .sidebar-status) {
   padding-right: 4px;
 }
-:is(.app-sidebar, [data-mobile='true']) .sidebar-status {
+:is(.app-sidebar, [data-mobile='true'], .compact-session-picker) .sidebar-status {
   position: relative;
   isolation: isolate;
   display: inline-flex;
@@ -80,7 +80,7 @@
   pointer-events: none;
 }
 /* 继承文字颜色铺底，不要求旧内核计算 currentColor 混色。 */
-:is(.app-sidebar, [data-mobile='true']) .sidebar-status::before {
+:is(.app-sidebar, [data-mobile='true'], .compact-session-picker) .sidebar-status::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -90,7 +90,7 @@
   opacity: .09;
 }
 /* 运行沿用原圆点，不铺 badge 底色；尺寸与行尾操作按钮一致。 */
-:is(.app-sidebar, [data-mobile='true']) .sidebar-status[data-status='running'] {
+:is(.app-sidebar, [data-mobile='true'], .compact-session-picker) .sidebar-status[data-status='running'] {
   width: 20px;
   padding: 0;
   justify-content: center;

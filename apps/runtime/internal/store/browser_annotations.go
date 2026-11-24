@@ -171,14 +171,17 @@ func (a *BrowserAnnotation) Prompt() string {
 }
 
 type InputSnapshot struct {
-	Text        string             `json:"text"`
-	Attachments []QueuedAttachment `json:"attachments"`
+	Quote          *MessageQuote      `json:"quote,omitempty"`
+	Quotes         []*MessageQuote    `json:"quotes,omitempty"`
+	SentFileSHA256 map[string]string  `json:"sentFileSha256,omitempty"`
+	Text           string             `json:"text"`
+	Attachments    []QueuedAttachment `json:"attachments"`
 }
 
 func AnnotationInputSnapshot(message QueuedMessage) *InputSnapshot {
 	for _, file := range message.Attachments {
-		if file.BrowserAnnotation != nil {
-			return &InputSnapshot{Text: message.Text, Attachments: message.Attachments}
+		if file.BrowserAnnotation != nil || file.FileSelection != nil {
+			return &InputSnapshot{Text: message.Text, Attachments: message.Attachments, Quote: message.Quote, Quotes: message.Quotes}
 		}
 	}
 	return nil
@@ -188,10 +191,14 @@ func applyAnnotationSnapshot(split *splitMessage, snapshot *InputSnapshot, works
 		return
 	}
 	split.Text = snapshot.Text
+	if snapshot.Quote != nil || len(snapshot.Quotes) != 0 {
+		split.Quote, split.Quotes = snapshot.Quote, snapshot.Quotes
+	}
 	for i := range split.Files {
 		for _, file := range snapshot.Attachments {
 			if split.Files[i].URI == FileURL(filepath.Join(workspace, filepath.FromSlash(file.Path))) {
 				split.Files[i].BrowserAnnotation = file.BrowserAnnotation
+				split.Files[i].FileSelection = file.FileSelection
 			}
 		}
 	}

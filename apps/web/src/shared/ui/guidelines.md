@@ -10,6 +10,7 @@
 - `ColorField.tsx`：包装 beUI 调色盘，统一实时预览、提交与浮层挂载。
 - `ExpandableIconButton.tsx`：在悬停或键盘聚焦时展开按钮名称，点击保留原动作。
 - `GeneratedVideoControls.tsx`：为对话和文件视频组合播放条、倍速、画中画与下载菜单。
+- `IconButtonTip.tsx`：在原按钮上挂接悬停和键盘提示，不额外创建焦点或布局节点。
 - `ListDropIndicator.tsx`：展示列表项之前或之后的排序落点，不移动数据。
 - `PickerSearchInput.tsx`：包装选择菜单的搜索输入框；检索由调用方执行。
 - `QuestionCard.tsx`：展示逐题选项与回答状态；回答框在组合输入期间不切题或提交，组合结束后 500ms 内只拦第一次回车，切题清除保护，不影响 Shift+Enter 与鼠标按钮；调用方负责保存和重试。

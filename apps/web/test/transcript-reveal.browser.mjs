@@ -54,7 +54,7 @@ try {
           parts: [{ type: 'text', text: '第 ' + (i + 1) + ' 条历史消息。\n\n' + '这段正文用于验证切换时先定位再淡入。'.repeat(12) }],
         }))
         const views = Object.fromEntries(['preview-weekly', 'preview-login', 'preview-cold', 'preview-cold-next', 'preview-error'].map(id => [id, {
-          ...base, id, status: 'idle', loading: null, initializing: false,
+          ...base, id, readingMemory: { sessionId: id, expanded: new Set() }, status: 'idle', loading: null, initializing: false,
           olderCursor: null, newerCursor: null, queue: { paused: false, messages: [] },
           messages: id.startsWith('preview-cold') || id === 'preview-error' ? [] : history(id),
         }]))
@@ -193,6 +193,86 @@ try {
       await page.evaluate(() => window.transcriptMotion.finish('preview-error', true))
       await shown()
       await page.locator('.chat-history-reveal [role="alert"]').waitFor()
+      await navigate('preview-weekly'); await loading('preview-weekly'); await finish('preview-weekly'); await shown()
+      await page.evaluate(async () => {
+        const { useSessions } = await import('/src/features/sessions/store.ts')
+        const id = 'preview-weekly', view = useSessions.getState().views[id], queueId = 'sent-here'
+        window.transcriptMotion.patch(id, { status: 'running', messageArrival: { id: queueId, first: false }, scrollTarget: {messageId:null}, messages: [
+          ...view.messages, { id: 'local-question', queueMessageId: queueId, at: Date.now(), role: 'user', parts: [{type:'text', text:'检查项目代码结构'}] },
+        ] })
+      })
+      const questionOffset = () => page.locator('[data-message-id="local-question"]').evaluate(el => el.getBoundingClientRect().top - el.closest('.chat-scroll').getBoundingClientRect().top)
+      await page.waitForFunction(() => {
+        const s = document.querySelector('.chat-scroll'), q = s.querySelector('[data-message-id="local-question"]')
+        return q && !document.querySelector('.message-arrival-snapshot') && Math.abs(q.getBoundingClientRect().top - s.getBoundingClientRect().top - Math.min(112, Math.max(48, .18 * s.clientHeight))) < 3
+      })
+      const before = await questionOffset()
+      const switchTo = async id => { await navigate(id); await loading(id); await finish(id); await shown() }
+      await switchTo('preview-login')
+      assert.equal(await page.locator('.chat-history-reveal').evaluate(el => el.style.minHeight), '', '另一会话不继承留白')
+      await switchTo('preview-weekly')
+      assert.ok(Math.abs(await questionOffset() - before) <= 3, '切回后提问仍在原高度')
+      await page.evaluate(async () => {
+        const { useSessions } = await import('/src/features/sessions/store.ts')
+        const id = 'preview-weekly', v = useSessions.getState().views[id]
+        const calls = {
+          inspecting: { id:'inspecting', name:'Bash', title:'长记录', status:'completed', input:{command:'pwd', lines:Array.from({length:180}, (_, i) => '日志行-' + (i + 1))}, output:'完成' },
+          sibling: { id:'sibling', name:'Bash', title:'短记录', status:'completed', input:{command:'pwd'}, output:'另一个调用' },
+        }
+        window.transcriptMotion.patch(id, { toolCalls: { ...v.toolCalls, ...calls }, messages:[...v.messages, {id:'tool-reply', role:'assistant', at:Date.now(), parts:Object.keys(calls).map(toolCallId => ({type:'tool_call', toolCallId}))}] })
+      })
+      const tool = page.locator('[data-reading-tool="inspecting"]'), button = tool.locator('button.execution-tool-trigger')
+      const sibling = page.locator('[data-reading-tool="sibling"] button.execution-tool-trigger')
+      await sibling.click()
+      await button.click()
+      const record = tool.locator('pre').last()
+      assert.ok(!(await record.textContent()).includes('日志行-150'))
+      await tool.locator('.tool-show-more').click()
+      const lineTop = () => record.evaluate(el => {
+        const text = el.firstChild, start = text.textContent.indexOf('日志行-150')
+        if (start < 0) throw Error('第 150 行未恢复')
+        const range = document.createRange(); range.setStart(text, start); range.setEnd(text, start + 7)
+        return range.getBoundingClientRect().top - el.closest('.chat-scroll').getBoundingClientRect().top
+      })
+      await frames(); await tool.evaluate((el, delta) => { el.closest('.chat-scroll').scrollTop += delta }, await lineTop() - 100)
+      const toolOffset = () => tool.evaluate(el => el.getBoundingClientRect().top - el.closest('.chat-scroll').getBoundingClientRect().top)
+      await frames(); const reading = await toolOffset(), line = await lineTop()
+      assert.ok(Math.abs(line - 100) <= 3, '第 150 行确实在屏幕上')
+      for (const finishWhileAway of [false, true]) {
+        await switchTo('preview-login')
+        if (finishWhileAway) await page.evaluate(async () => {
+          const { useSessions } = await import('/src/features/sessions/store.ts')
+          const id = 'preview-weekly', v = useSessions.getState().views[id]
+          window.transcriptMotion.patch(id, {status:'idle',messages:v.messages.map(m => m.id === 'tool-reply' ? {...m, endedAt:Date.now(), parts:[...m.parts, {type:'text',text:'检查完成'}]} : m)})
+        })
+        await switchTo('preview-weekly')
+        assert.equal(await button.getAttribute('aria-expanded'), 'true', '切回时仍展开所读调用')
+        assert.equal(await sibling.getAttribute('aria-expanded'), 'true', '屏幕外的第二条调用也保持展开')
+        assert.ok(Math.abs(await lineTop() - line) <= 3, '全文里的第 150 行留在原位')
+        const after = await toolOffset()
+        assert.ok(Math.abs(after - reading) <= 3, '正在读的记录不跳动：' + reading + ' → ' + after)
+      }
+      // 两条同时在屏幕里：阅读上面那条时，后台追加在它末尾的行不应把视口推向下面那条。
+      await sibling.evaluate(el => { const s = el.closest('.chat-scroll'); s.scrollTop += el.getBoundingClientRect().top - s.getBoundingClientRect().top - 180 })
+      await frames()
+      const hit = await tool.evaluate(el => {
+        const r = el.getBoundingClientRect(), s = el.closest('.chat-scroll').getBoundingClientRect()
+        return { x: r.x + 16, y: Math.min(r.bottom, s.bottom) - 8 }
+      })
+      await page.mouse.click(hit.x, hit.y)
+      const upperTop = await toolOffset()
+      await switchTo('preview-login')
+      await page.evaluate(async () => {
+        const { useSessions } = await import('/src/features/sessions/store.ts')
+        const id = 'preview-weekly', v = useSessions.getState().views[id], call = v.toolCalls.inspecting
+        window.transcriptMotion.patch(id, { toolCalls: { ...v.toolCalls, inspecting: { ...call, input: { ...call.input, lines: [...call.input.lines, ...Array(15).fill('追加记录')] } } } })
+      })
+      await switchTo('preview-weekly')
+      assert.ok(Math.abs(await toolOffset() - upperTop) <= 3, '同时可见时恢复刚读过的上方调用，而不是下面那条')
+      await sibling.click()
+      await switchTo('preview-login'); await switchTo('preview-weekly')
+      assert.equal(await sibling.getAttribute('aria-expanded'), 'false', '已经收起的调用不应重新打开')
+      assert.equal(await button.getAttribute('aria-expanded'), 'true', '收起另一条不会丢掉长记录')
       assert.deepEqual(errors, [])
       console.log(JSON.stringify({ width, reducedMotion, fadeFrames: visible.length, result: 'passed' }))
       await page.close()

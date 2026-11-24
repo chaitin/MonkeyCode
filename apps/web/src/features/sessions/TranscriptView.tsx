@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 依赖成果菜单的草稿追加回调、多段引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，创建页已完成的首条入场不补播，历史不重播；插队等待和正式补充指令均原位显示，不弹入；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度及网格展开过渡结束、工具视口扩高落地后，先揭示工具列表内的命中再按实际选段定位，引用按可见阅读区垂直居中并受滚动边界限制，选段与整条引用定位仅让对应正文的细虚线闪烁两次后恢复常驻划线、避开搜索浮层且起点受限时将浮层停靠底部的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，发送时按队列身份预留可被回复填满的下方空间，使新气泡靠上但不贴顶；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
- * [POS]: 会话转录视图；同轮生成图片、视频分别汇总到本轮最后一条已加载的助手消息，分页补页不向上跳动，媒体组换锚点或重挂时分别保留当前选择，且不混入其他轮次；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩和历史兼容提醒记录不带气泡和页脚，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
+ * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，创建页已完成的首条入场不补播，历史不重播；入队而未发送即撤下动画快照，插队等待和正式补充指令均原位显示，不弹入；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度及网格展开过渡结束、工具视口扩高落地后，先揭示工具列表内的命中再按实际选段定位，引用按可见阅读区垂直居中并受滚动边界限制，选段与整条引用定位仅让对应正文的细虚线闪烁两次后恢复常驻划线、避开搜索浮层且起点受限时将浮层停靠底部的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，发送时按队列身份预留可被回复填满的下方空间，使新气泡靠上但不贴顶；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
+ * [POS]: 会话转录视图；同轮生成图片、视频分别汇总到本轮最后一条已加载的助手消息，分页补页不向上跳动，媒体组换锚点或重挂时分别保留当前选择，且不混入其他轮次；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩记录不带气泡和页脚，只有历史兼容提醒的记录不占行，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
+ * 已确认的模型切换在原位置单独显示前后名称，不生成助手回复或用时。延迟读取步骤的入口沿用历史标题，点击时才加载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
@@ -19,6 +20,9 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
+import type { SourceSelection } from '@monkeyai/protocol'
+import { FileSelectionCard } from './FileSelectionCard'
+import { splitLegacyFileSelections } from './legacy-file-selections'
 import '@/shared/ui/attachment-card.css'
 import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
@@ -27,7 +31,7 @@ import { friendlyError } from '@/shared/errors'
 import { formatBytes } from '@/shared/bytes'
 import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 import type { ComposerHandle } from './composer-types'
-import { ToolSearchContext } from '@/entities/tool-call/ToolSearchContext'
+import { ToolRecordReadingContext, ToolSearchContext } from '@/entities/tool-call/ToolSearchContext'
 import { sessionTaskSubjects } from './task-subjects'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
@@ -39,15 +43,15 @@ import { searchRanges, watchSearchText } from './conversation-search'
 import { selectedSearchRanges } from './conversation-search-text'
 import { PermissionCard, QuestionCard, type QuestionCardProps, type QuestionDetailsRenderer } from './InteractionCards'
 import { ContinuationNotice } from './ContinuationNotice'
-import { taskStopNotices } from './task-stop-notices'
+import { noticesByMessage, taskStopNotices } from './task-stop-notices'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
-import { HistoryNotice } from './HistoryNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageQuoteCard, messageQuote } from './MessageQuote'
 import { UserMessageBubble } from './UserMessageBubble'
 import { animateMessageArrival } from './message-arrival'
 import { useSendScrollSpace } from './useSendScrollSpace'
+import type { ToolReadingPosition } from './types'
 import { GoalIcon } from './GoalPanel'
 import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { hasReplyActivity, replyActivity } from './reply-activity'
@@ -55,7 +59,8 @@ import { DeliverableCards } from './DeliverableCards'
 import { messageDeliveries } from './deliverables'
 import { isPendingImageGeneration, turnImageGroups } from './generated-image'
 import { turnVideoGroups } from './generated-video'
-import { localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
+import { localGoesInChat, localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
+import { browserDisplay } from './browser-mentions'
 import { mentionSegments } from './mention-query'
 import { parseUserMarkdown, type UserMarkdownInline } from './user-markdown'
 import { usePrefs } from '@/shared/prefs/store'
@@ -77,8 +82,9 @@ const JUMP_OFFSET_PX = 12
 /** 在底部停满这么久才算读完这一轮；挡住"路过底部"与点开瞬间的自动贴底。 */
 const READ_DWELL_MS = 500
 
-/** 只有系统注记的一条记录：展示压缩、错误和历史兼容提醒，不展示气泡和空的复制按钮。 */
+/** 只有系统注记的一条记录：展示压缩和错误，不展示气泡和空的复制按钮。历史兼容提醒不展示。 */
 const isSystemRecord = (message: ViewMessage) => message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error' || part.type === 'history_notice')
+const visibleSystemParts = (message: ViewMessage) => message.parts.filter((part) => part.type === 'compaction' || part.type === 'error')
 
 /** 一条消息用到的工具卡片子集；浅比较后，无关工具的更新不会触发这条消息重渲染 */
 export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: ViewMessage['parts']): Record<string, ViewToolCall> {
@@ -93,6 +99,32 @@ export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: Vi
 
 const escapeId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id)
 const rowOf = (scroller: HTMLElement, id: string) => scroller.querySelector<HTMLElement>(`[data-message-id="${escapeId(id)}"]`)
+
+function toolReadingPosition(scroller: HTMLElement, lastRead?: string): ToolReadingPosition | undefined {
+  const bounds = scroller.getBoundingClientRect()
+  const openByMessage = new Map<string, string[]>()
+  let anchor: ToolReadingPosition['anchor']
+  let bestTop = Infinity
+  for (const tool of scroller.querySelectorAll<HTMLElement>('[data-reading-tool][data-viewport-expanded]')) {
+    const viewport = tool.closest<HTMLElement>('.execution-viewport')
+    const messageId = tool.closest<HTMLElement>('[data-message-id]')?.dataset.messageId
+    if (!viewport || !messageId || tool.closest('[hidden], .completed-reply-history[data-closed]')) continue
+    const ids = openByMessage.get(messageId) ?? []
+    for (let node: HTMLElement | null = tool; node; node = node.parentElement?.closest('[data-reading-tool]') ?? null) {
+      if (!ids.includes(node.dataset.readingTool!)) ids.push(node.dataset.readingTool!)
+    }
+    openByMessage.set(messageId, ids)
+    const inner = viewport.getBoundingClientRect(), rect = tool.getBoundingClientRect()
+    const visibleTop = Math.max(rect.top, inner.top, bounds.top)
+    if (visibleTop >= Math.min(rect.bottom, inner.bottom, bounds.bottom)) continue
+    // 先选最近操作过且仍可见的调用；没有明确操作时，按屏幕上最先可读的位置选。
+    const priority = tool.dataset.readingTool === lastRead ? -Infinity : visibleTop
+    if (priority > bestTop) continue
+    bestTop = priority
+    anchor = { messageId, callId: tool.dataset.readingTool!, offset: rect.top - bounds.top, innerScroll: viewport.scrollTop }
+  }
+  return openByMessage.size ? { openByMessage, anchor } : undefined
+}
 
 type ReuseMessage = (message: ViewMessage) => void
 type FilePart = Extract<MessagePart, { type: 'file' }>
@@ -120,10 +152,12 @@ function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
   return (
     <StickToBottom key={view.id} className="conversation-transcript relative min-h-0 flex-1" resize={revealed && streaming ? 'smooth' : 'instant'} initial="instant">
       <ToolSearchContext.Provider value={toolSelection}>
+      <ToolRecordReadingContext.Provider value={view.readingMemory?.sessionId === view.id ? view.readingMemory : undefined}>
       <TranscriptContent view={view} revealed={revealed} onReveal={reveal} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} onReuseMessage={onReuseMessage} onQuoteMessage={onQuoteMessage} onViewQuoteSource={onViewQuoteSource} onOpenFeedback={onOpenFeedback} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <ConversationSearch sessionId={view.id} files={files} streamingId={streaming ? view.messages.at(-1)?.id : undefined} />
       <LatestPill view={view} questionShownElsewhere={questionShownElsewhere} />
       <MarkReadOnEnd view={view} />
+      </ToolRecordReadingContext.Provider>
       </ToolSearchContext.Provider>
     </StickToBottom>
   )
@@ -133,23 +167,72 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom, state: scrollState } = useStickToBottomContext()
   useSendScrollSpace(view)
+  const memory = view.readingMemory?.sessionId === view.id ? view.readingMemory : undefined
+  const [restoreTool, setRestoreTool] = useState(() => !view.scrollTarget && view.newerCursor === null ? memory?.tool : undefined)
+  const lastRead = useRef(restoreTool?.anchor?.callId)
+  const rememberInteraction = (event: { target: EventTarget | null }) => {
+    const id = event.target instanceof Element && event.target.closest<HTMLElement>('[data-reading-tool]')?.dataset.readingTool
+    if (id) lastRead.current = id
+  }
+  const latestRange = useRef(false)
+  latestRange.current = view.newerCursor === null && !view.scrollTarget && revealed
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current
+    if (!memory || !scroller) return
+    return () => {
+      if (latestRange.current && scroller.clientHeight) memory.tool = toolReadingPosition(scroller, lastRead.current)
+    }
+  }, [memory, scrollRef])
   useEffect(() => { if (scrollRef.current) return observeScrollActivity(scrollRef.current) }, [scrollRef])
-  const waitingForHistory = view.messages.length === 0 && Boolean(view.loading)
+  const hadPreview = useRef(false)
+  const previewAnchor = useRef<{ id: string; offset: number } | undefined>(undefined)
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    if (view.readingPreview) {
+      hadPreview.current = true
+      const remember = () => {
+        const top = scroller.getBoundingClientRect().top
+        const row = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 4 && Array.from(scroller.querySelectorAll<HTMLElement>('[data-preview-id]')).find(el => el.getBoundingClientRect().bottom > top)
+        previewAnchor.current = row && row.dataset.previewId ? { id: row.dataset.previewId, offset: row.getBoundingClientRect().top - top } : undefined
+      }
+      scroller.addEventListener('scroll', remember, { passive: true })
+      return () => scroller.removeEventListener('scroll', remember)
+    }
+    if (!hadPreview.current) return
+    hadPreview.current = false
+    const anchor = previewAnchor.current
+    previewAnchor.current = undefined
+    if (view.scrollTarget || view.newerCursor !== null) return
+    const row = anchor && rowOf(scroller, anchor.id)
+    if (row && anchor) { stopScroll(); scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset }
+    else if (!anchor) { scroller.scrollTop = scroller.scrollHeight; void scrollToBottom('instant') }
+  }, [view.readingPreview, view.scrollTarget, view.newerCursor, scrollRef, stopScroll, scrollToBottom])
+  const waitingForHistory = view.messages.length === 0 && !view.readingPreview && Boolean(view.loading)
   useLayoutEffect(() => {
     if (revealed || waitingForHistory || view.scrollTarget) return
     const scroller = scrollRef.current
     if (!scroller) return
     // 已有消息不等后台刷新；只给贴底库和 ResizeObserver 两帧完成初始定位。
-    scroller.scrollTop = scroller.scrollHeight
+    const align = () => {
+      const anchor = restoreTool?.anchor
+      const tool = anchor && rowOf(scroller, anchor.messageId)?.querySelector<HTMLElement>(`[data-reading-tool="${escapeId(anchor.callId)}"][data-viewport-expanded]`)
+      if (!tool || !anchor) { scroller.scrollTop = scroller.scrollHeight; return }
+      const viewport = tool.closest<HTMLElement>('.execution-viewport[data-active]')
+      if (viewport) viewport.scrollTop = anchor.innerScroll
+      stopScroll()
+      scroller.scrollTop += tool.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset
+    }
+    align()
     let frame = requestAnimationFrame(() => {
-      scroller.scrollTop = scroller.scrollHeight
+      align()
       frame = requestAnimationFrame(() => {
-        scroller.scrollTop = scroller.scrollHeight
+        align()
         onReveal()
       })
     })
     return () => cancelAnimationFrame(frame)
-  }, [revealed, waitingForHistory, view.scrollTarget, scrollRef, onReveal])
+  }, [revealed, waitingForHistory, view.scrollTarget, scrollRef, onReveal, restoreTool, stopScroll])
   const answer = useSessions((s) => s.answer)
   const setMode = useSessions((s) => s.setMode)
   const connected = useSessions((s) => s.ready)
@@ -207,18 +290,22 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       if (difference && scrollState.resizeDifference === difference) scrollState.resizeDifference = 0
     }
   }, [scrollRef, atLatest, scrollState, scrollToBottom])
-  const submission = atLatest ? submittingMessage(view.queue) : undefined
-  const submitting = atLatest ? submittingMessage(view.queue, view.messages) : undefined
+  const [creationHandoff] = useState(() => hasSessionCreation(view.id))
+  const creationPreview = Boolean(view.initializing || creationHandoff) && !firstUserId && view.olderCursor === null
+  const directId = view.pendingArrival?.id
+  const submission = atLatest ? submittingMessage(view.queue, [], creationPreview, directId) : undefined
+  const submitting = atLatest ? submittingMessage(view.queue, view.messages, creationPreview, directId) : undefined
   // 还没拿到入队确认的消息：远程目标先上传附件再入队，上传期间就用它占位并显示进度，不让消息流一片空白
-  const local = atLatest ? localSubmission(view) : undefined
+  const local = localGoesInChat(view, creationPreview) ? localSubmission(view) : undefined
   const upload = local && submissionUpload(local)
   const arrival = view.messageArrival
-  const [creationHandoff] = useState(() => hasSessionCreation(view.id))
+  // 快照独立于原气泡；入队或失败让气泡消失时一并撤下，正常占位交接则不中断。
+  const arrivalHasBubble = Boolean(arrival && (local?.id === arrival.id || submitting?.id === arrival.id || view.messages.some(m => m.role === 'user' && m.origin?.type !== 'steer' && m.queueMessageId === arrival.id)))
   const clearMessageArrival = useSessions(state => state.clearMessageArrival)
   useLayoutEffect(() => {
     if (!arrival) return
     const finish = () => clearMessageArrival(view.id, arrival.id)
-    if ((creationHandoff && arrival.first) || !revealed || !atLatest || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (!arrivalHasBubble || (creationHandoff && arrival.first) || !revealed || !atLatest) {
       finish()
       return
     }
@@ -228,7 +315,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
     if (scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1) scroller.scrollTop = scroller.scrollHeight
     const cancel = animateMessageArrival(row, { first: arrival.first, originTop: scroller?.getBoundingClientRect().bottom, onComplete: finish })
     return () => { cancel(); finish() }
-  }, [arrival, view.id, revealed, atLatest, scrollRef, clearMessageArrival, creationHandoff])
+  }, [arrival, arrivalHasBubble, view.id, revealed, atLatest, scrollRef, clearMessageArrival, creationHandoff])
   const localFooter = upload
     ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { index: upload.index, count: upload.count, sent: formatBytes(upload.sent), total: formatBytes(upload.total) })
     : t('session.queue.submitting')
@@ -262,6 +349,10 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   const lastMessage = view.messages[last]
   const activityMessage = !inputStage && lastMessage?.role === 'assistant' && lastMessage.endedAt === undefined ? lastMessage : undefined
   const stops = taskStopNotices(view)
+  const switches = noticesByMessage(view, view.modelSwitches ?? [])
+  const switchNotices = (index: number) => switches.get(index)?.map(({ at, from, to }, i) => (
+    <div key={at + ':' + i} className="message-origin" role="note"><span>{t('session.modelSwitched', { from, to })}</span></div>
+  ))
   const stopNotices = (index: number) => stops.get(index)?.map(({ task, at }) => (
     <ContinuationNotice key={task.type + ':' + task.id + ':' + at} stoppedByUser tasks={[{ type: task.type, subject: task.subject, status: 'stopped' }]} />
   ))
@@ -480,14 +571,17 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   const questionProps: QuestionCardProps | undefined = view.question ? { ask: view.question, renderQuestionDetails, onSubmit: answers => answerQuestion(view.id, answers), onSkip: () => dismissQuestion(view.id) } : undefined
   return (
     <>
-    <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-history-reveal chat-column flex flex-col gap-4 py-6" data-transcript-revealed={revealed} aria-busy={!revealed || undefined} onClickCapture={event => {
+    <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-history-reveal chat-column flex flex-col gap-4 py-6" data-transcript-revealed={revealed} data-restoring-call={!revealed && Boolean(restoreTool) || undefined} aria-busy={!revealed || undefined} onPointerDownCapture={rememberInteraction} onFocusCapture={rememberInteraction} onWheelCapture={rememberInteraction} onClickCapture={event => {
       // 手动查看内容时退出贴底，不能把列表的高度动画抵消成整页向上滚动。
-      if ((event.target as Element).closest('[data-slot="collapsible-trigger"], summary')) stopScroll()
+      if ((event.target as Element).closest('[data-slot="collapsible-trigger"], summary')) {
+        stopScroll()
+        if (restoreTool) { setRestoreTool(undefined); if (memory) memory.tool = undefined }
+      }
     }}>
       <div ref={topRef} className="chat-sentinel" aria-hidden="true" />
       {revealed && (view.loading === 'older' || view.loading === 'latest' || view.loading === 'jump') && (
         <div className="chat-history-status flex justify-center" role="status" aria-label={t('session.loading')}>
-          <Spinner />
+          {view.readingPreview?.length === 0 ? t('session.restoringHistory') : <Spinner />}
         </div>
       )}
       {view.quoteSourceError && <p role="status" className="chat-column text-sm text-muted-foreground">{view.quoteSourceError}</p>}
@@ -500,7 +594,8 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
         </p>
       )}
 
-      {view.messages.length === 0 && stops.size === 0 && !submitting && !local && !view.loading && (
+      {view.messages.length === 0 && view.readingPreview?.map((line, i) => <p key={line.id ?? i} data-preview-id={line.id} className={`whitespace-pre-wrap wrap-break-word ` + (line.role === 'user' ? 'self-end rounded-lg bg-muted px-3 py-2' : '')}>{line.text}</p>)}
+      {view.messages.length === 0 && !view.readingPreview?.length && stops.size === 0 && switches.size === 0 && !submitting && !local && !view.loading && (
         <Empty>
           <EmptyHeader>
             <EmptyDescription>{t('session.empty')}</EmptyDescription>
@@ -508,6 +603,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
         </Empty>
       )}
       {stopNotices(-1)}
+      {switchNotices(-1)}
       {view.messages.map((m, i) => {
         const images = imagesByMessage.get(m.id)
         const videos = videosByMessage.get(m.id)
@@ -517,6 +613,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
             index={i}
             messageId={m.id}
             arrivalId={arrival?.id}
+            restoreCalls={restoreTool?.openByMessage.get(m.id)}
             template={m.id === firstUserId ? template : undefined}
             previousAt={view.messages[i - 1]?.at}
             continued={view.messages[i + 1]?.origin?.type === 'steer'}
@@ -545,6 +642,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
             onBeforeToggle={stopScroll}
           />
           {stopNotices(i)}
+          {switchNotices(i)}
         </Fragment>
       })}
       {/* 首条消息回显前也保留日期行，避免创建页交接后先上跳、落入历史时再下跳。 */}
@@ -560,7 +658,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
         template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
         parts={[
           ...(submitting.text ? [{ type: 'text' as const, text: submitting.text }] : []),
-          ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
+          ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, fileSelection: file.fileSelection, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
         ]}
       >
         {!inputStage && <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>}
@@ -571,12 +669,12 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
           紧跟回复时由样式贴回回复下方，和结束后的页脚同一个位置 */}
       {showActivity && !arrival && <div className="message-activity-slot"><MessageActivity message={activityMessage} activity={replyActivity(activityMessage?.role === 'assistant' ? activityMessage.parts : [], view.toolCalls)} attention={attention} stage={inputStage} /></div>}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} onViewQuoteSource={onViewQuoteSource} />}
-      {/* 入队确认前的本地消息排在这一轮和已送达的插入消息之后：空闲时它马上成为提交中的气泡，运行中它会进待发送列表。
+      {/* 本机空闲直发和创建页首条预览都在对话里交接。真正排队的输入只在待发送区显示。
           附件还在本机，图片按草稿里的宿主预览显示，文件不可点开 */}
       {local && <UserMessage
         sessionId={view.id}
         id={`submission:${local.id}`}
-        quote={local.quote} quotes={local.quotes}
+        quote={local.quote} quotes={local.quotes} fileSelections={local.fileSelections}
         onViewQuoteSource={onViewQuoteSource}
         arrivalId={arrival?.id === local.id ? arrival.id : undefined}
         onBeforeToggle={stopScroll}
@@ -736,6 +834,7 @@ function LatestPill({ view, questionShownElsewhere }: { view: SessionView; quest
 }
 
 interface MessageRowProps {
+  restoreCalls?: readonly string[]
   sessionId: string
   index: number
   messageId: string
@@ -792,18 +891,23 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
 }
 
 /** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览；目标输入沿用运行时的 u-goal- 消息标识，标签不依赖当前目标是否仍在执行。 */
-export function UserMessage({ sessionId, id, arrivalId, parts, quote, quotes, onViewQuoteSource, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; arrivalId?: string; parts: ViewMessage['parts']; quote?: MessageQuote; quotes?: MessageQuote[]; onViewQuoteSource?: (quote: MessageQuote) => void; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
+export function UserMessage({ sessionId, id, arrivalId, parts, fileSelections = [], quote, quotes, onViewQuoteSource, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; arrivalId?: string; parts: ViewMessage['parts']; fileSelections?: SourceSelection[]; quote?: MessageQuote; quotes?: MessageQuote[]; onViewQuoteSource?: (quote: MessageQuote) => void; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
   const { t } = useTranslation()
   const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
   const searchMatch = useSessions(state => { const match = state.views[sessionId]?.searchMatch; return match?.messageId === id ? match : undefined })
   const visible = visibleUserParts(parts)
-  const preference = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).preference] : []).filter(Boolean).join('\n')
+  const fileParts = visible.filter((part): part is FilePart => part.type === 'file')
+  const bodies = visible.flatMap(part => part.type === 'text' ? [part.text] : [])
+  const legacy = !local && !fileSelections.length && !fileParts.some(part => part.fileSelection) && bodies.length === 1
+    ? splitLegacyFileSelections(bodies[0]!, fileParts) : undefined
+  const display = (legacy ? [legacy.body] : bodies).map(splitDesignPreference)
+  const preference = display.map(part => part.preference).filter(Boolean).join('\n')
   const preferenceTags = preference ? splitDesignPreferenceTags(preference) : []
   const nodes = visible.filter(part => part.type === 'canvas_node')
-  const fileParts = visible.filter((part): part is FilePart => part.type === 'file')
   const attachedQuotes = messageQuotes({ quote, quotes })
-  const hasAttachments = Boolean(nodes.length || fileParts.length || attachedQuotes.length)
-  const text = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).body] : []).filter(Boolean)
+  const selections = legacy ? legacy.entries.filter(entry => !entry.file).map(entry => entry.selection) : fileSelections
+  const hasAttachments = Boolean(nodes.length || fileParts.length || selections.length || attachedQuotes.length)
+  const text = display.map(part => browserDisplay(part.body)).filter(Boolean)
   const hasChips = Boolean(template || preferenceTags.length)
   return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}${hasAttachments ? ' w-full' : ''}`} data-message-id={id} data-role="user" data-message-arrival={arrivalId}>
     {hasChips && <div className="flex max-w-full flex-col items-end gap-1">
@@ -822,7 +926,10 @@ export function UserMessage({ sessionId, id, arrivalId, parts, quote, quotes, on
         <span className="attachment-card-preview"><HugeiconsIcon icon={Layers01Icon} size={20} /></span>
         <span className="attachment-card-title">{part.title}</span>
       </div>)}
+      {selections.map((s, i) => <FileSelectionCard key={i} selection={s} />)}
       {fileParts.map((part, index) => {
+        const selection = part.fileSelection ?? legacy?.entries.find(entry => entry.file === part)?.selection
+        if (selection) return <FileSelectionCard key={part.uri} selection={selection} onOpenSnapshot={onOpenWorkspaceFile && (() => onOpenWorkspaceFile(part.uri, { label: part.name, fileRef: part.fileRef, mode: 'content' }))} />
         const image = isImageFile(part.name)
         if (part.browserAnnotation) return <div className="attachment-card" data-attachment-kind="annotation" key={'annotation:' + part.uri}><BrowserAnnotationAttachment annotation={part.browserAnnotation}
           source={local && !part.fileRef ? { kind: 'host', uri: part.uri } : { kind: 'workspace', sessionId, path: part.uri, fileRef: part.fileRef }} /></div>
@@ -908,7 +1015,7 @@ function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view:
     parts={[
       ...(message.canvasNodes ?? []).map(node => ({ type: 'canvas_node' as const, ...node })),
       ...(message.text ? [{ type: 'text' as const, text: message.text }] : []),
-      ...message.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
+      ...message.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef, fileSelection: file.fileSelection, ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}) })),
     ]}
   >
     {index === count - 1 && <div className="message-footer max-w-full" data-role="user" role="status">
@@ -919,9 +1026,17 @@ function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view:
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, inlineGeneratedImages, imageCalls, imageGroupKey, selectedImageId, onSelectImage, videoCalls, videoGroupKey, selectedVideoId, onSelectVideo, summariesEnabled, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, inlineGeneratedImages, imageCalls, imageGroupKey, selectedImageId, onSelectImage, videoCalls, videoGroupKey, selectedVideoId, onSelectVideo, summariesEnabled, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
   const { t } = useTranslation()
+  const memory = useSessions(s => { const m = s.views[sessionId]?.readingMemory; return m?.sessionId === sessionId ? m : undefined })
   const [historyOpen, setHistoryOpen] = useState(false)
+  const rememberHistory = useCallback((open: boolean) => {
+    setHistoryOpen(open)
+    if (open) memory?.expanded.add(messageId)
+    else memory?.expanded.delete(messageId)
+  }, [memory, messageId])
+  const readSteps = useSessions(s => s.readSteps)
+  const loadSteps = useCallback(() => readSteps(sessionId, messageId), [readSteps, sessionId, messageId])
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
     const m = s.views[sessionId]?.messages[index]
@@ -939,7 +1054,11 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
       return v && m && m.id === messageId ? pickToolCalls(v.toolCalls, m.parts) : NO_TOOLS
     }),
   )
+  useEffect(() => {
+    if (message?.endedAt === undefined) { memory?.expanded.delete(messageId); setHistoryOpen(false) }
+  }, [message?.endedAt, memory, messageId])
   if (!message) return null
+  if (message.role === 'assistant' && !message.deferredSteps && !message.files?.length && !deliveries.length && message.parts.length > 0 && message.parts.every(part => part.type === 'history_notice')) return null
   const day = messageDay(message.at)
   const quote = messageQuote(sessionId, message)
   const onQuote = onQuoteMessage && quote ? () => onQuoteMessage(quote) : undefined
@@ -950,11 +1069,11 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
         <UserMessage sessionId={sessionId} id={message.id} arrivalId={message.origin?.type !== 'steer' && arrivalId === message.queueMessageId ? arrivalId : undefined} parts={message.parts} quote={message.quote} quotes={message.quotes} onViewQuoteSource={onViewQuoteSource} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile} onBeforeToggle={onBeforeToggle}>
           {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} onQuote={onQuote} />}
         </UserMessage>
-      ) : isSystemRecord(message) ? (
-        // 独立压缩记录只显示简短信息行，不附带时间和复制按钮。
+      ) : isSystemRecord(message) && visibleSystemParts(message).length > 0 ? (
+        // 独立压缩记录只显示简短信息行，不附带时间和复制按钮。只有历史兼容提醒时不占行。
         <div className="chat-message flex min-w-0 flex-col" data-message-id={message.id} data-role="system">
-          {message.parts.map((part, partIndex) =>
-            part.type === 'compaction' ? <CompactionNotice key={partIndex} part={part} /> : part.type === 'error' ? <ErrorNotice key={partIndex} part={part} /> : part.type === 'history_notice' ? <HistoryNotice key={partIndex} part={part} /> : null,
+          {visibleSystemParts(message).map((part, partIndex) =>
+            part.type === 'compaction' ? <CompactionNotice key={partIndex} part={part} /> : <ErrorNotice key={partIndex} part={part} />,
           )}
 
         </div>
@@ -964,7 +1083,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
           {message.origin?.type === 'notification' && <ContinuationNotice tasks={message.origin.tasks} />}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
-              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={setHistoryOpen} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} videoCalls={videoCalls} selectedVideoId={selectedVideoId} onSelectVideo={videoGroupKey ? videoId => onSelectVideo(videoGroupKey, videoId) : undefined} summariesEnabled={summariesEnabled} />
+              <AssistantMessage restoreCalls={restoreCalls} initiallyOpen={Boolean(restoreCalls || memory?.expanded.has(messageId))} loadSteps={message.deferredSteps ? loadSteps : undefined} sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={rememberHistory} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} videoCalls={videoCalls} selectedVideoId={selectedVideoId} onSelectVideo={videoGroupKey ? videoId => onSelectVideo(videoGroupKey, videoId) : undefined} summariesEnabled={summariesEnabled} />
               {deliveries.length > 0 && <DeliverableCards deliveries={deliveries} sessionId={sessionId} cwd={cwd} onOpenFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} />}
             </AssistantMessageBoundary>
           </div>

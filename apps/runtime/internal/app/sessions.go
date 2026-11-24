@@ -1,5 +1,5 @@
 // [INPUT]: 依赖支持稳定消息定位的会话存储、客户端订阅、项目书签与工作区预览。
-// [OUTPUT]: 注册含后台运行标记、当前专家身份与版本的会话列表及草稿查询；远程历史通过会话出站投影补齐文件身份。 列表同步精简目标状态，供重连后的完成提醒判定。
+// [OUTPUT]: 注册含后台运行标记、当前专家身份、版本和卡片预览的会话列表及草稿查询；远程历史通过会话出站投影补齐文件身份。 列表同步精简目标状态，供重连后的完成提醒判定。
 // [POS]: App 的会话数据入口；会话订阅由 Registry 跟踪，文件预览先核对历史记录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -84,6 +84,9 @@ func (a *App) registerSessionReads() {
 			if s.Capabilities != nil {
 				meta["capabilities"] = *s.Capabilities
 			}
+			if s.Card != nil {
+				meta["card"] = s.Card
+			}
 			var title any
 			if s.Title != nil {
 				title = *s.Title
@@ -113,18 +116,16 @@ func (a *App) registerSessionReads() {
 		if err != nil {
 			return nil, err
 		}
-		info, err := a.store.Get(sessionID)
-		if err != nil {
-			return nil, err
-		}
-		if info == nil {
-			return nil, jsonrpc.ResourceNotFound(sessionID)
-		}
 		messageID, err := p.optionalString("messageId")
 		if err != nil {
 			return nil, err
 		}
+		meta, _ := p["_meta"].(map[string]any)
+		reading, _ := meta["reading"].(string)
 		options := store.PageOptions{Limit: limit}
+		if (reading == "open" || reading == "tail") && cursor == nil && messageID == nil {
+			options.RecentTurns = 2
+		}
 		if messageID != nil {
 			options.MessageID = *messageID
 		}
@@ -137,9 +138,31 @@ func (a *App) registerSessionReads() {
 			}
 			options.Direction = *direction
 		}
-		page, err := a.store.Page(sessionID, options)
+		var page *store.HistoryPage
+		if reading == "open" && cursor == nil && messageID == nil && direction == nil {
+			var preview bool
+			page, preview, err = a.store.OpeningPage(sessionID, options)
+			if preview {
+				return openingPreview(page), nil
+			}
+		} else {
+			info, e := a.store.Get(sessionID)
+			if e != nil {
+				return nil, e
+			}
+			if info != nil {
+				page, err = a.store.Page(sessionID, options)
+			}
+		}
 		if err != nil {
 			return nil, err
+		}
+		if page == nil {
+			return nil, jsonrpc.ResourceNotFound(sessionID)
+		}
+		switch reading {
+		case "open", "tail", "page", "steps":
+			return readingHistory(ctx, page, reading, options.MessageID, meta["expanded"])
 		}
 		return session.ClientHistory(ctx, page), nil
 	})
@@ -192,7 +215,15 @@ func (a *App) registerSessionReads() {
 		if tool.Output != nil {
 			output = *tool.Output
 		}
-		return map[string]any{"output": output, "length": text.CodePointLength(output)}, nil
+		result := map[string]any{"output": output, "length": text.CodePointLength(output)}
+		meta, _ := p["_meta"].(map[string]any)
+		if meta["reading"] == "detail" {
+			result["hasOutput"] = tool.Output != nil
+			if tool.Input != nil {
+				result["input"] = tool.Input
+			}
+		}
+		return result, nil
 	})
 	a.router.Handle("_monkeyai/projects/list", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
 		if _, err := parseParams(raw); err != nil {

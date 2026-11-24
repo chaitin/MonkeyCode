@@ -1,6 +1,6 @@
 // [INPUT]: 依赖模型目录、会话资源与引擎配置。
 // [OUTPUT]: 先恢复未知专家提交，再串行校验观察版本和修改配置；模式与媒体选择同步到所有观察端，成功保存的媒体选择记为同账号的新会话默认值。
-// [POS]: 会话配置事务，复用 Manager 的串行状态保护。
+// [POS]: 会话配置事务；切换模型的提示与模型设置在同一次写入提交。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -12,7 +12,9 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"os"
+	"slices"
 	"sync"
+	"time"
 )
 
 // ---------- 模型配置 ----------
@@ -429,6 +431,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 			}
 		}
 		m.mu.Lock()
+		previousModel := s.stored.Model
 		configuration, err := m.sessionConfig(model, selectedThinking)
 		m.mu.Unlock()
 		if err != nil {
@@ -459,6 +462,21 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		m.watch(s, client)
 		m.mu.Lock()
 		patch := store.StatePatch{"model": model, "thinking": selected}
+		if previousModel != "" && previousModel != model {
+			change := store.ModelSwitch{At: time.Now().UnixMilli(), From: previousModel, To: model}
+			for _, entry := range m.deps.Models.ChatModels() {
+				if entry.DisplayName == "" {
+					continue
+				}
+				if entry.ID == previousModel {
+					change.From = entry.DisplayName
+				}
+				if entry.ID == model {
+					change.To = entry.DisplayName
+				}
+			}
+			patch["modelSwitches"] = append(slices.Clone(s.stored.ModelSwitches), change)
+		}
 		if contextWindow > 0 {
 			used := int64(0)
 			if s.stored.Context != nil {

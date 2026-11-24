@@ -10,10 +10,10 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
 import { ArrowRight01Icon, File01Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
-import { ToolSearchContext } from './ToolSearchContext'
+import { ToolRecordReadingContext, ToolSearchContext } from './ToolSearchContext'
 import { toolRecordRange } from './tool-search'
 import { BrowserToolDetails } from './BrowserToolDetails'
-import { fetchToolOutput } from './output'
+import { fetchToolDetail, fetchToolOutput } from './output'
 import { useServerLabels } from './server-labels'
 import { ToolName } from './ToolName'
 import { ToolCopyButton as CopyButton } from './ToolCopyButton'
@@ -72,16 +72,20 @@ function ToolParameters({ input, title }: { input: unknown; title?: ReactNode })
   )
 }
 
-function ToolText({ text, prose = false, search }: { text: string; prose?: boolean; search?: { callId: string; range?: [number, number] } }) {
+function ToolText({ text, prose = false, search, recordId }: { text: string; prose?: boolean; search?: { callId: string; range?: [number, number] }; recordId?: string }) {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
+  const memory = useContext(ToolRecordReadingContext)
+  const [expanded, setExpanded] = useState(Boolean(recordId && memory?.fullRecords?.has(recordId)))
   useEffect(() => { if (search && !expanded) setExpanded(true) }, [search, expanded])
   const preview = expanded || search ? text : text.slice(0, PREVIEW_CHARS).split('\n').slice(0, PREVIEW_LINES).join('\n')
   if (!text) return <p className="tool-empty">{t('tools.emptyContent')}</p>
   return (
     <>
       <pre className={'tool-text select-text' + (prose ? ' tool-prose' : '')} data-search-tool-call={search?.callId} data-search-start={search?.range?.[0]} data-search-end={search?.range?.[1]}>{preview}</pre>
-      {preview.length < text.length && <MoreButton onClick={() => setExpanded(true)} />}
+      {preview.length < text.length && <MoreButton onClick={() => {
+        if (recordId && memory) (memory.fullRecords ??= new Set()).add(recordId)
+        setExpanded(true)
+      }} />}
     </>
   )
 }
@@ -207,9 +211,25 @@ function CallRecord({ call, full, recordCall, recordFull, titled = true }: { cal
   const operation = snapshot(call, full)
   const record = JSON.stringify(recordCall ? { call: snapshot(recordCall, recordFull), operation } : operation, null, 2)
   return <Section title={titled ? t('tools.fullCallRecord') : undefined} copy={record}>
-    <ToolText text={record} search={selection?.target.toolCallId === call.id && selection.target.partKey !== 'label' && !recordCall ? { callId: call.id, range: toolRecordRange(operation, record, selection) } : undefined} />
+    <ToolText text={record} recordId={titled ? undefined : call.id} search={selection?.target.toolCallId === call.id && selection.target.partKey !== 'label' && !recordCall ? { callId: call.id, range: toolRecordRange(operation, record, selection) } : undefined} />
     {recordCall && <OutputNotice call={recordCall} full={recordFull} />}
   </Section>
+}
+
+type DetailProps = Parameters<typeof ToolDetails>[0]
+function DeferredDetail(props: DetailProps & { sessionId: string }) {
+  const { t } = useTranslation()
+  const [attempt, retry] = useState(0)
+  const [detail, setDetail] = useState<Awaited<ReturnType<typeof fetchToolDetail>> | 'failed'>()
+  useEffect(() => {
+    let active = true
+    setDetail(undefined)
+    void fetchToolDetail(props.sessionId, props.call.id).then(value => { if (active) setDetail(value) }, () => { if (active) setDetail('failed') })
+    return () => { active = false }
+  }, [props.sessionId, props.call.id, attempt])
+  if (detail === 'failed') return <Button variant="link" size="xs" onClick={() => retry(n => n + 1)}>{t('session.retry')}</Button>
+  if (!detail) return <span role="status">{t('session.loading')}</span>
+  return <ToolDetails {...props} call={{ ...props.call, deferredDetail: undefined, input: detail.input, output: detail.hasOutput === false ? undefined : detail.output, outputTruncated: undefined }} />
 }
 
 export function ToolDetails({ call, cwd = '', running = false, approval = false, sessionId, actions, nestedCalls = [], recordCall, disclosure = true, recordOnly = false }: { call: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string; actions?: ReactNode; nestedCalls?: ToolCallView[]; recordCall?: ToolCallView; disclosure?: boolean; recordOnly?: boolean }) {
@@ -222,6 +242,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const output = full.output
   const input = inputRecord(call.input)
   const labels = useServerLabels()
+  if (call.deferredDetail && sessionId) return <DeferredDetail key={sessionId + '/' + call.id} {...{ call, sessionId, cwd, running, approval, actions, nestedCalls, recordCall, disclosure, recordOnly }} />
   const { action } = describeTool(call, cwd, labels)
   // 纯子步骤回显不另设批次入口；独有输出、异常和截断记录仍能在技术详情中查看。
   const program = call.name === 'ExecuteCode'

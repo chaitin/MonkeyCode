@@ -1,16 +1,17 @@
 /**
  * [INPUT]: 接收成果卡片追加的正文或设备附件，并沿用附件门禁；未指定禁用状态时默认可交互；依赖独立多段消息引用标签、数量与总预算校验和发送前持久备份、composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout、useComposerFileTransfer 与页面任务动作。
  * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行且草稿无正文、无附件时，主按钮显示实心方块停止态；有补充草稿时保留排队发送与状态行停止入口。运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。批注修改经页面回到原始网页，队列预览只读；批注按稳定身份保留预览，文件地址更新不关闭弹窗，迟到保存不覆盖已替换附件。引用、文件、图片与选中画布产物共用一个等宽单行附件网格，单色类型图标在左、标题居中省略、移除在右；完整描述和文件大小保留在悬停提示中，图片点击图标时读取并放大，多附件在两行限高区域内滚动。 支持 /goal、加号菜单中的目标入口与目标启动后才从输入框背后露出的窄背板；设置目标时在正文开头显示蓝色目标标识与退出按钮，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，已启动标签保持原有位置和模式名称。
+ * 完整的浏览器引用可在本输入框剪贴及随原生编辑多步撤销、重做；离开本草稿只传可读文字。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。资源总数由页面注入并传给加号菜单。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type CSSProperties, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, Layers01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import { BROWSER_ANNOTATION_LIMITS, isBrowserAnnotation, isMessageQuote, isMessageQuotes, messageQuotes, messageQuoteFields, withMessageQuotes, MAX_MESSAGE_QUOTES, isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry } from '@monkeyai/protocol'
+import { BROWSER_ANNOTATION_LIMITS, isBrowserAnnotation, isMessageQuote, isMessageQuotes, messageQuotes, messageQuoteFields, withMessageQuotes, MAX_MESSAGE_QUOTES, MAX_SOURCE_SELECTIONS, isSourceSelection, selectionLabel, isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand } from '@monkeyai/protocol'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/components/input-group'
@@ -24,6 +25,9 @@ import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { ComposerMenu } from './ComposerMenu'
 import { PermissionControl, PermissionMenu } from './ComposerControls'
 import { SkillCommandMenu } from './SkillCommandMenu'
+import type { BrowserMention } from '@monkeyai/protocol/browser'
+import { browserMentions } from '@/services/browser'
+import { BrowserMentionHistory, browserDisplay, browserPlainText, browserRange, editBrowserDisplay, rawBrowserOffset, insertBrowserMention, mentionRows, selectedBrowserMentions, type ComposerMention } from './browser-mentions'
 import { FileMentionMenu } from './FileMentionMenu'
 import { useComposerLayout } from './useComposerLayout'
 import { useComposerFileTransfer } from './useComposerFileTransfer'
@@ -40,6 +44,7 @@ import '@/shared/ui/composer.css'
 import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts'
 import { recallHistory, type ComposerHistory } from './composer-history'
 
+const mentionClipType = 'application/x-monkeyai-mention-clip'
 const isWindows = host.platform === 'win32' || (host.platform === 'web' && /Win/.test(navigator.platform))
 
 /** 候选浮层贴着输入区挂：平时浮在整块输入区的上/下方；展开态里输入区就是浮层本身，改锚在工具条上方，免得探出面板被裁掉。 */
@@ -57,12 +62,15 @@ function ComposerBody({
   draftKey,
   sessionId,
   inputHistory,
+  fileSelectionsAvailable,
   annotationsAvailable,
   onAnnotationsChange,
   onAnnotationEdit,
   quotesAvailable,
   quoteControl,
   multipleQuotesAvailable,
+  quoteFilesAvailable,
+  checkQuoteVersions,
   prepareQuoteSend,
   modelControl,
   goalControl,
@@ -110,6 +118,7 @@ function ComposerBody({
   const stopAction = goalControl?.executing && goalControl.onAction ? () => goalControl.onAction!('pause') : onCancel
   const stopLabel = t(goalControl?.executing ? 'goal.pause' : 'session.cancel')
   const [draft, setDraft] = useState(() => getDraft(draftKey))
+  const [versionReview, setVersionReview] = useState<{draft: Draft; issues: Awaited<ReturnType<NonNullable<ComposerProps['checkQuoteVersions']>>>} | null>(null)
   const currentDraft = useRef(draft)
   const annotationChange = useRef(onAnnotationsChange)
   annotationChange.current = onAnnotationsChange
@@ -130,6 +139,10 @@ function ComposerBody({
   const acquiringEdit = useRef<Promise<QueuedMessage> | null>(null)
   const [editReady, setEditReady] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  // 剪贴板只存短期票据和普通文字，不把页面引用交给其他应用或会话。
+  const mentionClip = useRef<{ key: string; fragment: string } | null>(null)
+  const [mentionHistory] = useState(() => new BrowserMentionHistory())
+  const clipboardEdit = useRef<string | null>(null)
   const keyboardHintId = useId()
   const skillMenuId = useId()
   const [caret, setCaret] = useState(() => draft.text.length)
@@ -151,10 +164,21 @@ function ComposerBody({
   const mentionSearch = useRef<ReturnType<typeof createMentionSearch> | null>(null)
   const searchFilesRef = useRef(searchFiles)
   searchFilesRef.current = searchFiles
-  const mention = searchFiles ? mentionQuery(draft.text, caret, selectionEnd) : null
+  const mention = searchFiles || sessionId ? mentionQuery(draft.text, caret, selectionEnd) : null
   const mentionKey = mention ? `${mention.start}:${mention.query}` : null
   const mentionMenuOpen = Boolean(focused && !disabled && mention && dismissedMention !== mentionKey)
-  const mentionEntries = mentionMenuOpen ? mentionState?.result?.entries ?? [] : []
+  const [browserRows, setBrowserRows] = useState<BrowserMention[]>([])
+  const [browsersLoading, setBrowsersLoading] = useState(false)
+  useEffect(() => {
+    setBrowserRows([])
+    setBrowsersLoading(Boolean(mentionMenuOpen && sessionId))
+    if (!mentionMenuOpen || !sessionId) return
+    let live = true
+    void browserMentions(sessionId).then(rows => { if (live) setBrowserRows(rows) }).catch(() => { /* 旧宿主和未启用的会话仍可引用文件。 */ }).finally(() => { if (live) setBrowsersLoading(false) })
+    return () => { live = false }
+  }, [mentionMenuOpen, sessionId])
+  const currentFiles = mentionState?.query === mention?.query && !mentionState?.loading && !mentionState?.error ? mentionState?.result?.entries ?? [] : []
+  const mentionEntries = mentionMenuOpen ? mentionRows(currentFiles, browserRows, mention?.query ?? '', t('composer.mention.builtin')) : []
   const selectedMention = Math.min(activeMention, Math.max(0, mentionEntries.length - 1))
   const skillPlacement = useComposerLayout(input, expanded, setExpanded, skillMenuOpen || mentionMenuOpen)
   const mounted = useRef(true)
@@ -168,7 +192,9 @@ function ComposerBody({
     }
   }, [])
 
-  const updateDraft = (next: Draft) => {
+  const updateDraft = (next: Draft, nativeEdit = false) => {
+    const previous = currentDraft.current
+    if (previous.editing?.id !== next.editing?.id || (!nativeEdit && previous.text !== next.text)) mentionHistory.reset()
     recalledHistory.current = null
     currentDraft.current = next
     saveDraft(draftKey, next)
@@ -206,18 +232,40 @@ function ComposerBody({
     mentionSearch.current ??= createMentionSearch((query, signal) => searchFilesRef.current!(query, signal), state => { if (mounted.current) setMentionState(state) })
     mentionSearch.current.request(next.query)
   }
-  const positionInput = (next: { text: string; caret: number }) => {
-    updateDraft({ ...currentDraft.current, text: next.text })
+  const positionInput = (next: { text: string; caret: number }, nativeEdit = false) => {
+    updateDraft({ ...currentDraft.current, text: next.text }, nativeEdit)
     setCaret(next.caret)
     setSelectionEnd(next.caret)
     syncMentionSearch(next.text, next.caret, next.caret)
-    queueMicrotask(() => { input.current?.focus(); input.current?.setSelectionRange(next.caret, next.caret) })
+    queueMicrotask(() => { input.current?.focus(); const visible = browserDisplay(next.text.slice(0, next.caret)).length; input.current?.setSelectionRange(visible, visible) })
+  }
+  const replaceClipboardRange = (field: HTMLTextAreaElement, fragment: string) => {
+    const before = currentDraft.current.text
+    const left = browserRange(before, 0, field.selectionStart)
+    const after = left + fragment + browserRange(before, field.selectionEnd, field.value.length)
+    // 使用原生编辑产生撤销记录；可见内容相同时也要写入准确的引用身份。
+    clipboardEdit.current = after
+    try { field.ownerDocument.execCommand?.(fragment ? 'insertText' : 'delete', false, browserDisplay(fragment)) }
+    finally { clipboardEdit.current = null }
+    mentionHistory.record(before, after)
+    positionInput({ text: after, caret: left.length + fragment.length }, true)
+  }
+  const copyMentions = (event: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) => {
+    const field = event.currentTarget
+    const fragment = browserRange(currentDraft.current.text, field.selectionStart, field.selectionEnd)
+    if (!selectedBrowserMentions(fragment).length) return
+    const key = crypto.getRandomValues(new Uint32Array(4)).join('-')
+    event.clipboardData.setData('text/plain', browserPlainText(fragment))
+    event.clipboardData.setData(mentionClipType, key)
+    mentionClip.current = { key, fragment }
+    event.preventDefault()
+    if (cut) replaceClipboardRange(field, '')
   }
   const armGoal = (fromCommand = false) => {
     if (!goalControl?.available) { showError(new Error(t('goal.unavailable'))); return }
     if (currentGoal) { showError(new Error(t('goal.existing'))); return }
     if (running || currentDraft.current.editing) return
-    if (messageQuotes(currentDraft.current).length) { showError(new Error(t('quote.noCommand'))); return }
+    if (currentDraft.current.fileSelections?.length || messageQuotes(currentDraft.current).length) { showError(new Error(t('quote.noCommand'))); return }
     if (currentDraft.current.files.length) { showError(new Error(t('goal.noAttachments'))); return }
     setGoalArmed(true)
     setDismissedSlash(queryKey)
@@ -258,11 +306,11 @@ function ComposerBody({
     setFocused(true)
     positionInput(beginSkillCommand(currentDraft.current.text))
   }
-  const chooseMention = (entry: WorkspaceSearchEntry) => {
+  const chooseMention = (entry: ComposerMention) => {
     if (!mention) return
     setActiveMention(0)
     // 选目录后 token 变成 @dir/，光标还在 token 末尾，浮层继续列这个目录；选文件后光标落在空格后，浮层自然关掉
-    positionInput(completeMention(currentDraft.current.text, mention, entry))
+    positionInput('path' in entry ? completeMention(currentDraft.current.text, mention, entry) : insertBrowserMention(currentDraft.current.text, mention, entry, t('composer.mention.builtin')))
   }
   const useMention = () => {
     setDismissedMention(null)
@@ -300,6 +348,17 @@ function ComposerBody({
       updateDraft({ ...current, files: [...merged.values()] })
       positionInput({ text: joined, caret: joined.length })
     },
+    addFileSelection(selection) {
+      const d = currentDraft.current
+      if (!fileSelectionsAvailable || disabled || goalArmed || d.editing || inFlight.current || beginningEdit.current || !isSourceSelection(selection)) { showError(new Error(t('fileSelection.unavailable'))); return false }
+      const entries = d.fileSelections ?? []
+      if (!entries.some(s => selectionLabel(s) === selectionLabel(selection) && s.text === selection.text && s.sha256 === selection.sha256)) {
+        if (entries.length >= MAX_SOURCE_SELECTIONS) { showError(new Error(t('fileSelection.limit', { count: MAX_SOURCE_SELECTIONS }))); return false }
+        updateDraft({ ...d, fileSelections: [...entries, selection] })
+      }
+      focusInput(d.text)
+      return true
+    },
     findAnnotation(id) {
       return currentDraft.current.files.find(file => file.browserAnnotation?.id === id)
     },
@@ -326,12 +385,12 @@ function ComposerBody({
     restoreQuoteDraft(value) {
       const current = currentDraft.current
       if (disabled || newSession || inFlight.current || !quotesAvailable || goalArmed
-        || current.text || current.files.length || messageQuotes(current).length || current.editing
+        || current.text || current.files.length || current.fileSelections?.length || messageQuotes(current).length || current.editing
         || !isMessageQuotes(messageQuotes(value)) || !messageQuotes(value).length
         || value.quote !== undefined && value.quotes !== undefined
         || messageQuotes(value).some(quote => quote.sessionId !== sessionId)
         || messageQuotes(value).length > 1 && !multipleQuotesAvailable) return false
-      updateDraft({ text: value.text, files: [...value.files], ...messageQuoteFields(messageQuotes(value)) })
+      updateDraft({ text: value.text, files: [...value.files], ...(value.fileSelections?.length ? { fileSelections: value.fileSelections } : {}), ...messageQuoteFields(messageQuotes(value)) })
       focusInput(value.text)
       return true
     },
@@ -448,19 +507,21 @@ function ComposerBody({
     else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
     if (!file.queued && !file.fileRef && !inFlight.current) void clientUploads.discard(file.uri)
   }
+  const fileSelections = draft.fileSelections ?? []
   const selectedQuotes = messageQuotes(draft)
-  const quoteSupport = selectedQuotes.length === 0 || Boolean(quotesAvailable) && (selectedQuotes.length === 1 || Boolean(multipleQuotesAvailable))
-  const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || !selectedQuotes.length && visibleFiles.length) && quoteSupport
-  const showStop = !newSession && Boolean(running && stopAction) && !draft.editing && !draft.text.trim() && !visibleFiles.length
+  const unsupportedQuoteFiles = !quoteFilesAvailable && selectedQuotes.some(quote => quote.attachments?.length)
+  const quoteSupport = !unsupportedQuoteFiles && (selectedQuotes.length === 0 || Boolean(quotesAvailable) && (selectedQuotes.length === 1 || Boolean(multipleQuotesAvailable)))
+  const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || !selectedQuotes.length && visibleFiles.length) && quoteSupport && (!fileSelections.length || fileSelectionsAvailable)
+  const showStop = !newSession && Boolean(running && stopAction) && !draft.editing && !fileSelections.length && !draft.text.trim() && !visibleFiles.length
   // 运行中、草稿为空且有可插队消息时，Enter 不再加入队列，而是按顺序发送下一条。
   // 已交出的 id 记在 ref 里：队列快照回来之前再按 Enter 不会重发同一条。
   // 下一条必须在按键当下重新算，渲染时算好的值不会跟着 ref 更新。
   const queuedHandled = useRef<ReadonlySet<string>>(new Set())
-  const queuedReady = !newSession && Boolean(running) && !disabled && !submitting && !picking && !draft.editing && !goalArmed && !selectedQuotes.length && !draft.text.trim() && !draft.files.length
+  const queuedReady = !newSession && Boolean(running) && !disabled && !submitting && !picking && !draft.editing && !goalArmed && !fileSelections.length && !selectedQuotes.length && !draft.text.trim() && !draft.files.length
   const nextQueued = () => queuedReady ? sendableQueuedMessages(queue).find(message => !queuedHandled.current.has(message.id)) : undefined
   const canSendQueued = queuedReady && sendableQueuedMessages(queue).some(message => !queuedHandled.current.has(message.id))
   const recallEnabled = !newSession && !disabled && !configuring && !submitting && !picking && !draft.editing && !skillMenuOpen && !mentionMenuOpen
-  const canRecall = recallEnabled && !selectedQuotes.length && !draft.text && !draft.files.length && inputHistory?.some(entry => entry.text || entry.files.length)
+  const canRecall = recallEnabled && !fileSelections.length && !selectedQuotes.length && !draft.text && !draft.files.length && inputHistory?.some(entry => entry.text || entry.files.length)
   const browsing = recallEnabled ? recalledHistory.current : null
   const canvasLayout = newSession || appearance !== 'default'
   const inputRows = 2
@@ -478,7 +539,7 @@ function ComposerBody({
     }
     const sent = currentDraft.current
     if ([...sent.files, ...(sent.editing?.attachments ?? [])].some(file => file.browserAnnotation) && !annotationsAvailable) { showError(new Error('当前运行时不支持批注，请更新后重试；草稿已保留')); return }
-    if (messageQuotes(sent).length && (goalArmed || /^\s*\/(?:goal|compact)(?:\s|$)/u.test(sent.text))) { showError(new Error(t('quote.noCommand'))); return }
+    if ((sent.fileSelections?.length || messageQuotes(sent).length) && (goalArmed || /^\s*\/(?:goal|compact)(?:\s|$)/u.test(sent.text))) { showError(new Error(t('quote.noCommand'))); return }
     const goalMatch = !sent.editing && /^\s*\/goal(?:\s+([\s\S]*))?$/u.exec(sent.text)
     const goalText = goalMatch ? (goalMatch[1] ?? '').trim() : sent.text.trim()
     const goalAction = goalMatch && ['pause', 'resume', 'clear'].includes(goalText) ? goalText as 'pause' | 'resume' | 'clear' : null
@@ -501,6 +562,31 @@ function ComposerBody({
     }
     inFlight.current = true
     setSubmitting(true)
+    const references = selectedBrowserMentions(sent.text)
+    if (checkQuoteVersions && messageQuotes(sent).some(q => q.attachments?.length)) {
+      try {
+        const issues = await checkQuoteVersions(messageQuotes(sent))
+        if (!mounted.current || currentDraft.current !== sent) throw new Error(t('quote.draftChanged'))
+        if (issues.length) {
+          setVersionReview({ draft: sent, issues }); inFlight.current = false; setSubmitting(false); return
+        }
+        setVersionReview(null)
+      } catch (error) {
+        inFlight.current = false
+        if (mounted.current) { showError(error); setSubmitting(false) }
+        return
+      }
+    }
+    if (references.length) {
+      try {
+        const available = sessionId ? await browserMentions(sessionId) : []
+        const missing = references.find(ref => !available.some(entry => entry.reference === ref.reference))
+        if (missing) throw new Error(t('composer.mention.stale', { name: missing.label }))
+        if (!mounted.current || currentDraft.current !== sent) throw new Error(t('quote.draftChanged'))
+      } catch (error) {
+        showError(error); inFlight.current = false; if (mounted.current) setSubmitting(false); return
+      }
+    }
     if (sent.editing) {
       try {
         const args = [sent.editing.id, sent.text.trim(), sent.files, sent.editing.attachments.map(file => file.path), sent.editing.editId!] as const
@@ -521,7 +607,7 @@ function ComposerBody({
     let finishQuoteSend: ((accepted: boolean) => Promise<void>) | undefined
     if (messageQuotes(sent).length && prepareQuoteSend) {
       try {
-        finishQuoteSend = await prepareQuoteSend({ text: sent.text, files: sent.files, ...messageQuoteFields(messageQuotes(sent)) })
+        finishQuoteSend = await prepareQuoteSend({ text: sent.text, files: sent.files, ...(sent.fileSelections?.length ? { fileSelections: sent.fileSelections } : {}), ...messageQuoteFields(messageQuotes(sent)) })
         if (!mounted.current || peekDraft(draftKey) !== sent) {
           await finishQuoteSend(false)
           if (mounted.current) showError(new Error(t('quote.draftChanged')))
@@ -537,7 +623,9 @@ function ComposerBody({
       }
     }
     let accepted = false
-    if (!newSession) {
+    // 长选区须等执行设备核对版本。失败或切走时保留原稿，成功也只清除本次草稿。
+    const retainUntilAccepted = newSession || Boolean(sent.fileSelections?.length)
+    if (!retainUntilAccepted) {
       updateDraft(emptyDraft())
       input.current?.focus()
     }
@@ -545,16 +633,17 @@ function ComposerBody({
       if (goalAction) await goalControl!.onAction!(goalAction)
       else if (creatingGoal) { await onSubmit(goalText, sent.files, { goal: true }); if (mounted.current) setGoalArmed(false) }
       else if (compacting) await onCompact!()
+      else if (sent.fileSelections?.length) await onSubmit(sent.text.trim(), sent.files, { fileSelections: sent.fileSelections, ...messageQuoteFields(messageQuotes(sent)) })
       else if (messageQuotes(sent).length) await onSubmit(sent.text.trim(), sent.files, messageQuoteFields(messageQuotes(sent)))
       else await onSubmit(sent.text.trim(), sent.files)
       accepted = true
       // 新会话可能已在 onSubmit 中跳转并卸载输入框，仍须清掉已发送的草稿。
-      if (newSession && peekDraft(draftKey) === sent) updateDraft(emptyDraft())
+      if (retainUntilAccepted && peekDraft(draftKey) === sent) updateDraft(emptyDraft())
     } catch (err) {
-      if (!newSession && mounted.current) {
+      if (!retainUntilAccepted && mounted.current) {
         // 已卸载的引用由独立备份恢复，避免换账号后迟到的失败重新写回旧稿。
         const latest = peekDraft(draftKey)
-        if (!latest?.text && !latest?.files.length && !messageQuotes(latest).length) updateDraft(sent)
+        if (!latest?.text && !latest?.files.length && !latest?.fileSelections?.length && !messageQuotes(latest).length) updateDraft(sent)
         else if (sent.files.some(file => file.browserAnnotation) && latest && !latest.editing) {
           const files = new Map(sent.files.map(file => [file.browserAnnotation?.id ?? file.uri, file]))
           for (const file of latest.files) files.set(file.browserAnnotation?.id ?? file.uri, file)
@@ -572,14 +661,18 @@ function ComposerBody({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return
     const field = event.currentTarget
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key) || field.selectionStart !== draft.text.length || field.selectionEnd !== draft.text.length) exitHistory()
+    if (recalledHistory.current) {
+      const end = browserDisplay(currentDraft.current.text).length
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key) || field.selectionStart !== end || field.selectionEnd !== end) exitHistory()
+    }
     if (isWindows && event.key === 'Enter' && event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault()
       const field = event.currentTarget
       // 在候选确认前处理；原生编辑保留撤销历史，并通过 onChange 同步草稿。
       if (field.ownerDocument.execCommand?.('insertText', false, '\n')) return
       const { value, selectionStart, selectionEnd } = field
-      positionInput({ text: value.slice(0, selectionStart) + '\n' + value.slice(selectionEnd), caret: selectionStart + 1 })
+      const text = editBrowserDisplay(draft.text, value.slice(0, selectionStart) + '\n' + value.slice(selectionEnd), selectionStart + 1)
+      positionInput({ text, caret: rawBrowserOffset(text, selectionStart + 1) })
       return
     }
     if (event.key === 'Escape' && event.repeat) { event.preventDefault(); return }
@@ -605,9 +698,9 @@ function ComposerBody({
         return
       }
       // 没有候选也没在加载时（查询没匹配到文件）不拦 Enter，照常发送
-      if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && (mentionEntries.length || mentionState?.loading || mention?.query === '')) {
+      if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && (mentionEntries.length || browsersLoading || mentionState?.loading || mention?.query === '')) {
         event.preventDefault()
-        if (!mentionState?.loading && mentionEntries[selectedMention]) chooseMention(mentionEntries[selectedMention])
+        if (mentionEntries[selectedMention]) chooseMention(mentionEntries[selectedMention])
         return
       }
     }
@@ -665,11 +758,34 @@ function ComposerBody({
       <Button type="button" variant="ghost" size="icon-xs" disabled={submitting || picking} aria-label={t('session.queue.cancelEdit')} title={t('session.queue.cancelEdit')} onClick={cancelEditing}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
     </div>
   ) : null
-  const attachments = selectedQuotes.length || canvasNodes.length || visibleFiles.length ? (
+  const issue = versionReview?.draft === draft ? versionReview.issues[0] : undefined
+  const decideVersion = (useCurrent: boolean) => {
+    if (!issue || currentDraft.current !== draft || inFlight.current) return
+    const quotes = messageQuotes(draft).flatMap(quote => {
+      if (quote.messageId !== issue.messageId || !quote.attachments?.some(file => file.index === issue.index)) return [quote]
+      const next = { ...quote }
+      if (useCurrent) next.attachments = quote.attachments.map(file => file.index === issue.index ? { ...file, acceptedSha256: issue.sha256 } : file)
+      else delete next.attachments
+      return next.text || next.attachments?.length ? [next] : []
+    })
+    setVersionReview(null); updateDraft(withMessageQuotes(draft, quotes)); focusInput(draft.text)
+  }
+  const attachments = fileSelections.length || selectedQuotes.length || canvasNodes.length || visibleFiles.length ? (
     <ul className="composer-attachments attachment-grid" aria-label={t('composer.attachments')} aria-live="polite">
+      {fileSelections.map((s, index) => <li key={index} className="composer-file attachment-card" title={selectionLabel(s) + '\n' + (s.text ?? t('fileSelection.range'))}>
+        <span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium">{selectionLabel(s)}</span><span className="block truncate text-xs text-muted-foreground">{s.text ?? t('fileSelection.range')}</span></span>
+        <Button type="button" variant="ghost" size="icon-xs" className="composer-file-remove attachment-card-action" aria-label={t('composer.removeAttachment', { name: selectionLabel(s) })} onClick={() => updateDraft({ ...currentDraft.current, fileSelections: currentDraft.current.fileSelections?.filter(x => x !== s) })}>×</Button>
+      </li>)}
       {selectedQuotes.map((quote, index) => <li className="composer-quote-item" key={'quote:' + JSON.stringify(quote)}>
         {quoteControl?.(quote, () => {
           updateDraft(withMessageQuotes(currentDraft.current, messageQuotes(currentDraft.current).filter(value => value !== quote)))
+          focusInput(currentDraft.current.text)
+        }, fileIndex => {
+          const kept = quote.attachments?.filter(file => file.index !== fileIndex)
+          const next = { ...quote }
+          if (kept?.length) next.attachments = kept
+          else delete next.attachments
+          updateDraft(withMessageQuotes(currentDraft.current, messageQuotes(currentDraft.current).flatMap(value => value !== quote ? [value] : next.text || kept?.length ? [next] : [])))
           focusInput(currentDraft.current.text)
         })}
         <span className="sr-only">{t('quote.position', { index: index + 1, count: selectedQuotes.length })}</span>
@@ -742,7 +858,7 @@ function ComposerBody({
         <InputGroup className="composer-surface h-auto flex-col has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill} resolving={resolvingSkill}
             loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
-          {mentionMenuOpen && !skillMenuOpen && <FileMentionMenu id={mentionMenuId} result={mentionState?.result ?? null} loading={mentionState?.loading} error={mentionState?.error}
+          {mentionMenuOpen && !skillMenuOpen && <FileMentionMenu id={mentionMenuId} entries={mentionEntries} result={mentionState?.result ?? null} loading={mentionState?.loading || browsersLoading} error={mentionState?.error}
             activeIndex={selectedMention} onActiveChange={setActiveMention} onChoose={chooseMention} onRetry={() => mentionSearch.current?.retry()}
             style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
           {draggingFiles && (
@@ -771,27 +887,39 @@ function ComposerBody({
                 aria-autocomplete="list"
                 aria-controls={skillMenuOpen ? skillMenuId : mentionMenuOpen ? mentionMenuId : undefined}
                 aria-activedescendant={skillMenuOpen ? (commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined) : mentionMenuOpen && mentionEntries.length ? mentionMenuId + '-' + selectedMention : undefined}
-                value={draft.text}
+                value={browserDisplay(draft.text)}
                 disabled={Boolean((draft.editing || beginningEdit.current) && submitting)}
                 onChange={(event) => {
-                  const at = event.target.selectionStart ?? event.target.value.length, end = event.target.selectionEnd ?? event.target.value.length
-                  updateDraft({ ...currentDraft.current, text: event.target.value })
+                  const before = currentDraft.current.text, value = event.target.value
+                  const kind = (event.nativeEvent as InputEvent | undefined)?.inputType
+                  const text = clipboardEdit.current ?? mentionHistory.input(before, value, event.target.selectionStart, kind)
+                  const at = rawBrowserOffset(text, event.target.selectionStart), end = rawBrowserOffset(text, event.target.selectionEnd)
+                  updateDraft({ ...currentDraft.current, text }, true)
                   setCaret(at)
                   setSelectionEnd(end)
                   setDismissedSlash(null)
                   setDismissedMention(null)
-                  syncMentionSearch(event.target.value, at, end)
+                  syncMentionSearch(text, at, end)
                 }}
                 onSelect={event => {
-                  setCaret(event.currentTarget.selectionStart)
-                  setSelectionEnd(event.currentTarget.selectionEnd)
-                  syncMentionSearch(event.currentTarget.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+                  const text = currentDraft.current.text
+                  const at = rawBrowserOffset(text, event.currentTarget.selectionStart), end = rawBrowserOffset(text, event.currentTarget.selectionEnd)
+                  setCaret(at)
+                  setSelectionEnd(end)
+                  syncMentionSearch(text, at, end)
                 }}
                 onFocus={() => { setFocused(true); syncMentionSearch(currentDraft.current.text, caret, selectionEnd) }}
                 onPointerDown={exitHistory}
                 onBlur={() => { exitHistory(); setFocused(false); mentionSearch.current?.cancel() }}
                 onKeyDown={onKeyDown}
-                onPaste={onPaste}
+                onCopy={event => copyMentions(event, false)}
+                onCut={event => copyMentions(event, true)}
+                onPaste={event => {
+                  const clip = mentionClip.current
+                  if (!clip || event.clipboardData.getData(mentionClipType) !== clip.key || event.clipboardData.getData('text/plain') !== browserPlainText(clip.fragment)) { onPaste(event); return }
+                  event.preventDefault()
+                  replaceClipboardRange(event.currentTarget, clip.fragment)
+                }}
                 autoFocus
               />
             </div>
@@ -803,7 +931,11 @@ function ComposerBody({
                 </div>
               </div>}
               {attachments}
-              {selectedQuotes.length > 0 && !quoteSupport && <p role="status" className="text-xs text-muted-foreground">{t(selectedQuotes.length > 1 ? 'quote.multipleUnavailable' : 'quote.unavailable')}</p>}
+              {selectedQuotes.length > 0 && !quoteSupport && <p role="status" className="text-xs text-muted-foreground">{t(unsupportedQuoteFiles ? 'quote.filesUnavailable' : selectedQuotes.length > 1 ? 'quote.multipleUnavailable' : 'quote.unavailable')}</p>}
+              {issue && <div role="alert" className="text-xs"><p>{t(issue.status === 'changed' ? 'quote.fileChanged' : 'quote.fileUnverified', { name: issue.name })}</p>
+                <Button type="button" variant="outline" size="xs" onClick={() => decideVersion(true)}>{t('quote.useCurrent')}</Button>
+                <Button type="button" variant="ghost" size="xs" onClick={() => decideVersion(false)}>{t('quote.textOnly')}</Button>
+              </div>}
             </InputGroupAddon>}
             <InputGroupAddon align="block-end" className="composer-toolbar">
               <div className="composer-tools">
@@ -815,7 +947,7 @@ function ComposerBody({
                   filesDisabled={attachmentDisabled}
                   picking={picking}
                   filesDisabledHint={!uploadsAvailable ? t('errors.codes.uploads_unavailable') : undefined}
-                  onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
+                  onMention={searchFiles || sessionId ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                   {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
                 </ComposerMenu>
                 {expertControl}
@@ -834,7 +966,7 @@ function ComposerBody({
                   className="composer-send"
                   disabled={showStop ? controlsDisabled : !canSend}
                   aria-label={showStop ? stopLabel : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
-                  title={showStop ? stopLabel + (expanded ? '' : ' · Esc') : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
+                  title={showStop ? stopLabel + (expanded ? '' : ' · Esc') : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
                   onClick={showStop ? () => void stopAction!().catch(showError) : () => void submit()}
                 >
                   {showStop ? <span className="composer-stop-icon" aria-hidden="true" /> : !newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}

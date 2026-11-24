@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -31,6 +32,7 @@ var uploadsDir = ".monkeyai/uploads"
 
 // AttachmentSource 是客户端给出的附件：本机路径与原名。
 type AttachmentSource struct {
+	FileSelection     *store.SourceSelection
 	BrowserAnnotation *store.BrowserAnnotation
 	Name              string
 	Path              string
@@ -120,51 +122,58 @@ func stageAttachments(workspace string, files []AttachmentSource) (*staged, erro
 			sourceName = name
 		}
 		filename := storageName(sourceName, index)
-		if err := copyAttachment(filepath.Join(batch, filename), file); err != nil {
+		original := filepath.Join(batch, filename)
+		digest, err := copyAttachment(original, file)
+		if err != nil {
 			result.discard()
 			return nil, err
 		}
-		result.references = append(result.references, store.QueuedAttachment{Name: name, Path: uploadsDir + "/" + filepath.Base(batch) + "/" + filename, IsImage: imageFile.MatchString(sourceName), CanvasNodeID: file.CanvasNodeID, BrowserAnnotation: file.BrowserAnnotation})
+		// 摘要进入源消息持久路径，只重命名刚写完的文件；不另外保存一份。
+		filename = "sha256-" + digest + "-" + filename
+		if err := os.Rename(original, filepath.Join(batch, filename)); err != nil {
+			result.discard()
+			return nil, err
+		}
+		result.references = append(result.references, store.QueuedAttachment{Name: name, Path: uploadsDir + "/" + filepath.Base(batch) + "/" + filename, IsImage: imageFile.MatchString(sourceName), CanvasNodeID: file.CanvasNodeID, BrowserAnnotation: file.BrowserAnnotation, FileSelection: file.FileSelection})
 	}
 	return result, nil
 }
 
-func copyAttachment(destination string, source AttachmentSource) error {
+func copyAttachment(destination string, source AttachmentSource) (string, error) {
 	reader := source.Reader
 	if reader == nil {
 		file, err := os.Open(source.Path)
 		if err != nil {
-			return errors.New("attachment_unavailable: " + source.Name)
+			return "", errors.New("attachment_unavailable: " + source.Name)
 		}
 		defer file.Close()
 		info, err := file.Stat()
 		if err != nil || !info.Mode().IsRegular() {
-			return errors.New("attachment_not_file: " + source.Name)
+			return "", errors.New("attachment_not_file: " + source.Name)
 		}
 		reader = file
 	}
 	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer file.Close()
-	writer := io.Writer(file)
 	hash := sha256.New()
 	if source.Reader != nil {
 		reader = io.LimitReader(reader, source.Size+1)
-		writer = io.MultiWriter(file, hash)
 	}
-	n, err := io.Copy(writer, reader)
+	n, err := io.Copy(io.MultiWriter(file, hash), reader)
 	if err != nil {
-		return errors.New("attachment_copy_failed: " + source.Name)
+		return "", errors.New("attachment_copy_failed: " + source.Name)
 	}
-	if source.Reader != nil && (n != source.Size || hex.EncodeToString(hash.Sum(nil)) != source.SHA256) {
-		return errors.New("upload_digest_mismatch")
+	digest := hex.EncodeToString(hash.Sum(nil))
+	if source.Reader != nil && (n != source.Size || digest != source.SHA256) {
+		return "", errors.New("upload_digest_mismatch")
 	}
 	if err := file.Sync(); err != nil {
-		return err
+		return "", err
 	}
-	return file.Close()
+	return digest, file.Close()
 }
 
 // discardQueuedAttachments 只回收队列独占的未发送副本。
@@ -193,6 +202,15 @@ func attachmentMessage(message string, files []store.QueuedAttachment, nodes []s
 		parts = append(parts, message)
 	}
 	for _, file := range files {
+		if s := file.FileSelection; s != nil {
+			description := fmt.Sprintf("文件选段 · %s:%d:%d–%d:%d（不含结束位置）；选段快照：%q", s.Path, s.StartLine, s.StartColumn, s.EndLine, s.EndColumn, file.Path)
+			if s.Text != nil {
+				description += "\n> " + strings.ReplaceAll(*s.Text, "\n", "\n> ") + "\n（选段结束）"
+			} else {
+				description += "；请分段读取快照。原文件 SHA-256：" + s.SHA256 + "；修改前请核对版本。"
+			}
+			parts = append(parts, description)
+		}
 		if file.BrowserAnnotation != nil {
 			if file.BrowserAnnotation.HasTargets() {
 				path, _ := json.Marshal(file.Path)

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖内置浏览器宿主和窗口替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
- * [OUTPUT]: 验证网页链接前后台页签、旧内核原生回退、自关闭通知及重复回收、弹窗边界、焦点隔离与持久页签恢复。
+ * [OUTPUT]: 验证网页链接前后台页签、旧内核原生回退、自关闭通知及重复回收、弹窗边界、焦点隔离与持久页签恢复；验证子域读取前互斥及登录导入的文档归属。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,6 +36,7 @@ const bridge = loadModule(fileURLToPath(new URL('../../../packages/host-bridge/s
 
 function fixture(options = {}) {
   const views = []
+  const simulateDocumentCommits = Boolean(options.chromeLogin)
   class WebContentsView {
     constructor(options) {
       this.options = options
@@ -55,12 +56,15 @@ function fixture(options = {}) {
         loadURL: async (url, options) => {
           view.url = url
           view.loadOptions = options
+          if (simulateDocumentCommits) view.listeners['did-navigate']?.()
           if (view.owner?.webContents.focused) {
             view.focused = true
             view.owner.webContents.focused = false
           }
         },
         getURL: () => view.url ?? 'about:blank',
+        getTitle: () => '', isLoading: () => false,
+        navigationHistory: { canGoBack: () => false, canGoForward: () => false },
         isFocused: () => view.focused === true,
         focus: () => {
           view.focused = true
@@ -92,7 +96,7 @@ function fixture(options = {}) {
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身
   const platform = modernPlatformFixture({ WebContentsView, session })
   if (options.legacy) platform.desktopPlatform().supportsWindowOpenView = false
-  const module = loadModule(join(desktop, 'browser-host.ts'), { './browser/annotation-markers': { markBrowserAnnotations() {} }, './browser/annotations': { cancelBrowserAnnotation() {} }, './browser/embedded-downloads': loadModule(join(desktop, 'browser/embedded-downloads.ts')), '../platform': platform, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './browser/permissions': { installBrowserPermissions() {}, forgetBrowserPermissions() {} }, './browser/popups': loadModule(join(desktop, 'browser/popups.ts'), { '@monkeyai/host-bridge': bridge }), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { './browser/annotation-markers': { markBrowserAnnotations() {} }, './browser/annotations': { cancelBrowserAnnotation() {} }, './browser/embedded-downloads': loadModule(join(desktop, 'browser/embedded-downloads.ts')), '../platform': platform, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': options.chromeLogin ?? loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './browser/permissions': { installBrowserPermissions() {}, forgetBrowserPermissions() {} }, './browser/popups': loadModule(join(desktop, 'browser/popups.ts'), { '@monkeyai/host-bridge': bridge }), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const owner = id => {
     const sent = [], listeners = {}
     const webContents = {
@@ -126,7 +130,197 @@ function fixture(options = {}) {
   }
   return { host: new module.BrowserHost(options), views, owner }
 }
+function pageDocument(owner, scope) {
+  return owner.sent.filter(([event, state]) => event === 'workspace:browser:state' && state.accountId === scope.accountId && state.sessionId === scope.sessionId && state.tabId === (scope.tabId ?? 'main')).at(-1)?.[1].documentId
+}
 const bounds = { x: 600, y: 0, width: 600, height: 800 }
+
+test('导入回执的刷新只命中点击时的文档，不创建或重载替换页', () => {
+  const f = fixture({ chromeLogin: {} }), owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }, url = 'https://example.test/login'
+  const refresh = (id, expected = url) => f.host.reloadDocument(owner, scope, expected, id)
+  assert.equal(refresh('missing'), false)
+  assert.equal(f.views.length, 0)
+  f.host.navigate(owner, scope, url)
+  let reloads = 0
+  f.views[0].webContents.reload = () => { reloads++ }
+  const instance = () => owner.sent.filter(([event]) => event === 'workspace:browser:state').at(-1)?.[1].tabInstanceId
+  const firstInstance = instance()
+  assert.ok(firstInstance)
+  const old = pageDocument(owner, scope)
+  f.host.navigate(owner, scope, url)
+  assert.equal(instance(), firstInstance)
+  assert.equal(refresh(old), false)
+  const current = pageDocument(owner, scope)
+  assert.equal(refresh(current, url + '/other'), false)
+  assert.equal(reloads, 0)
+  assert.equal(refresh(current), true)
+  assert.equal(refresh(current), false)
+  assert.equal(reloads, 1)
+  f.host.close(owner, scope)
+  assert.equal(refresh(current), false)
+  assert.equal(f.views.length, 1)
+  f.host.navigate(owner, scope, url)
+  assert.notEqual(instance(), firstInstance, '重开的 main 不能继承原实例')
+  assert.equal(refresh(current), false)
+})
+
+test('登录导入只认已打开的原网页，页面变化后不写入或刷新新页面', async () => {
+  const url = 'https://example.test/login', next = 'https://example.test/other'
+  let finish, reads = 0, writes = 0, reloads = 0
+  const f = fixture({ chromeLogin: { readChromeCookies(_url, profileId) { assert.equal(profileId, 'chosen'); reads++; return new Promise(resolve => { finish = resolve }) } } })
+  const owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }
+  await assert.rejects(f.host.importChromeCookies(owner, scope, url, 'chosen', pageDocument(owner, scope)), /invalid_browser_url/)
+  assert.equal(f.views.length, 0)
+  f.host.navigate(owner, scope, url)
+  const contents = f.views[0].webContents
+  contents.session = { cookies: { set: async () => { writes++ }, flushStore: async () => {} } }
+  contents.reload = () => { reloads++ }
+  await assert.rejects(f.host.importChromeCookies(owner, scope, next, 'chosen', pageDocument(owner, scope)), /invalid_browser_url/)
+  assert.equal(reads, 0)
+  const pending = f.host.importChromeCookies(owner, scope, url, 'chosen', pageDocument(owner, scope))
+  f.host.navigate(owner, scope, next)
+  finish({ cookies: [{}], skipped: 0 })
+  await assert.rejects(pending, /invalid_browser_url/)
+  assert.equal(writes, 0)
+  assert.equal(reloads, 0)
+  const empty = f.host.importChromeCookies(owner, scope, next, 'chosen', pageDocument(owner, scope))
+  finish({ cookies: [], skipped: 0 })
+  assert.equal((await empty).imported, 0)
+  assert.equal(reloads, 0)
+  const ok = f.host.importChromeCookies(owner, scope, next, 'chosen', pageDocument(owner, scope))
+  finish({ cookies: [{}], skipped: 0 })
+  assert.equal((await ok).imported, 1)
+  assert.equal(reloads, 0)
+  contents.session.cookies.flushStore = async () => { f.host.navigate(owner, scope, url) }
+  const changed = f.host.importChromeCookies(owner, scope, next, 'chosen', pageDocument(owner, scope))
+  finish({ cookies: [{}], skipped: 0 })
+  await changed
+  assert.equal(reloads, 0)
+})
+
+test('并发导入隔离账号，冲突不排队、不读取第二份配置，保存完成前不放行', async () => {
+  const reads = [], written = []
+  const f = fixture({ chromeLogin: { async readChromeCookies(url, profile) {
+    reads.push(profile)
+    return { cookies: [{ domain: new URL(url).hostname.endsWith('.example.test') ? '.example.test' : undefined, value: profile }], skipped: 0 }
+  } } })
+  const setupPage = (windowId, accountId, hostname) => {
+    const owner = f.owner(windowId), scope = { accountId, sessionId: 's' + windowId }, url = 'https://' + hostname + '/login'
+    f.host.navigate(owner, scope, url)
+    const contents = f.views.at(-1).webContents
+    contents.session = { cookies: { set: async item => { written.push(item.value) }, flushStore: async () => {} } }
+    return { store: contents.session.cookies, start: profile => f.host.importChromeCookies(owner, scope, url, profile, pageDocument(owner, scope)) }
+  }
+  const first = setupPage(1, 'a', 'one.example.test'), second = setupPage(2, 'a', 'one.example.test:8443'), sibling = setupPage(3, 'a', 'two.example.test')
+  const unrelated = setupPage(4, 'a', 'unrelated.test'), otherAccount = setupPage(5, 'b', 'one.example.test')
+  let started, release
+  const saving = new Promise(resolve => { started = resolve })
+  first.store.flushStore = () => { started(); return new Promise(resolve => { release = resolve }) }
+  const pending = first.start('work')
+  const busy = { imported: 0, skipped: 0, issue: 'busy' }
+  assert.deepEqual(await second.start('personal'), busy)
+  assert.ok(!reads.includes('personal'))
+  await saving
+  assert.deepEqual(await sibling.start('sibling'), busy)
+  assert.deepEqual(await second.start('personal'), busy)
+  assert.equal((await unrelated.start('independent')).imported, 1)
+  assert.equal((await otherAccount.start('other-account')).imported, 1)
+  assert.deepEqual(written, ['work', 'independent', 'other-account'])
+  release(); await pending
+  assert.equal((await second.start('personal')).imported, 1)
+  assert.equal(written.at(-1), 'personal')
+})
+
+test('读取较慢时其他子站不能抢先导入，不同注册域和独立托管站点仍可导入', async () => {
+  let release
+  const reads = [], writes = []
+  const f = fixture({ chromeLogin: { async readChromeCookies(_url, profile) {
+    reads.push(profile)
+    if (profile === 'work') await new Promise(resolve => { release = resolve })
+    return { cookies: [{}], skipped: 0 }
+  } } })
+  const owner = f.owner(1)
+  const open = (tabId, hostname) => {
+    const scope = { accountId: 'a', sessionId: 's', tabId }, url = 'https://' + hostname + '/'
+    f.host.navigate(owner, scope, url)
+    f.views.at(-1).webContents.session = { cookies: { set: async () => { writes.push(tabId) }, flushStore: async () => {} } }
+    return profile => f.host.importChromeCookies(owner, scope, url, profile, pageDocument(owner, scope))
+  }
+  for (const [mail, calendar, independent] of [
+    ['mail.example.co.uk', 'calendar.example.co.uk:8443', 'mail.other.co.uk'],
+    ['mail.first.github.io', 'calendar.first.github.io', 'mail.second.github.io'],
+  ]) {
+    reads.length = writes.length = 0
+    const first = open('mail', mail), second = open('calendar', calendar), third = open('independent', independent)
+    const pending = first('work')
+    assert.deepEqual(await second('personal'), { imported: 0, skipped: 0, issue: 'busy' })
+    assert.deepEqual(reads, ['work'])
+    assert.equal((await third('unrelated')).imported, 1)
+    release(); await pending
+    assert.deepEqual(writes, ['independent', 'mail'])
+    assert.equal((await second('new-confirmation')).imported, 1)
+    // 下组用例使用新标签，避免沿用前一组的视图替身。
+    for (const tabId of ['mail', 'calendar', 'independent']) f.host.close(owner, { accountId: 'a', sessionId: 's', tabId })
+  }
+})
+
+test('确认只对当前主文档有效：同址重载、离开再返回和迟到确认均不能接续写入', async () => {
+  let finish, reads = 0, writes = 0
+  const f = fixture({ chromeLogin: { readChromeCookies() { reads++; return new Promise(resolve => { finish = () => resolve({ cookies: [{}, {}], skipped: 0 }) }) } } })
+  const owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }, url = 'https://example.test/login'
+  f.host.navigate(owner, scope, url)
+  const view = f.views[0]
+  const start = id => f.host.importChromeCookies(owner, scope, url, 'chosen', id)
+  const id = () => pageDocument(owner, scope)
+  const old = id(), store = { set: async () => { writes++ }, flushStore: async () => {} }
+  view.webContents.session = { cookies: store }
+  const reading = start(old)
+  f.host.navigate(owner, scope, 'https://other.test/')
+  f.host.navigate(owner, scope, url)
+  finish()
+  await assert.rejects(reading, /invalid_browser_url/)
+  assert.equal(writes, 0)
+  await assert.rejects(start(old), /invalid_browser_url/)
+  assert.equal(reads, 1, '迟到的旧确认不能读取配置')
+  store.set = async () => {
+    writes++
+    view.listeners['did-start-navigation']({ isMainFrame: true, isSameDocument: false }, url)
+    view.listeners['did-navigate']()
+  }
+  const writing = start(id()); finish()
+  assert.deepEqual(await writing, { issue: 'interruptedAfterWrite', imported: 1, skipped: 1 })
+  assert.equal(writes, 1)
+  store.set = async () => { writes++ }
+  const beforeCancel = id()
+  view.listeners['did-start-navigation']({}, url, false, true)
+  view.listeners['did-stop-loading']()
+  assert.notEqual(id(), beforeCancel, '取消导航后只能使用新确认')
+  await assert.rejects(start(beforeCancel), /invalid_browser_url/)
+  const fresh = start(id())
+  view.listeners['did-start-navigation']({}, 'https://frame.test/', false, false)
+  view.listeners['did-navigate-in-page']({}, 'https://frame.test/#a', false)
+  finish()
+  assert.deepEqual(await fresh, { imported: 2, skipped: 0 }, '新确认可以写入，子框架变化不使主页面确认失效')
+})
+
+test('写入后换页或保存失败均报告已更改；未写入失败可安全重试', async () => {
+  const url = 'https://example.test/form', f = fixture({ chromeLogin: { async readChromeCookies() { return { cookies: [{}, {}], skipped: 0 } } } })
+  const owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }
+  const start = () => f.host.importChromeCookies(owner, scope, url, 'work', pageDocument(owner, scope))
+  f.host.navigate(owner, scope, url)
+  const contents = f.views[0].webContents
+  const store = { set: async () => { f.host.navigate(owner, scope, 'https://example.test/other') }, flushStore: async () => {} }
+  contents.session = { cookies: store }
+  assert.deepEqual(await start(), { issue: 'interruptedAfterWrite', imported: 1, skipped: 1 })
+  f.host.navigate(owner, scope, url)
+  store.set = async () => { throw Error('write') }
+  assert.deepEqual(await start(), { imported: 0, skipped: 2 })
+  store.set = async () => {}
+  store.flushStore = async () => { throw Error('save') }
+  assert.deepEqual(await start(), { issue: 'interruptedAfterWrite', imported: 2, skipped: 0 })
+  store.flushStore = async () => {}
+  assert.deepEqual(await start(), { imported: 2, skipped: 0 })
+})
 
 test('page links join the scoped tab strip and only foreground links from a visible page select it', () => {
   const f = fixture(), owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }

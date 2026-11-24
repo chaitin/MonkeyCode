@@ -4,6 +4,9 @@
       {
         "_meta": {
           "agentsRunning": false,
+          "card": {
+            "text": "echo:第二个会话"
+          },
           "configurationRevision": 0,
           "createdAt": "2026-10-07T10:38:49.501Z",
           "expertId": "",
@@ -20,6 +23,9 @@
       {
         "_meta": {
           "agentsRunning": false,
+          "card": {
+            "text": "echo:第一轮 👋"
+          },
           "configurationRevision": 0,
           "createdAt": "2026-10-07T10:38:49.357Z",
           "expertId": "",
@@ -86,7 +92,10 @@
         "used": 64,
         "window": 2000
       },
-      "files": []
+      "files": [],
+      "card": {
+        "text": "echo:第一轮 👋"
+      }
     },
     "messages": [
       {
@@ -216,7 +225,10 @@
         "used": 25,
         "window": 2000
       },
-      "files": []
+      "files": [],
+      "card": {
+        "text": "echo:第二个会话"
+      }
     },
     "messages": [
       {

@@ -24,6 +24,19 @@
     }
   },
   {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "eventSeq": 2,
+      "finish": false,
+      "sessionId": "<id:1>",
+      "state": {
+        "card": {
+          "text": "question:选择|要哪一个？|甲,乙"
+        }
+      }
+    }
+  },
+  {
     "recv": "session/update",
     "params": {
       "_meta": {

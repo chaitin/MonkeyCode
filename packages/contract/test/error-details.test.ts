@@ -33,7 +33,7 @@ test('a frozen v5 error history recovers the original response without rewriting
   await rt.stop()
   assert.equal(readFileSync(join(rt.profileDir, relative, 'events.jsonl'), 'utf8'), fixture.files['events.jsonl'])
   const meta = JSON.parse(readFileSync(join(rt.profileDir, relative, 'meta.json'), 'utf8')) as { schema_version: number }
-  assert.equal(meta.schema_version, 10)
+  assert.equal(meta.schema_version, 12)
   const again = await launchRuntime({ root: rt.root })
   try { await read(again) } finally { await again.dispose() }
 })

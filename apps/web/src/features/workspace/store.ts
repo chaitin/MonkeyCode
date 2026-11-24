@@ -30,12 +30,19 @@ export interface FileSelection {
   position?: FilePosition
 }
 export interface BrowserNavigation { id: number; url: string; file?: FileSelection }
+/** 名称、阅读模式和定位行不是文件身份；历史版本与其他设备的同名文件不能混用。 */
+export function fileTabKey(scope: WorkspaceScope, file: FileSelection) {
+  const ref = file.fileRef
+  return JSON.stringify([file.origin?.sessionId ?? scope.sessionId, file.path, ref && [ref.serverId, ref.userId, ref.machineId, ref.sessionId, ref.path], file.toolCallId, file.messageId])
+}
 export interface BrowserAnnotationEditRequest { requestId: string; id: string; itemId: string; tabId?: string }
 export interface WorkspaceView {
   tab: WorkspaceTab
   panels?: WorkbenchTool[]
   layout?: WorkbenchLayout
   files: FileSelection | null
+  /** 仅保存在本窗口、当前账号和会话的内存中。 */
+  fileTabs?: FileSelection[]
   /** 仅兼容迁移旧内存视图；新选择统一写入 files。 */
   changes?: FileSelection | null
   fileScope?: FileScope
@@ -72,6 +79,7 @@ export const useWorkspacePanel = create<{
   /** 切回会话时恢复上次是否打开，不改写别的会话已经记住的开关。 */
   restore(scope: WorkspaceScope, design?: boolean): void
   selectFile(scope: WorkspaceScope, file: FileSelection, fileScope?: FileScope): void
+  closeFileTab(scope: WorkspaceScope, file: FileSelection): void
   setFileScope(scope: WorkspaceScope, fileScope: FileScope): void
   setTreeOpen(scope: WorkspaceScope, treeOpen: boolean): void
   setTreeWidth(scope: WorkspaceScope, treeWidth: number): void
@@ -88,6 +96,12 @@ export const useWorkspacePanel = create<{
   const save = (scope: WorkspaceScope, view: WorkspaceView) => {
     const { changes, changesSource, ...current } = view
     const next: WorkspaceView = { ...current, tab: view.tab === 'changes' ? 'files' : view.tab, files: view.tab === 'changes' && changes ? changes : view.files, fileScope: view.tab === 'changes' ? changesSource ?? 'git' : view.fileScope ?? 'all', panels: view.panels ? [...new Set(view.panels.map(tool => tool === 'changes' ? 'files' as const : tool).filter(supportsWorkbenchTool))] : undefined }
+    if (next.files && next.files !== get().views[key(scope)]?.files) {
+      const selected = next.files, id = fileTabKey(scope, selected), tabs = next.fileTabs ?? []
+      const index = tabs.findIndex(item => fileTabKey(scope, item) === id)
+      if (index < 0) next.fileTabs = [...tabs, selected]
+      else if (tabs[index] !== selected) next.fileTabs = tabs.map((item, i) => i === index ? selected : item)
+    }
     const visible = Boolean(next.panels?.length)
     set(state => ({ visible, scope, views: { ...state.views, [key(scope)]: next } }))
     const state = { workspaceOpen: visible, workspaceTab: next.tab, workspaceFileScope: next.fileScope, workspaceFileTreeOpen: next.treeOpen, workspaceFileTreeWidth: next.treeWidth, browserBackend: next.browserBackend, ...(next.navigation?.url ? { browserUrl: next.navigation.url } : {}) }
@@ -147,6 +161,13 @@ export const useWorkspacePanel = create<{
       })
     },
     selectFile: (scope, file, fileScope) => patch(scope, { tab: 'files', files: file, directoryOrigin: file.origin, fileScope: fileScope ?? 'all', deliverables: undefined }),
+    closeFileTab: (scope, file) => {
+      const view = get().views[key(scope)], tabs = view?.fileTabs ?? [], id = fileTabKey(scope, file)
+      const index = tabs.findIndex(item => fileTabKey(scope, item) === id)
+      if (index < 0) return
+      const next = tabs[index + 1] ?? tabs[index - 1] ?? null
+      patch(scope, { fileTabs: tabs.filter((_, i) => i !== index), ...(view.files && fileTabKey(scope, view.files) === id ? { files: next, directoryOrigin: next ? next.origin : view.directoryOrigin } : {}) })
+    },
     fileMode: (scope, mode) => {
       const file = get().views[key(scope)]?.files
       if (file) patch(scope, { tab: 'files', files: { ...file, mode } })

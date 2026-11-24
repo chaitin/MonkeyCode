@@ -1,6 +1,6 @@
 /**
  * [INPUT]: WorkspaceChatDock、共用分栏样式与隔离 DOM 夹具。
- * [OUTPUT]: 验证拖动启动阈值、单击保持布局、Esc/取消/失焦恢复、四边停靠、宽高调整、指针结束后的尺寸提交、内边距约束、窗口缩小后的按键响应与拖动遮罩清理。
+ * [OUTPUT]: 验证拖动启动阈值、单击保持布局、Esc/取消/失焦恢复、左右停靠、宽度调整、指针结束后的尺寸提交、内边距约束、窗口缩小后的按键响应与拖动遮罩清理。向上或向下拖动不再改成上下停靠。另验证对话栏右上角关闭后按会话记住，工具面板左上角可重新打开，没有打开工具时不提供关闭。
  * [POS]: 统一工作区分栏交互回归；真实浏览器另外验证抓手的可见范围和命中区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -265,3 +265,64 @@ for (const [side, axis, shrink] of [['left', 'x', 'ArrowLeft'], ['right', 'x', '
     assert.equal(saved.at(-1), axis === 'x' ? 756 : 572, '到达上限后一次反向按键立即生效')
   })
 }
+
+test('closing the chat keeps the draft and the reopen control brings it back', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const memory = new Map<string, string>()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => memory.set(key, value) },
+  })
+  const prefs = { hydrated: true, workspaceChatSide: 'left', workspaceChatWidth: 420, update(patch: Record<string, unknown>) { Object.assign(prefs, patch) } }
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: () => createElement('svg') },
+    '@hugeicons/core-free-icons': { BubbleChatIcon: {} },
+    '@/shared/prefs/store': { usePrefs: Object.assign((select: (state: typeof prefs) => unknown) => select(prefs), { getState: () => prefs }) },
+  })
+  const { SessionWorkspace, WorkspaceChatClose } = loader.load(loader.source('features/workspace/SessionWorkspace.tsx'))
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+    dom.close()
+  })
+  const scope = { accountId: 'account', sessionId: 'chat' }
+  await act(async () => root.render(createElement(SessionWorkspace, { scope, visible: true }, createElement(WorkspaceChatClose), createElement('textarea', { defaultValue: '先别发出去' }))))
+  const close = container.querySelector<HTMLButtonElement>('.workspace-chat-close')
+  assert.equal(close?.getAttribute('aria-label'), '关闭对话')
+  const draft = container.querySelector('textarea')!
+  await act(async () => close!.click())
+  assert.equal(container.querySelector('.workspace-chat-close'), null, '关掉后不再显示关闭按钮')
+  assert.equal(container.querySelector('.session-workspace-chat')?.hasAttribute('hidden'), true)
+  assert.equal(container.querySelector('textarea'), draft, '关闭不拆掉对话草稿')
+  assert.match(memory.get('monkeyai.session-ui.account:chat') ?? '', /"workspaceChatHidden":true/)
+  const reopen = container.querySelector<HTMLButtonElement>('.window-chat-restore')
+  assert.ok(reopen, '工具面板左上角留下重新打开的入口')
+  await act(async () => reopen.click())
+  assert.equal(container.querySelector('.session-workspace-chat')?.hasAttribute('hidden'), false)
+  assert.ok(container.querySelector('.workspace-chat-close'))
+  assert.match(memory.get('monkeyai.session-ui.account:chat') ?? '', /"workspaceChatHidden":false/)
+})
+
+test('the close control stays away when no tool panel can host the way back', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const prefs = { hydrated: true, workspaceChatSide: 'right', update() {} }
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': { BubbleChatIcon: {} },
+    '@/shared/prefs/store': { usePrefs: Object.assign((select: (state: typeof prefs) => unknown) => select(prefs), { getState: () => prefs }) },
+  })
+  const { SessionWorkspace, WorkspaceChatClose } = loader.load(loader.source('features/workspace/SessionWorkspace.tsx'))
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  await act(async () => root.render(createElement(SessionWorkspace, { scope: { accountId: 'account', sessionId: 'alone' }, visible: false }, createElement(WorkspaceChatClose), createElement('textarea'))))
+  assert.equal(container.querySelector('.workspace-chat-close'), null, '没有打开的工具时不提供关闭，避免关完回不来')
+})

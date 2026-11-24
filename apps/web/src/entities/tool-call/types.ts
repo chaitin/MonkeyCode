@@ -4,7 +4,13 @@
  * [POS]: 会话、审批和工作区共用的工具展示契约，不依赖 store。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { StoredToolCall } from '@monkeyai/protocol'
+
 export interface ToolCallView {
+  scheduleList?: StoredToolCall['scheduleList']
+  schedulePreview?: string
+  scheduleEmpty?: boolean
+  deferredDetail?: boolean
   id: string
   title: string
   name?: string

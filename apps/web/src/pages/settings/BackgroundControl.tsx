@@ -1,18 +1,19 @@
 /**
  * [INPUT]: 本机背景偏好、图片处理入口与设置文案。
- * [OUTPUT]: 上传、更换、删除背景、可放大的缩略图和界面透明度/模糊调节；静图内嵌保存，动图和视频另存本机并循环播放。说明收成一句，格式和大小跟在按钮旁。
+ * [OUTPUT]: 上传、更换、在大图工具栏顺时针旋转静图、删除背景、可放大的缩略图和界面透明度/模糊调节；静图内嵌保存，动图和视频另存本机并循环播放。说明收成一句，格式和大小跟在按钮旁。
  * [POS]: 外观设置的自定义背景区域，图片仅在本机处理和持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { DEFAULT_BACKGROUND_OPTIONS, type CustomBackground } from '@monkeyai/host-bridge'
+import { DEFAULT_BACKGROUND_OPTIONS, parseWallpaperRef, type CustomBackground } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog } from '@monkeyai/ui/components/dialog'
 import { usePrefs } from '@/shared/prefs/store'
 import { BACKGROUND_FILE_ACCEPT, prepareBackground } from '@/shared/theme/background-image'
 import { deleteWallpaper, saveWallpaper, useWallpaperSource } from '@/shared/theme/wallpaper-store'
+import { acquireTurnedImage } from '@/shared/theme/wallpaper-rotation'
 import { ZoomViewer } from '@/shared/ui/ZoomViewer'
 
 type Option = 'opacity' | 'blur'
@@ -48,7 +49,6 @@ export function BackgroundControl() {
   const saving = useRef(false)
   const [busy, setBusy] = useState(false)
   const [viewerOpen, setViewerOpen] = useState(false)
-  const [natural, setNatural] = useState<{ image: string; width: number; height: number } | null>(null)
   const saved = usePrefs(s => s.customBackground)
   const draft = usePrefs(s => s.backgroundPreview)
   const background = draft === undefined ? saved : draft
@@ -71,7 +71,6 @@ export function BackgroundControl() {
       await usePrefs.getState().saveBackground(next)
       if (alive.current && next === null) {
         setViewerOpen(false)
-        setNatural(null)
       }
       return next
     } catch (error) {
@@ -102,6 +101,17 @@ export function BackgroundControl() {
     })
   }
 
+  const rotate = () => {
+    if (!background || parseWallpaperRef(background.image)) return
+    const rotation = ({ 0: 90, 90: 180, 180: 270, 270: 0 } as const)[background.rotation ?? 0]
+    // 先准备好新方向，再落盘；解码或保存失败时，仍可用旧方向。
+    const lease = rotation ? acquireTurnedImage(background.image, rotation) : null
+    void apply(async () => {
+      if (lease) await lease.url
+      return { ...background, rotation }
+    }).finally(() => lease?.release())
+  }
+
   const remove = () => {
     const current = usePrefs.getState().customBackground?.image
     void apply(() => null).then(next => {
@@ -129,9 +139,7 @@ export function BackgroundControl() {
         event.currentTarget.value = ''
         if (file) upload(file)
       }} />
-    {background && <WallpaperPreview image={background.image} busy={busy} viewerOpen={viewerOpen} setViewerOpen={setViewerOpen}
-      width={natural?.image === background.image ? natural.width : 0} height={natural?.image === background.image ? natural.height : 0}
-      onSize={size => setNatural({ image: background.image, ...size })} />}
+    {background && <WallpaperPreview image={background.image} rotation={background.rotation} busy={busy} onRotate={rotate} viewerOpen={viewerOpen} setViewerOpen={setViewerOpen} />}
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Button size="sm" variant="outline" disabled={busy} aria-describedby={`${id}-hint ${id}-limits`} onClick={() => input.current?.click()}>
         {t(busy ? 'settings.appearance.backgroundSaving' : background ? 'settings.appearance.backgroundReplace' : 'settings.appearance.backgroundUpload')}
@@ -148,34 +156,41 @@ export function BackgroundControl() {
   </section>
 }
 
-function WallpaperPreview({ image, busy, viewerOpen, setViewerOpen, width, height, onSize }: {
+function WallpaperPreview({ image, rotation, busy, onRotate, viewerOpen, setViewerOpen }: {
   image: string
+  rotation?: CustomBackground['rotation']
   busy: boolean
+  onRotate(): void
   viewerOpen: boolean
   setViewerOpen(open: boolean): void
-  width: number
-  height: number
-  onSize(size: { width: number; height: number }): void
 }) {
   const { t } = useTranslation()
-  const media = useWallpaperSource(image)
+  const media = useWallpaperSource(image, rotation)
+  const [natural, setNatural] = useState<{ image: string; url: string; width: number; height: number } | null>(null)
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (!media.url) return null
-  const ready = width > 0 && height > 0
+  // 新方向解码期间沿用上一帧，让已经打开的弹窗和工具栏保持挂载。
+  const shown = natural?.image === image ? natural : null
+  const url = media.url ?? shown?.url
+  if (!url) return null
+  const ready = !!shown && shown.url === media.url
+  const rotateLabel = t('settings.appearance.backgroundRotate')
   const view = media.kind === 'video'
-    ? <video src={media.url} muted loop autoPlay={!reduceMotion} playsInline draggable={false} onLoadedMetadata={event => onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
-    : <img src={media.url} alt="" draggable={false} onLoad={event => onSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} />
+    ? <video src={url} muted loop autoPlay={!reduceMotion} playsInline draggable={false} onLoadedMetadata={event => setNatural({ image, url, width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
+    : <img src={url} alt="" draggable={false} onLoad={event => setNatural({ image, url, width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} />
   return <div className="flex items-center gap-3">
     <button type="button" className="theme-background-thumbnail" aria-label={t('settings.appearance.backgroundViewImage')}
       disabled={busy || !ready} onClick={() => setViewerOpen(true)}>
       {view}
     </button>
     <p className="text-sm text-muted-foreground">{t('settings.appearance.backgroundThumbnailHint')}</p>
-    {ready && <Dialog open={viewerOpen} onOpenChange={setViewerOpen}>
-      {viewerOpen && <ZoomViewer title={t('settings.appearance.backgroundViewTitle')} width={width} height={height}>
+    {shown && <Dialog open={viewerOpen} onOpenChange={setViewerOpen}>
+      {viewerOpen && <ZoomViewer title={t('settings.appearance.backgroundViewTitle')} width={shown.width} height={shown.height}
+        actions={media.kind === 'static' && <Button type="button" variant="ghost" size="icon-sm" aria-label={rotateLabel} title={rotateLabel} disabled={busy || !ready} onClick={onRotate}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 5v5h-5M20 10a8 8 0 1 0 .1 4" /></svg>
+        </Button>}>
         {media.kind === 'video'
-          ? <video src={media.url} muted loop autoPlay={!reduceMotion} playsInline draggable={false} />
-          : <img src={media.url} alt={t('settings.appearance.backgroundViewTitle')} draggable={false} />}
+          ? <video src={url} muted loop autoPlay={!reduceMotion} playsInline draggable={false} />
+          : <img src={shown.url} alt={t('settings.appearance.backgroundViewTitle')} draggable={false} />}
       </ZoomViewer>}
     </Dialog>}
   </div>

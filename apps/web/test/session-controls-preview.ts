@@ -20,6 +20,8 @@ import { applyWindowChrome } from '../src/app/window-chrome'
 import { installSelectScope } from '../src/shared/select-scope'
 
 const params = new URLSearchParams(location.search)
+const pickerPreview = params.has('conversation-list')
+if (pickerPreview) document.title = '任务切换与设备胶囊预览'
 const readDeviceConfig = params.has('device-config')
 if (params.has('select-scope')) installSelectScope()
 let handleGoal: ((request: { action: string; objective?: string }) => { goal: SessionGoal | null; execution_stopped: boolean }) | undefined
@@ -52,6 +54,11 @@ window.monkeyai = { ...createBrowserHost(), kind: params.has('account-recovery')
   getBranding: async () => ({ productName: 'MonkeyAI', workspaceName: '研发团队' }),
   getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
   pickFiles: async () => [], pickFolder: async () => '/workspace',
+  ...(params.has('corner') ? { pairing: {
+    create: async () => { throw new Error('预览不连接真实手机，请在桌面客户端配对。') },
+    status: async () => { throw new Error('预览没有真实配对会话。') },
+    approve: async () => { throw new Error('预览不支持授权。') }, cancel: async () => {},
+  } } : {}),
 }
 let previewUserId = 'me'
 if (params.has('devices')) {
@@ -369,7 +376,38 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
       return view.id
     },
   })
-  useProjects.setState({ loaded: true, projects: [] })
+  if (pickerPreview) {
+    const { connect } = await import('../src/services/acp')
+    await connect()
+    const samples = useSessions.getState().sessions
+    const views = { ...useSessions.getState().views }
+    for (const s of samples.filter(s => s.id !== view.id)) {
+      const weekly = s.id === 'preview-weekly'
+      views[s.id] = { ...view, id: s.id, title: s.title, status: s.status, queue: undefined,
+        messages: [{ id: s.id + '-message', role: 'assistant', at: Date.now(), parts: [{ type: 'text', text: weekly ? '周报素材已经整理好了。请确认这份周报的读者。' : '登录页样式已调整，按钮和输入框现在左对齐。' }] }],
+        question: weekly ? { requestId: 'preview-audience', questions: [{ header: '周报读者', question: '这份周报写给谁看？', multiSelect: false, options: [] }],
+          resolve: () => useSessions.setState(state => ({ views: { ...state.views, [s.id]: { ...state.views[s.id]!, question: null } } })) } : null }
+    }
+    const now = new Date().toISOString()
+    const moreTitles = ['梳理订单审核流程和异常场景', '核对本月费用明细', '整理新用户访谈反馈', '优化登录失败后的提示文案', '准备团队季度复盘材料', '设计移动端搜索结果页', '核对导出的数据报表', '跟进上线前的验收清单', '完善权限申请与审批说明']
+    const total = params.get('tabs') === '12' ? 12 : params.get('tabs') === '8' ? 8 : samples.length
+    const extraTabs = moreTitles.slice(0, Math.max(0, total - samples.length)).map((title, i) => {
+      const id = 'sample-task-' + i
+      views[id] = { ...view, id, title, status: 'idle', messages: [], queue: undefined }
+      return { id, title, cwd: view.cwd, status: 'idle' as const, updatedAt: now, projectId: 'web' }
+    })
+    useSessions.setState({ views, sessions: [
+      ...samples.map(s => ({ ...s, projectId: s.id === 'preview-weekly' ? undefined : s.id === view.id ? 'game' : 'web' })),
+      ...extraTabs,
+      { id: 'preview-archived', projectId: 'web', cwd: view.cwd, title: '上一版登录草稿', status: 'idle', updatedAt: now, archivedAt: now },
+    ], attention: { 'preview-login': { id: 'login-done', sessionId: 'preview-login', kind: 'success', scope: null } } })
+    useProjects.setState({ loaded: true, projects: [
+      { id: 'web', name: 'MonkeyAI-design-others', cwd: '/workspace/web', createdAt: now, expanded: false },
+      { id: 'game', name: 'ohmyagent', cwd: '/workspace/game', createdAt: now, expanded: false },
+    ] })
+  } else {
+    useProjects.setState({ loaded: true, projects: [] })
+  }
   usePrefs.setState({ sidebarOpen: params.has('sidebar'), designChatWidth: 420 })
   const { AppShell } = await import('../src/app/shell/AppShell')
   const { HomePage } = await import('../src/pages/HomePage')
@@ -378,6 +416,7 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
   const { beginSessionCreation, updateSessionCreation } = await import('../src/features/sessions/creation')
   const pageRoutes = [{ path: '/', element: createElement(AppShell), children: [
     { index: true, element: createElement(HomePage) },
+    { path: 'projects/:projectId', element: createElement(HomePage) },
     { path: 'sessions/creating/:id', element: createElement(SessionCreationPage) },
     { path: 'sessions/:id', element: createElement(SessionPage) },
   ] }]

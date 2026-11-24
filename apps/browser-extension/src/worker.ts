@@ -120,9 +120,11 @@ async function handle(request: BrowserBridgeRequest): Promise<BrowserWireResult>
     const [targets, tabs] = await Promise.all([chrome.debugger.getTargets(), chrome.tabs.query({})])
     const meta = new Map(tabs.map(tab => [tab.id, tab]))
     const listed: BrowserListedTab[] = []
-    for (const target of targets) {
-      if (target.type !== 'page' || target.tabId === undefined || !target.url || listed.length >= 128) continue
+    const after = request.afterTabId ?? -1
+    for (const target of targets.sort((a, b) => (a.tabId ?? -1) - (b.tabId ?? -1))) {
+      if (target.type !== 'page' || target.tabId === undefined || target.tabId <= after || !target.url) continue
       try { browserOrigin(target.url) } catch { continue }
+      if (listed.length === 128) return { data: listed, nextTabId: listed[127]!.tabId }
       const tab = meta.get(target.tabId)
       listed.push({ tabId: target.tabId, url: target.url, title: (target.title ?? '').slice(0, 1024), active: tab?.active === true, windowId: tab?.windowId ?? -1 })
     }

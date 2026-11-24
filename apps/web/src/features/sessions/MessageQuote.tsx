@@ -4,8 +4,8 @@
  * [POS]: 单段与多段共用的引用交互；选段和来源导航由独立控件管理，草稿由输入框管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
+import { TextSelectionToolbar } from '@/shared/ui/TextSelectionToolbar'
 import { useTranslation } from 'react-i18next'
 import type { MessageQuote, QueuedMessage, StoredMessage } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
@@ -19,10 +19,11 @@ import './message-quote.css'
 
 export function messageQuote(sessionId: string, message: StoredMessage): MessageQuote | undefined {
   const text = message.parts.flatMap(part => part.type === 'text' ? [message.role === 'user' ? userMessageBody(part.text) : part.text] : []).join('\n\n').trim()
-  return text ? { sessionId, messageId: message.id, role: message.role, at: message.at, text } : undefined
+  const attachments = message.parts.flatMap(part => part.type === 'file' && !part.canvasNodeId ? [part.name] : []).map((name, index) => ({ index, name }))
+  return text || attachments.length ? { sessionId, messageId: message.id, role: message.role, at: message.at, text, ...(attachments.length ? { attachments } : {}) } : undefined
 }
 
-export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, compact }: { quote: MessageQuote; onRemove?: () => void; onViewSource?: (quote: MessageQuote) => void; disabled?: boolean; compact?: boolean }) {
+export function MessageQuoteCard({ quote, onRemove, onRemoveFile, onViewSource, disabled, compact }: { quote: MessageQuote; onRemove?: () => void; onRemoveFile?: (index: number) => void; onViewSource?: (quote: MessageQuote) => void; disabled?: boolean; compact?: boolean }) {
   const { t, i18n } = useTranslation()
   const date = new Date(quote.at)
   const validDate = Number.isFinite(date.getTime())
@@ -43,11 +44,11 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
   if (compact) {
     const text = Array.from(displayText.replace(/\s+/gu, ' ').trim())
     const preview = text.slice(0, 100).join('') + (text.length > 100 ? '…' : '')
-    return <Popover>
+    return <><Popover>
       <div className="message-quote-chip attachment-card" data-attachment-kind="quote" data-search-ignore="" role="group" aria-label={t('quote.label')}>
         <PopoverTrigger openOnHover delay={200} closeDelay={120} className="message-quote-chip-trigger attachment-card-content">
           <span className="attachment-card-preview"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4" /><path d="M8 9h8M8 13h5" /></svg></span>
-          <span className="message-quote-chip-label attachment-card-title">{preview}</span>
+          <span className="message-quote-chip-label attachment-card-title">{preview || t('quote.label')}</span>
         </PopoverTrigger>
         {onRemove && <Button type="button" variant="ghost" size="icon-xs" className="message-quote-chip-remove attachment-card-action" disabled={disabled} aria-label={t('quote.remove')} onClick={remove}>×</Button>}
       </div>
@@ -61,7 +62,7 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
         </div>
         <div className="message-quote-full-text" tabIndex={0}>{displayText}</div>
       </PopoverContent>
-    </Popover>
+    </Popover><QuoteFileList quote={quote} onRemoveFile={disabled ? undefined : onRemoveFile} /></>
   }
   return <div className="message-quote-card" data-search-ignore="" role="group" aria-label={t('quote.label')}>
     <div className="message-quote-main">
@@ -72,6 +73,7 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
         {onViewSource && <Button type="button" variant="link" size="xs" className="message-quote-source" disabled={disabled} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</Button>}
       </div>
       <div className="message-quote-preview" title={quote.text}>{quote.text}</div>
+      <QuoteFileList quote={quote} />
     </div>
     {onRemove && <Button type="button" variant="ghost" size="icon-xs" disabled={disabled} aria-label={t('quote.remove')} onClick={remove}>×</Button>}
   </div>
@@ -79,6 +81,15 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
 
 export interface MessageQuoteControlsHandle {
   viewSource(quote: MessageQuote): void
+}
+
+function QuoteFileList({ quote, onRemoveFile }: { quote: MessageQuote; onRemoveFile?: (index: number) => void }) {
+  const { t } = useTranslation()
+  if (!quote.attachments?.length) return null
+  return <ul className="message-quote-files" aria-label={t('quote.files')}>{quote.attachments.map(file => <li key={file.index}>
+    <span title={file.name}>{file.name}</span>
+    {onRemoveFile && <Button type="button" variant="ghost" size="icon-xs" aria-label={t('quote.removeFile', { name: file.name })} onClick={() => onRemoveFile(file.index)}>×</Button>}
+  </li>)}</ul>
 }
 
 export function MessageQuoteControls({ ref, sessionId, container, messages, draftKey, queuedMessages, onQuote }: {
@@ -113,23 +124,9 @@ function enclosingRow(node: Node | null): HTMLElement | null {
 }
 
 export function QuoteSelectionToolbar({ container, sessionId, messages, onQuote }: { container: RefObject<HTMLElement | null>; sessionId: string; messages: readonly StoredMessage[]; onQuote?: (quote: MessageQuote) => void }) {
-  const { t, i18n } = useTranslation()
   const toolbar = useRef<HTMLDivElement>(null)
   const selecting = useRef(false)
   const [selected, setSelected] = useState<{ quote: MessageQuote; bounds: Pick<DOMRect, 'left' | 'width' | 'top' | 'bottom'>; selection: Selection } | null>(null)
-  const [position, setPosition] = useState({ left: 0, top: 0 })
-  const [copying, setCopying] = useState(false)
-  const [copyResult, setCopyResult] = useState<{ quote: MessageQuote; state: 'copied' | 'failed' } | null>(null)
-  const copyState = copyResult?.quote === selected?.quote ? copyResult?.state : undefined
-  useLayoutEffect(() => {
-    if (!selected || !toolbar.current) return
-    const { width, height } = toolbar.current.getBoundingClientRect()
-    const { bounds } = selected
-    const left = Math.max(8, Math.min(bounds.left + bounds.width / 2 - width / 2, window.innerWidth - width - 8))
-    const above = bounds.top - height - 8
-    const top = Math.max(8, Math.min(above >= 8 ? above : bounds.bottom + 8, window.innerHeight - height - 8))
-    setPosition(current => current.left === left && current.top === top ? current : { left, top })
-  }, [selected, copyState, i18n.language])
   useEffect(() => {
     if (!onQuote) return
     const update = (event: Event) => {
@@ -193,35 +190,9 @@ export function QuoteSelectionToolbar({ container, sessionId, messages, onQuote 
     }
   }, [container, sessionId, messages, onQuote])
   if (!selected || !onQuote) return null
-  const copy = async () => {
-    const quote = selected.quote
-    setCopying(true)
-    try {
-      await navigator.clipboard.writeText(quote.text)
-      if (toolbar.current) setCopyResult({ quote, state: 'copied' })
-    } catch {
-      if (toolbar.current) setCopyResult({ quote, state: 'failed' })
-    } finally {
-      setCopying(false)
-    }
-  }
-  return createPortal(<div ref={toolbar} className="message-quote-selection" style={position} role="group" aria-label={t('quote.selectionActions')} data-search-ignore="" onPointerDown={event => event.preventDefault()}>
-    <Button type="button" variant="ghost" size="xs" disabled={copying} aria-label={t(copyState === 'copied' ? 'session.copied' : copyState === 'failed' ? 'session.copyFailed' : 'session.copy')} onClick={() => { void copy() }}>
-      <svg className="size-3.5" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="8" y="8" width="12" height="13" rx="2.5" /><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v9A2.5 2.5 0 0 0 5.5 17H8" />
-      </svg>
-      <span role="status">{t(copyState === 'copied' ? 'session.copied' : copyState === 'failed' ? 'session.copyFailed' : 'session.copy')}</span>
-    </Button>
-    <span className="message-quote-selection-divider" aria-hidden="true" />
-    <Button type="button" variant="ghost" size="xs" onClick={() => {
-      onQuote(selected.quote)
-      selected.selection.removeAllRanges()
-      setSelected(null)
-    }}>
-      <svg className="size-3.5" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 4H7a4 4 0 0 0-4 4v7a4 4 0 0 0 4 4h2l3 3v-3h5a4 4 0 0 0 4-4v-3M18 2v8m-4-4h8" />
-      </svg>
-      {t('quote.selection')}
-    </Button>
-  </div>, document.body)
+  return <TextSelectionToolbar toolbar={toolbar} bounds={selected.bounds} selection={selected.quote} readText={() => selected.quote.text} onAdd={() => {
+    onQuote(selected.quote)
+    selected.selection.removeAllRanges()
+    setSelected(null)
+  }} />
 }

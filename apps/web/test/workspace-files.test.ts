@@ -334,7 +334,7 @@ test('source line navigation preserves the complete file including empty lines a
   for (const line of [3, 2, 50]) {
     await React.act(async () => f.store.getState().selectFile(f.scope, { ...file, position: { line } }))
     await f.dom.settle()
-    assert.equal(f.active('.file-panel-source')?.textContent, content)
+    assert.equal(f.active('.file-panel-source')?.textContent, content.replaceAll('\r\n', '\n'))
     const mark = f.active('.file-panel-source-selection')
     if (line === 50) assert.equal(mark, undefined)
     else assert.equal(mark?.dataset.line, String(line))

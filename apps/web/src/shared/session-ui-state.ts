@@ -30,6 +30,8 @@ export interface SessionUiState {
   workspaceChatSide?: SessionWorkspaceChatSide
   workspaceChatWidth?: number
   workspaceChatHeight?: number
+  /** 用户关掉对话栏后按会话记住；没关过的会话不写这个字段，默认仍显示。 */
+  workspaceChatHidden?: boolean
   designSurface?: SessionSurface
   canvasView?: SessionCanvasView
   workspaceOpen?: boolean
@@ -78,6 +80,7 @@ export function readSessionUiState(sessionId: string): SessionUiState {
       ...(value.workspaceChatSide === 'left' || value.workspaceChatSide === 'right' || value.workspaceChatSide === 'top' || value.workspaceChatSide === 'bottom' ? { workspaceChatSide: value.workspaceChatSide } : {}),
       ...(workspaceWidth !== undefined && workspaceWidth >= 320 && workspaceWidth <= 960 ? { workspaceChatWidth: Math.round(workspaceWidth) } : {}),
       ...(workspaceHeight !== undefined && workspaceHeight >= 220 && workspaceHeight <= 720 ? { workspaceChatHeight: Math.round(workspaceHeight) } : {}),
+      ...(typeof value.workspaceChatHidden === 'boolean' ? { workspaceChatHidden: value.workspaceChatHidden } : {}),
       ...(width !== undefined && width >= 320 && width <= 960 ? { designChatWidth: Math.round(width) } : {}),
       ...(height !== undefined && height >= 220 && height <= 720 ? { designChatHeight: Math.round(height) } : {}),
       ...(typeof value.designChatCollapsed === 'boolean' ? { designChatCollapsed: value.designChatCollapsed } : {}),

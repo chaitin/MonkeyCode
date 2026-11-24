@@ -86,7 +86,6 @@ function fixture(extra: Record<string, unknown> = {}) {
     './generation-copy': { useGenerationCopy: () => (_key: string, fallback: string) => fallback },
     './CompactionNotice': { CompactionNotice: 'CompactionNotice' },
     './ErrorNotice': { ErrorNotice: 'ErrorNotice' },
-    './HistoryNotice': { HistoryNotice: 'HistoryNotice' },
     './SubagentStep': { SubagentStep: 'SubagentStep' },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     '@/entities/tool-call/presentation': presentation,
@@ -312,6 +311,27 @@ test('任务更新在实时与历史的普通、单操作和混合批次中显�
     assert.equal(details[0].props.call, update)
     assert.equal(details[0].props.recordOnly, true)
     assert.deepEqual(toolCalls, before)
+  }
+})
+
+test('定时操作显示八字正文，普通步骤和单操作批次均不回退到编号', () => {
+  for (const single of [false, true]) for (const sample of [
+    { name: 'CronDelete', action: 'scheduleDelete', input: { id: '11fc968b' }, known: true, want: '提醒提交周报' },
+    { name: 'CronDelete', action: 'scheduleDelete', schedulePreview: '提醒提交周报', want: '提醒提交周报' },
+    { name: 'CronDelete', action: 'scheduleDelete', input: { id: '11fc968b' }, want: undefined },
+    { name: 'CronCreate', action: 'schedule', input: { prompt: '提醒提交周报并发送给同事' }, want: '提醒提交周报并发…' },
+    { name: 'CronList', action: 'scheduleList', want: undefined },
+  ]) {
+    const f = fixture()
+    const child = { ...sample, title: sample.name + ' 11fc968b', id: 'scheduled', status: 'completed', parentToolCallId: single ? 'batch' : undefined }
+    const batch = { id: 'batch', name: 'ExecuteCode', status: 'completed', title: 'ExecuteCode', summary: '删除 11fc968b' }
+    const calls = single ? [batch, child] : [child]
+    const tree = f.assistant({ completed: true, parts: [...calls.map(call => ({ type: 'tool_call', toolCallId: call.id })), { type: 'text', text: '已处理。' }], toolCalls: Object.fromEntries(calls.map(call => [call.id, call])), taskSubjects: new Map(sample.known ? [['cron:11fc968b', '提醒提交周报']] : []) })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+    const nodes = elements(f.renderer(step)())
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-name')?.props.children, 'tools.actions.' + sample.action)
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-summary')?.props.children, sample.want)
   }
 })
 

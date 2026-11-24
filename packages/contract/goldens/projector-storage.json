@@ -3160,6 +3160,8 @@
     }
   ],
   "<id:1>/meta.json": {
+    "goal": null,
+    "goalModeAvailable": false,
     "id": "<id:1>",
     "cwd": "<root>/workspace",
     "title": "投影金样",
@@ -3233,7 +3235,10 @@
         "exitCode": 0
       }
     ],
-    "schema_version": 10,
+    "card": {
+      "text": "echo:第一轮 👋 こんにちは"
+    },
+    "schema_version": 12,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<id:1>",
@@ -3243,9 +3248,7 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 24,
-    "view_seq": 201,
-    "goal": null,
-    "goalModeAvailable": false
+    "view_seq": 201
   },
   "<id:1>/queue.json": {
     "paused": true,
@@ -3512,21 +3515,6 @@
         ]
       },
       "toolCalls": {
-        "<tc:8>": {
-          "id": "<tc:8>",
-          "name": "Grep",
-          "title": "Grep x",
-          "kind": "search",
-          "status": "completed",
-          "input": {
-            "pattern": "x"
-          },
-          "output": "b",
-          "isError": false,
-          "startedAt": "<ms>",
-          "endedAt": "<ms>",
-          "summary": "检查了代码"
-        },
         "<tc:7>": {
           "id": "<tc:7>",
           "name": "Read",
@@ -3537,6 +3525,21 @@
             "path": "/a"
           },
           "output": "a",
+          "isError": false,
+          "startedAt": "<ms>",
+          "endedAt": "<ms>",
+          "summary": "检查了代码"
+        },
+        "<tc:8>": {
+          "id": "<tc:8>",
+          "name": "Grep",
+          "title": "Grep x",
+          "kind": "search",
+          "status": "completed",
+          "input": {
+            "pattern": "x"
+          },
+          "output": "b",
           "isError": false,
           "startedAt": "<ms>",
           "endedAt": "<ms>",
@@ -4031,6 +4034,8 @@
     }
   ],
   "<sub:1>/meta.json": {
+    "goal": null,
+    "goalModeAvailable": false,
     "id": "<sub:1>",
     "cwd": "<root>/workspace",
     "title": "后台探索",
@@ -4054,7 +4059,7 @@
       "name": "explorer",
       "description": "后台探索"
     },
-    "schema_version": 10,
+    "schema_version": 12,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<sub:1>",
@@ -4064,9 +4069,7 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 2,
-    "view_seq": 7,
-    "goal": null,
-    "goalModeAvailable": false
+    "view_seq": 7
   },
   "<sub:1>/replay.jsonl": [
     {
@@ -4289,6 +4292,8 @@
     }
   ],
   "<sub:2>/meta.json": {
+    "goal": null,
+    "goalModeAvailable": false,
     "id": "<sub:2>",
     "cwd": "<root>/workspace",
     "title": "探索",
@@ -4312,7 +4317,7 @@
       "name": "explorer",
       "description": "探索"
     },
-    "schema_version": 10,
+    "schema_version": 12,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<sub:2>",
@@ -4322,9 +4327,7 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 2,
-    "view_seq": 7,
-    "goal": null,
-    "goalModeAvailable": false
+    "view_seq": 7
   },
   "<sub:2>/replay.jsonl": [
     {

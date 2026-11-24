@@ -6,6 +6,7 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
+import { SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import type { SessionView } from '../src/features/sessions/types'
 import { createRoot } from 'react-dom/client'
 import { createBrowserHost } from '@monkeyai/host-bridge'
@@ -45,13 +46,14 @@ const { SessionHeader } = await import('../src/features/sessions/SessionHeader')
 const { SessionTools } = await import('../src/pages/SessionTools')
 const { WorkspacePanel } = await import('../src/features/workspace/WorkspacePanel')
 const { WorkbenchToolButtons } = await import('../src/features/workspace/WorkbenchPanels')
-const { SessionWorkspace } = await import('../src/features/workspace/SessionWorkspace')
+const { SessionWorkspace, WorkspaceChatClose } = await import('../src/features/workspace/SessionWorkspace')
 const { WorkbenchTools } = await import('../src/features/workspace/WorkbenchTools')
 const { useContextPanel } = await import('../src/features/workspace/useContextPanel')
 const { PermissionCard, QuestionCard } = await import('../src/features/sessions/InteractionCards')
 const { PermissionControl } = await import('../src/features/sessions/ComposerControls')
 const { TypographyPreview } = await import('./typography-preview')
-const FullSessionPage = params.get('scene') === 'workbench-session' ? (await import('../src/pages/SessionPage')).SessionPage : null
+const Shell = params.get('scene') === 'workbench-shell' ? (await import('../src/app/shell/AppShell')).AppShell : null
+const FullSessionPage = Shell || params.get('scene') === 'workbench-session' ? (await import('../src/pages/SessionPage')).SessionPage : null
 if (FullSessionPage) {
   const { useSessions } = await import('../src/features/sessions/store')
   const { useSettings } = await import('../src/features/settings/store')
@@ -70,6 +72,16 @@ if (FullSessionPage) {
   useSessions.setState({ ready: true, views: { [session.id]: session }, open: async () => {}, queue: async () => {} })
   useSettings.setState({ load: async () => {} })
   if (!readSessionUiState(':' + session.id).workbenchPanels) writeSessionUiState(':' + session.id, { workbenchPanels: [] })
+  if (Shell) {
+    const { usePrefs } = await import('../src/shared/prefs/store')
+    const { useWorkspacePanel } = await import('../src/features/workspace/store')
+    usePrefs.setState({ sidebarOpen: false })
+    useSessions.setState({ sessions: [{ id: session.id, title: session.title, cwd: session.cwd, createdAt: '2026-10-30', updatedAt: '2026-10-30', status: 'interrupted' }] })
+    const scope = { accountId: '', sessionId: session.id }, store = useWorkspacePanel.getState()
+    for (const tool of ['canvas', 'browser', 'files'] as const) store.showTool(scope, tool)
+    store.selectFile(scope, { source: 'workspace', path: '说明.md', mode: 'content' })
+    store.setLayout(scope, 'grid')
+  }
 }
 
 function FullSessionPreview() {
@@ -167,7 +179,7 @@ function WorkbenchPreview() {
         renderPanel={(tool, active) => <WorkspacePanel cwd="/preview" files={[]} fixedTab={tool} active={active} />} />
     }>
       <div className="chat-page flex h-full min-h-0 flex-col">
-        <SessionHeader session={session} sidebarTrigger={false} tools={<WorkbenchToolButtons scope={workspace.scope} sessionTitle={session.title} panels={workspace.panels} layout={workspace.layout} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />} />
+        <SessionHeader session={session} sidebarTrigger={false} closeAction={<WorkspaceChatClose />} tools={<WorkbenchToolButtons scope={workspace.scope} sessionTitle={session.title} panels={workspace.panels} layout={workspace.layout} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />} />
         <div className="chat-body"><div className="chat-main chat-column" style={{ padding: 24 }}><p>你可以在这里继续对话。</p><p>从上方打开需要的工具。</p></div></div>
         <div style={{ padding: 16 }}><textarea aria-label="对话草稿" defaultValue="对话始终保留" style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 8 }} /></div>
       </div>
@@ -191,7 +203,7 @@ function ChangesPreview() {
 function HeaderPreview() {
   const [panel, setPanel] = useState<'browser' | 'workspace' | null>(null)
   const session = { id: 'preview', title: '生成一段四秒视频并检查会话页头在长标题下的显示效果', cwd: '/preview', isDefaultWorkspace: true, status: 'interrupted' as const, ask: null, question: null, files: [], tasks: [] }
-  const header = <SessionHeader session={session} sidebarTrigger={false}
+  const header = <SessionHeader session={session} sidebarTrigger={false} closeAction={<WorkspaceChatClose />}
     browser={{ visible: panel === 'browser', toggle: () => setPanel(value => value === 'browser' ? null : 'browser') }}
     workspace={{ visible: panel === 'workspace', toggle: () => setPanel(value => value === 'workspace' ? null : 'workspace') }}
  />
@@ -234,6 +246,7 @@ function Preview() {
   if (params.get('scene') === 'typography') return <TypographyPreview />
   if (params.get('scene') === 'fields') return <FieldRelationsPreview />
   if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
+  if (Shell && FullSessionPage) return <MemoryRouter initialEntries={['/sessions/workbench-full']}><Routes><Route element={<Shell />}><Route path="/sessions/:id" element={<FullSessionPage />} /></Route></Routes></MemoryRouter>
   if (FullSessionPage) return <div className="flex" style={{ height: '100svh' }}><MemoryRouter initialEntries={['/sessions/workbench-full']}><aside className="preview-session-sidebar" style={{ width: 'min(180px, 16vw)', flex: 'none', padding: 'min(16px, 2vw)', background: 'var(--sidebar)' }}><p className="mb-5 text-sm">我的会话</p><p className="text-sm text-muted-foreground">我的工作台</p></aside><div className="flex min-w-0 flex-1"><Routes><Route path="/sessions/:id" element={<FullSessionPreview />} /></Routes></div></MemoryRouter></div>
   if (params.get('scene') === 'workbench') return <MemoryRouter initialEntries={['/sessions/workbench-preview']}><WorkbenchPreview /></MemoryRouter>
   if (params.get('scene') === 'changes') return <MemoryRouter initialEntries={['/sessions/changes-preview']}><ChangesPreview /></MemoryRouter>
@@ -253,4 +266,5 @@ function Preview() {
     {open && <AudioTrimDialog sessionId="preview" designPath="preview" node={audio} onClose={() => setOpen(false)} onConfirm={() => setOpen(false)} />}
   </main>
 }
-createRoot(document.getElementById('root')!).render(<Preview />)
+const needsSidebar = ['workbench', 'workbench-session'].includes(params.get('scene') ?? '')
+createRoot(document.getElementById('root')!).render(needsSidebar ? <SidebarProvider style={{ display: 'contents' }}><Preview /></SidebarProvider> : <Preview />)

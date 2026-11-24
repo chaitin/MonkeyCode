@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖协议包的方法表、能力清单和设备作用域 Schema。
+ * [INPUT]: 依赖协议包的方法表、能力清单、客户端配色和设备作用域 Schema。
  * [OUTPUT]: 提供可重复生成的契约文件映射。
  * [POS]: 跨语言契约的导出边界；测试检查生成文件与协议源定义一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { CAPABILITY_MANIFEST_SCHEMA, DEVICE_IDENTITY_SCHEMA, DEVICE_TARGET_SCHEMA, DEVICE_FILE_REF_SCHEMA, DEVICE_HELLO_SCHEMA, DEVICE_CHALLENGE_SCHEMA, DEVICE_PROOF_SCHEMA, methodContract } from '@monkeyai/protocol'
+import { CLIENT_THEME_SCHEMA, CAPABILITY_MANIFEST_SCHEMA, DEVICE_IDENTITY_SCHEMA, DEVICE_TARGET_SCHEMA, DEVICE_FILE_REF_SCHEMA, DEVICE_HELLO_SCHEMA, DEVICE_CHALLENGE_SCHEMA, DEVICE_PROOF_SCHEMA, methodContract } from '@monkeyai/protocol'
 
 // generated/ 下的契约文件由这里生成（pnpm --filter @monkeyai/contract export），测试核对它们没有过期：
 //   methods.json                     `_monkeyai/*` 方法表：方向、请求还是通知、用途、参数规则
@@ -34,6 +34,7 @@ export function contractFiles(): Record<string, string> {
   }
   return {
     'methods.json': JSON.stringify(methods, null, 2) + '\n',
+    'client-theme.schema.json': JSON.stringify(CLIENT_THEME_SCHEMA, null, 2) + '\n',
     'capability-manifest.schema.json': JSON.stringify(CAPABILITY_MANIFEST_SCHEMA, null, 2) + '\n',
     'device-identity.schema.json': JSON.stringify(DEVICE_IDENTITY_SCHEMA, null, 2) + '\n',
     'device-target.schema.json': JSON.stringify(DEVICE_TARGET_SCHEMA, null, 2) + '\n',

@@ -37,6 +37,25 @@ try {
     await page.locator('.session-page-header .workbench-tool-button[aria-expanded="false"]').waitFor()
   }
   const url = theme => new URL('/test/ui-consistency-preview.html?scene=workbench&theme=' + theme, server.resolvedUrls.local[0]).href
+  await page.setViewportSize({ width: 1500, height: 900 })
+  await page.goto(new URL('/test/ui-consistency-preview.html?scene=workbench-shell', server.resolvedUrls.local[0]).href)
+  const browserPane = page.locator('.workbench-pane[data-tool="browser"]')
+  const toggle = browserPane.locator('.browser-tabs-toggle')
+  await toggle.waitFor()
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+  const localTab = browserPane.locator('.workbench-pane-header').getByRole('tab').first()
+  await localTab.waitFor()
+  for (const layout of ['上下排列', '左右排列', '网格排列']) {
+    await setLayout(layout)
+    await localTab.waitFor()
+    assert.equal(await page.locator('.window-task-strip, .window-file-strip, .window-tool-strip, .panel-tab-area').count(), 0)
+  }
+  await page.locator('.workspace-chat-dock-handle').press('ArrowDown')
+  await localTab.click()
+  await page.locator('.workspace-chat-dock-handle').press('ArrowUp')
+  await localTab.waitFor()
+  await page.evaluate(() => localStorage.clear())
+  console.log('已验证三种排列下标签留在浏览器面板内，窗口不显示会话和文件标签')
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(url(theme))
@@ -75,6 +94,7 @@ try {
     await page.mouse.up()
     assert.ok(Number(await separator.getAttribute('aria-valuenow')) > before + 3)
     assert.equal(await page.locator('.workbench-pane-drag, .workbench-move-button').count(), 0)
+    await draft.focus()
     await page.locator('.workbench-pane[data-tool="canvas"] nav button[aria-label="浏览器"]').click()
     assert.equal(await draft.inputValue(), '保留我的编辑')
     assert.equal(await page.locator('.workbench-pane:not([hidden])').count(), 3, '交换工具保留两个面板')
@@ -123,7 +143,7 @@ try {
     await page.keyboard.press('ArrowDown')
     await page.getByRole('menuitemcheckbox', { name: '浏览器', exact: true }).waitFor()
     assert.equal(await page.getByRole('menuitemcheckbox').count(), 4)
-    assert.ok((await page.locator('.workbench-tools-menu').innerText()).trim().startsWith('浏览器'), '工具菜单顶部不重复显示会话标题')
+    assert.ok(!(await page.locator('.workbench-tools-menu').innerText()).includes('介绍花豹'), '工具菜单顶部不重复显示会话标题')
     await page.screenshot({ path: join(output, 'session-' + theme + '-menu.png'), fullPage: true, animations: 'disabled' })
     await page.keyboard.press('Escape')
     await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' })

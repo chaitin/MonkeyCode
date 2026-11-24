@@ -52,38 +52,9 @@ try {
     })
     const trigger = page.locator('.sidebar-user-button')
     const menu = page.locator('.sidebar-account-card[role="menu"]')
-    const alignment = await trigger.evaluate(node => {
-      const highlight = getComputedStyle(node, '::before')
-      const panel = document.querySelector('.session-workspace-chat')
-      return {
-        accountBottom: node.getBoundingClientRect().bottom - parseFloat(highlight.bottom),
-        panelBottom: panel.getBoundingClientRect().bottom,
-      }
-    })
-    assert.ok(Math.abs(alignment.accountBottom - alignment.panelBottom) <= 1, `${name}：账号行高亮底边与右侧面板对齐 ${JSON.stringify(alignment)}`)
-    const checkAccountHighlight = async (state) => {
-      if (theme !== 'century-blue' || withWallpaper) return
-      const colors = await trigger.evaluate(node => ({
-        highlight: getComputedStyle(node, '::before').backgroundColor,
-        button: getComputedStyle(node).backgroundColor,
-        surface: getComputedStyle(node.closest('[data-slot="sidebar-inner"]')).backgroundColor,
-      }))
-      assert.notEqual(colors.highlight, 'rgba(0, 0, 0, 0)', `${name}：${state}高亮不透明`)
-      assert.notEqual(colors.highlight, colors.surface, `${name}：${state}高亮与侧栏底色不同`)
-      assert.equal(colors.button, 'rgba(0, 0, 0, 0)', `${name}：${state}只画外扩高亮，不叠加贴头像的内层底色`)
-    }
-    if (theme === 'century-blue' && !withWallpaper) {
-      await trigger.hover()
-      await checkAccountHighlight('悬停')
-      await page.screenshot({ path: join(output, `${name}-account-hover.png`), animations: 'disabled' })
-      await page.mouse.move(600, 400)
-      await trigger.focus()
-      await page.keyboard.press('Tab')
-      await page.keyboard.press('Shift+Tab')
-      assert.equal(await trigger.evaluate(node => node.matches(':focus-visible')), true, '使用键盘回到账号行')
-      await checkAccountHighlight('键盘聚焦')
-      await trigger.evaluate(node => node.blur())
-    }
+    assert.equal(await page.locator('.workbench-corner, .corner-notices').count(), 0, '标题栏不显示搜索和通知')
+    assert.ok(await page.locator('.sidebar-brand .sidebar-search-toggle').isVisible(), '展开时搜索在品牌行')
+    assert.ok(await page.locator('[data-slot="sidebar-footer"] .sidebar-user-name').isVisible(), '展开侧栏时账户信息显示在底部')
     const checkExpanded = async () => {
       await menu.waitFor()
       const size = await menu.evaluate(node => ({ height: node.clientHeight, content: node.scrollHeight, overflowX: getComputedStyle(node).overflowX }))
@@ -101,7 +72,6 @@ try {
     }
     await trigger.click()
     await page.mouse.move(600, 400)
-    await checkAccountHighlight('菜单打开后移开鼠标')
     await checkExpanded()
     await menu.getByRole('menuitem', { name: '主题', exact: true }).hover()
     const themes = page.locator('[data-slot="dropdown-menu-sub-content"]')

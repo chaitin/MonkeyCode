@@ -51,7 +51,7 @@ test('sidebar navigation commits before the click returns while another session 
     './providers': { Providers: Pass },
     './router': { get router() { return router } },
   }
-  for (const name of ['button', 'sidebar', 'dialog', 'alert-dialog', 'dropdown-menu', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' || key === 'SidebarMenuButton' ? Button : Pass })
+  for (const name of ['button', 'sidebar', 'dialog', 'alert-dialog', 'dropdown-menu', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'useSidebar' ? () => ({ open: true, isMobile: false }) : key === 'Button' || key === 'SidebarMenuButton' ? Button : Pass })
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))

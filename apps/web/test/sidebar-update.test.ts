@@ -85,11 +85,11 @@ test('account menu and Settings share update actions and badges without a duplic
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { useUpdateDialog } = loader.load(loader.source('features/updates/dialog-store.ts'))
-  const { AppSidebar } = loader.load(loader.source('app/shell/AppSidebar.tsx'))
+  const { SidebarUserMenu } = loader.load(loader.source('app/shell/SidebarUserMenu.tsx'))
   const { UpdatesSection } = loader.load(loader.source('pages/settings/sections/UpdatesSection.tsx'))
   useSessions.setState({ ready: true, sessions: [], views: {} })
   const router = createMemoryRouter([{ path: '/', element: React.createElement(React.Fragment, null,
-    React.createElement(AppSidebar),
+    React.createElement('section', { 'data-footer-account': true }, React.createElement(SidebarUserMenu)),
     React.createElement('section', { 'data-updates-settings': true }, React.createElement(UpdatesSection)),
   ) }], { initialEntries: ['/'] })
   const container = document.createElement('div')
@@ -104,7 +104,7 @@ test('account menu and Settings share update actions and badges without a duplic
   await React.act(async () => { root.render(React.createElement(RouterProvider, { router })); await new Promise(resolve => setImmediate(resolve)) })
 
   const updateEntry = (scope: string) => [...container.querySelectorAll<HTMLButtonElement>(`${scope} button[aria-haspopup="dialog"]`)].find(button => button.textContent?.startsWith('settings.updates.'))
-  const menuEntry = () => updateEntry('.sidebar-user')
+  const menuEntry = () => updateEntry('[data-footer-account]')
   const settingsEntry = () => updateEntry('[data-updates-settings]')
   const avatar = () => container.querySelector('.sidebar-user-button')!
   const expectActions = (key: string, hasUpdate: boolean, disabled = false) => {
@@ -118,7 +118,7 @@ test('account menu and Settings share update actions and badges without a duplic
     }
     assert.equal(Boolean(avatar().querySelector('.bg-destructive')), hasUpdate, 'updates remain visible with the account menu closed')
     assert.equal(avatar().getAttribute('aria-label')!.includes(version), hasUpdate)
-    assert.equal(container.querySelectorAll('.sidebar-user-tail button').length, 1, 'the row has only the settings shortcut')
+    assert.equal(container.querySelectorAll('.sidebar-user-tail button').length, 1, '无手机配对能力时，账户行右端仅保留设置')
   }
   const openBoth = async () => {
     for (const entry of [menuEntry, settingsEntry]) {

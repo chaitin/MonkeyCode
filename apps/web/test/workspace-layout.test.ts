@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
+import * as icons from '@hugeicons/core-free-icons'
 import { create } from 'zustand'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
@@ -81,8 +82,10 @@ const prefWrites: Record<string, unknown>[] = []
 const prefs: Record<string, unknown> = { sidebarOpen: true, hydrated: true, workspaceChatSide: 'left', workspaceChatWidth: 420, update(patch: Record<string, unknown>) { prefWrites.push(patch); Object.assign(prefs, patch) } }
 let sidebarProps: { onResize?: (width: number) => void } = {}
 const dependencies: Record<string, unknown> = {
+  '@hugeicons/core-free-icons': icons,
   '@/services/host': { host: { features: hostFeatures, browser: {} }, windowTarget: () => remote ? { transport: 'relay' } : null },
   react: React,
+  'react-dom': require('react-dom'),
   'react/jsx-runtime': require('react/jsx-runtime'),
   'react-resizable-panels': panels,
   'react-router': { useNavigate: () => () => {}, useMatch: (pattern: string) => { assert.equal(pattern, '/sessions/creating/:id'); return creatingId ? { params: { id: creatingId } } : null }, Outlet: SessionRoute },
@@ -98,7 +101,7 @@ const dependencies: Record<string, unknown> = {
     React.createElement('button', { 'data-tool': 'canvas', onClick: onCanvas }),
     React.createElement('button', { 'data-tool': 'browser', onClick: onBrowser }),
     ...['files', 'terminal'].map(tool => React.createElement('button', { key: tool, 'data-tool': tool, onClick: () => onWorkspace(tool) }))) },
-  '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => true, workspace: (scope: unknown) => { terminalScopes.push(scope); return { firstOpen: async () => { terminalIntents++ }, report() {} } } } },
+  '@monkeyai/ui/hooks/use-mobile': { useIsMobile: () => false },
   '@/features/workspace/WorkspaceCanvasEntry': { WorkspaceCanvasEntry },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
@@ -113,7 +116,11 @@ const dependencies: Record<string, unknown> = {
   '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => React.createElement('div', { 'data-browser-control': true }) },
   '@/features/sessions/store': { useSessions: Object.assign((select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [], design: designSession ? { designType: 'image' } : undefined } } }), { getState: () => ({ setExpert: async (_id: string, expert: string) => { enabledCanvases.push(expert) } }) }) },
   './AppSidebar': { AppSidebar: (props: typeof sidebarProps) => { sidebarProps = props; return null } },
-  './DeviceSwitcher': { DeviceSwitcher: Empty },
+  './useSidebarPreview': brandingLoader.load(brandingLoader.source('app/shell/useSidebarPreview.ts')),
+  './WindowDeviceLabel': { useWindowDevice: () => ({ name: '', platform: 'darwin', online: false }), WindowDeviceLabel: Empty },
+  '@/features/workspace/FileTitleTabs': { FilePaneAnchor: React.createContext(undefined), FileTitleTabs: Empty },
+  '@/features/workspace/PanelTitlebar': { BrowserPaneAnchor: React.createContext(undefined), TerminalPaneAnchor: React.createContext(undefined), ToolTitleTarget: React.createContext(null), LocalTabHosts: React.createContext({}), usePanelTabLayout: () => ({}) },
+  './SessionTabs': { SessionTabs: Empty },
   '@/features/workspace/WorkspacePanel': { WorkspacePanel: ({ browserControl }: { browserControl?: React.ReactNode }) => React.createElement('div', null, 'Workspace', browserControl) },
   '@/features/updates/UpdateNotice': { UpdateNotice: Empty },
   '@/features/sessions/SessionNotifications': { SessionNotifications: Empty },
@@ -207,10 +214,10 @@ test('ordinary task navigation replaces the current panel and only explicit term
   assert.equal(terminalIntents, 0)
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-tool="terminal"]')!.click())
   await render()
-  assert.equal(terminalIntents, 1)
-  assert.deepEqual(terminalScopes, [{ accountId: 'account', sessionId: 's' }])
+  assert.equal(terminalIntents, 0, '导航交换尚未打开的终端不在这一层创建，显式打开才产生创建意图')
+  assert.deepEqual(terminalScopes, [])
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-tool="terminal"]')!.click())
-  assert.equal(terminalIntents, 1, '重复点当前终端不重复创建')
+  assert.equal(terminalIntents, 0, '重复点当前终端不重复创建')
 })
 
 test('application content stays below an expanded sidebar', () => {
@@ -373,7 +380,7 @@ test('侧栏宽度偏好写进 --sidebar-width，手柄拖完的宽度存回偏�
   await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
   const shell = container.querySelector<HTMLElement>('[data-shell]')!
   assert.equal(shell.style.getPropertyValue('--sidebar-width'), '', '没拖过时不设宽度，组件用默认值')
-  assert.equal(shell.style.getPropertyValue('--sidebar-width-icon'), '3rem')
+  assert.equal(shell.style.getPropertyValue('--sidebar-width-icon'), 'var(--compact-rail-width, 3.75rem)')
   // 手柄松手：壳层把像素宽度存进偏好，再以 CSS 变量应用回来
   sidebarProps.onResize!(333)
   assert.deepEqual(prefWrites.at(-1), { sidebarWidth: 333 })

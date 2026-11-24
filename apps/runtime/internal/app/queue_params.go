@@ -66,6 +66,13 @@ func parseQueueRequest(p params) (session.QueueRequest, error) {
 		request.HasEditID = true
 	}
 	if action == "add" || action == "update" {
+		if value, present := p["fileSelections"]; present {
+			data, _ := json.Marshal(value)
+			request.FileSelections, err = store.ParseSourceSelections(data)
+			if action != "add" || err != nil {
+				return request, jsonrpc.InvalidParams("invalid_file_selection")
+			}
+		}
 		request.Text, err = p.requireString("text")
 		if err != nil {
 			return request, err

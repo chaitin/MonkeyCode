@@ -1,0 +1,14 @@
+body { margin:0; background:#f5f6f8; color:#20262c; font:15px/1.55 system-ui,sans-serif }
+.lab-shell { max-width:1120px; margin:auto; padding:32px 24px 120px }
+.lab-head,.lab-layout,.lab-tools,.lab-list-title,.lab-role,.lab-actions,.lab-tabs,.lab-palette,.lab-shell footer { display:flex; gap:12px; align-items:center }
+.lab-head,.lab-tools,.lab-list-title,.lab-shell footer { justify-content:space-between }
+.lab-head { margin-bottom:24px } .lab-head h1 { font-size:clamp(24px,4vw,34px); font-weight:650; letter-spacing:-.04em; margin:4px 0 } .lab-head small,.lab-head a { color:#11615b } .lab-head a { text-decoration:underline; white-space:nowrap }
+.lab-shell h2 { font-size:16px; font-weight:650 } .lab-shell p,.lab-list-title small { color:#52616b } .lab-layout { align-items:start; gap:20px }
+.lab-shell aside,.lab-shell article { background:white; border:1px solid #dce2e7; border-radius:16px; padding:20px }
+.lab-shell aside { flex:0 0 270px; position:sticky; top:16px } .lab-shell aside>label { display:grid; gap:3px; margin:12px 0; font-size:14px } .lab-shell aside>p { font-size:13px; margin-top:10px }
+.lab-shell input:not([type=file]),.lab-shell button:not([data-slot]) { border:1px solid #c9d1d7; background:white; border-radius:7px; padding:6px 10px; font:inherit; min-width:0 } .lab-shell button:not(:disabled) { cursor:pointer } .lab-shell button:disabled { opacity:.48 }
+.lab-shell hr { margin:20px 0; border-color:#e3e7ea } .lab-sample { margin-top:12px; padding:14px; border:1px solid; border-radius:10px; display:grid; gap:12px } .lab-bubble,.lab-fill { padding:5px 10px; border-radius:8px; width:fit-content } .lab-bubble { justify-self:end } .lab-palette { flex-wrap:wrap; font-size:12px } .lab-shell article { flex:1; min-width:0 }
+.lab-tools { flex-wrap:wrap; margin-bottom:20px } .lab-tabs { gap:4px } .lab-shell .lab-tabs button[aria-pressed=true],.lab-shell button.lab-apply { background:#11615b; color:white; border-color:#11615b } .lab-list-title { margin-bottom:8px }
+.lab-role { padding:12px 0; border-top:1px solid #e3e7ea } .lab-role>div:first-child { flex:1; min-width:0 } .lab-role code { display:block; color:#64727c; font-size:12px } .lab-role input { width:105px; font-family:monospace!important }
+.lab-shell footer { position:fixed; bottom:0; left:0; right:0; z-index:5; background:#fff; border-top:1px solid #dce2e7; padding:12px max(20px,calc((100vw - 1070px)/2)) } .lab-shell footer p { font-size:13px } .lab-actions { flex-wrap:wrap; gap:8px }
+@media(max-width:760px){.lab-shell {padding:18px 12px 178px}.lab-layout,.lab-head,.lab-shell footer {align-items:stretch;flex-direction:column}.lab-shell aside {position:static;flex:auto}.lab-shell article {width:100%}.lab-head {gap:4px}.lab-role {gap:6px}.lab-shell footer {gap:6px}.lab-role input {width:96px}}

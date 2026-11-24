@@ -13,9 +13,22 @@
       "result": {
         "agentCapabilities": {
           "_meta": {
-            "browserAnnotations": { "version": 1 },
+            "browserAnnotations": {
+              "version": 1
+            },
             "capabilities": {},
+            "deliverables": {
+              "version": 1
+            },
+            "fileSelections": 1,
             "goalMode": {
+              "version": 1
+            },
+            "messageQuotes": {
+              "attachments": true,
+              "fileVersions": 1,
+              "maxQuotes": 16,
+              "multiple": true,
               "version": 1
             },
             "resourceSupport": {
@@ -29,14 +42,6 @@
               "multiplePerSession": true,
               "profile": "xterm6-unicode15-v2",
               "runtimeInstanceId": "<runtime:1>",
-              "version": 1
-            },
-            "deliverables": {
-              "version": 1
-            },
-            "messageQuotes": {
-              "maxQuotes": 16,
-              "multiple": true,
               "version": 1
             }
           },
@@ -133,6 +138,19 @@
         "sessionId": "<id:1>",
         "state": {
           "status": "running"
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "eventSeq": 2,
+        "finish": false,
+        "sessionId": "<id:1>",
+        "state": {
+          "card": {
+            "text": "echo:hello world"
+          }
         }
       }
     },
@@ -274,6 +292,9 @@
           {
             "_meta": {
               "agentsRunning": false,
+              "card": {
+                "text": "echo:hello world"
+              },
               "configurationRevision": 0,
               "createdAt": "<time>",
               "expertId": "",
@@ -333,7 +354,10 @@
             "used": 37,
             "window": 2000
           },
-          "files": []
+          "files": [],
+          "card": {
+            "text": "echo:hello world"
+          }
         },
         "messages": [
           {
@@ -503,6 +527,9 @@
         "sessionId": "<id:1>",
         "state": {
           "archivedAt": null,
+          "card": {
+            "text": "echo:hello world"
+          },
           "configurationRevision": 1,
           "createdAt": "<time>",
           "cwd": "<root>/workspace",
@@ -531,6 +558,9 @@
         "sessionId": "<id:1>",
         "state": {
           "archivedAt": null,
+          "card": {
+            "text": "echo:hello world"
+          },
           "configurationRevision": 1,
           "createdAt": "<time>",
           "cwd": "<root>/workspace",
@@ -559,6 +589,9 @@
         "sessionId": "<id:1>",
         "state": {
           "archivedAt": null,
+          "card": {
+            "text": "echo:hello world"
+          },
           "configurationRevision": 1,
           "createdAt": "<time>",
           "cwd": "<root>/workspace",
@@ -588,6 +621,9 @@
         "sessionId": "<id:1>",
         "state": {
           "archivedAt": null,
+          "card": {
+            "text": "echo:hello world"
+          },
           "configurationRevision": 1,
           "createdAt": "<time>",
           "cwd": "<root>/workspace",
@@ -616,6 +652,9 @@
         "sessionId": "<id:1>",
         "state": {
           "archivedAt": null,
+          "card": {
+            "text": "echo:hello world"
+          },
           "configurationRevision": 1,
           "createdAt": "<time>",
           "cwd": "<root>/workspace",
@@ -866,6 +905,9 @@
           {
             "_meta": {
               "agentsRunning": false,
+              "card": {
+                "text": "echo:hello world"
+              },
               "configurationRevision": 1,
               "createdAt": "<time>",
               "expertId": "",

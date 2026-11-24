@@ -78,7 +78,7 @@ try {
         store.setState({ open: window.creationRealOpen })
         state.patch({
           messages: [], initializing: true, status: 'created',
-          queue: { paused: false, submittingId: 'first', messages: [{ id: 'first', text: '给我写个贪吃蛇', attachments: [] }] },
+          queue: { paused: false, submittingId: 'first', preparationId: 'prep', messages: [{ id: 'first', text: '给我写个贪吃蛇', attachments: [] }] },
         })
         window.dispatchEvent(new Event('preview:finish-session-creation'))
       }, PROTOCOL_VERSION)

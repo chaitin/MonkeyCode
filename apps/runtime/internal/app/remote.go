@@ -89,7 +89,7 @@ _monkeyai/session/rename _monkeyai/sessions/delete _monkeyai/session/compact _mo
 _monkeyai/session/resources/set _monkeyai/session/expert/set _monkeyai/session/model/set _monkeyai/session/media-models/set _monkeyai/session/thinking/set _monkeyai/draft/set
 _monkeyai/preferences/model-thinking/set _monkeyai/preferences/connector-credential/set _monkeyai/session/interaction/answer`,
 		access.FilesRead: `_monkeyai/workspace/list _monkeyai/workspace/read _monkeyai/workspace/stat _monkeyai/workspace/resolve
-_monkeyai/workspace/changes _monkeyai/workspace/diff _monkeyai/workspace/search
+_monkeyai/workspace/changes _monkeyai/workspace/diff _monkeyai/workspace/search _monkeyai/session/quote-files/check
 _monkeyai/session/workspace _monkeyai/session/files/preview _monkeyai/workspace/link _monkeyai/files/link`,
 		access.FilesWrite: `_monkeyai/directories/create _monkeyai/uploads/create _monkeyai/uploads/status _monkeyai/uploads/complete _monkeyai/uploads/cancel`,
 		access.ResourcesManage: `_monkeyai/config/get _monkeyai/config/sync _monkeyai/resources/preferences/change _monkeyai/resources/preferences/set

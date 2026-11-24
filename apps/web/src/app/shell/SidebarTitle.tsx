@@ -17,7 +17,7 @@ export function SidebarTitle({ children, className }: { children: string; classN
   useEffect(() => {
     const frame = ref.current
     const text = frame?.firstElementChild as HTMLElement | null
-    const button = frame?.parentElement
+    const button = frame?.closest<HTMLElement>('[data-sidebar="menu-button"]') ?? frame?.parentElement
     if (!frame || !text || !button || typeof text.animate !== 'function') return
     const controls = [button, ...Array.from(button.parentElement?.children ?? [])
       .filter((element): element is HTMLElement => element instanceof HTMLElement && element.matches('[data-sidebar="menu-action"]'))]

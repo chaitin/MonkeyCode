@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `opening.go`：首屏只在权威页可以直接取得时使用它；否则不等重建锁，在固定预算内核对检查点和日志末尾，只摘取已知格式的原文，不写盘。
+
 - `browser_annotations.go` / `browser_annotations_test.go`：批注元数据、可选有界目标和总量校验；模型文字将转义后的不可信网页证据与用户意见分区，旧记录保持原投影；底图和几何不进入模型输入。
 - `browser_annotation_targets_test.go`：与 TS 共用固定投影样本，验证恶意字段、Unicode/总量预算、草稿和真实历史重建中的目标保真。
 - `browser_annotation_points_test.go`：实际归一化点击点的边界校验和草稿往返；编号点位保留在应用元数据，不进入模型正文。
@@ -67,7 +69,7 @@
 - `sessions.go`：会话创建、事件回放与元信息保存；允许 delivery/respond 的真实会话交互记录；重建先清空派生名称，再从原始事件恢复，避免陈旧名称残留；记录结果带本次收尾的助手消息用时；上报队列独立于会话目录；读取时恢复旧活动时间，修正随数据目录搬家的工作目录并按新目录重建投影。
 - `state.go`：应用状态补丁，专家身份、能力负载、模型、媒体模型、模式、思考和资源选择共用持久配置版本；普通状态不递增该版本，落盘失败返回错误。
 - `goal_test.go`：验证真实目标、思考与自动续跑的对话顺序，普通同文输入和 steer 不被误隐藏；检查点与旧版重建不重复目标且保留原始事件。
-- `history.go`：读取历史分页、游标和大纲，返回当前会话元信息。
+- `history.go`：读取历史分页、游标和大纲。首屏可在最近两次普通用户输入处停下，轮中补充指令不算新轮；普通分页游标及持久格式不变。
 - `configuration_revision_test.go`：配置版本与状态版本独立，组合变更只递增一次；重启保留，列表同步专家身份与配置版本，落盘失败不能报成功。
 - `sessions_race_test.go`：改状态只写真正变了的字段：会话记录与管理器里的实例共享同一个对象，会话 id、cwd 这类不变的字段不被重写。
 - `sessions_test.go`：验证 sessions 的行为；入口 newHistoryFixture、open、create、path。
@@ -83,7 +85,7 @@
 - `task_subjects.go`：从成功的 TaskCreate/TaskGet、TaskUpdate 重命名及 TaskList 清单结果投影全会话名称，不把 manual 任务混入后台任务，不解析脚本或进程预览；仅变化时替换映射。
 - `task_subjects_test.go`：验证名称来源和失败隔离、创建记录不在最新页时的名称保留、分页、重开、检查点升级及原始事件不变。
 - `tasks.go`：会话任务的投影：后台命令和子代理的身份与状态，从父会话自己的工具调用、结果和任务通知里得出；列表和状态通知共用 TaskSummary，后台命令不阻止完成提醒；子代理续跑保留已确认的用户停止记录。
-- `types.go`：与 packages/protocol/src/sessions.ts 对应的存储类型；摘要恢复和日志重放共用事件元信息校验；事件的 native 标记仅供内存中的兼容投影使用，不改变日志形状。检查点版本 10 从原始事件补全全会话任务名称，并保留版本 9 的引用快照、历史兼容提醒、助手附件、错误详情、Goal 输入与任务停止回执投影规则。可省略的键用指针或 omitempty 表达"没有这个键"；工具记录带 `parentToolCallId`，标识代码模式里发起它的程序。GoalSummary 从持久目标提取状态、当前标记和持久版本。
+- `types.go`：与 packages/protocol/src/sessions.ts 对应的存储类型；摘要恢复和日志重放共用事件元信息校验；事件的 native 标记仅供内存中的兼容投影使用，不改变日志形状。检查点版本 12 从原始事件补全全会话任务名称和定时任务短正文，恢复以往因时间或网址冒号而截断的摘要，并保留版本 9 的引用快照、历史兼容提醒、助手附件、错误详情、Goal 输入与任务停止回执投影规则。可省略的键用指针或 omitempty 表达"没有这个键"；工具记录带 `parentToolCallId`，标识代码模式里发起它的程序。GoalSummary 从持久目标提取状态、当前标记和持久版本。
 
 `localconfig.go` 将对话、图片和视频默认模型分别保存在账号 `prefs.json` 的 `default_model_id`、`default_image_model_id`、`default_video_model_id`。媒体写入只修改指定用途，空字符串清除；会话快照仍由 `state.go` 保存。
 

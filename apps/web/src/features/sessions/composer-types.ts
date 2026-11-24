@@ -6,7 +6,7 @@
  */
 import type { ReactNode, Ref } from 'react'
 import type { BrowserTarget, FileAttachment } from '@monkeyai/host-bridge'
-import type { BrowserAnnotation, ComposerDraft, MessageQuote, SessionGoal, SessionGoalRequest, QueuedMessage, SessionPermissionMode, SessionQueueSnapshot, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
+import type { BrowserAnnotation, ComposerDraft, MessageQuote, SourceSelection, SessionGoal, SessionGoalRequest, QueuedMessage, SessionPermissionMode, SessionQueueSnapshot, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
 
 export type ComposerActivity = 'preparing' | 'uploading' | 'submitting' | 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
 
@@ -18,6 +18,7 @@ export interface ComposerHandle {
   focus(): void
   /** 把一条已发送消息的正文和附件放回输入框：已有内容就接在后面，附件按 URI 去重 */
   insertMessage(text: string, files: FileAttachment[]): void
+  addFileSelection(selection: SourceSelection): boolean
   findAnnotation(id: string): FileAttachment | undefined
   insertAnnotation(file: FileAttachment): boolean
   removeAnnotations(ids: string[]): boolean
@@ -29,18 +30,21 @@ export interface ComposerHandle {
 }
 
 export interface ComposerProps {
+  checkQuoteVersions?(quotes: readonly MessageQuote[]): Promise<{messageId:string; index:number; name:string; status:'changed'|'unverified'; sha256:string}[]>
   ref?: Ref<ComposerHandle>
   draftKey: string
   /** 已有会话的 id：编辑待发送消息时附件在会话工作区里，缩略图要经会话读取 */
   sessionId?: string
   /** 页面确认区间已到最新后提供已加载的输入，由新到旧排列；只回填草稿。 */
   inputHistory?: readonly { text: string; files: FileAttachment[] }[]
+  fileSelectionsAvailable?: boolean
   annotationsAvailable?: boolean
   onAnnotationsChange?(annotations: BrowserAnnotation[]): void
   onAnnotationEdit?(target: BrowserTarget, id: string, itemId: string): void
   quotesAvailable?: boolean
   multipleQuotesAvailable?: boolean
-  quoteControl?(quote: MessageQuote, remove: () => void): ReactNode
+  quoteFilesAvailable?: boolean
+  quoteControl?(quote: MessageQuote, remove: () => void, removeFile: (index: number) => void): ReactNode
   prepareQuoteSend?(draft: ComposerDraft): Promise<(accepted: boolean) => Promise<void>>
   goalControl?: { available: boolean; executing?: boolean; goal?: SessionGoal | null; onAction?(action: SessionGoalRequest['action'], objective?: string): Promise<void> }
   modelControl: ReactNode
@@ -84,7 +88,7 @@ export interface ComposerProps {
   queueEditingIds?: string[]
   queueEventSeq?: number
   error?: string | null
-  onSubmit(text: string, files: FileAttachment[], options?: { goal?: boolean; quote?: MessageQuote; quotes?: MessageQuote[] }): Promise<void>
+  onSubmit(text: string, files: FileAttachment[], options?: { goal?: boolean; fileSelections?: SourceSelection[]; quote?: MessageQuote; quotes?: MessageQuote[] }): Promise<void>
   onBeginQueuedEdit?(id: string, editId: string): Promise<QueuedMessage>
   onCancelQueuedEdit?(id: string, editId: string): Promise<void>
   onSaveQueuedMessage?(id: string, text: string, files: FileAttachment[], keepAttachments: string[], editId: string, quote?: MessageQuote | MessageQuote[] | null): Promise<void>

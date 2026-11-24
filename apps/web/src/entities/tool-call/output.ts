@@ -8,6 +8,11 @@ import type { ToolOutputRequest, ToolOutputResponse } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
 import { clientSessionReads } from '@/services/acp/session-reads'
 
+export async function fetchToolDetail(sessionId: string, toolCallId: string) {
+  const agent = await connect()
+  return clientSessionReads.request<ToolOutputResponse & { input?: unknown; hasOutput: boolean }>(agent, '_monkeyai/session/tool_output', { sessionId, toolCallId, _meta: { reading: 'detail' } })
+}
+
 /** 工具输出超过投影上限时只带头部；展开卡片要看全文时按需向运行时读取，不写回 store */
 export async function fetchToolOutput(sessionId: string, toolCallId: string): Promise<string> {
   const agent = await connect()

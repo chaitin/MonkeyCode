@@ -24,6 +24,19 @@
     }
   },
   {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "eventSeq": 5,
+      "finish": false,
+      "sessionId": "<id:1>",
+      "state": {
+        "card": {
+          "text": "tool:Bash:listed files"
+        }
+      }
+    }
+  },
+  {
     "recv": "session/update",
     "params": {
       "_meta": {

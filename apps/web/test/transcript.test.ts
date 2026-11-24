@@ -304,7 +304,7 @@ test('pages replace, prepend, append, refresh the tail by overlap and are capped
 })
 
 test('queue identity joins a sending bubble with the recorded input before acknowledgement and ignores stale receipts', () => {
-  const queue = { paused: false, submittingId: 'q1', submittingMessageId: 'u-turn-1', messages: [{ id: 'q1', text: 'hello', attachments: [] }] }
+  const queue = { paused: false, preparationId: 'p1', submittingId: 'q1', submittingMessageId: 'u-turn-1', messages: [{ id: 'q1', text: 'hello', attachments: [] }] }
   let view: ReturnType<typeof emptyView> = { ...emptyView('s', '/w'), queue }
   assert.equal(submittingMessage(queue, view.messages)?.id, 'q1')
   const message = { id: 'u-turn-1', queueMessageId: 'q1', role: 'user' as const, at: 1, parts: [{ type: 'text' as const, text: 'hello' }] }
@@ -314,7 +314,8 @@ test('queue identity joins a sending bubble with the recorded input before ackno
   assert.equal(applyMessage(view, { sessionId: 's', message, eventSeq: 10 }), view)
   assert.equal(applyMessage(view, { sessionId: 's', message: { ...message, parts: [] }, eventSeq: 9 }), view)
   const nextQueue = { ...queue, submittingId: 'q2', submittingMessageId: undefined, messages: [{ ...queue.messages[0], id: 'q2' }] }
-  assert.equal(submittingMessage(nextQueue, view.messages)?.id, 'q2', 'a new submission with the same text is still displayed')
+  assert.equal(submittingMessage(nextQueue, view.messages), undefined, '相同正文不等于新条目已被接收')
+  assert.equal(submittingMessage({ ...nextQueue, submittingMessageId: 'u2' }, view.messages)?.id, 'q2')
 })
 
 test('sequenced deltas apply once per event and index, preserve identical text, and target a non-tail reply by id', () => {

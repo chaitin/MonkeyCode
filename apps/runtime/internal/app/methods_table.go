@@ -253,11 +253,16 @@ var methodFields = map[string][]fieldRule{
 		{Key: "sendIfIdle", Type: "boolean", Optional: true},
 		{Key: "editId", Type: "string", Optional: true},
 		{Key: "text", Type: "string", Optional: true},
+		{Key: "fileSelections", Type: "array", Optional: true},
 		{Key: "attachments", Type: "array", Optional: true},
 		{Key: "keepAttachments", Type: "string[]", Optional: true},
 		{Key: "quote", Type: "object", Optional: true, Nullable: true},
 		{Key: "quotes", Type: "array", Optional: true},
 		{Key: "_meta", Type: "object", Optional: true},
+	},
+	"_monkeyai/session/quote-files/check": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "quotes", Type: "array"},
 	},
 	"_monkeyai/session/outline": {
 		{Key: "sessionId", Type: "string"},

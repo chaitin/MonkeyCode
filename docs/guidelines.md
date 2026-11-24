@@ -3,6 +3,8 @@
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
 成员清单：
+
+- [CLIENT-THEME.md](CLIENT-THEME.md)：服务端皮肤 v1 的下发格式、颜色角色和客户端回退约定。
 - `MOBILE.md`：手机端结构、共享类型、统一版本与鸿蒙双 HAP 合包边界。
 
 - `CLOUD-COMPUTERS.md`：云电脑账号接口、规格、系统镜像与宿主选择、整小时预付、停机升级及跨版本申请恢复。记录首次发布后签票被拒的服务端条件与恢复路径。

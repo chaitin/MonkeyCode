@@ -17,7 +17,7 @@ test('reply activity stays in the latest running turn and yields to a normal sub
   for (const status of ['idle', 'error', 'interrupted']) assert.equal(hasReplyActivity({ ...view, status }), false)
   assert.equal(hasReplyActivity({ ...view, newerCursor: 'newer' }), false)
   const message = { id: 'q', text: 'Next request', attachments: [] }
-  const queue = { paused: false, submittingId: 'q', messages: [message] }
+  const queue = { paused: false, preparationId: 'prep', submittingMessageId: 'u', submittingId: 'q', messages: [message] }
   assert.equal(hasReplyActivity({ ...view, queue }), false)
   assert.equal(hasReplyActivity({ ...view, queue: { ...queue, messages: [{ ...message, steer: true }] } }), true, '补充消息不隐藏当前活动行')
 })

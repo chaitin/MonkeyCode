@@ -9,6 +9,9 @@ import type { ToolSearchSelection } from './tool-search'
 
 export const ToolSearchContext = createContext<ToolSearchSelection | undefined>(undefined)
 
+// 只记住手动展开全文的调用编号，搜索临时揭示和日志内容都不写入会话缓存。
+export const ToolRecordReadingContext = createContext<{ fullRecords?: Set<string> } | undefined>(undefined)
+
 export function useToolSearchOpen(manual: boolean, change: (open: boolean) => void, ids: readonly string[]) {
   const selection = useContext(ToolSearchContext)
   const [revealed, setRevealed] = useState<ToolSearchSelection>()

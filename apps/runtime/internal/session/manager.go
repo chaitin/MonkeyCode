@@ -1,6 +1,6 @@
 // [INPUT]: 依赖交付范围网关、引擎、会话存储、知识库范围网关、资源与上报依赖。
 // [OUTPUT]: 组装 Manager，向临时会话注入父元数据存储；维护会话与客户端索引，输入前刷新部署身份与专家展示语言。
-// [POS]: session 的组合层，业务实现按职责分布在同包文件。
+// [POS]: session 的组合层；待决交互变化在会话锁内读取并广播摘要。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -312,12 +312,10 @@ watch 之后由 Deliver 收到完整请求。
 */
 func (m *Manager) notifyPendingChange(sessionID string) {
 	m.mu.Lock()
-	s := m.sessions[sessionID]
-	m.mu.Unlock()
-	if s == nil {
-		return
+	defer m.mu.Unlock()
+	if s := m.sessions[sessionID]; s != nil {
+		m.notifySummary(s, nil)
 	}
-	m.notifySummary(s, nil)
 }
 
 // must 找会话（必要时从磁盘恢复到内存）；锁内。

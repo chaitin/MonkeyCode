@@ -6,6 +6,10 @@
 ::highlight(message-quote-navigation) { text-decoration-color: #fbbc04; }
 .message-quote-card { display: flex; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--muted-foreground); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; text-align: left; }
 .message-quote-main { flex: 1; min-width: 0; }
+.message-quote-files { display: grid; gap: 2px; margin: 2px 0 0; padding: 0 0 0 10px; border-inline-start: 1px solid var(--border); min-width: 0; font-size: 12px; color: var(--muted-foreground); list-style: none; }
+.message-quote-files li { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.message-quote-files li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-quote-files button { flex-shrink: 0; }
 .message-quote-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--muted-foreground); font-size: 11px; }
 .message-quote-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 18px; max-height: 36px; }
 .message-quote-source, .message-quote-hover-source { height: auto; padding: 0; font-size: 11px; line-height: inherit; }
@@ -19,6 +23,3 @@
 .message-quote-hover .message-quote-heading { flex-shrink: 0; margin: 0; }
 .message-quote-full-text { min-height: 0; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; user-select: text; }
 .message-quote-hover-source { color: var(--muted-foreground); }
-.message-quote-selection { position: fixed; z-index: 45; display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-floating); user-select: none; }
-.message-quote-selection [data-slot="button"] { height: 28px; gap: 5px; padding: 0 8px; border-radius: 5px; font-size: 12px; font-weight: 500; }
-.message-quote-selection-divider { width: 1px; height: 16px; margin: 0 2px; flex-shrink: 0; background: var(--border); }

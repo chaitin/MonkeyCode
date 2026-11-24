@@ -232,6 +232,7 @@ export const settingsZh = {
     backgroundLimits: 'PNG、JPEG、WebP、GIF，最大 20 MB；MP4、WebM，最大 30 MB、30 秒',
     backgroundUpload: '选择背景图片',
     backgroundReplace: '更换图片',
+    backgroundRotate: '顺时针旋转 90°',
     backgroundRemove: '删除背景图片',
     backgroundSaving: '正在处理…',
     backgroundViewImage: '放大查看背景图片',

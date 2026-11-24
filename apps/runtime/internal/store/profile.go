@@ -59,10 +59,11 @@ type DraftFile struct {
 }
 
 type Draft struct {
-	Text   string          `json:"text"`
-	Files  []DraftFile     `json:"files"`
-	Quote  *MessageQuote   `json:"quote,omitempty"`
-	Quotes []*MessageQuote `json:"quotes,omitempty"`
+	FileSelections []SourceSelection `json:"fileSelections,omitempty"`
+	Text           string            `json:"text"`
+	Files          []DraftFile       `json:"files"`
+	Quote          *MessageQuote     `json:"quote,omitempty"`
+	Quotes         []*MessageQuote   `json:"quotes,omitempty"`
 }
 
 type DraftBook struct {
@@ -75,10 +76,11 @@ const maxDraftFiles = 100
 
 // RawDraft 是客户端给的草稿（未校验）。
 type RawDraft struct {
-	Text   any             `json:"text"`
-	Files  []any           `json:"files"`
-	Quote  json.RawMessage `json:"quote,omitempty"`
-	Quotes json.RawMessage `json:"quotes,omitempty"`
+	FileSelections json.RawMessage `json:"fileSelections,omitempty"`
+	Text           any             `json:"text"`
+	Files          []any           `json:"files"`
+	Quote          json.RawMessage `json:"quote,omitempty"`
+	Quotes         json.RawMessage `json:"quotes,omitempty"`
 }
 
 // validateDraft 与 validateDraft 一致：空草稿等于没有草稿；超限或坏文件视为无效。
@@ -124,10 +126,11 @@ func validateDraft(raw RawDraft) (Draft, bool) {
 	if err != nil {
 		return Draft{}, false
 	}
-	if text == "" && len(files) == 0 && len(MessageQuotes(quote, quotes)) == 0 {
+	selections, err := ParseSourceSelections(raw.FileSelections)
+	if err != nil || text == "" && len(files) == 0 && len(MessageQuotes(quote, quotes)) == 0 && len(selections) == 0 {
 		return Draft{}, false
 	}
-	return Draft{Text: text, Files: files, Quote: quote, Quotes: quotes}, true
+	return Draft{Text: text, Files: files, Quote: quote, Quotes: quotes, FileSelections: selections}, true
 }
 
 // Drafts 读草稿本；单条坏了就当它不存在。

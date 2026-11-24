@@ -8,6 +8,7 @@ import type { BrowserAnnotation } from './browser-annotations'
 
 import type { ModelThinking } from './models'
 import type { MessageQuote } from './message-quotes'
+import type { SourceSelection } from './file-selection'
 import type { DeviceFileRef } from './devices'
 import type { ResourcePreferences, ResourcePreferenceChange } from './runtime-resources'
 import type { ReferencedAttachment, UploadedAttachment } from './uploads'
@@ -39,7 +40,7 @@ export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 export interface CanvasNodeReference { id: string; title: string; nodeType: 'image' | 'html' | 'video' | 'audio' | 'text' | 'media-project' }
 
 /** 已复制到会话工作区的附件；path 是工作区内的相对路径。 */
-export interface QueuedAttachment { browserAnnotation?: BrowserAnnotation; name: string; path: string; isImage: boolean; canvasNodeId?: string; fileRef?: DeviceFileRef }
+export interface QueuedAttachment { fileSelection?: SourceSelection; browserAnnotation?: BrowserAnnotation; name: string; path: string; isImage: boolean; canvasNodeId?: string; fileRef?: DeviceFileRef }
 export interface QueuedMessage {
   id: string
   text: string
@@ -75,7 +76,7 @@ export interface QueueInputAttachment { browserAnnotation?: BrowserAnnotation; u
 export type SessionQueueRequest = { sessionId: string; _meta?: { operationId?: string } } & (
   | { action: 'get' }
   | { action: 'resume' }
-  | { action: 'add'; id: string; text: string; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; canvasNodes?: CanvasNodeReference[]; quote?: MessageQuote; quotes?: MessageQuote[]; sendIfIdle?: boolean }
+  | { action: 'add'; id: string; text: string; fileSelections?: SourceSelection[]; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; canvasNodes?: CanvasNodeReference[]; quote?: MessageQuote; quotes?: MessageQuote[]; sendIfIdle?: boolean }
   | { action: 'beginEdit' | 'endEdit'; id: string; editId: string }
   | { action: 'update'; id: string; text: string; keepAttachments?: string[]; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; quote?: MessageQuote | null; quotes?: MessageQuote[]; editId?: string }
   | { action: 'move'; id: string; beforeId: string | null }
@@ -141,6 +142,10 @@ export const isImageFile = (name: string): boolean => IMAGE_FILE_PATTERN.test(na
 export const TOOL_OUTPUT_PREVIEW_CHARS = 64_000
 
 export interface StoredToolCall {
+  scheduleList?: { titles: string[]; total: number }
+  schedulePreview?: string
+  scheduleEmpty?: boolean
+  deferredDetail?: boolean
   id: string
   name: string
   /** 代码模式里发起这次内层调用的 ExecuteCode；普通工具调用为空 */
@@ -196,7 +201,7 @@ export type MessagePart =
   | { type: 'thought'; text: string }
   | { type: 'history_notice'; text: string }
   | { type: 'tool_call'; toolCallId: string }
-  | { type: 'file'; browserAnnotation?: BrowserAnnotation; name: string; uri: string; canvasNodeId?: string; fileRef?: DeviceFileRef }
+  | { type: 'file'; fileSelection?: SourceSelection; browserAnnotation?: BrowserAnnotation; name: string; uri: string; canvasNodeId?: string; fileRef?: DeviceFileRef }
   | CompactionPart
   | ErrorPart
   | ({ type: 'canvas_node' } & CanvasNodeReference)
@@ -206,6 +211,7 @@ export type MessagePart =
  * 草稿是本机的：跟着 profile 落盘，不上传，也不参与会话历史。
  */
 export interface ComposerDraft {
+  fileSelections?: SourceSelection[]
   quote?: MessageQuote
   quotes?: MessageQuote[]
   text: string
@@ -249,6 +255,7 @@ export interface SessionCompactResult {
 }
 
 export interface StoredMessage {
+  deferredSteps?: number
   /** runtime 确定的真实执行轮次；插话产生的消息仍属于同一轮。 */
   turnId?: string
   quote?: MessageQuote
@@ -310,6 +317,8 @@ export interface SessionTaskRequest { sessionId: string; taskId: string; action:
 export interface SessionTaskResponse { task: SessionTask; output?: string; stopped?: boolean }
 
 export interface SessionInfo {
+  /** 首条输入的短正文与附件展示名，不含附件路径。 */
+  card?: { text?: string; attachments?: string[] }
   goal?: SessionGoal | null
   goalModeAvailable?: boolean
   id: string
@@ -330,6 +339,8 @@ export interface SessionInfo {
   archivedAt?: string | null
   /** 服务端模型资源 ID */
   model?: string
+  /** 已确认的对话模型切换，保留当时显示名和运行时毫秒时间，不属于模型回复。 */
+  modelSwitches?: { at: number; from: string; to: string }[]
   /** 本会话选定的媒体模型；空串或缺失表示目录默认值。 */
   mediaImageModelId?: string
   mediaVideoModelId?: string
@@ -432,6 +443,7 @@ export interface SessionHistoryChangedNotification {
  * 不带游标的 older 是最新页；newer 读到文件尾也算到最新。到最新的页包含进行中的轮次，newerCursor 为 null。
  */
 export interface SessionHistoryPage {
+  readingPage?: boolean
   deliveries?: import('./deliverables').SessionDelivery[]
   session: SessionInfo
   messages: StoredMessage[]
@@ -507,6 +519,6 @@ export interface SessionStateNotification {
   messageTimings?: { id: string; startedAt: number; endedAt: number }[]
 }
 
-export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'taskSubjects', 'plan', 'resourceIds', 'resourcePreferences'] as const
+export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'taskSubjects', 'modelSwitches', 'plan', 'resourceIds', 'resourcePreferences'] as const
 export type SessionStateDetailField = (typeof SESSION_STATE_DETAIL_FIELDS)[number]
 export interface SessionStateDetails { sessionId: string; eventSeq: number; state: Pick<SessionInfo, SessionStateDetailField> }

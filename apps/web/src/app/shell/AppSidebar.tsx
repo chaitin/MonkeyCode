@@ -3,6 +3,7 @@
  * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口使用消息气泡加号图标，仅展示图标与名称，沿用上一个对话所属项目，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示，行尾自身悬停或聚焦时原位显示三点，点击展开设备列表；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，右键与三个点菜单互斥，不随鼠标移动收起，关闭沿用共享菜单交互；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、项目标题的圆形三点与右侧创建菜单、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * 历史任务按可见区域挂载，收起后释放任务行；项目开合不重算会话分组与排序，短列表保留开合动画。
+ * 桌面收起时 Logo 下只放搜索和新建，按钮提示附当前绑定的快捷键；空白处悬停预览完整侧栏，与顶栏共用预览状态，不改变固定开合偏好。
  * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。项目与归档文件夹共用 15px 开合图标，收起时使用闭合轮廓，展开时使用前盖向右斜开的轮廓，不额外显示展开箭头。归档入口使用同尺寸的新版圆角归档箱，展开时仅盖子向上掀开，箱体保持不动。
  * [POS]: 工作台侧栏组合层；调宽手柄通过 rail 插槽挂在内容裁切层外，位于侧栏与主区间隙。品牌、账号卡片与名称表单由子组件承担，搜索在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -29,15 +30,15 @@ import {
   NoteEditIcon,
   PinIcon,
   PinOffIcon,
-  Search01Icon,
 } from '@hugeicons/core-free-icons'
 import { SessionSidebarItem, isSessionSelectable as selectable } from './SessionSidebarItem'
 import { SidebarReminder, useBadgeRollups } from './SidebarReminder'
 import { SidebarBrand } from './SidebarBrand'
+import { SidebarSearchButton } from './SidebarSearchButton'
+import type { useSidebarPreview } from './useSidebarPreview'
 import { SidebarTitle } from './SidebarTitle'
 import { SidebarListCollapse, SidebarSessionList } from './SidebarSessionList'
 import { useSidebarSessionGroups } from './useSidebarSessionGroups'
-import { useSearchable, useSearchDialog } from './search-dialog'
 import { NameDialog } from './NameDialog'
 import { SidebarUserMenu } from './SidebarUserMenu'
 import { DeviceSwitcher } from './DeviceSwitcher'
@@ -69,6 +70,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
@@ -85,32 +87,23 @@ import { isMac, shortcutKeys, useHotkeyBinding } from '@/shared/hotkeys/useHotke
 import { notifyError } from '@/shared/notify-error'
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '@/shared/prefs/store'
 import { useListReorder } from '@/shared/ui/useListReorder'
+import { IconButtonTip } from '@/shared/ui/IconButtonTip'
 import { useNewSession } from './useNewSession'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import { pointAnchor } from '@/shared/ui/pointAnchor'
 import './sidebar.css'
 import './sidebar-sessions.css'
+import './sidebar-compact.css'
 
 const EMPTY_SELECTION: ReadonlySet<string> = new Set()
 
 const KNOWN_PLATFORM = /^(macos|darwin|mac|windows|win32|linux|harmonyos|ohos)$/i
 
-function RemoteDeviceMark() {
+function RemoteDeviceMark({ platform }: { platform: string }) {
   const { t } = useTranslation()
   const target = windowTarget()
   const remoteName = target?.transport === 'relay' ? target.name.trim() : ''
   const accountId = useAuth(s => s.account?.id)
-  const [remotePlatform, setRemotePlatform] = useState('')
-  useEffect(() => {
-    if (!remoteName || host.kind !== 'electron') return
-    let cancelled = false
-    void host.devices.list().then(directory => {
-      if (cancelled) return
-      setRemotePlatform(directory.devices.find(device => device.target.machineId === target?.machineId)?.platform ?? '')
-    }).catch(() => {})
-    return () => { cancelled = true }
-  }, [remoteName, target?.machineId, accountId])
-  const platform = remoteName ? remotePlatform : host.platform
   const label = remoteName || t('nav.thisMachine')
   const mark = (
     <span className="sidebar-remote-device" title={label}>
@@ -129,10 +122,14 @@ function RemoteDeviceMark() {
 }
 
 // 侧栏宽度由壳层保存：右缘手柄拖完把像素宽度交给 onResize，壳层写偏好并通过 --sidebar-width 应用回来
-export function AppSidebar({ onResize }: { onResize?: (width: number) => void } = {}) {
+export function AppSidebar({ onResize, devicePlatform = host.platform, preview }: { onResize?: (width: number) => void; devicePlatform?: string; preview?: ReturnType<typeof useSidebarPreview> } = {}) {
+  const { open, isMobile } = useSidebar()
+  const { previewOpen, pointerHandlers } = preview ?? {}
+  const compact = !open && !isMobile && !previewOpen
   const { t } = useTranslation()
   const navigate = useNavigate()
   const newSession = useNewSession()
+  const newSessionKeys = shortcutKeys(useHotkeyBinding('newSession')).join(isMac ? '' : '+')
   const { show: openSettings } = useSettingsDialog()
   const { pathname } = useLocation()
   const sessions = useSessions((s) => s.sessions)
@@ -158,10 +155,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
   const removeMany = useSessions((s) => s.removeMany)
   const setPinned = useSessions((s) => s.setPinned)
   const setArchived = useSessions((s) => s.setArchived)
-  // 会话和项目都在搜索弹窗里按名字找；两样都没有时没什么可搜，放大镜不出现
-  const searchable = useSearchable()
-  const setSearchOpen = useSearchDialog((s) => s.setOpen)
-  const searchKeys = shortcutKeys(useHotkeyBinding('searchSessions')).join(isMac ? '' : '+')
   const [renaming, setRenaming] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [archivedOpen, setArchivedOpen] = useState(false)
@@ -454,17 +447,22 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
   // 右键的那一行可能已经删掉了，找不到就不弹
   const menuSession = rowMenu?.kind === 'session' ? byId.get(rowMenu.id) : undefined
   const menuProject = rowMenu?.kind === 'project' ? projects.find((project) => project.id === rowMenu.id) : undefined
+  const composerPage = pathname === '/' || /^\/projects\/[^/]+\/?$/.test(pathname)
 
   return (
-    <Sidebar collapsible="icon" expandOnHover className="app-sidebar"
+    <>
+    <Sidebar collapsible="icon" className="app-sidebar" previewOpen={previewOpen} {...pointerHandlers}
       rail={<SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} />}>
-      <SidebarBrand>
-        {searchable && (
-          <Button variant="ghost" size="icon-sm" className="sidebar-search-toggle" aria-label={t('nav.search')} aria-haspopup="dialog" title={searchKeys ? `${t('nav.search')} (${searchKeys})` : t('nav.search')} onClick={() => setSearchOpen(true)}>
-            <HugeiconsIcon icon={Search01Icon} strokeWidth={2} />
-          </Button>
-        )}
-      </SidebarBrand>
+      <SidebarBrand compact={compact}>{!compact && <SidebarSearchButton />}</SidebarBrand>
+
+      <nav className="sidebar-compact-nav" aria-label={t('nav.home')}>
+        {compact && <SidebarSearchButton compact />}
+        <IconButtonTip label={[t('nav.newSession'), newSessionKeys].filter(Boolean).join(' · ')}>
+          <button type="button" aria-label={t('nav.newSession')} aria-current={composerPage ? 'page' : undefined} onClick={newSession}>
+            <HugeiconsIcon icon={MessageAdd02Icon} size={17} strokeWidth={1.65} />
+          </button>
+        </IconButtonTip>
+      </nav>
 
       {/* 新建会话与远程连接固定在列表上方，不跟着会话列表滚走 */}
       <SidebarGroup className="sidebar-section sidebar-navigation">
@@ -481,7 +479,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                 <HugeiconsIcon icon={ComputerIcon} size={16} strokeWidth={1.6} />
                 <span className="sidebar-remote-label">{t('nav.remoteConnection')}</span>
               </SidebarMenuButton>
-              <RemoteDeviceMark />
+              <RemoteDeviceMark platform={devicePlatform} />
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroupContent>
@@ -648,8 +646,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
             </Button>
           </div>
         )}
-        {/* 积分入口不再放在侧栏；积分页仍在设置对话框里 */}
-        <SidebarUserMenu />
+        <SidebarUserMenu compact={compact} />
       </SidebarFooter>
       <DropdownMenu open={rowMenuOpen && Boolean(menuSession || menuProject)} onOpenChange={(open) => setRowMenuOpen(open)}>
         <DropdownMenuContent anchor={rowMenu ? pointAnchor(rowMenu.x, rowMenu.y) : undefined} side="bottom" align="start" sideOffset={2} className="sidebar-popup">
@@ -738,6 +735,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
         </AlertDialogContent>
       </AlertDialog>
     </Sidebar>
+    </>
   )
 }
 

@@ -19,8 +19,11 @@ type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
   imageProcessing: imageProcessingEn,
-  deliverables: { more: 'More actions', actions: 'More actions: {{title}}', openFolder: 'Open folder', addToChat: 'Add to chat', label: 'Deliverables', count: 'Deliverables ({{count}})', showAll: 'View more deliverables ({{count}})', collapse: 'Collapse', remoteLoopback: 'This address is local to the execution device and cannot be opened from this remote window.' },
+  fileSelection: { lines: 'L{{lines}}', range: 'The complete range will be verified and attached when sent', unavailable: 'Cannot add a file selection right now', limit: 'Add up to {{count}} file selections per message' },
+  deliverables: { more: 'More actions', actions: 'More actions: {{title}}', openFolder: 'Open folder', showInFinder: 'Show in Finder', addToChat: 'Add to chat', label: 'Deliverables', count: 'Deliverables ({{count}})', showAll: 'View more deliverables ({{count}})', collapse: 'Collapse', remoteLoopback: 'This address is local to the execution device and cannot be opened from this remote window.' },
   quote: {
+    fileChanged: '“{{name}}” has changed. Nothing was sent.', fileUnverified: '“{{name}}” has no original fingerprint. Its original version cannot be verified. Nothing was sent.', useCurrent: 'Use current version this time', textOnly: 'Quote text only',
+    files: 'Referenced attachments', removeFile: 'Remove {{name}} from this quote', filesUnavailable: 'This runtime cannot reference original attachments. Update it or remove the attachments from the quote before sending.',
     label: 'Message quote', user: 'You', assistant: 'Assistant', excerpt: 'Excerpt',
     viewSource: 'Jump to source', remove: 'Remove quote',
     selection: 'Add to chat', selectionActions: 'Selected text actions', message: 'Quote message', return: 'Back to reading',
@@ -86,6 +89,7 @@ export default {
   workbench: {
     title: 'Workbench', tools: 'Tools', search: 'Search', forSession: 'Tools for {{title}}', browser: 'Browser', files: 'Files', canvas: 'Canvas', changes: 'Changes', terminal: 'Terminal',
     open: 'Open {{name}}', close: 'Close {{name}}', layout: 'Panel layout', grid: 'Grid', columns: 'Side by side', rows: 'Stacked',
+    conversation: 'Chat', closeConversation: 'Close chat', openConversation: 'Open chat',
     resize: 'Resize panels',
     empty: 'Choose tools at the top right to build your workbench', enableCanvas: 'Enable design canvas', enablingCanvas: 'Enabling…',
     canvasDescription: 'This task has no canvas yet. Enabling it switches to the design expert and keeps this conversation.',
@@ -141,6 +145,10 @@ export default {
     yesterday: 'Yesterday',
     week: 'Previous 7 days',
     older: 'Older',
+    switchTask: 'Switch tasks',
+    conversationList: 'Conversation list',
+    closeTaskTab: 'Close tab: {{name}}',
+    noUnarchived: 'No unarchived conversations',
     noSessions: 'No sessions yet. Start with "New session".',
     rename: 'Rename',
     renameTitle: 'Rename session',
@@ -244,7 +252,7 @@ export default {
     awaitingApproval: 'Needs approval',
     awaitingInput: 'Needs a reply',
   },
-  notifications: { success: 'Task completed', approval: 'Confirmation needed', input: 'Your answer is needed', error: 'Task failed', open: 'View conversation', answer: 'Go to answer' },
+  notifications: { title: 'Notifications', pending: 'Notifications ({{count}})', empty: 'No pending conversation notifications', success: 'Task completed', approval: 'Confirmation needed', input: 'Your answer is needed', error: 'Task failed', open: 'View conversation', answer: 'Go to answer' },
   errors: {
     modelConnectionReset: 'Connection to the model service was lost. Try again shortly.', modelRetriesExhausted: 'The model request failed after several retries.',
     listSeparator: ', ',
@@ -458,6 +466,7 @@ export default {
     thinkingDepth: 'Thinking depth',
     thinkingHint: 'Deeper is slower but more thorough',
     modelLocked: 'A task is running. Switch models or thinking depth after it finishes.',
+    modelSwitched: 'Switched model from {{from}} to {{to}}',
     expandMessage: 'Show more', collapseMessage: 'Show less',
     search: {
       label: 'Search this conversation', placeholder: 'Search this conversation…', hint: 'Search messages and tool calls; select a result to jump',
@@ -521,6 +530,7 @@ export default {
     plan: 'Plan',
     empty: 'No messages in this session yet',
     loading: 'Loading…',
+    restoringHistory: 'Restoring conversation history…',
     notFound: 'Session not found or deleted',
     context: 'Context',
     contextCompactHint: 'Make room for more conversation',
@@ -557,6 +567,9 @@ export default {
   tools: {
     batchCall: 'Batch call',
     targetSeparator: ', ',
+    scheduleListSeparator: ', ',
+    scheduleListMore: '{{names}} ({{total}} tasks in total)',
+    scheduleListCount: '{{total}} tasks in total',
     actions: {
       command: 'Run command', read: 'Read file', write: 'Write file', edit: 'Edit file', patch: 'Apply changes', editNotebook: 'Edit notebook',
       glob: 'Find files', grep: 'Search content', code: 'Inspect code', agent: 'Delegate task', taskUpdate: 'Update task', taskOutput: 'View task result', taskStop: 'Stop task',
@@ -565,6 +578,7 @@ export default {
       sendMessage: 'Send agent message', sendUserMessage: 'Send message', workflow: 'Run workflow', enterWorktree: 'Create worktree', exitWorktree: 'Leave worktree',
       memoryRead: 'Read memory', memoryWrite: 'Save memory', memorySearch: 'Search memory', memoryDelete: 'Delete memory',
       commandBackground: 'Run command in background', agentBackground: 'Delegate background task', agentResume: 'Resume sub-agent', schedule: 'Schedule task', scheduleList: 'List scheduled tasks', scheduleDelete: 'Delete scheduled task',
+      scheduleListEmpty: 'List scheduled tasks (no tasks)',
       report: 'Report findings', structured: 'Organize results', executeCode: 'Run program', other: 'Use tool',
     },
     fields: {
@@ -624,7 +638,7 @@ export default {
     noSavedProjects: 'No saved projects yet',
     pickOtherFolder: 'Choose another folder…',
     placeholder: 'Describe your task, or type / to use a skill…',
-    placeholderMention: 'Describe your task, type / to use a skill, @ to reference a file…',
+    placeholderMention: 'Describe your task, type / to use a skill, @ to add a reference…',
     keyboardHint: '{{shortcut}} to send · Shift Enter for a new line',
     recallHint: '↑ Browse input history · Enter to send',
     historyHint: 'History {{index}}/{{count}} · ↑ Older · ↓ Newer',
@@ -646,8 +660,8 @@ export default {
     removeAttachment: 'Remove {{name}}',
     attachmentHint: 'Add images, documents or other files. Dragging and pasting are also supported.',
     mention: {
-      title: 'Reference a file', pickHint: '↑↓ Select · Enter Insert · Folders open', menuItem: 'Reference file', hint: 'Insert @ at the cursor to search and reference a workspace file or folder',
-      empty: 'No matching files', failed: 'Search failed', truncated: 'Workspace is large; only the first {{count}} items are indexed',
+      browser: 'Browser', builtin: 'Built-in browser', stale: '“{{name}}” is unavailable or has changed. Select it again.', title: 'References', pickHint: '↑↓ Select · Enter Insert · Folders open', menuItem: 'Add a reference', hint: 'Type @ to search the available references',
+      empty: 'No matching references', failed: 'File search failed', truncated: 'Workspace is large; only the first {{count}} items are indexed',
     },
     dropFiles: 'Drop to add files',
     attachmentDesktop: 'Use the desktop app to attach local files',
@@ -729,10 +743,17 @@ export default {
     previewObscured: 'Preview temporarily hidden. Close the overlay to resume.',
     title: 'Workspace', toggle: 'Toggle workspace', open: 'Open workspace', close: 'Collapse workspace', canvas: 'Canvas', surfaces: 'Main view',
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
+    openFileTabs: 'Open files', closeFileTab: 'Close file tab: {{name}}',
     browser: {
       expandTabs: 'Show tabs ({{count}})', collapseTabs: 'Show tools ({{count}} tabs)', showTools: 'Back to tools',
       tabs: 'Browser tabs', emptyTab: 'New tab', closeTab: 'Close tab: {{title}}', copyLink: 'Copy link', copiedLink: 'Link copied', capture: 'Capture screenshot', copiedCapture: 'Screenshot copied to clipboard', download: 'Download',
-      open: 'Open browser', close: 'Collapse browser', address: 'URL or local file path', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab', more: 'More', importCookies: 'Import local cookies', viewSource: 'View source',
+      open: 'Open browser', close: 'Collapse browser', address: 'URL or local file path', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab', more: 'More', importCookies: 'Import sign-in from Chrome for this site', viewSource: 'View source',
+      cookieImport: {
+        offer: 'Choose a Chrome profile to import from, or sign in on the page.', scope: 'Import only cookies for {{site}}, not passwords or browsing history. This changes the site’s sign-in state for this app account and may affect other chats.', source: 'Chrome profile', select: 'Select a profile', confirm: 'Confirm import', refresh: 'Refresh this page', refreshUnavailable: 'Could not confirm that the original page refreshed. Check the page; your import result is still available.',
+        loading: 'Looking for Chrome profiles…', importing: 'Importing cookies for this site…', noProfiles: 'No Chrome profiles found. You can sign in on this page.', profilesFailed: 'Could not read Chrome profiles. Retry or sign in on this page.', profileGone: 'The selected profile is no longer available. Select a profile again.',
+        busy: 'This import did not start because another import was handling this site when you confirmed. No data was written by this attempt. It will not retry automatically.', interrupted: 'The import did not finish normally, but cookies were already written. Check which account is signed in before importing again.',
+        failed: 'Could not import site data from this profile. Retry or sign in on this page.', unavailable: 'This profile has no importable data for this site. You can sign in on this page.', partial: 'Some cookies could not be imported. Refresh when ready to check your sign-in status.', imported: 'Site cookies imported. Refresh when ready to check your sign-in status.',
+      },
       empty: 'Browse a page or preview your project', hint: 'Enter a URL or the full path to a local HTML file.', shownOnCanvas: 'The browser is open in the canvas area. Switch back to the canvas to show it here again.',
       errors: { host: 'Browser connection failed. Restart the desktop app and try again.', url: 'Enter a valid web URL, local file URL, or absolute file path.', load: 'Could not load this page. Check the URL or start the local server.', external: 'Could not open this page in the system browser. The built-in page is unchanged.' },
       inspiration: {

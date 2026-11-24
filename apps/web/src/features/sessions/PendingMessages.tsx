@@ -20,13 +20,21 @@ import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
+import { browserDisplay } from './browser-mentions'
 import { MessageQuoteCard } from './MessageQuote'
-import { submittingMessage } from './transcript'
+import { FileSelectionCard } from './FileSelectionCard'
+import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
+import type { LocalSubmission } from './types'
+import { formatBytes } from '@/shared/bytes'
+import { submittingMessage, submissionUpload } from './transcript'
 import './pending-messages.css'
 
 interface Props {
   sessionId: string
   queue?: SessionQueueSnapshot
+  local?: LocalSubmission
+  creationPreview?: boolean
+  directId?: string
   error?: string
   disabled: boolean
   /** 本轮进行中：立即发送会插入本轮，而不是开新一轮 */
@@ -34,14 +42,15 @@ interface Props {
   onAction(request: SessionQueueRequest): Promise<void>
   onEdit(message: QueuedMessage): void
   onViewQuoteSource?(quote: MessageQuote): void
+  onOpenWorkspaceFile?: OpenWorkspaceFile
 }
 
-export function PendingMessages({ sessionId, queue, error, disabled, running, onAction, onEdit, onViewQuoteSource }: Props) {
+export function PendingMessages({ sessionId, queue, local, creationPreview, directId, error, disabled, running, onAction, onEdit, onViewQuoteSource, onOpenWorkspaceFile }: Props) {
   const { t } = useTranslation()
   const [pending, setPending] = useState(false)
   const inFlight = useRef(false)
   const [collapsed, setCollapsed] = useState(false)
-  const submitting = submittingMessage(queue)
+  const submitting = submittingMessage(queue, [], creationPreview, directId)
   // 引擎已接收的插入消息移到消息流末尾展示（见 TranscriptView 的 PendingSteer），不再占着待发送列表
   const messages = (queue?.messages ?? []).filter(message => message !== submitting && !(message.steer?.state === 'pending' && message.id !== queue?.submittingId))
   const locked = disabled || pending
@@ -62,8 +71,14 @@ export function PendingMessages({ sessionId, queue, error, disabled, running, on
     canMove: id => !messages.find(message => message.id === id)?.steer && !queue?.editingIds?.includes(id) && queue?.submittingId !== id && queue?.dispatchingId !== id,
     onMove: (id, beforeId) => { void act({ sessionId, action: 'move', id, beforeId }) },
   })
-  if (!messages.length && !error) return null
+  if (!messages.length && !error && !local) return null
+  const upload = local && submissionUpload(local)
   return <section className="pending-messages" aria-label={t('session.queue.title')}>
+    {local && <div className="pending-item" role="status"><Spinner className="size-3" /><div className="pending-content">
+      <p className="pending-text">{browserDisplay(local.text) || local.attachments.map(file => file.name).join(' · ')}</p>
+      {!!local.fileSelections?.length && <div className="pending-files composer-attachments attachment-grid">{local.fileSelections.map((s, i) => <FileSelectionCard key={i} selection={s} />)}</div>}
+      <span className="pending-state">{upload ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { ...upload, sent: formatBytes(upload.sent), total: formatBytes(upload.total) }) : t('session.queue.submitting')}</span>
+    </div></div>}
     {messages.length > 0 && <div className="pending-header">
       <button type="button" className="pending-title" aria-expanded={!collapsed} onClick={() => { reorder.reset(); setCollapsed(value => !value) }}>
         {t('session.queue.title')}<span className="pending-count">{messages.length}</span><HugeiconsIcon icon={ArrowDown01Icon} size={11} className={collapsed ? '-rotate-90' : ''} />
@@ -88,10 +103,12 @@ export function PendingMessages({ sessionId, queue, error, disabled, running, on
           <ListDropIndicator placement={reorder.placement(message.id)} />
           <span className="pending-grip" draggable={handle.draggable} title={t('session.queue.reorderHint')} aria-hidden="true">{submitting ? <Spinner className="size-3" /> : <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />}</span>
           <div className="pending-content">
-            {message.text && <p className="pending-text" title={message.text}>{message.text}</p>}
+            {message.text && <p className="pending-text" title={browserDisplay(message.text)}>{browserDisplay(message.text)}</p>}
             {(quotes.length > 0 || message.attachments.length > 0) && <div className="pending-files composer-attachments attachment-grid">
               {quotes.map((quote, index) => <div key={'quote:' + index}><MessageQuoteCard compact quote={quote} onViewSource={onViewQuoteSource} /></div>)}
-              {message.attachments.map(file => <span key={file.path} className="attachment-card" data-attachment-kind={file.browserAnnotation ? 'annotation' : file.isImage ? 'image' : 'file'} title={file.name}>
+              {message.attachments.map(file => file.fileSelection
+                ? <FileSelectionCard key={file.path} selection={file.fileSelection} onOpenSnapshot={onOpenWorkspaceFile && (() => onOpenWorkspaceFile(file.path, { label: file.name, fileRef: file.fileRef, mode: 'content' }))} />
+                : <span key={file.path} className="attachment-card" data-attachment-kind={file.browserAnnotation ? 'annotation' : file.isImage ? 'image' : 'file'} title={file.name}>
                 {file.browserAnnotation
                   ? <BrowserAnnotationAttachment annotation={file.browserAnnotation} source={{ kind: 'workspace', sessionId, path: file.path, fileRef: file.fileRef }} />
                   : <><span className="attachment-card-preview">{file.isImage

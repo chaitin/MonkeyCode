@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `client-theme.schema.json`：服务端皮肤 v1 的 JSON Schema，约束主题版本、完整明暗色板及各角色允许的色值。
+
 - `methods.json`：登记设备默认资源单项修改。由协议方法表生成的 ACP 扩展参数与方向约定，包含账号云电脑镜像查询与创建的可选 image_id、账号知识库图标及正文图片、读写授权与文档方法（含重学、移动与批量操作）及全部可访问库的 all 查询、会话目标控制、可清除的默认 Token 预算、已读标记及只登记观察者的会话订阅；包含默认凭证的独立写入方法。 包含本机专家导入进度通知。 配置同步可选 kind 指定类别。
 - `capability-manifest.schema.json`：生成的能力清单 JSON Schema。
 - `device-identity.schema.json`：生成的设备身份结构，要求 server/user/machine 完整。

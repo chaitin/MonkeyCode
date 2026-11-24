@@ -18,8 +18,8 @@ import (
 // ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
 const ReplayVersion = 11
 
-// SchemaVersion 是检查点版本；版本 10 补全会话任务名称，保留版本 9 的引用快照与此前历史投影规则。
-const SchemaVersion = 10
+// 版本 12 从原始事件重建定时任务短正文，修正旧索引中被时间或网址冒号截断的内容。
+const SchemaVersion = 12
 
 // ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。
 type ToolFilter = engine.ToolFilter
@@ -101,6 +101,13 @@ type ExpertSwitchIntent struct {
 	Preferences      ResourcePreferences       `json:"preferences"`
 }
 
+// ModelSwitch 记录切换当时的展示名，不依赖之后的模型目录，也不写入引擎对话。
+type ModelSwitch struct {
+	At   int64  `json:"at"`
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 // SessionInfo 是会话 meta 里的会话身份、选项与派生状态。
 type SessionInfo struct {
 	Goal                        json.RawMessage      `json:"goal"`
@@ -114,6 +121,7 @@ type SessionInfo struct {
 	Pinned                      bool                 `json:"pinned,omitempty"`
 	ArchivedAt                  string               `json:"archivedAt,omitempty"`
 	Model                       string               `json:"model,omitempty"`
+	ModelSwitches               []ModelSwitch        `json:"modelSwitches,omitempty"`
 	Thinking                    *Thinking            `json:"thinking"`
 	PendingExpertSwitch         *ExpertSwitchIntent  `json:"pendingExpertSwitch,omitempty"`
 	ExpertID                    string               `json:"expertId,omitempty"`
@@ -149,6 +157,8 @@ type SessionInfo struct {
 	MediaVideoModelID string `json:"mediaVideoModelId,omitempty"`
 	// Design 是旧版本设计会话的字段，读取时迁成 capabilities.design
 	Design map[string]any `json:"design,omitempty"`
+	// 首条输入的有界预览随元数据持久化，侧栏不需要订阅消息。
+	Card *CardPreview `json:"card,omitempty"`
 }
 
 // Clone 深拷贝（JSON 往返），与 infoFrom 的拷贝语义一致。
@@ -220,6 +230,8 @@ func migrateToolFilter(filter ToolFilter) ToolFilter {
 
 // Part 是消息里的一段：text / thought / tool_call / file / compaction / error / history_notice / canvas_node。
 type Part struct {
+	FileSelection     *SourceSelection   `json:"fileSelection,omitempty"`
+	OriginalSHA256    string             `json:"originalSha256,omitempty"`
 	BrowserAnnotation *BrowserAnnotation `json:"browserAnnotation,omitempty"`
 	Type              string             `json:"type"`
 	Text              *string            `json:"text,omitempty"`
@@ -259,6 +271,7 @@ type Origin struct {
 }
 
 type Message struct {
+	DeferredSteps  int             `json:"deferredSteps,omitempty"` // 仅在出站阅读页设置，不写入 replay。
 	TurnID         string          `json:"turnId,omitempty"`
 	Quote          *MessageQuote   `json:"quote,omitempty"`
 	Quotes         []*MessageQuote `json:"quotes,omitempty"`
@@ -276,8 +289,12 @@ type Message struct {
 }
 
 type ToolCall struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ScheduleList    *ScheduleListSummary `json:"scheduleList,omitempty"`    // 阅读页只带前两项及总数。
+	ScheduleEmpty   bool                 `json:"scheduleEmpty,omitempty"`   // 查询确实返回空列表，仅用于出站阅读页。
+	SchedulePreview string               `json:"schedulePreview,omitempty"` // 仅用于出站阅读页。
+	DeferredDetail  bool                 `json:"deferredDetail,omitempty"`
+	ID              string               `json:"id"`
+	Name            string               `json:"name"`
 	// ParentToolCallID 指向代码模式里发起这次内层调用的 ExecuteCode；普通工具调用为空。
 	ParentToolCallID string          `json:"parentToolCallId,omitempty"`
 	Title            string          `json:"title"`
@@ -366,6 +383,7 @@ func (e *Event) validatedMethod() (string, bool) {
 
 // HistoryPage 是 _monkeyai/session/messages 的一页。
 type HistoryPage struct {
+	ReadingPage bool                 `json:"readingPage,omitempty"`
 	Deliveries  []Delivery           `json:"deliveries,omitempty"`
 	Session     *SessionInfo         `json:"session"`
 	Messages    []*Message           `json:"messages"`
@@ -403,6 +421,12 @@ func (s *SessionInfo) GoalSummary() *GoalSummary {
 	return &summary
 }
 
+// CardPreview 是侧栏卡片需要的首条用户输入，只含短正文和附件名。
+type CardPreview struct {
+	Text        string   `json:"text,omitempty"`
+	Attachments []string `json:"attachments,omitempty"`
+}
+
 // Summary 是会话列表里的一条。
 type Summary struct {
 	ExpertID              string
@@ -424,6 +448,7 @@ type Summary struct {
 	Parent                *Parent
 	Agent                 *Agent
 	Capabilities          *map[string]map[string]any
+	Card                  *CardPreview
 }
 
 // IsInfrastructureTool 判断是不是引擎的基础设施工具（不能出现在内置工具过滤里）。

@@ -16,8 +16,11 @@ import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
   imageProcessing: imageProcessingZh,
-  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openFolder: '打开文件夹', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
+  fileSelection: { lines: '第 {{lines}} 行', range: '发送时核对文件版本并引用完整选段', unavailable: '当前无法添加文件选段', limit: '一次最多引用 {{count}} 个文件选段' },
+  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openFolder: '打开文件夹', showInFinder: '在访达中显示', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
   quote: {
+    fileChanged: '「{{name}}」的内容已更改，本次尚未发送。', fileUnverified: '「{{name}}」没有原始指纹，无法确认是否为原版。本次尚未发送。', useCurrent: '本次使用当前版本', textOnly: '仅引用文字',
+    files: '引用的原附件', removeFile: '从引用中移除 {{name}}', filesUnavailable: '当前执行端不支持引用原附件。请更新执行端，或移除附件引用后发送。',
     label: '消息引用', user: '你', assistant: '助手', excerpt: '选段',
     viewSource: '跳转原文', remove: '移除引用',
     selection: '添加到对话', selectionActions: '选中文字操作', message: '引用消息', return: '返回阅读位置',
@@ -83,6 +86,7 @@ export default {
   workbench: {
     title: '工作台', tools: '工具', search: '搜索', forSession: '{{title}}的工具', browser: '浏览器', files: '文件', canvas: '画布', changes: '变更', terminal: '终端',
     open: '打开{{name}}', close: '关闭{{name}}', layout: '面板布局', grid: '网格排列', columns: '左右排列', rows: '上下排列',
+    conversation: '对话', closeConversation: '关闭对话', openConversation: '打开对话',
     resize: '调整面板大小',
     empty: '从右上角选择工具，组合你的工作台', enableCanvas: '启用设计画布', enablingCanvas: '正在启用…',
     canvasDescription: '此任务尚未启用画布。启用后将切换到设计专家，并保留当前对话。',
@@ -138,6 +142,10 @@ export default {
     yesterday: '昨天',
     week: '过去 7 天',
     older: '更早',
+    switchTask: '任务切换',
+    conversationList: '对话列表',
+    closeTaskTab: '关闭「{{name}}」页签',
+    noUnarchived: '暂无未归档的对话',
     noSessions: '还没有会话，从"新建会话"开始。',
     rename: '重命名',
     renameTitle: '重命名会话',
@@ -232,7 +240,7 @@ export default {
   // 桌面端的右键菜单（Electron 不带默认菜单）
   edit: { undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴', selectAll: '全选', copyLink: '复制链接地址', openLink: '在浏览器中打开链接', copyImage: '复制图片' },
   status: { created: '未开始', running: '执行中', idle: '空闲', success: '已完成', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
-  notifications: { success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话', answer: '前往回答' },
+  notifications: { title: '通知', pending: '通知，{{count}} 条待查看', empty: '暂无待查看的会话通知', success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话', answer: '前往回答' },
   errors: {
     modelConnectionReset: '模型服务连接中断，请稍后重试。', modelRetriesExhausted: '模型请求多次重试后仍未成功。',
     listSeparator: '、',
@@ -437,6 +445,7 @@ export default {
     thinkingDepth: '思考深度',
     thinkingHint: '越深越慢，考虑越周全',
     modelLocked: '任务执行中，结束后才能切换模型和思考深度',
+    modelSwitched: '切换模型：从 {{from}} 切换到了 {{to}}',
     expandMessage: '展开全文', collapseMessage: '收起',
     search: {
       label: '搜索当前对话', placeholder: '搜索当前对话…', hint: '搜索全部消息和工具调用，选择结果后跳转',
@@ -500,6 +509,7 @@ export default {
     plan: '计划',
     empty: '这个会话还没有消息',
     loading: '正在加载…',
+    restoringHistory: '正在恢复会话历史…',
     notFound: '会话不存在或已被删除',
     context: '上下文',
     contextCompactHint: '释放上下文空间，继续对话',
@@ -536,6 +546,9 @@ export default {
   tools: {
     batchCall: '批量执行',
     targetSeparator: '，',
+    scheduleListSeparator: '、',
+    scheduleListMore: '{{names}}（等 {{total}} 个任务）',
+    scheduleListCount: '共 {{total}} 个任务',
     actions: {
       command: '执行命令', read: '读取文件', write: '写入文件', edit: '修改文件', patch: '应用修改', editNotebook: '修改笔记本',
       glob: '查找文件', grep: '搜索内容', code: '查看代码信息', agent: '委派任务', taskUpdate: '更新任务', taskOutput: '查看任务结果', taskStop: '停止任务',
@@ -544,6 +557,7 @@ export default {
       sendMessage: '发送协作消息', sendUserMessage: '发送消息', workflow: '执行工作流', enterWorktree: '创建独立工作区', exitWorktree: '退出独立工作区',
       memoryRead: '读取记忆', memoryWrite: '保存记忆', memorySearch: '搜索记忆', memoryDelete: '删除记忆',
       commandBackground: '后台运行命令', agentBackground: '后台委派任务', agentResume: '唤醒子代理', schedule: '创建定时任务', scheduleList: '查看定时任务', scheduleDelete: '删除定时任务',
+      scheduleListEmpty: '查看定时任务（暂无任务）',
       report: '汇报发现', structured: '整理结果', executeCode: '运行程序', other: '调用工具',
     },
     fields: {
@@ -602,7 +616,7 @@ export default {
     noSavedProjects: '暂无已创建的项目',
     pickOtherFolder: '选择其他文件夹…',
     placeholder: '描述任务，或输入 / 使用技能…',
-    placeholderMention: '描述任务，输入 / 使用技能，@ 引用文件…',
+    placeholderMention: '描述任务，输入 / 使用技能，@ 添加引用…',
     keyboardHint: '{{shortcut}} 发送 · Shift Enter 换行',
     recallHint: '↑ 浏览输入历史 · Enter 发送',
     historyHint: '历史 {{index}}/{{count}} · ↑ 更早 · ↓ 更新',
@@ -624,8 +638,8 @@ export default {
     removeAttachment: '移除 {{name}}',
     attachmentHint: '添加图片、文档或其他文件，支持拖入或粘贴',
     mention: {
-      title: '引用文件', pickHint: '↑↓ 选择 · Enter 插入 · 选中目录可继续进入', menuItem: '引用文件', hint: '在光标处插入 @，搜索并引用工作区里的文件或目录',
-      empty: '没有匹配的文件', failed: '搜索失败', truncated: '工作区太大，只索引了前 {{count}} 项',
+      browser: '浏览器', builtin: '内置浏览器', stale: '「{{name}}」已不可用或已变化，请重新选择。', title: '引用', pickHint: '↑↓ 选择 · Enter 插入 · 选中目录可继续进入', menuItem: '添加引用', hint: '在光标处插入 @，搜索可引用的内容',
+      empty: '没有匹配的引用', failed: '文件搜索失败', truncated: '工作区太大，只索引了前 {{count}} 项',
     },
     dropFiles: '松开以添加文件',
     attachmentDesktop: '请在桌面端添加本地文件',
@@ -707,10 +721,17 @@ export default {
     previewObscured: '预览暂时隐藏，关闭弹层后恢复。',
     title: '工作区', toggle: '打开或关闭工作区', open: '打开工作区', close: '收起工作区', canvas: '画布', surfaces: '主展示区',
     tabs: { browser: '浏览器', terminal: '终端', files: '文件', changes: '变更' },
+    openFileTabs: '已打开的文件', closeFileTab: '关闭文件页签：{{name}}',
     browser: {
       expandTabs: '显示标签页（{{count}}）', collapseTabs: '显示工具导航（{{count}} 个标签）', showTools: '返回工具导航',
       tabs: '浏览器标签页', emptyTab: '新标签页', closeTab: '关闭标签页：{{title}}', copyLink: '复制链接', copiedLink: '已复制链接', capture: '截图', copiedCapture: '截图已保存到剪贴板', download: '下载',
-      open: '打开浏览器', close: '收起浏览器', address: '网址或本地文件路径', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开', newTab: '新建标签页', more: '更多', importCookies: '导入本机 Cookie', viewSource: '查看源码',
+      open: '打开浏览器', close: '收起浏览器', address: '网址或本地文件路径', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开', newTab: '新建标签页', more: '更多', importCookies: '从 Chrome 导入此网站的登录状态', viewSource: '查看源码',
+      cookieImport: {
+        offer: '选择 Chrome 配置后再导入，也可以直接在网页上登录。', scope: '仅导入适用于 {{site}} 的 Cookie，不导入密码或浏览历史。同一账号下，其他对话访问这个网站时也可能切换登录身份。', source: 'Chrome 配置', select: '请选择配置', confirm: '确认导入', refresh: '刷新此页', refreshUnavailable: '未能确认原页面已刷新。请先查看页面，导入结果仍保留。',
+        loading: '正在查找 Chrome 配置…', importing: '正在导入此网站的 Cookie…', noProfiles: '没有找到可用的 Chrome 配置。你可以直接在此页登录。', profilesFailed: '无法读取 Chrome 配置。你可以重试或直接在此页登录。', profileGone: '所选配置已不可用。请重新选择。',
+        busy: '本次未导入：确认时已有其他导入在处理此网站。本次没有写入数据，也不会自动重试。', interrupted: '导入未正常完成，但已有 Cookie 写入。请先核对网站当前登录的账号，再决定是否重新导入。',
+        failed: '无法导入此配置的网站数据。你可以重试或直接在此页登录。', unavailable: '此配置没有可导入到该网站的数据。你可以直接在此页登录。', partial: '部分 Cookie 未能导入。准备好后，可刷新此页查看登录状态。', imported: '已导入此网站的 Cookie。准备好后，可刷新此页查看登录状态。',
+      },
       empty: '在这里打开网页或预览项目', hint: '输入网址或本地 HTML 的完整路径。', shownOnCanvas: '浏览器正在画布区域打开。切回「画布」后，这里会继续显示。',
       errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的网址、本地文件地址或完整文件路径。', load: '页面加载失败，请检查网址或确认本地服务已启动。', external: '无法在系统浏览器中打开此页面，内置页面不受影响。' },
       inspiration: {

@@ -11,6 +11,8 @@
 .workspace-terminal-tabs .design-browser-tab-main { flex: 1; }
 .workspace-terminal-tabs .design-browser-tab-main small { color: var(--muted-foreground); font-size: var(--text-xs); white-space: nowrap; }
 .workspace-terminal-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
+.workbench-pane-actions > .workspace-terminal-actions { order: -1; }
+.window-terminal-strip .design-browser-tab-main small { flex: none; font-size: var(--text-xs); color: var(--muted-foreground); }
 .workspace-terminal-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted-foreground); font-size: var(--text-sm); }
 .workspace-terminal { background: #ffffff; }
 .workspace-terminal[data-dark] { background: #151515; }

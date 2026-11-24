@@ -34,11 +34,12 @@ import { usePrefs, type Theme } from '@/shared/prefs/store'
 import { revealTheme, themeRevealOrigin } from '@/shared/theme/theme-transition'
 import { notifyError } from '@/shared/notify-error'
 import { DeviceSwitcher } from './DeviceSwitcher'
+import { IconButtonTip } from '@/shared/ui/IconButtonTip'
 
 const ACCOUNT_THEMES: Theme[] = ['light', 'dark', 'century-blue', 'textured-gray', 'system']
 
 // 更新统一收在账号菜单，头像红点提示新版本；右端齿轮直达设置。
-export function SidebarUserMenu() {
+export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const account = useAuth((s) => s.account)
@@ -59,6 +60,7 @@ export function SidebarUserMenu() {
   const masked = useIdentityMasked()
   const displayName = (value: string) => (masked ? maskName(value) : value)
   const name = account ? displayName(account.user.name) : t('settings.account.notLoggedIn')
+  const accountMenuLabel = [name, t('nav.accountMenu'), update && t('settings.updates.available', { version: update.version })].filter(Boolean).join(' · ')
   const label = account ? accountLabel(account) : null
   // 第二行是账号标识：邮箱，没有邮箱就给服务器域名。团队名顶部品牌区已经有了，这里不重复
   const email = account?.user.email ?? ''
@@ -78,11 +80,24 @@ export function SidebarUserMenu() {
   // 登录流程的错误文案在 hook 里，这里没有设置页那块常驻的错误区域，用通知顶上
   useEffect(() => { if (signIn.error) toast.error(signIn.error) }, [signIn.error])
 
+  const shortcuts = (
+    <span className="sidebar-user-tail">
+      <PhonePairingButton compact={compact} />
+      <IconButtonTip label={t('nav.settings')} side={compact ? 'right' : 'top'}>
+        <button type="button" className={cn('sidebar-user-settings', settingsOpen && 'is-active')} aria-label={t('nav.settings')}
+          aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
+          <HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={1.6} />
+        </button>
+      </IconButtonTip>
+    </span>
+  )
   return (
     <SidebarMenu>
       <SidebarMenuItem className="sidebar-user" data-menu-open={menuOpen || undefined}>
+        {compact && shortcuts}
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="sidebar-user-button" aria-label={update ? `${t('nav.accountMenu')} · ${t('settings.updates.available', { version: update.version })}` : t('nav.accountMenu')} title={detail || undefined} />}>
+          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="sidebar-user-button" aria-label={accountMenuLabel}
+            tooltip={compact ? { children: name || t('nav.accountMenu'), hidden: menuOpen, sideOffset: 8 } : undefined} title={!compact && detail || undefined} />}>
             <span className="relative shrink-0">
               <AccountAvatar user={masked ? null : account?.user} server={account?.server ?? null} className="sidebar-user-avatar" aria-hidden="true" />
               <UpdateBadge status={updateStatus} className="absolute top-0 right-0 ring-2 ring-sidebar" />
@@ -175,21 +190,7 @@ export function SidebarUserMenu() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {/* 行尾齿轮直达设置；更新操作统一在账号菜单里。 */}
-        <span className="sidebar-user-tail">
-          <PhonePairingButton />
-          <button
-            type="button"
-            className={cn('sidebar-user-settings', settingsOpen && 'is-active')}
-            aria-label={t('nav.settings')}
-            title={t('nav.settings')}
-            aria-haspopup="dialog"
-            aria-expanded={settingsOpen}
-            onClick={() => openSettings()}
-          >
-            <HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={1.6} />
-          </button>
-        </span>
+        {!compact && shortcuts}
         {/* 和设置页账号分区同一套确认文案：有凭证是“切换”，没凭证要开浏览器“重新登录” */}
         <AlertDialog open={switching !== null} onOpenChange={(open) => !open && setSwitching(null)}>
           <AlertDialogContent>

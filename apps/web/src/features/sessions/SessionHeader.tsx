@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖会话摘要、任务状态、页面标题与调用方提供的工作区回调。
- * [OUTPUT]: 提供 SessionHeader，展示标题、状态、子任务和当前会话的纯图标工具入口；对话常驻，不提供收起对话的按钮。
+ * [INPUT]: 依赖会话摘要、任务状态、页面标题与页面传入的工具和关闭入口。
+ * [OUTPUT]: 提供 SessionHeader，展示标题、状态、子任务和当前会话的纯图标工具入口；关闭对话的叉排在页头最右侧，不盖住子任务。
  * [POS]: 会话头部展示层；面板可用性由页面决定，不自行选择执行设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,7 @@ import { SubagentMenu } from './SubagentMenu'
 interface SessionHeaderProps {
   session: Pick<SessionView, 'id' | 'title' | 'cwd' | 'isDefaultWorkspace' | 'status' | 'ask' | 'question' | 'files' | 'tasks'>
   tools?: ReactNode
+  closeAction?: ReactNode
   projectName?: string
   awaitingInput?: boolean
   /** 右栏浏览器、工作区的状态与入口；由页面接线，头部不直接依赖工作区 feature */
@@ -28,7 +29,7 @@ interface SessionHeaderProps {
   sidebarTrigger?: boolean
 }
 
-export function SessionHeader({ session, projectName, awaitingInput = false, browser, workspace, tools, sidebarTrigger = true }: SessionHeaderProps) {
+export function SessionHeader({ session, projectName, awaitingInput = false, browser, workspace, tools, closeAction, sidebarTrigger = true }: SessionHeaderProps) {
   const { t } = useTranslation()
   const folderName = session.isDefaultWorkspace ? '' : session.cwd.split(/[\\/]/).filter(Boolean).pop() || session.cwd
   const title = session.title || folderName || t('nav.newSession')
@@ -55,6 +56,7 @@ export function SessionHeader({ session, projectName, awaitingInput = false, bro
         {!tools && workspace && <Button variant="ghost" size="sm" className="session-header-action gap-1.5 text-sm text-muted-foreground" onClick={workspace.toggle} aria-expanded={workspace.visible} aria-label={t(workspace.visible ? 'workspace.close' : 'workspace.open')} title={t(workspace.visible ? 'workspace.close' : 'workspace.open')}>
           <HugeiconsIcon icon={SidebarRightIcon} size={16} aria-hidden="true" /><span className="session-header-action-label">{t('workspace.title')}</span>
         </Button>}
+        {closeAction}
       </>}>
       <SessionStatusBadge status={status} />
     </PageHeader>

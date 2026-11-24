@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供批注原标签只读定位及 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、文档就绪后的批注与键盘接管及下载文件名去重与授权下载跟踪；当前页外部打开复核会话、真实路径与 HTML 类型。 原生视口保留工具栏下方直角与底部圆角。
+ * [OUTPUT]: 提供批注原标签只读定位及 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、文档就绪后的批注与键盘接管及下载文件名去重与授权下载跟踪；登录导入绑定已确认的主文档，读取前按账号与站点互斥，返回已写入后的中断状态；当前页外部打开复核会话、真实路径与 HTML 类型。 原生视口保留工具栏下方直角与底部圆角。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图及独立可信批注浮层；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { getDomain } from 'tldts'
 import { basename, extname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { WorkspaceOwner } from './workbench-owner'
@@ -123,6 +124,7 @@ export class BrowserHost {
   private downloadSessions = new Set<string>()
   private downloadPaths = new Set<string>()
   private automationDownloads = new EmbeddedDownloads()
+  private readonly chromeImportLocks = new Set<string>()
   constructor(options: Partial<BrowserHostOptions> = {}) {
     this.options = { ...defaultOptions, ...options }
   }
@@ -284,7 +286,7 @@ export class BrowserHost {
     // 后台页不挂载，但必须有可布局的视口；零尺寸会让正常的填写和点击都被判为不可交互。
     const [width, height] = owner.getContentSize()
     view.setBounds({ x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, height) })
-    const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, documentReady: false, canGoBack: false, canGoForward: false } }
+    const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, tabInstanceId: randomUUID(), url: 'about:blank', title: '', loading: false, documentReady: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     const contents = view.webContents
     contents.on('destroyed', () => {
@@ -295,6 +297,7 @@ export class BrowserHost {
     // 页面脚本的延迟导航在工具返回之后仍会抢原生焦点，不能只在命令完成时补救。
     contents.on('did-start-navigation', (details, _url, inPlace, mainFrame) => {
       if (details.isMainFrame ?? mainFrame) {
+        page.state.documentId = undefined
         page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
         if (!(details.isSameDocument ?? inPlace)) page.state.documentReady = false
       }
@@ -321,9 +324,17 @@ export class BrowserHost {
       send()
     })
     contents.on('dom-ready', () => { page.state.documentReady = true; send() })
-    contents.on('did-stop-loading', () => { page.state.documentReady = !page.state.error; send() })
-    contents.on('did-navigate', send)
-    contents.on('did-navigate-in-page', send)
+    contents.on('did-stop-loading', () => {
+      page.state.documentReady = !page.state.error
+      // 取消导航后可能仍显示原文档：允许重新确认，但不能复用原先的确认。
+      if (!page.state.documentId && page.state.documentReady && /^https?:/.test(contents.getURL())) page.state.documentId = randomUUID()
+      send()
+    })
+    contents.on('did-navigate', () => { page.state.documentId = randomUUID(); send() })
+    contents.on('did-navigate-in-page', (_event, _url, mainFrame) => {
+      if (mainFrame) page.state.documentId = randomUUID()
+      send()
+    })
     contents.on('page-title-updated', send)
     contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
       if (isMainFrame && code !== -3) {
@@ -332,6 +343,7 @@ export class BrowserHost {
       }
     })
     contents.on('render-process-gone', () => {
+      page.state.documentId = undefined
       page.annotations?.dispose()
       page.state.documentReady = false
       page.state.error = 'browser_process_exited'
@@ -517,6 +529,7 @@ export class BrowserHost {
     const url = browserUrl(input)
     this.hydrate(owner, scope)
     const page = this.ensure(owner, scope)
+    page.state.documentId = undefined
     page.state.url = url
     if (navigationId !== undefined) page.state.navigation = { id: navigationId, url }
     page.state.error = undefined
@@ -571,28 +584,67 @@ export class BrowserHost {
     })
   }
 
+  private confirmedPage(owner: WorkspaceOwner, scope: BrowserTarget, url: string, documentId: string): Page | undefined {
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page || !documentId || page.state.documentId !== documentId || !/^https?:/.test(url) || owner.isDestroyed()) return
+    const contents = page.view.webContents
+    if (contents && !contents.isDestroyed() && contents.getURL() === url) return page
+  }
+
+  reloadDocument(owner: WorkspaceOwner, scope: BrowserTarget, url: string, documentId: string): boolean {
+    const page = this.confirmedPage(owner, scope, url, documentId)
+    if (!page) return false
+    page.view.webContents.reload()
+    // 原生导航通知可能稍后才到；同一次点击许可不能再次重载。
+    if (page.state.documentId === documentId) page.state.documentId = undefined
+    return true
+  }
+
   chromeProfile() {
     return chromeProfileSummary()
   }
 
-  async importChromeCookies(owner: WorkspaceOwner, scope: BrowserTarget, pageUrl: string): Promise<{ imported: number; skipped: number }> {
-    const page = this.ensure(owner, scope)
-    const cookies = await readChromeCookies(pageUrl, { decryptWindowsKey: decryptDpapi })
-    const partition = page.view.webContents.session
-    let imported = 0
-    for (const cookie of cookies) {
-      try {
-        await partition.cookies.set(cookie)
-        imported += 1
-      } catch {
-        // A stale or unsupported cookie must not prevent valid auth cookies from being imported.
+  async importChromeCookies(owner: WorkspaceOwner, scope: BrowserTarget, pageUrl: string, profileId: string, documentId: string): Promise<import('@monkeyai/host-bridge').ChromeImportResult> {
+    const page = this.confirmedPage(owner, scope, pageUrl, documentId)
+    if (!page) throw new Error(ErrorCode.invalidBrowserUrl)
+    const assertCurrent = () => { if (this.confirmedPage(owner, scope, pageUrl, documentId) !== page) throw new Error(ErrorCode.invalidBrowserUrl) }
+    const held = new Set<string>()
+    const claim = (domain: string) => {
+      const lock = JSON.stringify([scope.accountId, domain.toLowerCase().replace(/^\./, '').replace(/\.$/, '')])
+      if (this.chromeImportLocks.has(lock) && !held.has(lock)) return false
+      held.add(lock)
+      this.chromeImportLocks.add(lock)
+      return true
+    }
+    const busy = { imported: 0, skipped: 0, issue: 'busy' } as const
+    const hostname = new URL(pageUrl).hostname.toLowerCase().replace(/\.$/, '')
+    // 读取之前就保留整站；公共托管平台的不同租户不共享登录状态。
+    const site = getDomain(hostname, { allowPrivateDomains: true }) ?? hostname
+    if (!claim(site)) return busy
+    let imported = 0, total = 0
+    try {
+      const result = await readChromeCookies(pageUrl, profileId, { decryptWindowsKey: decryptDpapi })
+      assertCurrent()
+      if (!result) return { imported: 0, skipped: 0, profileUnavailable: true }
+      const { cookies, skipped } = result
+      // 不同子域也可能写同一个父域 Cookie。在任何写入前同步取得所有需要的锁。
+      for (const cookie of cookies) if (cookie.domain && !claim(cookie.domain)) return busy
+      total = cookies.length + skipped
+      const store = page.view.webContents.session.cookies
+      for (const cookie of cookies) {
+        assertCurrent()
+        try { await store.set(cookie); imported++ } catch { /* Unsupported entries do not block the rest. */ }
       }
+      if (imported) await store.flushStore()
+      assertCurrent()
+      return { imported, skipped: total - imported }
+    } catch (error) {
+      // 写入已对共享浏览器分区可见；刷新到磁盘失败也不意味着可以安全重试。
+      if (imported) return { imported, skipped: total - imported, issue: 'interruptedAfterWrite' }
+      throw error
+    } finally {
+      for (const lock of held) this.chromeImportLocks.delete(lock)
     }
-    if (imported > 0) {
-      await partition.cookies.flushStore()
-      if (!page.view.webContents.isDestroyed()) page.view.webContents.reload()
-    }
-    return { imported, skipped: cookies.length - imported }
   }
 
   forgetSession(accountId: string, sessionId: string): void {

@@ -63,7 +63,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   const List = ({ children, ...props }: any) => React.createElement('ul', props, children)
   const Item = ({ children, ...props }: any) => React.createElement('li', props, children)
   const SearchInput = (props: any) => React.createElement('input', props)
-  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarGroupLabel' ? GroupLabel : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : key === 'SidebarInput' ? SearchInput : Pass })
+  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'useSidebar' ? () => ({ open: true, isMobile: false }) : key === 'SidebarMenuButton' ? Button : key === 'SidebarGroupLabel' ? GroupLabel : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : key === 'SidebarInput' ? SearchInput : Pass })
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : Pass })
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
@@ -250,7 +250,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   assert.ok(archivedFolder.parentElement!.contains(link('b')), 'the archived project task sits in its project folder')
   assert.ok(!archivedFolder.parentElement!.contains(link('a')))
 
-  // 搜索入口：品牌行的放大镜打开搜索弹窗，侧栏自己不过滤。会话删光了但还有项目，放大镜留着；会话和项目都没了才收起
+  // 品牌行的放大镜打开搜索弹窗；没有会话和项目时也保留入口。
   const { useSearchDialog } = loader.load(loader.source('app/shell/search-dialog.ts'))
   const toggle = () => container.querySelector<HTMLButtonElement>('button.sidebar-search-toggle')
   const shows = (text: string) => [...container.querySelectorAll('p')].some(node => node.textContent === text)
@@ -263,7 +263,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   assert.ok(projectButton('p') && projectButton('q'), 'the sidebar itself lists everything, unfiltered')
   projects.projects = []
   await React.act(async () => useSessions.setState({ sessions: [] }))
-  assert.ok(!toggle(), 'nothing left to search hides the magnifier')
+  assert.ok(toggle(), 'the global search remains available with an empty workspace')
   assert.ok(shows('nav.noSessions'))
   projects.projects = [project('p')]
   await React.act(async () => useSessions.setState({ sessions: [] }))
