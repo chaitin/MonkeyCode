@@ -13,6 +13,7 @@ import {
   type JoinedPairing,
 } from '../api/pairing';
 import { readBranding } from '../api/branding';
+import { displayTeamName } from '../oem';
 import { setTrustedServerOrigin } from '../lib/tls-trust';
 import { auth } from '../auth/session';
 import { describeMobileClient } from '../lib/client-info';
@@ -25,7 +26,7 @@ import { SettingsButton, SettingsCard } from '../ui/settings/controls';
 import { SettingsPage } from '../ui/settings/SettingsPage';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
-import { t } from '../i18n';
+import { currentLocale, t } from '../i18n';
 
 type Phase = 'joining' | 'waiting' | 'finishing' | 'error';
 /** 过期提示要跟着语言走，所以是函数而不是模块常量。 */
@@ -120,7 +121,7 @@ export function PairingScreen({
         readBranding(payload.serverUrl)
           .then(branding => {
             if (cancelled || terminal) return;
-            setTeam({ serverUrl: payload.serverUrl, name: branding.workspaceName });
+            setTeam({ serverUrl: payload.serverUrl, name: displayTeamName(branding.workspaceName, currentLocale()) });
           })
           .catch(() => undefined);
         const machineId = await loadOrCreateMachineId();

@@ -212,14 +212,23 @@ test('网络恢复时，保持前台的窗口也重试品牌查询', async t => 
   assert.equal(document.title, '百智办公 · 长亭科技')
 })
 
-test('英文界面的兜底品牌是 MonkeyAI；服务器品牌不受界面语言影响', async t => {
+test('远端中文默认产品名按界面语言回落，定制团队名照常显示', async t => {
   const f = fixture(t, 'en-US')
   await f.render(null)
   assert.equal(document.title, 'MonkeyAI')
   assert.equal(f.text(), 'MonkeyAI/')
   await f.render(serverA)
   await React.act(async () => f.requests[0]!.resolve(brandA))
-  assert.equal(document.title, '百智办公 · 长亭科技')
+  assert.equal(document.title, 'MonkeyAI · 长亭科技')
+})
+
+test('内置默认名称忽略首尾空白和大小写，独立保留服务端 Logo', async t => {
+  const f = fixture(t)
+  await f.select(serverA)
+  await f.renderSidebar()
+  await React.act(async () => f.requests[0]!.resolve({ ...brandA, productName: ' MONKEYai ', workspaceName: ' monkey AI ' }))
+  assert.equal(document.title, '百智办公')
+  assert.equal(f.logo().getAttribute('src'), brandA.logoDataUrl)
 })
 
 test('服务器产品名留空时按界面语言补名字，团队名和 Logo 照常显示', async t => {

@@ -96,46 +96,9 @@ declare const __MONKEYAI_OEM__: OemBrand
 
 默认不接受运行期品牌：无论服务器返回什么，界面都保留客户端固化的产品名、团队名与 Logo，也不复用旧的服务端品牌缓存。以下覆盖流程仅适用于 `server.acceptBrandOverride` 显式为 true 的构建。
 
-`useBranding.ts:23` 现在只对 `productName` 做「服务器留空则回落」，`workspaceName` 与 `logoDataUrl` 都直接采用服务端值。
-而服务端在**未配置**时返回的是非空默认值（`workspace_name = "Monkey AI"`、`product_name = "MonkeyAI"`，见
-`internal/identity/branding.go:14-15`），所以 OEM 包连到一台没配品牌的服务器，界面会显示「MonkeyAI / Monkey AI」而不是客户品牌。
+桌面在渲染时分别合并产品名与团队名。两端共用 `packages/protocol/src/branding.ts`：去除首尾空白后，产品名等于 `MonkeyAI` 或 `百智办公`、团队名等于 `Monkey AI`（英文不区分大小写），均视为该字段未配置。回落值从当前界面语言对应的构建期配置读取，不把翻译后的名字写回服务器缓存。
 
-合并逻辑要同时做两件事：**识别「未配置」** + **三字段都回落**。
-
-```ts
-// apps/web/src/entities/branding/merge.ts（新增，纯函数，便于单测）
-
-/** 服务端「未配置」时返回的内置值；与服务端 defaultProductName / defaultWorkspaceName 对齐。
- *  这是过渡方案：服务端改为返回空串后，这张表可以整体删除。 */
-const SERVER_DEFAULTS = {
-  productName: ['monkeyai', '百智办公'],
-  workspaceName: ['monkey ai'],
-}
-
-export function mergeBranding(stored: Readonly<Branding> | undefined, fallback: Readonly<Branding>): Branding {
-  if (!stored) return fallback
-  const productName = stored.productName.trim()
-  const workspaceName = stored.workspaceName.trim()
-  return {
-    // 服务端值与内置默认相同时视为「没配」，回落构建期值
-    productName: productName && !SERVER_DEFAULTS.productName.includes(productName.toLowerCase())
-      ? stored.productName : fallback.productName,
-    workspaceName: workspaceName && !SERVER_DEFAULTS.workspaceName.includes(workspaceName.toLowerCase())
-      ? stored.workspaceName : fallback.workspaceName,
-    // Logo 只在服务端真的给了可用图片时覆盖
-    ...(stored.logoDataUrl ? { logoDataUrl: stored.logoDataUrl } : {}),
-  }
-}
-```
-
-`useBranding` 改为调用它，`branding` 恒为非空（`fallback` 保底），调用方不再需要判空。
-
-⚠️ 三点：
-
-1. **比较用小写。** 服务端存的是管理员输入的原文，可能写成 `MonkeyAI` / `monkeyai` / `Monkey AI`，逐字比较会漏。
-2. **`logoDataUrl` 用展开而非三元表达式。** 服务端没 Logo 时保持 `fallback` 的字段缺失语义，不要写成 `logoDataUrl: undefined`——
-   那会让「有没有 Logo」这个判断从 `'logoDataUrl' in branding` 变成永远为真。
-3. **`fallback` 的来源不变**，仍是 `defaultBranding(locale)`（`packages/host-bridge/src/branding.ts`），它已经读了 `__MONKEYAI_OEM__`。
+Logo 独立处理：名称命中默认值不意味着服务端 Logo 无效，图片仍沿用原有校验与回落。
 
 ### D1.1 应用内 Logo
 

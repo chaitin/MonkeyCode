@@ -14,6 +14,7 @@
  *      三者给用户的动作完全不同，合并成一句「登录失败」等于让用户去试。
  */
 
+import { customBrandName } from '@monkeyai/protocol/branding';
 import { currentLocale } from '../i18n';
 import { OEM, oemName, oemTeam } from '../oem';
 import { createLogger } from '../lib/log';
@@ -171,7 +172,11 @@ export async function readBranding(
     throw new BrandingError('badResponse', 'unexpected_shape');
   }
   log.info('品牌探针成功', { serverUrl });
-  if (OEM.acceptBrandOverride) return branding;
   const locale = currentLocale();
+  if (OEM.acceptBrandOverride) return {
+    productName: customBrandName('productName', branding.productName) || oemName(locale),
+    // 团队名参与跨语言的持久缓存，此处只去掉默认值，不把本地翻译写入缓存。
+    workspaceName: customBrandName('workspaceName', branding.workspaceName),
+  };
   return { productName: oemName(locale), workspaceName: oemTeam(locale) };
 }

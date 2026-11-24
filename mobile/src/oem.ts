@@ -5,6 +5,13 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 docs/research/CLIENT-BRANDING/ 与 guidelines.md
  */
 
+import { customBrandName } from '@monkeyai/protocol/branding'
+
+/** 缓存保留服务器原值；只在需要显示时按当前界面语言回落。 */
+export function displayTeamName(remote: string, locale: string): string {
+  return customBrandName('workspaceName', remote) || oemTeam(locale)
+}
+
 export interface OemBrand {
   id: string
   names: Record<'zh-CN' | 'en-US', string>

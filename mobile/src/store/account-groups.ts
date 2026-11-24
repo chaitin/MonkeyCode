@@ -14,7 +14,7 @@ import { useEffect, useMemo, useReducer } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { readBranding } from '../api/branding';
-import { OEM, oemTeam } from '../oem';
+import { OEM, oemTeam, displayTeamName } from '../oem';
 import { currentLocale } from '../i18n';
 import { groupAccounts, hostKeyOf, labelAccountGroups } from '../lib/accounts';
 import { createLogger } from '../lib/log';
@@ -125,7 +125,7 @@ export async function accountTeamName(serverUrl: string): Promise<string> {
   await loadTeamNames();
   const host = hostKeyOf(serverUrl);
   const cached = names.get(host)?.name;
-  return cached || (await teamName(serverUrl)) || host;
+  return displayTeamName(cached ?? await teamName(serverUrl), currentLocale()) || host;
 }
 
 /**
@@ -178,9 +178,9 @@ export function useAccountGroups(
   }, [enabled, groups]);
   return labelAccountGroups(
     groups,
-    OEM.acceptBrandOverride
-      ? Object.fromEntries([...names].map(([host, value]) => [host, value.name]))
-      : Object.fromEntries(groups.map(group => [group.host, oemTeam(currentLocale())])),
+    Object.fromEntries(groups.map(({ host }) => [host, displayTeamName(
+      OEM.acceptBrandOverride ? names.get(host)?.name ?? '' : '', currentLocale(),
+    )])),
     options.alwaysShowHost,
   );
 }

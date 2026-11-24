@@ -7,6 +7,7 @@
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { defaultBranding, type Branding, type ServerConfig } from '@monkeyai/host-bridge'
+import { customBrandName } from '@monkeyai/protocol/branding'
 import { useAuth } from '@/entities/account/store'
 import { useBrandingStore } from './store'
 import { oemBrand } from '@/entities/branding/oem'
@@ -21,7 +22,11 @@ export function useBranding(server?: ServerConfig | null, debounceMs = 0): Reado
   // 兜底在渲染时做，切换语言立即生效，缓存里存的仍是服务器原话。
   const { i18n } = useTranslation()
   const fallback = defaultBranding(i18n.language ?? '')
-  const branding = useMemo(() => !stored ? fallback : stored.productName ? stored : { ...stored, productName: fallback.productName }, [stored, fallback])
+  const branding = useMemo(() => !stored ? fallback : {
+    ...stored,
+    productName: customBrandName('productName', stored.productName) || fallback.productName,
+    workspaceName: customBrandName('workspaceName', stored.workspaceName) || fallback.workspaceName,
+  }, [stored, fallback])
   useEffect(() => {
     if (!url || !kind) return
     const load = () => { void useBrandingStore.getState().load({ url, kind }) }

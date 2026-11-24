@@ -21,10 +21,11 @@ import { createLogger, describeError } from '../lib/log';
 import { logEvent } from '../log';
 import { closeSheet, openSheet } from '../store/sheets';
 import { rememberTeamName } from '../store/account-groups';
+import { displayTeamName } from '../oem';
 import type { AuthService } from '../services';
 import type { AuthSession } from '../types';
 import { webAuthSupported } from '../components/WebAuthSheet';
-import { t } from '../i18n';
+import { currentLocale, t } from '../i18n';
 
 const log = createLogger('login-flow');
 
@@ -115,8 +116,8 @@ export async function beginServerLogin(
   const probeStartedAt = Date.now();
   try {
     const info = await readBranding(target, { trust: true });
-    teamName = info.workspaceName;
-    rememberTeamName(target, teamName);
+    teamName = displayTeamName(info.workspaceName, currentLocale());
+    rememberTeamName(target, info.workspaceName);
     logEvent('auth.stage', 'info', {
       scope: 'login-flow',
       stage: 'brand_probe',

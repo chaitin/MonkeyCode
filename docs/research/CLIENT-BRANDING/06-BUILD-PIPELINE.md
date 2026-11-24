@@ -177,7 +177,7 @@ cd ../.. && node scripts/oem.mjs restore --target mobile
 | `apps/desktop/src/main/desktop-entry.ts` | `NAME_ZH` / `COMMENT` 读注入值 | D2 |
 | `apps/desktop/src/main/index.ts` | `setupUpdater` 的 `override` 增加 `__MONKEYAI_OEM__.updateUrl` 兜底 | D6 |
 | `apps/web/src/features/auth/servers.ts` | `DEFAULT_SERVER_URL` 读注入值 | D6 |
-| `apps/web/src/entities/branding/merge.ts` | **新增**：三态合并（含服务端内置默认集合判定） | 00 §1.3 |
+| `packages/protocol/src/branding.ts` | 桌面与手机共用的内置名称判定；展示时回落本地品牌 | 00 §1.3 |
 | `apps/web/src/entities/branding/useBranding.ts` | 改为调用 `mergeBranding`，恒返回非空 | 00 §1.3 |
 | `apps/web/src/entities/branding/BrandLogo.tsx` | 接受构建期 Logo（后续素材方案） | 03 §D1.1 |
 | `mobile/src/api/branding.ts` | `parseBranding` 增加 `logo_url`（只解析，不下载） | 04 §4.4 |

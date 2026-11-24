@@ -74,14 +74,14 @@ describe('readBranding', () => {
 
   it('允许覆盖时返回团队信息', async () => {
     const fetchImpl = mockFetch(
-      reply({ workspace_name: '研发部', product_name: '百智办公' }),
+      reply({ workspace_name: '研发部', product_name: '定制产品' }),
     );
     const { OEM } = require('../src/oem');
     jest.replaceProperty(OEM, 'acceptBrandOverride', true);
     try {
       await expect(readBranding(SERVER, { fetchImpl })).resolves.toEqual({
         workspaceName: '研发部',
-        productName: '百智办公',
+        productName: '定制产品',
       });
     } finally {
       jest.restoreAllMocks();
