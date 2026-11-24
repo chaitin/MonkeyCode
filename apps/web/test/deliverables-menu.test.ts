@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实成果卡片、公共下拉菜单、输入框句柄与设备、剪贴板边界替身。
- * [OUTPUT]: 验证三项菜单、独立点击、焦点恢复、设备边界、草稿追加及附件门禁。
+ * [OUTPUT]: 验证本机系统定位、不回退应用内目录、独立点击、焦点恢复、设备边界、草稿追加及附件门禁。
  * [POS]: 成果卡片菜单回归；不访问真实文件、剪贴板或账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ test('三点菜单仅含三项，操作不误开文件，保留来源设备及�
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (value: string) => { if (copyFails) throw new Error('拒绝复制'); copies.push(value) } } })
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
-    '@/services/host': { host: { kind: 'electron', revealInFolder: async (path: string) => { reveals.push(path) } }, windowTarget: () => ({ ...fileRef, machineId: mismatch ? 'dddddddd-dddd-dddd-dddd-dddddddddddd' : fileRef.machineId, transport, name: '执行设备' }) },
+    '@/services/host': { host: { kind: 'electron', platform: 'darwin', revealInFolder: async (path: string) => { reveals.push(path) } }, windowTarget: () => ({ ...fileRef, machineId: mismatch ? 'dddddddd-dddd-dddd-dddd-dddddddddddd' : fileRef.machineId, transport, name: '执行设备' }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     sonner: { toast: { success: (value: string) => feedback.push(value), error: (value: string) => feedback.push(value) } },
     '@monkeyai/ui/components/button': { Button: 'button' },
@@ -44,7 +44,7 @@ test('三点菜单仅含三项，操作不误开文件，保留来源设备及�
   assert.doesNotMatch(mount.textContent!, /不要重复显示说明|deliverables.count/)
   assert.equal(mount.querySelector('.deliverable-link')!.contains(trigger()), false, '主操作和菜单按钮不能嵌套')
   await open()
-  assert.deepEqual(items().map(item => item.textContent), ['deliverables.openFolder', 'deliverables.addToChat', 'files.reference.copy'])
+  assert.deepEqual(items().map(item => item.textContent), ['deliverables.showInFinder', 'deliverables.addToChat', 'files.reference.copy'])
   await choose(0)
   assert.deepEqual(reveals, ['/work/reports/report.pdf'])
   assert.deepEqual(opened, [], '打开文件夹不能误触预览')
@@ -63,16 +63,24 @@ test('三点菜单仅含三项，操作不误开文件，保留来源设备及�
   assert.equal(items().length, 0)
   assert.equal(document.activeElement, trigger(), 'Escape 关闭后焦点回到三点按钮')
 
-  transport = 'relay'
+  const original = record.items[0]!
+  record.items = [{ ...original, fileRef: undefined, target: 'reports/report.pdf' }]
   await render(); await open(); await choose(0)
-  assert.deepEqual(reveals, ['/work/reports/report.pdf'], '远程文件不能打开本机同名路径')
-  assert.deepEqual(opened, [['reports', { kind: 'directory', origin: { sessionId: 's', cwd: '/work' } }]])
+  assert.deepEqual(reveals, ['/work/reports/report.pdf', '/work/reports/report.pdf'], '没有设备引用的本机文件也在系统中定位')
+  assert.deepEqual(opened, [], '不跳转到应用内工作区')
+  record.items = [original]
+  transport = 'relay'
+  await render(); await open()
+  assert.equal(items()[0].getAttribute('aria-disabled'), 'true', '远程文件没有可打开的本机目录')
+  await React.act(async () => trigger().click()); await dom.settle()
+  transport = 'local'
   mismatch = true
   await render(); await open()
   assert.equal(items()[0].getAttribute('aria-disabled'), 'true', '设备不符时不能导航到本机目录')
   await React.act(async () => trigger().click()); await dom.settle()
   record.items = [{ id: 'url', title: '远程预览', target: 'http://localhost:3000', kind: 'url', index: 0, verifiedAt: 1, loopback: true }]
   mismatch = false
+  transport = 'relay'
   await render()
   assert.equal(mount.querySelector<HTMLButtonElement>('.deliverable-link')!.disabled, true)
   await open()

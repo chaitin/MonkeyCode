@@ -142,8 +142,9 @@ test('产物区复用无路径卡片及三点菜单，操作保留来源且不�
   await open(); await choose(2)
   assert.deepEqual(f.copies, ['/source/report0.pdf'])
   assert.equal(f.added.length, 1)
-  await open(); await choose(0)
-  assert.equal(f.view().deliverables, undefined)
+  await open()
+  assert.equal(items()[0].getAttribute('aria-disabled'), 'true', '普通浏览器不能用应用内目录代替系统文件夹')
+  assert.equal(f.view().deliverables?.length, 8)
   assert.deepEqual(f.view().directoryOrigin, { sessionId: 'child', cwd: '/source' })
 })
 

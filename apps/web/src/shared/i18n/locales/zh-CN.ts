@@ -14,7 +14,7 @@ import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
   imageProcessing: imageProcessingZh,
-  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openFolder: '打开文件夹', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
+  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openFolder: '打开文件夹', showInFinder: '在访达中显示', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
   quote: {
     label: '消息引用', user: '你', assistant: '助手', excerpt: '选段',
     viewSource: '跳转原文', remove: '移除引用',
