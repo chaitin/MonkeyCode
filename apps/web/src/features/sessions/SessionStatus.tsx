@@ -13,6 +13,14 @@ const variants: Record<DisplayStatus, StatusProps['status']> = {
   running: 'maintenance', success: 'online', error: 'offline', interrupted: 'paused', awaitingApproval: 'degraded', awaitingInput: 'degraded',
 }
 
+/** 页签只取页头同一颗状态点，不带标签、底色或脉冲。 */
+export function SessionTabDot({ status }: { status: DisplayStatus | 'idle' | 'created' }) {
+  const variant = status === 'idle' || status === 'created' ? null : variants[status]
+  return <span className={'window-task-state group/status ' + (variant ?? '')} data-status={status} aria-hidden="true">
+    {variant && <StatusIndicator className="size-full" pulse={false} />}
+  </span>
+}
+
 /** 页头与子会话使用完整状态；侧栏复用运行圆点，其余文字提醒由 SidebarReminder 渲染。 */
 export function SessionStatusBadge({ status, compact = false, pulse = false }: { status: DisplayStatus | null; compact?: boolean; pulse?: boolean }) {
   const { t } = useTranslation()

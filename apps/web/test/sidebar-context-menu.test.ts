@@ -77,7 +77,7 @@ test('session and project menus keep their target, switch exclusively, pass thro
     './router': { get router() { return router } },
   }
   for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })
-  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarContent' ? Div : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
+  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'useSidebar' ? () => ({ open: true, isMobile: false }) : key === 'SidebarMenuButton' ? Button : key === 'SidebarContent' ? Div : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : key === 'DropdownMenu' ? Menu : Pass })
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))

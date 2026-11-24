@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 React、Base UI、共享组件、sidebar-menu-variants 与共享关系样式。
  * [OUTPUT]: 提供侧栏布局、折叠上下文、菜单与调宽手柄；拖动每帧只在侧栏内应用最新宽度，松手同步到壳层并提交，取消或卸载清理待执行帧；rail 插槽独立于内容裁切层。
- * [POS]: 共享侧栏组件；按钮配方与交互分离，关系样式限定到具体控件。
+ * [POS]: 共享侧栏组件；受控预览只展开内容，不改变布局占位或固定开合状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 "use client"
@@ -142,6 +142,7 @@ function Sidebar({
   variant = "sidebar",
   collapsible = "offcanvas",
   expandOnHover = false,
+  previewOpen = false,
   className,
   children,
   rail,
@@ -152,6 +153,7 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
   expandOnHover?: boolean
+  previewOpen?: boolean
   rail?: React.ReactNode
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
@@ -165,7 +167,7 @@ function Sidebar({
     if (collapsed && hovered) setHoverSuppressed(true)
     if (!collapsed) setHoverSuppressed(false)
   }
-  const visuallyExpanded = expandOnHover && collapsed && hovered && !hoverSuppressed
+  const visuallyExpanded = collapsed && (previewOpen || (expandOnHover && hovered && !hoverSuppressed))
 
   if (collapsible === "none") {
     return (

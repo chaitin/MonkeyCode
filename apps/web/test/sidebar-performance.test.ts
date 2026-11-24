@@ -69,6 +69,7 @@ async function sidebar(t: any, count: number, initial = '/', extra: object = {})
   for (const name of ['dialog', 'alert-dialog']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: () => () => null })
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, name) => name === 'DropdownMenuContent' ? () => null : name === 'DropdownMenuItem' || name === 'DropdownMenuTrigger' ? Button : Pass })
   dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, name) =>
+    name === 'useSidebar' ? () => ({ open: true, isMobile: false }) :
     name === 'SidebarMenuButton' || name === 'SidebarMenuAction' ? Button :
     name === 'SidebarMenu' ? List : name === 'SidebarMenuItem' ? Item :
     name === 'SidebarContent' ? Container : name === 'SidebarGroupLabel' ? (props: any) => props.render ? Button(props) : Pass(props) : Pass,

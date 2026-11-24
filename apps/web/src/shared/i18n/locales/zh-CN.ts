@@ -139,6 +139,10 @@ export default {
     yesterday: '昨天',
     week: '过去 7 天',
     older: '更早',
+    switchTask: '任务切换',
+    conversationList: '对话列表',
+    closeTaskTab: '关闭「{{name}}」页签',
+    noUnarchived: '暂无未归档的对话',
     noSessions: '还没有会话，从"新建会话"开始。',
     rename: '重命名',
     renameTitle: '重命名会话',
@@ -233,7 +237,7 @@ export default {
   // 桌面端的右键菜单（Electron 不带默认菜单）
   edit: { undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴', selectAll: '全选', copyLink: '复制链接地址', openLink: '在浏览器中打开链接', copyImage: '复制图片' },
   status: { created: '未开始', running: '执行中', idle: '空闲', success: '已完成', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
-  notifications: { success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话', answer: '前往回答' },
+  notifications: { title: '通知', pending: '通知，{{count}} 条待查看', empty: '暂无待查看的会话通知', success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话', answer: '前往回答' },
   errors: {
     listSeparator: '、',
     details: '详情', showDetails: '查看错误详情', hideDetails: '收起错误详情', originalError: '原始报错', copyOriginal: '复制原始报错',

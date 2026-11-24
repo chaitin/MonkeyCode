@@ -40,7 +40,7 @@ try {
         const compose = page.locator('.sidebar-compose')
         await page.mouse.move(1200, 800)
         assert.equal(await compose.evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', `${name}：新建会话不铺白底`)
-        for (const selector of ['.sidebar-compose', '.sidebar-search-toggle']) {
+        for (const selector of ['.sidebar-compose']) {
           const button = page.locator(selector)
           await button.hover()
           const colors = await button.evaluate(node => {
