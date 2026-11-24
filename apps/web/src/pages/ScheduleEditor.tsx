@@ -363,12 +363,15 @@ export function ScheduleEditor({
         {isInterval && <div className="composer-card-field schedule-interval-field">
           <label htmlFor="schedule-interval-amount">{t('schedule.intervalLabel')}</label>
           <input id="schedule-interval-amount" type="number" inputMode="numeric" min={1} max={9999} step={1} required value={amount} aria-invalid={invalidInterval} aria-describedby="schedule-interval-origin" onChange={e=>field('rule','interval:'+e.target.value+unit)} />
-          <div className="schedule-unit-switch" role="radiogroup" aria-label={t('schedule.intervalUnit')}>
-            {(['m','h'] as const).map(value=><label key={value}>
-              <input type="radio" name="schedule-interval-unit" value={value} checked={unit===value} onChange={()=>field('rule','interval:'+amount+value)} />
-              <span>{t(value==='m'?'schedule.minutes':'schedule.hours')}</span>
-            </label>)}
-          </div>
+          <Select value={unit} onValueChange={value=>{if(value==='m'||value==='h')field('rule','interval:'+amount+value)}}>
+            <SelectTrigger className="schedule-unit-trigger" aria-label={t('schedule.intervalUnit')} aria-describedby="schedule-unit-value">
+              <SelectValue id="schedule-unit-value">{t(unit==='m'?'schedule.minutes':'schedule.hours')}</SelectValue>
+            </SelectTrigger>
+            <SelectContent className="schedule-unit-menu" align="start" alignItemWithTrigger={false}>
+              <SelectItem value="m">{t('schedule.minutes')}</SelectItem>
+              <SelectItem value="h">{t('schedule.hours')}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>}
         {fields ? <ValidityPicker initiallyOpen={plan.revision > 0 && plan.enabled && plan.next === 0} start={start} earliest={earliest} clock={draft.clock} end={draft.endDate || ''}
           onRange={pickValidity}

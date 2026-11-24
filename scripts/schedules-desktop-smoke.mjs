@@ -222,10 +222,11 @@ try {
     await click('.schedule-select')
     await wait(()=>document.querySelector('.schedule-select')?.getAttribute('aria-expanded')==='true')
     await click('[role=option]','间隔')
-    const amount='#schedule-interval-amount',unit='.schedule-unit-switch input';await wait(s=>document.querySelector(s),amount)
+    const amount='#schedule-interval-amount',unit='.schedule-unit-trigger',unitOption='.schedule-unit-menu [role=option]';await wait(s=>document.querySelector(s),amount)
+    const chooseUnit=async text=>{await click(unit);await click(unitOption,text);await wait(s=>document.querySelector(s)?.getAttribute('aria-expanded')==='false',unit)}
     const tops=await doIt(()=>[...document.querySelectorAll('.schedule-task-row > .composer-card-field')].map(el=>el.getBoundingClientRect().top));assert.equal(tops.length,3);assert.ok(Math.max(...tops)-Math.min(...tops)<1,'三个时间控件须处于同一行')
     assert.equal(await doIt(s=>document.querySelector(s).value,amount),'15');await change(amount,'0');await wait(()=>document.querySelector('.schedule-editor button[type=submit]').disabled)
-    await change(amount,'2');await click(unit+'[value="h"]');await click('.schedule-validity-trigger');await click('.schedule-clock-picker > button');
+    await change(amount,'2');const validityX=()=>document.querySelector('.schedule-validity-trigger').getBoundingClientRect().left, before=await doIt(validityX);await chooseUnit('小时');assert.ok(Math.abs(await doIt(validityX)-before)<1,'切换单位不应移动有效期');await click('.schedule-validity-trigger');await click('.schedule-clock-picker > button');
     await click('.schedule-clock-panel [role=listbox]:first-child [role=option]','00');await click('.schedule-clock-panel [role=listbox]:last-child [role=option]','00');await clickText('有效期： 长期有效')
     await wait(()=>!document.querySelector('.schedule-validity-panel'))
     // 从长期改成跨月范围；查看、收起以及保存后重新编辑均不能清除截止日。
@@ -235,13 +236,23 @@ try {
     const range=await doIt(()=>document.querySelector('.schedule-validity-trigger b').textContent.split(' · ')[0])
     assert.match(range,/^\d{4}\/\d{2}\/\d{2} – \d{4}\/\d{2}\/\d{2}$/)
     await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled)
-    if(process.env.SCHEDULE_INTERVAL_SCREENSHOT){const box=await doIt(()=>{document.activeElement.blur();return document.querySelector('.schedule-editor').getBoundingClientRect().toJSON()});const img=await rpc('Page.captureScreenshot',{format:'png',clip:{x:box.x,y:box.y,width:box.width,height:box.height,scale:1}});writeFileSync(process.env.SCHEDULE_INTERVAL_SCREENSHOT,Buffer.from(img.data,'base64'))}
+    const captureEditor=async file=>{const box=await doIt(()=>document.querySelector('.schedule-editor').getBoundingClientRect().toJSON());const img=await rpc('Page.captureScreenshot',{format:'png',clip:{x:box.x,y:box.y,width:box.width,height:box.height,scale:1}});writeFileSync(file,Buffer.from(img.data,'base64'))}
+    if(process.env.SCHEDULE_INTERVAL_SCREENSHOT){await doIt(()=>document.activeElement.blur());await captureEditor(process.env.SCHEDULE_INTERVAL_SCREENSHOT)}
+    if(process.env.SCHEDULE_UNIT_MENU_SCREENSHOT){
+      await click(unit);await wait(()=>document.querySelector('.schedule-unit-menu [role=option][aria-selected=true]')?.textContent==='小时')
+      await doIt(async()=>{
+        const menu=document.querySelector('.schedule-unit-menu'), frame=()=>new Promise(requestAnimationFrame)
+        await frame();await frame();await Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().endTime<Infinity).map(a=>a.finished.catch(()=>{})));await frame();await frame()
+        const rect=menu.getBoundingClientRect();if(!menu.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)))throw Error('单位菜单未显示在最上层')
+      })
+      await captureEditor(process.env.SCHEDULE_UNIT_MENU_SCREENSHOT);await click(unitOption,'小时')
+    }
     await click('.schedule-editor button[type=submit]');await wait(()=>document.querySelector('.sw-card time'))
     const slots = await doIt(()=>[...document.querySelectorAll('.sw-card time')].map(el=>Date.parse(el.dateTime)).sort((a,b)=>a-b))
     assert.ok(slots.length>=2);assert.equal(slots[1]-slots[0],7200000)
     await click('.sw-layout');await wait(()=>document.querySelector('.schedule-card'));assert.match(await doIt(()=>document.querySelector('.schedule-card').innerText),/每\s*2\s*小时/);assert.equal(model.requests.length,0)
     await click('.schedule-card .schedule-more');await click('[role=menuitem]','编辑');await wait(s=>document.querySelector(s),amount)
-    assert.deepEqual(await doIt(([a,u])=>[document.querySelector(a).value,document.querySelector(u+':checked').value],[amount,unit]),['2','h'])
+    assert.deepEqual(await doIt(([a,u])=>[document.querySelector(a).value,document.querySelector(u).textContent],[amount,unit]),['2','小时'])
     assert.equal(await doIt(()=>document.querySelector('.schedule-validity-trigger b').textContent.split(' · ')[0]),range)
     await click('.schedule-validity-trigger');await wait(s=>document.querySelector('.schedule-validity-summary')?.textContent.endsWith(s),range)
     if(process.env.SCHEDULE_RANGE_SCREENSHOT){
@@ -253,7 +264,8 @@ try {
     }
     await click('.schedule-validity-summary');await wait(()=>!document.querySelector('.schedule-validity-panel'))
     console.log('桌面保存并重新打开后，表单与日历底部均显示：',range)
-    await change(amount,'1');await click(unit+'[value="m"]');await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled);await click('.schedule-editor button[type=submit]');await clickText('运行记录')
+    await change(amount,'1');await chooseUnit('分钟');await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled);await click('.schedule-editor button[type=submit]')
+    await wait(()=>!document.querySelector('.schedule-editor'));await click('.schedule-tabs button','运行记录')
     await wait(()=>document.querySelector('.schedule-record [data-status=completed]'),null,100000)
     const db=new DatabaseSync(join(profile,'runtime/schedules.sqlite'),{readOnly:true})
     try {

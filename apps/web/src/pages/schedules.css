@@ -267,16 +267,15 @@
 .schedule-task-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:6px 10px;font-size:13px;line-height:20px}
 .schedule-task-row[data-interval]{grid-template-columns:minmax(0,.8fr) max-content minmax(0,1.4fr)}
 .schedule-task-row .schedule-select{font:inherit;height:100%;padding:0 0 0 2px}
-.schedule-interval-field{display:flex;align-items:center;gap:8px;padding:0 7px 0 10px;min-width:0;white-space:nowrap}
-.schedule-interval-field>label{color:var(--muted-foreground)}
-.schedule-interval-field input[type=number]{flex:none;width:4.5ch;padding:0;text-align:center;font:inherit;font-variant-numeric:tabular-nums;appearance:textfield}
+.schedule-interval-field{display:flex;align-items:center;gap:3px;padding:0 10px;min-width:10.75em;white-space:nowrap}
+.schedule-interval-field>label{color:var(--muted-foreground);margin-inline-end:4px}
+.schedule-interval-field input[type=number]{flex:none;field-sizing:content;min-width:1.2ch;max-width:4.5ch;padding:0;text-align:end;font:inherit;font-variant-numeric:tabular-nums;appearance:textfield}
 .schedule-interval-field input[type=number]::-webkit-inner-spin-button,.schedule-interval-field input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
-.schedule-unit-switch{display:inline-flex;align-items:center;padding:2px;border-radius:7px;background:var(--muted);line-height:20px}
-.schedule-unit-switch label{position:relative;cursor:pointer}
-.schedule-unit-switch input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.schedule-unit-switch span{display:block;padding:0 7px;border-radius:5px;color:var(--muted-foreground);font-size:12px}
-.schedule-unit-switch :checked+span{background:var(--card);color:var(--foreground);font-weight:600;box-shadow:0 1px 2px #0002}
-.schedule-unit-switch :focus-visible+span{outline:2px solid var(--ring);outline-offset:1px}
+.schedule-interval-field .schedule-unit-trigger{height:28px;width:auto;gap:4px;padding:0 2px;border:0;background:transparent;color:var(--foreground);box-shadow:none;font:inherit}
+.schedule-unit-trigger svg{width:12px;height:12px}
+.schedule-unit-trigger:hover [data-slot=select-value]{text-decoration:underline;text-underline-offset:3px}
+.schedule-unit-trigger:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
+.schedule-unit-menu{width:max-content;min-width:6em}
 #schedule-interval-origin{grid-column:2/-1;color:var(--muted-foreground);font-size:11px;line-height:16px}
 .schedule-task-row > label{display:flex;align-items:center;gap:6px;min-width:0;padding:0 10px;color:var(--muted-foreground);font-size:13px;white-space:nowrap}
 .schedule-task-row select,.schedule-task-row input,.schedule-select{min-width:0;flex:1;border:0;background:transparent;color:var(--foreground);box-shadow:none}
@@ -336,9 +335,9 @@
   .schedule-task-row[data-interval]>.composer-card-field{height:54px;padding:4px 6px;display:grid;align-content:center;gap:1px 4px}
   .schedule-task-row[data-interval] .schedule-repeat-field{grid-template-columns:minmax(0,1fr)}
   .schedule-task-row[data-interval] .schedule-select{width:100%;padding:0;gap:2px}
-  .schedule-task-row[data-interval] .schedule-interval-field{grid-template-columns:auto auto}
+  .schedule-task-row[data-interval] .schedule-interval-field{min-width:7.5em;grid-template-columns:max-content max-content}
   .schedule-task-row[data-interval] .schedule-interval-field>label{grid-column:1/-1}
-  .schedule-task-row[data-interval] .schedule-unit-switch span{padding:0 3px}
+  .schedule-task-row[data-interval] .schedule-unit-trigger{height:22px}
   .schedule-task-row[data-interval] .schedule-validity-trigger{grid-template-columns:minmax(0,1fr) auto;text-align:left}
   .schedule-task-row[data-interval] .schedule-validity-trigger>span:first-child{grid-column:1/-1}
   #schedule-interval-origin{grid-column:1/-1}

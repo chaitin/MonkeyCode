@@ -100,11 +100,16 @@ test('编辑间隔时预览与保存用相同单位，无效值不发请求', as
   })
   const plan={id:'fixture',revision:1,enabled:true,rule:'interval:2h',startDate:'2026-11-23',clock:'09:30',zone:'UTC',prompt:'看盘',effort:'default',notice:'all'}
   await act(async()=>root.render(createElement(Editor,{plan,fields:true,intervals:true,close(){},saved(){}})))
-  const input=document.querySelector<HTMLInputElement>('#schedule-interval-amount')!, units=document.querySelector<HTMLElement>('[role="radiogroup"][aria-label="schedule.intervalUnit"]')!, save=document.querySelector<HTMLButtonElement>('.schedule-primary')!
+  const input=document.querySelector<HTMLInputElement>('#schedule-interval-amount')!, unit=document.querySelector<HTMLButtonElement>('.schedule-unit-trigger')!, save=document.querySelector<HTMLButtonElement>('.schedule-primary')!
   const change=async(value:string)=>act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value')!.set!.call(input,value);input.dispatchEvent(new window.Event('input',{bubbles:true}))})
-  assert.deepEqual([input.value,units.querySelector<HTMLInputElement>(':checked')?.value,previews.at(-1)],['2','h','interval:2h'])
+  assert.deepEqual([input.value,unit.textContent,previews.at(-1)],['2','schedule.hours','interval:2h'])
   await change('0'); assert.equal(save.disabled,true);assert.deepEqual(previews,['interval:2h'])
-  await change('15'); await act(async()=>units.querySelector<HTMLInputElement>('input[value="m"]')!.click())
+  await change('15'); await act(async()=>unit.click()); await dom.settle()
+  const options=[...document.querySelectorAll<HTMLElement>('.schedule-unit-menu [role=option]')]
+  assert.deepEqual(options.map(el=>el.textContent),['schedule.minutes','schedule.hours'])
+  assert.equal(options[1].getAttribute('aria-selected'),'true')
+  await act(async()=>{options[0].dispatchEvent(new window.MouseEvent('pointerdown',{bubbles:true}));options[0].click()})
+  assert.equal(unit.textContent,'schedule.minutes');assert.equal(unit.getAttribute('aria-expanded'),'false')
   assert.equal(previews.at(-1),'interval:15m');await act(async()=>save.click());assert.equal(saves[0]?.rule,'interval:15m');assert.equal(saves[0]?.startDate,plan.startDate)
 })
 
