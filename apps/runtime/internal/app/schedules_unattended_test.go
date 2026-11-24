@@ -45,6 +45,9 @@ func TestSavedReminderRunsWithoutHumanOrNestedSchedule(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		if fixtureTextReview(w, req.Messages, "该看盘了") {
+			return
+		}
 		delta := map[string]any{"role": "assistant", "content": "该看盘了"}
 		finish := "stop"
 		if len(req.Tools) > 0 {

@@ -225,6 +225,8 @@ func (v *ScheduleVerification) FailureFor(token string) string {
 		return "schedule_verification_timeout"
 	case "evidence_limit":
 		return "schedule_verification_limit"
+	case "review_service_error", "review_invalid_report", "review_truncated", "review_cancelled":
+		return "schedule_" + v.Outcome
 	default:
 		return "schedule_verification_missing"
 	}

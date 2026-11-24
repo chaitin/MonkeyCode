@@ -20,6 +20,10 @@ func TestScheduleVerificationAcceptsOnlyCurrentEngineReceipt(t *testing.T) {
 		{"条件未满足", map[string]string{"token": "current", "outcome": "unmet"}, "schedule_requirements_unmet"},
 		{"超时", map[string]string{"token": "current", "outcome": "timeout"}, "schedule_verification_timeout"},
 		{"容量不足", map[string]string{"token": "current", "outcome": "evidence_limit"}, "schedule_verification_limit"},
+		{"服务未完成", map[string]string{"token": "current", "outcome": "review_service_error"}, "schedule_review_service_error"},
+		{"报告无效", map[string]string{"token": "current", "outcome": "review_invalid_report"}, "schedule_review_invalid_report"},
+		{"报告截断", map[string]string{"token": "current", "outcome": "review_truncated"}, "schedule_review_truncated"},
+		{"验收取消", map[string]string{"token": "current", "outcome": "review_cancelled"}, "schedule_review_cancelled"},
 		{"无效回执", "passed", "schedule_verification_missing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
