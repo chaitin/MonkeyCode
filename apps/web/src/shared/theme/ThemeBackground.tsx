@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 设备级背景偏好及设置页的临时预览。
- * [OUTPUT]: 固定居中铺满的独立背景层；静图继续给标题栏/侧栏共用 CSS 图，动图和视频只播一份并把当前帧画进壳层。
+ * [OUTPUT]: 固定居中铺满的独立背景层；静图按已保存的方向给标题栏/侧栏共用 CSS 图，动图和视频只播一份并把当前帧画进壳层。
  * [POS]: 主题外观层；不更改主题令牌或画布节点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ export function ThemeBackground() {
   const saved = usePrefs(s => s.customBackground)
   const preview = usePrefs(s => s.backgroundPreview)
   const background = preview === undefined ? saved : preview
-  const media = useWallpaperSource(background?.image)
+  const media = useWallpaperSource(background?.image, background?.rotation)
   const motion = media.kind !== 'static'
   const visual = media.url
   const mediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null)

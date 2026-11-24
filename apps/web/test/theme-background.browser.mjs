@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台、外观设置与主题 Provider；隔离宿主和本机 Chromium。
- * [OUTPUT]: 验证设置遮罩顶部无色带、无默认图片、上传/删除/效果回退、居中铺满，覆盖主题、窄屏和画布隔离。
+ * [OUTPUT]: 验证设置遮罩顶部无色带、无默认图片、上传/删除/效果回退、静图旋转并恢复、居中铺满，覆盖主题、窄屏和画布隔离。
  * [POS]: node apps/web/test/theme-background.browser.mjs；只访问本机测试页面，不连接真实账号或模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -127,6 +127,48 @@ try {
     assert.match(saved.image, /^data:image\/webp;base64,/)
     assert.ok(saved.image.length <= 1_400_000)
     assert.deepEqual(await page.locator('.theme-background > img').evaluate(img => [img.naturalWidth, img.naturalHeight]), [2560, 1280])
+    if (theme === 'light' && scene === 'home') {
+      assert.equal(await section.getByRole('button', { name: '顺时针旋转 90°' }).count(), 0, '设置页不重复放旋转按钮')
+      await thumbnail.click()
+      const rotate = viewer.locator('.zoom-viewer-toolbar').getByRole('button', { name: '顺时针旋转 90°', exact: true })
+      const pixels = () => page.locator('.theme-background-thumbnail img').evaluate(async img => {
+        await img.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = 1; canvas.height = 1
+        const ctx = canvas.getContext('2d')
+        const sample = (x, y) => {
+          ctx.drawImage(img, x, y, 1, 1, 0, 0, 1, 1)
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+        }
+        return [sample(80, 120), sample(img.naturalWidth - 121, 80)]
+      })
+      const [original] = await pixels()
+      for (const angle of [90, 180, 270, 0]) {
+        await rotate.click()
+        await page.waitForFunction(async angle => (await window.monkeyai.getPrefs()).customBackground?.rotation === angle, angle)
+        if (angle === 90) {
+          await page.reload()
+          await page.locator('.theme-background > img').waitFor()
+          await page.keyboard.press('Meta+,')
+          await page.getByRole('button', { name: '外观', exact: true }).click()
+          await thumbnail.click()
+        }
+        await page.waitForFunction(width => {
+          const thumb = document.querySelector('.theme-background-thumbnail img')
+          const main = document.querySelector('.theme-background > img')
+          return thumb?.naturalWidth === width && main?.naturalWidth === width && main.src === thumb.src && document.documentElement.style.getPropertyValue('--theme-background-image').includes(main.src)
+        }, angle % 180 ? 1280 : 2560)
+        if (angle === 90) {
+          assert.deepEqual((await pixels())[1], original, '顺时针旋转后像素位置正确')
+          assert.equal(await viewer.locator('img').getAttribute('src'), await page.locator('.theme-background > img').getAttribute('src'))
+        }
+        const after = await page.evaluate(async () => (await window.monkeyai.getPrefs()).customBackground)
+        assert.deepEqual(after, { ...saved, rotation: angle }, '只修改角度，不改图像字节和其他偏好')
+      }
+      assert.equal(await page.locator('.theme-background > img').getAttribute('src'), saved.image, '四次旋转恢复原图')
+      await page.keyboard.press('Escape')
+      await viewer.waitFor({ state: 'hidden' })
+    }
     if (theme === 'system') {
       assert.equal(await page.locator('html').evaluate(node => node.classList.contains('dark')), true)
       await page.emulateMedia({ colorScheme: 'light' })

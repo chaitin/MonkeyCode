@@ -231,6 +231,7 @@ export const settingsEn = {
     backgroundLimits: 'PNG, JPEG, WebP or GIF, up to 20 MB; MP4 or WebM, up to 30 MB and 30 seconds',
     backgroundUpload: 'Choose background image',
     backgroundReplace: 'Change image',
+    backgroundRotate: 'Rotate clockwise 90°',
     backgroundRemove: 'Delete background image',
     backgroundSaving: 'Processing…',
     backgroundViewImage: 'Enlarge background image',
