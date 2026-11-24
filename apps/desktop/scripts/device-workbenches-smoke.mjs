@@ -14,7 +14,7 @@ import { ErrorCode } from '@monkeyai/protocol'
 import { electronBinary, electronEnvironment, electronSmokeArguments } from './electron-environment.mjs'
 
 const require = createRequire(import.meta.url), ts = require('typescript')
-const sources = Object.fromEntries(['ipc', 'device-workbench', 'device-workbenches'].map(name => [name, ts.transpileModule(readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), 'utf8'), {
+const sources = Object.fromEntries(['ipc', 'device-workbench', 'device-workbenches', 'window-visibility'].map(name => [name, ts.transpileModule(readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText]))
 const dir = mkdtempSync(join(tmpdir(), 'monkeyai-device-workbenches-'))

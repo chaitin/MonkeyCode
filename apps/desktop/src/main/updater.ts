@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron、更新控制器、Windows 缓存恢复、macOS 原生交接适配与宿主的安装前置条件。
+ * [INPUT]: 依赖 Electron、窗口显隐策略、更新控制器、Windows 缓存恢复、macOS 原生交接适配与宿主的安装前置条件。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装；
  * sessionEnding 供 Windows 会话结束时撤掉排队的主动安装，过一阵进程还在就允许重新请求安装。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。两版 Windows 都走 electron-updater 的标准下载与安装；
@@ -16,6 +16,7 @@ import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
 import { WindowsUpdater } from './windows-updater'
 import { MacUpdater } from './mac-updater'
+import { showAppWindow } from './window-visibility'
 import { flag, handle, liveWindows, none, text } from './ipc'
 import { readPrefs, writePrefsPatch } from './prefs'
 import { ErrorCode } from '@monkeyai/protocol'
@@ -146,7 +147,7 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
         notification.on('click', () => {
           const win = BrowserWindow.getAllWindows().find(window => !window.isDestroyed())
           if (win?.isMinimized()) win.restore()
-          win?.show()
+          if (win) showAppWindow(win)
           win?.focus()
         })
         notification.show()

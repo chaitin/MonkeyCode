@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
+import { hideMainWindowOnClose } from '../src/main/window-visibility.ts'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -119,7 +120,7 @@ for (const [platform, adapter] of [['win32', {}], ['win32', legacyPlatform], ['l
       setMenuBarVisibility() {}
     }
     const dependencies = {
-      process: { platform }, desktopPlatform: () => adapter, titleBarOverlayColors, nativeTheme,
+      process: { platform }, hideMainWindowOnClose, desktopPlatform: () => adapter, titleBarOverlayColors, nativeTheme,
       readPrefs: () => prefs, onPrefsChanged: listener => { listeners.add(listener); return () => listeners.delete(listener) },
       currentAccount: () => null, BrowserWindow: Window,
       screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1400, height: 900 } }) },

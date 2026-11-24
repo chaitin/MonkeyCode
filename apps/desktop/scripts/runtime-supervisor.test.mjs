@@ -299,6 +299,7 @@ function updaterFixture(t, f) {
     return true
   }
   const host = loadModule(join(desktop, 'updater.ts'), {
+    './window-visibility': loadModule(join(desktop, 'window-visibility.ts')),
     electron, 'electron-updater': { autoUpdater: updater },
     './windows-updater': { WindowsUpdater: class { constructor() { return updater } } },
     './mac-updater': {},

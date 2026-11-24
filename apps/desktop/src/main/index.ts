@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、图片 worker 监督器、界面协议、服务器证书策略及原生恢复策略。
+ * [INPUT]: 依赖 Electron 生命周期、窗口创建与显示策略、已安装平台、账号与运行时、隔离设备工作台、图片 worker 监督器、界面协议、服务器证书策略及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台与知识库并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * 原生标题栏与页面共用高度；Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
@@ -74,6 +74,7 @@ import { locationPaths, resolveStartup, type Startup } from './data-location'
 import { runMigration, runRecovery } from './data-migration'
 import { migrationScheduled, setupDataStorage } from './data-storage'
 import { createAppWindow } from './app-window'
+import { showAppWindow } from './window-visibility'
 import { setupKnowledgeWindows } from './knowledge-windows'
 import { setupOhosTitlebar } from './titlebar-ohos'
 
@@ -286,7 +287,7 @@ async function promptWebPayloadRecovery(): Promise<'retry' | 'update' | 'quit'> 
   const { retryIndex, updateIndex, ...options } = webPayloadDialog(resolveLocale(readPrefs().locale, app.getLocale()), canUpdate)
   const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
   const messageBox = { ...options, type: 'error' as const, defaultId: retryIndex, noLink: true }
-  parent?.show()
+  if (parent) showAppWindow(parent)
   const { response } = await (parent ? dialog.showMessageBox(parent, messageBox) : dialog.showMessageBox(messageBox))
   return response === retryIndex ? 'retry' : response === updateIndex ? 'update' : 'quit'
 }

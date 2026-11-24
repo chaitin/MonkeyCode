@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数与内置 CA 验证。
+ * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起、窗口显隐策略、公开品牌读取函数与内置 CA 验证。
  * [OUTPUT]: 提供账号状态、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录失败文案。
  * [POS]: 串行协调宿主账号变更；已有密文但缺失密钥时拒绝初始化与迁移清理。通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -18,6 +18,7 @@ import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { LoginError, runLogin, runLogout } from './runtime-cli'
 import { desktopReturnURL } from './app-links'
+import { showAppWindow } from './window-visibility.ts'
 import { fetchWithServerCertificate } from './server-certificates'
 
 // 仅用户发起的登录请求恢复指引；runtime 自动重连读取密钥时只返回错误。
@@ -232,7 +233,7 @@ function loginFailure(error: unknown): Error {
 function bringAppToFront(): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isMinimized()) win.restore()
-    win.show()
+    showAppWindow(win)
     win.focus()
   }
   app.focus({ steal: true })

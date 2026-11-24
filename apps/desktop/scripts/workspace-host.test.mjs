@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作区宿主、共享原生窗口工厂与标题栏高度常量、原生视图替身与禁止意外保存文件的边界替身。
- * [OUTPUT]: 经实际窗口创建接线，验证屏幕内错位、多显示器及远程和本机页面的资源释放。
+ * [OUTPUT]: 验证窗口位置、全屏关闭与托盘隐藏顺序，以及远程和本机页面的资源释放。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,22 +18,29 @@ const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 
-function loadModule(path, dependencies = {}) {
+function loadModule(path, dependencies = {}, hostProcess = process) {
   const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : createRequire(path)(id), module.exports, module)
+  new Function('require', 'exports', 'module', 'process', code)(id => id in dependencies ? dependencies[id] : createRequire(path)(id), module.exports, module, hostProcess)
   return module.exports
 }
 
-function loadWindowFactory(dependencies, initialMainWindow = null) {
+function loadAppWindow(dependencies, platform = process.platform) {
+  const visibility = loadModule(join(desktop, 'window-visibility.ts'), {}, { platform })
   const { createAppWindow } = loadModule(join(desktop, 'app-window.ts'), {
+    './window-visibility': visibility,
     electron: { BrowserWindow: dependencies.BrowserWindow, screen: dependencies.screen, nativeTheme: new EventEmitter() },
     '../platform': { desktopPlatform: () => ({}) },
     './paths': { resourcesDir: '/resources' },
     './prefs': { readPrefs: dependencies.readPrefs, onPrefsChanged: () => () => {} },
     './titlebar-colors': { titleBarOverlayColors: () => ({}) },
     './updater': { sessionEnding() {} }, './logging': { writeLog() {} },
-  })
+  }, { platform })
+  return { createAppWindow, showAppWindow: visibility.showAppWindow }
+}
+
+function loadWindowFactory(dependencies, initialMainWindow = null) {
+  const { createAppWindow } = loadAppWindow(dependencies)
   const bindings = { DESKTOP_TITLEBAR_HEIGHT: bridge.DESKTOP_TITLEBAR_HEIGHT, createAppWindow, ...dependencies }
   const file = join(desktop, 'index.ts')
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
@@ -190,6 +197,83 @@ test('the actual remote window factory wires preview cleanup on reload and close
   assert.deepEqual(f.calls.filter(call => /^(previews|office)\.release$/.test(call[0])), [
     ['previews.release', undefined, undefined, f.window.id], ['office.release', undefined, undefined, f.window.id],
   ])
+})
+
+function trayWindow(platform = 'darwin', auxiliary = false) {
+  class Window extends EventEmitter {
+    fullscreen = true
+    actions = []
+    isFullScreen() { return this.fullscreen }
+    isDestroyed() { return false }
+    setFullScreen(value) { this.fullscreen = value; this.actions.push(['fullscreen', value]) }
+    hide() { this.actions.push(['hide']) }
+    setMenuBarVisibility() {}
+    show() { this.actions.push(['show']) }
+    requestClose() {
+      let prevented = false
+      this.emit('close', { preventDefault() { prevented = true } })
+      return prevented
+    }
+  }
+  const { createAppWindow, showAppWindow } = loadAppWindow({
+    BrowserWindow: Window, readPrefs: () => ({}), screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) },
+  }, platform)
+  let quitting = false
+  const win = createAppWindow({ title: 'MonkeyAI', auxiliary, quitting: () => quitting })
+  return { win, show: () => showAppWindow(win), quit: () => { quitting = true } }
+}
+
+test('closing a fullscreen main window twice waits for one macOS Space exit before hiding', () => {
+  const { win } = trayWindow()
+  assert.equal(win.requestClose(), true)
+  assert.equal(win.requestClose(), true)
+  assert.deepEqual(win.actions, [['fullscreen', false]])
+  win.emit('leave-full-screen')
+  assert.deepEqual(win.actions, [['fullscreen', false], ['hide']])
+
+  win.actions.length = 0
+  assert.equal(win.requestClose(), true)
+  assert.deepEqual(win.actions, [['hide']])
+})
+
+test('closing during a manual fullscreen exit waits even after macOS clears its fullscreen flag', () => {
+  const { win } = trayWindow()
+  win.emit('enter-full-screen')
+  win.fullscreen = false
+  assert.equal(win.requestClose(), true)
+  assert.deepEqual(win.actions, [])
+  win.emit('leave-full-screen')
+  assert.deepEqual(win.actions, [['hide']])
+})
+
+test('reopening during the fullscreen exit cancels the pending hide', () => {
+  const { win, show } = trayWindow()
+  assert.equal(win.requestClose(), true)
+  show()
+  win.emit('leave-full-screen')
+  assert.deepEqual(win.actions, [['fullscreen', false], ['show']])
+})
+
+test('quitting during the fullscreen exit allows native close', () => {
+  const { win, quit } = trayWindow()
+  assert.equal(win.requestClose(), true)
+  quit()
+  assert.equal(win.requestClose(), false)
+  win.emit('leave-full-screen')
+  assert.deepEqual(win.actions, [['fullscreen', false]])
+})
+
+test('auxiliary windows close normally and Windows and Linux main windows hide immediately', () => {
+  const auxiliary = trayWindow('darwin', true).win
+  assert.equal(auxiliary.requestClose(), false)
+  assert.deepEqual(auxiliary.actions, [])
+  for (const platform of ['linux', 'win32']) {
+    const { win } = trayWindow(platform)
+    win.emit('enter-full-screen')
+    assert.equal(win.requestClose(), true)
+    win.emit('leave-full-screen')
+    assert.deepEqual(win.actions, [['hide']])
+  }
 })
 
 test('device windows use the available offset on their source display without moving the original window', async t => {

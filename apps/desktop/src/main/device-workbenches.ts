@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖可信设备目标、固定页面工作台与窗口工厂。
+ * [INPUT]: 依赖可信设备目标、固定页面工作台，以及窗口工厂与共享窗口显隐策略。
  * [OUTPUT]: 提供 DeviceWorkbenches，选择设备、另开窗口和返回应用设置前的工作台。
  * [POS]: 客户端显示协调器；同一设备复用同一页面，显示切换不改变票据或执行归属。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,6 +8,7 @@ import type { BrowserWindow, WebContents } from 'electron'
 import { deviceKey, type DeviceTarget } from '@monkeyai/protocol'
 import type { DeviceWorkbench } from './device-workbench'
 import { rendererAlive } from './ipc'
+import { showAppWindow } from './window-visibility'
 
 export interface DeviceWorkbenchFactory {
   local(): DeviceWorkbench
@@ -40,7 +41,7 @@ export class DeviceWorkbenches {
     if (previous !== workbench) previous?.setVisible(false)
     workbench.setVisible(true)
     if (window.isMinimized()) window.restore()
-    window.show()
+    showAppWindow(window)
     workbench.focus()
   }
 

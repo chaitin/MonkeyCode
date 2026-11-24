@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 Electron 窗口与屏幕、平台标题栏策略、偏好和退出状态。
- * [OUTPUT]: 提供 createAppWindow，统一主窗口、设备窗口及知识库窗口的原生外观、位置和关闭行为。
- * [POS]: 桌面原生窗口工厂；附属窗口独立关闭，只有主窗口收进托盘，页面由调用方装配。
+ * [INPUT]: 依赖 Electron 窗口与屏幕、平台标题栏策略、偏好和窗口显隐策略。
+ * [OUTPUT]: createAppWindow 统一窗口外观、位置和主窗口的关窗行为。
+ * [POS]: 桌面原生窗口工厂。主窗口收进托盘前在 macOS 退出全屏。附属窗口独立关闭，页面由调用方装配。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { join } from 'node:path'
@@ -13,6 +13,7 @@ import { onPrefsChanged, readPrefs } from './prefs'
 import { titleBarOverlayColors } from './titlebar-colors'
 import { sessionEnding } from './updater'
 import { writeLog } from './logging'
+import { hideMainWindowOnClose } from './window-visibility'
 
 const AUXILIARY_WINDOW_OFFSET = 32
 const THEMED_TITLE_BAR = process.platform !== 'darwin'
@@ -74,11 +75,6 @@ export function createAppWindow(options: { title: string; auxiliary?: boolean; r
   // Windows / Linux 的菜单画在窗口顶部，视觉上不要；只隐藏不删除，菜单里的快捷键才不会跟着没。
   // DevTools 和重新加载全部由默认菜单的 accelerator 提供（Ctrl+Shift+I、Ctrl+R），不再手动补 F12 / F5。
   if (process.platform !== 'darwin') win.setMenuBarVisibility(false)
-  // 主窗口关窗收进托盘，附属窗口正常关闭；应用退出走托盘菜单或 Cmd+Q。
-  win.on('close', (event) => {
-    if (options.quitting() || options.auxiliary) return
-    event.preventDefault()
-    win.hide()
-  })
+  if (!options.auxiliary) hideMainWindowOnClose(win, options.quitting)
   return win
 }

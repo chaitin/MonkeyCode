@@ -23,7 +23,7 @@ const output = join(root, '.cache/knowledge-design')
 mkdirSync(output, { recursive: true }); mkdirSync(join(dir, 'preload'))
 writeModernPlatform(dir)
 const compile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const sources = Object.fromEntries(['ipc', 'device-workbench', 'app-window', 'knowledge-windows', 'titlebar-colors'].map(name => [name, compile(readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), 'utf8'))]))
+const sources = Object.fromEntries(['ipc', 'device-workbench', 'app-window', 'window-visibility', 'knowledge-windows', 'titlebar-colors'].map(name => [name, compile(readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), 'utf8'))]))
 const index = ts.createSourceFile('index.ts', readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
 const factory = index.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'createKnowledgeWorkbench')
 if (!factory) throw new Error('Knowledge window factory missing')
