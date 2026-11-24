@@ -1,4 +1,4 @@
-// [INPUT]: 内置工具纯参数、临时文件与受限本机 HTTP 探针。
+// [INPUT]: 内置工具纯参数、临时文件、可创建时的符号链接与受限本机 HTTP 探针。
 // [OUTPUT]: 验证严格参数、拒绝模型自报身份、逐项核验与安全回环探测。
 // [POS]: 不连接第三方服务；不执行命令。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,10 +7,13 @@ package delivery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"testing"
 )
 
@@ -50,13 +53,23 @@ func TestValidateUsesAllowedFilesAndDoesNotPromoteOtherTypes(t *testing.T) {
 			t.Fatal("目标未规范化")
 		}
 	}
-	outside := t.TempDir()
-	path := filepath.Join(outside, "report.pdf")
-	_ = os.WriteFile(path, []byte("x"), 0600)
-	if err := os.Symlink(path, filepath.Join(root, "link.pdf")); err != nil {
+}
+
+func TestValidateRejectsSymlinkOutsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(t.TempDir(), "report.pdf")
+	if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	items, failed = Validate(context.Background(), root, Request{Items: []Item{{Target: filepath.Join(root, "link.pdf")}}}, false)
+	link := filepath.Join(root, "link.pdf")
+	if err := os.Symlink(path, link); err != nil {
+		const windowsPrivilegeNotHeld = syscall.Errno(1314) // ERROR_PRIVILEGE_NOT_HELD
+		if runtime.GOOS == "windows" && errors.Is(err, windowsPrivilegeNotHeld) {
+			t.Skipf("当前 Windows 账号无权创建测试用符号链接: %v", err)
+		}
+		t.Fatal(err)
+	}
+	items, failed := Validate(context.Background(), root, Request{Items: []Item{{Target: link}}}, false)
 	if len(items) != 0 || len(failed) != 1 {
 		t.Fatal("工作区外符号链接被交付")
 	}
