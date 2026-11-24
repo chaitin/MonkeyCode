@@ -574,6 +574,7 @@
 .sw-axis span:not(:first-child){transform:translateY(-50%)}
 /* 清单的页眉与行线组成一张卡；右签独占列宽，不覆盖相邻日期或菜单。 */
 .sw-list-wrap{--index-width:clamp(46px,26%,56px);--stroke:1px;--card:#fff;--card-foreground:#242424;--muted:#eee;--muted-foreground:#616161;--list-cap:#484848;--list-line:#00000014;--list-edge:#00000025;--list-stack:#aaa;--ring:#737373;container-type:inline-size;position:relative;width:100%;max-width:360px;padding:2px 0 2px 3px;color:var(--card-foreground)}
+.sw-single{padding-inline:0;margin-inline:auto}
 .dark .sw-list-wrap{--card:#242424;--card-foreground:#eee;--muted:#414141;--muted-foreground:#bcbcbc;--list-cap:#505050;--list-line:#ffffff20;--list-edge:#ffffff36;--list-stack:#797979;--ring:#ccc}
 @media (min-resolution:2dppx){.sw-list-wrap{--stroke:.5px}}
 .sw-list-face,.sw-file{--list-radius:10px}
