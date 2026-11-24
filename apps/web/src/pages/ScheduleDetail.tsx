@@ -10,7 +10,7 @@ type Props = {
   plan?: Plan
   name?: string
   repeat?: string
-  status?: 'active' | 'paused' | 'ended'
+  status?: 'active' | 'paused'
   controls?: ReactNode
   toggle?: ReactNode
   outcome?: ReactNode
@@ -19,7 +19,7 @@ type Props = {
 
 export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, outcome, records }: Props) {
   const { t, i18n } = useTranslation()
-  const next = plan && status === 'active' ? new Date(plan.next) : null
+  const next = plan && status === 'active' && plan.next > 0 ? new Date(plan.next) : null
   const format = (options: Intl.DateTimeFormatOptions) => next?.toLocaleString(i18n.language, {
     ...options, timeZone: plan?.zone || undefined,
   })

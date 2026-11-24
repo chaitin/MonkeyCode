@@ -153,7 +153,7 @@ function ScheduleTabs() {
 }
 
 function planStatus(p: Plan) {
-  return !p.enabled ? 'paused' : p.next > 0 ? 'active' : 'ended'
+  return p.enabled ? 'active' : 'paused'
 }
 
 export function SchedulesPage() {
@@ -247,7 +247,7 @@ export function SchedulesPage() {
   const runNow = (p: Plan) => {
     void act('run', { id: p.id })
   }
-  const toggle = (p: Plan) => planStatus(p) === 'ended' ? (
+  const toggle = (p: Plan) => p.enabled && p.next <= 0 ? (
     <button type="button" className="schedule-adjust-validity" disabled={busy} onClick={() => edit(p)}>
       {t('schedule.adjustValidity')}
     </button>
@@ -309,7 +309,7 @@ export function SchedulesPage() {
         {calendarAvailable&&<button className="sw-layout" aria-label={t(weekMode?'schedule.cardsView':'schedule.weekView')} title={t(weekMode?'schedule.cardsView':'schedule.weekView')} onClick={()=>changeQuery({layout:weekMode?'cards':''})}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{weekMode?<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>:<path d="M3 5h18v16H3zM3 10h18M7 3v4m10-4v4"/>}</svg></button>}
         {weekMode&&<DateMenu day={day} choose={d=>changeQuery({day:dateKey(d)})}/>}
         {!weekMode && data && !error && <div className="schedule-filters">
-          {['all', 'active', 'paused', 'ended'].map(f => (
+          {['all', 'active', 'paused'].map(f => (
             <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
               {t('schedule.' + f)} ({count(f)})
             </button>
@@ -422,11 +422,9 @@ export function SchedulesPage() {
                       {ruleText(p.rule, i18n.language, t)} {!p.rule.startsWith('interval:') && p.clock}
                     </span>
                     <small title={p.zone}>
-                      {planStatus(p) === 'active'
-                        ? t('schedule.next') +
-                          ' ' +
-                          dateText(p.next, i18n.language, p.zone)
-                        : t('schedule.' + planStatus(p))}
+                      {!p.enabled ? t('schedule.paused') : p.next > 0
+                        ? t('schedule.next') + ' ' + dateText(p.next, i18n.language, p.zone)
+                        : t('schedule.noNext')}
                     </small>
                   </footer>
                 </article>
