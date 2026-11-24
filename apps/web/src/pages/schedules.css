@@ -281,6 +281,11 @@
 .schedule-validity-trigger{display:flex;align-items:center;gap:6px;width:100%;padding:0 10px;color:var(--muted-foreground);font-size:13px}
 .schedule-validity-trigger b{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:400;color:var(--foreground)}
 .schedule-validity-panel{width:max-content;max-width:min(620px,calc(100vw - 48px));padding:12px;overflow:visible}
+.schedule-validity-endpoints{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.schedule-validity-endpoints button{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px}
+.schedule-validity-endpoints button[aria-pressed=true]{border-color:var(--foreground);background:var(--muted)}
+.schedule-validity-endpoints span{color:var(--muted-foreground);white-space:nowrap}
+.schedule-validity-endpoints strong{font-weight:500;font-variant-numeric:tabular-nums}
 .schedule-validity-months{display:grid;grid-template-columns:repeat(2,minmax(240px,1fr));gap:16px}
 .schedule-validity-months>section>div:first-child{display:grid;grid-template-columns:28px 28px 1fr 28px 28px;align-items:center;height:36px;font-size:14px;font-weight:600}
 .schedule-validity-months button{width:28px;height:28px;border-radius:8px}

@@ -226,11 +226,19 @@ try {
     const chooseUnit=async text=>{await click(unit);await click(unitOption,text);await wait(s=>document.querySelector(s)?.getAttribute('aria-expanded')==='false',unit)}
     const tops=await doIt(()=>[...document.querySelectorAll('.schedule-task-row > .composer-card-field')].map(el=>el.getBoundingClientRect().top));assert.equal(tops.length,3);assert.ok(Math.max(...tops)-Math.min(...tops)<1,'三个时间控件须处于同一行')
     assert.equal(await doIt(s=>document.querySelector(s).value,amount),'15');await change(amount,'0');await wait(()=>document.querySelector('.schedule-editor button[type=submit]').disabled)
+    const today=new Date(), tomorrow=new Date(today);tomorrow.setDate(today.getDate()+1);tomorrow.setHours(16,30,0,0)
+    const dayKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+    const pickDay=d=>click('.schedule-validity-grid button:not([data-other])[data-date="'+dayKey(d)+'"]')
     await change(amount,'2');const validityX=()=>document.querySelector('.schedule-validity-trigger').getBoundingClientRect().left, before=await doIt(validityX);await chooseUnit('小时');assert.ok(Math.abs(await doIt(validityX)-before)<1,'切换单位不应移动有效期');await click('.schedule-validity-trigger');await click('.schedule-clock-picker > button');
-    await click('.schedule-clock-panel [role=listbox]:first-child [role=option]','00');await click('.schedule-clock-panel [role=listbox]:last-child [role=option]','00');await clickText('有效期： 长期有效')
+    await click('.schedule-clock-panel [role=listbox]:first-child [role=option]','16');await click('.schedule-clock-panel [role=listbox]:last-child [role=option]','30');await pickDay(tomorrow)
     await wait(()=>!document.querySelector('.schedule-validity-panel'))
+    assert.match(await doIt(()=>document.querySelector('#schedule-validity-value').textContent),new RegExp(dayKey(tomorrow).replaceAll('-','/')+' – 长期有效 · 16:30'))
     // 从长期改成跨月范围；查看、收起以及保存后重新编辑均不能清除截止日。
     await click('.schedule-validity-trigger')
+    await wait(()=>document.querySelector('.schedule-validity-panel'))
+    await doIt(async()=>{await new Promise(requestAnimationFrame);await Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().endTime<Infinity).map(a=>a.finished.catch(()=>{})))})
+    await click('[data-endpoint=end]')
+    await wait(()=>document.querySelector('[data-endpoint=end]')?.getAttribute('aria-pressed')==='true')
     await doIt(()=>[...document.querySelectorAll('.schedule-validity-months section:last-child .schedule-validity-grid button:not([data-other])')].at(-1).click())
     await wait(()=>!document.querySelector('.schedule-validity-panel'))
     const range=await doIt(()=>document.querySelector('.schedule-validity-trigger b').textContent.split(' · ')[0])
@@ -248,8 +256,14 @@ try {
       await captureEditor(process.env.SCHEDULE_UNIT_MENU_SCREENSHOT);await click(unitOption,'小时')
     }
     await click('.schedule-editor button[type=submit]');await wait(()=>document.querySelector('.sw-card time'))
+    const futureDb=new DatabaseSync(join(profile,'runtime/schedules.sqlite'),{readOnly:true})
+    try {
+      const stored=futureDb.prepare('SELECT spec,next FROM plans WHERE deleted=0').get(), spec=JSON.parse(stored.spec)
+      assert.deepEqual([spec.startDate,spec.clock,stored.next],[dayKey(tomorrow),'16:30',tomorrow.getTime()]);assert.equal(futureDb.prepare('SELECT COUNT(*) AS n FROM runs').get().n,0)
+      console.log('已确认保存后首次排期为',spec.startDate,spec.clock,'，生效日前没有执行记录。')
+    } finally {futureDb.close()}
     const slots = await doIt(()=>[...document.querySelectorAll('.sw-card time')].map(el=>Date.parse(el.dateTime)).sort((a,b)=>a-b))
-    assert.ok(slots.length>=2);assert.equal(slots[1]-slots[0],7200000)
+    assert.ok(slots.length>=2);assert.equal(slots[0],tomorrow.getTime());assert.equal(slots[1]-slots[0],7200000)
     await click('.sw-layout');await wait(()=>document.querySelector('.schedule-card'));assert.match(await doIt(()=>document.querySelector('.schedule-card').innerText),/每\s*2\s*小时/);assert.equal(model.requests.length,0)
     await click('.schedule-card .schedule-more');await click('[role=menuitem]','编辑');await wait(s=>document.querySelector(s),amount)
     assert.deepEqual(await doIt(([a,u])=>[document.querySelector(a).value,document.querySelector(u).textContent],[amount,unit]),['2','小时'])
@@ -264,6 +278,9 @@ try {
     }
     await click('.schedule-validity-summary');await wait(()=>!document.querySelector('.schedule-validity-panel'))
     console.log('桌面保存并重新打开后，表单与日历底部均显示：',range)
+    await click('.schedule-validity-trigger');await click('.schedule-clock-picker > button');await click('.schedule-clock-panel [role=listbox]:first-child [role=option]','00');await click('.schedule-clock-panel [role=listbox]:last-child [role=option]','00')
+    if(today.getMonth()!==tomorrow.getMonth())await click('.schedule-validity-months section:first-child button','‹')
+    await pickDay(today)
     await change(amount,'1');await chooseUnit('分钟');await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled);await click('.schedule-editor button[type=submit]')
     await wait(()=>!document.querySelector('.schedule-editor'));await click('.schedule-tabs button','运行记录')
     await wait(()=>document.querySelector('.schedule-record [data-status=completed]'),null,100000)
@@ -295,6 +312,7 @@ try {
       button.click();return true
     }
     assert.equal(await doIt(selectToday,today.getDate()),true,'从明天新建应允许选今天')
+    await wait(()=>!document.querySelector('.schedule-validity-panel'));await doIt(()=>document.querySelector('.schedule-validity-trigger').click());await wait(()=>document.querySelector('[data-endpoint=end]'));await doIt(()=>document.querySelector('[data-endpoint=end]').click());assert.equal(await doIt(selectToday,today.getDate()),true)
     await wait(()=>document.querySelector('#schedule-timing-note')?.textContent.includes('没有可运行的时刻'))
     assert.equal(await doIt(()=>document.querySelector('.schedule-editor button[type=submit]').disabled),true)
     await doIt(()=>document.querySelector('.schedule-editor form').requestSubmit())

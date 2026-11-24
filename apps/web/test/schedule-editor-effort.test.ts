@@ -136,6 +136,7 @@ test('长期有效点开后是双月日历，不是禁用下拉', async t => {
   assert.equal(time.textContent?.includes('00:32'), true)
   assert.equal(panel.querySelectorAll('section').length, 2)
   assert.equal(panel.querySelector('small')?.textContent, '一')
+  await act(()=>panel.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
   const day = [...panel.querySelectorAll('button')].find(button => button.textContent === '29' && !button.hasAttribute('data-other'))!
   day.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }))
   await act(() => { day.click() })
@@ -186,6 +187,7 @@ test('编辑已有有效期可以将月底提前，并按新的截止日预览�
   await act(async()=>root.render(createElement(Editor,{plan,fields:true,close(){},saved(){}})))
   const trigger = document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!
   await act(()=>trigger.click())
+  await act(()=>document.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
   const days = [...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')]
   assert.equal(days.find(b=>b.textContent==='22')!.disabled,true)
   await act(async()=>days.find(b=>b.textContent==='25')!.click())
@@ -196,7 +198,7 @@ test('编辑已有有效期可以将月底提前，并按新的截止日预览�
 })
 
 for (const [title,revision,endDate,expectedEnd] of [
-  ['新建计划',0,undefined,'2026-11-23'],
+  ['新建长期计划',0,undefined,undefined],
   ['已保存的单日计划',1,'2026-11-24','2026-11-23'],
   ['已保存的多日计划',1,'2026-11-30','2026-11-30'],
   ['已保存的长期计划',1,undefined,undefined],
@@ -223,6 +225,24 @@ for (const [title,revision,endDate,expectedEnd] of [
   for(const spec of [previews.at(-1)!,writes[0]!])assert.deepEqual([spec.startDate,spec.endDate,spec.clock],['2026-11-23',expectedEnd,'22:00'])
 })
 
+for(const [name,revision,endDate,expectedEnd] of [
+  ['新建长期任务',0,undefined,undefined], ['编辑多日任务',1,'2026-11-28','2026-11-28'], ['编辑单日任务',1,'2026-11-24','2026-11-25'],
+] as const) test(name+'可以从明天 16:30 开始，预览与保存使用同一范围',async t=>{
+  const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client'), root=createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async()=>{await act(()=>root.unmount());dom.close()})
+  t.mock.timers.enable({apis:['Date'],now:new Date(2026,10,24,10)})
+  const previews:Record<string,unknown>[]=[], writes:Record<string,unknown>[]=[]
+  const Editor=loadValidityEditor(async(method,args)=>{if(method==='save')writes.push(args.spec as Record<string,unknown>);if(method==='preview')previews.push(args);return new Date(2026,10,25,16,30).getTime()})
+  const plan={id:'test',revision,enabled:true,rule:'interval:5m',startDate:'2026-11-24',endDate,clock:'16:30',zone:'Asia/Shanghai',prompt:'提醒',effort:'default'}
+  await act(async()=>root.render(createElement(Editor,{plan,fields:true,intervals:true,close(){},saved(){}})))
+  const click=async(selector:string)=>act(async()=>document.querySelector<HTMLButtonElement>(selector)!.click())
+  await click('.schedule-validity-trigger');assert.equal(document.querySelector('[data-endpoint=start]')?.getAttribute('aria-pressed'),'true')
+  await click('[data-date="2026-11-25"]:not([data-other])');assert.ok(document.querySelector('#schedule-validity-value')!.textContent!.includes('2026/11/25'))
+  await click('.schedule-validity-trigger');await click('[data-endpoint=end]');assert.equal(document.querySelector<HTMLButtonElement>('[data-date="2026-11-24"]:not([data-other])')!.disabled,true)
+  await click('.schedule-validity-summary');await click('.schedule-primary');assert.equal(writes.length,1)
+  for(const spec of [previews.at(-1)!,writes[0]!])assert.deepEqual([spec.startDate,spec.endDate,spec.clock,spec.rule],['2026-11-25',expectedEnd,'16:30','interval:5m'])
+})
+
 test('单日提醒过点不可提交；预览失败可重试，延长有效期后保留指令并创建', async t => {
   t.mock.timers.enable({apis:['Date'], now:new Date(2026,10,23,10)})
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
@@ -246,6 +266,7 @@ test('单日提醒过点不可提交；预览失败可重试，延长有效期�
   assert.match(document.querySelector('.schedule-validity-trigger')!.textContent!,/09:00/)
   await act(async ()=>{submit().click(); submit().form!.requestSubmit()}); assert.equal(saved,0); assert.equal(writes.length,0)
   await act(async ()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.click())
+  await act(()=>document.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
   const tomorrow = [...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')].find(b=>b.textContent==='24')!
   await act(async ()=>tomorrow.click()); assert.equal(submit().disabled,true)
   await act(async ()=>finish(next)); assert.equal(submit().disabled,false); assert.match(hint(),/2026-11-24/)
