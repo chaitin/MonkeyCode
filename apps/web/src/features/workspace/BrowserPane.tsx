@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主 browser 持续批注与草稿回执、能力范围、React 状态和 NativeViewport。
  * [OUTPUT]: 提供 BrowserPane，附件修改切回原标签并等待浮层退场和原生视图恢复后打开同一编辑框；截图完成通知不遮挡原生网页，外部打开失败只提示且隔离迟到回执，不替换内置页面；地址栏前的四角选框加光标批注入口与点选/拖动提示，提示完全关闭且原生视图恢复后才开启；恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可打开系统浏览器、进入连接管理及手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
- * [POS]: workspace 浏览器入口；本地文件页可返回调用方提供的源码入口，离开该文件后隐藏；绝对路径复用共享转换，起始页不将其发送到搜索引擎。
+ * [POS]: workspace 浏览器入口；本地文件页可返回调用方提供的源码入口，离开该文件后隐藏；首页搜索框与地址栏共用输入判断，只搜索关键词，不将本机路径发送到搜索引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -246,8 +246,9 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     dismissLoginOffer()
   }, [visibleContent])
   const navigate = async (input: string, navigationId?: number, fromAddress = false) => {
+    if (fromAddress && !input.trim()) return
     try {
-      const normalized = browserUrl(input)
+      const normalized = browserUrl(fromAddress ? addressOrSearch(input.trim()) : input)
       const tabId = activeTabRef.current
       const previous = canonicalBrowserUrl(tabStates.current.get(tabId)?.url)
       const offerAfterLoad = fromAddress && /^https?:/.test(normalized) && normalized !== previous && host.features?.chromeImport !== false && !!host.browser?.chromeProfile
@@ -509,7 +510,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
         <BrowserStartPage
           value={url}
           onValue={setUrl}
-          onNavigate={(input, typed) => void navigate(startPageUrl(input), undefined, typed === true)}
+          onNavigate={(input, typed) => void navigate(input, undefined, typed === true)}
         />
       ) : null)}
     </NativeViewport>
@@ -593,12 +594,11 @@ function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onVal
   const [region, setRegion] = useState<InspirationRegion>(preferred)
   const [offset, setOffset] = useState(0)
   useEffect(() => { setRegion(preferred); setOffset(0) }, [preferred])
-  const submit = () => { if (value.trim()) onNavigate(value, true) }
   const searchLabel = t('workspace.browser.inspiration.search')
   return <div className="design-browser-start">
     <div className="design-browser-start-search-wrap">
       <img className="design-browser-start-mark" src="/browser-sites/monkeyai-browser.gif" alt="百智办公浏览器" />
-      <form className="design-browser-start-search" onSubmit={event => { event.preventDefault(); submit() }}>
+      <form className="design-browser-start-search" onSubmit={event => { event.preventDefault(); onNavigate(value, true) }}>
         <input value={value} onChange={event => onValue(event.target.value)} placeholder={searchLabel} aria-label={searchLabel} />
       </form>
     </div>
@@ -630,12 +630,10 @@ function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onVal
   </div>
 }
 
-function startPageUrl(input: string): string {
-  const text = input.trim()
-  if (!text) return 'about:blank'
+function addressOrSearch(text: string): string {
   const looksLikeUrl = /^[\\/]/.test(text) || /^[a-z][\w+.-]*:/i.test(text)
-    || /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]+\])(?::\d+)?(?:\/|$)/i.test(text)
-    || /^[\w-]+(?:\.[\w-]+)+(?:[:/]\S*)?$/i.test(text)
+    || /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]+\])(?::\d+)?(?:[/?#]|$)/i.test(text)
+    || /^[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+(?:[:/?#]\S*)?$/u.test(text)
   return looksLikeUrl ? text : `https://www.baidu.com/s?wd=${encodeURIComponent(text)}`
 }
 

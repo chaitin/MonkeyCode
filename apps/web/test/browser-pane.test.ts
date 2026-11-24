@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 BrowserPane、浏览器工具栏与宿主替身。
- * [OUTPUT]: 验证标签关闭、预览刷新、登录导入和灵感目录，不创建原生视图。
+ * [OUTPUT]: 验证两处输入框的搜索与网址导航、标签关闭、预览刷新、登录导入和灵感目录，不创建原生视图。
  * [POS]: workspace 浏览器行为回归；共用工具页头不改变标签操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import * as React from 'react'
-import type { BrowserState } from '@monkeyai/host-bridge'
+import { browserUrl, type BrowserState } from '@monkeyai/host-bridge'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -76,7 +76,7 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
       DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
       DropdownMenuItem: ({ children, onClick, disabled }: { children?: React.ReactNode; onClick?: () => void; disabled?: boolean }) => React.createElement('button', { type: 'button', disabled, onClick }, children),
     },
-    '@monkeyai/host-bridge': { browserUrl: (input: string) => input === 'about:blank' || /^https?:\/\//.test(input) ? input : `https://${input}` },
+    '@monkeyai/host-bridge': { browserUrl },
     '@/services/host': { host: { kind: 'electron', browser } },
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
     './NativeViewport': { NativeViewport: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children) },
@@ -133,13 +133,28 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
   assert.equal(container.querySelector('[data-site-id="zcool.com.cn"] .design-browser-site-mark')?.textContent, '站')
   assert.equal(container.querySelector('[data-region="domestic"]')?.getAttribute('aria-pressed'), 'true')
   assert.equal(container.querySelector('[data-region="domestic"] span')?.textContent, '39')
-  const startSearch = container.querySelector<HTMLInputElement>('.design-browser-start-search input')!
-  await React.act(async () => {
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(startSearch, '品牌设计')
-    startSearch.dispatchEvent(new window.Event('input', { bubbles: true }))
-  })
-  await React.act(async () => startSearch.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
-  assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'https://www.baidu.com/s?wd=%E5%93%81%E7%89%8C%E8%AE%BE%E8%AE%A1' })
+  const submitText = async (selector: string, value: string) => {
+    const input = container.querySelector<HTMLInputElement>(selector)!
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    await React.act(async () => input.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
+  }
+  for (const [selector, query] of [
+    ['.design-browser-start-search input', '海报 字体'],
+    ['.design-browser-address', '海报 配色'],
+    ['.design-browser-address', '品牌设计'],
+    ['.design-browser-address', 'C++ & 配色'],
+  ]) {
+    await submitText(selector, query)
+    assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'https://www.baidu.com/s?wd=' + encodeURIComponent(query) })
+  }
+  await submitText('.design-browser-address', 'example.test?view=1#top')
+  assert.equal(navigations.at(-1)?.url, 'https://example.test/?view=1#top')
+  const beforeBlank = navigations.length
+  await submitText('.design-browser-address', '   ')
+  assert.equal(navigations.length, beforeBlank)
   await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'a', sessionId: 's2b' }, active: true, navigationTarget: 'main', navigation: null })))
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-site-id="zcool.com.cn"]')!.click())
   assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'https://www.zcool.com.cn/' })

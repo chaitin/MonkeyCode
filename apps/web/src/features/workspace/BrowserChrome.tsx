@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、共享 UI、国际化、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供 BrowserChrome、BrowserTabs 与 BrowserLoginOffer；标签与工具导航共用页头，默认显示工具导航并记住手动选择，地址栏保留纯标签图标开关，更多菜单可新建标签；地址行按导航胶囊、批注、地址胶囊与右侧更多排列；支持方向键切换标签及工具栏扩展；更多菜单按登录导入、页面操作与系统浏览器管理分组，Cookie 导入保持首项，管理入口置底；文件源码入口也收入菜单，不挤占窄栏地址框。
+ * [OUTPUT]: 提供 BrowserChrome、BrowserTabs 与 BrowserLoginOffer；标签与工具导航共用页头，默认显示工具导航并记住手动选择，地址栏提示可搜索或输入网址，保留纯标签图标开关，更多菜单可新建标签；地址行按导航胶囊、批注、地址胶囊与右侧更多排列；支持方向键切换标签及工具栏扩展；更多菜单按登录导入、页面操作与系统浏览器管理分组，Cookie 导入保持首项，管理入口置底；文件源码入口也收入菜单，不挤占窄栏地址框。
  * [POS]: workspace 中普通浏览与设计预览共用的浏览器外观；只展示状态和触发回调，不创建原生视图。幻灯片可显式隐藏标签栏。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -99,7 +99,7 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
         className="design-browser-address"
         value={url}
         onChange={event => onUrl(event.target.value)}
-        placeholder={t('workspace.browser.address')}
+        placeholder={t('workspace.browser.inspiration.search')}
         aria-label={t('workspace.browser.address')}
         onFocus={event => event.currentTarget.select()}
         onKeyDown={event => {
