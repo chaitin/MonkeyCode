@@ -109,6 +109,7 @@ export function SessionPage() {
     entry.current = { id, connected, creating: hasSessionCreation(id) }
   }
   const creationHandoff = entry.current.creating
+  const lastOpenedScope = useRef<string | null>(null)
   const ready = connected && !view?.initializing
   const skillCommands = useSessionSkillCommands(id, ready && Boolean(view), view?.expertId)
   const { total: resourceCount } = useCapabilitySelection({ sessionId: id, expertId: view?.expertId, configurationRevision: view?.configurationRevision })
@@ -199,9 +200,11 @@ export function SessionPage() {
     // 创建交接已有实时投影；首条提交解锁输入框不等于重新进入会话，不能再插入一次历史加载。
     if (creationHandoff || useSessions.getState().views[id]?.initializing) return
     // 进入会话就算看过：完成、出错、中断的圆点在这里清掉，不依赖窗口焦点；待处理的请求要回答后才清
-    open(id).then(() => acknowledge(id)).catch((err: Error) => setLoadError(err.message))
+    const enterLatest = lastOpenedScope.current !== generationScope
+    lastOpenedScope.current = generationScope
+    open(id, enterLatest).then(() => acknowledge(id)).catch((err: Error) => setLoadError(err.message))
     void queue({ sessionId: id, action: 'get' }).catch(() => {})
-  }, [connected, id, creationHandoff, open, acknowledge, queue])
+  }, [connected, id, generationScope, creationHandoff, open, acknowledge, queue])
 
   useEffect(() => {
     if (host.platform === 'ohos' || windowTarget()?.transport === 'relay' || view?.design || !workspace.scope.accountId || !workspace.scope.sessionId) return

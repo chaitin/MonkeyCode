@@ -105,6 +105,10 @@ export interface LocalSubmission {
 }
 
 export interface SessionView {
+  // 折叠步骤跟随缓存视图；切换会话不恢复上次离开时的滚动位置。
+  readingMemory?: { sessionId: string; expanded: Set<string> }
+  readingSupported?: boolean
+  readingPreview?: { id?: string; role: string; text: string }[]
   deliveries?: import('@monkeyai/protocol').SessionDelivery[]
   goal?: SessionGoal | null
   goalModeAvailable?: boolean

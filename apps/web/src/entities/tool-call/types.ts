@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export interface ToolCallView {
+  deferredDetail?: boolean
   id: string
   title: string
   name?: string

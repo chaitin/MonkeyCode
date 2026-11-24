@@ -27,10 +27,11 @@ func encodeCursor(id, generation string, offset int64) *string {
 
 // PageOptions 是 _monkeyai/session/messages 的参数。
 type PageOptions struct {
-	Limit     *float64
-	Cursor    string
-	Direction string
-	MessageID string
+	RecentTurns int // 仅用于无游标的首次阅读；字节和消息数仍然有界。
+	Limit       *float64
+	Cursor      string
+	Direction   string
+	MessageID   string
 }
 
 // Page 读一页历史。游标是 replay 里的记录边界（字节位置）：older 从边界往回读，newer 从边界往后读。
@@ -44,6 +45,11 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 	if st == nil {
 		return nil, errors.New("Session not found")
 	}
+	return s.pageFromState(id, st, options)
+}
+
+// 调用方持锁，首屏和普通分页共用同一份权威投影。
+func (s *Store) pageFromState(id string, st *state, options PageOptions) (*HistoryPage, error) {
 	if err := loadDeliveries(st); err != nil {
 		return nil, err
 	}
@@ -149,6 +155,15 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 		if latest {
 			includePending()
 		}
+		turns := 0
+		countStart := func(m *Message) {
+			if m.Role == "user" && (m.Origin == nil || m.Origin.Type != "steer") {
+				turns++
+			}
+		}
+		for _, m := range messages {
+			countStart(m)
+		}
 		encoded, _ := marshal([]any{messages, tools})
 		bytesUsed := int64(len(encoded))
 		offset := boundary
@@ -179,6 +194,10 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 			}
 			bytesUsed += size
 			offset = line.Start
+			countStart(rec.Message)
+			if options.RecentTurns > 0 && turns >= options.RecentTurns {
+				return errStop
+			}
 			return nil
 		})
 		if err != nil {

@@ -13,7 +13,7 @@ import type { ToolCallView } from './types'
 import { ToolSearchContext } from './ToolSearchContext'
 import { toolRecordRange } from './tool-search'
 import { BrowserToolDetails } from './BrowserToolDetails'
-import { fetchToolOutput } from './output'
+import { fetchToolDetail, fetchToolOutput } from './output'
 import { useServerLabels } from './server-labels'
 import { ToolName } from './ToolName'
 import { ToolCopyButton as CopyButton } from './ToolCopyButton'
@@ -212,6 +212,22 @@ function CallRecord({ call, full, recordCall, recordFull, titled = true }: { cal
   </Section>
 }
 
+type DetailProps = Parameters<typeof ToolDetails>[0]
+function DeferredDetail(props: DetailProps & { sessionId: string }) {
+  const { t } = useTranslation()
+  const [attempt, retry] = useState(0)
+  const [detail, setDetail] = useState<Awaited<ReturnType<typeof fetchToolDetail>> | 'failed'>()
+  useEffect(() => {
+    let active = true
+    setDetail(undefined)
+    void fetchToolDetail(props.sessionId, props.call.id).then(value => { if (active) setDetail(value) }, () => { if (active) setDetail('failed') })
+    return () => { active = false }
+  }, [props.sessionId, props.call.id, attempt])
+  if (detail === 'failed') return <Button variant="link" size="xs" onClick={() => retry(n => n + 1)}>{t('session.retry')}</Button>
+  if (!detail) return <span role="status">{t('session.loading')}</span>
+  return <ToolDetails {...props} call={{ ...props.call, deferredDetail: undefined, input: detail.input, output: detail.hasOutput === false ? undefined : detail.output, outputTruncated: undefined }} />
+}
+
 export function ToolDetails({ call, cwd = '', running = false, approval = false, sessionId, actions, nestedCalls = [], recordCall, disclosure = true, recordOnly = false }: { call: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string; actions?: ReactNode; nestedCalls?: ToolCallView[]; recordCall?: ToolCallView; disclosure?: boolean; recordOnly?: boolean }) {
   const { t } = useTranslation()
   const selection = useContext(ToolSearchContext)
@@ -222,6 +238,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const output = full.output
   const input = inputRecord(call.input)
   const labels = useServerLabels()
+  if (call.deferredDetail && sessionId) return <DeferredDetail key={sessionId + '/' + call.id} {...{ call, sessionId, cwd, running, approval, actions, nestedCalls, recordCall, disclosure, recordOnly }} />
   const { action } = describeTool(call, cwd, labels)
   // 纯子步骤回显不另设批次入口；独有输出、异常和截断记录仍能在技术详情中查看。
   const program = call.name === 'ExecuteCode'

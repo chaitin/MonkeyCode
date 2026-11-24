@@ -135,17 +135,42 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom, state: scrollState } = useStickToBottomContext()
   useSendScrollSpace(view)
   useEffect(() => { if (scrollRef.current) return observeScrollActivity(scrollRef.current) }, [scrollRef])
-  const waitingForHistory = view.messages.length === 0 && Boolean(view.loading)
+  const hadPreview = useRef(false)
+  const previewAnchor = useRef<{ id: string; offset: number } | undefined>(undefined)
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    if (view.readingPreview) {
+      hadPreview.current = true
+      const remember = () => {
+        const top = scroller.getBoundingClientRect().top
+        const row = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 4 && Array.from(scroller.querySelectorAll<HTMLElement>('[data-preview-id]')).find(el => el.getBoundingClientRect().bottom > top)
+        previewAnchor.current = row && row.dataset.previewId ? { id: row.dataset.previewId, offset: row.getBoundingClientRect().top - top } : undefined
+      }
+      scroller.addEventListener('scroll', remember, { passive: true })
+      return () => scroller.removeEventListener('scroll', remember)
+    }
+    if (!hadPreview.current) return
+    hadPreview.current = false
+    const anchor = previewAnchor.current
+    previewAnchor.current = undefined
+    if (view.scrollTarget || view.newerCursor !== null) return
+    const row = anchor && rowOf(scroller, anchor.id)
+    if (row && anchor) { stopScroll(); scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset }
+    else if (!anchor) { scroller.scrollTop = scroller.scrollHeight; void scrollToBottom('instant') }
+  }, [view.readingPreview, view.scrollTarget, view.newerCursor, scrollRef, stopScroll, scrollToBottom])
+  const waitingForHistory = view.messages.length === 0 && !view.readingPreview && Boolean(view.loading)
   useLayoutEffect(() => {
     if (revealed || waitingForHistory || view.scrollTarget) return
     const scroller = scrollRef.current
     if (!scroller) return
     // 已有消息不等后台刷新；只给贴底库和 ResizeObserver 两帧完成初始定位。
-    scroller.scrollTop = scroller.scrollHeight
+    const align = () => { scroller.scrollTop = scroller.scrollHeight }
+    align()
     let frame = requestAnimationFrame(() => {
-      scroller.scrollTop = scroller.scrollHeight
+      align()
       frame = requestAnimationFrame(() => {
-        scroller.scrollTop = scroller.scrollHeight
+        align()
         onReveal()
       })
     })
@@ -496,7 +521,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       <div ref={topRef} className="chat-sentinel" aria-hidden="true" />
       {revealed && (view.loading === 'older' || view.loading === 'latest' || view.loading === 'jump') && (
         <div className="chat-history-status flex justify-center" role="status" aria-label={t('session.loading')}>
-          <Spinner />
+          {view.readingPreview?.length === 0 ? t('session.restoringHistory') : <Spinner />}
         </div>
       )}
       {view.quoteSourceError && <p role="status" className="chat-column text-sm text-muted-foreground">{view.quoteSourceError}</p>}
@@ -509,7 +534,8 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
         </p>
       )}
 
-      {view.messages.length === 0 && stops.size === 0 && !submitting && !local && !view.loading && (
+      {view.messages.length === 0 && view.readingPreview?.map((line, i) => <p key={line.id ?? i} data-preview-id={line.id} className={`whitespace-pre-wrap wrap-break-word ` + (line.role === 'user' ? 'self-end rounded-lg bg-muted px-3 py-2' : '')}>{line.text}</p>)}
+      {view.messages.length === 0 && !view.readingPreview?.length && stops.size === 0 && !submitting && !local && !view.loading && (
         <Empty>
           <EmptyHeader>
             <EmptyDescription>{t('session.empty')}</EmptyDescription>
@@ -930,7 +956,15 @@ function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view:
 
 const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, inlineGeneratedImages, imageCalls, imageGroupKey, selectedImageId, onSelectImage, videoCalls, videoGroupKey, selectedVideoId, onSelectVideo, summariesEnabled, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
   const { t } = useTranslation()
+  const memory = useSessions(s => { const m = s.views[sessionId]?.readingMemory; return m?.sessionId === sessionId ? m : undefined })
   const [historyOpen, setHistoryOpen] = useState(false)
+  const rememberHistory = useCallback((open: boolean) => {
+    setHistoryOpen(open)
+    if (open) memory?.expanded.add(messageId)
+    else memory?.expanded.delete(messageId)
+  }, [memory, messageId])
+  const [stepsState, setStepsState] = useState<'idle' | 'loading' | 'opened' | 'failed'>('idle')
+  const readSteps = useSessions(s => s.readSteps)
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
     const m = s.views[sessionId]?.messages[index]
@@ -948,6 +982,9 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
       return v && m && m.id === messageId ? pickToolCalls(v.toolCalls, m.parts) : NO_TOOLS
     }),
   )
+  useEffect(() => {
+    if (message?.endedAt === undefined) { memory?.expanded.delete(messageId); setHistoryOpen(false); setStepsState('idle') }
+  }, [message?.endedAt, memory, messageId])
   if (!message) return null
   const day = messageDay(message.at)
   const quote = messageQuote(sessionId, message)
@@ -973,7 +1010,11 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, arriv
           {message.origin?.type === 'notification' && <ContinuationNotice tasks={message.origin.tasks} />}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
-              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={setHistoryOpen} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} videoCalls={videoCalls} selectedVideoId={selectedVideoId} onSelectVideo={videoGroupKey ? videoId => onSelectVideo(videoGroupKey, videoId) : undefined} summariesEnabled={summariesEnabled} />
+              {Boolean(message.deferredSteps) && <Button type="button" variant="link" size="xs" className="self-start" disabled={stepsState === 'loading'} onClick={() => {
+                onBeforeToggle?.(); setStepsState('loading')
+                void readSteps(sessionId, messageId).then(() => setStepsState('opened'), () => setStepsState('failed'))
+              }}>{t(stepsState === 'failed' ? 'session.retry' : stepsState === 'loading' ? 'session.loading' : 'session.executionProcess')}</Button>}
+              <AssistantMessage initiallyOpen={Boolean(memory?.expanded.has(messageId)) || stepsState === 'loading' || stepsState === 'opened'} sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={rememberHistory} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} videoCalls={videoCalls} selectedVideoId={selectedVideoId} onSelectVideo={videoGroupKey ? videoId => onSelectVideo(videoGroupKey, videoId) : undefined} summariesEnabled={summariesEnabled} />
               {deliveries.length > 0 && <DeliverableCards deliveries={deliveries} sessionId={sessionId} cwd={cwd} onOpenFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} />}
             </AssistantMessageBoundary>
           </div>

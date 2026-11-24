@@ -84,7 +84,8 @@ interface SessionsState {
   /** 关掉工具小结开关时收掉还挂在屏幕上的进度条；运行时那边已经不再下发了 */
   clearToolProgress(): void
   refresh(): Promise<void>
-  open(id: string): Promise<void>
+  open(id: string, enterLatest?: boolean): Promise<void>
+  readSteps(id: string, messageId: string): Promise<void>
   /** 往前拼一页更早的消息；已到开头或正在加载时什么都不做 */
   loadOlder(id: string): Promise<void>
   /** 往后拼一页更新的消息；已到最新或正在加载时什么都不做 */
@@ -514,11 +515,21 @@ export const useSessions = create<SessionsState>((set, get) => {
         const agent = await connect()
         const direction = readDirection ?? (mode === 'older' || mode === 'newer' ? mode : mode === 'jump' ? 'newer' : undefined)
         for (let attempt = 0; attempt < HISTORY_READ_ATTEMPTS; attempt++) {
-          let page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', {
+          const compact = !messageId && mode !== 'jump' && !get().views[id]?.searchMatch
+          const reading = !get().views[id]?.messages.length && mode === 'latest' ? 'open' : 'page'
+          const expanded = Array.from(get().views[id]?.readingMemory?.expanded ?? []).slice(-100)
+          const result = await clientSessionReads.request<SessionHistoryPage | { readingPreview: NonNullable<SessionView['readingPreview']> }>(agent, '_monkeyai/session/messages', {
             sessionId: id,
             limit: HISTORY_PAGE_SIZE,
+            ...(compact && (reading === 'open' || get().views[id]?.readingSupported) ? { _meta: { reading, ...(expanded.length ? { expanded } : {}) } } : {}),
             ...(byId && messageId ? { messageId } : { ...(cursor ? { cursor } : {}), ...(direction ? { direction } : {}) }),
           })
+          if (!connection.current(current) || historyBuffers.get(id) !== buffer || !get().views[id]) return
+          let page: SessionHistoryPage
+          if ('readingPreview' in result) {
+            patchView(id, v => ({ ...v, readingPreview: result.readingPreview }))
+            page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', { sessionId: id, limit: HISTORY_PAGE_SIZE, _meta: { reading: 'tail' } })
+          } else page = result
           if (byId && messageId && !page.messages.some(message => message.id === messageId)) throw new Error('Source message not found')
           // 最新页可能因新消息而前移；选中旧结果时继续向前读，找到目标后才替换显示区间。
           const visited = new Set<string>()
@@ -686,12 +697,12 @@ export const useSessions = create<SessionsState>((set, get) => {
       }
     },
 
-    open: async (id) => {
+    open: async (id, enterLatest = false) => {
       const view = get().views[id]
-      // 停在历史中间的区间是不变的，回来时原样保留；但审批和提问卡片只在最新区间显示，有待处理的就回到最新。
+      // 切入主会话默认读最新页；原地重连和明确的消息定位仍保留历史区间。
       // 区间在最新的用最新页刷新尾部，没有区间的拉最新页
       const pending = Boolean(view?.ask || view?.question)
-      if (view && view.newerCursor !== null && view.messages.length && !pending) {
+      if (view && view.newerCursor !== null && view.messages.length && !pending && (!enterLatest || view.scrollTarget?.messageId != null)) {
         if (!view.parent) pruneViews(id)
         return
       }
@@ -700,6 +711,20 @@ export const useSessions = create<SessionsState>((set, get) => {
       const loaded = get().views[id]
       if (loaded?.design) refreshDesign(id)
       if (loaded && !loaded.parent) pruneViews(id)
+    },
+    readSteps: async (id, messageId) => {
+      const epoch = connection.epoch(), original = get().views[id]?.messages.find(m => m.id === messageId)
+      if (!original?.deferredSteps) return
+      const agent = await connect()
+      if (!connection.current(epoch)) return
+      const page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', { sessionId: id, messageId, limit: 2, _meta: { reading: 'steps' } })
+      if (!connection.current(epoch)) return
+      const message = page.messages.find(m => m.id === messageId)
+      if (!message || message.deferredSteps) throw new Error(ErrorCode.sessionReadFailed)
+      patchView(id, v => !v.messages.some(m => m.id === messageId && m.deferredSteps && (m.lastUpdate?.eventSeq ?? 0) <= page.eventSeq) ? v : ({ ...v,
+        messages: v.messages.map(m => m.id === messageId ? { ...m, parts: message.parts, deferredSteps: undefined } : m),
+        toolCalls: { ...page.toolCalls, ...v.toolCalls },
+      }))
     },
     loadOlder: async (id) => {
       const view = get().views[id]
@@ -715,7 +740,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       const view = get().views[id]
       if (!view) return
       patchView(id, (v) => ({ ...v, ...(options?.byId ? { quoteSourceError: undefined } : {}), searchMatch: options?.search ? { messageId, ...options.search } : undefined, scrollTarget: { messageId, token: (v.scrollTarget?.token ?? 0) + 1, ...(options?.offset !== undefined ? { offset: options.offset } : {}) } }))
-      if (!view.messages.some((m) => m.id === messageId)) void loadHistory(id, options?.byId || options?.search ? 'jump' : cursor === null ? 'latest' : 'jump', cursor, options?.direction, options?.byId || options?.search ? messageId : undefined, options?.byId)
+      if (!view.messages.some((m) => m.id === messageId && !m.deferredSteps && !(options?.search?.tool && view.toolCalls[options.search.tool.toolCallId]?.deferredDetail))) void loadHistory(id, options?.byId || options?.search ? 'jump' : cursor === null ? 'latest' : 'jump', cursor, options?.direction, options?.byId || options?.search ? messageId : undefined, options?.byId)
     },
     openSearch: id => patchView(id, view => ({ ...view, searchRequest: (view.searchRequest ?? 0) + 1 })),
     clearSearchMatch: id => patchView(id, view => view.searchMatch ? { ...view, searchMatch: undefined } : view),

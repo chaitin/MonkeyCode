@@ -141,6 +141,7 @@ export const isImageFile = (name: string): boolean => IMAGE_FILE_PATTERN.test(na
 export const TOOL_OUTPUT_PREVIEW_CHARS = 64_000
 
 export interface StoredToolCall {
+  deferredDetail?: boolean
   id: string
   name: string
   /** 代码模式里发起这次内层调用的 ExecuteCode；普通工具调用为空 */
@@ -249,6 +250,7 @@ export interface SessionCompactResult {
 }
 
 export interface StoredMessage {
+  deferredSteps?: number
   /** runtime 确定的真实执行轮次；插话产生的消息仍属于同一轮。 */
   turnId?: string
   quote?: MessageQuote
@@ -432,6 +434,7 @@ export interface SessionHistoryChangedNotification {
  * 不带游标的 older 是最新页；newer 读到文件尾也算到最新。到最新的页包含进行中的轮次，newerCursor 为 null。
  */
 export interface SessionHistoryPage {
+  readingPage?: boolean
   deliveries?: import('./deliverables').SessionDelivery[]
   session: SessionInfo
   messages: StoredMessage[]

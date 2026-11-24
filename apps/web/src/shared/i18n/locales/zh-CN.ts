@@ -493,6 +493,7 @@ export default {
     plan: '计划',
     empty: '这个会话还没有消息',
     loading: '正在加载…',
+    restoringHistory: '正在恢复会话历史…',
     notFound: '会话不存在或已被删除',
     context: '上下文',
     contextCompactHint: '释放上下文空间，继续对话',

@@ -514,6 +514,7 @@ export default {
     plan: 'Plan',
     empty: 'No messages in this session yet',
     loading: 'Loading…',
+    restoringHistory: 'Restoring conversation history…',
     notFound: 'Session not found or deleted',
     context: 'Context',
     contextCompactHint: 'Make room for more conversation',

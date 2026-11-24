@@ -83,6 +83,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onSelectVideo,
   summariesEnabled = true,
   completed = false,
+  initiallyOpen = false,
   searchSelection,
   onHistoryOpenChange,
 }: {
@@ -109,6 +110,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onSelectVideo?: (videoId: string) => void
   summariesEnabled?: boolean
   completed?: boolean
+  initiallyOpen?: boolean
   searchSelection?: object
   onHistoryOpenChange?: (open: boolean) => void
 }) {
@@ -178,7 +180,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   return (
     <MarkdownFileContext.Provider value={fileReferences ?? null}>
       {foldHistory ? <>
-        <CompletedHistory searchSelection={searchSelection} onOpenChange={onHistoryOpenChange}>
+        <CompletedHistory initiallyOpen={initiallyOpen} searchSelection={searchSelection} onOpenChange={onHistoryOpenChange}>
           <div className="flex min-w-0 flex-col gap-2">
             {renderBlocks(history.filter(block => block.type !== 'error' && block.type !== 'compaction' && block.type !== 'history_notice' && block.type !== 'file'))}
           </div>
@@ -200,9 +202,9 @@ function AssistantAttachment({ part }: { part: Extract<MessagePart, { type: 'fil
   </div>
 }
 
-function CompletedHistory({ searchSelection, onOpenChange, children }: { searchSelection?: object; onOpenChange?: (open: boolean) => void; children: ReactNode }) {
+function CompletedHistory({ initiallyOpen, searchSelection, onOpenChange, children }: { initiallyOpen: boolean; searchSelection?: object; onOpenChange?: (open: boolean) => void; children: ReactNode }) {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(initiallyOpen)
   const [revealed, setRevealed] = useState<object>()
   const panel = useRef<HTMLDivElement>(null)
   const quoteSelection = searchSelection && 'source' in searchSelection && searchSelection.source === 'quote' ? searchSelection as SearchLocation & { source: 'quote' } : undefined
@@ -232,7 +234,7 @@ function CompletedHistory({ searchSelection, onOpenChange, children }: { searchS
   const open = expanded || reveal
   // 只同步最外层的实际可见状态，内层步骤仍独立展开。
   useEffect(() => { onOpenChange?.(open) }, [open, onOpenChange])
-  useEffect(() => () => onOpenChange?.(false), [onOpenChange])
+  // 展开选择随会话视图缓存；卸载并不代表用户收起。
   const label = t('session.executionProcess')
   return (
     <Collapsible open={open} onOpenChange={setExpanded} className="execution-trace completed-reply-history">
@@ -392,7 +394,7 @@ function ToolStep({ call, tasks, taskSubjects, running, cwd, sessionId, onOpenWo
   const [singleLabelShown, setSingleLabelShown] = useState(false)
   useEffect(() => { if (revealSingleLabel) setSingleLabelShown(true) }, [revealSingleLabel])
   const showSingleStep = revealSingleLabel || singleLabelShown
-  const hasDetail = searching || recordShown || (!program || !hasChildren) && (call.input !== undefined || call.output !== undefined)
+  const hasDetail = searching || recordShown || (!program || !hasChildren) && (call.deferredDetail || call.input !== undefined || call.output !== undefined)
   const commandDescription = action === 'command' || action === 'commandBackground' ? inputText(inputRecord(call.input), 'description').trim() : ''
   const operationNames = nestedCalls.map(child => {
     const described = describeTool(child, cwd, labels, tasks, taskSubjects)

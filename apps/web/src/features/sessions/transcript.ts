@@ -36,6 +36,7 @@ function canvasNodeParts(value: unknown): Array<{ type: 'canvas_node' } & Canvas
 }
 
 export const emptyView = (id: string, cwd: string): SessionView => ({
+  readingMemory: { sessionId: id, expanded: new Set() },
   id,
   cwd,
   title: '',
@@ -583,6 +584,8 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     errorInTranscript: info.lastErrorInTranscript,
     loading: null,
     historyError: undefined,
+    readingPreview: undefined,
+    readingSupported: view.readingSupported || page.readingPage,
     stateError: undefined,
     newMessages: !atLatest && (view.newMessages || buffered.some((event) => event.type !== 'state' || event.value.finish)),
   }

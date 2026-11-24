@@ -259,6 +259,7 @@ type Origin struct {
 }
 
 type Message struct {
+	DeferredSteps  int             `json:"deferredSteps,omitempty"` // 仅在出站阅读页设置，不写入 replay。
 	TurnID         string          `json:"turnId,omitempty"`
 	Quote          *MessageQuote   `json:"quote,omitempty"`
 	Quotes         []*MessageQuote `json:"quotes,omitempty"`
@@ -276,8 +277,9 @@ type Message struct {
 }
 
 type ToolCall struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	DeferredDetail bool   `json:"deferredDetail,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
 	// ParentToolCallID 指向代码模式里发起这次内层调用的 ExecuteCode；普通工具调用为空。
 	ParentToolCallID string          `json:"parentToolCallId,omitempty"`
 	Title            string          `json:"title"`
@@ -366,6 +368,7 @@ func (e *Event) validatedMethod() (string, bool) {
 
 // HistoryPage 是 _monkeyai/session/messages 的一页。
 type HistoryPage struct {
+	ReadingPage bool                 `json:"readingPage,omitempty"`
 	Deliveries  []Delivery           `json:"deliveries,omitempty"`
 	Session     *SessionInfo         `json:"session"`
 	Messages    []*Message           `json:"messages"`
