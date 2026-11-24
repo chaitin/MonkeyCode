@@ -246,6 +246,7 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		return nil, err
 	}
 	turn := newTurn()
+	turn.unattended = sub.unattended
 	sub.turn = turn
 	turn.slot = sub.slot
 	s.turn = turn
@@ -358,7 +359,10 @@ func (m *Manager) ScheduledPrompt(ctx context.Context, id, text string, files []
 		return nil, errors.Join(ErrScheduledNotSent, jsonrpc.InvalidRequest("schedule_session_changed"))
 	}
 	defer func() { s.configuring.Lock(); s.scheduled = false; s.configuring.Unlock() }()
-	sub := &submission{slot: slot, onScheduleMessage: anchor}
+	if err := prepareScheduledRule(m.deps.ProfileDir); err != nil {
+		return nil, errors.Join(ErrScheduledNotSent, err)
+	}
+	sub := &submission{unattended: true, slot: slot, onScheduleMessage: anchor}
 	result, err := m.prompt(ctx, id, []map[string]any{{"type": "text", "text": text}}, nil, sub, files)
 	if err != nil && !sub.submitted {
 		if errors.Is(err, errLocalPromptBusy) {
@@ -697,7 +701,6 @@ func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
 		go m.ApplyConfigChange(context.Background())
 	}
 	turn := s.turn
-	s.turn = nil
 	if s.phase == PhaseRunning {
 		setPhase(s, PhaseReady, m.log)
 	}
@@ -735,6 +738,7 @@ func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
 		patch["context"] = store.Context{Used: *info.ContextUsed, Window: *info.ContextWindow}
 	}
 	m.writeState(s, patch, true)
+	s.turn = nil
 	s.streamed = ""
 	m.deps.Store.Flush(s.stored.ID)
 	for _, child := range m.childrenLocked(s.stored.ID) {
@@ -772,7 +776,7 @@ func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
 	case "max_turns":
 		stopReason = "max_turn_requests"
 	}
-	response := &PromptResponse{StopReason: stopReason, Usage: json.RawMessage("null")}
+	response := &PromptResponse{StopReason: stopReason, Usage: json.RawMessage("null"), SchedulePreview: turn.schedulePreview}
 	if u := info.Usage; u != nil {
 		input := int64(0)
 		if u.InputTokens != nil {

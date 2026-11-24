@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -42,8 +43,12 @@ func TestScheduledChatIsolationWithRealEngine(t *testing.T) {
 	blocked, release := make(chan struct{}, 1), make(chan struct{}, 1)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Stream bool
-			Tools  []json.RawMessage
+			Stream   bool
+			Tools    []json.RawMessage
+			Messages []struct {
+				Role    string
+				Content json.RawMessage
+			}
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, err.Error(), 400)
@@ -56,6 +61,13 @@ func TestScheduledChatIsolationWithRealEngine(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		if len(req.Tools) > 0 {
+			if last := len(req.Messages) - 1; last >= 0 && strings.Contains(string(req.Messages[last].Content), "普通追问") {
+				for _, msg := range req.Messages {
+					if (msg.Role == "system" || msg.Role == "developer") && strings.Contains(string(msg.Content), "已保存计划的一次执行") {
+						t.Error("普通追问继承了定时执行规则")
+					}
+				}
+			}
 			calls.Add(1)
 			if blockNext.Swap(false) {
 				io.WriteString(w, ": waiting\n\n")
@@ -116,7 +128,7 @@ data: [DONE]
 	run := func(status, detail string) schedule.Run {
 		t.Helper()
 		r := claim()
-		got, d := a.executeSchedule(ctx, r, a.logoutEpoch.Load(), nil)
+		got, d := a.executeSchedule(ctx, &r, a.logoutEpoch.Load(), nil)
 		if got != status || d != detail {
 			t.Fatalf("run: got %s/%s, want %s/%s", got, d, status, detail)
 		}
@@ -130,8 +142,19 @@ data: [DONE]
 	check(err)
 	info, err := a.store.Get(ordinary["sessionId"].(string))
 	check(err)
-	if info.Model != "fixture" {
-		t.Fatal("ordinary chat inherited task model", info.Model)
+	if info.Model != "fixture" || info.Mode != "auto" {
+		t.Fatal("普通聊天继承了任务配置", info.Model, info.Mode)
+	}
+	// 用户调低权限的历史会话不能被下一次计划偷偷提权。
+	_, err = a.sessions.SetMode(ctx, first.Session, "auto", nil, nil)
+	check(err)
+	if got := run("completed", "").Session; got == first.Session {
+		t.Fatal("复用了已调低权限的会话")
+	}
+	previous, err := a.store.Get(first.Session)
+	check(err)
+	if previous.Mode != "auto" {
+		t.Fatal("旧会话被升级权限")
 	}
 	spec.Model = ""
 	check(db.Save(plan, 1, spec, true, now))
@@ -192,7 +215,7 @@ data: [DONE]
 	defer stop()
 	result := make(chan [2]string, 1)
 	blockNext.Store(true)
-	go func() { s, d := a.executeSchedule(worker, r, a.logoutEpoch.Load(), nil); result <- [2]string{s, d} }()
+	go func() { s, d := a.executeSchedule(worker, &r, a.logoutEpoch.Load(), nil); result <- [2]string{s, d} }()
 	waitBlocked()
 	stop()
 	select {

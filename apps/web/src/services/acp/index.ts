@@ -44,7 +44,7 @@ export const supportsCustomPlanColors = () => supportsPlanFields() && customPlan
 export const supportsPlanFields = () => supportsSchedules() && planFieldsSupported
 export const supportsScheduleCalendar = () => supportsSchedules() && calendarSupported
 export const supportsSchedules = () => schedulesSupported && Boolean(connection && !connection.signal.aborted)
-export type ScheduleNotice = {id:string; plan?:string; name:string; status:string}
+export type ScheduleNotice = {id:string; plan?:string; name:string; status:string; session?:string; body?:string}
 const scheduleListeners = new Set<(notice:ScheduleNotice)=>void>()
 export function onScheduleFinished(listener:(notice:ScheduleNotice)=>void){scheduleListeners.add(listener);return ()=>{scheduleListeners.delete(listener)}}
 export const supportsGoalMode = () => goalModeSupported

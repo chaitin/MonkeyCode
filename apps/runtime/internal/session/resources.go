@@ -35,6 +35,7 @@ import (
 const NewSessionPreparationMs = 120_000
 
 type pendingStamp struct {
+	unattended   bool
 	identity     string
 	language     string
 	preferences  int64
@@ -192,10 +193,13 @@ func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.Re
 	config.Identity = r.identity()
 	config.ResponseLanguage = language
 	config.ExpertDisplay = expertDisplay(expert, language)
-	if r.deps.capabilities == nil {
-		return config
+	if r.deps.capabilities != nil {
+		config = r.deps.capabilities.Decorate(config, preferences, scope)
 	}
-	return r.deps.capabilities.Decorate(config, preferences, scope)
+	if scope.unattended {
+		applyScheduledPolicy(config, r.deps.profileDir)
+	}
+	return config
 }
 
 func (r *Resources) language(id string) string {
@@ -647,13 +651,14 @@ func (r *Resources) configurationStamp(s *LiveSession) string {
 	if r.deps.capabilities != nil {
 		summary = r.deps.capabilities.Summary()
 	}
-	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.identity, stamp.language})
+	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.identity, stamp.language, stamp.unattended})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
 func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
 	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().CurrentRevision()}
+	stamp.unattended = ScopeOf(s).unattended
 	stamp.identity = r.identity()
 	stamp.language = r.language(s.stored.ID)
 	if r.deps.capabilities != nil {

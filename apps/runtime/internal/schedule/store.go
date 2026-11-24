@@ -45,6 +45,8 @@ type Plan struct {
 	Next     int64  `json:"next"`
 }
 type Run struct {
+	// 仅用于本轮完成通知，不持久化或混入历史列表。
+	NoticeText  string `json:"-"`
 	MissedCount int    `json:"missedCount,omitempty"`
 	Removable   bool   `json:"removable,omitempty"`
 	Color       string `json:"color,omitempty"`

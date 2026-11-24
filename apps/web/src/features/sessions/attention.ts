@@ -35,6 +35,7 @@ export interface AttentionOptions {
 
 interface Activity { phase: 'preparing' | 'running' | 'settling'; goal: boolean }
 interface StatusUpdate {
+  scheduleFinished?: boolean
   continuing?: boolean
   agentsRunning?: boolean
   finished?: boolean
@@ -87,7 +88,13 @@ export function createAttention(options: AttentionOptions) {
     else if (!activity && status === 'idle' && (agentsRunning || hasActiveGoal(goal))) active.set(id, { phase: 'settling', goal: hasActiveGoal(goal) })
   }
   /** 状态变化：开始运行时清掉旧提醒，结束时按结果通知。 */
-  const trackStatus = (id: string, status: SessionStatus, { continuing = false, agentsRunning = false, finished = false, goal }: StatusUpdate = {}) => {
+  const trackStatus = (id: string, status: SessionStatus, { continuing = false, agentsRunning = false, finished = false, scheduleFinished = false, goal }: StatusUpdate = {}) => {
+    if (finished && scheduleFinished) {
+      active.delete(id)
+      options.cancelInteractions(id)
+      clear(id)
+      return
+    }
     const activity = active.get(id)
     const goalActive = hasActiveGoal(goal)
     if (goalActive && activity && activity.phase !== 'preparing') activity.goal = true

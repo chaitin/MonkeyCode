@@ -136,7 +136,7 @@ func (a *App) scheduleLoop(ctx context.Context, interval time.Duration, slots ch
 					}
 				}()
 				defer func() { stop(); a.mu.Lock(); delete(a.scheduleWorkers, r.ID); a.mu.Unlock() }()
-				status, detail := a.executeSchedule(worker, r, epoch, slot)
+				status, detail := a.executeSchedule(worker, &r, epoch, slot)
 				if err := a.schedules.Finish(r.ID, status, detail); err != nil {
 					a.log("计划结果写入失败：" + err.Error())
 					return
@@ -169,12 +169,16 @@ func (a *App) notifySchedule(r schedule.Run, epoch uint64) {
 	}
 	for _, c := range a.clients.All() {
 		if a.clients.IsPage(c) && access.FromContext(c.Context()) == nil {
-			c.Notify("_monkeyai/schedules/finished", map[string]any{"id": r.ID, "plan": r.Plan, "name": r.Name, "status": r.Status})
+			notice := map[string]any{"id": r.ID, "plan": r.Plan, "name": r.Name, "status": r.Status}
+			if r.Status == "completed" {
+				notice["session"], notice["body"] = r.Session, r.NoticeText
+			}
+			c.Notify("_monkeyai/schedules/finished", notice)
 		}
 	}
 }
 
-func (a *App) executeSchedule(ctx context.Context, r schedule.Run, epoch uint64, slot *session.ScheduledSlot) (string, string) {
+func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64, slot *session.ScheduledSlot) (string, string) {
 	ready := func() bool { return ctx.Err() == nil && a.schedulesReady() && a.logoutEpoch.Load() == epoch }
 	if !ready() {
 		return "failed", "account_unavailable"
@@ -200,7 +204,7 @@ func (a *App) executeSchedule(ctx context.Context, r schedule.Run, epoch uint64,
 		return "failed", "model_unavailable"
 	}
 	compatible := func(info *store.SessionInfo) bool {
-		return info != nil && info.Mode == "auto" && info.PendingExpertSwitch == nil && info.ExpertID == r.Spec.Expert && info.ArchivedAt == "" &&
+		return info != nil && info.Mode == session.ScheduledPermissionMode && info.PendingExpertSwitch == nil && info.ExpertID == r.Spec.Expert && info.ArchivedAt == "" &&
 			info.ProjectID == r.Spec.Project && (cwd == "" || cwd == info.Cwd) && info.Model == config.Model &&
 			info.Thinking != nil && *info.Thinking == *config.ModelConfig.Thinking && sameResources(info.ResourcePreferences, r.Spec.Resources)
 	}
@@ -273,6 +277,7 @@ func (a *App) executeSchedule(ctx context.Context, r schedule.Run, epoch uint64,
 	if result.StopReason != "end_turn" {
 		return "failed", result.StopReason
 	}
+	r.Session, r.NoticeText = sid, result.SchedulePreview
 	return "completed", ""
 }
 

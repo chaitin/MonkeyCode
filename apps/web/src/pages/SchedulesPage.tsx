@@ -38,6 +38,7 @@ import { labelColorStyle } from '@/features/schedules/label-color'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
 import { manualRunKey, ManualRunStorageError, submitManualRun } from '@/features/schedules/manual-run'
 import { useSessions } from '@/features/sessions/store'
+import { host } from '@/services/host'
 import './schedules.css'
 
 export function ScheduleNotifications() {
@@ -46,12 +47,15 @@ export function ScheduleNotifications() {
   useEffect(
     () =>
       onScheduleFinished((n) => {
+        const title = t('schedule.doneTitle', {name:n.name, status:t('schedule.' + n.status)})
+        const scope = n.session && useSessions.getState().notificationScope
+        if (scope && n.session) {
+          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:'success', title, body:n.body || n.name}).catch(() => {})
+        }
         toast(
-          t('schedule.doneTitle', {
-            name: n.name,
-            status: t('schedule.' + n.status),
-          }),
+          title,
           {
+            description:n.body,
             action: {
               label: t('schedule.open'),
               onClick: () => n.plan && n.id

@@ -331,7 +331,7 @@ export function ScheduleEditor({
     <form onSubmit={e=>{e.preventDefault();void save()}}>
       <input className="schedule-task-title composer-card-field" maxLength={48} value={draft.name??''} placeholder={t('schedule.nameHint')} aria-label={t('schedule.shortName')} onChange={e=>field('name',e.target.value)}/>
       <div className="new-session-entry schedule-prompt-entry">
-        <ConversationComposer newSession mode="auto" onModeChange={()=>{}} draftKey={'plan:'+plan.id}
+        <ConversationComposer newSession mode="bypassPermissions" onModeChange={()=>{}} draftKey={'plan:'+plan.id}
           disabled={busy||!validEffort||checking||previewFailed} onSubmit={async()=>{await save()}}
           placeholder={t('schedule.placeholder')} searchFiles={cwd?(query,signal)=>searchWorkspaceFiles({cwd},query,signal):undefined}
           skillCommands={skills} resourceCount={total} skillsLoading={!config} onPrepareSkill={prepareSkill}

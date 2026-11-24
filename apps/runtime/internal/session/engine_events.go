@@ -530,6 +530,9 @@ func (m *Manager) onEngineEvent(ev *engine.Event) {
 	}
 	child := s.stored.Parent != nil
 	data := ev.Data
+	if s.turn != nil && s.turn.unattended && ev.Type == "model_done" {
+		s.turn.schedulePreview = schedulePreview(stringOf(data["text"]))
+	}
 	if data == nil {
 		data = map[string]any{}
 	}
@@ -698,12 +701,14 @@ func (m *Manager) onPermission(request *engine.PermissionRequest) {
 func (m *Manager) onQuestion(request *engine.QuestionRequest) {
 	m.mu.Lock()
 	s := m.sessions[request.SessionID]
+	// 引擎或技能若绕过了提问工具过滤，仍不能把无人值守轮次挂在客户端上。
+	unattended := s != nil && s.turn != nil && s.turn.unattended
 	var slot *ScheduledSlot
 	if s != nil && s.turn != nil {
 		slot = s.turn.slot
 	}
 	m.mu.Unlock()
-	if s == nil {
+	if s == nil || unattended {
 		_ = m.deps.Engine.RespondQuestion(context.Background(), request.RequestID, nil, true, false)
 		return
 	}

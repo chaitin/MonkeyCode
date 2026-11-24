@@ -93,7 +93,7 @@ func TestScheduleTerminalReceiptsAndRetry(t *testing.T) {
 			check(db.Manual(id, uuid.NewString(), now))
 			r, e := db.Claim(ctx, now)
 			check(e)
-			status, detail := a.executeSchedule(ctx, r, 0, nil)
+			status, detail := a.executeSchedule(ctx, &r, 0, nil)
 			if status != tc.status || detail != tc.detail {
 				t.Fatalf("got %s/%s", status, detail)
 			}

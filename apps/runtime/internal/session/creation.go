@@ -214,7 +214,7 @@ func (m *Manager) NewScheduledSession(ctx context.Context, cwd, project, expert,
 	if resources != "" && json.Unmarshal([]byte(resources), &changes) != nil {
 		return nil, jsonrpc.InvalidParams("invalid_resource_choices")
 	}
-	return m.newSession(ctx, cwd, map[string]any{"projectId": project, "profile": expert, "resourceChanges": changes}, nil, bind, config)
+	return m.newSession(ctx, cwd, map[string]any{"projectId": project, "profile": expert, "resourceChanges": changes, "mode": ScheduledPermissionMode}, nil, bind, config)
 }
 
 func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client, persistID func(string) error, scheduledConfig *Configuration) (map[string]any, error) {
