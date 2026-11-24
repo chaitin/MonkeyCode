@@ -222,9 +222,10 @@ try {
     await click('.schedule-select')
     await wait(()=>document.querySelector('.schedule-select')?.getAttribute('aria-expanded')==='true')
     await click('[role=option]','间隔')
-    const amount='#schedule-interval-amount',unit='.schedule-interval-field select';await wait(s=>document.querySelector(s),amount)
+    const amount='#schedule-interval-amount',unit='.schedule-unit-switch input';await wait(s=>document.querySelector(s),amount)
+    const tops=await doIt(()=>[...document.querySelectorAll('.schedule-task-row > .composer-card-field')].map(el=>el.getBoundingClientRect().top));assert.equal(tops.length,3);assert.ok(Math.max(...tops)-Math.min(...tops)<1,'三个时间控件须处于同一行')
     assert.equal(await doIt(s=>document.querySelector(s).value,amount),'15');await change(amount,'0');await wait(()=>document.querySelector('.schedule-editor button[type=submit]').disabled)
-    await change(amount,'2');await change(unit,'h');await click('.schedule-validity-trigger');await click('.schedule-clock-picker > button');
+    await change(amount,'2');await click(unit+'[value="h"]');await click('.schedule-validity-trigger');await click('.schedule-clock-picker > button');
     await click('.schedule-clock-panel [role=listbox]:first-child [role=option]','00');await click('.schedule-clock-panel [role=listbox]:last-child [role=option]','00');await clickText('有效期： 长期有效')
     await wait(()=>!document.querySelector('.schedule-validity-panel'))
     // 从长期改成跨月范围；查看、收起以及保存后重新编辑均不能清除截止日。
@@ -240,7 +241,7 @@ try {
     assert.ok(slots.length>=2);assert.equal(slots[1]-slots[0],7200000)
     await click('.sw-layout');await wait(()=>document.querySelector('.schedule-card'));assert.match(await doIt(()=>document.querySelector('.schedule-card').innerText),/每\s*2\s*小时/);assert.equal(model.requests.length,0)
     await click('.schedule-card .schedule-more');await click('[role=menuitem]','编辑');await wait(s=>document.querySelector(s),amount)
-    assert.deepEqual(await doIt(([a,u])=>[document.querySelector(a).value,document.querySelector(u).value],[amount,unit]),['2','h'])
+    assert.deepEqual(await doIt(([a,u])=>[document.querySelector(a).value,document.querySelector(u+':checked').value],[amount,unit]),['2','h'])
     assert.equal(await doIt(()=>document.querySelector('.schedule-validity-trigger b').textContent.split(' · ')[0]),range)
     await click('.schedule-validity-trigger');await wait(s=>document.querySelector('.schedule-validity-summary')?.textContent.endsWith(s),range)
     if(process.env.SCHEDULE_RANGE_SCREENSHOT){
@@ -252,7 +253,7 @@ try {
     }
     await click('.schedule-validity-summary');await wait(()=>!document.querySelector('.schedule-validity-panel'))
     console.log('桌面保存并重新打开后，表单与日历底部均显示：',range)
-    await change(amount,'1');await change(unit,'m');await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled);await click('.schedule-editor button[type=submit]');await clickText('运行记录')
+    await change(amount,'1');await click(unit+'[value="m"]');await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled);await click('.schedule-editor button[type=submit]');await clickText('运行记录')
     await wait(()=>document.querySelector('.schedule-record [data-status=completed]'),null,100000)
     const db=new DatabaseSync(join(profile,'runtime/schedules.sqlite'),{readOnly:true})
     try {

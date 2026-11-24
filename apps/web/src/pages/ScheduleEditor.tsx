@@ -355,26 +355,27 @@ export function ScheduleEditor({
           modelControl={<SessionControls models={catalog?.all??[]} modelId={draft.model||catalog?.default_model_id} thinking={thinking} disabled={busy} onModelChange={model=>changeModel(model)} onThinkingChange={value=>{const next=thinkingValue(value);if(next!=='on'&&next!=='off')field('effort',next)}} />}
           workspaceControl={<ProjectFolderSelect projects={projects} workspace={project?.cwd||''} disabled={busy} error={null} loading={false} onSelect={p=>field('project',p?.id||'')}/>} />
       </div>
-      <div className="schedule-task-row">
-        <label className="composer-card-field">{t('schedule.rule')}<Select value={isInterval ? 'interval' : draft.rule} onValueChange={value => {
+      <div className="schedule-task-row" data-interval={isInterval || undefined}>
+        <label className="composer-card-field schedule-repeat-field"><span>{t('schedule.rule')}</span><Select value={isInterval ? 'interval' : draft.rule} onValueChange={value => {
           if (value === 'interval') set(s=>({...s, rule:'interval:15m', startDate:s.startDate || dateKey(new Date())}))
           else if (value) field('rule',value)
         }}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select"><SelectValue>{ruleText(isInterval ? 'interval' : draft.rule, i18n.language, t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{[...(intervals ? ['interval'] : []),'daily','weekdays','1','2','3','4','5','6','0'].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
+        {isInterval && <div className="composer-card-field schedule-interval-field">
+          <label htmlFor="schedule-interval-amount">{t('schedule.intervalLabel')}</label>
+          <input id="schedule-interval-amount" type="number" inputMode="numeric" min={1} max={9999} step={1} required value={amount} aria-invalid={invalidInterval} aria-describedby="schedule-interval-origin" onChange={e=>field('rule','interval:'+e.target.value+unit)} />
+          <div className="schedule-unit-switch" role="radiogroup" aria-label={t('schedule.intervalUnit')}>
+            {(['m','h'] as const).map(value=><label key={value}>
+              <input type="radio" name="schedule-interval-unit" value={value} checked={unit===value} onChange={()=>field('rule','interval:'+amount+value)} />
+              <span>{t(value==='m'?'schedule.minutes':'schedule.hours')}</span>
+            </label>)}
+          </div>
+        </div>}
         {fields ? <ValidityPicker initiallyOpen={plan.revision > 0 && plan.enabled && plan.next === 0} start={start} earliest={earliest} clock={draft.clock} end={draft.endDate || ''}
           onRange={pickValidity}
           onClock={clock => field('clock', clock)} label={t('schedule.validity')} timeLabel={t(isInterval ? 'schedule.startTime' : 'schedule.time')} longTerm={t('schedule.validityLong')} choose={t('schedule.chooseValidity')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} /> :
           <label className="composer-card-field">{t('schedule.time')}<input type="time" required value={draft.clock} onChange={e=>field('clock',e.target.value)} /></label>}
+        {isInterval && <small id="schedule-interval-origin">{t('schedule.intervalFrom',{date:draft.startDate,clock:draft.clock})}</small>}
       </div>
-      {isInterval && <div className="schedule-interval-row">
-        <div className="composer-card-field schedule-interval-field">
-          <label htmlFor="schedule-interval-amount">{t('schedule.intervalLabel')}</label>
-          <input id="schedule-interval-amount" type="number" inputMode="numeric" min={1} max={9999} step={1} required value={amount} aria-invalid={invalidInterval} onChange={e=>field('rule','interval:'+e.target.value+unit)} />
-          <select aria-label={t('schedule.intervalUnit')} value={unit} onChange={e=>field('rule','interval:'+amount+e.target.value)}>
-            <option value="m">{t('schedule.minutes')}</option><option value="h">{t('schedule.hours')}</option>
-          </select>
-        </div>
-        <small>{t('schedule.intervalFrom',{date:draft.startDate,clock:draft.clock})}</small>
-      </div>}
       {fields && <div className="schedule-color-row" role="group" aria-label={t('schedule.colorLabel')}>
         <span>{t('schedule.colorLabel')}</span>
         <div className="schedule-swatches">
