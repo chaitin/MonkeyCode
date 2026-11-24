@@ -50,7 +50,7 @@ export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {})
   const { status: updateStatus, check: checkForUpdates } = useUpdateStatus()
   const update = updateIndicator(updateStatus)
   const [menuOpen, setMenuOpen] = useState(false)
-  // 与设置页共用切换确认文案；正常交接不停止原账号的定时任务。
+  // 与设置页共用切换确认文案。
   const [switching, setSwitching] = useState<AccountSummary | null>(null)
   const setLogoutOpen = useLogoutDialog(s => s.setOpen)
   const theme = usePrefs((s) => s.theme)

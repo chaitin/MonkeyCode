@@ -276,19 +276,20 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
 const otherUser = '00000000-0000-4000-8000-000000000020'
 const otherAccount = { id: otherUser, user: { id: otherUser }, server: { kind: 'private', url: 'https://other.invalid' } }
 
-test('切换保留两账号的任务；切回原进程颁发新凭据，退出收掉两个进程', async (t, platform) => {
+test('即使两个账号都有方案，切号仍退出原进程；切回从原目录重新启动', async (t, platform) => {
   const retained = []
-  const f = fixture(t,{platform,retained}), a = f.account()
+  const f = fixture(t,{platform,retained,scheduleDB:()=>true}), a = f.account()
   retained.push(a,otherAccount)
   await f.runtime.syncRuntimeToAccount(); const [first] = f.children; first.ready(52011,{desktopScopes:true})
   const initial = await f.endpoint()
   f.switchAccount(otherAccount); await f.runtime.syncRuntimeToAccount()
   const second = f.children[1]; second.ready(52012,{desktopScopes:true})
-  assert.equal(first.stdin.ended,false); assert.equal(JSON.parse(first.stdin.lines.at(-1)).token,'')
+  assert.equal(first.exitCode,0)
   assert.equal(second.init.userId,otherUser); assert.equal((await f.endpoint()).token,second.init.token)
   f.switchAccount(a); await f.runtime.syncRuntimeToAccount()
-  const again = await f.endpoint(); assert.equal(again.httpBase,initial.httpBase); assert.notEqual(again.token,initial.token)
-  assert.equal(f.children.length,2); assert.equal(second.stdin.ended,false)
+  assert.equal(second.exitCode,0); assert.equal(f.children.length,3)
+  const third = f.children[2]; assert.deepEqual(third.args,first.args); third.ready(52013)
+  assert.notEqual((await f.endpoint()).token,initial.token)
   assert.equal(f.beforeQuit().prevented,true); await settle()
   assert.ok(f.children.every(child => child.exitCode === 0)); assert.deepEqual(f.quits,[true])
 })
@@ -300,9 +301,8 @@ test('切号撤权无应答时，强杀超时不算退出；重试和迟到回�
   const [old] = f.children; old.ready(52011, { desktopScopes: true }); await f.endpoint()
   old.acknowledge = () => {}; f.switchAccount(otherAccount); await settle()
   const denied = assert.rejects(f.endpoint(), /runtime_not_ready/)
-  t.mock.timers.tick(1999); await settle(); assert.equal(old.stdin.ended, false)
-  t.mock.timers.tick(1); await settle(); assert.equal(old.stdin.ended, true)
-  t.mock.timers.tick(1000); await settle(); assert.equal(old.killed.at(-1), 'SIGKILL')
+  assert.equal(old.stdin.ended, true)
+  t.mock.timers.tick(3000); await settle(); assert.equal(old.killed.at(-1), 'SIGKILL')
   t.mock.timers.tick(3000); await denied
   old.emit('error', new Error('kill failed')); old.ready(52014, { desktopScopes: true })
   old.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'desktopScope', seq: 1, work: true }) + '\n'))
@@ -313,6 +313,18 @@ test('切号撤权无应答时，强杀超时不算退出；重试和迟到回�
   const b = f.children[1]; b.ready(52012); assert.equal((await f.endpoint()).token, b.init.token)
 })
 
+test('旧账号没报告就绪且拒绝退出时，新账号也不能启动方案', async (t, platform) => {
+  t.mock.timers.enable({apis:['setTimeout','Date']})
+  const f = fixture(t,{platform,exitOnStop:false,scheduleDB:()=>true})
+  await f.runtime.syncRuntimeToAccount(); const [old] = f.children
+  f.switchAccount(otherAccount); await settle()
+  const blocked = assert.rejects(f.endpoint(), /runtime_not_ready/)
+  t.mock.timers.tick(3000); await settle(); t.mock.timers.tick(3000); await blocked
+  old.ready(); await assert.rejects(f.endpoint(), /runtime_not_ready/)
+  assert.equal(f.children.length,1); assert.equal(f.capability.connects.length,0)
+  old.crash(0); await settle(); assert.equal(f.children[1].init.userId,otherUser)
+})
+
 test('启动超期后退出客户端，迟到的退出不会重新拉起任何账号', async (t, platform) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const f = fixture(t, { platform, exitOnStop: false }); await f.runtime.syncRuntimeToAccount()
@@ -321,17 +333,13 @@ test('启动超期后退出客户端，迟到的退出不会重新拉起任何�
   f.children[0].crash(0); t.mock.timers.tick(100_000); await settle(); assert.equal(f.children.length, 1)
 })
 
-test('冷启动恢复非当前账号；后台崩溃重试，确认空闲后不反复拉起', async (t, platform) => {
+test('冷启动只启动当前账号；即使其他账号仍登录且有方案也不会被唤醒', async (t, platform) => {
   t.mock.timers.enable({apis:['setTimeout','Date']})
   const f = fixture(t,{platform,retained:[otherAccount],scheduleDB:path => path.includes(otherUser)})
   await f.runtime.syncRuntimeToAccount()
-  const [front,back] = f.children; assert.equal(back.init.scheduleBackground,true)
-  assert.equal(back.init.serverUrl,otherAccount.server.url); assert.equal(back.init.userId,otherUser)
-  back.ready(52012,{desktopScopes:true}); front.ready(52011,{desktopScopes:true})
-  assert.equal((await f.endpoint()).token,front.init.token)
-  back.crash(); t.mock.timers.tick(1000); await settle();assert.equal(f.children.length,3)
-  const retry = f.children[2]; retry.stdout.emit('data',Buffer.from('{"event":"scheduleIdle"}\n')); retry.crash(0)
-  t.mock.timers.tick(60_000); await f.runtime.syncRuntimeToAccount(); assert.equal(f.children.length,3)
+  const [front] = f.children; front.ready(); assert.equal((await f.endpoint()).token,front.init.token)
+  t.mock.timers.tick(120_000); await f.runtime.syncRuntimeToAccount()
+  assert.deepEqual(f.children.map(c=>c.init.userId),[userId])
 })
 
 test('移除后台账号只停止其进程，旧账号退出不能向新账号发撤销请求', async (t, platform) => {
@@ -354,12 +362,13 @@ test('A 正在退出时切到 B，撤销请求不跟随窗口', async (t, platfo
   assert.equal(f.capability.requests.some(r=>r.method.endsWith('/auth/logout')),false)
 })
 
-test('切换时尚未就绪的调度进程继续握手，不重启执行环境', async (t, platform) => {
+test('切号时旧进程尚未就绪也会退出，迟到握手不改变新账号连接', async (t, platform) => {
   const retained=[]; const f=fixture(t,{platform,retained,scheduleDB:()=>true}); retained.push(f.account())
   await f.runtime.syncRuntimeToAccount(); const first=f.children[0]
   f.switchAccount(otherAccount); await settle(); assert.equal(f.children[1].init.userId, otherUser)
   first.ready(52011,{desktopScopes:true}); await f.runtime.syncRuntimeToAccount()
-  assert.equal(first.stdin.ended,false);assert.equal(f.children.length,2)
+  assert.equal(first.exitCode,0);assert.equal(f.children.length,2)
+  f.children[1].ready(52012); assert.equal((await f.endpoint()).token,f.children[1].init.token)
   await f.runtime.stopRuntime()
 })
 
@@ -479,11 +488,11 @@ test('A 的连接正在等待重试时，切到 B 无需等 A 的一秒倒计时
   await settle(); f.switchAccount(otherAccount); await settle()
   const b = f.children[1]; assert.equal(b.init.userId, otherUser); b.ready()
   await waiting
-  t.mock.timers.tick(1000); await settle(); assert.equal(f.children[2].init.scheduleBackground,true)
+  t.mock.timers.tick(1000); await settle(); assert.equal(f.children.length,2)
   await f.runtime.stopRuntime()
 })
 
-test('A 连续启动失败不阻塞 B，A 到期后在后台独立恢复', async (t, platform) => {
+test('A 连续启动失败不阻塞 B，切走后不再自动重启 A', async (t, platform) => {
   t.mock.timers.enable({ apis: ['setTimeout','Date'] })
   const retained = [], f=fixture(t,{platform,retained,scheduleDB:path=>path.includes(userId)})
   retained.push(f.account()); await f.runtime.syncRuntimeToAccount()
@@ -495,8 +504,7 @@ test('A 连续启动失败不阻塞 B，A 到期后在后台独立恢复', async
   f.switchAccount(otherAccount);await settle();const b=f.children.at(-1)
   assert.equal(b.init.userId,otherUser);assert.equal(f.runtime.runtimeFailed(),false);b.ready()
   t.mock.timers.tick(RESTART_COOLDOWN_MS-1);await settle();assert.equal(f.children.at(-1),b)
-  t.mock.timers.tick(1);await settle();const a=f.children.at(-1)
-  assert.equal(a.init.userId,userId);assert.equal(a.init.scheduleBackground,true);assert.equal(b.stdin.ended,false)
+  t.mock.timers.tick(1);await settle();assert.equal(f.children.at(-1),b);assert.equal(b.stdin.ended,false)
   await f.runtime.stopRuntime()
 })
 
