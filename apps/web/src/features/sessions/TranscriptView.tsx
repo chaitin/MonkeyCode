@@ -58,7 +58,7 @@ import { DeliverableCards } from './DeliverableCards'
 import { messageDeliveries } from './deliverables'
 import { isPendingImageGeneration, turnImageGroups } from './generated-image'
 import { turnVideoGroups } from './generated-video'
-import { localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
+import { localGoesInChat, localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
 import { browserDisplay } from './browser-mentions'
 import { mentionSegments } from './mention-query'
 import { parseUserMarkdown, type UserMarkdownInline } from './user-markdown'
@@ -291,24 +291,20 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   }, [scrollRef, atLatest, scrollState, scrollToBottom])
   const [creationHandoff] = useState(() => hasSessionCreation(view.id))
   const creationPreview = Boolean(view.initializing || creationHandoff) && !firstUserId && view.olderCursor === null
-  const submission = atLatest ? submittingMessage(view.queue, [], creationPreview) : undefined
-  const submitting = atLatest ? submittingMessage(view.queue, view.messages, creationPreview) : undefined
+  const directId = view.pendingArrival?.id
+  const submission = atLatest ? submittingMessage(view.queue, [], creationPreview, directId) : undefined
+  const submitting = atLatest ? submittingMessage(view.queue, view.messages, creationPreview, directId) : undefined
   // 还没拿到入队确认的消息：远程目标先上传附件再入队，上传期间就用它占位并显示进度，不让消息流一片空白
-  const local = atLatest && creationPreview ? localSubmission(view) : undefined
+  const local = localGoesInChat(view, creationPreview) ? localSubmission(view) : undefined
   const upload = local && submissionUpload(local)
   const arrival = view.messageArrival
   // 快照独立于原气泡；入队或失败让气泡消失时一并撤下，正常占位交接则不中断。
   const arrivalHasBubble = Boolean(arrival && (local?.id === arrival.id || submitting?.id === arrival.id || view.messages.some(m => m.role === 'user' && m.origin?.type !== 'steer' && m.queueMessageId === arrival.id)))
-  useEffect(() => () => {
-    const state = useSessions.getState()
-    const pending = state.views[view.id]?.pendingArrival
-    if (pending) state.clearMessageArrival(view.id, pending.id)
-  }, [view.id])
   const clearMessageArrival = useSessions(state => state.clearMessageArrival)
   useLayoutEffect(() => {
     if (!arrival) return
     const finish = () => clearMessageArrival(view.id, arrival.id)
-    if (!arrivalHasBubble || (creationHandoff && arrival.first) || !revealed || !atLatest || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (!arrivalHasBubble || (creationHandoff && arrival.first) || !revealed || !atLatest) {
       finish()
       return
     }
@@ -666,7 +662,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
           紧跟回复时由样式贴回回复下方，和结束后的页脚同一个位置 */}
       {showActivity && !arrival && <div className="message-activity-slot"><MessageActivity message={activityMessage} activity={replyActivity(activityMessage?.role === 'assistant' ? activityMessage.parts : [], view.toolCalls)} attention={attention} stage={inputStage} /></div>}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} onViewQuoteSource={onViewQuoteSource} />}
-      {/* 创建页已展示的首条预览在交接期间保持原位。其他本地提交只在输入区展示状态。
+      {/* 本机空闲直发和创建页首条预览都在对话里交接。真正排队的输入只在待发送区显示。
           附件还在本机，图片按草稿里的宿主预览显示，文件不可点开 */}
       {local && <UserMessage
         sessionId={view.id}

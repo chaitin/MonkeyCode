@@ -761,7 +761,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       return page
     },
     clearScrollTarget: (id) => patchView(id, (v) => (v.scrollTarget ? { ...v, scrollTarget: undefined } : v)),
-    clearMessageArrival: (id, queueId) => patchView(id, view => view.pendingArrival?.id === queueId ? { ...view, pendingArrival: undefined } : view.messageArrival?.id === queueId ? { ...view, messageArrival: undefined } : view),
+    clearMessageArrival: (id, queueId) => patchView(id, view => view.messageArrival?.id === queueId ? { ...view, messageArrival: undefined } : view),
     loadOutline,
 
     designStyleDecision: async (id, decision, styleRef) => {

@@ -86,7 +86,16 @@ try {
 
       await page.evaluate(() => window.arrivalTest.send('first'))
       await frames()
-      assert.equal(await page.locator('.chat-message[data-role="user"], .message-arrival-snapshot').count(), 0)
+      assert.equal(await page.locator('[data-message-id="submission:first"]').count(), 1, '空闲发送在本地提交时直接显示气泡')
+      const motion = reducedMotion === 'no-preference'
+      assert.equal(await page.locator('.message-arrival-snapshot').count(), motion ? 1 : 0, '回执前就从输入区方向入场')
+      assert.equal(await page.locator('[data-message-id="submission:first"]').evaluate(n => getComputedStyle(n).visibility), motion ? 'hidden' : 'visible', '不能先露出静止的本地气泡')
+      assert.equal(await page.locator('.pending-messages').count(), 0)
+      await page.evaluate(() => window.arrivalTest.patch({queue: {paused:false, submittingId:'first', preparationId:'prep-first', messages:[{id:'first',text:'这是一条新发送的消息 first',attachments:[]}]}}))
+      await frames()
+      assert.equal(await page.locator('[data-message-id="submitting:first"]').count(), 1, '准备阶段继续由对话气泡承接')
+      assert.equal(await page.locator('.pending-messages').count(), 0, '准备过程中不能闪现待发送区')
+      assert.equal(await page.locator('.message-arrival-snapshot').count(), motion ? 1 : 0, '准备阶段沿用同一次入场')
       await page.evaluate(() => window.arrivalTest.accept('first'))
       if (reducedMotion === 'no-preference') {
         await page.locator('.message-arrival-snapshot').waitFor()
@@ -218,20 +227,23 @@ try {
         assert.equal(await page.evaluate(() => window.arrivalTest.animations.length), count, stage)
       }
 
-      // 当另一个窗口抢先开启一轮，队列纠正本地直发判断时，从点击到入队确认都不能出现发送气泡。
+      // 动画先结束也不应把直发预览移回队列；另一窗口抢先开启一轮时才纠正为排队。
       await page.evaluate(() => {
         window.arrivalTest.patch({ status: 'idle', queue: { paused: false, messages: [] } })
         window.arrivalTest.send('race')
       })
       await frames()
-      assert.equal(await snapshot.count(), 0)
-      assert.equal(await page.locator('[data-message-id="submission:race"]').count(), 0)
-      assert.match(await page.locator('.pending-item[role="status"]').innerText(), /race/)
+      assert.equal(await snapshot.count(), motion ? 1 : 0)
+      if (motion) await page.evaluate(() => window.arrivalTest.finish())
+      await done()
+      assert.equal(await page.locator('[data-message-id="submission:race"]').count(), 1)
+      assert.equal(await page.locator('.pending-messages').count(), 0)
       await page.evaluate(() => window.arrivalTest.accept('race'))
       await frames()
       assert.equal(await snapshot.count(), 0)
       assert.equal(await page.locator('.pending-text').count(), 1)
-      assert.equal(await page.evaluate(() => window.arrivalTest.animations.length), count)
+      assert.equal(await page.locator('[data-message-id="submission:race"], [data-message-id="submitting:race"]').count(), 0)
+      assert.equal(await page.evaluate(() => window.arrivalTest.animations.length), count + (motion ? 1 : 0))
       await page.evaluate(() => {
         window.arrivalTest.queueOnly = false
         window.arrivalTest.patch({ queue: { paused: false, messages: [] } })

@@ -96,10 +96,16 @@ export function userInputHistory(view: SessionView) {
 }
 
 /** 正在提交的普通消息显示在消息流里；队列仍负责持久化，收到引擎回显后才进入正式历史。 */
-export function submittingMessage(queue?: SessionQueueSnapshot, messages: ViewMessage[] = [], creationPreview = false) {
-  // 普通准备和自动重试均可能遇忙退回队首。只有创建交接可延续已经展示的首条预览。
-  if (!queue?.submittingMessageId && !(creationPreview && queue?.preparationId)) return undefined
-  return queue.messages.find(message => message.id === queue.submittingId && !message.steer && !messages.some(record => record.id === queue.submittingMessageId))
+export function submittingMessage(queue?: SessionQueueSnapshot, messages: ViewMessage[] = [], creationPreview = false, directId?: string) {
+  if (!queue?.submittingId) return undefined
+  // 只延续本次空闲直发或创建交接；不能把自动重试、插队或另一窗口的准备当成本机直发。
+  if (!queue.submittingMessageId && !(creationPreview && queue.preparationId) && queue.submittingId !== directId) return undefined
+  return queue.messages.find(message => message.id === queue.submittingId && !message.steer && !messages.some(record => queue.submittingMessageId ? record.id === queue.submittingMessageId : record.role === 'user' && record.queueMessageId === message.id))
+}
+
+/** 只有最新区间承接直发预览；另一条正在上传或排队的消息不能借用它的位置。 */
+export function localGoesInChat(view: Pick<SessionView, 'submission' | 'pendingArrival' | 'newerCursor'>, creationPreview: boolean) {
+  return view.newerCursor === null && !!view.submission && (creationPreview || view.pendingArrival?.id === view.submission.id)
 }
 
 /** 入队确认前的本地消息：队列快照或历史一旦带上同 id 的条目，就改由它们显示，不重复占位。 */

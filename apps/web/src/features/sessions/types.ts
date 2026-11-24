@@ -183,7 +183,7 @@ export interface SessionView {
   sending: boolean
   /** 入队确认前本客户端正在发送的消息；远程目标先上传附件再入队，上传期间靠它在消息流里占位并显示进度 */
   submission?: LocalSubmission
-  /** 本机发送意图，等同一条用户记录回显后才转为入场和贴底。 */
+  /** 本机空闲直发的预览身份，与一次性动画分开，直到队列改判或正式记录接手。 */
   pendingArrival?: { id: string; first: boolean }
   /** 本机新发送的气泡入场请求；按队列 ID 跨占位与历史交接，播放结束或离开页面后清除，不进持久历史。 */
   messageArrival?: { id: string; first: boolean }

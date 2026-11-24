@@ -33,6 +33,7 @@ interface Props {
   queue?: SessionQueueSnapshot
   local?: LocalSubmission
   creationPreview?: boolean
+  directId?: string
   error?: string
   disabled: boolean
   /** 本轮进行中：立即发送会插入本轮，而不是开新一轮 */
@@ -43,12 +44,12 @@ interface Props {
   onOpenWorkspaceFile?: OpenWorkspaceFile
 }
 
-export function PendingMessages({ sessionId, queue, local, creationPreview, error, disabled, running, onAction, onEdit, onViewQuoteSource, onOpenWorkspaceFile }: Props) {
+export function PendingMessages({ sessionId, queue, local, creationPreview, directId, error, disabled, running, onAction, onEdit, onViewQuoteSource, onOpenWorkspaceFile }: Props) {
   const { t } = useTranslation()
   const [pending, setPending] = useState(false)
   const inFlight = useRef(false)
   const [collapsed, setCollapsed] = useState(false)
-  const submitting = submittingMessage(queue, [], creationPreview)
+  const submitting = submittingMessage(queue, [], creationPreview, directId)
   // 引擎已接收的插入消息移到消息流末尾展示（见 TranscriptView 的 PendingSteer），不再占着待发送列表
   const messages = (queue?.messages ?? []).filter(message => message !== submitting && !(message.steer?.state === 'pending' && message.id !== queue?.submittingId))
   const locked = disabled || pending

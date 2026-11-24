@@ -62,7 +62,7 @@ import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { DesignProductionQuestion } from '@/pages/DesignProductionQuestion'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
 import { hasPendingStyleChoice, isDesignExecutor } from '@/features/sessions/session-status'
-import { localSubmission, submissionUpload, userInputHistory, userMessageDraft } from '@/features/sessions/transcript'
+import { localGoesInChat, localSubmission, submissionUpload, userInputHistory, userMessageDraft } from '@/features/sessions/transcript'
 import { designPreferencesKey, designTaskFilePath, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { useDeliverablePresentation } from './useDeliverablePresentation'
@@ -464,7 +464,7 @@ export function SessionPage() {
                 <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
                 <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
               </> : undefined}
-              pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} creationPreview={creationPreview} local={creationPreview ? undefined : localSubmission(view)} error={view.queueError} disabled={!ready} running={running} onAction={queue} onOpenWorkspaceFile={workspace.openWorkspaceFile} onEdit={message => composerRef.current?.editQueuedMessage(message)} onViewQuoteSource={quotesAvailable ? viewQuoteSource : undefined} />}
+              pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} creationPreview={creationPreview} directId={view.pendingArrival?.id} local={localGoesInChat(view, creationPreview) ? undefined : localSubmission(view)} error={view.queueError} disabled={!ready} running={running} onAction={queue} onOpenWorkspaceFile={workspace.openWorkspaceFile} onEdit={message => composerRef.current?.editQueuedMessage(message)} onViewQuoteSource={quotesAvailable ? viewQuoteSource : undefined} />}
               queue={view.queue}
               onSendQueued={sendQueued}
               draftKey={sessionDraftKey(accountId, view.id)}
