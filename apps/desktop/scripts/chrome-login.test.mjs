@@ -22,6 +22,10 @@ const module = { exports: {} }
 new Function('require', 'exports', 'module', code)(require, module.exports, module)
 const { hostKeys, decryptCookieValue, readChromeCookies, readProfileCookies, chromeProfileSummary } = module.exports
 
+// 只从临时档案目录选择；不访问真实 Chrome 数据。
+const firstId = root => chromeProfileSummary(root).profiles[0]?.id
+const readSelected = (url, options) => readChromeCookies(url, firstId(options.root), options)
+
 const CHROME_EPOCH_OFFSET = 11_644_473_600
 
 test('缺少 SQLite 的宿主仍能加载模块，读取 Cookie 时才尝试加载', () => {
@@ -32,7 +36,7 @@ test('缺少 SQLite 的宿主仍能加载模块，读取 Cookie 时才尝试加�
     return require(id)
   }, loaded.exports, loaded)
   assert.equal(attempts, 0)
-  assert.deepEqual(loaded.exports.readProfileCookies(new URL('https://example.com'), Buffer.alloc(0), '/missing'), [])
+  assert.throws(() => loaded.exports.readProfileCookies(new URL('https://example.com'), Buffer.alloc(0), '/missing'), /No such built-in module/)
   assert.equal(attempts, 1)
 })
 
@@ -90,7 +94,7 @@ test('cookie databases convert Chrome microsecond expirations before JavaScript 
   db.prepare(`INSERT INTO cookies VALUES (?, ?, '', ?, '/', ${expiry}, 1, 1, 1)`).run(host, 'auth', encrypted)
   db.close()
   try {
-    const cookies = readProfileCookies(new URL('https://www.pinterest.com/'), key, file)
+    const { cookies } = readProfileCookies(new URL('https://www.pinterest.com/'), key, file)
     assert.equal(cookies.length, 1)
     assert.equal(cookies[0].value, 'session-token')
   } finally { rmSync(directory, { recursive: true, force: true }) }
@@ -111,7 +115,7 @@ test('a DPAPI-protected Chrome key is unwrapped by the injected helper', async (
     const blob = randomBytes(32)
     writeChromeProfile(directory, { key, host: '.pinterest.com', value: 'session-token', encryptedKey: Buffer.concat([Buffer.from('DPAPI'), blob]).toString('base64') })
     const unwrapped = []
-    const cookies = await readChromeCookies('https://www.pinterest.com/', {
+    const { cookies } = await readSelected('https://www.pinterest.com/', {
       root: directory,
       decryptWindowsKey: async encrypted => { unwrapped.push(encrypted); return key },
     })
@@ -120,7 +124,7 @@ test('a DPAPI-protected Chrome key is unwrapped by the injected helper', async (
     assert.equal(cookies.length, 1)
     assert.equal(cookies[0].value, 'session-token')
     // 没有注入解密程序时不能退回去调系统 API
-    await assert.rejects(readChromeCookies('https://www.pinterest.com/', { root: directory }), /DPAPI/)
+    await assert.rejects(readSelected('https://www.pinterest.com/', { root: directory }), /DPAPI/)
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
 
@@ -129,7 +133,7 @@ test('a v10-prefixed Chrome key needs no helper', async () => {
   try {
     const key = pbkdf2Sync('secret', 'saltysalt', 1003, 16, 'sha1')
     writeChromeProfile(directory, { key, host: '.pinterest.com', value: 'session-token', encryptedKey: Buffer.concat([Buffer.from('v10'), key]).toString('base64') })
-    const cookies = await readChromeCookies('https://www.pinterest.com/', {
+    const { cookies } = await readSelected('https://www.pinterest.com/', {
       root: directory,
       decryptWindowsKey: () => { throw new Error('v10 的密钥不该交给解密程序') },
     })
@@ -150,9 +154,19 @@ for (const selected of ['Default', 'Profile 1']) {
       const db = new DatabaseSync(file)
       db.exec("INSERT INTO cookies SELECT host_key, 'extra', value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies")
       db.close()
-      const cookies = await readChromeCookies('https://www.example.com/', { root: directory })
+      const { cookies } = await readSelected('https://www.example.com/', { root: directory })
       assert.deepEqual(cookies.map(cookie => cookie.value), ['selected-session'])
-      assert.equal(chromeProfileSummary(directory).name, profileState.info_cache[selected].name)
+      const choices = chromeProfileSummary(directory).profiles
+      assert.equal(choices[0].name, profileState.info_cache[selected].name)
+      const pinned = choices.find(item => item.name === profileState.info_cache[other].name).id
+      const stateFile = join(directory, 'Local State')
+      const metadata = JSON.parse(readFileSync(stateFile, 'utf8'))
+      metadata.profile.last_used = other
+      writeFileSync(stateFile, JSON.stringify(metadata))
+      assert.equal((await readChromeCookies('https://www.example.com/', choices[0].id, { root: directory })).cookies[0].value, 'selected-session', '最近使用的配置变化不影响已确认的来源')
+      assert.equal((await readChromeCookies('https://www.example.com/', pinned, { root: directory })).cookies[0].value, 'other-session')
+      rmSync(join(directory, other), { recursive: true })
+      assert.equal(await readChromeCookies('https://www.example.com/', pinned, { root: directory }), null)
     } finally { rmSync(directory, { recursive: true, force: true }) }
   })
 }
@@ -167,7 +181,16 @@ for (const unavailable of ['missing', 'no matching cookies', 'unreadable', 'unde
         const file = writeChromeProfile(directory, { key: unavailable === 'undecryptable' ? randomBytes(32) : key, host: unavailable === 'no matching cookies' ? '.other.com' : '.example.com', value: 'selected-session', profile: 'Profile 1' })
         if (unavailable === 'unreadable') writeFileSync(file, 'not a database')
       }
-      assert.deepEqual(await readChromeCookies('https://www.example.com/', { root: directory }), [])
+      const profiles = chromeProfileSummary(directory).profiles
+      const choice = profiles.find(item => item.name === 'Profile 1')
+      if (unavailable === 'missing') {
+        assert.equal(choice, undefined)
+        assert.equal(await readChromeCookies('https://www.example.com/', 'no-longer-listed', { root: directory }), null)
+      } else {
+        const reading = readChromeCookies('https://www.example.com/', choice.id, { root: directory })
+        if (unavailable === 'unreadable') await assert.rejects(reading)
+        else assert.deepEqual(await reading, { cookies: [], skipped: unavailable === 'undecryptable' ? 1 : 0 })
+      }
     } finally { rmSync(directory, { recursive: true, force: true }) }
   })
 }
@@ -178,7 +201,7 @@ test('uses Default only when no last-used profile is recorded', async () => {
     const key = randomBytes(32)
     writeChromeProfile(directory, { key, host: '.example.com', value: 'default-session', profileState: { last_active_profiles: ['Profile 1'], info_cache: { 'Profile 1': {} } }, encryptedKey: Buffer.concat([Buffer.from('v10'), key]).toString('base64') })
     writeChromeProfile(directory, { key, host: '.example.com', value: 'other-session', profile: 'Profile 1' })
-    const cookies = await readChromeCookies('https://www.example.com/', { root: directory })
+    const { cookies } = await readSelected('https://www.example.com/', { root: directory })
     assert.deepEqual(cookies.map(cookie => cookie.value), ['default-session'])
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
@@ -190,8 +213,7 @@ test('rejects invalid profile directories without falling back to Default', asyn
     writeChromeProfile(directory, { key, host: '.example.com', value: 'default-session' })
     for (const lastUsed of ['', '.', '..', '../other', '..\\other', 'C:\\other', 'Profile\0', null, 42]) {
       writeFileSync(join(directory, 'Local State'), JSON.stringify({ os_crypt: { encrypted_key: Buffer.concat([Buffer.from('v10'), key]).toString('base64') }, profile: { last_used: lastUsed } }))
-      assert.deepEqual(await readChromeCookies('https://www.example.com/', { root: directory }), [], String(lastUsed))
-      assert.deepEqual(chromeProfileSummary(directory), { available: false })
+      assert.deepEqual(chromeProfileSummary(directory).profiles, [], String(lastUsed))
     }
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
@@ -201,11 +223,9 @@ test('does not guess a profile when Local State is missing or malformed', async 
   try {
     const key = randomBytes(32)
     writeChromeProfile(directory, { key, host: '.example.com', value: 'default-session' })
-    assert.deepEqual(await readChromeCookies('https://www.example.com/', { root: directory }), [])
-    assert.deepEqual(chromeProfileSummary(directory), { available: false })
+    assert.throws(() => chromeProfileSummary(directory))
     writeFileSync(join(directory, 'Local State'), '{')
-    assert.deepEqual(await readChromeCookies('https://www.example.com/', { root: directory }), [])
-    assert.deepEqual(chromeProfileSummary(directory), { available: false })
+    assert.throws(() => chromeProfileSummary(directory))
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
 
@@ -221,10 +241,10 @@ test('skips partitioned cookies instead of importing them as unpartitioned cooki
       INSERT INTO cookies SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite, 'https://tenant-b.test', 1 FROM cookies WHERE top_frame_site_key = '';`)
     db.close()
     const page = new URL('https://www.example.com/')
-    assert.deepEqual(readProfileCookies(page, key, file).map(cookie => cookie.value), ['unpartitioned-session'])
+    assert.deepEqual(readProfileCookies(page, key, file).cookies.map(cookie => cookie.value), ['unpartitioned-session'])
     const partitionOnly = new DatabaseSync(file)
     partitionOnly.exec("DELETE FROM cookies WHERE top_frame_site_key = ''")
     partitionOnly.close()
-    assert.deepEqual(readProfileCookies(page, key, file), [])
+    assert.deepEqual(readProfileCookies(page, key, file), { cookies: [], skipped: 0 })
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })

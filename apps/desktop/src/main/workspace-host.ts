@@ -282,11 +282,11 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
       activeScope(target)
     })
   })
-  handle('workspace:browser:chrome-profile', (): [] => [], () => features?.chromeImport === false ? { available: false } : browser.chromeProfile())
-  handle('workspace:browser:import-chrome-cookies', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, url) => {
-    const { owner, scope } = await browserScope(event, value)
+  handle('workspace:browser:reload-document', (args): [unknown, string, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192), text(args[2], ErrorCode.invalidBrowserUrl, 64)], (event, value, url, documentId) => browser.reloadDocument(ownerOf(event), browserTarget(value), url, documentId))
+  handle('workspace:browser:chrome-profile', (): [] => [], () => features?.chromeImport === false ? { profiles: [] } : browser.chromeProfile())
+  handle('workspace:browser:import-chrome-cookies', (args): [unknown, string, string, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192), text(args[2], ErrorCode.chromeImportUnavailable, 64), text(args[3], ErrorCode.invalidBrowserUrl, 64)], (event, value, url, profileId, documentId) => {
     if (features?.chromeImport === false) throw new Error(ErrorCode.chromeImportUnavailable)
-    return browser.importChromeCookies(owner, scope, url)
+    return browser.importChromeCookies(ownerOf(event), browserTarget(value), url, profileId, documentId)
   })
   return {
     attach(owner: WorkspaceOwner) {

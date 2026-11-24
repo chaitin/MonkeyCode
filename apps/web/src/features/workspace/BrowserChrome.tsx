@@ -183,14 +183,15 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, loading = false, o
 }
 
 export function BrowserLoginOffer({ canImport, importing, onImport, onDismiss }: { canImport: boolean; importing: boolean; onImport(): void; onDismiss(): void }) {
+  const { t } = useTranslation()
   return <div className="design-browser-login">
     <span className="design-browser-login-icon" aria-hidden="true"><HugeiconsIcon icon={Shield01Icon} size={16} /></span>
     <span>
-      <strong>从 Chrome 导入登录状态</strong>
-      <small>检测到可导入的 Chrome Profile，可将 Cookie 复制到 Browser。</small>
+      <strong>{t('workspace.browser.importCookies')}</strong>
+      <small>{t('workspace.browser.cookieImport.offer')}</small>
     </span>
-    <Button type="button" variant="outline" size="sm" className="design-browser-login-import" disabled={importing || !canImport} onClick={onImport}>{importing ? '导入中…' : '导入'}</Button>
-    <Button type="button" variant="ghost" size="icon-xs" aria-label="关闭" title="关闭" onClick={onDismiss}>
+    <Button type="button" variant="outline" size="sm" className="design-browser-login-import" disabled={importing || !canImport} onClick={onImport}>{t('workspace.browser.cookieImport.' + (importing ? 'importing' : 'select'))}</Button>
+    <Button type="button" variant="ghost" size="icon-xs" aria-label={t('common.close')} title={t('common.close')} onClick={onDismiss}>
       <HugeiconsIcon icon={Cancel01Icon} size={14} />
     </Button>
   </div>

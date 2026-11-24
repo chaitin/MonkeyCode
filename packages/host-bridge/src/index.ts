@@ -31,7 +31,7 @@ export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.
 export { UI_SCALES, DEFAULT_UI_SCALE, isUiScale, uiScaleFactor, stepUiScale, type UiScale } from './ui-scale.ts'
 export { BACKGROUND_IMAGE_MAX_LENGTH, DEFAULT_BACKGROUND_OPTIONS, isCustomBackground, parseWallpaperRef, wallpaperRef, type CustomBackground, type WallpaperKind } from './theme-background.ts'
 export type { KeyStroke } from './hotkeys'
-export type { BrowserAnnotationCommand, BrowserAnnotationEvent, BrowserAnnotationCapture, WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost } from './workspace'
+export type { ChromeImportProfile, ChromeProfileOffer, ChromeImportResult, BrowserAnnotationCommand, BrowserAnnotationEvent, BrowserAnnotationCapture, WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost } from './workspace'
 export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVisibility, NativeViewportObstructionReason } from './workspace'
 import { ErrorCode, type EnvironmentScope, type RuntimeEndpoint, type RemoteServiceStatus, type DeviceDirectory, type DeviceIdentity, type DeviceTarget, type DeviceFileRef } from '@monkeyai/protocol'
 
