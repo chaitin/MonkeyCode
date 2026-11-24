@@ -224,6 +224,7 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/schedules/preview": {
 		{Key: "rule", Type: "string"},
 		{Key: "clock", Type: "string"},
+		{Key: "endClock", Type: "string", Optional: true},
 		{Key: "zone", Type: "string"},
 		{Key: "startDate", Type: "string", Optional: true},
 		{Key: "endDate", Type: "string", Optional: true},

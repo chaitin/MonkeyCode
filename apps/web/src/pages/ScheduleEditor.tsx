@@ -5,7 +5,7 @@ import {
   DialogContent,
   DialogTitle,
 } from '@monkeyai/ui/components/dialog'
-import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
+import { DateRangePicker, TimeRangePicker } from './ScheduleRanges'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { isChatModel } from '@monkeyai/protocol'
 import { useProjects } from '@/features/projects/store'
@@ -24,7 +24,7 @@ import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
-import { dateKey, fromDateKey, localDay } from './ScheduleWeek'
+import { dateKey } from './ScheduleWeek'
 import { ScheduleChevron } from './ScheduleChevron'
 import './home.css'
 import { scheduleRequest, scheduleWriteError, dateText, type Plan } from '@/features/schedules/data'
@@ -51,141 +51,10 @@ export function ruleText(
   }).format(Date.UTC(2024, 0, 7 + Number(rule)))
   return t('schedule.weekly', { day })
 }
-function TimePicker({ clock, label, onChange }: { clock: string; label: string; onChange: (clock: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-  const [hour = '09', minute = '00'] = clock.split(':')
-  useEffect(() => {
-    if (!open) return
-    const outside = (event: Event) => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
-    document.addEventListener('pointerdown', outside)
-    root.current?.querySelectorAll<HTMLElement>('[aria-selected=true]').forEach(item => { if (item.parentElement) item.parentElement.scrollTop = Math.max(0, item.offsetTop - 108) })
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
-  const column = (count: number, selected: string, choose: (value: string) => void) => <div role="listbox" aria-label={label}>
-    {Array.from({ length: count }, (_, index) => {
-      const value = String(index).padStart(2, '0')
-      return <button type="button" role="option" key={value} aria-selected={value === selected} onClick={() => choose(value)}>{value}</button>
-    })}
-  </div>
-  return <div ref={root} className="schedule-clock-picker">
-    <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>{label}： {clock}</button>
-    {open && <div className="schedule-clock-panel">
-      {column(24, hour, value => onChange(value + ':' + minute))}
-      {column(60, minute, value => onChange(hour + ':' + value))}
-    </div>}
-  </div>
-}
-function ValidityPicker({
-  start,
-  earliest = start,
-  initiallyOpen = false,
-  clock,
-  end,
-  onStart,
-  onEnd,
-  onClock,
-  label,
-  timeLabel,
-  longTerm,
-  choose,
-  prevYear,
-  nextYear,
-  prevMonth,
-  nextMonth,
-}: {
-  start: string
-  earliest?: string
-  initiallyOpen?: boolean
-  clock: string
-  end: string
-  onStart: (start: string) => void
-  onEnd: (end: string) => void
-  onClock: (clock: string) => void
-  label: string
-  timeLabel: string
-  longTerm: string
-  choose: string
-  prevYear: string
-  nextYear: string
-  prevMonth: string
-  nextMonth: string
-}) {
-  const { t, i18n } = useTranslation()
-  const [open, setOpen] = useState(initiallyOpen)
-  const [editing, setEditing] = useState<'start'|'end'>(initiallyOpen ? 'end' : 'start')
-  const [month, setMonth] = useState(() => {
-    const target = initiallyOpen ? end || start : start
-    const base = initiallyOpen && target < dateKey(new Date()) ? new Date() : fromDateKey(target)
-    return new Date(base.getFullYear(), base.getMonth(), 1)
-  })
-  const lang = i18n.language
-  const format = (day: string) => fromDateKey(day).toLocaleDateString(lang, { year:'numeric', month:'2-digit', day:'2-digit' })
-  const range = format(start) + ' – ' + (end ? format(end) : longTerm)
-  const weekday = (index: number) => new Date(2024, 0, 1 + index).toLocaleDateString(lang, { weekday: lang.startsWith('zh') ? 'narrow' : 'short' })
-  const title = (date: Date) => date.toLocaleDateString(lang, { year: 'numeric', month: 'long' })
-  const selectEndpoint = (which: 'start'|'end') => {
-    setEditing(which)
-    const base = fromDateKey(which === 'end' ? end || start : start)
-    setMonth(new Date(base.getFullYear(), base.getMonth(), 1))
-  }
-  const inRange = (key: string) => Boolean(end && key >= start && key <= end)
-  const disabledDay = (key: string) => key < earliest || (editing === 'end' ? key < start : Boolean(end && end !== start && key > end))
-  const pick = (day: Date) => {
-    const key = dateKey(day)
-    if (disabledDay(key)) return
-    if (editing === 'start') onStart(key)
-    else onEnd(key)
-    setOpen(false)
-  }
-  return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger type="button" className="schedule-validity-trigger composer-card-field" aria-label={label} aria-describedby="schedule-validity-value" aria-expanded={open} title={range + ' · ' + clock} onClick={()=>{if(!open){selectEndpoint('start');setOpen(true)}}}>
-      <span>{label}</span><b id="schedule-validity-value">{range} · {clock}</b><ScheduleChevron />
-    </PopoverTrigger>
-    <PopoverContent align="end" side="top" sideOffset={8} className="schedule-validity-panel">
-      <div className="schedule-validity-endpoints" role="group" aria-label={label}>
-        {(['start','end'] as const).map(which=><button type="button" key={which} data-endpoint={which} aria-pressed={editing===which} onClick={()=>selectEndpoint(which)}>
-          <span>{t(which==='start'?'schedule.effectiveDate':'schedule.untilDate')}</span>
-          <strong>{which==='start'?format(start):end?format(end):longTerm}</strong>
-        </button>)}
-      </div>
-      <div className="schedule-validity-months">
-        {[0, 1].map(offset => {
-          const current = new Date(month.getFullYear(), month.getMonth() + offset, 1)
-          const grid = localDay(current, -((current.getDay() + 6) % 7))
-          return <section key={offset}>
-            <div>
-              <button type="button" aria-label={prevYear} onClick={() => setMonth(new Date(month.getFullYear() - 1, month.getMonth(), 1))}>«</button>
-              <button type="button" aria-label={prevMonth} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button>
-              <strong>{title(current)}</strong>
-              <button type="button" aria-label={nextMonth} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>›</button>
-              <button type="button" aria-label={nextYear} onClick={() => setMonth(new Date(month.getFullYear() + 1, month.getMonth(), 1))}>»</button>
-            </div>
-            <div className="schedule-validity-grid">
-              {Array.from({ length: 7 }, (_, index) => <small key={index}>{weekday(index)}</small>)}
-              {Array.from({ length: 42 }, (_, index) => {
-                const day = localDay(grid, index)
-                const key = dateKey(day)
-                const selected = key === start || key === end
-                const ranged = inRange(key) && day.getMonth() === current.getMonth()
-                return <button type="button" key={key} data-date={key} aria-label={day.toLocaleDateString(lang,{dateStyle:'full'})} data-other={day.getMonth() !== current.getMonth() || undefined} data-selected={selected || undefined} data-range={ranged || undefined} aria-pressed={selected} disabled={disabledDay(key)} onClick={() => pick(day)}>{day.getDate()}</button>
-              })}
-            </div>
-          </section>
-        })}
-      </div>
-      <footer>
-        {end && <button type="button" className="schedule-validity-clear" onClick={() => { onEnd(''); setOpen(false) }}>{t('schedule.setOngoing')}</button>}
-        <TimePicker clock={clock} label={timeLabel} onChange={onClock} />
-        <button type="button" className="schedule-validity-summary" title={range} onClick={() => setOpen(false)}>{label}： {range}</button>
-      </footer>
-    </PopoverContent>
-  </Popover>
-}
 export function ScheduleEditor({
   plan,
   close,
-  saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false,
+  saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false, timeRanges = false,
 }: {
   plan: Plan
   close: () => void
@@ -193,10 +62,11 @@ export function ScheduleEditor({
   customColors?: boolean
   attachmentsEnabled?: boolean
   intervals?: boolean
+  timeRanges?: boolean
   saved: (removed?:boolean) => void
 }) {
   const { t, i18n } = useTranslation(), settings = useSettingsDialog(),
-    [draft, set] = useState(() => ({...plan, startDate: plan.startDate || (plan.revision ? undefined : dateKey(new Date()))})),
+    [draft, set] = useState(() => ({...plan, endClock: plan.endClock ?? (!plan.revision && timeRanges ? '23:59' : undefined), startDate: plan.startDate || (plan.revision ? undefined : dateKey(new Date()))})),
     [more,setMore] = useState(false), [deleting,setDeleting] = useState(false),
     [resources, setResources] = useState<ResourcePreferenceChange[]>(() => {
       try { return plan.resources ? JSON.parse(plan.resources) : [] } catch { return [] }
@@ -207,7 +77,7 @@ export function ScheduleEditor({
     [error, setError] = useState(''),
     [attempt, retryPreview] = useState(0),
     [result, setResult] = useState<{key: string; next: number | 'error'} | null>(null)
-  const previewKey = JSON.stringify([draft.rule, draft.zone, draft.clock, fields && draft.startDate, fields && draft.endDate, draft.enabled, attempt])
+  const previewKey = JSON.stringify([draft.rule, draft.zone, draft.clock, timeRanges && draft.endClock, fields && draft.startDate, fields && draft.endDate, draft.enabled, attempt])
   const isInterval = draft.rule.startsWith('interval:')
   const amount = isInterval ? draft.rule.slice(9,-1) : '15'
   const unit = draft.rule.endsWith('h') ? 'h' : 'm'
@@ -248,6 +118,7 @@ export function ScheduleEditor({
         rule: draft.rule,
         zone: draft.zone,
         clock: draft.clock,
+        ...(timeRanges && draft.endClock ? {endClock:draft.endClock} : {}),
         ...(fields ? {startDate:draft.startDate, endDate:draft.endDate} : {}),
       }).then(
         (n) => {
@@ -300,7 +171,6 @@ export function ScheduleEditor({
   const hasInput = Boolean(draft.prompt.trim() || draft.attachments?.length)
   const today = dateKey(new Date()), start = draft.startDate || today
   const earliest = plan.revision && start < today ? start : today
-  const pickStart = (day: string) => set(s => ({...s, startDate:day, endDate:s.endDate && s.endDate===(s.startDate || today) ? day : s.endDate}))
   async function save() {
     if (lock.current || pickingFiles || !validEffort || timingBlocked || !hasInput) return
     if (draft.enabled && typeof preview === 'number' && preview <= Date.now()) {
@@ -312,13 +182,14 @@ export function ScheduleEditor({
     setError('')
     try {
       const prompt = draft.prompt.trim()
-      const { id, enabled, revision, startDate, endDate, color, resources: savedResources, ...spec } = draft
+      const { id, enabled, revision, startDate, endDate, endClock, color, resources: savedResources, ...spec } = draft
       await scheduleRequest('save', {
         id,
         enabled,
         revision,
         spec: {
           ...spec,
+          ...(timeRanges && endClock ? {endClock} : {}),
           ...(fields ? {startDate, endDate, color} : {}),
           resources: resources.length ? JSON.stringify(resources) : '',
           prompt,
@@ -358,7 +229,7 @@ export function ScheduleEditor({
           modelControl={<SessionControls models={catalog?.all??[]} modelId={draft.model||catalog?.default_model_id} thinking={thinking} disabled={busy} onModelChange={model=>changeModel(model)} onThinkingChange={value=>{const next=thinkingValue(value);if(next!=='on'&&next!=='off')field('effort',next)}} />}
           workspaceControl={<ProjectFolderSelect projects={projects} workspace={project?.cwd||''} disabled={busy} error={null} loading={false} onSelect={p=>field('project',p?.id||'')}/>} />
       </div>
-      <div className="schedule-task-row" data-interval={isInterval || undefined}>
+      <div className="schedule-task-row" data-interval={isInterval || undefined} data-ranges={fields || undefined}>
         <label className="composer-card-field schedule-repeat-field"><span>{t('schedule.rule')}</span><Select value={isInterval ? 'interval' : draft.rule} onValueChange={value => {
           if (value === 'interval') set(s=>({...s, rule:'interval:15m', startDate:s.startDate || dateKey(new Date())}))
           else if (value) field('rule',value)
@@ -376,9 +247,10 @@ export function ScheduleEditor({
             </SelectContent>
           </Select>
         </div>}
-        {fields ? <ValidityPicker initiallyOpen={plan.revision > 0 && plan.enabled && plan.next === 0} start={start} earliest={earliest} clock={draft.clock} end={draft.endDate || ''}
-          onStart={pickStart} onEnd={day=>field('endDate',day)}
-          onClock={clock => field('clock', clock)} label={t('schedule.validity')} timeLabel={t(isInterval ? 'schedule.startTime' : 'schedule.time')} longTerm={t('schedule.validityLong')} choose={t('schedule.chooseValidity')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} /> :
+        {fields ? <><TimeRangePicker start={draft.clock} end={draft.endClock || ''} allowEnd={timeRanges} onChange={(clock,endClock)=>set(s=>({...s,clock,endClock}))}/>
+          <DateRangePicker initiallyOpen={plan.revision > 0 && plan.enabled && plan.next === 0} start={start} earliest={earliest} end={draft.endDate || ''}
+          onChange={(from,until)=>set(s=>({...s,startDate:from===start?s.startDate:from,endDate:until || undefined}))}
+          label={t('schedule.validDate')} longTerm={t('schedule.validityLong')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} /></> :
           <label className="composer-card-field">{t('schedule.time')}<input type="time" required value={draft.clock} onChange={e=>field('clock',e.target.value)} /></label>}
         {isInterval && <small id="schedule-interval-origin">{t('schedule.intervalFrom',{date:draft.startDate,clock:draft.clock})}</small>}
       </div>

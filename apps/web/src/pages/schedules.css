@@ -259,13 +259,15 @@
 }
 .schedule-task-title:focus-visible,
 .schedule-task-row > label:has(.schedule-select:focus-visible),
-.schedule-validity-trigger:focus-visible {
+.schedule-validity-trigger:focus-visible,.schedule-time-trigger:focus-visible {
   outline: 2px solid var(--muted-foreground);
   outline-offset: 2px;
 }
 .schedule-task-title{width:100%;padding:0 12px;color:var(--foreground)}
 .schedule-task-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:6px 10px;font-size:13px;line-height:20px}
 .schedule-task-row[data-interval]{grid-template-columns:minmax(0,.8fr) max-content minmax(0,1.4fr)}
+.schedule-task-row[data-ranges]{grid-template-columns:minmax(105px,.75fr) minmax(180px,1fr) minmax(238px,1.45fr)}
+.schedule-task-row[data-ranges][data-interval]{grid-template-columns:minmax(105px,.7fr) max-content minmax(178px,1fr) minmax(238px,1.45fr)}
 .schedule-task-row .schedule-select{font:inherit;height:100%;padding:0 0 0 2px}
 .schedule-interval-field{display:flex;align-items:center;gap:3px;padding:0 10px;min-width:10.75em;white-space:nowrap}
 .schedule-interval-field>label{color:var(--muted-foreground);margin-inline-end:4px}
@@ -278,8 +280,9 @@
 #schedule-interval-origin{grid-column:2/-1;color:var(--muted-foreground);font-size:11px;line-height:16px}
 .schedule-task-row > label{display:flex;align-items:center;gap:6px;min-width:0;padding:0 10px;color:var(--muted-foreground);font-size:13px;white-space:nowrap}
 .schedule-task-row select,.schedule-task-row input,.schedule-select{min-width:0;flex:1;border:0;background:transparent;color:var(--foreground);box-shadow:none}
-.schedule-validity-trigger{display:flex;align-items:center;gap:6px;width:100%;padding:0 10px;color:var(--muted-foreground);font-size:13px}
-.schedule-validity-trigger b{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:400;color:var(--foreground)}
+.schedule-validity-trigger,.schedule-time-trigger{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:0 10px;color:var(--muted-foreground);font-size:13px;white-space:nowrap}
+.schedule-validity-trigger b,.schedule-time-trigger b{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:500;color:var(--foreground);font-variant-numeric:tabular-nums}
+.schedule-validity-trigger:hover,.schedule-time-trigger:hover{border-color:var(--border)}
 .schedule-validity-panel{width:max-content;max-width:min(620px,calc(100vw - 48px));padding:12px;overflow:visible}
 .schedule-validity-endpoints{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
 .schedule-validity-endpoints button{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px}
@@ -298,17 +301,37 @@
 .schedule-validity-grid button[data-selected]{background:var(--foreground);color:var(--background)}
 .schedule-validity-grid button:disabled{color:var(--muted-foreground);cursor:default}
 .schedule-validity-panel footer{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
-.schedule-clock-picker{position:relative}
-.schedule-clock-picker>button{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--background);color:var(--foreground)}
-.schedule-clock-panel{position:absolute;z-index:6;bottom:calc(100% + 8px);left:0;display:grid;grid-template-columns:72px 72px;gap:8px;padding:8px;border:1px solid var(--border);border-radius:16px;background:var(--popover);box-shadow:0 12px 32px #0002}
-.schedule-clock-panel [role=listbox]{display:flex;flex-direction:column;max-height:248px;overflow:auto;scrollbar-width:none}
-.schedule-clock-panel [role=listbox]::-webkit-scrollbar{display:none}
-.schedule-clock-panel button{height:32px;border-radius:8px;color:var(--muted-foreground)}
-.schedule-clock-panel button[aria-selected=true]{background:var(--muted);color:var(--foreground);font-weight:600}
+.schedule-time-inputs{display:flex;gap:8px}
+.schedule-time-inputs label{flex:1;min-width:0;display:grid;gap:2px;padding:6px 12px;color:var(--muted-foreground);font-size:11px;cursor:text;border:1px solid var(--border);border-radius:9px}
+.schedule-time-inputs label[data-active]{color:var(--foreground);border-color:var(--foreground);background:var(--muted)}
+.schedule-time-inputs input{min-width:0;width:100%;padding:0;color:var(--foreground);font:inherit;font-size:18px;font-weight:550;line-height:24px;font-variant-numeric:tabular-nums;border:0;outline:0;background:transparent}
+.schedule-time-range-panel{width:min(300px,calc(100vw - 32px));max-height:min(420px, var(--available-height));overflow-y:auto;overscroll-behavior:contain}
+.schedule-clock-columns{display:grid;grid-template-columns:1fr 1fr;margin-top:10px}
+.schedule-clock-column{min-width:0;text-align:center;padding:0 4px}
+.schedule-clock-column+.schedule-clock-column{border-inline-start:1px solid var(--border)}
+.schedule-clock-column>span{display:block;margin-bottom:4px;color:var(--muted-foreground);font-size:11px}
+.schedule-clock-column [role=radiogroup]{position:relative;height:clamp(90px,21vh,150px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable both-edges;scrollbar-color:var(--border) transparent}
+.schedule-clock-column button{display:block;width:calc(100% - 28px);margin-inline:auto;height:30px;border-radius:6px;font-size:14px;font-variant-numeric:tabular-nums;color:var(--muted-foreground);cursor:pointer}
+.schedule-clock-column button:hover{background:var(--muted);color:var(--foreground)}
+.schedule-clock-column button[aria-checked=true]{color:var(--foreground);background:color-mix(in srgb,var(--foreground) 9%,var(--background));font-weight:650}
+.schedule-clock-column button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.schedule-validity-panel footer button.schedule-range-apply{min-width:64px;justify-content:center;height:32px;background:var(--foreground);color:var(--background);border:0}
+.schedule-time-range-panel p[role=alert]{margin:8px 0;color:var(--destructive)}
+.schedule-time-range-panel button:disabled{opacity:.45;cursor:not-allowed}
 .schedule-validity-panel footer label,.schedule-validity-panel footer>button{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--background);color:var(--foreground)}
 .schedule-validity-panel footer .schedule-validity-clear{margin-right:auto;padding:0 4px;border:0;background:transparent;color:var(--muted-foreground)}
 .schedule-validity-panel footer .schedule-validity-clear:hover{text-decoration:underline;color:var(--foreground)}
-@media(max-width:720px){.schedule-validity-months{grid-template-columns:1fr}}
+@media(max-width:780px){
+  .schedule-task-row[data-ranges],.schedule-task-row[data-ranges][data-interval]{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .schedule-task-row[data-ranges]:not([data-interval])>.schedule-repeat-field{grid-column:1/-1}
+}
+@media(max-width:560px){
+  .schedule-validity-panel{max-width:calc(100vw - 24px);overflow-y:auto}
+  .schedule-validity-months{grid-template-columns:minmax(0,1fr)}
+  .schedule-validity-months>section+section{display:none}
+  .schedule-validity-endpoints button{align-items:flex-start;flex-direction:column}
+  .schedule-task-row[data-ranges]>.schedule-time-trigger,.schedule-task-row[data-ranges]>.schedule-validity-trigger{grid-column:1/-1}
+}
 .schedule-editor footer{display:flex;justify-content:flex-end;gap:8px}
 .schedule-editor footer .schedule-delete{margin-right:auto}
 .schedule-editor .schedule-prompt-entry{margin:0;width:100%;min-width:0}.schedule-editor .schedule-prompt-entry .composer-frame{width:100%}
@@ -336,14 +359,12 @@
 @media(max-width:600px){
   .schedule-editor{padding:16px}
   .schedule-task-row[data-interval]{grid-template-columns:minmax(0,.85fr) max-content minmax(0,1.15fr);column-gap:5px}
-  .schedule-task-row[data-interval]>.composer-card-field{height:54px;padding:4px 6px;display:grid;align-content:center;gap:1px 4px}
+  .schedule-task-row[data-interval]>:is(.schedule-repeat-field,.schedule-interval-field){height:54px;padding:4px 6px;display:grid;align-content:center;gap:1px 4px}
   .schedule-task-row[data-interval] .schedule-repeat-field{grid-template-columns:minmax(0,1fr)}
   .schedule-task-row[data-interval] .schedule-select{width:100%;padding:0;gap:2px}
   .schedule-task-row[data-interval] .schedule-interval-field{min-width:7.5em;grid-template-columns:max-content minmax(0,1fr)}
   .schedule-task-row[data-interval] .schedule-interval-field>label{grid-column:1/-1}
   .schedule-task-row[data-interval] .schedule-unit-trigger{height:22px}
-  .schedule-task-row[data-interval] .schedule-validity-trigger{grid-template-columns:minmax(0,1fr) auto;text-align:left}
-  .schedule-task-row[data-interval] .schedule-validity-trigger>span:first-child{grid-column:1/-1}
   #schedule-interval-origin{grid-column:1/-1}
 }
 .schedule-title-field{display:grid;gap:5px;font-size:13px}.schedule-title-field input{background:var(--muted);padding:8px 12px;border-radius:8px}

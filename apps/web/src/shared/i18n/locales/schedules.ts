@@ -1,6 +1,7 @@
 export const scheduleZh = {
   planDetail:'查看计划详情',
-  effectiveDate:'生效日', untilDate:'截止日',
+  effectiveDate:'开始日期', untilDate:'结束日期', validDate:'有效日期', validTime:'有效时间', endTime:'结束时间', noEndTime:'不限', clearEndTime:'不设结束时间', invalidTimeRange:'结束时间不能早于开始时间。',
+  clockFormatHint:'请输入有效时间，例如 09:30 或 0930。',
   setOngoing:'设为长期有效',
   timing:'运行安排', timeZone:'时区', enabledStatus:'已启用', runDetail:'本次运行', historyEmpty:'暂无运行记录', historyEmptyHint:'任务运行后，可在这里查看执行时间和结果。',
   customColor:'自定义颜色', attachmentUnsupported:'请更新本机工作台后再为定时任务添加附件。', attachmentLimit:'每个任务最多添加 16 个附件，总大小不能超过 64 MiB。', schedule_attachment_unavailable:'无法读取任务附件，请重新添加文件。',
@@ -120,6 +121,8 @@ export const scheduleZh = {
 export const scheduleEn = {
   planDetail:'View plan details',
   effectiveDate:'Start date', untilDate:'End date',
+  validDate:'Date range', validTime:'Time range', endTime:'End time', noEndTime:'No limit', clearEndTime:'Clear end time', invalidTimeRange:'End time cannot be earlier than start time.',
+  clockFormatHint:'Enter a valid time, such as 09:30 or 0930.',
   setOngoing:'Remove end date',
   timing:'Schedule', timeZone:'Time zone', enabledStatus:'Enabled', runDetail:'Selected run', historyEmpty:'No runs yet', historyEmptyHint:'Once the task runs, its execution time and outcome will appear here.',
   customColor:'Custom color', attachmentUnsupported:'Update the local desktop app to attach files to scheduled tasks.', attachmentLimit:'A task can have up to 16 attachments, totaling up to 64 MiB.', schedule_attachment_unavailable:'Could not read a task attachment. Add the file again.',

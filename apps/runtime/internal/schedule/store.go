@@ -31,6 +31,7 @@ type Spec struct {
 	Project     string       `json:"project"`
 	Rule        string       `json:"rule"`
 	Clock       string       `json:"clock"`
+	EndClock    string       `json:"endClock,omitempty"`
 	Zone        string       `json:"zone"`
 	NewChat     bool         `json:"newChat"`
 	Model       string       `json:"model"`
@@ -87,6 +88,11 @@ func (s Spec) Valid() bool {
 		return false
 	}
 	_, er := time.Parse("15:04", s.Clock)
+	if s.EndClock != "" {
+		if _, err := time.Parse("15:04", s.EndClock); err != nil || len(s.EndClock) != 5 || s.EndClock < s.Clock {
+			return false
+		}
+	}
 	_, ez := time.LoadLocation(s.Zone)
 	validRule := s.Rule == "daily" || s.Rule == "weekdays" || len(s.Rule) == 1 && s.Rule[0] >= '0' && s.Rule[0] <= '6' || s.StartDate != "" && intervalStep(s.Rule) > 0
 	return strings.TrimSpace(s.Name) != "" && len(s.Name) <= 320 && (strings.TrimSpace(s.Prompt) != "" || len(s.Attachments) > 0) && len(s.Prompt) <= 32000 && len(s.Project) <= 128 && len(s.Model) <= 256 && (s.Effort == "default" || slices.Contains(models.Efforts, s.Effort)) && (s.Notice == "important" || s.Notice == "all" || s.Notice == "none") && er == nil && len(s.Clock) == 5 && ez == nil && s.Zone != "" && s.Zone != "Local" && validRule
@@ -253,7 +259,7 @@ func (s *Store) Save(id string, rev int, spec Spec, on bool, now time.Time) erro
 		if e != nil {
 			return e
 		}
-		keepTiming = prev.Enabled && on && prev.Rule == spec.Rule && prev.Clock == spec.Clock && prev.Zone == spec.Zone && prev.StartDate == spec.StartDate && prev.EndDate == spec.EndDate
+		keepTiming = prev.Enabled && on && prev.Rule == spec.Rule && prev.Clock == spec.Clock && prev.EndClock == spec.EndClock && prev.Zone == spec.Zone && prev.StartDate == spec.StartDate && prev.EndDate == spec.EndDate
 		if keepTiming {
 			// 到点和登记之间仍可能发生编辑，不能把尚未领取的时刻推到明天。
 			next = prev.Next
@@ -505,7 +511,7 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 		if !future.IsZero() {
 			next = future.UnixMilli()
 		}
-		eligible := now.Sub(due) <= 24*time.Hour
+		eligible := now.Sub(due) <= 24*time.Hour && p.allowsLateStart(now, due)
 		missed := count
 		if eligible {
 			missed--
@@ -545,9 +551,42 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 }
 func (s *Store) Claim(ctx context.Context, now time.Time) (Run, error) {
 	// Register 每次最多处理 32 个计划；不要抢走尚未轮到登记最新一期的旧任务。
-	return run(s.db.QueryRowContext(ctx, `UPDATE runs SET status='running',started=?1 WHERE id=(SELECT id FROM runs WHERE status='queued'
+	for {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return Run{}, err
+		}
+		r, err := run(tx.QueryRowContext(ctx, `UPDATE runs SET status='running',started=?1 WHERE id=(SELECT id FROM runs WHERE status='queued'
 		AND (manual=1 OR NOT EXISTS (SELECT 1 FROM plans WHERE plans.id=runs.plan AND plans.next>runs.due AND plans.next<=?1))
 		ORDER BY due LIMIT 1) AND status='queued' RETURNING `+runCols, now.UnixMilli()))
+		if err != nil {
+			tx.Rollback()
+			return Run{}, err
+		}
+		if r.Manual || r.Spec.allowsLateStart(now, time.UnixMilli(r.Due)) {
+			return r, tx.Commit()
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE runs SET status='missed',started=0,detail='offline',spec=json_set(spec,'$.missedCount',1) WHERE id=?", r.ID); err != nil {
+			tx.Rollback()
+			return Run{}, err
+		}
+		if err = tx.Commit(); err != nil {
+			return Run{}, err
+		}
+	}
+}
+
+func (s Spec) allowsLateStart(now, due time.Time) bool {
+	if s.EndClock == "" {
+		return true
+	}
+	loc, err := time.LoadLocation(s.Zone)
+	if err != nil {
+		return false
+	}
+	local := now.In(loc)
+	clock := local.Format("15:04")
+	return local.Format(time.DateOnly) == due.In(loc).Format(time.DateOnly) && clock >= s.Clock && clock <= s.EndClock
 }
 func (s *Store) Bind(runID, session string) error {
 	r, err := s.db.Exec("UPDATE runs SET session=? WHERE id=? AND status='running'", session, runID)

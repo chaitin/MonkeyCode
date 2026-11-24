@@ -881,6 +881,10 @@
           "clock": {
             "type": "string"
           },
+          "endClock": {
+            "type": "string",
+            "optional": true
+          },
           "zone": {
             "type": "string"
           },

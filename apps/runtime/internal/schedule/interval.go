@@ -26,12 +26,20 @@ func intervalStep(rule string) int64 {
 	return 0
 }
 
-type intervalGrid struct{ first, step, end int64 }
+type intervalGrid struct {
+	first, step, end       int64
+	windowZone             *time.Location
+	startMinute, endMinute int
+}
 
 func (s Spec) intervalGrid(loc *time.Location, clock time.Time) intervalGrid {
 	g := intervalGrid{step: intervalStep(s.Rule)}
 	if g.step == 0 {
 		return g
+	}
+	if s.EndClock != "" {
+		end, _ := time.Parse("15:04", s.EndClock)
+		g.windowZone, g.startMinute, g.endMinute = loc, clock.Hour()*60+clock.Minute(), end.Hour()*60+end.Minute()
 	}
 	day, err := time.Parse(time.DateOnly, s.StartDate)
 	if err != nil {
@@ -62,6 +70,13 @@ func (s Spec) intervalGrid(loc *time.Location, clock time.Time) intervalGrid {
 }
 
 func (g intervalGrid) next(t time.Time) time.Time {
+	if g.windowZone != nil {
+		at, count := g.windowSlots(t.UnixMilli()+1, 253402300799999, true)
+		if count == 0 {
+			return time.Time{}
+		}
+		return time.UnixMilli(at)
+	}
 	ms := g.first
 	if after := t.UnixMilli(); after >= ms {
 		ms += ((after-ms)/g.step + 1) * g.step
@@ -74,6 +89,11 @@ func (g intervalGrid) next(t time.Time) time.Time {
 
 // 离线多年也只计算一次，不逐分钟遍历过期记录。
 func (g intervalGrid) advance(due, now time.Time) (time.Time, int, time.Time) {
+	if g.windowZone != nil {
+		ms, count := g.windowSlots(due.UnixMilli(), now.UnixMilli(), false)
+		latest := time.UnixMilli(ms)
+		return latest, count, g.next(latest)
+	}
 	last := now.UnixMilli()
 	if g.end != 0 {
 		last = min(last, g.end-1)
@@ -81,4 +101,46 @@ func (g intervalGrid) advance(due, now time.Time) (time.Time, int, time.Time) {
 	skipped := (last - due.UnixMilli()) / g.step
 	latest := time.UnixMilli(due.UnixMilli() + skipped*g.step)
 	return latest, int(skipped) + 1, g.next(latest)
+}
+
+// 在时区偏移不变的一段里，间隔落在一天中的分钟位置会循环；长时间离线只需统计一个周期。
+func (g intervalGrid) windowSlots(lo, hi int64, firstOnly bool) (latest int64, count int) {
+	if g.end != 0 {
+		hi = min(hi, g.end-1)
+	}
+	align := func(ms int64) int64 { return g.first + (max(ms-g.first, 0)+g.step-1)/g.step*g.step }
+	a, b := int64(1440), g.step/60000
+	for b != 0 {
+		a, b = b, a%b
+	}
+	period := 1440 / a
+	for ms := align(lo); ms <= hi; {
+		local := time.UnixMilli(ms).In(g.windowZone)
+		_, change := local.ZoneBounds()
+		last := hi
+		if !change.IsZero() {
+			bound := change.UnixMilli()
+			// Go 的延展时区规则在闰年末可能给出当前时刻作为分段终点。
+			if bound <= ms {
+				bound = ms + 60000
+			}
+			last = min(last, bound-1)
+		}
+		n := (last-ms)/g.step + 1
+		minute := int64(local.Hour()*60 + local.Minute())
+		for i := int64(0); i < min(n, period); i++ {
+			if int(minute) >= g.startMinute && int(minute) <= g.endMinute {
+				at := ms + i*g.step
+				if firstOnly {
+					return at, 1
+				}
+				repeats := (n - 1 - i) / period
+				latest = max(latest, at+repeats*period*g.step)
+				count += int(repeats + 1)
+			}
+			minute = (minute + g.step/60000) % 1440
+		}
+		ms += n * g.step
+	}
+	return latest, count
 }

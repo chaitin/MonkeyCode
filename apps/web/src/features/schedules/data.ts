@@ -18,6 +18,7 @@ export interface Spec {
   project: string
   rule: string
   clock: string
+  endClock?: string
   zone: string
   newChat: boolean
   model: string

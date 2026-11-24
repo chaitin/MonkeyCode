@@ -91,7 +91,7 @@ func (s *Store) pastSlots(plan string, start, end int64, slots map[int64]string)
 		next := span.nextOccurrence()
 		at := time.UnixMilli(due)
 		count := span.MissedCount
-		if step := intervalStep(span.Rule); step > 0 && due < start {
+		if step := intervalStep(span.Rule); step > 0 && due < start && span.EndClock == "" {
 			skip := min(int64(count-1), (start-1-due)/step)
 			at = time.UnixMilli(due + skip*step)
 			count -= int(skip)

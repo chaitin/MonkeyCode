@@ -17,7 +17,7 @@ test('新建后定位到实际下次运行，不显示旧运行时的未来占�
     'react-i18next': fakeTranslation(), 'sonner': {toast:(message:string)=>notices.push(message)},
     '@hugeicons/react': {HugeiconsIcon:()=>null}, '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': {DropdownMenu:()=>null}, '@monkeyai/ui/components/dialog':{},
-    '@/services/acp': {supportsScheduleCalendar:()=>true,supportsPlanFields:()=>true,supportsCustomPlanColors:()=>false,supportsPlanAttachments:()=>false,supportsIntervalPlans:()=>true},
+    '@/services/acp': {supportsScheduleCalendar:()=>true,supportsPlanFields:()=>true,supportsCustomPlanColors:()=>false,supportsPlanAttachments:()=>false,supportsIntervalPlans:()=>true,supportsPlanTimeRanges:()=>false},
     '@/features/sessions/store': {useSessions:(select:(s:object)=>unknown)=>select({ready:true})},
     './ScheduleEditor': {ScheduleEditor:({plan,saved}:{plan:typeof plans[number];saved:()=>void}) => plan.revision ? h('output',null,plan.name) : h('button',{onClick:()=>{plans.unshift({...plan,revision:1});saved()}},'保存测试任务')},
     '@/features/schedules/data': {

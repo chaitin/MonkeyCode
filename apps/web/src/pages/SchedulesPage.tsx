@@ -33,7 +33,7 @@ import {
   type Plan,
   type Run,
 } from '@/features/schedules/data'
-import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans } from '@/services/acp'
+import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanTimeRanges } from '@/services/acp'
 import { labelColorStyle } from '@/features/schedules/label-color'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
 import { manualRunKey, ManualRunStorageError, submitManualRun } from '@/features/schedules/manual-run'
@@ -147,7 +147,7 @@ export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: str
           open={(r) => { navigate(r.status === 'unknown' ? runDetailLink(r) : runLink(r),{state:{from:back}});if(window.innerWidth<=740)set(false) }}
         />
       ))}
-      {editing&&<ScheduleEditor intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} plan={editing} close={()=>edit(null)} saved={removed=>{edit(null);void refresh();toast(t(removed?'schedule.removedPlan':'schedule.saved'))}}/>}
+      {editing&&<ScheduleEditor timeRanges={supportsPlanTimeRanges()} intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} plan={editing} close={()=>edit(null)} saved={removed=>{edit(null);void refresh();toast(t(removed?'schedule.removedPlan':'schedule.saved'))}}/>}
     </aside>
   )
 }
@@ -458,7 +458,7 @@ export function SchedulesPage() {
       )}
       {editing && (
         <ScheduleEditor
-          intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} key={editing.id}
+          timeRanges={supportsPlanTimeRanges()} intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} key={editing.id}
           plan={editing}
           close={() => edit(null)}
           saved={removed => {

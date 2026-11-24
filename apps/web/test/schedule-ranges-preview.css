@@ -1,0 +1,9 @@
+body{margin:0;color:var(--foreground);background:var(--muted);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+.range-demo{max-width:832px;margin:auto;padding:clamp(32px,14vh,130px) 20px}
+.range-demo header p{margin:0;color:var(--muted-foreground);font-size:14px}
+.range-demo header p:first-child{font-size:12px}.range-demo header span{padding:0 8px;color:var(--muted-foreground)}
+.range-demo h1{margin:15px 0 7px;font-size:32px;font-weight:650;letter-spacing:-.03em}
+.range-demo .range-demo-card{position:static;display:block;box-sizing:border-box;width:100%;max-width:none;max-height:none;margin:28px 0 14px;padding:24px;border:1px solid var(--border);border-radius:16px;background:var(--card);box-shadow:0 6px 24px #00000006}
+.range-demo-title span,.range-demo-note{color:var(--muted-foreground);font-size:12px}.range-demo-title h2{margin:3px 0 18px;font-size:18px;font-weight:600}
+.range-demo-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:10px}.range-demo-note{margin:0 2px}
+@media(max-width:600px){.range-demo-controls{grid-template-columns:minmax(0,1fr)}.range-demo .range-demo-card{padding:18px}}

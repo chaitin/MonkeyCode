@@ -120,36 +120,39 @@ test('长期有效点开后是双月日历，不是禁用下拉', async t => {
   t.after(async () => { await act(() => root.unmount()); dom.close() })
   const ScheduleEditor = loadValidityEditor(async () => 0)
   const plan = { id: 'fixture', revision: 1, enabled: false, rule: 'daily', clock: '17:32', zone: 'UTC', prompt: '测试', model:'', effort:'default', notice:'none', project:'', newChat:true, startDate:'2026-11-23' }
-  await act(() => root.render(createElement(ScheduleEditor,{plan,fields:true,close() {},saved() {}})))
-  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="schedule.validity"]')!
+  await act(() => root.render(createElement(ScheduleEditor,{plan,fields:true,timeRanges:true,close() {},saved() {}})))
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="schedule.validDate"]')!
   assert.equal(trigger.textContent?.includes('schedule.validityLong'), true)
   assert.equal(document.querySelector('select[aria-label="schedule.validity"]'), null)
   await act(() => { trigger.click() })
-  const panel = document.querySelector('[role=dialog][aria-label="schedule.chooseValidity"]')!
-  const time = panel.querySelector<HTMLButtonElement>('button[aria-label="schedule.time"]')!
-  await act(() => { time.click() })
-  const columns = document.querySelectorAll('.schedule-clock-panel [role=listbox]')
-  assert.equal(columns.length, 2)
-  assert.equal(columns[0].querySelectorAll('[role=option]').length, 24)
-  assert.equal(columns[1].querySelector('[aria-selected=true]')?.textContent, '32')
-  await act(() => { columns[0].querySelector<HTMLButtonElement>('[role=option]')!.click() })
-  assert.equal(time.textContent?.includes('00:32'), true)
+  const panel = trigger.parentElement!.querySelector('[role=dialog]')!
+  assert.equal(panel.querySelector('input[type=time]'),null)
+  assert.ok(!trigger.textContent?.includes('17:32'))
+  const time = document.querySelector<HTMLButtonElement>('.schedule-time-trigger')!
+  assert.ok(time.textContent?.includes('17:32'))
+  assert.equal(time.parentElement!.querySelectorAll('.schedule-time-inputs input[type=text]').length,2)
+  assert.equal(time.parentElement!.querySelector('input[type=time]'),null)
   assert.equal(panel.querySelectorAll('section').length, 2)
   assert.equal(panel.querySelector('small')?.textContent, '一')
   await act(()=>panel.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
   const day = [...panel.querySelectorAll('button')].find(button => button.textContent === '29' && !button.hasAttribute('data-other'))!
   day.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }))
   await act(() => { day.click() })
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true')
+  assert.ok(trigger.textContent?.includes('schedule.validityLong'))
+  const confirm=panel.querySelector<HTMLButtonElement>('.schedule-range-apply')!
+  assert.equal(confirm.textContent,'schedule.confirm')
+  await act(()=>confirm.click())
   assert.equal(trigger.getAttribute('aria-expanded'), 'false')
   const expected='2026/11/23 – 2026/11/29'
   assert.ok(trigger.textContent?.includes(expected))
   await act(()=>trigger.click())
-  const summary=panel.querySelector<HTMLButtonElement>('.schedule-validity-summary')!
-  assert.ok(summary.textContent?.includes(expected))
-  await act(()=>summary.click())
+  await act(()=>confirm.click())
   assert.ok(trigger.textContent?.includes(expected),'收起日历不得清除截止日')
   await act(()=>trigger.click())
   await act(()=>panel.querySelector<HTMLButtonElement>('.schedule-validity-clear')!.click())
+  assert.ok(trigger.textContent?.includes(expected),'长期有效也需要确认')
+  await act(()=>confirm.click())
   assert.ok(trigger.textContent?.includes('schedule.validityLong'))
   const rule = document.querySelector('.schedule-task-row [aria-label="schedule.rule"]')!
   assert.equal(rule.textContent?.includes('schedule.daily'), true)
@@ -191,6 +194,9 @@ test('编辑已有有效期可以将月底提前，并按新的截止日预览�
   const days = [...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')]
   assert.equal(days.find(b=>b.textContent==='22')!.disabled,true)
   await act(async()=>days.find(b=>b.textContent==='25')!.click())
+  assert.equal(trigger.getAttribute('aria-expanded'),'true')
+  assert.equal(previews.at(-1),'2026-11-30')
+  await act(async()=>trigger.parentElement!.querySelector<HTMLButtonElement>('.schedule-range-apply')!.click())
   assert.equal(trigger.getAttribute('aria-expanded'),'false')
   assert.equal(previews.at(-1),'2026-11-25')
   await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!.click())
@@ -220,6 +226,7 @@ for (const [title,revision,endDate,expectedEnd] of [
   const today=days.find(b=>b.textContent==='23')!
   assert.equal(today.disabled,false)
   await act(async()=>today.click())
+  await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.parentElement!.querySelector<HTMLButtonElement>('.schedule-range-apply')!.click())
   await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!.click())
   assert.equal(writes.length,1)
   for(const spec of [previews.at(-1)!,writes[0]!])assert.deepEqual([spec.startDate,spec.endDate,spec.clock],['2026-11-23',expectedEnd,'22:00'])
@@ -237,9 +244,9 @@ for(const [name,revision,endDate,expectedEnd] of [
   await act(async()=>root.render(createElement(Editor,{plan,fields:true,intervals:true,close(){},saved(){}})))
   const click=async(selector:string)=>act(async()=>document.querySelector<HTMLButtonElement>(selector)!.click())
   await click('.schedule-validity-trigger');assert.equal(document.querySelector('[data-endpoint=start]')?.getAttribute('aria-pressed'),'true')
-  await click('[data-date="2026-11-25"]:not([data-other])');assert.ok(document.querySelector('#schedule-validity-value')!.textContent!.includes('2026/11/25'))
-  await click('.schedule-validity-trigger');await click('[data-endpoint=end]');assert.equal(document.querySelector<HTMLButtonElement>('[data-date="2026-11-24"]:not([data-other])')!.disabled,true)
-  await click('.schedule-validity-summary');await click('.schedule-primary');assert.equal(writes.length,1)
+  await click('[data-date="2026-11-25"]:not([data-other])');assert.ok(document.querySelector('#schedule-validity-value')!.textContent!.includes('2026/11/24'))
+  assert.equal(document.querySelector('[data-endpoint=end]')?.getAttribute('aria-pressed'),'true');assert.equal(document.querySelector<HTMLButtonElement>('[data-date="2026-11-24"]:not([data-other])')!.disabled,true)
+  await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.parentElement!.querySelector<HTMLButtonElement>('.schedule-range-apply')!.click());await click('.schedule-primary');assert.equal(writes.length,1)
   for(const spec of [previews.at(-1)!,writes[0]!])assert.deepEqual([spec.startDate,spec.endDate,spec.clock,spec.rule],['2026-11-25',expectedEnd,'16:30','interval:5m'])
 })
 
@@ -263,12 +270,13 @@ test('单日提醒过点不可提交；预览失败可重试，延长有效期�
   await act(async ()=>fail()); assert.equal(submit().disabled,true); assert.match(hint(),/previewError/)
   await act(async ()=>document.querySelector<HTMLButtonElement>('.schedule-retry-preview')!.click())
   await act(async ()=>finish(0)); assert.match(hint(),/noFutureHint/); assert.equal(submit().disabled,true)
-  assert.match(document.querySelector('.schedule-validity-trigger')!.textContent!,/09:00/)
+  assert.match(document.querySelector('.schedule-time-trigger')!.textContent!,/09:00/)
   await act(async ()=>{submit().click(); submit().form!.requestSubmit()}); assert.equal(saved,0); assert.equal(writes.length,0)
   await act(async ()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.click())
   await act(()=>document.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
   const tomorrow = [...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')].find(b=>b.textContent==='24')!
   await act(async ()=>tomorrow.click()); assert.equal(submit().disabled,true)
+  await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.parentElement!.querySelector<HTMLButtonElement>('.schedule-range-apply')!.click())
   await act(async ()=>finish(next)); assert.equal(submit().disabled,false); assert.match(hint(),/2026-11-24/)
   assert.equal(submit().textContent,'schedule.create'); await act(async ()=>submit().click()); assert.equal(saved,1)
   const spec = writes[0]!.spec as typeof plan

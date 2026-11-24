@@ -335,6 +335,7 @@ func (a *App) registerSchedules() {
 	route("preview", func(p params) (any, error) {
 		s := schedule.Spec{Name: "-", Prompt: "-", Rule: p["rule"].(string), Clock: p["clock"].(string), Zone: p["zone"].(string), Effort: "default", Notice: "none"}
 		s.StartDate, _ = p["startDate"].(string)
+		s.EndClock, _ = p["endClock"].(string)
 		s.EndDate, _ = p["endDate"].(string)
 		if !s.Valid() {
 			return nil, jsonrpc.InvalidParams("invalid_schedule")
