@@ -16,7 +16,7 @@ import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RouteErrorPage } from '@/pages/RouteErrorPage'
 import { SessionPage } from '@/pages/SessionPage'
-import { ScheduleRail, SchedulesPage } from '@/pages/SchedulesPage'
+import { ScheduleRunMenu, SchedulesPage } from '@/pages/SchedulesPage'
 import { useScheduleSupport } from '@/features/schedules/data'
 import { SessionCreationPage } from '@/pages/SessionCreationPage'
 import { MediaProjectPage } from '@/pages/MediaProjectPage'
@@ -62,7 +62,7 @@ function SessionRoute() {
   const supported = useScheduleSupport(), query = new URLSearchParams(useLocation().search)
   const { id } = useParams(), plan = supported && query.get('schedule')
   return <SessionPage scheduledConversation={Boolean(plan && query.has('run'))}
-    rightRail={plan && id ? <ScheduleRail plan={plan} sessionId={id} /> : undefined} />
+    runHistory={plan && id ? <ScheduleRunMenu key={plan} plan={plan} sessionId={id} /> : undefined} />
 }
 
 // 兼容原来的设置链接；直接访问时在首页上打开对应分区的弹窗。

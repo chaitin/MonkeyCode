@@ -21,12 +21,10 @@
 }
 .schedule-page button,
 .schedule-editor button,
-.schedule-rail button,
 .schedule-confirm button {
   cursor: pointer;
 }
-.schedule-page button:focus-visible,
-.schedule-rail button:focus-visible {
+.schedule-page button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -38,8 +36,7 @@
 .schedule-card footer span,
 .schedule-clock,
 .schedule-confirm,
-.schedule-editor footer,
-.schedule-rail-toggle {
+.schedule-editor footer {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -486,78 +483,6 @@
 .schedule-record b[data-status='unknown'] {
   color: var(--destructive);
 }
-.schedule-rail-slot {
-  position: relative;
-  flex: none;
-  width: clamp(205px, 23%, 310px);
-}
-.schedule-rail-slot[data-collapsed] {
-  width: 42px;
-}
-.schedule-rail {
-  height: 100%;
-  overflow: auto;
-  border-inline-start: 1px solid var(--workspace-divider);
-  padding: 14px 12px;
-}
-.schedule-rail.collapsed {
-  padding: 12px;
-}
-@container (max-width: 740px) {
-  .schedule-rail-slot { width: 42px; }
-  .schedule-rail:not(.collapsed) {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-end: 0;
-    z-index: 4;
-    width: min(80cqw, 280px);
-    background: var(--emboss-paper, var(--background));
-    box-shadow: 0 0 14px #0002;
-  }
-}
-.schedule-rail-toggle {
-  font-weight: 600;
-}
-.schedule-rail-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.schedule-rail:not(.collapsed) .schedule-rail-header { margin-bottom: 8px; }
-.schedule-rail-header > .schedule-more {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-}
-.schedule-rail-header > .schedule-more:is(:hover, [aria-expanded='true']) { background: var(--muted); color: var(--foreground); }
-.schedule-rail .schedule-records { margin-inline: -12px; }
-.schedule-rail .schedule-record-row { padding-inline: 12px; border: 0; }
-.schedule-rail .schedule-record-row:is(:hover, :focus-within, :has([aria-current='true']), :has([aria-expanded='true'])) {
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
-  border-radius: 0;
-}
-.schedule-rail .schedule-record { padding: 8px 0; border: 0; border-radius: 0; background: transparent; }
-.schedule-rail .schedule-record strong { font-weight: 500; }
-.schedule-rail .schedule-record-row > .schedule-more {
-  display: grid; place-items: center; min-width: 28px; min-height: 28px;
-  margin-inline: 8px 0; padding: 0; border-radius: 5px;
-}
-.schedule-rail .schedule-record-row [data-status] {
-  padding: 2px 6px; border-radius: 4px;
-  background: color-mix(in srgb, currentColor 9%, transparent); color: var(--muted-foreground);
-  font-size: 12px; font-weight: 500; white-space: nowrap;
-}
-.schedule-rail .schedule-record-row [data-status='completed'] { color: var(--success, #087a59); }
-.dark .schedule-rail .schedule-record-row [data-status='completed'] { color: var(--success, #69d9b2); }
-.schedule-rail .schedule-record-row :is([data-status='failed'], [data-status='unknown']) { color: var(--destructive); }
-.schedule-rail .schedule-record-row > .schedule-more > * { grid-area: 1 / 1; }
-.schedule-rail .schedule-record-row > .schedule-more > svg { visibility: hidden; }
-.schedule-rail .schedule-record-row > .schedule-more:is(:hover, :focus-visible, [aria-expanded='true']) > b { visibility: hidden; }
-.schedule-rail .schedule-record-row > .schedule-more:is(:hover, :focus-visible, [aria-expanded='true']) > svg { visibility: visible; }
 .schedule-back {
   font-size: 12px;
   color: var(--muted-foreground);

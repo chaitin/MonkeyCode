@@ -1,4 +1,5 @@
 export const scheduleZh = {
+  recentRuns:'最近运行',
   planDetail:'查看计划详情',
   effectiveDate:'开始日期', untilDate:'结束日期', validDate:'有效日期', validTime:'有效时间', endTime:'结束时间', noEndTime:'不限', clearEndTime:'不设结束时间', invalidTimeRange:'结束时间不能早于开始时间。',
   clockFormatHint:'请输入有效时间，例如 09:30 或 0930。',
@@ -119,6 +120,7 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  recentRuns:'Recent runs',
   planDetail:'View plan details',
   effectiveDate:'Start date', untilDate:'End date',
   validDate:'Date range', validTime:'Time range', endTime:'End time', noEndTime:'No limit', clearEndTime:'Clear end time', invalidTimeRange:'End time cannot be earlier than start time.',

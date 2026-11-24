@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from '@monkeyai/ui/components/dialog'
 import { ScheduleEditor } from './ScheduleEditor'
+import { ScheduleRunPicker } from './ScheduleRunPicker'
 import { ruleText } from '@/features/schedules/rule-text'
 import { ScheduleDetail } from './ScheduleDetail'
 import { ScheduleActionsMenu, useRunRemoval } from './ScheduleRunActions'
@@ -111,47 +112,23 @@ function RecordList({
     </div>
   )
 }
-export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: string }) {
-  const { t } = useTranslation(),
-    navigate = useNavigate(),
-    [q] = useSearchParams(),
-    [expanded, set] = useState(() => window.innerWidth > 740), [editing,edit]=useState<Plan|null>(null)
-  const location=useLocation(), { data, error, refresh } = useScheduleData({kind:'detail',plan,exact:q.get('run')})
-  const current=data?.plans.find(p=>p.id===plan), back=listLocation(location.state)
-  const record=data?.runs.find(r=>r.id===q.get('run')&&r.session===sessionId), revealed=useRef('')
-  const loaded=useSessions(s=>!!sessionId && s.views[sessionId]?.historySeq!==undefined && !s.views[sessionId]?.loading)
-  useEffect(()=>{if(!record?.anchor||!sessionId||!loaded)return;const key=record.id+':'+record.anchor;if(revealed.current===key)return;revealed.current=key;useSessions.getState().revealMessage(sessionId,record.anchor,null,{byId:true})},[loaded,sessionId,record])
-  return (
-    <div className="schedule-rail-slot" data-collapsed={!expanded || undefined}>
-    <aside className={'schedule-rail ' + (!expanded ? 'collapsed' : '')} aria-label={t('schedule.history')}>
-      <div className="schedule-rail-header">
-        <button
-          className="schedule-rail-toggle"
-          aria-expanded={expanded}
-          aria-label={t(expanded ? 'schedule.hide' : 'schedule.show')}
-          onClick={() => set(!expanded)}
-        >
-          <HugeiconsIcon icon={Clock01Icon} size={17} />
-          {expanded && t('schedule.history')}
-        </button>
-        {expanded && <ScheduleActionsMenu name={t('schedule.history')}>
-          <DropdownMenuItem onClick={() => navigate('/schedules/'+encodeURIComponent(plan),{state:{from:back}})}>{t('schedule.planDetail')}</DropdownMenuItem>
-          {current && <DropdownMenuItem onClick={() => edit(current)}>{t('schedule.editPlan')}</DropdownMenuItem>}
-        </ScheduleActionsMenu>}
-      </div>
-      {expanded && (error ? (
-        <button onClick={() => void refresh()}>{t('schedule.refresh')}</button>
-      ) : data && (
-        <RecordList
-          runs={data.runs}
-          selected={q.get('run')}
-          open={(r) => { navigate(r.status === 'unknown' ? runDetailLink(r) : runLink(r),{state:{from:back}});if(window.innerWidth<=740)set(false) }}
-        />
-      ))}
-      {editing&&<ScheduleEditor timeRanges={supportsPlanTimeRanges()} intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} plan={editing} close={()=>edit(null)} saved={()=>{edit(null);void refresh();toast(t('schedule.saved'))}}/>}
-    </aside>
-    </div>
-  )
+export function ScheduleRunMenu({ plan, sessionId }: { plan: string; sessionId: string }) {
+  const navigate = useNavigate(), location = useLocation()
+  const [q] = useSearchParams(), selected = q.get('run'), back = listLocation(location.state)
+  const { data, error, refresh } = useScheduleData({kind:'detail', plan, exact:selected})
+  const current = data?.plans.find(p => p.id === plan)
+  const record = data?.runs.find(r => r.id === selected && r.session === sessionId)
+  const revealed = useRef(''), loaded = useSessions(s => s.views[sessionId]?.historySeq !== undefined && !s.views[sessionId]?.loading)
+  useEffect(() => {
+    if (!record?.anchor || !loaded) return
+    const key = record.id + ':' + record.anchor
+    if (revealed.current === key) return
+    revealed.current = key
+    useSessions.getState().revealMessage(sessionId, record.anchor, null, {byId:true})
+  }, [loaded, sessionId, record])
+  return <ScheduleRunPicker runs={data?.runs} selected={selected} zone={current?.zone} error={error} onRetry={refresh}
+      onSelect={r => navigate(r.status === 'unknown' ? runDetailLink(r) : runLink(r), {state:{from:back}})}
+      onDetails={() => navigate('/schedules/' + encodeURIComponent(plan), {state:{from:back}})} />
 }
 
 function listLocation(state: unknown) {const from=(state as {from?:unknown}|null)?.from;return typeof from==='string' && (from==='/schedules'||from.startsWith('/schedules?'))?from:'/schedules'}
