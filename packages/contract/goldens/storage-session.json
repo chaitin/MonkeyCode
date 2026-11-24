@@ -598,7 +598,7 @@
     "card": {
       "text": "echo:第一轮 👋"
     },
-    "schema_version": 10,
+    "schema_version": 12,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<id:1>",
