@@ -4,6 +4,7 @@ import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } f
 import { runStatus, type ScheduleAttachment, type Occurrence, type Plan, type Run } from '@/features/schedules/data'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { isCustomLabelColor, labelColorStyle } from '@/features/schedules/label-color'
+import { ScheduleChevron } from './ScheduleChevron'
 
 export function localDay(d: Date, delta=0) { return new Date(d.getFullYear(),d.getMonth(),d.getDate()+delta) }
 export function weekStart(d: Date) { return localDay(d,-((d.getDay()+6)%7)) }
@@ -20,9 +21,7 @@ export function DateMenu({day,choose}:{day:Date;choose:(d:Date)=>void}) {
   }}>
     <PopoverTrigger className="sw-range">
       {label}
-      <svg className="sw-range-chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
-        <path d="m3 5 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <ScheduleChevron />
     </PopoverTrigger>
     <PopoverContent align="start" sideOffset={9} aria-label={t('schedule.chooseDate')} className="sw-month">
       <MonthGrid day={day} month={month} setMonth={setMonth} choose={d=>{choose(d);setOpen(false)}} />

@@ -25,6 +25,7 @@ import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
 import { dateKey, fromDateKey, localDay } from './ScheduleWeek'
+import { ScheduleChevron } from './ScheduleChevron'
 import './home.css'
 import { scheduleRequest, scheduleWriteError, dateText, type Plan } from '@/features/schedules/data'
 import { isCustomLabelColor } from '@/features/schedules/label-color'
@@ -137,7 +138,7 @@ function ValidityPicker({
   }
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger type="button" className="schedule-validity-trigger composer-card-field" aria-label={label} aria-describedby="schedule-validity-value" aria-expanded={open} title={range + ' · ' + clock} onClick={() => !open && show()}>
-      <span>{label}</span><b id="schedule-validity-value">{range} · {clock}</b><span aria-hidden="true">{open ? '⌃' : '⌄'}</span>
+      <span>{label}</span><b id="schedule-validity-value">{range} · {clock}</b><ScheduleChevron />
     </PopoverTrigger>
     <PopoverContent align="end" side="top" sideOffset={8} className="schedule-validity-panel">
       <div className="schedule-validity-months">
@@ -359,12 +360,12 @@ export function ScheduleEditor({
         <label className="composer-card-field schedule-repeat-field"><span>{t('schedule.rule')}</span><Select value={isInterval ? 'interval' : draft.rule} onValueChange={value => {
           if (value === 'interval') set(s=>({...s, rule:'interval:15m', startDate:s.startDate || dateKey(new Date())}))
           else if (value) field('rule',value)
-        }}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select"><SelectValue>{ruleText(isInterval ? 'interval' : draft.rule, i18n.language, t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{[...(intervals ? ['interval'] : []),'daily','weekdays','1','2','3','4','5','6','0'].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
+        }}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select" indicator={<ScheduleChevron />}><SelectValue>{ruleText(isInterval ? 'interval' : draft.rule, i18n.language, t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{[...(intervals ? ['interval'] : []),'daily','weekdays','1','2','3','4','5','6','0'].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
         {isInterval && <div className="composer-card-field schedule-interval-field">
           <label htmlFor="schedule-interval-amount">{t('schedule.intervalLabel')}</label>
           <input id="schedule-interval-amount" type="number" inputMode="numeric" min={1} max={9999} step={1} required value={amount} aria-invalid={invalidInterval} aria-describedby="schedule-interval-origin" onChange={e=>field('rule','interval:'+e.target.value+unit)} />
           <Select value={unit} onValueChange={value=>{if(value==='m'||value==='h')field('rule','interval:'+amount+value)}}>
-            <SelectTrigger className="schedule-unit-trigger" aria-label={t('schedule.intervalUnit')} aria-describedby="schedule-unit-value">
+            <SelectTrigger className="schedule-unit-trigger" aria-label={t('schedule.intervalUnit')} aria-describedby="schedule-unit-value" indicator={<ScheduleChevron />}>
               <SelectValue id="schedule-unit-value">{t(unit==='m'?'schedule.minutes':'schedule.hours')}</SelectValue>
             </SelectTrigger>
             <SelectContent className="schedule-unit-menu" align="start" alignItemWithTrigger={false}>
