@@ -65,7 +65,8 @@ func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) 
 				p.StartDate = p.EndDate
 			}
 			until := min(end, now.UnixMilli()+1)
-			d := p.NextAfter(time.UnixMilli(start - 1))
+			next := p.nextOccurrence()
+			d := next(time.UnixMilli(start - 1))
 			if d.IsZero() || d.UnixMilli() >= until {
 				continue
 			}
@@ -75,7 +76,7 @@ func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) 
 				return nil, err
 			}
 			if !hasHistory {
-				for ; !d.IsZero() && d.UnixMilli() < until; d = p.NextAfter(d) {
+				for ; !d.IsZero() && d.UnixMilli() < until; d = next(d) {
 					out = append(out, Occurrence{Plan: p.ID, Due: d.UnixMilli(), PlanOnly: true})
 				}
 			}
@@ -85,7 +86,8 @@ func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) 
 		if lower >= end {
 			continue
 		}
-		for d := p.NextAfter(time.UnixMilli(lower - 1)); !d.IsZero() && d.UnixMilli() < end; d = p.NextAfter(d) {
+		next := p.nextOccurrence()
+		for d := next(time.UnixMilli(lower - 1)); !d.IsZero() && d.UnixMilli() < end; d = next(d) {
 			if !seen[slot{p.ID, d.UnixMilli()}] {
 				out = append(out, Occurrence{Plan: p.ID, Due: d.UnixMilli()})
 			}

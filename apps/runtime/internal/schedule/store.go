@@ -88,14 +88,22 @@ func (s Spec) Valid() bool {
 	}
 	_, er := time.Parse("15:04", s.Clock)
 	_, ez := time.LoadLocation(s.Zone)
-	return strings.TrimSpace(s.Name) != "" && len(s.Name) <= 320 && (strings.TrimSpace(s.Prompt) != "" || len(s.Attachments) > 0) && len(s.Prompt) <= 32000 && len(s.Project) <= 128 && len(s.Model) <= 256 && (s.Effort == "default" || slices.Contains(models.Efforts, s.Effort)) && (s.Notice == "important" || s.Notice == "all" || s.Notice == "none") && er == nil && len(s.Clock) == 5 && ez == nil && s.Zone != "" && s.Zone != "Local" && (s.Rule == "daily" || s.Rule == "weekdays" || len(s.Rule) == 1 && s.Rule[0] >= '0' && s.Rule[0] <= '6')
+	validRule := s.Rule == "daily" || s.Rule == "weekdays" || len(s.Rule) == 1 && s.Rule[0] >= '0' && s.Rule[0] <= '6' || s.StartDate != "" && intervalStep(s.Rule) > 0
+	return strings.TrimSpace(s.Name) != "" && len(s.Name) <= 320 && (strings.TrimSpace(s.Prompt) != "" || len(s.Attachments) > 0) && len(s.Prompt) <= 32000 && len(s.Project) <= 128 && len(s.Model) <= 256 && (s.Effort == "default" || slices.Contains(models.Efforts, s.Effort)) && (s.Notice == "important" || s.Notice == "all" || s.Notice == "none") && er == nil && len(s.Clock) == 5 && ez == nil && s.Zone != "" && s.Zone != "Local" && validRule
 }
 
 // Calendar dates, not 24-hour durations. Normalize skipped local minutes by omitting them.
 func (s Spec) NextAfter(t time.Time) time.Time {
+	return s.nextOccurrence()(t)
+}
+
+func (s Spec) nextOccurrence() func(time.Time) time.Time {
 	loc, _ := time.LoadLocation(s.Zone)
 	clock, _ := time.Parse("15:04", s.Clock)
-	return s.nextAfter(t, loc, clock)
+	if g := s.intervalGrid(loc, clock); g.step > 0 {
+		return g.next
+	}
+	return func(t time.Time) time.Time { return s.nextAfter(t, loc, clock) }
 }
 
 func (s Spec) nextAfter(t time.Time, loc *time.Location, clock time.Time) time.Time {
@@ -483,10 +491,15 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 		loc, _ := time.LoadLocation(p.Zone)
 		clock, _ := time.Parse("15:04", p.Clock)
 		count := 1
-		future := p.nextAfter(due, loc, clock)
-		for !future.IsZero() && !future.After(now) {
-			due, count = future, count+1
+		var future time.Time
+		if g := p.intervalGrid(loc, clock); g.step > 0 {
+			due, count, future = g.advance(due, now)
+		} else {
 			future = p.nextAfter(due, loc, clock)
+			for !future.IsZero() && !future.After(now) {
+				due, count = future, count+1
+				future = p.nextAfter(due, loc, clock)
+			}
 		}
 		var next int64
 		if !future.IsZero() {

@@ -67,6 +67,47 @@ function loadValidityEditor(scheduleRequest: (name: string, params: Record<strin
   return loader.load(loader.source('pages/ScheduleEditor.tsx')).ScheduleEditor
 }
 
+test('从每天的重复菜单切换到间隔；未升级的运行时不显示入口', async t => {
+  const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client')
+  const root=createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async()=>{await act(()=>root.unmount());dom.close()})
+  const previews:string[]=[]
+  const Editor=loadValidityEditor(async(method,params)=>{if(method==='preview')previews.push(String(params.rule));return Date.now()+3600000})
+  const plan={id:'fixture',revision:0,enabled:true,rule:'daily',clock:'09:00',zone:'UTC',prompt:'看盘',effort:'default',notice:'all'}
+  for(const intervals of [false,true]) {
+    await act(async()=>root.render(createElement(Editor,{key:String(intervals),plan,fields:true,intervals,close(){},saved(){}})))
+    const trigger=document.querySelector<HTMLButtonElement>('.schedule-select')!
+    assert.equal(trigger.textContent,'schedule.daily'); await act(async()=>trigger.click()); await dom.settle()
+    assert.equal(trigger.getAttribute('aria-expanded'),'true')
+    const option=[...document.querySelectorAll<HTMLElement>('[role=option]')].find(el=>el.textContent==='schedule.interval')
+    assert.equal(!!option,intervals)
+    if(option) {
+      await act(async()=>{option.dispatchEvent(new window.MouseEvent('pointerdown',{bubbles:true}));option.click()})
+      assert.equal(trigger.textContent,'schedule.interval');assert.equal(previews.at(-1),'interval:15m')
+      assert.equal(document.querySelector<HTMLInputElement>('#schedule-interval-amount')?.value,'15')
+    }
+  }
+})
+
+test('编辑间隔时预览与保存用相同单位，无效值不发请求', async t => {
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async()=>{await act(()=>root.unmount());dom.close()})
+  const previews:string[]=[], saves:Record<string,unknown>[]=[]
+  const Editor=loadValidityEditor(async(method,params)=>{
+    if(method==='preview'){previews.push(String(params.rule));return Date.now()+3600000}
+    if(method==='save')saves.push(params.spec as Record<string,unknown>)
+  })
+  const plan={id:'fixture',revision:1,enabled:true,rule:'interval:2h',startDate:'2026-11-23',clock:'09:30',zone:'UTC',prompt:'看盘',effort:'default',notice:'all'}
+  await act(async()=>root.render(createElement(Editor,{plan,fields:true,intervals:true,close(){},saved(){}})))
+  const input=document.querySelector<HTMLInputElement>('#schedule-interval-amount')!, unit=document.querySelector<HTMLSelectElement>('select[aria-label="schedule.intervalUnit"]')!, save=document.querySelector<HTMLButtonElement>('.schedule-primary')!
+  const change=async(value:string)=>act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value')!.set!.call(input,value);input.dispatchEvent(new window.Event('input',{bubbles:true}))})
+  assert.deepEqual([input.value,unit.value,previews.at(-1)],['2','h','interval:2h'])
+  await change('0'); assert.equal(save.disabled,true);assert.deepEqual(previews,['interval:2h'])
+  await change('15'); await act(async()=>{unit.value='m';unit.dispatchEvent(new window.Event('change',{bubbles:true}))})
+  assert.equal(previews.at(-1),'interval:15m');await act(async()=>save.click());assert.equal(saves[0]?.rule,'interval:15m');assert.equal(saves[0]?.startDate,plan.startDate)
+})
+
 test('长期有效点开后是双月日历，不是禁用下拉', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))

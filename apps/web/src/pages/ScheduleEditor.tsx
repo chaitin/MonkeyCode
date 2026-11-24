@@ -37,6 +37,12 @@ export function ruleText(
   lang: string,
   t: (key: string, opts?: Record<string, string>) => string,
 ) {
+  if (rule === 'interval') return t('schedule.interval')
+  if (rule.startsWith('interval:')) {
+    const unit = rule.endsWith('h') ? 'hour' : 'minute'
+    const duration = new Intl.NumberFormat(lang, {style:'unit', unit, unitDisplay:'long'}).format(Number(rule.slice(9,-1)))
+    return t('schedule.intervalEvery', {duration})
+  }
   if (rule === 'daily' || rule === 'weekdays') return t('schedule.' + rule)
   const day = new Intl.DateTimeFormat(lang, {
     weekday: lang.startsWith('zh') ? 'narrow' : 'long',
@@ -168,13 +174,14 @@ function ValidityPicker({
 export function ScheduleEditor({
   plan,
   close,
-  saved, fields = false, customColors = false, attachmentsEnabled = false,
+  saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false,
 }: {
   plan: Plan
   close: () => void
   fields?: boolean
   customColors?: boolean
   attachmentsEnabled?: boolean
+  intervals?: boolean
   saved: (removed?:boolean) => void
 }) {
   const { t, i18n } = useTranslation(), settings = useSettingsDialog(),
@@ -190,11 +197,15 @@ export function ScheduleEditor({
     [attempt, retryPreview] = useState(0),
     [result, setResult] = useState<{key: string; next: number | 'error'} | null>(null)
   const previewKey = JSON.stringify([draft.rule, draft.zone, draft.clock, fields && draft.startDate, fields && draft.endDate, draft.enabled, attempt])
+  const isInterval = draft.rule.startsWith('interval:')
+  const amount = isInterval ? draft.rule.slice(9,-1) : '15'
+  const unit = draft.rule.endsWith('h') ? 'h' : 'm'
+  const invalidInterval = isInterval && !/^[1-9][0-9]{0,3}$/.test(amount)
   const preview = result?.key === previewKey ? result.next : null
   const checking = draft.enabled && (preview === null || (typeof preview === 'number' && preview > 0 && preview <= Date.now()))
   const previewFailed = draft.enabled && preview === 'error'
   const noNext = draft.enabled && typeof preview === 'number' && preview <= 0
-  const timingBlocked = checking || previewFailed || noNext
+  const timingBlocked = invalidInterval || checking || previewFailed || noNext
   const catalog = useSettings((s) => s.config?.models),
     models = catalog?.all.filter(isChatModel),
     projects = useProjects((s) => s.projects)
@@ -221,7 +232,7 @@ export function ScheduleEditor({
   useEffect(() => {
     let active = true
     const requestedAt = Date.now()
-    if (draft.clock && draft.enabled)
+    if (draft.clock && draft.enabled && !invalidInterval)
       void scheduleRequest<number>('preview', {
         rule: draft.rule,
         zone: draft.zone,
@@ -238,7 +249,7 @@ export function ScheduleEditor({
     return () => {
       active = false
     }
-  }, [draft.clock, draft.rule, draft.zone, draft.enabled, draft.startDate, draft.endDate, fields, previewKey])
+  }, [draft.clock, draft.rule, draft.zone, draft.enabled, draft.startDate, draft.endDate, fields, previewKey, invalidInterval])
   useEffect(() => {
     if (!draft.enabled || typeof preview !== 'number' || preview <= 0) return
     let refreshed = false, timer: ReturnType<typeof setTimeout>
@@ -342,11 +353,25 @@ export function ScheduleEditor({
           workspaceControl={<ProjectFolderSelect projects={projects} workspace={project?.cwd||''} disabled={busy} error={null} loading={false} onSelect={p=>field('project',p?.id||'')}/>} />
       </div>
       <div className="schedule-task-row">
-        <label className="composer-card-field">{t('schedule.rule')}<Select value={draft.rule} onValueChange={value => value && field('rule', value)}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select"><SelectValue>{ruleText(draft.rule, i18n.language, t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{['daily','weekdays','1','2','3','4','5','6','0'].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
-        <ValidityPicker initiallyOpen={plan.revision > 0 && plan.enabled && plan.next === 0} start={start} earliest={earliest} clock={draft.clock} end={draft.endDate || ''}
+        <label className="composer-card-field">{t('schedule.rule')}<Select value={isInterval ? 'interval' : draft.rule} onValueChange={value => {
+          if (value === 'interval') set(s=>({...s, rule:'interval:15m', startDate:s.startDate || dateKey(new Date())}))
+          else if (value) field('rule',value)
+        }}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select"><SelectValue>{ruleText(isInterval ? 'interval' : draft.rule, i18n.language, t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{[...(intervals ? ['interval'] : []),'daily','weekdays','1','2','3','4','5','6','0'].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
+        {fields ? <ValidityPicker initiallyOpen={plan.revision > 0 && plan.enabled && plan.next === 0} start={start} earliest={earliest} clock={draft.clock} end={draft.endDate || ''}
           onRange={pickValidity}
-          onClock={clock => field('clock', clock)} label={t('schedule.validity')} timeLabel={t('schedule.time')} longTerm={t('schedule.validityLong')} choose={t('schedule.chooseValidity')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} />
+          onClock={clock => field('clock', clock)} label={t('schedule.validity')} timeLabel={t(isInterval ? 'schedule.startTime' : 'schedule.time')} longTerm={t('schedule.validityLong')} choose={t('schedule.chooseValidity')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} /> :
+          <label className="composer-card-field">{t('schedule.time')}<input type="time" required value={draft.clock} onChange={e=>field('clock',e.target.value)} /></label>}
       </div>
+      {isInterval && <div className="schedule-interval-row">
+        <div className="composer-card-field schedule-interval-field">
+          <label htmlFor="schedule-interval-amount">{t('schedule.intervalLabel')}</label>
+          <input id="schedule-interval-amount" type="number" inputMode="numeric" min={1} max={9999} step={1} required value={amount} aria-invalid={invalidInterval} onChange={e=>field('rule','interval:'+e.target.value+unit)} />
+          <select aria-label={t('schedule.intervalUnit')} value={unit} onChange={e=>field('rule','interval:'+amount+e.target.value)}>
+            <option value="m">{t('schedule.minutes')}</option><option value="h">{t('schedule.hours')}</option>
+          </select>
+        </div>
+        <small>{t('schedule.intervalFrom',{date:draft.startDate,clock:draft.clock})}</small>
+      </div>}
       {fields && <div className="schedule-color-row" role="group" aria-label={t('schedule.colorLabel')}>
         <span>{t('schedule.colorLabel')}</span>
         <div className="schedule-swatches">
@@ -374,7 +399,7 @@ export function ScheduleEditor({
         <label>{t('schedule.newChat')}<input className="schedule-switch" type="checkbox" role="switch" checked={draft.newChat} onChange={e=>field('newChat',e.target.checked)}/></label>
       </div>
       <p id="schedule-timing-note" className="schedule-note" aria-live="polite">
-        {checking ? t('schedule.checkingNext') : previewFailed ? <>{t('schedule.previewError')} <button type="button" className="schedule-retry-preview" onClick={()=>retryPreview(n=>n+1)}>{t('schedule.retryPreview')}</button></> : noNext ? t('schedule.noFutureHint') : draft.enabled && typeof preview === 'number' ? t('schedule.next')+'：'+dateText(preview,i18n.language,draft.zone)+' · '+draft.zone : t('schedule.paused')}
+        {invalidInterval ? t('schedule.intervalInvalid') : checking ? t('schedule.checkingNext') : previewFailed ? <>{t('schedule.previewError')} <button type="button" className="schedule-retry-preview" onClick={()=>retryPreview(n=>n+1)}>{t('schedule.retryPreview')}</button></> : noNext ? t('schedule.noFutureHint') : draft.enabled && typeof preview === 'number' ? t('schedule.next')+'：'+dateText(preview,i18n.language,draft.zone)+' · '+draft.zone : t('schedule.paused')}
       </p>
       {(!validEffort||error)&&<p role="alert">{error||t('schedule.invalidEffort')}</p>}
       <footer>

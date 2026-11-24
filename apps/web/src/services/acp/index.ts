@@ -37,6 +37,8 @@ let goalModeSupported = false
 let schedulesSupported = false
 let calendarSupported = false
 let planFieldsSupported = false
+let intervalPlansSupported = false
+export const supportsIntervalPlans = () => supportsPlanFields() && intervalPlansSupported
 let customPlanColorsSupported = false
 let planAttachmentsSupported = false
 export const supportsPlanAttachments = () => supportsSchedules() && planAttachmentsSupported
@@ -397,6 +399,7 @@ export function connect(): Promise<acp.ClientContext> {
       planAttachmentsSupported = (initialized.agentCapabilities?._meta?.schedules as {attachments?:boolean} | undefined)?.attachments === true
       calendarSupported = (initialized.agentCapabilities?._meta?.schedules as {calendar?:boolean} | undefined)?.calendar === true
       planFieldsSupported = (initialized.agentCapabilities?._meta?.schedules as {planFields?:boolean} | undefined)?.planFields === true
+      intervalPlansSupported = (initialized.agentCapabilities?._meta?.schedules as {intervals?:boolean} | undefined)?.intervals === true
       customPlanColorsSupported = (initialized.agentCapabilities?._meta?.schedules as {customColors?:boolean} | undefined)?.customColors === true
       const connectedAgent = withTimeouts(conn.agent, opened.endpoint?.target?.transport === 'relay')
       const quoteSupport = initialized.agentCapabilities?._meta?.messageQuotes as { version?: number; multiple?: boolean; attachments?: boolean; fileVersions?: number } | undefined

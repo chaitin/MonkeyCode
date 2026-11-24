@@ -33,7 +33,7 @@ import {
   type Plan,
   type Run,
 } from '@/features/schedules/data'
-import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments } from '@/services/acp'
+import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans } from '@/services/acp'
 import { labelColorStyle } from '@/features/schedules/label-color'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
 import { manualRunKey, ManualRunStorageError, submitManualRun } from '@/features/schedules/manual-run'
@@ -152,7 +152,7 @@ export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: str
           open={(r) => { navigate(r.status === 'unknown' ? runDetailLink(r) : runLink(r),{state:{from:back}});if(window.innerWidth<=740)set(false) }}
         />
       ))}
-      {editing&&<ScheduleEditor fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} plan={editing} close={()=>edit(null)} saved={removed=>{edit(null);void refresh();toast(t(removed?'schedule.removedPlan':'schedule.saved'))}}/>}
+      {editing&&<ScheduleEditor intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} plan={editing} close={()=>edit(null)} saved={removed=>{edit(null);void refresh();toast(t(removed?'schedule.removedPlan':'schedule.saved'))}}/>}
       {removal.dialog}
     </aside>
   )
@@ -443,7 +443,7 @@ export function SchedulesPage() {
                   <footer>
                     <span>
                       <HugeiconsIcon icon={Clock01Icon} size={14} />
-                      {ruleText(p.rule, i18n.language, t)} {p.clock}
+                      {ruleText(p.rule, i18n.language, t)} {!p.rule.startsWith('interval:') && p.clock}
                     </span>
                     <small title={p.zone}>
                       {planStatus(p) === 'active'
@@ -467,7 +467,7 @@ export function SchedulesPage() {
       )}
       {editing && (
         <ScheduleEditor
-          fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} key={editing.id}
+          intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} key={editing.id}
           plan={editing}
           close={() => edit(null)}
           saved={removed => {

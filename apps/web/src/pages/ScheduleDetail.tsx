@@ -51,7 +51,7 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, o
           <div className="sd-rule-top"><h2>{t('schedule.timing')}</h2>
             <div className="sd-status" data-state={status}><span>{t('schedule.' + (status === 'active' ? 'enabledStatus' : status))}</span>{toggle}</div>
           </div>
-          <p>{repeat} {plan.clock}</p>
+          <p>{repeat} {plan.rule?.startsWith('interval:') ? t('schedule.intervalFrom', {date:plan.startDate, clock:plan.clock}) : plan.clock}</p>
           {plan.zone && <small>{t('schedule.timeZone')} · {plan.zone}</small>}
         </div>
       </section>

@@ -265,6 +265,11 @@
 }
 .schedule-task-title{width:100%;padding:0 12px;color:var(--foreground)}
 .schedule-task-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px}
+.schedule-interval-row,.schedule-interval-field{display:flex;align-items:center;gap:10px}
+.schedule-interval-row{flex-wrap:wrap;color:var(--muted-foreground);font-size:13px}
+.schedule-interval-field{padding:0 10px}
+.schedule-interval-field input,.schedule-interval-field select{color:var(--foreground);background:transparent}
+.schedule-interval-field input{width:5em;text-align:center}
 .schedule-task-row > label{display:flex;align-items:center;gap:6px;min-width:0;padding:0 10px;color:var(--muted-foreground);font-size:13px;white-space:nowrap}
 .schedule-task-row select,.schedule-task-row input,.schedule-select{min-width:0;flex:1;border:0;background:transparent;color:var(--foreground);box-shadow:none}
 .schedule-validity-trigger{display:flex;align-items:center;gap:6px;width:100%;padding:0 10px;color:var(--muted-foreground);font-size:13px}

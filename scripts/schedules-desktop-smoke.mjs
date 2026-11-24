@@ -199,7 +199,53 @@ try {
   await wait(()=>document.querySelector('.sw-range'))
   await doIt(()=>document.querySelector('.sw-range').click())
   await wait(()=>document.querySelectorAll('.sw-month-grid button').length===42)
-  if (process.argv.includes('--saved-week-cell')) {
+  if (process.argv.includes('--interval')) {
+    await rpc('Page.bringToFront',{})
+    const click = async (selector, label) => {
+      const lookup=([s,text])=>[...document.querySelectorAll(s)].find(el=>!text||el.textContent.trim()===text)
+      await wait(lookup,[selector,label]); const {point,hit,geometry}=await doIt(async ([s,text])=>{
+        const el=[...document.querySelectorAll(s)].find(el=>!text||el.textContent.trim()===text)
+        // 某些桌面合成器在窗口刚显示时会暂停动画帧，仍须允许只读布局检查结束。
+        const frame=()=>new Promise(resolve=>{const timer=setTimeout(resolve,80);requestAnimationFrame(()=>{clearTimeout(timer);resolve()})}); await frame();await frame()
+        el.scrollIntoView({block:'nearest'});await frame();await frame()
+        const r=el.getBoundingClientRect(), point={x:r.x+r.width/2,y:r.y+r.height/2},target=document.elementFromPoint(point.x,point.y)
+        return {point,hit:el.contains(target),geometry:{rect:r.toJSON(),target:target?.outerHTML.slice(0,220),selected:el.getAttribute('aria-selected'),pointer:getComputedStyle(el).pointerEvents,trigger:document.querySelector('.schedule-select')?.getBoundingClientRect().toJSON(),expanded:document.querySelector('.schedule-select')?.getAttribute('aria-expanded')}}
+      },[selector,label]);
+      assert.ok(hit,'点击位置未落在目标：'+[selector,label]+' '+JSON.stringify(geometry));
+      await rpc('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+      for(const type of ['mousePressed','mouseReleased']) await rpc('Input.dispatchMouseEvent',{type,...point,button:'left',buttons:type==='mousePressed'?1:0,clickCount:1})
+    }
+    const change = (selector,value) => doIt(([s,v])=>{const el=document.querySelector(s);Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,v);el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}))},[selector,value])
+    await doIt(()=>document.querySelector('.sw-month-grid button[aria-pressed=true]').click());await click('.sw-layout');await clickText('新建')
+    await wait(()=>document.querySelector('.schedule-editor textarea'));await change('.schedule-editor textarea','提醒我看盘')
+    assert.equal(await doIt(()=>document.querySelector('.schedule-select').textContent.trim()),'每天')
+    await click('.schedule-select')
+    await wait(()=>document.querySelector('.schedule-select')?.getAttribute('aria-expanded')==='true')
+    await click('[role=option]','间隔')
+    const amount='#schedule-interval-amount',unit='.schedule-interval-field select';await wait(s=>document.querySelector(s),amount)
+    assert.equal(await doIt(s=>document.querySelector(s).value,amount),'15');await change(amount,'0');await wait(()=>document.querySelector('.schedule-editor button[type=submit]').disabled)
+    await change(amount,'2');await change(unit,'h');await click('.schedule-validity-trigger');await click('.schedule-clock-picker > button');
+    await click('.schedule-clock-panel [role=listbox]:first-child [role=option]','00');await click('.schedule-clock-panel [role=listbox]:last-child [role=option]','00');await clickText('有效期： 长期有效')
+    await wait(()=>!document.querySelector('.schedule-validity-panel'))
+    await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled)
+    if(process.env.SCHEDULE_INTERVAL_SCREENSHOT){const box=await doIt(()=>{document.activeElement.blur();return document.querySelector('.schedule-editor').getBoundingClientRect().toJSON()});const img=await rpc('Page.captureScreenshot',{format:'png',clip:{x:box.x,y:box.y,width:box.width,height:box.height,scale:1}});writeFileSync(process.env.SCHEDULE_INTERVAL_SCREENSHOT,Buffer.from(img.data,'base64'))}
+    await click('.schedule-editor button[type=submit]');await wait(()=>document.querySelector('.sw-card time'))
+    const slots = await doIt(()=>[...document.querySelectorAll('.sw-card time')].map(el=>Date.parse(el.dateTime)).sort((a,b)=>a-b))
+    assert.ok(slots.length>=2);assert.equal(slots[1]-slots[0],7200000)
+    await click('.sw-layout');await wait(()=>document.querySelector('.schedule-card'));assert.match(await doIt(()=>document.querySelector('.schedule-card').innerText),/每\s*2\s*小时/);assert.equal(model.requests.length,0)
+    await click('.schedule-card .schedule-more');await click('[role=menuitem]','编辑');await wait(s=>document.querySelector(s),amount)
+    assert.deepEqual(await doIt(([a,u])=>[document.querySelector(a).value,document.querySelector(u).value],[amount,unit]),['2','h'])
+    await change(amount,'1');await change(unit,'m');await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled);await click('.schedule-editor button[type=submit]');await clickText('运行记录')
+    await wait(()=>document.querySelector('.schedule-record [data-status=completed]'),null,100000)
+    const db=new DatabaseSync(join(profile,'runtime/schedules.sqlite'),{readOnly:true})
+    try {
+      const plan=db.prepare('SELECT id,next,spec FROM plans WHERE deleted=0').get()
+      const run=db.prepare("SELECT due,manual FROM runs WHERE plan=? AND status='completed' ORDER BY due DESC LIMIT 1").get(plan.id)
+      assert.equal(JSON.parse(plan.spec).rule,'interval:1m'); assert.equal(run.manual,0);assert.equal(plan.next-run.due,60000)
+      console.log('自动运行记录',{due:new Date(run.due).toISOString(),next:new Date(plan.next).toISOString(),manual:run.manual})
+      console.log('桌面已验证：选择间隔、拒绝零值、保存并回填每两小时、改为每分钟并按真实时钟自动执行。')
+    } finally {db.close()}
+  } else if (process.argv.includes('--saved-week-cell')) {
     const today = new Date(), day = new Date(today); day.setDate(day.getDate()+1)
     const label = day.toLocaleDateString('zh-CN',{dateStyle:'full'})
     if(!await doIt(s=>[...document.querySelectorAll('.sw-month-grid button')].some(b=>b.ariaLabel===s),label)) await doIt(()=>document.querySelector('.sw-month-head button:last-child').click())
