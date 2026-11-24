@@ -50,7 +50,7 @@ function MonthGrid({day,month,setMonth,choose}:{day:Date;month:Date;setMonth:(d:
 }
 
 const folderHeight = 108
-// 单项最小占位：外层 16、纸边 2、上下留白 28、两行文字和间隔 34。
+// 更换卡面不改变时间轴的碰撞阈值。
 const singleCardHeight = 80
 const bodyLineHeight = 16
 function weekItem(event: Occurrence, plan?: Plan) {
@@ -77,11 +77,15 @@ function groupDay(items: WeekItem[]) {
   return groups
 }
 type ItemActions = {open: (e: Occurrence)=>void; menu?: (p:Plan | undefined, run?:Run)=>ReactNode; clock:(d:Date)=>string}
-function PaperClip() {
-  return <svg className="sw-paper-clip" aria-hidden="true" viewBox="0 0 24 30" fill="none">
-    <path d="M8 17 10 9c.4-2-2.5-3.6-2-5.6C8.5.6 15.5.6 16 3.4c.5 2-2.4 3.6-2 5.6l2 8" stroke="currentColor" strokeWidth="1.6"/>
-    <path d="M3 15h18l-1 11q-7.5 2-16 0z" fill="currentColor"/><path d="M5 24.8q7 1.3 14 0" stroke="#fff" opacity=".4"/>
-  </svg>
+const tabPalette = ['mint','purple','apricot','blue','sage','pink'] as const
+const graphemes = new Intl.Segmenter(undefined, {granularity:'grapheme'})
+function tabTitle(title: string) {
+  let label = '', length = 0
+  for (const {segment} of graphemes.segment(title.trim())) {
+    label += segment
+    if (++length === 4) break
+  }
+  return label
 }
 function CardFile({file}:{file:Pick<ScheduleAttachment,'name'|'preview'>}) {
   const image = file.preview?.image, [failed,setFailed] = useState<string>()
@@ -95,13 +99,12 @@ function CardFile({file}:{file:Pick<ScheduleAttachment,'name'|'preview'>}) {
 function WeekCard({item,nextTop,open,menu,clock}: ItemActions & {item:WeekItem;nextTop:number}) {
   const {t}=useTranslation(), {event,plan,title,date,body,attachment}=item
   const lines = Math.max(1,Math.min(3,1 + Math.floor((nextTop-item.top-item.minHeight)/bodyLineHeight)))
-  return <div className="sw-paper-stack sw-single">
-    <article data-plan-color={item.color || undefined} style={labelColorStyle(item.color)} className="sw-paper sw-card">
-    <PaperClip/>
-    <div className="sw-paper-row"><button type="button" className="sw-card-open" onClick={()=>open(event)} title={title+' · '+clock(date)}>{title}</button><time dateTime={date.toISOString()}>{clock(date)}</time></div>
+  return <div className="sw-list-wrap sw-single">
+    <article className="sw-card sw-list-face" data-plan-color={item.color || undefined} style={labelColorStyle(item.color)}>
+    <div className="sw-list-head sw-card-meta"><time dateTime={date.toISOString()}>{clock(date)}</time><small>{t('schedule.'+(event.run ? runStatus(event.run) : event.planOnly ? 'noRunRecord' : 'planned'))}</small>{menu?.(plan,event.run)}</div>
+    <div className="sw-list-row"><button type="button" className="sw-card-open sw-row-title" onClick={()=>open(event)} title={title+' · '+clock(date)}>{title}</button></div>
     {body && <p className="sw-single-body" style={{WebkitLineClamp:lines}}>{body}</p>}
     {attachment && <CardFile file={attachment}/>}
-    <div className="sw-card-meta"><small className="sw-paper-count">{t('schedule.'+(event.run ? runStatus(event.run) : event.planOnly ? 'noRunRecord' : 'planned'))}</small>{menu?.(plan,event.run)}</div>
     </article>
   </div>
 }
@@ -109,22 +112,19 @@ function WeekFolder({items,open,menu,clock}:ItemActions & {items:WeekItem[]}) {
   const {t}=useTranslation(), first=items[0]!, last=items[items.length-1]!
   const range=first.top===last.top ? clock(first.date) : clock(first.date)+'–'+clock(last.date)
   const count=t('schedule.groupCount',{count:items.length})
-  return <div className="sw-paper-stack sw-file" style={{height:folderHeight}}>
-      <div className="sw-file-index" role="group" aria-label={count}>
-        {items.map(({event,key,title,color,date}, i) => <button type="button" className="sw-file-tab" key={key}
-          data-plan-color={color || undefined} style={labelColorStyle(color)}
-          title={title+' · '+clock(date)} aria-label={title+' · '+clock(date)} onClick={()=>open(event)}>
-          <span className="sw-file-number" aria-hidden="true">{String(i+1).padStart(2,'0')}</span>
-        </button>)}
-      </div>
-      <Popover>
-      <PopoverTrigger className="sw-paper sw-folder" aria-label={count+' · '+range}>
-        <PaperClip/>
-        <span className="sw-paper-count">{count}</span>
-        <span className="sw-paper-lines">{items.slice(0,3).map(({key,title,date})=><span className="sw-paper-row" key={key}>
-          <span>{title}</span><time dateTime={date.toISOString()}>{clock(date)}</time>
-        </span>)}</span>
+  const [expanded,setExpanded]=useState(false)
+  return <div className="sw-list-wrap sw-file" style={{maxHeight:folderHeight}}>
+      <Popover open={expanded} onOpenChange={setExpanded}>
+      <PopoverTrigger className="sw-list-head sw-folder" aria-label={count+' · '+range}>
+        <strong>{count}</strong><small>{range}</small>
       </PopoverTrigger>
+      <div className="sw-list-rows" role="group" aria-label={count}>
+        {items.map(({event,key,title,color,date},i) => <div className="sw-index-row" key={key}>
+          <button type="button" className="sw-list-row" tabIndex={-1} onClick={()=>setExpanded(true)} title={title+' · '+clock(date)}><span className="sw-row-title">{title}</span><time dateTime={date.toISOString()}>{clock(date)}</time></button>
+          <button type="button" className="sw-file-tab" data-plan-color={color || tabPalette[i%tabPalette.length]} style={labelColorStyle(color)}
+            title={title+' · '+clock(date)} aria-label={title+' · '+clock(date)} onClick={()=>open(event)}>{tabTitle(title)}</button>
+        </div>)}
+      </div>
       <PopoverContent align="start" sideOffset={6} className="sw-folder-panel">
         <header><PopoverTitle className="sw-folder-time">{range}</PopoverTitle><PopoverClose aria-label={t('schedule.closeGroup')}>×</PopoverClose></header>
         <ol>{items.map(({event,key,plan,title,date,color})=>(
