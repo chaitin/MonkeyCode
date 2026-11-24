@@ -26,7 +26,10 @@ func TestSchedulesWithRealEngine(t *testing.T) {
 		t.Skip("requires local engine binary")
 	}
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var p struct{ Stream bool }
+		var p struct {
+			Stream   bool
+			Messages json.RawMessage
+		}
 		json.NewDecoder(r.Body).Decode(&p)
 		if !p.Stream {
 			w.Header().Set("Content-Type", "application/json")
@@ -34,6 +37,10 @@ func TestSchedulesWithRealEngine(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		if strings.Contains(string(p.Messages), "你是只读验收者") {
+			writeFixtureTextVerification(w, "测试回执")
+			return
+		}
 		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"测试回执"},"finish_reason":"stop"}]}
 
 data: [DONE]

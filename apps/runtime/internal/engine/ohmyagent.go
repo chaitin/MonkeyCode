@@ -408,13 +408,16 @@ func (e *OhMyAgent) dispatch(method string, raw json.RawMessage) {
 			info.Error = errText
 		}
 		var value struct {
-			Goal          json.RawMessage `json:"goal"`
-			Usage         *Usage          `json:"usage"`
-			SubagentUsage *Usage          `json:"subagent_usage"`
-			ContextUsed   *int64          `json:"context_used"`
-			ContextWindow *int64          `json:"context_window"`
+			Goal                 json.RawMessage       `json:"goal"`
+			Usage                *Usage                `json:"usage"`
+			ScheduleVerification *ScheduleVerification `json:"schedule_verification"`
+			SubagentUsage        *Usage                `json:"subagent_usage"`
+			ContextUsed          *int64                `json:"context_used"`
+			ContextWindow        *int64                `json:"context_window"`
 		}
-		_ = json.Unmarshal(raw, &value)
+		if json.Unmarshal(raw, &value) == nil {
+			info.ScheduleVerification = value.ScheduleVerification
+		}
 		info.Goal = value.Goal
 		info.Usage = value.Usage
 		info.SubagentUsage = value.SubagentUsage
@@ -752,11 +755,19 @@ func (e *OhMyAgent) ListSkills(ctx context.Context, sessionID string) ([]SkillCo
 
 // SendMessage 发一条用户输入；不设超时，靠取消结束。
 func (e *OhMyAgent) SendMessage(ctx context.Context, sessionID, message string) error {
+	return e.SendMessageWithVerification(ctx, sessionID, message, "")
+}
+
+func (e *OhMyAgent) SendMessageWithVerification(ctx context.Context, sessionID, message, token string) error {
 	current, err := e.live()
 	if err != nil {
 		return err
 	}
-	_, err = current.call(ctx, "session/sendMessage", map[string]any{"session_id": sessionID, "message": message}, sessionID, callOptions{})
+	params := map[string]any{"session_id": sessionID, "message": message}
+	if token != "" {
+		params["schedule_verification_token"] = token
+	}
+	_, err = current.call(ctx, "session/sendMessage", params, sessionID, callOptions{})
 	return err
 }
 

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import type { ScheduleAttachment, Occurrence, Plan, PlanSlot } from '@/features/schedules/data'
+import { runStatus } from '@/features/schedules/data'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { isCustomLabelColor, labelColorStyle } from '@/features/schedules/label-color'
 import { ScheduleChevron } from './ScheduleChevron'
@@ -60,7 +61,7 @@ function weekItem(event: Occurrence, plan: Plan) {
   // 近邻任务可以收短摘要，但保留首行和附件所需的位置。
   const minHeight = singleCardHeight + (body ? bodyLineHeight + 2 : 0) + (attachment ? 36 : 0)
   return { event, plan, date, title, body, attachment, minHeight, top: (date.getHours()*60 + date.getMinutes())*64/60,
-    key: event.plan+':'+event.due, color: plan.color, rule:plan.rule }
+    key: event.plan+':'+event.due, color: plan.color, rule:plan.rule, status:event.runStatus }
 }
 type WeekItem = ReturnType<typeof weekItem>
 type DayEntry = WeekItem & {series?: WeekItem[]}
@@ -76,7 +77,7 @@ function groupDay(items: WeekItem[]) {
   for (const series of byPlan.values()) {
     const first = series[0]!
     const status = series.reduce<string | undefined>((last, slot) => slot.status ?? last, undefined)
-    entries.push(series.length === 1 ? first : {...first, series, key:'series:'+first.event.plan})
+    entries.push(series.length === 1 ? first : {...first, series, status, key:'series:'+first.event.plan})
   }
   const groups: {top: number; bottom: number; items: DayEntry[]}[] = []
   for (const item of entries.sort((a,b) => a.top-b.top || a.event.due-b.event.due)) {
@@ -118,18 +119,23 @@ function CardFile({file}:{file:Pick<ScheduleAttachment,'name'|'preview'>}) {
     <div><bdi>{file.name}</bdi>{file.preview?.text && <small>{file.preview.text}</small>}</div>
   </div>
 }
-function WeekCard({item,nextTop,open,menu,clock}: ItemActions & {item:DayEntry;nextTop:number}) {
+function SlotMark({status}:{status?:string}) {
+  const {t}=useTranslation(), label=status ? t('schedule.'+status) : undefined
+  return <span className="sw-slot-mark" data-status={status} role={status?'img':undefined} aria-label={label} title={label} aria-hidden={!status || undefined}/>
+}
+function WeekCard({item,nextTop,now,open,menu,clock}: ItemActions & {item:DayEntry;nextTop:number;now:number}) {
   const {t,i18n}=useTranslation()
-  const {plan,title,date,body,attachment}=item
+  const {event,plan,title,date,body,attachment}=item
   const series=item.series, cadence=item.rule?.startsWith('interval:') ? ruleText(item.rule,i18n.language,t) : ''
   const time=series ? t('schedule.dayFrom',{time:clock(date)}) : clock(date)
+  const status=t('schedule.'+(item.status ?? (event.due>=now ? 'planned' : 'noRunRecord')))
   const description=[cadence,body].filter(Boolean).join(' · ')
   const lines = Math.max(1,Math.min(3,1 + Math.floor((nextTop-item.top-item.minHeight)/bodyLineHeight)))
   return <div className="sw-list-wrap sw-single"><article className="sw-card sw-list-face">
-    <div className="sw-list-head sw-card-meta">
-      <time dateTime={date.toISOString()}>{time}</time>{plan && menu?.(plan)}
+    <div className="sw-list-head sw-card-meta" data-plan-color={item.color || undefined} style={labelColorStyle(item.color)}>
+      <time dateTime={date.toISOString()}>{time}</time><small title={status}>{status}</small>{plan && menu?.(plan)}
     </div>
-    <div className="sw-list-row">
+    <div className="sw-list-row"><SlotMark status={item.status}/>
       <button type="button" className="sw-card-open sw-row-title" onClick={()=>open(item)} title={[title,time,cadence].filter(Boolean).join(' · ')}>{title}{series && <span className="sr-only"> · {time} · {cadence}</span>}</button>
     </div>
     {description && <p className="sw-single-body" style={{WebkitLineClamp:lines}}>{description}</p>}
@@ -147,7 +153,7 @@ function WeekFolder({items,open,menu,clock}:ItemActions & {items:DayEntry[]}) {
       </PopoverTrigger>
       <div className="sw-list-rows" role="group" aria-label={count}>
         {items.map(item => <div className="sw-index-row" key={item.key}>
-          <button type="button" className="sw-list-row" tabIndex={-1} onClick={()=>open(item)} title={[item.title,clock(item.date)].filter(Boolean).join(' · ')}><span className="sw-row-title">{item.title}</span><time dateTime={item.date.toISOString()}>{clock(item.date)}</time></button>
+          <button type="button" className="sw-list-row" tabIndex={-1} onClick={()=>open(item)} title={[item.title,clock(item.date),item.status && t('schedule.'+item.status)].filter(Boolean).join(' · ')}><SlotMark status={item.status}/><span className="sw-row-title">{item.title}</span><time dateTime={item.date.toISOString()}>{clock(item.date)}</time></button>
           <button type="button" className="sw-file-tab" data-plan-color={item.color || undefined} style={tabStyle(item.color)}
             title={item.title+' · '+clock(item.date)} aria-label={item.title+' · '+clock(item.date)} onClick={()=>open(item)}>{tabTitle(item.title)}</button>
         </div>)}
@@ -156,7 +162,7 @@ function WeekFolder({items,open,menu,clock}:ItemActions & {items:DayEntry[]}) {
         <header><PopoverTitle className="sw-folder-time">{range}</PopoverTitle><PopoverClose aria-label={t('schedule.closeGroup')}>×</PopoverClose></header>
         <ol>{items.map(item=>(
           <li key={item.key}>
-            <button type="button" className="sw-entry" onClick={()=>open(item)} aria-label={[item.title,clock(item.date)].filter(Boolean).join(' · ')}><strong>{item.title}</strong>{item.series && <small>{t('schedule.daySlots',{count:item.series.length})}</small>}</button>
+            <button type="button" className="sw-entry" onClick={()=>open(item)} aria-label={[item.title,clock(item.date),item.status && t('schedule.'+item.status)].filter(Boolean).join(' · ')}><SlotMark status={item.status}/><strong>{item.title}</strong>{item.series && <small>{t('schedule.daySlots',{count:item.series.length})}</small>}</button>
             {menu?.(item.plan)}
           </li>
         ))}</ol>
@@ -176,7 +182,8 @@ export function WeekBoard({day,choose,plans,events,query,open,openPlan,menu,focu
     if(!p || e.run?.manual || (e.planOnly && (!p.enabled || e.due > +now)))continue
     if(filter&&!(p.name+' '+(p.prompt??'')).toLocaleLowerCase().includes(filter))continue
     const k=+localDay(new Date(e.due));if(!days.has(k))days.set(k,[])
-    days.get(k)!.push({plan:e.plan,due:e.due,runId:e.runId ?? e.run?.id})
+    const status=e.runStatus ?? (e.run ? runStatus(e.run) : e.runId ? 'statusUnavailable' : undefined)
+    days.get(k)!.push({plan:e.plan,due:e.due,runId:e.runId ?? e.run?.id,...(status ? {runStatus:status} : {})})
   }
   const dayEvents=days.get(+day)??[]
   const focus=focusSlot && dayEvents.find(e=>e.plan===focusSlot.id && e.due===focusSlot.due)
@@ -207,7 +214,7 @@ export function WeekBoard({day,choose,plans,events,query,open,openPlan,menu,focu
         return <div key={+d} className="sw-day" data-selected={+d===+day||undefined}>
           {+d===+day && !groups.length && Number.isFinite(firstWeekSlot) && <p className="sw-empty-day">{t('schedule.emptyDay')} <button onClick={()=>choose(localDay(new Date(firstWeekSlot)))}>{t('schedule.goToTaskDay')}</button></p>}
           {groups.map(({top,items},i)=><div className="sw-slot" key={items[0]!.key} style={{top}}>
-            {items.length>1 ? <WeekFolder items={items} open={openItem} menu={menu} clock={clock}/> : <WeekCard item={items[0]!} nextTop={groups[i+1]?.top ?? Infinity} open={openItem} menu={menu} clock={clock}/>}
+            {items.length>1 ? <WeekFolder items={items} open={openItem} menu={menu} clock={clock}/> : <WeekCard item={items[0]!} now={+now} nextTop={groups[i+1]?.top ?? Infinity} open={openItem} menu={menu} clock={clock}/>}
           </div>)}
         </div>
       })}

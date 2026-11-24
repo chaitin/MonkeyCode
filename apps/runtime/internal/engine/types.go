@@ -193,14 +193,41 @@ type ResourceItem struct {
 
 // TurnStopped 是一轮的结束。
 type TurnStopped struct {
-	Goal          json.RawMessage
-	SessionID     string
-	StopReason    string
-	Error         string
-	Usage         *Usage
-	SubagentUsage *Usage
-	ContextUsed   *int64
-	ContextWindow *int64
+	ScheduleVerification *ScheduleVerification
+	Goal                 json.RawMessage
+	SessionID            string
+	StopReason           string
+	Error                string
+	Usage                *Usage
+	SubagentUsage        *Usage
+	ContextUsed          *int64
+	ContextWindow        *int64
+}
+
+// ScheduleVerification 仅由引擎的轮次终态通知携带，不从助手回复解析。
+type ScheduleVerification struct {
+	Token   string `json:"token"`
+	Outcome string `json:"outcome"`
+}
+
+const ScheduleVerificationCapability = "scheduleVerificationV1"
+
+func (v *ScheduleVerification) FailureFor(token string) string {
+	if v == nil || token == "" || v.Token != token {
+		return "schedule_verification_missing"
+	}
+	switch v.Outcome {
+	case "passed":
+		return ""
+	case "unmet":
+		return "schedule_requirements_unmet"
+	case "timeout":
+		return "schedule_verification_timeout"
+	case "evidence_limit":
+		return "schedule_verification_limit"
+	default:
+		return "schedule_verification_missing"
+	}
 }
 
 type Usage struct {

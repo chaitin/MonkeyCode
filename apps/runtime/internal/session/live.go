@@ -43,16 +43,19 @@ var transitions = map[Phase][]Phase{
 
 // PromptResponse 是 session/prompt 的结果。
 type PromptResponse struct {
-	SchedulePreview string `json:"-"`
-	StopReason      string `json:"stopReason"`
+	ScheduleVerified            bool   `json:"-"`
+	ScheduleVerificationFailure string `json:"-"`
+	SchedulePreview             string `json:"-"`
+	StopReason                  string `json:"stopReason"`
 	// Usage 在普通会话里总在（没有用量时为 null）；一次性会话不带这个键
 	Usage any `json:"usage,omitempty"`
 }
 
 // activeTurn 是等待引擎 turn/stopped 的一轮。
 type activeTurn struct {
-	unattended      bool
-	schedulePreview string
+	verificationToken string
+	unattended        bool
+	schedulePreview   string
 	// 仅来自引擎终态事件或已确认的停止，不由宿主推测。写入先于 done 关闭。
 	receipt  string
 	slot     *ScheduledSlot

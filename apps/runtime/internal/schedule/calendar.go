@@ -7,13 +7,15 @@ import (
 )
 
 type Occurrence struct {
-	Plan  string `json:"plan"`
-	Due   int64  `json:"due"`
-	RunID string `json:"runId,omitempty"`
+	Plan      string `json:"plan"`
+	Due       int64  `json:"due"`
+	RunID     string `json:"runId,omitempty"`
+	RunStatus string `json:"runStatus,omitempty"`
 }
 
-// Calendar returns plan slots, never executions. A visible receipt is only a shortcut
-// for finding that exact slot in plan detail, even outside the latest 100 records.
+type slotReceipt struct{ id, status string }
+
+// Calendar returns plan slots with the state of their visible scheduled receipt, if any.
 func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) {
 	plans, err := s.Plans()
 	if err != nil {
@@ -21,7 +23,7 @@ func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) 
 	}
 	out := []Occurrence{}
 	for _, p := range plans {
-		slots := map[int64]string{}
+		slots := map[int64]slotReceipt{}
 		if err := s.pastSlots(p.ID, start, end, slots); err != nil {
 			return nil, err
 		}
@@ -47,21 +49,22 @@ func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) 
 			next := p.nextOccurrence()
 			for d := next(time.UnixMilli(lower - 1)); !d.IsZero() && d.UnixMilli() < until; d = next(d) {
 				if _, ok := slots[d.UnixMilli()]; !ok {
-					slots[d.UnixMilli()] = ""
+					slots[d.UnixMilli()] = slotReceipt{}
 				}
 			}
 		}
-		for due, id := range slots {
-			out = append(out, Occurrence{Plan: p.ID, Due: due, RunID: id})
+		for due, receipt := range slots {
+			out = append(out, Occurrence{Plan: p.ID, Due: due, RunID: receipt.id, RunStatus: receipt.status})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Due < out[j].Due })
 	return out, nil
 }
 
-func (s *Store) pastSlots(plan string, start, end int64, slots map[int64]string) error {
+func (s *Store) pastSlots(plan string, start, end int64, slots map[int64]slotReceipt) error {
 	// 一次离线回执可能覆盖多次排期，甚至从上一周开始。只取窗口与它前面最近的定时时刻。
 	rows, err := s.db.Query(`SELECT due, CASE WHEN `+removedRun+` THEN '' ELSE id END,
+  CASE WHEN status='running' AND session='' THEN 'starting' ELSE status END,
   CASE WHEN json_extract(spec,'$.missedCount') > 1 THEN spec ELSE '' END
   FROM runs WHERE plan=?1 AND manual=0 AND due>=COALESCE((SELECT max(due) FROM runs
     WHERE plan=?1 AND manual=0 AND due<?2),?2) AND due<?3 ORDER BY due`, plan, start, end)
@@ -71,12 +74,16 @@ func (s *Store) pastSlots(plan string, start, end int64, slots map[int64]string)
 	defer rows.Close()
 	for rows.Next() {
 		var due int64
-		var id, raw string
-		if err := rows.Scan(&due, &id, &raw); err != nil {
+		var receipt slotReceipt
+		var raw string
+		if err := rows.Scan(&due, &receipt.id, &receipt.status, &raw); err != nil {
 			return err
 		}
 		if due >= start {
-			slots[due] = id
+			if receipt.id == "" {
+				receipt = slotReceipt{}
+			}
+			slots[due] = receipt
 		}
 		if raw == "" {
 			continue
@@ -102,7 +109,7 @@ func (s *Store) pastSlots(plan string, start, end int64, slots map[int64]string)
 				break
 			}
 			if d := at.UnixMilli(); d >= start {
-				slots[d] = ""
+				slots[d] = slotReceipt{}
 			}
 		}
 	}

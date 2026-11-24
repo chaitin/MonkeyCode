@@ -542,10 +542,23 @@
 .sw-list-head time,.sw-list-row time,.sw-folder-time{font-variant-numeric:tabular-nums}
 .sw-list-head time,.sw-list-head strong{flex:none}
 .sw-card-meta{pointer-events:none}
-.sw-card-meta .schedule-more,.sw-folder small{margin-left:auto}
+.sw-card-meta small,.sw-folder small{margin-left:auto}
+.sw-card-meta[data-plan-color]:not([data-plan-color=none]){
+  background:color-mix(in srgb,var(--plan-tint) 26%,var(--card));
+  color:var(--card-foreground);
+  --head-secondary:color-mix(in srgb,var(--card-foreground) 78%,var(--plan-tint));
+  --head-hover:color-mix(in srgb,currentColor 9%,transparent);
+  --head-focus:currentColor;
+}
+.sw-slot-mark{--dot-active:#2563eb;--dot-done:#188451;--dot-failed:#d44343;--dot-attention:#aa6910;display:inline-block;flex:none;width:8px;height:8px;margin-inline:2px;border:1px solid currentColor;border-radius:50%;color:var(--muted-foreground);background:transparent}
+.dark .sw-slot-mark{--dot-active:#70a6ff;--dot-done:#55ca91;--dot-failed:#ff8080;--dot-attention:#e7ae56}
+.sw-slot-mark[data-status]{background:currentColor}
+.sw-slot-mark:is([data-status=running],[data-status=starting]){color:var(--dot-active);box-shadow:0 0 0 2px color-mix(in srgb,currentColor 16%,transparent)}
+.sw-slot-mark[data-status=completed]{color:var(--dot-done)}
+.sw-slot-mark[data-status=failed]{color:var(--dot-failed)}
 .sw-card .schedule-more{position:relative;z-index:1;display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:5px;margin-right:-4px;padding:0;color:var(--head-secondary);pointer-events:auto;cursor:pointer}
-.sw-card .schedule-more:is(:hover,:focus-visible,[aria-expanded="true"]){background:rgb(255 255 255 / 14%)}
-.sw-card .schedule-more:focus-visible{outline:1px solid #c8c8c8;outline-offset:-2px}
+.sw-card .schedule-more:is(:hover,:focus-visible,[aria-expanded="true"]){background:var(--head-hover,rgb(255 255 255 / 14%))}
+.sw-card .schedule-more:focus-visible{outline:1px solid var(--head-focus,#c8c8c8);outline-offset:-2px}
 .sw-list-row{display:flex;align-items:center;gap:6px;min-width:0;margin:0 9px;height:25px;text-align:left;font-size:12px;line-height:16px}
 .sw-row-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sw-card-open{font:inherit;cursor:pointer;text-align:left}

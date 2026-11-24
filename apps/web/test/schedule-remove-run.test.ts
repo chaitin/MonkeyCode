@@ -23,7 +23,7 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
     '@monkeyai/ui/components/dropdown-menu': {DropdownMenu:wrap, DropdownMenuContent:wrap, DropdownMenuTrigger:'button', DropdownMenuItem:'button'},
     '@monkeyai/ui/components/dialog': {Dialog:wrap, DialogContent:wrap, DialogTitle:'h2', DialogDescription:'p'},
     '@monkeyai/ui/components/popover': {Popover:wrap, PopoverTrigger:'button', PopoverContent:({children,className}:{children:ReactNode;className:string})=>createElement('div',{className},children), PopoverClose:'button', PopoverTitle:'strong'},
-    './ScheduleEditor':{ruleText:()=>''}, '@/services/acp':{supportsScheduleCalendar:()=>true},
+    './ScheduleEditor':{}, '@/services/acp':{supportsScheduleCalendar:()=>true},
     '@/features/sessions/store':{useSessions:(select:(s:object)=>unknown)=>select({ready:true})},
     '@/features/schedules/data':{
       useScheduleData:()=>({supported:true, data:{plans:[plan],runs,events:[...scheduled.map(e=>({...e,runId:runs.find(r=>r.due===e.due)?.id})),{plan:plan.id,due:at(140)},{plan:plan.id,due:at(0),run:{manual:true,name:'临时执行'}},{plan:'deleted',due:at(-180),archived:{name:'昨天的归档计划'}}]}, refresh:render}),
