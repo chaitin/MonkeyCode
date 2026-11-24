@@ -39,7 +39,10 @@ test('real canvas pointer drags import media into the project without moving ori
       }
       throw new Error(`Unexpected call: ${name}`)
     } },
-    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'unavailable', reason: 'missing' }) }) },
+    '@/services/acp': {
+      connect: async () => ({ request: async () => ({ kind: 'unavailable', reason: 'missing' }) }),
+      onConnection: () => () => {},
+    },
     '@/services/host': { windowTarget: () => undefined, host: { kind: 'web', platform: 'linux' } },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     'sonner': { toast: { success() {}, error() {}, info() {} } },
