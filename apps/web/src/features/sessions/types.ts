@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖显式交付记录、单段/多段消息引用快照、会话协议、宿主通知、交互和工具视图类型。
- * [OUTPUT]: 定义仅供本机新发送播放的一次性气泡入场请求、新会话首条消息初始化状态、含后台运行标记及专家身份的前端会话摘要、专家切换未决状态、配置与媒体投影、本地提交、消息定位、含准确文字范围、工具字段位置与引用临时提示来源的搜索匹配或贴底请求及交互状态，区分回答已保存和回执待完成。 会话视图独立保存文件清单修订，防止旧状态与历史页回退文件记录。会话视图及创建选项包含目标状态。 列表保存独立于正文缓存的精简目标状态。
+ * [OUTPUT]: 定义仅供本机新发送播放的一次性气泡入场请求、新会话首条消息初始化状态、含命令与子代理独立运行标记及专家身份的前端会话摘要、专家切换未决状态、配置与媒体投影、本地提交、消息定位、含准确文字范围、工具字段位置与引用临时提示来源的搜索匹配或贴底请求及交互状态，区分回答已保存和回执待完成。 会话视图独立保存文件清单修订，防止旧状态与历史页回退文件记录。会话视图及创建选项包含目标状态。 列表保存独立于正文缓存的精简目标状态。
  * [POS]: 保留全会话任务名称与独立修订；会话功能的共享类型；执行标识来自目标运行时。
  * 搜索唤起请求与选中匹配分离，不保存面板打开状态。
+ * SessionView 在任务清单补读期间保存运行摘要。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { BrowserAnnotation, MessageQuote, SessionGoalSummary, SessionGoal, StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState, DeviceFileRef } from '@monkeyai/protocol'
@@ -40,6 +41,8 @@ export interface SessionSummary {
   status: SessionStatus
   /** 主轮次结束后仍在运行的后台子代理；未打开任务时也能展示运行标记。 */
   agentsRunning?: boolean
+  /** 后台命令仍在运行；仅供展示。 */
+  processesRunning?: boolean
   /** 建立时间；项目可以按它排任务。旧运行时不带这个字段，排序时按 0 处理 */
   createdAt?: string
   updatedAt: string
@@ -148,6 +151,8 @@ export interface SessionView {
   agent?: SessionAgent
   /** 本会话发起的后台命令和子代理 */
   tasks: SessionTask[]
+  /** 最新任务清单需补读；此时旧清单不提供运行数量或操作入口。 */
+  tasksDeferred?: Pick<SessionSummary, 'agentsRunning' | 'processesRunning'>
   /** 全会话名称独立于已加载消息；修订防止旧历史页覆盖新名称。 */
   taskSubjects?: Record<string, string>
   taskSubjectsSeq?: number

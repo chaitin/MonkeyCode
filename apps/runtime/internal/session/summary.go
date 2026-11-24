@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已持久化的会话元信息、任务状态与客户端订阅关系。
-// [OUTPUT]: 向未打开会话的界面连接发送含专家身份、配置版本和卡片预览的列表摘要，保留后台任务与连续执行语义。 同步目标状态、持久版本和当前标记，不发送目标正文。
+// [OUTPUT]: 向未打开会话的界面连接发送含专家身份、配置版本和卡片预览的列表摘要，区分后台命令与子代理，保留连续执行语义。 同步目标状态、持久版本和当前标记，不发送目标正文。
 // [POS]: 侧栏通知边界；不订阅正文，不发送文件、队列或资源详情。调用方持有 Manager 锁。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -59,12 +59,11 @@ func (m *Manager) notifySummary(s *LiveSession, source map[string]any) {
 	if info.Card != nil {
 		state["card"] = info.Card
 	}
-	running, settled := info.TaskSummary()
 	params := map[string]any{
 		"sessionId": info.ID, "state": state, "finish": false,
 		"goalSummary": info.GoalSummary(),
 		"eventSeq":    m.deps.Store.Sequence(info.ID),
-		"taskSummary": map[string]any{"agentsRunning": running, "settled": settled},
+		"taskSummary": info.TaskSummary(),
 	}
 	for _, key := range []string{"finish", "queueContinues"} {
 		if value, ok := source[key]; ok {

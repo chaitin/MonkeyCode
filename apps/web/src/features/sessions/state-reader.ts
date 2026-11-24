@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖大状态字段、修订通知和数据读取回调。
  * [OUTPUT]: 合并详情读取，按字段拒绝迟到值；文件增量推进在途完整清单的读取下限，不把增量当作完整快照；在途任务详情追上控制摘要的修订，不覆盖较新的运行标记。
- * [POS]: 会话状态的数据同步边界；详情响应不产生执行完成事件。
+ * [POS]: 已加载会话的详情读取边界。重连后仅收到任务摘要时补读清单；详情响应不产生完成事件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { ErrorCode, SESSION_STATE_DETAIL_FIELDS, type SessionStateDetailField, type SessionStateDetails, type SessionStateNotification } from '@monkeyai/protocol'
@@ -57,6 +57,10 @@ export function createStateReader(options: Options) {
     const { sessionId: id, eventSeq: seq } = notification
     if (!options.enabled(id) || !Number.isSafeInteger(seq) || seq < 0) return notification
     const value = entry(id), state = { ...notification.state }
+    // 重连后运行时可能只推列表摘要。缓存的任务行需要同修订的详情才能恢复操作。
+    if (notification.taskSummary && !state.tasks && !notification.stateDeferred?.length && seq > (value.covered.get('tasks') ?? -1)) {
+      notification = { ...notification, stateDeferred: ['tasks'] }
+    }
     for (const field of SESSION_STATE_DETAIL_FIELDS) {
       if (!Object.hasOwn(state, field)) continue
       if (seq < (value.covered.get(field) ?? -1)) delete state[field]

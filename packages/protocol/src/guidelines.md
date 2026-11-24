@@ -92,4 +92,6 @@
 - `capability-writes.ts`：持久能力命令方法、20 MiB 正文与 64 MiB 待确认预算、小回执身份校验。
 - `design-remote.ts`：设计工具唯一权限分类；声明画布/设计状态修订、私有命令服务及二进制上传。
 
+会话状态通知的 taskSummary 区分命令与子代理。旧运行时可省略 processesRunning。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

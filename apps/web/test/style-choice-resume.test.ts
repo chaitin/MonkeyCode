@@ -11,7 +11,7 @@ import { setImmediate } from 'node:timers/promises'
 import test from 'node:test'
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '../src/features/sessions/style-card.ts'
-import { hasPendingStyleChoice, isDesignExecutor } from '../src/features/sessions/session-status.ts'
+import * as sessionStatus from '../src/features/sessions/session-status.ts'
 import { fakeTranslation } from './helpers/load-source.ts'
 
 const require = createRequire(import.meta.url)
@@ -80,7 +80,7 @@ function fixture(options: { waiting?: string; untyped?: boolean; question?: bool
     '@/features/projects/store': { useProjects: (select: (value: any) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions },
     '@/features/settings/store': { useSettings: (select: (value: any) => unknown) => select({ config: { models: { all: [] }, display: { tool_use_summaries: false } }, loading: false }) },
-    '@/features/sessions/session-status': { hasPendingStyleChoice, isDesignExecutor },
+    '@/features/sessions/session-status': sessionStatus,
     '@/features/sessions/style-card': { assistantRequestsStyle, styleCardVisible, styleQuestionOf },
     '@/entities/design-canvas/store': { useDesignCanvas: Object.assign((select: (value: any) => unknown) => select(canvas), { getState: () => canvas }) },
     '@/features/sessions/DesignResourcePicker': { DesignStyleSuggestions: Suggestions, DesignResourcePicker: () => null, styleContextForPrimary: () => 'deck' },

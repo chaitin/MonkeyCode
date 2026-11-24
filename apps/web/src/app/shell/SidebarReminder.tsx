@@ -1,22 +1,30 @@
 /**
- * [INPUT]: 依赖会话投影、session-status 规则、SessionStatusBadge 的运行圆点与翻译。
- * [OUTPUT]: 提供行尾蓝色运行圆点与纯文字提醒、会话提醒选择器及折叠组汇总；数量只统计当前显示类别。
+ * [INPUT]: 依赖会话投影、session-status 规则、SessionStatusBadge 的脉冲圆点、共享 running-node 空心圆与状态翻译。
+ * [OUTPUT]: 提供主轮次实心脉冲圆点与后台静态空心圆、文字提醒、会话提醒选择器及折叠组汇总；数量只统计当前显示类别。
  * [POS]: 侧栏提醒的展示适配层；读取现有 attention，不生成通知或改写已读状态。
+ * 缺少摘要字段时只从有效任务清单推断运行标记。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
-import { badgeOrder, hasPendingStyleChoice, rollupBadgeStatus, sessionBadgeStatus, type SidebarStatus } from '@/features/sessions/session-status'
+import { badgeOrder, hasPendingStyleChoice, rollupBadgeStatus, runningTaskCounts, sessionBadgeStatus, type SidebarStatus } from '@/features/sessions/session-status'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
-import { hasRunningAgents } from '@/features/sessions/attention'
 
 type SessionsSnapshot = ReturnType<typeof useSessions.getState>
 
-/** 会话行显示执行中、待处理请求与未读结果；后台子代理沿用执行中，中断不显示。 */
+/** 旧运行时缺少的摘要字段只用有效清单补齐。 */
+export const backgroundFlagsOf = (s: SessionSummary, view?: SessionsSnapshot['views'][string]) => {
+  const counts = view?.tasks && !view.tasksDeferred && (s.agentsRunning === undefined || s.processesRunning === undefined) ? runningTaskCounts(view.tasks) : undefined
+  return {
+    agentsRunning: s.agentsRunning ?? view?.tasksDeferred?.agentsRunning ?? Boolean(counts?.agent),
+    processesRunning: s.processesRunning ?? view?.tasksDeferred?.processesRunning ?? Boolean(counts?.process),
+  }
+}
+
 export const badgeOf = (s: SessionSummary, state: SessionsSnapshot) => {
   const view = state.views[s.id]
-  return sessionBadgeStatus(s.status, !!view?.ask, !!view?.question || hasPendingStyleChoice(view?.toolCalls), state.attention[s.id], s.agentsRunning ?? hasRunningAgents(view))
+  return sessionBadgeStatus(s.status, !!view?.ask, !!view?.question || hasPendingStyleChoice(view?.toolCalls), state.attention[s.id], backgroundFlagsOf(s, view))
 }
 
 interface BadgeRollup {
@@ -48,11 +56,18 @@ export function useBadgeRollups(groups: SessionSummary[][]): (BadgeRollup | null
   }), [encoded, t])
 }
 
-/** 名称由父按钮的无障碍标签提供；视觉隐藏提醒时仍可读出状态。 */
+export function isRunningBadge(status: SidebarStatus | null): boolean {
+  return status === 'running' || status === 'backgroundCommands' || status === 'backgroundAgents' || status === 'backgroundMixed'
+}
+
+/** 主轮次显示脉冲蓝点，后台工作只显示一个静态空心圆。父按钮说明类型与折叠组计数。 */
 export function SidebarReminder({ status, count = 1 }: { status: SidebarStatus; count?: number }) {
   const { t } = useTranslation()
-  return <span className="sidebar-status" data-status={status} aria-hidden="true">
-    {status === 'running' ? <SessionStatusBadge status="running" compact pulse /> : <>
+  const running = isRunningBadge(status)
+  return <span className="sidebar-status" data-status={running ? 'running' : status} aria-hidden="true">
+    {running ? (
+      status === 'running' ? <SessionStatusBadge status="running" compact pulse /> : <span className="running-node" />
+    ) : <>
       {t(`status.${status}`)}{count > 1 && <span className="sidebar-status-count">{count}</span>}
     </>}
   </span>

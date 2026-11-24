@@ -7,6 +7,8 @@
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
  * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供“查看源码”入口；浏览器提供带数量的标签栏开合文案。
  * 设计素材准备失败的提示保留资源类型、ID 和授权原因。
+ * 侧栏与输入框区分后台命令和后台任务。
+ * 完成提醒与后台命令并存时，侧栏提供合并说明。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingZh } from './image-processing.ts'
@@ -239,7 +241,7 @@ export default {
   },
   // 桌面端的右键菜单（Electron 不带默认菜单）
   edit: { undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴', selectAll: '全选', copyLink: '复制链接地址', openLink: '在浏览器中打开链接', copyImage: '复制图片' },
-  status: { created: '未开始', running: '执行中', idle: '空闲', success: '已完成', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
+  status: { created: '未开始', running: '执行中', backgroundCommands: '后台命令运行中', backgroundAgents: '后台任务运行中', backgroundMixed: '后台命令和任务运行中', completedWithCommands: '本轮已完成，后台命令仍在运行', idle: '空闲', success: '已完成', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
   notifications: { title: '通知', pending: '通知，{{count}} 条待查看', empty: '暂无待查看的会话通知', success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话', answer: '前往回答' },
   errors: {
     modelConnectionReset: '模型服务连接中断，请稍后重试。', modelRetriesExhausted: '模型请求多次重试后仍未成功。',
@@ -604,7 +606,7 @@ export default {
       configuring: '正在应用设置…',
       creating: '正在创建任务…',
       compacting: '正在压缩上下文…',
-      background: '{{count}} 个后台任务运行中',
+      backgroundCommands: '{{count}} 条后台命令', backgroundAgents: '{{count}} 个后台任务', backgroundRunning: '{{items}}运行中',
       backgroundHint: '查看正在跑的子代理与后台命令',
     },
     modelContext: '模型与上下文',

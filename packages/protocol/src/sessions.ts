@@ -2,6 +2,7 @@
  * [INPUT]: 依赖单段/多段消息引用快照、模型思考选项、会话资源偏好与完整设备文件身份。
  * [OUTPUT]: 历史携带可选交付列表，消息携带可选真实轮次；会话、消息、队列及 ACP 类型；文件通知的 fileChanges 只携带本次成功操作，历史与状态仍提供完整清单；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态、触发阈值、目标用量及是否达标。 会话状态包含目标快照与目标能力。 错误记录通过可选 rawError 保留原始报错，兼容旧运行时。 未订阅正文的窗口通过 goalSummary 判断目标终态。 history_notice 独立保留非阻塞历史兼容提醒，不算正文或错误。
  * [POS]: 历史和状态通知携带可选的全会话任务名称映射；客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
+ * 任务摘要分别同步后台命令与子代理的运行状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { BrowserAnnotation } from './browser-annotations'
@@ -509,8 +510,8 @@ export interface SessionStateNotification {
   queueChanged?: boolean
   /** 这些字段只给出修订，完整值通过 state/get 读取。 */
   stateDeferred?: SessionStateDetailField[]
-  /** 任务列表延后读取时，完成提醒仍使用控制通道上的任务摘要。 */
-  taskSummary?: { agentsRunning: boolean; settled?: boolean }
+  /** 控制通道按类型报告运行状态；旧 runtime 省略 processesRunning。 */
+  taskSummary?: { agentsRunning: boolean; processesRunning?: boolean; settled?: boolean }
   /** 结束通知的队列摘要，供未缓存会话的客户端决定是否提示完成。 */
   queueContinues?: boolean
   /** 已有消息的来源状态变化，正文仍通过 session/update 传输。 */

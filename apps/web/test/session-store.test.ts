@@ -2,6 +2,7 @@
  * [INPUT]: 依赖真实会话 store、历史分页与可控 ACP 和宿主目标。
  * [OUTPUT]: 验证文件清单在迟到状态及历史翻页期间不回退、历史状态、模式失败重读、输入提交与入队前占位、设计创建边界及跨连接响应隔离。
  * [POS]: 会话编排回归；覆盖未缓存任务等待、失败、成功时的画布身份与账号隔离；远程设计在提交前拒绝，普通任务保留媒体配置。
+ * 验证停止回执更新任务摘要，迟到的输出不覆盖新状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -1447,13 +1448,22 @@ test('child sessions announced by the runtime join the list without sidebar atte
 
   // 父会话的任务列表随状态通知进入视图
   const task = { id: 'proc-1', type: 'process' as const, status: 'running' as const, subject: 'build', command: 'make', background: true, toolCallId: 'tc-bash', startedAt: 1 }
-  f.handlers.onSessionState({ sessionId: 's', state: { tasks: [task] }, finish: false, eventSeq: 3 })
+  const taskSeq = f.store.getState().views.s.historySeq! + 1
+  f.handlers.onSessionState({ sessionId: 's', state: { tasks: [task] }, finish: false, eventSeq: taskSeq })
   assert.deepEqual(f.store.getState().views.s.tasks, [task])
+  let finishOutput!: (value: unknown) => void
+  f.setResponder(() => new Promise(resolve => { finishOutput = resolve }))
+  const output = f.store.getState().taskAction('s', 'proc-1', 'get')
+  await new Promise(resolve => setImmediate(resolve))
   f.setResponder((method, params) => (method === '_monkeyai/session/task' ? { task: { ...task, status: 'stopped', finishedAt: 2 }, stopped: params.action === 'cancel' } : {}))
   const result = await f.store.getState().taskAction('s', 'proc-1', 'cancel')
   assert.equal(result?.stopped, true)
   assert.deepEqual(f.requests.at(-1), { method: '_monkeyai/session/task', params: { sessionId: 's', taskId: 'proc-1', action: 'cancel' } })
   assert.equal(f.store.getState().views.s.tasks[0].status, 'stopped', 'the answer settles the task in the view')
+  finishOutput({ task, output: 'build complete' })
+  assert.equal((await output)?.output, 'build complete')
+  assert.equal(f.store.getState().views.s.tasks[0].status, 'stopped')
+  assert.equal(f.store.getState().sessions.find((session: { id: string }) => session.id === 's')?.processesRunning, false)
 
   f.store.getState().showSubagent('child')
   assert.equal(f.store.getState().subagent, 'child')

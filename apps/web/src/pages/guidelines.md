@@ -58,4 +58,6 @@ SessionPage 注入引用发送前的独立持久备份，并在输入框上方�
 
 - [settings/guidelines.md](settings/guidelines.md)：设置弹窗、资源列表与具体分区。
 
+SessionPage 在主轮次空闲时按摘要展示后台命令和任务。详情同步后显示准确数量。输入框状态行打开页头的子任务列表。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

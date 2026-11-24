@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话摘要、活动时间恢复、工作目录迁移与既有会话加载入口。
-// [OUTPUT]: 提供含后台子代理运行标记、当前专家身份、配置版本和卡片预览的会话列表，置顶优先，其余按最近活动排序。 列表附带精简目标状态。
+// [OUTPUT]: 提供含后台命令与子代理的独立运行标记、当前专家身份、配置版本和卡片预览的会话列表，置顶优先，其余按最近活动排序。 列表附带精简目标状态。
 // [POS]: store 的轻量列表投影；读取时修正旧摘要，打开会话时才持久化。卡片只取首条用户输入的短正文和附件名。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -56,9 +56,15 @@ func (s *Store) summary(id string) *Summary {
 	if !isCached && status == "running" {
 		status = "interrupted"
 	}
-	agentsRunning, _ := info.TaskSummary()
-	summary := &Summary{ID: id, ExpertID: info.ExpertID, ConfigurationRevision: info.ConfigurationRevision, Cwd: info.Cwd, IsDefaultWorkspace: info.IsDefaultWorkspace, ProjectID: info.ProjectID, Title: info.Title, TitleSource: info.TitleSource, Status: status, AgentsRunning: isCached && agentsRunning, GoalSummary: info.GoalSummary(), CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, ReadAt: info.ReadAt, Pinned: info.Pinned, ArchivedAt: info.ArchivedAt, Parent: info.Parent, Agent: info.Agent, Capabilities: info.Capabilities}
-	summary.Card = info.Card
+	tasks := info.TaskSummary()
+	summary := &Summary{
+		ID: id, Card: info.Card, ExpertID: info.ExpertID, ConfigurationRevision: info.ConfigurationRevision,
+		Cwd: info.Cwd, IsDefaultWorkspace: info.IsDefaultWorkspace, ProjectID: info.ProjectID,
+		Title: info.Title, TitleSource: info.TitleSource, Status: status,
+		AgentsRunning: isCached && tasks.AgentsRunning, ProcessesRunning: isCached && tasks.ProcessesRunning,
+		GoalSummary: info.GoalSummary(), CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, ReadAt: info.ReadAt,
+		Pinned: info.Pinned, ArchivedAt: info.ArchivedAt, Parent: info.Parent, Agent: info.Agent, Capabilities: info.Capabilities,
+	}
 	if summary.Card == nil && !isCached && info.Parent == nil {
 		summary.Card = legacyCard(filepath.Join(s.dir, id, "replay.jsonl"))
 	}

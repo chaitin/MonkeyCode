@@ -494,7 +494,7 @@ runtime 通过 `sessionReads.refresh=true` 声明超大实时正文可刷新。�
 
 大用户消息的修订通知另带 messageId、queueMessageId 和 steer。客户端据此保留“立即发送”的定位行为，steer 不触发跳转。普通增量继续使用原格式；未协商连接不改变通知。
 
-`sessionReads.state=1` 声明状态详情读取。远程客户端声明 stateHTTP 后，状态通知的参数超过 64 KiB 时，把 files、tasks、plan、resourceIds、resourcePreferences 从 state 移至 stateDeferred 字段名列表。status、executionId、finish、queueContinues 继续通过控制通知传递。任务变化另带 taskSummary：agentsRunning 决定后台子代理是否仍需等待，settled 表示已有任务结束；小任务通知也带摘要。
+`sessionReads.state=1` 声明状态详情读取。远程客户端声明 stateHTTP 后，状态通知的参数超过 64 KiB 时，把 files、tasks、plan、resourceIds、resourcePreferences 从 state 移至 stateDeferred 字段名列表。status、executionId、finish、queueContinues 继续通过控制通知传递。任务变化另带 taskSummary：大、小任务通知都用 `agentsRunning` 标记仍在运行的子代理，用 `processesRunning` 标记仍在运行的后台命令。`settled` 表示已有任务结束。会话列表的 `_meta` 同步两类运行标记。后台命令不阻止轮次完成提醒。客户端对历史、任务摘要和详情使用同一任务修订，同修订以完整清单为准。补读期间只按已知类型展示运行状态。旧运行时省略 `processesRunning` 时，任务清单失效会清除从上一次清单推断的命令标记。
 
 `_monkeyai/session/state/get {sessionId}` 返回 `{sessionId,state,eventSeq,finish:false}`，state 只包含上述五类详情，不包含执行标识与结束状态。此查询要求 session:read，补充完整文件引用，不登记观察者或广播。客户端合并同会话读取，最多追赶三次；按字段比较修订，较新的控制通知或历史页可以覆盖在途详情，迟到响应不能恢复旧字段。详情响应不产生完成提醒。失败保留当前视图并提供重试入口；本机通知格式不变。其它状态字段和交互正文的大帧仍需分别验收。
 

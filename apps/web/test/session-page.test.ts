@@ -13,7 +13,7 @@ import { createRequire } from 'node:module'
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { canvasSelectionWithoutContentNode } from '../src/features/design-canvas/canvas-groups.ts'
-import { isDesignExecutor } from '../src/features/sessions/session-status.ts'
+import * as sessionStatus from '../src/features/sessions/session-status.ts'
 import type { CanvasSelection } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
@@ -26,6 +26,7 @@ const code = ts.transpileModule(source, {
 test('conversation subscriptions keep snapshots stable while configuration loads and resets', () => {
   const settings: { config: { models: { all: unknown[] }; display: { tool_use_summaries: boolean } } | null; loading: boolean } = { config: null, loading: false }
   const dependencies: Record<string, unknown> = {
+    '@/features/sessions/session-status': sessionStatus,
     react: { useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
@@ -75,7 +76,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     show: (tab: string) => tabs.push(tab),
   }
   const sent: any[] = [], steps: string[] = []
-  const view: any = { id: 's', cwd: '/w', status: 'idle', tasks: [], plan: [], messages: [], files: [], mode: 'auto', design: { designType: 'video', localDesignPath: '.monkeyai/design/s' } }
+  const view: any = { id: 's', cwd: '/w', status: 'idle', tasks: [], plan: [], messages: [], files: [], toolCalls: {}, mode: 'auto', design: { designType: 'video', localDesignPath: '.monkeyai/design/s' } }
   let fail = false
   const sessions: any = { views: { s: view }, sessions: [], ready: true, send: async (...args: any[]) => { if (fail) throw new Error('发送失败'); steps.push('send'); sent.push(args) } }
   const useSessions = Object.assign((select: (state: any) => unknown) => select(sessions), { getState: () => sessions })
@@ -84,6 +85,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   const savedUi = { designChatCollapsed: true, designChatWidth: 420, designChatHeight: 220, designChatSide: 'left' }
   const draft = { text: '还没写完的消息', files: [{ name: 'draft.txt', uri: 'file:///draft.txt' }] }
   const dependencies: Record<string, unknown> = {
+    '@/features/sessions/session-status': sessionStatus,
     react: {
       useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(),
       useRef: (initial: unknown) => ({ current: initial ?? { insertMessage() { assert.fail('流程请求不能拼入已有草稿') }, focus() { assert.fail('无需用户再点发送') } } }),
@@ -189,13 +191,14 @@ test('canvas media generation keeps progress on the canvas and only reports fail
     }
     const pending: Array<{ resolve: () => void; reject: (error: Error) => void }> = []
     const Canvas = () => null
-    const view = { id, cwd: '/w', title: 'Media', status: 'idle', tasks: [], plan: [], messages: [], files: [], mode: 'auto', design: { designType: kind, localDesignPath: '.monkeyai/design/media' } }
+    const view = { id, cwd: '/w', title: 'Media', status: 'idle', tasks: [], plan: [], messages: [], files: [], toolCalls: {}, mode: 'auto', design: { designType: kind, localDesignPath: '.monkeyai/design/media' } }
     const canvasStore = Object.assign((select: (state: unknown) => unknown) => select({ selected: {}, documents: {} }), { getState: () => ({ setAgentBusyNodes() {}, generate: () => new Promise<void>((resolve, reject) => pending.push({ resolve, reject })) }) })
     const memoized: Array<{ deps: unknown[]; value: unknown }> = []
     const refSlots: Array<{ current: unknown }> = []
     let memoIndex = 0
     let refIndex = 0
     const dependencies: Record<string, unknown> = {
+      '@/features/sessions/session-status': sessionStatus,
       react: {
         useCallback: (callback: unknown) => callback, useEffect() {},
         useLayoutEffect: (effect: () => void | (() => void)) => { effect() },
@@ -287,6 +290,7 @@ test('ordinary sessions report visibility and honor explicit commands without op
     show() {}, openFile() {}, restore() {},
   }
   const dependencies: Record<string, unknown> = {
+    '@/features/sessions/session-status': sessionStatus,
     react: {
       useCallback: (callback: unknown) => callback,
       useEffect: (effect: () => unknown, deps?: unknown[]) => { if (deps?.includes(workspace.scope) || deps?.includes(workspace.scope.accountId)) effect() },
@@ -362,6 +366,7 @@ test('design writes reveal the canvas once per turn without replacing panels or 
   let cursor = 0
   const effects: Array<() => unknown> = []
   const dependencies: Record<string, unknown> = {
+    '@/features/sessions/session-status': sessionStatus,
     react: {
       useCallback: (callback: unknown) => callback, useMemo: (factory: () => unknown) => factory(),
       useRef: (initial: unknown) => refs[cursor++] ??= { current: initial },
@@ -384,7 +389,6 @@ test('design writes reveal the canvas once per turn without replacing panels or 
     '@/features/settings/store': { useSettings: (select: (state: any) => unknown) => select({ config: { models: { all: [] }, display: { tool_use_summaries: true } } }) },
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/entities/design-canvas/activity': activity,
-    '@/features/sessions/session-status': { isDesignExecutor, hasPendingStyleChoice: () => false },
     '@/services/host': { host: { platform: 'darwin' }, windowTarget: () => remote ? { transport: 'relay' } : undefined },
   }
   const ui = new Proxy({}, { get: () => () => null })
@@ -533,7 +537,7 @@ test('approval and question prompts take priority while the send acknowledgement
     },
     '@/features/sessions/initial-design-preferences': { withDesignPreferences: (text: string) => text, designPreferencesKey: () => '' },
     '@/features/sessions/session-status': {
-      isDesignExecutor,
+      ...sessionStatus,
       hasPendingStyleChoice: (calls?: Record<string, { name?: string; status?: string }>, selectedEmptyHtml = false) => Object.values(calls ?? {}).some(call => ['pending', 'in_progress'].includes(call.status ?? '') && (/design_await_style_choice|canvas_create_html/.test(call.name ?? '') || (selectedEmptyHtml && /canvas_get_selection/.test(call.name ?? '')))),
     },
   }

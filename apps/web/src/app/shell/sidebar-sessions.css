@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏按钮结构、SidebarReminder 的执行状态与四类提醒和主题令牌。
- * [OUTPUT]: 项目与会话标题统一为 15px 常规字重、20px 文字行高、32px 行高和7px 圆角矩形，相邻同类行留 2px 空隙，共用中性浅底高亮，置顶与归档项目文件夹同为 15px 字号，高亮同样固定为 32px 高，不随大小写或字形变化，当前会话不额外加粗；默认浅色导航、项目与会话标题保留原来的 15px 常规字重，沿用 QwenWork 的八成黑字及悬停、当前和按下灰底，深色与命名主题保留原配色；行尾操作按钮垂直居中；执行中复用 20px 槽位内的蓝色脉冲圆点；文字提醒按实际宽度占位，悬停、键盘聚焦或菜单展开时原位换成操作按钮；项目标题为排序和更多操作让位，兼容窄屏抽屉。
+ * [OUTPUT]: 项目与会话标题统一为 15px 常规字重、20px 文字行高、32px 行高和7px 圆角矩形，相邻同类行留 2px 空隙，共用中性浅底高亮，置顶与归档项目文件夹同为 15px 字号，高亮同样固定为 32px 高，不随大小写或字形变化，当前会话不额外加粗；默认浅色导航、项目与会话标题保留原来的 15px 常规字重，沿用 QwenWork 的八成黑字及悬停、当前和按下灰底，深色与命名主题保留原配色；行尾操作按钮垂直居中；主轮次实心脉冲圆点与后台静态空心圆按相同尺寸居中；文字提醒按实际宽度占位，悬停、键盘聚焦或菜单展开时原位换成操作按钮；项目标题为排序和更多操作让位，兼容窄屏抽屉。
  * 整行入口统一覆盖新建会话、项目、任务、置顶和归档文件夹、归档展开与空列表添加项目，固定 32px 高、20px 文字行高与7px 圆角矩形；图标操作和账号卡片不在此范围；行首图标占位为 16px、图文间距为 8px，20px 头像槽位保持原尺寸居中绘制。
  * [POS]: AppSidebar 在 sidebar.css 后引入；统一固定侧栏与窄屏抽屉的行尾提醒和归档时间；提醒底色使用继承色伪元素与透明度，兼容 Chromium 108。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -89,7 +89,7 @@
   background: currentColor;
   opacity: .09;
 }
-/* 运行沿用原圆点，不铺 badge 底色；尺寸与行尾操作按钮一致。 */
+/* 前后台标记居中占用同一个菜单槽位。后台复用 running-node，只调整尺寸。 */
 :is(.app-sidebar, [data-mobile='true'], .compact-session-picker) .sidebar-status[data-status='running'] {
   width: 20px;
   padding: 0;
@@ -98,6 +98,7 @@
 }
 .sidebar-status[data-status='running']::before { content: none; }
 .sidebar-status[data-status='running'] > * { margin-right: 0; }
+.sidebar-status > .running-node { width: 8px; height: 8px; }
 .sidebar-status[data-status='success'] { color: var(--color-emerald-600); }
 .sidebar-status[data-status='error'] { color: var(--color-red-600); }
 .sidebar-status:is([data-status='awaitingApproval'], [data-status='awaitingInput']) { color: var(--color-amber-700); }

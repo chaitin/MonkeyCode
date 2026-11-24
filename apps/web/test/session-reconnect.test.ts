@@ -145,7 +145,7 @@ for (const remote of [false, true]) test(`${remote ? 'remote' : 'local'} disconn
   t.after(() => f.store.getState().reset())
   await f.store.getState().init()
   f.store.setState({
-    sessions: [{ id: 's', cwd: '/workspace', title: 'Task', updatedAt: '', status: 'running' }, { id: 'background', cwd: '/workspace', title: 'Background', updatedAt: '', status: 'idle', agentsRunning: true }],
+    sessions: [{ id: 's', cwd: '/workspace', title: 'Task', updatedAt: '', status: 'running' }, { id: 'background', cwd: '/workspace', title: 'Background', updatedAt: '', status: 'idle', processesRunning: true }],
     views: { s: f.emptyView('s', '/workspace') },
   })
   const task = { id: 'a', type: 'agent', status: 'running', subject: 'Research', background: true, toolCallId: 'call-1', startedAt: 1 }
@@ -156,7 +156,7 @@ for (const remote of [false, true]) test(`${remote ? 'remote' : 'local'} disconn
   assert.equal(disconnected.views.s.status, remote ? 'running' : 'interrupted')
   assert.equal(disconnected.sessions[0].status, remote ? 'running' : 'interrupted')
   assert.equal(disconnected.sessions[0].agentsRunning, remote)
-  assert.equal(disconnected.sessions[1].agentsRunning, remote)
+  assert.equal(disconnected.sessions[1].processesRunning, remote)
   assert.equal(disconnected.views.s.tasks[0].status, remote ? 'running' : 'stopped')
   assert.equal(disconnected.attention.s?.kind, remote ? undefined : 'interrupted')
   assert.deepEqual(disconnected.notifications, [])

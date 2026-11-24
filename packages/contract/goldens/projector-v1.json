@@ -13,6 +13,7 @@
             "expertId": "",
             "goalSummary": null,
             "pinned": true,
+            "processesRunning": false,
             "status": "interrupted",
             "titleSource": "user"
           },

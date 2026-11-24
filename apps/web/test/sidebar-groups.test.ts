@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影、本机窗口目标与 DOM 替身。
- * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、主轮次和后台子代理保留执行状态，中断不显示提醒、折叠项目的文字提醒优先级与数量、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；收起动画保留子项 DOM 时按展开状态判断可见会话，归档时间在行内按内容占位。
+ * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、主轮次及后台命令、任务与混合运行状态，中断不显示提醒、未读完成到后台命令的已读切换、折叠项目的文字提醒优先级与数量、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；收起动画保留子项 DOM 时按展开状态判断可见会话，归档时间在行内按内容占位。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
+ * 完成与后台命令并存时同时核对悬停和读屏说明。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -153,10 +154,27 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   assert.equal(projectBadge('q')?.getAttribute('data-status'), 'running', 'collapsed projects show ongoing work')
   assert.equal(link('b')!.querySelector('.sidebar-status')?.getAttribute('data-status'), 'running')
   await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ({ ...item, status: 'idle' })) }))
-  assert.equal(projectBadge('q')?.getAttribute('data-status'), 'running', 'unopened tasks keep background execution visible')
-  assert.equal(link('b')!.querySelector('.sidebar-status')?.getAttribute('data-status'), 'running')
+  assert.equal(projectBadge('q')?.getAttribute('data-status'), 'running', '未打开会话也按摘要展示运行圆点')
+  assert.ok(link('b')!.querySelector('.sidebar-status .running-node'))
+  assert.equal(link('b')!.title, 'status.backgroundAgents')
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ({ ...item, processesRunning: true, agentsRunning: item.id === 'b' })) }))
+  assert.equal(link('b')!.querySelectorAll('.sidebar-status .running-node').length, 1)
+  assert.equal(link('b')!.title, 'status.backgroundMixed')
+  assert.match(link('a')!.getAttribute('aria-label')!, /status.backgroundCommands/)
+  assert.ok(projectBadge('q')?.querySelector('.running-node'))
+  assert.equal(projectBadge('q')?.textContent, '')
+  // 主轮次完成后命令仍在运行。已读只清除完成提醒，会话行和折叠项目随即恢复运行圆点。
+  await React.act(async () => useSessions.setState({ attention: { a: { kind: 'success' }, e: { kind: 'success' } } }))
+  assert.equal(link('a')!.querySelector('.sidebar-status')?.textContent, 'status.success')
+  assert.equal(link('a')!.title, 'status.completedWithCommands')
+  assert.match(link('a')!.getAttribute('aria-label')!, /status.completedWithCommands/)
+  assert.equal(projectBadge('q')?.textContent, 'status.success')
+  await React.act(async () => { useSessions.getState().acknowledge('a'); useSessions.getState().acknowledge('e') })
+  assert.ok(link('a')!.querySelector('.sidebar-status .running-node'))
+  assert.equal(link('a')!.title, 'status.backgroundCommands')
+  assert.ok(projectBadge('q')?.querySelector('.running-node'))
   await React.act(async () => useSessions.setState({
-    sessions: [...useSessions.getState().sessions.map((item: any) => ({ ...item, status: 'idle', agentsRunning: false })),
+    sessions: [...useSessions.getState().sessions.map((item: any) => ({ ...item, status: 'idle', agentsRunning: false, processesRunning: false })),
       { id: 'f', title: 'f', projectId: 'q', cwd: '/q', updatedAt: '', status: 'idle' }],
     attention: { b: { kind: 'success' }, e: { kind: 'error' }, f: { kind: 'success' } },
   }))

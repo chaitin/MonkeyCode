@@ -22,7 +22,10 @@ test('a collapsed project rolls its tasks up to the highest priority reminder an
   assert.deepEqual(rollupBadgeStatus(['running', 'success', 'running']), { status: 'running', counts: { running: 2, success: 1 } })
   assert.equal(rollupBadgeStatus(['running', 'error'])?.status, 'error')
   assert.equal(rollupBadgeStatus(['running', 'awaitingInput'])?.status, 'awaitingInput')
-  assert.deepEqual(badgeOrder, ['awaitingApproval', 'awaitingInput', 'error', 'running', 'success'])
+  for (const background of ['backgroundCommands', 'backgroundAgents', 'backgroundMixed'] as const) {
+    assert.deepEqual(rollupBadgeStatus([background, 'success']), { status: 'success', counts: { [background]: 1, success: 1 } })
+  }
+  assert.deepEqual(badgeOrder, ['awaitingApproval', 'awaitingInput', 'error', 'running', 'success', 'backgroundMixed', 'backgroundAgents', 'backgroundCommands'])
 })
 
 test('design execution follows the confirmed expert rather than the retained canvas', () => {

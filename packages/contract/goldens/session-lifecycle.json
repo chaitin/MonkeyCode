@@ -299,6 +299,7 @@
               "createdAt": "<time>",
               "expertId": "",
               "goalSummary": null,
+              "processesRunning": false,
               "status": "idle",
               "titleSource": "prompt"
             },
@@ -545,6 +546,7 @@
         },
         "taskSummary": {
           "agentsRunning": false,
+          "processesRunning": false,
           "settled": false
         }
       }
@@ -576,6 +578,7 @@
         },
         "taskSummary": {
           "agentsRunning": false,
+          "processesRunning": false,
           "settled": false
         }
       }
@@ -607,6 +610,7 @@
         },
         "taskSummary": {
           "agentsRunning": false,
+          "processesRunning": false,
           "settled": false
         }
       }
@@ -639,6 +643,7 @@
         },
         "taskSummary": {
           "agentsRunning": false,
+          "processesRunning": false,
           "settled": false
         }
       }
@@ -670,6 +675,7 @@
         },
         "taskSummary": {
           "agentsRunning": false,
+          "processesRunning": false,
           "settled": false
         }
       }
@@ -913,6 +919,7 @@
               "expertId": "",
               "goalSummary": null,
               "pinned": true,
+              "processesRunning": false,
               "status": "idle",
               "titleSource": "user"
             },

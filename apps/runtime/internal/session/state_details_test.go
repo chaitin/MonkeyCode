@@ -32,7 +32,7 @@ func TestStateDetailsKeepExecutionAndTaskSummaryOnControl(t *testing.T) {
 	m := &Manager{deps: Deps{Store: disk, Clients: registry}}
 	s := &LiveSession{stored: info}
 	large := strings.Repeat("任务👋", 300_000)
-	tasks := []store.Task{{ID: "agent", Type: "agent", Status: "running", Subject: large, Background: true}}
+	tasks := []store.Task{{ID: "proc", Type: "process", Status: "running", Subject: large, Background: true}}
 	m.mu.Lock()
 	m.writeState(s, store.StatePatch{"status": "idle", "executionId": nil, "tasks": tasks, "files": []store.FileChange{{Path: "result.txt", Operation: "created"}}}, true)
 	m.mu.Unlock()
@@ -41,7 +41,7 @@ func TestStateDetailsKeepExecutionAndTaskSummaryOnControl(t *testing.T) {
 		Deferred []string       `json:"stateDeferred"`
 		Finish   bool           `json:"finish"`
 		Summary  struct {
-			Running bool `json:"agentsRunning"`
+			Running bool `json:"processesRunning"`
 			Settled bool `json:"settled"`
 		} `json:"taskSummary"`
 	}
@@ -72,7 +72,7 @@ func TestStateDetailsKeepExecutionAndTaskSummaryOnControl(t *testing.T) {
 		t.Fatal("state detail lost content")
 	}
 	m.mu.Lock()
-	m.writeState(s, store.StatePatch{"tasks": []store.Task{{ID: "agent", Type: "agent", Status: "completed", Subject: "done"}}}, false)
+	m.writeState(s, store.StatePatch{"tasks": []store.Task{{ID: "proc", Type: "process", Status: "completed", Subject: "done"}}}, false)
 	m.mu.Unlock()
 	var small jsonrpc.Message
 	select {
@@ -83,7 +83,7 @@ func TestStateDetailsKeepExecutionAndTaskSummaryOnControl(t *testing.T) {
 	}
 	var done map[string]any
 	_ = json.Unmarshal(small.Params, &done)
-	if done["stateDeferred"] != nil || done["taskSummary"].(map[string]any)["agentsRunning"] != false || done["taskSummary"].(map[string]any)["settled"] != true {
+	if done["stateDeferred"] != nil || done["taskSummary"].(map[string]any)["processesRunning"] != false || done["taskSummary"].(map[string]any)["settled"] != true {
 		t.Fatal("small task notification lost its completion summary")
 	}
 }

@@ -11,7 +11,7 @@ import { AppleIcon, MoreHorizontalIcon, NoteEditIcon, RefreshIcon } from '@hugei
 import { StatusIndicator } from '@monkeyai/ui/components/status'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
-import type { DisplayStatus, SidebarStatus } from '../src/features/sessions/session-status'
+import type { DisplayStatus } from '../src/features/sessions/session-status'
 import logo from '../../../packages/ui/src/assets/logo.png'
 import assistant from '../src/features/settings/assets/general-assistant.png'
 import '@monkeyai/ui/styles.css'
@@ -19,7 +19,7 @@ import './sidebar-status-preview.css'
 
 type Task = { id: string; title: string; status: DisplayStatus | null; seen?: boolean; prompt: string; reply: string }
 const isResult = (status: Task['status']): status is 'success' | 'error' => status === 'success' || status === 'error'
-const reminderFor = (task: Task): SidebarStatus | null => {
+const reminderFor = (task: Task) => {
   if (task.status === 'running' || task.status === 'awaitingApproval' || task.status === 'awaitingInput') return task.status
   return isResult(task.status) && !task.seen ? task.status : null
 }

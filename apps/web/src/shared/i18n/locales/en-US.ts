@@ -7,6 +7,8 @@
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
  * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供 View source 入口；浏览器提供带数量的标签栏开合文案。
  * 设计素材准备失败的提示保留资源类型、ID 和授权原因。
+ * 侧栏与输入框区分后台命令和后台任务。
+ * 完成提醒与后台命令并存时，侧栏提供合并说明。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingEn } from './image-processing.ts'
@@ -246,6 +248,8 @@ export default {
     success: 'Completed',
     created: 'Not started',
     running: 'Running',
+    backgroundCommands: 'Background command running', backgroundAgents: 'Background task running', backgroundMixed: 'Background commands and tasks running',
+    completedWithCommands: 'Turn completed, background commands still running',
     idle: 'Idle',
     interrupted: 'Interrupted',
     error: 'Error',
@@ -626,7 +630,9 @@ export default {
       configuring: 'Applying settings…',
       creating: 'Creating task…',
       compacting: 'Compacting context…',
-      background_one: '{{count}} background task running', background_other: '{{count}} background tasks running',
+      backgroundCommands_one: '{{count}} background command', backgroundCommands_other: '{{count}} background commands',
+      backgroundAgents_one: '{{count}} background task', backgroundAgents_other: '{{count}} background tasks',
+      backgroundRunning: '{{items}} running',
       backgroundHint: 'View the running sub-agents and background commands',
     },
     modelContext: 'Model and context',

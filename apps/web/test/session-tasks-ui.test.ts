@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 真实会话任务组件、会话页与隔离 DOM；状态替身保留共享布局常量。
- * [OUTPUT]: 验证任务分组、子会话入口、后台活动提示与任务按钮样式。
+ * [OUTPUT]: 验证任务分组、子会话入口、按类型计数及清除后台活动提示与任务按钮样式。
  * [POS]: 会话任务界面回归；不启动真实子代理或后台进程。
  * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
+ * 验证任务清单失效后隐藏数量和操作，读取失败可重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -85,7 +86,8 @@ test('a resumed background agent is visible in the composer even when an old pla
   const shown: string[] = []
   const view = {
     id: 's', cwd: '/w', status: 'idle', mode: 'auto', messages: [],
-    tasks: [{ ...agent, background: true, status: 'running', startedAt: Date.now(), finishedAt: undefined }],
+    tasks: [{ ...agent, background: true, status: 'running', startedAt: Date.now(), finishedAt: undefined }] as SessionTask[],
+    tasksDeferred: undefined as { processesRunning: boolean; agentsRunning: boolean } | undefined,
     plan: [{ content: 'Previous plan', status: 'completed', priority: 'medium' }],
   }
   const sessions = { views: { s: view }, sessions: [{ id: 's' }], ready: true, open: async () => {}, acknowledge() {}, queue: async () => {}, showSubagentList: (open: boolean) => shown.push(String(open)) }
@@ -127,14 +129,29 @@ test('a resumed background agent is visible in the composer even when an old pla
   await render()
   const background = container.querySelector<HTMLButtonElement>('.composer-background')
   assert.ok(background)
-  assert.match(background.textContent!, /composer.activity.background count=1/)
+  assert.match(background.textContent!, /composer.activity.backgroundAgents count=1/)
   // 后台那些任务还在跑，这一行得动起来：静止的一行字看着像一句说明。动的是文字扫光，不再另挂转圈
   assert.ok(background.querySelector('.activity-shine'), 'the background line shimmers while those tasks run')
   assert.equal(background.querySelector('.spinner'), null)
   assert.doesNotMatch(container.textContent!, /Previous plan/)
   await act(async () => { background.click() })
   assert.deepEqual(shown, ['true'], 'the status line opens the header sub-agent list')
-  view.tasks = []
+  view.tasks = [process, { ...process, id: 'proc-2' }, ...view.tasks, agent]
+  await render()
+  assert.match(background.textContent!, /backgroundCommands count=2.*backgroundAgents count=1/)
+  view.tasks = [process, agent]
+  await render()
+  assert.match(background.textContent!, /backgroundCommands count=1/)
+  assert.doesNotMatch(background.textContent!, /backgroundAgents/)
+  view.tasksDeferred = { processesRunning: true, agentsRunning: false }
+  await render()
+  assert.match(background.textContent!, /status.backgroundCommands/)
+  assert.doesNotMatch(background.textContent!, /count=/)
+  view.tasksDeferred = { processesRunning: false, agentsRunning: false }
+  await render()
+  assert.equal(container.querySelector('.composer-background'), null)
+  view.tasksDeferred = undefined
+  view.tasks = [{ ...process, status: 'stopped' }, agent]
   await render()
   assert.equal(container.querySelector('.composer-background'), null)
 })
@@ -261,7 +278,7 @@ test('the header sub-agent entry shows the running count, opens the task list, a
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const shown: string[] = []
-  const state = { subagentList: false, showSubagentList: (open: boolean) => { state.subagentList = open }, showSubagent: (id: string) => shown.push(id), cancel: async () => {}, taskAction: async () => undefined }
+  const state = { subagentList: false, showSubagentList: (open: boolean) => { state.subagentList = open }, showSubagent: (id: string) => shown.push(id), cancel: async () => {}, taskAction: async () => undefined, showLatest: (id: string) => shown.push(id) }
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -274,7 +291,7 @@ test('the header sub-agent entry shows the running count, opens the task list, a
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await act(async () => root.unmount()); dom.close() })
-  const render = (tasks: SessionTask[]) => act(async () => root.render(createElement(SubagentMenu, { sessionId: 's', tasks })))
+  const render = (tasks: SessionTask[], pending = false, error?: string) => act(async () => root.render(createElement(SubagentMenu, { sessionId: 's', tasks, pending, error })))
   await render([])
   assert.equal(container.querySelector('.subagent-menu-trigger'), null, 'no entry without tasks')
   await render([process, agent])
@@ -291,6 +308,15 @@ test('the header sub-agent entry shows the running count, opens the task list, a
   const openButton = [...list.querySelectorAll('button')].find((node) => node.textContent?.trim() === 'tasks.open')
   await act(async () => { openButton!.click() })
   assert.deepEqual(shown, ['child'])
+  await render([process], true)
+  assert.equal(container.querySelector('.subagent-menu-count'), null)
+  assert.equal(document.querySelector('.task-list'), null)
+  assert.match(document.querySelector('.subagent-menu')!.textContent!, /session.loading/)
+  await render([process], true, 'session_read_failed')
+  const retry = [...document.querySelectorAll<HTMLButtonElement>('.subagent-menu button')].find(button => button.textContent === 'session.retry')
+  assert.ok(retry)
+  await act(async () => retry.click())
+  assert.deepEqual(shown, ['child', 's'])
 })
 
 // 真实接线里 loadOutput 是 SubagentMenu 的内联箭头（每次渲染换身份），而读一次输出又会经 taskAction →

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实侧栏、会话与项目 store，以及隔离预览的四种主题。
- * [OUTPUT]: 验证执行中的蓝色圆点与四类纯文字提醒、继承色半透明底层、折叠组计数、原位菜单切换、键盘和触屏入口，以及窄栏和英文布局；长项目名在右键菜单打开后让位，窄屏两个操作按钮不重叠。
+ * [OUTPUT]: 验证执行中的蓝色圆点与四类纯文字提醒、继承色半透明底层、后台命令与主状态并存时的单一行尾提示、实心脉冲蓝点与后台静态空心圆的形状及占宽、折叠组的状态说明与提醒计数、原位菜单切换、键盘和触屏入口，以及窄栏和英文布局；长项目名在右键菜单打开后让位，窄屏两个操作按钮不重叠。
  * [POS]: node apps/web/test/sidebar-reminders.browser.mjs；只改隔离预览数据，截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,12 +40,13 @@ try {
         const { useSessions } = await import('/src/features/sessions/store.ts')
         const { useProjects } = await import('/src/features/projects/store.ts')
         const base = useSessions.getState().views['preview-session']
-        const ids = ['approval', 'question', 'done', 'error', 'running', 'stopped', 'read', 'group-a', 'group-b', 'group-c']
+        const ids = ['approval', 'question', 'done', 'error', 'running', 'stopped', 'read', 'cmd', 'agent', 'mixed', 'group-a', 'group-b', 'group-c']
         const pending = id => id === 'approval' || id === 'question' || id.startsWith('group-')
         useSessions.setState({
           sessions: ids.map(id => ({ id, title: ({ approval: '安装数据分析所需依赖', question: '整理本周项目进展', done: '对比大文档的内存表现', error: '同步远程项目文件', running: '优化大文档读取性能', stopped: '生成产品演示文稿', read: '讨论学士帽头像设计' })[id] ?? id,
             cwd: '/workspace', updatedAt: new Date().toISOString(), status: pending(id) || id === 'running' ? 'running' : id === 'stopped' ? 'interrupted' : 'idle',
             projectId: id.startsWith('group-') ? 'project' : undefined,
+            processesRunning: ['cmd', 'mixed', 'running', 'done', 'error', 'approval', 'question'].includes(id), agentsRunning: id === 'agent' || id === 'mixed',
           })),
           views: Object.fromEntries(ids.map(id => [id, { ...base, id, toolCalls: {}, ask: id === 'approval' || ['group-a', 'group-b'].includes(id) ? { id: 'ask-' + id } : null, question: ['question', 'group-c'].includes(id) ? { requestId: id } : null }])),
           attention: { done: { kind: 'success' }, error: { kind: 'error' }, stopped: { kind: 'interrupted' } },
@@ -75,13 +76,28 @@ try {
         assert.equal(background.zIndex, '-1', name + '：底色不盖住文字')
         assert.equal(background.isolation, 'isolate', name + '：底色不落到侧栏后面')
       }
-      assert.equal(await badge('running').innerText(), '', name + '：进行中只显示圆点')
-      assert.ok((await main('running').getAttribute('aria-label')).includes('执行中'))
-      const runningDot = badge('running').locator('[role="img"] .rounded-full').last()
-      assert.equal((await runningDot.boundingBox()).width, 8, name + '：沿用原来的 8px 圆点')
-      assert.equal(await runningDot.evaluate(el => getComputedStyle(el).backgroundColor), 'oklch(0.623 0.214 259.815)', name + '：沿用原来的蓝色')
-      assert.equal(await badge('running').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', name + '：运行没有 badge 底色')
-      assert.equal(await badge('running').evaluate(el => getComputedStyle(el, '::before').content), 'none', name + '：运行不生成提醒底层')
+      assert.equal(await main('done').getAttribute('title'), '本轮已完成，后台命令仍在运行')
+      assert.match(await main('done').getAttribute('aria-label'), /本轮已完成，后台命令仍在运行/)
+      for (const [id, label] of [['running', '执行中'], ['cmd', '后台命令运行中'], ['agent', '后台任务运行中'], ['mixed', '后台命令和任务运行中']]) {
+        const marker = badge(id)
+        assert.equal(await marker.textContent(), '')
+        const foreground = id === 'running'
+        const dot = foreground ? marker.locator('[role="img"] .rounded-full').last() : marker.locator('.running-node')
+        assert.equal(await dot.count(), 1)
+        assert.equal((await dot.boundingBox()).width, 8)
+        assert.equal(await marker.locator('[class~="motion-safe:animate-ping"]').count(), foreground ? 1 : 0)
+        const style = await dot.evaluate(el => {
+          const css = getComputedStyle(el)
+          return { fill: css.backgroundColor, stroke: css.borderTopColor, border: css.borderTopStyle, animation: css.animationName }
+        })
+        const blue = 'oklch(0.623 0.214 259.815)'
+        if (foreground) assert.equal(style.fill, blue)
+        else assert.deepEqual(style, { fill: 'rgba(0, 0, 0, 0)', stroke: blue, border: 'solid', animation: 'none' })
+        assert.equal((await marker.boundingBox()).width, 20)
+        assert.equal(await marker.evaluate(el => getComputedStyle(el, '::before').content), 'none')
+        assert.equal(await main(id).getAttribute('title'), label)
+        assert.ok((await main(id).getAttribute('aria-label')).includes(label))
+      }
       await main('running').hover({ position: { x: 40, y: 12 } })
       assert.equal(await badge('running').isVisible(), false, name + '：悬停隐藏圆点')
       assert.equal(await action('running').evaluate(el => getComputedStyle(el).opacity), '1')
@@ -145,9 +161,9 @@ try {
         }))
       })
       await group.evaluate(el => el.blur())
-      await group.locator('.sidebar-status[data-status="running"]').waitFor()
-      assert.equal(await group.locator('.sidebar-status').innerText(), '', name + '：折叠项目运行中也只显示圆点')
-      assert.match(await group.getAttribute('aria-label'), /2 个执行中/, name + '：运行数量保留在完整说明')
+      await group.locator('.sidebar-status .running-node').waitFor()
+      assert.equal(await group.locator('.sidebar-status').textContent(), '', name + '：折叠项目只显示一个运行圆点，数量在说明中')
+      assert.match(await group.getAttribute('aria-label'), /2 个后台任务运行中/, name + '：运行数量保留在完整说明')
       const projectRow = group.locator('..')
       const projectSort = projectRow.locator('.sidebar-project-sort')
       const projectMore = projectRow.locator('.sidebar-project-action')
@@ -170,7 +186,7 @@ try {
         await page.locator('.app-sidebar').evaluate(el => { el.style.width = '232px' })
         await page.evaluate(async () => { const { setLocale } = await import('/src/shared/i18n/index.ts'); setLocale('en-US') })
         await page.mouse.move(width - 1, 979)
-        for (const id of ['approval', 'question', 'done', 'error']) {
+        for (const id of ['approval', 'question', 'done', 'error', 'cmd', 'agent', 'mixed']) {
           const title = await row(id).locator('.sidebar-title').boundingBox(), marker = await badge(id).boundingBox()
           assert.ok(title.width > 30 && title.x + title.width <= marker.x, name + '：窄栏英文不重叠')
           assert.equal(await badge(id).evaluate(el => el.scrollWidth > el.clientWidth), false)

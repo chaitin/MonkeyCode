@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖可确认的草稿写入口、稳定消息定位、按数量检查单段/多段引用能力门禁、宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
  * [OUTPUT]: 合并独立交付通知，历史与重连不补展示；创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计按连接协商准入，设计状态按修订单调更新；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交、贴底与一次性气泡入场请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
- * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
+ * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，远程断线保留执行状态，本机断线清除两类后台运行标记，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * 搜索菜单仅递增本会话的唤起请求，不持久化或联动工具布局。
+ * 历史、补读和实时通知共用任务修订；无修订的操作回执只更新发起时的任务记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -37,6 +38,7 @@ import { createSessionConfigurator } from './configuration'
 import { createSessionSender, reconcileSendArrival } from './submission'
 import { useSessionCreations } from './creation'
 import { createAttention, hasRunningAgents } from './attention'
+import { runningTaskCounts } from './session-status'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
 import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
@@ -319,7 +321,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   const stateEvents = createStateEvents({
     view: id => get().views[id], summary: id => get().sessions.find(item => item.id === id),
-    add: list.ensure, patchView, patchSummary, attention,
+    add: list.ensure, patchView, patchSummary, attention, readDetails: stateReader.notice,
     buffer: value => historyBuffers.get(value.sessionId)?.push({ type: 'state', value, seq: value.eventSeq }),
     queue: (id, seq) => { void queueReader.read(id, seq).catch(() => {}) },
     refresh: id => { void loadHistory(id, 'refresh', null) },
@@ -374,7 +376,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   }
 
   const onSessionState = (notification: SessionStateNotification, replay = false) => {
-    stateEvents(stateReader.notice(notification), replay)
+    stateEvents(notification, replay)
     if (!replay && notification.finish) searchChanged(notification.sessionId, notification.eventSeq)
     if (!replay && notification.state.readAt !== undefined) applyReadAt(notification.sessionId, notification.state.readAt)
   }
@@ -443,10 +445,14 @@ export const useSessions = create<SessionsState>((set, get) => {
       notifications: [],
       views: Object.fromEntries(
         Object.entries(st.views).map(([id, v]) => {
-          return [id, { ...v, loading: null, sending: false, submission: undefined, pendingArrival: undefined, messageArrival: undefined, configuring: false, initializing: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
+          return [id, { ...v, loading: null, sending: false, submission: undefined, pendingArrival: undefined, messageArrival: undefined, configuring: false, initializing: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, tasksDeferred: remote ? v.tasksDeferred : undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
         }),
       ),
-      sessions: remote ? st.sessions : st.sessions.map(x => x.status === 'running' || x.agentsRunning ? { ...x, status: x.status === 'running' ? 'interrupted' : x.status, agentsRunning: false } : x),
+      sessions: remote ? st.sessions : st.sessions.map(session => {
+        if (session.status !== 'running' && !session.agentsRunning && !session.processesRunning) return session
+        const status = session.status === 'running' ? 'interrupted' : session.status
+        return { ...session, status, agentsRunning: false, processesRunning: false }
+      }),
     }))
   }
 
@@ -543,9 +549,10 @@ export const useSessions = create<SessionsState>((set, get) => {
           if (!connection.current(current) || !get().views[id] || historyBuffers.get(id) !== buffer) return
           if (!buffer.coveredBy(page.eventSeq)) { if (attempt + 1 < HISTORY_READ_ATTEMPTS) continue; throw new Error(ErrorCode.historySyncOverflow) }
           const buffered = buffer.events()
-          patchView(id, (v) => applyPage(v, page, mode, buffered))
+          const includeTasks = stateEvents.acceptTasks(id, page.eventSeq, true)
+          patchView(id, (v) => applyPage(v, page, mode, buffered, includeTasks))
           stateReader.cover(id, page.eventSeq)
-          patchSummary(id, summaryFromPage(page))
+          patchSummary(id, summaryFromPage(page, includeTasks))
           historyBuffers.delete(id)
           historyLoads.delete(id)
           for (const event of replayable(buffered, page.eventSeq)) {
@@ -1009,8 +1016,18 @@ export const useSessions = create<SessionsState>((set, get) => {
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) return undefined
+      const original = get().views[id]?.tasks.find(task => task.id === taskId)
       const r = await agent.request<SessionTaskResponse>('_monkeyai/session/task', { sessionId: id, taskId, action })
-      if (connection.current(current) && r?.task) patchView(id, (v) => ({ ...v, tasks: v.tasks.map((task) => (task.id === r.task.id ? { ...task, ...r.task } : task)) }))
+      const view = get().views[id]
+      // 操作回执没有修订号。只合并到发请求时那条记录，较新的任务通知优先。
+      if (connection.current(current) && r?.task?.id === taskId && original && view && !view.tasksDeferred && view.tasks.includes(original)) {
+        const tasks = view.tasks.map(task => task === original ? { ...task, ...r.task } : task)
+        patchView(id, v => ({ ...v, tasks }))
+        if (original.status !== r.task.status) {
+          const counts = runningTaskCounts(tasks)
+          patchSummary(id, { agentsRunning: counts.agent > 0, processesRunning: counts.process > 0 })
+        }
+      }
       return r
     },
 

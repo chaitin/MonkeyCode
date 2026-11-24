@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话元信息、工具调用、工具结果与任务通知。
-// [OUTPUT]: 投影后台命令和子代理任务，续跑保留用户停止记录，提供列表与通知共用的任务运行摘要。
+// [OUTPUT]: 投影后台命令和子代理任务，续跑保留用户停止记录，按类型生成列表与通知共用的运行摘要。
 // [POS]: store 的任务投影规则；实时记录和历史恢复共用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -11,15 +11,31 @@ import "encoding/json"
 
 var shellTools = map[string]bool{"Bash": true, "Cmd": true, "PowerShell": true}
 
-// TaskSummary 不携带任务正文；后台命令不阻止会话完成提醒。
-func (info *SessionInfo) TaskSummary() (agentsRunning, settled bool) {
-	if info.Tasks != nil {
-		for _, task := range *info.Tasks {
-			agentsRunning = agentsRunning || task.Type == "agent" && task.Status == "running"
-			settled = settled || task.Status != "running"
+// TaskSummary 按类型标记仍在运行的工作。完成提醒只等待子代理。
+type TaskSummary struct {
+	AgentsRunning    bool `json:"agentsRunning"`
+	ProcessesRunning bool `json:"processesRunning"`
+	Settled          bool `json:"settled"`
+}
+
+func (info *SessionInfo) TaskSummary() TaskSummary {
+	var summary TaskSummary
+	if info.Tasks == nil {
+		return summary
+	}
+	for _, task := range *info.Tasks {
+		if task.Status != "running" {
+			summary.Settled = true
+			continue
+		}
+		switch task.Type {
+		case "agent":
+			summary.AgentsRunning = true
+		case "process":
+			summary.ProcessesRunning = true
 		}
 	}
-	return
+	return summary
 }
 
 func parseOutput(output *string) map[string]any {

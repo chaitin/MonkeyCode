@@ -12,6 +12,7 @@
           "expertId": "",
           "goalSummary": null,
           "pinned": true,
+          "processesRunning": false,
           "status": "idle",
           "titleSource": "prompt"
         },
@@ -30,6 +31,7 @@
           "createdAt": "2026-10-07T10:38:49.357Z",
           "expertId": "",
           "goalSummary": null,
+          "processesRunning": false,
           "status": "idle",
           "titleSource": "user"
         },

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖会话存储、客户端协商与文件引用投影。
 // [OUTPUT]: 读取大状态字段快照，并将超大状态通知替换为字段修订提示。
-// [POS]: 会话任务名称同样支持大状态补读；状态详情的数据通道边界；执行标识、结束语义和后台任务摘要继续走控制通道。
+// [POS]: 会话任务名称同样支持大状态补读；状态详情的数据通道边界；执行标识、结束语义和按类型区分的后台任务摘要继续走控制通道。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -57,8 +57,7 @@ func (m *Manager) notifyState(s *LiveSession, client Client, params map[string]a
 	value := maps.Clone(params)
 	state, _ := value["state"].(map[string]any)
 	if _, changed := state["tasks"]; changed {
-		running, settled := s.stored.TaskSummary()
-		value["taskSummary"] = map[string]any{"agentsRunning": running, "settled": settled}
+		value["taskSummary"] = s.stored.TaskSummary()
 	}
 	if client.NotifyWithin("_monkeyai/session/state", clientFilePayload(client.Context(), s.stored.ID, s.stored.Cwd, value), inlineContentBytes) {
 		return

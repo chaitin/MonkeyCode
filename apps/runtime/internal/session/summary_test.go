@@ -60,12 +60,12 @@ func TestSidebarStateKeepsTaskAndQueueSummaryWithoutDetails(t *testing.T) {
 		return read(sidebar)
 	}
 	large := strings.Repeat("任务正文", 20_000)
-	notice := write(store.StatePatch{"status": "idle", "tasks": []store.Task{{ID: "agent", Type: "agent", Status: "running", Subject: large}}, "files": []store.FileChange{{Path: "result.txt", Operation: "created"}}}, true)
+	notice := write(store.StatePatch{"status": "idle", "tasks": []store.Task{{ID: "agent", Type: "agent", Status: "running", Subject: large}, {ID: "proc", Type: "process", Status: "running"}}, "files": []store.FileChange{{Path: "result.txt", Operation: "created"}}}, true)
 	state := notice["state"].(map[string]any)
 	if state["expertId"] != "expert-first" || state["configurationRevision"] != float64(3) {
 		t.Fatalf("lost expert identity: %+v", state)
 	}
-	if state["status"] != "idle" || notice["finish"] != true || notice["taskSummary"].(map[string]any)["agentsRunning"] != true {
+	if state["status"] != "idle" || notice["finish"] != true || notice["taskSummary"].(map[string]any)["agentsRunning"] != true || notice["taskSummary"].(map[string]any)["processesRunning"] != true {
 		t.Fatalf("lost task state: %+v", notice)
 	}
 	for _, key := range []string{"tasks", "files", "plan", "resourcePreferences"} {
@@ -76,11 +76,11 @@ func TestSidebarStateKeepsTaskAndQueueSummaryWithoutDetails(t *testing.T) {
 	if encoded, _ := json.Marshal(notice); len(encoded) > 2048 {
 		t.Fatalf("summary contains body: %d bytes", len(encoded))
 	}
-	if listed := disk.List(); len(listed) != 1 || !listed[0].AgentsRunning {
+	if listed := disk.List(); len(listed) != 1 || !listed[0].AgentsRunning || !listed[0].ProcessesRunning {
 		t.Fatalf("list lost background agent: %+v", listed)
 	}
-	notice = write(store.StatePatch{"tasks": []store.Task{{ID: "agent", Type: "agent", Status: "completed", Subject: large}}}, false)
-	if summary := notice["taskSummary"].(map[string]any); summary["agentsRunning"] != false || summary["settled"] != true {
+	notice = write(store.StatePatch{"tasks": []store.Task{{ID: "agent", Type: "agent", Status: "completed", Subject: large}, {ID: "proc", Type: "process", Status: "running"}}}, false)
+	if summary := notice["taskSummary"].(map[string]any); summary["agentsRunning"] != false || summary["processesRunning"] != true || summary["settled"] != true {
 		t.Fatalf("lost task completion: %+v", notice)
 	}
 	notice = write(store.StatePatch{"expertId": "expert-next"}, false)
@@ -176,14 +176,14 @@ func TestSidebarActivityUpdatesWhenExistingTitleDoesNotChange(t *testing.T) {
 	}
 }
 
-func TestSidebarListDoesNotReviveAgentsAfterRestart(t *testing.T) {
+func TestSidebarListDoesNotReviveTasksAfterRestart(t *testing.T) {
 	dir := t.TempDir()
 	disk, err := store.NewStore(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := "2026-10-29T00:00:00Z"
-	_, err = disk.Create(&store.SessionInfo{ID: "s", Cwd: t.TempDir(), Mode: "auto", Status: "idle", CreatedAt: at, UpdatedAt: at, Tasks: &[]store.Task{{ID: "agent", Type: "agent", Status: "running"}}})
+	_, err = disk.Create(&store.SessionInfo{ID: "s", Cwd: t.TempDir(), Mode: "auto", Status: "idle", CreatedAt: at, UpdatedAt: at, Tasks: &[]store.Task{{ID: "agent", Type: "agent", Status: "running"}, {ID: "proc", Type: "process", Status: "running"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestSidebarListDoesNotReviveAgentsAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(reopened.FlushAll)
-	if listed := reopened.List(); len(listed) != 1 || listed[0].AgentsRunning {
+	if listed := reopened.List(); len(listed) != 1 || listed[0].AgentsRunning || listed[0].ProcessesRunning {
 		t.Fatalf("restarted agent is marked running: %+v", listed)
 	}
 }

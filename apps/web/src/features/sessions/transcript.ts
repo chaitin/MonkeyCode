@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 按独立修订合并交付和真实轮次，旧历史不覆盖新事实；文件改动增量按路径合并并独立记录修订，旧状态及向前翻页不回退文件清单，历史与重连仍读取完整快照；合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型、卡片预览和后台运行标记的跨窗口任务摘要，区分普通输入准备与插队占位，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
+ * [OUTPUT]: 按独立修订合并交付和真实轮次，旧历史不覆盖新事实；文件改动增量按路径合并并独立记录修订，旧状态及向前翻页不回退文件清单，历史与重连仍读取完整快照；合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型、卡片预览及命令、子代理运行标记的跨窗口任务摘要，区分普通输入准备与插队占位，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
  * [POS]: 名称映射独立于消息分页，拒绝旧快照覆盖新名称；会话状态的纯转换层；助手资源分片保留独立附件与设备身份；不发出请求或修改持久数据。
+ * 接受的任务快照恢复准确数量。任务详情失效时保留摘要，旧端未报告的命令状态回到未知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
@@ -10,7 +11,7 @@ import type { CanvasNodeReference, DeviceFileRef } from '@monkeyai/protocol'
 import { latestGoal, codePointLength } from '@monkeyai/protocol'
 import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
 import type { HistoryLoad, LoadedPage, LocalSubmission, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
-import { hasRunningAgents } from './attention.ts'
+import { runningTaskCounts } from './session-status.ts'
 import { mergeDeliveries } from './deliverables.ts'
 import type { SessionDeliveryNotification } from '@monkeyai/protocol'
 
@@ -421,7 +422,9 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     ...(currentConfig && state.context ? { context: { used: state.context.used, size: state.context.window } } : {}),
     ...(state.files && eventSeq >= (view.filesSeq ?? -1) ? { files: state.files, filesSeq: eventSeq } : {}),
     ...(state.plan ? { plan: state.plan as PlanEntry[] } : {}),
-    ...(state.tasks ? { tasks: state.tasks } : {}),
+    ...(state.tasks ? { tasks: state.tasks, tasksDeferred: undefined }
+      : notification.stateDeferred?.includes('tasks') || (view.tasksDeferred && notification.taskSummary)
+        ? { tasksDeferred: notification.taskSummary ?? {} } : {}),
     ...(state.taskSubjects && eventSeq >= (view.taskSubjectsSeq ?? -1) ? { taskSubjects: state.taskSubjects, taskSubjectsSeq: eventSeq } : {}),
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
@@ -432,10 +435,13 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
 
 export function summaryFromState(notification: SessionStateNotification): Partial<SessionSummary> | null {
   const { state } = notification
-  const agentsRunning = notification.taskSummary?.agentsRunning ?? (state.tasks ? hasRunningAgents(state) : undefined)
+  const counts = state.tasks && notification.taskSummary?.processesRunning === undefined ? runningTaskCounts(state.tasks) : undefined
+  const agentsRunning = notification.taskSummary?.agentsRunning ?? (counts && counts.agent > 0)
+  const processesRunning = notification.taskSummary?.processesRunning ?? (counts && counts.process > 0)
+  const taskChange = Boolean(state.tasks || notification.taskSummary || notification.stateDeferred?.includes('tasks'))
   // readAt 也算值得合并的字段：已读通知只带它，不然整条摘要会被当成无关内容丢掉。
   const card = state.card
-  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.readAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined && !Object.hasOwn(state, 'expertId') && !Object.hasOwn(state, 'goal') && notification.goalSummary === undefined && !Object.hasOwn(state, 'card')) return null
+  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.readAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && !taskChange && !Object.hasOwn(state, 'expertId') && !Object.hasOwn(state, 'goal') && notification.goalSummary === undefined && !Object.hasOwn(state, 'card')) return null
   const design = designFromPayload(state.capabilities?.design, notification.sessionId)
   return {
     ...(notification.goalSummary !== undefined ? { goalSummary: notification.goalSummary } : Object.hasOwn(state, 'goal') ? { goalSummary: summarizeGoal(state.goal) } : {}),
@@ -447,6 +453,8 @@ export function summaryFromState(notification: SessionStateNotification): Partia
     ...(design ? { design } : {}),
     ...(state.status ? { status: state.status } : {}),
     ...(agentsRunning === undefined ? {} : { agentsRunning }),
+    // 旧端只报告子代理。任务已变时清除上次从详情推断的命令状态。
+    ...(taskChange ? { processesRunning } : {}),
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
     ...(state.title === undefined ? {} : { title: state.title, titleSource: state.titleSource }),
@@ -487,7 +495,7 @@ const sliceBefore = (messages: ViewMessage[], id: string | undefined) => {
  * refresh 用最新页刷新尾部：从第一条重合的消息处截断，后面换成运行时的权威内容，对不上就整段替换。
  * 只有区间到最新时实时增量才直接进入 messages，其它情况下加载期间到达的正文只记"有新消息"。
  */
-export function applyPage(view: SessionView, page: SessionHistoryPage, mode: HistoryLoad, buffered: BufferedEvent[]): SessionView {
+export function applyPage(view: SessionView, page: SessionHistoryPage, mode: HistoryLoad, buffered: BufferedEvent[], includeTasks = true): SessionView {
   const info = page.session
   const loaded: LoadedPage = { older: page.olderCursor, newer: page.newerCursor, firstId: page.messages[0]?.id }
   const known = new Set(view.messages.map((m) => m.id))
@@ -583,7 +591,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     plan: (info.plan ?? []) as PlanEntry[],
     // 向前翻页不回放实时事件，旧页清单不能抹掉加载期间收到的新改动。
     ...(mode === 'older' && (view.filesSeq ?? -1) > page.eventSeq ? {} : { files: info.files ?? [], filesSeq: page.eventSeq }),
-    tasks: info.tasks ?? [],
+    ...(includeTasks ? { tasks: info.tasks ?? [], tasksDeferred: undefined } : {}),
     ...(info.taskSubjects && page.eventSeq >= (view.taskSubjectsSeq ?? -1) ? { taskSubjects: info.taskSubjects, taskSubjectsSeq: page.eventSeq } : {}),
     parent: info.parent,
     agent: info.agent,
@@ -596,15 +604,24 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     historyError: undefined,
     readingPreview: undefined,
     readingSupported: view.readingSupported || page.readingPage,
-    stateError: undefined,
+    stateError: !includeTasks && view.tasksDeferred ? view.stateError : undefined,
     newMessages: !atLatest && (view.newMessages || buffered.some((event) => event.type !== 'state' || event.value.finish)),
   }
 }
 
 const summarizeGoal = (goal: SessionView['goal']): SessionSummary['goalSummary'] => goal ? { status: goal.status, is_current: goal.is_current, state_version: goal.state_version } : null
 
-export function summaryFromPage(page: SessionHistoryPage): Partial<SessionSummary> {
+export function summaryFromPage(page: SessionHistoryPage, includeTasks = true): Partial<SessionSummary> {
   const info = page.session
   const design = designFromPayload(info.capabilities?.design, info.id)
-  return { ...(info.card ? { card: info.card } : {}), goalSummary: summarizeGoal(info.goal), expertId: info.expertId, configurationRevision: info.configurationRevision, title: info.title ?? '', status: info.status, agentsRunning: hasRunningAgents(info), updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
+  const counts = includeTasks ? runningTaskCounts(info.tasks ?? []) : undefined
+  return {
+    ...(info.card ? { card: info.card } : {}),
+    goalSummary: summarizeGoal(info.goal), expertId: info.expertId, configurationRevision: info.configurationRevision,
+    title: info.title ?? '', status: info.status, updatedAt: info.updatedAt,
+    ...(counts ? { agentsRunning: counts.agent > 0, processesRunning: counts.process > 0 } : {}),
+    ...(info.parent ? { parent: info.parent } : {}),
+    ...(info.agent ? { agent: info.agent } : {}),
+    ...(design ? { design } : {}),
+  }
 }

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖支持稳定消息定位的会话存储、客户端订阅、项目书签与工作区预览。
-// [OUTPUT]: 注册含后台运行标记、当前专家身份、版本和卡片预览的会话列表及草稿查询；远程历史通过会话出站投影补齐文件身份。 列表同步精简目标状态，供重连后的完成提醒判定。
+// [OUTPUT]: 注册含后台命令及子代理运行标记、当前专家身份、版本和卡片预览的会话列表及草稿查询；远程历史通过会话出站投影补齐文件身份。 列表同步精简目标状态，供重连后的完成提醒判定。
 // [POS]: App 的会话数据入口；会话订阅由 Registry 跟踪，文件预览先核对历史记录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -47,7 +47,7 @@ func (a *App) registerSessionReads() {
 	a.router.Handle("session/list", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
 		sessions := []any{}
 		for _, s := range a.store.List() {
-			meta := map[string]any{"status": s.Status, "createdAt": s.CreatedAt, "agentsRunning": s.AgentsRunning, "expertId": s.ExpertID, "configurationRevision": s.ConfigurationRevision}
+			meta := map[string]any{"status": s.Status, "createdAt": s.CreatedAt, "agentsRunning": s.AgentsRunning, "processesRunning": s.ProcessesRunning, "expertId": s.ExpertID, "configurationRevision": s.ConfigurationRevision}
 			meta["goalSummary"] = s.GoalSummary
 			if s.ReadAt != "" {
 				// 其他端看过这一轮的时间；客户端据此抑制未读，不需要认识是谁读的。

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 同会话多段引用的独立标签、完整提交与失败备份、原文导航与返回阅读位置、同任务专家切换、窗口设备目标、主/子会话文件和浏览器打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置；将默认关闭的摘要开关及全局反馈弹窗入口注入主、子会话转录视图。
+ * [INPUT]: 同会话多段引用的独立标签、完整提交与失败备份、原文导航与返回阅读位置、同任务专家切换、窗口设备目标、主/子会话文件和浏览器打开回调、会话投影、按类型统计的后台活动与共享活动行可见条件、设计画布、工作区面板和账号设置；将默认关闭的摘要开关及全局反馈弹窗入口注入主、子会话转录视图。
  * [OUTPUT]: 即时登记受控首次展示，关闭或新输入使异步准备失效；提供 SessionPage，批注修改交回原网页编辑框而不导航；会话标题旁提供带明确归属及当前对话搜索入口的工具菜单，关闭对话在对话栏右上角，所有工具通过 WorkspaceToolsPortal 接入壳层，SessionTools 在启用设计能力时保持普通工具挂载，挂载后回收创建交接以免旧页误回首页；运行中空输入回车按队列顺序逐条插队，已暂停或在途条目不参与；首条消息提交完成前禁用新发送与配置，继续展示上传进度；创建交接沿用实时投影，首条提交快于路由时也不重复读取历史，重开与重连仍刷新；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，普通工具开关不改变对话停靠位置，查看更多产物在对话右侧打开双列同款卡片；页面不再持有分栏和尺寸偏好；组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。 目标创建和控制保留在同一会话。
  * [POS]: 对话与媒体模型共用分类菜单，上下文用量与压缩也交给它，任务执行中只看不改；输入 /compact 与弹窗里的压缩共用同一动作。会话页面组合层；执行专家切换不卸载任务画布，设计专家实际写画布时每轮只自动展开一次，设计问答门禁仅约束设计执行器；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计专家的风格和设计系统入口不依赖任务类型。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 未协商通过的远程设计仅展示历史、审批与文件并可切回通用；普通执行保留输入，即使任务有画布也不查询本机设计服务；复用附件保留文件身份。
  * 消息复用与方向键召回共用正文、附件转换；仅最新区间且无待提交输入时提供已加载的输入历史。
@@ -10,6 +10,7 @@
  * 风格等待由保存选择直接完成，不补发排队或插队消息；没有等待工具时保留正常续发。
  * 原文引用下划线同时跟随草稿、队列与已发送消息；不改原文或选区。
  * 聊天与产物区共用同款卡片和菜单，只向当前输入框追加正文或设备附件，不覆盖草稿或自动发送。
+ * 输入框和页头共用任务清单的有效性。补读期间按最新摘要展示后台类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { connect, supportsBrowserAnnotations, supportsFileSelections, supportsMessageQuotes } from '@/services/acp'
@@ -61,7 +62,7 @@ import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { DesignProductionQuestion } from '@/pages/DesignProductionQuestion'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
-import { hasPendingStyleChoice, isDesignExecutor } from '@/features/sessions/session-status'
+import { hasPendingStyleChoice, isDesignExecutor, sessionTaskActivity } from '@/features/sessions/session-status'
 import { localGoesInChat, localSubmission, submissionUpload, userInputHistory, userMessageDraft } from '@/features/sessions/transcript'
 import { designPreferencesKey, designTaskFilePath, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
@@ -102,7 +103,11 @@ export function SessionPage() {
     ? { ...storedView, design: undefined, designPending: false }
     : storedView, [storedView, designUnavailable])
   const project = useProjects((s) => s.projects.find((project) => project.id === view?.projectId))
-  const known = useSessions((s) => s.sessions.some((x) => x.id === id))
+  const summary = useSessions((s) => s.sessions.find((x) => x.id === id))
+  const { tasks, tasksDeferred } = view ?? {}
+  const { agentsRunning, processesRunning } = summary ?? {}
+  const taskActivity = useMemo(() => sessionTaskActivity({ tasks: tasks ?? [], tasksDeferred }, { agentsRunning, processesRunning }),
+    [tasks, tasksDeferred, agentsRunning, processesRunning])
   const connected = useSessions((s) => s.ready)
   // 清理前捕获本次交接；首条回执可能早于路由，重连则重新判断。
   const entry = useRef<{ id: string; connected: boolean; creating: boolean } | null>(null)
@@ -258,7 +263,7 @@ export function SessionPage() {
     return (
       <div className="chat-page flex h-full flex-col">
         <PageHeader title={t('nav.newSession')} />
-        {(loadError || (ready && !known)) && <Empty className="flex-1">
+        {(loadError || (ready && !summary)) && <Empty className="flex-1">
           <EmptyHeader>
             <EmptyDescription>{t('session.notFound')}</EmptyDescription>
           </EmptyHeader>
@@ -290,7 +295,7 @@ export function SessionPage() {
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
     return <div className="chat-page flex h-full flex-col">
-      <SessionHeader session={view} projectName={project?.name} tools={tools} closeAction={<WorkspaceChatClose />} />
+      <SessionHeader session={view} taskDetailsPending={!taskActivity.counts} projectName={project?.name} tools={tools} closeAction={<WorkspaceChatClose />} />
       <DisconnectedBanner />
       <div className="chat-column flex items-center gap-2 px-4 py-3">
         <p role="status" className="text-sm text-muted-foreground">{t(view.pendingExpertSwitch ? 'session.expertSwitchPending' : 'design.remoteHistoryOnly')}</p>
@@ -338,8 +343,6 @@ export function SessionPage() {
   // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
   const awaitingUserChoice = Boolean(view.ask || view.question || showStyleCard)
   const switchExpert = (expertId: string) => { void setExpert(view.id, expertId).catch(error => toast.error(errorMessage(error))) }
-  // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表
-  const backgroundTasks = view.tasks.filter((task) => task.status === 'running').length
   const activity =
     view.ask
       ? 'awaitingApproval'
@@ -407,8 +410,8 @@ export function SessionPage() {
     await send(...input)
   }
   // 普通运行状态交给回复末尾；空槽抑制输入框重复文案，停止按钮独立保留，计划与等待提示优先。
-  const activitySlot = !running && backgroundTasks > 0
-    ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} />
+  const activitySlot = !running && taskActivity.status
+    ? <BackgroundActivity status={taskActivity.status} counts={taskActivity.counts} onClick={() => showSubagentList(true)} />
     : view.plan.length > 0
       ? <TaskProgress plan={view.plan} running={running} activity={activity} />
       : (activity === 'running' && hasReplyActivity(view)) || (view.newerCursor === null && view.queue?.inputStage)
@@ -547,7 +550,7 @@ export function SessionPage() {
     </div>
   </>
 
-  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)}
+  const sessionHeader = <SessionHeader session={view} taskDetailsPending={!taskActivity.counts} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)}
     tools={tools} closeAction={<WorkspaceChatClose />} />
 
   return (

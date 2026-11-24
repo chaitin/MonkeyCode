@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 列表查询、连接代次、设计负载转换与摘要读写入口。
- * [OUTPUT]: 提供含专家身份与后台运行标记的会话摘要增删改与合并读取，重放读取期间的变更并按配置版本保护专家身份；创建回执仅补缺项。 精简目标状态按持久版本合并。
+ * [OUTPUT]: 提供含专家身份与命令、子代理运行标记的会话摘要增删改与合并读取，重放读取期间的变更并按配置版本保护专家身份；创建回执仅补缺项。 精简目标状态按持久版本合并。
  * [POS]: 侧栏列表同步边界；并发读取共用请求，断线与账号切换丢弃旧快照。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,6 +26,7 @@ function fromList(s: SessionInfo): SessionSummary {
     ...(meta?.titleSource === 'user' || meta?.titleSource === 'agent' || meta?.titleSource === 'prompt' ? { titleSource: meta.titleSource } : {}),
     status: (meta?.status ?? 'idle') as SessionStatus,
     goalSummary: meta?.goalSummary as SessionSummary['goalSummary'],
+    ...(typeof meta?.processesRunning === 'boolean' ? { processesRunning: meta.processesRunning } : {}),
     ...(typeof meta?.agentsRunning === 'boolean' ? { agentsRunning: meta.agentsRunning } : {}),
     ...(typeof meta?.createdAt === 'string' ? { createdAt: meta.createdAt } : {}),
     updatedAt: s.updatedAt ?? '',
