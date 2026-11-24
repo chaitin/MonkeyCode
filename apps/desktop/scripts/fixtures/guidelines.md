@@ -6,6 +6,8 @@
 
 - `browser-local-files.ts`：真实内核验证工作目录及 /tmp 文件、相对资源、工具交互与读取；越界图片/脚本/iframe 和临时目录符号链接被拦截；旧内核只验文件及 CDP 读取，现代内核另外验证点击和截图。
 
+- `browser-mention-peer.ts`、`browser-mention-runner.mjs`：独立 Electron 配置与测试版 Chrome 共用浏览器服务，核对同名订单与断线行为。
+
 - `browser-tabs.ts`：真实现代与 Electron 22 内核在设备工作台内验证普通链接、脚本与 rel=opener 回调、具名登录、POST 原文、自关闭通知、重复回收及退出后页签恢复；旧内核保留原生弹窗。
 
 - `server-certificates.ts`：真实私服响应验证停止消费时有界缓存，恢复后正文完整，取消与图片拒绝/超限立即断连；本机/设备工作台覆盖私服图片、HTTPS/WSS、名称兼容、同源刷新及切换隔离；其他请求保留系统验证。

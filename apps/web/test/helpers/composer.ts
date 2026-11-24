@@ -10,6 +10,7 @@ import * as composerHistory from '../../src/features/sessions/composer-history.t
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as errors from '../../src/shared/errors.ts'
+import * as browserMentions from '../../src/features/sessions/browser-mentions.ts'
 import * as mentionQuery from '../../src/features/sessions/mention-query.ts'
 import * as mentionSearch from '../../src/features/sessions/mention-search.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
@@ -85,6 +86,8 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
     './ComposerMenu': { ComposerMenu: 'ComposerMenu' },
     './SkillCommandMenu': { SkillCommandMenu: 'SkillCommandMenu' },
     './FileMentionMenu': { FileMentionMenu: 'FileMentionMenu' },
+    '@/services/browser': { browserMentions: async () => [] },
+    './browser-mentions': browserMentions,
     './mention-query': mentionQuery,
     './mention-search': mentionSearch,
     '@/entities/image-preview/BrowserAnnotationAttachment': { BrowserAnnotationAttachment: 'BrowserAnnotationAttachment' },

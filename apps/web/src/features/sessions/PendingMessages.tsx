@@ -19,6 +19,7 @@ import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
+import { browserDisplay } from './browser-mentions'
 import { MessageQuoteCard } from './MessageQuote'
 import type { LocalSubmission } from './types'
 import { formatBytes } from '@/shared/bytes'
@@ -69,7 +70,7 @@ export function PendingMessages({ sessionId, queue, local, creationPreview, erro
   const upload = local && submissionUpload(local)
   return <section className="pending-messages" aria-label={t('session.queue.title')}>
     {local && <div className="pending-item" role="status"><Spinner className="size-3" /><div className="pending-content">
-      <p className="pending-text">{local.text || local.attachments.map(file => file.name).join(' · ')}</p>
+      <p className="pending-text">{browserDisplay(local.text) || local.attachments.map(file => file.name).join(' · ')}</p>
       <span className="pending-state">{upload ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { ...upload, sent: formatBytes(upload.sent), total: formatBytes(upload.total) }) : t('session.queue.submitting')}</span>
     </div></div>}
     {messages.length > 0 && <div className="pending-header">
@@ -96,7 +97,7 @@ export function PendingMessages({ sessionId, queue, local, creationPreview, erro
           <ListDropIndicator placement={reorder.placement(message.id)} />
           <span className="pending-grip" draggable={handle.draggable} title={t('session.queue.reorderHint')} aria-hidden="true">{submitting ? <Spinner className="size-3" /> : <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />}</span>
           <div className="pending-content">
-            {message.text && <p className="pending-text" title={message.text}>{message.text}</p>}
+            {message.text && <p className="pending-text" title={browserDisplay(message.text)}>{browserDisplay(message.text)}</p>}
             {(quotes.length > 0 || message.attachments.length > 0) && <div className="pending-files composer-attachments attachment-grid">
               {quotes.map((quote, index) => <div key={'quote:' + index}><MessageQuoteCard compact quote={quote} onViewSource={onViewQuoteSource} /></div>)}
               {message.attachments.map(file => <span key={file.path} className="attachment-card" data-attachment-kind={file.browserAnnotation ? 'annotation' : file.isImage ? 'image' : 'file'} title={file.name}>

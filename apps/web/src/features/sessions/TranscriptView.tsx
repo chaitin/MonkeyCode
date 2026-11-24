@@ -56,6 +56,7 @@ import { messageDeliveries } from './deliverables'
 import { isPendingImageGeneration, turnImageGroups } from './generated-image'
 import { turnVideoGroups } from './generated-video'
 import { localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
+import { browserDisplay } from './browser-mentions'
 import { mentionSegments } from './mention-query'
 import { parseUserMarkdown, type UserMarkdownInline } from './user-markdown'
 import { usePrefs } from '@/shared/prefs/store'
@@ -811,7 +812,7 @@ export function UserMessage({ sessionId, id, arrivalId, parts, quote, quotes, on
   const fileParts = visible.filter((part): part is FilePart => part.type === 'file')
   const attachedQuotes = messageQuotes({ quote, quotes })
   const hasAttachments = Boolean(nodes.length || fileParts.length || attachedQuotes.length)
-  const text = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).body] : []).filter(Boolean)
+  const text = visible.flatMap(part => part.type === 'text' ? [browserDisplay(splitDesignPreference(part.text).body)] : []).filter(Boolean)
   const hasChips = Boolean(template || preferenceTags.length)
   return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}${hasAttachments ? ' w-full' : ''}`} data-message-id={id} data-role="user" data-message-arrival={arrivalId}>
     {hasChips && <div className="flex max-w-full flex-col items-end gap-1">

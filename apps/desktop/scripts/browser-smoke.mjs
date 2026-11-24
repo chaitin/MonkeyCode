@@ -21,6 +21,7 @@ import { browserExtensionId } from '../src/main/browser/native-registration.ts'
 import { BROWSER_EXTENSION_TOOL_NAMES } from '@monkeyai/protocol/browser'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
+const mentionMode = process.argv.includes('--mentions')
 const require = createRequire(join(root, 'apps/browser-extension/package.json'))
 const { build } = require('esbuild')
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform]
@@ -118,6 +119,10 @@ const site = createServer((req, res) => {
   }
   if (req.url === '/submit') { submissions++; res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ submissions })); return }
   if (req.url === '/popup') { res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Popup fixture</title><h1>Popup opened</h1>'); return }
+  if (mentionMode && ['/orders/123', '/orders/456'].includes(req.url)) {
+    const count = !req.headers.cookie?.includes('session=fixture') ? 12 : req.url.endsWith('123') ? 48 : 71
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<title>订单详情</title><p>订单数量：' + count + '</p>'); return
+  }
   if (req.url === '/account') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<title>Account</title><h1>' + (req.headers.cookie?.includes('session=fixture') ? 'Signed in as Fixture User' : 'Not signed in') + '</h1>'); return }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'session=fixture; HttpOnly; SameSite=Lax; Path=/' }).end(`<!doctype html><html><head><title>MonkeyAI browser fixture</title></head><body style="font:20px system-ui;padding:40px;min-height:1600px"><h1>Order form</h1><label>Order number <input aria-label="Order number" value="OLD"></label><button id="submit">Submit order</button><p id="result">No submissions</p><label>Password <input type="password" aria-label="Password" value="private-test-value"></label><div id="shadow"></div><iframe name="same" src="/frame/same" style="margin:30px;border:5px solid;width:650px;height:330px"></iframe><iframe name="cross" src="http://localhost:${site.address().port}/frame/cross" style="margin:25px;border:7px solid;width:650px;height:220px"></iframe><p id="shadow-result">Shadow idle</p><button onclick="document.querySelector('iframe[name=cross]').contentWindow.focus()">Focus cross frame</button><button onclick="document.querySelector('input[type=password]').focus()">Focus password</button><input aria-label="Redirecting input" onfocus="document.querySelector('iframe[name=cross]').contentWindow.focus()"><button onclick="document.querySelector('#dialog-result').textContent=confirm('Confirm fixture change?')?'Accepted':'Dismissed'">Open confirm</button><button onclick="document.querySelector('#dialog-result').textContent=prompt('Fixture text?','initial')||'Cancelled'">Open prompt</button><button onclick="window.open('/popup','_blank')">Open popup</button><p id="dialog-result">No dialog</p><label>Upload file<input type="file" aria-label="Upload file" style="display:none" onchange="const form=new FormData();form.append('file',this.files[0]);fetch('/upload',{method:'POST',body:form}).then(r=>r.json()).then(r=>document.querySelector('#upload-result').textContent=r.ok?'Upload verified':'Upload failed')"></label><p id="upload-result">No upload</p><script>document.querySelector('#submit').onclick=async()=>{const r=await fetch('/submit').then(r=>r.json());document.querySelector('#result').textContent='Submitted '+r.submissions+' order: '+document.querySelector('input').value;};const shadow=document.querySelector('#shadow').attachShadow({mode:'closed'});shadow.innerHTML='<button>Shadow action</button><input aria-label="Shadow value">';shadow.querySelector('button').onclick=()=>document.querySelector('#shadow-result').textContent='Shadow clicked';</script></body></html>`)
 })
@@ -126,7 +131,9 @@ const url = `http://127.0.0.1:${site.address().port}/`
 assert.match(await (await fetch(url)).text(), /MonkeyAI browser fixture/, 'fixture HTTP endpoint is reachable')
 const bridge = new NativeBrowserBridge(helper)
 const operations = new BrowserOperationStore(join(directory, 'operations'))
-const service = new BrowserService(bridge, () => operations)
+const mentionRunner = mentionMode ? await import('./fixtures/browser-mention-runner.mjs') : null
+const mentionPeer = await mentionRunner?.startMentionPeer(build, directory, url + 'orders/123')
+const service = new BrowserService(bridge, () => operations, undefined, undefined, mentionPeer)
 await bridge.start(); await service.start()
 const descriptor = service.activateRuntime('test-account')
 service.register({ sessionId: 'test-session', mode: 'auto', enabled: true, tools: BROWSER_EXTENSION_TOOL_NAMES, supportsImages: true })
@@ -169,6 +176,9 @@ try {
     else if (BROWSER_EXTENSION_TOOL_NAMES.includes(name)) exercisedTools.add(name)
     return envelope.result
   }
+  if (mentionRunner) {
+    await mentionRunner.verifyLiveMentions({ service, scope: { accountId: 'test-account', sessionId: 'test-session' }, tool, until, bridge, url, open: url => cdp.call('Target.createTarget', { url }) })
+  } else {
   // A tab is listed and taken on first use; nothing is shared by hand.
   const tab = await until(async () => (await tool('browser_tabs', {})).structuredContent.data.find(item => item.url === url && item.revision === 0), 'fixture tab listed')
   await tool('browser_wait', { tabId: tab.id, condition: 'text', value: 'Order form', timeoutMs: 3000 })
@@ -391,6 +401,7 @@ try {
     verified.push('any tab in the browser is listed and taken on first use')
   }
   console.log(JSON.stringify({ passed: true, submissions, observedNodes: current.nodes.length, artifacts, verified }, null, 2))
+  }
 } catch (error) {
   console.error(stderr)
   const tab = service.state({ accountId: 'test-account', sessionId: 'test-session' }).tabs.filter(tab => tab.state === 'ready').at(-1)
@@ -413,7 +424,7 @@ try {
 finally {
   cdp?.close()
   if (browser && browser.exitCode === null) { const exited = once(browser, 'exit'); browser.kill(); const timer = setTimeout(() => browser.kill('SIGKILL'), 2000); await exited; clearTimeout(timer) }
-  await service.close(); await bridge.stop()
+  await service.close(); await bridge.stop(); await mentionPeer?.close()
   site.closeAllConnections(); await new Promise(resolve => site.close(resolve))
   if (registryKey) execFileSync('reg.exe', ['DELETE', registryKey, '/f'])
   rmSync(directory, { recursive: true, force: true })
