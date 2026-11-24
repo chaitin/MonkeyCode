@@ -78,7 +78,7 @@ const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target) ?? 
 
 ## 6.4 手机端只能走「测试包」路径
 
-手机端 `oem:apply` 会写 tracked 文件（见 04 §4.6），因此**不能**与 `release-gate` 共存。
+手机端 `oem:apply` 会写 tracked 文件（见 04 §4.0），因此**不能**与 `release-gate` 共存。
 
 两种处理：
 
@@ -177,14 +177,11 @@ cd ../.. && node scripts/oem.mjs restore --target mobile
 | `apps/web/src/features/auth/servers.ts` | `DEFAULT_SERVER_URL` 读注入值 | D6 |
 | `apps/web/src/entities/branding/merge.ts` | **新增**：三态合并（含服务端内置默认集合判定） | 00 §1.3 |
 | `apps/web/src/entities/branding/useBranding.ts` | 改为调用 `mergeBranding`，恒返回非空 | 00 §1.3 |
-| `apps/web/src/entities/branding/BrandLogo.tsx` | 接受构建期 Logo；接上 `winkLogo` | 03 §D1.1 |
+| `apps/web/src/entities/branding/BrandLogo.tsx` | 接受构建期 Logo（后续素材方案） | 03 §D1.1 |
 | `mobile/src/api/branding.ts` | `parseBranding` 增加 `logo_url`（只解析，不下载） | 04 §4.4 |
 | `mobile/src/oem/branding-store.ts` | **新增**：产品名/团队名/Logo 三态 store + Logo 落盘缓存 | 04 §4.4 |
 | `mobile/src/store/account-groups.ts` | 团队名回落从 host 改为 OEM 团队名 | 04 §4.4 |
-| `apps/web/src/shared/support/SupportContacts.tsx` | 有 OEM 支持信息时渲染受限 Markdown | D7 |
-| `apps/web/src/shared/support/OemSupportMarkdown.tsx` | 新增：独立 customId 的受限渲染 | D7 |
-| `mobile/src/screens/SettingsScreen.tsx` | 新增联系方式分区；有支持信息时隐藏「加入交流群」 | 04 §4.6 |
-| `mobile/src/oem.ts` | 新增：`OEM_SUPPORT`（按语言取 zh/en） | 04 §4.6 |
+| UpdatesSection.tsx | 仅默认包显示整个联系区域；保留反馈弹窗 | D7 |
 | `apps/desktop/scripts/windows-installer.nsh` | `:291` 改 `!include` + 变量 | D4 |
 | `apps/desktop-win7/build/installer.nsh` | `:17` 同上 | D4 |
 | `apps/desktop/scripts/installer-fixtures.test.mjs` | `:83` 断言改变量 | D4 |

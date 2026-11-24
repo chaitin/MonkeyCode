@@ -1,6 +1,6 @@
 # 客户端 OEM 定制：总览
 
-> 配置更新：本总览记录旧方案；当前字段、主题 schema 与联系区域行为见 [v2 契约](02-PROFILE-CONTRACT.md#当前构建契约v2)。
+> 配置示例采用 [品牌契约 v2](02-PROFILE-CONTRACT.md)，主题能力由目标客户端随版本固定。
 
 > 2026-11-23 · 把本目录[十份分册](README.md)压缩成一份可通读的总览；分册内容不做删改，两者有冲突时以分册为准。
 > 这是**方案**，不是完成记录；实施状态以各分册正文标注为准。所有结论来自静态阅读源码，未做真机验证、未实际出包。
@@ -11,7 +11,7 @@
 
 | 链路 | 决定什么 | 何时生效 | 谁能改 |
 |---|---|---|---|
-| **构建期固化**（`oem/<id>/` profile） | 图标、应用显示名、安装器名、托盘、启动页、默认服务器地址、更新源、锁定开关、技术支持信息 | 打包时写进安装包 | 只能重打包 |
+| **构建期固化**（`oem/<id>/` profile） | 图标、应用显示名、安装器名、托盘、启动页、默认服务器地址、更新源、锁定开关 | 打包时写进安装包 | 只能重打包 |
 | **运行期下发**（`GET /api/auth/v1/branding`） | 应用内产品名、团队名、Logo | 登录前后读服务端 | 部署方改配置 |
 
 一句话：**图标、名字、安装器、更新源这些「系统能看到的东西」只能构建期定；界面里的产品名、团队名、Logo 交给服务端。**
@@ -35,7 +35,7 @@ oem/<id>/brand.json + 素材
 
 > 分册：[01-CONTENT-INVENTORY.md](01-CONTENT-INVENTORY.md)
 
-### 1.1 可定制（14 项）
+### 1.1 可定制（13 项）
 
 | # | 内容 | 桌面 | 手机 | 运行期可覆盖 |
 |---|---|---|:--:|---|
@@ -43,14 +43,13 @@ oem/<id>/brand.json + 素材
 | A2 | 应用显示名（启动器 / Finder / 菜单） | 三者 | 三端 | 否 |
 | A3 | 安装器名（安装、卸载、快捷方式） | NSIS 26 种安装语言 | — | 否 |
 | A4 | 托盘图标与提示 | 三平台 | — | 否 |
-| A5 | 启动页（图标 + 名称 + 标语） | 无独立启动页 | 三端 | 否 |
+| A5 | 启动页（图标 + 名称） | 无独立启动页 | 三端 | 否 |
 | A6 / A7 | 应用内产品名 / 团队名 | 构建期值 | 构建期值 | **是**（服务端，见 [§1.3](#13-运行期链路先显示构建期值服务端有值再覆盖)） |
 | A8 / A9 | 默认强调色 / 背景图 | 是 | 是 | 是（服务端 / 用户，受锁） |
 | A10 | 锁定开关（禁止用户改外观） | 是 | 是 | 否 |
 | A11 | 应用内 Logo | 构建期值 | 构建期值 | **是**（服务端，见 [§1.3](#13-运行期链路先显示构建期值服务端有值再覆盖)） |
 | A12 | 默认服务器地址（登录页预填） | 是 | 是 | 是（用户可改，历史优先） |
 | A13 | 客户端更新源 | 是 | 是 | 否（仅环境变量例外） |
-| A14 | 技术支持联系方式（受限 Markdown） | 是 | 是 | 否 |
 
 ### 1.2 明确不做（改了会连带崩一串）
 
@@ -113,11 +112,10 @@ oem/<id>/brand.json + 素材
 | 构建期团队名 | `defaultBranding` 返回 `workspaceName: oem.team[...]` | `mobile/src/oem.ts:69` 的 `oemTeam()` 已就绪，**但界面没接** |
 | 服务端团队名 | 有，但没有回落 | `account-groups.ts` 有，失败时回落到 **host 字符串**，不是 OEM 团队名 |
 | 构建期 Logo | **没有**：`BrandLogo.tsx` 硬编码 `@monkeyai/ui/assets/logo.png`，与 profile 无关 | **没有**：`splash-icon.png` 是独立 tracked 文件，OEM 脚本不写它 |
-| `winkLogo` | 声明在 `oem.ts:16`，`BrandLogo` 从未读取 | 未使用 |
 
 这一轮实际要补的：
 
-- **桌面**：`useBranding.ts` 的三字段合并（含内置默认集合判定）；`BrandLogo` 接受构建期 Logo 并接上 `winkLogo`。
+- **桌面**：`useBranding.ts` 的三字段合并（含内置默认集合判定）；`BrandLogo` 接受构建期 Logo 。
 - **手机**：`parseBranding` 扩展 `logo_url`；新增与 `account-groups` 同构的品牌 store；应用内产品名按三态取值；`accountTeamName` 的最后一档从 host 改为 OEM 团队名。
 - **构建侧**：`oem:apply` 要把 profile 的 Logo 写到两端各自的读取路径（见 [03 §D1.1](03-DESKTOP-INJECTION.md#d11-构建期-logo-与-winklogo)、[04 §4.4](04-MOBILE-INJECTION.md#44-m4react-native-js-层)）。
 
@@ -147,29 +145,38 @@ profile 是**要交付的资产**，因此入库；`generated/` 全部由脚本�
 
 ### 2.2 `brand.json`
 
-```jsonc
+```json
 {
-  "schema": 1,
-  "id": "bankx",
-  "names":   { "zh": "某某银行办公", "en": "BankX Work" },
-  "tagline": { "zh": "企业级 AI 办公工作台", "en": "Enterprise AI Workbench" },
-  "team":    { "zh": "某某银行", "en": "BankX" },
-  "server":  { "url": "https://ai.bankx.example" },
-  "update":  { "url": "https://updates.bankx.example/monkeyai" },
-  "support": { "zh": "**技术支持**…", "en": "**Support**…" },
-  "accent": "#1F5FA9",
-  "background": { "file": "background.webp", "opacity": 20, "blur": 3 },
-  "logo": { "file": "logo.png" },
-  "allowUserAccent": false,
-  "allowUserBackground": false,
-  "winkLogo": false,
-  "identity": { "inherit": true }
+  "schema": 2,
+  "id": "chaitin-tavern",
+  "names": {
+    "zh": "长亭酒肆",
+    "en": "Changting Tavern"
+  },
+  "team": {
+    "zh": "长亭",
+    "en": "Changting"
+  },
+  "server": {
+    "url": "https://work.chaitin.net"
+  },
+  "update": {
+    "url": null
+  },
+  "theme": {
+    "accent": "#A67C00",
+    "background": {
+      "file": "background.webp",
+      "opacity": 22,
+      "blur": 2
+    },
+    "allowUserAccent": false,
+    "allowUserBackground": true
+  }
 }
 ```
 
-校验分两级：基础（可解析、id 与目录一致、必填与类型、字符集与长度）+ `--strict`（hex 合法、素材规格与体积、
-NSIS 敏感字符、URL 规则、support 语法白名单）。`names` 禁止双引号、`$`、花括号与换行——
-NSIS 的 `LangString` 用双引号包裹，`$` 是转义前缀。
+基础校验即检查整个 theme 对象，拒绝未知字段；严格校验还会读取主题素材并检查地址。完整字段与约束见 [02 §2.2–2.4](02-PROFILE-CONTRACT.md)。
 
 ### 2.3 CLI
 
@@ -213,12 +220,12 @@ node scripts/oem.mjs list
 | 层 | 手段 | 输出 |
 |---|---|---|
 | D1 Web | Vite `define`（标量）+ `emitFile`（背景图 1.4 MB 不能塞进 define） | `apps/web/dist/oem/background.webp` |
-| D2 主进程 | electron-vite `define`，只传名称/标语/团队 | `out/main` |
+| D2 主进程 | electron-vite `define`，只传名称/团队 | `out/main` |
 | D3 打包配置 | `js-yaml` 读原 YAML → 结构化替换 → 写副本，`--config` 指向它 | `generated/<id>/desktop/electron-builder.yml` |
 | D4 安装器 | NSH `!include` + 两个 `!define`，复用现有 26 语言宏 | `nsis/brand-installer.nsh` |
 | D5 图标 | `scripts/brand.mjs --source --out` | `icons/`（含托盘 18/36） |
 | D6 更新源 | 打包期 + 运行期两条 | `app-update.yml` 与内存 feed |
-| D7 联系卡片 | `SupportContacts` 内部判断，命中则渲染受限 Markdown | — |
+| D7 设置 → 更新 | 仅 default 渲染整个「联系我们」分区；不改反馈入口 | — |
 
 ### 3.1 一处改，五处跟随
 
@@ -278,7 +285,6 @@ node scripts/oem.mjs list
 | 品牌背景塞进 `prefs.customBackground` | `sanitize()` 每次启动静默丢弃，「设置了重启就没」 | 新增独立字段 `brandBackground`，不走 `isCustomBackground` 校验 |
 
 锁定开关**两端都不经过服务端**：这是构建决策。否则客户可以拿通用包 + 改服务器配置绕过去。
-技术支持信息同理——它是客户对外的服务承诺，不该被部署方改掉。
 
 ## 6. 打包与 CI
 
@@ -513,7 +519,7 @@ nginx 需在现有 catch-all 之前插一段 `location ^~ /api/v1/updates/`（`p
 | 7 | 把 `update.url` 当完整文件地址 → 永远收不到更新 | 必须是目录；沿用 `updateFeedUrl` 拼接 |
 | 8 | 只写 `app-update.yml` 不传运行时 override → 运维设了环境变量就静默指向别处 | 两处都写 |
 | 9 | `server.url` 覆盖历史地址 → 换环境验证被拨回 | 只改「无历史」那一档 |
-| 10 | support 里写 `mailto:` / `tel:` → 桌面点了没反应（`openExternal` 只放行 http(s) 且吞错误） | 构建期拒绝 |
+| 10 | profile 使用了目标版本尚不支持的主题键 | 构建时用本版本的主题 schema 拒绝 |
 | 11 | 给 profile 独立 Bundle ID 却没动 `productName` / 数据目录 → 同机互删文件 | 要么一起改，要么明确不共存 |
 | 12 | 改了 Bundle ID 但没改 `MAC_RELEASE_REQUIREMENT` → 发行验证必然失败 | 见 [§9](#9-按-profile-独立-bundle-id评估未实施) |
 
@@ -542,7 +548,7 @@ nginx 需在现有 catch-all 之前插一段 `location ^~ /api/v1/updates/`（`p
 | P2 | 桌面 Web 注入 + 默认外观与锁定 + **三态合并（名称/团队名/Logo）** | 设置页控件随 flag 显隐；服务端未配品牌时显示构建期值 |
 | P3 | Android 最小集 | 启动器名称与图标正确 |
 | P4 | iOS + HarmonyOS | 出 IPA / HAP |
-| P4.5 | 技术支持 Markdown | 空值时与现在逐像素一致 |
+| P4.5 | 设置页按构建品牌显示联系区域 | 定制包隐藏整个分区，默认包与反馈入口保持原样 |
 | P5 | 手机品牌背景、Logo、锁定开关、三态品牌 store | 真机确认；服务端未配品牌时显示构建期值 |
 | P6 | 门禁 G2–G5 / W1–W3 | `pnpm check` 绿 |
 | P7 | CI 手动触发入口 | 出一个完整 profile |
@@ -579,7 +585,6 @@ nginx 需在现有 catch-all 之前插一段 `location ^~ /api/v1/updates/`（`p
 | 4 | OEM 签名路线 S1/S2/S3？ | S1（只出验收包） |
 | 5 | Win7 兼容版纳入 OEM？ | 只支持强调色 |
 | 6 | 客户是否自建更新源？ | 沿用公司统一更新根 |
-| 7 | 技术支持信息只放设置页？ | 只放；反馈弹窗保留内置卡片 |
 | 8 | 客户端更新是否强制要求签名信封？ | OEM 包强制；现网包允许退回无签名源 |
 | 9 | 信封签名密钥全局一把还是每品牌一把？ | 全局一把 + keyId 轮换，品牌靠 payload 字段隔离 |
 | 10 | 信封有效期？ | 400 天，随每次发布刷新 |
@@ -604,7 +609,7 @@ nginx 需在现有 catch-all 之前插一段 `location ^~ /api/v1/updates/`（`p
 | 文件 | 内容 |
 |---|---|
 | [01-CONTENT-INVENTORY](01-CONTENT-INVENTORY.md) | 可定制清单、注入时机、明确不做的项、硬编码分布 |
-| [02-PROFILE-CONTRACT](02-PROFILE-CONTRACT.md) | 目录布局、`brand.json` 字段与校验、CLI 契约、地址语义、support 语法白名单 |
+| [02-PROFILE-CONTRACT](02-PROFILE-CONTRACT.md) | 目录布局、`brand.json` 字段与校验、CLI 契约、地址语义、主题 schema 与默认值 |
 | [03-DESKTOP-INJECTION](03-DESKTOP-INJECTION.md) | 桌面 D1–D7 逐层落地 |
 | [04-MOBILE-INJECTION](04-MOBILE-INJECTION.md) | 手机 M1–M4 逐层落地 |
 | [05-DEFAULT-APPEARANCE](05-DEFAULT-APPEARANCE.md) | 优先级链、`custom` 通道、锁定传播 |

@@ -6,7 +6,7 @@
 
 **按目标客户端版本选择契约**：从该客户端的发布标签读取 [主题 JSON Schema](../../../oem/schemas/theme-v1.schema.json)。当前源码固定消费 v1，构建不会联网获取最新 schema，也不允许 profile 自行声明支持新字段。今后扩展主题时新增 schema 版本并在支持它的客户端切换；不要回改已发布的 schema。可以用标准 JSON Schema 工具单独校验 `brand.json` 的 `theme` 对象，也可以运行 `node scripts/oem.mjs verify --brand <id> --strict` 校验整份配置与素材。
 
-以下为 v1 研究记录；与以上契约冲突处不再适用于当前构建。
+下文的配置示例均为可直接校验的 v2 输入；生成清单和运行时常量不是 profile 格式。
 
 > 依赖：无。下游 03、04、05、06、07 全部消费本文定义的文件与命令。
 
@@ -34,50 +34,51 @@ oem/
 
 ## 2.2 `brand.json`
 
-```jsonc
+```json
 {
-  "schema": 1,
-  "id": "bankx",
-  "names":  { "zh": "某某银行办公", "en": "BankX Work" },
-  "tagline":{ "zh": "企业级 AI 办公工作台", "en": "Enterprise AI Workbench" },
-  "team":   { "zh": "某某银行", "en": "BankX" },
-  "server": { "url": "https://ai.bankx.example" },
-  "update": { "url": "https://updates.bankx.example/monkeyai" },
-  "support": {
-    "zh": "**技术支持**\n\n| 渠道 | 联系方式 |\n|---|---|\n| 电话 | 400-000-0000 |\n| 邮箱 | support@bankx.example |\n| 工单 | [提交工单](https://support.bankx.example) |",
-    "en": "**Support**\n\n| Channel | Contact |\n|---|---|\n| Phone | +86 400-000-0000 |\n| Email | support@bankx.example |"
+  "schema": 2,
+  "id": "chaitin-tavern",
+  "names": {
+    "zh": "长亭酒肆",
+    "en": "Changting Tavern"
   },
-  "accent": "#1F5FA9",
-  "background": { "file": "background.webp", "opacity": 20, "blur": 3 },
-  "logo": { "file": "logo.png" },
-  "allowUserAccent": false,
-  "allowUserBackground": false,
-  "winkLogo": false,
-  "identity": { "inherit": true }
+  "team": {
+    "zh": "长亭",
+    "en": "Changting"
+  },
+  "server": {
+    "url": "https://work.chaitin.net"
+  },
+  "update": {
+    "url": null
+  },
+  "theme": {
+    "accent": "#A67C00",
+    "background": {
+      "file": "background.webp",
+      "opacity": 22,
+      "blur": 2
+    },
+    "allowUserAccent": false,
+    "allowUserBackground": true
+  }
 }
 ```
 
 | 字段 | 类型 | 必填 | 语义 | 约束 |
 |---|---|:--:|---|---|
-| `schema` | number | ✓ | 契约版本 | 当前只接受 `1` |
-| `id` | string | ✓ | profile 标识 | `^[a-z0-9][a-z0-9_-]*$`，且等于目录名 |
-| `names.zh` / `names.en` | string | ✓ | 应用显示名 | 1–32 字符；不得含 `"`、`$`、`{`、`}`、换行 |
-| `tagline.zh` / `tagline.en` | string | | 启动页标语 | 0–48 字符，同上字符限制 |
-| `team.zh` / `team.en` | string | | 应用内团队名的构建期值 | 0–64 字符；空串表示未指定，此时界面隐藏团队名 |
-| `server.url` | string \| null | | 默认服务器地址，登录页预填 | HTTPS（或 `http` + 本机回环）；无凭据、查询、片段；末尾不留斜杠；null 表示不预填 |
-| `update.url` | string \| null | | 客户端更新服务根目录 | HTTPS（或 `http` + 本机回环）；无凭据、查询、片段；**不得**带 `release*.json` 文件名；null 表示沿用环境变量 |
-| `support.zh` / `support.en` | string | | 技术支持联系方式（Markdown） | 每种语言 ≤ 8 KiB；只允许受限语法子集（见 2.8）；`support` 为 null 或字段缺失/空串时沿用内置联系卡片 |
-| `accent` | string \| null | | 强调色 | `^#[0-9a-fA-F]{6}$`；null 表示不指定 |
-| `background.file` | string | | 背景图文件名 | 必须位于同目录；扩展名 `.webp` / `.png` / `.jpg` |
-| `background.opacity` | number | | 背景不透明度（百分比） | 0–100，默认 25 |
-| `background.blur` | number | | 模糊半径（px） | 0–20，默认 3 |
-| `logo.file` | string | | 应用内 Logo 文件名 | 必须位于同目录，`.png`；规格见 2.3.1；null 或缺失时由 `icon-1024.png` 派生 |
-| `allowUserAccent` | boolean | ✓ | 是否允许用户在设置里改强调色 | — |
-| `allowUserBackground` | boolean | ✓ | 是否允许用户改背景 | — |
-| `winkLogo` | boolean | | 应用内 Logo 是否保留悬停眨眼动效 | 默认 `true`（与现网一致）；仅桌面有此动效 |
-| `identity.inherit` | boolean | ✓ | 是否沿用现网 appId / bundle id / scheme | 首版只支持 `true` |
+| schema | 整数 | ✓ | 品牌契约版本 | 固定为 2 |
+| id | 字符串 | ✓ | profile 标识 | 小写字母或数字开头，可含下划线、连字符；须等于目录名 |
+| names.zh / names.en | 字符串 | ✓ | 显示名 | 非空、最多 32 字符，不含双引号、美元符号、花括号或控制字符 |
+| team.zh / team.en | 字符串 | | 团队名 | 最多 64 字符；空串表示未指定 |
+| comment.zh / comment.en | 字符串 | | Linux 应用菜单副标题 | 与启动页文案无关 |
+| server.url / update.url | 字符串或 null | | 登录默认地址 / 更新源目录 | 见 §2.7 |
+| theme | 对象 | ✓ | 目标客户端允许的外观配置 | 无定制时写 {}；未知键报错 |
+| theme.accent | 字符串或 null | | 默认强调色 | 六位十六进制颜色，带 # |
+| theme.background | 对象或 null | | 默认背景 | 非空时须指定 file：同目录的 .png 或 .webp；opacity 为 0–100（默认 25），blur 为 0–20（默认 3） |
+| theme.allowUserAccent / theme.allowUserBackground | 布尔值 | | 是否允许用户更改对应外观 | 两者默认均为 true |
 
-### 五条字段设计取舍
+### 字段设计取舍
 
 **服务器地址与更新地址成对出现，但语义不同。** `server.url` 是「登录页第一次打开时填什么」，
 用户随时可以改；`update.url` 是「这台设备去哪个源取新版本」，用户改不了。前者是便利性，
@@ -97,27 +98,19 @@ oem/
 客户给不准；而且桌面侧这两个值会写进 CSS 变量（`ThemeBackground.tsx:33-34`），
 给错会让整页对比度下降。
 
-**`identity.inherit` 首版只允许 true。** 独立 appId 才是真正的多品牌隔离方案，但它牵连
-数据目录、钥匙串访问组、推送 topic、更新通道与 `publisherName` 校验（Windows 更新包的签名者核对）。
-字段先占位，实现留到后续版本；各端签名与发布链路的完整影响见
-[09-BUNDLE-ID-SPLIT.md](09-BUNDLE-ID-SPLIT.md)。
-
-**联系方式用 Markdown，不用结构化字段。** 替代方案是 `support: { phone, email, ticketUrl, qq }` 这类
-固定字段，但客户给的东西千差万别：有的只留电话，有的要列三个工单系统，有的还要写服务时间与
-响应等级。结构化字段迟早要加 `extra` 数组，最后仍然变成「在 JSON 里拼一段有格式的文本」。
-直接收 Markdown 把这个自由度交出去，代价是必须在构建期做语法白名单校验（2.8）而不是只校验类型。
+应用标识始终沿用客户端本身的值，不提供按 profile 切换的开关。独立标识的发布影响见 [09](09-BUNDLE-ID-SPLIT.md)。
 
 ## 2.3 素材要求
 
 | 文件 | 规格 | 说明 |
 |---|---|---|
-| `icon-1024.png` | 1024×1024，不透明方图，不要预切圆角 | 交给 `scripts/brand.mjs` 派生各平台图标，它会自行测圆角并裁切 |
+| `icon-1024.png` | 1024×1024，带 alpha 通道的方图，不要预切圆角 | 交给 `scripts/brand.mjs` 派生各平台图标，它会自行测圆角并裁切 |
 | `icon-foreground.png` | 1024×1024，RGBA，必须有透明区 | 鸿蒙分层图标前景；**主体满画布交付**，不要在脚本里缩到 2/3 |
 | `icon-background.png` | 1024×1024，RGB，不能有 alpha | 鸿蒙分层图标背景；有透明像素会被应用市场驳回 |
-| `background.webp` | ≤1600px 长边，≤1.4 MB | 桌面与手机的默认背景；超过上限会在运行时被丢弃 |
+| `background.webp` | ≤1600px 长边，≤1.4 MB | 桌面与手机的默认背景；超过上限无法通过严格校验 |
 | `logo.png` | 512×512，RGBA，透明背景 | **应用内 Logo 的构建期值**（桌面与手机同源）。缺省时由 `icon-1024.png` 派生，见 2.3.1 |
 
-### 2.3.1 应用内 Logo 走独立文件，不复用启动器图标
+### 2.3.1 后续素材方案：应用内 Logo 走独立文件，不复用启动器图标
 
 应用内 Logo 与启动器图标是**两个不同尺寸场景的产物**，不能共用一份：
 
@@ -128,7 +121,7 @@ oem/
 
 直接用启动器图标当应用内 Logo 有两个问题：方形底块在浅色/深色主题下都会露出硬边；1024 的满幅图缩到 24–32 px 的界面位置会糊成一团。
 
-生成规则（由 `oem:apply` 执行）：
+拟议生成规则（不是 v2 输入字段；未来由 `oem:apply` 执行）：
 
 ```text
 有 oem/<id>/logo.png  → 校验规格（512、RGBA、有透明区、≤256 KiB）后直接使用
@@ -147,8 +140,8 @@ oem/
 
 | 级别 | 检查 |
 |---|---|
-| 基础（总是执行） | `brand.json` 可解析；`id` 与目录名一致；必填字段存在且类型正确；字符集与长度限制 |
-| 严格（`--strict`） | `accent` 为合法 hex；背景文件存在、扩展名合法、尺寸与体积在限内；三张图标源图规格正确（复用鸿蒙分层断言）；`logo.png` 若存在则校验 512/RGBA/有透明区/≤256 KiB；`names` 不含 NSIS 敏感字符；`server.url` / `update.url` 通过 URL 校验（见 2.7）；`support.*` 通过语法白名单（见 2.8） |
+| 基础（总是执行） | 校验版本与顶层字段、id 与目录名、名称和团队名；使用目标客户端的主题 schema 校验整个 theme 对象，包括类型、范围及未知键 |
+| 严格（--strict） | 基础校验之外，检查 URL、三张图标素材及主题背景文件的存在性、尺寸与体积 |
 
 ```sh
 node scripts/oem.mjs verify --brand bankx --strict
@@ -311,149 +304,38 @@ OEM 包如果走 tag 发行，这条会强制 `update.url` 非空，是好事—
 `scripts/package-config.mjs:84-88` 的地址校验（禁止凭据、查询、片段，非本机必须 HTTPS）
 就是为了让这条链路上的每一步都可审计。构建期固化是这条思路的延伸。
 
-## 2.8 技术支持联系方式（Markdown）
+## 2.8 设置页的联系区域
 
-### 语法白名单
-
-`support` 收的是**受限 Markdown**，不是完整 Markdown。允许与禁止按解析出的 token 类型判定，
-而不是靠正则扫原文——正则挡不住 `![x](y)` 里嵌套的括号，也判不出表格单元格里的图片。
-
-| 允许 | 说明 |
-|---|---|
-| `paragraph` / `text` | 正文 |
-| `strong` / `em` / `s` | 加粗、斜体、删除线 |
-| `code_inline` | 行内代码（用于工单号、域名） |
-| `link` | 超链接，目标必须是 `http(s)` |
-| `table` / `thead` / `tbody` / `tr` / `th` / `td` | 表格 |
-| `bullet_list` / `ordered_list` / `list_item` | 列表 |
-| `heading`（1–3 级） | 小标题；4–6 级降级或拒绝，见下 |
-| `blockquote` | 引用（用于服务时间、响应等级这类备注） |
-| `hr` | 分隔线 |
-| `softbreak` / `hardbreak` | 换行 |
-
-| 禁止 | 原因 |
-|---|---|
-| `image` / `image_ref` | 图片要占位、要处理 404、要防跟踪像素；客户素材走 `icon-*` 与 `background.*` |
-| `fence` / `code_block` | 支援信息里没有代码块的位置，且高亮器会把首包再放大一截 |
-| `math_inline` / `math_block` | 需要 KaTeX；且 `$` 在工单号、金额里常见，误判代价高 |
-| `mermaid` | 需要 mermaid 运行时不小于 1 MB，只为一张联系卡片不值 |
-| `html_block` / `html_inline` | 直接进 DOM，等于允许任意注入 |
-| `link` 的目标不是 `http(s)` | 见下面的 `mailto:` 说明 |
-
-### 两个必须提前确定的边界
-
-**桌面端只接受 `http(s)` 链接。** `apps/desktop/src/main/accounts.ts:537-541` 的
-`shell:openExternal` 在参数校验阶段就拒绝非 `https?://` 的地址（抛 `invalidUrl`），
-而渲染层的 `Markdown.tsx:88` 把点击交给 `host.openExternal`。所以：
-
-| 写法 | 桌面 | 手机 |
-|---|---|---|
-| `[提工单](https://support.bankx.example)` | 可点 | 可点 |
-| `[发邮件](mailto:support@bankx.example)` | **点了没反应**（`catch` 吞掉错误） | 可点（`links.ts` 白名单允许 `mailto:`） |
-| `[打电话](tel:4000000000)` | **点了没反应** | 可点（同上） |
-
-两个选择：
-
-1. **（推荐）** 邮箱与电话写成纯文本或行内代码，不用 `mailto:` / `tel:`。跨端表现一致，
-   也符合「联系方式是给人看的信息，不是必须一键拨号」的实际使用。
-2. 扩展桌面 `openExternal` 白名单。这会改动一个被所有外链共用的 IPC 边界，
-   而它的严格性是刻意为之（见 `guidelines.md` 里对该 handler 的说明）。收益只有「少复制一次」，不建议。
-
-由于构建期就能判定，`oem:verify --strict` 应对 `link` 目标做协议检查：
-**桌面 profile 里出现 `mailto:` / `tel:` 直接失败**，而不是等到用户点了没反应。
-
-**标题只用 1–3 级。** 联系卡片嵌在设置页的一个分区里，4–6 级标题比正文还小，视觉上反而像注脚。
-校验时 1–3 级通过，4–6 级报错（不静默降级——客户看到报错才会改）。
-
-### 渲染路径
-
-两端都已有 Markdown 渲染器，**不新增依赖**，只是要用受限配置：
-
-| 端 | 现有渲染器 | 需要做的事 |
-|---|---|---|
-| 桌面 | `apps/web/src/shared/markdown/Markdown.tsx`（markstream-react） | 新增一个 `customId`（如 `oem-support`），在该命名空间下不注册 `image` 与 `mermaid` 组件；`parser.ts` 已 `html:false` |
-| 手机 | `mobile/src/components/markdown/Render.tsx:244` 的 `Markdown` | 传入 `blocks`（`parseMarkdown` 的结果）前过滤掉 `image` token；`parse.ts:43` 已 `html:false` |
-
-桌面这层有现成先例：`Markdown.tsx:37-49` 的 `setCustomComponents(CUSTOM_ID, {...})` 就是按命名空间
-注册组件表的。新增一个不带 `image`/`mermaid` 的表即可，不影响会话正文。
-
-⚠️ 不要复用会话正文的 `customId`。会话正文需要图片与 mermaid；把两者从全局表里删掉会让
-「模型输出一张架构图」变成空白。
-
-### 覆盖范围与回退
-
-| 端 | 位置 | 现状 |
-|---|---|---|
-| 桌面 | `apps/web/src/pages/settings/sections/UpdatesSection.tsx:109-115`「联系我们」分区 | `SupportContacts` 两格（微信群 / 咨询）+ 追加的官网、GitHub 两格 |
-| 桌面 | `apps/web/src/features/feedback/FeedbackDialog.tsx` 右侧 | 同一组件的 `compact` 布局 |
-| 手机 | `mobile/src/screens/SettingsScreen.tsx:333-350`「诊断和反馈」分区 | 「反馈问题」「加入交流群」两行 |
-
-语义：**`support` 非空时整块替换，为空时保持现状。** 不做「合并」——合并意味着客户改了一行表格，
-却还要面对我们追加的两格官网和 GitHub，最后视觉上是一堆来源不同的东西拼在一起。
-
-桌面侧的具体做法：`SupportContacts` 内部判断 `__MONKEYAI_OEM__.support` 是否存在，存在则渲染
-受限 Markdown 块替代默认格子网格；`placement` 与 `compact` 的语义保留（咨询链接的 UTM 仍按
-placement 取）。手机侧在「诊断和反馈」分区追加一个可折叠的说明块，或直接用 Markdown 块替代那两行。
-
-⚠️ 反馈弹窗（`FeedbackDialog`）是否需要跟着换，是一个产品决策：那里的联系入口是「反馈提交失败后
-用户去哪求助」的兜底，与设置页「关于」的语义并不相同。建议**只有设置页跟随**，反馈弹窗保留内置卡片，
-并在文档里写明这个差异。否则客户把支持信息写成「请致电 400…」之后，反馈失败的用户会被引导去打电话，
-而不是重试提交。
-
-### 语言回退
-
-与 `names` 同构，按界面语言取 `support.zh` / `support.en`：
-
-```text
-locale 以 zh 开头 → support.zh
-其余              → support.en
-该字段缺失或空串  → 内置联系卡片
-```
-
-**不做跨语言兜底**（例如中文缺失时用英文顶上）。联系方式写错语言的代价是用户打到不该打的电话，
-比少显示一块内容严重得多。缺哪份就回退内置卡片，这在 `oem:verify --strict` 里也要检查：
-设了 `support.zh` 却没设 `support.en` 时报警告（不失败，允许只服务单一语言市场）。
-
-### 校验实现
-
-```text
-oem:verify --strict 对 support 的检查
-  1. 长度 ≤ 8 KiB（每种语言）
-  2. 用 markdown-it（html:false、linkify 关闭）解析，遍历 token 流
-  3. token 类型必须在白名单内，否则报出类型与所在行
-  4. link 目标必须以 https:// 或 http:// 开头（桌面 profile 拒绝 mailto:/tel:）
-  5. heading 层级 ≤ 3
-  6. 表格列数一致（markdown-it 缺列时会补空单元格，这里要显式拒绝）
-```
-
-第 2 步复用手机端同一份 `markdown-it` 语义（`mobile/src/components/markdown/parse.ts` 的配置），
-但校验脚本跑在 Node 里，用仓库根已安装的 `markdown-it` 即可，不引入新依赖。
-
-> 长度上限取 8 KiB 而不是更小：一张三列表格加几条备注大约 1–2 KiB，8 KiB 给客户留了写「服务时间、
-> 响应等级、升级路径」的余地，同时不会让联系卡片变成一篇文档。超过这个量级说明客户想放的是帮助中心，
-> 那应该给链接而不是正文。
+桌面设置 → 更新页按构建时的 profile id 决定是否渲染「联系我们」：default 保留标题与全部入口，其他 id 隐藏整个分区。切换账号、服务器品牌或界面语言不会改变这一判断。反馈弹窗仍使用内置联系入口。手机设置页不新增 OEM 联系方式，反馈与社群入口沿用各自的显示条件。
 
 ## 2.9 `oem/default/` 必须零行为变化
 
 `default` 的内容就是现网品牌：
 
-```jsonc
+```json
 {
-  "schema": 1,
+  "schema": 2,
   "id": "default",
-  "names":  { "zh": "百智办公", "en": "MonkeyAI" },
-  "tagline":{ "zh": "企业级 AI 办公工作台", "en": "Enterprise AI Workbench" },
-  "team":   { "zh": "", "en": "" },
-  "server": { "url": null },
-  "update": { "url": null },
-  "support": null,
-  "accent": null,
-  "background": null,
-  "logo": null,
-  "allowUserAccent": true,
-  "allowUserBackground": true,
-  "winkLogo": true,
-  "identity": { "inherit": true }
+  "names": {
+    "zh": "百智办公",
+    "en": "MonkeyAI"
+  },
+  "team": {
+    "zh": "",
+    "en": ""
+  },
+  "server": {
+    "url": null
+  },
+  "update": {
+    "url": null
+  },
+  "theme": {
+    "accent": null,
+    "background": null,
+    "allowUserAccent": true,
+    "allowUserBackground": true
+  }
 }
 ```
 

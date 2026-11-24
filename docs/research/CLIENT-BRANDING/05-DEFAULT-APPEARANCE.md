@@ -1,8 +1,6 @@
 # 五、默认背景、强调色与锁定开关
 
-> 依赖 [02-PROFILE-CONTRACT.md](02-PROFILE-CONTRACT.md) 的 `accent`、`background`、
-`allowUserAccent`、`allowUserBackground`。桌面侧见 [03](03-DESKTOP-INJECTION.md) §3.1，
-手机侧见 [04](04-MOBILE-INJECTION.md) §4.4。
+> 输入是 [02](02-PROFILE-CONTRACT.md) 定义的 theme 对象。构建时按目标客户端的 schema 校验，再将其规范化为桌面和手机共用的运行时常量；下文 oem.accent 等是常量属性，不是 brand.json 顶层字段。
 
 ## 5.0 与名称/Logo 的关系：同一套三态，不同字段
 
@@ -176,7 +174,7 @@ const uri = ui.chatBackgroundUserSet || !OEM.backgroundModule
 ## 5.4 锁定开关的传播路径
 
 ```text
-brand.json (allowUserAccent / allowUserBackground)
+brand.json → theme.allowUserAccent / theme.allowUserBackground → 构建期规范化
    │
    ├─ 桌面：Vite define → __MONKEYAI_OEM__ → useEffectiveAppearance → SettingsSection
    └─ 手机：Babel inline → OEM → effectiveAccent → AppearanceScreen
@@ -185,9 +183,7 @@ brand.json (allowUserAccent / allowUserBackground)
 **两端都不经过服务端。** 锁定是构建决策，服务端无权解锁——否则客户可以拿一个通用包，
 再靠改服务器配置把锁定绕过去，这与「OEM 固化」的初衷矛盾。
 
-技术支持联系方式不参与这条优先级链：它是纯构建期内容（02 §2.8），服务端无权覆盖，
-也不受 `allowUser*` 影响。理由与锁定开关相同——联系方式是客户对外的服务承诺，
-不应该被部署方的配置改掉。
+联系区域的显隐取决于构建品牌 id，与主题和服务端外观无关。
 
 ## 5.5 服务端扩展（可选，后续）
 

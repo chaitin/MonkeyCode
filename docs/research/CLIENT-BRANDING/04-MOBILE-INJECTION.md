@@ -95,32 +95,14 @@ tasks.configureEach { task ->
 | 图标 | `Images.xcassets/AppIcon.appiconset/` 九种尺寸 | 去 alpha 后缩放 |
 | 启动页图标 | `Images.xcassets/LaunchLogo.imageset/LaunchLogo.png` | 品牌图标 |
 | 启动页名称 | `Base.lproj/MonkeySplashScreen.storyboard:31`（`launch-name`） | 占位符替换 |
-| 启动页标语 | 同文件 `:39`（`launch-tagline`） | 占位符替换 |
+| 启动页标语 | 原生启动页本地化资源 | 保留内置文案，不参与品牌注入 |
 | 启动页本地化名称 | `zh-Hans.lproj/MonkeySplashScreen.strings` 的 `launch-name.text` | `names.zh` |
 
 **不改**：`PRODUCT_NAME = MonkeyAI`、`PRODUCT_BUNDLE_IDENTIFIER`、URL scheme。
 
-### 启动页用占位符，不用事后还原
+### 启动页文案
 
-storyboard 是**改一次 tracked 文件，之后零写入**的位置。把两个文本改成占位符：
-
-```xml
-<label ... text="__OEM_LAUNCH_NAME__" id="launch-name">
-<label ... text="__OEM_TAGLINE__" id="launch-tagline">
-```
-
-再在 `mobile/scripts/build-ios-launch.mjs` 里扩展。该文件已有成熟写法可直接照抄：
-
-```js
-// :12-20 的 versionedLaunchScreen：模板 + 唯一标记 + 替换 + 标记不唯一就报错
-export function versionedLaunchScreen(template, version) {
-  if (template.split(marker).length !== 2) throw new Error('原生启动页必须包含唯一的 MARKETING_VERSION 占位符')
-  return template.replace(marker, version)
-}
-```
-
-同样加两个标记（`__OEM_LAUNCH_NAME__`、`__OEM_TAGLINE__`），值从 `APP_OEM_LAUNCH_NAME` /
-`APP_OEM_TAGLINE` 环境变量读。这样仓库里的 storyboard 永远是模板，打客户包不会把它变脏。
+品牌名称来自 names；标语沿用客户端内置本地化资源，不从 profile 或额外环境变量注入。
 
 ### `InfoPlist.strings` 与 `AppIcon` 只能原地写
 
@@ -243,7 +225,7 @@ export const OEM_LOGO = require('../../assets/oem/logo.png')
 | JS 侧应用名 | `mobile/src/lib/app-name.ts:9-21` | 保留（启动器/系统层面用途），应用内显示改读品牌 store |
 | RN 配置名 | `mobile/app.json:2-3` 的 `displayName` | `oem:apply` 直接重写（Metro 读它） |
 | 上报客户端名 | `mobile/src/config.ts:28` | 由 `OEM.names.en` 拼（**不跟服务端**，避免上报口径随部署变化） |
-| 启动标语 | `src/i18n/locales/*.ts` 的 `app.tagline`（10 语言） | 新增 `src/oem/tagline.ts` 覆盖 zh/en，其余语言回落 |
+| 启动标语 | 客户端翻译键 app.tagline | 不做 OEM 覆盖 |
 | 默认强调色 | `src/store/ui.ts:149` `DEFAULT_ACCENT` | 见 05 |
 | 默认背景 | `src/store/ui.ts:150` `null` | 见 05 |
 | 锁定开关 | 无 | 条件渲染，见 05 §5.4 |
@@ -313,45 +295,9 @@ OEM 只需在构建时把 `brand.json` 的 `update.url` 作为 `APP_RELEASE_URL`
 2. 若某 profile 不打算支持 OTA（例如纯内网部署、靠重新分包升级），把 `update.url` 设为 `null`
    且**不要**设 `APP_OTA_REQUIRED=1`——否则 `babel.config.js:75` 会直接让构建失败。
 
-## 4.6 技术支持联系方式
+## 4.6 手机设置页
 
-语法白名单、`mailto:` 的跨端差异、语言回退规则见 [02 §2.8](02-PROFILE-CONTRACT.md)，这里只写手机端落地。
-
-### 注入通道
-
-随 `APP_OEM_JSON` 一起内联，与名称、团队名同一条路（见 §4.4）。
-
-### 插入位置
-
-手机端没有 `SupportContacts` 这样的联系卡片组件，对应的是「诊断和反馈」分区里的两行
-（`mobile/src/screens/SettingsScreen.tsx:333-350`）：「反馈问题」与「加入交流群」。
-
-注入后新增一个分区，放在「诊断和反馈」之后、「关于与更新」之前，渲染受限 Markdown。
-
-不要替换那两行：反馈是产品功能入口，加入交流群是社群运营入口，与客户的「技术支持」语义不同，
-三者可以并存。桌面端之所以整块替换，是因为那边的格子（微信群、咨询购买、官网、GitHub）
-全部是厂商联系信息；手机端这两行不是。
-
-### 复用现有 Markdown 渲染器
-
-`mobile/src/components/markdown/Render.tsx:244` 导出的 `Markdown` 已支持 `blocks` 入参，
-所以只需在 `parseMarkdown` 之后按 token 类型过滤后再传入。
-
-`parse.ts:43` 已 `html: false`，不需要额外的 HTML 过滤。但行内图片
-（`parse.ts:81` 的 `image` 类型）在 `InlineContent` 里会渲染，所以行内层也要过滤，
-只过滤块级不够。构建期校验是主要防线（02 §2.8），运行时这里只是兜底。
-
-### 与社群二维码的关系
-
-「加入交流群」读的是 `work.baizhi.cloud/wecom-community-qr.png` 解码出的链接
-（`mobile/src/store/community-link.ts`）。客户用 OEM 包时这个入口指向我们的社群，语义上不合适。
-建议：设了 `support` 时隐藏「加入交流群」，客户社群入口完全由 `support` 里的链接承担，
-这样不必再为二维码管线增加 profile 字段。
-
-### 需要同步改的文档
-
-`mobile/guidelines.md` 的「设置页」一节要补充：存在 profile 支持信息时新增联系方式分区，
-并隐藏指向我们社群的「加入交流群」行。
+不新增客户联系方式分区，也不解析品牌提供的富文本。保留反馈入口；社群链接仍由原有条件决定。桌面更新页隐藏联系区域的规则不应套用到手机社群入口。
 
 ## 4.7 手机端注入点总表
 
@@ -361,7 +307,6 @@ OEM 只需在构建时把 `brand.json` 的 `update.url` 作为 `APP_RELEASE_URL`
 | iOS | 原地重写 plist/strings/资产 + storyboard 占位符 | `Info.plist`、`*.lproj/InfoPlist.strings`、`*.lproj/MonkeySplashScreen.strings`、`Images.xcassets/**`；storyboard 只改一次（占位符） |
 | HarmonyOS | 原地重写 `string.json` + `media/` | `AppScope/resources/*/element/string.json`、`entry/src/main/resources/*/element/string.json`、`**/media/*.png` |
 | RN JS | Babel 内联 + `assets/oem/` | `mobile/app.json`、`mobile/assets/oem/background.png` |
-| 技术支持 | Babel 内联（`APP_OEM_JSON.support`）+ 现有 Markdown 渲染器 | `mobile/src/oem.ts` 消费；不写原生资源 |
 
 ## 4.8 与现有构建脚本的接线
 

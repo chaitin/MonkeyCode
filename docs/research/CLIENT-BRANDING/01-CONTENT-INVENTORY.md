@@ -10,7 +10,7 @@
 | A2 | 应用显示名（启动器 / Finder / 菜单） | Win 快捷方式、mac Dock、Linux 菜单 | 三端启动器 | 否 | 03 §D3–D4、04 §M1–M3 |
 | A3 | 安装器显示名（安装、卸载、快捷方式） | NSIS，26 种安装语言 | — | 否 | 03 §D4 |
 | A4 | 托盘图标与提示文字 | 三平台 | — | 否 | 03 §D2、D5 |
-| A5 | 启动页（图标 + 名称 + 标语） | 无独立启动页，直接进主窗口 | 三端 | 否 | 04 §M1–M4 |
+| A5 | 启动页（图标 + 名称） | 无独立启动页，直接进主窗口 | 三端 | 否 | 04 §M1–M4 |
 | A6 | 应用内产品名 | 构建期值 | 构建期值 | **是**（服务端；未取到或未配置时显示构建期值） | 03 §D1、04 §M4 |
 | A7 | 应用内团队名 | 构建期值 | 构建期值 | **是**（服务端；同上） | 03 §D1、04 §M4 |
 | A8 | 默认强调色 | 是 | 是 | 是（服务端 / 用户，受锁） | 05 |
@@ -19,7 +19,6 @@
 | A11 | 应用内 Logo | 构建期值 | 构建期值 | **是**（服务端；未取到或未配置时显示构建期值） | 03 §D1、D5 |
 | A12 | 默认服务器地址（登录页预填） | 是 | 是 | 是（用户可改 / 历史地址优先） | 02 §2.7、03 §D6、04 §4.5 |
 | A13 | 客户端更新服务地址 | 是 | 是 | 否（构建期与运行时环境变量除外） | 02 §2.7、03 §D6、04 §4.5 |
-| A14 | 技术支持联系方式（Markdown） | 是 | 是 | 否（构建期固化） | 02 §2.8、03 §D7、04 §4.6 |
 
 ### 为什么图标与显示名必须在构建期定
 
@@ -98,7 +97,7 @@
 | Android 显示名 | `mobile/android/app/src/main/res/values*/strings.xml` 的 `app_name` |
 | iOS 显示名 | `mobile/ios/MonkeyAI/Info.plist:9-10`、`zh-Hans.lproj/InfoPlist.strings`、`zh-Hant.lproj/InfoPlist.strings` |
 | 鸿蒙显示名 | `mobile/harmony/AppScope/resources/*/element/string.json`、`entry/src/main/resources/*/element/string.json` |
-| 启动页标语 | `mobile/src/i18n/locales/*.ts` 的 `app.tagline`（10 种语言） |
+| 启动页内置文案（不可定制） | 来自客户端本地化资源，不读取 profile |
 | iOS 启动页 | `Base.lproj/MonkeySplashScreen.storyboard:31,39`、`zh-Hans.lproj/MonkeySplashScreen.strings`、`zh-Hant.lproj/MonkeySplashScreen.strings` |
 | 图标源图 | `mobile/assets/app-icon-1024.png`、`app-icon-foreground.png`、`app-icon-background.png` |
 | 登录页默认服务器地址 | `apps/web/src/features/auth/servers.ts:9`（桌面）、`mobile/src/screens/IntroScreen.tsx:94`（手机） |

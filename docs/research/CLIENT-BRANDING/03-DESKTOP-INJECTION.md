@@ -82,9 +82,8 @@ declare const __MONKEYAI_OEM__: OemBrand
 | 默认背景 | `store.ts:65` `customBackground: null` | 同上 |
 | 锁定开关 | 无 | 条件渲染，见 05 §5.4 |
 | `<title>` | `apps/web/index.html:6`、`apps/web/src/app/main.tsx:41,62` | 读 OEM 名称 |
-| 眨眼 Logo | `apps/web/src/entities/branding/BrandLogo.tsx:24` | `winkLogo: false` 时不切 `logo-wink.png` |
 | 默认服务器地址 | `apps/web/src/features/auth/servers.ts:9` `DEFAULT_SERVER_URL = 'https://demo.work.baizhi.cloud'` | 改为 `__MONKEYAI_OEM__.serverUrl`；null 时保留现值 |
-| 技术支持联系方式 | `apps/web/src/shared/support/SupportContacts.tsx` | 见 §3.7 D7 |
+| 设置页联系区域 | UpdatesSection | 仅 default 包显示，见 §3.7 |
 
 > `packages/host-bridge` 是纯 TS workspace 包（`"exports": "./src/index.ts"`），没有自己的构建步骤，
 > 所以无法直接吃 Vite 的 `define`。两种做法：`(a)` 新增 `packages/host-bridge/src/oem.ts`
@@ -136,27 +135,9 @@ export function mergeBranding(stored: Readonly<Branding> | undefined, fallback: 
    那会让「有没有 Logo」这个判断从 `'logoDataUrl' in branding` 变成永远为真。
 3. **`fallback` 的来源不变**，仍是 `defaultBranding(locale)`（`packages/host-bridge/src/branding.ts`），它已经读了 `__MONKEYAI_OEM__`。
 
-### D1.1 构建期 Logo 与 `winkLogo`
+### D1.1 应用内 Logo
 
-`BrandLogo.tsx:9-10` 硬编码 `@monkeyai/ui/assets/logo.png`，与 profile 无关。改为：
-
-```tsx
-// 构建期 Logo 由 Vite emitFile 产出到 /oem/logo.png（与背景图同一通道）
-const OEM_LOGO = __MONKEYAI_OEM_BACKGROUND__ ? '/oem/logo.png' : null
-```
-
-| 情形 | 显示 |
-|---|---|
-| 服务端 `logoDataUrl` 可用 | 服务端 Logo |
-| 服务端无 Logo / 解码失败 | 构建期 Logo（`/oem/logo.png`）；无 profile 时退回内置 `logo.png` |
-| `winkLogo: false` | 不切换 `logo-wink.png`，悬停无变化（桌面独有；手机无此动效） |
-
-⚠️ `winkLogo` 目前**声明了但从未被读取**（`apps/web/src/entities/branding/oem.ts:16` 有字段，`BrandLogo` 里没有消费）——
-这一项要一并接上，否则 `brand.json` 里写 `false` 不会生效，而文档已经承诺了它。
-
-⚠️ `BrandLogo` 的 `key={logoDataUrl || 'default'}` 要扩成包含构建期 Logo 的来源标识，否则从「无服务端 Logo」切到「有」时，
-`onError` 记下的 `failedSource` 会让新图直接跳过（现有逻辑只记服务端 URL）。
-
+服务端有可用 Logo 时显示该图片；当前组件在缺失或解码失败时使用内置图。悬停动效是组件行为，不是品牌配置。构建期静态 Logo 属于后续素材接线方案（见 02 §2.3.1）。
 
 ## 3.2 D2：Electron 主进程
 
@@ -165,7 +146,7 @@ const OEM_LOGO = __MONKEYAI_OEM_BACKGROUND__ ? '/oem/logo.png' : null
 
 ```ts
 define: {
-  __MONKEYAI_OEM__: JSON.stringify({ id: oem.id, names: oem.names, tagline: oem.tagline, team: oem.team }),
+  __MONKEYAI_OEM__: JSON.stringify({ id: oem.id, names: oem.names, team: oem.team }),
 }
 ```
 
@@ -196,7 +177,7 @@ const PRODUCT_NAME: Record<Locale, string> = { 'zh-CN': '百智办公', 'en-US':
 | 常量 | 现状 | 改成 |
 |---|---|---|
 | `NAME_ZH`（`:33`） | `'Name[zh]=百智办公'` | 由 `__MONKEYAI_OEM__.names['zh-CN']` 拼接 |
-| `COMMENT`（`:37`） | `{ en: 'MonkeyAI - Enterprise AI Workbench', zh: '百智办公 · 企业 AI 办公工作台' }` | 由 `names` + `tagline` 拼 |
+| `COMMENT`（`:37`） | `{ en: 'MonkeyAI - Enterprise AI Workbench', zh: '百智办公 · 企业 AI 办公工作台' }` | 使用独立的 comment 文案 |
 
 ### 不动的部分
 
@@ -408,76 +389,9 @@ updater = setupUpdater(applyTrayMenu, {
 而不是靠 channel——`GenericProvider` 的 channel 只影响文件名（`latest.yml` / `beta.yml`），
 不改变目录。用 channel 做品牌隔离会让同一个目录里堆多份索引，反而更难排查。
 
-## 3.7 D7：技术支持联系方式
+## 3.7 D7：设置 → 更新 → 联系我们
 
-语法白名单、`mailto:` 的跨端差异、语言回退规则见 [02 §2.8](02-PROFILE-CONTRACT.md)，这里只写桌面端落地。
-
-### 注入通道
-
-`support` 是 Markdown 正文，体积通常在 1–2 KiB，直接走 Vite `define` 即可，不需要 `emitFile`：
-
-```ts
-define: {
-  __MONKEYAI_OEM__: JSON.stringify({ ...oem, support: oem.support }),
-}
-```
-
-### 替换点
-
-`apps/web/src/shared/support/SupportContacts.tsx` 是唯一入口，两处调用方都经过它：
-
-| 调用方 | 位置 | 是否跟随 |
-|---|---|---|
-| 设置 →「联系我们」 | `apps/web/src/pages/settings/sections/UpdatesSection.tsx:111` | **是** |
-| 反馈弹窗右侧 | `apps/web/src/features/feedback/FeedbackDialog.tsx` | **否**（见下） |
-
-实现方式：在 `SupportContacts` 开头判断，命中则提前返回受限 Markdown 块。
-
-```tsx
-export function SupportContacts({ placement, compact = false, children }: Props) {
-  const support = useOemSupport()          // 按界面语言取 zh/en，缺则 null
-  if (support) return <OemSupportMarkdown text={support} />
-  // …现有格子网格不变…
-}
-```
-
-这样 `UpdatesSection` 里追加的官网与 GitHub 两格（`:112-113`）也会随 `children` 一起被跳过——
-正是期望行为：客户给了自己的联系方式，就不该再看到我们的官网和仓库。
-
-### 渲染用独立的 customId
-
-`apps/web/src/shared/markdown/Markdown.tsx:25` 的 `CUSTOM_ID = 'monkeyai'` 是会话正文的组件表，
-包含图片、mermaid、文件引用。支持卡片要另建一套：
-
-```tsx
-// 新增 apps/web/src/shared/support/OemSupportMarkdown.tsx
-const SUPPORT_ID = 'oem-support'
-setCustomComponents(SUPPORT_ID, {
-  // 只保留排版相关；不注册 image / mermaid，解析层也不会有这类 token
-  link: withMarkstreamComponentDisplay(MarkdownLink, 'inline'),
-  inline_code: withMarkstreamComponentDisplay(MarkdownInlineCode, 'inline'),
-  table: MarkdownTable,
-  list: MarkdownList,
-})
-```
-
-⚠️ **不要复用 `CUSTOM_ID`。** 会话正文需要图片与 mermaid；从全局表里删掉会让「模型输出一张架构图」
-变成空白。两个命名空间各自注册，互不影响。
-
-⚠️ **也要在解析层拦住。** 组件表里没有 `image` 时 markstream 会回退到内置渲染器，图片照样显示。
-真正的拦截靠构建期校验（`oem:verify --strict` 直接拒绝含 `image` 的 profile），
-组件表只是第二道。两层都做，因为「渲染层静默降级」比「构建失败」难发现得多。
-
-### 反馈弹窗为什么不跟随
-
-`FeedbackDialog` 里的联系入口是「反馈提交失败后去哪求助」的兜底，与设置页「关于」的语义不同。
-若客户把支持信息写成「请致电 400…」，反馈失败的用户会被引导去打电话而不是重试提交。
-因此**只有设置页跟随**，反馈弹窗保留内置卡片，这个差异要写进 `shared/support/guidelines.md`。
-
-### 需要同步改的文档
-
-`apps/web/src/shared/support/guidelines.md` 现在只描述「格子网格 + 微信群二维码」这一种形态。
-接入 OEM 后要补充：存在 profile 支持信息时整块替换为受限 Markdown，且反馈弹窗不受影响。
+在 UpdatesSection 中用构建时的 profile id 判断：仅 default 渲染整个 section，包括标题、微信群、咨询购买、官网和仓库。不要在共享的 SupportContacts 内返回空内容，否则会留下空标题，或误伤反馈弹窗。更新操作与第三方许可仍正常显示。
 
 ## 3.8 桌面端注入点总表
 
@@ -491,7 +405,7 @@ setCustomComponents(SUPPORT_ID, {
 | mac 本地化 | `oem/generated/<b>/desktop/mac/InfoPlist.strings` | 生成 + yml 指向 | 否 |
 | 更新源（打包期） | `app-update.yml` | `--config.publish.url` | 否 |
 | 更新源（运行期） | 内存中的 feed 地址 | `__MONKEYAI_OEM__.updateUrl` → `setupUpdater({ override })` | 否 |
-| 联系卡片 | `SupportContacts` 内部 | `__MONKEYAI_OEM__.support` + 受限 Markdown 渲染 | 否 |
+| 联系区域 | UpdatesSection | 按构建期 id 显隐整个分区 | 否 |
 
 > 冷知识：`electron-builder` 的 `nsis.shortcutName: $(monkeyaiName)` 是「原样保留给 NSIS 运行时展开」，
 > 不是在 YAML 里替换——所以快捷方式名称由**用户机器上的安装器语言**决定，而不是打包机。

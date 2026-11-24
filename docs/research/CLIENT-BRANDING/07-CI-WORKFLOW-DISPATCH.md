@@ -134,9 +134,9 @@ prepare:
         brand="${MONKEYAI_OEM_PROFILE:-default}"
         node scripts/oem.mjs verify --brand "$brand" --strict
         node --input-type=module -e '
-          import { readFileSync } from "node:fs";
+          import { readBrand, brandConstants } from "./scripts/oem.mjs";
           const b = process.argv[1];
-          const p = JSON.parse(readFileSync("oem/" + b + "/brand.json", "utf8"));
+          const p = brandConstants(readBrand(b).data);
           console.log("brand=" + b);
           console.log("brand_json=" + JSON.stringify(p));
         ' "$brand" >> "$GITHUB_OUTPUT"
@@ -225,8 +225,7 @@ if: ${{ !cancelled() && needs.prepare.result == 'success' && !contains(needs.*.r
     APP_OEM_JSON: ${{ needs.prepare.outputs.brand_json }}
 ```
 
-启动页名称与标语由 `mobile/scripts/build-ios-launch.mjs` 从 `brand_json` 里取，
-不需要额外环境变量。
+启动页名称使用品牌配置；标语沿用应用内置资源，无须传递品牌标语。
 
 ⚠️ iOS 有一条既有约束不能破：非 tag 构建只出**未签名 archive**（`:354-362`），装不到设备。
 OEM 包若要真机分发，必须给该 profile 配独立证书与描述文件（见 7.9）。
@@ -239,7 +238,7 @@ OEM 包若要真机分发，必须给该 profile 配独立证书与描述文件�
 ```
 
 环境变量随 job 级 `env` 传入（`:492-495`）：`APP_OEM_ID`、`APP_OEM_JSON`。
-`OHOS_BUNDLE_NAME` 保持现状——首版 `identity.inherit: true`，不改包名。
+OHOS_BUNDLE_NAME 保持现状：v2 不按品牌改包名。
 
 ### 桌面（构建步骤在 `:773-798`）
 
@@ -401,7 +400,6 @@ env:
 |---|---|---|
 | 桌面 | Vite `define`（`__MONKEYAI_OEM__.serverUrl`） | `apps/web/src/features/auth/servers.ts:9` |
 | 手机 | Babel 内联（`APP_OEM_JSON`） | `mobile/src/screens/IntroScreen.tsx:94` |
-| 技术支持 | 同「服务器地址」通道（桌面 Vite `define` / 手机 Babel 内联） | 桌面 `SupportContacts`、手机 `SettingsScreen` |
 
 ### 更新源：桌面两处、手机一处
 

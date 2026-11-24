@@ -1,6 +1,6 @@
 # 九、按 profile 独立 Bundle ID 的影响评估
 
-> 依赖 [02](02-PROFILE-CONTRACT.md) 的 `identity.inherit`。本文只记录影响，**不做改动**。
+> [品牌契约 v2](02-PROFILE-CONTRACT.md) 不接受按品牌设置应用标识。本文评估独立标识的后续成本，不提供可用配置。
 > 结论来自静态阅读 `scripts/`、`apps/desktop`、`mobile/` 与 `app-builder-lib@26.16.1` 的源码，未实际打包。
 
 ## 9.1 需求与当前设计的关系
@@ -11,7 +11,7 @@
 com.chaitin.monkeyai.cust.chaitin-tavern
 ```
 
-方案 02 §2.2 把 `identity.inherit` 定为「首版只支持 true」，理由写在 02 §2.2 的第四条取舍里。
+v2 中所有 profile 均继承应用标识，不能用某个字段切换为独立应用。
 本文是把那条理由展开成可评估的清单，供后续决策，不构成实施计划。
 
 ## 9.2 一句话结论
@@ -152,9 +152,7 @@ CI 侧 `OHOS_BUNDLE_NAME`（`.github/workflows/build.yml:493`）已经是环境�
 
 ### 第一步：桌面端支持 appId 后缀（低风险）
 
-```jsonc
-"identity": { "inherit": false, "appIdSuffix": "cust.chaitin-tavern" }
-```
+若后续客户端支持按品牌生成独立标识，需要先设计新的契约版本；不能向 v2 的 brand.json 添加后缀字段。
 
 只做四件事：
 
