@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实发送编排、会话页、消息气泡和生产样式，复用隔离预览运行时。
- * [OUTPUT]: 验证新消息上抛回落、首条与后续时序、快速回执交接、历史不重播、取消清理和减少动态效果。
+ * [OUTPUT]: 验证新消息上抛回落、首条与后续时序、快速回执交接、排队和插队的中间帧、历史不重播、取消清理和减少动态效果。
  * [POS]: node apps/web/test/message-arrival.browser.mjs；覆盖宽窄窗口，不连接真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,9 +45,9 @@ try {
       })
       await page.evaluate(async () => {
         const { useSessions: store } = await import('/src/features/sessions/store.ts')
-        const { createSessionSender } = await import('/src/features/sessions/submission.ts')
+        const { createSessionSender, reconcileSendArrival } = await import('/src/features/sessions/submission.ts')
         const state = window.arrivalTest = { animations: [], pending: new Map() }
-        state.patch = change => store.setState(s => ({ views: { ...s.views, 'preview-session': { ...s.views['preview-session'], ...change } } }))
+        state.patch = change => store.setState(s => ({ views: { ...s.views, 'preview-session': reconcileSendArrival({ ...s.views['preview-session'], ...change }) } }))
         const animate = Element.prototype.animate
         Element.prototype.animate = function (...args) {
           const animation = animate.apply(this, args)
@@ -61,9 +61,9 @@ try {
           queue: async request => {
             if (!state.fast) await new Promise(resolve => state.pending.set(request.id, resolve))
             const view = store.getState().views[request.sessionId]
-            const queued = view.status === 'running'
+            const queued = view.status === 'running' || state.queueOnly
             state.patch(queued
-              ? { queue: { paused: false, messages: [{ id: request.id, text: request.text, attachments: [] }] } }
+              ? { queue: { ...view.queue, messages: [...view.queue.messages, { id: request.id, text: request.text, attachments: [] }] } }
               : { status: 'running', messages: [...view.messages, {
                 id: 'accepted:' + request.id, queueMessageId: request.id, role: 'user', at: Date.now(),
                 parts: [{ type: 'text', text: request.text }],
@@ -85,6 +85,9 @@ try {
       assert.equal(await page.locator('.message-arrival-snapshot').count(), 0, '历史挂载不播放')
 
       await page.evaluate(() => window.arrivalTest.send('first'))
+      await frames()
+      assert.equal(await page.locator('.chat-message[data-role="user"], .message-arrival-snapshot').count(), 0)
+      await page.evaluate(() => window.arrivalTest.accept('first'))
       if (reducedMotion === 'no-preference') {
         await page.locator('.message-arrival-snapshot').waitFor()
         const first = await page.evaluate(() => {
@@ -109,14 +112,11 @@ try {
         }))
         assert.ok(Math.abs(peak.y + 24) < 0.1, '最高点超过落点 24px')
         assert.ok(Math.abs(peak.sourceTop - peak.before) < 1, '动画不移动真实消息的布局')
-        await page.evaluate(() => window.arrivalTest.accept('first'))
         await frames()
         assert.equal(await page.locator('[data-message-id="accepted:first"]').count(), 1)
         assert.equal(await page.locator('[data-message-id="accepted:first"]').evaluate(node => getComputedStyle(node).visibility), 'hidden', '占位交接后仍只显示同一个快照')
         assert.equal(await page.evaluate(() => window.arrivalTest.animations.length), 1, '回执不重播')
         await page.evaluate(() => window.arrivalTest.finish())
-      } else {
-        await page.evaluate(() => window.arrivalTest.accept('first'))
       }
       await done()
       assert.equal(await page.locator('[data-message-id="accepted:first"]').evaluate(node => getComputedStyle(node).visibility), 'visible')
@@ -172,6 +172,70 @@ try {
         assert.equal(await page.evaluate(() => window.arrivalTest.animations.length), count)
       }
       await page.evaluate(() => window.arrivalTest.patch({ status: 'idle', queue: { paused: false, messages: [] } }))
+
+      // running 滞后、队首仍在提交：新消息没有占位、快照或贴底请求。
+      const snapshot = page.locator('.message-arrival-snapshot')
+      await page.evaluate(() => {
+        const state = window.arrivalTest
+        state.patch({ queue: { paused: false, submittingId: 'prior', preparationId: 'prep', messages: [{ id: 'prior', text: '上一条', attachments: [] }] } })
+        state.queueOnly = true
+        state.send('behind')
+      })
+      await frames()
+      assert.equal(await page.locator('[data-message-id="submission:behind"]').count(), 0)
+      assert.equal(await snapshot.count(), 0)
+      assert.equal(await page.evaluate(() => window.arrivalTest.view().scrollTarget), undefined)
+      await page.evaluate(() => window.arrivalTest.accept('behind'))
+      await frames()
+      assert.equal(await page.locator('.pending-text').count(), 2)
+      assert.equal(await page.locator('[data-message-id="submitting:prior"]').count(), 0)
+      // 引擎遇忙释放队首后再试；同一条消息始终留在原处，不能只验证最终帧。
+      for (const submittingId of [undefined, 'prior', undefined]) {
+        await page.evaluate(id => { const s = window.arrivalTest; s.patch({ queue: { ...s.view().queue, submittingId: id, preparationId: id && 'retry' } }) }, submittingId)
+        await frames()
+        assert.equal(await page.locator('.pending-text').count(), 2)
+        assert.equal(await page.locator('[data-message-id="submitting:prior"]').count(), 0)
+        assert.equal(await page.evaluate(() => window.arrivalTest.animations.length), count)
+      }
+
+      // 两条同文消息。插队从占位、交给引擎，到回退或确认，每个阶段单独提交一帧。
+      await page.evaluate(() => {
+        const state = window.arrivalTest
+        state.steerStage = stage => {
+          const inflight = stage === 'claim' || stage === 'dispatch'
+          const marked = stage === 'dispatch' || stage === 'accepted'
+          const item = id => ({ id, text: '你好', attachments: [], ...(marked && id === 'b' ? { steer: { state: 'pending', order: 1 } } : {}) })
+          state.patch({ status: 'running', queue: { paused: false, messages: (stage === 'returned' ? ['b', 'a'] : ['a', 'b']).map(item),
+            ...(inflight ? { submittingId: 'b' } : {}), ...(stage === 'dispatch' ? { dispatchingId: 'b' } : {}) } })
+        }
+      })
+      for (const stage of ['claim', 'dispatch', 'returned', 'claim', 'dispatch', 'accepted']) {
+        await page.evaluate(stage => window.arrivalTest.steerStage(stage), stage)
+        await frames()
+        assert.equal(await page.locator('.pending-text').count(), stage === 'accepted' ? 1 : 2, stage)
+        assert.equal(await page.locator('[data-message-id="submitting:b"]').count(), 0, stage)
+        assert.equal(await page.locator('[data-message-id="steer:b"]').count(), stage === 'accepted' ? 1 : 0, stage)
+        assert.equal(await page.evaluate(() => window.arrivalTest.animations.length), count, stage)
+      }
+
+      // 当另一个窗口抢先开启一轮，队列纠正本地直发判断时，从点击到入队确认都不能出现发送气泡。
+      await page.evaluate(() => {
+        window.arrivalTest.patch({ status: 'idle', queue: { paused: false, messages: [] } })
+        window.arrivalTest.send('race')
+      })
+      await frames()
+      assert.equal(await snapshot.count(), 0)
+      assert.equal(await page.locator('[data-message-id="submission:race"]').count(), 0)
+      assert.match(await page.locator('.pending-item[role="status"]').innerText(), /race/)
+      await page.evaluate(() => window.arrivalTest.accept('race'))
+      await frames()
+      assert.equal(await snapshot.count(), 0)
+      assert.equal(await page.locator('.pending-text').count(), 1)
+      assert.equal(await page.evaluate(() => window.arrivalTest.animations.length), count)
+      await page.evaluate(() => {
+        window.arrivalTest.queueOnly = false
+        window.arrivalTest.patch({ queue: { paused: false, messages: [] } })
+      })
 
       // 离开页面取消未完成的快照；返回时也不能把旧请求重播。
       await page.evaluate(() => window.arrivalTest.send('leave', true))

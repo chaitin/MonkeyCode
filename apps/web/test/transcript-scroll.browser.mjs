@@ -34,10 +34,10 @@ try {
     await input.waitFor()
     await page.evaluate(async () => {
       const { useSessions: store } = await import('/src/features/sessions/store.ts')
-      const { createSessionSender } = await import('/src/features/sessions/submission.ts')
+      const { createSessionSender, reconcileSendArrival } = await import('/src/features/sessions/submission.ts')
       const id = 'preview-session'
       const view = () => store.getState().views[id]
-      const patch = changes => store.setState(state => ({ views: { ...state.views, [id]: { ...state.views[id], ...changes } } }))
+      const patch = changes => store.setState(state => ({ views: { ...state.views, [id]: reconcileSendArrival({ ...state.views[id], ...changes }) } }))
       let slow = false, accept, sequence = 0
       const arrivals = []
       const animate = Element.prototype.animate
@@ -181,15 +181,14 @@ try {
     await page.evaluate(() => window.transcriptScroll.slow())
     await page.locator('.composer-send').click()
     await page.waitForFunction(() => Boolean(window.transcriptScroll.submission()))
-    await anchored()
-    await arrived(2)
-    assert.equal(await page.locator('[data-message-id^="submission:"]').count(), 1)
-    await up()
-    const reading = await position()
+    await settle()
+    await arrived(1)
+    assert.equal(await page.locator('[data-message-id^="submission:"]').count(), 0)
+    assert.ok(await page.locator('.pending-item[role="status"]').isVisible())
     await page.evaluate(() => window.transcriptScroll.accept())
     await page.waitForFunction(() => !window.transcriptScroll.submission())
-    await settle()
-    assert.ok(Math.abs(await position() - reading) < 2, '迟到回执不能再次覆盖用户的上翻')
+    await anchored()
+    await arrived(2)
 
     // 连续发送重新预留阅读空间；点击和 Enter 走同一行为，改高窗口也保留上方间距。
     await page.evaluate(() => window.transcriptScroll.idle())

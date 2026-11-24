@@ -20,12 +20,16 @@ import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { MessageQuoteCard } from './MessageQuote'
-import { submittingMessage } from './transcript'
+import type { LocalSubmission } from './types'
+import { formatBytes } from '@/shared/bytes'
+import { submittingMessage, submissionUpload } from './transcript'
 import './pending-messages.css'
 
 interface Props {
   sessionId: string
   queue?: SessionQueueSnapshot
+  local?: LocalSubmission
+  creationPreview?: boolean
   error?: string
   disabled: boolean
   /** 本轮进行中：立即发送会插入本轮，而不是开新一轮 */
@@ -35,12 +39,12 @@ interface Props {
   onViewQuoteSource?(quote: MessageQuote): void
 }
 
-export function PendingMessages({ sessionId, queue, error, disabled, running, onAction, onEdit, onViewQuoteSource }: Props) {
+export function PendingMessages({ sessionId, queue, local, creationPreview, error, disabled, running, onAction, onEdit, onViewQuoteSource }: Props) {
   const { t } = useTranslation()
   const [pending, setPending] = useState(false)
   const inFlight = useRef(false)
   const [collapsed, setCollapsed] = useState(false)
-  const submitting = submittingMessage(queue)
+  const submitting = submittingMessage(queue, [], creationPreview)
   // 引擎已接收的插入消息移到消息流末尾展示（见 TranscriptView 的 PendingSteer），不再占着待发送列表
   const messages = (queue?.messages ?? []).filter(message => message !== submitting && !(message.steer?.state === 'pending' && message.id !== queue?.submittingId))
   const locked = disabled || pending
@@ -61,8 +65,13 @@ export function PendingMessages({ sessionId, queue, error, disabled, running, on
     canMove: id => !messages.find(message => message.id === id)?.steer && !queue?.editingIds?.includes(id) && queue?.submittingId !== id && queue?.dispatchingId !== id,
     onMove: (id, beforeId) => { void act({ sessionId, action: 'move', id, beforeId }) },
   })
-  if (!messages.length && !error) return null
+  if (!messages.length && !error && !local) return null
+  const upload = local && submissionUpload(local)
   return <section className="pending-messages" aria-label={t('session.queue.title')}>
+    {local && <div className="pending-item" role="status"><Spinner className="size-3" /><div className="pending-content">
+      <p className="pending-text">{local.text || local.attachments.map(file => file.name).join(' · ')}</p>
+      <span className="pending-state">{upload ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { ...upload, sent: formatBytes(upload.sent), total: formatBytes(upload.total) }) : t('session.queue.submitting')}</span>
+    </div></div>}
     {messages.length > 0 && <div className="pending-header">
       <button type="button" className="pending-title" aria-expanded={!collapsed} onClick={() => { reorder.reset(); setCollapsed(value => !value) }}>
         {t('session.queue.title')}<span className="pending-count">{messages.length}</span><HugeiconsIcon icon={ArrowDown01Icon} size={11} className={collapsed ? '-rotate-90' : ''} />

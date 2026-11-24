@@ -34,7 +34,7 @@ import { host, windowTarget } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { createSessionConfigurator } from './configuration'
-import { createSessionSender } from './submission'
+import { createSessionSender, reconcileSendArrival } from './submission'
 import { useSessionCreations } from './creation'
 import { createAttention, hasRunningAgents } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
@@ -178,7 +178,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     set((s) => {
       const v = s.views[id]
       if (!v) return s
-      const next = fn(v)
+      const next = reconcileSendArrival(fn(v))
       return next === v ? s : { views: { ...s.views, [id]: next } }
     })
   }
@@ -442,7 +442,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       notifications: [],
       views: Object.fromEntries(
         Object.entries(st.views).map(([id, v]) => {
-          return [id, { ...v, loading: null, sending: false, submission: undefined, configuring: false, initializing: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
+          return [id, { ...v, loading: null, sending: false, submission: undefined, pendingArrival: undefined, messageArrival: undefined, configuring: false, initializing: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
         }),
       ),
       sessions: remote ? st.sessions : st.sessions.map(x => x.status === 'running' || x.agentsRunning ? { ...x, status: x.status === 'running' ? 'interrupted' : x.status, agentsRunning: false } : x),
@@ -733,7 +733,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       return page
     },
     clearScrollTarget: (id) => patchView(id, (v) => (v.scrollTarget ? { ...v, scrollTarget: undefined } : v)),
-    clearMessageArrival: (id, queueId) => patchView(id, view => view.messageArrival?.id === queueId ? { ...view, messageArrival: undefined } : view),
+    clearMessageArrival: (id, queueId) => patchView(id, view => view.pendingArrival?.id === queueId ? { ...view, pendingArrival: undefined } : view.messageArrival?.id === queueId ? { ...view, messageArrival: undefined } : view),
     loadOutline,
 
     designStyleDecision: async (id, decision, styleRef) => {

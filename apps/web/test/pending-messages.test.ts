@@ -143,11 +143,11 @@ test('edit delegates to the main composer without creating another input', async
 test('the submitting message is excluded from the queue and failures remain recoverable', async t => {
   const f = await fixture(t)
   const first = { id: 'first', text: 'First message', attachments: [] }
-  await f.setQueue({ paused: false, submittingId: first.id, messages: [first] })
+  await f.setQueue({ paused: false, submittingMessageId: 'recorded-first', submittingId: first.id, messages: [first] })
   assert.equal(f.container.querySelector('.pending-messages'), null)
 
   const waiting = ['second', 'third'].map(id => ({ id, text: id, attachments: [] }))
-  await f.setQueue({ paused: false, submittingId: first.id, dispatchingId: first.id, messages: [first, ...waiting] })
+  await f.setQueue({ paused: false, submittingMessageId: 'recorded-first', submittingId: first.id, dispatchingId: first.id, messages: [first, ...waiting] })
   assert.equal(f.container.querySelector('.pending-count')?.textContent, '2')
   assert.deepEqual(f.rows().map(row => row.querySelector('.pending-text')?.textContent), ['second', 'third'])
   await act(async () => { f.rows()[1].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })) })

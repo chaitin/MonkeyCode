@@ -61,7 +61,7 @@ import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { DesignProductionQuestion } from '@/pages/DesignProductionQuestion'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
 import { hasPendingStyleChoice, isDesignExecutor } from '@/features/sessions/session-status'
-import { submissionUpload, userInputHistory, userMessageDraft } from '@/features/sessions/transcript'
+import { localSubmission, submissionUpload, userInputHistory, userMessageDraft } from '@/features/sessions/transcript'
 import { designPreferencesKey, designTaskFilePath, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { useDeliverablePresentation } from './useDeliverablePresentation'
@@ -265,6 +265,7 @@ export function SessionPage() {
   const sessionTitle = view.title || (view.isDefaultWorkspace ? '' : view.cwd.split(/[\\/]/).filter(Boolean).pop()) || t('nav.newSession')
   const tools = <WorkbenchToolButtons key={JSON.stringify(workspace.scope)} scope={workspace.scope} sessionTitle={sessionTitle}
     panels={workspace.panels} layout={workspace.layout} onSearch={() => useSessions.getState().openSearch(view.id)} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />
+  const creationPreview = Boolean(view.initializing || creationHandoff) && view.olderCursor === null && !view.messages.some(m => m.role === 'user')
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   // 空输入回车插队：输入框按队列顺序挑一条，这里只负责转成 store 的 sendNow。
   // 这里在 view 的提前返回之后，不能挂 useCallback 之类的新钩子，否则钩子数量会随会话加载而变。
@@ -456,7 +457,7 @@ export function SessionPage() {
                 <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
                 <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
               </> : undefined}
-              pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} onViewQuoteSource={quotesAvailable ? viewQuoteSource : undefined} />}
+              pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} creationPreview={creationPreview} local={creationPreview ? undefined : localSubmission(view)} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} onViewQuoteSource={quotesAvailable ? viewQuoteSource : undefined} />}
               queue={view.queue}
               onSendQueued={sendQueued}
               draftKey={sessionDraftKey(accountId, view.id)}

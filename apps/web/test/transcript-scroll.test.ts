@@ -30,9 +30,15 @@ async function fixture(t: TestContext) {
   const scrollToBottom = async (mode: string) => { scrolls.push(mode); return true }
   const loader = createSourceLoader({
     '@/services/host': { host: {}, windowTarget: () => null },
-    '@/services/acp': { methods, onConnection: () => () => {}, setHandlers() {}, disconnect() {}, connect: async () => ({ request: async (method: string) => {
+    '@/services/acp': { methods, onConnection: () => () => {}, setHandlers() {}, disconnect() {}, connect: async () => ({ request: async (method: string, request: { id: string; text: string }) => {
       requests.push(method)
-      return method === '_monkeyai/session/messages' ? read() : enqueue()
+      if (method === '_monkeyai/session/messages') return read()
+      const receipt = await enqueue()
+      if (method === '_monkeyai/session/queue' && store.getState().views.s?.status !== 'running') {
+        const view = store.getState().views.s!
+        patch({ messages: [...view.messages, { id: 'accepted:' + request.id, queueMessageId: request.id, role: 'user', at: 2, parts: [{ type: 'text', text: request.text }] }] })
+      }
+      return receipt
     } }) },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -118,7 +124,7 @@ test('sending from an idle history window waits for latest before requesting bot
   assert.equal(f.requests.at(-1), '_monkeyai/session/queue')
 })
 
-test('slow acceptance restores following immediately and does not repeat after the user can scroll away', async t => {
+test('slow acceptance waits for this input before restoring following once', async t => {
   const f = await fixture(t)
   let finish!: (value: object) => void
   f.enqueue(() => new Promise(resolve => { finish = resolve }))
@@ -126,7 +132,7 @@ test('slow acceptance restores following immediately and does not repeat after t
   let sending!: Promise<void>
   await React.act(async () => { sending = f.store.getState().send('s', 'Slow message'); await new Promise(resolve => setImmediate(resolve)) })
   assert.ok(f.store.getState().views.s!.submission)
-  assert.deepEqual(f.scrolls, ['smooth'])
+  assert.deepEqual(f.scrolls, [])
   await React.act(async () => { finish({}); await sending })
   assert.deepEqual(f.scrolls, ['smooth'])
 })

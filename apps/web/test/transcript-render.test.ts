@@ -584,7 +584,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
     useSessions.setState({ views: { s: view } })
     root.render(React.createElement(TranscriptView, { view, onOpenFile() {} }))
   })
-  const queue: SessionQueueSnapshot = { paused: false, submittingId: 'q1', messages: [{ id: 'q1', text: 'First question', attachments: [{ name: 'image.png', path: 'uploads/image.png', isImage: true }] }] }
+  const queue: SessionQueueSnapshot = { paused: false, submittingId: 'q1', submittingMessageId: 'recorded-q1', messages: [{ id: 'q1', text: 'First question', attachments: [{ name: 'image.png', path: 'uploads/image.png', isImage: true }] }] }
   await render({ queue })
   const pending = () => container.querySelector('[data-message-id="submitting:q1"]')
   assert.equal(pending()?.getAttribute('data-role'), 'user')
@@ -643,9 +643,9 @@ test('a submitting message appears as a user bubble until the authoritative echo
   assert.equal(view.status, 'running')
 
   // 同一队列项的上次尝试已留在历史里；重试准备期间显示新的提交占位，不能点亮旧消息。
-  const retryQueue: SessionQueueSnapshot = { paused: true, submittingId: 'q1', messages: [{ id: 'q1', text: 'hello', attachments: [] }] }
+  const retryQueue: SessionQueueSnapshot = { paused: true, submittingId: 'q1', preparationId: 'prep', messages: [{ id: 'q1', text: 'hello', attachments: [] }] }
   await render({ queue: retryQueue })
-  assert.ok(pending(), 'preparing a retry has its own sending bubble')
+  assert.equal(pending(), null, '重试的准备不能把新气泡提前移进聊天区')
   assert.doesNotMatch(container.querySelector('[data-message-id="u-first"]')!.textContent!, /session.queue.submitting/)
   await render({
     queue: { ...retryQueue, submittingMessageId: 'u-retry' },
@@ -943,7 +943,7 @@ test('an accepted steer links to approvals and injected revision cards, which re
   await render({ queue: { paused: false, messages: [steer] } })
   assert.match(bubble()!.textContent!, /Also update the docs/)
   assert.match(bubble()!.textContent!, /session\.steer\.queued · session\.steer\.waitTool tool=tools\.actions\.command pnpm test/)
-  assert.deepEqual(scrolls, ['smooth'], 'a newly delivered steer brings the tail into view')
+  assert.deepEqual(scrolls, [], '插队确认只更新气泡，不主动滚动聊天区')
 
   await render({ toolCalls: { t1: { ...view.toolCalls.t1, status: 'completed' } } })
   assert.match(bubble()!.textContent!, /session\.steer\.waitModel/)
@@ -1107,7 +1107,7 @@ test('office/pdf attachment chips open the workspace preview, other files stay p
 })
 
 // 远程目标先上传附件再入队：入队确认前，用户发出的内容要立刻在消息流里占位并显示上传进度，不能让输入框清空后一片空白。
-test('a local submission is shown with upload progress until the queue records it', async t => {
+test('创建交接保留已展示的首条消息和上传进度', async t => {
   const dom = createMarkdownDom()
   const { create } = createRequire(import.meta.url)('zustand')
   const { createRoot } = await import('react-dom/client')
@@ -1143,7 +1143,7 @@ test('a local submission is shown with upload progress until the queue records i
     root.render(React.createElement(TranscriptView, { view, onOpenFile() {} }))
   })
   const submission = { id: 'q1', text: 'Review this', attachments: [{ name: 'report.pdf', uri: 'monkeyai-upload-source:report' }, { name: 'shot.png', uri: 'monkeyai-upload-source:shot' }, { name: 'old.png', uri: 'old.png', fileRef: { serverId: 'srv', userId: 'u', machineId: 'm', sessionId: 's', path: 'old.png' } }] }
-  await render({ sending: true, submission })
+  await render({ sending: true, submission, initializing: true })
   const local = () => container.querySelector('[data-message-id="submission:q1"]')
   assert.equal(local()?.getAttribute('data-role'), 'user')
   assert.match(local()!.textContent!, /Review this/)
@@ -1169,7 +1169,7 @@ test('a local submission is shown with upload progress until the queue records i
   await render({ status: 'idle', messages: [] })
 
   // 队列记下这条消息后由队列气泡接手，同一条消息只显示一个气泡
-  await render({ queue: { paused: false, submittingId: 'q1', messages: [{ id: 'q1', text: 'Review this', attachments: [{ name: 'report.pdf', path: 'uploads/report.pdf', isImage: false }] }] } })
+  await render({ queue: { paused: false, submittingId: 'q1', preparationId: 'prep', messages: [{ id: 'q1', text: 'Review this', attachments: [{ name: 'report.pdf', path: 'uploads/report.pdf', isImage: false }] }] } })
   assert.equal(local(), null)
   assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
   assert.ok(container.querySelector('[data-message-id="submitting:q1"]'))
