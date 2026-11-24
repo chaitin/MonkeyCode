@@ -525,7 +525,7 @@
 @container schedule (max-width:680px){.sw-head{grid-template-columns:repeat(7,1fr)}.sw-head>span,.sw-day:not([data-selected]){display:none}.sw-board{grid-template-columns:var(--gutter) minmax(0,1fr)}.sw-tools{gap:5px}.sw-tools .schedule-create{padding-inline:7px}.sw-search{padding-inline:7px}.sw-layout{width:29px}.sw-range{font-size:13px;gap:3px}}
 .schedule-page{container-type:inline-size;container-name:schedule}
 .sw-no-events,.sw-empty-day{text-align:center;color:var(--muted-foreground);padding:1.5rem}.sw-scroll:has(.sw-no-events) .sw-board{display:none}.sw-empty-day{display:none}.sw-empty-day button{text-decoration:underline;color:var(--foreground)}
-@container schedule (max-width:680px){.sw-empty-day{display:block;position:sticky;top:5rem}}
+@container schedule (max-width:680px){.sw-scroll{--sw-single-day:1}.sw-empty-day{display:block;position:sticky;top:5rem}}
 
 /* 卡面盖住当前时间线。 */
 .sw-slot{z-index:1}

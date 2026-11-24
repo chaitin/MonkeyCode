@@ -188,31 +188,33 @@ export function WeekBoard({day,choose,plans,events,query,open,openPlan,menu,focu
   const dayEvents=days.get(+day)??[]
   const focus=focusSlot && dayEvents.find(e=>e.plan===focusSlot.id && e.due===focusSlot.due)
   const weekGroups=dates.map(d=>groupDay((days.get(+d)??[]).map(e=>weekItem(e,map.get(e.plan)!))))
-  const focusTop=focus && weekGroups[dates.findIndex(d=>+d===+day)]?.find(group=>group.items.some(item=>item.event===focus || item.series?.some(slot=>slot.event===focus)))?.top
+  const selectedGroups=weekGroups[dates.findIndex(d=>+d===+day)]
+  const focusTop=focus && selectedGroups?.find(group=>group.items.some(item=>item.event===focus || item.series?.some(slot=>slot.event===focus)))?.top
   const viewKey=dateKey(start)+':'+filter, focusKey=focus ? focus.plan+':'+focus.due : ''
-  const selectedSlot=dayEvents.reduce((min,e)=>Math.min(min,e.due),Infinity)
-  const firstWeekSlot=dates.map(d=>days.get(+d)).find(slots=>slots?.length)?.reduce((min,e)=>Math.min(min,e.due),Infinity)??Infinity
-  const targetDue=Number.isFinite(selectedSlot)?selectedSlot:firstWeekSlot
+  const firstTaskDay=dates.find((_,i)=>weekGroups[i]!.length>0)
+  const earliestTop=Math.min(...weekGroups.map(groups=>groups[0]?.top ?? Infinity))
+  const selectedTop=selectedGroups?.[0]?.top
   useLayoutEffect(()=>{
     const root=scroller.current
     if(!root)return
-    if(!Number.isFinite(targetDue)){positioned.current='';return}
+    if(!Number.isFinite(earliestTop)){positioned.current='';return}
     // 一周共用一条时间轴；新建任务的定位只执行一次，切回当天不再触发。
     const newFocus=focusKey!=='' && focusKey!==lastFocused.current
     if(positioned.current===viewKey && !newFocus)return
     positioned.current=viewKey
     if(newFocus)lastFocused.current=focusKey
-    const d=new Date(targetDue), top=newFocus && focusTop!=null ? focusTop : (d.getHours()*60+d.getMinutes())*64/60
-    root.scrollTop=Math.max(0,top-Math.min(120,root.clientHeight/4))
-  },[viewKey,targetDue,focusKey,focusTop])
+    const singleDay=getComputedStyle(root).getPropertyValue('--sw-single-day').trim()==='1'
+    const top=newFocus && focusTop!=null ? focusTop : singleDay && selectedTop!=null ? selectedTop : earliestTop
+    root.scrollTop=Math.max(0,top-Math.min(64,root.clientHeight/4))
+  },[viewKey,earliestTop,selectedTop,focusKey,focusTop])
   return <div ref={scroller} className="sw-scroll" tabIndex={0} aria-label={t('schedule.weekView')}><div className="sw-head"><span/>{dates.map(d=><button key={+d} aria-pressed={+day===+d} data-today={+d===today||undefined} onClick={()=>choose(d)}>{d.toLocaleDateString(i18n.language,{weekday:'short'})}<b>{d.getDate()}</b></button>)}</div>
-    {!Number.isFinite(firstWeekSlot)&&<p role="status" className="sw-no-events">{t(filter?'schedule.noMatch':'schedule.emptyWeek')}</p>}
+    {!firstTaskDay&&<p role="status" className="sw-no-events">{t(filter?'schedule.noMatch':'schedule.emptyWeek')}</p>}
     <div className="sw-board">
       <div className="sw-axis">{Array.from({length:24},(_,h)=><span key={h} style={{top:h*64}}>{String(h).padStart(2,'0')}:00</span>)}</div>
       {dates.map((d,index)=>{
         const groups=weekGroups[index]!
         return <div key={+d} className="sw-day" data-selected={+d===+day||undefined}>
-          {+d===+day && !groups.length && Number.isFinite(firstWeekSlot) && <p className="sw-empty-day">{t('schedule.emptyDay')} <button onClick={()=>choose(localDay(new Date(firstWeekSlot)))}>{t('schedule.goToTaskDay')}</button></p>}
+          {+d===+day && !groups.length && firstTaskDay && <p className="sw-empty-day">{t('schedule.emptyDay')} <button onClick={()=>choose(firstTaskDay)}>{t('schedule.goToTaskDay')}</button></p>}
           {groups.map(({top,items},i)=><div className="sw-slot" key={items[0]!.key} style={{top}}>
             {items.length>1 ? <WeekFolder items={items} open={openItem} menu={menu} clock={clock}/> : <WeekCard item={items[0]!} now={+now} nextTop={groups[i+1]?.top ?? Infinity} open={openItem} menu={menu} clock={clock}/>}
           </div>)}
