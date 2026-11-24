@@ -28,11 +28,11 @@ import { dateKey } from './ScheduleWeek'
 import { ScheduleChevron } from './ScheduleChevron'
 import './home.css'
 import { scheduleRequest, scheduleWriteError, dateText, type Plan } from '@/features/schedules/data'
-import { isCustomLabelColor } from '@/features/schedules/label-color'
+import { isCustomLabelColor, presetLabelColors } from '@/features/schedules/label-color'
 import { ColorField } from '@/shared/ui/ColorField'
 import { ruleText } from '@/features/schedules/rule-text'
 
-const labelColors = ['', 'blue', 'mint', 'apricot', 'purple', 'pink', 'sage'] as const
+const labelColors = ['', ...presetLabelColors] as const
 
 export function ScheduleEditor({
   plan,

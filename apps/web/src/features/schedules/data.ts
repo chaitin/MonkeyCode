@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { connect, onConnection, supportsSchedules, supportsPlanAttachments, supportsPlanMediaModels } from '@/services/acp'
+import { presetLabelColors } from './label-color'
 export interface ScheduleAttachment { name: string; uri: string; preview?: {image?: string; text?: string} }
 export interface Spec {
   expert?: string
@@ -88,6 +89,7 @@ export function scheduleWriteError(e: unknown): string {
 export function blankPlan(startDate?: string): Plan {
   return {
     id: crypto.randomUUID(),
+    color: presetLabelColors[Math.floor(Math.random() * presetLabelColors.length)]!,
     revision: 0,
     ...(startDate ? {startDate} : {}),
     enabled: true,
