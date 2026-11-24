@@ -550,10 +550,11 @@
 .sw-slot{z-index:1}
 .sw-axis span:not(:first-child){transform:translateY(-50%)}
 /* 清单的页眉与行线组成一张卡；右签独占列宽，不覆盖相邻日期或菜单。 */
-.sw-list-wrap{--index-width:clamp(46px,26%,56px);--card:#fff;--card-foreground:#242424;--muted:#eee;--muted-foreground:#616161;--list-cap:#484848;--list-line:#ddd;--list-edge:#bdbdbd;--list-stack:#aaa;--ring:#737373;container-type:inline-size;position:relative;width:100%;max-width:360px;padding:2px 0 2px 3px;color:var(--card-foreground)}
-.dark .sw-list-wrap{--card:#242424;--card-foreground:#eee;--muted:#414141;--muted-foreground:#bcbcbc;--list-cap:#505050;--list-line:#494949;--list-edge:#626262;--list-stack:#797979;--ring:#ccc}
+.sw-list-wrap{--index-width:clamp(46px,26%,56px);--stroke:1px;--card:#fff;--card-foreground:#242424;--muted:#eee;--muted-foreground:#616161;--list-cap:#484848;--list-line:#00000014;--list-edge:#00000025;--list-stack:#aaa;--ring:#737373;container-type:inline-size;position:relative;width:100%;max-width:360px;padding:2px 0 2px 3px;color:var(--card-foreground)}
+.dark .sw-list-wrap{--card:#242424;--card-foreground:#eee;--muted:#414141;--muted-foreground:#bcbcbc;--list-cap:#505050;--list-line:#ffffff20;--list-edge:#ffffff36;--list-stack:#797979;--ring:#ccc}
+@media (min-resolution:2dppx){.sw-list-wrap{--stroke:.5px}}
 .sw-list-face,.sw-file{--list-radius:10px}
-.sw-list-face{position:relative;overflow:hidden;background:var(--card);color:var(--card-foreground);border:1px solid var(--list-edge);border-radius:var(--list-radius)}
+.sw-list-face{position:relative;overflow:hidden;background:var(--card);color:var(--card-foreground);box-shadow:inset 0 0 0 var(--stroke) var(--list-edge);border-radius:var(--list-radius)}
 .sw-list-head{display:flex;align-items:center;gap:6px;min-width:0;height:25px;flex:none;padding:0 9px;background:var(--list-cap);color:#fff;text-align:left;font-size:12px;font-weight:650}
 .sw-list-head small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px;font-weight:500}
 .sw-list-head time,.sw-list-row time,.sw-folder-time{font-variant-numeric:tabular-nums}
@@ -561,8 +562,8 @@
 .sw-card-meta{pointer-events:none}
 .sw-card-meta small,.sw-folder small{margin-left:auto}
 .sw-card .schedule-more{position:relative;z-index:1;display:grid;place-items:center;flex:none;width:20px;height:20px;border-radius:4px;margin-right:-5px;padding:0;pointer-events:auto;cursor:pointer}
-.sw-list-row{display:flex;align-items:center;gap:6px;min-width:0;margin:0 9px;height:25px;border-bottom:1px solid var(--list-line);text-align:left;font-size:12px;line-height:16px}
-.sw-list-row::before{content:'';flex:none;width:9px;height:9px;border:1.5px solid var(--muted-foreground);border-radius:3px}
+.sw-list-row{display:flex;align-items:center;gap:6px;min-width:0;margin:0 9px;height:25px;box-shadow:inset 0 calc(0px - var(--stroke)) 0 var(--list-line);text-align:left;font-size:12px;line-height:16px}
+.sw-list-row::before{content:'';flex:none;width:9px;height:9px;border:1px solid var(--muted-foreground);opacity:.72;border-radius:3px}
 .sw-row-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sw-card-open{font:inherit;cursor:pointer;text-align:left}
 .sw-card-open::after{content:'';position:absolute;inset:0;border-radius:inherit}
@@ -575,7 +576,7 @@
 .sw-single-file-icon{display:grid;place-items:center;color:var(--muted-foreground)}
 .sw-single-file>div{min-width:0}.sw-single-file bdi,.sw-single-file small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px;line-height:14px}.sw-single-file small{color:var(--muted-foreground);font-size:10px;line-height:12px}
 .sw-file{display:flex;flex-direction:column;isolation:isolate;padding-bottom:6px}
-.sw-file::before{content:'';position:absolute;inset:2px var(--index-width) 6px 3px;z-index:-1;border:1px solid var(--list-edge);border-radius:var(--list-radius);background:var(--card);box-shadow:4px 4px 0 var(--list-stack);pointer-events:none}
+.sw-file::before{content:'';position:absolute;inset:2px var(--index-width) 6px 3px;z-index:-1;border-radius:var(--list-radius);background:var(--card);box-shadow:inset 0 0 0 var(--stroke) var(--list-edge),4px 4px 0 var(--list-stack);pointer-events:none}
 .sw-folder{margin-right:var(--index-width);border-radius:var(--list-radius) var(--list-radius) 0 0;cursor:pointer}
 .sw-list-rows{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:4px}
 .sw-list-rows::-webkit-scrollbar{display:none}
