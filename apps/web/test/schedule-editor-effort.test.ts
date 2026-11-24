@@ -45,7 +45,7 @@ test('切换模型时过滤档位，旧计划的无效档位必须重选，默�
   await choose(selectModel,'kimi'); await act(async()=>save.click()); assert.equal(saves[2]?.spec.effort,'default')
 })
 
-function loadValidityEditor(scheduleRequest: (name: string, params: Record<string, unknown>) => Promise<unknown>) {
+function loadValidityEditor(scheduleRequest: (name: string, params: Record<string, unknown>) => Promise<unknown>, overrides: Record<string, unknown> = {}) {
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@/features/sessions/ConversationComposer': { ConversationComposer: () => null },
@@ -64,9 +64,32 @@ function loadValidityEditor(scheduleRequest: (name: string, params: Record<strin
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@/features/projects/store': {useProjects: () => []}, '@/features/settings/store': {useSettings: Object.assign(() => null, {getState: () => ({config: null, load: async () => {}})})},
     '@/features/schedules/data': {scheduleRequest, dateText: (n: number) => new Date(n).toISOString()},
+    ...overrides,
   })
   return loader.load(loader.source('pages/ScheduleEditor.tsx')).ScheduleEditor
 }
+
+test('任务只保存明确选择的媒体用途，重开保留选择', async t => {
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await act(() => root.unmount()); dom.close() })
+  type Choices = { image?: string; video?: string }
+  const config = {models:{all:[],default_image_model_id:'image-a',default_video_model_id:'video-a'}}
+  const saves: {mediaModels?: Choices}[] = []
+  const Editor = loadValidityEditor(async (_, args) => saves.push(args.spec as typeof saves[number]), {
+    '@/features/settings/store': {useSettings:Object.assign((select:(s:{config:typeof config})=>unknown)=>select({config}),{getState:()=>({config})})},
+    '@/features/sessions/ConversationComposer': {ConversationComposer:({modelControl}:{modelControl:React.ReactNode})=>modelControl},
+    '@/widgets/session-controls/SessionControls': {SessionControls:({media}:{media?:{value:Choices;onChange:(v:Choices)=>void}})=>media && createElement(Fragment,null,...(['image','video'] as const).map(kind=>createElement('button',{key:kind,id:kind,type:'button',onClick:()=>media.onChange({[kind]:kind+'-b'})},media.value[kind])))},
+  })
+  const plan = {id:'draft',revision:0,enabled:false,rule:'daily',clock:'09:00',zone:'UTC',prompt:'生成配图',effort:'default'}
+  const render = (key:string, mediaModelsEnabled:boolean, spec = {})=>act(async()=>root.render(createElement(Editor,{key,plan:{...plan,...spec},mediaModelsEnabled,close(){},saved(){}})))
+  const click = (selector:string)=>act(async()=>document.querySelector<HTMLButtonElement>(selector)!.click())
+  await render('old',false); assert.equal(document.querySelector('#image'),null)
+  await render('new',true); await click('.schedule-primary'); assert.equal(saves[0].mediaModels,undefined)
+  await click('#video'); await click('.schedule-primary'); assert.deepEqual(saves[1].mediaModels,{video:'video-b'})
+  await render('reopen',true,saves[1]); assert.equal(document.querySelector('#video')?.textContent,'video-b'); assert.equal(document.querySelector('#image')?.textContent,'image-a')
+  await click('#image'); await click('.schedule-primary'); assert.deepEqual(saves[2].mediaModels,{video:'video-b',image:'image-b'})
+})
 
 test('从每天的重复菜单切换到间隔；未升级的运行时不显示入口', async t => {
   const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client')

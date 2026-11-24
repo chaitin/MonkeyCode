@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { connect, onConnection, supportsSchedules, supportsPlanAttachments } from '@/services/acp'
+import { connect, onConnection, supportsSchedules, supportsPlanAttachments, supportsPlanMediaModels } from '@/services/acp'
 export interface ScheduleAttachment { name: string; uri: string; preview?: {image?: string; text?: string} }
 export interface Spec {
   expert?: string
@@ -22,6 +22,7 @@ export interface Spec {
   zone: string
   newChat: boolean
   model: string
+  mediaModels?: { image?: string; video?: string }
   effort: string
   notice: string
   files?: string[]
@@ -60,12 +61,14 @@ export async function scheduleRequest<T>(
 ) {
   const agent = await connect()
   if (!supportsSchedules()) throw new Error('unsupported')
+  if (name === 'save' && (params.spec as Spec | undefined)?.mediaModels && !supportsPlanMediaModels()) throw new Error('schedule_media_unsupported')
   if (name === 'save' && (params.spec as Spec | undefined)?.attachments?.length && !supportsPlanAttachments()) throw new Error('schedule_attachment_unsupported')
   return agent.request<T>('_monkeyai/schedules/' + name, params)
 }
 export function scheduleWriteError(e: unknown): string {
   switch ((e as { data?: { reason?: string } } | null)?.data?.reason ?? (e instanceof Error ? e.message : '')) {
     case 'schedule_attachment_unsupported': return 'schedule.attachmentUnsupported'
+    case 'schedule_media_unsupported': return 'schedule.mediaUnsupported'
     case 'schedule_attachment_unavailable': return 'schedule.schedule_attachment_unavailable'
     case 'schedule_attachment_limit': return 'schedule.attachmentLimit'
     case 'unsupported_thinking_effort': return 'schedule.invalidEffort'

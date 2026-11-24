@@ -37,7 +37,7 @@ const labelColors = ['', 'blue', 'mint', 'apricot', 'purple', 'pink', 'sage'] as
 export function ScheduleEditor({
   plan,
   close,
-  saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false, timeRanges = false,
+  saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false, timeRanges = false, mediaModelsEnabled = false,
 }: {
   plan: Plan
   close: () => void
@@ -46,6 +46,7 @@ export function ScheduleEditor({
   attachmentsEnabled?: boolean
   intervals?: boolean
   timeRanges?: boolean
+  mediaModelsEnabled?: boolean
   saved: () => void
 }) {
   const { t, i18n } = useTranslation(), settings = useSettingsDialog(),
@@ -193,7 +194,12 @@ export function ScheduleEditor({
           capabilityControl={(close,useSkill)=><ConversationCapabilities expertId={draft.expert||''} disabled={busy} onManage={settings.show} onCloseMenu={close} onUseSkill={useSkill} draft={{changes:resources,onChange:changeResource,onExpertChange:id=>field('expert',id)}} />}
           planEditor={{initialText:plan.prompt,initialFiles:plan.attachments,attachmentsEnabled,onPickingChange:setPickingFiles,onText:(prompt,files)=>set(s=>({...s,prompt,attachments:files.length ? files.map(({name,uri})=>({name,uri})) : undefined})),label:action}}
           expertControl={<ExpertChip expertId={draft.expert||''} disabled={busy} onSelect={id=>field('expert',id)} onManage={settings.show}/>}
-          modelControl={<SessionControls models={catalog?.all??[]} modelId={draft.model||catalog?.default_model_id} thinking={thinking} disabled={busy} onModelChange={model=>changeModel(model)} onThinkingChange={value=>{const next=thinkingValue(value);if(next!=='on'&&next!=='off')field('effort',next)}} />}
+          modelControl={<SessionControls models={catalog?.all??[]} modelId={draft.model||catalog?.default_model_id} thinking={thinking} disabled={busy}
+            media={mediaModelsEnabled ? {
+              value: { image: draft.mediaModels?.image || catalog?.default_image_model_id || undefined, video: draft.mediaModels?.video || catalog?.default_video_model_id || undefined },
+              onChange: patch => set(s => ({ ...s, mediaModels: { ...s.mediaModels, ...patch } })),
+            } : undefined}
+            onModelChange={model=>changeModel(model)} onThinkingChange={value=>{const next=thinkingValue(value);if(next!=='on'&&next!=='off')field('effort',next)}} />}
           workspaceControl={<ProjectFolderSelect projects={projects} workspace={project?.cwd||''} disabled={busy} error={null} loading={false} onSelect={p=>field('project',p?.id||'')}/>} />
       </div>
       <div className="schedule-task-row" data-interval={isInterval || undefined} data-ranges={fields || undefined}>

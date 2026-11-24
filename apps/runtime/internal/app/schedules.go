@@ -209,12 +209,14 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 		}
 	}
 	config, err := a.sessions.ResolveScheduledConfig(r.Spec.Model, r.Spec.Effort)
-	if err != nil {
+	media := r.Spec.MediaModels
+	if err != nil || !a.availableScheduleMedia(media) {
 		return "failed", "model_unavailable"
 	}
 	compatible := func(info *store.SessionInfo) bool {
 		return info != nil && info.Mode == session.ScheduledPermissionMode && info.PendingExpertSwitch == nil && info.ExpertID == r.Spec.Expert && info.ArchivedAt == "" &&
 			info.ProjectID == r.Spec.Project && (cwd == "" || cwd == info.Cwd) && info.Model == config.Model &&
+			(media.Image == "" || media.Image == info.MediaImageModelID) && (media.Video == "" || media.Video == info.MediaVideoModelID) &&
 			info.Thinking != nil && *info.Thinking == *config.ModelConfig.Thinking && sameResources(info.ResourcePreferences, r.Spec.Resources)
 	}
 	sid := ""
@@ -235,7 +237,7 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 	}
 	bind := func(id string) error { return a.schedules.Bind(r.ID, id) }
 	if sid == "" {
-		value, err := a.sessions.NewScheduledSession(ctx, cwd, r.Spec.Project, r.Spec.Expert, r.Spec.Resources, config, bind)
+		value, err := a.sessions.NewScheduledSession(ctx, cwd, r.Spec.Project, r.Spec.Expert, r.Spec.Resources, media.Image, media.Video, config, bind)
 		if err != nil {
 			return "failed", "session_creation_failed"
 		}
@@ -445,7 +447,15 @@ func (a *App) registerSchedules() {
 	})
 }
 
+func (a *App) availableScheduleMedia(media schedule.MediaModels) bool {
+	return (media.Image == "" || a.models.ResolveMediaID("image", media.Image) == media.Image) &&
+		(media.Video == "" || a.models.ResolveMediaID("video", media.Video) == media.Video)
+}
+
 func (a *App) scheduleModelError(spec schedule.Spec) string {
+	if !a.availableScheduleMedia(spec.MediaModels) {
+		return "model_unavailable"
+	}
 	if spec.Model == "" && spec.Effort == "default" {
 		return ""
 	}

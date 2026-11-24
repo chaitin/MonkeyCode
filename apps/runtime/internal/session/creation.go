@@ -206,7 +206,7 @@ func (m *Manager) NewSessionForOperation(ctx context.Context, cwd string, meta m
 }
 
 // NewScheduledSession 使用本轮已解析的模型快照；后台任务不是用户在新聊天中选择模型。
-func (m *Manager) NewScheduledSession(ctx context.Context, cwd, project, expert, resources string, config *Configuration, bind func(string) error) (map[string]any, error) {
+func (m *Manager) NewScheduledSession(ctx context.Context, cwd, project, expert, resources, imageModel, videoModel string, config *Configuration, bind func(string) error) (map[string]any, error) {
 	if bind == nil || config == nil {
 		return nil, jsonrpc.InvalidParams("invalid_schedule")
 	}
@@ -214,7 +214,7 @@ func (m *Manager) NewScheduledSession(ctx context.Context, cwd, project, expert,
 	if resources != "" && json.Unmarshal([]byte(resources), &changes) != nil {
 		return nil, jsonrpc.InvalidParams("invalid_resource_choices")
 	}
-	return m.newSession(ctx, cwd, map[string]any{"projectId": project, "profile": expert, "resourceChanges": changes, "mode": ScheduledPermissionMode}, nil, bind, config)
+	return m.newSession(ctx, cwd, map[string]any{"projectId": project, "profile": expert, "resourceChanges": changes, "mode": ScheduledPermissionMode, "mediaModels": map[string]any{"image": imageModel, "video": videoModel}}, nil, bind, config)
 }
 
 func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client, persistID func(string) error, scheduledConfig *Configuration) (map[string]any, error) {
@@ -481,10 +481,10 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.deps.Clients.Watch(stored.ID, client)
 	m.resources.adopt(live, prepared, resourceConfig, created.Resources)
 	// 只记住有效的显式选择；先于发布，防止创建尾声覆盖观察端的新选择。
-	if imageChoice != "" && info.MediaImageModelID == imageChoice {
+	if scheduledConfig == nil && imageChoice != "" && info.MediaImageModelID == imageChoice {
 		m.rememberMediaModel("image", imageChoice)
 	}
-	if videoChoice != "" && info.MediaVideoModelID == videoChoice {
+	if scheduledConfig == nil && videoChoice != "" && info.MediaVideoModelID == videoChoice {
 		m.rememberMediaModel("video", videoChoice)
 	}
 	m.notifySummary(live, nil)

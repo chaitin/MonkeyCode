@@ -19,7 +19,13 @@ import (
 	_ "time/tzdata"
 )
 
+type MediaModels struct {
+	Image string `json:"image,omitempty"`
+	Video string `json:"video,omitempty"`
+}
+
 type Spec struct {
+	MediaModels MediaModels  `json:"mediaModels,omitzero"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 	Expert      string       `json:"expert,omitempty"`
 	Resources   string       `json:"resources,omitempty"`
@@ -71,7 +77,7 @@ var NoFutureRun = errors.New("schedule_no_future_run")
 var customLabelColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func (s Spec) Valid() bool {
-	if len(s.Expert) > 256 || len(s.Resources) > 16384 {
+	if len(s.Expert) > 256 || len(s.Resources) > 16384 || len(s.MediaModels.Image) > 256 || len(s.MediaModels.Video) > 256 {
 		return false
 	}
 	if s.StartDate != "" {

@@ -16,7 +16,7 @@ import (
 type scheduleChoiceCatalog struct{ operationCatalog }
 
 func (c scheduleChoiceCatalog) Models() []models.AgentModel {
-	return append(c.operationCatalog.Models(), models.AgentModel{ID: "kimi", Model: "kimi-k3@kimi", Protocol: "anthropic"})
+	return append((mediaModelsCatalog{}).Models(), models.AgentModel{ID: "kimi", Model: "kimi-k3@kimi", Protocol: "anthropic"})
 }
 
 func TestScheduleSaveValidatesEffort(t *testing.T) {
@@ -103,4 +103,15 @@ func TestScheduleSaveValidatesEffort(t *testing.T) {
 	save(id, 0, true, "model_unavailable")
 	check(db.Save(id, 0, spec, true, time.Now()))
 	save(id, 1, false, "")
+	id = uuid.NewString()
+	spec.Model = ""
+	spec.MediaModels = schedule.MediaModels{Image: "video-last"}
+	save(id, 0, true, "model_unavailable")
+	spec.MediaModels = schedule.MediaModels{Image: "image-last", Video: "video-last"}
+	save(id, 0, true, "")
+	p, err = db.Plan(id)
+	check(err)
+	if p.MediaModels != spec.MediaModels {
+		t.Fatalf("重开计划时媒体选择不一致: %+v", p.MediaModels)
+	}
 }
