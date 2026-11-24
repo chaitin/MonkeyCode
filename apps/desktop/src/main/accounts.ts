@@ -178,8 +178,6 @@ export function currentAccount(): Account | null {
   return statusOf(accountsState()).account
 }
 
-export function loggedInAccounts(): Account[] { return accountsState().accounts.filter(a => isLoggedIn(a.id)) }
-
 /** 该账号是否处于登录态；只看内存，热路径可用 */
 export function isLoggedIn(accountId: string): boolean {
   return readAuth(accountId)?.loggedIn === true

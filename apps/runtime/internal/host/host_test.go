@@ -18,6 +18,7 @@ func TestReadInitNormalisesAndRequiresTheToken(t *testing.T) {
 		t.Fatalf("defaults not applied: %+v", init)
 	}
 	for _, line := range []string{
+		`{"type":"init","scheduleBackground":true,"token":"t","dataKey":"` + key + `"}`,
 		`{"type":"init","dataKey":"` + key + `"}`,              // 没有 token
 		`{"type":"ready","dataKey":"` + key + `","token":"t"}`, // 不是 init
 		`not json`,

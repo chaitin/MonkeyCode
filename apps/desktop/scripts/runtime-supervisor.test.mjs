@@ -188,7 +188,7 @@ function loadModule(path, dependencies = {}, hostProcess = process) {
 
 // 用替身 child_process.spawn 驱动真实的 runtime.ts：崩溃、ready 状态行、关 stdin、SIGTERM 与强杀都由测试触发。
 // 运行时的本机 HTTP 面 token 由 main 生成、随 init 行经 stdin 交过去，所以测试从替身收到的 init 行里读它。
-function fixture(t, { platform, machineId = '20000000-0000-4000-8000-000000000001', retained = [], scheduleDB = () => false, exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', writeLog = () => {}, activateBrowserRuntime = async () => undefined } = {}) {
+function fixture(t, { platform, machineId = '20000000-0000-4000-8000-000000000001', exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', writeLog = () => {}, activateBrowserRuntime = async () => undefined } = {}) {
   let account = { id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' }
   const children = [], handlers = new Map(), logged = [], capability = { requests: [], connects: [], answer: async () => ({}) }
   let accountChanged = () => {}
@@ -198,22 +198,11 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
   let legacy = null
   const dropped = []
   class Child extends EventEmitter {
-    work = true
-    scopes = false
-    acknowledge(cmd) { this.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'desktopScope', seq: cmd.seq, work: !!cmd.token || this.work }) + '\n')) }
     stdout = new EventEmitter()
     stderr = new EventEmitter()
     stdin = {
       lines: [], ended: false,
-      write: data => {
-        this.stdin.lines.push(String(data))
-        const cmd = JSON.parse(data)
-        if (cmd.type === 'desktopScope') {
-          if (this.scopes) queueMicrotask(() => this.acknowledge(cmd))
-          else this.waiting = cmd
-        }
-        return true
-      },
+      write: data => { this.stdin.lines.push(String(data)); return true },
       // 真实 Go runtime 收到 EOF 会退出；Windows 只走这条停止路径。
       end: () => {
         this.stdin.ended = true
@@ -232,9 +221,7 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
     }
     /** stdout 上的 ready 状态行；port 为 null 时不带端口 */
     ready(port = 52011, extra = {}) {
-      this.scopes = !!extra.desktopScopes
       this.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'ready', version: '0.1.0', ...(port === null ? {} : { port }), ...extra }) + '\n'))
-      if (this.scopes && this.waiting) this.acknowledge(this.waiting)
     }
     crash(code = 1) { if (this.exitCode !== null) return; this.exitCode = code; this.emit('exit', code) }
     get init() { return JSON.parse(this.stdin.lines[0]) }
@@ -250,7 +237,7 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
   }
   const childProcess = { spawn: (bin, args, options) => { const child = new Child(); child.bin = bin; child.args = args; child.options = options; children.push(child); return child } }
   const accounts = {
-    currentAccount: () => account, loggedInAccounts: () => [...new Map([...retained, account].filter(Boolean).map(a => [a.id,a])).values()], profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
+    currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
     legacyCredentials: () => legacy, dropLegacyCredentials: id => dropped.push(id),
     setAccountChangeListener: fn => { accountChanged = fn }, setBeforeAccountUpdate: fn => { beforeAccountUpdate = fn }, setLogoutHook: fn => { logoutHook = fn }, setReloadCredentialsHook: fn => { reloadHook = fn },
   }
@@ -264,7 +251,7 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
   }
   const hostProcess = Object.create(process)
   Object.defineProperty(hostProcess, 'platform', { value: platform })
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => machineId, readPrefs: () => ({}) }, 'node:child_process': childProcess, 'node:fs': { existsSync: scheduleDB }, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './server-addresses': { resolutionEnv: async () => ({}) }, './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => machineId, readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './server-addresses': { resolutionEnv: async () => ({}) }, './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
   t.after(() => { for (const child of children) child.crash(0) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   const invoke = (channel, ...args) => handlers.get(channel)({ sender: webContents, senderFrame: webContents.mainFrame }, ...args)
@@ -276,14 +263,12 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
 const otherUser = '00000000-0000-4000-8000-000000000020'
 const otherAccount = { id: otherUser, user: { id: otherUser }, server: { kind: 'private', url: 'https://other.invalid' } }
 
-test('即使两个账号都有方案，切号仍退出原进程；切回从原目录重新启动', async (t, platform) => {
-  const retained = []
-  const f = fixture(t,{platform,retained,scheduleDB:()=>true}), a = f.account()
-  retained.push(a,otherAccount)
-  await f.runtime.syncRuntimeToAccount(); const [first] = f.children; first.ready(52011,{desktopScopes:true})
+test('切号先退出原进程；切回从原目录重新启动', async (t, platform) => {
+  const f = fixture(t,{platform}), a = f.account()
+  await f.runtime.syncRuntimeToAccount(); const [first] = f.children; first.ready(52011)
   const initial = await f.endpoint()
   f.switchAccount(otherAccount); await f.runtime.syncRuntimeToAccount()
-  const second = f.children[1]; second.ready(52012,{desktopScopes:true})
+  const second = f.children[1]; second.ready(52012)
   assert.equal(first.exitCode,0)
   assert.equal(second.init.userId,otherUser); assert.equal((await f.endpoint()).token,second.init.token)
   f.switchAccount(a); await f.runtime.syncRuntimeToAccount()
@@ -294,20 +279,19 @@ test('即使两个账号都有方案，切号仍退出原进程；切回从原�
   assert.ok(f.children.every(child => child.exitCode === 0)); assert.deepEqual(f.quits,[true])
 })
 
-test('切号撤权无应答时，强杀超时不算退出；重试和迟到回执都不能越过权限检查', async (t, platform) => {
+test('切号时强杀超时不算退出；重试和迟到就绪消息都不能越过权限检查', async (t, platform) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const retained = [], f = fixture(t, { platform, retained, exitOnStop: false })
-  retained.push(f.account()); await f.runtime.syncRuntimeToAccount()
-  const [old] = f.children; old.ready(52011, { desktopScopes: true }); await f.endpoint()
-  old.acknowledge = () => {}; f.switchAccount(otherAccount); await settle()
+  const f = fixture(t, { platform, exitOnStop: false }), a = f.account()
+  await f.runtime.syncRuntimeToAccount()
+  const [old] = f.children; old.ready(52011); await f.endpoint()
+  f.switchAccount(otherAccount); await settle()
   const denied = assert.rejects(f.endpoint(), /runtime_not_ready/)
   assert.equal(old.stdin.ended, true)
   t.mock.timers.tick(3000); await settle(); assert.equal(old.killed.at(-1), 'SIGKILL')
   t.mock.timers.tick(3000); await denied
-  old.emit('error', new Error('kill failed')); old.ready(52014, { desktopScopes: true })
-  old.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'desktopScope', seq: 1, work: true }) + '\n'))
+  old.emit('error', new Error('kill failed')); old.ready(52014)
   await assert.rejects(f.endpoint(), /runtime_not_ready/); assert.equal(f.children.length, 1)
-  f.switchAccount(retained[0]); await assert.rejects(f.endpoint(), /runtime_not_ready/)
+  f.switchAccount(a); await assert.rejects(f.endpoint(), /runtime_not_ready/)
   f.switchAccount(otherAccount); await assert.rejects(f.endpoint(), /runtime_not_ready/)
   old.crash(0); await settle(); assert.equal(f.children.length, 2)
   const b = f.children[1]; b.ready(52012); assert.equal((await f.endpoint()).token, b.init.token)
@@ -315,7 +299,7 @@ test('切号撤权无应答时，强杀超时不算退出；重试和迟到回�
 
 test('旧账号没报告就绪且拒绝退出时，新账号也不能启动方案', async (t, platform) => {
   t.mock.timers.enable({apis:['setTimeout','Date']})
-  const f = fixture(t,{platform,exitOnStop:false,scheduleDB:()=>true})
+  const f = fixture(t,{platform,exitOnStop:false})
   await f.runtime.syncRuntimeToAccount(); const [old] = f.children
   f.switchAccount(otherAccount); await settle()
   const blocked = assert.rejects(f.endpoint(), /runtime_not_ready/)
@@ -333,40 +317,40 @@ test('启动超期后退出客户端，迟到的退出不会重新拉起任何�
   f.children[0].crash(0); t.mock.timers.tick(100_000); await settle(); assert.equal(f.children.length, 1)
 })
 
-test('冷启动只启动当前账号；即使其他账号仍登录且有方案也不会被唤醒', async (t, platform) => {
+test('冷启动和定时重试只运行当前账号', async (t, platform) => {
   t.mock.timers.enable({apis:['setTimeout','Date']})
-  const f = fixture(t,{platform,retained:[otherAccount],scheduleDB:path => path.includes(otherUser)})
+  const f = fixture(t,{platform})
   await f.runtime.syncRuntimeToAccount()
   const [front] = f.children; front.ready(); assert.equal((await f.endpoint()).token,front.init.token)
   t.mock.timers.tick(120_000); await f.runtime.syncRuntimeToAccount()
   assert.deepEqual(f.children.map(c=>c.init.userId),[userId])
 })
 
-test('移除后台账号只停止其进程，旧账号退出不能向新账号发撤销请求', async (t, platform) => {
-  const retained = []; const f = fixture(t,{platform,retained}); const a=f.account(); retained.push(a)
-  await f.runtime.syncRuntimeToAccount();const first=f.children[0]; first.ready(52011,{desktopScopes:true})
-  f.switchAccount(otherAccount);await f.runtime.syncRuntimeToAccount(); const second=f.children[1];second.ready(52012,{desktopScopes:true})
+test('移除非当前账号不停止当前进程，旧账号退出不能向新账号发撤销请求', async (t, platform) => {
+  const f = fixture(t,{platform}), a = f.account()
+  await f.runtime.syncRuntimeToAccount();const first=f.children[0]; first.ready(52011)
+  f.switchAccount(otherAccount);await f.runtime.syncRuntimeToAccount(); const second=f.children[1];second.ready(52012)
   await f.beforeAccountUpdate(a.id);assert.equal(first.stdin.ended,true)
   assert.equal(await f.logoutHook(a.id),false);assert.equal(second.stdin.ended,false)
   assert.equal(f.capability.requests.some(r=>r.method.includes('/auth/logout')),false)
 })
 
 test('A 正在退出时切到 B，撤销请求不跟随窗口', async (t, platform) => {
-  const retained=[]; const f=fixture(t,{platform,retained}); retained.push(f.account())
-  await f.runtime.syncRuntimeToAccount();const first=f.children[0];first.ready(52011,{desktopScopes:true})
+  const f = fixture(t,{platform})
+  await f.runtime.syncRuntimeToAccount();const first=f.children[0];first.ready(52011)
   let release
   f.capability.answer = method => method.endsWith('/logout/prepare') ? new Promise(resolve => { release=resolve }) : Promise.resolve({})
   const revoking=f.logoutHook(userId); await settle()
-  f.switchAccount(otherAccount); await f.runtime.syncRuntimeToAccount();const second=f.children[1];second.ready(52012,{desktopScopes:true})
+  f.switchAccount(otherAccount); await f.runtime.syncRuntimeToAccount();const second=f.children[1];second.ready(52012)
   release({});assert.equal(await revoking,false);assert.equal(first.stdin.ended,true);assert.equal(second.stdin.ended,false)
   assert.equal(f.capability.requests.some(r=>r.method.endsWith('/auth/logout')),false)
 })
 
 test('切号时旧进程尚未就绪也会退出，迟到握手不改变新账号连接', async (t, platform) => {
-  const retained=[]; const f=fixture(t,{platform,retained,scheduleDB:()=>true}); retained.push(f.account())
+  const f = fixture(t,{platform})
   await f.runtime.syncRuntimeToAccount(); const first=f.children[0]
   f.switchAccount(otherAccount); await settle(); assert.equal(f.children[1].init.userId, otherUser)
-  first.ready(52011,{desktopScopes:true}); await f.runtime.syncRuntimeToAccount()
+  first.ready(52011); await f.runtime.syncRuntimeToAccount()
   assert.equal(first.exitCode,0);assert.equal(f.children.length,2)
   f.children[1].ready(52012); assert.equal((await f.endpoint()).token,f.children[1].init.token)
   await f.runtime.stopRuntime()
@@ -481,8 +465,7 @@ test('窗口没有重连请求也会重启前台账号，重复通知不多启�
 
 test('A 的连接正在等待重试时，切到 B 无需等 A 的一秒倒计时', async (t, platform) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const retained = [], f = fixture(t, { platform, retained, scheduleDB: path => path.includes(userId) })
-  retained.push(f.account())
+  const f = fixture(t,{platform})
   await f.runtime.syncRuntimeToAccount(); f.children[0].ready(); f.children[0].crash()
   const waiting = assert.rejects(f.endpoint(), /device_target_changed|no_active_account/)
   await settle(); f.switchAccount(otherAccount); await settle()
@@ -494,8 +477,7 @@ test('A 的连接正在等待重试时，切到 B 无需等 A 的一秒倒计时
 
 test('A 连续启动失败不阻塞 B，切走后不再自动重启 A', async (t, platform) => {
   t.mock.timers.enable({ apis: ['setTimeout','Date'] })
-  const retained = [], f=fixture(t,{platform,retained,scheduleDB:path=>path.includes(userId)})
-  retained.push(f.account()); await f.runtime.syncRuntimeToAccount()
+  const f = fixture(t,{platform}); await f.runtime.syncRuntimeToAccount()
   for (let n=0;n<RESTART_FAILURE_LIMIT;n++) {
     f.children[n].crash()
     if(n+1<RESTART_FAILURE_LIMIT){t.mock.timers.tick(1000*2**n);await settle()}

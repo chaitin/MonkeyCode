@@ -1,7 +1,5 @@
 # apps/runtime/internal/schedule/
 
-`background.go` 在 profile 锁内只读探测归属和剩余工作，不执行崩溃恢复，也不推进调度游标。
-
 `store.go` 保存本机计划、日历、修订和运行快照，依赖上层持有唯一的 profile 主管锁。数据库不是可删除重建的缓存。测试覆盖并发领取、重启保留、归属校验、幂等手动运行、暂停与夏令时。
 
 `recovery_edges_test.go` 验证 24 小时窗口是否有更新一期，以及未核查记录在 100 条历史之外仍能解除占位。

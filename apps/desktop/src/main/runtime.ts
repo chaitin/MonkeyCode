@@ -78,9 +78,9 @@ interface AccountProcess {
   retryOnExit?: boolean
   resumeOnExit?: boolean
 }
-const processes = new Map<string, AccountProcess>()
+let activeRecord: AccountProcess | null = null
 // 终止等待可以超时；账号目录和已公布的窗口凭据不能因此被视为已释放。
-const retiring = new Map<string, AccountProcess>()
+let retiring: AccountProcess | null = null
 let windowOwner: AccountProcess | null = null
 const suspendedAccounts = new Set<string>()
 // 退避只会唤醒当前账号。
@@ -168,7 +168,7 @@ function onStdoutLine(record: AccountProcess, raw: string, logger: Logger): void
     return
   }
   // 同一账号改地址时旧进程可能仍在退出，它的状态行不再算数
-  if (processes.get(account.id) !== record) return
+  if (activeRecord !== record) return
   const ready = runtimeEndpoint(event.port, record.token)
   if (!ready) {
     // 页面和 main 只经本机 HTTP 面连运行时：报不出端口就当它没起来，按崩溃处理
@@ -247,7 +247,7 @@ async function start(account: Account): Promise<void> {
   }, serverUrl: account.server.url, userId: account.user.id, deviceName: deviceName(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(legacy ? { credentials: { server: account.server.url, ...legacy } } : {}) }
   const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...env })
   const record: AccountProcess = {account, proc, token, port: 0, handoff: !!legacy}
-  processes.set(account.id, record)
+  activeRecord = record
   child = proc
   // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
   const stdout = runtimeOutputLogger('stdout')
@@ -257,7 +257,7 @@ async function start(account: Account): Promise<void> {
   proc.once('spawn', () => writeLog('info', 'main', `runtime spawned pid=${proc.pid}`))
   // 子进程暂停时也能观测。每次启动只报一次，不依赖页面发起 IPC。
   const recoverStartup = () => {
-    if (record.port || processes.get(account.id) !== record || quitting || draining || suspendedAccounts.has(account.id)) return
+    if (record.port || activeRecord !== record || quitting || draining || suspendedAccounts.has(account.id)) return
     writeLog('warn', 'main', `runtime startup deadline exceeded pid=${proc.pid ?? 'unknown'}`)
     if (child === proc) detachWindow()
     record.retryOnExit = true
@@ -299,12 +299,12 @@ async function start(account: Account): Promise<void> {
     stdout.flush()
     stderr.flush()
     console.log(`[main] runtime exited with code ${code} pid=${proc.pid ?? 'unknown'} signal=${proc.signalCode ?? 'none'}`)
-    if (processes.get(account.id) === record) {
-      processes.delete(account.id)
+    if (activeRecord === record) {
+      activeRecord = null
       retryAccount(account.id)
     }
     if (windowOwner === record) windowOwner = null
-    if (retiring.get(account.id) === record) retiring.delete(account.id)
+    if (retiring === record) retiring = null
     if (record.retryOnExit) retryAccount(account.id)
     if (record.resumeOnExit && !quitting && !draining) void reconcileAccounts().catch(logSyncFailure)
     if (child !== proc) return
@@ -376,22 +376,18 @@ function detachWindow(): void {
 }
 
 function stop(grace = STOP_GRACE_MS): Promise<void> {
-  if (stopping) return stopping
-  const record = activeAccountId ? processes.get(activeAccountId) : undefined
+  const record = activeRecord
   detachWindow()
-  if (!record) return Promise.resolve()
-  stopping = terminateRecord(record, grace).finally(() => { stopping = null })
-  return stopping
+  return record ? terminateRecord(record, grace) : stopping ?? Promise.resolve()
 }
 
-const terminating = new Map<string, Promise<void>>()
 function terminateRecord(record: AccountProcess, grace = STOP_GRACE_MS): Promise<void> {
-  const {account,proc} = record
-  if (processes.get(account.id) !== record) return terminating.get(account.id) ?? Promise.resolve()
+  const {proc} = record
+  if (activeRecord !== record) return stopping ?? Promise.resolve()
   record.clearStartup?.()
-  processes.delete(account.id)
+  activeRecord = null
   if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve()
-  retiring.set(account.id, record)
+  retiring = record
   const done = new Promise<void>((resolve) => {
     const timers: NodeJS.Timeout[] = []
     const done = () => {
@@ -409,8 +405,8 @@ function terminateRecord(record: AccountProcess, grace = STOP_GRACE_MS): Promise
     // 运行时把 stdin 关闭当作宿主离开，先让引擎优雅退出；SIGTERM 同义，Windows 上没有信号（kill 即强杀），只关 stdin
     proc.stdin?.end()
     if (process.platform !== 'win32') proc.kill('SIGTERM')
-  }).finally(() => { terminating.delete(account.id) })
-  terminating.set(account.id, done)
+  }).finally(() => { if (stopping === done) stopping = null })
+  stopping = done
   return done
 }
 
@@ -425,7 +421,7 @@ function retryAccount(id: string): void {
 function armRestoreTimer(): void {
   clearTimeout(restoreTimer)
   const id = currentAccount()?.id
-  if (!id || quitting || draining || retiring.size || processes.has(id) || suspendedAccounts.has(id)) return
+  if (!id || quitting || draining || retiring || activeRecord || suspendedAccounts.has(id)) return
   const state = failures.get(id)
   if (!state) return
   const now = Date.now()
@@ -449,7 +445,7 @@ async function selectForeground(): Promise<void> {
   const account = currentAccount()
   if (quitting || draining || !account || suspendedAccounts.has(account.id)) return
   // 还没发过 ready 的旧进程也可能已启动调度器；超时不能代替退出。
-  requireReleased(retiring.values().next().value)
+  requireReleased(retiring)
   const state = failures.get(account.id)
   if (state && restartDelayMs(state, Date.now()) !== 0) return
   if (!quitting && !draining && currentAccount()?.id === account.id) {
@@ -472,7 +468,7 @@ function reconcileAccounts(): Promise<void> {
 export async function syncRuntimeToAccount(): Promise<void> {
   const account = currentAccount()
   await reconcileAccounts()
-  if (quitting || draining || !account || currentAccount() !== account || processes.has(account.id) || suspendedAccounts.has(account.id)) return
+  if (quitting || draining || !account || currentAccount() !== account || activeRecord || suspendedAccounts.has(account.id)) return
   const state = failures.get(account.id)
   const delay = state && restartDelayMs(state, Date.now())
   // 仅连接请求等待短退避；不要用 A 的等待占住所有账号的进程切换队列。
@@ -514,9 +510,7 @@ async function logoutRuntime(accountId?: string): Promise<boolean> {
     // 先释放目标账号的 profile 锁，再让 logout 子命令兜底。不能停止中途切入的账号。
     transition = transition.catch(() => {}).then(async () => {
       if (activeAccountId === accountId) await stop()
-      const record = processes.get(accountId)
-      if (record) await terminateRecord(record)
-      await terminating.get(accountId)
+      if (retiring?.account.id === accountId) await stopping
     })
     await transition
   }
@@ -720,8 +714,8 @@ export function stopRuntime(): Promise<void> {
   const foreground = stop()
   // 退出时不等尚未返回的 DNS 或浏览器激活：start 在 spawn 前会检查 quitting。
   const startup = quitting ? Promise.resolve() : transition.catch(() => {})
-  for (const record of retiring.values()) { record.retryOnExit = false; record.resumeOnExit = false }
-  draining = Promise.all([startup, foreground, ...Array.from(processes.values(), record => terminateRecord(record)), ...terminating.values()])
+  if (retiring) { retiring.retryOnExit = false; retiring.resumeOnExit = false }
+  draining = Promise.all([startup, foreground])
     .then(() => {}).finally(() => { draining = null })
   return draining
 }
@@ -813,8 +807,8 @@ export function setupRuntime(options: { webOrigin: string; WebSocket?: typeof We
     if (activeProfile === profileDir(accountId)) cancelBackoff()
     transition = transition.catch(() => {}).then(async () => {
       if (activeProfile === profileDir(accountId)) await stop()
-      await terminating.get(accountId)
-      if (retiring.has(accountId)) throw new Error(ErrorCode.runtimeNotReady)
+      if (retiring?.account.id === accountId) await stopping
+      if (retiring?.account.id === accountId) throw new Error(ErrorCode.runtimeNotReady)
     })
     return transition
   }, id => {
@@ -830,7 +824,7 @@ export function setupRuntime(options: { webOrigin: string; WebSocket?: typeof We
   app.on('before-quit', event => {
     quitting = true
     clearTimeout(restoreTimer); cancelBackoff()
-    if (!child && !stopping && !processes.size && !terminating.size) {
+    if (!child && !stopping && !activeRecord) {
       void stopRuntime()
       return
     }
