@@ -297,10 +297,13 @@
   /* 展开面板本身已留出窗口底距，这里只给账号行向外延伸的高亮留位。 */
   .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-footer'] { padding-bottom: 4px; }
   /* 账号行可以变宽；头像的左内边距不参与宽度动画。 */
-  .group[data-state='expanded'] .app-sidebar .sidebar-user-button { transition-property: color, background-color; }
-  /* 只调整头像和它的更新红点，不挪动账号文字、设置按钮或整行热区。 */
+  .group[data-state='expanded'] .app-sidebar .sidebar-user-button {
+    gap: 8px;
+    transition-property: color, background-color;
+  }
+  /* 用外边距对齐品牌中轴，姓名和邮箱跟随头像排版，不改变整行热区。 */
   .group[data-state='expanded'] .app-sidebar .sidebar-user-button > :first-child {
-    left: calc(var(--brand-axis) - var(--frame-gap) - 10px - 8px - 14px);
+    margin-left: calc(var(--brand-axis) - var(--frame-gap) - 10px - 8px - 14px);
   }
   :root .app-shell .group[data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner'] {
     display: grid;
