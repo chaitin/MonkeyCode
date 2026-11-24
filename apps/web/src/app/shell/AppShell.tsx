@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话路由、工作区作用域、操作恢复、配置订阅与同步、品牌状态、导航、工作区面板、搜索、退出、凭证配置与手机配对弹窗。
- * [OUTPUT]: 所有会话共用四边停靠和工具插槽；桌面顶栏不显示设备标记，会话从侧栏切换。
- * [POS]: 已登录页面的组合根；向操作恢复入口提供当前设备的本地化连接器目录。账号恢复复用全局通知，标题与退出等待生命周期独立于侧栏、设置是否挂载。
+ * [OUTPUT]: 所有会话共用 SessionWorkspace 的对话容器、四边停靠与工具插槽；路由页面通过同一工具插槽提供普通工具与设计内容；标记会话路由供收起侧栏按面板间隙居中；提供窗口标题，不展示顶部设备入口。
+ * [POS]: 已登录页面的组合根；向操作恢复入口提供当前设备的本地化连接器目录；定时任务会话也只挂普通工作区，不另外套任务页。账号恢复复用全局通知，标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { CSSProperties } from 'react'
@@ -9,9 +9,8 @@ import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
 import { AccountRecovery } from '@/features/auth/AccountRecovery'
 import { useSettings } from '@/features/settings/store'
 import { useLocalizedConfig } from '@/features/settings/useLocalized'
-import { Outlet, useMatch, useSearchParams } from 'react-router'
-import { ScheduleRail, ScheduleNotifications, ScheduleTabs } from '@/pages/SchedulesPage'
-import { useScheduleSupport } from '@/features/schedules/data'
+import { Outlet, useMatch } from 'react-router'
+import { ScheduleNotifications } from '@/pages/SchedulesPage'
 import { OperationRecovery } from '@/features/sessions/OperationRecovery'
 import { LogoutDialog } from '@/features/auth/LogoutDialog'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
@@ -47,9 +46,6 @@ export function AppShell() {
   const sessionRoute = Boolean(creatingSession || sessionId)
   const mobile = useIsMobile()
   const sidebarPreview = useSidebarPreview(!sidebarOpen && !mobile)
-  const [query] = useSearchParams()
-  const schedulesSupported = useScheduleSupport()
-  const plan = sessionId && schedulesSupported && query.get('schedule')
   const content = sessionRoute ? <SessionWorkspace scope={context.scope} visible={context.visible}><Outlet /></SessionWorkspace> : <Outlet />
   return (
     <SidebarProvider
@@ -66,10 +62,7 @@ export function AppShell() {
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <AccountRecovery settings={useSettings} />
         <OperationRecovery connectors={connectors} />
-        {plan && sessionId ? <>
-          <header className="schedule-header schedule-session-header"><ScheduleTabs /></header>
-          <div className="schedule-detail"><div className="schedule-chat">{content}</div><ScheduleRail plan={plan} sessionId={sessionId} /></div>
-        </> : content}
+        {content}
         <ScheduleNotifications />
       </SidebarInset>
       <SettingsDialog />

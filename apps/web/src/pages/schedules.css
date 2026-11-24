@@ -67,13 +67,6 @@
 .schedule-tab-indicator {
   border-bottom: 2px solid var(--foreground);
 }
-.schedule-session-header {
-  flex: none;
-  margin: var(--workspace-top-gap) var(--workspace-side-gap) 0;
-  padding-inline: 16px;
-}
-.schedule-session-header button { cursor: pointer; }
-.schedule-session-header button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .schedule-create,
 .schedule-editor footer button,
 .schedule-confirm button,
@@ -494,49 +487,34 @@
 .schedule-record b[data-status='unknown'] {
   color: var(--destructive);
 }
-.schedule-detail {
-  --schedule-panel-radius: var(--frame-radius, var(--workspace-panel-radius, 14px));
-  display: flex;
+.schedule-rail-slot {
   position: relative;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  gap: var(--workspace-side-gap);
-  margin: var(--workspace-top-gap) var(--workspace-right-gap, var(--workspace-side-gap)) var(--workspace-bottom-gap, 8px) var(--workspace-left-gap, var(--workspace-side-gap));
+  flex: none;
+  width: clamp(205px, 23%, 310px);
 }
-.schedule-chat {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
+.schedule-rail-slot[data-collapsed] {
+  width: 42px;
 }
 .schedule-rail {
-  width: clamp(205px, 23%, 310px);
-  flex: none;
+  height: 100%;
   overflow: auto;
-  border-radius: var(--schedule-panel-radius);
-  background: var(--theme-surface-veil, var(--emboss-paper, var(--background)));
+  border-inline-start: 1px solid var(--workspace-divider);
   padding: 14px 12px;
 }
-.schedule-chat .session-workspace { padding: 0; }
-/* 只有对话和记录相邻时才合框；打开工具后，记录独立成卡，不与工具边缘硬接。 */
-.schedule-detail:has(.is-workbench-empty) {
-  gap: 0;
-  border-radius: var(--schedule-panel-radius);
-  overflow: hidden;
-}
-.schedule-chat .session-workspace.is-workbench-empty > .session-workspace-chat {
-  border-radius: 0;
-  box-shadow: none;
-}
-.schedule-detail:has(.is-workbench-empty) > .schedule-rail {
-  border-radius: 0;
-  border-inline-start: 1px solid var(--workspace-divider);
-}
 .schedule-rail.collapsed {
-  width: 42px;
   padding: 12px;
+}
+@container (max-width: 740px) {
+  .schedule-rail-slot { width: 42px; }
+  .schedule-rail:not(.collapsed) {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 4;
+    width: min(80cqw, 280px);
+    background: var(--emboss-paper, var(--background));
+    box-shadow: 0 0 14px #0002;
+  }
 }
 .schedule-rail-toggle {
   font-weight: 600;
@@ -607,16 +585,6 @@
   }
   .schedule-tabs {
     gap: 12px;
-  }
-  .schedule-rail:not(.collapsed) {
-    position: absolute;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    z-index: 4;
-    width: min(80%, 280px);
-    background: var(--emboss-paper, var(--background));
-    box-shadow: 0 0 14px #0002;
   }
   .schedule-card footer {
     row-gap: 6px;

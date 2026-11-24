@@ -122,7 +122,8 @@ export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: str
   const loaded=useSessions(s=>!!sessionId && s.views[sessionId]?.historySeq!==undefined && !s.views[sessionId]?.loading)
   useEffect(()=>{if(!record?.anchor||!sessionId||!loaded)return;const key=record.id+':'+record.anchor;if(revealed.current===key)return;revealed.current=key;useSessions.getState().revealMessage(sessionId,record.anchor,null,{byId:true})},[loaded,sessionId,record])
   return (
-    <aside className={'schedule-rail ' + (!expanded ? 'collapsed' : '')}>
+    <div className="schedule-rail-slot" data-collapsed={!expanded || undefined}>
+    <aside className={'schedule-rail ' + (!expanded ? 'collapsed' : '')} aria-label={t('schedule.history')}>
       <div className="schedule-rail-header">
         <button
           className="schedule-rail-toggle"
@@ -149,12 +150,13 @@ export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: str
       ))}
       {editing&&<ScheduleEditor timeRanges={supportsPlanTimeRanges()} intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} plan={editing} close={()=>edit(null)} saved={removed=>{edit(null);void refresh();toast(t(removed?'schedule.removedPlan':'schedule.saved'))}}/>}
     </aside>
+    </div>
   )
 }
 
 function listLocation(state: unknown) {const from=(state as {from?:unknown}|null)?.from;return typeof from==='string' && (from==='/schedules'||from.startsWith('/schedules?'))?from:'/schedules'}
 
-export function ScheduleTabs() {
+function ScheduleTabs() {
   const { t } = useTranslation(), navigate = useNavigate(), location = useLocation()
   const list = location.pathname === '/schedules' ? location.search : listLocation(location.state).slice('/schedules'.length)
   const params = new URLSearchParams(list), history = params.get('tab') === 'runs'

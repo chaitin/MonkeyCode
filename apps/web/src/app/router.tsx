@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号、会话与项目状态，以及工作台壳层和页面组件。
+ * [INPUT]: 依赖账号、会话与项目状态，以及工作台壳层和页面组件；定时任务会话按路由注入运行记录。
  * [OUTPUT]: 提供 router，定义创建中对话交接页、登录守卫、独立知识库与媒体工程页面、账号连接生命周期与页面错误边界。旧设置链接保留显式分区，缺省时由工作台选择。
  * [POS]: app 的路由装配层；账号切换时重置会话和项目，再连接对应运行时；知识库路由仅访问账号代理，不初始化会话执行连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,7 +16,7 @@ import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RouteErrorPage } from '@/pages/RouteErrorPage'
 import { SessionPage } from '@/pages/SessionPage'
-import { SchedulesPage } from '@/pages/SchedulesPage'
+import { ScheduleRail, SchedulesPage } from '@/pages/SchedulesPage'
 import { useScheduleSupport } from '@/features/schedules/data'
 import { SessionCreationPage } from '@/pages/SessionCreationPage'
 import { MediaProjectPage } from '@/pages/MediaProjectPage'
@@ -60,7 +60,9 @@ function GuestOnly({ children }: { children: ReactNode }) {
 
 function SessionRoute() {
   const supported = useScheduleSupport(), query = new URLSearchParams(useLocation().search)
-  return <SessionPage scheduledConversation={supported && query.has('schedule') && query.has('run')} />
+  const { id } = useParams(), plan = supported && query.get('schedule')
+  return <SessionPage scheduledConversation={Boolean(plan && query.has('run'))}
+    rightRail={plan && id ? <ScheduleRail plan={plan} sessionId={id} /> : undefined} />
 }
 
 // 兼容原来的设置链接；直接访问时在首页上打开对应分区的弹窗。
