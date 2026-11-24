@@ -204,12 +204,26 @@ function commandScriptName(command: string): string {
   return names.join(', ')
 }
 
-export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input' | 'summary' | 'output'>, cwd = '', labels?: ReadonlyMap<string, string>, tasks?: readonly SessionTask[], taskSubjects?: ReadonlyMap<string, string>) {
+function shortScheduleText(prompt: string) {
+  const text = prompt.trim().replace(/\s+/gu, ' ')
+  const chars = Array.from(text)
+  const colon = chars.findIndex(c => c === ':' || c === '：')
+  if (colon > 0 && colon <= 8) {
+    const time = /\p{Nd}/u.test(chars[colon - 1]) && /\p{Nd}/u.test(chars[colon + 1] ?? '')
+    const scheme = chars[colon + 1] === '/' && chars[colon + 2] === '/'
+    if (!time && !scheme) return chars.slice(0, colon).join('').trimEnd()
+  }
+  return chars.length > 8 ? chars.slice(0, 8).join('') + '…' : text
+}
+
+type ListCaption = (titles: string[], total: number) => string
+
+export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input' | 'summary' | 'output' | 'schedulePreview' | 'scheduleEmpty' | 'scheduleList'> & Partial<Pick<ToolCallView, 'status'>>, cwd = '', labels?: ReadonlyMap<string, string>, tasks?: readonly SessionTask[], taskSubjects?: ReadonlyMap<string, string>, listCaption?: ListCaption) {
   const input = inputRecord(call.input)
   const name = call.name ?? ''
   const base = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : 'other'
   // 后台运行的命令和子代理在这里只是启动，结果另行经任务通知送达，标签要能和前台调用区分
-  const action = input.run_in_background === true && (base === 'command' || base === 'agent') ? base + 'Background' : base
+  let action = input.run_in_background === true && (base === 'command' || base === 'agent') ? base + 'Background' : base
   let summary = ''
   const scriptName = base === 'command' ? commandScriptName(inputText(input, 'command')) : ''
   let code = false
@@ -245,6 +259,30 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     case 'taskUpdate': {
       const taskId = inputText(input, 'task_id')
       summary = inputText(input, 'subject').trim() || taskSubjects?.get(taskId) || tasks?.find(task => task.id === taskId)?.subject.trim() || ''
+      break
+    }
+    case 'schedule':
+    case 'scheduleDelete': {
+      let id = inputText(input, 'id')
+      if (name === 'ScheduleWakeup' && !input.prompt && call.output) {
+        try { id = inputText(inputRecord(JSON.parse(call.output)), 'loop_id') } catch { /* 等待完整结果，不猜任务。 */ }
+      }
+      const prompt = base === 'schedule' ? inputText(input, 'prompt').trim() : ''
+      summary = prompt ? shortScheduleText(prompt) : call.schedulePreview || taskSubjects?.get('cron:' + id) || ''
+      break
+    }
+    case 'scheduleList': {
+      if (call.status !== 'completed') break
+      let list = call.scheduleList
+      if (!list && call.output) {
+        try {
+          const jobs = JSON.parse(call.output)
+          if (Array.isArray(jobs)) list = { total: jobs.length, titles: jobs.slice(0, 2).map(job => shortScheduleText(inputText(inputRecord(job), 'prompt'))).filter(Boolean) }
+        } catch { /* 未知结果不等于空列表。 */ }
+      }
+      if (list?.total === 0 || !list && call.scheduleEmpty) action = 'scheduleListEmpty'
+      else if (list) summary = listCaption ? listCaption(list.titles, list.total) : list.titles.join(', ') + (list.total > list.titles.length ? ' … (' + list.total + ')' : '')
+      else summary = call.schedulePreview || ''
       break
     }
     case 'taskOutput':
@@ -285,7 +323,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
       summary = inputText(input, 'description', 'summary', 'query', 'url', 'skill', 'name', 'operation', 'task_id', 'to', 'path', 'command')
   }
   const rawSummary = summary
-  if (base !== 'executeCode' && base !== 'workflow' && base !== 'taskUpdate' && base !== 'taskOutput' && base !== 'taskStop' && !summary && call.title && call.title !== name) {
+  if (!['executeCode', 'workflow', 'taskUpdate', 'taskOutput', 'taskStop', 'schedule', 'scheduleDelete', 'scheduleList'].includes(base) && !summary && call.title && call.title !== name) {
     summary = name && call.title.startsWith(name + ' ') ? call.title.slice(name.length + 1) : call.title
   }
   if (action === 'other' && name) {
@@ -308,10 +346,10 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
 }
 
 /** 批次标题只汇总真实子操作；未知工具沿用工具名，不把任意参数或父程序当作对象。 */
-export function describeToolBatch(calls: readonly ToolCallView[], cwd = '', labels?: ReadonlyMap<string, string>, separator = ', ', tasks?: readonly SessionTask[], taskSubjects?: ReadonlyMap<string, string>) {
+export function describeToolBatch(calls: readonly ToolCallView[], cwd = '', labels?: ReadonlyMap<string, string>, separator = ', ', tasks?: readonly SessionTask[], taskSubjects?: ReadonlyMap<string, string>, listCaption?: ListCaption) {
   const groups = new Map<string, { summary: string; fullSummary: string }[]>()
   for (const call of calls) {
-    const described = describeTool(call, cwd, labels, tasks, taskSubjects)
+    const described = describeTool(call, cwd, labels, tasks, taskSubjects, listCaption)
     const description = described.action === 'command' || described.action === 'commandBackground'
       ? inputText(inputRecord(call.input), 'description').trim() : ''
     const commandLabel = described.scriptName ? [description, described.scriptName].filter(Boolean).join(' ') : ''

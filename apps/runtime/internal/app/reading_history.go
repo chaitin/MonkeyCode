@@ -120,6 +120,17 @@ func readingHistory(ctx context.Context, source *store.HistoryPage, mode, messag
 			if p.Type == "tool_call" && tool != nil {
 				t := *tool
 				if !inlineCall(t.Name) && (t.Input != nil || t.Output != nil) {
+					if t.Name == "CronList" {
+						t.ScheduleList = store.ScheduleListPreview(tool)
+						if list := t.ScheduleList; list != nil {
+							t.ScheduleEmpty = list.Total == 0
+							if len(list.Titles) > 0 {
+								t.SchedulePreview = list.Titles[0]
+							}
+						}
+					} else if source.Session != nil {
+						t.SchedulePreview = store.SchedulePreview(tool, source.Session.TaskSubjects)
+					}
 					t.Input = nil
 					t.Output = nil
 					t.DeferredDetail = true

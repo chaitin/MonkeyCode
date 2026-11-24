@@ -142,6 +142,9 @@ export const isImageFile = (name: string): boolean => IMAGE_FILE_PATTERN.test(na
 export const TOOL_OUTPUT_PREVIEW_CHARS = 64_000
 
 export interface StoredToolCall {
+  scheduleList?: { titles: string[]; total: number }
+  schedulePreview?: string
+  scheduleEmpty?: boolean
   deferredDetail?: boolean
   id: string
   name: string

@@ -34,6 +34,19 @@ test('tool summaries describe the action and target without changing protocol in
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
 })
 
+test('定时摘要区分时间、网址和标题冒号，历史短正文不重复裁剪', () => {
+  for (const [prompt, want] of [
+    ['9:30 看盘', '9:30 看盘'], ['9:30 提醒看盘', '9:30 提醒看…'],
+    ['９：３０ 看盘', '９：３０ 看盘'], ['https://example.org 更新', 'https://…'],
+    ['看盘：9:30 检查行情', '看盘'], ['周报: 发送给同事', '周报'],
+  ]) {
+    const call = { name: 'CronCreate', title: '', input: { prompt } }
+    assert.equal(describeTool(call).summary, want)
+    assert.equal(describeTool({ name: 'CronList', title: '', status: 'completed', output: JSON.stringify([{ prompt }]) }).summary, want)
+  }
+  assert.equal(describeTool({ name: 'CronDelete', title: '', schedulePreview: '每日早晨在09:…' }).summary, '每日早晨在09:…')
+})
+
 test('read, write and edit summaries show only the filename while keeping safe paths and navigation targets', () => {
   for (const name of ['Read', 'Write', 'Edit']) for (const [path, cwd, filename, fullSummary] of [
     ['/repo/.monkeyai/design/project/assets/设计 稿.html', '/repo', '设计 稿.html', '.monkeyai/design/project/assets/设计 稿.html'],

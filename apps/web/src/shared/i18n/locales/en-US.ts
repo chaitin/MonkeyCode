@@ -560,6 +560,9 @@ export default {
   tools: {
     batchCall: 'Batch call',
     targetSeparator: ', ',
+    scheduleListSeparator: ', ',
+    scheduleListMore: '{{names}} ({{total}} tasks in total)',
+    scheduleListCount: '{{total}} tasks in total',
     actions: {
       command: 'Run command', read: 'Read file', write: 'Write file', edit: 'Edit file', patch: 'Apply changes', editNotebook: 'Edit notebook',
       glob: 'Find files', grep: 'Search content', code: 'Inspect code', agent: 'Delegate task', taskUpdate: 'Update task', taskOutput: 'View task result', taskStop: 'Stop task',
@@ -568,6 +571,7 @@ export default {
       sendMessage: 'Send agent message', sendUserMessage: 'Send message', workflow: 'Run workflow', enterWorktree: 'Create worktree', exitWorktree: 'Leave worktree',
       memoryRead: 'Read memory', memoryWrite: 'Save memory', memorySearch: 'Search memory', memoryDelete: 'Delete memory',
       commandBackground: 'Run command in background', agentBackground: 'Delegate background task', agentResume: 'Resume sub-agent', schedule: 'Schedule task', scheduleList: 'List scheduled tasks', scheduleDelete: 'Delete scheduled task',
+      scheduleListEmpty: 'List scheduled tasks (no tasks)',
       report: 'Report findings', structured: 'Organize results', executeCode: 'Run program', other: 'Use tool',
     },
     fields: {

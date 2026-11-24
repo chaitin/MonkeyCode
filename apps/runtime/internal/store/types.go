@@ -18,8 +18,8 @@ import (
 // ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
 const ReplayVersion = 11
 
-// SchemaVersion 是检查点版本；版本 10 补全会话任务名称，保留版本 9 的引用快照与此前历史投影规则。
-const SchemaVersion = 10
+// 版本 12 从原始事件重建定时任务短正文，修正旧索引中被时间或网址冒号截断的内容。
+const SchemaVersion = 12
 
 // ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。
 type ToolFilter = engine.ToolFilter
@@ -289,9 +289,12 @@ type Message struct {
 }
 
 type ToolCall struct {
-	DeferredDetail bool   `json:"deferredDetail,omitempty"`
-	ID             string `json:"id"`
-	Name           string `json:"name"`
+	ScheduleList    *ScheduleListSummary `json:"scheduleList,omitempty"`    // 阅读页只带前两项及总数。
+	ScheduleEmpty   bool                 `json:"scheduleEmpty,omitempty"`   // 查询确实返回空列表，仅用于出站阅读页。
+	SchedulePreview string               `json:"schedulePreview,omitempty"` // 仅用于出站阅读页。
+	DeferredDetail  bool                 `json:"deferredDetail,omitempty"`
+	ID              string               `json:"id"`
+	Name            string               `json:"name"`
 	// ParentToolCallID 指向代码模式里发起这次内层调用的 ExecuteCode；普通工具调用为空。
 	ParentToolCallID string          `json:"parentToolCallId,omitempty"`
 	Title            string          `json:"title"`

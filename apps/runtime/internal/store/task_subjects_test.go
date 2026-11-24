@@ -47,6 +47,51 @@ func TestTaskSubjectSources(t *testing.T) {
 	}
 }
 
+func TestSchedulePreviewSurvivesDeletionAndPaging(t *testing.T) {
+	f := newHistoryFixture(t)
+	f.start("读取任务")
+	f.event("tool_call", map[string]any{"id": "list", "name": "CronList"})
+	f.event("tool_result", map[string]any{"id": "list", "content": []map[string]string{{"id": "11fc968b", "prompt": "9:30 看盘"}, {"id": "2222abcd", "prompt": "检查邮件"}}})
+	f.finish()
+	f.turn("无关消息")
+	f.start("取消提醒")
+	f.event("tool_call", map[string]any{"id": "delete", "name": "CronDelete", "input": map[string]string{"id": "11fc968b"}})
+	f.event("tool_result", map[string]any{"id": "delete", "content": "Deleted cron job 11fc968b"})
+	f.finish()
+	f.store.Release("session")
+	// 模拟已经写入磁盘的旧短正文；不能只修正此后新建的提醒。
+	var meta map[string]any
+	if err := json.Unmarshal(f.read("meta.json"), &meta); err != nil {
+		t.Fatal(err)
+	}
+	meta["schema_version"] = 11
+	meta["taskSubjects"] = map[string]string{"cron:11fc968b": "9"}
+	data, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write("meta.json", data)
+	limit := float64(2)
+	p := f.page(f.open(), PageOptions{Limit: &limit})
+	if p.ToolCalls["list"] != nil || p.ToolCalls["delete"] == nil {
+		t.Fatal("删除与清单应位于不同页")
+	}
+	if got := SchedulePreview(p.ToolCalls["delete"], p.Session.TaskSubjects); got != "9:30 看盘" {
+		t.Fatalf("删除标题对象 = %q", got)
+	}
+}
+
+func TestScheduleListPreviewPreservesColons(t *testing.T) {
+	raw := `[{"prompt":"9:30 提醒看盘"},{"prompt":"https://example.org 更新"},{"prompt":"第三项不展示"}]`
+	list := ScheduleListPreview(&ToolCall{Status: "completed", Output: &raw})
+	if list == nil || list.Total != 3 || !reflect.DeepEqual(list.Titles, []string{"9:30 提醒看…", "https://…"}) {
+		t.Fatalf("清单短正文不正确：%#v", list)
+	}
+	if got := shortScheduleText("看盘：9:30 检查行情"); got != "看盘" {
+		t.Fatalf("标题冒号未识别：%q", got)
+	}
+}
+
 func TestTaskSubjectsSurvivePagingRestartAndSchemaUpgrade(t *testing.T) {
 	f := newHistoryFixture(t)
 	f.start("创建任务")

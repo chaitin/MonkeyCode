@@ -84,8 +84,8 @@ func openingText(dir, id string) []*Message {
 	if m.ID != id || m.Engine != "ohmyagent" || m.EngineSessionID != id {
 		return nil
 	}
-	// 已核对的第 8 版与当前版本使用相同的问答原文；不能推断所有中间版本都兼容。
-	if (m.SchemaVersion != 8 && m.SchemaVersion != SchemaVersion) || m.ReplayVersion != ReplayVersion || uuid.Validate(m.ReplayGeneration) != nil {
+	// 第 8、10、11 版与当前版本使用相同的问答原文；预览不依赖名称索引。
+	if !slices.Contains([]int{8, 10, 11, SchemaVersion}, m.SchemaVersion) || m.ReplayVersion != ReplayVersion || uuid.Validate(m.ReplayGeneration) != nil {
 		return nil
 	}
 	if m.MessageCount <= 0 || m.LastEventSeq <= 0 || m.LastEventSeq != m.ReplayAppliedSeq ||

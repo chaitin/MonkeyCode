@@ -78,9 +78,11 @@
   transition: opacity 120ms;
 }
 .execution-summary:hover .execution-toggle-hint,
+.execution-toggle-hint[data-retry],
 .execution-summary:focus-visible .execution-toggle-hint {
   opacity: 1;
 }
+.execution-summary[aria-busy="true"] { cursor: progress; }
 @media (hover: none) {
   .execution-toggle-hint { opacity: 1; }
 }

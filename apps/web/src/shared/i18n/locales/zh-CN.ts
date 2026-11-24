@@ -539,6 +539,9 @@ export default {
   tools: {
     batchCall: '批量执行',
     targetSeparator: '，',
+    scheduleListSeparator: '、',
+    scheduleListMore: '{{names}}（等 {{total}} 个任务）',
+    scheduleListCount: '共 {{total}} 个任务',
     actions: {
       command: '执行命令', read: '读取文件', write: '写入文件', edit: '修改文件', patch: '应用修改', editNotebook: '修改笔记本',
       glob: '查找文件', grep: '搜索内容', code: '查看代码信息', agent: '委派任务', taskUpdate: '更新任务', taskOutput: '查看任务结果', taskStop: '停止任务',
@@ -547,6 +550,7 @@ export default {
       sendMessage: '发送协作消息', sendUserMessage: '发送消息', workflow: '执行工作流', enterWorktree: '创建独立工作区', exitWorktree: '退出独立工作区',
       memoryRead: '读取记忆', memoryWrite: '保存记忆', memorySearch: '搜索记忆', memoryDelete: '删除记忆',
       commandBackground: '后台运行命令', agentBackground: '后台委派任务', agentResume: '唤醒子代理', schedule: '创建定时任务', scheduleList: '查看定时任务', scheduleDelete: '删除定时任务',
+      scheduleListEmpty: '查看定时任务（暂无任务）',
       report: '汇报发现', structured: '整理结果', executeCode: '运行程序', other: '调用工具',
     },
     fields: {

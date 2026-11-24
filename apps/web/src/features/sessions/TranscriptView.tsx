@@ -2,7 +2,7 @@
  * [INPUT]: 依赖成果菜单的草稿追加回调、多段引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
  * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，创建页已完成的首条入场不补播，历史不重播；入队而未发送即撤下动画快照，插队等待和正式补充指令均原位显示，不弹入；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度及网格展开过渡结束、工具视口扩高落地后，先揭示工具列表内的命中再按实际选段定位，引用按可见阅读区垂直居中并受滚动边界限制，选段与整条引用定位仅让对应正文的细虚线闪烁两次后恢复常驻划线、避开搜索浮层且起点受限时将浮层停靠底部的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，发送时按队列身份预留可被回复填满的下方空间，使新气泡靠上但不贴顶；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；同轮生成图片、视频分别汇总到本轮最后一条已加载的助手消息，分页补页不向上跳动，媒体组换锚点或重挂时分别保留当前选择，且不混入其他轮次；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩记录不带气泡和页脚，只有历史兼容提醒的记录不占行，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
- * 已确认的模型切换在原位置单独显示前后名称，不生成助手回复或用时。
+ * 已确认的模型切换在原位置单独显示前后名称，不生成助手回复或用时。延迟读取步骤的入口沿用历史标题，点击时才加载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
@@ -1035,8 +1035,8 @@ const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, me
     if (open) memory?.expanded.add(messageId)
     else memory?.expanded.delete(messageId)
   }, [memory, messageId])
-  const [stepsState, setStepsState] = useState<'idle' | 'loading' | 'opened' | 'failed'>('idle')
   const readSteps = useSessions(s => s.readSteps)
+  const loadSteps = useCallback(() => readSteps(sessionId, messageId), [readSteps, sessionId, messageId])
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
     const m = s.views[sessionId]?.messages[index]
@@ -1055,7 +1055,7 @@ const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, me
     }),
   )
   useEffect(() => {
-    if (message?.endedAt === undefined) { memory?.expanded.delete(messageId); setHistoryOpen(false); setStepsState('idle') }
+    if (message?.endedAt === undefined) { memory?.expanded.delete(messageId); setHistoryOpen(false) }
   }, [message?.endedAt, memory, messageId])
   if (!message) return null
   if (message.role === 'assistant' && !message.deferredSteps && !message.files?.length && !deliveries.length && message.parts.length > 0 && message.parts.every(part => part.type === 'history_notice')) return null
@@ -1083,11 +1083,7 @@ const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, me
           {message.origin?.type === 'notification' && <ContinuationNotice tasks={message.origin.tasks} />}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
-              {Boolean(message.deferredSteps) && <Button type="button" variant="link" size="xs" className="self-start" disabled={stepsState === 'loading'} onClick={() => {
-                onBeforeToggle?.(); setStepsState('loading')
-                void readSteps(sessionId, messageId).then(() => setStepsState('opened'), () => setStepsState('failed'))
-              }}>{t(stepsState === 'failed' ? 'session.retry' : stepsState === 'loading' ? 'session.loading' : 'session.executionProcess')}</Button>}
-              <AssistantMessage restoreCalls={restoreCalls} initiallyOpen={Boolean(restoreCalls || memory?.expanded.has(messageId)) || stepsState === 'loading' || stepsState === 'opened'} sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={rememberHistory} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} videoCalls={videoCalls} selectedVideoId={selectedVideoId} onSelectVideo={videoGroupKey ? videoId => onSelectVideo(videoGroupKey, videoId) : undefined} summariesEnabled={summariesEnabled} />
+              <AssistantMessage restoreCalls={restoreCalls} initiallyOpen={Boolean(restoreCalls || memory?.expanded.has(messageId))} loadSteps={message.deferredSteps ? loadSteps : undefined} sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={rememberHistory} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} videoCalls={videoCalls} selectedVideoId={selectedVideoId} onSelectVideo={videoGroupKey ? videoId => onSelectVideo(videoGroupKey, videoId) : undefined} summariesEnabled={summariesEnabled} />
               {deliveries.length > 0 && <DeliverableCards deliveries={deliveries} sessionId={sessionId} cwd={cwd} onOpenFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} />}
             </AssistantMessageBoundary>
           </div>
