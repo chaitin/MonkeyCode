@@ -227,8 +227,8 @@ test('group hierarchy, search and tab changes preserve direct grants and inherit
     { id: 'design', name: 'Design', parent_id: 'team' }, { id: 'research', name: 'Research', parent_id: 'design' },
     { id: 'orphan', name: 'Orphan', parent_id: 'missing' },
   ]
-  const queries: string[] = [], writes: unknown[][] = []
-  search.searchGroups = async query => { queries.push(query); return groups.filter(item => item.name.toLowerCase().includes(query.toLowerCase())) }
+  const queries: [string, number | undefined][] = [], writes: unknown[][] = []
+  search.searchGroups = async (query, limit) => { queries.push([query, limit]); return groups.filter(item => item.name.toLowerCase().includes(query.toLowerCase())) }
   const client = {
     permissions: async () => ({ revision: 7, etag: '"7"', grants: [
       { id: 'alice', user_id: user.id, user, access_level: 'read_only' },
@@ -283,7 +283,7 @@ test('group hierarchy, search and tab changes preserve direct grants and inherit
       { user_id: 'alice', access_level: 'read_only' }, { group_id: 'hidden', access_level: 'read_only' },
       { group_id: 'team', access_level: 'read_only' }, { group_id: 'design', access_level: 'read_write' },
     ], '"7"']])
-    assert.deepEqual(queries, ['', 'Research'], 'clearing search and switching tabs reuse the group list')
+    assert.deepEqual(queries, [['', undefined], ['Research', 100]], 'only keyword searches have a limit, and clearing search reuses the full list')
   } finally { search.searchGroups = originalSearch; await React.act(async () => root.unmount()); container.remove() }
 })
 

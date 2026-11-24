@@ -461,7 +461,7 @@ export const MONKEYAI_METHODS = {
   configExpertsSet: request<CatalogWriteMeta & { experts?: unknown[] }>('_monkeyai/config/experts/set', '保存本机专家', shape({ experts: 'array?', _meta: 'object?' })),
   configSkillsImport: request<{ path: string }>('_monkeyai/config/skills/import', '导入本机技能', shape({ path: 'string' })),
   configSkillsRemove: request<{ name: string }>('_monkeyai/config/skills/remove', '移除本机技能', shape({ name: 'string' })),
-  groupsSearch: request<{ q: string; limit?: number }>('_monkeyai/groups/search', '搜索分组（共享对象）；q 为空时按名称列出前 limit 个', shape({ q: 'string', limit: 'number?' })),
+  groupsSearch: request<{ q: string; limit?: number }>('_monkeyai/groups/search', 'q 为空时列出全部共享候选分组，按名称搜索时最多返回 limit 个', shape({ q: 'string', limit: 'number?' })),
   usersSearch: request<{ q: string; limit?: number }>('_monkeyai/users/search', '搜索用户（共享对象）', shape({ q: 'string', limit: 'number?' })),
 
   // ---------- 服务端资源 ----------

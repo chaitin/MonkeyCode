@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号 API、资源标识校验与服务端分组摘要。
-// [OUTPUT]: 提供共享对象校验、请求体构造、分组授权投影与分组搜索。
+// [OUTPUT]: 提供共享对象校验、请求体构造、分组授权投影、完整分组列表与限量搜索。
 // [POS]: 资源客户端共用的授权边界；保留用户和分组区别，根组表示全部成员。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -110,7 +110,7 @@ func GroupRecipients(ids []any, shared any) ([]GroupSummary, error) {
 // ErrGroupListUnsupported 表示服务端仍要求搜索关键词，不支持不带关键词列出分组。
 var ErrGroupListUnsupported = errors.New("Server requires a group search keyword")
 
-// SearchGroups 按关键词搜索分组；关键词为空时不带 q 请求，按名称列出前 limit 个分组。
+// SearchGroups 以空关键词列出全部分组，仅在按名称搜索时限制结果数量。
 // 旧服务端对缺少 q 的请求回 400，这里转成 ErrGroupListUnsupported 让客户端退回关键词搜索。
 func (c *ResourceClient) SearchGroups(ctx context.Context, query string, limit int) ([]GroupSummary, error) {
 	q := strings.TrimSpace(query)
@@ -123,12 +123,13 @@ func (c *ResourceClient) SearchGroups(ctx context.Context, query string, limit i
 	if limit < 1 || limit > 100 {
 		return nil, errors.New("Group search limit must be 1–100")
 	}
-	params := url.Values{"limit": {fmt.Sprint(limit)}}
+	path := "/api/v1/groups"
 	if q != "" {
-		params.Set("q", q)
+		params := url.Values{"q": {q}, "limit": {fmt.Sprint(limit)}}
+		path += "?" + params.Encode()
 	}
 	var response map[string]any
-	if err := c.api.Request(ctx, "/api/v1/groups?"+params.Encode(), http.MethodGet, nil, &response); err != nil {
+	if err := c.api.Request(ctx, path, http.MethodGet, nil, &response); err != nil {
 		if q == "" && IsStatus(err, http.StatusBadRequest) {
 			return nil, ErrGroupListUnsupported
 		}
@@ -162,7 +163,7 @@ func (c *ResourceClient) SearchGroups(ctx context.Context, query string, limit i
 		seen[id] = true
 		groups = append(groups, GroupSummary{ID: id, Name: name, ParentID: parentID})
 	}
-	if len(groups) > limit {
+	if q != "" && len(groups) > limit {
 		groups = groups[:limit]
 	}
 	return groups, nil

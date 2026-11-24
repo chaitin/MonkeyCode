@@ -38,12 +38,14 @@ test('knowledge sharing uses the account proxy while the execution device is off
     assert.deepEqual(await useSettings.getState().getRecipients('kb', 'mine'), { users: [], groups: [] })
     await useSettings.getState().shareResource('kb', 'mine', { user_ids: ['alice'] })
     await useSettings.getState().searchUsers('Alice')
-    await useSettings.getState().searchGroups('', 100)
+    await useSettings.getState().searchGroups('')
+    await useSettings.getState().searchGroups('Engineering', 20)
     assert.deepEqual(calls, [
       ['_monkeyai/resources/recipients', { kind: 'kb', id: 'mine' }],
       ['_monkeyai/resources/share', { kind: 'kb', id: 'mine', user_ids: ['alice'], remove: false }],
       ['_monkeyai/users/search', { q: 'Alice', limit: 20 }],
       ['_monkeyai/groups/search', { q: '', limit: 100 }],
+      ['_monkeyai/groups/search', { q: 'Engineering', limit: 20 }],
     ])
     assert.equal(connections, 0)
     assert.equal(useSettings.getState().config, executionConfig, 'account sharing cannot replace the execution view')

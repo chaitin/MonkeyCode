@@ -1,13 +1,11 @@
 /**
  * [INPUT]: 依赖账号分组的 ID、名称、父节点及根分组常量。
- * [OUTPUT]: 提供共享分组列表上限、旧服务端能力判断与保留孤立节点的分组树。
+ * [OUTPUT]: 提供旧服务端能力判断与保留孤立节点的分组树。
  * [POS]: 通用资源共享和知识库授权共用的数据投影；不读取账号或写入授权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { ROOT_GROUP_ID, type GroupSummary } from '@monkeyai/protocol'
 
-/** 服务端分组查询允许的最大 limit。 */
-export const GROUP_LIST_LIMIT = 100
 export type GroupNode<T extends GroupSummary = GroupSummary> = { group: T; children: GroupNode<T>[] }
 export const groupListUnsupported = (error: unknown) => (error as { data?: { reason?: unknown } } | null)?.data?.reason === 'group_list_unsupported'
 

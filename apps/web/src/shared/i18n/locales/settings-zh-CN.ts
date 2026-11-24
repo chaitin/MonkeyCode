@@ -167,7 +167,6 @@ export const settingsZh = {
       groupListFailed: '无法加载分组列表',
       groupListEmpty: '暂无可共享的分组',
       groupListUnsupported: '当前服务器不支持列出全部分组，请输入关键词搜索。',
-      groupListLimit: '仅显示前 {{count}} 个分组，可输入关键词缩小范围。',
       groupHint: '共享给分组后，该分组及其所有下级分组的成员均可使用，成员变动后权限随之更新。',
       revokeHint: '取消共享仅撤销这条授权；用户仍可能通过其他分组或单独授权访问。',
       sharedTargets: '已共享给 {{count}} 个对象',

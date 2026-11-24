@@ -167,7 +167,6 @@ export const settingsEn = {
       groupListFailed: 'Could not load groups',
       groupListEmpty: 'No groups available to share with',
       groupListUnsupported: 'This server cannot list all groups. Search by group name instead.',
-      groupListLimit: 'Showing the first {{count}} groups. Search to narrow the list.',
       groupHint: 'Members of the group and all its subgroups can use the resource. Access follows changes in group membership.',
       revokeHint: 'Revoking removes only this grant. Users may still have access through other groups or individual grants.',
       sharedTargets: 'Shared with {{count}} recipients',

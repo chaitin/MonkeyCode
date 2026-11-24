@@ -58,13 +58,13 @@
 - `expertimport.go`：已预检专家包的个人资源顺序导入；先校验全部输入及头像能力，再上传依赖并随正文保存头像；预检失败零写入，部分失败保留结果与头像拒绝原因，408 或回执未知时禁止自动重试。 新客户端在每类依赖首次写入前核对个人目录，复用匹配内容。最终专家回执未知时禁止继续。
 - `expertimport_test.go`：HTTP mock 验证完整 ZIP、依赖 UUID、个人所有权、零写入校验、部分失败、技能拒绝摘要、取消和技能/规则/专家三阶段 408。
 - `api_lifecycle_test.go`：可控屏障验证 Stop 取消阻塞 token、401 恢复前后取消及取消诊断，保留正常续期重试与响应体关闭/Stop/超时生命周期。
-- `sharing.go`：共享对象校验、请求体构造与分组授权投影；用户和分组分别保留，不展开成员。SearchGroups 关键词为空时不带 q 列出分组，保留虚拟根组作为树根并容忍 parent_id 为 null；ValidateShareTargets 允许根组作为共享对象，服务端把它存为 all_users 授权；旧服务端回 400 时返回 ErrGroupListUnsupported，由 app 转成 group_list_unsupported 原因码。
+- `sharing.go`：共享对象校验、请求体构造与分组授权投影；用户和分组分别保留，不展开成员。SearchGroups 以无查询参数的 GET 读取全部分组，仅在关键词搜索时限制结果数，保留虚拟根组作为树根并容忍 parent_id 为 null；ValidateShareTargets 允许根组作为共享对象，服务端把它存为 all_users 授权；旧服务端回 400 时返回 ErrGroupListUnsupported，由 app 转成 group_list_unsupported 原因码。
 - `write_attempt.go`：记录变更请求是否已尝试发出；供持久操作区分本机校验失败与控制面结果未知。
 - `runtime.go`：HTTP/HTTPS issuer 的远程能力与公钥发现；桥接和文件地址跟随 server 协议，不跟跳转，身份不匹配和不兼容版本报错；网络失败复用脱敏诊断；404、网关拦截（跳转、401、403）和非 JSON 响应视为未提供扩展；按登记版本撤销设备。
 - `runtime_test.go`：双协议发现、地址协议匹配、身份与版本边界、不发送 token、禁止跳转和响应预算回归；网关拦截、登录页与非文档响应视为旧服务端，服务端故障仍报错。
 - `devices.go`：用 X-MAI-Runtime-API 读取平铺目录并核对跨页版本和账号；PATCH 别名前校验 UTF-8 字节预算，成功回执须匹配设备和名称。票据代理基址固定到 server 与设备路径，文件域名由本机身份层附加。
 - `devices_test.go`：真实 HTTP/HTTPS 验证目录分页、账号、票据身份与禁止重定向；覆盖别名字节边界、请求内容、服务端拒绝和无效写入回执。
-- `sharing_test.go`：HTTP 回归覆盖含知识库的直接授权查询、用户与分组追加和撤销、非创建者及团队资源零写入、对象数量限制、根组保留和旧服务端列表兼容。
+- `sharing_test.go`：HTTP 回归覆盖含知识库的直接授权查询、用户与分组追加和撤销、非创建者及团队资源零写入、对象数量限制、完整返回 101 个分组、关键词搜索上限、根组保留和旧服务端列表兼容。
 
 - `knowledge_assets.go`：按已校验库 ID 和内容摘要文件名读取正文图片；使用账号 OAuth，每次由服务端验权，拒绝跳转和非位图，保留 32 MiB 原图预算。
 - `knowledge_assets_test.go`：真实 HTTP 验证原图字节、撤权无缓存、坏路径零请求、超限与假图片及跳转拒绝。

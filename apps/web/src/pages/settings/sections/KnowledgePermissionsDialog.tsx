@@ -17,10 +17,11 @@ import type { KnowledgeClient } from '@/services/knowledge-bases'
 import { useSettings } from '@/features/settings/store'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
 import { knowledgeGrantInput, knowledgeGrantKey, knowledgeWriteError } from '@/features/settings/knowledge-permissions'
-import { GROUP_LIST_LIMIT, groupListUnsupported, groupTree, type GroupNode } from '@/features/settings/resource-groups'
+import { groupListUnsupported, groupTree, type GroupNode } from '@/features/settings/resource-groups'
 import { ResourceDialog } from '../ResourceEditor'
 import './knowledge-permissions.css'
 
+const GROUP_SEARCH_LIMIT = 100
 type PermissionGroup = GroupSummary & { grant: KnowledgeGrant }
 
 export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, onSaved }: {
@@ -53,7 +54,7 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
     setSearching(true)
     const timer = setTimeout(() => {
       void (kind === 'user' ? searchUsers(q).then(users => users.filter(user => user.id !== userId).map(user => ({ id: `user:${user.id}`, user_id: user.id, user, access_level: 'read_only' as const })))
-        : searchGroups(q, GROUP_LIST_LIMIT).then(groups => { if (active && !q) groupCache.current = groups; return groupResults(groups) }))
+        : searchGroups(q, q ? GROUP_SEARCH_LIMIT : undefined).then(groups => { if (active && !q) groupCache.current = groups; return groupResults(groups) }))
         .then(value => { if (active) setResults(value) })
         .catch(error => {
           if (!active) return
@@ -157,7 +158,6 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
         {listing ? renderGroups(tree) : rows.map(grant => <li key={knowledgeGrantKey(grant)}>{permissionRow(grant)}</li>)}
         {!rows.length && !searching && !queryTooLong && !searchError && !groupsUnsupported && <li className="py-6 text-center text-sm text-muted-foreground">{t(query.trim() ? 'settings.resources.noMatches' : listing ? 'settings.resources.sharing.groupListEmpty' : 'settings.knowledgeBases.noGrants')}</li>}
       </ul>
-      {listing && (groupCache.current?.length ?? 0) >= GROUP_LIST_LIMIT && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.groupListLimit', { count: GROUP_LIST_LIMIT })}</p>}
     </div>
   </ResourceDialog>
 }

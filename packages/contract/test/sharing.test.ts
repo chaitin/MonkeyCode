@@ -39,7 +39,7 @@ test('all six resources preserve group metadata and send independent group and u
   assert.deepEqual(await page.request('_monkeyai/groups/search', { q: '', limit: 100 }), [GROUP], 'an empty query lists groups')
   const listing = new URLSearchParams(cp!.requests.filter(request => request.path === '/api/v1/groups').at(-1)!.query)
   assert.equal(listing.has('q'), false, 'listing omits the keyword')
-  assert.equal(listing.get('limit'), '100')
+  assert.equal(listing.has('limit'), false, 'listing omits the search limit')
   const config = await page.request<{ models: { all: unknown[] }; server: Record<string, { shared_groups?: unknown[] }[]> }>('_monkeyai/config/get', {})
   const model = config.models.all[0] as { shared_groups: unknown[] }
   assert.deepEqual(model.shared_groups, [GROUP])

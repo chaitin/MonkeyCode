@@ -1,5 +1,5 @@
 // [INPUT]: 依赖资源客户端、共享校验与隔离 HTTP 服务。
-// [OUTPUT]: 验证含知识库的用户及分组授权查询、追加、撤销、所有权限制和旧服务端兼容。
+// [OUTPUT]: 验证含知识库的用户及分组授权查询、追加、撤销、所有权限制、完整分组列表、限量搜索和旧服务端兼容。
 // [POS]: 控制面共享契约回归；不连接真实账号。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -198,7 +199,7 @@ func TestGroupListOmitsQueryAndReportsUnsupportedServers(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
-		if r.URL.Path != "/api/v1/groups" || r.URL.Query().Has("q") || r.URL.Query().Get("limit") != "100" {
+		if r.URL.RequestURI() != "/api/v1/groups" {
 			t.Errorf("bad URL: %s", r.URL)
 		}
 		if status != http.StatusOK {
@@ -225,5 +226,32 @@ func TestGroupListOmitsQueryAndReportsUnsupportedServers(t *testing.T) {
 	}
 	if requests != 3 {
 		t.Fatalf("expected 3 requests, got %d", requests)
+	}
+}
+
+func TestGroupLimitOnlyAppliesToKeywordSearch(t *testing.T) {
+	groups := []GroupSummary{{ID: sharingGroup, Name: "Group child", ParentID: sharingResourceID}}
+	for i := 1; i < 100; i++ {
+		groups = append(groups, GroupSummary{ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i), Name: fmt.Sprintf("Group %d", i)})
+	}
+	groups = append(groups, GroupSummary{ID: sharingResourceID, Name: "Group parent"})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"groups": groups})
+	}))
+	defer server.Close()
+	client := NewResourceClient(New(server.URL, func(context.Context) (string, error) { return "token", nil }), sharingOwner)
+	for _, test := range []struct {
+		query string
+		limit int
+		want  []GroupSummary
+	}{
+		{"", 0, groups},
+		{"", 100, groups},
+		{"Group", 20, groups[:20]},
+	} {
+		got, err := client.SearchGroups(context.Background(), test.query, test.limit)
+		if err != nil || !reflect.DeepEqual(got, test.want) {
+			t.Errorf("query=%q limit=%d: got %d groups, want %d in order, err=%v", test.query, test.limit, len(got), len(test.want), err)
+		}
 	}
 }

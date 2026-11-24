@@ -2438,7 +2438,7 @@
       "name": "_monkeyai/groups/search",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "搜索分组（共享对象）；q 为空时按名称列出前 limit 个",
+      "summary": "q 为空时列出全部共享候选分组，按名称搜索时最多返回 limit 个",
       "params": {
         "fields": {
           "q": {

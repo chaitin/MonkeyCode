@@ -20,7 +20,7 @@ import { Tabs, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
-import { GROUP_LIST_LIMIT, groupListUnsupported, groupTree, type GroupNode } from '@/features/settings/resource-groups'
+import { groupListUnsupported, groupTree, type GroupNode } from '@/features/settings/resource-groups'
 import { errorMessage } from '@/shared/errors'
 
 const MAX_RECIPIENTS = 100
@@ -91,7 +91,6 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   // 分组标签页没有关键词时按树展示全部分组；有关键词时与用户一样走服务端搜索，结果平铺
   const listing = targetType === 'group' && !q
   const tree = listing && groupList?.status === 'ready' ? groupTree(groupList.groups) : null
-  const treeEmpty = tree !== null && !groupList?.groups.some((group) => group.id !== ROOT_GROUP_ID)
   const candidates = !listing && q && !queryTooLong && !searchPending && !searchError ? results : null
 
   useEffect(() => {
@@ -127,7 +126,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
     }
     setSearch({ query: q, type: targetType, pending: true, users: [], error: null })
     const timer = window.setTimeout(() => {
-      void (targetType === 'user' ? searchUsers(q) : searchGroups(q))
+      void (targetType === 'user' ? searchUsers(q) : searchGroups(q, SEARCH_LIMIT))
         .then((users) => {
           if (active) setSearch({ query: q, type: targetType, pending: false, users: users.filter((user) => targetType === 'group' || user.id !== userId).map(user => ({ ...user, type: targetType })), error: null })
         })
@@ -145,7 +144,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   useEffect(() => {
     if (targetType !== 'group' || groupList) return
     setGroupList({ status: 'pending', groups: [], error: null })
-    void searchGroups('', GROUP_LIST_LIMIT)
+    void searchGroups('')
       .then((groups) => {
         if (mounted.current) setGroupList({ status: 'ready', groups: groups.map((group) => ({ ...group, type: 'group' as const })), error: null })
       })
@@ -337,7 +336,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
             )}
             {listing && groupList?.status === 'unsupported' && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.groupListUnsupported')}</p>}
             {tree &&
-              (treeEmpty ? (
+              (tree.length === 0 ? (
                 <p role="status" className="text-sm text-muted-foreground">
                   {t('settings.resources.sharing.groupListEmpty')}
                 </p>
@@ -359,9 +358,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
                 </ul>
               ))}
             {selected.length >= MAX_RECIPIENTS && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.selectionLimit')}</p>}
-            {listing
-              ? groupList?.status === 'ready' && groupList.groups.length >= GROUP_LIST_LIMIT && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.groupListLimit', { count: GROUP_LIST_LIMIT })}</p>
-              : results.length === SEARCH_LIMIT && !searchPending && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.searchLimit')}</p>}
+            {!listing && results.length === SEARCH_LIMIT && !searchPending && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.searchLimit')}</p>}
           </section>
           <section className="space-y-3">
             <h3 className="text-sm font-medium">

@@ -195,7 +195,7 @@ interface SettingsState {
   loadStatus(): Promise<void>
   getModel(id: string): Promise<UserModel>
   searchUsers(query: string): Promise<UserSummary[]>
-  /** 关键词为空时按名称列出分组；旧服务端不支持时以 data.reason=group_list_unsupported 拒绝 */
+  /** 空关键词列出全部分组，limit 仅用于搜索；旧服务端不支持列表时以 data.reason=group_list_unsupported 拒绝 */
   searchGroups(query: string, limit?: number): Promise<GroupSummary[]>
   saveModel(input: UserModelInput, id?: string): Promise<void>
   /** 用填写的接入信息向服务商拉取可选型号；密钥只用于本次请求 */
@@ -593,7 +593,8 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (status) set({ status })
     },
     getModel: (id) => scoped((agent) => clientConfigReads.request<UserModel>(agent, '_monkeyai/config/models/get', { id })),
-    searchGroups: (query, limit = 20) => scopedAccount<GroupSummary[]>('_monkeyai/groups/search', { q: query, limit }),
+    // 旧 runtime 会按 ACP 的 limit 截断列表，省略时只给 20 项。新版列举时忽略此参数。
+    searchGroups: (q, limit = q.trim() ? 20 : 100) => scopedAccount<GroupSummary[]>('_monkeyai/groups/search', { q, limit }),
     searchUsers: (query) => scopedAccount<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }),
     saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }, false, true),
     discoverModels: async (input) => (await scoped((agent) => agent.request<DiscoverModelsResult>('_monkeyai/config/models/discover', input))).models,
