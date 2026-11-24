@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖主进程监督器、设备访问与 IPC 模块、更新宿主、真实 NSIS 更新器及平台与进程替身。
- * [OUTPUT]: 验证三平台启动等待日志、监督、远程状态隔离和停止通知不重启旧账号；Windows 主动安装等运行时收尾，普通退出不安装。
+ * [OUTPUT]: 验证三平台启动等待日志、监督、本机设备 ID 大小写识别、远程状态隔离和停止通知不重启旧账号；Windows 主动安装等运行时收尾，普通退出不安装。
  * [POS]: 宿主监督与端点契约验证。远程票据被拒时检查跨 IPC 可见的错误消息。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -188,7 +188,7 @@ function loadModule(path, dependencies = {}, hostProcess = process) {
 
 // 用替身 child_process.spawn 驱动真实的 runtime.ts：崩溃、ready 状态行、关 stdin、SIGTERM 与强杀都由测试触发。
 // 运行时的本机 HTTP 面 token 由 main 生成、随 init 行经 stdin 交过去，所以测试从替身收到的 init 行里读它。
-function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', writeLog = () => {}, activateBrowserRuntime = async () => undefined } = {}) {
+function fixture(t, { platform, machineId = '20000000-0000-4000-8000-000000000001', exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', writeLog = () => {}, activateBrowserRuntime = async () => undefined } = {}) {
   let account = { id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' }
   const children = [], handlers = new Map(), logged = [], capability = { requests: [], connects: [], answer: async () => ({}) }
   let accountChanged = () => {}
@@ -249,7 +249,7 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
   }
   const hostProcess = Object.create(process)
   Object.defineProperty(hostProcess, 'platform', { value: platform })
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => '20000000-0000-4000-8000-000000000001', readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './server-addresses': { resolutionEnv: async () => ({}) }, './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => machineId, readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './server-addresses': { resolutionEnv: async () => ({}) }, './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
   t.after(() => { for (const child of children) child.crash(0) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   const invoke = (channel, ...args) => handlers.get(channel)({ sender: webContents, senderFrame: webContents.mainFrame }, ...args)
@@ -776,13 +776,19 @@ test('a reloaded main frame cannot receive a previous frame endpoint response', 
 })
 
 test('Electron 22 frame supports endpoint, device directory and remote-access status', async (t, platform) => {
-  const f = fixture(t, { platform })
+  const machineId = 'ABCDEF01-0000-4000-8000-000000000001'
+  const f = fixture(t, { platform, machineId })
   assert.equal(f.webContents.mainFrame.isDestroyed, undefined)
   await f.runtime.syncRuntimeToAccount()
   f.children[0].ready()
   assert.equal((await f.endpoint()).token, f.children[0].init.token)
-  f.capability.answer = async () => ({ supported: true, serverId: '10000000-0000-4000-8000-000000000001', devices: [] })
-  assert.equal((await f.runtime.runtimeDevices(f.webContents)).supported, true)
+  f.capability.answer = async () => ({ supported: true, serverId: '10000000-0000-4000-8000-000000000001', devices: [
+    { target: { machineId: machineId.toLowerCase(), transport: 'relay' } },
+    { target: { machineId: 'abcdef02-0000-4000-8000-000000000001', transport: 'relay' } },
+  ] })
+  const directory = await f.runtime.runtimeDevices(f.webContents)
+  assert.equal(directory.supported, true)
+  assert.deepEqual(directory.devices.map(row => row.target.transport), ['local', 'relay'])
   f.capability.answer = async () => ({ enabled: false, state: 'disabled' })
   assert.deepEqual(await f.runtime.localRuntimeRequest(f.webContents, '_monkeyai/device/remote/status', {}), { enabled: false, state: 'disabled' })
 })

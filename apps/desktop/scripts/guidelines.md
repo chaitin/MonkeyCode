@@ -100,7 +100,7 @@
 - `device-access.test.mjs`：用电源替身验证无窗口接电待命、断网保持、拔电、暂停、撤销、发布被拒及身份错误终止重试时释放，覆盖休眠恢复顺序和平台差异。真实 CapabilityHost 验证首次连接、重连和迟到连接的状态重读边界。
 - `device-windows.test.mjs`：窗口固定设备、账号代次、旧服务端本机作用域与不可变绑定的回归。
 - `device-connections.test.mjs`：票据串行申请、失败重验、迟到失败隔离、暂时故障保留连接，以及关窗复用、闲置到期与账号隔离。
-- `device-directory.test.mjs`：验证设备改名身份透传、字节校验与原因码；验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，远程页面只准入视口及读取诊断，本机执行操作仍隔离。
+- `device-directory.test.mjs`：验证改名与移除的身份透传和远程页面隔离、别名字节校验与原因码；验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，远程页面只准入视口及读取诊断，本机执行操作仍隔离。
 - `device-session.test.mjs`：短路径适配 Win7，旧分区迁移保留记录，冲突和链接拒绝覆盖并核对预期日志；完整设备键隔离存储，账号清理覆盖新旧分区；通过文件 URL 加载真实 React 插件，验证 preamble 哈希、换行、缓存隔离、控制面切换，以及打包和外部来源限制。
 - `device-session-smoke.mjs`：真实 Electron 三次启动验证 localStorage、操作和上传 IndexedDB、旧目录迁移及账号清理；--legacy 使用 Electron 22。React 插件经文件 URL 加载，CSP 读取协议源码中的设计来源常量；生产与开发页面实际访问 HTTP/WS，临时 Vite 页面经 web 测试的 vite-server 运行在系统分配端口上，验证 preamble、保留状态的热更新及深链接加载，CSP 继续拦截额外内联脚本。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
@@ -141,7 +141,7 @@
 - `resource-runtime-smoke.mjs`：真实 Electron 验证资源配置、逐轮规则启停和来源隔离；main 经 stdin 发送 init，从 stdout 读取 ready，再以无 Origin 的本机客户端经 WebSocket 连 /acp。按本轮用户内容定位模型请求，允许追加提醒，历史提问不能替代缺失请求；缺请求明确失败，临时目录清理有限重试。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
-- `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出、启动竞态和每个子进程的慢启动日志；真实 NSIS SDK 验证主动安装等待 runtime 收尾、普通退出不安装；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据，签票被拒时端点错误保留原因码。远程状态核对后台读取、失败保留、请求乱序及账号和进程隔离；串联真实监督器、设备访问和 IPC，验证通知触发页面重读时，账号停用仍提前释放防休眠且不重启旧进程。
+- `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出、启动竞态和每个子进程的慢启动日志；真实 NSIS SDK 验证主动安装等待 runtime 收尾、普通退出不安装；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，验证本机 UUID 大小写不同仍识别为本机，重载或销毁拒绝迟到凭据，签票被拒时端点错误保留原因码。远程状态核对后台读取、失败保留、请求乱序及账号和进程隔离；串联真实监督器、设备访问和 IPC，验证通知触发页面重读时，账号停用仍提前释放防休眠且不重启旧进程。
 - `secure-storage-backend.test.mjs`：验证密钥库后端白名单、桌面识别及启动与菜单入口的 password-store 选择；不加载 Electron 或真实密钥库。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖同步剪贴板、异步写入完成前不报成功、延迟失败可手动处理，以及不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证系统通知的窗口归属、跨设备同名隔离、旧点击和页面重载回收。

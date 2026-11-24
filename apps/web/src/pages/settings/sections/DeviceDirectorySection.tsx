@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主设备目录、账号云电脑状态、固定窗口目标与别名保存弹窗。
- * [OUTPUT]: 首次读取从上到下展示分区。刷新保留已分类的行和空态，切换账号清空视图。
+ * [INPUT]: 依赖宿主设备目录、账号云电脑状态、固定窗口目标和共享确认弹窗。
+ * [OUTPUT]: 展示本机、云电脑与其他设备。支持设备改名，并在用户确认后移除其他设备的远程访问。
  * [POS]: 设备设置的选择界面；远程窗口首帧即隔离本机开关，目标与访问凭据由 main 确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Input } from '@monkeyai/ui/components/input'
 import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { isDeviceAlias, type DeviceDirectory, type DeviceTarget } from '@monkeyai/protocol'
+import { isDeviceAlias, type DeviceDirectory, type DeviceTarget, type RemoteDevice } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
 import { host, windowTarget } from '@/services/host'
 import { RemoteAccessSection } from './RemoteAccessSection'
@@ -42,6 +42,7 @@ function DeviceDirectoryContent() {
   const [loading, setLoading] = useState(false)
   const [opening, setOpening] = useState<string | null>(null)
   const [editing, setEditing] = useState<DeviceTarget | null>(null)
+  const [removing, setRemoving] = useState<RemoteDevice | null>(null)
   const [failure, setFailure] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
   const [creatingCloud, setCreatingCloud] = useState(false)
@@ -70,14 +71,28 @@ function DeviceDirectoryContent() {
     catch (error) { if (active.current) setFailure(errorMessage(error)) }
     finally { if (active.current) setOpening(null) }
   }
-  const rename = async (device: DeviceTarget, alias: string) => {
-    const { serverId, userId, machineId } = device
-    await host.devices.rename({ serverId, userId, machineId }, alias)
+  const updateRows = (update: (rows: DeviceDirectory['devices']) => DeviceDirectory['devices']) => {
     if (!active.current) return
-    // 写入已获服务端确认；丢弃写入前发出的列表，避免旧名称覆盖新别名。
+    // 服务端已确认写入；旧请求和云设备分类期间展示的快照都不能还原旧行。
     generation.current++
     setLoading(false); setFailure('')
-    setDirectory(value => value && { ...value, devices: value.devices.map(row => row.target.machineId === machineId ? { ...row, target: { ...row.target, name: alias } } : row) })
+    const apply = (value: DeviceDirectory | null) => value && { ...value, devices: update(value.devices) }
+    setDirectory(apply)
+    setClassifiedDirectory(apply)
+  }
+  const rename = async ({ serverId, userId, machineId }: DeviceTarget, alias: string) => {
+    await host.devices.rename({ serverId, userId, machineId }, alias)
+    updateRows(rows => rows.map(row => row.target.machineId === machineId ? { ...row, target: { ...row.target, name: alias } } : row))
+  }
+  const remove = async ({ serverId, userId, machineId }: DeviceTarget) => {
+    try { await host.devices.remove({ serverId, userId, machineId }) }
+    catch (error) {
+      const reason = errorMessage(error)
+      if (reason === 'permission_denied') throw new Error(t('settings.devices.removeDenied'))
+      if (reason === 'remote_access_unavailable' || reason === 'authorization_state_unavailable') throw new Error(t('settings.devices.removeUnconfirmed'))
+      throw error
+    }
+    updateRows(rows => rows.filter(row => row.target.machineId !== machineId))
   }
   const local = directory?.devices.find(device => device.target.transport === 'local')
   const directoryReady = directory !== null || !!failure
@@ -92,8 +107,10 @@ function DeviceDirectoryContent() {
   }
   const visibleDirectory = classifying || classificationIssue ? classifiedDirectory : directory
   const devices = visibleDirectory?.devices.filter(device => device.target.transport === 'relay' && !cloud.machineIds.has(device.target.machineId)) ?? []
-  const actions = (device: DeviceTarget) => <ResourceActions name={device.name}>
-    <DropdownMenuItem disabled={device.transport === 'relay' && !!classificationIssue} onClick={() => setEditing(device)}>{t('settings.devices.rename')}</DropdownMenuItem>
+  const removalUnavailable = cloud.machinesLoading || !!cloud.machinesIssue
+  const actions = (device: RemoteDevice) => <ResourceActions name={device.target.name}>
+    <DropdownMenuItem disabled={device.target.transport === 'relay' && !!classificationIssue} onClick={() => setEditing(device.target)}>{t('settings.devices.rename')}</DropdownMenuItem>
+    {device.target.transport === 'relay' && <DropdownMenuItem variant="destructive" disabled={removalUnavailable} onClick={() => setRemoving(device)}>{t('settings.common.remove')}</DropdownMenuItem>}
   </ResourceActions>
   if (target?.transport === 'relay') return <p className="text-sm text-muted-foreground">{t('settings.devices.remoteSettingsHint', { name: target.name })}</p>
   return <div data-device-settings className="flex min-w-0 flex-col gap-7">
@@ -113,7 +130,7 @@ function DeviceDirectoryContent() {
         {local && <div data-device-row="local" className="flex min-h-14 items-center gap-3 border-b border-border/60">
           <DevicePlatformIcon platform={local.platform || host.platform} className="text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate text-sm font-medium" title={local.target.name}>{local.target.name}</span>
-          {actions(local.target)}
+          {actions(local)}
         </div>}
         <RemoteAccessSection refreshKey={refreshKey} onRead={markAccessReady} />
       </div>
@@ -136,7 +153,7 @@ function DeviceDirectoryContent() {
               {t(connecting ? 'settings.devices.opening' : 'settings.devices.openAction')}
               {!connecting && <HugeiconsIcon icon={ArrowUpRight01Icon} size={14} className="size-3.5" aria-hidden="true" />}
             </Button> : <DeviceStatus device={device} indicator className="max-sm:col-start-2 max-sm:col-span-2 max-sm:row-start-2 max-sm:mt-0.5" />}
-            <div className="col-start-4 row-start-1 max-sm:row-span-2">{actions(device.target)}</div>
+            <div className="col-start-4 row-start-1 max-sm:row-span-2">{actions(device)}</div>
           </li>
         })}
       </ul>}
@@ -144,6 +161,11 @@ function DeviceDirectoryContent() {
       {classificationIssue && <p role="alert" className="py-3 text-sm text-destructive">{t(`settings.cloudComputers.errors.${classificationIssue.code}`, { defaultValue: t('settings.cloudComputers.errors.unavailable') })}</p>}
     </section>}
     {editing && <DeviceRenameDialog key={editing.machineId} target={editing} onSave={alias => rename(editing, alias)} onClose={() => setEditing(null)} />}
+    {removing && <ResourceDialog title={t('settings.devices.removeTitle', { name: removing.target.name })} description={t('settings.devices.removeHint')} destructive className="sm:max-w-sm"
+      valid={!removalUnavailable && devices.some(device => device.target.machineId === removing.target.machineId)}
+      onSave={() => remove(removing.target)} onClose={() => setRemoving(null)}>
+      {removing.deploymentMode && <p className="text-sm text-muted-foreground">{t(removing.deploymentMode === 'standalone' ? 'settings.devices.removeStandalone' : 'settings.devices.removeDesktop')}</p>}
+    </ResourceDialog>}
   </div>
 }
 

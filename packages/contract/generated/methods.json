@@ -1832,6 +1832,25 @@
       }
     },
     {
+      "name": "_monkeyai/devices/remove",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "从当前账号的设备列表移除远程设备，仅限宿主能力连接",
+      "params": {
+        "fields": {
+          "serverId": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "machineId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/devices/connect",
       "direction": "client→runtime",
       "kind": "request",

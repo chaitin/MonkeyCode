@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信设备目录、控制端账号请求、共享身份与别名校验、工作台协调器及页面目标绑定。
- * [OUTPUT]: 提供设备选择、别名写入、应用设置及原生接口白名单；远程页面可打开账号知识库窗口和上报读取诊断。
+ * [OUTPUT]: 提供设备选择、别名写入、远程设备移除、应用设置及原生接口白名单；远程页面可打开账号知识库窗口和上报读取诊断。
  * [POS]: 设备选择的主进程边界；renderer 只提交设备标识，不能自报端点或权限。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,6 +57,9 @@ export function setupDeviceDirectory(options: {
     await accountRuntimeRequest(event.sender, M.devicesRename.name, { ...target, alias }).catch(error => { throw runtimeReasonError(error) })
   })
   handle('devices:local', none, () => { selection++; options.local() })
+  handle('devices:remove', args => [parseDeviceIdentity(args[0])] as [DeviceIdentity], async (event, target) => {
+    await accountRuntimeRequest(event.sender, M.devicesRemove.name, target).catch(error => { throw runtimeReasonError(error) })
+  })
   handle('devices:close', none, event => { selection++; options.close(event.sender) })
   handle('settings:open', args => [text(args[0], ErrorCode.invalidRequest, 32)] as [string], (event, section) => { selection++; options.openSettings(event.sender, section) })
   handle('settings:closed', none, event => options.closeSettings(event.sender))

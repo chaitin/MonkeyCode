@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
+ * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备移除确认与重新接入说明、安装目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。工作台签票失败时说明目标设备的授权状态。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,12 @@ export const settingsZh = {
     add: '添加设备',
     rename: '重命名', name: '设备名称', openAction: '打开', openNamed: '打开“{{name}}”',
     renamed: '设备名称已更新',
+    removeTitle: '从设备列表删除“{{name}}”？',
+    removeHint: '删除后将关闭这台设备的远程访问。设备上的会话和文件会保留。',
+    removeDesktop: '如需恢复，请在这台设备的设置中重新开启远程访问。',
+    removeStandalone: '如需恢复，请在这台设备的终端重新授权并启动服务。',
+    removeDenied: '当前登录没有删除设备的权限。',
+    removeUnconfirmed: '未能确认删除结果。请返回设备列表，刷新后查看。',
     invalidName: '名称为空、过长或包含无效字符，请修改后重试。',
     renameFailed: '暂时无法重命名设备，请检查网络和登录状态后重试。',
     connectionNotAuthorized: '服务器未能确认目标设备的远程访问授权。',

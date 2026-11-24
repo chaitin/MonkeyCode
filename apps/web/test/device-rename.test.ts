@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实设备列表、保存弹窗、React DOM 与可控账号和宿主。
- * [OUTPUT]: 验证离线改名、UTF-8 输入限制、失败重试、迟到列表与账号切换隔离。
- * [POS]: 设备别名交互回归；只替换宿主和弹窗原语，保存生命周期保持真实。
+ * [OUTPUT]: 验证离线改名、删除确认、取消与重试、UTF-8 输入限制、迟到列表与账号切换隔离。
+ * [POS]: 设备列表写入回归；只替换宿主和弹窗原语，保存生命周期保持真实。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test, type TestContext } from 'node:test'
@@ -21,8 +21,10 @@ async function fixture(t: TestContext) {
   const account = create(() => ({ account: { id: 'a', user: { id: identity.userId }, server: { url: 'https://server.test' } } }))
   const directory: DeviceDirectory = { supported: true, serverId: identity.serverId, devices: [{ target: { ...identity, transport: 'relay', name: '旧设备名' }, platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: 'offline', accessState: 'revoked', executionSupported: true, compatible: true }] }
   const calls: { target: DeviceIdentity; alias: string }[] = [], notices: string[] = []
+  const removals: DeviceIdentity[] = []
   const devices = {
     list: async () => directory,
+    remove: async (target: DeviceIdentity) => { removals.push(target) },
     rename: async (target: DeviceIdentity, alias: string) => { calls.push({ target, alias }) },
   }
   const Plain = ({ children }: React.PropsWithChildren) => React.createElement('div', null, children)
@@ -62,8 +64,64 @@ async function fixture(t: TestContext) {
       input.dispatchEvent(new window.Event('input', { bubbles: true }))
     })
   }
-  return { account, devices, node, directory, calls, notices, button, click, fill }
+  return { account, devices, node, directory, calls, removals, notices, button, click, fill }
 }
+
+test('removing an offline device requires confirmation and a successful response', async t => {
+  const f = await fixture(t)
+  const confirm = async () => {
+    const submit = f.node.querySelector<HTMLButtonElement>('[role=dialog] button[type=submit]')!
+    await React.act(async () => submit.click())
+  }
+  await f.click('settings.common.remove')
+  assert.match(f.node.querySelector('[role=dialog]')!.textContent!, /settings.devices.removeTitle name=旧设备名/)
+  assert.match(f.node.querySelector('[role=dialog]')!.textContent!, /settings.devices.removeStandalone/)
+  await f.click('settings.common.cancel')
+  assert.deepEqual(f.removals, [])
+
+  let finish!: (value: DeviceDirectory) => void
+  f.devices.list = () => new Promise(resolve => { finish = resolve })
+  await f.click('settings.remoteAccess.refresh')
+  await f.click('settings.common.remove')
+  const remove = f.devices.remove
+  f.devices.remove = async () => { throw new Error('permission_denied') }
+  await confirm()
+  assert.ok(f.node.querySelector('[data-device-row=remote]'))
+  assert.match(f.node.querySelector('[role=alert]')!.textContent!, /settings.devices.removeDenied/)
+  f.devices.remove = async () => { throw new Error('remote_access_unavailable') }
+  await confirm()
+  assert.match(f.node.querySelector('[role=alert]')!.textContent!, /settings.devices.removeUnconfirmed/)
+  assert.ok(f.node.querySelector('[data-device-row=remote]'))
+  f.devices.remove = remove
+  await confirm()
+  assert.deepEqual(f.removals, [identity])
+  assert.equal(f.node.querySelector('[role=dialog]'), null)
+  assert.equal(f.node.querySelector('[data-device-row=remote]'), null)
+  await React.act(async () => finish(f.directory))
+  assert.match(f.node.textContent!, /settings.devices.empty/)
+})
+
+test('a pending removal is sent once and its receipt cannot remove the same machine from a new account', async t => {
+  const f = await fixture(t)
+  let finish!: () => void
+  f.devices.remove = target => {
+    f.removals.push(target)
+    return new Promise(resolve => { finish = resolve })
+  }
+  await f.click('settings.common.remove')
+  const confirm = f.node.querySelector<HTMLButtonElement>('[role=dialog] button[type=submit]')!
+  await React.act(async () => { confirm.click(); confirm.click() })
+  assert.deepEqual(f.removals, [identity])
+  assert.equal(confirm.disabled, true)
+
+  const other = { ...f.directory.devices[0], target: { ...f.directory.devices[0].target, userId: 'user-b', name: '另一账号的电脑' } }
+  f.devices.list = async () => ({ ...f.directory, devices: [other] })
+  await React.act(async () => f.account.setState({ account: { id: 'b', user: { id: 'user-b' }, server: { url: 'https://server.test' } } }))
+  await React.act(async () => finish())
+  assert.equal(f.node.querySelector('[role=dialog]'), null)
+  assert.match(f.node.querySelector('[data-device-row=remote]')!.textContent!, /另一账号的电脑/)
+  assert.deepEqual(f.notices, [])
+})
 
 test('an offline revoked device can be renamed, and a stale list cannot restore the old name', async t => {
   const f = await fixture(t)

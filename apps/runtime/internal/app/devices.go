@@ -1,5 +1,5 @@
 // [INPUT]: 依赖本机能力连接、控制面设备 API、凭据重读和设备服务状态。
-// [OUTPUT]: 注册账号云电脑入口、设备目录、别名、本机远程状态与开关，并提供独立 CLI 状态。
+// [OUTPUT]: 注册账号云电脑入口、设备目录、改名与移除、本机远程状态与开关，并提供独立 CLI 状态。
 // [POS]: 宿主到执行设备服务的边界。宿主主动刷新可重试凭据重读，状态通知只查询快照。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
@@ -41,26 +42,23 @@ func (a *App) registerDeviceService() {
 		return result, nil
 	})
 	a.withParams("_monkeyai/devices/rename", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		if !a.clients.IsCapability(conn) {
-			return nil, jsonrpc.InvalidRequest("capability_only")
-		}
-		if a.api == nil {
-			return nil, jsonrpc.InvalidRequest("remote_access_unsupported")
-		}
-		if p["userId"] != a.opts.UserID {
-			return nil, jsonrpc.InvalidRequest("device_target_changed")
-		}
-		metadata, err := a.api.DiscoverRuntime(ctx)
-		if err != nil {
-			return nil, deviceAPIError(err)
-		}
-		if metadata == nil || !metadata.Features["runtime_relay"] {
-			return nil, jsonrpc.InvalidRequest("remote_access_unsupported")
-		}
-		if p["serverId"] != metadata.ServerID {
-			return nil, jsonrpc.InvalidRequest("device_target_changed")
+		if err := a.checkDeviceDirectoryWrite(ctx, conn, p); err != nil {
+			return nil, err
 		}
 		if err := a.api.RenameDevice(ctx, p["machineId"].(string), p["alias"].(string)); err != nil {
+			return nil, deviceAPIError(err)
+		}
+		return map[string]any{}, nil
+	})
+	a.withParams("_monkeyai/devices/remove", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if err := a.checkDeviceDirectoryWrite(ctx, conn, p); err != nil {
+			return nil, err
+		}
+		machineID := p["machineId"].(string)
+		if a.opts.MachineID == "" || strings.EqualFold(machineID, a.opts.MachineID) {
+			return nil, jsonrpc.InvalidRequest("invalid_device_target")
+		}
+		if err := a.api.RemoveDevice(ctx, machineID); err != nil {
 			return nil, deviceAPIError(err)
 		}
 		return map[string]any{}, nil
@@ -137,6 +135,29 @@ func (a *App) registerDeviceService() {
 		}
 		return map[string]any{}, nil
 	})
+}
+
+func (a *App) checkDeviceDirectoryWrite(ctx context.Context, conn *jsonrpc.Conn, p params) error {
+	if !a.clients.IsCapability(conn) {
+		return jsonrpc.InvalidRequest("capability_only")
+	}
+	if a.api == nil {
+		return jsonrpc.InvalidRequest("remote_access_unsupported")
+	}
+	if p["userId"] != a.opts.UserID {
+		return jsonrpc.InvalidRequest("device_target_changed")
+	}
+	metadata, err := a.api.DiscoverRuntime(ctx)
+	if err != nil {
+		return deviceAPIError(err)
+	}
+	if metadata == nil || !metadata.Features["runtime_relay"] {
+		return jsonrpc.InvalidRequest("remote_access_unsupported")
+	}
+	if p["serverId"] != metadata.ServerID {
+		return jsonrpc.InvalidRequest("device_target_changed")
+	}
+	return nil
 }
 
 func deviceAPIError(err error) error {

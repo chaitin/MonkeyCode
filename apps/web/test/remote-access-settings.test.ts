@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实远程设置组件、React DOM 和宿主状态替身。
- * [OUTPUT]: 验证本机开关名称、确认状态与单行用途或连接说明。覆盖读取失败、撤销恢复、凭据重读、账号隔离和设备列表操作。
+ * [OUTPUT]: 验证本机开关名称、确认状态与单行用途或连接说明。覆盖读取失败、撤销恢复、凭据重读、账号隔离、设备列表操作及仅远程行可删除。
  * [POS]: 设置页的异步身份边界回归。使用真实开关，目录按钮和菜单用原生按钮替代。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -231,10 +231,13 @@ test('other devices exclude cloud identities outside the current page, including
   await React.act(async () => f.node.querySelector<HTMLButtonElement>('[aria-label="settings.remoteAccess.refresh"]')!.click())
   assert.equal(f.node.querySelectorAll('[data-device-row="remote"]').length, 1)
   assert.match(f.node.querySelector('[data-device-row="remote"]')!.textContent!, /Same name/)
+  const remove = [...f.node.querySelectorAll('button')].find(button => button.textContent === 'settings.common.remove')!
+  assert.equal(remove.disabled, true)
   assert.doesNotMatch(f.node.textContent!, /Unclassified device/)
   await React.act(async () => f.node.querySelector<HTMLButtonElement>('[aria-label="settings.remoteAccess.refresh"]')!.click())
   assert.equal(f.node.querySelectorAll('[data-device-row="remote"]').length, 1)
   assert.equal(button.disabled, true)
+  assert.equal(remove.disabled, true)
   assert.match(f.node.querySelector('[role=alert]')?.textContent ?? '', /unavailable/)
   assert.doesNotMatch(f.node.textContent!, /Unclassified device/)
 })
@@ -257,6 +260,9 @@ test('device settings offer one new-window action per remote device and keep Set
   assert.equal(buttons[0].textContent, 'settings.devices.openAction', 'opening has a visible action label')
   const renameButtons = [...f.node.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.textContent === 'settings.devices.rename')
   assert.equal(renameButtons.length, 6)
+  const removals = [...f.node.querySelectorAll('button')].filter(button => button.textContent === 'settings.common.remove')
+  assert.equal(removals.length, 5)
+  assert.ok(removals.every(button => button.closest('[data-device-row="remote"]') && !button.disabled))
   assert.ok(renameButtons.every(button => !button.disabled), 'local and unavailable devices can still be renamed')
   assert.equal(f.node.querySelectorAll('[data-device-row]').length, 6, 'this computer appears once, above the remote list')
   assert.ok(![...f.node.querySelectorAll('button')].some(button => button.textContent === 'settings.devices.openInNewWindow'), 'window placement does not add another user-facing choice')

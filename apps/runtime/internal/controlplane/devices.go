@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号 OAuth、已确认服务端身份、设备目录、别名与连接接口。
-// [OUTPUT]: 提供有界设备目录、别名写入、目标票据申请与续期结果校验。
+// [OUTPUT]: 提供有界设备目录、别名写入、移除远程登记、目标票据申请与续期结果校验。
 // [POS]: 控制端的设备访问 API；代理基址固定到所选 server 的协议、地址和设备路径。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -177,6 +177,22 @@ func (a *API) RenameDevice(ctx context.Context, machineID, alias string) error {
 		DisplayName string `json:"display_name"`
 	}
 	if err != nil || response.StatusCode != http.StatusOK || len(data) > tunnel.HandshakeLimit || json.Unmarshal(data, &result) != nil || result.MachineID != machineID || result.Alias != alias || result.DisplayName != alias {
+		return ErrDeviceDirectory
+	}
+	return nil
+}
+
+// RemoveDevice 从控制端移除账号内的远程登记，目标设备可离线。
+func (a *API) RemoveDevice(ctx context.Context, machineID string) error {
+	if !tunnel.ValidUUID(machineID) {
+		return ErrDeviceDirectory
+	}
+	response, err := a.Fetch(ctx, "/api/v1/endpoints/"+machineID, RequestOptions{Method: http.MethodDelete, NoRedirect: true})
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
 		return ErrDeviceDirectory
 	}
 	return nil

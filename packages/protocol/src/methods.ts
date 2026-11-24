@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
+ * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,7 +20,7 @@ import { isManifestError, parseCapabilityManifest, type CapabilitiesSnapshot, ty
 import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionsDeleteRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest, WorkspaceSearchRequest } from './sessions'
 import { WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_REFERENCE_BATCH_MAX, WORKSPACE_REFERENCE_PATH_MAX, type WorkspaceResolveRequest } from './sessions.ts'
 import { codePointLength } from './text.ts'
-import { DEVICE_UUID_PATTERN, parseDeviceFileRef } from './devices.ts'
+import { DEVICE_UUID_PATTERN, parseDeviceFileRef, type DeviceIdentity } from './devices.ts'
 import type { UploadRequest, UploadIdentity, UploadCompleteRequest } from './uploads'
 import type { FileLinkRequest } from './files'
 import type { DirectoryCreateRequest, DirectoryRequest } from './directories'
@@ -423,6 +423,7 @@ export const MONKEYAI_METHODS = {
   deviceRemoteStatus: request<{ refresh?: boolean }>('_monkeyai/device/remote/status', '宿主能力连接读取本机远程访问状态。refresh 可重试待校验的凭据、唤醒当前重连或刷新服务发现。响应不含凭据', shape({ refresh: 'boolean?' })),
   devicesList: request<Record<string, never>>('_monkeyai/devices/list', '当前账号的设备目录；只给宿主能力连接，服务端身份来自可信发现', shape({})),
   devicesRename: request<{ serverId: string; userId: string; machineId: string; alias: string }>('_monkeyai/devices/rename', '修改设备别名；只给宿主能力连接，核对服务端和账号，不要求目标在线', shape({ serverId: 'string', userId: 'string', machineId: 'string', alias: 'string' })),
+  devicesRemove: request<DeviceIdentity>('_monkeyai/devices/remove', '从当前账号的设备列表移除远程设备，仅限宿主能力连接', shape({ serverId: 'string', userId: 'string', machineId: 'string' })),
   devicesConnect: request<{ serverId: string; machineId: string; connectionId?: string }>('_monkeyai/devices/connect', '申请或续期选定设备的访问票据；只给宿主能力连接，不提供 OAuth', shape({ serverId: 'string', machineId: 'string', connectionId: 'string?' })),
   deviceRemoteSet: request<{ enabled: boolean }>('_monkeyai/device/remote/set', '本机用户开启或关闭远程访问；只给宿主能力连接，关闭先断连再同步撤销', shape({ enabled: 'boolean' })),
   deviceRemotePower: request<{ state: 'suspend' | 'resume' }>('_monkeyai/device/remote/power', '宿主休眠前关闭远程连接，恢复后重建授权与隧道；只给能力连接', shape({ state: ['suspend', 'resume'] })),

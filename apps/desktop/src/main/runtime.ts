@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、宿主解析出的服务端地址、注入的 WebSocket。
- * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据；本机远程状态按账号和进程隔离，停止时作废。记录启动 PID 和等待 ready 期间的 stderr 静默时长。
+ * [OUTPUT]: 提供运行时生命周期、固定页面端点、按规范 UUID 识别的本机目录行、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据；本机远程状态按账号和进程隔离，停止时作废。记录启动 PID 和等待 ready 期间的 stderr 静默时长。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；远程票据失败时向页面保留原因码。停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -495,7 +495,8 @@ export async function runtimeDevices(sender: WebContents): Promise<DeviceDirecto
     if (serverIdentity && serverIdentity.serverId !== result.serverId) { deviceConnections.clear(); deviceWindows.invalidate(); onDeviceScopeChanged() }
     serverIdentity = { accountId: account.accountId, serverUrl: account.serverUrl, serverId: result.serverId }
   }
-  return { ...result, devices: result.devices.map(value => ({ ...value, target: { ...value.target, transport: value.target.machineId === account.machineId ? 'local' : 'relay' } })) }
+  const localMachineId = account.machineId.toLowerCase()
+  return { ...result, devices: result.devices.map(value => ({ ...value, target: { ...value.target, transport: value.target.machineId === localMachineId ? 'local' : 'relay' } })) }
 }
 
 export function bindRuntimeTarget(sender: WebContents, target: DeviceTarget): void {

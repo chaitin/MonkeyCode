@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备别名写入、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，校验问题可携带图片能力错误。
+ * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备改名与移除、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，校验问题可携带图片能力错误。
  * [POS]: 前端与 Electron preload 的宿主边界；更新状态包含安装复检与调度等待，会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -472,6 +472,8 @@ export interface HostApi {
     list(): Promise<DeviceDirectory>
     /** 修改账号内的设备别名；完整身份防止旧表单改写另一个账号的同机记录。 */
     rename(target: DeviceIdentity, alias: string): Promise<void>
+    /** 从当前账号的设备列表移除另一台设备，撤销其远程访问。 */
+    remove(target: DeviceIdentity): Promise<void>
     open(machineId: string, options?: { newWindow?: boolean }): Promise<void>
     local(): Promise<void>
     close(): Promise<void>
@@ -694,7 +696,7 @@ export function createBrowserHost(): HostApi {
     onPrefsChanged: () => () => {},
     getRuntimeEndpoint: async () => null,
     remoteAccess: { status: async () => ({ phase: 'unsupported', supported: false }), setEnabled: unsupported, onChanged: () => () => {} },
-    devices: { installation: async () => ({ available: false, reason: 'download_not_configured' }), downloadInstaller: unsupported, list: async () => ({ supported: false, devices: [] }), rename: unsupported, open: unsupported, local: unsupported, close: unsupported, target: async () => null, onActivated: () => () => {} },
+    devices: { installation: async () => ({ available: false, reason: 'download_not_configured' }), downloadInstaller: unsupported, list: async () => ({ supported: false, devices: [] }), rename: unsupported, remove: unsupported, open: unsupported, local: unsupported, close: unsupported, target: async () => null, onActivated: () => () => {} },
     applicationSettings: { open: unsupported, closed: async () => {}, onOpen: () => () => {} },
     accountRequest: unsupported,
   }
