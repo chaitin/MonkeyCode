@@ -11,6 +11,7 @@ export interface OemBrand {
   accent: string | null
   allowUserAccent: boolean
   allowUserBackground: boolean
+  acceptBrandOverride: boolean
   serverUrl: string | null
   updateUrl: string | null
   background: { opacity: number; blur: number; hasImage: boolean } | null

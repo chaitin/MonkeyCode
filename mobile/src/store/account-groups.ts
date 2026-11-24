@@ -14,6 +14,8 @@ import { useEffect, useMemo, useReducer } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { readBranding } from '../api/branding';
+import { OEM, oemTeam } from '../oem';
+import { currentLocale } from '../i18n';
 import { groupAccounts, hostKeyOf, labelAccountGroups } from '../lib/accounts';
 import { createLogger } from '../lib/log';
 import type { AccountSummary } from '../services';
@@ -48,6 +50,7 @@ function emit(): void {
 
 /** 读一次磁盘缓存；多次调用共享同一个 Promise。 */
 export function loadTeamNames(): Promise<void> {
+  if (!OEM.acceptBrandOverride) return Promise.resolve();
   if (loaded) return loaded;
   loaded = (async () => {
     try {
@@ -86,6 +89,7 @@ function persist(): void {
 
 /** 登录已经探过 branding，直接复用那份结果，不再发第二次请求。 */
 export function rememberTeamName(serverUrl: string, name: string): void {
+  if (!OEM.acceptBrandOverride) return;
   const host = hostKeyOf(serverUrl);
   const entry = { name: name.trim(), updatedAt: Date.now() };
   const previous = names.get(host);
@@ -117,6 +121,7 @@ async function teamName(serverUrl: string): Promise<string> {
 
 /** Login already warmed branding; saved-account switches can reuse the same public cache. */
 export async function accountTeamName(serverUrl: string): Promise<string> {
+  if (!OEM.acceptBrandOverride) return oemTeam(currentLocale()) || hostKeyOf(serverUrl);
   await loadTeamNames();
   const host = hostKeyOf(serverUrl);
   const cached = names.get(host)?.name;
@@ -131,6 +136,7 @@ export async function accountTeamName(serverUrl: string): Promise<string> {
  * 调用方不必 await——它不阻塞首屏。
  */
 export function prefetchTeamNames(serverUrls: readonly string[]): void {
+  if (!OEM.acceptBrandOverride) return;
   loadTeamNames()
     .then(() =>
       Promise.all(
@@ -157,7 +163,7 @@ export function useAccountGroups(
     };
   }, []);
   useEffect(() => {
-    if (!enabled || !groups.length) return;
+    if (!OEM.acceptBrandOverride || !enabled || !groups.length) return;
     let live = true;
     loadTeamNames()
       .then(() =>
@@ -172,7 +178,9 @@ export function useAccountGroups(
   }, [enabled, groups]);
   return labelAccountGroups(
     groups,
-    Object.fromEntries([...names].map(([host, value]) => [host, value.name])),
+    OEM.acceptBrandOverride
+      ? Object.fromEntries([...names].map(([host, value]) => [host, value.name]))
+      : Object.fromEntries(groups.map(group => [group.host, oemTeam(currentLocale())])),
     options.alwaysShowHost,
   );
 }

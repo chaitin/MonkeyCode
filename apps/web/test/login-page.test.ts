@@ -82,6 +82,7 @@ async function fixture(t: any, options: { realLanguage?: boolean; signedIn?: str
   const loader = createSourceLoader({
     'react-i18next': options.realLanguage ? createRequire(import.meta.url)('react-i18next') : fakeTranslation(),
     sonner: { toast: { error: (message: string) => notices.push(message) } },
+    '@/entities/branding/oem': { oemBrand: () => ({ acceptBrandOverride: true }) },
     'react-router': { useNavigate: () => (to: unknown, options: { replace?: boolean } = {}) => { navigations.push({ to, replace: options.replace }) } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},

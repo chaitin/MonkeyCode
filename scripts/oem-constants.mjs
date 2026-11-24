@@ -18,6 +18,7 @@ export const FALLBACK = Object.freeze({
   accent: null,
   allowUserAccent: true,
   allowUserBackground: true,
+  acceptBrandOverride: false,
   serverUrl: null,
   updateUrl: null,
   background: null,

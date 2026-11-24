@@ -8,6 +8,10 @@ import {
   rememberTeamName,
   useAccountGroups,
 } from '../src/store/account-groups';
+jest.mock('../src/oem', () => {
+  const actual = jest.requireActual('../src/oem');
+  return { ...actual, OEM: { ...actual.OEM, acceptBrandOverride: true } };
+});
 jest.mock('../src/api/branding', () => ({ readBranding: jest.fn() }));
 const read = jest.mocked(readBranding);
 const trees = new Set<Renderer.ReactTestRenderer>();
@@ -94,6 +98,18 @@ it('shares an in-flight request across pickers for the same server', async () =>
       .findAllByProps({ testID: 'labels' })
       .every(node => node.props.children === '共享团队'),
   ).toBe(true);
+});
+it('禁止覆盖时旧的团队标签不参与显示，也不预热远端品牌', async () => {
+  const host = 'cached-brand.test';
+  rememberTeamName('https://' + host, '不应显示的团队');
+  const flag = jest.replaceProperty(require('../src/oem').OEM, 'acceptBrandOverride', false);
+  try {
+    const tree = await mount(<Probe accounts={[account(host)]} enabled />);
+    expect(label(tree)).toBe(host);
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    flag.restore();
+  }
 });
 it('a failed refresh keeps the last known team name without blocking account choices', async () => {
   const server = 'https://offline-team.test';

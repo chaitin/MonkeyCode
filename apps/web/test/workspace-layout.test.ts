@@ -72,6 +72,7 @@ const Empty = () => null
 const recoverySettings = create(() => ({ config: null, syncNow: async () => {} }))
 const brandingAuth = create(() => ({ account: { server: { kind: 'private' as const, url: 'https://a.invalid' } } }))
 const brandingLoader = createSourceLoader({
+  '@/entities/branding/oem': { oemBrand: () => ({ acceptBrandOverride: true }) },
   'react-i18next': fakeTranslation(),
   '@/entities/account/store': { useAuth: brandingAuth },
   '@/services/host': { host: { getBranding: async ({ url }: { url: string }) => ({ productName: url === 'https://a.invalid' ? '百智办公' : '另一产品', workspaceName: '团队' }) } },

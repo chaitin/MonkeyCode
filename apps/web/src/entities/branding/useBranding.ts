@@ -9,11 +9,12 @@ import { useTranslation } from 'react-i18next'
 import { defaultBranding, type Branding, type ServerConfig } from '@monkeyai/host-bridge'
 import { useAuth } from '@/entities/account/store'
 import { useBrandingStore } from './store'
+import { oemBrand } from '@/entities/branding/oem'
 
 export function useBranding(server?: ServerConfig | null, debounceMs = 0): Readonly<Branding> {
   const current = useAuth(state => state.account?.server ?? null)
   const selected = server === undefined ? current : server
-  const url = selected?.url
+  const url = oemBrand().acceptBrandOverride ? selected?.url : undefined
   const kind = selected?.kind
   const stored = useBrandingStore(state => url ? state.byServer[url] : undefined)
   // 没有服务器品牌、或服务器没定制产品名时，按界面语言兜底：中文叫百智办公，英文叫 MonkeyAI。

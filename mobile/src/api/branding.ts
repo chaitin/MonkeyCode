@@ -14,6 +14,8 @@
  *      三者给用户的动作完全不同，合并成一句「登录失败」等于让用户去试。
  */
 
+import { currentLocale } from '../i18n';
+import { OEM, oemName, oemTeam } from '../oem';
 import { createLogger } from '../lib/log';
 import { setTrustedServerOrigin } from '../lib/tls-trust';
 
@@ -168,9 +170,8 @@ export async function readBranding(
   if (!branding) {
     throw new BrandingError('badResponse', 'unexpected_shape');
   }
-  log.info('品牌探针成功', {
-    serverUrl,
-    workspaceName: branding.workspaceName,
-  });
-  return branding;
+  log.info('品牌探针成功', { serverUrl });
+  if (OEM.acceptBrandOverride) return branding;
+  const locale = currentLocale();
+  return { productName: oemName(locale), workspaceName: oemTeam(locale) };
 }

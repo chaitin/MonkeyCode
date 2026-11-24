@@ -47,6 +47,7 @@ oem/
     "en": "Changting"
   },
   "server": {
+    "acceptBrandOverride": false,
     "url": "https://work.chaitin.net"
   },
   "update": {
@@ -73,6 +74,7 @@ oem/
 | team.zh / team.en | 字符串 | | 团队名 | 最多 64 字符；空串表示未指定 |
 | comment.zh / comment.en | 字符串 | | Linux 应用菜单副标题 | 与启动页文案无关 |
 | server.url / update.url | 字符串或 null | | 登录默认地址 / 更新源目录 | 见 §2.7 |
+| `server.acceptBrandOverride` | 布尔值 | | 允许服务端覆盖产品名、团队名和 Logo | 默认 false；更改后需重新构建，与 server.url 独立 |
 | theme | 对象 | ✓ | 目标客户端允许的外观配置 | 无定制时写 {}；未知键报错 |
 | theme.accent | 字符串或 null | | 默认强调色 | 六位十六进制颜色，带 # |
 | theme.background | 对象或 null | | 默认背景 | 非空时须指定 file：同目录的 .png 或 .webp；opacity 为 0–100（默认 25），blur 为 0–20（默认 3） |
@@ -325,6 +327,7 @@ OEM 包如果走 tag 发行，这条会强制 `update.url` 非空，是好事—
     "en": ""
   },
   "server": {
+    "acceptBrandOverride": true,
     "url": null
   },
   "update": {
@@ -339,28 +342,11 @@ OEM 包如果走 tag 发行，这条会强制 `update.url` 非空，是好事—
 }
 ```
 
-验收标准：用 `default` 出包，与改动前的产物**逐文件摘要一致**（图标 PNG、NSH 展开结果、`InfoPlist.strings`、`string.json` 全都要一致）。
-这一条是后续所有分期工作的地基，任何偏差都说明注入逻辑改变了默认路径。
+安装图标、启动器名和原生资源不因覆盖策略而变化。内置的 default profile 显式允许服务端覆盖应用内品牌；其他 profile 若省略该字段，仍使用客户端固化的内容。
 
-### 2.9.1 三态合并对 default 的行为
+### 2.9.1 验收运行期品牌策略
 
-`default` 的 `team` 是空串、`names` 与现网一致，所以三态合并对现网**零影响**——但有两个具体情形要确认，否则会静默改掉现状：
-
-| 情形 | 改动前 | 改动后（default） | 是否算行为变化 |
-|---|---|---|---|
-| 服务端返回 `product_name = 百智办公` | 显示「百智办公」 | 判定为「等同内置默认」→ 用构建期值「百智办公」 | 否（结果相同） |
-| 服务端返回 `product_name = MonkeyAI`、界面语言中文 | 显示「MonkeyAI」 | 判定为默认 → 用构建期值「百智办公」 | **是** |
-| 服务端返回 `workspace_name = Monkey AI` | 显示「Monkey AI」 | 判定为默认 → 构建期 `team` 为空 → 隐藏该行 | **是** |
-| 服务端没配，取构建期 `team`（default 为空串） | 隐藏 | 隐藏 | 否 |
-
-中间两行是**有意的行为变化**，但会改变现网观感：没配品牌的老部署，原来显示「MonkeyAI / Monkey AI」，改后中文界面显示「百智办公」、团队名那行消失。
-
-两个选项：
-
-1. **（推荐）接受这两行变化。** 「服务端没配品牌时显示厂商默认名」本身就不是有意设计，而是默认值泄漏；改后才是正确的兜底。
-2. 若必须零变化，把默认集合判定做成构建期开关（`default` profile 关掉，OEM profile 打开）。代价是多一个配置项与一条分支。
-
-⚠️ 无论选哪个，**必须在 CI 里跑一次 G5**（见 [06 §6.5](06-BUILD-PIPELINE.md)）——这两种情形单测都覆盖不到真实观感。
+用同一台返回明显不同品牌的服务器验证两种构建。省略开关或设为 false 时，连接前后、切换账号和重启后均显示本地品牌；显式设为 true 时，沿用各端已有的运行期品牌能力。移动端仍执行登录所需的服务器身份探测，不把探针成功等同于允许更换品牌。
 
 
 > 冷知识：Electron 的 `app.getName()` 在打包后读的是 `package.json` 的 `name` 或

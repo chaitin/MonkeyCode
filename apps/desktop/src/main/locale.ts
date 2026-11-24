@@ -17,6 +17,7 @@ export interface OemBrand {
   accent: string | null
   allowUserAccent: boolean
   allowUserBackground: boolean
+  acceptBrandOverride: boolean
   serverUrl: string | null
   updateUrl: string | null
   background: { opacity: number; blur: number; hasImage: boolean } | null
@@ -34,6 +35,7 @@ export const DEFAULT_OEM: Readonly<OemBrand> = {
   accent: null,
   allowUserAccent: true,
   allowUserBackground: true,
+  acceptBrandOverride: false,
   serverUrl: null,
   updateUrl: null,
   background: null,

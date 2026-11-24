@@ -194,6 +194,8 @@ export const OEM_LOGO = require('../../assets/oem/logo.png')
 
 ### 三态取值：产品名、团队名、Logo
 
+默认不接受运行期品牌：无论服务器返回什么，界面都保留客户端固化的产品名、团队名与 Logo，也不复用旧的服务端品牌缓存。以下覆盖流程仅适用于 `server.acceptBrandOverride` 显式为 true 的构建。
+
 手机端目前**只有构建期值**，服务端值从未被消费（`appName()` 只返回 `OEM.names`）。要补上服务端覆盖，按 00 §1.3 的三态规则：
 
 | 项 | 现状 | 改法 |

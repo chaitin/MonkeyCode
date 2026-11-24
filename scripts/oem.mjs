@@ -72,6 +72,9 @@ export function contractProblems(data) {
   for (const key of Object.keys(data)) {
     if (!['schema', 'id', 'names', 'team', 'comment', 'server', 'update', 'theme'].includes(key)) problems.push('不支持的品牌字段：' + key)
   }
+  if (data.server?.acceptBrandOverride !== undefined && typeof data.server.acceptBrandOverride !== 'boolean') {
+    problems.push('server.acceptBrandOverride 必须为布尔值')
+  }
   if (!validateTheme(data.theme)) problems.push(...validateTheme.errors.map(error =>
     'theme' + error.instancePath + ' ' + (error.params.additionalProperty ?? error.params.missingProperty ?? '') + ' ' + error.message,
   ))
@@ -148,6 +151,7 @@ export function brandConstants(data) {
     accent: data.theme.accent ?? null,
     allowUserAccent: data.theme.allowUserAccent !== false,
     allowUserBackground: data.theme.allowUserBackground !== false,
+    acceptBrandOverride: data.server?.acceptBrandOverride === true,
     serverUrl: data.server?.url ?? null,
     updateUrl: data.update?.url ?? null,
     background: data.theme.background ? { opacity: data.theme.background.opacity ?? 25, blur: data.theme.background.blur ?? 3, hasImage: true } : null,

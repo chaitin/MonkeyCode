@@ -12,6 +12,10 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('react-native-safe-area-context', () =>
   require('react-native-safe-area-context/jest/mock').default,
 );
+jest.mock('../src/oem', () => {
+  const actual = jest.requireActual('../src/oem');
+  return { ...actual, OEM: { ...actual.OEM, acceptBrandOverride: true } };
+});
 jest.mock('../src/api/branding', () => ({ readBranding: jest.fn() }));
 jest.mock('../src/ui/toast', () => ({ showToast: jest.fn() }));
 

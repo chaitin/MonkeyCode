@@ -36,6 +36,7 @@ async function fixture(t: TestContext) {
     },
   }
   const loader = createSourceLoader({
+  '@/entities/branding/oem': { oemBrand: () => ({ acceptBrandOverride: true }) },
     'react-i18next': fakeTranslation(),
     '@/services/host': { host, windowTarget: () => null },
   })

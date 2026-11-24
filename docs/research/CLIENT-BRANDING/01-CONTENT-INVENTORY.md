@@ -43,6 +43,8 @@
 
 ## 1.3 应用内随服务端变化的部分
 
+默认不接受运行期品牌：无论服务器返回什么，界面都保留客户端固化的产品名、团队名与 Logo，也不复用旧的服务端品牌缓存。以下覆盖流程仅适用于 `server.acceptBrandOverride` 显式为 true 的构建。
+
 服务端 `GET /api/auth/v1/branding` 提供 `product_name` / `workspace_name` / `logo_url`。
 构建期品牌是**第一态**，不是最后的兜底——界面首帧就要显示它，不等网络：
 

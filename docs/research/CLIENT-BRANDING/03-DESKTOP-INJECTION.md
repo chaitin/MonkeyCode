@@ -94,6 +94,8 @@ declare const __MONKEYAI_OEM__: OemBrand
 
 ### 服务端覆盖：三字段统一三态，且必须先识别「未配置」
 
+默认不接受运行期品牌：无论服务器返回什么，界面都保留客户端固化的产品名、团队名与 Logo，也不复用旧的服务端品牌缓存。以下覆盖流程仅适用于 `server.acceptBrandOverride` 显式为 true 的构建。
+
 `useBranding.ts:23` 现在只对 `productName` 做「服务器留空则回落」，`workspaceName` 与 `logoDataUrl` 都直接采用服务端值。
 而服务端在**未配置**时返回的是非空默认值（`workspace_name = "Monkey AI"`、`product_name = "MonkeyAI"`，见
 `internal/identity/branding.go:14-15`），所以 OEM 包连到一台没配品牌的服务器，界面会显示「MonkeyAI / Monkey AI」而不是客户品牌。

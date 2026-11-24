@@ -136,6 +136,8 @@ if (packed.id !== brand) throw new Error(`产物里的品牌是 \${packed.id}，
 
 ### G5：应用内三态（可选但建议）
 
+默认不接受运行期品牌：无论服务器返回什么，界面都保留客户端固化的产品名、团队名与 Logo，也不复用旧的服务端品牌缓存。以下覆盖流程仅适用于 `server.acceptBrandOverride` 显式为 true 的构建。
+
 起一个**未配置品牌**的服务端（或 stub 返回 `MonkeyAI` / `Monkey AI`），用 OEM 包连上去，断言界面显示的是 profile 的品牌，不是服务端的默认值。
 
 这一条只能靠端到端跑一次，单测覆盖不到「服务端返回默认值」这个具体形态。

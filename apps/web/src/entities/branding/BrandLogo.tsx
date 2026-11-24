@@ -9,10 +9,11 @@ import type { Branding } from '@monkeyai/host-bridge'
 import logo from '@monkeyai/ui/assets/logo.png'
 import winkLogo from '@monkeyai/ui/assets/logo-wink.png'
 import { useBranding } from './useBranding'
+import { oemBrand } from '@/entities/branding/oem'
 
 export function BrandLogo({ branding, ...props }: Omit<ComponentProps<'img'>, 'src'> & { branding?: Readonly<Branding> }) {
   const current = useBranding(branding === undefined ? undefined : null)
-  const { logoDataUrl } = branding ?? current
+  const logoDataUrl = oemBrand().acceptBrandOverride ? (branding ?? current).logoDataUrl : undefined
   const [hovered, setHovered] = useState(false)
   const [failedSource, setFailedSource] = useState<string>()
   const customLogo = logoDataUrl && logoDataUrl !== failedSource ? logoDataUrl : undefined

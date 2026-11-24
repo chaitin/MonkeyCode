@@ -10,6 +10,7 @@
     "en": ""
   },
   "server": {
+    "acceptBrandOverride": true,
     "url": null
   },
   "update": {

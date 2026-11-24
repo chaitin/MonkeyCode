@@ -105,7 +105,7 @@ test('real update dialogs handle download, background progress, skip, reminders,
   await switchLanguage('en-US')
   let profileId = 'default'
   const dependencies: Record<string, any> = {
-    '@/entities/branding/oem': { oemBrand: () => ({ id: profileId }) },
+    '@/entities/branding/oem': { oemBrand: () => ({ id: profileId, acceptBrandOverride: true }) },
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     'react-i18next': require('react-i18next'),
     '@/services/host': { host },

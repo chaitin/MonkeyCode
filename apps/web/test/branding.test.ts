@@ -17,10 +17,11 @@ const serverB: ServerConfig = { kind: 'private', url: 'https://b.invalid' }
 const brandA: Branding = { productName: '百智办公', workspaceName: '长亭科技', logoDataUrl: 'data:image/png;base64,brandA' }
 const brandB: Branding = { productName: '另一产品', workspaceName: '另一团队', logoDataUrl: 'data:image/png;base64,brandB' }
 
-function fixture(t: TestContext, language = 'zh-CN') {
+function fixture(t: TestContext, language = 'zh-CN', acceptBrandOverride = true) {
   const dom = createMarkdownDom()
   const requests: { server: ServerConfig; resolve: (value: Branding | null) => void; reject: (error: Error) => void }[] = []
   const loader = createSourceLoader({
+    '@/entities/branding/oem': { oemBrand: () => ({ acceptBrandOverride }) },
     'react-i18next': fakeTranslation(language),
     '@/services/host': { host: { getBranding: (server: ServerConfig) => new Promise<Branding | null>((resolve, reject) => requests.push({ server, resolve, reject })) } },
     '@monkeyai/ui/components/sidebar': {
@@ -62,6 +63,18 @@ function fixture(t: TestContext, language = 'zh-CN') {
     },
   }
 }
+
+test('关闭覆盖时忽略已缓存的名称与图片，也不发起请求', async t => {
+  const f = fixture(t, 'zh-CN', false)
+  f.useBrandingStore.setState({ byServer: { [serverA.url]: brandB } })
+  await f.select(serverA)
+  await f.renderSidebar()
+  assert.equal(document.title, '百智办公')
+  assert.equal(f.logo().getAttribute('src'), '/logo.png')
+  await f.renderLogo(brandB)
+  assert.equal(f.logo().getAttribute('src'), '/logo.png')
+  assert.equal(f.requests.length, 0)
+})
 
 test('侧栏显示当前团队，图标与双行文字使用一致高度', async t => {
   const f = fixture(t)

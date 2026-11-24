@@ -44,6 +44,16 @@ test('主题按目标客户端契约校验，不能静默忽略旧字段或新�
   assert.equal(constants.background.opacity, base.theme.background.opacity)
 })
 
+test('服务器品牌覆盖仅显式 true 时启用', () => {
+  const base = readBrand('default').data
+  for (const server of [undefined, {}, { acceptBrandOverride: false }, { acceptBrandOverride: true }]) {
+    const profile = { ...base, server }
+    assert.deepEqual(contractProblems(profile), [])
+    assert.equal(brandConstants(profile).acceptBrandOverride, server?.acceptBrandOverride === true)
+  }
+  assert.notDeepEqual(contractProblems({ ...base, server: { acceptBrandOverride: 'false' } }), [])
+})
+
 test('URL 规则：只接受 HTTPS，本机回环允许 http', () => {
   assert.deepEqual(urlProblems('https://example.com', 'server.url'), [])
   assert.deepEqual(urlProblems('http://localhost:8080', 'server.url'), [])

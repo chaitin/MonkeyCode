@@ -64,14 +64,28 @@ describe('parseBranding', () => {
 });
 
 describe('readBranding', () => {
-  it('成功时返回团队信息', async () => {
+  it('默认仅验证服务器，不展示返回的名称', async () => {
+    const fetchImpl = mockFetch(reply({ workspace_name: '远端团队', product_name: '远端产品' }));
+    const value = await readBranding(SERVER, { fetchImpl });
+    expect(value.workspaceName).toBe('');
+    expect(value.productName).not.toBe('远端产品');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('允许覆盖时返回团队信息', async () => {
     const fetchImpl = mockFetch(
       reply({ workspace_name: '研发部', product_name: '百智办公' }),
     );
-    await expect(readBranding(SERVER, { fetchImpl })).resolves.toEqual({
-      workspaceName: '研发部',
-      productName: '百智办公',
-    });
+    const { OEM } = require('../src/oem');
+    jest.replaceProperty(OEM, 'acceptBrandOverride', true);
+    try {
+      await expect(readBranding(SERVER, { fetchImpl })).resolves.toEqual({
+        workspaceName: '研发部',
+        productName: '百智办公',
+      });
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 
   it('不带凭据、不跟随重定向', async () => {
