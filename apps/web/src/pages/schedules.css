@@ -67,6 +67,13 @@
 .schedule-tab-indicator {
   border-bottom: 2px solid var(--foreground);
 }
+.schedule-session-header {
+  flex: none;
+  margin: var(--workspace-top-gap) var(--workspace-side-gap) 0;
+  padding-inline: 16px;
+}
+.schedule-session-header button { cursor: pointer; }
+.schedule-session-header button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .schedule-create,
 .schedule-editor footer button,
 .schedule-confirm button,

@@ -1,21 +1,18 @@
-.schedule-page.sd-page { container: task-detail / inline-size; }
-.sd-page .sd-back {
-  display: inline-flex; align-items: center; gap: 4px;
-  font-size: 13px; font-weight: 500;
+.schedule-page.sd-page {
+  container: task-detail / inline-size;
 }
-.sd-page .sd-back:hover { color: var(--foreground); }
 .schedule-plan-detail {
-  max-width: 888px; margin: 0 auto; padding: clamp(28px, 5vh, 56px) 0 48px;
+  max-width: 888px; margin-top: 16px;
   --sd-tint: var(--plan-tint, #a7b7a1);
   overflow-wrap: anywhere;
 }
-.sd-heading, .sd-actions, .sd-kicker, .sd-next, .sd-rule-top, .sd-status,
+.sd-heading, .sd-actions, .sd-next, .sd-rule-top, .sd-status,
 .sd-instructions h2, .sd-outcome-title, .sd-empty { display: flex; align-items: center; }
 .sd-heading { justify-content: space-between; flex-wrap: wrap; gap: 18px; }
-.sd-title { flex: 1 1 230px; min-width: 0; }
-.sd-kicker { gap: 7px; font-size: 12px; font-weight: 550; color: var(--muted-foreground); }
-.sd-title h1 {
-  margin: 8px 0 0; font-size: clamp(27px, 4cqi, 36px); font-weight: 650;
+.sd-title {
+  flex: 1 1 230px;
+  min-width: 0; margin: 0;
+  font-size: clamp(27px, 4cqi, 36px); font-weight: 650;
   letter-spacing: -.035em; line-height: 1.24; text-wrap: pretty;
 }
 .sd-actions { gap: 8px; }
@@ -27,7 +24,7 @@
 .sd-actions .schedule-create:disabled { opacity: .6; }
 .sd-actions .schedule-more { display: grid; place-items: center; width: 36px; border: 1px solid var(--border); }
 .sd-actions .schedule-more:hover { background: var(--muted); }
-.sd-body { margin-top: 26px; }
+.sd-body { margin-top: 20px; }
 .sd-timing {
   display: grid; grid-template-columns: 1.1fr 1fr; align-items: center;
   padding: 22px 26px; border: 1px solid var(--border); border-radius: 16px;
@@ -75,9 +72,9 @@
 .sd-outcome-title b { font-size: 12px; border-radius: 5px; padding: 2px 6px; background: var(--muted); }
 .sd-outcome-title b:is([data-status='failed'], [data-status='unknown']) { color: var(--destructive); }
 @container task-detail (min-width: 800px) {
-  .schedule-plan-detail:has(.sd-plan) { max-width: 1160px; }
+  .schedule-plan-detail:has(.sd-plan) { max-width: 1360px; }
   .sd-body[data-with-plan] {
-    display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(238px, 1fr);
+    display: grid; grid-template-columns: minmax(0, 1fr) clamp(250px, 30%, 360px);
     gap: clamp(20px, 3cqi, 36px); align-items: start;
   }
   .sd-plan .sd-instructions { border-bottom: 0; padding-bottom: 0; }
@@ -88,7 +85,7 @@
   .sd-plan + .sd-history .sd-empty-icon { width: 34px; height: 34px; }
 }
 @container task-detail (max-width: 570px) {
-  .schedule-plan-detail { padding-top: 24px; }
+  .sd-heading { gap: 12px; }
   .sd-title { flex-basis: 175px; }
   .sd-timing { grid-template-columns: 1fr; padding: 17px 18px; gap: 15px; }
   .sd-rule { padding: 12px 0 0; border-inline-start: 0; border-top: 1px dashed var(--border); }

@@ -25,10 +25,7 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, o
   })
   return <article className="schedule-plan-detail" data-plan-color={plan?.color || undefined} style={labelColorStyle(plan?.color)}>
     <header className="sd-heading">
-      <div className="sd-title">
-        <p className="sd-kicker"><HugeiconsIcon icon={Clock01Icon} size={15} aria-hidden="true"/>{t('schedule.title')}</p>
-        <h1>{plan?.name ?? name ?? t('schedule.readOnly')}</h1>
-      </div>
+      <h1 className="sd-title">{plan?.name ?? name ?? t('schedule.readOnly')}</h1>
       {controls && <div className="sd-actions">{controls}</div>}
     </header>
 

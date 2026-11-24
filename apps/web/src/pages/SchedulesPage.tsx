@@ -8,7 +8,6 @@ import { SlidingTrack } from '@monkeyai/ui/components/sliding-indicator'
 import {
   Clock01Icon,
   Add01Icon,
-  ArrowLeft01Icon,
   PlayIcon,
 } from '@hugeicons/core-free-icons'
 import {
@@ -137,7 +136,6 @@ export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: str
         {expanded && <ScheduleActionsMenu name={t('schedule.history')}>
           <DropdownMenuItem onClick={() => navigate('/schedules/'+encodeURIComponent(plan),{state:{from:back}})}>{t('schedule.planDetail')}</DropdownMenuItem>
           {current && <DropdownMenuItem onClick={() => edit(current)}>{t('schedule.editPlan')}</DropdownMenuItem>}
-          <DropdownMenuItem onClick={() => navigate(back)}>{t('schedule.back')}</DropdownMenuItem>
         </ScheduleActionsMenu>}
       </div>
       {expanded && (error ? (
@@ -155,6 +153,26 @@ export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: str
 }
 
 function listLocation(state: unknown) {const from=(state as {from?:unknown}|null)?.from;return typeof from==='string' && (from==='/schedules'||from.startsWith('/schedules?'))?from:'/schedules'}
+
+export function ScheduleTabs() {
+  const { t } = useTranslation(), navigate = useNavigate(), location = useLocation()
+  const list = location.pathname === '/schedules' ? location.search : listLocation(location.state).slice('/schedules'.length)
+  const params = new URLSearchParams(list), history = params.get('tab') === 'runs'
+  function openList(runs: boolean) {
+    if (location.pathname === '/schedules' && runs === history) return
+    const next = new URLSearchParams(params)
+    if (runs) next.set('tab', 'runs')
+    else next.delete('tab')
+    navigate('/schedules' + (next.size ? '?' + next.toString() : ''))
+  }
+  return <SlidingTrack className="schedule-tabs" indicatorClassName="schedule-tab-indicator">
+    {(['title', 'history'] as const).map(key => <button key={key} type="button"
+      aria-pressed={history === (key === 'history')} onClick={() => openList(key === 'history')}>
+      {t('schedule.' + key)}
+    </button>)}
+  </SlidingTrack>
+}
+
 function planStatus(p: Plan) {
   return !p.enabled ? 'paused' : p.next > 0 ? 'active' : 'ended'
 }
@@ -292,29 +310,14 @@ export function SchedulesPage() {
   const matchingPlans=plans.filter(p=>(filter==='all'||filter===planStatus(p))&&(p.name+' '+p.prompt).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
   const count = (f: string) =>
     plans.filter((p) => f === 'all' || f === planStatus(p)).length
+  const sidebarToggle = (isMobile || !sidebarOpen) && (
+    <SidebarTrigger className="schedule-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />
+  )
   return (
     <main className={'schedule-page'+(planId?' sd-page':weekMode?' sw-page':'')}>
       <header className="schedule-header">
-        {(isMobile || !sidebarOpen) && (
-          <SidebarTrigger className="schedule-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />
-        )}
-        <SlidingTrack className="schedule-tabs" indicatorClassName="schedule-tab-indicator">
-          {planId ? (
-            <button className="sd-back" onClick={() => navigate(back)}>
-              <HugeiconsIcon icon={ArrowLeft01Icon} size={15} aria-hidden="true"/> {t('schedule.back')}
-            </button>
-          ) : (
-            ['title', 'history'].map((v, i) => (
-              <button
-                key={v}
-                aria-pressed={history === Boolean(i)}
-                onClick={() => setQ(i ? { tab: 'runs' } : {})}
-              >
-                {t('schedule.' + v)}
-              </button>
-            ))
-          )}
-        </SlidingTrack>
+        {sidebarToggle}
+        <ScheduleTabs />
         {supported && !planId && history && (
           <button className="schedule-create" onClick={() => edit(blankPlan())}>
             <HugeiconsIcon icon={Add01Icon} size={16} />

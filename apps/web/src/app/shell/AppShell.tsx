@@ -10,7 +10,7 @@ import { AccountRecovery } from '@/features/auth/AccountRecovery'
 import { useSettings } from '@/features/settings/store'
 import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { Outlet, useMatch, useSearchParams } from 'react-router'
-import { ScheduleRail, ScheduleNotifications } from '@/pages/SchedulesPage'
+import { ScheduleRail, ScheduleNotifications, ScheduleTabs } from '@/pages/SchedulesPage'
 import { useScheduleSupport } from '@/features/schedules/data'
 import { OperationRecovery } from '@/features/sessions/OperationRecovery'
 import { LogoutDialog } from '@/features/auth/LogoutDialog'
@@ -66,7 +66,10 @@ export function AppShell() {
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <AccountRecovery settings={useSettings} />
         <OperationRecovery connectors={connectors} />
-        {plan && sessionId ? <div className="schedule-detail"><div className="schedule-chat">{content}</div><ScheduleRail plan={plan} sessionId={sessionId} /></div> : content}
+        {plan && sessionId ? <>
+          <header className="schedule-header schedule-session-header"><ScheduleTabs /></header>
+          <div className="schedule-detail"><div className="schedule-chat">{content}</div><ScheduleRail plan={plan} sessionId={sessionId} /></div>
+        </> : content}
         <ScheduleNotifications />
       </SidebarInset>
       <SettingsDialog />
