@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖本地 MCP 配置、调用方保存接口、请求头编辑器与连接测试。
+ * [INPUT]: 依赖本地 MCP 配置、调用方保存接口、共享字段校验、请求头编辑器与连接测试。
  * [OUTPUT]: 导出 LocalToolDialog，编辑本地连接参数，创建成功后通知列表。
- * [POS]: 本机连接器的保存与测试共用参数；HTTP 可切换 TLS 证书校验，stdio 只提交进程参数与工具偏好。
+ * [POS]: 本机连接器的保存与测试共用参数。运行时按名称恢复密钥，改名后须补填或移除仍引用旧值的字段。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
@@ -13,7 +13,8 @@ import { Switch } from '@monkeyai/ui/components/switch'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { type McpServer } from '@/features/settings/store'
 import { ResourceDialog } from '../ResourceEditor'
-import { HeaderEditor, headerRows, headersValid, type HeaderRow } from '../HeaderEditor'
+import { ResourceTextField, resourceUrlIssue } from '../ResourceForm'
+import { HeaderEditor, headerRows, headersValid } from '../HeaderEditor'
 import { LocalMcpTestPanel } from './ConnectionTest'
 
 const kvToText = (o?: Record<string, string>, sep = '=') =>
@@ -44,11 +45,10 @@ export function LocalToolDialog({ server, onCreated, onClose, onSave }: { server
   const [args, setArgs] = useState((server?.args ?? []).join(' '))
   const [env, setEnv] = useState(maskedText(server?.env, server?.maskedKeys?.env, '=')),
     [url, setUrl] = useState(server?.url ?? ''),
-    [headers, setHeaders] = useState<HeaderRow[]>(headerRows(server?.headers, server?.maskedKeys?.headers))
-  const maskedEnv = Boolean(server?.maskedKeys?.env?.length), maskedHeaderKeys = server?.maskedKeys?.headers ?? []
+    [headers, setHeaders] = useState(() => headerRows(server?.headers, server?.maskedKeys?.headers))
+  const maskedEnvKeys = server?.maskedKeys?.env ?? [], maskedHeaderKeys = server?.maskedKeys?.headers ?? []
   const TRANSPORTS = { stdio: t('settings.tools.stdio'), 'streamable-http': t('settings.tools.http') }
   const nameValid = Boolean(name.trim()) && !/[\s/]/.test(name.trim()) && !name.includes('__')
-  const valid = nameValid && (transport === 'stdio' ? Boolean(command.trim()) : /^https?:\/\//.test(url.trim()) && headersValid(headers, maskedHeaderKeys))
   /** 保存和测试用同一份对象：测的就是将要保存的内容。空值的 header/env 由运行时用已保存的值补齐 */
   const compose = (): McpServer => {
     const kept = { ...(server?.tool_filter ? { tool_filter: server.tool_filter } : {}), ...(server?.tool_states ? { tool_states: server.tool_states } : {}), ...(server?.enabled === undefined ? {} : { enabled: server.enabled }) }
@@ -61,21 +61,25 @@ export function LocalToolDialog({ server, onCreated, onClose, onSave }: { server
       headers: headers.length ? Object.fromEntries(headers.map((row) => [row.key.trim(), row.value.trim()])) : undefined,
     }
   }
+  const draft = compose()
+  const renamed = Boolean(server && draft.name !== server.name)
+  const hasOldSecrets = renamed && (transport === 'stdio'
+    ? maskedEnvKeys.some(key => draft.env?.[key] === '')
+    : maskedHeaderKeys.some(key => draft.headers?.[key] === ''))
+  const nameIssue = !nameValid ? t('settings.liveResources.serverNameHint') : hasOldSecrets ? t('settings.tools.renameMaskedValues') : undefined
+  const valid = !nameIssue && (transport === 'stdio' ? Boolean(command.trim()) : Boolean(url.trim()) && !resourceUrlIssue(url) && headersValid(headers, maskedHeaderKeys))
   return (
     <ResourceDialog
       title={t(server ? 'settings.tools.editTitle' : 'settings.tools.addLocal')}
       successText={t('settings.liveResources.saved')}
       onClose={onClose}
       onSaved={server ? undefined : onCreated}
-      valid={valid}
-      onSave={() => onSave(compose())}
+      validateFields
+      onSave={() => onSave(draft)}
     >
       <div className="grid grid-cols-2 gap-4">
-        <Field>
-          <FieldLabel htmlFor="s-name">{t('settings.tools.name')}</FieldLabel>
-          <Input id="s-name" value={name} aria-invalid={Boolean(name) && !nameValid} onChange={(e) => setName(e.target.value)} />
-          <FieldDescription>{t('settings.liveResources.serverNameHint')}</FieldDescription>
-        </Field>
+        <ResourceTextField label={t('settings.tools.name')} id="s-name" value={name} immediate={Boolean(name)} issue={nameIssue}
+          hint={t('settings.liveResources.serverNameHint')} onChange={e => setName(e.target.value)} />
         <Field>
           <FieldLabel htmlFor="s-transport">{t('settings.tools.transport')}</FieldLabel>
           <Select items={TRANSPORTS} value={transport} onValueChange={(v) => v && setTransport(v as McpServer['transport'])}>
@@ -91,10 +95,7 @@ export function LocalToolDialog({ server, onCreated, onClose, onSave }: { server
       </div>
       {transport === 'stdio' ? (
         <>
-          <Field>
-            <FieldLabel htmlFor="s-cmd">{t('settings.tools.command')}</FieldLabel>
-            <Input id="s-cmd" value={command} placeholder="npx" onChange={(e) => setCommand(e.target.value)} />
-          </Field>
+          <ResourceTextField label={t('settings.tools.command')} id="s-cmd" value={command} placeholder="npx" onChange={(e) => setCommand(e.target.value)} />
           <Field>
             <FieldLabel htmlFor="s-args">{t('settings.tools.args')}</FieldLabel>
             <Input id="s-args" value={args} placeholder="-y @modelcontextprotocol/server-filesystem /tmp" onChange={(e) => setArgs(e.target.value)} />
@@ -104,27 +105,24 @@ export function LocalToolDialog({ server, onCreated, onClose, onSave }: { server
             <FieldLabel htmlFor="s-env">{t('settings.tools.env')}</FieldLabel>
             <Textarea id="s-env" value={env} className="font-mono text-xs" rows={3} onChange={(e) => setEnv(e.target.value)} />
             <FieldDescription>{t('settings.tools.envHint')}</FieldDescription>
-            {maskedEnv && <FieldDescription data-testid="masked-env-hint">{t('settings.tools.maskedHint')}</FieldDescription>}
+            {!renamed && maskedEnvKeys.length > 0 && <FieldDescription data-testid="masked-env-hint">{t('settings.tools.maskedHint')}</FieldDescription>}
           </Field>
         </>
       ) : (
         <>
-          <Field>
-            <FieldLabel htmlFor="s-url">{t('settings.tools.url')}</FieldLabel>
-            <Input id="s-url" value={url} placeholder="https://mcp.example.com/db" onChange={(e) => setUrl(e.target.value)} />
-          </Field>
+          <ResourceTextField label={t('settings.tools.url')} id="s-url" type="url" value={url} placeholder="https://mcp.example.com/db" onChange={(e) => setUrl(e.target.value)} />
           <Field orientation="horizontal">
             <FieldLabel htmlFor="s-skip-tls">{t('settings.tools.skipTlsVerify')}</FieldLabel>
             <Switch id="s-skip-tls" checked={skipTlsVerify ?? false} onCheckedChange={setSkipTlsVerify} />
           </Field>
           <Field>
             <FieldLabel>{t('settings.tools.headers')}</FieldLabel>
-            <HeaderEditor idPrefix="s" rows={headers} onChange={setHeaders} masked={maskedHeaderKeys} hint={t('settings.tools.headersHint')} />
-            {maskedHeaderKeys.length > 0 && <FieldDescription data-testid="masked-headers-hint">{t('settings.tools.maskedHint')}</FieldDescription>}
+            <HeaderEditor idPrefix="s" rows={headers} onChange={setHeaders} masked={renamed ? [] : maskedHeaderKeys} hint={t('settings.tools.headersHint')} />
+            {!renamed && maskedHeaderKeys.length > 0 && <FieldDescription data-testid="masked-headers-hint">{t('settings.tools.maskedHint')}</FieldDescription>}
           </Field>
         </>
       )}
-      <LocalMcpTestPanel server={compose()} valid={valid} />
+      <LocalMcpTestPanel server={draft} valid={valid} />
     </ResourceDialog>
   )
 }

@@ -5,7 +5,6 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
@@ -22,7 +21,7 @@ import { Switch } from '@monkeyai/ui/components/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@monkeyai/ui/components/table'
 import { useSettings, type ModelType, type UserModel } from '@/features/settings/store'
 import { errorMessage } from '@/shared/errors'
-import { ModelFormField, ShowModelFieldErrors } from './ModelFormField'
+import { ModelFormField } from './ModelFormField'
 import { ResourceDialog } from '../ResourceEditor'
 import { MediaModelFields, ModelKindField, useMediaModelForm, type EditableModelKind } from './MediaModelDialog'
 
@@ -145,7 +144,6 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     }
   }, [id, get, retry])
 
-  const [attempted, setAttempted] = useState(false)
   const { url: baseUrl } = parseModelBaseUrl(url)
   const connection = { protocol, base_url: baseUrl ?? '', api_key: key.trim() }
   const discovered = discovery.state === 'ready' ? discovery.models : NO_MODELS
@@ -163,16 +161,6 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
   const canTest = Boolean(baseUrl) && Boolean(key.trim())
   const canTestSaved = Boolean(id && model && !key.trim() && baseUrl && protocol === model.protocol &&
     upstream.trim() === model.model_id && baseUrl === parseModelBaseUrl(model.base_url).url)
-  function validate(form: HTMLFormElement) {
-    const first = form.querySelector<HTMLInputElement>('input[data-model-invalid]')
-    if (!first) return true
-    // 先呈现并关联错误，再聚焦，读屏和弹窗滚动都使用更新后的字段。
-    flushSync(() => setAttempted(true))
-    first.focus()
-    first.closest('[data-slot="field"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-    return false
-  }
-
   const invalidateConnection = () => {
     connectionRevision.current++
     setTests(new Map())
@@ -316,13 +304,12 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
   }
 
   return (
-    <ShowModelFieldErrors.Provider value={attempted}>
     <ResourceDialog
       title={t(id ? 'settings.models.editTitle' : 'settings.models.addTitle')}
       onClose={onClose}
       onSaved={id ? undefined : onCreated}
       valid={(!id || Boolean(model)) && (kind === 'text' ? selected.length <= MAX_MODELS_CREATE : media.canSubmit)}
-      validate={validate}
+      validateFields
       resetKey={kind}
       loading={loading}
       error={error}
@@ -332,7 +319,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       successText={kind === 'text' && batch ? t('settings.models.addedMany', { count: selected.length }) : undefined}
       onSave={kind === 'text' ? () => (batch ? submitBatch() : submitSingle()) : media.submit}
     >
-      <ModelKindField kind={kind} disabled={Boolean(id)} onChange={value => { setKind(value); setAttempted(false) }} />
+      <ModelKindField kind={kind} disabled={Boolean(id)} onChange={setKind} />
       {kind !== 'text' ? <MediaModelFields form={media} /> : <>
       <Field>
         <FieldLabel htmlFor="model-protocol">{t('settings.models.type')}</FieldLabel>
@@ -499,6 +486,5 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       )}
       </>}
     </ResourceDialog>
-    </ShowModelFieldErrors.Provider>
   )
 }

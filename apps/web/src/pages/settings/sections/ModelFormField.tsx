@@ -1,17 +1,16 @@
 /**
- * [INPUT]: 依赖共享的接入地址解析、当前模型草稿值、提交尝试状态和设置词表。
+ * [INPUT]: 依赖共享资源表单的错误展示、接入地址解析、模型草稿与设置词表。
  * [OUTPUT]: 提供模型输入字段、地址校验与错误展示状态。字段同时标记提交障碍并关联可读的修正提示。
  * [POS]: ModelDialog 和 MediaModelDialog 共用的接入与容量字段。批量行沿用相同校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { createContext, useContext, type ChangeEvent, type ReactNode } from 'react'
+import { type ChangeEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Field, FieldError, FieldLabel } from '@monkeyai/ui/components/field'
 import { parseModelBaseUrl } from '@monkeyai/protocol/models'
+import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { SecretInput } from '@/shared/ui/SecretInput'
-
-export const ShowModelFieldErrors = createContext(false)
+import { useResourceFields } from '../ResourceForm'
 
 const labels = { url: 'baseUrl', key: 'apiKey', name: 'displayName', upstream: 'model', context: 'contextWindow', output: 'maxOutput' } as const
 type ModelField = keyof typeof labels
@@ -49,18 +48,15 @@ export function ModelFormField({ field, id = 'model-' + field, value, onChange, 
   compact?: boolean
 }) {
   const { t } = useTranslation()
-  const attempted = useContext(ShowModelFieldErrors)
+  const fieldState = useResourceFields()
   const issue = fieldIssue(field, value, required, video, max)
-  const show = Boolean(issue && (attempted || issue === 'outputExceedsContext'))
+  const state = fieldState(id, issue ? t('settings.models.' + issue) : undefined, issue === 'outputExceedsContext')
   const label = t('settings.models.' + labels[field])
   const numeric = field === 'context' || field === 'output'
   const props = {
-    id, value, required, readOnly, placeholder,
+    ...state.props, value, required, readOnly, placeholder,
     onChange: (event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value),
     'aria-label': compact ? label : undefined,
-    'aria-invalid': show || undefined,
-    'aria-describedby': show ? id + '-error' : undefined,
-    'data-model-invalid': issue ? true : undefined,
   }
   const input = field === 'key'
     ? <SecretInput {...props} autoComplete="off" />
@@ -73,10 +69,10 @@ export function ModelFormField({ field, id = 'model-' + field, value, onChange, 
         className={compact ? 'h-8' : undefined}
       />
   return (
-    <Field data-invalid={show || undefined}>
+    <Field data-invalid={state.props['aria-invalid']}>
       {!compact && <FieldLabel htmlFor={id}>{label}{required && !readOnly && !numeric && <span aria-hidden="true">*</span>}</FieldLabel>}
       {action ? <div className="flex gap-2">{input}{action}</div> : input}
-      {show && <FieldError id={id + '-error'} className="whitespace-normal">{t('settings.models.' + issue)}</FieldError>}
+      {state.error}
       {children}
     </Field>
   )

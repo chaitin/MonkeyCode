@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的凭证、目录同步、授权和工具接口，以及共享工具目录、搜索框、资源头像与外部浏览器入口。
  * [OUTPUT]: 提供连接器详情、凭证配置与可检索工具目录；凭证读取后立即展示，目录版本或授权信息不一致时才同步，新增或变化的凭证同步后可启用；用途摘要直接展示，完整名称和说明按需展开，凭证错误可选择复制。
- * [POS]: 连接器分区的访问配置界面；内置知识库读取目录自带工具，不访问普通连接器接口；请求头与 OAuth 共用服务端凭证目录。
+ * [POS]: 连接器分区的访问配置界面；内置知识库读取目录自带工具，不访问普通连接器接口；请求头与 OAuth 共用服务端凭证目录及提交时的字段校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -12,8 +12,7 @@ import type { AgentCredential, ConnectorCredential, CredentialDetail, Credential
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@monkeyai/ui/components/field'
-import { Input } from '@monkeyai/ui/components/input'
+import { Field, FieldDescription, FieldGroup } from '@monkeyai/ui/components/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { Label } from '@monkeyai/ui/components/label'
 import { Spinner } from '@monkeyai/ui/components/spinner'
@@ -25,7 +24,8 @@ import { availableCredentials } from '@/features/settings/connector-context'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 import { host } from '@/services/host'
 import { ResourceDialog } from '../ResourceEditor'
-import { HeaderEditor, headersValid, type HeaderRow } from '../HeaderEditor'
+import { ResourceForm, ResourceTextField } from '../ResourceForm'
+import { HeaderEditor, headerRows } from '../HeaderEditor'
 import { ToolCatalogItem } from '@/entities/tool-call/ToolCatalogItem'
 import { errorMessage } from '@/shared/errors'
 import './connector-access.css'
@@ -199,20 +199,17 @@ function ConnectorTools({ id, credentialId, revision, catalog, label, actions }:
 function CredentialEditor({ connector, credentialId, onClose }: { connector: ServerConnector; credentialId?: string; onClose(): void }) {
   const { t } = useTranslation(), state = useCredential(connector.id, credentialId)
   const create = useSettings(s => s.createCredential), update = useSettings(s => s.updateCredential)
-  const [name, setName] = useState(''), [replace, setReplace] = useState(false), [headers, setHeaders] = useState<HeaderRow[]>([{ key: 'Authorization', value: '' }])
+  const [name, setName] = useState(''), [replace, setReplace] = useState(false), [headers, setHeaders] = useState(() => headerRows({ Authorization: '' }))
   useEffect(() => { if (state.detail) setName(state.detail.credential.name) }, [state.detail])
   const editHeaders = connector.authorization_method !== 'oauth' && (!credentialId || replace)
-  const valid = Boolean(name.trim()) && (!editHeaders || headers.length > 0 && headersValid(headers))
-  return <ResourceDialog title={t(credentialId ? 'settings.credentials.edit' : 'settings.credentials.add')} description={t('settings.credentials.connectionHint', { name: connector.name })} onClose={onClose} loading={state.loading} error={state.error} reload={state.reload} valid={valid && (!credentialId || Boolean(state.detail))} onSave={() => {
+  return <ResourceDialog title={t(credentialId ? 'settings.credentials.edit' : 'settings.credentials.add')} description={t('settings.credentials.connectionHint', { name: connector.name })} onClose={onClose} loading={state.loading} error={state.error} reload={state.reload} validateFields valid={!credentialId || Boolean(state.detail)} onSave={() => {
     const input: CredentialPatch = { name }
     if (editHeaders) input.http_headers = Object.fromEntries(headers.map(h => [h.key.trim(), h.value]))
     return credentialId ? update(connector.id, credentialId, input, state.detail!.etag) : create(connector.id, { name, http_headers: input.http_headers! })
   }}>
     <FieldGroup className="gap-5">
-      <Field className="gap-2">
-        <FieldLabel htmlFor="credential-name">{t('settings.credentials.name')}</FieldLabel>
-        <Input id="credential-name" className="shadow-none" value={name} maxLength={128} onChange={event => setName(event.target.value)} placeholder={t('settings.credentials.namePlaceholder')} />
-      </Field>
+      <ResourceTextField label={t('settings.credentials.name')} id="credential-name" className="shadow-none" value={name} maxLength={128}
+        onChange={event => setName(event.target.value)} placeholder={t('settings.credentials.namePlaceholder')} />
       {credentialId && connector.authorization_method !== 'oauth' && <Field className="gap-2">
         <div className="flex items-center gap-2">
           <Checkbox id="credential-replace" checked={replace} onCheckedChange={checked => setReplace(Boolean(checked))} />
@@ -220,7 +217,7 @@ function CredentialEditor({ connector, credentialId, onClose }: { connector: Ser
         </div>
         <FieldDescription className="text-xs">{t('settings.credentials.savedValueHint')}</FieldDescription>
       </Field>}
-      {editHeaders && <HeaderEditor idPrefix="credential" rows={headers} onChange={setHeaders} hint={t('settings.credentials.headersHint')} />}
+      {editHeaders && <HeaderEditor credential required idPrefix="credential" rows={headers} onChange={setHeaders} hint={t('settings.credentials.headersHint')} />}
     </FieldGroup>
   </ResourceDialog>
 }
@@ -238,7 +235,6 @@ function CredentialOAuth({ connector, credentialId, onClose }: { connector: Serv
   const active = useRef(true), sending = useRef(false), close = useRef(onClose)
   close.current = onClose
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
-  useEffect(() => { if (state.detail) setName(state.detail.credential.name) }, [state.detail])
   useEffect(() => {
     if (!authorizationId) return
     let live = true, timer: ReturnType<typeof setTimeout>
@@ -256,18 +252,23 @@ function CredentialOAuth({ connector, credentialId, onClose }: { connector: Serv
   }, [authorizationId, status, t])
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}><DialogContent>
     <DialogHeader><DialogTitle>{t(credentialId ? 'settings.credentials.reauthorize' : 'settings.credentials.add')}</DialogTitle><DialogDescription>{t('settings.tools.oauthHint')}</DialogDescription></DialogHeader>
-    {state.loading && <Spinner />}
-    {!credentialId && <Field className="gap-2"><FieldLabel htmlFor="credential-name">{t('settings.credentials.name')}</FieldLabel><Input id="credential-name" className="shadow-none" value={name} maxLength={128} onChange={event => setName(event.target.value)} placeholder={t('settings.credentials.namePlaceholder')} /></Field>}
-    {Boolean(error || state.error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error || state.error)}</p>}
-    {authorizationId && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{t('settings.tools.awaitingAuthorization')}</p>}
-    <Button disabled={busy || Boolean(authorizationId) || !name.trim() || Boolean(credentialId && !state.detail)} onClick={() => {
-      if (sending.current) return
+    <ResourceForm validateFields className="grid gap-4" onSubmit={event => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (sending.current || busy || authorizationId || (credentialId && !state.detail)) return
       sending.current = true; setBusy(true); setError(null)
-      void authorize(connector.id, name, credentialId, state.detail?.etag).then(async result => {
+      void authorize(connector.id, state.detail?.credential.name ?? name, credentialId, state.detail?.etag).then(async result => {
         if (!active.current) return
         await host.openExternal(result.authorization_url)
         if (active.current) setAuthorizationId(result.id)
       }).catch(error => { if (active.current) setError(error) }).finally(() => { sending.current = false; if (active.current) setBusy(false) })
-    }}>{busy && <Spinner />}{t('settings.tools.authorize')}</Button>
+    }}>
+      {state.loading && <Spinner />}
+      {!credentialId && <ResourceTextField label={t('settings.credentials.name')} id="credential-name" className="shadow-none" value={name} maxLength={128}
+        onChange={event => setName(event.target.value)} placeholder={t('settings.credentials.namePlaceholder')} />}
+      {Boolean(error || state.error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error || state.error)}</p>}
+      {authorizationId && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{t('settings.tools.awaitingAuthorization')}</p>}
+      <Button type="submit" disabled={busy || Boolean(authorizationId) || Boolean(credentialId && !state.detail)}>{busy && <Spinner />}{t('settings.tools.authorize')}</Button>
+    </ResourceForm>
   </DialogContent></Dialog>
 }

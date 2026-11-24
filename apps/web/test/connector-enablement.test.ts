@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
- * [OUTPUT]: 验证目录占位与按需读取的工具数、凭证摘要、引导、目录同步、取消和重试；已知凭证不触发全量同步，新增或变化的凭证在慢同步期间可见，同步后才能启用。工具搜索覆盖名称与说明，切换凭证隔离迟到目录，配置凭证不写全局开关。
+ * [OUTPUT]: 验证目录占位与按需读取的工具数、凭证摘要、引导、目录同步、取消和重试；已知凭证不触发全量同步，新增或变化的凭证在慢同步期间可见，同步后才能启用。工具搜索覆盖名称与说明，切换凭证隔离迟到目录，配置凭证不写全局开关。提交缺失凭证字段时聚焦首错并拦截写入和浏览器授权。
  * [POS]: 连接器的交互回归。通过真实菜单验证工具读取、凭证切换与重试，并检查工具开关的草稿和会话作用域；确认凭证后新草稿复用绑定，启用开关仍独立。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -270,6 +270,30 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
     nextConversationEnabled: () => draftPreferences(settings.getState().config, []).enabled['mcp/server/docs'] }
 }
 
+test('credential validation focuses the name, add-header button and incomplete row before writing', async t => {
+  const f = await fixture(t)
+  await f.click(f.toggle())
+  await f.click(f.button('settings.credentials.add'))
+  await f.click(f.button('settings.common.save'))
+  assert.equal(document.activeElement?.id, 'credential-name')
+  await f.input('credential-name', 'Work')
+  await f.click(document.querySelector<HTMLElement>('button[aria-label^="settings.credentials.removeHeader"]')!)
+  await f.submit()
+  assert.equal(document.activeElement?.id, 'credential-add-header')
+  assert.match(document.getElementById('credential-add-header-error')!.textContent!, /headerRequired/)
+  await f.click(f.button('settings.tools.addHeader'))
+  await f.submit()
+  assert.equal(document.activeElement?.id, 'credential-header-0')
+  await f.input('credential-header-0', 'X-API-Key')
+  await f.submit()
+  assert.equal(document.activeElement?.id, 'credential-value-0')
+  assert.match(document.getElementById('credential-value-0-error')!.textContent!, /headerValueRequired/)
+  assert.deepEqual(f.creations, [])
+  await f.input('credential-value-0', 'example')
+  await f.submit()
+  assert.deepEqual(f.creations, [['docs', { name: 'Work', http_headers: { 'X-API-Key': 'example' } }]])
+})
+
 test('missing credentials open guidance; saving headers keeps the connector off until enabled', async t => {
   const f = await fixture(t)
   await f.click(f.toggle())
@@ -378,6 +402,9 @@ test('OAuth guidance opens the host authorization flow and waits for successful 
   await f.click(f.toggle())
   await f.click(f.button('settings.credentials.add'))
   assert.equal(document.getElementById('credential-value-0'), null)
+  await f.click(f.button('settings.tools.authorize'))
+  assert.equal(document.activeElement?.id, 'credential-name')
+  assert.deepEqual(f.opened, [])
   await f.input('credential-name', 'Work')
   await f.click(f.button('settings.tools.authorize'))
   assert.deepEqual(f.opened, ['https://example.invalid/oauth'])

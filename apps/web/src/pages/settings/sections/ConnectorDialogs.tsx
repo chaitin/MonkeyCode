@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设置仓库的连接器详情、保存与凭证创建接口，以及 ResourceDialog 表单框架和请求头编辑器。
+ * [INPUT]: 依赖设置仓库的连接器详情、保存与凭证创建接口，以及共享字段校验、ResourceDialog 与请求头编辑器。
  * [OUTPUT]: 导出 ConnectorDialog 和 looksLikeSecret。表单核对保存回执中的 TLS 设置，再提交首份凭证。
  * [POS]: 连接器定义编辑器；描述只属于连接器本身，密钥只进凭证。新建请求头认证时一并保存首份个人凭证，已有凭证由 ConnectorAccess 管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,10 +15,11 @@ import { Textarea } from '@monkeyai/ui/components/textarea'
 import { useSettings } from '@/features/settings/store'
 import { SecretInput } from '@/shared/ui/SecretInput'
 import { ResourceDialog, useResourceDetail } from '../ResourceEditor'
-import { HeaderEditor, headersValid, type HeaderRow } from '../HeaderEditor'
+import { ResourceTextField } from '../ResourceForm'
+import { HeaderEditor, headerRows } from '../HeaderEditor'
 
 // 描述会公开展示。用户把请求头填进描述的典型形态是 “Authorization: …”“Bearer …” 或 “key=长串”，
-// 命中就按填错位置处理：不让保存，并把人指到凭证区。只看形态，不看具体服务，避免误伤普通介绍。
+// 命中时在描述框下提示并阻止保存。只看形态，不看具体服务，避免误伤普通介绍。
 const SECRET_PATTERNS = [/\bbearer\s+\S{8,}/i, /\bauthorization\s*[:=]/i, /\b(api[-_ ]?key|token|secret|password)\s*[:=]\s*\S{8,}/i]
 
 export function looksLikeSecret(text: string): boolean {
@@ -33,7 +34,7 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
     createCredential = useSettings((s) => s.createCredential)
   const [form, setForm] = useState({ name: '', description: '', url: '', skipTlsVerify: false, auth: 'none', authorizationUrl: '', tokenUrl: '', clientId: '', scopes: '', secret: '' })
   // 新建时顺手保存的首份凭证：默认给一行 Authorization，填值或删行都行，空值不放行。
-  const [headers, setHeaders] = useState<HeaderRow[]>([{ key: 'Authorization', value: '' }])
+  const [headers, setHeaders] = useState(() => headerRows({ Authorization: '' }))
   // 保存回执决定重试使用的 ID 和版本。确认 TLS 设置后才复用整份定义，单独补交凭证。
   const saved = useRef<{ id: string; etag: string; skipTlsVerify: boolean; definition?: string } | null>(null)
   useEffect(() => {
@@ -57,13 +58,6 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
   const authItems = { none: t('settings.tools.noAuth'), http_header: t('settings.tools.headerAuth'), oauth: 'OAuth' }
   const inlineCredential = !id && form.auth === 'http_header'
   const secretInDescription = looksLikeSecret(form.description)
-  const valid =
-    Boolean(form.name.trim()) &&
-    /^https?:\/\//.test(form.url.trim()) &&
-    !secretInDescription &&
-    (form.auth !== 'oauth' || Boolean(form.clientId.trim() && /^https?:\/\//.test(form.authorizationUrl) && /^https?:\/\//.test(form.tokenUrl))) &&
-    (!inlineCredential || !headers.length || headersValid(headers)) &&
-    (!id || Boolean(detail.detail))
   return (
     <ResourceDialog
       title={t(id ? 'settings.tools.editTitle' : 'settings.tools.addTitle')}
@@ -73,7 +67,8 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
       loading={detail.loading}
       error={detail.error}
       reload={id ? detail.reload : undefined}
-      valid={valid}
+      valid={!id || Boolean(detail.detail)}
+      validateFields
       onSave={async () => {
         const input: UserConnectorInput = {
           name: form.name,
@@ -110,29 +105,24 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
         }
       }}
     >
-      <Field>
-        <FieldLabel htmlFor="connector-name">{t('settings.resources.name')}</FieldLabel>
-        <Input id="connector-name" value={form.name} maxLength={200} required onChange={(event) => setForm({ ...form, name: event.target.value })} />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="connector-url">{t('settings.tools.url')}</FieldLabel>
-        <Input id="connector-url" value={form.url} placeholder="https://mcp.example.com/mcp" required onChange={(event) => setForm({ ...form, url: event.target.value })} />
-      </Field>
-      <Field orientation="horizontal">
-        <FieldLabel htmlFor="connector-skip-tls">{t('settings.tools.skipTlsVerify')}</FieldLabel>
-        <Switch id="connector-skip-tls" checked={form.skipTlsVerify} onCheckedChange={skipTlsVerify => setForm({ ...form, skipTlsVerify })} />
-      </Field>
+      <ResourceTextField label={t('settings.resources.name')} id="connector-name" value={form.name} maxLength={200} onChange={(event) => setForm({ ...form, name: event.target.value })} />
       <Field data-invalid={secretInDescription || undefined}>
         <FieldLabel htmlFor="connector-description">{t('settings.resources.description')}</FieldLabel>
         <Textarea
           id="connector-description"
           rows={2}
           value={form.description}
-          placeholder={t('settings.tools.descriptionPlaceholder')}
+          data-field-invalid={secretInDescription || undefined}
           aria-invalid={secretInDescription || undefined}
+          aria-describedby={secretInDescription ? 'connector-description-error' : undefined}
           onChange={(event) => setForm({ ...form, description: event.target.value })}
         />
-        {secretInDescription ? <FieldError>{t('settings.tools.descriptionSecret')}</FieldError> : <FieldDescription>{t('settings.tools.descriptionHint')}</FieldDescription>}
+        {secretInDescription && <FieldError id="connector-description-error">{t('settings.tools.descriptionSecret')}</FieldError>}
+      </Field>
+      <ResourceTextField label={t('settings.tools.url')} id="connector-url" type="url" value={form.url} placeholder="https://mcp.example.com/mcp" onChange={(event) => setForm({ ...form, url: event.target.value })} />
+      <Field orientation="horizontal">
+        <FieldLabel htmlFor="connector-skip-tls">{t('settings.tools.skipTlsVerify')}</FieldLabel>
+        <Switch id="connector-skip-tls" checked={form.skipTlsVerify} onCheckedChange={skipTlsVerify => setForm({ ...form, skipTlsVerify })} />
       </Field>
       <Field>
         <FieldLabel htmlFor="connector-auth">{t('settings.tools.authMethod')}</FieldLabel>
@@ -157,18 +147,9 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
       </Field>
       {form.auth === 'oauth' && (
         <>
-          <Field>
-            <FieldLabel htmlFor="connector-authorize">{t('settings.tools.authorizationUrl')}</FieldLabel>
-            <Input id="connector-authorize" value={form.authorizationUrl} required onChange={(event) => setForm({ ...form, authorizationUrl: event.target.value })} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="connector-token">{t('settings.tools.tokenUrl')}</FieldLabel>
-            <Input id="connector-token" value={form.tokenUrl} required onChange={(event) => setForm({ ...form, tokenUrl: event.target.value })} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="connector-client">Client ID</FieldLabel>
-            <Input id="connector-client" value={form.clientId} required onChange={(event) => setForm({ ...form, clientId: event.target.value })} />
-          </Field>
+          <ResourceTextField label={t('settings.tools.authorizationUrl')} id="connector-authorize" type="url" value={form.authorizationUrl} onChange={(event) => setForm({ ...form, authorizationUrl: event.target.value })} />
+          <ResourceTextField label={t('settings.tools.tokenUrl')} id="connector-token" type="url" value={form.tokenUrl} onChange={(event) => setForm({ ...form, tokenUrl: event.target.value })} />
+          <ResourceTextField label="Client ID" id="connector-client" value={form.clientId} onChange={(event) => setForm({ ...form, clientId: event.target.value })} />
           <Field>
             <FieldLabel htmlFor="connector-secret">Client Secret</FieldLabel>
             <SecretInput id="connector-secret" value={form.secret} onChange={(event) => setForm({ ...form, secret: event.target.value })} />
@@ -184,7 +165,7 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
         (inlineCredential ? (
           <Field>
             <FieldLabel>{t('settings.credentials.title')}</FieldLabel>
-            <HeaderEditor idPrefix="connector" rows={headers} onChange={setHeaders} hint={t('settings.tools.inlineCredentialHint')} />
+            <HeaderEditor credential idPrefix="connector" rows={headers} onChange={setHeaders} hint={t('settings.tools.inlineCredentialHint')} />
           </Field>
         ) : (
           <FieldDescription data-testid="credentials-managed-hint">{t('settings.tools.credentialsManagedHint')}</FieldDescription>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、接入切换的迟到回包、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。 确认导入进度来自运行时。 首份连接器凭证失败可单独补交。删除覆盖目录版本、冲突重读与旧版目录。
+ * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖连接器表单首错聚焦和请求头逐行提示、媒体接入、接入切换的迟到回包、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。 确认导入进度来自运行时。 首份连接器凭证失败可单独补交。删除覆盖目录版本、冲突重读与旧版目录。
  * [POS]: 设置界面的集成交互回归；覆盖资源目录与表单、连接器 TLS 开关的测试和保存、菜单排序与资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as React from 'react'
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
-import type { ModelListing } from '@monkeyai/protocol'
+import type { ModelListing, UserConnectorInput } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
@@ -1625,6 +1625,43 @@ async function chooseConnectorOption(id: string, label: string) {
   await React.act(async () => { option.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); option.click(); await tick() })
 }
 
+test('connector submission focuses the first active field across OAuth and header authentication', async t => {
+  const writes: UserConnectorInput[] = []
+  await mount(t, ConnectorDialog, {
+    saveResource: async (_kind: string, input: UserConnectorInput) => { writes.push(input); return { resource: { id: 'new-id' }, etag: '"1"' } },
+  }, { id: null, onClose: () => {} })
+  const save = button('settings.common.save')
+  assert.equal(save.disabled, false)
+  assert.equal(document.getElementById('connector-name-error'), null)
+  await click(save)
+  assert.equal(document.activeElement?.id, 'connector-name')
+  await type('connector-name', 'Calendar')
+  await type('connector-url', 'https:///host')
+  await click(save)
+  assert.equal(document.activeElement?.id, 'connector-url')
+  await type('connector-url', 'https://calendar.invalid/mcp')
+  await chooseConnectorOption('connector-auth', 'OAuth')
+  await click(save)
+  assert.equal(document.activeElement?.id, 'connector-authorize')
+  await type('connector-authorize', 'https://calendar.invalid/oauth/authorize')
+  await submit()
+  assert.equal(document.activeElement?.id, 'connector-token')
+  await type('connector-token', 'https://calendar.invalid/oauth/token')
+  await submit()
+  assert.equal(document.activeElement?.id, 'connector-client')
+  assert.equal(writes.length, 0)
+  await chooseConnectorOption('connector-auth', 'settings.tools.headerAuth')
+  await type('connector-header-0', 'Content-Type')
+  await click(save)
+  assert.equal(document.activeElement?.id, 'connector-header-0')
+  assert.match(document.getElementById('connector-header-0-error')!.textContent!, /headerKeyReserved/)
+  await click(button('settings.credentials.removeHeader'))
+  await submit()
+  assert.equal(writes.length, 1, 'an inline credential is optional after all rows are removed')
+  assert.equal(writes[0].authorization_method, 'http_header')
+  assert.equal(writes[0].oauth_config, undefined)
+})
+
 test('a new header-auth connector takes its first credential inline and a retry only fills in what failed', async (t) => {
   const writes: unknown[][] = [], credentials: unknown[][] = []
   let refreshes = 0
@@ -1642,7 +1679,6 @@ test('a new header-auth connector takes its first credential inline and a retry 
     },
   }, { id: null, onClose: () => {} })
   assert.equal(document.getElementById('connector-header-0'), null, 'no credential rows before choosing header auth')
-  assert.equal((document.getElementById('connector-description') as HTMLTextAreaElement).placeholder, 'settings.tools.descriptionPlaceholder')
   await type('connector-name', 'Docs')
   await type('connector-url', 'https://mcp.example.test')
   const tls = document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]')!
@@ -1651,7 +1687,12 @@ test('a new header-auth connector takes its first credential inline and a retry 
   await chooseConnectorOption('connector-auth', 'settings.tools.headerAuth')
   assert.equal((document.getElementById('connector-header-0') as HTMLInputElement).value, 'Authorization')
   assert.equal(document.querySelector('[data-testid="credentials-managed-hint"]'), null)
-  assert.equal(button('settings.common.save').disabled, true, 'an Authorization row without a value does not pass')
+  await click(button('settings.common.save'))
+  assert.equal(document.activeElement?.id, 'connector-value-0')
+  assert.equal(document.activeElement?.getAttribute('aria-describedby'), 'connector-value-0-error')
+  assert.match(document.getElementById('connector-value-0-error')!.textContent!, /headerValueRequired/)
+  assert.deepEqual(writes, [])
+  assert.deepEqual(credentials, [])
   await type('connector-value-0', 'Bearer abc')
   const secret = document.getElementById('connector-value-0') as HTMLInputElement
   assert.equal(secret.type, 'password')
@@ -1677,7 +1718,7 @@ test('a new header-auth connector takes its first credential inline and a retry 
   assert.equal(document.querySelector('[role="alert"]'), null)
 })
 
-test('a secret typed into the connector description blocks saving and points at the credential field', async (t) => {
+test('the connector description follows the name and shows guidance only when it contains a secret', async (t) => {
   assert.equal(looksLikeSecret('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9'), true)
   assert.equal(looksLikeSecret('api_key=sk-abcdefghijklmnop'), true)
   assert.equal(looksLikeSecret('Bearer abcdefghijkl'), true)
@@ -1688,12 +1729,23 @@ test('a secret typed into the connector description blocks saving and points at 
   await type('connector-name', 'Docs')
   await type('connector-url', 'https://mcp.example.test')
   assert.equal(button('settings.common.save').disabled, false)
+  const description = document.getElementById('connector-description') as HTMLTextAreaElement
+  const fields = Array.from(document.querySelectorAll('[role="dialog"] label[for]'), label => label.getAttribute('for'))
+  assert.deepEqual(fields.slice(0, 5), ['connector-name', 'connector-description', 'connector-url', 'connector-skip-tls', 'connector-auth'])
+  assert.equal(description.placeholder, '')
+  assert.equal(description.closest('[data-slot="field"]')?.querySelector('[data-slot="field-description"]'), null)
+  assert.equal(description.hasAttribute('aria-describedby'), false)
   await type('connector-description', 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9')
-  assert.equal(button('settings.common.save').disabled, true)
-  assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.tools.descriptionSecret/)
+  assert.equal(button('settings.common.save').disabled, false)
+  const error = document.querySelector('[role="alert"]')!
+  assert.match(error.textContent!, /settings.tools.descriptionSecret/)
+  assert.equal(description.nextElementSibling, error)
+  assert.equal(description.getAttribute('aria-describedby'), error.id)
   await submit()
+  assert.equal(document.activeElement, description)
   assert.equal(writes.length, 0)
   await type('connector-description', 'Search the company wiki')
+  assert.equal(description.hasAttribute('aria-describedby'), false)
   assert.equal(document.querySelector('[role="alert"]'), null)
   assert.equal(button('settings.common.save').disabled, false)
 })
@@ -3364,9 +3416,23 @@ test('local MCP editor prefills masked environment keys with blank values and se
   const env = document.getElementById('s-env') as HTMLTextAreaElement
   assert.equal(env.value, 'ROOT=/project\nTOKEN=\nAPI_KEY=', 'masked keys appear as blank lines after the visible values')
   assert.match(document.body.textContent!, /settings\.tools\.maskedHint/)
+  await type('s-name', 'Renamed')
+  await submit()
+  assert.equal(writes.length, 0, 'the runtime cannot restore blank environment values under a new name')
+  assert.equal(document.activeElement?.id, 's-name')
+  assert.equal(document.getElementById('s-name-error')!.textContent, 'settings.tools.renameMaskedValues')
+  assert.equal(button('settings.tools.test').disabled, true)
+  await type('s-name', 'Filesystem')
   await submit()
   // 空值行原样提交：运行时把空值当作“保留已保存的值”
   assert.deepEqual(writes.at(-1)[0].env, { ROOT: '/project', TOKEN: '', API_KEY: '' })
+  await click(button('Filesystem', view))
+  await type('s-name', 'Renamed')
+  await type('s-env', 'ROOT=/project\nTOKEN=replacement')
+  assert.equal(button('settings.tools.test').disabled, false)
+  await submit()
+  assert.equal(writes.at(-1)[0].name, 'Renamed')
+  assert.deepEqual(writes.at(-1)[0].env, { ROOT: '/project', TOKEN: 'replacement' })
 })
 
 test('local MCP editor edits request headers as rows: masked keys stay blank to keep their value, new rows need a value', async (t) => {
@@ -3388,13 +3454,34 @@ test('local MCP editor edits request headers as rows: masked keys stay blank to 
   assert.match(document.body.textContent!, /settings\.tools\.maskedHint/)
   const dialog = document.querySelector('[role="dialog"]')!
   const save = () => dialog.querySelector('button[type="submit"]') as HTMLButtonElement
-  assert.equal(save().disabled, true, 'a key without a saved value must get one or go')
+  await click(save())
+  assert.equal(document.activeElement?.id, 's-value-0')
+  assert.equal(writes.length, 0)
+  const authValue = field('s-value-1')
+  await click(button('settings.common.showSecret', dialog))
   await click(button('settings.credentials.removeHeader', dialog))
   assert.equal(field('s-header-0').value, 'Authorization')
+  assert.equal(field('s-value-0').type, 'password', 'removing a revealed row must not reveal the next secret')
+  assert.equal(field('s-value-0'), authValue)
+  await type('s-name', 'Renamed')
+  await click(save())
+  assert.equal(writes.length, 0)
+  assert.equal(document.activeElement?.id, 's-name')
+  await type('s-value-0', 'replacement')
+  assert.equal(document.getElementById('s-name-error'), null, 'providing the value allows the rename')
+  await type('s-name', 'Remote')
+  await type('s-value-0', '')
   assert.equal(save().disabled, false)
   await click(button('settings.tools.addHeader', dialog))
   await type('s-header-1', 'X-New')
-  assert.equal(save().disabled, true, 'a new header needs a value')
+  await click(save())
+  assert.equal(document.activeElement?.id, 's-value-1')
+  assert.match(document.getElementById('s-value-1-error')!.textContent!, /headerValueRequired/)
+  await type('s-header-1', 'authorization')
+  await click(save())
+  assert.equal(document.activeElement?.id, 's-header-1')
+  assert.match(document.getElementById('s-header-1-error')!.textContent!, /headerKeyDuplicate/)
+  await type('s-header-1', 'X-New')
   await type('s-value-1', ' fresh ')
   assert.equal(save().disabled, false)
   await submit()
