@@ -206,7 +206,8 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
     if ((event.nativeEvent as PointerEvent).pointerType === 'touch') swallowClick.current = true
   }
 
-  const { groups, tasks: projectTasks, archivedTree } = useSidebarSessionGroups(sessions, projects)
+  const showSchedules = ready && supportsSchedules()
+  const { groups, tasks: projectTasks, archivedTree } = useSidebarSessionGroups(sessions, projects, showSchedules)
   const currentSession = useMemo(() => pathname.startsWith('/sessions/') ? sessions.find(session => pathname === `/sessions/${session.id}`) : undefined, [pathname, sessions])
   const projectRows = useMemo(() => projects.map((project) => {
     const active = pathname === `/projects/${project.id}` || currentSession?.projectId === project.id
@@ -450,7 +451,6 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
   const menuSession = rowMenu?.kind === 'session' ? byId.get(rowMenu.id) : undefined
   const menuProject = rowMenu?.kind === 'project' ? projects.find((project) => project.id === rowMenu.id) : undefined
   const composerPage = pathname === '/' || /^\/projects\/[^/]+\/?$/.test(pathname)
-  const showSchedules = ready && supportsSchedules()
   const schedulesPage = pathname.startsWith('/schedules')
 
   return (

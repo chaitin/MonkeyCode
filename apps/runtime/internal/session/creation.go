@@ -445,6 +445,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		flag := true
 		info.IsDefaultWorkspace = &flag
 	}
+	info.ScheduledSession = scheduledConfig != nil
 	if created.ContextWindow > 0 {
 		info.Context = &store.Context{Used: 0, Window: created.ContextWindow}
 	}

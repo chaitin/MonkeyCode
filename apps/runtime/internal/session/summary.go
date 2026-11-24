@@ -38,6 +38,9 @@ func (m *Manager) notifySummary(s *LiveSession, source map[string]any) {
 	if info.Title != nil {
 		state["title"] = *info.Title
 	}
+	if info.ScheduledSession {
+		state["scheduledSession"] = true
+	}
 	if info.TitleSource != "" {
 		state["titleSource"] = info.TitleSource
 	}

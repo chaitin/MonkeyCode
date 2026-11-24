@@ -447,6 +447,7 @@ export function summaryFromState(notification: SessionStateNotification): Partia
     ...(notification.goalSummary !== undefined ? { goalSummary: notification.goalSummary } : Object.hasOwn(state, 'goal') ? { goalSummary: summarizeGoal(state.goal) } : {}),
     ...(Object.hasOwn(state, 'expertId') ? { expertId: state.expertId, configurationRevision: state.configurationRevision } : {}),
     ...(state.cwd === undefined ? {} : { cwd: state.cwd }),
+    ...(state.scheduledSession ? { scheduledSession: true } : {}),
     ...(state.projectId === undefined ? {} : { projectId: state.projectId || undefined }),
     ...(state.isDefaultWorkspace === undefined ? {} : { isDefaultWorkspace: state.isDefaultWorkspace }),
     ...(state.createdAt === undefined ? {} : { createdAt: state.createdAt }),

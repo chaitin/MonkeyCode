@@ -320,6 +320,7 @@ export interface SessionTaskResponse { task: SessionTask; output?: string; stopp
 export interface SessionInfo {
   /** 首条输入的短正文与附件展示名，不含附件路径。 */
   card?: { text?: string; attachments?: string[] }
+  scheduledSession?: boolean
   goal?: SessionGoal | null
   goalModeAvailable?: boolean
   id: string

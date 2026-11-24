@@ -46,9 +46,20 @@ func (a *App) registerSessionReads() {
 	})
 	a.router.Handle("session/list", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
 		sessions := []any{}
+		var scheduled map[string]bool
+		if a.schedulesReady() && a.clients.IsPage(conn) {
+			var err error
+			scheduled, err = a.schedules.SessionIDs()
+			if err != nil {
+				a.log("无法读取定时会话归属：" + err.Error())
+			}
+		}
 		for _, s := range a.store.List() {
 			meta := map[string]any{"status": s.Status, "createdAt": s.CreatedAt, "agentsRunning": s.AgentsRunning, "processesRunning": s.ProcessesRunning, "expertId": s.ExpertID, "configurationRevision": s.ConfigurationRevision}
 			meta["goalSummary"] = s.GoalSummary
+			if scheduled[s.ID] {
+				meta["scheduledSession"] = true
+			}
 			if s.ReadAt != "" {
 				// 其他端看过这一轮的时间；客户端据此抑制未读，不需要认识是谁读的。
 				meta["readAt"] = s.ReadAt

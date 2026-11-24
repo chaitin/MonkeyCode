@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+test('自动会话不挤进最近或项目；同名普通对话、置顶和归档保持可找', () => {
+  const loader = createSourceLoader({})
+  const { useSidebarSessionGroups } = loader.load(loader.source('app/shell/useSidebarSessionGroups.ts'))
+  const base = { title: '睡觉提醒', updatedAt: '2026-11-24', cwd: '', status: 'idle' }
+  const sessions = [{id:'chat'}, {id:'run', scheduledSession:true}, {id:'project-run', scheduledSession:true, projectId:'p'},
+    {id:'pin', scheduledSession:true, pinned:true}, {id:'archived', scheduledSession:true, archivedAt:'2026-11-24'}].map(s=>({...base,...s}))
+  function Check({supported}: {supported:boolean}) {
+    const { groups, tasks } = useSidebarSessionGroups(sessions, [{id:'p',name:'项目',sort:'updated-desc'}], supported)
+    const ids = (items: {id:string}[]) => items.map(s=>s.id)
+    assert.deepEqual(ids(groups.time.flatMap((g:{items:typeof sessions})=>g.items)), supported ? ['chat'] : ['chat','run'])
+    assert.deepEqual(ids(tasks.get('p')), supported ? [] : ['project-run'])
+    assert.deepEqual(ids(groups.pinned), ['pin'])
+    assert.deepEqual(ids(groups.archived), ['archived'])
+    return null
+  }
+  for (const supported of [true,false]) renderToStaticMarkup(createElement(Check,{supported}))
+})

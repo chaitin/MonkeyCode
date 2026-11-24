@@ -29,6 +29,7 @@ export interface SessionNotice {
 }
 
 export interface SessionSummary {
+  scheduledSession?: boolean
   /** 通知判断所需的目标状态；不依赖会话正文缓存。 */
   goalSummary?: SessionGoalSummary | null
   id: string

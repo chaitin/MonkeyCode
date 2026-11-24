@@ -217,6 +217,9 @@ func Open(dir, owner string) (*Store, error) {
 		_, err = tx.Exec("CREATE TABLE IF NOT EXISTS removed_runs(run TEXT PRIMARY KEY REFERENCES runs(id))")
 	}
 	if err == nil {
+		_, err = tx.Exec("CREATE INDEX IF NOT EXISTS run_sessions ON runs(session) WHERE session<>''")
+	}
+	if err == nil {
 		_, err = tx.Exec("UPDATE runs SET status='unknown',detail='interrupted' WHERE status='running'")
 	}
 	if err == nil {
@@ -612,6 +615,24 @@ func (s *Store) LastSession(planID string) (string, error) {
 		return "", nil
 	}
 	return id, err
+}
+
+// SessionIDs includes older runs beyond the history page and deduplicates shared chats.
+func (s *Store) SessionIDs() (map[string]bool, error) {
+	rows, err := s.db.Query("SELECT DISTINCT session FROM runs WHERE session<>''")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
 }
 func (s *Store) Finish(id, status, detail string) error {
 	tx, err := s.db.Begin()

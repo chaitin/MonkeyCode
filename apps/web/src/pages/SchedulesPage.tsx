@@ -145,7 +145,7 @@ function ScheduleTabs() {
     navigate('/schedules' + (next.size ? '?' + next.toString() : ''))
   }
   return <SlidingTrack className="schedule-tabs" indicatorClassName="schedule-tab-indicator">
-    {(['title', 'history'] as const).map(key => <button key={key} type="button"
+    {(['taskList', 'history'] as const).map(key => <button key={key} type="button"
       aria-pressed={history === (key === 'history')} onClick={() => openList(key === 'history')}>
       {t('schedule.' + key)}
     </button>)}
@@ -228,7 +228,7 @@ export function SchedulesPage() {
     return t('schedule.run')
   }
   const openRun = (r: Run) => {
-    navigate(r.status === 'unknown' ? runDetailLink(r) : runLink(r), {state:{from:back}})
+    navigate(!r.session || r.status === 'unknown' ? runDetailLink(r) : runLink(r), {state:{from:back}})
   }
   const openPlan = (p: Plan) => {
     navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
@@ -411,7 +411,7 @@ export function SchedulesPage() {
       }}/>}</>) : history ? (
         <section className="schedule-list">
           <small>{t('schedule.runTab')}</small>
-          <RecordList runs={runs} open={r=>navigate(runDetailLink(r),{state:{from:back}})} />
+          <RecordList runs={runs} open={openRun} />
           {runs.length === 0 && <p className="schedule-empty">{t('schedule.noRuns')}</p>}
         </section>
       ) : (
