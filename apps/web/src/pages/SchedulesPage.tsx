@@ -148,7 +148,7 @@ export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: str
           open={(r) => { navigate(r.status === 'unknown' ? runDetailLink(r) : runLink(r),{state:{from:back}});if(window.innerWidth<=740)set(false) }}
         />
       ))}
-      {editing&&<ScheduleEditor timeRanges={supportsPlanTimeRanges()} intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} plan={editing} close={()=>edit(null)} saved={removed=>{edit(null);void refresh();toast(t(removed?'schedule.removedPlan':'schedule.saved'))}}/>}
+      {editing&&<ScheduleEditor timeRanges={supportsPlanTimeRanges()} intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} plan={editing} close={()=>edit(null)} saved={()=>{edit(null);void refresh();toast(t('schedule.saved'))}}/>}
     </aside>
     </div>
   )
@@ -469,8 +469,8 @@ export function SchedulesPage() {
           timeRanges={supportsPlanTimeRanges()} intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} key={editing.id}
           plan={editing}
           close={() => edit(null)}
-          saved={removed => {
-            if (!removed && editing.revision === 0) {
+          saved={() => {
+            if (editing.revision === 0) {
               setSearch('')
               setCreatedId(editing.id)
               if (calendarAvailable) {
@@ -480,7 +480,7 @@ export function SchedulesPage() {
             edit(null)
             setFilter('all')
             void refresh()
-            if (removed || editing.revision > 0) toast(t(removed?'schedule.removedPlan':'schedule.saved'))
+            if (editing.revision > 0) toast(t('schedule.saved'))
           }}
         />
       )}

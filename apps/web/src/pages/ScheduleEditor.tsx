@@ -46,11 +46,11 @@ export function ScheduleEditor({
   attachmentsEnabled?: boolean
   intervals?: boolean
   timeRanges?: boolean
-  saved: (removed?:boolean) => void
+  saved: () => void
 }) {
   const { t, i18n } = useTranslation(), settings = useSettingsDialog(),
     [draft, set] = useState(() => ({...plan, endClock: plan.endClock ?? (!plan.revision && timeRanges ? '23:59' : undefined), startDate: plan.startDate || (plan.revision ? undefined : dateKey(new Date()))})),
-    [more,setMore] = useState(false), [deleting,setDeleting] = useState(false),
+    [more,setMore] = useState(false),
     [resources, setResources] = useState<ResourcePreferenceChange[]>(() => {
       try { return plan.resources ? JSON.parse(plan.resources) : [] } catch { return [] }
     }),
@@ -191,11 +191,6 @@ export function ScheduleEditor({
     }
   }
   const action=t(plan.revision?'schedule.save':'schedule.create')
-  async function remove(){
-    if(lock.current)return
-    lock.current=true;setBusy(true)
-    try{await scheduleRequest('remove',{id:plan.id,revision:plan.revision});saved(true)}catch(e){setError(t(scheduleWriteError(e)))}finally{lock.current=false;setBusy(false)}
-  }
   const changeModel=(model:string)=>set(s=>({...s,model,effort:effortsFor(model).includes(s.effort)?s.effort:'default'}))
   return <Dialog open onOpenChange={v=>{if(!v&&!busy)close()}}><DialogContent className="schedule-editor" closeLabel={t('schedule.cancel')} style={{width:'min(946px, calc(100vw - 24px))',maxWidth:'min(946px, calc(100vw - 24px))'}}>
     <DialogTitle>{t(plan.revision?'schedule.editPlan':'schedule.createPlan')}</DialogTitle>
@@ -254,7 +249,6 @@ export function ScheduleEditor({
             onChange={color => { if (isCustomLabelColor(color)) field('color', color) }} />
         </div>}
       </div>}
-      {deleting&&<div className="schedule-confirm" role="group" aria-label={t('schedule.remove')}><span>{t('schedule.confirmDelete')}</span><button type="button" onClick={()=>setDeleting(false)}>{t('schedule.cancel')}</button><button type="button" disabled={busy} onClick={()=>void remove()}>{t('schedule.remove')}</button></div>}
       <div className="schedule-fields schedule-notice-row">
         <label>{t('schedule.notice')}{select('notice',['all','important','none'])}</label>
         <button type="button" aria-controls="plan-options" aria-expanded={more} onClick={()=>setMore(!more)}>{t(more?'schedule.collapseOptions':'schedule.planOptions')}</button>
@@ -268,7 +262,6 @@ export function ScheduleEditor({
       </p>
       {(!validEffort||error)&&<p role="alert">{error||t('schedule.invalidEffort')}</p>}
       <footer>
-        {plan.revision>0&&<button type="button" disabled={busy} className="schedule-delete" onClick={()=>setDeleting(true)}>{t('schedule.remove')}</button>}
         <button type="button" onClick={close} disabled={busy}>{t('schedule.cancel')}</button>
         <button type="submit" className="schedule-primary" aria-describedby="schedule-timing-note" disabled={busy||pickingFiles||!validEffort||!hasInput||timingBlocked}>{action}</button>
       </footer>

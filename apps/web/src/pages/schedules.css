@@ -356,9 +356,8 @@
   .schedule-task-row[data-ranges]>.schedule-time-trigger,.schedule-task-row[data-ranges]>.schedule-validity-trigger{grid-column:1/-1}
 }
 .schedule-editor footer{display:flex;justify-content:flex-end;gap:8px}
-.schedule-editor footer .schedule-delete{margin-right:auto}
 .schedule-editor .schedule-prompt-entry{margin:0;width:100%;min-width:0}.schedule-editor .schedule-prompt-entry .composer-frame{width:100%}
-.schedule-plan-foot{display:flex;align-items:center;gap:8px;justify-content:space-between}.schedule-delete{margin-left:auto;font-size:12px;color:var(--muted-foreground)}
+.schedule-plan-foot{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .schedule-editor .composer-frame:focus-within,
 .schedule-editor .composer-surface:focus-within,
 .schedule-editor .composer-input:focus-visible{outline:none;--tw-ring-shadow:0 0 #0000;--tw-ring-offset-shadow:0 0 #0000}
