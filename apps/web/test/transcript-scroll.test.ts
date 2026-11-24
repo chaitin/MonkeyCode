@@ -94,6 +94,21 @@ test('fast local sends retain one bottom request until a committed transcript co
   assert.equal(f.stops(), 0, 'sending must not unlock following to reveal the user row')
 })
 
+test('切换模型显示确认的前后名称，独立兼容提醒不留下空回复页脚', async t => {
+  const f = await fixture(t)
+  f.patch({ messages: [
+    { id: 'answer', role: 'assistant', at: 1, endedAt: 2, parts: [{ type: 'text', text: '之前的回复' }] },
+    { id: 'compat', role: 'assistant', at: 3, endedAt: 3, parts: [{ type: 'history_notice', text: '兼容提醒' }] },
+  ], modelSwitches: [{ at: 4, from: 'DeepSeek', to: 'GLM 5.3 Flash' }] })
+  await f.mount()
+  const visible = () => [...document.querySelectorAll('[role="note"]')].map(el => el.textContent)
+  assert.deepEqual(visible(), ['session.modelSwitched from=DeepSeek to=GLM 5.3 Flash'])
+  assert.equal(document.querySelector('[data-message-id="compat"]'), null)
+  assert.ok(document.querySelector('[data-message-id="answer"]'))
+  await React.act(async () => f.patch({ newerCursor: 'more' }))
+  assert.deepEqual(visible(), [], '尚未翻到切换发生的位置时，不提前显示提示')
+})
+
 test('queueing while running keeps the current history window and reading position', async t => {
   const f = await fixture(t)
   f.patch({ status: 'running', newerCursor: 'newer' })

@@ -459,6 +459,7 @@ export default {
     thinkingDepth: 'Thinking depth',
     thinkingHint: 'Deeper is slower but more thorough',
     modelLocked: 'A task is running. Switch models or thinking depth after it finishes.',
+    modelSwitched: 'Switched model from {{from}} to {{to}}',
     expandMessage: 'Show more', collapseMessage: 'Show less',
     search: {
       label: 'Search this conversation', placeholder: 'Search this conversation…', hint: 'Search messages and tool calls; select a result to jump',

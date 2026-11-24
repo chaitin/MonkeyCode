@@ -101,6 +101,13 @@ type ExpertSwitchIntent struct {
 	Preferences      ResourcePreferences       `json:"preferences"`
 }
 
+// ModelSwitch 记录切换当时的展示名，不依赖之后的模型目录，也不写入引擎对话。
+type ModelSwitch struct {
+	At   int64  `json:"at"`
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 // SessionInfo 是会话 meta 里的会话身份、选项与派生状态。
 type SessionInfo struct {
 	Goal                        json.RawMessage      `json:"goal"`
@@ -114,6 +121,7 @@ type SessionInfo struct {
 	Pinned                      bool                 `json:"pinned,omitempty"`
 	ArchivedAt                  string               `json:"archivedAt,omitempty"`
 	Model                       string               `json:"model,omitempty"`
+	ModelSwitches               []ModelSwitch        `json:"modelSwitches,omitempty"`
 	Thinking                    *Thinking            `json:"thinking"`
 	PendingExpertSwitch         *ExpertSwitchIntent  `json:"pendingExpertSwitch,omitempty"`
 	ExpertID                    string               `json:"expertId,omitempty"`

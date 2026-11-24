@@ -131,6 +131,7 @@ export interface SessionView {
   isDefaultWorkspace?: boolean
   title: string
   model?: string
+  modelSwitches?: SessionInfo['modelSwitches']
   mediaImageModelId?: string
   mediaVideoModelId?: string
   expertId?: string

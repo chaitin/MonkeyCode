@@ -336,6 +336,8 @@ export interface SessionInfo {
   archivedAt?: string | null
   /** 服务端模型资源 ID */
   model?: string
+  /** 已确认的对话模型切换，保留当时显示名和运行时毫秒时间，不属于模型回复。 */
+  modelSwitches?: { at: number; from: string; to: string }[]
   /** 本会话选定的媒体模型；空串或缺失表示目录默认值。 */
   mediaImageModelId?: string
   mediaVideoModelId?: string
@@ -514,6 +516,6 @@ export interface SessionStateNotification {
   messageTimings?: { id: string; startedAt: number; endedAt: number }[]
 }
 
-export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'taskSubjects', 'plan', 'resourceIds', 'resourcePreferences'] as const
+export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'taskSubjects', 'modelSwitches', 'plan', 'resourceIds', 'resourcePreferences'] as const
 export type SessionStateDetailField = (typeof SESSION_STATE_DETAIL_FIELDS)[number]
 export interface SessionStateDetails { sessionId: string; eventSeq: number; state: Pick<SessionInfo, SessionStateDetailField> }

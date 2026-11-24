@@ -438,6 +438,7 @@ export default {
     thinkingDepth: '思考深度',
     thinkingHint: '越深越慢，考虑越周全',
     modelLocked: '任务执行中，结束后才能切换模型和思考深度',
+    modelSwitched: '切换模型：从 {{from}} 切换到了 {{to}}',
     expandMessage: '展开全文', collapseMessage: '收起',
     search: {
       label: '搜索当前对话', placeholder: '搜索当前对话…', hint: '搜索全部消息和工具调用，选择结果后跳转',
