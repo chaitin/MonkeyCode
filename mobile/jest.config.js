@@ -20,6 +20,8 @@ module.exports = {
     '<rootDir>/tests/setup-animated.js',
     'react-native-gesture-handler/jestSetup',
     '<rootDir>/tests/setup-heroui.js',
+    // 原生下载/缓存方法在 Node 里没有实现，统一换成直通桩
+    '<rootDir>/tests/setup-file-transfer.js',
   ],
   testMatch: [
     '<rootDir>/tests/**/*.test.ts',

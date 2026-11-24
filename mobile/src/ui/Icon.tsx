@@ -17,11 +17,13 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import ChevronUp from 'lucide-react-native/icons/chevron-up';
 import Circle from 'lucide-react-native/icons/circle';
 import CircleDot from 'lucide-react-native/icons/circle-dot';
+import Cloud from 'lucide-react-native/icons/cloud';
 import Code from 'lucide-react-native/icons/code';
 import Copy from 'lucide-react-native/icons/copy';
 import Database from 'lucide-react-native/icons/database';
 import Download from 'lucide-react-native/icons/download';
 import Ellipsis from 'lucide-react-native/icons/ellipsis';
+import ExternalLink from 'lucide-react-native/icons/external-link';
 import File from 'lucide-react-native/icons/file';
 import Folder from 'lucide-react-native/icons/folder';
 import FolderOpen from 'lucide-react-native/icons/folder-open';
@@ -50,6 +52,7 @@ import ScanQrCode from 'lucide-react-native/icons/scan-qr-code';
 import Search from 'lucide-react-native/icons/search';
 import Server from 'lucide-react-native/icons/server';
 import Settings from 'lucide-react-native/icons/settings';
+import Share from 'lucide-react-native/icons/share';
 import Shield from 'lucide-react-native/icons/shield';
 import Sparkles from 'lucide-react-native/icons/sparkles';
 import Square from 'lucide-react-native/icons/square';
@@ -90,6 +93,7 @@ const ICONS = {
   'chevron-up': ChevronUp,
   'square-terminal': Terminal,
   circle: Circle,
+  cloud: Cloud,
   close: X,
   code: Code,
   copy: Copy,
@@ -98,6 +102,7 @@ const ICONS = {
   dot: Circle,
   download: Download,
   edit: SquarePen,
+  'external-link': ExternalLink,
   file: File,
   folder: Folder,
   'folder-open': FolderOpen,
@@ -125,6 +130,7 @@ const ICONS = {
   search: Search,
   server: Server,
   settings: Settings,
+  share: Share,
   shield: Shield,
   sparkle: Sparkles,
   stop: Square,

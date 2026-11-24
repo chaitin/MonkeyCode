@@ -1,37 +1,25 @@
 /**
  * [INPUT]: 依赖镜像里预置的 Electron OHOS 运行时（${HARMONY_RUNTIME_DIR}）、
- *          apps/desktop/resources/bin/ohos-arm64 下的随包二进制、apps/web/dist 与 apps/desktop/out、
+ *          apps/desktop/resources/bin/ohos-arm64 下的随包二进制、package-manifest 中的 HAP 安装路径、apps/web/dist 与 apps/desktop/out、
  *          harmony/patches 下的依赖补丁。
  * [OUTPUT]: 把 harmony/ 铺成可直接交给 hvigor 的完整工程：
  *           electron/libs/arm64-v8a 齐全、web_engine 就位、resfile/resources 下是应用产物。
  * [POS]: 鸿蒙打包的 stage 阶段，介于「编译产物」与「assembleHap」之间；
  *        与 electron-builder 在桌面端做的事对应（摆放资源 + 收集生产依赖），但目录结构由鸿蒙工程决定。
- * [PROTOCOL]: 变更时更新此头部，然后检查 harmony/docs/guidelines.md
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMain } from './is-main.mjs'
-import { OHOS_LIBS, ohosLibsProblems } from './package-manifest.mjs'
+import { OHOS_ARTIFACT_PATHS, OHOS_LIBS, ohosLibsProblems } from './package-manifest.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** 镜像里预置的 Electron OHOS 运行时；与 Dockerfile.hap-builder 的 HARMONY_RUNTIME_DIR 对应 */
 const RUNTIME_ENV = 'HARMONY_RUNTIME_DIR'
-
-/** 随包二进制在 resources/bin/ohos-arm64 下的布局 → 鸿蒙工程里的落点 */
-const BINARY_LAYOUT = {
-  'monkeyai-runtime': 'electron/libs/arm64-v8a/monkeyai-runtime',
-  ohmyagent: 'electron/libs/arm64-v8a/ohmyagent',
-  'office-preview-server': 'electron/libs/arm64-v8a/office-preview-server',
-  'font_subtitution.yaml': 'electron/libs/arm64-v8a/font_subtitution.yaml',
-  rg: 'electron/libs/arm64-v8a/rg',
-  'vectorizer.node': 'electron/libs/arm64-v8a/vectorizer/vectorizer.node',
-  'deviceinfo.node': 'electron/libs/arm64-v8a/deviceinfo.node',
-  'fileshare.node': 'electron/libs/arm64-v8a/fileshare.node',
-}
 
 /**
  * 鸿蒙的 sharp 走 WebAssembly：@img/sharp-wasm32 与它的两个依赖不在 pnpm 树里
@@ -383,14 +371,15 @@ function seedBinaries(project) {
     throw new Error(`找不到 ${source}：先运行 engine / runtime-go / office-preview-server / ohos-native-node-bin / ohos-ripgrep`)
   }
   const harmony = harmonyDir(project)
-  for (const [name, destination] of Object.entries(BINARY_LAYOUT)) {
+  for (const destination of OHOS_ARTIFACT_PATHS) {
+    const name = basename(destination)
     const from = join(source, name)
     if (!existsSync(from)) throw new Error(`${source} 下缺少 ${name}`)
-    const to = join(harmony, destination)
+    const to = join(harmony, 'electron/libs/arm64-v8a', destination)
     mkdirSync(dirname(to), { recursive: true })
     cpSync(from, to, { dereference: true })
   }
-  console.log(`  随包二进制：${Object.keys(BINARY_LAYOUT).length} 个已铺入 libs`)
+  console.log(`  随包二进制：${OHOS_ARTIFACT_PATHS.length} 个已铺入 libs`)
 }
 
 /**

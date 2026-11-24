@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
+ * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。Markdown 配图跟随最近一次成功读取。
  * [OUTPUT]: 按来源切换本机/鉴权远程视频、文档、源码与差异；已读取的本机 HTML 预览转到可批注浏览器并保留源码来源；其他文件预览不变。
  * [POS]: workspace 统一文件读取器；按引用的来源会话读取，源码支持行号定位；嵌入目录工作区时模式位于路径行，差异按需加载并交给 FileChanges；文件区不展示工具执行卡片。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -35,7 +35,9 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
   const { t } = useTranslation()
   const sourceScope = useMemo(() => file.origin ? { ...scope, sessionId: file.origin.sessionId } : scope, [scope, file.origin])
   cwd = file.origin?.cwd ?? cwd
-  const [data, setData] = useState<SessionFilePreview | null>(null)
+  const fileKey = JSON.stringify([sourceScope.accountId, sourceScope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId])
+  const [loaded, setLoaded] = useState<{ fileKey: string; revision: number; preview: SessionFilePreview | null }>({ fileKey: '', revision: -1, preview: null })
+  const data = loaded.fileKey === fileKey ? loaded.preview : null
   const htmlContent = useMemo(() => data?.kind === 'html' ? scrollableHtmlPreview(data.content ?? '') : '', [data])
   const [diff, setDiff] = useState<WorkspaceDiff | null>(null)
   const [error, setError] = useState(false)
@@ -43,11 +45,10 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const remote = windowTarget()?.transport === 'relay'
-  const loaded = useRef('')
-  const requestKey = JSON.stringify([sourceScope.accountId, sourceScope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, revision])
+  const currentVersion = loaded.fileKey === fileKey && loaded.revision === revision
   const changeMode = (mode: FileMode) => useWorkspacePanel.getState().fileMode(scope, mode)
   useEffect(() => {
-    if (!active || loaded.current === requestKey) return
+    if (!active || currentVersion) return
     let current = true
     setLoading(true)
     setError(false)
@@ -57,7 +58,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
         const request = { sessionId: sourceScope.sessionId, path: file.path, fileRef: file.fileRef }
         const result = await clientFiles.preview(agent, request, file.source === 'session' ? { toolCallId: file.toolCallId, messageId: file.messageId } : undefined)
           .catch(error => { if (file.source === 'git') return { path: file.path, kind: 'unavailable' as const, reason: 'not_file' as const }; throw error })
-        if (current) { loaded.current = requestKey; setData(result) }
+        if (current) setLoaded({ fileKey, revision, preview: result })
       })
       .catch(() => {
         if (current) setError(true)
@@ -116,7 +117,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
     scroller.addEventListener('scroll', remember, { passive: true })
     return () => scroller.removeEventListener('scroll', remember)
   }, [embedded, active, data, file, mode, diff, changeData])
-  if (file.mode === 'preview' && data?.kind === 'html' && /\.html?$/i.test(data.path) && loaded.current === requestKey && !remote && host.kind === 'electron' && host.platform !== 'ohos' && host.browser) {
+  if (file.mode === 'preview' && data?.kind === 'html' && /\.html?$/i.test(data.path) && currentVersion && !remote && host.kind === 'electron' && host.platform !== 'ohos' && host.browser) {
     try {
       const url = browserUrl(workspaceAbsolutePath(data.path, cwd))
       if (url.startsWith('file:')) htmlBrowserUrl = url
@@ -142,7 +143,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
   const modeControl = modes.length > 1 ? <WorkspaceViewModes value={mode} options={modes.map(value => ({ value, label: t(value === 'changes' ? 'workspace.fileTree.diff' : 'files.' + value) }))} label={t('files.viewMode')} onChange={value => changeMode(value as FileMode)} /> : null
   return (
     <div className="workspace-file-view">
-      {!hideToolbar && <WorkspaceToolbar compact={embedded} cwd={cwd} path={file.path} copyPath={loaded.current === requestKey ? data?.path ?? file.path : file.path} currentLabel={file.label} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path, file.origin)}
+      {!hideToolbar && <WorkspaceToolbar compact={embedded} cwd={cwd} path={file.path} copyPath={currentVersion ? data?.path ?? file.path : file.path} currentLabel={file.label} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path, file.origin)}
         onBack={embedded ? undefined : back} backLabel={t(file.source === 'workspace' ? 'workspace.files.backToDirectory' : 'workspace.changes.backToList')}
         onRefresh={() => setRevision(value => value + 1)} loading={loading} revealPath={remote ? undefined : data?.path ?? file.path} onDownload={remote ? () => void download() : undefined} downloading={saving} actions={embedded ? modeControl : undefined} />}
       {!embedded && modeControl}
@@ -169,13 +170,13 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
           ) : mode === 'changes' ? (
             <FileChanges diff={diff} content={data.content} tool={recorded?.tool ?? changeData?.tool ?? data.tool} path={file.path} cwd={cwd} />
           ) : mode === 'content' ? (
-            <FileSource content={data.content ?? ''} position={file.position} path={file.path} selectionPath={active && !error && loaded.current === requestKey && sourceScope.sessionId === scope.sessionId && relative && !relative.startsWith('@temporary/') ? relative : undefined} />
-          ) : mode === 'preview' && hasVideoPreview && loaded.current === requestKey ? (
-            <VideoFilePreview key={requestKey} scope={sourceScope} path={file.path} fileRef={file.fileRef} active={active} />
+            <FileSource content={data.content ?? ''} position={file.position} path={file.path} selectionPath={active && !error && currentVersion && sourceScope.sessionId === scope.sessionId && relative && !relative.startsWith('@temporary/') ? relative : undefined} />
+          ) : mode === 'preview' && hasVideoPreview && currentVersion ? (
+            <VideoFilePreview key={JSON.stringify([fileKey, revision])} scope={sourceScope} path={file.path} fileRef={file.fileRef} active={active} />
           ) : mode === 'preview' && data.kind === 'image' ? (
             <img className="file-panel-image" src={data.imageUrl} alt={file.path.split(/[\\/]/).at(-1) ?? ''} />
           ) : mode === 'preview' && data.kind === 'markdown' ? (
-            <MarkdownPreview scope={sourceScope} path={remote ? data.path : file.path} content={data.content ?? ''} active={active} />
+            <MarkdownPreview scope={sourceScope} path={remote ? data.path : relative ?? file.path} content={data.content ?? ''} active={active} revision={loaded.revision} />
           ) : mode === 'preview' && isOffice && active ? (
             <OfficePreview scope={sourceScope} path={file.path} fileRef={file.fileRef} />
           ) : mode === 'preview' && htmlBrowserUrl ? (

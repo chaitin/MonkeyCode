@@ -84,7 +84,7 @@ jest.mock('../src/store/devices', () => {
 });
 
 import ReactTestRenderer from 'react-test-renderer';
-import { AppState, StyleSheet, TextInput } from 'react-native';
+import { AppState, Platform, StyleSheet, TextInput } from 'react-native';
 import { makeTheme } from '../src/ui/theme';
 import { appName } from '../src/lib/app-name';
 import { getHomeGreeting, getHomeHeadline } from '../src/lib/task-home';
@@ -735,21 +735,20 @@ describe('NewTaskScreen 基础渲染', () => {
     ).toBeGreaterThan(0);
   });
 
-  it('未选项目/目录时两行并排，撤销按钮不出现', async () => {
+  it('输入框未激活时也显示统一入口，不显示撤销', async () => {
     install();
     await render();
 
-    expect(byTestId('new-task-pick-project').length).toBeGreaterThan(0);
+    expect(byTestId('new-task-pick-project')).toHaveLength(0);
     expect(byTestId('new-task-pick-directory').length).toBeGreaterThan(0);
     expect(byTestId('new-task-clear-pick')).toHaveLength(0);
   });
 
-  it('选了项目后目录行隐藏、撤销可点', async () => {
+  it('统一入口显示项目名，撤销可点', async () => {
     install();
     const handlers = await render({ project: PROJECT });
 
-    expect(byTestId('new-task-pick-project').length).toBeGreaterThan(0);
-    expect(byTestId('new-task-pick-directory')).toHaveLength(0);
+    expect(byTestId('new-task-pick-directory').length).toBeGreaterThan(0);
     expect(texts()).toEqual(expect.arrayContaining(['monkeyai-app']));
 
     await ReactTestRenderer.act(async () => {
@@ -758,24 +757,23 @@ describe('NewTaskScreen 基础渲染', () => {
     expect(handlers.onClearPick).toHaveBeenCalledTimes(1);
   });
 
-  it('选了工作目录后项目行隐藏，路径按 monospace 展示', async () => {
+  it('选了工作目录后入口只显示目录名', async () => {
     install();
     await render({ directory: DIRECTORY });
 
     expect(byTestId('new-task-pick-project')).toHaveLength(0);
     expect(byTestId('new-task-pick-directory').length).toBeGreaterThan(0);
-    expect(texts()).toEqual(expect.arrayContaining([DIRECTORY]));
+    expect(texts()).toContain('inno');
+    expect(texts()).not.toContain(DIRECTORY);
   });
 
-  it('两个选择入口分别回调', async () => {
+  it('统一入口打开目录选择器', async () => {
     install();
     const handlers = await render();
 
     await ReactTestRenderer.act(async () => {
-      pressable('new-task-pick-project').props.onPress();
       pressable('new-task-pick-directory').props.onPress();
     });
-    expect(handlers.onPickProject).toHaveBeenCalledTimes(1);
     expect(handlers.onPickDirectory).toHaveBeenCalledTimes(1);
   });
 });
@@ -889,7 +887,7 @@ describe('NewTaskScreen 未接入的能力', () => {
     install();
     await render();
     const theme = makeTheme('dark');
-    for (const id of ['new-task-pick-project', 'new-task-pick-directory']) {
+    for (const id of ['new-task-pick-directory']) {
       const style = StyleSheet.flatten(pressable(id).props.style);
       expect(style.minHeight).toBeGreaterThanOrEqual(36);
       expect(style.borderWidth ?? 0).toBe(0);
@@ -960,4 +958,37 @@ test('主界面入口打开任务抽屉和设备选择；离线时可保留草�
   });
   await flush();
   expect(calls.some(call => call.method === 'session/new')).toBe(false);
+});
+
+describe('新对话中间区域的边界回弹', () => {
+  const originalOS = Platform.OS;
+
+  afterEach(() => {
+    Platform.OS = originalOS;
+  });
+
+  /** 带 bounces 的那一层才是真正的 ScrollView。 */
+  function welcomeScroll(): ReactTestRenderer.ReactTestInstance {
+    const node = byTestId('new-task-welcome-scroll').find(
+      item => typeof item.props.bounces === 'boolean',
+    );
+    if (!node) throw new Error('找不到中间区域的 ScrollView');
+    return node;
+  }
+
+  it('鸿蒙关掉 overscroll：bounces 与 overScrollMode 都关', async () => {
+    Platform.OS = 'harmony' as typeof Platform.OS;
+    await render();
+
+    expect(welcomeScroll().props.bounces).toBe(false);
+    expect(welcomeScroll().props.overScrollMode).toBe('never');
+  });
+
+  it('其他平台保持系统默认回弹，不改 iOS 橡皮筋与 Android 光晕', async () => {
+    Platform.OS = 'ios' as typeof Platform.OS;
+    await render();
+
+    expect(welcomeScroll().props.bounces).toBe(true);
+    expect(welcomeScroll().props.overScrollMode).toBe('auto');
+  });
 });

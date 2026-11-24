@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
- * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。远程访问撤销后提示恢复，凭据暂不可读时提示重试。
+ * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
+ * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。工作台签票失败时说明目标设备的授权状态。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloudComputersZh } from './cloud-computers.ts'
@@ -34,6 +34,7 @@ export const settingsZh = {
     renamed: '设备名称已更新',
     invalidName: '名称为空、过长或包含无效字符，请修改后重试。',
     renameFailed: '暂时无法重命名设备，请检查网络和登录状态后重试。',
+    connectionNotAuthorized: '服务器未能确认目标设备的远程访问授权。',
     install: deviceInstallZh,
     switchDevice: '切换设备，当前为{{name}}', chooseDevice: '切换设备', manage: '管理设备…',
     executionDevice: '执行设备', open: '打开设备', savedOnDevice: '会话和文件保存在该设备',
@@ -57,16 +58,15 @@ export const settingsZh = {
   },
   remoteAccess: {
     thisComputer: '这台电脑', allow: '允许其他设备远程访问',
-    keepAwakeHint: '开启后，接通电源时保持电脑唤醒，屏幕可正常关闭。使用电池时遵循系统睡眠设置。',
-    keepAwakeUnavailableHint: '远程访问期间，请保持电脑唤醒、联网并运行本应用。',
-    lidWindowsHint: '合盖使用：请在系统电源选项中，将接通电源时的“关闭盖子的操作”设为“不采取任何操作”。手动睡眠或退出应用后将无法访问。',
-    lidMacHint: '合盖使用需要接通电源、连接外接显示器和键盘鼠标。手动睡眠或退出应用后将无法访问。',
+    purpose: '从手机或其他电脑发起任务，由这台电脑执行。',
+    connectHint: '在其他设备上登录同一账号，选择这台电脑即可运行任务。',
     saving: '正在保存…', refresh: '刷新状态', relogin: '重新登录', failed: '暂时无法更新远程访问，请检查网络或重新登录后重试。', failedWithCode: '暂时无法更新远程访问，请检查网络或重新登录后重试。错误代码 {{code}}',
     restore: '重新开启远程访问',
     retryCredentials: '重新读取登录凭据',
     phases: { idle: '尚未连接', checking: '正在检查远程访问', disabled: '远程访问已关闭', connecting: '正在连接', online: '已连接，可从其他设备访问', revocation_pending: '本机访问已关闭，正在同步服务器', unsupported: '当前服务器尚未提供远程访问', paused: '远程访问已暂停', error: '远程访问暂不可用' },
     reasons: {
       credentials_unavailable: '暂时无法读取这台电脑保存的登录凭据，请重试。',
+      tunnel_closed: '远程连接已断开，正在自动重连。',
       remote_access_unsupported: '当前服务器尚未提供远程访问。', device_process_conflict: '这个设备身份已由另一个进程使用，请先退出另一实例。', device_revoked: '服务器已撤销此设备的远程访问。开关显示本机保存的设置。', permission_denied: '当前登录没有远程访问权限。请重新登录以申请这项权限。', device_identity_required: '请重新登录以确认这台电脑的身份。', device_identity_mismatch: '设备身份与当前账号或服务器不一致。', device_state_unavailable: '无法读取或保存本机设备数据。请提供诊断日志以便排查。', device_revocation_pending: '正在同步之前的关闭操作，完成后可重新开启。', authorization_state_unavailable: '服务器暂时无法核验权限，请稍后重试。'
     },
   },
@@ -92,6 +92,7 @@ export const settingsZh = {
   title: '设置',
   close: '关闭设置',
   resources: {
+    manageInMain: '在主窗口管理{{section}}',
     layout: '目录布局', grid: '双列卡片', list: '紧凑列表', filters: '筛选资源', clearSearch: '清空搜索',
     help: '{{name}}使用说明',
     categoriesLabel: '资源分类', operations: '操作', viewDetails: '查看详情', clearFilters: '清除筛选', noMatches: '没有匹配的资源', showMore: '显示更多', defaultUse: '新对话默认启用', onlyDefaults: '仅看默认启用',
@@ -451,6 +452,8 @@ export const settingsZh = {
     noAuth: '无需认证',
     headerAuth: '请求头认证',
     authMethod: '认证方式',
+    skipTlsVerify: '跳过 TLS 证书校验',
+    tlsSettingUnconfirmed: '连接器已保存，但未能确认所选的 TLS 设置。请检查执行设备的 runtime 和服务端版本后重试。',
     descriptionPlaceholder: '这个连接器用来做什么',
     descriptionHint: '会展示给所有能看到此连接器的人，不要填写密钥或请求头。',
     descriptionSecret: '描述里像是填了密钥。描述会公开展示，请求头凭证请填在下方“我的凭证”里。',

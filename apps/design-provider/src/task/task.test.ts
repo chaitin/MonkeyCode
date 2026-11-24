@@ -1,3 +1,7 @@
+// [INPUT]: 依赖临时工作区和生成的任务说明。
+// [OUTPUT]: 验证通用与演示任务保留 PPT 制作步骤。
+// [POS]: 任务说明的文件级回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'

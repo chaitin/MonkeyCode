@@ -439,7 +439,7 @@ export function ChatScreen({
     只在列表内容不满一屏时起作用：内容超出一屏后两者完全一样，
     滚动与「跟随新消息」照旧。
   */
-  const { chatAlignTop } = useUI();
+  const { chatAlignTop, messageAnchorBubble } = useUI();
   const { width: viewportWidth } = useWindowDimensions();
   const attention = useTaskAttention(machineId);
   /*
@@ -1362,7 +1362,8 @@ export function ChatScreen({
       !deferTaskContent &&
       showList &&
       initialBottomReady &&
-      !bulkClosing,
+      !bulkClosing &&
+      messageAnchorBubble,
     getScrollOffset,
   });
   const jumpToTopUser = useCallback(() => {

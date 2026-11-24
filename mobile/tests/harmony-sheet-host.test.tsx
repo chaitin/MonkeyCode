@@ -86,7 +86,7 @@ const panelHeight = () =>
   RN.StyleSheet.flatten(host('native-sheet-panel').props.style).height;
 
 it.each(['device', 'model'])(
-  '%s 短列表自然贴底、长列表受 60%% 和真实可用视口约束',
+  '%s 短列表自然贴底、长列表受 85%% 和真实可用视口约束',
   async kind => {
     jest
       .spyOn(require('react-native') as typeof RN, 'useWindowDimensions')
@@ -102,7 +102,7 @@ it.each(['device', 'model'])(
     await act(async () =>
       tree.update(<Panel pageKey={pageKey} height={1600} />),
     );
-    expect(panelHeight()).toBe(600);
+    expect(panelHeight()).toBe(850);
     await act(async () =>
       host('native-sheet-viewport').props.onLayout({
         nativeEvent: { layout: { height: 400 } },
@@ -116,14 +116,19 @@ it.each(['device', 'model'])(
   },
 );
 
-it('授权页只在 JS 约束到 92%，遮罩不接受关闭操作', async () => {
+it('授权页固定铺到 85% 上限，遮罩不接受关闭操作', async () => {
   jest
     .spyOn(require('react-native') as typeof RN, 'useWindowDimensions')
     .mockReturnValue({ width: 400, height: 1000, scale: 1, fontScale: 1 });
   await act(async () => {
-    tree = Renderer.create(<Panel pageKey="sheet:webauth" height={2000} />);
+    tree = Renderer.create(<Panel pageKey="sheet:webauth" height={120} />);
   });
-  expect(panelHeight()).toBe(920);
+  // 固定高度：内容再短也铺到上限，不会随内容跳动
+  expect(panelHeight()).toBe(850);
+  await act(async () =>
+    tree.update(<Panel pageKey="sheet:webauth" height={2000} />),
+  );
+  expect(panelHeight()).toBe(850);
   expect(
     tree.root.findByProps({ testID: 'native-sheet-scrim' }).props.disabled,
   ).toBe(true);

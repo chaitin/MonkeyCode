@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面 OAuth 传输、配置与短期 token 服务端契约。
-// [OUTPUT]: 提供设计资源 config 读取、token 申请与内存缓存；config 与 token 都用服务端固定控制面路径，token 不依赖 config。
+// [OUTPUT]: 提供设计资源 config 读取、token 申请与内存缓存；config 与 token 都用服务端固定控制面路径，token 不依赖 config。签发区分 401 与 403，明确拒绝时淘汰旧 token。
 // [POS]: 设计资源的控制面边界；不缓存 secret，切换账号即整体失效。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -33,6 +33,7 @@ const designBodyLimit = 1 << 20
 
 var (
 	ErrDesignUnauthorized = errors.New("design_unauthorized")
+	ErrDesignForbidden    = errors.New("design_forbidden")
 	ErrDesignUnavailable  = errors.New("design_unavailable")
 	// ErrDesignUnsupported 表示这台服务端没有设计资源接口（404）；结论按账号缓存，不再重复请求。
 	ErrDesignUnsupported = errors.New("design_unsupported")
@@ -111,6 +112,7 @@ func (d *DesignResources) Reset() {
 	d.config = nil
 	d.unsupported = false
 	d.tokens = map[string]designTokenState{}
+	d.refreshing = map[string]*designRefresh{}
 	d.generation++
 	d.mu.Unlock()
 }
@@ -120,10 +122,10 @@ func (d *DesignResources) Config(ctx context.Context, refresh bool) (*DesignConf
 	if d == nil || d.api == nil {
 		return nil, ErrDesignUnavailable
 	}
+	d.mu.Lock()
+	cached, unsupported, generation := d.config, d.unsupported, d.generation
+	d.mu.Unlock()
 	if !refresh {
-		d.mu.Lock()
-		cached, unsupported := d.config, d.unsupported
-		d.mu.Unlock()
 		if cached != nil {
 			return cached, nil
 		}
@@ -137,7 +139,9 @@ func (d *DesignResources) Config(ctx context.Context, refresh bool) (*DesignConf
 		var failure *Error
 		if errors.As(err, &failure) && failure.Status == http.StatusNotFound && !refresh {
 			d.mu.Lock()
-			d.unsupported = true
+			if generation == d.generation {
+				d.unsupported = true
+			}
 			d.mu.Unlock()
 			return nil, ErrDesignUnsupported
 		}
@@ -152,7 +156,9 @@ func (d *DesignResources) Config(ctx context.Context, refresh bool) (*DesignConf
 		return nil, err
 	}
 	d.mu.Lock()
-	d.config = &config
+	if generation == d.generation {
+		d.config = &config
+	}
 	d.mu.Unlock()
 	return &config, nil
 }
@@ -219,11 +225,16 @@ func (d *DesignResources) Token(ctx context.Context, target string, refresh bool
 	}
 
 	d.mu.Lock()
-	delete(d.refreshing, target)
+	if d.refreshing[target] == pending {
+		delete(d.refreshing, target)
+	}
 	if err == nil && generation == d.generation {
 		if expiresAt, parseErr := time.Parse(time.RFC3339, token.ExpiresAt); parseErr == nil && expiresAt.After(time.Now()) {
 			d.tokens[target] = designTokenState{token: token.Token, expiresAt: expiresAt}
 		}
+	}
+	if generation == d.generation && (errors.Is(err, ErrDesignForbidden) || errors.Is(err, ErrDesignUnauthorized)) {
+		delete(d.tokens, target)
 	}
 	pending.token, pending.err = token, err
 	close(pending.done)
@@ -245,6 +256,8 @@ func designReason(err error) string {
 	switch {
 	case errors.Is(err, ErrDesignUnauthorized):
 		return "design_unauthorized"
+	case errors.Is(err, ErrDesignForbidden):
+		return ErrDesignForbidden.Error()
 	case errors.Is(err, ErrDesignUnsupported):
 		return "design_unsupported"
 	case errors.Is(err, context.Canceled):
@@ -285,9 +298,10 @@ func (d *DesignResources) fetchToken(ctx context.Context, target string) (Design
 				d.logf("token %s response body %s", target, failure.Body)
 			}
 			switch failure.Status {
-			case http.StatusUnauthorized, http.StatusForbidden:
-				// 签发阶段被拒是账号/设备问题，不能当成"hub 用不了"去回退本地。
+			case http.StatusUnauthorized:
 				return DesignToken{}, ErrDesignUnauthorized
+			case http.StatusForbidden:
+				return DesignToken{}, ErrDesignForbidden
 			case http.StatusNotFound:
 				return DesignToken{}, ErrDesignUnsupported
 			}

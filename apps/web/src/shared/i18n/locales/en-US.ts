@@ -1,10 +1,12 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案；侧栏提供远程连接入口和当前设备文案。
- * [OUTPUT]: 提供浏览器标签页头切换和英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
+ * [OUTPUT]: 提供浏览器标签页头切换和英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 提交记录按数量折叠。会话错误提供模型连接中断与重试失败摘要，以及原始报错的展开与复制文案。
  * [POS]: 与中文资源键结构保持一致，包含多段引用数量、总预算与旧端提示、失败备份及“Jump to source”原文导航的英文界面文案。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
+ * 能力菜单区分回复中、应用设置和其他操作的只读提示。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
  * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供 View source 入口；浏览器提供带数量的标签栏开合文案。
+ * 设计素材准备失败的提示保留资源类型、ID 和授权原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingEn } from './image-processing.ts'
@@ -100,9 +102,9 @@ export default {
     storageHint: 'Recovery records could not be read, so new submissions are restricted. Tasks already running on the execution device continue.',
     resource: 'Save resource', resourceId: 'Resource ID: {{id}}',
     upload: 'Complete attachment upload', design: 'Design operation',
-    title: 'Submissions to confirm', refresh: 'Check status', create: 'Create session', message: 'Send message', answer: 'Answer a request', delete: 'Delete sessions', cancel: 'Stop this execution',
+    title: 'Review submissions ({{count}})', refresh: 'Check status', create: 'Create session', message: 'Send message', answer: 'Answer a request', delete: 'Delete sessions', cancel: 'Stop this execution',
     pending: 'Submitting', accepted: 'Accepted', running: 'In progress', completed: 'Confirmed', failed: 'Failed', outcome_unknown: 'Result unconfirmed', not_found: 'The execution device has not found this submission',
-    open: 'Open session', restore: 'Restore input', dismiss: 'Dismiss', hint: 'Restoring input only fills a draft. Dismissing this notice does not stop tasks already running on the device.',
+    open: 'Open session', restore: 'Restore to draft', dismiss: 'Dismiss',
     deletedSummary: '{{deleted}} deleted, {{failed}} not deleted',
   },
   browserControl: browserControlEn,
@@ -252,6 +254,7 @@ export default {
   },
   notifications: { title: 'Notifications', pending: 'Notifications ({{count}})', empty: 'No pending conversation notifications', success: 'Task completed', approval: 'Confirmation needed', input: 'Your answer is needed', error: 'Task failed', open: 'View conversation', answer: 'Go to answer' },
   errors: {
+    modelConnectionReset: 'Connection to the model service was lost. Try again shortly.', modelRetriesExhausted: 'The model request failed after several retries.',
     listSeparator: ', ',
     details: 'Details', showDetails: 'Show error details', hideDetails: 'Hide error details', originalError: 'Original error', copyOriginal: 'Copy original error',
     changeThinking: 'Could not change thinking depth', changeModel: 'Could not switch models', changeMode: 'Could not change permission mode',
@@ -266,6 +269,7 @@ export default {
       history_sync_overflow: 'Updates arrived too quickly to sync the conversation completely. Try again.',
       resource_writes_unavailable: 'Update the execution device to submit resource content safely.', resource_writes_busy: 'Too many resource saves are in progress. Try again shortly.', resource_write_too_large: 'Resource content or pending records exceed the size limit.',
       interaction_reads_unavailable: 'Update the execution device to read interaction details.', interaction_read_failed: 'Could not read the interaction. Try again.', interaction_read_too_large: 'The interaction exceeds the content size limit.', interaction_read_busy: 'Too many reads are in progress. Try again shortly.',
+      default_resource_changes_unavailable: 'Update the execution device to change default resources.',
       config_reads_unavailable: 'Update the execution device to read configuration through the data channel.', config_read_failed: 'Could not refresh the configuration view. Try loading it again.', config_read_too_large: 'The configuration view exceeds the read size limit.', config_read_busy: 'Too many data reads are in progress. Try loading the configuration again shortly.',
       invalid_cancel_target: 'The stop request contains conflicting targets. Refresh the conversation and try again.',
       directories_unavailable: 'Directory browsing is unavailable. Check the connection and permissions.', invalid_directory_response: 'The directory information does not match this device. Open the picker again.',
@@ -337,6 +341,8 @@ export default {
       invalid_canvas_group_selection: 'The selected containers cannot be used for this grouping action.',
       media_remove_background_not_isolated: 'The subject could not be reliably separated from the background. The image was not replaced. Describe what to keep in Remove background and try again.',
       media_cutout_quality_failed: 'The cutout transparency or edges did not pass validation. The image was not replaced. Describe what to keep and try again.',
+      design_tool_unavailable: 'This device does not support this design action.',
+      media_model_not_configured: 'The selected image model is unavailable. Choose another image model and generate again.',
       model_unavailable: 'This model is unavailable. Choose another available model, or refresh the model list in Settings and try again.',
       project_folder_missing: 'The project folder is gone — renamed, moved or deleted. Point the project at its new location from the sidebar menu, or put it back.',
       workspace_missing: "This task's working folder is gone — renamed, moved or deleted.",
@@ -394,7 +400,8 @@ export default {
     remoteUnavailable: 'This connection’s versions or permissions do not support remote design. Standard tasks remain available.',
     remoteReadOnly: 'Read-only remotely',
     remoteHistoryOnly: 'This connection’s versions or permissions do not meet remote design requirements. You can view history, approvals and files. Use the execution device to edit or continue designing.',
-    comingSoon: 'Not available yet', resourceMode: { online: 'Using cloud resources', public: 'Using OhMyInspire public design resources', snapshot: 'Using server snapshot resources', bundled: 'Using offline cached resources', unknown: 'Design resource source unknown' }, templatesLoadFailed: 'Templates could not be loaded. Retry, or describe your task to start without one.', resourcesUnavailable: 'Design resources unavailable ({{reason}})', resourceUnavailableHint: 'Retry, or pick a bundled design style or design system to start.', resourceFailure: { unconfigured: 'no design resources server is configured', unsupported: 'this server does not provide the design resources API', unauthorized: 'your session expired, please sign in again', unavailable: 'the design resources service is temporarily unavailable', offline: 'the design provider is not connected', unknown: 'unknown reason' },
+    selectedResourceFailed: 'Could not prepare {{kind}} “{{id}}”. {{reason}}.',
+    comingSoon: 'Not available yet', resourceMode: { online: 'Using cloud resources', public: 'Using OhMyInspire public design resources', snapshot: 'Using server snapshot resources', bundled: 'Using offline cached resources', unknown: 'Design resource source unknown' }, templatesLoadFailed: 'Templates could not be loaded. Retry, or describe your task to start without one.', resourcesUnavailable: 'Design resources unavailable ({{reason}})', resourceUnavailableHint: 'Retry, or pick a bundled design style or design system to start.', resourceFailure: { device: 'Design is unavailable on this device. Switch to a device with design enabled.', permissions: 'This connection lacks the required design permissions', unconfigured: 'no design resources server is configured', unsupported: 'this server does not provide the design resources API', unauthorized: 'your session expired, please sign in again', unavailable: 'the design resources service is temporarily unavailable', offline: 'the design provider is not connected', unknown: 'unknown reason' },
     taskMode: 'Task mode', primaryCategory: 'Primary design category', secondaryCategory: 'Secondary design category', clearPrimaryCategory: 'Clear primary category', selectType: 'Select a design type first', categoryShort: { poster: 'Poster', logo: 'Logo', image: 'Image', prototype: 'Web', pptx: 'PPT', video: 'Video' }, moreCategories: 'More categories', posterDesign: 'Poster design', logoDesign: 'Logo design', brandDesign: 'Brand design', viralRecreation: 'Viral recreation', memeDesign: 'Meme design', imageGeneration: 'Image generation', prototypeDesign: 'Web prototype design', pptxDesign: 'PPTX design', videoGeneration: 'Video generation', gameDesign: 'Game design', audioDesign: 'Audio design', webPrototype: 'Web prototype', standardTask: 'Standard task', designTask: 'Design task', type: 'Design type', category: 'Design category', unavailable: 'Unavailable', previousExamples: 'View previous examples', nextExamples: 'View next examples',
     carouselHint: 'Drag, scroll or use arrow keys to browse. Click to preview a template.',
     prototypeTemplateRequest: 'Create a web prototype using the files and assets in the selected “{{name}}” template bundle.', pptxTemplateRequest: 'Create a PPTX presentation using the files and assets in the selected “{{name}}” template bundle.', templateStyle: 'Template style and requirements: ',
@@ -548,8 +555,8 @@ export default {
     renderRetry: 'Retry rendering',
     renderEmpty: '(no text to show)',
     creationDraftKept: 'The conversation wasn’t created. Your text and attachments have been kept.',
-    creationFailedHint: 'Your text and attachments are preserved. If delivery is uncertain, check pending submissions above before resending.',
-    returnToDraft: 'Return to draft',
+    creationFailedHint: 'Your draft is saved.',
+    returnToDraft: 'Edit draft',
     retry: 'Retry',
     delete: 'Delete session',
     thought: 'Reasoning',
@@ -840,6 +847,9 @@ export default {
     },
   },
   capabilities: {
+    replyInProgress: 'You can change these settings when the reply finishes or after you stop it.',
+    applyingSettings: 'Settings are being applied. You can edit them when this finishes.',
+    busySettings: 'You can change these settings when the current action finishes.',
     owner: 'From {{name}}',
     designSkipped: 'Design capability is unavailable: the task was created without image generation tools.',
     rules: { label: 'Rules', team: 'Team rules', personal: 'Personal rules', required: 'Required', search: 'Search rule names or content', empty: 'No rules yet. Add some in the rule library.', manage: 'Manage rules' },

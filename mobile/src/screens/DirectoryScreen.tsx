@@ -16,6 +16,7 @@ import React, {
 } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   StyleSheet,
   Text,
@@ -47,6 +48,19 @@ import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { t } from '../i18n';
+import {
+  listProjects,
+  projectsErrorCode,
+  projectsErrorText,
+  type Project,
+} from '../api/projects';
+import { createNewProject } from '../store/projects';
+import {
+  readLocations,
+  rememberLocation,
+  type TaskLocation,
+} from '../store/recent-locations';
+import { showToast } from '../ui/toast';
 
 const log = createLogger('directory-screen');
 
@@ -57,7 +71,11 @@ export interface DirectoryScreenProps {
   machineId: string;
   onBack(): void;
   /** 选定目录的绝对路径 */
-  onPick(path: string): void;
+  onPick(
+    path: string,
+    project?: { id: string; cwd: string; name: string },
+  ): void;
+  accountKey?: string;
   /**
    * 页头标题。
    *
@@ -93,35 +111,64 @@ export function expandHome(value: string, home: string | undefined): string {
 function DirectoryRow({
   entry,
   onPress,
+  onAdd,
 }: {
   entry: DirectoryChoice;
   onPress(): void;
+  onAdd?: () => void;
 }): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
 
   return (
-    <HapticPressable
-      testID={`directory-row-${entry.path}`}
-      accessibilityRole="button"
-      accessibilityLabel={
-        entry.home ? t('api.homeEntry', { name: entry.name }) : entry.name
-      }
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-    >
-      <Icon name="folder" size={15} color={theme.color.textMuted} />
-      <Text numberOfLines={1} style={styles.rowName}>
-        {entry.name}
-      </Text>
-      <Icon name="chevron-right" size={11} color={theme.color.textFaint} />
-    </HapticPressable>
+    <View style={styles.dirRow}>
+      <HapticPressable
+        testID={`directory-row-${entry.path}`}
+        accessibilityRole="button"
+        accessibilityLabel={
+          entry.home ? t('api.homeEntry', { name: entry.name }) : entry.name
+        }
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.row,
+          styles.grow,
+          pressed && styles.rowPressed,
+        ]}
+      >
+        <Icon name="folder" size={15} color={theme.color.textMuted} />
+        <Text numberOfLines={1} style={styles.rowName}>
+          {entry.name}
+        </Text>
+      </HapticPressable>
+      {onAdd ? (
+        <HapticPressable
+          iconFeedback
+          accessibilityRole="button"
+          accessibilityLabel={t('vx.addProject') + ' ' + entry.name}
+          testID={'directory-add-' + entry.path}
+          onPress={onAdd}
+          style={styles.actionIcon}
+        >
+          <Icon name="plus" size={18} strokeWidth={1.4} color={theme.color.textFaint} />
+        </HapticPressable>
+      ) : null}
+      <HapticPressable
+        iconFeedback
+        accessibilityRole="button"
+        accessibilityLabel={entry.name}
+        onPress={onPress}
+        style={styles.actionIcon}
+      >
+        <Icon name="chevron-right" size={12} color={theme.color.textFaint} />
+      </HapticPressable>
+    </View>
   );
 }
 
 export function DirectoryScreen({
   machineId,
   onBack,
+  accountKey,
   onPick,
   title,
   backLabel,
@@ -130,7 +177,34 @@ export function DirectoryScreen({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
-
+  const historyKey =
+    target === 'workdir' && accountKey && machineId
+      ? 'task.locations.v1:' + JSON.stringify([accountKey, machineId])
+      : '';
+  const [view, setView] = useState<'browse' | 'projects' | 'recent'>(
+    historyKey ? 'recent' : 'browse',
+  );
+  const [recents, setRecents] = useState<TaskLocation[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selected, setSelected] = useState<TaskLocation | null>(null);
+  const [projectsPending, setProjectsPending] = useState(false);
+  const [projectsError, setProjectsError] = useState('');
+  const creating = useRef(false);
+  useEffect(() => {
+    if (!historyKey) return;
+    let live = true;
+    readLocations(historyKey)
+      .catch(() => [])
+      .then(items => {
+        if (!live) return;
+        setRecents(items);
+        if (!items.length)
+          setView(current => (current === 'recent' ? 'browse' : current));
+      });
+    return () => {
+      live = false;
+    };
+  }, [historyKey]);
   const { devices } = useDevices();
   const deviceName = useMemo(() => {
     const found = devices.find(item => item.machineId === machineId);
@@ -237,18 +311,70 @@ export function DirectoryScreen({
   }, [load, machineId]);
 
   const homePath = useMemo(() => roots.find(root => root.home)?.path, [roots]);
+  const showProjects = async (focus?: Project) => {
+    const runtime = runtimeRef.current;
+    if (!runtime) return;
+    setView('projects');
+    setSelected(focus ?? null);
+    setProjectsError('');
+    setProjectsPending(true);
+    if (focus) setProjects([focus]);
+    const run = ++projectSeq.current;
+    try {
+      await ensureConnected(runtime);
+      const all = await listProjects(runtime.client);
+      if (runtime === runtimeRef.current && run === projectSeq.current)
+        setProjects(
+          focus ? [focus, ...all.filter(p => p.id !== focus.id)] : all,
+        );
+    } catch (e) {
+      if (runtime === runtimeRef.current && run === projectSeq.current)
+        setProjectsError(projectsErrorText(projectsErrorCode(e)));
+    } finally {
+      if (runtime === runtimeRef.current && run === projectSeq.current)
+        setProjectsPending(false);
+    }
+  };
+  const projectSeq = useRef(0);
+  const addProject = (entry: DirectoryChoice) =>
+    Alert.alert(t('newTask.addDirectoryProject'), entry.path, [
+      { text: t('api.cancel'), style: 'cancel' },
+      {
+        text: t('vx.addProject'),
+        onPress: async () => {
+          const runtime = runtimeRef.current;
+          if (!runtime || creating.current) return;
+          creating.current = true;
+          try {
+            const project = await createNewProject(
+              machineId,
+              entry.name,
+              entry.path,
+            );
+            if (runtime === runtimeRef.current) await showProjects(project);
+          } catch (e) {
+            if (runtime === runtimeRef.current)
+              showToast(projectsErrorText(projectsErrorCode(e)));
+          } finally {
+            creating.current = false;
+          }
+        },
+      },
+    ]);
 
   const openPath = useCallback(
     (path: string) => {
+      setView('browse');
+      setSelected(null);
       load({ path, offset: FIRST_OFFSET }).catch(() => undefined);
     },
     [load],
   );
 
   const openTyped = useCallback(() => {
-    const target = expandHome(pathInput, homePath);
-    if (!target) return;
-    openPath(target);
+    const nextPath = expandHome(pathInput, homePath);
+    if (!nextPath) return;
+    openPath(nextPath);
   }, [openPath, homePath, pathInput]);
 
   const loadMore = useCallback(() => {
@@ -277,13 +403,35 @@ export function DirectoryScreen({
   const landed =
     page !== null && !loading && expandHome(pathInput, homePath) === page.path;
 
-  const hint = error
-    ? error.text
-    : landed
-    ? target === 'newProject'
-      ? t('api.canUseAsProject')
-      : t('api.canUseAsWorkdir')
-    : t('api.notOpened');
+  const canPick = view === 'browse' ? landed : Boolean(selected);
+  const confirmText =
+    view === 'projects' || (view === 'recent' && selected?.id)
+      ? t('vx.chooseProject')
+      : t('vx.chooseFolder');
+  const confirm = () => {
+    if (!canPick) return;
+    const item =
+      view === 'browse' && page
+        ? {
+            cwd: page.path,
+            name: page.path.split(/[\\/]/).filter(Boolean).pop() || page.path,
+          }
+        : selected;
+    if (!item) return;
+    const location: TaskLocation = {
+      cwd: item.cwd,
+      name: item.name,
+      ...('id' in item && item.id ? { id: item.id } : {}),
+    };
+    if (historyKey)
+      rememberLocation(historyKey, recents, location).catch(() => undefined);
+    onPick(
+      location.cwd,
+      location.id
+        ? { id: location.id, name: location.name, cwd: location.cwd }
+        : undefined,
+    );
+  };
 
   return (
     <View style={styles.screen}>
@@ -341,28 +489,38 @@ export function DirectoryScreen({
         style={styles.roots}
         contentContainerStyle={styles.rootsContent}
         ListHeaderComponent={
-          <HapticPressable
-            testID="directory-parent"
-            accessibilityRole="button"
-            accessibilityLabel={t('api.up')}
-            accessibilityState={{ disabled: loading || !page?.parent }}
-            disabled={loading || !page?.parent}
-            onPress={() => {
-              if (!loading && page?.parent) openPath(page.parent);
-            }}
-            style={({ pressed }) => [
-              styles.root,
-              styles.parentRoot,
-              (loading || !page?.parent) && styles.parentDisabled,
-              pressed && styles.rootPressed,
-            ]}
-          >
-            <Icon name="chevron-left" size={14} color={theme.color.textMuted} />
-            <Text style={styles.rootText}>{t('api.up')}</Text>
-          </HapticPressable>
+          target === 'workdir' ? (
+            <View style={styles.tabs}>
+              {(['projects', 'recent'] as const).map(tab => (
+                <HapticPressable
+                  key={tab}
+                  testID={'directory-tab-' + tab}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: view === tab }}
+                  onPress={() => {
+                    if (tab === 'projects') showProjects().catch(() => undefined);
+                    else {
+                      setView(tab);
+                      setSelected(null);
+                    }
+                  }}
+                  style={[styles.root, view === tab && styles.rootActive]}
+                >
+                  <Text style={styles.rootText}>
+                    {t(
+                      tab === 'projects'
+                        ? 'newTask.myProjects'
+                        : 'newTask.recentLocations',
+                    )}
+                  </Text>
+                </HapticPressable>
+              ))}
+              <View style={styles.divider} />
+            </View>
+          ) : null
         }
         renderItem={({ item }) => {
-          const active = page?.path === item.path;
+          const active = view === 'browse' && page?.path === item.path;
           return (
             <HapticPressable
               testID={`directory-root-${item.path}`}
@@ -385,7 +543,60 @@ export function DirectoryScreen({
 
       <View style={styles.listWrap}>
         <View style={styles.list}>
-          {loading ? (
+          {view !== 'browse' ? (
+            <FlatList<TaskLocation>
+              key={view + (view === 'projects' ? projects[0]?.id ?? '' : '')}
+              data={view === 'projects' ? projects : recents}
+              keyExtractor={x => x.id || x.cwd}
+              ListHeaderComponent={
+                view === 'projects' && projectsError ? (
+                  <Text style={styles.emptyText}>{projectsError}</Text>
+                ) : null
+              }
+              ListEmptyComponent={
+                view === 'projects' && projectsPending ? (
+                  <ActivityIndicator />
+                ) : (
+                  <View style={[styles.empty, styles.emptyWithoutParentRow]}>
+                    <Text style={styles.emptyTitle}>{t('newTask.noLocations')}</Text>
+                  </View>
+                )
+              }
+              renderItem={({ item }) => {
+                const checked =
+                  selected?.cwd === item.cwd && selected?.id === item.id;
+                const disabled = 'missing' in item && item.missing === true;
+                return (
+                  <HapticPressable
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked, disabled }}
+                    disabled={disabled}
+                    onPress={() => setSelected(item)}
+                    style={[styles.row, checked && styles.rootActive]}
+                  >
+                    <Icon
+                      name={item.id ? 'folder-kanban' : 'folder'}
+                      size={16}
+                      color={theme.color.textMuted}
+                    />
+                    <View style={styles.grow}>
+                      <Text numberOfLines={1} style={styles.rowName}>
+                        {item.name}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        ellipsizeMode="middle"
+                        style={styles.locationPath}
+                      >
+                        {item.cwd}
+                      </Text>
+                    </View>
+                    <Text style={styles.rootText}>{checked ? '◉' : '○'}</Text>
+                  </HapticPressable>
+                );
+              }}
+            />
+          ) : loading ? (
             <View testID="directory-loading" style={styles.skeleton}>
               {[0, 1, 2].map(index => (
                 <View key={index} style={styles.skeletonRow}>
@@ -413,16 +624,6 @@ export function DirectoryScreen({
                 <Text style={styles.retryText}>{t('api.retry')}</Text>
               </HapticPressable>
             </View>
-          ) : page && page.entries.length === 0 ? (
-            <View testID="directory-empty" style={styles.empty}>
-              <View style={styles.emptyIcon}>
-                <Icon name="folder" size={17} color={theme.color.textMuted} />
-              </View>
-              <Text style={styles.emptyTitle}>{t('api.noSubfolders')}</Text>
-              <Text style={styles.emptyText}>
-                {t('vx.canUseCurrent')}
-              </Text>
-            </View>
           ) : page ? (
             <FlatList
               testID="directory-list"
@@ -432,6 +633,31 @@ export function DirectoryScreen({
               keyboardShouldPersistTaps="handled"
               onEndReached={loadMore}
               onEndReachedThreshold={0.4}
+              ListHeaderComponent={
+                page.parent ? (
+                  <HapticPressable
+                    accessibilityRole="button"
+                    testID="directory-parent"
+                    disabled={loading}
+                    onPress={() => {
+                      if (page.parent) openPath(page.parent);
+                    }}
+                    style={styles.row}
+                  >
+                    <Icon
+                      name="chevron-left"
+                      size={14}
+                      color={theme.color.textMuted}
+                    />
+                    <Text style={styles.rowName}>{t('api.up')}</Text>
+                  </HapticPressable>
+                ) : null
+              }
+              ListEmptyComponent={
+                <View testID="directory-empty" style={styles.empty}>
+                  <Text style={styles.emptyTitle}>{t('api.noSubfolders')}</Text>
+                </View>
+              }
               ListFooterComponent={
                 loadingMore ? (
                   <View testID="directory-loading-more" style={styles.more}>
@@ -460,6 +686,9 @@ export function DirectoryScreen({
               renderItem={({ item }) => (
                 <DirectoryRow
                   entry={item}
+                  onAdd={
+                    target === 'workdir' ? () => addProject(item) : undefined
+                  }
                   onPress={() => openPath(item.path)}
                 />
               )}
@@ -470,9 +699,6 @@ export function DirectoryScreen({
 
       {/* 底部固定区：导航栏让位由 App 根容器统一处理 */}
       <View style={styles.footer}>
-        <Text style={styles.hint} testID="directory-hint">
-          {hint}
-        </Text>
         <View style={styles.footerRow}>
           <HapticPressable
             accessibilityRole="button"
@@ -485,29 +711,27 @@ export function DirectoryScreen({
           <HapticPressable
             testID="directory-confirm"
             accessibilityRole="button"
-            accessibilityLabel={t('vx.chooseFolder')}
-            accessibilityState={{ disabled: !landed }}
-            disabled={!landed}
-            onPress={() => {
-              if (page) onPick(page.path);
-            }}
+            accessibilityLabel={confirmText}
+            accessibilityState={{ disabled: !canPick }}
+            disabled={!canPick}
+            onPress={confirm}
             style={({ pressed }) => [
               styles.confirm,
-              !landed && styles.confirmDisabled,
-              pressed && landed && styles.confirmPressed,
+              !canPick && styles.confirmDisabled,
+              pressed && canPick && styles.confirmPressed,
             ]}
           >
             <Text
-              style={[styles.confirmText, !landed && styles.confirmTextIdle]}
+              style={[styles.confirmText, !canPick && styles.confirmTextIdle]}
             >
-              {t('vx.chooseFolder')}
+              {confirmText}
             </Text>
             <Icon
               name="check"
               size={12}
               strokeWidth={2}
               color={
-                landed ? theme.color.primaryForeground : theme.color.textMuted
+                canPick ? theme.color.primaryForeground : styles.confirmTextIdle.color
               }
             />
           </HapticPressable>
@@ -520,6 +744,25 @@ export function DirectoryScreen({
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.color.bg },
+    grow: { flex: 1, minWidth: 0 },
+    locationPath: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+      textAlign: 'left',
+    },
+    dirRow: { flexDirection: 'row', alignItems: 'center' },
+    tabs: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    divider: {
+      width: 1,
+      height: 18,
+      backgroundColor: theme.color.borderStrong,
+    },
+    actionIcon: {
+      minWidth: 40,
+      minHeight: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
 
     pressed: { opacity: 0.85 },
     headerDevice: {
@@ -670,6 +913,10 @@ const makeStyles = (theme: Theme) =>
       justifyContent: 'center',
       backgroundColor: theme.color.cardPressed,
     },
+    // 项目和最近使用没有「返回上一层」行，留出等高空间以对齐空目录提示。
+    emptyWithoutParentRow: {
+      marginTop: theme.typography.listTitle.lineHeight + 2 * (theme.space.gap - 1),
+    },
     emptyTitle: {
       marginBottom: theme.space.xs,
       ...theme.typography.listTitle,
@@ -738,12 +985,12 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.primary,
     },
     confirmPressed: { opacity: 0.88 },
-    confirmDisabled: { backgroundColor: theme.color.bgPressed },
+    confirmDisabled: { backgroundColor: theme.mode === 'dark' ? '#303030' : '#e6e6e6' },
     confirmText: {
       ...theme.typography.label,
       color: theme.color.primaryForeground,
     },
-    confirmTextIdle: { color: theme.color.textMuted },
+    confirmTextIdle: { color: theme.mode === 'dark' ? '#969696' : '#808080' },
   });
 
 export default DirectoryScreen;

@@ -1,10 +1,16 @@
 // [INPUT]: 依赖设计资源桥接的路径白名单与 base 拼接。
-// [OUTPUT]: 验证只代理 catalog JSON/ZIP、保留 base 前缀与查询参数。
+// [OUTPUT]: 验证只代理 catalog JSON/ZIP、保留 base 前缀与查询参数，并区分签发或配置返回的 401 和 403。
 // [POS]: 设计资源桥接的边界回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
-import "testing"
+import (
+	"errors"
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"net/http"
+	"testing"
+)
 
 func TestDesignBridgeAllowsOnlyCatalogJSONAndZIP(t *testing.T) {
 	allowed := []string{
@@ -73,6 +79,23 @@ func TestDesignErrorCodesDoNotLeakUpstream(t *testing.T) {
 	for status, code := range cases {
 		if got := designErrorCode(statusCode(status)); got != code {
 			t.Errorf("status %d: got %s want %s", status, got, code)
+		}
+	}
+}
+
+func TestDesignRPCDistinguishesSignInAndPermission(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		reason string
+	}{
+		{controlplane.ErrDesignUnauthorized, "design_unauthorized"},
+		{controlplane.ErrDesignForbidden, "design_forbidden"},
+		{&controlplane.Error{Status: http.StatusForbidden}, "design_forbidden"},
+		{&controlplane.Error{Status: http.StatusUnauthorized}, "design_unauthorized"},
+	} {
+		var rpc *jsonrpc.Error
+		if !errors.As(designRPCError(tc.err), &rpc) || rpc.Data.(map[string]any)["reason"] != tc.reason {
+			t.Errorf("expected %s, got %#v", tc.reason, rpc)
 		}
 	}
 }

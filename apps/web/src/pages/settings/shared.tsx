@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库、会话连接状态、宿主路径入口与统一错误提示。
- * [OUTPUT]: 导出配置加载 hook（按界面语言本地化）、加载提示、单类目录刷新入口、重启提示与可复制的路径行。
- * [POS]: 设置分区的共享交互；运行时就绪后读取配置；手动刷新失败交给共享通知。
+ * [OUTPUT]: 导出账号目录管理入口、配置加载 hook（按界面语言本地化）、加载提示、单类目录刷新入口、重启提示与可复制的路径行。
+ * [POS]: 设置分区的共享交互；区分正在连接与连接失败，运行时就绪后读取配置；手动刷新失败交给共享通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -16,7 +16,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings } from '@/features/settings/store'
 import { localizeConfig } from '@/features/settings/localized'
 import { useSessions } from '@/features/sessions/store'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { errorMessage } from '@/shared/errors'
 
@@ -24,6 +24,7 @@ import { errorMessage } from '@/shared/errors'
 export function useSettingsData() {
   const { i18n } = useTranslation()
   const ready = useSessions((s) => s.ready)
+  const connectError = useSessions((s) => s.connectError)
   const config = useSettings((s) => s.config)
   const loading = useSettings((s) => s.loading)
   const error = useSettings((s) => s.error)
@@ -31,7 +32,18 @@ export function useSettingsData() {
   useEffect(() => {
     if (ready && !config && !loading && !error) void load()
   }, [ready, config, loading, error, load])
-  return { config: config && localizeConfig(config, i18n.language), loading: loading || (!ready && !config), error }
+  const catalogReadOnly = windowTarget?.()?.transport === 'relay' && config?.accountResourceWrites !== true
+  return { catalogReadOnly, config: config && localizeConfig(config, i18n.language), loading: !ready ? !config && !connectError : loading, error: !ready && connectError ? connectError : error }
+}
+
+/** 设备保留本机默认开关，账号目录编辑交给当前登录用户的主窗口。 */
+export function ManageInMain({ section }: { section: 'models' | 'rules' | 'skills' | 'experts' | 'tools' }) {
+  const { t } = useTranslation()
+  const settings = host.applicationSettings
+  if (!settings) return null
+  return <Button variant="outline" size="sm" onClick={() => void settings.open(section).catch(notifyError)}>
+    {t('settings.resources.manageInMain', { section: t('settings.sections.' + section) })}
+  </Button>
 }
 
 /** 配置改完提示重启引擎 */

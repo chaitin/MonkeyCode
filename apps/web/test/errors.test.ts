@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
- * [OUTPUT]: 验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
+ * [OUTPUT]: 设计素材拒绝签发时保留资源 ID 并翻译原因。知识库详情 403 显示设备访问指引。验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
  * [POS]: 界面错误文案的集成回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -38,11 +38,37 @@ test('provider details unwrap nested gateway messages without rewriting or guess
 })
 
 test('remote size and configuration conflicts use localized actionable messages', () => {
+  assert.equal(errors.friendlyError({ message: 'Invalid params', data: { reason: 'media_model_not_configured', submitted: false } }, t), zhCN.errors.codes.media_model_not_configured)
+  assert.equal(errors.friendlyError(new Error('design_tool_unavailable'), t), zhCN.errors.codes.design_tool_unavailable)
+  const imageFailure = { schemaVersion: 1, error: 'image_processing_unavailable', executor: 'design_image', retryable: false, reason: 'unsupported_cpu', submitted: false }
+  assert.equal(errors.friendlyError({ data: { imageFailure } }, t), zhCN.imageProcessing.unsupported_cpu)
   assert.match(errors.friendlyError({ message: 'Invalid params', data: { reason: 'model_unavailable' } }, t), /刷新模型列表/)
   for (const code of ['remote_request_too_large', 'interaction_answer_too_large', 'configuration_conflict', 'configuration_version_required']) {
     const displayed = errors.friendlyError({ message: 'Invalid params', data: { reason: code } }, t)
     assert.notEqual(displayed, code)
     assert.ok(/[\u4e00-\u9fff]/.test(displayed))
+  }
+})
+
+test('设计素材签发拒绝显示准确原因，创建失败时保留资源名称', () => {
+  for (const [code, key] of [['design_forbidden', 'permissions'], ['design_unauthorized', 'unauthorized']] as const) {
+    const expected = zhCN.design.resourceFailure[key]
+    assert.equal(errors.friendlyError(code, t), expected)
+    const failure = { message: 'Invalid params', data: { reason: `所选模板「example」准备失败，请重试或重新选择：${code}` } }
+    assert.equal(errors.friendlyError(failure, t), `所选模板「example」准备失败。${expected}。`)
+  }
+})
+
+test('知识库详情 403 在即时错误和恢复记录中说明设备访问限制', () => {
+  const url = 'https://kb.example.test/api/v1/kb/18ba59d8-3142-47b4-a190-486f170dd8b3'
+  const denied = `GET ${url}: HTTP 403`
+  for (const failure of [new Error(denied), { message: 'Internal error', data: { details: denied } }]) {
+    assert.equal(errors.friendlyError(failure, t), zhCN.settings.knowledgeBases.selectionDenied)
+  }
+  const prefixed = denied.replace('/api/', '/team/monkeyai/api/')
+  assert.equal(errors.friendlyError(prefixed, t), zhCN.settings.knowledgeBases.selectionDenied)
+  for (const other of [`GET ${url}: HTTP 500`, `POST ${url}: HTTP 403`, `GET ${url}/documents: HTTP 403`]) {
+    assert.equal(errors.friendlyError(other, t), other)
   }
 })
 

@@ -4,7 +4,11 @@
  * [POS]: 手机配对的结果层；会话与轮询由 usePhonePairing 持有，二维码内容已归一成 monkeyai-mobile:// 形式，步骤结构来自 PhonePairingPanel。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Switch } from '@monkeyai/ui/components/switch'
+import { host, windowTarget } from '@/services/host'
+import { notifyError } from '@/shared/notify-error'
+import { useAuth } from '@/entities/account/store'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AlertCircleIcon, Cancel01Icon, CheckmarkCircle02Icon, Clock01Icon } from '@hugeicons/core-free-icons'
@@ -23,10 +27,18 @@ const DONE_MS = 10_000
 /** 弹窗里二维码位的边长，和卡片相比大一点，方便手机对焦。 */
 const QR_SIZE = 144
 
-export function PhonePairingDialog({ phase, session, device, onApprove, onClose }: {
+async function remoteMode(): Promise<'none' | 'choice' | 'automatic'> {
+  if (!useAuth.getState().account || host.kind !== 'electron' || windowTarget?.()?.transport === 'relay') return 'none'
+  const [directory, local] = await Promise.all([host.devices.list(), host.remoteAccess.status()])
+  if (!directory.supported || !local.supported || local.device?.enabled !== false || local.phase !== 'disabled') return 'none'
+  return directory.devices.some(d => d.target.transport === 'relay' && d.executionSupported && d.compatible && d.status === 'online' && d.accessState === 'enabled') ? 'choice' : 'automatic'
+}
+
+export function PhonePairingDialog({ phase, session, device, deviceName, onApprove, onClose }: {
   phase: PairingPhase
   session: PairingSession | null
   device: string
+  deviceName?: string
   onApprove(code: string): Promise<void>
   onClose(): void
 }) {
@@ -37,21 +49,58 @@ export function PhonePairingDialog({ phase, session, device, onApprove, onClose 
   const [failure, setFailure] = useState('')
   // 向导第二步只在用户确认已安装后展开；未展开时右侧仍是下载码。
   const [installed, setInstalled] = useState(false)
+  const [offer, setOffer] = useState<'none'|'choice'|'automatic'>('none')
+  const [optIn, setOptIn] = useState(true)
+  const authorizedPair = useRef('')
+  const [remoteResult, setRemoteResult] = useState<'idle'|'opening'|'opened'>('idle')
+  const alive = useRef(false)
+  useEffect(() => {
+    alive.current = true
+    let cancelled = false
+    let revision = 0
+    const refresh = () => {
+      const run = ++revision
+      void remoteMode().then(value => { if (!cancelled && run === revision) setOffer(value) })
+        .catch(() => { if (!cancelled && run === revision) setOffer('none') })
+    }
+    refresh()
+    const stop = host.kind === 'electron' ? host.remoteAccess.onChanged(refresh) : undefined
+    return () => { cancelled = true; alive.current = false; stop?.() }
+  }, [installed])
+  useEffect(() => {
+    if (phase !== 'done' || !session || authorizedPair.current !== session.pairingId) return
+    authorizedPair.current = ''
+    setRemoteResult('opening')
+    const owner = useAuth.getState().account
+    void remoteMode().then(async mode => {
+      const current = useAuth.getState().account
+      if (mode !== 'none' && alive.current && owner && current?.id === owner.id && current?.server.url === owner.server.url) {
+        const result = await host.remoteAccess.setEnabled(true)
+        if (result.device?.enabled === true) {
+          if (alive.current) setRemoteResult('opened')
+          return
+        }
+      }
+      if (alive.current) setRemoteResult('idle')
+    }).catch(error => { if (alive.current) { setRemoteResult('idle'); notifyError(error) } })
+  }, [phase,session])
 
   // 成功提示不要求用户手动关闭；停留 10 秒后自动收起。
   useEffect(() => {
-    if (phase !== 'done') return
+    if (phase !== 'done' || remoteResult === 'opening') return
     const timer = setTimeout(onClose, DONE_MS)
     return () => clearTimeout(timer)
-  }, [phase, onClose])
+  }, [phase, onClose, remoteResult])
 
   const submit = async (value = code) => {
     if (approving || phase !== 'joined' || !USER_CODE.test(value)) return
     setApproving(true)
     setFailure('')
+    authorizedPair.current = (offer === 'automatic' || (offer === 'choice' && optIn)) && session ? session.pairingId : ''
     try {
       await onApprove(value)
     } catch (error) {
+      authorizedPair.current = ''
       setCode('')
       setFailure(errorMessage(error))
     } finally {
@@ -85,6 +134,10 @@ export function PhonePairingDialog({ phase, session, device, onApprove, onClose 
             step={pairingWizard ? (installed ? 'signin' : 'download') : undefined}
             onInstalled={pairingWizard ? () => setInstalled(true) : undefined}
             lockedHeight
+            signInOption={offer === 'automatic' ? <p className="mt-2 text-xs text-muted-foreground">{t('settings.pairing.autoRemoteAfter')}</p> : offer === 'choice' && (installed || !pairingWizard) ? <label className="mt-3 flex items-center gap-2 text-xs">
+              <Switch checked={optIn} onCheckedChange={setOptIn} aria-label={t('settings.pairing.enableRemoteAfter')} />
+              {t('settings.pairing.enableRemoteAfter')}
+            </label> : null}
           />
         )}
         {phase === 'joined' && <form id={`${codeId}-form`} className="space-y-4" onSubmit={event => { event.preventDefault(); void submit() }}>
@@ -100,7 +153,11 @@ export function PhonePairingDialog({ phase, session, device, onApprove, onClose 
         {phase === 'approved' && <div role="status" className="flex min-h-40 flex-col items-center justify-center gap-3 text-center"><Spinner className="size-6 text-muted-foreground" /><p>{t('settings.pairing.waitingPhone')}</p></div>}
         {(phase === 'done' || failed) && <div role={phase === 'done' ? 'status' : 'alert'} className="flex min-h-40 flex-col items-center justify-center gap-3 text-center">
           <HugeiconsIcon icon={phase === 'done' ? CheckmarkCircle02Icon : phase === 'expired' ? Clock01Icon : AlertCircleIcon} size={36} className={phase === 'done' ? 'text-primary-text' : 'text-muted-foreground'} />
-          <p className="font-medium">{t(`settings.pairing.${phase === 'done' ? 'doneTitle' : phase === 'expired' ? 'expiredTitle' : 'failedTitle'}`)}</p>
+          <p className="font-medium">{phase === 'done'
+            ? t(deviceName
+              ? (remoteResult === 'opened' ? 'settings.pairing.doneRemoteOpenedNamed' : 'settings.pairing.doneTitleNamed')
+              : (remoteResult === 'opened' ? 'settings.pairing.doneRemoteOpened' : 'settings.pairing.doneTitle'), { deviceName })
+            : t(phase === 'expired' ? 'settings.pairing.expiredTitle' : 'settings.pairing.failedTitle')}</p>
           {failed && <p className="text-sm leading-relaxed text-muted-foreground">{t(`settings.pairing.${phase === 'expired' ? 'expired' : 'denied'}`)}</p>}
         </div>}
         {phase === 'joined' && <DialogFooter>

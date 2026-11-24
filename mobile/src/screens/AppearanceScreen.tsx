@@ -291,10 +291,10 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
     </SettingsPage>
   );
 }
-const makeStyles = (t: Theme) =>
+const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    choices: { flexDirection: 'row', gap: t.space.sm },
-    choice: { flex: 1, minWidth: 0, paddingHorizontal: t.space.xs },
+    choices: { flexDirection: 'row', gap: theme.space.sm },
+    choice: { flex: 1, minWidth: 0, paddingHorizontal: theme.space.xs },
     modeChoice: {
       flex: 1,
       minWidth: 0,
@@ -303,36 +303,36 @@ const makeStyles = (t: Theme) =>
       alignItems: 'stretch',
       paddingHorizontal: 0,
       paddingVertical: 0,
-      paddingBottom: t.space.xs,
+      paddingBottom: theme.space.xs,
       gap: 6,
     },
     modeFrame: {
       alignSelf: 'stretch',
-      borderRadius: t.radius.lg,
+      borderRadius: theme.radius.lg,
       borderWidth: 0,
       padding: 3.5,
     },
     thumb: {
       flexDirection: 'row',
-      height: 74 * t.scale,
-      borderRadius: t.radius.lg / 2,
+      height: 74 * theme.scale,
+      borderRadius: theme.radius.lg / 2,
       overflow: 'hidden',
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: t.color.border,
+      borderColor: theme.color.border,
     },
     thumbHalf: { flex: 1, padding: 8, gap: 6 },
     thumbBar: { height: 3, width: '45%', borderRadius: 2, opacity: 0.7 },
     thumbBlock: { flex: 1, borderRadius: 4 },
     modeText: {
-      ...t.typography.description,
-      color: t.color.textMuted,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
       textAlign: 'center',
     },
-    modeTextActive: { color: t.color.text, ...t.typography.emphasis },
+    modeTextActive: { color: theme.color.text, ...theme.typography.emphasis },
     colors: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      rowGap: t.space.xs,
+      rowGap: theme.space.xs,
     },
     swatchButton: {
       width: '25%',
@@ -345,28 +345,32 @@ const makeStyles = (t: Theme) =>
     },
     // 直径比之前大一点：去掉文字后色块就是唯一视觉信息，太小不好认。
     swatch: { width: 32, height: 32, borderRadius: 16 },
-    selected: { backgroundColor: t.color.selected },
-    actions: { flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm },
-    background: { width: '100%', height: 100, borderRadius: t.radius.md },
+    selected: { backgroundColor: theme.color.selected },
+    actions: {
+      flexDirection: 'row',
+      gap: theme.space.sm,
+      marginTop: theme.space.sm,
+    },
+    background: { width: '100%', height: 100, borderRadius: theme.radius.md },
     backgroundPreview: {
-      backgroundColor: t.color.bg,
-      borderRadius: t.radius.md,
+      backgroundColor: theme.color.bg,
+      borderRadius: theme.radius.md,
       overflow: 'hidden',
     },
-    backgroundControl: { marginTop: t.space.md, gap: t.space.sm },
-    sliderTrack: { borderRadius: t.radius.pill },
-    sliderThumb: { borderRadius: t.radius.pill },
+    backgroundControl: { marginTop: theme.space.md, gap: theme.space.sm },
+    sliderTrack: { borderRadius: theme.radius.pill },
+    sliderThumb: { borderRadius: theme.radius.pill },
     backgroundLabel: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
     },
-    label: { ...t.typography.listTitle, color: t.color.text },
-    muted: { ...t.typography.description, color: t.color.textMuted },
+    label: { ...theme.typography.listTitle, color: theme.color.text },
+    muted: { ...theme.typography.description, color: theme.color.textMuted },
     note: {
-      margin: t.gutter,
-      ...t.typography.description,
-      color: t.color.textMuted,
+      margin: theme.gutter,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
     },
   });
 export default AppearanceScreen;

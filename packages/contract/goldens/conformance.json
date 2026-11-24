@@ -339,6 +339,20 @@
       }
     }
   },
+  "_monkeyai/environments/images": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
   "_monkeyai/environments/hosts": {
     "notObject": {
       "code": -32602,
@@ -1346,6 +1360,20 @@
       "code": -32602,
       "data": {
         "reason": "missing_target"
+      }
+    }
+  },
+  "_monkeyai/resources/preferences/change": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_change"
       }
     }
   },

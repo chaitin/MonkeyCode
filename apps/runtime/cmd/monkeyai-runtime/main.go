@@ -51,6 +51,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/app"
 	"github.com/chaitin/MonkeyAI/runtime/internal/host"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
+	"github.com/chaitin/MonkeyAI/runtime/internal/netdns"
 	"github.com/chaitin/MonkeyAI/runtime/internal/profilelock"
 	"github.com/chaitin/MonkeyAI/runtime/internal/serverhttp"
 )
@@ -67,6 +68,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: monkeyai-runtime serve|run|login|logout|status|setup|upgrade|uninstall|bundle-info|licenses|certificates|verify-certificate|version [flags]")
 		os.Exit(2)
 	}
+	// 鸿蒙上系统 /etc/resolv.conf 是只读旧文件，纯 Go 解析器只认它；宿主读出系统真正在用的
+	// DNS 服务器后经环境变量交过来。没有该变量时是空操作，其它平台行为不变。
+	// 不恢复：每个子命令都是一次性进程，退出时内核回收；恢复函数留给测试。
+	netdns.Install()
 	switch os.Args[1] {
 	case "serve":
 		os.Exit(serve(os.Args[2:]))

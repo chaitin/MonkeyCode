@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖模型协议、控制面 HTTP 客户端与文本脱敏。
+ * [INPUT]: 依赖模型协议、随包引擎版本、控制面 HTTP 客户端与文本脱敏。
  * [OUTPUT]: 提供模型目录查询、接入校验和最小试调用。
  * [POS]: 运行时的模型发现边界；凭据只用于当前请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -438,6 +438,7 @@ func TestModel(ctx context.Context, input TestInput) map[string]any {
 	target := UpstreamRequestURL(input.Protocol, input.BaseURL)
 	safe := controlplane.DiagnosticURL(target)
 	headers := headersFor(input.Input)
+	headers.Set("User-Agent", "ohmyagent "+models.BundledEngineVersion())
 	headers.Set("Content-Type", "application/json")
 	failure := func(reason, message string) map[string]any {
 		return map[string]any{"ok": false, "reason": reason, "message": message}

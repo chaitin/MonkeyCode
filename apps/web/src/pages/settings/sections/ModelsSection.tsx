@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的模型目录、账号身份、资源分组、模型专用条目与模型表单。
- * [OUTPUT]: 通过共享页头展示说明与操作；导出 ModelsSection，按身份、能力、归属与倍率展示模型目录，并提供个人模型创建、编辑、共享与删除入口。
+ * [OUTPUT]: 通过共享页头展示说明与操作；导出 ModelsSection，按身份、能力、归属与倍率展示模型目录；设备窗口只读目录，账号级编辑交给主窗口。
  * [POS]: 设置页的模型分区；首次同步失败展示目录未加载，账号恢复由工作台承接；新建成功后显示未筛选的个人目录，团队与收到的模型仅展示详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,19 +9,21 @@ import { useTranslation } from 'react-i18next'
 import { isChatModel } from '@monkeyai/protocol/models'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { modelConnectionError } from '@/features/auth/account-recovery'
+import { windowTarget } from '@/services/host'
 import { useAuth } from '@/entities/account/store'
 import { groupResources, modelKindUsage, modelProtocolLabel, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourcePage } from '../ResourceList'
-import { RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ManageInMain, RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ModelDialog } from './ModelDialog'
 import { ModelCatalogItem } from './ModelCatalogItem'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 
 export function ModelsSection() {
   const { t } = useTranslation()
+  const remote = windowTarget()?.transport === 'relay'
   const userId = useAuth((s) => s.account?.user.id)
   const { config, loading, error } = useSettingsData()
   const remove = useSettings((s) => s.deleteModel)
@@ -38,7 +40,12 @@ export function ModelsSection() {
   })), [config?.models.all, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
-  const actions = <><RefreshResources kind="model" /><ResourceCreateButton label={t('settings.models.addTitle')} disabled={!config?.models.status} onClick={() => setEditing({ id: null })} /></>
+  const actions = <>
+    <RefreshResources kind="model" />
+    {remote
+      ? <ManageInMain section="models" />
+      : <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!config?.models.status} onClick={() => setEditing({ id: null })} />}
+  </>
   if (loading && !config) return <ResourcePage section="models" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="models" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
   const { all, status } = config.models
@@ -64,10 +71,10 @@ export function ModelsSection() {
                 // 已支持的个人媒体模型使用独立表单；未知类型仍只读，不能当对话模型选用。
                 const chat = isChatModel(model)
                 const supported = chat || model.kind === 'image' && model.protocol === 'image_generation' || model.kind === 'video' && model.protocol === 'video_generation'
-                const editable = category === 'mine' && model.source === 'mine' && supported
+                const editable = !remote && category === 'mine' && model.source === 'mine' && supported
                 return <ModelCatalogItem key={model.id} model={model} category={category}
                   onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}
-                  actions={category === 'mine' && model.source === 'mine' && <ResourceActions name={model.display_name} onEdit={editable ? () => setEditing({ id: model.id }) : undefined} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
+                  actions={!remote && category === 'mine' && model.source === 'mine' && <ResourceActions name={model.display_name} onEdit={editable ? () => setEditing({ id: model.id }) : undefined} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
                 />
               })}
             </ResourceList>

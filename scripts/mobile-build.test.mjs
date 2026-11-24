@@ -99,9 +99,9 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // desktop 的 linux 目标跑在阿里云的 ubuntu-ci-runner 里；凭据由 runner 的 docker login 提供。
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
-  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'ios', 'ohos'])
-  // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；desktop 由 matrix 决定。
-  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}' }
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'desktop-mac-arm64', 'desktop-mac-x64', 'ios', 'ohos'])
+  // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；桌面端三个 job 都由 matrix 决定。
+  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}', 'desktop-mac-arm64': '${{ matrix.os }}', 'desktop-mac-x64': '${{ matrix.os }}' }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
     assert.deepEqual(job['runs-on'], runners[platform], `${platform} 的构建机器不符合预期`)
     if (platform === 'ohos') {
@@ -116,8 +116,8 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     assert.ok(!JSON.stringify({ ...workflow.env, ...job.env }).includes('ARTIFACTS_WEBDAV'))
     const uploads = job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV)
     assert.equal(uploads.length, 1)
-    // desktop 一台 job 覆盖四个平台，平台与架构来自 matrix。
-    const osPattern = platform === 'desktop'
+    // 桌面端（desktop 与两个 macOS job）的平台与架构来自 matrix。
+    const osPattern = platform.startsWith('desktop')
       ? /--os \$\{\{ matrix\.platform \}\} --arch \$\{\{ matrix\.arch \}\}/
       : new RegExp(`--os ${platform} --arch arm64`)
     assert.match(uploads[0].run, osPattern)
@@ -134,21 +134,25 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     }
   }
   const android = workflow.jobs.android
-  // 镜像构建，但 SDK/NDK/CMake 挂宿主机持久目录，避免每次重下 1–2 GB。
-  assert.match(android.container.image, /ubuntu-ci-runner/)
-  assert.ok(android.container.volumes.includes('/opt/android-sdk:/opt/android-sdk'))
-  assert.ok(android.container.volumes.includes('/opt/monkeyai-ci-cache:/ci-cache'))
+  // 与 ci.yml 的 Linux job 同一个镜像：SDK 与 Gradle 缓存在宿主机持久目录，挂进容器复用。
+  assert.equal(android.container.image, 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest')
+  assert.equal(android.container.options, '--init')
+  assert.deepEqual(android.container.volumes, ['/opt/android-sdk:/opt/android-sdk', '/opt/monkeyai-ci-cache:/ci-cache'])
+  // 容器每次重建，SDK 与 Gradle 缓存必须在挂载点上，否则释放包与依赖每次重下。
   assert.equal(android.env.ANDROID_HOME, '/opt/android-sdk')
   assert.equal(android.env.ANDROID_SDK_ROOT, '/opt/android-sdk')
   assert.equal(android.env.GRADLE_USER_HOME, '/ci-cache/gradle')
+  // 宿主机目录不存在时 Docker 会建一个 root 所有的空目录，容器用户写不进去：要先用 sudo 建好。
   const sdkDir = android.steps.find(step => step.name === '准备 Android 构建目录')
+  for (const dir of ['/opt/android-sdk', '/ci-cache/gradle']) assert.match(sdkDir.run, new RegExp(dir.replace(/[/\\]/g, '\\$&')))
   assert.match(sdkDir.run, /for dir in \/opt\/android-sdk \/ci-cache\/gradle/)
   assert.match(sdkDir.run, /sudo -n install -d -m 0775 "\$dir"/)
   assert.match(sdkDir.run, /sudo -n chown -R "\$\(id -u\):\$\(id -g\)" "\$dir"/)
-  const setupAndroid = android.steps.findIndex(step => step.uses?.startsWith('android-actions/setup-android@'))
-  assert.ok(android.steps.indexOf(sdkDir) < setupAndroid, 'SDK 挂载目录应在安装前准备好')
+  // 目录必须在 checkout 与 setup-android 之前建好：容器里 checkout 之后就轮不到这一步了。
+  assert.ok(android.steps.indexOf(sdkDir) < android.steps.findIndex(step => step.uses?.startsWith('actions/checkout@')), '构建目录要在 checkout 之前准备好')
+  assert.ok(android.steps.indexOf(sdkDir) < android.steps.findIndex(step => step.uses?.startsWith('android-actions/setup-android@')), 'SDK 挂载目录应在安装前准备好')
   // 预热步骤也会调 ./gradlew，按 assembleRelease 认真正的构建步骤。
-  const build = android.steps.find(step => step.run?.includes('assembleRelease'))
+  const build = android.steps.find(step => step.run?.includes('assembleRelease') && step.env?.APP_BUILD_MODE)
   assert.equal(build.env.APP_BUILD_MODE, 'prod')
   assert.equal(build.env.APP_VERSION, '${{ steps.version.outputs.version }}')
   assert.equal(build.env.APP_RELEASE_URL, "${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}")
@@ -160,14 +164,22 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // RN 0.84 固定 jvmToolchain(17)：CI 必须装 17，并禁止 Gradle 自动下载 JDK。
   const javaStep = android.steps.find(step => step.uses?.startsWith('actions/setup-java@'))
   assert.equal(javaStep.with['java-version'], '17')
-  // setup-java 自己下 temurin 只会走 GitHub release；CI 改为先从清华 Adoptium 镜像取、
-  // 核对 Adoptium 公布的 sha256，再以 jdkfile 交给 setup-java。
+  // setup-java 自己下 temurin 只会走 GitHub release；CI 改为按固定路径从清华 Adoptium
+  // 镜像取、核对写死的 sha256，再以 jdkfile 交给 setup-java。
   assert.equal(javaStep.with.distribution, 'jdkfile')
-  const jdkStep = android.steps.find(step => step.id === 'jdk')
-  assert.match(jdkStep.run, /architecture=x64&image_type=jdk&os=linux/)
-  assert.match(jdkStep.run, /mirrors\.tuna\.tsinghua\.edu\.cn\/Adoptium\/17\/jdk\/x64\/linux\//)
-  assert.match(jdkStep.run, /sha256sum -c -/)
   assert.equal(javaStep.with.jdkFile, '${{ steps.jdk.outputs.path }}')
+  const jdkStep = android.steps.find(step => step.id === 'jdk')
+  // 版本、文件名与摘要写死在 env 里：不在 CI 里现问 Adoptium API，latest 一发布而镜像
+  // 没跟上就会 404（17.0.21.1 那次就是这样）；Linux x64 归档，容器没有 Rosetta 问题。
+  assert.match(jdkStep.env.JDK_FILE, /^OpenJDK17U-jdk_x64_linux_hotspot_17\.\d+(?:\.\d+)*_\d+\.tar\.gz$/)
+  assert.match(jdkStep.env.JDK_SHA256, /^[a-f0-9]{64}$/)
+  assert.match(jdkStep.env.JDK_RELEASE, /^jdk-17\.\d+(?:\.\d+)*%2B\d+$/)
+  assert.match(jdkStep.run, /mirrors\.tuna\.tsinghua\.edu\.cn\/Adoptium\/17\/jdk\/x64\/linux\/\$JDK_FILE/)
+  // GNU 环境：sha256sum 核对摘要；镜像上没有这个文件时回退同版本的官方 release，
+  // 两条路径共用一个摘要，回退不会放宽校验。
+  assert.match(jdkStep.run, /echo "\$JDK_SHA256  \$archive" \| sha256sum -c -/)
+  assert.match(jdkStep.run, /github\.com\/adoptium\/temurin17-binaries\/releases\/download\/\$JDK_RELEASE\/\$JDK_FILE/)
+  assert.doesNotMatch(jdkStep.run, /api\.adoptium\.net|mapfile/)
   const gradleProperties = readFileSync(new URL('../mobile/android/gradle.properties', import.meta.url), 'utf8')
   assert.match(gradleProperties, /^org\.gradle\.java\.installations\.auto-download=false$/m)
 
@@ -242,6 +254,11 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(stage.run, /ditto -c -k/)
   assert.equal(ios.steps.find(step => step.name === '清理签名材料').if, '${{ always() }}')
   const ohos = workflow.jobs.ohos
+  // 鸿蒙等桌面端全部三个 job 结束：macOS 两个目标用 needs 串行，Windows / Linux 与它们并行。
+  assert.deepEqual(ohos.needs, ['desktop', 'desktop-mac-arm64', 'desktop-mac-x64'])
+  // 桌面端失败不阻塞鸿蒙出包：只拦取消，不再汇总 failure。
+  assert.match(ohos.if, /!contains\(needs\.\*\.result, 'cancelled'\)/)
+  assert.doesNotMatch(ohos.if, /'failure'/)
   assert.match(ohos.container.image, /ohos-hap-builder/)
   // --unsigned 只在判定为未签名时传，否则由 package-ohos 自己按凭据签名。
   const ohosBuild = ohos.steps.find(step => step.name === '构建桌面和手机 HAP 及双端 APP')
@@ -250,11 +267,12 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   const releaseWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
   const releaseOhos = releaseWorkflow.jobs.ohos
   // 备用工作流不跟随 tag；鸿蒙只在手动启动且显式勾选时构建。
+  assert.equal(releaseWorkflow.on.push, undefined, 'desktop.yml 不再跟随 tag 自动触发')
   assert.deepEqual(Object.keys(releaseWorkflow.on), ['workflow_dispatch'])
   const gate = releaseWorkflow.on.workflow_dispatch.inputs['run-ohos']
   assert.equal(gate.type, 'boolean')
   assert.equal(gate.default, false)
-  assert.equal(releaseOhos.if, '${{ inputs.run-ohos }}')
+  assert.equal(releaseOhos.if, '${{ inputs.run-ohos }}', '备用鸿蒙 job 只在显式勾选时执行')
   const releaseOhosBuild = releaseOhos.steps.find(step => step.name === 'Package HAP and APP')
   assert.equal(releaseOhosBuild.env.APP_RELEASE_URL, ohosBuild.env.APP_RELEASE_URL)
   assert.equal(releaseOhosBuild.env.APP_OTA_REQUIRED, ohosBuild.env.APP_OTA_REQUIRED)
@@ -270,9 +288,17 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(iosSigning.run, /github\.ref_type.*!= "tag"/)
   for (const value of Object.values(iosSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
 
-  // desktop job 搬的是 desktop.yml 的构建段落：现代五目标（含 Linux arm64 交叉）+ Win7，不带类型检查、单测、冒烟与验收工具包。
+  // desktop job 搬的是 desktop.yml 的构建段落：Windows 与 Linux 四目标（含 Linux arm64 交叉），
+  // 不带类型检查、单测、冒烟与验收工具包；macOS 两个目标拆成独立 job，用 needs 严格串行。
   const desktop = workflow.jobs.desktop
-  assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['mac-arm64', 'mac-x64', 'win-x64', 'win7-x64', 'linux-x64', 'linux-arm64'])
+  assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['win-x64', 'win7-x64', 'linux-x64', 'linux-arm64'])
+  const macArm64 = workflow.jobs['desktop-mac-arm64']
+  const macX64 = workflow.jobs['desktop-mac-x64']
+  assert.deepEqual(macArm64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --arm64', platform: 'mac', artifact: 'mac-arm64', arch: 'arm64' }])
+  assert.deepEqual(macX64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --x64', platform: 'mac', artifact: 'mac-x64', arch: 'x64' }])
+  // 严格串行：x64 依赖 arm64；arm64 不依赖任何桌面 job，Windows / Linux 照旧与它并行。
+  assert.equal(macX64.needs, 'desktop-mac-arm64')
+  assert.equal(macArm64.needs, undefined)
   // Linux arm64 与 linux-x64 共用 x64 runner，靠交叉编译出包：不额外申请 arm64 主机。
   const linuxArm64 = desktop.strategy.matrix.include.find(entry => entry.artifact === 'linux-arm64')
   assert.deepEqual(linuxArm64, { os: ['self-hosted', 'linux', 'x64'], target: '--linux --arm64', platform: 'linux', artifact: 'linux-arm64', arch: 'arm64' })
@@ -331,5 +357,6 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     assert.doesNotMatch(step.name ?? '', /smoke|冒烟/i)
   }
 
+  // 相同目标已经并进 build.yml，desktop.yml 的 build job 临时停用，避免重复构建。
   assert.equal(releaseWorkflow.jobs.build.if, '${{ false }}', '备用桌面构建应保持停用')
 })

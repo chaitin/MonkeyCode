@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖运行账号选择与系统用户记录解析，不修改宿主用户数据库。
-// [OUTPUT]: 验证运行账号选择、安装归属与 csh 实现识别，拒绝无法按命令加载登录环境的 shell。
+// [OUTPUT]: 验证 root 直装、sudo 调用者和已安装账号的选择，拒绝身份不匹配和不支持的登录 shell。
 // [POS]: 运行身份规则回归；真实附加组和 profile 由 systemd 套件验证。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -50,13 +50,19 @@ func TestRunUserSelection(t *testing.T) {
 		{name: "sudo caller", sudoUser: "alice", sudoUID: "1000", want: "alice"},
 		{name: "explicit user", requested: "bob", sudoUser: "alice", sudoUID: "1000", want: "bob"},
 		{name: "root chooses user", requested: "bob", want: "bob"},
-		{name: "root without target"},
-		{name: "root caller", sudoUser: "root", sudoUID: "0"},
-		{name: "explicit root", requested: "root"},
+		{name: "missing caller identity"},
+		{name: "root caller", sudoUser: "root", sudoUID: "0", want: "root"},
+		{name: "explicit root", requested: "root", want: "root"},
+		{name: "root with nonzero sudo UID", sudoUser: "root", sudoUID: "1000"},
+		{name: "non-root with zero sudo UID", sudoUser: "alice", sudoUID: "0"},
+		{name: "missing sudo name", sudoUID: "1000"},
 		{name: "missing sudo UID", sudoUser: "alice"},
 		{name: "negative UID", sudoUser: "alice", sudoUID: "-1"},
 		{name: "unit injection", requested: "alice\nUser=root"},
 		{name: "existing identity", expected: &Account{Name: "alice"}, sudoUser: "bob", sudoUID: "1001", want: "alice"},
+		{name: "root login maintains existing account", expected: &Account{Name: "alice"}, want: "alice"},
+		{name: "sudo maintains root installation", expected: &Account{Name: "root"}, sudoUser: "alice", sudoUID: "1000", want: "root"},
+		{name: "cannot switch existing account to root", expected: &Account{Name: "alice"}, requested: "root"},
 		{name: "same explicit identity", expected: &Account{Name: "alice"}, requested: "alice", want: "alice"},
 		{name: "cannot change identity", expected: &Account{Name: "alice"}, requested: "bob"},
 	} {
@@ -74,8 +80,12 @@ func TestAccountRecord(t *testing.T) {
 	if err != nil || account != (Account{Name: "alice", UID: 1000, GID: 100, Home: "/home/alice", Shell: "/bin/zsh"}) {
 		t.Fatal(account, err)
 	}
+	root, err := parseAccount("root:x:0:0:root:/root:/bin/bash\n")
+	if err != nil || root != (Account{Name: "root", UID: 0, GID: 0, Home: "/root", Shell: "/bin/bash"}) {
+		t.Fatal(root, err)
+	}
 	for _, record := range []string{
-		"root:x:0:0:root:/root:/bin/bash\n",
+		"root:x:1000:100:root:/root:/bin/bash\n",
 		"alias:x:0:100:root:/home/alias:/bin/bash\n",
 		"alice:x:1000:100:Alice:/home/alice:/usr/sbin/nologin\n",
 		"alice:x:1000:100:Alice:/home/alice:/bin/false\n",

@@ -34,7 +34,9 @@ target 'MonkeyAI' do
   pod 'MonkeyCrashLogs', :path => './MonkeyCrashLogs'
   pod 'MonkeyAppLogs', :path => './MonkeyAppLogs'
   # TLS 信任：产品 CA 只对本机服务端来源生效（见 ios/MonkeyTls/MonkeyTls.mm）
-  pod 'MonkeyTls', :path => './MonkeyTls'
+  # MonkeyFileTransfer（Swift）复用它的公开判定函数；静态库模式下必须生成
+  # module map，否则 CocoaPods 拒绝 Swift pod 依赖非模块化 pod。
+  pod 'MonkeyTls', :path => './MonkeyTls', :modular_headers => true
 
   post_install do |installer|
     react_native_post_install(

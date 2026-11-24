@@ -43,7 +43,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 清除会话某类媒体选择时，同步清除该类默认偏好。
 文件位于执行设备，连接远程 runtime 时不会保存到控制端的浏览器存储。
 
-云电脑未确认请求由控制端保存在 IndexedDB `monkeyai-environments/requests`。记录按服务器与用户隔离，保存请求键、动作、名称、规格 ID／版本及可选宿主，或环境 ID、代次及更新目标版本。记录提交后才发送。设备页打开时只读取服务端。用户再次提交匹配参数时复用原键，兼容旧版无规格记录。确定拒绝与未知结果的规则见[云电脑接入](CLOUD-COMPUTERS.md)。
+云电脑未确认请求由控制端保存在 IndexedDB `monkeyai-environments/requests`。记录按服务器与用户隔离，保存请求键、动作和是否已尝试发送。创建参数包含名称、规格 ID／版本、可选镜像 ID 和宿主。其他操作保存环境 ID、代次及适用的更新目标版本。记录提交后才发送。设备页打开时只读取服务端。提交时优先复用相同参数的记录。若旧无镜像申请已尝试发送，升级表单会提供原键、原参数恢复入口，兼容更早的无规格记录。确定拒绝与未知结果的规则见[云电脑接入](CLOUD-COMPUTERS.md)。
 
 2026-10-17 设备工作台调整：窗口不是存储隔离单位。执行数据仍由原设备 runtime 保存，控制端恢复记录包含 server/user/machine。Desktop 使用独立工作台页面复用既有设备分区；同窗口切换及页面弹出不清空或迁移 IndexedDB，未确认操作、上传引用和结果继续可恢复。关闭工作台回收页面，保留分区；删除账号数据仍按原规则清理。
 
@@ -171,6 +171,8 @@ OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，�
 独立安装使用显式 `--state-dir`：`installation.key` 是受限的文件密钥来源，保存 machine_id、数据密钥和安装执行种子；`accounts.json` 保存当前账号及目录映射。OAuth 位于 `auth/<server_id>/<user_id>/credentials.enc.json`，执行数据位于 `data/<server_id>/<user_id>/`。各账号的 device.enc.json 使用同一安装执行种子，但分别保存服务端归属、版本和开关。启动时核对种子与授权回执，不生成替代密钥。已有 Desktop profile 仍用原布局，不自动导入。权限、备份和命令见 [独立运行说明](STANDALONE-RUNTIME.md#5-存储与权限)。
 
 凭据读取与写入都持有短事务锁；取锁失败停止事务，不退回无锁写入。设备授权返回 Session 后仍需调用方选择独立凭据目录和数据密钥，保存失败须撤销已拿到的新 token；这一步不等于执行服务已上线。
+
+独立 Linux runtime 把随包设计代码释放到 `<state-dir>/design-cache/`。serve 在安装锁内复核文件清单，换版或内容损坏时从当前二进制重建。停机可取消校验与解压。新目录 `design-cache.next` 就绪后，serve 将旧目录改名为 `design-cache.old`，再移入新目录。两次改名之间中断时，下次启动先恢复旧目录。缓存不含账号凭据、画布或工作区文件。
 
 Linux 系统安装使用 sudo 发起者或 --run-as 指定的已有用户，状态根为该用户私有的 `/var/lib/monkeyai-runtime`。HOME 仍为真实用户主目录，用户工具缓存沿用其配置。程序和释放的 OMA 位于 `/opt/monkeyai-runtime/versions/<version>-<摘要前12位>`，由管理员写入。`/etc/monkeyai-runtime/install.json` 记录固定的 serviceMode（systemd/manual）、运行用户名称、UID/GID、主目录、shell、绑定目标、活动版本、待切换版本及 restartAfterUpgrade 重启意图；安装器不创建或删除 Linux 用户。environment.json 提供显式运行环境，service.env 供 systemd 使用，两者不写入 OAuth。manual 的 run 在子进程整个生命周期持有 install.lock，关闭启动检查与维护之间的空窗。卸载默认保留身份、数据及恢复记录；purge 删除固定状态根和安装配置，保留 install.lock 与状态根旁的空文件 `monkeyai-runtime.maintenance.lock`。运行命令与删除过程共用后者，避免状态目录删除后出现另一把锁。用户主目录、用户缓存与外部工作区保留。
 

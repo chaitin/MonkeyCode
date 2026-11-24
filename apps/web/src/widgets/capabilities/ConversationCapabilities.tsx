@@ -2,6 +2,7 @@
  * [INPUT]: 依赖当前账号、useCapabilitySelection 的共享选择投影、页面提供的异步草稿变更回调与凭证配置请求入口。
  * [OUTPUT]: 组合能力、知识库与专家菜单；多选入口显示当前勾选数量，知识库范围、资源选择和执行专家选择分别提交；草稿凭证的持久化与生命周期由页面负责。
  * [POS]: composer 的能力协调器；配置凭证不写全局开关，启用动作只写当前对话；只有没凭证可用时才在面板顶部给修复入口。
+ * 会话锁定配置时，五类入口共用只读提示，可查看和搜索原列表。选择数量只决定角标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -28,7 +29,7 @@ interface CapabilityProps {
   onCloseMenu(): void
   onUseSkill?(): void
   onExpertChange?(id: string): void
-  expertDisabled?: boolean
+  readOnlyReason?: 'replyInProgress' | 'applyingSettings' | 'busySettings'
 }
 
 /** New conversations edit a draft; existing conversations use only their own saved choices. Drafts without onExpertChange hide expert choice. */
@@ -41,7 +42,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
 })) {
   const { t } = useTranslation()
   const account = useAuth(s => s.account)
-  const { config, state, preferences, rules, skills, tools, counts } = useCapabilitySelection({
+  const { config, state, activeExpertId, preferences, rules, skills, tools, counts } = useCapabilitySelection({
     sessionId: props.sessionId, expertId: props.expertId, configurationRevision: props.configurationRevision, changes: props.draft?.changes,
   })
   const load = useSettings(s => s.loadResources)
@@ -78,8 +79,10 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     if (change.kind === 'skill_selection') await confirmSkills(props.sessionId, change.ids)
     if (change.kind === 'knowledge_selection') await selectKnowledge(props.sessionId, change.ids)
   }
-  const common = { disabled: props.disabled, draft: Boolean(props.draft), loading: !config || !preferences,
+  const submenu = { disabled: props.disabled, readOnlyHint: props.readOnlyReason && t('capabilities.' + props.readOnlyReason) }
+  const common = { disabled: props.disabled || Boolean(props.readOnlyReason), draft: Boolean(props.draft), loading: !config || !preferences,
     onManage: (section: CapabilitySection) => { props.onCloseMenu(); props.onManage(section) } }
+  const rulesLoading = common.loading || config?.rulesReady === false
   const configureConnection = async (connection: ToolConnection) => {
     const credential = connection.credential
     if (!credential) { common.onManage('tools'); return }
@@ -99,21 +102,22 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     {loading && <p role="status" className="capability-note">{t('session.loading')}</p>}
   </>
   return <>
-    <ComposerSubmenu label={t('capabilities.rules.label')} count={counts.rules} icon={Shield01Icon} disabled={props.disabled} onOpen={refresh}>
-      {feedback(common.loading || config?.rulesReady === false)}<RulesPanel {...common} loading={common.loading || config?.rulesReady === false} items={rules} onChange={change} />
+    <ComposerSubmenu {...submenu} label={t('capabilities.rules.label')} count={counts.rules} icon={Shield01Icon} onOpen={refresh}>
+      {feedback(rulesLoading)}
+      <RulesPanel {...common} loading={rulesLoading} items={rules} onChange={change} />
     </ComposerSubmenu>
-    {(props.onExpertChange || props.draft?.onExpertChange) && <ComposerSubmenu label={t('capabilities.experts.label')} icon={GraduationCapIcon} disabled={props.disabled || props.expertDisabled || !config}>
-      <ExpertPanel {...common} experts={config?.expertSummaries ?? []} value={props.expertId ?? ''} onSelect={id => { props.onCloseMenu(); (props.onExpertChange ?? props.draft?.onExpertChange)?.(id) }} />
+    {(props.onExpertChange || props.draft?.onExpertChange) && <ComposerSubmenu {...submenu} label={t('capabilities.experts.label')} icon={GraduationCapIcon} disabled={props.disabled || !config}>
+      <ExpertPanel {...common} experts={config?.expertSummaries ?? []} value={activeExpertId} onSelect={id => { props.onCloseMenu(); (props.onExpertChange ?? props.draft?.onExpertChange)?.(id) }} />
     </ComposerSubmenu>}
-    <ComposerSubmenu label={t('capabilities.skills.label')} count={counts.skills} icon={BookOpen01Icon} disabled={props.disabled} onOpen={refresh}>
-      {state?.skillSelectionNeedsReview && <div className="space-y-2 p-3"><p className="text-xs text-muted-foreground">{t('settings.skills.reviewSelection')}</p><Button size="sm" onClick={() => void change({ kind: 'skill_selection', ids: skills.filter(skill => skill.selected && !skill.locked).map(skill => skill.id) }).catch(error => setError(errorMessage(error)))}>{t('settings.skills.confirmSelection')}</Button></div>}
+    <ComposerSubmenu {...submenu} label={t('capabilities.skills.label')} count={counts.skills} icon={BookOpen01Icon} onOpen={refresh}>
+      {state?.skillSelectionNeedsReview && <div className="space-y-2 p-3"><p className="text-xs text-muted-foreground">{t('settings.skills.reviewSelection')}</p><Button size="sm" disabled={common.disabled} onClick={() => void change({ kind: 'skill_selection', ids: skills.filter(skill => skill.selected && !skill.locked).map(skill => skill.id) }).catch(error => setError(errorMessage(error)))}>{t('settings.skills.confirmSelection')}</Button></div>}
       {feedback()}<SkillsPanel {...common} items={skills} onChange={change}
         onUseSkill={props.onUseSkill ? () => { props.onCloseMenu(); props.onUseSkill?.() } : undefined} />
     </ComposerSubmenu>
-    <ComposerSubmenu label={t('settings.sections.knowledgeBases')} count={counts.knowledgeBases} icon={LibraryIcon} disabled={props.disabled} onOpen={refresh}>
-      {failure}<KnowledgePicker ids={preferences?.knowledge_base_ids ?? []} disabled={props.disabled || common.loading} onChange={change} onManage={() => common.onManage('knowledgeBases')} />
+    <ComposerSubmenu {...submenu} label={t('settings.sections.knowledgeBases')} count={counts.knowledgeBases} icon={LibraryIcon} onOpen={refresh}>
+      {failure}<KnowledgePicker ids={preferences?.knowledge_base_ids ?? []} disabled={common.disabled || common.loading} onChange={change} onManage={() => common.onManage('knowledgeBases')} />
     </ComposerSubmenu>
-    <ComposerSubmenu label={t('capabilities.tools.label')} count={counts.connections} icon={McpServerIcon} disabled={props.disabled} onOpen={refresh}>
+    <ComposerSubmenu {...submenu} label={t('capabilities.tools.label')} count={counts.connections} icon={McpServerIcon} onOpen={refresh}>
       {feedback()}
       {blockedConnection && <Button size="xs" variant="outline" className="m-2" disabled={common.disabled || common.loading} onClick={() => void configureConnection(blockedConnection).catch(notifyError)}>
         {t('capabilities.tools.configureConnection', { name: blockedConnection.name })}

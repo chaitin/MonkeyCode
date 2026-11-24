@@ -58,7 +58,8 @@
             ],
             "state": "ready",
             "available": false,
-            "reason": "engine_not_started"
+            "reason": "engine_not_started",
+            "remoteTools": {}
           }
         ]
       }

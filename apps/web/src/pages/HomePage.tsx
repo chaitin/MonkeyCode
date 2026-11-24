@@ -2,13 +2,13 @@
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计、共享资源选择投影、页面持有的草稿变更入口、凭证配置入口和服务器品牌名称与 Logo。
  * [OUTPUT]: 发送前检查已启用连接器的凭证选择，未确定时保留草稿并打开选择弹窗，确认后先保存默认绑定再更新草稿；通过后交接到创建中对话页，再创建会话与提交首条消息。页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎，创建交接保留目标输入标记以显示气泡上方标签。
  * [POS]: 创建失败保留原稿，账号错误交给工作台通知；对话与媒体模型共用分类菜单；媒体选择优先使用页面草稿，否则回显执行设备的账号默认值；创建只提交显式选择，其余由 runtime 继承。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
- * 设计偏好随首条消息提交，启用条件与选择入口一致，不要求预先确定设计类型。
+ * 仅在使用设计专家时提示远程设计不可用。设计偏好随首条消息提交。运行时连接错误使用共享原因码文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useDesignAvailable } from '@/services/design/availability'
+import { useDesignAvailable, useDesignCatalogAvailable, useDesignImagesOnly, useDesignUnavailableKey } from '@/services/design/availability'
 import { useEffect, useRef, useState } from 'react'
 import { beginSessionCreation, updateSessionCreation } from '@/features/sessions/creation'
-import { errorMessage, ReportedError } from '@/shared/errors'
+import { errorMessage, friendlyError, ReportedError } from '@/shared/errors'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
@@ -60,6 +60,9 @@ const genericDesignTask = (): DesignTaskSelection => ({
 export function HomePage() {
   const { t, i18n } = useTranslation()
   const designAvailable = useDesignAvailable()
+  const catalogAvailable = useDesignCatalogAvailable()
+  const imagesOnly = useDesignImagesOnly()
+  const unavailableKey = useDesignUnavailableKey()
   const remote = windowTarget()?.transport === 'relay' && !designAvailable
   const folderPicker = useFolderPicker()
   const { productName } = useBranding()
@@ -95,7 +98,7 @@ export function HomePage() {
   const [selectedStyle, setSelectedStyle] = useState<DesignCatalogItem | null>(null)
   const [selectedSystem, setSelectedSystem] = useState<DesignCatalogItem | null>(null)
   const suggestedPrompt = useRef<string | null>(null)
-  const { catalog: designCatalog, loading: designCatalogLoading, retry: retryDesignCatalog } = useDesignCatalog(designPrimary && designCategory ? design?.designType : undefined, designCategory)
+  const { catalog: designCatalog, loading: designCatalogLoading, retry: retryDesignCatalog } = useDesignCatalog(catalogAvailable && designPrimary && designCategory ? design?.designType : undefined, designCategory)
   useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null); setMediaModelChoices({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
@@ -108,7 +111,7 @@ export function HomePage() {
   }
   const models = config?.models.all.filter(isChatModel) ?? []
   const selectExpert = (id: string) => {
-    if (id === 'monkeyai-design' && (remote || host.features?.design === false)) { notifyError(new Error(t('design.remoteUnavailable'))); return }
+    if (id === 'monkeyai-design' && (remote || host.features?.design === false)) { notifyError(new Error(t(unavailableKey))); return }
     setExpert(id)
     if (id === 'monkeyai-design') setDesign(current => current ?? genericDesignTask())
     else { setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null) }
@@ -175,6 +178,7 @@ export function HomePage() {
   }
 
   const start = async (text: string, attachments: FileAttachment[], inputOptions?: { goal?: boolean }) => {
+    if (designMode && remote) throw new Error(t(unavailableKey))
     if (missingProject) throw new Error(projectsError || t('projects.notFound'))
     if (!selectedModel) throw new Error(t('session.selectModel'))
     const unresolved = tools.connections.find(({ selected, credential }) => selected && credential &&
@@ -213,7 +217,7 @@ export function HomePage() {
       )
     } catch (err) {
       const message = errorMessage(err)
-      updateSessionCreation(creationId, { error: message, accountErrorReported: reportAccountError(err, accountId) })
+      updateSessionCreation(creationId, { error: err instanceof Error ? err : message, accountErrorReported: reportAccountError(err, accountId) })
       setBusy(false)
       throw new ReportedError(message)
     }
@@ -227,7 +231,7 @@ export function HomePage() {
         <div className="new-session-intro">
           {/* 设计类型直接展示，专家标识留在输入框内。 */}
           <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={productName}>{productName}</span></h1>
-          {remote && <p className="text-sm text-muted-foreground">{t('design.remoteUnavailable')}</p>}
+          {remote && designMode && <p className="text-sm text-muted-foreground">{t(unavailableKey)}</p>}
         </div>
 
         <section className="new-session-entry">
@@ -238,7 +242,7 @@ export function HomePage() {
             goalControl={{ available: ready && supportsGoalMode() && mode !== 'plan' }}
             appearance={designMode ? design?.designType === 'video' ? 'video' : 'canvas' : 'default'}
             placeholder={designMode ? t(designPrimary ? `home.designPlaceholders.${designPrimary}` : 'home.designPlaceholder') : undefined}
-            designControls={designMode && design ? <>
+            designControls={catalogAvailable && designMode && design ? <>
               <DesignResourcePicker resource="style" compact context={styleContextForPrimary(designPrimary)} selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
               <DesignResourcePicker resource="design-system" compact selected={selectedSystem} disabled={busy} onSelect={item => { setSelectedSystem(item); setDesign(current => current ? { ...current, designSystemRef: item?.ref ?? null } : current) }} />
             </> : undefined}
@@ -274,7 +278,7 @@ export function HomePage() {
               (folderMissing ? t('errors.codes.project_folder_missing') : null) ??
               configError ??
               config?.models.status?.error ??
-              (connectError ? `${t('session.connectError')}: ${connectError}` : null)
+              (connectError ? `${t('session.connectError')}: ${friendlyError(connectError, t)}` : null)
             }
             modelControl={
               <SessionControls
@@ -300,8 +304,9 @@ export function HomePage() {
           )}
         </section>
 
-        {!remote && host.features?.design !== false && <div className="new-session-resource">
+        {catalogAvailable && host.features?.design !== false && <div className="new-session-resource">
           <DesignCategoryPicker
+            imagesOnly={imagesOnly}
             primary={designPrimary}
             disabled={!ready || busy}
             onPrimaryChange={(primary, category) => {
@@ -324,7 +329,7 @@ export function HomePage() {
           />
         </div>}
 
-        {design && designPrimary && designCategory && <DesignExamples
+        {catalogAvailable && design && designPrimary && designCategory && <DesignExamples
           value={design}
           onChange={setDesign}
           catalog={designCatalog}

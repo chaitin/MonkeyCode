@@ -35,11 +35,11 @@ function fixture(loadCatalog: () => Promise<unknown> = async () => ({ templates:
   return { SessionHeader: SessionHeader as typeof import('../src/features/sessions/SessionHeader.tsx').SessionHeader, DesignExamples: components.DesignExamples as React.ComponentType<Record<string, unknown>>, DesignCategoryPicker: components.DesignCategoryPicker as React.ComponentType<Record<string, unknown>>, useDesignCatalog: components.useDesignCatalog as typeof import('../src/features/sessions/DesignTaskPicker.tsx').useDesignCatalog, container, motionValues, render: async (element: React.ReactNode) => React.act(async () => root.render(element)), close: async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() } }
 }
 
-test('a failed design catalog offers retry and a successful empty catalog does not look like an error', async t => {
+for (const [error, reason] of [['design_unavailable', 'unavailable'], ['capability_unavailable', 'offline']]) test(`catalog retries ${reason} and clears the error after recovery`, async t => {
   let calls = 0
   const f = fixture(async () => {
     calls++
-    if (calls === 1) throw new Error('design_unsupported')
+    if (calls === 1) throw new Error(error)
     return { templates: [], designSystems: [], ohMyInspireMcpConnected: true }
   })
   t.after(f.close)
@@ -50,8 +50,8 @@ test('a failed design catalog offers retry and a successful empty catalog does n
   await f.render(React.createElement(Harness))
   const alert = f.container.querySelector('[role="alert"]')!
   assert.match(alert.textContent!, /design.resourcesUnavailable/)
-  assert.match(alert.textContent!, /design.resourceFailure.unsupported/)
-  assert.equal(alert.getAttribute('data-failure'), 'unsupported')
+  assert.ok(alert.textContent!.includes('design.resourceFailure.' + reason))
+  assert.equal(alert.getAttribute('data-failure'), reason)
   const retry = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.includes('session.retry'))!
   assert.ok(retry)
   await React.act(async () => retry.click())
@@ -93,6 +93,22 @@ test('example navigation rolls the cylinder immediately under reduced motion', a
   assert.equal(f.motionValues[0].get(), 0, 'keyboard navigation returns directly to the first card')
   assert.equal(f.container.querySelector('.design-example-rail'), null)
   assert.equal(stage.querySelector('.design-example-more'), null)
+})
+
+test('cloud image devices offer only poster, logo and image and missing devices have no retry action', async t => {
+  const f = fixture()
+  t.after(f.close)
+  await f.render(React.createElement(f.DesignCategoryPicker, { imagesOnly: true, onPrimaryChange() {} }))
+  const categories = f.container.querySelectorAll('button[aria-pressed]')
+  assert.deepEqual(Array.from(categories, button => button.textContent), ['poster', 'logo', 'image'].map(type => 'design.categoryShort.' + type))
+  await f.render(React.createElement(f.DesignExamples, {
+    value: { designType: 'image' }, loading: false,
+    catalog: { templates: [], designSystems: [], error: 'remote_host_unsupported' },
+    onChange() {}, onUse() {}, onRetry() {},
+  }))
+  assert.equal(f.container.querySelector('[role=alert]')?.getAttribute('data-failure'), 'device')
+  assert.equal(f.container.querySelector('.design-examples-retry'), null)
+  assert.doesNotMatch(f.container.textContent!, /remote_host_unsupported/)
 })
 
 test('the category row shows released types by short name; unreleased ones live under More and explain why', async t => {

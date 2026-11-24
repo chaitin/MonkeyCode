@@ -1,17 +1,20 @@
 /**
  * [INPUT]: 依赖协议类型与显式注入的传输（config/token/本机桥接/hub）。
- * [OUTPUT]: 提供三源（respub、monkeyai、ohmyinspire）快照、列表、详情、下载、媒体与 taxonomy；respub 探测失败后按退避自动重试。风格静图支持无扩展名地址；所有来源的系统列表按快照缓存补全详情或资源包 metadata.json 中的色板与分类。
+ * [OUTPUT]: 提供三源（respub、monkeyai、ohmyinspire）快照、列表、详情、下载、媒体与 taxonomy；同一身份共享探测，退避期间保留签发拒绝原因。风格静图支持无扩展名地址；所有来源的系统列表按快照缓存补全详情或资源包 metadata.json 中的色板与分类。
  * [POS]: design-provider 的远程资源客户端；网络与身份全部由调用方注入，不读全局配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash } from 'node:crypto'
 import { readZipAsync } from '../task/zip.ts'
 import { DEFAULT_OHMYINSPIRE_BASE_URL, DEFAULT_RESPUB_BASE_URL } from '../config.ts'
+import { DesignResourceError, responseError, TokenUnavailable, isDesignAccessDenied } from './resource-errors.ts'
 import { errorDetail } from '../errors.ts'
 import type {
   DesignCatalogItem, DesignFileRef, DesignResourceKind, DesignResourceRef, DesignResourceSnapshot,
   DesignResourcesConfig, DesignShortToken, DesignSourceKind, DesignTaxonomy, DesignTaxonomyTerm,
 } from '@monkeyai/protocol'
+
+export { DesignResourceError, type DesignResourceErrorCode } from './resource-errors.ts'
 
 /** 匿名目录没有发布者，固定值只用于物化目录名与清单，不参与校验。 */
 const ANONYMOUS_PUBLISHER = 'ohmyinspire'
@@ -28,22 +31,6 @@ const MEDIA_TIMEOUT = 15_000
 /** 云端探测失败后的退避重试：2s、4s、8s……最长一分钟，成功前持续重试。 */
 const RESPUB_RETRY_BASE_MS = 2_000
 const RESPUB_RETRY_MAX_MS = 60_000
-
-export type DesignResourceErrorCode =
-  | 'invalid_argument' | 'unauthorized' | 'forbidden' | 'snapshot_not_found' | 'resource_not_found'
-  | 'resource_version_mismatch' | 'unavailable' | 'invalid_response'
-
-export class DesignResourceError extends Error {
-  readonly code: DesignResourceErrorCode
-  readonly status: number
-
-  constructor(code: DesignResourceErrorCode, status: number, message?: string) {
-    super(message ?? code)
-    this.name = 'DesignResourceError'
-    this.code = code
-    this.status = status
-  }
-}
 
 /** 由 runtime/provider 提供；测试替换这份实现即可离线跑通。 */
 import type { DesignFetchInit } from './design-fetch.ts'
@@ -112,38 +99,6 @@ export interface ResourceClientOptions {
   now?(): number
 }
 
-/**
- * 云端探测失败是否改用服务端目录：网络、超时、5xx、404、401/403 与非 JSON 都算。
- * 这里的 401/403 是 hub 不认这把 token（通常是自建服务端或换了部署），不是用户没登录；
- * 但签发 token 这一步返回的 unauthorized/forbidden 属于账号问题，必须上抛，不能掩盖成"本地也没资源"。
- */
-function canUseServerCatalog(error: unknown): boolean {
-  if (error instanceof DesignResourceError) return true
-  // ACP 的报错文案固定是 "Invalid request"，真正的码在 data.reason 里，必须走 errorDetail。
-  return !/design_unauthorized|design_forbidden|unauthorized|forbidden/i.test(errorDetail(error))
-}
-
-/**
- * 取 token 这一步失败。签不出来可能是未登录，也可能是服务端缺签发配置（design_unavailable），
- * 两种都意味着这一轮拿不到 hub 凭据，必须与「hub 拒绝凭据」区别对待才能触发匿名目录。
- */
-class TokenUnavailable extends Error {
-  readonly original: unknown
-
-  constructor(original: unknown) {
-    super('design_token_unavailable')
-    this.name = 'TokenUnavailable'
-    this.original = original
-  }
-}
-
-/** 凭据类失败：token 签不出来，或 hub 明确不认这把 token。只有这类失败才转匿名公开目录。 */
-function isCredentialFailure(error: unknown): boolean {
-  if (error instanceof TokenUnavailable) return true
-  if (error instanceof DesignResourceError) return error.code === 'unauthorized' || error.code === 'forbidden'
-  return !canUseServerCatalog(error)
-}
-
 export function createResourceClient(transport: ResourceTransport, options: ResourceClientOptions = {}): DesignResourceClient {
   // config 惰性加载：云端可用时完全不请求它。
   let config: DesignResourcesConfig | null = null
@@ -157,6 +112,9 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
   /** 下一次允许重新探测云端的时间；直接调用 ensureSnapshot 的路径仍按探测结论短路。 */
   let respubRetryAt = 0
   let respubFailures = 0
+  let useAnonymous = false
+  let accessDenial: unknown
+  let pendingAvailability: ReturnType<DesignResourceClient['available']> | undefined
   /** 匿名目录探测结论；只在 hub 凭据不可用时才会用到，失败后同样退避。 */
   let anonymousProbe: 'ok' | 'unavailable' | undefined
   let anonymousRetryAt = 0
@@ -213,10 +171,15 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
     const target = joinBase(await base('respub'), suffix)
     const send = async (refresh: boolean) => {
       // 取 token 与发请求分开归类：token 拿不到要转匿名目录，hub 拒绝凭据才另外判。
+      const started = generation
       let token: string
       try {
         ({ token } = await transport.token('respub', refresh))
       } catch (error) {
+        if (generation === started && respubProbe === 'ok') {
+          respubProbe = undefined
+          snapshots.delete('respub')
+        }
         throw new TokenUnavailable(error)
       }
       return transport.remote(target, { signal, headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }, redirect: 'error', attempt: refresh ? 2 : 1 })
@@ -328,6 +291,55 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
       options.note?.(`design resources: anonymous catalog unavailable (${errorDetail(error)}); retry in ${Math.round(delay / 1000)}s`)
       return false
     }
+  }
+
+  // 同一身份共享完整探测。退避从匿名探测结束计时，慢超时也能复用原拒绝原因。
+  const probe = async (started: number): ReturnType<DesignResourceClient['available']> => {
+    if (respubProbe === 'ok') return { respub: true, monkeyai: false }
+    if (respubProbe === undefined || now() >= respubRetryAt) {
+      respubProbe = undefined
+      try {
+        await ensureSnapshot('respub')
+        if (generation !== started) return available()
+        respubProbe = 'ok'
+        if (respubFailures) options.note?.(`design resources: respub probe recovered after ${respubFailures} failure(s)`)
+        respubFailures = 0
+        accessDenial = undefined
+        return { respub: true, monkeyai: false }
+      } catch (error) {
+        if (generation !== started) return available()
+        const failure = error instanceof TokenUnavailable ? error.original : error
+        respubProbe = 'unavailable'
+        useAnonymous = error instanceof TokenUnavailable || isDesignAccessDenied(error)
+        accessDenial = error instanceof TokenUnavailable && isDesignAccessDenied(failure) ? failure : undefined
+        respubFailures += 1
+        const delay = Math.min(RESPUB_RETRY_MAX_MS, RESPUB_RETRY_BASE_MS * 2 ** (respubFailures - 1))
+        options.note?.(`design resources: respub unavailable (${errorDetail(failure)}), ${useAnonymous ? 'trying the anonymous public catalog' : 'using server catalog'}; retry in ${Math.round(delay / 1000)}s`)
+        if (useAnonymous) await probeAnonymous()
+        if (generation !== started) return available()
+        respubRetryAt = now() + delay
+      }
+    }
+    if (useAnonymous && anonymousProbe === 'ok') return { respub: false, ohmyinspire: true, monkeyai: false }
+    if (accessDenial !== undefined) throw accessDenial
+    try {
+      const value = await currentConfig()
+      if (generation !== started) return available()
+      return { respub: false, monkeyai: usable(value, 'monkeyai') }
+    } catch (error) {
+      if (generation !== started) return available()
+      if (isDesignAccessDenied(error)) throw error
+      return { respub: false, monkeyai: false }
+    }
+  }
+
+  function available(): ReturnType<DesignResourceClient['available']> {
+    if (pendingAvailability) return pendingAvailability
+    const pending = probe(generation).finally(() => {
+      if (pendingAvailability === pending) pendingAvailability = undefined
+    })
+    pendingAvailability = pending
+    return pending
   }
 
   return {
@@ -486,53 +498,7 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
       throw new DesignResourceError('invalid_argument', 0, '媒体地址不在配置的来源下')
     },
 
-    async available() {
-      // 顺序固定：先拿服务端签发的 token 试内置 hub；hub 用不了才读 config 走服务端目录。
-      if (respubProbe === 'ok') return { respub: true, monkeyai: false }
-      // 探测失败后按指数退避重试，最长 60 秒；旧实现把失败钉死在进程生命周期里，
-      // 服务端恢复后也只能重启客户端。冷却期内直接复用上一次的结论。
-      // 账号在探测途中切换时重新循环：这次结论属于旧身份，不能写回退避状态。
-      while (respubProbe === undefined || now() >= respubRetryAt) {
-        // ensureSnapshot 会先看 respubProbe，重试前必须暂时放回未探测状态。
-        respubProbe = undefined
-        const started = generation
-        try {
-          await ensureSnapshot('respub')
-          if (generation !== started) continue
-          respubProbe = 'ok'
-          if (respubFailures > 0) options.note?.(`design resources: respub probe recovered after ${respubFailures} failure(s)`)
-          respubFailures = 0
-          respubRetryAt = 0
-          return { respub: true, monkeyai: false }
-        } catch (error) {
-          if (generation !== started) continue
-          // TokenUnavailable 只是把「取 token 失败」标出来，对外的原因码仍是原始错误。
-          const failure = error instanceof TokenUnavailable ? error.original : error
-          const credential = isCredentialFailure(error)
-          respubProbe = 'unavailable'
-          respubFailures += 1
-          const delay = Math.min(RESPUB_RETRY_MAX_MS, RESPUB_RETRY_BASE_MS * 2 ** (respubFailures - 1))
-          respubRetryAt = now() + delay
-          options.note?.(`design resources: respub unavailable (${errorDetail(failure)}), ${credential ? 'trying the anonymous public catalog' : 'using server catalog'}; retry in ${Math.round(delay / 1000)}s`)
-          // 只有拿不到 hub 凭据才转匿名公开目录；网络、超时、5xx 与快照格式问题维持原顺序，直接回服务端快照。
-          if (!credential) {
-            if (!canUseServerCatalog(failure)) throw failure
-            continue
-          }
-          if (await probeAnonymous()) return { respub: false, ohmyinspire: true, monkeyai: false }
-          // 匿名目录也不可用时，账号问题仍要原样上抛，否则交给服务端目录。
-          if (!canUseServerCatalog(failure)) throw failure
-        }
-      }
-      // 冷却期复用上次结论：hub 因凭据问题不可用但匿名目录可用时，仍然要报出匿名源。
-      if (anonymousProbe === 'ok') return { respub: false, ohmyinspire: true, monkeyai: false }
-      try {
-        const value = await currentConfig()
-        return { respub: false, monkeyai: usable(value, 'monkeyai') }
-      } catch {
-        return { respub: false, monkeyai: false }
-      }
-    },
+    available,
 
     async isTrustedUrl(value) {
       const config = await currentConfig().catch(() => null)
@@ -578,6 +544,9 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
       respubProbe = undefined
       respubFailures = 0
       respubRetryAt = 0
+      useAnonymous = false
+      accessDenial = undefined
+      pendingAvailability = undefined
       anonymousProbe = undefined
       anonymousFailures = 0
       anonymousRetryAt = 0
@@ -661,21 +630,6 @@ function relativeToBase(base: string, value: string): string {
   const url = new URL(trustedUrl(value, base))
   const prefix = new URL(base).pathname.replace(/\/+$/, '')
   return url.pathname.slice(prefix.length) + url.search
-}
-
-async function responseError(response: Response): Promise<DesignResourceError | null> {
-  if (response.ok) return null
-  const status = response.status
-  response.body?.cancel().catch(() => undefined)
-  switch (status) {
-    case 400: return new DesignResourceError('invalid_argument', status)
-    case 401: return new DesignResourceError('unauthorized', status)
-    case 403: return new DesignResourceError('forbidden', status)
-    case 404: return new DesignResourceError('resource_not_found', status)
-    case 409: return new DesignResourceError('resource_version_mismatch', status)
-    case 416: return new DesignResourceError('invalid_argument', status)
-    default: return new DesignResourceError('unavailable', status)
-  }
 }
 
 function requiredString(value: unknown): string {

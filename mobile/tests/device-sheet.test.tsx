@@ -235,6 +235,37 @@ describe('DeviceSheet', () => {
     expect(joined(tree)).not.toContain('不支持远程执行');
   });
 
+  it('云电脑单独成组，副标题写「云电脑」并换用云图标', async () => {
+    mockState.devices = [
+      ...DEFAULT_DEVICES,
+      device('m8', '云开发机', 'linux', 'available', { cloud: true }),
+    ];
+    const tree = await mount(
+      <DeviceSheet machineId="m8" onSelect={jest.fn()} onClose={jest.fn()} />,
+    );
+    const order = [
+      ...new Set(
+        tree.root
+          .findAll(
+            node =>
+              typeof node.props.testID === 'string' &&
+              node.props.testID.startsWith('device-sheet-group-'),
+          )
+          .map(node => node.props.testID as string),
+      ),
+    ];
+    // 云电脑组排在在线组之前
+    expect(order[0]).toBe('device-sheet-group-cloud');
+    expect(joined(tree)).toContain('云电脑 · 在线');
+    expect(rowOf(tree, 'm8').findByType(DevicePlatformIcon).props.cloud).toBe(
+      true,
+    );
+    // 普通设备不受影响
+    expect(
+      rowOf(tree, 'm1').findByType(DevicePlatformIcon).props.cloud,
+    ).toBeUndefined();
+  });
+
   it('设备图标使用该设备上报的操作系统', async () => {
     const tree = await mount(
       <DeviceSheet onSelect={jest.fn()} onClose={jest.fn()} />,

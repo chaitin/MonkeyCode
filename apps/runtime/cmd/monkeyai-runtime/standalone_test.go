@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实子进程、设备码 HTTP 替身、Go 中转替身和磁盘会话。
-// [OUTPUT]: 验证独立执行端以设备权限登录和发布、读取旧会话、重启身份与进程互斥。
+// [OUTPUT]: 支持测试入口及真实发行程序的进程夹具，验证独立执行端以设备权限登录和发布、读取旧会话、重启身份与进程互斥。
 // [POS]: 独立命令的端到端回归；使用产品握手和 ACP，不代表真实服务端已验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -61,6 +61,11 @@ func startRuntimeChild(t *testing.T, args ...string) *runtimeChild {
 	}
 	cmd := exec.Command(executable, append([]string{"-test.run=^TestStandaloneCommandProcess$", "--"}, args...)...)
 	cmd.Env = append(os.Environ(), childProcessEnv+"=1", "MONKEYAI_PROFILE_DIR=/ignored-desktop-profile")
+	return observeRuntimeChild(t, cmd)
+}
+
+func observeRuntimeChild(t *testing.T, cmd *exec.Cmd) *runtimeChild {
+	t.Helper()
 	// stdin 保持 nil，相当于 /dev/null；不模拟一个持续存活的 Desktop 宿主。
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -103,7 +108,7 @@ func startRuntimeChild(t *testing.T, args ...string) *runtimeChild {
 		}
 		if t.Failed() {
 			logs, _ := os.ReadFile(c.logs)
-			t.Logf("child %v stderr:\n%s", args, logs)
+			t.Logf("child %v stderr:\n%s", cmd.Args, logs)
 		}
 	})
 	return c
@@ -171,14 +176,14 @@ type standaloneFixture struct {
 	beforeHTTP                func(http.ResponseWriter, *http.Request) bool
 }
 
-func newStandaloneFixture(t *testing.T) *standaloneFixture {
+func newStandaloneFixture(t *testing.T, extraScopes ...string) *standaloneFixture {
 	t.Helper()
 	f := &standaloneFixture{serverID: uuid.NewString(), userID: uuid.NewString(), grantID: uuid.NewString(),
 		publisher: strings.Repeat("p", 32), controller: strings.Repeat("c", 32)}
 	var err error
 	f.relay, err = relayfixture.New(relayfixture.Config{ServerID: f.serverID, AdminToken: strings.Repeat("a", 32), Grants: []relayfixture.Grant{
 		{Token: f.publisher, ID: f.grantID, UserID: f.userID, Scopes: []string{"device:bind", "device:publish"}},
-		{Token: f.controller, ID: uuid.NewString(), UserID: f.userID, Scopes: []string{"device:connect", "session:read", "session:control"}},
+		{Token: f.controller, ID: uuid.NewString(), UserID: f.userID, Scopes: append([]string{"device:connect", "session:read", "session:control"}, extraScopes...)},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -289,17 +294,7 @@ func TestStandaloneLoginServeRestartAndLogout(t *testing.T) {
 	for attempt := 0; attempt < 2; attempt++ {
 		child := startRuntimeChild(t, "serve", "--state-dir", root, "--engine-bin", executable)
 		child.event(t, "ready")
-		for {
-			event := child.event(t, "remote")
-			var status remote.ServiceStatus
-			_ = json.Unmarshal(event["status"], &status)
-			if status.Phase == "error" {
-				t.Fatalf("publication failed: %s", status.Reason)
-			}
-			if status.Phase == "online" {
-				break
-			}
-		}
+		child.waitOnline(t)
 		status := startRuntimeChild(t, "status", "--state-dir", root)
 		current := status.event(t, "status")
 		status.wait(t, true)
@@ -344,6 +339,21 @@ func TestStandaloneLoginServeRestartAndLogout(t *testing.T) {
 	defer f.mu.Unlock()
 	if f.badClient || len(f.revoked) < 2 {
 		t.Fatalf("OAuth client or revocation mismatch: bad=%v revoked=%d", f.badClient, len(f.revoked))
+	}
+}
+
+func (child *runtimeChild) waitOnline(t *testing.T) {
+	t.Helper()
+	for {
+		event := child.event(t, "remote")
+		var status remote.ServiceStatus
+		_ = json.Unmarshal(event["status"], &status)
+		if status.Phase == "error" {
+			t.Fatalf("publication failed: %s", status.Reason)
+		}
+		if status.Phase == "online" {
+			break
+		}
 	}
 }
 

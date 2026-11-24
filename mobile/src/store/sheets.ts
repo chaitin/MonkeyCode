@@ -78,6 +78,8 @@ export interface WebAuthSheetRequest {
 }
 
 export type SheetRequest =
+  | {kind:'workspace-download';name:string;job:ReturnType<typeof import('../components/WorkspaceDownloadSheet').createDownloadState>}
+  | { kind: 'scan-guide'; onStart(): void }
   | {
       kind: 'settings-choices';
       title: string;

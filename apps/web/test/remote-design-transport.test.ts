@@ -18,20 +18,44 @@ test('remote design uses runtime MCP negotiation without relay extensions, and r
   const operations = { version: 1, methods: [CAPABILITY_INVOKE_METHOD] }
   const endpoint = { httpBase: 'https://relay.test/proxy/', token: 'ticket', target: { transport: 'relay' }, scopes: ['session:read', 'session:control', 'files:read', 'files:write'] }
   writes.attach(agent, endpoint, support, operations)
+  assert.equal(writes.available(), false, '通用写协议不能代替设备上的设计服务')
+  writes.attach(agent, endpoint, support, operations, { servers: ['monkeyai-design'] })
+  assert.equal(writes.catalogAvailable(), false, '旧只读接口不接受无会话的目录请求')
+  writes.attach(agent, endpoint, support, operations, { servers: ['monkeyai-design', 'monkeyai-design-write'], remoteTools: {} })
+  assert.equal(writes.catalogAvailable(), false, '未声明远程策略的服务只在本机可用')
+  const design = { id: 'design', servers: ['monkeyai-design','monkeyai-design-write'], state: 'ready', available: false, reason: 'engine_not_started' }
+  writes.update({ revision: 2, capabilities: [design] })
+  assert.equal(writes.available(), true, '首次设计可按需启动引擎')
+  writes.update({ revision: 2, capabilities: [{ ...design, remoteTools: { 'monkeyai-design': ['design_catalog', 'canvas_create_image'] } }] })
+  assert.equal(writes.supportsTool('canvas_create_image'), true)
+  assert.equal(writes.supportsTool('canvas_import_audio'), false)
+  assert.equal(writes.imageOnly(), true)
+  assert.equal(writes.catalogAvailable(), true)
+  writes.update({ revision: 3, capabilities: [] })
+  writes.update({ revision: 2, capabilities: [design] })
+  assert.equal(writes.catalogAvailable(), false)
+  assert.equal(writes.available(), false, '迟到快照不能复活已退出的提供方')
+  writes.update({ revision: 4, capabilities: [{ ...design, reason: 'capability_unresponsive' }] })
+  assert.equal(writes.available(), false)
+  writes.update({ revision: 5, capabilities: [{ ...design, available: true, reason: undefined }] })
+  assert.equal(writes.available(), true, '保持连接的页面在重注册通知后恢复写入')
+  writes.attach(agent, endpoint, support, operations, { servers: ['monkeyai-design','monkeyai-design-write'] })
   assert.equal(writes.available(), true)
-  writes.attach(agent, endpoint, { ...support, version: 1 }, operations)
+  writes.attach(agent, endpoint, { ...support, version: 1 }, operations, { servers: ['monkeyai-design','monkeyai-design-write'] })
   assert.equal(writes.available(), false)
   for (const missing of endpoint.scopes) {
-    writes.attach(agent, { ...endpoint, scopes: endpoint.scopes.filter(scope => scope !== missing) }, support, operations)
+    writes.attach(agent, { ...endpoint, scopes: endpoint.scopes.filter(scope => scope !== missing) }, support, operations, { servers: ['monkeyai-design','monkeyai-design-write'] })
     assert.equal(writes.available(), false)
+    assert.equal(writes.catalogAvailable(), missing === 'session:control' || missing === 'files:write')
+    assert.equal(writes.reason(), 'permissions')
   }
-  writes.attach(agent, endpoint, undefined, operations)
+  writes.attach(agent, endpoint, undefined, operations, { servers: ['monkeyai-design','monkeyai-design-write'] })
   assert.equal(writes.available(), false)
   for (const unsupported of [undefined, { version: 2, methods: operations.methods }, { version: 1, methods: [] }, { version: 1, methods: [1, CAPABILITY_INVOKE_METHOD] }]) {
     writes.attach(agent, endpoint, support, unsupported)
     assert.equal(writes.available(), false)
   }
-  writes.attach(agent, endpoint, support, operations)
+  writes.attach(agent, endpoint, support, operations, { servers: ['monkeyai-design','monkeyai-design-write'] })
   writes.detach()
   assert.equal(writes.available(), false)
   assert.equal(writes.supported(), true, 'disconnect keeps the design view while writes remain disabled')
@@ -43,7 +67,7 @@ test('remote canvas mutation carries the observed revision and consumes its rece
   const loader = createSourceLoader({
     '@/services/host': { host: {}, windowTarget: () => ({ transport: 'relay' }) },
     '@/services/acp': { connect: async () => ({}) },
-    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => true, subscribe: () => () => {} } },
+    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => true, supportsTool: () => true, catalogAvailable: () => true, subscribe: () => () => {} } },
     '@/services/acp/operations': {
       requestWithRecovery: async (_agent: unknown, method: string, params: Record<string, unknown>) => {
         assert.equal(method, CAPABILITY_INVOKE_METHOD)
@@ -85,7 +109,7 @@ test('a completed command keeps its recovery receipt when the canvas read fails,
   const dependencies: Record<string, unknown> = {
     '@/services/host': { host: {}, windowTarget: () => target },
     '@/services/acp': { connect: async () => agent },
-    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => true, subscribe: () => () => {} } },
+    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => true, supportsTool: () => true, catalogAvailable: () => true, subscribe: () => () => {} } },
     '@/services/capabilities': { callCapability: async () => { reads++; throw new Error('snapshot unavailable') }, onCapabilityNotification: () => () => {} },
   }
   const loader = createSourceLoader(dependencies)
@@ -125,7 +149,7 @@ test('concurrent commands receive only their own progress notifications', async 
   const loader = createSourceLoader({
     '@/services/host': { host: {}, windowTarget: () => ({ transport: 'relay' }) },
     '@/services/acp': { connect: async () => ({}) },
-    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => true, subscribe: () => () => {} } },
+    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => true, supportsTool: () => true, catalogAvailable: () => true, subscribe: () => () => {} } },
     '@/services/acp/operations': {
       requestWithRecovery: async (_agent: unknown, _method: string, params: any, _context: unknown, onPrepared: (id: string) => void) => {
         const id = params.arguments.nodeId
@@ -155,7 +179,7 @@ test('a late snapshot after switching connections cannot seed the new canvas rev
   const loader = createSourceLoader({
     '@/services/host': { host: {}, windowTarget: () => ({ transport: 'relay' }) },
     '@/services/acp': { connect: async () => ({}) },
-    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => online, subscribe: (listener: () => void) => { change = listener; return () => {} } } },
+    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => online, supportsTool: () => true, catalogAvailable: () => online, subscribe: (listener: () => void) => { change = listener; return () => {} } } },
     '@/services/acp/operations': {
       requestWithRecovery: async (_agent: unknown, _method: string, params: any) => { writes++; assert.equal(params.expectedRevision, 2); return { value: { value: {} } } }, acknowledgeOperation: async () => {},
     },
@@ -185,7 +209,7 @@ test('switching connections during image upload stops subsequent chunks and comm
       return { uploadId: 'old-slot', dispose: async () => {} }
     } } },
     '@/services/acp': { connect: async () => ({}) },
-    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => online, subscribe: (listener: () => void) => { change = listener; return () => {} } } },
+    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => online, supportsTool: () => true, catalogAvailable: () => online, subscribe: (listener: () => void) => { change = listener; return () => {} } } },
     '@/services/acp/operations': {
       requestWithRecovery: async (_agent: unknown, _method: string, params: any) => { commands.push(params.tool); return { value: { value: { uploadId: 'old-slot' } } } }, acknowledgeOperation: async () => {},
     },
@@ -207,7 +231,7 @@ test('image uploads retain the canvas revision observed before transfer', async 
       return { uploadId: 'slot', dispose: async () => {} }
     } } },
     '@/services/acp': { connect: async () => ({}) },
-    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => true, subscribe: () => () => {} } },
+    '@/services/acp/capability-writes': { clientCapabilityWrites: { available: () => true, supportsTool: () => true, catalogAvailable: () => true, subscribe: () => () => {} } },
     '@/services/acp/operations': {
       requestWithRecovery: async (_agent: unknown, _method: string, params: any) => {
         if (params.tool === 'canvas_export_upload') return { value: { value: { uploadId: 'slot' } } }

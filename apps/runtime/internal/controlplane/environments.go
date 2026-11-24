@@ -1,5 +1,5 @@
 // [INPUT]: 依赖当前账号 OAuth、云环境 HTTP 接口和设备身份校验。
-// [OUTPUT]: 读取账号环境与预付账务，按原键提交规格、宿主、目标代次及 runtime 版本。
+// [OUTPUT]: 读取账号环境与预付账务，按原键提交规格、镜像、宿主、目标代次及 runtime 版本。
 // [POS]: 云电脑控制面传输；只投影客户端字段，不暴露宿主路径，不自动重做业务操作。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -215,6 +215,7 @@ type EnvironmentChange struct {
 	SpecificationID      *string `json:"specification_id"`
 	SpecificationVersion *uint64 `json:"specification_version"`
 	HostID               *string `json:"host_id"`
+	ImageID              *string `json:"image_id"`
 	Version              string  `json:"version"`
 }
 
@@ -232,11 +233,17 @@ func (a *API) MutateEnvironment(ctx context.Context, userID string, change Envir
 		}
 		body["name"] = name
 		// 历史创建只带名称。原键重放必须保留该请求体。
-		if change.SpecificationID != nil || change.SpecificationVersion != nil || change.HostID != nil {
+		if change.SpecificationID != nil || change.SpecificationVersion != nil || change.HostID != nil || change.ImageID != nil {
 			if change.SpecificationID == nil || !tunnel.ValidUUID(*change.SpecificationID) || change.SpecificationVersion == nil || *change.SpecificationVersion == 0 || *change.SpecificationVersion > tunnel.MaxSafeInteger {
 				return out, ErrEnvironmentInput
 			}
 			body["specification_id"], body["specification_version"] = *change.SpecificationID, *change.SpecificationVersion
+			if change.ImageID != nil {
+				if !tunnel.ValidUUID(*change.ImageID) {
+					return out, ErrEnvironmentInput
+				}
+				body["image_id"] = *change.ImageID
+			}
 			if change.HostID != nil {
 				if !tunnel.ValidUUID(*change.HostID) {
 					return out, ErrEnvironmentInput

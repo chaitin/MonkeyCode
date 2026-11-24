@@ -1,5 +1,5 @@
 // [INPUT]: 依赖模型目录、会话资源组装、产品 CA 传输与显式指定的引擎。
-// [OUTPUT]: 验证业务配置自动下发 TLS 参数；通过真实 stdio 与 ExecuteCode 验证模型和 MCP 直连、取消。
+// [OUTPUT]: 验证业务配置自动下发 TLS 参数；通过真实 stdio 和预载的 MCP 工具验证直连与取消。
 // [POS]: runtime 直连契约的跨进程回归；全部用例使用锁定引擎，不修改系统信任库。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package engine_test
@@ -193,8 +193,7 @@ func TestDirectNetworkWithRealEngine(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				if test.mcp != "" {
-					args, _ := json.Marshal(map[string]string{"code": fmt.Sprintf("await tools[%q]({});", toolName.Load())})
-					_, _ = fmt.Fprintf(w, "data: {\"id\":\"call\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"tool-call\",\"type\":\"function\",\"function\":{\"name\":\"ExecuteCode\",\"arguments\":%q}}]}}]}\n\ndata: {\"id\":\"call\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", string(args))
+					_, _ = fmt.Fprintf(w, "data: {\"id\":\"call\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"tool-call\",\"type\":\"function\",\"function\":{\"name\":%q,\"arguments\":\"{}\"}}]}}]}\n\ndata: {\"id\":\"call\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", toolName.Load())
 					return
 				}
 				_, _ = io.WriteString(w, ": ready\n\n")

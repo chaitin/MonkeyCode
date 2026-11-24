@@ -2,9 +2,10 @@
  * [INPUT]: 依赖能力选择投影、按需读取的连接器工具目录、当前对话的写入回调、凭证配置入口、共用搜索框与固定配色专家默认头像。
  * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；专家项固定名称与单行简介，省略来源与技能清单；技能显示成「显示名 /命令名」，未协商通过的远程设计专家保留可见并置灰；通用助理和设计专家固定在专家列表上方，不随选中重排，并使用内置头像，设计专家与侧栏、输入框共用小图，用户上传的头像和设计小图一样在 24px 底块里留 2px，看起来与内置头像、默认头像一样大，无头像专家使用固定配色默认头像，连接器保留首字占位，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
  * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；内置专家不参与这次重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
+ * 配置锁定时保留各类选择和可搜索列表，禁用切换、使用技能及管理操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useDesignAvailable } from '@/services/design/availability'
+import { useDesignAvailable, useDesignUnavailableKey } from '@/services/design/availability'
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
 import { compareResourceNames } from '@/features/settings/resources'
 import { inheritLocalization, resourceSearchText } from '@/features/settings/localized'
@@ -40,13 +41,13 @@ interface ChoiceProps extends PanelProps {
   onChange(change: ResourcePreferenceChange): Promise<void>
 }
 
-function Panel({ section, onManage, children, actions, manageLabel }: Pick<PanelProps, 'onManage'> & { section: CapabilitySection; children: ReactNode; actions?: ReactNode; manageLabel?: string }) {
+function Panel({ section, onManage, disabled, children, actions, manageLabel }: Pick<PanelProps, 'onManage' | 'disabled'> & { section: CapabilitySection; children: ReactNode; actions?: ReactNode; manageLabel?: string }) {
   const { t } = useTranslation()
   return <div className="capability-panel">
     {children}
     <div className="capability-panel-footer">
       {actions}
-      <DropdownMenuItem onClick={() => onManage(section)}>{manageLabel ?? t('capabilities.' + section + '.manage')}</DropdownMenuItem>
+      <DropdownMenuItem disabled={disabled} onClick={() => onManage(section)}>{manageLabel ?? t('capabilities.' + section + '.manage')}</DropdownMenuItem>
     </div>
   </div>
 }
@@ -57,8 +58,10 @@ function Search({ section, query, onChange, label }: { section: CapabilitySectio
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       const menu = event.currentTarget.closest('[role="menu"]')
-      const next = menu?.querySelector('.capability-list')?.querySelector<HTMLElement>('[role="menuitemcheckbox"]:not([aria-disabled="true"]), [role="menuitemradio"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"])')
+      const list = menu?.querySelector('.capability-list')
+      const next = list?.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')
         ?? menu?.querySelector<HTMLElement>('.capability-panel-footer [role="menuitem"]:not([aria-disabled="true"])')
+        ?? list?.querySelector<HTMLElement>('[role^="menuitem"]')
       next?.focus()
     }
     if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
@@ -130,13 +133,13 @@ export function RulesPanel({ items, ...props }: ChoiceProps & { items: Capabilit
   const { ordered } = useMenuOrder(items, (a, b) => Number(Boolean(b.locked)) - Number(Boolean(a.locked)) || selectedFirst(a, b))
   const visible = ordered.filter(item => matches(item, query))
   const row = (item: CapabilityChoice) => item.locked
-    ? <div key={item.id} className="capability-included" title={item.description}>
+    ? <div key={item.id} className={props.disabled ? 'capability-included opacity-50' : 'capability-included'} title={item.description}>
         <span className="capability-initial" aria-hidden="true">{item.name.slice(0, 1).toLocaleUpperCase()}</span>
         <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span><span className="capability-description">{item.description}</span><Issue value={item.issue} /></span>
         <span className="capability-count">{t('capabilities.rules.required')}</span>
       </div>
     : <Choice key={item.id} item={item} disabled={props.disabled || props.loading} onChange={props.onChange} />
-  return <Panel section="rules" onManage={props.onManage}>
+  return <Panel section="rules" disabled={props.disabled} onManage={props.onManage}>
     <Search section="rules" query={query} onChange={setQuery} />
     <div className="capability-list">
       {visible.map(row)}
@@ -154,7 +157,7 @@ export function SkillsPanel({ items, onUseSkill, ...props }: ChoiceProps & { ite
   const filtered = ordered.filter(i => matches(i, query))
   const visible = filtered.slice(0, limit)
   const selectedCount = visible.filter(i => initial.get(i.id)?.selected).length
-  return <Panel section="skills" onManage={props.onManage} actions={onUseSkill && <DropdownMenuItem onClick={onUseSkill} className="capability-use-skill"><span>{t('capabilities.skills.use')}</span><span className="capability-count">/</span></DropdownMenuItem>}>
+  return <Panel section="skills" disabled={props.disabled} onManage={props.onManage} actions={onUseSkill && <DropdownMenuItem disabled={props.disabled} onClick={onUseSkill} className="capability-use-skill"><span>{t('capabilities.skills.use')}</span><span className="capability-count">/</span></DropdownMenuItem>}>
     <Search section="skills" query={query} onChange={value => { setQuery(value); setLimit(SKILL_BATCH_SIZE); if (listRef.current) listRef.current.scrollTop = 0 }} />
     <div ref={listRef} data-composer-skills-scroll className="capability-list" onScroll={event => {
       const node = event.currentTarget
@@ -245,7 +248,7 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
     return props.onChange({ ...item.change!, enabled })
   }
 
-  if (view && (view.kind === 'builtin' || connection)) return <Panel section="tools" onManage={props.onManage} manageLabel={needsAuth ? t('capabilities.tools.openSettings') : undefined}>
+  if (view && (view.kind === 'builtin' || connection)) return <Panel section="tools" disabled={props.disabled} onManage={props.onManage} manageLabel={needsAuth ? t('capabilities.tools.openSettings') : undefined}>
     <div className="capability-detail-header">
       <DropdownMenuItem ref={backRef} closeOnClick={false} className="capability-detail-back" aria-label={t('capabilities.tools.back')} onClick={() => setView(null)} onKeyDown={event => {
         if (event.key !== 'ArrowDown') return
@@ -282,15 +285,16 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
     </div>
   </Panel>
 
-  return <Panel section="tools" onManage={props.onManage}>
+  const groupClass = props.disabled ? 'capability-group-trigger opacity-50' : 'capability-group-trigger'
+  return <Panel section="tools" disabled={props.disabled} onManage={props.onManage}>
     <Search section="tools" query={query} onChange={setQuery} />
     <div ref={listRef} className="capability-list">
-      {visibleBuiltin.length > 0 && <DropdownMenuItem data-connector-builtin closeOnClick={false} className="capability-group-trigger" onClick={() => open({ kind: 'builtin' }, query)}>
+      {visibleBuiltin.length > 0 && <DropdownMenuItem data-connector-builtin closeOnClick={false} className={groupClass} onClick={() => open({ kind: 'builtin' }, query)}>
         <span className="min-w-0 flex-1"><span className="capability-name">{t('capabilities.tools.builtin')}</span><span className="capability-description">{t('capabilities.tools.toolCount', { count: builtin.length })}</span></span>
         <HugeiconsIcon icon={ArrowRight01Icon} className="size-3 text-muted-foreground" />
       </DropdownMenuItem>}
       {visibleConnections.map(item => <div key={item.id} className="capability-connection">
-        <DropdownMenuItem data-connector-id={item.id} closeOnClick={false} className="capability-group-trigger" onClick={() => open({ kind: 'connection', id: item.id }, matches(item, query) ? '' : query)}>
+        <DropdownMenuItem data-connector-id={item.id} closeOnClick={false} className={groupClass} onClick={() => open({ kind: 'connection', id: item.id }, matches(item, query) ? '' : query)}>
           <Initial name={item.name} image={item.icon && { kind: 'connector', ...item.icon }} />
           <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span>
             <span className="capability-description">{connectionSummary(item)}</span>
@@ -350,6 +354,7 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const designAvailable = useDesignAvailable()
+  const unavailableKey = useDesignUnavailableKey()
   const remote = windowTarget()?.transport === 'relay' && !designAvailable
   const general: ExpertSummary = { id: '', name: t('home.generalExpert'), description: t('home.generalExpertHint'), skills: [] }
   const mark = (expert: ExpertSummary) => inheritLocalization({ ...expert, selected: expert.id === value }, expert)
@@ -359,14 +364,14 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   const { ordered } = useMenuOrder(experts.filter(expert => expert.id !== 'monkeyai-design').map(mark), selectedFirst)
   const pinnedVisible = pinned.filter(e => matches(e, query))
   const others = ordered.filter(e => matches(e, query))
-  const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id || 'general'} value={expert.id} disabled={props.disabled || (remote && expert.id === 'monkeyai-design')} closeOnClick={false} label={expert.name} className="capability-choice capability-expert-choice" title={remote && expert.id === 'monkeyai-design' ? t('design.remoteUnavailable') : expert.description}>
+  const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id || 'general'} value={expert.id} disabled={props.disabled || (remote && expert.id === 'monkeyai-design')} closeOnClick={false} label={expert.name} className="capability-choice capability-expert-choice" title={remote && expert.id === 'monkeyai-design' ? t(unavailableKey) : expert.description}>
     <Initial name={expert.name} image={{ kind: 'expert', id: expert.id, path: expert.avatar_path }} />
     <span className="min-w-0 flex-1"><span className="capability-name">{expert.name}</span>
-      <span className="capability-description">{remote && expert.id === 'monkeyai-design' ? t('design.remoteUnavailable') : expert.description}</span>
+      <span className="capability-description">{remote && expert.id === 'monkeyai-design' ? t(unavailableKey) : expert.description}</span>
     </span>
   </DropdownMenuRadioItem>
 
-  return <Panel section="experts" onManage={props.onManage}>
+  return <Panel section="experts" disabled={props.disabled} onManage={props.onManage}>
     <Search section="experts" query={query} onChange={setQuery} />
     <div className="capability-list">
       {pinnedVisible.length > 0 && others.length > 0 && <p className="capability-section-label">{t('capabilities.experts.pinned')}</p>}

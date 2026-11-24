@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实创建中页面、交接状态与受控路由。
- * [OUTPUT]: 验证创建中沿用正式会话的导航占位、日期分隔、消息留白与页头入口，立即展示原文附件与禁用的共享输入框、成功替换路由且交接期间不误回首页、真实路由落地回收、失败原位保留和离开后不抢导航。
+ * [OUTPUT]: 仅在显示失败时签收错误回执。验证创建中沿用正式会话的导航占位、日期分隔、消息留白与页头入口，立即展示原文附件与禁用的共享输入框、成功替换路由且交接期间不误回首页、真实路由落地回收、失败原位保留和离开后不抢导航。
  * [POS]: 创建中对话页行为回归；页面自身不发请求，重挂不会重复创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +14,7 @@ async function fixture(t: any, realRouting = false) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const navigations: { path: string; options: any }[] = []
+  const receipts: unknown[] = []
   let token = ''
   const navigate = (path: string, options: any) => { navigations.push({ path, options }) }
   const routing = await import('react-router')
@@ -25,7 +26,8 @@ async function fixture(t: any, realRouting = false) {
     '@monkeyai/ui/components/button': { Button: ({ variant, size, ...props }: any) => React.createElement('button', props) },
     '@/shared/layout/PageHeader': { PageHeader: ({ title, sidebarTrigger = true }: any) => React.createElement('header', { 'data-sidebar-trigger': String(sidebarTrigger) }, title) },
     '@/features/sessions/MessageMetadata': { MessageDateSeparator: ({ at }: any) => React.createElement('div', { className: 'message-date-separator', 'data-at': at }) },
-    '@/shared/errors': { friendlyError: (error: string) => error, notifyError() {}, isReportedError: () => false },
+    '@/shared/errors': { friendlyError: (error: string | Error) => error instanceof Error ? error.message : error, notifyError() {}, isReportedError: () => false },
+    '@/services/acp/operations': { acknowledgeOperation: async (receipt: unknown) => { receipts.push(receipt) } },
     '@/shared/notify-error': { notifyError() {} },
     '@/services/host': { host: { kind: 'electron', platform: 'darwin' }, windowTarget: () => undefined },
     '@/services/acp/uploads': { clientUploads: { subscribe: () => () => {}, getSnapshot: () => true } },
@@ -53,7 +55,7 @@ async function fixture(t: any, realRouting = false) {
   ], { initialEntries: ['/', `/sessions/creating/${token}`] }) : undefined
   const render = () => React.act(async () => root.render(React.createElement(React.StrictMode, null, router ? React.createElement(routing.RouterProvider, { router }) : React.createElement(SessionCreationPage))))
   t.after(async () => { await React.act(async () => root.unmount()); router?.dispose(); dom.close() })
-  return { container, navigations, router, render, creations, token, unmount: () => React.act(async () => root.render(null)), update: (value: any) => React.act(async () => creations.updateSessionCreation(token, value)) }
+  return { container, navigations, receipts, router, render, creations, token, unmount: () => React.act(async () => root.render(null)), update: (value: any) => React.act(async () => creations.updateSessionCreation(token, value)) }
 }
 
 test('请求尚未返回时已展示原文和附件，并显示创建状态', async t => {
@@ -117,7 +119,9 @@ test('回收只移除已经落地的会话交接，重复挂载不影响其他�
 test('失败保留原文附件，返回原来的项目输入，不自动发送', async t => {
   const f = await fixture(t)
   await f.render()
-  await f.update({ error: 'creation failed' })
+  const error = new Error('creation failed')
+  await f.update({ error })
+  assert.deepEqual(f.receipts, [error])
   assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /creation failed/)
   assert.match(f.container.textContent!, /Task/)
   assert.match(f.container.textContent!, /图.png/)
@@ -143,6 +147,8 @@ test('用户离开后迟到的创建结果不抢回当前页面', async t => {
   const f = await fixture(t)
   await f.render()
   await f.unmount()
+  await f.update({ error: new Error('creation failed') })
+  assert.deepEqual(f.receipts, [])
   await f.update({ sessionId: 'actual' })
   assert.equal(f.navigations.length, 0)
 })

@@ -118,13 +118,17 @@ function Content({ pageKey }: { pageKey: string }) {
     !isSheetPage && Platform.OS === 'android' && !androidLegacyIme
       ? 'native'
       : 'root';
+  const surface = useMemo(
+    () => ({ backgroundColor: isSheetPage ? 'transparent' : theme.color.bg }),
+    [isSheetPage, theme.color.bg],
+  );
   return (
     <View
       onLayout={event => setPageHeight(event.nativeEvent.layout.height)}
       // 弹层 Surface 透明，露出原生遮罩；点击由 SheetPanel 的透明区域处理。
       style={[
         styles.fill,
-        { backgroundColor: isSheetPage ? 'transparent' : theme.color.bg },
+        surface,
         jsImePad,
       ]}
     >
@@ -162,8 +166,10 @@ function Content({ pageKey }: { pageKey: string }) {
 /**
  * 底部弹层的可见面板。
  *
- * 高度由内容决定，上限按种类取：模型与设备最多 60% 屏高，授权页要铺满网页
- * 所以给 92%。以前这个高度写死在原生容器里（92%），短列表下方会空出一大片，
+ * 高度策略：授权页固定铺到上限（内有网页视口，尺寸跳动会让页面重排）；
+ * 其余弹层由内容决定，同样以 85% 屏高封顶——短列表贴底收缩，长列表
+ * （扫码引导）铺到上限。
+ * 以前这个高度写死在原生容器里（92%），短列表下方会空出一大片，
  * 而且原生一旦定死 Surface 高度，Yoga 就拿不到「有界但可收缩」的条件，
  * 量不出内容本身多高。
  *
@@ -188,7 +194,6 @@ export function SheetPanel({
     (viewportHeight ?? screenHeight) - topPadding,
   );
   // pageKey 形如 sheet:model / sheet:device / sheet:webauth（见 native-navigation）
-  const tall = pageKey.endsWith(':webauth');
   /*
     自然高度：由内容自己上报（头部 + 列表内容）。
 
@@ -196,22 +201,22 @@ export function SheetPanel({
     「高度自动」的父级里量不出内容高度，面板会被压成 0.33dp（真机实测）。
     所以由内容算出「头部 + 内容」再报上来。
 
-    拿到之前先用 60% 占位，避免面板先闪一下 0 高再长出来。
+    拿到之前先用上限占位，避免面板先闪一下 0 高再长出来。
   */
   const [natural, setNatural] = useState<number | null>(null);
   const report = useCallback((height: number) => {
     if (Number.isFinite(height) && height > 0) setNatural(height);
   }, []);
-  const maxHeight = Math.min(screenHeight * 0.6, availableHeight);
-  const panelHeight = tall
-    ? Math.min(screenHeight * 0.92, availableHeight)
+  const maxHeight = Math.min(screenHeight * 0.85, availableHeight);
+  const panelHeight = pageKey.endsWith(':webauth')
+    ? maxHeight
     : natural === null
     ? maxHeight
     : Math.min(natural, maxHeight);
   /*
     面板上弹。
 
-    起点取首次渲染时的高度并固定下来：面板高度在拿到自然高度后会从 60%
+    起点取首次渲染时的高度并固定下来：面板高度在拿到自然高度后会从上限
     占位改成实际内容高度，如果插值区间跟着变，动画中途会跳一下。
   */
   const motionReduced = useMotionReduced();
@@ -325,7 +330,7 @@ export function sheetAllowsBackdropDismiss(pageKey: string): boolean {
     授权页误关会让登录一直挂起；更新提示里有下载进度和待确认的安装，
     误触会丢进度。两者只接受右上角关闭。
   */
-  return !pageKey.endsWith(':webauth') && !pageKey.endsWith(':app-update');
+  return ![':webauth', ':app-update'].some(suffix => pageKey.endsWith(suffix));
 }
 
 export function NativePage({ pageKey }: { pageKey: string }) {

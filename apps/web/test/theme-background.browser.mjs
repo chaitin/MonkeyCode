@@ -1,26 +1,35 @@
 /**
- * [INPUT]: 真实工作台、外观设置与主题 Provider；隔离宿主和本机 Chromium。
- * [OUTPUT]: 验证设置遮罩顶部无色带、无默认图片、上传/删除/效果回退、静图旋转并恢复、居中铺满，覆盖主题、窄屏和画布隔离。
+ * [INPUT]: 真实工作台、外观设置、主题 Provider、本机 Chromium 与桌面 Electron。
+ * [OUTPUT]: 校验静图合成与流式更新、缩放铺满、设置遮罩顶部无色带、静图旋转与恢复、主题和窄屏下的画布隔离、上传/删除和效果回退。结束时清理运行缓存，保留验收截图。
  * [POS]: node apps/web/test/theme-background.browser.mjs；只访问本机测试页面，不连接真实账号或模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { createServer } from 'vite'
 import sharp from 'sharp'
+import { electronBinary, electronEnvironment, electronSmokeArguments } from '../../desktop/scripts/electron-environment.mjs'
+import { verifyStaticWallpaper } from './helpers/workspace-layout.mjs'
 
 const require = createRequire(import.meta.url), { chromium } = require('playwright')
 const root = fileURLToPath(new URL('..', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-background-'))
-const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
+const scratch = join(output, 'run')
 const image = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="3200" height="1600"><defs><linearGradient id="a"><stop stop-color="#19a57a"/><stop offset="0.5" stop-color="#375bb6"/><stop offset="1" stop-color="#f3a842"/></linearGradient></defs><rect width="3200" height="1600" fill="url(#a)"/><circle cx="2400" cy="300" r="250" fill="#fff"/><path d="M0 1600L800 400L1600 1600L2400 700L3200 1600" fill="#073d37"/></svg>')).png().toBuffer()
-let browser
+let server, browser
 const errors = [], external = []
 try {
+  server = await createServer({
+    root, configFile: join(root, 'vite.config.ts'), cacheDir: join(scratch, 'vite-cache'),
+    logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false },
+  })
   await server.listen()
   const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path))
   assert.ok(executablePath, '需要本机 Chromium，可用 CHROME_PATH 指定')
@@ -33,6 +42,12 @@ try {
     ['century-blue', 'design-session', 1440, 'zh'], ['textured-gray', 'design-session', 1440, 'zh'],
   ]
   for (const [theme, scene, width, lang] of cases.filter(value => !process.env.BACKGROUND_CASE || value.join('-').includes(process.env.BACKGROUND_CASE))) {
+    if (theme === 'light' && scene === 'session') {
+      const entry = join(root, 'test', 'theme-background.electron.mjs')
+      const args = [`--user-data-dir=${join(scratch, 'electron')}`, `--preview-origin=${server.resolvedUrls.local[0]}`, ...electronSmokeArguments(entry)]
+      const { stdout } = await promisify(execFile)(electronBinary(), args, { env: electronEnvironment(), timeout: 60_000, killSignal: 'SIGKILL' })
+      console.log(stdout.trim())
+    }
     const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce', colorScheme: theme === 'system' ? 'dark' : 'light', hasTouch: width === 390 })
     await context.route('**/*', route => {
       const url = route.request().url()
@@ -70,12 +85,7 @@ try {
     assert.equal(await framing.count(), 0, '设置不再提供取景区域')
     assert.equal(await center.count(), 0, '不再显示恢复居中按钮')
     const assertCentered = async () => {
-      const layout = await page.locator('.theme-background > img').evaluate(img => {
-        const css = getComputedStyle(img)
-        return { fit: css.objectFit, position: css.objectPosition, width: parseFloat(css.width), height: parseFloat(css.height), viewport: [innerWidth, innerHeight] }
-      })
-      assert.deepEqual([layout.fit, layout.position], ['cover', '50% 50%'], '背景固定居中等比铺满')
-      assert.deepEqual([layout.width, layout.height], layout.viewport, '背景覆盖整个窗口')
+      await verifyStaticWallpaper(fn => page.evaluate(fn))
       assert.equal(await page.locator('.app-titlebar').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', '停靠标题栏不另铺磨砂，透出同一张壁纸')
     }
     await assertCentered()
@@ -237,9 +247,14 @@ try {
         node.append(probe)
         const expected = getComputedStyle(probe).backgroundColor
         probe.remove()
-        return { actual: getComputedStyle(node).backgroundColor, expected }
+        return {
+          viewport: getComputedStyle(node).backgroundColor,
+          pane: getComputedStyle(node.closest('.workbench-pane')).backgroundColor,
+          expected,
+        }
       })
-      assert.equal(wash.actual, wash.expected, '画布默认工作面和对话框一样跟着界面透明度')
+      assert.equal(wash.pane, wash.expected, '画布面板底色跟随界面透明度')
+      assert.equal(wash.viewport, 'rgba(0, 0, 0, 0)', '默认画布透出面板底色')
       await canvas.screenshot({ path: join(output, `${name}-canvas-after.png`), animations: 'disabled' })
     }
     assert.equal(await page.locator('.app-viewport').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)')
@@ -299,6 +314,7 @@ try {
   assert.deepEqual(external, [], '图片处理和保存不访问外部服务')
   console.log(`背景功能回归通过，截图：${output}`)
 } finally {
-  await browser?.close()
-  await server.close()
+  const closed = await Promise.allSettled([browser?.close(), server?.close()])
+  await rm(scratch, { recursive: true, force: true, maxRetries: 3 })
+  for (const result of closed) if (result.status === 'rejected') throw result.reason
 }

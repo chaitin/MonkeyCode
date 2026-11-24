@@ -24,7 +24,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: TestContext, options: { remote?: boolean; supported?: boolean; strict?: boolean; create?: PairingHost['create']; approve?: PairingHost['approve'] } = {}) {
+async function fixture(t: TestContext, options: { remoteCount?: number; remote?: boolean; supported?: boolean; strict?: boolean; create?: PairingHost['create']; approve?: PairingHost['approve'] } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 10, 4) })
   const account = createStore(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } } }))
   const created: string[] = [], cancelled: string[] = [], approved: { id: string; code: string }[] = []
@@ -40,7 +40,8 @@ async function fixture(t: TestContext, options: { remote?: boolean; supported?: 
     cancel: async id => { cancelled.push(id) },
   }
   const external: string[] = []
-  const host = { pairing: options.supported === false ? undefined : pairing, devices: { list: async () => ({ supported: true, devices: [] }) }, openExternal: async (url: string) => { external.push(url) } }
+  const enabled: boolean[] = []
+  const host = {kind:'electron', remoteAccess:{onChanged:()=>()=>{},status: async()=>({supported:options.remoteCount !== undefined, phase:'disabled',device:{enabled:false}}), setEnabled:async(value:boolean)=>{enabled.push(value);return {device:{enabled:value}}}}, pairing: options.supported === false ? undefined : pairing, devices: { list: async () => ({ supported: true, devices: Array.from({length: options.remoteCount ?? 0},()=>({target:{transport:'relay'},executionSupported:true,compatible:true,status:'online',accessState:'enabled'})) }) }, openExternal: async (url: string) => { external.push(url) } }
   const Plain = ({ children, className }: React.PropsWithChildren<{ className?: string }>) => React.createElement('div', { className }, children)
   const DialogContext = React.createContext<(() => void) | null>(null)
   const loader = createSourceLoader({
@@ -58,6 +59,7 @@ async function fixture(t: TestContext, options: { remote?: boolean; supported?: 
     '../ResourceEditor': { ResourceDialog: Plain, ResourceActions: Plain },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/input': { Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => React.createElement('input', props) },
+    '@monkeyai/ui/components/switch': {Switch: ({checked,onCheckedChange}:{checked:boolean;onCheckedChange(value:boolean):void}) => React.createElement('button',{role:'switch','aria-checked':checked,onClick:()=>onCheckedChange(!checked)})},
     '@monkeyai/ui/components/spinner': { Spinner: () => React.createElement('span', { 'aria-hidden': true }) },
     '@monkeyai/ui/components/dialog': {
       Dialog: ({ open, children, onOpenChange }: React.PropsWithChildren<{ open: boolean; onOpenChange(value: boolean): void }>) => open ? React.createElement(DialogContext.Provider, { value: () => onOpenChange(false) }, React.createElement('div', { role: 'dialog', onKeyDown: (event: React.KeyboardEvent) => { if (event.key === 'Escape') onOpenChange(false) } }, children)) : null,
@@ -109,7 +111,20 @@ async function fixture(t: TestContext, options: { remote?: boolean; supported?: 
   const openDialog = async () => { await click('nav.phonePairing') }
   // 向导第一步只给下载码，需要看登录码时先点「我已安装好 APP」。
   const showSignIn = async () => { await click('settings.pairing.installed') }
-  return { node, host, external, rerender, remount, unmount, account, created, cancelled, approved, reads: () => reads, openDialog, showSignIn, session, pairing, button, click, advance, input, key, digits, dialog, join: async (deadline = 60_000) => { status = 'joined'; expiresAt = Date.now() + deadline; await advance() }, setStatus: (next: PairingStatus['status'], deadline = expiresAt) => { status = next; expiresAt = deadline }, deferStatus: (promise: Promise<PairingStatus>) => { pendingStatus = promise } }
+  return { enabled, node, host, external, rerender, remount, unmount, account, created, cancelled, approved, reads: () => reads, openDialog, showSignIn, session, pairing, button, click, advance, input, key, digits, dialog, join: async (deadline = 60_000) => { status = 'joined'; expiresAt = Date.now() + deadline; await advance() }, setStatus: (next: PairingStatus['status'], deadline = expiresAt) => { status = next; expiresAt = deadline }, deferStatus: (promise: Promise<PairingStatus>) => { pendingStatus = promise } }
+}
+
+for (const [count, optOut] of [[0,false],[1,false],[1,true]] as const) {
+  test('配对成功时使用真实设备名，远控按设备数及开关决定：'+[count,optOut],async t=>{
+    const f = await fixture(t,{remoteCount:count})
+    await f.openDialog(); await f.showSignIn()
+    const control=f.dialog()?.querySelector<HTMLButtonElement>('[role=switch]')
+    assert.equal(Boolean(control),count>0)
+    if(control) {assert.equal(control.getAttribute('aria-checked'),'true'); if(optOut) await React.act(async()=>control.click())}
+    await f.join(); await f.input('ABCD-2345'); assert.deepEqual(f.enabled,[])
+    f.setStatus('consumed'); await f.advance()
+    assert.deepEqual(f.enabled,optOut?[]:[true]); assert.ok(f.dialog()?.textContent?.includes((optOut?'doneTitleNamed':'doneRemoteOpenedNamed')+' deviceName=My phone'))
+  })
 }
 
 test('the device page no longer mounts a pairing card', async t => {

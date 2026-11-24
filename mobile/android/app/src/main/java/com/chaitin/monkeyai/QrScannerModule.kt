@@ -19,6 +19,9 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
@@ -48,6 +51,8 @@ class QrScannerModule(private val context: ReactApplicationContext) :
   private var overlay: FrameLayout? = null
   private var provider: ProcessCameraProvider? = null
   private var backCallback: OnBackPressedCallback? = null
+  /** 正在等待结果的 scan()；cancel() 用它把 null 回给 JS。 */
+  private var pendingPromise: Promise? = null
   // 按需创建、进程内复用：模块生命周期内可能多次扫码，
   // 在 onHostDestroy 里 shutdown 会让第二次扫码直接抛异常。
   private val executor by lazy { Executors.newSingleThreadExecutor() }
@@ -106,7 +111,24 @@ class QrScannerModule(private val context: ReactApplicationContext) :
       promise.reject("camera_denied", "没有相机权限")
       return
     }
+    pendingPromise = promise
     UiThreadUtil.runOnUiThread { showScanner(activity, promise) }
+  }
+
+  /**
+   * 从 JS 关闭扫码界面，等同点「取消」。
+   *
+   * Android 的物理返回键到不了这里的 OnBackPressedCallback：Bridgeless 下
+   * ReactHostImpl.onBackPressed() 直接把 hardwareBackPress 发给 JS 并返回 true，
+   * dispatcher 上的回调根本没有机会执行。所以返回键由 JS 的 BackHandler 处理，
+   * 认出「正在扫码」后调用本方法关掉覆盖层。
+   */
+  @ReactMethod
+  fun cancel() {
+    UiThreadUtil.runOnUiThread {
+      val promise = pendingPromise ?: return@runOnUiThread
+      finish(promise, null)
+    }
   }
 
   private fun showScanner(activity: ComponentActivity, promise: Promise) {
@@ -137,14 +159,36 @@ class QrScannerModule(private val context: ReactApplicationContext) :
       setPadding(48, 48, 48, 48)
       setOnClickListener { finish(promise, null) }
     }
-    root.addView(
-        close,
-        FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.START,
-        ),
-    )
+    val density = activity.resources.displayMetrics.density
+    /*
+      「取消」要躲开状态栏。
+
+      窗口是 edge-to-edge（MainActivity 关了 decorFitsSystemWindows），
+      覆盖层铺到顶部时按钮会压在时间和信号图标上。预览仍然铺满整屏，
+      只有按钮按状态栏与刘海的高度往下让，并留出一档左边距。
+
+      insets 直接读窗口的 rootWindowInsets：React 的根视图会先把系统栏
+      insets 消费掉，挂在覆盖层上的 OnApplyWindowInsetsListener 只会拿到
+      已经扣过的 0，按钮仍停在状态栏上（真机实测）。
+    */
+    val closeBaseLeft = (12 * density).toInt()
+    val closeBaseTop = (4 * density).toInt()
+    val closeParams = FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        Gravity.TOP or Gravity.START,
+    ).apply {
+      leftMargin = closeBaseLeft
+      topMargin = closeBaseTop + statusBarHeight(activity)
+    }
+    root.addView(close, closeParams)
+    ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+      val bars = insets.getInsets(
+          WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+      )
+      applyCloseMargins(close, closeParams, closeBaseLeft, closeBaseTop, bars)
+      insets
+    }
     val content = activity.findViewById<ViewGroup>(android.R.id.content)
     content.addView(
         root,
@@ -222,10 +266,44 @@ class QrScannerModule(private val context: ReactApplicationContext) :
         }
   }
 
-  /** 收尾只做一次：移除覆盖层、解绑相机，再回传。value 与 error 互斥。 */
-  private fun finish(promise: Promise, value: String?, error: String? = null) {
+  /**
+   * 状态栏高度（px）。
+   *
+   * 覆盖层出现时窗口的 rootWindowInsets 未必已经派发到我们这一层
+   * （React 根视图会先消费），所以先按系统资源兜底，再在 insets 回调里纠正。
+   */
+  private fun statusBarHeight(activity: ComponentActivity): Int {
+    val id = activity.resources.getIdentifier(
+        "status_bar_height", "dimen", "android",
+    )
+    if (id > 0) {
+      val fromResource = activity.resources.getDimensionPixelSize(id)
+      if (fromResource > 0) return fromResource
+    }
+    val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+    return insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+  }
+
+  /** 把状态栏与刘海让给「取消」，预览层不受影响。 */
+  private fun applyCloseMargins(
+      close: TextView,
+      params: FrameLayout.LayoutParams,
+      baseLeft: Int,
+      baseTop: Int,
+      bars: Insets,
+  ) {
+    val left = baseLeft + bars.left
+    val top = baseTop + bars.top
+    if (params.leftMargin == left && params.topMargin == top) return
+    params.leftMargin = left
+    params.topMargin = top
+    close.layoutParams = params
+  }
+
+  /** 收尾只做一次：移除覆盖层、解绑相机，再回传。value 与 error 互斥。 */  private fun finish(promise: Promise, value: String?, error: String? = null) {
     val current = overlay ?: return
     overlay = null
+    pendingPromise = null
     backCallback?.remove()
     backCallback = null
     scanning.set(false)
@@ -247,6 +325,7 @@ class QrScannerModule(private val context: ReactApplicationContext) :
   override fun onHostDestroy() {
     overlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
     overlay = null
+    pendingPromise = null
     backCallback?.remove()
     backCallback = null
     provider?.unbindAll()

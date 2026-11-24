@@ -46,6 +46,12 @@
         // system_basic：apl=normal 的 Profile 不带 ACL 时会被 hvigor 过滤，
         // 那时 settings 返回出厂默认名，主进程回退到 OH_GetMarketName，功能不受影响。
         "name": "ohos.permission.READ_LOCAL_DEVICE_NAME"
+      },
+      {
+        // 读当前默认网络的 DNS 服务器地址（netdns.node 的 OH_NetConn_GetDefaultNet）。
+        // 系统真正生效的 DNS 在 netmanager 里，而 /etc/resolv.conf 是应用改不了的旧文件；
+        // 纯 Go 子进程只认那个文件，内网域名因此解析不到。normal + system_grant，装机即生效。
+        "name": "ohos.permission.GET_NETWORK_INFO"
       }
     ],
     "deliveryWithInstall": true,

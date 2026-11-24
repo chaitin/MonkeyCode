@@ -788,6 +788,55 @@ export async function archiveSessions(
 }
 
 /**
+ * 置顶或取消置顶所选会话。
+ *
+ * 与归档一样逐条发 `session/flags`：协议里只有单会话的置顶接口。
+ * 本地先打补丁再重拉：置顶后行要立刻挪进「置顶」分组，等一次网络往返
+ * 会让用户以为没反应。
+ */
+export async function pinSessions(
+  sessionIds: string[],
+  pinned = true,
+): Promise<BulkResult> {
+  const runtime = active;
+  const ids = [...new Set(sessionIds)];
+  if (!runtime || ids.length === 0) return { done: [], failed: [] };
+
+  await ensureConnected(runtime).catch(() => undefined);
+
+  const done: string[] = [];
+  const failed: BulkFailure[] = [];
+  for (const sessionId of ids) {
+    try {
+      await runtime.writer.setPinned(sessionId, pinned);
+      done.push(sessionId);
+    } catch (error) {
+      log.error(pinned ? '置顶会话失败' : '取消置顶会话失败', {
+        sessionId,
+        ...describeError(error),
+      });
+      failed.push({
+        sessionId,
+        reason:
+          error instanceof ApiError && error.message
+            ? error.message
+            : t(pinned ? 'c5.pinFailed' : 'c5.unpinFailed'),
+      });
+    }
+  }
+
+  if (done.length > 0) {
+    const changed = new Set(done);
+    state.sessions = state.sessions.map(session =>
+      changed.has(session.sessionId) ? { ...session, pinned } : session,
+    );
+    emit();
+    refreshSessions(true).catch(() => undefined);
+  }
+  return { done, failed };
+}
+
+/**
  * 批量删除所选会话。
  *
  * 一次请求删多个，服务端返回成功与失败清单：逐个删会在中途失败时留下
@@ -935,6 +984,34 @@ export function useSessions(machineId: string): SessionsSnapshot & {
   const refresh = useCallback(() => refreshSessions(false), []);
 
   return { ...current, refresh, create: createSession };
+}
+
+/** 所选任务是否全部已置顶；底栏据此决定显示「置顶」还是「取消置顶」。 */
+export function allPinnedSessions(sessionIds: readonly string[]): boolean {
+  if (sessionIds.length === 0) return false;
+  return sessionIds.every(id => {
+    const session = state.sessions.find(item => item.sessionId === id);
+    return Boolean(session?.pinned);
+  });
+}
+
+/**
+ * 订阅「所选任务是否全部已置顶」。
+ *
+ * 只挂到列表的 listeners 上，不自己 acquireRuntime：侧栏任务列表已经在订阅，
+ * 这里只是让底栏按钮跟着同一个快照变，不会多开一条 ACP 连接。
+ */
+export function useAllPinned(sessionIds: readonly string[]): boolean {
+  const [all, setAll] = useState(() => allPinnedSessions(sessionIds));
+  useEffect(() => {
+    const update = () => setAll(allPinnedSessions(sessionIds));
+    listeners.add(update);
+    update();
+    return () => {
+      listeners.delete(update);
+    };
+  }, [sessionIds]);
+  return all;
 }
 
 /** 新建任务的入参；三个字段都可省略，省略时保持原有行为（服务端默认工作区与默认模型/模式）。 */

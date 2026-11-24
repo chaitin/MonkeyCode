@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖存储分区源码、DOM 替身、翻译替身与宿主数据位置接口替身。
  * [OUTPUT]: 验证平台与能力共同筛选设置、存储分区只在 Windows 上列出，以及位置与状态展示（含按平台的凭据提示）、迁移确认只回传计划 token、迁移与重新开始两种方式、删除旧数据选项和环境变量锁定。
- * [POS]: 设置页存储分区的渲染测试；迁移执行由桌面端测试覆盖。
+ * [POS]: 验证远程窗口隔离本机存储，缺少应用设置宿主时深链回退到设备配置。迁移执行由桌面端测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -213,7 +213,7 @@ test('remote Windows windows hide storage and direct rendering performs no local
 })
 
 
-test('a storage deep link in a remote window resolves to account after target initialization', () => {
+test('a remote window without application settings resolves a storage deep link to device configuration', () => {
   let remote = false
   const loader = createSourceLoader({
     react: { useCallback: (callback: unknown) => callback },
@@ -225,6 +225,6 @@ test('a storage deep link in a remote window resolves to account after target in
   assert.equal(useSettingsDialog().section, 'storage')
   remote = true
   const settings = useSettingsDialog()
-  assert.equal(settings.section, 'account')
+  assert.equal(settings.section, 'models')
   assert.equal(settings.sections.some((section: { id: string }) => section.id === 'storage'), false)
 })

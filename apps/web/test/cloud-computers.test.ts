@@ -1,17 +1,18 @@
 /**
  * [INPUT]: 依赖真实云电脑客户端、协议状态函数、可控账号请求与持久记录替身。
- * [OUTPUT]: 验证跨页设备身份索引、发送前落盘、响应丢失或契约错误后的原键恢复、同键请求合并、账号隔离和代次就绪判断。
+ * [OUTPUT]: 验证镜像选择与幂等键绑定、跨版本原请求恢复与显式另建、旧接口兼容、跨页身份索引、同键合并、账号隔离和生命周期判断。
  * [POS]: 云电脑控制面恢复回归；不访问真实账号或创建云资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { environmentHourlyEstimate, environmentCanStart, environmentConnectable, environmentState, isEnvironmentName, type CloudEnvironment, type EnvironmentResult, type EnvironmentReceipt } from '../../../packages/protocol/src/environments.ts'
+import { environmentHourlyEstimate, environmentState, isEnvironmentName, type CloudEnvironment, type EnvironmentResult, type EnvironmentReceipt } from '../../../packages/protocol/src/environments.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 import type { EnvironmentClient, PendingEnvironmentChange } from '../src/services/environments/index.ts'
 
 const scope = { serverUrl: 'https://server.test', userId: '10000000-0000-4000-8000-000000000001' }
 const selection = { specification_id: '11111111-1111-4111-8111-111111111111', specification_version: 2, host_id: '22222222-2222-4222-8222-222222222222' }
+const imageId = '33333333-3333-4333-8333-333333333333'
 const environment: CloudEnvironment = {
   id: '10000000-0000-4000-8000-000000000002', user_id: scope.userId, name: '项目 A', machine_id: '10000000-0000-4000-8000-000000000003',
   generation: 3, observed_generation: 3, desired: 'running', phase: 'running', stale: false, runtime_ready: true, connectable: true,
@@ -30,9 +31,10 @@ function fixture() {
       return respond()
     } },
     '@/services/acp/record-database': { RecordDatabase: class {
-      async findOrPut(record: PendingEnvironmentChange, matches: (row: unknown) => boolean) {
+      async findOrPut(record: PendingEnvironmentChange, matches: (row: unknown) => boolean, fallback?: (row: unknown) => boolean) {
         if (failStorage) throw new Error('disk full')
-        const existing = [...rows.values()].find(matches)
+        const candidates = [...rows.values()]
+        const existing = candidates.find(matches) ?? (fallback && candidates.find(fallback))
         if (existing) return structuredClone(existing)
         rows.set(record.key, structuredClone(record))
         return record
@@ -48,7 +50,7 @@ function fixture() {
 test('unknown creation survives reopening and recovery uses the exact key and name', async t => {
   for (const code of ['response_lost', 'invalid_environment_response']) await t.test(code, async () => {
     const f = fixture()
-    const record = await f.client.prepare({ action: 'create', ...selection, name: '项目 A' })
+    const record = await f.client.prepare({ action: 'create', ...selection, image_id: imageId, name: '项目 A' })
     assert.equal(f.calls.length, 0)
     f.respond(async () => {
       if (code === 'response_lost') throw new Error('response lost')
@@ -57,7 +59,7 @@ test('unknown creation survives reopening and recovery uses the exact key and na
     const result = await f.client.send(record)
     assert.equal(result.error?.uncertain, true)
     const reopened = f.factory(scope)
-    const saved = await reopened.prepare({ action: 'create', ...selection, name: '项目 A' })
+    const saved = await reopened.prepare({ action: 'create', ...selection, image_id: imageId, name: '项目 A' })
     assert.deepEqual(saved.mutation, record.mutation)
     f.respond(async () => receipt)
     assert.deepEqual(await reopened.send(saved), receipt)
@@ -179,7 +181,7 @@ test('only identical submissions share a saved key; starting an existing namesak
   const input = { action: 'create' as const, ...selection, name: '1111' }
   const [first, retry] = await Promise.all([f.client.prepare(input), f.factory(scope).prepare(input)])
   assert.equal(retry.key, first.key)
-  for (const changed of [{ ...input, name: '2222' }, { ...input, specification_version: 3 }, { ...input, host_id: undefined }]) {
+  for (const changed of [{ ...input, name: '2222' }, { ...input, specification_version: 3 }, { ...input, host_id: undefined }, { ...input, image_id: imageId }]) {
     assert.notEqual((await f.client.prepare(changed)).key, first.key)
   }
   const start = await f.client.prepare({ action: 'start', id: environment.id, generation: 3 })
@@ -187,14 +189,16 @@ test('only identical submissions share a saved key; starting an existing namesak
   assert.equal(f.rows.has(first.key), true)
 })
 
-test('old observations and process running do not imply a connectable device', () => {
-  assert.equal(environmentConnectable(environment), true)
-  for (const changed of [{ connectable: false }, { runtime_ready: false }, { stale: true }, { machine_id: null }, { observed_generation: 2 }]) assert.equal(environmentConnectable({ ...environment, ...changed }), false)
-  assert.equal(environmentState({ ...environment, connectable: false }), 'connecting')
+test('lifecycle shows the requested operation until its generation is confirmed', () => {
+  assert.equal(environmentState({ ...environment, phase: 'pending', observed_generation: 0 }), 'starting')
+  assert.equal(environmentState({ ...environment, generation: 4 }), 'starting')
+  assert.equal(environmentState({ ...environment, desired: 'stopped', generation: 4 }), 'stopping')
   assert.equal(environmentState({ ...environment, desired: 'deleted', generation: 4 }), 'deleting')
-  assert.equal(environmentCanStart({ ...environment, desired: 'stopped', phase: 'stopped' }), true)
-  assert.equal(environmentCanStart({ ...environment, desired: 'stopped', phase: 'stopped', stale: true }), true)
-  assert.equal(environmentCanStart({ ...environment, desired: 'stopped', phase: 'stopped', generation: 4 }), false)
+  assert.equal(environmentState({ ...environment, desired: 'stopped', phase: 'stopped', stale: true }), 'stopped')
+  assert.equal(environmentState({ ...environment, desired: 'deleted', phase: 'failed' }), 'failed')
+})
+
+test('environment names use the device alias byte limit', () => {
   assert.equal(isEnvironmentName('中'.repeat(42) + 'ab'), true)
   for (const name of ['中'.repeat(43), '', ' name ', 'a\n', 'a\u0085b']) assert.equal(isEnvironmentName(name), false)
 })
@@ -241,8 +245,39 @@ test('legacy name-only creation replays exactly and a definitive missing-spec re
   assert.equal(f.rows.size, 0)
 })
 
+test('after an upgrade the old accepted request replays without image_id before a second key can be stored', async () => {
+  const f = fixture()
+  const input = { action: 'create' as const, name: '跨版本', ...selection }
+  const old = await f.client.prepare(input)
+  f.respond(async () => { throw new Error('receipt lost after acceptance') })
+  await f.client.send(old)
+  const upgraded = f.factory(scope)
+  const withImage = { ...input, image_id: imageId }
+  const candidate = await upgraded.prepare(withImage)
+  assert.deepEqual(candidate.mutation, old.mutation)
+  assert.equal(f.rows.size, 1)
+  assert.equal(f.calls.length, 1)
+  f.respond(async () => receipt)
+  assert.deepEqual(await upgraded.send(candidate), receipt)
+  assert.deepEqual(f.calls[1], f.calls[0])
+  assert.equal(f.rows.size, 0)
+})
+
+test('an explicitly separate image request keeps its own key and takes priority on retry', async () => {
+  const f = fixture()
+  const input = { action: 'create' as const, name: '并存', ...selection }
+  const original = await f.client.prepare(input)
+  f.respond(async () => { throw new Error('receipt lost') })
+  await f.client.send(original)
+  const withImage = { ...input, image_id: imageId }
+  const separate = await f.client.prepare(withImage, true)
+  assert.notEqual(separate.key, original.key)
+  assert.equal((await f.client.prepare(withImage)).key, separate.key)
+  assert.equal(f.rows.size, 2)
+})
+
 test('replay releases the creation key after a definitive scheduling or billing refusal', async () => {
-  for (const code of ['specification_changed', 'specification_unavailable', 'insufficient_credits', 'host_access_denied']) {
+  for (const code of ['specification_changed', 'specification_unavailable', 'image_unavailable', 'image_architecture_mismatch', 'configuration_unavailable', 'insufficient_credits', 'host_access_denied']) {
     const f = fixture()
     const record = await f.client.prepare({ action: 'create', name: 'A', ...selection })
     f.respond(async () => { throw new Error('timeout') })
@@ -257,6 +292,8 @@ test('replay releases the creation key after a definitive scheduling or billing 
 test('an older runtime can still return details when its version query is missing', async () => {
   const f = fixture()
   f.respond(async () => { throw Object.assign(new Error('Method not found'), { code: -32601 }) })
+  assert.deepEqual(await f.client.images(), { data: null })
+  assert.deepEqual(f.calls.at(-1), { method: '_monkeyai/environments/images', params: scope })
   assert.deepEqual(await f.client.runtime(environment.id), { data: null, error: { code: 'unsupported', uncertain: false } })
   f.respond(async () => ({ data: environment }))
   assert.deepEqual(await f.client.get(environment.id), { data: environment })

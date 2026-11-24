@@ -104,6 +104,8 @@ export interface CapabilityResetRequest {
 }
 
 export interface CapabilityStatus {
+  /** 注册表公开的逐服务远程工具，旧 runtime 省略。 */
+  remoteTools?: Record<string, string[]>
   id: string
   version: string
   servers: string[]

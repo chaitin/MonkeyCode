@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖设计进程 fetch 适配、本机 HTTPS 与独立测试 CA。
- * [OUTPUT]: 验证 CA 名称兼容、其他可信根的名称校验、跳转验证、请求正文与画布预览下载接线。
+ * [OUTPUT]: 验证 CA 名称兼容、其他可信根的名称校验、云电脑代理、跳转验证、请求正文与画布预览下载接线。
  * [POS]: 设计网络回归；不用真实账号或产品 CA 私钥。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:https'
+import { createServer as httpServer } from 'node:http'
+import { connect } from 'node:net'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -101,4 +103,43 @@ test('默认信任根继续匹配地址，不能使用另一张 CA 的名称兼�
   t.after(() => network.close())
   assert.equal(await (await network.fetch(url(servers[0]!))).text(), 'connected')
   await assert.rejects(network.fetch(url(servers[1]!)))
+})
+
+test('云电脑按环境代理访问 HTTP 和 HTTPS，NO_PROXY 直连且跨源跳转不继承产品 CA', async t => {
+  const plain = httpServer((_req, res) => res.end('HTTP'))
+  const other = createServer(caFixture.valid, (_req, res) => res.end('other'))
+  const port = (server: typeof plain | typeof other) => (server.address() as AddressInfo).port
+  const product = createServer(caFixture.wrongHost, (req, res) => {
+    if (req.url === '/redirect') res.writeHead(302, { Location: `https://external.invalid:${port(other)}/` })
+    res.end('HTTPS')
+  })
+  const tunnels: string[] = []
+  const proxy = httpServer()
+  const servers = [plain, other, product, proxy]
+  await Promise.all(servers.map(server => new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))))
+  t.after(() => { for (const server of servers) { server.closeAllConnections(); server.close() } })
+  proxy.on('connect', (req, socket, head) => {
+    tunnels.push(req.url!)
+    const target = new URL('http://' + req.url)
+    const upstream = connect(Number(target.port), '127.0.0.1', () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      upstream.write(head)
+      socket.pipe(upstream).pipe(socket)
+    })
+    upstream.on('error', () => socket.destroy())
+    socket.on('error', () => upstream.destroy())
+    socket.on('close', () => upstream.destroy())
+  })
+  const previous = process.env
+  const proxyUrl = `http://127.0.0.1:${port(proxy)}`
+  process.env = { ...previous, http_proxy: proxyUrl, https_proxy: proxyUrl, no_proxy: '127.0.0.1' }
+  t.after(() => { process.env = previous })
+  const origin = `https://product.invalid:${port(product)}`
+  const network = createServerFetch(caFixture.ca, origin, true)
+  t.after(() => network.close())
+  assert.equal(await (await network.fetch(`http://catalog.invalid:${port(plain)}/`)).text(), 'HTTP')
+  assert.equal(await (await network.fetch(origin)).text(), 'HTTPS')
+  assert.equal(await (await network.fetch(`http://127.0.0.1:${port(plain)}/`)).text(), 'HTTP')
+  await assert.rejects(network.fetch(origin + '/redirect'))
+  assert.deepEqual([...new Set(tunnels)].sort(), [`catalog.invalid:${port(plain)}`, `external.invalid:${port(other)}`, `product.invalid:${port(product)}`])
 })

@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖能力工具包、宿主 WebSocket、内置 CA、设计能力与标准验证的 fetch。
- * [OUTPUT]: 接收隔离图片预检结果，注册设计服务时不加载原生图片模块； 启动设计能力进程；仅宿主选定服务端启用内置 CA，切换后销毁旧连接池，按 runtime 身份变化撤销旧凭据缓存。
- * [POS]: 独立设计进程入口；传输由入口显式注入。
+ * [OUTPUT]: 接收隔离图片预检结果，注册设计服务时不加载原生图片模块； 启动设计能力进程；云电脑遵循宿主代理，仅宿主选定服务端启用内置 CA，切换后销毁旧连接池，按 runtime 身份变化撤销旧凭据缓存。
+ * [POS]: 桌面与独立 runtime 共用的设计进程入口；传输由入口显式注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { standaloneHost } from './standalone-host.ts'
 import { CapabilityHost } from '@monkeyai/capability-kit'
 import { isSharpPreflight, type RuntimeEndpoint, type SharpPreflight } from '@monkeyai/protocol'
 import { imageProcessing } from './media/image-processing.ts'
@@ -23,9 +24,11 @@ interface ParentPort {
 }
 
 const log = (line: string) => process.stderr.write(`[design] ${line}\n`)
-const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort
+const desktopPort = (process as unknown as { parentPort?: ParentPort }).parentPort
+const standalone = !desktopPort && process.argv[2] === '--standalone'
+const parentPort = desktopPort ?? (standalone ? standaloneHost() : undefined)
 if (!parentPort) {
-  log('no host: the design provider runs inside the desktop app')
+  log('design provider requires a runtime host')
   process.exit(2)
 }
 
@@ -54,7 +57,7 @@ function validEndpoint(value: unknown): RuntimeEndpoint | null {
 async function init(version: string, expertDir: string, debugAllowed: boolean, ca: string): Promise<void> {
   if (finishPreflight) preflightTimer = setTimeout(() => acceptPreflight({ state: 'failed', reason: 'probe_failed' }), 10_000)
   certificates = ca
-  network = createServerFetch(ca, serverUrl)
+  network = createServerFetch(ca, serverUrl, standalone)
   const runtime = host = new CapabilityHost({
     WebSocket,
     name: 'monkeyai-design',
@@ -66,7 +69,7 @@ async function init(version: string, expertDir: string, debugAllowed: boolean, c
   })
   // 生产构建由宿主传 debug=false：即使环境变量存在也不读取 secret。
   capability = new DesignCapability({
-    version, expertDir, request: (method, params) => runtime.request(method, params), endpoint: () => endpoint, log,
+    imagesOnly: standalone, version, expertDir, request: (method, params) => runtime.request(method, params), endpoint: () => endpoint, log,
     fetch: (input, init) => network!.fetch(input, init),
     // development 与 debug 同源：未打包构建才允许读取调试 secret，也才输出设计资源失败与慢请求日志。
     ...(debugAllowed ? { development: true } : { debug: null }),
@@ -91,7 +94,7 @@ parentPort.on('message', ({ data }) => {
     if (serverUrl !== nextServer) {
       serverUrl = nextServer
       const previous = network
-      network = certificates ? createServerFetch(certificates, serverUrl) : null
+      network = certificates ? createServerFetch(certificates, serverUrl, standalone) : null
       void previous?.close().catch(() => {})
     }
     if (endpoint) host?.connect(endpoint)

@@ -12,7 +12,7 @@ import { auth } from '../auth/session';
 import { useAccountGroups } from '../store/account-groups';
 import type { AccountSummary } from '../services';
 import type { AuthSession } from '../types';
-import { HapticPressable } from '../ui/HapticPressable';
+import { HapticPressable, iconInteractionStyle } from '../ui/HapticPressable';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { Icon } from '../ui/Icon';
@@ -24,10 +24,12 @@ import { t } from '../i18n';
 export function DrawerDeviceButton({
   label,
   platform,
+  cloud = false,
   onPress,
 }: {
   label: string;
   platform?: string;
+  cloud?: boolean;
   onPress(): void;
 }) {
   const theme = useTheme();
@@ -42,6 +44,7 @@ export function DrawerDeviceButton({
     >
       <DevicePlatformIcon
         platform={platform}
+        cloud={cloud}
         size={18}
         color={theme.color.textMuted}
       />
@@ -68,6 +71,7 @@ export function DrawerAccountSwitcher({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const email = session.userEmail?.trim();
+  const [hovered, setHovered] = useState(false);
   const [open, setOpen] = useState(false),
     [accounts, setAccounts] = useState<AccountSummary[]>([]),
     [busy, setBusy] = useState(false),
@@ -129,7 +133,12 @@ export function DrawerAccountSwitcher({
               })
             : t('uiX.switchUserA11y', { name: session.userName })
         }
-        style={styles.accountTrigger}
+        onHoverIn={() => setHovered(true)}
+        onHoverOut={() => setHovered(false)}
+        style={({ pressed }) => [
+          styles.accountTrigger,
+          iconInteractionStyle(pressed, hovered, theme),
+        ]}
       >
         <Avatar
           userName={session.userName}
@@ -270,6 +279,7 @@ const makeStyles = (theme: Theme) =>
     },
     accountRoot: { flex: 1 },
     accountTrigger: {
+      borderRadius: theme.radius.sm,
       minHeight: 50,
       paddingHorizontal: theme.space.xs,
       flexDirection: 'row',

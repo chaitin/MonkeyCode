@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置分区组件（含账号知识库）、用户外观偏好与语言切换入口。
  * [OUTPUT]: 外观仅保留默认关闭的工具摘要生成开关；导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
- * [POS]: 设置页的分区路由；设备和 AI 资源自带页头，外观按主题、主题色、背景、界面大小和语言排列，使用沿用主题轮廓的浅底方圆矩形分组。
+ * [POS]: 设备窗口的外观分区只读写目标运行时的显示偏好。设备和 AI 资源自带页头，外观按主题、主题色、背景、界面大小和语言排列，使用沿用主题轮廓的浅底方圆矩形分组。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
@@ -39,16 +39,39 @@ import { BrowserConnectionSettings } from '@/features/browser-control/BrowserCon
 
 const THEMES: Theme[] = ['system', 'light', 'dark', 'century-blue', 'textured-gray']
 
+function DeviceDisplaySettings() {
+  const { t } = useTranslation()
+  // 生成偏好保存在执行设备，立即同步当前和后续会话。
+  const { config } = useSettingsData()
+  const saveDisplay = useSettings((s) => s.saveDisplay)
+  const [savingDisplay, setSavingDisplay] = useState(false)
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="text-sm font-medium">{t('settings.appearance.toolSummaries')}</h3>
+      <label className="flex w-fit cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
+        <Checkbox
+          checked={config?.display.tool_use_summaries ?? false}
+          disabled={!config || savingDisplay}
+          onCheckedChange={(checked) => {
+            setSavingDisplay(true)
+            void saveDisplay({ tool_use_summaries: checked === true })
+              .catch((error) => toast.error(errorMessage(error)))
+              .finally(() => setSavingDisplay(false))
+          }}
+        />
+        {t('settings.appearance.generateToolSummariesLabel')}
+      </label>
+      <p className="text-sm text-muted-foreground">{t('settings.appearance.generateToolSummariesHint')}</p>
+    </section>
+  )
+}
+
 function AppearanceSection() {
   const { t } = useTranslation()
   const theme = usePrefs((s) => s.theme)
   const wideChat = usePrefs(s => s.wideChat)
   const locale = usePrefs((s) => s.locale)
   const update = usePrefs((s) => s.update)
-  // 生成偏好保存在执行设备，立即同步当前和后续会话。
-  const { config } = useSettingsData()
-  const saveDisplay = useSettings((s) => s.saveDisplay)
-  const [savingDisplay, setSavingDisplay] = useState(false)
 
   return (
     <div className="settings-appearance flex w-full min-w-0 flex-col gap-6">
@@ -95,29 +118,13 @@ function AppearanceSection() {
           ))}
         </div>
       </section>
-      <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium">{t('settings.appearance.toolSummaries')}</h3>
-        <label className="flex w-fit cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
-          <Checkbox
-            checked={config?.display.tool_use_summaries ?? false}
-            disabled={!config || savingDisplay}
-            onCheckedChange={(checked) => {
-              setSavingDisplay(true)
-              void saveDisplay({ tool_use_summaries: checked === true })
-                .catch((error) => toast.error(errorMessage(error)))
-                .finally(() => setSavingDisplay(false))
-            }}
-          />
-          {t('settings.appearance.generateToolSummariesLabel')}
-        </label>
-        <p className="text-sm text-muted-foreground">{t('settings.appearance.generateToolSummariesHint')}</p>
-      </section>
+      <DeviceDisplaySettings />
       <LinuxDesktopEntrySection />
     </div>
   )
 }
 
-export function SettingsSection({ section }: { section: SettingsSectionId }) {
+export function SettingsSection({ section, remote = false }: { section: SettingsSectionId; remote?: boolean }) {
   const { t } = useTranslation()
   const isResourceSection = ['models', 'skills', 'tools', 'rules', 'experts'].includes(section)
 
@@ -133,7 +140,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     browser: BrowserConnectionSettings,
     rules: RulesSection,
     experts: ExpertsSection,
-    appearance: AppearanceSection,
+    appearance: remote ? DeviceDisplaySettings : AppearanceSection,
     shortcuts: ShortcutsSection,
     storage: StorageSection,
     updates: UpdatesSection,

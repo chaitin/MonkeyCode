@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖画布实体状态、设计服务、文件协调器、连接恢复通知和页面注入的会话操作。
- * [OUTPUT]: 按设计图片状态禁用新图片操作，保留原图与旧任务入口； 提供 DesignCanvas，展示和编辑节点，执行预览、导出与媒体操作；底部工具栏集中提供整份 PPT 的校对、预览与下载。
+ * [OUTPUT]: 导入前按目标设备校验媒体工具。按设计图片状态禁用新图片操作，保留原图与旧任务入口； 提供 DesignCanvas，展示和编辑节点，执行预览、导出与媒体操作；底部工具栏集中提供整份 PPT 的校对、预览与下载。
  * [POS]: design-canvas 的画布组合入口；远程正文走文件通道，连接恢复重载失败资源；会话发送与工具面板开关由页面提供，工具外框由 workspace 承载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { requireDesignTool, useDesignImagesOnly } from '@/services/design/availability'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
 import type { AudioCanvasNode, CanvasBezierAnchor, CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, ModelListing, SessionFilePreview, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoSequenceCanvas, VideoTimelineClip, VideoAudioTrack, VideoSubtitle, VideoWatermark } from '@monkeyai/protocol'
 import { productionState } from '@monkeyai/protocol'
@@ -477,6 +478,7 @@ interface DesignCanvasProps extends CanvasHelpMenuProps {
 }
 
 export function DesignCanvas({ sessionId, cwd, designPath, models = [], designType, agentRunning = false, allowComposition = true, onComposeSelection, onRegenerateImage, onRegenerateVideo, onPreview, onOpenDeliveryPreview, onOpenMediaProject, onSendTextPrompt, onPptxRepairBatch, onSendProductionRequest, productionRequestDisabled = false, onOpenProduction, textWorkflowDisabled = false, onOpenSettings, onOpenFeedback, onClose }: DesignCanvasProps) {
+  const imagesOnly = useDesignImagesOnly()
   const viewport = useRef<HTMLDivElement>(null)
   const breadcrumb = useRef<HTMLElement>(null)
   const composerElement = useRef<HTMLElement>(null)
@@ -1249,12 +1251,12 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
             if (node.projectKind === 'audio') throw new Error('音频工程只能添加音频')
             if (file.size > 30 * 1024 * 1024) throw new Error('每段视频不能超过 30 MB')
             const { durationMs } = await readVideoMetadata(file)
-            await withCanvasMediaFile(sessionId, file, file.type, new AbortController().signal, uploadId => useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'video', name: file.name, uploadId, durationMs }))
+            await withCanvasMediaFile('canvas_append_media_project', sessionId, file, file.type, new AbortController().signal, uploadId => useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'video', name: file.name, uploadId, durationMs }))
           } else if (canonicalAudioMime(file)) {
             if (file.size > 30 * 1024 * 1024) throw new Error('每段音频不能超过 30 MB')
             const mimeType = canonicalAudioMime(file)!
             const durationMs = await readAudioDuration(file)
-            await withCanvasMediaFile(sessionId, file, mimeType, new AbortController().signal, uploadId => useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'audio', name: file.name, uploadId, durationMs }))
+            await withCanvasMediaFile('canvas_append_media_project', sessionId, file, mimeType, new AbortController().signal, uploadId => useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'audio', name: file.name, uploadId, durationMs }))
           } else throw new Error(node.projectKind === 'video' ? '视频工程仅支持 MP4、WebM、MP3、WAV、M4A' : '音频工程仅支持 MP3、WAV、M4A')
           appended++
         } catch (error) { notifyError(error, `添加 ${file.name} 失败`) }
@@ -1272,18 +1274,21 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         try {
           const position = { x: origin.x + index * 32, y: origin.y + index * 32 }
           if (['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+            requireDesignTool('canvas_import_image')
             if (file.size > 10 * 1024 * 1024) throw new Error('每张图片不能超过 10 MB')
             const dataUrl = await readFileDataUrl(file)
             await importDataUrl(file.name, dataUrl, position)
           } else if (['video/mp4', 'video/webm'].includes(file.type)) {
+            requireDesignTool('canvas_import_video')
             if (file.size > 30 * 1024 * 1024) throw new Error('每段视频不能超过 30 MB')
             const { width, height, durationMs } = await readVideoMetadata(file)
-            await withCanvasMediaFile(sessionId, file, file.type, new AbortController().signal, uploadId => useDesignCanvas.getState().importVideo(sessionId, { ...scopeInput, name: file.name, uploadId, ...position, width, height, durationMs }))
+            await withCanvasMediaFile('canvas_import_video', sessionId, file, file.type, new AbortController().signal, uploadId => useDesignCanvas.getState().importVideo(sessionId, { ...scopeInput, name: file.name, uploadId, ...position, width, height, durationMs }))
           } else if (canonicalAudioMime(file)) {
+            requireDesignTool('canvas_import_audio')
             if (file.size > 30 * 1024 * 1024) throw new Error('每段音频不能超过 30 MB')
             const mimeType = canonicalAudioMime(file)!
             const durationMs = await readAudioDuration(file)
-            await withCanvasMediaFile(sessionId, file, mimeType, new AbortController().signal, uploadId => useDesignCanvas.getState().importAudio(sessionId, { ...scopeInput, name: file.name, uploadId, ...position, durationMs }))
+            await withCanvasMediaFile('canvas_import_audio', sessionId, file, mimeType, new AbortController().signal, uploadId => useDesignCanvas.getState().importAudio(sessionId, { ...scopeInput, name: file.name, uploadId, ...position, durationMs }))
           } else throw new Error('仅支持 PNG、JPG、WebP、GIF 图片，MP4、WebM 视频及 MP3、WAV、M4A 音频')
           imported++
         } catch (error) { notifyError(error, `导入 ${file.name} 失败`) }
@@ -1384,6 +1389,10 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     const targetId = (event.target as HTMLElement).closest<HTMLElement>('[data-canvas-node]')?.dataset.canvasNode
     const targetVideo = nodes.find((node): node is VideoCanvasNode => node.id === targetId && node.type === 'video')
     const targetProject = nodes.find((node): node is MediaProjectCanvasNode => node.id === targetId && node.type === 'media-project')
+    try {
+      if (targetVideo) requireDesignTool('canvas_append_video_images')
+      if (targetProject) requireDesignTool('canvas_append_media_project')
+    } catch (error) { notifyError(error, '导入素材失败'); return }
     if (targetVideo) {
       const reason = imageSequenceTargetReason(targetVideo, isNodeLocked(targetVideo))
       if (reason) { toast.info(reason); return }
@@ -2233,8 +2242,8 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       if (result.videoFile.size > 30 * 1024 * 1024) throw new Error('分离后的无声视频超过 30 MB')
       const outputX = node.x + node.width + 96
       const signal = new AbortController().signal
-      await withCanvasMediaFile(sessionId, result.videoFile, result.videoFile.type, signal, videoUploadId =>
-        withCanvasMediaFile(sessionId, result.audioFile, 'audio/wav', signal, audioUploadId =>
+      await withCanvasMediaFile('canvas_import_extracted_media', sessionId, result.videoFile, result.videoFile.type, signal, videoUploadId =>
+        withCanvasMediaFile('canvas_import_extracted_media', sessionId, result.audioFile, 'audio/wav', signal, audioUploadId =>
           useDesignCanvas.getState().importExtractedMedia(sessionId, {
             ...scopeInput,
             video: { uploadId: videoUploadId, name: result.videoFile.name },
@@ -2576,11 +2585,13 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         {containerMenu && <div className="design-canvas-create-menu" role="menu" aria-label="选择容器类型" style={{ left: containerMenu.left, top: containerMenu.top }} onPointerDown={event => event.stopPropagation()}>
           <div className="design-canvas-create-menu-title">创建容器</div>
           <button disabled={imageDisabled} type="button" role="menuitem" onClick={() => void createImageContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg></span><span><strong>图片容器</strong><small>创建空白图片容器</small></span></button>
+          {!imagesOnly && <>
           <button type="button" role="menuitem" onClick={() => void createVideoContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="5" width="14" height="14" rx="2" /><path d="m17 10 4-2v8l-4-2z" /><path d="m9 9 4 3-4 3z" /></svg></span><span><strong>视频容器</strong><small>创建空白视频容器</small></span></button>
           <button type="button" role="menuitem" onClick={() => void createMediaProjectContainer('video')}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9h10M7 13h10M7 17h6" /></svg></span><span><strong>视频工程</strong><small>多轨视频、音频与字幕</small></span></button>
           <button type="button" role="menuitem" disabled title="暂不可用"><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 12h2l2-6 3 12 3-9 2 6 2-3h2" /></svg></span><span><strong>音频工程</strong><small>多轨配音、音乐与音效</small></span></button>
           <button type="button" role="menuitem" onClick={() => void createTextContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M5 6h14M12 6v12M8 18h8" /></svg></span><span><strong>文本容器</strong><small>记录备忘、灵感与剧本</small></span></button>
           <button type="button" role="menuitem" onClick={() => void createHtmlContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 8-4 4 4 4M15 8l4 4-4 4M14 5l-4 14" /></svg></span><span><strong>网页原型容器</strong><small>创建透明网页原型容器</small></span></button>
+          </>}
         </div>}
         {nodeContextMenu && contextNodes.length > 0 && <div className="design-canvas-context-menu" role="menu" aria-label="容器操作" style={{ left: nodeContextMenu.left, top: nodeContextMenu.top }} onPointerDown={event => event.stopPropagation()}>
           {canGroupContext && <button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => void groupContextNodes()}><HugeiconsIcon icon={Folder01Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>分组</span></button>}
@@ -2688,10 +2699,10 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
             <button type="button" onClick={() => { clearEraseSelection(); setTool('select') }}>取消</button>
             <button type="button" className="design-crop-confirm" disabled={imageDisabled || !eraseStrokes.length || selectedNodeProcessing || selectedCanvasImage.locked || selectedCanvasImageIsGif} onClick={() => startErase(selectedCanvasImage)}>开始消除</button>
           </> : tool === 'markup' ? <ImageMarkupToolbar tool={markupTool} color={markupColor} size={markupTool === 'text' || selectedCanvasImage.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text' ? markupTextSize : markupStrokeSize} sizingText={markupTool === 'text' || selectedCanvasImage.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text'} disabled={selectedNodeProcessing || selectedCanvasImage.locked} canDelete={Boolean(markupSelectionId)} canClear={Boolean(selectedCanvasImage.markups?.length)} onTool={setMarkupTool} onColor={value => { setMarkupColor(value); if (markupSelectionId) setMarkupLive(true) }} onColorCommit={value => { setMarkupColor(value); setMarkupLive(false); const mark = selectedCanvasImage.markups?.find(item => item.id === markupSelectionId); if (mark) commitMarkups(selectedCanvasImage, selectedCanvasImage.markups!.map(item => item.id === mark.id ? applyMarkupStyle(item, value, markupSizePx(item, selectedCanvasImage.width, selectedCanvasImage.height), selectedCanvasImage.width, selectedCanvasImage.height) : item)) }} onSize={value => { if (markupTool === 'text' || selectedCanvasImage.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text') setMarkupTextSize(value); else setMarkupStrokeSize(value); if (markupSelectionId) setMarkupLive(true) }} onSizeCommit={nextSize => { setMarkupLive(false); const mark = selectedCanvasImage.markups?.find(item => item.id === markupSelectionId); if (mark) commitMarkups(selectedCanvasImage, selectedCanvasImage.markups!.map(item => item.id === mark.id ? applyMarkupStyle(item, item.color, nextSize, selectedCanvasImage.width, selectedCanvasImage.height) : item)) }} onDelete={() => { if (!markupSelectionId || !selectedCanvasImage.markups) return; const markups = selectedCanvasImage.markups.filter(mark => mark.id !== markupSelectionId); setMarkupSelectionId(null); commitMarkups(selectedCanvasImage, markups, null) }} onClear={() => { setMarkupSelectionId(null); commitMarkups(selectedCanvasImage, [], null) }} onDone={() => setTool('select')} /> : <>
-            {selectedCanvasImageIsGif && <button type="button" title="将 GIF 分帧后放入相邻时间轴" disabled={selectedNodeProcessing || gifExpanding[`${sessionId}:${selectedCanvasImage.id}`]} onClick={() => void openGifTimeline(selectedCanvasImage)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{gifExpanding[`${sessionId}:${selectedCanvasImage.id}`] ? '分帧中…' : '时间轴编辑'}</span></button>}
+            {!imagesOnly && selectedCanvasImageIsGif && <button type="button" title="将 GIF 分帧后放入相邻时间轴" disabled={selectedNodeProcessing || gifExpanding[`${sessionId}:${selectedCanvasImage.id}`]} onClick={() => void openGifTimeline(selectedCanvasImage)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{gifExpanding[`${sessionId}:${selectedCanvasImage.id}`] ? '分帧中…' : '时间轴编辑'}</span></button>}
             <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '涂抹图片中需要消除的区域（快捷键 E）'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked || selectedCanvasImageIsGif} onClick={() => setTool('erase')}><HugeiconsIcon icon={Eraser01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>橡皮擦</span></button>
             <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '在容器下方描述要保留的主体，留空则自动识别'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'remove_background' }); setImagePromptDraft('') }}><HugeiconsIcon icon={AiBackgroundEraserIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>消除背景</span></button>
-            <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '描述期望的分层数量和内容，再生成可独立移动的透明图层'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'extract_layers' }); setImagePromptDraft('') }}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>
+            {!imagesOnly && <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '描述期望的分层数量和内容，再生成可独立移动的透明图层'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'extract_layers' }); setImagePromptDraft('') }}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>}
             <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '描述要重点修复的区域，再生成修复副本'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'repair' }); setImagePromptDraft('') }}><HugeiconsIcon icon={RepairIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>修复</span></button>
             <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '复制图片容器，在副本中生成 2K 高清版本'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => splitImage(selectedCanvasImage.id, false, 'upscale')}><HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>高清</span></button>
           </>)}

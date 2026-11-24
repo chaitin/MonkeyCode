@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 store/devices 的设备目录、lib/device-groups 的分组规则与主题 token。
- * [OUTPUT]: 设备切换底部 sheet（原型 04）：标题 + 说明 + 在线 / 离线 / 未开启远程访问三组。
+ * [OUTPUT]: 设备切换底部 sheet（原型 04）：标题 + 说明 + 云电脑 / 在线 / 离线 / 未开启远程访问四组。
  * [POS]: 任务页头部设备 chip 的落点；替代原来的 HeaderMenu 下拉（DevicePicker）。
- * [PROTOCOL]: 仅展示支持执行的设备，availability === 'available' 的行可点；分组规则见 src/lib/device-groups.ts。
+ * [PROTOCOL]: 仅展示支持执行的设备，availability === 'available' 的行可点；分组规则见 src/lib/device-groups.ts，云电脑用云图标和「云电脑」系统名。
  */
 
 import React, { useMemo } from 'react';
@@ -37,9 +37,9 @@ const STATUS_TEXT: Record<DeviceAvailability, string> = {
   incompatible: t('comp.versionMismatch'),
 };
 
-/** 行副标题：`平台 · 状态描述`。 */
+/** 行副标题：`平台 · 状态描述`。云电脑不显示远端操作系统，统一写「云电脑」。 */
 function metaText(device: DeviceEntry): string {
-  return `${devicePlatformName(device.platform)} · ${
+  return `${devicePlatformName(device.platform, device.cloud)} · ${
     STATUS_TEXT[device.availability]
   }`;
 }
@@ -66,6 +66,7 @@ export function DeviceSheet({
       testID="device-sheet"
       title={t('uiX.switchDevice')}
       description={t('uiX.switchDeviceHint')}
+      scrollToBottomEdge
       closeTestID="device-sheet-close"
       onClose={onClose}
     >
@@ -140,6 +141,7 @@ function DeviceRow({
       <View style={[styles.icon, current && styles.iconCurrent]}>
         <DevicePlatformIcon
           platform={device.platform}
+          cloud={device.cloud}
           size={18}
           color={current ? theme.color.text : theme.color.textSecondary}
         />

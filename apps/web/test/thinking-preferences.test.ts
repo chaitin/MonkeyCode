@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置仓库、共享源码加载器、宿主替身与可控 ACP 应答。
- * [OUTPUT]: 验证偏好串行保存、配置版本保护和账号切换后的响应隔离。
+ * [OUTPUT]: 验证偏好单项提交和串行保存、配置版本保护和账号切换后的响应隔离。
  * [POS]: 设置仓库的数据层回归；宿主和网络使用替身，保留内部默认规则。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -69,13 +69,17 @@ test('MCP and resource saves apply live without requiring an engine restart', as
 
 test('resource switches save in order without losing other choices and reject stale views', async () => {
   const { store, requests, setResponder } = fixture()
-  store.setState({ config: { viewRevision: 1, resourcePreferences: { connector_bindings: {}, enabled: {}, tool_states: {}, builtin_tools: {} } } })
+  store.setState({ config: { viewRevision: 1, defaultResourceChanges: true, resourcePreferences: { connector_bindings: {}, enabled: {}, tool_states: {}, builtin_tools: {} } } })
   let finish!: () => void
   let revision = 1
   setResponder(async (method, params) => {
-    assert.equal(method, '_monkeyai/resources/preferences/set')
+    assert.equal(method, '_monkeyai/resources/preferences/change')
     if (requests.length === 1) await new Promise<void>(resolve => { finish = resolve })
-    return { viewRevision: ++revision, resourcePreferences: structuredClone(params) }
+    const prefs = structuredClone(store.getState().config.resourcePreferences)
+    const change = params.change
+    if (change.kind === 'resource') prefs.enabled[change.id] = change.enabled
+    if (change.kind === 'mcp_tool') prefs.tool_states[change.server] = { [change.name]: change.enabled }
+    return { viewRevision: ++revision, defaultResourceChanges: true, resourcePreferences: prefs }
   })
   const first = store.getState().setResourceEnabled('skill/server/review', false)
   await tick()
@@ -83,8 +87,8 @@ test('resource switches save in order without losing other choices and reject st
   assert.equal(requests.length, 1)
   finish()
   await Promise.all([first, second])
-  assert.equal(requests[1].params.enabled['skill/server/review'], false)
-  assert.equal(requests[1].params.tool_states.workspace.write, false)
+  assert.deepEqual(requests[1].params, { change: { kind: 'mcp_tool', server: 'workspace', name: 'write', enabled: false } })
+  assert.equal(store.getState().config.resourcePreferences.enabled['skill/server/review'], false)
   assert.equal(store.getState().config.viewRevision, 3)
   setResponder(async () => ({ viewRevision: 2, resourcePreferences: { connector_bindings: {}, enabled: {}, tool_states: {}, builtin_tools: {} } }))
   await store.getState().saveMcp([])

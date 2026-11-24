@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作区根路径、相对路径与 file URI 字符串。
- * [OUTPUT]: 提供跨平台路径换算、目录名称与面包屑；完整路径解码 file URI 和临时文件引用并保留 UNC 主机。
+ * [OUTPUT]: 提供跨平台路径换算、文档图片定位、目录名称与面包屑。临时文件保留来源根。
  * [POS]: 界面路径展示的纯函数；实际文件访问仍由目标 runtime 校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,6 +54,26 @@ export function workspaceRelativePath(path: string, cwd: string): string | null 
 }
 
 export const parentDirectory = (path: string) => path.split('/').slice(0, -1).join('/')
+
+/** 图片相对于文档目录。仅执行设备能判定绝对路径是否可读。 */
+export function workspaceDocumentImagePath(documentPath: string, reference: string): string | null {
+  const location = reference.split(/[?#]/, 1)[0]
+  if (location.startsWith('file:')) return location
+  let path: string
+  try { path = decodeURIComponent(location).replaceAll('\\', '/') } catch { return null }
+  if (!path || path.startsWith('//')) return null
+  if (absolute(path)) return path
+  if (/^[a-z][a-z\d+.-]*:/i.test(path)) return null
+
+  const file = normalize(documentPath.startsWith('file:') ? fromFileUri(documentPath) : documentPath)
+  const directory = file.slice(0, file.lastIndexOf('/') + 1)
+  if (absolute(file)) return directory + path
+  // 远程临时文件引用的前两段标识受限根，不能参与相对目录回退。
+  const root = directory.match(/^@temporary\/[^/]+\//)?.[0] ?? ''
+  const relative = workspaceRelativePath(directory.slice(root.length) + path, '')
+  return relative ? root + relative : null
+}
+
 export const workspaceName = (cwd: string) => normalize(cwd).split('/').at(-1) || cwd
 export function workspaceAbsolutePath(path: string, cwd: string): string {
   const resolved = fromFileUri(path)

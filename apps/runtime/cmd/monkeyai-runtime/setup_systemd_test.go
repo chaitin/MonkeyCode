@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖显式测试安装程序和登录 shell、隔离 Linux systemd 环境及授权/中转替身。
-// [OUTPUT]: 拒绝 BSD csh 且不留安装状态；在 bash 或 tcsh 下验证用户环境和完整安装生命周期。
+// [OUTPUT]: 在原生与 QEMU 环境区分设计进程与引擎，验证直接以 root 安装和执行任务，以及普通用户的 bash/tcsh 安装生命周期；拒绝独立 BSD csh。
 // [POS]: 系统安装的原生验收；仅由专用容器脚本显式开启，不修改日常测试机器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -60,6 +60,11 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 		return output
 	}
 	defer func() { _ = exec.Command("systemctl", "stop", "monkeyai-runtime").Run() }()
+	if shell == "/bin/bash" && !t.Run("root-login", func(t *testing.T) {
+		verifyDirectRootInstallation(t, installer, deployment.ServiceSystemd)
+	}) {
+		t.FailNow()
+	}
 	// 普通开发账号及附加组由测试环境准备，产品安装器不创建账号。
 	run("/usr/sbin/groupadd", "--gid", "1551", "workspace-access")
 	run("/usr/sbin/useradd", "--create-home", "--user-group", "--uid", "1550", "--groups", "workspace-access", "--shell", shell, "developer")
@@ -87,12 +92,6 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	t.Setenv("SUDO_USER", "")
 	t.Setenv("SUDO_UID", "")
 	t.Setenv("ROOT_ONLY_TEST_ENV", "must-not-inherit")
-	if output, err := exec.Command(installer, "setup", "--install-only", "--json").CombinedOutput(); err == nil || !bytes.Contains(output, []byte("installation_run_user_required")) {
-		t.Fatal("root installation guessed a user", string(output), err)
-	}
-	if output, err := exec.Command(installer, "setup", "--install-only", "--run-as", "root", "--json").CombinedOutput(); err == nil || !bytes.Contains(output, []byte("installation_run_user_required")) {
-		t.Fatal("accepted root execution", string(output), err)
-	}
 	// BSD csh 的 -c 不加载 .login，必须在创建安装状态前明确拒绝。
 	bsdShell, err := filepath.EvalSymlinks("/bin/csh")
 	if err != nil || filepath.Base(bsdShell) != "bsd-csh" {
@@ -220,20 +219,7 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 		}
 	}
 	assertEnvironment(pid)
-	// Go 可从任意 OS 线程启动引擎，Linux 的 children 文件按线程记录。
-	var children []string
-	threads, err := filepath.Glob("/proc/" + pid + "/task/*/children")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range threads {
-		data, _ := os.ReadFile(path)
-		children = append(children, strings.Fields(string(data))...)
-	}
-	if len(children) != 1 {
-		t.Fatal("expected only the engine child after shell exec", children)
-	}
-	assertEnvironment(children[0])
+	assertEnvironment(engineChildPID(t, pid))
 	if profileUID, _ := os.ReadFile(filepath.Join(home, "profile-uid")); string(profileUID) != strconv.Itoa(record.Account.UID) {
 		t.Fatal("profile executed under the wrong identity", string(profileUID))
 	}
@@ -450,4 +436,57 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 		t.Fatal("fresh installation reused the removed machine ID")
 	}
 	f.waitDeviceStatus(t, newMachine, "online")
+}
+
+func engineChildPID(t *testing.T, pid string) string {
+	t.Helper()
+	// Go 可从任意 OS 线程启动引擎，Linux 的 children 文件按线程记录。
+	var engines []string
+	threads, err := filepath.Glob("/proc/" + pid + "/task/*/children")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range threads {
+		data, _ := os.ReadFile(path)
+		for _, child := range strings.Fields(string(data)) {
+			command, err := os.ReadFile("/proc/" + child + "/cmdline")
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			args := guestArgs(string(command))
+			if err != nil || args[0] == "" {
+				t.Fatalf("读取子进程 %s 命令行失败: %v", child, err)
+			}
+			if args[0] == os.Getenv("MONKEYAI_STANDALONE_ENGINE_BIN") {
+				engines = append(engines, child)
+			} else if len(args) < 3 || filepath.Base(args[0]) != "monkeyai-node" || filepath.Base(args[1]) != "design.cjs" || args[2] != "--standalone" {
+				t.Fatalf("意外的 runtime 子进程 %s (%s)", child, args[0])
+			}
+		}
+	}
+	if len(engines) != 1 {
+		t.Fatal("expected one matching engine child after shell exec", engines)
+	}
+	return engines[0]
+}
+
+func guestArgs(command string) []string {
+	args := strings.Split(strings.TrimSuffix(command, "\x00"), "\x00")
+	// binfmt 的 P 标记会在可执行文件路径之后保留原始 argv[0]。
+	if len(args) >= 2 && strings.HasPrefix(filepath.Base(args[0]), "qemu-") {
+		args = args[1:]
+		if len(args) >= 2 && args[0] == args[1] {
+			args = args[1:]
+		}
+	}
+	return args
+}
+
+func TestGuestArgs(t *testing.T) {
+	command := "/cache/monkeyai-node\x00/cache/design.cjs\x00--standalone\x00"
+	for _, prefix := range []string{"", "/usr/bin/qemu-aarch64\x00", "/usr/bin/qemu-aarch64\x00/cache/monkeyai-node\x00"} {
+		if got := strings.Join(guestArgs(prefix+command), "\x00"); got != strings.TrimSuffix(command, "\x00") {
+			t.Fatalf("guestArgs(%q) = %q", prefix+command, got)
+		}
+	}
 }

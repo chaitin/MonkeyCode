@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖宿主图片能力、共享预览缓存、可见性检测与 ZoomViewer。
+ * [INPUT]: 依赖宿主图片能力和设备目标、可注入的预览缓存、可见性检测与 ZoomViewer。
  * [OUTPUT]: 提供 AttachmentImage 与 absoluteImagePath；缩略图重挂时同步复用已完成预览，不闪回文件名占位；远程文件不提供本机定位。
  * [POS]: 图片预览的渲染入口；缩略图和正文图片进入视口时读取，文件名入口点击时读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -12,9 +12,10 @@ import { Download04Icon, FolderOpenIcon, Image01Icon } from '@hugeicons/core-fre
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog } from '@monkeyai/ui/components/dialog'
 import { ZoomViewer } from '@/shared/ui/ZoomViewer'
-import { host } from '@/services/host'
+import { workspaceAbsolutePath } from '@/shared/workspace-path'
+import { host, windowTarget } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
-import { cachedImagePreview, loadImagePreview, type ImageSource, type ImagePreview } from './preview'
+import { cachedImagePreview, loadImagePreview, type ImageSource, type ImagePreview, type ImagePreviewCache } from './preview'
 import './attachment-image.css'
 
 // 图片的三种形态：thumb 用于消息流与输入框缩略图，inline 用于回复正文图片，都进入视口才读取、点击放大；
@@ -26,15 +27,8 @@ type State = { status: 'idle' | 'loading' } | ({ status: 'done' } & ImagePreview
 /** 工作区图片的绝对路径：消息里的附件是 file: URI，回复里可能直接写绝对路径；相对路径这里不知道工作目录 */
 export function absoluteImagePath(source: ImageSource): string | null {
   if (source.kind !== 'workspace' || source.fileRef) return null
-  if (source.path.startsWith('file:')) {
-    try {
-      const pathname = decodeURIComponent(new URL(source.path).pathname)
-      return /^\/[A-Za-z]:\//.test(pathname) ? pathname.slice(1) : pathname
-    } catch {
-      return null
-    }
-  }
-  return /^(\/|[A-Za-z]:[\\/])/.test(source.path) ? source.path : null
+  const path = workspaceAbsolutePath(source.path, '')
+  return /^(\/|\\\\|[A-Za-z]:[\\/])/.test(path) ? path : null
 }
 
 /** 进入视口一次即为真；没有 IntersectionObserver 的环境（测试）直接算可见 */
@@ -51,18 +45,21 @@ function useVisible(element: HTMLElement | null, enabled: boolean): boolean {
   return visible
 }
 
-export function AttachmentImage({ source, name, variant = 'thumb', deferred = false, children }: { source: ImageSource; name: string; variant?: 'thumb' | 'inline' | 'chip'; deferred?: boolean; children?: ReactNode }) {
+export function AttachmentImage({ source, name, variant = 'thumb', deferred = false, cache, children }: {
+  source: ImageSource; name: string; variant?: 'thumb' | 'inline' | 'chip'; deferred?: boolean; cache?: ImagePreviewCache; children?: ReactNode
+}) {
   const { t } = useTranslation()
   const [element, setElement] = useState<HTMLElement | null>(null)
   const visible = useVisible(element, variant !== 'chip')
   const [state, setState] = useState<State>(() => {
-    const preview = variant === 'thumb' && !deferred ? cachedImagePreview(source) : undefined
+    const preview = variant === 'thumb' && !deferred ? cachedImagePreview(source, cache) : undefined
     return preview ? { status: 'done', ...preview } : { status: 'idle' }
   })
   const [open, setOpen] = useState(false)
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
   const key = source.kind === 'workspace' ? JSON.stringify([source.sessionId, source.path, source.fileRef]) : source.kind === 'host' ? source.uri : source.url
-  const loaded = useRef(state.status === 'done' ? key : '')
+  const request = useMemo(() => ({ key, cache }), [key, cache])
+  const loaded = useRef(state.status === 'done' ? request : null)
   // StrictMode 会先卸载再重新挂载：挂载时必须重新置真，否则第一次读取回来的结果会被丢掉
   const mounted = useRef(true)
   useEffect(() => {
@@ -70,22 +67,21 @@ export function AttachmentImage({ source, name, variant = 'thumb', deferred = fa
     return () => { mounted.current = false }
   }, [])
   const load = (): Promise<ImagePreview> => {
-    loaded.current = key
+    loaded.current = request
     setState({ status: 'loading' })
-    return loadImagePreview(source)
+    return loadImagePreview(source, false, cache)
       .catch((): ImagePreview => ({ kind: 'unavailable', reason: 'error' }))
       .then((preview) => {
-        if (mounted.current && loaded.current === key) setState({ status: 'done', ...preview })
+        if (mounted.current && loaded.current === request) setState({ status: 'done', ...preview })
         return preview
       })
   }
   useEffect(() => {
-    if (variant === 'chip' || deferred || !visible || loaded.current === key) return
+    if (variant === 'chip' || deferred || !visible || loaded.current === request) return
     void load()
-    // load 只依赖 source，而 source 的身份由 key 表示
-  }, [variant, deferred, visible, key])
+  }, [variant, deferred, visible, request])
 
-  const current = loaded.current === key
+  const current = loaded.current === request
   const ready = current && state.status === 'done' && state.kind === 'image'
   const reason = current && state.status === 'done' && state.kind === 'unavailable' ? state.reason : undefined
   const describe = (why: string) => t(['image.' + why, 'image.unavailable'])
@@ -112,7 +108,7 @@ export function AttachmentImage({ source, name, variant = 'thumb', deferred = fa
       {open && (
         <ZoomViewer title={name} width={natural?.width ?? 1} height={natural?.height ?? 1} actions={<>
           <Button variant="ghost" size="icon-sm" aria-label={t('image.save')} title={t('image.save')} onClick={() => void save()}><HugeiconsIcon icon={Download04Icon} /></Button>
-          {revealPath && <Button variant="ghost" size="icon-sm" aria-label={t('image.reveal')} title={t('image.reveal')} onClick={() => void host.revealInFolder(revealPath).catch((error: unknown) => notifyError(error))}><HugeiconsIcon icon={FolderOpenIcon} /></Button>}
+          {revealPath && windowTarget()?.transport !== 'relay' && <Button variant="ghost" size="icon-sm" aria-label={t('image.reveal')} title={t('image.reveal')} onClick={() => void host.revealInFolder(revealPath).catch((error: unknown) => notifyError(error))}><HugeiconsIcon icon={FolderOpenIcon} /></Button>}
         </>}>
           <img src={state.url} alt={name} draggable={false} onLoad={(event) => { if (!natural) measure(event.currentTarget) }} />
         </ZoomViewer>

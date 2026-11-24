@@ -1,9 +1,16 @@
+/**
+ * [INPUT]: 工作区 Markdown 预览、图片路径、Marp 渲染器和隔离 DOM。
+ * [OUTPUT]: 验证正文图片的会话读取、刷新与去重，以及元数据分离和幻灯片隔离。
+ * [POS]: 文件预览回归，从文档入口核对实际渲染结果。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { markdownFrontmatter } from '../src/features/workspace/markdown-frontmatter.ts'
 import { marpPreviewDocument } from '../src/features/workspace/marp-preview.ts'
+import { workspaceDocumentImagePath } from '../src/shared/workspace-path.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -95,6 +102,7 @@ test('workspace Markdown preview separates metadata and switches to isolated Mar
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const rendered: string[] = []
   const loader = createSourceLoader({
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: () => null },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => {
@@ -110,7 +118,7 @@ test('workspace Markdown preview separates metadata and switches to isolated Mar
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   const render = async (content: string, active = true) => {
     await React.act(async () => root.render(React.createElement(MarkdownPreview, {
-      scope: { accountId: 'account', sessionId: 'session' }, path: '/project/example.md', content, active,
+      scope: { accountId: 'account', sessionId: 'session' }, path: '/project/example.md', content, active, revision: 0,
     })))
   }
   await render('---\ntitle: Example\nauthors: [Alice, Bob]\n---\n# Body')
@@ -124,4 +132,92 @@ test('workspace Markdown preview separates metadata and switches to isolated Mar
   await render('# Plain Markdown')
   assert.equal(container.querySelector('.workspace-markdown-frontmatter'), null)
   assert.equal(rendered.at(-1), '# Plain Markdown')
+})
+
+test('文档图片定位保留执行设备路径与临时目录边界', () => {
+  const temporary = '@temporary/%2Fprivate%2Ftmp/'
+  const cases = [
+    ['docs/guides/report.md', '../assets/图.png', 'docs/assets/图.png'],
+    ['README.md', './photo.png', 'photo.png'],
+    ['file:///project/%E6%96%87%E6%A1%A3/report.md', 'photo.png', '/project/文档/photo.png'],
+    ['C:\\project\\docs\\report.md', 'assets\\图.png', 'C:/project/docs/assets/图.png'],
+    ['/report.md', 'assets/a.png', '/assets/a.png'],
+    ['docs/a.md', '/project/图.png', '/project/图.png'],
+    ['docs/a.md', 'file:///D:/assets/%23图.png', 'file:///D:/assets/%23图.png'],
+    [temporary + 'report/a.md', '../assets/a.png', temporary + 'assets/a.png'],
+    [temporary + 'report/a.md', '../../escape.png', null],
+    ['docs/a.md', '../../escape.png', null],
+    ['docs/a.md', '//example.com/image.png', null],
+    ['docs/a.md', 'custom:image.png', null],
+  ] as const
+  for (const [document, image, expected] of cases) assert.equal(workspaceDocumentImagePath(document, image), expected)
+})
+
+test('文件预览按来源会话读取配图，刷新时重读同名文件', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const reads: { sessionId: string; path: string }[] = []
+  const imageUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'
+  const content = '![官网首页](assets/%E9%A6%96%E9%A1%B5%20%231.png?v=2#detail)\n\n![重复引用](assets/首页%20%231.png)\n\n![外链](https://example.com/image.png)'
+  let missing = false
+  let failDocumentRead = false
+  const loader = createSourceLoader({
+    'markstream-react': { ...await import('markstream-react'), __esModule: true },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/services/host': { host: {}, windowTarget: () => null },
+    '@/shared/theme/ThemeProvider': { useIsDark: () => false },
+    '@/services/acp': { connect: async () => ({}) },
+    '@/services/acp/files': { clientFiles: {
+      scopeKey: () => '',
+      preview: async (_agent: unknown, { sessionId, path }: { sessionId: string; path: string }) => {
+        if (path.endsWith('.md')) {
+          if (failDocumentRead) throw new Error('offline')
+          return { kind: 'markdown', path, content }
+        }
+        reads.push({ sessionId, path })
+        return missing ? { kind: 'unavailable', reason: 'missing' } : { kind: 'image', imageUrl }
+      },
+    } },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    './HtmlPreview': { HtmlPreview: () => null },
+    './OfficePreview': { OfficePreview: () => null },
+    './FileChanges': { FileChanges: () => null },
+    './VideoFilePreview': { VideoFilePreview: () => null },
+  })
+  const { FileViewer } = loader.load(loader.source('features/workspace/FileViewer.tsx'))
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const render = async (sessionId: string, path: string) => {
+    await React.act(async () => root.render(React.createElement(FileViewer, {
+      scope: { accountId: 'account', sessionId: 'viewer' }, cwd: '/project', active: true,
+      file: { source: 'workspace', path, mode: 'preview', origin: { cwd: '/project', sessionId } },
+    })))
+    await dom.reveal()
+    assert.equal(container.querySelector('img[alt="官网首页"]')?.getAttribute('src'), imageUrl)
+    assert.ok(container.querySelector('.markdown-image-remote'))
+  }
+  const refresh = async () => {
+    await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="files.refresh"]')!.click())
+    await dom.reveal()
+  }
+  await render('source', '/project/outputs/article/report.md')
+  missing = true
+  failDocumentRead = true
+  await refresh()
+  assert.equal(container.querySelector('img[alt="官网首页"]')?.getAttribute('src'), imageUrl, '正文刷新失败时保留已读图片')
+  failDocumentRead = false
+  await refresh()
+  assert.ok(!container.querySelector('img[alt="官网首页"]'), '删除后刷新应去掉旧图')
+  missing = false
+  await refresh()
+  assert.equal(container.querySelector('img[alt="官网首页"]')?.getAttribute('src'), imageUrl, '补回同名图片后应恢复')
+  await render('other', 'archive/report.md')
+  assert.deepEqual(reads, [
+    { sessionId: 'source', path: 'outputs/article/assets/首页 #1.png' },
+    { sessionId: 'source', path: 'outputs/article/assets/首页 #1.png' },
+    { sessionId: 'source', path: 'outputs/article/assets/首页 #1.png' },
+    { sessionId: 'other', path: 'archive/assets/首页 #1.png' },
+  ])
 })

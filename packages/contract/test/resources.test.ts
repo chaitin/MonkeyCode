@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖隔离的 Go runtime、控制面与引擎替身，通过公开 ACP 接口操作资源和会话。
- * [OUTPUT]: 验证资源目录、专家依赖与显式选择下发；目录新增连接器不影响旧会话；已选连接器失效后可关闭并继续对话。
+ * [OUTPUT]: 验证两个客户端同时修改默认值的持久结果；验证资源目录、专家依赖与显式选择下发；目录新增连接器不影响旧会话；已选连接器失效后可关闭并继续对话。
  *           验证共享专家的私有技能从下载到引擎收到的包保留全部文件。
  * [POS]: 资源协议的进程级回归；金样冻结目录与配置，新建、热更新和恢复共享选择边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { GATEWAY_KEY, jsonFile, type ServerResources } from '../src/control-plane.ts'
 import { expectGolden } from '../src/golden.ts'
 import { client, newSession, prompt, scenario, transcript } from '../src/harness.ts'
+import type { ResourcePreferences } from '@monkeyai/protocol'
 import type { Wire } from '../src/wire.ts'
 import { zip } from '../src/zip.ts'
 
@@ -240,4 +241,23 @@ test('saved connector choices survive default changes and can be disabled after 
   const state = await page.request<{ error: string | null; connectorIssues: unknown[] }>('_monkeyai/session/resources', { sessionId })
   assert.equal(state.error, null)
   assert.deepEqual(state.connectorIssues, [])
+})
+
+test('两个设置窗口并发修改同一设备的默认资源时保留双方的选择', async t => {
+  const { rt } = await scenario(t)
+  const first = await client(rt), second = await client(rt)
+  const getConfig = (wire: Wire) => wire.request<{ defaultResourceChanges: boolean; resourcePreferences: ResourcePreferences }>('_monkeyai/config/get', {})
+  const [a, b] = await Promise.all([getConfig(first), getConfig(second)])
+  assert.equal(a.defaultResourceChanges, true)
+  assert.deepEqual(a.resourcePreferences, b.resourcePreferences)
+  const setDefault = (wire: Wire, kind: string, id: string, enabled: boolean) =>
+    wire.request('_monkeyai/resources/preferences/change', { change: { kind, id, enabled } })
+  const kbA = '00000000-0000-4000-8000-000000000001', kbB = '00000000-0000-4000-8000-000000000002'
+  await Promise.all([setDefault(first, 'resource', 'rule/server/first', true), setDefault(second, 'knowledge_base', kbA, true)])
+  await Promise.all([setDefault(first, 'knowledge_base', kbB, true), setDefault(second, 'knowledge_base', kbA, true)])
+  const saved = (await getConfig(first)).resourcePreferences
+  assert.deepEqual([...(saved.knowledge_base_ids ?? [])].sort(), [kbA, kbB])
+  assert.equal(saved.enabled['rule/server/first'], true)
+  await setDefault(second, 'knowledge_base', kbA, false)
+  assert.deepEqual((await getConfig(first)).resourcePreferences.knowledge_base_ids, [kbB])
 })

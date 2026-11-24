@@ -195,7 +195,17 @@ func (a *App) registerWorkspace() {
 		if p["purpose"] == "download" {
 			url += "?download=1"
 		}
-		return map[string]any{"url": files.base + url}, nil
+		/*
+			顺带回大小与修改时间：客户端用它们做本地缓存键，同一份文件不必
+			反复下载。stat 失败不影响签发 —— 缺这两个字段时客户端退化成
+			每次都下载，与改动前的行为一致。
+		*/
+		response := map[string]any{"url": files.base + url}
+		if info, err := workspace.Stat(stored.Cwd, root, p["path"].(string)); err == nil && info.Exists {
+			response["size"] = info.Size
+			response["mtimeMs"] = info.MtimeMs
+		}
+		return response, nil
 	})
 	a.withParams("_monkeyai/workspace/publish", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id := p["sessionId"].(string)

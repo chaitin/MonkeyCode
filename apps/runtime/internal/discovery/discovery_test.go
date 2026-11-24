@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型发现入口与本地 HTTP 服务。
- * [OUTPUT]: 验证协议、分页、错误分类与凭据边界。
+ * [OUTPUT]: 验证试调用及重试的引擎 User-Agent、协议、分页、错误分类与凭据边界。
  * [POS]: 模型发现的隔离回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 )
 
 const discoveryTestKey = "synthetic-provider-secret"
@@ -151,6 +153,9 @@ func TestModelProbeUsesProtocolSpecificBodyAndRetriesOnlyWithoutOutputCap(t *tes
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				n := calls.Add(1)
+				if got, want := r.UserAgent(), "ohmyagent "+models.BundledEngineVersion(); got != want {
+					t.Errorf("attempt %d User-Agent = %q, want %q", n, got, want)
+				}
 				if r.Method != "POST" || r.URL.Path != tc.path || r.Header.Get("Content-Type") != "application/json" {
 					t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 				}

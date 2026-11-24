@@ -1,6 +1,6 @@
 /** Resource catalogs and defaults, built entirely from shared HeroUI settings controls. */
-import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { auth } from '../auth/session';
 import {
   accountIdentity,
@@ -39,6 +39,7 @@ import {
 } from '../lib/settings-resources';
 
 export type { ResourcePage } from '../lib/settings-resources';
+const emptyItems: SettingsResource[] = [];
 /** 页面标题。用取值函数：写成常量会在模块加载时就定下文案。 */
 const titles: Record<ResourcePage, () => string> = {
   experts: () => t('settingsDetail.experts'),
@@ -107,9 +108,28 @@ export function ResourceSettingsScreen({
   const [saveError, setSaveError] = useState<string | null>(null);
   const config = query.value;
   const userId = auth.current()?.userId;
-  const lists = config ? settingsResourceLists(config) : null;
-  const items = lists?.[page] || [];
-  const groups = groupSettingsResources(items, userId);
+  const lists = useMemo(
+    () => (config ? settingsResourceLists(config) : null),
+    [config],
+  );
+  const items = lists?.[page] ?? emptyItems;
+  // 以小块为虚拟单元：同一来源仍是一张连续卡片，不让一个大分组撑满首帧。
+  const chunks = useMemo(
+    () =>
+      groupSettingsResources(items, userId).flatMap(group => {
+        const blocks = [];
+        for (let i = 0; i < group.items.length; i += 4) {
+          blocks.push({
+            group,
+            items: group.items.slice(i, i + 4),
+            first: i === 0,
+            last: i + 4 >= group.items.length,
+          });
+        }
+        return blocks;
+      }),
+    [items, userId],
+  );
   const selected = items.find(x => x.id === resourceId);
   const editRule = page === 'rules' && resourceId !== undefined;
   const detailLoad = useCallback(async () => {
@@ -146,10 +166,7 @@ export function ResourceSettingsScreen({
       !config.server.skills.some(x => x.id === resourceId)
     )
       return {
-        content: [
-          localSkill.description,
-          t('resources.skillContentOnDesktop'),
-        ]
+        content: [localSkill.description, t('resources.skillContentOnDesktop')]
           .filter(Boolean)
           .join('\n\n'),
       } satisfies SkillContent;
@@ -262,6 +279,88 @@ export function ResourceSettingsScreen({
       }
       onBack={onBack}
       backTestID="resources-back"
+      renderScrollBody={
+        resourceId
+          ? undefined
+          : (header, contentContainerStyle) => (
+              <FlatList
+                style={styles.list}
+                contentContainerStyle={contentContainerStyle}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                data={mounted ? chunks : []}
+                initialNumToRender={3}
+                maxToRenderPerBatch={2}
+                windowSize={3}
+                keyExtractor={chunk =>
+                  JSON.stringify([chunk.group.source, chunk.items[0].id])
+                }
+                ListHeaderComponent={header}
+                renderItem={({ item: chunk }) => (
+                  <SettingsSection
+                    first={chunk.first}
+                    last={chunk.last}
+                    label={chunk.group.title}
+                    value={t('resources.itemCount', {
+                      count: chunk.group.items.length,
+                    })}
+                    testID={
+                      chunk.first
+                        ? `resources-group-${chunk.group.source}`
+                        : undefined
+                    }
+                  >
+                    {chunk.items.map(x => (
+                      <SettingsRow
+                        key={x.id}
+                        label={x.name}
+                        subtitle={resourceSubtitle(x, userId)}
+                        subtitleLines={page === 'skills' ? 1 : undefined}
+                        testID={`resource-row-${x.id}`}
+                        value={x.required ? t('resources.required') : undefined}
+                        icon={
+                          page === 'experts'
+                            ? 'bot'
+                            : page === 'skills'
+                            ? 'puzzle'
+                            : page === 'rules'
+                            ? 'shield'
+                            : 'link'
+                        }
+                        onPress={
+                          page === 'connectors' ||
+                          (page === 'rules' &&
+                            (!canEditResource(x, userId) || x.required))
+                            ? undefined
+                            : () => onSelect(x.id)
+                        }
+                        trailing={
+                          (page === 'rules' || page === 'skills') &&
+                          !x.required &&
+                          config ? (
+                            <SettingsSwitch
+                              testID={`resource-default-${x.id}`}
+                              accessibilityLabel={t('uiX.defaultEnabledA11y', {
+                                name: x.name,
+                              })}
+                              accessibilityHint={scopeHint}
+                              value={
+                                config.resourcePreferences.enabled[
+                                  prefKey(x)
+                                ] === true
+                              }
+                              disabled={saving}
+                              onValueChange={v => changeDefault(prefKey(x), v)}
+                            />
+                          ) : null
+                        }
+                      />
+                    ))}
+                  </SettingsSection>
+                )}
+              />
+            )
+      }
       onRefresh={
         !resourceId ? query.refresh : editRule ? undefined : detail.refresh
       }
@@ -376,59 +475,6 @@ export function ResourceSettingsScreen({
         </>
       ) : (
         <>
-          {groups.map(group => (
-            <SettingsSection
-              key={group.source}
-              label={group.title}
-              value={t('resources.itemCount', { count: group.items.length })}
-              testID={`resources-group-${group.source}`}
-            >
-              {group.items.map(x => (
-                <SettingsRow
-                  key={x.id}
-                  label={x.name}
-                  subtitle={resourceSubtitle(x, userId)}
-                  subtitleLines={page === 'skills' ? 1 : undefined}
-                  testID={`resource-row-${x.id}`}
-                  value={x.required ? t('resources.required') : undefined}
-                  icon={
-                    page === 'experts'
-                      ? 'bot'
-                      : page === 'skills'
-                      ? 'puzzle'
-                      : page === 'rules'
-                      ? 'shield'
-                      : 'link'
-                  }
-                  onPress={
-                    page === 'connectors' ||
-                    (page === 'rules' &&
-                      (!canEditResource(x, userId) || x.required))
-                      ? undefined
-                      : () => onSelect(x.id)
-                  }
-                  trailing={
-                    (page === 'rules' || page === 'skills') &&
-                    !x.required &&
-                    config ? (
-                      <SettingsSwitch
-                        testID={`resource-default-${x.id}`}
-                        accessibilityLabel={t('uiX.defaultEnabledA11y', {
-                          name: x.name,
-                        })}
-                        accessibilityHint={scopeHint}
-                        value={
-                          config.resourcePreferences.enabled[prefKey(x)] === true
-                        }
-                        disabled={saving}
-                        onValueChange={v => changeDefault(prefKey(x), v)}
-                      />
-                    ) : null
-                  }
-                />
-              ))}
-            </SettingsSection>
-          ))}
           {config && !items.length && !query.loading ? (
             <Text style={styles.messageText}>
               {t('c4.unavailable', { label: titles[page]() })}
@@ -442,15 +488,16 @@ export function ResourceSettingsScreen({
 function canEditResource(x: SettingsResource, userId?: string) {
   return x.ownership_type === 'user' && x.user?.id === userId;
 }
-const makeStyles = (t: Theme) =>
+const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    message: { marginHorizontal: t.gutter, gap: t.space.sm },
-    muted: { ...t.typography.description, color: t.color.textMuted },
-    text: { ...t.typography.body, color: t.color.text },
+    list: { flex: 1 },
+    message: { marginHorizontal: theme.gutter, gap: theme.space.sm },
+    muted: { ...theme.typography.description, color: theme.color.textMuted },
+    text: { ...theme.typography.body, color: theme.color.text },
     messageText: {
-      margin: t.gutter,
-      ...t.typography.description,
-      color: t.color.textMuted,
+      margin: theme.gutter,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
     },
     editor: { minHeight: 180, textAlignVertical: 'top' },
   });

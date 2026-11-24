@@ -20,6 +20,7 @@ import {
   PROCESS_COLLAPSE_TRANSITION,
 } from '../ui/message-motion';
 import { useMotionReduced } from '../ui/motion';
+import type { FileTarget } from '../api/file-target';
 import {
   processGroupId,
   useProcessGroup,
@@ -551,7 +552,7 @@ function ToolBatchCard({
 function renderPart(
   part: MessagePart,
   styles: ReturnType<typeof makeStyles>,
-  resolveLink?: (ref: DeviceFileRef) => Promise<string | null>,
+  resolveLink?: (ref: DeviceFileRef) => Promise<FileTarget | null>,
   serverUrl?: string,
 ): React.ReactNode {
   switch (part.type) {
@@ -776,7 +777,7 @@ export interface AssistantMessageProps {
   /** 助手角色（昵称 + 头像）；未传则显示默认名与品牌块 */
   role?: AssistantRole | null;
   /** 换取远端附件链接；没有这个通道时附件只显示文件名 */
-  resolveLink?: (ref: DeviceFileRef) => Promise<string | null>;
+  resolveLink?: (ref: DeviceFileRef) => Promise<FileTarget | null>;
 }
 
 /** 助手消息：名行、过程与正文；当前 turn 结束后提供本条响应的复制原文操作。 */

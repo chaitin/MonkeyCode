@@ -36,6 +36,7 @@ import {
   archiveSessions,
   useSessions,
   deleteSessions,
+  pinSessions,
   reportTaskRead,
   resetSessionsForTests,
   setSessionRuntimeDeps,
@@ -233,6 +234,29 @@ describe('写操作', () => {
     expect(flags[0][1]).toMatchObject({ sessionId: 'a', read: true });
     // 克制写法：不顺手带 pinned/archived，避免把别人的置顶一起清掉
     expect(flags[0][1]).not.toHaveProperty('pinned');
+    expect(flags[0][1]).not.toHaveProperty('archived');
+  });
+
+  it('置顶逐条发 session/flags 的 pinned:true，只带置顶字段', async () => {
+    const request: jest.Mock = jest.fn(async () => ({}));
+    install(
+      [summary({ sessionId: 'a' }), summary({ sessionId: 'b', pinned: true })],
+      request,
+    );
+    await ReactTestRenderer.act(async () => {
+      loader = ReactTestRenderer.create(<SessionLoader />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const result = await pinSessions(['a', 'b']);
+    expect(result.done).toEqual(['a', 'b']);
+    const flags = request.mock.calls.filter(
+      call => call[0] === '_monkeyai/session/flags',
+    );
+    expect(flags).toHaveLength(2);
+    expect(flags[0][1]).toMatchObject({ sessionId: 'a', pinned: true });
+    // 只带置顶字段：置顶不能顺手改归档状态
     expect(flags[0][1]).not.toHaveProperty('archived');
   });
 

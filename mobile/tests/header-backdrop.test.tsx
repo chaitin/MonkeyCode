@@ -214,20 +214,19 @@ describe('渐隐页头背景', () => {
     });
     const tint = tree.root.findByProps({ testID: 'header-background-tint' });
     const children = tint.props.children;
-    expect(children[0].props.style.backgroundColor).toBeTruthy();
-    expect(children[1].props.color).toBe(
-      children[0].props.style.backgroundColor,
-    );
+    /*
+      tint 的背景色现在是「StyleSheet 里的 flex + 内联颜色」的数组，
+      直接读 .backgroundColor 会拿到 undefined —— 用 flatten 取合并后的值。
+    */
+    const tintColor = StyleSheet.flatten(children[0].props.style).backgroundColor;
+    expect(tintColor).toBeTruthy();
+    expect(children[1].props.color).toBe(tintColor);
     const stops = tree.root
       .findByProps({ testID: 'header-color-fade' })
       .findAllByType(Stop);
     expect(stops[0].props.stopOpacity).toBe(1);
     expect(stops.at(-1)!.props.stopOpacity).toBe(0);
-    stops.forEach(stop =>
-      expect(stop.props.stopColor).toBe(
-        children[0].props.style.backgroundColor,
-      ),
-    );
+    stops.forEach(stop => expect(stop.props.stopColor).toBe(tintColor));
     await act(async () => tree.unmount());
   });
 

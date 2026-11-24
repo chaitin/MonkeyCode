@@ -20,7 +20,14 @@ import { describeMobileClient } from '../lib/client-info';
 import { devicePlatformName } from '../lib/device-platform';
 import { DevicePlatformIcon } from '../components/DevicePlatformIcon';
 import { haptic, supportsHaptics } from '../lib/haptics';
-import { clearAccountArchives } from '../store/archive';
+import { clearAccountArchives, recalculateAccountArchiveSize } from '../store/archive';
+import {
+  cacheStatsSupported,
+  clearCache,
+  readCacheUsage,
+  type CacheCategory,
+  type CacheUsage,
+} from '../lib/cache-stats';
 import {
   useAccountArchiveSize,
   formatArchiveBytes,
@@ -29,6 +36,7 @@ import { useRuntimeConnectionStatus } from '../store/runtime-status';
 import {
   setChatAlignTop,
   setHaptics,
+  setMessageAnchorBubble,
   setMotionReduced,
   setUserMarkdown,
   useUI,
@@ -149,6 +157,13 @@ export function SettingsDetailScreen({
               value={ui.chatAlignTop}
               onValueChange={setChatAlignTop}
             />
+            <SettingsControlField
+              testID="settings-message-anchor-bubble"
+              label={t('settingsX.messageAnchorBubble')}
+              description={t('settingsX.messageAnchorBubbleHint')}
+              value={ui.messageAnchorBubble}
+              onValueChange={setMessageAnchorBubble}
+            />
           </SettingsSection>
           <ToolSummaryPreference
             machineId={machineId}
@@ -257,7 +272,70 @@ function CachePreference() {
   const serverUrl = session?.serverUrl;
   const userId = session?.userId;
   const query = useAccountArchiveSize(serverUrl, userId);
+  /*
+    文件缓存（图片副本、日志、更新包…）在原生文件系统里，AsyncStorage 的
+    归档统计扫不到。两类语义不同：一个是会话正文，一个是磁盘上的副本，
+    所以分开列，各自清理。
+  */
+  const [files, setFiles] = useState<CacheUsage | null>(null);
+  const [filesError, setFilesError] = useState<string | null>(null);
+  const [clearingFiles, setClearingFiles] = useState(false);
+  const loadFiles = useCallback(() => {
+    if (!cacheStatsSupported()) return;
+    readCacheUsage()
+      .then(usage => {
+        setFiles(usage);
+        setFilesError(null);
+      })
+      .catch(() => setFilesError(t('uiX.readFailed')));
+  }, []);
+  useEffect(() => {
+    loadFiles();
+  }, [loadFiles]);
+  const clearFiles = (category?: CacheCategory) =>
+    Alert.alert(
+      t('settingsX.clearFileCacheTitle'),
+      category
+        ? t('settingsX.clearFileCacheOneConfirm', { name: cacheCategoryLabel(category) })
+        : t('settingsX.clearFileCacheConfirm'),
+      [
+        { text: t('settingsX.cancel'), style: 'cancel' },
+        {
+          text: t('settingsX.clear'),
+          style: 'destructive',
+          onPress: () => {
+            if (clearingFiles) return;
+            setClearingFiles(true);
+            clearCache(category ? [category] : undefined)
+              .then(ok => {
+                showToast(ok ? t('settingsX.cacheCleared') : t('settingsX.clearFailed'));
+                loadFiles();
+              })
+              .finally(() => setClearingFiles(false));
+          },
+        },
+      ],
+    );
   const [clearing, setClearing] = useState(false);
+  const [calculating, setCalculating] = useState(false);
+  const calculationActive = useRef(false);
+  const calculate = async () => {
+    if (!session || clearing || calculationActive.current) return;
+    calculationActive.current = true;
+    setCalculating(true);
+    setError(null);
+    try {
+      assertAccount(key);
+      await recalculateAccountArchiveSize(session.serverUrl, session.userId);
+      assertAccount(key);
+      await query.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('c7.readFailed'));
+    } finally {
+      calculationActive.current=false;
+      setCalculating(false);
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const clear = () =>
     Alert.alert(
@@ -295,11 +373,12 @@ function CachePreference() {
     <>
       <SettingsSection label={t('settingsX.localCache')}>
         <SettingsRow
-          label={t('settingsX.cacheSize')}
+          label={t('settingsX.archiveCache')}
+          subtitle={t('settingsX.archiveCacheHint')}
           value={
             query.value === null
               ? t('settingsX.reading')
-              : formatArchiveBytes(query.value)
+              : formatArchiveBytes(query.value, query.partial)
           }
         />
       </SettingsSection>
@@ -314,7 +393,15 @@ function CachePreference() {
       <View style={styles.actions}>
         <SettingsButton
           variant="secondary"
-          disabled={clearing || query.loading}
+          disabled={!session || clearing || calculating || query.loading}
+          testID="cache-calculate"
+          onPress={calculate}
+        >
+          <SettingsButton.Label>{calculating ? t('settingsX.calculatingCache') : t('settingsX.calculateCache')}</SettingsButton.Label>
+        </SettingsButton>
+        <SettingsButton
+          variant="secondary"
+          disabled={clearing || calculating || query.loading}
           onPress={clear}
         >
           <SettingsButton.Label>
@@ -322,9 +409,57 @@ function CachePreference() {
           </SettingsButton.Label>
         </SettingsButton>
       </View>
+
+      {cacheStatsSupported() ? (
+        <>
+          <SettingsSection label={t('settingsX.fileCache')}>
+            {(files?.categories ?? []).map(item => (
+              <SettingsRow
+                key={item.category}
+                testID={`cache-category-${item.category}`}
+                label={cacheCategoryLabel(item.category)}
+                subtitle={t('settingsX.fileCacheCount', { count: item.files })}
+                value={formatArchiveBytes(item.bytes, false)}
+                onPress={() => clearFiles(item.category)}
+              />
+            ))}
+            {files === null && !filesError ? (
+              <SettingsRow label={t('settingsX.reading')} />
+            ) : null}
+          </SettingsSection>
+          <Text style={styles.note}>
+            {files?.partial
+              ? t('settingsX.fileCachePartialNote')
+              : t('settingsX.fileCacheNote')}
+          </Text>
+          {filesError ? (
+            <Text style={styles.errorText}>{filesError}</Text>
+          ) : null}
+          <View style={styles.actions}>
+            <SettingsButton
+              variant="secondary"
+              disabled={clearingFiles}
+              testID="cache-clear-files"
+              onPress={() => clearFiles()}
+            >
+              <SettingsButton.Label>
+                {clearingFiles ? t('settingsX.clearing') : t('settingsX.clearFileCache')}
+              </SettingsButton.Label>
+            </SettingsButton>
+          </View>
+        </>
+      ) : null}
     </>
   );
 }
+
+/** 缓存类目 → 文案；未知类目原样显示，至少不是空白。 */
+function cacheCategoryLabel(category: CacheCategory): string {
+  const key = `settingsX.cacheCategory_${category}` as const;
+  const text = t(key);
+  return text === key ? category : text;
+}
+
 function ConnectionDetails({
   machineId,
   deviceName,
@@ -559,26 +694,36 @@ function FeedbackForm() {
     </>
   );
 }
-const makeStyles = (t: Theme) =>
+const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    feedbackField: { marginHorizontal: t.gutter, marginTop: 20 * t.scale },
+    feedbackField: {
+      marginHorizontal: theme.gutter,
+      marginTop: 20 * theme.scale,
+    },
     counter: {
       marginTop: 6,
       textAlign: 'right',
-      ...t.typography.caption,
-      color: t.color.textMuted,
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
     },
     note: {
-      marginHorizontal: t.gutter,
-      marginTop: t.space.md,
-      ...t.typography.description,
-      color: t.color.textMuted,
+      marginHorizontal: theme.gutter,
+      marginTop: theme.space.md,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    /** 读取失败时的提示；与 QueryState 的错误样式一致 */
+    errorText: {
+      marginHorizontal: theme.gutter,
+      marginTop: theme.space.md,
+      ...theme.typography.description,
+      color: theme.color.danger,
     },
     actions: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: t.space.sm,
-      margin: t.gutter,
+      gap: theme.space.sm,
+      margin: theme.gutter,
     },
     editor: { minHeight: 180, textAlignVertical: 'top' },
   });

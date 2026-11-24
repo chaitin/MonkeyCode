@@ -1,5 +1,5 @@
 // [INPUT]: 依赖隧道 listener、签名断言、租约交换和获准的业务回调。
-// [OUTPUT]: 提供独立远程 HTTP/ACP/终端服务；每次新访问先实时取得匹配租约。
+// [OUTPUT]: 提供独立远程 HTTP/ACP/终端服务；每次新访问先实时核验租约，监听退出时记录隧道分类。
 // [POS]: 隧道到业务的传输入口；不接受本机 token，不根据 Origin 推断角色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package httpserver
@@ -57,7 +57,11 @@ func StartRemote(listener net.Listener, options RemoteOptions) (*RemoteServer, e
 	go func() {
 		defer close(s.done)
 		if err := s.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) && options.Log != nil {
-			options.Log("remote HTTP listener closed")
+			message := "remote HTTP listener closed"
+			if streams, ok := listener.(*tunnel.Streams); ok {
+				message += ": " + streams.ClosedError(err).Error()
+			}
+			options.Log(message)
 		}
 	}()
 	return s, nil

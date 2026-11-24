@@ -1,5 +1,5 @@
 // [INPUT]: 资源 JSON 字段、标识格式与头像输入校验。
-// [OUTPUT]: 提供资源字段白名单和写入校验，保留省略与 null 的区别。
+// [OUTPUT]: 提供资源字段白名单和写入校验；连接器的 skip_tls_verify 可省略，显式值必须为布尔值。
 // [POS]: 控制面资源输入边界；保存和专家导入共用，不发出网络请求。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -15,7 +15,7 @@ import (
 var resourceFields = map[string][]string{
 	"rule":      {"name", "content"},
 	"skill":     {"name", "description", "content", "tag_ids"},
-	"connector": {"name", "description", "url", "authorization_mode", "authorization_method", "oauth_config", "oauth_client_secret"},
+	"connector": {"name", "description", "url", "skip_tls_verify", "authorization_mode", "authorization_method", "oauth_config", "oauth_client_secret"},
 	"expert":    {"name", "description", "prompt", "default_model_id", "rule_ids", "skill_ids", "connectors", "avatar"},
 }
 
@@ -194,6 +194,11 @@ func inputFor(kind string, input any, creating bool) (map[string]any, error) {
 		body["tag_ids"] = ids
 	}
 	if kind == "connector" {
+		if value, present := body["skip_tls_verify"]; present {
+			if _, ok := value.(bool); !ok {
+				return nil, errors.New("skip_tls_verify must be a boolean")
+			}
+		}
 		if _, present := body["url"]; creating || present {
 			if err := httpURL(body["url"]); err != nil {
 				return nil, err

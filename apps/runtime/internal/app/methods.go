@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区上下文查询交给 session_context.go；切换请求核对观察版本；远程设计执行另校验策略与权限，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
+ * [OUTPUT]: 按单项保存设备资源默认值；保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区上下文查询交给 session_context.go；切换请求核对观察版本；远程设计执行另校验策略与权限，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
  * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go。 指定类别的配置同步只拉取该目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
@@ -595,6 +596,28 @@ func (a *App) registerConfig() {
 		}
 		return map[string]any{}, nil
 	})
+	// 两种写入共享提交顺序，技能准备按落盘顺序启动或取消。
+	var defaultsMu sync.Mutex
+	a.withParams("_monkeyai/resources/preferences/change", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		raw, err := p.requireObject("change")
+		if err != nil {
+			return nil, err
+		}
+		var change store.PreferenceChange
+		data, err := json.Marshal(raw)
+		if err != nil || json.Unmarshal(data, &change) != nil || change.Enabled == nil {
+			return nil, jsonrpc.InvalidParams("invalid_change")
+		}
+		defaultsMu.Lock()
+		defer defaultsMu.Unlock()
+		previous, next, err := a.local.ChangeDefaultResource(change)
+		if err != nil {
+			return nil, err
+		}
+		a.prepareDefaultSkills(previous, next)
+		a.broadcast("_monkeyai/config/changed", map[string]any{})
+		return a.configReply(ctx, conn), nil
+	})
 	a.withParams("_monkeyai/resources/preferences/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if _, err := p.requireObject("enabled"); err != nil {
 			return nil, err
@@ -624,6 +647,8 @@ func (a *App) registerConfig() {
 		if preferences.ConnectorBindings == nil {
 			preferences.ConnectorBindings = map[string]string{}
 		}
+		defaultsMu.Lock()
+		defer defaultsMu.Unlock()
 		previous := a.local.ResourcePreferences()
 		if _, err := a.local.SetResourcePreferences(preferences); err != nil {
 			return nil, err
@@ -724,7 +749,6 @@ func (a *App) registerConfig() {
 			}
 			return nil, err
 		}
-		a.capabilities.Registered(manifest.ID)
 		return a.capabilitiesSnapshot(), nil
 	})
 	a.withParams("_monkeyai/capabilities/unregister", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -743,39 +767,6 @@ func (a *App) registerConfig() {
 
 func modelsValidateThinking(protocol string, thinking *engine.Thinking, model, baseURL string) (engine.Thinking, error) {
 	return models.ValidateThinking(protocol, thinking, model, baseURL)
-}
-
-// capabilitiesSnapshot 是在线能力及各自此刻是否生效。
-func (a *App) capabilitiesSnapshot() map[string]any {
-	snapshot := a.capabilityRegistry.Snapshot()
-	availability := a.capabilities.Summary()
-	list := []map[string]any{}
-	for _, status := range snapshot.Capabilities {
-		entry := map[string]any{"id": status.ID, "version": status.Version, "servers": status.Servers, "state": status.State}
-		if status.Missing != nil {
-			entry["missing"] = status.Missing
-		}
-		current, known := availability[status.ID]
-		entry["available"] = known && current.Available
-		if known && current.Reason != "" {
-			entry["reason"] = current.Reason
-		}
-		list = append(list, entry)
-	}
-	return map[string]any{"revision": snapshot.Revision, "capabilities": list}
-}
-
-// capabilityMeta 是 initialize 应答里按 id 索引的能力状态。
-func (a *App) capabilityMeta() map[string]any {
-	out := map[string]any{}
-	for _, status := range a.capabilityRegistry.Snapshot().Capabilities {
-		entry := map[string]any{"version": status.Version, "servers": status.Servers, "state": status.State}
-		if status.Missing != nil {
-			entry["missing"] = status.Missing
-		}
-		out[status.ID] = entry
-	}
-	return out
 }
 
 // CapabilityTarget 给 /cap/<server>/mcp 找转发目标；没有注册这个服务或注册它的连接已断开时为空。

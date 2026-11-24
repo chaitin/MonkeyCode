@@ -1,8 +1,8 @@
 # 版本更新日志
 
-每次发版用 `pnpm release:prepare`：第一次运行算出下一个版本，同时生成桌面 `release-notes/<版本>.md` 和移动端 `release-notes/mobile/<版本>.md` 的模板。分别按用户可见的变化整理（删掉用不到的小节）；桌面日志仍需非空，**没有手机端变化时可清空手机日志并保留文件**，生成空 `changelog.items` 数组，不必编写维护说明。未填写模板、空条目及不支持的手机文档结构仍会拦截发版。确认后再运行一次，脚本先执行 Web 测试和完整 Win7 前端构建，包含类型检查、打包与 CSS 兼容转换；通过后才提交统一版本号和两份日志并打 tag。任一步失败都保留当前版本和日志，不创建发布提交或 tag。运行前须安装工作区依赖。
+每次发版用 `pnpm release:prepare`：第一次运行算出下一个版本，同时生成桌面 `release-notes/<版本>.md` 和移动端 `release-notes/mobile/<版本>.md` 的模板。分别按用户可见的变化整理（删掉用不到的小节）；桌面日志仍需非空，**没有手机端变化时可清空手机日志并保留文件**，生成空 `changelog.items` 数组，不必编写维护说明。未填写模板、空条目及不支持的手机文档结构仍会拦截发版。确认后再运行一次，脚本先按锁定引擎核对两份模型表，再执行 Web 测试和完整 Win7 前端构建，包含类型检查、打包与 CSS 兼容转换；通过后才提交统一版本号和两份日志并打 tag。任一步失败都保留当前版本和日志，不创建发布提交或 tag。运行前须安装工作区依赖。
 
-手工发版也须先通过 `pnpm --filter @monkeyai/web test` 与 `pnpm --filter @monkeyai/web build:win7`，再运行 `pnpm version:date`，新建与 `apps/desktop/package.json` 版本一致的日志文件并提交。
+手工发版也须先通过 `pnpm engine:check`、`pnpm --filter @monkeyai/web test` 与 `pnpm --filter @monkeyai/web build:win7`，再运行 `pnpm version:date`，新建与 `apps/desktop/package.json` 版本一致的日志文件并提交。
 
 `pnpm package:*` 会读取该文件，并在整理更新目录时，把不高于目标版本的已存档正式版本日志按版本倒序写进 `latest*.yml` 的 `releaseNotes` 数组，最多保留最近 15 个版本（`scripts/update-feed.mjs` 的 `RELEASE_NOTES_HISTORY_LIMIT`），更早的日志仍在本目录里。每条记录包含 `version` 和 Markdown `note`；`README.md`、`UNRELEASED.md`、预发布版本和更高版本的草稿不会进入发布索引。
 

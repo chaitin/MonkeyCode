@@ -7,6 +7,7 @@ package bundledengine
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -81,8 +82,24 @@ func Parse(meta, compressed, notices []byte) (*Bundle, error) {
 
 func digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 
+type contextReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
+}
+
 // VerifyFile 只接受普通文件；长度和摘要均属于同一发行清单。
 func VerifyFile(path, expected string, size int64) error {
+	return verifyFile(context.Background(), path, expected, size)
+}
+
+func verifyFile(ctx context.Context, path, expected string, size int64) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -100,7 +117,7 @@ func VerifyFile(path, expected string, size int64) error {
 		return ErrInvalid
 	}
 	hash := sha256.New()
-	n, err := io.Copy(hash, io.LimitReader(file, size+1))
+	n, err := io.Copy(hash, io.LimitReader(contextReader{ctx, file}, size+1))
 	if err != nil || n != size || hex.EncodeToString(hash.Sum(nil)) != expected {
 		return ErrInvalid
 	}

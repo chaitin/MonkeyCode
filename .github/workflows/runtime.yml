@@ -1,5 +1,5 @@
-# [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、npm 镜像、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）。
-# [OUTPUT]: 构建并验收 Linux 单文件；配置了上传根的正式发布交给 WebDAV 并验证公开下载路径，未配置时归档到 GitHub artifact。
+# [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、npm 镜像、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）；pnpm 自安装目录取自 runner.temp，不落共享的 HOME。
+# [OUTPUT]: 按架构校验、构建和验收内嵌设计组件的 Linux 单文件。共享 WebDAV 按触发来源分目录暂存，专用上传根校验公开下载。
 # [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: Runtime
@@ -25,13 +25,20 @@ concurrency:
 # 与 ci.yml、build.yml 用同一个华为云镜像：它同步上游 tarball 的 integrity，锁文件的校验照旧开启。
 # pnpm 11 起不再读 npm_config_，只认 pnpm_config_/PNPM_CONFIG_；npm CLI 仍读 npm_config_，两者都要。
 env:
+  MONKEYAI_NODE_DIST_MIRROR: https://mirrors.huaweicloud.com/nodejs/
   PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
   NPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
 
 jobs:
   linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     runs-on: [self-hosted, linux, x64]
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.arch == 'arm64' && 65 || 45 }}
+    env:
+      RUNTIME_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -45,6 +52,10 @@ jobs:
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           cache: false
+          # dest 默认是 ~/setup-pnpm，而同一台机器上的多个 runner 共用一个家目录：
+          # 并发的矩阵任务会同时对它 rm -rf 再 npm ci，慢一步的那个撞上 ENOTEMPTY。
+          # runner.temp 每个 runner 各一份、每轮任务前清空，按架构再分一次，互不干扰。
+          dest: ${{ runner.temp }}/setup-pnpm-${{ matrix.arch }}
       - name: Install packaging test dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -53,7 +64,8 @@ jobs:
           cache: false
       - name: Check installer boundaries
         run: |
-          node --test scripts/runtime-release.test.mjs scripts/publish-runtime.test.mjs
+          pnpm --filter @monkeyai/design-provider typecheck
+          node --test scripts/runtime-release.test.mjs scripts/publish-runtime.test.mjs scripts/runtime-licenses.test.mjs
           go -C apps/runtime test -p 4 ./internal/bundledengine ./internal/deployment ./internal/distribution ./internal/identity ./cmd/monkeyai-runtime
       - name: Build single-file runtime
         env:
@@ -63,12 +75,21 @@ jobs:
           RUNTIME_RELEASE: ${{ github.event_name == 'push' || inputs.publish }}
         run: |
           if [ "$RUNTIME_RELEASE" = true ]; then
-            node scripts/package-runtime.mjs
+            node scripts/package-runtime.mjs --arch "$RUNTIME_ARCH"
           else
-            node scripts/package-runtime.mjs --development
+            node scripts/package-runtime.mjs --development --arch "$RUNTIME_ARCH"
           fi
+      - name: Enable ARM64 containers on the x64 runner
+        if: matrix.arch == 'arm64'
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+        with:
+          platforms: arm64
+          image: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          cache-image: false
       - name: Verify systemd installation in an isolated container
-        run: node scripts/test-runtime-install.mjs
+        run: node scripts/test-runtime-install.mjs --arch "$RUNTIME_ARCH"
+      - name: Verify design from the single-file runtime
+        run: node scripts/test-cloud-design.mjs --arch "$RUNTIME_ARCH"
       # 配了上传根（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）就把产物交给 WebDAV，
       # 下一步不再重复传 GitHub artifact；脚本输出 configured，避免在 if 里直接引用 Secret。
       - name: Publish and verify public downloads
@@ -82,12 +103,12 @@ jobs:
           # 与 build.yml / desktop.yml 同一口径：内网 WebDAV 常用自签证书，默认跳过校验；
           # 要开启就把 ARTIFACTS_WEBDAV_INSECURE 设成 0（脚本只认精确的 '1'，空串等于严格校验）。
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-        run: node scripts/publish-runtime.mjs
-      # 未配置上传根的测试构建（或 workflow_dispatch 不发布）才归档到 GitHub。
+        run: node scripts/publish-runtime.mjs --arch "$RUNTIME_ARCH"
+      # 归档放在发布之后，按发布步骤输出的 configured 判定。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.publish.outputs.configured != 'true'
         with:
-          name: monkeyai-runtime-linux-x64
+          name: monkeyai-runtime-linux-${{ matrix.arch }}
           path: dist/runtime/
           compression-level: 0
           if-no-files-found: error

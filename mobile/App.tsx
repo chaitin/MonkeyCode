@@ -62,6 +62,8 @@ import { ProjectScreen, type ProjectChoice } from './src/screens/ProjectScreen';
 import { ProjectsScreen } from './src/screens/ProjectsScreen';
 import { ProjectsManageScreen } from './src/screens/ProjectsManageScreen';
 import { DirectoryScreen } from './src/screens/DirectoryScreen';
+import { ScanGuideSheet } from './src/components/ScanLoginButton';
+import { WorkspaceDownloadSheet } from './src/components/WorkspaceDownloadSheet';
 import { WorkspaceScreen } from './src/screens/WorkspaceScreen';
 import { AppearanceScreen } from './src/screens/AppearanceScreen';
 import { RoleConfigScreen } from './src/screens/RoleConfigScreen';
@@ -69,6 +71,7 @@ import { ModelScreen } from './src/screens/ModelScreen';
 import { ModelFormScreen } from './src/screens/ModelFormScreen';
 import { SplashScreen } from './src/screens/SplashScreen';
 import { EXIT_HINT, createBackExitGuard } from './src/lib/back-exit';
+import { cancelQrScan, qrScanActive } from './src/native/qr-scanner';
 import { offlineReadOnlyText } from './src/lib/link-failure';
 import { setTrustedServerOrigin } from './src/lib/tls-trust';
 import { isConnectable } from './src/lib/contract';
@@ -108,8 +111,10 @@ import { InAppToast } from './src/components/InAppToast';
 import { ReplyBanner } from './src/components/ReplyBanner';
 import { setDeviceSource, useDevices } from './src/store/devices';
 import {
+  allPinnedSessions,
   archiveSessions,
   deleteSessions,
+  pinSessions,
   useSessionCreating,
 } from './src/store/sessions';
 import { exitSelection, useSessionSelection } from './src/store/selection';
@@ -292,6 +297,8 @@ function wireDeviceSource(session: AuthSession | null): void {
     // 缓存按「服务器 + 用户 + 设备」隔离，userId 必须一起注入
     userId: session.userId,
     getToken: () => auth.accessToken(),
+    // 没有 environment:read 的旧授权查不到云电脑，跳过而不是每轮吃 403
+    scopes: session.scopes,
   });
 }
 
@@ -507,6 +514,53 @@ function AppShell({
             done: result.done.length,
             failed: result.failed.length,
           }),
+        );
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }, [bulkBusy, selection.ids, selection.count]);
+
+  /**
+   * 置顶 / 取消置顶所选。
+   *
+   * 方向按当前列表判断：选中的任务已经全部置顶时再点就是取消，
+   * 与桌面端侧栏的批量置顶同一口径。置顶可撤回，不需要确认。
+   */
+  const pinSelected = useCallback(async () => {
+    if (bulkBusy || selection.count === 0) return;
+    const next = !allPinnedSessions(selection.ids);
+    setBulkBusy(true);
+    try {
+      const result = await pinSessions(selection.ids, next);
+      exitSelection();
+      if (result.failed.length === 0) {
+        showToast(
+          next
+            ? t('app.pinnedCount', { count: result.done.length })
+            : t('app.unpinnedCount', { count: result.done.length }),
+        );
+      } else if (result.done.length === 0) {
+        showToast(
+          next
+            ? t('app.pinFailed', {
+                reason: result.failed[0]?.reason ?? t('common.unknownReason'),
+              })
+            : t('app.unpinFailed', {
+                reason: result.failed[0]?.reason ?? t('common.unknownReason'),
+              }),
+        );
+      } else {
+        showToast(
+          next
+            ? t('app.pinnedPartial', {
+                done: result.done.length,
+                failed: result.failed.length,
+              })
+            : t('app.unpinnedPartial', {
+                done: result.done.length,
+                failed: result.failed.length,
+              }),
         );
       }
     } finally {
@@ -820,6 +874,19 @@ function AppShell({
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        /*
+          扫码界面开着时，返回键先关相机。
+
+          Android 上这个按键到不了原生覆盖层自己注册的 OnBackPressedCallback：
+          Bridgeless 的 ReactHostImpl.onBackPressed() 直接把 hardwareBackPress
+          发给 JS 并返回 true，系统不再往下派发。所以由这里认出扫码状态、
+          通知原生收尾；否则会一路走到「再按一次退出」，把相机留在黑屏上。
+        */
+        if (qrScanActive()) {
+          haptic('light');
+          cancelQrScan();
+          return true;
+        }
         if (drawerOpen && bulkBusy) return true;
         // 多选优先于一切导航：返回键先退出多选，再按一次才走正常的返回
         if (selection.active) {
@@ -1203,6 +1270,7 @@ function AppShell({
           <IntroScreen
             onSignedIn={onSignedIn}
             onPairing={payload => startPairing(payload, r)}
+            onRescan={() => setRoute({ ...r, autoScan: Date.now() })}
             autoScan={r.autoScan}
           />
         );
@@ -1238,6 +1306,7 @@ function AppShell({
           <LoginScreen
             managing={Boolean(session)}
             autoScan={r.autoScan}
+            onRescan={() => setRoute({ ...r, autoScan: Date.now() })}
             onSwitched={onAccountSwitched}
             onBack={
               session
@@ -1372,11 +1441,14 @@ function AppShell({
       case 'directory':
         return (
           <DirectoryScreen
+            key={JSON.stringify([session?.serverUrl, session?.userId, currentMachineId, r.target])}
+            accountKey={session ? accountKeyOf(session.serverUrl, session.userId) : undefined}
+            target={r.target === 'newProject' ? 'newProject' : 'workdir'}
             machineId={currentMachineId ?? ''}
             title={
               r.target === 'newProject'
                 ? t('app.chooseProjectFolder')
-                : t('app.chooseWorkingDirectory')
+                : t('newTask.chooseLocation')
             }
             backLabel={
               r.target === 'newProject'
@@ -1392,7 +1464,7 @@ function AppShell({
                   : { name: 'newTask', from: r.from },
               )
             }
-            onPick={path => {
+            onPick={(path, project) => {
               // 从项目管理进来：选完目录直接建项目，再回管理页
               if (r.target === 'newProject') {
                 createProjectFromDirectory(path).catch(() => undefined);
@@ -1400,8 +1472,8 @@ function AppShell({
               }
               setPicked(prev => ({
                 ...prev,
-                directory: path,
-                project: undefined,
+                directory: project ? undefined : path,
+                project,
               }));
               setRoute(
                 r.from === 'tasks'
@@ -1441,6 +1513,9 @@ function AppShell({
           <WorkspaceScreen
             machineId={currentMachineId ?? ''}
             sessionId={r.sessionId}
+            accountKey={
+              session ? accountKeyOf(session.serverUrl, session.userId) : undefined
+            }
             cwd={r.cwd}
             onBack={() =>
               setRoute({
@@ -1531,6 +1606,10 @@ function AppShell({
               dismissSheet();
             }}
           />
+        ) : shownSheet?.kind === 'workspace-download' ? (
+          <WorkspaceDownloadSheet name={shownSheet.name} job={shownSheet.job} onClose={dismissSheet} />
+        ) : shownSheet?.kind === 'scan-guide' ? (
+          <ScanGuideSheet onStart={shownSheet.onStart} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'server' ? (
           <ServerSheet
             serverUrl={shownSheet.serverUrl}
@@ -1725,6 +1804,7 @@ function AppShell({
               currentDevice?.displayName || t('app.selectDevice')
             }
             devicePlatform={currentDevice?.platform}
+            deviceCloud={currentDevice?.cloud}
             deviceOnline={Boolean(
               currentDevice && isConnectable(currentDevice),
             )}
@@ -1748,6 +1828,9 @@ function AppShell({
             onManageAccounts={openAccountManagement}
             onAccountSwitched={onAccountSwitched}
             onDevice={openDevicePicker}
+            onPin={() => {
+              pinSelected().catch(() => undefined);
+            }}
             onArchive={() => {
               archiveSelected().catch(() => undefined);
             }}

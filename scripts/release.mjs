@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖干净的 main 工作区、origin/main、版本规则、release-notes 目录与已安装的 Web 构建依赖。
- * [OUTPUT]: 提供 prepareRelease：算出下一个版本、要求填好更新日志，Web 测试与 Win7 完整前端构建通过后才提交并打 tag，可选推送。
+ * [INPUT]: 依赖干净的 main 工作区、origin/main、锁定引擎的模型表、版本规则、两端更新日志与 Web 构建依赖。
+ * [OUTPUT]: 提供 prepareRelease。两份模型表、Web 测试及 Win7 构建通过后才升版本、提交并打 tag，可选推送。
  * [POS]: 发版准备的一步入口；tag 推送后由 build.yml 出包，本地出包同样要过发行门禁。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,7 @@ import { isMain } from './is-main.mjs'
 import { newerReleaseTags, runGit } from './release-gate.mjs'
 import { nextVersion, writeDesktopVersions } from './version.mjs'
 import { changelogItems } from './mobile-release-info.mjs'
+import { checkPinnedEngineModels } from './engine-models.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -27,7 +28,7 @@ export function notesReady(content) {
 
 /**
  * 在 main 上准备一次发版。日志没写好时创建模板并返回 notes-needed，不改任何已提交内容；
- * 写好后先跑 Web 测试和 Win7 前端构建，再升版本、提交并打 tag；push 为真时一起推送。
+ * 写好后先核对锁定引擎的模型表，再跑 Web 测试和 Win7 前端构建；通过后才升版本、提交并打 tag。
  */
 export function prepareRelease(project, { argument, build, push = false, git = runGit, run = execFileSync, now = new Date() } = {}) {
   const branch = git(project, ['rev-parse', '--abbrev-ref', 'HEAD'])
@@ -63,6 +64,7 @@ export function prepareRelease(project, { argument, build, push = false, git = r
     if (!ready) pending.push({ path, created })
   }
   if (pending.length) return { status: 'notes-needed', version, notes: pending[0].path, created: pending[0].created }
+  checkPinnedEngineModels(project)
   // 复用 CI 的真实 Web 测试与兼容构建；任一步失败都不能留下版本提交或 tag。
   for (const script of ['test', 'build:win7']) {
     try {

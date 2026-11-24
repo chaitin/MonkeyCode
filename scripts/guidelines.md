@@ -9,22 +9,26 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 - `mobile-artifacts.mjs`：Android 按统一版本和 Gradle release 元数据校验 APK，iOS 按调用方从 archive 读出的 `CFBundleShortVersionString` 校验 IPA / 未签名 archive；归档到 `mobile/dist/updates/<platform>/arm64` 并生成 SHA256 清单，重复归档先清旧产物。
 - `mobile-release-info.mjs`：读取 tag 内独立手机日志并严格转换 string[]；空文件表示无手机变更，转换为 []，模板/空条目仍拒绝。通过 SDK aapt/apksigner 校验正式 APK，生成 WebDAV `.mobile-release-info/` 候选，Markdown 与 APK 均绑定摘要。
-- `publish-mobile-release.mjs`、`mobile-oss.mjs`：人工同步与平台标注/撤回；changelog 只认 CI 产物，不提供人工编辑命令。sync 读取 WebDAV tag 候选并验证真实 APK；各 tag 的 published.json 只存平台标记、iOS 渠道链接与鸿蒙应用市场链接（不含 changelog），版本表由 tag 目录、候选和标记重建；OSS 仅 APK、三个公共快照和私有锁，不读写 versions/*.json，也不需要 oss:ListObjects。iOS 链接按 --ios-channel（app-store/testflight）从 OTA_IOS_APP_STORE_URL / OTA_IOS_TESTFLIGHT_URL 取，bundleId 固定；鸿蒙内测每版链接不同，由 --add harmonyos 同一条命令的 --download-url 给出并写进发布标记，重建沿用，缺链接拒绝标注。同步最新版本时在快照之后额外覆盖 `apk/MonkeyAI-latest.apk` 固定下载别名（no-cache、可覆盖、匿名校验，客户端协议不引用，重跑旧 tag 不降级）。默认同步不发布、带版本 APK 不覆盖；CLI --published-platforms 不变，不扫描本机凭据。
+- `publish-mobile-release.mjs`、`mobile-oss.mjs`：人工同步与平台标注/撤回；changelog 只认 CI 产物，不提供人工编辑命令。sync 读取 WebDAV tag 候选并验证真实 APK；从 WebDAV 下载的 APK 与鸿蒙 App Pack 缓存在 `.cache/release-packages/`（`MONKEYAI_RELEASE_CACHE_DIR` 改位置、`MONKEYAI_RELEASE_CACHE=0` 关闭），以文件名为键、以候选快照或 `SHA256SUMS` 的摘要为准，摘要不符即丢弃重下，下载先写 `.part` 再改名；命中只省下载，签名校验、清单核对与 OSS 回读校验照旧。各 tag 的 published.json 只存平台标记、iOS 渠道链接与鸿蒙应用市场链接（不含 changelog），版本表由 tag 目录、候选和标记重建；OSS 仅 APK、三个公共快照和私有锁，不读写 versions/*.json，也不需要 oss:ListObjects。iOS 链接按 --ios-channel（app-store/testflight）从 OTA_IOS_APP_STORE_URL / OTA_IOS_TESTFLIGHT_URL 取，bundleId 固定；鸿蒙内测每版链接不同，由 --add harmonyos 同一条命令的 --download-url 给出并写进发布标记，重建沿用，缺链接拒绝标注。同步最新版本时在快照之后额外覆盖 `apk/MonkeyAI-latest.apk` 固定下载别名（no-cache、可覆盖、匿名校验，客户端协议不引用，重跑旧 tag 不降级）。默认同步不发布、带版本 APK 不覆盖；CLI --published-platforms 不变，不扫描本机凭据。发布锁 409 时读租约，到期或内容读不出就删锁接管，未到期才报占用，避免一次中断永久锁死发布。OSS 错误信息带操作与对象路径。`--appgallery` 在取得 OSS 锁之前按 `release/<tag>/ohos/arm64/SHA256SUMS-ohos-arm64.txt` 挑正式签名 `.app`、核对摘要后交给应用市场，失败即中止整个 sync；`--dry-run` 只提示不上传。所有长传输（下载 APK、上传 OSS、匿名回读校验、鸿蒙 App Pack 往返）经 progress.mjs 在 stderr 打进度，`--no-progress` 关闭。
+- `harmonyos-appgallery.mjs`：AGC Connect API 的三步上传（取上传地址 → PUT → **`PUT /api/publish/v3/app-package-info` 用 `{fileName, objectId}` 登记**，响应 `packageId` 回传），支持两种服务器鉴权：服务账号（`AGC_SERVICE_ACCOUNT` 给 JSON/base64/文件路径，用 `private_key` 签 PS256 JWT 直接当 Bearer，不调 token 接口、不发 client_id 头，一小时有效并进程内复用）与 API 客户端（`AGC_CLIENT_ID` + `AGC_CLIENT_SECRET` 换 access_token）。平台令牌只发往 connect-api，文件 PUT 仅带 AGC 返回的签名头；`.app` 之外、未签名、超过 4 GB 或空的包在发请求前拒绝；失败时错误消息带请求行（完整 URL 与 query）、Authorization 形态（前缀、JWT 段数、字符数、指纹）、状态码、ret.code 与 AGC（或对象存储）响应原文，原文截断到 4000 字符并抹掉 access_token、Bearer 令牌、OBS 签名参数与 Set-Cookie；响应体为空时显式标出并附 server / x-request-id 等关键响应头，用于判断是不是被中间层拦下；请求正文（含 client_secret）与令牌原文从不回显，`AGC_DEBUG=1` 可在请求发出前打印同样的请求行。
+- `harmonyos-appgallery.test.mjs`：真实 HTTP 替身验证三步顺序、请求头隔离、大小与 sha256 透传、登记内容，以及鉴权失败、ret.code 非零、上传 4xx 时不登记、错误不含凭据；服务账号侧用真实 RSA 密钥对验签 JWT 的 kid/iss/aud/exp 与 PS256 签名，并断言这条路不调 token 接口、不发 client_id 头，凭证的 JSON/base64/文件三种给法与缺字段报错也在内。
+- `progress.mjs`：字节进度条；终端就地刷新（`\r` + `\x1b[K`）而非终端按秒整行，累计值单调、未知总量退化成空实现，只写 stderr 不干扰机器可读的 stdout。
+- `progress.test.mjs`：验证字节/速率/时长格式、节流、幂等与单调更新、失败不打印假的完成百分比。
 - `env-file.mjs`：发布脚本的本地配置入口，先读进程环境变量，再用 `$cwd/.env` 补缺失键；支持注释、`export`、单/双引号与行尾注释，不做变量插值；格式错误直接失败，错误信息不含值；`.env` 由根 `.gitignore` 排除，不读取其他认证文件。
 - `mobile-webdav-state.mjs`：按规范化公开根的 SHA256 隔离单份 `.mobile-release-state/<scope>.json`，保存 publicBase/updatedAt/versions；原始候选保持不可变。所有命令需 WebDAV，读写限 32 MiB；新文件 If-None-Match:*、已有文件强 ETag/If-Match，写后读回校验。OSS 共享锁内先保存 WebDAV，再更新快照，冲突/读取失败不降级空状态；中断重跑。OSS 已发布而 WebDAV 状态缺失时拒绝写入，迁移需受控进行，禁止用五版公开日志还原完整历史。
 - 平台快照含 platform/updatedAt/latest/versions，无 recentVersions 或详情 platforms；latest 为最高版 {version,versionCode} 或 null。WebDAV 完整状态先过滤本平台发布，再数值降序取五版，不删除完整历史。快照预检 ≤4 MiB、匿名校验，三平台不保证原子同步；OSS 旧归档/索引不读写、不自动删除。生成快照时按 tag 从 CI 候选读 changelog 并互校 sha256，状态文件另做服务器 ETag 条件更新。
 - platformRelease 对所有平台统一合并跳版日志：完整归档中「上一平台发布版 < 版本 ≤ 本次平台发布版」的原始条目按数值版本升序串接，跳版条目在本版日志之前；首次发布汇总此前归档，无后续发布的日志不倒灌。先按完整历史分段合并，再截取最近五版。只生成公开投影，不修改私有原始日志或擅自去重；重复生成幂等，勘误、补标、撤回自动重算区间。
-- `mobile-release-info.test.mjs`、`mobile-webdav-state.test.mjs`、`publish-mobile-release.test.mjs`：移动日志、真实工具输出解析、WebDAV ETag/条件请求、发布顺序、平台状态、幂等编辑、iOS 渠道与 TestFlight 链接、dry-run 与锁边界；纳入 test:mobile-ota。
-- `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、main/tag 与手动触发、Android 的 Linux x64 容器和持久缓存、iOS 的 macOS ARM64 构建机及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。
-- `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；PR/main 构建不覆盖 tag 发行目录。
-- `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
-- `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
-- `runtime-release.test.mjs`：验证两种架构的版本产物、单公钥验签、架构错配拒绝、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖。
-- `publish-runtime.mjs`：首次联网前复制并校验本次发行快照，上传期间不再读取可重建的输出目录，成功或失败都删除快照；沿共享上传根创建 runtime/linux/<arch>，--arch 默认 x64；上传不可覆盖的版本文件；配置专用上传根时核验公开下载后更新同目录 latest.json，沿用共享根时只暂存、不访问公开下载。
-- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根暂存时不访问公开下载、发布中重建输出的隔离、损坏路由与覆盖拒绝。
+- `mobile-release-info.test.mjs`、`mobile-webdav-state.test.mjs`、`publish-mobile-release.test.mjs`、`progress.test.mjs`、`harmonyos-appgallery.test.mjs`：移动日志、真实工具输出解析、WebDAV ETag/条件请求、发布顺序、平台状态、幂等编辑、iOS 渠道与 TestFlight 链接、dry-run 与锁边界、应用市场上传顺序与进度条；纳入 test:mobile-ota。
+- `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、main/tag 与手动触发、Android 的 Linux x64 容器和持久缓存、iOS 的 macOS ARM64 构建机、桌面 macOS 两个目标的串行依赖、ohos 对桌面失败的放行及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。
+- `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；支持 runtime 发布器通过 `webdavRequest` 校验 HTTP 200 响应流。PR/main 构建不覆盖 tag 发行目录。
+- `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件内嵌引擎、设计文件及两者许可，在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；默认开发构建遇到同架构签名频道即停止，可用 --out 另选目录。只保留本次版本，构建失败保留原输出，私钥不进入子进程。
+- `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；提供开发输出目录的签名频道检查，签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
+- `runtime-release.test.mjs`：验证两种架构的版本产物、单公钥验签、架构错配拒绝、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖，默认开发构建保留同架构的签名输出。
+- `publish-runtime.mjs`：首次联网前复制并校验本次发行快照，上传期间不再读取可重建的输出目录，成功或失败都删除快照；按签名清单版本在共享根创建目录，前缀与 `build.yml` 的 `defaultArtifactPrefix` 一致（tag 为 `release/`，main 为 `builds/main/`，其余分支为 `builds/manual/<分支 slug>/`），其下再接 `v<version>/runtime/linux/<arch>/`，--arch 默认 x64；`--design` 把同架构的设计组件按构建产物原名（`monkeyai-design-linux-<arch>.tar.gz`）放进同一个 `linux/<arch>/` 目录，版本隔离由上级 `v<version>` 承担，组件不在签名清单里所以只做同名同内容回读校验；上传不可覆盖的版本文件，遇到 HTTP 412 时从 WebDAV 流式读取已有文件并校验大小和 SHA-256；配置专用上传根时核验公开下载（runtime 与组件各自校验）后更新同目录 latest.json，沿用共享根时先读取公开索引检查版本，再暂存程序、许可、组件和索引。
+- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证两种架构的独立发布、连续版本、索引最后更新、共享根下按 tag 和架构隔离的程序、许可与索引、CI 架构参数、无上传根时的归档回退、发布中重建输出的隔离及同名文件冲突。验证设计验收先于发布，GitHub 回退只归档 runtime。
 - `runtime-installer-config.mjs`：从公开下载根和单公钥生成安装配置；required 用于正式打包和发布预检，开发可缺省，错误不泄露密钥。
 - `runtime-installer-config.d.mts`：上述构建配置与正式发行必填选项的类型边界。
-- `test-runtime-install.mjs`：--arch 选择 x64/arm64，测试程序、Docker 平台和缓存保持一致；bash、tcsh 各用全新 systemd 容器验收完整生命周期；普通容器另验自动手动模式、直接启动和维护互斥；复用测试与发行物，不挂载宿主数据。
+- `test-runtime-install.mjs`：--arch 选择 x64/arm64，测试程序、Docker 平台和缓存保持一致，跨架构仿真为整组安装验收预留更长时限；bash、tcsh 各用全新 systemd 容器验收完整生命周期；普通容器另验自动手动模式、直接启动和维护互斥；复用测试与发行物，不挂载宿主数据。
 
 - `prepare-win7-acceptance.mjs`：使用同一锁定 SDK 生成 Root、PTY、VT 和生命周期探针；仅 Root 探针强制 Openat 回退，并注入目录查询参数错误，验证真实重试分支；连同锁定 WinPTY、官方 Electron、许可及摘要准备验收工具包。
 - `win7-acceptance.ps1`：PowerShell 2.0 验收入口；支持只执行 Go 终端原生探针，不使用发行主程序的 Node 模式。
@@ -49,8 +53,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `terminal-vt.mjs`：准备锁定解析资源；核对两端配置、滚动历史、精确依赖和内嵌摘要，并守住安装包探针里写死的 profile 与锁文件一致，source-only 不要求已安装 Node 依赖。
 - `terminal-test.mjs`：终端跨语言、真实浏览器/两版 Electron 的交互和小帧回放门禁；独立执行链路压力，Windows 可强制 WinPTY。
 - `terminal-package.mjs`：启动组包目录中的 runtime 和引擎，验证实际终端协议并记录二进制、许可摘要；Windows 上先核对随包 WinPTY 资源；不加载用户账号。
-- `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可；仅对模块名与真实本地目录同时匹配的内置办公专家排除第三方分类，仍检查其传递依赖；合并实际 Go 工具链与锁定 xterm 许可，随 runtime 分发。
-- `runtime-licenses.test.mjs`：用本地 Go 模块验证办公专家精确识别、传递及嵌套许可保留，拒绝缺失或空许可与名称或目录不匹配的豁免；纳入 `test:package`。
+- `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可；仅对模块名与真实本地目录同时匹配的内置办公专家排除第三方分类，仍检查其传递依赖；合并实际 Go 工具链与锁定 xterm 许可。按 esbuild 输出元数据收集进入设计 JS 的 npm 包许可。
+- `runtime-licenses.test.mjs`：用本地 Go 模块验证办公专家精确识别、传递及嵌套许可保留，拒绝缺失或空许可与名称或目录不匹配的豁免。验证设计 JS 许可按实际输出选取并去重。纳入 `test:package`。
 - `native-win7.mjs`：校验锁定的 node-pty npm 归档，从中只取 WinPTY 的 DLL、agent 与许可，准备 runtime 专用目录；不再提供 Node 绑定。
 - `native-win7.test.mjs`：验证 runtime 的 WinPTY 目录混入旧绑定或许可被替换时无法通过，锁文件只覆盖 DLL 与 agent。
 - `package-win7.test.mjs`：验证版本、资源与目标隔离；静态核对 MSVC 激活走 DevShell（真实验证由 win7 job 的 `pnpm package --win7` 完成，它必须实际调到 cl.exe）；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
@@ -95,20 +99,20 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `artifact-webdav.test.mjs`：验证 Win7 目录隔离，并用本地 HTTP/自签名 HTTPS 服务验证 TLS 开关隔离、目录创建、Basic Auth、编码路径、上传内容和重试；覆盖凭据脱敏、配置校验、本地产物缺失拦截与 GitHub 回退。
 - `desktop-session.mjs`：探测当前机器有无 GUI 登录会话（macOS 看 /dev/console 属主）；默认写 available 并告警，`--require` 在无 GUI 时以退出码 1 失败，供 workflow 的 continue-on-error 决定是否放行需要 WindowServer 的 Electron 冒烟；Linux 与 Windows 恒为可用，查询失败也按可用处理以免掩盖真实崩溃。
 - `desktop-session.test.mjs`：验证有／无 GUI 的判定、非 macOS 放行、查询失败不静默跳过、探测与 --require 的告警文案差异，以及命令入口只在 --require 时以退出码表态。
-- `engine-models.mjs`：实现 engine-models 的模块边界；入口 ENGINE_MODEL_COPIES、syncEngineModels；比较时归一化换行，Windows 的 CRLF 检出不会被重写成未提交改动。
+- `engine-models.mjs`：从引擎生成 Web 和 Go 模型表。engine:check 只读核对两份完整内容并输出锁定修订，构建只写有差异的副本，保留 CRLF 检出。
 - `engine-models.test.mjs`：引擎的模型能力表有两份副本：前端用的和 Go 内核嵌入的。pnpm engine 必须两份一起写，不然 pnpm test:runtime-go 的核对会失败；CRLF 检出保持原样，真实差异仍写回 LF。
 - `engine-source.mjs`：实现 engine-source 的模块边界；入口 ENGINE_SUBMODULE、pinnedEngineRevision、resolveEngineSource。
 - `engine-source.test.mjs`：验证 engine-source 的行为。
 - `engine.mjs`：把 ohmyagent 从源码编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/。
 - `gen-go-methods.mjs`：直接读取协议源定义，同步方法 JSON 与 Go 参数表；--check 同时核对两份产物，防止旧 JSON 和旧 Go 表相互验证。
-- `harmony-hap-dep-seed.mjs`：把镜像里的 Electron OHOS 运行时、编译好的随包二进制、web/dist 与 desktop/out 铺进 harmony/，展开生产依赖并应用 harmony/patches 的补丁；打包前核对 libs 清单。
+- `harmony-hap-dep-seed.mjs`：把镜像里的 Electron OHOS 运行时、编译好的随包二进制、web/dist 与 desktop/out 铺进 harmony/，按 package-manifest 的路径复制原生产物，应用 harmony/patches 补丁并核对 libs 清单。
 - `harmony-hap-sign.mjs`：鸿蒙签名；保留单 HAP 模板签名，双 HAP 使用官方 multiApp 组包并签外层；unsigned 双端模式仍生成 .app。
 - `is-main.mjs`：按真实路径判断模块是否作为命令入口执行；各脚本共用，经软链调用也不会静默跳过。
 - `layer-allowlist.json`：本目录的配置或资源文件。
 - `model-brand-icons.mjs`：把用到的品牌图标从 @lobehub/icons-static-svg 抽成内联字符串。
 - `notarization.mjs`：校验 API Key 或邮箱公证配置；准备临时私钥，并在成功或失败后清理。
 - `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；固定版本已安装时本地探测后直接复用，避免每次dev启动联网同步，只有缺失时才安装且安装失败不吞错；交叉到 Windows 走 cargo-xwin，Linux 目标一律走 cargo-zigbuild 把 glibc 下限压到 2.28（宿主原生链接会随宿主 glibc 上浮），前置缺什么直接报出安装命令。
-- `ohos-native-node-bin.mjs`：用 OHOS clang 编 deviceinfo、fileshare，用 Rust 1.96.0 编 vectorizer；它们都没有可用的官方 OHOS 预编译产物。
+- `ohos-native-node-bin.mjs`：用 OHOS clang 编 deviceinfo、fileshare、netdns，用 Rust 1.96.0 编 vectorizer；它们都没有可用的官方 OHOS 预编译产物。
 - `ohos-env.mjs`：鸿蒙构建环境与产物预检；构建前核对 DevEco SDK、Electron OHOS 运行时、Go/Rust 工具链及 OHOS target、hvigor/ohpm，并比对当前 uid 与 `GITHUB_WORKSPACE` 属主（容器身份必须与 runner 一致），构建后核对随包二进制均为 aarch64 且 `.node` 不含 TLSDESC。文件存在但当前用户打不开时报「没有访问权限」而不是「缺少」，避免把镜像权限问题误判成没装好。只读检查，不触发编译。
 - `ohos-ripgrep.mjs`：从 ohmyagent 内嵌资产解出 ripgrep，写入前校验 hash（打包会 strip ELF，之后再校验无效）。
 - `ohos-sharp-wasm.mjs`：把 @img/sharp-wasm32 与它的两个依赖装进 apps/desktop/node_modules；鸿蒙的 sharp 走 WebAssembly。
@@ -120,8 +124,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
 - `package-fuses.test.mjs`：验证 package-fuses 的行为。
 - `package-icons.mjs`：读取 macOS 产物的 ICNS；检查容器长度与普通屏幕、Retina 小图标帧。
-- `package-manifest.mjs`：按现代/Win7 flavor 区分的安装包唯一清单：Resources/bin 的精确文件（Windows 目标含 runtime 的 winpty/ 子目录）、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
-- `package-manifest.test.mjs`：验证 bin 过滤器与清单一致、真实过滤器只放行清单文件、Resources 与 bin 的核验结果。
+- `package-manifest.mjs`：按现代/Win7 flavor 区分的安装包唯一清单：Resources/bin 的精确文件（Windows 目标含 runtime 的 winpty/ 子目录）、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单；鸿蒙预检、HAP 复制与 libs 校验共用原生产物路径。
+- `package-manifest.test.mjs`：验证 bin 过滤器与清单一致、真实过滤器只放行清单文件、Resources 与 bin 的核验结果，以及鸿蒙包对 netdns 的收录和额外库的拒绝。
 - `package-native.mjs`：二进制架构判断，sharp/vectorizer 各平台的 files 排除规则与打包后核验；不编译原生模块。
 - `package-ohos.mjs`：鸿蒙正式编排入口先校验下载根、公钥和发行门禁，再调用 desktop/mobile 独立构建、双 HAP 签名合包和校验和；编译不接收签名凭据。
 - `package-ohos.test.mjs`：真实 Node 构建子进程验证旧壳重建、公钥进入产物、签名凭据隔离及编译失败停止；不执行鸿蒙 SDK。
@@ -129,8 +133,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
-- `release.mjs`：一键发版准备：算下一个版本，同时准备桌面及 release-notes/mobile 的手机日志；桌面沿用非空要求，手机允许清空文件表示无变更，但未填写模板不通过。Web 测试与完整 Win7 前端构建通过后才更新统一版本、提交两份日志并打 tag，可选推送并触发 build.yml。
-- `release.test.mjs`：用临时 origin 仓库验证发版准备流程、Web 检查顺序，以及测试或兼容构建失败时不修改版本、不提交、不打 tag、不推送。
+- `release.mjs`：一键发版准备：算下一个版本，同时准备桌面及 release-notes/mobile 的手机日志；桌面沿用非空要求，手机允许清空文件表示无变更，但未填写模板不通过。先按锁定引擎核对两份模型表，再跑 Web 测试与完整 Win7 前端构建，通过后才更新统一版本、提交两份日志并打 tag，可选推送并触发 build.yml。
+- `release.test.mjs`：用临时 origin 与引擎子模块验证发版顺序。模型表过期、Web 测试或兼容构建失败时核对版本、提交及本地与远端标签。
 - `runtime-go.mjs`：编译前核对协议源定义与 JSON、Go 产物，过期则拒绝构建；用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可；Windows 目标另准备锁定的 WinPTY 资源目录。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
 - `release-preflight.test.mjs`：验证跨平台发行配置和 runtime 公钥必填、无依赖预检、凭据隔离、鸿蒙提前检查，以及工具链、缓存和 sandbox 开关。
@@ -154,6 +158,10 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `download.mjs`：构建输入的下载层；`downloadFile` 用 `<target>.part` 断点续传（Range 不被支持时从头写）、按次重试、摘要核验通过才改名成目标文件，超时保留已下载字节，其余错误清掉临时文件。`download.test.mjs` 覆盖续传、摘要不符、忽略 Range 与全部失败的报错格式；纳入 test:package。
 - `node-runtime.mjs`：按官方锁文件准备 Linux x64/arm64 Node；下载、缓存、二进制与许可逐层核验，失败保留旧产物，开发和打包共用。归档地址默认取官网，`MONKEYAI_NODE_DIST_MIRROR` 可指向镜像（`.../dist/` 或 `.../dist/vX.Y.Z/` 都认，http/https 皆可），镜像在前、官网兜底；两个来源共用锁里的 sha256，镜像不通或摘要不符都会继续回落到下一个来源。不复用 `NPM_CONFIG_REGISTRY`：那是包仓库，二进制目录各家不同。
 - `node-runtime.test.mjs`：验证坏下载、坏缓存不覆盖旧 Node，以及未知架构拒绝和 Linux 打包步骤；纳入 test:package。
+
+- `package-cloud-design.mjs`：由 package-runtime 调用。按架构组装 Node、原生图片库、共享设计服务及整图专家，生成 SHA-256 文件清单、压缩资源及包含 JS 和原生依赖的许可。
+
+- `test-cloud-design.mjs`：在隔离容器内以普通用户运行单文件 serve，验收图片设计、会话选模与重连读取。按宿主与目标架构分配两次设计注册和整组验收时限。`--previous` 使用两版配套引擎验证升级和回退。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 手机端与双端鸿蒙构建

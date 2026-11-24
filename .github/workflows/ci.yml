@@ -1,4 +1,4 @@
-# [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎、鸿蒙构建镜像与带 linux/x64 标签的 self-hosted runner。
+# [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎和两份模型表、鸿蒙构建镜像与带 linux/x64 标签的 self-hosted runner。
 # [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Linux 在真实进程通信测试前准备锁定版 Electron；Windows 原生验证升级交互与文件网络，运行时集成使用 race；Go 测试、漏洞扫描与构建共用锁定工具链；鸿蒙 job 手动触发时预检工具链并编译原生组件；全局设置 Go/npm 国内镜像。
 # [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，鸿蒙复用发版镜像且默认跳过，Windows x64 使用 self-hosted runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -153,11 +153,11 @@ jobs:
         with:
           cache: false
 
-      - name: Verify pinned engine source
+      - name: Verify pinned engine source and model catalogs
         id: engine
         shell: bash
         run: |
-          revision="$(node scripts/engine-source.mjs)"
+          revision="$(node scripts/engine-models.mjs)"
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
 
       # Go 与 Node 都内置在 ubuntu-ci-runner 镜像里，不再由 setup-* 从 github.com/actions 下载；

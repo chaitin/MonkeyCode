@@ -13,6 +13,7 @@ import {
   type InteractionReference,
 } from '../api/session-reads';
 import type { SessionReadTransport } from '../api/session-reads';
+import { fileTarget, type FileTarget } from '../api/file-target';
 import type { TicketView } from '../lib/contract';
 import { logEvent } from '../log';
 import { uuidV4 } from '../lib/id';
@@ -333,30 +334,96 @@ export class AcpSessionService implements SessionService {
   }
 
   /**
-   * 把设备上的文件引用换成有时效的下载链接。
+   * 把设备上的文件引用换成有时效的下载目标。
    *
-   * 远端消息的附件在手机上没有实体，只能拿 fileRef 去让设备签发一个
-   * URL（`_monkeyai/files/link`，需 `files:read`）。链接默认 5 分钟过期，
-   * 所以**不要缓存**：每次要展示都重新签一次。
+   * 远端消息的附件在手机上没有实体，只能拿 fileRef 去让设备签发一个 URL
+   * （`_monkeyai/files/link`，需 `files:read`）。链接默认 5 分钟过期，
+   * 所以**不要缓存链接本身**：每次要展示都重新签一次。
    *
-   * 返回的 url 是设备数据面的完整地址，可以直接交给 <Image source> 或下载。
+   * 返回的不是签发地址本身：`fileTarget` 会把 grant 校验一遍并归一到本设备的
+   * 代理前缀（`{httpBase}files/...`），同时给出该请求要带的票据。这样手机端与
+   * 桌面端走同一条路径、同样带 Authorization，不再依赖文件域名的对外策略，
+   * 也不会跟着网关的 302 把登录页当文件存下来。
    */
-  async fileLink(ref: DeviceFileRef): Promise<string> {
+  async fileLink(ref: DeviceFileRef): Promise<FileTarget> {
     const result = await this.client.request<unknown>('_monkeyai/files/link', {
       fileRef: ref,
       // 投递方式：附件是给人看的，走 download 而不是内部 resource
       purpose: 'download',
       _meta: { operationId: uuidV4() },
     });
-    const record =
-      result && typeof result === 'object' && !Array.isArray(result)
-        ? (result as Record<string, unknown>)
-        : {};
-    const url = typeof record.url === 'string' ? record.url : '';
-    if (!url) {
-      throw new Error(t('vx.noLinkUrl'));
+    const ticket = await this.getTicket();
+    const target = fileTarget(result, {
+      httpBase: ticket.httpBase,
+      ticket: ticket.ticket,
+      purpose: 'download',
+      expected: ref,
+    });
+    if (target.size !== undefined && target.mtimeMs !== undefined) return target;
+    /*
+      老版本执行端签发链接时不带大小与修改时间（那是后加的字段）。没有它们就
+      算不出缓存键，同一张图每次都要重下。
+
+      这里补一次 `_monkeyai/workspace/stat`：这条 RPC 早就在所有版本里，拿
+      sessionId + path 就能问出大小与修改时间。多一次往返远比重下一张图便宜。
+      stat 失败不抛错 —— 退回「不缓存」，行为与改动前一致。
+    */
+    const stat = await this.readStat(ref.sessionId, ref.path);
+    if (!stat) return target;
+    return {
+      ...target,
+      size: target.size ?? stat.size,
+      mtimeMs: target.mtimeMs ?? stat.mtimeMs,
+    };
+  }
+
+  /** 只读地量一下文件；失败返回 null（缓存退化成每次都下载）。 */
+  private async readStat(
+    sessionId: string,
+    path: string,
+  ): Promise<{ size: number; mtimeMs: number } | null> {
+    try {
+      const result = await this.client.request<unknown>('_monkeyai/workspace/stat', {
+        sessionId,
+        path,
+      });
+      const record =
+        result && typeof result === 'object' && !Array.isArray(result)
+          ? (result as Record<string, unknown>)
+          : null;
+      if (!record || record.exists !== true) return null;
+      const size = record.size;
+      const mtimeMs = record.mtimeMs;
+      if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return null;
+      if (typeof mtimeMs !== 'number' || !Number.isFinite(mtimeMs)) return null;
+      return { size, mtimeMs };
+    } catch {
+      return null;
     }
-    return url;
+  }
+
+  /**
+   * 工作区里的文件 → 可下载目标（`_monkeyai/workspace/link`）。
+   *
+   * 与 fileLink 的区别只在协议方法：远程模式返回的同样是 filegrant，本地模式
+   * 返回带签名的 /files/ 地址。两者都由 fileTarget 归一。
+   */
+  async downloadTarget(
+    sessionId: string,
+    path: string,
+    purpose: 'download' | 'resource' = 'download',
+  ): Promise<FileTarget> {
+    const result = await this.client.request<unknown>('_monkeyai/workspace/link', {
+      sessionId,
+      path,
+      purpose,
+    });
+    const ticket = await this.getTicket();
+    return fileTarget(result, {
+      httpBase: ticket.httpBase,
+      ticket: ticket.ticket,
+      purpose,
+    });
   }
 
   /** 每次读取都重新取票：票据 15 分钟一换，缓存会在长会话里过期。 */

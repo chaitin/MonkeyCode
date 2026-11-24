@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖列表标题、检索词、匹配数与总数；行内布局由 ../expert-dialog.css 提供。
+ * [INPUT]: 依赖列表标题、检索词、匹配数与总数；共享 InputGroup 排列图标、输入框与行内计数。
  * [OUTPUT]: 行内或浮层查找框，以及 listMatches、listFindText 两个纯函数。
  * [POS]: 专家编辑弹窗里规则、技能、连接器三个列表共用；只过滤可见项，不改动已选依赖，行内搜索回车不提交外层表单。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,7 +10,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Search01Icon } from '@hugeicons/core-free-icons'
 import type { LocalizedText } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
-import { Input } from '@monkeyai/ui/components/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { resourceSearchText } from '@/features/settings/localized'
 
@@ -40,13 +40,18 @@ export function ListFind({ label, query, onChange, matches, total, inline = fals
   const [open, setOpen] = useState(false)
   const id = useId()
   const filtering = Boolean(query.trim())
-  if (inline) return <div role="search" aria-label={label} className="expert-dependency-search">
-    <HugeiconsIcon icon={Search01Icon} size={15} aria-hidden="true" />
-    <Input id={id} type="search" aria-label={label} placeholder={label} value={query} onChange={event => onChange(event.target.value)} onKeyDown={event => {
-      if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault()
-    }} />
-    {filtering && <span data-list-find-count aria-live="polite">{matches}/{total}</span>}
-  </div>
+  const searchField = <InputGroup data-search-field role="search" aria-label={label} className={inline ? 'expert-dependency-search' : 'border-0 shadow-none'}>
+    <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={15} aria-hidden="true" /></InputGroupAddon>
+    <InputGroupInput id={id} type={inline ? 'search' : 'text'} autoFocus={!inline} aria-label={label}
+      placeholder={inline ? label : t('settings.experts.findPlaceholder')} value={query} onChange={event => onChange(event.target.value)}
+      onKeyDown={event => {
+        if (inline && event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault()
+      }} />
+    {inline && filtering && <InputGroupAddon align="inline-end" className="shrink-0 text-xs tabular-nums">
+      <span data-list-find-count aria-live="polite">{matches}/{total}</span>
+    </InputGroupAddon>}
+  </InputGroup>
+  if (inline) return searchField
   return <div className="flex items-center gap-1.5">
     {/* 筛选生效时把结果数放在按钮左边：浮层关掉后仍能看出列表被过滤了多少 */}
     {filtering && <span data-list-find-count className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{matches}/{total}</span>}
@@ -57,11 +62,7 @@ export function ListFind({ label, query, onChange, matches, total, inline = fals
         <HugeiconsIcon icon={Search01Icon} size={15} strokeWidth={filtering ? 2.6 : undefined} />
       </PopoverTrigger>
       <PopoverContent align="end" side="bottom" className="w-72 p-2">
-        <div role="search" aria-label={label} className="relative flex min-w-0 items-center">
-          <HugeiconsIcon icon={Search01Icon} size={14} aria-hidden="true" className="pointer-events-none absolute left-1 text-muted-foreground" />
-          <Input id={id} autoFocus aria-label={label} placeholder={t('settings.experts.findPlaceholder')} value={query} onChange={event => onChange(event.target.value)}
-            className="border-0 bg-transparent pl-6 shadow-none focus-visible:ring-0" />
-        </div>
+        {searchField}
         {filtering && !matches && <p className="px-1 pt-2 text-xs text-muted-foreground">{t('settings.experts.findNoMatches')}</p>}
       </PopoverContent>
     </Popover>

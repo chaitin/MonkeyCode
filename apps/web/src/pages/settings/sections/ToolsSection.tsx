@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器目录、资源偏好（连接器按 connectorServerKey 记）和本地 MCP 配置。
  * [OUTPUT]: 通过共享页头展示说明与操作；导出 ToolsSection，组合连接器卡片与列表，创建菜单合并个人与本机入口；访问配置与新对话默认值分开；实际命令和地址可复制；服务端连接器未明确选择时默认关闭，启用前引导补齐独立授权凭证。
- * [POS]: 设置页的连接器分区；内置知识库不进入连接器列表，由会话知识库入口独立选择；个人或本地连接器新建成功后显示未筛选的个人目录，凭证与工具交给 ConnectorAccess。
+ * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。设置页的连接器分区；内置知识库不进入连接器列表，由会话知识库入口独立选择；个人或本地连接器新建成功后显示未筛选的个人目录，凭证与工具交给 ConnectorAccess。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials } from '@/features/settings/connector-context'
@@ -22,7 +22,7 @@ import { ResourceGroup } from '../ResourceGroup'
 import { TagBadges } from '../TagFilter'
 import { ResourceList, ResourcePage } from '../ResourceList'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
-import { RefreshResources, RestartBanner, SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ManageInMain, RefreshResources, RestartBanner, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ConnectorDialog } from './ConnectorDialogs'
 import { ConnectorToolsDialog } from './ConnectorAccess'
 import { useLocalMcpTest, useServerConnectorTest } from './ConnectionTest'
@@ -33,7 +33,7 @@ import { ConnectorCatalogItem, type ConnectorCatalogEntry } from './ConnectorCat
 export function ToolsSection() {
   const { t } = useTranslation()
   const userId = useAuth(s => s.account?.user.id)
-  const { config, loading, error } = useSettingsData()
+  const { config, loading, error, catalogReadOnly } = useSettingsData()
   const saveMcp = useSettings(s => s.saveMcp)
   const setResourceEnabled = useSettings(s => s.setResourceEnabled)
   const testLocal = useLocalMcpTest(), testServer = useServerConnectorTest()
@@ -60,13 +60,16 @@ export function ToolsSection() {
   const getTags = useSettings(s => s.getConnectorTags)
   const actions = <>
     <RefreshResources kind="connector" />
-    <DropdownMenu>
+    {catalogReadOnly ? <>
+      <ManageInMain section="tools" />
+      <Button size="sm" disabled={!config} onClick={() => setLocalEditing({ server: null })}>{t('settings.tools.addLocal')}</Button>
+    </> : <DropdownMenu>
       <DropdownMenuTrigger render={<Button size="sm" disabled={!config} />}><HugeiconsIcon icon={PlusSignIcon} size={14} />{t('settings.tools.addTitle')}<HugeiconsIcon icon={ArrowDown01Icon} size={14} /></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => setEditing({ id: null })}>{t('settings.tools.addTitle')}</DropdownMenuItem>
         <DropdownMenuItem onClick={() => setLocalEditing({ server: null })}>{t('settings.tools.addLocal')}</DropdownMenuItem>
       </DropdownMenuContent>
-    </DropdownMenu>
+    </DropdownMenu>}
   </>
   if (loading && !config) return <ResourcePage section="tools" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="tools" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
@@ -97,9 +100,9 @@ export function ToolsSection() {
             }} />}
             actions={<>
               <ResourceActions name={connector.name}
-                onEdit={category === 'mine' ? () => setEditing({ id: connector.id }) : undefined}
+                onEdit={!catalogReadOnly && category === 'mine' ? () => setEditing({ id: connector.id }) : undefined}
                 onShare={connector.ownership_type === 'user' && connector.user?.id === userId ? () => setSharingId(connector.id) : undefined}
-                onDelete={category === 'mine' ? () => setDeleting(connector) : undefined}>
+                onDelete={!catalogReadOnly && category === 'mine' ? () => setDeleting(connector) : undefined}>
                 <DropdownMenuItem onClick={() => setTools({ connector })}>{t(connector.authorization_mode === 'independent' ? 'settings.credentials.manage' : 'settings.tools.availableTools')}</DropdownMenuItem>
                 {connector.authorization_mode === 'none' && <DropdownMenuItem onClick={() => void testServer(connector)}>{t('settings.tools.test')}</DropdownMenuItem>}
               </ResourceActions>

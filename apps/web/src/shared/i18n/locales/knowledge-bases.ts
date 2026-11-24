@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库的图标上传、权限、文本导入和异步学习契约。
- * [OUTPUT]: 提供知识库图标草稿、用途提示、设置、分享授权、学习进度及 Markdown 编辑视图、文档选项与草稿保护的中英文文案。
+ * [OUTPUT]: 提供设备访问所选知识库失败提示、知识库图标草稿、用途提示、设置、分享授权、学习进度及 Markdown 编辑视图、文档选项与草稿保护的中英文文案。
  * [POS]: 设置词表的知识库分区；不把入队成功表述为学习完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -41,6 +41,7 @@ export const knowledgeBasesZh = {
   batchPartial: '{{succeeded}} 项成功，{{failed}} 项失败。请核对下方原因，重试只提交失败项。', operationComplete: '操作完成',
 
   hint: '让助理查阅你的资料来回答问题或撰写内容，例如产品文档、团队规范和业务资料。对话中可选择一个或多个知识库，检索已学习的文档。',
+  selectionDenied: '当前设备无法访问所选知识库。请更换或移除后再发送。',
   selectionHint: '选择本次会话可使用的知识库，支持多选。', selectedCount: '本次会话已选择 {{count}} 个知识库',
   clearSelection: '清空选择', manage: '管理知识库', selectionLimit: '每次会话最多选择 {{count}} 个知识库。',
   create: '新建知识库', edit: '编辑知识库', search: '搜索知识库', description: '描述', about: '查看「{{name}}」简介',
@@ -106,6 +107,7 @@ export const knowledgeBasesEn: Record<Exclude<keyof typeof knowledgeBasesZh, 'ac
   batchPartial: '{{succeeded}} succeeded, {{failed}} failed. Review the reasons below. Retrying submits only failed items.', operationComplete: 'Operation completed',
 
   hint: 'Let your assistant consult your product documentation, team guidelines and other references when answering questions or writing. Select one or more knowledge bases in a conversation to search their learned documents.',
+  selectionDenied: 'This device cannot access the selected knowledge base. Change or remove it before sending.',
   selectionHint: 'Choose the knowledge bases for this conversation. You can select more than one.', selectedCount: '{{count}} knowledge bases selected for this conversation',
   clearSelection: 'Clear selection', manage: 'Manage knowledge bases', selectionLimit: 'Select up to {{count}} knowledge bases per conversation.',
   create: 'New knowledge base', edit: 'Edit knowledge base', search: 'Search knowledge bases', description: 'Description', about: 'About {{name}}',

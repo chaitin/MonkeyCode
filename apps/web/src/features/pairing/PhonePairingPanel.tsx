@@ -37,7 +37,8 @@ function Drawer({ open, children }: { open: boolean; children: React.ReactNode }
   )
 }
 
-export function PhonePairingPanel({ session, phase, qrSize = 96, countdown = false, step, onInstalled, lockedHeight = false }: {
+export function PhonePairingPanel({ session, phase, qrSize = 96, countdown = false, step, onInstalled, lockedHeight = false, signInOption }: {
+  signInOption?: React.ReactNode
   session: PairingSession | null
   phase: PairingPhase
   /** 二维码位边长；可视区按它减去 4px 内边距计算。 */
@@ -85,7 +86,7 @@ export function PhonePairingPanel({ session, phase, qrSize = 96, countdown = fal
       <div className="min-w-0">
         {/* 弹窗里锁住左列高度：两步内容行数不同，切换时会增减一行，
             不锁的话整个对话框跟着变高变矮。设置页卡片交给内容自然撑开。 */}
-        <ol className={wizard && lockedHeight ? 'h-[9.5rem] overflow-hidden' : undefined}>
+        <ol className={wizard && lockedHeight ? 'min-h-[9.5rem]' : undefined}>
           <li className="relative grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-3 pb-5">
             <span aria-hidden="true" className="absolute bottom-0 left-3 top-6 w-px -translate-x-1/2 bg-border" />
             <span
@@ -120,6 +121,7 @@ export function PhonePairingPanel({ session, phase, qrSize = 96, countdown = fal
                   {session || failed ? null : <Spinner className="size-3" />}
                   {signInHint}
                 </p>
+                {signInOpen && signInOption}
               </Drawer>
             </div>
           </li>

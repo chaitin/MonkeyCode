@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设计资源 config 的校验与 base 归一化。
-// [OUTPUT]: 验证 base 形态、快照组合与 token 目标边界。
+// [OUTPUT]: 验证 base 形态、快照组合、签发拒绝分类、缓存撤销及切换身份期间的刷新隔离。
 // [POS]: 设计资源控制面配置的边界回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -257,5 +258,71 @@ func TestDesignResourcesCachesUnsupportedServer(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("reset must allow one more probe, got %d requests", calls)
+	}
+}
+
+func TestDesignTokenDenialEvictsCachedGrant(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		reason error
+	}{
+		{http.StatusUnauthorized, ErrDesignUnauthorized}, {http.StatusForbidden, ErrDesignForbidden},
+	} {
+		t.Run(tc.reason.Error(), func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) != 1 {
+					w.WriteHeader(tc.status)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(DesignToken{Token: "first", ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+			}))
+			defer server.Close()
+			design := NewDesignResources(New(server.URL, func(context.Context) (string, error) { return "oauth", nil }), "machine-1")
+			if _, err := design.Token(context.Background(), "respub", false); err != nil {
+				t.Fatal(err)
+			}
+			for _, refresh := range []bool{true, false} {
+				if _, err := design.Token(context.Background(), "respub", refresh); !errors.Is(err, tc.reason) {
+					t.Fatalf("refresh=%v: %v", refresh, err)
+				}
+			}
+			if calls.Load() != 3 {
+				t.Fatalf("got %d token requests", calls.Load())
+			}
+		})
+	}
+}
+
+func TestDesignTokenResetSeparatesInFlightDenial(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(DesignToken{Token: "new", ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+	}))
+	defer server.Close()
+	defer close(release)
+	design := NewDesignResources(New(server.URL, func(context.Context) (string, error) { return "oauth", nil }), "machine-1")
+	done := make(chan error, 1)
+	go func() { _, err := design.Token(context.Background(), "respub", false); done <- err }()
+	<-started
+	design.Reset()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if token, err := design.Token(ctx, "respub", false); err != nil || token.Token != "new" {
+		t.Fatalf("new identity: %v, %v", token, err)
+	}
+	release <- struct{}{}
+	if err := <-done; !errors.Is(err, ErrDesignForbidden) {
+		t.Fatalf("old identity: %v", err)
+	}
+	if token, err := design.Token(ctx, "respub", false); err != nil || token.Token != "new" || calls.Load() != 2 {
+		t.Fatalf("new identity cache: %v, %v, calls=%d", token, err, calls.Load())
 	}
 }

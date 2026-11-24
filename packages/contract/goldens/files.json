@@ -11,6 +11,8 @@
     {
       "reply": 3,
       "result": {
+        "mtimeMs": "<ms>",
+        "size": 41,
         "url": "http://127.0.0.1:<port>/files/<grant>/assets/logo.svg"
       }
     },
@@ -25,6 +27,8 @@
     {
       "reply": 4,
       "result": {
+        "mtimeMs": "<ms>",
+        "size": 21,
         "url": "http://127.0.0.1:<port>/files/<grant>/notes.txt"
       }
     },
@@ -71,6 +75,8 @@
     {
       "reply": 7,
       "result": {
+        "mtimeMs": "<ms>",
+        "size": 21,
         "url": "http://127.0.0.1:<port>/files/<grant>/notes.txt"
       }
     },

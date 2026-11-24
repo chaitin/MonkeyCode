@@ -6,7 +6,7 @@
  * 偏好入口、系统写回和消息附加共用同一启用条件；未定设计类型仍携带选择，切回普通专家后停止写回及附加。
  * 输入框上方提示已选专家被删除，确认状态按账号和会话隔离；保留原专家菜单，切换仍遵守运行与待确认状态的门禁。
  * 首次读取期间保留 chat-page 和页头，不插入加载文案；读取失败仍显示错误状态，继承同一工作区圆角。
- * 资源总数与菜单共用 useCapabilitySelection，关闭菜单后仍跟随会话偏好和专家版本更新。
+ * 资源总数与菜单共用 useCapabilitySelection。会话就绪且配置锁定时，五类菜单均可查看，提示按当前轮次或配置操作区分。
  * 风格等待由保存选择直接完成，不补发排队或插队消息；没有等待工具时保留正常续发。
  * 原文引用下划线同时跟随草稿、队列与已发送消息；不改原文或选区。
  * 聊天与产物区共用同款卡片和菜单，只向当前输入框追加正文或设备附件，不覆盖草稿或自动发送。
@@ -281,7 +281,11 @@ export function SessionPage() {
       void queue({ sessionId: id, action: 'get' }).catch(() => {})
     }
   }
-  const expertDisabled = !ready || running || view.configuring || Boolean(view.compacting || view.sending || view.submission || view.pendingExpertSwitch) || Boolean(view.ask || view.question)
+  const readOnlyReason = view.status === 'running' ? 'replyInProgress'
+    : view.configuring ? 'applyingSettings'
+    : view.queue?.submittingId || view.compacting || view.sending || view.submission || view.pendingExpertSwitch || view.ask || view.question ? 'busySettings'
+    : undefined
+  const expertDisabled = !ready || Boolean(readOnlyReason)
   if (designUnavailable && isDesignExecutor(view)) {
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
@@ -518,8 +522,8 @@ export function SessionPage() {
               onPrepareSkill={prepareSkillCommand}
               skillsLoading={!hasConfig}
               resourceCount={resourceCount}
-              capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} configurationRevision={view.configurationRevision} disabled={expertDisabled} onCloseMenu={closeMenu} onUseSkill={useSkill}
-                onManage={settingsDialog.show} onExpertChange={switchExpert} expertDisabled={expertDisabled} />}
+              capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} configurationRevision={view.configurationRevision} disabled={!ready} readOnlyReason={readOnlyReason} onCloseMenu={closeMenu} onUseSkill={useSkill}
+                onManage={settingsDialog.show} onExpertChange={switchExpert} />}
               expertControl={<ExpertChip sessionId={view.id} expertId={view.expertId} configurationRevision={view.configurationRevision} disabled={expertDisabled} onSelect={switchExpert} onManage={settingsDialog.show} />}
               modelControl={
                 <SessionControls

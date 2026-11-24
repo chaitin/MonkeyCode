@@ -4,11 +4,10 @@
 
 客户端**内置**云端设计资源 base `https://hub.monkeycode-ai.com/api/design`，不再使用服务端 `config` 下发的 `respub.base_url`：
 
-1. 启动后先向 MonkeyAI 服务端固定路径 `POST /api/v1/design-resources/token`（`target=respub`）申请短期 token；这一步**不读 `config`**；
-2. 用这把 token 探测内置 base 的 `{内置 base}/catalog/snapshot`；成功即走云端，**整个流程不请求 `config`**；
-3. 探测失败（网络、超时、5xx、404、401/403、非 JSON）才请求 `config`，改用 `monkeyai.base_url` 与服务端快照；本地媒体显示时再按 `target=monkeyai-media` 申请 token；
-4. 本地快照也不可用时切内置离线资源；
-5. 只有签发 token 这一步本身是账号问题（`design_unauthorized` / `forbidden`）才直接报错，不继续掩盖成"本地也没资源"。
+1. 需要远程目录时，向固定路径 `POST /api/v1/design-resources/token` 申请 `target=respub` 的短期 token。用它探测内置 hub 的 `/catalog/snapshot`。
+2. 签发失败或 hub 拒收 token 时尝试匿名公开目录。若签发返回 401 或 403 且匿名探测失败，远程素材分别报告 `design_unauthorized` 或 `design_forbidden`。并发和退避期重试复用同一次探测结论。
+3. hub 网络失败、服务不可用，或 hub 拒收 token 且匿名目录不可达时，读取 `config` 中的服务端快照。读取该快照的媒体时申请 `target=monkeyai-media`。
+4. 没有可用远程目录时，风格与设计系统列表可展示内置条目。已选的内置引用直接读取随包文件。清除选择始终在本机完成。
 
 调试模式（见下）可用环境变量覆盖内置 base，便于联调其它部署。
 
@@ -114,7 +113,7 @@ runtime 日志（`[runtime] design resources:` 前缀，走 runtime 的 Log 通�
 - `design resources: token <target> request started (<原因>)`
 - `design resources: token <target> issued in <n>ms, expires_at=<RFC3339>`
 - `design resources: token <target> response body <非 2xx 正文>` —— 只在失败时，单行压缩并截到 512 字
-- `design resources: token <target> request failed after <n>ms: design_unauthorized | design_unsupported | design_unavailable | timeout | canceled`
+- `design resources: token <target> request failed after <n>ms: design_unauthorized | design_forbidden | design_unsupported | design_unavailable | timeout | canceled`
 - `design resources: token <target> cache hit, expires in <n>s` / `refresh joined`（singleflight 合并）
 
 请求体只有 `machine_id` 与 `target`，与 `device register: machine_id=... body=...` 的口径一致：签发失败时服务端通常只回「配置缺失」「字段为空」这类信息，凭状态码分不清是服务端没配还是客户端发错了，把实际请求体记下来才能直接对照。任何日志行都不含 token、OAuth 或会话内容。

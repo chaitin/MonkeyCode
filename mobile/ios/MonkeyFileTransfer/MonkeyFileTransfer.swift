@@ -41,6 +41,32 @@ private let defaultChunkBytes = 512 * 1024
 /// 摘要分块比上传块小，降低峰值内存。
 private let digestChunkBytes = 256 * 1024
 private let ioTimeout: TimeInterval = 60
+/// 「打开」的缓存副本保留多久：够外部应用读完，又不至于长期堆积。
+private let openedTTL: TimeInterval = 24 * 60 * 60
+/// 等下载弹层上屏的轮询间隔与次数。
+///
+/// 弹层是原生 formSheet（RNSScreen）。小文件常在它的进场动画结束前就下完，
+/// 此时从根 VC 去 present 会被 UIKit 丢掉——只打一行日志，既不抛错也不回调。
+/// 0.1 秒一档、最多 1 秒，足够覆盖最慢的转场。
+private let pickerSettleInterval: TimeInterval = 0.1
+private let pickerSettleCount = 10
+/// 保存选择器挂起超过这么久就当成残留，允许下一次下载重新弹。
+///
+/// 选择器在屏幕上时用户点不到下面的按钮，所以正常流程里不会走到这条。
+private let pickerStaleAfter: TimeInterval = 3
+
+/// 正在呈现的打开菜单控制器；必须强引用到菜单关闭为止，否则选完应用就释放。
+private var openControllers: [UIDocumentInteractionController] = []
+
+/// 文件名净化：名字会拼进缓存路径，分隔符与控制字符都要挡掉。
+private func safeFileName(_ name: String) -> String {
+  let cleaned = name
+    .replacingOccurrences(of: "/", with: "_")
+    .replacingOccurrences(of: "\\", with: "_")
+    .replacingOccurrences(of: ":", with: "_")
+  let trimmed = cleaned.prefix(120)
+  return trimmed.isEmpty ? "file" : String(trimmed)
+}
 
 /// 进度事件名；与 JS 侧 DeviceEventEmitter 的监听名一致。
 private let progressEvent = "MonkeyFileUploadProgress"
@@ -63,9 +89,354 @@ final class MonkeyFileTransfer: RCTEventEmitter {
   /// 选文件是异步的：delegate 回来时要拿到当初那组 resolve/reject。
   private var pendingResolve: RCTPromiseResolveBlock?
   private var pendingReject: RCTPromiseRejectBlock?
+  private var selectedFolder: ((URL?) -> Void)?
+  /// 强引用到选择器关闭为止：present 之后到系统真正拉起选择器之间有一段延迟，
+  /// 弱引用会在 delegate 回调前就被释放，残留状态也就无从判断。
+  private var folderPicker: UIDocumentPickerViewController?
+  /// 最近一次 present 选择器的时刻，用来判断残留状态。
+  private var folderPickerPresentedAt: Date?
+  private var openController: UIDocumentInteractionController?
+
+  @objc(downloadDocument:url:transferId:authorization:resolve:reject:)
+  func downloadDocument(_ name: String, url: String, transferId: String, authorization: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), let source = URL(string: url), ["https", "http"].contains(source.scheme ?? "") else { reject("invalid_file", "文件无效", nil); return }
+    let emit: (String, Int64, Int64) -> Void = { phase, received, total in
+      self.sendEvent(withName: "MonkeyDocumentProgress", body: ["id":transferId, "received":received, "total":total, "phase":phase] as [String:Any])
+    }
+    emit("download", 0, -1)
+    let delegate = WorkspaceDownloadDelegate(progress: { emit("download", $0, $1) }) { tmp, error in
+      let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      do {
+        if let error { throw error }; guard let tmp else { throw URLError(.badServerResponse) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        let local = dir.appendingPathComponent(name)
+        try FileManager.default.moveItem(at: tmp, to: local)
+        let size = try local.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        emit("saving", Int64(size), Int64(size))
+        DispatchQueue.main.async {
+          self.presentFolderPicker(local: local, directory: dir, resolve: resolve, reject: reject)
+        }
+      } catch { try? FileManager.default.removeItem(at: dir); reject("save_failed", error.localizedDescription, error) }
+    }
+    let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+    MonkeyFileTransfer.startDownload(session, source: source, authorization: authorization)
+    session.finishTasksAndInvalidate()
+  }
+
+  // MARK: - 保存位置选择器
+
+  /// 弹出系统保存位置选择器，用户选完目录后再回给 JS。
+  ///
+  /// 只弹一次，不做「没上屏就重试」。UIDocumentPickerViewController 是远程视图
+  /// 控制器：present 之后要等 DocumentManagerUICore 拉起，这段 delayed
+  /// presentation 期间 presentingViewController 和 viewIfLoaded?.window 都还是
+  /// nil。拿它们判断「没弹出来」会把一次正常的呈现误判成失败，每档重试都再压
+  /// 一个 picker，用户看到好几层选择器叠在一起；而超时清理又删掉了还没被消费
+  /// 的本地副本，点保存只会得到「无法打开檔案，因為你沒有權限」。
+  ///
+  /// 真正要等的是下载弹层：它没上屏时从根 VC present 会被它随后的呈现挤掉。
+  /// 弹层出现后从最顶层 VC 弹一次就够——从弹层自己 present 不会和它的呈现
+  /// 冲突，这也是这条链路此前唯一缺的东西。
+  private func presentFolderPicker(
+    local: URL,
+    directory: URL,
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock,
+    attempt: Int = 0
+  ) {
+    if selectedFolder != nil {
+      // 上一个 picker 还挂着：真在屏幕上就别抢，等太久则当残留清掉。
+      if let since = folderPickerPresentedAt, Date().timeIntervalSince(since) < pickerStaleAfter {
+        try? FileManager.default.removeItem(at: directory)
+        reject("busy", "保存选择器正在打开", nil)
+        return
+      }
+      // 呈现被系统丢掉的残留：清掉，别让下载永久锁死。
+      folderPicker = nil
+      folderPickerPresentedAt = nil
+      selectedFolder = nil
+    }
+    guard let root = Self.rootViewController() else {
+      try? FileManager.default.removeItem(at: directory)
+      reject("save_unavailable", "当前没有可用的界面", nil)
+      return
+    }
+    // 弹层还没上屏：等它，否则它的呈现会挤掉从根 VC 发起的这次 present。
+    if root.presentedViewController == nil, attempt < pickerSettleCount {
+      DispatchQueue.main.asyncAfter(deadline: .now() + pickerSettleInterval) { [weak self] in
+        guard let self else { return }
+        self.presentFolderPicker(
+          local: local,
+          directory: directory,
+          resolve: resolve,
+          reject: reject,
+          attempt: attempt + 1
+        )
+      }
+      return
+    }
+    guard let host = Self.topViewController() else {
+      try? FileManager.default.removeItem(at: directory)
+      reject("save_unavailable", "当前没有可用的界面", nil)
+      return
+    }
+
+    let picker = UIDocumentPickerViewController(forExporting: [local], asCopy: true)
+    // 默认呈现方式本身也是 sheet；它盖在下载弹层上时 UIKit 会把下层
+    // 当作 stack 里的次级卡片并改掉圆角。全屏呈现不参与 sheet 堆叠，
+    // 关闭选择器后下载弹层的圆角保持不变。
+    picker.modalPresentationStyle = .fullScreen
+    picker.delegate = self
+    folderPicker = picker
+    folderPickerPresentedAt = Date()
+    selectedFolder = { [weak self] target in
+      self?.folderPicker = nil
+      self?.folderPickerPresentedAt = nil
+      self?.selectedFolder = nil
+      // 导出地址不保证可再次读取；用已下载的本地副本交给系统分享或打开。
+      if let target { resolve(["uri": local.absoluteString, "path": target.path]) }
+      else { try? FileManager.default.removeItem(at: directory); resolve(nil) }
+    }
+    host.present(picker, animated: true)
+  }
+
+  /// 发起带可选 Authorization 的下载任务。
+  ///
+  /// 远程执行设备的 grant 必须带设备票据才能读到；本地 runtime 的签名链接
+  /// 由路径里的 HMAC 授权，传空串就不加这个头。三端行为一致。
+  private static func startDownload(_ session: URLSession, source: URL, authorization: String) {
+    var request = URLRequest(url: source)
+    if !authorization.isEmpty {
+      request.setValue(authorization, forHTTPHeaderField: "Authorization")
+    }
+    session.downloadTask(with: request).resume()
+  }
+
+  /// 下载到缓存并返回可交给 <Image> 的 file:// 地址。
+  ///
+  /// 不走 <Image source={{uri, headers}}>：跨请求认证头在 iOS 的 RN Image
+  /// 上支持有限，失败时只表现成一块空白。这条下载路径已被「打开」验证可用，
+  /// 图片落本地后 <Image> 只读文件，三端行为一致。
+  ///
+  /// `cacheKey` 非空时是内容寻址的缓存：同一个键复用已有文件，不再下载。
+  /// 键由 JS 按「账号+机器+路径+大小+修改时间」算出，文件一改键就变。
+  @objc(cacheRemoteImage:url:transferId:authorization:cacheKey:resolve:reject:)
+  func cacheRemoteImage(_ name: String, url: String, transferId: String, authorization: String, cacheKey: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), let source = URL(string: url), ["https", "http"].contains(source.scheme ?? "") else { reject("invalid_file", "文件无效", nil); return }
+    let target: URL
+    do {
+      let dir = try Self.openedDirectory()
+      target = cacheKey.isEmpty
+        ? dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(safeFileName(name))")
+        : dir.appendingPathComponent(Self.cacheFileName(cacheKey, name))
+    } catch {
+      reject("cache_failed", error.localizedDescription, error)
+      return
+    }
+    // 命中：同内容同版本的旧副本直接返回，不再发请求
+    if !cacheKey.isEmpty, let size = try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64 ?? 0, size > 0 {
+      resolve(target.absoluteString)
+      return
+    }
+    let emit: (String, Int64, Int64) -> Void = { phase, received, total in
+      self.sendEvent(withName: "MonkeyDocumentProgress", body: ["id":transferId, "received":received, "total":total, "phase":phase] as [String:Any])
+    }
+    emit("download", 0, -1)
+    let delegate = WorkspaceDownloadDelegate(progress: { emit("download", $0, $1) }) { tmp, error in
+      do {
+        if let error { throw error }; guard let tmp else { throw URLError(.badServerResponse) }
+        // 先移到 .part 再改名，避免半截文件被下次当成缓存命中
+        let partial = target.deletingLastPathComponent().appendingPathComponent("\(target.lastPathComponent).part")
+        try? FileManager.default.removeItem(at: partial)
+        try FileManager.default.moveItem(at: tmp, to: partial)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: partial, to: target)
+        resolve(target.absoluteString)
+      } catch { reject("cache_failed", error.localizedDescription, error) }
+    }
+    let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+    MonkeyFileTransfer.startDownload(session, source: source, authorization: authorization)
+    session.finishTasksAndInvalidate()
+  }
+
+  /// 内容寻址的缓存文件名：`<cacheKey>.<ext>`。
+  ///
+  /// 键是十六进制，天然是合法文件名。保留扩展名是因为部分解码路径会按后缀
+  /// 猜格式，丢了后缀只能靠内容嗅探。
+  private static func cacheFileName(_ cacheKey: String, _ name: String) -> String {
+    let ext = (name as NSString).pathExtension.lowercased()
+    let safeExt = (!ext.isEmpty && ext.count <= 8 && ext.allSatisfy { $0.isLetter || $0.isNumber }) ? ext : nil
+    return safeExt.map { "\(cacheKey).\($0)" } ?? cacheKey
+  }
+
+  /// 按类目统计本地文件缓存占用。
+  ///
+  /// 与会话正文归档分开：那边在 AsyncStorage 里由 JS 统计，这边是文件系统
+  /// 里的副本。单个目录读不到只记 0 并置 partial，不让整页空掉。
+  @objc(cacheUsage:reject:)
+  func cacheUsage(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    var categories: [[String: Any]] = []
+    var total: Int64 = 0
+    var partial = false
+    for (category, dir) in Self.cacheDirs() {
+      var bytes: Int64 = 0
+      var files = 0
+      if FileManager.default.fileExists(atPath: dir.path) {
+        do {
+          let contents = try FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles],
+          )
+          for entry in contents {
+            let values = try entry.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            if values.isRegularFile == true {
+              bytes += Int64(values.fileSize ?? 0)
+              files += 1
+            }
+          }
+        } catch {
+          partial = true
+        }
+      }
+      categories.append(["category": category, "bytes": bytes, "files": files])
+      total += bytes
+    }
+    resolve(["categories": categories, "total": total, "partial": partial])
+  }
+
+  /// 删除指定类目的缓存；空数组表示全部。只删内容不删目录本身。
+  @objc(clearCache:resolve:reject:)
+  func clearCache(_ categories: [String], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    let wanted = Set(categories)
+    for (category, dir) in Self.cacheDirs() {
+      if !wanted.isEmpty && !wanted.contains(category) { continue }
+      guard let entries = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
+      for entry in entries { try? FileManager.default.removeItem(at: entry) }
+    }
+    resolve(nil)
+  }
+
+  /// 类目 → 实际目录。顺序即界面顺序；新增目录要同时改三端。
+  ///
+  /// iOS 上图片副本与「打开」的临时副本共用 opened/ 一个目录（都由
+  /// openedDirectory 返回），所以只列一条，不重复计数。
+  private static func cacheDirs() -> [(String, URL)] {
+    let base = FileManager.default
+    let caches = base.urls(for: .cachesDirectory, in: .userDomainMask).first!
+    let documents = base.urls(for: .documentDirectory, in: .userDomainMask).first!
+    let support = base.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+    return [
+      ("images", caches.appendingPathComponent("opened", isDirectory: true)),
+      ("logs", caches.appendingPathComponent("app-logs", isDirectory: true)),
+      ("crashes", support.appendingPathComponent("crash-logs", isDirectory: true)),
+      ("updates", caches.appendingPathComponent("updates", isDirectory: true)),
+      ("avatars", documents.appendingPathComponent("avatars", isDirectory: true)),
+    ]
+  }
+
+  /// 下载到缓存目录后直接用外部应用打开；不弹保存位置选择器。
+  ///
+  /// 与 downloadDocument 的差别只有一处：省掉 UIDocumentPickerViewController
+  /// 导出那一步。用户点「打开」是想立刻看到内容，多一次选目录只是阻碍。
+  /// 副本落在 caches/opened/，启动时清掉超过 TTL 的旧文件。
+  @objc(openRemoteDocument:url:transferId:authorization:resolve:reject:)
+  func openRemoteDocument(_ name: String, url: String, transferId: String, authorization: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), let source = URL(string: url), ["https", "http"].contains(source.scheme ?? "") else { reject("invalid_file", "文件无效", nil); return }
+    let emit: (String, Int64, Int64) -> Void = { phase, received, total in
+      self.sendEvent(withName: "MonkeyDocumentProgress", body: ["id":transferId, "received":received, "total":total, "phase":phase] as [String:Any])
+    }
+    // iOS 没有便宜的「谁能打开这个类型」查询；交给 presentOpenInMenu 自己
+    // 判断有没有可用应用（返回 false 即没有），避免下载完白等一场大文件
+    emit("download", 0, -1)
+    let delegate = WorkspaceDownloadDelegate(progress: { emit("download", $0, $1) }) { tmp, error in
+      do {
+        if let error { throw error }; guard let tmp else { throw URLError(.badServerResponse) }
+        let dir = try Self.openedDirectory()
+        let safe = safeFileName(name)
+        // 名字带时间戳：同名文件二次打开不覆盖外部应用正在读的那一份
+        let local = dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(safe)")
+        try? FileManager.default.removeItem(at: local)
+        try FileManager.default.moveItem(at: tmp, to: local)
+        let size = try local.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        emit("saving", Int64(size), Int64(size))
+        DispatchQueue.main.async {
+          Self.presentOpen(for: local, resolve: resolve, reject: reject)
+        }
+      } catch { reject("open_failed", error.localizedDescription, error) }
+    }
+    let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+    MonkeyFileTransfer.startDownload(session, source: source, authorization: authorization)
+    session.finishTasksAndInvalidate()
+  }
+
+  /// 缓存目录下的 opened/；每次进入顺手清掉超期副本。
+  private static func openedDirectory() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("opened", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let cutoff = Date().addingTimeInterval(-openedTTL)
+    for entry in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+      let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+      if modified < cutoff { try? FileManager.default.removeItem(at: entry) }
+    }
+    return dir
+  }
+
+  /// 外部应用里有没有能处理该类型的。
+  ///
+  /// iOS 没有「谁能打开这个类型」的公开查询接口，所以不预检类型，直接下调
+  /// documentInteractionController 的菜单；它返回 false 就说明没有可用应用。
+
+  /// 用 UIDocumentInteractionController 交给外部应用。
+  ///
+  /// 这里不用 UIActivityViewController：那是「分享」，会混进复制、AirDrop 等
+  /// 入口；用户点的是「打开」，要的是能读这个文件的应用。
+  ///
+  /// 控制器必须被强引用到菜单关闭为止，否则选完应用就释放了 —— 所以挂在
+  /// openControllers 里，失败时（没弹出菜单）立刻移除，避免一直占着。
+  /// 本方法只在主线程调用（documentAction 已 dispatch 到 main），不需要锁。
+  private static func presentOpen(for file: URL, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard let host = topViewController() else { reject("unavailable", "当前没有可用的界面", nil); return }
+    let controller = UIDocumentInteractionController(url: file)
+    openControllers.append(controller)
+    let presented = controller.presentOpenInMenu(from: host.view.bounds, in: host.view, animated: true)
+    if presented { resolve(nil) } else {
+      openControllers.removeAll { $0 === controller }
+      try? FileManager.default.removeItem(at: file)
+      reject("unavailable", "没有能打开此类文件的应用", nil)
+    }
+  }
+
+  @objc(documentAction:share:resolve:reject:)
+  func documentAction(_ uri: String, share: Bool, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    DispatchQueue.main.async {
+      guard let file = URL(string: uri), file.isFileURL, let host = Self.topViewController() else { reject("unavailable", "文件不可用", nil); return }
+      if share {
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = host.view; sheet.popoverPresentationController?.sourceRect = host.view.bounds
+        host.present(sheet, animated: true) { resolve(nil) }
+      } else {
+        Self.openDocuments(resolve: resolve, reject: reject)
+      }
+    }
+  }
+
+  /// 打开「文件」app。
+  ///
+  /// iOS 没有「在文件夹中显示」的 API，也没有鸿蒙那种 filemanager://openDirectory。
+  /// 下载时的保存位置由用户在 UIDocumentPicker 里选定，落点在各处，我们也无权
+  /// 再指过去。shareddocuments:// 是唯一能进「文件」app 的入口，用户在那里自己
+  /// 找——比原来的「用某个应用预览」更贴近「我要找这个文件」的意图。
+  private static func openDocuments(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard let url = URL(string: "shareddocuments://") else { reject("unavailable", "无法打开「文件」", nil); return }
+    UIApplication.shared.open(url, options: [:]) { opened in
+      if opened { resolve(nil) } else { reject("unavailable", "无法打开「文件」", nil) }
+    }
+  }
 
   override func supportedEvents() -> [String]! {
-    [progressEvent]
+    [progressEvent, "MonkeyDocumentProgress"]
   }
 
   // iOS may relocate the data container on an app update. Persisted image
@@ -139,14 +510,30 @@ final class MonkeyFileTransfer: RCTEventEmitter {
 
   /// 取最上层的 ViewController；RN 的根视图上可能已经压了别的模态。
   private static func topViewController() -> UIViewController? {
+    rootViewController().map(deepest)
+  }
+
+  /// 当前 key window 的根视图控制器。
+  private static func rootViewController() -> UIViewController? {
     let scenes = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
     let window = scenes
       .flatMap { $0.windows }
       .first { $0.isKeyWindow } ?? scenes.first?.windows.first
-    var controller = window?.rootViewController
-    while let presented = controller?.presentedViewController {
-      controller = presented
+    return window?.rootViewController
+  }
+
+  /// 沿「已呈现的模态」和导航／标签容器走到最顶层。
+  ///
+  /// 只跟 presentedViewController 不够：原生栈里的页面挂在
+  /// UINavigationController 上，直接拿根 VC 去 present 会落到错误的宿主。
+  private static func deepest(_ controller: UIViewController) -> UIViewController {
+    if let presented = controller.presentedViewController { return deepest(presented) }
+    if let navigation = controller as? UINavigationController, let top = navigation.topViewController {
+      return deepest(top)
+    }
+    if let tabs = controller as? UITabBarController, let selected = tabs.selectedViewController {
+      return deepest(selected)
     }
     return controller
   }
@@ -306,7 +693,11 @@ final class MonkeyFileTransfer: RCTEventEmitter {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = ioTimeout
     configuration.timeoutIntervalForResource = ioTimeout
-    let session = URLSession(configuration: configuration)
+    let session = URLSession(
+      configuration: configuration,
+      delegate: MonkeyFileTransferTrustDelegate.shared,
+      delegateQueue: nil
+    )
     defer { session.finishTasksAndInvalidate() }
 
     var offset = startOffset
@@ -381,15 +772,60 @@ final class MonkeyFileTransfer: RCTEventEmitter {
 
 // MARK: - UIDocumentPickerDelegate
 
+private final class WorkspaceDownloadDelegate: NSObject, URLSessionDownloadDelegate {
+  let progress: (Int64, Int64) -> Void
+  var finish: ((URL?, Error?) -> Void)?
+  private var last = Date.distantPast
+  init(progress: @escaping (Int64, Int64) -> Void, finish: @escaping (URL?, Error?) -> Void) {
+    self.progress = progress; self.finish = finish
+  }
+  /// 下载会话也要走与 ACP / HTTP 相同的产品 CA 判定，否则自签部署会在这里 -1202。
+  func urlSession(
+    _ session: URLSession,
+    didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    if MonkeyFileTransferTls.handle(challenge, completionHandler: completionHandler) { return }
+    completionHandler(.performDefaultHandling, nil)
+  }
+  func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+    if Date().timeIntervalSince(last) >= 0.15 { last = Date(); progress(totalBytesWritten, totalBytesExpectedToWrite) }
+  }
+  func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+    if (downloadTask.response as? HTTPURLResponse)?.statusCode == 200 { finish?(location, nil) }
+    else if let http = downloadTask.response as? HTTPURLResponse { finish?(nil, NSError(domain: "WorkspaceDownload", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP " + String(http.statusCode)])) }
+    else { finish?(nil, URLError(.badServerResponse)) }; finish = nil
+  }
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    if let error { finish?(nil, error); finish = nil }
+  }
+}
+
+/// 上传会话只需要证书挑战；保留成单例，URLSession 会强引用它直到 invalidate。
+private final class MonkeyFileTransferTrustDelegate: NSObject, URLSessionDelegate {
+  static let shared = MonkeyFileTransferTrustDelegate()
+
+  func urlSession(
+    _ session: URLSession,
+    didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    if MonkeyFileTransferTls.handle(challenge, completionHandler: completionHandler) { return }
+    completionHandler(.performDefaultHandling, nil)
+  }
+}
+
 extension MonkeyFileTransfer: UIDocumentPickerDelegate {
   func documentPicker(
     _ controller: UIDocumentPickerViewController,
     didPickDocumentsAt urls: [URL]
   ) {
+    if controller === folderPicker { let done = selectedFolder; selectedFolder = nil; done?(urls.first); return }
     finishPick(url: urls.first)
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    if controller === folderPicker { let done = selectedFolder; selectedFolder = nil; done?(nil); return }
     finishPick(url: nil)
   }
 }

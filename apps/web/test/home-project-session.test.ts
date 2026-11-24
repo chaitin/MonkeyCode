@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
- * [OUTPUT]: 验证未选凭证时发送前打开配置入口、不创建等待页，确认即保存默认绑定，失败重试、新草稿复用与再次发送携带绑定；验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。 验证首页协商 Goal 后传递持续目标创建选项，计划模式和未支持时禁用。
- * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
+ * [OUTPUT]: 设计能力提示只出现于远程设计专家。验证未选凭证时发送前打开配置入口、不创建等待页，确认即保存默认绑定，失败重试、新草稿复用与再次发送携带绑定；验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。 验证首页协商 Goal 后传递持续目标创建选项，计划模式和未支持时禁用。
+ * [POS]: 首页创建项目会话的行为回归，覆盖连接授权提示与副作用执行前的提交窗口。
  * 未定设计类型时，首条消息仍携带已选偏好，并交接给后续会话；媒体默认值只作回显，创建仅提交显式选择，另一用途继续跟随配置更新。
  * 凭证检查使用真实资源选择投影，配置请求和会话创建使用可控边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -26,15 +26,16 @@ function independentConnector(ids = ['work', 'personal']): AgentConnector {
       mcp_gateway: { url: 'https://example.invalid/mcp', transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' } })) }
 }
 
-async function fixture(t: any, initialProjectId?: string, features?: { design: boolean }) {
+async function fixture(t: any, initialProjectId?: string, features?: { design: boolean }, remote = false) {
   const dom = createMarkdownDom()
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage })
   const { createRoot } = await import('react-dom/client')
   let goalSupported = true
   const i18n = createInstance()
-  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: { design: { preference: zh.design.preference } } } }, interpolation: { escapeValue: false } })
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: { design: { preference: zh.design.preference }, session: { connectError: zh.session.connectError }, settings: { devices: zh.settings.devices } } } }, interpolation: { escapeValue: false } })
   let projectId = initialProjectId
+  let search = ''
   let projects = [first, second]
   let composer: any
   let onCommit: ((props: any) => void) | undefined
@@ -50,7 +51,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   const requests: { cwd: string; text: string; options: { projectId?: string; resourceChanges?: unknown[]; profile?: string; design?: DesignTaskSelection } }[] = []
   const sessions = {
     ready: true,
-    connectError: null,
+    connectError: null as string | null,
     init: async () => {},
     create: async (cwd: string, text: string, options: { projectId?: string }, _attachments: unknown[], onCreated: (id: string) => void) => {
       assert.match(navigations.at(-1)!.path, /^\/sessions\/creating\//)
@@ -74,7 +75,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   } }
   const empty = () => null
   const loader = createSourceLoader({
-    'react-router': { useLocation: () => ({ pathname: projectId ? `/projects/${projectId}` : '/', search: '', state: locationState }), useNavigate: () => (path: string, options: any) => { navigations.push({ path, options }) }, useParams: () => ({ projectId }) },
+    'react-router': { useLocation: () => ({ pathname: projectId ? `/projects/${projectId}` : '/', search, state: locationState }), useNavigate: () => (path: string, options: any) => { navigations.push({ path, options }) }, useParams: () => ({ projectId }) },
     'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) },
     '@monkeyai/ui/components/button': { Button: empty },
     '@monkeyai/ui/components/sidebar': { SidebarTrigger: empty, useSidebar: () => ({ open: true, isMobile: false }) },
@@ -91,7 +92,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/entities/account/store': { useAuth: (select: any) => select({ account: { id: 'account' } }) },
     '@/entities/branding/useBranding': { useBranding: () => ({ productName: 'MonkeyAI' }) },
     '@/entities/workspace-search/search': { searchWorkspaceFiles: async () => [] },
-    '@/services/host': { host: { kind: 'electron', features }, windowTarget: () => undefined },
+    '@/services/host': { host: { kind: 'electron', features }, windowTarget: () => remote ? { transport: 'relay' } : undefined },
     '@/features/projects/useFolderPicker': { useFolderPicker: () => ({ available: true, pick: async () => pickedFolder, dialog: null }) },
     '@/widgets/session-controls/SessionControls': { SessionControls: empty },
     '@/features/sessions/ConversationComposer': { ConversationComposer: React.forwardRef((props: any, ref) => {
@@ -122,7 +123,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     dom.close()
   })
   return {
-    render, requests, container, texts, navigations, setups, remembered,
+    render, requests, container, texts, navigations, setups, remembered, sessions,
     failRemember: (error?: Error) => { rememberError = error },
     waitForCreation: (promise: Promise<void>) => { creationWait = promise },
     creations: loader.load(loader.source('features/sessions/creation.ts')),
@@ -136,6 +137,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
       else composer.expertControl.props.onSelect(id)
     }),
     project: (id?: string) => { projectId = id },
+    search: (value: string) => { search = value },
     projects: (values: Project[]) => { projects = values },
     onCommit: (callback?: typeof onCommit) => { onCommit = callback },
     choose: (project: Project | null) => React.act(async () => composer.workspaceControl.props.onSelect(project)),
@@ -143,6 +145,14 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     submit: () => React.act(async () => composer.onSubmit('Task', [])),
   }
 }
+
+test('远程票据被拒时首页显示目标设备的授权原因', async t => {
+  const f = await fixture(t, undefined, undefined, true)
+  f.sessions.ready = false
+  f.sessions.connectError = 'device_revoked'
+  await f.render()
+  assert.equal(f.composer().error, '无法连接运行时: 服务器未能确认目标设备的远程访问授权。')
+})
 
 test('已启用连接器未选凭证时立即打开选择入口，确认后再次发送才创建会话', async t => {
   const f = await fixture(t)
@@ -353,6 +363,15 @@ test('创建尚未完成就先进入对话页，完成后首页不再抢回导�
   assert.equal(f.navigations.length, 1, '真实路由的切换只由仍停留在创建页的组件负责')
 })
 
+test('远程设备只在进入设计专家时提示设计不可用', async t => {
+  const f = await fixture(t, undefined, undefined, true)
+  await f.render()
+  assert.equal(f.container.querySelector('.new-session-intro p'), null)
+  f.search('?expert=monkeyai-design')
+  await f.render()
+  assert.ok(f.container.querySelector('.new-session-intro p')?.textContent)
+})
+
 test('创建失败保留交接内容和返回地址，不自动重试', async t => {
   const f = await fixture(t)
   let reject!: (error: Error) => void
@@ -361,11 +380,12 @@ test('创建失败保留交接内容和返回地址，不自动重试', async t 
   let submission!: Promise<void>
   await React.act(async () => { submission = f.composer().onSubmit('Task', []) })
   const rejected = assert.rejects(submission, /creation failed/)
-  await React.act(async () => { reject(new Error('creation failed')); await rejected })
+  const failure = new Error('creation failed')
+  await React.act(async () => { reject(failure); await rejected })
   const token = f.navigations[0].path.split('/').at(-1)!
   const entry = f.creations.useSessionCreations.getState().entries[token]
   assert.equal(entry.text, 'Task')
-  assert.equal(entry.error, 'creation failed')
+  assert.equal(entry.error, failure)
   assert.equal(entry.returnTo, '/')
   assert.equal(f.requests.length, 1)
 })

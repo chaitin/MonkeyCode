@@ -18,7 +18,7 @@
 - `ohmyagent_test.go`：假管道驱动的适配器回归；验证新建与恢复都不传 tool_mode 覆盖值；预分配预算宽于 quickTimeout，超时后迟到的预分配被删除，且界面拿到的是原因码、引擎原文进运行日志；验证后台命令及子代理的手动停止请求都带用户停止标记，以及撤回审批与提问只清理对应请求的索引、确认失效不冒充用户取消。
 - `rpc.go`：ohmyagent --stdio 的 NDJSON JSON-RPC 2.0 客户端：一行一个 JSON，请求带 id，通知没有 id；超时报 `TimeoutError`，它自报原因码（engine_no_response）并把引擎原文写进运行日志。原样发送配置，不创建出站代理。
 - `network_test.go`：通过 stdio 验证创建、恢复和资源更新保留直连地址、请求头与显式 TLS 开关；默认省略开关。
-- `network_integration_test.go`：通过实际模型目录与显式选择连接器的资源组装验证产品 CA 参数选择、地址隔离和无额外请求；锁定引擎验证三种模型协议直连，MCP 通过 ExecuteCode 验证普通及私有证书 HTTP/SSE、回退和取消。
+- `network_integration_test.go`：通过实际模型目录与显式选择连接器的资源组装验证产品 CA 参数选择、地址隔离和无额外请求；锁定引擎验证三种模型协议直连，模拟模型直接调用预载的 MCP 工具，验证普通及私有证书 HTTP/SSE、回退和取消。
 - `cancel_execution.go`：按 executionId 调用引擎原子取消；校验回显目标、matched/stopped 必填布尔值及合法组合；缺少 cancelExecution 能力时拒绝降级。
 - `cancel_execution_test.go`：验证完整取消回执、拒绝错目标和非法状态；本地与条件取消均可等到引擎 5 秒收尾后的回执，调用方可提前中断。
 - `manual_task_stop_integration_test.go`：显式指定新引擎，通过真实后台进程和 stdio 停止验证空闲主动唤醒确认、运行中不启动并发轮次，并收到用户停止意图；归档清理不唤醒模型。

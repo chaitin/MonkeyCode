@@ -78,13 +78,13 @@ test('88-second extracted WAV uploads unchanged with import limits and a small r
     received.push(Buffer.from(await chunk.arrayBuffer()))
   } } })
   const { withCanvasMediaFile } = loader.load(loader.source('features/design-canvas/media-project-canvas-export.ts'))
-  const result = await withCanvasMediaFile('s', new Blob([bytes]), 'audio/wav', new AbortController().signal, async (id: string) => { assert.equal(id, 'audio'); return 'done' })
+  const result = await withCanvasMediaFile('canvas_import_audio', 's', new Blob([bytes]), 'audio/wav', new AbortController().signal, async (id: string) => { assert.equal(id, 'audio'); return 'done' })
   assert.equal(result, 'done')
   assert.equal(requests[0].purpose, 'import')
   assert.equal(requests[0].format, 'wav')
   assert.deepEqual(Buffer.concat(received), bytes)
   requests.length = 0
-  await assert.rejects(withCanvasMediaFile('s', new Blob([Buffer.alloc(30 * 1024 * 1024 + 1)]), 'audio/wav', new AbortController().signal, async () => {}), /30 MB/)
+  await assert.rejects(withCanvasMediaFile('canvas_import_audio', 's', new Blob([Buffer.alloc(30 * 1024 * 1024 + 1)]), 'audio/wav', new AbortController().signal, async () => {}), /30 MB/)
   assert.equal(requests.length, 0, '超出本地导入限制时不开始上传')
 })
 
@@ -102,8 +102,8 @@ test('both separation uploads are cancelled if the second upload or the atomic c
     const { withCanvasMediaFile } = loader.load(loader.source('features/design-canvas/media-project-canvas-export.ts'))
     const signal = new AbortController().signal
     let commits = 0
-    await assert.rejects(withCanvasMediaFile('s', new Blob(['video']), 'video/mp4', signal, () =>
-      withCanvasMediaFile('s', new Blob(['audio']), 'audio/wav', signal, async () => { commits++; throw new Error('commit failed') })), /failed/)
+    await assert.rejects(withCanvasMediaFile('canvas_import_extracted_media', 's', new Blob(['video']), 'video/mp4', signal, () =>
+      withCanvasMediaFile('canvas_import_extracted_media', 's', new Blob(['audio']), 'audio/wav', signal, async () => { commits++; throw new Error('commit failed') })), /failed/)
     assert.equal(commits, failure === 'commit' ? 1 : 0)
     assert.deepEqual(actions.filter(args => args.action === 'cancel').map(args => args.uploadId), ['wav', 'mp4'])
   }

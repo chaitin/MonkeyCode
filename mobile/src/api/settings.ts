@@ -1,4 +1,9 @@
-/** Settings data: account HTTP reads and device-scoped runtime configuration. */
+/**
+ * [INPUT]: 依赖账号 HTTP、设备票据与目标运行时配置接口。
+ * [OUTPUT]: 提供设置查询、资源写入及按单项保存的设备默认开关。
+ * [POS]: 手机设置的数据入口，提交前校验必选资源。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type {
   CreditAccount,
   ResourcePreferences,
@@ -45,6 +50,7 @@ export interface SettingsResource extends ResourceOwnership {
   rule_ids?: string[];
 }
 export interface SettingsConfig {
+  defaultResourceChanges?: boolean;
   viewRevision: number;
   display: { tool_summaries: boolean };
   resourcePreferences: ResourcePreferences;
@@ -207,7 +213,7 @@ export async function readSettingsConfig(
   return value;
 }
 
-/** Read the latest baseline before modifying one default; retain all unrelated choices. */
+/** 读取目录校验必选资源，写入时由设备合并单项变化。 */
 export async function setResourceDefault(
   machineId: string | null,
   id: string,
@@ -220,13 +226,11 @@ export async function setResourceDefault(
       x => (x.resourceId || `skill/server/${x.id}`) === id && x.required,
     );
   if (required && !enabled) throw new Error(t('settingsErr.requiredCannotOff'));
+  if (!config.defaultResourceChanges) throw new Error(t('settingsErr.deviceTooOldEdit'));
   await requestSettings(
     machineId,
-    '_monkeyai/resources/preferences/set',
-    {
-      ...config.resourcePreferences,
-      enabled: { ...config.resourcePreferences.enabled, [id]: enabled },
-    },
+    '_monkeyai/resources/preferences/change',
+    { change: { kind: 'resource', id, enabled } },
     true,
   );
 }

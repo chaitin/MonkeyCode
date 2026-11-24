@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  文件副本的共享范围。两张子目录必须都在这里登记：
+
+    opened/  「打开」用的临时副本
+    images/  远程图片的内容寻址缓存
+
+  FileProvider.getUriForFile 只认这里声明过的路径；缺一条就抛
+  IllegalArgumentException，表现为「图片加载失败」或「打开文件失败」，
+  而错误信息在 JS 侧只剩一句缓存失败，很难定位。
+
+  必须走 FileProvider：Android 7.0 起 file:// 抛 FileUriExposedException，
+  而外部应用读 cache 目录必须拿到 content:// 加一次性读授权。
+-->
+<paths>
+    <cache-path name="opened" path="opened/" />
+    <cache-path name="images" path="images/" />
+</paths>

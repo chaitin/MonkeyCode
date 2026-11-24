@@ -323,7 +323,7 @@ export function HeaderBackdrop({
     </View>
   );
   const tintOpaque = (
-    <View style={{ flex: 1, backgroundColor: theme.color.bg }} />
+    <View style={[styles.tintOpaque, { backgroundColor: theme.color.bg }]} />
   );
   const tintFade = (
     <ThemeFade
@@ -389,6 +389,7 @@ const styles = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFillObject },
   fade: { width: '100%' },
   opaque: { flex: 1, backgroundColor: '#000' },
+  tintOpaque: { flex: 1 },
   fallback: { opacity: 0.94 },
   bottomTint: { opacity: HEADER_TINT_OPACITY },
   shadow: {

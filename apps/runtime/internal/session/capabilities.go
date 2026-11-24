@@ -1,5 +1,5 @@
 // [INPUT]: 依赖能力注册清单、会话身份、引擎资源配置与能力调用通道。
-// [OUTPUT]: 组装会话能力服务、规则与工具限制，同步能力访问状态，保留 MCP 原始地址与请求头。
+// [OUTPUT]: 组装会话能力服务、规则与工具限制，把重置结果发布至对应注册实例，同步能力访问状态，保留 MCP 原始地址与请求头。
 // [POS]: session 的能力适配层；准备阶段收窄访问，激活后按引擎采用的配置开放访问。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -136,7 +136,6 @@ type Capabilities struct {
 	contexts      map[string]capabilityContext
 	uncertain     map[string]bool
 	conflicts     map[string]bool
-	resetFailed   map[string]bool
 	resetting     chan struct{}
 	// owners 是各能力当前由哪个连接注册
 	owners map[string]Client
@@ -155,7 +154,7 @@ func NewCapabilities(deps CapabilityDeps) *Capabilities {
 	if deps.CreateTimeout <= 0 {
 		deps.CreateTimeout = capabilityCreateTimeout
 	}
-	c := &Capabilities{deps: deps, registrations: map[string]*registration{}, contexts: map[string]capabilityContext{}, uncertain: map[string]bool{}, conflicts: map[string]bool{}, resetFailed: map[string]bool{}, owners: map[string]Client{}, rememberedExperts: map[string][]CapabilityExpert{}, unknownProfiles: map[string]bool{}}
+	c := &Capabilities{deps: deps, registrations: map[string]*registration{}, contexts: map[string]capabilityContext{}, uncertain: map[string]bool{}, conflicts: map[string]bool{}, owners: map[string]Client{}, rememberedExperts: map[string][]CapabilityExpert{}, unknownProfiles: map[string]bool{}}
 	for _, entry := range deps.Registry.List() {
 		c.owners[entry.Manifest.ID] = entry.Owner
 	}
@@ -212,13 +211,6 @@ func (c *Capabilities) Ready(ctx context.Context) {
 	}
 }
 
-// Registered：能力重新注册，之前的重置失败作废。
-func (c *Capabilities) Registered(id string) {
-	c.mu.Lock()
-	delete(c.resetFailed, id)
-	c.mu.Unlock()
-}
-
 // CapabilityOf 判断引擎可见的服务名属于哪项能力。
 func (c *Capabilities) CapabilityOf(server string) string {
 	entry, found := c.deps.Registry.Server(server)
@@ -238,12 +230,11 @@ func (c *Capabilities) reason(id string) string {
 	}
 	c.mu.Lock()
 	conflict := c.conflicts[id]
-	failed := c.resetFailed[id]
 	c.mu.Unlock()
 	if conflict {
 		return "mcp_name_conflict"
 	}
-	if failed {
+	if entry.ResetFailed {
 		return "capability_unresponsive"
 	}
 	if c.deps.Engine.Info() == nil {
@@ -1163,13 +1154,7 @@ func (c *Capabilities) Reset() {
 			go func(entry *capability.Registered) {
 				defer wg.Done()
 				_, err := c.request(context.Background(), entry, "_monkeyai/capability/reset", map[string]any{"capability": entry.Manifest.ID}, c.deps.Timeout)
-				c.mu.Lock()
-				if err != nil {
-					c.resetFailed[entry.Manifest.ID] = true
-				} else {
-					delete(c.resetFailed, entry.Manifest.ID)
-				}
-				c.mu.Unlock()
+				c.deps.Registry.SetResetFailed(entry, err != nil)
 				if err != nil {
 					c.deps.Log(fmt.Sprintf("capability %s reset failed: %v", entry.Manifest.ID, err))
 				}

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布组件、视频节点夹具、媒体导入回调和 React DOM。
+ * [OUTPUT]: 验证视频容器的生成、预览、编辑及分离音轨交互。
+ * [POS]: 画布视频功能的组件回归，使用可控媒体替身。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import { openColorField, setColorField } from './helpers/color-field.ts'
 import assert from 'node:assert/strict'
@@ -57,7 +63,7 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
     './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
-    './media-project-canvas-export': { withCanvasMediaFile: async (_sessionId: string, file: File, _mime: string, _signal: AbortSignal, commit: (id: string) => Promise<unknown>) => commit(`upload:${file.name}`) },
+    './media-project-canvas-export': { withCanvasMediaFile: async (_tool: string, _sessionId: string, file: File, _mime: string, _signal: AbortSignal, commit: (id: string) => Promise<unknown>) => commit(`upload:${file.name}`) },
     './audio-extraction': { extractAudioFromVideo: async () => ({ audioFile: new window.File(['RIFF'], '产品视频-音频.wav', { type: 'audio/wav' }), videoFile: new window.File(['video'], '产品视频-无声.mp4', { type: 'video/mp4' }), durationMs: 6000 }) },
     './VideoColorTools': { VideoColorDialog: ({ node: video, onConfirm, onClose }: any) => React.createElement('div', { 'data-color-dialog': true },
       React.createElement('button', { 'aria-label': '应用测试调色', onClick: () => { void onConfirm({ brightness: 25 }, video.source) } }),

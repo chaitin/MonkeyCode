@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实 ErrorNotice、复制按钮、中英文文案和隔离 DOM。
  * [OUTPUT]: 验证详情默认收起、原文与完整响应保真、复制成功及失败、旧记录兼容和文本安全渲染。
- * [POS]: 会话错误的交互回归；补充转录传输与存储恢复测试。
+ * [POS]: 会话错误的交互回归，覆盖模型重试摘要、原文复制与转录恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -72,7 +72,21 @@ test('error details preserve the provider response and copy it without changing 
   assert.equal(container.querySelector('button'), null, 'old runtimes must not show an empty details control')
   await render({ type: 'error', reason: 'unrecognized error' }, 'plain')
   assert.equal(container.querySelector('.message-error-text')?.textContent, 'unrecognized error')
+  const reset = 'provider retry limit reached after 5 retries: Post "https://example.test/v1/messages": read tcp 127.0.0.1:1234->127.0.0.1:8080: read: connection reset by peer'
+  await render({ type: 'error', reason: reset, rawError: reset }, 'reset')
+  assert.equal(container.querySelector('.message-error-text')?.textContent, zh.errors.modelConnectionReset)
+  assert.ok(!container.textContent?.includes('127.0.0.1'))
+  await click('.message-error-toggle')
+  assert.equal(container.querySelector('pre')?.textContent, reset)
+  rejectCopy = false
+  await click('.tool-copy')
+  assert.equal(copied, reset)
+  const exhausted = 'provider retry limit reached after 5 retries: API error 429: rate limited'
+  await render({ type: 'error', reason: exhausted, rawError: exhausted }, 'retries')
+  assert.equal(container.querySelector('.message-error-text')?.textContent, zh.errors.modelRetriesExhausted)
   await React.act(async () => { await i18n.changeLanguage('en-US') })
+  await render({ type: 'error', reason: exhausted, rawError: exhausted }, 'english-retries')
+  assert.equal(container.querySelector('.message-error-text')?.textContent, en.errors.modelRetriesExhausted)
   await render({ type: 'error', reason: 'upstream_rejected', rawError: raw }, 'english')
   assert.equal(container.querySelector('.message-error-text')?.textContent, en.errors.codes.upstream_rejected)
   assert.equal(container.querySelector('.message-error-toggle')?.getAttribute('aria-label'), 'Show error details')

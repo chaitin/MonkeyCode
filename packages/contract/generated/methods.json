@@ -556,6 +556,22 @@
       }
     },
     {
+      "name": "_monkeyai/environments/images",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "账号可选系统镜像与默认项；旧服务端返回 null",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/environments/hosts",
       "direction": "client→runtime",
       "kind": "request",
@@ -630,6 +646,10 @@
             "type": "string",
             "optional": true
           },
+          "image_id": {
+            "type": "string",
+            "optional": true
+          },
           "version": {
             "type": "string",
             "optional": true
@@ -650,7 +670,7 @@
             "type": "string"
           }
         },
-        "checks": "创建名称不超过 128 UTF-8 字节，所选规格绑定 ID 与正整数版本；旧创建可按原键重放。变更绑定环境 ID 和正整数代次，升级另绑定三段版本号。"
+        "checks": "创建名称不超过 128 UTF-8 字节，绑定规格 ID 与正整数版本、可选宿主和镜像 ID；旧创建可按原键重放。变更绑定环境 ID 和正整数代次，升级另绑定三段版本号。"
       }
     },
     {
@@ -2054,6 +2074,19 @@
           "draft": {
             "type": "object",
             "nullable": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/preferences/change",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按单项修改设备的新会话资源默认值",
+      "params": {
+        "fields": {
+          "change": {
+            "type": "object"
           }
         }
       }

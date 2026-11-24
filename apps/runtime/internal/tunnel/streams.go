@@ -1,14 +1,17 @@
 // [INPUT]: 依赖已完成握手的 WebSocket、长期 context 和通道类型。
-// [OUTPUT]: 提供有界的 yamux 流打开、接收及 net.Listener 适配。
+// [OUTPUT]: 提供有界的 yamux 流及脱敏关闭原因。执行端通过控制事件判活，数据流半关闭后限时等待中转读完响应。
 // [POS]: 隧道字节传输层；不把远程流伪装成本机连接，也不隐式授予业务权限。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package tunnel
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -16,6 +19,7 @@ import (
 )
 
 type Streams struct {
+	channel  string
 	budget   *dataBudget
 	session  *yamux.Session
 	incoming chan struct{}
@@ -32,10 +36,19 @@ func NewStreams(ctx context.Context, ws *websocket.Conn, client bool, channel st
 	config := yamux.DefaultConfig()
 	config.AcceptBacklog = limit
 	config.MaxStreamWindowSize = 256 * 1024
-	config.KeepAliveInterval = 15 * time.Second
+	config.KeepAliveInterval = HeartbeatInterval
 	config.ConnectionWriteTimeout = 10 * time.Second
 	config.StreamOpenTimeout = 10 * time.Second
-	config.StreamCloseTimeout = time.Second
+	if channel == "control" {
+		// 执行端按控制事件判活；yamux 自动 Ping 漏回一次就会关闭仍有业务流量的会话。
+		config.EnableKeepAlive = !client
+		config.ConnectionWriteTimeout = HeartbeatTimeout - HeartbeatInterval
+		config.StreamOpenTimeout = HeartbeatTimeout
+		config.StreamCloseTimeout = time.Second
+	} else {
+		// 与 relay 的数据流关闭期限一致。过早发送 RST 会丢弃对端尚未读完的响应。
+		config.StreamCloseTimeout = 10 * time.Second
+	}
 	config.LogOutput = io.Discard
 	conn := websocket.NetConn(ctx, ws, websocket.MessageBinary)
 	// NetConn 会撤销旧上限，在取得适配器后重新设置外层消息预算。
@@ -51,15 +64,43 @@ func NewStreams(ctx context.Context, ws *websocket.Conn, client bool, channel st
 		_ = conn.Close()
 		return nil, err
 	}
-	streams := &Streams{session: session, incoming: make(chan struct{}, limit), outgoing: make(chan struct{}, limit)}
+	streams := &Streams{channel: channel, session: session, incoming: make(chan struct{}, limit), outgoing: make(chan struct{}, limit)}
 	if channel == "data" {
 		streams.budget = newDataBudget(session.CloseChan())
 	}
 	return streams, nil
 }
 func (s *Streams) Done() <-chan struct{} { return s.session.CloseChan() }
-func (s *Streams) Close() error          { return s.session.Close() }
-func (s *Streams) Addr() net.Addr        { return s.session.Addr() }
+
+// ClosedError 仅保留本机通道名和传输分类；对端的关闭文本可能含私有数据。
+func (s *Streams) ClosedError(err error) error {
+	cause := "transport_error"
+	var timeout net.Error
+	switch {
+	case errors.Is(err, yamux.ErrKeepAliveTimeout):
+		cause = "keepalive_timeout"
+	case errors.Is(err, yamux.ErrConnectionWriteTimeout):
+		cause = "write_timeout"
+	case websocket.CloseStatus(err) != -1:
+		cause = fmt.Sprintf("websocket_%d", websocket.CloseStatus(err))
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		cause = "unexpected_eof"
+	case errors.Is(err, io.EOF):
+		cause = "eof"
+	case errors.Is(err, syscall.ECONNRESET):
+		cause = "connection_reset"
+	case errors.As(err, &timeout) && timeout.Timeout():
+		cause = "timeout"
+	case errors.Is(err, context.Canceled):
+		cause = "canceled"
+	case errors.Is(err, ErrClosed), errors.Is(err, yamux.ErrSessionShutdown), errors.Is(err, net.ErrClosed):
+		cause = "session_closed"
+	}
+	return fmt.Errorf("%w: channel=%s cause=%s", ErrClosed, s.channel, cause)
+}
+
+func (s *Streams) Close() error   { return s.session.Close() }
+func (s *Streams) Addr() net.Addr { return s.session.Addr() }
 func (s *Streams) acquire(ctx context.Context, slots chan struct{}) error {
 	select {
 	case <-ctx.Done():

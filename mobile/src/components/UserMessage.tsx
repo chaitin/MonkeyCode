@@ -13,6 +13,7 @@ import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { messageClock } from '../lib/time';
+import type { FileTarget } from '../api/file-target';
 import { useUI } from '../store/ui';
 import { Markdown } from './markdown/Render';
 import { useUserRole, userDisplayName } from '../store/role';
@@ -34,7 +35,7 @@ export const USER_BUBBLE_BACKDROP_ALPHA = 0.7;
 export interface UserMessageProps {
   message: ChatMessage;
   /** 换取远端附件链接；没有这个通道时附件只显示文件名 */
-  resolveLink?: (ref: DeviceFileRef) => Promise<string | null>;
+  resolveLink?: (ref: DeviceFileRef) => Promise<FileTarget | null>;
 }
 
 /**

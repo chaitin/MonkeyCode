@@ -1,6 +1,6 @@
 # 远程执行：当前联调状态
 
-更新日期：2026-10-16。最新核对的服务端源码为 `d7e04187d333be3d6d843111a380b08f11562903`，跨仓互通验证与 Windows 测试包基于 `4eb858b1`。后续 Desktop 宿主调用修正已提交为 `2ec48fac`，见[双机联调记录](REMOTE-RUNTIME-TESTING.md)。
+2026-10-16 联调核对的服务端源码为 `d7e04187d333be3d6d843111a380b08f11562903`，跨仓互通验证与 Windows 测试包基于 `4eb858b1`。后续 Desktop 宿主调用修正已提交为 `2ec48fac`，见[双机联调记录](REMOTE-RUNTIME-TESTING.md)。2026-11-19 的控制通道复查见第 3 节。
 
 适用 PR：[MonkeyCode #1401](https://github.com/chaitin/MonkeyCode/pull/1401)。115 的实际验证与源码回归分开记录，不以 PR 提交号代替部署版本证明。
 
@@ -59,6 +59,8 @@ MONKEYAI_RUNTIME_DESKTOP_ORIGINS=http://localhost:5180,http://127.0.0.1:5180
 完整证据和此前失败记录见[跨仓审查记录](research/REMOTE-RUNTIME-INTEROP-AUDIT-2026-10-16.md)。旧 522557ce 上的失败不再作为新版本的待修清单。
 
 ## 3. 仍需完成的联合验收
+
+11 月 19 日复查的服务端基线 `1992e87a` 在一次控制 Ping 超时后直接关闭设备路由。MonkeyCode 分支 `fix/relay-control-heartbeat` 的本地提交 `a8f2e13e5a69` 已覆盖漏回一次 Pong 的情形。控制通道读取暂停 30 秒和 40 秒后，原连接均能读取会话与队列。部署状态与关闭原因见[服务端断线修复交接](REMOTE-RUNTIME-RELAY-HEARTBEAT.md)。
 
 - 在真实 Mac/Windows UI 验证新建、发送、审批、上传、下载及 HTML 预览。
 - 验证普通票据续期、数据通道独立重建、休眠恢复和慢读写并发。

@@ -9,6 +9,7 @@ import {
   toggleSelectAll,
   useSessionSelection,
 } from '../store/selection';
+import { useAllPinned } from '../store/sessions';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -23,6 +24,8 @@ export interface SidebarContentProps {
   machineId: string;
   deviceLabel: string;
   devicePlatform?: string;
+  /** 当前设备是云电脑：侧栏图标换成云。 */
+  deviceCloud?: boolean;
   deviceOnline: boolean;
   deviceLoading?: boolean;
   remoteAccessDisabled?: boolean;
@@ -39,6 +42,7 @@ export interface SidebarContentProps {
   onDevice(): void;
   onManageAccounts?(): void;
   onAccountSwitched?(session: AuthSession): void;
+  onPin(): void;
   onArchive(): void;
   onDelete(): void;
 }
@@ -57,6 +61,7 @@ export function TaskSidebar({
   machineId,
   deviceLabel,
   devicePlatform,
+  deviceCloud = false,
   activeSessionId,
   busy = false,
   onOpenSession,
@@ -64,6 +69,7 @@ export function TaskSidebar({
   onDevice,
   onManageAccounts,
   onAccountSwitched,
+  onPin,
   onArchive,
   onDelete,
   onNavigate,
@@ -74,6 +80,8 @@ export function TaskSidebar({
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const selection = useSessionSelection();
+  // 所选任务都置顶时按钮变成「取消置顶」，与桌面端侧栏同一口径
+  const allPinned = useAllPinned(selection.ids);
   const update = useAppUpdate();
   const close = (action?: () => void) => {
     if (!busy) onNavigate(action);
@@ -101,6 +109,7 @@ export function TaskSidebar({
               <DrawerDeviceButton
                 label={deviceLabel}
                 platform={devicePlatform}
+                cloud={deviceCloud}
                 onPress={() => {
                   if (!busy) onDevice();
                 }}
@@ -167,6 +176,20 @@ export function TaskSidebar({
           {selection.active ? (
             <View style={styles.bulkActions}>
               <SettingsButton
+                testID="selection-pin"
+                variant="secondary"
+                accessibilityLabel={
+                  allPinned ? t('uiX.unpinSelected') : t('uiX.pinSelected')
+                }
+                disabled={busy || !selection.count}
+                onPress={onPin}
+                style={styles.bulkButton}
+              >
+                <SettingsButton.Label style={styles.secondaryText}>
+                  {allPinned ? t('comp.unpin') : t('comp.pin')}
+                </SettingsButton.Label>
+              </SettingsButton>
+              <SettingsButton
                 testID="selection-archive"
                 variant="secondary"
                 accessibilityLabel={t('uiX.archiveSelected')}
@@ -204,6 +227,7 @@ export function TaskSidebar({
                 />
                 <HapticPressable
                   testID="drawer-settings"
+                  iconFeedback
                   accessibilityRole="button"
                   accessibilityLabel={t('comp.openSettings')}
                   onPress={() => {
@@ -324,6 +348,13 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.label,
       color: theme.color.primary,
     },
-    bulkActions: { flexDirection: 'row', gap: 10 },
-    bulkButton: { flex: 1, minHeight: 48, borderRadius: 12 },
+    // 三个按钮平分一行：间距与左右内边距收紧，四种语言的长词也放得下
+    bulkActions: { flexDirection: 'row', gap: 8 },
+    bulkButton: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: 48,
+      borderRadius: 12,
+      paddingHorizontal: 4,
+    },
   });

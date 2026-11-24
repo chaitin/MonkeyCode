@@ -1,5 +1,5 @@
 // [INPUT]: 依赖安装记录、系统服务探测、受管文件和选定用户的执行能力。
-// [OUTPUT]: 固定首次托管方式；提供 StartCommand 与 RunForeground，持安装锁完成前台运行。
+// [OUTPUT]: 固定首次托管方式，按调用者生成维护与启动命令，持安装锁完成前台运行。
 // [POS]: 安装与服务监督的边界；已有 systemd 安装不自动降级，手动模式不控制外部进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -17,9 +17,13 @@ const (
 
 // StartCommand 使用固定安装入口，避免用户复制下载目录中的旧版本路径。
 func (m *Manager) StartCommand() string {
-	command := shellQuote(m.Paths.Link) + " run"
+	return AdminCommand(shellQuote(m.Paths.Link) + " run")
+}
+
+// AdminCommand 返回安装终端中可执行的命令；调用方负责为命令参数加引号。
+func AdminCommand(command string) string {
 	if caller := os.Getenv("SUDO_USER"); caller != "" && caller != "root" {
-		command = "sudo " + command
+		return "sudo " + command
 	}
 	return command
 }

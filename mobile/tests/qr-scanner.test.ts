@@ -6,15 +6,18 @@
  *            直接内联成字符串，避免测试依赖二维码生成库。
  */
 import jsQR from 'jsqr';
-import { NativeModules } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import {
+  cancelQrScan,
   decodeFrame,
   decodeQrImage,
   qrFailureCode,
+  qrScanActive,
   QR_CAMERA_DENIED,
   QR_NOT_FOUND,
   QR_SCAN_FAILED,
   QR_UNAVAILABLE,
+  scanQr,
 } from '../src/native/qr-scanner';
 
 /** 用 jsQR 只能解不能编，所以这里手写一个最小的 21x21 二维码位图不可行；
@@ -199,8 +202,7 @@ describe('鸿蒙失败原因必须可区分', () => {
   });
 });
 
-test('static image decoding passes standard base64 without opening the camera and accepts a native RGBA result', async () => {
-  const previous = NativeModules.MonkeyQrScanner;
+test('static image decoding passes standard base64 without opening the camera and accepts a native RGBA result', async () => {  const previous = NativeModules.MonkeyQrScanner;
   const scan = jest.fn();
   const decodeImage = jest.fn(async () => renderQr(6));
   NativeModules.MonkeyQrScanner = { scan, decodeImage };
@@ -220,4 +222,63 @@ test('static image decoding passes standard base64 without opening the camera an
   } finally {
     NativeModules.MonkeyQrScanner = previous;
   }
+});
+
+describe('扫码界面的返回键契约', () => {
+  const previousOS = Platform.OS;
+  afterEach(() => {
+    Platform.OS = previousOS;
+    delete NativeModules.MonkeyQrScanner;
+  });
+
+  test('相机打开期间 qrScanActive 为真，cancelQrScan 转调原生 cancel', async () => {
+    Platform.OS = 'android' as typeof Platform.OS;
+    let finish!: (value: string | null) => void;
+    const scan = jest.fn(
+      () =>
+        new Promise<string | null>(done => {
+          finish = done;
+        }),
+    );
+    const cancel = jest.fn(() => finish(null));
+    NativeModules.MonkeyQrScanner = { scan, cancel };
+    // 权限已经授予，避免走系统对话框。
+    const permissions = require('react-native').PermissionsAndroid;
+    const grant = jest
+      .spyOn(permissions, 'request')
+      .mockResolvedValue(permissions.RESULTS.GRANTED);
+    try {
+      const pending = scanQr();
+      await Promise.resolve();
+      expect(qrScanActive()).toBe(true);
+      cancelQrScan();
+      await expect(pending).resolves.toBeNull();
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(qrScanActive()).toBe(false);
+    } finally {
+      grant.mockRestore();
+    }
+  });
+
+  test('结果返回后状态复位，重复 cancel 不会打原生', async () => {
+    Platform.OS = 'android' as typeof Platform.OS;
+    const scan = jest.fn(async () => 'monkeyai-mobile://pair/scan?v=1');
+    const cancel = jest.fn();
+    NativeModules.MonkeyQrScanner = { scan, cancel };
+    const permissions = require('react-native').PermissionsAndroid;
+    const grant = jest
+      .spyOn(permissions, 'request')
+      .mockResolvedValue(permissions.RESULTS.GRANTED);
+    try {
+      await expect(scanQr()).resolves.toBe('monkeyai-mobile://pair/scan?v=1');
+      expect(qrScanActive()).toBe(false);
+    } finally {
+      grant.mockRestore();
+    }
+  });
+
+  test('原生没有 cancel 时调用不抛错（旧安装包兼容）', async () => {
+    NativeModules.MonkeyQrScanner = { scan: jest.fn() };
+    expect(() => cancelQrScan()).not.toThrow();
+  });
 });

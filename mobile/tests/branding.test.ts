@@ -146,7 +146,6 @@ describe('readBranding 的 trust 开关', () => {
       jest.doMock('../src/lib/tls-trust', () => ({
         setTrustedServerOrigin: setTrusted,
       }));
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
       loaded = require('../src/api/branding').readBranding;
       jest.dontMock('../src/lib/tls-trust');
     });

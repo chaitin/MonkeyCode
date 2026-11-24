@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实专家表单、图片解码与主题样式，隔离的 Vite、Chromium 和内存资源仓库。
- * [OUTPUT]: 验证真实 PNG 选图、WebP 预览、保存回显、移除与窄屏布局，截图存临时目录。
- * [POS]: 专家头像的浏览器回归；不请求账号服务器，不写真实专家。
+ * [OUTPUT]: 验证真实 PNG 选图、WebP 预览、保存回显、移除，以及浮雕主题的依赖检索间距。
+ * [POS]: 专家表单的浏览器回归；覆盖宽窄布局，截图存临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -23,9 +23,11 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserHost } from '@monkeyai/host-bridge';
 import '/src/app/styles.css';
 import '/src/app/emboss.css';
+import '/src/pages/settings/settings.css';
 window.monkeyai = createBrowserHost();
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle('dark', params.has('dark'));
+document.documentElement.dataset.settingsOpen = '';
 const { initI18n } = await import('/src/shared/i18n/index.ts');
 await initI18n('zh-CN');
 const { useAuth } = await import('/src/entities/account/store.ts');
@@ -65,6 +67,33 @@ const server = await listenViteServer({ root: web, configFile: join(web, 'vite.c
     })
   },
 }] })
+
+async function checkDependencySearch(page, theme) {
+  await page.evaluate(theme => { document.documentElement.dataset.theme = theme }, theme)
+  for (const tab of ['技能', '规则', '连接器']) {
+    await page.getByRole('tab', { name: tab, exact: true }).click()
+    const search = page.getByRole('search', { name: `在${tab}中查找` })
+    const input = search.getByRole('searchbox')
+    const iconGap = await input.evaluate(node => {
+      const icon = node.closest('[role="search"]').querySelector('svg').getBoundingClientRect()
+      const style = getComputedStyle(node)
+      return node.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) - icon.right
+    })
+    assert.ok(iconGap > 0, `${theme} ${tab}搜索图标与占位文字间距为 ${iconGap}px`)
+    await input.fill('专家依赖检索'.repeat(12))
+    await search.locator('[data-list-find-count]').waitFor()
+    const countGap = await input.evaluate(node => {
+      const count = node.closest('[role="search"]').querySelector('[data-list-find-count]').getBoundingClientRect()
+      const style = getComputedStyle(node)
+      return count.left - node.getBoundingClientRect().right + parseFloat(style.borderRightWidth) + parseFloat(style.paddingRight)
+    })
+    assert.ok(countGap > 0, `${theme} ${tab}搜索文字与计数间距为 ${countGap}px`)
+    await input.fill('')
+  }
+  await page.getByRole('tab', { name: '技能', exact: true }).click()
+  await page.evaluate(() => { delete document.documentElement.dataset.theme })
+}
+
 let browser
 try {
   const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path))
@@ -77,6 +106,7 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.port}/__expert-avatar.html${dark ? '?dark' : ''}`)
     await page.getByRole('button', { name: '上传头像', exact: true }).waitFor()
+    await checkDependencySearch(page, dark ? 'textured-gray' : 'century-blue')
     await page.locator('#server-expert-name').fill('写作专家')
     await page.locator('#server-expert-prompt').fill('梳理结构，精简表达，保留原意。')
     await page.locator('input[type="file"]').setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: png })
@@ -104,7 +134,7 @@ try {
     assert.deepEqual(errors, [])
     await page.close()
   }
-  process.stdout.write(`头像选图、保存回显、移除和两种布局通过。截图：${output}\n`)
+  process.stdout.write(`依赖检索间距、头像选图、保存回显、移除和两种布局通过。截图：${output}\n`)
 } finally {
   await browser?.close()
   await server.close()

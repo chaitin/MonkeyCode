@@ -1,6 +1,6 @@
 // [INPUT]: 依赖选定用户的 HOME、shell、私有环境配置及 systemd 格式。
 // [OUTPUT]: 生成登录环境与共用 shell 参数；csh 使用登录 argv0 和原始参数，systemd 保留同一调用语义。
-// [POS]: 安装进程不继承 root 环境；授权和服务均在降权后读取用户 profile。
+// [POS]: 授权和服务使用安装记录中的账号与登录环境；首次直接以 root 安装时使用 root 的 profile。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
 
@@ -24,7 +24,11 @@ var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 const commandEventMarker = "MONKEYAI_RUNTIME_COMMAND_V1"
 
 func validAccount(account Account) bool {
-	return safeUser.MatchString(account.Name) && account.Name != "root" && account.UID > 0 && account.GID > 0 &&
+	validIDs := account.UID > 0 && account.GID > 0
+	if account.Name == "root" {
+		validIDs = account.UID == 0 && account.GID >= 0
+	}
+	return safeUser.MatchString(account.Name) && validIDs &&
 		filepath.IsAbs(account.Home) && !strings.ContainsAny(account.Home, "\x00\r\n") &&
 		filepath.IsAbs(account.Shell) && !strings.ContainsAny(account.Shell, "\x00\r\n") &&
 		filepath.Base(account.Shell) != "nologin" && filepath.Base(account.Shell) != "false"

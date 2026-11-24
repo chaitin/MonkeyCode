@@ -61,14 +61,15 @@ const upcomingCategories: { icon: typeof Album02Icon; label: string }[] = [
 ]
 
 /** 输入框下方的分类快捷入口：只铺已开放的类型，按钮用短名、悬停和读屏给全称；未开放的收进「更多」并说明尚未开放。 */
-export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
+export function DesignCategoryPicker({ primary, onPrimaryChange, disabled, imagesOnly }: {
+  imagesOnly?: boolean
   primary?: DesignPrimaryCategory
   onPrimaryChange(primary: DesignPrimaryCategory, category?: DesignCategory): void
   disabled?: boolean
 }) {
   const { t } = useTranslation()
   return <div className="design-category-row" role="group" aria-label={t('design.primaryCategory')}>
-    {availableCategories.map(item => <button key={item.primary} type="button" aria-pressed={primary === item.primary} disabled={disabled}
+    {availableCategories.filter(item => !imagesOnly || ['image', 'poster', 'logo'].includes(item.primary)).map(item => <button key={item.primary} type="button" aria-pressed={primary === item.primary} disabled={disabled}
       aria-label={t(item.label)} title={t(item.label)} onClick={() => onPrimaryChange(item.primary, item.primary)}>
       <HugeiconsIcon icon={item.icon} size={16} strokeWidth={1.6} aria-hidden="true" />{t(item.short)}
     </button>)}
@@ -223,6 +224,7 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
   }
   if (!loading && items.length === 0) {
     const failure = catalog?.error ? designResourceFailure(catalog.error) : null
+    const retryable = failure && ['offline', 'unavailable', 'unknown'].includes(failure.reason)
     return <section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
       <header>
         <h2 id="design-examples-title">{t('home.examples')}</h2>
@@ -235,11 +237,11 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
         {failure
           ? <>
               <p className="design-examples-empty-title">{t('design.resourcesUnavailable', { reason: t(designResourceFailureKey(failure)) })}</p>
-              <p className="design-examples-empty-hint">{t('design.resourceUnavailableHint')}</p>
+              {retryable && <p className="design-examples-empty-hint">{t('design.templatesLoadFailed')}</p>}
               {failure.detail && <p className="design-examples-empty-detail">{failure.detail}</p>}
             </>
           : <p className="design-examples-empty-title">{t('design.templatesEmpty')}</p>}
-        {failure && onRetry && <button type="button" className="design-examples-retry" onClick={onRetry}>
+        {retryable && onRetry && <button type="button" className="design-examples-retry" onClick={onRetry}>
           <HugeiconsIcon icon={Refresh01Icon} size={13} strokeWidth={2} aria-hidden="true" />
           {t('session.retry')}
         </button>}

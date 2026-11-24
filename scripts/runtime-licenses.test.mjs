@@ -1,8 +1,8 @@
 /**
- * [INPUT]: 临时本地 Go 模块依赖图、固定工具链和真实 xterm 许可。
- * [OUTPUT]: 验证办公专家的精确本地识别及第三方、嵌套许可检查。
+ * [INPUT]: 本地 Go 模块依赖图、锁定工具链、xterm 许可与 esbuild 输出夹具。
+ * [OUTPUT]: 验证办公专家的精确本地识别、嵌套许可及设计 JS 所用 npm 包的许可归集。
  * [POS]: runtime 许可收集回归；不联网下载测试依赖。
- * [PROTOCOL]: 变更时检查 guidelines.md
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildRuntimeLicenses } from './runtime-licenses.mjs'
+import { buildRuntimeLicenses, bundledNpmNotices } from './runtime-licenses.mjs'
 import { goEnvironment } from './toolchains.mjs'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
@@ -80,3 +80,21 @@ for (const [label, options, missing] of [
     })
   })
 }
+
+test('设计许可只统计进入 JS 输出的 npm 包，重复模块与探针共用同一项', t => {
+  const project = mkdtempSync(join(tmpdir(), 'runtime-design-notices-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const relative = 'node_modules/.pnpm/sdk@1/node_modules/@example/sdk'
+  const directory = join(project, relative)
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: '@example/sdk', version: '1.0.0' }))
+  writeFileSync(join(directory, 'LICENSE'), 'SDK terms')
+  const input = { bytesInOutput: 17 }
+  const metafile = { outputs: { 'design.cjs': { inputs: {
+    [relative + '/dist/main.js']: input,
+    [relative + '/dist/sub.js']: input,
+    'node_modules/unused/index.js': { bytesInOutput: 0 },
+    'apps/design-provider/src/index.ts': input,
+  } } } }
+  assert.deepEqual(bundledNpmNotices(project, [metafile, metafile]), ['\n--- @example/sdk@1.0.0/LICENSE ---\nSDK terms'])
+})

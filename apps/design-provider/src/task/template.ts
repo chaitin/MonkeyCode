@@ -1,3 +1,7 @@
+// [INPUT]: 依赖设计资源客户端、模板版本摘要与归档读取器。
+// [OUTPUT]: 判定创建时需要下载的模板，校验并解包，生成引用工作区文件的说明。
+// [POS]: 任务创建与资源目录之间的模板物化边界。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
@@ -21,10 +25,14 @@ function safePath(path: string): string {
   return path
 }
 
+export function templateBundleRef(selection?: DesignTaskSelection) {
+  return selection?.designType === 'prototype' || selection?.designType === 'slide_deck' ? selection.templateRef : null
+}
+
 /** Prepare selected prototype or slide-deck resources before the first agent turn; never silently fall back to blank. */
 export async function prepareDesignTemplate(cwd: string, selection: DesignTaskSelection | undefined, resources: DesignResourceClient, resourceSource: DesignSourceKind = 'respub'): Promise<PreparedDesignTemplate | undefined> {
-  const ref = selection?.templateRef
-  if ((selection?.designType !== 'prototype' && selection?.designType !== 'slide_deck') || !ref) return undefined
+  const ref = templateBundleRef(selection)
+  if (!ref) return undefined
   const detail = await resources.detail(resourceSource, 'template', ref.id, ref.digest)
   if (detail.ref.id !== ref.id || normalizeDigest(detail.ref.digest) !== normalizeDigest(ref.digest)) throw new Error('模板版本已变化，请重新选择模板')
   if (detail.downloadable !== true) throw new Error('所选模板没有可下载的资源包')

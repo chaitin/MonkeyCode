@@ -1,31 +1,19 @@
 /**
- * [INPUT]: 依赖 Sonner 通知组件、Hugeicons 图标、共享主题变量和弹层挂载状态。
+ * [INPUT]: 依赖 Sonner 通知组件、Hugeicons 图标和共享主题变量。
  * [OUTPUT]: 导出 Toaster，提供通知卡片主题与状态图标。
- * [POS]: 共享 UI 的通知适配层；弹窗期间将顶部位置映射到底部，由 Sonner 统一控制定位、堆叠与动画。
+ * [POS]: 共享 UI 的通知适配层。Sonner 按调用方指定的位置排列通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 "use client"
 
 import { Toaster as Sonner, type ToasterProps } from "sonner"
-import { useAnyDialogOpen } from "@monkeyai/ui/hooks/use-dialog-presence"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { CheckmarkCircle02Icon, InformationCircleIcon, Alert02Icon, MultiplicationSignCircleIcon, Loading03Icon } from "@hugeicons/core-free-icons"
 
-const dialogPositions = {
-  "top-left": "bottom-left",
-  "top-center": "bottom-center",
-  "top-right": "bottom-right",
-  "bottom-left": "bottom-left",
-  "bottom-center": "bottom-center",
-  "bottom-right": "bottom-right",
-} as const
-
-const Toaster = ({ theme = "system", position = "bottom-right", ...props }: ToasterProps) => {
-  const dialogOpen = useAnyDialogOpen()
+const Toaster = ({ theme = "system", ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme}
-      position={dialogOpen ? dialogPositions[position] : position}
       className="toaster group"
       icons={{
         success: (

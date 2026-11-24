@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证访问上下文、现有 ACP 路由与客户端登记表。
-// [OUTPUT]: 展示回执与默认凭证写入要求会话控制权限；远程 ACP、正文读取、文件、上传、逐工具 MCP 和持久能力命令；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。允许经已有会话授权边界调用目标控制，默认预算设置要求资源管理权限。
+// [OUTPUT]: 展示回执与默认凭证写入要求会话控制权限；远程 ACP、正文读取、文件、上传、逐工具 MCP 和持久能力命令；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。允许经已有会话授权边界调用目标控制，设备默认预算与默认资源写入要求资源管理权限。
 // [POS]: 隧道授权到会话业务的边界；缺少权限时不能退回本机角色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -92,7 +92,7 @@ _monkeyai/preferences/model-thinking/set _monkeyai/preferences/connector-credent
 _monkeyai/workspace/changes _monkeyai/workspace/diff _monkeyai/workspace/search _monkeyai/session/quote-files/check
 _monkeyai/session/workspace _monkeyai/session/files/preview _monkeyai/workspace/link _monkeyai/files/link`,
 		access.FilesWrite: `_monkeyai/directories/create _monkeyai/uploads/create _monkeyai/uploads/status _monkeyai/uploads/complete _monkeyai/uploads/cancel`,
-		access.ResourcesManage: `_monkeyai/config/get _monkeyai/config/sync _monkeyai/resources/preferences/set
+		access.ResourcesManage: `_monkeyai/config/get _monkeyai/config/sync _monkeyai/resources/preferences/change _monkeyai/resources/preferences/set
 _monkeyai/resources/get _monkeyai/resources/experts/details _monkeyai/resources/skills/content
 _monkeyai/resources/skills/tags _monkeyai/resources/experts/tags _monkeyai/resources/connectors/tags _monkeyai/resources/image _monkeyai/resources/skills/packages _monkeyai/resources/skills/manifest
 _monkeyai/config/models/get _monkeyai/config/models/save _monkeyai/config/models/discover

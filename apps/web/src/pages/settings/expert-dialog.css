@@ -38,10 +38,8 @@
 .expert-dialog-tabs [data-slot="tabs-content"] { grid-area: 1 / 1; min-height: 0; height: 100%; }
 .expert-dialog-tabs [data-slot="tabs-content"][data-ending-style] { pointer-events: none; }
 .expert-dependencies { display: flex; flex-direction: column; height: 100%; min-width: 0; }
-.expert-dependency-search { flex-shrink: 0; display: flex; align-items: center; position: relative; margin-bottom: 12px; }
-.expert-dependency-search > svg { position: absolute; left: 11px; pointer-events: none; color: var(--muted-foreground); }
-.expert-dependency-search input { height: 36px; padding-left: 34px; padding-right: 54px; border-radius: 8px; background: var(--background); font-size: 12px; box-shadow: none; }
-.expert-dependency-search > span { position: absolute; right: 12px; pointer-events: none; color: var(--muted-foreground); font-size: 10px; font-variant-numeric: tabular-nums; }
+.expert-dependency-search { flex-shrink: 0; margin-bottom: 12px; border-radius: 8px; background: var(--background); }
+.expert-dependency-search input { font-size: 12px; }
 .expert-dependencies-list { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .expert-dependency-row { display: flex; align-items: flex-start; gap: 10px; padding: 11px 10px; border-radius: 8px; cursor: pointer; transition: background-color 140ms ease; }
 .expert-dependency-row:hover { background: color-mix(in srgb, var(--foreground) 4%, transparent); }

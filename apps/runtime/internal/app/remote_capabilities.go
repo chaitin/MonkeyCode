@@ -74,6 +74,21 @@ func (a *App) remoteDesignAllowed(ctx context.Context) bool {
 	if !designPermissionsAllowed(ctx) {
 		return false
 	}
-	target := a.remoteCapabilityTarget("monkeyai-design")
-	return a.operations != nil && target != nil && target.Policy != nil && target.Policy.OperationServer != ""
+	entry, server := a.capabilityRegistry.Server("monkeyai-design")
+	if a.operations == nil || entry == nil || entry.Manifest.ID != "design" || !a.clients.Alive(entry.Owner) || server.Agent || server.Remote == nil {
+		return false
+	}
+	internal, command := a.capabilityRegistry.Server(server.Remote.OperationServer)
+	if internal != entry || command == nil || command.Agent || command.Remote != nil || command.RemoteRead {
+		return false
+	}
+	if required := entry.Manifest.Requires; required != nil {
+		for _, id := range required.Capabilities {
+			if a.capabilityRegistry.Get(id) == nil {
+				return false
+			}
+		}
+	}
+	state, known := a.capabilityAvailability()["design"]
+	return !known || state.Available || state.Reason == "engine_not_started"
 }

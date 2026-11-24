@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号、会话与项目状态，以及工作台壳层和页面组件。
- * [OUTPUT]: 提供 router，定义创建中对话交接页、登录守卫、独立知识库与媒体工程页面、账号连接生命周期与页面错误边界。
+ * [OUTPUT]: 提供 router，定义创建中对话交接页、登录守卫、独立知识库与媒体工程页面、账号连接生命周期与页面错误边界。旧设置链接保留显式分区，缺省时由工作台选择。
  * [POS]: app 的路由装配层；账号切换时重置会话和项目，再连接对应运行时；知识库路由仅访问账号代理，不初始化会话执行连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,7 +29,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 // 登录后的公共层：按当前账号连接运行时。账号一变，主进程会重启运行时，前端这边重建连接和会话列表。
-// 每个工作台页面维护自己的执行连接；应用设置由本机页面承载。
+// 每个工作台页面维护自己的执行连接，设备配置沿用该连接。
 function Authed() {
   const accountId = useAuth((s) => s.account?.id)
   const serverUrl = useAuth((s) => s.account?.server.url)
@@ -59,7 +59,7 @@ function GuestOnly({ children }: { children: ReactNode }) {
 // 兼容原来的设置链接；直接访问时在首页上打开对应分区的弹窗。
 function SettingsRedirect() {
   const { section } = useParams()
-  const id = SETTINGS_SECTIONS.find((s) => s.id === section)?.id ?? 'account'
+  const id = SETTINGS_SECTIONS.find((s) => s.id === section)?.id ?? ''
   return <Navigate to={`/?settings=${id}`} replace />
 }
 

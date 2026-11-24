@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实画布状态、React DOM、账号订阅替身和可控媒体任务。
- * [OUTPUT]: 验证不同容器与会话的任务锁互不影响；生成中的图片不把标注画在点阵上面。
+ * [OUTPUT]: 验证整图设备的文件导入边界及不同容器与会话的任务锁；生成中的图片不把标注画在点阵上面。
  * [POS]: 画布并发操作回归；媒体输入直接提供 Blob，宿主显式提供本机设备目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,7 +40,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, imagesOnly = false) {
   const dom = createMarkdownDom()
   const previousReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader')
   Object.defineProperty(globalThis, 'FileReader', { configurable: true, value: window.FileReader })
@@ -84,7 +84,11 @@ async function fixture(t: TestContext) {
       throw new Error(`Unexpected call: ${name}`)
     } },
     '@/services/acp': { onConnection: () => () => {}, connect: async () => ({ request: async (_name: string, input: any) => ({ url: input.path, kind: 'unavailable', reason: 'unsupported' }) }) },
-    '@/services/host': { windowTarget: () => undefined, host: { kind: 'web', platform: 'linux' } },
+    ...(imagesOnly ? { '@/services/acp/capability-writes': { clientCapabilityWrites: {
+      imageOnly: () => true, available: () => true, catalogAvailable: () => true, supportsTool: (tool: string) => tool === 'canvas_import_image',
+      subscribe: () => () => {},
+    } } } : {}),
+    '@/services/host': { windowTarget: () => imagesOnly ? { transport: 'relay' } : undefined, host: { kind: 'web', platform: 'linux' } },
     '@/entities/account/store': { useAuth: Object.assign((selector: (state: { account: null }) => unknown) => selector({ account: null }), { getState: () => ({ account: null }) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     'sonner': { toast: { success() {}, error() {}, info() {} } },
@@ -96,7 +100,7 @@ async function fixture(t: TestContext) {
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './MediaProjectExportStatus': { MediaProjectExportStatus: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts() {} },
-    './media-project-canvas-export': { withCanvasMediaFile: async (_sessionId: string, _file: File, _mime: string, _signal: AbortSignal, commit: (id: string) => Promise<unknown>) => commit('upload') },
+    './media-project-canvas-export': { withCanvasMediaFile: async (_tool: string, _sessionId: string, _file: File, _mime: string, _signal: AbortSignal, commit: (id: string) => Promise<unknown>) => commit('upload') },
     './audio-extraction': { extractAudioFromVideo: async (_blob: Blob, options: any) => {
       const job = deferred<any>(); audioJobs.set(options.name, job); return job.promise
     } },
@@ -316,4 +320,26 @@ test('video frame capture is isolated and a finished task does not close another
   assert.equal(f.container.querySelector('[data-frame-dialog]')?.getAttribute('data-busy'), 'true')
   await React.act(async () => f.frameJobs.get('.monkeyai/design/canvas/assets/videos/b.mp4')!.reject(new Error('second failed')))
   assert.equal(f.container.querySelector('[data-frame-dialog]')?.getAttribute('data-busy'), 'false')
+})
+
+test('整图设备混合拖入音视频和图片时，仅图片进入读取和导入路径', async t => {
+  const f = await fixture(t, true)
+  const createElement = document.createElement.bind(document)
+  const media: string[] = []
+  t.mock.method(document, 'createElement', (tag: string, options?: ElementCreationOptions) => {
+    if (tag === 'video' || tag === 'audio') media.push(tag)
+    return createElement(tag, options)
+  })
+  const files = [new window.File(['video'], 'v.mp4', { type: 'video/mp4' }), new window.File(['audio'], 'a.wav', { type: 'audio/wav' }), new window.File(['image'], 'i.png', { type: 'image/png' })]
+  const event = new window.MouseEvent('drop', { bubbles: true, clientX: 300, clientY: 400 })
+  Object.defineProperty(event, 'dataTransfer', { value: { files, getData: () => '' } })
+  await React.act(async () => {
+    f.viewport.dispatchEvent(event)
+    for (let i = 0; i < 100 && !f.useDesignCanvas.getState().documents.s.nodes.some((node: CanvasNode) => node.id === 'output-1'); i++) {
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+  })
+  assert.deepEqual(media, [])
+  assert.deepEqual(f.errors.map(error => (error as Error).message), ['design_tool_unavailable', 'design_tool_unavailable'])
+  assert.deepEqual(f.useDesignCanvas.getState().documents.s.nodes.filter((node: CanvasNode) => node.id.startsWith('output-')).map((node: CanvasNode) => node.type), ['image'])
 })

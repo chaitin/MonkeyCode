@@ -1,12 +1,13 @@
-/** Fit height follows changing content; native and custom hosts own their safe areas once. */
+/** Fit height follows changing content; native sheets keep a visual bottom gap, custom hosts own their safe areas; list backgrounds fill the iOS safe area. */
 import React from 'react';
-import { Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { Dimensions, Platform, ScrollView, StyleSheet, Text } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { SheetContent } from '../src/components/SheetContent';
 import { ModelSheet } from '../src/components/ModelSheet';
 import { DeviceSheet } from '../src/components/DeviceSheet';
 import { SheetHeightContext } from '../src/ui/sheet-height';
+import { NATIVE_SHEET_TOP_INSET } from '../src/ui/sheet-geometry';
 import { SheetCloseButton } from '../src/components/SheetControls';
 jest.mock('../src/store/devices', () => ({
   useDevices: () => ({ devices: [] }),
@@ -81,7 +82,7 @@ it('reports the full natural height to custom hosts so they can constrain indepe
   await measure(5000);
   expect(report).toHaveBeenLastCalledWith(5080);
 });
-it('does not add the iOS home-indicator inset twice', async () => {
+it('keeps a visual gap above the iOS sheet bottom without adding the home-indicator inset twice', async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   const view = (custom: boolean) => (
     <SafeAreaInsetsContext.Provider
@@ -101,12 +102,20 @@ it('does not add the iOS home-indicator inset twice', async () => {
     </SafeAreaInsetsContext.Provider>
   );
   await mount(view(false));
+  const nativePanel = StyleSheet.flatten(host('sheet').props.style);
+  // 顶部让给系统拖拽条的 16pt 必须从可用高度里扣掉，否则面板会高过 sheet。
+  expect(nativePanel.maxHeight).toBe(
+    Dimensions.get('window').height - 62 - 34 - 32 - NATIVE_SHEET_TOP_INSET,
+  );
   expect(
     StyleSheet.flatten(
       tree.root.findByType(ScrollView).props.contentContainerStyle,
     ).paddingBottom,
-  ).toBe(0);
+  ).toBe(16);
   await act(async () => tree.update(view(true)));
+  expect(StyleSheet.flatten(host('sheet').props.style).maxHeight).toBe(
+    Dimensions.get('window').height - 62 - 34 - 32,
+  );
   expect(
     StyleSheet.flatten(
       tree.root.findByType(ScrollView).props.contentContainerStyle,
@@ -128,7 +137,8 @@ it('keeps the title above the list: header never shrinks, list is clipped by its
   const header = host('sheet-header');
   const headerStyle = StyleSheet.flatten(header.props.style);
   expect(headerStyle.flexShrink).toBe(0);
-  expect(headerStyle.zIndex).toBe(1);
+  // 加 zIndex 会让原生把 scrollHost 排到第一个子视图，触发 ScrollView frame 修正。
+  expect(headerStyle.zIndex).toBeUndefined();
 
   const scroll = tree.root.findByType(ScrollView);
   const hostView = scroll.parent!;
@@ -143,6 +153,31 @@ it('keeps the title above the list: header never shrinks, list is clipped by its
   expect(children).toHaveLength(2);
   expect(children[0].props.testID).toBe('sheet-header');
   expect(StyleSheet.flatten(children[1].props.style).overflow).toBe('hidden');
+});
+it('extends the scroll viewport without increasing the native detent', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  await mount(
+    <SafeAreaInsetsContext.Provider
+      value={{ top: 62, bottom: 34, left: 0, right: 0 }}
+    >
+      <SheetContent
+        testID="sheet"
+        title="标题"
+        description="说明"
+        scrollToBottomEdge
+        closeTestID="close"
+        onClose={jest.fn()}
+      >
+        <Text>内容</Text>
+      </SheetContent>
+    </SafeAreaInsetsContext.Provider>,
+  );
+  await measure(5000);
+  const panel = StyleSheet.flatten(host('sheet').props.style);
+  expect(panel.height).toBe(Dimensions.get('window').height - 62 - 32 - NATIVE_SHEET_TOP_INSET);
+  expect(panel.height + panel.marginBottom).toBe(panel.height - 34);
+  expect(StyleSheet.flatten(tree.root.findByType(ScrollView).props.contentContainerStyle).paddingBottom).toBe(50);
+  expect(host('sheet-bottom-fill')).toBeUndefined();
 });
 it('adds one extra spacing step above the title and below the body on Android', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');

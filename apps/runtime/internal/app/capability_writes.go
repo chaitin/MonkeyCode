@@ -1,5 +1,5 @@
 // [INPUT]: 依赖逐工具策略、同注册者内部 MCP、持久操作、完成上传槽位及可信访问身份。
-// [OUTPUT]: 经标准 MCP tools/call 持久受理并立即返回操作记录，结果沿已有查询读取。
+// [OUTPUT]: 经标准 MCP tools/call 持久受理并立即返回操作记录，结果沿已有查询读取，保留提供方确认的生成前失败。
 // [POS]: 设计命令数据入口；不将控制端提供的会话头或目标交给能力进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -345,8 +345,18 @@ func invokeCapabilityCommand(ctx context.Context, server capability.MCPServer, b
 		if len(reply.Result.Content) > 0 && len(reply.Result.Content[0].Text) <= 1024 {
 			reason = reply.Result.Content[0].Text
 		}
-		if failure, ok := reply.Result.Structured.Result.(map[string]any); ok && (failure["reason"] == "canvas_revision_conflict" || failure["reason"] == "design_state_revision_conflict") {
-			return nil, jsonrpc.InvalidParamsData(failure)
+		if failure, ok := reply.Result.Structured.Result.(map[string]any); ok {
+			switch failure["reason"] {
+			case "canvas_revision_conflict", "design_state_revision_conflict":
+				return nil, jsonrpc.InvalidParamsData(failure)
+			case "media_model_not_configured":
+				if failure["submitted"] == false {
+					return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "media_model_not_configured", "submitted": false})
+				}
+			}
+			if failure["error"] == "image_processing_unavailable" && failure["submitted"] == false && failure["task_id"] == nil && failure["source_path"] == nil {
+				return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "image_processing_unavailable", "imageFailure": failure})
+			}
 		}
 		return nil, errors.Join(operation.ErrUnknown, jsonrpc.InvalidRequest(reason))
 	}

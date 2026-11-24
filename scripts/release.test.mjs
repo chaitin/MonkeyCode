@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖临时的 origin 裸仓库、main 工作区与版本规则。
- * [OUTPUT]: 验证一键发版的日志模板、Web 检查顺序与失败时不修改版本、版本提交、tag、推送，以及对脏工作区、非 main、落后主干的拦截。
+ * [INPUT]: 依赖临时 origin、main 工作区、真实 Git 子模块和两份生成的模型表。
+ * [OUTPUT]: 验证日志模板和发版顺序；模型表过期或 Web 检查失败时，版本、提交与 tag 保持原状。
  * [POS]: 发版准备回归；版本号、日志和 tag 的一致性由脚本保证，不靠手工。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { NOTES_TEMPLATE, notesReady, prepareRelease } from './release.mjs'
+import { ENGINE_MODEL_COPIES, checkPinnedEngineModels, syncEngineModels } from './engine-models.mjs'
 
 const git = (cwd, args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', '-c', 'protocol.file.allow=always', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const at = text => new Date(`${text}T10:00:00+08:00`)
@@ -24,6 +25,16 @@ function fixture(t) {
   const root = join(temporary, 'work')
   git(temporary, ['clone', '-q', origin, root])
   git(root, ['checkout', '-q', '-b', 'main'])
+  const engine = join(temporary, 'engine')
+  mkdirSync(join(engine, 'internal/provider'), { recursive: true })
+  git(engine, ['init', '-q'])
+  writeFileSync(join(engine, 'go.mod'), 'module example.com/engine\n')
+  writeFileSync(join(engine, 'internal/provider/models.json'), '{"model:test":{"max_output":1024}}\n')
+  git(engine, ['add', '.'])
+  git(engine, ['commit', '-qm', 'fixture engine'])
+  git(root, ['submodule', 'add', '-q', engine, 'vendor/ohmyagent'])
+  for (const copy of ENGINE_MODEL_COPIES) mkdirSync(join(root, copy, '..'), { recursive: true })
+  syncEngineModels(engine, root, git(engine, ['rev-parse', 'HEAD']))
   mkdirSync(join(root, 'apps/desktop'), { recursive: true })
   mkdirSync(join(root, 'release-notes/mobile'), { recursive: true })
   writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ name: '@monkeyai/desktop', version: '26.910.4' }, null, 2) + '\n')
@@ -41,6 +52,45 @@ test('release notes must be filled in: blank, template or an empty bullet are no
   assert.equal(notesReady(NOTES_TEMPLATE), false)
   assert.equal(notesReady('### 新增\n\n- 支持导出。\n\n### 修复\n\n- \n'), false)
   assert.equal(notesReady('### 新增\n\n- 支持导出。\n'), true)
+})
+
+test('两份模型表相同但都落后于锁定引擎时，在 Web 检查、升版本和打 tag 之前只读拒绝', t => {
+  const { root, origin, run } = fixture(t)
+  const current = readFileSync(join(root, ENGINE_MODEL_COPIES[0]), 'utf8')
+  const stale = JSON.stringify({ ...JSON.parse(current), revision: 'old' }, null, 2) + '\n'
+  for (const copy of ENGINE_MODEL_COPIES) writeFileSync(join(root, copy), stale)
+  git(root, ['commit', '-qam', '过期模型表'])
+  git(root, ['push', '-q', 'origin', 'main'])
+  const head = git(root, ['rev-parse', 'HEAD'])
+  writeFileSync(join(root, 'release-notes/26.912.1.md'), '- 桌面说明。\n')
+  writeFileSync(join(root, 'release-notes/mobile/26.912.1.md'), '')
+  assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-12'), push: true }), error => {
+    for (const copy of ENGINE_MODEL_COPIES) assert.ok(error.message.includes(copy))
+    assert.match(error.message, /pnpm engine/)
+    return true
+  })
+  assert.equal(run.mock.callCount(), 0)
+  assert.equal(JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'))).version, '26.910.4')
+  for (const repo of [root, origin]) {
+    assert.equal(git(repo, ['rev-parse', 'main']), head)
+    assert.equal(git(repo, ['tag', '--list', 'v26.912.1']), '')
+  }
+  for (const copy of ENGINE_MODEL_COPIES) assert.equal(readFileSync(join(root, copy), 'utf8'), stale)
+})
+
+test('只读检查核对模型内容，接受 CRLF 并指出缺失的副本', t => {
+  const { root } = fixture(t)
+  const [protocol, runtime] = ENGINE_MODEL_COPIES.map(copy => join(root, copy))
+  const current = readFileSync(protocol, 'utf8')
+  const crlf = current.replaceAll('\n', '\r\n')
+  writeFileSync(protocol, crlf)
+  assert.equal(checkPinnedEngineModels(root), JSON.parse(current).revision)
+  assert.equal(readFileSync(protocol, 'utf8'), crlf)
+  writeFileSync(runtime, current.replace('1024', '2048'))
+  assert.throws(() => checkPinnedEngineModels(root), /apps\/runtime\/internal\/models\/engine-models\.json/)
+  rmSync(runtime)
+  assert.throws(() => checkPinnedEngineModels(root), /apps\/runtime\/internal\/models\/engine-models\.json/)
+  assert.equal(existsSync(runtime), false)
 })
 
 test('移动端日志结构必须在打 tag 前校验，不支持的内容不能推迟到 CI 才失败', t => {

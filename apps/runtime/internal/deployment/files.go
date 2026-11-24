@@ -137,7 +137,8 @@ func (m *Manager) readRecord() (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	var record Record
+	// UID/GID 0 对 root 是有效值。缺失或 null 的字段仍须拒绝。
+	record := Record{Account: Account{UID: -1, GID: -1}}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&record) != nil || decoder.Decode(new(any)) != io.EOF {

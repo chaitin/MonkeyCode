@@ -19,7 +19,8 @@
 - `ui-scale.ts`：在实际承载工作台、浏览器和 HTML/Office 预览的 WebContents 上恢复并同步界面缩放；仅使用 Electron 22 已有接口，导航重新应用、销毁释放监听。HTML 离屏导出使用独立 session，防止同源缩放影响产物尺寸；菜单缩放与设置共用偏好。
 
 - `os-info.ts`：读取并缓存系统名称、系统版本和设备名；鸿蒙版本来自随包 deviceinfo 原生模块，供登记与诊断共用。
-- `runtime-env.ts`：仅鸿蒙启动子进程时补充 shell 环境，普通平台继承现有环境。
+- `runtime-env.ts`：仅鸿蒙启动子进程时补充 shell 环境，并把调用方解析好的服务端地址并进子进程环境；普通平台继承现有环境。
+- `server-addresses.ts`：鸿蒙上组装子进程的解析环境，两级措施一起下发——`netdns.node` 读出系统实际在用的 DNS 服务器（`MONKEYAI_DNS_SERVER`，根本解法），再用 Chromium 的解析器（node:dns 兜底）解析服务端主机名（`MONKEYAI_SERVER_ADDRS`，DNS 也不通时的兜底）。地址按 60 秒缓存、IPv4 优先；读写任一环失败都只少一个变量，子进程保持原有行为。
 - `runtime-installer.ts`：设备页按目标 Linux x64/arm64 下载，核对账号和主 frame；仅服务器能力发现使用当前账号 CA，发行清单与下载沿用系统验证；校验文件后按实际保存名返回离线命令，失败使用共享错误码。
 - `runtime-installer-release.ts`：按所选架构核验平台索引、签名和版本产物；两类安装命令均检查目标 Linux 架构，共用 root 直接执行与普通用户 sudo 分支；在线命令绑定摘要，离线命令使用宿主给出的文件名并从标准输入计算摘要。
 - `ohos-file-access.ts`：鸿蒙 picker 返回后固定目录授权；本机 runtime 就绪后恢复项目与会话目录授权。
@@ -94,7 +95,7 @@
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
 - `runtime-bin.ts`：定位 runtime、引擎、Office 预览及 DPAPI 程序；安装版从 Resources/bin/ 读取，鸿蒙使用固定 libs/arm64 目录；开发版从 resources/bin/<os>-<arch>/ 读取且允许环境变量覆盖。
 - `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
-- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾），按 PID 记录启动和退出，等待 ready 达 20 秒时记录 stderr 静默时长、页面端点、控制端账号业务代理与原生传输作用域；runtimeReasonError 把 runtime 信封里的原因码转成 Error 以便跨 IPC；按固定目标换票，握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。本机远程状态不依赖窗口读取，连接恢复后重读；按请求序号、账号与进程丢弃迟到结果，停止和换账号先用 null 通知主进程清理资源，此信号不要求页面重查。
+- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾），按 PID 记录启动和退出，等待 ready 达 20 秒时记录 stderr 静默时长、页面端点、控制端账号业务代理与原生传输作用域；runtimeReasonError 把 runtime 信封里的原因码转成 Error 以便跨 IPC；按固定目标换票，票据池处理续期错误后将原因码传给页面；握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。本机远程状态不依赖窗口读取，连接恢复后重读；按请求序号、账号与进程丢弃迟到结果，停止和换账号先用 null 通知主进程清理资源，此信号不要求页面重查。
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话；剪贴板兼容同步/异步返回，实际完成后才提示复制成功，异步失败仍保留手动指引。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：系统通知绑定工作台；同名会话跨设备互不替换，点击显示原工作台，页面关闭或重载回收提醒。已读状态不在这里维护：它属于执行设备的会话 meta，由各客户端自己上报并在会话摘要里共享。

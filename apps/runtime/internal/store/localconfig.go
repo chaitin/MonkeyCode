@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
 // [OUTPUT]: 提供 LocalConfig、各用途的默认模型、独立的摘要展示和默认关闭的生成偏好、资源路径与 MCP 配置校验函数；资源偏好校验交给 resource_preferences，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
-// [POS]: runtime 的本机配置读写边界，逐段引用草稿限定原会话；串行保存执行偏好与草稿，读取时保留默认知识库并迁移旧连接器键；加密本机 MCP 凭据，明确选择立即记为默认绑定，建会话只初始化缺省绑定，换凭证清除该连接器的工具选择。
+// [POS]: runtime 的本机配置读写边界，逐段引用草稿限定原会话；在锁内合并单项资源默认值，串行保存执行偏好与草稿，读取时保留默认知识库并迁移旧连接器键；加密本机 MCP 凭据，明确选择立即记为默认绑定，建会话只初始化缺省绑定，换凭证清除该连接器的工具选择。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -286,6 +287,35 @@ func (l *LocalConfig) SetResourcePreferences(value ResourcePreferences) (Resourc
 		return ResourcePreferences{}, err
 	}
 	return clean, l.patch(map[string]any{"resources": clean, "skillSelectionVersion": 2})
+}
+
+// ChangeDefaultResource 在同一把锁内读取、合并和保存；返回实际前后值供技能准备使用。
+func (l *LocalConfig) ChangeDefaultResource(change PreferenceChange) (ResourcePreferences, ResourcePreferences, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	previous, _ := MigratePreferences(l.storedResourcePreferences(), l.catalogConnectorIDs())
+	switch change.Kind {
+	case "resource", "builtin_tool", "mcp_tool":
+	case "knowledge_base":
+		id, err := ResourceID(change.ID)
+		if err != nil || change.Enabled == nil {
+			return previous, previous, errors.New("Invalid knowledge base choice")
+		}
+		ids := slices.Clone(previous.KnowledgeBaseIDs)
+		if index := slices.Index(ids, id); index >= 0 && !*change.Enabled {
+			ids = slices.Delete(ids, index, index+1)
+		} else if index < 0 && *change.Enabled {
+			ids = append(ids, id)
+		}
+		change = PreferenceChange{Kind: "knowledge_selection", IDs: ids}
+	default:
+		return previous, previous, errors.New("Invalid default resource choice kind")
+	}
+	next, err := ChangeResourcePreferences(previous, change)
+	if err != nil {
+		return previous, previous, err
+	}
+	return previous, next, l.patch(map[string]any{"resources": next, "skillSelectionVersion": 2})
 }
 
 // RememberConnectorBindings 记住用户明确选择的凭证，作为之后新会话的默认绑定；

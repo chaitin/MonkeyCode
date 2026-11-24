@@ -2,7 +2,7 @@
 
 状态：2026-10-20 已接通源码中的设备码登录、安装状态根、前台运行、状态查询与退出。运行机器不需要 Electron。真实子进程、测试中转与匹配引擎已验证登录、发布、会话创建、消息执行、持久回复及重启；模型 HTTP 使用替身。
 
-Linux x64 和 ARM64 均支持内嵌 OMA 的单文件、setup/uninstall 和 systemd 安装。2026-10-24 本轮扩展无 systemd 时的 manual 安装及前台 run，契约见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)，新增测试结果以联调记录为准。正式签名频道尚未发布。使用日常用户执行 `sudo ./monkeyai-runtime-<version>-linux-x64 setup --server <地址>`；root 直接安装时加 `--run-as <Linux 用户名>`。本文保留跨平台开发 CLI，不代表各平台都提供了系统安装器。
+Linux x64 和 ARM64 均支持内嵌 OMA 与整图设计组件的单文件、setup/uninstall 和 systemd 安装。2026-10-24 本轮扩展无 systemd 时的 manual 安装及前台 run，契约见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)，新增测试结果以联调记录为准。正式签名频道尚未发布。首次安装时，root 可直接执行 `./monkeyai-runtime-<version>-linux-x64 setup --server <地址>`，任务以 root 运行。普通用户在同一命令前加 `sudo`，任务使用该用户的权限。本文保留跨平台开发 CLI，不代表各平台都提供了系统安装器。
 
 卸载执行 `sudo monkeyai-runtime uninstall`，保留身份和会话。systemd 模式自动停服；manual 模式须先停止前台进程及外部监督器，运行中返回 busy。需要彻底删除本地授权、会话和安装配置时，执行 `sudo monkeyai-runtime uninstall --purge --yes`；用户主目录与外部工作区保留。进程上线后，可在 Desktop 添加设备弹窗粘贴安装终端返回的设备 ID，直接定位并打开。
 
@@ -18,13 +18,15 @@ Linux x64 和 ARM64 均支持内嵌 OMA 的单文件、setup/uninstall 和 syste
 pnpm package:runtime --development --arch arm64
 ```
 
-产物位于 `dist/runtime/linux/arm64/monkeyai-runtime-<version>-linux-arm64`，已经包含 OMA。将它传到 Linux ARM64 服务器，按实际文件名执行 `sudo ./monkeyai-runtime-<version>-linux-arm64 setup --server <服务端地址>`，按设备码提示在浏览器确认。x64 使用 `--arch x64`（默认值），产物进入独立的 `linux/x64/` 目录。管理员可用 `sudo monkeyai-runtime status` 查询。下文的 `./monkeyai-runtime` 表示本地重命名后的安装文件或源码构建入口；系统安装后的命令名仍是 `monkeyai-runtime`。开发产物不能进入正式频道；正式发布配置见 [BUILDING.md](BUILDING.md#独立-runtime-单文件发行)。
+产物位于 `dist/runtime/linux/arm64/monkeyai-runtime-<version>-linux-arm64`，已经包含 OMA、Node 和整图设计组件。将它传到 Linux ARM64 服务器，按实际文件名执行 `sudo ./monkeyai-runtime-<version>-linux-arm64 setup --server <服务端地址>`，按设备码提示在浏览器确认。x64 使用 `--arch x64`（默认值），产物进入独立的 `linux/x64/` 目录。管理员可用 `sudo monkeyai-runtime status` 查询。下文的 `./monkeyai-runtime` 表示本地重命名后的安装文件或源码构建入口；系统安装后的命令名仍是 `monkeyai-runtime`。开发产物不能进入正式频道；正式发布配置见 [BUILDING.md](BUILDING.md#独立-runtime-单文件发行)。
+
+若默认目录已有同架构签名索引，开发构建须另选输出目录。构建与验收参数见 [BUILDING.md](BUILDING.md#独立-runtime-单文件发行)。
 
 `pnpm test:runtime-install --arch arm64` 分别在隔离 systemd 容器和普通无 systemd 容器中验证安装、执行和维护；manual 额外核验前台 run，控制面及模型使用替身。它不会安装到开发者的宿主机。
 
 ### 0.1 有无 systemd 的区别
 
-首次 setup 检测环境，并把 `serviceMode` 保存为 `systemd` 或 `manual`。两种模式都使用 `/opt/monkeyai-runtime`、`/etc/monkeyai-runtime`、`/var/lib/monkeyai-runtime` 和 `/usr/local/bin/monkeyai-runtime`，需要管理员权限；日常用户通过 sudo 调用，root 可直接调用。manual 不表示用户目录安装。运行任务的身份都是安装记录中的日常 Linux 用户。
+首次 setup 检测环境，并把 `serviceMode` 保存为 `systemd` 或 `manual`。两种模式都使用 `/opt/monkeyai-runtime`、`/etc/monkeyai-runtime`、`/var/lib/monkeyai-runtime` 和 `/usr/local/bin/monkeyai-runtime`，需要管理员权限；日常用户通过 sudo 调用，root 可直接调用。manual 不表示用户目录安装。两种模式均使用安装记录中的 Linux 账号执行任务。
 
 已有安装继续使用记录的模式。systemd 暂时不可用时报告错误，不自动转为 manual；manual 环境后来出现 systemd，也不自动登记服务。
 
@@ -68,7 +70,7 @@ Win7 不能使用普通 Windows 构建。兼容工具链与 WinPTY 随附资源�
 
 ## 2. 登录
 
-服务端须声明设备授权入口、device code grant、`device_grant` 和 `runtime_relay`。客户端 `monkeyai-runtime` 必须请求并获批 `device:bind` 和 `device:publish`。发现声明旧上报权限 `session:report` 时才兼容申请它，回执可省略该项。缺少必需权限、返回未请求的权限或重复权限都会导致登录失败。HTTP/HTTPS 跟随 `--server`。
+服务端须声明设备授权入口、device code grant、`device_grant` 和 `runtime_relay`。客户端 `monkeyai-runtime` 为兼容旧服务端请求 `device:bind` 和 `device:publish`，发现声明 `session:report` 时一并请求。登录回执核对服务器、机器、授权 ID 和账号。回执中的 `scope` 是可选记录，允许服务端返回固定能力集合。HTTP/HTTPS 跟随 `--server`。
 
 以下命令在程序所在目录执行。115 地址仅用于现有联调环境：
 
@@ -102,9 +104,9 @@ Win7 不能使用普通 Windows 构建。兼容工具链与 WinPTY 随附资源�
 
 独立模式仍使用原有设备证明、双通道中转、ACP、文件和终端协议。握手声明 `deployment_mode=standalone`，发布能力要求 `device_grant`，不要求 `desktop_managed`。
 
-仅 runtime 与引擎随此流程启动。浏览器、设计等能力须由目标机器实际提供；不能借用控制端的能力。终端是否可用还取决于目标平台及中转的 `terminal_ws` 声明。
+Linux 单文件随包提供匹配架构的整图设计组件。serve 启动时在私有状态根准备本版组件，通过私有管道启动并监督设计进程。设计进程故障时普通会话仍可使用原有引擎。浏览器等其他能力由目标机器提供。终端是否可用还取决于目标平台及中转的 `terminal_ws` 声明。
 
-Linux 单文件的 setup 默认选择 sudo 发起者，管理员也可用 `--run-as <Linux 用户名>` 指定已有用户。login、systemd 服务与 manual 的 run 使用该用户的 HOME、登录 shell 与附加组；共用状态根并保持锁互斥。安装器不创建系统账号，不迁移旧专用账号的数据。系统安装用户直接使用第 0.1 节的入口；本节带显式路径的 serve 用于开发。macOS／Windows 的手动 CLI 不等于提供了原生系统服务，不能把现有 serve 直接登记为 Windows 服务。
+首次 setup 默认使用 sudo 发起者，直接以 root 安装时默认使用 root。管理员可用 `--run-as <Linux 用户名>` 指定已有用户。重装沿用安装记录中的账号。login、systemd 服务与 manual 的 run 使用该用户的 HOME、登录 shell 与附加组；共用状态根并保持锁互斥。安装器不创建系统账号，不迁移旧专用账号的数据。系统安装用户直接使用第 0.1 节的入口；本节带显式路径的 serve 用于开发。macOS／Windows 的手动 CLI 不等于提供了原生系统服务，不能把现有 serve 直接登记为 Windows 服务。
 
 ## 4. 状态与退出
 

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖单文件产物、Docker、Go 测试与含 bash/tcsh 的隔离 Linux 镜像。
- * [OUTPUT]: 按 --arch 在对应 Linux 容器验证 bash/tcsh 的 systemd 生命周期、手动启动、维护互斥和升级卸载。
+ * [OUTPUT]: 按 --arch 在对应 Linux 容器验证 bash/tcsh 的 systemd 生命周期、手动启动、维护互斥和升级卸载。跨架构仿真单独计算整组验收时限。
  * [POS]: 安装发布门禁；只复制测试程序和发行物，不挂载工作区或宿主数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,7 +30,10 @@ const manifest = createRuntimeRelease({ version, runtimeRevision: 'node-fixture-
 writeFileSync(vector, JSON.stringify({ envelope: signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' })), publicKey: publicKey.export({ type: 'spki', format: 'pem' }), sha256: manifest.artifacts[0].sha256 }))
 const image = `monkeyai-runtime-systemd:test-${arch}`
 const platform = `linux/${goarch}`
-const docker = args => execFileSync('docker', args, { cwd: project, stdio: 'inherit', timeout: 600_000 })
+// 同一测试进程会执行多轮完整安装和升级，仿真时复制和校验整个发行包更慢。
+const lifecycleMinutes = arch === process.arch ? 5 : 15
+const lifecycleTimeout = `-test.timeout=${lifecycleMinutes}m`
+const docker = (args, timeout = 600_000) => execFileSync('docker', args, { cwd: project, stdio: 'inherit', timeout })
 docker(['build', '--platform', platform, '-t', image, '-f', 'scripts/fixtures/runtime-systemd.Dockerfile', 'scripts/fixtures'])
 // 每种默认 shell 使用全新容器，完整生命周期不能复用上一轮的账号、安装记录或状态。
 for (const shell of ['/bin/bash', '/bin/tcsh']) {
@@ -45,7 +48,7 @@ for (const shell of ['/bin/bash', '/bin/tcsh']) {
     docker(['cp', vector, `${container}:/opt/release-vector.json`])
     docker(['exec', '-e', 'MONKEYAI_TEST_RELEASE_VECTOR=/opt/release-vector.json', container, '/opt/distribution.test', '-test.v', '-test.timeout=1m'])
     docker(['exec', container, '/opt/deployment.test', '-test.v', '-test.timeout=1m'])
-    docker(['exec', '-e', 'MONKEYAI_TEST_SYSTEMD=isolated-container', '-e', 'MONKEYAI_TEST_SYSTEMD_INSTALLER=/opt/installer', '-e', `MONKEYAI_TEST_SYSTEMD_SHELL=${shell}`, container, '/opt/systemd.test', '-test.run=^(TestStandaloneSystemdInstallation|TestStandaloneWaitsForDeviceBinding)$', '-test.v', '-test.timeout=5m'])
+    docker(['exec', '-e', 'MONKEYAI_TEST_SYSTEMD=isolated-container', '-e', 'MONKEYAI_TEST_SYSTEMD_INSTALLER=/opt/installer', '-e', `MONKEYAI_TEST_SYSTEMD_SHELL=${shell}`, container, '/opt/systemd.test', '-test.run=^(TestStandaloneSystemdInstallation|TestStandaloneWaitsForDeviceBinding)$', '-test.v', lifecycleTimeout], (lifecycleMinutes + 1) * 60_000)
     const read = args => execFileSync('docker', ['exec', container, ...args], { encoding: 'utf8', timeout: 15000 })
     const status = () => JSON.parse(read(['/usr/local/bin/monkeyai-runtime', 'status']))
     const before = status()
@@ -83,7 +86,7 @@ try {
   docker(['run', '-d', '--name', manualContainer, '--platform', platform, '--tmpfs', '/run', '--cap-add=SYS_PTRACE', '--entrypoint', '/bin/sleep', image, 'infinity'])
   docker(['cp', artifact, `${manualContainer}:/opt/installer`])
   docker(['cp', binary, `${manualContainer}:/opt/manual.test`])
-  docker(['exec', '-e', 'MONKEYAI_TEST_MANUAL_INSTALL=isolated-container', '-e', 'MONKEYAI_TEST_MANUAL_INSTALLER=/opt/installer', manualContainer, '/opt/manual.test', '-test.run=^TestStandaloneManualInstallation$', '-test.v', '-test.timeout=5m'])
+  docker(['exec', '-e', 'MONKEYAI_TEST_MANUAL_INSTALL=isolated-container', '-e', 'MONKEYAI_TEST_MANUAL_INSTALLER=/opt/installer', manualContainer, '/opt/manual.test', '-test.run=^TestStandaloneManualInstallation$', '-test.v', lifecycleTimeout], (lifecycleMinutes + 1) * 60_000)
   console.log('[runtime-install] manual mode preserved authorization and sessions without invoking systemctl')
 } finally {
   docker(['rm', '-f', manualContainer])

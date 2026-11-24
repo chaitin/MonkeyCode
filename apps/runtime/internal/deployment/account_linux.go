@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖 sudo 调用者、getent 的系统用户记录及 id 的附加组查询。
-// [OUTPUT]: 选择已有非 root 用户并校验归属；确认登录 shell 可用，安装前拒绝独立 BSD csh。
+// [OUTPUT]: 首装选择指定账号、sudo 调用者或直接登录的 root；sudo 信息残缺时拒绝推断，复核系统 UID、记录归属及登录 shell。
 // [POS]: Linux 运行身份边界；不创建、删除账号，也不迁移已有数据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -18,7 +18,8 @@ import (
 )
 
 func (*linuxSystem) Account(ctx context.Context, requested string, expected *Account) (Account, error) {
-	name, err := runUser(requested, expected, os.Getenv("SUDO_USER"), os.Getenv("SUDO_UID"))
+	caller, callerUID := installationCaller()
+	name, err := runUser(requested, expected, caller, callerUID)
 	if err != nil {
 		return Account{}, err
 	}
@@ -30,7 +31,7 @@ func (*linuxSystem) Account(ctx context.Context, requested string, expected *Acc
 	if err != nil || account.Name != name {
 		return Account{}, errors.New("service_account_unavailable")
 	}
-	if requested == "" && expected == nil && strconv.Itoa(account.UID) != os.Getenv("SUDO_UID") {
+	if requested == "" && expected == nil && strconv.Itoa(account.UID) != callerUID {
 		return Account{}, errors.New("service_account_conflict")
 	}
 	if expected != nil && account != *expected {
@@ -69,21 +70,33 @@ func checkLoginShell(shell string) error {
 	return nil
 }
 
+// 安装入口已校验有效 UID 为 0。只有完全没有 sudo 标记时才采用直接登录的身份。
+func installationCaller() (string, string) {
+	name, hasName := os.LookupEnv("SUDO_USER")
+	uid, hasUID := os.LookupEnv("SUDO_UID")
+	_, hasGID := os.LookupEnv("SUDO_GID")
+	_, hasCommand := os.LookupEnv("SUDO_COMMAND")
+	if hasName || hasUID || hasGID || hasCommand {
+		return name, uid
+	}
+	return "root", "0"
+}
+
 // 已安装时继续使用记录中的账号；sudo 的调用者不能隐式更换任务归属。
-func runUser(requested string, expected *Account, sudoUser, sudoUID string) (string, error) {
+func runUser(requested string, expected *Account, caller, callerUID string) (string, error) {
 	if expected != nil {
 		if requested != "" && requested != expected.Name {
 			return "", errors.New("service_account_conflict")
 		}
 		requested = expected.Name
 	} else if requested == "" {
-		uid, err := strconv.ParseUint(sudoUID, 10, 32)
-		if err != nil || uid == 0 || sudoUser == "" {
+		uid, err := strconv.ParseUint(callerUID, 10, 32)
+		if err != nil || caller == "" || (uid == 0) != (caller == "root") {
 			return "", errors.New("installation_run_user_required")
 		}
-		requested = sudoUser
+		requested = caller
 	}
-	if requested == "root" || !safeUser.MatchString(requested) {
+	if !safeUser.MatchString(requested) {
 		return "", errors.New("installation_run_user_required")
 	}
 	return requested, nil

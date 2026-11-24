@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { sha256 } from './mobile-release-info.mjs'
-import { publishMobileRelease, platformList, prepareCandidate, platformRelease } from './publish-mobile-release.mjs'
+import { harmonyosAppPack, publishMobileRelease, platformList, prepareCandidate, platformRelease, releaseCache } from './publish-mobile-release.mjs'
 import { createOssStore, ossConfiguration, safeRelativePath } from './mobile-oss.mjs'
 import { createServer } from 'node:http'
 import { readRemote } from './publish-mobile-release.mjs'
@@ -31,11 +31,15 @@ function fixture(t) {
       writes.push(path)
       objects.set(path, Buffer.isBuffer(input) ? input : readFileSync(input))
     },
-    async lock(action) { locks++; return action() },
+    async lock(action) { locks++; events.push('lock'); return action() },
   }
   const apk = Buffer.from('已正式签名的测试 APK 占位（本测试不伪造真实签名验证）')
   const file = join(directory, 'fixture.apk')
   writeFileSync(file, apk)
+  // 鸿蒙 App Pack 只在 --appgallery 时被 prepare 带出来，单独放一份夹具。
+  const pack = Buffer.from('已正式签名的测试 App Pack 占位')
+  const packFile = join(directory, 'MonkeyAI-26.1111.1-ohos-arm64.app')
+  writeFileSync(packFile, pack)
   // setNotes 可在 prepare 之前调用：覆盖优先于默认文案。
   const notesOverride = new Map()
   const candidate = version => ({
@@ -44,13 +48,27 @@ function fixture(t) {
     changelog: { items: notesOverride.get(version) ?? [`${version} 的 CI 日志。`] },
     android: { applicationId: 'com.chaitin.monkeyai', versionCode: versionCodeOf(version), minSdk: 24, certificateSha256: 'b'.repeat(64), artifacts: [{ abi: 'arm64-v8a', path: `apk/MonkeyAI-${version}-android-arm64.apk`, size: apk.length, sha256: sha256(apk) }] },
   })
+  const uploads = []
+  let preparedAppgallery = false
+  // 记录关键动作的先后：应用市场必须在取得 OSS 锁之前完成。
+  const events = []
   const dependencies = {
     store, environment: { OTA_PUBLIC_BASE_URL: 'https://download.example.invalid/mobile/', OTA_IOS_APP_STORE_URL: 'https://apps.apple.com/cn/app/id123456' }, log() {}, now: () => '2026-11-11T08:00:00Z',
+    // 测试不打印进度条：默认实现会往 stderr 写完成行，污染验收输出。
+    progress: () => ({ update() {}, done() {}, fail() {} }),
+    // 真实实现要连 AGC；这里只记录被上传的文件与配置。
+    uploadApp: async (target, { config }) => { events.push('appgallery'); uploads.push({ target, config }); return { fileName: target.split('/').pop(), size: pack.length, sha256: sha256(pack) } },
+    appGalleryConfig: () => ({ clientId: 'client', clientSecret: 'secret', appId: '123456789' }),
     // 真实流程里 CI 先上传候选，sync 才读得到；这里由 prepare 同步落盘，已种入的候选优先。
-    async prepare(tag) {
+    async prepare(tag, { appgallery } = {}) {
+      if (appgallery) preparedAppgallery = true
       const info = structuredClone(candidates.get(tag) ?? candidate(tag.slice(1)))
       candidates.set(tag, structuredClone(info))
-      return { info, previousTag: 'v26.1110.1', files: [{ file, artifact: info.android.artifacts[0] }], cleanup() {} }
+      return {
+        info, previousTag: 'v26.1110.1', files: [{ file, artifact: info.android.artifacts[0] }],
+        ...(appgallery ? { harmonyos: { file: packFile, name: packFile.split('/').pop(), size: pack.length, sha256: sha256(pack) } } : {}),
+        cleanup() {},
+      }
     },
     async publicRead(url) { const path = new URL(url).pathname.replace('/mobile/', ''); const bytes = objects.get(path); if (!bytes) throw new Error('公开文件不存在'); return { bytes, size: bytes.length, sha256: sha256(bytes) } },
     async listTags() { return [...candidates.keys()].map(tag => ({ tag, lastModified: '2026-11-11T08:00:00Z' })) },
@@ -65,7 +83,8 @@ function fixture(t) {
   const run = (command, options) => publishMobileRelease(command, options, dependencies)
   const json = path => JSON.parse(objects.get(path).toString())
   return {
-    run, objects, writes, json, candidate, file, directory, dependencies,
+    run, objects, writes, json, candidate, file, directory, dependencies, pack, packFile, uploads, events,
+    get preparedAppgallery() { return preparedAppgallery },
     seedCandidate, setNotes, dropCandidate,
     release: (platform = 'android') => JSON.parse(objects.get(`release-${platform}.json`).toString()),
     locks: () => locks,
@@ -335,7 +354,7 @@ for (const legacy of [false, true]) test(`WebDAV ${legacy ? '旧' : '新'}候选
     info.changelog.toTag = info.tag
   } else info.previousTag = 'v26.1110.1'
   const prepared = await prepareCandidate(info.tag, {
-    environment: { ARTIFACTS_WEBDAV: 'https://files.example.invalid/root/', OTA_ANDROID_CERT_SHA256: info.android.certificateSha256 },
+    environment: { ARTIFACTS_WEBDAV: 'https://files.example.invalid/root/', OTA_ANDROID_CERT_SHA256: info.android.certificateSha256, MONKEYAI_RELEASE_CACHE: '0' },
     inspect: () => ({ ...info.android, version: info.version, abis: ['arm64-v8a'] }),
     async read(url, options) {
       const bytes = url.endsWith('/release-entry.json') ? Buffer.from(JSON.stringify(info))
@@ -396,6 +415,35 @@ test('阿里云发布锁拒绝已启用版本控制的 bucket，并用防覆盖�
   const client = { async getBucketVersioning() { return { versionStatus: 'Enabled' } } }
   const store = createOssStore({ prefix: 'mobile', bucket: 'fixture' }, client)
   await assert.rejects(store.lock(() => {}), /版本控制/)
+})
+
+test('过期发布锁自动接管，未到期的锁拒绝抢占', async () => {
+  const objects = new Map()
+  const client = {
+    async getBucketVersioning() { return {} },
+    async get(key) { if (!objects.has(key)) throw { status: 404 }; return { content: objects.get(key), res: { headers: { etag: 'e' } } } },
+    async put(key, bytes, options) {
+      if (options.headers['x-oss-forbid-overwrite'] && objects.has(key)) throw { status: 409, code: 'FileAlreadyExists' }
+      objects.set(key, Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes))
+      return { res: { status: 200 } }
+    },
+    async delete(key) { objects.delete(key); return {} },
+  }
+  const store = createOssStore({ prefix: 'mobile', bucket: 'fixture' }, client)
+  // 未到期：必须报错，不能抢正在跑的发布
+  objects.set('mobile/.mobile-publish.lock', Buffer.from(JSON.stringify({ token: 'other', expiresAt: Date.now() + 10 * 60 * 1000 })))
+  await assert.rejects(store.lock(() => {}), /占用/)
+  assert.ok(objects.has('mobile/.mobile-publish.lock'), '未过期的锁不能被删除')
+  // 已过期：接管并正常收尾
+  objects.set('mobile/.mobile-publish.lock', Buffer.from(JSON.stringify({ token: 'crashed', expiresAt: Date.now() - 1000 })))
+  let ran = false
+  await store.lock(async () => { ran = true })
+  assert.equal(ran, true)
+  assert.equal(objects.has('mobile/.mobile-publish.lock'), false, '接管后收尾要释放锁')
+  // 内容损坏的锁按过期处理，否则一次写坏就永久锁死发布
+  objects.set('mobile/.mobile-publish.lock', Buffer.from('not json'))
+  await store.lock(async () => {})
+  assert.equal(objects.has('mobile/.mobile-publish.lock'), false)
 })
 
 test('较旧版本补标不覆盖较新 latest；中间 tag 未发布时日志仍并入下一发布版', async t => {
@@ -634,4 +682,217 @@ test('TestFlight 渠道按 --ios-channel 取链接并持久化，缺商店链接
   only.dependencies.environment.OTA_IOS_TESTFLIGHT_URL = 'https://evil.invalid/join/AbCd1234'
   await assert.rejects(only.run('alter-platforms', { version: '26.1111.1', add: 'ios', 'ios-channel': 'testflight' }), /TestFlight/)
   await assert.rejects(only.run('alter-platforms', { version: '26.1111.1', add: 'android', 'ios-channel': 'testflight' }), /--add ios/)
+})
+
+test('--appgallery 在取得 OSS 锁之前把鸿蒙 App Pack 交给应用市场', async t => {
+  const f = fixture(t)
+  await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android', appgallery: true })
+  assert.equal(f.uploads.length, 1)
+  assert.equal(f.uploads[0].target, f.packFile)
+  assert.equal(f.uploads[0].config.appId, '123456789')
+  // 上传发生在锁内工作之前：两百多兆的传输不该占着 OSS 的发布锁。
+  assert.deepEqual(f.events, ['appgallery', 'lock'])
+})
+
+test('不带 --appgallery 时既不准备也不上传 App Pack', async t => {
+  const f = fixture(t)
+  await f.run('sync', { tag: 'v26.1111.1' })
+  assert.equal(f.uploads.length, 0)
+})
+
+test('--dry-run 不调用应用市场，只提示会传哪个包', async t => {
+  const f = fixture(t)
+  const lines = []
+  f.dependencies.log = line => lines.push(String(line))
+  await f.run('sync', { tag: 'v26.1111.1', appgallery: true, 'dry-run': true })
+  assert.equal(f.uploads.length, 0)
+  assert.equal(f.writes.length, 0)
+  assert.ok(lines.some(line => /预演：跳过上传/.test(line)))
+  // 预演不该为了打印一句话去下两百多兆的包。
+  assert.equal(f.preparedAppgallery, false)
+})
+
+test('应用市场凭据缺失时在下载 App Pack 之前就失败', async t => {
+  const f = fixture(t)
+  f.dependencies.appGalleryConfig = () => { throw new Error('上传到应用市场需要 AGC_APP_ID') }
+  let prepared = 0
+  const prepare = f.dependencies.prepare
+  f.dependencies.prepare = async (...args) => { prepared += 1; return prepare(...args) }
+  await assert.rejects(f.run('sync', { tag: 'v26.1111.1', appgallery: true }), /AGC_APP_ID/)
+  assert.equal(prepared, 0, '凭据不全时不该先下两百多兆的包')
+})
+
+test('--appgallery 只能与 sync 一起使用', async t => {
+  const f = fixture(t)
+  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'android', appgallery: true }), /只能与 sync 一起使用/)
+})
+
+test('上传失败时整个 sync 中止，不写任何 OSS 快照', async t => {
+  const f = fixture(t)
+  f.dependencies.uploadApp = async () => { throw new Error('AGC 文件上传失败：HTTP 503') }
+  await assert.rejects(f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android', appgallery: true }), /AGC 文件上传失败/)
+  assert.equal(f.writes.length, 0)
+  assert.equal(f.publishedOf('v26.1111.1').length, 0)
+})
+
+test('鸿蒙 App Pack 按校验清单挑正式包并核对摘要', async t => {
+  const signed = Buffer.from('正式签名 App Pack')
+  const unsigned = Buffer.from('未签名 App Pack')
+  const directory = mkdtempSync(join(tmpdir(), 'mobile-pack-test-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const manifest = [
+    `${sha256(unsigned)}  MonkeyAI-26.1111.1-ohos-arm64-unsigned.app`,
+    `${sha256(signed)}  MonkeyAI-26.1111.1-ohos-arm64.app`,
+  ].join('\n') + '\n'
+  const server = createServer((request, response) => {
+    if (request.method === 'HEAD') {
+      const body = request.url.endsWith('.app') ? signed : Buffer.from(manifest)
+      response.writeHead(200, { 'Content-Length': String(body.length) }).end()
+      return
+    }
+    if (request.url.endsWith('SHA256SUMS-ohos-arm64.txt')) { response.end(manifest); return }
+    if (request.url.endsWith('-ohos-arm64.app')) { response.end(signed); return }
+    response.writeHead(404).end()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
+  const environment = { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/`, MONKEYAI_RELEASE_CACHE: '0' }
+  const progress = []
+  const pack = await harmonyosAppPack('v26.1111.1', {
+    environment, directory,
+    // 用真实 readRemote，顺带覆盖 HEAD 取长度与 onProgress 的接线。
+    progress: (label, total) => { progress.push({ label, total }); return { update(bytes) { progress.push(bytes) }, done() {}, fail() {} } },
+  })
+  assert.equal(pack.name, 'MonkeyAI-26.1111.1-ohos-arm64.app', '未签名包必须被跳过')
+  assert.equal(pack.sha256, sha256(signed))
+  assert.equal(pack.size, signed.length)
+  assert.equal(progress[0].total, signed.length, 'HEAD 拿到的长度用于进度条')
+  assert.equal(progress.at(-1), signed.length)
+})
+
+test('本地包缓存命中时跳过下载，摘要不符则丢弃重下', async t => {
+  // 同一 tag 常要重跑（改平台标记、补传应用市场），251 MB 的包不该每次重下。
+  const cacheRoot = mkdtempSync(join(tmpdir(), 'mobile-cache-test-'))
+  const workdir = mkdtempSync(join(tmpdir(), 'mobile-pack-test-'))
+  t.after(() => rmSync(cacheRoot, { recursive: true, force: true }))
+  t.after(() => rmSync(workdir, { recursive: true, force: true }))
+  const signed = Buffer.from('正式签名 App Pack 内容')
+  const name = 'MonkeyAI-26.1111.1-ohos-arm64.app'
+  const manifest = `${sha256(signed)}  ${name}\n`
+  let downloads = 0
+  const server = createServer((request, response) => {
+    if (request.method === 'HEAD') { response.writeHead(200, { 'Content-Length': String(signed.length) }).end(); return }
+    if (request.url.endsWith('SHA256SUMS-ohos-arm64.txt')) { response.end(manifest); return }
+    if (request.url.endsWith('.app')) { downloads++; response.end(signed); return }
+    response.writeHead(404).end()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
+  const cache = join(cacheRoot, 'cache')
+  const environment = { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/`, MONKEYAI_RELEASE_CACHE_DIR: cache }
+
+  const first = await harmonyosAppPack('v26.1111.1', { environment, directory: workdir })
+  assert.equal(first.cached, false)
+  assert.equal(downloads, 1)
+  // 包落在缓存目录，而不是被 cleanup 掉的临时目录。
+  assert.equal(first.file, join(cache, name))
+
+  // 第二次：同名的包直接复用，不再发出下载请求。
+  const second = await harmonyosAppPack('v26.1111.1', { environment, directory: workdir })
+  assert.equal(second.cached, true)
+  assert.equal(downloads, 1, '命中缓存时不应重新下载')
+  assert.equal(second.sha256, sha256(signed))
+
+  // 缓存被换掉：摘要对不上就必须重下，不能把不可信的字节交出去。
+  writeFileSync(first.file, Buffer.from('被篡改的包'))
+  const third = await harmonyosAppPack('v26.1111.1', { environment, directory: workdir })
+  assert.equal(third.cached, false)
+  assert.equal(downloads, 2)
+  assert.equal(third.sha256, sha256(signed))
+  assert.deepEqual(readFileSync(third.file), signed)
+
+  // 关掉缓存后写临时目录，不碰缓存。
+  const environmentOff = { ...environment, MONKEYAI_RELEASE_CACHE: '0' }
+  const plain = await harmonyosAppPack('v26.1111.1', { environment: environmentOff, directory: workdir })
+  assert.equal(plain.cached, false)
+  assert.equal(plain.file, join(workdir, name))
+  assert.equal(downloads, 3)
+})
+
+test('下载中断不会在缓存里留下半截包', async t => {
+  const cacheRoot = mkdtempSync(join(tmpdir(), 'mobile-cache-test-'))
+  t.after(() => rmSync(cacheRoot, { recursive: true, force: true }))
+  const signed = Buffer.from('正式签名 App Pack 内容')
+  const name = 'MonkeyAI-26.1111.1-ohos-arm64.app'
+  // 声明的长度比实际发送的多：pipeline 会因流提前结束而报错。
+  const server = createServer((request, response) => {
+    if (request.method === 'HEAD') { response.writeHead(200, { 'Content-Length': String(signed.length) }).end(); return }
+    if (request.url.endsWith('SHA256SUMS-ohos-arm64.txt')) { response.end(`${sha256(signed)}  ${name}\n`); return }
+    response.writeHead(200, { 'Content-Length': String(signed.length + 1000) })
+    response.write(signed)
+    response.destroy()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
+  const cache = join(cacheRoot, 'cache')
+  const environment = { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/`, MONKEYAI_RELEASE_CACHE_DIR: cache }
+  await assert.rejects(harmonyosAppPack('v26.1111.1', { environment, directory: cacheRoot }))
+  // .part 被删掉、正式名字没出现：下次不会把半截包当缓存命中。
+  assert.equal(existsSync(join(cache, name)), false)
+  assert.deepEqual(readdirSync(cache).filter(entry => entry.includes('.part')), [])
+})
+
+test('APK 也走同一套缓存：命中后不再下载', async t => {
+  const f = fixture(t)
+  const info = f.candidate('26.1111.1')
+  info.previousTag = 'v26.1110.1'
+  const markdown = Buffer.from('- 手机变化。\n')
+  Object.assign(info.changelog, { items: ['手机变化。'], path: '.mobile-release-info/changelog.md', sha256: sha256(markdown) })
+  const cache = mkdtempSync(join(tmpdir(), 'mobile-cache-test-'))
+  t.after(() => rmSync(cache, { recursive: true, force: true }))
+  const environment = { ARTIFACTS_WEBDAV: 'https://files.example.invalid/root/', OTA_ANDROID_CERT_SHA256: info.android.certificateSha256, MONKEYAI_RELEASE_CACHE_DIR: cache }
+  let downloads = 0
+  const read = async (url, options) => {
+    const bytes = url.endsWith('/release-entry.json') ? Buffer.from(JSON.stringify(info))
+      : url.endsWith('/changelog.md') ? markdown : readFileSync(f.file)
+    if (!url.endsWith('.apk')) return { bytes, size: bytes.length, sha256: sha256(bytes) }
+    downloads++
+    if (options.file) writeFileSync(options.file, bytes)
+    return { size: bytes.length, sha256: sha256(bytes) }
+  }
+  const options = { environment, inspect: () => ({ ...info.android, version: info.version, abis: ['arm64-v8a'] }), read }
+  const first = await prepareCandidate(info.tag, options)
+  assert.equal(downloads, 1)
+  assert.equal(first.files[0].file, join(cache, 'MonkeyAI-26.1111.1-android-arm64.apk'))
+  // APK 在 cleanup 之后仍然可用：它不在被删掉的临时目录里。
+  first.cleanup()
+  assert.ok(existsSync(first.files[0].file))
+  const second = await prepareCandidate(info.tag, options)
+  t.after(second.cleanup)
+  assert.equal(downloads, 1, '第二次同步不该重新下载同名 APK')
+  assert.equal(second.files[0].cached, true)
+})
+
+test('cache 目录解析：默认在仓库 .cache 下，环境变量可覆盖，0 表示关闭', () => {
+  assert.equal(releaseCache({}), join(resolve(import.meta.dirname, '..'), '.cache/release-packages'))
+  assert.equal(releaseCache({ MONKEYAI_RELEASE_CACHE_DIR: '/tmp/x', MONKEYAI_RELEASE_CACHE: '0' }), null)
+  assert.equal(releaseCache({ MONKEYAI_RELEASE_CACHE_DIR: '/tmp/x' }), '/tmp/x')
+  assert.equal(releaseCache({ MONKEYAI_RELEASE_CACHE: ' ' }), join(resolve(import.meta.dirname, '..'), '.cache/release-packages'))
+})
+
+test('校验清单里只有未签名包或没有 .app 时拒绝上传', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'mobile-pack-test-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  for (const [manifest, pattern] of [
+    [`${'a'.repeat(64)}  MonkeyAI-26.1111.1-ohos-arm64-unsigned.app\n`, /只有未签名的鸿蒙 App Pack/],
+    [`${'a'.repeat(64)}  MonkeyAI-26.1111.1-ohos-arm64-electron.hap\n`, /没有 \.app/],
+  ]) {
+    const server = createServer((_request, response) => { response.end(manifest) })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
+    await assert.rejects(harmonyosAppPack('v26.1111.1', {
+      environment: { ARTIFACTS_WEBDAV: `http://127.0.0.1:${server.address().port}/root/`, MONKEYAI_RELEASE_CACHE: '0' },
+      directory,
+    }), pattern)
+  }
 })

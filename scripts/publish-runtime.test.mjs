@@ -1,17 +1,19 @@
 /**
  * [INPUT]: 依赖真实本地 HTTP/WebDAV 替身、发行签名和隔离产物。
- * [OUTPUT]: 验证 x64/arm64 独立平台目录和带版本文件，专用根公开下载后才更新 latest.json、共享根只暂存，损坏与同版本覆盖会停止发布；发布中重建本地目录不改变本次文件快照。
+ * [OUTPUT]: 验证 CI 编译前检查设计包类型，按目标架构验收随包设计并上传单一 runtime。共享 WebDAV 按发行 tag 和架构分别保存快照与索引，专用根校验公开下载。
  * [POS]: Headless 发布链路回归；不访问或写入正式下载源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath } from './runtime-release.mjs'
 import { publishRuntime } from './publish-runtime.mjs'
 import { webdavRequest } from './artifact-webdav.mjs'
@@ -25,7 +27,7 @@ async function fixture(t, { fallback = false, arch = 'x64' } = {}) {
   let corrupt = false
   const server = createServer(async (req, res) => {
     const upload = req.url.startsWith('/upload/')
-    const relative = upload ? req.url.slice('/upload/'.length) : (fallback ? 'runtime/' : '') + req.url.slice('/public/runtime/'.length)
+    const relative = upload ? req.url.slice('/upload/'.length) : req.url.slice('/public/runtime/'.length)
     calls.push(`${req.method} ${req.url}`)
     if (upload && req.headers.authorization !== 'Basic ' + Buffer.from('user:test-password').toString('base64')) { res.writeHead(401); res.end(); return }
     if (!upload) assert.equal(req.headers.authorization, undefined)
@@ -56,6 +58,8 @@ async function fixture(t, { fallback = false, arch = 'x64' } = {}) {
   const manifest = createRuntimeRelease({ version, runtimeRevision: 'runtime', engineRevision: 'engine', binary, arch })
   writeFileSync(join(directory, runtimeChannelPath(arch)), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
   const environment = { MONKEYAI_UPDATE_BASE_URL: base + '/public', [fallback ? 'ARTIFACTS_WEBDAV' : 'MONKEYAI_RUNTIME_UPLOAD_URL']: base.replace('://', '://user:test-password@') + '/upload/', MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) }
+  // 共享根的前缀按触发方式推导，与 build.yml 同一套。默认按 tag 发行，用例可覆盖成 main 或分支。
+  Object.assign(environment, { GITHUB_REF_TYPE: 'tag', GITHUB_REF_NAME: 'v26.1019.7' })
   const next = (version, targetArch = arch) => {
     const binary = join(directory, runtimeArtifactPath(version, targetArch)), bytes = Buffer.from(data)
     bytes.writeUInt16LE(targetArch === 'arm64' ? 183 : 62, 18)
@@ -107,17 +111,30 @@ for (const arch of ['x64', 'arm64']) {
     })
   }
 
-  test(`${arch}: first publication from the shared WebDAV root stages runtime without public verification`, async t => {
+  test(`${arch}: shared WebDAV keeps a signed snapshot per release tag across retries and new versions`, async t => {
     const f = await fixture(t, { fallback: true, arch })
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
-    assert.ok(f.calls.indexOf('MKCOL /upload/runtime/') < f.calls.indexOf('MKCOL /upload/runtime/linux/'))
-    assert.ok(f.files.has(`runtime/linux/${arch}/latest.json`))
-    assert.ok(f.files.has(`runtime/linux/${arch}/monkeyai-runtime-26.1019.7-linux-${arch}`))
-    assert.ok(f.files.has(`runtime/linux/${arch}/LICENSES-26.1019.7.txt`))
+    const first = `release/v26.1019.7/runtime/linux/${arch}`
+    assert.deepEqual([...f.files.keys()], [
+      `${first}/monkeyai-runtime-26.1019.7-linux-${arch}`,
+      `${first}/LICENSES-26.1019.7.txt`,
+      `${first}/latest.json`,
+    ])
     // 共享根没有公开映射：上传后不访问公开产物，也不回读公开索引；上传前只读取一次频道以拒绝降级。
     assert.equal(f.calls.includes('GET /public/runtime/' + runtimeArtifactPath(f.manifest.version, arch)), false)
     assert.equal(f.calls.filter(call => call === 'GET /public/runtime/' + runtimeChannelPath(arch)).length, 1)
+    const firstSnapshot = new Map(f.files)
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    assert.deepEqual(f.files, firstSnapshot)
+    const next = f.next('26.1119.3')
+    await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    for (const [path, bytes] of firstSnapshot) assert.deepEqual(f.files.get(path), bytes)
+    const prefix = 'release/v26.1119.3/runtime/'
+    for (const path of [next.artifacts[0].path, runtimeLicensePath(next.version, arch)]) {
+      assert.deepEqual(f.files.get(prefix + path), readFileSync(join(f.directory, path)))
+    }
+    const channel = runtimeChannelPath(arch)
+    assert.deepEqual(JSON.parse(f.files.get(prefix + channel)), JSON.parse(readFileSync(join(f.directory, channel))))
   })
 
   test(`${arch}: publishing verifies the user-facing artifact before uploading the channel`, async t => {
@@ -130,6 +147,20 @@ for (const arch of ['x64', 'arm64']) {
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
     assert.ok(f.files.has(`linux/${arch}/latest.json`))
   })
+
+  for (const name of ['binary', 'license']) {
+    test(`${arch}: shared WebDAV refuses a conflicting ${name} before updating the channel`, async t => {
+      const f = await fixture(t, { arch, fallback: true })
+      const relative = name === 'binary' ? f.manifest.artifacts[0].path : runtimeLicensePath(f.manifest.version, arch)
+      const existing = Buffer.from(readFileSync(join(f.directory, relative)))
+      existing[0] ^= 1
+      const prefix = `release/v${f.manifest.version}/runtime/`
+      f.files.set(prefix + relative, existing)
+      await assert.rejects(publishRuntime(f.directory, { arch, environment: f.environment, log() {} }), /checksum mismatch/)
+      assert.deepEqual(f.files.get(prefix + relative), existing)
+      assert.ok(!f.calls.includes(`PUT /upload/${prefix}${runtimeChannelPath(arch)}`))
+    })
+  }
 
   test(`${arch}: a corrupt public route cannot promote a downloaded version`, async t => {
     const f = await fixture(t, { arch }); f.corrupt()
@@ -178,11 +209,77 @@ test('配置了上传根才算交付给 WebDAV，未配置时工作流仍归档 
   }
 })
 
-test('runtime 工作流只在上传根缺失时归档 GitHub artifact', () => {
+test('runtime 工作流按架构构建、验收和上传，设计与 runtime 共用一个发行文件', () => {
   const workflow = load(readFileSync(new URL('../.github/workflows/runtime.yml', import.meta.url), 'utf8'))
-  const publish = workflow.jobs.linux.steps.find(step => step.name === 'Publish and verify public downloads')
+  const job = workflow.jobs.linux
+  assert.deepEqual(job.strategy.matrix.arch, ['x64', 'arm64'])
+  assert.equal(job.env.RUNTIME_ARCH, '${{ matrix.arch }}')
+  const build = job.steps.find(step => step.name === 'Build single-file runtime')
+  assert.ok(job.steps.slice(0, job.steps.indexOf(build)).some(step => step.run?.includes('pnpm --filter @monkeyai/design-provider typecheck')))
+  assert.match(build.run, /package-runtime\.mjs --arch "\$RUNTIME_ARCH"/)
+  assert.match(build.run, /package-runtime\.mjs --development --arch "\$RUNTIME_ARCH"/)
+  const verify = job.steps.find(step => step.run?.includes('scripts/test-runtime-install.mjs'))
+  assert.match(verify.run, /--arch "\$RUNTIME_ARCH"/)
+  const publish = job.steps.find(step => step.name === 'Publish and verify public downloads')
   assert.equal(publish.id, 'publish')
-  const upload = workflow.jobs.linux.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
-  // 与 desktop.yml 同一套：脚本输出 configured，避免在 if 里直接引用 Secret。
+  assert.equal(publish.run, 'node scripts/publish-runtime.mjs --arch "$RUNTIME_ARCH"')
+  const uploads = job.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'))
+  const design = job.steps.find(step => step.run?.includes('scripts/test-cloud-design.mjs'))
+  assert.match(design.run, /--arch "\$RUNTIME_ARCH"/)
+  assert.ok(job.steps.indexOf(design) < job.steps.indexOf(publish))
+  assert.equal(uploads.length, 1)
+  const [upload] = uploads
+  assert.equal(upload.with.name, 'monkeyai-runtime-linux-${{ matrix.arch }}')
+  // configured 在发布步骤写入，提前归档会把尚未生成的输出当成空值。
+  assert.ok(job.steps.indexOf(publish) < job.steps.indexOf(upload))
   assert.equal(upload.if, "steps.publish.outputs.configured != 'true'")
+})
+
+test('CI 未配置 WebDAV 时，发布入口成功返回 configured=false 供后续归档', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'runtime-publish-ci-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const output = join(directory, 'output')
+  const script = fileURLToPath(new URL('./publish-runtime.mjs', import.meta.url))
+  execFileSync(process.execPath, [script, '--arch', 'arm64'], { env: { GITHUB_OUTPUT: output }, stdio: 'pipe' })
+  assert.equal(readFileSync(output, 'utf8').trim(), 'configured=false')
+})
+
+test('共享根按触发方式选择前缀：main 进 builds/main，其余分支进 builds/manual/<slug>', async t => {
+  for (const [ref, prefix] of [['main', 'builds/main'], ['feat/Design Canvas', 'builds/manual/feat-Design-Canvas']]) {
+    const f = await fixture(t, { fallback: true })
+    const environment = { ...f.environment, GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: ref }
+    await publishRuntime(f.directory, { environment, log() {} })
+    const base = `${prefix}/v${f.manifest.version}/runtime/linux/x64`
+    assert.deepEqual([...f.files.keys()].sort(), [
+      `${base}/LICENSES-${f.manifest.version}.txt`,
+      `${base}/latest.json`,
+      `${base}/monkeyai-runtime-${f.manifest.version}-linux-x64`,
+    ])
+    // 分支构建不得落进正式发行目录。
+    assert.equal([...f.files.keys()].some(path => path.startsWith('release/')), false)
+  }
+})
+
+test('设计组件与 runtime 同目录发布，重跑不覆盖、内容被改则拒绝', async t => {
+  const f = await fixture(t, { fallback: true })
+  const component = join(f.directory, 'monkeyai-design-linux-x64.tar.gz')
+  writeFileSync(component, 'design component bytes')
+  await publishRuntime(f.directory, { environment: f.environment, log() {}, design: component })
+  const directory = `release/v${f.manifest.version}/runtime/linux/x64`
+  // 与 monkeyai-runtime 落在同一个目录，文件名沿用构建产物原名。
+  assert.equal(f.files.get(`${directory}/monkeyai-design-linux-x64.tar.gz`)?.toString(), 'design component bytes')
+  assert.ok(f.files.has(`${directory}/monkeyai-runtime-${f.manifest.version}-linux-x64`))
+  // 重跑幂等：同名同内容时服务端返回 412，脚本回读校验后继续。
+  const before = new Map(f.files)
+  await publishRuntime(f.directory, { environment: f.environment, log() {}, design: component })
+  assert.deepEqual(f.files, before)
+  // 同名文件已被别的字节占用时不能覆盖。
+  writeFileSync(component, 'tampered component bytes')
+  await assert.rejects(publishRuntime(f.directory, { environment: f.environment, log() {}, design: component }), /checksum mismatch/)
+})
+
+test('没有设计组件时发布照常成立，目录里不出现 design 文件', async t => {
+  const f = await fixture(t, { fallback: true })
+  await publishRuntime(f.directory, { environment: f.environment, log() {} })
+  assert.equal([...f.files.keys()].some(path => path.includes('monkeyai-design-')), false)
 })

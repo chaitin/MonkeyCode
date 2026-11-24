@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖现有账号业务 RPC 的方法名称和错误信封。
- * [OUTPUT]: 定义知识库（含图标及正文图片读取、读写授权、重学、移动与批量操作）、资源共享、接收者搜索和云电脑控制面的账号请求白名单、类型与响应；不包含会话执行或宿主管理方法。
+ * [OUTPUT]: 定义知识库（含图标及正文图片读取、读写授权、重学、移动与批量操作）、资源共享、接收者搜索和云电脑控制面（含系统镜像目录）的账号请求白名单、类型与响应；不包含会话执行或宿主管理方法。
  * [POS]: 工作台到控制端账号代理的窄接口；方法白名单由主进程再次校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ export const ACCOUNT_REQUEST_METHODS = [
   '_monkeyai/kb/permissions/list', '_monkeyai/kb/permissions/update', '_monkeyai/kb/documents/restudy',
   '_monkeyai/kb/documents/move', '_monkeyai/kb/documents/batch',
   '_monkeyai/kb/documents/list', '_monkeyai/kb/documents/get', '_monkeyai/kb/documents/save', '_monkeyai/kb/documents/delete',
-  '_monkeyai/environments/specifications', '_monkeyai/environments/hosts', '_monkeyai/environments/runtime',
+  '_monkeyai/environments/specifications', '_monkeyai/environments/images', '_monkeyai/environments/hosts', '_monkeyai/environments/runtime',
   '_monkeyai/environments/list', '_monkeyai/environments/get', '_monkeyai/environments/operations', '_monkeyai/environments/change',
   '_monkeyai/billing/account', '_monkeyai/billing/entries', '_monkeyai/feedback/submit',
   '_monkeyai/resources/recipients', '_monkeyai/resources/share', '_monkeyai/users/search', '_monkeyai/groups/search',

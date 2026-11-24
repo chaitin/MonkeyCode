@@ -20,7 +20,7 @@
 
 - `knowledge-bases.ts`：可选 avatar 草稿随元信息保存，限制 PNG/JPEG/WebP、256 KiB 和 512×512；省略保留，不支持 null 删除。可选 avatar_path 保留服务端图标版本；`_monkeyai/kb/image` 按账号和库 ID 取图；`_monkeyai/kb/assets/get` 按库 ID 和文件名读取正文图片，返回 data URL 与原始路径。有效权限分开内容写入与整库管理；授权快照带 ETag，文档修改、移动、删除及批量写入携带读取版本。权限缺省兼容旧服务端。目录节点包含父节点、类型和同级位置；缺省兼容平铺旧服务端。账号知识库、文档学习状态、分页、排序移动及批量逐项回执契约（单次最多 200 项）；内置连接器 ID 与文本导入预算由客户端共用。
 
-- `environments.ts`：账号云电脑规格、宿主、账务、运行时与幂等变更契约。按服务端单价做整小时定点估价，兼容旧版计费开关。支持旧版创建原参数恢复。连接核对设备身份、代次及就绪状态。
+- `environments.ts`：账号云电脑规格、系统镜像、宿主、账务、运行时与幂等变更契约。按服务端单价做整小时定点估价，兼容旧版计费开关。支持旧版创建原参数恢复。列表与详情复用生命周期判断，宿主确认当前目标前显示操作进度。
 - `goal.ts`：新目标默认 Token 预算与 null 恢复系统默认额度的语义、引擎目标快照、版本化控制和回执契约；持久版本在同一会话跨目标递增，不用流式事件序号排序。SessionGoalSummary 只保留状态、当前标记和持久版本。
 
 - `video-audio.ts`：附加音轨上限 8；`videoAudioProjectTracks` 将原视频时间上的音轨与片段裁剪区间取交集，映射为工程中独立音频轨并保留音量/静音。`design-canvas.ts` 的 `VideoAudioTrack` 同时保存视频挂载位置和音频素材入出点/可用时长；视频节点和历史版本非破坏性持久化，工程视频片段的同名字段仅作再次导入的源快照，不能重复播放。
@@ -29,7 +29,7 @@
 
 - `billing.ts`：实现 billing 的模块边界；入口 CreditAmount、BILLING_CATEGORIES、BILLING_MODES、CREDIT_ENTRY_TYPES。
 - `browser.ts`：内置/扩展浏览器工具与桥接契约；URL 与工具校验默认限 HTTP(S)，仅内置宿主显式准入 file://，工作目录及 /tmp 边界由主进程逐请求校验，下载及外部扩展不放宽；browser_wait 摘要明确必填 condition 与各条件的 value 要求，超时不代替条件；browser_screenshot 无需元素快照，stale_ref 后只重试观察、不重放成功操作；统一参数校验、browser_research 必填 queries 数组且拒绝 query、browser_tabs 返回 id 到入参 tabId 的准确映射与无默认标签页约束、browser_download 必填 tabId/url 与文件名边界、browser_evaluate 必填 tabId/expression、真实页面来源与示例指引、内置/扩展浏览器下载说明、编码后 URL 的 65,536 字符上限、能力协商、消息分块与控制状态；browser_open_tab 默认沿用会话浏览器，可显式选择 builtin/external 或会话点名连接；browser_mentions 为界面只读查询；页面引用供现有 tabId 使用，不充当授权；browser_recover 可在新快照后省略 operationId，未知结果回执明确返回原 unknownOperationId；协议 4 支持密码与结构化表单、路径上传、组合键、脚本、分页正文及未知结果恢复；browser_tabs 发现当前会话全部内置页与弹窗，以共用 BROWSER_BUILTIN_CONNECTION_ID（builtin-browser）及 active 标识当前展示页，沿用快照与交互工具；BrowserHostStatus.builtinAvailable 独立报告内置能力，不冒充扩展连接或原生扩展注册；BrowserHostStatus.warnings 报告个别浏览器登记失败，其余浏览器仍视为已注册；Agent 不提供 visible 参数或面板可见性工具，客户端界面只由用户控制，面板关闭时持续后台执行。
-- `capabilities.ts`：能力清单与生命周期协议；界面服务可显式声明远程只读，引擎服务不得同时声明。
+- `capabilities.ts`：能力清单与生命周期协议；界面服务可显式声明远程只读，引擎服务不得同时声明。能力快照可携带公开服务的远程工具名。
 - `design-canvas.ts`：画布契约、工具清单与能力常量；Agent 的 canvas_export_pptx 是无参数、当前会话绑定的 workflow 导出动作，成功回执供流程自动推进，不开放任意输出路径；媒体工程用共用 MEDIA_PROJECT_BLEND_MODES / MediaProjectBlendMode 定义原版12种混合，片段级 blendMode 与 0–100 的 blendOpacity 支持视频、图片和文字，缺省普通/100且与变换透明度独立，音频不接受；媒体工程视频/图片的可选 chromaKey 保存启用、归一化 RGB、容差/柔边/溢色抑制（0–1），停用仍保留参数，不向音频或文字开放；视频片段的可选 `subtitles` 保存容器字幕的独立快照，沿用归一化位置、1080 高度基准字号和原片时间，跟随裁剪与变速；视频/图片片段 masks（最多MAX_MEDIA_PROJECT_MASKS=8）保存矩形/椭圆/多边形的源素材归一化点坐标、羽化0–100px、扩展±100px、不透明度0–1与反转，矩形/椭圆2点、多边形3–16点，不伪装手绘或轨道遮罩；CanvasExportUploadRequest / CanvasMediaImportSource 支持 MP4/WebM/WAV/MP3/M4A 分块写入凭证与 dataUrl 上传，purpose=import 保留本地 30 MiB 限额，工程导出使用 MAX_CANVAS_EXPORT_BYTES 的独立预算，CANVAS_EXPORT_CHUNK_BYTES 约束每块大小，CANVAS_UPLOAD_ID_HEADER / CANVAS_UPLOAD_OFFSET_HEADER 为界面二进制块传递凭证与偏移，会话沿用 CAPABILITY_SESSION_HEADER，文件内容不进入 MCP JSON；CanvasExtractedMediaImport 用一次请求原子提交分离的音视频；group 节点与公共 groupId 表示平级收纳分组，成员保留世界坐标与独立内容，不与图片 layerGroupId 混用；Agent 可创建 Markdown 文本白板，通过 canvas_group_story_assets 按真实来源文本与类别原子收纳独立分镜/参考图、保留已有其他分组，并通过 canvas_compose_media_project 按真实节点和素材区间创建可编辑视频工程（含静帧动态分镜预览），不修改原素材或宣称已导出；新建文稿/媒体/工程及收纳工具可用 placement_node_id 指定当前触发文稿附近的空位，它不改动 source_node_id 的真实来源，不与替换媒体用的 anchor_node_id 混用；文本支持创作阶段、来源节点/正文快照和 Host 维护的最近 10 个历史版本，旧无格式文本保持纯文本；视频节点的 titleSource 区分提示词自动命名与手动名称；视频水印支持可选九宫格 position（缺省居中，锚点为对应九分区域左上角），视频节点/历史支持非破坏性调色参数、3D LUT 和轻量字幕（归一化中心位置、1080 高度基准字号、原片时间）；CanvasGenerationInput 区分图片/视频，结构化携带画布输入框选定的参数；视频参考区分图片/音频/视频及首尾帧角色，视频参考项可携带 start_seconds/require_audio（非负有限秒数/布尔，省略使用默认值），可选 seed 在请求、节点和历史中保留（0 是合法种子），界面专用 canvas_generate_media/canvas_resume_media 不向 Agent 暴露，生成工具的可选 retry 标志区分取回上一请求与主动新生成；CanvasGetResponse 可携带持久化 CanvasGenerationTask，区分可恢复任务和终态/提交中断；界面更新 HTML 容器属性的 CanvasHtmlUpdateRequest 必须携带读取时的原始正文 expectedContent，服务端据此拒绝覆盖编辑期间被外部改写的文件。 图片能力增加 design_features 与可选 features；任务投影可携带原图路径与后处理阻塞原因。
 - 海报沿用独立 image 底图与 `HtmlCanvasNode.passThrough=true` 的透明文字层，不提供纯文字海报模式；创建、提交和通用补丁均不新增绕过分层的模式参数。文字旋转等技巧保留在 HTML/CSS 内容，不转成整张海报图片。
 - `config-reads.ts`：配置回执、资源查询白名单与读取协商；校验最低视图修订，变更结果与显示同步分开。
@@ -48,7 +48,7 @@
 - `index.ts`：各客户端共享的协议入口；协议公共导出。导出 SessionGoalSummary。
 - `interactions.ts`：交互正文与投递校验；答案按 Go JSON 转义规则计量，限制提交字节。
 - `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。本机 MCP 配置包含显式 tls_insecure_skip_verify 与凭据遮蔽标记。
-- `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。 配置同步可指定模型或一种托管资源。目录写入可通过 _meta.catalogRefresh 约定回执时机。
+- `methods.ts`：默认资源单项写入使用 DefaultResourceChange，知识库按 ID 增减。客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。 配置同步可指定模型或一种托管资源。目录写入可通过 _meta.catalogRefresh 约定回执时机。
 - `model-capabilities.ts`：实现 model-capabilities 的模块边界；入口 catalogCapabilities。
 - `model-gateway.ts`：网关调用标识。服务端目录的 model 经历过“等于资源 id”“等于上游型号”“上游型号@资源 id”三种取值。
 - `models.ts`：模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。 配置同步可选标记 connectionError 供工作台展示恢复入口。
@@ -59,7 +59,7 @@
 - `operations.ts`：持久操作、队列回执和互斥的准备/执行取消目标；参数摘要由执行端计算。
 - `uploads.ts`：既有槽位、用途与文件引用契约；聊天 64 MiB、设计导入 30 MiB、设计导出 16 GiB，块上限 1 MiB；缺省用途兼容旧记录。
 - `resource-ownership.ts`：共享资源分类、展示归属与分组；本机来源优先归个人，服务端按所有者区分团队、本人和他人分享。调用方先筛选需要展示的资源，再计算分类。
-- `resources.ts`：资源、授权、凭证与导入契约；ShareableResourceType 以 kb 表示整库共享，用户和分组授权分别保留，根组表示全部成员。含专家 ZIP 预检摘要、依赖清单和个人资源导入的部分成功结果。预检可带角色设定正文（过长时由 runtime 截断并标记）与头像 data URL，头像完成校验后用于预览，并随专家正文导入保存。AgentConnector 带可选 slug，只用于展示名被翻译时补出原始标识。 专家导入声明逐项进度、依赖复用和可继续状态。
+- `resources.ts`：资源、授权、凭证与导入契约；ShareableResourceType 以 kb 表示整库共享，用户和分组授权分别保留，根组表示全部成员。含专家 ZIP 预检摘要、依赖清单和个人资源导入的部分成功结果。预检可带角色设定正文（过长时由 runtime 截断并标记）与头像 data URL，头像完成校验后用于预览，并随专家正文导入保存。个人连接器写入与详情共享可选布尔字段 skip_tls_verify。AgentConnector 带可选 slug，只用于展示名被翻译时补出原始标识。 专家导入声明逐项进度、依赖复用和可继续状态。
 - `runtime-endpoint.ts`：运行时地址与子协议；远程 ACP 请求按 JSON-RPC 信封的 UTF-8 大小限制为 1 MiB；端点另携带中转能力写入版本及票据权限，与 Go 入口一致。
 - `terminal.ts`：终端能力、会话内槽位生命周期与独立 WebSocket 帧；槽位 0–7、默认 0，列表允许同会话不同槽位；固定解析配置、2000 行滚动历史、尺寸与字节预算。
 - `runtime-resources.ts`：资源偏好、工具筛选、连接器服务键与会话快照；配置版本随观察到的资源选择返回。

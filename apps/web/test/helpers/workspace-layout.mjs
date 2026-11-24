@@ -1,10 +1,31 @@
 /**
- * [INPUT]: 已打开文件工具的真实会话预览，以及浏览器 Page 的 evaluate 接口。
- * [OUTPUT]: 验证壁纸开关不增加嵌套外框、不移动内容；无保存尺寸时，四边停靠预览与落位尺寸一致。
+ * [INPUT]: 工作台预览、浏览器 Page 或 Electron 渲染进程的页面求值接口。
+ * [OUTPUT]: 校验静图居中铺满、壁纸切换不移动内容及四边停靠的预览与落位尺寸。
  * [POS]: 工作区浏览器回归的共享断言；独立浏览器脚本与已连接浏览器复用，只修改隔离夹具状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
+
+export async function verifyStaticWallpaper(evaluate) {
+  const layout = await evaluate(() => {
+    const layer = document.querySelector('.theme-background')
+    const image = getComputedStyle(layer.querySelector('img'))
+    const { x, y, width, height } = layer.getBoundingClientRect()
+    return {
+      position: getComputedStyle(layer).position, x, y, width, height,
+      imageWidth: parseFloat(image.width), imageHeight: parseFloat(image.height),
+      fit: image.objectFit, center: image.objectPosition, viewportWidth: innerWidth, viewportHeight: innerHeight,
+    }
+  })
+  assert.equal(layout.position, 'absolute', '静图位于视口原点，使用绝对定位')
+  assert.deepEqual([layout.x, layout.y], [0, 0])
+  assert.deepEqual([layout.fit, layout.center], ['cover', '50% 50%'])
+  // innerWidth/innerHeight 取整，非整数缩放下图层和图片尺寸保留 CSS 小数像素。
+  for (const [width, height] of [[layout.width, layout.height], [layout.imageWidth, layout.imageHeight]]) {
+    assert.ok(Math.abs(width - layout.viewportWidth) < 1 && Math.abs(height - layout.viewportHeight) < 1,
+      `静图应铺满视口：实际 ${width} × ${height}，视口 ${layout.viewportWidth} × ${layout.viewportHeight}`)
+  }
+}
 
 export async function verifyWorkspaceWallpaper(page) {
   const result = await page.evaluate(async () => {

@@ -22,6 +22,7 @@ import {
   sheetKind,
 } from './native-navigation';
 import { useTheme } from './ThemeProvider';
+import { NATIVE_SHEET_TOP_INSET } from './sheet-geometry';
 import { useIsFocused } from '@react-navigation/native';
 import { HeaderEffectsContext } from './header-effects';
 import { AndroidPageNavigator } from './AndroidPageNavigator';
@@ -213,11 +214,12 @@ function LegacyRouteNavigator({
                         ? [0.92]
                         : ('fitToContents' as const),
                     sheetExpandsWhenScrolledToEdge: false,
-                    sheetGrabberVisible: true,
+                    sheetGrabberVisible: sheetKind(screenRoute.params as Route) !== 'workspace-download',
                     /*
                       更新提示不能点空白或下滑关掉：下载进度和「安装新版本」
                       都在这个弹层里。iOS 侧 gestureEnabled=false 会同步把
                       modalInPresentation 置真，同时禁掉手势与点外关闭。
+                      文件下载弹层允许点空白或下滑关闭，所以这里只拦更新提示。
                     */
                     gestureEnabled:
                       sheetKind(screenRoute.params as Route) !== 'app-update',
@@ -230,7 +232,8 @@ function LegacyRouteNavigator({
                     contentStyle: {
                       backgroundColor: theme.color.bgSubtle,
                       // UIKit's grabber overlays the content; reserve room below it.
-                      paddingTop: Platform.OS === 'ios' ? 16 : 0,
+                      paddingTop:
+                        Platform.OS === 'ios' ? NATIVE_SHEET_TOP_INSET : 0,
                     },
                   }
                 : name === 'tasks'

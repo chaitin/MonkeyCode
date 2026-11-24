@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实正文读取器、可信端点请求和可控 HTTP 流。
- * [OUTPUT]: 验证大历史、换票、撤销、票据和正文超时与诊断关联及隔离。
+ * [OUTPUT]: 验证大历史、换票、断流恢复、撤销、总期限及写入不重放。
  * [POS]: 数据通道客户端回归；本机 ACP 与远程能力协商分别验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -238,6 +238,99 @@ test('HTTP errors retain RPC details and credentials never leave the trusted pro
   f.setCurrent({ ...f.endpoint, connectionId: 'new' })
   await assert.rejects(f.runtimeFetch(f.endpoint, f.endpoint.httpBase + 'read/session'), /device_target_changed/)
   assert.equal(calls, 1)
+})
+
+test('session reads recover once from a network interruption or an offline route using a fresh ticket', async t => {
+  for (const failure of ['network', 'offline']) await t.test(failure, async t => {
+    const f = fixture(t)
+    const tickets: (string | null)[] = []
+    t.mock.method(globalThis, 'fetch', async (_: unknown, init?: RequestInit) => {
+      tickets.push(new Headers(init?.headers).get('Authorization'))
+      if (tickets.length === 1) {
+        f.setCurrent({ ...f.endpoint, token: 'renewed' })
+        if (failure === 'network') throw new TypeError('Failed to fetch')
+        return Response.json({ error: { code: 'device_offline', message: 'offline' } }, { status: 503 })
+      }
+      return Response.json({ target: f.identity, result: { session: { id: 's' } } })
+    })
+    await f.service.request(f.agent, '_monkeyai/session/messages', { sessionId: 's' })
+    assert.deepEqual(tickets, ['Bearer old', 'Bearer renewed'])
+    assert.equal(f.diagnostics.at(-1)?.event, 'complete')
+  })
+})
+
+test('retry shares the original deadline and never replays a write or an authorization failure', async t => {
+  const f = fixture(t)
+  let mode = 'network'
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    if (mode === 'network') throw new TypeError('Failed to fetch')
+    return Response.json({ error: { code: 'authorization_state_unavailable' } }, { status: 503 })
+  })
+  const options = { signal: new AbortController().signal, maxBytes: 1024, timeoutMs: 50, check() {}, failed: ErrorCode.sessionReadFailed, tooLarge: ErrorCode.sessionReadTooLarge }
+  await assert.rejects(f.readRuntimeResult(f.endpoint, 'read/session', {}, options), { name: 'TimeoutError' })
+  assert.equal(fetch.mock.callCount(), 1)
+  await assert.rejects(f.readRuntimeResult(f.endpoint, 'write/resource', {}, options), TypeError)
+  assert.equal(fetch.mock.callCount(), 2)
+  mode = 'authorization'
+  await assert.rejects(f.service.request(f.agent, '_monkeyai/session/messages', { sessionId: 's' }), /authorization_state_unavailable/)
+  assert.equal(fetch.mock.callCount(), 3)
+})
+
+test('a session read reports a persistent network failure after one retry', async t => {
+  const f = fixture(t)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Failed to fetch') })
+  await assert.rejects(f.service.request(f.agent, '_monkeyai/session/messages', { sessionId: 's' }), /remote_access_unavailable/)
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.equal(f.diagnostics.at(-1)?.reason, 'network_error')
+})
+
+test('a retry keeps the original read parameters and respects the caller’s cancellation reason', async t => {
+  const f = fixture(t)
+  const controller = new AbortController()
+  const options = { signal: controller.signal, maxBytes: 1024, check() {}, failed: ErrorCode.sessionReadFailed, tooLarge: ErrorCode.sessionReadTooLarge }
+  const body = { method: '_monkeyai/session/messages', params: { sessionId: 'initial' } }
+  const requests: unknown[] = []
+  const reason = new Error('workbench closed')
+  t.mock.method(globalThis, 'fetch', async (_: unknown, init?: RequestInit) => {
+    requests.push(init?.body)
+    if (requests.length === 1) {
+      body.params.sessionId = 'changed'
+      throw new TypeError('Failed to fetch')
+    }
+    if (requests.length === 2) return Response.json({ target: f.identity, result: {} })
+    setTimeout(() => controller.abort(reason), 0)
+    throw new TypeError('Failed to fetch')
+  })
+  await f.readRuntimeResult(f.endpoint, 'read/session', body, options)
+  assert.equal(requests[1], requests[0])
+  await assert.rejects(f.readRuntimeResult(f.endpoint, 'read/session', body, options), error => error === reason)
+  assert.equal(requests.length, 3)
+})
+
+test('an interrupted partial body preserves the byte count and is not replayed', async t => {
+  const f = fixture(t)
+  let body!: ReadableStreamDefaultController<Uint8Array>
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    start(controller) { body = controller; controller.enqueue(new Uint8Array([123])) },
+  })))
+  const pending = f.service.request(f.agent, '_monkeyai/session/messages', { sessionId: 's' })
+  const rejected = assert.rejects(pending, /remote_access_unavailable/)
+  await new Promise(resolve => setImmediate(resolve))
+  body.error(new TypeError('connection lost'))
+  await rejected
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(f.diagnostics.at(-1)?.stage, 'body')
+  assert.equal(f.diagnostics.at(-1)?.bytes, 1)
+})
+
+test('a replacement connection cannot receive a retry for the previous target', async t => {
+  const f = fixture(t)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    f.setCurrent({ ...f.endpoint, connectionId: randomUUID() })
+    throw new TypeError('Failed to fetch')
+  })
+  await assert.rejects(f.service.request(f.agent, '_monkeyai/session/messages', { sessionId: 's' }), /device_target_changed/)
+  assert.equal(fetch.mock.callCount(), 1)
 })
 
 test('runtime fetch honors explicit signal overrides on a Request', async t => {

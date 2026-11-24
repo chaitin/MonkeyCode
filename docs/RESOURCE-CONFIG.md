@@ -572,7 +572,7 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 ```
 
 `profile` 就是 expert id；`resourceChanges` 最多 1000 条，在首次 `session/create` **之前**逐条应用到默认偏好上。
-`_monkeyai/resources/preferences/set` 只改新会话的默认值，不影响已有会话；新会话创建时复制一份自己的选择（`capturePreferences()`）。
+桌面和手机设置通过 `_monkeyai/resources/preferences/change` 提交单个资源、工具或知识库开关。设备在锁内读取并合并最新默认值。配置视图的 `defaultResourceChanges` 标记该写入能力。旧客户端的整份替换接口 `_monkeyai/resources/preferences/set` 只改新会话的默认值，不影响已有会话；新会话创建时复制一份自己的选择（`capturePreferences()`）。
 
 ## 8. 失败与阻塞语义
 

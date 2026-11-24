@@ -110,7 +110,7 @@ git add packages/protocol/src/engine-models.json apps/runtime/internal/models/en
 git commit -m "chore: 更新内置 Agent"
 ```
 
-`pnpm engine` 同步模型能力表（思考档位、上下文、输出上限、图片输入），两份副本一起写：前端用的 `packages/protocol/src/engine-models.json` 和 Go 内核嵌入的 `apps/runtime/internal/models/engine-models.json`。子模块指针及这两份能力表应在同一次提交中更新；两份不一致时 `pnpm test:runtime-go` 直接失败。
+`pnpm engine` 同步模型能力表（思考档位、上下文、输出上限、图片输入），两份副本一起写：前端用的 `packages/protocol/src/engine-models.json` 和 Go 内核嵌入的 `apps/runtime/internal/models/engine-models.json`。子模块指针及这两份能力表应在同一次提交中更新；运行 `pnpm engine:check` 可只读核对两份副本与锁定引擎的修订及模型内容。PR、main 的 integration 检查和正式发版准备复用此规则。
 
 ## 更新模型品牌图标
 
@@ -147,7 +147,7 @@ Base UI + Tailwind 冲突，所以只用同一套图标的静态 SVG，匹配规
 
 ## GitHub Actions
 
-工作流只在推送 `vYY.MDD.N` tag 时启动。推荐 `pnpm release:prepare`：它要求在干净、与 origin/main 一致的 main 上运行，算出下一个版本（日期按 Asia/Shanghai，且必须高于当前版本和所有已有 tag），第一次运行生成 `release-notes/<版本>.md` 模板并停下，填好后再运行一次，先运行 Web 测试和完整 Win7 前端构建（含类型检查与 CSS 兼容转换），通过后才更新版本、提交 `chore: 准备 <版本> 发布` 并打 tag；失败不改版本、不创建提交或 tag。运行前须安装工作区依赖，加 `--push` 直接推送 main 和 tag。手工流程也须先通过 `pnpm --filter @monkeyai/web test` 和 `pnpm --filter @monkeyai/web build:win7`，再执行 `pnpm version:date`，填写日志，提交版本号和日志，创建并推送对应 tag。CI 会检查三者一致、执行发行门禁，并递归检出子模块。
+工作流只在推送 `vYY.MDD.N` tag 时启动。推荐 `pnpm release:prepare`：它要求在干净、与 origin/main 一致的 main 上运行，算出下一个版本（日期按 Asia/Shanghai，且必须高于当前版本和所有已有 tag），第一次运行生成 `release-notes/<版本>.md` 模板并停下，填好后再运行一次，先检查两份引擎模型表，再运行 Web 测试和完整 Win7 前端构建（含类型检查与 CSS 兼容转换），通过后才更新版本、提交 `chore: 准备 <版本> 发布` 并打 tag；失败不改版本、不创建提交或 tag。运行前须安装工作区依赖，加 `--push` 直接推送 main 和 tag。手工流程也须先通过 `pnpm engine:check`、`pnpm --filter @monkeyai/web test` 和 `pnpm --filter @monkeyai/web build:win7`，再执行 `pnpm version:date`，填写日志，提交版本号和日志，创建并推送对应 tag。CI 会检查三者一致、执行发行门禁，并递归检出子模块。
 
 两个仓库为私有仓库时，创建一个可以读取 `chaitin/MonkeyAI` 和 `chaitin/OhMyAgent` 的 fine-grained PAT，仓库权限只需 `Contents: read`，将它保存为 MonkeyAI 的 Actions secret `OHMYAGENT_TOKEN`。也可以使用组织级同名 secret，并在访问策略中允许 MonkeyAI 使用。如果组织要求审批，需要先完成审批。
 
@@ -274,16 +274,19 @@ spctl --assess --type execute --verbose=4 /path/to/MonkeyAI.app
 
 ## 独立 runtime 单文件发行
 
-Linux Server 使用一个内嵌 OMA 的可执行文件。独立产物支持 Linux x64 和 ARM64；控制端可以是 Mac 或 Windows Desktop。安装行为见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)。
+Linux Server 使用一个内嵌 OMA、设计服务和 Linux 原生图片依赖的可执行文件。独立产物支持 Linux x64 和 ARM64；控制端可以是 Mac 或 Windows Desktop。安装行为见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)。
 
 独立包的开发与正式构建均只使用仓库锁定的引擎。若环境中设置了 MONKEYAI_OHMYAGENT_SRC 或 MONKEYAI_OHMYAGENT_REV，组包在编译前明确拒绝；先取消覆盖配置再重跑。内嵌二进制、许可与 engineRevision 因此来自同一份源码。
 
 ```sh
 pnpm package:runtime --development --arch arm64
 pnpm test:runtime-install --arch arm64
+pnpm test:cloud-design --arch arm64
 ```
 
-三个入口均支持 `--arch x64|arm64`，默认 `x64`，与构建主机架构无关。产物为 `dist/runtime/linux/<arch>/monkeyai-runtime-<version>-linux-<arch>`，内嵌引擎和许可。同目录生成 `LICENSES-<version>.txt`、`SHA256SUMS.txt` 和 `release.json`；正式构建另生成签名索引 `latest.json`。构建先在独立临时目录完成，字节校验通过后仅替换所选的 `linux/<arch>/`；编译或校验失败不清空原输出，成功后待上传目录只包含本次版本。其他平台及 OSS 历史版本保留。开发构建在 bundle-info 中标记 development，不签发正式索引。安装测试分别启动隔离的 systemd 容器与普通无 systemd 容器，只复制测试程序及发行文件，不向宿主机安装服务；开发机须有 Docker；跨架构执行还需 Docker 已配置对应仿真。测试程序与容器使用相同架构。测试包含签名互通、授权、真实 OMA、升级、持久会话和卸载重装；systemd 另验重启，manual 另验前台 run 及运行中维护拒绝，后端和模型使用替身。
+若目标架构的默认目录已有签名索引，开发构建会停止。用 `--out dist/runtime-dev` 指定开发输出，再给两项验收传 `--artifact dist/runtime-dev/linux/<arch>/monkeyai-runtime-<version>-linux-<arch>`。给设计验收追加 `--previous <同架构旧程序>` 可用两版各自随附的引擎验证升级和回退。
+
+构建及两项验收均接受 `--arch x64|arm64`。交叉构建时请显式传入同一架构。产物为 `dist/runtime/linux/<arch>/monkeyai-runtime-<version>-linux-<arch>`，内嵌引擎、设计组件和许可。同目录生成 `LICENSES-<version>.txt`、`SHA256SUMS.txt` 和 `release.json`；正式构建另生成签名索引 `latest.json`。构建先在独立临时目录完成，字节校验通过后仅替换所选的 `linux/<arch>/`；编译或校验失败不清空原输出，成功后待上传目录只包含本次版本。其他平台及 OSS 历史版本保留。开发构建在 bundle-info 中标记 development，不签发正式索引。安装测试分别启动隔离的 systemd 容器与普通无 systemd 容器，只复制测试程序及发行文件，不向宿主机安装服务；开发机须有 Docker；跨架构执行还需 Docker 已配置对应仿真。测试程序与容器使用相同架构。测试包含签名互通、授权、真实 OMA、升级、持久会话和卸载重装；systemd 另验重启，manual 另验前台 run 及运行中维护拒绝，后端和模型使用替身。
 
 正式构建使用 `pnpm package:runtime`，继续要求干净工作区、版本 tag 与 main 来源。以下配置分开注入：
 
@@ -293,7 +296,7 @@ pnpm test:runtime-install --arch arm64
 | `MONKEYAI_RUNTIME_SIGNING_KEY` | 仅 runtime 构建步骤读取的 Ed25519 PKCS#8 PEM 私钥 |
 | `MONKEYAI_RUNTIME_PUBLIC_KEY` | 对应的 SPKI PEM 公钥；Desktop 正式打包和发布上传必填，runtime 组包若提供则核验与私钥匹配 |
 | `MONKEYAI_RUNTIME_UPLOAD_URL` | 可选的 runtime 专用 WebDAV 根，直接对应公开的 `/runtime/` 文件集合；配置后发布才会校验公开下载 |
-| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `runtime/`；只做暂存，不校验公开下载，公开发布由外部流程完成 |
+| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并按触发方式分目录：tag 追加 `release/v<version>/runtime/`，main 追加 `builds/main/v<version>/runtime/`，其余分支追加 `builds/manual/<分支 slug>/v<version>/runtime/`（与 build.yml 的 `defaultArtifactPrefix` 同一套规则）；版本取自已验签的发行清单；只做暂存，不校验公开下载，公开发布由外部流程完成 |
 
 发行只配置一对密钥。公钥在 Actions Variables 配置，私钥与上传凭据使用 Secrets。Desktop 工作流只接收公钥；签名私钥和上传凭据从 Go、引擎及前端构建子进程环境中剥离。不要将私钥写入 public key 配置。
 
@@ -305,11 +308,11 @@ pnpm test:runtime-install --arch arm64
 pnpm publish:runtime --arch arm64
 ```
 
-`publish:runtime` 验证本地签名与文件摘要，首次联网前复制并核验私有快照；后续上传均读取该快照，原输出目录重建不改变本次发行。成功或失败都会清理快照。发布使用 `If-None-Match: *` 保护带版本号的程序和许可。配置专用上传根时，随后从公开 URL 下载核对字节，最后只更新所选架构的 `linux/<arch>/latest.json`；沿用共享 `ARTIFACTS_WEBDAV` 时只上传并在共享根更新索引，作为待发布快照，不访问公开源。该 JSON 同时包含 keyId、base64 payload 和签名。沿用 ARTIFACTS_WEBDAV 时，先在该根创建 runtime/，再创建所选的 linux/<arch>/ 目录；后续版本共用目录并保留旧文件。专用上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不更新索引。共享根只保证暂存快照完整，公开校验由外部发布流程负责。
+`publish:runtime` 验证本地签名与文件摘要，首次联网前复制并核验私有快照；后续上传均读取该快照，原输出目录重建不改变本次发行。成功或失败都会清理快照。发布使用 `If-None-Match: *` 保护带版本号的程序和许可。如果同名文件已存在，脚本从 WebDAV 回读并比对大小和 SHA-256。内容冲突时发布失败，保留原索引。配置专用上传根时，随后从公开 URL 下载核对字节，最后只更新所选架构的 `linux/<arch>/latest.json`；沿用共享 `ARTIFACTS_WEBDAV` 时，先读公开索引以防版本降级，再暂存文件和签名索引。该 JSON 同时包含 keyId、base64 payload 和签名。共享 WebDAV 按触发方式分目录，规则与 `build.yml` 的 `defaultArtifactPrefix` 相同：tag 落 `release/v<version>/runtime/linux/<arch>/`，main 落 `builds/main/v<version>/runtime/linux/<arch>/`，其余分支落 `builds/manual/<分支 slug>/v<version>/runtime/linux/<arch>/`。以 tag `v26.1119.3` 为例，ARM64 归档到 `release/v26.1119.3/runtime/linux/arm64/`，x64 归档到同一 tag 的 `runtime/linux/x64/`；分支上的手动发布落进 `builds/`，不覆盖正式发行目录。每个版本保留各自的单文件程序、许可和 `latest.json`。CI 将设计组件内嵌于对应架构的程序。专用上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不更新索引。共享根只保证暂存快照完整，公开校验由外部发布流程负责。
 
 例如公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，则专用上传根应指向该公开根下 `/runtime/` 对应的 WebDAV 地址，并把 `dist/runtime/linux/x64/` 的文件上传到对应的 `runtime/linux/x64/` 目录。索引地址是其下的 `latest.json`；先上传程序与许可，再更新索引。公开目录沿用 Desktop 的“平台／架构目录 + 带版本文件名”规则；构建归档的版本目录不参与客户端下载寻址。
 
-`.github/workflows/runtime.yml` 仍默认构建 x64，支持版本 tag 正式发布和手动开发构建；ARM64 当前通过上述命令单独构建、验收和发布。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页显式选择目标设备的 x64 或 ARM64；核验对应频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
+`.github/workflows/runtime.yml` 在版本 tag 发行和手动开发构建中均运行 x64、ARM64 两个任务。每个任务使用同一架构参数打包并验收。ARM64 任务在 x64 runner 上启用 QEMU 运行安装测试容器。发布时各自上传对应架构的产物。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页显式选择目标设备的 x64 或 ARM64；核验对应频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
 
 独立包的更新源与公钥编入 bundle-info 的 updates 字段。正式构建从签名私钥导出唯一公钥，签名标识固定为 `runtime-v1`。已安装命令 `sudo monkeyai-runtime upgrade` 使用该信任根检查当前运行架构的索引，下载校验完成后按安装模式升级。未发布索引或开发包缺少可信公钥时，可直接运行新文件，例如 `sudo ./monkeyai-runtime-26.1029.2-linux-x64 upgrade`。
 

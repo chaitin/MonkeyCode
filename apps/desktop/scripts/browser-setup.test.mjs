@@ -9,13 +9,14 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import * as protocol from '@monkeyai/protocol/browser'
 
 const require = createRequire(import.meta.url), ts = require('typescript')
 
-function fixture(platform = process.platform) {
+function fixture(platform = process.platform, options = {}) {
   let account = { id: 'account-a' }, loggedIn = true
-  const handlers = new Map(), forgotten = [], created = [], closed = [], lifecycle = new EventEmitter()
+  const handlers = new Map(), forgotten = [], created = [], closed = [], published = [], logs = [], lifecycle = new EventEmitter()
   class Bridge extends EventEmitter { async start() {} async stop() { closed.push('bridge') } }
   class Service extends EventEmitter {
     async start() {}
@@ -25,9 +26,10 @@ function fixture(platform = process.platform) {
     async close() { closed.push('service') }
   }
   const dependencies = {
-    electron: { app: { isPackaged: false, getPath: () => '/fixture', getVersion: () => '1', getLocale: () => 'en-US', on: lifecycle.on.bind(lifecycle) } },
+    electron: { app: { isPackaged: Boolean(options.appImage), getPath: () => '/fixture/user-data', getVersion: () => '1', getLocale: () => 'en-US', on: lifecycle.on.bind(lifecycle) } },
     '@monkeyai/protocol/browser': protocol,
     '../accounts': { currentAccount: () => account, isLoggedIn: () => loggedIn, profileDir: () => '/fixture' },
+    '../logging': { writeLog: (level, source, message) => logs.push({ level, source, message }) },
     '../ipc': {
       handle: (name, parse, run) => handlers.set(name, { parse, run }), none: () => [], liveWindows: () => [],
       text: (value, code, limit) => { if (typeof value !== 'string' || value.length > limit) throw new Error(code); return value },
@@ -35,6 +37,13 @@ function fixture(platform = process.platform) {
     '../paths': { resourcesDir: '/fixture' },
     '../prefs': { readPrefs: () => ({}), onPrefsChanged() {} },
     './native-bridge': { NativeBrowserBridge: Bridge },
+    './appimage-extension': {
+      appImageExtensionDirectory: userData => join(userData, 'browser-extension'),
+      publishAppImageExtension: (source, target, version) => {
+        if (options.copyError) throw new Error(options.copyError)
+        published.push({ source, target, version })
+      },
+    },
     './harmony-bridge': { HarmonyBrowserBridge: Bridge, exportHarmonyExtension() {}, publishHarmonyExtension() {}, readHarmonyExtensionLocation: () => undefined, writeHarmonyExtensionLocation() {}, isPrivateExtensionPath: () => false, isPublicExtensionPath: () => false },
     '../ohos-file-access': { persistFileAccess() {}, activatePersistedAccess() {} },
     './service': { BrowserService: Service },
@@ -47,14 +56,28 @@ function fixture(platform = process.platform) {
   const source = readFileSync(new URL('../src/main/browser/setup.ts', import.meta.url), 'utf8')
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', '__dirname', 'process', code)(name => name in dependencies ? dependencies[name] : require(name), module.exports, module, '/fixture', { platform, arch: process.arch, env: {} })
+  new Function('require', 'exports', 'module', '__dirname', 'process', code)(name => name in dependencies ? dependencies[name] : require(name), module.exports, module, '/fixture', { platform, arch: process.arch, env: options.appImage ? { APPIMAGE: '/tmp/.mount_fixture/monkeyai' } : {} })
   module.exports.setupBrowserControl()
   const reset = id => {
     const { parse, run } = handlers.get('browser-control:reset-site-permissions')
     return run({}, ...parse([id]))
   }
-  return { reset, forgotten, created, closed, quit: () => lifecycle.emit('before-quit'), switchAccount: () => { account = { id: 'account-b' } }, signOut: () => { loggedIn = false } }
+  return { reset, forgotten, created, closed, published, logs, quit: () => lifecycle.emit('before-quit'), status: () => handlers.get('browser-control:status').run(), switchAccount: () => { account = { id: 'account-b' } }, signOut: () => { loggedIn = false } }
 }
+
+test('AppImage 把扩展复制到用户数据目录并展示稳定路径', () => {
+  const f = fixture('linux', { appImage: true })
+  assert.deepEqual(f.published, [{ source: '/fixture/browser-extension', target: '/fixture/user-data/browser-extension', version: '1' }])
+  assert.equal(f.status().extensionPath, '/fixture/user-data/browser-extension')
+})
+
+test('AppImage 复制失败时回退到挂载点路径并记日志', () => {
+  const f = fixture('linux', { appImage: true, copyError: 'extension_directory_unwritable: EACCES' })
+  assert.equal(f.logs.length, 1)
+  assert.equal(f.logs[0].level, 'warn')
+  assert.match(f.logs[0].message, /extension_directory_unwritable/)
+  assert.equal(f.status().extensionPath, '/fixture/browser-extension')
+})
 
 test('重置网站权限复核当前账号，拒绝切换账号后的旧请求及退出登录请求', () => {
   const f = fixture()

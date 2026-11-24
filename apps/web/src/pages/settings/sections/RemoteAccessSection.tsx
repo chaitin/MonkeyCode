@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖当前账号、宿主远程访问接口、状态通知、页面刷新序号与共享加载指示器。
- * [OUTPUT]: 返回状态或错误时通知设备页可展示后续分区。显示开关与待命指引，按实际状态提供重试或重新授权入口。
+ * [INPUT]: 依赖当前账号、宿主远程访问接口、状态通知、页面刷新序号与共享 Switch、Label、Spinner。
+ * [OUTPUT]: 返回状态或错误时通知设备页。标题左侧的开关反映已确认的设置，说明在设备上线后给出连接步骤。
  * [POS]: 设备设置的本机入口；状态归 runtime，账号变化后丢弃旧响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { getHost } from '@monkeyai/host-bridge'
 import type { RemoteServiceStatus } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
+import { Label } from '@monkeyai/ui/components/label'
 import { Switch } from '@monkeyai/ui/components/switch'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useAuth } from '@/entities/account/store'
@@ -18,8 +19,6 @@ import { openReauthentication } from '@/features/auth/account-recovery'
 export function RemoteAccessSection({ refreshKey = 0, onRead }: { refreshKey?: number; onRead?: () => void }) {
   const { t } = useTranslation()
   const id = useId()
-  const platform = getHost().platform
-  const powerSupported = platform === 'darwin' || platform === 'win32'
   const account = useAuth(s => s.account)
   const accountKey = JSON.stringify([account?.id, account?.server.url])
   const [status, setStatus] = useState<RemoteServiceStatus | null>(null)
@@ -82,18 +81,23 @@ export function RemoteAccessSection({ refreshKey = 0, onRead }: { refreshKey?: n
   const pending = saving || enabled === undefined || !['online', 'disabled'].includes(phase)
   const checking = !message && ['checking', 'connecting'].includes(phase)
   const canRestore = enabled && phase === 'error' && (status?.restoreRequired ?? (status?.supported && status.reason === 'device_revoked'))
+  const disabled = saving || (!enabled && (!status?.supported || phase === 'paused'))
   return (
     <div className="min-w-0">
-      <div className="flex min-h-14 items-center justify-between gap-4 py-3">
-        <div className="min-w-0 space-y-1">
-          <label htmlFor={id} className="text-sm">{t('settings.remoteAccess.allow')}</label>
-          <p id={`${id}-hint`} className="text-xs leading-relaxed text-muted-foreground">{t(powerSupported ? 'settings.remoteAccess.keepAwakeHint' : 'settings.remoteAccess.keepAwakeUnavailableHint')}</p>
-        </div>
+      <div className="grid grid-cols-[2.5rem_minmax(0,1fr)] items-start gap-x-3 py-4">
         {enabled === undefined
-          ? <span className="flex w-8 shrink-0 justify-center text-muted-foreground" aria-hidden="true">{checking ? <Spinner /> : '—'}</span>
-          : <Switch id={id} aria-describedby={`${id}-hint`} checked={enabled} disabled={saving || (!enabled && (!status?.supported || phase === 'paused'))} onCheckedChange={value => { void change(value) }} />}
+          ? <span aria-hidden="true" className="flex h-6 items-center justify-center text-muted-foreground">{checking ? <Spinner /> : '—'}</span>
+          : <Switch
+              nativeButton render={<button type="button" />} id={id}
+              aria-labelledby={`${id}-label`} aria-describedby={`${id}-hint`}
+              checked={enabled} disabled={disabled} onCheckedChange={value => { void change(value) }}
+              className="origin-top-left scale-125 cursor-pointer data-unchecked:bg-foreground/50 dark:data-unchecked:bg-foreground/50"
+            />}
+        <Label htmlFor={id} className={`w-fit min-w-0 flex-col items-start gap-1 ${disabled || enabled === undefined ? '' : 'cursor-pointer'}`}>
+          <span id={`${id}-label`} className="leading-6">{t('settings.remoteAccess.allow')}</span>
+          <span id={`${id}-hint`} className="text-[13px] leading-5 font-normal text-foreground/65">{t(enabled && phase === 'online' && !message ? 'settings.remoteAccess.connectHint' : 'settings.remoteAccess.purpose')}</span>
+        </Label>
       </div>
-      {enabled && powerSupported && <p className="pb-3 text-xs leading-relaxed text-muted-foreground">{t(platform === 'win32' ? 'settings.remoteAccess.lidWindowsHint' : 'settings.remoteAccess.lidMacHint')}</p>}
       {(pending || message) && <div className="space-y-2 pb-4">
         {message ? <p role="alert" className="text-xs leading-relaxed text-destructive">{message}</p>
           : <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{saving ? t('settings.remoteAccess.saving') : t(`settings.remoteAccess.phases.${phase}`)}</p>}

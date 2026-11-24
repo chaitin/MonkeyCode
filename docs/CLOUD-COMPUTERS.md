@@ -1,6 +1,6 @@
 # 云电脑客户端接入
 
-接口基线为 MonkeyCode 提交 `cb31e434`。[服务端客户端契约](https://github.com/chaitin/MonkeyCode/blob/cb31e43438558469696680b9e49f5fbfba3a3b48/monkeyai/design/environment-client-api.md)
+接口基线为 MonkeyCode 提交 `7f647c95`。[服务端客户端契约](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/design/environment-client-api.md)
 
 ## 申请
 
@@ -8,18 +8,30 @@
 
 1. 读取本人环境列表。列表返回 404 时隐藏云电脑分区。
 2. 读取不分页的 `GET /api/v1/environment-specifications`。缺少接口、读取失败或规格为空时禁用申请；已有实例仍可管理。手动刷新设备页会重读目录。
-3. 打开表单时分页读取 `GET /api/v1/environment-hosts`。选择规格后按宿主单价估算费用。默认自动调度，也可指定可用宿主。
-4. 提交 `POST /api/v1/environments`。请求携带名称、所选条目的 `specification_id`、`specification_version` 和请求键。固定宿主时才携带 `host_id`。
-5. 服务端返回 202 后跟踪环境。遇到 `specification_changed` 或 `specification_unavailable`，重新读取规格，让用户重新选择并用新键提交。现有环境保留创建时的 CPU 和内存快照。
+3. 打开表单时并行读取镜像目录与授权宿主。分页读取 `GET /api/v1/environment-hosts`。选择规格后按宿主单价估算费用。默认自动调度，也可指定可用宿主。
+4. 通过 `GET /api/v1/system-images` 读取镜像。仅展示至少支持一种架构的条目，按名称展示，预选其中标有 `is_default` 的镜像。没有默认项时，单项自动选中，多项由用户选择。没有可选镜像时禁用申请。读取失败时保留表单，可在原处重试。仅镜像目录返回 404 或本机 runtime 缺少镜像查询方法时，沿用旧创建流程。
+5. 提交 `POST /api/v1/environments`。请求携带名称、所选条目的 `specification_id`、`specification_version` 和请求键。服务端提供目录时同时发送所选镜像的真实 `image_id`，默认项同样发送 ID。旧流程省略该字段，由服务端使用默认镜像。固定宿主时携带 `host_id`，已知架构不兼容时禁用提交。
+6. 服务端返回 202 后跟踪环境。遇到 `specification_changed` 或 `specification_unavailable`，重新读取规格，让用户重新选择并用新键提交。收到镜像不可用或架构不兼容的确定拒绝时，重读镜像目录。镜像下架时要求重选；架构冲突时可更换镜像，也可保留仍可用的镜像并更换宿主。收到 `409 configuration_unavailable` 时也重读目录。如果本次提交的镜像仍可选，保留它并显示配置错误。如果该镜像已下架或已无支持的架构，保留名称和规格，等待重选。现有环境保留创建时的镜像和资源快照。
 
 ## 实例与连接
 
 - 列表和操作记录每页 20 项。设备页每三秒串行轮询，读失败保留快照并退避，最多三十秒。
 - 打开页和手动刷新按每批 100 项扫描本人列表，供其他设备排除云电脑身份。云电脑首页复用首批结果，显示前 20 项。设备页并行读取本机状态、设备目录和云电脑，按分区顺序首次显示。扫描后续批次期间，云电脑首页可用。刷新时保留已分类的设备或空态。启停、删除和升级回执更新当前行并保留页码。现行服务端在分页前过滤已确认软删除的实例。会话内保留已见身份；兼容旧响应时仍按目标及观察代次隐藏已确认删除的行。
-- 打开要求当前观察代次与目标一致、运行中、报告新鲜、runtime 就绪、可连接且有 `machine_id`。打开时走 `host.devices.open(machine_id)`，沿用设备工作台的连接票据、会话、终端与文件权限。
+- 列表与详情显示实例生命周期。宿主确认当前操作前，按目标显示启动中、停止中或删除中。确认后显示宿主上报的阶段。运行中且有 `machine_id` 时显示「打开」，已停止时显示「启动」。点击「打开」由 `host.devices.open(machine_id)` 重读设备目录，沿用工作台的连接和权限检查。
 - 启动、停止、删除均由用户确认。停止会中断任务与连接；删除撤销运行授权、删除容器系统层，保留持久目录。
 - 详情展示规格、服务端提供的实际用量、采样过期标志、计费状态和操作记录。实际用量缺失时省略该项。
-- 详情查询 `GET /api/v1/environments/{id}/runtime`。宿主确认停止且服务端允许更新时，可向 `POST /api/v1/environments/{id}/runtime/upgrade` 提交当前代次、原键和界面所示版本。更新失败后按服务端能力重新决定；更新成功后由用户显式启动。旧 runtime 缺少版本查询时，详情与历史仍可读取。历史记录区分创建、启停、删除及更新的目标版本。
+- 设备列表在后台逐台检查当前页已上报版本的实例。服务端确认有新版且没有进行中的升级时，设备名旁显示「有更新」。点击标志可打开该实例的更新面板。详情与更新面板读取最新版本后同步更新列表标志。
+- 打开行菜单的「版本更新」可查看当前版本、可用版本和更新条件。窗口仅查询所选实例及 `GET /api/v1/environments/{id}/runtime`。有新版且需要停机时，可在版本面板点击「停止」。面板复用列表的停机确认，提交所选实例 ID 和看到的代次。取消或提交后回到原窗口，重新读取状态与可用版本。详情仅在有明确新版且没有进行中的更新时，在版本号旁显示升级图标。悬停或键盘聚焦可查看目标版本，点击进入同一更新面板。
+- 服务端确认可更新后，点击带目标版本的按钮，向 `POST /api/v1/environments/{id}/runtime/upgrade` 提交界面所示版本、已确认的代次和请求键。窗口收到回执后重新查询，并轮询更新结果。更新失败后按服务端能力决定能否重试。成功后由用户显式启动。[服务端运行时更新契约](https://github.com/chaitin/MonkeyCode/blob/972105eb96b8d5ec48d7220fb509b06176b0b459/monkeyai/design/environment-client-api.md#独立-runtime-更新)
+- 已安装版本高于服务端发行版本时，窗口显示暂无可用更新。旧 runtime 缺少版本接口时，更新窗口提示暂不支持并结束轮询。详情与历史仍可读取。历史记录区分创建、启停、删除及更新的目标版本。
+
+### 首次打开时收到 `403 device_revoked`
+
+桌面日志中，`POST /api/v1/endpoints/{machine_id}/connections` 返回 403 表示服务端拒绝签发票据。此时工作台尚未连接云电脑的 ACP。桌面在 IPC 边界保留票据错误的原因码，首页和断线提示按原因显示。
+
+MonkeyCode `05ee4d24` 存在影响新设备的首次发布路径。设备授权记录先保存申请的机器与密钥标识。首次发布握手读出的身份还缺少已绑定的标识。设备证明通过后，登记事务写入绑定，但中转路由保留握手开始时的身份。签发票据时，发布授权检查拒绝这份身份，并返回 `device_revoked`。关闭远程访问也可能返回同码，须结合首次发布时间和服务端记录区分。[新授权的写入](https://github.com/chaitin/MonkeyCode/blob/05ee4d2427597981a11c9aed22a5ef853a1778aa/monkeyai/backend/internal/identity/device.sql) · [登记后建立路由](https://github.com/chaitin/MonkeyCode/blob/05ee4d2427597981a11c9aed22a5ef853a1778aa/monkeyai/backend/internal/relay/bridge.go#L180-L196) · [发布授权校验](https://github.com/chaitin/MonkeyCode/blob/05ee4d2427597981a11c9aed22a5ef853a1778aa/monkeyai/backend/internal/identity/binding.go#L40-L47) · [连接票据](https://github.com/chaitin/MonkeyCode/blob/05ee4d2427597981a11c9aed22a5ef853a1778aa/monkeyai/backend/internal/relay/connection.go#L129-L138)
+
+停止原实例会中断任务，但保留数据和 runtime 授权。若命中上述路径，启动原实例后，新的控制连接可读取已提交的绑定。服务端修复应让路由使用登记成功后的已验证身份。回归需覆盖新机器直接发布后首次签票、读取会话，以及真实撤销后仍拒绝签票。[云电脑启停契约](https://github.com/chaitin/MonkeyCode/blob/7f647c9519f96c840fbac3b8334138888e0f1116/monkeyai/design/environment-client-api.md#L19-L22)
 
 ## 预付计费
 
@@ -33,7 +45,19 @@
 
 设备目录及可用操作取自服务端。打开页面或刷新列表只发查询。提交操作时，请求层按服务器、账号和参数在 IndexedDB `monkeyai-environments/requests` 中复用或保存请求键，事务提交后才发送。申请回执丢失或无效时，当前页面用相同参数和键再试一次。用户再次提交相同操作也沿用原键。旧请求不会阻止打开、启动或管理其他操作。
 
-旧客户端留下的无规格创建记录按原参数恢复。服务端先查幂等记录，再校验规格、调度宿主并预扣积分。若重放在这些步骤被明确拒绝，移除未受理的记录。旧请求因缺少规格被明确拒绝时同样移除。生命周期变更和升级恢复遇到确定代次冲突时也释放记录。首次确定拒绝会结束该请求，幂等冲突除外。
+镜像 ID 参与匹配，已选不同镜像的申请各用自己的键。先查与当前表单匹配的记录。升级后，如果只找到已尝试发送、结果待确认的旧无镜像申请，表单让用户选择恢复或另建。旧申请按名称、规格版本和宿主匹配，更早的无规格记录只按名称匹配。「恢复原申请」使用原键和原请求体，继续省略镜像 ID。「按所选镜像另建」才为所选镜像提交另一笔申请，可能再次预扣积分。
+
+服务端先查幂等记录，再校验规格、调度宿主并预扣积分。若重放在这些步骤被明确拒绝，移除未受理的记录。旧请求因缺少规格被明确拒绝时同样移除。生命周期变更和升级恢复遇到确定代次冲突时也释放记录。首次确定拒绝会结束该请求，幂等冲突除外。[服务端创建实现](https://github.com/chaitin/MonkeyCodePro/blob/55c51c964b4a650b82fbaa962775530fec5819d4/monkeyai/environment/service.go#L91)
+
+## 会话资源授权
+
+云电脑内的 runtime 自己申请设备凭据。MonkeyCode 主线已移除曾导致选库 403 的 URL 清单。部署包含 #1576 的版本后，已有云电脑可用仍有效的原凭据选库并检索。新建或重新登录设备时，含回执兼容修复的 runtime 可接受新版服务端返回的固定 scope。[主线授权实现与登录兼容性](RUNTIME-AI-RESOURCE-ACCESS.md)
+
+## 手机端
+
+手机控制端直接以本人 Bearer 访问 `GET /api/v1/environments`，不经过 runtime 代理。每页 100 项、上限 10 页，取到不满一页即结束。列表只用来按 `machine_id` 给设备目录打标，不提交申请、启停、删除或升级。
+
+授权不含 `environment:read` 时跳过查询；403／404 视为该账号或该服务端没有云电脑能力，本次登录内不再请求。读取失败保留上一次标记，且不影响设备目录、票据和连接。未就绪、停机或离线的云电脑仍按普通设备归组；在线云电脑在设备面板单独成组并排在「在线」之前，图标使用云、系统名写「云电脑」。
 
 ## 验收边界
 

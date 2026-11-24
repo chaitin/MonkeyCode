@@ -7,10 +7,12 @@
 - [CLIENT-THEME.md](CLIENT-THEME.md)：服务端皮肤 v1 的下发格式、颜色角色和客户端回退约定。
 - `MOBILE.md`：手机端结构、共享类型、统一版本与鸿蒙双 HAP 合包边界。
 
-- `CLOUD-COMPUTERS.md`：云电脑账号接口、规格与宿主选择、整小时预付、停机升级及相同请求的幂等重试。
+- `CLOUD-COMPUTERS.md`：云电脑账号接口、规格、系统镜像与宿主选择、整小时预付、停机升级及跨版本申请恢复。记录首次发布后签票被拒的服务端条件与恢复路径。
+- `RUNTIME-AI-RESOURCE-ACCESS.md`：账号 AI 资源的后端主线契约、旧设备兼容、固定授权回执与会话选库验收。
 
 此清单包含项目文档与方案草稿，实施状态以正文为准。
 
+- `PRIVATE-DEPLOYMENT-READINESS.md`：供售前、后端与交付共同评审的私有化清单，记录代码依据、交付缺口与待执行的验收条件。
 - `TASK-EXPERT-SWITCHING.md`：统一任务内手动执行专家切换的实现与验收证据；列明自动切换未实现、资源生命周期取舍和全量测试未通过项。
 
 - `ARCHITECTURE.md`：项目全景、职责边界与跨进程数据流。
@@ -25,8 +27,8 @@
 - `CREDITS-INTEGRATION-PLAN.md`：积分及消费记录的接口与页面接入方案。
 - `DATA-LOCATION-PLAN.md`：自定义数据存储位置、整体迁移与普通对话工作目录修正的方案。
 - `DESIGN-CANVAS-ARCHITECTURE.md`：本地无限画布的目标、范围和架构。
-- `DESIGN-RESOURCES-INTEGRATION.md`：Desktop 设计资源接入的实施说明，含接口契约、目录命名、改造点、测试与验收；第 16 节记匿名公开目录兜底。
-- `DESIGN-RESPUB-LOCAL.md`：通过临时 Node 环境配置本地 JWT 验证设计资源，包含 Desktop/独立 provider 启动、单样本烟测和凭据清除。
+- `DESIGN-RESOURCES-INTEGRATION.md`：Desktop 设计资源接入的实施说明，含接口契约、目录命名、改造点、测试与验收；第 16 节记匿名公开目录兜底，来源选择区分签发拒绝和 hub 故障。
+- `DESIGN-RESPUB-LOCAL.md`：通过临时 Node 环境配置本地 JWT 验证设计资源，包含 Desktop/独立 provider 启动、单样本烟测、签发拒绝与凭据清除。
 - `DESIGN-RESPUB-PERFORMANCE.md`：Desktop 设计资源代理、目录合并与搜索防抖的修复、fixture 性能证据及取消边界。
 - `DEVICE-RUNTIME-DEFINITIONS.md`：设备目标、工作台、窗口、runtime 与连接的定义；区分设备来源、运行方式和后续云资源生命周期。
 - `FILE-MENTIONS-PLAN.md`：输入框引用工作区文件的实现方案。
@@ -48,15 +50,16 @@
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。
 - `SHARP-OPTIONAL-CAPABILITY-PLAN.md`：已实现的图像能力隔离与尚待执行的实机验收；定义一次隔离加载检测、执行端独立状态、按任务阶段准入、画布产物检查点、Agent 恢复范围和完整错误链路。
 - `REMOTE-RUNTIME-PLAN.md`：跨设备任务方案；从设备入口接入自有环境及后续云电脑，定义互控、独立运行、Mobile 和状态归属。
-- `REMOTE-DESIGN-PLAN.md`：桌面互连设计的实现与验收边界；命令、上传和结果查询复用既有组件，保留权限、修订与执行端导出。
+- `REMOTE-DESIGN-PLAN.md`：桌面互连设计的实现与验收边界；第 14 节给出云电脑设计入口误判、执行组件、存量升级及真机验收方案。覆盖双架构单文件构建、共享设计实现和旧镜像的更新验收。第 14.6 节说明离线操作、素材授权和签发失败提示。
 - `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、设备码必需权限与兼容权限、授权族绑定、租约、文件代理及会话宿主；在线能力变化重新协商，传输协议跟随 server 的 HTTP/HTTPS 配置。
-- `REMOTE-RUNTIME-BACKEND-FIXES.md`：PR #1401 的当前联调状态；记录五组关键回归、开发来源及双机会话和文件读取通过，明确真实业务待验收范围。
+- `REMOTE-RUNTIME-BACKEND-FIXES.md`：PR #1401 的当前联调状态；记录五组关键回归、开发来源及双机会话和文件读取通过，记录控制探测对短暂停顿的兼容缺口及待验收范围。
+- `REMOTE-RUNTIME-RELAY-HEARTBEAT.md`：控制隧道失联窗口、关闭原因日志和故障隔离验收。记录新旧 runtime 与 relay 独立升级时的连接与恢复结果。
 - `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排互控、独立运行、Mobile 和更新；一期收尾区分用户已确认问题、部署缺口、待验收流程与暂缓项。
 - `REMOTE-RUNTIME-SCENARIOS.md`：Mac、Win、Headless、Mobile 的操作与故障验收；覆盖旧会话、数据归属、审批、文件和身份隔离。
-- `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron、双机联调与 115 历史证据；记录 rebase 后的授权合并、构建和回归，以及能力协商、发现恢复、文件域名刷新和测试包边界；说明会话读取日志的版本要求、请求关联、阶段含义与覆盖边界。
+- `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron、双机联调、独立 runtime 的 root 安装验收与 115 历史证据；记录 rebase 后的授权合并、构建和回归，以及能力协商、发现恢复、文件域名刷新和测试包边界；区分桌面连接、执行端控制与数据断线，说明会话读取日志的版本要求、请求关联与阶段边界。
 - `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 实现已合入且有 Windows 测试包，服务端终端能力和 Windows 原生行为仍待部署验收。
 - `REMOTE-TERMINAL-BACKEND.md`：交给服务端团队的终端实施契约；定义代理、鉴权、子协议、候选预算、生命周期、错误和真实后端验收，不依赖本地后端草稿。
-- `RUNTIME-INSTALLATION-PLAN.md`：Linux x64/arm64 单文件安装与发布；首次选择并记录 systemd/manual，复用系统路径与日常用户；区分服务自动启停、前台 run 及停机维护，测试证据另行记录。
+- `RUNTIME-INSTALLATION-PLAN.md`：Linux x64/arm64 单文件安装与发布；首次选择并记录 systemd/manual，复用系统路径并记录 Linux 运行账号；区分服务自动启停、前台 run 及停机维护，测试证据另行记录。
 - `STANDALONE-RUNTIME.md`：独立 runtime 的开发构建与手动联调；区分系统安装的 run 和源码 serve，说明手动托管的环境、生命周期及维护边界。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定；含连接器发现目录、元数据脱敏与热更新边界。
 - `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建预算、OAuth 归属、回环登录及独立运行的安装身份、凭据路径与生命周期，以及文件根句柄与身份复核。

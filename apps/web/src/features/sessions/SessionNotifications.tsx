@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖当前窗口的会话提醒、账号、路由与宿主通知桥。
  * [OUTPUT]: 前台会话不重复提醒待回答请求，进入或返回会话时撤下已有提醒但保留待处理状态；同一请求只提醒一次，离开尚未提醒的会话时补发；设置期间保留未读，只延后展示新到的完成提醒，不重播已展示提醒；已读或失效时回收系统通知。
- * [POS]: 窗口内的通知消费；原生窗口归属由 Desktop main 校验。
+ * [POS]: 窗口内的通知消费。错误卡片展示任务状态与原因，底部的会话名和查看按钮指向同一会话。原生窗口归属由 Desktop main 校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef } from 'react'
@@ -12,7 +12,7 @@ import type { SessionNotificationTarget } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { useAuth } from '@/entities/account/store'
 import { useSessions, type SessionNotice } from './store'
-import { friendlyError } from '@/shared/errors'
+import { sessionErrorSummary } from '@/shared/errors'
 
 function currentScope(target: { accountId: string; serverUrl: string }) {
   const account = useAuth.getState().account
@@ -51,10 +51,14 @@ export function SessionNotifications() {
     if (channel !== 'native') {
       shown.current.set(notice.sessionId, { notice })
       const show = notice.kind === 'error' ? toast.error : notice.kind === 'request' ? toast.warning : toast.success
+      const reason = notice.kind === 'error' && notice.message ? sessionErrorSummary(notice.message, t) : undefined
       show(title, {
         id: notice.id,
         className: 'session-toast',
-        description: notice.kind === 'error' && notice.message ? (viewing ? friendlyError(notice.message, t) : `${body}\n${friendlyError(notice.message, t)}`) : body,
+        description: notice.kind === 'error' ? <>
+          {reason && <span className="session-toast-reason" title={reason}>{reason}</span>}
+          {!viewing && <span className="session-toast-session" title={body}>{body}</span>}
+        </> : body,
         duration: notice.kind === 'request' ? Infinity : notice.kind === 'error' ? 8000 : 4000,
         closeButton: true,
         action: viewing ? undefined : { label: t(notice.kind === 'request' && notice.request === 'input' ? 'notifications.answer' : 'notifications.open'), onClick: () => open(target) },

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主平台标识。
+ * [INPUT]: 依赖宿主平台标识与调用方给出的额外环境变量。
  * [OUTPUT]: 提供 runtimeEnv、runtimeSpawnEnv 和 OHOS_SHELL，按平台补充子进程环境。
  * [POS]: 运行时进程的环境准备；只放启动子进程需要的变量，不涉及账号与连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -17,14 +17,14 @@
  */
 export const OHOS_SHELL = '/system/bin/sh'
 
-export function runtimeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv | undefined {
+export function runtimeEnv(env: NodeJS.ProcessEnv = process.env, extra?: Record<string, string>): NodeJS.ProcessEnv | undefined {
   // Electron 的 Platform 类型不含 'ohos'（鸿蒙运行时确实返回 'ohos'），用 string 比较绕过收窄
   if ((process.platform as string) !== 'ohos') return undefined
-  return { ...env, OHMYAGENT_SHELL: env.OHMYAGENT_SHELL || OHOS_SHELL }
+  return { ...env, OHMYAGENT_SHELL: env.OHMYAGENT_SHELL || OHOS_SHELL, ...extra }
 }
 
 /** spawn 选项：需要时才加 env 键，其它平台保持原有调用形态。 */
-export function runtimeSpawnEnv(): { env?: NodeJS.ProcessEnv } {
-  const env = runtimeEnv()
+export function runtimeSpawnEnv(extra?: Record<string, string>): { env?: NodeJS.ProcessEnv } {
+  const env = runtimeEnv(process.env, extra)
   return env ? { env } : {}
 }

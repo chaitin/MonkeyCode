@@ -61,6 +61,7 @@ export const ErrorCode = {
   sessionReadTooLarge: 'session_read_too_large',
   sessionReadBusy: 'session_read_busy',
   historySyncOverflow: 'history_sync_overflow',
+  defaultResourceChangesUnavailable: 'default_resource_changes_unavailable',
   configReadsUnavailable: 'config_reads_unavailable',
   configReadFailed: 'config_read_failed',
   configReadTooLarge: 'config_read_too_large',

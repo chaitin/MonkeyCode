@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
- * [OUTPUT]: 根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 上游模型响应按 JSON 的 error/message 解包并保留原文，运行时 model_unavailable 提示更换模型或刷新目录。
- * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
+ * [INPUT]: 依赖协议错误码、RPC 错误信封、跨 IPC 传递的设备授权原因与界面翻译函数。
+ * [OUTPUT]: 根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 上游模型响应按 JSON 的 error/message 解包并保留原文，提示更换已失效的图片模型；运行时 model_unavailable 提示更换模型或刷新目录。
+ * [POS]: 界面错误展示边界。设计素材准备失败时保留资源类型与 ID，翻译签发原因。知识库详情读取被拒时显示设备访问提示。会话通知和转录共用模型重试摘要，调用方保留诊断原文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { ErrorCode, errorCode, imageCapabilityFailure } from '@monkeyai/protocol'
@@ -68,6 +68,7 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.sessionReadTooLarge]: 'errors.codes.session_read_too_large',
   [ErrorCode.sessionReadBusy]: 'errors.codes.session_read_busy',
   [ErrorCode.historySyncOverflow]: 'errors.codes.history_sync_overflow',
+  [ErrorCode.defaultResourceChangesUnavailable]: 'errors.codes.default_resource_changes_unavailable',
   [ErrorCode.configReadsUnavailable]: 'errors.codes.config_reads_unavailable',
   [ErrorCode.configReadFailed]: 'errors.codes.config_read_failed',
   [ErrorCode.configReadTooLarge]: 'errors.codes.config_read_too_large',
@@ -194,8 +195,11 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.invalidPath]: 'errors.codes.invalid_path',
 }
 
-/** 运行时用 invalid_params 的 reason 报的原因码；信封里只有 "Invalid params"，不翻就只能给用户看原因码本身 */
+/** 运行时 RPC 信封中的业务原因码也可经宿主 IPC 以错误消息传递。 */
 const REASON_KEYS: Record<string, string> = {
+  device_revoked: 'settings.devices.connectionNotAuthorized',
+  design_forbidden: 'design.resourceFailure.permissions',
+  design_unauthorized: 'design.resourceFailure.unauthorized',
   kb_avatar_invalid: 'settings.knowledgeBases.avatar.invalidImage',
   kb_avatar_too_large: 'settings.knowledgeBases.avatar.processedTooLarge',
   kb_avatar_unavailable: 'settings.knowledgeBases.avatar.serverUnavailable',
@@ -215,6 +219,8 @@ const REASON_KEYS: Record<string, string> = {
   goal_not_found: 'goal.errors.goal_not_found',
   session_busy: 'goal.errors.session_busy',
   model_unavailable: 'errors.codes.model_unavailable',
+  design_tool_unavailable: 'errors.codes.design_tool_unavailable',
+  media_model_not_configured: 'errors.codes.media_model_not_configured',
   project_folder_missing: 'errors.codes.project_folder_missing',
   workspace_missing: 'errors.codes.workspace_missing',
   invalid_cwd: 'errors.codes.invalid_cwd',
@@ -299,8 +305,20 @@ function skillErrorMessage(message: string, t: (key: string, options?: Record<st
   return key ? t('settings.skills.' + key) : undefined
 }
 
-export function friendlyError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
-  const imageFailure = imageCapabilityFailure(error)
+type TranslateError = (key: string, options?: Record<string, unknown>) => string
+
+export function sessionErrorSummary(reason: string, t: TranslateError): string {
+  const retry = /^provider retry limit reached after \d+ retries:\s*/i.exec(reason)
+  if (retry) {
+    const cause = reason.slice(retry[0].length).trim()
+    const reset = /^(?:Post|Get) "[^"\r\n]+": (?:read|write) tcp [^\r\n]+: (?:connection reset by peer|(?:wsarecv|wsasend): An existing connection was forcibly closed by the remote host\.?)$/i.test(cause)
+    return t(reset ? 'errors.modelConnectionReset' : 'errors.modelRetriesExhausted')
+  }
+  return friendlyError(reason, t)
+}
+
+export function friendlyError(error: unknown, t: TranslateError): string {
+  const imageFailure = imageCapabilityFailure(error) ?? imageCapabilityFailure((error as { data?: { imageFailure?: unknown } } | null)?.data?.imageFailure)
   if (imageFailure) return t(imageFailure.error === ErrorCode.imageVectorizationUnavailable ? 'imageProcessing.vectorization' : 'imageProcessing.' + imageFailure.reason)
   // 跨 IPC 与前端异常共用原因码映射；旧运行时的固定错误文本保留兼容入口。
   const message = errorMessage(error)
@@ -309,6 +327,11 @@ export function friendlyError(error: unknown, t: (key: string, options?: Record<
   if (dependency) {
     const reason = skillErrorMessage(dependency[2], t)
     if (reason) return t('settings.skills.dependencyInvalid', { name: dependency[1], reason })
+  }
+  const selected = /^所选(模板|设计风格|设计系统)「([^\r\n]+)」准备失败，请重试或重新选择：(design_forbidden|design_unauthorized)$/.exec(message)
+  if (selected) {
+    const kind = selected[1] === '模板' ? 'template' : selected[1] === '设计风格' ? 'style' : 'designSystem'
+    return t('design.selectedResourceFailed', { kind: t('design.' + kind), id: selected[2], reason: t(REASON_KEYS[selected[3]]!) })
   }
   const skillMessage = skillErrorMessage(message, t)
   if (skillMessage) return skillMessage
@@ -319,6 +342,7 @@ export function friendlyError(error: unknown, t: (key: string, options?: Record<
   const key = code && CODE_KEYS[code]
   if (key) return t(key)
   if (REASON_KEYS[message]) return t(REASON_KEYS[message])
+  if (/^GET https?:\/\/[^/?#\s]+(?:\/[^?#\s]*)?\/api\/v1\/kb\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}: HTTP 403$/i.test(message)) return t('settings.knowledgeBases.selectionDenied')
   if (/^skill_(?:not_found|unavailable|download_failed|checksum_mismatch|version_changed)(?::|$)/.test(message)) return t('capabilities.issues.skillUnavailable')
   const unsupported = message.match(/thinking effort "([^"]+)" is not supported by this model \(supported: ([^)]+)\)/)
   if (unsupported) {

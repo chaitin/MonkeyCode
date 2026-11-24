@@ -37,6 +37,7 @@ import {
   useComposerBottomInset,
 } from '../ui/app-design';
 import { useTaskAttention } from '../store/attention';
+import { isHarmony } from '../lib/harmony-device-info';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -88,8 +89,7 @@ import { showToast } from '../ui/toast';
 const log = createLogger('new-task');
 
 /** 描述框占位文案（与原型一致）。 */
-export const DESCRIPTION_PLACEHOLDER =
-  t('newTask.composerPlaceholder');
+export const DESCRIPTION_PLACEHOLDER = t('newTask.composerPlaceholder');
 
 export interface NewTaskScreenProps {
   machineId: string;
@@ -164,7 +164,6 @@ export function NewTaskScreen({
   onPressDevice,
   onOpenSession,
   unavailableHint,
-  onPickProject,
   onPickDirectory,
   onClearPick,
   onCreated,
@@ -173,6 +172,7 @@ export function NewTaskScreen({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
+  const harmony = isHarmony();
   // 根容器只让键盘；贴底的操作区自己让出系统导航区。
   const barInset = useComposerBottomInset();
   const [composerHeight, setComposerHeight] = useState(barInset + 64);
@@ -208,7 +208,6 @@ export function NewTaskScreen({
   const [focused, setFocused] = useState(false);
   const descriptionInput = useRef<TextInput>(null);
   const expanded = focused;
-  const [presentationCompact, setPresentationCompact] = useState(true);
   const [welcomeHeight, setWelcomeHeight] = useState<number>();
   const welcomeTopInset = insets.top + theme.navHeight;
 
@@ -392,7 +391,11 @@ export function NewTaskScreen({
                 : entry,
             ),
           );
-          throw new ApiError(code, 0, errorTextOf(code, t('newTask.uploadFailed')));
+          throw new ApiError(
+            code,
+            0,
+            errorTextOf(code, t('newTask.uploadFailed')),
+          );
         }
       }
       return uploaded;
@@ -562,7 +565,9 @@ export function NewTaskScreen({
         leadingIcon={onOpenTasks ? 'list' : undefined}
         leadingBadge={onOpenTasks ? attention.size : 0}
         backDisabled={busy || creating}
-        backLabel={onOpenTasks ? t('newTask.openTaskList') : t('newTask.backToTasks')}
+        backLabel={
+          onOpenTasks ? t('newTask.openTaskList') : t('newTask.backToTasks')
+        }
         backTestID={onOpenTasks ? 'tasks-drawer-open' : 'new-task-back'}
       />
       <View
@@ -574,8 +579,19 @@ export function NewTaskScreen({
         }}
       >
         <Animated.ScrollView
+          testID="new-task-welcome-scroll"
           style={styles.scroll}
           keyboardShouldPersistTaps="handled"
+          /*
+            鸿蒙关掉中间区域的边界回弹。
+
+            RNOH 把 bounces 直接映射成 ArkUI 的弹簧边缘效果：滑到上下边界会
+            来回弹几段，看起来像「滑一下弹来弹去」。overScrollMode 是 RNOH
+            里的优先路径，两个都写。只在鸿蒙改，iOS 的橡皮筋与 Android 的
+            光晕都保持原手感。
+          */
+          bounces={!harmony}
+          overScrollMode={harmony ? 'never' : 'auto'}
           contentContainerStyle={[
             styles.welcomeContent,
             { paddingTop: welcomeTopInset },
@@ -630,7 +646,9 @@ export function NewTaskScreen({
             <HapticPressable
               testID="new-task-resume"
               accessibilityRole="button"
-              accessibilityLabel={t('uiX.backToTask', { title: resumeTaskTitle })}
+              accessibilityLabel={t('uiX.backToTask', {
+                title: resumeTaskTitle,
+              })}
               onPress={() =>
                 onOpenSession(
                   resumeTask.sessionId,
@@ -643,7 +661,9 @@ export function NewTaskScreen({
             >
               <Icon name="chevron-left" size={12} color={theme.color.primary} />
               <View style={styles.resumeLabel}>
-                <Text style={styles.resumeText}>{t('newTask.backToLabel')}</Text>
+                <Text style={styles.resumeText}>
+                  {t('newTask.backToLabel')}
+                </Text>
                 <Text
                   numberOfLines={1}
                   ellipsizeMode="tail"
@@ -656,18 +676,21 @@ export function NewTaskScreen({
             </HapticPressable>
           </View>
         ) : null}
-        {onPressDevice ? (
-          <View style={styles.deviceRow}>
+        <View style={styles.deviceRow}>
+          {onPressDevice ? (
             <HapticPressable
               testID="new-task-device"
               accessibilityRole="button"
-              accessibilityLabel={t('uiX.chooseDeviceNamed', { name: deviceName })}
+              accessibilityLabel={t('uiX.chooseDeviceNamed', {
+                name: deviceName,
+              })}
               onPress={onPressDevice}
               disabled={busy || creating}
               style={styles.deviceChoice}
             >
               <DevicePlatformIcon
                 platform={device?.platform}
+                cloud={device?.cloud}
                 size={16 * theme.scale}
                 color={theme.color.textMuted}
               />
@@ -680,81 +703,51 @@ export function NewTaskScreen({
                 color={theme.color.textMuted}
               />
             </HapticPressable>
+          ) : null}
+          <View style={styles.compactContext}>
+            <HapticPressable
+              testID="new-task-pick-directory"
+              accessibilityRole="button"
+              accessibilityLabel={t('newTask.chooseLocation')}
+              onPress={onPickDirectory}
+              disabled={busy || creating || !machineId}
+              style={[styles.contextChoice, mode !== 'none' && styles.contextChoiceCompact]}
+            >
+              <Icon
+                name={project?.id ? 'folder-kanban' : 'folder'}
+                size={14}
+                color={theme.color.textMuted}
+              />
+              <Text numberOfLines={1} style={styles.contextText}>
+                {project?.name ||
+                  directory?.split(/[\\/]/).filter(Boolean).pop() ||
+                  directory ||
+                  t('newTask.chooseLocation')}
+              </Text>
+            </HapticPressable>
+            {mode !== 'none' ? (
+              <HapticPressable
+                testID="new-task-clear-pick"
+                accessibilityRole="button"
+                accessibilityLabel={t('newTask.clearSelection')}
+                onPress={onClearPick}
+                hitSlop={{ right: 14 }}
+                style={styles.clearButton}
+              >
+                <Icon name="close" size={13} color={theme.color.textMuted} />
+              </HapticPressable>
+            ) : null}
           </View>
-        ) : null}
+        </View>
         {unavailableHint ? (
           <Text testID="new-task-unavailable" style={styles.unavailableHint}>
             {unavailableHint}
           </Text>
         ) : null}
-        <View
-          style={[
-            styles.compactContext,
-            presentationCompact && mode === 'none' && styles.hidden,
-          ]}
-        >
-          {mode !== 'directory' ? (
-            <HapticPressable
-              testID="new-task-pick-project"
-              accessibilityRole="button"
-              accessibilityLabel={
-                project
-                  ? t('newTask.chooseProjectCurrent', { name: project.name })
-                  : t('newTask.chooseProject')
-              }
-              onPress={onPickProject}
-              style={styles.contextChoice}
-            >
-              <Icon name="folder" size={14} color={theme.color.textMuted} />
-              <Text numberOfLines={1} style={styles.contextText}>
-                {project?.name || t('newTask.chooseProject')}
-              </Text>
-              <Icon
-                name="chevron-down"
-                size={10}
-                color={theme.color.textMuted}
-              />
-            </HapticPressable>
-          ) : null}
-          {mode !== 'project' ? (
-            <HapticPressable
-              testID="new-task-pick-directory"
-              accessibilityRole="button"
-              accessibilityLabel={
-                directory
-                  ? t('newTask.chooseDirectoryCurrent', { path: directory })
-                  : t('newTask.chooseDirectory')
-              }
-              onPress={onPickDirectory}
-              style={styles.contextChoice}
-            >
-              <Text numberOfLines={1} style={styles.contextText}>
-                {directory || t('newTask.workingDirectory')}
-              </Text>
-              <Icon
-                name="chevron-down"
-                size={10}
-                color={theme.color.textMuted}
-              />
-            </HapticPressable>
-          ) : null}
-          {mode !== 'none' ? (
-            <HapticPressable
-              testID="new-task-clear-pick"
-              accessibilityRole="button"
-              accessibilityLabel={t('newTask.clearSelection')}
-              onPress={onClearPick}
-              style={styles.contextIcon}
-            >
-              <Icon name="close" size={13} color={theme.color.textMuted} />
-            </HapticPressable>
-          ) : null}
-        </View>
         <ComposerSurface
           style={styles.compactComposer}
           testID="new-task-composer-card"
           compact={!expanded}
-          onPresentationChange={setPresentationCompact}
         >
           {surfaceCompact => (
             <>
@@ -765,7 +758,9 @@ export function NewTaskScreen({
                 onChangeText={setDescription}
                 multiline
                 placeholder={
-                  !surfaceCompact ? DESCRIPTION_PLACEHOLDER : t('newTask.descriptionPlaceholder')
+                  !surfaceCompact
+                    ? DESCRIPTION_PLACEHOLDER
+                    : t('newTask.descriptionPlaceholder')
                 }
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
@@ -796,7 +791,7 @@ export function NewTaskScreen({
                   onPress={() => {
                     addAttachment().catch(() => undefined);
                   }}
-                  style={[styles.contextIcon, styles.attachmentButton]}
+                  style={styles.attachmentButton}
                 >
                   <Icon name="plus" size={18} color={theme.color.textMuted} />
                 </AppButton>
@@ -898,13 +893,16 @@ const makeStyles = (theme: Theme) =>
     },
     resumeTitle: { flexShrink: 1, minWidth: 0 },
     deviceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
       width: '100%',
       maxWidth: COMPOSER_MAX_WIDTH,
       marginBottom: theme.space.xs,
     },
     deviceChoice: {
+      flexShrink: 1,
       alignSelf: 'flex-start',
-      maxWidth: '100%',
+      maxWidth: '48%',
       minHeight: 44,
       paddingHorizontal: theme.space.sm,
       flexDirection: 'row',
@@ -920,33 +918,39 @@ const makeStyles = (theme: Theme) =>
       paddingTop: theme.space.sm,
     },
     compactContext: {
-      width: '100%',
-      maxWidth: COMPOSER_MAX_WIDTH,
+      maxWidth: '48%',
+      marginLeft: 'auto',
+      justifyContent: 'flex-end',
       flexDirection: 'row',
       alignItems: 'center',
-      gap: theme.space.sm,
       marginBottom: theme.space.xs,
     },
     contextChoice: {
       minHeight: 36,
-      maxWidth: '75%',
+      minWidth: 0,
+      flexShrink: 1,
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.xs,
       paddingHorizontal: theme.space.sm,
     },
+    contextChoiceCompact: { paddingRight: 0 },
     contextText: {
+      textAlign: 'right',
       flexShrink: 1,
       ...theme.typography.description,
       color: theme.color.textMuted,
     },
-    contextIcon: {
-      width: 40,
+    clearButton: {
+      width: 26,
       height: 44,
       alignItems: 'center',
       justifyContent: 'center',
     },
     attachmentButton: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 0,
       width: 44,
       height: 44,
       minWidth: 44,

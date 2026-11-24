@@ -9,6 +9,7 @@ import type { MediaProjectCanvasNode, WorkspaceDirectory } from '@monkeyai/proto
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
 import { clientFiles } from '@/services/acp/files'
+import { requireDesignTool } from '@/services/design/availability'
 import { designCall } from '@/services/design'
 import { MEDIA_PROJECT_IMAGE_CLIP_MS, MEDIA_PROJECT_MAX_TRACKS, type MediaProjectSource } from './media-project-sources'
 import { projectFileKind, isSvgFile, projectLocalFileMime, readProjectFileDataUrl, readProjectFileDuration } from './media-project-files'
@@ -142,6 +143,7 @@ export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, 
         try {
           if (item.source) imported.push(item.source)
           else {
+            requireDesignTool('canvas_import_project_source')
             let durationMs = MEDIA_PROJECT_IMAGE_CLIP_MS
             if (item.kind !== 'image') {
               let url = item.previewUrl
@@ -151,7 +153,7 @@ export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, 
             }
             const commit = (input: { name: string; dataUrl: string } | { name: string; uploadId: string } | { sourcePath: string | undefined }) => designCall<{ source: string }>('canvas_import_project_source', { sessionId, nodeId: node.id, kind: item.kind, ...input })
             const { source } = item.file && item.kind !== 'image'
-              ? await withCanvasMediaFile(sessionId, item.file, projectLocalFileMime(item.file), abort.signal, uploadId => commit({ name: item.title, uploadId }))
+              ? await withCanvasMediaFile('canvas_import_project_source', sessionId, item.file, projectLocalFileMime(item.file), abort.signal, uploadId => commit({ name: item.title, uploadId }))
               : await commit(item.file ? { name: item.title, dataUrl: await readProjectFileDataUrl(item.file, abort.signal) } : { sourcePath: item.path })
             if (abort.signal.aborted) return
             imported.push({ id: item.id, kind: item.kind, source, title: item.title, durationMs, ...(item.kind === 'image' ? {} : { sourceStartMs: 0, sourceEndMs: durationMs }) })

@@ -62,7 +62,7 @@ describe('T9 图片链接过期后重新签、失败可重试', () => {
     let issued = 0;
     const resolveLink = jest.fn(async () => {
       issued += 1;
-      return `https://device/files/${issued}`;
+      return { url: `https://device/files/${issued}` };
     });
     const tree = create(
       <AttachmentView
@@ -87,7 +87,7 @@ describe('T9 图片链接过期后重新签、失败可重试', () => {
   });
 
   it('自动重试有上限，超过后降到文件行并给出可点的「重试」', async () => {
-    const resolveLink = jest.fn(async () => 'https://device/files/dead');
+    const resolveLink = jest.fn(async () => ({ url: 'https://device/files/dead' }));
     const tree = create(
       <AttachmentView
         source={{ name: 'dead.png', fileRef: REF }}
@@ -115,7 +115,7 @@ describe('T9 图片链接过期后重新签、失败可重试', () => {
     const resolveLink = jest
       .fn()
       .mockResolvedValueOnce(null)
-      .mockResolvedValue('https://device/files/ok');
+      .mockResolvedValue({ url: 'https://device/files/ok' });
     const tree = create(
       <AttachmentView
         source={{ name: 'later.png', fileRef: REF }}

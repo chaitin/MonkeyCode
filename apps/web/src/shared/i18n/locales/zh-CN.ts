@@ -1,10 +1,12 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案；侧栏提供远程连接入口和当前设备文案。
- * [OUTPUT]: 提供浏览器标签页头切换和中文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、搜索工具与更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
+ * [OUTPUT]: 提供浏览器标签页头切换和中文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、搜索工具与更新任务动作、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 提交记录按数量折叠。会话错误提供模型连接中断与重试失败摘要，以及原始报错的展开与复制文案。
  * [POS]: 含多段引用数量、总预算与旧端提示、失败备份和“跳转原文”导航文案的全局中文界面资源，聚合浏览器、计费与设置模块文本。
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
+ * 能力菜单区分回复中、应用设置和其他操作的只读提示。
  * 加号入口用完整配置数量提供悬停与读屏提示；提供后台前往回答动作与历史浏览中的待处理交互轻提示。
  * 提供内置 PresentFiles 的交付动作名；成果列表提供带完整数量的查看更多产物与收起文案，菜单提供更多操作、打开文件夹和添加到对话框文案；本地 HTML 浏览提供“查看源码”入口；浏览器提供带数量的标签栏开合文案。
+ * 设计素材准备失败的提示保留资源类型、ID 和授权原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { imageProcessingZh } from './image-processing.ts'
@@ -97,9 +99,9 @@ export default {
     storageHint: '读取恢复记录失败，新提交暂时受限。执行设备上已经开始的任务继续运行。',
     resource: '保存资源', resourceId: '资源编号：{{id}}',
     upload: '完成附件上传', design: '设计操作',
-    title: '待确认的提交', refresh: '查看状态', create: '创建会话', message: '发送消息', answer: '回答审批或提问', delete: '删除会话', cancel: '停止本轮执行',
+    title: '查看 {{count}} 条提交记录', refresh: '查看状态', create: '创建会话', message: '发送消息', answer: '回答审批或提问', delete: '删除会话', cancel: '停止本轮执行',
     pending: '正在提交', accepted: '已受理', running: '正在处理', completed: '已确认', failed: '提交失败', outcome_unknown: '结果尚未确认', not_found: '执行设备暂未找到这次提交',
-    open: '打开会话', restore: '恢复输入', dismiss: '关闭提示', hint: '恢复输入只填写草稿。关闭提示不会停止设备上已经开始的任务。',
+    open: '打开会话', restore: '恢复到草稿', dismiss: '关闭提示',
     deletedSummary: '已删除 {{deleted}} 个，{{failed}} 个未删除',
   },
   browserControl: browserControlZh,
@@ -240,6 +242,7 @@ export default {
   status: { created: '未开始', running: '执行中', idle: '空闲', success: '已完成', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
   notifications: { title: '通知', pending: '通知，{{count}} 条待查看', empty: '暂无待查看的会话通知', success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话', answer: '前往回答' },
   errors: {
+    modelConnectionReset: '模型服务连接中断，请稍后重试。', modelRetriesExhausted: '模型请求多次重试后仍未成功。',
     listSeparator: '、',
     details: '详情', showDetails: '查看错误详情', hideDetails: '收起错误详情', originalError: '原始报错', copyOriginal: '复制原始报错',
     changeThinking: '无法修改思考深度', changeModel: '无法切换模型', changeMode: '无法修改权限模式',
@@ -254,6 +257,7 @@ export default {
       history_sync_overflow: '会话更新过快，暂时无法完整同步，请重试。',
       resource_writes_unavailable: '当前设备不支持安全提交资源正文，请更新执行端。', resource_writes_busy: '正在保存的资源较多，请稍后重试。', resource_write_too_large: '资源正文或待确认记录超出了大小限制。',
       interaction_reads_unavailable: '当前设备不支持读取交互正文，请更新执行端。', interaction_read_failed: '交互内容读取失败，请重试。', interaction_read_too_large: '交互正文超出了读取大小限制。', interaction_read_busy: '正在读取的内容较多，请稍后重试。',
+      default_resource_changes_unavailable: '请更新执行设备后再修改默认资源。',
       config_reads_unavailable: '当前设备不支持通过数据通道读取配置，请更新执行端。', config_read_failed: '配置视图读取失败，请重试加载。', config_read_too_large: '配置视图超出了读取大小限制。', config_read_busy: '正在读取的数据较多，请稍后重试加载配置。',
       invalid_cancel_target: '停止请求包含冲突的目标，请刷新会话后重试。',
       directories_unavailable: '当前设备暂不能浏览目录，请检查连接和权限。', invalid_directory_response: '目录信息与当前设备不匹配，请重新打开。',
@@ -325,6 +329,8 @@ export default {
       invalid_canvas_group_selection: '当前选中的容器不能执行这个分组操作。',
       media_remove_background_not_isolated: '这次未能把主体与背景可靠分开，图片未替换。可以在「消除背景」中明确描述要保留的主体后重新处理。',
       media_cutout_quality_failed: '这次抠图的透明区域或边缘不合格，图片未替换。请明确要保留的主体后重新处理。',
+      design_tool_unavailable: '当前设备不支持这项设计操作。',
+      media_model_not_configured: '所选图片模型不可用。请重新选择图片模型后再生成。',
       model_unavailable: '当前模型不可用。请选择其他可用模型，或在设置中刷新模型列表后再试。',
       project_folder_missing: '项目文件夹不见了，可能被改名、移走或删掉了。在侧栏的项目菜单里重新指定文件夹，或把它放回原位。',
       workspace_missing: '这个任务的工作目录不见了，可能被改名、移走或删掉了。',
@@ -373,7 +379,8 @@ export default {
     remoteUnavailable: '当前连接的版本或权限不支持远程设计，普通任务可正常使用。',
     remoteReadOnly: '远程只读',
     remoteHistoryOnly: '当前连接的版本或权限尚未满足远程设计要求。可查看历史、审批和文件；画布编辑与继续设计请在执行设备上完成。',
-    comingSoon: '尚未开放', resourceMode: { online: '正在使用云端资源', public: '正在使用 OhMyInspire 的公开设计资源', snapshot: '正在使用服务端快照资源', bundled: '正在使用离线缓存资源', unknown: '设计资源来源未知' }, templatesLoadFailed: '模板加载失败，可重试；也可以直接描述需求开始创作。', resourcesUnavailable: '无法获取设计资源（{{reason}}）', resourceUnavailableHint: '可重试，也可选择内置的设计风格或设计系统开始创作。', resourceFailure: { unconfigured: '未配置可用的设计资源服务器', unsupported: '当前服务端未提供设计资源接口', unauthorized: '登录状态已失效，请重新登录', unavailable: '设计资源服务暂时不可用', offline: '设计能力未连接', unknown: '未知原因' },
+    selectedResourceFailed: '所选{{kind}}「{{id}}」准备失败。{{reason}}。',
+    comingSoon: '尚未开放', resourceMode: { online: '正在使用云端资源', public: '正在使用 OhMyInspire 的公开设计资源', snapshot: '正在使用服务端快照资源', bundled: '正在使用离线缓存资源', unknown: '设计资源来源未知' }, templatesLoadFailed: '模板加载失败，可重试；也可以直接描述需求开始创作。', resourcesUnavailable: '无法获取设计资源（{{reason}}）', resourceUnavailableHint: '可重试，也可选择内置的设计风格或设计系统开始创作。', resourceFailure: { device: '当前设备未提供设计能力，可切换到已启用设计的设备', permissions: '当前连接缺少所需的设计权限', unconfigured: '未配置可用的设计资源服务器', unsupported: '当前服务端未提供设计资源接口', unauthorized: '登录状态已失效，请重新登录', unavailable: '设计资源服务暂时不可用', offline: '设计能力未连接', unknown: '未知原因' },
     taskMode: '任务模式', primaryCategory: '一级设计分类', secondaryCategory: '二级设计分类', clearPrimaryCategory: '清除一级分类', selectType: '请先选择设计类型', categoryShort: { poster: '海报', logo: 'Logo', image: '图片', prototype: '网页', pptx: 'PPT', video: '视频' }, moreCategories: '更多分类', posterDesign: '海报设计', logoDesign: 'Logo 设计', brandDesign: '品牌设计', viralRecreation: '爆款复刻', memeDesign: '表情包设计', imageGeneration: '图片生成', prototypeDesign: '网页原型设计', pptxDesign: 'PPTX 设计', videoGeneration: '视频生成', gameDesign: '游戏设计', audioDesign: '音频设计', webPrototype: '网页原型', standardTask: '普通任务', designTask: '设计任务', type: '设计类型', category: '设计分类', unavailable: '暂不可用', previousExamples: '查看上一组案例', nextExamples: '查看下一组案例',
     carouselHint: '拖动、滚动或按左右方向键浏览，点击查看模板',
     prototypeTemplateRequest: '请基于已选「{{name}}」模板包中的文件和素材，制作网页原型。', pptxTemplateRequest: '请基于已选「{{name}}」模板包中的文件和素材，制作 PPTX 演示文稿。', templateStyle: '模板样式与要求：',
@@ -527,8 +534,8 @@ export default {
     renderRetry: '重试渲染',
     renderEmpty: '（没有可显示的正文）',
     creationDraftKept: '会话未创建，输入和附件已保留。',
-    creationFailedHint: '输入和附件已保留。提交结果不确定时，请先查询上方待确认提交，避免重复发送。',
-    returnToDraft: '返回原稿',
+    creationFailedHint: '草稿已保留。',
+    returnToDraft: '编辑草稿',
     retry: '重试',
     delete: '删除会话',
     thought: '思考过程',
@@ -818,6 +825,9 @@ export default {
     },
   },
   capabilities: {
+    replyInProgress: '本轮回复结束或停止后，可修改设置。',
+    applyingSettings: '正在应用设置，完成后可修改。',
+    busySettings: '当前操作完成后，可修改设置。',
     owner: '来自 {{name}}',
     designSkipped: '设计能力暂不可用：任务已创建，但本次没有生图工具。',
     rules: { label: '规则', team: '团队规则', personal: '个人规则', required: '必选', search: '搜索规则名称或内容', empty: '暂无规则，可前往规则库添加。', manage: '管理规则' },

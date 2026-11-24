@@ -70,6 +70,35 @@ Android tag 正式签名成功后，`scripts/mobile-release-info.mjs` 用 SDK �
 | `OTA_IOS_APP_STORE_URL` | `--ios-channel app-store`（默认）使用的官方 `https://apps.apple.com/.../id...` 链接 |
 | `OTA_IOS_TESTFLIGHT_URL` | `--ios-channel testflight` 使用的 `https://testflight.apple.com/join/...` 邀请链接；发布内测版时配置。只配它而不配商店链接时，不认 `testFlightUrl` 的旧客户端会拒绝该快照，已上架时建议同时保留商店链接 |
 
+`--appgallery` 需要 AGC Connect API 的服务器鉴权，两种方式二选一，都只在环境变量里给，不接受命令行参数（避免进 shell 历史）。**服务账号优先**：同时配了两套时走服务账号。`AGC_APP_ID` 两种方式都要：
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `AGC_SERVICE_ACCOUNT` | 服务账号凭证（官方推荐，见下） |
+| `AGC_CLIENT_ID` | API 客户端方式：API 客户端 ID |
+| `AGC_CLIENT_SECRET` | API 客户端方式：API 客户端密钥 |
+| `AGC_APP_ID` | AGC 里的应用 ID（数字串，不是包名 `com.chaitin.monkeyai`） |
+
+**服务账号**（Service Account）在 HarmonyOS 开发者中心 → 开发者管理 → ID、证书和Profile → 凭证 → 开发者级凭证 → 「服务账号凭证」创建，角色选能上传软件包的那个（账号持有者、管理员、APP 管理员或运营）。创建时点「生成公私钥」，平台下载 `******private.json`：
+
+```json
+{
+  "key_id": "79******b9",
+  "private_key": "-----BEGIN PRIVATE KEY-----\n******\n-----END PRIVATE KEY-----\n",
+  "sub_account": "10*****19",
+  "token_uri": "https://oauth-login.cloud.huawei.com/oauth2/v3/token"
+}
+```
+
+`AGC_SERVICE_ACCOUNT` 三种给法都认：直接贴 JSON 文本、贴这个文件的 base64、或给文件路径（本地最省事）。
+
+鉴权流程和 API 客户端不同：**没有换 token 那一步**。脚本用 `private_key` 签一个 PS256 JWT（`{alg:PS256, kid:key_id, typ:JWT}` + `{aud:https://oauth-login.cloud.huawei.com/oauth2/v3/token, iss:sub_account, iat, exp:iat+3600}`），把这个 JWT 直接放进 `Authorization: Bearer <JWT>`，不发送 `client_id` 头。一次 sync 内三步请求复用同一个 JWT，到期前 60 秒重新签。
+
+**API 客户端**需要具备「上传软件包」权限。脚本走 Upload Management API 三步：取上传地址（`upload-url/for-obs`，带 `appId`、`fileName`、`contentLength`、`sha256`，响应里的 `objectId`、`url`、`headers` 都要用）→ 按返回的 URL 与请求头 PUT 文件 → 调 **`PUT /api/publish/v3/app-package-info?appId=…`**，body 为 `{fileName, objectId}` 把包登记为软件包，响应里的 `packageId` 可用来查编译状态。
+
+登记必须用 `objectId`，不能拿 `urlInfo.url`：后者是带 OBS 签名的上传地址，AGC 解析不出对象，会回 `204144699 get download url failed`——此时包已经在文件服务器上了，只是没登记到应用。上传地址有效期约 5 分钟，因此三步连着做；文件超过 4 GB、未签名（`-unsigned.app`）或扩展名不是 `.app` 时在本地就拒绝，不浪费一次上传。
+
+
 sync 主机需要 Java 和 Android SDK build-tools，通过 ANDROID_HOME / ANDROID_SDK_ROOT 定位，也可指定 ANDROID_AAPT / ANDROID_APKSIGNER。alter-platforms 不需要 SDK，但必须能读写 WebDAV 发布标记。写操作需要 WebDAV 返回强 ETag 并支持 If-Match/If-None-Match 条件 PUT；不满足时停止，不降级无条件覆盖。WebDAV 候选与标记目录必须受认证保护，不能作为匿名分发目录。
 
 WebDAV 的 `release/<tag>/.mobile-release-info/` 是 CI 原始候选，也是 changelog 的唯一来源：sync 从它读取并校验日志与实际 APK，生成平台快照时再按版本重新读取。候选不可被人工改写。
@@ -94,6 +123,46 @@ node scripts/publish-mobile-release.mjs sync --tag v26.1111.1
 ```
 
 默认仅同步，新版本的发布标记 platforms=[]，不触发更新。确认文案后再标注发布；首次同步可用 --published-platforms android。首次就把 iOS 标成内测版时，在 sync 上加 `--published-platforms ios --ios-channel testflight`；默认渠道为 app-store。公开快照不输出 platforms，只通过本平台 latest 表示推荐版本。
+
+给应用市场同时传包时加 `--appgallery`：
+
+```bash
+node scripts/publish-mobile-release.mjs sync --tag v26.1111.1 --appgallery
+```
+
+它按 `release/<tag>/ohos/arm64/SHA256SUMS-ohos-arm64.txt` 挑出正式签名的 `.app`，核对摘要后上传到应用市场，全程在取得 OSS 发布锁之前完成：一次两百多兆的传输不该占着锁。上传分四步，每步单独打一行日志，卡住时能直接看出停在哪：
+
+```
+[1/4] 计算 App Pack 摘要：MonkeyAI-…-ohos-arm64.app（251 MiB）
+[2/4] 向应用市场鉴权（应用 123456789）
+[3/4] 获取文件上传地址
+[4/4] 上传 App Pack：MonkeyAI-…-ohos-arm64.app（251 MiB）
+· 文件已上传，正在登记为应用文件
+✓ 应用市场已接收该 App Pack
+```
+
+只有看到最后的 `✓` 才算完成；`[4/4]` 之后的进度条走完只是文件传上去了，还没登记成应用文件。失败时输出以 `✗ 失败：` 开头，AGC 返回的 `ret.code` 与服务端描述会原样带上，用于区分「凭据无效」与「应用范围不对」；随后一段 `AGC 原始响应：` 给出**请求行**（方法、完整 URL 与 query）、**Authorization 形态**（方案前缀、JWT 段数、字符数、指纹，不含令牌本身）、状态行、响应正文与关键响应头（正文最多 4000 字符，`access_token`、Bearer 令牌、对象存储签名参数与 `Set-Cookie` 都会抹掉），文件 PUT 失败时这一段换成对象存储的错误 XML。响应体为空时明确写「响应体为空（0 字节）」——AGC 自己的接口不会回空 403，出现这种输出说明请求被中间层（代理、WAF、出口 IP）拦下了，此时 `server` / `x-request-id` 响应头是唯一线索。需要在上传开始前就看到每一步的请求行，加 `AGC_DEBUG=1`（写 stderr，不输出任何凭据原文）。上传失败会让整个 sync 中止，不留下半套 OSS 快照；反过来，包已进 AGC 但后续 OSS 步骤失败时，重跑 sync 会重新上传并覆盖该版本的关联，不会产生第二个包。`--dry-run` 只提示会传哪个包，不下载也不上传。上传只是把包送进 AGC，应用市场链接仍要用 `alter-platforms --add harmonyos --download-url` 单独标注。
+
+所有长传输（下载 APK、上传 OSS、校验公开下载、下载与上传鸿蒙 App Pack）都会在 stderr 打印进度：终端里就地刷新百分比、速率与剩余时间，CI 日志里按秒打整行。加 `--no-progress` 可完全关闭。
+
+## 本地包缓存
+
+从 WebDAV 下载的 APK 与鸿蒙 App Pack 会缓存在本机 `.cache/release-packages/`（不进仓库、不进发行物），默认一直复用：
+
+```
+命中本地缓存，跳过下载：MonkeyAI-26.1111.1-ohos-arm64.app（251 MiB）
+鸿蒙 App Pack 已就绪：MonkeyAI-26.1111.1-ohos-arm64.app（251 MiB，来自本地缓存）
+```
+
+缓存以**文件名**为键、以**摘要**为准：同名文件存在但 SHA256 与候选快照或 `SHA256SUMS-ohos-arm64.txt` 不一致（重新出过包、文件被改动），就丢弃重下；命中时仍会完整读一遍算摘要（251 MB 约一秒，比重下快一个数量级）。下载先写 `<name>.<pid>.part` 再改名，中断不会在缓存里留下半截包冒充完整文件。
+
+| 环境变量 | 作用 |
+| --- | --- |
+| `MONKEYAI_RELEASE_CACHE_DIR` | 换缓存目录（如放到 CI 的持久卷） |
+| `MONKEYAI_RELEASE_CACHE=0` | 关闭缓存，每次都从 WebDAV 下载 |
+
+缓存只影响下载这一步。APK 的签名与身份校验、App Pack 的清单摘要核对、OSS 上传与匿名回读校验都照旧执行，缓存的字节必须先通过摘要校验才会被使用。
+
 
 脚本校验真实 APK 的身份和可信签名，上传并验证匿名下载。中间 tag 只登记空的平台标记（platforms=[]，无 changelog），日志在生成快照时从前序 WebDAV 候选链逐版读取，不改写任何候选、不重构建中间 APK，缺失时失败。预构建并校验所有平台快照 ≤4 MiB 后，写入并读回核验各 tag 的发布标记，最后逐个发布、匿名校验 OSS 平台快照。后续补齐真实 APK 只更新下载元数据，平台标记保持不变。OSS 不写独立版本 JSON。
 

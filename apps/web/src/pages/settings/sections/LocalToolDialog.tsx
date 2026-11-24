@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖本地 MCP 配置、调用方保存接口、请求头编辑器与连接测试。
  * [OUTPUT]: 导出 LocalToolDialog，编辑本地连接参数，创建成功后通知列表。
- * [POS]: 连接器分区的本地配置表单；保存与测试共用参数，保留显式 TLS 开关和工具偏好，空密钥保留已存值。
+ * [POS]: 本机连接器的保存与测试共用参数；HTTP 可切换 TLS 证书校验，stdio 只提交进程参数与工具偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
+import { Switch } from '@monkeyai/ui/components/switch'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { type McpServer } from '@/features/settings/store'
 import { ResourceDialog } from '../ResourceEditor'
@@ -38,6 +39,7 @@ export function LocalToolDialog({ server, onCreated, onClose, onSave }: { server
   const { t } = useTranslation()
   const [name, setName] = useState(server?.name ?? '')
   const [transport, setTransport] = useState<McpServer['transport']>(server?.transport ?? 'stdio')
+  const [skipTlsVerify, setSkipTlsVerify] = useState(server?.tls_insecure_skip_verify)
   const [command, setCommand] = useState(server?.command ?? '')
   const [args, setArgs] = useState((server?.args ?? []).join(' '))
   const [env, setEnv] = useState(maskedText(server?.env, server?.maskedKeys?.env, '=')),
@@ -50,9 +52,14 @@ export function LocalToolDialog({ server, onCreated, onClose, onSave }: { server
   /** 保存和测试用同一份对象：测的就是将要保存的内容。空值的 header/env 由运行时用已保存的值补齐 */
   const compose = (): McpServer => {
     const kept = { ...(server?.tool_filter ? { tool_filter: server.tool_filter } : {}), ...(server?.tool_states ? { tool_states: server.tool_states } : {}), ...(server?.enabled === undefined ? {} : { enabled: server.enabled }) }
-    return transport === 'stdio'
-      ? { ...kept, name: name.trim(), transport, command: command.trim(), args: args.trim() ? args.trim().split(/\s+/) : undefined, env: textToKv(env, '=') }
-      : { ...kept, ...(server?.tls_insecure_skip_verify === undefined ? {} : { tls_insecure_skip_verify: server.tls_insecure_skip_verify }), name: name.trim(), transport, url: url.trim(), headers: headers.length ? Object.fromEntries(headers.map((row) => [row.key.trim(), row.value.trim()])) : undefined }
+    if (transport === 'stdio') {
+      return { ...kept, name: name.trim(), transport, command: command.trim(), args: args.trim() ? args.trim().split(/\s+/) : undefined, env: textToKv(env, '=') }
+    }
+    return {
+      ...kept, name: name.trim(), transport, url: url.trim(),
+      ...(skipTlsVerify === undefined ? {} : { tls_insecure_skip_verify: skipTlsVerify }),
+      headers: headers.length ? Object.fromEntries(headers.map((row) => [row.key.trim(), row.value.trim()])) : undefined,
+    }
   }
   return (
     <ResourceDialog
@@ -105,6 +112,10 @@ export function LocalToolDialog({ server, onCreated, onClose, onSave }: { server
           <Field>
             <FieldLabel htmlFor="s-url">{t('settings.tools.url')}</FieldLabel>
             <Input id="s-url" value={url} placeholder="https://mcp.example.com/db" onChange={(e) => setUrl(e.target.value)} />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldLabel htmlFor="s-skip-tls">{t('settings.tools.skipTlsVerify')}</FieldLabel>
+            <Switch id="s-skip-tls" checked={skipTlsVerify ?? false} onCheckedChange={setSkipTlsVerify} />
           </Field>
           <Field>
             <FieldLabel>{t('settings.tools.headers')}</FieldLabel>

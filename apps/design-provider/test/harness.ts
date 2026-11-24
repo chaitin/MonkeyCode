@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖契约运行时、显式 WebSocket、设计能力与控制面、渲染和媒体替身。
- * [OUTPUT]: 提供已注册能力且专家目录就绪的夹具；可注入真实引擎及执行端 PPTX 导出替身。
+ * [OUTPUT]: 提供已注册能力的夹具，按桌面专家或云端普通媒体选择就绪条件；可注入真实引擎及执行端 PPTX 导出替身。
  * [POS]: 设计能力跨进程测试的组合入口；显式等待专家发布，不依赖请求时序。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,8 @@ const PROTOCOL_VERSION = 1
 export interface RenderInput { session_id: string; path: string; html: string; width: number; height: number }
 
 export interface DesignOptions {
+  /** 只登记云端整图工具。 */
+  imagesOnly?: boolean
   /** 生图后端与模板下载；给了它，目录里就有图片模型 */
   fetch?: typeof globalThis.fetch
   imageModel?: boolean
@@ -131,7 +133,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   /** 起一个设计能力"进程"（新凭据、空内存）连到同一个 runtime；重启场景再调一次 */
   const launch = async () => {
     const h2 = new CapabilityHost({ WebSocket, name: 'design-test', providers: [], onSessionDeleted: sessionId => design.sessions.forget(sessionId), onAuthChanged: () => design.credentialsChanged(), log: line => { logs.push(line); if (process.env.DESIGN_DEBUG) console.log(line) } })
-    const d = new DesignCapability({ version: 'test', expertDir: EXPERT_DIR, request: (method, params) => h2.request(method, params), endpoint: () => endpoint, log: line => logs.push(line), ...(options.fetch ? { fetch: options.fetch } : {}), resources: options.resources ?? createFixtureResources() })
+    const d = new DesignCapability({ imagesOnly: options.imagesOnly, version: 'test', expertDir: EXPERT_DIR, request: (method, params) => h2.request(method, params), endpoint: () => endpoint, log: line => logs.push(line), ...(options.fetch ? { fetch: options.fetch } : {}), resources: options.resources ?? createFixtureResources() })
     await d.start()
     h2.addProvider(d)
     h2.connect(endpoint)
@@ -144,8 +146,8 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   await watcher.init()
   const revision = async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).revision
   await eventually(async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).capabilities.some(item => item.id === 'design'), 'design capability registration')
-  // 能力清单可见时，专家目录可能仍在发布；建会话前等待界面实际使用的专家视图。
-  await eventually(async () => {
+  // 桌面专家随此夹具提供。云端普通媒体仅依赖注册；单文件内的整图专家由发行验收读取。
+  if (!options.imagesOnly) await eventually(async () => {
     const view = await watcher.agent.request<{ expertSummaries: { id: string }[] }>(M.configGet.name, {})
     return view.expertSummaries.some(expert => expert.id === BUILTIN_DESIGN_EXPERT_ID)
   }, 'design expert publication')

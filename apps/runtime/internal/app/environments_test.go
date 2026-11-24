@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 ACP 连接、账号归属及控制面 HTTP 替身。
-// [OUTPUT]: 验证跨账号零请求、远程方法拒绝、旧服务端兼容和未知结果分类。
+// [OUTPUT]: 验证跨账号零请求、镜像 ID 透传，以及旧服务端 404 和已启用空目录在 RPC 响应中的区别。
 // [POS]: 云电脑账号代理的权限与恢复边界回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -64,7 +64,22 @@ func TestEnvironmentsAreAccountScopedAndNotRemoteMethods(t *testing.T) {
 	if json.Unmarshal(reply.Result, &out) != nil || out.Error.Code != "unsupported" {
 		t.Fatalf("old server was not recognized: %s", reply.Result)
 	}
-	for _, method := range []string{"list", "get", "operations", "change", "specifications", "hosts", "runtime"} {
+	owner := map[string]any{"serverUrl": server.URL, "userId": user}
+	for _, test := range []struct {
+		status int
+		data   string
+	}{{http.StatusNotFound, "null"}, {http.StatusOK, "[]"}} {
+		status = test.status
+		reply := wire.call(t, "_monkeyai/environments/images", owner)
+		var catalog struct {
+			Data  json.RawMessage
+			Error json.RawMessage
+		}
+		if reply.Error != nil || json.Unmarshal(reply.Result, &catalog) != nil || len(catalog.Error) != 0 || string(catalog.Data) != test.data {
+			t.Fatalf("image catalog HTTP %d: want data %s, got %s (%v)", status, test.data, reply.Result, reply.Error)
+		}
+	}
+	for _, method := range []string{"list", "get", "operations", "change", "specifications", "images", "hosts", "runtime"} {
 		if _, allowed := remoteScope("_monkeyai/environments/"+method, nil); allowed {
 			t.Fatal("remote execution can access account environments")
 		}
@@ -95,7 +110,7 @@ func TestEnvironmentResultSeparatesRejectionFromUnknownOutcome(t *testing.T) {
 }
 
 func TestEnvironmentCreateRPCForwardsSelectionAndPreservesAdmissionError(t *testing.T) {
-	user, specID, hostID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	user, specID, hostID, imageID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/environments" {
 			t.Errorf("unexpected route %s %s", r.Method, r.URL.Path)
@@ -104,7 +119,7 @@ func TestEnvironmentCreateRPCForwardsSelectionAndPreservesAdmissionError(t *test
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if len(body) != 5 || body["specification_id"] != specID || body["specification_version"] != float64(7) || body["host_id"] != hostID || body["name"] != "项目" || body["request_key"] != "project-1" {
+		if len(body) != 6 || body["image_id"] != imageID || body["specification_id"] != specID || body["specification_version"] != float64(7) || body["host_id"] != hostID || body["name"] != "项目" || body["request_key"] != "project-1" {
 			t.Errorf("incorrect creation payload %#v", body)
 		}
 		w.WriteHeader(http.StatusPaymentRequired)
@@ -118,7 +133,7 @@ func TestEnvironmentCreateRPCForwardsSelectionAndPreservesAdmissionError(t *test
 	wire := newRemoteTestTransport()
 	conn := a.Connect(t.Context(), wire, false)
 	defer conn.Close()
-	reply := wire.call(t, "_monkeyai/environments/change", map[string]any{"serverUrl": server.URL, "userId": user, "specification_id": specID, "specification_version": 7, "host_id": hostID, "name": "项目", "request_key": "project-1", "action": "create"})
+	reply := wire.call(t, "_monkeyai/environments/change", map[string]any{"serverUrl": server.URL, "userId": user, "specification_id": specID, "specification_version": 7, "host_id": hostID, "image_id": imageID, "name": "项目", "request_key": "project-1", "action": "create"})
 	var result struct {
 		Error struct {
 			Code      string

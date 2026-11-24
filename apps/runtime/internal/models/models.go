@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖内嵌引擎能力表、服务端模型目录、本机偏好与 serverhttp 已验证的产品 CA 源。
- * [OUTPUT]: 提供模型目录视图、按用途校验显式与默认媒体选择、网关模型身份、直连配置与思考设置校验；产品 CA 源自动携带引擎 insecure。
+ * [OUTPUT]: 提供随包引擎版本、模型目录视图、按用途校验显式与默认媒体选择、网关模型身份、直连配置与思考设置校验；产品 CA 源自动携带引擎 insecure。
  * [POS]: runtime 的模型边界；将服务端资源转换为引擎所需配置，能力表随引擎版本同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -283,25 +283,38 @@ type engineEntry struct {
 	Protocols       map[string]*engineEntry `json:"protocols"`
 }
 
-var engineCatalog = func() map[string]*engineEntry {
-	var catalog struct {
-		Models map[string]*engineEntry `json:"models"`
-	}
+type modelCatalog struct {
+	Revision string                  `json:"revision"`
+	Models   map[string]*engineEntry `json:"models"`
+}
+
+var engineCatalog = func() modelCatalog {
+	var catalog modelCatalog
 	if err := json.Unmarshal(engineCatalogData, &catalog); err != nil {
 		panic("engine-models.json: " + err.Error())
 	}
-	return catalog.Models
+	return catalog
 }()
+
+// BundledEngineVersion 与 scripts/engine-source.mjs 的引擎构建版本一致，保留开发构建的 -dirty 后缀。
+func BundledEngineVersion() string {
+	commit, dirty := strings.CutSuffix(engineCatalog.Revision, "-dirty")
+	version := commit[:min(12, len(commit))]
+	if dirty {
+		return version + "-dirty"
+	}
+	return version
+}
 
 var regexMeta = regexp.MustCompile(`[.+^${}()|\[\]\\]`)
 
 // EngineModelEntry 与引擎的 catalogLookup 一致：先精确匹配型号，再按最长的 model: 通配规则，最后按接口主机名。
 func EngineModelEntry(model, baseURL string) *engineEntry {
-	if entry, ok := engineCatalog[model]; ok {
+	if entry, ok := engineCatalog.Models[model]; ok {
 		return entry
 	}
 	var patterns []string
-	for key := range engineCatalog {
+	for key := range engineCatalog.Models {
 		if strings.HasPrefix(key, "model:") {
 			patterns = append(patterns, key)
 		}
@@ -317,11 +330,11 @@ func EngineModelEntry(model, baseURL string) *engineEntry {
 		pattern = strings.ReplaceAll(pattern, "*", ".*")
 		pattern = strings.ReplaceAll(pattern, "?", ".")
 		if matched, _ := regexp.MatchString("(?i)^"+pattern+"$", model); matched {
-			return engineCatalog[key]
+			return engineCatalog.Models[key]
 		}
 	}
 	if parsed, err := url.Parse(baseURL); err == nil && parsed.Hostname() != "" {
-		if entry, ok := engineCatalog["host:"+strings.ToLower(parsed.Hostname())]; ok {
+		if entry, ok := engineCatalog.Models["host:"+strings.ToLower(parsed.Hostname())]; ok {
 			return entry
 		}
 	}

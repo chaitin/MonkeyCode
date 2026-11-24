@@ -181,6 +181,7 @@
             "available": false,
             "id": "contract",
             "reason": "engine_not_started",
+            "remoteTools": {},
             "servers": [
               "contract-tools",
               "contract-ui"
@@ -364,6 +365,9 @@
             },
             "capabilities": {
               "contract": {
+                "available": false,
+                "reason": "engine_not_started",
+                "remoteTools": {},
                 "servers": [
                   "contract-tools",
                   "contract-ui"
@@ -431,6 +435,7 @@
             "available": false,
             "id": "contract",
             "reason": "engine_not_started",
+            "remoteTools": {},
             "servers": [
               "contract-tools",
               "contract-ui"

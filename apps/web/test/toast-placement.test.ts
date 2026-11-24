@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖真实 React、Base UI Dialog 与共享通知组件，替换 Sonner 渲染为位置探针。
- * [OUTPUT]: 验证关闭弹窗不登记、嵌套关闭不提前恢复位置、严格模式重挂载和底部位置保持。
- * [POS]: 全局通知与弹层生命周期的回归；真实几何另由浏览器验收。
+ * [INPUT]: 依赖 React、Base UI Dialog、共享通知组件与 Sonner 的实际 DOM。
+ * [OUTPUT]: 验证设置和嵌套弹窗开关时，已有通知保留位置和节点。
+ * [POS]: 全局通知位置的回归测试，覆盖顶部居中与调用方指定的底部位置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test } from 'node:test'
@@ -30,19 +30,20 @@ after(() => {
   }
 })
 const { createRoot } = await import('react-dom/client')
+const sonner = require('sonner')
 const loader = createSourceLoader({
   '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
   '@hugeicons/react': await import('@hugeicons/react'),
-  sonner: { Toaster: ({ position }: { position: string }) => React.createElement('output', { 'data-toast-position': position }) },
+  sonner,
 })
 const components = new URL('../../../packages/ui/src/components/', import.meta.url)
 const { Dialog, DialogContent, DialogTitle } = loader.load(fileURLToPath(new URL('dialog.tsx', components)))
 const { Toaster } = loader.load(fileURLToPath(new URL('sonner.tsx', components)))
 
-test('toast placement follows mounted dialogs through nesting, strict mode and cleanup', async t => {
+test('open and nested dialogs preserve the configured position of a visible toast', async t => {
   const container = document.createElement('div')
   document.body.append(container)
-  let root = createRoot(container)
+  const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
   const render = async (outer: boolean, inner: boolean, position = 'top-center') => {
     await React.act(async () => root.render(React.createElement(React.StrictMode, null,
@@ -53,33 +54,23 @@ test('toast placement follows mounted dialogs through nesting, strict mode and c
             React.createElement(DialogContent, { 'aria-describedby': undefined }, React.createElement(DialogTitle, null, '连接器'))))),
       React.createElement(Toaster, { position }))))
   }
-  const expectPosition = async (position: string) => {
-    const until = Date.now() + 2000
-    while (container.querySelector('output')?.getAttribute('data-toast-position') !== position && Date.now() < until) {
-      await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
-    }
-    assert.equal(container.querySelector('output')?.getAttribute('data-toast-position'), position)
-  }
-  await render(false, true)
-  await expectPosition('top-center')
-  for (let i = 0; i < 3; i++) {
-    await render(true, false)
-    await expectPosition('bottom-center')
-    await render(true, true)
-    await expectPosition('bottom-center')
-    await render(true, false)
-    await expectPosition('bottom-center')
-    await render(false, false)
-    await expectPosition('top-center')
-  }
-  await render(true, true, 'top-left')
-  await expectPosition('bottom-left')
-  await render(true, false, 'top-right')
-  await expectPosition('bottom-right')
-  await render(true, false, 'bottom-left')
-  await expectPosition('bottom-left')
-  await React.act(async () => root.unmount())
-  root = createRoot(container)
   await render(false, false)
-  await expectPosition('top-center')
+  await React.act(async () => {
+    sonner.toast.error('暂时无法连接账号服务，请检查网络。', { duration: Infinity })
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  for (const position of ['top-center', 'bottom-left']) {
+    await render(false, false, position)
+    const toast = container.querySelector('[data-sonner-toast]')
+    assert.ok(toast)
+    const [vertical, horizontal] = position.split('-')
+    for (const [outer, inner] of [[true, false], [true, true], [true, false], [false, false]] as const) {
+      await render(outer, inner, position)
+      assert.equal(document.querySelectorAll('[role="dialog"]').length, Number(outer) + Number(inner))
+      const stack = container.querySelector('[data-sonner-toaster]')
+      assert.equal(stack?.getAttribute('data-y-position'), vertical)
+      assert.equal(stack?.getAttribute('data-x-position'), horizontal)
+      assert.equal(stack?.querySelector('[data-sonner-toast]'), toast)
+    }
+  }
 })

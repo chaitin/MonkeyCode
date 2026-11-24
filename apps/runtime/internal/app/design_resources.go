@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面设计资源客户端、本机 HTTP 鉴权与 JSON 编解码。
-// [OUTPUT]: 注册设计资源 config/token 方法，并提供只代理 catalog JSON/ZIP 的本机桥接。
+// [OUTPUT]: 注册设计资源 config/token 方法，分别报告登录失效和权限不足，并提供只代理 catalog JSON/ZIP 的本机桥接。
 // [POS]: App 的设计资源入口；token 与媒体不经过桥接，媒体由渲染进程直连。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -183,8 +183,10 @@ func designBridgeTarget(base, path, rawQuery string) (string, error) {
 // designRPCError 把控制面失败折成界面能翻译的原因码；服务端原文不进应答。
 func designRPCError(err error) error {
 	switch {
-	case errors.Is(err, controlplane.ErrDesignUnauthorized):
+	case errors.Is(err, controlplane.ErrDesignUnauthorized), controlplane.IsStatus(err, http.StatusUnauthorized):
 		return jsonrpc.InvalidRequest("design_unauthorized")
+	case errors.Is(err, controlplane.ErrDesignForbidden), controlplane.IsStatus(err, http.StatusForbidden):
+		return jsonrpc.InvalidRequest("design_forbidden")
 	case errors.Is(err, controlplane.ErrDesignUnsupported):
 		return jsonrpc.InvalidRequest("design_unsupported")
 	default:

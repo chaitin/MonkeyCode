@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设备安装身份、执行公钥、预期控制面 ID、授权发现和既有凭据 Session。
-// [OUTPUT]: 提供独立 runtime 的设备码授权与回执。执行权限须与请求匹配，旧服务端的上报 scope 可省略。
+// [OUTPUT]: 提供独立 runtime 的设备码授权。回执核对服务端、设备、授权 ID 和账号，scope 仅供记录。
 // [POS]: 无浏览器授权流程；申请前核对控制面，device_code/token 不出包，保存成功后才能宣布完成。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -148,7 +148,7 @@ func authorizeDevice(ctx context.Context, o DeviceLoginOptions, wait func(contex
 			// 失败不自动申请新码；兑换结果丢失时由用户重新授权。
 			return nil, err
 		}
-		return finishDeviceAuthorization(ctx, o, server, endpoints, scopes, response)
+		return finishDeviceAuthorization(ctx, o, server, endpoints, response)
 	}
 }
 
@@ -188,7 +188,7 @@ func withoutLegacyReport(scopes []string) []string {
 	return scopes
 }
 
-func finishDeviceAuthorization(ctx context.Context, o DeviceLoginOptions, server string, endpoints deviceEndpoints, scopes []string, response map[string]any) (*Session, error) {
+func finishDeviceAuthorization(ctx context.Context, o DeviceLoginOptions, server string, endpoints deviceEndpoints, response map[string]any) (*Session, error) {
 	access, _ := response["access_token"].(string)
 	refresh, _ := response["refresh_token"].(string)
 	// 已返回的任何 token 都必须在后续验证失败时撤销，包括不完整的 token 响应。
@@ -211,13 +211,7 @@ func finishDeviceAuthorization(ctx context.Context, o DeviceLoginOptions, server
 	serverID, _ := response["server_id"].(string)
 	machineID, _ := response["machine_id"].(string)
 	grantID, _ := response["grant_id"].(string)
-	scope, _ := response["scope"].(string)
-	approved := strings.Fields(scope)
-	slices.Sort(approved)
-	if !slices.Contains(approved, legacyReportScope) {
-		scopes = withoutLegacyReport(scopes)
-	}
-	if serverID != endpoints.ServerID || machineID != o.MachineID || !deviceUUID(grantID) || !slices.Equal(approved, scopes) {
+	if serverID != endpoints.ServerID || machineID != o.MachineID || !deviceUUID(grantID) {
 		return discard(deviceOAuthError("invalid_device_grant"))
 	}
 	userResponse, err := deviceJSON(ctx, server+"/api/v1/me", nil, tokens.AccessToken)
@@ -238,6 +232,9 @@ func finishDeviceAuthorization(ctx context.Context, o DeviceLoginOptions, server
 	if log == nil {
 		log = func(string) {}
 	}
+	scope, _ := response["scope"].(string)
+	reportedScopes := strings.Fields(scope)
+	slices.Sort(reportedScopes)
 	return &Session{User: user, server: server, tokens: tokens, endpoints: endpoints.Endpoints, log: log,
-		deviceGrant: &DeviceGrant{ServerID: serverID, MachineID: machineID, GrantID: grantID, Scope: strings.Join(approved, " ")}}, nil
+		deviceGrant: &DeviceGrant{ServerID: serverID, MachineID: machineID, GrantID: grantID, Scope: strings.Join(reportedScopes, " ")}}, nil
 }

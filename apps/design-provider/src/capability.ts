@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖能力协议、设计会话、runtime 网关配置与宿主网络策略。
- * [OUTPUT]: 发布设计图片状态通知并保留宿主图片错误信封； 组装独立于执行专家的任务画布及编码交接 profile，幂等恢复画布而不重建产物；组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
+ * [INPUT]: 依赖能力协议、设计会话、runtime 网关配置与宿主网络策略。创建时逐项解析模板包、风格与设计系统。内置引用直接从随包文件读取。
+ * [OUTPUT]: 按宿主裁剪图片工具与预加载，发布设计图片状态通知并保留宿主图片错误信封； 组装独立于执行专家的任务画布及编码交接 profile，幂等恢复画布而不重建产物；组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
  * [POS]: 设计进程组合根；PPT workflow 复用桌面导出并返回实际文件回执；普通媒体输入仅在无画布且无节点引用时跳过选区冻结，已有画布通过注入查询读取 runtime 已消费的引用；Agent 生图按会话追加当前视觉风格，界面媒体内容走独立有界二进制处理，凭据只在能力进程使用；身份变化同时清空资源身份与完整目录缓存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { DESIGN_FEATURES_CHANGED, ImageCapabilityError, imageCapabilityResultFailure } from '@monkeyai/protocol'
+import { IMAGE_CANVAS, IMAGE_MEDIA, IMAGE_UI, IMAGE_REMOTE_POLICY, imageToolHandler } from './image-profile.ts'
 import { imageProcessing } from './media/image-processing.ts'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { RequestError } from '@agentclientprotocol/sdk'
@@ -30,13 +31,13 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { capturePreview, type RenderHtml } from './preview/render.ts'
 import { createPreviewTask, createPreviewTrace, type PreviewTrace } from '@monkeyai/capability-kit'
 import { DesignSessions, type DesignPayload } from './sessions.ts'
-import { designSelection, initializeDesignTask, withImageVisualStyle } from './task/task.ts'
-import { prepareDesignTemplate } from './task/template.ts'
+import { designSelection, initializeDesignTask, selectedResourceError, withImageVisualStyle } from './task/task.ts'
+import { prepareDesignTemplate, templateBundleRef, type PreparedDesignTemplate } from './task/template.ts'
 import { existingDesignWorkspace, rememberDesignWorkspace, ensureImplementationContext } from './task/expert-context.ts'
 import { designCatalogSource } from './catalog/catalog.ts'
-import type { DesignResourcesConfig, DesignSourceKind } from '@monkeyai/protocol'
+import type { DesignResourceRef } from '@monkeyai/protocol'
 import { createDesignResourceClient } from './catalog/transport.ts'
-import { createBundledResources } from './catalog/bundled-resources.ts'
+import { createBundledResources, selectDesignResource } from './catalog/bundled-resources.ts'
 import type { DesignResourceClient } from './catalog/resource-client.ts'
 import { readDesignDebugConfig, type DesignDebugConfig } from './config.ts'
 import { uiTools, UI_TOOLS } from './ui.ts'
@@ -52,7 +53,7 @@ import type { ToolHandler } from '@monkeyai/capability-kit'
 
 /** 拖入画布的图片可达 14 MB（data URL） */
 const MAX_BODY_BYTES = 20 * 1024 * 1024
-const PRELOAD = [...DESIGN_CANVAS_TOOLS.map(name => `mcp__${DESIGN_CANVAS_MCP_NAME}__${name}`), ...MEDIA_MCP_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)]
+
 const ORDINARY_MEDIA_TOOLS = ['media_generate_image', 'media_get_image_model', 'media_edit_image', 'media_generate_video', 'media_get_video_model'] as const
 export const BUILTIN_DESIGN_EXPERT_ID = 'monkeyai-design'
 /** 引擎重启换凭据后，界面那条路（经 runtime 的 /cap）要等 runtime 收到新清单才换头；这段时间旧凭据照样认 */
@@ -62,6 +63,7 @@ if (DESIGN_CANVAS_TOOLS.length !== CANVAS_TOOLS.length || DESIGN_CANVAS_TOOLS.so
 if (MEDIA_MCP_TOOLS.length !== MEDIA_TOOLS.length || MEDIA_MCP_TOOLS.some((name, index) => MEDIA_TOOLS[index]!.name !== name)) throw new Error('design media tools out of sync with their MCP list')
 
 export interface DesignCapabilityOptions {
+  imagesOnly?: boolean
   version: string
   /** 内置设计专家包的目录（packages/design-expert，打包后在 Resources/design-expert） */
   expertDir: string
@@ -81,6 +83,10 @@ export interface DesignCapabilityOptions {
 }
 
 export class DesignCapability implements CapabilityProvider {
+  private readonly canvasNames: readonly string[]
+  private readonly mediaNames: readonly string[]
+  private readonly uiNames: readonly string[]
+  private readonly remotePolicy: typeof DESIGN_REMOTE_POLICY
   private readonly unsubscribeImageFeatures: () => void
   readonly id = DESIGN_CAPABILITY_ID
   private readonly options: DesignCapabilityOptions
@@ -103,6 +109,10 @@ export class DesignCapability implements CapabilityProvider {
 
   constructor(options: DesignCapabilityOptions) {
     this.options = options
+    this.canvasNames = options.imagesOnly ? IMAGE_CANVAS : DESIGN_CANVAS_TOOLS
+    this.mediaNames = options.imagesOnly ? IMAGE_MEDIA : MEDIA_MCP_TOOLS
+    this.uiNames = options.imagesOnly ? IMAGE_UI : DESIGN_UI_TOOLS
+    this.remotePolicy = options.imagesOnly ? IMAGE_REMOTE_POLICY : DESIGN_REMOTE_POLICY
     this.sessions = new DesignSessions(sessionId => options.request(M.sessionWorkspace.name, { sessionId }))
     // 调试配置只影响 respub 直连；配置不合法时降级为未启用，不能让整个能力进程起不来。
     this.debug = options.debug === undefined ? this.readDebugConfig() : options.debug
@@ -125,6 +135,7 @@ export class DesignCapability implements CapabilityProvider {
         return model ? { id: model.id, protocol: 'monkeyai_image', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, config: model.imageConfig, headers: model.headers } : null
       },
       resolveVideoModel: async (sessionId, modelId) => {
+        if (options.imagesOnly) throw new Error('design_type_not_available')
         const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; videoConfig?: ResolvedVideoModel['config']; headers?: Record<string, string> } | null>(M.gatewayVideoModel.name, { sessionId: this.sessions.owner(sessionId), modelId })
         return model ? { id: model.id, protocol: 'monkeyai_video', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, config: model.videoConfig, headers: model.headers } : null
       },
@@ -170,14 +181,15 @@ export class DesignCapability implements CapabilityProvider {
         return { path: context.payload.localDesignPath + '/' + result.previewPath, document: result.document }
       },
       canvas: this.canvas, production, generations, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers(), resolveStyleChoice: sessionId => this.canvasTools.resolveStyleChoice(sessionId), catalog: this.catalog, resources: this.resources, bundled: this.bundled, source: () => this.preferredSource() })
-    this.commands = designCommands(call, this.canvas, notify)
+    const uiCall = options.imagesOnly ? imageToolHandler(IMAGE_UI, call) : call
+    this.commands = designCommands(uiCall, this.canvas, notify)
     this.ui = new UiMcpEndpoint({
       name: DESIGN_UI_MCP_NAME,
       version: options.version,
-      tools: UI_TOOLS,
+      tools: UI_TOOLS.filter(tool => this.uiNames.includes(tool.name)),
       // 应答走 SSE：分层的进度通知随同一个请求送达
       json: false,
-      call,
+      call: uiCall,
     })
     this.unsubscribeImageFeatures = imageProcessing.subscribe(status => notify(DESIGN_FEATURES_CHANGED, { features: { imageProcessing: status } }))
   }
@@ -191,6 +203,10 @@ export class DesignCapability implements CapabilityProvider {
     }
   }
 
+  private mediaHandler(call: ToolHandler): ToolHandler {
+    return this.options.imagesOnly ? imageToolHandler(IMAGE_MEDIA, call) : call
+  }
+
   async start(): Promise<void> {
     this.server ??= await startLoopbackMcp({
       name: 'design-provider',
@@ -201,13 +217,13 @@ export class DesignCapability implements CapabilityProvider {
         '/mcp/canvas': async (req, res, body) => {
           const sessionId = req.headers[CAPABILITY_SESSION_HEADER.toLowerCase()]
           const designType = typeof sessionId === 'string' ? (await this.sessions.context(sessionId)).payload.designType : undefined
-          await statelessMcp({ name: DESIGN_CANVAS_MCP_NAME, version: this.options.version, tools: canvasToolsForDesignType(designType), call: this.canvasTools.handle })(req, res, body)
+          await statelessMcp({ name: DESIGN_CANVAS_MCP_NAME, version: this.options.version, tools: canvasToolsForDesignType(designType).filter(tool => this.canvasNames.includes(tool.name)), call: this.options.imagesOnly ? imageToolHandler(IMAGE_CANVAS, this.canvasTools.handle) : this.canvasTools.handle })(req, res, body)
         },
         '/mcp/media': statelessMcp({
           name: DESIGN_MEDIA_MCP_NAME,
           version: this.options.version,
-          tools: MEDIA_TOOLS,
-          call: mediaTools({ media: this.media, session: sessionHeader, userPrompt: sessionId => this.userPrompt(sessionId), progress: sessionId => this.sessions.progress(sessionId), log: this.options.log,
+          tools: MEDIA_TOOLS.filter(tool => this.mediaNames.includes(tool.name)),
+          call: this.mediaHandler(mediaTools({ media: this.media, session: sessionHeader, userPrompt: sessionId => this.userPrompt(sessionId), progress: sessionId => this.sessions.progress(sessionId), log: this.options.log,
             imagePrompt: async (sessionId, prompt) => {
               let context
               try { context = await this.sessions.context(sessionId) } catch (error) {
@@ -222,10 +238,10 @@ export class DesignCapability implements CapabilityProvider {
               assertMediaTarget(document, nodeId, kind)
               return this.canvas.activity.run(owner, [nodeId], 'generating', work, owner === sessionId)
             },
-          }),
+          })),
         }),
         '/mcp/design': this.ui.route,
-        '/mcp/design-write': statelessMcp({ name: DESIGN_WRITE_MCP_NAME, version: this.options.version, tools: UI_TOOLS.filter(tool => DESIGN_REMOTE_POLICY.tools[tool.name]?.mode === 'operation'), call: this.commands }),
+        '/mcp/design-write': statelessMcp({ name: DESIGN_WRITE_MCP_NAME, version: this.options.version, tools: UI_TOOLS.filter(tool => this.remotePolicy.tools[tool.name]?.mode === 'operation'), call: this.commands }),
       },
     })
   }
@@ -242,6 +258,7 @@ export class DesignCapability implements CapabilityProvider {
 
   manifest(): CapabilityManifest | null {
     if (!this.server) return null
+    const ordinary = ORDINARY_MEDIA_TOOLS.filter(name => this.mediaNames.includes(name))
     const headers = { Authorization: 'Bearer ' + this.bearer }
     return {
       schema_version: 1,
@@ -251,14 +268,14 @@ export class DesignCapability implements CapabilityProvider {
       lifecycle: true,
       provides: {
         mcp: [
-          { name: DESIGN_CANVAS_MCP_NAME, url: this.server.url('/mcp/canvas'), headers, agent: true, tools: [...DESIGN_CANVAS_TOOLS] },
-          { name: DESIGN_MEDIA_MCP_NAME, url: this.server.url('/mcp/media'), headers, agent: true, tools: [...MEDIA_MCP_TOOLS] },
-          { name: DESIGN_WRITE_MCP_NAME, url: this.server.url('/mcp/design-write'), headers, agent: false, tools: Object.keys(DESIGN_REMOTE_POLICY.tools).filter(name => DESIGN_REMOTE_POLICY.tools[name]!.mode === 'operation') },
-          { name: DESIGN_UI_MCP_NAME, remote: DESIGN_REMOTE_POLICY, url: this.server.url('/mcp/design'), headers, agent: false, tools: [...DESIGN_UI_TOOLS] },
+          { name: DESIGN_CANVAS_MCP_NAME, url: this.server.url('/mcp/canvas'), headers, agent: true, tools: [...this.canvasNames] },
+          { name: DESIGN_MEDIA_MCP_NAME, url: this.server.url('/mcp/media'), headers, agent: true, tools: [...this.mediaNames] },
+          { name: DESIGN_WRITE_MCP_NAME, url: this.server.url('/mcp/design-write'), headers, agent: false, tools: Object.keys(this.remotePolicy.tools).filter(name => this.remotePolicy.tools[name]!.mode === 'operation') },
+          { name: DESIGN_UI_MCP_NAME, remote: this.remotePolicy, url: this.server.url('/mcp/design'), headers, agent: false, tools: [...this.uiNames] },
         ],
         experts: [{ id: BUILTIN_DESIGN_EXPERT_ID, path: this.options.expertDir }],
       },
-      requires: { capabilities: ['render'] },
+      ...(this.options.imagesOnly ? {} : { requires: { capabilities: ['render'] } }),
       session: {
         profiles: {
           // 设计会话：设计专家、任务说明、画布与媒体工具全部预加载
@@ -266,27 +283,27 @@ export class DesignCapability implements CapabilityProvider {
             expert: BUILTIN_DESIGN_EXPERT_ID,
             rules: [{ id: 'task', path: '${cwd}/${capability.localDesignPath}/DESIGN_TASK.md' }],
             mcp: { [DESIGN_CANVAS_MCP_NAME]: {}, [DESIGN_MEDIA_MCP_NAME]: {} },
-            preload_tools: PRELOAD,
+            preload_tools: [...this.canvasNames.map(name => `mcp__${DESIGN_CANVAS_MCP_NAME}__${name}`), ...this.mediaNames.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)],
             // 设计会话收窄 OhMyDesign 连接器：只留简报相关的工具，会话由本机画布承载
             restrict_servers: [{ match: ['get_design_brief_schema', 'create_design_session'], whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }],
           },
           // 普通任务：提供通用生图、图片编辑、视频能力查询与视频生成，不加载设计专家、画布或设计任务规则
           media: {
-            mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ORDINARY_MEDIA_TOOLS] } },
-            preload_tools: ORDINARY_MEDIA_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`),
+            mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ordinary] } },
+            preload_tools: ordinary.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`),
           },
           // 编码专家继承已有画布和产物上下文，不加载设计专家或设计流程。
           implementation: {
             rules: [{ id: 'implementation-context', path: '${cwd}/${capability.localDesignPath}/IMPLEMENTATION_CONTEXT.md' }],
-            mcp: { [DESIGN_CANVAS_MCP_NAME]: { whitelist: ['canvas_get_document'] }, [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ORDINARY_MEDIA_TOOLS] } },
-            preload_tools: [`mcp__${DESIGN_CANVAS_MCP_NAME}__canvas_get_document`, ...ORDINARY_MEDIA_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)],
+            mcp: { [DESIGN_CANVAS_MCP_NAME]: { whitelist: ['canvas_get_document'] }, [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ordinary] } },
+            preload_tools: [`mcp__${DESIGN_CANVAS_MCP_NAME}__canvas_get_document`, ...ordinary.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)],
           },
           // 自动分层的一次性会话：只能看图、分层、写回图层组。消除背景不走一次性会话，由媒体服务色键隔离后直接写回
-          'layer-agent': {
+          ...(this.options.imagesOnly ? {} : { 'layer-agent': {
             mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: ['media_extract_layers'] }, [DESIGN_CANVAS_MCP_NAME]: { whitelist: ['canvas_create_layer_group'] } },
             builtin_tools: { whitelist: ['Read'] },
             preload_tools: [`mcp__${DESIGN_MEDIA_MCP_NAME}__media_extract_layers`, `mcp__${DESIGN_CANVAS_MCP_NAME}__canvas_create_layer_group`],
-          },
+          } }),
         },
       },
     }
@@ -330,6 +347,7 @@ export class DesignCapability implements CapabilityProvider {
   private async create(request: CapabilitySessionRequest): Promise<CapabilityCreateResponse> {
     const payload = (request.payload ?? {}) as DesignPayload
     if (payload.profile && payload.profile !== 'default') return {}
+    if (this.options.imagesOnly && payload.designType && payload.designType !== 'image') throw RequestError.invalidParams({ reason: 'design_type_not_available' })
     const existing = existingDesignWorkspace(request.cwd, request.sessionId, payload)
     if (existing) {
       ensureImplementationContext(request.cwd, existing)
@@ -338,18 +356,22 @@ export class DesignCapability implements CapabilityProvider {
     }
     const selection = designSelection(stripRouting(payload))
     if (!selection) throw RequestError.invalidParams({ reason: 'invalid_design_type' })
-    const origin = await this.preferredSource()
-    const activeResources = origin === 'bundled' ? this.bundled : this.resources
-    const source: DesignSourceKind = origin === 'bundled' ? 'monkeyai' : origin
-    let template: Awaited<ReturnType<typeof prepareDesignTemplate>>
-    try {
-      template = await prepareDesignTemplate(request.cwd, selection, activeResources, source)
-    } catch (error) {
-      throw RequestError.invalidParams({ reason: `所选模板「${selection.templateRef?.id}」准备失败，请重试或重新选择：${reasonOf(error)}` })
+    const resolveResource = (ref: DesignResourceRef) => selectDesignResource({
+      resources: this.resources, bundled: this.bundled, source: () => this.preferredSource(),
+    }, ref)
+    const templateRef = templateBundleRef(selection)
+    let template: PreparedDesignTemplate | undefined
+    if (templateRef) {
+      try {
+        const { client, source } = await resolveResource(templateRef)
+        template = await prepareDesignTemplate(request.cwd, selection, client, source)
+      } catch (error) {
+        throw selectedResourceError(templateRef, error)
+      }
     }
     let state: Awaited<ReturnType<typeof initializeDesignTask>>
     try {
-      state = await initializeDesignTask(request.cwd, request.sessionId, selection, undefined, template, activeResources, source)
+      state = await initializeDesignTask(request.cwd, request.sessionId, selection, undefined, template, resolveResource, undefined, this.options.imagesOnly)
     } catch (error) {
       if (error instanceof RequestError) throw error
       // 工作区写不进去（权限、磁盘满）：是这个会话的问题，不是设计能力不在
@@ -492,10 +514,4 @@ function sessionHeader(headers: Record<string, unknown>): string {
 function stripRouting(payload: DesignPayload): Record<string, unknown> {
   const { profile: _profile, canvasId: _canvasId, localDesignPath: _path, styleDecision: _decision, ...selection } = payload as Record<string, unknown>
   return selection
-}
-
-function reasonOf(error: unknown): string {
-  const data = (error as { data?: { reason?: unknown } } | null)?.data?.reason
-  if (typeof data === 'string') return data
-  return error instanceof Error ? error.message : String(error)
 }

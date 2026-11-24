@@ -6,6 +6,12 @@ PR #1401 的实施任务和目标格式见[服务端互通修复清单](REMOTE-R
 
 ## 当前核验与测试范围
 
+### 2026-11-19 独立 runtime 以 root 首次安装
+
+Linux ARM64 与 x64 的 26.1119.3 开发包通过隔离 Ubuntu 24.04 容器验收。x64 使用仿真。直接以 root 执行设备页的 setup 参数，systemd 和手动前台模式均完成设备授权、上线及内嵌 OMA 任务。安装记录、runtime 进程及执行任务的 OMA 子进程的 UID 均为 0。控制面与模型使用测试替身。
+
+显式空运行账号或残缺 sudo 身份均在写入安装记录前被拒绝。同一套件还验证普通用户通过 sudo 安装后以该用户运行，以及升级、卸载和重装。Desktop 的命令回归覆盖无 sudo 的 root 环境，浏览器回归覆盖设置页的首次安装权限提示。
+
 ### 2026-10-28：二期分支同步 26.1028.2
 
 二期十个提交已 rebase 到 main `6b632097`。Desktop/Win7 版本为 26.1028.2，引擎锁定为 `f2f5a5be273d9409c494a52aaba31f2d89e50b26`。本机 Mac arm64 的引擎和 runtime 已重新编译，避免源码更新后继续使用旧引擎。
@@ -561,6 +567,18 @@ corepack pnpm --filter @monkeyai/desktop dev
 | 前端端口占用 | 保留 `--strictPort`；换端口时同步修改 `MONKEYAI_WEB_URL` |
 
 客户端日志位于指定测试目录的 `logs/main.log`。记录出错时间、Mac/Win 角色和界面错误；服务端用相同时间对照握手及代理日志。不要附上 token、ticket 或设备私钥。
+
+### 桌面出现 Failed to fetch
+
+桌面和执行端各自连接 relay。先按故障时间查看执行端 `journalctl -u monkeyai-runtime`，再用同一台设备验证桌面请求。
+
+| 同一时间的观测 | 可以确定的范围 |
+| --- | --- |
+| 同一 PID 记录 `tunnel_closed`，随后 `connecting → online` | 执行端重建了到 relay 的发布连接。旧版可能写成 `device_binding_failed: tunnel_closed`。仅凭这组日志无法确定先关闭连接的一端。 |
+| 执行端保持在线，已有 ACP 会话仍可列出会话，随后记录 `remote data tunnel reconnected` | 执行端单独重建了 HTTP 数据通道。历史或队列读取可能在此期间失败。 |
+| 另一台桌面经独立网络，能同时列出同设备的会话并读取队列 | 同一时刻控制与数据通道都服务了第二台桌面。排查第一台桌面的票据、网络和 relay 代理请求。 |
+
+新版执行端的监听退出日志带有 `channel=control` 或 `channel=data`。`cause` 表示本端观察到的错误。按设备的 `machine_id` 对照 relay 日志。旧版 relay 在 `relay.probe.failed` 后直接关闭路由。部署控制心跳修复后，这个事件仅表示某次探测失败。查同一 `boot_id`、`lease_epoch` 的 `relay.route.closed`，其中 `reason=heartbeat_timeout` 和 `last_seen_age_ms` 给出持续失联回收的依据。桌面的单次 HTTP 失败可按下节的 `requestId` 对照。
 
 ### 会话历史长期 loading
 

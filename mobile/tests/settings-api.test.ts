@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖合成账号、设备票据、ACP 与 HTTP 请求替身。
+ * [OUTPUT]: 验证设置读写归属、默认资源单项提交与用量展示。
+ * [POS]: 手机端设置接口的契约回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 jest.mock('../src/auth/session', () => ({
   auth: {
     current: () => mockSession,
@@ -47,6 +53,7 @@ const mockClient = {
   request: jest.fn(),
 };
 const config = {
+  defaultResourceChanges: true,
   viewRevision: 1,
   display: { tool_summaries: true },
   server: {
@@ -133,13 +140,16 @@ test('defaults preserve unrelated preferences and mandatory rules cannot be disa
   expect(mockClient.request).not.toHaveBeenCalled();
   await setResourceDefault('machine', 'rule/server/optional', true);
   expect(mockClient.request).toHaveBeenCalledWith(
-    '_monkeyai/resources/preferences/set',
+    '_monkeyai/resources/preferences/change',
     expect.objectContaining({
-      enabled: { other: true, 'rule/server/optional': true },
-      tool_states: config.resourcePreferences.tool_states,
-      connector_bindings: config.resourcePreferences.connector_bindings,
+      change: { kind: 'resource', id: 'rule/server/optional', enabled: true },
     }),
   );
+});
+test('older devices can read defaults and receive no whole-configuration write', async () => {
+  mockRequest.mockResolvedValue(envelope({ ...config, defaultResourceChanges: undefined }));
+  await expect(setResourceDefault('machine', 'rule/server/optional', true)).rejects.toThrow();
+  expect(mockClient.request).not.toHaveBeenCalled();
 });
 test('an in-flight response cannot populate another account', async () => {
   mockRequest.mockImplementationOnce(async () => {

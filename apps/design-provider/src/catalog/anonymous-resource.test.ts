@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源客户端与假传输（config/token/remote）。
- * [OUTPUT]: 验证拿不到 hub 凭据时改走匿名公开目录：无鉴权请求、摘要归一、快照身份反推、无后缀风格静图、系统展示数据补全和缓存、空 taxonomy 与地址信任。
+ * [OUTPUT]: 验证拿不到 hub 凭据时改走匿名公开目录：慢超时后的并发重试与拒绝原因、授权变化后恢复、无鉴权请求、摘要归一、快照身份反推、无后缀风格静图、系统展示数据补全和缓存、空 taxonomy 与地址信任。
  * [POS]: 匿名来源降级链路的回归；只覆盖本客户端行为，不访问真实网络。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -117,13 +117,53 @@ test('服务端缺签发配置（design_unavailable）也属于拿不到 token�
   assert.match(notes.join('\n'), /design_unavailable/)
 })
 
-test('匿名目录也不可用时，未登录仍原样上抛给界面提示重新登录', async () => {
+for (const reason of ['design_unauthorized', 'design_forbidden']) {
+  test(`匿名目录超时后，并发与退避重试保留 ${reason}，到期后可恢复`, async () => {
+    let now = 0
+    let denied = true
+    let configs = 0
+    const failure = Object.assign(new Error('Invalid request'), { data: { reason } })
+    const rec = recorder({
+      token: async () => {
+        if (denied) throw failure
+        return { token: 'ok', expires_at: '2030-01-01T00:00:00Z' }
+      },
+      remote: url => {
+        if (url.startsWith(anonBase)) { now += 10_000; throw new Error('Connect Timeout Error') }
+        return jsonResponse({ publisher_id: 'hub', revision, schema_version: 1, digest_schema: 'design-content-v1' })
+      },
+    })
+    const client = createClient({ ...rec.transport, config: async () => { configs++; return config() } }, { now: () => now })
+    const rejects = () => assert.rejects(client.available(), error => error === failure)
+    await Promise.all([rejects(), rejects()])
+    now += 1999
+    await rejects()
+    assert.equal(rec.tokens.length, 1)
+    assert.equal(rec.calls.length, 1)
+    assert.equal(configs, 0)
+    denied = false
+    now++
+    assert.deepEqual(await client.available(), { respub: true, monkeyai: false })
+    assert.equal(rec.tokens.length, 2)
+  })
+}
+
+test('云端目录已就绪后签发被拒，保留原因且下次重新选择来源', async () => {
+  let revoked = false
   const rec = recorder({
-    token: async () => { throw Object.assign(new Error('Invalid request'), { data: { reason: 'design_unauthorized' } }) },
-    remote: () => new Response('', { status: 503 }),
+    token: async () => {
+      if (revoked) throw Object.assign(new Error('Invalid request'), { data: { reason: 'design_forbidden' } })
+      return { token: 'ok', expires_at: '2030-01-01T00:00:00Z' }
+    },
+    remote: url => url.startsWith(hubBase)
+      ? jsonResponse({ publisher_id: 'hub', revision, schema_version: 1, digest_schema: 'design-content-v1' })
+      : anonymousHandlers()(url),
   })
   const client = createClient(rec.transport)
-  await assert.rejects(client.available(), (error: unknown) => (error as { data?: { reason?: string } }).data?.reason === 'design_unauthorized')
+  assert.deepEqual(await client.available(), { respub: true, monkeyai: false })
+  revoked = true
+  await assert.rejects(client.list('respub', 'style'), /design_forbidden/)
+  assert.deepEqual(await client.available(), { respub: false, ohmyinspire: true, monkeyai: false })
 })
 
 test('hub 明确回 401 时也转匿名公开目录', async () => {

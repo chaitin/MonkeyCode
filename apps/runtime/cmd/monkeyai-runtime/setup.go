@@ -1,5 +1,5 @@
 // [INPUT]: 依赖单文件资源、Linux 部署编排及 CLI 信号上下文。
-// [OUTPUT]: 提供安装、卸载及维护反馈；手动安装显示前台命令，说明账号、shell 和维护限制。
+// [OUTPUT]: 提供安装、卸载及维护反馈；拒绝显式空运行账号，按调用者提示维护命令，手动安装显示前台命令。
 // [POS]: 面向安装用户的可读反馈；JSON 模式保留真实阶段，不泄露执行凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -26,7 +26,7 @@ func setupRuntime(args []string, uninstall bool) int {
 	server := flags.String("server", "", "control plane URL")
 	serverID := flags.String("server-id", "", "expected control plane identity")
 	userID := flags.String("user", "", "expected account ID")
-	runAs := flags.String("run-as", "", "existing Linux user to run tasks; defaults to the sudo caller on first install")
+	runAs := flags.String("run-as", "", "existing Linux user to run tasks; first install defaults to the sudo caller or root on direct root login")
 	deviceName := flags.String("name", "", "device display name")
 	installOnly := flags.Bool("install-only", false, "install a fresh service without authorization or machine identity")
 	reauthorize := flags.Bool("reauthorize", false, "authorize again after explicitly stopping the service")
@@ -40,6 +40,10 @@ func setupRuntime(args []string, uninstall bool) int {
 	}
 	if flags.NArg() != 0 || uninstall && specified(flags, "server", "server-id", "user", "run-as", "name", "install-only", "reauthorize") || !uninstall && specified(flags, "purge", "yes") || *installOnly && specified(flags, "server", "server-id", "user", "name", "reauthorize") || !uninstall && !*installOnly && *server == "" {
 		flags.Usage()
+		return 2
+	}
+	if *runAs == "" && specified(flags, "run-as") {
+		fmt.Fprintln(os.Stderr, "--run-as 需要指定已有 Linux 用户名。")
 		return 2
 	}
 	if *purge && !*yes {
@@ -192,19 +196,19 @@ func installationFailure(err error, jsonOutput bool) int {
 	} else if hasConflict {
 		fmt.Fprintf(os.Stderr, "安装校验未通过：%s\n文件：%s\n", conflict.Detail, conflict.Path)
 	} else if errors.Is(err, deployment.ErrBusy) {
-		fmt.Fprintln(os.Stderr, "安装未继续：服务或安装事务仍在运行。手动实例请先按 Ctrl+C 或通过其监督器停止；系统服务请执行 sudo systemctl stop monkeyai-runtime。更新程序请使用 upgrade。")
+		fmt.Fprintf(os.Stderr, "安装未继续：服务或安装事务仍在运行。手动实例请先按 Ctrl+C 或通过其监督器停止；系统服务请执行 %s。更新程序请使用 upgrade。\n", deployment.AdminCommand("systemctl stop monkeyai-runtime"))
 	} else if errors.Is(err, deployment.ErrDowngrade) {
 		fmt.Fprintln(os.Stderr, "安装未继续：当前安装器不支持降级，已有身份和会话数据已保留。请使用相同或更新版本。")
 	} else if errors.Is(err, distribution.ErrNotConfigured) || errors.Is(err, distribution.ErrNotPublished) {
-		fmt.Fprintln(os.Stderr, "自动更新频道尚未配置或发布，现有服务未停止。取得新版安装文件后，执行 sudo ./monkeyai-runtime upgrade 即可升级。")
+		fmt.Fprintf(os.Stderr, "自动更新频道尚未配置或发布，现有服务未停止。取得新版安装文件后，执行 %s 即可升级。\n", deployment.AdminCommand("./monkeyai-runtime upgrade"))
 	} else if err.Error() == "installation_run_user_required" {
-		fmt.Fprintln(os.Stderr, "请从日常使用的非 root 账号执行 sudo 安装，或在 setup 后添加 --run-as <Linux 用户名>。不会自动创建账号或以 root 运行任务。")
+		fmt.Fprintln(os.Stderr, "无法确定运行账号。请在 setup 后添加 --run-as <已有 Linux 用户名>；若要以 root 运行任务，请指定 --run-as root。")
 	} else if err.Error() == "service_shell_unsupported" {
 		fmt.Fprintln(os.Stderr, "安装未继续：独立 BSD csh 无法按此方式加载登录环境。请为选定账号使用 tcsh、bash 或 zsh 登录 shell 后重试；不会自动更换运行用户。")
 	} else if err.Error() == "runtime_service_managed" {
-		fmt.Fprintln(os.Stderr, "此安装由 systemd 托管。请执行 sudo systemctl start monkeyai-runtime 启动服务，无需使用 run。")
+		fmt.Fprintf(os.Stderr, "此安装由 systemd 托管。请执行 %s 启动服务。\n", deployment.AdminCommand("systemctl start monkeyai-runtime"))
 	} else if err.Error() == "runtime_upgrade_incomplete" {
-		fmt.Fprintln(os.Stderr, "安装版本切换尚未完成。请先执行 sudo monkeyai-runtime upgrade 完成升级，再运行 run。")
+		fmt.Fprintf(os.Stderr, "安装版本切换尚未完成。请先执行 %s 完成升级，再运行 run。\n", deployment.AdminCommand("monkeyai-runtime upgrade"))
 	} else {
 		fmt.Fprintf(os.Stderr, "操作未完成：%v\n", err)
 	}

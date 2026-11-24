@@ -13,6 +13,7 @@ import {
   baseName,
   changesWorkspace,
   countDiffLines,
+  describeDownloadFailure,
   describeWorkspaceError,
   diffWorkspace,
   listWorkspace,
@@ -305,7 +306,8 @@ describe('readWorkspace', () => {
       sessionId: SESSION,
       path: 'a.png',
     });
-    expect(file.imageUrl).toBe('http://device/files/a.png');
+    // 服务端仍可能返回 image（旧版本/小图），解析时归到 linkUrl 上
+    expect(file.linkUrl).toBe('http://device/files/a.png');
   });
 
   it('未知 kind 报 invalid_response', async () => {
@@ -495,5 +497,15 @@ describe('文案与路径工具', () => {
       '设备说了句话',
     );
     expect(describeWorkspaceError(null)).toBe('读取工作区失败');
+  });
+
+  it('下载失败保留原始报错，便于定位', () => {
+    const failure = describeDownloadFailure(
+      'download',
+      new Error('A TS error occurred: socket closed'),
+    );
+    expect(failure).toContain('无法开始下载');
+    expect(failure).toContain('A TS error occurred: socket closed');
+    expect(describeDownloadFailure('link', 'boom')).toContain('boom');
   });
 });

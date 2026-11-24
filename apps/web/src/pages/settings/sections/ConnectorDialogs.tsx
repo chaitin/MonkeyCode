@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器详情、保存与凭证创建接口，以及 ResourceDialog 表单框架和请求头编辑器。
- * [OUTPUT]: 导出 ConnectorDialog（创建或修改连接器，首份凭证提交后统一核对目录）和 looksLikeSecret（描述里的密钥形态识别）。
+ * [OUTPUT]: 导出 ConnectorDialog 和 looksLikeSecret。表单核对保存回执中的 TLS 设置，再提交首份凭证。
  * [POS]: 连接器定义编辑器；描述只属于连接器本身，密钥只进凭证。新建请求头认证时一并保存首份个人凭证，已有凭证由 ConnectorAccess 管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import type { UserConnectorInput } from '@monkeyai/protocol'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
+import { Switch } from '@monkeyai/ui/components/switch'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { useSettings } from '@/features/settings/store'
 import { SecretInput } from '@/shared/ui/SecretInput'
@@ -28,19 +29,22 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
   const { t } = useTranslation()
   const detail = useResourceDetail('connector', id),
     save = useSettings((s) => s.saveResource),
+    refresh = useSettings((s) => s.refreshConnectors),
     createCredential = useSettings((s) => s.createCredential)
-  const [form, setForm] = useState({ name: '', description: '', url: '', auth: 'none', authorizationUrl: '', tokenUrl: '', clientId: '', scopes: '', secret: '' })
+  const [form, setForm] = useState({ name: '', description: '', url: '', skipTlsVerify: false, auth: 'none', authorizationUrl: '', tokenUrl: '', clientId: '', scopes: '', secret: '' })
   // 新建时顺手保存的首份凭证：默认给一行 Authorization，填值或删行都行，空值不放行。
   const [headers, setHeaders] = useState<HeaderRow[]>([{ key: 'Authorization', value: '' }])
-  // 连接器已建成但凭证保存失败时，定义相同时只补凭证，修改表单时带已确认版本更新定义，不再重复创建。
-  const created = useRef<{ id: string; etag: string; definition: string } | null>(null)
+  // 保存回执决定重试使用的 ID 和版本。确认 TLS 设置后才复用整份定义，单独补交凭证。
+  const saved = useRef<{ id: string; etag: string; skipTlsVerify: boolean; definition?: string } | null>(null)
   useEffect(() => {
     if (detail.detail) {
       const p = detail.detail.resource
+      saved.current = null
       setForm({
         name: p.name,
         description: p.description ?? '',
         url: p.url,
+        skipTlsVerify: p.skip_tls_verify ?? false,
         auth: p.authorization_mode === 'none' ? 'none' : (p.authorization_method ?? 'http_header'),
         authorizationUrl: p.oauth_config?.authorization_url ?? '',
         tokenUrl: p.oauth_config?.token_url ?? '',
@@ -82,18 +86,27 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
           input.oauth_config = { authorization_url: form.authorizationUrl.trim(), token_url: form.tokenUrl.trim(), client_id: form.clientId.trim(), scopes: form.scopes.trim() }
           if (form.secret) input.oauth_client_secret = form.secret
         }
-        if (id) {
-          await save('connector', input, id, detail.detail?.etag)
-          return
-        }
         const withCredential = inlineCredential && headers.length > 0
-        const definition = JSON.stringify(input)
-        if (!created.current || created.current.definition !== definition) {
-          const result = await save('connector', input, created.current?.id, created.current?.etag, withCredential ? 'afterCredential' : undefined)
-          created.current = { id: result.resource.id, etag: result.etag, definition }
+        const definition = JSON.stringify({ ...input, skip_tls_verify: form.skipTlsVerify })
+        if (saved.current?.definition !== definition) {
+          const previousTls = saved.current?.skipTlsVerify ?? detail.detail?.resource.skip_tls_verify ?? false
+          if (form.skipTlsVerify !== previousTls) input.skip_tls_verify = form.skipTlsVerify
+          const { resource, etag } = await save(
+            'connector', input, saved.current?.id ?? id ?? undefined,
+            saved.current?.etag ?? detail.detail?.etag, withCredential ? 'afterCredential' : undefined,
+          )
+          // 旧 runtime 或服务端可能静默过滤该字段。回执缺字段时，不能认定校验策略已经改变。
+          const confirmedTls = resource.skip_tls_verify ?? previousTls
+          saved.current = { id: resource.id, etag, skipTlsVerify: confirmedTls }
+          if (confirmedTls !== form.skipTlsVerify) {
+            // 此分支不会写凭证，补上原本延迟到凭证保存后的目录刷新。
+            if (withCredential) void refresh().catch(() => {})
+            throw new Error(t('settings.tools.tlsSettingUnconfirmed'))
+          }
+          saved.current.definition = definition
         }
         if (withCredential) {
-          await createCredential(created.current.id, { name: t('settings.credentials.defaultName'), http_headers: Object.fromEntries(headers.map((row) => [row.key.trim(), row.value])) }, 'background')
+          await createCredential(saved.current.id, { name: t('settings.credentials.defaultName'), http_headers: Object.fromEntries(headers.map((row) => [row.key.trim(), row.value])) }, 'background')
         }
       }}
     >
@@ -104,6 +117,10 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
       <Field>
         <FieldLabel htmlFor="connector-url">{t('settings.tools.url')}</FieldLabel>
         <Input id="connector-url" value={form.url} placeholder="https://mcp.example.com/mcp" required onChange={(event) => setForm({ ...form, url: event.target.value })} />
+      </Field>
+      <Field orientation="horizontal">
+        <FieldLabel htmlFor="connector-skip-tls">{t('settings.tools.skipTlsVerify')}</FieldLabel>
+        <Switch id="connector-skip-tls" checked={form.skipTlsVerify} onCheckedChange={skipTlsVerify => setForm({ ...form, skipTlsVerify })} />
       </Field>
       <Field data-invalid={secretInDescription || undefined}>
         <FieldLabel htmlFor="connector-description">{t('settings.resources.description')}</FieldLabel>

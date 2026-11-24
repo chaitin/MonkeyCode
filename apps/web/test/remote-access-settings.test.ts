@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实远程设置组件、React DOM 和宿主状态替身。
- * [OUTPUT]: 验证本机开关、未知与读取失败、撤销后显式恢复及失败重试、就地重新授权、凭据重读、通知和账号隔离；其他设备排除全量云设备身份，离线仍可重命名，仅在线常驻打开。
- * [POS]: 设置页的异步身份边界回归；控件原语只替换为原生表单元素。
+ * [OUTPUT]: 验证本机开关名称、确认状态与单行用途或连接说明。覆盖读取失败、撤销恢复、凭据重读、账号隔离和设备列表操作。
+ * [POS]: 设置页的异步身份边界回归。使用真实开关，目录按钮和菜单用原生按钮替代。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test } from 'node:test'
@@ -13,21 +13,29 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
 const dom = createMarkdownDom()
+window.PointerEvent ??= window.MouseEvent as typeof PointerEvent
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
 
-test('power guidance follows the actual host platform and is explained before enabling remote access', async t => {
-  for (const platform of ['darwin', 'win32', 'linux', 'ohos']) {
-    const f = await fixture(t, state(false), { platform })
-    const supported = platform === 'darwin' || platform === 'win32'
-    const description = document.getElementById(f.toggle().getAttribute('aria-describedby')!)
-    assert.equal(description?.textContent, supported ? 'settings.remoteAccess.keepAwakeHint' : 'settings.remoteAccess.keepAwakeUnavailableHint')
-    assert.doesNotMatch(f.node.textContent ?? '', /lidWindowsHint|lidMacHint/)
-    await React.act(async () => { f.toggle().click() })
-    assert.deepEqual(f.writes, [true], 'power guidance never adds another remote access write')
-    if (supported) assert.match(f.node.textContent ?? '', new RegExp(platform === 'win32' ? 'lidWindowsHint' : 'lidMacHint'))
-    else assert.doesNotMatch(f.node.textContent ?? '', /keepAwakeHint|lidWindowsHint|lidMacHint/)
-  }
+test('the switch has a stable label and one instruction that follows the confirmed state', async t => {
+  const f = await fixture(t)
+  const toggle = f.toggle()
+  const label = f.node.querySelector('label')!
+  const name = document.getElementById(toggle.getAttribute('aria-labelledby')!)
+  const hint = document.getElementById(toggle.getAttribute('aria-describedby')!)
+  assert.equal(label.control, toggle)
+  assert.equal(name?.textContent, 'settings.remoteAccess.allow')
+  assert.equal(hint?.textContent, 'settings.remoteAccess.purpose')
+  assert.equal(f.node.textContent, name.textContent + hint.textContent)
+
+  await React.act(async () => { label.click() })
+  assert.equal(toggle.getAttribute('aria-checked'), 'true')
+  assert.equal(hint.textContent, 'settings.remoteAccess.connectHint')
+  assert.equal(f.node.textContent, name.textContent + hint.textContent)
+
+  await React.act(async () => { toggle.click() })
+  assert.equal(hint.textContent, 'settings.remoteAccess.purpose')
+  assert.deepEqual(f.writes, [true, false])
 })
 
 function state(enabled: boolean, phase: RemoteServiceStatus['phase'] = enabled ? 'online' : 'disabled'): RemoteServiceStatus {
@@ -39,7 +47,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: import('node:test').TestContext, initial = state(false), options: { platform?: string; directory?: boolean; target?: DeviceTarget | null; listError?: string; readDirectory?: () => Promise<DeviceDirectory>; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; classifying?: (refreshKey: number) => boolean; indexError?: (refreshKey: number) => boolean; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
+async function fixture(t: import('node:test').TestContext, initial = state(false), options: { directory?: boolean; target?: DeviceTarget | null; listError?: string; readDirectory?: () => Promise<DeviceDirectory>; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; classifying?: (refreshKey: number) => boolean; indexError?: (refreshKey: number) => boolean; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
   let logouts = 0
   const reauth: string[] = []
   const account = create(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
@@ -49,7 +57,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   let settingsCloses = 0
   let statusReads = 0, directoryReads = 0
   let value = initial
-  const host = { platform: options.platform ?? 'darwin', devices: {
+  const host = { platform: 'darwin', devices: {
     target: async () => options.target ?? null,
     list: async () => { directoryReads++; if (options.listError) throw new Error(options.listError); if (options.readDirectory) return options.readDirectory(); return { supported: true, devices: options.devices ?? [] } },
     open: async (machineId: string, options?: { newWindow?: boolean }) => { opens.push({ machineId, options }) },
@@ -74,7 +82,6 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
     '@/shared/notify-error': { notifyError: () => {} },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
-    '@monkeyai/ui/components/switch': { Switch: ({ checked, disabled, onCheckedChange, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { checked: boolean; onCheckedChange: (value: boolean) => void }) => React.createElement('button', { ...props, role: 'switch', 'aria-checked': checked, disabled, onClick: () => onCheckedChange(!checked) }) },
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenuItem: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props) },
   })
   const component = options.directory ? 'DeviceDirectorySection' : 'RemoteAccessSection'
@@ -104,6 +111,7 @@ test('unsupported server cannot be enabled while a saved enable can still be tur
   assert.match(unsupported.node.textContent ?? '', /settings.remoteAccess.phases.unsupported/)
   const enabled = await fixture(t, { ...state(true, 'error'), supported: false })
   assert.equal(enabled.toggle().disabled, false)
+  assert.doesNotMatch(enabled.node.textContent!, /remoteAccess.connectHint/)
   await React.act(async () => { enabled.toggle().click() })
   assert.deepEqual(enabled.writes, [false])
 })

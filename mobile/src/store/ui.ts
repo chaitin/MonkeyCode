@@ -76,6 +76,12 @@ export const UI_KEYS = {
    */
   chatAlignTop: 'ui.chatAlignTop',
   /**
+   * 对话顶部浮出的「消息定位气泡」开关（默认开）。
+   *
+   * 关闭后不再显示回到本轮提问的胶囊，只影响本机渲染，不发给设备。
+   */
+  messageAnchorBubble: 'ui.messageAnchorBubble',
+  /**
    * 界面语言。
    *
    * 没存过时跟随系统（首次启动按手机语言选），一旦用户手动选过就一直是那个值。
@@ -93,6 +99,8 @@ export interface UIState {
   userMarkdown: boolean;
   /** 对话内容顶部对齐（默认开）；false 时贴底（聊天软件形态） */
   chatAlignTop: boolean;
+  /** 显示消息定位气泡（默认开）；关闭后不显示回到本轮提问的胶囊 */
+  messageAnchorBubble: boolean;
   /** 精简动效：开启后页面切换不做位移与淡入 */
   motionReduced: boolean;
   /** 用户是否手动改过精简动效；true 后启动检测不再覆盖 */
@@ -143,6 +151,7 @@ const DEFAULT_STATE: UIState = {
   chatBackgroundOpacity: DEFAULT_CHAT_BACKGROUND_OPACITY,
   userMarkdown: false,
   chatAlignTop: true,
+  messageAnchorBubble: true,
   motionReduced: false,
   motionReducedUserSet: false,
   haptics: true,
@@ -219,6 +228,7 @@ export function loadUI(): Promise<void> {
         UI_KEYS.chatBackgroundOpacity,
         UI_KEYS.userMarkdown,
         UI_KEYS.chatAlignTop,
+        UI_KEYS.messageAnchorBubble,
       ]);
       const storedMotionReduced = map[UI_KEYS.motionReduced];
       const storedMotionReducedUserSet =
@@ -237,6 +247,7 @@ export function loadUI(): Promise<void> {
         userMarkdown: map[UI_KEYS.userMarkdown] === '1',
         // 只有明确写过的 '0' 才算关闭；读不到（老用户首次升级）保持默认开
         chatAlignTop: map[UI_KEYS.chatAlignTop] !== '0',
+        messageAnchorBubble: map[UI_KEYS.messageAnchorBubble] !== '0',
         motionReduced: storedMotionReduced === '1',
         // 旧版本没有单独的「用户改过」标记：只要存过精简动效，就视为手动设置。
         // 自动检测会同时写 '0'，避免下次启动被误判成用户选择。
@@ -358,6 +369,13 @@ export function setChatAlignTop(value: boolean): void {
   if (state.chatAlignTop === value) return;
   state = { ...state, chatAlignTop: value };
   persist(UI_KEYS.chatAlignTop, value ? '1' : '0');
+  emit();
+}
+
+export function setMessageAnchorBubble(value: boolean): void {
+  if (state.messageAnchorBubble === value) return;
+  state = { ...state, messageAnchorBubble: value };
+  persist(UI_KEYS.messageAnchorBubble, value ? '1' : '0');
   emit();
 }
 
@@ -532,6 +550,7 @@ export function useUI(): UIState & {
   setThemeMode(mode: ThemeMode): void;
   setAccent(accent: AccentName): void;
   setMotionReduced(reduced: boolean): void;
+  setMessageAnchorBubble(value: boolean): void;
   setHaptics(value: boolean): void;
   setActiveMachineId(machineId: string | null): void;
   /** 绑定当前账号；换了账号会清掉记住的设备 */
@@ -558,6 +577,7 @@ export function useUI(): UIState & {
     setThemeMode,
     setAccent,
     setMotionReduced,
+    setMessageAnchorBubble,
     setHaptics,
     setActiveMachineId,
     bindAccountKey,

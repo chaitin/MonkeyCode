@@ -8,7 +8,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { SettingsSectionProps } from '../../components/SettingsSection';
-import { useTheme } from '../ThemeProvider';
+import { useStyles, useTheme } from '../ThemeProvider';
+import type { Theme } from '../theme';
 import { SettingsCard, SettingsListGroup } from './controls';
 
 /**
@@ -26,6 +27,7 @@ export function SettingsSectionHeading({
   value?: string;
 }) {
   const theme = useTheme();
+  const styles = useStyles(makeStyles);
   return (
     <View style={styles.heading}>
       <Text
@@ -57,14 +59,17 @@ export function SettingsSection({
   children,
   testID,
   padded = false,
-}: SettingsSectionProps) {
+  first = true,
+  last = true,
+}: SettingsSectionProps & { first?: boolean; last?: boolean }) {
   const theme = useTheme();
+  const styles = useStyles(makeStyles);
   return (
     <View
       testID={testID}
-      style={{ marginTop: 20 * theme.scale, marginHorizontal: theme.gutter }}
+      style={[styles.section, first && styles.sectionFirst]}
     >
-      <SettingsSectionHeading label={label} value={value} />
+      {first ? <SettingsSectionHeading label={label} value={value} /> : null}
       {/* 说明紧跟标题：先解释这一组是干什么的，再看下面的卡片 */}
       {description ? (
         <Text
@@ -81,22 +86,37 @@ export function SettingsSection({
           <SettingsCard.Body>{children}</SettingsCard.Body>
         </SettingsCard>
       ) : (
-        <SettingsListGroup>{children}</SettingsListGroup>
+        <SettingsListGroup
+          style={[
+            !first && styles.groupNoTopRadius,
+            !last && styles.groupNoBottomRadius,
+          ]}
+        >
+          {children}
+        </SettingsListGroup>
       )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  description: {
-    paddingHorizontal: 2,
-  },
-  heading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginBottom: 8,
-    paddingHorizontal: 2,
-  },
-});
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    section: { marginHorizontal: theme.gutter },
+    sectionFirst: { marginTop: 20 * theme.scale },
+    groupNoTopRadius: { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+    groupNoBottomRadius: {
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+    },
+    description: {
+      paddingHorizontal: 2,
+    },
+    heading: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      marginBottom: 8,
+      paddingHorizontal: 2,
+    },
+  });

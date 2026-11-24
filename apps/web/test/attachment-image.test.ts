@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实图片组件、可见性 DOM、宿主、同步缓存未命中与异步读取替身。
- * [OUTPUT]: 验证按需读取、缩放保存与文件身份变化后的迟到结果隔离。
+ * [OUTPUT]: 验证按需读取、缩放保存和迟到结果隔离，远程设备路径不提供本机文件夹入口。
  * [POS]: 图片交互回归；执行设备文件不暴露控制端文件夹定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,13 +60,14 @@ test('thumbnails load once revealed and open the viewer; chips read on click and
   const errors: unknown[] = []
   const saves: [string, string][] = []
   const revealed: string[] = []
+  let relay = false
   const toasts: string[] = []
   const loader = createSourceLoader({
     'react-i18next': { useTranslation: () => ({ t: (key: string | string[]) => (Array.isArray(key) ? key[0] : key) }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
-    '@/services/host': { host: { saveImage: async (dataUrl: string, name: string) => { saves.push([dataUrl, name]); return { saved: true, path: '/Users/me/Downloads/' + name } }, revealInFolder: async (path: string) => { revealed.push(path) } } },
+    '@/services/host': { windowTarget: () => relay ? { transport: 'relay' } : null, host: { saveImage: async (dataUrl: string, name: string) => { saves.push([dataUrl, name]); return { saved: true, path: '/Users/me/Downloads/' + name } }, revealInFolder: async (path: string) => { revealed.push(path) } } },
     sonner: { toast: { success: (message: string) => toasts.push(message) } },
     './preview': {
       cachedImagePreview: () => undefined,
@@ -76,7 +77,7 @@ test('thumbnails load once revealed and open the viewer; chips read on click and
       },
     },
   })
-  const { AttachmentImage } = loader.load(loader.source('entities/image-preview/AttachmentImage.tsx'))
+  const { AttachmentImage, absoluteImagePath } = loader.load(loader.source('entities/image-preview/AttachmentImage.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -87,6 +88,7 @@ test('thumbnails load once revealed and open the viewer; chips read on click and
     else Reflect.deleteProperty(globalThis, 'ResizeObserver')
     dom.close()
   })
+  assert.equal(absoluteImagePath({ kind: 'workspace', sessionId: 's', path: 'file://server/share/cover%201.png' }), '//server/share/cover 1.png')
   // 与开发模式一致：StrictMode 下 effect 会挂载、卸载、再挂载
   await React.act(async () => root.render(React.createElement(React.StrictMode, null, React.createElement('div', null,
     React.createElement(AttachmentImage, { variant: 'thumb', source: { kind: 'workspace', sessionId: 's', path: '.monkeyai/uploads/a/1-shot.png' }, name: 'shot.png' }),
@@ -157,4 +159,8 @@ test('thumbnails load once revealed and open the viewer; chips read on click and
   await click(dialog()!.querySelector('[aria-label="image.reveal"]')!)
   assert.deepEqual(revealed, ['/Users/me/work/.monkeyai/uploads/a/2-sent photo.png'])
   await click(dialog()!.querySelector('[aria-label="diagram.close"]')!)
+  relay = true
+  await click(sentThumb())
+  assert.ok(dialog())
+  assert.ok(!dialog()!.querySelector('[aria-label="image.reveal"]'), '远程会话里的 file URI 不能用于本机定位')
 })

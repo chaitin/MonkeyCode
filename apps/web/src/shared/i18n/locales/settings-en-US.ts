@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsEn；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
- * [POS]: locales 的设置文案模块，由 en-US.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。远程访问撤销后提示恢复，凭据暂不可读时提示重试。
+ * [OUTPUT]: 提供 settingsEn；资源页共用用途提示标签；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
+ * [POS]: locales 的设置文案模块，由 en-US.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。工作台签票失败时说明目标设备的授权状态。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloudComputersEn } from './cloud-computers.ts'
@@ -34,6 +34,7 @@ export const settingsEn = {
     renamed: 'Device name updated',
     invalidName: 'The name is empty, too long, or contains invalid characters. Please edit it and try again.',
     renameFailed: 'Could not rename the device. Check your connection and sign-in status, then try again.',
+    connectionNotAuthorized: 'The server could not verify remote access authorization for the target device.',
     install: deviceInstallEn,
     switchDevice: 'Switch device, currently {{name}}', chooseDevice: 'Switch device', manage: 'Manage devices…',
     executionDevice: 'Execution device', open: 'Open device', savedOnDevice: 'Conversations and files stay on this device',
@@ -57,16 +58,15 @@ export const settingsEn = {
   },
   remoteAccess: {
     thisComputer: 'This computer', allow: 'Allow access from other devices',
-    keepAwakeHint: 'When enabled, keeps this computer awake while plugged in and allows the screen to turn off. On battery, your system sleep settings apply.',
-    keepAwakeUnavailableHint: 'For remote access, keep this computer awake, connected to the internet, and this app running.',
-    lidWindowsHint: 'To use with the lid closed, open Power Options and set “When I close the lid” to “Do nothing” for plugged-in power. Choosing Sleep or quitting the app makes this computer unavailable.',
-    lidMacHint: 'To use with the lid closed, connect power, an external display, and a keyboard and mouse. Choosing Sleep or quitting the app makes this computer unavailable.',
+    purpose: 'Run tasks on this computer from your phone or another computer.',
+    connectHint: 'On your other device, sign in to the same account and select this computer to run tasks.',
     saving: 'Saving…', refresh: 'Refresh status', relogin: 'Sign in again', failed: 'Remote access could not be updated. Check your connection or sign in again, then retry.', failedWithCode: 'Remote access could not be updated. Check your connection or sign in again, then retry. Error code {{code}}',
     restore: 'Re-enable remote access',
     retryCredentials: 'Retry loading credentials',
     phases: { idle: 'Not connected', checking: 'Checking remote access', disabled: 'Remote access is off', connecting: 'Connecting', online: 'Connected and available to other devices', revocation_pending: 'Local access is off; syncing with the server', unsupported: 'This server does not support remote access yet', paused: 'Remote access is paused', error: 'Remote access is unavailable' },
     reasons: {
       credentials_unavailable: 'The saved sign-in credentials could not be read. Try again.',
+      tunnel_closed: 'The remote connection was interrupted. Reconnecting automatically.',
       remote_access_unsupported: 'This server does not support remote access yet.', device_process_conflict: 'Another process is using this device identity. Exit that instance first.', device_revoked: 'The server revoked remote access to this device. The switch shows your saved preference.', permission_denied: 'This login does not have remote access permission. Sign in again to request this permission.', device_identity_required: 'Sign in again to confirm this computer’s identity.', device_identity_mismatch: 'The device identity does not match the current account or server.', device_state_unavailable: 'Local device data could not be read or saved. Please provide the diagnostic log for troubleshooting.', device_revocation_pending: 'The previous disable operation is still syncing. Wait before enabling access again.', authorization_state_unavailable: 'The server cannot verify permissions right now. Try again shortly.'
     },
   },
@@ -92,6 +92,7 @@ export const settingsEn = {
   title: 'Settings',
   close: 'Close settings',
   resources: {
+    manageInMain: 'Manage {{section}} in main window',
     layout: 'Directory layout', grid: 'Cards', list: 'Compact list', filters: 'Filter resources', clearSearch: 'Clear search',
     help: 'About {{name}}',
     categoriesLabel: 'Resource categories', operations: 'Actions', viewDetails: 'View details', clearFilters: 'Clear filters', noMatches: 'No matching resources', showMore: 'Show more', defaultUse: 'Enabled by default in new conversations', onlyDefaults: 'Only enabled by default',
@@ -451,6 +452,8 @@ export const settingsEn = {
     noAuth: 'No authentication',
     headerAuth: 'HTTP headers',
     authMethod: 'Authentication method',
+    skipTlsVerify: 'Skip TLS certificate verification',
+    tlsSettingUnconfirmed: 'The connector was saved, but the selected TLS setting could not be confirmed. Check the runtime and server versions, then retry.',
     descriptionPlaceholder: 'What this connector is for',
     descriptionHint: 'Shown to everyone who can see this connector. Never put keys or headers here.',
     descriptionSecret: 'This looks like a secret. Descriptions are visible to others; put header credentials under “My credentials” below.',

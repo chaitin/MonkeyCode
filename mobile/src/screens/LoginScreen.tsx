@@ -63,6 +63,8 @@ export interface LoginScreenProps {
   /** managing 模式下点当前登录账号 */
   onBack?: () => void;
   onPairing?(payload: PairPayload): void;
+  /** 「扫码指南」关闭后重新拉起扫码：Android 整页重建，交给 App 递增 autoScan。 */
+  onRescan?(): void;
   /** 递增标记：配对失败返回本屏时直接拉起扫码。 */
   autoScan?: number;
 }
@@ -187,6 +189,7 @@ export function LoginScreen({
   managing = false,
   onBack,
   onPairing,
+  onRescan,
   autoScan,
 }: LoginScreenProps): React.JSX.Element {
   const motionReduced = useMotionReduced();
@@ -597,6 +600,7 @@ export function LoginScreen({
           testID="login-server-display"
           onPairing={onPairing}
           onManualLogin={openAdd}
+          onRescan={onRescan}
           autoScan={autoScan}
           disabled={busy}
         />

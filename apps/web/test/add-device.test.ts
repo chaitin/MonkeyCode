@@ -28,7 +28,7 @@ async function fixture(t: import('node:test').TestContext, response: (arch?: Run
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => React.createElement('svg', { 'aria-hidden': true }) },
-    '@hugeicons/core-free-icons': { ComputerIcon: [], ServerStack01Icon: [], ArrowRight01Icon: [] },
+    '@hugeicons/core-free-icons': { ComputerIcon: [], MonitorCloudIcon: [], ServerStack01Icon: [], ArrowRight01Icon: [] },
     '@/entities/account/store': { useAuth: account },
     '@/services/host': { host: { devices: { installation: response, downloadInstaller: async (release: unknown) => { downloads.push(release); return downloadResult ? downloadResult() : { saved: true, localCommand: offlineCommand } } } } },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
