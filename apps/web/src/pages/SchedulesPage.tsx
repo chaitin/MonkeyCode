@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
+import { SlidingTrack } from '@monkeyai/ui/components/sliding-indicator'
 import {
   Clock01Icon,
   Add01Icon,
@@ -297,7 +298,7 @@ export function SchedulesPage() {
         {(isMobile || !sidebarOpen) && (
           <SidebarTrigger className="schedule-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />
         )}
-        <div className="schedule-tabs">
+        <SlidingTrack className="schedule-tabs" indicatorClassName="schedule-tab-indicator">
           {planId ? (
             <button className="sd-back" onClick={() => navigate(back)}>
               <HugeiconsIcon icon={ArrowLeft01Icon} size={15} aria-hidden="true"/> {t('schedule.back')}
@@ -313,7 +314,7 @@ export function SchedulesPage() {
               </button>
             ))
           )}
-        </div>
+        </SlidingTrack>
         {supported && !planId && history && (
           <button className="schedule-create" onClick={() => edit(blankPlan())}>
             <HugeiconsIcon icon={Add01Icon} size={16} />

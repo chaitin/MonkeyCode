@@ -62,8 +62,10 @@
   border-bottom: 2px solid transparent;
 }
 .schedule-tabs button[aria-pressed='true'] {
-  border-color: var(--foreground);
   color: var(--foreground);
+}
+.schedule-tab-indicator {
+  border-bottom: 2px solid var(--foreground);
 }
 .schedule-create,
 .schedule-editor footer button,
