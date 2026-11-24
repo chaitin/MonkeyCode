@@ -1,0 +1,125 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/access"
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
+	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
+	"github.com/google/uuid"
+)
+
+// 独立测试进程：先确认已接收输入，再返回明确终态或退出，不接入实际账号和模型。
+func TestScheduleReceiptProcess(t *testing.T) {
+	journal := os.Getenv("MONKEYAI_TEST_SCHEDULE_RECEIPTS")
+	if journal == "" {
+		return
+	}
+	in, out := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
+	emit := func(method string, p any) {
+		_ = out.Encode(map[string]any{"jsonrpc": "2.0", "method": method, "params": p})
+	}
+	emit("system/ready", map[string]any{"capabilities": []string{"sessionResources", "session/generate_id"}})
+	for {
+		var req struct {
+			ID     json.RawMessage
+			Method string
+			Params struct {
+				Session string `json:"session_id"`
+				Message string
+			}
+		}
+		if in.Decode(&req) != nil {
+			return
+		}
+		result := map[string]any{}
+		switch req.Method {
+		case "session/generate_id":
+			result["session_id"] = uuid.NewString()
+		case "session/create":
+			result["session_id"] = req.Params.Session
+		}
+		_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+		if req.Method != "session/sendMessage" {
+			continue
+		}
+		f, err := os.OpenFile(journal, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			os.Exit(2)
+		}
+		_, _ = f.WriteString(req.Params.Message + "\n")
+		_ = f.Close()
+		if req.Params.Message == "crash" {
+			os.Exit(17)
+		}
+		emit("turn/stopped", map[string]string{"session_id": req.Params.Session, "stop_reason": "error", "error": req.Params.Message})
+	}
+}
+
+func TestScheduleTerminalReceiptsAndRetry(t *testing.T) {
+	for _, tc := range []struct{ prompt, status, detail string }{{"crash", "unknown", "turn_unconfirmed"}, {"API error 429: fixture", "failed", "upstream_rate_limited"}, {"private upstream body", "failed", "engine_reported_failure"}} {
+		t.Run(tc.detail, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+			defer cancel()
+			bin, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "received")
+			a, _ := operationAppWithEngine(t, operationCatalog{}, engine.Options{Bin: bin, Args: []string{"-test.run=^TestScheduleReceiptProcess$", "--"}, Env: map[string]string{"MONKEYAI_TEST_SCHEDULE_RECEIPTS": path}}, access.SessionRead)
+			a.identity = identity.New(identity.Options{ServerURL: "https://fixture.invalid", ProfileDir: a.opts.ProfileDir, UserID: "fixture", Ephemeral: true, Log: func(string) {}})
+			check := func(e error) {
+				t.Helper()
+				if e != nil {
+					t.Fatal(e)
+				}
+			}
+			check(a.identity.Adopt(&identity.Credentials{Server: "https://fixture.invalid", UserID: "fixture", Tokens: &identity.TokenSet{AccessToken: "fixture"}}))
+			db, e := schedule.Open(t.TempDir(), "fixture")
+			check(e)
+			a.schedules = db
+			defer db.Close()
+			now := time.Date(2026, 11, 20, 8, 59, 0, 0, time.UTC)
+			id := uuid.NewString()
+			spec := schedule.Spec{Name: "测试", Prompt: tc.prompt, Rule: "daily", Zone: "UTC", Clock: "09:00", Model: "fixture", NewChat: true, Effort: "default", Notice: "important"}
+			check(db.Save(id, 0, spec, true, now))
+			check(db.Manual(id, uuid.NewString(), now))
+			r, e := db.Claim(ctx, now)
+			check(e)
+			status, detail := a.executeSchedule(ctx, r, 0, nil)
+			if status != tc.status || detail != tc.detail {
+				t.Fatalf("got %s/%s", status, detail)
+			}
+			check(db.Finish(r.ID, status, detail))
+			data, e := os.ReadFile(path)
+			check(e)
+			if string(data) != tc.prompt+"\n" {
+				t.Fatalf("input count: %q", data)
+			}
+			if status == "unknown" && !errors.Is(db.Manual(id, uuid.NewString(), now), schedule.Conflict) {
+				t.Fatal("unconfirmed run replayable")
+			}
+			due := now.Add(time.Minute)
+			check(db.Register(due))
+			runs, e := db.Runs(id)
+			check(e)
+			want := "queued"
+			if status == "unknown" {
+				want = "skipped"
+			}
+			for _, v := range runs {
+				if !v.Manual && v.Due == due.UnixMilli() && v.Status == want {
+					return
+				}
+			}
+			t.Fatalf("missing %s: %+v", want, runs)
+		})
+	}
+}

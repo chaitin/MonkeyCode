@@ -86,7 +86,7 @@ const EMPTY_MODELS: ModelListing[] = []
 // 会话页只做组装：消息流是 store 里的投影；发送/停止/审批/答题都经 store 走 ACP。
 // 工作区面板由这里接给头部和成果摘要，sessions 与 workspace 两个 feature 互不 import。
 // 对话大纲导航轨浮在消息流左侧，在正文容器里找消息行做跳转与跟随。
-export function SessionPage() {
+export function SessionPage({scheduledConversation = false}: {scheduledConversation?: boolean} = {}) {
   const { t, i18n } = useTranslation()
   const { id = '' } = useParams()
   const navigate = useNavigate()
@@ -274,8 +274,8 @@ export function SessionPage() {
   if (!view) {
     return (
       <div className="chat-page flex h-full flex-col">
-        <PageHeader title={t('nav.newSession')} />
-        {(loadError || (ready && !summary)) && <Empty className="flex-1">
+        <PageHeader title={t('nav.newSession')} sidebarTrigger={false} />
+        {(loadError || (!scheduledConversation && ready && !summary)) && <Empty className="flex-1">
           <EmptyHeader>
             <EmptyDescription>{t('session.notFound')}</EmptyDescription>
           </EmptyHeader>
@@ -479,6 +479,7 @@ export function SessionPage() {
             <ConversationComposer
               ref={composerRef}
               fileSelectionsAvailable={supportsFileSelections()}
+              placeholder={scheduledConversation ? t('schedule.followup') : undefined}
               annotationsAvailable={supportsBrowserAnnotations()}
               onAnnotationEdit={workspace.editAnnotation}
               prepareQuoteSend={draft => quoteRecovery.current!.prepare(draft)}

@@ -41,6 +41,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
     '@/services/acp': {
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: params.archived ? '2026-09-16T00:00:00.000Z' : null } : {} } }),
       disconnect() {}, methods, setHandlers() {},
+      supportsSchedules: () => false,
     },
     '@/services/host': { host: { getAppInfo: async () => ({ version: 'test' }) }, windowTarget: () => null, initializeWindowTarget: async () => {} },
     '@/features/settings/store': { useSettings: (select: any) => select({ config: null, sessionResources: {} }) },

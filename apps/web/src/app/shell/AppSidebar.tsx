@@ -19,6 +19,7 @@ import {
   Cancel01Icon,
   CheckmarkSquare02Icon,
   ComputerIcon,
+  Clock01Icon,
   Delete02Icon,
   Edit02Icon,
   Folder01Icon,
@@ -89,6 +90,7 @@ import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '@/shared/prefs/store'
 import { useListReorder } from '@/shared/ui/useListReorder'
 import { IconButtonTip } from '@/shared/ui/IconButtonTip'
 import { useNewSession } from './useNewSession'
+import { supportsSchedules } from '@/services/acp'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import { pointAnchor } from '@/shared/ui/pointAnchor'
 import './sidebar.css'
@@ -448,6 +450,8 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
   const menuSession = rowMenu?.kind === 'session' ? byId.get(rowMenu.id) : undefined
   const menuProject = rowMenu?.kind === 'project' ? projects.find((project) => project.id === rowMenu.id) : undefined
   const composerPage = pathname === '/' || /^\/projects\/[^/]+\/?$/.test(pathname)
+  const showSchedules = ready && supportsSchedules()
+  const schedulesPage = pathname.startsWith('/schedules')
 
   return (
     <>
@@ -481,6 +485,9 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
               </SidebarMenuButton>
               <RemoteDeviceMark platform={devicePlatform} />
             </SidebarMenuItem>
+            {showSchedules && <SidebarMenuItem><SidebarMenuButton className="sidebar-compose" isActive={schedulesPage} onClick={()=>navigate('/schedules')}>
+              <HugeiconsIcon icon={Clock01Icon} size={16} strokeWidth={1.6}/><span>{t('schedule.title')}</span>
+            </SidebarMenuButton></SidebarMenuItem>}
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>

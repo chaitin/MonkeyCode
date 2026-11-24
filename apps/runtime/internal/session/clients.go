@@ -324,6 +324,9 @@ func (r *Registry) Broadcast(method string, params any) {
 
 // Watch 记录连接打开了会话并成为它最近活跃的连接。
 func (r *Registry) Watch(sessionID string, client Client) {
+	if client == nil {
+		return
+	} // 后台输入不取代用户的观察连接。
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := r.links(sessionID)

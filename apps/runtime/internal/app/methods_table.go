@@ -213,6 +213,43 @@ var methodFields = map[string][]fieldRule{
 		{Key: "runtimeInstanceId", Type: "string"},
 		{Key: "terminalId", Type: "string"},
 	},
+	"_monkeyai/schedules/list": {},
+	"_monkeyai/schedules/review": {
+		{Key: "id", Type: "string"},
+	},
+	"_monkeyai/schedules/removeRun": {
+		{Key: "id", Type: "string"},
+		{Key: "run", Type: "string"},
+	},
+	"_monkeyai/schedules/preview": {
+		{Key: "rule", Type: "string"},
+		{Key: "clock", Type: "string"},
+		{Key: "zone", Type: "string"},
+		{Key: "startDate", Type: "string", Optional: true},
+		{Key: "endDate", Type: "string", Optional: true},
+	},
+	"_monkeyai/schedules/calendar": {
+		{Key: "start", Type: "number"},
+		{Key: "end", Type: "number"},
+	},
+	"_monkeyai/schedules/runs": {
+		{Key: "id", Type: "string", Optional: true},
+		{Key: "run", Type: "string", Optional: true},
+	},
+	"_monkeyai/schedules/save": {
+		{Key: "id", Type: "string"},
+		{Key: "revision", Type: "number"},
+		{Key: "enabled", Type: "boolean"},
+		{Key: "spec", Type: "object"},
+	},
+	"_monkeyai/schedules/remove": {
+		{Key: "id", Type: "string"},
+		{Key: "revision", Type: "number"},
+	},
+	"_monkeyai/schedules/run": {
+		{Key: "id", Type: "string"},
+		{Key: "requestId", Type: "string"},
+	},
 	"_monkeyai/projects/list": {},
 	"_monkeyai/projects/create": {
 		{Key: "name", Type: "string"},

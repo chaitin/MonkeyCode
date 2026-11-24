@@ -1,0 +1,69 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { act, createElement } from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+
+test('立即运行按本轮回执显示状态，聊天列表为空也能打开已就绪的会话', async t => {
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await act(() => root.unmount()); dom.close() })
+  const run = { id: 'run', plan: 'plan', name: '提醒我下班', due: 1, started: 1, status: 'running', session: '', manual: true }
+  const plan = { id: 'plan', name: run.name, prompt: run.name }
+  const notifications: string[] = [], routes: string[] = []
+  let finish!: (value: object) => void
+  const acp = { supportsScheduleCalendar: () => true, supportsPlanFields: () => true }
+  const dataLoader = createSourceLoader({ '@/services/acp': acp })
+  const data = dataLoader.load(dataLoader.source('features/schedules/data.ts'))
+  const loader = createSourceLoader({
+    '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ open: true, isMobile: false }) },
+    'react-router': { useNavigate: () => (url: string) => routes.push(url), useParams: () => ({planId:'plan'}), useSearchParams: () => [new URLSearchParams('run=run')], useLocation: () => ({}) },
+    'react-i18next': fakeTranslation(), 'sonner': { toast: (s: string) => notifications.push(s) },
+    '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: () => null }, '@monkeyai/ui/components/dialog': {},
+    './ScheduleEditor': {}, '@/services/acp': acp,
+    '@/features/sessions/store': { useSessions: (select: (s: object) => unknown) => select({ sessions: [], ready: true, notificationScope: {accountId:'a',serverUrl:'s'} }) },
+    '@/features/schedules/data': { ...data, useScheduleData: () => ({ data: {plans:[plan],runs:[run]}, supported:true, refresh: async () => {} }), scheduleRequest: () => new Promise<object>(resolve => { finish = resolve }) },
+  })
+  const { SchedulesPage } = loader.load(loader.source('pages/SchedulesPage.tsx'))
+  const render = () => act(() => root.render(createElement(SchedulesPage)))
+  await render()
+  const button = () => document.querySelector<HTMLButtonElement>('.schedule-plan-detail .schedule-create')!
+  const outcome = () => document.querySelector('.schedule-outcome')!
+  assert.equal(outcome().querySelector('b')?.textContent, 'schedule.starting')
+  assert.equal(outcome().querySelector('button'), null)
+  for (const [receipt, expected] of [[run,'schedule.starting'], [{...run, status:'queued'},'schedule.queued'], [{...run,session:'chat'},'schedule.running'], [{},'schedule.runConfirmed']] as const) {
+    await act(() => button().click())
+    assert.equal(button().disabled, true)
+    assert.equal(button().textContent, 'schedule.starting')
+    await act(() => finish(receipt))
+    assert.ok(notifications.at(-1)?.includes(expected))
+  }
+  run.session = 'chat'
+  await render()
+  assert.equal(outcome().querySelector('b')?.textContent, 'schedule.running')
+  await act(() => outcome().querySelector('button')!.click())
+  assert.equal(routes.at(-1), '/sessions/chat?schedule=plan&run=run')
+})
+
+test('同名任务的通知打开各自的运行记录，旧版通知仍可查看历史', async t => {
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async()=>{await act(()=>root.unmount()); dom.close()})
+  const routes:string[] = [], actions:(()=>void)[] = []
+  type Notice = {id:string;plan?:string;name:string;status:string}
+  let emit!: (n:Notice)=>void
+  const acp = {onScheduleFinished:(fn:typeof emit)=>{emit=fn;return ()=>{}}}
+  const loader = createSourceLoader({
+    'react-router':{useNavigate:()=> (url:string)=>routes.push(url)}, 'react-i18next':fakeTranslation(),
+    'sonner':{toast:(_:string, opts:{action:{onClick:()=>void}})=>actions.push(opts.action.onClick)},
+    '@/services/acp':acp,'./ScheduleEditor':{},'./ScheduleWeek':{},'./ScheduleRunActions':{},'@/features/sessions/store':{},
+    '@hugeicons/react':{},'@hugeicons/core-free-icons':{},'@monkeyai/ui/components/dropdown-menu':{},'@monkeyai/ui/components/dialog':{},
+  })
+  const {ScheduleNotifications} = loader.load(loader.source('pages/SchedulesPage.tsx'))
+  await act(()=>root.render(createElement(ScheduleNotifications)))
+  const common = {name:'每日提醒',status:'completed'}
+  emit({...common,id:'first',plan:'plan-a'}); emit({...common,id:'second',plan:'plan-a'}); emit({...common,id:'third',plan:'plan-b'}); emit({...common,id:'legacy'})
+  for(const i of [2,0,1,3]) actions[i]!()
+  assert.deepEqual(routes,['/schedules/plan-b?run=third','/schedules/plan-a?run=first','/schedules/plan-a?run=second','/schedules?tab=runs'])
+})

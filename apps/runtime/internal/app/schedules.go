@@ -1,0 +1,454 @@
+// Scheduled runs enter the same session manager as an interactive turn. No window is required.
+package app
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/access"
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
+	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
+	"github.com/chaitin/MonkeyAI/runtime/internal/session"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+)
+
+func sameResources(saved *store.ResourcePreferences, raw string) bool {
+	if raw == "" {
+		return true
+	}
+	var changes []store.PreferenceChange
+	if json.Unmarshal([]byte(raw), &changes) != nil || saved == nil {
+		return false
+	}
+	next := *saved
+	for _, change := range changes {
+		switch change.Kind {
+		case "resource":
+			if change.Enabled == nil || next.Enabled[change.ID] != *change.Enabled {
+				return false
+			}
+		case "knowledge_selection":
+			if !slices.Equal(next.KnowledgeBaseIDs, change.IDs) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (a *App) schedulesReady() bool {
+	return a.schedules != nil && a.identity != nil && a.identity.HasTokens() && a.logoutEpoch.Load()%2 == 0 && !a.isClosing()
+}
+func (a *App) startSchedules() {
+	if a.identity == nil || a.opts.MachineID == "" || a.opts.DeploymentMode != remote.DesktopManaged {
+		return
+	}
+	owner, _ := json.Marshal([]string{a.opts.ServerURL, a.opts.UserID, a.opts.MachineID})
+	s, err := schedule.Open(filepath.Join(a.opts.ProfileDir, "runtime"), string(owner))
+	if err != nil {
+		a.log("定时任务数据库不可用：" + err.Error())
+		return
+	}
+	a.schedules = s
+	a.startScheduleDispatcher(5*time.Second, make(chan struct{}, 2))
+}
+
+func (a *App) startScheduleDispatcher(interval time.Duration, slots chan struct{}) {
+	a.scheduleWorkers = make(map[string]context.CancelFunc)
+	ctx, cancel := context.WithCancel(context.Background())
+	a.stopSchedules = cancel
+	kick := make(chan chan error)
+	a.dispatchSchedules = func() error {
+		reply := make(chan error, 1)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case kick <- reply:
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-reply:
+			return err
+		}
+	}
+	go a.scheduleLoop(ctx, interval, slots, kick)
+}
+func (a *App) scheduleLoop(ctx context.Context, interval time.Duration, slots chan struct{}, kick <-chan chan error) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	freed := make(chan struct{}, 1)
+	var workers sync.WaitGroup
+	defer func() {
+		workers.Wait()
+		a.schedules.Close()
+	}()
+	dispatch := func() error {
+		if !a.schedulesReady() {
+			return denied()
+		}
+		epoch := a.logoutEpoch.Load()
+		if err := a.schedules.RegisterWithResults(time.Now(), func(r schedule.Run) { a.notifySchedule(r, epoch) }); err != nil {
+			a.log("计划到期登记失败：" + err.Error())
+			return err
+		}
+		for {
+			epoch := a.logoutEpoch.Load()
+			if epoch%2 != 0 || !a.schedulesReady() {
+				return denied()
+			}
+			slot := session.TryScheduledSlot(slots)
+			if slot == nil {
+				break
+			}
+			r, err := a.schedules.Claim(ctx, time.Now())
+			if err != nil {
+				slot.Close()
+				if !errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil {
+					a.log("计划领取失败：" + err.Error())
+					return err
+				}
+				break
+			}
+			workers.Add(1)
+			worker, stop := context.WithCancel(ctx)
+			a.mu.Lock()
+			a.scheduleWorkers[r.ID] = stop
+			a.mu.Unlock()
+			go func() {
+				defer workers.Done()
+				defer func() {
+					slot.Close()
+					select {
+					case freed <- struct{}{}:
+					default:
+					}
+				}()
+				defer func() { stop(); a.mu.Lock(); delete(a.scheduleWorkers, r.ID); a.mu.Unlock() }()
+				status, detail := a.executeSchedule(worker, r, epoch, slot)
+				if err := a.schedules.Finish(r.ID, status, detail); err != nil {
+					a.log("计划结果写入失败：" + err.Error())
+					return
+				}
+				r.Status = status
+				a.notifySchedule(r, epoch)
+			}()
+		}
+		return ctx.Err()
+	}
+	var reply chan error
+	for ctx.Err() == nil {
+		err := dispatch()
+		if reply != nil {
+			reply <- err
+			reply = nil
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-freed:
+		case reply = <-kick:
+		}
+	}
+}
+func (a *App) notifySchedule(r schedule.Run, epoch uint64) {
+	if !(r.Spec.Notice == "all" || r.Spec.Notice == "important" && r.Status != "completed") || !a.schedulesReady() || a.logoutEpoch.Load() != epoch {
+		return
+	}
+	for _, c := range a.clients.All() {
+		if a.clients.IsPage(c) && access.FromContext(c.Context()) == nil {
+			c.Notify("_monkeyai/schedules/finished", map[string]any{"id": r.ID, "plan": r.Plan, "name": r.Name, "status": r.Status})
+		}
+	}
+}
+
+func (a *App) executeSchedule(ctx context.Context, r schedule.Run, epoch uint64, slot *session.ScheduledSlot) (string, string) {
+	ready := func() bool { return ctx.Err() == nil && a.schedulesReady() && a.logoutEpoch.Load() == epoch }
+	if !ready() {
+		return "failed", "account_unavailable"
+	}
+	cwd := ""
+	if r.Spec.Project != "" {
+		projects, err := store.Projects(a.opts.ProfileDir)
+		if err != nil {
+			return "failed", "project_unavailable"
+		}
+		for _, p := range projects {
+			if p.ID == r.Spec.Project && !p.Missing {
+				cwd = p.Cwd
+				break
+			}
+		}
+		if cwd == "" {
+			return "failed", "project_unavailable"
+		}
+	}
+	config, err := a.sessions.ResolveScheduledConfig(r.Spec.Model, r.Spec.Effort)
+	if err != nil {
+		return "failed", "model_unavailable"
+	}
+	compatible := func(info *store.SessionInfo) bool {
+		return info != nil && info.Mode == "auto" && info.PendingExpertSwitch == nil && info.ExpertID == r.Spec.Expert && info.ArchivedAt == "" &&
+			info.ProjectID == r.Spec.Project && (cwd == "" || cwd == info.Cwd) && info.Model == config.Model &&
+			info.Thinking != nil && *info.Thinking == *config.ModelConfig.Thinking && sameResources(info.ResourcePreferences, r.Spec.Resources)
+	}
+	sid := ""
+	if !r.Spec.NewChat {
+		sid, err = a.schedules.LastSession(r.Plan)
+		if err != nil {
+			return "failed", "session_unavailable"
+		}
+		if sid != "" {
+			info, err := a.store.Get(sid)
+			if err != nil {
+				return "failed", "session_unavailable"
+			}
+			if !compatible(info) {
+				sid = ""
+			}
+		}
+	}
+	bind := func(id string) error { return a.schedules.Bind(r.ID, id) }
+	if sid == "" {
+		value, err := a.sessions.NewScheduledSession(ctx, cwd, r.Spec.Project, r.Spec.Expert, r.Spec.Resources, config, bind)
+		if err != nil {
+			return "failed", "session_creation_failed"
+		}
+		sid, _ = value["sessionId"].(string)
+	} else if err := bind(sid); err != nil {
+		return "failed", "session_unavailable"
+	}
+	if sid == "" || !ready() {
+		return "failed", "account_unavailable"
+	}
+	var files []session.AttachmentSource
+	for _, ref := range r.Spec.Attachments {
+		data, digest, err := a.schedules.AttachmentContent(r.Plan, ref)
+		if err != nil {
+			return "failed", "schedule_attachment_unavailable"
+		}
+		files = append(files, session.AttachmentSource{Name: ref.Name, Reader: bytes.NewReader(data), Size: int64(len(data)), SHA256: digest})
+	}
+	result, err := a.sessions.ScheduledPrompt(ctx, sid, r.Spec.Prompt, files, slot, func(info *store.SessionInfo) bool {
+		return ready() && compatible(info)
+	}, func(id string) {
+		if e := a.schedules.BindMessage(r.ID, sid, id); e != nil {
+			a.log("无法保存运行消息定位：" + e.Error())
+		}
+	})
+	if err != nil {
+		if errors.Is(err, session.ErrScheduledSessionBusy) {
+			return "skipped", "session_busy"
+		}
+		if errors.Is(err, session.ErrScheduledNotSent) {
+			return "failed", "input_not_sent"
+		}
+		var failure *session.ScheduledTurnFailure
+		if errors.As(err, &failure) {
+			// 未识别的上游原文留在会话里，不把响应体或凭据复制到计划数据库。
+			switch reason := store.EngineErrorReason(failure.Error()); reason {
+			case "engine_cancelled", "engine_timeout", "engine_no_result", "engine_internal", "session_running", "session_missing", "context_overflow", "tool_name_rejected", "upstream_unauthorized", "upstream_rate_limited", "upstream_rejected", "upstream_unavailable":
+				return "failed", reason
+			default:
+				return "failed", "engine_reported_failure"
+			}
+		}
+		return "unknown", "turn_unconfirmed"
+	}
+	if result == nil {
+		return "unknown", "missing_receipt"
+	}
+	if result.StopReason != "end_turn" {
+		return "failed", result.StopReason
+	}
+	return "completed", ""
+}
+
+// 创建前会预留会话标识供崩溃恢复，只有可读取的会话才能作为前台入口。
+func (a *App) projectScheduleRun(r *schedule.Run) error {
+	if r.Detail == "session_creation_failed" {
+		r.Session = ""
+	}
+	if r.Status != "running" || r.Session == "" {
+		return nil
+	}
+	info, err := a.store.Live(r.Session)
+	if err != nil {
+		return err
+	}
+	if info == nil {
+		r.Session = ""
+	} else if a.sessions.PendingKind(r.Session) != "" {
+		r.Status = "waiting"
+	}
+	return nil
+}
+
+func (a *App) registerSchedules() {
+	route := func(name string, f func(params) (any, error)) {
+		a.withParams("_monkeyai/schedules/"+name, func(ctx context.Context, c *jsonrpc.Conn, p params) (any, error) {
+			if access.FromContext(ctx) != nil || !a.clients.IsPage(c) || !a.schedulesReady() {
+				return nil, denied()
+			}
+			if n, ok := p["revision"].(float64); ok && (n < 0 || n > 1<<31 || n != float64(int(n))) {
+				return nil, jsonrpc.InvalidParams("invalid_revision")
+			}
+			value, err := f(p)
+			if errors.Is(err, schedule.Conflict) {
+				return nil, jsonrpc.InvalidRequest("schedule_conflict")
+			}
+			if errors.Is(err, schedule.NoFutureRun) {
+				return nil, jsonrpc.InvalidParams(schedule.NoFutureRun.Error())
+			}
+			return value, err
+		})
+	}
+	route("list", func(p params) (any, error) { return a.schedules.Plans() })
+	route("calendar", func(p params) (any, error) {
+		start, end := p["start"].(float64), p["end"].(float64)
+		if start < 0 || end > 253402300799999 || start != float64(int64(start)) || end != float64(int64(end)) || end <= start || end-start > 8*24*60*60*1000 {
+			return nil, jsonrpc.InvalidParams("invalid_schedule_range")
+		}
+		events, err := a.schedules.Calendar(int64(start), int64(end), time.Now())
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range events {
+			if e.Run != nil {
+				if err := a.projectScheduleRun(e.Run); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return events, nil
+	})
+	route("review", func(p params) (any, error) { return map[string]any{}, a.schedules.Review(p["id"].(string)) })
+	route("removeRun", func(p params) (any, error) {
+		return map[string]any{}, a.schedules.RemoveRun(p["id"].(string), p["run"].(string))
+	})
+	route("preview", func(p params) (any, error) {
+		s := schedule.Spec{Name: "-", Prompt: "-", Rule: p["rule"].(string), Clock: p["clock"].(string), Zone: p["zone"].(string), Effort: "default", Notice: "none"}
+		s.StartDate, _ = p["startDate"].(string)
+		s.EndDate, _ = p["endDate"].(string)
+		if !s.Valid() {
+			return nil, jsonrpc.InvalidParams("invalid_schedule")
+		}
+		return s.NextMillis(time.Now()), nil
+	})
+	route("runs", func(p params) (any, error) {
+		id, _ := p["id"].(string)
+		runs, err := a.schedules.Runs(id)
+		if err != nil {
+			return nil, err
+		}
+		if exact, _ := p["run"].(string); id != "" && exact != "" && !slices.ContainsFunc(runs, func(r schedule.Run) bool { return r.ID == exact }) {
+			r, e := a.schedules.RunByID(id, exact)
+			if e == nil {
+				runs = append(runs, r)
+			} else if !errors.Is(e, sql.ErrNoRows) {
+				return nil, e
+			}
+		}
+		for i, r := range runs {
+			if r.ID == p["run"] && r.Plan == id {
+				anchor, e := a.schedules.MessageAnchor(r.ID)
+				if e != nil {
+					return nil, e
+				}
+				runs[i].Anchor = anchor
+			}
+			if err := a.projectScheduleRun(&runs[i]); err != nil {
+				return nil, err
+			}
+		}
+		return runs, nil
+	})
+	route("save", func(p params) (any, error) {
+		raw, err := json.Marshal(p["spec"])
+		if err != nil {
+			return nil, err
+		}
+		var spec schedule.Spec
+		if err = json.Unmarshal(raw, &spec); err != nil {
+			return nil, jsonrpc.InvalidParams("invalid_schedule")
+		}
+		id, rev, enabled := p["id"].(string), int(p["revision"].(float64)), p["enabled"].(bool)
+		if !spec.Valid() {
+			return nil, jsonrpc.InvalidParams("invalid_schedule")
+		}
+		if reason := a.scheduleModelError(spec); reason != "" {
+			if enabled || rev == 0 {
+				return nil, jsonrpc.InvalidParams(reason)
+			}
+			// 模型下线后仍可暂停原计划，但不能借暂停写入不兼容的新配置。
+			prev, err := a.schedules.Plan(id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, schedule.Conflict
+			}
+			if err != nil {
+				return nil, err
+			}
+			if prev.Revision != rev {
+				return nil, schedule.Conflict
+			}
+			if !prev.Enabled || !reflect.DeepEqual(prev.Spec, spec) {
+				return nil, jsonrpc.InvalidParams(reason)
+			}
+		}
+		err = a.schedules.Save(id, rev, spec, enabled, time.Now())
+		if errors.Is(err, schedule.ErrAttachment) || errors.Is(err, schedule.ErrAttachmentLimit) {
+			return nil, jsonrpc.InvalidParams(err.Error())
+		}
+		return map[string]any{}, err
+	})
+	route("remove", func(p params) (any, error) {
+		return map[string]any{}, a.schedules.Remove(p["id"].(string), int(p["revision"].(float64)))
+	})
+	route("run", func(p params) (any, error) {
+		plan, key := p["id"].(string), p["requestId"].(string)
+		if err := a.schedules.Manual(plan, key, time.Now()); err != nil {
+			return nil, err
+		}
+		if err := a.dispatchSchedules(); err != nil {
+			return nil, err
+		}
+		r, err := a.schedules.RunReceipt(plan, key)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.projectScheduleRun(&r); err != nil {
+			return nil, err
+		}
+		return r, nil
+	})
+}
+
+func (a *App) scheduleModelError(spec schedule.Spec) string {
+	if spec.Model == "" && spec.Effort == "default" {
+		return ""
+	}
+	id := spec.Model
+	if id == "" {
+		id = a.models.DefaultID()
+	}
+	capabilities, ok := a.models.ModelThinkingCapabilities(id)
+	if !ok {
+		return "model_unavailable"
+	}
+	if spec.Effort != "default" && !slices.Contains(capabilities.Efforts, spec.Effort) {
+		return "unsupported_thinking_effort"
+	}
+	return ""
+}

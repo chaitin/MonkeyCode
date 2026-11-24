@@ -1,0 +1,224 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { act, createElement, Fragment } from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+
+test('切换模型时过滤档位，旧计划的无效档位必须重选，默认模型不会固化', async t => {
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await act(() => root.unmount()); dom.close() })
+  const model = (id: string, model: string) => ({ id, model, protocol: 'anthropic', ready: true, display_name: id })
+  const config = { models: { default_model_id: 'kimi', all: [model('kimi', 'kimi-k3@kimi'), model('generic', 'fixture')], status: { gatewayBaseUrl: '' } } }
+  const useSettings = Object.assign((select: (s: {config: typeof config}) => unknown) => select({config}), {getState: () => ({config})})
+  const saves: { spec: {model: string; effort: string} }[] = []
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@/features/sessions/ConversationComposer': { ConversationComposer: ({modelControl,disabled}: {modelControl:React.ReactNode;disabled:boolean}) => createElement(Fragment,null,modelControl,createElement('button',{type:'submit',disabled})) },
+    '@/widgets/session-controls/SessionControls': { SessionControls: ({onModelChange}: {onModelChange:(id:string)=>void}) => createElement('select',{'aria-label':'schedule.model',onChange:(e: {target:{value:string}})=>onModelChange(e.target.value)}, createElement('option',{value:''}), createElement('option',{value:'generic'}), createElement('option',{value:'kimi'})) },
+    '@/widgets/capabilities/ExpertChip': { ExpertChip: () => null },
+    '@/widgets/capabilities/ConversationCapabilities': { ConversationCapabilities: () => null },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ config: null, total: 0 }) },
+    '@/widgets/capabilities/useDraftResourceChange': { useDraftResourceChange: () => () => {} },
+    '@/widgets/capabilities/usePrepareSkillCommand': { usePrepareSkillCommand: () => async () => '' },
+    '@/widgets/capabilities/capability-choices': { draftSkillCommands: () => [], replaceDraftChange: (_: unknown, next: unknown) => [next] },
+    '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: () => null },
+    '@/entities/workspace-search/search': { searchWorkspaceFiles: async () => ({ entries: [], indexed: 0, truncated: false }) },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+    '@monkeyai/ui/components/popover': { Popover: ({ open, children }: { open: boolean; children: React.ReactNode }) => createElement('div', { 'data-open': open }, children), PopoverTrigger: 'button', PopoverContent: ({ children }: { children: React.ReactNode }) => createElement('div', { role: 'dialog', 'aria-label': 'schedule.chooseValidity' }, children) },
+    '@hugeicons/core-free-icons': { Tick02Icon: 'tick', UnfoldMoreIcon: 'unfold', ArrowUp01Icon: 'up', ArrowDown01Icon: 'down' },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@/features/projects/store': {useProjects: () => []}, '@/features/settings/store': {useSettings},
+    '@/features/schedules/data': {scheduleRequest: async (_: string, params: typeof saves[number]) => { saves.push(params) }},
+  })
+  const { ScheduleEditor } = loader.load(loader.source('pages/ScheduleEditor.tsx'))
+  const plan = { id: 'fixture', revision: 1, enabled: false, rule: 'daily', clock: '09:00', zone: 'UTC', prompt: '测试', model:'', effort:'medium', notice:'none', project:'', newChat:true }
+  await act(() => root.render(createElement(ScheduleEditor,{plan,close() {},saved() {}})))
+  const byLabel = (key: string) => [...document.querySelectorAll('label,select')].find(el => el.getAttribute('aria-label')===key || el.textContent?.startsWith(key))!.querySelector('select') ?? document.querySelector<HTMLSelectElement>(`select[aria-label="${key}"]`)!
+  const effort = [...document.querySelectorAll('#plan-options label')].find(el => el.textContent?.startsWith('schedule.effort'))!.querySelector('select')!, selectModel = byLabel('schedule.model'), save = document.querySelector<HTMLButtonElement>('button[type=submit]')!
+  const options = () => [...effort.options].filter(o => !o.disabled).map(o => o.value)
+  async function choose(el: HTMLSelectElement, value: string) {await act(() => {el.value=value; el.dispatchEvent(new window.Event('change', {bubbles:true}))})}
+  assert.deepEqual(options(), ['default','low','high','max']); assert.equal(save.disabled,true)
+  await choose(effort,'max'); await act(async () => { save.click() }); assert.equal(saves[0]?.spec.model,''); assert.equal(saves[0]?.spec.effort,'max')
+  await choose(selectModel,'generic'); assert.ok(options().includes('medium')); assert.equal(effort.value,'default')
+  await choose(effort,'medium'); await choose(selectModel,'kimi'); assert.equal(effort.value,'default'); assert.ok(!options().includes('medium'))
+})
+
+function loadValidityEditor(scheduleRequest: (name: string, params: Record<string, unknown>) => Promise<unknown>) {
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@/features/sessions/ConversationComposer': { ConversationComposer: () => null },
+    '@/widgets/session-controls/SessionControls': { SessionControls: () => null },
+    '@/widgets/capabilities/ExpertChip': { ExpertChip: () => null },
+    '@/widgets/capabilities/ConversationCapabilities': { ConversationCapabilities: () => null },
+    '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ config: null, total: 0 }) },
+    '@/widgets/capabilities/useDraftResourceChange': { useDraftResourceChange: () => () => {} },
+    '@/widgets/capabilities/usePrepareSkillCommand': { usePrepareSkillCommand: () => async () => '' },
+    '@/widgets/capabilities/capability-choices': { draftSkillCommands: () => [], replaceDraftChange: (_: unknown, next: unknown) => [next] },
+    '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: () => null },
+    '@/entities/workspace-search/search': { searchWorkspaceFiles: async () => ({ entries: [], indexed: 0, truncated: false }) },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+    '@monkeyai/ui/components/popover': { Popover: ({ open, children }: { open: boolean; children: React.ReactNode }) => createElement('div', { 'data-open': open }, children), PopoverTrigger: 'button', PopoverContent: ({ children }: { children: React.ReactNode }) => createElement('div', { role: 'dialog', 'aria-label': 'schedule.chooseValidity' }, children) },
+    '@hugeicons/core-free-icons': { Tick02Icon: 'tick', UnfoldMoreIcon: 'unfold', ArrowUp01Icon: 'up', ArrowDown01Icon: 'down' },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@/features/projects/store': {useProjects: () => []}, '@/features/settings/store': {useSettings: Object.assign(() => null, {getState: () => ({config: null, load: async () => {}})})},
+    '@/features/schedules/data': {scheduleRequest, dateText: (n: number) => new Date(n).toISOString()},
+  })
+  return loader.load(loader.source('pages/ScheduleEditor.tsx')).ScheduleEditor
+}
+
+test('长期有效点开后是双月日历，不是禁用下拉', async t => {
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await act(() => root.unmount()); dom.close() })
+  const ScheduleEditor = loadValidityEditor(async () => 0)
+  const plan = { id: 'fixture', revision: 1, enabled: false, rule: 'daily', clock: '17:32', zone: 'UTC', prompt: '测试', model:'', effort:'default', notice:'none', project:'', newChat:true, startDate:'2026-11-23' }
+  await act(() => root.render(createElement(ScheduleEditor,{plan,fields:true,close() {},saved() {}})))
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="schedule.validity"]')!
+  assert.equal(trigger.textContent?.includes('schedule.validityLong'), true)
+  assert.equal(document.querySelector('select[aria-label="schedule.validity"]'), null)
+  await act(() => { trigger.click() })
+  const panel = document.querySelector('[role=dialog][aria-label="schedule.chooseValidity"]')!
+  const time = panel.querySelector<HTMLButtonElement>('button[aria-label="schedule.time"]')!
+  await act(() => { time.click() })
+  const columns = document.querySelectorAll('.schedule-clock-panel [role=listbox]')
+  assert.equal(columns.length, 2)
+  assert.equal(columns[0].querySelectorAll('[role=option]').length, 24)
+  assert.equal(columns[1].querySelector('[aria-selected=true]')?.textContent, '32')
+  await act(() => { columns[0].querySelector<HTMLButtonElement>('[role=option]')!.click() })
+  assert.equal(time.textContent?.includes('00:32'), true)
+  assert.equal(panel.querySelectorAll('section').length, 2)
+  assert.equal(panel.querySelector('small')?.textContent, '一')
+  const day = [...panel.querySelectorAll('button')].find(button => button.textContent === '29' && !button.hasAttribute('data-other'))!
+  day.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }))
+  await act(() => { day.click() })
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+  assert.equal(trigger.textContent?.includes('2026'), true)
+  const rule = document.querySelector('.schedule-task-row [aria-label="schedule.rule"]')!
+  assert.equal(rule.textContent?.includes('schedule.daily'), true)
+  assert.equal(document.querySelector('.schedule-rule-picker'), null)
+})
+
+test('通知选项无需展开即可修改，并保留旧计划原来的选择', async t => {
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  const writes: Record<string,unknown>[] = []
+  const ScheduleEditor = loadValidityEditor(async (method, params)=>{if(method==='save')writes.push(params);return 0})
+  const plan = {id:'fixture',revision:1,enabled:false,rule:'daily',clock:'09:00',zone:'UTC',prompt:'提醒我睡觉',effort:'default',notice:'important'}
+  await act(async()=>root.render(createElement(ScheduleEditor,{plan,close(){},saved(){}})))
+  const notice = document.querySelector<HTMLSelectElement>('.schedule-notice-row select')!
+  assert.equal(notice.closest('[hidden]'),null); assert.equal(notice.value,'important')
+  const toggle = document.querySelector<HTMLButtonElement>('[aria-controls="plan-options"]')!
+  assert.equal(toggle.getAttribute('aria-expanded'),'false'); await act(()=>toggle.click()); assert.equal(toggle.getAttribute('aria-expanded'),'true')
+  await act(()=>{notice.value='all'; notice.dispatchEvent(new window.Event('change',{bubbles:true}))})
+  await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!.click())
+  assert.equal((writes[0]?.spec as typeof plan).notice,'all')
+})
+
+test('编辑已有有效期可以将月底提前，并按新的截止日预览和保存', async t => {
+  t.mock.timers.enable({apis:['Date'], now:Date.UTC(2026,10,23,10)})
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  const previews:unknown[] = [], saves:unknown[] = []
+  const Editor = loadValidityEditor(async (method, args)=>{
+    if(method==='preview'){previews.push(args.endDate);return Date.UTC(2026,10,24,9)}
+    if(method==='save')saves.push((args.spec as {endDate:string}).endDate)
+  })
+  const plan = {id:'fixture',revision:1,enabled:true,rule:'daily',clock:'09:00',zone:'UTC',prompt:'提醒',effort:'default',notice:'all',startDate:'2026-11-23',endDate:'2026-11-30'}
+  await act(async()=>root.render(createElement(Editor,{plan,fields:true,close(){},saved(){}})))
+  const trigger = document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!
+  await act(()=>trigger.click())
+  const days = [...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')]
+  assert.equal(days.find(b=>b.textContent==='22')!.disabled,true)
+  await act(async()=>days.find(b=>b.textContent==='25')!.click())
+  assert.equal(trigger.getAttribute('aria-expanded'),'false')
+  assert.equal(previews.at(-1),'2026-11-25')
+  await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!.click())
+  assert.deepEqual(saves,['2026-11-25'])
+})
+
+for (const [title,revision,endDate,expectedEnd] of [
+  ['新建计划',0,undefined,'2026-11-23'],
+  ['已保存的单日计划',1,'2026-11-24','2026-11-23'],
+  ['已保存的多日计划',1,'2026-11-30','2026-11-30'],
+  ['已保存的长期计划',1,undefined,undefined],
+] as const) test(title+'可以从明天提前到今天 22:00，预览和保存一致', async t => {
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  t.mock.timers.enable({apis:['Date'], now:Date.parse('2026-11-23T20:00:00+08:00')})
+  const writes:Record<string,unknown>[] = [], previews:Record<string,unknown>[] = []
+  const Editor = loadValidityEditor(async (method, params)=>{
+    if(method==='preview'){previews.push(params);return Date.parse(params.startDate+'T22:00:00+08:00')}
+    if(method==='save')writes.push(params.spec as Record<string,unknown>)
+  })
+  const plan = {id:'draft', revision, enabled:true, rule:'weekdays', clock:'22:00', zone:'Asia/Shanghai', prompt:'提醒', effort:'default', startDate:'2026-11-24',endDate}
+  await act(async()=>root.render(createElement(Editor,{plan,fields:true,close(){},saved(){}})))
+  await act(()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.click())
+  const days=[...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')]
+  assert.equal(days.find(b=>b.textContent==='22')!.disabled,true)
+  const today=days.find(b=>b.textContent==='23')!
+  assert.equal(today.disabled,false)
+  await act(async()=>today.click())
+  await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!.click())
+  assert.equal(writes.length,1)
+  for(const spec of [previews.at(-1)!,writes[0]!])assert.deepEqual([spec.startDate,spec.endDate,spec.clock],['2026-11-23',expectedEnd,'22:00'])
+})
+
+test('单日提醒过点不可提交；预览失败可重试，延长有效期后保留指令并创建', async t => {
+  t.mock.timers.enable({apis:['Date'], now:new Date(2026,10,23,10)})
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  const day = '2026-11-23', next = Date.UTC(2026,10,24,9)
+  const plan = {id:'fixture', revision:0, enabled:true, rule:'daily', clock:'09:00', zone:'UTC', prompt:'提醒我吃饭', effort:'default', startDate:day, endDate:day}
+  let finish!: (n:number)=>void, fail!: ()=>void, saved = 0
+  const writes: Record<string, unknown>[] = []
+  const ScheduleEditor = loadValidityEditor(async (method, params) => {
+    if (method === 'preview') return new Promise<number>((resolve,reject)=>{finish=resolve; fail=()=>reject(new Error('offline'))})
+    assert.equal(method, 'save'); writes.push(params)
+  })
+  await act(async ()=>root.render(createElement(ScheduleEditor,{plan,fields:true,close(){},saved(){saved++}})))
+  const submit = () => document.querySelector<HTMLButtonElement>('.schedule-primary')!
+  const hint = () => document.querySelector('#schedule-timing-note')!.textContent!
+  assert.equal(submit().disabled,true); assert.match(hint(),/checkingNext/)
+  await act(async ()=>fail()); assert.equal(submit().disabled,true); assert.match(hint(),/previewError/)
+  await act(async ()=>document.querySelector<HTMLButtonElement>('.schedule-retry-preview')!.click())
+  await act(async ()=>finish(0)); assert.match(hint(),/noFutureHint/); assert.equal(submit().disabled,true)
+  assert.match(document.querySelector('.schedule-validity-trigger')!.textContent!,/09:00/)
+  await act(async ()=>{submit().click(); submit().form!.requestSubmit()}); assert.equal(saved,0); assert.equal(writes.length,0)
+  await act(async ()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.click())
+  const tomorrow = [...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')].find(b=>b.textContent==='24')!
+  await act(async ()=>tomorrow.click()); assert.equal(submit().disabled,true)
+  await act(async ()=>finish(next)); assert.equal(submit().disabled,false); assert.match(hint(),/2026-11-24/)
+  assert.equal(submit().textContent,'schedule.create'); await act(async ()=>submit().click()); assert.equal(saved,1)
+  const spec = writes[0]!.spec as typeof plan
+  assert.deepEqual([spec.endDate,spec.clock,spec.prompt],['2026-11-24','09:00','提醒我吃饭'])
+})
+
+for (const single of [true,false]) test(single ? '弹窗跨过最后一刻后自动提示改期' : '休眠后切回重复计划自动显示下一期', async t=>{
+  const due = Date.UTC(2026,10,23,22), tomorrow = due + 86_400_000
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async()=>{await act(()=>root.unmount());dom.close()})
+  t.mock.timers.enable({apis:['Date','setTimeout'], now:due-60_000})
+  let previews=0, writes=0, resolveNext!: (value:number)=>void
+  const Editor=loadValidityEditor(async method=>{
+    if(method==='save'){writes++;return}
+    if(++previews===1)return due
+    return new Promise<number>(resolve=>{resolveNext=resolve})
+  })
+  const plan={id:'draft',revision:0,enabled:true,rule:'daily',clock:'22:00',zone:'UTC',prompt:'提醒',effort:'default',startDate:'2026-11-23',endDate:single?'2026-11-23':''}
+  await act(async()=>root.render(createElement(Editor,{plan,fields:true,close(){},saved(){}})))
+  const submit=document.querySelector<HTMLButtonElement>('.schedule-primary')!
+  const hint=()=>document.querySelector('#schedule-timing-note')!.textContent!
+  assert.equal(submit.disabled,false)
+  if(single) await act(async()=>t.mock.timers.tick(60_000))
+  else await act(async()=>{t.mock.timers.setTime(due+1);window.dispatchEvent(new window.Event('focus'))})
+  assert.equal(previews,2);assert.equal(submit.disabled,true);assert.match(hint(),/checkingNext/)
+  await act(async()=>submit.form!.requestSubmit());assert.equal(writes,0)
+  await act(async()=>resolveNext(single?0:tomorrow))
+  assert.equal(submit.disabled,single);assert.match(hint(),single?/noFutureHint/:/2026-11-24T22:00/)
+})

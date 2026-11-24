@@ -22,6 +22,13 @@ import (
 
 // ---------- 一轮对话 ----------
 
+var (
+	ErrScheduledSessionBusy = errors.New("scheduled chat is busy")
+	ErrScheduledNotSent     = errors.New("scheduled input was not sent")
+	// 仅本地发送前检查返回此标记；不能按错误文本推断引擎是否收到输入。
+	errLocalPromptBusy = &engine.RPCError{Code: -32000, Message: "Session is busy"}
+)
+
 func (m *Manager) busy(s *LiveSession) bool {
 	return s.turn != nil || s.stored.Status == "running" || m.deps.Store.HasPending(s.stored.ID)
 }
@@ -158,7 +165,7 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	m.mu.Lock()
 	if m.busy(s) {
 		m.mu.Unlock()
-		return nil, &engine.RPCError{Code: -32000, Message: "Session is busy"}
+		return nil, errLocalPromptBusy
 	}
 	// 插入请求失去活动轮次后转为普通输入，也必须获得独立准备标识。
 	if sub.id != "" && sub.preparationID == "" {
@@ -216,7 +223,7 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	if m.busy(s) {
 		m.mu.Unlock()
 		discard()
-		return nil, &engine.RPCError{Code: -32000, Message: "Session is busy"}
+		return nil, errLocalPromptBusy
 	}
 	if m.deps.Reporting.HasPending(s.stored.ID) {
 		m.mu.Unlock()
@@ -239,6 +246,8 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		return nil, err
 	}
 	turn := newTurn()
+	sub.turn = turn
+	turn.slot = sub.slot
 	s.turn = turn
 	s.turnGeneration++
 	s.streamed = ""
@@ -331,8 +340,67 @@ func (m *Manager) markDispatching(s *LiveSession, sub *submission) error {
 	return nil
 }
 
-// Prompt 发一轮输入。
+// ScheduledPrompt 只把确定没提交给引擎的拒绝与可能已发送的失败区分开。
+func (m *Manager) ScheduledPrompt(ctx context.Context, id, text string, files []AttachmentSource, slot *ScheduledSlot, check func(*store.SessionInfo) bool, anchor func(string)) (*PromptResponse, error) {
+	s, err := m.must(id)
+	if err != nil {
+		return nil, errors.Join(ErrScheduledNotSent, err)
+	}
+	s.configuring.Lock()
+	m.mu.Lock()
+	ok := !s.scheduled && check(s.stored) && m.sessions[id] == s
+	m.mu.Unlock()
+	if ok {
+		s.scheduled = true
+	}
+	s.configuring.Unlock()
+	if !ok {
+		return nil, errors.Join(ErrScheduledNotSent, jsonrpc.InvalidRequest("schedule_session_changed"))
+	}
+	defer func() { s.configuring.Lock(); s.scheduled = false; s.configuring.Unlock() }()
+	sub := &submission{slot: slot, onScheduleMessage: anchor}
+	result, err := m.prompt(ctx, id, []map[string]any{{"type": "text", "text": text}}, nil, sub, files)
+	if err != nil && !sub.submitted {
+		if errors.Is(err, errLocalPromptBusy) {
+			return nil, ErrScheduledSessionBusy
+		}
+		return nil, errors.Join(ErrScheduledNotSent, err)
+	}
+	if sub.turn != nil {
+		// 调度者已撤回等待时，清理阶段的停止回执不能证明撤回之前的执行结果。
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return nil, err
+		}
+		// 本地断连也会关闭 done 以唤醒聊天窗口，但不能充当计划的执行回执。
+		select {
+		case <-sub.turn.done:
+			switch sub.turn.receipt {
+			case "error":
+				return nil, &ScheduledTurnFailure{Cause: sub.turn.err}
+			case "complete", "interrupted", "max_turns":
+				return sub.turn.response, sub.turn.err
+			}
+		default:
+		}
+		return nil, errors.New("scheduled turn has no confirmed outcome")
+	}
+	return result, err
+}
+
+// ScheduledTurnFailure 表示引擎确认了失败，不表示网络或进程失去联系。
+type ScheduledTurnFailure struct{ Cause error }
+
+func (e *ScheduledTurnFailure) Error() string {
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
+	return "turn failed"
+}
+
 func (m *Manager) Prompt(ctx context.Context, id string, blocks []map[string]any, client Client) (*PromptResponse, error) {
+	return m.prompt(ctx, id, blocks, client, nil, nil)
+}
+func (m *Manager) prompt(ctx context.Context, id string, blocks []map[string]any, client Client, scheduled *submission, files []AttachmentSource) (*PromptResponse, error) {
 	if m.deps.Closing != nil && m.deps.Closing() {
 		return nil, errors.New("Runtime is shutting down")
 	}
@@ -373,11 +441,13 @@ func (m *Manager) Prompt(ctx context.Context, id string, blocks []map[string]any
 	}
 	if s.submission != nil || m.busy(s) || (!queue.Paused && len(queue.Messages) > 0) {
 		m.mu.Unlock()
+		if scheduled != nil {
+			return nil, errLocalPromptBusy
+		}
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "session is busy"}
 	}
 	m.deps.Clients.Watch(s.stored.ID, client)
 	var textParts []string
-	var files []AttachmentSource
 	for _, block := range blocks {
 		switch block["type"] {
 		case "text":
@@ -404,8 +474,17 @@ func (m *Manager) Prompt(ctx context.Context, id string, blocks []map[string]any
 		m.mu.Unlock()
 		return nil, jsonrpc.InvalidParams("empty_prompt")
 	}
-	subCtx, cancel := context.WithCancelCause(context.Background())
-	sub := &submission{ctx: subCtx, abort: cancel}
+	parent := context.Background()
+	if scheduled != nil {
+		parent = ctx
+	}
+	subCtx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	sub := scheduled
+	if sub == nil {
+		sub = &submission{}
+	}
+	sub.ctx, sub.abort = subCtx, cancel
 	s.submission = sub
 	m.mu.Unlock()
 	m.approvals.Deliver(s.stored.ID)
@@ -416,7 +495,7 @@ func (m *Manager) Prompt(ctx context.Context, id string, blocks []map[string]any
 	}
 	m.mu.Unlock()
 	if err != nil {
-		if sub.aborted() {
+		if sub.aborted() && !(scheduled != nil && sub.submitted) {
 			return &PromptResponse{StopReason: "cancelled"}, nil
 		}
 		if strings.HasPrefix(err.Error(), "attachment_") {
@@ -424,7 +503,26 @@ func (m *Manager) Prompt(ctx context.Context, id string, blocks []map[string]any
 		}
 		return nil, err
 	}
-	<-turn.done
+	if scheduled != nil {
+		select {
+		case <-turn.done:
+		case <-ctx.Done():
+			m.mu.Lock()
+			execution := ""
+			if s.turn == turn {
+				execution = s.stored.ExecutionID
+			}
+			m.mu.Unlock()
+			if execution != "" {
+				cleanup, stop := context.WithTimeout(context.Background(), 2*time.Second)
+				_, _ = m.CancelExecution(cleanup, id, execution)
+				stop()
+			}
+			return nil, ctx.Err()
+		}
+	} else {
+		<-turn.done
+	}
 	if turn.err != nil {
 		return nil, turn.err
 	}
@@ -700,6 +798,10 @@ func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
 func (m *Manager) finishStoppedTurn(s *LiveSession, generation uint64, reason string) {
 	if m.sessions[s.stored.ID] != s || s.turnGeneration != generation || !m.busy(s) {
 		return
+	}
+	// “不再运行”不足以证明成功；只接受明确已停止的取消回执。
+	if s.turn != nil && reason == "interrupted" {
+		s.turn.receipt = reason
 	}
 	m.finishTurn(s, &engine.TurnStopped{SessionID: s.stored.ID, StopReason: reason})
 }

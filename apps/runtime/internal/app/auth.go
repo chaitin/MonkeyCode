@@ -165,6 +165,11 @@ func (a *App) beginLogout() {
 	}
 	a.logoutEpoch.Add(1)
 	a.reloadPending.Store(false)
+	a.mu.Lock()
+	for _, cancel := range a.scheduleWorkers {
+		cancel()
+	}
+	a.mu.Unlock()
 	if a.deviceService != nil {
 		a.deviceService.PauseCredentials()
 	}

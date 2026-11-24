@@ -119,6 +119,10 @@ input.go、queue_dispatch.go 和 engine_events.go 共用 store.QuotesInput，发
 
 input.go 在恢复能力后、提交引擎前冻结本轮选区；能力调用失败不发送输入。
 
+计划执行与普通新聊天共用模型和思考设置解析；后台创建使用本轮快照，不记作用户的新偏好。定时输入只按本地提交边界识别未发送，不能根据引擎错误文本解除防重。
+
+`scheduled_slot.go` 只管理本轮定时执行名额：审批或提问入队时释放，应答被受理前重新获取；用户手动聊天不参与此限额。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 历史引用的附件
 

@@ -74,6 +74,31 @@ func (m *Manager) sessionConfig(id string, thinking *engine.Thinking) (*Configur
 	return &Configuration{Model: id, ModelConfig: config}, nil
 }
 
+func (m *Manager) creationConfig(model string, thinking *engine.Thinking, inheritThinking bool) (*Configuration, error) {
+	if model == "" {
+		model = m.deps.Models.DefaultID()
+	}
+	if inheritThinking && model != "" {
+		if saved, ok := m.deps.Local.ModelThinking()[model]; ok {
+			thinking = &saved
+		}
+	}
+	return m.sessionConfig(model, thinking)
+}
+
+// ResolveScheduledConfig 与普通新聊天共用默认值；续聊检查和新建都用同一个执行时快照。
+func (m *Manager) ResolveScheduledConfig(model, effort string) (*Configuration, error) {
+	if effort == "default" {
+		return m.creationConfig(model, nil, true)
+	}
+	requested := engine.Thinking{Enabled: true, Effort: effort}
+	config, err := m.creationConfig(model, &requested, false)
+	if err == nil && *config.ModelConfig.Thinking != requested {
+		return nil, jsonrpc.InvalidParams("unsupported_thinking_effort")
+	}
+	return config, err
+}
+
 func (m *Manager) stale(configuration *Configuration, thinking *engine.Thinking) bool {
 	current, _ := m.deps.Models.RuntimeConfig(configuration.Model, thinking)
 	a, _ := json.Marshal(configuration.ModelConfig)
@@ -189,8 +214,14 @@ func checkConfigurationRevision(s *LiveSession, expected *uint64) error {
 
 // configureSession：会话配置与新输入串行；引擎成功后才提交该会话的设置。
 func (m *Manager) configureSession(ctx context.Context, s *LiveSession, whileRunning bool, expectedRevision *uint64, operation func() error) error {
+	return m.configure(ctx, s, whileRunning, expectedRevision, false, operation)
+}
+func (m *Manager) configure(ctx context.Context, s *LiveSession, whileRunning bool, expectedRevision *uint64, internal bool, operation func() error) error {
 	s.configuring.Lock()
 	defer s.configuring.Unlock()
+	if s.scheduled && !internal {
+		return jsonrpc.InvalidRequest("scheduled_turn_active")
+	}
 	m.mu.Lock()
 	hasPendingExpert := s.stored.PendingExpertSwitch != nil
 	m.mu.Unlock()
@@ -247,7 +278,7 @@ func (m *Manager) applySessionConfig(ctx context.Context, s *LiveSession) error 
 			return nil
 		}
 		m.mu.Unlock()
-		err := m.configureSession(ctx, s, false, nil, func() error {
+		err := m.configure(ctx, s, false, nil, true, func() error {
 			m.mu.Lock()
 			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
 			m.mu.Unlock()

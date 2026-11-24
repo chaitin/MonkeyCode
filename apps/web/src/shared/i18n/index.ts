@@ -11,6 +11,7 @@ import { applyMarkdownLocale } from '@/shared/markdown/i18n'
 import zhCN from './locales/zh-CN'
 import enUS from './locales/en-US'
 import { brandingEn, brandingZh } from './locales/branding'
+import { scheduleEn, scheduleZh } from './locales/schedules'
 
 export const LOCALES: { value: Locale; label: string }[] = [
   { value: 'zh-CN', label: '简体中文' },
@@ -24,8 +25,8 @@ export async function initI18n(locale: Locale): Promise<void> {
     fallbackLng: 'zh-CN',
     defaultNS: 'shell',
     resources: {
-      'zh-CN': { shell: { ...zhCN, branding: brandingZh } },
-      'en-US': { shell: { ...enUS, branding: brandingEn } },
+      'zh-CN': { shell: { ...zhCN, branding: brandingZh, schedule: scheduleZh } },
+      'en-US': { shell: { ...enUS, branding: brandingEn, schedule: scheduleEn } },
     },
     interpolation: { escapeValue: false },
   })

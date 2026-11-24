@@ -9,7 +9,9 @@ import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
 import { AccountRecovery } from '@/features/auth/AccountRecovery'
 import { useSettings } from '@/features/settings/store'
 import { useLocalizedConfig } from '@/features/settings/useLocalized'
-import { Outlet, useMatch } from 'react-router'
+import { Outlet, useMatch, useSearchParams } from 'react-router'
+import { ScheduleRail, ScheduleNotifications } from '@/pages/SchedulesPage'
+import { useScheduleSupport } from '@/features/schedules/data'
 import { OperationRecovery } from '@/features/sessions/OperationRecovery'
 import { LogoutDialog } from '@/features/auth/LogoutDialog'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
@@ -45,6 +47,9 @@ export function AppShell() {
   const sessionRoute = Boolean(creatingSession || sessionId)
   const mobile = useIsMobile()
   const sidebarPreview = useSidebarPreview(!sidebarOpen && !mobile)
+  const [query] = useSearchParams()
+  const schedulesSupported = useScheduleSupport()
+  const plan = sessionId && schedulesSupported && query.get('schedule')
   const content = sessionRoute ? <SessionWorkspace scope={context.scope} visible={context.visible}><Outlet /></SessionWorkspace> : <Outlet />
   return (
     <SidebarProvider
@@ -61,7 +66,8 @@ export function AppShell() {
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <AccountRecovery settings={useSettings} />
         <OperationRecovery connectors={connectors} />
-        {content}
+        {plan && sessionId ? <div className="schedule-detail"><div className="schedule-chat">{content}</div><ScheduleRail plan={plan} sessionId={sessionId} /></div> : content}
+        <ScheduleNotifications />
       </SidebarInset>
       <SettingsDialog />
       <LogoutDialog />

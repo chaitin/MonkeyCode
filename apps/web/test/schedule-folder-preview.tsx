@@ -1,0 +1,35 @@
+import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import i18n from 'i18next'
+import { initReactI18next } from 'react-i18next'
+import { WeekBoard, localDay } from '../src/pages/ScheduleWeek'
+import type { Plan, Occurrence } from '../src/features/schedules/data'
+import { scheduleZh } from '../src/shared/i18n/locales/schedules'
+import '@monkeyai/ui/styles.css'
+import '../src/pages/schedules.css'
+import './schedule-folder-preview.css'
+
+await i18n.use(initReactI18next).init({lng:'zh-CN',resources:{'zh-CN':{translation:{schedule:scheduleZh}}}})
+const now = new Date(2026,10,23,18,22)
+const examples = [
+  [23,18,14,'提醒我下班','收好今天的工作文件，准备下班。'],
+  [23,18,30,'提醒我吃饭','到晚饭时间了，先去吃饭吧。'],
+  [23,20,0,'晚间阅读','留二十分钟，读完今天的一章。'],
+  [24,18,14,'整理笔记','把今天的笔记归到项目文件夹。'],
+  [24,18,20,'备份文件','备份今天更新的文件。'],
+  [24,18,30,'提醒我吃饭','到晚饭时间了。'],
+  [24,20,0,'晚间阅读','留二十分钟，读完今天的一章。'],
+] as const
+const plans:Plan[]=examples.map(([day,h,m,name,prompt],i)=>({id:'demo-'+i,revision:1,enabled:true,next:+new Date(2026,10,day,h,m),name,prompt,rule:'daily',clock:'',zone:'',project:'',newChat:true,model:'',effort:'default',notice:'none'}))
+const events:Occurrence[]=plans.map((p,i)=>({plan:p.id,due:p.next,...(i===0?{run:{id:'sample-run',plan:p.id,name:p.name,due:p.next,started:p.next,status:'failed',session:'',detail:'',manual:false}}:{})}))
+
+function Preview(){
+  const [day,choose]=useState(localDay(now,1)), [selected,select]=useState<Occurrence|null>(null)
+  const plan=plans.find(p=>p.id===selected?.plan)
+  return <main className="folder-demo"><header className="demo-heading"><p>定时任务 <span>/</span> 周历</p><h1>任务纸夹</h1><small>点侧边纸签，打开对应任务。点纸面，查看整组。</small></header>
+    {selected&&plan ? <section className="demo-detail"><button onClick={()=>select(null)}>‹ 返回周历</button><small>{new Date(selected.due).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {selected.run?'失败':'预计运行'}</small><h2>{plan.name}</h2><p>{plan.prompt}</p></section> :
+      <section className="schedule-page sw-page"><WeekBoard day={day} choose={choose} now={now} plans={plans} events={events} open={select} query=""/></section>}
+    <footer>周一有两枚标签，周二有三枚。没有重叠的任务仍单独显示。</footer>
+  </main>
+}
+createRoot(document.getElementById('root')!).render(<Preview/>)

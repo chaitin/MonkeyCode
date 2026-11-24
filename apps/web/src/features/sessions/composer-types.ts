@@ -31,6 +31,8 @@ export interface ComposerHandle {
 
 export interface ComposerProps {
   checkQuoteVersions?(quotes: readonly MessageQuote[]): Promise<{messageId:string; index:number; name:string; status:'changed'|'unverified'; sha256:string}[]>
+  /** 编辑计划接收文字和本机附件，通过所属表单保存，不创建会话或持久化会话草稿。 */
+  planEditor?: { initialText: string; initialFiles?: FileAttachment[]; onText: (text:string, files:FileAttachment[])=>void; attachmentsEnabled?: boolean; onPickingChange?: (busy:boolean)=>void; label: string }
   ref?: Ref<ComposerHandle>
   draftKey: string
   /** 已有会话的 id：编辑待发送消息时附件在会话工作区里，缩略图要经会话读取 */
@@ -64,6 +66,8 @@ export interface ComposerProps {
   searchFiles?(query: string, signal: AbortSignal): Promise<WorkspaceSearchResult>
   mode: string
   onModeChange(mode: SessionPermissionMode): void | Promise<void>
+  /** 权限已由调用方预设时不展示权限入口，仍沿用传入的 mode。 */
+  permissionPreset?: boolean
   workspaceControl?: ReactNode
   newSession?: boolean
   placeholder?: string

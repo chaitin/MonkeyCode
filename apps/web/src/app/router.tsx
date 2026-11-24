@@ -16,6 +16,8 @@ import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RouteErrorPage } from '@/pages/RouteErrorPage'
 import { SessionPage } from '@/pages/SessionPage'
+import { SchedulesPage } from '@/pages/SchedulesPage'
+import { useScheduleSupport } from '@/features/schedules/data'
 import { SessionCreationPage } from '@/pages/SessionCreationPage'
 import { MediaProjectPage } from '@/pages/MediaProjectPage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
@@ -54,6 +56,11 @@ function GuestOnly({ children }: { children: ReactNode }) {
   const adding = new URLSearchParams(search).has('add')
   if (status === 'authenticated' && !adding) return <Navigate to="/" replace />
   return children
+}
+
+function SessionRoute() {
+  const supported = useScheduleSupport(), query = new URLSearchParams(useLocation().search)
+  return <SessionPage scheduledConversation={supported && query.has('schedule') && query.has('run')} />
 }
 
 // 兼容原来的设置链接；直接访问时在首页上打开对应分区的弹窗。
@@ -95,9 +102,10 @@ export const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: <HomePage />, errorElement: <RouteErrorPage /> },
+          { path: 'schedules/:planId?', element: <SchedulesPage />, errorElement: <RouteErrorPage /> },
           { path: 'projects/:projectId', element: <HomePage />, errorElement: <RouteErrorPage /> },
           { path: 'sessions/creating/:id', element: <SessionCreationPage />, errorElement: <RouteErrorPage /> },
-          { path: 'sessions/:id', element: <SessionPage />, errorElement: <RouteErrorPage /> },
+          { path: 'sessions/:id', element: <SessionRoute />, errorElement: <RouteErrorPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
