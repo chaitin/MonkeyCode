@@ -15,12 +15,12 @@ const examples = [
   [23,18,14,'提醒我下班','收好今天的工作文件，准备下班。'],
   [23,18,30,'提醒我吃饭','到晚饭时间了，先去吃饭吧。'],
   [23,20,0,'晚间阅读','留二十分钟，读完今天的一章。'],
-  [24,18,14,'整理周报素材','把今天的笔记归到项目文件夹。'],
+  [24,18,14,'整理周报素材','把今天的笔记归到项目文件夹。','blue'],
   [24,18,20,'备份项目文件','备份今天更新的文件。'],
-  [24,18,30,'核对明日安排','看一眼明天的日历。'],
-  [24,20,0,'晚间阅读','留二十分钟，读完今天的一章。'],
+  [24,18,30,'核对明日安排','看一眼明天的日历。','#554079'],
+  [24,20,0,'晚间阅读','留二十分钟，读完今天的一章。','mint'],
 ] as const
-const plans:Plan[]=examples.map(([day,h,m,name,prompt],i)=>({id:'demo-'+i,revision:1,enabled:true,next:+new Date(2026,10,day,h,m),name,prompt,rule:'daily',clock:'',zone:'',project:'',newChat:true,model:'',effort:'default',notice:'none'}))
+const plans:Plan[]=examples.map(([day,h,m,name,prompt,color],i)=>({id:'demo-'+i,revision:1,enabled:true,next:+new Date(2026,10,day,h,m),name,prompt,color,rule:'daily',clock:'',zone:'',project:'',newChat:true,model:'',effort:'default',notice:'none'}))
 const events:Occurrence[]=plans.map((p,i)=>({plan:p.id,due:p.next,...(i===0?{run:{id:'sample-run',plan:p.id,name:p.name,due:p.next,started:p.next,status:'failed',session:'',detail:'',manual:false}}:{})}))
 
 function Preview(){
@@ -29,7 +29,7 @@ function Preview(){
   return <main className="folder-demo"><header className="demo-heading"><p>定时任务 <span>/</span> 周历</p><h1>任务清单</h1><small>点右侧彩签打开对应任务，点清单查看整组。</small></header>
     {selected&&plan ? <section className="demo-detail"><button onClick={()=>select(null)}>‹ 返回周历</button><small>{new Date(selected.due).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {selected.run?'失败':'预计运行'}</small><h2>{plan.name}</h2><p>{plan.prompt}</p></section> :
       <section className="schedule-page sw-page"><WeekBoard day={day} choose={choose} now={now} plans={plans} events={events} open={select} query=""/></section>}
-    <footer>周一有两枚标签，周二有三枚。没有重叠的任务仍单独显示。</footer>
+    <footer>示例：周二的「整理周报」选了蓝色，「核对明日」选了紫色，「备份项目」未选色。</footer>
   </main>
 }
 createRoot(document.getElementById('root')!).render(<Preview/>)

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { runStatus, type ScheduleAttachment, type Occurrence, type Plan, type Run } from '@/features/schedules/data'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
-import { labelColorStyle } from '@/features/schedules/label-color'
+import { isCustomLabelColor, labelColorStyle } from '@/features/schedules/label-color'
 
 export function localDay(d: Date, delta=0) { return new Date(d.getFullYear(),d.getMonth(),d.getDate()+delta) }
 export function weekStart(d: Date) { return localDay(d,-((d.getDay()+6)%7)) }
@@ -77,7 +77,16 @@ function groupDay(items: WeekItem[]) {
   return groups
 }
 type ItemActions = {open: (e: Occurrence)=>void; menu?: (p:Plan | undefined, run?:Run)=>ReactNode; clock:(d:Date)=>string}
-const tabPalette = ['mint','purple','apricot','blue','sage','pink'] as const
+function tabStyle(color?: string) {
+  if (!isCustomLabelColor(color)) return undefined
+  // 不冲淡用户选色，只选择对比度更高的黑字或白字。
+  const linear = (offset: number) => {
+    const n = parseInt(color.slice(offset,offset+2),16)/255
+    return n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4
+  }
+  const luminance = .2126*linear(1) + .7152*linear(3) + .0722*linear(5)
+  return {...labelColorStyle(color),color:luminance > .179 ? '#000' : '#fff'}
+}
 const graphemes = new Intl.Segmenter(undefined, {granularity:'grapheme'})
 function tabTitle(title: string) {
   let label = '', length = 0
@@ -100,7 +109,7 @@ function WeekCard({item,nextTop,open,menu,clock}: ItemActions & {item:WeekItem;n
   const {t}=useTranslation(), {event,plan,title,date,body,attachment}=item
   const lines = Math.max(1,Math.min(3,1 + Math.floor((nextTop-item.top-item.minHeight)/bodyLineHeight)))
   return <div className="sw-list-wrap sw-single">
-    <article className="sw-card sw-list-face" data-plan-color={item.color || undefined} style={labelColorStyle(item.color)}>
+    <article className="sw-card sw-list-face">
     <div className="sw-list-head sw-card-meta"><time dateTime={date.toISOString()}>{clock(date)}</time><small>{t('schedule.'+(event.run ? runStatus(event.run) : event.planOnly ? 'noRunRecord' : 'planned'))}</small>{menu?.(plan,event.run)}</div>
     <div className="sw-list-row"><button type="button" className="sw-card-open sw-row-title" onClick={()=>open(event)} title={title+' · '+clock(date)}>{title}</button></div>
     {body && <p className="sw-single-body" style={{WebkitLineClamp:lines}}>{body}</p>}
@@ -119,16 +128,16 @@ function WeekFolder({items,open,menu,clock}:ItemActions & {items:WeekItem[]}) {
         <strong>{count}</strong><small>{range}</small>
       </PopoverTrigger>
       <div className="sw-list-rows" role="group" aria-label={count}>
-        {items.map(({event,key,title,color,date},i) => <div className="sw-index-row" key={key}>
+        {items.map(({event,key,title,color,date}) => <div className="sw-index-row" key={key}>
           <button type="button" className="sw-list-row" tabIndex={-1} onClick={()=>setExpanded(true)} title={title+' · '+clock(date)}><span className="sw-row-title">{title}</span><time dateTime={date.toISOString()}>{clock(date)}</time></button>
-          <button type="button" className="sw-file-tab" data-plan-color={color || tabPalette[i%tabPalette.length]} style={labelColorStyle(color)}
+          <button type="button" className="sw-file-tab" data-plan-color={color || undefined} style={tabStyle(color)}
             title={title+' · '+clock(date)} aria-label={title+' · '+clock(date)} onClick={()=>open(event)}>{tabTitle(title)}</button>
         </div>)}
       </div>
       <PopoverContent align="start" sideOffset={6} className="sw-folder-panel">
         <header><PopoverTitle className="sw-folder-time">{range}</PopoverTitle><PopoverClose aria-label={t('schedule.closeGroup')}>×</PopoverClose></header>
-        <ol>{items.map(({event,key,plan,title,date,color})=>(
-          <li key={key} data-plan-color={color || undefined} style={labelColorStyle(color)}>
+        <ol>{items.map(({event,key,plan,title,date})=>(
+          <li key={key}>
             <button className="sw-entry" onClick={()=>open(event)} aria-label={title+' · '+clock(date)+(event.planOnly?' · '+t('schedule.noRunRecord'):'')}><strong>{title}</strong>{event.planOnly && <small>{t('schedule.noRunRecord')}</small>}</button>
             {menu?.(plan,event.run)}
           </li>
