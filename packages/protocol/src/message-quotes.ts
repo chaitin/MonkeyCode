@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖边界传入的未知引用数据。
  * [OUTPUT]: 定义同会话多段引用快照与跨实现一致的数量、总预算和形状校验，兼容旧单条快照。
- * [POS]: 引用不包含附件、思考或工具；selection 使用渲染正文折叠空白后的 UTF-16 偏移。
+ * [POS]: 整条引用按源消息普通附件的序号定位，不接受客户端路径；选段不带附件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const MAX_MESSAGE_QUOTE_CHARS = 64_000
@@ -14,6 +14,7 @@ export interface MessageQuote {
   at: number
   text: string
   selection?: { start: number; end: number }
+  attachments?: { index: number; name: string; acceptedSha256?: string }[]
 }
 
 export interface MessageQuoteFields {
@@ -49,7 +50,10 @@ export function isMessageQuote(value: unknown): value is MessageQuote {
   const id = (value: unknown) => typeof value === 'string' && value.length > 0 && Array.from(value).length <= 256 && !/\p{Cc}/u.test(value)
   return id(quote.sessionId) && id(quote.messageId) && ['user', 'assistant'].includes(quote.role)
     && Number.isSafeInteger(quote.at) && quote.at >= 0
-    && typeof quote.text === 'string' && Boolean(quote.text.trim()) && Array.from(quote.text).length <= MAX_MESSAGE_QUOTE_CHARS
+    && (quote.attachments === undefined || (!quote.selection && Array.isArray(quote.attachments) && quote.attachments.length <= 32
+      && quote.attachments.every(file => file && Object.keys(file).every(key => key === 'index' || key === 'name' || key === 'acceptedSha256') && (file.acceptedSha256 === undefined || typeof file.acceptedSha256 === 'string' && /^[0-9a-f]{64}$/u.test(file.acceptedSha256)) && Number.isSafeInteger(file.index) && file.index >= 0 && file.index < 32 && typeof file.name === 'string' && file.name.length > 0 && Array.from(file.name).length <= 1024)
+      && new Set(quote.attachments.map(file => file.index)).size === quote.attachments.length))
+    && typeof quote.text === 'string' && Boolean(quote.text.trim() || quote.attachments?.length) && Array.from(quote.text).length <= MAX_MESSAGE_QUOTE_CHARS
     && (quote.selection === undefined || Boolean(quote.selection && typeof quote.selection === 'object'
       && Number.isSafeInteger(quote.selection.start) && Number.isSafeInteger(quote.selection.end)
       && quote.selection.start >= 0 && quote.selection.end > quote.selection.start))

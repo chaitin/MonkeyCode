@@ -14,11 +14,36 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/device"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/upload"
 )
 
 func (a *App) queueUploadTarget(ctx context.Context, input session.QueueRequest) (*device.Identity, error) {
 	auth := access.FromContext(ctx)
+	if auth != nil && !auth.Allows(access.FilesRead) {
+		// 立即发送、恢复或只改正文会沿用持久引用；不能绕过新引用的读权限检查。
+		if input.Action == "resume" || input.Action == "sendNow" || input.Action == "update" && !input.HasQuote {
+			queue, err := a.store.Queue(input.SessionID)
+			if err != nil {
+				return nil, err
+			}
+			for _, msg := range queue.Messages {
+				if input.Action != "resume" && msg.ID != input.ID {
+					continue
+				}
+				for _, q := range store.MessageQuotes(msg.Quote, msg.Quotes) {
+					if len(q.Attachments) > 0 {
+						return nil, denied()
+					}
+				}
+			}
+		}
+		for _, q := range store.MessageQuotes(input.Quote, input.Quotes) {
+			if len(q.Attachments) > 0 {
+				return nil, denied()
+			}
+		}
+	}
 	hasSource := false
 	for _, file := range input.Attachments {
 		if auth != nil && ((file.UploadID == "" && file.FileRef == nil) || file.URI != "" || file.CanvasNodeID != "") {

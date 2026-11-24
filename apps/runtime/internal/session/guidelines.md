@@ -120,3 +120,6 @@ input.go、queue_dispatch.go 和 engine_events.go 共用 store.QuotesInput，发
 input.go 在恢复能力后、提交引擎前冻结本轮选区；能力调用失败不发送输入。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+# 历史引用的附件
+
+整条引用由 quote_attachments.go 解析本会话源消息的普通附件。入队与实际发送均核对原路径、工作区范围、链接及可读性；引用不参与上传、复制或队列附件回收。文本选段不解析文件。

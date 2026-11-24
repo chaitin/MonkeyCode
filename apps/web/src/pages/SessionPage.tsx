@@ -12,7 +12,7 @@
  * 聊天与产物区共用同款卡片和菜单，只向当前输入框追加正文或设备附件，不覆盖草稿或自动发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { supportsBrowserAnnotations, supportsMessageQuotes } from '@/services/acp'
+import { connect, supportsBrowserAnnotations, supportsMessageQuotes } from '@/services/acp'
 import { MessageQuoteCard, MessageQuoteControls, type MessageQuoteControlsHandle } from '@/features/sessions/MessageQuote'
 import { QuoteRecovery, type QuoteRecoveryHandle } from '@/features/sessions/QuoteRecovery'
 import type { MessageQuote } from '@monkeyai/protocol'
@@ -469,7 +469,13 @@ export function SessionPage() {
               inputHistory={userInputHistory(view)}
               quotesAvailable={quotesAvailable}
               multipleQuotesAvailable={ready && supportsMessageQuotes(2)}
-              quoteControl={(quote, remove) => <MessageQuoteCard compact quote={quote} onRemove={remove} onViewSource={quotesAvailable ? viewQuoteSource : undefined} />}
+              quoteFilesAvailable={ready && supportsMessageQuotes(1, true)}
+              checkQuoteVersions={async quotes => {
+                const agent = await connect()
+                const { issues } = await agent.request<{ issues: {messageId:string; index:number; name:string; status:'changed'|'unverified'; sha256:string}[] }>('_monkeyai/session/quote-files/check', {sessionId:view.id, quotes})
+                return issues
+              }}
+              quoteControl={(quote, remove, removeFile) => <MessageQuoteCard compact quote={quote} onRemove={remove} onRemoveFile={removeFile} onViewSource={quotesAvailable ? viewQuoteSource : undefined} />}
               running={running}
               activity={activity}
               activitySlot={activitySlot}

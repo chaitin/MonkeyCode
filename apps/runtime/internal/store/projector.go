@@ -546,6 +546,9 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		}
 	case "send_user_message":
 		for _, part := range SentMessageParts(data) {
+			if part.Type == "file" && event.InputSnapshot != nil {
+				part.OriginalSHA256 = event.InputSnapshot.SentFileSHA256[part.URI]
+			}
 			turn := p.ensurePending(event, params)
 			if part.Type == "text" {
 				appendText(turn, "text", *part.Text)

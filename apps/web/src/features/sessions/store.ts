@@ -629,7 +629,8 @@ export const useSessions = create<SessionsState>((set, get) => {
         // 只有挂载新账号（带 scope）时才读回来填缓存，重连时缓存里可能有更新的内容，不能被盘上的旧值盖掉。
         setDraftWriter((target, draft) => {
           if (draft?.files.some(file => file.browserAnnotation) && !supportsBrowserAnnotations()) return false
-          if (messageQuotes(draft).length && !supportsMessageQuotes(messageQuotes(draft).length)) return false
+          const quotes = messageQuotes(draft)
+          if (quotes.length && !supportsMessageQuotes(quotes.length, quotes.some(q => q.attachments?.length))) return false
           return agent.request('_monkeyai/draft/set', { target, draft })
         })
         flushDrafts()
@@ -854,10 +855,11 @@ export const useSessions = create<SessionsState>((set, get) => {
         if (request.action === 'add' || request.action === 'update') {
           if (request.attachments?.some(file => file.browserAnnotation) && !supportsBrowserAnnotations()) throw new Error('当前运行时不支持网页批注，草稿已保留')
           const count = 'quotes' in request ? Math.max(2, request.quotes?.length ?? 0) : messageQuotes(request).length
+          if (messageQuotes(request).some(q => q.attachments?.length) && !supportsMessageQuotes(1, true)) throw new Error(i18next.t('quote.filesUnavailable'))
           if (('quote' in request || 'quotes' in request) && !supportsMessageQuotes(count)) throw new Error(i18next.t(count > 1 ? 'quote.multipleUnavailable' : 'quote.unavailable'))
         } else if (request.action === 'sendNow' || request.action === 'resume') {
           const messages = get().views[request.sessionId]?.queue?.messages ?? []
-          if (messages.some(message => messageQuotes(message).length && !supportsMessageQuotes(messageQuotes(message).length) && (request.action === 'resume' || message.id === request.id))) throw new Error(i18next.t('quote.unavailable'))
+          if (messages.some(message => messageQuotes(message).length && !supportsMessageQuotes(messageQuotes(message).length, messageQuotes(message).some(q => q.attachments?.length)) && (request.action === 'resume' || message.id === request.id))) throw new Error(i18next.t('quote.unavailable'))
         }
         const prepared = await clientUploads.prepare(agent, request, options?.onUpload)
         if (!connection.current(current)) throw new Error('Account changed')

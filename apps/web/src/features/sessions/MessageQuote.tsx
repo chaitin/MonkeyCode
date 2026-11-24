@@ -19,10 +19,11 @@ import './message-quote.css'
 
 export function messageQuote(sessionId: string, message: StoredMessage): MessageQuote | undefined {
   const text = message.parts.flatMap(part => part.type === 'text' ? [message.role === 'user' ? userMessageBody(part.text) : part.text] : []).join('\n\n').trim()
-  return text ? { sessionId, messageId: message.id, role: message.role, at: message.at, text } : undefined
+  const attachments = message.parts.flatMap(part => part.type === 'file' && !part.canvasNodeId ? [part.name] : []).map((name, index) => ({ index, name }))
+  return text || attachments.length ? { sessionId, messageId: message.id, role: message.role, at: message.at, text, ...(attachments.length ? { attachments } : {}) } : undefined
 }
 
-export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, compact }: { quote: MessageQuote; onRemove?: () => void; onViewSource?: (quote: MessageQuote) => void; disabled?: boolean; compact?: boolean }) {
+export function MessageQuoteCard({ quote, onRemove, onRemoveFile, onViewSource, disabled, compact }: { quote: MessageQuote; onRemove?: () => void; onRemoveFile?: (index: number) => void; onViewSource?: (quote: MessageQuote) => void; disabled?: boolean; compact?: boolean }) {
   const { t, i18n } = useTranslation()
   const date = new Date(quote.at)
   const validDate = Number.isFinite(date.getTime())
@@ -43,11 +44,11 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
   if (compact) {
     const text = Array.from(displayText.replace(/\s+/gu, ' ').trim())
     const preview = text.slice(0, 100).join('') + (text.length > 100 ? '…' : '')
-    return <Popover>
+    return <><Popover>
       <div className="message-quote-chip attachment-card" data-attachment-kind="quote" data-search-ignore="" role="group" aria-label={t('quote.label')}>
         <PopoverTrigger openOnHover delay={200} closeDelay={120} className="message-quote-chip-trigger attachment-card-content">
           <span className="attachment-card-preview"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4" /><path d="M8 9h8M8 13h5" /></svg></span>
-          <span className="message-quote-chip-label attachment-card-title">{preview}</span>
+          <span className="message-quote-chip-label attachment-card-title">{preview || t('quote.label')}</span>
         </PopoverTrigger>
         {onRemove && <Button type="button" variant="ghost" size="icon-xs" className="message-quote-chip-remove attachment-card-action" disabled={disabled} aria-label={t('quote.remove')} onClick={remove}>×</Button>}
       </div>
@@ -61,7 +62,7 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
         </div>
         <div className="message-quote-full-text" tabIndex={0}>{displayText}</div>
       </PopoverContent>
-    </Popover>
+    </Popover><QuoteFileList quote={quote} onRemoveFile={disabled ? undefined : onRemoveFile} /></>
   }
   return <div className="message-quote-card" data-search-ignore="" role="group" aria-label={t('quote.label')}>
     <div className="message-quote-main">
@@ -72,6 +73,7 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
         {onViewSource && <Button type="button" variant="link" size="xs" className="message-quote-source" disabled={disabled} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</Button>}
       </div>
       <div className="message-quote-preview" title={quote.text}>{quote.text}</div>
+      <QuoteFileList quote={quote} />
     </div>
     {onRemove && <Button type="button" variant="ghost" size="icon-xs" disabled={disabled} aria-label={t('quote.remove')} onClick={remove}>×</Button>}
   </div>
@@ -79,6 +81,15 @@ export function MessageQuoteCard({ quote, onRemove, onViewSource, disabled, comp
 
 export interface MessageQuoteControlsHandle {
   viewSource(quote: MessageQuote): void
+}
+
+function QuoteFileList({ quote, onRemoveFile }: { quote: MessageQuote; onRemoveFile?: (index: number) => void }) {
+  const { t } = useTranslation()
+  if (!quote.attachments?.length) return null
+  return <ul className="message-quote-files" aria-label={t('quote.files')}>{quote.attachments.map(file => <li key={file.index}>
+    <span title={file.name}>{file.name}</span>
+    {onRemoveFile && <Button type="button" variant="ghost" size="icon-xs" aria-label={t('quote.removeFile', { name: file.name })} onClick={() => onRemoveFile(file.index)}>×</Button>}
+  </li>)}</ul>
 }
 
 export function MessageQuoteControls({ ref, sessionId, container, messages, draftKey, queuedMessages, onQuote }: {

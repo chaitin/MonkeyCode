@@ -19,6 +19,8 @@ export default {
   imageProcessing: imageProcessingEn,
   deliverables: { more: 'More actions', actions: 'More actions: {{title}}', openFolder: 'Open folder', showInFinder: 'Show in Finder', addToChat: 'Add to chat', label: 'Deliverables', count: 'Deliverables ({{count}})', showAll: 'View more deliverables ({{count}})', collapse: 'Collapse', remoteLoopback: 'This address is local to the execution device and cannot be opened from this remote window.' },
   quote: {
+    fileChanged: '“{{name}}” has changed. Nothing was sent.', fileUnverified: '“{{name}}” has no original fingerprint. Its original version cannot be verified. Nothing was sent.', useCurrent: 'Use current version this time', textOnly: 'Quote text only',
+    files: 'Referenced attachments', removeFile: 'Remove {{name}} from this quote', filesUnavailable: 'This runtime cannot reference original attachments. Update it or remove the attachments from the quote before sending.',
     label: 'Message quote', user: 'You', assistant: 'Assistant', excerpt: 'Excerpt',
     viewSource: 'Jump to source', remove: 'Remove quote',
     selection: 'Add to chat', selectionActions: 'Selected text actions', message: 'Quote message', return: 'Back to reading',

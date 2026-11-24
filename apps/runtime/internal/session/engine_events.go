@@ -181,8 +181,6 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 			m.log("reporting transient log: " + err.Error())
 		}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	var message struct {
 		Method string          `json:"method"`
 		Params map[string]any  `json:"params"`
@@ -190,6 +188,16 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 		Result map[string]any  `json:"result"`
 	}
 	_ = json.Unmarshal(wtf8.Sanitize(exchange.Message), &message)
+	// 助手发来的工作区原文件不归消息独占；只在首次事件捕获指纹，重放不能从磁盘补算。
+	var inputSnapshot *store.InputSnapshot
+	if message.Method == "event/stream" && message.Params["type"] == "send_user_message" && exchange.Direction == "in" {
+		data, _ := message.Params["data"].(map[string]any)
+		if info, err := m.deps.Store.Get(exchange.SessionID); err == nil && info != nil {
+			inputSnapshot = sentFileSnapshot(info.Cwd, store.SentMessageParts(data))
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	parent, _ := message.Params["parent_session_id"].(string)
 	s := m.sessions[exchange.SessionID]
 	if s == nil && parent != "" && parent != exchange.SessionID {
@@ -232,7 +240,6 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 	} else if message.Method == "event/stream" && message.Params["type"] == "user_message" && data != nil && data["source"] == "steer" {
 		queueMessageID = m.steerMessageID(s, stringOf(data["message"]))
 	}
-	var inputSnapshot *store.InputSnapshot
 	if queueMessageID != "" {
 		if queue, err := m.deps.Store.Queue(s.stored.ID); err == nil {
 			for _, queued := range queue.Messages {

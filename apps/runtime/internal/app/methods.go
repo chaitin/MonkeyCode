@@ -405,6 +405,22 @@ func (a *App) registerSessionWrites() {
 		}
 		return a.queueOperation(ctx, conn, p, request)
 	})
+	a.withParams("_monkeyai/session/quote-files/check", func(ctx context.Context, _ *jsonrpc.Conn, p params) (any, error) {
+		id, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		if auth := access.FromContext(ctx); auth != nil && (!auth.Allows(access.FilesRead) || !auth.Allows(access.SessionRead)) {
+			return nil, denied()
+		}
+		raw, _ := json.Marshal(p["quotes"])
+		quotes, err := store.ParseMessageQuotes(raw)
+		if err != nil {
+			return nil, jsonrpc.InvalidParams("invalid_message_quote")
+		}
+		issues, err := a.sessions.CheckQuoteVersions(ctx, id, quotes)
+		return map[string]any{"issues": issues}, err
+	})
 	a.withParams("_monkeyai/session/compact", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
 		if err != nil {

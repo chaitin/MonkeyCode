@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 按独立修订合并交付和真实轮次，旧历史不覆盖新事实；文件改动增量按路径合并并独立记录修订，旧状态及向前翻页不回退文件清单，历史与重连仍读取完整快照；合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，区分普通输入准备与插队占位，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
+ * [OUTPUT]: 按独立修订合并交付和真实轮次，旧历史不覆盖新事实；文件改动增量按路径合并并独立记录修订，旧状态及向前翻页不回退文件清单，历史与重连仍读取完整快照；合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型、卡片预览和后台运行标记的跨窗口任务摘要，区分普通输入准备与插队占位，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
  * [POS]: 名称映射独立于消息分页，拒绝旧快照覆盖新名称；会话状态的纯转换层；助手资源分片保留独立附件与设备身份；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -427,7 +427,8 @@ export function summaryFromState(notification: SessionStateNotification): Partia
   const { state } = notification
   const agentsRunning = notification.taskSummary?.agentsRunning ?? (state.tasks ? hasRunningAgents(state) : undefined)
   // readAt 也算值得合并的字段：已读通知只带它，不然整条摘要会被当成无关内容丢掉。
-  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.readAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined && !Object.hasOwn(state, 'expertId') && !Object.hasOwn(state, 'goal') && notification.goalSummary === undefined) return null
+  const card = state.card
+  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.readAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined && !Object.hasOwn(state, 'expertId') && !Object.hasOwn(state, 'goal') && notification.goalSummary === undefined && !Object.hasOwn(state, 'card')) return null
   const design = designFromPayload(state.capabilities?.design, notification.sessionId)
   return {
     ...(notification.goalSummary !== undefined ? { goalSummary: notification.goalSummary } : Object.hasOwn(state, 'goal') ? { goalSummary: summarizeGoal(state.goal) } : {}),
@@ -447,6 +448,7 @@ export function summaryFromState(notification: SessionStateNotification): Partia
     // 取消置顶/归档在通知里是 false / null；摘要里统一用 undefined
     ...(state.pinned === undefined ? {} : { pinned: state.pinned || undefined }),
     ...(state.archivedAt === undefined ? {} : { archivedAt: state.archivedAt ?? undefined }),
+    ...(Object.hasOwn(state, 'card') ? { card } : {}),
   }
 }
 
@@ -596,5 +598,5 @@ const summarizeGoal = (goal: SessionView['goal']): SessionSummary['goalSummary']
 export function summaryFromPage(page: SessionHistoryPage): Partial<SessionSummary> {
   const info = page.session
   const design = designFromPayload(info.capabilities?.design, info.id)
-  return { goalSummary: summarizeGoal(info.goal), expertId: info.expertId, configurationRevision: info.configurationRevision, title: info.title ?? '', status: info.status, agentsRunning: hasRunningAgents(info), updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
+  return { ...(info.card ? { card: info.card } : {}), goalSummary: summarizeGoal(info.goal), expertId: info.expertId, configurationRevision: info.configurationRevision, title: info.title ?? '', status: info.status, agentsRunning: hasRunningAgents(info), updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
 }

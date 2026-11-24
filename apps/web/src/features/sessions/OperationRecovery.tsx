@@ -61,7 +61,8 @@ export function OperationRecovery() {
     const drafts = await agent.request<DraftBook>('_monkeyai/drafts', {})
     const remoteDraft = drafts.sessions?.[entry.sessionId]
     if (remoteDraft && (remoteDraft.text || remoteDraft.files.length || messageQuotes(remoteDraft).length)) throw new Error(ErrorCode.recoveryDraftExists)
-    if (messageQuotes(entry.context).length && !supportsMessageQuotes(messageQuotes(entry.context).length)) throw new Error(t('quote.unavailable'))
+    const quotes = messageQuotes(entry.context)
+    if (quotes.length && !supportsMessageQuotes(quotes.length, quotes.some(q => q.attachments?.length))) throw new Error(t('quote.unavailable'))
     const current = getDraft(key)
     if (current.text || current.files.length || messageQuotes(current).length || current.editing) throw new Error(ErrorCode.recoveryDraftExists)
     const draft = { text: entry.context.text, files: entry.context.attachments, ...messageQuoteFields(messageQuotes(entry.context)) }

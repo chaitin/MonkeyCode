@@ -1,5 +1,5 @@
 // [INPUT]: 依赖支持稳定消息定位的会话存储、客户端订阅、项目书签与工作区预览。
-// [OUTPUT]: 注册含后台运行标记、当前专家身份与版本的会话列表及草稿查询；远程历史通过会话出站投影补齐文件身份。 列表同步精简目标状态，供重连后的完成提醒判定。
+// [OUTPUT]: 注册含后台运行标记、当前专家身份、版本和卡片预览的会话列表及草稿查询；远程历史通过会话出站投影补齐文件身份。 列表同步精简目标状态，供重连后的完成提醒判定。
 // [POS]: App 的会话数据入口；会话订阅由 Registry 跟踪，文件预览先核对历史记录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -83,6 +83,9 @@ func (a *App) registerSessionReads() {
 			}
 			if s.Capabilities != nil {
 				meta["capabilities"] = *s.Capabilities
+			}
+			if s.Card != nil {
+				meta["card"] = s.Card
 			}
 			var title any
 			if s.Title != nil {

@@ -68,6 +68,8 @@ function ComposerBody({
   quotesAvailable,
   quoteControl,
   multipleQuotesAvailable,
+  quoteFilesAvailable,
+  checkQuoteVersions,
   prepareQuoteSend,
   modelControl,
   goalControl,
@@ -115,6 +117,7 @@ function ComposerBody({
   const stopAction = goalControl?.executing && goalControl.onAction ? () => goalControl.onAction!('pause') : onCancel
   const stopLabel = t(goalControl?.executing ? 'goal.pause' : 'session.cancel')
   const [draft, setDraft] = useState(() => getDraft(draftKey))
+  const [versionReview, setVersionReview] = useState<{draft: Draft; issues: Awaited<ReturnType<NonNullable<ComposerProps['checkQuoteVersions']>>>} | null>(null)
   const currentDraft = useRef(draft)
   const annotationChange = useRef(onAnnotationsChange)
   annotationChange.current = onAnnotationsChange
@@ -493,7 +496,8 @@ function ComposerBody({
     if (!file.queued && !file.fileRef && !inFlight.current) void clientUploads.discard(file.uri)
   }
   const selectedQuotes = messageQuotes(draft)
-  const quoteSupport = selectedQuotes.length === 0 || Boolean(quotesAvailable) && (selectedQuotes.length === 1 || Boolean(multipleQuotesAvailable))
+  const unsupportedQuoteFiles = !quoteFilesAvailable && selectedQuotes.some(quote => quote.attachments?.length)
+  const quoteSupport = !unsupportedQuoteFiles && (selectedQuotes.length === 0 || Boolean(quotesAvailable) && (selectedQuotes.length === 1 || Boolean(multipleQuotesAvailable)))
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || !selectedQuotes.length && visibleFiles.length) && quoteSupport
   const showStop = !newSession && Boolean(running && stopAction) && !draft.editing && !draft.text.trim() && !visibleFiles.length
   // 运行中、草稿为空且有可插队消息时，Enter 不再加入队列，而是按顺序发送下一条。
@@ -546,6 +550,20 @@ function ComposerBody({
     inFlight.current = true
     setSubmitting(true)
     const references = selectedBrowserMentions(sent.text)
+    if (checkQuoteVersions && messageQuotes(sent).some(q => q.attachments?.length)) {
+      try {
+        const issues = await checkQuoteVersions(messageQuotes(sent))
+        if (!mounted.current || currentDraft.current !== sent) throw new Error(t('quote.draftChanged'))
+        if (issues.length) {
+          setVersionReview({ draft: sent, issues }); inFlight.current = false; setSubmitting(false); return
+        }
+        setVersionReview(null)
+      } catch (error) {
+        inFlight.current = false
+        if (mounted.current) { showError(error); setSubmitting(false) }
+        return
+      }
+    }
     if (references.length) {
       try {
         const available = sessionId ? await browserMentions(sessionId) : []
@@ -724,11 +742,30 @@ function ComposerBody({
       <Button type="button" variant="ghost" size="icon-xs" disabled={submitting || picking} aria-label={t('session.queue.cancelEdit')} title={t('session.queue.cancelEdit')} onClick={cancelEditing}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
     </div>
   ) : null
+  const issue = versionReview?.draft === draft ? versionReview.issues[0] : undefined
+  const decideVersion = (useCurrent: boolean) => {
+    if (!issue || currentDraft.current !== draft || inFlight.current) return
+    const quotes = messageQuotes(draft).flatMap(quote => {
+      if (quote.messageId !== issue.messageId || !quote.attachments?.some(file => file.index === issue.index)) return [quote]
+      const next = { ...quote }
+      if (useCurrent) next.attachments = quote.attachments.map(file => file.index === issue.index ? { ...file, acceptedSha256: issue.sha256 } : file)
+      else delete next.attachments
+      return next.text || next.attachments?.length ? [next] : []
+    })
+    setVersionReview(null); updateDraft(withMessageQuotes(draft, quotes)); focusInput(draft.text)
+  }
   const attachments = selectedQuotes.length || canvasNodes.length || visibleFiles.length ? (
     <ul className="composer-attachments attachment-grid" aria-label={t('composer.attachments')} aria-live="polite">
       {selectedQuotes.map((quote, index) => <li className="composer-quote-item" key={'quote:' + JSON.stringify(quote)}>
         {quoteControl?.(quote, () => {
           updateDraft(withMessageQuotes(currentDraft.current, messageQuotes(currentDraft.current).filter(value => value !== quote)))
+          focusInput(currentDraft.current.text)
+        }, fileIndex => {
+          const kept = quote.attachments?.filter(file => file.index !== fileIndex)
+          const next = { ...quote }
+          if (kept?.length) next.attachments = kept
+          else delete next.attachments
+          updateDraft(withMessageQuotes(currentDraft.current, messageQuotes(currentDraft.current).flatMap(value => value !== quote ? [value] : next.text || kept?.length ? [next] : [])))
           focusInput(currentDraft.current.text)
         })}
         <span className="sr-only">{t('quote.position', { index: index + 1, count: selectedQuotes.length })}</span>
@@ -874,7 +911,11 @@ function ComposerBody({
                 </div>
               </div>}
               {attachments}
-              {selectedQuotes.length > 0 && !quoteSupport && <p role="status" className="text-xs text-muted-foreground">{t(selectedQuotes.length > 1 ? 'quote.multipleUnavailable' : 'quote.unavailable')}</p>}
+              {selectedQuotes.length > 0 && !quoteSupport && <p role="status" className="text-xs text-muted-foreground">{t(unsupportedQuoteFiles ? 'quote.filesUnavailable' : selectedQuotes.length > 1 ? 'quote.multipleUnavailable' : 'quote.unavailable')}</p>}
+              {issue && <div role="alert" className="text-xs"><p>{t(issue.status === 'changed' ? 'quote.fileChanged' : 'quote.fileUnverified', { name: issue.name })}</p>
+                <Button type="button" variant="outline" size="xs" onClick={() => decideVersion(true)}>{t('quote.useCurrent')}</Button>
+                <Button type="button" variant="ghost" size="xs" onClick={() => decideVersion(false)}>{t('quote.textOnly')}</Button>
+              </div>}
             </InputGroupAddon>}
             <InputGroupAddon align="block-end" className="composer-toolbar">
               <div className="composer-tools">

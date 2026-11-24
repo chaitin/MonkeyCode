@@ -171,8 +171,9 @@ func (a *BrowserAnnotation) Prompt() string {
 }
 
 type InputSnapshot struct {
-	Text        string             `json:"text"`
-	Attachments []QueuedAttachment `json:"attachments"`
+	SentFileSHA256 map[string]string  `json:"sentFileSha256,omitempty"`
+	Text           string             `json:"text"`
+	Attachments    []QueuedAttachment `json:"attachments"`
 }
 
 func AnnotationInputSnapshot(message QueuedMessage) *InputSnapshot {

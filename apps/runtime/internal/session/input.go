@@ -199,6 +199,11 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		}
 	}
 	command := ""
+	quotedText, err := m.quotedText(s.stored.ID, text, sub)
+	if err != nil {
+		discard()
+		return nil, err
+	}
 	if requested, err := m.requestedSkill(s, text); err == nil && requested != nil {
 		command = requested.name
 	}
@@ -247,7 +252,7 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	m.writeState(s, store.StatePatch{"status": "running"}, false)
 	m.unarchive(s)
 	m.mu.Unlock()
-	err := m.deps.Engine.SendMessage(ctx, s.stored.ID, attachmentMessage(store.QuotesInput(text, store.MessageQuotes(sub.quote, sub.quotes)), attachments, canvasNodes))
+	err = m.deps.Engine.SendMessage(ctx, s.stored.ID, attachmentMessage(quotedText, attachments, canvasNodes))
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {

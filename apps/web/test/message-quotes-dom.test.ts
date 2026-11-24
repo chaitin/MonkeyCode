@@ -64,7 +64,7 @@ test('代码选段可跨 Shadow DOM 定位，折叠原始 Markdown 预览不产�
   assert.equal(selectedSearchText(row, selection), null)
 })
 
-test('引用只取正文快照，查看原文只跳转和高亮，不添加返回控件', async t => {
+test('整条引用保留正文和原附件标识，查看原文只跳转和高亮', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const requests: unknown[][] = []
@@ -79,7 +79,7 @@ test('引用只取正文快照，查看原文只跳转和高亮，不添加返�
     { type: 'thought', text: '思考' }, { type: 'tool_call', toolCallId: 'x' },
     { type: 'text', text: '正文' }, { type: 'file', name: '资料.txt', uri: 'file:///w/资料.txt' },
   ] })!
-  assert.deepEqual(quote, { sessionId: 's', messageId: 'source', role: 'assistant', at: 1000, text: '正文' })
+  assert.deepEqual(quote, { sessionId: 's', messageId: 'source', role: 'assistant', at: 1000, text: '正文', attachments: [{ index: 0, name: '资料.txt' }] })
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -100,5 +100,6 @@ test('引用只取正文快照，查看原文只跳转和高亮，不添加返�
   await React.act(async () => viewSource({ ...quote, sessionId: 'other' }))
   assert.equal(requests.length, 2)
   assert.ok(container.textContent?.includes('正文'))
+  assert.ok(container.textContent?.includes('资料.txt'))
   assert.equal(container.textContent?.includes('思考'), false)
 })

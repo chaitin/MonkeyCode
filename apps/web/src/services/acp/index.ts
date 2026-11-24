@@ -37,7 +37,8 @@ let goalModeSupported = false
 export const supportsGoalMode = () => goalModeSupported
 let messageQuotesSupported = false
 let multipleMessageQuotesSupported = false
-export const supportsMessageQuotes = (count = 1) => messageQuotesSupported && (count <= 1 || multipleMessageQuotesSupported) && Boolean(connection && !connection.signal.aborted)
+let quoteFilesSupported = false
+export const supportsMessageQuotes = (count = 1, files = false) => messageQuotesSupported && (!files || quoteFilesSupported) && (count <= 1 || multipleMessageQuotesSupported) && Boolean(connection && !connection.signal.aborted)
 const connectionListeners = new Set<(connected: boolean) => void>()
 /** 到运行时的连接建立（true）或断开（false）；能力的 MCP 客户端跟着它重连 */
 export function onConnection(listener: (connected: boolean) => void): () => void { connectionListeners.add(listener); return () => { connectionListeners.delete(listener) } }
@@ -375,10 +376,11 @@ export function connect(): Promise<acp.ClientContext> {
       })
       connection = conn
       const connectedAgent = withTimeouts(conn.agent, opened.endpoint?.target?.transport === 'relay')
-      const quoteSupport = initialized.agentCapabilities?._meta?.messageQuotes as { version?: number; multiple?: boolean } | undefined
+      const quoteSupport = initialized.agentCapabilities?._meta?.messageQuotes as { version?: number; multiple?: boolean; attachments?: boolean; fileVersions?: number } | undefined
       browserAnnotationsSupported = (initialized.agentCapabilities?._meta?.browserAnnotations as { version?: number } | undefined)?.version === 1
       messageQuotesSupported = quoteSupport?.version === 1
       multipleMessageQuotesSupported = quoteSupport?.multiple === true
+      quoteFilesSupported = quoteSupport?.attachments === true && quoteSupport.fileVersions === 1
       goalModeSupported = (initialized.agentCapabilities?._meta?.goalMode as { version?: number } | undefined)?.version === 1
       agentContext = connectedAgent
       attachOperations(connectedAgent, opened.endpoint?.target, initialized.agentCapabilities?._meta?.operations,
@@ -416,6 +418,7 @@ export function disconnect(): void {
   browserAnnotationsSupported = false
   messageQuotesSupported = false
   multipleMessageQuotesSupported = false
+  quoteFilesSupported = false
   clientTerminals.detach()
   generation++
   clientOperations.detach()

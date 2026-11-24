@@ -220,6 +220,7 @@ func migrateToolFilter(filter ToolFilter) ToolFilter {
 
 // Part 是消息里的一段：text / thought / tool_call / file / compaction / error / history_notice / canvas_node。
 type Part struct {
+	OriginalSHA256    string             `json:"originalSha256,omitempty"`
 	BrowserAnnotation *BrowserAnnotation `json:"browserAnnotation,omitempty"`
 	Type              string             `json:"type"`
 	Text              *string            `json:"text,omitempty"`

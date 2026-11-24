@@ -375,6 +375,7 @@ export const MONKEYAI_METHODS = {
   sessionDeliveryResult: request<{ sessionId: string; deliveryId: string; status: 'dispatched' | 'skipped' | 'failed'; reason?: string }>('_monkeyai/session/delivery/result', '确认原始发起连接的一次性展示结果，不重放打开动作', shape({ ...session, deliveryId: 'string', status: ['dispatched', 'skipped', 'failed'], reason: 'string?' })),
   sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string; messageId?: string; direction?: HistoryDirection }>('_monkeyai/session/messages', '按记录边界游标读一页会话历史，可向前或向后', shape({ ...session, limit: 'number?', cursor: 'string?', messageId: 'string?', direction: 'string?' })),
   sessionQueue: request<SessionQueueRequest>('_monkeyai/session/queue', '读取和操作会话待发送列表', queueParams),
+  sessionQuoteFileCheck: request('_monkeyai/session/quote-files/check', '检查引用原附件的版本，不接受客户端路径', shape({ ...session, quotes: 'array' })),
   sessionOutline: request<{ sessionId: string }>('_monkeyai/session/outline', '整个会话的用户轮次，供对话大纲列出并定位到某一轮', shape(session)),
   sessionStateGet: request<{ sessionId: string }>('_monkeyai/session/state/get', '读取文件、任务、计划及资源选择的大状态字段', shape(session)),
   sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),

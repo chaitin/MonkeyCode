@@ -29,6 +29,7 @@ export interface ComposerHandle {
 }
 
 export interface ComposerProps {
+  checkQuoteVersions?(quotes: readonly MessageQuote[]): Promise<{messageId:string; index:number; name:string; status:'changed'|'unverified'; sha256:string}[]>
   ref?: Ref<ComposerHandle>
   draftKey: string
   /** 已有会话的 id：编辑待发送消息时附件在会话工作区里，缩略图要经会话读取 */
@@ -40,7 +41,8 @@ export interface ComposerProps {
   onAnnotationEdit?(target: BrowserTarget, id: string, itemId: string): void
   quotesAvailable?: boolean
   multipleQuotesAvailable?: boolean
-  quoteControl?(quote: MessageQuote, remove: () => void): ReactNode
+  quoteFilesAvailable?: boolean
+  quoteControl?(quote: MessageQuote, remove: () => void, removeFile: (index: number) => void): ReactNode
   prepareQuoteSend?(draft: ComposerDraft): Promise<(accepted: boolean) => Promise<void>>
   goalControl?: { available: boolean; executing?: boolean; goal?: SessionGoal | null; onAction?(action: SessionGoalRequest['action'], objective?: string): Promise<void> }
   modelControl: ReactNode

@@ -254,6 +254,10 @@ var methodFields = map[string][]fieldRule{
 		{Key: "quotes", Type: "array", Optional: true},
 		{Key: "_meta", Type: "object", Optional: true},
 	},
+	"_monkeyai/session/quote-files/check": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "quotes", Type: "array"},
+	},
 	"_monkeyai/session/outline": {
 		{Key: "sessionId", Type: "string"},
 	},

@@ -120,7 +120,15 @@ func stageAttachments(workspace string, files []AttachmentSource) (*staged, erro
 			sourceName = name
 		}
 		filename := storageName(sourceName, index)
-		if err := copyAttachment(filepath.Join(batch, filename), file); err != nil {
+		original := filepath.Join(batch, filename)
+		digest, err := copyAttachment(original, file)
+		if err != nil {
+			result.discard()
+			return nil, err
+		}
+		// 摘要进入源消息持久路径，只重命名刚写完的文件；不另外保存一份。
+		filename = "sha256-" + digest + "-" + filename
+		if err := os.Rename(original, filepath.Join(batch, filename)); err != nil {
 			result.discard()
 			return nil, err
 		}
@@ -129,42 +137,41 @@ func stageAttachments(workspace string, files []AttachmentSource) (*staged, erro
 	return result, nil
 }
 
-func copyAttachment(destination string, source AttachmentSource) error {
+func copyAttachment(destination string, source AttachmentSource) (string, error) {
 	reader := source.Reader
 	if reader == nil {
 		file, err := os.Open(source.Path)
 		if err != nil {
-			return errors.New("attachment_unavailable: " + source.Name)
+			return "", errors.New("attachment_unavailable: " + source.Name)
 		}
 		defer file.Close()
 		info, err := file.Stat()
 		if err != nil || !info.Mode().IsRegular() {
-			return errors.New("attachment_not_file: " + source.Name)
+			return "", errors.New("attachment_not_file: " + source.Name)
 		}
 		reader = file
 	}
 	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer file.Close()
-	writer := io.Writer(file)
 	hash := sha256.New()
 	if source.Reader != nil {
 		reader = io.LimitReader(reader, source.Size+1)
-		writer = io.MultiWriter(file, hash)
 	}
-	n, err := io.Copy(writer, reader)
+	n, err := io.Copy(io.MultiWriter(file, hash), reader)
 	if err != nil {
-		return errors.New("attachment_copy_failed: " + source.Name)
+		return "", errors.New("attachment_copy_failed: " + source.Name)
 	}
-	if source.Reader != nil && (n != source.Size || hex.EncodeToString(hash.Sum(nil)) != source.SHA256) {
-		return errors.New("upload_digest_mismatch")
+	digest := hex.EncodeToString(hash.Sum(nil))
+	if source.Reader != nil && (n != source.Size || digest != source.SHA256) {
+		return "", errors.New("upload_digest_mismatch")
 	}
 	if err := file.Sync(); err != nil {
-		return err
+		return "", err
 	}
-	return file.Close()
+	return digest, file.Close()
 }
 
 // discardQueuedAttachments 只回收队列独占的未发送副本。

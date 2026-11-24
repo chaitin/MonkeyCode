@@ -1020,6 +1020,22 @@
       }
     },
     {
+      "name": "_monkeyai/session/quote-files/check",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "检查引用原附件的版本，不接受客户端路径",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "quotes": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/session/outline",
       "direction": "client→runtime",
       "kind": "request",
