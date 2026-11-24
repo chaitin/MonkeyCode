@@ -188,7 +188,7 @@ function loadModule(path, dependencies = {}, hostProcess = process) {
 
 // 用替身 child_process.spawn 驱动真实的 runtime.ts：崩溃、ready 状态行、关 stdin、SIGTERM 与强杀都由测试触发。
 // 运行时的本机 HTTP 面 token 由 main 生成、随 init 行经 stdin 交过去，所以测试从替身收到的 init 行里读它。
-function fixture(t, { platform, machineId = '20000000-0000-4000-8000-000000000001', exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', writeLog = () => {}, activateBrowserRuntime = async () => undefined } = {}) {
+function fixture(t, { platform, machineId = '20000000-0000-4000-8000-000000000001', retained = [], scheduleDB = () => false, exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', writeLog = () => {}, activateBrowserRuntime = async () => undefined } = {}) {
   let account = { id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' }
   const children = [], handlers = new Map(), logged = [], capability = { requests: [], connects: [], answer: async () => ({}) }
   let accountChanged = () => {}
@@ -198,11 +198,22 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
   let legacy = null
   const dropped = []
   class Child extends EventEmitter {
+    work = true
+    scopes = false
+    acknowledge(cmd) { this.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'desktopScope', seq: cmd.seq, work: !!cmd.token || this.work }) + '\n')) }
     stdout = new EventEmitter()
     stderr = new EventEmitter()
     stdin = {
       lines: [], ended: false,
-      write(data) { this.lines.push(String(data)); return true },
+      write: data => {
+        this.stdin.lines.push(String(data))
+        const cmd = JSON.parse(data)
+        if (cmd.type === 'desktopScope') {
+          if (this.scopes) queueMicrotask(() => this.acknowledge(cmd))
+          else this.waiting = cmd
+        }
+        return true
+      },
       // 真实 Go runtime 收到 EOF 会退出；Windows 只走这条停止路径。
       end: () => {
         this.stdin.ended = true
@@ -220,7 +231,11 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
       return true
     }
     /** stdout 上的 ready 状态行；port 为 null 时不带端口 */
-    ready(port = 52011, extra = {}) { this.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'ready', version: '0.1.0', ...(port === null ? {} : { port }), ...extra }) + '\n')) }
+    ready(port = 52011, extra = {}) {
+      this.scopes = !!extra.desktopScopes
+      this.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'ready', version: '0.1.0', ...(port === null ? {} : { port }), ...extra }) + '\n'))
+      if (this.scopes && this.waiting) this.acknowledge(this.waiting)
+    }
     crash(code = 1) { if (this.exitCode !== null) return; this.exitCode = code; this.emit('exit', code) }
     get init() { return JSON.parse(this.stdin.lines[0]) }
   }
@@ -235,7 +250,7 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
   }
   const childProcess = { spawn: (bin, args, options) => { const child = new Child(); child.bin = bin; child.args = args; child.options = options; children.push(child); return child } }
   const accounts = {
-    currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
+    currentAccount: () => account, loggedInAccounts: () => [...new Map([...retained, account].filter(Boolean).map(a => [a.id,a])).values()], profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
     legacyCredentials: () => legacy, dropLegacyCredentials: id => dropped.push(id),
     setAccountChangeListener: fn => { accountChanged = fn }, setBeforeAccountUpdate: fn => { beforeAccountUpdate = fn }, setLogoutHook: fn => { logoutHook = fn }, setReloadCredentialsHook: fn => { reloadHook = fn },
   }
@@ -249,14 +264,104 @@ function fixture(t, { platform, machineId = '20000000-0000-4000-8000-00000000000
   }
   const hostProcess = Object.create(process)
   Object.defineProperty(hostProcess, 'platform', { value: platform })
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => machineId, readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './server-addresses': { resolutionEnv: async () => ({}) }, './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => machineId, readPrefs: () => ({}) }, 'node:child_process': childProcess, 'node:fs': { existsSync: scheduleDB }, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './server-addresses': { resolutionEnv: async () => ({}) }, './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
   t.after(() => { for (const child of children) child.crash(0) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   const invoke = (channel, ...args) => handlers.get(channel)({ sender: webContents, senderFrame: webContents.mainFrame }, ...args)
   const endpoint = () => invoke('runtime:endpoint')
   const beforeQuit = () => { const event = { prevented: false, preventDefault() { this.prevented = true } }; appEvents.get('before-quit')(event); return event }
-  return { runtime, children, endpoint, invoke, logged, capability, quits, beforeQuit, dropped, electron, hostProcess, beforeAccountUpdate: id => beforeAccountUpdate(id), setLegacy: value => { legacy = value }, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next }, switchAccount: next => { account = next; accountChanged() }, webContents }
+  return { runtime, children, endpoint, invoke, logged, capability, quits, beforeQuit, dropped, electron, hostProcess, beforeAccountUpdate: id => beforeAccountUpdate(id), setLegacy: value => { legacy = value }, logoutHook: (...args) => logoutHook(...args), account: () => account, reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next }, switchAccount: next => { account = next; accountChanged() }, webContents }
 }
+
+const otherUser = '00000000-0000-4000-8000-000000000020'
+const otherAccount = { id: otherUser, user: { id: otherUser }, server: { kind: 'private', url: 'https://other.invalid' } }
+
+test('切换保留两账号的任务；切回原进程颁发新凭据，退出收掉两个进程', async (t, platform) => {
+  const retained = []
+  const f = fixture(t,{platform,retained}), a = f.account()
+  retained.push(a,otherAccount)
+  await f.runtime.syncRuntimeToAccount(); const [first] = f.children; first.ready(52011,{desktopScopes:true})
+  const initial = await f.endpoint()
+  f.switchAccount(otherAccount); await f.runtime.syncRuntimeToAccount()
+  const second = f.children[1]; second.ready(52012,{desktopScopes:true})
+  assert.equal(first.stdin.ended,false); assert.equal(JSON.parse(first.stdin.lines.at(-1)).token,'')
+  assert.equal(second.init.userId,otherUser); assert.equal((await f.endpoint()).token,second.init.token)
+  f.switchAccount(a); await f.runtime.syncRuntimeToAccount()
+  const again = await f.endpoint(); assert.equal(again.httpBase,initial.httpBase); assert.notEqual(again.token,initial.token)
+  assert.equal(f.children.length,2); assert.equal(second.stdin.ended,false)
+  assert.equal(f.beforeQuit().prevented,true); await settle()
+  assert.ok(f.children.every(child => child.exitCode === 0)); assert.deepEqual(f.quits,[true])
+})
+
+test('切号撤权无应答时，强杀超时不算退出；重试和迟到回执都不能越过权限检查', async (t, platform) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const retained = [], f = fixture(t, { platform, retained, exitOnStop: false })
+  retained.push(f.account()); await f.runtime.syncRuntimeToAccount()
+  const [old] = f.children; old.ready(52011, { desktopScopes: true }); await f.endpoint()
+  old.acknowledge = () => {}; f.switchAccount(otherAccount); await settle()
+  const denied = assert.rejects(f.endpoint(), /runtime_not_ready/)
+  t.mock.timers.tick(1999); await settle(); assert.equal(old.stdin.ended, false)
+  t.mock.timers.tick(1); await settle(); assert.equal(old.stdin.ended, true)
+  t.mock.timers.tick(1000); await settle(); assert.equal(old.killed.at(-1), 'SIGKILL')
+  t.mock.timers.tick(3000); await denied
+  old.emit('error', new Error('kill failed')); old.ready(52014, { desktopScopes: true })
+  old.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'desktopScope', seq: 1, work: true }) + '\n'))
+  await assert.rejects(f.endpoint(), /runtime_not_ready/); assert.equal(f.children.length, 1)
+  f.switchAccount(retained[0]); await assert.rejects(f.endpoint(), /runtime_not_ready/)
+  f.switchAccount(otherAccount); await assert.rejects(f.endpoint(), /runtime_not_ready/)
+  old.crash(0); await settle(); assert.equal(f.children.length, 2)
+  const b = f.children[1]; b.ready(52012); assert.equal((await f.endpoint()).token, b.init.token)
+})
+
+test('启动超期后退出客户端，迟到的退出不会重新拉起任何账号', async (t, platform) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const f = fixture(t, { platform, exitOnStop: false }); await f.runtime.syncRuntimeToAccount()
+  t.mock.timers.tick(90_000); await settle(); f.beforeQuit()
+  t.mock.timers.tick(10_000); await settle(); t.mock.timers.tick(3000); await settle()
+  f.children[0].crash(0); t.mock.timers.tick(100_000); await settle(); assert.equal(f.children.length, 1)
+})
+
+test('冷启动恢复非当前账号；后台崩溃重试，确认空闲后不反复拉起', async (t, platform) => {
+  t.mock.timers.enable({apis:['setTimeout','Date']})
+  const f = fixture(t,{platform,retained:[otherAccount],scheduleDB:path => path.includes(otherUser)})
+  await f.runtime.syncRuntimeToAccount()
+  const [front,back] = f.children; assert.equal(back.init.scheduleBackground,true)
+  assert.equal(back.init.serverUrl,otherAccount.server.url); assert.equal(back.init.userId,otherUser)
+  back.ready(52012,{desktopScopes:true}); front.ready(52011,{desktopScopes:true})
+  assert.equal((await f.endpoint()).token,front.init.token)
+  back.crash(); t.mock.timers.tick(1000); await settle();assert.equal(f.children.length,3)
+  const retry = f.children[2]; retry.stdout.emit('data',Buffer.from('{"event":"scheduleIdle"}\n')); retry.crash(0)
+  t.mock.timers.tick(60_000); await f.runtime.syncRuntimeToAccount(); assert.equal(f.children.length,3)
+})
+
+test('移除后台账号只停止其进程，旧账号退出不能向新账号发撤销请求', async (t, platform) => {
+  const retained = []; const f = fixture(t,{platform,retained}); const a=f.account(); retained.push(a)
+  await f.runtime.syncRuntimeToAccount();const first=f.children[0]; first.ready(52011,{desktopScopes:true})
+  f.switchAccount(otherAccount);await f.runtime.syncRuntimeToAccount(); const second=f.children[1];second.ready(52012,{desktopScopes:true})
+  await f.beforeAccountUpdate(a.id);assert.equal(first.stdin.ended,true)
+  assert.equal(await f.logoutHook(a.id),false);assert.equal(second.stdin.ended,false)
+  assert.equal(f.capability.requests.some(r=>r.method.includes('/auth/logout')),false)
+})
+
+test('A 正在退出时切到 B，撤销请求不跟随窗口', async (t, platform) => {
+  const retained=[]; const f=fixture(t,{platform,retained}); retained.push(f.account())
+  await f.runtime.syncRuntimeToAccount();const first=f.children[0];first.ready(52011,{desktopScopes:true})
+  let release
+  f.capability.answer = method => method.endsWith('/logout/prepare') ? new Promise(resolve => { release=resolve }) : Promise.resolve({})
+  const revoking=f.logoutHook(userId); await settle()
+  f.switchAccount(otherAccount); await f.runtime.syncRuntimeToAccount();const second=f.children[1];second.ready(52012,{desktopScopes:true})
+  release({});assert.equal(await revoking,false);assert.equal(first.stdin.ended,true);assert.equal(second.stdin.ended,false)
+  assert.equal(f.capability.requests.some(r=>r.method.endsWith('/auth/logout')),false)
+})
+
+test('切换时尚未就绪的调度进程继续握手，不重启执行环境', async (t, platform) => {
+  const retained=[]; const f=fixture(t,{platform,retained,scheduleDB:()=>true}); retained.push(f.account())
+  await f.runtime.syncRuntimeToAccount(); const first=f.children[0]
+  f.switchAccount(otherAccount); await settle(); assert.equal(f.children[1].init.userId, otherUser)
+  first.ready(52011,{desktopScopes:true}); await f.runtime.syncRuntimeToAccount()
+  assert.equal(first.stdin.ended,false);assert.equal(f.children.length,2)
+  await f.runtime.stopRuntime()
+})
 
 // 执行真实 SDK 的 quitAndInstall、安装参数与退出钩子；Electron 生命周期与进程启动使用替身。
 function updaterFixture(t, f) {
@@ -354,6 +459,47 @@ test('unexpected exits back off exponentially, ready resets the schedule, and wa
   assert.equal(f.runtime.runtimeFailed(), false)
 })
 
+test('窗口没有重连请求也会重启前台账号，重复通知不多启动一次', async (t, platform) => {
+  t.mock.timers.enable({ apis: ['setTimeout','Date'] })
+  const f = fixture(t,{platform})
+  await f.runtime.syncRuntimeToAccount(); f.children[0].ready(); f.children[0].crash()
+  t.mock.timers.tick(999); await settle(); assert.equal(f.children.length,1)
+  t.mock.timers.tick(1); await settle(); assert.equal(f.children.length,2)
+  assert.equal(f.children[1].init.userId,userId); f.children[1].ready(); await f.endpoint()
+  t.mock.timers.tick(RESTART_COOLDOWN_MS); await settle(); assert.equal(f.children.length,2)
+  await f.runtime.stopRuntime()
+})
+
+test('A 的连接正在等待重试时，切到 B 无需等 A 的一秒倒计时', async (t, platform) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const retained = [], f = fixture(t, { platform, retained, scheduleDB: path => path.includes(userId) })
+  retained.push(f.account())
+  await f.runtime.syncRuntimeToAccount(); f.children[0].ready(); f.children[0].crash()
+  const waiting = assert.rejects(f.endpoint(), /device_target_changed|no_active_account/)
+  await settle(); f.switchAccount(otherAccount); await settle()
+  const b = f.children[1]; assert.equal(b.init.userId, otherUser); b.ready()
+  await waiting
+  t.mock.timers.tick(1000); await settle(); assert.equal(f.children[2].init.scheduleBackground,true)
+  await f.runtime.stopRuntime()
+})
+
+test('A 连续启动失败不阻塞 B，A 到期后在后台独立恢复', async (t, platform) => {
+  t.mock.timers.enable({ apis: ['setTimeout','Date'] })
+  const retained = [], f=fixture(t,{platform,retained,scheduleDB:path=>path.includes(userId)})
+  retained.push(f.account()); await f.runtime.syncRuntimeToAccount()
+  for (let n=0;n<RESTART_FAILURE_LIMIT;n++) {
+    f.children[n].crash()
+    if(n+1<RESTART_FAILURE_LIMIT){t.mock.timers.tick(1000*2**n);await settle()}
+  }
+  assert.equal(f.runtime.runtimeFailed(),true)
+  f.switchAccount(otherAccount);await settle();const b=f.children.at(-1)
+  assert.equal(b.init.userId,otherUser);assert.equal(f.runtime.runtimeFailed(),false);b.ready()
+  t.mock.timers.tick(RESTART_COOLDOWN_MS-1);await settle();assert.equal(f.children.at(-1),b)
+  t.mock.timers.tick(1);await settle();const a=f.children.at(-1)
+  assert.equal(a.init.userId,userId);assert.equal(a.init.scheduleBackground,true);assert.equal(b.stdin.ended,false)
+  await f.runtime.stopRuntime()
+})
+
 test('five consecutive failures trip the circuit: connections fail with runtime_failed until the cooldown ends', async (t, platform) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const f = fixture(t, { platform })
@@ -442,6 +588,19 @@ test('the runtime is launched as `monkeyai-runtime serve` with the init line on 
   assert.equal(child.stdin.lines.length, 1)
 })
 
+test('前台启动超过 90 秒后自动恢复，迟到的就绪消息不能重新绑定窗口', async (t, platform) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const f = fixture(t, { platform })
+  await f.runtime.syncRuntimeToAccount(); const [old] = f.children
+  t.mock.timers.tick(89_999); assert.equal(old.stdin.ended, false)
+  t.mock.timers.tick(1); old.ready(); await settle()
+  assert.equal(old.stdin.ended, true); assert.equal(f.capability.connects.length, 0)
+  t.mock.timers.tick(1_000); await settle(); assert.equal(f.children.length, 2)
+  f.children[1].ready(); assert.equal((await f.endpoint()).token, f.children[1].init.token)
+  await f.runtime.stopRuntime(); t.mock.timers.tick(100_000); await settle()
+  assert.equal(f.children.length, 2)
+})
+
 test('桌面独立记录一次仍在等待 ready 的 PID 和 stderr 静默时长', async (t, platform) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const logs = []
@@ -451,8 +610,8 @@ test('桌面独立记录一次仍在等待 ready 的 PID 和 stderr 静默时长
   t.mock.timers.tick(1000)
   child.stderr.emit('data', Buffer.from('private fixture data'))
   t.mock.timers.tick(19_000)
-  child.ready()
-  t.mock.timers.tick(20_000)
+  t.mock.timers.tick(69_999); child.ready()
+  t.mock.timers.tick(90_000)
   assert.deepEqual(logs.filter(([level]) => level === 'warn'), [
     ['warn', 'main', 'runtime waiting for ready pid=4000 elapsed_ms=20000 stderr_idle_ms=19000'],
   ])
@@ -520,6 +679,7 @@ test('a runtime that cannot be spawned counts as an exit, and a missing binary i
   await f.runtime.syncRuntimeToAccount()
   const pending = f.endpoint()
   await settle()
+  f.children[0].pid = undefined // spawn 失败的 ChildProcess 没有操作系统 PID
   f.children[0].emit('error', new Error('spawn ENOENT'))
   await assert.rejects(pending, error => error.message === 'runtime_exited')
   assert.equal(f.runtime.runtimeStatus(), 'exited')

@@ -74,6 +74,7 @@ type Options struct {
 
 // Server 是正在监听的本机 HTTP 面。
 type Server struct {
+	scope           atomic.Pointer[desktopScope]
 	cancel          context.CancelFunc
 	Port            int
 	server          *http.Server
@@ -82,6 +83,31 @@ type Server struct {
 	previewRequests atomic.Uint64
 	closing         sync.Once
 	done            chan struct{}
+}
+
+type desktopScope struct {
+	token  string
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+type localConnKey struct{}
+
+// Keep the internal knowledge gateway alive, but invalidate the old window's bearer,
+// in-flight HTTP requests, terminals and already authenticated ACP sockets.
+func (s *Server) SetDesktopToken(token string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	next := &desktopScope{token, ctx, cancel}
+	old := s.scope.Swap(next)
+	if old != nil {
+		old.cancel()
+		s.conns.Range(func(key, value any) bool {
+			if value == old {
+				_ = key.(*websocket.Conn).CloseNow()
+			}
+			return true
+		})
+	}
 }
 
 // Start 开始监听；起不来就是 runtime 启动失败。
@@ -96,6 +122,7 @@ func Start(opts Options) (*Server, error) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	lifetime, cancel := context.WithCancel(context.Background())
 	s := &Server{Port: port, listener: listener, done: make(chan struct{}), cancel: cancel}
+	s.SetDesktopToken(opts.Token)
 	h := &handler{opts: opts, host: "127.0.0.1:" + strconv.Itoa(port), server: s}
 	if h.opts.MaxFrameBytes <= 0 {
 		h.opts.MaxFrameBytes = defaultMaxFrame
@@ -104,7 +131,12 @@ func Start(opts Options) (*Server, error) {
 	for _, origin := range opts.Origins {
 		h.origins[origin] = struct{}{}
 	}
-	s.server = &http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second, BaseContext: func(net.Listener) context.Context { return lifetime }}
+	s.server = &http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return lifetime },
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			return context.WithValue(ctx, localConnKey{}, c)
+		},
+	}
 	go func() {
 		defer close(s.done)
 		if err := s.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) && opts.Log != nil {
@@ -118,6 +150,7 @@ func Start(opts Options) (*Server, error) {
 // 串起来就吃光了 9 秒的退出预算，会话落盘与引擎收尾就来不及做）。页面与能力进程把断开当作重连信号，不需要握手。
 func (s *Server) Close() {
 	s.closing.Do(func() {
+		s.scope.Load().cancel()
 		s.cancel()
 		s.conns.Range(func(key, _ any) bool {
 			_ = key.(*websocket.Conn).CloseNow()
@@ -133,6 +166,7 @@ func (s *Server) Close() {
 }
 
 type handler struct {
+	scope   *desktopScope
 	opts    Options
 	host    string
 	origins map[string]struct{}
@@ -155,6 +189,31 @@ func (h *handler) screen(r *http.Request) int {
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	gen := h.server.scope.Load()
+	if r.URL.Path != "/knowledge/mcp" || r.Header.Get("Origin") != "" {
+		if gen.token == "" {
+			reply(w, http.StatusUnauthorized, nil)
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		c, _ := ctx.Value(localConnKey{}).(net.Conn)
+		stop := context.AfterFunc(gen.ctx, func() {
+			cancel()
+			// ServeContent 和反向代理可能正阻塞在一次写入；取消上下文不足以停止传输。
+			if c != nil {
+				_ = c.Close()
+			}
+		})
+		defer func() { stop(); cancel() }()
+		r = r.WithContext(ctx)
+	}
+	local := *h
+	local.scope = gen
+	local.opts.Token = gen.token
+	local.serveScoped(w, r)
+}
+
+func (h *handler) serveScoped(w http.ResponseWriter, r *http.Request) {
 	if isUpgrade(r) {
 		h.upgrade(w, r)
 		return
@@ -271,7 +330,12 @@ func (h *handler) upgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(h.opts.MaxFrameBytes)
-	h.server.conns.Store(conn, struct{}{})
+	h.server.conns.Store(conn, h.scope)
+	if h.scope.ctx.Err() != nil {
+		h.server.Forget(conn)
+		_ = conn.CloseNow()
+		return
+	}
 	if h.opts.ACP != nil {
 		h.opts.ACP(conn, r.Header.Get("Origin") != "")
 	}

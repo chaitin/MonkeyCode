@@ -101,9 +101,18 @@ func segments(path string) []string {
 }
 
 func (f *WorkspaceFiles) sign(sessionID string, expires int64) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	mac := hmac.New(sha256.New, f.secret)
 	mac.Write([]byte(sessionID + "\n" + strconv.FormatInt(expires, 10)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))[:32]
+}
+
+// Invalidate links issued to the previous desktop window without dropping the account's pages.
+func (f *WorkspaceFiles) RotateSigningKey() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, _ = rand.Read(f.secret)
 }
 
 // Link 是会话工作区内一个文件的地址（不含 httpBase）；没给 ttl 时默认 12 小时，给了就夹在 1 秒到 24 小时之间。

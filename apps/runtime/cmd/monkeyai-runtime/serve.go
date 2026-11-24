@@ -6,12 +6,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
-	"io"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/host"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/profilelock"
+	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
 	"github.com/chaitin/MonkeyAI/runtime/internal/serverhttp"
 	"github.com/coder/websocket"
 )
@@ -63,7 +65,8 @@ func serve(args []string) int {
 		return 2
 	}
 	logf("startup: waiting for desktop init pid=%d", os.Getpid())
-	boot, err := host.ReadInit(os.Stdin)
+	reader := host.NewReader(os.Stdin)
+	boot, err := host.ReadBufferedInit(reader)
 	if err != nil {
 		logf("%v", err)
 		return 2
@@ -88,22 +91,60 @@ func serve(args []string) int {
 		return 1
 	}
 	defer lock.Release()
-	// 捕获本次输入句柄；测试或宿主后续切换全局 stdin 不改变本次进程生命周期。
-	stdin := os.Stdin
+	if boot.ScheduleBackground {
+		owner, _ := json.Marshal([]string{boot.ServerURL, boot.UserID, boot.MachineID})
+		work, err := schedule.BackgroundNeeded(filepath.Join(*profileDir, "runtime"), string(owner))
+		if err != nil {
+			logf("background schedule probe: %v", err)
+			return 1
+		}
+		if !work {
+			emit("scheduleIdle", nil)
+			return 0
+		}
+	}
+	commands := make(chan desktopCommand, 4)
 	go func() {
-		_, _ = io.Copy(io.Discard, stdin)
-		cancel()
+		defer cancel()
+		for {
+			line, err := host.ReadLine(reader)
+			if err != nil {
+				return
+			}
+			var cmd desktopCommand
+			if boot.DesktopScopes && json.Unmarshal(line, &cmd) == nil && cmd.Type == "desktopScope" && (cmd.Token == "" || len(cmd.Token) == 43) {
+				select {
+				case commands <- cmd:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
 	}()
 	opts := app.Options{MachineID: boot.MachineID, Device: boot.Device, ProfileDir: *profileDir, EngineBin: *engineBin,
 		PermissionMode: *permissionMode, ServerURL: boot.ServerURL, UserID: boot.UserID, DeviceName: boot.DeviceName,
 		ClientVersion: boot.ClientVersion, Platform: boot.Platform, DataKey: dataKey, Credentials: boot.Credentials,
 		Log: func(line string) { logf("%s", line) }}
 	return runRuntime(ctx, opts, boot.Token, boot.WebOrigin, func(a *app.App, port int) error {
+		if boot.DesktopScopes {
+			emit("ready", map[string]any{"port": port, "desktopScopes": true, "version": app.Version, "credentials": a.CredentialsHandoff()})
+			return nil
+		}
 		return host.WriteReady(os.Stdout, app.Version, port, a.CredentialsHandoff())
-	}, nil)
+	}, nil, desktopControl{commands: commands, background: boot.ScheduleBackground})
 }
 
-func runRuntime(ctx context.Context, opts app.Options, token, origin string, ready func(*app.App, int) error, observe func(*app.App)) (code int) {
+type desktopCommand struct {
+	Type  string
+	Token string
+	Seq   int
+}
+type desktopControl struct {
+	commands   <-chan desktopCommand
+	background bool
+}
+
+func runRuntime(ctx context.Context, opts app.Options, token, origin string, ready func(*app.App, int) error, observe func(*app.App), managed ...desktopControl) (code int) {
 	stopTrace := watchRuntimeStartup()
 	defer stopTrace()
 	logf("startup: configuring server certificates")
@@ -167,6 +208,13 @@ func runRuntime(ctx context.Context, opts app.Options, token, origin string, rea
 	}
 	a.AttachHTTP("http://127.0.0.1:"+strconv.Itoa(server.Port), files)
 	a.EnableTerminalHTTP()
+	var control desktopControl
+	if len(managed) > 0 {
+		control = managed[0]
+	}
+	if control.background {
+		server.SetDesktopToken("")
+	}
 	logf("http listening on 127.0.0.1:%d", server.Port)
 	logf("startup: reporting ready")
 	if err := ready(a, server.Port); err != nil {
@@ -179,11 +227,24 @@ func runRuntime(ctx context.Context, opts app.Options, token, origin string, rea
 	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	idleSent := false
+	seq := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return 0
+		case cmd := <-control.commands:
+			files.RotateSigningKey()
+			server.SetDesktopToken(cmd.Token)
+			control.background = cmd.Token == ""
+			seq = cmd.Seq
+			idleSent = false
+			emit("desktopScope", map[string]any{"seq": seq, "work": !control.background || a.BackgroundSchedules()})
 		case <-ticker.C:
+			if control.background && !idleSent && !a.BackgroundSchedules() {
+				idleSent = true
+				emit("scheduleIdle", map[string]any{"seq": seq})
+			}
 			if observe != nil {
 				observe(a)
 			}

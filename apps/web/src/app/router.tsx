@@ -4,12 +4,11 @@
  * [POS]: app 的路由装配层；账号切换时重置会话和项目，再连接对应运行时；知识库路由仅访问账号代理，不初始化会话执行连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { AppShell } from './shell/AppShell'
 import { useAuth } from '@/entities/account/store'
-import { useSessions } from '@/features/sessions/store'
-import { useProjects } from '@/features/projects/store'
+import { AccountWorkspace } from './AccountWorkspace'
 import { SETTINGS_SECTIONS } from '@/features/settings/sections'
 import { HomePage } from '@/pages/HomePage'
 import { LoginPage } from '@/pages/LoginPage'
@@ -28,24 +27,6 @@ function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation()
   if (status !== 'authenticated') return <Navigate to="/login" replace state={{ from: location.pathname }} />
   return children
-}
-
-// 登录后的公共层：按当前账号连接运行时。账号一变，主进程会重启运行时，前端这边重建连接和会话列表。
-// 每个工作台页面维护自己的执行连接，设备配置沿用该连接。
-function Authed() {
-  const accountId = useAuth((s) => s.account?.id)
-  const serverUrl = useAuth((s) => s.account?.server.url)
-  useEffect(() => {
-    const store = useSessions.getState()
-    store.reset()
-    useProjects.getState().reset()
-    void store.init(accountId && serverUrl ? { accountId, serverUrl } : undefined)
-    return () => {
-      store.reset()
-      useProjects.getState().reset()
-    }
-  }, [accountId, serverUrl])
-  return <Outlet key={`${accountId}:${serverUrl}`} />
 }
 
 // 已登录时进登录页会被弹回工作台；带 ?add=1 是设置里的"添加账号"，允许进入。
@@ -93,7 +74,7 @@ export const router = createBrowserRouter([
     errorElement: <RouteErrorPage />,
     element: (
       <RequireAuth>
-        <Authed />
+        <AccountWorkspace><Outlet /></AccountWorkspace>
       </RequireAuth>
     ),
     children: [

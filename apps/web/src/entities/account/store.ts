@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主账号接口和 Zustand。
- * [OUTPUT]: 提供账号状态投影、登录与按请求取消，临时授权链接直接交给本次调用方，不写入账号状态。
+ * [OUTPUT]: 提供账号状态投影与工作台交接代次；临时授权链接直接交给本次调用方。
  * [POS]: 账号实体的界面状态，凭据权威保留在宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,7 @@ interface AuthState {
   account: Account | null
   lastServer: ServerConfig | null
   accounts: AccountSummary[]
+  handoff: number
   hydrate(): Promise<void>
   login(server: ServerConfig, request?: LoginRequest): Promise<void>
   cancelLogin(requestId?: string): Promise<void>
@@ -33,36 +34,39 @@ const project = (s: HostAuthStatus) => ({
   lastServer: s.lastServer,
 })
 
-export const useAuth = create<AuthState>((set) => ({
-  status: 'unknown',
-  account: null,
-  lastServer: null,
-  accounts: [],
-  hydrate: async () => {
-    const [s, list] = await Promise.all([host.getAuthStatus(), host.listAccounts()])
-    set({ ...project(s), accounts: list.accounts })
-  },
-  login: async (server, request) => {
-    const s = await host.login(server, request)
-    const list = await host.listAccounts()
-    set({ ...project(s), accounts: list.accounts })
-  },
-  cancelLogin: requestId => host.cancelLogin(requestId),
-  logout: async () => {
-    const s = await host.logout()
-    set(project(s))
-  },
-  switchAccount: async (id, request) => {
-    const s = await host.switchAccount(id, request)
-    const list = await host.listAccounts()
-    set({ ...project(s), accounts: list.accounts })
-  },
-  removeAccount: async (id, options) => {
-    const list = await host.removeAccount(id, options)
-    const s = await host.getAuthStatus()
-    set({ ...project(s), accounts: list.accounts })
-  },
-}))
+export const useAuth = create<AuthState>((set) => {
+  const select = async (s: HostAuthStatus, explicitSwitch: boolean) => {
+    // 先换账号并遮住旧工作台。列表刷新不是撤权证明，也不应延迟交接提示。
+    set(prev => {
+      const changed = s.account && (prev.account || explicitSwitch)
+        && (prev.account?.id !== s.account.id || prev.account?.server.url !== s.account.server.url)
+      return { ...project(s), handoff: changed ? prev.handoff + 1 : prev.handoff }
+    })
+    // 切换已经生效，辅助列表读取失败不能让登录页把交接当作失败。
+    const list = await host.listAccounts().catch(() => null)
+    if (list) set(prev => prev.account === s.account ? { accounts: list.accounts } : prev)
+  }
+  return {
+    status: 'unknown',
+    account: null,
+    lastServer: null,
+    accounts: [],
+    handoff: 0,
+    hydrate: async () => {
+      const [s, list] = await Promise.all([host.getAuthStatus(), host.listAccounts()])
+      set({ ...project(s), accounts: list.accounts })
+    },
+    login: async (server, request) => select(await host.login(server, request), false),
+    cancelLogin: requestId => host.cancelLogin(requestId),
+    logout: async () => { set(project(await host.logout())) },
+    switchAccount: async (id, request) => select(await host.switchAccount(id, request), true),
+    removeAccount: async (id, options) => {
+      const list = await host.removeAccount(id, options)
+      const s = await host.getAuthStatus()
+      set({ ...project(s), accounts: list.accounts })
+    },
+  }
+})
 
 /** 账号在列表里的显示：用户名 + 服务器主机名 */
 export function accountLabel(a: Account): { name: string; host: string } {

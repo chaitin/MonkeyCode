@@ -50,6 +50,15 @@ func sameResources(saved *store.ResourcePreferences, raw string) bool {
 func (a *App) schedulesReady() bool {
 	return a.schedules != nil && a.identity != nil && a.identity.HasTokens() && a.logoutEpoch.Load()%2 == 0 && !a.isClosing()
 }
+
+// Desktop may release an inactive account only when it has no scheduled or in-flight work.
+func (a *App) BackgroundSchedules() bool {
+	if !a.schedulesReady() {
+		return false
+	}
+	work, err := a.schedules.HasWork()
+	return err != nil || work // A transient DB error is not an empty queue.
+}
 func (a *App) startSchedules() {
 	if a.identity == nil || a.opts.MachineID == "" || a.opts.DeploymentMode != remote.DesktopManaged {
 		return

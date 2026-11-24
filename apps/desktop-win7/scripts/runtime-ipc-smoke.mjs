@@ -20,7 +20,7 @@ const source = path => JSON.stringify(resolve(import.meta.dirname, path))
 const fixture = 'globalThis.__runtimeFixture'
 const stubs = new Map([
   [resolve(import.meta.dirname, '../../desktop/src/main/accounts.ts'), `
-    export const currentAccount=()=>${fixture}.account, profileDir=()=>${fixture}.directory, getDataKey=()=> 'test-key';
+    export const currentAccount=()=>${fixture}.account, loggedInAccounts=()=>[${fixture}.account].filter(Boolean), profileDir=()=>${fixture}.directory, getDataKey=()=> 'test-key';
     export const legacyCredentials=()=>null, dropLegacyCredentials=()=>{}, setAccountChangeListener=()=>{}, setBeforeAccountUpdate=()=>{}, setLogoutHook=()=>{}, setReloadCredentialsHook=()=>{};`],
   [resolve(import.meta.dirname, '../../desktop/src/main/prefs.ts'), `export const machineId=()=> '20000000-0000-4000-8000-000000000001',readPrefs=()=>({});`],
   [resolve(import.meta.dirname, '../../desktop/src/main/runtime-bin.ts'), `export const OHOS_BIN_DIR='/fixture/native',runtimeBin=()=> 'fixture-runtime',engineBin=()=> 'fixture-engine';`],
