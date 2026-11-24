@@ -966,7 +966,7 @@ function ComposerBody({
                   className="composer-send"
                   disabled={showStop ? controlsDisabled : !canSend}
                   aria-label={showStop ? stopLabel : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
-                  title={showStop ? stopLabel + (expanded ? '' : ' · Esc') : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
+                  title={showStop ? stopLabel + (expanded ? '' : ' · Esc') : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
                   onClick={showStop ? () => void stopAction!().catch(showError) : () => void submit()}
                 >
                   {showStop ? <span className="composer-stop-icon" aria-hidden="true" /> : !newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
