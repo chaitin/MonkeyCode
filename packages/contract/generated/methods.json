@@ -905,7 +905,7 @@
       "name": "_monkeyai/schedules/calendar",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "读取所选周的运行与预计安排",
+      "summary": "读取所选周的计划安排",
       "params": {
         "fields": {
           "start": {

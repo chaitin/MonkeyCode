@@ -1,99 +1,112 @@
 package schedule
 
-import "time"
+import (
+	"encoding/json"
+	"sort"
+	"time"
+)
 
 type Occurrence struct {
-	Plan       string      `json:"plan"`
-	Due        int64       `json:"due"`
-	Run        *Run        `json:"run,omitempty"`
-	PlanOnly   bool        `json:"planOnly,omitempty"`
-	Prompt     string      `json:"prompt,omitempty"`
-	Attachment *Attachment `json:"attachment,omitempty"`
+	Plan  string `json:"plan"`
+	Due   int64  `json:"due"`
+	RunID string `json:"runId,omitempty"`
 }
 
-// Calendar reads the actual week, not the capped history list. Only the scheduler's
-// own recurrence calculator projects future slots; no rows are inserted here.
+// Calendar returns plan slots, never executions. A visible receipt is only a shortcut
+// for finding that exact slot in plan detail, even outside the latest 100 records.
 func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) {
-	rows, err := s.db.Query("SELECT "+runCols+","+removedRun+" FROM runs WHERE due>=? AND due<? ORDER BY due,rowid", start, end)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Occurrence{}
-	type slot struct {
-		id  string
-		due int64
-	}
-	seen := map[slot]bool{}
-	for rows.Next() {
-		var removed bool
-		r, e := run(rows, &removed)
-		if e != nil {
-			return nil, e
-		}
-		if !removed {
-			event := Occurrence{Plan: r.Plan, Due: r.Due, Run: &r, Prompt: r.Spec.Prompt}
-			if len(r.Spec.Attachments) > 0 {
-				event.Attachment = &r.Spec.Attachments[0]
-			}
-			out = append(out, event)
-		}
-		if !r.Manual {
-			seen[slot{r.Plan, r.Due}] = true
-		}
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	if err = rows.Close(); err != nil {
-		return nil, err
-	}
 	plans, err := s.Plans()
 	if err != nil {
 		return nil, err
 	}
+	out := []Occurrence{}
 	for _, p := range plans {
-		if !p.Enabled || p.Next >= end {
-			continue
+		slots := map[int64]string{}
+		if err := s.pastSlots(p.ID, start, end, slots); err != nil {
+			return nil, err
 		}
-		if p.Next <= 0 {
-			// 老版本允许保存整个有效期都已过去的计划。仅展示有日期依据的排期，不生成回执。
-			if p.EndDate == "" || start > now.UnixMilli() {
-				continue
-			}
-			if p.StartDate == "" {
-				p.StartDate = p.EndDate
-			}
-			until := min(end, now.UnixMilli()+1)
-			next := p.nextOccurrence()
-			d := next(time.UnixMilli(start - 1))
-			if d.IsZero() || d.UnixMilli() >= until {
-				continue
-			}
-			// 有过定时运行（包括已移除的记录）时，以真实历史为准，不从现行规则倒推。
-			var hasHistory bool
-			if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM runs WHERE plan=? AND manual=0)", p.ID).Scan(&hasHistory); err != nil {
+		lower, until := max(start, p.Next), end
+		if p.Enabled && p.Next <= 0 && p.EndDate != "" {
+			// 老版本允许保存没有下次安排的过期计划；没有历史依据时只按明确的有效期还原。
+			var registered bool
+			if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM runs WHERE plan=? AND manual=0)", p.ID).Scan(&registered); err != nil {
 				return nil, err
 			}
-			if !hasHistory {
-				for ; !d.IsZero() && d.UnixMilli() < until; d = next(d) {
-					out = append(out, Occurrence{Plan: p.ID, Due: d.UnixMilli(), PlanOnly: true})
+			if registered {
+				until = lower
+			} else {
+				until = min(end, now.UnixMilli()+1)
+				if p.StartDate == "" {
+					p.StartDate = p.EndDate
 				}
 			}
+		} else if !p.Enabled || p.Next <= 0 {
+			until = lower
+		}
+		if lower < until {
+			next := p.nextOccurrence()
+			for d := next(time.UnixMilli(lower - 1)); !d.IsZero() && d.UnixMilli() < until; d = next(d) {
+				if _, ok := slots[d.UnixMilli()]; !ok {
+					slots[d.UnixMilli()] = ""
+				}
+			}
+		}
+		for due, id := range slots {
+			out = append(out, Occurrence{Plan: p.ID, Due: due, RunID: id})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Due < out[j].Due })
+	return out, nil
+}
+
+func (s *Store) pastSlots(plan string, start, end int64, slots map[int64]string) error {
+	// 一次离线回执可能覆盖多次排期，甚至从上一周开始。只取窗口与它前面最近的定时时刻。
+	rows, err := s.db.Query(`SELECT due, CASE WHEN `+removedRun+` THEN '' ELSE id END,
+  CASE WHEN json_extract(spec,'$.missedCount') > 1 THEN spec ELSE '' END
+  FROM runs WHERE plan=?1 AND manual=0 AND due>=COALESCE((SELECT max(due) FROM runs
+    WHERE plan=?1 AND manual=0 AND due<?2),?2) AND due<?3 ORDER BY due`, plan, start, end)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var due int64
+		var id, raw string
+		if err := rows.Scan(&due, &id, &raw); err != nil {
+			return err
+		}
+		if due >= start {
+			slots[due] = id
+		}
+		if raw == "" {
 			continue
 		}
-		lower := max(start, p.Next, now.UnixMilli())
-		if lower >= end {
-			continue
+		var span struct {
+			Spec
+			MissedCount int `json:"missedCount"`
 		}
-		next := p.nextOccurrence()
-		for d := next(time.UnixMilli(lower - 1)); !d.IsZero() && d.UnixMilli() < end; d = next(d) {
-			if !seen[slot{p.ID, d.UnixMilli()}] {
-				out = append(out, Occurrence{Plan: p.ID, Due: d.UnixMilli()})
+		if err := json.Unmarshal([]byte(raw), &span); err != nil {
+			return err
+		}
+		next := span.nextOccurrence()
+		at := time.UnixMilli(due)
+		count := span.MissedCount
+		if step := intervalStep(span.Rule); step > 0 && due < start {
+			skip := min(int64(count-1), (start-1-due)/step)
+			at = time.UnixMilli(due + skip*step)
+			count -= int(skip)
+		}
+		for i := 1; i < count; i++ {
+			at = next(at)
+			if at.IsZero() || at.UnixMilli() >= end {
+				break
+			}
+			if d := at.UnixMilli(); d >= start {
+				slots[d] = ""
 			}
 		}
 	}
-	return out, nil
+	return rows.Err()
 }
 
 func (s *Store) RunByID(planID, id string) (Run, error) {

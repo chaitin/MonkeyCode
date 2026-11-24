@@ -7,16 +7,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { dateText, scheduleRequest, scheduleWriteError, type Run } from '@/features/schedules/data'
 
-export function ScheduleActionsMenu({name, run, onRemove, children, triggerBadge}: {
-  name: string; run?: Run; onRemove: (run: Run) => void; children?: ReactNode; triggerBadge?: ReactNode
+export function ScheduleActionsMenu({name, run, onRemove, children}: {
+  name: string; run?: Run; onRemove?: (run: Run) => void; children?: ReactNode
 }) {
   const {t, i18n} = useTranslation()
-  if (!children && !run?.removable) return null
+  if (!children && !(onRemove && run?.removable)) return null
   const label = [t('schedule.menu'), name, run && dateText(run.due, i18n.language)].filter(Boolean).join(' · ')
   return <DropdownMenu>
-    <DropdownMenuTrigger className="schedule-more" aria-label={label}>{triggerBadge}<HugeiconsIcon icon={MoreHorizontalIcon} size={17}/></DropdownMenuTrigger>
+    <DropdownMenuTrigger className="schedule-more" aria-label={label}><HugeiconsIcon icon={MoreHorizontalIcon} size={17}/></DropdownMenuTrigger>
     <DropdownMenuContent align="end">
-      {run?.removable && <DropdownMenuItem onClick={() => onRemove(run)}>{t('schedule.removeRun')}</DropdownMenuItem>}
+      {onRemove && run?.removable && <DropdownMenuItem onClick={() => onRemove(run)}>{t('schedule.removeRun')}</DropdownMenuItem>}
       {children}
     </DropdownMenuContent>
   </DropdownMenu>

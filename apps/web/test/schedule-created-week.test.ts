@@ -63,6 +63,6 @@ test('11 月 23 日九点的两条历史计划仍在同一任务夹，不标为�
   const dayColumn=document.querySelector('.sw-day[data-selected]')!
   assert.match(dayColumn.querySelector('.sw-folder')!.getAttribute('aria-label')!,/count=2 · 09:00/)
   const entries=dayColumn.querySelectorAll<HTMLButtonElement>('.sw-entry')
-  assert.deepEqual([...entries].map(e=>e.textContent),plans.map(p=>p.name+'schedule.noRunRecord'))
-  await act(()=>entries[0]!.click()); assert.deepEqual(opens,[events[0]])
+  assert.deepEqual([...entries].map(e=>e.textContent),plans.map(p=>p.name))
+  await act(()=>entries[0]!.click()); assert.deepEqual(opens,[{plan:plans[0]!.id,due,runId:undefined}])
 })

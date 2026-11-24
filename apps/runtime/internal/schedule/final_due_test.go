@@ -38,8 +38,13 @@ func TestFinalDueDoesNotBlockScheduleReads(t *testing.T) {
 			if delay > 24*time.Hour {
 				want = "missed"
 			}
-			if len(events) != 1 || events[0].Run == nil || events[0].Due != due.UnixMilli() || events[0].Run.Status != want {
+			if len(events) != 1 || events[0].RunID == "" || events[0].Due != due.UnixMilli() {
 				t.Fatalf("最后一期丢失或重复：%+v", events)
+			}
+			r, err := s.RunByID(id, events[0].RunID)
+			mustOK(t, err)
+			if r.Status != want {
+				t.Fatal(r)
 			}
 		})
 	}

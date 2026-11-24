@@ -25,7 +25,7 @@ func TestWeekCalendarUsesRealDatesAndDoesNotDispatch(t *testing.T) {
 		t.Fatalf("DST gap: got %d occurrences", len(items))
 	}
 	for _, item := range items {
-		if item.Run != nil || item.Plan != id || time.UnixMilli(item.Due).UTC().Hour() != 7 {
+		if item.RunID != "" || item.Plan != id || time.UnixMilli(item.Due).UTC().Hour() != 7 {
 			t.Fatal(item)
 		}
 	}
@@ -56,7 +56,7 @@ func TestCalendarKeepsExactHistoricalRunAndAnchor(t *testing.T) {
 		if i == 0 {
 			first = id
 		}
-		_, e = s.db.Exec("INSERT INTO runs(id,plan,spec,due,status,session,manual) SELECT ?,id,spec,?,'completed','shared',1 FROM plans WHERE id=?", id, start+int64(i)*60000, p)
+		_, e = s.db.Exec("INSERT INTO runs(id,plan,spec,due,status,session,manual) SELECT ?,id,spec,?,'completed','shared',0 FROM plans WHERE id=?", id, start+int64(i)*60000, p)
 		mustOK(t, e)
 	}
 	short, e := s.Runs(p)
@@ -66,7 +66,7 @@ func TestCalendarKeepsExactHistoricalRunAndAnchor(t *testing.T) {
 	}
 	all, e := s.Calendar(start, start+105*60000, time.Now())
 	mustOK(t, e)
-	if len(all) != 105 || all[0].Run.ID != first {
+	if len(all) != 105 || all[0].RunID != first {
 		t.Fatal("week lost its first run")
 	}
 	if _, e = s.RunByID("other", first); !errors.Is(e, sql.ErrNoRows) {
@@ -150,7 +150,7 @@ func TestExpiredPlanCannotBeEnabledButSavedPlanKeepsItsCalendarSlot(t *testing.T
 		return items
 	}
 	events := read(at.UnixMilli(), now.UnixMilli())
-	if len(events) != 1 || !events[0].PlanOnly || events[0].Run != nil || events[0].Plan != id || events[0].Due != at.UnixMilli() {
+	if len(events) != 1 || events[0].RunID != "" || events[0].Plan != id || events[0].Due != at.UnixMilli() {
 		t.Fatal(events)
 	}
 	if items := read(now.UnixMilli(), now.AddDate(0, 0, 7).UnixMilli()); len(items) != 0 {
@@ -165,11 +165,11 @@ func TestExpiredPlanCannotBeEnabledButSavedPlanKeepsItsCalendarSlot(t *testing.T
 	_, err = s.db.Exec("INSERT INTO runs(id,plan,spec,due,status,manual) SELECT ?,id,spec,?,'completed',0 FROM plans WHERE id=?", key, at.UnixMilli(), id)
 	mustOK(t, err)
 	events = read(at.UnixMilli(), now.UnixMilli())
-	if len(events) != 1 || events[0].Run == nil || events[0].Run.ID != key {
+	if len(events) != 1 || events[0].RunID != key {
 		t.Fatal(events)
 	}
 	mustOK(t, s.RemoveRun(id, key))
-	if items := read(at.UnixMilli(), now.UnixMilli()); len(items) != 0 {
+	if items := read(at.UnixMilli(), now.UnixMilli()); len(items) != 1 || items[0].Due != at.UnixMilli() || items[0].RunID != "" {
 		t.Fatal(items)
 	}
 }

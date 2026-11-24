@@ -93,7 +93,9 @@ export function blankPlan(startDate?: string): Plan {
     notice: 'all',
   }
 }
-export interface Occurrence { plan: string; due: number; run?: Run; planOnly?: boolean; prompt?: string; attachment?: ScheduleAttachment }
+export interface PlanSlot { plan: string; due: number; runId?: string }
+// Older runtimes may still return receipts and legacy placeholders on the calendar endpoint.
+export interface Occurrence extends PlanSlot { run?: Run; planOnly?: boolean }
 type ScheduleView = { kind: 'cards' | 'history' }
   | { kind: 'detail'; plan: string; exact: string | null }
   | { kind: 'week'; start: number; end: number }

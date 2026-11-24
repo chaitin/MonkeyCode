@@ -28,7 +28,7 @@ function Preview(){
   const [day,choose]=useState(localDay(now)), [selected,select]=useState<Occurrence|null>(null)
   const plan=plans.find(p=>p.id===selected?.plan)
   return <main className="folder-demo"><header className="demo-heading"><p>定时任务 <span>/</span> 周历</p><h1>任务清单</h1><small>点右侧彩签打开对应任务，点清单查看整组。</small></header>
-    {selected&&plan ? <section className="demo-detail"><button onClick={()=>select(null)}>‹ 返回周历</button><small>{new Date(selected.due).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {selected.run?.status==='completed'?'已完成':selected.run?'失败':'预计运行'}</small><h2>{plan.name}</h2><p>{plan.prompt}</p></section> :
+    {selected&&plan ? <section className="demo-detail"><button onClick={()=>select(null)}>‹ 返回周历</button><small>{new Date(selected.due).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {events.find(e=>e.run?.id && e.run.id===selected.runId)?.run?.status==='completed'?'已完成':selected.runId?'失败':'暂无运行记录'}</small><h2>{plan.name}</h2><p>{plan.prompt}</p></section> :
       <section className="schedule-page sw-page"><WeekBoard day={day} choose={choose} now={now} plans={plans} events={events} open={select} query=""/></section>}
     <footer>示例：周二的「整理周报」选了蓝色，「核对明日」选了紫色，「备份项目」未选色。</footer>
   </main>

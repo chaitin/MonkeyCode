@@ -1,4 +1,5 @@
 export const scheduleZh = {
+  planDetail:'查看计划详情',
   effectiveDate:'生效日', untilDate:'截止日',
   setOngoing:'设为长期有效',
   timing:'运行安排', timeZone:'时区', enabledStatus:'已启用', runDetail:'本次运行', historyEmpty:'暂无运行记录', historyEmptyHint:'任务运行后，可在这里查看执行时间和结果。',
@@ -117,6 +118,7 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  planDetail:'View plan details',
   effectiveDate:'Start date', untilDate:'End date',
   setOngoing:'Remove end date',
   timing:'Schedule', timeZone:'Time zone', enabledStatus:'Enabled', runDetail:'Selected run', historyEmpty:'No runs yet', historyEmptyHint:'Once the task runs, its execution time and outcome will appear here.',

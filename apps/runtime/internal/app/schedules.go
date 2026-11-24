@@ -326,18 +326,7 @@ func (a *App) registerSchedules() {
 		if start < 0 || end > 253402300799999 || start != float64(int64(start)) || end != float64(int64(end)) || end <= start || end-start > 8*24*60*60*1000 {
 			return nil, jsonrpc.InvalidParams("invalid_schedule_range")
 		}
-		events, err := a.schedules.Calendar(int64(start), int64(end), time.Now())
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range events {
-			if e.Run != nil {
-				if err := a.projectScheduleRun(e.Run); err != nil {
-					return nil, err
-				}
-			}
-		}
-		return events, nil
+		return a.schedules.Calendar(int64(start), int64(end), time.Now())
 	})
 	route("review", func(p params) (any, error) { return map[string]any{}, a.schedules.Review(p["id"].(string)) })
 	route("removeRun", func(p params) (any, error) {

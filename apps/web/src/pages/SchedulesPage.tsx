@@ -74,13 +74,11 @@ function RecordList({
   open,
   onRemove,
   selected,
-  inRail = false,
 }: {
   runs: Run[]
   open: (r: Run) => void
-  onRemove: (r: Run) => void
+  onRemove?: (r: Run) => void
   selected?: string | null
-  inRail?: boolean
 }) {
   const { t, i18n } = useTranslation()
   return (
@@ -88,7 +86,6 @@ function RecordList({
       {runs.map((r) => {
         const status = runStatus(r)
         const badge = <b data-status={status}>{t('schedule.' + status)}</b>
-        const statusMenu = inRail && r.removable
         return (
         <div className="schedule-record-row" key={r.id}>
         <button
@@ -104,9 +101,9 @@ function RecordList({
               {r.missedCount ? ' · ' + t('schedule.offlineMissed', {count:r.missedCount}) : ''}
             </small>
           </span>
-          {statusMenu ? <span className="sr-only">{badge}</span> : badge}
+          {badge}
         </button>
-        <ScheduleActionsMenu name={r.name} run={r} onRemove={onRemove} triggerBadge={statusMenu ? badge : undefined}/>
+        {onRemove && <ScheduleActionsMenu name={r.name} run={r} onRemove={onRemove}/>}
         </div>
         )
       })}
@@ -116,11 +113,10 @@ function RecordList({
 export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: string }) {
   const { t } = useTranslation(),
     navigate = useNavigate(),
-    [q,setQ] = useSearchParams(),
+    [q] = useSearchParams(),
     [expanded, set] = useState(() => window.innerWidth > 740), [editing,edit]=useState<Plan|null>(null)
   const location=useLocation(), { data, error, refresh } = useScheduleData({kind:'detail',plan,exact:q.get('run')})
   const current=data?.plans.find(p=>p.id===plan), back=listLocation(location.state)
-  const removal = useRunRemoval(refresh, r => {if (r.id === q.get('run')) setQ(prev => {const next = new URLSearchParams(prev); next.delete('run'); return next}, {replace:true, state:location.state})})
   const record=data?.runs.find(r=>r.id===q.get('run')&&r.session===sessionId), revealed=useRef('')
   const loaded=useSessions(s=>!!sessionId && s.views[sessionId]?.historySeq!==undefined && !s.views[sessionId]?.loading)
   useEffect(()=>{if(!record?.anchor||!sessionId||!loaded)return;const key=record.id+':'+record.anchor;if(revealed.current===key)return;revealed.current=key;useSessions.getState().revealMessage(sessionId,record.anchor,null,{byId:true})},[loaded,sessionId,record])
@@ -136,7 +132,8 @@ export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: str
           <HugeiconsIcon icon={Clock01Icon} size={17} />
           {expanded && t('schedule.history')}
         </button>
-        {expanded && <ScheduleActionsMenu name={t('schedule.history')} onRemove={removal.ask}>
+        {expanded && <ScheduleActionsMenu name={t('schedule.history')}>
+          <DropdownMenuItem onClick={() => navigate('/schedules/'+encodeURIComponent(plan),{state:{from:back}})}>{t('schedule.planDetail')}</DropdownMenuItem>
           {current && <DropdownMenuItem onClick={() => edit(current)}>{t('schedule.editPlan')}</DropdownMenuItem>}
           <DropdownMenuItem onClick={() => navigate(back)}>{t('schedule.back')}</DropdownMenuItem>
         </ScheduleActionsMenu>}
@@ -145,15 +142,12 @@ export function ScheduleRail({ plan, sessionId }: { plan: string; sessionId: str
         <button onClick={() => void refresh()}>{t('schedule.refresh')}</button>
       ) : data && (
         <RecordList
-          inRail
           runs={data.runs}
-          onRemove={removal.ask}
           selected={q.get('run')}
           open={(r) => { navigate(r.status === 'unknown' ? runDetailLink(r) : runLink(r),{state:{from:back}});if(window.innerWidth<=740)set(false) }}
         />
       ))}
       {editing&&<ScheduleEditor intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} plan={editing} close={()=>edit(null)} saved={removed=>{edit(null);void refresh();toast(t(removed?'schedule.removedPlan':'schedule.saved'))}}/>}
-      {removal.dialog}
     </aside>
   )
 }
@@ -193,7 +187,10 @@ export function SchedulesPage() {
     }, {replace: true})
   }, [weekMode, createdId, data, setQ, t, i18n.language])
   const back=planId?listLocation(location.state):location.pathname+location.search
-  const removal = useRunRemoval(refresh, r => {if (planId && r.id === q.get('run')) navigate(back, {replace:true})})
+  const removal = useRunRemoval(refresh, r => {if (planId && r.id === q.get('run')) {
+    if (!data?.plans.some(p=>p.id===planId)) navigate(back,{replace:true})
+    else setQ(prev=>{const next=new URLSearchParams(prev);next.delete('run');return next},{replace:true,state:location.state})
+  }})
   const [editing, edit] = useState<Plan | null>(null),
     [filter, setFilter] = useState('all'),
     [confirm, setConfirm] = useState<{
@@ -210,10 +207,6 @@ export function SchedulesPage() {
     plan = plans.find((p) => p.id === planId),
     latest=runs.reduce<Run|undefined>((a,b)=>!a||a.due<b.due?b:a,undefined),
     due=Number(q.get('due')), selected=q.has('run')?runs.find(r=>r.id===q.get('run')):due?runs.find(r=>!r.manual&&r.due===due):latest
-  useEffect(()=>{if(!planId||!ready||!data||error||!selected||!(q.has('latest')||q.has('due')))return;
-    const dest=selected.status==='unknown'?runDetailLink(selected):runLink(selected)
-    navigate(dest,{replace:true,state:{from:back}})
-  },[planId,ready,data,error,selected,q,navigate,back])
   const scope = useSessions((s) => s.notificationScope)
   const runLabel = (id: string) => {
     if (startingPlan === id) return t('schedule.starting')
@@ -224,7 +217,7 @@ export function SchedulesPage() {
     navigate(r.status === 'unknown' ? runDetailLink(r) : runLink(r), {state:{from:back}})
   }
   const openPlan = (p: Plan) => {
-    navigate('/schedules/'+encodeURIComponent(p.id)+'?latest=1',{state:{from:back}})
+    navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
   }
   async function act(name: string, params: Record<string, unknown>) {
     if (lock.current) return
@@ -277,9 +270,8 @@ export function SchedulesPage() {
       }
     />
   )
-  const menu = (p: Plan | undefined, r?: Run) => (
-    <ScheduleActionsMenu name={r?.name ?? p?.name ?? ''} run={r} onRemove={removal.ask}>
-      {p && <>
+  const menu = (p: Plan) => (
+    <ScheduleActionsMenu name={p.name}>
         <DropdownMenuItem onClick={() => edit(p)}>
           {t('schedule.edit')}
         </DropdownMenuItem>
@@ -293,7 +285,6 @@ export function SchedulesPage() {
         >
           {t('schedule.remove')}
         </DropdownMenuItem>
-      </>}
     </ScheduleActionsMenu>
   )
   const matchingPlans=plans.filter(p=>(filter==='all'||filter===planStatus(p))&&(p.name+' '+p.prompt).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
@@ -394,7 +385,7 @@ export function SchedulesPage() {
               </div>
             ) : q.has('run') ? (
               <p className="sd-archived">{t('schedule.missingRun')}</p>
-            ) : null}
+            ) : due ? <p className="sd-archived">{dateText(due,i18n.language)} · {t('schedule.pendingOccurrence')}</p> : null}
           records={runs.length > 0 && <RecordList
               runs={runs}
               onRemove={removal.ask}
@@ -402,14 +393,14 @@ export function SchedulesPage() {
               open={openRun}
             />}
         />
-      ) : weekMode ? (<>{!plans.length&&!data.events.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} open={e=>{
-        if(e.run)openRun(e.run)
-        else if(e.planOnly)edit(plans.find(p=>p.id===e.plan)??null)
-        else navigate('/schedules/'+encodeURIComponent(e.plan)+'?due='+e.due,{state:{from:back}})
+      ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} open={e=>{
+        const params=new URLSearchParams({due:String(e.due)})
+        if(e.runId)params.set('run',e.runId)
+        navigate('/schedules/'+encodeURIComponent(e.plan)+'?'+params,{state:{from:back}})
       }}/>}</>) : history ? (
         <section className="schedule-list">
           <small>{t('schedule.runTab')}</small>
-          <RecordList runs={runs} open={openRun} onRemove={removal.ask} />
+          <RecordList runs={runs} open={r=>navigate(runDetailLink(r),{state:{from:back}})} />
           {runs.length === 0 && <p className="schedule-empty">{t('schedule.noRuns')}</p>}
         </section>
       ) : (

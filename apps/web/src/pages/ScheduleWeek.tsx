@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from '@monkeyai/ui/components/popover'
-import { runStatus, type ScheduleAttachment, type Occurrence, type Plan, type Run } from '@/features/schedules/data'
+import type { ScheduleAttachment, Occurrence, Plan, PlanSlot } from '@/features/schedules/data'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { isCustomLabelColor, labelColorStyle } from '@/features/schedules/label-color'
 import { ScheduleChevron } from './ScheduleChevron'
@@ -52,15 +52,14 @@ const folderHeight = 108
 // 更换卡面不改变时间轴的碰撞阈值。
 const singleCardHeight = 80
 const bodyLineHeight = 16
-function weekItem(event: Occurrence, plan?: Plan) {
-  const date = new Date(event.due), title = event.run?.name ?? plan?.name ?? ''
-  const body = (event.run ? event.prompt : plan?.prompt)?.trim()
+function weekItem(event: Occurrence, plan: Plan) {
+  const date = new Date(event.due), title = plan.name, body = plan.prompt?.trim()
   const legacyName = plan?.files?.[0]?.split(/[/\\]/).pop()
-  const attachment = event.run ? event.attachment : plan?.attachments?.[0] ?? (legacyName ? {name:legacyName} : undefined)
+  const attachment = plan?.attachments?.[0] ?? (legacyName ? {name:legacyName} : undefined)
   // 近邻任务可以收短摘要，但保留首行和附件所需的位置。
   const minHeight = singleCardHeight + (body ? bodyLineHeight + 2 : 0) + (attachment ? 36 : 0)
   return { event, plan, date, title, body, attachment, minHeight, top: (date.getHours()*60 + date.getMinutes())*64/60,
-    key: event.run?.id ?? event.plan+':'+event.due, color: event.run?.color || (!event.run ? plan?.color : undefined) }
+    key: event.plan+':'+event.due, color: plan.color }
 }
 type WeekItem = ReturnType<typeof weekItem>
 function groupDay(items: WeekItem[]) {
@@ -75,7 +74,7 @@ function groupDay(items: WeekItem[]) {
   }
   return groups
 }
-type ItemActions = {open: (e: Occurrence)=>void; menu?: (p:Plan | undefined, run?:Run)=>ReactNode; clock:(d:Date)=>string}
+type ItemActions = {open: (e: PlanSlot)=>void; menu?: (p:Plan)=>ReactNode; clock:(d:Date)=>string}
 function tabStyle(color?: string) {
   if (!isCustomLabelColor(color)) return undefined
   // 不冲淡用户选色，只选择对比度更高的黑字或白字。
@@ -104,22 +103,13 @@ function CardFile({file}:{file:Pick<ScheduleAttachment,'name'|'preview'>}) {
     <div><bdi>{file.name}</bdi>{file.preview?.text && <small>{file.preview.text}</small>}</div>
   </div>
 }
-function RunMark({event}:{event:Occurrence}) {
-  const {t}=useTranslation()
-  const state=event.run ? runStatus(event.run) : event.planOnly ? 'noRunRecord' : 'planned'
-  const path=state==='completed' ? 'M2.5 6 5 8.5 9.5 3.5' : state==='failed' ? 'M3.5 3.5 8.5 8.5 M8.5 3.5 3.5 8.5' : undefined
-  const label=t('schedule.'+state)
-  return <span className="sw-run-mark" role="img" aria-label={label} title={label}>
-    {path && <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={path}/></svg>}
-  </span>
-}
 function WeekCard({item,nextTop,open,menu,clock}: ItemActions & {item:WeekItem;nextTop:number}) {
-  const {t}=useTranslation(), {event,plan,title,date,body,attachment}=item
+  const {event,plan,title,date,body,attachment}=item
   const lines = Math.max(1,Math.min(3,1 + Math.floor((nextTop-item.top-item.minHeight)/bodyLineHeight)))
   return <div className="sw-list-wrap sw-single">
     <article className="sw-card sw-list-face">
-    <div className="sw-list-head sw-card-meta"><time dateTime={date.toISOString()}>{clock(date)}</time><small>{t('schedule.'+(event.run ? runStatus(event.run) : event.planOnly ? 'noRunRecord' : 'planned'))}</small>{menu?.(plan,event.run)}</div>
-    <div className="sw-list-row"><RunMark event={event}/><button type="button" className="sw-card-open sw-row-title" onClick={()=>open(event)} title={title+' · '+clock(date)}>{title}</button></div>
+    <div className="sw-list-head sw-card-meta"><time dateTime={date.toISOString()}>{clock(date)}</time>{menu?.(plan)}</div>
+    <div className="sw-list-row"><button type="button" className="sw-card-open sw-row-title" onClick={()=>open(event)} title={title+' · '+clock(date)}>{title}</button></div>
     {body && <p className="sw-single-body" style={{WebkitLineClamp:lines}}>{body}</p>}
     {attachment && <CardFile file={attachment}/>}
     </article>
@@ -137,7 +127,7 @@ function WeekFolder({items,open,menu,clock}:ItemActions & {items:WeekItem[]}) {
       </PopoverTrigger>
       <div className="sw-list-rows" role="group" aria-label={count}>
         {items.map(({event,key,title,color,date}) => <div className="sw-index-row" key={key}>
-          <button type="button" className="sw-list-row" tabIndex={-1} onClick={()=>setExpanded(true)} title={title+' · '+clock(date)}><RunMark event={event}/><span className="sw-row-title">{title}</span><time dateTime={date.toISOString()}>{clock(date)}</time></button>
+          <button type="button" className="sw-list-row" tabIndex={-1} onClick={()=>open(event)} title={title+' · '+clock(date)}><span className="sw-row-title">{title}</span><time dateTime={date.toISOString()}>{clock(date)}</time></button>
           <button type="button" className="sw-file-tab" data-plan-color={color || undefined} style={tabStyle(color)}
             title={title+' · '+clock(date)} aria-label={title+' · '+clock(date)} onClick={()=>open(event)}>{tabTitle(title)}</button>
         </div>)}
@@ -146,8 +136,8 @@ function WeekFolder({items,open,menu,clock}:ItemActions & {items:WeekItem[]}) {
         <header><PopoverTitle className="sw-folder-time">{range}</PopoverTitle><PopoverClose aria-label={t('schedule.closeGroup')}>×</PopoverClose></header>
         <ol>{items.map(({event,key,plan,title,date})=>(
           <li key={key}>
-            <button className="sw-entry" onClick={()=>open(event)} aria-label={title+' · '+clock(date)+(event.planOnly?' · '+t('schedule.noRunRecord'):'')}><strong>{title}</strong>{event.planOnly && <small>{t('schedule.noRunRecord')}</small>}</button>
-            {menu?.(plan,event.run)}
+            <button className="sw-entry" onClick={()=>open(event)} aria-label={title+' · '+clock(date)}><strong>{title}</strong></button>
+            {menu?.(plan)}
           </li>
         ))}</ol>
       </PopoverContent>
@@ -155,16 +145,17 @@ function WeekFolder({items,open,menu,clock}:ItemActions & {items:WeekItem[]}) {
     </div>
 }
 
-export function WeekBoard({day,choose,plans,events,query,open,menu,focusSlot,now=new Date()}:{day:Date;choose:(d:Date)=>void;plans:Plan[];events:Occurrence[];query:string;open:(e:Occurrence)=>void;menu?:ItemActions['menu'];focusSlot?:{id:string;due:number}|null;now?:Date}){
+export function WeekBoard({day,choose,plans,events,query,open,menu,focusSlot,now=new Date()}:{day:Date;choose:(d:Date)=>void;plans:Plan[];events:Occurrence[];query:string;open:(e:PlanSlot)=>void;menu?:ItemActions['menu'];focusSlot?:{id:string;due:number}|null;now?:Date}){
   const {t,i18n}=useTranslation(),scroller=useRef<HTMLDivElement>(null),start=weekStart(day),today=+localDay(now), map=new Map(plans.map(p=>[p.id,p])),filter=query.trim().toLocaleLowerCase()
   const positioned=useRef(''), lastFocused=useRef('')
   const dates=Array.from({length:7},(_,i)=>localDay(start,i)), clock=(d:Date)=>d.toLocaleTimeString(i18n.language,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
   const days=new Map<number,Occurrence[]>()
   for(const e of events){
     const p=map.get(e.plan)
-    if(e.planOnly && (!p?.enabled || e.due > +now))continue // 旧运行时也会返回未来或已暂停的占位卡。
-    if(filter&&!(String(e.run?.name??p?.name??'')+' '+(p?.prompt??'')).toLocaleLowerCase().includes(filter))continue
-    const k=+localDay(new Date(e.due));if(!days.has(k))days.set(k,[]);days.get(k)!.push(e)
+    if(!p || e.run?.manual || (e.planOnly && (!p.enabled || e.due > +now)))continue
+    if(filter&&!(p.name+' '+(p.prompt??'')).toLocaleLowerCase().includes(filter))continue
+    const k=+localDay(new Date(e.due));if(!days.has(k))days.set(k,[])
+    days.get(k)!.push({plan:e.plan,due:e.due,runId:e.runId ?? e.run?.id})
   }
   const dayEvents=days.get(+day)??[]
   const focus=focusSlot && dayEvents.find(e=>e.plan===focusSlot.id && e.due===focusSlot.due)
@@ -189,7 +180,7 @@ export function WeekBoard({day,choose,plans,events,query,open,menu,focusSlot,now
     <div className="sw-board">
       <div className="sw-axis">{Array.from({length:24},(_,h)=><span key={h} style={{top:h*64}}>{String(h).padStart(2,'0')}:00</span>)}</div>
       {dates.map(d=>{
-        const groups=groupDay((days.get(+d)??[]).map(e=>weekItem(e,map.get(e.plan))))
+        const groups=groupDay((days.get(+d)??[]).map(e=>weekItem(e,map.get(e.plan)!)))
         return <div key={+d} className="sw-day" data-selected={+d===+day||undefined}>
           {+d===+day && !groups.length && Number.isFinite(firstWeekSlot) && <p className="sw-empty-day">{t('schedule.emptyDay')} <button onClick={()=>choose(localDay(new Date(firstWeekSlot)))}>{t('schedule.goToTaskDay')}</button></p>}
           {groups.map(({top,items},i)=><div className="sw-slot" key={items[0]!.key} style={{top}}>

@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestCalendarKeepsFirstAttachmentPreviewAfterEdit(t *testing.T) {
+func TestRunKeepsFirstAttachmentPreviewAfterEdit(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(dir, "preview")
 	mustOK(t, err)
@@ -46,7 +46,8 @@ func TestCalendarKeepsFirstAttachmentPreviewAfterEdit(t *testing.T) {
 	if thumb.Width != 112 || thumb.Height != 28 {
 		t.Fatal(thumb)
 	}
-	mustOK(t, s.Manual(id, uuid.NewString(), now))
+	key := uuid.NewString()
+	mustOK(t, s.Manual(id, key, now))
 	plan.Prompt = "修改后的正文"
 	plan.Attachments = []Attachment{second, first}
 	mustOK(t, s.Save(id, plan.Revision, plan.Spec, false, now))
@@ -57,7 +58,12 @@ func TestCalendarKeepsFirstAttachmentPreviewAfterEdit(t *testing.T) {
 	}
 	events, err := s.Calendar(now.UnixMilli(), now.UnixMilli()+1, now)
 	mustOK(t, err)
-	if len(events) != 1 || events[0].Prompt != spec.Prompt || events[0].Attachment == nil || events[0].Attachment.Preview == nil || events[0].Attachment.Preview.Image != first.Preview.Image {
+	if len(events) != 0 {
+		t.Fatal("手动运行不应进入周历", events)
+	}
+	r, err := s.RunByID(id, key)
+	mustOK(t, err)
+	if r.Spec.Prompt != spec.Prompt || r.Spec.Attachments[0].Preview.Image != first.Preview.Image {
 		t.Fatal("historical card borrowed the edited plan")
 	}
 }

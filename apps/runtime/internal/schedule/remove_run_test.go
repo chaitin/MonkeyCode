@@ -57,7 +57,7 @@ func TestRemoveRunPreservesScheduleAndReceipts(t *testing.T) {
 	}
 	events, err := s.Calendar(now.UnixMilli(), now.Add(24*time.Hour).UnixMilli(), now)
 	mustOK(t, err)
-	if len(events) != 2 || events[0].Run == nil || events[0].Run.ID != other || events[1].Run != nil || events[1].Due != before.Next {
+	if len(events) != 1 || events[0].Due != before.Next || events[0].RunID != "" {
 		t.Fatal(events)
 	}
 	if _, err = s.RunByID(p, key); !errors.Is(err, sql.ErrNoRows) {
@@ -84,7 +84,7 @@ func TestRemoveRunPreservesScheduleAndReceipts(t *testing.T) {
 	mustOK(t, s.RemoveRun(p, other))
 }
 
-func TestRemovedScheduledRunDoesNotReturnAsProjection(t *testing.T) {
+func TestRemovedScheduledRunKeepsSlotWithoutRedispatch(t *testing.T) {
 	s, err := Open(t.TempDir(), "owner")
 	mustOK(t, err)
 	defer s.Close()
@@ -103,11 +103,11 @@ func TestRemovedScheduledRunDoesNotReturnAsProjection(t *testing.T) {
 		t.Fatal("failed run cannot be removed")
 	}
 	mustOK(t, s.RemoveRun(p, r.ID))
-	// 模拟系统时钟回拨后重新保存计划，同一时刻仍不会变回预计安排。
+	// 模拟系统时钟回拨后重新保存计划，原来的时刻只出现一次，也不会再次执行。
 	mustOK(t, s.Save(p, 1, spec, true, now))
 	events, err := s.Calendar(now.UnixMilli(), due.Add(25*time.Hour).UnixMilli(), now)
 	mustOK(t, err)
-	if len(events) != 1 || events[0].Due != spec.NextAfter(due).UnixMilli() || events[0].Run != nil {
+	if len(events) != 2 || events[0].Due != due.UnixMilli() || events[0].RunID != "" || events[1].Due != spec.NextAfter(due).UnixMilli() {
 		t.Fatal(events)
 	}
 	mustOK(t, s.Register(due))

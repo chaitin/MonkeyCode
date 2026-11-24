@@ -375,7 +375,7 @@ export const MONKEYAI_METHODS = {
   schedulesRemoveRun: request<{id:string;run:string}>('_monkeyai/schedules/removeRun', '只删除指定计划的一条已结束运行记录', shape({id:'string',run:'string'})),
   schedulesPreview: request<{rule:string;clock:string;zone:string;startDate?:string;endDate?:string}>('_monkeyai/schedules/preview', '按执行设备日历预览下次时间', shape({rule:'string',clock:'string',zone:'string',startDate:'string?',endDate:'string?'})),
   schedulesFinished: notify<{id:string;plan?:string;name:string;status:string;session?:string;body?:string}>('_monkeyai/schedules/finished','按计划偏好通知本机页面'),
-  schedulesCalendar: request<{start:number;end:number}>('_monkeyai/schedules/calendar','读取所选周的运行与预计安排',shape({start:'number',end:'number'})),
+  schedulesCalendar: request<{start:number;end:number}>('_monkeyai/schedules/calendar','读取所选周的计划安排',shape({start:'number',end:'number'})),
   schedulesRuns: request<{id?:string;run?:string}>('_monkeyai/schedules/runs', '最近一百条运行记录及指定轮次', shape({id:'string?',run:'string?'})),
   schedulesSave: request<{id:string;revision:number;enabled:boolean;spec:object}>('_monkeyai/schedules/save', '按修订保存计划', shape({id:'string',revision:'number',enabled:'boolean',spec:'object'})),
   schedulesRemove: request<{id:string;revision:number}>('_monkeyai/schedules/remove', '删除指定修订的计划', shape({id:'string',revision:'number'})),
