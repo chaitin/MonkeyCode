@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 明确交付列表、设备目标与页面注入的文件、浏览器和草稿追加入口。
- * [OUTPUT]: 提供页面可复用的柔和底色文件卡片与按产物类型配色的图标，网址使用绿色圆角描边地球，对话默认以整行卡片展示一项，淡色文字与小箭头的查看更多产物按钮显示完整数量并在对话右侧打开应用内工作区完整总览；默认显示淡边与轻阴影，悬停时切为柔和灰底并去掉阴影；三点入口在对话中常显，工作区悬停或聚焦时显示；菜单右下优先、碰边转左下，仅提供打开文件夹、添加到对话框和复制路径。
+ * [OUTPUT]: 提供页面可复用的柔和底色文件卡片与按产物类型配色的图标，网址使用绿色圆角描边地球，对话默认以整行卡片展示一项，淡色文字与小箭头的查看更多产物按钮显示完整数量并在对话右侧打开应用内工作区完整总览；默认显示淡边与轻阴影，悬停只在卡片外框换底色并去掉阴影，标题按钮不再重复高亮；三点入口在对话中常显，工作区悬停或聚焦时显示；菜单右下优先、碰边转左下，仅提供打开文件夹、添加到对话框和复制路径。
  * [POS]: 复用公共菜单和文件预览；本机原生浏览器可用时 HTML 默认预览，远程和其他宿主保留原规则；本机无设备引用沿用 file URL 附件；添加只改草稿。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -74,7 +74,7 @@ export function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowse
     <div className="deliverable-card attachment-card">
       {item.kind === 'url' && !unavailable && onOpenBrowser
         ? <a href={item.target} title={label} className="deliverable-link attachment-card-content" onClick={event => { event.preventDefault(); onOpenBrowser(item.target) }}>{content}</a>
-        : <Button type="button" variant="ghost" size="sm" className="deliverable-link attachment-card-content" title={label} disabled={unavailable || !onOpenFile || item.kind === 'url'} onClick={() => onOpenFile?.(item.target, { label: item.title, fileRef: item.fileRef, origin: { sessionId, cwd }, mode: deliverableMode(item, htmlBrowser) })}>{content}</Button>}
+        : <button type="button" className="deliverable-link attachment-card-content" title={label} disabled={unavailable || !onOpenFile || item.kind === 'url'} onClick={() => onOpenFile?.(item.target, { label: item.title, fileRef: item.fileRef, origin: { sessionId, cwd }, mode: deliverableMode(item, htmlBrowser) })}>{content}</button>}
       <DropdownMenu onOpenChange={open => { if (open) addAfterClose.current = 'none' }} onOpenChangeComplete={open => {
         if (!open && addAfterClose.current === 'pending') {
           addAfterClose.current = 'done'

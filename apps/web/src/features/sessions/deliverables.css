@@ -1,4 +1,4 @@
-/* 成果默认卡片底色、淡边与轻微投影，悬停时改为柔和灰底且无投影，移出后恢复；卡片外框与正文左对齐，底部为页脚留出 12px；局部放大，不影响输入区附件，查看更多入口使用主题常规字重，兼容 Chromium 108。 */
+/* 成果默认卡片底色、淡边与轻微投影，悬停由整张卡片统一换底，暗色轻微提亮且无投影，移出后恢复；卡片外框与正文左对齐，底部为页脚留出 12px；局部放大，不影响输入区附件，查看更多入口使用主题常规字重，兼容 Chromium 108。 */
 .deliverables { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 12px; min-width: 0; }
 .workspace-deliverables .deliverables-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
 .deliverables-toggle { align-self: flex-start; gap: 4px; padding-inline: 0; color: var(--muted-foreground); font-weight: var(--weight-regular); text-decoration: none; }
@@ -30,7 +30,9 @@
 }
 .deliverable { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .deliverable-card.attachment-card:hover { border-color: transparent; background: color-mix(in srgb, var(--foreground) 4%, var(--background)); box-shadow: none; }
+.dark .deliverable-card.attachment-card:hover { background: color-mix(in srgb, var(--foreground) 7%, var(--card)); }
 .deliverable-link { justify-content: flex-start; cursor: pointer; }
+.deliverable-link:disabled { cursor: default; opacity: .5; }
 .deliverable-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .deliverable-link svg { flex-shrink: 0; }
 .deliverable-more { opacity: 0; pointer-events: none; }

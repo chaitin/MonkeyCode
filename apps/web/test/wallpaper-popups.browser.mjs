@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实公共浮层、对话大纲、ThemeBackground、隔离壁纸与本机 Chromium。
- * [OUTPUT]: 验证四主题静/动态壁纸下浮层底色、装饰浓度与滑杆；覆盖弹窗右上角关闭、输入、焦点、滚动、窄窗与关闭壁纸后的恢复。
+ * [OUTPUT]: 验证四主题静/动态壁纸下浮层均使用主题弹层底色与淡壁纸；覆盖弹窗右上角关闭、输入、焦点、滚动、窄窗与关闭壁纸后的恢复。
  * [POS]: node apps/web/test/wallpaper-popups.browser.mjs；截图写临时目录，不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,6 @@ const server = await createServer({ root: web, configFile: join(web, 'vite.confi
 const errors = []
 let browser
 const slot = name => '[data-slot="' + name + '"]'
-const lightTheme = theme => ['light', 'century-blue'].includes(theme)
 
 async function mount(page, theme) {
   const modules = await page.evaluate(() => {
@@ -104,11 +103,8 @@ async function checkPopup(page, locator, theme, kind, name) {
     await opacity(page, level)
     const css = await paint(locator, kind)
     assert.equal(css.opacity, 1, name + '：文字和整体不跟着变透明')
-    if (lightTheme(theme)) {
-      assert.equal(css.background, css.paper, name + '：使用弹层纸色，不再用侧栏灰')
-      assert.ok(css.decoration <= .25, name + '：拉满仍以清晰浅底为主')
-      if (level === .25) assert.ok(css.decoration > 0 && css.decoration <= .08, name + '：默认只保留很淡的壁纸')
-    } else assert.equal(css.decoration, level, name + '：深色装饰浓度不变')
+    assert.equal(css.background, css.paper, theme + ' / ' + name + '：使用主题弹层底色')
+    assert.equal(css.decoration, level * .24, theme + ' / ' + name + '：只保留窗口壁纸浓度的 24%')
     levels.push(css.decoration)
   }
   assert.equal(levels[0], 0, name + '：滑杆归零时不画纹理')
@@ -162,7 +158,7 @@ try {
     await checkPopup(page, page.locator(slot('dropdown-menu-sub-content')), theme, kind, '子菜单')
     await page.screenshot({ path: join(output, theme + '-' + kind + '-menus.png'), animations: 'disabled' })
     await close(page, 'dropdown-menu-sub-content')
-    if (kind === 'static' && lightTheme(theme)) {
+    if (kind === 'static') {
       await opacity(page, 1)
       const previous = await page.locator('main').getAttribute('style')
       const crop = async color => {
@@ -171,7 +167,7 @@ try {
         const { width, height } = await sharp(buffer).metadata()
         return sharp(buffer).extract({ left: 12, top: 12, width: width - 24, height: height - 24 }).raw().toBuffer()
       }
-      assert.ok((await crop('rgb(255,0,0)')).equals(await crop('rgb(0,0,255)')), '浅色菜单不透出后方内容')
+      assert.ok((await crop('rgb(255,0,0)')).equals(await crop('rgb(0,0,255)')), theme + '：菜单不透出后方内容')
       await page.locator('main').evaluate((node, previous) => previous === null ? node.removeAttribute('style') : node.setAttribute('style', previous), previous)
     }
     await close(page, 'dropdown-menu-content')
