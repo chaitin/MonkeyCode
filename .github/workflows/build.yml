@@ -34,8 +34,8 @@ concurrency:
 env:
   GOPROXY: https://goproxy.cn,direct
   GOSUMDB: sum.golang.google.cn
-  PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
-  NPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
+  PNPM_CONFIG_REGISTRY: https://mirrors.cloud.tencent.com/npm/
+  NPM_CONFIG_REGISTRY: https://mirrors.cloud.tencent.com/npm/
   # Linux 桌面包要下载官方 Node 归档（scripts/node-runtime.mjs）。nodejs.org 在容器里
   # 经常超时，改走华为云镜像；脚本仍按锁里的 sha256 校验，镜像不通会自动回落官网。
   MONKEYAI_NODE_DIST_MIRROR: https://mirrors.huaweicloud.com/nodejs/
