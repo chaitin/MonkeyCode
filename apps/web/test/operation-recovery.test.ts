@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实恢复组件、React DOM、会话入口和草稿替身。
- * [OUTPUT]: 恢复入口默认折叠，仅未决记录可查状态。验证存储失败的重试反馈、状态查询不重发、草稿保护和资源回执边界。
+ * [OUTPUT]: 恢复入口默认折叠，仅未决记录可查状态。验证存储失败的重试反馈、状态查询不重发、草稿保护、资源回执边界及专家失败回执中的连接器名称。
  * [POS]: 待确认提交的用户交互回归；消息发送必须仍由用户发起。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,14 +44,13 @@ async function fixture(t: TestContext, customize?: (entry: ClientOperation) => v
     } }) },
     './store': { useSessions: { getState: () => ({ notificationScope: { accountId: 'local-account' }, open: async (id: string) => { calls.push(['open', id]) } }) } },
     './drafts': { sessionDraftKey: (account: string, id: string) => `${account}:${id}`, getDraft: () => localDraft, saveDraft: (key: string, value: unknown) => { calls.push(['draft', { key, value }]) } },
-    '@/shared/errors': { friendlyError: (value: string) => value },
     '@monkeyai/ui/components/alert': { Alert: ({ children }: { children: React.ReactNode }) => React.createElement('div', {}, children), AlertDescription: ({ children }: { children: React.ReactNode }) => React.createElement('div', {}, children) },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
   })
   const { OperationRecovery } = loader.load(loader.source('features/sessions/OperationRecovery.tsx'))
   const node = document.createElement('div'); document.body.append(node)
   const root = createRoot(node)
-  await React.act(async () => { root.render(React.createElement(OperationRecovery)) })
+  await React.act(async () => { root.render(React.createElement(OperationRecovery, { connectors: [{ id: 'docs', name: '文档搜索' }] })) })
   t.after(async () => { await React.act(async () => root.unmount()); node.remove() })
   const click = async (name: string) => { await React.act(async () => { [...node.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === `operationRecovery.${name}`)!.click() }) }
   return { node, entry, calls, click, update: (value: OperationSnapshot) => { snapshot = value; for (const listener of listeners) listener() }, child: (value: string) => { childState = value }, localDraft: (text: string) => { localDraft = { text, files: [] } }, remoteDraft: (text: string) => { remoteDraft = { text, files: [] } } }
@@ -86,6 +85,15 @@ test('checking and opening a recovered session never submit the original mutatio
   await f.click('refresh')
   await f.click('open')
   assert.deepEqual(f.calls, [['refresh', null], ['open', 'restored-session'], ['navigate', '/sessions/restored-session']])
+})
+
+test('离开创建页后恢复的失败回执仍显示连接器名称', async t => {
+  const f = await fixture(t, entry => {
+    entry.state = 'failed'
+    entry.error = { message: 'Internal error', data: { details: 'required connector provider "docs" has no connected instance' } }
+  })
+  assert.match(f.node.textContent!, /offlineConnector name=文档搜索/)
+  assert.doesNotMatch(f.node.textContent!, /required connector provider|UnknownConnector/)
 })
 
 test('restoring an unsubmitted first message writes a draft and does not send it', async t => {

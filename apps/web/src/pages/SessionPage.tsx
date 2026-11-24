@@ -11,6 +11,7 @@
  * 原文引用下划线同时跟随草稿、队列与已发送消息；不改原文或选区。
  * 聊天与产物区共用同款卡片和菜单，只向当前输入框追加正文或设备附件，不覆盖草稿或自动发送。
  * 输入框和页头共用任务清单的有效性。补读期间按最新摘要展示后台类型。
+ * 专家切换与恢复失败时，按当前设备目录展示必需连接器的名称和设置入口。离开会话即撤下通知并丢弃迟到错误。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { connect, supportsBrowserAnnotations, supportsFileSelections, supportsMessageQuotes } from '@/services/acp'
@@ -38,6 +39,7 @@ import { useCapabilitySelection } from '@/widgets/capabilities/useCapabilitySele
 import { ExpertChip, ExpertDeletedNotice } from '@/widgets/capabilities/ExpertChip'
 import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCommand'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
+import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
 import { DeliverableCard } from '@/features/sessions/DeliverableCards'
@@ -74,7 +76,7 @@ import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { agentHtmlNodeIds, agentWritesCanvas } from '@/entities/design-canvas/activity'
 import { WorkspaceChatClose, WorkspaceToolsPortal } from '@/features/workspace/SessionWorkspace'
 import { SessionTools } from '@/pages/SessionTools'
-import { errorMessage } from '@/shared/errors'
+import { errorMessage, expertConnectorFailure, friendlyError } from '@/shared/errors'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { host, windowTarget } from '@/services/host'
 
@@ -90,12 +92,22 @@ export function SessionPage() {
   const navigate = useNavigate()
   useEffect(() => { finishSessionCreation(id) }, [id])
   const settingsDialog = useSettingsDialog()
+  const connectors = useLocalizedConfig()?.server?.connectors
   const showFeedback = useFeedbackDialog((s) => s.show)
   const accountId = useAuth((s) => s.account?.id)
   // 生成进度由画布容器自己显示；页面只在失败时补一条原因，切走的会话或账号不再收到迟到提示。
   const generationScope = `${accountId}:${id}`
-  const activeGenerationScope = useRef(generationScope)
-  useLayoutEffect(() => { activeGenerationScope.current = generationScope }, [generationScope])
+  const visit = useMemo(() => Symbol(generationScope), [generationScope])
+  const activeVisit = useRef<symbol | null>(visit)
+  const expertToast = useRef<string | number | null>(null)
+  useLayoutEffect(() => {
+    activeVisit.current = visit
+    return () => {
+      activeVisit.current = null
+      if (expertToast.current !== null) toast.dismiss(expertToast.current)
+      expertToast.current = null
+    }
+  }, [visit])
   const storedView = useSessions((s) => s.views[id])
   const designAvailable = useDesignAvailable()
   const designUnavailable = windowTarget()?.transport === 'relay' && !designAvailable
@@ -291,6 +303,18 @@ export function SessionPage() {
     : view.queue?.submittingId || view.compacting || view.sending || view.submission || view.pendingExpertSwitch || view.ask || view.question ? 'busySettings'
     : undefined
   const expertDisabled = !ready || Boolean(readOnlyReason)
+  function reportExpertFailure(error: unknown) {
+    if (activeVisit.current !== visit) return
+    const connector = expertConnectorFailure(errorMessage(error), t, connectors)
+    if (connector) {
+      expertToast.current = toast.error(connector.message, {
+        id: `expert-switch:${generationScope}`,
+        action: { label: connector.action, onClick: () => { if (activeVisit.current === visit) settingsDialog.show(connector.section) } },
+      })
+    } else {
+      toast.error(friendlyError(error, t))
+    }
+  }
   if (designUnavailable && isDesignExecutor(view)) {
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
@@ -299,7 +323,7 @@ export function SessionPage() {
       <DisconnectedBanner />
       <div className="chat-column flex items-center gap-2 px-4 py-3">
         <p role="status" className="text-sm text-muted-foreground">{t(view.pendingExpertSwitch ? 'session.expertSwitchPending' : 'design.remoteHistoryOnly')}</p>
-        <Button size="xs" variant="outline" disabled={view.pendingExpertSwitch ? !ready || Boolean(view.configuring) : expertDisabled} onClick={() => void (view.pendingExpertSwitch ? recoverExpert(view.id) : setExpert(view.id, '')).catch(error => toast.error(errorMessage(error)))}>{t(view.pendingExpertSwitch ? 'session.retry' : 'capabilities.experts.useGeneral')}</Button>
+        <Button size="xs" variant="outline" disabled={view.pendingExpertSwitch ? !ready || Boolean(view.configuring) : expertDisabled} onClick={() => void (view.pendingExpertSwitch ? recoverExpert(view.id) : setExpert(view.id, '')).catch(reportExpertFailure)}>{t(view.pendingExpertSwitch ? 'session.retry' : 'capabilities.experts.useGeneral')}</Button>
       </div>
       <div ref={transcriptRef} className="chat-body"><div className="chat-main">
         <TranscriptView view={historyView} summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onOpenFeedback={showFeedback} />
@@ -342,7 +366,7 @@ export function SessionPage() {
   })
   // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
   const awaitingUserChoice = Boolean(view.ask || view.question || showStyleCard)
-  const switchExpert = (expertId: string) => { void setExpert(view.id, expertId).catch(error => toast.error(errorMessage(error))) }
+  const switchExpert = (expertId: string) => { void setExpert(view.id, expertId).catch(reportExpertFailure) }
   const activity =
     view.ask
       ? 'awaitingApproval'
@@ -423,7 +447,7 @@ export function SessionPage() {
     <DisconnectedBanner />
     {view.pendingExpertSwitch && <div className="chat-column flex items-center gap-2 py-2 text-sm" role="status">
       <span>{t('session.expertSwitchPending')}</span>
-      <Button size="xs" variant="outline" disabled={!ready || view.configuring} onClick={() => void recoverExpert(view.id).catch(error => toast.error(errorMessage(error)))}>{t('session.retry')}</Button>
+      <Button size="xs" variant="outline" disabled={!ready || view.configuring} onClick={() => void recoverExpert(view.id).catch(reportExpertFailure)}>{t('session.retry')}</Button>
     </div>}
     <MessageQuoteControls key={accountId + ":" + view.id} ref={quoteControls} container={transcriptRef} sessionId={view.id} messages={view.messages} draftKey={sessionDraftKey(accountId, view.id)} queuedMessages={view.queue?.messages} onQuote={quotesAvailable ? quoteMessage : undefined} />
     <div ref={transcriptRef} className="chat-body">
@@ -587,7 +611,7 @@ export function SessionPage() {
             try {
               await useDesignCanvas.getState().generate(view.id, { kind: 'image', nodeId: node.id, prompt, ...(parameters.model ? { model: parameters.model } : {}), parameters: { aspect_ratio: parameters.aspectRatio, quality: parameters.quality, count: 1 } })
             } catch (error) {
-              if (activeGenerationScope.current === generationScope) toast.error(errorMessage(error))
+              if (activeVisit.current === visit) toast.error(errorMessage(error))
               throw error
             }
           }} onRegenerateVideo={async (node, prompt, parameters, generation) => {
@@ -599,7 +623,7 @@ export function SessionPage() {
                 parameters: { ...(parameters.aspectRatio === undefined ? {} : { aspect_ratio: parameters.aspectRatio }), ...(parameters.resolution === undefined ? {} : { resolution: parameters.resolution }), ...(parameters.durationSeconds === undefined ? {} : { duration_seconds: parameters.durationSeconds }), ...(parameters.generateAudio === undefined ? {} : { generate_audio: parameters.generateAudio }), ...(parameters.seed === undefined ? {} : { seed: parameters.seed }) },
               })
             } catch (error) {
-              if (activeGenerationScope.current === generationScope) toast.error(errorMessage(error))
+              if (activeVisit.current === visit) toast.error(errorMessage(error))
               throw error
             }
           }} />}

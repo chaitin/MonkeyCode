@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 创建交接状态、真实会话标识与用户原稿。
+ * [INPUT]: 创建交接状态、真实会话标识、用户原稿与当前设备的本地化连接器目录。
  * [OUTPUT]: 创建前沿用正式会话的导航占位、日期分隔与阅读列留白，展示对话气泡与禁用的共享输入框，目标输入保留气泡上方标签；首条气泡立即播放一次入场，挂载清理不冒充完成，落定后原位替换真实路由，创建请求不等待动效，交接状态保留到会话页实际挂载，上传和提交由会话页继续展示。
- * [POS]: 页面组合层。就地展示失败原因与原稿入口，挂载后签收对应的已确认失败。账号通知已说明原因时只展示草稿去向。
+ * [POS]: 页面组合层。就地展示失败原因与原稿入口，挂载后签收对应的已确认失败。必需连接器失败时可打开设置，关闭后仍可编辑原稿。账号通知已说明原因时只展示草稿去向。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -12,24 +12,29 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { AlertCircleIcon } from '@hugeicons/core-free-icons'
 import { acknowledgeOperation } from '@/services/acp/operations'
 import { useSessionCreations, forgetSessionCreation } from '@/features/sessions/creation'
+import { useLocalizedConfig } from '@/features/settings/useLocalized'
+import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { UserMessage } from '@/features/sessions/TranscriptView'
 import { animateMessageArrival } from '@/features/sessions/message-arrival'
 import { ConversationComposer } from '@/features/sessions/ConversationComposer'
 import { MessageDateSeparator } from '@/features/sessions/MessageMetadata'
 import '@/features/sessions/conversation-outline.css'
 import { PageHeader } from '@/shared/layout/PageHeader'
-import { friendlyError } from '@/shared/errors'
+import { errorMessage, expertConnectorFailure, friendlyError } from '@/shared/errors'
 
 export function SessionCreationPage() {
   const { id = '' } = useParams()
   const creation = useSessionCreations(state => state.entries[id])
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const connectors = useLocalizedConfig()?.server?.connectors
+  const settings = useSettingsDialog()
   const sessionId = creation?.sessionId
   const scroller = useRef<HTMLDivElement>(null)
   const [arrivedId, setArrivedId] = useState<string>()
   const present = Boolean(creation)
   const failure = creation?.error
+  const connector = failure && !creation?.accountErrorReported ? expertConnectorFailure(errorMessage(failure), t, connectors) : undefined
   useEffect(() => {
     if (failure instanceof Error) void acknowledgeOperation(failure)
   }, [failure])
@@ -73,9 +78,10 @@ export function SessionCreationPage() {
       {failure && <div role={creation.accountErrorReported ? 'status' : 'alert'} className="flex max-w-full items-start gap-2.5 self-end text-sm">
         <HugeiconsIcon icon={AlertCircleIcon} size={16} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <div className="min-w-0">
-          <p className="break-words leading-5">{creation.accountErrorReported ? t('session.creationDraftKept') : friendlyError(failure, t)}</p>
+          <p className="break-words leading-5">{creation.accountErrorReported ? t('session.creationDraftKept') : connector?.message ?? friendlyError(failure, t)}</p>
           <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
             {!creation.accountErrorReported && <span>{t('session.creationFailedHint')}</span>}
+            {connector && <Button variant="link" size="sm" className="h-auto px-0 py-1 text-xs" onClick={() => settings.show(connector.section)}>{connector.action}</Button>}
             <Button variant="link" size="sm" className="h-auto px-0 py-1 text-xs" onClick={() => { void navigate(creation.returnTo, { replace: true, flushSync: true }); forgetSessionCreation(id) }}>{t('session.returnToDraft')}</Button>
           </div>
         </div>

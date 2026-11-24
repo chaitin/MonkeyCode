@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖操作恢复快照、会话入口、草稿和当前 ACP 连接。
+ * [INPUT]: 依赖操作恢复快照、会话入口、草稿、当前 ACP 连接及工作台提供的连接器目录。
  * [OUTPUT]: 将需要查看的提交收为一行，展开后提供恢复操作。存储异常直接显示重试与诊断入口。
  * [POS]: 已登录工作台的恢复入口；恢复输入只填写草稿并保留全部独立引用，不覆盖仅含引用的新草稿，用户自行发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,7 +8,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
-import { CAPABILITY_INVOKE_METHOD, messageQuotes, messageQuoteFields, ErrorCode, isResourceWriteMethod, type DraftBook } from '@monkeyai/protocol'
+import { CAPABILITY_INVOKE_METHOD, messageQuotes, messageQuoteFields, ErrorCode, isResourceWriteMethod, type AgentConnector, type DraftBook } from '@monkeyai/protocol'
 import { connect, supportsMessageQuotes } from '@/services/acp'
 import { checkedOperationRecord, clientOperations } from '@/services/acp/operations'
 import type { ClientOperation } from '@/services/acp/operation-storage'
@@ -22,7 +22,7 @@ function resourceName(entry: ClientOperation): string {
   return typeof name === 'string' ? name.slice(0, 160) : ''
 }
 
-export function OperationRecovery() {
+export function OperationRecovery({ connectors }: { connectors?: readonly Pick<AgentConnector, 'id' | 'name'>[] }) {
   const snapshot = useSyncExternalStore(clientOperations.subscribe, clientOperations.getSnapshot)
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -99,7 +99,7 @@ export function OperationRecovery() {
               <span className="text-muted-foreground">{t(`operationRecovery.${entry.state}`)}</span>
               {isResourceWriteMethod(entry.method) && <span className="max-w-xs truncate">{resourceName(entry)}</span>}
               {entry.method === '_monkeyai/sessions/delete' && entry.state === 'completed' && entry.result && typeof entry.result === 'object' && 'deleted' in entry.result && 'failed' in entry.result && Array.isArray(entry.result.deleted) && Array.isArray(entry.result.failed) ? <span>{t('operationRecovery.deletedSummary', { deleted: entry.result.deleted.length, failed: entry.result.failed.length })}</span> : null}
-              {(entry.state === 'failed' || entry.state === 'not_found') && entry.error && <span className="min-w-0 break-words text-foreground">{friendlyError(entry.error, t)}</span>}
+              {(entry.state === 'failed' || entry.state === 'not_found') && entry.error && <span className="min-w-0 break-words text-foreground">{friendlyError(entry.error, t, connectors)}</span>}
               {entry.sessionId && !(entry.method === 'session/delete' && entry.state === 'completed') && <Button variant="link" size="sm" disabled={!snapshot.connected || busy !== null} onClick={() => void perform(entry.operationId, () => open(entry))}>{t('operationRecovery.open')}</Button>}
               {entry.context && entry.sessionId && <Button variant="link" size="sm" disabled={!snapshot.connected || busy !== null} onClick={() => void perform(entry.operationId, () => restore(entry))}>{t('operationRecovery.restore')}</Button>}
               <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void perform(entry.operationId, () => clientOperations.forget(entry.operationId))}>{t('operationRecovery.dismiss')}</Button>

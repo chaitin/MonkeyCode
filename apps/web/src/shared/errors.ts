@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖协议错误码、RPC 错误信封、跨 IPC 传递的设备授权原因与界面翻译函数。
+ * [INPUT]: 依赖协议错误码、RPC 错误信封、设备授权原因、界面翻译函数与调用方可见的连接器目录。
  * [OUTPUT]: 根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 上游模型响应按 JSON 的 error/message 解包并保留原文，提示更换已失效的图片模型；运行时 model_unavailable 提示更换模型或刷新目录。
  * [POS]: 界面错误展示边界。设计素材准备失败时保留资源类型与 ID，翻译签发原因。知识库详情读取被拒时显示设备访问提示。会话通知和转录共用模型重试摘要，调用方保留诊断原文。
+ * expertConnectorFailure 按目录名称解释专家必需连接器错误。内置知识库引向知识库设置。friendlyError 可用同一目录展示恢复回执。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { ErrorCode, errorCode, imageCapabilityFailure } from '@monkeyai/protocol'
+import { ErrorCode, errorCode, imageCapabilityFailure, KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
 
 /** Unwrap ACP's generic envelope and Electron's IPC prefix without showing stacks. */
 export function errorMessage(error: unknown): string {
@@ -306,6 +307,29 @@ function skillErrorMessage(message: string, t: (key: string, options?: Record<st
 }
 
 type TranslateError = (key: string, options?: Record<string, unknown>) => string
+type ConnectorNames = readonly { id: string; name: string }[]
+
+export function expertConnectorFailure(message: string, t: TranslateError, connectors?: ConnectorNames) {
+  const match = /^required connector provider "([^"\r\n]+)" has no (connected instance|supplied server)$/.exec(message)
+  if (!match) return undefined
+  const missing = match[2] === 'supplied server'
+  if (match[1] === KNOWLEDGE_BASE_CONNECTOR_ID) return {
+    message: t(missing ? 'settings.experts.missingKnowledgeBase' : 'settings.experts.offlineKnowledgeBase'),
+    section: 'knowledgeBases' as const,
+    action: t('settings.knowledgeBases.manage'),
+  }
+  const name = connectors?.find(connector => connector.id === match[1])?.name?.trim()
+  if (!name) return {
+    message: t(missing ? 'settings.experts.missingUnknownConnector' : 'settings.experts.offlineUnknownConnector'),
+    section: 'experts' as const,
+    action: t('settings.experts.openSettings'),
+  }
+  return {
+    message: t(missing ? 'settings.experts.missingConnector' : 'settings.experts.offlineConnector', { name }),
+    section: 'tools' as const,
+    action: t('capabilities.tools.openSettings'),
+  }
+}
 
 export function sessionErrorSummary(reason: string, t: TranslateError): string {
   const retry = /^provider retry limit reached after \d+ retries:\s*/i.exec(reason)
@@ -317,11 +341,13 @@ export function sessionErrorSummary(reason: string, t: TranslateError): string {
   return friendlyError(reason, t)
 }
 
-export function friendlyError(error: unknown, t: TranslateError): string {
+export function friendlyError(error: unknown, t: TranslateError, connectors?: ConnectorNames): string {
   const imageFailure = imageCapabilityFailure(error) ?? imageCapabilityFailure((error as { data?: { imageFailure?: unknown } } | null)?.data?.imageFailure)
   if (imageFailure) return t(imageFailure.error === ErrorCode.imageVectorizationUnavailable ? 'imageProcessing.vectorization' : 'imageProcessing.' + imageFailure.reason)
   // 跨 IPC 与前端异常共用原因码映射；旧运行时的固定错误文本保留兼容入口。
   const message = errorMessage(error)
+  const connector = expertConnectorFailure(message, t, connectors)
+  if (connector) return connector.message
   // 专家包在原因码外补充固定的依赖上下文；只识别合法技能名，并复用技能校验文案。
   const dependency = message.match(/^技能 "([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})" 预检失败: (.+)$/s)
   if (dependency) {

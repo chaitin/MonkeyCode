@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
  * [OUTPUT]: 设计素材拒绝签发时保留资源 ID 并翻译原因。知识库详情 403 显示设备访问指引。验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
- * [POS]: 界面错误文案的集成回归。
+ * [POS]: 界面错误文案的集成回归。验证专家必需连接器的两种引擎错误和目录缺失时的去向。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as errors from '../src/shared/errors.ts'
+import { KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 
 const reason = 'thinking effort "max" is not supported by this model (supported: minimal, low, medium, high, xhigh)'
@@ -23,6 +24,34 @@ test('目标内部停止错误显示真实原因，真实版本冲突不指称�
   assert.equal(errors.friendlyError('stale_goal: goal changed during execution', t), zhCN.goal.errors.stale_goal)
   const ordinary = 'Log contains usage_unknown: or stale_goal: but this is not a goal stop.'
   assert.equal(errors.friendlyError(ordinary, t), ordinary)
+})
+
+test('专家连接器未连通和未提供使用不同提示，目录缺项时指向专家详情', () => {
+  const catalog = [{ id: 'docs', name: '文档搜索' }]
+  for (const [suffix, expected] of [['connected instance', '未能连接'], ['supplied server', '在当前会话中不可用']]) {
+    const message = `required connector provider "docs" has no ${suffix}`
+    const known = errors.expertConnectorFailure(message, t, catalog)!
+    assert.ok(known.message.includes(expected) && known.message.includes('文档搜索'))
+    assert.equal(known.section, 'tools')
+    const missing = errors.expertConnectorFailure(message, t, [])!
+    assert.equal(missing.section, 'experts')
+    assert.match(missing.message, /专家详情/)
+    assert.doesNotMatch(missing.message, /docs|授权/)
+    assert.equal(errors.friendlyError(new Error(message), t), missing.message)
+    const other = 'Model reported: ' + message
+    assert.equal(errors.friendlyError(other, t), other)
+  }
+})
+
+test('内置知识库依赖失败指向知识库入口，旧目录无需包含它', () => {
+  for (const catalog of [[], [{ id: KNOWLEDGE_BASE_CONNECTOR_ID, name: 'Knowledge base' }]]) {
+    for (const suffix of ['connected instance', 'supplied server']) {
+      const issue = errors.expertConnectorFailure(`required connector provider "${KNOWLEDGE_BASE_CONNECTOR_ID}" has no ${suffix}`, t, catalog)!
+      assert.equal(issue.section, 'knowledgeBases')
+      assert.match(issue.message, /知识库/)
+      assert.doesNotMatch(issue.message, /c7b5d0e2|刷新连接器/)
+    }
+  }
 })
 
 test('provider details unwrap nested gateway messages without rewriting or guessing their meaning', () => {

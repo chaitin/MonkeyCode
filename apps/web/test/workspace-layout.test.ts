@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook、注入的账号恢复存储与 DOM 替身。
+ * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook、注入的账号恢复存储、连接器目录和 DOM 替身。
  * [OUTPUT]: 验证画布入口随远程能力协商更新且不影响本机，验证创建中与普通会话交接共用稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
  * [POS]: 工作台组合层回归；普通任务注入四工具导航且终端仅显式切换时创建；会话、退出弹窗与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -93,6 +93,7 @@ const dependencies: Record<string, unknown> = {
   '@monkeyai/ui/components/sidebar': { SidebarProvider: ({ children, style }: React.PropsWithChildren<{ style?: React.CSSProperties }>) => React.createElement('div', { 'data-shell': true, style }, children), SidebarInset: Wrapper },
   '@/features/auth/AccountRecovery': { AccountRecovery: ({ settings }: { settings: unknown }) => { assert.equal(settings, recoverySettings); return null } },
   '@/features/settings/store': { useSettings: recoverySettings },
+  '@/features/settings/useLocalized': { useLocalizedConfig: () => null },
   '@/features/auth/LogoutDialog': { LogoutDialog: Empty },
   '@/features/pairing/PhonePairingHost': { PhonePairingHost: Empty },
   '@/shared/errors': { errorMessage: (error: Error) => error.message },

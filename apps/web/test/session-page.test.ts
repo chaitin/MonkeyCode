@@ -2,7 +2,7 @@
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区、含摘要开关的设置投影与宿主平台。
  * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立及实际写入时每轮只展开画布一次；验证文件预览固定在右侧且不改写画布停靠偏好，验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
- * 删除提示接收已确认专家，任务报错结束后仍通过原专家入口提交用户选择。
+ * 删除提示接收已确认专家。任务报错后仍可切换专家，必需连接器失败的通知可打开设置。离开后撤下通知并丢弃迟到错误。
  * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +14,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { createSourceLoader } from './helpers/load-source.ts'
 import { canvasSelectionWithoutContentNode } from '../src/features/design-canvas/canvas-groups.ts'
 import * as sessionStatus from '../src/features/sessions/session-status.ts'
+import * as sharedErrors from '../src/shared/errors.ts'
 import type { CanvasSelection } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
@@ -491,10 +492,15 @@ test('approval and question prompts take priority while the send acknowledgement
   const Composer = () => null
   const Expert = () => null, DeletedNotice = () => null
   const sent: unknown[][] = [], expertChanges: string[] = []
+  const openedSections: string[] = []
+  const cleanups: (() => void)[] = []
+  const dismissed: (string | number)[] = []
+  const failures: { message: string; action: { onClick(): void } }[] = []
   let selectionSyncs = 0, recoveries = 0
   const Transcript = () => null, Canvas = () => null
   let remote = false
   const canvas = {
+    setAgentBusyNodes() {},
     syncSelection: async () => { selectionSyncs++ },
     selected: { s: { nodeIds: ['empty-html'] } as CanvasSelection },
     documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }, { id: 'note-a', type: 'text', title: '文本容器', content: '故事方案\n猫咪侦探' }, { id: 'note-b', type: 'text', title: '文本容器', content: '镜头拆解\n雨夜追踪' }] } },
@@ -506,19 +512,31 @@ test('approval and question prompts take priority while the send acknowledgement
   const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], toolCalls: {}, files: [], mode: 'auto',
     queue: { submittingId: 'q', dispatchingId: 'q', preparing: false, paused: false, messages: [] }, ask: null as object | null, question: null as object | null }
   const dependencies: Record<string, unknown> = {
-    react: { useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
+    react: { useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect(effect: () => void | (() => void)) { const cleanup = effect(); if (cleanup) cleanups.push(cleanup) }, useMemo: (factory: () => unknown) => factory(), useRef: (initial: unknown) => ({ current: initial }), useState: () => [null, () => {}] },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
-    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => openedSections.push(section) }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, panels: ['canvas'], show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
-    '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true, send: async (...args: unknown[]) => { sent.push(args) }, setExpert: async (_id: string, id: string) => { expertChanges.push(id); Object.assign(view, { expertId: id }) }, recoverExpert: async () => { recoveries++; Object.assign(view, { expertId: '', pendingExpertSwitch: false }) } }) },
+    '@/shared/errors': sharedErrors,
+    '@/features/settings/useLocalized': { useLocalizedConfig: () => ({ server: { connectors: [{ id: 'docs', name: '文档搜索' }] } }) },
+    sonner: { toast: { error: (message: string, options: { action: { onClick(): void } }) => failures.push({ message, action: options.action }), dismiss: (id: string | number) => dismissed.push(id) } },
+    '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({
+      views: { s: view }, sessions: [], ready: true,
+      send: async (...args: unknown[]) => { sent.push(args) },
+      setExpert: async (_id: string, id: string) => {
+        expertChanges.push(id)
+        if (id === 'unreachable') throw new Error('required connector provider "docs" has no connected instance')
+        Object.assign(view, { expertId: id })
+      },
+      recoverExpert: async () => { recoveries++; Object.assign(view, { expertId: '', pendingExpertSwitch: false }) },
+    }) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] }, display: { tool_use_summaries: true } }, loading: false }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: Composer },
     '@/widgets/capabilities/ExpertChip': { ExpertChip: Expert, ExpertDeletedNotice: DeletedNotice },
@@ -697,4 +715,17 @@ test('approval and question prompts take priority while the send acknowledgement
   expertControl.props.onSelect('analyst')
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(expertChanges, ['', 'analyst'], '选择仍经原会话的切换动作提交')
+  expertControl.props.onSelect('unreachable')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(failures[0]?.message, 'settings.experts.offlineConnector')
+  failures[0].action.onClick()
+  assert.deepEqual(openedSections, ['tools'])
+  assert.equal((view as any).expertId, 'analyst')
+  expertControl.props.onSelect('unreachable')
+  cleanups.forEach(cleanup => cleanup())
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(failures.length, 1, '页面卸载后迟到的请求不能再弹通知')
+  assert.deepEqual(dismissed, [1], '离开会话时撤下已有通知')
+  failures[0].action.onClick()
+  assert.deepEqual(openedSections, ['tools'], '过期的设置按钮不能抢回旧会话')
 })

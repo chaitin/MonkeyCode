@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 依赖会话路由、工作区作用域、操作恢复、配置订阅与同步、品牌状态、导航、工作区面板、搜索、退出、凭证配置与手机配对弹窗。
  * [OUTPUT]: 所有会话共用四边停靠和工具插槽；桌面顶栏不显示设备标记，会话从侧栏切换。
- * [POS]: 已登录页面的组合根；账号恢复复用全局通知，标题与退出等待生命周期独立于侧栏、设置是否挂载。
+ * [POS]: 已登录页面的组合根；向操作恢复入口提供当前设备的本地化连接器目录。账号恢复复用全局通知，标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { CSSProperties } from 'react'
 import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
 import { AccountRecovery } from '@/features/auth/AccountRecovery'
 import { useSettings } from '@/features/settings/store'
+import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { Outlet, useMatch } from 'react-router'
 import { OperationRecovery } from '@/features/sessions/OperationRecovery'
 import { LogoutDialog } from '@/features/auth/LogoutDialog'
@@ -31,6 +32,7 @@ import { useBranding, useBrandingTitle } from '@/entities/branding/useBranding'
 // 会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
 export function AppShell() {
   const branding = useBranding()
+  const connectors = useLocalizedConfig()?.server?.connectors
   useBrandingTitle(branding)
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
   const device = useWindowDevice()
@@ -58,7 +60,7 @@ export function AppShell() {
       <AppSidebar preview={sidebarPreview} devicePlatform={device.platform} onResize={(width) => update({ sidebarWidth: width })} />
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <AccountRecovery settings={useSettings} />
-        <OperationRecovery />
+        <OperationRecovery connectors={connectors} />
         {content}
       </SidebarInset>
       <SettingsDialog />

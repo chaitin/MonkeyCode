@@ -58,6 +58,8 @@ SessionPage 注入引用发送前的独立持久备份，并在输入框上方�
 
 - [settings/guidelines.md](settings/guidelines.md)：设置弹窗、资源列表与具体分区。
 
+`SessionCreationPage.tsx` 与 `SessionPage.tsx` 共用专家连接器错误提示。目录中有名称时打开当前设备的连接器设置。缺项时打开专家设置以核对依赖。内置知识库打开知识库设置。创建失败后从设置返回仍可编辑草稿。`HomePage.tsx` 按实际提交的专家构造返回地址。切换专家的通知随原会话关闭，迟到回执不抢导航。
+
 SessionPage 在主轮次空闲时按摘要展示后台命令和任务。详情同步后显示准确数量。输入框状态行打开页头的子任务列表。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

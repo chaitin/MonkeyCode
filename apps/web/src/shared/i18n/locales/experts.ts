@@ -1,10 +1,17 @@
 /**
  * [INPUT]: 无运行时依赖；定义专家分区的中英文静态文案。
- * [OUTPUT]: 导出 expertSettingsZh、expertSettingsEn，包含用途说明、创建、头像、导入与依赖选择。 提供逐项进度、失败位置和依赖复用文案。
+ * [OUTPUT]: 导出 expertSettingsZh、expertSettingsEn，包含用途说明、创建、头像、导入与依赖选择。必需连接器未连通或缺失时提供设置指引。内置知识库使用选库提示。
  * [POS]: 设置专家词表；由两份 settings 词表合并，避免主词表持续膨胀。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const expertSettingsZh = {
+  offlineConnector: '此专家需要的连接器「{{name}}」未能连接。请检查连接状态后重试。',
+  missingConnector: '此专家需要的连接器「{{name}}」在当前会话中不可用。请刷新连接器列表后重试。',
+  offlineKnowledgeBase: '此专家未能连接知识库。请检查所选知识库是否可以访问，再重试。',
+  missingKnowledgeBase: '此专家需要知识库。请确认可访问的知识库，并在对话输入框中选择后重试。',
+  offlineUnknownConnector: '此专家有必需的连接器未能连接。请在专家详情中查看必需连接器，再检查连接状态。',
+  missingUnknownConnector: '此专家有必需的连接器在当前会话中不可用。请在专家详情中检查连接器依赖。',
+  openSettings: '打开专家设置',
   avatar: {
     label: '头像（选填）', upload: '上传头像', replace: '更换头像', remove: '移除头像', preparing: '正在读取图片…',
     hint: 'PNG、JPEG 或 WebP，最大 5 MB。保存专家后生效。',
@@ -108,6 +115,13 @@ export const expertSettingsZh = {
 }
 
 export const expertSettingsEn = {
+  offlineConnector: 'This expert could not connect to “{{name}}”. Check the connector’s status and try again.',
+  missingConnector: 'This expert requires “{{name}}”, which is unavailable in this conversation. Refresh the connector list and try again.',
+  offlineKnowledgeBase: 'This expert could not connect to the knowledge base. Check that you can access the selected knowledge bases and try again.',
+  missingKnowledgeBase: 'This expert needs a knowledge base. Check which knowledge bases you can access, then select one in the conversation composer and try again.',
+  offlineUnknownConnector: 'A connector required by this expert failed to connect. Open the expert’s details to see its required connectors and check their status.',
+  missingUnknownConnector: 'A connector required by this expert is unavailable in this conversation. Check the required connectors in the expert’s details.',
+  openSettings: 'Open expert settings',
   avatar: {
     label: 'Avatar (optional)', upload: 'Upload avatar', replace: 'Change avatar', remove: 'Remove avatar', preparing: 'Reading image…',
     hint: 'PNG, JPEG or WebP, up to 5 MB. Applied when you save the expert.',
