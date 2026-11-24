@@ -67,6 +67,7 @@ jobs:
       ANDROID_SDK_ROOT: /opt/android-sdk
       # 容器每次重建，~/.gradle 不保留；指到持久目录，发行包与依赖只下一次。
       GRADLE_USER_HOME: /ci-cache/gradle
+      NPM_CONFIG_CACHE: /ci-cache/android/npm
     defaults:
       run:
         shell: bash
@@ -81,6 +82,7 @@ jobs:
               sudo -n chown -R "$(id -u):$(id -g)" "$dir"
             fi
           done
+          sudo -n install -d -o "$(id -u)" -g "$(id -g)" "$NPM_CONFIG_CACHE" /ci-cache/android/pnpm
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -104,7 +106,7 @@ jobs:
 
       - name: 安装并检查手机依赖
         run: |
-          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile --store-dir /ci-cache/android/pnpm
           npx --yes pnpm@10.32.1 --dir mobile typecheck
           npx --yes pnpm@10.32.1 --dir mobile lint
           # 单元测试暂时不在这条流水线跑（先保证 APK 出得来）；本地与 CI 的
@@ -464,6 +466,8 @@ jobs:
       # 与 desktop.yml 的 SDK/API/Electron 运行时版本保持一致；runner 需预先 docker login。
       image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest
       options: --init
+      volumes:
+        - /opt/monkeyai-ci-cache:/ci-cache
     env:
       OHOS_BUNDLE_NAME: com.chaitin.monkeyai
       MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
@@ -506,7 +510,10 @@ jobs:
           pnpm test:build
 
       - name: 构建 Go 引擎与 runtime
+        env:
+          GOMODCACHE: /ci-cache/build/go/mod
         run: |
+          sudo -n install -d -o "$(id -u)" -g "$(id -g)" "$GOMODCACHE"
           node scripts/engine.mjs --os ohos --arch arm64
           node scripts/runtime-go.mjs --os ohos --arch arm64
 
@@ -641,6 +648,12 @@ jobs:
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
     steps: &desktop_steps
+      - name: 准备 Linux 下载缓存
+        if: matrix.platform == 'linux'
+        run: |
+          sudo -n install -d -o "$(id -u)" -g "$(id -g)" /ci-cache/build/go/mod /ci-cache/build/node-runtime
+          echo 'GOMODCACHE=/ci-cache/build/go/mod' >> "$GITHUB_ENV"
+          echo 'MONKEYAI_NODE_ARCHIVE_CACHE=/ci-cache/build/node-runtime' >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
