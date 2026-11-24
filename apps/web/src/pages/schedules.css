@@ -286,7 +286,7 @@
 .schedule-validity-grid button[data-range]{background:color-mix(in srgb,var(--foreground) 10%,transparent)}
 .schedule-validity-grid button[data-selected]{background:var(--foreground);color:var(--background)}
 .schedule-validity-grid button:disabled{color:var(--muted-foreground);cursor:default}
-.schedule-validity-panel footer{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
+.schedule-validity-panel footer{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
 .schedule-clock-picker{position:relative}
 .schedule-clock-picker>button{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--background);color:var(--foreground)}
 .schedule-clock-panel{position:absolute;z-index:6;bottom:calc(100% + 8px);left:0;display:grid;grid-template-columns:72px 72px;gap:8px;padding:8px;border:1px solid var(--border);border-radius:16px;background:var(--popover);box-shadow:0 12px 32px #0002}
@@ -295,7 +295,8 @@
 .schedule-clock-panel button{height:32px;border-radius:8px;color:var(--muted-foreground)}
 .schedule-clock-panel button[aria-selected=true]{background:var(--muted);color:var(--foreground);font-weight:600}
 .schedule-validity-panel footer label,.schedule-validity-panel footer>button{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--background);color:var(--foreground)}
-.schedule-validity-panel footer button[aria-pressed=true]{border-color:var(--foreground)}
+.schedule-validity-panel footer .schedule-validity-clear{margin-right:auto;padding:0 4px;border:0;background:transparent;color:var(--muted-foreground)}
+.schedule-validity-panel footer .schedule-validity-clear:hover{text-decoration:underline;color:var(--foreground)}
 @media(max-width:720px){.schedule-validity-months{grid-template-columns:1fr}}
 .schedule-editor footer{display:flex;justify-content:flex-end;gap:8px}
 .schedule-editor footer .schedule-delete{margin-right:auto}

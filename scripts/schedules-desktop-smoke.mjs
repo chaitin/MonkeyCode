@@ -227,6 +227,12 @@ try {
     await change(amount,'2');await change(unit,'h');await click('.schedule-validity-trigger');await click('.schedule-clock-picker > button');
     await click('.schedule-clock-panel [role=listbox]:first-child [role=option]','00');await click('.schedule-clock-panel [role=listbox]:last-child [role=option]','00');await clickText('有效期： 长期有效')
     await wait(()=>!document.querySelector('.schedule-validity-panel'))
+    // 从长期改成跨月范围；查看、收起以及保存后重新编辑均不能清除截止日。
+    await click('.schedule-validity-trigger')
+    await doIt(()=>[...document.querySelectorAll('.schedule-validity-months section:last-child .schedule-validity-grid button:not([data-other])')].at(-1).click())
+    await wait(()=>!document.querySelector('.schedule-validity-panel'))
+    const range=await doIt(()=>document.querySelector('.schedule-validity-trigger b').textContent.split(' · ')[0])
+    assert.match(range,/^\d{4}\/\d{2}\/\d{2} – \d{4}\/\d{2}\/\d{2}$/)
     await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled)
     if(process.env.SCHEDULE_INTERVAL_SCREENSHOT){const box=await doIt(()=>{document.activeElement.blur();return document.querySelector('.schedule-editor').getBoundingClientRect().toJSON()});const img=await rpc('Page.captureScreenshot',{format:'png',clip:{x:box.x,y:box.y,width:box.width,height:box.height,scale:1}});writeFileSync(process.env.SCHEDULE_INTERVAL_SCREENSHOT,Buffer.from(img.data,'base64'))}
     await click('.schedule-editor button[type=submit]');await wait(()=>document.querySelector('.sw-card time'))
@@ -235,6 +241,17 @@ try {
     await click('.sw-layout');await wait(()=>document.querySelector('.schedule-card'));assert.match(await doIt(()=>document.querySelector('.schedule-card').innerText),/每\s*2\s*小时/);assert.equal(model.requests.length,0)
     await click('.schedule-card .schedule-more');await click('[role=menuitem]','编辑');await wait(s=>document.querySelector(s),amount)
     assert.deepEqual(await doIt(([a,u])=>[document.querySelector(a).value,document.querySelector(u).value],[amount,unit]),['2','h'])
+    assert.equal(await doIt(()=>document.querySelector('.schedule-validity-trigger b').textContent.split(' · ')[0]),range)
+    await click('.schedule-validity-trigger');await wait(s=>document.querySelector('.schedule-validity-summary')?.textContent.endsWith(s),range)
+    if(process.env.SCHEDULE_RANGE_SCREENSHOT){
+      const clip=await doIt(async()=>{
+        const panel=document.querySelector('.schedule-validity-panel');await new Promise(requestAnimationFrame)
+        await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})))
+        const r=panel.getBoundingClientRect();return {x:Math.max(0,r.left-4),y:Math.max(0,r.top-4),width:r.width+8,height:r.height+8,scale:1}
+      });const img=await rpc('Page.captureScreenshot',{format:'png',clip});writeFileSync(process.env.SCHEDULE_RANGE_SCREENSHOT,Buffer.from(img.data,'base64'))
+    }
+    await click('.schedule-validity-summary');await wait(()=>!document.querySelector('.schedule-validity-panel'))
+    console.log('桌面保存并重新打开后，表单与日历底部均显示：',range)
     await change(amount,'1');await change(unit,'m');await wait(()=>!document.querySelector('.schedule-editor button[type=submit]').disabled);await click('.schedule-editor button[type=submit]');await clickText('运行记录')
     await wait(()=>document.querySelector('.schedule-record [data-status=completed]'),null,100000)
     const db=new DatabaseSync(join(profile,'runtime/schedules.sqlite'),{readOnly:true})
@@ -270,7 +287,7 @@ try {
     await doIt(()=>document.querySelector('.schedule-editor form').requestSubmit())
     assert.equal(await doIt(()=>document.querySelector('.schedule-editor textarea')?.value),'提醒我睡觉')
     await doIt(()=>document.querySelector('.schedule-validity-trigger').click())
-    await clickText('有效期： 长期有效')
+    await clickText('设为长期有效')
     await clickText('创建')
     await wait(()=>document.body.innerText.includes('已创建，下次运行'))
     const hasCard = ()=>document.querySelector('.sw-day[data-selected] .sw-card')?.innerText.includes('提醒我睡觉')

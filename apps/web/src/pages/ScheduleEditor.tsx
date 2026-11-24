@@ -77,7 +77,7 @@ function TimePicker({ clock, label, onChange }: { clock: string; label: string; 
 }
 function validityLabel(start: string, end: string, longTerm: string, lang: string) {
   if (!end) return longTerm
-  const format = (key: string) => fromDateKey(key).toLocaleDateString(lang, { year: 'numeric', month: 'short', day: 'numeric' })
+  const format = (key: string) => fromDateKey(key).toLocaleDateString(lang, { year: 'numeric', month: '2-digit', day: '2-digit' })
   return format(start) + ' – ' + format(end)
 }
 function ValidityPicker({
@@ -113,13 +113,14 @@ function ValidityPicker({
   prevMonth: string
   nextMonth: string
 }) {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(initiallyOpen)
   const [month, setMonth] = useState(() => {
     const base = initiallyOpen && (end || start) < dateKey(new Date()) ? new Date() : fromDateKey(end || start)
     return new Date(base.getFullYear(), base.getMonth(), 1)
   })
   const lang = i18n.language
+  const range = validityLabel(start, end, longTerm, lang)
   const weekday = (index: number) => new Date(2024, 0, 1 + index).toLocaleDateString(lang, { weekday: lang.startsWith('zh') ? 'narrow' : 'short' })
   const title = (date: Date) => date.toLocaleDateString(lang, { year: 'numeric', month: 'long' })
   const show = () => {
@@ -135,8 +136,8 @@ function ValidityPicker({
     setOpen(false)
   }
   return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger type="button" className="schedule-validity-trigger composer-card-field" aria-label={label} aria-expanded={open} onClick={() => !open && show()}>
-      <span>{label}</span><b>{validityLabel(start, end, longTerm, lang)} · {clock}</b><span aria-hidden="true">{open ? '⌃' : '⌄'}</span>
+    <PopoverTrigger type="button" className="schedule-validity-trigger composer-card-field" aria-label={label} aria-describedby="schedule-validity-value" aria-expanded={open} title={range + ' · ' + clock} onClick={() => !open && show()}>
+      <span>{label}</span><b id="schedule-validity-value">{range} · {clock}</b><span aria-hidden="true">{open ? '⌃' : '⌄'}</span>
     </PopoverTrigger>
     <PopoverContent align="end" side="top" sideOffset={8} className="schedule-validity-panel">
       <div className="schedule-validity-months">
@@ -165,8 +166,9 @@ function ValidityPicker({
         })}
       </div>
       <footer>
+        {end && <button type="button" className="schedule-validity-clear" onClick={() => { onRange(''); setOpen(false) }}>{t('schedule.setOngoing')}</button>}
         <TimePicker clock={clock} label={timeLabel} onChange={onClock} />
-        <button type="button" aria-pressed={!end} onClick={() => { onRange(''); setOpen(false) }}>{label}： {longTerm}</button>
+        <button type="button" className="schedule-validity-summary" title={range} onClick={() => setOpen(false)}>{label}： {range}</button>
       </footer>
     </PopoverContent>
   </Popover>
@@ -290,7 +292,8 @@ export function ScheduleEditor({
   const today = dateKey(new Date()), start = draft.startDate || today
   const earliest = plan.revision && start < today ? start : today
   const pickValidity = (day: string) => set(s => {
-    if (!day || !s.startDate || day >= s.startDate) return {...s, endDate:day}
+    if (!day) return {...s, endDate:''}
+    if (!s.startDate || day >= s.startDate) return {...s, startDate:s.startDate || today, endDate:day}
     // 提前开始时，已保存的单日计划整体平移；多日和长期计划不缩短原期限。
     const keepEnd = plan.revision > 0 && s.endDate !== s.startDate
     return {...s, startDate:day, endDate:keepEnd ? s.endDate : day}

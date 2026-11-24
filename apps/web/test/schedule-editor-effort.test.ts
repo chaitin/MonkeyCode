@@ -109,6 +109,7 @@ test('编辑间隔时预览与保存用相同单位，无效值不发请求', as
 })
 
 test('长期有效点开后是双月日历，不是禁用下拉', async t => {
+  t.mock.timers.enable({apis:['Date'], now:new Date(2026,10,23,10)})
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   t.after(async () => { await act(() => root.unmount()); dom.close() })
@@ -134,7 +135,16 @@ test('长期有效点开后是双月日历，不是禁用下拉', async t => {
   day.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }))
   await act(() => { day.click() })
   assert.equal(trigger.getAttribute('aria-expanded'), 'false')
-  assert.equal(trigger.textContent?.includes('2026'), true)
+  const expected='2026/11/23 – 2026/11/29'
+  assert.ok(trigger.textContent?.includes(expected))
+  await act(()=>trigger.click())
+  const summary=panel.querySelector<HTMLButtonElement>('.schedule-validity-summary')!
+  assert.ok(summary.textContent?.includes(expected))
+  await act(()=>summary.click())
+  assert.ok(trigger.textContent?.includes(expected),'收起日历不得清除截止日')
+  await act(()=>trigger.click())
+  await act(()=>panel.querySelector<HTMLButtonElement>('.schedule-validity-clear')!.click())
+  assert.ok(trigger.textContent?.includes('schedule.validityLong'))
   const rule = document.querySelector('.schedule-task-row [aria-label="schedule.rule"]')!
   assert.equal(rule.textContent?.includes('schedule.daily'), true)
   assert.equal(document.querySelector('.schedule-rule-picker'), null)
