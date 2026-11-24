@@ -61,6 +61,8 @@ export interface SessionSummary {
   configurationRevision?: number
   /** 设计任务元数据；不代表当前执行专家。 */
   design?: DesignTaskState
+  /** 侧栏卡片使用的首条用户输入；没有正文和附件时省略。 */
+  card?: SessionInfo['card']
 }
 
 export type ViewToolCall = ToolCallView

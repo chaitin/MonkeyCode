@@ -314,6 +314,8 @@ export interface SessionTaskRequest { sessionId: string; taskId: string; action:
 export interface SessionTaskResponse { task: SessionTask; output?: string; stopped?: boolean }
 
 export interface SessionInfo {
+  /** 首条输入的短正文与附件展示名，不含附件路径。 */
+  card?: { text?: string; attachments?: string[] }
   goal?: SessionGoal | null
   goalModeAvailable?: boolean
   id: string

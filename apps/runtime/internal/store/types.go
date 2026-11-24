@@ -149,6 +149,8 @@ type SessionInfo struct {
 	MediaVideoModelID string `json:"mediaVideoModelId,omitempty"`
 	// Design 是旧版本设计会话的字段，读取时迁成 capabilities.design
 	Design map[string]any `json:"design,omitempty"`
+	// 首条输入的有界预览随元数据持久化，侧栏不需要订阅消息。
+	Card *CardPreview `json:"card,omitempty"`
 }
 
 // Clone 深拷贝（JSON 往返），与 infoFrom 的拷贝语义一致。
@@ -408,6 +410,12 @@ func (s *SessionInfo) GoalSummary() *GoalSummary {
 	return &summary
 }
 
+// CardPreview 是侧栏卡片需要的首条用户输入，只含短正文和附件名。
+type CardPreview struct {
+	Text        string   `json:"text,omitempty"`
+	Attachments []string `json:"attachments,omitempty"`
+}
+
 // Summary 是会话列表里的一条。
 type Summary struct {
 	ExpertID              string
@@ -429,6 +437,7 @@ type Summary struct {
 	Parent                *Parent
 	Agent                 *Agent
 	Capabilities          *map[string]map[string]any
+	Card                  *CardPreview
 }
 
 // IsInfrastructureTool 判断是不是引擎的基础设施工具（不能出现在内置工具过滤里）。

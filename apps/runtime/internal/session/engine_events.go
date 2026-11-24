@@ -251,6 +251,7 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 		}
 	}
 	title, titleSource := s.stored.Title, s.stored.TitleSource
+	previousCard := s.stored.Card
 	taskSubjects := s.stored.TaskSubjects
 	recorded, err := m.deps.Store.Record(s.stored.ID, store.EventInput{Direction: exchange.Direction, Message: exchange.Message, RequestMethod: exchange.RequestMethod, QueueMessageID: queueMessageID, InputSnapshot: inputSnapshot})
 	if err != nil {
@@ -271,6 +272,12 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 	if s.stored.Title != title || s.stored.TitleSource != titleSource {
 		m.updateReportMetadata(s.stored)
 		m.notifySummary(s, nil)
+	}
+	if card := s.stored.Card; previousCard == nil && card != nil {
+		params := map[string]any{"sessionId": s.stored.ID, "state": map[string]any{"card": card}, "finish": false, "eventSeq": recorded.EventSeq}
+		for _, client := range m.deps.Clients.Targets(s.stored.ID) {
+			m.notifyState(s, client, params)
+		}
 	}
 	if message.Method == "goal/updated" && message.Params["mutation_origin"] == "user" {
 		goal, _ := message.Params["goal"].(map[string]any)

@@ -322,6 +322,10 @@ func (s *Store) fromCheckpoint(plan *loadPlan) *state {
 	st.eventBytes = *saved.EventsOffset
 	st.replayBytes = *saved.ReplayBytes
 	st.messages = *saved.MessageCount
+	if st.messages > 0 && st.info.Parent == nil && st.info.Card == nil {
+		st.info.Card = legacyCard(plan.replay)
+		st.dirty = st.dirty || st.info.Card != nil
+	}
 	return st
 }
 
@@ -479,6 +483,11 @@ func deref(value *int64) int64 {
 func (s *Store) project(st *state, event *Event, replayPath string) ([]*ReplayRecord, error) {
 	st.dirty = true
 	records := projectEvent(&st.projection, event)
+	if st.messages == 0 && st.info.Card == nil && st.info.Parent == nil && st.pending != nil && len(st.pending.messages) > 0 {
+		if first := st.pending.messages[0]; first.Role == "user" && first.Origin == nil {
+			st.info.Card = messageCard(first)
+		}
+	}
 	st.lastAt = event.At
 	if st.pending != nil && len(st.pending.messages) > 0 {
 		st.lastMessageID = st.pending.last().ID

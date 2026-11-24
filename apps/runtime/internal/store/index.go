@@ -1,15 +1,18 @@
 // [INPUT]: 依赖会话摘要、活动时间恢复、工作目录迁移与既有会话加载入口。
-// [OUTPUT]: 提供含后台子代理运行标记、当前专家身份与配置版本的会话列表，置顶优先，其余按最近活动排序。 列表附带精简目标状态。
-// [POS]: store 的轻量列表投影；读取时修正旧摘要，打开会话时才持久化。
+// [OUTPUT]: 提供含后台子代理运行标记、当前专家身份、配置版本和卡片预览的会话列表，置顶优先，其余按最近活动排序。 列表附带精简目标状态。
+// [POS]: store 的轻量列表投影；读取时修正旧摘要，打开会话时才持久化。卡片只取首条用户输入的短正文和附件名。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 )
@@ -54,7 +57,12 @@ func (s *Store) summary(id string) *Summary {
 		status = "interrupted"
 	}
 	agentsRunning, _ := info.TaskSummary()
-	return &Summary{ID: id, ExpertID: info.ExpertID, ConfigurationRevision: info.ConfigurationRevision, Cwd: info.Cwd, IsDefaultWorkspace: info.IsDefaultWorkspace, ProjectID: info.ProjectID, Title: info.Title, TitleSource: info.TitleSource, Status: status, AgentsRunning: isCached && agentsRunning, GoalSummary: info.GoalSummary(), CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, ReadAt: info.ReadAt, Pinned: info.Pinned, ArchivedAt: info.ArchivedAt, Parent: info.Parent, Agent: info.Agent, Capabilities: info.Capabilities}
+	summary := &Summary{ID: id, ExpertID: info.ExpertID, ConfigurationRevision: info.ConfigurationRevision, Cwd: info.Cwd, IsDefaultWorkspace: info.IsDefaultWorkspace, ProjectID: info.ProjectID, Title: info.Title, TitleSource: info.TitleSource, Status: status, AgentsRunning: isCached && agentsRunning, GoalSummary: info.GoalSummary(), CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, ReadAt: info.ReadAt, Pinned: info.Pinned, ArchivedAt: info.ArchivedAt, Parent: info.Parent, Agent: info.Agent, Capabilities: info.Capabilities}
+	summary.Card = info.Card
+	if summary.Card == nil && !isCached && info.Parent == nil {
+		summary.Card = legacyCard(filepath.Join(s.dir, id, "replay.jsonl"))
+	}
+	return summary
 }
 
 // List 列出全部会话：置顶的在前，其余按最近活动；归档的不过滤，客户端自己分区。
@@ -82,4 +90,79 @@ func (s *Store) List() []*Summary {
 		return text.CompareCodePoints(b.UpdatedAt, a.UpdatedAt) < 0
 	})
 	return out
+}
+
+// 老任务没有预览字段：只读回放开头的完整记录，不为列表加载整段历史。
+func legacyCard(path string) *CardPreview {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	const limit = 256 << 10
+	reader := bufio.NewReader(io.LimitReader(f, limit))
+	for {
+		line, err := reader.ReadBytes('\n')
+		if err != nil {
+			return nil
+		}
+		var row struct {
+			Version int
+			Message *Message
+		}
+		if json.Unmarshal(line, &row) != nil || row.Version != ReplayVersion || row.Message == nil {
+			return nil
+		}
+		if row.Message.Role == "user" && row.Message.Origin == nil {
+			return messageCard(row.Message)
+		}
+	}
+}
+
+func messageCard(message *Message) *CardPreview {
+	card := &CardPreview{}
+	// 目标正文和后台唤醒内容不进入侧栏广播。
+	if strings.HasPrefix(message.ID, "u-goal-") || message.Origin != nil {
+		return card
+	}
+	add := func(name string) {
+		if name != "" && len(card.Attachments) < 4 {
+			card.Attachments = append(card.Attachments, text.TruncateCodePoints(name, 80))
+		}
+	}
+	for _, part := range message.Parts {
+		switch part.Type {
+		case "text":
+			if card.Text == "" && part.Text != nil {
+				card.Text = cardText(*part.Text)
+			}
+		case "file":
+			if part.CanvasNodeID == "" {
+				add(part.Name)
+			}
+		case "canvas_node":
+			add(part.Title)
+		}
+	}
+	for _, quote := range append([]*MessageQuote{message.Quote}, message.Quotes...) {
+		if quote != nil {
+			for _, file := range quote.Attachments {
+				add(file.Name)
+			}
+		}
+	}
+	return card
+}
+
+func cardText(value string) string {
+	for _, marker := range []string{"\n\n本次设计偏好：", "\n\n设计偏好：", "\n\nDesign preferences: "} {
+		if at := strings.Index(value, marker); at >= 0 {
+			value = value[:at]
+		}
+	}
+	value = text.CollapseWhitespace(strings.TrimSpace(value))
+	if strings.HasPrefix(value, "已选择设计风格") || strings.HasPrefix(value, "Selected design style") {
+		return ""
+	}
+	return text.TruncateCodePoints(value, 160)
 }

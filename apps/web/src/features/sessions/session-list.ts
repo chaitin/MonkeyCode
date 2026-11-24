@@ -14,6 +14,7 @@ import type { SessionStatus, SessionSummary } from './types'
 function fromList(s: SessionInfo): SessionSummary {
   const meta = s._meta as typeof s._meta & { capabilities?: Record<string, Record<string, unknown>> }
   const design = designFromPayload(meta?.capabilities?.design, s.sessionId)
+  const card = cardPreview(meta?.card)
   return {
     id: s.sessionId,
     expertId: typeof meta?.expertId === 'string' ? meta.expertId : undefined,
@@ -34,7 +35,16 @@ function fromList(s: SessionInfo): SessionSummary {
     ...(meta?.parent ? { parent: meta.parent as SessionParent } : {}),
     ...(meta?.agent ? { agent: meta.agent as SessionAgent } : {}),
     ...(design ? { design } : {}),
+    ...(card ? { card } : {}),
   }
+}
+
+function cardPreview(value: unknown): SessionSummary['card'] {
+  if (!value || typeof value !== 'object') return undefined
+  const card = value as { text?: unknown; attachments?: unknown }
+  const text = typeof card.text === 'string' ? card.text : ''
+  const attachments = Array.isArray(card.attachments) ? card.attachments.filter((name): name is string => typeof name === 'string' && name !== '') : []
+  return text || attachments.length ? { ...(text ? { text } : {}), ...(attachments.length ? { attachments } : {}) } : undefined
 }
 
 type Change = (sessions: SessionSummary[]) => SessionSummary[]
