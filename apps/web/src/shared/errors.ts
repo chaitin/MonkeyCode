@@ -296,6 +296,7 @@ const SKILL_ERROR_KEYS: Record<string, string> = {
 }
 
 function skillErrorMessage(message: string, t: (key: string, options?: Record<string, unknown>) => string): string | undefined {
+  if (message === 'skill_instructions_required') return t('settings.resources.fieldRequired', { field: t('settings.skills.content') })
   const rejected = message.match(/^skill_package_rejected:\s*(.+)$/s)
   if (rejected) return t('settings.skills.importRejectedReason', { reason: rejected[1] })
   const outside = message.match(/^skill_package_outside_root:\s*(.+)$/s)

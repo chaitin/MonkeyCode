@@ -649,7 +649,7 @@ export const settingsZh = {
     replaceHint: '用新的 ZIP 替换“{{name}}”的全部文件，保留已有分享。',
     chooseZip: '选择 ZIP 文件',
     nameHint: '1–64 个英文字母、数字、短横线或下划线，以字母或数字开头。',
-    content: '技能指令（Markdown）',
+    content: '技能指令',
     hint: '让助理按已有方法完成特定任务，例如制作演示文稿、分析数据或审查代码。在对话中选用，也可输入 / 指定技能。',
     import: '导入技能',
     importHint: '选择含 SKILL.md 的文件夹；同名导入会覆盖。',

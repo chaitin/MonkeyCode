@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机文件系统、skillzip 有界 ZIP 解析、skillmanifest 共用校验和 YAML 元信息。
- * [OUTPUT]: 提供技能包读取、创建、发现、预检和指纹。导入、缓存迁移与编译共用技能目录的展开字节上限。目录打包支持 ZIP64。
+ * [OUTPUT]: 提供技能包读取、创建、发现、预检和指纹。手动新建技能校验非空白描述与指令。导入、缓存迁移与编译共用技能目录的展开字节上限。目录打包支持 ZIP64。
  * [POS]: store 的技能导入边界，供资源上传和本机技能配置共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -95,8 +95,13 @@ func CreateSkillPackage(name, description, content string) ([]byte, error) {
 	if !skillPackageName.MatchString(trimmed) {
 		return nil, errors.New("skill_import_invalid_name")
 	}
-	if text.Trim(description) == "" {
+	// 与表单的必填判断一致：JS 空白字符以及 U+0085 都属于空白。
+	isBlankChar := func(r rune) bool { return text.IsWhitespace(r) || r == '\u0085' }
+	if strings.TrimFunc(description, isBlankChar) == "" {
 		return nil, errors.New("skill_import_missing_description")
+	}
+	if strings.TrimFunc(content, isBlankChar) == "" {
+		return nil, errors.New("skill_instructions_required")
 	}
 	data := []byte(fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n%s\n", jsonString(trimmed), jsonString(description), content))
 	if len(data) > skillMaxMarkdown {

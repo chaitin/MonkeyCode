@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库、skill-library 检索、共享必填字段、资源卡片与筛选工具栏、默认排序快照、创建向导及宿主文件选择。
  * [OUTPUT]: 导出 SkillsSection；共享目录按名称、命令、描述和标签展示，卡片描述最多两行，列表一行；管理菜单与默认开关分区，完整内容在详情查看。
- * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。设置页的技能分区；远程设备支持手动创建，本机另提供包导入与替换。创建成功后展示个人目录。
+ * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。手动新建要求填写技能指令；编辑已有包时可保留空正文。远程设备支持手动创建，本机另提供包导入与替换。创建成功后展示个人目录。
  *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。无缓存时区分同步、失败与空分类；账号故障由工作台提示一次。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,8 +13,6 @@ import { BookOpen01Icon, FileZipIcon, Folder01Icon, PencilEdit02Icon, Search01Ic
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
-import { Field, FieldLabel } from '@monkeyai/ui/components/field'
-import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { accountErrorAction, recoveryAction } from '@/features/auth/account-recovery'
 import { notifyError } from '@/shared/notify-error'
@@ -328,10 +326,8 @@ function SkillDialog({ id, onCreated, onClose }: { id: string | null; onCreated?
         issue={validName ? undefined : t('settings.skills.nameHint')} onChange={event => setForm({ ...form, name: event.target.value })} />
       <ResourceTextareaField id="skill-description" label={t('settings.resources.description')} value={form.description}
         rows={2} onChange={event => setForm({ ...form, description: event.target.value })} />
-      <Field>
-        <FieldLabel htmlFor="skill-content">{t('settings.skills.content')}</FieldLabel>
-        <Textarea id="skill-content" value={form.content} rows={10} className="font-mono text-xs" onChange={(event) => setForm({ ...form, content: event.target.value })} />
-      </Field>
+      <ResourceTextareaField id="skill-content" label={t('settings.skills.content')} value={form.content} required={id === null}
+        rows={10} className="font-mono text-xs" onChange={event => setForm({ ...form, content: event.target.value })} />
     </ResourceDialog>
   )
 }

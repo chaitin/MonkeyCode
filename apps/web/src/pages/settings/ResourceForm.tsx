@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享表单校验、字段控件、上游地址解析和设置词表。
- * [OUTPUT]: 提供 ResourceForm、单行与多行必填字段及错误属性。提交会显示错误并聚焦首个无效控件。
+ * [OUTPUT]: 提供 ResourceForm、必填单行字段与可指定必填状态的多行字段。提交会显示错误并聚焦首个无效控件。
  * [POS]: 资源弹窗与独立授权表单共用的交互。字段决定有效性，表单只检查当前挂载的控件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -55,16 +55,16 @@ export function ResourceTextField({ id, label, value, issue, hint, immediate, ty
   </Field>
 }
 
-export function ResourceTextareaField({ id, label, value, fieldClassName, ...props }: Omit<ComponentProps<typeof Textarea>, 'id' | 'value'> & {
+export function ResourceTextareaField({ id, label, value, fieldClassName, required = true, ...props }: Omit<ComponentProps<typeof Textarea>, 'id' | 'value'> & {
   id: string; label: string; value: string; fieldClassName?: string
 }) {
   const { t } = useTranslation()
   const field = useResourceFields()
   // 服务端也把 U+0085（换行符）视为空白。
-  const state = field(id, /[^\s\u0085]/u.test(value) ? undefined : t('settings.resources.fieldRequired', { field: label }))
+  const state = field(id, required && !/[^\s\u0085]/u.test(value) ? t('settings.resources.fieldRequired', { field: label }) : undefined)
   return <Field className={fieldClassName} data-invalid={state.props['aria-invalid']}>
-    <FieldLabel htmlFor={id}>{label}<span aria-hidden="true">*</span></FieldLabel>
-    <Textarea {...props} {...state.props} value={value} required />
+    <FieldLabel htmlFor={id}>{label}{required && <span aria-hidden="true">*</span>}</FieldLabel>
+    <Textarea {...props} {...state.props} value={value} required={required} />
     {state.error}
   </Field>
 }

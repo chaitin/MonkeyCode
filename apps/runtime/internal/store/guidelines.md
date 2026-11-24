@@ -73,11 +73,11 @@
 - `configuration_revision_test.go`：配置版本与状态版本独立，组合变更只递增一次；重启保留，列表同步专家身份与配置版本，落盘失败不能报成功。
 - `sessions_race_test.go`：改状态只写真正变了的字段：会话记录与管理器里的实例共享同一个对象，会话 id、cwd 这类不变的字段不被重写。
 - `sessions_test.go`：验证 sessions 的行为；入口 newHistoryFixture、open、create、path。
-- `skillpackage.go`：技能包读写、发现和预检。预检、上传与下载共用 ZIP/ZIP64 解析器。上传前校验入口，目录导入忽略 macOS 元数据。目录打包按需生成 ZIP64。CheckSkillDirectorySize 为导入、编译和旧缓存迁移校验累计内容字节数。
+- `skillpackage.go`：手动新建在打包前拒绝空白描述与指令。技能包读写、发现和预检。预检、上传与下载共用 ZIP/ZIP64 解析器。上传前校验入口，目录导入忽略 macOS 元数据。目录打包按需生成 ZIP64。CheckSkillDirectorySize 为导入、编译和旧缓存迁移校验累计内容字节数。
 - `skillmanifest.go`：导入、上传和下载共用入口契约；选取唯一技能根目录，允许根内附属 SKILL.md，分别报告结构、UTF-8、YAML、必填字段和 512 KiB 指令上限。
 - `skillmanifest_test.go`：三条入口的一致性回归；覆盖小型 ZIP64、附属入口、独立技能冲突、具体校验原因、macOS 元数据清理、普通文件保真及压缩流损坏与截断。
 - `skillzip.go`：技能与专家包共用有界原包校验，拒绝路径冲突并核对 CRC、描述符与目录负载；技能在完整性校验后移除 __MACOSX 和 .DS_Store，必要时保留压缩内容与权限重写。ReadSkillArchive 供预检和下载复用字节限额和入口校验。专家发布包在外层单独校验条目总数。
-- `skillpackage_test.go`：验证 YAML 元信息、UTF-8 解码和文件 URL 转换。
+- `skillpackage_test.go`：验证手动创建拒绝空白描述与指令、保留有效正文，以及 YAML 元信息、UTF-8 解码和文件 URL 转换。
 - `skillzip_test.go`：验证技能 ZIP 的 Windows 路径兼容、内容保真和不安全路径拒绝。
 - `skillzip_validation_test.go`：验证目录负载、原始校验和及重写字节上限。覆盖 5001 文件的目录上传和 65536 文件的 ZIP64 计数。
 - `task_notifications_test.go`：验证停止通知在父会话空闲、运行中或错误时只更新命令与子代理状态；正常完成、失败及就绪通知保留，旧检查点重建移除停止思考且不改原始日志。

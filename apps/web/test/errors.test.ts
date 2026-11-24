@@ -148,6 +148,7 @@ test('skill failures distinguish exact validation causes from server rejection',
     assert.ok(displayed.includes(text), `${code}: ${displayed}`)
     assert.doesNotMatch(displayed, /可能|或许/)
   }
+  assert.equal(errors.friendlyError('skill_instructions_required', t), '请填写技能指令。')
   assert.match(errors.friendlyError('skill_package_rejected', t), /未取得具体原因/)
   assert.doesNotMatch(errors.friendlyError('skill_package_rejected', t), /体积|文件数|SKILL.md/)
   assert.equal(errors.friendlyError('unexpected EOF', t), 'unexpected EOF')

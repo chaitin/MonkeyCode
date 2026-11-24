@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实资源目录、创建菜单、筛选浮层、表单及 React DOM，替换设置仓库与宿主。
- * [OUTPUT]: 验证创建时的字段定位、规则编辑的正文校验与原文保存，以及创建、导入、取消和编辑后的目录状态。
+ * [OUTPUT]: 验证创建时的字段定位、规则与手动技能的正文校验、已有技能包的编辑兼容，以及创建、导入、取消和编辑后的目录状态。
  * [POS]: 资源创建后的导航回归，覆盖五类资源、媒体模型、本地 MCP 与部分导入成功。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -141,7 +141,7 @@ const cases = [
   ...['image', 'video'].map(kind => ({ name: kind + ' model', section: 'Models', add: 'settings.models.addTitle', kind, fields: { 'model-name': 'created-resource', 'model-url': 'https://model.test/v1', 'model-key': 'test-key' } })),
   { name: 'expert', section: 'Experts', add: 'settings.experts.create', wizard: true, fields: { 'server-expert-name': 'created-resource', 'server-expert-prompt': 'Review code' } },
   { name: 'rule', section: 'Rules', add: 'settings.rules.create', fields: { 'rule-name': 'created-resource', 'rule-content': 'Review code' } },
-  { name: 'skill', section: 'Skills', add: 'settings.skills.create', wizard: true, fields: { 'skill-name': 'created-resource', 'skill-description': 'Review code' } },
+  { name: 'skill', section: 'Skills', add: 'settings.skills.create', wizard: true, fields: { 'skill-name': 'created-resource', 'skill-description': 'Review code', 'skill-content': 'Check the diff.' } },
   { name: 'connector', section: 'Tools', add: 'settings.tools.addTitle', fields: { 'connector-name': 'created-resource', 'connector-url': 'https://connector.test/mcp' } },
   { name: 'local MCP', section: 'Tools', add: 'settings.tools.addLocal', fields: { 's-name': 'created-resource', 's-cmd': 'mcp-test' } },
 ] satisfies { name: string; section: string; add: string; kind?: string; wizard?: boolean; fields: Record<string, string> }[]
@@ -251,6 +251,46 @@ test('editing a rule rejects blank content and preserves Markdown, search and de
   selected(view, 'mine')
   assert.equal(view.querySelector<HTMLInputElement>('[data-search-field] input')!.value, 'existing-rule')
   assert.equal(await defaultFilter(view, 'settings.resources'), 'true')
+})
+
+test('manual skill creation focuses blank instructions and submits the supplied Markdown once', async t => {
+  const create = t.mock.fn(async (input: unknown) => save('skill', input))
+  const { view } = await mount(t, sections.Skills, { createSkill: create })
+  await click(button('settings.skills.create', view))
+  await choose('manual')
+  await fill('skill-name', '111')
+  await fill('skill-description', '222')
+  const body = document.querySelector<HTMLTextAreaElement>('#skill-content')!
+  const saveButton = button('settings.common.save', document.querySelector('[role="dialog"]')!)
+  assert.equal(body.required, true)
+  assert.equal(body.getAttribute('aria-invalid'), null)
+  for (const blank of ['', ' \n\t', '\u0085\ufeff']) {
+    await fill('skill-content', blank)
+    await click(saveButton)
+    assert.equal(document.activeElement, body)
+    assert.equal(body.getAttribute('aria-describedby'), 'skill-content-error')
+    assert.ok(document.getElementById('skill-content-error')?.textContent)
+    assert.equal(create.mock.callCount(), 0)
+  }
+  const content = '    keep indentation\n\n- do the work\n'
+  await fill('skill-content', content)
+  assert.equal(document.getElementById('skill-content-error'), null)
+  await click(saveButton)
+  assert.deepEqual(create.mock.calls.map(call => call.arguments), [[{ name: '111', description: '222', content }]])
+})
+
+test('editing an existing skill with empty instructions can still save its description', async t => {
+  const manifest = { name: 'legacy', description: 'Before', content: '', revision: 1 }
+  const write = t.mock.fn(async (kind: string, input: unknown, id: string, _etag: string) => save(kind, input, id))
+  const { view } = await mount(t, sections.Skills, { saveResource: write, getSkillManifest: async () => manifest })
+  await React.act(async () => { save('skill', manifest) })
+  await click(button('settings.skills.categories.mine', view))
+  await click(button('settings.resources.actions name=legacy', view))
+  await click(button('settings.common.edit'))
+  assert.equal(document.querySelector<HTMLTextAreaElement>('#skill-content')!.required, false)
+  await fill('skill-description', 'After')
+  await submit()
+  assert.deepEqual(write.mock.calls.map(call => call.arguments), [['skill', { name: 'legacy', description: 'After', content: '' }, 'skill-new', 'v1']])
 })
 
 for (const successes of [0, 1, 2]) test(`skill import with ${successes} successful items switches only when something was created`, async t => {

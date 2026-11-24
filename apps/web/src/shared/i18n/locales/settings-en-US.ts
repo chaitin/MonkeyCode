@@ -649,7 +649,7 @@ export const settingsEn = {
     replaceHint: 'Replace every file in “{{name}}” with a new ZIP. Existing shares are kept.',
     chooseZip: 'Choose ZIP file',
     nameHint: '1–64 letters, numbers, hyphens or underscores, starting with a letter or number.',
-    content: 'Skill instructions (Markdown)',
+    content: 'Skill instructions',
     hint: 'Give your assistant a method for tasks such as creating presentations, analyzing data or reviewing code. Select skills in a conversation, or type / to request a specific one.',
     import: 'Import skill',
     importHint: 'Choose a folder with SKILL.md. Existing folders with the same name are replaced.',
