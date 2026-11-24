@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process'
 import { createDecipheriv, createHash, pbkdf2Sync, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import type { ChromeProfileOffer } from '@monkeyai/host-bridge'
+import { ErrorCode } from '@monkeyai/protocol'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync as SQLiteDatabase } from 'node:sqlite'
@@ -115,7 +116,7 @@ export async function readChromeCookies(pageUrl: string, profileId: string, opti
   if (!source) return { cookies: [], skipped: 0 }
   const key = await chromeEncryptionKey(root, options.decryptWindowsKey)
   if (!listedProfiles(root).some(item => item.id === profileId)) return null
-  if (realpathSync(source) !== source) throw new Error('cookie_store_unavailable')
+  if (realpathSync(source) !== source) throw new Error(ErrorCode.chromeImportUnavailable)
   return readProfileCookies(page, key, source)
 }
 

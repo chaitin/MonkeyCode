@@ -46,7 +46,7 @@ const { SessionHeader } = await import('../src/features/sessions/SessionHeader')
 const { SessionTools } = await import('../src/pages/SessionTools')
 const { WorkspacePanel } = await import('../src/features/workspace/WorkspacePanel')
 const { WorkbenchToolButtons } = await import('../src/features/workspace/WorkbenchPanels')
-const { SessionWorkspace } = await import('../src/features/workspace/SessionWorkspace')
+const { SessionWorkspace, WorkspaceChatClose } = await import('../src/features/workspace/SessionWorkspace')
 const { WorkbenchTools } = await import('../src/features/workspace/WorkbenchTools')
 const { useContextPanel } = await import('../src/features/workspace/useContextPanel')
 const { PermissionCard, QuestionCard } = await import('../src/features/sessions/InteractionCards')
@@ -179,7 +179,7 @@ function WorkbenchPreview() {
         renderPanel={(tool, active) => <WorkspacePanel cwd="/preview" files={[]} fixedTab={tool} active={active} />} />
     }>
       <div className="chat-page flex h-full min-h-0 flex-col">
-        <SessionHeader session={session} sidebarTrigger={false} tools={<WorkbenchToolButtons scope={workspace.scope} sessionTitle={session.title} panels={workspace.panels} layout={workspace.layout} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />} />
+        <SessionHeader session={session} sidebarTrigger={false} closeAction={<WorkspaceChatClose />} tools={<WorkbenchToolButtons scope={workspace.scope} sessionTitle={session.title} panels={workspace.panels} layout={workspace.layout} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />} />
         <div className="chat-body"><div className="chat-main chat-column" style={{ padding: 24 }}><p>你可以在这里继续对话。</p><p>从上方打开需要的工具。</p></div></div>
         <div style={{ padding: 16 }}><textarea aria-label="对话草稿" defaultValue="对话始终保留" style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 8 }} /></div>
       </div>
@@ -203,7 +203,7 @@ function ChangesPreview() {
 function HeaderPreview() {
   const [panel, setPanel] = useState<'browser' | 'workspace' | null>(null)
   const session = { id: 'preview', title: '生成一段四秒视频并检查会话页头在长标题下的显示效果', cwd: '/preview', isDefaultWorkspace: true, status: 'interrupted' as const, ask: null, question: null, files: [], tasks: [] }
-  const header = <SessionHeader session={session} sidebarTrigger={false}
+  const header = <SessionHeader session={session} sidebarTrigger={false} closeAction={<WorkspaceChatClose />}
     browser={{ visible: panel === 'browser', toggle: () => setPanel(value => value === 'browser' ? null : 'browser') }}
     workspace={{ visible: panel === 'workspace', toggle: () => setPanel(value => value === 'workspace' ? null : 'workspace') }}
  />

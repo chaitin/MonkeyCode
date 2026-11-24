@@ -23,7 +23,7 @@ async function fixture(t: any, realRouting = false) {
     '@hugeicons/react': { HugeiconsIcon: () => React.createElement('svg') },
     '@hugeicons/core-free-icons': new Proxy({}, { get: () => [] }),
     '@monkeyai/ui/components/button': { Button: ({ variant, size, ...props }: any) => React.createElement('button', props) },
-    '@/shared/layout/PageHeader': { PageHeader: ({ title, sidebarTrigger }: any) => React.createElement('header', { 'data-sidebar-trigger': String(sidebarTrigger) }, title) },
+    '@/shared/layout/PageHeader': { PageHeader: ({ title, sidebarTrigger = true }: any) => React.createElement('header', { 'data-sidebar-trigger': String(sidebarTrigger) }, title) },
     '@/features/sessions/MessageMetadata': { MessageDateSeparator: ({ at }: any) => React.createElement('div', { className: 'message-date-separator', 'data-at': at }) },
     '@/shared/errors': { friendlyError: (error: string) => error, notifyError() {}, isReportedError: () => false },
     '@/shared/notify-error': { notifyError() {} },
@@ -70,7 +70,7 @@ test('请求尚未返回时已展示原文和附件，并显示创建状态', as
   assert.ok(column.firstElementChild?.classList.contains('chat-sentinel'))
   assert.ok(column.lastElementChild?.classList.contains('chat-sentinel'))
   assert.equal(Number(column.querySelector('.message-date-separator')?.getAttribute('data-at')), f.creations.useSessionCreations.getState().entries[f.token].createdAt)
-  assert.equal(f.container.querySelector('header')?.getAttribute('data-sidebar-trigger'), 'false', '不额外插入侧栏按钮挤动标题')
+  assert.equal(f.container.querySelector('header')?.getAttribute('data-sidebar-trigger'), 'true', '创建期间仍可从页头展开侧栏')
   const composer = f.container.querySelector('.conversation-composer')!
   assert.ok(composer, '创建期间保留真实共享输入框')
   assert.equal(composer.querySelector<HTMLTextAreaElement>('textarea')?.value, '', '已发送的原文不能再次填入输入框')

@@ -27,6 +27,20 @@
       }
     }
   },
+  "_monkeyai/kb/image": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
   "_monkeyai/kb/assets/get": {
     "notObject": {
       "code": -32602,
@@ -69,6 +83,48 @@
       }
     }
   },
+  "_monkeyai/kb/permissions/list": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/kb/permissions/update": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/kb/documents/restudy": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
   "_monkeyai/kb/documents/list": {
     "notObject": {
       "code": -32602,
@@ -98,6 +154,34 @@
     }
   },
   "_monkeyai/kb/documents/save": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/kb/documents/move": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/kb/documents/batch": {
     "notObject": {
       "code": -32602,
       "data": {
@@ -436,6 +520,20 @@
       }
     }
   },
+  "_monkeyai/session/delivery/result": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
   "_monkeyai/session/messages": {
     "notObject": {
       "code": -32602,
@@ -451,6 +549,20 @@
     }
   },
   "_monkeyai/session/queue": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/session/quote-files/check": {
     "notObject": {
       "code": -32602,
       "data": {
@@ -493,20 +605,6 @@
     }
   },
   "_monkeyai/session/tool_output": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_sessionId"
-      }
-    }
-  },
-  "_monkeyai/session/expert/set": {
     "notObject": {
       "code": -32602,
       "data": {
@@ -576,6 +674,20 @@
       }
     }
   },
+  "_monkeyai/session/goal": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
   "_monkeyai/session/compact": {
     "notObject": {
       "code": -32602,
@@ -591,6 +703,20 @@
     }
   },
   "_monkeyai/session/flags": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/session/subscribe": {
     "notObject": {
       "code": -32602,
       "data": {
@@ -633,6 +759,20 @@
     }
   },
   "_monkeyai/session/resources/set": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/session/expert/set": {
     "notObject": {
       "code": -32602,
       "data": {
@@ -1158,20 +1298,6 @@
     },
     "empty": "ok"
   },
-  "_monkeyai/preferences/connector-credential/set": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_connectorId"
-      }
-    }
-  },
   "_monkeyai/preferences/model-thinking/set": {
     "notObject": {
       "code": -32602,
@@ -1183,6 +1309,20 @@
       "code": -32602,
       "data": {
         "reason": "missing_model"
+      }
+    }
+  },
+  "_monkeyai/preferences/connector-credential/set": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_connectorId"
       }
     }
   },
@@ -1412,6 +1552,20 @@
       }
     },
     "empty": "ok"
+  },
+  "_monkeyai/config/goals/set": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_default_token_budget"
+      }
+    }
   },
   "_monkeyai/config/experts/set": {
     "notObject": {
@@ -1919,145 +2073,5 @@
   "_monkeyai/gateway/video-model as a capability": "ok",
   "unknown _monkeyai method": {
     "code": -32601
-  },
-  "_monkeyai/session/goal": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_sessionId"
-      }
-    }
-  },
-  "_monkeyai/config/goals/set": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_default_token_budget"
-      }
-    }
-  },
-  "_monkeyai/session/subscribe": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_sessionId"
-      }
-    }
-  },
-  "_monkeyai/kb/permissions/list": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_serverUrl"
-      }
-    }
-  },
-  "_monkeyai/kb/permissions/update": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_serverUrl"
-      }
-    }
-  },
-  "_monkeyai/kb/documents/restudy": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_serverUrl"
-      }
-    }
-  },
-  "_monkeyai/kb/documents/move": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_serverUrl"
-      }
-    }
-  },
-  "_monkeyai/kb/documents/batch": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_serverUrl"
-      }
-    }
-  },
-  "_monkeyai/kb/image": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_serverUrl"
-      }
-    }
-  },
-  "_monkeyai/session/delivery/result": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_sessionId"
-      }
-    }
   }
 }

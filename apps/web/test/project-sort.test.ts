@@ -59,7 +59,7 @@ test('a project sorts its own tasks by created or updated time in either directi
   for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })
   const List = ({ children, ...props }: any) => React.createElement('ul', props, children)
   const Item = ({ children, ...props }: any) => React.createElement('li', props, children)
-  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' || key === 'SidebarMenuAction' ? Button : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
+  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'useSidebar' ? () => ({ open: true, isMobile: false }) : key === 'SidebarMenuButton' || key === 'SidebarMenuAction' ? Button : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' || key === 'DropdownMenuTrigger' ? Button : Pass })
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))

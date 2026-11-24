@@ -150,6 +150,16 @@
       {
         "eventSeq": "<seq>",
         "finish": false,
+        "sessionId": "<id:1>",
+        "state": {
+          "card": {
+            "text": "slow:1500"
+          }
+        }
+      },
+      {
+        "eventSeq": "<seq>",
+        "finish": false,
         "messageTimings": [
           {
             "id": "a-turn-<1>",

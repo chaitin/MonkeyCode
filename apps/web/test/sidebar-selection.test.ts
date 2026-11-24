@@ -59,7 +59,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
     './providers': { Providers: Pass },
     './router': { get router() { return router } },
   }
-  for (const name of ['button', 'sidebar', 'dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' || key === 'SidebarMenuButton' ? Button : Pass })
+  for (const name of ['button', 'sidebar', 'dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'useSidebar' ? () => ({ open: true, isMobile: false }) : key === 'Button' || key === 'SidebarMenuButton' ? Button : Pass })
   // 菜单项始终渲染成可点的按钮，行菜单里的“选择多个…”才能被触发
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : Pass })
   dependencies['@monkeyai/ui/components/alert-dialog'] = new Proxy({}, { get: (_, key) => key === 'AlertDialog' ? AlertDialog : key === 'AlertDialogAction' || key === 'AlertDialogCancel' ? Button : Pass })

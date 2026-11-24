@@ -124,7 +124,7 @@ test('sending from an idle history window waits for latest before requesting bot
   assert.equal(f.requests.at(-1), '_monkeyai/session/queue')
 })
 
-test('slow acceptance waits for this input before restoring following once', async t => {
+test('空闲发送立即跟随本地消息，迟到的回执不再滚动', async t => {
   const f = await fixture(t)
   let finish!: (value: object) => void
   f.enqueue(() => new Promise(resolve => { finish = resolve }))
@@ -132,7 +132,7 @@ test('slow acceptance waits for this input before restoring following once', asy
   let sending!: Promise<void>
   await React.act(async () => { sending = f.store.getState().send('s', 'Slow message'); await new Promise(resolve => setImmediate(resolve)) })
   assert.ok(f.store.getState().views.s!.submission)
-  assert.deepEqual(f.scrolls, [])
+  assert.deepEqual(f.scrolls, ['smooth'])
   await React.act(async () => { finish({}); await sending })
   assert.deepEqual(f.scrolls, ['smooth'])
 })

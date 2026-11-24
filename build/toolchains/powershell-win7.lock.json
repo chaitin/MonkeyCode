@@ -18,8 +18,8 @@
           "to": "New-Object System.Text.UTF8Encoding $false"
         }
       ],
-      "sourceSha256": "558d03d5ff475232486c4a44bf8e339c0de737a20b68b3cf2a4286bfc3050e2c",
-      "outputSha256": "69c76a8b881e08ca45053bb6fe3790e1fc9759030c57715a8b2391f36cd53d18"
+      "sourceSha256": "ee3516e5d266f8a1b2caa1fee43c997057e1368d06d24b0a7670c2a0a7c867b8",
+      "outputSha256": "5db5514ffc813ba9aae6eb2ceaa7fd4ca0c827210b51ef36124dc249b543a7dd"
     },
     {
       "path": "internal/cli/clipboard_image.go",

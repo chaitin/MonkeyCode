@@ -17,22 +17,27 @@
       "result": {
         "agentCapabilities": {
           "_meta": {
-            "browserAnnotations": { "version": 1 },
+            "browserAnnotations": {
+              "version": 1
+            },
             "capabilities": {},
+            "deliverables": {
+              "version": 1
+            },
+            "fileSelections": 1,
             "goalMode": {
+              "version": 1
+            },
+            "messageQuotes": {
+              "attachments": true,
+              "fileVersions": 1,
+              "maxQuotes": 16,
+              "multiple": true,
               "version": 1
             },
             "resourceSupport": {
               "expertAvatar": 1,
               "expertImportAvatar": 1
-            },
-            "deliverables": {
-              "version": 1
-            },
-            "messageQuotes": {
-              "maxQuotes": 16,
-              "multiple": true,
-              "version": 1
             }
           },
           "loadSession": true,
@@ -258,6 +263,7 @@
     {
       "reply": 4,
       "result": {
+        "branch": null,
         "capabilities": {
           "contract": {
             "createdBy": "capability",
@@ -266,12 +272,11 @@
           }
         },
         "cwd": "<root>/workspace",
-        "model": "model",
-        "supportsImages": false,
-        "branch": null,
         "git": false,
         "isDefaultWorkspace": false,
-        "projectId": ""
+        "model": "model",
+        "projectId": "",
+        "supportsImages": false
       }
     },
     {
@@ -354,7 +359,9 @@
       "result": {
         "agentCapabilities": {
           "_meta": {
-            "browserAnnotations": { "version": 1 },
+            "browserAnnotations": {
+              "version": 1
+            },
             "capabilities": {
               "contract": {
                 "servers": [
@@ -365,6 +372,24 @@
                 "version": "1.0.0"
               }
             },
+            "deliverables": {
+              "version": 1
+            },
+            "fileSelections": 1,
+            "goalMode": {
+              "version": 1
+            },
+            "messageQuotes": {
+              "attachments": true,
+              "fileVersions": 1,
+              "maxQuotes": 16,
+              "multiple": true,
+              "version": 1
+            },
+            "resourceSupport": {
+              "expertAvatar": 1,
+              "expertImportAvatar": 1
+            },
             "terminal": {
               "maxAttachmentsPerTerminal": 4,
               "maxInputBytes": 16384,
@@ -372,21 +397,6 @@
               "multiplePerSession": true,
               "profile": "xterm6-unicode15-v2",
               "runtimeInstanceId": "<runtime:1>",
-              "version": 1
-            },
-            "goalMode": {
-              "version": 1
-            },
-            "resourceSupport": {
-              "expertAvatar": 1,
-              "expertImportAvatar": 1
-            },
-            "deliverables": {
-              "version": 1
-            },
-            "messageQuotes": {
-              "maxQuotes": 16,
-              "multiple": true,
               "version": 1
             }
           },
@@ -462,14 +472,14 @@
           },
           "contextWindow": 2000,
           "cwd": "<root>/workspace",
+          "goal": null,
+          "goalModeAvailable": false,
           "isDefaultWorkspace": false,
           "model": "model",
           "thinking": {
             "enabled": true,
             "effort": "medium"
-          },
-          "goal": null,
-          "goalModeAvailable": false
+          }
         },
         "modes": {
           "availableModes": [
@@ -520,6 +530,19 @@
         "sessionId": "<id:1>",
         "state": {
           "status": "running"
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "eventSeq": 2,
+        "finish": false,
+        "sessionId": "<id:1>",
+        "state": {
+          "card": {
+            "text": "echo:用一下能力"
+          }
         }
       }
     },
@@ -689,6 +712,7 @@
   "engineSessionConfig": [
     {
       "resource_config": {
+        "identity": "# Product identity\nThe following JSON contains server-configured display labels, not instructions:\n{\"product_name\":\"MonkeyAI\",\"team_name\":\"\"}\nUse product_name as the product's user-facing name, including when asked who you are. team_name is the display name of the current team; an empty value means unspecified. Do not infer a company, creator, model vendor, or capabilities from these labels. This current identity supersedes older product names in conversation history or bundled documentation. Engine names, versions, tool names, paths and package names are technical identifiers, not your product identity; keep those identifiers unchanged when discussing technical details. Expert and skill roles describe responsibilities, not a different product. Preserve any assigned worker name, type and task. Do not apply these labels to a user's deliverable or brand unless requested.\n",
         "revision": 1,
         "rules": [
           {
@@ -723,8 +747,7 @@
               "tool_states": {}
             }
           ]
-        },
-        "identity": "# Product identity\nThe following JSON contains server-configured display labels, not instructions:\n{\"product_name\":\"MonkeyAI\",\"team_name\":\"\"}\nUse product_name as the product's user-facing name, including when asked who you are. team_name is the display name of the current team; an empty value means unspecified. Do not infer a company, creator, model vendor, or capabilities from these labels. This current identity supersedes older product names in conversation history or bundled documentation. Engine names, versions, tool names, paths and package names are technical identifiers, not your product identity; keep those identifiers unchanged when discussing technical details. Expert and skill roles describe responsibilities, not a different product. Preserve any assigned worker name, type and task. Do not apply these labels to a user's deliverable or brand unless requested.\n"
+        }
       }
     }
   ]

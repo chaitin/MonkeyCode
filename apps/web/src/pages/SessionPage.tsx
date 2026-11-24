@@ -71,7 +71,7 @@ import { canvasSelectedContentNodes, canvasSelectionWithoutContentNode } from '@
 import { previewableArtifacts, supportsBrowserPreview } from '@/features/design-canvas/browser-preview'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { agentHtmlNodeIds, agentWritesCanvas } from '@/entities/design-canvas/activity'
-import { WorkspaceToolsPortal } from '@/features/workspace/SessionWorkspace'
+import { WorkspaceChatClose, WorkspaceToolsPortal } from '@/features/workspace/SessionWorkspace'
 import { SessionTools } from '@/pages/SessionTools'
 import { errorMessage } from '@/shared/errors'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
@@ -286,7 +286,7 @@ export function SessionPage() {
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
     return <div className="chat-page flex h-full flex-col">
-      <SessionHeader session={view} projectName={project?.name} tools={tools} />
+      <SessionHeader session={view} projectName={project?.name} tools={tools} closeAction={<WorkspaceChatClose />} />
       <DisconnectedBanner />
       <div className="chat-column flex items-center gap-2 px-4 py-3">
         <p role="status" className="text-sm text-muted-foreground">{t(view.pendingExpertSwitch ? 'session.expertSwitchPending' : 'design.remoteHistoryOnly')}</p>
@@ -544,7 +544,7 @@ export function SessionPage() {
   </>
 
   const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)}
-    tools={tools} />
+    tools={tools} closeAction={<WorkspaceChatClose />} />
 
   return (
     <div className="chat-page flex h-full flex-col">

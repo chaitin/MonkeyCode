@@ -471,7 +471,7 @@ test('sending from a design session attaches the selected canvas image the inter
   await client.agent.request(M.sessionQueue.name, { sessionId, action: 'add', id: 'selected-image-message', text: '调整这张图', attachments, canvasNodes: [{ id: nodeId, title: 'Selected hero.png', nodeType: 'image' }], sendIfIdle: true })
   await until(() => f.engineLog().some(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id === sessionId), 'selected image message')
   const sent = f.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id === sessionId)
-  assert.match(String(sent?.message.params?.message), /^调整这张图\n\[图片\] \.monkeyai\/uploads\/attachment-[A-Za-z0-9_-]+\/1-/)
+  assert.match(String(sent?.message.params?.message), /^调整这张图\n\[图片\] \.monkeyai\/uploads\/attachment-[A-Za-z0-9_-]+\/sha256-[0-9a-f]{64}-1-/)
   assert.match(String(sent?.message.params?.message), /"Selected\\u0020hero\.png"\n\[画布节点\] /)
   assert.match(String(sent?.message.params?.message), new RegExp(`"id":"${nodeId}".*"attachmentPath":"\\.monkeyai/uploads/attachment-`), 'the canvas node points at the attached copy')
 })

@@ -5,6 +5,9 @@
         {
           "_meta": {
             "agentsRunning": false,
+            "card": {
+              "text": "echo:第一轮 👋 こんにちは"
+            },
             "configurationRevision": 0,
             "createdAt": "2026-10-07T15:21:32.758Z",
             "expertId": "",
@@ -95,7 +98,10 @@
             "finishedAt": 1791386493425,
             "exitCode": 0
           }
-        ]
+        ],
+        "card": {
+          "text": "echo:第一轮 👋 こんにちは"
+        }
       },
       "messages": [
         {

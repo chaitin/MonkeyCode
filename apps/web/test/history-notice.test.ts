@@ -90,7 +90,7 @@ test('提醒不进入回复，投影仍保留原文，且不阻塞正文或改�
   ]
   const render = async (completed: boolean) => {
     await React.act(async () => {
-      root.render(React.createElement(AssistantMessage, { parts, toolCalls: {}, completed }))
+      root.render(React.createElement(AssistantMessage, { parts, toolCalls: {}, completed, streaming: !completed, running: !completed }))
     })
   }
   await render(true)

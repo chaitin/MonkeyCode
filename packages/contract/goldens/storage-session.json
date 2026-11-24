@@ -561,6 +561,8 @@
     }
   ],
   "<id:1>/meta.json": {
+    "goal": null,
+    "goalModeAvailable": false,
     "id": "<id:1>",
     "cwd": "<root>/workspace",
     "title": "存储金样",
@@ -593,6 +595,9 @@
       "window": 2000
     },
     "files": [],
+    "card": {
+      "text": "echo:第一轮 👋"
+    },
     "schema_version": 10,
     "replay_version": 11,
     "engine": "ohmyagent",
@@ -603,9 +608,7 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 4,
-    "view_seq": 36,
-    "goal": null,
-    "goalModeAvailable": false
+    "view_seq": 36
   },
   "<id:1>/replay.jsonl": [
     {

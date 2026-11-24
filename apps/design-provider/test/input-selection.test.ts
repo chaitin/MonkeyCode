@@ -25,6 +25,7 @@ test('ordinary media sessions send chat and queued image requests without a canv
   await client.agent.request(M.sessionQueue.name, { sessionId, action: 'add', id: 'ordinary-image', text: '帮我生成一只小狗图片', sendIfIdle: true })
   await until(() => sent().length === 2, 'ordinary image request reaches engine')
   assert.deepEqual(sent().map(entry => entry.message.params?.message), ['你好', '帮我生成一只小狗图片'])
+  await eventually(async () => (await client.agent.request<SessionHistoryPage>(M.sessionMessages.name, { sessionId })).session.status === 'idle', 'ordinary image turn completes')
 
   const media = () => f.currentConfig(sessionId)?.mcp_config.servers.find(server => server.name === 'monkeyai-media')
   const previous = media()!.headers!.Authorization

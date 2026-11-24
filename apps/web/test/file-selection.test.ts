@@ -34,7 +34,8 @@ test('跨高亮节点反向选择只取正文，并保留原始换行与码点�
   assert.equal(added.length, 0)
   assert.equal(document.getSelection()!.isCollapsed, false)
   await React.act(async () => add.click())
-  assert.deepEqual(added, [{ path: 'src/x.txt', startLine: 1, startColumn: 2, endLine: 2, endColumn: 2, text: '首\r\n尾' }])
+  assert.equal(added.length, 1)
+  assert.deepEqual(added[0], { path: 'src/x.txt', startLine: 1, startColumn: 2, endLine: 2, endColumn: 2, text: '首\r\n尾' })
   const long = '选'.repeat(4097), content = '😀' + long + '\r\n末'
   let received!: () => void
   const complete = new Promise<void>(resolve => { received = resolve })

@@ -24,6 +24,7 @@ function fixture(t: TestContext, language = 'zh-CN') {
     'react-i18next': fakeTranslation(language),
     '@/services/host': { host: { getBranding: (server: ServerConfig) => new Promise<Branding | null>((resolve, reject) => requests.push({ server, resolve, reject })) } },
     '@monkeyai/ui/components/sidebar': {
+      useSidebar: () => ({ open: true, isMobile: false, toggleSidebar() {} }),
       SidebarHeader: ({ children, ...props }: React.HTMLAttributes<HTMLElement>) => React.createElement('header', props, children),
       SidebarTrigger: () => React.createElement('button', null, 'sidebar'),
     },
@@ -54,7 +55,7 @@ function fixture(t: TestContext, language = 'zh-CN') {
       await React.act(async () => root.render(React.createElement(Probe, { server, debounce })))
     },
     async renderSidebar() {
-      await React.act(async () => root.render(React.createElement(React.Fragment, null, React.createElement(SidebarBrand), React.createElement(Probe))))
+      await React.act(async () => root.render(React.createElement(React.Fragment, null, React.createElement(SidebarBrand, { compact: false }), React.createElement(Probe))))
     },
     async renderLogo(branding?: Branding) {
       await React.act(async () => root.render(React.createElement(BrandLogo, { branding, alt: '' })))

@@ -323,10 +323,17 @@
     justify-content: start;
     width: 100%;
     padding-top: var(--frame-gap);
-    padding-bottom: 4px;
+    padding-bottom: 20px;
     padding-inline: calc(var(--brand-axis) - 16px - var(--compact-viewport-gap)) 0;
     gap: 0;
   }
+  /* 隐去的品牌文字仍撑住同一行，单行和双行品牌都与展开态等高。 */
+  .group[data-collapsible='icon'] .app-sidebar .sidebar-brand > span {
+    display: flex;
+    grid-area: 1 / 1;
+    visibility: hidden;
+  }
+  .group[data-collapsible='icon'] .sidebar-brand .sidebar-compact-expand { align-self: start; }
   .group[data-collapsible='icon'] .sidebar-brand .sidebar-compact-expand > img,
   .group[data-collapsible='icon'] .sidebar-brand .sidebar-compact-expand {
     grid-area: 1 / 1;
@@ -342,7 +349,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: 0;
     width: calc(var(--sidebar-width-icon) - var(--compact-viewport-gap));
     min-height: 0;
     padding-block: 4px;
@@ -371,17 +378,23 @@
     width: 32px;
     height: 32px;
     padding: 0;
-    border: 0;
+    /* 32px 热区内画 28px 方块，与同列 Logo 和头像等大。 */
+    border: 2px solid transparent;
     border-radius: 10px;
     color: var(--rail-ink);
     background: var(--rail-paper);
+    background-clip: padding-box;
     cursor: pointer;
+  }
+  :root .group[data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner'] .sidebar-compact-nav button {
+    box-shadow: none;
   }
   .group[data-collapsible='icon'] :is(.sidebar-compact-nav button, .sidebar-user-settings, .sidebar-compact-expand, .sidebar-user-button) {
     transition: filter 140ms ease-out, transform 140ms ease-out;
   }
   @media (hover: hover) {
-    .group[data-collapsible='icon'] :is(.sidebar-compact-nav button, .sidebar-user-settings, .sidebar-compact-expand, .sidebar-user-button):hover {
+    .group[data-collapsible='icon'] .sidebar-compact-nav button:hover { filter: brightness(.92); }
+    .group[data-collapsible='icon'] :is(.sidebar-user-settings, .sidebar-compact-expand, .sidebar-user-button):hover {
       filter: drop-shadow(0 2px 2px rgb(0 0 0 / 14%));
     }
   }
@@ -396,7 +409,7 @@
   }
   :root .group[data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner'] .sidebar-compact-nav button[aria-current='page'] {
     color: var(--rail-on-selected);
-    background: var(--rail-selected);
+    background-color: var(--rail-selected);
   }
   .group[data-collapsible='icon'] .app-sidebar button:focus-visible { outline: 2px solid var(--rail-ink); outline-offset: 2px; }
 
