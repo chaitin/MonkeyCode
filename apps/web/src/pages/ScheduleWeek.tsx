@@ -182,7 +182,8 @@ export function WeekBoard({day,choose,plans,events,query,open,openPlan,menu,focu
     if(!p || e.run?.manual || (e.planOnly && (!p.enabled || e.due > +now)))continue
     if(filter&&!(p.name+' '+(p.prompt??'')).toLocaleLowerCase().includes(filter))continue
     const k=+localDay(new Date(e.due));if(!days.has(k))days.set(k,[])
-    const status=e.runStatus ?? (e.run ? runStatus(e.run) : e.runId ? 'statusUnavailable' : undefined)
+    const status=e.runStatus === 'failed' && e.runDetail ? runStatus({status:e.runStatus,detail:e.runDetail})
+      : e.runStatus ?? (e.run ? runStatus(e.run) : e.runId ? 'statusUnavailable' : undefined)
     days.get(k)!.push({plan:e.plan,due:e.due,runId:e.runId ?? e.run?.id,...(status ? {runStatus:status} : {})})
   }
   const dayEvents=days.get(+day)??[]

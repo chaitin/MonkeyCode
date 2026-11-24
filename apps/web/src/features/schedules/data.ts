@@ -49,7 +49,14 @@ export interface Run {
   detail: string
   manual: boolean
 }
-export function runStatus(r: Pick<Run, 'status' | 'session'>) {
+export function runStatus(r: Pick<Run, 'status'> & Partial<Pick<Run, 'session' | 'detail'>>) {
+  if (r.status === 'failed') {
+    switch (r.detail) {
+      case 'schedule_verification_missing': case 'schedule_verification_limit': return 'resultUnconfirmed'
+      case 'schedule_verification_timeout': case 'schedule_review_service_error': case 'schedule_review_invalid_report':
+      case 'schedule_review_truncated': case 'schedule_review_cancelled': return 'reviewError'
+    }
+  }
   return r.status === 'running' && !r.session ? 'starting' : r.status
 }
 export function useScheduleSupport() {
@@ -99,7 +106,7 @@ export function blankPlan(startDate?: string): Plan {
 }
 export interface PlanSlot { plan: string; due: number; runId?: string }
 // Older runtimes may still return receipts and legacy placeholders on the calendar endpoint.
-export interface Occurrence extends PlanSlot { runStatus?: string; run?: Run; planOnly?: boolean }
+export interface Occurrence extends PlanSlot { runStatus?: string; runDetail?: string; run?: Run; planOnly?: boolean }
 type ScheduleView = { kind: 'cards' | 'history' }
   | { kind: 'detail'; plan: string; exact: string | null }
   | { kind: 'week'; start: number; end: number }

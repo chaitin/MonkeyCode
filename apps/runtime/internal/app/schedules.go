@@ -150,7 +150,7 @@ func (a *App) scheduleLoop(ctx context.Context, interval time.Duration, slots ch
 					a.log("计划结果写入失败：" + err.Error())
 					return
 				}
-				r.Status = status
+				r.Status, r.Detail = status, detail
 				a.notifySchedule(r, epoch)
 			}()
 		}
@@ -179,6 +179,9 @@ func (a *App) notifySchedule(r schedule.Run, epoch uint64) {
 	for _, c := range a.clients.All() {
 		if a.clients.IsPage(c) && access.FromContext(c.Context()) == nil {
 			notice := map[string]any{"id": r.ID, "plan": r.Plan, "name": r.Name, "status": r.Status}
+			if detail := schedule.VerificationDetail(r.Status, r.Detail); detail != "" {
+				notice["detail"] = detail
+			}
 			if r.Status == "completed" {
 				notice["session"], notice["body"] = r.Session, r.NoticeText
 			}

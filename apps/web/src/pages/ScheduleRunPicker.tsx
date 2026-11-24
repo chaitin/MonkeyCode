@@ -21,15 +21,15 @@ export function ScheduleRunPicker({runs, selected, zone, error, onRetry, onSelec
   const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const ordered = [...(runs ?? [])].sort((a, b) => b.due - a.due || b.started - a.started)
-  const failed = !error && ordered[0]?.status === 'failed'
+  const badge = !error && ordered[0]?.status === 'failed' ? runStatus(ordered[0]) : null
   const title = t('schedule.history')
-  const label = failed ? [title, t('schedule.recent'), t('schedule.failed')].join(' · ') : title
+  const label = badge ? [title, t('schedule.recent'), t('schedule.' + badge)].join(' · ') : title
   function choose(action: () => void) { setOpen(false); action() }
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger render={<Button variant="ghost" size="sm" className="gap-1.5 text-sm text-muted-foreground" aria-label={label} title={label} />}>
       <HugeiconsIcon icon={Clock01Icon} size={16} aria-hidden="true" />
       <span className="session-header-action-label">{title}</span>
-      {failed && <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-xs leading-none text-destructive">{t('schedule.failed')}</span>}
+      {badge && <span className={'rounded px-1.5 py-0.5 text-xs leading-none ' + (badge === 'failed' ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground')}>{t('schedule.' + badge)}</span>}
     </PopoverTrigger>
     <PopoverContent align="end" initialFocus={type => type === 'keyboard'} className="run-picker">
       <div className="run-picker-heading">

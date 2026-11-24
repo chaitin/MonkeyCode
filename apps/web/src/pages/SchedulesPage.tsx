@@ -49,7 +49,7 @@ export function ScheduleNotifications() {
   useEffect(
     () =>
       onScheduleFinished((n) => {
-        const title = t('schedule.doneTitle', {name:n.name, status:t('schedule.' + n.status)})
+        const title = t('schedule.doneTitle', {name:n.name, status:t('schedule.' + runStatus(n))})
         const scope = n.session && useSessions.getState().notificationScope
         if (scope && n.session) {
           void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:'success', title, body:n.body || n.name}).catch(() => {})

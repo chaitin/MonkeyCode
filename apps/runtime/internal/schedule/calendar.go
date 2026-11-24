@@ -11,9 +11,22 @@ type Occurrence struct {
 	Due       int64  `json:"due"`
 	RunID     string `json:"runId,omitempty"`
 	RunStatus string `json:"runStatus,omitempty"`
+	RunDetail string `json:"runDetail,omitempty"`
 }
 
-type slotReceipt struct{ id, status string }
+type slotReceipt struct{ id, status, detail string }
+
+// Calendar and notifications expose only known review codes, never arbitrary error text.
+func VerificationDetail(status, detail string) string {
+	if status == "failed" {
+		switch detail {
+		case "schedule_verification_missing", "schedule_verification_limit", "schedule_verification_timeout",
+			"schedule_review_service_error", "schedule_review_invalid_report", "schedule_review_truncated", "schedule_review_cancelled":
+			return detail
+		}
+	}
+	return ""
+}
 
 // Calendar returns plan slots with the state of their visible scheduled receipt, if any.
 func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) {
@@ -54,7 +67,7 @@ func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) 
 			}
 		}
 		for due, receipt := range slots {
-			out = append(out, Occurrence{Plan: p.ID, Due: due, RunID: receipt.id, RunStatus: receipt.status})
+			out = append(out, Occurrence{Plan: p.ID, Due: due, RunID: receipt.id, RunStatus: receipt.status, RunDetail: VerificationDetail(receipt.status, receipt.detail)})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Due < out[j].Due })
@@ -64,7 +77,7 @@ func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) 
 func (s *Store) pastSlots(plan string, start, end int64, slots map[int64]slotReceipt) error {
 	// 一次离线回执可能覆盖多次排期，甚至从上一周开始。只取窗口与它前面最近的定时时刻。
 	rows, err := s.db.Query(`SELECT due, CASE WHEN `+removedRun+` THEN '' ELSE id END,
-  CASE WHEN status='running' AND session='' THEN 'starting' ELSE status END,
+  CASE WHEN status='running' AND session='' THEN 'starting' ELSE status END, COALESCE(detail,''),
   CASE WHEN json_extract(spec,'$.missedCount') > 1 THEN spec ELSE '' END
   FROM runs WHERE plan=?1 AND manual=0 AND due>=COALESCE((SELECT max(due) FROM runs
     WHERE plan=?1 AND manual=0 AND due<?2),?2) AND due<?3 ORDER BY due`, plan, start, end)
@@ -76,7 +89,7 @@ func (s *Store) pastSlots(plan string, start, end int64, slots map[int64]slotRec
 		var due int64
 		var receipt slotReceipt
 		var raw string
-		if err := rows.Scan(&due, &receipt.id, &receipt.status, &raw); err != nil {
+		if err := rows.Scan(&due, &receipt.id, &receipt.status, &receipt.detail, &raw); err != nil {
 			return err
 		}
 		if due >= start {

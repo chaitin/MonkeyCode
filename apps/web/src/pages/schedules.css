@@ -555,6 +555,7 @@
 .sw-slot-mark:is([data-status=running],[data-status=starting]){color:var(--dot-active);box-shadow:0 0 0 2px color-mix(in srgb,currentColor 16%,transparent)}
 .sw-slot-mark[data-status=completed]{color:var(--dot-done)}
 .sw-slot-mark[data-status=failed]{color:var(--dot-failed)}
+.sw-slot-mark:is([data-status=resultUnconfirmed],[data-status=reviewError]){color:var(--dot-attention)}
 .sw-card .schedule-more{position:relative;z-index:1;display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:5px;margin-right:-4px;padding:0;color:var(--head-secondary);pointer-events:auto;cursor:pointer}
 .sw-card .schedule-more:is(:hover,:focus-visible,[aria-expanded="true"]){background:var(--head-hover,rgb(255 255 255 / 14%))}
 .sw-card .schedule-more:focus-visible{outline:1px solid var(--head-focus,#c8c8c8);outline-offset:-2px}
