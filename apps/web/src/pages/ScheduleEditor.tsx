@@ -5,7 +5,7 @@ import {
   DialogContent,
   DialogTitle,
 } from '@monkeyai/ui/components/dialog'
-import { DateRangePicker, TimeRangePicker } from './ScheduleRanges'
+import { DateRangePicker, StartTimePicker } from './ScheduleRanges'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { isChatModel } from '@monkeyai/protocol'
 import { useProjects } from '@/features/projects/store'
@@ -37,7 +37,7 @@ const labelColors = ['', 'blue', 'mint', 'apricot', 'purple', 'pink', 'sage'] as
 export function ScheduleEditor({
   plan,
   close,
-  saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false, timeRanges = false, mediaModelsEnabled = false,
+  saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false, mediaModelsEnabled = false,
 }: {
   plan: Plan
   close: () => void
@@ -45,12 +45,11 @@ export function ScheduleEditor({
   customColors?: boolean
   attachmentsEnabled?: boolean
   intervals?: boolean
-  timeRanges?: boolean
   mediaModelsEnabled?: boolean
   saved: () => void
 }) {
   const { t, i18n } = useTranslation(), settings = useSettingsDialog(),
-    [draft, set] = useState(() => ({...plan, endClock: plan.endClock ?? (!plan.revision && timeRanges ? '23:59' : undefined), startDate: plan.startDate || (plan.revision ? undefined : dateKey(new Date()))})),
+    [draft, set] = useState(() => ({...plan, startDate: plan.startDate || (plan.revision ? undefined : dateKey(new Date()))})),
     [resources, setResources] = useState<ResourcePreferenceChange[]>(() => {
       try { return plan.resources ? JSON.parse(plan.resources) : [] } catch { return [] }
     }),
@@ -60,7 +59,7 @@ export function ScheduleEditor({
     [error, setError] = useState(''),
     [attempt, retryPreview] = useState(0),
     [result, setResult] = useState<{key: string; next: number | 'error'} | null>(null)
-  const previewKey = JSON.stringify([draft.rule, draft.zone, draft.clock, timeRanges && draft.endClock, fields && draft.startDate, fields && draft.endDate, draft.enabled, attempt])
+  const previewKey = JSON.stringify([draft.rule, draft.zone, draft.clock, fields && draft.startDate, fields && draft.endDate, draft.enabled, attempt])
   const isInterval = draft.rule.startsWith('interval:')
   const amount = isInterval ? draft.rule.slice(9,-1) : '15'
   const unit = draft.rule.endsWith('h') ? 'h' : 'm'
@@ -101,7 +100,6 @@ export function ScheduleEditor({
         rule: draft.rule,
         zone: draft.zone,
         clock: draft.clock,
-        ...(timeRanges && draft.endClock ? {endClock:draft.endClock} : {}),
         ...(fields ? {startDate:draft.startDate, endDate:draft.endDate} : {}),
       }).then(
         (n) => {
@@ -162,7 +160,6 @@ export function ScheduleEditor({
         revision,
         spec: {
           ...spec,
-          ...(timeRanges && endClock ? {endClock} : {}),
           ...(fields ? {startDate, endDate, color} : {}),
           resources: resources.length ? JSON.stringify(resources) : '',
           prompt,
@@ -220,7 +217,7 @@ export function ScheduleEditor({
             </SelectContent>
           </Select>
         </div>}
-        {fields ? <><TimeRangePicker start={draft.clock} end={draft.endClock || ''} allowEnd={timeRanges} onChange={(clock,endClock)=>set(s=>({...s,clock,endClock}))}/>
+        {fields ? <><StartTimePicker start={draft.clock} onChange={clock=>field('clock',clock)}/>
           <DateRangePicker initiallyOpen={plan.revision > 0 && plan.enabled && plan.next === 0} start={start} earliest={earliest} end={draft.endDate || ''}
           onChange={(from,until)=>set(s=>({...s,startDate:from===start?s.startDate:from,endDate:until || undefined}))}
           label={t('schedule.validDate')} longTerm={t('schedule.validityLong')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} /></> :

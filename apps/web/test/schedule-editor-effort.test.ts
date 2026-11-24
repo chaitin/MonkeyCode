@@ -144,7 +144,7 @@ test('长期有效点开后是双月日历，不是禁用下拉', async t => {
   t.after(async () => { await act(() => root.unmount()); dom.close() })
   const ScheduleEditor = loadValidityEditor(async () => 0)
   const plan = { id: 'fixture', revision: 1, enabled: false, rule: 'daily', clock: '17:32', zone: 'UTC', prompt: '测试', model:'', effort:'default', notice:'none', project:'', newChat:true, startDate:'2026-11-23' }
-  await act(() => root.render(createElement(ScheduleEditor,{plan,fields:true,timeRanges:true,close() {},saved() {}})))
+  await act(() => root.render(createElement(ScheduleEditor,{plan,fields:true,close() {},saved() {}})))
   const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="schedule.validDate"]')!
   assert.equal(trigger.textContent?.includes('schedule.validityLong'), true)
   assert.equal(document.querySelector('select[aria-label="schedule.validity"]'), null)
@@ -154,7 +154,7 @@ test('长期有效点开后是双月日历，不是禁用下拉', async t => {
   assert.ok(!trigger.textContent?.includes('17:32'))
   const time = document.querySelector<HTMLButtonElement>('.schedule-time-trigger')!
   assert.ok(time.textContent?.includes('17:32'))
-  assert.equal(time.parentElement!.querySelectorAll('.schedule-time-inputs input[type=text]').length,2)
+  assert.equal(time.parentElement!.querySelectorAll('input[type=text]').length,1)
   assert.equal(time.parentElement!.querySelector('input[type=time]'),null)
   assert.equal(panel.querySelectorAll('section').length, 2)
   assert.equal(panel.querySelector('small')?.textContent, '一')
@@ -204,10 +204,13 @@ test('编辑已有有效期可以将月底提前，并按新的截止日预览�
   t.after(async () => {await act(()=>root.unmount()); dom.close()})
   const previews:unknown[] = [], saves:unknown[] = []
   const Editor = loadValidityEditor(async (method, args)=>{
-    if(method==='preview'){previews.push(args.endDate);return Date.UTC(2026,10,24,9)}
-    if(method==='save')saves.push((args.spec as {endDate:string}).endDate)
+    if(method==='preview'){assert.ok(!('endClock' in args));previews.push(args.endDate);return Date.UTC(2026,10,24,9)}
+    if(method==='save'){
+      const spec = args.spec as Record<string,unknown>
+      assert.ok(!('endClock' in spec)); saves.push(spec.endDate)
+    }
   })
-  const plan = {id:'fixture',revision:1,enabled:true,rule:'daily',clock:'09:00',zone:'UTC',prompt:'提醒',effort:'default',notice:'all',startDate:'2026-11-23',endDate:'2026-11-30'}
+  const plan = {id:'fixture',revision:1,enabled:true,rule:'daily',clock:'09:00',endClock:'17:00',zone:'UTC',prompt:'提醒',effort:'default',notice:'all',startDate:'2026-11-23',endDate:'2026-11-30'}
   await act(async()=>root.render(createElement(Editor,{plan,fields:true,close(){},saved(){}})))
   const trigger = document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!
   await act(()=>trigger.click())

@@ -321,10 +321,9 @@
 .schedule-validity-grid button[data-selected]{background:var(--foreground);color:var(--background)}
 .schedule-validity-grid button:disabled{color:var(--muted-foreground);cursor:default}
 .schedule-validity-panel footer{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
-.schedule-time-inputs{display:flex;gap:8px}
-.schedule-time-inputs label{flex:1;min-width:0;display:grid;gap:2px;padding:6px 12px;color:var(--muted-foreground);font-size:11px;cursor:text;border:1px solid var(--border);border-radius:9px}
-.schedule-time-inputs label[data-active]{color:var(--foreground);border-color:var(--foreground);background:var(--muted)}
-.schedule-time-inputs input{min-width:0;width:100%;padding:0;color:var(--foreground);font:inherit;font-size:18px;font-weight:550;line-height:24px;font-variant-numeric:tabular-nums;border:0;outline:0;background:transparent}
+.schedule-start-time-input{display:grid;gap:2px;padding:6px 12px;color:var(--foreground);font-size:11px;cursor:text;border:1px solid var(--border);border-radius:9px;background:var(--muted)}
+.schedule-start-time-input:focus-within{border-color:var(--foreground)}
+.schedule-start-time-input input{min-width:0;width:100%;padding:0;color:var(--foreground);font:inherit;font-size:18px;font-weight:550;line-height:24px;font-variant-numeric:tabular-nums;border:0;outline:0;background:transparent}
 .schedule-time-range-panel{width:min(300px,calc(100vw - 32px));max-height:min(420px, var(--available-height));overflow-y:auto;overscroll-behavior:contain}
 .schedule-clock-columns{display:grid;grid-template-columns:1fr 1fr;margin-top:10px}
 .schedule-clock-column{min-width:0;text-align:center;padding:0 4px}

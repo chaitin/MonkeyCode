@@ -28,54 +28,41 @@ function ClockColumn({ label, count, value, onPick }: { label: string; count: nu
   </div>
 }
 
-export function TimeRangePicker({ start, end, allowEnd, onChange }: {
-  start: string; end: string; allowEnd: boolean; onChange: (start: string, end: string) => void
+export function StartTimePicker({ start, onChange }: {
+  start: string; onChange: (start: string) => void
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const [from, setFrom] = useState(start), [until, setUntil] = useState(end)
-  const [active, setActive] = useState<'start'|'end'>('start')
+  const [from, setFrom] = useState(start)
   const panel = useRef<HTMLDivElement>(null)
   const toggle = (next: boolean) => {
-    if (next) { setFrom(start); setUntil(end); setActive('start') }
+    if (next) setFrom(start)
     setOpen(next)
   }
-  const startValue = readClock(from), endValue = readClock(until)
-  const badFormat = Boolean((from && !startValue) || (allowEnd && until && !endValue))
-  const reversed = Boolean(allowEnd && startValue && endValue && endValue < startValue)
-  const selectedClock = (active === 'start' ? startValue : endValue) || (active === 'end' && startValue) || '00:00'
-  const pick = (clock: string) => (active === 'start' ? setFrom : setUntil)(clock)
+  const startValue = readClock(from), selectedClock = startValue || '00:00'
+  const badFormat = Boolean(from && !startValue)
   const confirm = () => {
-    if (!startValue || badFormat || reversed) return
-    onChange(startValue, allowEnd ? endValue : ''); toggle(false)
+    if (!startValue) return
+    onChange(startValue); toggle(false)
   }
-  const range = allowEnd ? start + ' – ' + (end || t('schedule.noEndTime')) : start
   return <Popover open={open} onOpenChange={toggle}>
-    <PopoverTrigger type="button" className="schedule-time-trigger composer-card-field" aria-label={t('schedule.validTime')} aria-describedby="schedule-time-value" title={range} onClick={() => { if (!open) toggle(true) }}>
-      <span>{t('schedule.validTime')}</span><b id="schedule-time-value">{range}</b><ScheduleChevron />
+    <PopoverTrigger type="button" className="schedule-time-trigger composer-card-field" aria-label={t('schedule.startTime')} aria-describedby="schedule-time-value" title={start} onClick={() => { if (!open) toggle(true) }}>
+      <span>{t('schedule.startTime')}</span><b id="schedule-time-value">{start}</b><ScheduleChevron />
     </PopoverTrigger>
-    <PopoverContent ref={panel} tabIndex={-1} initialFocus={panel} align="start" side="top" sideOffset={8} className="schedule-validity-panel schedule-time-range-panel" aria-label={t('schedule.validTime')}>
-      <div className="schedule-time-inputs">
-        {(allowEnd ? ['start','end'] as const : ['start'] as const).map(which => {
-          const first = which === 'start'
-          return <label key={which} data-active={which===active || undefined} onClick={()=>setActive(which)}>
-            <span>{t(first ? 'schedule.startTime' : 'schedule.endTime')}</span>
-            <input type="text" inputMode="numeric" autoComplete="off" maxLength={5} placeholder={first ? 'HH:MM' : t('schedule.noEndTime')}
-              value={first ? from : until} aria-invalid={first ? !!from && !startValue : (!!until && !endValue) || reversed}
-              onFocus={e=>{setActive(which); e.currentTarget.select()}} onChange={e=>(first ? setFrom : setUntil)(e.target.value)}
-              onBlur={()=>{if(first && startValue) setFrom(startValue); if(!first && endValue) setUntil(endValue)}}
-              onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault(); confirm()}}}/>
-          </label>
-        })}
-      </div>
+    <PopoverContent ref={panel} tabIndex={-1} initialFocus={panel} align="start" side="top" sideOffset={8} className="schedule-validity-panel schedule-time-range-panel" aria-label={t('schedule.startTime')}>
+      <label className="schedule-start-time-input">
+        <span>{t('schedule.startTime')}</span>
+        <input type="text" inputMode="numeric" autoComplete="off" maxLength={5} placeholder="HH:MM"
+          value={from} aria-invalid={badFormat} onFocus={e=>e.currentTarget.select()} onChange={e=>setFrom(e.target.value)}
+          onBlur={()=>{if(startValue) setFrom(startValue)}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault(); confirm()}}}/>
+      </label>
       <div className="schedule-clock-columns">
-        <ClockColumn label={t('schedule.hours')} count={24} value={+selectedClock.slice(0,2)} onPick={n=>pick(twoDigits(n)+selectedClock.slice(2))}/>
-        <ClockColumn label={t('schedule.minutes')} count={60} value={+selectedClock.slice(3)} onPick={n=>pick(selectedClock.slice(0,3)+twoDigits(n))}/>
+        <ClockColumn label={t('schedule.hours')} count={24} value={+selectedClock.slice(0,2)} onPick={n=>setFrom(twoDigits(n)+selectedClock.slice(2))}/>
+        <ClockColumn label={t('schedule.minutes')} count={60} value={+selectedClock.slice(3)} onPick={n=>setFrom(selectedClock.slice(0,3)+twoDigits(n))}/>
       </div>
-      {(badFormat || reversed) && <p role="alert">{t(badFormat ? 'schedule.clockFormatHint' : 'schedule.invalidTimeRange')}</p>}
+      {badFormat && <p role="alert">{t('schedule.clockFormatHint')}</p>}
       <footer>
-        {allowEnd && until && <button type="button" className="schedule-validity-clear" onClick={()=>{setUntil(''); setActive('end')}}>{t('schedule.clearEndTime')}</button>}
-        <button type="button" className="schedule-range-apply" disabled={!startValue || badFormat || reversed} onClick={confirm}>{t('schedule.confirm')}</button>
+        <button type="button" className="schedule-range-apply" disabled={!startValue} onClick={confirm}>{t('schedule.confirm')}</button>
       </footer>
     </PopoverContent>
   </Popover>

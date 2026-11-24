@@ -35,7 +35,7 @@ import {
   type Plan,
   type Run,
 } from '@/features/schedules/data'
-import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanTimeRanges, supportsPlanMediaModels } from '@/services/acp'
+import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
 import { labelColorStyle } from '@/features/schedules/label-color'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
 import { manualRunKey, ManualRunStorageError, submitManualRun } from '@/features/schedules/manual-run'
@@ -457,7 +457,7 @@ export function SchedulesPage() {
       {editing && (
         <ScheduleEditor
           mediaModelsEnabled={supportsPlanMediaModels()}
-          timeRanges={supportsPlanTimeRanges()} intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} key={editing.id}
+          intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} key={editing.id}
           plan={editing}
           close={() => edit(null)}
           saved={() => {
