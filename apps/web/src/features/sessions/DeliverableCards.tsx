@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 明确交付列表、设备目标与页面注入的文件、浏览器和草稿追加入口。
- * [OUTPUT]: 提供页面可复用的柔和底色文件卡片与彩色分类图标，对话默认以整行卡片展示一项，淡色文字与小箭头的查看更多产物按钮显示完整数量并在对话右侧打开应用内工作区完整总览；默认显示淡边与轻阴影，悬停时切为柔和灰底并去掉阴影；三点入口在对话中常显，工作区悬停或聚焦时显示；菜单右下优先、碰边转左下，仅提供打开文件夹、添加到对话框和复制路径。
+ * [OUTPUT]: 提供页面可复用的柔和底色文件卡片与按产物类型配色的图标，网址使用绿色圆角描边地球，对话默认以整行卡片展示一项，淡色文字与小箭头的查看更多产物按钮显示完整数量并在对话右侧打开应用内工作区完整总览；默认显示淡边与轻阴影，悬停时切为柔和灰底并去掉阴影；三点入口在对话中常显，工作区悬停或聚焦时显示；菜单右下优先、碰边转左下，仅提供打开文件夹、添加到对话框和复制路径。
  * [POS]: 复用公共菜单和文件预览；本机原生浏览器可用时 HTML 默认预览，远程和其他宿主保留原规则；本机无设备引用沿用 file URL 附件；添加只改草稿。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, Copy01Icon, Link01Icon, FolderOpenIcon, MessageAdd01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, Copy01Icon, FolderOpenIcon, InternetIcon, MessageAdd01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
 import { deviceFileKey, sameDevice, type SessionDeliverable, type SessionDelivery } from '@monkeyai/protocol'
 import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -60,7 +60,7 @@ export function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowse
     : host.kind === 'electron' && target?.transport !== 'relay' ? { name, uri: localFileUri(path) }
     : null
   const canAddToChat = Boolean(onAddToChat && (item.kind === 'url' || attachment))
-  const content = <><span className="attachment-card-preview">{item.kind === 'url' ? <HugeiconsIcon icon={Link01Icon} size={24} aria-hidden="true" /> : <FileTypeIcon path={item.target} size={24} variant="attachment" />}</span><span className="deliverable-title attachment-card-title">{item.title}</span></>
+  const content = <><span className="attachment-card-preview" data-icon-kind={item.kind === 'url' ? 'url' : /\.schema\.json$/i.test(item.target) ? 'schema' : undefined}>{item.kind === 'url' ? <HugeiconsIcon icon={InternetIcon} size={24} aria-hidden="true" /> : <FileTypeIcon path={item.target} size={24} variant="attachment" />}</span><span className="deliverable-title attachment-card-title">{item.title}</span></>
   const openFolder = () => {
     if (!canOpenFolder) return
     if (reveal) void host.revealInFolder(path).catch(error => notifyError(error))
