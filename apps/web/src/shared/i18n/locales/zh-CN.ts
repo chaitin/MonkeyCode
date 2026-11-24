@@ -84,6 +84,7 @@ export default {
   workbench: {
     title: '工作台', tools: '工具', search: '搜索', forSession: '{{title}}的工具', browser: '浏览器', files: '文件', canvas: '画布', changes: '变更', terminal: '终端',
     open: '打开{{name}}', close: '关闭{{name}}', layout: '面板布局', grid: '网格排列', columns: '左右排列', rows: '上下排列',
+    conversation: '对话', closeConversation: '关闭对话', openConversation: '打开对话',
     resize: '调整面板大小',
     empty: '从右上角选择工具，组合你的工作台', enableCanvas: '启用设计画布', enablingCanvas: '正在启用…',
     canvasDescription: '此任务尚未启用画布。启用后将切换到设计专家，并保留当前对话。',
@@ -708,6 +709,7 @@ export default {
     previewObscured: '预览暂时隐藏，关闭弹层后恢复。',
     title: '工作区', toggle: '打开或关闭工作区', open: '打开工作区', close: '收起工作区', canvas: '画布', surfaces: '主展示区',
     tabs: { browser: '浏览器', terminal: '终端', files: '文件', changes: '变更' },
+    openFileTabs: '已打开的文件', closeFileTab: '关闭文件页签：{{name}}',
     browser: {
       expandTabs: '显示标签页（{{count}}）', collapseTabs: '显示工具导航（{{count}} 个标签）', showTools: '返回工具导航',
       tabs: '浏览器标签页', emptyTab: '新标签页', closeTab: '关闭标签页：{{title}}', copyLink: '复制链接', copiedLink: '已复制链接', capture: '截图', copiedCapture: '截图已保存到剪贴板', download: '下载',

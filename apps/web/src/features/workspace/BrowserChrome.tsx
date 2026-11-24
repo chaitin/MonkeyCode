@@ -17,7 +17,7 @@ import { usePrefs } from '@/shared/prefs/store'
 import { WorkbenchHeaderContext } from './WorkbenchHeader'
 import './browser-chrome.css'
 
-export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, canNewTab = true, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onManageBrowser, onCopy, onViewSource, bookmarked, onImportCookies, importCookiesLabel, importing = false, toolbarStart, toolbarEnd }: {
+export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, active = true, navigationOnly = false, onNewTab, canNewTab = true, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onManageBrowser, onCopy, onViewSource, bookmarked, onImportCookies, importCookiesLabel, importing = false, toolbarStart, toolbarEnd }: {
   state: BrowserState | null
   url: string
   addressRef: RefObject<HTMLInputElement | null>
@@ -29,6 +29,7 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
   onShowCanvas?(): void
   surfaceNavigation?: ReactNode
   navigationOnly?: boolean
+  active?: boolean
   onNewTab(): void
   canNewTab?: boolean
   onFocusHost?(): void
@@ -62,19 +63,20 @@ export function BrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl
   }
   useLayoutEffect(() => {
     if (!header) return
-    header.setTabsVisible(tabsExpanded && !navigationOnly)
+    header.setTabsVisible(active && tabsExpanded && !navigationOnly)
     return () => header.setTabsVisible(false)
-  }, [header, tabsExpanded, navigationOnly])
+  }, [header, active, tabsExpanded, navigationOnly])
   useEffect(() => {
     if (tabsExpanded) tabsRegion.current?.querySelector<HTMLElement>('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [tabsExpanded, header?.target])
+  const tabControls = <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} loading={state?.loading} onNewTab={onNewTab} canNewTab={canNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} />
   const tabsRow = !navigationOnly && <div id={tabsId} ref={tabsRegion} className="browser-tabs-region browser-tabs-header" hidden={!tabsExpanded} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTabsExpanded(false) }
   }}>
     <button type="button" className="browser-tabs-back" aria-label={t('workspace.browser.showTools')} title={t('workspace.browser.showTools')} onClick={() => setTabsExpanded(false)}>
       <HugeiconsIcon icon={ArrowLeft01Icon} size={15} aria-hidden="true" />
     </button>
-    <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} loading={state?.loading} onNewTab={onNewTab} canNewTab={canNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} />
+    {tabControls}
   </div>
   const hasLocalNavigation = Boolean(surfaceNavigation || onShowCanvas || onClosePanel)
   return <div className="design-browser-chrome" onPointerEnter={onFocusHost}>
@@ -176,7 +178,7 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, loading = false, o
         </div>
       })}
     </div>
-    <button type="button" className="design-browser-tab-add" aria-label={t('workspace.browser.newTab')} title={t('workspace.browser.newTab')} disabled={!canNewTab} onClick={onNewTab}>
+    <button type="button" className="design-browser-tab-add" hidden={!tabs.length} aria-label={t('workspace.browser.newTab')} title={t('workspace.browser.newTab')} disabled={!canNewTab} onClick={onNewTab}>
       <HugeiconsIcon icon={Add01Icon} size={16} />
     </button>
   </div>

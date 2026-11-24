@@ -4,7 +4,7 @@
  * [POS]: workspace 统一文件读取器；按引用的来源会话读取，源码支持行号定位；嵌入目录工作区时模式位于路径行，差异按需加载并交给 FileChanges；文件区不展示工具执行卡片。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionFilePreview, WorkspaceDiff } from '@monkeyai/protocol'
 import { browserUrl, type WorkspaceScope } from '@monkeyai/host-bridge'
@@ -27,6 +27,9 @@ import { parentDirectory, workspaceAbsolutePath, workspaceRelativePath } from '.
 import './file-panel.css'
 
 const OFFICE = /\.(docx|pptx|xlsx|pdf)$/i
+
+// 只记滚动坐标；关闭页签后可随文件对象回收，不保持后台预览实例。
+const readingOffsets = new WeakMap<FileSelection, { top: number; left: number }>()
 
 export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embedded = false, changeFile }: { scope: WorkspaceScope; file: FileSelection; cwd: string; active: boolean; hideToolbar?: boolean; embedded?: boolean; changeFile?: FileSelection }) {
   const { t } = useTranslation()
@@ -103,6 +106,16 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
   ]
   const mode = modes.includes(file.mode) ? file.mode : hasVideoPreview ? 'preview' : modes[0]
   let htmlBrowserUrl: string | undefined
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!embedded || !active || !data || !body.current) return
+    const scroller = body.current.querySelector<HTMLElement>('.file-source-scroll, .file-diff-scroll') ?? body.current
+    const saved = readingOffsets.get(file)
+    if (saved) { scroller.scrollTop = saved.top; scroller.scrollLeft = saved.left }
+    const remember = () => readingOffsets.set(file, { top: scroller.scrollTop, left: scroller.scrollLeft })
+    scroller.addEventListener('scroll', remember, { passive: true })
+    return () => scroller.removeEventListener('scroll', remember)
+  }, [embedded, active, data, file, mode, diff, changeData])
   if (file.mode === 'preview' && data?.kind === 'html' && /\.html?$/i.test(data.path) && loaded.current === requestKey && !remote && host.kind === 'electron' && host.platform !== 'ohos' && host.browser) {
     try {
       const url = browserUrl(workspaceAbsolutePath(data.path, cwd))
@@ -147,7 +160,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false, embe
           {t('session.loading')}
         </div>
       ) : (
-        <div className={'file-panel-body' + (mode === 'preview' && (data.kind === 'html' || data.kind === 'markdown' || isOffice) ? ' file-panel-page' : mode === 'preview' && hasVideoPreview ? ' file-panel-video' : mode === 'content' || mode === 'changes' ? ' file-panel-code' : '')} aria-busy={loading}>
+        <div ref={body} className={'file-panel-body' + (mode === 'preview' && (data.kind === 'html' || data.kind === 'markdown' || isOffice) ? ' file-panel-page' : mode === 'preview' && hasVideoPreview ? ' file-panel-video' : mode === 'content' || mode === 'changes' ? ' file-panel-code' : '')} aria-busy={loading}>
           {mode !== 'changes' && data.kind === 'unavailable' && !isOffice && !hasVideoPreview && <p className="file-panel-notice">{t('files.unavailable.' + data.reason)}</p>}
           {mode === 'changes' && reference && !recorded && (diffLoading || diffLoaded.current !== diffKey) && !diffError ? (
             <div className="file-panel-empty" role="status"><Spinner className="size-4" />{t('session.loading')}</div>

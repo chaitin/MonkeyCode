@@ -87,6 +87,7 @@ export default {
   workbench: {
     title: 'Workbench', tools: 'Tools', search: 'Search', forSession: 'Tools for {{title}}', browser: 'Browser', files: 'Files', canvas: 'Canvas', changes: 'Changes', terminal: 'Terminal',
     open: 'Open {{name}}', close: 'Close {{name}}', layout: 'Panel layout', grid: 'Grid', columns: 'Side by side', rows: 'Stacked',
+    conversation: 'Chat', closeConversation: 'Close chat', openConversation: 'Open chat',
     resize: 'Resize panels',
     empty: 'Choose tools at the top right to build your workbench', enableCanvas: 'Enable design canvas', enablingCanvas: 'Enabling…',
     canvasDescription: 'This task has no canvas yet. Enabling it switches to the design expert and keeps this conversation.',
@@ -730,6 +731,7 @@ export default {
     previewObscured: 'Preview temporarily hidden. Close the overlay to resume.',
     title: 'Workspace', toggle: 'Toggle workspace', open: 'Open workspace', close: 'Collapse workspace', canvas: 'Canvas', surfaces: 'Main view',
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
+    openFileTabs: 'Open files', closeFileTab: 'Close file tab: {{name}}',
     browser: {
       expandTabs: 'Show tabs ({{count}})', collapseTabs: 'Show tools ({{count}} tabs)', showTools: 'Back to tools',
       tabs: 'Browser tabs', emptyTab: 'New tab', closeTab: 'Close tab: {{title}}', copyLink: 'Copy link', copiedLink: 'Link copied', capture: 'Capture screenshot', copiedCapture: 'Screenshot copied to clipboard', download: 'Download',

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话摘要、任务状态、页面标题与调用方提供的工作区回调。
- * [OUTPUT]: 提供 SessionHeader，展示标题、状态、子任务和当前会话的纯图标工具入口；对话常驻，不提供收起对话的按钮。
+ * [OUTPUT]: 提供 SessionHeader，展示标题、状态、子任务和当前会话的纯图标工具入口；关闭对话的叉排在页头最右侧，不盖住子任务。
  * [POS]: 会话头部展示层；面板可用性由页面决定，不自行选择执行设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { sessionDisplayStatus } from './session-status'
 import { SessionStatusBadge } from './SessionStatus'
 import { SubagentMenu } from './SubagentMenu'
+import { WorkspaceChatClose } from '@/features/workspace/SessionWorkspace'
 
 interface SessionHeaderProps {
   session: Pick<SessionView, 'id' | 'title' | 'cwd' | 'isDefaultWorkspace' | 'status' | 'ask' | 'question' | 'files' | 'tasks'>
@@ -49,6 +50,7 @@ export function SessionHeader({ session, projectName, awaitingInput = false, bro
       right={<>
         <SubagentMenu sessionId={session.id} tasks={session.tasks} />
         {tools}
+        <WorkspaceChatClose />
         {!tools && browser && <Button variant="ghost" size="sm" className="session-header-action gap-1.5 text-sm text-muted-foreground" onClick={browser.toggle} aria-expanded={browser.visible} aria-label={t(browser.visible ? 'workspace.browser.close' : 'workspace.browser.open')} title={t(browser.visible ? 'workspace.browser.close' : 'workspace.browser.open')}>
           <HugeiconsIcon icon={Globe02Icon} size={16} aria-hidden="true" /><span className="session-header-action-label">{t('workspace.tabs.browser')}</span>
         </Button>}

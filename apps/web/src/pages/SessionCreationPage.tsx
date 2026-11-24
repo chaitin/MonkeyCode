@@ -50,7 +50,7 @@ export function SessionCreationPage() {
 
   if (!creation) return <Navigate to="/" replace />
   return <div className="chat-page flex h-full flex-col" data-composer-region>
-    <PageHeader title={t('nav.newSession')} sidebarTrigger={false} />
+    <PageHeader title={t('nav.newSession')} />
     <div className="chat-body">
       {/* 正式会话即使没有大纲也保留导航列，创建中同步占位才能保持消息与输入框原位。 */}
       <div className="conversation-outline" aria-hidden="true" />

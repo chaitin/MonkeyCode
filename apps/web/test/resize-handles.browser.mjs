@@ -171,11 +171,13 @@ app.whenReady().then(() => {
           return group && group.querySelector('[data-slot="sidebar-container"]').getBoundingClientRect().width === group.querySelector('[data-slot="sidebar-gap"]').getBoundingClientRect().width
         })
         await centered(rail)
-        await sidebar.locator('[data-slot="sidebar-inner"]').hover({ position: { x: 20, y: 80 } })
+        await sidebar.locator('.sidebar-brand').hover({ position: { x: 3, y: 4 } })
+        assert.equal(await sidebar.locator('.sidebar-compact-expand').isVisible(), true, '悬停不展开')
+        await sidebar.locator('.sidebar-compact-expand').click()
         await page.waitForFunction(width => Math.abs(document.querySelector('.app-sidebar').getBoundingClientRect().width - width) < 1, resizedWidth)
         await visibleGrip(rail)
-        await screenshot('hover-sidebar')
-        // 悬停展开后从手柄调宽，会把侧栏固定展开。
+        await screenshot('expanded-sidebar')
+        // 两个面板并排时依然可以拖宽。
         const hoverPoint = await geometry(rail)
         await page.mouse.move(hoverPoint.x, hoverPoint.y)
         await page.mouse.down()

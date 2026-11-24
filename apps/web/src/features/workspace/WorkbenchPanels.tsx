@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖显式会话归属、独立工具开关、真实面板渲染回调、工作区工具能力判断、终端能力、按账号/会话保存的布局与 Hugeicons 图标。
  * [OUTPUT]: 会话标题旁 28px 按钮与 16px 图标的工具菜单入口及单实例、双向缩放的多面板工作台；菜单可由页面注入仅含图标和名称的搜索动作，再展示独立工具选项，不额外展示标题，宿主支持的工具独立勾选，不挂载不支持的面板，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题；页头支持工具导航与浏览器标签同位替换，关闭不销毁内容。
- * [POS]: 工作台布局层；工具菜单按文件、画布、浏览器、终端排序，每种工具只挂载一个实例，改变位置不重挂内容。页头在工具导航和浏览器标签之间同位切换，始终保留关闭，排列方式由对话工具菜单选择。恢复布局不创建终端，不持有画布业务。
+ * [POS]: 工作台布局层；网格单元容纳独立圆角面板。工具菜单按文件、画布、浏览器、终端排序，每种工具只挂载一个实例，改变位置不重挂内容。页头在工具导航和浏览器标签之间同位切换，始终保留关闭，排列方式由对话工具菜单选择。恢复布局不创建终端，不持有画布业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
@@ -128,6 +128,12 @@ export function WorkbenchPanels({ scope, panels, onClose, renderPanel, renderNav
   useLayoutEffect(() => {
     setVisited(current => panels.every(tool => current.includes(tool)) ? current : [...new Set([...current, ...panels])])
   }, [panels])
+  // 多面板时始终有一个焦点面板（默认最后打开的），关闭后回退到剩余的第一个。
+  useLayoutEffect(() => {
+    const element = grid.current
+    if (!element || panels.length < 2) return
+    if (!element.dataset.activeTool || !panels.includes(element.dataset.activeTool as WorkbenchTool)) element.dataset.activeTool = panels[panels.length - 1]
+  }, [panels])
   useEffect(() => {
     const element = grid.current?.parentElement
     if (!element || typeof ResizeObserver === 'undefined') return
@@ -178,14 +184,16 @@ export function WorkbenchPanels({ scope, panels, onClose, renderPanel, renderNav
         const index = panels.indexOf(tool), active = index !== -1
         const name = t('workbench.' + tool)
         const style: CSSProperties = active ? { gridColumn: index === panels.length - 1 && columns === 2 && panels.length % 2 ? '1 / -1' : index % columns + 1, gridRow: Math.floor(index / columns) + 1 } : {}
-        return <section key={tool} id={workbenchPanelId(scope, tool)} data-tool={tool} className="workbench-pane" style={style} hidden={!active}
-          aria-label={name} onPointerDownCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }} onFocusCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }}>
-          <WorkbenchHeader navigation={renderNavigation?.(tool)} actions={
-            <button type="button" aria-label={t('workbench.close', { name })} title={t('workbench.close', { name })} onClick={() => onClose(tool)}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>
-          }>
-            <div className="workbench-pane-content">{renderPanel(tool, active)}</div>
-          </WorkbenchHeader>
-        </section>
+        return <div key={tool} className="workbench-cell" style={style} hidden={!active}
+          onPointerDownCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }} onFocusCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }}>
+          <section id={workbenchPanelId(scope, tool)} data-tool={tool} data-first={index === 0 || undefined} className="workbench-pane" aria-label={name} hidden={!active}>
+            <WorkbenchHeader navigation={renderNavigation?.(tool)} actions={
+              <button type="button" aria-label={t('workbench.close', { name })} title={t('workbench.close', { name })} onClick={() => onClose(tool)}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>
+            }>
+              <div className="workbench-pane-content">{renderPanel(tool, active)}</div>
+            </WorkbenchHeader>
+          </section>
+        </div>
       })}
       {panels.length > 1 && columnSizes.slice(0, -1).map((_, index) => separator('columns', index, columnSizes.slice(0, index + 1).reduce((sum, size) => sum + size, 0)))}
       {panels.length > 1 && rowSizes.slice(0, -1).map((_, index) => separator('rows', index, rowSizes.slice(0, index + 1).reduce((sum, size) => sum + size, 0)))}

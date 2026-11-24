@@ -17,7 +17,7 @@ test('session ui state keeps the last chat, canvas, and workspace for that sessi
     value: { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => memory.set(key, value) },
   })
   try {
-    writeSessionUiState('left-session', { designChatSide: 'left', designChatWidth: 480.4, designChatCollapsed: true, designSurface: 'browser', canvasView: { mode: 'custom', scale: 1.5, centerX: 40, centerY: -20 }, workspaceOpen: true, workspaceTab: 'browser', browserBackend: 'embedded', browserUrl: 'https://baike.baidu.com' })
+    writeSessionUiState('left-session', { designChatSide: 'left', designChatWidth: 480.4, designChatCollapsed: true, designSurface: 'browser', canvasView: { mode: 'custom', scale: 1.5, centerX: 40, centerY: -20 }, workspaceOpen: true, workspaceTab: 'browser', browserBackend: 'embedded', browserUrl: 'https://baike.baidu.com', workspaceChatHidden: true })
     writeSessionUiState('legacy-files', { workspaceTab: 'changes', workbenchPanels: ['browser', 'changes', 'files', 'terminal'], workbenchColumnSizes: [50, 50], workspaceFileTreeOpen: false })
     const migrated = readSessionUiState('legacy-files')
     assert.equal(migrated.workspaceTab, 'files')
@@ -44,6 +44,7 @@ test('session ui state keeps the last chat, canvas, and workspace for that sessi
       workspaceTab: 'browser',
       browserBackend: 'embedded',
       browserUrl: 'https://baike.baidu.com',
+      workspaceChatHidden: true,
     })
     assert.equal(readSessionUiState('other').workspaceOpen, false)
     writeSessionUiState('left-session', { canvasView: { mode: 'custom', scale: 9, centerX: 1, centerY: 2 }, browserUrl: 'file:///secret', workspaceTab: 'nope' as 'files' })

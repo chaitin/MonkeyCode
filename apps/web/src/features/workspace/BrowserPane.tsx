@@ -611,7 +611,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   return (
     <div className="workspace-browser">
       <BrowserChrome
-        state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab}
+        active={active} state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab}
         onUrl={setUrl} onNavigate={() => void navigate(url, undefined, true)} onAction={action}
         onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly}
         onNewTab={newTab} canNewTab={tabs.length < MAX_BROWSER_TABS} onFocusHost={() => host.browser.focusHost?.()}
