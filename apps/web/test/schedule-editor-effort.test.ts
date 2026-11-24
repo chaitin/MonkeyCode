@@ -15,7 +15,9 @@ test('切换模型时过滤档位，旧计划的无效档位必须重选，默�
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@/features/sessions/ConversationComposer': { ConversationComposer: ({modelControl,disabled}: {modelControl:React.ReactNode;disabled:boolean}) => createElement(Fragment,null,modelControl,createElement('button',{type:'submit',disabled})) },
-    '@/widgets/session-controls/SessionControls': { SessionControls: ({onModelChange}: {onModelChange:(id:string)=>void}) => createElement('select',{'aria-label':'schedule.model',onChange:(e: {target:{value:string}})=>onModelChange(e.target.value)}, createElement('option',{value:''}), createElement('option',{value:'generic'}), createElement('option',{value:'kimi'})) },
+    '@/widgets/session-controls/SessionControls': { SessionControls: ({onModelChange,onThinkingChange}: {onModelChange:(id:string)=>void;onThinkingChange:(v:{enabled:boolean;effort:string})=>void}) => createElement(Fragment,null,
+      createElement('select',{'aria-label':'schedule.model',onChange:(e: {target:{value:string}})=>onModelChange(e.target.value)}, ...['','generic','kimi'].map(value=>createElement('option',{key:value,value}))),
+      ...['max','medium'].map(value=>createElement('button',{key:value,type:'button','aria-label':value,onClick:()=>onThinkingChange({enabled:true,effort:value})},value))) },
     '@/widgets/capabilities/ExpertChip': { ExpertChip: () => null },
     '@/widgets/capabilities/ConversationCapabilities': { ConversationCapabilities: () => null },
     '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ config: null, total: 0 }) },
@@ -34,14 +36,13 @@ test('切换模型时过滤档位，旧计划的无效档位必须重选，默�
   const { ScheduleEditor } = loader.load(loader.source('pages/ScheduleEditor.tsx'))
   const plan = { id: 'fixture', revision: 1, enabled: false, rule: 'daily', clock: '09:00', zone: 'UTC', prompt: '测试', model:'', effort:'medium', notice:'none', project:'', newChat:true }
   await act(() => root.render(createElement(ScheduleEditor,{plan,close() {},saved() {}})))
-  const byLabel = (key: string) => [...document.querySelectorAll('label,select')].find(el => el.getAttribute('aria-label')===key || el.textContent?.startsWith(key))!.querySelector('select') ?? document.querySelector<HTMLSelectElement>(`select[aria-label="${key}"]`)!
-  const effort = [...document.querySelectorAll('#plan-options label')].find(el => el.textContent?.startsWith('schedule.effort'))!.querySelector('select')!, selectModel = byLabel('schedule.model'), save = document.querySelector<HTMLButtonElement>('button[type=submit]')!
-  const options = () => [...effort.options].filter(o => !o.disabled).map(o => o.value)
+  const selectModel = document.querySelector<HTMLSelectElement>('select[aria-label="schedule.model"]')!, save = document.querySelector<HTMLButtonElement>('button[type=submit]')!
   async function choose(el: HTMLSelectElement, value: string) {await act(() => {el.value=value; el.dispatchEvent(new window.Event('change', {bubbles:true}))})}
-  assert.deepEqual(options(), ['default','low','high','max']); assert.equal(save.disabled,true)
-  await choose(effort,'max'); await act(async () => { save.click() }); assert.equal(saves[0]?.spec.model,''); assert.equal(saves[0]?.spec.effort,'max')
-  await choose(selectModel,'generic'); assert.ok(options().includes('medium')); assert.equal(effort.value,'default')
-  await choose(effort,'medium'); await choose(selectModel,'kimi'); assert.equal(effort.value,'default'); assert.ok(!options().includes('medium'))
+  const clickEffort = (value:string) => act(()=>document.querySelector<HTMLButtonElement>(`button[aria-label="${value}"]`)!.click())
+  assert.equal(save.disabled,true)
+  await clickEffort('max'); await act(async () => { save.click() }); assert.equal(saves[0]?.spec.model,''); assert.equal(saves[0]?.spec.effort,'max')
+  await choose(selectModel,'generic'); await clickEffort('medium'); await act(async()=>save.click()); assert.equal(saves[1]?.spec.effort,'medium')
+  await choose(selectModel,'kimi'); await act(async()=>save.click()); assert.equal(saves[2]?.spec.effort,'default')
 })
 
 function loadValidityEditor(scheduleRequest: (name: string, params: Record<string, unknown>) => Promise<unknown>) {
@@ -159,21 +160,18 @@ test('长期有效点开后是双月日历，不是禁用下拉', async t => {
   assert.equal(document.querySelector('.schedule-rule-picker'), null)
 })
 
-test('通知选项无需展开即可修改，并保留旧计划原来的选择', async t => {
+test('不展示额外计划设置，保存时保留原有通知和聊天选项', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   t.after(async () => {await act(()=>root.unmount()); dom.close()})
   const writes: Record<string,unknown>[] = []
   const ScheduleEditor = loadValidityEditor(async (method, params)=>{if(method==='save')writes.push(params);return 0})
-  const plan = {id:'fixture',revision:1,enabled:false,rule:'daily',clock:'09:00',zone:'UTC',prompt:'提醒我睡觉',effort:'default',notice:'important'}
+  const plan = {id:'fixture',revision:1,enabled:false,rule:'daily',clock:'09:00',zone:'UTC',prompt:'提醒我睡觉',effort:'default',notice:'important',newChat:false}
   await act(async()=>root.render(createElement(ScheduleEditor,{plan,close(){},saved(){}})))
-  const notice = document.querySelector<HTMLSelectElement>('.schedule-notice-row select')!
-  assert.equal(notice.closest('[hidden]'),null); assert.equal(notice.value,'important')
-  const toggle = document.querySelector<HTMLButtonElement>('[aria-controls="plan-options"]')!
-  assert.equal(toggle.getAttribute('aria-expanded'),'false'); await act(()=>toggle.click()); assert.equal(toggle.getAttribute('aria-expanded'),'true')
-  await act(()=>{notice.value='all'; notice.dispatchEvent(new window.Event('change',{bubbles:true}))})
+  assert.equal(document.querySelector('.schedule-notice-row, #plan-options, [aria-controls="plan-options"]'),null)
   await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!.click())
-  assert.equal((writes[0]?.spec as typeof plan).notice,'all')
+  assert.equal((writes[0]?.spec as typeof plan).notice,'important')
+  assert.equal((writes[0]?.spec as typeof plan).newChat,false)
 })
 
 test('编辑已有有效期可以将月底提前，并按新的截止日预览和保存', async t => {

@@ -50,7 +50,6 @@ export function ScheduleEditor({
 }) {
   const { t, i18n } = useTranslation(), settings = useSettingsDialog(),
     [draft, set] = useState(() => ({...plan, endClock: plan.endClock ?? (!plan.revision && timeRanges ? '23:59' : undefined), startDate: plan.startDate || (plan.revision ? undefined : dateKey(new Date()))})),
-    [more,setMore] = useState(false),
     [resources, setResources] = useState<ResourcePreferenceChange[]>(() => {
       try { return plan.resources ? JSON.parse(plan.resources) : [] } catch { return [] }
     }),
@@ -141,16 +140,6 @@ export function ScheduleEditor({
   }, [draft.enabled, preview, previewKey])
   const field = (k: keyof Plan, v: string | boolean) =>
     set((s) => ({ ...s, [k]: v }))
-  const select = (k: 'effort' | 'notice', values: string[]) => (
-    <select value={k === 'effort' && !validEffort ? '' : draft[k]} onChange={(e) => field(k, e.target.value)}>
-      {k === 'effort' && !validEffort && <option value="" disabled>{t(catalog ? 'schedule.invalidEffort' : 'schedule.loading')}</option>}
-      {values.map((x) => (
-        <option value={x} key={x}>
-          {t(k === 'effort' && x !== 'default' ? 'session.thinkingShort.' + x : 'schedule.' + (x === 'all' ? 'every' : x))}
-        </option>
-      ))}
-    </select>
-  )
   const hasInput = Boolean(draft.prompt.trim() || draft.attachments?.length)
   const today = dateKey(new Date()), start = draft.startDate || today
   const earliest = plan.revision && start < today ? start : today
@@ -249,14 +238,6 @@ export function ScheduleEditor({
             onChange={color => { if (isCustomLabelColor(color)) field('color', color) }} />
         </div>}
       </div>}
-      <div className="schedule-fields schedule-notice-row">
-        <label>{t('schedule.notice')}{select('notice',['all','important','none'])}</label>
-        <button type="button" aria-controls="plan-options" aria-expanded={more} onClick={()=>setMore(!more)}>{t(more?'schedule.collapseOptions':'schedule.planOptions')}</button>
-      </div>
-      <div className="schedule-fields schedule-extra" id="plan-options" hidden={!more}>
-        <label>{t('schedule.effort')}{select('effort',efforts)}</label>
-        <label>{t('schedule.newChat')}<input className="schedule-switch" type="checkbox" role="switch" checked={draft.newChat} onChange={e=>field('newChat',e.target.checked)}/></label>
-      </div>
       <p id="schedule-timing-note" className="schedule-note" aria-live="polite">
         {invalidInterval ? t('schedule.intervalInvalid') : checking ? t('schedule.checkingNext') : previewFailed ? <>{t('schedule.previewError')} <button type="button" className="schedule-retry-preview" onClick={()=>retryPreview(n=>n+1)}>{t('schedule.retryPreview')}</button></> : noNext ? t('schedule.noFutureHint') : draft.enabled && typeof preview === 'number' ? t('schedule.next')+'：'+dateText(preview,i18n.language,draft.zone)+' · '+draft.zone : t('schedule.paused')}
       </p>
