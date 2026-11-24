@@ -94,13 +94,29 @@
   background: var(--primary);
   border-color: var(--primary);
 }
+.sw-tools[data-cards] {
+  flex-wrap: wrap;
+}
+.sw-view-controls,
+.sw-tool-actions {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+.sw-tool-actions {
+  margin-inline-start: auto;
+}
 .schedule-filters {
   display: flex;
   gap: 6px;
-  flex-wrap: wrap;
-  margin: 22px 0;
+  overflow-x: auto;
+  padding: 4px;
 }
 .schedule-filters button {
+  flex: none;
+  white-space: nowrap;
   padding: 4px 11px;
   color: var(--muted-foreground);
   border-radius: 16px;
@@ -254,6 +270,7 @@
   overflow-y: auto;
 }
 .schedule-editor form {
+  container: schedule-form / inline-size;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -272,7 +289,11 @@
   outline: 2px solid var(--muted-foreground);
   outline-offset: 2px;
 }
-.schedule-task-title{width:100%;padding:0 12px;color:var(--foreground)}
+.schedule-task-title{width:100%;padding:0 24px;color:var(--foreground)}
+/* 正文按卡片内宽收紧留白；表单宽度还包含卡片两侧各 1px 的边框。 */
+@container schedule-form (max-width:602px){.schedule-task-title{padding-inline:20px}}
+@container schedule-form (max-width:422px){.schedule-task-title{padding-inline:14px}}
+@container schedule-form (max-width:302px){.schedule-task-title{padding-inline:12px}}
 .schedule-task-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:6px 10px;font-size:13px;line-height:20px}
 .schedule-task-row[data-interval]{grid-template-columns:minmax(0,.8fr) max-content minmax(0,1.4fr)}
 .schedule-task-row[data-ranges]{grid-template-columns:minmax(105px,.75fr) minmax(180px,1fr) minmax(238px,1.45fr)}
@@ -417,9 +438,25 @@
   display: flex;
   flex-direction: column;
 }
-.schedule-record-row { display: flex; align-items: center; }
+.schedule-record-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
 .schedule-record-row > .schedule-record { flex: 1; min-width: 0; }
-.schedule-record-row > .schedule-more { flex: none; }
+.schedule-record-row > .schedule-more {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 30px;
+  min-height: 30px;
+  margin-inline-end: 4px;
+  border-radius: 6px;
+}
+.schedule-record-row > .schedule-more:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
 .schedule-record {
   display: flex;
   align-items: center;
@@ -427,10 +464,8 @@
   width: 100%;
   gap: 9px;
   padding: 13px 9px;
-  border-bottom: 1px solid var(--border);
 }
-.schedule-record:hover,
-.schedule-record[aria-current='true'] {
+.schedule-record-row:is(:hover, :focus-within, :has([aria-current='true']), :has([aria-expanded='true'])) {
   background: var(--muted);
   border-radius: 7px;
 }
@@ -523,15 +558,16 @@
 }
 .schedule-rail-header > .schedule-more:is(:hover, [aria-expanded='true']) { background: var(--muted); color: var(--foreground); }
 .schedule-rail .schedule-records { margin-inline: -12px; }
-.schedule-rail .schedule-record-row { padding-inline: 12px; }
+.schedule-rail .schedule-record-row { padding-inline: 12px; border: 0; }
 .schedule-rail .schedule-record-row:is(:hover, :focus-within, :has([aria-current='true']), :has([aria-expanded='true'])) {
   background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  border-radius: 0;
 }
 .schedule-rail .schedule-record { padding: 8px 0; border: 0; border-radius: 0; background: transparent; }
 .schedule-rail .schedule-record strong { font-weight: 500; }
 .schedule-rail .schedule-record-row > .schedule-more {
   display: grid; place-items: center; min-width: 28px; min-height: 28px;
-  margin-inline-start: 8px; padding: 0; border-radius: 5px;
+  margin-inline: 8px 0; padding: 0; border-radius: 5px;
 }
 .schedule-rail .schedule-record-row [data-status] {
   padding: 2px 6px; border-radius: 4px;

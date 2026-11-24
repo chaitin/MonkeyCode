@@ -325,11 +325,23 @@ export function SchedulesPage() {
           </button>
         )}
       </header>
-      {supported&&!planId&&!history&&<div className="sw-tools">
+      {supported&&!planId&&!history&&<div className="sw-tools" data-cards={!weekMode || undefined}>
+        <div className="sw-view-controls">
         {calendarAvailable&&<button className="sw-layout" aria-label={t(weekMode?'schedule.cardsView':'schedule.weekView')} title={t(weekMode?'schedule.cardsView':'schedule.weekView')} onClick={()=>changeQuery({layout:weekMode?'cards':''})}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{weekMode?<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>:<path d="M3 5h18v16H3zM3 10h18M7 3v4m10-4v4"/>}</svg></button>}
         {weekMode&&<DateMenu day={day} choose={d=>changeQuery({day:dateKey(d)})}/>}
-        <input type="search" className="sw-search" aria-label={t('schedule.search')} placeholder={t('schedule.search')} value={search} onChange={e=>setSearch(e.target.value)}/>
-        <button className="schedule-create schedule-primary" onClick={()=>edit(blankPlan(dateKey(day)))}><HugeiconsIcon icon={Add01Icon} size={15}/>{t('schedule.newShort')}</button></div>}
+        {!weekMode && data && !error && <div className="schedule-filters">
+          {['all', 'active', 'paused', 'ended'].map(f => (
+            <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              {t('schedule.' + f)} ({count(f)})
+            </button>
+          ))}
+        </div>}
+        </div>
+        <div className="sw-tool-actions">
+          <input type="search" className="sw-search" aria-label={t('schedule.search')} placeholder={t('schedule.search')} value={search} onChange={e=>setSearch(e.target.value)}/>
+          <button className="schedule-create schedule-primary" onClick={()=>edit(blankPlan(dateKey(day)))}><HugeiconsIcon icon={Add01Icon} size={15}/>{t('schedule.newShort')}</button>
+        </div>
+      </div>}
       {!supported ? (
         <p className="schedule-empty">
           {t(ready ? 'schedule.unsupported' : 'schedule.loading')}
@@ -410,17 +422,6 @@ export function SchedulesPage() {
         </section>
       ) : (
         <section className="schedule-list">
-          <div className="schedule-filters">
-            {['all', 'active', 'paused', 'ended'].map((f) => (
-              <button
-                key={f}
-                aria-pressed={filter === f}
-                onClick={() => setFilter(f)}
-              >
-                {t('schedule.' + f)} ({count(f)})
-              </button>
-            ))}
-          </div>
           <div className="schedule-grid">
             {matchingPlans
               .map((p) => (
