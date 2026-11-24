@@ -156,18 +156,33 @@ function planStatus(p: Plan) {
   return p.enabled ? 'active' : 'paused'
 }
 
+const layoutKey = 'monkeyai.schedules.layout'
+function readLayout(): 'cards' | 'week' {
+  try { return window.localStorage.getItem(layoutKey) === 'week' ? 'week' : 'cards' }
+  catch { return 'cards' }
+}
+
 export function SchedulesPage() {
   const { open: sidebarOpen, isMobile } = useSidebar()
   const { t, i18n } = useTranslation(),
     navigate = useNavigate(),
     { planId } = useParams(),
     [q, setQ] = useSearchParams(), location=useLocation()
-  const history=q.get('tab')==='runs', calendarAvailable=supportsScheduleCalendar(), weekMode=!planId&&!history&&q.get('layout')!=='cards'&&calendarAvailable,
+  const [preferredLayout, setPreferredLayout] = useState(readLayout)
+  // 带日期的旧周历链接仍定位到当天，不改写用户偏好。
+  const layout = q.get('layout') ?? (q.has('day') ? 'week' : preferredLayout)
+  const history=q.get('tab')==='runs', calendarAvailable=supportsScheduleCalendar(), weekMode=!planId&&!history&&layout==='week'&&calendarAvailable,
     day=fromDateKey(q.get('day')), start=weekStart(day),
     { data, error, supported, refresh } = useScheduleData(planId ? {kind:'detail',plan:planId,exact:q.get('run')}
       : weekMode ? {kind:'week',start:+start,end:+localDay(start,7)} : {kind:history?'history':'cards'})
   const [search,setSearch]=useState('');const changeQuery=(values:Record<string,string>)=>setQ(prev=>{const n=new URLSearchParams(prev);for(const [k,v] of Object.entries(values)){if(v)n.set(k,v);else n.delete(k)}return n},{replace:true})
   const [createdId, setCreatedId] = useState('')
+  function switchLayout() {
+    const next = weekMode ? 'cards' : 'week'
+    setPreferredLayout(next)
+    try { window.localStorage.setItem(layoutKey, next) } catch { /* 本地存储不可用时仍允许切换。 */ }
+    changeQuery({layout: next})
+  }
   const [focusSlot, setFocusSlot] = useState<{id: string; due: number} | null>(null)
   useEffect(() => {
     if (!createdId) return
@@ -306,7 +321,7 @@ export function SchedulesPage() {
       </header>
       {supported&&!planId&&!history&&<div className="sw-tools" data-cards={!weekMode || undefined}>
         <div className="sw-view-controls">
-        {calendarAvailable&&<button className="sw-layout" aria-label={t(weekMode?'schedule.cardsView':'schedule.weekView')} title={t(weekMode?'schedule.cardsView':'schedule.weekView')} onClick={()=>changeQuery({layout:weekMode?'cards':''})}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{weekMode?<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>:<path d="M3 5h18v16H3zM3 10h18M7 3v4m10-4v4"/>}</svg></button>}
+        {calendarAvailable&&<button className="sw-layout" aria-label={t(weekMode?'schedule.cardsView':'schedule.weekView')} title={t(weekMode?'schedule.cardsView':'schedule.weekView')} onClick={switchLayout}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{weekMode?<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>:<path d="M3 5h18v16H3zM3 10h18M7 3v4m10-4v4"/>}</svg></button>}
         {weekMode&&<DateMenu day={day} choose={d=>changeQuery({day:dateKey(d)})}/>}
         {!weekMode && data && !error && <div className="schedule-filters">
           {['all', 'active', 'paused'].map(f => (
@@ -449,7 +464,7 @@ export function SchedulesPage() {
               setSearch('')
               setCreatedId(editing.id)
               if (calendarAvailable) {
-                if (!weekMode) changeQuery({tab:'', layout:''})
+                if (!weekMode) changeQuery({tab:'', layout:'', day:dateKey(day)})
               } else if (history) changeQuery({tab:''})
             }
             edit(null)
