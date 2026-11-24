@@ -105,13 +105,22 @@ function CardFile({file}:{file:Pick<ScheduleAttachment,'name'|'preview'>}) {
     <div><bdi>{file.name}</bdi>{file.preview?.text && <small>{file.preview.text}</small>}</div>
   </div>
 }
+function RunMark({event}:{event:Occurrence}) {
+  const {t}=useTranslation()
+  const state=event.run ? runStatus(event.run) : event.planOnly ? 'noRunRecord' : 'planned'
+  const path=state==='completed' ? 'M2.5 6 5 8.5 9.5 3.5' : state==='failed' ? 'M3.5 3.5 8.5 8.5 M8.5 3.5 3.5 8.5' : undefined
+  const label=t('schedule.'+state)
+  return <span className="sw-run-mark" role="img" aria-label={label} title={label}>
+    {path && <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={path}/></svg>}
+  </span>
+}
 function WeekCard({item,nextTop,open,menu,clock}: ItemActions & {item:WeekItem;nextTop:number}) {
   const {t}=useTranslation(), {event,plan,title,date,body,attachment}=item
   const lines = Math.max(1,Math.min(3,1 + Math.floor((nextTop-item.top-item.minHeight)/bodyLineHeight)))
   return <div className="sw-list-wrap sw-single">
     <article className="sw-card sw-list-face">
     <div className="sw-list-head sw-card-meta"><time dateTime={date.toISOString()}>{clock(date)}</time><small>{t('schedule.'+(event.run ? runStatus(event.run) : event.planOnly ? 'noRunRecord' : 'planned'))}</small>{menu?.(plan,event.run)}</div>
-    <div className="sw-list-row"><button type="button" className="sw-card-open sw-row-title" onClick={()=>open(event)} title={title+' · '+clock(date)}>{title}</button></div>
+    <div className="sw-list-row"><RunMark event={event}/><button type="button" className="sw-card-open sw-row-title" onClick={()=>open(event)} title={title+' · '+clock(date)}>{title}</button></div>
     {body && <p className="sw-single-body" style={{WebkitLineClamp:lines}}>{body}</p>}
     {attachment && <CardFile file={attachment}/>}
     </article>
@@ -129,7 +138,7 @@ function WeekFolder({items,open,menu,clock}:ItemActions & {items:WeekItem[]}) {
       </PopoverTrigger>
       <div className="sw-list-rows" role="group" aria-label={count}>
         {items.map(({event,key,title,color,date}) => <div className="sw-index-row" key={key}>
-          <button type="button" className="sw-list-row" tabIndex={-1} onClick={()=>setExpanded(true)} title={title+' · '+clock(date)}><span className="sw-row-title">{title}</span><time dateTime={date.toISOString()}>{clock(date)}</time></button>
+          <button type="button" className="sw-list-row" tabIndex={-1} onClick={()=>setExpanded(true)} title={title+' · '+clock(date)}><RunMark event={event}/><span className="sw-row-title">{title}</span><time dateTime={date.toISOString()}>{clock(date)}</time></button>
           <button type="button" className="sw-file-tab" data-plan-color={color || undefined} style={tabStyle(color)}
             title={title+' · '+clock(date)} aria-label={title+' · '+clock(date)} onClick={()=>open(event)}>{tabTitle(title)}</button>
         </div>)}
