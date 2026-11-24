@@ -2,7 +2,8 @@
  * [INPUT]: 外部依存なし、純粋なデータ。
  * [OUTPUT]: 日本語（ja-JP）の UI リソース。キーは zh-CN.ts と対応。
  * [POS]: 日本語ロケール。敬体（です・ます）で統一。
- * [PROTOCOL]: 新しいキーは zh-CN.ts に追加してからここへ。欠けたキーは簡体字中国語にフォールバック。
+ * 新しいキーは zh-CN.ts に追加してからここへ。欠けたキーは簡体字中国語にフォールバック。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 export const jaJP = {
@@ -609,6 +610,7 @@ export const jaJP = {
       urlScheme: 'アドレスは http(s) である必要があります',
       urlFormat: 'アドレスの形式が正しくありません',
       negativeOutput: '最大出力は負の値にできません',
+      outputExceedsContext: '入力用の余地を残すため、最大出力をコンテキスト長より小さくしてください。',
       missingId: 'モデル応答に id がありません',
       needUrl: '上流アドレスを入力してください',
       needKey: '上流キーを入力してください',

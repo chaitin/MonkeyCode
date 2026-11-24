@@ -2,7 +2,8 @@
  * [INPUT]: Внешних зависимостей нет, только данные.
  * [OUTPUT]: Ресурсы интерфейса на русском (ru-RU), ключи совпадают с zh-CN.ts.
  * [POS]: Русская локаль. Обращение на «вы»; множественное число по правилам one/few/many.
- * [PROTOCOL]: Новые ключи сначала в zh-CN.ts. Русский использует объекты {one}/{few}/{many}.
+ * Новые ключи сначала в zh-CN.ts. Русский использует объекты {one}/{few}/{many}.
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 export const ruRU = {
@@ -658,6 +659,7 @@ export const ruRU = {
       urlScheme: 'URL должен быть http(s)',
       urlFormat: 'Формат URL неверен',
       negativeOutput: 'Максимальный вывод не может быть отрицательным',
+      outputExceedsContext: 'Лимит вывода должен быть меньше размера контекстного окна, чтобы осталось место для ввода.',
       missingId: 'В ответе модели нет id',
       needUrl: 'Укажите URL upstream',
       needKey: 'Укажите ключ upstream',

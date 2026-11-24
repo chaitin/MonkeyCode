@@ -2,7 +2,8 @@
  * [INPUT]: 无外部依赖，纯数据。
  * [OUTPUT]: 繁體中文（台灣）介面資源，鍵與 zh-CN.ts 對齊。
  * [POS]: 台灣地區用語（設定／檔案／裝置／網路／存取／資訊）。
- * [PROTOCOL]: 新增鍵先加 zh-CN.ts，再補齊這裡；缺鍵回退簡中。
+ * 新增鍵先加 zh-CN.ts，再補齊這裡；缺鍵回退簡中。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 export const zhTW = {
@@ -593,6 +594,7 @@ export const zhTW = {
       urlScheme: '位址必須是 http(s)',
       urlFormat: '位址格式不正確',
       negativeOutput: '最大輸出不能為負數',
+      outputExceedsContext: '最大輸出必須小於上下文長度，為輸入保留空間。',
       missingId: '模型回應缺少 id',
       needUrl: '請填寫上游位址',
       needKey: '請填寫上游金鑰',

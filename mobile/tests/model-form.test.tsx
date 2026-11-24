@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 依赖 ModelFormScreen、store/models 的读写与 store/role 无关的纯表单状态。
- * [OUTPUT]: 覆盖协议下拉、按比例分布的 Token 档位及旧模型精确数值保留。
+ * [OUTPUT]: 覆盖协议下拉、新建默认值、Token 档位、旧模型精确数值保留，以及切换接入后的连接测试。
  * [POS]: 模型表单的回归；单位换算错会把 200K 存成 200 token，模型直接不可用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import React from 'react';
@@ -23,6 +24,10 @@ jest.mock('../src/store/models', () => ({
   removeModel: jest.fn(),
 }));
 
+jest.mock('../src/api/settings', () => ({ requestSettings: jest.fn() }));
+
+import { requestSettings } from '../src/api/settings';
+import { setActiveMachineId } from '../src/store/ui';
 import ModelFormScreen from '../src/screens/ModelFormScreen';
 import { Slider } from 'heroui-native/slider';
 import { Select } from 'heroui-native/select';
@@ -102,8 +107,10 @@ describe('模型表单的单位与档位', () => {
 
   it('上下文使用固定档位，按 1024 折算后提交完整 Token 数（T32）', async () => {
     const tree = await render();
-    // 192K 档按 1024 折算：192 × 1024 = 196608
-    expect(byTestID(tree, 'model-form-context').props.value).toBe(196_608);
+    const context = byTestID(tree, 'model-form-context');
+    expect(context.props.value).toBe(200_000);
+    expect(context.props.steps).toContain(200_000);
+    expect(texts(tree)).toContain((200_000).toLocaleString());
 
     await fillRequired(tree);
     // 改值与点保存必须分两次 act：同一次里点保存拿到的是改值前的闭包
@@ -119,16 +126,16 @@ describe('模型表单的单位与档位', () => {
     expect(mockSaveModel.mock.calls[0][1].contextWindow).toBe(131_072);
   });
 
-  it('输出默认是 8K，能用滑块换到 32K', async () => {
+  it('输出默认是 32K，能用滑块换到 128K', async () => {
     const tree = await render();
     // 滑块两端只剩刻度标签：档位按钮已去掉，点按钮与拖滑块是同一件事
-    expect(texts(tree)).toEqual(expect.arrayContaining(['8K', '384K', '1M']));
+    expect(texts(tree)).toEqual(expect.arrayContaining(['32K', '384K', '1M']));
     expect(
       tree.root.findAll(node => node.props.testID === 'step-chip-32000'),
     ).toHaveLength(0);
 
     await fillRequired(tree);
-    // 滑块是无障碍 adjustable：increment 一次进一档，8K → 16K → 32K
+    // 滑块是无障碍 adjustable：increment 一次进一档，32K → 64K → 128K
     for (let step = 0; step < 2; step += 1) {
       await ReactTestRenderer.act(async () => {
         const slider = tree.root.findAll(
@@ -146,7 +153,7 @@ describe('模型表单的单位与档位', () => {
       byTestID(tree, 'model-form-save').props.onPress();
       await flush();
     });
-    expect(mockSaveModel.mock.calls[0][1].maxOutputTokens).toBe(32_000);
+    expect(mockSaveModel.mock.calls[0][1].maxOutputTokens).toBe(128_000);
   });
 
   it('拖动按对数位置吸附预设，不会生成任意 Token 值', async () => {
@@ -189,7 +196,34 @@ describe('模型表单的单位与档位', () => {
       byTestID(tree, 'model-form-save').props.onPress();
       await flush();
     });
-    expect(mockSaveModel.mock.calls[0][1].protocol).toBe('openai_responses');
+    expect(mockSaveModel.mock.calls[0][1]).toMatchObject({
+      protocol: 'openai_responses', contextWindow: 200_000, maxOutputTokens: 32_000,
+    });
+  });
+
+  it('切换接入后可立即重新测试，旧错误不会覆盖新结果', async () => {
+    setActiveMachineId('machine-1');
+    const tree = await render();
+    try {
+      await fillRequired(tree);
+      let rejectOld!: (error: Error) => void;
+      const request = jest.mocked(requestSettings);
+      request.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOld = reject; }));
+      request.mockResolvedValueOnce({ ok: true });
+      const probe = () => byTestID(tree, 'model-form-test-connection').props.onPress();
+      await ReactTestRenderer.act(async () => { void probe(); });
+      await ReactTestRenderer.act(async () => {
+        byTestID(tree, 'model-form-base-url').props.onChangeText('HTTPS://new.example.com/v1');
+      });
+      expect(byTestID(tree, 'model-form-test-connection').props.disabled).toBe(false);
+      await ReactTestRenderer.act(async () => { await probe(); });
+      expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ base_url: 'https://new.example.com/v1' });
+      await ReactTestRenderer.act(async () => { rejectOld(new Error('旧连接失败')); });
+      expect(texts(tree)).toContain('连接成功');
+      expect(texts(tree)).not.toContain('旧连接失败');
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); setActiveMachineId(null); });
+    }
   });
 
   it('编辑非预设值时原样保存，包含非整 K 的上下文与输出', async () => {

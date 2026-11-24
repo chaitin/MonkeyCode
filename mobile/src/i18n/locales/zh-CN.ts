@@ -2,9 +2,10 @@
  * [INPUT]: 无外部依赖，纯数据。
  * [OUTPUT]: 简体中文界面资源；也是全部语言的键基准（缺键时回退这里）。
  * [POS]: 文案的单一事实来源。界面里不再出现中文字面量，全部经 t() 取。
- * [PROTOCOL]: 新增键先加在这里，再补齐另外八份；复数条目写成 { one, few, many, other }，
+ * 新增键先加在这里，再补齐另外八份；复数条目写成 { one, few, many, other }，
  *             中/日/韩/泰只有 other，可以写字符串。
  *             插值统一用 {name}，不要用模板字符串拼接语序。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 export const zhCN = {
@@ -738,6 +739,7 @@ export const zhCN = {
       urlScheme: '地址必须是 http(s)',
       urlFormat: '地址格式不正确',
       negativeOutput: '最大输出不能为负数',
+      outputExceedsContext: '最大输出必须小于上下文长度，给输入留出空间。',
       missingId: '模型响应缺少 id',
       needUrl: '请填写上游地址',
       needKey: '请填写上游密钥',

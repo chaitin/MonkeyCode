@@ -2,8 +2,9 @@
  * [INPUT]: Aucune dépendance externe, données pures.
  * [OUTPUT]: Ressources d'interface françaises (fr-FR), clés alignées sur zh-CN.ts.
  * [POS]: Locale française ; le vouvoiement est utilisé partout.
- * [PROTOCOL]: Ajouter les clés dans zh-CN.ts d'abord. Le français utilise des objets
+ * Ajouter les clés dans zh-CN.ts d'abord. Le français utilise des objets
  *             de pluriel ({one}/{other}) ; 0 et 1 prennent la forme du singulier.
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 export const frFR = {
@@ -653,6 +654,7 @@ export const frFR = {
       urlScheme: 'L’URL doit être en http(s)',
       urlFormat: 'Le format de l’URL est invalide',
       negativeOutput: 'La sortie maximale ne peut pas être négative',
+      outputExceedsContext: 'La sortie maximale doit être inférieure à la taille de la fenêtre de contexte pour laisser de la place à la saisie.',
       missingId: 'La réponse du modèle n’a pas d’id',
       needUrl: 'Saisissez l’URL amont',
       needKey: 'Saisissez la clé amont',

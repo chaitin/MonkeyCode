@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 resources 的共享对象与归属类型，以及服务端模型接口契约。
- * [OUTPUT]: 提供模型目录、个人模型编辑、型号发现、试调用与含鉴权及暂时连接错误标记的同步状态类型及对话模型判定。
+ * [OUTPUT]: 提供模型目录、个人模型编辑、型号发现、试调用与同步状态类型。两个客户端共用接入地址解析和新建对话模型的容量默认值。
  * [POS]: 客户端与运行时共用的模型契约；目录 model 用于调用，编辑 model_id 表示上游型号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -79,6 +79,37 @@ export interface ModelCapabilities {
   context_window_tokens: number
   max_output_tokens: number
   supports_vision: boolean
+}
+
+/** 新建对话模型没有容量信息时使用；用户可在保存前调整。 */
+export const DEFAULT_CHAT_TOKEN_LIMITS = {
+  context_window_tokens: 200_000,
+  max_output_tokens: 32_000,
+} as const
+
+type ModelUrlIssue = 'urlRequired' | 'invalidUrl' | 'invalidScheme' | 'urlCredentials' | 'videoUrlParameters'
+
+/** 先检查原文是否有主机，避免 URL 自动把路径或反斜杠修复成另一台主机。 */
+export function parseModelBaseUrl(value: string, video = false): { url: string; issue?: never } | { issue: ModelUrlIssue; url?: never } {
+  const input = value.trim()
+  if (!input) return { issue: 'urlRequired' }
+  const parts = /^([a-z][a-z\d+.-]*):\/\/([^/?#]*)/i.exec(input)
+  if (!parts) return { issue: 'invalidUrl' }
+  const scheme = parts[1].toLowerCase()
+  if (scheme !== 'http' && scheme !== 'https') return { issue: 'invalidScheme' }
+  const authority = parts[2]
+  if (authority.includes('@')) return { issue: 'urlCredentials' }
+  // 手机端 URL 实现对端口较宽松，两端都先检查主机和端口。
+  const hostPort = /^(?:\[[\da-f:.]+\]|[^:[\]\s<>^|]+)(?::(\d*))?$/i.exec(authority)
+  if (!hostPort || Number(hostPort[1]) > 65535 || input.includes('\\') || /[\r\n\t]|%(?![\da-f]{2})/i.test(input)) return { issue: 'invalidUrl' }
+  try {
+    const url = new URL(scheme + input.slice(parts[1].length))
+    if (!url.hostname) return { issue: 'invalidUrl' }
+    if (video && /[?#]/.test(input)) return { issue: 'videoUrlParameters' }
+    return { url: url.href.replace(/^(https?:\/\/[^/?#]+)\/$/, '$1') }
+  } catch {
+    return { issue: 'invalidUrl' }
+  }
 }
 
 export interface AgentModel extends ModelCapabilities {

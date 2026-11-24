@@ -1,15 +1,17 @@
 /**
- * [INPUT]: 个人模型详情、媒体表单状态和设置接口。
- * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；测试与发现错误可复制。
- * [POS]: 设置模型编辑入口，统一承载保存、加载和类型选择；新建有成功项时通知列表。
+ * [INPUT]: 个人模型详情、共享接入地址解析与对话容量默认值、媒体表单状态和设置接口。
+ * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；接入信息变化后丢弃旧测试与发现回包。对话容量预填可改，手填和批量添加均提示输出超限。
+ * [POS]: 保存时显示字段错误并聚焦首错。设置模型编辑入口，统一承载保存、加载和类型选择；新建有成功项时通知列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
 import { MAX_MODELS_CREATE, UPSTREAM_REASONS, type CreateUserModelInput, type DiscoveredModel, type ModelCapabilities, type ModelTestResult } from '@monkeyai/protocol'
+import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl } from '@monkeyai/protocol/models'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
@@ -20,14 +22,12 @@ import { Switch } from '@monkeyai/ui/components/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@monkeyai/ui/components/table'
 import { useSettings, type ModelType, type UserModel } from '@/features/settings/store'
 import { errorMessage } from '@/shared/errors'
-import { SecretInput } from '@/shared/ui/SecretInput'
+import { ModelFormField, ShowModelFieldErrors } from './ModelFormField'
 import { ResourceDialog } from '../ResourceEditor'
 import { MediaModelFields, ModelKindField, useMediaModelForm, type EditableModelKind } from './MediaModelDialog'
 
 /** 对话模型的接口类型；图片和视频使用独立能力表单。 */
 const CHAT_TYPES: Record<ModelType, string> = { openai_chat_completions: 'OpenAI Chat', openai_responses: 'OpenAI Responses', anthropic: 'Anthropic' }
-/** 服务商列表和引擎能力表都不知道时的预填值；填进表格后照常可改 */
-const DEFAULT_CAPABILITIES: ModelCapabilities = { context_window_tokens: 200000, max_output_tokens: 32000, supports_vision: false }
 /** 服务商列表里常见的非对话型号，默认折叠；只按型号名判断，用户可以展开 */
 const NON_CHAT = /embed|whisper|\btts\b|speech|audio|transcri|dall-e|image|moderation|rerank|realtime|sora|babbage|davinci/i
 /** 运行时给的失败分类，列型号与试调用共用；不认识的码退回原始文案 */
@@ -45,13 +45,15 @@ interface Draft {
 }
 
 const positiveInt = (value: string) => Number.isSafeInteger(Number(value)) && Number(value) > 0
-
-/** 服务商没给的字段用预填值补齐，列表与表格显示的是同一组将要提交的值 */
+/** 发现结果缺少可用的输出上限时，最多预留四分之一窗口给输出。 */
 function resolvedCapabilities(model: DiscoveredModel): ModelCapabilities {
+  const context = model.context_window_tokens ?? DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens
+  const output = model.max_output_tokens
+  const fallback = Math.min(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens, Math.max(1, Math.floor(context / 4)))
   return {
-    context_window_tokens: model.context_window_tokens ?? DEFAULT_CAPABILITIES.context_window_tokens,
-    max_output_tokens: model.max_output_tokens ?? DEFAULT_CAPABILITIES.max_output_tokens,
-    supports_vision: model.supports_vision ?? DEFAULT_CAPABILITIES.supports_vision,
+    context_window_tokens: context,
+    max_output_tokens: output !== undefined && output > 0 && output < context ? output : fallback,
+    supports_vision: model.supports_vision ?? false,
   }
 }
 
@@ -62,15 +64,6 @@ function draftFor(model: DiscoveredModel): Draft {
     context: String(capabilities.context_window_tokens),
     output: String(capabilities.max_output_tokens),
     vision: capabilities.supports_vision,
-  }
-}
-
-function validUpstreamUrl(value: string): boolean {
-  try {
-    const url = new URL(value)
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
-  } catch {
-    return false
   }
 }
 
@@ -102,18 +95,19 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     [url, setUrl] = useState(''),
     [key, setKey] = useState('')
   const [protocol, setProtocol] = useState<ModelType>('openai_chat_completions')
-  const [context, setContext] = useState(''),
-    [output, setOutput] = useState(''),
+  const [context, setContext] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens)),
+    [output, setOutput] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens)),
     [vision, setVision] = useState(false)
-  // 从服务商拉到的列表、勾选的型号及其可编辑值；改接口类型或地址后列表作废
+  // 从服务商拉到的列表、勾选的型号及其可编辑值；接入信息变化后列表作废
   const [discovery, setDiscovery] = useState<Discovery>({ state: 'idle' })
   const [drafts, setDrafts] = useState(new Map<string, Draft>())
   const [filter, setFilter] = useState('')
   const [showAll, setShowAll] = useState(false)
   // 每个型号最近一次试调用的结果，按上游型号存；改动接入信息后作废
   const [tests, setTests] = useState(new Map<string, ModelTestResult | 'running'>())
-  const fetching = useRef(false),
-    alive = useRef(true)
+  const connectionRevision = useRef(0)
+  const pendingDiscovery = useRef<number | null>(null)
+  const alive = useRef(true)
   useEffect(() => {
     alive.current = true
     return () => {
@@ -151,7 +145,9 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     }
   }, [id, get, retry])
 
-  const validUrl = validUpstreamUrl(url)
+  const [attempted, setAttempted] = useState(false)
+  const { url: baseUrl } = parseModelBaseUrl(url)
+  const connection = { protocol, base_url: baseUrl ?? '', api_key: key.trim() }
   const discovered = discovery.state === 'ready' ? discovery.models : NO_MODELS
   // 勾选的按列表顺序排，不随勾选先后变
   const selected = discovered.filter((item) => drafts.has(item.id))
@@ -162,37 +158,40 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
   }, [discovered, filter])
   const foldable = matching.filter((item) => NON_CHAT.test(item.id) && !drafts.has(item.id))
   const visible = showAll ? matching : matching.filter((item) => !foldable.includes(item))
-  const canFetch = !id && validUrl && Boolean(key.trim()) && discovery.state !== 'loading'
+  const canFetch = !id && Boolean(baseUrl) && Boolean(key.trim()) && discovery.state !== 'loading'
   // 填了密钥就按屏幕上的配置直连服务商测；没填密钥时只能测已保存的那份，所以要求接入信息没被改过
-  const canTest = validUrl && Boolean(key.trim())
-  const savedUnchanged = Boolean(id && model) && protocol === model?.protocol && url.trim() === model?.base_url && upstream.trim() === model?.model_id
-  const canTestSaved = !key.trim() && savedUnchanged
-  const draftsValid = selected.length <= MAX_MODELS_CREATE && selected.every((item) => {
-    const draft = drafts.get(item.id)!
-    return draft.name.trim() && positiveInt(draft.context) && positiveInt(draft.output)
-  })
-  const valid = Boolean(validUrl && (!id || model) && (id || key.trim()) && (batch ? draftsValid : name.trim() && upstream.trim() && positiveInt(context) && positiveInt(output)))
+  const canTest = Boolean(baseUrl) && Boolean(key.trim())
+  const canTestSaved = Boolean(id && model && !key.trim() && baseUrl && protocol === model.protocol &&
+    upstream.trim() === model.model_id && baseUrl === parseModelBaseUrl(model.base_url).url)
+  function validate(form: HTMLFormElement) {
+    const first = form.querySelector<HTMLInputElement>('input[data-model-invalid]')
+    if (!first) return true
+    // 先呈现并关联错误，再聚焦，读屏和弹窗滚动都使用更新后的字段。
+    flushSync(() => setAttempted(true))
+    first.focus()
+    first.closest('[data-slot="field"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    return false
+  }
 
-  const resetDiscovery = () => {
+  const invalidateConnection = () => {
+    connectionRevision.current++
+    setTests(new Map())
     setDiscovery({ state: 'idle' })
     setDrafts(new Map())
     setFilter('')
     setShowAll(false)
   }
   const changeProtocol = (value: ModelType) => {
+    if (value !== protocol) invalidateConnection()
     setProtocol(value)
-    setTests(new Map())
-    if (discovery.state !== 'idle') resetDiscovery()
   }
   const changeUrl = (value: string) => {
+    if (value.trim() !== url.trim()) invalidateConnection()
     setUrl(value)
-    setTests(new Map())
-    if (discovery.state !== 'idle') resetDiscovery()
   }
-  // 换了密钥，之前的试调用结果不再说明任何事；已列出的型号仍可继续用，重新获取只要一次点击
   const changeKey = (value: string) => {
+    if (value.trim() !== key.trim()) invalidateConnection()
     setKey(value)
-    setTests(new Map())
   }
   const toggle = (item: DiscoveredModel, checked: boolean) =>
     setDrafts((previous) => {
@@ -224,12 +223,13 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
   async function runTest(modelId: string, saved = false) {
     const target = modelId.trim()
     if (!target || tests.get(target) === 'running' || (saved ? !canTestSaved || !id : !canTest)) return
+    const revision = connectionRevision.current
     setTests((previous) => new Map(previous).set(target, 'running'))
     try {
-      const result = await testModel(saved ? { id: id! } : { protocol, base_url: url.trim(), api_key: key.trim(), model_id: target })
-      if (alive.current) setTests((previous) => new Map(previous).set(target, result))
+      const result = await testModel(saved ? { id: id! } : { ...connection, model_id: target })
+      if (alive.current && revision === connectionRevision.current) setTests((previous) => new Map(previous).set(target, result))
     } catch (err) {
-      if (alive.current) setTests((previous) => new Map(previous).set(target, { ok: false, message: errorMessage(err) }))
+      if (alive.current && revision === connectionRevision.current) setTests((previous) => new Map(previous).set(target, { ok: false, message: errorMessage(err) }))
     }
   }
 
@@ -254,28 +254,28 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
   }
 
   async function fetchModels() {
-    if (fetching.current || !canFetch) return
-    fetching.current = true
+    const revision = connectionRevision.current
+    if (!canFetch || pendingDiscovery.current === revision) return
+    pendingDiscovery.current = revision
     setDiscovery({ state: 'loading' })
     setDrafts(new Map())
     try {
-      const models = await discover({ protocol, base_url: url.trim(), api_key: key.trim() })
-      if (alive.current) setDiscovery({ state: 'ready', models })
+      const models = await discover(connection)
+      if (alive.current && revision === connectionRevision.current) setDiscovery({ state: 'ready', models })
     } catch (err) {
-      if (alive.current) setDiscovery({ state: 'error', error: err })
+      if (alive.current && revision === connectionRevision.current) setDiscovery({ state: 'error', error: err })
     } finally {
-      fetching.current = false
+      if (pendingDiscovery.current === revision) pendingDiscovery.current = null
     }
   }
 
-  const connection = { protocol, base_url: url.trim(), api_key: key.trim() }
   const submitSingle = () =>
     save(
       {
         display_name: name.trim(),
         model_id: upstream.trim(),
         protocol,
-        base_url: url.trim(),
+        base_url: connection.base_url,
         ...(key.trim() ? { api_key: key.trim() } : {}),
         advanced_config: { context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision },
       },
@@ -316,11 +316,13 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
   }
 
   return (
+    <ShowModelFieldErrors.Provider value={attempted}>
     <ResourceDialog
       title={t(id ? 'settings.models.editTitle' : 'settings.models.addTitle')}
       onClose={onClose}
       onSaved={id ? undefined : onCreated}
-      valid={kind === 'text' ? valid : media.valid}
+      valid={(!id || Boolean(model)) && (kind === 'text' ? selected.length <= MAX_MODELS_CREATE : media.canSubmit)}
+      validate={validate}
       resetKey={kind}
       loading={loading}
       error={error}
@@ -330,7 +332,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       successText={kind === 'text' && batch ? t('settings.models.addedMany', { count: selected.length }) : undefined}
       onSave={kind === 'text' ? () => (batch ? submitBatch() : submitSingle()) : media.submit}
     >
-      <ModelKindField kind={kind} disabled={Boolean(id)} onChange={setKind} />
+      <ModelKindField kind={kind} disabled={Boolean(id)} onChange={value => { setKind(value); setAttempted(false) }} />
       {kind !== 'text' ? <MediaModelFields form={media} /> : <>
       <Field>
         <FieldLabel htmlFor="model-protocol">{t('settings.models.type')}</FieldLabel>
@@ -353,30 +355,17 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
           </SelectContent>
         </Select>
       </Field>
-      <Field>
-        <FieldLabel htmlFor="model-url">{t('settings.models.baseUrl')}</FieldLabel>
-        <Input id="model-url" type="url" value={url} placeholder="https://api.example.com/v1" required onChange={(e) => changeUrl(e.target.value)} />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="model-key">{t('settings.models.apiKey')}</FieldLabel>
-        <div className="flex gap-2">
-          <SecretInput
-            id="model-key"
-            autoComplete="off"
-            value={key}
-            required={!id}
-            placeholder={t(model?.api_key_configured ? 'settings.models.apiKeyKeep' : 'settings.models.apiKeyNew')}
-            onChange={(e) => changeKey(e.target.value)}
-          />
-          {!id && (
-            <Button type="button" variant="outline" className="shrink-0" disabled={!canFetch} onClick={() => void fetchModels()}>
-              {discovery.state === 'loading' && <Spinner />}
-              {t(discovery.state === 'loading' ? 'settings.models.fetching' : 'settings.models.fetchModels')}
-            </Button>
-          )}
-        </div>
+      <ModelFormField field="url" value={url} onChange={changeUrl} placeholder="https://api.example.com/v1" />
+      <ModelFormField field="key" value={key} onChange={changeKey} required={!id}
+        placeholder={t(model?.api_key_configured ? 'settings.models.apiKeyKeep' : 'settings.models.apiKeyNew')}
+        action={!id && (
+          <Button type="button" variant="outline" className="shrink-0" disabled={!canFetch} onClick={() => void fetchModels()}>
+            {discovery.state === 'loading' && <Spinner />}
+            {t(discovery.state === 'loading' ? 'settings.models.fetching' : 'settings.models.fetchModels')}
+          </Button>
+        )}>
         {!id && <FieldDescription>{t('settings.models.fetchHint')}</FieldDescription>}
-      </Field>
+      </ModelFormField>
       {discovery.state === 'error' && (
         <p role="alert" data-discovery-error className="text-sm text-destructive">
           {discoveryErrorText(t, discovery.error)}
@@ -454,13 +443,13 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
                         </div>
                       </TableCell>
                       <TableCell className="px-2 py-2 align-middle">
-                        <Input id={'model-row-name-' + item.id} aria-label={t('settings.models.displayName')} value={draft.name} required className="h-8" onChange={(e) => editDraft(item.id, { name: e.target.value })} />
+                        <ModelFormField compact field="name" id={'model-row-name-' + item.id} value={draft.name} onChange={value => editDraft(item.id, { name: value })} />
                       </TableCell>
                       <TableCell className="px-2 py-2 align-middle">
-                        <Input id={'model-row-context-' + item.id} aria-label={t('settings.models.contextWindow')} type="number" min={1} step={1} required value={draft.context} className="h-8" onChange={(e) => editDraft(item.id, { context: e.target.value })} />
+                        <ModelFormField compact field="context" id={'model-row-context-' + item.id} value={draft.context} onChange={value => editDraft(item.id, { context: value })} />
                       </TableCell>
                       <TableCell className="px-2 py-2 align-middle">
-                        <Input id={'model-row-output-' + item.id} aria-label={t('settings.models.maxOutput')} type="number" min={1} step={1} required value={draft.output} className="h-8" onChange={(e) => editDraft(item.id, { output: e.target.value })} />
+                        <ModelFormField compact field="output" id={'model-row-output-' + item.id} value={draft.output} max={positiveInt(draft.context) ? Number(draft.context) - 1 : undefined} onChange={value => editDraft(item.id, { output: value })} />
                       </TableCell>
                       <TableCell className="px-2 py-2 align-middle">
                         <Switch id={'model-row-vision-' + item.id} aria-label={t('settings.models.supportsImages')} checked={draft.vision} onCheckedChange={(value) => editDraft(item.id, { vision: value })} />
@@ -484,36 +473,23 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         </div>
       ) : (
         <>
-          <Field>
-            <FieldLabel htmlFor="model-name">{t('settings.models.displayName')}</FieldLabel>
-            <Input id="model-name" value={name} placeholder={t('settings.models.namePlaceholder')} required onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="model-upstream">{t('settings.models.model')}</FieldLabel>
-            <div className="flex gap-2">
-              <Input id="model-upstream" value={upstream} placeholder={t('settings.models.modelPlaceholder')} required onChange={(e) => setUpstream(e.target.value)} />
-              <Button
-                type="button"
-                variant="outline"
-                className="shrink-0"
-                disabled={!upstream.trim() || tests.get(upstream.trim()) === 'running' || (!canTest && !canTestSaved)}
-                onClick={() => void runTest(upstream, !key.trim())}
-              >
-                {t('settings.models.testModel')}
-              </Button>
-            </div>
+          <ModelFormField field="name" value={name} onChange={setName} placeholder={t('settings.models.namePlaceholder')} />
+          <ModelFormField field="upstream" value={upstream} onChange={setUpstream} placeholder={t('settings.models.modelPlaceholder')}
+            action={<Button
+              type="button"
+              variant="outline"
+              className="shrink-0"
+              disabled={!upstream.trim() || tests.get(upstream.trim()) === 'running' || (!canTest && !canTestSaved)}
+              onClick={() => void runTest(upstream, !key.trim())}
+            >
+              {t('settings.models.testModel')}
+            </Button>}>
             {testStatus(upstream)}
             {!canTest && !canTestSaved && <FieldDescription>{t('settings.models.testNeedsKey')}</FieldDescription>}
-          </Field>
+          </ModelFormField>
           <div className="grid grid-cols-2 gap-4">
-            <Field>
-              <FieldLabel htmlFor="model-context">{t('settings.models.contextWindow')}</FieldLabel>
-              <Input id="model-context" type="number" min={1} step={1} required value={context} onChange={(e) => setContext(e.target.value)} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="model-output">{t('settings.models.maxOutput')}</FieldLabel>
-              <Input id="model-output" type="number" min={1} step={1} required value={output} onChange={(e) => setOutput(e.target.value)} />
-            </Field>
+            <ModelFormField field="context" value={context} onChange={setContext} />
+            <ModelFormField field="output" value={output} onChange={setOutput} max={positiveInt(context) ? Number(context) - 1 : undefined} />
           </div>
           <Field orientation="horizontal">
             <FieldLabel htmlFor="model-vision">{t('settings.models.supportsImages')}</FieldLabel>
@@ -523,5 +499,6 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       )}
       </>}
     </ResourceDialog>
+    </ShowModelFieldErrors.Provider>
   )
 }

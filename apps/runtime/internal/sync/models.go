@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ConfigSync、控制面请求和 store 资源标识校验。
  * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。 设置页可在后台核对模型目录与网关密钥，删除回执立即撤下对应模型。
- * [POS]: sync 的模型写入边界，目录与网关密钥沿用同一次同步。
+ * [POS]: sync 的模型写入边界。单项与批量写入均要求输出上限小于上下文，目录与网关密钥沿用同一次同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package sync
@@ -95,6 +95,9 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 		supportsVision, okVision := advanced["supports_vision"].(bool)
 		if !ok || !okContext || contextWindow <= 0 || !okOutput || maxOutput <= 0 || !okVision {
 			return nil, errors.New("Invalid model capabilities")
+		}
+		if maxOutput >= contextWindow {
+			return nil, errors.New("Output limit must be smaller than the context window to leave room for input")
 		}
 		body["advanced_config"] = map[string]any{"context_window_tokens": int64(contextWindow), "max_output_tokens": int64(maxOutput), "supports_vision": supportsVision}
 		return body, nil

@@ -2,7 +2,8 @@
  * [INPUT]: 無外部依賴，純資料。
  * [OUTPUT]: 繁體中文（香港）介面資源，鍵與 zh-CN.ts 對齊。
  * [POS]: 香港用語（網絡／用戶／超時／項目），其餘沿用繁體譯法。
- * [PROTOCOL]: 新增鍵先加 zh-CN.ts，再補齊這裡；缺鍵回退簡中。
+ * 新增鍵先加 zh-CN.ts，再補齊這裡；缺鍵回退簡中。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 export const zhHK = {
@@ -593,6 +594,7 @@ export const zhHK = {
       urlScheme: '位址必須係 http(s)',
       urlFormat: '位址格式唔正確',
       negativeOutput: '最大輸出唔可以係負數',
+      outputExceedsContext: '最大輸出要細過上下文長度，預留空間畀輸入。',
       missingId: '模型回應缺少 id',
       needUrl: '請填寫上游位址',
       needKey: '請填寫上游密鑰',

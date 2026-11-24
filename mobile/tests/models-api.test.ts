@@ -2,11 +2,13 @@
  * [INPUT]: 依赖 src/api/models 与 mock 掉的全局 fetch。
  * [OUTPUT]: 验证服务端模型目录归一、过滤、翻页，个人模型增删改的地址与正文，以及本地校验。
  * [POS]: 模型资源 HTTP 层的回归；目录归错会让用户选到发不出消息的模型。
- * [PROTOCOL]: 端点与字段见 backend/api/agent.yaml 的 /api/v1/models。
+ * 端点与字段见 backend/api/agent.yaml 的 /api/v1/models。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import {
   OUTPUT_PRESETS,
+  resolveEndpoint,
   createUserModel,
   deleteUserModel,
   fetchModelCatalog,
@@ -241,7 +243,7 @@ describe('个人模型写接口', () => {
       }),
     );
 
-    const saved = await createUserModel(source, DRAFT);
+    const saved = await createUserModel(source, { ...DRAFT, baseUrl: ' HTTPS://api.example.com/v1 ' });
     expect(saved.id).toBe('model-9');
     expect(saved.mine).toBe(true);
 
@@ -320,6 +322,24 @@ describe('个人模型写接口', () => {
 });
 
 describe('validateModelDraft', () => {
+  it.each([0, 1])('输出占满或超过上下文时提示保留输入空间（差 %i Token）', async delta => {
+    const fetch = mockFetch();
+    const draft = { ...DRAFT, maxOutputTokens: DRAFT.contextWindow + delta };
+    expect(validateModelDraft(draft, { creating: true })).toBe('最大输出必须小于上下文长度，给输入留出空间。');
+    await expect(createUserModel(source, draft)).rejects.toThrow('最大输出必须小于上下文长度');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(validateModelDraft({ ...draft, maxOutputTokens: draft.contextWindow - 1 }, { creating: true })).toBeNull();
+  });
+
+  it.each(['https:///api.example.com/v1', 'https://api.example.com:noport/v1'])('预览、表单与写入均拒绝错误地址 %s', async baseUrl => {
+    const fetch = mockFetch();
+    const draft = { ...DRAFT, baseUrl };
+    expect(resolveEndpoint(draft.baseUrl, draft.protocol)).toHaveProperty('error');
+    expect(validateModelDraft(draft, { creating: true })).toBe('上游地址格式不正确');
+    await expect(createUserModel(source, draft)).rejects.toThrow('上游地址格式不正确');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('必填项齐全时通过', () => {
     expect(validateModelDraft(DRAFT, { creating: true })).toBeNull();
   });

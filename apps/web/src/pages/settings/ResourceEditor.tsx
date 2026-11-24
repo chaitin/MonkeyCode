@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
  * [OUTPUT]: 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 删除有独立等待文案，其他操作可提供 busyLabel。
- * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入。删除固定用户看到的版本；旧目录缺少版本或用户选择重新加载时读取详情。
+ * [POS]: 设置资源的通用表单边界。支持调用方在提交时校验并定位无效字段，校验通过后才锁定写入；写入期间阻止关闭，失败时保留输入。删除固定用户看到的版本；旧目录缺少版本或用户选择重新加载时读取详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Children, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -102,6 +102,7 @@ export function ResourceDialog({
   onSaved,
   onClose,
   valid = true,
+  validate,
   loading = false,
   error,
   reload,
@@ -121,6 +122,8 @@ export function ResourceDialog({
   onSaved?: () => void
   onClose: () => void
   valid?: boolean
+  /** 提交时显示字段错误，返回 false 时保留草稿并停止写入。 */
+  validate?: (form: HTMLFormElement) => boolean
   loading?: boolean
   error?: unknown
   reload?: () => void
@@ -180,10 +183,12 @@ export function ResourceDialog({
         </DialogHeader>
         <form
           className="flex min-h-0 min-w-0 flex-col"
+          noValidate={Boolean(validate)}
           onSubmit={(event) => {
             event.preventDefault()
             event.stopPropagation()
             if (!valid || loading || error || sending.current) return
+            if (validate && !validate(event.currentTarget)) return
             sending.current = true
             setBusy(true)
             setFailure(null)

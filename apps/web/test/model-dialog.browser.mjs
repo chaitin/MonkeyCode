@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实模型表单、Vite 样式管线与本机 Chromium。
- * [OUTPUT]: 验证真实指针/键盘切换保留未保存的完整对话配置和手填图片型号，无运行时异常、弹窗重建或遮罩动画重启。
+ * [OUTPUT]: 验证点击保存定位错误，以及真实指针/键盘切换保留未保存的完整对话配置和手填图片型号，无运行时异常、弹窗重建或遮罩动画重启。
  * [POS]: 隔离浏览器回归：node apps/web/test/model-dialog.browser.mjs。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,11 +44,20 @@ try {
       observer.observe(document.body, { subtree: true, childList: true })
       nodes[0].addEventListener('animationstart', () => probe.animations++)
     })
+    const save = page.getByRole('button', { name: '保存', exact: true })
+    await save.click()
+    assert.equal(await page.locator('#model-url').evaluate(node => node === document.activeElement), true)
+    assert.equal(await page.locator('#model-url-error').isVisible(), true)
     await page.locator('#model-name').fill('对话草稿')
     await page.locator('#model-upstream').fill('custom-chat-model')
     await page.locator('#model-url').fill('https://chat.invalid/v1')
     await page.locator('#model-key').fill('chat-test-key')
     await page.locator('#model-context').fill('8192')
+    await page.locator('#model-output').fill('8192')
+    await save.click()
+    assert.equal(await page.locator('#model-output').evaluate(node => node === document.activeElement), true)
+    assert.equal(await page.locator('#model-output-error').isVisible(), true)
+    assert.equal(await page.locator('[data-save-count]').textContent(), '0')
     await page.locator('#model-output').fill('1024')
     let expectedImageModel = 'gpt-image-2.5-sunburst'
     for (const label of ['视频', '对话', '图片', '视频', '对话', '视频', '图片', '对话']) {

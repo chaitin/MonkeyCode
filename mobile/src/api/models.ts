@@ -1,13 +1,15 @@
 /**
- * [INPUT]: 依赖 src/api/http 的 requestJson/joinUrl/ApiError，src/session/models 的 ModelOption。
- * [OUTPUT]: 服务端模型目录读取（GET /api/v1/models）、个人模型创建/修改/删除。
+ * [INPUT]: 依赖 src/api/http 的 requestJson/joinUrl/ApiError、src/session/models 的 ModelOption 与共享的接入地址解析和容量默认值。
+ * [OUTPUT]: 服务端模型目录读取、个人模型创建/修改/删除与表单校验。保存和端点预览使用同一地址。对话输出须给输入留出空间。
  * [POS]: 账号级模型资源的唯一 HTTP 入口；不依赖设备在线。
- * [PROTOCOL]: 见 ../mcai-monorepo/mcai-gh/monkeyai/backend/api/agent.yaml
+ * 见 ../mcai-monorepo/mcai-gh/monkeyai/backend/api/agent.yaml
  *             「/api/v1/models」。目录分页 page_size 上限 100，需要翻页；
  *             ownership_type 区分 system/user，分享来的个人模型也是 user，
  *             靠 user.id 与当前用户比较判断「我的」。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
+import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl } from '@monkeyai/protocol/models';
 import {
   MODEL_SOURCE_ORDER,
   MODEL_SOURCE_TITLE,
@@ -276,14 +278,28 @@ export async function fetchModelCatalog(
   };
 }
 
+/** 将共享地址校验结果转换为手机表单和连接测试的提示。 */
+export function modelDraftAddress(value: string): { url: string; error?: never } | { error: string; url?: never } {
+  const result = parseModelBaseUrl(value);
+  switch (result.issue) {
+    case undefined: return { url: result.url };
+    case 'urlRequired': return { error: t('api.mod.needUrl') };
+    case 'urlCredentials': return { error: t('api.mod.noCredentials') };
+    case 'invalidScheme': return { error: t('api.mod.badScheme') };
+    default: return { error: t('api.mod.badUrl') };
+  }
+}
+
 /** 提交给服务端的模型正文；创建与修改共用。 */
 function bodyOf(draft: ModelDraft, creating: boolean): Record<string, unknown> {
+  const validated = checkModelDraft(draft, creating);
+  if ('field' in validated) throw new ApiError('invalid_model', 0, validated.message);
   return {
     model_id: draft.modelId,
     display_name: draft.displayName,
     protocol: draft.protocol,
     kind: 'text',
-    base_url: draft.baseUrl,
+    base_url: validated.url,
     ...(creating || draft.apiKey ? { api_key: draft.apiKey } : {}),
     advanced_config: {
       context_window_tokens: draft.contextWindow,
@@ -409,8 +425,7 @@ export interface ResolvedEndpoint {
   /**
    * 配置看起来有问题时的提示（不阻止保存）。
    *
-   * 只提示、不校验：运行时的规则就是「原样拼接」，所以任何 baseUrl 都能存，
-   * 只是结果多半不是你想要的。禁掉保存会挡住那些真用非标准路径的私有网关。
+   * 合法地址上的非标准路径可能属于私有网关，所以路径提示不阻止保存。
    */
   warning?: string;
 }
@@ -432,20 +447,12 @@ export function resolveEndpoint(
   baseUrl: string,
   protocol: ChatProtocol,
 ): ResolvedEndpoint | { error: string } | null {
-  const input = baseUrl.trim();
-  if (!input) return null;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(input);
-  } catch {
-    return { error: t('api.mod.urlFormat') };
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return { error: t('api.mod.urlScheme') };
-  }
-
-  const trimmed = input.replace(/\/+$/, '');
+  const address = parseModelBaseUrl(baseUrl);
+  if (address.issue === 'urlRequired') return null;
+  if (address.issue === 'invalidScheme') return { error: t('api.mod.urlScheme') };
+  if (address.issue === 'urlCredentials') return { error: t('api.mod.noCredentials') };
+  if (address.issue !== undefined) return { error: t('api.mod.urlFormat') };
+  const trimmed = address.url.replace(/\/+$/, '');
   const suffix = ENDPOINT_SUFFIX[protocol];
 
   /*
@@ -515,39 +522,29 @@ export function kToTokens(text: string): number {
  * `max_output_tokens`），所以档位纯属界面约定：给常见值，不让人手打 8192 这类数字。
  * 手机表单使用固定档位；编辑原有非标准值时保留原值，用户调整后才吸附到预设。
  *
- * 档位单位是 K，按 1024 折算（见 TOKEN_UNIT）：128 档就是 131072，
- * 1024 档正好是 1M。档位值本身保持不变，只是换算口径从 1000 改成 1024。
+ * 输出档位按十进制 K 折算。
  */
 export const OUTPUT_PRESETS = [4, 8, 16, 32, 64, 128, 256, 384] as const;
-export const CONTEXT_PRESETS = [32, 64, 128, 192, 384, 1024] as const;
+/** 上下文档位直接使用 Token 数，包含共享默认值和原有的二进制档位。 */
+export const CONTEXT_TOKEN_PRESETS = [
+  32 * TOKEN_UNIT, 64 * TOKEN_UNIT, 128 * TOKEN_UNIT, 192 * TOKEN_UNIT,
+  DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens, 384 * TOKEN_UNIT, 1024 * TOKEN_UNIT,
+];
 
-/** 本地校验：返回第一条中文错误，全部通过返回 null。 */
+/** 字段校验错误，文案使用当前界面语言。 */
 export interface ModelDraftIssue {
   field: keyof ModelDraft;
   message: string;
 }
 
-export function validateModelDraftIssue(
-  draft: ModelDraft,
-  options: { creating: boolean },
-): ModelDraftIssue | null {
+function checkModelDraft(draft: ModelDraft, creating: boolean): ModelDraftIssue | { url: string } {
   if (!draft.displayName.trim())
     return { field: 'displayName', message: t('api.mod.needName') };
   if (!draft.modelId.trim())
     return { field: 'modelId', message: t('api.mod.needModel') };
-  if (!draft.baseUrl.trim())
-    return { field: 'baseUrl', message: t('api.mod.needUrl') };
-  try {
-    const url = new URL(draft.baseUrl.trim());
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      return { field: 'baseUrl', message: t('api.mod.badScheme') };
-    }
-    if (url.username || url.password)
-      return { field: 'baseUrl', message: t('api.mod.noCredentials') };
-  } catch {
-    return { field: 'baseUrl', message: t('api.mod.badUrl') };
-  }
-  if (options.creating && !draft.apiKey.trim())
+  const address = modelDraftAddress(draft.baseUrl);
+  if (address.error !== undefined) return { field: 'baseUrl', message: address.error };
+  if (creating && !draft.apiKey.trim())
     return { field: 'apiKey', message: t('api.mod.needKey') };
   if (!Number.isFinite(draft.contextWindow) || draft.contextWindow <= 0) {
     return { field: 'contextWindow', message: t('api.mod.badContext') };
@@ -555,7 +552,15 @@ export function validateModelDraftIssue(
   if (!Number.isFinite(draft.maxOutputTokens) || draft.maxOutputTokens < 0) {
     return { field: 'maxOutputTokens', message: t('api.mod.negativeOutput') };
   }
-  return null;
+  if (draft.maxOutputTokens >= draft.contextWindow) {
+    return { field: 'maxOutputTokens', message: t('api.mod.outputExceedsContext') };
+  }
+  return { url: address.url };
+}
+
+export function validateModelDraftIssue(draft: ModelDraft, options: { creating: boolean }): ModelDraftIssue | null {
+  const result = checkModelDraft(draft, options.creating);
+  return 'field' in result ? result : null;
 }
 
 /** Message-only compatibility entry for callers that do not render per-field errors. */

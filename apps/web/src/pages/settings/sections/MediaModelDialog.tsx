@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 个人媒体型号预设、模型详情与设置仓库。
+ * [INPUT]: 共享接入地址解析、个人媒体型号预设、模型详情、设置仓库与共享的模型输入字段。
  * [OUTPUT]: 媒体表单状态与纯字段组件，各类型草稿独立保留；不创建弹窗，不试发付费请求。
  * [POS]: ModelDialog 的媒体分支，复用父级稳定弹窗与类型选择器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,12 +7,12 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { videoParameterAllowed, videoParameterConstraint, type ImageModelConfig, type UserModel, type UserModelInput, type UserVideoModelConfig } from '@monkeyai/protocol'
+import { parseModelBaseUrl } from '@monkeyai/protocol/models'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
-import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { useSettings } from '@/features/settings/store'
 import { MEDIA_MODEL_PRESETS, presetForModel, userVideoConfig } from '@/features/settings/media-models'
-import { SecretInput } from '@/shared/ui/SecretInput'
+import { ModelFormField } from './ModelFormField'
 
 export type EditableModelKind = 'text' | 'image' | 'video'
 export function ModelKindField({ kind, onChange, disabled }: { kind: EditableModelKind; onChange(kind: EditableModelKind): void; disabled?: boolean }) {
@@ -63,8 +63,6 @@ export function useMediaModelForm({ id, kind, model }: { id: string | null; kind
     const next = presets.find(item => item.id === id)!
     update({ presetId: id, upstream: next.modelId, image: structuredClone(next.image ?? {}), video: structuredClone(next.video ?? { modes: [], defaults: {} }) })
   }
-  let validUrl = false
-  try { const parsed = new URL(url.trim()); validUrl = ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password && (kind !== 'video' || !parsed.search && !parsed.hash) } catch { /* incomplete URL */ }
   const imageValid = Boolean(image.qualities?.length && image.aspect_ratios?.length && image.qualities.includes(image.default_quality ?? '') && image.aspect_ratios.includes(image.default_aspect_ratio ?? ''))
   const videoValid = Boolean(preset?.video && video.modes.length && video.modes.every(mode => preset.video!.modes.includes(mode) && preset.video!.params.every(definition => {
     const values = video.defaults[mode] ?? {}
@@ -72,16 +70,18 @@ export function useMediaModelForm({ id, kind, model }: { id: string | null; kind
     return constraint && videoParameterAllowed(values[definition.name], definition, constraint)
   })))
   const capabilitiesValid = kind === 'image' ? imageValid : videoValid
-  const valid = Boolean(preset && (!id || model) && name.trim() && upstream.trim() && (!preset.fixedModel || upstream === preset.modelId) && validUrl && (id || key.trim()) && capabilitiesValid)
+  const canSubmit = Boolean(preset && (!id || model) && (!preset.fixedModel || upstream === preset.modelId) && capabilitiesValid)
   const submit = () => {
-    if (!valid || !preset || kind === 'text') return Promise.reject(new Error(t('settings.models.media.invalid')))
-    const common = { display_name: name.trim(), model_id: upstream.trim(), base_url: url.trim(), provider: preset.provider, ...(key.trim() ? { api_key: key.trim() } : {}) }
+    if (!canSubmit || !preset || kind === 'text') return Promise.reject(new Error(t('settings.models.media.invalid')))
+    const address = parseModelBaseUrl(url, kind === 'video')
+    if (address.issue) return Promise.reject(new Error(t('settings.models.invalidUrl')))
+    const common = { display_name: name.trim(), model_id: upstream.trim(), base_url: address.url, provider: preset.provider, ...(key.trim() ? { api_key: key.trim() } : {}) }
     const input: UserModelInput = kind === 'image'
       ? { ...common, kind, protocol: 'image_generation', image_config: { qualities: image.qualities, aspect_ratios: image.aspect_ratios, default_quality: image.default_quality, default_aspect_ratio: image.default_aspect_ratio } }
       : { ...common, kind, protocol: 'video_generation', video_config: userVideoConfig(video) }
     return save(input, id ?? undefined)
   }
-  return { draft, preset, presets, update, selectPreset, capabilitiesValid, valid, submit, editing: Boolean(id), apiKeyConfigured: Boolean(model?.api_key_configured) }
+  return { draft, preset, presets, update, selectPreset, capabilitiesValid, canSubmit, submit, editing: Boolean(id), apiKeyConfigured: Boolean(model?.api_key_configured) }
 }
 
 export function MediaModelFields({ form }: { form: ReturnType<typeof useMediaModelForm> }) {
@@ -91,10 +91,14 @@ export function MediaModelFields({ form }: { form: ReturnType<typeof useMediaMod
     {/* 型号列表换类型时只重建此下拉框，避免控件内部选项状态反写其他类型草稿。 */}
     <Choice key={presets[0]?.kind} id="media-preset" label={t('settings.models.media.providerModel')} value={draft.presetId} values={presets.map(item => item.id)} labels={Object.fromEntries(presets.map(item => [item.id, item.label]))} onChange={selectPreset} />
     {!preset && <p role="alert" className="text-sm text-destructive">{t('settings.models.media.unsupported')}</p>}
-    <Field><FieldLabel htmlFor="model-name">{t('settings.models.displayName')}</FieldLabel><Input id="model-name" value={draft.name} required onChange={event => update({ name: event.target.value })} /></Field>
-    <Field><FieldLabel htmlFor="model-upstream">{t('settings.models.model')}</FieldLabel><Input id="model-upstream" value={draft.upstream} readOnly={preset?.fixedModel} required onChange={event => update({ upstream: event.target.value })} /><FieldDescription>{t('settings.models.media.modelHint')}</FieldDescription></Field>
-    <Field><FieldLabel htmlFor="model-url">{t('settings.models.baseUrl')}</FieldLabel><Input id="model-url" type="url" value={draft.url} required placeholder="https://api.example.com/v1" onChange={event => update({ url: event.target.value })} /><FieldDescription>{t('settings.models.media.urlHint')}</FieldDescription></Field>
-    <Field><FieldLabel htmlFor="model-key">{t('settings.models.apiKey')}</FieldLabel><SecretInput id="model-key" autoComplete="off" value={draft.key} required={!editing} placeholder={t(apiKeyConfigured ? 'settings.models.apiKeyKeep' : 'settings.models.apiKeyNew')} onChange={event => update({ key: event.target.value })} /></Field>
+    <ModelFormField field="name" value={draft.name} onChange={name => update({ name })} />
+    <ModelFormField field="upstream" value={draft.upstream} readOnly={preset?.fixedModel} onChange={upstream => update({ upstream })}>
+      <FieldDescription>{t('settings.models.media.modelHint')}</FieldDescription>
+    </ModelFormField>
+    <ModelFormField field="url" value={draft.url} video={preset?.kind === 'video'} placeholder="https://api.example.com/v1" onChange={url => update({ url })}>
+      <FieldDescription>{t('settings.models.media.urlHint')}</FieldDescription>
+    </ModelFormField>
+    <ModelFormField field="key" value={draft.key} required={!editing} placeholder={t(apiKeyConfigured ? 'settings.models.apiKeyKeep' : 'settings.models.apiKeyNew')} onChange={key => update({ key })} />
     {preset && !capabilitiesValid && <p role="alert" className="text-sm text-destructive">{t('settings.models.media.invalidCapabilities')}</p>}
   </>
 }

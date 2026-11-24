@@ -1,12 +1,14 @@
 /**
- * [INPUT]: 依赖 store/models 的 saveModel/removeModel/loadUserModel 与 src/api/models 的校验。
+ * [INPUT]: 依赖 store/models 的读写、src/api/models 的校验与共享对话容量默认值。
  * [OUTPUT]: 新增/编辑个人模型表单：名称、上游型号、协议、地址、密钥、Token 能力。
- * [POS]: 模型页的下钻页；保存直连服务端，连接测试由选中的执行设备代理。
- * [PROTOCOL]: 新建 POST /api/v1/models，修改 PUT /api/v1/models/{id}，
- *             删除 DELETE /api/v1/models/{id}；api_key 修改时留空表示保留。
+ * [POS]: 模型页的下钻页；保存直连服务端，连接测试绑定发起请求时的设备、凭据和型号。
+ * 新建 POST /api/v1/models，修改 PUT /api/v1/models/{id}，
+ * 删除 DELETE /api/v1/models/{id}；api_key 修改时留空表示保留。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_CHAT_TOKEN_LIMITS } from '@monkeyai/protocol/models';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import {
   SettingsInput,
@@ -20,8 +22,8 @@ import {
 import {
   CHAT_PROTOCOL_ORDER,
   OUTPUT_PRESETS,
-  CONTEXT_PRESETS,
-  TOKEN_UNIT,
+  CONTEXT_TOKEN_PRESETS,
+  modelDraftAddress,
   resolveEndpoint,
   validateModelDraftIssue,
   type ChatProtocol,
@@ -78,12 +80,9 @@ export function ModelFormScreen({
   const [protocol, setProtocol] = useState<ChatProtocol>('anthropic');
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
-  // Keep exact saved token counts until the user explicitly selects a preset.
-  // 上下文按 1024 折算（T32）：192K 档是 196608，和上游给的二进制值一致
-  const [contextWindow, setContextWindow] = useState(192 * TOKEN_UNIT);
-  const [maxOutput, setMaxOutput] = useState(8_000);
+  const [contextWindow, setContextWindow] = useState<number>(DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens);
+  const [maxOutput, setMaxOutput] = useState<number>(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens);
   const [supportsVision, setSupportsVision] = useState(false);
-  const contextSteps = CONTEXT_PRESETS.map(k => k * TOKEN_UNIT);
   const outputSteps = OUTPUT_PRESETS.map(k => k * 1000);
 
   const [loading, setLoading] = useState(Boolean(modelId));
@@ -92,22 +91,43 @@ export function ModelFormScreen({
   const { activeMachineId } = useUI();
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<string | null>(null);
+  const probeRevision = useRef(0);
+  const savedConnection = useRef<Pick<ModelDraft, 'protocol' | 'baseUrl' | 'modelId'> | null>(null);
+  useLayoutEffect(() => {
+    setProbing(false);
+    setProbeResult(null);
+    return () => { probeRevision.current++; };
+  }, [activeMachineId, modelId, protocol, baseUrl, apiKey, upstream]);
+
   const probe = async () => {
     if (probing) return;
     if (!activeMachineId) {
       setProbeResult(t('modelForm.needDevice'));
       return;
     }
-    if ((!modelId || apiKey.trim()) && (!baseUrl.trim() || !apiKey.trim())) {
-      setProbeResult(t('modelForm.needUrlKey'));
+    const address = modelDraftAddress(baseUrl);
+    if (address.error !== undefined) {
+      setProbeResult(address.error);
       return;
     }
+    const saved = savedConnection.current;
+    const canUseSavedKey = modelId && saved && saved.protocol === protocol &&
+      modelDraftAddress(saved.baseUrl).url === address.url && saved.modelId === upstream.trim();
+    if (!apiKey.trim() && !canUseSavedKey) {
+      setProbeResult(t('api.mod.needKey'));
+      return;
+    }
+    if (!upstream.trim()) {
+      setProbeResult(t('api.mod.needModel'));
+      return;
+    }
+    const revision = ++probeRevision.current;
     setProbing(true);
     setProbeResult(null);
     try {
       const input = {
         protocol,
-        base_url: baseUrl.trim(),
+        base_url: address.url,
         api_key: apiKey.trim(),
       };
       const result = await requestSettings<ModelTestResult>(
@@ -118,17 +138,19 @@ export function ModelFormScreen({
           : { ...input, model_id: upstream.trim() },
         true,
       );
+      if (revision !== probeRevision.current) return;
       setProbeResult(
         result.ok
           ? t('modelForm.connectOk')
           : result.message || result.reason || t('modelForm.connectFailed'),
       );
     } catch (e) {
+      if (revision !== probeRevision.current) return;
       setProbeResult(
         e instanceof Error ? e.message : t('modelForm.requestFailed'),
       );
     } finally {
-      setProbing(false);
+      if (revision === probeRevision.current) setProbing(false);
     }
   };
 
@@ -140,6 +162,7 @@ export function ModelFormScreen({
     loadUserModel(modelId)
       .then(model => {
         if (cancelled) return;
+        savedConnection.current = model;
         setDisplayName(model.displayName);
         setUpstream(model.modelId);
         setProtocol(model.protocol);
@@ -434,15 +457,15 @@ export function ModelFormScreen({
                     testID="model-form-context"
                     label={t('modelForm.contextWindow')}
                     logarithmic
-                    steps={contextSteps}
+                    steps={CONTEXT_TOKEN_PRESETS}
                     value={contextWindow}
-                    onChange={index => setContextWindow(contextSteps[index])}
+                    onChange={index => setContextWindow(CONTEXT_TOKEN_PRESETS[index])}
                     formatStep={formatContextWindow}
                   />
-                  {!contextSteps.includes(contextWindow) ? (
+                  {!CONTEXT_TOKEN_PRESETS.includes(contextWindow) ? (
                     <Text style={styles.sliderNote}>
                       {t('vx.customContext', {
-                        value: formatContextWindow(contextWindow),
+                        value: contextWindow.toLocaleString(),
                       })}
                     </Text>
                   ) : null}

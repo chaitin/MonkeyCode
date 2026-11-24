@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。 确认导入进度来自运行时。 首份连接器凭证失败可单独补交。删除覆盖目录版本、冲突重读与旧版目录。
+ * [OUTPUT]: 验证专家编辑器的标签切换、检索回车不误提交与草稿保留，以及只读详情的角色与非空资源页签、规则正文、必需标记和迟到请求隔离，以及资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 共享预览页签、头像能力、连接器映射引导与草稿保留、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、接入切换的迟到回包、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。 确认导入进度来自运行时。 首份连接器凭证失败可单独补交。删除覆盖目录版本、冲突重读与旧版目录。
  * [POS]: 设置界面的集成交互回归；覆盖资源目录与表单、连接器 TLS 开关的测试和保存、菜单排序与资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1905,15 +1905,30 @@ test('new models require credentials and submit the configured upstream model se
   })
   await click(button('settings.resources.categories.mine'))
   await click(button('settings.models.addTitle', view))
+  const save = button('settings.common.save')
+  assert.equal(save.disabled, false)
+  assert.equal(document.getElementById('model-url-error'), null)
+  await click(save)
+  assert.equal(document.activeElement?.id, 'model-url')
+  assert.equal(document.getElementById('model-url')?.getAttribute('aria-describedby'), 'model-url-error')
+  assert.equal(document.getElementById('model-url-error')?.textContent, 'settings.models.urlRequired')
+  for (const url of ['ftp://example.com', 'https:///api.example.com/v1', 'https://example.com/%xx']) {
+    await type('model-url', url)
+    assert.equal(document.getElementById('model-url-error')?.textContent, 'settings.models.invalidUrl')
+    await click(save)
+    assert.equal(document.activeElement?.id, 'model-url')
+  }
   await type('model-name', 'Daily assistant')
   await type('model-upstream', 'upstream-model')
-  await type('model-url', 'https://model.invalid/v1')
-  await type('model-context', '200000')
-  await type('model-output', '10000')
-  assert.equal(button('settings.common.save').disabled, true)
+  await type('model-url', 'HTTPS://MODEL.invalid:443/v1')
+  assert.equal((document.getElementById('model-context') as HTMLInputElement).value, '200000')
+  assert.equal((document.getElementById('model-output') as HTMLInputElement).value, '32000')
+  assert.equal(document.getElementById('model-url-error'), null)
   await submit()
+  assert.equal(document.activeElement?.id, 'model-key')
   assert.deepEqual(writes, [])
   await type('model-key', 'test-only-credential')
+  assert.equal(document.getElementById('model-key-error'), null)
   await chooseModelOption('model-kind', 'settings.models.media.video')
   await chooseModelOption('model-kind', 'settings.models.media.text')
   assert.equal((document.getElementById('model-upstream') as HTMLInputElement).value, 'upstream-model', 'unsaved chat model must not be replaced by the video preset')
@@ -1927,7 +1942,7 @@ test('new models require credentials and submit the configured upstream model se
         protocol: 'openai_chat_completions',
         base_url: 'https://model.invalid/v1',
         api_key: 'test-only-credential',
-        advanced_config: { context_window_tokens: 200000, max_output_tokens: 10000, supports_vision: false },
+        advanced_config: { context_window_tokens: 200000, max_output_tokens: 32000, supports_vision: false },
       },
       undefined,
     ],
@@ -2065,7 +2080,10 @@ test('personal media creation supports five provider families without chat disco
     assertMediaConnectionFields()
     await type('model-name', fixture.label)
     await type('model-url', 'https://upstream.invalid/v1')
-    assert.equal(button('settings.common.save').disabled, true)
+    assert.equal(button('settings.common.save').disabled, false)
+    await submit()
+    assert.equal(document.activeElement?.id, 'model-key')
+    assert.equal(writes.length, 0)
     await type('model-key', ' private-credential ')
     assert.equal(button('settings.common.save').disabled, false)
     await React.act(async () => { (document.getElementById('model-name') as HTMLInputElement).form!.requestSubmit(); await tick() })
@@ -2239,6 +2257,8 @@ test('adding models can list the provider, prefill capabilities and create sever
       return [
         { id: 'gpt-4o', context_window_tokens: 128000, max_output_tokens: 16384, supports_vision: true },
         { id: 'mystery-1', display_name: 'Mystery' },
+        { id: 'small-context', context_window_tokens: 4096 },
+        { id: 'inconsistent-limits', context_window_tokens: 8192, max_output_tokens: 16000 },
         { id: 'text-embedding-3-small' },
       ]
     },
@@ -2269,13 +2289,25 @@ test('adding models can list the provider, prefill capabilities and create sever
   assert.ok(document.getElementById('model-upstream'), 'manual entry stays until something is picked')
   await click(checkbox('gpt-4o')!)
   await click(checkbox('mystery-1')!)
+  await click(checkbox('small-context')!)
+  assert.equal((document.getElementById('model-row-output-small-context') as HTMLInputElement).value, '1024')
+  await click(checkbox('inconsistent-limits')!)
+  assert.equal((document.getElementById('model-row-output-inconsistent-limits') as HTMLInputElement).value, '2048')
+  await click(checkbox('inconsistent-limits')!)
+  await click(checkbox('small-context')!)
   assert.equal(document.getElementById('model-upstream'), null, 'picked models replace the single-model fields')
   assert.equal((document.getElementById('model-row-context-gpt-4o') as HTMLInputElement).value, '128000')
   assert.equal((document.getElementById('model-row-name-mystery-1') as HTMLInputElement).value, 'Mystery')
   assert.equal((document.getElementById('model-row-context-mystery-1') as HTMLInputElement).value, '200000', 'unknown capabilities fall back to defaults')
   assert.equal((document.getElementById('model-row-output-mystery-1') as HTMLInputElement).value, '32000', 'unknown capabilities fall back to defaults')
   assert.doesNotMatch(dialog.textContent!, /capabilitiesUnknown|capabilitiesGuessHint/, 'prefilled capabilities are not flagged')
+  await type('model-row-context-mystery-1', '31999')
+  assert.equal(document.getElementById('model-row-output-mystery-1-error')?.textContent, 'settings.models.outputExceedsContext')
+  await submit()
+  assert.equal(created.length, 0)
+  assert.equal(document.activeElement?.id, 'model-row-output-mystery-1')
   await type('model-row-context-mystery-1', '64000')
+  assert.equal(document.getElementById('model-row-output-mystery-1-error'), null)
   await submit()
   const connection = { protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential' }
   assert.deepEqual(created, [[
@@ -2290,6 +2322,52 @@ test('adding models can list the provider, prefill capabilities and create sever
   assert.deepEqual(created[1].map((input: any) => input.model_id), ['mystery-1'])
   assert.equal(document.querySelector('[role="dialog"]'), null)
   assert.deepEqual(messages, ['settings.models.addedMany', 'settings.models.addedMany'])
+})
+
+test('changing connection details isolates pending discoveries, selected models and probe results', async t => {
+  let resolveOldListing!: (models: { id: string }[]) => void
+  let rejectOldProbe!: (error: Error) => void
+  const writes: any[][] = []
+  const view = await mount(t, ModelsSection, {
+    discoverModels: ({ base_url }: { base_url: string }) => base_url === 'https://a.invalid'
+      ? new Promise(resolve => { resolveOldListing = resolve })
+      : Promise.resolve([{ id: 'b-model' }]),
+    testModel: ({ base_url }: { base_url: string }) => base_url === 'https://a.invalid'
+      ? new Promise((_resolve, reject) => { rejectOldProbe = reject })
+      : Promise.resolve({ ok: true, model: 'new-probe' }),
+    createModels: async (inputs: any[]) => { writes.push(inputs); return [{ index: 0, id: 'new' }] },
+  })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('settings.models.addTitle', view))
+  const checkbox = (id: string) => document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="settings.models.selectModel: ${id}"]`)
+  await type('model-key', 'first-key')
+  await type('model-upstream', 'chat')
+  await type('model-url', 'https:///a.invalid')
+  assert.equal(button('settings.models.fetchModels').disabled, true)
+  assert.equal(button('settings.models.testModel').disabled, true)
+  await type('model-url', 'https://a.invalid')
+  await click(button('settings.models.testModel'))
+  await click(button('settings.models.fetchModels'))
+  await type('model-url', 'HTTPS://B.invalid:443')
+  await click(button('settings.models.fetchModels'))
+  await click(button('settings.models.testModel'))
+  await React.act(async () => {
+    resolveOldListing([{ id: 'a-model' }])
+    rejectOldProbe(new Error('obsolete probe error'))
+    await tick()
+  })
+  assert.equal(checkbox('a-model'), null)
+  assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.models.testPassed/)
+  assert.doesNotMatch(document.querySelector('[role="dialog"]')!.textContent!, /obsolete probe error/)
+  await click(checkbox('b-model')!)
+  await type('model-key', 'second-key')
+  assert.equal(checkbox('b-model'), null)
+  assert.ok(document.getElementById('model-upstream'))
+  await click(button('settings.models.fetchModels'))
+  await click(checkbox('b-model')!)
+  await submit()
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0].map(({ model_id, base_url, api_key }) => [model_id, base_url, api_key]), [['b-model', 'https://b.invalid', 'second-key']])
 })
 
 test('switching model types preserves discovered selections and unsaved model row drafts', async t => {
@@ -2348,10 +2426,21 @@ test('a provider that cannot be listed explains why and still allows manual entr
   await type('model-name', 'Manual')
   await type('model-upstream', 'manual-model')
   await type('model-context', '64000')
-  await type('model-output', '4096')
+  await type('model-output', '64001')
+  assert.equal(document.getElementById('model-output-error')?.textContent, 'settings.models.outputExceedsContext')
+  assert.equal(button('settings.common.save').disabled, false)
+  await submit()
+  assert.equal(document.activeElement?.id, 'model-output')
+  assert.deepEqual(writes, [])
+  await type('model-output', '64000')
+  await submit()
+  assert.equal(document.activeElement?.id, 'model-output')
+  assert.deepEqual(writes, [])
+  await type('model-output', '63999')
+  assert.equal(document.getElementById('model-output-error'), null)
   await submit()
   assert.deepEqual(writes, [[
-    { display_name: 'Manual', model_id: 'manual-model', protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential', advanced_config: { context_window_tokens: 64000, max_output_tokens: 4096, supports_vision: false } },
+    { display_name: 'Manual', model_id: 'manual-model', protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential', advanced_config: { context_window_tokens: 64000, max_output_tokens: 63999, supports_vision: false } },
     undefined,
   ]])
   assert.equal(document.querySelector('[role="dialog"]'), null)

@@ -2,7 +2,8 @@
  * [INPUT]: 외부 의존성 없음, 순수 데이터.
  * [OUTPUT]: 한국어(ko-KR) UI 리소스. 키는 zh-CN.ts와 대응.
  * [POS]: 한국어 로케일. 합니다체로 통일.
- * [PROTOCOL]: 새 키는 zh-CN.ts에 먼저 추가한 뒤 여기를 채웁니다. 누락 시 중국어 간체로 대체됩니다.
+ * 새 키는 zh-CN.ts에 먼저 추가한 뒤 여기를 채웁니다. 누락 시 중국어 간체로 대체됩니다.
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 export const koKR = {
@@ -607,6 +608,7 @@ export const koKR = {
       urlScheme: '주소는 http(s)여야 합니다',
       urlFormat: '주소 형식이 올바르지 않습니다',
       negativeOutput: '최대 출력은 음수일 수 없습니다',
+      outputExceedsContext: '입력 공간을 남기려면 최대 출력을 컨텍스트 창보다 작게 설정하세요.',
       missingId: '모델 응답에 id가 없습니다',
       needUrl: '업스트림 주소를 입력하세요',
       needKey: '업스트림 키를 입력하세요',

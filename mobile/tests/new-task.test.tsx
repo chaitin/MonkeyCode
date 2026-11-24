@@ -2,7 +2,8 @@
  * [INPUT]: 依赖 NewTaskScreen、store/sessions 的注入点、假的 ACP 客户端与设备/ toast 桩。
  * [OUTPUT]: 覆盖互斥选择、描述禁用态、开始任务的 cwd 与首条消息、能力/附件提示、模型行。
  * [POS]: 新建任务页（原型 06）的回归；不连真实设备。
- * [PROTOCOL]: 项目优先于目录；cwd 落到 session/new，描述落到 session/prompt。
+ * 项目优先于目录；cwd 落到 session/new，描述落到 session/prompt。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import React from 'react';
@@ -343,6 +344,7 @@ describe('纯函数', () => {
     // 上游写的 128K / 200K 是二进制值，显示要能对上模型卡
     expect(formatContextWindow(131_072)).toBe('128K');
     expect(formatContextWindow(204_800)).toBe('200K');
+    expect(formatContextWindow(200_000)).toBe((200_000).toLocaleString());
     // 1M tokens 的真实值是 1048576，不能显示成「1.0M」
     expect(formatContextWindow(1_048_576)).toBe('1M');
     // 1.24M：1_300_000 / 1024 / 1024 ≈ 1.24 → 一位小数

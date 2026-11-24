@@ -2,8 +2,9 @@
  * [INPUT]: 无外部依赖，纯数据。
  * [OUTPUT]: English (US) UI resources, keys aligned with zh-CN.ts.
  * [POS]: Primary non-Chinese locale; also the reference for plural forms.
- * [PROTOCOL]: Add new keys to zh-CN.ts first, then mirror here.
+ * Add new keys to zh-CN.ts first, then mirror here.
  *             Only English / French / Russian use plural objects.
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 export const enUS = {
@@ -632,6 +633,7 @@ export const enUS = {
       urlScheme: 'The URL must be http(s)',
       urlFormat: 'The URL format is invalid',
       negativeOutput: 'Max output cannot be negative',
+      outputExceedsContext: 'Set the output limit below the context window to leave room for input.',
       missingId: 'The model response is missing id',
       needUrl: 'Enter the upstream URL',
       needKey: 'Enter the upstream key',
