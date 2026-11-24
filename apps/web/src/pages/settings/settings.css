@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置弹窗标记、共享控件插槽和现有主题及壁纸层级变量；下拉悬停混色在根主题中预计算，兼容 Win7。
- * [OUTPUT]: 设置页采用浅底分组、无硬边的次级按钮和下拉框、平面导航；下拉框用中性浅底，不和阅读面同色。打开的下拉选项与框内文字左缘对齐，并有浅灰悬停和当前项。形状沿用现有主题的方圆矩形，主操作、危险操作、校验和键盘焦点保持独立。
+ * [OUTPUT]: 设置页采用浅底分组和平面导航；仅在默认浅色搭配壁纸时去掉普通分组外框，并用两档半透明黑色随壁纸压暗，区分分组与次级操作。下拉框用中性浅底，不和阅读面同色。打开的下拉选项与框内文字左缘对齐，并有浅灰悬停和当前项。形状沿用现有主题的方圆矩形，主操作、危险操作、校验和键盘焦点保持独立。
  * [POS]: SettingsDialog 的局部视觉层；壁纸下所有分区共用卡片、字段和中性高亮层级，门户控件只在设置打开期间生效；移除壁纸恢复原主题，不改变工作台或设计画布。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -186,6 +186,34 @@ html:root[data-custom-background] .settings-dialog [data-settings-scroll] :is(
   background-color: var(--theme-card-veil);
 }
 
+html:root[data-custom-background][data-settings-open]:not(.dark):not([data-theme]) .settings-dialog {
+  --settings-group: rgba(0, 0, 0, .06);
+}
+
+/* 仅去掉内容组的外框，不碰行间分隔、输入校验和焦点提示。 */
+html:root[data-custom-background][data-settings-open]:not(.dark):not([data-theme]) .settings-dialog [data-settings-scroll] :is(
+  [data-slot='card'],
+  .settings-appearance > section,
+  .resource-card,
+  .model-resource,
+  .connector-resource,
+  .knowledge-empty:not(.knowledge-unavailable),
+  [class~='bg-muted/35'],
+  ul.rounded-md.border,
+  ul.rounded-xl.border,
+  div.rounded-xl.border,
+  section.rounded-xl.border,
+  details.rounded-xl.border,
+  .browser-setup
+) {
+  border-color: transparent;
+  background-color: var(--settings-group);
+}
+
+html:root[data-custom-background][data-settings-open]:not(.dark):not([data-theme]) .settings-dialog [data-settings-scroll] [data-resource-layout='list'] :is(.resource-card, .model-resource, .connector-resource) {
+  border-bottom-color: var(--settings-divider);
+}
+
 html:root[data-custom-background] .settings-dialog :is(
   .bg-muted,
   [class~='bg-muted/20'],
@@ -251,6 +279,19 @@ html:root[data-custom-background] .settings-dialog :is(
 
 html:root[data-custom-background] .settings-dialog .settings-appearance button[aria-pressed='true'] {
   color: var(--settings-text) !important;
+}
+
+/* 壁纸和分组都可能偏白；加深普通操作的底色，不把文字一起调淡。 */
+html:root[data-custom-background][data-settings-open]:not(.dark):not([data-theme]) :is(
+  [data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']
+) [data-slot='button']:is([data-variant='outline'], [data-variant='secondary']):not([aria-pressed], [aria-invalid='true'], .text-destructive) {
+  background-color: rgba(0, 0, 0, .14) !important;
+}
+
+html:root[data-custom-background][data-settings-open]:not(.dark):not([data-theme]) :is(
+  [data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']
+) [data-slot='button']:is([data-variant='outline'], [data-variant='secondary']):not([aria-pressed], [aria-invalid='true'], .text-destructive):not(:disabled):is(:hover, [aria-expanded='true']) {
+  background-color: rgba(0, 0, 0, .20) !important;
 }
 
 /* 门户菜单不在设置弹窗里面；命名主题的选项也不能退回实色高光。 */

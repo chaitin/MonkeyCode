@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设置导航、隔离账号与资源数据、生产主题样式和本机 Chromium。
- * [OUTPUT]: 逐页检查四主题的全部 16 个设置分区，验证卡片、分组、字段、普通按钮、选中及悬停层级；覆盖门户下拉、资源列表、窄窗、输入焦点和移除壁纸恢复。
+ * [OUTPUT]: 逐页检查四主题的全部 16 个设置分区，验证卡片、分组、字段、仅浅色搭配壁纸时的无外框分组与次级操作底色、选中及悬停层级；覆盖门户下拉、资源列表、窄窗、输入焦点和移除壁纸恢复。
  * [POS]: WEB_PREVIEW_URL=http://localhost:5180 node apps/web/test/settings-surfaces.browser.mjs；截图和样式报告写临时目录，不访问真实账号，不代替 Win7 真机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -99,11 +99,12 @@ async function read(page) {
     const snapshot = selector => [...content.querySelectorAll(selector)].filter(node => node.getBoundingClientRect().width > 0).map(node => ({
       tag: node.tagName, slot: node.dataset.slot ?? '', class: node.className, background: getComputedStyle(node).backgroundColor,
       shadow: getComputedStyle(node).boxShadow, color: getComputedStyle(node).color,
+      border: getComputedStyle(node).borderColor, ordinaryAction: !node.matches('[aria-pressed], [aria-invalid="true"], .text-destructive'),
     }))
     const probe = document.createElement('span')
     dialog.append(probe)
     const resolve = variable => { probe.style.backgroundColor = 'var(' + variable + ')'; return getComputedStyle(probe).backgroundColor }
-    const expected = { group: resolve('--theme-card-veil'), field: resolve('--theme-field-veil'), highlight: resolve('--theme-highlight-veil'), primary: resolve('--theme-control-veil') }
+    const expected = { group: resolve('--settings-group'), field: resolve('--theme-field-veil'), highlight: resolve('--theme-highlight-veil'), primary: resolve('--theme-control-veil') }
     probe.remove()
     return { expected, groups: snapshot(group), fields: snapshot(field),
       buttons: snapshot('[data-slot="button"][data-variant="outline"],[data-slot="button"][data-variant="secondary"]'),
@@ -142,10 +143,23 @@ try {
         if (phase === 'plain') plain[section] = colors
         if (!audit) {
           check(colors.overflow, false, theme + '：正文不横向溢出 ' + section)
+          if (theme === 'light' && phase !== 'wallpaper' && section === 'account') {
+            const list = colors.groups.find(group => group.tag === 'UL')
+            check(Boolean(list && list.border !== 'rgba(0, 0, 0, 0)'), true, '无壁纸的账号列表保留原有描边')
+          }
           if (phase === 'wallpaper') {
-            for (const group of colors.groups) check(group.background, colors.expected.group, theme + '：卡片与分组统一底色 ' + section + ' ' + group.class)
+            for (const group of colors.groups) {
+              check(group.background, colors.expected.group, theme + '：卡片与分组统一底色 ' + section + ' ' + group.class)
+              if (theme === 'light') check(group.border, 'rgba(0, 0, 0, 0)', '浅色壁纸：普通分组无装饰外框 ' + section)
+            }
             for (const field of colors.fields) check(field.background, colors.expected.field, theme + '：字段统一底色 ' + section + ' ' + field.class)
-            for (const button of colors.buttons) check(button.background, colors.expected.field, theme + '：普通按钮统一底色 ' + section)
+            if (theme === 'light' && section === 'account') check(colors.buttons.filter(b => b.ordinaryAction).length >= 3, true, '账号页三个次级操作均纳入对比检查')
+            for (const button of colors.buttons) {
+              if (theme === 'light' && button.ordinaryAction) {
+                check(button.background !== colors.expected.field, true, '浅色壁纸下次级操作不能与字段同底色 ' + section)
+                check(button.background !== colors.expected.group, true, '浅色壁纸下次级操作与分组靠底色区分 ' + section)
+              } else check(button.background, colors.expected.field, theme + '：保留原有按钮底色 ' + section)
+            }
             check(colors.selected, colors.expected.highlight, theme + '：导航选中统一高亮 ' + section)
           }
           if (phase === 'restored') check(colors, plain[section], theme + '：移除壁纸恢复原主题 ' + section)
