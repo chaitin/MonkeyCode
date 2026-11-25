@@ -43,6 +43,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
     '@/services/acp': {
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/sessions/delete' ? { deleted: params.sessionIds, failed: [] } : {} } }),
       disconnect() {}, methods, setHandlers() {},
+      supportsSchedules: () => false,
     },
     '@/services/host': { windowTarget: () => remote ? remoteTarget : null, host: {}, initializeWindowTarget: async () => {} },
     '@/shared/errors': errors,

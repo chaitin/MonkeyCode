@@ -46,7 +46,7 @@ test('a project sorts its own tasks by created or updated time in either directi
     zustand: { create },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
-    '@/services/acp': { connect: async () => ({ request: async () => ({}) }), disconnect() {}, methods, setHandlers() {} },
+    '@/services/acp': { connect: async () => ({ request: async () => ({}) }), disconnect() {}, methods, setHandlers() {}, supportsSchedules: () => false },
     '@/services/host': { host: { getAppInfo: async () => ({ version: 'test' }) }, windowTarget: () => null },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },

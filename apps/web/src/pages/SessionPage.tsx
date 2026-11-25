@@ -287,6 +287,8 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
   const sessionTitle = view.title || (view.isDefaultWorkspace ? '' : view.cwd.split(/[\\/]/).filter(Boolean).pop()) || t('nav.newSession')
   const tools = <WorkbenchToolButtons key={JSON.stringify(workspace.scope)} scope={workspace.scope} sessionTitle={sessionTitle}
     panels={workspace.panels} layout={workspace.layout} onSearch={() => useSessions.getState().openSearch(view.id)} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />
+  // 没有运行记录时保持工具菜单本身的引用，不额外包一层 fragment。
+  const headerTools = runHistory ? <>{runHistory}{tools}</> : tools
   const creationPreview = Boolean(view.initializing || creationHandoff) && view.olderCursor === null && !view.messages.some(m => m.role === 'user')
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   // 空输入回车插队：输入框按队列顺序挑一条，这里只负责转成 store 的 sendNow。
@@ -319,7 +321,7 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
     return <div className="chat-page flex h-full flex-col">
-      <SessionHeader session={view} taskDetailsPending={!taskActivity.counts} projectName={project?.name} tools={<>{runHistory}{tools}</>} closeAction={<WorkspaceChatClose />} sidebarTrigger={false} />
+      <SessionHeader session={view} taskDetailsPending={!taskActivity.counts} projectName={project?.name} tools={headerTools} closeAction={<WorkspaceChatClose />} sidebarTrigger={false} />
       <DisconnectedBanner />
       <div className="chat-column flex items-center gap-2 px-4 py-3">
         <p role="status" className="text-sm text-muted-foreground">{t(view.pendingExpertSwitch ? 'session.expertSwitchPending' : 'design.remoteHistoryOnly')}</p>
@@ -575,7 +577,7 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
   </>
 
   const sessionHeader = <SessionHeader session={view} taskDetailsPending={!taskActivity.counts} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)}
-    tools={<>{runHistory}{tools}</>} closeAction={<WorkspaceChatClose />} sidebarTrigger={false} />
+    tools={headerTools} closeAction={<WorkspaceChatClose />} sidebarTrigger={false} />
 
   return (
     <div className="chat-page flex h-full flex-col">
