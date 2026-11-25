@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { ColorSelector, ColorSelectorItem, ColorSelectorLabel, ColorSelectorList } from '@monkeyai/ui/components/color-selector'
 import { ACCENTS, usePrefs } from '@/shared/prefs/store'
 import { useEffectiveAppearance } from '@/shared/theme/useEffectiveAppearance'
+import { oemBrand } from '@/entities/branding/oem'
 
 function normalizeHex(value: string): string | null {
   const hex = value.trim().replace(/^#/, '')
@@ -28,7 +29,8 @@ export function AccentControl() {
   // 色块显示「实际生效的强调色」而不是偏好原值：默认偏好是 brand（跟随 profile），
   // 直接交给选择器会让所有色块都不选中。
   const effective = useEffectiveAppearance()
-  const shown = effective.accentKind === 'hex' ? 'custom' : effective.accent
+  const brandColor = oemBrand().accent
+  const shown = effective.accentSource === 'brand' ? 'brand' : effective.accentKind === 'hex' ? 'custom' : effective.accent
   const shownCustom = effective.accentKind === 'hex' ? effective.accent : customAccent
 
   function apply(value: string) {
@@ -40,10 +42,11 @@ export function AccentControl() {
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <ColorSelector className="flex min-w-0 flex-wrap items-center gap-5" value={shown} onValueChange={value => {
-        if (value === 'custom' || ACCENTS.includes(value as (typeof ACCENTS)[number])) update({ accent: value as typeof accent })
+        if ((brandColor && value === 'brand') || value === 'custom' || ACCENTS.includes(value as (typeof ACCENTS)[number])) update({ accent: value as typeof accent })
       }}>
         <ColorSelectorLabel className="mb-0">{t('settings.appearance.accent')}</ColorSelectorLabel>
         <ColorSelectorList>
+          {brandColor && <ColorSelectorItem value="brand" color={brandColor} label={t('settings.appearance.brandAccent')} />}
           {ACCENTS.map(id => {
             const name = t(`settings.appearance.accents.${id}`)
             return (

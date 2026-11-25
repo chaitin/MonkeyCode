@@ -15,7 +15,7 @@ import {
 } from '../store/ui';
 import { fileTransferSupported, pickImage } from '../native/file-transfer';
 import {
-  ACCENTS,
+  presetColor,
   accentName,
   darkPalette,
   lightPalette,
@@ -139,16 +139,11 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
           ))}
         </View>
       </SettingsSection>
-      <SettingsSection
+      {OEM?.allowUserAccent !== false && <SettingsSection
         label={t('appearance.accent')}
         testID="appearance-section-accent"
         padded
       >
-        {OEM.allowUserAccent ? null : (
-          <Text style={styles.muted} testID="appearance-accent-locked">
-            {t('appearance.managedByOrg', { name: OEM.names['zh-CN'] })}
-          </Text>
-        )}
         <View style={styles.colors}>
           {ACCENT_ORDER.map(key => (
             <SettingsButton
@@ -168,14 +163,14 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
               <View
                 style={[
                   styles.swatch,
-                  { backgroundColor: ACCENTS[key][theme.mode] },
+                  { backgroundColor: presetColor(key, theme.mode) },
                 ]}
               />
             </SettingsButton>
           ))}
         </View>
-      </SettingsSection>
-      {OEM.allowUserBackground ? (
+      </SettingsSection>}
+      {OEM?.allowUserBackground !== false ? (
       <SettingsSection label={t('appearance.customBackground')} padded>
         {ui.chatBackground ? (
           <View style={styles.backgroundPreview}>

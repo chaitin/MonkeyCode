@@ -351,7 +351,8 @@ export type ResolvedMode = 'light' | 'dark';
  * 浅色版压暗（在 #faf9f7 上 ≥ 5:1），保证主按钮反白文字与正文都读得清。
  * 改值前跑 tests/theme.test.ts：饱和度下限与两套对比度都有断言。
  */
-import { t } from '../i18n';
+import { currentLocale, t } from '../i18n';
+import { OEM, oemName } from '../oem';
 
 export const ACCENTS = {
   ink: { key: 'ink', dark: '#b7d6bc', light: '#356349' },
@@ -368,11 +369,17 @@ export const ACCENTS = {
 export type AccentName = keyof typeof ACCENTS;
 /** 主题色的显示名；按当前语言取，所以是函数而不是写在 ACCENTS 里的字段。 */
 export function accentName(accent: AccentName): string {
+  if (accent === DEFAULT_ACCENT && OEM?.accent) return oemName(currentLocale());
   return t('palette.' + ACCENTS[accent].key);
 }
 
 
 export const DEFAULT_ACCENT: AccentName = 'ink';
+
+/** 手机复用首个预设的偏好键，选择器和主题必须读取同一个色值。 */
+export function presetColor(accent: AccentName, mode: ResolvedMode): string {
+  return accent === DEFAULT_ACCENT && OEM?.accent ? OEM.accent : ACCENTS[accent][mode];
+}
 
 /* ---------------- 颜色计算 ---------------- */
 
@@ -462,7 +469,7 @@ export function withAccent(
   accent: AccentName,
 ): Palette {
   // 预设只负责挑一个色值，层次全部交给 withPrimary 算
-  return withPrimary(palette, mode, ACCENTS[accent][mode]);
+  return withPrimary(palette, mode, presetColor(accent, mode));
 }
 
 /**

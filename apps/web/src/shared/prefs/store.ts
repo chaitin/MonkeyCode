@@ -13,7 +13,9 @@ import { host } from '@/services/host'
 export type Theme = 'system' | 'light' | 'dark' | 'century-blue' | 'textured-gray'
 /** 设置里可选的主题色，顺序就是色块顺序。色值在 @monkeyai/ui 的 theme.css，按 data-accent 取，两边的标识要一致。 */
 export const ACCENTS = ['ink', 'clay', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const
-export type Accent = (typeof ACCENTS)[number] | 'custom'
+export type Accent = (typeof ACCENTS)[number] | 'custom' | 'brand'
+declare const __MONKEYAI_OEM__: { accent: string | null }
+const hasBrandAccent = typeof __MONKEYAI_OEM__ !== 'undefined' && !!__MONKEYAI_OEM__.accent
 export type Locale = DesktopLocale
 export type WorkspaceChatSide = 'left' | 'right' | 'top' | 'bottom'
 export type DesignChatSide = WorkspaceChatSide
@@ -64,8 +66,7 @@ export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
   customBackground: null,
   uiScale: DEFAULT_UI_SCALE,
-  // 存的是用户的选择；OEM 品牌色在 useEffectiveAppearance 里优先于它生效，不进偏好。
-  accent: 'ink',
+  accent: hasBrandAccent ? 'brand' : 'ink',
   customAccent: '#7C3AED',
   locale: 'zh-CN',
   sidebarOpen: true,
@@ -108,7 +109,7 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
     if (key === 'uiScale' && !isUiScale(value)) continue
     if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark' && value !== 'century-blue' && value !== 'textured-gray') continue
     // 去掉的颜色或手改的值退回默认墨色，不让根元素挂上没有色值的标识
-    if (key === 'accent' && value !== 'custom' && !ACCENTS.includes(value as (typeof ACCENTS)[number])) continue
+    if (key === 'accent' && value !== 'custom' && !(value === 'brand' && hasBrandAccent) && !ACCENTS.includes(value as (typeof ACCENTS)[number])) continue
     if (key === 'customAccent' && (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))) continue
     if (key === 'designChatSide' && value !== 'left' && value !== 'right' && value !== 'top' && value !== 'bottom') continue
     if (key === 'workspaceChatSide' && value !== 'left' && value !== 'right' && value !== 'top' && value !== 'bottom') continue

@@ -244,6 +244,7 @@ export const settingsZh = {
     'textured-gray': '磨砂灰',
     accent: '主题色',
     customAccent: '自定义',
+    brandAccent: '品牌色',
     pickAccent: '选择自定义主题色',
     accentHex: '十六进制色号',
     customAccentHint: '点击色块取色，明暗主题自动适配。',

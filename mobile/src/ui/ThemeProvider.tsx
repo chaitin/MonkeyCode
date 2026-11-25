@@ -24,7 +24,7 @@ import {
 } from 'react-native';
 
 import {
-  ACCENTS,
+  presetColor,
   DEFAULT_ACCENT,
   darkPalette,
   lightPalette,
@@ -108,9 +108,7 @@ export function ThemeProvider({
 }: ThemeProviderProps): React.JSX.Element {
   const systemScheme = useColorScheme();
   const resolved = resolveMode(mode, systemScheme);
-  // OEM 品牌色优先于用户选择：makeThemeWithPrimary 接受任意 #rrggbb，
-  // 所以品牌色直接当主色传进去，accent 名只用来标记当前选的是哪一档。
-  const targetPrimary = OEM.accent ?? ACCENTS[accent][resolved];
+  const targetPrimary = presetColor(OEM?.allowUserAccent === false ? DEFAULT_ACCENT : accent, resolved);
 
   /*
     当前「正在显示」的模式与主色。

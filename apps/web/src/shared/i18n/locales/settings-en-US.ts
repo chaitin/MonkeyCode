@@ -245,6 +245,7 @@ export const settingsEn = {
     'textured-gray': 'Frosted Gray',
     accent: 'Accent color',
     customAccent: 'Custom',
+    brandAccent: 'Brand color',
     pickAccent: 'Pick a custom accent color',
     accentHex: 'Hex color code',
     customAccentHint: 'Click the swatch to pick a color. Adapts to light and dark themes.',

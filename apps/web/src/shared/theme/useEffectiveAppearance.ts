@@ -33,10 +33,10 @@ function pickAccent(
   preference: string,
   custom: string,
 ): { accent: string; accentKind: 'preset' | 'hex'; accentSource: AccentSource } {
-  if (serverAccent) return { accent: serverAccent, accentKind: HEX.test(serverAccent) ? 'hex' : 'preset', accentSource: 'server' }
-  if (brandAccent) return { accent: brandAccent, accentKind: HEX.test(brandAccent) ? 'hex' : 'preset', accentSource: 'brand' }
+  if (!brandAccent && allowUser && serverAccent) return { accent: serverAccent, accentKind: HEX.test(serverAccent) ? 'hex' : 'preset', accentSource: 'server' }
+  if (brandAccent && (!allowUser || preference === 'brand')) return { accent: brandAccent, accentKind: 'hex', accentSource: 'brand' }
   // 锁定时不读用户值：这正是「锁」的全部含义。
-  if (allowUser && preference) {
+  if (allowUser && preference && preference !== 'brand') {
     if (preference === 'custom') return { accent: custom, accentKind: 'hex', accentSource: 'user' }
     return { accent: preference, accentKind: 'preset', accentSource: 'user' }
   }
@@ -46,7 +46,7 @@ function pickAccent(
 /**
  * 实际生效的外观。
  *
- * 优先级：服务端 > OEM > 用户（仅解锁时）> 内置默认。
+ * 品牌色锁定时强制使用，解锁时作为可重新选中的第一个预设。
  * 锁的含义是「不读用户值」，不是删除用户值——将来换成可编辑构建，用户的选择还在。
  */
 export function useEffectiveAppearance(): EffectiveAppearance {

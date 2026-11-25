@@ -21,6 +21,28 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 
 const { AppearanceScreen } = require('../src/screens/AppearanceScreen');
 
+it('品牌色只替换首档；锁定后整个选择器不渲染', async () => {
+  const brandModule = require('../src/oem');
+  const brand = { names: { 'zh-CN': '测试', 'en-US': 'Test' }, allowUserAccent: true, allowUserBackground: true, accent: '#995522' };
+  const override = jest.replaceProperty(brandModule, 'OEM', brand);
+  const { presetColor, ACCENTS } = require('../src/ui/palettes');
+  let tree: ReactTestRenderer.ReactTestRenderer | undefined;
+  try {
+    tree = await mount();
+    const swatches = tree.root.findAll(n => typeof n.type === 'string' && String(n.props.testID || '').startsWith('appearance-accent-'));
+    expect(swatches).toHaveLength(8);
+    expect(swatches[0].props.testID).toBe('appearance-accent-ink');
+    expect(presetColor('ink', 'light')).toBe(brand.accent);
+    expect(presetColor('blue', 'light')).toBe(ACCENTS.blue.light);
+    override.replaceValue({ ...brand, allowUserAccent: false });
+    await act(async () => tree!.update(<AppearanceScreen onBack={() => {}} />));
+    expect(tree.root.findAllByProps({ testID: 'appearance-section-accent' })).toHaveLength(0);
+  } finally {
+    override.restore();
+    await act(async () => tree?.unmount());
+  }
+});
+
 installLocales();
 
 async function mount() {
