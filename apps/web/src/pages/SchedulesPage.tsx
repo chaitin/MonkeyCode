@@ -75,9 +75,9 @@ export function ScheduleNotifications() {
             closeButton: true,
             action: {
               label: t('schedule.open'),
-              onClick: () => n.plan && n.id
-                ? navigate('/schedules?tab=runs&plan=' + encodeURIComponent(n.plan))
-                : navigate('/schedules?tab=runs'),
+              onClick: () => { void navigate(n.plan && n.id
+                ? '/schedules?tab=runs&plan=' + encodeURIComponent(n.plan)
+                : '/schedules?tab=runs') },
             },
           },
         )
@@ -165,7 +165,7 @@ function ScheduleTabs() {
     const next = new URLSearchParams(params)
     if (runs) next.set('tab', 'runs')
     else next.delete('tab')
-    navigate('/schedules' + (next.size ? '?' + next.toString() : ''))
+    void navigate('/schedules' + (next.size ? '?' + next.toString() : ''))
   }
   return <SlidingTrack className="schedule-tabs" indicatorClassName="schedule-tab-indicator">
     {(['taskList', 'history'] as const).map(key => <button key={key} type="button"
@@ -179,7 +179,7 @@ function useOpenRun(back: string) {
   const navigate = useNavigate(), {t} = useTranslation()
   return (r: Run) => {
     if (r.session) {
-      navigate(runLink(r), {state:{from:back}})
+      void navigate(runLink(r), {state:{from:back}})
       return
     }
     toast(t('schedule.noSession'), r.detail ? {description:t('schedule.' + r.detail, {defaultValue:t('schedule.' + runStatus(r))})} : undefined)
@@ -257,10 +257,10 @@ export function SchedulesPage() {
   useEffect(() => () => { runOrigin.current++ }, [location.key, scope?.accountId, scope?.serverUrl])
   const openRun = useOpenRun(back)
   const openPlan = (p: Plan) => {
-    navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
+    void navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
   }
   const openRecords = (p: Plan) => {
-    navigate('/schedules?tab=runs&plan=' + encodeURIComponent(p.id))
+    void navigate('/schedules?tab=runs&plan=' + encodeURIComponent(p.id))
   }
   const duplicate = (p: Plan) => {
     edit({ ...p, id: crypto.randomUUID(), revision: 0, enabled: false, next: 0, name: p.name + ' · ' + t('schedule.duplicatePlan') })
@@ -272,7 +272,7 @@ export function SchedulesPage() {
     try {
       await scheduleRequest(name, params)
       setConfirm(null)
-      if (name === 'remove' && planId) navigate(back, {replace:true})
+      if (name === 'remove' && planId) await navigate(back, {replace:true})
       await refresh()
     } catch (e) {
       toast.error(t(scheduleWriteError(e)))
@@ -432,7 +432,7 @@ export function SchedulesPage() {
       ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
         const params=new URLSearchParams({due:String(e.due)})
         if(e.runId)params.set('run',e.runId)
-        navigate('/schedules/'+encodeURIComponent(e.plan)+'?'+params,{state:{from:back}})
+        void navigate('/schedules/'+encodeURIComponent(e.plan)+'?'+params,{state:{from:back}})
       }}/>}</>) : history ? (
         <section className="schedule-list">
           <div className="schedule-history-tools">

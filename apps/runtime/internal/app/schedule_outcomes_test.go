@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -111,8 +110,13 @@ func TestScheduleTerminalReceiptsAndRetry(t *testing.T) {
 			if string(data) != tc.prompt+"\n" {
 				t.Fatalf("input count: %q", data)
 			}
-			if status == "unknown" && !errors.Is(db.Manual(id, uuid.NewString(), now), schedule.Conflict) {
-				t.Fatal("unconfirmed run replayable")
+			if status == "unknown" {
+				check(db.Manual(id, r.ID, now))
+				old, err := db.RunByID(id, r.ID)
+				check(err)
+				if old.Status != "unknown" {
+					t.Fatalf("duplicate request changed unconfirmed run to %s", old.Status)
+				}
 			}
 			due := now.Add(time.Minute)
 			check(db.Register(due))
@@ -124,6 +128,15 @@ func TestScheduleTerminalReceiptsAndRetry(t *testing.T) {
 			}
 			for _, v := range runs {
 				if !v.Manual && v.Due == due.UnixMilli() && v.Status == want {
+					if status == "unknown" {
+						key := uuid.NewString()
+						check(db.Manual(id, key, due))
+						next, err := db.Claim(ctx, due)
+						check(err)
+						if next.ID != key {
+							t.Fatalf("claimed %s instead of new manual request %s", next.ID, key)
+						}
+					}
 					return
 				}
 			}

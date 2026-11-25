@@ -7,7 +7,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 test('切换模型时过滤档位，旧计划的无效档位必须重选，默认模型不会固化', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => { await act(() => root.unmount()); dom.close() })
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
   const model = (id: string, model: string) => ({ id, model, protocol: 'anthropic', ready: true, display_name: id })
   const config = { models: { default_model_id: 'kimi', all: [model('kimi', 'kimi-k3@kimi'), model('generic', 'fixture')], status: { gatewayBaseUrl: '' } } }
   const useSettings = Object.assign((select: (s: {config: typeof config}) => unknown) => select({config}), {getState: () => ({config})})
@@ -35,10 +35,10 @@ test('切换模型时过滤档位，旧计划的无效档位必须重选，默�
   })
   const { ScheduleEditor } = loader.load(loader.source('pages/ScheduleEditor.tsx'))
   const plan = { id: 'fixture', revision: 1, enabled: false, rule: 'daily', clock: '09:00', zone: 'UTC', prompt: '测试', model:'', effort:'medium', notice:'none', project:'', newChat:true }
-  await act(() => root.render(createElement(ScheduleEditor,{plan,close() {},saved() {}})))
+  await act(async () => root.render(createElement(ScheduleEditor,{plan,close() {},saved() {}})))
   const selectModel = document.querySelector<HTMLSelectElement>('select[aria-label="schedule.model"]')!, save = document.querySelector<HTMLButtonElement>('button[type=submit]')!
-  async function choose(el: HTMLSelectElement, value: string) {await act(() => {el.value=value; el.dispatchEvent(new window.Event('change', {bubbles:true}))})}
-  const clickEffort = (value:string) => act(()=>document.querySelector<HTMLButtonElement>(`button[aria-label="${value}"]`)!.click())
+  async function choose(el: HTMLSelectElement, value: string) {await act(async () => {el.value=value; el.dispatchEvent(new window.Event('change', {bubbles:true}))})}
+  const clickEffort = (value:string) => act(async ()=>document.querySelector<HTMLButtonElement>(`button[aria-label="${value}"]`)!.click())
   assert.equal(save.disabled,true)
   await clickEffort('max'); await act(async () => { save.click() }); assert.equal(saves[0]?.spec.model,''); assert.equal(saves[0]?.spec.effort,'max')
   await choose(selectModel,'generic'); await clickEffort('medium'); await act(async()=>save.click()); assert.equal(saves[1]?.spec.effort,'medium')
@@ -72,7 +72,7 @@ function loadValidityEditor(scheduleRequest: (name: string, params: Record<strin
 test('任务只保存明确选择的媒体用途，重开保留选择', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => { await act(() => root.unmount()); dom.close() })
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
   type Choices = { image?: string; video?: string }
   const config = {models:{all:[],default_image_model_id:'image-a',default_video_model_id:'video-a'}}
   const saves: {mediaModels?: Choices}[] = []
@@ -94,7 +94,7 @@ test('任务只保存明确选择的媒体用途，重开保留选择', async t 
 test('从每天的重复菜单切换到间隔；未升级的运行时不显示入口', async t => {
   const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client')
   const root=createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async()=>{await act(()=>root.unmount());dom.close()})
+  t.after(async()=>{await act(async ()=>root.unmount());dom.close()})
   const previews:string[]=[]
   const Editor=loadValidityEditor(async(method,params)=>{if(method==='preview')previews.push(String(params.rule));return Date.now()+3600000})
   const plan={id:'fixture',revision:0,enabled:true,rule:'daily',clock:'09:00',zone:'UTC',prompt:'看盘',effort:'default',notice:'all'}
@@ -116,7 +116,7 @@ test('从每天的重复菜单切换到间隔；未升级的运行时不显示�
 test('编辑间隔时预览与保存用相同单位，无效值不发请求', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async()=>{await act(()=>root.unmount());dom.close()})
+  t.after(async()=>{await act(async ()=>root.unmount());dom.close()})
   const previews:string[]=[], saves:Record<string,unknown>[]=[]
   const Editor=loadValidityEditor(async(method,params)=>{
     if(method==='preview'){previews.push(String(params.rule));return Date.now()+3600000}
@@ -141,14 +141,14 @@ test('长期有效点开后是双月日历，不是禁用下拉', async t => {
   t.mock.timers.enable({apis:['Date'], now:new Date(2026,10,23,10)})
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => { await act(() => root.unmount()); dom.close() })
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
   const ScheduleEditor = loadValidityEditor(async () => 0)
   const plan = { id: 'fixture', revision: 1, enabled: false, rule: 'daily', clock: '17:32', zone: 'UTC', prompt: '测试', model:'', effort:'default', notice:'none', project:'', newChat:true, startDate:'2026-11-23' }
-  await act(() => root.render(createElement(ScheduleEditor,{plan,fields:true,close() {},saved() {}})))
+  await act(async () => root.render(createElement(ScheduleEditor,{plan,fields:true,close() {},saved() {}})))
   const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="schedule.validDate"]')!
   assert.equal(trigger.textContent?.includes('schedule.validityLong'), true)
   assert.equal(document.querySelector('select[aria-label="schedule.validity"]'), null)
-  await act(() => { trigger.click() })
+  await act(async () => { trigger.click() })
   const panel = trigger.parentElement!.querySelector('[role=dialog]')!
   assert.equal(panel.querySelector('input[type=time]'),null)
   assert.ok(!trigger.textContent?.includes('17:32'))
@@ -158,25 +158,25 @@ test('长期有效点开后是双月日历，不是禁用下拉', async t => {
   assert.equal(time.parentElement!.querySelector('input[type=time]'),null)
   assert.equal(panel.querySelectorAll('section').length, 2)
   assert.equal(panel.querySelector('small')?.textContent, '一')
-  await act(()=>panel.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
+  await act(async ()=>panel.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
   const day = [...panel.querySelectorAll('button')].find(button => button.textContent === '29' && !button.hasAttribute('data-other'))!
   day.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }))
-  await act(() => { day.click() })
+  await act(async () => { day.click() })
   assert.equal(trigger.getAttribute('aria-expanded'), 'true')
   assert.ok(trigger.textContent?.includes('schedule.validityLong'))
   const confirm=panel.querySelector<HTMLButtonElement>('.schedule-range-apply')!
   assert.equal(confirm.textContent,'schedule.confirm')
-  await act(()=>confirm.click())
+  await act(async ()=>confirm.click())
   assert.equal(trigger.getAttribute('aria-expanded'), 'false')
   const expected='2026/11/23 – 2026/11/29'
   assert.ok(trigger.textContent?.includes(expected))
-  await act(()=>trigger.click())
-  await act(()=>confirm.click())
+  await act(async ()=>trigger.click())
+  await act(async ()=>confirm.click())
   assert.ok(trigger.textContent?.includes(expected),'收起日历不得清除截止日')
-  await act(()=>trigger.click())
-  await act(()=>panel.querySelector<HTMLButtonElement>('.schedule-validity-clear')!.click())
+  await act(async ()=>trigger.click())
+  await act(async ()=>panel.querySelector<HTMLButtonElement>('.schedule-validity-clear')!.click())
   assert.ok(trigger.textContent?.includes(expected),'长期有效也需要确认')
-  await act(()=>confirm.click())
+  await act(async ()=>confirm.click())
   assert.ok(trigger.textContent?.includes('schedule.validityLong'))
   const rule = document.querySelector('.schedule-task-row [aria-label="schedule.rule"]')!
   assert.equal(rule.textContent?.includes('schedule.daily'), true)
@@ -186,7 +186,7 @@ test('长期有效点开后是双月日历，不是禁用下拉', async t => {
 test('不展示额外计划设置，保存时保留原有通知和聊天选项', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  t.after(async () => {await act(async ()=>root.unmount()); dom.close()})
   const writes: Record<string,unknown>[] = []
   const ScheduleEditor = loadValidityEditor(async (method, params)=>{if(method==='save')writes.push(params);return 0})
   const plan = {id:'fixture',revision:1,enabled:false,rule:'daily',clock:'09:00',zone:'UTC',prompt:'提醒我睡觉',effort:'default',notice:'important',newChat:false}
@@ -201,7 +201,7 @@ test('编辑已有有效期可以将月底提前，并按新的截止日预览�
   t.mock.timers.enable({apis:['Date'], now:Date.UTC(2026,10,23,10)})
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  t.after(async () => {await act(async ()=>root.unmount()); dom.close()})
   const previews:unknown[] = [], saves:unknown[] = []
   const Editor = loadValidityEditor(async (method, args)=>{
     if(method==='preview'){assert.ok(!('endClock' in args));previews.push(args.endDate);return Date.UTC(2026,10,24,9)}
@@ -213,8 +213,8 @@ test('编辑已有有效期可以将月底提前，并按新的截止日预览�
   const plan = {id:'fixture',revision:1,enabled:true,rule:'daily',clock:'09:00',endClock:'17:00',zone:'UTC',prompt:'提醒',effort:'default',notice:'all',startDate:'2026-11-23',endDate:'2026-11-30'}
   await act(async()=>root.render(createElement(Editor,{plan,fields:true,close(){},saved(){}})))
   const trigger = document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!
-  await act(()=>trigger.click())
-  await act(()=>document.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
+  await act(async ()=>trigger.click())
+  await act(async ()=>document.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
   const days = [...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')]
   assert.equal(days.find(b=>b.textContent==='22')!.disabled,true)
   await act(async()=>days.find(b=>b.textContent==='25')!.click())
@@ -235,7 +235,7 @@ for (const [title,revision,endDate,expectedEnd] of [
 ] as const) test(title+'可以从明天提前到今天 22:00，预览和保存一致', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  t.after(async () => {await act(async ()=>root.unmount()); dom.close()})
   t.mock.timers.enable({apis:['Date'], now:Date.parse('2026-11-23T20:00:00+08:00')})
   const writes:Record<string,unknown>[] = [], previews:Record<string,unknown>[] = []
   const Editor = loadValidityEditor(async (method, params)=>{
@@ -244,7 +244,7 @@ for (const [title,revision,endDate,expectedEnd] of [
   })
   const plan = {id:'draft', revision, enabled:true, rule:'weekdays', clock:'22:00', zone:'Asia/Shanghai', prompt:'提醒', effort:'default', startDate:'2026-11-24',endDate}
   await act(async()=>root.render(createElement(Editor,{plan,fields:true,close(){},saved(){}})))
-  await act(()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.click())
+  await act(async ()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.click())
   const days=[...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')]
   assert.equal(days.find(b=>b.textContent==='22')!.disabled,true)
   const today=days.find(b=>b.textContent==='23')!
@@ -260,7 +260,7 @@ for(const [name,revision,endDate,expectedEnd] of [
   ['新建长期任务',0,undefined,undefined], ['编辑多日任务',1,'2026-11-28','2026-11-28'], ['编辑单日任务',1,'2026-11-24','2026-11-25'],
 ] as const) test(name+'可以从明天 16:30 开始，预览与保存使用同一范围',async t=>{
   const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client'), root=createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async()=>{await act(()=>root.unmount());dom.close()})
+  t.after(async()=>{await act(async ()=>root.unmount());dom.close()})
   t.mock.timers.enable({apis:['Date'],now:new Date(2026,10,24,10)})
   const previews:Record<string,unknown>[]=[], writes:Record<string,unknown>[]=[]
   const Editor=loadValidityEditor(async(method,args)=>{if(method==='save')writes.push(args.spec as Record<string,unknown>);if(method==='preview')previews.push(args);return new Date(2026,10,25,16,30).getTime()})
@@ -278,7 +278,7 @@ test('单日提醒过点不可提交；预览失败可重试，延长有效期�
   t.mock.timers.enable({apis:['Date'], now:new Date(2026,10,23,10)})
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  t.after(async () => {await act(async ()=>root.unmount()); dom.close()})
   const day = '2026-11-23', next = Date.UTC(2026,10,24,9)
   const plan = {id:'fixture', revision:0, enabled:true, rule:'daily', clock:'09:00', zone:'UTC', prompt:'提醒我吃饭', effort:'default', startDate:day, endDate:day}
   let finish!: (n:number)=>void, fail!: ()=>void, saved = 0
@@ -297,7 +297,7 @@ test('单日提醒过点不可提交；预览失败可重试，延长有效期�
   assert.match(document.querySelector('.schedule-time-trigger')!.textContent!,/09:00/)
   await act(async ()=>{submit().click(); submit().form!.requestSubmit()}); assert.equal(saved,0); assert.equal(writes.length,0)
   await act(async ()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.click())
-  await act(()=>document.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
+  await act(async ()=>document.querySelector<HTMLButtonElement>('[data-endpoint=end]')!.click())
   const tomorrow = [...document.querySelectorAll<HTMLButtonElement>('.schedule-validity-grid button:not([data-other])')].find(b=>b.textContent==='24')!
   await act(async ()=>tomorrow.click()); assert.equal(submit().disabled,true)
   await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.parentElement!.querySelector<HTMLButtonElement>('.schedule-range-apply')!.click())
@@ -311,7 +311,7 @@ for (const single of [true,false]) test(single ? '弹窗跨过最后一刻后自
   const due = Date.UTC(2026,10,23,22), tomorrow = due + 86_400_000
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async()=>{await act(()=>root.unmount());dom.close()})
+  t.after(async()=>{await act(async ()=>root.unmount());dom.close()})
   t.mock.timers.enable({apis:['Date','setTimeout'], now:due-60_000})
   let previews=0, writes=0, resolveNext!: (value:number)=>void
   const Editor=loadValidityEditor(async method=>{

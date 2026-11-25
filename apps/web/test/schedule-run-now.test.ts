@@ -7,7 +7,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 test('立即运行只打开本次对话，启动失败或主动离开时不跳转', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => { await act(() => root.unmount()); dom.close() })
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
   const run = { id: 'run', plan: 'plan', name: '提醒我下班', due: 1, started: 1, status: 'running', session: '', manual: true }
   const plan = { id: 'plan', name: run.name, prompt: run.name }
   const selectedPlan = plan.id, history = [{...run,status:'unknown'}]
@@ -34,24 +34,24 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
     } },
   })
   const { SchedulesPage } = loader.load(loader.source('pages/SchedulesPage.tsx'))
-  const render = () => act(() => root.render(createElement(SchedulesPage)))
+  const render = () => act(async () => root.render(createElement(SchedulesPage)))
   await render()
   const button = () => document.querySelector<HTMLButtonElement>('.schedule-detail-dialog .schedule-create')!
   const click = async () => {
     assert.equal(button().textContent, 'schedule.run')
     assert.equal(button().disabled, false)
-    await act(() => button().click())
+    await act(async () => button().click())
     assert.equal(document.querySelector('.schedule-confirm'), null)
   }
   await click()
   const first = finish
   await click()
-  await act(() => finish({...run, session:'second'}))
-  await act(() => first({...run, session:'first'}))
+  await act(async () => finish({...run, session:'second'}))
+  await act(async () => first({...run, session:'first'}))
   assert.deepEqual(routes, ['/sessions/second?schedule=plan&run=run'])
   assert.equal(new Set(requests).size, 2)
   await click()
-  await act(() => finish({...run,id:'queued',status:'queued'}))
+  await act(async () => finish({...run,id:'queued',status:'queued'}))
   assert.equal(button().textContent, 'schedule.run')
   assert.equal(button().disabled, false)
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)) })
@@ -59,14 +59,14 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
   await click()
   locationKey = 'elsewhere'
   await render()
-  await act(() => finish({...run,session:'late'}))
+  await act(async () => finish({...run,session:'late'}))
   assert.equal(routes.length, 2)
 })
 
 test('同名任务的通知打开各自的运行记录，旧版通知仍可查看历史', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async()=>{await act(()=>root.unmount()); dom.close()})
+  t.after(async()=>{await act(async ()=>root.unmount()); dom.close()})
   const routes:string[] = [], actions:(()=>void)[] = []
   type Notice = {id:string;plan?:string;name:string;status:string;session?:string;body?:string}
   const native: {id:string;sessionId:string;body:string}[] = [], bodies:(string|undefined)[] = []
@@ -83,7 +83,7 @@ test('同名任务的通知打开各自的运行记录，旧版通知仍可查�
     '@hugeicons/react':{},'@hugeicons/core-free-icons':{},'@monkeyai/ui/components/dropdown-menu':{},'@monkeyai/ui/components/dialog':{},
   })
   const {ScheduleNotifications} = loader.load(loader.source('pages/SchedulesPage.tsx'))
-  await act(()=>root.render(createElement(ScheduleNotifications)))
+  await act(async ()=>root.render(createElement(ScheduleNotifications)))
   const common = {name:'每日提醒',status:'completed'}
   for (const status of ['missed', 'skipped', 'cancelled']) {
     emit({...common, id:status, status, session:'chat'})

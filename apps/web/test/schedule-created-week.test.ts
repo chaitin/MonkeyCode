@@ -8,7 +8,7 @@ import {createSourceLoader, fakeTranslation} from './helpers/load-source.ts'
 test('从卡片布局新建后仍留在卡片，不因运行日期切到周视图', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  t.after(async () => {await act(async ()=>root.unmount()); dom.close()})
   const due = +new Date(2026, 11, 4, 19, 30)
   const plans = [{id:'legacy',revision:1,enabled:true,next:0,name:'旧计划',prompt:'',rule:'daily'}]
   const loader = createSourceLoader({
@@ -43,7 +43,7 @@ test('从周视图新建后定位到实际下次运行，不显示旧运行时�
   t.mock.timers.enable({apis:['Date'],now:new Date(2026,10,23,20)})
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => {await act(()=>root.unmount()); dom.close()})
+  t.after(async () => {await act(async ()=>root.unmount()); dom.close()})
   const due = +new Date(2026, 11, 4, 19, 30)
   const notices:string[] = []
   const plans = [{id:'legacy',revision:1,enabled:true,next:0,name:'旧计划',prompt:'',rule:'daily'}]
@@ -72,7 +72,7 @@ test('从周视图新建后定位到实际下次运行，不显示旧运行时�
   await act(async ()=>root.render(h(MemoryRouter,{initialEntries:['/schedules?layout=week&day=2026-11-23']},h(SidebarProvider,{defaultOpen:false},h(Page)))))
   const sidebarButton = () => document.querySelector<HTMLButtonElement>('.schedule-header > button[aria-label="nav.showSidebar"]')
   assert.ok(sidebarButton())
-  await act(() => sidebarButton()!.click())
+  await act(async () => sidebarButton()!.click())
   assert.equal(sidebarButton(), null)
   await act(async ()=>button('schedule.newShort').click());await act(async ()=>button('保存测试任务').click())
   assert.equal(document.querySelector('[data-query]')?.getAttribute('data-query'),'?layout=week&day=2026-12-04')
@@ -85,7 +85,7 @@ test('从周视图新建后定位到实际下次运行，不显示旧运行时�
 test('11 月 23 日九点的两条历史计划仍在同一任务夹，不标为预计运行', async t=>{
   const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client')
   const root=createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async()=>{await act(()=>root.unmount());dom.close()})
+  t.after(async()=>{await act(async ()=>root.unmount());dom.close()})
   const loader=createSourceLoader({'react-i18next':fakeTranslation(),'@/features/schedules/data':{},
     '@/shared/FileTypeIcon':{FileTypeIcon:()=>null},
     '@monkeyai/ui/components/popover':{Popover:'div',PopoverClose:'button',PopoverTitle:'h3',PopoverTrigger:'button',PopoverContent:({children}:{children:React.ReactNode})=>h('div',null,children)}})
@@ -94,10 +94,10 @@ test('11 月 23 日九点的两条历史计划仍在同一任务夹，不标为�
   const plans=['提醒我睡觉','第二条计划'].map((name,i)=>({id:String(i),name,enabled:true,next:0}))
   const events=plans.map(p=>({plan:p.id,due,planOnly:true}))
   const opens:unknown[]=[]
-  await act(()=>root.render(h(WeekBoard,{day,now:new Date(2026,10,23,20),plans,events,query:'',open:(e:unknown)=>opens.push(e),choose(){}})))
+  await act(async ()=>root.render(h(WeekBoard,{day,now:new Date(2026,10,23,20),plans,events,query:'',open:(e:unknown)=>opens.push(e),choose(){}})))
   const dayColumn=document.querySelector('.sw-day[data-selected]')!
   assert.match(dayColumn.querySelector('.sw-list-rows')!.getAttribute('aria-label')!,/count=2 · 09:00/)
   const entries=dayColumn.querySelectorAll<HTMLButtonElement>('.sw-index-row .sw-list-row')
   assert.deepEqual([...entries].map(e=>e.querySelector('.sw-row-title')?.textContent),plans.map(p=>p.name))
-  await act(()=>entries[0]!.click()); assert.deepEqual(opens,[{plan:plans[0]!.id,due,runId:undefined}])
+  await act(async ()=>entries[0]!.click()); assert.deepEqual(opens,[{plan:plans[0]!.id,due,runId:undefined}])
 })
