@@ -353,6 +353,7 @@ export type ResolvedMode = 'light' | 'dark';
  */
 import { currentLocale, t } from '../i18n';
 import { OEM, oemName } from '../oem';
+import { accentButtonColors } from '@monkeyai/protocol/accent-contrast';
 
 export const ACCENTS = {
   ink: { key: 'ink', dark: '#b7d6bc', light: '#356349' },
@@ -514,6 +515,7 @@ export function withPrimary(
     dark ? mix(surface, palette.text, 0.12) : mix(surface, primary, 0.12);
 
   const card = dark ? mix(palette.bg, primary, 0.12) : '#ffffff';
+  const button = OEM?.accent?.toLowerCase() === primary.toLowerCase() ? accentButtonColors(primary) : null;
 
   return {
     ...palette,
@@ -556,9 +558,9 @@ export function withPrimary(
     // 深色浮层：浅色主题下也从近黑起算，只带一点主色，保证内部白字可读
     overlay: mix(dark ? palette.bg : '#1c1b19', primary, dark ? 0.1 : 0.12),
     chipBg: mix(dark ? palette.card : '#ffffff', palette.text, 0.06),
-    primary,
+    primary: button?.fill ?? primary,
     link: primary,
-    primaryPressed: primary,
+    primaryPressed: button?.fill ?? primary,
     /*
       主色上的文字不能按「当前是深色还是浅色主题」猜。
 
@@ -567,7 +569,7 @@ export function withPrimary(
       「深蓝底 + 黑字」。改为按主色本身的亮度选黑或白，
       任意色值都读得清。
     */
-    primaryForeground: foregroundFor(primary),
+    primaryForeground: button?.foreground ?? foregroundFor(primary),
   };
 }
 

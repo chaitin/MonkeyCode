@@ -10,6 +10,7 @@
     "./billing": "./src/billing.ts",
     "./member-resource-policy": "./src/member-resource-policy.ts",
     "./branding": "./src/branding.ts",
+    "./accent-contrast": "./src/accent-contrast.ts",
     "./resource-writes": "./src/resource-writes.ts",
     "./desktop-locale": "./src/desktop-locale.ts",
     "./devices": "./src/devices.ts",

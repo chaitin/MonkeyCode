@@ -291,6 +291,20 @@ describe('主题色', () => {
     ).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('国事通扫码按钮与步骤圆点共用红底白字，链接仍用原始品牌红', () => {
+    const override = jest.replaceProperty(require('../src/oem'), 'OEM', { accent: '#EE1C25' });
+    try {
+      for (const mode of ['light', 'dark'] as const) {
+        const colors = withPrimary(mode === 'light' ? lightPalette : darkPalette, mode, '#EE1C25');
+        expect(colors.primary).toBe('#db1a22');
+        expect(colors.primaryPressed).toBe(colors.primary);
+        expect(colors.primaryForeground).toBe('#ffffff');
+        expect(contrast(colors.primary, colors.primaryForeground)).toBeGreaterThanOrEqual(5);
+        expect(colors.link).toBe('#EE1C25');
+      }
+    } finally { override.restore(); }
+  });
+
   it('浅色主色自动配深色前景，与当前主题无关', () => {
     // 深色主题下选一个浅黄：不能因为「现在是深色主题」就给它黑字
     const themed = withPrimary(darkPalette, 'dark', '#f5e6a8');

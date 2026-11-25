@@ -4,38 +4,7 @@
  * [POS]: 外观自定义颜色与全局主题之间的纯函数接缝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-type RGB = [number, number, number]
-
-function rgb(hex: string): RGB {
-  return [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16)) as RGB
-}
-
-function hex(color: RGB): string {
-  return `#${color.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('')}`
-}
-
-function mix(color: RGB, target: RGB, amount: number): RGB {
-  return color.map((channel, index) => channel + (target[index]! - channel) * amount) as RGB
-}
-
-function luminance(color: RGB): number {
-  const linear = color.map(channel => {
-    const value = channel / 255
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-  })
-  return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
-}
-
-// 在 sRGB 范围内朝黑/白微调，原色已可读时保持不变。
-function readable(color: RGB, target: RGB, background: RGB, ratio: number): RGB {
-  const bg = luminance(background)
-  for (let step = 0; step <= 100; step++) {
-    const candidate = mix(color, target, step / 100).map(Math.round) as RGB
-    const value = luminance(candidate)
-    if ((Math.max(value, bg) + 0.05) / (Math.min(value, bg) + 0.05) >= ratio) return candidate
-  }
-  return target
-}
+import { BLACK, WHITE, contrast, hex, mix, readable, readableFill, rgb, type RGB } from '@monkeyai/protocol/accent-contrast'
 
 function readableText(color: RGB, dark: boolean): RGB {
   // 使用比实际浅色外壳稍暗、比深色卡片稍亮的参照底色，给不同主题留出余量。
@@ -77,33 +46,6 @@ export function customAccentVars(value: string, dark: boolean): Record<string, s
   }
 }
 
-const WHITE: RGB = [255, 255, 255]
-const INK: RGB = [26, 26, 26]
-const BLACK: RGB = [0, 0, 0]
-
-function contrast(color: RGB, other: RGB): number {
-  const left = luminance(color)
-  const right = luminance(other)
-  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05)
-}
-
-// 先换字色，不为迁就白字把浅色混成灰色。
-function readableFill(picked: RGB, ratio: number): { fill: RGB; foreground: RGB } {
-  const onWhite = contrast(picked, WHITE)
-  const onInk = contrast(picked, INK)
-  let fill = picked
-  let foreground = INK
-  if (onWhite >= ratio && onWhite >= onInk) foreground = WHITE
-  else if (onInk >= ratio) foreground = INK
-  else if (onWhite >= onInk) {
-    foreground = WHITE
-    fill = readable(picked, BLACK, WHITE, ratio)
-  } else {
-    foreground = INK
-    fill = readable(picked, WHITE, INK, ratio)
-  }
-  return { fill, foreground }
-}
 
 export function userBubbleVars(value: string, dark: boolean): Record<string, string> {
   const { fill, foreground } = readableFill(rgb(value), 4.5)
