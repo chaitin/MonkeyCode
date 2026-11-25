@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -301,9 +301,11 @@ export function SchedulesPage() {
       }
     />
   )
-  const menu = (p: Plan, extra?: ReactNode) => (
+  const menu = (p: Plan) => (
     <ScheduleActionsMenu name={p.name}>
-        {extra}
+        <DropdownMenuItem onClick={() => openRecords(p)}>
+          <HugeiconsIcon icon={Clock01Icon} size={15} aria-hidden="true"/>{t('schedule.taskRecords')}
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => edit(p)}>
           <HugeiconsIcon icon={Edit02Icon} size={15} aria-hidden="true"/>{t('schedule.edit')}
         </DropdownMenuItem>
@@ -384,12 +386,7 @@ export function SchedulesPage() {
             <button type="button" className="schedule-create schedule-primary" disabled={busy} onClick={() => runNow(plan)}>
               <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{runLabel(plan.id)}
             </button>
-            <button type="button" className="schedule-more" aria-label={t('schedule.edit')} title={t('schedule.edit')} onClick={() => edit(plan)}>
-              <HugeiconsIcon icon={Edit02Icon} size={16} aria-hidden="true"/>
-            </button>
-            {menu(plan, <DropdownMenuItem onClick={() => openRecords(plan)}>
-              <HugeiconsIcon icon={Clock01Icon} size={15} aria-hidden="true"/>{t('schedule.taskRecords')}
-            </DropdownMenuItem>)}
+            {menu(plan)}
           </>}
         />
       ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{

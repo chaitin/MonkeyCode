@@ -30,8 +30,8 @@
 .schedule-detail-dialog .sd-body { padding: 2px 32px 32px; overflow-y: auto; overscroll-behavior: contain; }
 .schedule-detail-dialog .sd-plan {
   display: grid; gap: 13px; padding: 18px 22px; border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--sd-tint) 22%, var(--border));
-  background: color-mix(in srgb, var(--sd-tint) 11%, var(--background));
+  border: 1px solid var(--border);
+  background: var(--background);
 }
 .schedule-detail-dialog .sd-plan-top { display: flex; align-items: center; justify-content: space-between; gap: 22px; }
 .schedule-detail-dialog .sd-next { display: flex; align-items: center; gap: 16px; min-width: 0; }
@@ -56,7 +56,7 @@
 .schedule-detail-dialog .sd-status .schedule-switch:after { width: 14px; height: 14px; }
 .schedule-detail-dialog .sd-status .schedule-switch:checked:after { left: 17px; }
 .schedule-detail-dialog .sd-status .schedule-switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-.schedule-detail-dialog .sd-last-run { display: flex; align-items: center; gap: 7px; margin: 0; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--sd-tint) 24%, var(--border)); font-size: 12.5px; color: var(--muted-foreground); }
+.schedule-detail-dialog .sd-last-run { display: flex; align-items: center; gap: 7px; margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted-foreground); }
 .schedule-detail-dialog .sd-last-run i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted-foreground); flex: none; }
 .schedule-detail-dialog .sd-last-run[data-status='completed'] i { background: #4f9469; }
 .schedule-detail-dialog .sd-last-run:is([data-status='failed'], [data-status='unknown']) i { background: var(--destructive); }

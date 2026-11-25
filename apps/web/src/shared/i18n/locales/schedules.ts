@@ -114,7 +114,7 @@ export const scheduleZh = {
   "offline": "设备离线期间错过运行。",
   "offlineMissed": "离线期间错过 {{count}} 次",
   "menu": "更多操作",
-  "taskRecords": "任务记录",
+  "taskRecords": "运行记录",
   "duplicatePlan": "复制任务",
   "duplicatedPlan": "已复制任务",
   "filteredRuns": "仅显示「{{name}}」的记录 · {{count}} 条",
