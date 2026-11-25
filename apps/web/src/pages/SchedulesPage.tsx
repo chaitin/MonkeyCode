@@ -49,15 +49,21 @@ export function ScheduleNotifications() {
   useEffect(
     () =>
       onScheduleFinished((n) => {
-        const title = t('schedule.doneTitle', {name:n.name, status:t('schedule.' + runStatus(n))})
+        const status = runStatus(n)
+        const title = status === 'completed' ? t('notifications.success')
+          : status === 'failed' ? t('notifications.error') : t('schedule.' + status)
         const scope = n.session && useSessions.getState().notificationScope
         if (scope && n.session) {
-          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:'success', title, body:n.body || n.name}).catch(() => {})
+          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:status === 'failed' ? 'error' : 'success', title, body:n.name}).catch(() => {})
         }
-        toast(
+        const show = status === 'completed' ? toast.success : status === 'failed' ? toast.error : toast
+        show(
           title,
           {
-            description:n.body,
+            className: 'session-toast',
+            description: status === 'failed' ? <span className="session-toast-session" title={n.name}>{n.name}</span> : n.name,
+            duration: status === 'failed' ? 8000 : 4000,
+            closeButton: true,
             action: {
               label: t('schedule.open'),
               onClick: () => n.plan && n.id

@@ -57,7 +57,10 @@ test('同名任务的通知打开各自的运行记录，旧版通知仍可查�
   const acp = {onScheduleFinished:(fn:typeof emit)=>{emit=fn;return ()=>{}}}
   const loader = createSourceLoader({
     'react-router':{useNavigate:()=> (url:string)=>routes.push(url)}, 'react-i18next':fakeTranslation(),
-    'sonner':{toast:(_:string, opts:{description?:string;action:{onClick:()=>void}})=>{bodies.push(opts.description);actions.push(opts.action.onClick)}},
+    'sonner':{toast:{success:(title:string, opts:{description?:string;className:string;action:{onClick:()=>void}})=>{
+      assert.equal(title,'notifications.success'); assert.equal(opts.className,'session-toast')
+      bodies.push(opts.description); actions.push(opts.action.onClick)
+    }}},
     '@/services/host':{host:{showSessionNotification:async (n:typeof native[number])=>{native.push(n);return true}}},
     '@/services/acp':acp,'./ScheduleEditor':{},'./ScheduleWeek':{},'./ScheduleRunActions':{},'@/features/sessions/store':{useSessions:{getState:()=>({notificationScope:{accountId:'a',serverUrl:'s'}})}},
     '@hugeicons/react':{},'@hugeicons/core-free-icons':{},'@monkeyai/ui/components/dropdown-menu':{},'@monkeyai/ui/components/dialog':{},
@@ -66,7 +69,7 @@ test('同名任务的通知打开各自的运行记录，旧版通知仍可查�
   await act(()=>root.render(createElement(ScheduleNotifications)))
   const common = {name:'每日提醒',status:'completed'}
   emit({...common,id:'first',plan:'plan-a',session:'chat',body:'该看盘了'}); emit({...common,id:'second',plan:'plan-a'}); emit({...common,id:'third',plan:'plan-b'}); emit({...common,id:'legacy'})
-  assert.deepEqual(bodies,['该看盘了',undefined,undefined,undefined]); assert.deepEqual(native.map(n=>[n.id,n.sessionId,n.body]),[['first','chat','该看盘了']])
+  assert.deepEqual(bodies,Array(4).fill(common.name)); assert.deepEqual(native.map(n=>[n.id,n.sessionId,n.body]),[['first','chat',common.name]])
   for(const i of [2,0,1,3]) actions[i]!()
   assert.deepEqual(routes,['/schedules/plan-b?run=third','/schedules/plan-a?run=first','/schedules/plan-a?run=second','/schedules?tab=runs'])
 })
