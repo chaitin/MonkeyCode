@@ -12,6 +12,7 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type ViewProps,
 } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { SheetHeightContext, useReportSheetHeight } from '../ui/sheet-height';
@@ -19,6 +20,38 @@ import { NATIVE_SHEET_TOP_INSET } from '../ui/sheet-geometry';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { SheetCloseButton } from './SheetControls';
+
+type SheetHeaderProps = {
+  title: string;
+  description: string;
+  descriptionLines?: number;
+  descriptionVariant?: 'body' | 'section';
+  compactPath?: boolean;
+  testID: string;
+  closeTestID: string;
+  onClose(): void;
+  onLayout?: ViewProps['onLayout'];
+};
+
+export function SheetHeader({ title, description, descriptionLines, descriptionVariant, compactPath,
+  testID, closeTestID, onClose, onLayout }: SheetHeaderProps) {
+  const styles = useStyles(makeStyles);
+  return (
+    <View testID={testID} onLayout={onLayout}
+      style={[styles.header, Platform.OS === 'android' && styles.headerAndroidExtra]}>
+      <View style={styles.headerBody}>
+        <Text style={styles.title} numberOfLines={compactPath ? 1 : undefined}>{title}</Text>
+        {description ? (
+          <Text numberOfLines={descriptionLines} ellipsizeMode={compactPath ? 'middle' : 'tail'}
+            style={[styles.description, descriptionVariant === 'section' && styles.descriptionSection]}>
+            {description}
+          </Text>
+        ) : null}
+      </View>
+      <SheetCloseButton onPress={onClose} testID={closeTestID} />
+    </View>
+  );
+}
 
 export function SheetContent({
   title,
@@ -28,6 +61,7 @@ export function SheetContent({
   bodyInset = 'default',
   scrollToBottomEdge = false,
   compactBottom = false,
+  compactPath = false,
   testID,
   closeTestID,
   onClose,
@@ -43,6 +77,7 @@ export function SheetContent({
   scrollToBottomEdge?: boolean;
   /** 紧凑操作面板：系统底部安全区已足够时，不再叠加内容留白。 */
   compactBottom?: boolean;
+  compactPath?: boolean;
   testID: string;
   closeTestID: string;
   onClose(): void;
@@ -103,29 +138,12 @@ export function SheetContent({
         },
       ]}
     >
-      <View
+      <SheetHeader
         testID={`${testID}-header`}
-        style={[styles.header, androidExtra > 0 && styles.headerAndroidExtra]}
+        title={title} description={description} descriptionLines={descriptionLines}
+        descriptionVariant={descriptionVariant} compactPath={compactPath} closeTestID={closeTestID} onClose={onClose}
         onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}
-      >
-        <View style={styles.headerBody}>
-          <Text style={styles.title}>{title}</Text>
-          {description ? (
-            <Text
-              numberOfLines={descriptionLines}
-              style={[
-                styles.description,
-                descriptionVariant === 'section'
-                  ? styles.descriptionSection
-                  : null,
-              ]}
-            >
-              {description}
-            </Text>
-          ) : null}
-        </View>
-        <SheetCloseButton onPress={onClose} testID={closeTestID} />
-      </View>
+      />
       {/*
         列表必须装在一个裁切的宿主里，不能直接挂在面板下。
 
