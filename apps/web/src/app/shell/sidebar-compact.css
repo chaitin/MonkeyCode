@@ -286,7 +286,9 @@
   }
   .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-rail'] { top: 0; bottom: 0; }
   .group[data-state='expanded'] .app-sidebar .sidebar-brand {
-    padding-left: calc(var(--brand-axis) - 14px - var(--frame-gap));
+    /* 与底部头像对齐：账号区左留白 4px，按钮内再留 8px。 */
+    padding-left: 12px;
+    column-gap: 4px;
     padding-top: 0;
   }
   .group[data-state='expanded'] .app-sidebar .sidebar-brand > img { width: 28px; min-width: 28px; height: 28px; }
