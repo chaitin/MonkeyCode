@@ -17,6 +17,7 @@ FROM feedback_attachments AS a
 JOIN feedbacks AS f ON f.id = a.feedback_id
 WHERE f.id = $1
   AND a.id = $2
+  AND ($3::uuid[] IS NULL OR f.user_id = ANY($3::uuid[]))
   AND f.state NOT IN ('uploading', 'failed')
   AND a.state = 'ready'
 `
@@ -24,10 +25,11 @@ WHERE f.id = $1
 type AttachmentForDownloadParams struct {
 	FeedbackID   string
 	AttachmentID string
+	VisibleUsers []string
 }
 
 func (q *Queries) AttachmentForDownload(ctx context.Context, arg AttachmentForDownloadParams) (FeedbackAttachment, error) {
-	row := q.db.QueryRow(ctx, attachmentForDownload, arg.FeedbackID, arg.AttachmentID)
+	row := q.db.QueryRow(ctx, attachmentForDownload, arg.FeedbackID, arg.AttachmentID, arg.VisibleUsers)
 	var i FeedbackAttachment
 	err := row.Scan(
 		&i.ID,
@@ -509,6 +511,40 @@ type UpdateFeedbackStateParams struct {
 
 func (q *Queries) UpdateFeedbackState(ctx context.Context, arg UpdateFeedbackStateParams) (Feedback, error) {
 	row := q.db.QueryRow(ctx, updateFeedbackState, arg.ID, arg.State)
+	var i Feedback
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Category,
+		&i.Content,
+		&i.Rating,
+		&i.Platform,
+		&i.ClientVersion,
+		&i.State,
+		&i.RequestID,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const visibleFeedbackByID = `-- name: VisibleFeedbackByID :one
+SELECT id, user_id, category, content, rating, platform, client_version,
+       state, request_id, idempotency_key, request_hash, created_at, updated_at
+FROM feedbacks
+WHERE id = $1
+  AND ($2::uuid[] IS NULL OR user_id = ANY($2::uuid[]))
+`
+
+type VisibleFeedbackByIDParams struct {
+	ID           string
+	VisibleUsers []string
+}
+
+func (q *Queries) VisibleFeedbackByID(ctx context.Context, arg VisibleFeedbackByIDParams) (Feedback, error) {
+	row := q.db.QueryRow(ctx, visibleFeedbackByID, arg.ID, arg.VisibleUsers)
 	var i Feedback
 	err := row.Scan(
 		&i.ID,

@@ -21,8 +21,8 @@ import (
 
 func (s *Service) RegisterAdmin(router chi.Router, get memberscope.Get) {
 	get("/feedback", s.list)
-	router.Get("/feedback/{id}", s.detail)
-	router.Get("/feedback/{id}/attachments/{attachmentID}", s.download)
+	get("/feedback/{id}", s.detail)
+	get("/feedback/{id}/attachments/{attachmentID}", s.download)
 	router.Patch("/feedback/{id}", s.patch)
 }
 
@@ -102,8 +102,9 @@ func feedbackFilters(r *http.Request) (string, string, error) {
 	return category, state, nil
 }
 
-func (s *Service) detail(w http.ResponseWriter, r *http.Request) {
-	row, err := sqlc.New(s.pool).FeedbackByID(r.Context(), chi.URLParam(r, "id"))
+func (s *Service) detail(w http.ResponseWriter, r *http.Request, scope memberscope.Scope) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	row, err := sqlc.New(s.pool).VisibleFeedbackByID(r.Context(), sqlc.VisibleFeedbackByIDParams{ID: chi.URLParam(r, "id"), VisibleUsers: scope.IDs()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		resource.Fail(r.Context(), w, resource.NotFound)
 		return
@@ -149,9 +150,9 @@ func (s *Service) patch(w http.ResponseWriter, r *http.Request) {
 	resource.JSON(r.Context(), w, http.StatusOK, out)
 }
 
-func (s *Service) download(w http.ResponseWriter, r *http.Request) {
+func (s *Service) download(w http.ResponseWriter, r *http.Request, scope memberscope.Scope) {
 	row, err := sqlc.New(s.pool).AttachmentForDownload(r.Context(), sqlc.AttachmentForDownloadParams{
-		FeedbackID: chi.URLParam(r, "id"), AttachmentID: chi.URLParam(r, "attachmentID"),
+		FeedbackID: chi.URLParam(r, "id"), AttachmentID: chi.URLParam(r, "attachmentID"), VisibleUsers: scope.IDs(),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		resource.Fail(r.Context(), w, resource.NotFound)

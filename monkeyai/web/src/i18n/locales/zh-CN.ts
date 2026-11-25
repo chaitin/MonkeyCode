@@ -2352,7 +2352,7 @@ export const zhCN = {
         result: "结果",
         operations: "操作",
       },
-      details: "详情",
+      details: "查看",
       categories: {
         model: "模型",
         member: "成员",

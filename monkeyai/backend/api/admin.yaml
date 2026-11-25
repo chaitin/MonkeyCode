@@ -3246,7 +3246,7 @@ paths:
   /api/admin/v1/feedback:
     get:
       summary: 分页查询用户反馈
-      description: 全局管理员可读全量，主管仅可读当前管辖组及下级组的未删除员工数据。按提交人过滤；不包含详情、附件下载或写权限。
+      description: 全局管理员可读全量，主管仅可读当前管辖组及下级组的未删除员工数据。按提交人过滤，详情和附件使用相同的管辖范围。
       parameters:
         - {name: user_id, in: query, schema: {type: string, format: uuid}}
         - name: page
@@ -3280,6 +3280,7 @@ paths:
         schema: {type: string, format: uuid}
     get:
       summary: 读取用户反馈详情
+      description: 全局管理员可查看全部反馈；主管仅可查看管辖范围内员工的反馈。反馈不存在或不在管辖范围内均返回 404。
       responses:
         '200':
           description: 反馈详情
@@ -3293,6 +3294,7 @@ paths:
         '500': {$ref: '#/components/responses/ResourceError500'}
     patch:
       summary: 更新用户反馈状态
+      description: 仅全局管理员可修改。
       requestBody:
         required: true
         content:
@@ -3320,6 +3322,7 @@ paths:
   /api/admin/v1/feedback/{id}/attachments/{attachmentID}:
     get:
       summary: 下载用户反馈图片
+      description: 与父反馈使用相同的读取权限；反馈、附件不存在或不在管辖范围内均返回 404。
       parameters:
         - name: id
           in: path

@@ -13,6 +13,13 @@ SELECT id, user_id, category, content, rating, platform, client_version,
 FROM feedbacks
 WHERE id = $1;
 
+-- name: VisibleFeedbackByID :one
+SELECT id, user_id, category, content, rating, platform, client_version,
+       state, request_id, idempotency_key, request_hash, created_at, updated_at
+FROM feedbacks
+WHERE id = sqlc.arg(id)
+  AND (sqlc.arg(visible_users)::uuid[] IS NULL OR user_id = ANY(sqlc.arg(visible_users)::uuid[]));
+
 -- name: FeedbackByIdempotency :one
 SELECT id, user_id, category, content, rating, platform, client_version,
        state, request_id, idempotency_key, request_hash, created_at, updated_at
@@ -57,6 +64,7 @@ FROM feedback_attachments AS a
 JOIN feedbacks AS f ON f.id = a.feedback_id
 WHERE f.id = sqlc.arg(feedback_id)
   AND a.id = sqlc.arg(attachment_id)
+  AND (sqlc.arg(visible_users)::uuid[] IS NULL OR f.user_id = ANY(sqlc.arg(visible_users)::uuid[]))
   AND f.state NOT IN ('uploading', 'failed')
   AND a.state = 'ready';
 

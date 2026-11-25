@@ -65,9 +65,12 @@ func testScopedReads(t *testing.T, pool *pgxpool.Pool, get func(string, string, 
 	exec("UPDATE group_users SET removed_at=now() WHERE user_id=$1 AND group_id=$2", inside, root)
 	member(extra, inside, false)
 	sessions := map[string]string{}
+	feedbacks := map[string]string{}
+	attachments := map[string]string{}
 	for _, u := range []string{inside, second, outside, removed, deleted, deadMember} {
 		exec("INSERT INTO audits(actor_type,actor_user_id,actor_name,action,category,target_id,request_params,result,occurred_at) VALUES('user',$1,'actor','save','model',$2,jsonb_build_object('note','private-marker'),'success',now())", u, outside)
-		exec("INSERT INTO feedbacks(user_id,category,platform,state,request_hash) VALUES($1,'bug','web','new','sample')", u)
+		feedbacks[u] = id("INSERT INTO feedbacks(user_id,category,platform,state,request_hash) VALUES($1,'bug','web','new','sample') RETURNING id", u)
+		attachments[u] = id("INSERT INTO feedback_attachments(feedback_id,object_key,mime_type,byte_size,width,height,sha256,state) VALUES($1,'test-image','image/png',1,1,1,repeat('0',64),'ready') RETURNING id", feedbacks[u])
 		exec("WITH a AS (INSERT INTO credit_accounts(user_id,period_start_at,period_end_at,last_refreshed_at) VALUES($1,now(),now()+interval '1 day',now()) RETURNING id,user_id) INSERT INTO credit_ledger_entries(account_id,user_id,item_name,entry_type,category,credit_delta,balance_after,occurred_at) SELECT id,user_id,'scope','charge','model',-1,0,now() FROM a", u)
 		exec("INSERT INTO endpoints(user_id,machine_id,device_name,platform,os_version,arch,client_version,protocol_version) VALUES($1,gen_random_uuid(),'scope','linux','1','amd64','1',1)", u)
 		s := id("INSERT INTO sessions(owner_user_id,title,session_type,client_type,client_name,started_at,last_active_at,reporting_enabled_at) VALUES($1,'scope','conversation','web','test',now()-interval '1 hour',now(),now()) RETURNING id", u)
@@ -273,7 +276,23 @@ func testScopedReads(t *testing.T, pool *pgxpool.Pool, get func(string, string, 
 	if got := owners(call(next, "lead"), "user_id"); len(got) != 1 || got[0] != second && got[0] != inside {
 		t.Fatal(got)
 	}
-	for _, p := range []string{"/feedback/" + random, "/feedback/" + random + "/attachments/" + random, "/billing/reconciliation", "/billing/transactions/" + random, "/statistics/session-reporting/sessions/" + sessions[inside]} {
+	feedbackPath := func(uid string) string { return "/feedback/" + feedbacks[uid] }
+	imagePath := func(uid string) string { return feedbackPath(uid) + "/attachments/" + attachments[uid] }
+	for _, path := range []string{feedbackPath(inside), imagePath(inside)} {
+		get("GET", path, "lead", 200)
+		get("GET", path, "ordinary", 403)
+		get("GET", path, "", 401)
+	}
+	for _, uid := range []string{outside, removed, deleted, deadMember} {
+		get("GET", feedbackPath(uid), "lead", 404)
+		get("GET", imagePath(uid), "lead", 404)
+	}
+	get("GET", feedbackPath(outside), "admin", 200)
+	get("GET", feedbackPath(inside)+"/attachments/"+attachments[outside], "lead", 404)
+	get("GET", "/feedback/"+random, "lead", 404)
+	get("GET", "/feedback/"+random+"/attachments/"+random, "lead", 404)
+	get("PATCH", feedbackPath(inside), "lead", 403)
+	for _, p := range []string{"/billing/reconciliation", "/billing/transactions/" + random, "/statistics/session-reporting/sessions/" + sessions[inside]} {
 		get("GET", p, "lead", 403)
 	}
 	get("PATCH", "/feedback/"+random, "lead", 403)
@@ -320,6 +339,9 @@ func testScopedReads(t *testing.T, pool *pgxpool.Pool, get func(string, string, 
 	exec("UPDATE group_users SET removed_at=now() WHERE group_id=$1 AND user_id=$2", grand, inside)
 	member(grand, outside, false)
 	assertOwners(call("/feedback", "lead"), "user_id", outside, second)
+	get("GET", feedbackPath(inside), "lead", 404)
+	get("GET", imagePath(inside), "lead", 404)
+	get("GET", feedbackPath(outside), "lead", 200)
 	assertOwners(call("/users?scope=managed&id="+inside, "lead"), "id")
 	checkMembers(outside, second)
 	checkModels("lead", 2, 11, 1)

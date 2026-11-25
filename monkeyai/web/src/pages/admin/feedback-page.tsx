@@ -123,6 +123,7 @@ function FeedbackDetails({
   const [revision, setRevision] = useState(0)
   const [saving, setSaving] = useState(false)
   const [nextState, setNextState] = useState<EditableState>("new")
+  const canEditState = useAuth().user?.role === "admin"
   const locale = i18n.resolvedLanguage ?? i18n.language
   const requestKey = `${id}:${revision}`
   const loading = response?.key !== requestKey
@@ -149,7 +150,7 @@ function FeedbackDetails({
   }, [id, requestKey])
 
   async function saveState() {
-    if (!data || !isEditable(data.state) || saving || nextState === data.state)
+    if (!canEditState || !data || !isEditable(data.state) || saving || nextState === data.state)
       return
     setSaving(true)
     setError("")
@@ -266,7 +267,7 @@ function FeedbackDetails({
           </p>
         )}
       </div>
-      {isEditable(data.state) && (
+      {canEditState && isEditable(data.state) && (
         <div className="flex flex-wrap items-end gap-2 border-t pt-4">
           <Select
             items={editableStates.map((value) => ({
@@ -313,7 +314,6 @@ function FeedbackDetails({
 const FEEDBACK_QUERY_KEYS = ["category", "state"] as const
 
 export function FeedbackPage() {
-  const canOpenDetails = useAuth().user?.role === "admin"
   const { i18n, t } = useTranslation()
   const { showToast } = useAppToast()
   const tableQuery = useTableQuery(FEEDBACK_QUERY_KEYS)
@@ -522,7 +522,6 @@ export function FeedbackPage() {
                         <Button
                           size="xs"
                           variant="outline"
-                          disabled={!canOpenDetails}
                           onClick={() => setSelectedId(item.id)}
                         >
                           {t("pages.feedback.view")}
@@ -576,12 +575,12 @@ export function FeedbackPage() {
         </CardContent>
       </Card>
       <Dialog
-        open={canOpenDetails && selectedId !== null}
+        open={selectedId !== null}
         onOpenChange={(open) => {
           if (!open) setSelectedId(null)
         }}
       >
-        {canOpenDetails && selectedId && (
+        {selectedId && (
           <DialogContent
             className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
             closeLabel={t("common.close")}

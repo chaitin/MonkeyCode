@@ -235,7 +235,8 @@ function AccountDialogBody({
                           剩余积分
                         </dt>
                         <dd className="min-w-0 break-all text-right tabular-nums">
-                          {displayCredits(data.account.balance)}
+                          {displayCredits(data.account.balance)} /{" "}
+                          {displayCredits(data.account.quota)}
                         </dd>
                       </div>
                     )}
