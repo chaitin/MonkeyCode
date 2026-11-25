@@ -4,6 +4,7 @@
  * 项目与任务共用侧栏的文字和高亮规则，新建会话、置顶与归档项目文件夹、归档展开和添加项目入口同样使用平面圆角矩形高亮，展开项目不因通用按钮样式常驻铺底。
  * 设置中的普通按钮与下拉框使用无硬边浅底，导航选中用中性浅底；形状保留统一方圆矩形，输入框、校验和焦点仍保留边界。强调色只用于操作与状态，外壳、纸面、纹理和用户气泡不染色；已开启开关的滑块使用主色前景色，兼顾预设及自定义浅色。
  * 发送按钮复用共享实心圆形，移除金属外圈，禁用态以较淡主色区分。
+ * 磨砂灰输入框的草稿附件仅用略浅的实色底与输入区分开。
  * 底色页签、素材视图、水印分段和生成方式的选中浮起改由滑板承担，选中按钮本身保持透明；设置弹窗里的页签滑板用平面悬停色。
  * 冰川蓝普通与设计对话输入卡片同步首页的微白底色、4% 黑色细描边和柔和阴影，内层透明，不重复铺底；壁纸仍沿用专用承托样式。
  * [POS]: app 的命名主题覆盖层；工作区圆角仅用于外层面板，工作台内部内容沿用直角；在共享样式后加载，保留画布节点装饰。
@@ -627,6 +628,10 @@
 :root[data-theme='century-blue'] .conversation-composer:not([data-canvas-layout]) .composer-header,
 :root[data-theme='textured-gray'] .conversation-composer:not([data-canvas-layout]) .composer-header{
   padding: 12px 56px 8px 16px;
+}
+
+:root[data-theme='textured-gray'] .composer-header > .composer-attachments > .composer-file.attachment-card {
+  background: var(--emboss-control);
 }
 
 :root[data-theme='century-blue'] .conversation-composer:not([data-new-session]) .composer-footnote,
