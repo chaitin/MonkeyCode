@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from '@monkeyai/ui/components/popover'
+import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import type { ScheduleAttachment, Occurrence, Plan, PlanSlot } from '@/features/schedules/data'
 import { runStatus } from '@/features/schedules/data'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
@@ -106,7 +106,7 @@ function tabTitle(title: string) {
   let label = '', length = 0
   for (const {segment} of graphemes.segment(title.trim())) {
     label += segment
-    if (++length === 4) break
+    if (++length === 3) break
   }
   return label
 }
@@ -142,32 +142,21 @@ function WeekCard({item,nextTop,open,menu,clock}: ItemActions & {item:DayEntry;n
     {attachment && <CardFile file={attachment}/>}
   </article></div>
 }
-function WeekFolder({items,open,menu,clock}:ItemActions & {items:DayEntry[]}) {
+function WeekFolder({items,open,clock}:ItemActions & {items:DayEntry[]}) {
   const {t}=useTranslation(), first=items[0]!, last=items[items.length-1]!
   const range=first.top===last.top ? clock(first.date) : clock(first.date)+'–'+clock(last.date)
   const count=t('schedule.groupCount',{count:items.length})
   return <div className="sw-list-wrap sw-file" style={{maxHeight:folderHeight}}>
-      <Popover>
-      <PopoverTrigger className="sw-list-head sw-folder" aria-label={count+' · '+range}>
+      <div className="sw-list-head sw-folder" title={range}>
         <strong>{count}</strong><small>{range}</small>
-      </PopoverTrigger>
-      <div className="sw-list-rows" role="group" aria-label={count}>
+      </div>
+      <div className="sw-list-rows" role="group" aria-label={count+' · '+range}>
         {items.map(item => <div className="sw-index-row" key={item.key}>
           <button type="button" className="sw-list-row" tabIndex={-1} onClick={()=>open(item)} title={[item.title,clock(item.date),item.status && t('schedule.'+item.status)].filter(Boolean).join(' · ')}><SlotMark status={item.status}/><span className="sw-row-title">{item.title}</span><time dateTime={item.date.toISOString()}>{clock(item.date)}</time></button>
           <button type="button" className="sw-file-tab" data-plan-color={item.color || undefined} style={tabStyle(item.color)}
             title={item.title+' · '+clock(item.date)} aria-label={item.title+' · '+clock(item.date)} onClick={()=>open(item)}>{tabTitle(item.title)}</button>
         </div>)}
       </div>
-      <PopoverContent align="start" sideOffset={6} className="sw-folder-panel">
-        <header><PopoverTitle className="sw-folder-time">{range}</PopoverTitle><PopoverClose aria-label={t('schedule.closeGroup')}>×</PopoverClose></header>
-        <ol>{items.map(item=>(
-          <li key={item.key}>
-            <button type="button" className="sw-entry" onClick={()=>open(item)} aria-label={[item.title,clock(item.date),item.status && t('schedule.'+item.status)].filter(Boolean).join(' · ')}><SlotMark status={item.status}/><strong>{item.title}</strong>{item.series && <small>{t('schedule.daySlots',{count:item.series.length})}</small>}</button>
-            {menu?.(item.plan)}
-          </li>
-        ))}</ol>
-      </PopoverContent>
-      </Popover>
     </div>
 }
 
@@ -217,7 +206,7 @@ export function WeekBoard({day,choose,plans,events,query,open,openPlan,menu,focu
         return <div key={+d} className="sw-day" data-selected={+d===+day||undefined}>
           {+d===+day && !groups.length && firstTaskDay && <p className="sw-empty-day">{t('schedule.emptyDay')} <button onClick={()=>choose(firstTaskDay)}>{t('schedule.goToTaskDay')}</button></p>}
           {groups.map(({top,items},i)=><div className="sw-slot" key={items[0]!.key} style={{top}}>
-            {items.length>1 ? <WeekFolder items={items} open={openItem} menu={menu} clock={clock}/> : <WeekCard item={items[0]!} nextTop={groups[i+1]?.top ?? Infinity} open={openItem} menu={menu} clock={clock}/>}
+            {items.length>1 ? <WeekFolder items={items} open={openItem} clock={clock}/> : <WeekCard item={items[0]!} nextTop={groups[i+1]?.top ?? Infinity} open={openItem} menu={menu} clock={clock}/>}
           </div>)}
         </div>
       })}

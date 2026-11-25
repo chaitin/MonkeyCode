@@ -4,7 +4,7 @@ import {act, createElement as h} from 'react'
 import {createMarkdownDom} from './helpers/markdown-dom.ts'
 import {createSourceLoader, fakeTranslation} from './helpers/load-source.ts'
 
-test('间隔计划按日收成一张卡，单卡、右签和分组入口都直达该计划的运行记录', async t=>{
+test('间隔计划按日收成一张卡，单卡和右签都直达该计划的运行记录', async t=>{
   const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client')
   const root=createRoot(document.body.appendChild(document.createElement('div')))
   t.after(async()=>{await act(()=>root.unmount());dom.close()})
@@ -33,8 +33,8 @@ test('间隔计划按日收成一张卡，单卡、右签和分组入口都直�
   await act(()=>intervalRow.querySelector<HTMLButtonElement>('.sw-file-tab')!.click())
   assert.deepEqual(openedPlans,['a','a','a'])
   await act(()=>dailyRow.querySelector<HTMLButtonElement>('.sw-list-row')!.click());assert.deepEqual(opened,[{plan:'b',due:first,runId:undefined}])
-  const folder=column.querySelector<HTMLButtonElement>('.sw-folder')!
+  const folder=column.querySelector<HTMLElement>('.sw-folder')!
   await act(()=>folder.click())
-  const entry=[...document.querySelectorAll<HTMLButtonElement>('.sw-entry')].find(b=>b.textContent?.includes('count=90'))!
-  await act(()=>entry.click());assert.deepEqual(openedPlans,['a','a','a','a']);assert.equal(document.querySelector('.sw-run-entry'),null)
+  assert.equal(folder.matches('button, [role=button], [tabindex]'),false)
+  assert.equal(document.querySelector('.sw-folder-panel'),null);assert.deepEqual(openedPlans,['a','a','a'])
 })

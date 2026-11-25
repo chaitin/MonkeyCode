@@ -36,12 +36,12 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
   function render(){root.render(createElement(SchedulesPage))}
   const btn = (label:string, scope:Element = document.body) => [...scope.querySelectorAll('button')].find(b=>b.textContent===label)!
   await act(render)
-  const rows = () => document.querySelectorAll('.sw-folder-panel li')
+  const rows = () => document.querySelectorAll('.sw-index-row')
   assert.equal(rows().length,3)
   assert.equal(btn('schedule.removeRun'),undefined)
   assert.doesNotMatch(document.querySelector('.sw-board')!.textContent!,/临时执行|schedule.failed/)
   assert.doesNotMatch(document.querySelector('.sw-board')!.textContent!,/昨天的归档计划/)
-  await act(()=>rows()[1]!.querySelector<HTMLButtonElement>('.sw-entry')!.click())
+  await act(()=>rows()[1]!.querySelector<HTMLButtonElement>('.sw-list-row')!.click())
   assert.equal(routes.at(-1),'/schedules/old?due='+at(25)+'&run=run-25')
   assert.equal(document.querySelector('.sd-heading h1')?.textContent,plan.name)
   assert.match(document.querySelector('.schedule-outcome')!.textContent!,/schedule.failed/)
@@ -60,7 +60,7 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
   assert.equal(btn('schedule.removeRun',history()[0]!),undefined)
   planId=undefined;q=new URLSearchParams('day=2026-11-23');await act(render)
   assert.equal(rows().length,3)
-  await act(()=>rows()[1]!.querySelector<HTMLButtonElement>('.sw-entry')!.click())
+  await act(()=>rows()[1]!.querySelector<HTMLButtonElement>('.sw-list-row')!.click())
   assert.equal(routes.at(-1),'/schedules/old?due='+at(25))
   planId=undefined;q=new URLSearchParams('tab=runs');await act(render)
   assert.equal(history().length,2);assert.equal(btn('schedule.removeRun'),undefined)

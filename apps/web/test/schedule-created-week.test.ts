@@ -61,8 +61,8 @@ test('11 月 23 日九点的两条历史计划仍在同一任务夹，不标为�
   const opens:unknown[]=[]
   await act(()=>root.render(h(WeekBoard,{day,now:new Date(2026,10,23,20),plans,events,query:'',open:(e:unknown)=>opens.push(e),choose(){}})))
   const dayColumn=document.querySelector('.sw-day[data-selected]')!
-  assert.match(dayColumn.querySelector('.sw-folder')!.getAttribute('aria-label')!,/count=2 · 09:00/)
-  const entries=dayColumn.querySelectorAll<HTMLButtonElement>('.sw-entry')
-  assert.deepEqual([...entries].map(e=>e.textContent),plans.map(p=>p.name))
+  assert.match(dayColumn.querySelector('.sw-list-rows')!.getAttribute('aria-label')!,/count=2 · 09:00/)
+  const entries=dayColumn.querySelectorAll<HTMLButtonElement>('.sw-index-row .sw-list-row')
+  assert.deepEqual([...entries].map(e=>e.querySelector('.sw-row-title')?.textContent),plans.map(p=>p.name))
   await act(()=>entries[0]!.click()); assert.deepEqual(opens,[{plan:plans[0]!.id,due,runId:undefined}])
 })
