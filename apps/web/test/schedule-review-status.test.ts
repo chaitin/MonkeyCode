@@ -11,8 +11,8 @@ test('运行状态区分会话中断和启动前取消，不将未确认的结�
     ['schedule_requirements_unmet','failed'], ['engine_timeout','failed'], ['', 'failed'],
   ]) assert.equal(runStatus({status:'failed',detail}),label)
   assert.equal(runStatus({status:'completed',detail:'schedule_verification_missing'}),'completed')
-  for(const status of ['queued','missed','skipped','cancelled']) assert.equal(runStatus({status}),'notRun')
-  for(const status of ['unknown','reviewed']) assert.equal(runStatus({status}),'failed')
+  for(const status of ['missed','skipped','cancelled']) assert.equal(runStatus({status}),'notRun')
+  for(const status of ['unknown','reviewed','queued','waiting']) assert.equal(runStatus({status}),status)
   assert.equal(runStatus({status:'running',session:''}),'running')
   assert.equal(runStatus({status:'interrupted'}),'runInterrupted')
 })

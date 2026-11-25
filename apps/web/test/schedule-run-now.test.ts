@@ -4,46 +4,63 @@ import { act, createElement, type ReactNode } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
-test('立即运行按本轮回执显示状态，聊天列表为空也能打开已就绪的会话', async t => {
+test('立即运行只打开本次对话，启动失败或主动离开时不跳转', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   t.after(async () => { await act(() => root.unmount()); dom.close() })
   const run = { id: 'run', plan: 'plan', name: '提醒我下班', due: 1, started: 1, status: 'running', session: '', manual: true }
   const plan = { id: 'plan', name: run.name, prompt: run.name }
-  const notifications: string[] = [], routes: string[] = []
-  let finish!: (value: object) => void
+  const selectedPlan = plan.id, history = [{...run,status:'unknown'}]
+  const routes: string[] = [], notifications: string[] = [], requests: string[] = []
+  let finish!: (value: object) => void, locationKey = 'detail'
+  const rows = [{...run,id:'queued',session:'queued-chat'}]
   const acp = { supportsScheduleCalendar: () => true, supportsPlanFields: () => true }
   const dataLoader = createSourceLoader({ '@/services/acp': acp })
   const data = dataLoader.load(dataLoader.source('features/schedules/data.ts'))
   const loader = createSourceLoader({
     '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ open: true, isMobile: false }) },
-    'react-router': { useNavigate: () => (url: string) => routes.push(url), useParams: () => ({planId:'plan'}), useSearchParams: () => [new URLSearchParams('run=run')], useLocation: () => ({}) },
+    'react-router': { useNavigate: () => (url: string) => routes.push(url), useParams: () => ({planId:selectedPlan}), useSearchParams: () => [new URLSearchParams('run=run')], useLocation: () => ({key:locationKey}) },
     'react-i18next': fakeTranslation(), 'sonner': { toast: (s: string) => notifications.push(s) },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: () => null },
     '@monkeyai/ui/components/dialog': { Dialog: ({children}: {children?: ReactNode}) => createElement('div', {}, children), DialogContent: ({children}: {children?: ReactNode}) => createElement('div', {className:'schedule-detail-dialog'}, children), DialogTitle: 'h1' },
     './ScheduleEditor': {}, '@/services/acp': acp,
     '@/features/sessions/store': { useSessions: (select: (s: object) => unknown) => select({ sessions: [], ready: true, notificationScope: {accountId:'a',serverUrl:'s'} }) },
-    '@/features/schedules/data': { ...data, useScheduleData: () => ({ data: {plans:[plan],runs:[run]}, supported:true, refresh: async () => {} }), scheduleRequest: () => new Promise<object>(resolve => { finish = resolve }) },
+    '@/features/schedules/data': { ...data, useScheduleData: () => ({ data: {plans:[plan,{...plan,id:'other'}],runs:history}, supported:true, refresh: async () => {} }), scheduleRequest: (name: string, params: Record<string,string>) => {
+      if (name === 'runs') return Promise.resolve(rows)
+      assert.equal(name, 'run')
+      requests.push(params.requestId!)
+      return new Promise<object>(resolve => { finish = resolve })
+    } },
   })
   const { SchedulesPage } = loader.load(loader.source('pages/SchedulesPage.tsx'))
   const render = () => act(() => root.render(createElement(SchedulesPage)))
   await render()
   const button = () => document.querySelector<HTMLButtonElement>('.schedule-detail-dialog .schedule-create')!
-  const outcome = () => document.querySelector('.sd-last-run')!
-  assert.equal(outcome().querySelector('b')?.textContent, 'schedule.running')
-  assert.equal(document.querySelector('.schedule-outcome'), null)
-  for (const [receipt, expected] of [[run,'schedule.running'], [{...run, status:'queued'},'schedule.notRun'], [{...run,session:'chat'},'schedule.running'], [{},'schedule.runConfirmed']] as const) {
+  const click = async () => {
+    assert.equal(button().textContent, 'schedule.run')
+    assert.equal(button().disabled, false)
     await act(() => button().click())
-    assert.equal(button().disabled, true)
-    assert.equal(button().textContent, 'schedule.starting')
-    await act(() => finish(receipt))
-    assert.ok(notifications.at(-1)?.includes(expected))
+    assert.equal(document.querySelector('.schedule-confirm'), null)
   }
-  run.session = 'chat'
+  await click()
+  const first = finish
+  await click()
+  await act(() => finish({...run, session:'second'}))
+  await act(() => first({...run, session:'first'}))
+  assert.deepEqual(routes, ['/sessions/second?schedule=plan&run=run'])
+  assert.equal(new Set(requests).size, 2)
+  await click()
+  await act(() => finish({...run,id:'queued',status:'queued'}))
+  assert.equal(button().textContent, 'schedule.run')
+  assert.equal(button().disabled, false)
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)) })
+  assert.equal(routes.at(-1), '/sessions/queued-chat?schedule=plan&run=queued')
+  await click()
+  locationKey = 'elsewhere'
   await render()
-  assert.equal(outcome().querySelector('b')?.textContent, 'schedule.running')
-  assert.equal(document.querySelector('.schedule-outcome'), null)
+  await act(() => finish({...run,session:'late'}))
+  assert.equal(routes.length, 2)
 })
 
 test('同名任务的通知打开各自的运行记录，旧版通知仍可查看历史', async t => {
@@ -70,6 +87,7 @@ test('同名任务的通知打开各自的运行记录，旧版通知仍可查�
   const common = {name:'每日提醒',status:'completed'}
   emit({...common,id:'first',plan:'plan-a',session:'chat',body:'该看盘了'}); emit({...common,id:'second',plan:'plan-a'}); emit({...common,id:'third',plan:'plan-b'}); emit({...common,id:'legacy'})
   assert.deepEqual(bodies,Array(4).fill(common.name)); assert.deepEqual(native.map(n=>[n.id,n.sessionId,n.body]),[['first','chat',common.name]])
+  assert.deepEqual(routes, [])
   for(const i of [2,0,1,3]) actions[i]!()
   assert.deepEqual(routes,['/schedules?tab=runs&plan=plan-b','/schedules?tab=runs&plan=plan-a','/schedules?tab=runs&plan=plan-a','/schedules?tab=runs'])
 })

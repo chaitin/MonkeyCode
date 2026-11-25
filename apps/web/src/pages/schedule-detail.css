@@ -59,7 +59,7 @@
 .schedule-detail-dialog .sd-last-run { display: flex; align-items: center; gap: 7px; margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted-foreground); }
 .schedule-detail-dialog .sd-last-run i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted-foreground); flex: none; }
 .schedule-detail-dialog .sd-last-run[data-status='completed'] i { background: #4f9469; }
-.schedule-detail-dialog .sd-last-run:is([data-status='failed'], [data-status='unknown']) i { background: var(--destructive); }
+.schedule-detail-dialog .sd-last-run[data-status='failed'] i { background: var(--destructive); }
 .schedule-detail-dialog .sd-last-run[data-status='running'] i { background: #2563eb; }
 .schedule-detail-dialog .sd-last-run b { font-weight: var(--weight-medium); color: var(--foreground); }
 .schedule-detail-dialog .sd-last-run em { font-style: normal; font-variant-numeric: tabular-nums; }

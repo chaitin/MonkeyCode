@@ -562,8 +562,7 @@
   font-size: 12px;
   color: var(--muted-foreground);
 }
-.schedule-record b[data-status='failed'],
-.schedule-record b[data-status='unknown'] {
+.schedule-record b[data-status='failed'] {
   color: var(--destructive);
 }
 .schedule-menu-danger { color: var(--destructive); }

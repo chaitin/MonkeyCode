@@ -46,7 +46,6 @@ import {
 import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
 import { SchedulePlanCard } from './SchedulePlanCard'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
-import { manualRunKey, ManualRunStorageError, submitManualRun } from '@/features/schedules/manual-run'
 import { useSessions } from '@/features/sessions/store'
 import { host } from '@/services/host'
 import './schedules.css'
@@ -242,12 +241,10 @@ export function SchedulesPage() {
   const [editing, edit] = useState<Plan | null>(null),
     [filter, setFilter] = useState('all'),
     [confirm, setConfirm] = useState<{
-      kind: 'remove' | 'review'
       id: string
-      revision?: number
+      revision: number
     } | null>(null),
     [busy, setBusy] = useState(false),
-    [startingPlan, setStartingPlan] = useState<string | null>(null),
     lock = useRef(false)
   const ready = useSessions((s) => s.ready)
   const runs = data?.runs ?? [],
@@ -256,11 +253,8 @@ export function SchedulesPage() {
     latest=runs.reduce<Run|undefined>((a,b)=>!a||a.due<b.due?b:a,undefined),
     selected=q.has('run') ? runs.find(r=>r.id===q.get('run')) : undefined
   const scope = useSessions((s) => s.notificationScope)
-  const runLabel = (id: string) => {
-    if (startingPlan === id) return t('schedule.starting')
-    try { if (scope && localStorage.getItem(manualRunKey(scope, id))) return t('schedule.confirmRun') } catch { /* 点击时提示无法安全提交。 */ }
-    return t('schedule.run')
-  }
+  const runOrigin = useRef(0)
+  useEffect(() => () => { runOrigin.current++ }, [location.key, scope?.accountId, scope?.serverUrl])
   const openRun = (r: Run) => {
     navigate(recordLink(r), {state:{from:back}})
   }
@@ -278,29 +272,42 @@ export function SchedulesPage() {
     lock.current = true
     setBusy(true)
     try {
-      if (name === 'run') {
-        setStartingPlan(params.id as string)
-        if (!scope) throw new ManualRunStorageError()
-        let storage: Storage
-        try { storage = window.localStorage } catch { throw new ManualRunStorageError() }
-        const {receipt} = await submitManualRun(storage, manualRunKey(scope, params.id as string), requestId => scheduleRequest<Run>('run', { ...params, requestId }))
-        // 旧运行时只确认受理，不据此猜测本轮已经运行或仍在排队。
-        toast(receipt?.status ? t('schedule.doneTitle', {name: receipt.name, status: t('schedule.' + runStatus(receipt))}) : t('schedule.runConfirmed'))
-      } else await scheduleRequest(name, params)
+      await scheduleRequest(name, params)
       setConfirm(null)
       if (name === 'remove' && planId) navigate(back, {replace:true})
       await refresh()
     } catch (e) {
-      toast.error(t(e instanceof ManualRunStorageError ? 'schedule.retryStorage' : scheduleWriteError(e)))
+      toast.error(t(scheduleWriteError(e)))
       await refresh()
     } finally {
       setBusy(false)
-      setStartingPlan(null)
       lock.current = false
     }
   }
-  const runNow = (p: Plan) => {
-    void act('run', { id: p.id })
+  async function runNow(p: Plan) {
+    const origin = ++runOrigin.current
+    try {
+      const receipt = await scheduleRequest<Run>('run', {id:p.id, requestId:crypto.randomUUID()})
+      let run = receipt, delay = 500
+      while (origin === runOrigin.current && run?.id && run.plan === p.id) {
+        if (run.session) { openRun(run); return }
+        if (!['queued','starting','running'].includes(run.status)) {
+          const status = t('schedule.' + runStatus(run))
+          toast(run.detail ? t('schedule.' + run.detail, {defaultValue:status}) : status)
+          break
+        }
+        await new Promise(resolve => window.setTimeout(resolve, delay))
+        if (origin !== runOrigin.current) return
+        delay = Math.min(delay * 2, 4000)
+        const rows = await scheduleRequest<Run[]>('runs', {id:p.id, run:receipt.id})
+        const match = rows.find(r => r.id === receipt.id && r.plan === p.id)
+        if (!match) { toast(t('schedule.runConfirmed')); break }
+        run = match
+      }
+      if (origin === runOrigin.current && !receipt?.id) toast(t('schedule.runConfirmed'))
+    } catch (e) {
+      if (origin === runOrigin.current) toast.error(t(scheduleWriteError(e)))
+    }
   }
   const toggle = (p: Plan) => p.enabled && p.next <= 0 ? (
     <button type="button" className="schedule-adjust-validity" disabled={busy} onClick={() => edit(p)}>
@@ -332,8 +339,8 @@ export function SchedulesPage() {
         <DropdownMenuItem onClick={() => edit(p)}>
           <HugeiconsIcon icon={Edit02Icon} size={15} aria-hidden="true"/>{t('schedule.edit')}
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={busy} onClick={() => runNow(p)}>
-          <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{runLabel(p.id)}
+        <DropdownMenuItem onClick={() => runNow(p)}>
+          <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{t('schedule.run')}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => duplicate(p)}>
           <HugeiconsIcon icon={Copy01Icon} size={15} aria-hidden="true"/>{t('schedule.duplicatePlan')}
@@ -341,7 +348,7 @@ export function SchedulesPage() {
         <DropdownMenuItem
           className="schedule-menu-danger"
           onClick={() =>
-            setConfirm({ kind: 'remove', id: p.id, revision: p.revision })
+            setConfirm({ id: p.id, revision: p.revision })
           }
         >
           <HugeiconsIcon icon={Delete02Icon} size={15} aria-hidden="true"/>{t('schedule.remove')}
@@ -418,8 +425,8 @@ export function SchedulesPage() {
           lastRun={latest}
           onClose={() => navigate(back, {replace:true})}
           controls={plan && <>
-            <button type="button" className="schedule-create schedule-primary" disabled={busy} onClick={() => runNow(plan)}>
-              <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{runLabel(plan.id)}
+            <button type="button" className="schedule-create schedule-primary" onClick={() => runNow(plan)}>
+              <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{t('schedule.run')}
             </button>
             {menu(plan)}
           </>}
@@ -435,7 +442,7 @@ export function SchedulesPage() {
               <HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true"/><input type="search" aria-label={t('schedule.searchRuns')} placeholder={t('schedule.searchRuns')} value={runQuery} onChange={e => changeQuery({keyword:e.target.value})}/>
             </label>
             {([
-              ['status','allStatuses',status,['running','completed','failed','runInterrupted','notRun']],
+              ['status','allStatuses',status,['queued','running','waiting','completed','failed','unknown','reviewed','runInterrupted','notRun']],
               ['trigger','allTypes',trigger,['scheduled','manual']],
               ['plan','allTasks',runPlan ?? '',Array.from(taskNames.keys())],
             ] as const).map(([key,label,value,options]) => {
@@ -507,40 +514,16 @@ export function SchedulesPage() {
           }}
         >
           <DialogContent className="schedule-confirm-dialog">
-            <DialogTitle>
-              {t(
-                confirm.kind === 'remove'
-                  ? 'schedule.remove'
-                  : 'schedule.review',
-              )}
-            </DialogTitle>
-            <p>
-              {t(
-                confirm.kind === 'remove'
-                  ? 'schedule.confirmDelete'
-                  : 'schedule.confirmReview',
-              )}
-            </p>
+            <DialogTitle>{t('schedule.remove')}</DialogTitle>
+            <p>{t('schedule.confirmDelete')}</p>
             <div className="schedule-confirm">
               <button disabled={busy} onClick={() => setConfirm(null)}>
                 {t('schedule.cancel')}
               </button>
               <button
                 disabled={busy}
-                onClick={() =>
-                  void act(
-                    confirm.kind,
-                    confirm.kind === 'remove'
-                      ? { id: confirm.id, revision: confirm.revision }
-                      : { id: confirm.id },
-                  )
-                }
-              >
-                {t(
-                  confirm.kind === 'remove'
-                    ? 'schedule.remove'
-                    : 'schedule.review',
-                )}
+                onClick={() => void act('remove', {id:confirm.id, revision:confirm.revision})}
+              >{t('schedule.remove')}
               </button>
             </div>
           </DialogContent>

@@ -28,9 +28,8 @@ func TestClaimRecoveryAndIdentity(t *testing.T) {
 	mustOK(t, s.Save(id, 0, testSpec(), false, now))
 	mustOK(t, s.Manual(id, key, now))
 	mustOK(t, s.Manual(id, key, now))
-	if !errors.Is(s.Manual(id, uuid.NewString(), now), Conflict) {
-		t.Fatal("overlap")
-	}
+	second := uuid.NewString()
+	mustOK(t, s.Manual(id, second, now))
 	var wg sync.WaitGroup
 	out := make(chan Run, 8)
 	for i := 0; i < 8; i++ {
@@ -60,13 +59,14 @@ func TestClaimRecoveryAndIdentity(t *testing.T) {
 	defer s.Close()
 	runs, e := s.Runs(id)
 	mustOK(t, e)
-	if len(runs) != 1 || runs[0].Session != "previous" || runs[0].Status != "unknown" {
+	if len(runs) != 2 || runs[1].Session != "previous" || runs[1].Status != "unknown" {
 		t.Fatal(runs)
 	}
-	if !errors.Is(s.Manual(id, uuid.NewString(), now), Conflict) {
-		t.Fatal("replayed uncertain execution")
+	r, e := s.Claim(context.Background(), now)
+	mustOK(t, e)
+	if r.ID != second {
+		t.Fatal(r)
 	}
-	mustOK(t, s.Review(key))
 	if _, e = s.Claim(context.Background(), now); !errors.Is(e, sql.ErrNoRows) {
 		t.Fatal(e)
 	}

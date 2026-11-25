@@ -189,7 +189,7 @@ func Open(dir, owner string) (*Store, error) {
 	if err = db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return fail(err)
 	}
-	if v > 1 {
+	if v > 2 {
 		return fail(errors.New("schedule_version_unsupported"))
 	}
 	tx, err := db.Begin()
@@ -197,7 +197,10 @@ func Open(dir, owner string) (*Store, error) {
 		return fail(err)
 	}
 	defer tx.Rollback()
-	_, err = tx.Exec(`CREATE TABLE IF NOT EXISTS identity(owner TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,spec TEXT NOT NULL,revision INTEGER NOT NULL,enabled INTEGER NOT NULL,next INTEGER NOT NULL,deleted INTEGER DEFAULT 0); CREATE INDEX IF NOT EXISTS due ON plans(enabled,deleted,next); CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,plan TEXT NOT NULL REFERENCES plans(id),spec TEXT NOT NULL,due INTEGER NOT NULL,started INTEGER DEFAULT 0,status TEXT NOT NULL,session TEXT DEFAULT '',detail TEXT DEFAULT '',manual INTEGER NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS occurrence ON runs(plan,due) WHERE manual=0; CREATE UNIQUE INDEX IF NOT EXISTS active ON runs(plan) WHERE status IN ('queued','running','unknown'); CREATE INDEX IF NOT EXISTS recent ON runs(plan,due DESC); PRAGMA user_version=1`)
+	_, err = tx.Exec(`CREATE TABLE IF NOT EXISTS identity(owner TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,spec TEXT NOT NULL,revision INTEGER NOT NULL,enabled INTEGER NOT NULL,next INTEGER NOT NULL,deleted INTEGER DEFAULT 0); CREATE INDEX IF NOT EXISTS due ON plans(enabled,deleted,next); CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,plan TEXT NOT NULL REFERENCES plans(id),spec TEXT NOT NULL,due INTEGER NOT NULL,started INTEGER DEFAULT 0,status TEXT NOT NULL,session TEXT DEFAULT '',detail TEXT DEFAULT '',manual INTEGER NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS occurrence ON runs(plan,due) WHERE manual=0; CREATE INDEX IF NOT EXISTS recent ON runs(plan,due DESC)`)
+	if err == nil && v < 2 {
+		_, err = tx.Exec("DROP INDEX IF EXISTS active; CREATE UNIQUE INDEX executing ON runs(plan) WHERE status='running'; PRAGMA user_version=2")
+	}
 	if err == nil {
 		var o string
 		err = tx.QueryRow("SELECT owner FROM identity LIMIT 1").Scan(&o)
@@ -399,10 +402,7 @@ func run(row scanner, extra ...any) (Run, error) {
 	return v, err
 }
 func (s *Store) Runs(id string) ([]Run, error) {
-	// 未核查的轮次是解除防重的唯一入口，不能被历史窗口截掉。
-	rows, err := s.db.Query(`WITH recent AS (SELECT rowid FROM runs WHERE (?1='' OR plan=?1) AND NOT `+removedRun+` ORDER BY due DESC,rowid DESC LIMIT 100),
-		visible AS (SELECT rowid FROM recent UNION SELECT rowid FROM runs WHERE status='unknown' AND (?1='' OR plan=?1))
-		SELECT `+runCols+` FROM runs WHERE rowid IN (SELECT rowid FROM visible) ORDER BY (status='unknown') DESC,due DESC,rowid DESC`, id)
+	rows, err := s.db.Query(`SELECT `+runCols+` FROM runs WHERE (?1='' OR plan=?1) AND NOT `+removedRun+` ORDER BY due DESC,rowid DESC LIMIT 100`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -534,7 +534,8 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 			err = terminalChanges(tx, &terminal, "UPDATE runs SET status='missed',detail='offline',spec=json_set(spec,'$.missedCount',1) WHERE plan=? AND manual=0 AND status='queued' AND due<?", p.ID, due.UnixMilli())
 		}
 		if err == nil && eligible {
-			err = tx.QueryRow("SELECT count(*) FROM runs WHERE plan=? AND status IN ('queued','running','unknown')", p.ID).Scan(&active)
+			err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM runs r WHERE plan=? AND (status IN ('queued','running') OR
+				(status='unknown' AND NOT EXISTS(SELECT 1 FROM runs m WHERE m.plan=r.plan AND m.manual=1 AND m.rowid>r.rowid))))`, p.ID).Scan(&active)
 		}
 		if err == nil && eligible {
 			const insert = "INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual) VALUES(?,?,?,?,?,0)"
@@ -567,7 +568,8 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (Run, error) {
 		}
 		r, err := run(tx.QueryRowContext(ctx, `UPDATE runs SET status='running',started=?1 WHERE id=(SELECT id FROM runs WHERE status='queued'
 		AND (manual=1 OR NOT EXISTS (SELECT 1 FROM plans WHERE plans.id=runs.plan AND plans.next>runs.due AND plans.next<=?1))
-		ORDER BY due LIMIT 1) AND status='queued' RETURNING `+runCols, now.UnixMilli()))
+			AND NOT EXISTS (SELECT 1 FROM runs executing WHERE executing.plan=runs.plan AND executing.status='running')
+		ORDER BY due,rowid LIMIT 1) AND status='queued' RETURNING `+runCols, now.UnixMilli()))
 		if err != nil {
 			tx.Rollback()
 			return Run{}, err

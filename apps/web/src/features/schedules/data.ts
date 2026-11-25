@@ -53,9 +53,10 @@ export interface Run {
 export function runStatus(r: Pick<Run, 'status'>) {
   switch (r.status) {
     case 'completed': return 'completed'
+    case 'unknown': case 'reviewed': case 'queued': case 'waiting': return r.status
     case 'interrupted': return 'runInterrupted'
     case 'running': case 'starting': return 'running'
-    case 'queued': case 'missed': case 'cancelled': case 'skipped': return 'notRun'
+    case 'missed': case 'cancelled': case 'skipped': return 'notRun'
     default: return 'failed' // 未确认或已人工核查不等于成功。
   }
 }

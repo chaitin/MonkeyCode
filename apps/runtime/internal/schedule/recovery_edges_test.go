@@ -1,7 +1,6 @@
 package schedule
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -71,14 +70,16 @@ func TestUnreviewedRunRemainsAccessibleOutsideHistory(t *testing.T) {
 	for _, filter := range []string{"", id} {
 		rows, e := s.Runs(filter)
 		mustOK(t, e)
-		if len(rows) != 101 || rows[0].ID != key || rows[0].Status != "unknown" {
-			t.Fatal("hidden blocker", len(rows), rows[0])
+		if len(rows) != 100 || rows[0].Status != "skipped" {
+			t.Fatal("unexpected history order", len(rows))
 		}
 	}
-	if !errors.Is(s.Manual(id, uuid.NewString(), start), Conflict) {
-		t.Fatal("review bypassed")
+	mustOK(t, s.Manual(id, uuid.NewString(), start))
+	old, e := s.RunByID(id, key)
+	mustOK(t, e)
+	if old.Status != "unknown" {
+		t.Fatal(old)
 	}
-	mustOK(t, s.Review(key))
 	rows, e := s.Runs(id)
 	mustOK(t, e)
 	if len(rows) != 100 || rows[0].Status != "skipped" {
