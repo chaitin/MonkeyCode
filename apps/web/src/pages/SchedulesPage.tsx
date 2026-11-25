@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -9,6 +9,10 @@ import {
   Clock01Icon,
   Add01Icon,
   PlayIcon,
+  Copy01Icon,
+  Delete02Icon,
+  Edit02Icon,
+  Cancel01Icon,
 } from '@hugeicons/core-free-icons'
 import {
   DropdownMenuItem,
@@ -22,13 +26,14 @@ import { ScheduleEditor } from './ScheduleEditor'
 import { ScheduleRunPicker } from './ScheduleRunPicker'
 import { ruleText } from '@/features/schedules/rule-text'
 import { ScheduleDetail } from './ScheduleDetail'
-import { ScheduleActionsMenu, useRunRemoval } from './ScheduleRunActions'
+import { ScheduleActionsMenu } from './ScheduleRunActions'
 import {
   blankPlan,
   useScheduleData,
   scheduleRequest,
   scheduleWriteError,
   dateText,
+  nextRunText,
   runLink,
   runStatus,
   runDetailLink,
@@ -43,14 +48,7 @@ import { useSessions } from '@/features/sessions/store'
 import { host } from '@/services/host'
 import './schedules.css'
 
-function cardDateText(next: number, lang: string, zone: string) {
-  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone || undefined, dateStyle: 'short' })
-  // Compare calendar dates in the plan's zone, not elapsed hours across DST.
-  const days = (Date.parse(day.format(next)) - Date.parse(day.format(Date.now()))) / 86_400_000
-  if (days !== 0 && days !== 1) return dateText(next, lang, zone || undefined)
-  const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(days, 'day')
-  return relative + ' ' + new Date(next).toLocaleTimeString(lang, { timeZone: zone || undefined, hour: '2-digit', minute: '2-digit', hour12: false })
-}
+function listLocation(state: unknown) {const from=(state as {from?:unknown}|null)?.from;return typeof from==='string' && (from==='/schedules'||from.startsWith('/schedules?'))?from:'/schedules'}
 
 export function ScheduleNotifications() {
   const { t } = useTranslation(),
@@ -76,7 +74,7 @@ export function ScheduleNotifications() {
             action: {
               label: t('schedule.open'),
               onClick: () => n.plan && n.id
-                ? navigate(runDetailLink({plan:n.plan, id:n.id}), {state:{from:'/schedules?tab=runs'}})
+                ? navigate('/schedules?tab=runs&plan=' + encodeURIComponent(n.plan))
                 : navigate('/schedules?tab=runs'),
             },
           },
@@ -89,13 +87,9 @@ export function ScheduleNotifications() {
 function RecordList({
   runs,
   open,
-  onRemove,
-  selected,
 }: {
   runs: Run[]
   open: (r: Run) => void
-  onRemove?: (r: Run) => void
-  selected?: string | null
 }) {
   const { t, i18n } = useTranslation()
   return (
@@ -107,7 +101,6 @@ function RecordList({
         <div className="schedule-record-row" key={r.id}>
         <button
           className="schedule-record"
-          aria-current={selected === r.id ? 'true' : undefined}
           onClick={() => open(r)}
         >
           <span>
@@ -119,7 +112,6 @@ function RecordList({
           </span>
           {badge}
         </button>
-        {onRemove && <ScheduleActionsMenu name={r.name} run={r} onRemove={onRemove}/>}
         </div>
         )
       })}
@@ -144,8 +136,6 @@ export function ScheduleRunMenu({ plan, sessionId }: { plan: string; sessionId: 
       onSelect={r => navigate(recordLink(r), {state:{from:back}})}
       onDetails={() => navigate('/schedules/' + encodeURIComponent(plan), {state:{from:back}})} />
 }
-
-function listLocation(state: unknown) {const from=(state as {from?:unknown}|null)?.from;return typeof from==='string' && (from==='/schedules'||from.startsWith('/schedules?'))?from:'/schedules'}
 
 function ScheduleTabs() {
   const { t } = useTranslation(), navigate = useNavigate(), location = useLocation()
@@ -189,10 +179,10 @@ export function SchedulesPage() {
   const [preferredLayout, setPreferredLayout] = useState(readLayout)
   // 带日期的旧周历链接仍定位到当天，不改写用户偏好。
   const layout = q.get('layout') ?? (q.has('day') ? 'week' : preferredLayout)
-  const history=q.get('tab')==='runs', calendarAvailable=supportsScheduleCalendar(), weekMode=!planId&&!history&&layout==='week'&&calendarAvailable,
+  const history=q.get('tab')==='runs', runPlan=history ? q.get('plan') : null, calendarAvailable=supportsScheduleCalendar(), weekMode=!planId&&!history&&layout==='week'&&calendarAvailable,
     day=fromDateKey(q.get('day')), start=weekStart(day),
-    { data, error, supported, refresh } = useScheduleData(planId ? {kind:'detail',plan:planId,exact:q.get('run')}
-      : weekMode ? {kind:'week',start:+start,end:+localDay(start,7)} : {kind:history?'history':'cards'})
+    { data, error, supported, refresh } = useScheduleData(planId ? {kind:'plan',plan:planId,exact:q.get('run')}
+      : weekMode ? {kind:'week',start:+start,end:+localDay(start,7)} : history ? {kind:'history',plan:runPlan ?? undefined} : {kind:'cards'})
   const [search,setSearch]=useState('');const changeQuery=(values:Record<string,string>)=>setQ(prev=>{const n=new URLSearchParams(prev);for(const [k,v] of Object.entries(values)){if(v)n.set(k,v);else n.delete(k)}return n},{replace:true})
   const [createdId, setCreatedId] = useState('')
   function switchLayout() {
@@ -219,10 +209,6 @@ export function SchedulesPage() {
     }, {replace: true})
   }, [weekMode, createdId, data, setQ, t, i18n.language])
   const back=planId?listLocation(location.state):location.pathname+location.search
-  const removal = useRunRemoval(refresh, r => {if (planId && r.id === q.get('run')) {
-    if (!data?.plans.some(p=>p.id===planId)) navigate(back,{replace:true})
-    else setQ(prev=>{const next=new URLSearchParams(prev);next.delete('run');return next},{replace:true,state:location.state})
-  }})
   const [editing, edit] = useState<Plan | null>(null),
     [filter, setFilter] = useState('all'),
     [confirm, setConfirm] = useState<{
@@ -251,6 +237,12 @@ export function SchedulesPage() {
   const openPlan = (p: Plan) => {
     navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
   }
+  const openRecords = (p: Plan) => {
+    navigate('/schedules?tab=runs&plan=' + encodeURIComponent(p.id))
+  }
+  const duplicate = (p: Plan) => {
+    edit({ ...p, id: crypto.randomUUID(), revision: 0, enabled: false, next: 0, name: p.name + ' · ' + t('schedule.duplicatePlan') })
+  }
   async function act(name: string, params: Record<string, unknown>) {
     if (lock.current) return
     lock.current = true
@@ -266,7 +258,7 @@ export function SchedulesPage() {
         toast(receipt?.status ? t('schedule.doneTitle', {name: receipt.name, status: t('schedule.' + runStatus(receipt))}) : t('schedule.runConfirmed'))
       } else await scheduleRequest(name, params)
       setConfirm(null)
-      if (name === 'remove' && planId) navigate('/schedules')
+      if (name === 'remove' && planId) navigate(back, {replace:true})
       await refresh()
     } catch (e) {
       toast.error(t(e instanceof ManualRunStorageError ? 'schedule.retryStorage' : scheduleWriteError(e)))
@@ -302,20 +294,25 @@ export function SchedulesPage() {
       }
     />
   )
-  const menu = (p: Plan) => (
+  const menu = (p: Plan, extra?: ReactNode) => (
     <ScheduleActionsMenu name={p.name}>
+        {extra}
         <DropdownMenuItem onClick={() => edit(p)}>
-          {t('schedule.edit')}
+          <HugeiconsIcon icon={Edit02Icon} size={15} aria-hidden="true"/>{t('schedule.edit')}
         </DropdownMenuItem>
         <DropdownMenuItem disabled={busy} onClick={() => runNow(p)}>
-          {runLabel(p.id)}
+          <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{runLabel(p.id)}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => duplicate(p)}>
+          <HugeiconsIcon icon={Copy01Icon} size={15} aria-hidden="true"/>{t('schedule.duplicatePlan')}
         </DropdownMenuItem>
         <DropdownMenuItem
+          className="schedule-menu-danger"
           onClick={() =>
             setConfirm({ kind: 'remove', id: p.id, revision: p.revision })
           }
         >
-          {t('schedule.remove')}
+          <HugeiconsIcon icon={Delete02Icon} size={15} aria-hidden="true"/>{t('schedule.remove')}
         </DropdownMenuItem>
     </ScheduleActionsMenu>
   )
@@ -326,7 +323,7 @@ export function SchedulesPage() {
     <SidebarTrigger className="schedule-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />
   )
   return (
-    <main className={'schedule-page'+(planId?' sd-page':weekMode?' sw-page':'')}>
+    <main className={'schedule-page'+(weekMode?' sw-page':'')}>
       <header className="schedule-header">
         {sidebarToggle}
         <ScheduleTabs />
@@ -374,11 +371,18 @@ export function SchedulesPage() {
           status={plan && planStatus(plan)}
           repeat={plan?.rule ? ruleText(plan.rule, i18n.language, t) : undefined}
           toggle={plan && toggle(plan)}
+          lastRun={latest}
+          onClose={() => navigate(back, {replace:true})}
           controls={plan && <>
             <button type="button" className="schedule-create schedule-primary" disabled={busy} onClick={() => runNow(plan)}>
               <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{runLabel(plan.id)}
             </button>
-            {menu(plan)}
+            <button type="button" className="schedule-more" aria-label={t('schedule.edit')} title={t('schedule.edit')} onClick={() => edit(plan)}>
+              <HugeiconsIcon icon={Edit02Icon} size={16} aria-hidden="true"/>
+            </button>
+            {menu(plan, <DropdownMenuItem onClick={() => openRecords(plan)}>
+              <HugeiconsIcon icon={Clock01Icon} size={15} aria-hidden="true"/>{t('schedule.taskRecords')}
+            </DropdownMenuItem>)}
           </>}
           outcome={selected ? (
               <div className="schedule-outcome">
@@ -417,12 +421,6 @@ export function SchedulesPage() {
             ) : q.has('run') ? (
               <p className="sd-archived">{t('schedule.missingRun')}</p>
             ) : due ? <p className="sd-archived">{dateText(due,i18n.language)} · {t('schedule.pendingOccurrence')}</p> : null}
-          records={runs.length > 0 && <RecordList
-              runs={runs}
-              onRemove={removal.ask}
-              selected={selected?.id}
-              open={openRun}
-            />}
         />
       ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
         const params=new URLSearchParams({due:String(e.due)})
@@ -430,7 +428,14 @@ export function SchedulesPage() {
         navigate('/schedules/'+encodeURIComponent(e.plan)+'?'+params,{state:{from:back}})
       }}/>}</>) : history ? (
         <section className="schedule-list">
-          <small>{t('schedule.runTab')}</small>
+          {runPlan ? <div className="schedule-run-scope">
+            <span className="schedule-run-chip">
+              <span>{t('schedule.taskList')} <b>{plans.find(p => p.id === runPlan)?.name ?? runPlan}</b></span>
+              <button type="button" aria-label={t('schedule.clearRunFilter')} onClick={() => changeQuery({plan:''})}><HugeiconsIcon icon={Cancel01Icon} size={12} aria-hidden="true"/></button>
+            </span>
+            <span className="schedule-run-note">{t('schedule.filteredRuns', {name: plans.find(p => p.id === runPlan)?.name ?? runPlan, count: runs.length})}</span>
+            <button type="button" className="schedule-run-clear" onClick={() => changeQuery({plan:''})}>{t('schedule.clearRunFilter')}</button>
+          </div> : <small>{t('schedule.runTab')}</small>}
           <RecordList runs={runs} open={openRun} />
           {runs.length === 0 && <p className="schedule-empty">{t('schedule.noRuns')}</p>}
         </section>
@@ -443,7 +448,7 @@ export function SchedulesPage() {
                   open={() => openPlan(p)} controls={<>{toggle(p)}{menu(p)}</>}
                   timeHint={p.enabled && p.next > 0 ? [dateText(p.next, i18n.language, p.zone || undefined), p.zone].filter(Boolean).join(' · ') : p.zone}
                   nextLabel={p.enabled && p.next > 0 ? t('schedule.next') : undefined}
-                  next={!p.enabled ? t('schedule.paused') : p.next > 0 ? cardDateText(p.next, i18n.language, p.zone) : t('schedule.noNext')}
+                  next={!p.enabled ? t('schedule.paused') : p.next > 0 ? nextRunText(p.next, i18n.language, p.zone) : t('schedule.noNext')}
                   frequency={[ruleText(p.rule, i18n.language, t), (!p.enabled || p.next <= 0) && !p.rule.startsWith('interval:') && p.clock].filter(Boolean).join(' ')} />
               ))}
           </div>
@@ -477,7 +482,6 @@ export function SchedulesPage() {
           }}
         />
       )}
-      {removal.dialog}
       {confirm && (
         <Dialog
           open

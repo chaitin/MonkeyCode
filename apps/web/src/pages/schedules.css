@@ -123,6 +123,38 @@
   margin: 0 auto;
   padding-bottom: 32px;
 }
+.schedule-run-scope {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+}
+.schedule-run-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--foreground);
+  font-size: 13px;
+}
+.schedule-run-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.schedule-run-chip b { font-weight: var(--weight-medium); }
+.schedule-run-chip button,
+.schedule-run-clear {
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.schedule-run-note { color: var(--muted-foreground); font-size: 12px; }
 .schedule-list > small {
   display: block;
   color: var(--muted-foreground);
@@ -506,6 +538,8 @@
 .schedule-record b[data-status='unknown'] {
   color: var(--destructive);
 }
+.schedule-menu-danger { color: var(--destructive); }
+.schedule-menu-danger svg { color: var(--destructive); }
 .schedule-back {
   font-size: 12px;
   color: var(--muted-foreground);

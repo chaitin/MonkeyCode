@@ -108,14 +108,17 @@ export function blankPlan(startDate?: string): Plan {
 export interface PlanSlot { plan: string; due: number; runId?: string }
 // Older runtimes may still return receipts and legacy placeholders on the calendar endpoint.
 export interface Occurrence extends PlanSlot { runStatus?: string; runDetail?: string; run?: Run; planOnly?: boolean }
-type ScheduleView = { kind: 'cards' | 'history' }
+export type ScheduleView = { kind: 'cards' }
+  | { kind: 'history'; plan?: string }
   | { kind: 'detail'; plan: string; exact: string | null }
+  | { kind: 'plan'; plan: string; exact: string | null }
   | { kind: 'week'; start: number; end: number }
 
 export function useScheduleData(view: ScheduleView) {
   const supported = useScheduleSupport()
   const { kind } = view
-  const plan = view.kind === 'detail' ? view.plan : undefined, exact = view.kind === 'detail' ? view.exact : undefined
+  const plan = view.kind === 'detail' || view.kind === 'plan' || view.kind === 'history' ? view.plan : undefined
+  const exact = view.kind === 'detail' || view.kind === 'plan' ? view.exact : undefined
   const start = view.kind === 'week' ? view.start : undefined, end = view.kind === 'week' ? view.end : undefined
   const key = JSON.stringify([kind,plan,exact,start,end])
   const [snapshot, setData] = useState<{ key: string; plans: Plan[]; runs: Run[]; events: Occurrence[] } | null>(null),
@@ -134,8 +137,8 @@ export function useScheduleData(view: ScheduleView) {
       pending = true
       try {
         const [plans, runs, events] = await Promise.all([
-          kind !== 'history' ? scheduleRequest<Plan[]>('list') : [],
-          kind === 'detail' || kind === 'history' ? scheduleRequest<Run[]>('runs', plan ? { id: plan, ...(exact ? {run: exact} : {}) } : {}) : [],
+          kind === 'history' && !plan ? [] : scheduleRequest<Plan[]>('list'),
+          kind === 'detail' || kind === 'plan' || kind === 'history' ? scheduleRequest<Run[]>('runs', plan ? { id: plan, ...(exact ? {run: exact} : {}) } : {}) : [],
           kind === 'week' ? scheduleRequest<Occurrence[]>('calendar',{start,end}) : [],
         ])
         if (id === seq) {
@@ -164,6 +167,17 @@ export function useScheduleData(view: ScheduleView) {
   }, [kind, plan, exact, start, end, key, supported])
   return { supported, data: snapshot?.key === key ? snapshot : null, error, refresh }
 }
+
+// 卡片和详情共用：只差一天时给相对日期，再远就退回完整日期。
+export function nextRunText(next: number, lang: string, zone: string) {
+  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone || undefined, dateStyle: 'short' })
+  // 按计划时区比较日期，不用经过夏令时的小时差。
+  const days = (Date.parse(day.format(next)) - Date.parse(day.format(Date.now()))) / 86_400_000
+  if (days !== 0 && days !== 1) return dateText(next, lang, zone || undefined)
+  const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(days, 'day')
+  return relative + ' ' + new Date(next).toLocaleTimeString(lang, { timeZone: zone || undefined, hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
 export function dateText(n: number, lang: string, zone?: string) {
   return new Date(n).toLocaleString(lang, {
     month: 'short',
