@@ -582,6 +582,8 @@
 .schedule-search-field svg{flex:none}.schedule-search-field input{width:100%;min-width:0;color:var(--foreground);outline:none;background:transparent;font-size:13px}
 .schedule-history-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;gap:10px;padding:14px 0 8px}
 .schedule-history-tools :is(.schedule-search-field,.history-select){width:100%;min-width:0}
+.schedule-history-tools input[type=search]{caret-color:var(--foreground)}
+.schedule-history-tools input[type=search]:focus::placeholder{opacity:0}
 @container schedule (max-width:560px){.schedule-history-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .history-select [data-slot=select-value]{min-width:0}
 .history-task-option > span:first-child{min-width:0;flex:1 1 0%}
