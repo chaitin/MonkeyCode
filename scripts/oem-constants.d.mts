@@ -12,6 +12,7 @@ export interface OemBrand {
   allowUserAccent: boolean
   allowUserBackground: boolean
   acceptBrandOverride: boolean
+  allowCustomUrl: boolean
   serverUrl: string | null
   updateUrl: string | null
   background: { opacity: number; blur: number; hasImage: boolean } | null
@@ -23,3 +24,4 @@ export function constantsFile(brand: string): string
 export function backgroundFile(brand: string): string | null
 export function oemConstants(environment?: NodeJS.ProcessEnv): OemBrand
 export function oemBackgroundAsset(brand?: string): { file: string; url: string } | null
+export function oemBrandLogoAsset(brand?: string): { file: string; url: string } | null

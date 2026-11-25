@@ -392,7 +392,7 @@ const source = compile('../src/main/updater.ts')
 const ipcSource = compile('../src/main/ipc.ts')
 
 test('IPC distinguishes manual checks and persists choices; reminder and interval timers clean up on quit', async () => {
-  function setup(packaged, config, env = {}) {
+  function setup(packaged, config, env = {}, pinned = null) {
     const handlers = new Map(), lifecycle = new EventEmitter(), emitted = [], timers = [], feeds = []
     const updater = new EventEmitter()
     let prefs = { locale: 'zh-CN' }, cleared = false
@@ -422,17 +422,25 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
       '@monkeyai/protocol': require('@monkeyai/protocol'),
     }
     const module = { exports: {} }
-    new Function('require', 'exports', 'module', 'process', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', source)(
+    new Function('require', 'exports', 'module', 'process', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', '__MONKEYAI_CLIENT_FEED__', source)(
       name => dependencies[name], module.exports, module, { env, platform: 'darwin', resourcesPath: '/test-resources' },
       (_, delay) => { assert.equal(delay, 4 * 60 * 60 * 1000); return timer },
       value => { assert.equal(value, timer); cleared = true },
       (run, delay) => { const handle = { run, delay, cleared: false, unref() {} }; timers.push(handle); return handle },
       value => { if (value) value.cleared = true },
+      pinned,
     )
     const handle = module.exports.setupUpdater()
     return { handlers, lifecycle, emitted, timers, feeds, handle, prefs: () => prefs, cleared: () => cleared }
   }
   // 覆盖的更新地址只接受 HTTPS；回环地址允许 http 供本机联调
+  const env = { MONKEYAI_UPDATE_URL: 'https://repo.test/win/x64/' }
+  const config = 'provider: generic\nurl: https://repo.test/win/x64/'
+  const disabled = setup(true, config, env, '')
+  assert.equal(disabled.handlers.get('update:check')().state, 'unconfigured')
+  assert.deepEqual(disabled.feeds, [])
+  assert.deepEqual(disabled.timers, [])
+  assert.equal(setup(true, config, env, 'https://customer.test/mac/arm64/').feeds[0].url, 'https://customer.test/mac/arm64/')
   const insecure = setup(true, '', { MONKEYAI_UPDATE_URL: 'http://updates.example.test/mac/arm64' })
   assert.equal(insecure.handlers.get('update:status')().state, 'error')
   assert.equal(insecure.handlers.get('update:status')().message, ErrorCode.invalidUpdateSource)

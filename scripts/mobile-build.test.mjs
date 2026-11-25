@@ -185,7 +185,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   const build = android.steps.find(step => step.run?.includes('assembleRelease') && step.env?.APP_BUILD_MODE)
   assert.equal(build.env.APP_BUILD_MODE, 'prod')
   assert.equal(build.env.APP_VERSION, '${{ steps.version.outputs.version }}')
-  assert.equal(build.env.APP_RELEASE_URL, "${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}")
+  assert.equal(build.env.APP_RELEASE_URL, "${{ vars.APP_RELEASE_URL || '' }}")
   assert.equal(build.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
   assert.equal(workflow.env.APP_RELEASE_URL, undefined)
   assert.match(build.run, /assembleRelease.*arm64-v8a/)
@@ -253,7 +253,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(signing.run, /IOS_CERT_P12_BASE64/)
   assert.match(signing.run, /::warning::/)
   const archive = ios.steps.find(step => step.name === '构建 Release archive')
-  assert.equal(archive.env.APP_RELEASE_URL, "${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}")
+  assert.equal(archive.env.APP_RELEASE_URL, "${{ vars.APP_RELEASE_URL || '' }}")
   assert.equal(archive.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
   assert.match(archive.run, /generic\/platform=iOS/)
   assert.match(archive.run, /CODE_SIGNING_ALLOWED=NO/)
@@ -275,7 +275,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(ohos.container.image, /ohos-hap-builder/)
   // --unsigned 只在判定为未签名时传，否则由 package-ohos 自己按凭据签名。
   const ohosBuild = ohos.steps.find(step => step.name === '构建桌面和手机 HAP 及双端 APP')
-  assert.equal(ohosBuild.env.APP_RELEASE_URL, "${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}")
+  assert.equal(ohosBuild.env.APP_RELEASE_URL, "${{ vars.APP_RELEASE_URL || '' }}")
   assert.equal(ohosBuild.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
   const releaseWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
   const releaseOhos = releaseWorkflow.jobs.ohos
@@ -322,7 +322,11 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(desktopBuild.run, /package-ci\.mjs \$\{\{ matrix\.target \}\}/)
   assert.match(desktopBuild.run, /package\.mjs \$\{\{ matrix\.target \}\} --unsigned --no-update/)
   assert.match(desktopBuild.run, /github\.ref_type.*= tag/)
-  for (const value of Object.values(desktopBuild.env)) {
+  for (const [key, value] of Object.entries(desktopBuild.env)) {
+    if (key === 'MONKEYAI_CLIENT_UPDATE_BASE_URL') {
+      assert.equal(value, "${{ inputs.oem-profile == '' && (secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL) || '' }}")
+      continue // 随客户端公开的更新目录，不是签名凭据。
+    }
     if (value.includes('secrets.')) assert.match(value, /github\.ref_type == 'tag'/)
   }
   // Win7 的构建前奏只有 MSVC 激活：验收工具包与 Electron 22 冒烟留在 desktop.yml，不搬。

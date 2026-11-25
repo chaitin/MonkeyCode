@@ -12,6 +12,8 @@
  */
 
 const pkg = require('../apps/desktop/package.json');
+const { profileSource } = require('../scripts/ota-source.cjs');
+const { mobileBrandJson, fingerprint } = require('./scripts/oem-build.cjs');
 
 function inlineAppBuildEnv(types, APP_BUILD_MODE, APP_VERSION, APP_RELEASE_URL, APP_OEM_JSON) {
   const values = {
@@ -65,7 +67,8 @@ module.exports = function configureBabel(api) {
     process.env.APP_VERSION && process.env.APP_VERSION.trim().length > 0
       ? process.env.APP_VERSION.trim()
       : pkg.version;
-  let APP_RELEASE_URL = (process.env.APP_RELEASE_URL || '').trim();
+  const selected = profileSource();
+  let APP_RELEASE_URL = selected === undefined ? (process.env.APP_RELEASE_URL || '').trim() : selected || '';
   if (APP_RELEASE_URL) {
     const url = new URL(APP_RELEASE_URL);
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || /\/release(?:-(?:android|ios|harmonyos))?\.json\/?$/.test(url.pathname)) {
@@ -73,16 +76,16 @@ module.exports = function configureBabel(api) {
     }
     APP_RELEASE_URL = url.href.endsWith('/') ? url.href : `${url.href}/`;
   }
-  if (process.env.APP_OTA_REQUIRED === '1' && !APP_RELEASE_URL) {
+  if (selected === undefined && process.env.APP_OTA_REQUIRED === '1' && !APP_RELEASE_URL) {
     throw new Error('正式 tag 构建必须配置 APP_RELEASE_URL');
   }
 
   /*
     OEM 也参与缓存键：换品牌后沿用上一次的转译结果，装出来还是旧名字。
-    用长度加首尾做指纹即可——同一 profile 的常量是稳定的，不必哈希全量 JSON。
+    地址或策略可能是同长度替换，指纹需要覆盖完整常量。
   */
-  const APP_OEM_JSON = (process.env.APP_OEM_JSON || '').trim();
-  const oemFingerprint = APP_OEM_JSON ? `${APP_OEM_JSON.length}:${APP_OEM_JSON.slice(0, 32)}:${APP_OEM_JSON.slice(-32)}` : 'none';
+  const APP_OEM_JSON = mobileBrandJson();
+  const oemFingerprint = fingerprint(APP_OEM_JSON);
   api.cache.invalidate(() => `${APP_BUILD_MODE}:${APP_VERSION}:${APP_RELEASE_URL}:${oemFingerprint}`);
 
   return {

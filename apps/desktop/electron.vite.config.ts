@@ -14,6 +14,7 @@ import { oemConstants } from '../../scripts/oem-constants.mjs'
 export default defineConfig({
   main: {
     define: {
+      __MONKEYAI_CLIENT_FEED__: JSON.stringify(process.env.MONKEYAI_CLIENT_FEED || (process.env.MONKEYAI_OEM_PROFILE?.trim() ? '' : null)),
       __MONKEYAI_RUNTIME_DISTRIBUTION__: JSON.stringify(runtimeInstallerConfig()),
       __MONKEYAI_OEM__: JSON.stringify(oemConstants()),
     },

@@ -72,7 +72,10 @@ function win7Capabilities(): Plugin {
 
 export default defineConfig({
   main: {
-    define: { __MONKEYAI_RUNTIME_DISTRIBUTION__: JSON.stringify(runtimeInstallerConfig()) },
+    define: {
+      __MONKEYAI_RUNTIME_DISTRIBUTION__: JSON.stringify(runtimeInstallerConfig()),
+      __MONKEYAI_CLIENT_FEED__: JSON.stringify(process.env.MONKEYAI_CLIENT_FEED || (process.env.MONKEYAI_OEM_PROFILE?.trim() ? '' : null)),
+    },
     build: { target: 'node16.17', outDir: 'out/main', rollupOptions: { input: { index: resolve(__dirname, 'src/main.ts'), application: resolve(__dirname, '../desktop/src/main/index.ts') }, external: ['bufferutil', 'utf-8-validate'], output: { format: 'cjs' } } },
     plugins: [win7Capabilities(), externalizeDepsPlugin({ exclude: bundled })],
   },

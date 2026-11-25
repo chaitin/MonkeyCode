@@ -19,6 +19,7 @@ export const FALLBACK = Object.freeze({
   allowUserAccent: true,
   allowUserBackground: true,
   acceptBrandOverride: false,
+  allowCustomUrl: false,
   serverUrl: null,
   updateUrl: null,
   background: null,
@@ -56,6 +57,11 @@ export function oemConstants(environment = process.env) {
   } catch {
     return { ...FALLBACK, id: brand }
   }
+}
+
+export function oemBrandLogoAsset(brand = activeBrand()) {
+  const file = join(ROOT, 'oem', 'generated', brand, 'desktop', 'brand-logo.png')
+  return existsSync(file) ? { file, url: '/oem/brand-logo.png' } : null
 }
 
 /** 内联进前端的背景图路径；没有品牌背景时为 null。 */

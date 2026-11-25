@@ -17,12 +17,15 @@ function inlineBuildEnv(env: {
   version?: string;
   releaseUrl?: string;
   required?: string;
+  profile?: string;
 }): string {
   const childEnv: NodeJS.ProcessEnv = { ...process.env };
   delete childEnv.APP_BUILD_MODE;
   delete childEnv.APP_VERSION;
   delete childEnv.APP_RELEASE_URL;
   delete childEnv.APP_OTA_REQUIRED;
+  delete childEnv.MONKEYAI_OEM_PROFILE;
+  if (env.profile) childEnv.MONKEYAI_OEM_PROFILE = env.profile;
   if (env.mode !== undefined) childEnv.APP_BUILD_MODE = env.mode;
   if (env.version !== undefined) childEnv.APP_VERSION = env.version;
   if (env.releaseUrl !== undefined) childEnv.APP_RELEASE_URL = env.releaseUrl;
@@ -82,6 +85,11 @@ it('公开更新 URL 被内联，tag 必须配置，普通 prod 测试包可以�
   expect(inlineBuildEnv({ releaseUrl: 'https://example.invalid' })).toContain('"https://example.invalid/"');
   expect(inlineBuildEnv({ mode: 'prod' })).not.toContain('process.env.APP_RELEASE_URL');
   expect(() => inlineBuildEnv({ required: '1' })).toThrow();
+  for (const profile of ['default', 'chaitin-tavern']) {
+    const code = inlineBuildEnv({ profile, releaseUrl: url, required: '1' });
+    expect(code).not.toContain(url);
+    expect(code).toMatch(/releaseUrls*=s*""/);
+  }
   for (const invalid of ['http://example.invalid/mobile/', 'https://u:p@example.invalid/mobile/', 'https://example.invalid/mobile/?key=a', 'https://example.invalid/mobile/#x', 'https://example.invalid/mobile/release.json', 'https://example.invalid/mobile/release.json/', 'https://example.invalid/mobile/release-android.json', 'https://example.invalid/mobile/release-ios.json/']) {
     expect(() => inlineBuildEnv({ releaseUrl: invalid })).toThrow();
   }

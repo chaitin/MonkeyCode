@@ -72,6 +72,8 @@ export interface UpdaterOptions {
   sessionEndGraceMs?: number
 }
 
+declare const __MONKEYAI_CLIENT_FEED__: string | null
+
 export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}, options: UpdaterOptions = { override: process.env.MONKEYAI_UPDATE_URL }): UpdaterHandle {
   const preferences = readUpdatePreferences(readPrefs().updates)
   const broadcast = (status: UpdateStatus) => {
@@ -96,7 +98,9 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     return { active: false, getStatus: () => status, check: () => {}, download: () => {}, install: () => {} }
   }
   if (!app.isPackaged) return inactive('unsupported')
-  const override = options.override
+  const pinned = typeof __MONKEYAI_CLIENT_FEED__ === 'undefined' ? null : __MONKEYAI_CLIENT_FEED__
+  if (pinned === '') return inactive('unconfigured')
+  const override = pinned ?? options.override
   // 会话正在结束：这段时间里拒绝新的安装
   let sessionEnded = false
   try {

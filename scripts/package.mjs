@@ -24,6 +24,8 @@ import { appContentsProblems, nodeWorkerFilesProblems } from './package-contents
 import { binDirectoryProblems, binFiles, goPrograms, programFile, resourcesProblems, RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
 import { applyDesktop, writeBrandConstants, verifyProfile } from './oem.mjs'
+import ota from './ota-source.cjs'
+import { updateFeedUrl } from './package-config.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
 import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
@@ -477,13 +479,16 @@ async function main() {
     return
   }
   if (target.os === 'mac' && process.platform !== 'darwin') throw new Error('macOS 安装包需要在 macOS 上构建。')
-  const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target)
-  if (feed) runtimeInstallerConfig(process.env, { required: true })
+  const selected = ota.profileSource()
+  // 可检查更新不等于正在发布更新；仅发行入口触发原有的签名和 tag 门禁。
+  const releaseFeed = selected === undefined ? resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target) : undefined
+  const feed = selected === undefined ? releaseFeed ?? updateFeedUrl(process.env.MONKEYAI_CLIENT_UPDATE_BASE_URL, target) : updateFeedUrl(selected, target)
+  if (releaseFeed) runtimeInstallerConfig(process.env, { required: true })
   const win7Inputs = verifyWin7BuildInputs(root, target)
   console.log(`[package] 目标：${target.os}-${target.arch}`)
   verifyDiskSpace(root)
   const oem = await resolveOem(root, target)
-  const release = Boolean(feed)
+  const release = selected === undefined ? Boolean(releaseFeed) : Boolean(feed && !target.dir && !target.noUpdate)
   const { version } = JSON.parse(readFileSync(join(desktopDirectory(root, target), 'package.json'), 'utf8'))
   if (release) {
     assertReleaseGate(root, version)
@@ -508,7 +513,7 @@ async function main() {
   const run = ({ label, cwd, args }, env = buildEnvironment()) => {
     console.log(`[package] ${label}`)
     // 前端与桌面的构建进程都要拿到 OEM profile：Vite 与 electron-vite 在构建期内联常量。
-    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: { ...env, ...win7Inputs, ...(oem ? { MONKEYAI_OEM_PROFILE: oem.brand } : {}) } })
+    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: { ...env, ...win7Inputs, MONKEYAI_CLIENT_FEED: feed ?? '', ...(oem ? { MONKEYAI_OEM_PROFILE: oem.brand } : {}) } })
     if (label === '编译浏览器连接') {
       const helper = join(binaryDirectory(root, target), programFile('monkeyai-browser-host', target.os))
       if (!binaryMatchesTarget(helper, target)) throw new Error(`浏览器连接组件的平台或架构不匹配：${helper}`)

@@ -7,6 +7,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { brandConstants, contractProblems, listBrands, readBrand, urlProblems, verifyProfile } from './oem.mjs'
+import ota from './ota-source.cjs'
+
+test('未选 profile 与显式 default 不等价；非法更新源禁用而不回退', () => {
+  const repo = { APP_RELEASE_URL: 'https://repo.test/mobile/', MONKEYAI_UPDATE_BASE_URL: 'https://repo.test/desktop/' }
+  assert.equal(ota.profileSource(repo), undefined)
+  assert.equal(ota.profileSource({ ...repo, MONKEYAI_OEM_PROFILE: 'default' }), null)
+  for (const value of [undefined, null, false, {}, '', ' ', 'bad', 'http://site.test/', 'https://name:pw@site.test/', 'https://site.test/?x', 'https://site.test/#x', 'https://site.test/release-ios.json', 'https://site.test/latest.yml']) {
+    assert.equal(ota.normalizeProfileUrl(value), null)
+  }
+  assert.equal(ota.normalizeProfileUrl(' https://customer.test/releases '), 'https://customer.test/releases/')
+})
 
 test('仓库里的每个 profile 都能通过基础校验', async () => {
   const brands = listBrands()
@@ -52,6 +63,13 @@ test('服务器品牌覆盖仅显式 true 时启用', () => {
     assert.equal(brandConstants(profile).acceptBrandOverride, server?.acceptBrandOverride === true)
   }
   assert.notDeepEqual(contractProblems({ ...base, server: { acceptBrandOverride: 'false' } }), [])
+})
+
+test('固定服务器登录只接受显式布尔 true 和有效地址', () => {
+  const base = readBrand('default').data
+  for (const server of [undefined, {}, { allowCustomUrl: false }]) assert.equal(brandConstants({ ...base, server }).allowCustomUrl, false)
+  for (const server of [{ allowCustomUrl: 'true' }, { allowCustomUrl: true }, { allowCustomUrl: true, url: 'bad' }]) assert.notDeepEqual(contractProblems({ ...base, server }), [])
+  assert.equal(brandConstants(readBrand('chaitin-tavern').data).allowCustomUrl, true)
 })
 
 test('URL 规则：只接受 HTTPS，本机回环允许 http', () => {

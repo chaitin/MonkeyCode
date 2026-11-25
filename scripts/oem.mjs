@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import Ajv from 'ajv'
 import sharp from 'sharp'
+import ota from './ota-source.cjs'
 import { isMain } from './is-main.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -62,7 +63,7 @@ export function urlProblems(value, label) {
 }
 // 由目标客户端源码选择 schema，profile 不能自行启用未来版本的字段。
 const validateTheme = new Ajv({ allErrors: true }).compile(JSON.parse(
-  readFileSync(join(OEM_ROOT, 'schemas/theme-v1.schema.json'), 'utf8'),
+  readFileSync(join(OEM_ROOT, 'schemas/theme-v2.schema.json'), 'utf8'),
 ))
 
 export function contractProblems(data) {
@@ -75,6 +76,8 @@ export function contractProblems(data) {
   if (data.server?.acceptBrandOverride !== undefined && typeof data.server.acceptBrandOverride !== 'boolean') {
     problems.push('server.acceptBrandOverride 必须为布尔值')
   }
+  if (data.server?.allowCustomUrl !== undefined && typeof data.server.allowCustomUrl !== 'boolean') problems.push('server.allowCustomUrl 必须为布尔值')
+  if (data.server?.allowCustomUrl === true && (!isText(data.server.url) || urlProblems(data.server.url, 'server.url').length)) problems.push('固定登录模式需要有效的 server.url')
   if (!validateTheme(data.theme)) problems.push(...validateTheme.errors.map(error =>
     'theme' + error.instancePath + ' ' + (error.params.additionalProperty ?? error.params.missingProperty ?? '') + ' ' + error.message,
   ))
@@ -116,13 +119,18 @@ export async function verifyProfile(brand, { strict = false } = {}) {
 
   if (strict) {
     if (data.server?.url) problems.push(...urlProblems(data.server.url, 'server.url'))
-    if (data.update?.url) {
-      problems.push(...urlProblems(data.update.url, 'update.url'))
-      if (/\/release(?:-(?:android|ios|harmonyos))?\.json\/?$/.test(new URL(data.update.url).pathname)) problems.push('update.url 必须是目录，不能带 release*.json')
-    }
+    if (data.update?.url != null && !ota.normalizeProfileUrl(data.update.url)) warnings.push('update.url 不是有效的 HTTPS 更新目录；本安装包将禁用 OTA')
     problems.push(...await imageProblems(join(dir, 'icon-1024.png'), { size: 1024, alpha: true }))
     problems.push(...await imageProblems(join(dir, 'icon-foreground.png'), { size: 1024, alpha: true, transparent: true }))
     problems.push(...await imageProblems(join(dir, 'icon-background.png'), { size: 1024, alpha: false }))
+    if (data.theme.brandLogo) {
+      const file = join(dir, data.theme.brandLogo.file)
+      try {
+        const meta = await sharp(file).metadata()
+        if (meta.format !== (file.endsWith('.png') ? 'png' : 'webp')) problems.push('theme.brandLogo.file 的格式与扩展名不一致')
+        if (Math.max(meta.width, meta.height) > 1600 || statSync(file).size > 1400000) problems.push('首页品牌图片长边不能超过 1600px，文件不能超过 1.4 MB')
+      } catch { problems.push('无法读取首页品牌图片：' + data.theme.brandLogo.file) }
+    }
     if (data.theme.background) {
       if (!data.theme.background.file) problems.push('background.file 必填')
       else {
@@ -152,8 +160,9 @@ export function brandConstants(data) {
     allowUserAccent: data.theme.allowUserAccent !== false,
     allowUserBackground: data.theme.allowUserBackground !== false,
     acceptBrandOverride: data.server?.acceptBrandOverride === true,
+    allowCustomUrl: data.server?.allowCustomUrl === true,
     serverUrl: data.server?.url ?? null,
-    updateUrl: data.update?.url ?? null,
+    updateUrl: ota.normalizeProfileUrl(data.update?.url),
     background: data.theme.background ? { opacity: data.theme.background.opacity ?? 25, blur: data.theme.background.blur ?? 3, hasImage: true } : null,
   }
 }
@@ -270,6 +279,10 @@ export async function applyDesktop(brand, data, { flavor = 'modern' } = {}) {
   if (!legacy) rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
 
+  const wordmark = join(dir, 'brand-logo.png')
+  if (data.theme.brandLogo) await sharp(join(profileDirectory(brand), data.theme.brandLogo.file)).png().toFile(wordmark)
+  else rmSync(wordmark, { force: true })
+
   const iconsDir = await writeDesktopIcons(brand, dir)
   const hasIcns = await writeMacIcns(dir, iconsDir)
   writeInfoPlistStrings(join(dir, 'mac', 'InfoPlist.strings'), data.names.zh)
@@ -310,7 +323,7 @@ export async function applyDesktop(brand, data, { flavor = 'modern' } = {}) {
   writeFileSync(configFile, dumpYaml(config, { lineWidth: 200 }))
 
   const sources = {}
-  for (const name of ['icon-1024.png', 'icon-foreground.png', 'icon-background.png', data.theme.background?.file].filter(Boolean)) {
+  for (const name of ['icon-1024.png', 'icon-foreground.png', 'icon-background.png', data.theme.background?.file, data.theme.brandLogo?.file].filter(Boolean)) {
     const file = join(profileDirectory(brand), name)
     if (existsSync(file)) sources[name] = 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex')
   }
@@ -567,10 +580,16 @@ export const MOBILE_TRACKED_PATHS = [
   // 桌面 HAP 是独立工程（harmony/），同一次 apply 也会写它的图标与显示名。
   'harmony/AppScope/resources',
   'mobile/app.json',
+  'mobile/assets/splash-icon.png',
 ]
 
 export async function applyMobile(brand, data, targets) {
   const done = []
+  if (brand !== 'default') {
+    const splash = join(ROOT, 'mobile/assets/splash-icon.png')
+    const { width } = await sharp(splash).metadata()
+    await sharp(await tileBuffer(join(profileDirectory(brand), 'icon-1024.png'), width)).png().toFile(splash)
+  }
   if (targets.has('android') || targets.has('all')) { await applyAndroid(brand, data); done.push('android') }
   if (targets.has('ios') || targets.has('all')) { await applyIos(brand, data); done.push('ios') }
   if (targets.has('harmony') || targets.has('all')) { await applyHarmony(brand, data); done.push('harmony') }

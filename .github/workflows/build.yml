@@ -224,21 +224,22 @@ jobs:
 
       - name: 注入 OEM 品牌
         if: ${{ inputs.oem-profile != '' }}
-        run: node scripts/oem.mjs apply --target android --brand "${{ inputs.oem-profile }}"
+        run: node scripts/oem.mjs apply --target android --brand "$MONKEYAI_OEM_PROFILE"
 
       - name: 构建 ARM64 prod release APK
         working-directory: mobile/android
         env:
           APP_BUILD_MODE: prod
           APP_VERSION: ${{ steps.version.outputs.version }}
-          APP_RELEASE_URL: ${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}
+          APP_RELEASE_URL: ${{ vars.APP_RELEASE_URL || '' }}
           APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
           # OEM：APP_OEM_JSON 必须设在 gradlew 这一步——Metro 由 Gradle 拉起，子进程继承该环境。
           APP_OEM_ID: ${{ inputs.oem-profile }}
         run: |
           # 从生成的 brand.json 读常量；没指定 profile 时留空，Babel 侧会回落到现网默认值。
-          if [ -n "${{ inputs.oem-profile }}" ]; then
-            export APP_OEM_JSON="$(node -p "JSON.stringify(require('./oem/generated/${{ inputs.oem-profile }}/brand.json'))")"
+          if [ -n "$MONKEYAI_OEM_PROFILE" ]; then
+            APP_OEM_JSON=$(node -p 'JSON.stringify(require(require("node:path").join(process.env.GITHUB_WORKSPACE,"oem/generated",process.env.MONKEYAI_OEM_PROFILE,"brand.json")))')
+            export APP_OEM_JSON
           fi
           ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a \
             "-Pandroid.injected.signing.store.file=$ANDROID_SIGNING_STORE_FILE" \
@@ -419,7 +420,7 @@ jobs:
 
       - name: 注入 OEM 品牌
         if: ${{ inputs.oem-profile != '' }}
-        run: node scripts/oem.mjs apply --target ios --brand "${{ inputs.oem-profile }}"
+        run: node scripts/oem.mjs apply --target ios --brand "$MONKEYAI_OEM_PROFILE"
 
       - name: 构建 Release archive
         working-directory: mobile
@@ -427,13 +428,14 @@ jobs:
           MODE: ${{ steps.signing.outputs.mode }}
           PROFILE_UUID: ${{ steps.keychain.outputs.uuid }}
           APP_BUILD_MODE: prod
-          APP_RELEASE_URL: ${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}
+          APP_RELEASE_URL: ${{ vars.APP_RELEASE_URL || '' }}
           APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
           APP_OEM_ID: ${{ inputs.oem-profile }}
         run: |
           # 从生成的 brand.json 读常量；没指定 profile 时留空。
-          if [ -n "${{ inputs.oem-profile }}" ]; then
-            export APP_OEM_JSON="$(node -p "JSON.stringify(require('./oem/generated/${{ inputs.oem-profile }}/brand.json'))")"
+          if [ -n "$MONKEYAI_OEM_PROFILE" ]; then
+            APP_OEM_JSON=$(node -p 'JSON.stringify(require(require("node:path").join(process.env.GITHUB_WORKSPACE,"oem/generated",process.env.MONKEYAI_OEM_PROFILE,"brand.json")))')
+            export APP_OEM_JSON
           fi
           set -o pipefail
           args=(
@@ -621,12 +623,12 @@ jobs:
 
       - name: 注入 OEM 品牌
         if: ${{ inputs.oem-profile != '' }}
-        run: node scripts/oem.mjs apply --target harmony --brand "${{ inputs.oem-profile }}"
+        run: node scripts/oem.mjs apply --target harmony --brand "$MONKEYAI_OEM_PROFILE"
 
       - name: 构建桌面和手机 HAP 及双端 APP
         # --unsigned 是强制开关：只在判定为 unsigned时传，否则由 package-ohos 自己按凭据签名。
         env:
-          APP_RELEASE_URL: ${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}
+          APP_RELEASE_URL: ${{ vars.APP_RELEASE_URL || '' }}
           APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
           OHOS_CERT_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_CERT_BASE64 || '' }}
           OHOS_PROFILE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_PROFILE_BASE64 || '' }}
@@ -825,6 +827,7 @@ jobs:
       - name: 构建安装包
         env:
           MONKEYAI_UPDATE_BASE_URL: ${{ github.ref_type == 'tag' && (secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL) || '' }}
+          MONKEYAI_CLIENT_UPDATE_BASE_URL: ${{ inputs.oem-profile == '' && (secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL) || '' }}
           MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '' && 'true' || 'false' }}
           CSC_LINK: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
@@ -841,15 +844,14 @@ jobs:
           APPLE_API_KEY_ID: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
         run: |
-          if [ -n "${{ inputs.oem-profile }}" ]; then
-            # OEM 包：走测试包路径（未签名、不带更新地址）。package-ci 会触发发行门禁与
-            # 更新源校验，而 oem:apply 写入 oem/generated 之外的东西时容易踩到「工作区脏」。
+          if [ -n "$MONKEYAI_OEM_PROFILE" ]; then
+            # 手动 OEM 包不发布；是否检查 OTA 仅由 profile 决定。
             pnpm exec node scripts/package.mjs ${{ matrix.target }} --unsigned --no-update
           elif [ "${{ github.ref_type }}" = tag ]; then
             # package-ci 负责公证密钥落地、发行环境校验与发行门禁。
             pnpm exec node scripts/package-ci.mjs ${{ matrix.target }} ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
           else
-            # 测试包：强制未签名，不带更新地址，产物名带 -unsigned。
+            # 测试包不发布；客户端仍可从仓库统一源检查更新。
             pnpm exec node scripts/package.mjs ${{ matrix.target }} --unsigned --no-update
           fi
 

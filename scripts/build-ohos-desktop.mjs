@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url'
 import { isMain } from './is-main.mjs'
 import { seedHarmonyProject } from './harmony-hap-dep-seed.mjs'
 import { buildEnvironment } from './package-config.mjs'
+import { updateFeedUrl } from './package-config.mjs'
+import ota from './ota-source.cjs'
 import { versionCodeOf } from './version-format.mjs'
 import { writeHarmonyOhpmVersions } from './version.mjs'
 
@@ -76,7 +78,9 @@ export function buildOhosDesktop(project, { environment = process.env } = {}) {
 
   console.log('build：使用当前安装配置重新编译桌面壳')
   rmSync(join(project, 'apps/desktop/out'), { recursive: true, force: true })
-  execFileSync(process.execPath, ['--run', 'build'], { cwd: join(project, 'apps/desktop'), stdio: 'inherit', env: buildEnvironment(environment) })
+  const selected = ota.profileSource(environment, project)
+  const feed = updateFeedUrl(selected === undefined ? environment.MONKEYAI_UPDATE_BASE_URL : selected, { os: 'ohos', arch: 'arm64' })
+  execFileSync(process.execPath, ['--run', 'build'], { cwd: join(project, 'apps/desktop'), stdio: 'inherit', env: { ...buildEnvironment(environment), MONKEYAI_CLIENT_FEED: feed ?? '' } })
 
   console.log('stage：摆放运行时与构建产物')
   seedHarmonyProject(project, { environment: buildEnvironment(environment) })
