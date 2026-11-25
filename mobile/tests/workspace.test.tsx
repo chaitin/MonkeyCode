@@ -6,12 +6,15 @@
  */
 
 import React from 'react';
+import { View } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 import type { AcpClient, SessionService } from '../src/services';
 import WorkspaceScreen, {
   middleEllipsis,
+  WorkspacePreviewSheet,
 } from '../src/screens/WorkspaceScreen';
+import { closeSheet, resetSheetsForTests, useSheetRequest } from '../src/store/sheets';
 import { ModelService } from '../src/session/models';
 import { SessionWriter } from '../src/session/writer';
 import {
@@ -23,6 +26,10 @@ jest.mock('react-native-safe-area-context', () =>
   require('react-native-safe-area-context/jest/mock').default,
 );
 jest.mock('../src/ui/toast', () => ({ showToast: jest.fn() }));
+jest.mock('../src/lib/id', () => ({ uuidV4: () => 'preview-test-id' }));
+jest.mock('../src/native/file-transfer', () => ({
+  cacheRemoteImage: jest.fn(async (name: string) => 'file:///cache/' + name),
+}));
 
 const MACHINE = '82bd4951-1fee-4689-aed4-6e57de26567a';
 const SESSION = '8536ba0b-9f69-424d-a62f-0289b1ae4bf7';
@@ -152,15 +159,22 @@ async function flush(): Promise<void> {
   for (let index = 0; index < 10; index += 1) await Promise.resolve();
 }
 
+function PreviewHost() {
+  const request = useSheetRequest();
+  return request?.kind === 'workspace-preview'
+    ? <WorkspacePreviewSheet key={request.path} request={request} onClose={closeSheet} />
+    : null;
+}
+
 async function render(): Promise<ReactTestRenderer.ReactTestRenderer> {
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <WorkspaceScreen
+      <View><WorkspaceScreen
         machineId={MACHINE}
         sessionId={SESSION}
         cwd={CWD}
         onBack={jest.fn()}
-      />,
+      /><PreviewHost /></View>,
     );
     await flush();
   });
@@ -246,6 +260,7 @@ function calls(method: string): Array<Record<string, unknown>> {
 }
 
 beforeEach(() => {
+  resetSheetsForTests();
   resetSessionsForTests();
   jest.clearAllMocks();
 });
@@ -329,7 +344,9 @@ describe('文件段', () => {
     const rendered = await render();
 
     await tap(rendered, 'file-tree-entry-src');
+    expect(has(rendered, 'workspace-code')).toBe(false);
     await tap(rendered, 'file-tree-entry-src/a.ts');
+    expect(has(rendered, 'workspace-preview-sheet')).toBe(true);
 
     expect(calls('_monkeyai/workspace/read')).toEqual([
       { sessionId: SESSION, path: 'src/a.ts' },
@@ -339,6 +356,9 @@ describe('文件段', () => {
     const content = contentText(rendered);
     expect(content).toContain('const a = 1;');
     expect(content).toContain('const b = 2;');
+    await tap(rendered, 'workspace-preview-close');
+    expect(has(rendered, 'workspace-code')).toBe(false);
+    expect(has(rendered, 'file-tree-entry-src/a.ts')).toBe(true);
   });
 
   it('展开目录时带上 path 再列一页', async () => {
@@ -362,10 +382,11 @@ describe('文件段', () => {
 
     await tap(rendered, 'file-tree-entry-logo.png');
     const image = rendered.root.findAll(
-      node => node.props.source?.uri === 'http://device/files/logo.png',
+      node => node.props.source?.uri === 'file:///cache/logo.png',
     )[0];
     expect(image).toBeDefined();
     expect(has(rendered, 'workspace-code-image')).toBe(true);
+    await tap(rendered, 'workspace-preview-close');
 
     await tap(rendered, 'file-tree-entry-missing.ts');
     expect(texts(rendered)).toEqual(

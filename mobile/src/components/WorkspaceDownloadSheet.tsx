@@ -8,28 +8,11 @@ import { SheetContent } from './SheetContent';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { t } from '../i18n';
 
-function remoteDirname(path: string): string {
-  const end = Math.max(path.lastIndexOf('/'), path.lastIndexOf(String.fromCharCode(92)));
-  if (end < 0) return '.';
-  if (end === 0 || (end === 2 && path[1] === ':')) return path.slice(0, end + 1);
-  return path.slice(0, end);
-}
-
-function compactDirectory(path: string): string {
-  if (path.length <= 40) return path;
-  const backslash = String.fromCharCode(92);
-  const sep = path.includes(backslash) ? backslash : '/';
-  const parts = path.split(sep);
-  const keep = /^[A-Za-z]:/.test(path) ? 1 : path.startsWith(sep + sep) ? 4 : path.startsWith(sep) ? 3 : 2;
-  if (parts.length <= keep + 1) return path;
-  return [...parts.slice(0, keep), '...', parts[parts.length - 1]].join(sep);
-}
-
-export function createDownloadState(sourcePath: string) {
+export function createDownloadState(subtitle: string) {
   let snapshot = {
     received: 0,
     total: -1,
-    sourcePath,
+    subtitle,
     failure: '',
     saved: null as SavedDocument | null,
     phase: 'preparing' as
@@ -78,7 +61,8 @@ export function WorkspaceDownloadSheet({
       compactBottom
       bodyInset="header"
       title={name}
-      description={compactDirectory(remoteDirname(state.sourcePath))}
+      description={state.subtitle}
+      compactPath
       descriptionLines={1}
       testID="workspace-download-sheet"
       closeTestID="workspace-download-close"

@@ -72,7 +72,7 @@ import {
   pushTerminalOutput,
   type TerminalBuffer,
 } from '../terminal/ansi';
-import CodeView from '../components/CodeView';
+import CodeView, { filePreviewSubtitle } from '../components/CodeView';
 import DiffView from '../components/DiffView';
 import FileTree from '../components/FileTree';
 import { uuidV4 } from '../lib/id';
@@ -101,7 +101,7 @@ import {
   workspaceDownloadUrl,
 } from '../api/workspace';
 import { createDownloadState } from '../components/WorkspaceDownloadSheet';
-import { openSheet } from '../store/sheets';
+import { openSheet, type WorkspacePreviewRequest } from '../store/sheets';
 
 export interface WorkspaceScreenProps {
   machineId: string;
@@ -731,84 +731,22 @@ function TerminalPane({
   );
 }
 
-/* ---------------- 页面 ---------------- */
+function previewDisplayPath(cwd: string, path: string): string {
+  if (!cwd || /^(?:[\\/]|[A-Za-z]:[\\/])/.test(path)) return path;
+  const separator = cwd.includes('\\') ? '\\' : '/';
+  return cwd.replace(/[\\/]+$/, '') + separator + path.split('/').join(separator);
+}
 
-export function WorkspaceScreen({
-  machineId,
-  sessionId,
-  accountKey,
-  cwd,
-  onBack,
-}: WorkspaceScreenProps): React.JSX.Element {
+export function WorkspacePreviewSheet({ request, onClose }: {
+  request: WorkspacePreviewRequest;
+  onClose(): void;
+}): React.JSX.Element {
+  const { path: selectedPath, accountKey, machineId, sessionId, call, downloadTarget } = request;
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
-
-  const [tab, setTab] = useState<WorkspaceTab>('files');
-
-  /* -- 连接：与聊天页共用同一条 ACP 连接 -- */
-  const runtimeRef = useRef<SessionRuntime | null>(null);
-  useEffect(() => {
-    const runtime = acquireRuntime(machineId);
-    runtimeRef.current = runtime;
-    return () => {
-      runtimeRef.current = null;
-      releaseRuntime(machineId);
-    };
-  }, [machineId]);
-
-  /** 统一的「确保连接 → 调协议」入口；本模块不持有任何连接细节。 */
-  const call = useCallback(
-    async <T,>(fn: (client: AcpClient) => Promise<T>): Promise<T> => {
-      const runtime = runtimeRef.current;
-      if (!runtime) throw new Error(t('uiX.deviceNotReady'));
-      await ensureConnected(runtime);
-      return fn(runtime.client);
-    },
-    [],
-  );
-
-  /**
-   * 取一次文件的下载目标（地址 + 可选认证头）。
-   *
-   * 远程设备返回的 grant 需要校验并归一到本机代理前缀，这部分在 service 里做
-   * （见 src/api/file-target.ts）；服务端不支持这条通道时退回旧的签名链接，
-   * 保证老版本执行端仍能下载。
-   */
-  const downloadTarget = useCallback(
-    async (
-      path: string,
-      purpose: 'download' | 'resource' = 'download',
-    ): Promise<FileTarget> => {
-      const runtime = runtimeRef.current;
-      if (!runtime) throw new Error(t('uiX.deviceNotReady'));
-      await ensureConnected(runtime);
-      if (runtime.service.downloadTarget) {
-        return runtime.service.downloadTarget(sessionId, path, purpose);
-      }
-      const url = await workspaceDownloadUrl(runtime.client, {
-        sessionId,
-        path,
-      });
-      return { url };
-    },
-    [sessionId],
-  );
-
-  /* -- 文件段 -- */
-  const [rootEntries, setRootEntries] = useState<WorkspaceEntry[]>([]);
-  const [children, setChildren] = useState<Record<string, WorkspaceEntry[]>>(
-    {},
-  );
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [nextOffsets, setNextOffsets] = useState<Record<string, number | null>>(
-    {},
-  );
-  const [loadingPath, setLoadingPath] = useState<string | null>(null);
-  const [treeLoading, setTreeLoading] = useState(true);
-  const [treeError, setTreeError] = useState<string | null>(null);
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [read, setRead] = useState<ReadState>(idleRead);
+  const subtitle = filePreviewSubtitle(read.data, previewDisplayPath(request.cwd, selectedPath));
   const [busy, setBusy] = useState<'open' | 'save' | null>(null);
   /**
    * 是否提供【打开】。
@@ -821,61 +759,6 @@ export function WorkspaceScreen({
   const downloadPending = useRef(false);
   /** 连点两个文件时，只让最后一次读取落地。 */
   const readToken = useRef(0);
-
-  /* -- 变更段 -- */
-  const [changes, setChanges] = useState<WorkspaceChanges | null>(null);
-  const [changesLoading, setChangesLoading] = useState(true);
-  const [changesError, setChangesError] = useState<string | null>(null);
-  const [expandedChanges, setExpandedChanges] = useState<
-    Record<string, boolean>
-  >({});
-  const [diffs, setDiffs] = useState<Record<string, DiffState>>({});
-  /** 已发出（或已完成）的 diff 请求，避免展开状态变化时重复发。 */
-  const diffRequests = useRef<Set<string>>(new Set());
-
-  /**
-   * 列一页目录。
-   * 根目录失败进整块错误态；子目录失败只弹 toast，不能把已经展开的树清空。
-   */
-  const listDir = useCallback(
-    async (path: string, offset?: number): Promise<void> => {
-      setLoadingPath(path);
-      try {
-        const page = await call(client =>
-          listWorkspace(client, {
-            sessionId,
-            ...(path.length > 0 ? { path } : {}),
-            ...(offset === undefined ? {} : { offset }),
-          }),
-        );
-
-        if (path === '') {
-          setRootEntries(previous =>
-            offset === undefined
-              ? page.entries
-              : [...previous, ...page.entries],
-          );
-          setTreeError(null);
-        } else {
-          setChildren(previous => ({
-            ...previous,
-            [path]:
-              offset === undefined
-                ? page.entries
-                : [...(previous[path] ?? []), ...page.entries],
-          }));
-        }
-        setNextOffsets(previous => ({ ...previous, [path]: page.nextOffset }));
-      } catch (error) {
-        const message = describeWorkspaceError(error);
-        if (path === '') setTreeError(message);
-        else showToast(message);
-      } finally {
-        setLoadingPath(current => (current === path ? null : current));
-      }
-    },
-    [call, sessionId],
-  );
 
   /**
    * 读一个文件用于预览。
@@ -979,9 +862,12 @@ export function WorkspaceScreen({
       if (downloadPending.current || !path) return;
       downloadPending.current = true;
       setBusy(mode);
+      const job = mode === 'save' ? createDownloadState(subtitle) : null;
+      if (job) openSheet({ kind: 'workspace-download', name: baseName(path), job });
+      let stage: 'link' | 'download' | 'saving' = 'link';
       try {
         const target = await downloadTarget(path);
-        if (mode === 'open') {
+        if (!job) {
           /*
             打开失败时才提示。注意鸿蒙的兜底：原生侧找不到应用会把文件管理器
             定位到已下载的缓存副本并正常返回，不算失败，不要弹提示。
@@ -1002,47 +888,226 @@ export function WorkspaceScreen({
           }
           return;
         }
-        const job = createDownloadState(path);
-        let shown = false;
-        let stage: 'link' | 'download' | 'saving' = 'link';
-        const show = () => {
-          if (shown) return;
-          shown = true;
-          openSheet({ kind: 'workspace-download', name: baseName(path), job });
-        };
-        try {
-          // iOS 的保存选择器是系统模态，会盖住进度；先弹层再选目录
-          if (Platform.OS === 'ios') show();
-          stage = 'download';
-          const saved = await downloadDocument(
-            baseName(path),
-            target.url,
-            uuidV4(),
-            (received, total, phase) => {
-              stage = phase;
-              job.update({ received, total, phase });
-              show();
-            },
-            target.authorization,
-          );
-          if (saved) {
-            job.update({ phase: 'done', saved });
-            show();
-          } else job.update({ phase: 'cancelled' });
-        } catch (error) {
-          const failure = describeDownloadFailure(stage, error);
-          if (shown) job.update({ phase: 'failed', failure });
-          else showToast(failure);
-        }
+        stage = 'download';
+        const saved = await downloadDocument(
+          baseName(path), target.url, uuidV4(),
+          (received, total, phase) => {
+            stage = phase;
+            job.update({ received, total, phase });
+          },
+          target.authorization,
+        );
+        if (saved) job.update({ phase: 'done', saved });
+        else job.update({ phase: 'cancelled' });
       } catch (error) {
-        showToast(describeDownloadFailure('link', error));
+        const failure = describeDownloadFailure(stage, error);
+        if (job) job.update({ phase: 'failed', failure });
+        else showToast(failure);
       } finally {
         downloadPending.current = false;
         setBusy(null);
       }
     },
-    [downloadTarget, selectedPath],
+    [downloadTarget, selectedPath, subtitle],
   );
+
+  useEffect(() => {
+    void readFile(selectedPath);
+    return () => { readToken.current += 1; };
+  }, [readFile, selectedPath]);
+
+  return (
+    <View testID="workspace-preview-sheet" style={{ flex: 1, paddingBottom: Math.max(theme.space.gap, insets.bottom) }}>
+      <CodeView
+        subtitle={subtitle}
+        onClose={onClose}
+        file={read.data}
+        loading={read.loading}
+        error={read.error}
+        pendingPath={selectedPath}
+        onRetry={() => {
+          if (selectedPath) readFile(selectedPath).catch(() => undefined);
+        }}
+      />
+
+      {read.data && (read.data.kind !== 'unavailable' || read.data.reason === 'binary' || read.data.reason === 'too_large') && selectedPath && !read.loading && !read.error ? (
+        /*
+          【打开】【下载】并排。
+
+          两者都要先拿签名 URL 再下字节，区别只在落地位置和后续动作：
+            打开 - 下到应用缓存，直接交给外部应用，不打断用户；
+            下载 - 让用户选保存位置，再在弹层里分享或去文件管理器定位。
+
+          iOS 的下载弹层同时承担「进度可见」：它在选目录之前就要出现，否则
+          用户会以为长按没反应（iOS 选目录是系统模态，会把进度盖住）。
+
+          鸿蒙暂不提供【打开】：那里没有通用的「按类型打开任意文件」入口——
+          图库只声明了 photoPicker（选图，不吃 file:// URI），文件管理的
+          FileOpen 只覆盖压缩包，startAbility 对图片必定 16000019。等系统侧
+          或目标应用补齐能力再放开，只留【下载】。
+        */
+        <View style={styles.downloadRow}>
+          {canOpenFile ? (
+            <HapticPressable testID="workspace-open" accessibilityRole="button"
+              accessibilityLabel={t('vx.openFile')} disabled={busy !== null}
+              accessibilityState={{ disabled: busy !== null, busy: busy === 'open' }}
+              style={({ pressed }) => [styles.downloadButton, styles.openAction, pressed && styles.refreshPressed]}
+              onPress={() => runFileAction('open')}>
+              {busy === 'open'
+                ? <ActivityIndicator size="small" color={theme.color.text} />
+                : <Icon name="external-link" size={16} color={theme.color.text} />}
+              <Text style={{ color: theme.color.text }}>{t('vx.openFile')}</Text>
+            </HapticPressable>
+          ) : null}
+          <HapticPressable testID="workspace-download" accessibilityRole="button"
+            accessibilityLabel={t('vx.downloadFile')} disabled={busy !== null}
+            accessibilityState={{ disabled: busy !== null, busy: busy === 'save' }}
+            style={({ pressed }) => [styles.downloadButton, styles.saveAction, pressed && { backgroundColor: theme.color.primaryPressed }]}
+            onPress={() => runFileAction('save')}>
+            {busy === 'save'
+              ? <ActivityIndicator size="small" color={theme.color.primaryForeground} />
+              : <Icon name="download" size={16} color={theme.color.primaryForeground} />}
+            <Text style={{ color: theme.color.primaryForeground }}>{t('vx.downloadFile')}</Text>
+          </HapticPressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/* ---------------- 页面 ---------------- */
+
+export function WorkspaceScreen({
+  machineId,
+  sessionId,
+  accountKey,
+  cwd,
+  onBack,
+}: WorkspaceScreenProps): React.JSX.Element {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const insets = useSafeAreaInsets();
+
+  const [tab, setTab] = useState<WorkspaceTab>('files');
+
+  /* -- 连接：与聊天页共用同一条 ACP 连接 -- */
+  const runtimeRef = useRef<SessionRuntime | null>(null);
+  useEffect(() => {
+    const runtime = acquireRuntime(machineId);
+    runtimeRef.current = runtime;
+    return () => {
+      runtimeRef.current = null;
+      releaseRuntime(machineId);
+    };
+  }, [machineId]);
+
+  /** 统一的「确保连接 → 调协议」入口；本模块不持有任何连接细节。 */
+  const call = useCallback(
+    async <T,>(fn: (client: AcpClient) => Promise<T>): Promise<T> => {
+      const runtime = runtimeRef.current;
+      if (!runtime) throw new Error(t('uiX.deviceNotReady'));
+      await ensureConnected(runtime);
+      return fn(runtime.client);
+    },
+    [],
+  );
+
+  /**
+   * 取一次文件的下载目标（地址 + 可选认证头）。
+   *
+   * 远程设备返回的 grant 需要校验并归一到本机代理前缀，这部分在 service 里做
+   * （见 src/api/file-target.ts）；服务端不支持这条通道时退回旧的签名链接，
+   * 保证老版本执行端仍能下载。
+   */
+  const downloadTarget = useCallback(
+    async (
+      path: string,
+      purpose: 'download' | 'resource' = 'download',
+    ): Promise<FileTarget> => {
+      const runtime = runtimeRef.current;
+      if (!runtime) throw new Error(t('uiX.deviceNotReady'));
+      await ensureConnected(runtime);
+      if (runtime.service.downloadTarget) {
+        return runtime.service.downloadTarget(sessionId, path, purpose);
+      }
+      const url = await workspaceDownloadUrl(runtime.client, {
+        sessionId,
+        path,
+      });
+      return { url };
+    },
+    [sessionId],
+  );
+
+  /* -- 文件段 -- */
+  const [rootEntries, setRootEntries] = useState<WorkspaceEntry[]>([]);
+  const [children, setChildren] = useState<Record<string, WorkspaceEntry[]>>(
+    {},
+  );
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [nextOffsets, setNextOffsets] = useState<Record<string, number | null>>(
+    {},
+  );
+  const [loadingPath, setLoadingPath] = useState<string | null>(null);
+  const [treeLoading, setTreeLoading] = useState(true);
+  const [treeError, setTreeError] = useState<string | null>(null);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+
+  /* -- 变更段 -- */
+  const [changes, setChanges] = useState<WorkspaceChanges | null>(null);
+  const [changesLoading, setChangesLoading] = useState(true);
+  const [changesError, setChangesError] = useState<string | null>(null);
+  const [expandedChanges, setExpandedChanges] = useState<
+    Record<string, boolean>
+  >({});
+  const [diffs, setDiffs] = useState<Record<string, DiffState>>({});
+  /** 已发出（或已完成）的 diff 请求，避免展开状态变化时重复发。 */
+  const diffRequests = useRef<Set<string>>(new Set());
+
+  /**
+   * 列一页目录。
+   * 根目录失败进整块错误态；子目录失败只弹 toast，不能把已经展开的树清空。
+   */
+  const listDir = useCallback(
+    async (path: string, offset?: number): Promise<void> => {
+      setLoadingPath(path);
+      try {
+        const page = await call(client =>
+          listWorkspace(client, {
+            sessionId,
+            ...(path.length > 0 ? { path } : {}),
+            ...(offset === undefined ? {} : { offset }),
+          }),
+        );
+
+        if (path === '') {
+          setRootEntries(previous =>
+            offset === undefined
+              ? page.entries
+              : [...previous, ...page.entries],
+          );
+          setTreeError(null);
+        } else {
+          setChildren(previous => ({
+            ...previous,
+            [path]:
+              offset === undefined
+                ? page.entries
+                : [...(previous[path] ?? []), ...page.entries],
+          }));
+        }
+        setNextOffsets(previous => ({ ...previous, [path]: page.nextOffset }));
+      } catch (error) {
+        const message = describeWorkspaceError(error);
+        if (path === '') setTreeError(message);
+        else showToast(message);
+      } finally {
+        setLoadingPath(current => (current === path ? null : current));
+      }
+    },
+    [call, sessionId],
+  );
+
 
   /** 目录点一下展开 / 收起；文件点一下读内容。 */
   const openEntry = useCallback(
@@ -1056,9 +1121,9 @@ export function WorkspaceScreen({
         return;
       }
       setSelectedPath(entry.path);
-      readFile(entry.path).catch(() => undefined);
+      openSheet({ kind: 'workspace-preview', path: entry.path, cwd, accountKey, machineId, sessionId, call, downloadTarget });
     },
-    [children, expanded, listDir, readFile],
+    [children, expanded, listDir, cwd, accountKey, machineId, sessionId, call, downloadTarget],
   );
 
   /* -- 变更数据 -- */
@@ -1139,8 +1204,6 @@ export function WorkspaceScreen({
     setLoadingPath(null);
     setTreeError(null);
     setSelectedPath(null);
-    setRead(idleRead());
-    readToken.current += 1;
 
     setChanges(null);
     setChangesError(null);
@@ -1224,7 +1287,7 @@ export function WorkspaceScreen({
     <View testID="workspace-files-body" style={styles.filesRoot}>
       <ScrollView
         style={styles.treeScroll}
-        contentContainerStyle={styles.treeContent}
+        contentContainerStyle={{ paddingBottom: insets.bottom }}
         nestedScrollEnabled
       >
         <View style={styles.treeBox}>
@@ -1272,57 +1335,6 @@ export function WorkspaceScreen({
         </View>
       </ScrollView>
 
-      <CodeView
-        file={read.data}
-        loading={read.loading}
-        error={read.error}
-        pendingPath={selectedPath}
-        onRetry={() => {
-          if (selectedPath) readFile(selectedPath).catch(() => undefined);
-        }}
-      />
-
-      <View style={[styles.fileFooter, { marginBottom: Platform.OS === 'ios' ? Math.min(insets.bottom, 12) : insets.bottom }]}>
-      {read.data && (read.data.kind !== 'unavailable' || read.data.reason === 'binary' || read.data.reason === 'too_large') && selectedPath && !read.loading && !read.error ? (
-        /*
-          【打开】【下载】并排。
-
-          两者都要先拿签名 URL 再下字节，区别只在落地位置和后续动作：
-            打开 - 下到应用缓存，直接交给外部应用，不打断用户；
-            下载 - 让用户选保存位置，再在弹层里分享或去文件管理器定位。
-
-          iOS 的下载弹层同时承担「进度可见」：它在选目录之前就要出现，否则
-          用户会以为长按没反应（iOS 选目录是系统模态，会把进度盖住）。
-
-          鸿蒙暂不提供【打开】：那里没有通用的「按类型打开任意文件」入口——
-          图库只声明了 photoPicker（选图，不吃 file:// URI），文件管理的
-          FileOpen 只覆盖压缩包，startAbility 对图片必定 16000019。等系统侧
-          或目标应用补齐能力再放开，只留【下载】。
-        */
-        <View style={styles.downloadRow}>
-          {canOpenFile ? (
-            <HapticPressable testID="workspace-open" accessibilityRole="button"
-              accessibilityLabel={t('vx.openFile')} disabled={busy !== null}
-              accessibilityState={{ disabled: busy !== null, busy: busy === 'open' }} style={styles.downloadButton}
-              onPress={() => runFileAction('open')}>
-              {busy === 'open'
-                ? <ActivityIndicator size="small" color={theme.color.primary} />
-                : <Icon name="external-link" size={18} color={theme.color.primary} />}
-              <Text style={styles.retry}>{t('vx.openFile')}</Text>
-            </HapticPressable>
-          ) : null}
-          <HapticPressable testID="workspace-download" accessibilityRole="button"
-            accessibilityLabel={t('vx.downloadFile')} disabled={busy !== null}
-            accessibilityState={{ disabled: busy !== null, busy: busy === 'save' }} style={styles.downloadButton}
-            onPress={() => runFileAction('save')}>
-            {busy === 'save'
-              ? <ActivityIndicator size="small" color={theme.color.primary} />
-              : <Icon name="download" size={18} color={theme.color.primary} />}
-            <Text style={styles.retry}>{t('vx.downloadFile')}</Text>
-          </HapticPressable>
-        </View>
-      ) : <Text style={styles.fileFooterHint}>{t('vx.fileTreeHint')}</Text>}
-      </View>
     </View>
   );
 
@@ -1671,8 +1683,7 @@ const makeStyles = (theme: Theme) =>
     body: { flex: 1 },
     bodyContent: { paddingBottom: dockInset },
     filesRoot: { flex: 1 },
-    treeScroll: { maxHeight: 300 },
-    treeContent: { flexGrow: 0 },
+    treeScroll: { flex: 1 },
     treeBox: {
       borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
@@ -1805,11 +1816,11 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md,
     },
 
-    fileFooter: { height: 44, flexShrink: 0, justifyContent: 'center' },
-    fileFooterHint: { ...theme.typography.caption, color: theme.color.textFaint, textAlign: 'center', paddingHorizontal: theme.space.md },
-    downloadButton: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.space.sm },
+    downloadButton: { minHeight: 44, borderRadius: 22, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+    openAction: { flex: 3, borderColor: theme.color.borderStrong },
+    saveAction: { flex: 7, borderColor: theme.color.primary, backgroundColor: theme.color.primary },
     /** 【打开】【下载】并排；两个都只是文字加图标，不铺底色，避免抢预览区。 */
-    downloadRow: { flexDirection: 'row', gap: theme.space.sm, flex: 1 },
+    downloadRow: { flexDirection: 'row', gap: theme.space.sm, marginHorizontal: theme.space.gap + 2 },
     footnote: {
       paddingHorizontal: theme.space.md,
       paddingTop: theme.space.sm,

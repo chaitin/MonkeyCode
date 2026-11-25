@@ -23,6 +23,7 @@ import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { syntaxColors, tokenSpans, useCodeLines } from './SyntaxText';
 import { RemoteImage } from './RemoteImage';
+import { SheetHeader } from './SheetContent';
 import { t } from '../i18n';
 import {
   formatBytes,
@@ -38,6 +39,11 @@ const KIND_TEXT: Record<WorkspaceRead['kind'], string> = {
   link: t('comp.file'),
   unavailable: t('comp.notPreviewable'),
 };
+
+export function filePreviewSubtitle(file: WorkspaceRead | null, displayPath: string): string {
+  const type = file && file.kind !== 'unavailable' ? KIND_TEXT[file.kind] : t('comp.file');
+  return type + ' · ' + displayPath;
+}
 
 /** 不可预览原因 → 中文；未知原因原样显示，至少不是空白。 */
 export const UNAVAILABLE_TEXT: Record<string, string> = {
@@ -66,6 +72,8 @@ export interface CodeViewProps {
   /** 正在读取的路径：加载态也能先把文件名画出来 */
   pendingPath?: string | null;
   onRetry?(): void;
+  subtitle: string;
+  onClose(): void;
 }
 
 /** 代码 / 图片 / 不可预览的统一预览块；占满父容器剩余高度。 */
@@ -75,6 +83,8 @@ export function CodeView({
   error = null,
   pendingPath = null,
   onRetry,
+  subtitle,
+  onClose,
 }: CodeViewProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -82,13 +92,17 @@ export function CodeView({
 
   return (
     <View testID="workspace-code" style={styles.root}>
-      <View style={styles.head}>
-        <Text numberOfLines={1} style={styles.fileName}>
-          {path ? baseName(path) : t('c3.preview')}
-        </Text>
-        {file ? <Text style={styles.kind}>{KIND_TEXT[file.kind]}</Text> : null}
-      </View>
+      <SheetHeader
+        title={path ? baseName(path) : t('c3.preview')}
+        description={subtitle}
+        compactPath
+        descriptionLines={1}
+        testID="workspace-preview-header"
+        closeTestID="workspace-preview-close"
+        onClose={onClose}
+      />
 
+      <View style={styles.frame}>
       {error ? (
         <View testID="workspace-code-error" style={styles.state}>
           <Text style={styles.errorText}>{error}</Text>
@@ -164,6 +178,7 @@ export function CodeView({
       ) : (
         <CodeLines content={file.content ?? ''} path={file.path} />
       )}
+      </View>
     </View>
   );
 }
@@ -235,25 +250,17 @@ function rowChildren(
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    root: { flex: 1, backgroundColor: theme.color.codeBg },
-    head: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: theme.space.sm,
-      paddingHorizontal: theme.space.gap,
-      paddingVertical: theme.space.sm,
-      borderBottomWidth: 0,
-      borderBottomColor: theme.color.border,
-    },
-    fileName: {
+    root: { flex: 1, backgroundColor: theme.color.bgSubtle },
+    frame: {
       flex: 1,
-      minWidth: 0,
-      ...theme.typography.code,
-      color: theme.color.textSecondary,
-    },
-    kind: {
-      ...theme.typography.caption,
-      color: theme.color.textFaint,
+      marginVertical: theme.space.gap,
+      marginHorizontal: theme.space.gap + 2,
+      padding: theme.space.sm,
+      borderRadius: theme.radius.card,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+      backgroundColor: theme.color.codeBg,
+      overflow: 'hidden',
     },
     state: {
       flex: 1,
