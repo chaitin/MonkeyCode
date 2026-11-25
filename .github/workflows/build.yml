@@ -625,6 +625,7 @@ jobs:
       run:
         shell: bash
     env: &desktop_env
+      GOMODCACHE: ${{ format('{0}/../.go-mod-cache', github.workspace) }}
       CI_CARGO_CACHE: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home-cernet', github.workspace) || '' }}
       # 三个平台统一显式指定 store，不依赖各自的家目录默认值：Linux 跑在容器里、
       # Windows 的 %LOCALAPPDATA% 不跨 job 保留，macOS 的 ~/Library/pnpm/store 实测
