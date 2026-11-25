@@ -14,6 +14,7 @@ import { parseDiffHunks } from '../api/workspace';
 import { type Theme } from '../ui/theme';
 import { useStyles } from '../ui/ThemeProvider';
 import { t } from '../i18n';
+import { previewFontSize } from '../lib/workspace-preview';
 
 /** 服务端截断时的提示文案，页面与测试共用。 */
 export const DIFF_TRUNCATED_TEXT = t('c2.diffTruncated');
@@ -22,6 +23,7 @@ export const DIFF_TRUNCATED_TEXT = t('c2.diffTruncated');
 export const DIFF_UNTRACKED_TEXT = t('c2.untrackedFile');
 
 export interface DiffViewProps {
+  source?: { content: string } | { notice: string };
   /** 原始 unified diff 文本 */
   diff: string;
   /** 服务端已截断 */
@@ -38,6 +40,7 @@ export function DiffView({
   truncated = false,
   untracked = false,
   path,
+  source,
 }: DiffViewProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const hunks = parseDiffHunks(diff);
@@ -55,9 +58,13 @@ export function DiffView({
         </Text>
       ) : null}
 
-      {hunks.length === 0 ? (
+      {source && 'content' in source ? (
+        <ScrollView horizontal style={styles.scroll} contentContainerStyle={styles.sourceContent}>
+          <Text selectable testID="diff-source" style={styles.code}>{source.content}</Text>
+        </ScrollView>
+      ) : hunks.length === 0 ? (
         <Text testID="diff-empty" style={styles.empty}>
-          {t('vx.noTextDiff')}
+          {source && 'notice' in source ? source.notice : t('vx.noTextDiff')}
         </Text>
       ) : (
         <ScrollView
@@ -129,11 +136,16 @@ function DiffRow({ line }: { line: DiffLine }): React.JSX.Element {
   );
 }
 
-const makeStyles = (theme: Theme) =>
-  StyleSheet.create({
+const makeStyles = (theme: Theme) => {
+  const base = theme.typography.code;
+  const fontSize = previewFontSize(base.fontSize);
+  const lineHeight = Math.round(base.lineHeight * fontSize / base.fontSize);
+  const gutter = { ...theme.typography.codeGutter, fontSize: Math.round(theme.typography.codeGutter.fontSize * fontSize / base.fontSize), lineHeight };
+  return StyleSheet.create({
     root: { backgroundColor: theme.color.codeBg },
     scroll: { maxWidth: '100%' },
     content: { paddingBottom: theme.space.xs },
+    sourceContent: { padding: theme.space.sm },
     hunkHeader: {
       paddingHorizontal: theme.space.gap,
       paddingVertical: theme.space.xs + 1,
@@ -144,12 +156,13 @@ const makeStyles = (theme: Theme) =>
     },
     hunkText: {
       ...theme.typography.codeCaption,
+      fontSize, lineHeight,
       color: theme.color.textSecondary,
     },
     line: {
       flexDirection: 'row',
       alignItems: 'flex-start',
-      minHeight: theme.typography.code.lineHeight,
+      minHeight: lineHeight,
     },
     lineAdd: { backgroundColor: theme.color.successBg },
     lineDel: { backgroundColor: theme.color.dangerBg },
@@ -157,20 +170,20 @@ const makeStyles = (theme: Theme) =>
       width: 30,
       textAlign: 'right',
       paddingRight: theme.space.xs + 2,
-      ...theme.typography.codeGutter,
+      ...gutter,
       color: theme.color.textFaint,
     },
     newNo: {
       width: 30,
       textAlign: 'right',
       paddingRight: theme.space.xs + 2,
-      ...theme.typography.codeGutter,
+      ...gutter,
       color: theme.color.textFaint,
     },
     sign: {
       width: 14,
       textAlign: 'center',
-      ...theme.typography.codeGutter,
+      ...gutter,
       color: theme.color.textFaint,
     },
     signAdd: { color: theme.color.success },
@@ -178,6 +191,7 @@ const makeStyles = (theme: Theme) =>
     code: {
       paddingRight: theme.space.gap,
       ...theme.typography.code,
+      fontSize, lineHeight,
       color: theme.color.textSecondary,
     },
     codeAdd: { color: theme.color.success },
@@ -196,5 +210,6 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.textMuted,
     },
   });
+};
 
 export default DiffView;

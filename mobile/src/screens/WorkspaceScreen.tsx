@@ -72,7 +72,7 @@ import {
   pushTerminalOutput,
   type TerminalBuffer,
 } from '../terminal/ansi';
-import CodeView, { filePreviewSubtitle } from '../components/CodeView';
+import CodeView, { filePreviewSubtitle, unavailableText } from '../components/CodeView';
 import DiffView from '../components/DiffView';
 import FileTree from '../components/FileTree';
 import { uuidV4 } from '../lib/id';
@@ -93,7 +93,7 @@ import { useBottomBarInset } from '../ui/keyboard';
 import { showToast } from '../ui/toast';
 import { downloadDocument, openRemoteDocument } from '../native/file-transfer';
 import type { FileTarget } from '../api/file-target';
-import { canPreview, fetchViaLink } from '../lib/workspace-preview';
+import { canPreview, fetchViaLink, INLINE_PREVIEW_MAX_BYTES } from '../lib/workspace-preview';
 import { fileCacheKey } from '../lib/file-cache';
 import {
   describeDownloadFailure,
@@ -127,6 +127,7 @@ interface ReadState {
 }
 
 interface DiffState {
+  source?: { content: string } | { notice: string };
   loading: boolean;
   error: string | null;
   data: WorkspaceDiff | null;
@@ -1160,9 +1161,22 @@ export function WorkspaceScreen({
         const data = await call(client =>
           diffWorkspace(client, { sessionId, path }),
         );
+        let source: DiffState['source'];
+        if (data.untracked && !data.diff.trim()) {
+          const stat = await call(client => statWorkspace(client, { sessionId, path })).catch(() => null);
+          if (stat && !stat.exists) source = { notice: unavailableText('missing') };
+          else if (fetchViaLink(path, stat?.size)) {
+            source = { notice: unavailableText(stat && stat.size > INLINE_PREVIEW_MAX_BYTES ? 'too_large' : 'binary') };
+          } else {
+            const file = await call(client => readWorkspace(client, { sessionId, path }));
+            source = typeof file.content === 'string' && file.content.length > 0
+              ? { content: file.content }
+              : { notice: file.kind === 'unavailable' ? unavailableText(file.reason) : t('comp.emptyFile') };
+          }
+        }
         setDiffs(previous => ({
           ...previous,
-          [path]: { loading: false, error: null, data },
+          [path]: { loading: false, error: null, data, source },
         }));
       } catch (error) {
         // 失败允许重试：把占位清掉，下次展开 / 点重试再发
@@ -1408,6 +1422,7 @@ export function WorkspaceScreen({
             </View>
           ) : state?.data ? (
             <DiffView
+              source={state.source}
               diff={state.data.diff}
               truncated={state.data.truncated}
               untracked={state.data.untracked}

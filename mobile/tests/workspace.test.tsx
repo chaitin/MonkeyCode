@@ -515,6 +515,7 @@ describe('变更段', () => {
   });
 
   it('truncated 与 untracked 都给出提示', async () => {
+    // 即使带有 untracked 标记，非空 diff 仍优先按差异展示。
     install(
       changesFixture({
         diff: (params: Record<string, unknown>) => ({
@@ -531,6 +532,19 @@ describe('变更段', () => {
     expect(texts(rendered)).toEqual(
       expect.arrayContaining(['diff 过长已截断', '新文件，尚未纳入 Git 跟踪']),
     );
+  });
+
+  it('展开没有补丁的未跟踪文本时直接展示文件正文', async () => {
+    install(changesFixture({
+      diff: { path: 'src/a.ts', diff: '', truncated: false, untracked: true },
+      stat: { path: 'src/a.ts', exists: true, size: 12 },
+      read: { path: 'src/a.ts', kind: 'text', content: 'const n = 1;' },
+    }));
+    const rendered = await render();
+    await tap(rendered, 'workspace-tab-changes');
+    expect(has(rendered, 'diff-source')).toBe(true);
+    expect(has(rendered, 'diff-empty')).toBe(false);
+    expect(contentText(rendered)).toContain('const n = 1;');
   });
 
   it('非 git 目录显示专门空态，而不是「没有改动」', async () => {
