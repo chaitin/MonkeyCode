@@ -8,7 +8,7 @@ test('周历按当天最近的定时记录更新，未来安排和手动运行�
   const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client')
   const root=createRoot(document.body.appendChild(document.createElement('div')))
   t.after(async()=>{await act(()=>root.unmount());dom.close()})
-  const loader=createSourceLoader({'react-i18next':fakeTranslation(),'@/features/schedules/data':{},'@/shared/FileTypeIcon':{FileTypeIcon:()=>null}})
+  const loader=createSourceLoader({'react-i18next':fakeTranslation(),'@/services/acp':{},'@/shared/FileTypeIcon':{FileTypeIcon:()=>null}})
   const {WeekBoard}=loader.load(loader.source('pages/ScheduleWeek.tsx'))
   const day=new Date(2026,10,24), at=(min:number)=>+new Date(2026,10,24,16,min)
   const slot=(min:number,runStatus?:string)=>({plan:'a',due:at(min),...(runStatus?{runId:String(min),runStatus}:{})})
@@ -22,7 +22,7 @@ test('周历按当天最近的定时记录更新，未来安排和手动运行�
     const card=document.querySelector('.sw-day[data-selected] .sw-card')!
     assert.equal(card.querySelector('.sw-card-meta small')?.textContent,'schedule.'+status)
     assert.equal(card.querySelector('.sw-slot-mark')?.getAttribute('aria-label'),'schedule.'+status)
-    assert.equal(document.querySelector('.sw-day:not([data-selected]) .sw-card-meta small')?.textContent,'schedule.planned')
+    assert.equal(document.querySelector('.sw-day:not([data-selected]) .sw-card-meta small')?.textContent,'schedule.notRun')
   }
   await render('failed',true)
   assert.equal(document.querySelector('.sw-index-row .sw-slot-mark[data-status=failed]')?.getAttribute('aria-label'),'schedule.failed')

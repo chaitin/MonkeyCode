@@ -30,9 +30,9 @@ test('立即运行按本轮回执显示状态，聊天列表为空也能打开�
   await render()
   const button = () => document.querySelector<HTMLButtonElement>('.schedule-plan-detail .schedule-create')!
   const outcome = () => document.querySelector('.schedule-outcome')!
-  assert.equal(outcome().querySelector('b')?.textContent, 'schedule.starting')
+  assert.equal(outcome().querySelector('b')?.textContent, 'schedule.running')
   assert.equal(outcome().querySelector('button'), null)
-  for (const [receipt, expected] of [[run,'schedule.starting'], [{...run, status:'queued'},'schedule.queued'], [{...run,session:'chat'},'schedule.running'], [{},'schedule.runConfirmed']] as const) {
+  for (const [receipt, expected] of [[run,'schedule.running'], [{...run, status:'queued'},'schedule.notRun'], [{...run,session:'chat'},'schedule.running'], [{},'schedule.runConfirmed']] as const) {
     await act(() => button().click())
     assert.equal(button().disabled, true)
     assert.equal(button().textContent, 'schedule.starting')

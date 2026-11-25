@@ -123,12 +123,12 @@ function SlotMark({status}:{status?:string}) {
   const {t}=useTranslation(), label=status ? t('schedule.'+status) : undefined
   return <span className="sw-slot-mark" data-status={status} role={status?'img':undefined} aria-label={label} title={label} aria-hidden={!status || undefined}/>
 }
-function WeekCard({item,nextTop,now,open,menu,clock}: ItemActions & {item:DayEntry;nextTop:number;now:number}) {
+function WeekCard({item,nextTop,open,menu,clock}: ItemActions & {item:DayEntry;nextTop:number}) {
   const {t,i18n}=useTranslation()
-  const {event,plan,title,date,body,attachment}=item
+  const {plan,title,date,body,attachment}=item
   const series=item.series, cadence=item.rule?.startsWith('interval:') ? ruleText(item.rule,i18n.language,t) : ''
   const time=series ? t('schedule.dayFrom',{time:clock(date)}) : clock(date)
-  const status=t('schedule.'+(item.status ?? (event.due>=now ? 'planned' : 'noRunRecord')))
+  const status=t('schedule.'+(item.status ?? 'notRun'))
   const description=[cadence,body].filter(Boolean).join(' · ')
   const lines = Math.max(1,Math.min(3,1 + Math.floor((nextTop-item.top-item.minHeight)/bodyLineHeight)))
   return <div className="sw-list-wrap sw-single"><article className="sw-card sw-list-face">
@@ -182,8 +182,8 @@ export function WeekBoard({day,choose,plans,events,query,open,openPlan,menu,focu
     if(!p || e.run?.manual || (e.planOnly && (!p.enabled || e.due > +now)))continue
     if(filter&&!(p.name+' '+(p.prompt??'')).toLocaleLowerCase().includes(filter))continue
     const k=+localDay(new Date(e.due));if(!days.has(k))days.set(k,[])
-    const status=e.runStatus === 'failed' && e.runDetail ? runStatus({status:e.runStatus,detail:e.runDetail})
-      : e.runStatus ?? (e.run ? runStatus(e.run) : e.runId ? 'statusUnavailable' : undefined)
+    const raw=e.runStatus ?? e.run?.status
+    const status=raw ? runStatus({status:raw}) : e.runId ? 'failed' : undefined
     days.get(k)!.push({plan:e.plan,due:e.due,runId:e.runId ?? e.run?.id,...(status ? {runStatus:status} : {})})
   }
   const dayEvents=days.get(+day)??[]
@@ -217,7 +217,7 @@ export function WeekBoard({day,choose,plans,events,query,open,openPlan,menu,focu
         return <div key={+d} className="sw-day" data-selected={+d===+day||undefined}>
           {+d===+day && !groups.length && firstTaskDay && <p className="sw-empty-day">{t('schedule.emptyDay')} <button onClick={()=>choose(firstTaskDay)}>{t('schedule.goToTaskDay')}</button></p>}
           {groups.map(({top,items},i)=><div className="sw-slot" key={items[0]!.key} style={{top}}>
-            {items.length>1 ? <WeekFolder items={items} open={openItem} menu={menu} clock={clock}/> : <WeekCard item={items[0]!} now={+now} nextTop={groups[i+1]?.top ?? Infinity} open={openItem} menu={menu} clock={clock}/>}
+            {items.length>1 ? <WeekFolder items={items} open={openItem} menu={menu} clock={clock}/> : <WeekCard item={items[0]!} nextTop={groups[i+1]?.top ?? Infinity} open={openItem} menu={menu} clock={clock}/>}
           </div>)}
         </div>
       })}

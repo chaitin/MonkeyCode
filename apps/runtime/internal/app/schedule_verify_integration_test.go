@@ -33,6 +33,14 @@ func fixtureTextReview(w http.ResponseWriter, wire any, quote string) bool {
 			continue
 		}
 		switch {
+		case strings.Contains(m.Content, "本轮交付验收者"):
+			var material fixtureAuditMaterial
+			_ = json.Unmarshal([]byte(msgs[len(msgs)-1].Content), &material)
+			outcome := "missing"
+			if quote != "" && strings.Contains(material.Answer, quote) {
+				outcome = "passed"
+			}
+			reply = map[string]any{"outcome": outcome, "evidence": "answer", "refs": []string{material.AnswerRef}}
 		case strings.Contains(m.Content, "原任务独立复核者"):
 			var material fixtureAuditMaterial
 			_ = json.Unmarshal([]byte(msgs[len(msgs)-1].Content), &material)
@@ -119,7 +127,7 @@ func TestScheduleVerifySourceCoverage(t *testing.T) {
 				http.NotFound(w, r)
 			}))
 			defer src.Close()
-			var execs, reviews, contracts, audits atomic.Int32
+			var execs, reviews, contracts, audits, single atomic.Int32
 			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				b, _ := io.ReadAll(r.Body)
 				var req struct {
@@ -147,7 +155,47 @@ func TestScheduleVerifySourceCoverage(t *testing.T) {
 				}
 				delta := map[string]any{"content": answer}
 				reason := "stop"
-				if strings.Contains(string(b), "原任务独立复核者") {
+				if strings.Contains(string(b), "本轮交付验收者") {
+					single.Add(1)
+					if len(req.Tools) != 0 {
+						t.Error("验收不可调用执行工具")
+					}
+					var wire string
+					var m fixtureAuditMaterial
+					_ = json.Unmarshal(req.Messages[len(req.Messages)-1].Content, &wire)
+					if err := json.Unmarshal([]byte(wire), &m); err != nil {
+						t.Error(err)
+					}
+					kind, outcome, refs := "result", "passed", []string{}
+					if tc.claimText && !tc.oneURL {
+						kind, refs = "answer", []string{m.AnswerRef}
+						if m.Answer != answer {
+							outcome = "missing"
+						}
+					} else {
+						for _, ch := range "ABC" {
+							target := src.URL + "/" + string(ch)
+							if !strings.Contains(m.Request, target) {
+								continue
+							}
+							found := false
+							for _, r := range m.Receipts {
+								var in struct{ Command string }
+								_ = json.Unmarshal([]byte(r.Input), &in)
+								if strings.HasSuffix(in.Command, " "+target) && (strings.Contains(r.Output, "NO_UPDATES") || strings.Contains(r.Output, "MID_RESULT")) {
+									refs = append(refs, r.ID)
+									found = true
+									break
+								}
+							}
+							if !found {
+								outcome = "missing"
+							}
+						}
+					}
+					v, _ := json.Marshal(map[string]any{"outcome": outcome, "evidence": kind, "refs": refs})
+					delta["content"] = string(v)
+				} else if strings.Contains(string(b), "原任务独立复核者") {
 					audits.Add(1)
 					var wire string
 					var material fixtureAuditMaterial
@@ -366,6 +414,18 @@ func TestScheduleVerifySourceCoverage(t *testing.T) {
 				t.Fatal(err)
 			}
 			stored, err := db.RunByID(id, run.ID)
+			if single.Load() > 0 {
+				wantOK := tc.wantOK || tc.name == "复核漏评原文片段" // 新引擎没有分段复核；本例确实查过所有来源。
+				if err != nil || single.Load() != 1 || contracts.Load()+reviews.Load()+audits.Load() != 0 || (stored.Status == "completed") != wantOK || (!wantOK && (stored.Status != "failed" || stored.Detail != "schedule_verification_missing")) {
+					t.Fatalf("单次验收结果 %s/%s, 次数 %d, 错误 %v", status, detail, single.Load(), err)
+				}
+				for i, ch := range "ABC" {
+					if int(seen[i].Load()) != strings.Count(tc.visits, string(ch)) {
+						t.Fatal("验收不应重新访问来源")
+					}
+				}
+				return
+			}
 			if contracts.Load() != 1 {
 				t.Fatalf("交付方式检查次数 %d", contracts.Load())
 			}

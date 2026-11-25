@@ -100,7 +100,6 @@ function RecordList({
             <small>
               {dateText(r.due, i18n.language)} ·{' '}
               {t('schedule.' + (r.manual ? 'manual' : 'scheduled'))}
-              {r.missedCount ? ' · ' + t('schedule.offlineMissed', {count:r.missedCount}) : ''}
             </small>
           </span>
           {badge}
@@ -127,7 +126,7 @@ export function ScheduleRunMenu({ plan, sessionId }: { plan: string; sessionId: 
     useSessions.getState().revealMessage(sessionId, record.anchor, null, {byId:true})
   }, [loaded, sessionId, record])
   return <ScheduleRunPicker runs={data?.runs} selected={selected} zone={current?.zone} error={error} onRetry={refresh}
-      onSelect={r => navigate(r.status === 'unknown' ? runDetailLink(r) : runLink(r), {state:{from:back}})}
+      onSelect={r => navigate(recordLink(r), {state:{from:back}})}
       onDetails={() => navigate('/schedules/' + encodeURIComponent(plan), {state:{from:back}})} />
 }
 
@@ -152,6 +151,10 @@ function ScheduleTabs() {
   </SlidingTrack>
 }
 
+function recordLink(r: Run) {
+  const status = runStatus(r)
+  return status === 'failed' || status === 'notRun' ? runDetailLink(r) : runLink(r)
+}
 function planStatus(p: Plan) {
   return p.enabled ? 'active' : 'paused'
 }
@@ -228,7 +231,7 @@ export function SchedulesPage() {
     return t('schedule.run')
   }
   const openRun = (r: Run) => {
-    navigate(!r.session || r.status === 'unknown' ? runDetailLink(r) : runLink(r), {state:{from:back}})
+    navigate(recordLink(r), {state:{from:back}})
   }
   const openPlan = (p: Plan) => {
     navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
@@ -365,7 +368,9 @@ export function SchedulesPage() {
           outcome={selected ? (
               <div className="schedule-outcome">
                 <div className="sd-outcome-title"><h3>{t('schedule.runDetail')}</h3><b data-status={runStatus(selected)}>{t('schedule.' + runStatus(selected))}</b></div>
-                {(selected.missedCount || selected.detail) ? <p>{selected.missedCount ? t('schedule.offlineMissed', {count:selected.missedCount}) : t(['schedule.' + selected.detail, 'errors.codes.' + selected.detail], {defaultValue: selected.detail})}</p> : null}
+                {selected.missedCount ? <p>{t('schedule.offlineMissed', {count:selected.missedCount})}</p>
+                  : selected.detail ? <p>{t(['schedule.' + selected.detail, 'errors.codes.' + selected.detail], {defaultValue: selected.detail})}</p>
+                  : ['queued','cancelled','skipped','missed','unknown','reviewed'].includes(selected.status) ? <p>{t('schedule.' + selected.status)}</p> : null}
                 <small>
                   {dateText(selected.due, i18n.language)} ·{' '}
                   {t(

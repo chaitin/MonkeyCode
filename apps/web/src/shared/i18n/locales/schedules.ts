@@ -1,6 +1,6 @@
 export const scheduleZh = {
   recentRuns:'最近运行',
-  resultUnconfirmed:'结果未确认', reviewError:'验收异常',
+  notRun:'未运行',
 	schedule_verification_limit:'本轮验收材料超过容量，无法确认任务完成。',
   schedule_review_service_error:'验收服务未能完成检查。原任务可能已执行，请勿直接重跑。',
   schedule_review_invalid_report:'验收报告格式或引用无效，无法确认任务结果。',
@@ -130,7 +130,7 @@ export const scheduleZh = {
 }
 export const scheduleEn = {
   recentRuns:'Recent runs',
-  resultUnconfirmed:'Result unconfirmed', reviewError:'Verification error',
+  notRun:'Not run',
   schedule_verification_missing:'This run has no confirmed verification evidence.', schedule_requirements_unmet:'This run did not meet the task requirements.', schedule_verification_timeout:'Verification timed out before completion was confirmed.',
   schedule_verification_limit:'The evidence exceeded the review capacity; completion could not be confirmed.',
   schedule_review_service_error:'The review service could not finish. The original action may already have run; do not repeat it blindly.',

@@ -50,15 +50,13 @@ export interface Run {
   detail: string
   manual: boolean
 }
-export function runStatus(r: Pick<Run, 'status'> & Partial<Pick<Run, 'session' | 'detail'>>) {
-  if (r.status === 'failed') {
-    switch (r.detail) {
-      case 'schedule_verification_missing': case 'schedule_verification_limit': return 'resultUnconfirmed'
-      case 'schedule_verification_timeout': case 'schedule_review_service_error': case 'schedule_review_invalid_report':
-      case 'schedule_review_truncated': case 'schedule_review_cancelled': return 'reviewError'
-    }
+export function runStatus(r: Pick<Run, 'status'>) {
+  switch (r.status) {
+    case 'completed': return 'completed'
+    case 'running': case 'starting': return 'running'
+    case 'queued': case 'missed': case 'cancelled': case 'skipped': return 'notRun'
+    default: return 'failed' // 未确认或已人工核查不等于成功。
   }
-  return r.status === 'running' && !r.session ? 'starting' : r.status
 }
 export function useScheduleSupport() {
   return useSyncExternalStore(onConnection, supportsSchedules, supportsPlanAttachments)

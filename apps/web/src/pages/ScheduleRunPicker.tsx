@@ -45,7 +45,7 @@ export function ScheduleRunPicker({runs, selected, zone, error, onRetry, onSelec
               <HugeiconsIcon className="run-picker-clock" icon={Clock01Icon} size={14} aria-hidden="true" />
               <span className="run-picker-copy">
                 <time dateTime={new Date(run.due).toISOString()}>{dateText(run.due, i18n.language, zone || undefined)}</time>
-                <span className="run-picker-meta"><span data-status={status}>{t('schedule.' + status)}</span><span>{t(run.manual ? 'schedule.manual' : 'schedule.scheduled')}</span>{!!run.missedCount && <span>{t('schedule.offlineMissed', {count:run.missedCount})}</span>}</span>
+                <span className="run-picker-meta"><span data-status={status}>{t('schedule.' + status)}</span><span>{t(run.manual ? 'schedule.manual' : 'schedule.scheduled')}</span></span>
               </span>
               <span className="run-picker-action">{t('schedule.open')}</span>
             </button>
