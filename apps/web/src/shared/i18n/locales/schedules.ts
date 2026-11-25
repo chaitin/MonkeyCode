@@ -1,4 +1,5 @@
 export const scheduleZh = {
+  searchPlans:'搜索任务名称或指令', searchRuns:'搜索运行记录', allStatuses:'全部状态', allTypes:'全部类型', allTasks:'全部任务', resetFilters:'清除筛选', noMatchingRuns:'没有符合条件的运行记录', matchingRunCount:'找到 {{count}} 条记录',
   attachmentHeading:'任务附件', attachmentGroup:{ image:'图片', sheet:'表格', text:'文档', pdf:'PDF', slides:'演示文稿', video:'视频', audio:'音频', archive:'压缩包', code:'代码', config:'配置文件', terminal:'脚本', file:'其他文件' },
   recentRuns:'最近运行',
   notRun:'未运行',
@@ -138,6 +139,7 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  searchPlans:'Search names or instructions', searchRuns:'Search run history', allStatuses:'All statuses', allTypes:'All types', allTasks:'All tasks', resetFilters:'Clear filters', noMatchingRuns:'No matching runs', matchingRunCount:'{{count}} matching records',
   attachmentHeading:'Task attachments', attachmentGroup:{ image:'Images', sheet:'Spreadsheets', text:'Documents', pdf:'PDF', slides:'Presentations', video:'Videos', audio:'Audio', archive:'Archives', code:'Code', config:'Configuration', terminal:'Scripts', file:'Other files' },
   recentRuns:'Recent runs',
   notRun:'Not run',

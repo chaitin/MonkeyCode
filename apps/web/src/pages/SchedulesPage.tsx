@@ -12,7 +12,7 @@ import {
   Copy01Icon,
   Delete02Icon,
   Edit02Icon,
-  Cancel01Icon,
+  Search01Icon,
 } from '@hugeicons/core-free-icons'
 import {
   DropdownMenuItem,
@@ -26,6 +26,7 @@ import { ScheduleEditor } from './ScheduleEditor'
 import { ScheduleRunPicker } from './ScheduleRunPicker'
 import { ruleText } from '@/features/schedules/rule-text'
 import { ScheduleDetail } from './ScheduleDetail'
+import { ScheduleChevron } from './ScheduleChevron'
 import { ScheduleActionsMenu, useRunRemoval } from './ScheduleRunActions'
 import {
   blankPlan,
@@ -114,7 +115,9 @@ function RecordList({
           </span>
           {badge}
         </button>
-        <ScheduleActionsMenu name={r.name} run={r} onRemove={onRemove}/>
+        <ScheduleActionsMenu name={r.name} run={r} onRemove={onRemove}>
+          <DropdownMenuItem onClick={() => open(r)}>{t('schedule.open')}</DropdownMenuItem>
+        </ScheduleActionsMenu>
         </div>
         )
       })}
@@ -326,6 +329,18 @@ export function SchedulesPage() {
     </ScheduleActionsMenu>
   )
   const matchingPlans=plans.filter(p=>(filter==='all'||filter===planStatus(p))&&(p.name+' '+p.prompt).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
+  const runQuery = q.get('keyword') ?? '', status = q.get('status') ?? '', trigger = q.get('trigger') ?? ''
+  const needle = runQuery.trim().toLocaleLowerCase()
+  const filtered = Boolean(runPlan || status || trigger || needle)
+  const visibleRuns = history ? runs.filter(r => (!status || runStatus(r) === status)
+    && (!trigger || (r.manual ? 'manual' : 'scheduled') === trigger)
+    && r.name.toLocaleLowerCase().includes(needle)) : []
+  const taskNames = new Map<string,string>()
+  if (history) {
+    if (runPlan) taskNames.set(runPlan, runPlan)
+    for (const r of runs) if (!taskNames.has(r.plan) || taskNames.get(r.plan) === r.plan) taskNames.set(r.plan, r.name)
+    for (const p of plans) taskNames.set(p.id, p.name)
+  }
   const count = (f: string) =>
     plans.filter((p) => f === 'all' || f === planStatus(p)).length
   const sidebarToggle = (isMobile || !sidebarOpen) && (
@@ -356,7 +371,7 @@ export function SchedulesPage() {
         </div>}
         </div>
         <div className="sw-tool-actions">
-          <input type="search" className="sw-search" aria-label={t('schedule.search')} placeholder={t('schedule.search')} value={search} onChange={e=>setSearch(e.target.value)}/>
+          <label className="schedule-search-field"><HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true"/><input type="search" aria-label={t('schedule.searchPlans')} placeholder={t('schedule.searchPlans')} value={search} onChange={e=>setSearch(e.target.value)}/></label>
           <button className="schedule-create schedule-primary" onClick={()=>edit(blankPlan(dateKey(day)))}><HugeiconsIcon icon={Add01Icon} size={15}/>{t('schedule.newShort')}</button>
         </div>
       </div>}
@@ -395,16 +410,26 @@ export function SchedulesPage() {
         navigate('/schedules/'+encodeURIComponent(e.plan)+'?'+params,{state:{from:back}})
       }}/>}</>) : history ? (
         <section className="schedule-list">
-          {runPlan ? <div className="schedule-run-scope">
-            <span className="schedule-run-chip">
-              <span>{t('schedule.taskList')} <b>{plans.find(p => p.id === runPlan)?.name ?? runPlan}</b></span>
-              <button type="button" aria-label={t('schedule.clearRunFilter')} onClick={() => changeQuery({plan:''})}><HugeiconsIcon icon={Cancel01Icon} size={12} aria-hidden="true"/></button>
-            </span>
-            <span className="schedule-run-note">{t('schedule.filteredRuns', {name: plans.find(p => p.id === runPlan)?.name ?? runPlan, count: runs.length})}</span>
-            <button type="button" className="schedule-run-clear" onClick={() => changeQuery({plan:''})}>{t('schedule.clearRunFilter')}</button>
-          </div> : <small>{t('schedule.runTab')}</small>}
-          <RecordList runs={runs} open={openRun} onRemove={removal.ask} />
-          {runs.length === 0 && <p className="schedule-empty">{t('schedule.noRuns')}</p>}
+          <div className="schedule-history-tools">
+            <label className="schedule-search-field history-search" title={t('schedule.searchRuns')} data-filled={!!runQuery || undefined}>
+              <HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true"/><input type="search" aria-label={t('schedule.searchRuns')} placeholder={t('schedule.searchRuns')} value={runQuery} onChange={e => changeQuery({keyword:e.target.value})}/>
+            </label>
+            {([
+              ['status','allStatuses',status,['running','completed','failed','runInterrupted','notRun']],
+              ['trigger','allTypes',trigger,['scheduled','manual']],
+              ['plan','allTasks',runPlan ?? '',Array.from(taskNames.keys())],
+            ] as const).map(([key,label,value,options]) => <label key={key} className="history-select" data-filter={key}>
+              <select aria-label={t('schedule.' + label)} value={value} onChange={e => changeQuery({[key]:e.target.value})}>
+                <option value="">{t('schedule.' + label)}</option>
+                {options.map(opt => <option key={opt} value={opt}>{key === 'plan' ? taskNames.get(opt) : t('schedule.' + opt)}</option>)}
+              </select><ScheduleChevron/>
+            </label>)}
+          </div>
+          <div className="history-summary"><small role="status">{filtered ? t('schedule.matchingRunCount',{count:visibleRuns.length}) : t('schedule.runTab')}</small>
+            {filtered && <button onClick={() => changeQuery({keyword:'',status:'',trigger:'',plan:''})}>{t('schedule.resetFilters')}</button>}
+          </div>
+          <RecordList runs={visibleRuns} open={openRun} onRemove={removal.ask} />
+          {!visibleRuns.length && <p className="schedule-empty">{t(filtered ? 'schedule.noMatchingRuns' : 'schedule.noRuns')}</p>}
         </section>
       ) : (
         <section className="schedule-list">
