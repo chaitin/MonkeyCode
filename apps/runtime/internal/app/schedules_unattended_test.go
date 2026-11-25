@@ -45,8 +45,9 @@ func TestSavedReminderRunsWithoutHumanOrNestedSchedule(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		if fixtureTextReview(w, req.Messages, "该看盘了") {
-			return
+		// 标题等辅助请求也没有工具；只禁止定时任务专属的材料复评。
+		if len(req.Tools) == 0 && (strings.Contains(string(req.Messages), "本轮交付验收者") || strings.Contains(string(req.Messages), "只读条件制定者")) {
+			t.Error("不应向模型发送定时验收请求")
 		}
 		delta := map[string]any{"role": "assistant", "content": "该看盘了"}
 		finish := "stop"

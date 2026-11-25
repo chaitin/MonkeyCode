@@ -60,9 +60,6 @@ func TestScheduledChatIsolationWithRealEngine(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		if fixtureTextReview(w, req.Messages, "回执") {
-			return
-		}
 		if len(req.Tools) > 0 {
 			if last := len(req.Messages) - 1; last >= 0 && strings.Contains(string(req.Messages[last].Content), "普通追问") {
 				for _, msg := range req.Messages {

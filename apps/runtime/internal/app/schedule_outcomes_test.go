@@ -26,14 +26,15 @@ func TestScheduleReceiptProcess(t *testing.T) {
 	emit := func(method string, p any) {
 		_ = out.Encode(map[string]any{"jsonrpc": "2.0", "method": method, "params": p})
 	}
-	emit("system/ready", map[string]any{"capabilities": []string{"sessionResources", "session/generate_id"}})
+	emit("system/ready", map[string]any{"capabilities": []string{"sessionResources", "session/generate_id", "scheduleVerificationV1"}})
 	for {
 		var req struct {
 			ID     json.RawMessage
 			Method string
 			Params struct {
-				Session string `json:"session_id"`
-				Message string
+				Session     string `json:"session_id"`
+				Message     string
+				ReviewToken string `json:"schedule_verification_token"`
 			}
 		}
 		if in.Decode(&req) != nil {
@@ -59,12 +60,19 @@ func TestScheduleReceiptProcess(t *testing.T) {
 		if req.Params.Message == "crash" {
 			os.Exit(17)
 		}
+		if req.Params.ReviewToken != "" {
+			os.Exit(18)
+		}
+		if stop := map[string]string{"报告已发出": "complete", "手动停止": "interrupted", "达到轮数上限": "max_turns"}[req.Params.Message]; stop != "" {
+			emit("turn/stopped", map[string]string{"session_id": req.Params.Session, "stop_reason": stop, "text": req.Params.Message})
+			continue
+		}
 		emit("turn/stopped", map[string]string{"session_id": req.Params.Session, "stop_reason": "error", "error": req.Params.Message})
 	}
 }
 
 func TestScheduleTerminalReceiptsAndRetry(t *testing.T) {
-	for _, tc := range []struct{ prompt, status, detail string }{{"crash", "unknown", "turn_unconfirmed"}, {"API error 429: fixture", "failed", "upstream_rate_limited"}, {"private upstream body", "failed", "engine_reported_failure"}} {
+	for _, tc := range []struct{ prompt, status, detail string }{{"报告已发出", "completed", ""}, {"手动停止", "interrupted", ""}, {"达到轮数上限", "completed", "max_turn_requests"}, {"crash", "unknown", "turn_unconfirmed"}, {"API error 429: fixture", "failed", "upstream_rate_limited"}, {"private upstream body", "failed", "engine_reported_failure"}} {
 		t.Run(tc.detail, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 			defer cancel()

@@ -1,6 +1,7 @@
 export const scheduleZh = {
   recentRuns:'最近运行',
   notRun:'未运行',
+  runInterrupted:'已中断', max_turn_requests:'本轮已达对话轮数上限。',
 	schedule_verification_limit:'本轮验收材料超过容量，无法确认任务完成。',
   schedule_review_service_error:'验收服务未能完成检查。原任务可能已执行，请勿直接重跑。',
   schedule_review_invalid_report:'验收报告格式或引用无效，无法确认任务结果。',
@@ -131,6 +132,7 @@ export const scheduleZh = {
 export const scheduleEn = {
   recentRuns:'Recent runs',
   notRun:'Not run',
+  runInterrupted:'Interrupted', max_turn_requests:'This turn reached the conversation turn limit.',
   schedule_verification_missing:'This run has no confirmed verification evidence.', schedule_requirements_unmet:'This run did not meet the task requirements.', schedule_verification_timeout:'Verification timed out before completion was confirmed.',
   schedule_verification_limit:'The evidence exceeded the review capacity; completion could not be confirmed.',
   schedule_review_service_error:'The review service could not finish. The original action may already have run; do not repeat it blindly.',

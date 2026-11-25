@@ -247,9 +247,6 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	}
 	turn := newTurn()
 	turn.unattended = sub.unattended
-	if sub.unattended && m.deps.Engine.Info().Has(engine.ScheduleVerificationCapability) {
-		turn.verificationToken = uuid.NewString()
-	}
 	sub.turn = turn
 	turn.slot = sub.slot
 	s.turn = turn
@@ -265,7 +262,7 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	m.writeState(s, store.StatePatch{"status": "running"}, false)
 	m.unarchive(s)
 	m.mu.Unlock()
-	err = m.deps.Engine.SendMessageWithVerification(ctx, s.stored.ID, attachmentMessage(quotedText, attachments, canvasNodes), turn.verificationToken)
+	err = m.deps.Engine.SendMessage(ctx, s.stored.ID, attachmentMessage(quotedText, attachments, canvasNodes))
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {
@@ -779,11 +776,7 @@ func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
 	case "max_turns":
 		stopReason = "max_turn_requests"
 	}
-	response := &PromptResponse{StopReason: stopReason, Usage: json.RawMessage("null"), SchedulePreview: turn.schedulePreview}
-	if turn.verificationToken != "" {
-		response.ScheduleVerificationFailure = info.ScheduleVerification.FailureFor(turn.verificationToken)
-		response.ScheduleVerified = response.ScheduleVerificationFailure == ""
-	}
+	response := &PromptResponse{TurnStatus: status, StopReason: stopReason, Usage: json.RawMessage("null"), SchedulePreview: turn.schedulePreview}
 	if u := info.Usage; u != nil {
 		input := int64(0)
 		if u.InputTokens != nil {

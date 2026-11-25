@@ -766,18 +766,11 @@ func (e *OhMyAgent) ListSkills(ctx context.Context, sessionID string) ([]SkillCo
 
 // SendMessage 发一条用户输入；不设超时，靠取消结束。
 func (e *OhMyAgent) SendMessage(ctx context.Context, sessionID, message string) error {
-	return e.SendMessageWithVerification(ctx, sessionID, message, "")
-}
-
-func (e *OhMyAgent) SendMessageWithVerification(ctx context.Context, sessionID, message, token string) error {
 	current, err := e.live()
 	if err != nil {
 		return err
 	}
 	params := map[string]any{"session_id": sessionID, "message": message}
-	if token != "" {
-		params["schedule_verification_token"] = token
-	}
 	_, err = current.call(ctx, "session/sendMessage", params, sessionID, callOptions{})
 	return err
 }

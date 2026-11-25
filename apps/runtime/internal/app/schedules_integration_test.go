@@ -37,9 +37,6 @@ func TestSchedulesWithRealEngine(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		if fixtureTextReview(w, p.Messages, "测试回执") {
-			return
-		}
 		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"测试回执"},"finish_reason":"stop"}]}
 
 data: [DONE]

@@ -367,7 +367,7 @@ func (s *Store) Plans() ([]Plan, error) {
 	return out, rows.Err()
 }
 
-const terminalRun = "status IN ('completed','failed','cancelled','missed','skipped','reviewed')"
+const terminalRun = "status IN ('completed','failed','interrupted','cancelled','missed','skipped','reviewed')"
 const removedRun = "EXISTS (SELECT 1 FROM removed_runs WHERE run=runs.id)"
 const runCols = "id,plan,spec,due,started,status,session,detail,manual," + terminalRun
 

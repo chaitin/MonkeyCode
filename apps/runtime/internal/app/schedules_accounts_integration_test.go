@@ -47,9 +47,6 @@ func TestScheduledAccountsKeepSeparateRunHistory(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
-				if fixtureTextReview(w, p.Messages, answer) {
-					return
-				}
 				fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"content":%q},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n", answer)
 			}))
 			t.Cleanup(model.Close)

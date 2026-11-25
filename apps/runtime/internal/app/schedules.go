@@ -279,17 +279,18 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 	if result == nil {
 		return "unknown", "missing_receipt"
 	}
-	if result.StopReason != "end_turn" {
-		return "failed", result.StopReason
-	}
-	if !result.ScheduleVerified {
-		if result.ScheduleVerificationFailure != "" {
-			return "failed", result.ScheduleVerificationFailure
+	switch result.TurnStatus {
+	case "idle":
+		r.Session, r.NoticeText = sid, result.SchedulePreview
+		if result.StopReason != "end_turn" {
+			return "completed", result.StopReason
 		}
-		return "failed", "schedule_verification_missing"
+		return "completed", ""
+	case "interrupted":
+		return "interrupted", ""
+	default:
+		return "unknown", "turn_unconfirmed"
 	}
-	r.Session, r.NoticeText = sid, result.SchedulePreview
-	return "completed", ""
 }
 
 // 创建前会预留会话标识供崩溃恢复，只有可读取的会话才能作为前台入口。
