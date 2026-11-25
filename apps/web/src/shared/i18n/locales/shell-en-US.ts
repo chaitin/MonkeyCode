@@ -216,6 +216,7 @@ export default {
     orNewServer: 'or sign in to another server',
     backToApp: 'Back to settings',
     button: 'Sign in',
+fixedServerButton: 'Sign in to {{name}}',
     busy: 'Waiting for the browser…',
     cancelFailed: 'Couldn’t cancel sign-in. Try cancelling again or finish signing in through your browser.',
     cancelling: 'Cancelling sign-in…',

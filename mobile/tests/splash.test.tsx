@@ -16,6 +16,10 @@ import {
   NAME_ZH,
 } from '../src/lib/app-name';
 import { SPLASH_VERSION, SplashScreen } from '../src/screens/SplashScreen';
+import { OEM } from '../src/oem';
+import { currentLocale, setLocale } from '../src/i18n';
+import { installLocales } from '../src/i18n/locales';
+import { welcomeAppName } from '../src/lib/app-name';
 
 describe('appNameForLocale', () => {
   it('简繁港都用中文名', () => {
@@ -51,6 +55,22 @@ describe('appNameForLocale', () => {
 });
 
 describe('SplashScreen', () => {
+  it('无 OEM 时法语启动标语与繁体欢迎页名称都沿用原翻译', () => {
+    expect(OEM).toBeNull();
+    installLocales();
+    const previous = currentLocale();
+    let tree: ReactTestRenderer.ReactTestRenderer | undefined;
+    try {
+      setLocale('zh-TW');
+      expect(welcomeAppName()).toBe('百智辦公');
+      setLocale('fr-FR');
+      ReactTestRenderer.act(() => { tree = ReactTestRenderer.create(<SplashScreen />); });
+      expect(JSON.stringify(tree!.toJSON())).toContain("Espace de travail IA d'entreprise");
+    } finally {
+      ReactTestRenderer.act(() => tree?.unmount());
+      setLocale(previous);
+    }
+  });
   it('iOS 读取浅色和缩放偏好后仍保持原生启动页的深色品牌样式', () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
     let tree!: ReactTestRenderer.ReactTestRenderer;

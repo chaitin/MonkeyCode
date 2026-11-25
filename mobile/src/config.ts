@@ -27,7 +27,7 @@ export const CLIENT_VERSION = APP_VERSION;
 
 /** 客户端名与渠道：后台按这两项区分安装来源。 */
 // 上报名带 OEM 品牌后缀，后台据此区分定制包；默认 profile 仍是「MonkeyAI Mobile」。
-export const CLIENT_NAME = `${OEM.names['en-US']} Mobile`;
+export const CLIENT_NAME = OEM ? `${OEM.names['en-US']} Mobile` : 'MonkeyAI Mobile';
 
 /**
  * OAuth 公开客户端。服务端只登记了这一个移动端 client，

@@ -32,6 +32,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage })
   const { createRoot } = await import('react-dom/client')
   let goalSupported = true
+  let wordmark: string | null = null
   const i18n = createInstance()
   await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: { design: { preference: zh.design.preference }, session: { connectError: zh.session.connectError }, settings: { devices: zh.settings.devices } } } }, interpolation: { escapeValue: false } })
   let projectId = initialProjectId
@@ -82,6 +83,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@monkeyai/ui/components/sidebar': { SidebarTrigger: empty, useSidebar: () => ({ open: true, isMobile: false }) },
     '@monkeyai/protocol/models': { isChatModel: () => true },
     '@/entities/branding/BrandLogo': { BrandLogo: empty },
+    '@/entities/branding/oem': { oemBrandLogoUrl: () => wordmark },
     '@/features/sessions/store': { useSessions: (select: any) => select(sessions) },
     '@/features/settings/store': { useSettings: (select: any) => select(settings) },
     '@/features/settings/connector-setup': { useConnectorSetup: Object.assign((select: any) => select({ show: (request: ConnectorSetupRequest) => { setupRequest = request; setups.push(request) } }), { getState: () => ({ request: setupRequest }) }) },
@@ -125,6 +127,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   })
   return {
     render, requests, container, texts, navigations, setups, remembered, sessions,
+    setWordmark: (url: string) => { wordmark = url },
     failRemember: (error?: Error) => { rememberError = error },
     waitForCreation: (promise: Promise<void>) => { creationWait = promise },
     creations: loader.load(loader.source('features/sessions/creation.ts')),
@@ -311,6 +314,19 @@ test('远程票据被拒时首页显示目标设备的授权原因', async t => 
   f.sessions.connectError = 'device_revoked'
   await f.render()
   assert.equal(f.composer().error, '无法连接运行时: 服务器未能确认目标设备的远程访问授权。')
+})
+
+test('首页品牌标题图替换整行，未配置时仍显示产品名', async t => {
+  const f = await fixture(t)
+  await f.render()
+  assert.equal(f.container.querySelector('h1')?.textContent, 'MonkeyAI')
+  f.setWordmark('/oem/brand-logo.png')
+  await f.render()
+  const heading = f.container.querySelector('h1')!
+  assert.equal(heading.textContent, '')
+  assert.equal(heading.children.length, 1)
+  assert.equal(heading.querySelector('img')?.getAttribute('src'), '/oem/brand-logo.png')
+  assert.equal(heading.querySelector('img')?.alt, 'MonkeyAI')
 })
 
 test('已启用连接器未选凭证时立即打开选择入口，确认后再次发送才创建会话', async t => {

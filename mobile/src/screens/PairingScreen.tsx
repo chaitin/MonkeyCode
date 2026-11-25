@@ -14,6 +14,7 @@ import {
 } from '../api/pairing';
 import { readBranding } from '../api/branding';
 import { displayTeamName } from '../oem';
+import { allowsLoginServer } from '../auth/login-server-policy';
 import { setTrustedServerOrigin } from '../lib/tls-trust';
 import { auth } from '../auth/session';
 import { describeMobileClient } from '../lib/client-info';
@@ -102,6 +103,11 @@ export function PairingScreen({
     setMessage('');
     setErrorBeforeCode(false);
     setTeam(null);
+    // 扫码和系统相机深链最终都到这里；先判断，再登记 TLS 信任或发送配对凭据。
+    if (!allowsLoginServer(payload.serverUrl)) {
+      fail(t('pair.wrongServer'));
+      return;
+    }
     const pkce = createPkce();
     const run = async () => {
       try {

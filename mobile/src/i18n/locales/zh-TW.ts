@@ -944,6 +944,7 @@ export const zhTW = {
     picking: '選擇中…',
   },
   pair: {
+    wrongServer: '此二維碼來自其他伺服器，請掃描指定伺服器的登入二維碼。',
     qrExpired: '二維碼已失效，請回到電腦上重新產生。',
     cancel: '取消配對',
     loginUnavailable: '目前版本暫時無法完成登入。',

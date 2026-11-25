@@ -13,6 +13,7 @@ export interface OemBrand {
   allowUserAccent: boolean
   allowUserBackground: boolean
   acceptBrandOverride: boolean
+  allowCustomUrl: boolean
   serverUrl: string | null
   updateUrl: string | null
   background: { opacity: number; blur: number; hasImage: boolean } | null
@@ -20,6 +21,11 @@ export interface OemBrand {
 
 declare const __MONKEYAI_OEM__: OemBrand
 declare const __MONKEYAI_OEM_BACKGROUND__: string | null
+declare const __MONKEYAI_OEM_BRAND_LOGO__: string | null
+
+export function oemBrandLogoUrl(): string | null {
+  return typeof __MONKEYAI_OEM_BRAND_LOGO__ === 'undefined' ? null : __MONKEYAI_OEM_BRAND_LOGO__
+}
 
 const DECLARED: OemBrand = {
   id: 'default',
@@ -30,6 +36,7 @@ const DECLARED: OemBrand = {
   allowUserAccent: true,
   allowUserBackground: true,
   acceptBrandOverride: false,
+  allowCustomUrl: false,
   serverUrl: null,
   updateUrl: null,
   background: null,

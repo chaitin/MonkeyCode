@@ -172,6 +172,7 @@ export async function readBranding(
     throw new BrandingError('badResponse', 'unexpected_shape');
   }
   log.info('品牌探针成功', { serverUrl });
+  if (!OEM) return branding;
   const locale = currentLocale();
   if (OEM.acceptBrandOverride) return {
     productName: customBrandName('productName', branding.productName) || oemName(locale),

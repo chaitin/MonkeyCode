@@ -1137,6 +1137,7 @@ export const zhCN = {
     picking: '选择中…',
   },
   pair: {
+    wrongServer: '此二维码来自其他服务器，请扫描指定服务器的登录二维码。',
     qrExpired: '二维码已失效，请回到电脑上重新生成。',
     cancel: '取消配对',
     loginUnavailable: '当前版本暂时无法完成登录。',

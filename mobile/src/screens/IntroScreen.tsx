@@ -26,6 +26,8 @@ import { Icon, type IconName } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { t } from '../i18n';
+import { OEM } from '../oem';
+import { welcomeAppName } from '../lib/app-name';
 
 const log = createLogger('intro');
 
@@ -90,8 +92,7 @@ export function IntroScreen({
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const footerPadding = useSettingsFooterPadding();
-  // 首启不预填地址（T30）：只回填上次登录成功保存的那台服务器
-  const [server, setServer] = useState('');
+  const [server, setServer] = useState(OEM?.serverUrl ?? '');
   const [phase, setPhase] = useState<IntroPhase>('idle');
   const [message, setMessage] = useState('');
   /** 卸载后不再写 state：登录是长事务，用户可能中途离开 */
@@ -186,7 +187,7 @@ export function IntroScreen({
         {/* 品牌区：字标是这一屏的第一个视觉锚点。名字跟随界面语言，
             中文显示「百智办公」，其余语言沿用 MonkeyAI（与 lib/app-name.ts 一致）。 */}
         <View style={styles.brand}>
-          <Text style={styles.wordmark}>{t('c7.appName')}</Text>
+          <Text style={styles.wordmark}>{welcomeAppName()}</Text>
           <Text style={styles.subtitle}>{t('intro.tagline')}</Text>
         </View>
 
@@ -243,7 +244,7 @@ export function IntroScreen({
           <ScanLoginButton
             testID="intro-scan-login"
             onPairing={onPairing}
-            onManualLogin={openAddressSheet}
+            onManualLogin={OEM?.allowCustomUrl ? undefined : openAddressSheet}
             onRescan={onRescan}
             autoScan={autoScan}
             disabled={busy}

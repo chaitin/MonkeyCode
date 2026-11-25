@@ -10,7 +10,7 @@ import { gunzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 import { win7CssRecipe } from '../../scripts/win7-css-recipe.mjs'
 import { themeLab } from './dev/theme-lab/plugin'
-import { oemBackgroundAsset, oemConstants } from '../../scripts/oem-constants.mjs'
+import { oemBackgroundAsset, oemBrandLogoAsset, oemConstants } from '../../scripts/oem-constants.mjs'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -59,26 +59,39 @@ function pptxEngine(): Plugin {
  * 背景图不能塞进 define —— 1.4 MB 的图会变成巨型 JS 字符串，首包体积与解析都失控。
  */
 function oemBranding(): Plugin {
-  const asset = oemBackgroundAsset()
+  const assets = [oemBackgroundAsset(), oemBrandLogoAsset()].filter(asset => asset !== null)
   return {
     name: 'monkeyai-oem-branding',
+    configureServer(server) {
+      for (const asset of assets) server.middlewares.use(asset.url, (_req, res) => {
+        res.setHeader('Content-Type', asset.file.endsWith('.webp') ? 'image/webp' : 'image/png')
+        res.end(readFileSync(asset.file))
+      })
+    },
     generateBundle() {
-      if (asset) this.emitFile({ type: 'asset', fileName: 'oem/' + basename(asset.file), source: readFileSync(asset.file) })
+      for (const asset of assets) this.emitFile({ type: 'asset', fileName: 'oem/' + basename(asset.file), source: readFileSync(asset.file) })
     },
   }
 }
 
 export default defineConfig(({ mode }) => {
   const legacy = mode === 'win7'
+  const profile = process.env.MONKEYAI_OEM_PROFILE?.trim()
+  if (profile && !/^[a-z0-9][a-z0-9_-]*$/.test(profile)) throw new Error('OEM profile 标识无效')
+  const fixedLogo = profile && profile !== 'default' ? resolve(import.meta.dirname, '../../oem', profile, 'icon-1024.png') : null
   const recipe = legacy ? win7CssRecipe() : ''
   return {
   // 绝对根路径：app://monkeyai/ 是带 host 的标准协议，深链接（/sessions/x）下资源仍从根解析；Web 版同样按根部署
   base: '/',
   resolve: {
-    alias: { '@': resolve(import.meta.dirname, 'src') },
+    alias: { '@': resolve(import.meta.dirname, 'src'), ...(fixedLogo ? {
+      '@monkeyai/ui/assets/logo.png': fixedLogo,
+      '@monkeyai/ui/assets/logo-wink.png': fixedLogo,
+    } : {}) },
   },
   define: {
     __MONKEYAI_OEM__: JSON.stringify(oemConstants()),
+    __MONKEYAI_OEM_BRAND_LOGO__: JSON.stringify(oemBrandLogoAsset()?.url ?? null),
     __MONKEYAI_OEM_BACKGROUND__: JSON.stringify(oemBackgroundAsset()?.url ?? null),
   },
   plugins: [react(), tailwindcss(), pptxEngine(), themeLab(), oemBranding(), ...(legacy ? [{ name: 'win7-entry', transformIndexHtml: (html: string) => html.replace('/src/app/main.tsx', '/src/app/main-win7.ts') }] : [])],

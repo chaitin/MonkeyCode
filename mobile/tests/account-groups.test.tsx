@@ -10,7 +10,7 @@ import {
 } from '../src/store/account-groups';
 jest.mock('../src/oem', () => {
   const actual = jest.requireActual('../src/oem');
-  return { ...actual, OEM: { ...actual.OEM, acceptBrandOverride: true } };
+  return { ...actual, OEM: { id: 'test', names: { 'en-US': 'Test', 'zh-CN': '测试' }, acceptBrandOverride: true } };
 });
 jest.mock('../src/api/branding', () => ({ readBranding: jest.fn() }));
 const read = jest.mocked(readBranding);

@@ -40,6 +40,12 @@
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
+.new-session-brand-wordmark {
+  max-width: 100%;
+  width: auto;
+  height: 1.25em;
+  object-fit: contain;
+}
 .new-session-brand-logo {
   width: 1.25em;
   height: 1.25em;

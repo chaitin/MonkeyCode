@@ -11,6 +11,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon } from '@hugeicons/core-free-icons'
 import type { AccountSummary } from '@monkeyai/host-bridge'
 import { BrandLogo } from '@/entities/branding/BrandLogo'
+import { oemBrand, oemText } from '@/entities/branding/oem'
 import { Button } from '@monkeyai/ui/components/button'
 import { AccountPicker } from '@/features/auth/AccountPicker'
 import { ServerPicker } from '@/features/auth/ServerPicker'
@@ -24,18 +25,20 @@ import { LanguageSwitch } from '@/shared/i18n/LanguageSwitch'
 // 登录页有两种来客：没登录的（默认入口），和从设置里点"添加账号"过来的（/login?add=1，见 router）。
 // 后者身上还有一个账号，所以要能原路返回设置，当前账号也在列表里标出来，别以为自己被登出了。
 export function LoginPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const brand = oemBrand()
   const navigate = useNavigate()
   const account = useAuth((s) => s.account)
   const lastServer = useAuth((s) => s.lastServer)
-  const accounts = useAuth((s) => s.accounts)
+  const localAccounts = useAuth((s) => s.accounts)
   const signIn = useSignIn()
 
-  const [draft, setDraft] = useState(() => draftFrom(lastServer))
+  const [draft, setDraft] = useState(() => lastServer?.url ?? brand.serverUrl ?? draftFrom(null))
   const [pending, setPending] = useState<string | null>(null)
 
   const adding = account !== null
-  const { server } = resolveServer(draft)
+  const { server } = resolveServer(brand.allowCustomUrl ? brand.serverUrl ?? '' : draft)
+  const accounts = brand.allowCustomUrl ? localAccounts.filter(a => server && resolveServer(a.server.url).server?.url === server.url) : localAccounts
   const pendingServer = accounts.find(a => a.id === pending)?.server
   const branding = useBranding(pendingServer ?? server, pendingServer ? 0 : 300)
   useBrandingTitle(branding)
@@ -106,15 +109,15 @@ export function LoginPage() {
               disabled={signIn.busy}
               pickLabel={(a, name) => t(a.loggedIn ? 'login.continueAs' : 'settings.account.reLoginAs', { name })}
             />
-            <div className="flex items-center gap-3 pt-1 text-xs text-muted-foreground">
+            {!brand.allowCustomUrl && <div className="flex items-center gap-3 pt-1 text-xs text-muted-foreground">
               <span className="h-px flex-1 bg-border" />
               {t('login.orNewServer')}
               <span className="h-px flex-1 bg-border" />
-            </div>
+            </div>}
           </div>
         )}
 
-        <ServerPicker
+        {!brand.allowCustomUrl && <ServerPicker
           value={draft}
           onChange={setDraft}
           disabled={signIn.busy}
@@ -125,11 +128,12 @@ export function LoginPage() {
                 : t('settings.account.serverTakenMany', { count: taken.length })}
             </p>
           )}
-        />
+        />}
 
         <div className="flex flex-col gap-2">
           <Button type="submit" className="w-full" disabled={!canLogin}>
-            {t(signIn.progressKey)}
+            {signIn.busy ? t(signIn.progressKey) : brand.allowCustomUrl
+              ? t('login.fixedServerButton', { name: oemText(i18n.resolvedLanguage ?? i18n.language).name }) : t('login.button')}
           </Button>
           {signIn.busy && !signIn.cancelling && <LoginProgress url={signIn.authorizeUrl} onCancel={signIn.cancel} centered />}
           {signIn.error && <p className="text-center text-xs break-all text-destructive select-text">{signIn.error}</p>}

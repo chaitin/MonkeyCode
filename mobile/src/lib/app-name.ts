@@ -7,10 +7,11 @@
 
 /** 中文变体统一用中文名，与 Android 的 values-zh-rCN / rTW / rHK 三份资源一致。 */
 import { OEM } from '../oem';
+import { currentLocale, t } from '../i18n';
 
 // 名字来自构建期 OEM 常量（Babel 内联的 APP_OEM_JSON）；默认 profile 仍是「百智办公 / MonkeyAI」。
-export const NAME_ZH = OEM.names['zh-CN'];
-export const NAME_DEFAULT = OEM.names['en-US'];
+export const NAME_ZH = OEM?.names['zh-CN'] ?? '百智办公';
+export const NAME_DEFAULT = OEM?.names['en-US'] ?? 'MonkeyAI';
 
 /**
  * 从 locale 推断应用名。
@@ -40,5 +41,10 @@ export function systemLocale(): string | null {
 }
 
 export function appName(): string {
-  return appNameForLocale(systemLocale());
+  return appNameForLocale(OEM ? currentLocale() : systemLocale());
+}
+
+/** 欢迎页使用界面语言；未注入 profile 时保留原字典中的繁体等本地化名称。 */
+export function welcomeAppName(): string {
+  return OEM ? appNameForLocale(currentLocale()) : t('c7.appName');
 }

@@ -13,10 +13,14 @@ import { oemBrand } from '@/entities/branding/oem'
 
 export function BrandLogo({ branding, ...props }: Omit<ComponentProps<'img'>, 'src'> & { branding?: Readonly<Branding> }) {
   const current = useBranding(branding === undefined ? undefined : null)
-  const logoDataUrl = oemBrand().acceptBrandOverride ? (branding ?? current).logoDataUrl : undefined
+  const profile = oemBrand()
+  const logoDataUrl = profile.acceptBrandOverride ? (branding ?? current).logoDataUrl : undefined
   const [hovered, setHovered] = useState(false)
   const [failedSource, setFailedSource] = useState<string>()
   const customLogo = logoDataUrl && logoDataUrl !== failedSource ? logoDataUrl : undefined
+
+  // 定制版的 logo 导入在构建时已指向 profile 的固定图片，不跟随服务端或悬停状态。
+  if (profile.id && profile.id !== 'default') return <img {...props} src={logo} style={{ objectFit: 'contain', ...props.style }} />
 
   return (
     <img

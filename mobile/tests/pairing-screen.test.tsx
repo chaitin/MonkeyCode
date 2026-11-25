@@ -4,6 +4,8 @@ import { PairingScreen } from '../src/screens/PairingScreen';
 import { joinPairing, pollPairingToken } from '../src/api/pairing';
 import { readBranding } from '../src/api/branding';
 import { setTrustedServerOrigin } from '../src/lib/tls-trust';
+import { OEM } from '../src/oem';
+import { allowsLoginServer } from '../src/auth/login-server-policy';
 import type { AuthService } from '../src/services';
 
 jest.mock(
@@ -26,6 +28,7 @@ jest.mock('../src/lib/endpoint-id', () => ({
 jest.mock('../src/lib/tls-trust', () => ({
   setTrustedServerOrigin: jest.fn(async () => undefined),
 }));
+jest.mock('../src/oem', () => ({ ...jest.requireActual('../src/oem'), OEM: { id: 'test', names: { 'en-US': 'Test', 'zh-CN': '测试' }, allowCustomUrl: false, serverUrl: null } }));
 const join = joinPairing as jest.Mock;
 const trust = setTrustedServerOrigin as jest.Mock;
 const poll = pollPairingToken as jest.Mock;
@@ -93,6 +96,19 @@ beforeEach(() => {
 afterEach(async () => {
   if (tree) await act(async () => tree.unmount());
   jest.useRealTimers();
+});
+it('固定服务器：其他部署的码在信任登记与网络请求之前被拒绝', async () => {
+  const previous = { allowCustomUrl: OEM?.allowCustomUrl, serverUrl: OEM?.serverUrl };
+  Object.assign(OEM!, { allowCustomUrl: true, serverUrl: 'https://work.test/org/' });
+  try {
+    expect(allowsLoginServer('https://WORK.test:443/org')).toBe(true);
+    for (const other of ['http://work.test/org', 'https://work.test:444/org', 'https://work.test/org2', 'https://work.test.example/org']) expect(allowsLoginServer(other)).toBe(false);
+    await mount();
+    expect(JSON.stringify(tree.toJSON())).toContain('此二维码来自其他服务器');
+    expect(trust).not.toHaveBeenCalled();
+    expect(branding).not.toHaveBeenCalled();
+    expect(join).not.toHaveBeenCalled();
+  } finally { Object.assign(OEM!, previous); }
 });
 it('fetches the scanned server team name and shows the destination before the code', async () => {
   await mount();

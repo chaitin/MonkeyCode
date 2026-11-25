@@ -958,6 +958,7 @@ export const koKR = {
     picking: '선택 중…',
   },
   pair: {
+    wrongServer: '다른 서버의 QR 코드입니다. 지정된 서버의 로그인 QR 코드를 스캔하세요.',
     qrExpired: 'QR 코드가 만료되었습니다. 컴퓨터에서 다시 생성하세요.',
     cancel: '페어링 취소',
     loginUnavailable: '현재 버전에서는 로그인을 완료할 수 없습니다.',

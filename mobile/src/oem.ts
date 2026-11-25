@@ -21,38 +21,23 @@ export interface OemBrand {
   allowUserAccent: boolean
   allowUserBackground: boolean
   acceptBrandOverride: boolean
+  allowCustomUrl: boolean
   serverUrl: string | null
   updateUrl: string | null
   background: { opacity: number; blur: number; hasImage: boolean } | null
 }
 
-/** 现网默认值；未注入（开发态直接跑 Metro）时用它，行为与现网一致。 */
-const DEFAULT: OemBrand = {
-  id: 'default',
-  names: { 'zh-CN': '百智办公', 'en-US': 'MonkeyAI' },
-  comment: { zh: '企业 AI 办公工作台', en: 'Enterprise AI Workbench' },
-  team: { zh: '', en: '' },
-  accent: null,
-  allowUserAccent: true,
-  allowUserBackground: true,
-  acceptBrandOverride: false,
-  serverUrl: null,
-  updateUrl: null,
-  background: null,
-}
-
-function parse(injected: string | undefined): OemBrand {
-  if (!injected || !injected.trim()) return DEFAULT
+/** null 表示未注入；显式指定 default 仍然是一次真实的 profile 注入。 */
+function parse(injected: string | undefined): OemBrand | null {
+  if (!injected?.trim()) return null
   try {
-    const value = JSON.parse(injected) as Partial<OemBrand>
-    return { ...DEFAULT, ...value, names: { ...DEFAULT.names, ...value.names }, comment: { ...DEFAULT.comment, ...value.comment }, team: { ...DEFAULT.team, ...value.team } }
-  } catch {
-    // 内联值坏掉不该让应用起不来：回落到现网品牌，症状是「名字没换」而不是白屏。
-    return DEFAULT
-  }
+    const value = JSON.parse(injected)
+    if (typeof value?.names?.['zh-CN'] !== 'string' || typeof value?.names?.['en-US'] !== 'string') return null
+    return value
+  } catch { return null }
 }
 
-export const OEM: OemBrand = parse(process.env.APP_OEM_JSON)
+export const OEM = parse(process.env.APP_OEM_JSON)
 
 /** 中文任何变体都算 zh，与 app-name.ts 的判断口径一致。 */
 function isChinese(locale: string | null | undefined): boolean {
@@ -61,9 +46,9 @@ function isChinese(locale: string | null | undefined): boolean {
 }
 
 export function oemName(locale: string | null | undefined): string {
-  return isChinese(locale) ? OEM.names['zh-CN'] : OEM.names['en-US']
+  return OEM?.names[isChinese(locale) ? 'zh-CN' : 'en-US'] ?? ''
 }
 
 export function oemTeam(locale: string | null | undefined): string {
-  return isChinese(locale) ? OEM.team.zh : OEM.team.en
+  return OEM?.team?.[isChinese(locale) ? 'zh' : 'en'] ?? ''
 }

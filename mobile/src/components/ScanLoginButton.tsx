@@ -68,7 +68,7 @@ export function ScanLoginButton({
   testID,
 }: {
   onPairing?(payload: PairPayload): void;
-  onManualLogin(): void;
+  onManualLogin?(): void;
   /**
    * Android 弹层关闭会把当前页整页重建（见 NativePagePackage 的 reset），
    * 旧实例里的 scan() 结果没有页面接收，表现成「点了开始扫码什么都不发生」。
@@ -158,7 +158,7 @@ export function ScanLoginButton({
         onPressIn={() => {
           manualSelected.current = false;
         }}
-        onLongPress={() => {
+        onLongPress={!onManualLogin ? undefined : () => {
           if (disabled || inFlight.current) return;
           manualSelected.current = true;
           setError('');

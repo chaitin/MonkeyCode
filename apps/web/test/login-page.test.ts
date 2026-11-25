@@ -17,7 +17,7 @@ import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/loa
 const account = (id: string, name: string, kind: ServerKind, url: string): Account =>
   ({ id, server: { kind, url }, user: { id, name }, lastUsedAt: '2026-01-01T00:00:00.000Z' })
 
-async function fixture(t: any, options: { realLanguage?: boolean; signedIn?: string; otherAccounts?: Account[]; pendingSwitch?: boolean; pendingLogin?: boolean; beforeCancel?: () => Promise<void>; listLoginBrowsers?: HostApi['listLoginBrowsers']; chooseLoginBrowser?: HostApi['chooseLoginBrowser']; clipboardFailure?: boolean; writeClipboard?: (url: string) => Promise<void>; hostKind?: string; brandingFailure?: Error; loginFailure?: Error; switchFailure?: Error } = {}) {
+async function fixture(t: any, options: { locked?: boolean; realLanguage?: boolean; signedIn?: string; otherAccounts?: Account[]; pendingSwitch?: boolean; pendingLogin?: boolean; beforeCancel?: () => Promise<void>; listLoginBrowsers?: HostApi['listLoginBrowsers']; chooseLoginBrowser?: HostApi['chooseLoginBrowser']; clipboardFailure?: boolean; writeClipboard?: (url: string) => Promise<void>; hostKind?: string; brandingFailure?: Error; loginFailure?: Error; switchFailure?: Error } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -82,7 +82,7 @@ async function fixture(t: any, options: { realLanguage?: boolean; signedIn?: str
   const loader = createSourceLoader({
     'react-i18next': options.realLanguage ? createRequire(import.meta.url)('react-i18next') : fakeTranslation(),
     sonner: { toast: { error: (message: string) => notices.push(message) } },
-    '@/entities/branding/oem': { oemBrand: () => ({ acceptBrandOverride: true }) },
+    '@/entities/branding/oem': { oemBrand: () => ({ acceptBrandOverride: true, allowCustomUrl: options.locked, serverUrl: 'https://fixed.acme.com' }), oemText: () => ({ name: '长亭酒肆' }) },
     'react-router': { useNavigate: () => (to: unknown, options: { replace?: boolean } = {}) => { navigations.push({ to, replace: options.replace }) } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -164,6 +164,15 @@ test('取消请求发送失败后仍可复制原链接并重试取消', async t 
   fail = false
   await f.click(f.button('login.cancel'))
   assert.equal(f.submit().disabled, false)
+})
+
+test('固定服务器时隐藏地址与其他服务器的历史账号，按客户名提交到配置地址', async t => {
+  const f = await fixture(t, { locked: true })
+  assert.equal(document.querySelector('input[inputmode="url"]'), null)
+  assert.equal(f.rows().length, 0)
+  assert.equal(f.submit().textContent, 'login.fixedServerButton name=长亭酒肆')
+  await f.click(f.submit())
+  assert.deepEqual(f.loginServers.map(s => s.url), ['https://fixed.acme.com'])
 })
 
 test('授权链接就绪后可复制，取消与新登录隔离旧回调和复制反馈', async t => {

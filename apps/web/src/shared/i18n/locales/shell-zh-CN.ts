@@ -196,6 +196,7 @@ export default {
     orNewServer: '或登录到其它服务器',
     backToApp: '返回设置',
     button: '登录',
+fixedServerButton: '登录到 {{name}}',
     busy: '等待浏览器完成登录…',
     cancelFailed: '未能取消登录。你可以再次取消，或在浏览器中完成登录。',
     cancelling: '正在取消登录…',

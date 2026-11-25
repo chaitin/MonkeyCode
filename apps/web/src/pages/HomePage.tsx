@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
 import { BrandLogo } from '@/entities/branding/BrandLogo'
+import { oemBrandLogoUrl } from '@/entities/branding/oem'
 import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
 import { supportsGoalMode } from '@/services/acp'
 import { useSessions } from '@/features/sessions/store'
@@ -76,6 +77,7 @@ function HomeDraft() {
   const remote = windowTarget()?.transport === 'relay' && !designAvailable
   const folderPicker = useFolderPicker()
   const { productName } = useBranding()
+  const brandLogo = oemBrandLogoUrl()
   const accountId = useAuth((s) => s.account?.id)
   const { open: sidebarOpen, isMobile } = useSidebar()
   const navigate = useNavigate()
@@ -306,7 +308,11 @@ function HomeDraft() {
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
           {/* 设计类型直接展示，专家标识留在输入框内。 */}
-          <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={productName}>{productName}</span></h1>
+          <h1>{brandLogo ? (
+            <img className="new-session-brand-wordmark" src={brandLogo} alt={productName} draggable={false} />
+          ) : (
+            <><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={productName}>{productName}</span></>
+          )}</h1>
           {remote && designMode && <p className="text-sm text-muted-foreground">{t(unavailableKey)}</p>}
         </div>
 

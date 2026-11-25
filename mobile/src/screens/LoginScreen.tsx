@@ -26,6 +26,8 @@ import { openSheet } from '../store/sheets';
 import { Avatar } from '../components/Avatar';
 import { auth } from '../auth/session';
 import { ScanLoginButton } from '../components/ScanLoginButton';
+import { OEM } from '../oem';
+import { allowsLoginServer } from '../auth/login-server-policy';
 import type { PairPayload } from '../lib/qr-payload';
 import {
   beginServerLogin,
@@ -197,9 +199,8 @@ export function LoginScreen({
   const styles = useStyles(makeStyles);
   const [phase, setPhase] = useState<LoginPhase>('idle');
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
-  // 首启不预填地址（T30）；只有本机保存过上次登录成功的那台服务器才回填
-  const [serverUrl, setServerUrl] = useState('');
-  const [draft, setDraft] = useState('');
+  const [serverUrl, setServerUrl] = useState(OEM?.serverUrl ?? '');
+  const [draft, setDraft] = useState(OEM?.serverUrl ?? '');
   const [message, setMessage] = useState('');
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   /**
@@ -226,7 +227,7 @@ export function LoginScreen({
       return [] as AccountSummary[];
     });
     if (!mounted.current) return;
-    setAccounts(list);
+    setAccounts(list.filter(a => allowsLoginServer(a.serverUrl)));
     setAccountsLoaded(true);
   }, [service]);
 
@@ -272,7 +273,7 @@ export function LoginScreen({
         refreshAccounts(),
       ]);
       if (!mounted.current) return;
-      if (stored) {
+      if (stored && allowsLoginServer(stored)) {
         setServerUrl(stored);
         setDraft(stored);
       }
@@ -370,7 +371,8 @@ export function LoginScreen({
       setServerUrl(account.serverUrl);
       setDraft(account.serverUrl);
       setPhase('idle');
-      await start(account.serverUrl);
+      if (OEM?.allowCustomUrl) setMessage(t('vx.qrScanHint'));
+      else await start(account.serverUrl);
     },
     [onSignedIn, onSwitched, service, start],
   );
@@ -601,7 +603,7 @@ export function LoginScreen({
         <ScanLoginButton
           testID="login-server-display"
           onPairing={onPairing}
-          onManualLogin={openAdd}
+          onManualLogin={OEM?.allowCustomUrl ? undefined : openAdd}
           onRescan={onRescan}
           autoScan={autoScan}
           disabled={busy}

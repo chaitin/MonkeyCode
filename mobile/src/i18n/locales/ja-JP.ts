@@ -960,6 +960,7 @@ export const jaJP = {
     picking: '選択中…',
   },
   pair: {
+    wrongServer: '別のサーバーの QR コードです。指定されたサーバーのログイン用 QR コードを読み取ってください。',
     qrExpired: 'QR コードの有効期限が切れました。パソコン側で再生成してください。',
     cancel: 'ペアリングを中止',
     loginUnavailable: '現在のバージョンではログインを完了できません。',

@@ -14,7 +14,7 @@ jest.mock('react-native-safe-area-context', () =>
 );
 jest.mock('../src/oem', () => {
   const actual = jest.requireActual('../src/oem');
-  return { ...actual, OEM: { ...actual.OEM, acceptBrandOverride: true } };
+  return { ...actual, OEM: { id: 'test', names: { 'en-US': 'Test', 'zh-CN': '测试' }, acceptBrandOverride: true } };
 });
 jest.mock('../src/api/branding', () => ({ readBranding: jest.fn() }));
 jest.mock('../src/ui/toast', () => ({ showToast: jest.fn() }));

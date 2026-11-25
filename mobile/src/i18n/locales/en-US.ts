@@ -983,6 +983,7 @@ export const enUS = {
     picking: 'Choosing…',
   },
   pair: {
+    wrongServer: 'This QR code is for a different server. Scan a sign-in code from the configured server.',
     qrExpired: 'The QR code expired. Generate a new one on your computer.',
     cancel: 'Cancel pairing',
     loginUnavailable: 'This version cannot complete sign-in right now.',

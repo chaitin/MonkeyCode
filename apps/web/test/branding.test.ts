@@ -17,11 +17,11 @@ const serverB: ServerConfig = { kind: 'private', url: 'https://b.invalid' }
 const brandA: Branding = { productName: '百智办公', workspaceName: '长亭科技', logoDataUrl: 'data:image/png;base64,brandA' }
 const brandB: Branding = { productName: '另一产品', workspaceName: '另一团队', logoDataUrl: 'data:image/png;base64,brandB' }
 
-function fixture(t: TestContext, language = 'zh-CN', acceptBrandOverride = true) {
+function fixture(t: TestContext, language = 'zh-CN', acceptBrandOverride = true, id = 'default') {
   const dom = createMarkdownDom()
   const requests: { server: ServerConfig; resolve: (value: Branding | null) => void; reject: (error: Error) => void }[] = []
   const loader = createSourceLoader({
-    '@/entities/branding/oem': { oemBrand: () => ({ acceptBrandOverride }) },
+    '@/entities/branding/oem': { oemBrand: () => ({ id, acceptBrandOverride }) },
     'react-i18next': fakeTranslation(language),
     '@/services/host': { host: { getBranding: (server: ServerConfig) => new Promise<Branding | null>((resolve, reject) => requests.push({ server, resolve, reject })) } },
     '@monkeyai/ui/components/sidebar': {
@@ -63,6 +63,14 @@ function fixture(t: TestContext, language = 'zh-CN', acceptBrandOverride = true)
     },
   }
 }
+
+test('定制版始终保留随包图标，服务器图片和悬停均不替换它', async t => {
+  const f = fixture(t, 'zh-CN', true, 'chaitin-tavern')
+  await f.renderLogo(brandA)
+  assert.equal(f.logo().getAttribute('src'), '/logo.png') // 测试加载器的静态导入；生产由 Vite 指向客户文件
+  await React.act(async () => { f.logo().dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })) })
+  assert.equal(f.logo().getAttribute('src'), '/logo.png')
+})
 
 test('关闭覆盖时忽略已缓存的名称与图片，也不发起请求', async t => {
   const f = fixture(t, 'zh-CN', false)

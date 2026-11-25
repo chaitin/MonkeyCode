@@ -1004,6 +1004,7 @@ export const frFR = {
     picking: 'Sélection…',
   },
   pair: {
+    wrongServer: 'Ce QR code provient d’un autre serveur. Scannez un code de connexion du serveur configuré.',
     qrExpired: 'Le QR code a expiré. Générez-en un nouveau sur votre ordinateur.',
     cancel: 'Annuler l\'appairage',
     loginUnavailable: 'Cette version ne peut pas terminer la connexion pour le moment.',
