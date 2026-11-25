@@ -96,7 +96,7 @@ export function ModelFormScreen({
   useLayoutEffect(() => {
     setProbing(false);
     setProbeResult(null);
-    return () => { probeRevision.current++; };
+    return () => { probeRevision.current += 1; };
   }, [activeMachineId, modelId, protocol, baseUrl, apiKey, upstream]);
 
   const probe = async () => {
