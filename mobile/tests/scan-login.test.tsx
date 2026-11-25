@@ -1,5 +1,5 @@
 import React from 'react';
-import { NativeModules, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { ScanGuideSheet } from '../src/components/ScanLoginButton';
 import Renderer, { act } from 'react-test-renderer';
 import { IntroScreen } from '../src/screens/IntroScreen';
@@ -295,6 +295,30 @@ it('Android 开始扫码改为让页面递增 autoScan，旧实例不再直接�
     expect(onRescan).toHaveBeenCalledTimes(1);
     expect(scan).not.toHaveBeenCalled();
   } finally {
+    Platform.OS = originalOS;
+  }
+});
+
+it('Android 清空账号后的欢迎页把扫码交给重建后的页面，只打开一次相机', async () => {
+  const originalOS = Platform.OS;
+  Platform.OS = 'android';
+  const permission = jest.spyOn(PermissionsAndroid, 'request')
+    .mockResolvedValue(PermissionsAndroid.RESULTS.GRANTED);
+  const onRescan = jest.fn();
+  scan.mockResolvedValue(null);
+  try {
+    const page = (autoScan?: number) => (
+      <LoginScreen key={autoScan ?? 0} service={baseService}
+        onRescan={onRescan} autoScan={autoScan} />
+    );
+    await mount(page());
+    await startFromGuide();
+    expect(onRescan).toHaveBeenCalledTimes(1);
+    expect(scan).not.toHaveBeenCalled();
+    await act(async () => tree.update(<SheetTestHost>{page(1)}</SheetTestHost>));
+    expect(scan).toHaveBeenCalledTimes(1);
+  } finally {
+    permission.mockRestore();
     Platform.OS = originalOS;
   }
 });
