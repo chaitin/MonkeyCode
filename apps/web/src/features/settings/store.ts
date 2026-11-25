@@ -32,6 +32,7 @@ import type {
   GroupSummary,
   ResourceRecipients,
   ShareTargets,
+  ResourceShareResult,
   SkillManifest,
   SkillContent,
   SkillTags,
@@ -235,7 +236,7 @@ interface SettingsState {
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill> | ResourceWriteReceipt>
   getRecipients(kind: ShareableResourceType, id: string): Promise<ResourceRecipients>
-  shareResource(kind: ShareableResourceType, id: string, targets: ShareTargets, remove?: boolean): Promise<void>
+  shareResource(kind: ShareableResourceType, id: string, targets: ShareTargets, remove?: boolean): Promise<ResourceShareResult | void>
   listCredentials(id: string): Promise<ConnectorCredential[]>
   getCredential(id: string, credentialId: string): Promise<CredentialDetail>
   createCredential(id: string, input: CredentialInput, refresh?: 'background'): Promise<CredentialDetail>

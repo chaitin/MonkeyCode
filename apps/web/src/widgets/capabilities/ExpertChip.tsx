@@ -55,6 +55,8 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   const useSnapshot = resources && (resources.configurationRevision ?? 0) >= (configurationRevision ?? 0)
   const activeId = (useSnapshot ? resources.expert?.id : undefined) ?? expertId ?? ''
   const expert = useLocalizedExpert((useSnapshot ? resources.expert : undefined) ?? config?.expertSummaries.find(e => e.id === activeId))
+  const missing = config?.expertSummaries.find(e => e.id === activeId)?.missingKnowledgeAccess || (useSnapshot && resources?.preferences?.missing_expert_knowledge)
+  const warning = missing ? ` · ${t('settings.experts.missingKnowledge')}` : ''
   const name = expert?.name ?? (activeId || t('home.generalExpert'))
   const avatarClassName = `composer-expert-avatar${activeId === 'monkeyai-design' ? ' composer-expert-avatar-design' : ''}`
   const avatar = <ResourceAvatar kind="expert" variant="compact" id={activeId} path={expert?.avatar_path} className={avatarClassName}
@@ -66,7 +68,7 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
         <TooltipTrigger render={<DropdownMenuTrigger disabled={disabled || !config} aria-label={roleLabel}
           render={<Button type="button" variant="ghost" size="xs" className="composer-expert" />} />}>
           {avatar}
-          <span className="composer-expert-name">{name}</span>
+          <span className="composer-expert-name">{name}{warning}</span>
         </TooltipTrigger>
         <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{roleLabel}</TooltipContent>
       </Tooltip>
@@ -82,7 +84,7 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   return <Tooltip>
     <TooltipTrigger render={<span className="composer-expert" tabIndex={onClear ? undefined : 0} />}>
       {avatar}
-      <span className="composer-expert-name" aria-hidden="true">{expert.name}</span>
+      <span className="composer-expert-name" aria-hidden="true">{expert.name}{warning}</span>
       <span className="sr-only">{label}</span>
       {onClear && <button type="button" className="composer-expert-clear" disabled={disabled}
         aria-label={t('capabilities.experts.useGeneral')} onClick={onClear}>

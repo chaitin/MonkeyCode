@@ -151,6 +151,7 @@ export type {
   ShareableResourceType,
   GroupSummary,
   ShareTargets,
+  ResourceShareResult,
   ResourceRecipients,
   ResourceGrant,
   UserResource,

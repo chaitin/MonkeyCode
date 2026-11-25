@@ -367,6 +367,7 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id || 'general'} value={expert.id} disabled={props.disabled || (remote && expert.id === 'monkeyai-design')} closeOnClick={false} label={expert.name} className="capability-choice capability-expert-choice" title={remote && expert.id === 'monkeyai-design' ? t(unavailableKey) : expert.description}>
     <Initial name={expert.name} image={{ kind: 'expert', id: expert.id, path: expert.avatar_path }} />
     <span className="min-w-0 flex-1"><span className="capability-name">{expert.name}</span>
+      {expert.missingKnowledgeAccess && <span className="capability-description">{t('settings.experts.missingKnowledge')}</span>}
       <span className="capability-description">{remote && expert.id === 'monkeyai-design' ? t(unavailableKey) : expert.description}</span>
     </span>
   </DropdownMenuRadioItem>

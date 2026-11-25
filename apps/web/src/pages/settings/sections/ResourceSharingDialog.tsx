@@ -76,6 +76,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   const [selected, setSelected] = useState<Recipient[]>([])
   const [mutation, setMutation] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [unsharedBooks, setUnsharedBooks] = useState<string[]>([])
   const mounted = useRef(true)
   const inFlight = useRef(false)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -154,14 +155,15 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
       })
   }, [targetType, groupList, searchGroups])
 
-  async function performMutation(kind: string, request: () => Promise<void>, commit: () => void) {
+  async function performMutation<T>(kind: string, request: () => Promise<T>, commit: (result: T) => void) {
     if (inFlight.current || !ready) return
     inFlight.current = true
     setMutation(kind)
     setActionError(null)
+    setUnsharedBooks([])
     try {
-      await request()
-      if (mounted.current) commit()
+      const result = await request()
+      if (mounted.current) commit(result)
     } catch (error) {
       if (mounted.current) setActionError(errorMessage(error))
     } finally {
@@ -181,7 +183,8 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
           resource.id,
           shareTargets(users),
         ),
-      () => {
+      result => {
+        if (resource.kind === 'expert') setUnsharedBooks((result?.unshared_knowledge_bases ?? []).filter(book => book.reason === 'cannot_manage_visibility').map(book => book.name))
         setRecipients((previous) => [...new Map([...previous, ...users].map((user) => [recipientKey(user), user])).values()])
         setSelected([])
         setQuery('')
@@ -412,6 +415,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               ))}
           </section>
           {recipients.some(item => item.type === 'group') && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.revokeHint')}</p>}
+          {unsharedBooks.length > 0 && <p role="status" className="text-sm">{t('settings.experts.shareSkippedKnowledge', { names: unsharedBooks.join('、') })}</p>}
           {actionError && (
             <SharingError title={t('settings.resources.sharing.actionFailed')} detail={actionError} />
           )}

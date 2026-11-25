@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const expertSettingsZh = {
+  shareSkippedKnowledge: '专家已分享。你无权修改以下知识库的可见范围，因此它们未随专家分享：{{names}}。接收人已有的权限不受影响。',
   offlineConnector: '此专家需要的连接器「{{name}}」未能连接。请检查连接状态后重试。',
   missingConnector: '此专家需要的连接器「{{name}}」在当前会话中不可用。请刷新连接器列表后重试。',
   offlineKnowledgeBase: '此专家未能连接知识库。请检查所选知识库是否可以访问，再重试。',
@@ -12,6 +13,7 @@ export const expertSettingsZh = {
   offlineUnknownConnector: '此专家有必需的连接器未能连接。请在专家详情中查看必需连接器，再检查连接状态。',
   missingUnknownConnector: '此专家有必需的连接器在当前会话中不可用。请在专家详情中检查连接器依赖。',
   openSettings: '打开专家设置',
+  missingKnowledge: '缺少知识库访问权限',
   requiredKnowledge: '专家绑定',
   knowledgeUnavailable: '当前服务器不支持专家绑定知识库，请升级服务器后重试。',
   avatar: {
@@ -116,6 +118,7 @@ export const expertSettingsZh = {
 }
 
 export const expertSettingsEn = {
+  shareSkippedKnowledge: 'Expert shared. These knowledge bases were not shared because you cannot change their visibility: {{names}}. Existing access is unchanged.',
   offlineConnector: 'This expert could not connect to “{{name}}”. Check the connector’s status and try again.',
   missingConnector: 'This expert requires “{{name}}”, which is unavailable in this conversation. Refresh the connector list and try again.',
   offlineKnowledgeBase: 'This expert could not connect to the knowledge base. Check that you can access the selected knowledge bases and try again.',
@@ -123,6 +126,7 @@ export const expertSettingsEn = {
   offlineUnknownConnector: 'A connector required by this expert failed to connect. Open the expert’s details to see its required connectors and check their status.',
   missingUnknownConnector: 'A connector required by this expert is unavailable in this conversation. Check the required connectors in the expert’s details.',
   openSettings: 'Open expert settings',
+  missingKnowledge: 'Missing knowledge base access',
   requiredKnowledge: 'Required by expert',
   knowledgeUnavailable: 'This server does not support expert knowledge base bindings. Update the server and try again.',
   avatar: {

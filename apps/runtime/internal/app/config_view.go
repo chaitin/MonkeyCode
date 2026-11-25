@@ -183,8 +183,18 @@ func (a *App) configView() map[string]any {
 		for key, value := range configsync.ExpertDisplay(e) {
 			summary[key] = value
 		}
+		for _, issue := range e.Issues {
+			if issue["code"] == "knowledge_access_missing" {
+				summary["missingKnowledgeAccess"] = true
+			}
+		}
 		skills := []map[string]any{}
 		if m := e.Manifest; m != nil {
+			for _, issue := range m.Issues {
+				if issue["code"] == "knowledge_access_missing" {
+					summary["missingKnowledgeAccess"] = true
+				}
+			}
 			// 技能名是命令名不翻译；显示名与翻译放在 title、name_i18n、description_i18n
 			display := configsync.ExpertSkillDisplay(e)
 			for _, skill := range m.Skills {

@@ -370,3 +370,6 @@ export interface MCPGateway {
   authentication: 'api_key'
   required_scope: 'mcp:invoke'
 }
+export interface ResourceShareResult {
+  unshared_knowledge_bases?: { id: string; name: string; reason: string }[]
+}

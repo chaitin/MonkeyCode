@@ -509,7 +509,7 @@ func (a *App) registerResources() {
 			return map[string]any{"config": a.configReply(ctx, conn)}, nil
 		}
 		return a.resourceMutation(ctx, conn, p, kind, func(client *controlplane.ResourceClient) (any, error) {
-			return nil, client.Share(ctx, kind, p["id"].(string), stringList(p["user_ids"]), stringList(p["group_ids"]), remove)
+			return client.Share(ctx, kind, p["id"].(string), stringList(p["user_ids"]), stringList(p["group_ids"]), remove)
 		})
 	})
 	a.withParams("_monkeyai/resources/connectors/credentials", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {

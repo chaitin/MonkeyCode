@@ -120,6 +120,7 @@ export function ExpertsSection() {
             const expert = value.expert
             if (value.kind === 'server') return <ResourceRow key={id} icon={GraduationCapIcon} image={{ kind: 'expert', id: value.expert.id, path: value.expert.avatar_path }} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
               badges={<>
+                {config.expertSummaries?.find(e => e.id === expert.id)?.missingKnowledgeAccess && <Badge variant="outline">{t('settings.experts.missingKnowledge')}</Badge>}
                 {!value.expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
                 {category === 'team' && <TagBadges tags={value.expert.tags ?? []} onSelect={id => library.changeTags([id])} />}
               </>}
