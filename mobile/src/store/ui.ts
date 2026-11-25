@@ -19,6 +19,7 @@ import {
 } from '../ui/scale';
 import type { ThemeMode } from '../ui/ThemeProvider';
 import { isDevBuild } from '../lib/android-device-info';
+import { OEM } from '../oem';
 
 /** 存储键。改键名等于让所有用户回到默认值，不要随手改。 */
 export const UI_KEYS = {
@@ -172,7 +173,7 @@ function normalizeBackgroundOpacity(value: number): number {
 
 const DEFAULT_STATE: UIState = {
   chatDebug: CHAT_DEBUG_DEFAULTS,
-  themeMode: 'follow',
+  themeMode: OEM?.forceColorTheme ?? 'follow',
   accent: DEFAULT_ACCENT,
   chatBackground: null,
   chatBackgroundOpacity: DEFAULT_CHAT_BACKGROUND_OPACITY,
@@ -262,8 +263,8 @@ export function loadUI(): Promise<void> {
       const storedMotionReducedUserSet =
         map[UI_KEYS.motionReducedUserSet];
       state = {
-        themeMode: asThemeMode(map[UI_KEYS.themeMode] ?? null),
         chatDebug: readChatDebug(map[UI_KEYS.chatDebug]),
+        themeMode: OEM?.forceColorTheme ?? asThemeMode(map[UI_KEYS.themeMode] ?? null),
         accent: asAccent(map[UI_KEYS.accent] ?? null),
         chatBackground: resolvePrivateImageUri(
           map[UI_KEYS.chatBackground] || null,
@@ -370,6 +371,7 @@ function persist(key: string, value: string | null): void {
 }
 
 export function setThemeMode(mode: ThemeMode): void {
+  if (OEM?.forceColorTheme) return;
   if (state.themeMode === mode) return;
   state = { ...state, themeMode: mode };
   persist(UI_KEYS.themeMode, mode);

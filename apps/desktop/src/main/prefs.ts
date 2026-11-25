@@ -17,6 +17,8 @@ import { ErrorCode } from '@monkeyai/protocol'
 // 写入走"临时文件 + 原子替换"，避免半截文件。
 
 type Prefs = Record<string, unknown>
+declare const __MONKEYAI_OEM__: { forceColorTheme?: 'light' | 'dark' }
+const forcedTheme = typeof __MONKEYAI_OEM__ === 'undefined' ? undefined : __MONKEYAI_OEM__.forceColorTheme
 
 const file = () => join(app.getPath('userData'), 'prefs.json')
 
@@ -68,7 +70,8 @@ function withEffectiveLocale(prefs: Prefs): Prefs {
 }
 
 export function readPrefs(): Prefs {
-  return withEffectiveLocale(read())
+  const prefs = withEffectiveLocale(read())
+  return forcedTheme ? { ...prefs, theme: forcedTheme } : prefs
 }
 
 type PrefsListener = (next: Prefs, patch: Prefs) => void
@@ -83,11 +86,17 @@ export function onPrefsChanged(listener: PrefsListener): () => void {
 }
 
 export function writePrefsPatch(patch: Prefs): Prefs {
+  if (forcedTheme && Object.hasOwn(patch, 'theme')) {
+    patch = { ...patch }
+    delete patch.theme
+    if (!Object.keys(patch).length) return readPrefs()
+  }
   const next = { ...readStored(), ...patch }
   write(next)
   if (Object.hasOwn(patch, 'theme')) applyNativeTheme(next.theme)
-  for (const listener of listeners) listener(next, patch)
-  return next
+  const effective = forcedTheme ? { ...next, theme: forcedTheme } : next
+  for (const listener of listeners) listener(effective, patch)
+  return effective
 }
 
 function applyNativeTheme(value: unknown): void {
@@ -121,7 +130,7 @@ function write(prefs: Prefs): void {
 
 export function setupPrefs(): void {
   // setupPrefs 在创建窗口前调用，启动时即可使用上次选择的主题。
-  applyNativeTheme(read()?.theme)
+  applyNativeTheme(readPrefs().theme)
   onPrefsChanged(next => { for (const owner of liveWindows()) owner.webContents.send('prefs:changed', withEffectiveLocale(next)) })
   handle('prefs:get', none, readPrefs)
   handle('prefs:set', (args): [Prefs] => [validatePrefsPatch(args[0])], (_event, patch) => writePrefsPatch(patch))

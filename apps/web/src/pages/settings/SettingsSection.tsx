@@ -80,7 +80,7 @@ function AppearanceSection() {
 
   return (
     <div className="settings-appearance flex w-full min-w-0 flex-col gap-6">
-      <section className="flex flex-col gap-3">
+      {!brand.forceColorTheme && <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.theme')}</h3>
         <div className="flex flex-wrap gap-2" role="group" aria-label={t('settings.appearance.theme')}>
           {THEMES.map((v) => (
@@ -92,7 +92,7 @@ function AppearanceSection() {
             </Button>
           ))}
         </div>
-      </section>
+      </section>}
       {/* 锁定时整块不渲染：灰显会让用户反复点，隐藏 + 一句说明更省支持成本。 */}
       {!brand.allowUserAccent || !brand.allowUserBackground ? (
         <p className="text-xs text-muted-foreground">

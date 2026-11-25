@@ -82,6 +82,7 @@ oem/
 | theme.accent | 字符串或 null | | 默认强调色 | 六位十六进制颜色。解锁时桌面把品牌色插在预设首位，手机以它替换首位；用户可改选并保存。锁定时两端隐藏选择器，忽略但不清除历史选择。 |
 | theme.background | 对象或 null | | 默认背景 | 非空时须指定 file：同目录的 .png 或 .webp；opacity 为 0–100（默认 25），blur 为 0–20（默认 3） |
 | theme.allowUserAccent / theme.allowUserBackground | 布尔值 | | 是否允许用户更改对应外观 | 两者默认均为 true |
+| theme.forceColorTheme | 可选，`light` 或 `dark` | | 强制浅色或深色，隐藏明暗主题选择入口 | 省略时恢复用户偏好；不影响强调色和背景的独立设置 |
 
 ### 字段设计取舍
 

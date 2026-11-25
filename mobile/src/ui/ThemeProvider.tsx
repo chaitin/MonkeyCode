@@ -100,13 +100,14 @@ export interface ThemeProviderProps {
 }
 
 export function ThemeProvider({
-  mode = 'follow',
+  mode: requestedMode = 'follow',
   accent = DEFAULT_ACCENT,
   displayScale = DEFAULT_DISPLAY_SCALE,
   motionReduced = false,
   children,
 }: ThemeProviderProps): React.JSX.Element {
   const systemScheme = useColorScheme();
+  const mode = OEM?.forceColorTheme ?? requestedMode;
   const resolved = resolveMode(mode, systemScheme);
   const targetPrimary = presetColor(OEM?.allowUserAccent === false ? DEFAULT_ACCENT : accent, resolved);
 

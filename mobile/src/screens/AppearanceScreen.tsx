@@ -102,7 +102,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
       onBack={onBack}
       backTestID="appearance-back"
     >
-      <SettingsSection
+      {!OEM?.forceColorTheme && <SettingsSection
         label={t('appearance.mode')}
         testID="appearance-section-mode"
         padded
@@ -138,7 +138,7 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
             </SettingsButton>
           ))}
         </View>
-      </SettingsSection>
+      </SettingsSection>}
       {OEM?.allowUserAccent !== false && <SettingsSection
         label={t('appearance.accent')}
         testID="appearance-section-accent"

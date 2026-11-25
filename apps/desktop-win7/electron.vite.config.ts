@@ -8,6 +8,7 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import { resolve } from 'node:path'
 import { normalizePath, type Plugin } from 'vite'
 import { runtimeInstallerConfig } from '../../scripts/runtime-installer-config.mjs'
+import { oemConstants } from '../../scripts/oem-constants.mjs'
 
 const bundled = ['@monkeyai/host-bridge', '@monkeyai/capability-kit']
 
@@ -73,6 +74,7 @@ function win7Capabilities(): Plugin {
 export default defineConfig({
   main: {
     define: {
+      __MONKEYAI_OEM__: JSON.stringify(oemConstants()),
       __MONKEYAI_RUNTIME_DISTRIBUTION__: JSON.stringify(runtimeInstallerConfig()),
       __MONKEYAI_CLIENT_FEED__: JSON.stringify(process.env.MONKEYAI_CLIENT_FEED || (process.env.MONKEYAI_OEM_PROFILE?.trim() ? '' : null)),
     },

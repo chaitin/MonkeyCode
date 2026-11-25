@@ -31,7 +31,7 @@ import { updateIndicator } from '@/features/updates/indicator'
 import { useUpdateStatus } from '@/features/updates/useUpdateStatus'
 import { host } from '@/services/host'
 import { WEBSITE_URL, websiteUrl } from '@/shared/links'
-import { usePrefs, type Theme } from '@/shared/prefs/store'
+import { forcedTheme, usePrefs, type Theme } from '@/shared/prefs/store'
 import { revealTheme, themeRevealOrigin } from '@/shared/theme/theme-transition'
 import { notifyError } from '@/shared/notify-error'
 import { DeviceSwitcher } from './DeviceSwitcher'
@@ -120,7 +120,7 @@ export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {})
               {t('nav.settings')}
             </DropdownMenuItem>
             <DeviceSwitcher key={account?.id} />
-            <DropdownMenuSub>
+            {!forcedTheme && <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.6} />
                 {t('settings.appearance.theme')}
@@ -137,7 +137,7 @@ export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {})
                   ))}
                 </DropdownMenuRadioGroup>
               </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            </DropdownMenuSub>}
             {/* 本机还有别的账号时给子菜单列出来；只有当前这一个就直接是“添加账号” */}
             {others.length > 0 ? (
               <DropdownMenuSub>

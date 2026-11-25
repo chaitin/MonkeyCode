@@ -16,14 +16,27 @@ const code = ts.transpileModule(readFileSync(new URL('../src/shared/prefs/store.
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 
-function fixture(saved: Record<string, unknown> | Promise<Record<string, unknown>>, failWrites = false) {
+function fixture(saved: Record<string, unknown> | Promise<Record<string, unknown>>, failWrites = false, forceColorTheme?: 'light' | 'dark') {
   const writes: unknown[] = []
   const listeners: ((prefs: Record<string, unknown>) => void)[] = []
   const host = { getPrefs: async () => saved, setPrefs: async (patch: unknown) => { if (failWrites) throw new Error('disk_full'); writes.push(patch) }, onPrefsChanged: (listener: (prefs: Record<string, unknown>) => void) => { listeners.push(listener); return () => {} } }
   const module = { exports: {} as any }
-  new Function('require', 'exports', 'module', code)((name: string) => name === '@/services/host' ? { host } : require(name), module.exports, module)
+  new Function('require', 'exports', 'module', '__MONKEYAI_OEM__', code)((name: string) => name === '@/services/host' ? { host } : require(name), module.exports, module, { forceColorTheme })
   return { store: module.exports.usePrefs, writes, listeners }
 }
+
+test('固定主题覆盖历史值与跨窗口广播，且不会把锁定值写回设备', async () => {
+  for (const mode of ['light', 'dark'] as const) {
+    const { store, writes, listeners } = fixture({ theme: 'textured-gray' }, false, mode)
+    await store.getState().hydrate()
+    listeners[0]!({ theme: 'system' })
+    store.getState().update({ theme: 'century-blue' })
+    assert.equal(store.getState().theme, mode)
+    assert.deepEqual(writes, [])
+    store.getState().update({ theme: 'system', wideChat: true })
+    assert.deepEqual(writes, [{ wideChat: true }])
+  }
+})
 
 test('saved themes agree with native appearance and invalid values default to following the system', async () => {
   for (const value of ['system', 'light', 'dark', 'century-blue', 'textured-gray', 'invalid', '', null, 1, undefined]) {

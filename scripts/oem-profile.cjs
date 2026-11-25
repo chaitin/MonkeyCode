@@ -11,6 +11,7 @@ function brandConstants(data) {
     comment: { zh: data.comment?.zh ?? '', en: data.comment?.en ?? '' },
     team: { zh: data.team?.zh ?? '', en: data.team?.en ?? '' },
     accent: data.theme.accent ?? null,
+    ...(data.theme.forceColorTheme ? { forceColorTheme: data.theme.forceColorTheme } : {}),
     allowUserAccent: data.theme.allowUserAccent !== false,
     allowUserBackground: data.theme.allowUserBackground !== false,
     acceptBrandOverride: data.server?.acceptBrandOverride === true,

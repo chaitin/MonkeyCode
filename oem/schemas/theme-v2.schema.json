@@ -4,6 +4,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "forceColorTheme": { "enum": ["light", "dark"] },
     "brandLogo": {
       "description": "新建会话首页的整块品牌标题图片。省略或为 null 时保留原有图标和产品名。",
       "type": ["object", "null"],

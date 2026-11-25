@@ -14,7 +14,8 @@ export type Theme = 'system' | 'light' | 'dark' | 'century-blue' | 'textured-gra
 /** 设置里可选的主题色，顺序就是色块顺序。色值在 @monkeyai/ui 的 theme.css，按 data-accent 取，两边的标识要一致。 */
 export const ACCENTS = ['ink', 'clay', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const
 export type Accent = (typeof ACCENTS)[number] | 'custom' | 'brand'
-declare const __MONKEYAI_OEM__: { accent: string | null }
+declare const __MONKEYAI_OEM__: { accent: string | null; forceColorTheme?: 'light' | 'dark' }
+export const forcedTheme = typeof __MONKEYAI_OEM__ === 'undefined' ? undefined : __MONKEYAI_OEM__.forceColorTheme
 const hasBrandAccent = typeof __MONKEYAI_OEM__ !== 'undefined' && !!__MONKEYAI_OEM__.accent
 export type Locale = DesktopLocale
 export type WorkspaceChatSide = 'left' | 'right' | 'top' | 'bottom'
@@ -63,7 +64,7 @@ export interface Prefs {
 }
 
 export const DEFAULT_PREFS: Prefs = {
-  theme: 'system',
+  theme: forcedTheme ?? 'system',
   customBackground: null,
   uiScale: DEFAULT_UI_SCALE,
   accent: hasBrandAccent ? 'brand' : 'ink',
@@ -102,6 +103,7 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   for (const key of KEYS) {
     const value = raw[key]
     if (key === 'locale' && !isDesktopLocale(value)) continue
+    if (key === 'theme' && forcedTheme) continue
     if (key === 'customBackground') {
       if (isCustomBackground(value)) out.customBackground = value
       continue
@@ -171,6 +173,11 @@ export const usePrefs = create<PrefsState>((set) => ({
     else set({ hydrated: true })
   },
   update: (patch) => {
+    if (forcedTheme && 'theme' in patch) {
+      patch = { ...patch }
+      delete patch.theme
+      if (!Object.keys(patch).length) return
+    }
     set(patch)
     void host.setPrefs(patch)
   },
