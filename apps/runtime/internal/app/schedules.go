@@ -357,14 +357,17 @@ func (a *App) registerSchedules() {
 	})
 	route("runs", func(p params) (any, error) {
 		id, _ := p["id"].(string)
-		runs, err := a.schedules.Runs(id)
+		historyOnly, _ := p["historyOnly"].(bool)
+		runs, err := a.schedules.RecentRuns(id, historyOnly)
 		if err != nil {
 			return nil, err
 		}
 		if exact, _ := p["run"].(string); id != "" && exact != "" && !slices.ContainsFunc(runs, func(r schedule.Run) bool { return r.ID == exact }) {
 			r, e := a.schedules.RunByID(id, exact)
 			if e == nil {
-				runs = append(runs, r)
+				if !historyOnly || !r.NotStarted {
+					runs = append(runs, r)
+				}
 			} else if !errors.Is(e, sql.ErrNoRows) {
 				return nil, e
 			}

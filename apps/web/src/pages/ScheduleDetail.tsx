@@ -31,7 +31,8 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
   const next = plan && status === 'active' && plan.next > 0 ? plan.next : 0
   const zone = plan?.zone || ''
   const stamp = next ? stampParts(next, zone) : null
-  const lastStatus = lastRun ? runStatus(lastRun) : 'none'
+  const lastStatus = lastRun?.notStarted && lastRun.status === 'running' ? 'starting'
+    : lastRun?.notStarted && lastRun.status === 'failed' ? 'notRun' : lastRun ? runStatus(lastRun) : 'none'
   const rule = plan && [repeat, plan.rule?.startsWith('interval:')
     ? t('schedule.intervalFrom', { date: plan.startDate, clock: plan.clock })
     : plan.clock, plan.zone].filter(Boolean).join(' · ')
@@ -70,7 +71,8 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
             <p className="sd-last-run" data-status={lastStatus}>
               <i aria-hidden="true"/>
               {lastRun
-                ? <>{t('schedule.lastRun')} <b>{t('schedule.' + lastStatus)}</b> <em>· {dateText(lastRun.due, i18n.language, zone || undefined)}</em></>
+                ? <>{t(lastRun.notStarted ? 'schedule.recent' : 'schedule.lastRun')} <b>{t('schedule.' + lastStatus)}</b> <em>· {dateText(lastRun.due, i18n.language, zone || undefined)}</em>
+                  {lastStatus === 'notRun' && <> · {t(['schedule.' + (lastRun.detail || lastRun.status), 'schedule.' + lastRun.status])}</>}</>
                 : t('schedule.noRunRecord')}
             </p>
           </section>

@@ -948,6 +948,10 @@
           "run": {
             "type": "string",
             "optional": true
+          },
+          "historyOnly": {
+            "type": "boolean",
+            "optional": true
           }
         }
       }

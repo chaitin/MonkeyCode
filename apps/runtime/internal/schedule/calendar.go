@@ -130,7 +130,10 @@ func (s *Store) pastSlots(plan string, start, end int64, slots map[int64]slotRec
 }
 
 func (s *Store) RunByID(planID, id string) (Run, error) {
-	return run(s.db.QueryRow("SELECT "+runCols+" FROM runs WHERE plan=? AND id=? AND NOT "+removedRun, planID, id))
+	var pending bool
+	r, err := run(s.db.QueryRow("SELECT "+runCols+","+notStarted+" FROM runs WHERE plan=? AND id=? AND NOT "+removedRun, planID, id), &pending)
+	r.NotStarted = pending
+	return r, err
 }
 
 func (s *Store) RunReceipt(planID, id string) (Run, error) {

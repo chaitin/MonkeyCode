@@ -127,6 +127,7 @@ function RecordList({
             <small>
               {dateText(r.due, i18n.language)} ·{' '}
               {t('schedule.' + (r.manual ? 'manual' : 'scheduled'))}
+              {status === 'failed' && r.detail && ' · ' + t(['schedule.' + r.detail, 'errors.codes.' + r.detail, 'schedule.engine_reported_failure'])}
             </small>
           </span>
           {badge}
@@ -448,7 +449,7 @@ export function SchedulesPage() {
               <HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true"/><input type="search" aria-label={t('schedule.searchRuns')} placeholder={t('schedule.searchRuns')} value={runQuery} onChange={e => changeQuery({keyword:e.target.value})}/>
             </label>
             {([
-              ['status','allStatuses',status,['queued','running','waiting','completed','failed','unknown','reviewed','runInterrupted','notRun']],
+              ['status','allStatuses',status,['running','waiting','completed','failed','unknown','reviewed','runInterrupted']],
               ['trigger','allTypes',trigger,['scheduled','manual']],
               ['plan','allTasks',runPlan ?? '',Array.from(taskNames.keys())],
             ] as const).map(([key,label,value,options]) => {

@@ -36,6 +36,7 @@ export interface Plan extends Spec {
   next: number
 }
 export interface Run {
+  notStarted?: boolean
   missedCount?: number
   removable?: boolean
   color?: string
@@ -139,7 +140,7 @@ export function useScheduleData(view: ScheduleView) {
       try {
         const [plans, runs, events] = await Promise.all([
           kind === 'history' && !plan ? [] : scheduleRequest<Plan[]>('list'),
-          kind === 'detail' || kind === 'plan' || kind === 'history' ? scheduleRequest<Run[]>('runs', plan ? { id: plan, ...(exact ? {run: exact} : {}) } : {}) : [],
+          kind === 'detail' || kind === 'plan' || kind === 'history' ? scheduleRequest<Run[]>('runs', { ...(plan ? {id:plan} : {}), ...(exact ? {run:exact} : {}), ...(kind !== 'plan' ? {historyOnly:true} : {}) }) : [],
           kind === 'week' ? scheduleRequest<Occurrence[]>('calendar',{start,end}) : [],
         ])
         if (id === seq) {

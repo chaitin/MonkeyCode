@@ -56,6 +56,7 @@ type Run struct {
 	NoticeText  string `json:"-"`
 	MissedCount int    `json:"missedCount,omitempty"`
 	Removable   bool   `json:"removable,omitempty"`
+	NotStarted  bool   `json:"notStarted,omitempty"`
 	Color       string `json:"color,omitempty"`
 	ID          string `json:"id"`
 	Plan        string `json:"plan"`
@@ -402,14 +403,26 @@ func run(row scanner, extra ...any) (Run, error) {
 	return v, err
 }
 func (s *Store) Runs(id string) ([]Run, error) {
-	rows, err := s.db.Query(`SELECT `+runCols+` FROM runs WHERE (?1='' OR plan=?1) AND NOT `+removedRun+` ORDER BY due DESC,rowid DESC LIMIT 100`, id)
+	return s.RecentRuns(id, false)
+}
+
+// 领取任务时就会写 started；运行中须以引擎确认的本轮消息为准。
+const notStarted = `(status IN ('queued','missed','cancelled','skipped') OR
+	(status='running' AND NOT EXISTS (SELECT 1 FROM run_messages WHERE run=runs.id)) OR
+	(status='failed' AND detail IN ('account_unavailable','project_unavailable','model_unavailable',
+	'session_unavailable','session_creation_failed','schedule_attachment_unavailable','input_not_sent')))`
+
+func (s *Store) RecentRuns(id string, historyOnly bool) ([]Run, error) {
+	rows, err := s.db.Query(`SELECT `+runCols+`,`+notStarted+` AS not_started FROM runs WHERE (?1='' OR plan=?1) AND NOT `+removedRun+` AND (NOT ?2 OR NOT not_started) ORDER BY due DESC,rowid DESC LIMIT 100`, id, historyOnly)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Run{}
 	for rows.Next() {
-		v, e := run(rows)
+		var pending bool
+		v, e := run(rows, &pending)
+		v.NotStarted = pending
 		if e != nil {
 			return nil, e
 		}
