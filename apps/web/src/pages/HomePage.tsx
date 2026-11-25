@@ -308,11 +308,11 @@ function HomeDraft() {
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
           {/* 设计类型直接展示，专家标识留在输入框内。 */}
-          <h1>{brandLogo ? (
+          {brandLogo ? (
             <img className="new-session-brand-wordmark" src={brandLogo} alt={productName} draggable={false} />
           ) : (
-            <><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={productName}>{productName}</span></>
-          )}</h1>
+            <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={productName}>{productName}</span></h1>
+          )}
           {remote && designMode && <p className="text-sm text-muted-foreground">{t(unavailableKey)}</p>}
         </div>
 

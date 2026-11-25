@@ -322,11 +322,10 @@ test('首页品牌标题图替换整行，未配置时仍显示产品名', async
   assert.equal(f.container.querySelector('h1')?.textContent, 'MonkeyAI')
   f.setWordmark('/oem/brand-logo.png')
   await f.render()
-  const heading = f.container.querySelector('h1')!
-  assert.equal(heading.textContent, '')
-  assert.equal(heading.children.length, 1)
-  assert.equal(heading.querySelector('img')?.getAttribute('src'), '/oem/brand-logo.png')
-  assert.equal(heading.querySelector('img')?.alt, 'MonkeyAI')
+  assert.equal(f.container.querySelector('.new-session-intro h1'), null)
+  const wordmark = f.container.querySelector<HTMLImageElement>('.new-session-intro > img')!
+  assert.equal(wordmark.getAttribute('src'), '/oem/brand-logo.png')
+  assert.equal(wordmark.alt, 'MonkeyAI')
 })
 
 test('已启用连接器未选凭证时立即打开选择入口，确认后再次发送才创建会话', async t => {

@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildInfoProblems, collectBuildInfo, readPackagedBuildInfo, writeBuildInfo } from './build-info.mjs'
 import { isMain } from './is-main.mjs'
@@ -331,9 +331,14 @@ export function webPayloadProblems(directory) {
 // 同时打包多个平台时，另一个目标的 vite build 可能正好在 electron-builder 拷贝 extraResources 的途中清空这个目录，
 // 拷进去的就只剩 public/ 下的文件。这样的包能通过签名、fuses 和公证，装上却是白屏：
 // app://monkeyai/ 找不到 index.html，只在控制台留下一条 404。
-export function verifyWebPayload(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+export function verifyWebPayload(project, target, output = join(desktopDirectory(project, target), 'dist'), background) {
   const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
-  const problems = webPayloadProblems(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
+  const web = webPayloadDir(output, target, productName ?? 'MonkeyAI')
+  const problems = webPayloadProblems(web)
+  if (background) {
+    const packed = join(web, 'oem', basename(background))
+    if (!existsSync(packed) || !readFileSync(packed).equals(readFileSync(background))) throw new Error('包内 OEM 背景缺失或内容不符：' + packed)
+  }
   if (problems.length) throw new Error(`产物缺少前端文件，安装后会白屏：\n  ${problems.join('\n  ')}\n同时打包多个平台会互相清空 apps/web/dist，请逐个执行 pnpm package。`)
   console.log('[package] 前端产物核对通过')
 }
@@ -551,7 +556,7 @@ async function main() {
       execFileSync(process.execPath, [join(root, 'apps/desktop/scripts/native-images-smoke.mjs'), '--resources', resources], { stdio: 'inherit', timeout: 60_000 })
     }
   }
-  verifyWebPayload(root, target)
+  verifyWebPayload(root, target, undefined, oem?.background)
   if (target.flavor !== 'win7') verifyPptxPayload(root, target)
   verifyRuntimePayload(root, target)
   if (target.os === 'win' && target.flavor !== 'win7') verifyRuntimeWinptyPayload(root, target)

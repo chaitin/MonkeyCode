@@ -264,6 +264,15 @@ export async function applyDesktop(brand, data, { flavor = 'modern' } = {}) {
   if (!legacy) rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
 
+  // CLI 与实际打包都走此入口。Win7 会复用目录，不能残留上次的另一种格式。
+  const source = data.theme.background?.file
+  const background = source ? join(dir, source.endsWith('.webp') ? 'background.webp' : 'background.png') : null
+  for (const name of ['background.webp', 'background.png']) {
+    const path = join(dir, name)
+    if (path !== background) rmSync(path, { force: true })
+  }
+  if (background) writeFileSync(background, readFileSync(join(profileDirectory(brand), source)))
+
   const wordmark = join(dir, 'brand-logo.png')
   if (data.theme.brandLogo) await sharp(join(profileDirectory(brand), data.theme.brandLogo.file)).png().toFile(wordmark)
   else rmSync(wordmark, { force: true })
@@ -314,7 +323,7 @@ export async function applyDesktop(brand, data, { flavor = 'modern' } = {}) {
   }
   const manifest = { schema: 1, id: brand, flavor, sources, normalized: brandConstants(data) }
   writeFileSync(join(dir, 'oem-manifest.json'), JSON.stringify(manifest, null, 2) + String.fromCharCode(10))
-  return { dir, configFile, hasIcns, iconsDir }
+  return { dir, configFile, hasIcns, iconsDir, background }
 }
 
 /** 主进程/前端构建时读的常量文件，写在 generated 下由打包器内联。 */
@@ -669,14 +678,7 @@ async function commandApply(options) {
   if (targets.has('desktop')) {
     const result = await applyDesktop(options.brand, data)
     notes.push(relative(ROOT, result.configFile) + (result.hasIcns ? '' : '（无 iconutil，mac 图标待生成）'))
-    if (data.theme.background) {
-      const src = join(profileDirectory(options.brand), data.theme.background.file)
-      const dest = join(generatedDirectory(options.brand), 'desktop', 'background' + (src.endsWith('.webp') ? '.webp' : '.png'))
-      mkdirSync(dirname(dest), { recursive: true })
-      if (src.endsWith('.webp')) writeFileSync(dest, readFileSync(src))
-      else await sharp(src).resize({ width: 1600, height: 1600, fit: 'inside' }).png().toFile(dest)
-      notes.push(relative(ROOT, dest))
-    }
+    if (result.background) notes.push(relative(ROOT, result.background))
   }
 
   const mobile = ['android', 'ios', 'harmony'].filter(name => targets.has(name))

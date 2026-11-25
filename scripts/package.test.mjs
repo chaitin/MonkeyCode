@@ -302,6 +302,12 @@ test('a frontend left incomplete by a concurrent build fails packaging instead o
   writeFileSync(join(web, 'assets/index-1s6xy5CH.js'), 'export {}')
   assert.deepEqual(webPayloadProblems(web), [])
   verifyWebPayload(root, target)
+  const background = join(root, 'background.webp')
+  writeFileSync(background, 'brand-image')
+  assert.throws(() => verifyWebPayload(root, target, undefined, background), /包内 OEM 背景/)
+  mkdirSync(join(web, 'oem'))
+  writeFileSync(join(web, 'oem/background.webp'), 'brand-image')
+  verifyWebPayload(root, target, undefined, background)
 })
 
 test('PPTX exporter resources are required in every packaged platform layout', t => {
