@@ -43,7 +43,7 @@ function SessionRoute() {
   const supported = useScheduleSupport(), query = new URLSearchParams(useLocation().search)
   const { id } = useParams(), plan = supported && query.get('schedule')
   return <SessionPage scheduledConversation={Boolean(plan && query.has('run'))}
-    runHistory={plan && id ? <ScheduleRunMenu key={plan} plan={plan} sessionId={id} /> : undefined} />
+    runHistory={plan && id ? <ScheduleRunMenu key={plan} plan={plan} /> : undefined} />
 }
 
 // 兼容原来的设置链接；直接访问时在首页上打开对应分区的弹窗。

@@ -145,21 +145,12 @@ function RecordList({
     </div>
   )
 }
-export function ScheduleRunMenu({ plan, sessionId }: { plan: string; sessionId: string }) {
+export function ScheduleRunMenu({ plan }: { plan: string }) {
   const navigate = useNavigate(), location = useLocation()
   const [q] = useSearchParams(), selected = q.get('run'), back = listLocation(location.state)
   const openRun = useOpenRun(back)
   const { data, error, refresh } = useScheduleData({kind:'detail', plan, exact:selected})
   const current = data?.plans.find(p => p.id === plan)
-  const record = data?.runs.find(r => r.id === selected && r.session === sessionId)
-  const revealed = useRef(''), loaded = useSessions(s => s.views[sessionId]?.historySeq !== undefined && !s.views[sessionId]?.loading)
-  useEffect(() => {
-    if (!record?.anchor || !loaded) return
-    const key = record.id + ':' + record.anchor
-    if (revealed.current === key) return
-    revealed.current = key
-    useSessions.getState().revealMessage(sessionId, record.anchor, null, {byId:true})
-  }, [loaded, sessionId, record])
   return <ScheduleRunPicker runs={data?.runs} selected={selected} zone={current?.zone} error={error} onRetry={refresh}
       onSelect={openRun}
       onDetails={() => navigate('/schedules/' + encodeURIComponent(plan), {state:{from:back}})} />
