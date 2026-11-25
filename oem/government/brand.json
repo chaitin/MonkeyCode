@@ -9,7 +9,7 @@
     "forceColorTheme": "light",
     "accent": "#EE1C25",
     "brandLogo": { "file": "wordmark.png" },
-    "background": { "file": "background.webp", "opacity": 22, "blur": 0 },
+    "background": { "file": "background.webp", "opacity": 40, "blur": 0 },
     "allowUserAccent": false,
     "allowUserBackground": false
   }
