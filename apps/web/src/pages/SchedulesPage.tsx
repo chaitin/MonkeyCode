@@ -438,9 +438,7 @@ export function SchedulesPage() {
             if (editing.revision === 0) {
               setSearch('')
               setCreatedId(editing.id)
-              if (calendarAvailable) {
-                if (!weekMode) changeQuery({tab:'', layout:'', day:dateKey(day)})
-              } else if (history) changeQuery({tab:''})
+              if (history) changeQuery({tab:''})
             }
             edit(null)
             setFilter('all')
