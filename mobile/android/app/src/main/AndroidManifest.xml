@@ -45,6 +45,13 @@
         chooser 查文件名时会抛 SecurityException 直接闪退。
       -->
       <provider
+        android:name=".AppLogFileProvider"
+        android:authorities="${applicationId}.applogs"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/app_log_paths" />
+      </provider>
+      <provider
         android:name=".WorkspaceFileProvider"
         android:authorities="${applicationId}.workspacefiles"
         android:exported="false"
