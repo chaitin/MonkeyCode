@@ -75,6 +75,7 @@ export async function publishRuntime(directory, { arch = 'x64', design, environm
   const snapshot = mkdtempSync(join(tmpdir(), 'monkeyai-runtime-publish-'))
   try {
     const artifact = manifest.artifacts[0]
+    const releasePath = `${dirname(artifact.path)}/release.json`
     const license = runtimeLicensePath(manifest.version, arch)
     mkdirSync(join(snapshot, dirname(channel)), { recursive: true })
     for (const relative of [artifact.path, license]) {
@@ -85,6 +86,9 @@ export async function publishRuntime(directory, { arch = 'x64', design, environm
     if (component) copyFileSync(component.path, join(snapshot, component.relative))
     writeFileSync(join(snapshot, channel), JSON.stringify(envelope) + '\n', { flag: 'wx' })
     verifyRuntimeArtifacts(snapshot, manifest)
+    // 使用已验签的快照，与打包步骤输出的 release.json 格式一致。
+    const releaseBytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n')
+    writeFileSync(join(snapshot, releasePath), releaseBytes, { flag: 'wx' })
     const active = await publicDocument(new URL(channel, release.base).href, fetchImpl)
     if (active && compareVersions(verifyRuntimeEnvelope(active, release.keys).version, manifest.version) > 0) throw new Error('Refusing to replace a newer runtime release')
     const connection = { authorization: upload.authorization, insecure: upload.insecure }
@@ -119,6 +123,7 @@ export async function publishRuntime(directory, { arch = 'x64', design, environm
       await verifyPublicArtifact(new URL(artifact.path, release.base).href, artifact, fetchImpl)
       if (component) await verifyPublicArtifact(new URL(component.relative, release.base).href, component, fetchImpl)
     } else log('::warning::MONKEYAI_RUNTIME_UPLOAD_URL is not configured; the runtime is only staged in the shared WebDAV without public download verification')
+    await put(releasePath, uploadUrl ? undefined : { size: releaseBytes.length, sha256: hash(releaseBytes) })
     // 一个签名信封原子替换，避免正文和签名来自不同版本。
     await put(channel)
     if (uploadUrl) {
