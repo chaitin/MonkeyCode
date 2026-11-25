@@ -1,5 +1,7 @@
 # apps/runtime/internal/app/
 
+- `skill_preparation_integration_test.go`：用临时数据和真实引擎验证两种工具模式下只搜索不加载、明确调用才准备。
+
 首次阅读在触发会话重建前选择只读预览；只有后续完整页能提供事件水位、游标和可操作状态。未知格式或损坏时先返回空预览，再由原恢复路径处理。
 
 `reading_history.go` 只为主动请求阅读投影的客户端拆分首屏、步骤清单和单次工具详情。首屏目标 64 KiB；超预算返回独立正文预览，不冒充历史快照。`reading_history_test.go` 通过真实远程 HTTP 验证首屏体积、续页、工具还原和超长正文。

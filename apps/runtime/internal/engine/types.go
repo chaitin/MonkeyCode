@@ -127,15 +127,16 @@ type ExpertDisplay struct {
 
 // ResourceConfig 是会话的完整资源配置。
 type ResourceConfig struct {
-	Identity         string         `json:"identity,omitempty"`
-	ResponseLanguage string         `json:"response_language,omitempty"`
-	ExpertDisplay    *ExpertDisplay `json:"expert_display,omitempty"`
-	Revision         int64          `json:"revision"`
-	Rules            []ResourceRef  `json:"rules"`
-	Skills           []ResourceRef  `json:"skills"`
-	Experts          []ResourceRef  `json:"experts"`
-	BuiltinTools     ToolFilter     `json:"builtin_tools"`
-	MCPConfig        MCPConfig      `json:"mcp_config"`
+	SkillCatalog     []SkillCandidate `json:"skill_catalog,omitempty"`
+	Identity         string           `json:"identity,omitempty"`
+	ResponseLanguage string           `json:"response_language,omitempty"`
+	ExpertDisplay    *ExpertDisplay   `json:"expert_display,omitempty"`
+	Revision         int64            `json:"revision"`
+	Rules            []ResourceRef    `json:"rules"`
+	Skills           []ResourceRef    `json:"skills"`
+	Experts          []ResourceRef    `json:"experts"`
+	BuiltinTools     ToolFilter       `json:"builtin_tools"`
+	MCPConfig        MCPConfig        `json:"mcp_config"`
 }
 
 type MCPConfig struct {
@@ -305,6 +306,7 @@ type Handlers struct {
 	Permission       []func(request *PermissionRequest)
 	Question         []func(request *QuestionRequest)
 	Delivery         []func(request *DeliveryRequest)
+	PrepareSkill     []func(request SkillPrepareRequest)
 	RequestCancelled []func(info RequestCancelled)
 	GoalChanged      []func(sessionID string, goal json.RawMessage)
 	TurnStarted      []func(sessionID, source string)

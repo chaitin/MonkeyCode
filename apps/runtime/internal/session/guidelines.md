@@ -1,5 +1,7 @@
 # apps/runtime/internal/session/
 
+- `skill_preparation_request.go`：重新核对账号和会话目录，只准备 Agent 请求的技能，确认对应资源版本已进入引擎后才返回。
+
 普通、单轮会话创建和恢复激活均显式传入当前 `display.tool_use_summaries`，不从展示开关推导；适配器仅控制执行中的进度摘要，执行后批次小结不再生成，设置保存由客户端通过正式会话级接口逐个实时更新已加载会话，并补齐并发创建。`summary_generation_test.go` 验证三个入口及恢复时重读偏好。客户端工具卡、小结与进度不再受旧 `display.tool_summaries` 过滤，避免移除显示开关后旧配置隐藏生成结果。
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)

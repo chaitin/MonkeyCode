@@ -365,6 +365,14 @@ func (e *OhMyAgent) dispatch(method string, raw json.RawMessage) {
 		for _, handler := range e.handlers.Delivery {
 			handler(&request)
 		}
+	case "skill/prepare":
+		var request SkillPrepareRequest
+		if json.Unmarshal(raw, &request) != nil || request.RequestID == "" || request.SessionID == "" || request.SkillID == "" {
+			return
+		}
+		for _, handler := range e.handlers.PrepareSkill {
+			handler(request)
+		}
 	case "question/request":
 		requestID := stringify(params["request_id"])
 		e.mu.Lock()
@@ -499,6 +507,9 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 	}
 	e.toolSummaryMu.Unlock()
 	var hostCapabilities []string
+	if e.Info().Has("prepareSkill") {
+		hostCapabilities = append(hostCapabilities, "prepareSkill")
+	}
 	if e.Info().Has("presentFiles") {
 		hostCapabilities = append(hostCapabilities, "presentFiles")
 	}
