@@ -293,13 +293,7 @@ node scripts/oem.mjs list
 `scripts/package.mjs` 在 `verifyDiskSpace` 之前插两步：`oem:verify --strict`（早失败，别浪费 40 分钟）→ `oem:apply --target desktop`；
 随后 web build 与 desktop build 各加 `MONKEYAI_OEM_PROFILE`，electron-builder 加 `--config oem/generated/<id>/desktop/electron-builder.yml`。
 
-更新源优先级：
-
-```text
-MONKEYAI_UPDATE_BASE_URL（发行参数，最高）
-  > brand.json 的 update.url（OEM 默认）
-  > 不传（沿用 yml 占位地址，只能本地试装）
-```
+更新源不按优先级回退。无 profile 用统一源；显式 profile 只用其有效的 `update.url`，否则禁用 OTA。详见 [02](02-PROFILE-CONTRACT.md)。
 
 ### 6.2 手机只能走测试包路径
 
@@ -566,7 +560,7 @@ nginx 需在现有 catch-all 之前插一段 `location ^~ /api/v1/updates/`（`p
 - [ ] 手机：三端启动器图标与名称正确
 - [ ] 锁定时设置页不出现强调色/背景分区，并按 profile 默认值生效
 - [ ] 登录页无历史地址时预填 `server.url`，有历史时仍用历史
-- [ ] 更新检查指向 profile 的 `update.url`，`APP_OTA_REQUIRED=1` 时该字段非空
+- [ ] profile 地址有效时只用客户源，无效时允许构建并显示未配置，不回退到统一源。
 - [ ] 从产物读回的品牌与 profile 一致（G2–G5 / W3）
 - [ ] 连一台**未配置品牌**的服务器，界面仍显示 profile 的产品名/团队名/Logo（G5）
 - [ ] 冷启动首帧就显示构建期值，不出现空白或厂商默认名后再跳变

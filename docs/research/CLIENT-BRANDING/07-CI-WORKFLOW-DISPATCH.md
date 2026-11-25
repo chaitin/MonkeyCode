@@ -423,7 +423,7 @@ env:
 | 约束 | 出处 | 说明 |
 |---|---|---|
 | 非 tag 构建不带 `APP_RELEASE_URL` | `build.yml:219`、`:391`、`:571` | 现有写法是「tag 才取 vars，否则空串」；OEM 只在这个表达式之外补 profile 兜底 |
-| 发行 tag 必须有更新源 | `mobile/babel.config.js:75-77` | `APP_OTA_REQUIRED=1` 且无 `APP_RELEASE_URL` 直接抛错 |
+| 默认品牌发行 tag 必须有统一源 | `mobile/babel.config.js` | 只对未指定 profile 的正式构建执行；显式 profile 没有有效地址时禁用 OTA |
 | 桌面更新只允许 HTTPS | `apps/desktop/src/main/updater.ts:104` | 仅本机回环允许 `http`；profile 的 `update.url` 必须提前过这条 |
 
 ## 7.12 产物落点

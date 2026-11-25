@@ -4,7 +4,7 @@
 
 以 [示例 brand.json](../../../oem/chaitin-tavern/brand.json) 为模板。顶层版本为 `schema: 2`；删除 `tagline`、`support`、`identity`、`winkLogo`，原有主题字段整体移入 `theme`。没有定制外观时写 `"theme": {}`。定制包隐藏设置 → 更新 → 联系我们整个区域，默认包和反馈入口不变。
 
-**按目标客户端版本选择契约**：从该客户端的发布标签读取 [主题 JSON Schema](../../../oem/schemas/theme-v1.schema.json)。当前源码固定消费 v1，构建不会联网获取最新 schema，也不允许 profile 自行声明支持新字段。今后扩展主题时新增 schema 版本并在支持它的客户端切换；不要回改已发布的 schema。可以用标准 JSON Schema 工具单独校验 `brand.json` 的 `theme` 对象，也可以运行 `node scripts/oem.mjs verify --brand <id> --strict` 校验整份配置与素材。
+**按目标客户端版本选择契约**：从该客户端的发布标签读取 [主题 JSON Schema](../../../oem/schemas/theme-v2.schema.json)。当前源码固定消费 v2，构建不会联网获取最新 schema，也不允许 profile 自行声明支持新字段。今后扩展主题时新增 schema 版本并在支持它的客户端切换；不要回改已发布的 schema。可以用标准 JSON Schema 工具单独校验 `brand.json` 的 `theme` 对象，也可以运行 `node scripts/oem.mjs verify --brand <id> --strict` 校验整份配置与素材。
 
 下文的配置示例均为可直接校验的 v2 输入；生成清单和运行时常量不是 profile 格式。
 
@@ -48,6 +48,7 @@ oem/
   },
   "server": {
     "acceptBrandOverride": false,
+    "allowCustomUrl": true,
     "url": "https://work.chaitin.net"
   },
   "update": {
@@ -74,16 +75,18 @@ oem/
 | team.zh / team.en | 字符串 | | 团队名 | 最多 64 字符；空串表示未指定 |
 | comment.zh / comment.en | 字符串 | | Linux 应用菜单副标题 | 与启动页文案无关 |
 | server.url / update.url | 字符串或 null | | 登录默认地址 / 更新源目录 | 见 §2.7 |
+| `server.allowCustomUrl` | 布尔值 | | `true` 固定到 `server.url`；`false` 可编辑 | 默认 false。与服务端品牌覆盖、OTA 均独立 |
 | `server.acceptBrandOverride` | 布尔值 | | 允许服务端覆盖产品名、团队名和 Logo | 默认 false；更改后需重新构建，与 server.url 独立 |
 | theme | 对象 | ✓ | 目标客户端允许的外观配置 | 无定制时写 {}；未知键报错 |
-| theme.accent | 字符串或 null | | 默认强调色 | 六位十六进制颜色，带 # |
+| `theme.brandLogo` | 对象或 null | | 新建会话首页的整块标题图 | 如 `{"file":"wordmark.png"}`，文件与 brand.json 同目录，支持 PNG/WebP，长边 ≤1600px、文件 ≤1.4 MB。省略或为 null 时沿用原图标＋产品名；不替换侧栏、启动器或登录页 Logo。 |
+| theme.accent | 字符串或 null | | 默认强调色 | 六位十六进制颜色。解锁时桌面把品牌色插在预设首位，手机以它替换首位；用户可改选并保存。锁定时两端隐藏选择器，忽略但不清除历史选择。 |
 | theme.background | 对象或 null | | 默认背景 | 非空时须指定 file：同目录的 .png 或 .webp；opacity 为 0–100（默认 25），blur 为 0–20（默认 3） |
 | theme.allowUserAccent / theme.allowUserBackground | 布尔值 | | 是否允许用户更改对应外观 | 两者默认均为 true |
 
 ### 字段设计取舍
 
 **服务器地址与更新地址成对出现，但语义不同。** `server.url` 是「登录页第一次打开时填什么」，
-用户随时可以改；`update.url` 是「这台设备去哪个源取新版本」，用户改不了。前者是便利性，
+是否可改由 `server.allowCustomUrl` 决定；`update.url` 是「这台设备去哪个源取新版本」，用户改不了。前者是登录策略，
 后者是分发通道，因此后者的约束更严（见 2.7）。两个对象都可以整体省略，或把 `url` 写成 null，
 这样做是为了让 `default` profile
 保持现网行为——现网登录页预填 `https://demo.work.baizhi.cloud`（`apps/web/src/features/auth/servers.ts:9`），
@@ -222,82 +225,31 @@ options:
 
 | 字段 | 谁消费 | 用户能否改 | 作用时机 |
 |---|---|---|---|
-| `server.url` | 登录页的地址输入框 | **能**，只是预填值 | 首次登录 / 添加账号 |
+| `server.url` | 登录页、手机扫码配对 | 仅非固定模式可改 | 首次登录 / 添加账号 |
 | `update.url` | electron-updater 的 feed 地址、手机 OTA 的 `APP_RELEASE_URL` | 不能 | 每次检查更新 |
 
-`server.url` 是便利性预设，不是强制绑定——用户仍然可以连别的服务器。`update.url` 是分发通道，
-一旦写死，这台设备只会从该源取更新。把两者混为一谈会带来安全与运维问题，所以分成两个字段。
+### 登录服务器的两种模式
 
-### `server.url` 的落地
-
-桌面与手机都已有「历史地址优先、无历史才用默认」的现成结构，只需把默认值换成 profile 值：
-
-| 端 | 位置 | 现状 |
+| `server.allowCustomUrl` | 桌面登录 | 手机登录 |
 |---|---|---|
-| 桌面 | `apps/web/src/features/auth/servers.ts:9` | `const DEFAULT_SERVER_URL = 'https://demo.work.baizhi.cloud'` |
-| 桌面 | 同文件 `:15-17` `draftFrom()` | `server?.url ?? DEFAULT_SERVER_URL` |
-| 手机 | `mobile/src/screens/IntroScreen.tsx:94` | `useState('')`，随后 `:110-117` 用 `lastServerUrl()` 回填 |
+| `true` | 不显示地址框；按钮按当前语言显示「登录到 {产品名}」，始终提交到配置地址 | 新登录只接受指定服务器的二维码，不开放长按手输地址；系统相机打开的配对链接也要检查 |
+| `false` 或省略 | 保留地址框和原按钮文案 | 保留扫码和手输入口；没有历史地址时预填 `server.url` |
 
-改法：
+固定模式必须配置有效的 `server.url`。校验的是二维码载荷中的服务器，而非承载二维码的网页域名；协议、主机、端口和部署路径须匹配，尾斜杠不影响判断。不匹配时先提示错误，不登记信任、不发送配对请求。非固定模式下，历史地址优先于 profile 预填值。
 
-- 桌面：`DEFAULT_SERVER_URL` 改为读 `__MONKEYAI_OEM__.serverUrl`；为 null 时保留现网的
-  `https://demo.work.baizhi.cloud`。
-- 手机：`useState('')` 改为 `useState(OEM.serverUrl ?? '')`，**且 `lastServerUrl()` 回填仍然优先**——
-  用户上次连过的服务器不能被 profile 覆盖，否则换服务器测试会被莫名拨回去。
+### OTA 更新源：三种模式
 
-### `update.url` 的落地
+以构建时是否显式指定 `MONKEYAI_OEM_PROFILE` 为准，不按品牌名称、tag 或安装包签名推断。
 
-桌面与手机的机制不同，**都不能只改一个常量**。
+| 构建输入 | 桌面端与手机端行为 |
+|---|---|
+| 不指定 profile | 使用仓库统一源：桌面用 `MONKEYAI_UPDATE_BASE_URL`，手机用 `APP_RELEASE_URL`。原有正式发行门禁不变。 |
+| 显式指定 profile，`update.url` 有效 | 只使用该 profile 的更新根目录。仓库地址和桌面运行时环境变量都不能覆盖。 |
+| 显式指定 profile，地址缺失、为空或无效 | 可以构建；禁用 OTA。启动不检查，手动检查沿用“本安装包未配置自动更新”状态，不尝试仓库地址。 |
 
-#### 桌面：两条路径必须一致
+显式传 `default` 也属于后两种。地址应为不含凭据、查询、片段的 HTTPS 目录，而不是 JSON/YAML 索引文件；末尾斜杠自动补齐。桌面追加平台和架构并保持现有通道，手机直接在目录下取 `release-<platform>.json`。地址有效但网络不可达属于检查失败，不属于未配置。
 
-`electron-updater` 的 `generic` provider 把 `url` 当**目录**用：它拼
-`${channel}.yml`（如 `latest-linux.yml`）去取索引，再按索引里的相对路径取安装包
-（见 `apps/desktop/node_modules/electron-updater/out/providers/GenericProvider.js:20-22`）。
-所以 `update.url` 必须是**以平台/架构结尾的目录**，不能是文件名。
-
-现有两个来源：
-
-| 来源 | 位置 | 优先级 |
-|---|---|---|
-| 构建期写入的 `app-update.yml` | `electron-builder.yml:203-206` 的 `publish.url` | 兜底 |
-| 运行时环境变量 | `apps/desktop/src/platform/modern.ts:72` `updateUrlEnvironment: 'MONKEYAI_UPDATE_URL'` | **覆盖兜底** |
-
-`apps/desktop/src/main/updater.ts:100-106` 会先看 `override`（即环境变量），有则 `setFeedURL`；
-没有才读 `app-update.yml`（`:108-112`）。而且 `app-update.yml` 里的占位地址
-`updates.monkeyai.example.com` 会被判为 `unconfigured`（`:112`）。
-
-因此 OEM 的 `update.url` 有两条实现路径，**建议同时做**：
-
-```text
-a) 打包期：electron-builder --config.publish.url=<update.url>   （写入 app-update.yml）
-b) 运行期：宿主启动时若 __MONKEYAI_OEM__.updateUrl 非空，则作为 override 传给 setupUpdater
-```
-
-只做 `a`，运行时的 `MONKEYAI_UPDATE_URL` 仍可覆盖（保留给私有化部署与联调，这是现有设计）；
-只做 `b`，则未注入环境变量时（例如用户从文件管理器双击启动）会退化到 `app-update.yml`。
-两条都写才既有正确默认、又保留人工覆盖的能力。
-
-⚠️ `updater.ts:104` 的校验必须复用，不要另写一套：只允许 HTTPS，仅本机回环允许 `http`。
-`oem:verify --strict` 里对 `update.url` 的规则应与它逐条一致。
-
-#### 手机：`APP_RELEASE_URL` 是目录，不是 release.json
-
-`mobile/src/update/service.ts:102` 会拼 `${APP_RELEASE_URL}release-${platform}.json`，
-所以 `update.url` 也必须是以 `/` 结尾的目录。`mobile/babel.config.js:68-74` 已有校验：
-
-```js
-if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash
-    || /\/release(?:-(?:android|ios|harmonyos))?\.json\/?$/.test(url.pathname)) {
-  throw new Error('APP_RELEASE_URL 必须是无凭据、查询参数或片段的 HTTPS 目录地址，不要带更新文件名')
-}
-```
-
-OEM 的 `update.url` 直接作为 `APP_RELEASE_URL` 注入即可，校验逻辑复用上面这段——
-`oem:verify --strict` 只需断言「`update.url` 能通过同一组规则」。
-
-而且 `babel.config.js:75-77` 还有一条发行约束：`APP_OTA_REQUIRED=1` 时必须有 `APP_RELEASE_URL`。
-OEM 包如果走 tag 发行，这条会强制 `update.url` 非空，是好事——它挡住了「打了发行包却没有更新源」。
+验收时始终给仓库配置一个有效地址，再分别测试不指定 profile、客户专用地址、显式 default、空值与非法地址；后两类禁用情形即使在 tag 上也不得回退。
 
 ### 为什么 `update.url` 不进服务端 branding
 

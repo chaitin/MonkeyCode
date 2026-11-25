@@ -40,29 +40,9 @@ execFileSync(process.execPath, [join(root, 'scripts/oem.mjs'), 'apply', '--targe
 `buildEnvironment()`（`package-config.mjs:27`）会过滤签名凭据，但**不过滤** OEM 变量，所以
 `MONKEYAI_OEM_PROFILE` 天然能进子进程；只需确认它不在 `SIGNING_ENVIRONMENT` 正则里（`:25`）——不在。
 
-### 更新源的两档优先级
+### 更新源与发行门禁
 
-`packageCommands()` 现在把 `feedUrl` 直接传给 `--config.publish.url`（`:68`）。接入 OEM 后：
-
-```text
-MONKEYAI_UPDATE_BASE_URL（发行参数，最高优先级，行为不变）
-  > brand.json 的 update.url（OEM 默认）
-  > 不传（沿用 electron-builder.yml 的占位地址，只能本地试装）
-```
-
-实现点在 `resolveUpdateFeed()`（`package-config.mjs:71`）的调用方：
-
-```js
-// scripts/package.mjs
-const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target) ?? oemFeed(brand, target)
-```
-
-`oemFeed()` 需要复用 `updateFeedUrl()`（`:80`）拼 `${platform}/${arch}/`，
-**不要另写一份拼接**——否则 CI 与本地出包会写出不同的目录结构。
-
-⚠️ 仍要注意 `resolveUpdateFeed` 的既有行为：未设 `MONKEYAI_UPDATE_BASE_URL` 且没有
-`--no-update` / `--dir` 时它会直接抛错（`:75`）。OEM 分支提供默认值后，这条错误不再触发——
-但发部门禁（`assertReleaseGate`）仍要求 tag 与干净工作区，所以不会让「随手打个包就能发」变成可能。
+客户端按 [三态契约](02-PROFILE-CONTRACT.md) 选源；手动构建可以检查更新，不意味着自动发布更新或放宽签名校验。
 
 ## 6.3 为什么这条路不破坏发行门禁
 

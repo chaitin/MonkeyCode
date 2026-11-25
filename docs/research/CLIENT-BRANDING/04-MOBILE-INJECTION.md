@@ -278,24 +278,7 @@ OEM 只是把「完全空串」换成「客户默认地址」，不改变「历�
 
 ### 更新源
 
-手机的更新地址不由 JS 代码写死，而是构建期注入的 `APP_RELEASE_URL`：
-
-| 环节 | 位置 |
-|---|---|
-| Babel 内联 | `mobile/babel.config.js:67-74`，校验 HTTPS、无凭据/查询/片段、不以 `release*.json` 结尾 |
-| 运行时读取 | `mobile/src/build.ts:36` `APP_RELEASE_URL` |
-| 拼接 release 索引 | `mobile/src/update/service.ts:102` `${APP_RELEASE_URL}release-${platform}.json` |
-| 发行强制 | `babel.config.js:75-77`：`APP_OTA_REQUIRED=1` 且无 `APP_RELEASE_URL` 时直接抛错 |
-
-OEM 只需在构建时把 `brand.json` 的 `update.url` 作为 `APP_RELEASE_URL` 注入，
-**不要另写一套拼接逻辑**。`oem:verify --strict` 对 `update.url` 的规则与
-`babel.config.js:68-74` 逐条一致即可。
-
-⚠️ 两点必须注意：
-
-1. `update.url` 是**目录**，不是 `release-android.json` 的完整地址。
-2. 若某 profile 不打算支持 OTA（例如纯内网部署、靠重新分包升级），把 `update.url` 设为 `null`
-   且**不要**设 `APP_OTA_REQUIRED=1`——否则 `babel.config.js:75` 会直接让构建失败。
+手机端在 Babel 构建时按 [三态契约](02-PROFILE-CONTRACT.md) 选择目录，Hermes 不读取构建环境变量。仅无 profile 的正式包要求统一源；OEM 没有有效源时内联空串并使用既有未配置提示。
 
 ## 4.6 手机设置页
 

@@ -21,7 +21,7 @@
 | 13 | 把 `update.url` 当完整文件地址 | `GenericProvider` 拼出 `release.json/latest.yml` 这类错误 URL，永远收不到更新 | 02 §2.7：它必须是目录；沿用 `updateFeedUrl` 拼平台/架构 |
 | 14 | 只写 `app-update.yml` 不传运行时 override | 从快捷方式启动正常，但运维设了 `MONKEYAI_UPDATE_URL` 时静默指向别处 | 03 §3.6：两处都写 |
 | 15 | `server.url` 覆盖了历史地址 | 换环境验证时被莫名拨回客户默认地址 | 只改「无历史」那一档，保留 `draftFrom` 的 `server?.url ??` 优先 |
-| 16 | OEM 包设了 `APP_OTA_REQUIRED=1` 却没给 `update.url` | 构建直接失败 | 04 §4.5：纯内网部署必须显式不设该变量 |
+| 16 | OEM 包没有有效更新源却继承统一源 | 客户可能收到其他品牌的更新 | 即使在 tag 上也禁用 OTA，不检查仓库地址 |
 | 17 | 新主题字段误用于旧客户端 | 设计效果与发布版本不一致 | 使用目标客户端自带的 schema，未知键构建时即报错 |
 | 18 | 主题字段仍写在顶层 | profile 校验失败 | 将主题整体移入 theme，并使用 schema: 2 |
 | 19 | 在共享联系组件里判断品牌 | 更新页留下空标题或反馈弹窗丢失入口 | 在 UpdatesSection 的分区外层判断 |
@@ -75,7 +75,7 @@
 - [ ] 手机：启动器图标与名称是客户品牌（三端）
 - [ ] 锁定时设置页不出现强调色/背景分区，并按 profile 的默认值生效
 - [ ] 登录页在无历史地址时预填 profile 的 `server.url`；有历史时仍用历史地址
-- [ ] 更新检查指向 profile 的 `update.url`，且 `APP_OTA_REQUIRED=1` 时该字段非空
+- [ ] 统一源有效时，显式 profile 仍只使用自己的源；缺失或无效时不发请求，显示未配置更新。
 - [ ] 从产物读回的品牌与 profile 一致（G2–G5 / W3）
 - [ ] `default` profile 的产物与改动前逐文件摘要一致
 

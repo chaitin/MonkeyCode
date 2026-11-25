@@ -1,6 +1,6 @@
 # 长亭酒肆 OEM Profile
 
-> 示例 profile，使用 [v2 契约](../../docs/research/CLIENT-BRANDING/02-PROFILE-CONTRACT.md) 与[主题 schema](../schemas/theme-v1.schema.json)。
+> 示例 profile，使用 [v2 契约](../../docs/research/CLIENT-BRANDING/02-PROFILE-CONTRACT.md) 与[主题 schema](../schemas/theme-v2.schema.json)。
 
 ## 用法
 
@@ -73,4 +73,4 @@ node scripts/oem.mjs restore --target mobile                          # 用完�
 
 ## 已知未做
 - 图标未经真机/启动器确认，尤其是 Android 自适应图标裁切后的观感。
-- `update.url` 为空意味着该 profile 不能走 `APP_OTA_REQUIRED=1` 的发行路径。
+- `update.url` 为 null：包括 tag 构建在内，此客户包均禁用 OTA，不使用仓库更新源。

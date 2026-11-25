@@ -295,58 +295,9 @@ const DEFAULT_SERVER_URL = __MONKEYAI_OEM__.serverUrl ?? 'https://demo.work.baiz
 登录页的校验仍走 `resolveServer`（`:29`）与 `normalizeServerUrl`（`:39`），
 OEM 值不需要额外放行；如果 profile 给了非法地址，`oem:verify --strict` 在打包前就该失败。
 
-### 更新源：打包期与运行期两处都要写
+### 更新源
 
-`electron-updater` 的 `generic` provider 把 `url` 当**目录**用——它拼 `${channel}.yml`
-（如 `latest-linux.yml`）取索引，再按索引里的相对路径取安装包
-（`apps/desktop/node_modules/electron-updater/out/providers/GenericProvider.js:20-22`）。
-
-现有优先级（`apps/desktop/src/main/updater.ts:96-115`）：
-
-| 来源 | 位置 | 作用 |
-|---|---|---|
-| `options.override` | 来自 `process.env[platform.updateUrlEnvironment]`，即 `MONKEYAI_UPDATE_URL`（`modern.ts:72`） | 有则 `setFeedURL` 覆盖 |
-| `app-update.yml` | `electron-builder.yml:203-206` 的 `publish.url` 打包时写入 | 兜底 |
-
-且 `app-update.yml` 的占位地址 `updates.monkeyai.example.com` 会被判为 `unconfigured`（`:112`）。
-
-#### 打包期
-
-`scripts/package.mjs:68` 已经支持传 `--config.publish.url`（现在由 `feedUrl` 决定）。
-OEM 需要新增一档优先级：
-
-```text
-MONKEYAI_UPDATE_BASE_URL（现有发行参数，最高）
-  > brand.json 的 update.url（OEM 默认）
-  > electron-builder.yml 的占位地址（本地试装）
-```
-
-注意 `resolveUpdateFeed()`（`package-config.mjs:71`）会往地址后面拼
-`${artifactPlatform(target)}/${arch}/`（`:88`）。所以 `update.url` 的语义应是
-**不含平台段的上传根**，与 `MONKEYAI_UPDATE_BASE_URL` 完全一致——
-不要在这两个地方用两种语义，否则 CI 与本地出包会写出不同的目录结构。
-
-#### 运行期
-
-把 `__MONKEYAI_OEM__.updateUrl` 传给 `setupUpdater`（`apps/desktop/src/main/index.ts:504`）：
-
-```ts
-updater = setupUpdater(applyTrayMenu, {
-  // 环境变量优先：私有化部署与联调仍可覆盖
-  override: process.env[platform.updateUrlEnvironment] ?? __MONKEYAI_OEM__.updateUrl ?? undefined,
-  canInstall: () => migrationScheduled() ? ErrorCode.dataMigrationPending : undefined,
-})
-```
-
-**为什么两处都要写**：
-
-- 只做打包期：用户从桌面快捷方式启动时没有环境变量，走 `app-update.yml`，能工作；
-  但一旦有人设了 `MONKEYAI_UPDATE_URL`（联调、私有化），就会静默指向别处——这是设计允许的，不算问题。
-- 只做运行期：`app-update.yml` 留着占位地址，任何未注入该字段的构建都会被判 `unconfigured`，
-  且外部工具（运维、审计）读 `app-update.yml` 时看到的是错的信息。
-
-⚠️ 复用 `updater.ts:104` 的校验，不要另写：只允许 HTTPS，仅本机回环允许 `http`。
-`oem:verify --strict` 对 `update.url` 的规则要与它逐条一致。
+按 [三态契约](02-PROFILE-CONTRACT.md) 选择更新根，打包时按平台和架构生成 feed 并固定到主进程。OEM 禁用状态优先于环境变量和 `app-update.yml`。
 
 ### 更新通道不变
 
