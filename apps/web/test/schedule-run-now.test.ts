@@ -85,6 +85,11 @@ test('同名任务的通知打开各自的运行记录，旧版通知仍可查�
   const {ScheduleNotifications} = loader.load(loader.source('pages/SchedulesPage.tsx'))
   await act(()=>root.render(createElement(ScheduleNotifications)))
   const common = {name:'每日提醒',status:'completed'}
+  for (const status of ['missed', 'skipped', 'cancelled']) {
+    emit({...common, id:status, status, session:'chat'})
+  }
+  assert.deepEqual(native, [], '未运行不发系统通知')
+  assert.equal(actions.length, 0, '未运行不弹应用内提醒')
   emit({...common,id:'first',plan:'plan-a',session:'chat',body:'该看盘了'}); emit({...common,id:'second',plan:'plan-a'}); emit({...common,id:'third',plan:'plan-b'}); emit({...common,id:'legacy'})
   assert.deepEqual(bodies,Array(4).fill(common.name)); assert.deepEqual(native.map(n=>[n.id,n.sessionId,n.body]),[['first','chat',common.name]])
   assert.deepEqual(routes, [])

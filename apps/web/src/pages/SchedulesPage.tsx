@@ -59,6 +59,7 @@ export function ScheduleNotifications() {
     () =>
       onScheduleFinished((n) => {
         const status = runStatus(n)
+        if (status === 'notRun') return
         const title = status === 'completed' ? t('notifications.success')
           : status === 'failed' ? t('notifications.error') : t('schedule.' + status)
         const scope = n.session && useSessions.getState().notificationScope
