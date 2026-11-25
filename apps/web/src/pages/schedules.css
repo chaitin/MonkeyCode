@@ -583,10 +583,10 @@
 .schedule-history-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 0 8px}
 .history-search:not(:focus-within):not([data-filled]){width:34px;position:relative;justify-content:center;padding:0;border-color:transparent;cursor:text}
 .history-search:not(:focus-within):not([data-filled]) input{position:absolute;inset:0;opacity:0;cursor:text}
-.history-select{position:relative;max-width:100%;width:120px}
+.history-select{max-width:100%;width:120px}
 .history-select[data-filter=plan]{width:200px}
-.history-select select{appearance:none;width:100%;height:34px;border:1px solid var(--border);border-radius:8px;background:var(--background);padding:0 30px 0 10px;font-size:13px;text-overflow:ellipsis;cursor:pointer}
-.history-select svg{position:absolute;right:10px;top:10px}
+.history-select [data-slot=select-value]{min-width:0}
+.history-task-option > span:first-child{min-width:0;flex:1 1 0%}
 .history-summary{display:flex;align-items:center;gap:12px;min-height:30px;color:var(--muted-foreground);font-size:13px}
 .history-summary button{text-decoration:underline;text-underline-offset:3px}
 .sw-tools .schedule-create{white-space:nowrap;flex:none;gap:4px}

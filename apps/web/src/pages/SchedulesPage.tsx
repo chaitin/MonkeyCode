@@ -27,6 +27,8 @@ import { ScheduleRunPicker } from './ScheduleRunPicker'
 import { ruleText } from '@/features/schedules/rule-text'
 import { ScheduleDetail } from './ScheduleDetail'
 import { ScheduleChevron } from './ScheduleChevron'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { ScheduleActionsMenu, useRunRemoval } from './ScheduleRunActions'
 import {
   blankPlan,
@@ -85,6 +87,21 @@ export function ScheduleNotifications() {
   )
   return null
 }
+function HistoryTaskName({ name, option, label }: { name: string; option?: string; label: string }) {
+  const text = useRef<HTMLSpanElement>(null)
+  const [show, setShow] = useState(false)
+  const caption = <span ref={text} className="block min-w-0 truncate">{name}</span>
+  return <Tooltip open={show} onOpenChange={open => {
+    const el = text.current
+    setShow(Boolean(open && el && el.scrollWidth > el.clientWidth))
+  }}>
+    {option === undefined ? <TooltipTrigger render={<SelectTrigger size="sm" className="history-select" data-filter="plan" aria-label={label} indicator={<ScheduleChevron/>}/> }>
+      <SelectValue>{caption}</SelectValue>
+    </TooltipTrigger> : <TooltipTrigger render={<SelectItem value={option} className="history-task-option"/>}>{caption}</TooltipTrigger>}
+    <TooltipContent side={option === undefined ? 'top' : 'right'} className="whitespace-normal break-words">{name}</TooltipContent>
+  </Tooltip>
+}
+
 function RecordList({
   runs,
   open,
@@ -418,12 +435,18 @@ export function SchedulesPage() {
               ['status','allStatuses',status,['running','completed','failed','runInterrupted','notRun']],
               ['trigger','allTypes',trigger,['scheduled','manual']],
               ['plan','allTasks',runPlan ?? '',Array.from(taskNames.keys())],
-            ] as const).map(([key,label,value,options]) => <label key={key} className="history-select" data-filter={key}>
-              <select aria-label={t('schedule.' + label)} value={value} onChange={e => changeQuery({[key]:e.target.value})}>
-                <option value="">{t('schedule.' + label)}</option>
-                {options.map(opt => <option key={opt} value={opt}>{key === 'plan' ? taskNames.get(opt) : t('schedule.' + opt)}</option>)}
-              </select><ScheduleChevron/>
-            </label>)}
+            ] as const).map(([key,label,value,options]) => {
+              const all = t('schedule.' + label)
+              const optionText = (opt: string) => !opt ? all : key === 'plan' ? taskNames.get(opt) ?? opt : t('schedule.' + opt)
+              return <Select key={key} value={value} onValueChange={next => changeQuery({[key]:next ?? ''})}>
+                {key === 'plan' ? <HistoryTaskName name={optionText(value)} label={all}/> : <SelectTrigger size="sm" className="history-select" data-filter={key} aria-label={all} indicator={<ScheduleChevron/>}>
+                  <SelectValue><span className="truncate">{optionText(value)}</span></SelectValue>
+                </SelectTrigger>}
+                <SelectContent>
+                  {['', ...options].map(opt => key === 'plan' ? <HistoryTaskName key={opt} option={opt} name={optionText(opt)} label={all}/> : <SelectItem key={opt} value={opt}>{optionText(opt)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            })}
           </div>
           <div className="history-summary"><small role="status">{filtered ? t('schedule.matchingRunCount',{count:visibleRuns.length}) : t('schedule.runTab')}</small>
             {filtered && <button onClick={() => changeQuery({keyword:'',status:'',trigger:'',plan:''})}>{t('schedule.resetFilters')}</button>}
