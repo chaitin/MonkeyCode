@@ -18,6 +18,7 @@ export interface OemBrand {
   comment: Record<'zh' | 'en', string>
   team: Record<'zh' | 'en', string>
   accent: string | null
+  hasBrandLogo?: boolean
   allowUserAccent: boolean
   forceColorTheme?: 'light' | 'dark'
   allowUserBackground: boolean

@@ -134,15 +134,14 @@ export async function verifyProfile(brand, { strict = false } = {}) {
       } catch { problems.push('无法读取首页品牌图片：' + data.theme.brandLogo.file) }
     }
     if (data.theme.background) {
-      if (!data.theme.background.file) problems.push('background.file 必填')
-      else {
-        const file = join(dir, data.theme.background.file)
-        if (!existsSync(file)) problems.push('缺少背景图：' + data.theme.background.file)
-        else {
+      for (const name of new Set([data.theme.background.desktop, data.theme.background.mobile].filter(Boolean))) {
+        const file = join(dir, name)
+        try {
           const meta = await sharp(file).metadata()
+          if (meta.format !== (name.endsWith('.png') ? 'png' : 'webp')) problems.push('背景图格式与扩展名不一致：' + name)
           if (Math.max(meta.width, meta.height) > 1600) problems.push('背景图长边不能超过 1600，实际 ' + Math.max(meta.width, meta.height))
           if (statSync(file).size > 1400000) problems.push('背景图不能超过 1.4 MB')
-        }
+        } catch { problems.push('无法读取背景图：' + name) }
       }
 
     }
@@ -275,7 +274,7 @@ export async function applyDesktop(brand, data, { flavor = 'modern', os } = {}) 
   mkdirSync(dir, { recursive: true })
 
   // CLI 与实际打包都走此入口。Win7 会复用目录，不能残留上次的另一种格式。
-  const source = data.theme.background?.file
+  const source = data.theme.background?.desktop
   const background = source ? join(dir, source.endsWith('.webp') ? 'background.webp' : 'background.png') : null
   for (const name of ['background.webp', 'background.png']) {
     const path = join(dir, name)
@@ -328,7 +327,7 @@ export async function applyDesktop(brand, data, { flavor = 'modern', os } = {}) 
   writeFileSync(configFile, dumpYaml(config, { lineWidth: 200 }))
 
   const sources = {}
-  for (const name of ['icon-1024.png', 'icon-foreground.png', 'icon-background.png', data.theme.background?.file, data.theme.brandLogo?.file].filter(Boolean)) {
+  for (const name of ['icon-1024.png', 'icon-foreground.png', 'icon-background.png', data.theme.background?.desktop, data.theme.brandLogo?.file].filter(Boolean)) {
     const file = join(profileDirectory(brand), name)
     if (existsSync(file)) sources[name] = 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex')
   }
@@ -444,7 +443,7 @@ export async function applyAndroid(brand, data) {
 
   if (data.theme.background) {
     // 原生启动底色用背景主色，避免 JS 首帧前闪默认深色。
-    const bg = await sharp(join(profileDirectory(brand), data.theme.background.file)).resize(8, 8).raw().toBuffer()
+    const bg = await sharp(join(profileDirectory(brand), data.theme.background.mobile ?? data.theme.background.desktop)).resize(8, 8).raw().toBuffer()
     const hex = '#' + [bg[0], bg[1], bg[2]].map(v => v.toString(16).padStart(2, '0')).join('')
     const dir = join(ANDROID_RES, 'drawable')
     mkdirSync(dir, { recursive: true })

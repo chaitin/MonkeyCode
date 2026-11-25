@@ -60,7 +60,9 @@ tasks.configureEach { task ->
         task.inputs.property("appReleaseUrl", System.getenv("APP_RELEASE_URL") ?: "")
         def profile = System.getenv("MONKEYAI_OEM_PROFILE")?.trim()
         task.inputs.property("oemProfile", profile ?: "")
-        if (profile && profile ==~ /[a-z0-9][a-z0-9_-]*/) task.inputs.file(rootProject.file("../../oem/$profile/brand.json"))
+        if (profile && profile ==~ /[a-z0-9][a-z0-9_-]*/) {
+            task.inputs.files(fileTree(rootProject.file("../../oem/$profile")) { include 'brand.json', '*.png', '*.webp' })
+        }
         task.inputs.property("appBuildMode", System.getenv("APP_BUILD_MODE") ?: "")
         task.inputs.property("appVersion", System.getenv("APP_VERSION") ?: "")
         task.inputs.property("appOtaRequired", System.getenv("APP_OTA_REQUIRED") ?: "")

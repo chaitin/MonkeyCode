@@ -84,10 +84,14 @@ test('主题按目标客户端契约校验，不能静默忽略旧字段或新�
     assert.notDeepEqual(contractProblems({ ...base, [key]: null }), [], key)
   }
   for (const theme of [null, { futureColor: '#ffffff' }, { accent: 'red' }, { allowUserAccent: 'false' },
-    { background: { file: '../img.png' } }, { background: { file: 'bg.webp', opacity: 101 } }]) {
+    { background: { file: 'old.png' } }, { background: { mobile: 'phone.png' } },
+    { background: { desktop: '../img.png' } }, { background: { desktop: 'bg.webp', mobile: '../phone.png' } }, { background: { desktop: 'bg.webp', opacity: 101 } }]) {
     assert.notDeepEqual(contractProblems({ ...base, theme }), [])
   }
   assert.deepEqual(contractProblems({ ...base, theme: {} }), [])
+  for (const bg of [{ desktop: 'wide.webp' }, { desktop: 'wide.webp', mobile: 'phone.png' }]) {
+    assert.deepEqual(contractProblems({ ...base, theme: { background: bg } }), [])
+  }
   assert.notDeepEqual(contractProblems({ ...base, schema: 1 }), [])
   const constants = brandConstants(base)
   assert.equal(constants.accent, base.theme.accent)

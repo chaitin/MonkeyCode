@@ -10,12 +10,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dimensions, Image, View, StyleSheet } from 'react-native';
 import { useUI } from '../store/ui';
+import { OEM } from '../oem';
+
+const brandBackground = OEM?.background ? Image.resolveAssetSource(require('@oem/conversation-background')) : null;
 
 export type ConversationBackgroundSource = {
   uri: string;
   width: number;
   height: number;
   opacity: number;
+  blur?: number;
 };
 
 type Size = { width: number; height: number };
@@ -76,14 +80,16 @@ export function useConversationBackground() {
   */
   const background = useMemo<ConversationBackgroundSource | undefined>(
     () =>
-      chatBackground
+      chatBackground && OEM?.allowUserBackground !== false
         ? {
             uri: chatBackground,
             width: size.width,
             height: size.height,
             opacity: chatBackgroundOpacity,
           }
-        : undefined,
+        : brandBackground && OEM?.background
+          ? { uri: brandBackground.uri, ...size, opacity: OEM.background.opacity / 100, blur: OEM.background.blur }
+          : undefined,
     [chatBackground, chatBackgroundOpacity, size],
   );
   return { background };
@@ -116,6 +122,7 @@ export const ConversationBackground = React.memo(
         <Image
           testID="conversation-background"
           source={{ uri: source.uri }}
+          blurRadius={source.blur}
           resizeMode="cover"
           style={frame}
         />

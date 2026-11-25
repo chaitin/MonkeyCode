@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import type { SessionStatus, SessionSummary } from '../types';
 import { getHomeGreeting, recentHomeTasks } from '../lib/task-home';
+import { OEM } from '../oem';
 import {
   LAUNCH_RECOMMENDATIONS,
   chooseHomeRecommendations,
@@ -35,6 +36,8 @@ import { useMotionReduced } from '../ui/motion';
 const HOME_LAYOUT = LinearTransition.duration(240).easing(Easing.linear);
 const HOME_ENTER = FadeIn.duration(160).easing(Easing.linear);
 const HOME_EXIT = FadeOut.duration(160).easing(Easing.linear);
+const homeLogo = OEM?.hasBrandLogo ? require('@oem/home-logo') : null;
+const logoSize = homeLogo && Image.resolveAssetSource(homeLogo);
 
 const covers = {
   report: require('../../assets/task-covers/report.jpg'),
@@ -142,8 +145,9 @@ export function TaskHomeContent({
           }}
         >
           <Image
-            source={require('../../assets/splash-icon.png')}
-            style={styles.logo}
+            source={homeLogo ?? require('../../assets/splash-icon.png')}
+            resizeMode="contain"
+            style={logoSize ? [styles.wordmark, { width: logoSize.width, height: undefined, aspectRatio: logoSize.width / logoSize.height }] : styles.logo}
             accessible={false}
           />
           <Text testID="new-task-headline" style={styles.title}>
@@ -334,6 +338,7 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.lg,
     },
     brandContent: { gap: theme.space.gap },
+    wordmark: { alignSelf: 'flex-start', maxWidth: '100%', marginBottom: theme.space.xs },
     logo: {
       width: 48 * theme.scale,
       height: 48 * theme.scale,

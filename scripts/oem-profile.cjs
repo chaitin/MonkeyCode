@@ -11,6 +11,7 @@ function brandConstants(data) {
     comment: { zh: data.comment?.zh ?? '', en: data.comment?.en ?? '' },
     team: { zh: data.team?.zh ?? '', en: data.team?.en ?? '' },
     accent: data.theme.accent ?? null,
+    hasBrandLogo: !!data.theme.brandLogo,
     ...(data.theme.forceColorTheme ? { forceColorTheme: data.theme.forceColorTheme } : {}),
     allowUserAccent: data.theme.allowUserAccent !== false,
     allowUserBackground: data.theme.allowUserBackground !== false,
@@ -22,9 +23,11 @@ function brandConstants(data) {
   }
 }
 
-function profileConstants(id, root = resolve(__dirname, '..')) {
+function readProfile(id, root = resolve(__dirname, '..')) {
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(id)) throw new Error('OEM profile 标识无效')
-  return brandConstants(JSON.parse(readFileSync(resolve(root, 'oem', id, 'brand.json'), 'utf8')))
+  return JSON.parse(readFileSync(resolve(root, 'oem', id, 'brand.json'), 'utf8'))
 }
 
-module.exports = { profileConstants, brandConstants }
+function profileConstants(id, root) { return brandConstants(readProfile(id, root)) }
+
+module.exports = { profileConstants, brandConstants, readProfile }

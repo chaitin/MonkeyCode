@@ -57,7 +57,7 @@ oem/
   "theme": {
     "accent": "#A67C00",
     "background": {
-      "file": "background.webp",
+      "desktop": "background.webp",
       "opacity": 22,
       "blur": 2
     },
@@ -78,9 +78,9 @@ oem/
 | `server.allowCustomUrl` | 布尔值 | | `true` 固定到 `server.url`；`false` 可编辑 | 默认 false。与服务端品牌覆盖、OTA 均独立 |
 | `server.acceptBrandOverride` | 布尔值 | | 允许服务端覆盖产品名、团队名和 Logo | 默认 false；更改后需重新构建，与 server.url 独立 |
 | theme | 对象 | ✓ | 目标客户端允许的外观配置 | 无定制时写 {}；未知键报错 |
-| `theme.brandLogo` | 对象或 null | | 新建会话首页的整块标题图 | 如 `{"file":"wordmark.png"}`，文件与 brand.json 同目录，支持 PNG/WebP，长边 ≤1600px、文件 ≤1.4 MB。省略或为 null 时沿用原图标＋产品名；不替换侧栏、启动器或登录页 Logo。 |
+| `theme.brandLogo` | 对象或 null | | 新对话标题图 | 桌面替换整块标题；手机仅替换新对话页图标，保留问候语。省略时保持原样，不替换启动器或登录页 Logo。图片与 brand.json 同目录，支持 PNG/WebP，长边 ≤1600px、文件 ≤1.4 MB。 |
 | theme.accent | 字符串或 null | | 默认强调色 | 六位十六进制颜色。解锁时桌面把品牌色插在预设首位，手机以它替换首位；用户可改选并保存。锁定时两端隐藏选择器，忽略但不清除历史选择。 |
-| theme.background | 对象或 null | | 默认背景 | 非空时须指定 file：同目录的 .png 或 .webp；opacity 为 0–100（默认 25），blur 为 0–20（默认 3） |
+| theme.background | 对象或 null | | 默认背景 | 配置背景时必须填写 `desktop`，`mobile` 可省略，省略时手机用桌面图。两者都是同目录下的 PNG/WebP 文件名，各自长边 ≤1600px、文件 ≤1.4 MB。两端共用 opacity（0–100，默认 25）和 blur（0–20，默认 3）。 |
 | theme.allowUserAccent / theme.allowUserBackground | 布尔值 | | 是否允许用户更改对应外观 | 两者默认均为 true |
 | theme.forceColorTheme | 可选，`light` 或 `dark` | | 强制浅色或深色，隐藏明暗主题选择入口 | 省略时恢复用户偏好；不影响强调色和背景的独立设置 |
 

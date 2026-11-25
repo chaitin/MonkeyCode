@@ -18,9 +18,10 @@
     "background": {
       "type": ["object", "null"],
       "additionalProperties": false,
-      "required": ["file"],
+      "required": ["desktop"],
       "properties": {
-        "file": { "type": "string", "pattern": "^[^/\\\\:]+[.](png|webp)$" },
+        "desktop": { "type": "string", "pattern": "^[^/\\\\:]+[.](png|webp)$" },
+        "mobile": { "type": "string", "pattern": "^[^/\\\\:]+[.](png|webp)$" },
         "opacity": { "type": "number", "minimum": 0, "maximum": 100, "default": 25 },
         "blur": { "type": "number", "minimum": 0, "maximum": 20, "default": 3 }
       }

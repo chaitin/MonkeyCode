@@ -164,7 +164,7 @@ profile 是**要交付的资产**，因此入库；`generated/` 全部由脚本�
   "theme": {
     "accent": "#A67C00",
     "background": {
-      "file": "background.webp",
+      "desktop": "background.webp",
       "opacity": 22,
       "blur": 2
     },

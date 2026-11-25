@@ -1,6 +1,8 @@
 const path = require('node:path');
 const { profileSource } = require('../scripts/ota-source.cjs');
-const { mobileBrandJson, fingerprint } = require('./scripts/oem-build.cjs');
+const { mobileBrandJson, mobileMedia, fingerprint } = require('./scripts/oem-build.cjs');
+const media = mobileMedia();
+const fallbackImage = path.resolve(__dirname, 'assets/splash-icon.png');
 const {mergeConfig, getDefaultConfig} = require('@react-native/metro-config');
 const {withUniwindConfig} = require('uniwind/metro');
 const {
@@ -69,6 +71,10 @@ const withScreensFix = {
   resolver: {
     ...harmonyConfig.resolver,
     resolveRequest: (context, moduleName, platform) => {
+      if (moduleName === '@oem/home-logo' || moduleName === '@oem/conversation-background') {
+        const file = moduleName === '@oem/home-logo' ? media.logo : media.background;
+        return context.resolveRequest(context, file ?? fallbackImage, platform);
+      }
       if (platform === 'harmony') {
         const redirected = redirectScreensSpec(
           moduleName,
@@ -90,11 +96,13 @@ const withScreensFix = {
 /** @type {import("metro-config").MetroConfig} */
 const config = {
   // URL 或应用模式变化必须使 Metro 转译缓存失效，不能继续使用旧更新入口。
-  cacheVersion: JSON.stringify({ mode: process.env.APP_BUILD_MODE || '', version: process.env.APP_VERSION || '', brand: fingerprint(mobileBrandJson()), profileUrl: profileSource(), releaseUrl: process.env.APP_RELEASE_URL || '' }),
-  watchFolders: [path.resolve(__dirname, '../packages/protocol')],
+  cacheVersion: JSON.stringify({ mode: process.env.APP_BUILD_MODE || '', version: process.env.APP_VERSION || '', brand: fingerprint(mobileBrandJson()), media, profileUrl: profileSource(), releaseUrl: process.env.APP_RELEASE_URL || '' }),
+  watchFolders: [path.resolve(__dirname, '../packages/protocol'), ...(media.directory ? [media.directory] : [])],
   resolver: {
     // Linked protocol files use the RN Babel transform, whose helpers belong to this app.
     extraNodeModules: {
+      // profile 图片位于 mobile/ 之外；Metro 为图片生成的模块也要能找到 RN 的 AssetRegistry。
+      'react-native': path.dirname(require.resolve('react-native/package.json')),
       '@babel/runtime': path.dirname(require.resolve('@babel/runtime/package.json')),
     },
   },
