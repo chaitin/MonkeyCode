@@ -5,11 +5,13 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 docs/research/CLIENT-BRANDING/ 与 guidelines.md
  */
 import { existsSync } from 'node:fs'
-import profile from './oem-profile.cjs'
+import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+// 让 Node 从源码目录加载共享的 CJS 模块，避免 Vite 将其 require 内联到临时 ESM 配置。
+const profile = createRequire(import.meta.url)('./oem-profile.cjs')
 
 export const FALLBACK = Object.freeze(profile.profileConstants('default'))
 

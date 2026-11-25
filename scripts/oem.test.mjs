@@ -16,6 +16,13 @@ import { requireCleanOemWorktree } from './oem-worktree.mjs'
 import { oemConstants } from './oem-constants.mjs'
 import mobileBuild from '../mobile/scripts/oem-build.cjs'
 
+test('Vite 默认配置加载器打包成 ESM 后仍能读取定制品牌', () => {
+  const json = execFileSync(process.execPath, ['--input-type=module', '-e',
+    'import { loadConfigFromFile } from "vite"; const { config } = await loadConfigFromFile({ command: "build", mode: "production" }, "vite.config.ts"); process.stdout.write(config.define.__MONKEYAI_OEM__)',
+  ], { cwd: new URL('../apps/web/', import.meta.url), env: { ...process.env, MONKEYAI_OEM_PROFILE: 'government' }, encoding: 'utf8' })
+  assert.deepEqual(JSON.parse(json), brandConstants(readBrand('government').data))
+})
+
 test('注入与还原的前置检查不放行未跟踪、已暂存或未暂存改动', t => {
   const root = mkdtempSync(join(tmpdir(), 'oem-guard-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
