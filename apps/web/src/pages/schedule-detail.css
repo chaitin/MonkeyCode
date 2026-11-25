@@ -4,6 +4,7 @@
 .schedule-plan-detail {
   max-width: 888px; margin-top: 16px;
   --sd-tint: var(--plan-tint, #a7b7a1);
+  font-size: 13px; font-weight: var(--weight-regular);
   overflow-wrap: anywhere;
 }
 .sd-heading, .sd-actions, .sd-next, .sd-rule-top, .sd-status,
@@ -12,14 +13,14 @@
 .sd-title {
   flex: 1 1 230px;
   min-width: 0; margin: 0;
-  font-size: clamp(27px, 4cqi, 36px); font-weight: var(--weight-demibold);
-  letter-spacing: -.035em; line-height: 1.24; text-wrap: pretty;
+  font-size: clamp(20px, 2.5cqi, 24px); font-weight: var(--weight-medium);
+  letter-spacing: -.015em; line-height: 1.24; text-wrap: pretty;
 }
 .sd-actions { gap: 8px; }
 .sd-actions .schedule-create, .sd-actions .schedule-more {
   min-height: 36px; border-radius: 9px; transition: background-color .15s;
 }
-.sd-actions .schedule-create { gap: 7px; padding: 7px 15px; font-size: 13px; }
+.sd-actions .schedule-create { gap: 7px; padding: 7px 15px; font-size: 12px; font-weight: var(--weight-regular); }
 .sd-actions .schedule-create:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 85%, var(--background)); }
 .sd-actions .schedule-create:disabled { opacity: .6; }
 .sd-actions .schedule-more { display: grid; place-items: center; width: 36px; border: 1px solid var(--border); }
@@ -32,44 +33,45 @@
 }
 .sd-next { gap: 17px; min-width: 0; }
 .sd-timing h2, .sd-timing small, .sd-next time span { font-size: 12px; color: var(--muted-foreground); }
-.sd-timing h2 { font-weight: var(--weight-strong); }
+.sd-timing h2 { font-weight: var(--weight-regular); }
 .sd-next time { display: grid; gap: 3px; }
-.sd-next time strong { font-size: 30px; font-weight: var(--weight-strong); letter-spacing: -.045em; line-height: 1.22; font-variant-numeric: tabular-nums; }
+.sd-next time strong { font-size: 22px; font-weight: var(--weight-medium); letter-spacing: -.02em; line-height: 1.22; font-variant-numeric: tabular-nums; }
 .sd-date-stamp {
   display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center;
   width: 55px; height: 63px; border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
   background: var(--card); box-shadow: 0 2px 1px color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 .sd-date-stamp span {
-  width: 100%; padding: 2px; text-align: center; font-size: 11px; font-weight: var(--weight-demibold);
+  width: 100%; padding: 2px; text-align: center; font-size: 11px; font-weight: var(--weight-regular);
   background: color-mix(in srgb, var(--sd-tint) 35%, var(--card)); border-bottom: 1px solid var(--border);
 }
-.sd-date-stamp strong { flex: 1; display: grid; place-items: center; font-size: 24px; line-height: 1; font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
-.sd-no-next { margin-top: 5px; font-weight: var(--weight-demibold); font-size: 18px; }
+.sd-date-stamp strong { flex: 1; display: grid; place-items: center; font-size: 19px; line-height: 1; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.sd-no-next { margin-top: 5px; font-weight: var(--weight-medium); font-size: 14px; }
 .sd-rule { border-inline-start: 1px dashed var(--border); padding-inline-start: 26px; min-width: 0; }
 .sd-rule-top { justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 .sd-status { gap: 7px; min-height: 24px; font-size: 12px; color: var(--muted-foreground); }
 .sd-status .schedule-switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-.sd-rule > p { font-size: 16px; font-weight: var(--weight-demibold); font-variant-numeric: tabular-nums; margin: 3px 0 2px; }
+.sd-rule > p { font-size: 14px; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; margin: 3px 0 2px; }
 .sd-instructions, .sd-history { margin-top: 32px; }
 .sd-instructions { padding-bottom: 30px; border-bottom: 1px solid var(--border); }
-.sd-instructions h2, .sd-history > h2 { font-size: 17px; font-weight: var(--weight-demibold); line-height: 1.4; }
+.sd-instructions h2, .sd-history > h2 { font-size: 14px; font-weight: var(--weight-medium); line-height: 1.4; }
 .sd-instructions h2 { gap: 8px; }
 .sd-instructions h2 svg { color: var(--muted-foreground); }
-.sd-instructions > p { margin-top: 14px; white-space: pre-wrap; line-height: 1.75; font-size: 15px; }
+.sd-instructions > p { margin-top: 14px; white-space: pre-wrap; line-height: 1.75; font-size: 13px; }
 .sd-history > h2 { margin-bottom: 14px; }
 .sd-empty {
   gap: 15px; padding: 23px; border: 1px dashed var(--border); border-radius: 12px;
 }
 .sd-empty-icon { display: grid; place-items: center; flex: none; width: 43px; height: 43px; background: var(--muted); color: var(--muted-foreground); border-radius: 50%; }
-.sd-empty strong { font-size: 14px; font-weight: var(--weight-strong); }
-.sd-empty p, .sd-archived, .schedule-outcome small { font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
+.sd-empty strong { font-size: 13px; font-weight: var(--weight-medium); }
+.sd-empty p, .sd-archived, .schedule-outcome small { font-size: 12px; line-height: 1.6; color: var(--muted-foreground); }
 .sd-empty p { margin-top: 3px; }
 .sd-archived { margin: 12px 0; }
 .schedule-outcome { display: grid; gap: 9px; justify-items: start; padding: 16px 18px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
 .sd-outcome-title { flex-wrap: wrap; gap: 10px; }
-.sd-outcome-title h3 { font-weight: var(--weight-demibold); }
-.sd-outcome-title b { font-size: 12px; border-radius: 5px; padding: 2px 6px; background: var(--muted); }
+.sd-outcome-title h3, .sd-history .schedule-record strong { font-weight: var(--weight-medium); }
+.sd-history .schedule-outcome button, .sd-history .schedule-record b { font-weight: var(--weight-regular); }
+.sd-outcome-title b { font-size: 12px; font-weight: var(--weight-regular); border-radius: 5px; padding: 2px 6px; background: var(--muted); }
 .sd-outcome-title b:is([data-status='failed'], [data-status='unknown']) { color: var(--destructive); }
 @container task-detail (min-width: 800px) {
   .schedule-plan-detail:has(.sd-plan) { max-width: 1360px; }
