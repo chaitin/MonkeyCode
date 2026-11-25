@@ -294,16 +294,13 @@
   .group[data-state='collapsed'][data-collapsible=''] .app-sidebar [data-slot='sidebar-inner'] { padding-top: calc(var(--workbench-cap-height) + var(--frame-gap)); }
   .group[data-state='collapsed'][data-collapsible=''] .app-sidebar .sidebar-brand { padding-top: 0; padding-left: calc(var(--brand-axis) - 14px); }
   .group[data-state='collapsed'][data-collapsible=''] .app-sidebar .sidebar-brand > img { width: 28px; height: 28px; }
-  /* 展开面板本身已留出窗口底距，这里只给账号行向外延伸的高亮留位。 */
-  .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-footer'] { padding-bottom: 4px; }
-  /* 账号行可以变宽；头像的左内边距不参与宽度动画。 */
-  .group[data-state='expanded'] .app-sidebar .sidebar-user-button {
-    gap: 8px;
-    transition-property: color, background-color;
+  /* 面板已有左侧和底部留白，只为账号行外扩的高亮留出 4px。 */
+  .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-footer'] {
+    padding-left: 4px;
+    padding-bottom: 4px;
   }
-  /* 用外边距对齐品牌中轴，姓名和邮箱跟随头像排版，不改变整行热区。 */
-  .group[data-state='expanded'] .app-sidebar .sidebar-user-button > :first-child {
-    margin-left: calc(var(--brand-axis) - var(--frame-gap) - 10px - 8px - 14px);
+  .group[data-state='expanded'] .app-sidebar .sidebar-user-button {
+    transition-property: color, background-color;
   }
   :root .app-shell .group[data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner'] {
     display: grid;
