@@ -6,7 +6,8 @@
  *             image 用服务端给的 imageUrl；unavailable 只看 reason。
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
   ActivityIndicator,
   ScrollView,
@@ -15,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
+import { Icon } from '../ui/Icon';
 
 import type { WorkspaceRead } from '../api/workspace';
 import { baseName } from '../api/workspace';
@@ -22,11 +24,12 @@ import { languageOfPath, type CodeLine } from '../lib/highlight';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { syntaxColors, tokenSpans, useCodeLines } from './SyntaxText';
-import { RemoteImage } from './RemoteImage';
+import { PreviewImageZoom } from './PreviewImageZoom';
 import { SheetHeader } from './SheetContent';
 import { t } from '../i18n';
 import {
   formatBytes,
+  previewFontSize,
   isImagePath,
 } from '../lib/workspace-preview';
 
@@ -102,7 +105,7 @@ export function CodeView({
         onClose={onClose}
       />
 
-      <View style={styles.frame}>
+      <View style={[styles.frame, file?.kind === 'link' && isImagePath(file.path) && styles.imageFrame]}>
       {error ? (
         <View testID="workspace-code-error" style={styles.state}>
           <Text style={styles.errorText}>{error}</Text>
@@ -141,21 +144,17 @@ export function CodeView({
             远程图片先落本地再渲染：<Image> 的跨请求认证头在各端支持不一，
             失败时只表现成空白。RemoteImage 自己带加载与失败态。
           */
-          <View style={styles.imageBox}>
-            <RemoteImage
+            <PreviewImageZoom key={file.path}
               testID="workspace-code-image"
               name={baseName(file.path)}
               url={file.linkUrl}
               authorization={file.linkHeaders?.Authorization}
               cacheKey={file.linkCacheKey}
               resizeMode="contain"
-              style={styles.image}
-              containerStyle={styles.imageBox}
               accessibilityLabel={t('vx.previewOf', {
                 name: baseName(file.path),
               })}
             />
-          </View>
         ) : (
           <View testID="workspace-code-link" style={styles.state}>
             <Text style={styles.muted}>
@@ -204,6 +203,15 @@ function CodeLines({
   const lines = splitCodeLines(content);
   const highlighted = useCodeLines(content, languageOfPath(path));
   const colors = useMemo(() => syntaxColors(theme), [theme]);
+  const base = theme.typography.code.fontSize;
+  const [size, setSize] = useState(previewFontSize(base));
+  const [wrap, setWrap] = useState(false);
+  const resize = (value: number) => setSize(Math.max(10, Math.min(32, Math.round(value))));
+  const pinch = Gesture.Pinch().runOnJS(true).onEnd((event, success) => {
+    if (success) resize(size * event.scale);
+  });
+  const lineHeight = Math.round(theme.typography.code.lineHeight * size / base);
+  const gutterSize = Math.round(theme.typography.codeGutter.fontSize * size / base);
 
   if (lines.length === 0) {
     return (
@@ -213,25 +221,48 @@ function CodeLines({
     );
   }
 
+  const rows = lines.map((line, index) => (
+    <View key={index} style={styles.line}>
+      <Text style={[styles.lineNo, { fontSize: gutterSize, lineHeight }]}>
+        {String(index + 1).padStart(String(lines.length).length, ' ')}
+      </Text>
+      <Text style={[styles.codeText, wrap && styles.wrappedText, { fontSize: size, lineHeight }]}>
+        {rowChildren(line, highlighted?.[index], colors, index)}
+      </Text>
+    </View>
+  ));
   return (
-    <ScrollView testID="workspace-code-lines" style={styles.codeScroll}>
-      <ScrollView
+    <GestureHandlerRootView style={styles.codeScroll}>
+      <View style={styles.fontTools}>
+        {[-1, 1].map(step => (
+          <HapticPressable key={step} accessibilityRole="button" hitSlop={4}
+            disabled={step < 0 ? size <= 10 : size >= 32}
+            onPress={() => resize(size + step * 2)} style={styles.fontButton}>
+            <Text style={styles.retry}>{step < 0 ? 'A−' : 'A+'}</Text>
+          </HapticPressable>
+        ))}
+        <HapticPressable accessibilityRole="togglebutton" accessibilityLabel="自动换行" hitSlop={4}
+          accessibilityState={{ checked: wrap }} onPress={() => setWrap(value => !value)}
+          style={styles.fontButton}>
+          <View style={[styles.wrapGlyph, wrap && styles.activeTool]}>
+            <Icon name="text-wrap" size={18} color={wrap ? theme.color.primary : theme.color.textMuted} />
+          </View>
+        </HapticPressable>
+      </View>
+      <GestureDetector gesture={pinch}>
+      <View collapsable={false} style={styles.codeScroll}>
+      <ScrollView testID="workspace-code-lines" style={styles.codeScroll}>
+      {wrap ? <View style={styles.codeContent}>{rows}</View> : <ScrollView
         horizontal
         contentContainerStyle={styles.codeContent}
         accessibilityLabel={t('c7.sourceOf', { name: baseName(path) })}
       >
-        <View>
-          {lines.map((line, index) => (
-            <View key={`line-${index}`} style={styles.line}>
-              <Text style={styles.lineNo}>{index + 1}</Text>
-              <Text style={styles.codeText}>
-                {rowChildren(line, highlighted?.[index], colors, index)}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </ScrollView>
+        <View>{rows}</View>
+      </ScrollView>}
     </ScrollView>
+      </View>
+      </GestureDetector>
+    </GestureHandlerRootView>
   );
 }
 
@@ -284,28 +315,21 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.label,
       color: theme.color.primary,
     },
-    imageBox: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: theme.space.sm,
-    },
-    image: {
-      width: '100%',
-      height: '100%',
-      backgroundColor: theme.color.bg,
-    },
+    imageFrame: { backgroundColor: '#000000' },
+    wrappedText: { flex: 1, minWidth: 0 },
+    activeTool: { backgroundColor: theme.color.bgPressed, borderRadius: theme.radius.md },
+    fontTools: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 4 },
+    wrapGlyph: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+    fontButton: { minWidth: 44, minHeight: 37, alignItems: 'center', justifyContent: 'center' },
     codeScroll: { flex: 1 },
     codeContent: { paddingVertical: theme.space.sm },
     line: {
       flexDirection: 'row',
       alignItems: 'flex-start',
-      minHeight: theme.typography.code.lineHeight,
     },
     lineNo: {
-      width: 38,
       textAlign: 'right',
-      paddingRight: theme.space.sm,
+      paddingRight: 6,
       ...theme.typography.codeGutter,
       color: theme.color.textFaint,
     },

@@ -49,6 +49,10 @@ const TEXT_BASENAMES = new Set([
  */
 export const INLINE_PREVIEW_MAX_BYTES = 512 * 1024;
 
+export function previewFontSize(base: number): number {
+  return Math.max(10, base - 2);
+}
+
 /** 取路径最后一段，小写。 */
 function baseName(path: string): string {
   const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf(String.fromCharCode(92)));

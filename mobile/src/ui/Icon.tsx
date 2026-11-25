@@ -19,6 +19,7 @@ import Circle from 'lucide-react-native/icons/circle';
 import CircleDot from 'lucide-react-native/icons/circle-dot';
 import Cloud from 'lucide-react-native/icons/cloud';
 import Code from 'lucide-react-native/icons/code';
+import TextWrap from 'lucide-react-native/icons/text-wrap';
 import Copy from 'lucide-react-native/icons/copy';
 import Database from 'lucide-react-native/icons/database';
 import Download from 'lucide-react-native/icons/download';
@@ -96,6 +97,7 @@ const ICONS = {
   cloud: Cloud,
   close: X,
   code: Code,
+  'text-wrap': TextWrap,
   copy: Copy,
   database: Database,
   disc: CircleDot,
