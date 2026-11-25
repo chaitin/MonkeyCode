@@ -431,7 +431,7 @@ export function SchedulesPage() {
       }}/>}</>) : history ? (
         <section className="schedule-list">
           <div className="schedule-history-tools">
-            <label className="schedule-search-field history-search" title={t('schedule.searchRuns')} data-filled={!!runQuery || undefined}>
+            <label className="schedule-search-field" title={t('schedule.searchRuns')}>
               <HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true"/><input type="search" aria-label={t('schedule.searchRuns')} placeholder={t('schedule.searchRuns')} value={runQuery} onChange={e => changeQuery({keyword:e.target.value})}/>
             </label>
             {([
