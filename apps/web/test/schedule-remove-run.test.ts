@@ -29,6 +29,7 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
       useScheduleData:()=>({supported:true, data:{plans:[plan],runs,events:[...scheduled.map(e=>({...e,runId:runs.find(r=>r.due===e.due)?.id})),{plan:plan.id,due:at(140)},{plan:plan.id,due:at(0),run:{manual:true,name:'临时执行'}},{plan:'deleted',due:at(-180),archived:{name:'昨天的归档计划'}}]}, refresh:render}),
       runDetailLink:(r:{id:string;plan:string})=>'/schedules/'+r.plan+'?run='+r.id,
       runStatus:(r:{status:string})=>r.status, dateText:(n:number)=>new Date(n).getMinutes().toString(),
+      nextRunText:(n:number)=>new Date(n).getMinutes().toString(),
       scheduleRequest:async (name:string,params:{id:string;run:string})=>{calls.push([name,params]);runs=runs.filter(r=>r.id!==params.run)},
     },
   })
@@ -43,25 +44,15 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
   assert.doesNotMatch(document.querySelector('.sw-board')!.textContent!,/昨天的归档计划/)
   await act(()=>rows()[1]!.querySelector<HTMLButtonElement>('.sw-list-row')!.click())
   assert.equal(routes.at(-1),'/schedules/old?due='+at(25)+'&run=run-25')
-  assert.equal(document.querySelector('.sd-heading h1')?.textContent,plan.name)
+  assert.equal(document.querySelector('.sd-title')?.textContent,plan.name)
   assert.match(document.querySelector('.schedule-outcome')!.textContent!,/schedule.failed/)
-  const history = () => document.querySelectorAll('.schedule-record-row')
-  await act(()=>btn('schedule.removeRun',history()[1]!).click())
-  assert.match(document.querySelector('.schedule-confirm')?.parentElement?.textContent??'', /time=25/)
-  await act(()=>btn('schedule.cancel').click())
-  assert.deepEqual(calls,[])
-  await act(()=>btn('schedule.removeRun',history()[1]!).click())
-  const confirm = () => btn('schedule.removeRun',document.querySelector('.schedule-confirm')!)
-  await act(async ()=>{confirm().click()})
-  assert.deepEqual(calls,[['removeRun',{id:'old',run:'run-25'}]])
-  assert.equal(history().length,2)
-  assert.match(document.querySelector('.sd-history')!.textContent!, /schedule.pendingOccurrence/)
-  runs[0]!.removable=false; await act(render)
-  assert.equal(btn('schedule.removeRun',history()[0]!),undefined)
+  assert.equal(document.querySelector('.sd-history'), null)
   planId=undefined;q=new URLSearchParams('day=2026-11-23');await act(render)
   assert.equal(rows().length,3)
   await act(()=>rows()[1]!.querySelector<HTMLButtonElement>('.sw-list-row')!.click())
-  assert.equal(routes.at(-1),'/schedules/old?due='+at(25))
+  assert.equal(routes.at(-1),'/schedules/old?due='+at(25)+'&run=run-25')
   planId=undefined;q=new URLSearchParams('tab=runs');await act(render)
-  assert.equal(history().length,2);assert.equal(btn('schedule.removeRun'),undefined)
+  // 记录删除不再发生在计划详情里，运行记录页保留全部记录。
+  assert.equal(document.querySelectorAll('.schedule-record-row').length,3)
+  assert.equal(btn('schedule.removeRun'),undefined)
 })

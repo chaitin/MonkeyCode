@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, createElement } from 'react'
+import { act, createElement, type ReactNode } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
@@ -20,7 +20,8 @@ test('立即运行按本轮回执显示状态，聊天列表为空也能打开�
     'react-router': { useNavigate: () => (url: string) => routes.push(url), useParams: () => ({planId:'plan'}), useSearchParams: () => [new URLSearchParams('run=run')], useLocation: () => ({}) },
     'react-i18next': fakeTranslation(), 'sonner': { toast: (s: string) => notifications.push(s) },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
-    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: () => null }, '@monkeyai/ui/components/dialog': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: () => null },
+    '@monkeyai/ui/components/dialog': { Dialog: ({children}: {children?: ReactNode}) => createElement('div', {}, children), DialogContent: ({children}: {children?: ReactNode}) => createElement('div', {className:'schedule-detail-dialog'}, children), DialogTitle: 'h1' },
     './ScheduleEditor': {}, '@/services/acp': acp,
     '@/features/sessions/store': { useSessions: (select: (s: object) => unknown) => select({ sessions: [], ready: true, notificationScope: {accountId:'a',serverUrl:'s'} }) },
     '@/features/schedules/data': { ...data, useScheduleData: () => ({ data: {plans:[plan],runs:[run]}, supported:true, refresh: async () => {} }), scheduleRequest: () => new Promise<object>(resolve => { finish = resolve }) },
@@ -28,7 +29,7 @@ test('立即运行按本轮回执显示状态，聊天列表为空也能打开�
   const { SchedulesPage } = loader.load(loader.source('pages/SchedulesPage.tsx'))
   const render = () => act(() => root.render(createElement(SchedulesPage)))
   await render()
-  const button = () => document.querySelector<HTMLButtonElement>('.schedule-plan-detail .schedule-create')!
+  const button = () => document.querySelector<HTMLButtonElement>('.schedule-detail-dialog .schedule-create')!
   const outcome = () => document.querySelector('.schedule-outcome')!
   assert.equal(outcome().querySelector('b')?.textContent, 'schedule.running')
   assert.equal(outcome().querySelector('button'), null)
@@ -71,5 +72,5 @@ test('同名任务的通知打开各自的运行记录，旧版通知仍可查�
   emit({...common,id:'first',plan:'plan-a',session:'chat',body:'该看盘了'}); emit({...common,id:'second',plan:'plan-a'}); emit({...common,id:'third',plan:'plan-b'}); emit({...common,id:'legacy'})
   assert.deepEqual(bodies,Array(4).fill(common.name)); assert.deepEqual(native.map(n=>[n.id,n.sessionId,n.body]),[['first','chat',common.name]])
   for(const i of [2,0,1,3]) actions[i]!()
-  assert.deepEqual(routes,['/schedules/plan-b?run=third','/schedules/plan-a?run=first','/schedules/plan-a?run=second','/schedules?tab=runs'])
+  assert.deepEqual(routes,['/schedules?tab=runs&plan=plan-b','/schedules?tab=runs&plan=plan-a','/schedules?tab=runs&plan=plan-a','/schedules?tab=runs'])
 })
