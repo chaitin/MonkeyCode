@@ -76,10 +76,10 @@
   }
   /* 保留原生按钮占位和拖动热区，只让标题栏透出同一块底色。 */
   :root:not(.ohos-titlebar):has(.app-shell) .app-titlebar { background: transparent; }
-  .app-shell > .app-viewport { --workspace-right-gap: 0px; }
-  /* 收起时左侧留白由外框提供，会话面板不再叠加第二段。 */
-  .app-shell .group[data-state='collapsed'] ~ .app-viewport { --workspace-left-gap: 0px; }
   .app-shell > .app-viewport {
+    /* 左右留白由外框提供，进入对话时不再叠加一层。 */
+    --workspace-left-gap: 0px;
+    --workspace-right-gap: 0px;
     margin: var(--frame-gap) var(--frame-gap) var(--frame-gap) var(--compact-viewport-gap);
     height: calc(100svh - var(--workbench-cap-height) - 2 * var(--frame-gap));
     border-radius: var(--frame-radius);
