@@ -106,7 +106,7 @@ function tabTitle(title: string) {
   let label = '', length = 0
   for (const {segment} of graphemes.segment(title.trim())) {
     label += segment
-    if (++length === 3) break
+    if (++length === 2) break
   }
   return label
 }
