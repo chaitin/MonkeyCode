@@ -829,12 +829,12 @@ export function WorkspacePreviewSheet({ request, onClose }: {
   );
 
   useEffect(() => {
-    void readFile(selectedPath);
+    readFile(selectedPath);
     return () => { readToken.current += 1; };
   }, [readFile, selectedPath]);
 
   return (
-    <View testID="workspace-preview-sheet" style={{ flex: 1, paddingBottom: Math.max(theme.space.gap, insets.bottom) }}>
+    <View testID="workspace-preview-sheet" style={[styles.body, { paddingBottom: Math.max(theme.space.gap, insets.bottom) }]}>
       <CodeView
         subtitle={subtitle}
         onClose={onClose}
