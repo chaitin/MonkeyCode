@@ -511,6 +511,8 @@ export function LoginScreen({
         service={service}
         onSignedIn={session => onSignedIn?.(session)}
         onPairing={onPairing}
+        onRescan={onRescan}
+        autoScan={autoScan}
       />
     );
   }
