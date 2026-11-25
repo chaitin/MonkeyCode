@@ -23,7 +23,9 @@ export function publicationRequest(url, { method = 'GET', authorization, insecur
         chunks.push(chunk)
       })
       response.on('error', () => reject(new Error('WebDAV 发布状态响应中断')))
-      response.on('end', () => resolve({ status: response.statusCode, etag: response.headers.etag, bytes: Buffer.concat(chunks) }))
+      // contentType 供调用方区分「文件不存在」与「内容损坏」：有的部署把缺失路径回落到 SPA 首页
+      // （200 + text/html），不能当成 404，也不能当成格式错误的发布状态。
+      response.on('end', () => resolve({ status: response.statusCode, etag: response.headers.etag, contentType: response.headers['content-type'], bytes: Buffer.concat(chunks) }))
     })
     request.setTimeout(120000, () => request.destroy(new Error('timeout')))
     request.on('error', () => reject(new Error('WebDAV 发布状态请求失败，请检查连接与 TLS')))

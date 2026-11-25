@@ -216,12 +216,14 @@ export function candidateReader(environment = process.env, read = readRemote) {
   const options = { authorization: config.authorization, insecure: config.insecure }
   return async tag => {
     const base = new URL(`release/${tag}/`, config.base).href
-    let bytes
-    try { bytes = (await read(storeUrl(base, '.mobile-release-info/release-entry.json'), options)).bytes } catch (error) {
+    let fetched
+    try { fetched = await read(storeUrl(base, '.mobile-release-info/release-entry.json'), options) } catch (error) {
       if (/HTTP 404/.test(error.message)) return null
       throw error
     }
-    const { info } = validateCandidate(JSON.parse(bytes.toString()), tag.slice(1))
+    // 缺失的候选可能被前端回落成站点首页，等同 404。
+    if (isMissingFallback(fetched)) return null
+    const { info } = validateCandidate(JSON.parse(fetched.bytes.toString()), tag.slice(1))
     // 统一成 OSS 分发路径，避免与 prepare 的结果在“身份比对”时因路径前缀不同而误判。
     if (info.android) {
       info.android = {
@@ -251,7 +253,7 @@ export function publishedStore(environment = process.env, request = publicationR
     async read(tag) {
       const url = new URL(`release/${tag}/`, config.base).href + PUBLISHED_PATH
       const result = await request(url, { method: 'GET', ...options })
-      if (result.status === 404) return { platforms: [] }
+      if (isMissingFallback(result)) return { platforms: [] }
       if (result.status !== 200) throw new Error(`WebDAV 发布标记读取失败：HTTP ${result.status}`)
       let value
       try { value = JSON.parse(result.bytes.toString('utf8')) } catch { throw new Error(`${tag} 的发布标记不是有效 JSON`) }
@@ -276,6 +278,24 @@ export function publishedStore(environment = process.env, request = publicationR
   }
 }
 /**
+ * multistatus 的命名空间前缀由服务端自选：Apache 用 D，wsgidav/Cheroot 用 ns0，
+ * 也可能整份文档不写前缀。按字面前缀匹配会在换服务端后静默解析成空列表，
+ * 于是「有 tag 却说没有」，所以只认元素名。
+ */
+const XML_RESPONSE = /<(?:[\w.-]+:)?response\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?response>/gi
+function responseBlocks(xml) { return [...xml.matchAll(XML_RESPONSE)].map(match => match[1]) }
+function elementText(xml, name) {
+  return new RegExp(`<(?:[\\w.-]+:)?${name}\\b[^>]*>([^<]*)<\\/(?:[\\w.-]+:)?${name}>`, 'i').exec(xml)?.[1]
+}
+/** 比较用解码后的 pathname：RFC 4918 允许 href 是绝对 URL，中文与空格也会被百分号编码。 */
+function hrefPath(href, base) {
+  let pathname
+  try { pathname = new URL(href, base).pathname } catch { return null }
+  // 含非法转义的 href 不该整条丢掉：退回原样路径，交给上层的目录名规则判断。
+  try { pathname = decodeURIComponent(pathname) } catch { /* 保留编码前形式 */ }
+  return pathname.replace(/\/+$/, '')
+}
+/**
  * 列出 WebDAV release/ 下的 tag 目录，并带回目录的 Last-Modified。
  *
  * 旧 tag 的候选里没有 publishedAt（那时还没写入 tag 提交时间），
@@ -287,17 +307,18 @@ export function tagLister(environment = process.env, request = publicationReques
   return async () => {
     const listing = await request(base, { method: 'PROPFIND', authorization: config.authorization, insecure: config.insecure, headers: { Depth: '1' } })
     if (![200, 207].includes(listing.status)) throw new Error(`WebDAV tag 目录读取失败：HTTP ${listing.status}`)
-    const basePath = new URL(base).pathname.replace(/\/+$/, '')
+    const basePath = hrefPath(base, base)
     const entries = []
-    for (const block of listing.bytes.toString('utf8').split(/<D:response>/i).slice(1)) {
-      const href = /<D:href>([^<]+)<\/D:href>/i.exec(block)?.[1]
+    for (const block of responseBlocks(listing.bytes.toString('utf8'))) {
+      const href = elementText(block, 'href')
       if (!href) continue
-      const path = decodeURIComponent(href).replace(/\/+$/, '')
+      const path = hrefPath(href, base)
+      if (!path) continue
       // 跳过集合本身，只保留下一层目录。
       if (path === basePath || !path.startsWith(basePath + '/')) continue
       const name = path.slice(basePath.length + 1)
       if (name.includes('/')) continue
-      const modified = /<D:getlastmodified>([^<]+)<\/D:getlastmodified>/i.exec(block)?.[1]
+      const modified = elementText(block, 'getlastmodified')
       entries.push({ tag: name, lastModified: modified && Number.isFinite(Date.parse(modified)) ? new Date(modified).toISOString() : null })
     }
     return entries
@@ -379,7 +400,19 @@ export async function readRemote(url, { file, discard = false, authorization, in
   } })
   if (file) await pipeline(response, meter, createWriteStream(file, { mode: 0o600 }))
   else await pipeline(response, meter, new Writable({ write(_chunk, _encoding, done) { done() } }))
-  return { size, sha256: hash.digest('hex'), ...(file || discard ? {} : { bytes: Buffer.concat(chunks) }) }
+  return { size, sha256: hash.digest('hex'), contentType: response.headers['content-type'], ...(file || discard ? {} : { bytes: Buffer.concat(chunks) }) }
+}
+
+/**
+ * 有的 WebDAV 前端把缺失路径回落到站点首页：200 + text/html + 一整页 HTML。
+ * 这与 404 同义，必须按「文件不存在」处理；否则会把首页 HTML 交给 JSON.parse，
+ * 报成「发布标记不是有效 JSON」这种误导性错误。真正的损坏文件仍是 application/json，
+ * 继续 fail-closed，不降级成空状态。
+ */
+function isMissingFallback({ status, contentType }) {
+  // readRemote 在非 200 时直接抛错，所以没有 status 的调用点只可能是成功响应。
+  const code = status ?? 200
+  return code === 404 || (code === 200 && /^text\/html/i.test(contentType ?? ''))
 }
 
 /**

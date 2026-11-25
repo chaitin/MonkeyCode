@@ -18,7 +18,7 @@ import { msvcLock } from './msvc-win7.mjs'
  *
  * 锁里记的是 `https://static.rust-lang.org/dist/<date>/channel-rust-nightly.toml`，
  * 直接按锁里的地址取，在国内 runner 上就是一次跨境请求，`RUSTUP_DIST_SERVER` 对它无效
- * （rustup 自己认那个变量，这段是我们手写的 fetch）。rsproxy 与中科大的镜像都镜像了
+ * （rustup 自己认那个变量，这段是我们手写的 fetch）。教育网镜像同步了
  * 同一个日期目录，内容与官方逐字节一致，所以摘要照样按锁里的 sha256 校验。
  */
 export function nightlyManifestSources(lock = officeLock, environment = process.env) {
@@ -27,8 +27,8 @@ export function nightlyManifestSources(lock = officeLock, environment = process.
   if (!base) return [official]
   try {
     const url = new URL(official)
-    // 只把 host 换掉，路径照搬：`<mirror>/dist/<date>/channel-rust-nightly.toml`。
-    const mirror = new URL(url.pathname, base.endsWith('/') ? base : base + '/')
+    // 保留镜像路径前缀，再拼接官方路径：`<mirror>/dist/<date>/channel-rust-nightly.toml`。
+    const mirror = new URL(url.pathname.slice(1), base.endsWith('/') ? base : base + '/')
     return mirror.href === official ? [official] : [mirror.href, official]
   } catch {
     return [official]
@@ -36,7 +36,7 @@ export function nightlyManifestSources(lock = officeLock, environment = process.
 }
 
 /**
- * crates 索引的镜像：`RUSTUP_DIST_SERVER` 指向 rsproxy 时同一站也提供 sparse 索引。
+ * crates 索引的镜像：`RUSTUP_DIST_SERVER` 指向教育网镜像时同一站也提供 sparse 索引。
  *
  * `cargo install xwin` 用的是本函数准备的独立 CARGO_HOME，工作流里写在 `$CARGO_HOME`
  * 下的镜像配置在这里读不到，所以要在这一步自己写。
@@ -46,9 +46,8 @@ export function cargoMirrorConfig(environment = process.env) {
   if (!base) return ''
   try {
     const root = new URL(base)
-    // rsproxy 的 sparse 索引在 `<host>/index/`；其他站点不猜，交回官方。
-    if (!/(^|\.)rsproxy\.cn$/.test(root.hostname)) return ''
-    return `[source.crates-io]\nreplace-with = "rsproxy-sparse"\n\n[source.rsproxy-sparse]\nregistry = "sparse+${root.origin}/index/"\n`
+    if (root.href.replace(/\/$/, '') !== 'https://mirrors.cernet.edu.cn/rustup') return ''
+    return `[source.crates-io]\nreplace-with = "cernet-sparse"\n\n[source.cernet-sparse]\nregistry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"\n`
   } catch {
     return ''
   }

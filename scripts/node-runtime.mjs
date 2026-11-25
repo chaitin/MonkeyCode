@@ -67,12 +67,13 @@ export function nodeRuntimeProblems(directory, arch) {
   return problems
 }
 
-export async function prepareNodeRuntime(project, arch, { cache = join(project, '.cache/node-runtime'), request = fetch, environment = process.env } = {}) {
+export async function prepareNodeRuntime(project, arch, { environment = process.env, cache = environment.MONKEYAI_NODE_ARCHIVE_CACHE || join(project, '.cache/node-runtime'), request = fetch } = {}) {
   const asset = assetFor(arch)
   const output = join(project, 'apps/desktop/resources/bin', `linux-${arch}`)
   if (!nodeRuntimeProblems(output, arch).length) return output
   mkdirSync(cache, { recursive: true })
   const staging = mkdtempSync(join(cache, 'prepare-'))
+  let prepared
   const archive = join(cache, asset.archive)
   try {
     if (!existsSync(archive)) {
@@ -99,18 +100,21 @@ export async function prepareNodeRuntime(project, arch, { cache = join(project, 
     if (hash(archive) !== asset.sha256) throw new Error(`Node 缓存摘要不符：${archive}`)
     const directory = asset.archive.replace(/\.tar\.xz$/, '')
     extractArchive(archive, staging, { gzip: false, command: process.platform === 'win32' ? windowsBsdtar() : 'tar', members: [directory + '/bin/node', directory + '/LICENSE'] })
-    const prepared = join(staging, 'prepared')
-    mkdirSync(prepared)
+    // 在产物所在的文件系统暂存，发布时的 rename 不会跨宿主机挂载点。
+    mkdirSync(output, { recursive: true })
+    prepared = mkdtempSync(join(output, '.prepare-'))
     copyFileSync(join(staging, directory, 'bin/node'), join(prepared, 'monkeyai-node'))
     chmodSync(join(prepared, 'monkeyai-node'), 0o755)
     copyFileSync(join(staging, directory, 'LICENSE'), join(prepared, 'monkeyai-node-LICENSE'))
     const problems = nodeRuntimeProblems(prepared, arch)
     if (problems.length) throw new Error(problems.join('\n'))
-    mkdirSync(output, { recursive: true })
     // ---- 两个文件均校验通过后发布；不清空同目录的其他程序 ----
     for (const name of ['monkeyai-node-LICENSE', 'monkeyai-node']) renameSync(join(prepared, name), join(output, name))
     return output
-  } finally { rmSync(staging, { recursive: true, force: true }) }
+  } finally {
+    if (prepared) rmSync(prepared, { recursive: true, force: true })
+    rmSync(staging, { recursive: true, force: true })
+  }
 }
 
 if (isMain(import.meta.url)) {
