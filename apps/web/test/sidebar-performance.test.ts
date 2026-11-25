@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实侧栏、分组投影、项目状态与可控滚动几何。
- * [OUTPUT]: 验证五千条历史有界挂载、首尾滚动、跨屏多选、收起释放、焦点保留与开合不重排。
+ * [OUTPUT]: 验证五千条历史有界挂载、首尾滚动、跨屏多选、归档不追滚、收起释放、焦点保留与开合不重排。
  * [POS]: 侧栏长列表性能和行为回归，不连接真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -85,7 +85,10 @@ async function sidebar(t: any, count: number, initial = '/', extra: object = {})
   window.HTMLElement.prototype.getBoundingClientRect = function () {
     if (this.classList.contains('sidebar-content')) return { top: 100, bottom: 440, height: 340, width: 280, left: 0, right: 280, x: 0, y: 100, toJSON() {} } as DOMRect
     if (this.classList.contains('sidebar-session-list')) {
-      const top = 100 - (this.closest('.sidebar-content')?.scrollTop ?? 0)
+      const viewport = this.closest<HTMLElement>('.sidebar-content')!
+      const lists = [...viewport.querySelectorAll<HTMLElement>('.sidebar-session-list')]
+      const preceding = lists.slice(0, lists.indexOf(this)).reduce((height, list) => height + heightOf(list), 0)
+      const top = 100 + preceding - viewport.scrollTop
       return { top, bottom: top + heightOf(this), height: heightOf(this), width: 280, left: 0, right: 280, x: 0, y: top, toJSON() {} } as DOMRect
     }
     return originalRect.call(this)
@@ -165,6 +168,24 @@ test('opening a deep active task reveals it and scrolling preserves focused rows
   assert.equal(event.defaultPrevented, true)
   assert.equal(document.activeElement, f.link(4001), 'Tab 进入紧邻任务而不是跳过未挂载行')
   assert.ok(f.rows().length <= 25)
+})
+
+test('当前会话归档或撤销归档不改变侧栏滚动位置', { timeout: UI_TEST_TIMEOUT }, async t => {
+  const active = session(25, { projectId: undefined })
+  const archive = Array.from({ length: 41 }, (_, index) => session(index + 50, { projectId: undefined, archivedAt: '2026-11-16' }))
+  const history = Array.from({ length: 41 }, (_, index) => session(index, { projectId: undefined }))
+  const f = await sidebar(t, 0, '/sessions/' + active.id, { sessions: [...history, ...archive] })
+  await f.click(f.container.querySelector('.sidebar-archived-toggle')!)
+  await f.scroll(20)
+  const before = f.viewport.scrollTop
+  await React.act(async () => f.useSessions.setState({ sessions: [...history.filter(s => s.id !== active.id), { ...active, archivedAt: '2026-11-17' }, ...archive] }))
+  await f.dom.settle()
+  assert.equal(f.viewport.scrollTop, before, '不追到已展开的归档列表')
+  await f.scroll(45)
+  const archivedPosition = f.viewport.scrollTop
+  await React.act(async () => f.useSessions.setState({ sessions: [...history, ...archive] }))
+  await f.dom.settle()
+  assert.equal(f.viewport.scrollTop, archivedPosition, '撤销归档不跳回原分组')
 })
 
 test('short lists retain closing content only until the transition ends and initially collapsed lists mount no task rows', { timeout: UI_TEST_TIMEOUT }, async t => {
