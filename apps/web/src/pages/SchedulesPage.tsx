@@ -39,7 +39,6 @@ import {
   nextRunText,
   runLink,
   runStatus,
-  runDetailLink,
   type Plan,
   type Run,
 } from '@/features/schedules/data'
@@ -148,6 +147,7 @@ function RecordList({
 export function ScheduleRunMenu({ plan, sessionId }: { plan: string; sessionId: string }) {
   const navigate = useNavigate(), location = useLocation()
   const [q] = useSearchParams(), selected = q.get('run'), back = listLocation(location.state)
+  const openRun = useOpenRun(back)
   const { data, error, refresh } = useScheduleData({kind:'detail', plan, exact:selected})
   const current = data?.plans.find(p => p.id === plan)
   const record = data?.runs.find(r => r.id === selected && r.session === sessionId)
@@ -160,7 +160,7 @@ export function ScheduleRunMenu({ plan, sessionId }: { plan: string; sessionId: 
     useSessions.getState().revealMessage(sessionId, record.anchor, null, {byId:true})
   }, [loaded, sessionId, record])
   return <ScheduleRunPicker runs={data?.runs} selected={selected} zone={current?.zone} error={error} onRetry={refresh}
-      onSelect={r => navigate(recordLink(r), {state:{from:back}})}
+      onSelect={openRun}
       onDetails={() => navigate('/schedules/' + encodeURIComponent(plan), {state:{from:back}})} />
 }
 
@@ -183,8 +183,15 @@ function ScheduleTabs() {
   </SlidingTrack>
 }
 
-function recordLink(r: Run) {
-  return r.session ? runLink(r) : runDetailLink(r)
+function useOpenRun(back: string) {
+  const navigate = useNavigate(), {t} = useTranslation()
+  return (r: Run) => {
+    if (r.session) {
+      navigate(runLink(r), {state:{from:back}})
+      return
+    }
+    toast(t('schedule.noSession'), r.detail ? {description:t('schedule.' + r.detail, {defaultValue:t('schedule.' + runStatus(r))})} : undefined)
+  }
 }
 function planStatus(p: Plan) {
   return p.enabled ? 'active' : 'paused'
@@ -256,9 +263,7 @@ export function SchedulesPage() {
   const scope = useSessions((s) => s.notificationScope)
   const runOrigin = useRef(0)
   useEffect(() => () => { runOrigin.current++ }, [location.key, scope?.accountId, scope?.serverUrl])
-  const openRun = (r: Run) => {
-    navigate(recordLink(r), {state:{from:back}})
-  }
+  const openRun = useOpenRun(back)
   const openPlan = (p: Plan) => {
     navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
   }
