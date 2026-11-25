@@ -6,7 +6,8 @@
  *             image 用服务端给的 imageUrl；unavailable 只看 reason。
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
   ActivityIndicator,
   ScrollView,
@@ -15,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
+import { Icon } from '../ui/Icon';
 
 import type { WorkspaceRead } from '../api/workspace';
 import { baseName } from '../api/workspace';
@@ -22,10 +24,12 @@ import { languageOfPath, type CodeLine } from '../lib/highlight';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { syntaxColors, tokenSpans, useCodeLines } from './SyntaxText';
-import { RemoteImage } from './RemoteImage';
+import { PreviewImageZoom } from './PreviewImageZoom';
+import { SheetHeader } from './SheetContent';
 import { t } from '../i18n';
 import {
   formatBytes,
+  previewFontSize,
   isImagePath,
 } from '../lib/workspace-preview';
 
@@ -38,6 +42,11 @@ const KIND_TEXT: Record<WorkspaceRead['kind'], string> = {
   link: t('comp.file'),
   unavailable: t('comp.notPreviewable'),
 };
+
+export function filePreviewSubtitle(file: WorkspaceRead | null, displayPath: string): string {
+  const type = file && file.kind !== 'unavailable' ? KIND_TEXT[file.kind] : t('comp.file');
+  return type + ' · ' + displayPath;
+}
 
 /** 不可预览原因 → 中文；未知原因原样显示，至少不是空白。 */
 export const UNAVAILABLE_TEXT: Record<string, string> = {
@@ -66,6 +75,8 @@ export interface CodeViewProps {
   /** 正在读取的路径：加载态也能先把文件名画出来 */
   pendingPath?: string | null;
   onRetry?(): void;
+  subtitle: string;
+  onClose(): void;
 }
 
 /** 代码 / 图片 / 不可预览的统一预览块；占满父容器剩余高度。 */
@@ -75,6 +86,8 @@ export function CodeView({
   error = null,
   pendingPath = null,
   onRetry,
+  subtitle,
+  onClose,
 }: CodeViewProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -82,13 +95,17 @@ export function CodeView({
 
   return (
     <View testID="workspace-code" style={styles.root}>
-      <View style={styles.head}>
-        <Text numberOfLines={1} style={styles.fileName}>
-          {path ? baseName(path) : t('c3.preview')}
-        </Text>
-        {file ? <Text style={styles.kind}>{KIND_TEXT[file.kind]}</Text> : null}
-      </View>
+      <SheetHeader
+        title={path ? baseName(path) : t('c3.preview')}
+        description={subtitle}
+        compactPath
+        descriptionLines={1}
+        testID="workspace-preview-header"
+        closeTestID="workspace-preview-close"
+        onClose={onClose}
+      />
 
+      <View style={[styles.frame, file?.kind === 'link' && isImagePath(file.path) && styles.imageFrame]}>
       {error ? (
         <View testID="workspace-code-error" style={styles.state}>
           <Text style={styles.errorText}>{error}</Text>
@@ -127,21 +144,17 @@ export function CodeView({
             远程图片先落本地再渲染：<Image> 的跨请求认证头在各端支持不一，
             失败时只表现成空白。RemoteImage 自己带加载与失败态。
           */
-          <View style={styles.imageBox}>
-            <RemoteImage
+            <PreviewImageZoom key={file.path}
               testID="workspace-code-image"
               name={baseName(file.path)}
               url={file.linkUrl}
               authorization={file.linkHeaders?.Authorization}
               cacheKey={file.linkCacheKey}
               resizeMode="contain"
-              style={styles.image}
-              containerStyle={styles.imageBox}
               accessibilityLabel={t('vx.previewOf', {
                 name: baseName(file.path),
               })}
             />
-          </View>
         ) : (
           <View testID="workspace-code-link" style={styles.state}>
             <Text style={styles.muted}>
@@ -164,6 +177,7 @@ export function CodeView({
       ) : (
         <CodeLines content={file.content ?? ''} path={file.path} />
       )}
+      </View>
     </View>
   );
 }
@@ -189,6 +203,15 @@ function CodeLines({
   const lines = splitCodeLines(content);
   const highlighted = useCodeLines(content, languageOfPath(path));
   const colors = useMemo(() => syntaxColors(theme), [theme]);
+  const base = theme.typography.code.fontSize;
+  const [size, setSize] = useState(previewFontSize(base));
+  const [wrap, setWrap] = useState(false);
+  const resize = (value: number) => setSize(Math.max(10, Math.min(32, Math.round(value))));
+  const pinch = Gesture.Pinch().runOnJS(true).onEnd((event, success) => {
+    if (success) resize(size * event.scale);
+  });
+  const lineHeight = Math.round(theme.typography.code.lineHeight * size / base);
+  const gutterSize = Math.round(theme.typography.codeGutter.fontSize * size / base);
 
   if (lines.length === 0) {
     return (
@@ -198,25 +221,48 @@ function CodeLines({
     );
   }
 
+  const rows = lines.map((line, index) => (
+    <View key={index} style={styles.line}>
+      <Text style={[styles.lineNo, { fontSize: gutterSize, lineHeight }]}>
+        {String(index + 1).padStart(String(lines.length).length, ' ')}
+      </Text>
+      <Text style={[styles.codeText, wrap && styles.wrappedText, { fontSize: size, lineHeight }]}>
+        {rowChildren(line, highlighted?.[index], colors, index)}
+      </Text>
+    </View>
+  ));
   return (
-    <ScrollView testID="workspace-code-lines" style={styles.codeScroll}>
-      <ScrollView
+    <GestureHandlerRootView style={styles.codeScroll}>
+      <View style={styles.fontTools}>
+        {[-1, 1].map(step => (
+          <HapticPressable key={step} accessibilityRole="button" hitSlop={4}
+            disabled={step < 0 ? size <= 10 : size >= 32}
+            onPress={() => resize(size + step * 2)} style={styles.fontButton}>
+            <Text style={styles.retry}>{step < 0 ? 'A−' : 'A+'}</Text>
+          </HapticPressable>
+        ))}
+        <HapticPressable accessibilityRole="togglebutton" accessibilityLabel="自动换行" hitSlop={4}
+          accessibilityState={{ checked: wrap }} onPress={() => setWrap(value => !value)}
+          style={styles.fontButton}>
+          <View style={[styles.wrapGlyph, wrap && styles.activeTool]}>
+            <Icon name="text-wrap" size={18} color={wrap ? theme.color.primary : theme.color.textMuted} />
+          </View>
+        </HapticPressable>
+      </View>
+      <GestureDetector gesture={pinch}>
+      <View collapsable={false} style={styles.codeScroll}>
+      <ScrollView testID="workspace-code-lines" style={styles.codeScroll}>
+      {wrap ? <View style={styles.codeContent}>{rows}</View> : <ScrollView
         horizontal
         contentContainerStyle={styles.codeContent}
         accessibilityLabel={t('c7.sourceOf', { name: baseName(path) })}
       >
-        <View>
-          {lines.map((line, index) => (
-            <View key={`line-${index}`} style={styles.line}>
-              <Text style={styles.lineNo}>{index + 1}</Text>
-              <Text style={styles.codeText}>
-                {rowChildren(line, highlighted?.[index], colors, index)}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </ScrollView>
+        <View>{rows}</View>
+      </ScrollView>}
     </ScrollView>
+      </View>
+      </GestureDetector>
+    </GestureHandlerRootView>
   );
 }
 
@@ -235,25 +281,17 @@ function rowChildren(
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    root: { flex: 1, backgroundColor: theme.color.codeBg },
-    head: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: theme.space.sm,
-      paddingHorizontal: theme.space.gap,
-      paddingVertical: theme.space.sm,
-      borderBottomWidth: 0,
-      borderBottomColor: theme.color.border,
-    },
-    fileName: {
+    root: { flex: 1, backgroundColor: theme.color.bgSubtle },
+    frame: {
       flex: 1,
-      minWidth: 0,
-      ...theme.typography.code,
-      color: theme.color.textSecondary,
-    },
-    kind: {
-      ...theme.typography.caption,
-      color: theme.color.textFaint,
+      marginVertical: theme.space.gap,
+      marginHorizontal: theme.space.gap + 2,
+      padding: theme.space.sm,
+      borderRadius: theme.radius.card,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+      backgroundColor: theme.color.codeBg,
+      overflow: 'hidden',
     },
     state: {
       flex: 1,
@@ -277,28 +315,21 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.label,
       color: theme.color.primary,
     },
-    imageBox: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: theme.space.sm,
-    },
-    image: {
-      width: '100%',
-      height: '100%',
-      backgroundColor: theme.color.bg,
-    },
+    imageFrame: { backgroundColor: '#000000' },
+    wrappedText: { flex: 1, minWidth: 0 },
+    activeTool: { backgroundColor: theme.color.bgPressed, borderRadius: theme.radius.md },
+    fontTools: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 4 },
+    wrapGlyph: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+    fontButton: { minWidth: 44, minHeight: 37, alignItems: 'center', justifyContent: 'center' },
     codeScroll: { flex: 1 },
     codeContent: { paddingVertical: theme.space.sm },
     line: {
       flexDirection: 'row',
       alignItems: 'flex-start',
-      minHeight: theme.typography.code.lineHeight,
     },
     lineNo: {
-      width: 38,
       textAlign: 'right',
-      paddingRight: theme.space.sm,
+      paddingRight: 6,
       ...theme.typography.codeGutter,
       color: theme.color.textFaint,
     },

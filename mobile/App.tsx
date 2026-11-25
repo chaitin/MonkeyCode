@@ -64,7 +64,7 @@ import { ProjectsManageScreen } from './src/screens/ProjectsManageScreen';
 import { DirectoryScreen } from './src/screens/DirectoryScreen';
 import { ScanGuideSheet } from './src/components/ScanLoginButton';
 import { WorkspaceDownloadSheet } from './src/components/WorkspaceDownloadSheet';
-import { WorkspaceScreen } from './src/screens/WorkspaceScreen';
+import { WorkspacePreviewSheet, WorkspaceScreen } from './src/screens/WorkspaceScreen';
 import { AppearanceScreen } from './src/screens/AppearanceScreen';
 import { RoleConfigScreen } from './src/screens/RoleConfigScreen';
 import { ModelScreen } from './src/screens/ModelScreen';
@@ -1606,6 +1606,8 @@ function AppShell({
               dismissSheet();
             }}
           />
+        ) : shownSheet?.kind === 'workspace-preview' ? (
+          <WorkspacePreviewSheet key={shownSheet.path} request={shownSheet} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'workspace-download' ? (
           <WorkspaceDownloadSheet name={shownSheet.name} job={shownSheet.job} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'scan-guide' ? (

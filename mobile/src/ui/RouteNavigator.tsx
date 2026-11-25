@@ -210,7 +210,9 @@ function LegacyRouteNavigator({
                     */
                     presentation: 'formSheet' as const,
                     sheetAllowedDetents:
-                      sheetKind(screenRoute.params as Route) === 'webauth'
+                      sheetKind(screenRoute.params as Route) === 'workspace-preview'
+                        ? [1]
+                        : sheetKind(screenRoute.params as Route) === 'webauth'
                         ? [0.92]
                         : ('fitToContents' as const),
                     sheetExpandsWhenScrolledToEdge: false,

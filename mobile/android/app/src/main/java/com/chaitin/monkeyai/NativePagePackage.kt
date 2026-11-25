@@ -313,12 +313,13 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
     val reset = current == null || current.name == "boot" || request.optBoolean("reset")
     val returning = !reset && target >= 0
     val isSheet = name == "sheet"
+    val replacingSheet = isSheet && current?.name == "sheet"
     val closingSheet = returning && pages.lastOrNull()?.name == "sheet"
     // 设置已是二级页面，与 JS ROUTE_DEPTH 保持一致，不能再按 tab 淡入。
     val tab = name in listOf("tasks", "projects") && current?.name in listOf("tasks", "projects")
     val fragmentWillAnimate = !reset && !request.optBoolean("reduced") && !tab && !isSheet
     val transaction = manager.beginTransaction().setReorderingAllowed(true)
-    if (!reset && !request.optBoolean("reduced")) {
+    if (!reset && !replacingSheet && !request.optBoolean("reduced")) {
       when {
         // 弹层与它的退场都用纵向滑动：直接复用整页的左右位移会变成「又一个新页面」
         closingSheet || isSheet ->
@@ -341,6 +342,9 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
       if (closingSheet) hideScrim()
       transaction.commit()
       return
+    } else if (replacingSheet) {
+      // 同一遮罩只承载一个弹层：移除旧 Surface，再在同一事务中挂载新面板。
+      transaction.remove(pages.removeAt(pages.lastIndex).fragment)
     } else if (!isSheet) {
       /*
         弹层不隐藏底下的页面：它要透过遮罩看得见。

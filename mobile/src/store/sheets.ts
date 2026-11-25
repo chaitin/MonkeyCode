@@ -77,7 +77,19 @@ export interface WebAuthSheetRequest {
   onDismiss(): void;
 }
 
+export interface WorkspacePreviewRequest {
+  kind: 'workspace-preview';
+  cwd: string;
+  path: string;
+  machineId: string;
+  sessionId: string;
+  accountKey?: string;
+  call<T>(fn: (client: import('../services').AcpClient) => Promise<T>): Promise<T>;
+  downloadTarget(path: string, purpose?: 'download' | 'resource'): Promise<import('../api/file-target').FileTarget>;
+}
+
 export type SheetRequest =
+  | WorkspacePreviewRequest
   | {kind:'workspace-download';name:string;job:ReturnType<typeof import('../components/WorkspaceDownloadSheet').createDownloadState>}
   | { kind: 'scan-guide'; onStart(): void }
   | {

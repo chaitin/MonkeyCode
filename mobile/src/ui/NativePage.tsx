@@ -208,7 +208,9 @@ export function SheetPanel({
     if (Number.isFinite(height) && height > 0) setNatural(height);
   }, []);
   const maxHeight = Math.min(screenHeight * 0.85, availableHeight);
-  const panelHeight = pageKey.endsWith(':webauth')
+  const panelHeight = pageKey.endsWith(':workspace-preview')
+    ? availableHeight
+    : pageKey.endsWith(':webauth')
     ? maxHeight
     : natural === null
     ? maxHeight
