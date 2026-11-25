@@ -1,0 +1,16 @@
+{
+  "schema": 2,
+  "id": "government",
+  "names": { "zh": "国事通", "en": "Guoshitong" },
+  "team": { "zh": "中华人民共和国国务院", "en": "State Council of the People's Republic of China" },
+  "server": { "acceptBrandOverride": false, "allowCustomUrl": false, "url": null },
+  "update": { "url": null },
+  "theme": {
+    "forceColorTheme": "light",
+    "accent": "#EE1C25",
+    "brandLogo": { "file": "wordmark.png" },
+    "background": { "file": "background.webp", "opacity": 22, "blur": 0 },
+    "allowUserAccent": false,
+    "allowUserBackground": false
+  }
+}
