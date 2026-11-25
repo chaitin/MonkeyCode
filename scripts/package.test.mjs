@@ -19,6 +19,8 @@ windowsSignedFiles, verifyRuntimeWinptyPayload, verifyNativeModules,
 windowsSigningPlan,
 writePackageChecksums } from './package.mjs'
 import { parseDn } from './win-sign.mjs'
+import { configureMacBrand, readBrand } from './oem.mjs'
+import { asarIntegrityPlist, electronBinary } from './package-fuses.mjs'
 import { SIGNING_ENVIRONMENT, artifactNamePrefixes, artifactNameTemplate, buildEnvironment } from './package-config.mjs'
 import { binFiles, RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 import { collectBuildInfo, writeBuildInfo } from './build-info.mjs'
@@ -29,6 +31,23 @@ import { macIconProblems, verifyMacIcon } from './package-icons.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
+
+test('定制 macOS：应用名与卷名跟随品牌，归档前缀与应用标识保持不变', () => {
+  const config = { productName: 'MonkeyAI', appId: 'com.chaitin.monkeyai', artifactName: artifactNameTemplate({ os: 'mac' }) }
+  const macBundleName = configureMacBrand(config, readBrand('government').data.names)
+  assert.equal(config.productName, 'Guoshitong')
+  assert.equal(config.appId, 'com.chaitin.monkeyai')
+  assert.equal(config.dmg.title, '${productName} ${version}${arch}')
+  assert.ok(config.artifactName.startsWith('MonkeyAI-'))
+  for (const arch of ['arm64', 'x64']) {
+    const target = { os: 'mac', arch, unsigned: true, macBundleName }
+    const app = join('/out', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Guoshitong.app')
+    assert.equal(electronBinary('/out', target), app)
+    assert.equal(asarIntegrityPlist('/out', target), join(app, 'Contents/Info.plist'))
+    assert.equal(webPayloadDir('/out', target), join(app, 'Contents/Resources/web'))
+    assert.ok(packageCommands('/project', target).at(-1).args.some(arg => arg.startsWith('--config.artifactName=MonkeyAI-')))
+  }
+})
 
 test('未签名模式剥离全部凭据，禁用签名校验且保留安装包与更新源', async () => {
   const source = { PATH: 'fixture-path', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', CSC_LINK: 'certificate', WIN_CSC_LINK: 'certificate', CSC_NAME: 'identity', APPLE_ID: 'partial', APPLE_API_KEY_P8: 'invalid', WIN_SIGN_TOKEN: 'partial' }

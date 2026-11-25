@@ -28,14 +28,14 @@ export const EXPECTED_FUSES = {
 
 /** 交给 @electron/fuses 的路径：macOS 传 .app 包，它自己定位到 Electron Framework；其它平台传主可执行文件 */
 export function electronBinary(output, target, productName = 'MonkeyAI', executableName = 'monkeyai') {
-  if (target.os === 'mac') return join(output, target.arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`)
+  if (target.os === 'mac') return join(output, target.arch === 'arm64' ? 'mac-arm64' : 'mac', (target.macBundleName ?? productName) + '.app')
   if (target.os === 'win') return join(output, target.arch === 'arm64' ? 'win-arm64-unpacked' : 'win-unpacked', `${productName}.exe`)
   return join(output, target.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked', executableName)
 }
 
 /** macOS 的 asar 完整性哈希写在 Info.plist 里；没有这一项，校验开关开了也拦不住篡改 */
 export function asarIntegrityPlist(output, target, productName = 'MonkeyAI') {
-  return join(output, target.arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`, 'Contents', 'Info.plist')
+  return join(electronBinary(output, target, productName), 'Contents', 'Info.plist')
 }
 
 /** 把 @electron/fuses 返回的线上状态（FuseState 数值）整理成 { 名称: boolean }；未知或 removed 的按 null */

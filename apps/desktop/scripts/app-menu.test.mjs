@@ -42,6 +42,7 @@ const labels = items => items.map(item => item.label ?? item.type)
 
 test('macOS 应用菜单：结构和 role 与 Electron 默认一致，带产品名的项按语言换文案', () => {
   const zh = applicationMenuTemplate('zh-CN', 'darwin')
+  assert.equal(zh[0].label, '百智办公')
   assert.deepEqual(zh.map(item => item.role), ['appMenu', 'fileMenu', 'editMenu', 'viewMenu', 'windowMenu', 'help'])
   assert.deepEqual(labels(zh[0].submenu), ['关于百智办公', 'separator', '服务', 'separator', '隐藏百智办公', '隐藏其他', '显示全部', 'separator', '退出百智办公'])
   assert.deepEqual(zh[0].submenu.filter(item => item.role).map(item => item.role), ['about', 'services', 'hide', 'hideOthers', 'unhide', 'quit'], 'role 不动，Cmd+Q 和系统行为照旧')
@@ -50,6 +51,7 @@ test('macOS 应用菜单：结构和 role 与 Electron 默认一致，带产品�
   assert.equal(typeof zh.at(-1).submenu[0].click, 'function', '官网入口必须可点击')
 
   const en = applicationMenuTemplate('en-US', 'darwin')
+  assert.equal(en[0].label, 'MonkeyAI')
   assert.deepEqual(labels(en[0].submenu), ['About MonkeyAI', 'separator', 'Services', 'separator', 'Hide MonkeyAI', 'Hide Others', 'Show All', 'separator', 'Quit MonkeyAI'])
   assert.deepEqual(labels(en.at(-1).submenu), ['MonkeyAI Website'])
 })

@@ -48,7 +48,8 @@ export function packageCommands(project, target, feedUrl, notesFile, publisherNa
     ? ['--config.forceCodeSigning=false', ...(target.os === 'mac' ? ['--config.mac.identity=null', '--config.mac.notarize=false', '--config.dmg.sign=false'] : []), ...(target.os === 'win' ? ['--config.win.signExecutable=false'] : [])]
     : target.os === 'mac' && !target.dir ? ['--config.forceCodeSigning=true', '--config.mac.type=distribution'] : []
   // 未签名时覆盖 electron-builder.yml 的产物名，加上 -unsigned；签名走 yml 里的默认名
-  const nameArgs = target.unsigned ? [`--config.artifactName=${artifactNameTemplate(target)}`] : []
+  const template = artifactNameTemplate(target)
+  const nameArgs = target.unsigned ? ['--config.artifactName=' + (target.macBundleName ? template.replace('${productName}', 'MonkeyAI') : template)] : []
   const desktop = desktopDirectory(project, target)
   const legacy = target.flavor === 'win7'
   const publisherArgs = legacy && publisherName ? [`--config.win.signtoolOptions.publisherName=${publisherName}`] : []
@@ -100,7 +101,7 @@ export async function resolveOem(project, target) {
   mkdirSync(join(project, 'oem/generated', brand), { recursive: true })
   writeBrandConstants(brand, data)
   // win7 用独立的 electron-builder.yml 与 installer.nsh，必须按 flavor 生成对应的那份。
-  const result = await applyDesktop(brand, data, { flavor: target.flavor === 'win7' ? 'win7' : 'modern' })
+  const result = await applyDesktop(brand, data, { os: target.os, flavor: target.flavor === 'win7' ? 'win7' : 'modern' })
   if (target.os === 'mac' && !result.hasIcns) throw new Error('macOS 目标需要 iconutil 生成 .icns；请在 macOS 上打包，或先在本机生成 icons/icon-mac.icns')
   console.log(`[package] OEM：${brand}（${data.names.zh} / ${data.names.en}）`)
   return { brand, ...result }
@@ -261,7 +262,7 @@ export function verifyMacNotarization(project, target, env = process.env, run = 
 
 /** 产物里前端文件的位置；与 electron-builder.yml 的 extraResources（../web/dist → web）对应 */
 export function webPayloadDir(output, target, productName = 'MonkeyAI') {
-  if (target.os === 'mac') return join(output, target.arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`, 'Contents/Resources/web')
+  if (target.os === 'mac') return join(electronBinary(output, target, productName), 'Contents/Resources/web')
   const unpacked = target.os === 'win'
     ? target.arch === 'arm64' ? 'win-arm64-unpacked' : 'win-unpacked'
     : target.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked'
@@ -495,6 +496,7 @@ async function main() {
   console.log(`[package] 目标：${target.os}-${target.arch}`)
   verifyDiskSpace(root)
   const oem = await resolveOem(root, target)
+  if (oem?.macBundleName) target.macBundleName = oem.macBundleName
   const release = selected === undefined ? Boolean(releaseFeed) : Boolean(feed && !target.dir && !target.noUpdate)
   const { version } = JSON.parse(readFileSync(join(desktopDirectory(root, target), 'package.json'), 'utf8'))
   if (release) {

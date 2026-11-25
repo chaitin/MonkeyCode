@@ -256,7 +256,17 @@ function writeNsisWrapper(file, data, originalPath) {
   writeFileSync(file, content)
 }
 
-export async function applyDesktop(brand, data, { flavor = 'modern' } = {}) {
+export function configureMacBrand(config, names) {
+  // productName 控制 .app、主程序与 Helper；下载文件名仍须与校验和、更新索引的前缀一致。
+  const name = names.en
+  if (/[<>:"/\\|?*]/.test(name) || name !== name.trim() || name.endsWith('.') || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(name)) throw new Error('names.en 不能用作 macOS 应用文件名')
+  config.artifactName = config.artifactName.replace('${productName}', config.productName)
+  config.productName = name
+  config.dmg = { ...config.dmg, title: '${productName} ${version}${arch}' }
+  return name
+}
+
+export async function applyDesktop(brand, data, { flavor = 'modern', os } = {}) {
   const dir = join(generatedDirectory(brand), 'desktop')
   // win7 用独立的 electron-builder.yml 与 installer.nsh，图标目录也不同（apps/desktop-win7）。
   // 两者必须分开生成，否则 win7 包会完全不带 OEM 品牌。
@@ -290,6 +300,7 @@ export async function applyDesktop(brand, data, { flavor = 'modern' } = {}) {
 
   const configPath = join(desktopDir, 'electron-builder.yml')
   const config = loadYaml(readFileSync(configPath, 'utf8'))
+  const macBundleName = os === 'mac' && brand !== 'default' ? configureMacBrand(config, data.names) : undefined
   config.mac = config.mac || {}
   config.win = config.win || {}
   config.win.icon = join(iconsDir, 'icon.png')
@@ -323,7 +334,7 @@ export async function applyDesktop(brand, data, { flavor = 'modern' } = {}) {
   }
   const manifest = { schema: 1, id: brand, flavor, sources, normalized: brandConstants(data) }
   writeFileSync(join(dir, 'oem-manifest.json'), JSON.stringify(manifest, null, 2) + String.fromCharCode(10))
-  return { dir, configFile, hasIcns, iconsDir, background }
+  return { dir, configFile, hasIcns, iconsDir, background, macBundleName }
 }
 
 /** 主进程/前端构建时读的常量文件，写在 generated 下由打包器内联。 */
