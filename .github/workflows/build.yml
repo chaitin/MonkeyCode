@@ -469,6 +469,7 @@ jobs:
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
     env:
+      GOMODCACHE: ${{ format('{0}/../.go-mod-cache', github.workspace) }}
       OHOS_BUNDLE_NAME: com.chaitin.monkeyai
       MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
       MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}

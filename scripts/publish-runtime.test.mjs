@@ -118,12 +118,14 @@ for (const arch of ['x64', 'arm64']) {
     assert.deepEqual([...f.files.keys()], [
       `${first}/monkeyai-runtime-26.1019.7-linux-${arch}`,
       `${first}/LICENSES-26.1019.7.txt`,
+      `${first}/release.json`,
       `${first}/latest.json`,
     ])
     // 共享根没有公开映射：上传后不访问公开产物，也不回读公开索引；上传前只读取一次频道以拒绝降级。
     assert.equal(f.calls.includes('GET /public/runtime/' + runtimeArtifactPath(f.manifest.version, arch)), false)
     assert.equal(f.calls.filter(call => call === 'GET /public/runtime/' + runtimeChannelPath(arch)).length, 1)
     const firstSnapshot = new Map(f.files)
+    assert.deepEqual(JSON.parse(f.files.get(first + '/release.json')), f.manifest)
     await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
     assert.deepEqual(f.files, firstSnapshot)
     const next = f.next('26.1119.3')
@@ -192,6 +194,7 @@ for (const arch of ['x64', 'arm64']) {
     assert.ok(f.files.has(`linux/${arch}/LICENSES-26.1019.7.txt`))
     assert.ok(f.files.has(`linux/${arch}/LICENSES-26.1019.8.txt`))
     const envelope = JSON.parse(f.files.get(`linux/${arch}/latest.json`))
+    assert.deepEqual(JSON.parse(f.files.get(`linux/${arch}/release.json`)), JSON.parse(Buffer.from(envelope.payload, 'base64')))
     assert.equal(JSON.parse(Buffer.from(envelope.payload, 'base64')).version, '26.1019.8')
   })
 
@@ -254,6 +257,7 @@ test('共享根按触发方式选择前缀：main 进 builds/main，其余分支
       `${base}/LICENSES-${f.manifest.version}.txt`,
       `${base}/latest.json`,
       `${base}/monkeyai-runtime-${f.manifest.version}-linux-x64`,
+      `${base}/release.json`,
     ])
     // 分支构建不得落进正式发行目录。
     assert.equal([...f.files.keys()].some(path => path.startsWith('release/')), false)
