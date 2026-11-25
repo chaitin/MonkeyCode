@@ -408,3 +408,15 @@ test('没有 prepare job：OEM 校验由各端自己做，不依赖跨 job 产�
     (job.steps ?? []).some(step => (step.run ?? '').includes('oem.mjs apply') || (step.run ?? '').includes('package.mjs')))
   assert.ok(appliers.length >= 4, '桌面三端 + 手机三端应各自处理 OEM，实际：' + appliers.map(([n]) => n).join(', '))
 })
+
+test('鸿蒙 OEM 素材先于原生注入和 Web 编译，手机注入先于可能改写源码的步骤', () => {
+  const { jobs } = load(readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8'))
+  const before = (steps, first, second) => {
+    const a = steps.findIndex(s => s.name === first), b = steps.findIndex(s => s.name === second)
+    assert.ok(a >= 0 && b > a, first + ' 应先于 ' + second)
+  }
+  before(jobs.ohos.steps, '准备鸿蒙 Web 品牌素材', '注入 OEM 品牌')
+  before(jobs.ohos.steps, '注入 OEM 品牌', '构建浏览器扩展及 Web')
+  before(jobs.android.steps, '注入 OEM 品牌', '同步统一版本')
+  before(jobs.ios.steps, '注入 OEM 品牌', '安装 Pods')
+})

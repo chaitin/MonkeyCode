@@ -25,6 +25,7 @@ import { binDirectoryProblems, binFiles, goPrograms, programFile, resourcesProbl
 import { assertReleaseGate } from './release-gate.mjs'
 import { applyDesktop, writeBrandConstants, verifyProfile } from './oem.mjs'
 import ota from './ota-source.cjs'
+import { requireCleanOemWorktree } from './oem-worktree.mjs'
 import { updateFeedUrl } from './package-config.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
@@ -92,6 +93,7 @@ const gib = bytes => `${(bytes / 1024 ** 3).toFixed(1)} GiB`
 export async function resolveOem(project, target) {
   const brand = process.env.MONKEYAI_OEM_PROFILE?.trim()
   if (!brand) return null
+  requireCleanOemWorktree(project)
   const { problems, warnings, data } = await verifyProfile(brand, { strict: true })
   for (const warning of warnings) console.warn(`[package] OEM 警告：${warning}`)
   if (problems.length) throw new Error(`OEM profile 校验失败：\n  ${problems.join('\n  ')}`)

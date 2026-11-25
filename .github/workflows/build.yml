@@ -151,6 +151,10 @@ jobs:
           # quality job 仍会跑，这里恢复时把下面一行取消注释即可。
           # npx --yes pnpm@10.32.1 --dir mobile test --runInBand --forceExit
 
+      - name: 注入 OEM 品牌
+        if: ${{ inputs.oem-profile != '' }}
+        run: node scripts/oem.mjs apply --target android --brand "$MONKEYAI_OEM_PROFILE"
+
       - name: 同步统一版本
         id: version
         run: |
@@ -221,10 +225,6 @@ jobs:
           done
           echo "::error::Gradle 发行包连续 3 次下载失败"
           exit 1
-
-      - name: 注入 OEM 品牌
-        if: ${{ inputs.oem-profile != '' }}
-        run: node scripts/oem.mjs apply --target android --brand "$MONKEYAI_OEM_PROFILE"
 
       - name: 构建 ARM64 prod release APK
         working-directory: mobile/android
@@ -341,6 +341,10 @@ jobs:
         if: ${{ inputs.oem-profile != '' }}
         run: pnpm install --frozen-lockfile
 
+      - name: 注入 OEM 品牌
+        if: ${{ inputs.oem-profile != '' }}
+        run: node scripts/oem.mjs apply --target ios --brand "$MONKEYAI_OEM_PROFILE"
+
       - name: 安装手机依赖
         run: npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
 
@@ -417,10 +421,6 @@ jobs:
           echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$IOS_PROFILE_PATH"
           security cms -D -i "$IOS_PROFILE_PATH" > "$RUNNER_TEMP/ios-profile.plist"
           echo "uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/ios-profile.plist")" >> "$GITHUB_OUTPUT"
-
-      - name: 注入 OEM 品牌
-        if: ${{ inputs.oem-profile != '' }}
-        run: node scripts/oem.mjs apply --target ios --brand "$MONKEYAI_OEM_PROFILE"
 
       - name: 构建 Release archive
         working-directory: mobile
@@ -573,6 +573,14 @@ jobs:
           pnpm install --frozen-lockfile
           npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
 
+      - name: 准备鸿蒙 Web 品牌素材
+        if: ${{ inputs.oem-profile != '' }}
+        run: node scripts/oem.mjs apply --target desktop --brand "$MONKEYAI_OEM_PROFILE"
+
+      - name: 注入 OEM 品牌
+        if: ${{ inputs.oem-profile != '' }}
+        run: node scripts/oem.mjs apply --target harmony --brand "$MONKEYAI_OEM_PROFILE"
+
       - name: 检查鸿蒙环境与构建脚本
         run: |
           node scripts/ohos-env.mjs
@@ -620,10 +628,6 @@ jobs:
           else
             node scripts/signing-mode.mjs ohos false ohos-arm64
           fi
-
-      - name: 注入 OEM 品牌
-        if: ${{ inputs.oem-profile != '' }}
-        run: node scripts/oem.mjs apply --target harmony --brand "$MONKEYAI_OEM_PROFILE"
 
       - name: 构建桌面和手机 HAP 及双端 APP
         # --unsigned 是强制开关：只在判定为 unsigned时传，否则由 package-ohos 自己按凭据签名。

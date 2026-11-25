@@ -20,7 +20,7 @@
 ```sh
 oem:apply   --target mobile --brand bankx   # 写入
 oem:verify  --target mobile --brand bankx   # 断言当前文件就是这个品牌
-oem:restore --target mobile                 # git checkout -- 还原
+# 使用独立 checkout；restore 不覆盖改动、不删除文件。
 ```
 
 `oem:verify` 是防「忘了 apply」的关键：构建脚本**开工前**核对，不一致直接失败。
@@ -107,7 +107,7 @@ tasks.configureEach { task ->
 ### `InfoPlist.strings` 与 `AppIcon` 只能原地写
 
 这两处没有「编译阶段」可以插入替换，必须由 `oem:apply` 直接覆盖文件。
-因此 `oem:restore --target ios` 必须能还原它们（`git checkout --` 即可，前提是它们不发散）。
+因此在独立构建工作树里注入，完成后处置该工作树；`restore` 在工作树含改动时拒绝执行。
 
 ### 为什么 `InfoPlist.strings` 要写两个键
 

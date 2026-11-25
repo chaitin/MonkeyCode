@@ -8,7 +8,7 @@
 node scripts/oem.mjs verify --brand chaitin-tavern --strict
 node scripts/oem.mjs apply  --target desktop --brand chaitin-tavern
 node scripts/oem.mjs apply  --target mobile  --brand chaitin-tavern   # 会写 tracked 文件
-node scripts/oem.mjs restore --target mobile                          # 用完必须还原
+# 手机注入请使用一次性干净 checkout；restore 不会清理非干净工作树。
 ```
 
 ## 素材

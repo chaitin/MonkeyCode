@@ -8,6 +8,39 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { brandConstants, contractProblems, listBrands, readBrand, urlProblems, verifyProfile } from './oem.mjs'
 import ota from './ota-source.cjs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { requireCleanOemWorktree } from './oem-worktree.mjs'
+import { oemConstants } from './oem-constants.mjs'
+import mobileBuild from '../mobile/scripts/oem-build.cjs'
+
+test('注入与还原的前置检查不放行未跟踪、已暂存或未暂存改动', t => {
+  const root = mkdtempSync(join(tmpdir(), 'oem-guard-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'pipe' })
+  git('init', '-q')
+  git('config', 'status.showUntrackedFiles', 'no')
+  const file = join(root, 'resource')
+  writeFileSync(file, 'original')
+  assert.throws(() => requireCleanOemWorktree(root), /干净/)
+  git('add', 'resource')
+  assert.throws(() => requireCleanOemWorktree(root), /干净/)
+  git('-c', 'user.name=Test', '-c', 'user.email=test@invalid', 'commit', '-qm', 'baseline')
+  requireCleanOemWorktree(root)
+  writeFileSync(file, 'changed')
+  assert.throws(() => requireCleanOemWorktree(root), /干净/)
+})
+
+test('未指定桌面 profile 读取受控 default；鸿蒙无需 APP_OEM_JSON 也获得完整品牌', () => {
+  assert.deepEqual(oemConstants({}), brandConstants(readBrand('default').data))
+  const env = { MONKEYAI_OEM_PROFILE: 'chaitin-tavern' }
+  const expected = brandConstants(readBrand(env.MONKEYAI_OEM_PROFILE).data)
+  assert.deepEqual(JSON.parse(mobileBuild.mobileBrandJson(env)), expected)
+  assert.deepEqual(oemConstants(env), expected)
+  assert.equal(ota.profileSource({}), undefined)
+})
 
 test('未选 profile 与显式 default 不等价；非法更新源禁用而不回退', () => {
   const repo = { APP_RELEASE_URL: 'https://repo.test/mobile/', MONKEYAI_UPDATE_BASE_URL: 'https://repo.test/desktop/' }

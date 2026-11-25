@@ -15,7 +15,9 @@ import { parseArgs } from 'node:util'
 import Ajv from 'ajv'
 import sharp from 'sharp'
 import ota from './ota-source.cjs'
+import profile from './oem-profile.cjs'
 import { isMain } from './is-main.mjs'
+import { requireCleanOemWorktree } from './oem-worktree.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OEM_ROOT = join(ROOT, 'oem')
@@ -148,24 +150,7 @@ export async function verifyProfile(brand, { strict = false } = {}) {
   return { problems, warnings, data, dir }
 }
 
-/** 前端/主进程消费的规范化值；桌面与手机共用同一份形状。 */
-export function brandConstants(data) {
-  return {
-    id: data.id,
-    names: { 'zh-CN': data.names.zh, 'en-US': data.names.en },
-    // Linux .desktop 的 Comment 是应用菜单副标题；现网文案与 tagline 不一致，单独保留。
-    comment: { zh: data.comment?.zh ?? '', en: data.comment?.en ?? '' },
-    team: { zh: data.team?.zh ?? '', en: data.team?.en ?? '' },
-    accent: data.theme.accent ?? null,
-    allowUserAccent: data.theme.allowUserAccent !== false,
-    allowUserBackground: data.theme.allowUserBackground !== false,
-    acceptBrandOverride: data.server?.acceptBrandOverride === true,
-    allowCustomUrl: data.server?.allowCustomUrl === true,
-    serverUrl: data.server?.url ?? null,
-    updateUrl: ota.normalizeProfileUrl(data.update?.url),
-    background: data.theme.background ? { opacity: data.theme.background.opacity ?? 25, blur: data.theme.background.blur ?? 3, hasImage: true } : null,
-  }
-}
+export const { brandConstants } = profile
 
 /** 从源图取实心方块（按 alpha 找包围盒），供各平台图标派生。 */
 async function tileBuffer(source, size) {
@@ -598,13 +583,9 @@ export async function applyMobile(brand, data, targets) {
 }
 
 export function restoreMobile() {
-  const paths = MOBILE_TRACKED_PATHS.filter(path => existsSync(join(ROOT, path)))
-  if (!paths.length) return []
-  // 先删掉 apply 新建、已跟踪目录里原本不存在的文件；否则 checkout 会留下它们，
-  // 下一次打包就会带着上一个品牌的图标。git clean 只动未跟踪项，且限定在这些路径内。
-  execFileSync('git', ['-C', ROOT, 'clean', '-fdq', '--', ...paths], { stdio: 'pipe' })
-  execFileSync('git', ['-C', ROOT, 'checkout', '--', ...paths], { stdio: 'pipe' })
-  return paths
+  requireCleanOemWorktree(ROOT)
+  // 干净时源码已经与 HEAD 一致，不需要执行破坏性的 clean 或 checkout。
+  return []
 }
 
 /* ---------------- CLI ---------------- */
@@ -614,7 +595,7 @@ const USAGE = `用法: node scripts/oem.mjs <command> [options]
 command:
   verify    校验 profile（默认只查结构，--strict 查素材与 URL）
   apply     生成/写入注入产物
-  restore   还原 mobile 端被 apply 写过的 tracked 文件
+  restore   检查源码已还原；工作区非干净时拒绝操作
   list      列出可用 profile
 
 options:
@@ -672,6 +653,7 @@ async function commandVerify(options) {
 }
 
 async function commandApply(options) {
+  requireCleanOemWorktree(ROOT)
   const { problems, warnings, data } = await verifyProfile(options.brand, { strict: true })
   for (const warning of warnings) console.warn('[oem] 警告：' + warning)
   if (problems.length) {
@@ -700,7 +682,7 @@ async function commandApply(options) {
   const mobile = ['android', 'ios', 'harmony'].filter(name => targets.has(name))
   if (mobile.length) {
     const done = await applyMobile(options.brand, data, new Set(mobile))
-    notes.push('mobile 原生资源：' + done.join('、') + '（记得 oem:restore）')
+    notes.push('mobile 原生资源：' + done.join('、') + '（已修改工作树，请在独立构建检出中使用）')
   }
 
   if (options.json) console.log(JSON.stringify({ brand: options.brand, targets: [...targets], notes }, null, 2))

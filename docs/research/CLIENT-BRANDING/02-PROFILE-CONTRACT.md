@@ -161,7 +161,7 @@ node scripts/oem.mjs <command> [options]
 command:
   verify                   校验 profile（默认 --target profile）
   apply                    按平台生成/写入注入产物
-  restore                  还原 mobile 端被原地写入的 tracked 文件
+  restore                  检查工作区已还原；绝不丢弃本地改动
   list                     列出可用 profile 与摘要
 
 options:
@@ -183,8 +183,9 @@ options:
 | `harmony` | `mobile/harmony/AppScope/resources/`、`entry/src/main/resources/` | `string.json`、`media/` |
 | `mobile` | 上述三端 + `mobile/app.json` | 同上 |
 
-`restore` 只处理 `mobile/` 下被 `apply` 写过的路径，用 `git checkout --` 还原；
-桌面端不参与（`oem/generated/` 在 gitignore 里）。
+`apply` 和 `restore` 均要求整个工作树干净：暂存、未暂存或未忽略的未跟踪文件都会使操作在写入前退出。
+手机注入会改写原生资源，所以只在一次性 checkout 或独立 worktree 里执行；即使仅剩 OEM 自己的修改，`restore` 也不会替用户清理。干净时它是空操作。
+默认 profile 的配置和图标由 VCS 管理；生成目录不提交。无 profile 的桌面构建读取受控默认配置，但 OTA 仍使用仓库统一源。
 
 ### 退出码
 

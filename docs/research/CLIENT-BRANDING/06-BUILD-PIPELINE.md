@@ -136,7 +136,7 @@ MONKEYAI_OEM_PROFILE=bankx node scripts/package.mjs --linux --x64 --no-update
 # 手机
 node scripts/oem.mjs apply --target android --brand bankx
 cd mobile/android && APP_OEM_ID=bankx APP_OEM_JSON="$(node -p "JSON.stringify(require('../../oem/bankx/brand.json'))")" ./gradlew assembleRelease
-cd ../.. && node scripts/oem.mjs restore --target mobile
+# 在独立构建 checkout 中执行上述两步，不能用 restore 清理脏工作区。
 ```
 
 ## 6.7 需要修改的文件清单
