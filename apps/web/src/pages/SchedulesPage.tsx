@@ -364,7 +364,7 @@ export function SchedulesPage() {
     <SidebarTrigger className="schedule-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />
   )
   return (
-    <main className={'schedule-page'+(weekMode?' sw-page':'')}>
+    <main className={'schedule-page'+(weekMode?' sw-page':'')} data-schedule-list={!planId && !weekMode || undefined}>
       <header className="schedule-header">
         {sidebarToggle}
         <ScheduleTabs />
@@ -503,7 +503,7 @@ export function SchedulesPage() {
             if (!v && !busy) setConfirm(null)
           }}
         >
-          <DialogContent>
+          <DialogContent className="schedule-confirm-dialog">
             <DialogTitle>
               {t(
                 confirm.kind === 'remove'

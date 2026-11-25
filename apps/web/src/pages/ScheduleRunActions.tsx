@@ -44,7 +44,7 @@ export function useRunRemoval(refresh: () => Promise<void>, afterRemove: (r: Run
     }
   }
   const dialog = target && <Dialog open onOpenChange={open => {if (!open && !lock.current) select(null)}}>
-    <DialogContent showCloseButton={false}>
+    <DialogContent className="schedule-confirm-dialog" showCloseButton={false}>
       <DialogTitle>{t('schedule.removeRun')}</DialogTitle>
       <DialogDescription>{t('schedule.confirmRemoveRun', {name: target.name, time: dateText(target.due, i18n.language)})}</DialogDescription>
       <div className="schedule-confirm">

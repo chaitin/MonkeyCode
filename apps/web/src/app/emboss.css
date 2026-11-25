@@ -207,6 +207,7 @@
 /* 对话共用阅读面，工作区外层使用外壳色。 */
 :root[data-theme='century-blue'] .chat-page,
 :root[data-theme='textured-gray'] .chat-page,
+:root[data-theme='textured-gray']:not([data-custom-background]) .schedule-page[data-schedule-list],
 :root[data-theme='century-blue'] .session-workspace-chat,
 :root[data-theme='textured-gray'] .session-workspace-chat{
   background-color: var(--emboss-paper);
@@ -770,6 +771,46 @@
   background: var(--emboss-control);
   color: var(--emboss-ink);
   box-shadow: var(--emboss-raise-sm);
+}
+
+/* 只替换控件的凸起和凹槽，不抹掉弹层投影、选中标记或键盘焦点。 */
+:root[data-theme='textured-gray'] :is(.schedule-page, .schedule-editor, .schedule-detail-dialog, .schedule-confirm-dialog, .schedule-validity-panel, .sw-month, .run-picker) :is(button, input, [role='button'], [data-slot='switch-thumb']),
+:root[data-theme='textured-gray']:has(.schedule-editor) :is([data-slot='popover-content'], [data-slot='dropdown-menu-content']) :is(button, input, [role='button']) {
+  --emboss-raise: none;
+  --emboss-raise-sm: none;
+  --emboss-inset: none;
+  --emboss-inset-sm: none;
+}
+
+:root[data-theme='textured-gray'] .schedule-page button.history-select[data-slot='select-trigger'] {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--emboss-control);
+}
+
+:root[data-theme='textured-gray'] .schedule-search-field input[type='search'] {
+  appearance: none;
+  border: 0;
+  outline: none;
+  padding-inline: 0;
+  background: transparent;
+}
+
+:root[data-theme='textured-gray'] .schedule-search-field:focus-within {
+  border-color: transparent;
+  outline-offset: -1px;
+}
+
+:root[data-theme='textured-gray'] .schedule-list .schedule-record-row > button.schedule-more {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+
+:root[data-theme='textured-gray'] .schedule-list .schedule-record-row > button.schedule-more:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--emboss-hover);
+  color: var(--foreground);
 }
 
 /* ghost 弹出入口只在悬停或展开时铺主题浅底，避免 muted 与阅读面同色。 */
