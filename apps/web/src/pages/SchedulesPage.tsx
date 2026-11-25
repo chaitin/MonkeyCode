@@ -132,9 +132,13 @@ function RecordList({
           </span>
           {badge}
         </button>
-        <ScheduleActionsMenu name={r.name} run={r} onRemove={onRemove}>
-          <DropdownMenuItem onClick={() => open(r)}>{t('schedule.open')}</DropdownMenuItem>
-        </ScheduleActionsMenu>
+        {r.removable && <button
+          type="button"
+          className="schedule-more"
+          title={t('schedule.removeRun')}
+          aria-label={[t('schedule.removeRun'), r.name, dateText(r.due, i18n.language)].join(' · ')}
+          onClick={() => onRemove(r)}
+        ><HugeiconsIcon icon={Delete02Icon} size={16} aria-hidden="true"/></button>}
         </div>
         )
       })}
@@ -180,8 +184,7 @@ function ScheduleTabs() {
 }
 
 function recordLink(r: Run) {
-  const status = runStatus(r)
-  return status === 'failed' || status === 'notRun' ? runDetailLink(r) : runLink(r)
+  return r.session ? runLink(r) : runDetailLink(r)
 }
 function planStatus(p: Plan) {
   return p.enabled ? 'active' : 'paused'
