@@ -211,14 +211,18 @@ describe('模型表单的单位与档位', () => {
       request.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOld = reject; }));
       request.mockResolvedValueOnce({ ok: true });
       const probe = () => byTestID(tree, 'model-form-test-connection').props.onPress();
-      await ReactTestRenderer.act(async () => { void probe(); });
+      let oldProbe!: Promise<void>;
+      await ReactTestRenderer.act(async () => { oldProbe = probe(); });
       await ReactTestRenderer.act(async () => {
         byTestID(tree, 'model-form-base-url').props.onChangeText('HTTPS://new.example.com/v1');
       });
       expect(byTestID(tree, 'model-form-test-connection').props.disabled).toBe(false);
       await ReactTestRenderer.act(async () => { await probe(); });
       expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ base_url: 'https://new.example.com/v1' });
-      await ReactTestRenderer.act(async () => { rejectOld(new Error('旧连接失败')); });
+      await ReactTestRenderer.act(async () => {
+        rejectOld(new Error('旧连接失败'));
+        await oldProbe;
+      });
       expect(texts(tree)).toContain('连接成功');
       expect(texts(tree)).not.toContain('旧连接失败');
     } finally {
