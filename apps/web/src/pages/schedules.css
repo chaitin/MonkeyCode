@@ -336,6 +336,31 @@
   outline: 2px solid var(--muted-foreground);
   outline-offset: 2px;
 }
+/* 默认暗色里把输入面压到浮层之下；命名主题和自定义背景保留各自的表面。 */
+:root.dark:not([data-theme]):not([data-custom-background]) .schedule-editor {
+  --schedule-well: #202022;
+  --schedule-line: #424245;
+  --muted-foreground: #aaa9ad;
+  background: #303032;
+
+  & .composer-card-field,
+  & .schedule-prompt-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame {
+    background: var(--schedule-well);
+    border-color: var(--schedule-line);
+    box-shadow: none;
+  }
+  & .schedule-prompt-entry .conversation-composer .composer-frame::before { content: none; }
+  & .schedule-prompt-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame:focus-within { border-color: #858589; }
+  & :is(.schedule-task-title, .composer-input)::placeholder { color: #97969b; opacity: 1; }
+  & footer button:not(.schedule-primary) { background: transparent; color: var(--foreground); }
+  & footer button:not(.schedule-primary):hover:not(:disabled) { background: var(--schedule-line); }
+  & footer .schedule-primary:disabled {
+    background: #414144;
+    border-color: transparent;
+    color: #a2a1a6;
+    opacity: 1;
+  }
+}
 .schedule-task-title{width:100%;padding:0 24px;color:var(--foreground)}
 /* 正文按卡片内宽收紧留白；表单宽度还包含卡片两侧各 1px 的边框。 */
 @container schedule-form (max-width:602px){.schedule-task-title{padding-inline:20px}}
