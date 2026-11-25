@@ -26,7 +26,7 @@ import { ScheduleEditor } from './ScheduleEditor'
 import { ScheduleRunPicker } from './ScheduleRunPicker'
 import { ruleText } from '@/features/schedules/rule-text'
 import { ScheduleDetail } from './ScheduleDetail'
-import { ScheduleActionsMenu } from './ScheduleRunActions'
+import { ScheduleActionsMenu, useRunRemoval } from './ScheduleRunActions'
 import {
   blankPlan,
   useScheduleData,
@@ -87,9 +87,11 @@ export function ScheduleNotifications() {
 function RecordList({
   runs,
   open,
+  onRemove,
 }: {
   runs: Run[]
   open: (r: Run) => void
+  onRemove: (r: Run) => void
 }) {
   const { t, i18n } = useTranslation()
   return (
@@ -112,6 +114,7 @@ function RecordList({
           </span>
           {badge}
         </button>
+        <ScheduleActionsMenu name={r.name} run={r} onRemove={onRemove}/>
         </div>
         )
       })}
@@ -209,6 +212,10 @@ export function SchedulesPage() {
     }, {replace: true})
   }, [weekMode, createdId, data, setQ, t, i18n.language])
   const back=planId?listLocation(location.state):location.pathname+location.search
+  // 删掉当前弹窗正在展示的那条记录时，只清运行编号，弹窗留在原计划。
+  const removal = useRunRemoval(refresh, r => {if (planId && r.id === q.get('run')) {
+    setQ(prev=>{const next=new URLSearchParams(prev);next.delete('run');return next},{replace:true,state:location.state})
+  }})
   const [editing, edit] = useState<Plan | null>(null),
     [filter, setFilter] = useState('all'),
     [confirm, setConfirm] = useState<{
@@ -224,7 +231,7 @@ export function SchedulesPage() {
     plans = data?.plans ?? [],
     plan = plans.find((p) => p.id === planId),
     latest=runs.reduce<Run|undefined>((a,b)=>!a||a.due<b.due?b:a,undefined),
-    due=Number(q.get('due')), selected=q.has('run')?runs.find(r=>r.id===q.get('run')):due?runs.find(r=>!r.manual&&r.due===due):latest
+    selected=q.has('run') ? runs.find(r=>r.id===q.get('run')) : undefined
   const scope = useSessions((s) => s.notificationScope)
   const runLabel = (id: string) => {
     if (startingPlan === id) return t('schedule.starting')
@@ -384,43 +391,6 @@ export function SchedulesPage() {
               <HugeiconsIcon icon={Clock01Icon} size={15} aria-hidden="true"/>{t('schedule.taskRecords')}
             </DropdownMenuItem>)}
           </>}
-          outcome={selected ? (
-              <div className="schedule-outcome">
-                <div className="sd-outcome-title"><h3>{t('schedule.runDetail')}</h3><b data-status={runStatus(selected)}>{t('schedule.' + runStatus(selected))}</b></div>
-                {selected.missedCount ? <p>{t('schedule.offlineMissed', {count:selected.missedCount})}</p>
-                  : selected.detail ? <p>{t(['schedule.' + selected.detail, 'errors.codes.' + selected.detail], {defaultValue: selected.detail})}</p>
-                  : ['queued','cancelled','skipped','missed','unknown','reviewed'].includes(selected.status) ? <p>{t('schedule.' + selected.status)}</p> : null}
-                <small>
-                  {dateText(selected.due, i18n.language)} ·{' '}
-                  {t(
-                    selected.manual ? 'schedule.manual' : 'schedule.scheduled',
-                  )}
-                  {selected.started > 0 &&
-                    ' · ' +
-                      t('schedule.started') +
-                      ' ' +
-                      dateText(selected.started, i18n.language)}
-                </small>
-                {selected.session ? (
-                  <button onClick={() => navigate(runLink(selected),{state:{from:back}})}>
-                    {t('schedule.view')} →
-                  </button>
-                ) : selected.status !== 'running' && selected.status !== 'queued' && !selected.detail ? (
-                  <p>{t('schedule.noSession')}</p>
-                ) : null}
-                {selected.status === 'unknown' && (
-                  <button
-                    onClick={() =>
-                      setConfirm({ kind: 'review', id: selected.id })
-                    }
-                  >
-                    {t('schedule.review')}
-                  </button>
-                )}
-              </div>
-            ) : q.has('run') ? (
-              <p className="sd-archived">{t('schedule.missingRun')}</p>
-            ) : due ? <p className="sd-archived">{dateText(due,i18n.language)} · {t('schedule.pendingOccurrence')}</p> : null}
         />
       ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
         const params=new URLSearchParams({due:String(e.due)})
@@ -436,7 +406,7 @@ export function SchedulesPage() {
             <span className="schedule-run-note">{t('schedule.filteredRuns', {name: plans.find(p => p.id === runPlan)?.name ?? runPlan, count: runs.length})}</span>
             <button type="button" className="schedule-run-clear" onClick={() => changeQuery({plan:''})}>{t('schedule.clearRunFilter')}</button>
           </div> : <small>{t('schedule.runTab')}</small>}
-          <RecordList runs={runs} open={openRun} />
+          <RecordList runs={runs} open={openRun} onRemove={removal.ask} />
           {runs.length === 0 && <p className="schedule-empty">{t('schedule.noRuns')}</p>}
         </section>
       ) : (
@@ -482,6 +452,7 @@ export function SchedulesPage() {
           }}
         />
       )}
+      {removal.dialog}
       {confirm && (
         <Dialog
           open

@@ -1,4 +1,4 @@
-.schedule-detail-dialog[data-slot='dialog-content'] {
+.schedule-detail-dialog {
   --sd-tint: var(--plan-tint, #a7b7a1);
   display: flex;
   flex-direction: column;
@@ -36,17 +36,17 @@
 .schedule-detail-dialog .sd-plan-top { display: flex; align-items: center; justify-content: space-between; gap: 22px; }
 .schedule-detail-dialog .sd-next { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .schedule-detail-dialog .sd-date-stamp {
-  display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center;
-  width: 44px; height: 53px; border: 1px solid color-mix(in srgb, var(--sd-tint) 30%, var(--border));
+  display: flex; flex: none; flex-direction: column; align-items: stretch;
+  width: 48px; height: 56px; border: 1px solid color-mix(in srgb, var(--sd-tint) 30%, var(--border));
   border-radius: 8px; overflow: hidden; background: var(--background);
   box-shadow: 0 1px 1px color-mix(in srgb, var(--foreground) 4%, transparent);
 }
 .schedule-detail-dialog .sd-date-stamp span {
-  width: 100%; padding: 1px 0 2px; text-align: center; font-size: 10px; font-weight: var(--weight-demibold);
+  flex: none; padding: 3px 0 2px; text-align: center; font-size: 11px; line-height: 1.2; font-weight: var(--weight-demibold);
   background: color-mix(in srgb, var(--sd-tint) 40%, var(--background));
   border-bottom: 1px solid color-mix(in srgb, var(--sd-tint) 26%, var(--border));
 }
-.schedule-detail-dialog .sd-date-stamp strong { flex: 1; display: grid; place-items: center; font-size: 20px; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.schedule-detail-dialog .sd-date-stamp strong { flex: 1; display: grid; place-items: center; font-size: 22px; line-height: 1; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .schedule-detail-dialog .sd-next-text { min-width: 0; }
 .schedule-detail-dialog .sd-next-text small { display: block; font-size: 11.5px; font-weight: var(--weight-medium); color: var(--muted-foreground); }
 .schedule-detail-dialog .sd-next-text strong { display: block; margin-top: 1px; font-size: 17px; font-weight: var(--weight-demibold); letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
@@ -78,13 +78,6 @@
 .schedule-detail-dialog .sd-file-face img { display: block; width: 100%; height: 65px; object-fit: contain; }
 .schedule-detail-dialog .sd-file-group bdi { display: block; padding: 6px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px; font-size: 11px; }
 .schedule-detail-dialog .sd-archived { margin: 12px 0; color: var(--muted-foreground); }
-.schedule-detail-dialog .schedule-outcome { display: grid; gap: 9px; justify-items: start; padding: 16px 18px; margin-bottom: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
-.schedule-detail-dialog .sd-outcome-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.schedule-detail-dialog .sd-outcome-title h3 { font-weight: var(--weight-medium); }
-.schedule-detail-dialog .sd-outcome-title b { font-size: 12px; font-weight: var(--weight-regular); border-radius: 5px; padding: 2px 6px; background: var(--muted); }
-.schedule-detail-dialog .sd-outcome-title b:is([data-status='failed'], [data-status='unknown']) { color: var(--destructive); }
-.schedule-detail-dialog .schedule-outcome small, .schedule-detail-dialog .schedule-outcome p { font-size: 12px; line-height: 1.6; color: var(--muted-foreground); }
-.schedule-detail-dialog .schedule-outcome button { text-decoration: underline; text-underline-offset: 3px; }
 .schedule-run-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 18px 0 4px; min-height: 32px; }
 .schedule-run-scope .schedule-run-chip { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 11px; border-radius: 8px; background: var(--muted); font-size: 12.5px; color: var(--foreground); }
 .schedule-run-scope .schedule-run-chip b { font-weight: var(--weight-demibold); }

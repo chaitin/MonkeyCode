@@ -8,6 +8,13 @@ import { labelColorStyle } from '@/features/schedules/label-color'
 import './schedule-detail.css'
 import { ScheduleDetailAttachments } from './ScheduleDetailAttachments'
 
+// 日期戳只要「11月 / 26」两行，不带「日」这类单位字。
+function stampParts(next: number, zone: string) {
+  const parts = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', timeZone: zone || undefined }).formatToParts(new Date(next))
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? ''
+  return { month: value('month') + '月', day: value('day') }
+}
+
 type Props = {
   plan?: Plan
   name?: string
@@ -15,19 +22,15 @@ type Props = {
   status?: 'active' | 'paused'
   controls?: ReactNode
   toggle?: ReactNode
-  outcome?: ReactNode
   lastRun?: Run
   onClose: () => void
 }
 
-export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, outcome, lastRun, onClose }: Props) {
+export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, lastRun, onClose }: Props) {
   const { t, i18n } = useTranslation()
   const next = plan && status === 'active' && plan.next > 0 ? plan.next : 0
   const zone = plan?.zone || ''
-  const stamp = next ? {
-    month: new Date(next).toLocaleString(i18n.language, { month: 'short', timeZone: zone || undefined }),
-    day: new Date(next).toLocaleString(i18n.language, { day: 'numeric', timeZone: zone || undefined }),
-  } : null
+  const stamp = next ? stampParts(next, zone) : null
   const lastStatus = lastRun ? runStatus(lastRun) : 'none'
   const rule = plan && [repeat, plan.rule?.startsWith('interval:')
     ? t('schedule.intervalFrom', { date: plan.startDate, clock: plan.clock })
@@ -71,7 +74,6 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, o
                 : t('schedule.noRunRecord')}
             </p>
           </section>
-          {outcome}
           <section className="sd-instructions">
             <h2><HugeiconsIcon icon={File01Icon} size={17} aria-hidden="true"/>{t('schedule.prompt')}</h2>
             <p>{plan.prompt}</p>

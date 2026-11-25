@@ -30,9 +30,9 @@ test('立即运行按本轮回执显示状态，聊天列表为空也能打开�
   const render = () => act(() => root.render(createElement(SchedulesPage)))
   await render()
   const button = () => document.querySelector<HTMLButtonElement>('.schedule-detail-dialog .schedule-create')!
-  const outcome = () => document.querySelector('.schedule-outcome')!
+  const outcome = () => document.querySelector('.sd-last-run')!
   assert.equal(outcome().querySelector('b')?.textContent, 'schedule.running')
-  assert.equal(outcome().querySelector('button'), null)
+  assert.equal(document.querySelector('.schedule-outcome'), null)
   for (const [receipt, expected] of [[run,'schedule.running'], [{...run, status:'queued'},'schedule.notRun'], [{...run,session:'chat'},'schedule.running'], [{},'schedule.runConfirmed']] as const) {
     await act(() => button().click())
     assert.equal(button().disabled, true)
@@ -43,8 +43,7 @@ test('立即运行按本轮回执显示状态，聊天列表为空也能打开�
   run.session = 'chat'
   await render()
   assert.equal(outcome().querySelector('b')?.textContent, 'schedule.running')
-  await act(() => outcome().querySelector('button')!.click())
-  assert.equal(routes.at(-1), '/sessions/chat?schedule=plan&run=run')
+  assert.equal(document.querySelector('.schedule-outcome'), null)
 })
 
 test('同名任务的通知打开各自的运行记录，旧版通知仍可查看历史', async t => {
