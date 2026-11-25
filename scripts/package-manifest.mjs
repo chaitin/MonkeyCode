@@ -88,7 +88,7 @@ const PLATFORM_ENTRIES = {
 }
 
 export function resourceEntryAllowed(name, os, flavor) {
-  if (flavor === 'win7') return ['app.asar', 'app.asar.unpacked', 'app-update.yml', 'bin', 'web', 'tray', 'icon.png', 'fonts', 'build', 'licenses', 'elevate.exe'].includes(name)
+  if (flavor === 'win7') return ['app.asar', 'app.asar.unpacked', 'app-update.yml', 'bin', 'web', 'tray', 'icon.png', 'fonts', 'build', 'licenses', 'elevate.exe', 'oem-manifest.json'].includes(name)
   const platform = PLATFORM_ENTRIES[os]
   if (!platform) throw new Error(`未知平台：${os}`)
   return COMMON_ENTRIES.includes(name) || platform.some(rule => (rule instanceof RegExp ? rule.test(name) : rule === name))

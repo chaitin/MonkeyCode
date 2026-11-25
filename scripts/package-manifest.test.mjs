@@ -181,6 +181,12 @@ test('Resources and bin are checked against the manifest on every platform', t =
     assert.ok(problems.includes(`bin 缺少 ${binFiles(os)[0]}`), problems.join('\n'))
   }
   assert.equal(resourceEntryAllowed('en.lproj', 'mac'), true)
+  const legacy = join(root, 'win7')
+  for (const name of binFiles('win', 'win7')) touch(join(legacy, 'bin', name))
+  writeFileSync(join(legacy, 'oem-manifest.json'), '{}')
+  assert.deepEqual(resourcesProblems(legacy, 'win', 'win7'), [])
+  writeFileSync(join(legacy, 'stray.json'), '{}')
+  assert.deepEqual(resourcesProblems(legacy, 'win', 'win7'), ['Resources 混入清单之外的条目：stray.json'])
   assert.equal(resourceEntryAllowed('en.lproj', 'win'), false)
   assert.equal(resourceEntryAllowed('elevate.exe', 'mac'), false)
   assert.throws(() => resourceEntryAllowed('x', 'bsd'), /未知平台/)
