@@ -333,6 +333,7 @@ func (a *App) registerSchedules() {
 		})
 	}
 	route("list", func(p params) (any, error) { return a.schedules.Plans() })
+	route("attachmentPreviews", func(p params) (any, error) { return a.schedules.DetailImagePreviews(p["id"].(string)) })
 	route("calendar", func(p params) (any, error) {
 		start, end := p["start"].(float64), p["end"].(float64)
 		if start < 0 || end > 253402300799999 || start != float64(int64(start)) || end != float64(int64(end)) || end <= start || end-start > 8*24*60*60*1000 {

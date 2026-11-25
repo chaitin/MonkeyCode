@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Calendar03Icon, Clock01Icon, File01Icon } from '@hugeicons/core-free-icons'
+import { Clock01Icon, File01Icon } from '@hugeicons/core-free-icons'
 import type { Plan } from '@/features/schedules/data'
 import { labelColorStyle } from '@/features/schedules/label-color'
 import './schedule-detail.css'
+import { ScheduleDetailAttachments } from './ScheduleDetailAttachments'
 
 type Props = {
   plan?: Plan
@@ -32,30 +33,23 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, o
     <div className="sd-body" data-with-plan={plan ? '' : undefined}>
     {plan ? <div className="sd-plan">
       <section className="sd-timing" aria-label={t('schedule.timing')}>
-        <div className="sd-next">
-          <div className="sd-date-stamp" aria-hidden="true">
-            {next ? <><span>{format({month: 'short'})}</span><strong>{format({day: '2-digit'})?.replace(/日$/, '')}</strong></> : <HugeiconsIcon icon={Calendar03Icon} size={27}/>}
-          </div>
-          <div>
-            <h2>{t('schedule.next')}</h2>
-            {next ? <time dateTime={next.toISOString()}>
-              <strong>{format({hour:'2-digit', minute:'2-digit', hourCycle:'h23'})}</strong>
-              <span>{format({year:'numeric', month:'short', day:'numeric', weekday:'short'})}</span>
-            </time> : <p className="sd-no-next">{t('schedule.noNext')}</p>}
-          </div>
+        <div className="sd-summary">
+          <p className="sd-next">{next ? <>
+            <span>{t('schedule.next')}</span>
+            <time dateTime={next.toISOString()}>{format({year:'numeric', month:'short', day:'numeric', weekday:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23'})}</time>
+          </> : t('schedule.noNext')}</p>
+          <p className="sd-rule">
+            <span>{repeat} {plan.rule?.startsWith('interval:') ? t('schedule.intervalFrom', {date:plan.startDate, clock:plan.clock}) : plan.clock}</span>
+            {plan.zone && <><span aria-hidden="true">·</span><span>{plan.zone}</span></>}
+          </p>
         </div>
-        <div className="sd-rule">
-          <div className="sd-rule-top"><h2>{t('schedule.timing')}</h2>
-            <div className="sd-status" data-state={status}><span>{t('schedule.' + (status === 'active' ? 'enabledStatus' : status))}</span>{toggle}</div>
-          </div>
-          <p>{repeat} {plan.rule?.startsWith('interval:') ? t('schedule.intervalFrom', {date:plan.startDate, clock:plan.clock}) : plan.clock}</p>
-          {plan.zone && <small>{t('schedule.timeZone')} · {plan.zone}</small>}
-        </div>
+        <div className="sd-status" data-state={status}><span>{t('schedule.' + (status === 'active' ? 'enabledStatus' : status))}</span>{toggle}</div>
       </section>
       <section className="sd-instructions">
         <h2><HugeiconsIcon icon={File01Icon} size={17} aria-hidden="true"/>{t('schedule.prompt')}</h2>
         <p>{plan.prompt}</p>
       </section>
+      <ScheduleDetailAttachments key={plan.id + ':' + plan.revision} plan={plan}/>
     </div> : name && <p className="sd-archived">{t('schedule.readOnly')}</p>}
 
     <section className="sd-history">

@@ -1,4 +1,5 @@
 export const scheduleZh = {
+  attachmentHeading:'任务附件', attachmentGroup:{ image:'图片', sheet:'表格', text:'文档', pdf:'PDF', slides:'演示文稿', video:'视频', audio:'音频', archive:'压缩包', code:'代码', config:'配置文件', terminal:'脚本', file:'其他文件' },
   recentRuns:'最近运行',
   notRun:'未运行',
   runInterrupted:'已中断', max_turn_requests:'本轮已达对话轮数上限。',
@@ -130,6 +131,7 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  attachmentHeading:'Task attachments', attachmentGroup:{ image:'Images', sheet:'Spreadsheets', text:'Documents', pdf:'PDF', slides:'Presentations', video:'Videos', audio:'Audio', archive:'Archives', code:'Code', config:'Configuration', terminal:'Scripts', file:'Other files' },
   recentRuns:'Recent runs',
   notRun:'Not run',
   runInterrupted:'Interrupted', max_turn_requests:'This turn reached the conversation turn limit.',

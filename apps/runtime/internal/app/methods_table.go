@@ -214,6 +214,9 @@ var methodFields = map[string][]fieldRule{
 		{Key: "terminalId", Type: "string"},
 	},
 	"_monkeyai/schedules/list": {},
+	"_monkeyai/schedules/attachmentPreviews": {
+		{Key: "id", Type: "string"},
+	},
 	"_monkeyai/schedules/review": {
 		{Key: "id", Type: "string"},
 	},

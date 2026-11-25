@@ -115,6 +115,33 @@ func (s *Store) AttachmentContent(plan string, ref Attachment) (data []byte, dig
 	return
 }
 
+// Detail-only: keep additional thumbnails out of plan lists and run snapshots.
+func (s *Store) DetailImagePreviews(id string) (map[string]string, error) {
+	p, err := s.Plan(id)
+	if err != nil {
+		return nil, err
+	}
+	images := make(map[string]string)
+	for _, f := range p.Attachments {
+		limit := previewByteLimit(f.Name)
+		if limit <= 512 || f.Preview != nil {
+			continue
+		}
+		var data []byte
+		err := s.db.QueryRow("SELECT content FROM plan_attachments WHERE plan=? AND uri=? AND name=? AND length(content)<=?", id, f.URI, f.Name, limit).Scan(&data)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if preview := makeCardPreview(f.Name, data); preview != nil {
+			images[f.URI] = preview.Image
+		}
+	}
+	return images, nil
+}
+
 // A running turn may still be preparing input after the plan is edited or deleted.
 func pruneAttachments(tx *sql.Tx, plan string) error {
 	_, err := tx.Exec(`DELETE FROM plan_attachments WHERE plan=?1 AND uri NOT IN (

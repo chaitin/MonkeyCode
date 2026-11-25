@@ -371,6 +371,7 @@ export const MONKEYAI_METHODS = {
   terminalOpen: request<TerminalOpen>('_monkeyai/terminal/open', '按明确用户意图与槽位版本创建终端', terminalOpenParams),
   terminalClose: request<TerminalIdentity>('_monkeyai/terminal/close', '只结束指定 runtime 实例中的指定终端', shape({ ...session, runtimeInstanceId: 'string', terminalId: 'string' })),
   schedulesList: request<Record<string, never>>('_monkeyai/schedules/list', '列出本机长期计划', shape({})),
+  schedulesAttachmentPreviews: request<{id:string}>('_monkeyai/schedules/attachmentPreviews', '读取计划详情的附件预览', shape(byId)),
   schedulesReview: request<{id:string}>('_monkeyai/schedules/review', '确认已核查的轮次停止，不重发', shape(byId)),
   schedulesRemoveRun: request<{id:string;run:string}>('_monkeyai/schedules/removeRun', '只删除指定计划的一条已结束运行记录', shape({id:'string',run:'string'})),
   schedulesPreview: request<{rule:string;clock:string;endClock?:string;zone:string;startDate?:string;endDate?:string}>('_monkeyai/schedules/preview', '按执行设备日历预览下次时间', shape({rule:'string',clock:'string',endClock:'string?',zone:'string',startDate:'string?',endDate:'string?'})),

@@ -36,12 +36,21 @@ import {
   type Run,
 } from '@/features/schedules/data'
 import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
-import { labelColorStyle } from '@/features/schedules/label-color'
+import { SchedulePlanCard } from './SchedulePlanCard'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
 import { manualRunKey, ManualRunStorageError, submitManualRun } from '@/features/schedules/manual-run'
 import { useSessions } from '@/features/sessions/store'
 import { host } from '@/services/host'
 import './schedules.css'
+
+function cardDateText(next: number, lang: string, zone: string) {
+  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone || undefined, dateStyle: 'short' })
+  // Compare calendar dates in the plan's zone, not elapsed hours across DST.
+  const days = (Date.parse(day.format(next)) - Date.parse(day.format(Date.now()))) / 86_400_000
+  if (days !== 0 && days !== 1) return dateText(next, lang, zone || undefined)
+  const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(days, 'day')
+  return relative + ' ' + new Date(next).toLocaleTimeString(lang, { timeZone: zone || undefined, hour: '2-digit', minute: '2-digit', hour12: false })
+}
 
 export function ScheduleNotifications() {
   const { t } = useTranslation(),
@@ -430,30 +439,12 @@ export function SchedulesPage() {
           <div className="schedule-grid">
             {matchingPlans
               .map((p) => (
-                <article key={p.id} className="schedule-card" data-plan-color={p.color||undefined} style={labelColorStyle(p.color)}>
-                  <div className="schedule-card-head">
-                    <button
-                      className="schedule-name"
-                      onClick={() => openPlan(p)}
-                    >
-                      {p.name}
-                    </button>
-                    {toggle(p)}
-                    {menu(p)}
-                  </div>
-                  <p>{p.prompt}</p>
-                  <footer>
-                    <span>
-                      <HugeiconsIcon icon={Clock01Icon} size={14} />
-                      {ruleText(p.rule, i18n.language, t)} {!p.rule.startsWith('interval:') && p.clock}
-                    </span>
-                    <small title={p.zone}>
-                      {!p.enabled ? t('schedule.paused') : p.next > 0
-                        ? t('schedule.next') + ' ' + dateText(p.next, i18n.language, p.zone)
-                        : t('schedule.noNext')}
-                    </small>
-                  </footer>
-                </article>
+                <SchedulePlanCard key={p.id} name={p.name} prompt={p.prompt} color={p.color}
+                  open={() => openPlan(p)} controls={<>{toggle(p)}{menu(p)}</>}
+                  timeHint={p.enabled && p.next > 0 ? [dateText(p.next, i18n.language, p.zone || undefined), p.zone].filter(Boolean).join(' · ') : p.zone}
+                  nextLabel={p.enabled && p.next > 0 ? t('schedule.next') : undefined}
+                  next={!p.enabled ? t('schedule.paused') : p.next > 0 ? cardDateText(p.next, i18n.language, p.zone) : t('schedule.noNext')}
+                  frequency={[ruleText(p.rule, i18n.language, t), (!p.enabled || p.next <= 0) && !p.rule.startsWith('interval:') && p.clock].filter(Boolean).join(' ')} />
               ))}
           </div>
           {matchingPlans.length === 0 && (

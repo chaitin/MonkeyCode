@@ -840,6 +840,19 @@
       }
     },
     {
+      "name": "_monkeyai/schedules/attachmentPreviews",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取计划详情的附件预览",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/schedules/review",
       "direction": "client→runtime",
       "kind": "request",
