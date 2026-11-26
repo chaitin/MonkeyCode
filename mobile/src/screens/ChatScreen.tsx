@@ -123,9 +123,11 @@ import { useAssistantRole } from '../store/role';
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   chooseAttachment,
+  type AttachmentSource,
   type PendingAttachment,
 } from '../upload/attachments';
 import { Icon } from '../ui/Icon';
+import { uploadErrorCode } from '../api/uploads';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
@@ -673,7 +675,7 @@ export function ChatScreen({
     [uploadAttachment, setAttachments],
   );
 
-  const addAttachment = useCallback(async (): Promise<void> => {
+  const addAttachment = useCallback(async (source: AttachmentSource): Promise<void> => {
     if (!fileTransferSupported()) {
       showToast(t('c5.noAttachmentSupport'));
       return;
@@ -683,13 +685,12 @@ export function ChatScreen({
       return;
     }
     try {
-      const picked = await chooseAttachment();
+      const picked = await chooseAttachment(source);
       if (!picked) return;
       setAttachments(prev => [...prev, picked]);
-      await startUpload(picked);
+      void startUpload(picked);
     } catch (cause) {
-      const code =
-        cause instanceof ApiError ? cause.code : 'upload_source_unavailable';
+      const code = uploadErrorCode(cause);
       showToast(errorTextOf(code, t('chat.addAttachmentFailed')));
     }
   }, [attachments.length, startUpload, setAttachments]);
@@ -1823,9 +1824,7 @@ export function ChatScreen({
                   }}
                 />
               }
-              onOpenActions={() => {
-                addAttachment().catch(() => undefined);
-              }}
+              onOpenActions={addAttachment}
               hasPendingContent={attachments.length > 0 || queued.length > 0}
               queuedCount={queued.length}
               attachments={

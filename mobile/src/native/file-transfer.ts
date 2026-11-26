@@ -116,6 +116,7 @@ interface NativeFileTransfer {
   clearCache(categories: CacheCategory[]): Promise<void>;
   /** iOS data-container root for this launch; it can change on app updates. */
   documentsDirectory?: string;
+  waitForAttachmentSheetDismissal?(): Promise<void>;
   pick(): Promise<PickedFile | null>;
   /** 相册选图；返回的是已复制到应用私有目录的 file:// 路径。 */
   pickImage(): Promise<PickedFile | null>;
@@ -227,6 +228,10 @@ export async function pickFile(): Promise<PickedFile | null> {
   return reportPick('file', async () => normalizePick(await required().pick(), 'file'));
 }
 
+export async function waitForAttachmentSheetDismissal(): Promise<void> {
+  if (Platform.OS === 'ios') await required().waitForAttachmentSheetDismissal?.();
+}
+
 /**
  * 记录一次选择结果。
  *
@@ -267,7 +272,7 @@ async function reportPick(
  * 一个是相册。返回的 uri 已经**复制进应用私有目录**——相册授权是临时的、
  * 也可能原图被用户删掉，头像这类需要长期显示的场景不能直接存相册路径。
  *
- * 用它在哪：角色配置的头像。附件仍用 pickFile（要上传原文件，不能复制）。
+ * 角色头像、对话背景和从相册添加的图片附件共用此入口。
  */
 export async function pickImage(): Promise<PickedFile | null> {
   return reportPick('image', async () => normalizePick(await required().pickImage(), 'image'));

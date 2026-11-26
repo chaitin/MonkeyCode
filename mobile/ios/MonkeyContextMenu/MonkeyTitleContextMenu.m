@@ -171,3 +171,44 @@ RCT_EXPORT_VIEW_PROPERTY(onAction, RCTDirectEventBlock)
 - (UIView *)view { return [MonkeyTitleMenuView new]; }
 + (BOOL)requiresMainQueueSetup { return YES; }
 @end
+
+@interface MonkeyAttachmentButton : UIButton
+@property(nonatomic, copy) NSString *fileLabel;
+@property(nonatomic, copy) NSString *imageLabel;
+@property(nonatomic, copy) RCTDirectEventBlock onPickSource;
+@property(nonatomic, copy) NSString *selection;
+@end
+
+@implementation MonkeyAttachmentButton
+- (void)setFileLabel:(NSString *)label { _fileLabel = [label copy]; [self updateMenu]; }
+- (void)setImageLabel:(NSString *)label { _imageLabel = [label copy]; [self updateMenu]; }
+- (void)updateMenu {
+  if (!self.fileLabel || !self.imageLabel) return;
+  __weak typeof(self) owner = self;
+  UIAction *file = [UIAction actionWithTitle:self.fileLabel image:[UIImage systemImageNamed:@"doc"] identifier:nil handler:^(__kindof UIAction *action) { owner.selection = @"file"; }];
+  UIAction *image = [UIAction actionWithTitle:self.imageLabel image:[UIImage systemImageNamed:@"photo"] identifier:nil handler:^(__kindof UIAction *action) { owner.selection = @"image"; }];
+  self.menu = [UIMenu menuWithChildren:@[file, image]];
+  if (@available(iOS 16.0, *)) self.preferredMenuElementOrder = UIContextMenuConfigurationElementOrderFixed;
+  self.showsMenuAsPrimaryAction = YES;
+}
+- (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction willEndForConfiguration:(UIContextMenuConfiguration *)configuration animator:(id<UIContextMenuInteractionAnimating>)animator {
+  [super contextMenuInteraction:interaction willEndForConfiguration:configuration animator:animator];
+  void (^finish)(void) = ^{
+    NSString *source = self.selection;
+    self.selection = nil;
+    if (source && self.window && self.onPickSource) self.onPickSource(@{@"source":source});
+  };
+  if (animator) [animator addCompletion:finish]; else dispatch_async(dispatch_get_main_queue(), finish);
+}
+@end
+
+@interface MonkeyAttachmentMenuManager : RCTViewManager
+@end
+@implementation MonkeyAttachmentMenuManager
+RCT_EXPORT_MODULE(MonkeyAttachmentMenu)
+RCT_EXPORT_VIEW_PROPERTY(fileLabel, NSString)
+RCT_EXPORT_VIEW_PROPERTY(imageLabel, NSString)
+RCT_EXPORT_VIEW_PROPERTY(onPickSource, RCTDirectEventBlock)
+- (UIView *)view { return [MonkeyAttachmentButton buttonWithType:UIButtonTypeCustom]; }
++ (BOOL)requiresMainQueueSetup { return YES; }
+@end

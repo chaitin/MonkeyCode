@@ -17,6 +17,8 @@ import {
 } from '../ui/app-design';
 
 import { Icon } from '../ui/Icon';
+import { AttachmentButton } from './AttachmentButton';
+import type { AttachmentSource } from '../upload/attachments';
 import { useScopedState } from '../ui/use-scoped-state';
 import { type Theme } from '../ui/theme';
 import { foregroundFor } from '../ui/palettes';
@@ -57,7 +59,7 @@ export interface ComposerProps {
   /** 排队待发的条数；收起时用它把「还有几条在等」说清楚 */
   queuedCount?: number;
   /** 「＋」的点击；不传则不显示该按钮 */
-  onOpenActions?(): void;
+  onOpenActions?(source: AttachmentSource): void | Promise<void>;
   onSend(text: string): void | Promise<void>;
   onCancel(): void | Promise<void>;
 }
@@ -179,13 +181,13 @@ export function Composer({
               ]}
             >
               {onOpenActions ? (
-                <AppButton
+                <AttachmentButton
                   isIconOnly
                   accessibilityRole="button"
                   accessibilityLabel={t('c3.addAttachment')}
                   variant="ghost"
                   testID="chat-actions"
-                  onPress={onOpenActions}
+                  onChoose={onOpenActions}
                   hitSlop={4}
                   style={({ pressed }) => [
                     styles.tool,
@@ -198,7 +200,7 @@ export function Composer({
                     color={theme.color.textMuted}
                     strokeWidth={1.7}
                   />
-                </AppButton>
+                </AttachmentButton>
               ) : null}
 
               {modelControl ? (

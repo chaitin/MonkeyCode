@@ -6,11 +6,17 @@
  */
 
 import React from 'react';
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
 import { SettingsScope } from '../src/ui/settings/controls';
 import { Dimensions, StyleSheet, Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 import { Composer } from '../src/components/Composer';
+import { AttachmentSourceSheet } from '../src/components/AttachmentButton';
+import { closeSheet, sheetRequest } from '../src/store/sheets';
 import { coveredHeight } from '../src/ui/keyboard';
 import { ModelPicker, shortModelName } from '../src/components/ModelPicker';
 import {
@@ -382,7 +388,21 @@ describe('Composer', () => {
     await ReactTestRenderer.act(async () => {
       tappable(tree, 'chat-actions').props.onPress();
     });
-    expect(onOpenActions).toHaveBeenCalled();
+    expect(onOpenActions).not.toHaveBeenCalled();
+    const request = sheetRequest();
+    if (request?.kind !== 'attachment-source') throw new Error('未打开附件面板');
+    const close = jest.fn();
+    const panel = await render(<AttachmentSourceSheet onChoose={request.onChoose} onClose={close} />);
+    await ReactTestRenderer.act(async () => {
+      tappable(panel, 'attachment-source-image').props.onPress();
+      tappable(panel, 'attachment-source-file').props.onPress();
+    });
+    expect(onOpenActions).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+    await ReactTestRenderer.act(async () => panel.unmount());
+    expect(onOpenActions).toHaveBeenCalledTimes(1);
+    closeSheet();
+    expect(onOpenActions).toHaveBeenCalledWith('image');
     // 左下角此前有两个按钮（附件 + 引用），引用那一个已按设计撤掉
     expect(
       tree.root.findAll(node => node.props.testID === 'chat-reference'),

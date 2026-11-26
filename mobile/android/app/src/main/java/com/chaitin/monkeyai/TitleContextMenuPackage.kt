@@ -172,8 +172,50 @@ class TitleContextMenuManager : ReactViewManager() {
     }
 }
 
+private class PickSourceEvent(surface: Int, tag: Int, val source: String) : Event<PickSourceEvent>(surface, tag) {
+  override fun getEventName() = "topPickSource"
+  override fun canCoalesce() = false
+  override fun getEventData() = Arguments.createMap().apply { putString("source", source) }
+}
+
+private class AttachmentMenuButton(val react: ThemedReactContext) : android.widget.Button(react) {
+  var fileLabel = ""
+  var imageLabel = ""
+  private var popup: android.widget.PopupMenu? = null
+  init {
+    background = null
+    setOnClickListener {
+      val menu = android.widget.PopupMenu(context, this)
+      popup = menu
+      menu.menu.add(0, 1, 0, fileLabel).setIcon(android.R.drawable.ic_menu_save)
+      menu.menu.add(0, 2, 1, imageLabel).setIcon(android.R.drawable.ic_menu_gallery)
+      if (android.os.Build.VERSION.SDK_INT >= 29) menu.setForceShowIcon(true)
+      var selected: String? = null
+      menu.setOnMenuItemClickListener { selected = if (it.itemId == 1) "file" else "image"; true }
+      menu.setOnDismissListener {
+        popup = null
+        selected?.let { source -> post {
+          if (isAttachedToWindow) UIManagerHelper.getEventDispatcherForReactTag(react, id)?.dispatchEvent(
+            PickSourceEvent(UIManagerHelper.getSurfaceId(this), id, source))
+        } }
+      }
+      menu.show()
+    }
+  }
+  override fun onDetachedFromWindow() { popup?.dismiss(); super.onDetachedFromWindow() }
+}
+
+private class AttachmentMenuManager : com.facebook.react.uimanager.SimpleViewManager<AttachmentMenuButton>() {
+  override fun getName() = "MonkeyAttachmentMenu"
+  override fun createViewInstance(context: ThemedReactContext) = AttachmentMenuButton(context)
+  @ReactProp(name = "fileLabel") fun fileLabel(view: AttachmentMenuButton, label: String?) { view.fileLabel = label.orEmpty() }
+  @ReactProp(name = "imageLabel") fun imageLabel(view: AttachmentMenuButton, label: String?) { view.imageLabel = label.orEmpty() }
+  override fun getExportedCustomDirectEventTypeConstants(): MutableMap<String, Any> =
+    mutableMapOf("topPickSource" to mapOf("registrationName" to "onPickSource"))
+}
+
 class TitleContextMenuPackage : ReactPackage {
   @Suppress("OVERRIDE_DEPRECATION")
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> = emptyList()
-  override fun createViewManagers(reactContext: ReactApplicationContext) = listOf(TitleContextMenuManager())
+  override fun createViewManagers(reactContext: ReactApplicationContext): List<com.facebook.react.uimanager.ViewManager<*, *>> = listOf(TitleContextMenuManager(), AttachmentMenuManager())
 }
