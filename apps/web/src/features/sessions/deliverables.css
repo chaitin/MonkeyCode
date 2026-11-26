@@ -21,16 +21,10 @@
 .deliverable-card .attachment-card-preview > svg[data-file-kind='slides'] { color: var(--color-yellow-600); }
 .deliverable-card .attachment-card-preview > svg[data-file-kind='archive'] { color: var(--color-stone-500); }
 .deliverable-card .attachment-card-preview > svg { width: 24px; height: 24px; }
-.deliverable-card .deliverable-more.attachment-card-action { width: 28px; height: 28px; border-radius: 6px; }
-.deliverable-card .deliverable-more.attachment-card-action:is(:hover, :focus-visible, [aria-expanded='true']) {
-  background-color: var(--emboss-hover, color-mix(in srgb, var(--foreground) 14%, var(--card)));
-  color: var(--foreground);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent);
-  cursor: pointer;
-}
 .deliverable { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .deliverable-card.attachment-card:hover { border-color: transparent; background: color-mix(in srgb, var(--foreground) 4%, var(--background)); box-shadow: none; }
 .dark .deliverable-card.attachment-card:hover { background: color-mix(in srgb, var(--foreground) 7%, var(--card)); }
+:root[data-theme='textured-gray'] .deliverable-card:hover { background-color: color-mix(in srgb, var(--foreground) 18%, var(--card)); }
 .deliverable-link { justify-content: flex-start; cursor: pointer; }
 .deliverable-link:disabled { cursor: default; opacity: .5; }
 .deliverable-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -47,6 +41,34 @@
 .deliverables .attachment-card-preview > svg { box-sizing: border-box; width: 100%; height: 100%; padding: 6px; border-radius: 10px; background-color: white; }
 .dark .deliverables .attachment-card-preview > svg { background-color: color-mix(in srgb, currentColor 24%, var(--card)); }
 .deliverables .deliverable-more { opacity: 1; pointer-events: auto; }
+:root .deliverable-card .deliverable-more.attachment-card-action {
+  --more-disc: white;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  /* 悬浮只显示底色，不让通用按钮过渡把小圆从左上角移到中心。 */
+  background-position: center;
+  background-size: 20px 20px;
+  background-repeat: no-repeat;
+  transition-property: color;
+}
+:root.dark .deliverable-card .deliverable-more.attachment-card-action { --more-disc: color-mix(in srgb, var(--foreground) 22%, var(--card)); }
+:root[data-theme='textured-gray'] .deliverable-card:hover .deliverable-more.attachment-card-action { --more-disc: color-mix(in srgb, var(--foreground) 33%, var(--card)); }
+:root .deliverable-card .deliverable-more.attachment-card-action:is(:hover, :focus-visible, [aria-expanded='true']) {
+  /* 只缩放圆点与底色，不移动 28px 点击区或菜单锚点。 */
+  --emboss-hover: transparent;
+  background-color: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+  background-image: radial-gradient(closest-side, var(--more-disc) 94%, transparent);
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .deliverable-card .deliverable-more[aria-expanded='true'] { animation: deliverable-more-disc-press 210ms ease-out; }
+  .deliverable-card .deliverable-more[aria-expanded='true'] > svg { animation: deliverable-more-icon-press 210ms ease-out; }
+  @keyframes deliverable-more-disc-press { 0%, 100% { background-size: 20px 20px; } 35% { background-size: 16px 16px; } }
+  @keyframes deliverable-more-icon-press { 0%, 100% { transform: scale(1); } 35% { transform: scale(.8); } }
+}
 .deliverable-menu { width: max-content; min-width: 11rem; max-width: calc(100vw - 16px); }
 @media (hover: none) { .deliverable-more { opacity: 1; pointer-events: auto; } }
 @media (prefers-reduced-motion: reduce) { .deliverable-card.attachment-card { transition: none; } }
