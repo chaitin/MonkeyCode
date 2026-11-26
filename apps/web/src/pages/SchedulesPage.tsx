@@ -39,6 +39,8 @@ import {
   nextRunText,
   runLink,
   runStatus,
+  historyStatusOptions,
+  historyStatusGroup,
   type Plan,
   type Run,
 } from '@/features/schedules/data'
@@ -354,10 +356,22 @@ export function SchedulesPage() {
     </ScheduleActionsMenu>
   )
   const matchingPlans=plans.filter(p=>(filter==='all'||filter===planStatus(p))&&(p.name+' '+p.prompt).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
-  const runQuery = q.get('keyword') ?? '', status = q.get('status') ?? '', trigger = q.get('trigger') ?? ''
+  const hasWaitingRuns = history && runs.some(r => r.status === 'waiting')
+  const statusOptions = historyStatusOptions.filter(option => option !== 'waiting' || hasWaitingRuns)
+  const requestedStatus = historyStatusGroup(q.get('status'))
+  const status = requestedStatus === 'waiting' && !hasWaitingRuns ? '' : requestedStatus
+  useEffect(() => {
+    if (!history || !data || requestedStatus !== 'waiting' || hasWaitingRuns) return
+    setQ(prev => {
+      const next = new URLSearchParams(prev)
+      next.delete('status')
+      return next
+    }, {replace:true})
+  }, [history, data, requestedStatus, hasWaitingRuns, setQ])
+  const runQuery = q.get('keyword') ?? '', trigger = q.get('trigger') ?? ''
   const needle = runQuery.trim().toLocaleLowerCase()
   const filtered = Boolean(runPlan || status || trigger || needle)
-  const visibleRuns = history ? runs.filter(r => (!status || runStatus(r) === status)
+  const visibleRuns = history ? runs.filter(r => (!status || historyStatusGroup(runStatus(r)) === status)
     && (!trigger || (r.manual ? 'manual' : 'scheduled') === trigger)
     && r.name.toLocaleLowerCase().includes(needle)) : []
   const taskNames = new Map<string,string>()
@@ -440,7 +454,7 @@ export function SchedulesPage() {
               <HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true"/><input type="search" aria-label={t('schedule.searchRuns')} placeholder={t('schedule.searchRuns')} value={runQuery} onChange={e => changeQuery({keyword:e.target.value})}/>
             </label>
             {([
-              ['status','allStatuses',status,['running','waiting','completed','failed','unknown','reviewed','runInterrupted']],
+              ['status','allStatuses',status,statusOptions],
               ['trigger','allTypes',trigger,['scheduled','manual']],
               ['plan','allTasks',runPlan ?? '',Array.from(taskNames.keys())],
             ] as const).map(([key,label,value,options]) => {

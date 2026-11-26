@@ -61,6 +61,14 @@ export function runStatus(r: Pick<Run, 'status'>) {
     default: return 'failed' // 未确认或已人工核查不等于成功。
   }
 }
+export const historyStatusOptions = ['running', 'waiting', 'completed', 'exception'] as const
+export function historyStatusGroup(status: string | null) {
+  switch (status) {
+    case 'running': case 'waiting': case 'completed': return status
+    case 'failed': case 'unknown': case 'reviewed': case 'runInterrupted': case 'exception': return 'exception'
+    default: return ''
+  }
+}
 export function useScheduleSupport() {
   return useSyncExternalStore(onConnection, supportsSchedules, supportsPlanAttachments)
 }
