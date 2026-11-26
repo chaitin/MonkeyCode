@@ -83,6 +83,9 @@ var NoFutureRun = errors.New("schedule_no_future_run")
 var customLabelColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func (s Spec) Valid() bool {
+	if s.ExpiresAt < 0 || s.ExpiresAt > 253402300799999 {
+		return false
+	}
 	if len(s.Expert) > 256 || len(s.Resources) > 16384 || len(s.MediaModels.Image) > 256 || len(s.MediaModels.Video) > 256 {
 		return false
 	}
@@ -125,7 +128,7 @@ func (s Spec) nextOccurrence() func(time.Time) time.Time {
 	loc, _ := time.LoadLocation(s.Zone)
 	if s.Rule == "once" || s.Rule == "adaptive" {
 		return func(t time.Time) time.Time {
-			if s.At > t.UnixMilli() {
+			if s.At > t.UnixMilli() && (s.ExpiresAt == 0 || s.At <= s.ExpiresAt) {
 				return time.UnixMilli(s.At)
 			}
 			return time.Time{}
@@ -187,6 +190,9 @@ func (s Spec) nextAfter(t time.Time, loc *time.Location, clock time.Time) time.T
 			}
 		}
 		if v.After(t) {
+			if s.ExpiresAt > 0 && v.UnixMilli() > s.ExpiresAt {
+				return time.Time{}
+			}
 			return v
 		}
 	}
@@ -293,6 +299,10 @@ func (s *Store) Review(id string) error {
 	return nil
 }
 func (s *Store) Save(id string, rev int, spec Spec, on bool, now time.Time) error {
+	return s.SaveWithAttachments(id, rev, spec, on, now, attachmentSource)
+}
+
+func (s *Store) SaveWithAttachments(id string, rev int, spec Spec, on bool, now time.Time, read AttachmentReader) error {
 	if _, err := uuid.Parse(id); err != nil || !spec.Valid() {
 		return errors.New("invalid_schedule")
 	}
@@ -329,7 +339,7 @@ func (s *Store) Save(id string, rev int, spec Spec, on bool, now time.Time) erro
 			return NoFutureRun
 		}
 	}
-	spec.Attachments, err = snapshotAttachments(tx, id, spec.Attachments)
+	spec.Attachments, err = snapshotAttachments(tx, id, spec.Attachments, read)
 	if err != nil {
 		return err
 	}

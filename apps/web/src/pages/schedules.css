@@ -1,11 +1,4 @@
 /* 计划视图继承当前工作台主题，不覆盖真实聊天工作区的排版。 */
-.chat-schedule-form, .chat-schedule-form label { display: grid; gap: 8px; }
-.chat-schedule-form { gap: 16px; }
-.chat-schedule-form input, .chat-schedule-form textarea {
-  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
-  background: var(--background); color: var(--foreground); font: inherit;
-}
-.chat-schedule-form button { justify-self: end; }
 .schedule-page {
   position: relative;
   height: 100%;

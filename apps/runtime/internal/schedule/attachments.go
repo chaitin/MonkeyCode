@@ -53,7 +53,34 @@ var ErrAttachment = errors.New("schedule_attachment_unavailable")
 var ErrAttachmentLimit = errors.New("schedule_attachment_limit")
 
 // Save bytes once, not once per occurrence. Runs only snapshot the immutable references.
-func snapshotAttachments(tx *sql.Tx, plan string, files []Attachment) ([]Attachment, error) {
+type AttachmentReader func(Attachment, int64) ([]byte, error)
+
+// 聊天工具没有系统文件选择器的授权。通过目录句柄打开，禁止符号链接跳出会话工作区。
+func WorkspaceAttachmentReader(cwd string) AttachmentReader {
+	return func(ref Attachment, remaining int64) ([]byte, error) {
+		path, ok := strings.CutPrefix(ref.URI, "workspace:")
+		if !ok || !filepath.IsLocal(path) || cwd == "" {
+			return nil, ErrAttachment
+		}
+		root, err := os.OpenRoot(cwd)
+		if err != nil {
+			return nil, ErrAttachment
+		}
+		defer root.Close()
+		info, err := root.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, ErrAttachment
+		}
+		f, err := root.Open(path)
+		if err != nil {
+			return nil, ErrAttachment
+		}
+		defer f.Close()
+		return readSnapshotFile(f, remaining)
+	}
+}
+
+func snapshotAttachments(tx *sql.Tx, plan string, files []Attachment, read AttachmentReader) ([]Attachment, error) {
 	if len(files) > 16 {
 		return nil, ErrAttachmentLimit
 	}
@@ -79,7 +106,7 @@ func snapshotAttachments(tx *sql.Tx, plan string, files []Attachment) ([]Attachm
 				f.Preview = makeCardPreview(f.Name, sample)
 			}
 		default:
-			content, err := attachmentSource(f, maxAttachmentBytes-total)
+			content, err := read(f, maxAttachmentBytes-total)
 			if err != nil {
 				return nil, err
 			}
@@ -115,7 +142,11 @@ func readSnapshot(path string, remaining int64) ([]byte, error) {
 		return nil, ErrAttachment
 	}
 	defer f.Close()
-	info, err = f.Stat()
+	return readSnapshotFile(f, remaining)
+}
+
+func readSnapshotFile(f *os.File, remaining int64) ([]byte, error) {
+	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, ErrAttachment
 	}

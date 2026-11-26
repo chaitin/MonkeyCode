@@ -62,9 +62,9 @@ func chatToolCatalog(adaptive bool) []scheduleTool {
 		return []scheduleTool{tool("ScheduleWakeup", "仅为本轮自动跟进续约一次（delay_seconds 为 60 至 3600），或用 stop=true 结束。", nil, map[string]string{"delay_seconds": "integer", "stop": "boolean"})}
 	}
 	return []scheduleTool{
-		tool("CronCreate", "创建固定或一次性定时任务。先读取执行设备当前时间；cron 为五段，zone 为执行时间所在的 IANA 时区。默认回到原聊天；仅用户明确要求时传 new_chat=true。原聊天的循环任务默认保留七天；用户明确要求长期重复时设 ongoing=true。以返回的 next_run_at 为准。", []string{"prompt", "cron", "zone", "recurring"}, map[string]string{"ongoing": "boolean", "prompt": "string", "name": "string", "cron": "string", "zone": "string", "recurring": "boolean", "new_chat": "boolean"}),
+		chatPlanTool("CronCreate"),
 		tool("CronList", "查询当前聊天创建的任务、ID、修订号和下次时间。", nil, nil),
-		tool("CronUpdate", "修改同一任务，带上查询到的 id 和 revision，不要删除重建。修改 cron 时同时指定 recurring。", []string{"id", "revision"}, map[string]string{"ongoing": "boolean", "id": "string", "revision": "integer", "prompt": "string", "name": "string", "cron": "string", "recurring": "boolean", "zone": "string", "enabled": "boolean"}),
+		chatPlanTool("CronUpdate"),
 		tool("CronDelete", "取消当前聊天创建的任务。使用查询到的 id 和 revision。", []string{"id", "revision"}, map[string]string{"id": "string", "revision": "integer"}),
 		tool("ScheduleWakeup", "首次检查后创建回到当前聊天的自动跟进；delay_seconds 为 60 至 3600。", []string{"prompt", "delay_seconds"}, map[string]string{"prompt": "string", "delay_seconds": "integer"}),
 	}

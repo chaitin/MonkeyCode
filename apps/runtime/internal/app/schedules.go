@@ -460,27 +460,24 @@ func (a *App) registerSchedules() {
 		if rev == 0 && (spec.OriginSession != "" || spec.RunMode != "") {
 			return nil, jsonrpc.InvalidParams("invalid_schedule_origin")
 		}
-		if !spec.Valid() {
-			return nil, jsonrpc.InvalidParams("invalid_schedule")
+		if rev > 0 && spec.OriginSession != "" && !spec.NewChat {
+			prev, e := a.schedules.Plan(id)
+			if e != nil {
+				return nil, e
+			}
+			if prev.OriginSession != spec.OriginSession || prev.Revision != rev {
+				return nil, schedule.Conflict
+			}
+			if prev.NewChat || spec.Project != prev.Project {
+				info, e := a.store.Live(prev.OriginSession)
+				if e != nil || info == nil {
+					return nil, jsonrpc.InvalidParams("session_unavailable")
+				}
+				spec.Project = info.ProjectID
+			}
 		}
-		if reason := a.scheduleModelError(spec); reason != "" {
-			if enabled || rev == 0 {
-				return nil, jsonrpc.InvalidParams(reason)
-			}
-			// 模型下线后仍可暂停原计划，但不能借暂停写入不兼容的新配置。
-			prev, err := a.schedules.Plan(id)
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, schedule.Conflict
-			}
-			if err != nil {
-				return nil, err
-			}
-			if prev.Revision != rev {
-				return nil, schedule.Conflict
-			}
-			if !prev.Enabled || !reflect.DeepEqual(prev.Spec, spec) {
-				return nil, jsonrpc.InvalidParams(reason)
-			}
+		if err := a.validateScheduleSave(id, rev, spec, enabled); err != nil {
+			return nil, err
 		}
 		err = a.schedules.Save(id, rev, spec, enabled, time.Now())
 		if errors.Is(err, schedule.ErrAttachment) || errors.Is(err, schedule.ErrAttachmentLimit) {
@@ -508,6 +505,32 @@ func (a *App) registerSchedules() {
 		}
 		return r, nil
 	})
+}
+
+func (a *App) validateScheduleSave(id string, rev int, spec schedule.Spec, enabled bool) error {
+	if !spec.Valid() {
+		return jsonrpc.InvalidParams("invalid_schedule")
+	}
+	if reason := a.scheduleModelError(spec); reason != "" {
+		if enabled || rev == 0 {
+			return jsonrpc.InvalidParams(reason)
+		}
+		// 模型下线后仍可暂停原计划，但不能借暂停写入不兼容的新配置。
+		prev, err := a.schedules.Plan(id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return schedule.Conflict
+		}
+		if err != nil {
+			return err
+		}
+		if prev.Revision != rev {
+			return schedule.Conflict
+		}
+		if !prev.Enabled || !reflect.DeepEqual(prev.Spec, spec) {
+			return jsonrpc.InvalidParams(reason)
+		}
+	}
+	return nil
 }
 
 func (a *App) availableScheduleMedia(media schedule.MediaModels) bool {

@@ -66,6 +66,9 @@ func (s Spec) intervalGrid(loc *time.Location, clock time.Time) intervalGrid {
 		y, m, d := last.AddDate(0, 0, 1).Date()
 		g.end = time.Date(y, m, d, 0, 0, 0, 0, loc).UnixMilli()
 	}
+	if s.ExpiresAt > 0 && (g.end == 0 || s.ExpiresAt+1 < g.end) {
+		g.end = s.ExpiresAt + 1
+	}
 	return g
 }
 

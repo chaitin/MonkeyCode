@@ -1,4 +1,6 @@
 export const scheduleZh = {
+  customRule:'自定义规则',
+  useOriginalSettings:'沿用原聊天的项目、模型和专家',
   once:'一次性', adaptive:'自动跟进', fromChat:'来自对话', taskInstruction:'任务指令', cronRule:'重复规则（五段 cron）', localTime:'执行时间（当前设备当地时间）',
   starters: {
     title: '试试这些定时任务',
@@ -154,6 +156,8 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  customRule:'Custom rule',
+  useOriginalSettings:'Uses the project, model and expert of the original chat',
   once:'One time', adaptive:'Adaptive follow-up', fromChat:'From chat', taskInstruction:'Task instruction', cronRule:'Repeat rule (five-field cron)', localTime:'Run time (local device time)',
   starters: {
     title: 'Try a scheduled task',
