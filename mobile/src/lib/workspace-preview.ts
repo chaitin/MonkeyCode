@@ -1,9 +1,8 @@
 /**
- * [INPUT]: 无运行时依赖，只做扩展名与大小判断。
- * [OUTPUT]: shouldUseLink()：这个文件该走 workspace/read 内联正文，还是走 link。
- * [POS]: 工作区预览的取数策略；页面按它决定发哪一次 RPC，CodeView 按同一套
- *        判据决定怎么渲染 link 目标。
- * [PROTOCOL]:
+ * [INPUT]: 依赖工作区文件路径和字节数。
+ * [OUTPUT]: 提供文件类型判断、内联大小上限、预览能力判断和大小格式化。
+ * [POS]: 工作区页面用 fetchViaLink 选择取数通道，预览组件复用相同的文件类型判断。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  *   1. 只有「常见文本格式 且 不超过 INLINE_PREVIEW_MAX_BYTES」才走 read。
  *      其余一律走 link——read 会把整个文件塞进 JSON 走 ACP 回环，图片这类
  *      二进制还会 base64 膨胀 33%，大文件足以把连接拖垮。
@@ -48,10 +47,6 @@ const TEXT_BASENAMES = new Set([
  * 在手机上逐行渲染。也远低于服务端 maxPreviewBytes（2 MiB），留出余量。
  */
 export const INLINE_PREVIEW_MAX_BYTES = 512 * 1024;
-
-export function previewFontSize(base: number): number {
-  return Math.max(10, base - 2);
-}
 
 /** 取路径最后一段，小写。 */
 function baseName(path: string): string {

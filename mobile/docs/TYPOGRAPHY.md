@@ -48,7 +48,7 @@
 - **侧栏**：设备与项目名称使用 `listTitle`，主机名叠加 `emphasis`；任务名称 `sidebarTaskTitle`，任务状态与时间 `sidebarTaskMeta`；分组用 `section`，账号邮箱 `caption`，搜索 `inputCompact`，新建任务 `label`。
 - **设置与二级页**：导航 `navigation`；设置条目、模型名和账号名 `listTitle`；分组与字段标签 `section`；帮助说明 `description`；表单输入 `inputSingleLine`；保存与取消 `label`。
 - **设备与模型 sheet**：标题 `title`；说明 `description`；分组 `section`；名称 `listTitle`；状态、数量与来源 `caption`。
-- **工作区**：导航 `navigation`；文件名 `listTitle`；路径与代码 `code`；元信息 `caption`；终端使用等宽角色。
+- **工作区**：导航 `navigation`；文件名 `listTitle`；路径与代码 `code`；元信息 `caption`；终端使用等宽角色。文件预览和差异视图通过 `workspacePreviewTypography` 共用默认字号。调整文件预览字号时，正文与行号保持相同的行高。
 - **账号、登录与引导**：主标题 `display`；弹层标题 `title`；账号行 `listTitle`；说明 `description`；状态 `caption`；操作 `label`。
 
 `pairingCode`：扫码登录时供电脑端核对的短码，30/38、等宽字重 600、字距 2；随应用显示比例与系统字体缩放。

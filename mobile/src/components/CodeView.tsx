@@ -1,9 +1,8 @@
 /**
- * [INPUT]: 依赖 api/workspace 的读取结果、主题 token。
- * [OUTPUT]: 代码预览：等宽逐行 + 行号列 + 按扩展名着色；图片走 Image；不可预览按原因出中文。
- * [POS]: 工作区「文件」段的下半部分；文件内容由页面拉取后传进来。
- * [PROTOCOL]: kind 只有 text / markdown / html 走源码渲染——本阶段不执行 HTML；
- *             image 用服务端给的 imageUrl；unavailable 只看 reason。
+ * [INPUT]: 读取工作区文件结果，使用共享预览排版、语法高亮和远程图片组件。
+ * [OUTPUT]: 提供 CodeView、预览副标题及状态文案，支持文本调字号、换行和图片缩放。
+ * [POS]: 工作区文件预览面板的内容区，页面负责取数，HTML 按源码显示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import React, { useMemo, useState } from 'react';
@@ -22,6 +21,7 @@ import type { WorkspaceRead } from '../api/workspace';
 import { baseName } from '../api/workspace';
 import { languageOfPath, type CodeLine } from '../lib/highlight';
 import { type Theme } from '../ui/theme';
+import { workspacePreviewTypography } from '../ui/typography';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { syntaxColors, tokenSpans, useCodeLines } from './SyntaxText';
 import { PreviewImageZoom } from './PreviewImageZoom';
@@ -29,7 +29,6 @@ import { SheetHeader } from './SheetContent';
 import { t } from '../i18n';
 import {
   formatBytes,
-  previewFontSize,
   isImagePath,
 } from '../lib/workspace-preview';
 
@@ -203,15 +202,14 @@ function CodeLines({
   const lines = splitCodeLines(content);
   const highlighted = useCodeLines(content, languageOfPath(path));
   const colors = useMemo(() => syntaxColors(theme), [theme]);
-  const base = theme.typography.code.fontSize;
-  const [size, setSize] = useState(previewFontSize(base));
+  const [selectedSize, setSize] = useState<number>();
+  const { code, gutter } = workspacePreviewTypography(theme.typography, selectedSize);
+  const size = code.fontSize;
   const [wrap, setWrap] = useState(false);
   const resize = (value: number) => setSize(Math.max(10, Math.min(32, Math.round(value))));
   const pinch = Gesture.Pinch().runOnJS(true).onEnd((event, success) => {
     if (success) resize(size * event.scale);
   });
-  const lineHeight = Math.round(theme.typography.code.lineHeight * size / base);
-  const gutterSize = Math.round(theme.typography.codeGutter.fontSize * size / base);
 
   if (lines.length === 0) {
     return (
@@ -223,10 +221,10 @@ function CodeLines({
 
   const rows = lines.map((line, index) => (
     <View key={index} style={styles.line}>
-      <Text style={[styles.lineNo, { fontSize: gutterSize, lineHeight }]}>
+      <Text style={[styles.lineNo, gutter]}>
         {String(index + 1).padStart(String(lines.length).length, ' ')}
       </Text>
-      <Text style={[styles.codeText, wrap && styles.wrappedText, { fontSize: size, lineHeight }]}>
+      <Text style={[styles.codeText, code, wrap && styles.wrappedText]}>
         {rowChildren(line, highlighted?.[index], colors, index)}
       </Text>
     </View>
@@ -330,12 +328,10 @@ const makeStyles = (theme: Theme) =>
     lineNo: {
       textAlign: 'right',
       paddingRight: 6,
-      ...theme.typography.codeGutter,
       color: theme.color.textFaint,
     },
     codeText: {
       paddingRight: theme.space.gap,
-      ...theme.typography.code,
       color: theme.color.textSecondary,
     },
   });

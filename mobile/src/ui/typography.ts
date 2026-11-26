@@ -1,8 +1,8 @@
 /**
- * [INPUT]: React Native text types and the app's display scale.
- * [OUTPUT]: Complete, semantic text styles shared by every mobile screen.
- * [POS]: The only source of product font size, weight, line height and tracking.
- * [PROTOCOL]: Classify by purpose; document new roles in docs/TYPOGRAPHY.md.
+ * [INPUT]: 依赖 React Native 平台字体、显示比例和工作区预览选定的字号。
+ * [OUTPUT]: 提供移动端语义文字样式，以及随预览字号缩放的代码、标题和行号样式。
+ * [POS]: 移动端排版的统一入口，角色定义见 docs/TYPOGRAPHY.md。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Platform, type TextStyle } from 'react-native';
 import { MIN_FONT_SIZE } from './scale';
@@ -101,5 +101,16 @@ export function createTypography(scale: number) {
 }
 
 export type Typography = ReturnType<typeof createTypography>;
+
+export function workspacePreviewTypography(roles: Typography, size = Math.max(10, roles.code.fontSize - 2)) {
+  const scale = size / roles.code.fontSize;
+  const lineHeight = Math.round(roles.code.lineHeight * scale);
+  return {
+    code: { ...roles.code, fontSize: size, lineHeight },
+    caption: { ...roles.codeCaption, fontSize: size, lineHeight },
+    gutter: { ...roles.codeGutter, fontSize: Math.round(roles.codeGutter.fontSize * scale), lineHeight },
+  };
+}
+
 export type TextRole = keyof Typography;
 export const typography = createTypography(1);

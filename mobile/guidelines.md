@@ -47,6 +47,7 @@ Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页�
 - `src/ui/Icon.tsx`：通用操作图标统一使用 Lucide React Native，逐个导入公开 `icons/*` 模块，避免 Metro 打入整库；颜色读取当前主题、尺寸跟随应用显示比例，保持原有热区和无障碍标签。HeroUI 搜索、清空和列表箭头通过子组件插槽复用同一入口；设备与模型品牌图标独立保留，不再注册图标字体。
 - `src/lib/model-brand.ts`：模型图标只匹配上游型号；Kimi 除 kimi／moonshot 外识别独立的 K2.x／K3.x（大小写不敏感），保留其他品牌规则顺序与首字母兜底。`scripts/generate-model-icons.mjs` 对 Kimi 的白色源字标单独生成浅色主题黑色 K 并保留蓝点，深色版保持白色剪影；`--brand kimi` 可单独重生成，不能将白色字标直接用于浅色背景。
 - `src/ui/typography.ts`：所有界面文字按语义角色绑定字号、行高、字重和字距，分类见 [文字规范](docs/TYPOGRAPHY.md)；ESLint 禁止组件独立覆写文字刻度。随头像尺寸变化的首字母和模型图标占位首字为装饰例外。
+- `src/components/CodeView.tsx` 和 `DiffView.tsx` 共用工作区预览排版。文件预览可调字号，差异视图沿用预览默认字号；正文和行号同步缩放。
 - 对话的 `message*` 角色使用原字号的 95% 与原行高的 104%，正文 400、正文粗体与一级标题 700、其余标题 600，段落额外留白，列表项采用紧凑的 4pt 间距（随应用显示比例缩放）；侧栏 `sidebarTask*` 保持 90%。不修改输入、导航或应用整体显示比例；Markdown 表格的可见内容与隐藏测量层使用同一 `messageTable` 角色。
 - `src/ui/theme.ts`、`palettes.ts`：文字角色随显示比例派生；紧凑布局减少内容留白，侧栏淡主题色与纯白/纯黑搜索底色使用独立 token。选中块相对卡片保留明确色差，深色通用次级／三级按钮使用更亮的卡片按下色作底，避免与卡片混在一起。
 - `src/components/ScreenHeader.tsx`：任务列表入口的角标统一在图标右上角，两种状态互斥——有待确认时是闪烁的红色圆点（减少动态效果时保持常亮，周期 1.4s），只有未读时是静止的绿色圆点（`success`）；两者同时成立时红点优先。
