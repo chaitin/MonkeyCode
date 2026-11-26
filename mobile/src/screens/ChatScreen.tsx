@@ -102,7 +102,7 @@ import {
 import { t } from '../i18n';
 import { errorTextOf } from '../lib/error-text';
 import { relativeFromMs } from '../lib/time';
-import { chatTranscript } from '../lib/chat-transcript';
+import { chatTranscript, recentTurnStart } from '../lib/chat-transcript';
 import { haptic } from '../lib/haptics';
 import { useChatScroll } from '../ui/use-chat-scroll';
 import { fileTransferSupported } from '../native/file-transfer';
@@ -133,6 +133,7 @@ import { uploadErrorCode } from '../api/uploads';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
+import { ChatCountContext, ChatCountObserver } from '../ui/chat-count-toast';
 import { showWorkspaceRow } from '../lib/chat-status';
 import type { ChatMessage, SessionStatus } from '../types';
 
@@ -140,6 +141,12 @@ import type { ChatMessage, SessionStatus } from '../types';
 const MessageCell: NonNullable<
   FlatListProps<ChatMessage>['CellRendererComponent']
 > = ({ children, style, onLayout, onFocusCapture, index, cellKey }) => {
+  const counts = useContext(ChatCountContext);
+  useLayoutEffect(() => {
+    if (!counts) return;
+    counts.cell(cellKey, index);
+    return () => counts.cell(cellKey);
+  }, [counts, cellKey, index]);
   const disclosure = useProcessDisclosure();
   useLayoutEffect(
     () => () => disclosure?.forgetLayout(cellKey),
@@ -443,7 +450,7 @@ export function ChatScreen({
     只在列表内容不满一屏时起作用：内容超出一屏后两者完全一样，
     滚动与「跟随新消息」照旧。
   */
-  const { chatAlignTop, messageAnchorBubble } = useUI();
+  const { chatAlignTop, messageAnchorBubble, chatDebug } = useUI();
   const { width: viewportWidth } = useWindowDimensions();
   const attention = useTaskAttention(machineId);
   /*
@@ -507,6 +514,7 @@ export function ChatScreen({
     awayFromBottom,
     scrollingByTouch,
     scrollGeometry,
+    auditScroll,
     cancelFrame,
     scrollToBottom,
     stopFollowing,
@@ -514,7 +522,7 @@ export function ChatScreen({
     onScroll,
     onViewport,
     onContent,
-  } = useChatScroll(taskScope, active && !deferTaskContent, listRef);
+  } = useChatScroll(taskScope, active && !deferTaskContent, listRef, chatDebug);
   // 根容器只让键盘；输入卡片自己让出系统导航区，内容才能铺到屏幕底。
   const barInset = useComposerBottomInset();
   const [composerHeight, setComposerHeight] = useState(barInset + 64);
@@ -548,7 +556,7 @@ export function ChatScreen({
     status,
     loading,
     loadingOlder,
-    hasOlder,
+    hasOlder: hasRemoteOlder,
     error,
     sending,
     queued,
@@ -589,7 +597,36 @@ export function ChatScreen({
     selectMode,
   } = useChat(machineId, sessionId, cwd);
   // Rendering, disclosure IDs and scroll targets share the same projected rows.
-  const messages = useMemo(() => chatTranscript(sourceMessages), [sourceMessages]);
+  const transcript = useMemo(() => chatTranscript(sourceMessages), [sourceMessages]);
+  const manualHistory = !!chatDebug?.disableVirtualScroll;
+  // 固定最早的消息 ID，而不是每次重新截取末五轮；新回复不能挤走已读的行。
+  const [boundary, setBoundary] = useState<{ scope: string; first: string | null }>();
+  const start = useMemo(() => {
+    if (!manualHistory) return 0;
+    if (boundary?.scope === taskScope) {
+      if (boundary.first === null) return 0;
+      const i = transcript.findIndex(m => m.id === boundary.first);
+      if (i >= 0) return i;
+    }
+    return recentTurnStart(transcript);
+  }, [manualHistory, boundary, taskScope, transcript]);
+  useLayoutEffect(() => {
+    if (!manualHistory) { if (boundary) setBoundary(undefined); return; }
+    if (!transcript[start] || (boundary?.scope === taskScope && (boundary.first === null || boundary.first === transcript[start].id))) return;
+    setBoundary({ scope: taskScope, first: transcript[start].id });
+  }, [manualHistory, taskScope, start, transcript, boundary]);
+  const messages = useMemo(() => start ? transcript.slice(start) : transcript, [start, transcript]);
+  const hasOlder = start > 0 || hasRemoteOlder;
+  const countEnabled = active && !deferTaskContent && initialBottomReady && (chatDebug?.countToast || chatDebug?.logging);
+  const counts = useMemo(() => countEnabled ? new ChatCountObserver(!!chatDebug?.countToast, chatDebug?.logging ? auditScroll : undefined) : null,
+    [countEnabled, taskScope, chatDebug?.countToast, chatDebug?.logging, auditScroll]);
+  const countRef = useRef(counts);
+  countRef.current = counts;
+  const viewAnchor = useCallback<NonNullable<FlatListProps<ChatMessage>['onViewableItemsChanged']>>(({viewableItems}) => {
+    if (countRef.current) countRef.current.anchor = viewableItems[0]?.key;
+  }, []);
+  useLayoutEffect(() => () => counts?.dispose(), [counts]);
+  useEffect(() => { counts?.data(messages); }, [counts, messages]);
   const headerHeight =
     theme.navHeight +
     chatMetadataHeight(
@@ -895,13 +932,14 @@ export function ChatScreen({
       previousFirst !== firstMessageId.current &&
       messages.some(message => message.id === previousFirst)
     ) {
+      auditScroll('history-prepend', { messageCount: count, anchorEnabled: chatDebug?.history !== false });
       cancelFrame();
       return;
     }
     if (initial || stickToBottom.current) {
       scrollToBottom(false, 'messages');
     }
-  }, [messages, scrollToBottom, cancelFrame, stickToBottom]);
+  }, [messages, scrollToBottom, cancelFrame, stickToBottom, auditScroll, chatDebug?.history]);
 
   /**
    * 流式内容不会改变消息条数，只会让最后一条变长。
@@ -935,6 +973,7 @@ export function ChatScreen({
   useEffect(() => {
     if (!active || !interactionIdentity) return;
     Keyboard.dismiss();
+    if (chatDebug?.interaction === false) return;
     stickToBottom.current = true;
     scrollToBottom(true, 'interaction');
   }, [active, interactionIdentity, scrollToBottom, stickToBottom]);
@@ -1254,7 +1293,6 @@ export function ChatScreen({
       sessionId, toolCallId, _meta: {reading: 'detail'},
     }, signal);
   }, [machineId, sessionId]);
-
   const renderItem = useCallback(
     ({ item, index }: { item: ChatMessage; index: number }) =>
       item.role === 'user' ? (
@@ -1340,6 +1378,7 @@ export function ChatScreen({
   );
   const { collapseAndJump, onScrollToIndexFailed, cancelJump } = useProcessJump(
     {
+      auditScroll,
       disclosure,
       list: listRef,
       messages,
@@ -1384,14 +1423,20 @@ export function ChatScreen({
     if (offset === null) return;
     cancelJump();
     stopFollowing();
+    auditScroll('user-anchor', { targetOffset: offset, animated: true });
     listRef.current?.scrollToOffset({ offset, animated: true });
-  }, [cancelJump, listRef, stopFollowing, topUserTargetOffset]);
+  }, [auditScroll, cancelJump, listRef, stopFollowing, topUserTargetOffset]);
   const loadMoreHistory = useCallback(() => {
     if (!hasOlder || loadingOlder) return;
     cancelJump();
     stopFollowing();
+    if (manualHistory && start > 0) {
+      setBoundary({ scope: taskScope, first: transcript[recentTurnStart(transcript, start)].id });
+      return;
+    }
+    if (manualHistory) setBoundary({ scope: taskScope, first: null });
     loadOlder().catch(() => undefined);
-  }, [hasOlder, loadingOlder, loadOlder, stopFollowing, cancelJump]);
+  }, [hasOlder, loadingOlder, loadOlder, stopFollowing, cancelJump, manualHistory, start, transcript, taskScope]);
   useLayoutEffect(
     () =>
       disclosure.subscribeManual(() => {
@@ -1538,7 +1583,10 @@ export function ChatScreen({
 
               {showList ? (
                 <>
+                <ChatCountContext.Provider value={counts}>
                 <FlatList
+                  key={manualHistory ? 'retained' : 'windowed'}
+                  onViewableItemsChanged={viewAnchor}
                   ref={listRef}
                   testID="chat-messages"
                   data={messages}
@@ -1548,13 +1596,15 @@ export function ChatScreen({
                     只挂当前窗口附近的消息：默认 windowSize=21（上下各 10 屏）
                     对变高消息太宽，长会话会一次创建大量 cell。
                   */
-                  initialNumToRender={8}
-                  maxToRenderPerBatch={8}
+                  disableVirtualization={manualHistory}
+                  removeClippedSubviews={manualHistory ? false : undefined}
+                  initialNumToRender={manualHistory ? Math.max(1, messages.length) : 8}
+                  maxToRenderPerBatch={manualHistory ? Math.max(1, messages.length) : 8}
                   updateCellsBatchingPeriod={50}
                   windowSize={7}
                   onStartReachedThreshold={0.5}
                   onStartReached={() => {
-                    if (!autoLoadOlderRef.current || !nearStartRef.current)
+                    if (manualHistory || !autoLoadOlderRef.current || !nearStartRef.current)
                       return;
                     // 一次只补一页；翻页后 offset 仍贴顶，等用户离开顶部再重新武装。
                     autoLoadOlderRef.current = false;
@@ -1583,14 +1633,14 @@ export function ChatScreen({
                         }
                         icon="chevron-up"
                         loading={loadingOlder}
-                        disabled={disconnected || connecting}
+                        disabled={start === 0 && (disconnected || connecting)}
                         onPress={loadMoreHistory}
                       />
                     ) : null
                   }
                   onScrollToIndexFailed={onScrollToIndexFailed}
                   maintainVisibleContentPosition={
-                    bulkClosing ? undefined : VISIBLE_MESSAGE_POSITION
+                    bulkClosing || chatDebug?.history === false ? undefined : VISIBLE_MESSAGE_POSITION
                   }
                   style={[styles.list, !initialBottomReady && styles.listHidden]}
                   contentContainerStyle={[
@@ -1677,6 +1727,7 @@ export function ChatScreen({
                     if (!initialBottomReady) settleInitialBottom();
                   }}
                 />
+                </ChatCountContext.Provider>
                 {!initialBottomReady ? (
                   <View
                     testID="chat-initial-bottom-loading"

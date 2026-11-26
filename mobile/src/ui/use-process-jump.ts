@@ -14,6 +14,7 @@ import {
 import { useMotionReduced } from './motion';
 
 interface Props {
+  auditScroll?(source: string, extra: Record<string, unknown>): void;
   disclosure: ProcessDisclosure;
   list: RefObject<FlatList<ChatMessage> | null>;
   messages: ChatMessage[];
@@ -29,6 +30,7 @@ interface Props {
 }
 
 export function useProcessJump({
+  auditScroll,
   disclosure,
   list,
   messages,
@@ -69,6 +71,10 @@ export function useProcessJump({
   const frame = useRef<number | null>(null);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attempt = useRef<() => void>(() => {});
+  const jumpOffset = useCallback((phase: string, offset: number) => {
+    auditScroll?.('process-' + phase, { targetOffset: offset, animated: false });
+    list.current?.scrollToOffset({ offset, animated: false });
+  }, [auditScroll, list]);
   const clear = useCallback(() => {
     if (frame.current !== null) return;
     if (retry.current !== null) clearTimeout(retry.current);
@@ -102,17 +108,14 @@ export function useProcessJump({
       }
       // A virtualized target may be outside the measured window. First bring its
       // neighborhood into view, then retry when its native cell has been measured.
-      list.current?.scrollToOffset({
-        offset: Math.max(
+      jumpOffset('estimate', Math.max(
           0,
           info.averageItemLength * info.index - current.current.viewOffset,
-        ),
-        animated: false,
-      });
+        ));
       if (retry.current !== null) clearTimeout(retry.current);
       retry.current = setTimeout(schedule, 100);
     },
-    [finish, list, schedule],
+    [finish, jumpOffset, schedule],
   );
 
   attempt.current = () => {
@@ -147,7 +150,7 @@ export function useProcessJump({
           ),
         );
         if (Math.abs(geometry.offset - to) > 2) {
-          list.current.scrollToOffset({ offset: to, animated: false });
+          jumpOffset('settle', to);
         }
         // 检查撤掉临时高度后的真实坐标和原生落点，而不是动画到时就认定定位完成。
         const elapsed = Date.now() - target.startedAt;
@@ -162,7 +165,7 @@ export function useProcessJump({
       }
       const to = Math.max(0, layout.y - current.current.viewOffset);
       if (current.current.reduced || target.fromOffset === undefined) {
-        list.current.scrollToOffset({ offset: to, animated: false });
+        jumpOffset('direct', to);
         target.settlingAt = Date.now();
         disclosure.finishBulkClose();
         schedule();
@@ -187,10 +190,7 @@ export function useProcessJump({
           latestLayout?.index === index
             ? Math.max(0, latestLayout.y - current.current.viewOffset)
             : to;
-        list.current?.scrollToOffset({
-          offset: from + (latestTo - from) * progress,
-          animated: false,
-        });
+        jumpOffset('animate', from + (latestTo - from) * progress);
         if (progress >= 1) {
           target.animating = false;
           target.settlingAt = Date.now();
@@ -202,6 +202,7 @@ export function useProcessJump({
       return;
     }
     target.failed = false;
+    auditScroll?.('process-index', { index, viewOffset: current.current.viewOffset, viewPosition: 0, animated: false });
     list.current.scrollToIndex({
       index,
       viewPosition: 0,

@@ -13,6 +13,16 @@ import type {
 } from 'react-native';
 import type { ChatMessage } from '../types';
 import { scheduleScrollFrame } from '../lib/scroll-frame';
+import { CHAT_DEBUG_DEFAULTS } from '../store/ui';
+
+export function allowsBottomScroll(source: string, flags: typeof CHAT_DEBUG_DEFAULTS) {
+  switch (source) {
+    case 'viewport': case 'content': return flags.geometry;
+    case 'resume': case 'messages': case 'initial-bottom': case 'tail-length': return flags.lifecycle;
+    case 'interaction': return flags.interaction;
+    default: return true; // 显式回底不受自动跟随实验影响。
+  }
+}
 
 let auditEnabled = false;
 /** 调试器按需开启，避免日常开发中高频日志反过来阻塞流式排版。 */
@@ -24,7 +34,10 @@ export function useChatScroll(
   scope: string,
   active: boolean,
   list: RefObject<FlatList<ChatMessage> | null>,
+  flags = CHAT_DEBUG_DEFAULTS,
 ) {
+  const options = useRef(flags);
+  options.current = flags;
   const stickToBottom = useRef(true);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const scrollingByTouch = useRef(false);
@@ -39,11 +52,9 @@ export function useChatScroll(
   const auditAt = useRef(0);
   const request = useRef({ animated: false, source: 'initial' });
   const auditScroll = useCallback((source: string, extra = {}) => {
-    if (!__DEV__ || !auditEnabled) return;
+    if (!options.current.logging && !(__DEV__ && auditEnabled)) return;
     const geometry = scrollGeometry.current;
-    console.info(
-      '[ChatScrollAudit]',
-      JSON.stringify({
+    const record = '[ChatScrollAudit] ' + JSON.stringify({
         at: Date.now(),
         source,
         ...geometry,
@@ -53,8 +64,12 @@ export function useChatScroll(
         touching: scrollingByTouch.current,
         active: enabled.current,
         ...extra,
-      }),
-    );
+      });
+    const nativeLog = (globalThis as typeof globalThis & {
+      nativeLoggingHook?: (message: string, level: number) => void;
+    }).nativeLoggingHook;
+    if (nativeLog) nativeLog(record, 1);
+    else console.info(record);
   }, []);
   const cancelFrame = useCallback(() => {
     if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
@@ -72,6 +87,7 @@ export function useChatScroll(
   }, []);
   const scrollToBottom = useCallback(
     (animated: boolean, source = 'explicit') => {
+      if (!allowsBottomScroll(source, options.current)) return;
       if (!enabled.current || !stickToBottom.current) return;
       request.current = { animated, source };
       auditScroll('request', { sourceOfRequest: source, animated });
@@ -79,7 +95,10 @@ export function useChatScroll(
         if (!enabled.current || !stickToBottom.current) return;
         const { contentHeight, viewportHeight } = scrollGeometry.current;
         const latest = request.current;
+        if (!allowsBottomScroll(latest.source, options.current)) return;
         auditScroll('command', {
+          method: contentHeight > 0 && viewportHeight > 0 ? 'scrollToOffset' : 'scrollToEnd',
+          targetOffset: contentHeight > 0 && viewportHeight > 0 ? Math.max(0, contentHeight - viewportHeight) : null,
           sourceOfRequest: latest.source,
           animated: latest.animated,
         });
@@ -151,6 +170,7 @@ export function useChatScroll(
     [auditScroll, scrollToBottom, updateBottomControl],
   );
   return {
+    auditScroll,
     awayFromBottom: active && awayFromBottom,
     stickToBottom,
     scrollingByTouch,

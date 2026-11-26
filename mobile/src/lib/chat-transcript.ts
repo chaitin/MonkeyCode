@@ -5,6 +5,15 @@
  */
 import type { ChatMessage, MessagePart } from '../types';
 
+/** 一轮从用户消息开始；工具、附件和多段助手回复不另算一轮。 */
+export function recentTurnStart(rows: readonly ChatMessage[], end = rows.length): number {
+  let turns = 0;
+  for (let i = end - 1; i >= 0; i--) {
+    if (rows[i].role === 'user' && ++turns === 5) return i;
+  }
+  return 0;
+}
+
 function visibleParts(parts: MessagePart[]): MessagePart[] {
   return parts.filter(
     part =>
