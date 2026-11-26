@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarUserMenu、名称表单、搜索弹窗与设备快捷菜单、设置入口和壳层传入的宽度保存回调。
  * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口使用消息气泡加号图标，仅展示图标与名称，沿用上一个对话所属项目，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示，行尾自身悬停或聚焦时原位显示三点，点击展开设备列表；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，右键与三个点菜单互斥，不随鼠标移动收起，关闭沿用共享菜单交互；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、项目标题的圆形三点与右侧创建菜单、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
+ * 远程连接下方的知识库入口直接打开知识库管理列表。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * 历史任务按可见区域挂载，跨组共享本次导航的定位请求，归档不追滚；项目开合不重算会话分组与排序，短列表保留开合动画。
- * 桌面收起时 Logo 下只放搜索和新建，按钮提示附当前绑定的快捷键；空白处悬停预览完整侧栏，与顶栏共用预览状态，不改变固定开合偏好。
+ * 桌面收起时保留搜索和新建，其下依次是远程连接、知识库和受支持的定时任务；空白处悬停预览完整侧栏，不改变固定开合偏好。
  * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。项目与归档文件夹共用 15px 开合图标，收起时使用闭合轮廓，展开时使用前盖向右斜开的轮廓，不额外显示展开箭头。归档入口使用同尺寸的新版圆角归档箱，展开时仅盖子向上掀开，箱体保持不动。
  * [POS]: 工作台侧栏组合层；调宽手柄通过 rail 插槽挂在内容裁切层外，位于侧栏与主区间隙。品牌、账号卡片与名称表单由子组件承担，搜索在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -26,6 +27,7 @@ import {
   Folder02Icon,
   FolderAddIcon,
   FolderOpenIcon,
+  LibraryIcon,
   MessageAdd02Icon,
   MoreHorizontalIcon,
   NoteEditIcon,
@@ -468,9 +470,24 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
             <HugeiconsIcon icon={MessageAdd02Icon} size={17} strokeWidth={1.65} />
           </button>
         </IconButtonTip>
+        <IconButtonTip label={t('nav.remoteConnection')}>
+          <button type="button" aria-label={t('nav.remoteConnection')} aria-haspopup="dialog" onClick={() => openSettings('devices')}>
+            <HugeiconsIcon icon={ComputerIcon} size={17} strokeWidth={1.65} />
+          </button>
+        </IconButtonTip>
+        <IconButtonTip label={t('settings.sections.knowledgeBases')}>
+          <button type="button" aria-label={t('settings.sections.knowledgeBases')} aria-haspopup="dialog" onClick={() => openSettings('knowledgeBases')}>
+            <HugeiconsIcon icon={LibraryIcon} size={17} strokeWidth={1.65} />
+          </button>
+        </IconButtonTip>
+        {showSchedules && <IconButtonTip label={t('schedule.title')}>
+          <button type="button" aria-label={t('schedule.title')} aria-current={schedulesPage ? 'page' : undefined} onClick={() => navigate('/schedules')}>
+            <HugeiconsIcon icon={Clock01Icon} size={17} strokeWidth={1.65} />
+          </button>
+        </IconButtonTip>}
       </nav>
 
-      {/* 新建会话与远程连接固定在列表上方，不跟着会话列表滚走 */}
+      {/* 快捷入口固定在列表上方，不跟着会话列表滚走 */}
       <SidebarGroup className="sidebar-section sidebar-navigation">
         <SidebarGroupContent>
           <SidebarMenu>
@@ -486,6 +503,12 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
                 <span className="sidebar-remote-label">{t('nav.remoteConnection')}</span>
               </SidebarMenuButton>
               <RemoteDeviceMark platform={devicePlatform} />
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton className="sidebar-compose" aria-haspopup="dialog" onClick={() => openSettings('knowledgeBases')}>
+                <HugeiconsIcon icon={LibraryIcon} size={16} strokeWidth={1.6} />
+                <span>{t('settings.sections.knowledgeBases')}</span>
+              </SidebarMenuButton>
             </SidebarMenuItem>
             {showSchedules && <SidebarMenuItem><SidebarMenuButton className="sidebar-compose" isActive={schedulesPage} onClick={()=>navigate('/schedules')}>
               <HugeiconsIcon icon={Clock01Icon} size={16} strokeWidth={1.6}/><span>{t('schedule.title')}</span>
