@@ -71,6 +71,9 @@
     --rail-selected: #f2f2f2;
     --rail-on-selected: #202020;
   }
+  :root[data-theme='century-blue']:not([data-custom-background]) .app-shell {
+    --frame-base: var(--emboss-surface);
+  }
   :root:not([data-custom-background]) .app-shell {
     background: var(--frame-base);
   }
