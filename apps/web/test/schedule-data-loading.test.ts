@@ -10,6 +10,7 @@ test('慢读取不被轮询或获焦作废，换页和写入后不会显示旧�
   t.after(async () => { await act(async () => root.unmount()); dom.close() })
   Object.defineProperty(document, 'hidden', { value: false, configurable: true })
   let poll!: () => void
+  let changed!: () => void
   Object.defineProperty(window, 'setInterval', { configurable: true, value: (fn: () => void) => { poll = fn; return 1 } })
   const requests: { method: string; params: unknown; finish: (data: object[]) => void; fail: () => void }[] = []
   const request = (name: string, params: unknown) => new Promise<object[]>((finish, fail) => {
@@ -17,6 +18,7 @@ test('慢读取不被轮询或获焦作废，换页和写入后不会显示旧�
   })
   const loader = createSourceLoader({ '@/services/acp': {
     connect: async () => ({ request }), supportsSchedules: () => true, onConnection: () => () => {},
+    onSchedulesChanged: (listener:()=>void) => {changed=listener;return ()=>{}},
   } })
   const { useScheduleData } = loader.load(loader.source('features/schedules/data.ts'))
   let refresh!: () => Promise<void>
@@ -48,7 +50,7 @@ test('慢读取不被轮询或获焦作废，换页和写入后不会显示旧�
   assert.doesNotMatch(visible(), /上周/)
 
   await render({kind:'cards'})
-  await act(async () => { void refresh() }) // 手动保存后，以写入之后发出的读请求为准。
+  await act(async () => { changed() }) // 对话保存后的通知必须覆盖进行中的旧查询。
   await tick()
   assert.deepEqual(methods().slice(5), ['list','list'])
   await act(async () => requests[6]!.finish([{name:'已改名'}]))

@@ -35,6 +35,7 @@ import (
 const NewSessionPreparationMs = 120_000
 
 type pendingStamp struct {
+	adaptive     bool
 	unattended   bool
 	identity     string
 	language     string
@@ -61,22 +62,23 @@ type Configuration struct {
 
 // resourcesDeps 是协调器从管理器拿的依赖。
 type resourcesDeps struct {
-	knowledge   *knowledge.Gateway
-	engine      *engine.OhMyAgent
-	library     *Library
-	local       *store.LocalConfig
-	profileDir  string
-	closing     func() bool
-	current     func(s *LiveSession) bool
-	find        func(sessionID string) *LiveSession
-	active      func() []*LiveSession
-	writeState  func(s *LiveSession, patch store.StatePatch) error
-	reportTools func(s *LiveSession)
-	broadcast   func(method string, params any)
-	log         func(line string)
-	apiKey      func() string
-	identity    func() string
-	language    func(string) string
+	scheduleTools func(string, bool) *engine.MCPServer
+	knowledge     *knowledge.Gateway
+	engine        *engine.OhMyAgent
+	library       *Library
+	local         *store.LocalConfig
+	profileDir    string
+	closing       func() bool
+	current       func(s *LiveSession) bool
+	find          func(sessionID string) *LiveSession
+	active        func() []*LiveSession
+	writeState    func(s *LiveSession, patch store.StatePatch) error
+	reportTools   func(s *LiveSession)
+	broadcast     func(method string, params any)
+	log           func(line string)
+	apiKey        func() string
+	identity      func() string
+	language      func(string) string
 	// capabilities 把在线能力装进配置；supportsImages 是会话当前模型能否看图（锁内调用）
 	capabilities   *Capabilities
 	supportsImages func(s *LiveSession) bool
@@ -198,6 +200,14 @@ func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.Re
 	}
 	if scope.unattended {
 		applyScheduledPolicy(config, r.deps.profileDir)
+		if scope.adaptive {
+			config.Rules[len(config.Rules)-1] = scheduledTextRef(r.deps.profileDir, adaptiveRule)
+		}
+	}
+	if r.deps.scheduleTools != nil && scope.ID != "" && !scope.NamedOnly && (!scope.unattended || scope.adaptive) {
+		if server := r.deps.scheduleTools(scope.ID, scope.adaptive); server != nil {
+			config.MCPConfig.Servers = append(config.MCPConfig.Servers, *server)
+		}
 	}
 	return config
 }
@@ -651,14 +661,15 @@ func (r *Resources) configurationStamp(s *LiveSession) string {
 	if r.deps.capabilities != nil {
 		summary = r.deps.capabilities.Summary()
 	}
-	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.identity, stamp.language, stamp.unattended})
+	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.identity, stamp.language, stamp.unattended, stamp.adaptive})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
 func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
 	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().CurrentRevision()}
-	stamp.unattended = ScopeOf(s).unattended
+	scope := ScopeOf(s)
+	stamp.unattended, stamp.adaptive = scope.unattended, scope.adaptive
 	stamp.identity = r.identity()
 	stamp.language = r.language(s.stored.ID)
 	if r.deps.capabilities != nil {

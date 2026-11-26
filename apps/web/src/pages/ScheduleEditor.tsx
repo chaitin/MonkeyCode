@@ -31,10 +31,15 @@ import { scheduleRequest, scheduleWriteError, dateText, type Plan } from '@/feat
 import { isCustomLabelColor, presetLabelColors } from '@/features/schedules/label-color'
 import { ColorField } from '@/shared/ui/ColorField'
 import { ruleText } from '@/features/schedules/rule-text'
+import { ChatScheduleEditor } from './ChatScheduleEditor'
 
 const labelColors = ['', ...presetLabelColors] as const
 
-export function ScheduleEditor({
+export function ScheduleEditor(props: Parameters<typeof PageScheduleEditor>[0]) {
+  return props.plan.originSession ? <ChatScheduleEditor {...props} /> : <PageScheduleEditor {...props} />
+}
+
+function PageScheduleEditor({
   plan,
   close,
   saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false, mediaModelsEnabled = false,

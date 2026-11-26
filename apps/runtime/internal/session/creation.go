@@ -207,6 +207,12 @@ func (m *Manager) NewSessionForOperation(ctx context.Context, cwd string, meta m
 
 // NewScheduledSession 使用本轮已解析的模型快照；后台任务不是用户在新聊天中选择模型。
 func (m *Manager) NewScheduledSession(ctx context.Context, cwd, project, expert, resources, imageModel, videoModel string, config *Configuration, bind func(string) error) (map[string]any, error) {
+	return m.NewScheduledSessionWithMode(ctx, cwd, project, expert, resources, imageModel, videoModel, config, bind, ScheduledPermissionMode)
+}
+func (m *Manager) NewScheduledSessionWithMode(ctx context.Context, cwd, project, expert, resources, imageModel, videoModel string, config *Configuration, bind func(string) error, mode string) (map[string]any, error) {
+	if !knownMode(mode) {
+		return nil, jsonrpc.InvalidParams("invalid_schedule_mode")
+	}
 	if bind == nil || config == nil {
 		return nil, jsonrpc.InvalidParams("invalid_schedule")
 	}
@@ -214,7 +220,7 @@ func (m *Manager) NewScheduledSession(ctx context.Context, cwd, project, expert,
 	if resources != "" && json.Unmarshal([]byte(resources), &changes) != nil {
 		return nil, jsonrpc.InvalidParams("invalid_resource_choices")
 	}
-	return m.newSession(ctx, cwd, map[string]any{"projectId": project, "profile": expert, "resourceChanges": changes, "mode": ScheduledPermissionMode, "mediaModels": map[string]any{"image": imageModel, "video": videoModel}}, nil, bind, config)
+	return m.newSession(ctx, cwd, map[string]any{"projectId": project, "profile": expert, "resourceChanges": changes, "mode": mode, "mediaModels": map[string]any{"image": imageModel, "video": videoModel}}, nil, bind, config)
 }
 
 func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client, persistID func(string) error, scheduledConfig *Configuration) (map[string]any, error) {
@@ -380,7 +386,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			_ = os.Remove(createdWorkspace)
 		}
 	}
-	if capabilities != nil || persistID != nil || len(prepared.Preferences.KnowledgeBaseIDs) > 0 {
+	if capabilities != nil || persistID != nil || len(prepared.Preferences.KnowledgeBaseIDs) > 0 || m.deps.ScheduleTools != nil {
 		id, err := m.deps.Engine.PrepareSession(ctx)
 		if err != nil {
 			abandon("")

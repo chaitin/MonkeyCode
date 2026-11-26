@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/schedule/cronexpr"
 	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 	"os"
@@ -25,24 +26,28 @@ type MediaModels struct {
 }
 
 type Spec struct {
-	MediaModels MediaModels  `json:"mediaModels,omitzero"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	Expert      string       `json:"expert,omitempty"`
-	Resources   string       `json:"resources,omitempty"`
-	StartDate   string       `json:"startDate,omitempty"`
-	EndDate     string       `json:"endDate,omitempty"`
-	Color       string       `json:"color,omitempty"`
-	Name        string       `json:"name"`
-	Prompt      string       `json:"prompt"`
-	Project     string       `json:"project"`
-	Rule        string       `json:"rule"`
-	Clock       string       `json:"clock"`
-	EndClock    string       `json:"endClock,omitempty"`
-	Zone        string       `json:"zone"`
-	NewChat     bool         `json:"newChat"`
-	Model       string       `json:"model"`
-	Effort      string       `json:"effort"`
-	Notice      string       `json:"notice"`
+	OriginSession string       `json:"originSession,omitempty"`
+	RunMode       string       `json:"runMode,omitempty"`
+	At            int64        `json:"at,omitempty"`
+	ExpiresAt     int64        `json:"expiresAt,omitempty"`
+	MediaModels   MediaModels  `json:"mediaModels,omitzero"`
+	Attachments   []Attachment `json:"attachments,omitempty"`
+	Expert        string       `json:"expert,omitempty"`
+	Resources     string       `json:"resources,omitempty"`
+	StartDate     string       `json:"startDate,omitempty"`
+	EndDate       string       `json:"endDate,omitempty"`
+	Color         string       `json:"color,omitempty"`
+	Name          string       `json:"name"`
+	Prompt        string       `json:"prompt"`
+	Project       string       `json:"project"`
+	Rule          string       `json:"rule"`
+	Clock         string       `json:"clock"`
+	EndClock      string       `json:"endClock,omitempty"`
+	Zone          string       `json:"zone"`
+	NewChat       bool         `json:"newChat"`
+	Model         string       `json:"model"`
+	Effort        string       `json:"effort"`
+	Notice        string       `json:"notice"`
 }
 type Plan struct {
 	Spec
@@ -102,6 +107,12 @@ func (s Spec) Valid() bool {
 	}
 	_, ez := time.LoadLocation(s.Zone)
 	validRule := s.Rule == "daily" || s.Rule == "weekdays" || len(s.Rule) == 1 && s.Rule[0] >= '0' && s.Rule[0] <= '6' || s.StartDate != "" && intervalStep(s.Rule) > 0
+	if s.Rule == "once" || s.Rule == "adaptive" {
+		validRule = s.At > 0 && s.At <= 253402300799999 && s.EndClock == "" && (s.Rule != "adaptive" || s.OriginSession != "" && !s.NewChat)
+	} else if expr, ok := strings.CutPrefix(s.Rule, "cron:"); ok && len(expr) <= 256 {
+		_, _, err := cronexpr.Parse(expr)
+		validRule = err == nil && s.EndClock == ""
+	}
 	return strings.TrimSpace(s.Name) != "" && len(s.Name) <= 320 && (strings.TrimSpace(s.Prompt) != "" || len(s.Attachments) > 0) && len(s.Prompt) <= 32000 && len(s.Project) <= 128 && len(s.Model) <= 256 && (s.Effort == "default" || slices.Contains(models.Efforts, s.Effort)) && (s.Notice == "important" || s.Notice == "all" || s.Notice == "none") && er == nil && len(s.Clock) == 5 && ez == nil && s.Zone != "" && s.Zone != "Local" && validRule
 }
 
@@ -112,6 +123,31 @@ func (s Spec) NextAfter(t time.Time) time.Time {
 
 func (s Spec) nextOccurrence() func(time.Time) time.Time {
 	loc, _ := time.LoadLocation(s.Zone)
+	if s.Rule == "once" || s.Rule == "adaptive" {
+		return func(t time.Time) time.Time {
+			if s.At > t.UnixMilli() {
+				return time.UnixMilli(s.At)
+			}
+			return time.Time{}
+		}
+	}
+	if expr, ok := strings.CutPrefix(s.Rule, "cron:"); ok {
+		parsed, _, err := cronexpr.Parse(expr)
+		return func(t time.Time) time.Time {
+			if err != nil || loc == nil {
+				return time.Time{}
+			}
+			if s.StartDate != "" && t.In(loc).Format(time.DateOnly) < s.StartDate {
+				first, _ := time.ParseInLocation(time.DateOnly, s.StartDate, loc)
+				t = first.Add(-time.Minute)
+			}
+			next, e := parsed.Next(t.In(loc))
+			if e != nil || s.ExpiresAt > 0 && next.UnixMilli() > s.ExpiresAt || s.EndDate != "" && next.Format(time.DateOnly) > s.EndDate {
+				return time.Time{}
+			}
+			return next
+		}
+	}
 	clock, _ := time.Parse("15:04", s.Clock)
 	if g := s.intervalGrid(loc, clock); g.step > 0 {
 		return g.next
@@ -221,6 +257,9 @@ func Open(dir, owner string) (*Store, error) {
 		_, err = tx.Exec("CREATE TABLE IF NOT EXISTS removed_runs(run TEXT PRIMARY KEY REFERENCES runs(id))")
 	}
 	if err == nil {
+		_, err = tx.Exec("CREATE TABLE IF NOT EXISTS busy_chat_runs(run TEXT PRIMARY KEY REFERENCES runs(id),retry_at INTEGER NOT NULL)")
+	}
+	if err == nil {
 		_, err = tx.Exec("CREATE INDEX IF NOT EXISTS run_sessions ON runs(session) WHERE session<>''")
 	}
 	if err == nil {
@@ -273,6 +312,10 @@ func (s *Store) Save(id string, rev int, spec Spec, on bool, now time.Time) erro
 			return e
 		}
 		keepTiming = prev.Enabled && on && prev.Rule == spec.Rule && prev.Clock == spec.Clock && prev.EndClock == spec.EndClock && prev.Zone == spec.Zone && prev.StartDate == spec.StartDate && prev.EndDate == spec.EndDate
+		keepTiming = keepTiming && prev.At == spec.At && prev.ExpiresAt == spec.ExpiresAt
+		if prev.OriginSession != spec.OriginSession || prev.RunMode != spec.RunMode {
+			return Conflict
+		}
 		if keepTiming {
 			// 到点和登记之间仍可能发生编辑，不能把尚未领取的时刻推到明天。
 			next = prev.Next
@@ -353,6 +396,10 @@ func plan(row scanner) (Plan, error) {
 }
 func (s *Store) Plan(id string) (Plan, error) {
 	return plan(s.db.QueryRow("SELECT id,spec,revision,enabled,next FROM plans WHERE deleted=0 AND id=?", id))
+}
+
+func (s *Store) AdaptiveRun(id, sid string) (Run, error) {
+	return run(s.db.QueryRow("SELECT "+runCols+" FROM runs WHERE id=? AND session=? AND status='running' AND json_extract(spec,'$.rule')='adaptive'", id, sid))
 }
 func (s *Store) Plans() ([]Plan, error) {
 	rows, err := s.db.Query("SELECT id,spec,revision,enabled,next FROM plans WHERE deleted=0 ORDER BY rowid DESC")
@@ -435,7 +482,7 @@ func (s *Store) Manual(id, key string, now time.Time) error {
 	if _, err := uuid.Parse(key); err != nil {
 		return errors.New("invalid_request_id")
 	}
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual) SELECT ?,id,spec,?,'queued',1 FROM plans WHERE id=? AND deleted=0`, key, now.UnixMilli(), id)
+	res, err := s.db.Exec(`INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual) SELECT ?,id,spec,?,'queued',1 FROM plans WHERE id=? AND deleted=0 AND json_extract(spec,'$.rule')<>'adaptive'`, key, now.UnixMilli(), id)
 	if err != nil {
 		return err
 	}
@@ -524,10 +571,11 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 		if g := p.intervalGrid(loc, clock); g.step > 0 {
 			due, count, future = g.advance(due, now)
 		} else {
-			future = p.nextAfter(due, loc, clock)
+			next := p.nextOccurrence()
+			future = next(due)
 			for !future.IsZero() && !future.After(now) {
 				due, count = future, count+1
-				future = p.nextAfter(due, loc, clock)
+				future = next(due)
 			}
 		}
 		var next int64
@@ -581,6 +629,7 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (Run, error) {
 			return Run{}, err
 		}
 		r, err := run(tx.QueryRowContext(ctx, `UPDATE runs SET status='running',started=?1 WHERE id=(SELECT id FROM runs WHERE status='queued'
+		AND NOT EXISTS (SELECT 1 FROM busy_chat_runs b WHERE b.run=runs.id AND b.retry_at>?1)
 		AND (manual=1 OR NOT EXISTS (SELECT 1 FROM plans WHERE plans.id=runs.plan AND plans.next>runs.due AND plans.next<=?1))
 			AND NOT EXISTS (SELECT 1 FROM runs executing WHERE executing.plan=runs.plan AND executing.status='running')
 		ORDER BY due,rowid LIMIT 1) AND status='queued' RETURNING `+runCols, now.UnixMilli()))
@@ -589,6 +638,12 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (Run, error) {
 			return Run{}, err
 		}
 		if r.Manual || r.Spec.allowsLateStart(now, time.UnixMilli(r.Due)) {
+			if r.Spec.OriginSession != "" {
+				if _, err = tx.Exec("DELETE FROM busy_chat_runs WHERE run=?", r.ID); err != nil {
+					tx.Rollback()
+					return Run{}, err
+				}
+			}
 			return r, tx.Commit()
 		}
 		if _, err = tx.ExecContext(ctx, "UPDATE runs SET status='missed',started=0,detail='offline',spec=json_set(spec,'$.missedCount',1) WHERE id=?", r.ID); err != nil {
@@ -599,6 +654,27 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (Run, error) {
 			return Run{}, err
 		}
 	}
+}
+
+// 只有明确未提交给引擎的忙碌拒绝可以重排。删除、改期或暂停不能被晚到的回执撤销。
+func (s *Store) RetryBusyChat(id string, now time.Time) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE runs SET status='queued',started=0,session='' WHERE id=? AND status='running' AND manual=0 AND due>=? AND EXISTS (SELECT 1 FROM plans p WHERE p.id=runs.plan AND p.deleted=0 AND p.enabled=1 AND p.spec=runs.spec)`, id, now.Add(-24*time.Hour).UnixMilli())
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if n != 1 || err != nil {
+		return false, err
+	}
+	if _, err = tx.Exec("INSERT OR REPLACE INTO busy_chat_runs VALUES(?,?)", id, now.Add(5*time.Second).UnixMilli()); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 func (s Spec) allowsLateStart(now, due time.Time) bool {
@@ -635,7 +711,8 @@ func (s *Store) LastSession(planID string) (string, error) {
 
 // SessionIDs includes older runs beyond the history page and deduplicates shared chats.
 func (s *Store) SessionIDs() (map[string]bool, error) {
-	rows, err := s.db.Query("SELECT DISTINCT session FROM runs WHERE session<>''")
+	// 回到来源聊天的提醒不应把普通聊天归为自动创建的计划会话。
+	rows, err := s.db.Query("SELECT DISTINCT session FROM runs WHERE session<>'' AND session<>COALESCE(json_extract(spec,'$.originSession'),'')")
 	if err != nil {
 		return nil, err
 	}

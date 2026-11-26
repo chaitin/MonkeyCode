@@ -33,6 +33,7 @@ import (
 
 // CapabilityScope 是会话在装配时可见的身份；新建会话在拿到 ID 之前没有 ID。
 type CapabilityScope struct {
+	adaptive     bool
 	unattended   bool
 	ID           string
 	Cwd          string
@@ -43,6 +44,7 @@ type CapabilityScope struct {
 
 // sessionView 是生命周期请求要用的会话字段，在管理器锁内取出。
 type sessionView struct {
+	adaptive       bool
 	unattended     bool
 	ID             string
 	Cwd            string
@@ -59,11 +61,12 @@ func viewOf(s *LiveSession) sessionView {
 		view.Capabilities = *s.stored.Capabilities
 	}
 	view.unattended = s.submission != nil && s.submission.unattended || s.turn != nil && s.turn.unattended
+	view.adaptive = s.submission != nil && s.submission.adaptiveRun != "" || s.turn != nil && s.turn.adaptiveRun != ""
 	return view
 }
 
 func (v sessionView) scope() CapabilityScope {
-	return CapabilityScope{ID: v.ID, Cwd: v.Cwd, Capabilities: v.Capabilities, unattended: v.unattended}
+	return CapabilityScope{ID: v.ID, Cwd: v.Cwd, Capabilities: v.Capabilities, unattended: v.unattended, adaptive: v.adaptive}
 }
 
 // ScopeOf 是会话的能力身份（持管理器锁时调用）。

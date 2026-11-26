@@ -4,6 +4,8 @@ export function ruleText(
   t: (key: string, opts?: Record<string, string>) => string,
 ) {
   if (rule === 'interval') return t('schedule.interval')
+  if (rule === 'once' || rule === 'adaptive') return t('schedule.' + rule)
+  if (rule.startsWith('cron:')) return rule.slice(5)
   if (rule.startsWith('interval:')) {
     const unit = rule.endsWith('h') ? 'hour' : 'minute'
     const duration = new Intl.NumberFormat(lang, {style:'unit', unit, unitDisplay:'long'}).format(Number(rule.slice(9,-1)))

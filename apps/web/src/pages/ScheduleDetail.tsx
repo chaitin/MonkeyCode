@@ -35,7 +35,7 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
     : lastRun?.notStarted && lastRun.status === 'failed' ? 'notRun' : lastRun ? runStatus(lastRun) : 'none'
   const rule = plan && [repeat, plan.rule?.startsWith('interval:')
     ? t('schedule.intervalFrom', { date: plan.startDate, clock: plan.clock })
-    : plan.clock, plan.zone].filter(Boolean).join(' · ')
+    : !plan.originSession && plan.clock, plan.zone, plan.originSession && t('schedule.fromChat')].filter(Boolean).join(' · ')
   return <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
     <DialogContent
       className="schedule-detail-dialog"

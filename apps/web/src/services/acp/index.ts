@@ -55,6 +55,8 @@ export const supportsScheduleCalendar = () => supportsSchedules() && calendarSup
 export const supportsSchedules = () => schedulesSupported && Boolean(connection && !connection.signal.aborted)
 export type ScheduleNotice = {id:string; plan?:string; name:string; status:string; detail?:string; session?:string; body?:string}
 const scheduleListeners = new Set<(notice:ScheduleNotice)=>void>()
+const changedListeners = new Set<()=>void>()
+export function onSchedulesChanged(listener:()=>void){changedListeners.add(listener);return ()=>{changedListeners.delete(listener)}}
 type ScheduleSessionReady = {id:string; plan:string; session:string}
 const readyListeners = new Set<(notice:ScheduleSessionReady)=>void>()
 export function onScheduleSessionReady(listener:(notice:ScheduleSessionReady)=>void) {
@@ -334,6 +336,7 @@ export function connect(): Promise<acp.ClientContext> {
         })
         .onNotification('_monkeyai/capabilities/changed', p => p as CapabilitiesSnapshot,
           ({ params }) => { if (active()) clientCapabilityWrites.update(params) })
+        .onNotification('_monkeyai/schedules/changed', ()=>({}), ()=>{if(active() && supportsSchedules())for(const listener of changedListeners)listener()})
         .onNotification('_monkeyai/schedules/sessionReady', p=>p as ScheduleSessionReady, ({params})=>{if(active() && supportsSchedules())for(const listener of readyListeners)listener(params)})
         .onNotification('_monkeyai/schedules/finished', p=>p as ScheduleNotice, ({params})=>{if(active() && supportsSchedules())for(const listener of scheduleListeners)listener(params)})
         .onNotification('_monkeyai/session/delivery', p => p as import('@monkeyai/protocol').SessionDeliveryNotification,

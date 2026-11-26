@@ -49,6 +49,7 @@ func ModeState(mode string) map[string]any {
 
 // Deps 是管理器的依赖。
 type Deps struct {
+	ScheduleTools  func(string, bool) *engine.MCPServer
 	Knowledge      *knowledge.Gateway
 	Reporting      *reporting.Service
 	Engine         *engine.OhMyAgent
@@ -105,14 +106,15 @@ func NewManager(deps Deps) *Manager {
 		Log:            deps.Log,
 	})
 	m.resources = newResources(resourcesDeps{
-		knowledge:  deps.Knowledge,
-		engine:     deps.Engine,
-		library:    deps.Library,
-		local:      deps.Local,
-		profileDir: deps.ProfileDir,
-		closing:    deps.Closing,
-		current:    func(s *LiveSession) bool { return m.sessions[s.stored.ID] == s },
-		find:       func(id string) *LiveSession { return m.sessions[id] },
+		scheduleTools: deps.ScheduleTools,
+		knowledge:     deps.Knowledge,
+		engine:        deps.Engine,
+		library:       deps.Library,
+		local:         deps.Local,
+		profileDir:    deps.ProfileDir,
+		closing:       deps.Closing,
+		current:       func(s *LiveSession) bool { return m.sessions[s.stored.ID] == s },
+		find:          func(id string) *LiveSession { return m.sessions[id] },
 		active: func() []*LiveSession {
 			m.mu.Lock()
 			defer m.mu.Unlock()

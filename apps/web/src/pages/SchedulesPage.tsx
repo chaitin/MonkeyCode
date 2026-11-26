@@ -406,12 +406,12 @@ export function SchedulesPage() {
         <DropdownMenuItem onClick={() => edit(p)}>
           <HugeiconsIcon icon={Edit02Icon} size={15} aria-hidden="true"/>{t('schedule.edit')}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => runNow(p)}>
+        {p.rule!=='adaptive' && <DropdownMenuItem onClick={() => runNow(p)}>
           <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{t('schedule.run')}
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => duplicate(p)}>
+        </DropdownMenuItem>}
+        {!p.originSession && <DropdownMenuItem onClick={() => duplicate(p)}>
           <HugeiconsIcon icon={Copy01Icon} size={15} aria-hidden="true"/>{t('schedule.duplicatePlan')}
-        </DropdownMenuItem>
+        </DropdownMenuItem>}
         <DropdownMenuItem
           className="schedule-menu-danger"
           onClick={() =>
@@ -585,7 +585,7 @@ export function SchedulesPage() {
                   timeHint={p.enabled && p.next > 0 ? [dateText(p.next, i18n.language, p.zone || undefined), p.zone].filter(Boolean).join(' · ') : p.zone}
                   nextLabel={p.enabled && p.next > 0 ? t('schedule.next') : undefined}
                   next={!p.enabled ? t('schedule.paused') : p.next > 0 ? nextRunText(p.next, i18n.language, p.zone) : t('schedule.noNext')}
-                  frequency={[ruleText(p.rule, i18n.language, t), (!p.enabled || p.next <= 0) && !p.rule.startsWith('interval:') && p.clock].filter(Boolean).join(' ')} />
+                  frequency={[p.originSession && t('schedule.fromChat'),ruleText(p.rule, i18n.language, t), !p.originSession && (!p.enabled || p.next <= 0) && !p.rule.startsWith('interval:') && p.clock].filter(Boolean).join(' ')} />
               ))}
           </div>
           {matchingPlans.length === 0 && (
