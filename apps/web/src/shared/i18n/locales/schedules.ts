@@ -2,8 +2,12 @@ export const scheduleZh = {
   starters: {
     title: '试试这些定时任务',
     brief: { name: '每日 AI 早报', prompt: '每天早上，整理 AI 编程和机器人领域的 3 条新动态。' },
-    words: { name: '每天学 5 个英语单词', prompt: '每天早上，学 5 个常用词，每个词配上释义和一句例句。' },
-    story: { name: '儿童睡前故事', prompt: '每天晚上，准备一个适合读给孩子听的温和小故事，朗读约 3–5 分钟。' },
+    onboarding: {
+      name: '发送新人入职培训资料',
+      prompt: '1. 查名单：从入职登记表筛出今天入职的新人，核对每人的 DWS 账号。\n2. 发资料：通过 DWS 逐人发送欢迎私信，附上本任务的培训文件。\n3. 记结果：汇总已发送和跳过的人数。无人入职则不发；名单、账号或附件无法确认时，跳过对应发送并注明原因。',
+      examples: '示例附件 · 可替换', checklist: '入职首日清单.md', accounts: '账号开通指南.md', training: '首周培训安排.csv',
+      outdated: '请更新工作台以使用此模板的示例附件。',
+    },
     weeklyReport: { name: '总结生成周报', prompt: '梳理本周仓库中的 PR 与 Issue 情况，包括新增、已关闭及重点讨论。输出一份周报，涵盖主要进展、关键变更和待关注事项。' },
   },
   exception:'异常',
@@ -151,8 +155,12 @@ export const scheduleEn = {
   starters: {
     title: 'Try a scheduled task',
     brief: { name: 'Daily AI briefing', prompt: 'Each morning, summarize three recent developments in AI coding and robotics.' },
-    words: { name: 'Learn 5 English words a day', prompt: 'Each morning, introduce five common English words with a definition and an example sentence for each.' },
-    story: { name: 'Bedtime story for kids', prompt: 'Each evening, write a gentle bedtime story for children that takes about 3–5 minutes to read aloud.' },
+    onboarding: {
+      name: 'Send new hire training materials',
+      prompt: '1. Check the onboarding register for people starting today and verify each DWS account.\n2. Message each new hire privately on DWS with a welcome note and the training files attached to this task.\n3. Report how many were sent or skipped. Send nothing if nobody starts today. If the register, an account or the files cannot be verified, skip the affected messages and note why.',
+      examples: 'Sample attachments · replaceable', checklist: 'First-day checklist.md', accounts: 'Account setup guide.md', training: 'First-week training.csv',
+      outdated: 'Update the desktop app to use this template with sample attachments.',
+    },
     weeklyReport: { name: 'Weekly repository report', prompt: 'Review this week’s pull requests and issues, including those opened or closed and discussions worth highlighting. Summarize progress, key changes, and items that need attention.' },
   },
   exception:'Exceptions',

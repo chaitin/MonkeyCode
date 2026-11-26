@@ -23,6 +23,8 @@ import {
   DialogTitle,
 } from '@monkeyai/ui/components/dialog'
 import { ScheduleEditor } from './ScheduleEditor'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
+import { supportsOnboardingSamples } from '@/services/acp'
 import { ScheduleRunPicker } from './ScheduleRunPicker'
 import { ruleText } from '@/features/schedules/rule-text'
 import { ScheduleDetail } from './ScheduleDetail'
@@ -215,8 +217,7 @@ function planStatus(p: Plan) {
 const layoutKey = 'monkeyai.schedules.layout'
 const recommendations = [
   { key: 'brief', rule: 'daily', clock: '08:00' },
-  { key: 'words', rule: 'daily', clock: '08:30' },
-  { key: 'story', rule: 'daily', clock: '20:00' },
+  { key: 'onboarding', rule: 'weekdays', clock: '07:00' },
   { key: 'weeklyReport', rule: '5', clock: '17:00' },
 ] as const
 function readLayout(): 'cards' | 'week' {
@@ -521,10 +522,21 @@ export function SchedulesPage() {
             {recommendations.map(({ key, rule, clock }) => {
               const name = t('schedule.starters.' + key + '.name')
               const prompt = t('schedule.starters.' + key + '.prompt')
+              const attachments = key === 'onboarding' ? (['checklist', 'accounts', 'training'] as const).map(id => ({
+                name: t('schedule.starters.onboarding.' + id),
+                uri: 'schedule-sample:' + (i18n.language.startsWith('zh') ? 'zh' : 'en') + '/' + id,
+              })) : undefined
               return <button key={key} type="button" className="schedule-starter" aria-haspopup="dialog"
-                onClick={() => edit({ ...blankPlan(dateKey(day)), name, prompt, rule, clock })}>
+                onClick={() => {
+                  if (attachments && !supportsOnboardingSamples()) { toast(t('schedule.starters.onboarding.outdated')); return }
+                  edit({ ...blankPlan(dateKey(day)), name, prompt, rule, clock, attachments })
+                }}>
                 <small><HugeiconsIcon icon={Clock01Icon} size={14} aria-hidden="true"/>{ruleText(rule, i18n.language, t)} · {clock}</small>
                 <strong>{name}</strong><span className="schedule-starter-prompt">{prompt}</span>
+                {attachments && <span className="schedule-starter-files">
+                  <span>{t('schedule.starters.onboarding.examples')}</span>
+                  {attachments.map(file => <span className="schedule-starter-file" key={file.uri}><FileTypeIcon path={file.name} variant="attachment" size={13}/>{file.name}</span>)}
+                </span>}
               </button>
             })}
           </div>

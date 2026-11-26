@@ -46,6 +46,8 @@ export const supportsPlanTimeRanges = () => supportsPlanFields() && timeRangesSu
 export const supportsIntervalPlans = () => supportsPlanFields() && intervalPlansSupported
 let customPlanColorsSupported = false
 let planAttachmentsSupported = false
+let onboardingSamplesSupported = false
+export const supportsOnboardingSamples = () => supportsPlanAttachments() && onboardingSamplesSupported
 export const supportsPlanAttachments = () => supportsSchedules() && planAttachmentsSupported
 export const supportsCustomPlanColors = () => supportsPlanFields() && customPlanColorsSupported
 export const supportsPlanFields = () => supportsSchedules() && planFieldsSupported
@@ -409,6 +411,7 @@ export function connect(): Promise<acp.ClientContext> {
       connection = conn
       schedulesSupported = opened.endpoint?.target?.transport !== 'relay' && (initialized.agentCapabilities?._meta?.schedules as {version?:number} | undefined)?.version===1
       planAttachmentsSupported = (initialized.agentCapabilities?._meta?.schedules as {attachments?:boolean} | undefined)?.attachments === true
+      onboardingSamplesSupported = (initialized.agentCapabilities?._meta?.schedules as {onboardingSamples?:boolean} | undefined)?.onboardingSamples === true
       calendarSupported = (initialized.agentCapabilities?._meta?.schedules as {calendar?:boolean} | undefined)?.calendar === true
       planFieldsSupported = (initialized.agentCapabilities?._meta?.schedules as {planFields?:boolean} | undefined)?.planFields === true
       intervalPlansSupported = (initialized.agentCapabilities?._meta?.schedules as {intervals?:boolean} | undefined)?.intervals === true

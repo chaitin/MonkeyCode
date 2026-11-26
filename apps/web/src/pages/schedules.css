@@ -339,6 +339,9 @@
   overflow: hidden;
   white-space: pre-line;
 }
+.schedule-starter-files { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.schedule-starter-files > :first-child { flex-basis: 100%; }
+.schedule-starter-file { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 5px; }
 .schedule-note,
 .schedule-empty p {
   color: var(--muted-foreground);
