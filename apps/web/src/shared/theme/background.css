@@ -39,8 +39,16 @@ html[data-custom-background] .app-shell,
 html[data-custom-background] .app-shell .app-viewport,
 html[data-custom-background] .app-shell .session-workspace-shell,
 html[data-custom-background] .app-shell .session-workspace,
+html[data-custom-background] .app-shell .schedule-page,
 html[data-custom-background] .app-shell .chat-page {
   background: transparent;
+}
+
+/* 窄屏没有桌面外框的底色，由页面自己托住文字；宽屏不重复铺底。 */
+@media (width < 48rem) {
+  html[data-custom-background] .app-shell .schedule-page {
+    background-color: var(--theme-surface-veil);
+  }
 }
 
 /* 覆盖浮雕主题的实色和颗粒；独立铺壁纸，不能直接透出下方侧栏或画布。 */
@@ -421,6 +429,7 @@ html:root[data-custom-background] .settings-nav [aria-current='page']:hover {
 
 /* 卡片、描边按钮、输入和高亮各自跟着滑杆，但让出的比例不同。
    字色不动。作品、终端、文件预览和菜单里那条已经透底的搜索不在这里重铺。 */
+html:root[data-custom-background] .schedule-page .schedule-card,
 html:root[data-custom-background] [data-slot='card'] {
   background-color: var(--theme-card-veil);
   box-shadow: none;
@@ -473,6 +482,7 @@ html:root[data-custom-background] [data-slot='select-trigger']:not(:disabled):is
   background-color: var(--theme-highlight-veil) !important;
 }
 
+html:root[data-custom-background] .schedule-page .schedule-search-field,
 html:root[data-custom-background] :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger']) {
   background-color: var(--theme-field-veil);
 }
@@ -489,6 +499,23 @@ html:root[data-custom-background] :is(
 
 html:root[data-custom-background] :is([data-slot='table-header'] tr, tr.bg-muted\/30, tr.bg-muted\/50) {
   background-color: var(--theme-highlight-veil);
+}
+
+/* 周历的选中列透出壁纸；吸顶日期栏仍用实底遮住滚过去的任务。 */
+html:root[data-custom-background] .sw-page .sw-day[data-selected] {
+  background-color: var(--theme-highlight-veil);
+}
+
+/* 单张和分组都只铺一层卡面；轻微模糊避免下方时间线穿过小字。 */
+html[data-custom-background] .sw-page .sw-list-face,
+html[data-custom-background] .sw-page .sw-file::before {
+  background-color: color-mix(in oklab, var(--card) calc(var(--theme-card-alpha) * 100%), transparent);
+  backdrop-filter: blur(3px);
+}
+
+/* 页眉沿用卡面，只叠任务标签色或色条，不再叠一层实底。 */
+html[data-custom-background] .sw-page :is(.sw-card-meta, .sw-folder) {
+  --card: transparent;
 }
 
 /* 回复里的代码块、提示框和图形块不再盖一块实纸。语法色不改。
