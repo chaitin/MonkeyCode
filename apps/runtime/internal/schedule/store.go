@@ -10,6 +10,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/schedule/cronexpr"
 	"github.com/google/uuid"
+	"math/rand/v2"
 	_ "modernc.org/sqlite"
 	"os"
 	"path/filepath"
@@ -82,6 +83,10 @@ var NoFutureRun = errors.New("schedule_no_future_run")
 
 var customLabelColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
+var presetLabelColors = [...]string{"blue", "mint", "apricot", "purple", "pink", "sage"}
+
+func RandomLabelColor() string { return presetLabelColors[rand.IntN(len(presetLabelColors))] }
+
 func (s Spec) Valid() bool {
 	if s.ExpiresAt < 0 || s.ExpiresAt > 253402300799999 {
 		return false
@@ -99,7 +104,7 @@ func (s Spec) Valid() bool {
 			return false
 		}
 	}
-	if !slices.Contains([]string{"", "blue", "mint", "apricot", "purple", "pink", "sage"}, s.Color) && !customLabelColor.MatchString(s.Color) {
+	if s.Color != "" && !slices.Contains(presetLabelColors[:], s.Color) && !customLabelColor.MatchString(s.Color) {
 		return false
 	}
 	_, er := time.Parse("15:04", s.Clock)
