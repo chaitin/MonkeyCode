@@ -175,6 +175,9 @@
   display: flex;
   flex-direction: column;
 }
+:root[data-theme='century-blue'] .schedule-card {
+  border-color: var(--workspace-divider);
+}
 .schedule-card-head {
   gap: 10px;
 }
