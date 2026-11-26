@@ -946,7 +946,7 @@
   outline-offset: -2px;
 }
 
-/* 列表是平整浮层，不沿用大弹窗的 22px 圆角和四边凸起高光。 */
+/* 列表通常是平整浮层；磨砂灰壁纸下的页头工具菜单保留上方与子任务共用的浮层外壳。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   [data-slot='select-content'],
   [data-slot='dropdown-menu-content'],
@@ -959,7 +959,7 @@
   .design-video-model-picker-popover,
   .design-image-settings,
   .design-video-settings
-):not(:where(.sidebar-popup)){
+):not(:where(.sidebar-popup, [data-theme='textured-gray'][data-custom-background] .workbench-tools-menu)){
   max-width: calc(100vw - 16px);
   border: 1px solid var(--emboss-menu-border);
   border-radius: 10px;

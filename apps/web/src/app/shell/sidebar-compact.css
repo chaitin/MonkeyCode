@@ -372,6 +372,15 @@
   }
   .group[data-collapsible='icon'] .app-sidebar .sidebar-user { display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .group[data-collapsible='icon'] .app-sidebar .sidebar-user-tail { position: static; display: flex; flex-direction: column; gap: 8px; }
+  :root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .group[data-collapsible='icon'] .app-sidebar {
+    --rail-paper: color-mix(in oklab, var(--theme-highlight-veil) 55%, transparent);
+    --rail-ink: var(--sidebar-foreground);
+    --rail-selected: var(--theme-accent-strong-veil);
+    --rail-on-selected: var(--rail-ink);
+    & :is(.sidebar-compact-nav button, .sidebar-user-settings):is(:hover, :focus-visible, :active, .is-active, [aria-expanded='true']) {
+      --rail-paper: var(--theme-highlight-veil);
+    }
+  }
   :root .group[data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner'] :is(.sidebar-compact-nav button, .sidebar-user-settings) {
     display: grid;
     place-items: center;

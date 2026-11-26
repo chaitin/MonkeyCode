@@ -389,6 +389,17 @@ html:root[data-custom-background] .app-shell :is(
   box-shadow: var(--theme-composer-shadow);
 }
 
+/* 普通会话的壁纸底色和边线都在内层，外框不重复画主题细边或磨砂高光。 */
+html:root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-shell .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) {
+  & .composer-frame { background: transparent; box-shadow: none; }
+  & .composer-surface { border-radius: inherit; }
+}
+
+/* 冰川蓝聚焦只加深原有细边，不再向外扩一圈。 */
+html:root[data-custom-background][data-theme='century-blue'] .app-shell .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]):focus-within {
+  --theme-composer-shadow: 0 6px 20px -8px rgb(0 0 0 / 18%);
+}
+
 /* 设置左侧不另铺浅灰。和右边一样透出弹窗里的壁纸。选中项用跟着滑杆的高亮，不再铺一块实浅底。 */
 html[data-custom-background] .settings-nav {
   background-color: transparent;
