@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 按单项保存设备资源默认值；保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区上下文查询交给 session_context.go；切换请求核对观察版本；远程设计执行另校验策略与权限，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
+ * [OUTPUT]: 按单项保存设备资源默认值，写入回执先于变更通知分配修订；保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区上下文查询交给 session_context.go；切换请求核对观察版本；远程设计执行另校验策略与权限，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
  * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go。 指定类别的配置同步只拉取该目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -556,11 +556,7 @@ func (a *App) registerSessionWrites() {
 }
 
 func (a *App) registerConfig() {
-	a.initReadHTTP()
-	a.configReads = true
-	a.withParams("_monkeyai/config/get", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.configReply(ctx, conn), nil
-	})
+	a.registerConfigRead()
 	a.withParams("_monkeyai/config/sync", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if a.configSync == nil {
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "需要登录服务器后管理资源"}
@@ -616,8 +612,7 @@ func (a *App) registerConfig() {
 			return nil, err
 		}
 		a.prepareDefaultSkills(previous, next)
-		a.broadcast("_monkeyai/config/changed", map[string]any{})
-		return a.configReply(ctx, conn), nil
+		return a.notifyConfigWrite(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/resources/preferences/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if _, err := p.requireObject("enabled"); err != nil {
@@ -655,8 +650,7 @@ func (a *App) registerConfig() {
 			return nil, err
 		}
 		a.prepareDefaultSkills(previous, preferences)
-		a.broadcast("_monkeyai/config/changed", map[string]any{})
-		return a.configReply(ctx, conn), nil
+		return a.notifyConfigWrite(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/goals/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		budget, err := p.optionalNumber("default_token_budget")
@@ -674,8 +668,7 @@ func (a *App) registerConfig() {
 		if _, err := a.local.SetGoalPreferences(value); err != nil {
 			return nil, err
 		}
-		a.broadcast("_monkeyai/config/changed", map[string]any{})
-		return a.configReply(ctx, conn), nil
+		return a.notifyConfigWrite(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/display/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		toolSummaries, err := p.optionalBool("tool_summaries")
@@ -700,8 +693,7 @@ func (a *App) registerConfig() {
 			}
 			return nil, err
 		}
-		a.broadcast("_monkeyai/config/changed", map[string]any{})
-		return a.configReply(ctx, conn), nil
+		return a.notifyConfigWrite(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/preferences/model-thinking/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		model, err := p.requireString("model")

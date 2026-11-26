@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖可信设备目标、固定页面工作台，以及窗口工厂与共享窗口显隐策略。
+ * [INPUT]: 依赖可信设备目标、固定页面工作台，以及窗口工厂与应用设置返回记录。
  * [OUTPUT]: 提供 DeviceWorkbenches，选择设备、另开窗口和返回应用设置前的工作台。
  * [POS]: 客户端显示协调器；同一设备复用同一页面，显示切换不改变票据或执行归属。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -26,7 +26,7 @@ export class DeviceWorkbenches {
 
   has(target: DeviceTarget): boolean { const value = this.devices.get(deviceKey(target)); return Boolean(value && !value.isDestroyed()) }
 
-  activate(workbench: DeviceWorkbench): void {
+  activate(workbench: DeviceWorkbench, reason: 'workbench' | 'settings' = 'workbench'): void {
     if (workbench.isDestroyed()) return
     const window = workbench.nativeWindow(), previous = this.active.get(window)
     this.active.set(window, workbench)
@@ -39,7 +39,7 @@ export class DeviceWorkbenches {
       })
     }
     if (previous !== workbench) previous?.setVisible(false)
-    workbench.setVisible(true)
+    workbench.setVisible(true, reason)
     if (window.isMinimized()) window.restore()
     showAppWindow(window)
     workbench.focus()
@@ -60,6 +60,7 @@ export class DeviceWorkbenches {
 
   /** 只创建一份设备页面；弹出或收回都移动同一页面及其原生预览。 */
   open(target: DeviceTarget, newWindow: boolean): void {
+    const reason = this.settingsReturn ? 'settings' : 'workbench'
     this.settingsReturn = null
     if (target.transport === 'local') { this.local(); return }
     const key = deviceKey(target), local = this.factory.local()
@@ -88,7 +89,7 @@ export class DeviceWorkbenches {
       if (previous === local.nativeWindow()) this.activate(local)
       else if (!previous.isDestroyed()) previous.destroy()
     }
-    this.activate(workbench)
+    this.activate(workbench, reason)
   }
 
   openSettings(sender: WebContents, section: string): void {
@@ -102,7 +103,7 @@ export class DeviceWorkbenches {
     if (sender !== this.factory.local().webContents) return
     const previous = this.settingsReturn
     this.settingsReturn = null
-    if (previous && !previous.isDestroyed()) this.activate(previous)
+    if (previous && !previous.isDestroyed()) this.activate(previous, 'settings')
   }
 
   close(sender: WebContents): void {

@@ -13,7 +13,7 @@
 - `ohos-titlebar-api.ts`：读取鸿蒙 preload 的窗口控制桥接并约定标题栏高度，不扩展通用 HostApi。
 - `ohos-titlebar.tsx`：鸿蒙自绘窗口拖动区和三键；其他平台保留原生标题栏占位。
 
-- `compose.ts`：接线会话、配置、账号和计费状态；远程工作台重新显示后同步目标资源目录，跨 feature 通知只在组合根注入。
+- `compose.ts`：将配置变更转交设置仓库，接线会话、账号和计费状态。从应用设置返回远程工作台时同步目标目录，跨 feature 通知只在组合根注入。
 - `legacy.ts`：仅在 Win7 入口补齐浏览器 URL.canParse。
 - `AccountWorkspace.tsx`：按账号和服务器初始化工作台；安全交接期间隐藏页面，等待本次账号连接，失败时可重试或改选账号。
 - `main-win7.ts`：先安装浏览器补充，再加载共享 main.tsx。

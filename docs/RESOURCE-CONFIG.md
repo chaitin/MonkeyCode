@@ -613,7 +613,7 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 | `resource_config` / 快照类型 | `apps/runtime/internal/engine/types.go`、`packages/protocol/src/runtime-resources.ts` |
 | 目录 → 物化 → 组装 | `apps/runtime/internal/session/library.go`、`library_packages.go`、`library_connectors.go`、`library_configuration.go` |
 | 会话协调、热更新、广播 | `apps/runtime/internal/session/resources.go` |
-| 服务端目录拉取与技能下载 | `apps/runtime/internal/sync/resources.go`、`apps/runtime/internal/sync/skillpackages.go` |
+| 服务端目录拉取与技能下载 | `apps/runtime/internal/sync/resource_refresh.go`、`resource_preparation.go`、`skillpackages.go` |
 | ETag 轮询与网关密钥 | `apps/runtime/internal/sync/configsync.go` |
 | 规则文件与受管索引、版本目录发布 | `apps/runtime/internal/session/rulefiles.go`、`apps/runtime/internal/store/skillpackage.go` |
 | 会话资源引用、租约与回收 | `apps/runtime/internal/session/library_lifetime.go` |

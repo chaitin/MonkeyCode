@@ -508,6 +508,8 @@ runtime 通过 `sessionReads.refresh=true` 声明超大实时正文可刷新。�
 
 `configReads.resources=1` 另声明以下资源查询：`_monkeyai/config/models/get`、`_monkeyai/resources/get`、`_monkeyai/resources/experts/details`，以及 `_monkeyai/resources/skills/` 下的 content、tags、packages、manifest。params、结果正文与 ETag 沿用 ACP 契约，两个入口共用参数校验和查询实现。客户端缺少该协商时拒绝远程读取，不退回大 ACP 响应。
 
+桌面远程工作台通过控制端账号代理读取专家头像、连接器图标、专家详情、资源编辑详情、个人模型详情、技能清单及资源标签。图片版本提示仅传给控制端，以核对两个工作台的目录。设备配置快照和技能包状态仍走目标设备的数据通道。配置变更通知与写入回执可共用满足回执修订的快照。
+
 资源正文查询可以沿用原有的按需包下载与目录缓存，不改变会话选择或默认开关。config/sync、显式 prepare/retry、资源写入及 MCP 测试不在 HTTP 查询白名单中。单项资源保存的请求和业务结果仍走 ACP，相关大帧预算另行验收。
 
 正文读取可能在返回响应头前准备缓存。中转对 /read/config 与 /read/session 的上游响应头等待设为 150 秒，覆盖鉴权、请求读入与查询阶段；客户端及 runtime 的实际读取仍使用各自的两分钟期限。客户端取消或租约失效应立即结束代理，不能等头部期限届满。

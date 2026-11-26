@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台协调器、现代平台、页面宿主、IPC 和 Electron 视图替身。
- * [OUTPUT]: 验证单窗口切换、含裁切层的原生预览复用、页面移动、设置返回、通知定位及账号清理的隔离。
+ * [OUTPUT]: 验证单窗口切换、含裁切层的原生预览复用、页面移动、普通激活与设置返回、通知定位及账号清理的隔离。
  * [POS]: 工作台显示与原生权限边界回归；复用实际协调代码，不重建业务实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -150,13 +150,16 @@ test('account settings return to the originating device, while an explicit selec
   const f = fixture()
   f.manager.open(target, false)
   const win = f.pages[0]
+  assert.deepEqual(win.webContents.sent.at(-1), ['devices:activated', 'workbench'])
   f.manager.openSettings(win.webContents, 'skills')
   assert.equal(f.local.isFocused(), true)
   assert.deepEqual(f.local.webContents.sent.at(-1), ['settings:open', 'skills'])
   f.manager.closeSettings(f.local.webContents)
   assert.equal(win.isFocused(), true)
+  assert.deepEqual(win.webContents.sent.at(-1), ['devices:activated', 'settings'])
   f.manager.openSettings(win.webContents, 'devices')
   f.manager.open(other, false)
+  assert.deepEqual(f.pages[1].webContents.sent.at(-1), ['devices:activated', 'settings'])
   f.manager.closeSettings(f.local.webContents)
   assert.equal(f.pages[1].isFocused(), true)
   assert.equal(win.isFocused(), false)

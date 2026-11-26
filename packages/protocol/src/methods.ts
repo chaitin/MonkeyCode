@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
+ * [OUTPUT]: 登记图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -492,7 +492,7 @@ export const MONKEYAI_METHODS = {
   resourcesExpertTags: request<Record<string, never>>('_monkeyai/resources/experts/tags', '读取专家标签目录', shape({})),
   resourcesConnectorTags: request<Record<string, never>>('_monkeyai/resources/connectors/tags', '读取连接器标签目录', shape({})),
   // 只按目录里的 id 找路径，界面不能让 runtime 带凭证去读任意地址
-  resourcesImage: request<{ kind: ResourceImageKind; id: string }>('_monkeyai/resources/image', '读取专家头像或连接器图标，返回 data URL', shape({ kind: RESOURCE_IMAGE_KINDS, ...byId })),
+  resourcesImage: request<{ kind: ResourceImageKind; id: string; expectedPath?: string }>('_monkeyai/resources/image', '读取专家头像或连接器图标，返回 data URL', shape({ kind: RESOURCE_IMAGE_KINDS, ...byId, expectedPath: 'string?' })),
   resourcesSkillPrepare: request<{ id: string }>('_monkeyai/resources/skills/prepare', '按明确选择准备技能，不修改默认值', shape(byId)),
   resourcesSkillPackages: request<{ ids: string[] }>('_monkeyai/resources/skills/packages', '技能包准备状态', shape({ ids: 'string[]' })),
   resourcesSkillRetry: request<{ id: string }>('_monkeyai/resources/skills/retry', '重试一个技能包', shape(byId)),

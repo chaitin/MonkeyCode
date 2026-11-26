@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 封装独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。
- * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，变更确认与视图读取分开，按单项写入设备默认值，与凭证记忆在当前窗口按序提交，按回执修订拒绝旧配置，丢弃跨账号响应。
+ * [OUTPUT]: 封装独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，账号图片读取保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。
+ * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，配置读取与本机诊断独立。首次读取后接收变更通知，回执与通知共用满足修订的配置读取，按单项写入设备默认值，与凭证记忆在当前窗口按序提交，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
-import { windowTarget } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { requestAccount } from '@/services/account'
 import { isAccountRequestMethod } from '@monkeyai/host-bridge'
 import { clientConfigReads } from '@/services/acp/config-reads'
@@ -192,6 +192,7 @@ interface SettingsState {
   needsRestart: boolean
   reset(): void
   load(): Promise<void>
+  onConfigChanged(): void
   loadStatus(): Promise<void>
   getModel(id: string): Promise<UserModel>
   searchUsers(query: string): Promise<UserSummary[]>
@@ -225,7 +226,7 @@ interface SettingsState {
   getExpertTags(): Promise<ResourceTags>
   getConnectorTags(): Promise<ResourceTags>
   /** 资源图片及实际读取路径；runtime 按目录 id 带凭证读取，旧响应可缺路径。 */
-  getResourceImage(kind: ResourceImageKind, id: string): Promise<ResourceImage>
+  getResourceImage(kind: ResourceImageKind, id: string, expectedPath?: string): Promise<ResourceImage>
   prepareSkill(id: string): Promise<void>
   retrySkill(id: string): Promise<void>
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
@@ -252,7 +253,9 @@ interface SettingsState {
 export const useSettings = create<SettingsState>((set, get) => {
   let generation = 0
   let configTask: Promise<void> | null = null
+  let configObserved = false
   let configWanted = false
+  let requestedRevision = 0
   let configMinimum: number | undefined
   let resourceSave: Promise<void> = Promise.resolve()
   const sessionSaves = new Map<string, Promise<void>>()
@@ -292,6 +295,45 @@ export const useSettings = create<SettingsState>((set, get) => {
     if (!(get().config && get().config!.viewRevision > config.viewRevision)) { set({ config, error: null, needsRestart: get().needsRestart || restart }); get().receiveSkillPackages(config.skillPackages ?? []) }
   }
 
+  // 通知没有版本，读取期间的新通知需要再读。写入回执只要求快照达到指定版本。
+  const loadConfig = (revision?: number): Promise<void> => {
+    configObserved = true
+    if (revision === undefined) configWanted = true
+    else {
+      if ((get().config?.viewRevision ?? -1) >= revision) return Promise.resolve()
+      requestedRevision = Math.max(requestedRevision, revision)
+    }
+    if (configTask) return configTask
+    const epoch = generation
+    const task = (async () => {
+      try {
+        do {
+          configWanted = false
+          requestedRevision = 0
+          const minimum = configMinimum ?? 0
+          try {
+            const config = await scoped(agent => clientConfigReads.read<ConfigView>(agent, minimum))
+            if (generation !== epoch) return
+            acceptConfig(config)
+            if (requestedRevision > config.viewRevision) configWanted = true
+          } catch (err) {
+            if (generation !== epoch) return
+            if (!isStale(err)) set({ error: errorMessage(err) })
+            if (requestedRevision > minimum) configWanted = true
+          }
+        } while (configWanted && generation === epoch)
+      } finally {
+        if (generation === epoch) {
+          configTask = null
+          set({ loading: false })
+        }
+      }
+    })()
+    configTask = task
+    set({ loading: true })
+    return task
+  }
+
   // 变更回执已经确认成功；显示视图读取失败独立报告，不能让调用方重发变更。
   const acceptReply = async (value: ConfigView | ConfigReadReference, restart: boolean, epoch: number, background = false): Promise<void> => {
     if (generation !== epoch) throw new Error(STALE)
@@ -299,26 +341,32 @@ export const useSettings = create<SettingsState>((set, get) => {
     if (revision === undefined) { acceptConfig(value as ConfigView, restart); return }
     configMinimum = Math.max(configMinimum ?? 0, revision)
     if (restart) set({ needsRestart: true })
-    if (background) { void get().load(); return }
-    try {
-      const config = await scoped(agent => clientConfigReads.read<ConfigView>(agent, configMinimum ?? 0))
-      if (generation !== epoch) throw new Error(STALE)
-      acceptConfig(config, restart)
-    } catch (error) {
-      if (generation !== epoch) throw new Error(STALE)
-      set({ error: errorMessage(error) })
-    }
+    const read = loadConfig(revision)
+    if (background) return
+    await read
+    if (generation !== epoch) throw new Error(STALE)
   }
+
+  const usesController = () => windowTarget?.()?.transport === 'relay' && host?.kind === 'electron' && Boolean(host.accountRequest)
+  const readResource = <T>(method: string, params: unknown): Promise<T> =>
+    usesController() && isAccountRequestMethod(method)
+      ? scopedAccount<T>(method, params)
+      : scoped(agent => clientConfigReads.request<T>(agent, method, params))
 
   const query = <T>(method: string, params: unknown, beforeSend?: (agent: ClientContext) => void): Promise<T> => {
     const name = '_monkeyai/resources/' + method
-    const request = isAccountRequestMethod(name) && (windowTarget?.()?.transport === 'relay' || (params as { kind?: string })?.kind === 'kb')
-      ? scopedAccount<T>(name, params)
-      : scoped((agent) => {
+    let request: Promise<T>
+    if (isConfigResourceRead(name)) {
+      request = readResource<T>(name, params)
+    } else if (isAccountRequestMethod(name) && (windowTarget?.()?.transport === 'relay' || (params as { kind?: string })?.kind === 'kb')) {
+      request = scopedAccount<T>(name, params)
+    } else {
+      request = scoped(agent => {
         beforeSend?.(agent)
         clientResourceSupport.assertWrite(agent, name, params)
-        return isConfigResourceRead(name) ? clientConfigReads.request<T>(agent, name, params) : agent.request<T>(name, params)
+        return agent.request<T>(name, params)
       })
+    }
     return request.catch((error) => {
       if (isStale(error)) throw error
       // ACP 将普通异常的安全描述放在 data.details，保留 412 等可处理的错误。
@@ -362,7 +410,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             resourceRules: (config.resourceRules ?? []).filter(rule => rule.referenceId !== id),
           } }
         })
-        void get().load()
+        void loadConfig(revision)
         return response.result
       }
     }
@@ -469,7 +517,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     getSkillTags: () => query('skills/tags', {}),
     getExpertTags: () => query('experts/tags', {}),
     getConnectorTags: () => query('connectors/tags', {}),
-    getResourceImage: (kind, id) => query<ResourceImage>('image', { kind, id }),
+    getResourceImage: (kind, id, expectedPath) => query<ResourceImage>('image', { kind, id, ...(expectedPath && usesController() ? { expectedPath } : {}) }),
     prepareSkill: id => query('skills/prepare', { id }),
     retrySkill: id => query('skills/retry', { id }),
     uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }, false, undefined, 'background'),
@@ -559,40 +607,24 @@ export const useSettings = create<SettingsState>((set, get) => {
     reset: () => {
       generation++
       configTask = null
+      configObserved = false
       configWanted = false
+      requestedRevision = 0
       configMinimum = undefined
       resourceSave = Promise.resolve()
       sessionSaves.clear()
       set({ config: null, status: null, loading: false, error: null, needsRestart: false, sessionResources: {}, skillPackages: {} })
     },
-    load: () => {
-      configWanted = true
-      if (configTask) return configTask
-      const epoch = generation
-      set({ loading: true })
-      const task = (async () => {
-        do {
-          configWanted = false
-          try {
-            const [config, status] = await scoped(agent => Promise.all([clientConfigReads.read<ConfigView>(agent, configMinimum ?? 0), windowTarget?.()?.transport === 'relay' ? Promise.resolve(null) : agent.request<RuntimeStatus>('_monkeyai/runtime/status', {})]))
-            if (generation !== epoch) return
-            acceptConfig(config)
-            set({ status })
-          } catch (err) {
-            if (!isStale(err) && generation === epoch) set({ error: (err as Error).message })
-            return
-          }
-        } while (configWanted && generation === epoch)
-      })().finally(() => { if (configTask === task) { configTask = null; set({ loading: false }) } })
-      configTask = task
-      return task
+    load: () => loadConfig(),
+    onConfigChanged: () => {
+      if (configObserved || get().config) void loadConfig()
     },
     loadStatus: async () => {
       if (windowTarget?.()?.transport === 'relay') return
       const status = await attempt((agent) => agent.request<RuntimeStatus>('_monkeyai/runtime/status', {}), null)
       if (status) set({ status })
     },
-    getModel: (id) => scoped((agent) => clientConfigReads.request<UserModel>(agent, '_monkeyai/config/models/get', { id })),
+    getModel: (id) => readResource<UserModel>('_monkeyai/config/models/get', { id }),
     // 旧 runtime 会按 ACP 的 limit 截断列表，省略时只给 20 项。新版列举时忽略此参数。
     searchGroups: (q, limit = q.trim() ? 20 : 100) => scopedAccount<GroupSummary[]>('_monkeyai/groups/search', { q, limit }),
     searchUsers: (query) => scopedAccount<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }),

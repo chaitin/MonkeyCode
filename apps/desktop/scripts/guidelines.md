@@ -49,7 +49,7 @@
 - `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 API，含 WebFrameMain.isDestroyed；验证两版工作台的预览归属、移动、捕获计数和回收；嵌套截图失败与销毁仍释放各自状态。被主进程 fork 出来的实例（IPC 通道加 ELECTRON_RUN_AS_NODE）直接退出，以同名结尾的深链不受影响。
 - `platform-smoke.mjs`：验证顶部直角时裁切层延伸而网页尺寸不变，恢复四角裁切；真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
 
-- `device-workbenches.test.mjs`：工作台切换及含裁切层的原生预览复用、页面移动、应用设置返回、通知定位、账号清理及 IPC 来源隔离。
+- `device-workbenches.test.mjs`：工作台切换及含裁切层的原生预览复用、页面移动、普通激活与应用设置返回的区分、通知定位、账号清理及 IPC 来源隔离。
 - `device-workbenches-smoke.mjs`：真实 Electron 验证本机设置、远程设置往返、页面移动、存储恢复及 IPC 隔离；macOS 可启用原生鼠标点击，捕捉原生视图遮挡。
 - `account-requests.test.mjs`：账号代理白名单、执行方法拒绝和业务错误信封。
 

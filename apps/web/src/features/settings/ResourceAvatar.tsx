@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖内置头像、设置仓库的目录和取图响应、useResourceImage 的账号版本缓存。
+ * [INPUT]: 依赖内置头像、设置仓库的目录版本与账号图片响应、useResourceImage 的账号版本缓存。
  * [OUTPUT]: 导出 ResourceAvatar，显示专家头像或连接器图标；通用助理与设计专家使用内置头像，设计专家侧栏、输入框和选择列表使用小图，取不到时显示占位。
  * [POS]: 按账号与版本缓存图片；目录变化隔离在途结果，错版拒绝缓存，旧 runtime 无路径响应只展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -31,7 +31,7 @@ export function ResourceAvatar({ kind, id, path, fallback, className, variant }:
   const designAvatar = variant === 'compact' ? smallDesignExpertAvatar : designExpertAvatar
   const builtin = kind === 'expert' ? (id === '' ? generalAssistantAvatar : id === 'monkeyai-design' ? designAvatar : undefined) : undefined
   const [failedBuiltin, setFailedBuiltin] = useState<string>()
-  const loadImage = useCallback(() => load(kind, id), [load, kind, id])
+  const loadImage = useCallback(() => load(kind, id, path), [load, kind, id, path])
   const image = useResourceImage(builtin ? undefined : path, catalogPath, loadImage)
   if (builtin) return failedBuiltin === builtin ? fallback : <img key={builtin} src={builtin} alt="" draggable={false} className={className} onError={() => setFailedBuiltin(builtin)} />
   if (!image.src) return fallback

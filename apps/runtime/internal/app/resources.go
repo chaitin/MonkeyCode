@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
-// [OUTPUT]: 注册账号知识库及资源读写、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。 规则回执直接更新本机目录。设置页可要求后台核对其他资源目录。规则删除就地撤下，其他资源删除后在后台核对目录。
+// [OUTPUT]: 注册账号知识库及资源读写、按目录版本核对图片、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。 规则保存与资源删除先生成配置回执再广播。规则回执直接更新本机目录。设置页可要求后台核对其他资源目录。规则删除就地撤下，其他资源删除后在后台核对目录。
 // [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方，知识库共享不刷新配置目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -359,10 +359,11 @@ func (a *App) registerResources() {
 			return nil, err
 		}
 		a.afterResourceWrite(ctx, kind, id, detail, catalogRefreshMode(p))
+		reply := a.catalogWriteReply(ctx, conn, p)
 		if kind == "rule" {
 			a.broadcast("_monkeyai/config/changed", map[string]any{})
 		}
-		return map[string]any{"config": a.catalogWriteReply(ctx, conn, p), "result": detail}, nil
+		return map[string]any{"config": reply, "result": detail}, nil
 	})
 	a.withParams("_monkeyai/resources/delete", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		kind := p["kind"].(string)
@@ -378,6 +379,9 @@ func (a *App) registerResources() {
 			if kind != "rule" || catalogRefreshMode(p) != "background" {
 				a.library.Refresh()
 			}
+		}
+		reply := a.catalogWriteReply(ctx, conn, p)
+		if a.resources != nil {
 			a.broadcast("_monkeyai/config/changed", map[string]any{})
 			if kind != "rule" {
 				kinds := []string{resourceDirectories[kind]}
@@ -387,7 +391,7 @@ func (a *App) registerResources() {
 				go a.resources.RefreshAfterMutation(context.Background(), kinds)
 			}
 		}
-		return map[string]any{"config": a.catalogWriteReply(ctx, conn, p)}, nil
+		return map[string]any{"config": reply}, nil
 	})
 	a.withConfigReadParams("_monkeyai/resources/skills/content", func(ctx context.Context, p params) (any, error) {
 		if a.resources == nil {
@@ -409,7 +413,7 @@ func (a *App) registerResources() {
 		if a.resources == nil {
 			return nil, errors.New("resource_image_unavailable")
 		}
-		return a.resources.ResourceImage(ctx, p["kind"].(string), p["id"].(string))
+		return a.resources.ResourceImage(ctx, p["kind"].(string), p["id"].(string), optionalText(p["expectedPath"]))
 	})
 	a.withParams("_monkeyai/resources/skills/prepare", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if a.resources == nil {

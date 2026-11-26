@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 窗口、平台工作台视图，以及主进程的可信页面登记。
- * [OUTPUT]: 提供 DeviceWorkbench，在窗口内保留独立页面、原生视图和生命周期。
+ * [OUTPUT]: 提供带显示原因的工作台激活事件，在窗口内保留独立页面、原生视图和生命周期。
  * [POS]: 本机与远程页面共用的显示宿主；页面置于容器内，切换和移动保留连接与存储分区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -83,14 +83,14 @@ export class DeviceWorkbench extends EventEmitter implements WorkspaceOwner {
     this.attach(window)
   }
 
-  setVisible(visible: boolean): void {
+  setVisible(visible: boolean, reason: 'workbench' | 'settings' = 'workbench'): void {
     if (this.isDestroyed()) return
     this.visible = visible
     this.page.setVisible(visible)
     if (visible) {
       this.resize()
       this.updateTitle()
-      this.webContents.send('devices:activated')
+      this.webContents.send('devices:activated', reason)
     }
   }
 

@@ -1,5 +1,5 @@
 // [INPUT]: 本机 ACP、可阻塞的资源目录和带版本的个人专家删除回执。
-// [OUTPUT]: 验证删除只发送带确认版本的 DELETE，旧目录晚到时已删除的专家保持隐藏。
+// [OUTPUT]: 验证删除只发送带确认版本的 DELETE，已观察的后台刷新完成后更新状态，旧目录晚到时已删除的专家保持隐藏。
 // [POS]: 设置资源删除的端到端回归；服务端和数据目录使用测试替身。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -22,11 +22,13 @@ func TestResourceDeleteReturnsBeforeDirectoryRefresh(t *testing.T) {
 	id := uuid.NewString()
 	row := map[string]any{"id": id, "name": "test expert", "available": true, "revision": 1, "ownership_type": "user", "user": map[string]any{"id": a.opts.UserID}}
 	var deletes atomic.Int32
+	started := make(chan struct{}, 1)
 	release := make(chan struct{})
 	api := expertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/api/v1/experts":
 			if deletes.Load() > 0 {
+				started <- struct{}{}
 				select {
 				case <-release:
 				case <-r.Context().Done():
@@ -68,6 +70,15 @@ func TestResourceDeleteReturnsBeforeDirectoryRefresh(t *testing.T) {
 	}
 	if err := json.Unmarshal(reply.Result, &result); err != nil || result.Config.Server.Experts == nil || len(result.Config.Server.Experts) != 0 || deletes.Load() != 1 {
 		t.Fatalf("目录仍被阻塞时的删除回执：%v %s", err, reply.Result)
+	}
+	// 读取同步中的状态，界面应收到这次刷新的最终状态。
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("删除后未启动后台刷新")
+	}
+	if a.resources.Status()["experts"]["state"] != "syncing" {
+		t.Fatal("目录请求阻塞时应显示同步中")
 	}
 	// 测试结束时停止热更新，允许后台刷新正常退出。
 	a.mu.Lock()

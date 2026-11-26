@@ -2903,6 +2903,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "expectedPath": {
+            "type": "string",
+            "optional": true
           }
         }
       }

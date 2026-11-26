@@ -683,6 +683,7 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/resources/image": {
 		{Key: "kind", Enum: []string{"expert", "connector"}},
 		{Key: "id", Type: "string"},
+		{Key: "expectedPath", Type: "string", Optional: true},
 	},
 	"_monkeyai/resources/skills/prepare": {
 		{Key: "id", Type: "string"},

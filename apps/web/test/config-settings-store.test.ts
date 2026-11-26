@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
- * [OUTPUT]: 验证配置保存后的读取失败、后续单项偏好修改及旧设备写入保护、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程规则及模型写入在配置读取完成前返回回执。
+ * [OUTPUT]: 验证初次读取期间的通知、本机诊断与配置快照分流、广播与回执共享快照、配置保存后的读取失败、后续单项偏好修改及旧设备写入保护、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程规则及模型写入在配置读取完成前返回回执。
  * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,7 @@ import { createSourceLoader } from './helpers/load-source.ts'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const ref = (viewRevision: number) => ({ _meta: { configRead: { version: 1, viewRevision } } })
-function fixture() {
+function fixture(transport: 'relay' | 'local' = 'relay') {
   let server = { viewRevision: 1, defaultResourceChanges: true, goals: { default_token_budget: 200_000_000 }, resourcePreferences: { enabled: {}, tool_states: {}, connector_bindings: {}, builtin_tools: {} }, server: { connectors: [] }, skillPackages: [] } as unknown as ConfigView
   const requests: { method: string; params: Record<string, unknown> }[] = []
   const reads: number[] = []
@@ -50,13 +50,64 @@ function fixture() {
   } }
   const loader = createSourceLoader({
     '@/services/acp': { connect: async () => agent },
-    '@/services/host': { host: {}, windowTarget: () => ({ transport: 'relay' }) },
+    '@/services/host': { host: {}, windowTarget: () => ({ transport }) },
     '@/services/acp/config-reads': { clientConfigReads: { read: async (_: unknown, minimum: number) => { reads.push(minimum); return read() } } },
   })
   const { useSettings } = loader.load(loader.source('features/settings/store.ts')) as typeof import('../src/features/settings/store')
   const operations = loader.load(loader.source('services/acp/operations.ts')) as typeof import('../src/services/acp/operations')
   return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value }, setRemember: (value: typeof remember) => { remember = value } }
 }
+
+test('首次读取期间的变更通知会补读，未使用配置的窗口不发请求', async () => {
+  const f = fixture()
+  const loader = createSourceLoader({
+    '@/features/settings/store': { useSettings: f.store },
+    '@/features/settings/removed-skills': {},
+    '@/features/sessions/store': {},
+    '@/entities/account/store': { useAuth: { subscribe() {} } },
+    '@/features/billing/store': {},
+    '@/services/host': { host: {} },
+  })
+  const hooks = (loader.load(loader.source('features/sessions/hooks.ts')) as typeof import('../src/features/sessions/hooks')).sessionsHooks
+  const { composeStores } = loader.load(loader.source('app/compose.ts')) as typeof import('../src/app/compose')
+  composeStores()
+  hooks.onConfigChanged()
+  assert.equal(f.reads.length, 0)
+  const previous = structuredClone(f.server())
+  let finish!: (view: ConfigView) => void
+  f.setRead(() => new Promise(resolve => { finish = resolve }))
+  const initial = f.store.getState().load()
+  await tick()
+  const latest = await f.fresh()
+  f.setRead(async () => latest)
+  hooks.onConfigChanged()
+  hooks.onConfigChanged()
+  finish(previous)
+  await initial
+  assert.equal(f.reads.length, 2)
+  assert.equal(f.store.getState().config?.viewRevision, latest.viewRevision)
+  f.store.getState().reset()
+  hooks.onConfigChanged()
+  assert.equal(f.reads.length, 2, '重置后继续按需读取')
+  f.setRead(async () => { throw new Error('config_read_failed') })
+  await f.store.getState().load()
+  assert.equal(f.store.getState().config, null)
+  f.setRead(f.fresh)
+  hooks.onConfigChanged()
+  await tick()
+  assert.ok(f.store.getState().config, '首次读取失败后，下一次通知仍能恢复视图')
+})
+
+test('加载配置和响应变更都不读取本机运行状态', async () => {
+  const f = fixture('local')
+  await f.store.getState().load()
+  f.store.getState().onConfigChanged()
+  await tick()
+  assert.equal(f.reads.length, 2)
+  assert.equal(f.requests.length, 0)
+  await f.store.getState().loadStatus()
+  assert.deepEqual(f.requests.map(r => r.method), ['_monkeyai/runtime/status'])
+})
 
 test('older devices keep their configuration readable and receive no full preference write', async () => {
   const f = fixture()
@@ -198,11 +249,31 @@ test('an older background read cannot replace the view after a newer accepted co
   const background = f.store.getState().load()
   await tick()
   f.setRead(async () => { throw new Error('config_read_failed') })
-  await f.store.getState().setResourceEnabled('rule/new', true)
+  const saving = f.store.getState().setResourceEnabled('rule/new', true)
+  await tick()
+  assert.equal(f.reads.length, 2, 'write confirmation shares the in-flight read')
   finish({ ...stale, rules: 'stale response' })
-  await background
+  await Promise.all([background, saving])
+  assert.equal(f.reads.length, 3, 'stale snapshot requires one follow-up')
   assert.equal(f.store.getState().config?.viewRevision, stale.viewRevision)
   assert.equal(f.store.getState().error, 'config_read_failed')
+})
+
+test('同一写入的变更通知与回执共用达到修订的快照', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  const request = f.agent.request.bind(f.agent)
+  let notification: Promise<void> | undefined
+  f.agent.request = async <T>(method: string, params: unknown) => {
+    const receipt = await request<T>(method, params)
+    notification = f.store.getState().load()
+    return receipt
+  }
+  await f.store.getState().setResourceEnabled('rule/first', true)
+  await notification
+  assert.equal(f.requests.length, 1)
+  assert.equal(f.reads.length, 2, '一次初始读取和一次变更读取')
+  assert.equal(f.store.getState().config?.resourcePreferences.enabled['rule/first'], true)
 })
 
 test('catalog refresh cannot continue with an unread view even though its synchronization RPC completed', async () => {
@@ -262,6 +333,21 @@ test('远程删除收到确认就返回，较慢的配置读取按回执修订�
   publish({ ...f.store.getState().config!, viewRevision: revision })
   await tick()
   assert.equal(f.store.getState().config?.viewRevision, revision)
+})
+
+test('规则删除通知已读取到回执修订时不再补读', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  const revision = f.server().viewRevision + 1
+  let finish!: (view: ConfigView) => void
+  f.setRead(() => new Promise(resolve => { finish = resolve }))
+  f.store.getState().onConfigChanged()
+  await tick()
+  await f.store.getState().deleteResource('rule', 'rule1', '"7"')
+  finish({ ...f.server(), viewRevision: revision })
+  await tick()
+  assert.equal(f.reads.length, 2)
+  assert.equal(f.store.getState().loading, false)
 })
 
 test('远程新建规则只读执行设备的快照，读取失败仍返回创建回执', async t => {

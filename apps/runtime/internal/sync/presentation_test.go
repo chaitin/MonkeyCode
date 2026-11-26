@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ResourceSync、控制面 HTTP 测试夹具与本机图片缓存目录。
- * [OUTPUT]: 验证目录的多语言、标签与头像字段，专家/连接器标签目录，以及图片缓存、在途响应与实际版本。
+ * [OUTPUT]: 验证目录的多语言、标签与头像字段，专家/连接器标签目录，以及取图并发、排队取消、图片缓存与跨设备版本核对。
  * [POS]: sync 展示字段与资源图片的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,12 +10,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -167,7 +169,7 @@ func TestResourceImageReadsOnlyCatalogPathsAndCaches(t *testing.T) {
 	defer cancel()
 	want := "data:image/png;base64," + base64.StdEncoding.EncodeToString(tinyPNG)
 	for _, item := range [][2]string{{"expert", "writer"}, {"connector", "docs"}, {"expert", "writer"}} {
-		image, err := r.ResourceImage(ctx, item[0], item[1])
+		image, err := r.ResourceImage(ctx, item[0], item[1], "")
 		if err != nil || image["dataUrl"] != want || image["path"] == "" {
 			t.Fatalf("%v: %v %v", item, image, err)
 		}
@@ -176,7 +178,7 @@ func TestResourceImageReadsOnlyCatalogPathsAndCaches(t *testing.T) {
 		t.Fatalf("memory cache missed: %d fetches", hits.Load())
 	}
 	for _, item := range [][2]string{{"expert", "plain"}, {"expert", "ghost"}, {"connector", "writer"}, {"skill", "docs"}} {
-		if _, err := r.ResourceImage(ctx, item[0], item[1]); err == nil || err.Error() != "resource_image_unavailable" {
+		if _, err := r.ResourceImage(ctx, item[0], item[1], ""); err == nil || err.Error() != "resource_image_unavailable" {
 			t.Fatalf("%v: %v", item, err)
 		}
 	}
@@ -184,19 +186,127 @@ func TestResourceImageReadsOnlyCatalogPathsAndCaches(t *testing.T) {
 	restarted := managedResources(t, root, api)
 	refreshResources(t, restarted, "experts", "connectors")
 	before := hits.Load()
-	if image, err := restarted.ResourceImage(ctx, "expert", "writer"); err != nil || image["dataUrl"] != want || image["path"] != "/api/v1/experts/writer/avatar?v=1" || hits.Load() != before {
+	if image, err := restarted.ResourceImage(ctx, "expert", "writer", ""); err != nil || image["dataUrl"] != want || image["path"] != "/api/v1/experts/writer/avatar?v=1" || hits.Load() != before {
 		t.Fatalf("disk cache: %v %v fetches=%d", image, err, hits.Load()-before)
 	}
 	// 新的路径（换了头像）不读旧缓存；非图片与超限内容都拒绝
 	fresh := managedResources(t, t.TempDir(), api)
 	refreshResources(t, fresh, "experts", "connectors")
 	body.Store([]byte("<html>login</html>"))
-	if _, err := fresh.ResourceImage(ctx, "expert", "writer"); err == nil || err.Error() != "resource_image_invalid" {
+	if _, err := fresh.ResourceImage(ctx, "expert", "writer", ""); err == nil || err.Error() != "resource_image_invalid" {
 		t.Fatalf("non-image accepted: %v", err)
 	}
 	body.Store(append(append([]byte{}, tinyPNG...), bytes.Repeat([]byte{0}, maxImageBytes)...))
-	if _, err := fresh.ResourceImage(ctx, "connector", "docs"); err == nil || err.Error() != "resource_image_invalid" {
+	if _, err := fresh.ResourceImage(ctx, "connector", "docs", ""); err == nil || err.Error() != "resource_image_invalid" {
 		t.Fatalf("oversized image accepted: %v", err)
+	}
+}
+
+func TestResourceImageChecksWorkbenchVersionAgainstAccountCatalog(t *testing.T) {
+	const path = "/api/v1/experts/writer/avatar"
+	var version, catalogs, images atomic.Int32
+	api := packageAPI(t, func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/api/v1/experts":
+			catalogs.Add(1)
+			v := fmt.Sprint(version.Load())
+			catalogReply(w, "experts", []any{map[string]any{"id": "writer", "name": "Writer", "version": v, "available": true, "issues": []any{}, "avatar_path": path + "?v=" + v}})
+		case path:
+			images.Add(1)
+			_, _ = w.Write(tinyPNG)
+		default:
+			t.Errorf("unexpected account request %s", req.URL)
+			http.NotFound(w, req)
+		}
+	})
+	r := managedResources(t, t.TempDir(), api)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := r.ResourceImage(cancelled, "expert", "writer", path+"?v=1"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled catalog lookup: %v", err)
+	}
+	r.mu.Lock()
+	refreshing := len(r.refreshing)
+	r.mu.Unlock()
+	if refreshing != 0 || catalogs.Load() != 0 {
+		t.Fatal("cancelled image lookup started a catalog refresh")
+	}
+	for _, v := range []int32{1, 1, 2} {
+		version.Store(v)
+		want := fmt.Sprintf("%s?v=%d", path, v)
+		image, err := r.ResourceImage(t.Context(), "expert", "writer", want)
+		if err != nil || image["path"] != want || catalogs.Load() != v || images.Load() != v {
+			t.Fatalf("version %d: image=%v err=%v catalogs=%d images=%d", v, image, err, catalogs.Load(), images.Load())
+		}
+	}
+	if _, err := r.ResourceImage(t.Context(), "expert", "writer", "/other"); err != errImageUnavailable || images.Load() != 2 {
+		t.Fatalf("unconfirmed path: err=%v images=%d", err, images.Load())
+	}
+}
+
+func TestResourceImageLimitsColdDownloads(t *testing.T) {
+	const count = 28
+	started := make(chan string, count+2)
+	release := make(chan struct{})
+	var hits, active atomic.Int32
+	api := packageAPI(t, func(w http.ResponseWriter, req *http.Request) {
+		hits.Add(1)
+		n := active.Add(1)
+		defer active.Add(-1)
+		if n > maxImageDownloads {
+			t.Errorf("active downloads=%d exceed limit=%d", n, maxImageDownloads)
+		}
+		started <- req.URL.Path
+		select {
+		case <-release:
+			_, _ = w.Write(tinyPNG)
+		case <-req.Context().Done():
+		}
+	})
+	r := managedResources(t, t.TempDir(), api)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	results := make(chan error, count+1)
+	read := func(i int) {
+		_, err := r.resourceImage(ctx, fmt.Sprintf("/image/%d?v=1", i))
+		results <- err
+	}
+	for i := range maxImageDownloads {
+		go read(i)
+	}
+	for range maxImageDownloads {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal("image slots did not fill")
+		}
+	}
+	for i := maxImageDownloads; i < count; i++ {
+		go read(i)
+	}
+	go read(0)
+	// 队列已满，取消最后一个等候者应当移除该路径；放行后不会再发出它的 GET。
+	queued, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+	_, err := r.resourceImage(queued, "/cancelled")
+	stop()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("queued image returned %v", err)
+	}
+	unblock()
+	for range count + 1 {
+		select {
+		case err := <-results:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("image queue did not drain")
+		}
+	}
+	if hits.Load() != count {
+		t.Fatalf("GETs=%d, want %d distinct images", hits.Load(), count)
 	}
 }
 
@@ -228,7 +338,7 @@ func TestResourceImageCachesOnlyVersionedPathsOnDiskWithinAByteBudget(t *testing
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for i := range 8 {
-		if _, err := r.ResourceImage(ctx, "connector", fmt.Sprintf("big%d", i)); err != nil {
+		if _, err := r.ResourceImage(ctx, "connector", fmt.Sprintf("big%d", i), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -248,16 +358,16 @@ func TestResourceImageCachesOnlyVersionedPathsOnDiskWithinAByteBudget(t *testing
 		}
 	}
 	// 没有 ?v= 摘要的路径不落盘：重启后重新读取，图换了才能看到
-	if _, err := r.ResourceImage(ctx, "connector", "plain"); err != nil {
+	if _, err := r.ResourceImage(ctx, "connector", "plain", ""); err != nil {
 		t.Fatal(err)
 	}
 	restarted := managedResources(t, root, api)
 	refreshResources(t, restarted, "connectors")
 	before := hits.Load()
-	if _, err := restarted.ResourceImage(ctx, "connector", "plain"); err != nil || hits.Load() != before+1 {
+	if _, err := restarted.ResourceImage(ctx, "connector", "plain", ""); err != nil || hits.Load() != before+1 {
 		t.Fatalf("unversioned image came from disk: err=%v fetches=%d", err, hits.Load()-before)
 	}
-	if _, err := restarted.ResourceImage(ctx, "connector", "big0"); err != nil || hits.Load() != before+1 {
+	if _, err := restarted.ResourceImage(ctx, "connector", "big0", ""); err != nil || hits.Load() != before+1 {
 		t.Fatalf("versioned image was not read from disk: err=%v fetches=%d", err, hits.Load()-before)
 	}
 }
@@ -285,7 +395,7 @@ func TestResourceImageReturnsCapturedVersionDuringCatalogRefresh(t *testing.T) {
 	r := managedResources(t, t.TempDir(), api)
 	refreshResources(t, r, "experts")
 	old := make(chan map[string]any, 1)
-	go func() { image, _ := r.ResourceImage(t.Context(), "expert", "writer"); old <- image }()
+	go func() { image, _ := r.ResourceImage(t.Context(), "expert", "writer", ""); old <- image }()
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
@@ -293,7 +403,7 @@ func TestResourceImageReturnsCapturedVersionDuringCatalogRefresh(t *testing.T) {
 	}
 	version.Store(2)
 	refreshResources(t, r, "experts")
-	image, err := r.ResourceImage(t.Context(), "expert", "writer")
+	image, err := r.ResourceImage(t.Context(), "expert", "writer", "")
 	if err != nil || image["path"] != "/api/v1/experts/writer/avatar?v=2" {
 		t.Fatalf("new image: %v %v", image, err)
 	}

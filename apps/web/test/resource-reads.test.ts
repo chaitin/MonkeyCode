@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实配置读取器、设置 store、可信宿主与可控网络。
- * [OUTPUT]: 验证资源正文和版本透传、读取协商及读写分流。
+ * [OUTPUT]: 验证桌面账号详情与技能清单分流、按工作台选择取图参数，设备正文和版本透传，以及浏览器读取协商。
  * [POS]: 资源数据通道的客户端接线回归，写操作始终通过原 ACP 请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,17 +11,21 @@ import type { ClientContext } from '@agentclientprotocol/sdk'
 import { CONFIG_RESOURCE_READ_METHODS, type RuntimeEndpoint } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 
-function fixture(t: TestContext, resources = true) {
+function fixture(t: TestContext, resources = true, desktop = false) {
   const identity = { serverId: randomUUID(), userId: randomUUID(), machineId: randomUUID() }
   const endpoint: RuntimeEndpoint = { httpBase: 'https://relay.test/proxy/', token: 'token', target: { ...identity, name: 'Win', transport: 'relay' } }
-  const writes: unknown[] = []
+  const writes: unknown[] = [], accountReads: { method: string; params: unknown }[] = []
+  const accountRequest = async (method: string, params: unknown) => {
+    accountReads.push({ method, params })
+    return { result: method }
+  }
   const agent = { request: async (method: string, params: unknown) => { writes.push({ method, params }); return { result: { saved: true }, config: { viewRevision: 1, skillPackages: [] } } } } as unknown as ClientContext
-  const loader = createSourceLoader({ '@/services/acp': { connect: async () => agent }, '@/services/host': { host: { getRuntimeEndpoint: async () => endpoint }, windowTarget: () => endpoint.target } })
+  const loader = createSourceLoader({ '@/services/acp': { connect: async () => agent }, '@/services/host': { host: { ...(desktop ? { kind: 'electron', accountRequest } : {}), getRuntimeEndpoint: async () => endpoint }, windowTarget: () => endpoint.target } })
   const { clientConfigReads } = loader.load(loader.source('services/acp/config-reads.ts')) as typeof import('../src/services/acp/config-reads')
   clientConfigReads.attach(agent, endpoint, { version: 1, maxBytes: 256 * 1024 * 1024, ...(resources ? { resources: 1 } : {}) })
   const { useSettings } = loader.load(loader.source('features/settings/store.ts')) as typeof import('../src/features/settings/store')
   t.after(() => { clientConfigReads.detach(); useSettings.getState().reset() })
-  return { reader: clientConfigReads, store: useSettings, agent, identity, writes }
+  return { reader: clientConfigReads, store: useSettings, agent, identity, writes, accountReads }
 }
 
 test('resource getters use the data channel and preserve complete detail and ETag', async t => {
@@ -30,7 +34,8 @@ test('resource getters use the data channel and preserve complete detail and ETa
   const detail = { resource: { id: 'rule-id', content }, etag: '"7"' }
   t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
     assert.equal(String(url), 'https://relay.test/proxy/read/config')
-    const { method } = JSON.parse(String(init?.body))
+    const { method, params } = JSON.parse(String(init?.body))
+    if (method === '_monkeyai/resources/image') assert.deepEqual(params, { kind: 'expert', id: 'expert' })
     seen.push(method)
     return Response.json({ target: f.identity, result: detail })
   })
@@ -41,7 +46,7 @@ test('resource getters use the data channel and preserve complete detail and ETa
   await f.store.getState().getSkillTags()
   await f.store.getState().getExpertTags()
   await f.store.getState().getConnectorTags()
-  await f.store.getState().getResourceImage('expert', 'expert')
+  await f.store.getState().getResourceImage('expert', 'expert', '/avatar?v=2')
   await f.store.getState().getModel('model')
   await f.reader.request(f.agent, '_monkeyai/resources/skills/packages', { ids: [] })
   assert.deepEqual(new Set(seen), new Set(CONFIG_RESOURCE_READ_METHODS))
@@ -50,6 +55,31 @@ test('resource getters use the data channel and preserve complete detail and ETa
   await f.store.getState().prepareSkill('skill')
   assert.deepEqual(f.writes.map(value => (value as { method: string }).method), ['_monkeyai/resources/skills/prepare'])
   assert.equal(seen.length, CONFIG_RESOURCE_READ_METHODS.length)
+})
+
+test('桌面的账号图片、专家详情和标签可在设备数据通道断开时读取', async t => {
+  const f = fixture(t, false, true)
+  f.reader.detach()
+  const config = f.store.getState()
+  const path = '/api/v1/experts/expert/avatar?v=2'
+  await Promise.all([
+    config.getResourceImage('expert', 'expert', path), config.getResourceImage('connector', 'docs'),
+    config.getResource('rule', 'rule-id'), config.getModel('model'), config.getSkillManifest('skill'),
+    config.getExpertDetails('expert'), config.getSkillTags(), config.getExpertTags(), config.getConnectorTags(),
+  ])
+  assert.deepEqual(f.accountReads, [
+    { method: '_monkeyai/resources/image', params: { kind: 'expert', id: 'expert', expectedPath: path } },
+    { method: '_monkeyai/resources/image', params: { kind: 'connector', id: 'docs' } },
+    { method: '_monkeyai/resources/get', params: { kind: 'rule', id: 'rule-id' } },
+    { method: '_monkeyai/config/models/get', params: { id: 'model' } },
+    { method: '_monkeyai/resources/skills/manifest', params: { id: 'skill' } },
+    { method: '_monkeyai/resources/experts/details', params: { id: 'expert' } },
+    ...['skills', 'experts', 'connectors'].map(kind => ({ method: '_monkeyai/resources/' + kind + '/tags', params: {} })),
+  ])
+  const countBeforeList = f.accountReads.length
+  await Promise.all(Array.from({ length: 28 }, (_, i) => config.getResourceImage('expert', 'expert-' + i)))
+  assert.equal(f.accountReads.length - countBeforeList, 28)
+  assert.deepEqual(f.writes, [])
 })
 
 test('resource reads need separate support and the read service never dispatches writes or tests', async t => {

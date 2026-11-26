@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖宿主诊断接口、会话连接状态和设置投影。
- * [OUTPUT]: 提供 DiagnosticsSection，环境信息和路径值可复制，运行状态与日志目录入口保持原行为。
+ * [OUTPUT]: 提供 DiagnosticsSection，进入或刷新诊断页时读取本机运行状态，宿主信息与运行时错误独立展示。
  * [POS]: 设置页的诊断分区；日志由宿主落盘，页面读取位置并提供复制和定位动作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, Copy01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
@@ -36,38 +36,29 @@ export function DiagnosticsSection() {
   const sync = useSettings((s) => s.config?.models.status ?? null)
   const error = useSettings((s) => s.error)
   const load = useSettings((s) => s.load)
+  const loadStatus = useSettings(s => s.loadStatus)
   const restart = useSettings((s) => s.restartEngine)
   const [info, setInfo] = useState<Diagnostics | null>(null)
   const [infoError, setInfoError] = useState<string | null>(null)
   const [action, setAction] = useState<'refresh' | 'restart' | null>(null)
 
+  const loadEnvironment = useCallback(async (active: () => boolean = () => true) => {
+    const info = host.getDiagnostics().then(value => { if (active()) setInfo(value) })
+    const results = await Promise.allSettled([info, ready ? loadStatus() : undefined])
+    if (active()) setInfoError(results.flatMap(result => result.status === 'rejected' ? [errorMessage(result.reason)] : []).join('\n') || null)
+  }, [ready, loadStatus])
+
   useEffect(() => {
     let active = true
-    void host
-      .getDiagnostics()
-      .then((value) => {
-        if (active) {
-          setInfo(value)
-          setInfoError(null)
-        }
-      })
-      .catch((err) => {
-        if (active) setInfoError(errorMessage(err))
-      })
+    void loadEnvironment(() => active)
     if (ready) void load()
-    return () => {
-      active = false
-    }
-  }, [ready, load])
+    return () => { active = false }
+  }, [ready, load, loadEnvironment])
 
   const refresh = async () => {
     setAction('refresh')
     try {
-      const [value] = await Promise.all([host.getDiagnostics(), ready ? load() : Promise.resolve()])
-      setInfo(value)
-      setInfoError(null)
-    } catch (err) {
-      setInfoError(errorMessage(err))
+      await Promise.all([loadEnvironment(), ready ? load() : undefined])
     } finally {
       setAction(null)
     }

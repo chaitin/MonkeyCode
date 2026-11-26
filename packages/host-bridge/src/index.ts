@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
+ * [INPUT]: 依赖协议类型、工作台激活原因、宿主契约和公开品牌读取函数。
  * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备改名与移除、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，校验问题可携带图片能力错误。
  * [POS]: 前端与 Electron preload 的宿主边界；更新状态包含安装复检与调度等待，会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -478,7 +478,7 @@ export interface HostApi {
     local(): Promise<void>
     close(): Promise<void>
     target(): Promise<DeviceTarget | null>
-    onActivated(listener: () => void): () => void
+    onActivated(listener: (reason: 'workbench' | 'settings') => void): () => void
   }
   /** 应用设置使用控制端页面；关闭后返回原设备工作台。 */
   applicationSettings: {

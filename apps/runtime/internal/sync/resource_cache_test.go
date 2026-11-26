@@ -1,5 +1,5 @@
 // [INPUT]: 依赖资源同步、HTTP 目录替身和真实文件替换失败。
-// [OUTPUT]: 验证缓存写盘重试，以及含总数的旧规则缓存经保存和删除后仍能离线读取。
+// [OUTPUT]: 验证未变目录的通知合并、同步状态恢复与缓存写盘重试，以及含总数的旧规则缓存经保存和删除后仍能离线读取。
 // [POS]: 规则离线目录与专家依赖缓存的持久化回归；不改变目录就绪语义。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package sync
@@ -41,6 +41,61 @@ func TestRuleReceiptsPreserveLegacyCacheCount(t *testing.T) {
 	}
 	r.ForgetDeleted("rules", id)
 	check(1)
+}
+
+func TestResourceRefreshNotifiesOnlyVisibleChanges(t *testing.T) {
+	started := make(chan struct{}, 1)
+	response := make(chan int, 1)
+	api := packageAPI(t, func(w http.ResponseWriter, req *http.Request) {
+		started <- struct{}{}
+		select {
+		case code := <-response:
+			if code == http.StatusOK {
+				w.Header().Set("ETag", `"rules-v1"`)
+				catalogReply(w, "rules", []any{})
+			} else {
+				w.WriteHeader(code)
+			}
+		case <-req.Context().Done():
+		}
+	})
+	r := managedResources(t, t.TempDir(), api)
+	notified := make(chan struct{}, 1)
+	r.OnStatus = func() { notified <- struct{}{} }
+	refresh := func(code int, observe, wantNotice bool) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() { r.Refresh(t.Context(), "rules"); close(done) }()
+		select {
+		case <-started:
+		case <-time.After(3 * time.Second):
+			t.Fatal("directory request did not start")
+		}
+		if observe && r.Status()["rules"]["state"] != "syncing" {
+			t.Fatal("in-flight directory must report syncing")
+		}
+		response <- code
+		<-done
+		if wantNotice {
+			select {
+			case <-notified:
+			case <-time.After(3 * time.Second):
+				t.Fatalf("missing completion notification for HTTP %d", code)
+			}
+		} else {
+			select {
+			case <-notified:
+				t.Fatalf("redundant config notification for HTTP %d", code)
+			case <-time.After(30 * time.Millisecond):
+			}
+		}
+	}
+	refresh(http.StatusOK, false, true)
+	refresh(http.StatusNotModified, false, false)
+	refresh(http.StatusNotModified, true, true)
+	refresh(http.StatusForbidden, false, true)
+	refresh(http.StatusForbidden, false, false)
+	refresh(http.StatusNotModified, false, true)
 }
 
 func TestRuleCacheRetriesFailedWriteAfter304(t *testing.T) {

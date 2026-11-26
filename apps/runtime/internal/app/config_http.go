@@ -1,5 +1,5 @@
 // [INPUT]: 依赖配置视图、资源查询、参数表和资源管理权限。
-// [OUTPUT]: 提供配置修订回执与资源正文读取；本机设置页可在写入后按修订后台取视图，ACP 和 HTTP 共用参数校验。
+// [OUTPUT]: 写入广播前生成配置回执，提供资源正文读取；本机设置页可在写入后按修订后台取视图，ACP 和 HTTP 共用参数校验。
 // [POS]: 配置传输边界；查询可准备缓存，设置写入、主动重试和测试命令不能走此入口。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -14,11 +14,26 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 )
 
+func (a *App) registerConfigRead() {
+	a.initReadHTTP()
+	a.configReads = true
+	a.withParams("_monkeyai/config/get", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		return a.configReply(ctx, conn), nil
+	})
+}
+
 func (a *App) configReply(ctx context.Context, conn *jsonrpc.Conn) map[string]any {
 	if access.FromContext(ctx) != nil && a.clients.ConfigHTTP(conn) {
 		return a.configReference()
 	}
 	return a.configView()
+}
+
+// 先分配回执修订，使收到通知后立即读取的快照也能满足这次写入。
+func (a *App) notifyConfigWrite(ctx context.Context, conn *jsonrpc.Conn) map[string]any {
+	reply := a.configReply(ctx, conn)
+	a.broadcast("_monkeyai/config/changed", map[string]any{})
+	return reply
 }
 
 func (a *App) configReference() map[string]any {
