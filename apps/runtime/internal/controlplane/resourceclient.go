@@ -199,6 +199,11 @@ func (c *ResourceClient) Save(ctx context.Context, kind string, input any, id, e
 	if err != nil {
 		return nil, err
 	}
+	if _, changed := body["knowledge_base_ids"]; kind == "expert" && changed {
+		if err := c.requireExpertFeature(ctx, "knowledge"); err != nil {
+			return nil, err
+		}
+	}
 	if _, changed := body["avatar"]; kind == "expert" && changed {
 		if err := c.requireExpertAvatarSupport(ctx); err != nil {
 			return nil, err
@@ -354,26 +359,40 @@ func (c *ResourceClient) Recipients(ctx context.Context, kind, id string) (*Reso
 }
 
 // Share 把资源共享给用户或分组，或撤销指定的直接授权。
-func (c *ResourceClient) Share(ctx context.Context, kind, id string, userIDs, groupIDs []string, remove bool) error {
+type ShareResult struct {
+	UnsharedKnowledgeBases []struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Reason string `json:"reason"`
+	} `json:"unshared_knowledge_bases,omitempty"`
+}
+
+func (c *ResourceClient) Share(ctx context.Context, kind, id string, userIDs, groupIDs []string, remove bool) (*ShareResult, error) {
 	if !shareableResources[kind] {
-		return errors.New("Resource type cannot be shared")
+		return nil, errors.New("Resource type cannot be shared")
 	}
 	resourceID, err := store.ResourceID(id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	targets, err := ValidateShareTargets(userIDs, groupIDs, c.userID, remove)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := c.sharingResource(ctx, kind, resourceID); err != nil {
-		return err
+		return nil, err
 	}
 	method := http.MethodPost
 	if remove {
 		method = http.MethodDelete
 	}
-	return c.api.Request(ctx, "/api/v1/resources/shares", method, targets.Body(kind, resourceID), nil)
+	var result *ShareResult
+	var out any
+	if kind == "expert" && !remove {
+		out = &result
+	}
+	err = c.api.Request(ctx, "/api/v1/resources/shares", method, targets.Body(kind, resourceID), out)
+	return result, err
 }
 
 func (c *ResourceClient) credentialPath(id, credentialID string) (string, error) {

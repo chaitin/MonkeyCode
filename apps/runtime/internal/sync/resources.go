@@ -156,16 +156,17 @@ type ServerSkill struct {
 
 // ExpertManifest 是专家清单。
 type ExpertManifest struct {
-	ExpertID       string           `json:"expert_id"`
-	Name           string           `json:"name,omitempty"`
-	Prompt         string           `json:"prompt"`
-	DefaultModelID *string          `json:"default_model_id,omitempty"`
-	Version        string           `json:"version"`
-	Available      bool             `json:"available"`
-	Rules          []map[string]any `json:"rules"`
-	Skills         []AgentSkill     `json:"skills"`
-	Connectors     []map[string]any `json:"connectors"`
-	Issues         []map[string]any `json:"issues"`
+	KnowledgeBaseIDs []string         `json:"knowledge_base_ids,omitempty"`
+	ExpertID         string           `json:"expert_id"`
+	Name             string           `json:"name,omitempty"`
+	Prompt           string           `json:"prompt"`
+	DefaultModelID   *string          `json:"default_model_id,omitempty"`
+	Version          string           `json:"version"`
+	Available        bool             `json:"available"`
+	Rules            []map[string]any `json:"rules"`
+	Skills           []AgentSkill     `json:"skills"`
+	Connectors       []map[string]any `json:"connectors"`
+	Issues           []map[string]any `json:"issues"`
 }
 
 // ServerExpert 是服务端专家及其准备状态。

@@ -46,6 +46,18 @@ func (a *App) registerExpertImports() {
 		if pkg.SHA256 != p["sha256"].(string) {
 			return nil, errors.New("专家 ZIP 已发生变化，请重新选择并预览后导入")
 		}
+		books := objectOf(p["knowledgeBases"])
+		if len(books) != len(pkg.KnowledgeBases) {
+			return nil, jsonrpc.InvalidParams("invalid_knowledge_mapping")
+		}
+		for _, ref := range pkg.KnowledgeBases {
+			raw, _ := books[ref].(string)
+			id, err := store.ResourceID(raw)
+			if err != nil {
+				return nil, jsonrpc.InvalidParams("invalid_knowledge_mapping")
+			}
+			pkg.BoundKnowledgeIDs = append(pkg.BoundKnowledgeIDs, id)
+		}
 		// 所有资源都从同一份内存快照创建，不在上传途中重新读取来源 ZIP。
 		var result *controlplane.ExpertImportResult
 		if progressID != "" {

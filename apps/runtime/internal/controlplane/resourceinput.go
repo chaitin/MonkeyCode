@@ -17,7 +17,7 @@ var resourceFields = map[string][]string{
 	"rule":      {"name", "content"},
 	"skill":     {"name", "description", "content", "tag_ids"},
 	"connector": {"name", "description", "url", "skip_tls_verify", "authorization_mode", "authorization_method", "oauth_config", "oauth_client_secret"},
-	"expert":    {"name", "description", "prompt", "default_model_id", "rule_ids", "skill_ids", "connectors", "avatar"},
+	"expert":    {"name", "description", "prompt", "default_model_id", "rule_ids", "skill_ids", "knowledge_base_ids", "connectors", "avatar"},
 }
 
 func httpURL(value any) error {
@@ -111,7 +111,7 @@ func inputFor(kind string, input any, creating bool) (map[string]any, error) {
 				body["default_model_id"] = id
 			}
 		}
-		for _, field := range []string{"rule_ids", "skill_ids"} {
+		for _, field := range []string{"rule_ids", "skill_ids", "knowledge_base_ids"} {
 			value, present := body[field]
 			if !present {
 				continue

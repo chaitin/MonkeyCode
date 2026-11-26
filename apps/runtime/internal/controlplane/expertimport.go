@@ -77,6 +77,20 @@ func (c *ResourceClient) importExpert(ctx context.Context, pkg *store.ExpertPack
 		"name": pkg.Name, "description": pkg.Description, "prompt": pkg.Prompt,
 		"default_model_id": nil, "skill_ids": []any{}, "rule_ids": []any{}, "connectors": bindings,
 	}
+	if len(pkg.KnowledgeBases) > 0 {
+		if err := c.requireExpertFeature(ctx, "knowledge"); err != nil {
+			return nil, err
+		}
+		ids, err := store.ValidateKnowledgeSelection(pkg.BoundKnowledgeIDs)
+		if err != nil || len(ids) != len(pkg.KnowledgeBases) {
+			return nil, errors.New("知识库依赖尚未逐一绑定")
+		}
+		values := []any{}
+		for _, id := range ids {
+			values = append(values, id)
+		}
+		expert["knowledge_base_ids"] = values
+	}
 	if pkg.Avatar != "" {
 		expert["avatar"] = pkg.Avatar
 	}

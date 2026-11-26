@@ -197,6 +197,9 @@ func (r *Resources) prepare(ctx context.Context, expertID string, changes []stor
 	if err := r.validateKnowledgeSelection(ctx, &preferences, explicitKnowledge); err != nil {
 		return nil, err
 	}
+	if err := r.prepareExpertKnowledge(ctx, &preferences, expert); err != nil {
+		return nil, err
+	}
 	if len(preferences.KnowledgeBaseIDs) > 0 {
 		if source != nil && !source.Ready("connectors") {
 			source.Refresh(ctx, "connectors")

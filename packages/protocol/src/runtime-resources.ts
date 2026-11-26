@@ -60,6 +60,8 @@ export function connectorServerKey(id: string): string {
 }
 
 export interface ResourcePreferences {
+  missing_expert_knowledge?: boolean
+  required_knowledge_base_ids?: string[]
   /** 默认启用或本会话选定的知识库；新会话继承默认值，显式空数组清空选择。 */
   knowledge_base_ids?: string[]
   enabled: Record<string, boolean>
@@ -119,6 +121,8 @@ export interface ExpertSummary extends ResourceOwnership, LocalizedText {
   /** skills[].name 是命令名，不翻译；title 是显示名（与命令名不同时才有），name_i18n 翻译显示名 */
   skills: ({ id: string; name: string; description: string; invokable?: boolean; title?: string } & LocalizedText)[]
   ruleIds?: string[]
+  missingKnowledgeAccess?: boolean
+  knowledgeBaseIds?: string[]
   connectors?: ConnectorDependency[]
   /** 服务端专家有头像时为读取路径（带 ?v= 摘要）；经 resources/image 取图，本机专家没有 */
   avatar_path?: string

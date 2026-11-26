@@ -21,6 +21,7 @@ import { errorMessage } from '@/shared/errors'
 
 interface Props {
   ids: string[]
+  requiredIds?: string[]
   disabled?: boolean
   onChange(change: ResourcePreferenceChange): Promise<void>
   onManage(): void
@@ -33,7 +34,7 @@ export function KnowledgePicker(props: Props) {
   return <AccountKnowledgePicker key={account.server.url + '\n' + account.user.id} {...props} userId={account.user.id} serverUrl={account.server.url} />
 }
 
-function AccountKnowledgePicker({ ids, disabled, onChange, onManage, userId, serverUrl }: Props & { userId: string; serverUrl: string }) {
+function AccountKnowledgePicker({ ids, requiredIds = [], disabled, onChange, onManage, userId, serverUrl }: Props & { userId: string; serverUrl: string }) {
   const { t } = useTranslation()
   const client = useKnowledgeClient(userId, serverUrl)
   const [query, setQuery] = useState(''), [page, setPage] = useState(1)
@@ -80,10 +81,10 @@ function AccountKnowledgePicker({ ids, disabled, onChange, onManage, userId, ser
       <div className="capability-list" aria-busy={searching || pending}>
         {searching && !state.data && <div role="status" className="capability-note flex items-center gap-2"><Spinner className="size-4" />{t('session.loading')}</div>}
         {state.data?.knowledge_bases.map(item => <DropdownMenuCheckboxItem key={item.id} checked={ids.includes(item.id)} closeOnClick={false}
-          label={item.name} className="capability-choice" disabled={busy || searching || Boolean(state.error) || !ids.includes(item.id) && (!item.enabled || ids.length >= KNOWLEDGE_SELECTION_LIMIT)}
+          label={item.name} className="capability-choice" disabled={requiredIds.includes(item.id) || busy || searching || Boolean(state.error) || !ids.includes(item.id) && (!item.enabled || ids.length >= KNOWLEDGE_SELECTION_LIMIT)}
           onCheckedChange={checked => { void choose(checked ? [...ids, item.id] : ids.filter(id => id !== item.id)) }}>
           <span className="capability-initial" aria-hidden="true"><KnowledgeBaseIcon kb={item} /></span>
-          <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span>
+          <span className="min-w-0 flex-1"><span className="capability-name">{item.name}{requiredIds.includes(item.id) && ' · '+t('settings.experts.requiredKnowledge')}</span>
             {item.description && <span className="capability-description">{item.description}</span>}
             <span className="capability-description">{t('settings.knowledgeBases.counts', { learned: item.learned_count, total: item.document_count })}</span>
           </span>
@@ -98,7 +99,7 @@ function AccountKnowledgePicker({ ids, disabled, onChange, onManage, userId, ser
     </>}
     {error && <p role="alert" className="px-3 py-2 text-sm text-destructive">{error}</p>}
     {(!unavailable || ids.length > 0) && <div className="capability-panel-footer">
-      {ids.length > 0 && <DropdownMenuItem closeOnClick={false} disabled={busy} onClick={() => { void choose([]) }}>{t('settings.knowledgeBases.clearSelection')}</DropdownMenuItem>}
+      {ids.some(id=>!requiredIds.includes(id)) && <DropdownMenuItem closeOnClick={false} disabled={busy} onClick={() => { void choose(requiredIds) }}>{t('settings.knowledgeBases.clearSelection')}</DropdownMenuItem>}
       {!unavailable && <DropdownMenuItem disabled={disabled} onClick={onManage}>{t('settings.knowledgeBases.manage')}</DropdownMenuItem>}
     </div>}
   </div>

@@ -86,6 +86,10 @@ func TestResourceSharingReadsAndMutatesDirectUsersAndGroups(t *testing.T) {
 					_ = json.NewDecoder(r.Body).Decode(&body)
 					writes = append(writes, body)
 					methods = append(methods, r.Method)
+					if kind == "expert" && len(writes) == 1 {
+						_ = json.NewEncoder(w).Encode(map[string]any{"unshared_knowledge_bases": []any{map[string]any{"id": sharingResourceID, "name": "团队手册", "reason": "cannot_manage_visibility"}}})
+						return
+					}
 					w.WriteHeader(204)
 					return
 				}
@@ -101,16 +105,20 @@ func TestResourceSharingReadsAndMutatesDirectUsersAndGroups(t *testing.T) {
 			if len(recipients.Users) != 1 || recipients.Users[0].Name != "Alice" || !reflect.DeepEqual(recipients.Groups, []GroupSummary{{ID: sharingGroup, Name: "Engineering", ParentID: rootGroupID}, {ID: sharingUser, Name: sharingUser}}) {
 				t.Fatalf("%+v", recipients)
 			}
-			if err := client.Share(ctx, kind, sharingResourceID, []string{sharingUser}, nil, false); err != nil {
+			result, err := client.Share(ctx, kind, sharingResourceID, []string{sharingUser}, nil, false)
+			if kind == "expert" && (result == nil || len(result.UnsharedKnowledgeBases) != 1 || result.UnsharedKnowledgeBases[0].Name != "团队手册") {
+				t.Fatalf("缺少分享提示：%+v", result)
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, false); err != nil {
+			if _, err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, false); err != nil {
 				t.Fatal(err)
 			}
-			if err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, true); err != nil {
+			if _, err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, true); err != nil {
 				t.Fatal(err)
 			}
-			if err := client.Share(ctx, kind, sharingResourceID, []string{sharingUser}, nil, true); err != nil {
+			if _, err := client.Share(ctx, kind, sharingResourceID, []string{sharingUser}, nil, true); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(methods, []string{"POST", "POST", "DELETE", "DELETE"}) {
@@ -134,7 +142,7 @@ func TestResourceSharingReadsAndMutatesDirectUsersAndGroups(t *testing.T) {
 					t.Fatal("non-owner could read grants")
 				}
 				for _, remove := range []bool{false, true} {
-					if err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, remove); err == nil {
+					if _, err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, remove); err == nil {
 						t.Fatal("non-owner could change grants")
 					}
 				}

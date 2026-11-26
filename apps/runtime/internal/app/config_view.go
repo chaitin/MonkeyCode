@@ -160,6 +160,7 @@ func (a *App) configView() map[string]any {
 			skills = list
 		}
 		summary := map[string]any{"id": e.ID, "name": e.Definition.Name, "description": e.Definition.Description, "skills": skills, "ruleIds": e.Definition.RuleIDs, "connectors": e.Definition.Connectors, "scope": e.Scope, "origin": e.Origin}
+		summary["knowledgeBaseIds"] = e.Definition.KnowledgeBaseIDs
 		if e.Definition.NameI18n != nil {
 			summary["name_i18n"] = e.Definition.NameI18n
 		}
@@ -182,8 +183,18 @@ func (a *App) configView() map[string]any {
 		for key, value := range configsync.ExpertDisplay(e) {
 			summary[key] = value
 		}
+		for _, issue := range e.Issues {
+			if issue["code"] == "knowledge_access_missing" {
+				summary["missingKnowledgeAccess"] = true
+			}
+		}
 		skills := []map[string]any{}
 		if m := e.Manifest; m != nil {
+			for _, issue := range m.Issues {
+				if issue["code"] == "knowledge_access_missing" {
+					summary["missingKnowledgeAccess"] = true
+				}
+			}
 			// 技能名是命令名不翻译；显示名与翻译放在 title、name_i18n、description_i18n
 			display := configsync.ExpertSkillDisplay(e)
 			for _, skill := range m.Skills {
@@ -205,6 +216,7 @@ func (a *App) configView() map[string]any {
 				ruleIDs = append(ruleIDs, rule["id"])
 			}
 			summary["ruleIds"] = ruleIDs
+			summary["knowledgeBaseIds"] = m.KnowledgeBaseIDs
 			deps := []map[string]any{}
 			for _, connector := range m.Connectors {
 				deps = append(deps, map[string]any{"connector_id": connector["id"], "required": connector["required"], "tool_allowlist": connector["tool_allowlist"], "tool_denylist": connector["tool_denylist"]})

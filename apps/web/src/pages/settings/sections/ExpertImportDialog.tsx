@@ -17,6 +17,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings } from '@/features/settings/store'
 import { errorMessage, friendlyError } from '@/shared/errors'
 import { ExpertPreview, ExpertResourceRow } from '../ExpertPreview'
+import { ExpertKnowledgePicker } from './ExpertKnowledgePicker'
 
 export function ExpertImportDialog({ path, onCreated, onClose }: { path: string; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
@@ -26,6 +27,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
   const [phase, setPhase] = useState<'parsing' | 'preview' | 'importing' | 'done'>('parsing')
   const [preview, setPreview] = useState<ExpertImportPreview | null>(null)
   const [mapping, setMapping] = useState<Record<string, string>>({})
+  const [books, setBooks] = useState<Record<string,string>>({})
   const [result, setResult] = useState<ExpertImportResult | null>(null)
   const [progress, setProgress] = useState<ExpertImportProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -36,7 +38,9 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
   const busy = phase === 'importing'
   const slugs = [...new Set(preview?.connectors ?? [])]
   const ids = slugs.map(slug => mapping[slug])
-  const valid = slugs.every(slug => connectors.some(item => item.id === mapping[slug])) && new Set(ids).size === ids.length
+  const refs = preview?.knowledge_bases ?? []
+  const booksValid = refs.every(ref => Object.hasOwn(books,ref) && books[ref]) && new Set(refs.map(ref => books[ref])).size === refs.length
+  const valid = booksValid && slugs.every(slug => connectors.some(item => item.id === mapping[slug])) && new Set(ids).size === ids.length
   const needsMapping = Boolean(phase === 'preview' && preview && !error && !valid)
   useEffect(() => {
     active.current = true
@@ -60,7 +64,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
     setPhase('importing')
     try {
       const hasAvatar = Boolean(preview.avatar) || preview.ignoredFields.includes('avatar')
-      const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])), hasAvatar, update => { if (active.current) setProgress(update) })
+      const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])), hasAvatar, update => { if (active.current) setProgress(update) }, Object.fromEntries(refs.map(ref => [ref,books[ref]!])))
       if (active.current) {
         setResult(value)
         if (value.expert) onCreated?.()
@@ -76,6 +80,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
   }
 
   function chooseConnections() {
+    if (!booksValid) {setTab('knowledge');return}
     setTab('connectors')
     const index = slugs.findIndex((slug, index) => !connectors.some(item => item.id === mapping[slug]) || ids.indexOf(mapping[slug]) !== index)
     requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>('#expert-import-connector-' + Math.max(0, index))?.focus())
@@ -131,6 +136,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
           </>}
         </div>}
         {preview && phase === 'preview' && <ExpertPreview prompt={preview.prompt} promptTruncated={preview.promptTruncated} value={tab} onValueChange={setTab} groups={[
+          { id: 'knowledge', label: t('settings.sections.knowledgeBases'), count: refs.length, content: <>{refs.map(ref => <div key={ref}><strong>{ref}</strong><ExpertKnowledgePicker single ids={Object.hasOwn(books,ref) && books[ref] ? [books[ref]!] : []} excluded={Object.entries(books).filter(([key])=>key!==ref).map(([,id])=>id)} onChange={ids=>setBooks({...books,[ref]:ids[0] ?? ''})}/></div>)}</> },
           { id: 'skills', label: t('settings.sections.skills'), count: preview.skills.length, content:
             <ul data-import-skills aria-label={t('settings.sections.skills')}>
               {preview.skills.map((skill, index) => <ExpertResourceRow key={index} name={skill.name} description={skill.description}
@@ -179,7 +185,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
         </> : <>
           <DialogClose render={<Button variant="outline" disabled={busy} />}>{t('settings.common.cancel')}</DialogClose>
           <Button disabled={phase !== 'preview' || !preview || Boolean(error)} onClick={needsMapping ? chooseConnections : () => void confirmImport()}>
-            {busy && <Spinner />}<span role={busy ? 'status' : undefined}>{t(busy ? 'settings.experts.importing' : needsMapping ? 'settings.experts.reviewImportConnections' : 'settings.experts.confirmImport')}</span>
+            {busy && <Spinner />}<span role={busy ? 'status' : undefined}>{t(busy ? 'settings.experts.importing' : needsMapping ? !booksValid ? 'settings.sections.knowledgeBases' : 'settings.experts.reviewImportConnections' : 'settings.experts.confirmImport')}</span>
           </Button>
         </>}
       </DialogFooter>

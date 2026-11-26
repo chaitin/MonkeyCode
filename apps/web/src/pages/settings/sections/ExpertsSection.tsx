@@ -10,7 +10,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { GraduationCapIcon } from '@hugeicons/core-free-icons'
-import { useNavigate } from 'react-router'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
@@ -44,7 +43,6 @@ type ExpertEntry = { kind: 'server'; expert: ServerExpert } | { kind: 'local'; e
 
 export function ExpertsSection() {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const userId = useAuth((s) => s.account?.user.id)
   const accountKey = useAuth((s) => [s.account?.user.id, s.account?.server?.url].join('\n'))
   const currentAccount = useRef(accountKey)
@@ -76,12 +74,10 @@ export function ExpertsSection() {
   }
   const { config, loading, error, catalogReadOnly } = useSettingsData()
   const save = useSettings((s) => s.saveExperts)
-  // 向导只选路：AI 走新会话预填，导入沿用本机 ZIP 预检，手动打开服务端专家表单。
   function pickCreate(kind: ExpertCreateKind) {
     setWizard(false)
     if (kind === 'manual') { setServerEditing({ id: null }); return }
-    if (kind === 'import') { void importPackage(); return }
-    void navigate('/', { state: { expertBuilder: crypto.randomUUID() }, flushSync: true })
+    void importPackage()
   }
   const [editing, setEditing] = useState<{ expert: Expert | null } | null>(null)
   const [deleting, setDeleting] = useState<Expert | null>(null)
@@ -124,6 +120,7 @@ export function ExpertsSection() {
             const expert = value.expert
             if (value.kind === 'server') return <ResourceRow key={id} icon={GraduationCapIcon} image={{ kind: 'expert', id: value.expert.id, path: value.expert.avatar_path }} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
               badges={<>
+                {config.expertSummaries?.find(e => e.id === expert.id)?.missingKnowledgeAccess && <Badge variant="outline">{t('settings.experts.missingKnowledge')}</Badge>}
                 {!value.expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
                 {category === 'team' && <TagBadges tags={value.expert.tags ?? []} onSelect={id => library.changeTags([id])} />}
               </>}

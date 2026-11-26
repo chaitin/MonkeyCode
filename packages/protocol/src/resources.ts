@@ -164,6 +164,7 @@ export interface ExpertImportPreview {
   skills: { name: string; description: string; fileCount: number }[]
   rules: { slug: string; name: string }[]
   connectors: string[]
+  knowledge_bases?: string[]
   /** 导入不保存的发布元数据，例如 slug 和 tags。 */
   ignoredFields: string[]
 }
@@ -208,6 +209,7 @@ export interface UserExpertInput {
   default_model_id?: string | null
   rule_ids?: string[]
   skill_ids?: string[]
+  knowledge_base_ids?: string[]
   connectors?: ConnectorDependency[]
 }
 export interface UserExpert extends UserResource {
@@ -217,6 +219,7 @@ export interface UserExpert extends UserResource {
   default_model_id: string | null
   rule_ids: string[]
   skill_ids: string[]
+  knowledge_base_ids?: string[]
   connectors: ConnectorDependency[]
 }
 /** 只读专家预览；由公开清单投影，不包含包下载路径或连接凭据。 */
@@ -366,4 +369,7 @@ export interface MCPGateway {
   transport: 'streamable_http'
   authentication: 'api_key'
   required_scope: 'mcp:invoke'
+}
+export interface ResourceShareResult {
+  unshared_knowledge_bases?: { id: string; name: string; reason: string }[]
 }

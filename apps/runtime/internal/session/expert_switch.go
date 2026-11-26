@@ -165,6 +165,14 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 			if err != nil {
 				return err
 			}
+			if err := m.resources.prepareExpertKnowledge(ctx, &preferences, expert); err != nil {
+				return err
+			}
+			if len(preferences.RequiredKnowledgeIDs) > 0 {
+				if err := m.resources.library().validateKnowledgeService(); err != nil {
+					return err
+				}
+			}
 			resolved, err = m.resources.library().ResolveConnectors(ctx, preferences, expert)
 			if err == nil {
 				break

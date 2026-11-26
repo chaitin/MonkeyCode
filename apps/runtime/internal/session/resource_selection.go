@@ -11,6 +11,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/google/uuid"
+	"slices"
 	"strings"
 	"time"
 )
@@ -49,6 +50,21 @@ func (r *Resources) change(ctx context.Context, s *LiveSession, change store.Pre
 		return nil, err
 	}
 	preferences, err := store.ChangeResourcePreferences(r.preferences(s), change)
+	if err == nil && change.Kind == "knowledge_selection" && len(preferences.RequiredKnowledgeIDs) > 0 {
+		oldUser := preferences.UserKnowledgeIDs
+		preferences.UserKnowledgeIDs = nil
+		for _, id := range preferences.RequiredKnowledgeIDs {
+			if !slices.Contains(preferences.KnowledgeBaseIDs, id) {
+				r.deps.unlock()
+				return nil, errors.New("不能取消专家绑定的知识库")
+			}
+		}
+		for _, id := range preferences.KnowledgeBaseIDs {
+			if !slices.Contains(preferences.RequiredKnowledgeIDs, id) || slices.Contains(oldUser, id) {
+				preferences.UserKnowledgeIDs = append(preferences.UserKnowledgeIDs, id)
+			}
+		}
+	}
 	if err != nil {
 		r.deps.unlock()
 		return nil, err
