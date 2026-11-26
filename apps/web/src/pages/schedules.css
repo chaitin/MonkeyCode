@@ -441,15 +441,7 @@
 .schedule-task-row[data-ranges][data-interval]{grid-template-columns:minmax(105px,.7fr) max-content minmax(178px,1fr) minmax(238px,1.45fr)}
 .schedule-task-row .schedule-select{font:inherit;height:100%;padding:0 0 0 2px}
 .schedule-destination{display:flex;align-items:center;gap:8px;color:var(--muted-foreground);font-size:13px}
-.schedule-destination-select{width:auto;height:auto;padding:4px 6px;color:var(--foreground);font:inherit}
-.schedule-editor .schedule-destination-select{border-radius:8px !important}
-.schedule-editor .schedule-destination-select:not(:focus-visible){border-color:transparent !important;box-shadow:none !important}
-:root:not(.dark) .schedule-editor .schedule-destination .schedule-destination-select {
-  background-color: color-mix(in srgb, var(--foreground) 7%, var(--card));
-}
-:root:not(.dark) .schedule-editor .schedule-destination .schedule-destination-select:not(:disabled):is(:hover, [aria-expanded='true']) {
-  background-color: color-mix(in srgb, var(--foreground) 11%, var(--card));
-}
+.schedule-destination-row{grid-template-columns:minmax(0,1fr);width:fit-content;min-width:min(18em,100%);max-width:100%}
 .schedule-interval-field{display:flex;align-items:center;gap:3px;padding:0 10px;min-width:10.75em;white-space:nowrap}
 .schedule-interval-field>label{color:var(--muted-foreground);margin-inline-end:4px}
 .schedule-interval-field input[type=number]{flex:none;field-sizing:content;min-width:1.2ch;max-width:4.5ch;padding:0;text-align:end;font:inherit;font-variant-numeric:tabular-nums;appearance:textfield}

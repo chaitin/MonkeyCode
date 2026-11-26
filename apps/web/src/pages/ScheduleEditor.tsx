@@ -224,19 +224,23 @@ export function ScheduleEditor({
             onModelChange={model=>changeModel(model)} onThinkingChange={value=>{const next=thinkingValue(value);if(next!=='on'&&next!=='off')field('effort',next)}} />}
           workspaceControl={<ProjectFolderSelect projects={projects} workspace={project?.cwd||''} disabled={busy||pinned} error={null} loading={false} onSelect={p=>field('project',p?.id||'')}/>} />
       </div>
-      {plan.originSession && <div className="schedule-destination">
+      {plan.originSession && (draft.rule==='adaptive' ? <div className="schedule-destination">
         <span>{t('schedule.automaticDestination')}</span>
-        {draft.rule==='adaptive' ? <span>{t('schedule.originalChat')}</span> :
+        <span>{t('schedule.originalChat')}</span>
+      </div> : <div className="schedule-task-row schedule-destination-row">
+        <label className="composer-card-field schedule-repeat-field">
+          <span>{t('schedule.automaticDestination')}</span>
           <Select value={draft.newChat?'new':'original'} disabled={busy} onValueChange={value=>{if(value==='original'||value==='new')field('newChat',value==='new')}}>
-            <SelectTrigger aria-label={t('schedule.automaticDestination')} className="schedule-destination-select" indicator={<ScheduleChevron/>}>
+            <SelectTrigger aria-label={t('schedule.automaticDestination')} className="schedule-select" indicator={<ScheduleChevron/>}>
               <SelectValue>{t(draft.newChat?'schedule.freshChat':'schedule.originalChat')}</SelectValue>
             </SelectTrigger>
             <SelectContent align="start" alignItemWithTrigger={false} style={{width:'max-content', minWidth:'var(--anchor-width)'}}>
               <SelectItem className="pr-10" value="new">{t('schedule.freshChat')}</SelectItem>
               <SelectItem className="pr-10" value="original">{t('schedule.originalChat')}</SelectItem>
             </SelectContent>
-          </Select>}
-      </div>}
+          </Select>
+        </label>
+      </div>)}
       <div className="schedule-task-row" data-interval={isInterval || undefined} data-ranges={fields || undefined}>
         <label className="composer-card-field schedule-repeat-field"><span>{t('schedule.rule')}</span><Select value={selectedRule} disabled={instant} onValueChange={value=>value&&chooseRule(value)}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select" indicator={<ScheduleChevron />}><SelectValue>{ruleText(selectedRule,i18n.language,t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{[...(instant?[draft.rule]:[]),...(intervals ? ['interval'] : []),'daily','weekdays','1','2','3','4','5','6','0',...(cron?['custom']:[])].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
         {isInterval && <div className="composer-card-field schedule-interval-field">
