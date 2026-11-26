@@ -66,7 +66,7 @@ func chatToolCatalog(adaptive bool) []scheduleTool {
 		tool("CronList", "查询当前聊天创建的任务、ID、修订号和下次时间。", nil, nil),
 		chatPlanTool("CronUpdate"),
 		tool("CronDelete", "取消当前聊天创建的任务。使用查询到的 id 和 revision。", []string{"id", "revision"}, map[string]string{"id": "string", "revision": "integer"}),
-		tool("ScheduleWakeup", "首次检查后创建回到当前聊天的自动跟进；delay_seconds 为 60 至 3600。", []string{"prompt", "delay_seconds"}, map[string]string{"prompt": "string", "delay_seconds": "integer"}),
+		tool("ScheduleWakeup", "首次检查后创建回到当前聊天的自动跟进；delay_seconds 为 60 至 3600。"+chatSchedulePromptGuide, []string{"prompt", "delay_seconds"}, map[string]string{"prompt": "string", "delay_seconds": "integer"}),
 	}
 }
 func (a *App) ScheduleHTTP(w http.ResponseWriter, r *http.Request) {
