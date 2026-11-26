@@ -119,9 +119,11 @@
   font-weight: var(--weight-demibold);
 }
 .schedule-list {
+  padding-bottom: 32px;
+}
+.schedule-list:has(> .schedule-history-tools) {
   max-width: 1080px;
   margin: 0 auto;
-  padding-bottom: 32px;
 }
 .schedule-run-scope {
   display: flex;
