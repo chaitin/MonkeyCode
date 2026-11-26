@@ -312,6 +312,11 @@
   flex-direction: column;
   overflow-y: auto;
 }
+.schedule-empty-plans {
+  flex: 1 0 auto;
+  min-height: 96px;
+  font-size: 14px;
+}
 .schedule-starters {
   flex: none;
   margin-top: auto;

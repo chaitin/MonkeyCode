@@ -47,7 +47,7 @@ export const scheduleZh = {
   "active": "进行中",
   "adjustValidity": "调整有效期",
   "paused": "已暂停",
-  "empty": "还没有定时任务",
+  "empty": "暂无定时任务",
   "emptyHelp": "创建第一个任务，让这台电脑按时执行。",
   "noMatch": "没有符合条件的任务。",
   "noRuns": "还没有运行记录。",

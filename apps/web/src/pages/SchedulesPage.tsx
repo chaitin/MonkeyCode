@@ -510,6 +510,11 @@ export function SchedulesPage() {
           </>}
         />
       ) : !history && !plans.length ? (
+        <>
+        <p className="schedule-empty schedule-empty-plans">
+          <HugeiconsIcon icon={Clock01Icon} size={32} aria-hidden="true" />
+          {t('schedule.empty')}
+        </p>
         <section className="schedule-starters" aria-labelledby="schedule-starters-title">
           <h2 id="schedule-starters-title">{t('schedule.starters.title')}</h2>
           <div className="schedule-starter-grid">
@@ -524,6 +529,7 @@ export function SchedulesPage() {
             })}
           </div>
         </section>
+        </>
       ) : weekMode ? (<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
         const params=new URLSearchParams({due:String(e.due)})
         if(e.runId)params.set('run',e.runId)
