@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 UUID、UTF-8 与标准时间格式。
-// [OUTPUT]: 提供上线消息、实际协议能力与传输预算；只绑定身份允许尚未产生执行授权版本。
+// [OUTPUT]: 提供上线消息、实际协议能力与传输预算；可选 runtime_version 仅描述运行中的二进制。
 // [POS]: runtime 与中转的设备握手协议；业务授权另由访问上下文承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package tunnel
@@ -74,6 +74,7 @@ type Hello struct {
 	Platform       string           `json:"platform"`
 	Arch           string           `json:"arch"`
 	DeploymentMode string           `json:"deployment_mode"`
+	RuntimeVersion string           `json:"runtime_version,omitempty"`
 	LeaseEpoch     uint64           `json:"lease_epoch,omitempty"`
 	RestoreRevoked bool             `json:"restore_revoked,omitempty"`
 	Protocols      ProtocolVersions `json:"protocols"`

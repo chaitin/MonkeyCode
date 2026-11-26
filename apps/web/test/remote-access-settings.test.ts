@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实远程设置组件、React DOM 和宿主状态替身。
- * [OUTPUT]: 验证本机开关名称、确认状态与单行用途或连接说明。覆盖读取失败、撤销恢复、凭据重读、账号隔离、设备列表操作及仅远程行可删除。
+ * [INPUT]: 依赖真实远程设置组件、React DOM、账号 RPC 与宿主状态替身。
+ * [OUTPUT]: 验证本机开关名称、确认状态与单行用途或连接说明。验证首次云目录失败、独立 runtime 标签按架构查询、迟到结果丢弃和升级命令复制。覆盖读取失败、撤销恢复、凭据重读、账号隔离、设备列表操作及仅远程行可删除。
  * [POS]: 设置页的异步身份边界回归。使用真实开关，目录按钮和菜单用原生按钮替代。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +8,7 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { create } from 'zustand'
+import type { RuntimeInstallArch } from '@monkeyai/host-bridge'
 import type { DeviceDirectory, DeviceTarget, RemoteServiceStatus } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
@@ -47,7 +48,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: import('node:test').TestContext, initial = state(false), options: { directory?: boolean; target?: DeviceTarget | null; listError?: string; readDirectory?: () => Promise<DeviceDirectory>; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; classifying?: (refreshKey: number) => boolean; indexError?: (refreshKey: number) => boolean; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
+async function fixture(t: import('node:test').TestContext, initial = state(false), options: { directory?: boolean; target?: DeviceTarget | null; listError?: string; readDirectory?: () => Promise<DeviceDirectory>; runtimeRelease?: (arch: RuntimeInstallArch) => Promise<string | null>; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; requestAccount?: (method: string) => Promise<unknown>; classifying?: (refreshKey: number) => boolean; indexError?: (refreshKey: number) => boolean; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
   let logouts = 0
   const reauth: string[] = []
   const account = create(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
@@ -58,6 +59,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   let statusReads = 0, directoryReads = 0
   let value = initial
   const host = { platform: 'darwin', devices: {
+    runtimeRelease: options.runtimeRelease ?? (async () => null),
     target: async () => options.target ?? null,
     list: async () => { directoryReads++; if (options.listError) throw new Error(options.listError); if (options.readDirectory) return options.readDirectory(); return { supported: true, devices: options.devices ?? [] } },
     open: async (machineId: string, options?: { newWindow?: boolean }) => { opens.push({ machineId, options }) },
@@ -69,7 +71,9 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   const loader = createSourceLoader({
     '@/features/auth/account-recovery': { openReauthentication: (accountId: string) => reauth.push(accountId) },
     './AddDeviceDialog': { AddDeviceDialog: () => null },
-    '@/features/settings/useCloudComputers': { useCloudComputers: (_enabled: boolean, refreshKey: number) => ({ items: [], supported: true, machinesLoading: options.classifying?.(refreshKey), machinesIssue: options.indexError?.(refreshKey) ? { code: 'unavailable', uncertain: false } : null, machineIds: new Set(options.cloudMachineIds), canChange: false }) },
+    ...(options.requestAccount ? { '@/services/account': { requestAccount: options.requestAccount } } : {
+      '@/features/settings/useCloudComputers': { useCloudComputers: (_enabled: boolean, refreshKey: number) => ({ items: [], supported: true, machinesLoading: options.classifying?.(refreshKey), machinesIssue: options.indexError?.(refreshKey) ? { code: 'unavailable', uncertain: false } : null, machineIds: new Set(options.cloudMachineIds), canChange: false }) },
+    }),
     './CloudComputersSection': { CloudComputersSection: () => null },
     '../ResourceEditor': { ResourceDialog: () => null, ResourceActions: ({ children }: React.PropsWithChildren) => React.createElement('div', null, children) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -240,6 +244,98 @@ test('other devices exclude cloud identities outside the current page, including
   assert.equal(remove.disabled, true)
   assert.match(f.node.querySelector('[role=alert]')?.textContent ?? '', /unavailable/)
   assert.doesNotMatch(f.node.textContent!, /Unclassified device/)
+})
+
+test('the first cloud index error hides unclassified devices until retry or explicit unsupported', async t => {
+  for (const unsupported of [false, true]) {
+    let failing = true
+    const queried: RuntimeInstallArch[] = []
+    const devices: DeviceDirectory['devices'] = ['cloud', 'own'].map((name, index) => ({
+      target: { serverId: 'server', userId: 'user', machineId: name, transport: 'relay', name },
+      platform: 'linux', arch: index ? 'amd64' : 'arm64', deploymentMode: 'standalone', runtimeVersion: '1.0.0',
+      status: 'online', accessState: 'enabled', executionSupported: true, compatible: true,
+    }))
+    const f = await fixture(t, state(false), { directory: true, devices, runtimeRelease: async arch => { queried.push(arch); return '1.0.1' },
+      requestAccount: async method => {
+        if (!method.endsWith('/list')) return { data: { items: [] } }
+        if (failing) throw new Error('temporary outage')
+        if (unsupported) throw Object.assign(new Error('method not found'), { code: -32601 })
+        return { data: { page: 1, page_size: 100, items: [{ machine_id: 'cloud' }] } }
+      },
+    })
+    assert.equal(f.node.querySelectorAll('[data-device-row="remote"]').length, 0)
+    assert.match(f.node.querySelector('[role=alert]')?.textContent ?? '', /unavailable/)
+    assert.deepEqual(queried, [])
+    failing = false
+    await React.act(async () => f.node.querySelector<HTMLButtonElement>('[aria-label="settings.remoteAccess.refresh"]')!.click())
+    assert.equal(f.node.querySelectorAll('[data-device-row="remote"]').length, unsupported ? 2 : 1)
+    assert.deepEqual(queried.sort(), unsupported ? ['arm64', 'x64'] : ['x64'])
+  }
+})
+
+test('standalone update badges use each Linux architecture once and keep offline or unknown versions distinct', async t => {
+  type Device = DeviceDirectory['devices'][number]
+  const device = (id: string, runtimeVersion?: string, overrides?: Partial<Device>): Device => ({
+    target: { serverId: 'server', userId: 'user', machineId: id, transport: 'relay', name: id },
+    deploymentMode: 'standalone', platform: 'linux', arch: 'amd64', status: 'online',
+    accessState: 'enabled', executionSupported: true, compatible: true, runtimeVersion, ...overrides,
+  })
+  const devices = [
+    device('online', '26.1125.9'), device('offline', '26.904.1', { arch: 'x64', status: 'offline' }),
+    device('same', '26.1125.10'), device('ahead', '26.1125.11'), device('unknown'), device('dev', 'dev'),
+    device('arm', '26.1125.1', { arch: 'arm64' }), device('unknown-arch', '26.1125.1', { arch: '386' }),
+    device('desktop', '26.1125.1', { deploymentMode: 'desktop_managed' }),
+    device('updating', '26.1125.1', { status: 'updating' }),
+    device('windows', '26.1125.1', { platform: 'windows' }), device('cloud', '26.1125.1'),
+  ]
+  const queried: RuntimeInstallArch[] = []
+  const arm = deferred<string | null>()
+  const f = await fixture(t, state(true), { directory: true, devices, cloudMachineIds: ['cloud'], runtimeRelease: async arch => {
+    queried.push(arch)
+    return arch === 'x64' ? '26.1125.10' : arm.promise
+  } })
+  const updates = () => [...f.node.querySelectorAll('[data-device-row="remote"]')]
+    .filter(row => row.textContent?.includes('settings.devices.runtimeGuide.label'))
+    .map(row => row.querySelector('span[title]:not([role=img])')?.getAttribute('title'))
+  assert.deepEqual(queried.sort(), ['arm64', 'x64'])
+  assert.deepEqual(updates(), ['online', 'offline'])
+  const badges = f.node.querySelectorAll<HTMLButtonElement>('button[title="settings.devices.runtimeGuide.hint version=26.1125.10"]')
+  assert.equal(badges.length, 2)
+  await React.act(async () => badges[1]!.click())
+  const dialog = document.querySelector('[role=dialog]')!
+  assert.match(dialog.textContent!, /settings.devices.runtimeGuide.title name=offline/)
+  assert.match(dialog.textContent!, /installed=26.904.1 version=26.1125.10/)
+  assert.match(dialog.textContent!, /settings.devices.runtimeGuide.manual/)
+  assert.match(dialog.textContent!, /settings.devices.runtimeGuide.systemd/)
+  assert.match(dialog.textContent!, /settings.devices.runtimeGuide.source/)
+  const command = 'sudo monkeyai-runtime upgrade'
+  assert.equal(dialog.querySelector('code')?.textContent, command)
+  const copied: string[] = []
+  let writable = false
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => {
+    if (!writable) throw new Error('clipboard unavailable')
+    copied.push(text)
+  } } })
+  t.after(() => Reflect.deleteProperty(navigator, 'clipboard'))
+  const copy = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'settings.devices.runtimeGuide.copy')!
+  await React.act(async () => copy.click())
+  assert.equal(dialog.querySelector('[role=alert]')?.textContent, 'settings.devices.runtimeGuide.copyFailed')
+  writable = true
+  await React.act(async () => copy.click())
+  assert.deepEqual(copied, [command])
+  assert.equal(copy.textContent, 'settings.devices.install.copied')
+  assert.equal(dialog.querySelector('[role=alert]'), null)
+  await React.act(async () => dialog.querySelector<HTMLButtonElement>('[data-slot=dialog-close]')!.click())
+  const refreshed: RuntimeInstallArch[] = []
+  f.host.devices.runtimeRelease = async arch => {
+    refreshed.push(arch)
+    if (arch === 'x64') throw Error('release_expired')
+    return '26.1125.2'
+  }
+  await React.act(async () => f.node.querySelector<HTMLButtonElement>('[aria-label="settings.remoteAccess.refresh"]')!.click())
+  await React.act(async () => arm.resolve('26.1125.1'))
+  assert.deepEqual(refreshed.sort(), ['arm64', 'x64'])
+  assert.deepEqual(updates(), ['arm'], 'failed checks clear old badges and late results cannot undo a refresh')
 })
 
 test('device settings offer one new-window action per remote device and keep Settings open', async t => {

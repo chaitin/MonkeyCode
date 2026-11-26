@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主注入的 fetch、可信发行公钥、公开账号目标和 Node crypto。
- * [OUTPUT]: 按所选 Linux x64/arm64 核验索引；命令绑定摘要及文件名，检查架构，root 直接执行，其余经 sudo。
+ * [OUTPUT]: 按 runtime 的签名清单契约核验 Linux x64/arm64 发行。用 HEAD 或单字节范围请求确认产物，添加设备时再绑定安装目标。
  * [POS]: 安装入口的纯协议边界；不读取 OAuth，不执行命令，不信任 renderer 提供的 URL。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import type { DesktopPlatform } from '../platform'
 export interface RuntimeDistribution { base: string; keys: Record<string, string> }
 export interface InstallTarget { server: string; serverId: string; userId: string }
 type Fetch = DesktopPlatform['fetch']
+type RuntimeRelease = Pick<RuntimeInstallOffer, 'arch' | 'version' | 'url' | 'sha256' | 'size'>
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const MAX_DOCUMENT = 96 * 1024
 export const runtimeInstallerFilename = (version: string, arch: RuntimeInstallArch = 'x64'): string => `monkeyai-runtime-${version}-linux-${arch}`
@@ -50,8 +51,9 @@ export async function readInstallDocument(url: string, fetch: Fetch): Promise<un
   } finally { clearTimeout(timeout) }
 }
 
-function object(value: unknown): Record<string, unknown> {
+function object(value: unknown, fields?: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid()
+  if (fields && Object.keys(value).some(key => !fields.includes(key))) return invalid()
   return value as Record<string, unknown>
 }
 
@@ -62,28 +64,44 @@ function bytes(value: unknown, max: number): Buffer {
   return decoded
 }
 
-export function verifyInstallOffer(raw: unknown, config: RuntimeDistribution, target: InstallTarget, now = Date.now(), arch: RuntimeInstallArch = 'x64'): RuntimeInstallOffer {
+// --- 校验有时区的发行时间。保留纳秒，避免在过期和时钟偏差边界提前取整。 ---
+function releaseTime(value: unknown): bigint {
+  if (typeof value !== 'string') return invalid()
+  const parts = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/.exec(value)
+  if (!parts) return invalid()
+  const [, clock, fraction = '', zone] = parts
+  const local = new Date(clock + 'Z'), instant = Date.parse(clock + zone)
+  if (!Number.isFinite(instant) || !Number.isFinite(+local) || local.toISOString().slice(0, 19) !== clock) return invalid()
+  return BigInt(instant) * 1_000_000n + BigInt(fraction.slice(0, 9).padEnd(9, '0'))
+}
+
+export function verifyRuntimeRelease(raw: unknown, config: RuntimeDistribution, arch: RuntimeInstallArch, now = Date.now()): RuntimeRelease {
   runtimeInstallArch(arch)
-  if (!uuid.test(target.serverId) || !uuid.test(target.userId)) return invalid()
-  const envelope = object(raw)
+  const envelope = object(raw, ['keyId', 'payload', 'signature'])
   if (typeof envelope.keyId !== 'string' || !Object.hasOwn(config.keys, envelope.keyId)) return invalid()
   const payload = bytes(envelope.payload, 64 * 1024), signature = bytes(envelope.signature, 64)
   const publicKey = createPublicKey(config.keys[envelope.keyId]!)
   if (publicKey.asymmetricKeyType !== 'ed25519' || signature.length !== 64 || !verify(null, payload, publicKey, signature)) return invalid()
-  const manifest = object(JSON.parse(payload.toString('utf8')) as unknown)
+  const manifest = object(JSON.parse(payload.toString('utf8')) as unknown, ['schema', 'version', 'runtimeRevision', 'engineRevision', 'createdAt', 'expiresAt', 'artifacts'])
   if (manifest.schema !== 1 || typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.version)) return invalid()
-  const created = typeof manifest.createdAt === 'string' ? Date.parse(manifest.createdAt) : NaN
-  const expires = typeof manifest.expiresAt === 'string' ? Date.parse(manifest.expiresAt) : NaN
-  if (!Number.isFinite(created) || !Number.isFinite(expires) || expires <= created || expires - created > 180 * 86400_000 || created > now + 300_000) return invalid()
-  if (expires <= now) throw new RuntimeInstallError('release_expired')
+  if (typeof manifest.runtimeRevision !== 'string' || !manifest.runtimeRevision || typeof manifest.engineRevision !== 'string' || !manifest.engineRevision) return invalid()
   if (!Array.isArray(manifest.artifacts) || manifest.artifacts.length !== 1) return invalid()
-  const artifact = object(manifest.artifacts[0])
+  const artifact = object(manifest.artifacts[0], ['os', 'arch', 'path', 'size', 'sha256'])
+  const created = releaseTime(manifest.createdAt), expires = releaseTime(manifest.expiresAt)
+  const nowNs = BigInt(now) * 1_000_000n, second = 1_000_000_000n
+  if (expires <= created || expires - created > 180n * 86400n * second || created > nowNs + 300n * second) return invalid()
+  if (expires <= nowNs) throw new RuntimeInstallError('release_expired')
   if (artifact.os !== 'linux' || artifact.arch !== arch || artifact.path !== `linux/${arch}/${runtimeInstallerFilename(manifest.version, arch)}` || typeof artifact.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(artifact.sha256) || !Number.isSafeInteger(artifact.size) || (artifact.size as number) < 1 || (artifact.size as number) > 1024 ** 3) return invalid()
   const base = new URL(config.base), url = new URL(artifact.path as string, base)
   if (!['https:', 'http:'].includes(base.protocol) || base.username || base.password || base.search || base.hash || !base.pathname.endsWith('/') || url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return invalid()
+  return { arch, version: manifest.version, url: url.href, sha256: artifact.sha256, size: artifact.size as number }
+}
+
+export function installOffer(release: RuntimeRelease, target: InstallTarget): RuntimeInstallOffer {
+  if (!uuid.test(target.serverId) || !uuid.test(target.userId)) return invalid()
   const server = new URL(target.server)
   if (!['https:', 'http:'].includes(server.protocol) || server.username || server.password || server.search || server.hash) return invalid()
-  const result = { available: true as const, arch, version: manifest.version, url: url.href, sha256: artifact.sha256, size: artifact.size as number, ...target }
+  const result = { available: true as const, ...release, ...target }
   return { ...result, command: installationCommand(result) }
 }
 
@@ -133,23 +151,34 @@ export function localInstallationCommand(offer: Pick<RuntimeInstallOffer, 'sha25
   ].join('\n')
 }
 
-export async function loadInstallOffer(config: RuntimeDistribution, target: InstallTarget, fetch: Fetch, arch: RuntimeInstallArch = 'x64'): Promise<RuntimeInstallOffer> {
+export async function loadRuntimeRelease(config: RuntimeDistribution, fetch: Fetch, arch: RuntimeInstallArch): Promise<RuntimeRelease> {
   runtimeInstallArch(arch)
   if (!config.base) throw new RuntimeInstallError('download_not_configured')
   if (!Object.keys(config.keys).length) throw new RuntimeInstallError('signing_not_configured')
   const raw = await readInstallDocument(new URL(`linux/${arch}/latest.json`, config.base).href, fetch)
-  let offer: RuntimeInstallOffer
-  try { offer = verifyInstallOffer(raw, config, target, Date.now(), arch) } catch (error) {
+  let offer: RuntimeRelease
+  try { offer = verifyRuntimeRelease(raw, config, arch) } catch (error) {
     if (error instanceof RuntimeInstallError) throw error
     return invalid()
   }
   const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 10_000)
   try {
-    const response = await fetch(offer.url, { method: 'HEAD', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal })
+    const options: RequestInit = { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal }
+    let response = await fetch(offer.url, { ...options, method: 'HEAD' })
     await response.body?.cancel()
+    const rangeRequested = response.status === 405 || response.status === 501
+    if (rangeRequested) {
+      response = await fetch(offer.url, { ...options, method: 'GET', headers: { Range: 'bytes=0-0' } })
+      await response.body?.cancel()
+    }
     if (!response.ok) throw new RuntimeInstallError(response.status === 404 ? 'not_published' : 'network_error')
     const size = response.headers.get('content-length')
-    if (size !== null && Number(size) !== offer.size) return invalid()
+    const partial = rangeRequested && response.status === 206
+    if (partial) {
+      const range = /^bytes 0-0\/(\d+)$/i.exec(response.headers.get('content-range') ?? '')
+      if (!range || Number(range[1]) !== offer.size) return invalid()
+    } else if (response.status !== 200) return invalid()
+    if (size !== null && (!/^\d+$/.test(size) || Number(size) !== (partial ? 1 : offer.size))) return invalid()
     return offer
   } catch (error) {
     if (error instanceof RuntimeInstallError) throw error

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖内置成果交付、身份、设备绑定、持久操作、终端、上传、会话存储、知识库范围网关、引擎和配置同步。
  * [OUTPUT]: 提供 App 生命周期，记录终端、RPC 注册、后台上报、资源编目与设备服务的启动进度。会话上报使用账号 API。独立运行时的设备登记和执行资源等待设备证明。客户端从服务端品牌生成身份字符串，按系统错误码保留非空工作区。
- * [POS]: 组装运行时子系统，账号恢复状态变化时广播配置更新；托管沿用 profile 凭据，独立模式分开执行数据与授权路径。
+ * [POS]: 组装运行时子系统，向设备发布服务注入构建版本。账号恢复状态变化时广播配置更新；托管沿用 profile 凭据，独立模式分开执行数据与授权路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // Package app 是 runtime 的组合根：对客户端讲 ACP（JSON-RPC 方法路由），对内驱动引擎、存储与同步。
@@ -369,7 +369,7 @@ func New(opts Options) (*App, error) {
 			CredentialsDir: opts.CredentialsDir, DeploymentMode: opts.DeploymentMode, ExecutionSeed: opts.ExecutionSeed,
 			MachineID: opts.MachineID, DeviceName: opts.DeviceName, DataKey: opts.DataKey,
 			Discover: accountAPI.DiscoverRuntime, AccessToken: a.identity.AccessToken, Log: log, OnBound: onBound,
-		}, Handlers: a.RemoteHandlers(), Revoke: accountAPI.RevokeDevice, Changed: func(remote.ServiceStatus) { go a.broadcast("_monkeyai/device/remote/changed", map[string]any{}) }})
+		}, RuntimeVersion: Version, Handlers: a.RemoteHandlers(), Revoke: accountAPI.RevokeDevice, Changed: func(remote.ServiceStatus) { go a.broadcast("_monkeyai/device/remote/changed", map[string]any{}) }})
 		a.deviceService.Start()
 	}
 	a.startSchedules()

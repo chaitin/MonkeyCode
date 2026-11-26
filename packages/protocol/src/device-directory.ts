@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设备目标与运行时端点类型。
- * [OUTPUT]: 提供设备目录、别名校验与有期限连接票据的宿主契约。
+ * [OUTPUT]: 提供含可选 runtime 版本的设备目录、别名校验与有期限连接票据的宿主契约。
  * [POS]: 本机身份层到 Desktop main 的数据边界；不传递 OAuth。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,7 @@ export interface RemoteDevice {
   platform: string
   arch: string
   deploymentMode: '' | 'desktop_managed' | 'standalone'
+  runtimeVersion?: string
   status: 'online' | 'offline' | 'auth_required' | 'draining' | 'updating' | 'incompatible' | 'revoked'
   accessState: 'enabled' | 'disabled' | 'revoked'
   executionSupported: boolean

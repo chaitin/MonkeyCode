@@ -1,5 +1,5 @@
 // [INPUT]: 依赖当前内嵌资源、安装记录、签名更新频道及 Linux 部署事务。
-// [OUTPUT]: 提供 upgrade：已安装入口下载同架构发行并复核内嵌元数据，新文件直接升级；沿用安装模式。
+// [OUTPUT]: 提供 upgrade，区分已安装入口查版和新版安装包升级；缺少管理员权限时提示对应的 sudo 用法。
 // [POS]: 更新入口；不要求重复输入 server，不取得新授权，下载验证完成后才运行新安装器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -38,6 +38,10 @@ func upgradeRuntime(args []string) int {
 		return 2
 	}
 	failure := func(err error) int {
+		if !*jsonOutput && errors.Is(err, deployment.ErrRequiresRoot) {
+			fmt.Fprintln(os.Stderr, "升级需要管理员权限。使用已安装的 runtime 时，请执行：\nsudo monkeyai-runtime upgrade\n如果刚才运行的是下载的安装包，请在原命令前加 sudo，保留安装包路径。")
+			return deployment.ErrorCode(err)
+		}
 		if !*jsonOutput && errors.Is(err, deployment.ErrBusy) {
 			fmt.Fprintln(os.Stderr, "升级未开始：安装仍被占用。手动运行的实例请先按 Ctrl+C 或通过其监督器停止；其他维护操作请等待完成后重试。")
 			return deployment.ErrorCode(err)

@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；设备移除确认与重新接入说明、安装目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
+ * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；独立 runtime 升级步骤、设备移除确认与重新接入说明、安装目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。工作台签票失败时说明目标设备的授权状态。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloudComputersZh } from './cloud-computers.ts'
-import { deviceInstallZh } from './device-install.ts'
+import { deviceInstallZh, runtimeGuideZh } from './device-install.ts'
 import { phonePairingZh } from './phone-pairing.ts'
 import { expertSettingsZh } from './experts.ts'
 import { knowledgeBasesZh } from './knowledge-bases.ts'
@@ -29,6 +29,7 @@ export const settingsZh = {
     unavailable: '暂时无法读取目标预算设置，请刷新或更新运行时后重试。',
   },
   devices: {
+    runtimeGuide: runtimeGuideZh,
     add: '添加设备',
     rename: '重命名', name: '设备名称', openAction: '打开', openNamed: '打开“{{name}}”',
     renamed: '设备名称已更新',

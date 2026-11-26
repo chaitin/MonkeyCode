@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实子进程、设备码 HTTP 替身、Go 中转替身和磁盘会话。
-// [OUTPUT]: 支持测试入口及真实发行程序的进程夹具，验证独立执行端以设备权限登录和发布、读取旧会话、重启身份与进程互斥。
+// [OUTPUT]: 支持测试入口及真实发行程序的进程夹具，验证独立执行端以设备权限登录和发布、在线及离线目录保留已发布版本、读取旧会话、重启身份与进程互斥。
 // [POS]: 独立命令的端到端回归；使用产品握手和 ACP，不代表真实服务端已验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -293,7 +293,11 @@ func TestStandaloneLoginServeRestartAndLogout(t *testing.T) {
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		child := startRuntimeChild(t, "serve", "--state-dir", root, "--engine-bin", executable)
-		child.event(t, "ready")
+		ready := child.event(t, "ready")
+		var version string
+		if err := json.Unmarshal(ready["version"], &version); err != nil || version == "" {
+			t.Fatal("missing standalone build version", ready)
+		}
 		child.waitOnline(t)
 		status := startRuntimeChild(t, "status", "--state-dir", root)
 		current := status.event(t, "status")
@@ -301,7 +305,9 @@ func TestStandaloneLoginServeRestartAndLogout(t *testing.T) {
 		if string(current["running"]) != "true" || !bytes.Contains(current["remote"], []byte(`"phase":"online"`)) {
 			t.Fatalf("online status: %s", current)
 		}
-		f.waitDeviceStatus(t, i.MachineID, "online")
+		if got := f.waitDeviceStatus(t, i.MachineID, "online"); got != version {
+			t.Fatalf("online directory version %q, want %q", got, version)
+		}
 		sessionID = f.readRemoteSession(t, i.MachineID, sessionID)
 		other := startRuntimeChild(t, "serve", "--state-dir", root, "--engine-bin", executable)
 		if event := other.event(t, "error"); string(event["reason"]) != `"installation_busy"` {
@@ -314,7 +320,9 @@ func TestStandaloneLoginServeRestartAndLogout(t *testing.T) {
 		}
 		logout.wait(t, false)
 		child.stop(t)
-		f.waitDeviceStatus(t, i.MachineID, "offline")
+		if got := f.waitDeviceStatus(t, i.MachineID, "offline"); got != version {
+			t.Fatalf("offline directory version %q, want %q", got, version)
+		}
 		stopped := startRuntimeChild(t, "status", "--state-dir", root)
 		if event := stopped.event(t, "status"); string(event["running"]) != "false" {
 			t.Fatalf("stopped runtime reported online: %s", event)
@@ -357,7 +365,7 @@ func (child *runtimeChild) waitOnline(t *testing.T) {
 	}
 }
 
-func (f *standaloneFixture) waitDeviceStatus(t *testing.T, machine, status string) {
+func (f *standaloneFixture) waitDeviceStatus(t *testing.T, machine, status string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -372,9 +380,10 @@ func (f *standaloneFixture) waitDeviceStatus(t *testing.T, machine, status strin
 		}
 		var directory struct {
 			Items []struct {
-				Machine string `json:"machine_id"`
-				Mode    string `json:"deployment_mode"`
-				Status  string `json:"status"`
+				Machine        string `json:"machine_id"`
+				Mode           string `json:"deployment_mode"`
+				RuntimeVersion string `json:"runtime_version"`
+				Status         string `json:"status"`
 			} `json:"items"`
 		}
 		err = json.NewDecoder(response.Body).Decode(&directory)
@@ -387,7 +396,7 @@ func (f *standaloneFixture) waitDeviceStatus(t *testing.T, machine, status strin
 			t.Fatalf("published another target or mode: %+v", item)
 		}
 		if item.Status == status {
-			return
+			return item.RuntimeVersion
 		}
 		select {
 		case <-ctx.Done():

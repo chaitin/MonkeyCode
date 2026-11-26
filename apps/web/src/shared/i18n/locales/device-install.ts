@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 接收设备安装页传入的目标架构、账号名称和服务器插值。
- * [OUTPUT]: 提供设备安装、任务运行账号、ID 接入、架构选择与失败提示的中英文文案。
- * [POS]: settings.devices.install 的双语资源；由两种 settings 词表聚合，不读取宿主状态。
+ * [INPUT]: 接收设备安装页的账号与架构，以及升级指引的设备名称、上报版本和桌面发行版本。
+ * [OUTPUT]: 提供设备安装、任务运行账号、ID 接入、架构选择与独立 runtime 升级步骤的中英文文案。
+ * [POS]: 设备安装与升级指引的双语资源；由两种 settings 词表聚合，不读取宿主状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const deviceInstallZh = {
@@ -34,4 +34,26 @@ export const deviceInstallEn = {
   copy: 'Copy install command', copied: 'Copied', download: 'Download installer', downloading: 'Downloading…', showCommand: 'View install command',
   failed: 'Could not load installation information. Please retry.', copyFailed: 'Could not copy. Expand the command and copy it manually.', downloadFailed: 'The installer could not be downloaded or verified. Please retry.',
   reasons: { download_not_configured: 'Installer downloads are not configured in this app. Contact your administrator.', signing_not_configured: 'Installer verification is not configured in this app. Contact your administrator.', not_published: 'The standalone installer has not been published yet.', invalid_release: 'Installer verification failed. Please retry.', release_expired: 'Installer information has expired. Please retrieve it again.', server_unsupported: 'This server does not support standalone runtimes yet.', network_error: 'Could not get the installer. Check your connection and retry.' },
+} as const
+
+export const runtimeGuideZh = {
+  label: '有新版', hint: '当前桌面端的下载源已发布 runtime {{version}}。',
+  open: '有新版，查看“{{name}}”的升级步骤', title: '升级“{{name}}”的 runtime',
+  versions: '设备上次上报的版本为 {{installed}}，当前桌面端的下载源已发布 {{version}}。',
+  terminal: '在“{{name}}”的 Linux 终端执行以下命令。已使用 root 登录时可省略 sudo。',
+  systemd: 'systemd 安装由升级程序自动停止并恢复原先运行的服务。',
+  manual: '手动运行时，先停用自动拉起进程的监督器，再停止前台进程。升级后按终端提示重新启动。',
+  copy: '复制升级命令', copyFailed: '复制失败，请选中上方命令手动复制。',
+  source: '命令从设备自己的下载源检查新版。若该源没有所需版本，请向管理员获取匹配架构的安装包，运行安装包的 upgrade 命令。设备重新上线后，刷新设备列表即可查看结果。',
+} as const
+
+export const runtimeGuideEn = {
+  label: 'New release', hint: 'This desktop app’s download source has published runtime {{version}}.',
+  open: 'New release. View upgrade steps for {{name}}', title: 'Upgrade the runtime on {{name}}',
+  versions: 'The device last reported {{installed}}. This desktop app’s download source has published {{version}}.',
+  terminal: 'Run the following command in a Linux terminal on {{name}}. If you are logged in as root, omit sudo.',
+  systemd: 'For systemd installations, the upgrade stops and restarts the service if it was running.',
+  manual: 'For manual installations, stop any supervisor that restarts the process, then stop the foreground process. After upgrading, follow the terminal instructions to start it again.',
+  copy: 'Copy upgrade command', copyFailed: 'Select the command above and copy it manually.',
+  source: 'The command checks the device’s own download source. If the version you need is unavailable there, ask your administrator for an installer matching the device architecture and run its upgrade command. Refresh the device list after the device comes back online.',
 } as const

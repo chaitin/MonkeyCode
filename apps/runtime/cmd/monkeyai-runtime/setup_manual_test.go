@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖显式测试安装包、无 systemd 的隔离 Linux 容器、真实引擎与 standaloneFixture。
-// [OUTPUT]: 验证模糊账号拒绝安装、root 首装与引擎进程 UID，以及手动模式的普通用户启动、维护互斥与卸载。
+// [OUTPUT]: 验证模糊账号拒绝安装、root 首装与引擎进程 UID、升级权限提示和 JSON 原因码，以及手动模式的维护互斥与卸载。
 // [POS]: 安装生命周期的手动模式验收；systemctl 计数桩禁止隐式访问系统服务。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -52,6 +52,29 @@ func TestStandaloneManualInstallation(t *testing.T) {
 		}
 	}
 	t.Cleanup(assertNoSystemd)
+	t.Run("upgrade-requires-root", func(t *testing.T) {
+		for _, jsonOutput := range []bool{false, true} {
+			args := []string{"upgrade"}
+			if jsonOutput {
+				args = append(args, "--json")
+			}
+			cmd := exec.CommandContext(t.Context(), installer, args...)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			if err := cmd.Run(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 {
+				t.Fatalf("expected upgrade refusal, got %v: %s", err, stderr.String())
+			}
+			if jsonOutput {
+				var event deployment.Event
+				if err := json.Unmarshal(stdout.Bytes(), &event); err != nil || event["event"] != "error" || event["reason"] != "installation_requires_root" || stderr.Len() != 0 {
+					t.Fatalf("unexpected JSON response: stdout=%q stderr=%q", stdout.String(), stderr.String())
+				}
+			} else if stdout.Len() != 0 || !strings.Contains(stderr.String(), "\nsudo monkeyai-runtime upgrade\n") || !strings.Contains(stderr.String(), "保留安装包路径") {
+				t.Fatalf("missing upgrade instructions: %q", stderr.String())
+			}
+		}
+	})
 	if !t.Run("root-login", func(t *testing.T) { verifyDirectRootInstallation(t, installer, deployment.ServiceManual) }) {
 		t.FailNow()
 	}

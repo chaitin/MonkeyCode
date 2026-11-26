@@ -188,7 +188,7 @@ interval 省略时使用 5 秒，slow_down 每次增加 5 秒；expires_in 和 i
 
 `GET /api/v1/endpoints?page=1&page_size=100` 使用 Desktop/Mobile 用户 OAuth，只返回当前 owner 的记录。支持 capability=execute 过滤；控制端选择器同时核对执行能力、访问状态和在线状态。
 
-响应沿用服务端平铺分页格式：items、total、page、page_size，目录版本 version 放在同一级。items 每项包含 machine_id、display_name、platform、arch、execution_supported、remote_access_state、deployment_mode、status、last_seen_at、runtime_version、engine_version、protocols、capability_summary、engine_health；在线时可含 boot_id。
+响应沿用服务端平铺分页格式：items、total、page、page_size，目录版本 version 放在同一级。items 每项包含 machine_id、display_name、platform、arch、execution_supported、remote_access_state、deployment_mode、status、last_seen_at、runtime_version、engine_version、protocols、capability_summary、engine_health；在线时可含 boot_id。独立 runtime 在发布 hello 中携带可选的 runtime_version。该字段仅供版本展示，不参与 v1 设备证明载荷。控制端保留目录返回的版本；旧设备的空值表示未知。
 
 page 从 1 开始，page_size 是每页条数，total 是符合筛选条件的总条数。首版客户端每页读取 100 条，最多 1000 条。version 在一次分页读取期间保持相同；发生变化、重复 machine_id 或出现其他 owner 时拒绝本次目录，不拼接不同快照。protocols 使用 acp、runtime_api 版本数组；缺少共同版本的设备显示不可连接。
 

@@ -60,7 +60,7 @@
 - `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 实现已合入且有 Windows 测试包，服务端终端能力和 Windows 原生行为仍待部署验收。
 - `REMOTE-TERMINAL-BACKEND.md`：交给服务端团队的终端实施契约；定义代理、鉴权、子协议、候选预算、生命周期、错误和真实后端验收，不依赖本地后端草稿。
 - `RUNTIME-INSTALLATION-PLAN.md`：Linux x64/arm64 单文件安装与发布；首次选择并记录 systemd/manual，复用系统路径并记录 Linux 运行账号；区分服务自动启停、前台 run 及停机维护，测试证据另行记录。
-- `STANDALONE-RUNTIME.md`：独立 runtime 的开发构建与手动联调；区分系统安装的 run 和源码 serve，说明手动托管的环境、生命周期及维护边界。
+- `STANDALONE-RUNTIME.md`：独立 runtime 的开发构建与手动联调；区分系统安装的 run 和源码 serve，说明手动托管的环境、生命周期、设备页新版标签及终端升级步骤。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定；含连接器发现目录、元数据脱敏与热更新边界。
 - `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建预算、OAuth 归属、回环登录及独立运行的安装身份、凭据路径与生命周期，以及文件根句柄与身份复核。
 - `SEARCH-PLAN.md`：Go runtime 的 SQLite 搜索选型、存储快照边界、并发与历史检索方案；尚未实现。

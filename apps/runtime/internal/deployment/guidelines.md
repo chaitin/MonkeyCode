@@ -16,7 +16,7 @@
 - `upgrade.go`：systemd 升级自动停启，手动实例须先退出；在维护锁内切换版本，保留身份、授权与失败检查点。
 - `upgrade_test.go`：验证准备失败、服务状态保留、同包幂等与换包重试，包括同版本不同摘要和再次中断，不重复授权。
 - `uninstall_test.go`：自动停服、首次授权失败清理、重复卸载、并发命令互斥及跨链接目录边界。
-- `system_linux.go`：允许 amd64/arm64 系统安装，独立探测 systemd；账号命令与前台运行使用记录中的 UID/GID、登录环境和信号收尾，前台直接交接标准输入输出。
+- `system_linux.go`：以有效 UID 校验管理员权限，向维护入口返回 ErrRequiresRoot。允许 amd64/arm64 系统安装，独立探测 systemd。账号命令与前台运行使用记录中的 UID/GID、登录环境和信号收尾。
 - `system_other.go`：非 Linux 拒绝安装、服务探测及安装版前台入口，普通运行命令不受影响。
 - `owner_unix.go`：按 stat 的 UID/GID 校验管理员文件与服务目录归属。
 - `owner_windows.go`：Windows 不接受 Linux 文件归属检查，安装入口直接拒绝。

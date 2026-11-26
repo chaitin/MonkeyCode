@@ -1,5 +1,5 @@
 // [INPUT]: 依赖测试提供的授权、设备协议、时钟与回环公开地址。
-// [OUTPUT]: 提供带目录版本的 items 平铺分页、连接票据及测试故障入口。
+// [OUTPUT]: 提供含已发布 runtime 版本的 items 平铺分页、连接票据及测试故障入口。
 // [POS]: 本仓中转替身；测试状态仅驻内存，不作为生产授权实现。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package relayfixture
@@ -38,6 +38,7 @@ type Config struct {
 }
 type deviceState struct {
 	owner, machine, key, boot, name, platform, arch, mode, activeGrant string
+	runtimeVersion                                                     string
 	registration, version, epoch                                       uint64
 	revoked                                                            bool
 	enabled                                                            bool
@@ -186,7 +187,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				} else if open(d.control) {
 					status = "online"
 				}
-				devices = append(devices, map[string]any{"machine_id": d.machine, "display_name": d.name, "platform": d.platform, "arch": d.arch, "deployment_mode": d.mode, "execution_supported": true, "status": status, "remote_access_state": remoteState(d), "lease_epoch": d.epoch, "protocols": map[string][]int{"acp": {1}, "runtime_api": {1}}})
+				devices = append(devices, map[string]any{"machine_id": d.machine, "display_name": d.name, "platform": d.platform, "arch": d.arch, "deployment_mode": d.mode, "runtime_version": d.runtimeVersion, "execution_supported": true, "status": status, "remote_access_state": remoteState(d), "lease_epoch": d.epoch, "protocols": map[string][]int{"acp": {1}, "runtime_api": {1}}})
 			}
 		}
 		reply(w, 200, map[string]any{"items": devices, "total": len(devices), "page": 1, "page_size": 100, "version": 1})

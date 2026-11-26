@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号 RPC、云环境协议和严格提交的 IndexedDB 记录库。
- * [OUTPUT]: 读取规格、镜像、授权宿主和运行时。创建优先复用精确匹配的请求，其次交回已尝试的旧无镜像申请供用户恢复。
+ * [OUTPUT]: 读取规格、镜像、授权宿主和运行时。云设备身份索引区分首批不支持和续页失败。创建优先复用精确匹配的请求，其次交回已尝试的旧无镜像申请供用户恢复。
  * [POS]: 云电脑控制面服务；请求键按账号隔离，服务端回执决定实例状态。镜像读取保留鉴权与传输错误，旧 runtime 缺少镜像查询方法时沿用旧创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -67,6 +67,8 @@ export function environmentClient(scope: EnvironmentScope) {
         for (const item of result.data.items) if (item.machine_id) ids.add(item.machine_id)
         if (result.data.items.length < result.data.page_size) return { data: [...ids] }
         result = await list(result.data.page + 1, result.data.page_size)
+        // --- 首批已确认云目录存在，续页缺失表示索引不完整，不能按旧服务端放行。 ---
+        if (result.error?.code === 'unsupported') result = { data: null, error: { code: 'unavailable', uncertain: false } }
       }
     },
     get: (id: string) => query<CloudEnvironment>(M.environmentsGet.name, { id }),

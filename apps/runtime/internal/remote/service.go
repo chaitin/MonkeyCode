@@ -1,4 +1,4 @@
-// [INPUT]: 依赖设备身份、用户开关、服务端发现、启动时 HTTP 传输、条件撤销和 endpoint。
+// [INPUT]: 依赖设备身份、runtime 构建版本、用户开关、服务端发现、启动时 HTTP 传输、条件撤销和 endpoint。
 // [OUTPUT]: 提供本机开关、重试状态及待恢复的服务端撤销。唤醒且已登录后按本机开关恢复连接。
 // [POS]: 托管与独立执行端共用的生命周期入口；状态代次隔离迟到网络结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -36,11 +36,12 @@ type ServiceStatus struct {
 
 type ServiceOptions struct {
 	BindingOptions
-	Handlers httpserver.RemoteOptions
-	Revoke   func(context.Context, string, uint64) error
-	Changed  func(ServiceStatus)
-	RetryMin time.Duration
-	RetryMax time.Duration
+	RuntimeVersion string
+	Handlers       httpserver.RemoteOptions
+	Revoke         func(context.Context, string, uint64) error
+	Changed        func(ServiceStatus)
+	RetryMin       time.Duration
+	RetryMax       time.Duration
 	// 默认每分钟刷新在线发现；测试可缩短周期。
 	DiscoveryInterval time.Duration
 }

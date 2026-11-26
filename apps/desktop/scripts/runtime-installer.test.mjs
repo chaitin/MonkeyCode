@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖实际单公钥构建配置、Ed25519、HTTP 下载替身和隔离 shell 进程。
- * [OUTPUT]: 隔离回环下载的代理环境，验证 x64/arm64 平台索引、实际保存名称与安装命令及跨架构拒绝；root 无 sudo 与普通用户路径均执行真实 shell；发现使用限定 CA，发行下载保持系统校验，摘要错误不执行。
+ * [INPUT]: 依赖 Go 共用的发行契约用例、实际单公钥构建配置、Ed25519、HTTP 下载替身和隔离 shell 进程。
+ * [OUTPUT]: 隔离回环下载的代理环境，验证 x64/arm64 平台索引、实际保存名称与安装命令及跨架构拒绝；root 无 sudo 与普通用户路径均执行真实 shell；版本查询复用清单与产物检查。安装发现使用限定 CA，发行下载保持系统校验，摘要错误不执行。
  * [POS]: 设备添加的下载边界回归；shell 只执行测试脚本，不安装服务或提权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,7 +20,8 @@ const require = createRequire(import.meta.url)
 const ts = require('typescript'), exports = {}
 const code = ts.transpileModule(readFileSync(new URL('../src/main/runtime-installer-release.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 } }).outputText
 new Function('require', 'exports', code)(require, exports)
-const { verifyInstallOffer, loadInstallOffer, validateInstallServer } = exports
+const { verifyRuntimeRelease, installOffer, loadRuntimeRelease, validateInstallServer } = exports
+const verifyInstallOffer = (raw, config, target, now, arch = 'x64') => installOffer(verifyRuntimeRelease(raw, config, arch, now), target)
 const { privateKey, publicKey } = generateKeyPairSync('ed25519')
 const pem = privateKey.export({ format: 'pem', type: 'pkcs8' })
 const target = { server: 'http://server.test', serverId: '00000000-0000-4000-8000-000000000001', userId: '00000000-0000-4000-8000-000000000002' }
@@ -30,6 +31,19 @@ function manifest(data = Buffer.from('artifact'), arch = 'x64') {
   return { schema: 1, version: '26.1019.7', runtimeRevision: 'runtime', engineRevision: 'engine', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400_000).toISOString(), artifacts: [{ os: 'linux', arch, path: `linux/${arch}/monkeyai-runtime-26.1019.7-linux-${arch}`, size: data.length, sha256: checksum(data) }] }
 }
 const signed = value => signRuntimeRelease(value, pem)
+
+test('desktop and standalone runtime agree on signed release validation', () => {
+  const fixture = JSON.parse(readFileSync(new URL('../../runtime/internal/distribution/release-validation.json', import.meta.url), 'utf8'))
+  for (const row of fixture.cases) {
+    const doc = { ...manifest(), createdAt: fixture.createdAt, expiresAt: fixture.expiresAt, ...row.manifest }
+    if (row.omit) delete doc[row.omit]
+    Object.assign(doc.artifacts[0], row.artifact)
+    const raw = { ...signed(doc), ...row.envelope }
+    const verify = () => verifyRuntimeRelease(raw, config, 'x64', Date.parse(fixture.now))
+    if (row.result === 'ok') assert.equal(verify().version, doc.version, row.name)
+    else assert.throws(verify, { reason: row.result === 'expired' ? 'release_expired' : 'invalid_release' }, row.name)
+  }
+})
 
 test('only trusted, unexpired Linux artifacts generate installation commands', () => {
   const source = manifest(), envelope = signed(source), result = verifyInstallOffer(envelope, config, target)
@@ -49,10 +63,48 @@ test('only trusted, unexpired Linux artifacts generate installation commands', (
 test('unpublished files and unsupported servers never produce an actionable offer', async () => {
   const envelope = signed(manifest()), calls = []
   const fetch = async (url, init) => { calls.push({ url, init }); return new Response(init.method === 'HEAD' ? null : JSON.stringify(envelope), { status: init.method === 'HEAD' ? 404 : 200 }) }
-  await assert.rejects(loadInstallOffer(config, target, fetch), /not_published/)
+  await assert.rejects(loadRuntimeRelease(config, fetch, 'x64'), /not_published/)
   assert.equal(calls[0].url, 'https://download.test/runtime/linux/x64/latest.json')
+  assert.equal(calls.length, 2)
   assert.ok(calls.every(call => call.init.credentials === 'omit' && call.init.redirect === 'error'))
   assert.throws(() => validateInstallServer({ issuer: target.server, monkeyai_runtime: { server_id: target.serverId, features: { runtime_relay: true, device_grant: false } } }, target), /server_unsupported/)
+})
+
+test('GET-only mirrors use a canceled single-byte probe and validate the signed total size', async () => {
+  const source = manifest(), envelope = signed(source), size = source.artifacts[0].size
+  const cases = [
+    [405, 206, { 'Content-Range': `bytes 0-0/${size}`, 'Content-Length': '1' }],
+    [501, 200, { 'Content-Length': String(size) }],
+    [405, 200, {}],
+    [405, 206, {}, 'invalid_release'],
+    [405, 206, { 'Content-Range': `bytes 0-1/${size}` }, 'invalid_release'],
+    [405, 206, { 'Content-Range': `bytes 0-0/${size + 1}` }, 'invalid_release'],
+    [405, 206, { 'Content-Range': `bytes 0-0/${size}`, 'Content-Length': String(size) }, 'invalid_release'],
+    [501, 200, { 'Content-Length': '1' }, 'invalid_release'],
+    [405, 404, {}, 'not_published'],
+    [403, null, {}, 'network_error'],
+    [500, null, {}, 'network_error'],
+  ]
+  for (const [head, status, headers, reason] of cases) {
+    const methods = []
+    let canceled = false
+    const fetch = async (url, init) => {
+      if (url.endsWith('latest.json')) return Response.json(envelope)
+      assert.equal(url, config.base + source.artifacts[0].path)
+      methods.push(init.method)
+      assert.equal(init.redirect, 'error')
+      assert.equal(init.credentials, 'omit')
+      assert.equal(init.cache, 'no-store')
+      if (init.method === 'HEAD') return new Response(null, { status: head })
+      assert.equal(new Headers(init.headers).get('range'), 'bytes=0-0')
+      return new Response(new ReadableStream({ cancel() { canceled = true } }), { status, headers })
+    }
+    const release = loadRuntimeRelease(config, fetch, 'x64')
+    if (reason) await assert.rejects(release, { reason })
+    else assert.equal((await release).version, source.version)
+    assert.deepEqual(methods, status ? ['HEAD', 'GET'] : ['HEAD'])
+    assert.equal(canceled, !!status)
+  }
 })
 
 test('the requested architecture binds the channel, signed artifact and generated command', async () => {
@@ -62,12 +114,12 @@ test('the requested architecture binds the channel, signed artifact and generate
       calls.push(url)
       return new Response(init.method === 'HEAD' ? null : JSON.stringify(envelope))
     }
-    const result = await loadInstallOffer(config, target, fetch, arch)
+    const result = installOffer(await loadRuntimeRelease(config, fetch, arch), target)
     assert.equal(result.arch, arch)
     assert.equal(calls[0], config.base + `linux/${arch}/latest.json`)
     assert.match(result.command, arch === 'arm64' ? /aarch64/ : /x86_64/)
     const other = arch === 'arm64' ? 'x64' : 'arm64'
-    await assert.rejects(loadInstallOffer(config, target, fetch, other), /invalid_release/)
+    await assert.rejects(loadRuntimeRelease(config, fetch, other), /invalid_release/)
   }
   assert.throws(() => exports.runtimeInstallArch('../x64'), /invalid_release/)
 })
@@ -138,7 +190,7 @@ for (const arch of ['x64', 'arm64']) {
       './runtime': { runtimeDevices: async () => ({ supported: true, serverId: target.serverId }) },
       '../platform': { desktopPlatform: () => ({ fetch(url) { assert.equal(url, offer.url); return Promise.resolve(new Response('artifact')) } }) },
       './server-certificates': { fetchWithServerCertificate() { throw Error('unexpected discovery fetch') } },
-      './runtime-installer-release': { ...exports, readInstallDocument: async () => ({ issuer: target.server, monkeyai_runtime: { server_id: target.serverId, features: { runtime_relay: true, device_grant: true } }, grant_types_supported: ['urn:ietf:params:oauth:grant-type:device_code'], device_authorization_endpoint: target.server + '/device' }), loadInstallOffer: (_config, _target, _fetch, selected) => { assert.equal(selected, arch); return release } },
+      './runtime-installer-release': { ...exports, readInstallDocument: async () => ({ issuer: target.server, monkeyai_runtime: { server_id: target.serverId, features: { runtime_relay: true, device_grant: true } }, grant_types_supported: ['urn:ietf:params:oauth:grant-type:device_code'], device_authorization_endpoint: target.server + '/device' }), loadRuntimeRelease: (_config, _fetch, selected) => { assert.equal(selected, arch); return release } },
     }
     new Function('require', 'exports', '__MONKEYAI_RUNTIME_DISTRIBUTION__', native)(name => dependencies[name] ?? require(name), out, config)
     out.setupRuntimeInstaller()
@@ -201,7 +253,11 @@ test('installer discovery uses the selected server CA while release requests sta
     assert.deepEqual(await handlers.get('devices:installation')({ sender: {} }), expected)
     assert.equal(scoped.length, 1)
     assert.equal(strict.length, 2, '发行清单和产物 HEAD 必须使用系统请求，包括与服务器同源时')
+    assert.equal(await handlers.get('devices:runtime-release')({ sender: {} }, 'x64'), expected.version)
+    assert.equal(scoped.length, 1, '读取版本无需安装授权发现')
+    assert.equal(strict.length, 4)
     rejectRelease = true
+    assert.equal(await handlers.get('devices:runtime-release')({ sender: {} }, 'x64'), null)
     assert.deepEqual(await handlers.get('devices:installation')({ sender: {} }), { available: false, reason: 'network_error' })
   }
 })

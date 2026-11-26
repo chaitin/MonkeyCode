@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设备页、云电脑服务、主题样式与共享设置导航；注入内存控制面及宿主替身。
- * [OUTPUT]: 提供云电脑多状态、长仓库名默认镜像与自选镜像、新版与已安装版本、操作记录场景；支持宽窄窗口、深浅主题及创建确认交互。
+ * [OUTPUT]: 提供云电脑多状态、长仓库名默认镜像与自选镜像、新版与已安装版本、操作记录及独立 Linux runtime 新版标签场景；支持宽窄窗口、深浅主题及创建确认交互。
  * [POS]: 云电脑浏览器验收夹具；请求使用独立预览账号，创建与启停仅修改内存，不连接真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,10 +39,10 @@ if (params.get('scene') === 'empty') items = []
 let localStatus: RemoteServiceStatus = { phase: 'disabled', supported: true, device: { identity: { serverId: 'preview', userId, machineId: uuid(9) }, publicKey: 'preview', enabled: false, pendingRevoke: false, generation: 1, registrationVersion: 1, grantVersion: 1 } }
 const local: RemoteDevice = { target: { transport: 'local', serverId: 'preview', userId, machineId: uuid(9), name: 'MacBook Pro' }, platform: 'darwin', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'disabled', executionSupported: true, compatible: true }
 const examples = [
-  { name: 'm-dev', platform: 'linux', status: 'offline', accessState: 'enabled' },
+  { name: 'm-dev', platform: 'linux', status: 'offline', accessState: 'enabled', runtimeVersion: '26.1125.9' },
   { name: '办公 MacBook Pro', platform: 'darwin', status: 'online', accessState: 'disabled' },
   { name: 'm-dev', platform: 'linux', status: 'offline', accessState: 'enabled' },
-  { name: '构建服务器', platform: 'linux', status: 'online', accessState: 'enabled' },
+  { name: '构建服务器', platform: 'linux', status: 'online', accessState: 'enabled', runtimeVersion: '26.1125.8' },
   { name: 'Windows 工作站', platform: 'windows', status: 'online', accessState: 'enabled' },
   { name: 'Windows 测试机', platform: 'windows', status: 'online', accessState: 'enabled' },
   { name: 'MacBook Pro', platform: 'darwin', status: 'online', accessState: 'disabled' },
@@ -99,7 +99,7 @@ window.monkeyai = {
     } else throw new Error('Unexpected preview account method')
     return { result: { data } as never }
   },
-  devices: { ...browserHost.devices, list: async () => ({ supported: true, devices: [local, ...otherDevices] }), open: async id => { document.body.dataset.openedMachine = id } },
+  devices: { ...browserHost.devices, runtimeRelease: async () => '26.1125.10', list: async () => ({ supported: true, devices: [local, ...otherDevices] }), open: async id => { document.body.dataset.openedMachine = id } },
   remoteAccess: { ...browserHost.remoteAccess, status: async () => localStatus, setEnabled: async enabled => { localStatus = { ...localStatus, phase: enabled ? 'online' : 'disabled', device: { ...localStatus.device!, enabled } }; return localStatus } },
   pairing: {
     create: async () => ({ pairingId: 'preview', secret: 'preview', qrPayload: 'monkeyai-mobile://preview', expiresIn: 60 }),

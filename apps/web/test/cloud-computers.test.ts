@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实云电脑客户端、协议状态函数、可控账号请求与持久记录替身。
- * [OUTPUT]: 验证镜像选择与幂等键绑定、跨版本原请求恢复与显式另建、旧接口兼容、跨页身份索引、同键合并、账号隔离和生命周期判断。
+ * [OUTPUT]: 验证镜像选择与幂等键绑定、跨版本原请求恢复与显式另建、旧接口兼容、跨页身份索引完整性、同键合并、账号隔离和生命周期判断。
  * [POS]: 云电脑控制面恢复回归；不访问真实账号或创建云资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -221,9 +221,11 @@ test('device identity discovery scans all pages and includes deleted computers',
 test('device identity discovery rejects partial indexes and stops after cancellation', async () => {
   const f = fixture()
   const controller = new AbortController()
-  f.respond(async () => f.calls.length === 1 ? { data: { items: Array.from({ length: 100 }, () => environment), page: 1, page_size: 100 } }
-    : { data: null, error: { code: 'unavailable', uncertain: false } })
-  assert.deepEqual(await f.client.machineIds(controller.signal, f.client.list(1, 100)), { data: null, error: { code: 'unavailable', uncertain: false } })
+  for (const code of ['unavailable', 'unsupported']) {
+    f.respond(async () => f.calls.at(-1)!.params.page === 1 ? { data: { items: [environment], page: 1, page_size: 1 } }
+      : { data: null, error: { code, uncertain: false } })
+    assert.deepEqual(await f.client.machineIds(controller.signal, f.client.list(1, 1)), { data: null, error: { code: 'unavailable', uncertain: false } })
+  }
   f.respond(async () => {
     controller.abort()
     return { data: { items: Array.from({ length: 100 }, () => environment), page: 1, page_size: 100 } }

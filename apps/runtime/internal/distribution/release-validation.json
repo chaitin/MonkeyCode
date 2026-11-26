@@ -1,0 +1,22 @@
+{
+  "now": "2026-03-01T12:00:00Z",
+  "createdAt": "2026-03-01T00:00:00Z",
+  "expiresAt": "2026-03-02T00:00:00Z",
+  "cases": [
+    { "name": "valid", "result": "ok" },
+    { "name": "missing runtime revision", "omit": "runtimeRevision", "result": "invalid" },
+    { "name": "missing engine revision", "omit": "engineRevision", "result": "invalid" },
+    { "name": "empty revision", "manifest": { "engineRevision": "" }, "result": "invalid" },
+    { "name": "non-string revision", "manifest": { "runtimeRevision": 123 }, "result": "invalid" },
+    { "name": "unknown envelope field", "envelope": { "channel": "extra" }, "result": "invalid" },
+    { "name": "unknown manifest field", "manifest": { "channel": "extra" }, "result": "invalid" },
+    { "name": "unknown artifact field", "artifact": { "mirror": "extra" }, "result": "invalid" },
+    { "name": "timestamp without zone", "manifest": { "createdAt": "2026-03-01T00:00:00" }, "result": "invalid" },
+    { "name": "invalid calendar date", "manifest": { "createdAt": "2026-02-30T00:00:00Z" }, "result": "invalid" },
+    { "name": "future skew limit with offset", "manifest": { "createdAt": "2026-03-01T20:05:00+08:00" }, "result": "ok" },
+    { "name": "over future skew", "manifest": { "createdAt": "2026-03-01T12:05:00.000000001Z" }, "result": "invalid" },
+    { "name": "over maximum lifetime", "manifest": { "expiresAt": "2026-08-28T00:00:00.000000001Z" }, "result": "invalid" },
+    { "name": "expired at check time", "manifest": { "expiresAt": "2026-03-01T12:00:00Z" }, "result": "expired" },
+    { "name": "expires just after check time", "manifest": { "expiresAt": "2026-03-01T12:00:00.000000001Z" }, "result": "ok" }
+  ]
+}

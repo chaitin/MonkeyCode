@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主设备目录、账号云电脑状态、固定窗口目标和共享确认弹窗。
- * [OUTPUT]: 展示本机、云电脑与其他设备。支持设备改名，并在用户确认后移除其他设备的远程访问。
+ * [INPUT]: 依赖宿主设备目录、独立 runtime 发行版本、账号云电脑状态、固定窗口目标和共享确认弹窗。
+ * [OUTPUT]: 展示本机、云电脑与已分类的其他设备。独立 Linux runtime 名称旁提供桌面发行源新版本的升级指引。支持改名与确认移除远程访问。
  * [POS]: 设备设置的选择界面；远程窗口首帧即隔离本机开关，目标与访问凭据由 main 确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,8 +20,10 @@ import { errorMessage } from '@/shared/errors'
 import { DevicePlatformIcon } from '@/shared/DevicePlatformIcon'
 import { DeviceStatus } from '@/shared/DeviceStatus'
 import { AddDeviceDialog } from './AddDeviceDialog'
+import { RuntimeUpgradeGuide } from './RuntimeUpgradeGuide'
 import { ResourceActions, ResourceDialog } from '../ResourceEditor'
 import { useCloudComputers } from '@/features/settings/useCloudComputers'
+import { useStandaloneRuntimeUpdates } from '@/features/settings/useStandaloneRuntimeUpdates'
 import { CloudComputersSection } from './CloudComputersSection'
 
 
@@ -99,7 +101,7 @@ function DeviceDirectoryContent() {
   const localReady = directoryReady && accessReady
   const needsIndex = directory?.devices.some(device => device.target.transport === 'relay' && !cloud.machineIds.has(device.target.machineId))
   const classifying = needsIndex && cloud.machinesLoading
-  const classificationIssue = needsIndex && cloud.supported ? cloud.machinesIssue : null
+  const classificationIssue = needsIndex ? cloud.machinesIssue : null
   const refreshAll = () => {
     if (!classifying && !classificationIssue) setClassifiedDirectory(directory)
     setRefreshKey(value => value + 1)
@@ -107,6 +109,7 @@ function DeviceDirectoryContent() {
   }
   const visibleDirectory = classifying || classificationIssue ? classifiedDirectory : directory
   const devices = visibleDirectory?.devices.filter(device => device.target.transport === 'relay' && !cloud.machineIds.has(device.target.machineId)) ?? []
+  const runtimeUpdateFor = useStandaloneRuntimeUpdates(devices, refreshKey)
   const removalUnavailable = cloud.machinesLoading || !!cloud.machinesIssue
   const actions = (device: RemoteDevice) => <ResourceActions name={device.target.name}>
     <DropdownMenuItem disabled={device.target.transport === 'relay' && !!classificationIssue} onClick={() => setEditing(device.target)}>{t('settings.devices.rename')}</DropdownMenuItem>
@@ -145,9 +148,13 @@ function DeviceDirectoryContent() {
         {devices.map(device => {
           const available = device.executionSupported && device.compatible && device.status === 'online' && device.accessState === 'enabled'
           const connecting = opening === device.target.machineId
+          const update = runtimeUpdateFor(device)
           return <li key={device.target.machineId} data-device-row="remote" className="grid min-h-12 grid-cols-[20px_minmax(0,1fr)_7.5rem_32px] items-center gap-x-3 px-4 py-2 transition-colors hover:bg-muted/35 motion-reduce:transition-none max-sm:grid-cols-[20px_minmax(0,1fr)_auto_32px]">
             <DevicePlatformIcon platform={device.platform} className="text-muted-foreground max-sm:row-span-2" />
-            <span className={`min-w-0 truncate text-sm font-medium ${available ? 'max-sm:row-span-2' : 'max-sm:col-span-2'}`} title={device.target.name}>{device.target.name}</span>
+            <div className={`flex min-w-0 items-center gap-2 ${available ? 'max-sm:row-span-2' : 'max-sm:col-span-2'}`}>
+              <span className="min-w-0 truncate text-sm font-medium" title={device.target.name}>{device.target.name}</span>
+              {update && device.runtimeVersion && <RuntimeUpgradeGuide name={device.target.name} installed={device.runtimeVersion} version={update} />}
+            </div>
             {available ? <Button variant="secondary" size="sm" disabled={opening !== null || !!classificationIssue} className="col-start-3 row-start-1 min-w-14 justify-self-start max-sm:row-span-2" aria-label={t('settings.devices.openNamed', { name: device.target.name })} onClick={() => { void open(device.target.machineId) }}>
               {connecting && <Spinner className="size-3" />}
               {t(connecting ? 'settings.devices.opening' : 'settings.devices.openAction')}

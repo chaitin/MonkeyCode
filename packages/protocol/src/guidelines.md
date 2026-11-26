@@ -37,7 +37,7 @@
 - `design.ts`：实现 design 的模块边界；入口 DESIGN_TYPES、DesignType、DesignTaskPhase、DesignResourceRef。设计资源来源有 respub（带 token 的云端 hub）、monkeyai（服务端快照）与 ohmyinspire（拿不到 hub 凭据时改走的匿名公开目录）；`DEFAULT_DESIGN_RESPUB_BASE_URL` 与 `DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL` 都是内置常量，CSP 与客户端共用；匿名源没有快照端点，`DesignResourceSnapshot.assetSnapshotId` 保存上游 `asset_snapshot_id` 作为 ref.version。
 - `devices.ts`：设备身份、窗口目标和文件引用的类型、校验及 JSON Schema；缓存键包含服务端、账号和安装作用域。
 - `directories.ts`：会话创建前的目录分页、单层创建及回执校验；canCreate 独立于浏览能力，兼容旧运行时。目标身份完整，控制端不转换平台路径。
-- `device-directory.ts`：设备目录、别名校验与目标票据的宿主契约；别名最多 128 UTF-8 字节，拒绝空白与控制字符；目录保留设备状态、协议兼容和相对有效期。
+- `device-directory.ts`：设备目录、别名校验与目标票据的宿主契约；别名最多 128 UTF-8 字节，拒绝空白与控制字符；目录保留设备状态、协议兼容和相对有效期。runtimeVersion 可缺省。
 - `device-tunnel.ts`：设备证明消息与 Schema；协议版本数组有界且升序，签名覆盖能力声明并固定用途与字符串转义。
 - `engine-catalog.ts`：内置引擎 internal/provider/models.json 的桌面副本，由 scripts/engine-models.mjs 随引擎一起同步。
 - `engine-models.json`：随锁定引擎生成的模型能力表；源码版本、容量、图像支持与思考档位和 Go runtime 同步。

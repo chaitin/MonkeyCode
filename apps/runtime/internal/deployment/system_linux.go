@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖运行账号查询、systemctl、登录 shell、UID/GID 和现有 CLI 事件。
-// [OUTPUT]: 允许 Linux amd64/arm64 安装，探测 systemd；以记录账号加载登录环境并执行命令，并提供服务启停。
+// [OUTPUT]: 校验维护进程的有效 UID 和 Linux 架构，探测 systemd；按记录账号加载登录环境并提供服务启停。
 // [POS]: 系统安装的 Linux 适配，不代替 runtime 的身份与业务协议。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -27,7 +27,7 @@ func newSystem(Paths) System { return &linuxSystem{} }
 
 func (*linuxSystem) Check(ctx context.Context) error {
 	if os.Geteuid() != 0 {
-		return errors.New("installation_requires_root")
+		return ErrRequiresRoot
 	}
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return errors.New("unsupported_installation_arch")

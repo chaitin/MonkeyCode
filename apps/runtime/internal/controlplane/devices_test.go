@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP/HTTPS 控制面与设备/票据响应。
-// [OUTPUT]: 验证目录与票据身份、别名 UTF-8 预算、请求和写入回执；拒绝跳转与错误成功响应。
+// [OUTPUT]: 验证目录保留上报版本并兼容旧行、票据身份、别名 UTF-8 预算、请求和写入回执；拒绝跳转与错误成功响应。
 // [POS]: 控制端票据发放前的数据边界回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -87,6 +87,9 @@ func TestDeviceDirectoryValidatesPaginationAndOwner(t *testing.T) {
 	for i := range rows {
 		rows[i] = map[string]any{"machine_id": uuid.NewString(), "display_name": "device", "platform": "windows", "arch": "amd64", "deployment_mode": "desktop_managed", "execution_supported": true, "status": "online", "remote_access_state": "enabled", "protocols": map[string][]int{"acp": {1}, "runtime_api": {1}}}
 	}
+	rows[0]["runtime_version"] = "26.1125.10"
+	rows[1]["runtime_version"] = nil
+	rows[3]["runtime_version"] = 1
 	mode := "valid"
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer oauth" {
@@ -116,6 +119,9 @@ func TestDeviceDirectoryValidatesPaginationAndOwner(t *testing.T) {
 	list, err := api.ListDevices(context.Background(), metadata, owner)
 	if err != nil || len(list.Devices) != 101 || list.Devices[0].Target.UserID != owner || !list.Devices[0].Compatible {
 		t.Fatal(list, err)
+	}
+	if list.Devices[0].RuntimeVersion != "26.1125.10" || list.Devices[1].RuntimeVersion != "" || list.Devices[2].RuntimeVersion != "" || list.Devices[3].RuntimeVersion != "" {
+		t.Fatal("unexpected directory runtime versions")
 	}
 	for _, invalid := range []string{"changed", "total changed"} {
 		mode = invalid

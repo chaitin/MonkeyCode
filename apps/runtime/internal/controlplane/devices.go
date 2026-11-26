@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号 OAuth、已确认服务端身份、设备目录、别名与连接接口。
-// [OUTPUT]: 提供有界设备目录、别名写入、移除远程登记、目标票据申请与续期结果校验。
+// [OUTPUT]: 提供含可选 runtime 版本的设备目录、别名写入、移除远程登记、目标票据申请与续期结果校验。
 // [POS]: 控制端的设备访问 API；代理基址固定到所选 server 的协议、地址和设备路径。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -36,6 +36,7 @@ type RemoteDevice struct {
 	Platform           string        `json:"platform"`
 	Arch               string        `json:"arch"`
 	DeploymentMode     string        `json:"deploymentMode"`
+	RuntimeVersion     string        `json:"runtimeVersion,omitempty"`
 	Status             string        `json:"status"`
 	AccessState        string        `json:"accessState"`
 	ExecutionSupported bool          `json:"executionSupported"`
@@ -48,16 +49,17 @@ type DeviceDirectory struct {
 }
 
 type rawRemoteDevice struct {
-	MachineID   string `json:"machine_id"`
-	OwnerID     string `json:"owner_user_id"`
-	Name        string `json:"display_name"`
-	Platform    string `json:"platform"`
-	Arch        string `json:"arch"`
-	Mode        string `json:"deployment_mode"`
-	Status      string `json:"status"`
-	AccessState string `json:"remote_access_state"`
-	Execution   *bool  `json:"execution_supported"`
-	Protocols   struct {
+	MachineID      string          `json:"machine_id"`
+	OwnerID        string          `json:"owner_user_id"`
+	Name           string          `json:"display_name"`
+	Platform       string          `json:"platform"`
+	Arch           string          `json:"arch"`
+	Mode           string          `json:"deployment_mode"`
+	RuntimeVersion json.RawMessage `json:"runtime_version"`
+	Status         string          `json:"status"`
+	AccessState    string          `json:"remote_access_state"`
+	Execution      *bool           `json:"execution_supported"`
+	Protocols      struct {
 		ACP        []int `json:"acp"`
 		RuntimeAPI []int `json:"runtime_api"`
 	} `json:"protocols"`
@@ -130,7 +132,15 @@ func (a *API) ListDevices(ctx context.Context, metadata *RuntimeMetadata, userID
 				return DeviceDirectory{}, ErrDeviceDirectory
 			}
 			seen[row.MachineID] = true
-			out.Devices = append(out.Devices, RemoteDevice{Target: device.Target{Identity: device.Identity{ServerID: metadata.ServerID, UserID: userID, MachineID: row.MachineID}, Transport: "relay", Name: row.Name}, Platform: row.Platform, Arch: row.Arch, DeploymentMode: row.Mode, Status: row.Status, AccessState: row.AccessState, ExecutionSupported: *row.Execution, Compatible: slices.Contains(row.Protocols.ACP, 1) && slices.Contains(row.Protocols.RuntimeAPI, 1)})
+			// --- 可选的展示字段异常时，设备仍可按原协议打开。 ---
+			var runtimeVersion string
+			if len(row.RuntimeVersion) > 0 && (json.Unmarshal(row.RuntimeVersion, &runtimeVersion) != nil || !deviceText(runtimeVersion, 64)) {
+				runtimeVersion = ""
+			}
+			out.Devices = append(out.Devices, RemoteDevice{Target: device.Target{Identity: device.Identity{ServerID: metadata.ServerID, UserID: userID, MachineID: row.MachineID}, Transport: "relay", Name: row.Name},
+				Platform: row.Platform, Arch: row.Arch, DeploymentMode: row.Mode, RuntimeVersion: runtimeVersion,
+				Status: row.Status, AccessState: row.AccessState, ExecutionSupported: *row.Execution,
+				Compatible: slices.Contains(row.Protocols.ACP, 1) && slices.Contains(row.Protocols.RuntimeAPI, 1)})
 		}
 		if len(out.Devices) > total {
 			return DeviceDirectory{}, ErrDeviceDirectory

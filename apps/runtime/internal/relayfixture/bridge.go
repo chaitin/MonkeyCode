@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已认证授权、生产设备证明和双通道流实现。
-// [OUTPUT]: 提供冻结挑战、发布、绑定及数据通道附着的测试实现；首次发布才增加执行授权版本。
+// [OUTPUT]: 提供冻结挑战、发布、绑定及数据通道附着的测试实现；记录发布的 runtime 版本，首次发布才增加执行授权版本。
 // [POS]: 中转替身的执行设备入口；仅在 ready 确认后开放路由。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package relayfixture
@@ -246,6 +246,7 @@ func (s *Server) acceptProof(g *Grant, h tunnel.Hello, c tunnel.Challenge) (tunn
 		d.activeGrant = g.ID
 		d.epoch++
 		d.pendingUntil = time.Now().Add(tunnel.HandshakeTimeout)
+		d.runtimeVersion = h.RuntimeVersion
 		d.mode = h.DeploymentMode
 		d.name = h.DisplayName
 		d.platform = h.Platform

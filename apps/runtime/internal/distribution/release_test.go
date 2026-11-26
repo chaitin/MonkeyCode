@@ -1,4 +1,4 @@
-// [INPUT]: 依赖临时 Ed25519 发行密钥、真实 HTTP 服务和隔离目录。
+// [INPUT]: 依赖桌面端共用的发行契约用例、临时 Ed25519 发行密钥、真实 HTTP 服务和隔离目录。
 // [OUTPUT]: 验证 x64/arm64 映射及本机架构索引，拒绝跨架构清单、错误 ELF、旧布局与损坏下载。
 // [POS]: 更新链路回归；信封格式与 Node 发布脚本相同，测试不访问正式下载源。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"debug/elf"
+	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -26,7 +27,7 @@ import (
 	"time"
 )
 
-func releaseFixture(t *testing.T) (Source, manifest, []byte, func(manifest) []byte) {
+func releaseFixture(t *testing.T) (Source, manifest, []byte, func(any) []byte) {
 	t.Helper()
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -44,12 +45,71 @@ func releaseFixture(t *testing.T) (Source, manifest, []byte, func(manifest) []by
 	digest := sha256.Sum256(binary)
 	now := time.Now().UTC()
 	value := manifest{Schema: 1, Version: "26.1019.7", RuntimeRevision: "runtime", EngineRevision: "engine", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Artifacts: []artifact{{OS: "linux", Arch: arch, Path: "linux/" + arch + "/monkeyai-runtime-26.1019.7-linux-" + arch, Size: int64(len(binary)), SHA256: hex.EncodeToString(digest[:])}}}
-	sign := func(value manifest) []byte {
+	sign := func(value any) []byte {
 		payload, _ := json.Marshal(value)
 		data, _ := json.Marshal(envelope{KeyID: "test", Payload: base64.StdEncoding.EncodeToString(payload), Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(private, payload))})
 		return data
 	}
 	return source, value, binary, sign
+}
+
+//go:embed release-validation.json
+var validationCases []byte
+
+func TestSharedReleaseValidation(t *testing.T) {
+	var fixture struct {
+		Now       time.Time
+		CreatedAt string
+		ExpiresAt string
+		Cases     []struct {
+			Name, Omit, Result           string
+			Envelope, Manifest, Artifact map[string]any
+		}
+	}
+	if err := json.Unmarshal(validationCases, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	source, value, _, sign := releaseFixture(t)
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			data, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc map[string]any
+			if err := json.Unmarshal(data, &doc); err != nil {
+				t.Fatal(err)
+			}
+			doc["createdAt"], doc["expiresAt"] = fixture.CreatedAt, fixture.ExpiresAt
+			delete(doc, tc.Omit)
+			for k, v := range tc.Manifest {
+				doc[k] = v
+			}
+			artifact := doc["artifacts"].([]any)[0].(map[string]any)
+			for k, v := range tc.Artifact {
+				artifact[k] = v
+			}
+			signed := sign(doc)
+			if tc.Envelope != nil {
+				var env map[string]any
+				if err := json.Unmarshal(signed, &env); err != nil {
+					t.Fatal(err)
+				}
+				for k, v := range tc.Envelope {
+					env[k] = v
+				}
+				signed, err = json.Marshal(env)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := map[string]error{"ok": nil, "invalid": ErrInvalid, "expired": ErrExpired}
+			_, err = source.Verify(signed, fixture.Now)
+			if expected, ok := want[tc.Result]; !ok || !errors.Is(err, expected) {
+				t.Fatalf("got %v, want %s", err, tc.Result)
+			}
+		})
+	}
 }
 
 func TestReleaseSignatureAndBoundaries(t *testing.T) {

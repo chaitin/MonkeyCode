@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作台激活原因、宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备改名与移除、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，校验问题可携带图片能力错误。
+ * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备改名与移除、手机配对、Linux x64/arm64 发行版本查询、安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，校验问题可携带图片能力错误。
  * [POS]: 前端与 Electron preload 的宿主边界；更新状态包含安装复检与调度等待，会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -467,6 +467,8 @@ export interface HostApi {
     onChanged(listener: () => void): () => void
   }
   devices: {
+    /** 旧宿主可缺省；发行清单或产物不可用时返回 null。 */
+    runtimeRelease?(arch: RuntimeInstallArch): Promise<string | null>
     installation(arch?: RuntimeInstallArch): Promise<RuntimeInstallAvailability>
     downloadInstaller(release: Pick<RuntimeInstallOffer, 'version' | 'sha256' | 'arch'>): Promise<RuntimeInstallDownloadResult>
     list(): Promise<DeviceDirectory>
@@ -696,7 +698,7 @@ export function createBrowserHost(): HostApi {
     onPrefsChanged: () => () => {},
     getRuntimeEndpoint: async () => null,
     remoteAccess: { status: async () => ({ phase: 'unsupported', supported: false }), setEnabled: unsupported, onChanged: () => () => {} },
-    devices: { installation: async () => ({ available: false, reason: 'download_not_configured' }), downloadInstaller: unsupported, list: async () => ({ supported: false, devices: [] }), rename: unsupported, remove: unsupported, open: unsupported, local: unsupported, close: unsupported, target: async () => null, onActivated: () => () => {} },
+    devices: { runtimeRelease: async () => null, installation: async () => ({ available: false, reason: 'download_not_configured' }), downloadInstaller: unsupported, list: async () => ({ supported: false, devices: [] }), rename: unsupported, remove: unsupported, open: unsupported, local: unsupported, close: unsupported, target: async () => null, onActivated: () => () => {} },
     applicationSettings: { open: unsupported, closed: async () => {}, onOpen: () => () => {} },
     accountRequest: unsupported,
   }

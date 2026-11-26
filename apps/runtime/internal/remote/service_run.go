@@ -1,5 +1,5 @@
 // [INPUT]: 依赖服务状态代次、可信发现、设备开关和 endpoint 生命周期。
-// [OUTPUT]: 核对设备身份，执行绑定、撤销和发布重连。上线后重置退避，保留隧道中断和发布拒绝原因。
+// [OUTPUT]: 核对设备身份，执行绑定、撤销和发布重连。独立 runtime 发布时携带构建版本；上线后重置退避，保留隧道中断和发布拒绝原因。
 // [POS]: Service 的后台协调循环；在线能力变化重建隧道，沿用授权和开关，控制 ready 落盘后才消费恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -171,8 +171,14 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, run *service
 		err = run.publishDenied
 	} else if s.opts.supports(metadata) {
 		s.update(generation, ServiceStatus{Phase: "connecting", Supported: true, Device: &value})
+		hello := tunnel.Hello{Type: "hello", Version: tunnel.Version, Channel: "control", Intent: "publish",
+			BootID: s.binding.bootID, DisplayName: s.opts.DeviceName, Platform: runtime.GOOS, Arch: runtime.GOARCH,
+			DeploymentMode: s.opts.deploymentMode(), RestoreRevoked: run.restoreRevoked}
+		if hello.DeploymentMode == Standalone {
+			hello.RuntimeVersion = s.opts.RuntimeVersion
+		}
 		endpoint, err = StartEndpoint(ctx, EndpointOptions{State: state, Metadata: metadata, AccessToken: s.opts.AccessToken, HTTPClient: s.opts.HTTPClient, Handlers: s.opts.Handlers,
-			Hello: tunnel.Hello{Type: "hello", Version: tunnel.Version, Channel: "control", Intent: "publish", BootID: s.binding.bootID, DisplayName: s.opts.DeviceName, Platform: runtime.GOOS, Arch: runtime.GOARCH, DeploymentMode: s.opts.deploymentMode(), RestoreRevoked: run.restoreRevoked},
+			Hello: hello,
 			OnControlReady: func() {
 				run.restoreRevoked = false
 				run.identityBound = true

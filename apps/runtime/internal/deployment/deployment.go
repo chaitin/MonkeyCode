@@ -1,5 +1,5 @@
 // [INPUT]: 依赖内嵌发行资源、系统监督适配、账号子命令与安装文件锁。
-// [OUTPUT]: 提供 Linux 安装、恢复和卸载；首次选择 systemd 或手动启动，区分安装、授权与上线。
+// [OUTPUT]: 提供 Linux 安装、恢复、卸载与管理员权限错误；首次选择 systemd 或手动启动，区分安装、授权与上线。
 // [POS]: 独立安装事务；运行账号拥有执行数据，安装管理员写入记录与程序。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -23,6 +23,7 @@ import (
 const ServiceName = "monkeyai-runtime"
 
 var (
+	ErrRequiresRoot = errors.New("installation_requires_root")
 	ErrBusy         = errors.New("installation_busy")
 	ErrConflict     = errors.New("installation_target_conflict")
 	ErrNotInstalled = errors.New("runtime_not_installed")
