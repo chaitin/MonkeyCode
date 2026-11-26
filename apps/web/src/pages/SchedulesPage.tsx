@@ -524,7 +524,7 @@ export function SchedulesPage() {
               return <button key={key} type="button" className="schedule-starter" aria-haspopup="dialog"
                 onClick={() => edit({ ...blankPlan(dateKey(day)), name, prompt, rule, clock })}>
                 <small><HugeiconsIcon icon={Clock01Icon} size={14} aria-hidden="true"/>{ruleText(rule, i18n.language, t)} · {clock}</small>
-                <strong>{name}</strong><span>{prompt}</span>
+                <strong>{name}</strong><span className="schedule-starter-prompt">{prompt}</span>
               </button>
             })}
           </div>
