@@ -1,4 +1,5 @@
 export const scheduleZh = {
+  futureInstantHint:'请选择未来的日期和开始时间。',
   customRule:'自定义规则',
   automaticDestination:'自动执行时', originalChat:'始终使用同一段聊天', freshChat:'每次新开一段聊天',
   once:'一次性', adaptive:'自动跟进', fromChat:'来自对话', taskInstruction:'任务指令', cronRule:'重复规则（五段 cron）', localTime:'执行时间（当前设备当地时间）',
@@ -156,6 +157,7 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  futureInstantHint:'Choose a date and start time in the future.',
   customRule:'Custom rule',
   automaticDestination:'For scheduled runs', originalChat:'Always use the same chat', freshChat:'Start a new chat each time',
   once:'One time', adaptive:'Adaptive follow-up', fromChat:'From chat', taskInstruction:'Task instruction', cronRule:'Repeat rule (five-field cron)', localTime:'Run time (local device time)',

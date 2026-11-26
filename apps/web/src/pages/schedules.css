@@ -506,6 +506,14 @@
 }
 .schedule-editor footer{display:flex;justify-content:flex-end;gap:8px}
 .schedule-editor .schedule-prompt-entry{margin:0;width:100%;min-width:0}.schedule-editor .schedule-prompt-entry .composer-frame{width:100%}
+/* 收起时按两行正文留位；展开时沿用同一个输入框和草稿。 */
+.schedule-prompt-entry .conversation-composer:not([data-expanded]) .composer-input {
+  field-sizing: fixed;
+  max-height: calc(2 * 1.6em + 28px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.schedule-editor:has(.schedule-prompt-entry [data-expanded]) { height: min(740px, 90vh); }
 .schedule-plan-foot{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .schedule-editor .composer-frame:focus-within,
 .schedule-editor .composer-surface:focus-within,

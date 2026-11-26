@@ -159,6 +159,13 @@ export function ScheduleEditor({
   const hasInput = Boolean(draft.prompt.trim() || draft.attachments?.length)
   const today = dateKey(new Date()), start = draft.startDate || today
   const earliest = plan.revision && start < today ? start : today
+  // 一次性和自动跟进保存的是绝对时刻，沿用设备当地时间编辑；仅在用户改值时重算。
+  const instantLocal = instant && draft.at ? localInput(draft.at) : ''
+  const displayZone = instant ? Intl.DateTimeFormat().resolvedOptions().timeZone : draft.zone
+  const instantDay = instantLocal.slice(0,10) || today, instantClock = instantLocal.slice(11) || displayClock
+  const setInstant = (day:string, clock:string) => {
+    if (day+'T'+clock !== instantLocal) set(s=>({...s,at:new Date(day+'T'+clock).getTime()}))
+  }
   const setClock=(clock:string)=>set(s=>({...s,clock,rule:simple?presetCron(simple.preset,clock):s.rule}))
   function chooseRule(value:string) {
     if (!value || value===selectedRule) return
@@ -204,11 +211,11 @@ export function ScheduleEditor({
   }
   const action=t(plan.revision?'schedule.save':'schedule.create')
   const changeModel=(model:string)=>set(s=>({...s,model,effort:effortsFor(model).includes(s.effort)?s.effort:'default'}))
-  return <Dialog open onOpenChange={v=>{if(!v&&!busy)close()}}><DialogContent className="schedule-editor" closeLabel={t('schedule.cancel')} style={{width:'min(946px, calc(100vw - 24px))',maxWidth:'min(946px, calc(100vw - 24px))'}}>
+  return <Dialog open onOpenChange={v=>{if(!v&&!busy)close()}}><DialogContent className="schedule-editor" data-composer-region closeLabel={t('schedule.cancel')} style={{width:'min(946px, calc(100vw - 24px))',maxWidth:'min(946px, calc(100vw - 24px))'}}>
     <DialogTitle>{t(plan.revision?'schedule.editPlan':'schedule.createPlan')}{plan.originSession && ' · '+t('schedule.fromChat')}</DialogTitle>
     <form onSubmit={e=>{e.preventDefault();void save()}}>
       <input className="schedule-task-title composer-card-field" maxLength={48} value={draft.name??''} placeholder={t('schedule.nameHint')} aria-label={t('schedule.shortName')} onChange={e=>field('name',e.target.value)}/>
-      <div className="new-session-entry schedule-prompt-entry">
+      <div className="new-session-entry schedule-prompt-entry" onKeyDown={e=>{if(e.key==='Escape' && e.defaultPrevented) e.stopPropagation()}}>
         <ConversationComposer newSession permissionPreset mode="bypassPermissions" onModeChange={()=>{}} draftKey={'plan:'+plan.id}
           disabled={busy||!validEffort||checking||previewFailed} onSubmit={async()=>{await save()}}
           placeholder={t('schedule.placeholder')} searchFiles={cwd?(query,signal)=>searchWorkspaceFiles({cwd},query,signal):undefined}
@@ -224,7 +231,7 @@ export function ScheduleEditor({
             onModelChange={model=>changeModel(model)} onThinkingChange={value=>{const next=thinkingValue(value);if(next!=='on'&&next!=='off')field('effort',next)}} />}
           workspaceControl={<ProjectFolderSelect projects={projects} workspace={project?.cwd||''} disabled={busy||pinned} error={null} loading={false} onSelect={p=>field('project',p?.id||'')}/>} />
       </div>
-      {plan.originSession && (draft.rule==='adaptive' ? <div className="schedule-destination">
+      {draft.rule==='adaptive' ? <div className="schedule-destination">
         <span>{t('schedule.automaticDestination')}</span>
         <span>{t('schedule.originalChat')}</span>
       </div> : <div className="schedule-task-row schedule-destination-row">
@@ -240,8 +247,8 @@ export function ScheduleEditor({
             </SelectContent>
           </Select>
         </label>
-      </div>)}
-      <div className="schedule-task-row" data-interval={isInterval || undefined} data-ranges={fields || undefined}>
+      </div>}
+      <div className="schedule-task-row" data-interval={isInterval || undefined} data-ranges={fields || instant || undefined}>
         <label className="composer-card-field schedule-repeat-field"><span>{t('schedule.rule')}</span><Select value={selectedRule} disabled={instant} onValueChange={value=>value&&chooseRule(value)}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select" indicator={<ScheduleChevron />}><SelectValue>{ruleText(selectedRule,i18n.language,t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{[...(instant?[draft.rule]:[]),...(intervals ? ['interval'] : []),'daily','weekdays','1','2','3','4','5','6','0',...(cron?['custom']:[])].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
         {isInterval && <div className="composer-card-field schedule-interval-field">
           <label htmlFor="schedule-interval-amount">{t('schedule.intervalLabel')}</label>
@@ -256,12 +263,13 @@ export function ScheduleEditor({
             </SelectContent>
           </Select>
         </div>}
-        {instant ? <label className="composer-card-field">{t('schedule.localTime')}<input required type="datetime-local" defaultValue={draft.at?localInput(draft.at):''} onChange={e=>{const at=e.target.value?new Date(e.target.value).getTime():0;set(s=>({...s,at}))}}/></label> : custom ?
+        {instant ? <StartTimePicker start={instantClock} onChange={clock=>setInstant(instantDay,clock)}/> : custom ?
           <label className="composer-card-field">{t('schedule.customRule')}<input required maxLength={256} aria-label={t('schedule.cronRule')} value={draft.rule.slice(5)} onChange={e=>{setEditingCustom(true);field('rule','cron:'+e.target.value)}}/></label> : fields ? <StartTimePicker start={displayClock} onChange={setClock}/> :
           <label className="composer-card-field">{t('schedule.time')}<input type="time" required value={displayClock} onChange={e=>setClock(e.target.value)} /></label>}
-        {!instant && fields && <DateRangePicker initiallyOpen={plan.revision > 0 && plan.enabled && plan.next === 0} start={start} earliest={earliest} end={visibleEnd || ''}
-          onChange={(from,until)=>set(s=>({...s,startDate:from===start?s.startDate:from,...(until!==(visibleEnd||'')?{endDate:until || undefined,expiresAt:undefined}:{})}))}
-          label={t('schedule.validDate')} longTerm={t('schedule.validityLong')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} />}
+        {(instant || fields) && <DateRangePicker singleDay={instant} initiallyOpen={!instant && plan.revision > 0 && plan.enabled && plan.next === 0}
+          start={instant ? instantDay : start} earliest={instant ? (instantDay<today?instantDay:today) : earliest} end={instant ? '' : visibleEnd || ''}
+          onChange={(from,until)=>instant ? setInstant(from,instantClock) : set(s=>({...s,startDate:from===start?s.startDate:from,...(until!==(visibleEnd||'')?{endDate:until || undefined,expiresAt:undefined}:{})}))}
+          label={t(instant?'schedule.date':'schedule.validDate')} longTerm={t('schedule.validityLong')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} />}
         {isInterval && <small id="schedule-interval-origin">{t('schedule.intervalFrom',{date:draft.startDate,clock:draft.clock})}</small>}
         {endClock && <label className="composer-card-field">{t('schedule.endTime')}<input type="time" value={endClock} onChange={e=>field('endClock',e.target.value)}/></label>}
       </div>
@@ -283,7 +291,7 @@ export function ScheduleEditor({
         </div>}
       </div>}
       <p id="schedule-timing-note" className="schedule-note" aria-live="polite">
-        {invalidInterval ? t('schedule.intervalInvalid') : checking ? t('schedule.checkingNext') : previewFailed ? <>{t('schedule.previewError')} <button type="button" className="schedule-retry-preview" onClick={()=>retryPreview(n=>n+1)}>{t('schedule.retryPreview')}</button></> : noNext ? t('schedule.noFutureHint') : draft.enabled && typeof preview === 'number' ? t('schedule.next')+'：'+dateText(preview,i18n.language,draft.zone)+' · '+draft.zone : t('schedule.paused')}
+        {invalidInterval ? t('schedule.intervalInvalid') : checking ? t('schedule.checkingNext') : previewFailed ? <>{t('schedule.previewError')} <button type="button" className="schedule-retry-preview" onClick={()=>retryPreview(n=>n+1)}>{t('schedule.retryPreview')}</button></> : noNext ? t(instant?'schedule.futureInstantHint':'schedule.noFutureHint') : draft.enabled && typeof preview === 'number' ? t('schedule.next')+'：'+dateText(preview,i18n.language,displayZone)+' · '+displayZone : t('schedule.paused')}
       </p>
       {(!validEffort||error)&&<p role="alert">{error||t('schedule.invalidEffort')}</p>}
       <footer>
