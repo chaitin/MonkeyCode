@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 api/workspace 的四个方法、api/terminal 的终端协议、terminal/session 的数据通道、
  *          store/sessions 的 ACP 运行时、FileTree / CodeView / DiffView 与主题 token。
- * [OUTPUT]: 工作区页（原型 08 / 09）：文件树 + 代码预览、变更摘要 + 按文件 diff、纯文本终端。
- * [POS]: 对话页「工作区」按钮的落地页；终端只做单行命令提交，不做字符级实时输入。
+ * [OUTPUT]: 文件树与预览、变更摘要与差异、交互式会话终端。
+ * [POS]: 对话页「工作区」按钮的落地页；有控制权的终端客户端向远端 PTY 转发按键。
  * [PROTOCOL]: 连接复用 store/sessions 的 acquireRuntime + ensureConnected，不自己建连；
  *             终端数据通道见 terminal/session，能力缺失时明确显示而不是等待。
  */
@@ -20,7 +20,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   type TextStyle,
 } from 'react-native';
@@ -51,7 +50,6 @@ import {
 import {
   TERMINAL_DEFAULT_COLS,
   TERMINAL_DEFAULT_ROWS,
-  TERMINAL_SCROLLBACK,
   closeTerminal,
   describeTerminalError,
   getTerminal,
@@ -66,12 +64,8 @@ import {
   type TerminalConnectionPhase,
   type TerminalExitInfo,
 } from '../terminal/session';
-import {
-  bufferText,
-  createTerminalBuffer,
-  pushTerminalOutput,
-  type TerminalBuffer,
-} from '../terminal/ansi';
+import { TerminalDisplay } from '../terminal/display';
+import { InteractiveTerminal } from '../components/InteractiveTerminal';
 import CodeView, { filePreviewSubtitle, unavailableText } from '../components/CodeView';
 import DiffView from '../components/DiffView';
 import FileTree from '../components/FileTree';
@@ -230,13 +224,6 @@ interface TerminalPaneProps {
  * 一次挂载只做三件事：查能力 → 查会话默认终端 → 有终端就接入。
  * 没有终端时停在「打开终端」，绝不自动创建进程。
  */
-/**
- * 终端输入栏的高度（不含安全区）。
- *
- * 滚动区要按它留底部空白：输入栏是绝对定位的，不占布局空间，
- * 不留白的话最后一行输出会被它压住。
- */
-const TERMINAL_INPUT_BAR_HEIGHT = 50;
 
 function TerminalPane({
   machineId,
@@ -256,7 +243,7 @@ function TerminalPane({
   const [info, setInfo] = useState<TerminalState | null>(null);
   const [phase, setPhase] = useState<TerminalConnectionPhase>('idle');
   const [error, setError] = useState<string | null>(null);
-  const [buffer, setBuffer] = useState<TerminalBuffer>(createTerminalBuffer);
+  const [display, setDisplay] = useState(() => new TerminalDisplay());
   const [exit, setExit] = useState<TerminalExitInfo | null>(null);
   const [controlling, setControlling] = useState(false);
   const [size, setSize] = useState({
@@ -265,10 +252,8 @@ function TerminalPane({
   });
   const [opening, setOpening] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [input, setInput] = useState('');
 
   const sessionRef = useRef<TerminalSession | null>(null);
-  const scrollRef = useRef<ScrollView | null>(null);
   const mountedRef = useRef(true);
   /** 每次接入 / 关闭都 +1；异步回来看代际，避免已取消的操作复活旧终端 */
   const attemptRef = useRef(0);
@@ -283,9 +268,6 @@ function TerminalPane({
     [],
   );
 
-  const scrollToEnd = useCallback(() => {
-    scrollRef.current?.scrollToEnd({ animated: false });
-  }, []);
 
   /**
    * 用已确认的状态接入数据通道。
@@ -315,16 +297,15 @@ function TerminalPane({
       sessionRef.current = session;
 
       setInfo(state);
-      setBuffer(createTerminalBuffer());
+      const stream = new TerminalDisplay();
+      setDisplay(stream);
       setExit(null);
       setPhase('connecting');
       setControlling(false);
 
       session.on('output', text => {
         if (sessionRef.current !== session) return;
-        setBuffer(previous =>
-          pushTerminalOutput(previous, text, TERMINAL_SCROLLBACK),
-        );
+        stream.write(text);
       });
       session.on('exit', payload => {
         if (sessionRef.current !== session) return;
@@ -479,35 +460,22 @@ function TerminalPane({
         setInfo(null);
         setPhase('idle');
         setControlling(false);
-        setBuffer(createTerminalBuffer());
+        setDisplay(new TerminalDisplay());
         setExit(null);
         setClosing(false);
       }
     }
   }, [call, closing, info, sessionId]);
 
-  /** 单行命令提交：回车等价于输入 `data + \n`。 */
-  const submit = useCallback((): void => {
+  const sendKeys = useCallback((data: string) => {
     const session = sessionRef.current;
-    if (!session || !session.canInput) {
-      setError(t('workspace.noInputControl'));
-      return;
-    }
-    if (input.length === 0) return;
-    try {
-      session.send(`${input}\n`);
-      setInput('');
-      setError(null);
-    } catch (failure) {
-      setError(describeTerminalError(failure));
-    }
-  }, [input]);
-
-  const claim = useCallback((): void => {
+    if (!session?.canInput) return;
+    try { session.send(data); } catch (failure) { setError(describeTerminalError(failure)); }
+  }, []);
+  const claim = useCallback(() => {
     sessionRef.current?.claim();
   }, []);
 
-  const output = useMemo(() => bufferText(buffer), [buffer]);
   const shell = info?.shell ? baseName(info.shell) : 'shell';
   const dotColor =
     phase === 'ready'
@@ -631,22 +599,11 @@ function TerminalPane({
         </Text>
       ) : null}
 
-      <ScrollView
-        ref={scrollRef}
-        testID="workspace-terminal-output"
-        style={styles.terminalScroll}
-        contentContainerStyle={[
-          styles.terminalContent,
-          // 输入栏是绝对定位浮在底部的，滚到底时最后几行不能被它盖住
-          { paddingBottom: TERMINAL_INPUT_BAR_HEIGHT + theme.space.sm },
-        ]}
-        onContentSizeChange={scrollToEnd}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text selectable style={styles.terminalText}>
-          {output.length > 0 ? output : t('workspace.waitingOutput')}
-        </Text>
-      </ScrollView>
+      <InteractiveTerminal key={info.terminalId} display={display} controlling={controlling && !exit}
+        onInput={sendKeys} onSize={(cols, rows) => {
+          const session = sessionRef.current;
+          if (session?.canInput && (cols !== session.snapshot.cols || rows !== session.snapshot.rows)) session.resize(cols, rows);
+        }} />
 
       {exitText ? (
         <View style={styles.terminalExitRow}>
@@ -668,49 +625,8 @@ function TerminalPane({
         </View>
       ) : null}
 
-      {/*
-        输入栏必须让出系统导航区：这一页是整屏页面，不让的话
-        输入框会被手势条整条盖住（真机实测：能看到占位文字，
-        但点不到、a11y 里 bounds 是 0）。
-      */}
-      <View
-        style={[
-          styles.terminalInputBar,
-          {
-            // 让出导航区；绝对定位与 bottom:0 写在 style 里，见 terminalInputBar
-            paddingBottom: theme.space.sm + barInset,
-          },
-        ]}
-      >
-        {controlling ? (
-          <>
-            <TextInput
-              underlineColorAndroid="transparent"
-              testID="workspace-terminal-input"
-              value={input}
-              onChangeText={setInput}
-              onSubmitEditing={submit}
-              placeholder={t('wsx.commandPlaceholder')}
-              placeholderTextColor={theme.color.textFaint}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="send"
-              style={styles.terminalInput}
-            />
-            <HapticPressable
-              accessibilityRole="button"
-              testID="workspace-terminal-send"
-              onPress={submit}
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.terminalSend,
-                pressed && styles.refreshPressed,
-              ]}
-            >
-              <Text style={styles.terminalSendText}>{t('wsx.send')}</Text>
-            </HapticPressable>
-          </>
-        ) : (
+      <View style={{ paddingBottom: barInset }}>
+        {!controlling && !exit ? (
           <HapticPressable
             accessibilityRole="button"
             testID="workspace-terminal-claim"
@@ -726,7 +642,7 @@ function TerminalPane({
                 : t('workspace.connectToType')}
             </Text>
           </HapticPressable>
-        )}
+        ) : null}
       </View>
     </View>
   );
@@ -1947,7 +1863,7 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.primary,
     },
     terminalClaim: {
-      flex: 1,
+      alignItems: 'center',
       paddingVertical: theme.space.xs,
       borderRadius: theme.radius.sm,
     },
