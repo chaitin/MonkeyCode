@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 明确交付列表、设备目标与页面注入的文件、浏览器和草稿追加入口。
- * [OUTPUT]: 提供页面可复用的柔和底色文件卡片与按产物类型配色的图标，网址使用绿色圆角描边地球，对话默认以整行卡片展示一项，淡色文字与小箭头的查看更多产物按钮显示完整数量并在对话右侧打开应用内工作区完整总览；默认显示淡边与轻阴影，悬停只在卡片外框换底色并去掉阴影，标题按钮不再重复高亮；三点入口在对话中常显，工作区悬停或聚焦时显示；菜单右下优先、碰边转左下，仅提供打开文件夹、添加到对话框和复制路径。
+ * [OUTPUT]: 提供页面可复用的柔和底色文件卡片与按产物类型配色的图标，网址使用绿色圆角描边地球，对话默认以整行卡片展示一项，淡色文字与小箭头的查看更多产物按钮显示完整数量并在对话右侧打开应用内工作区完整总览；默认显示淡边与轻阴影，悬停只在卡片外框换底色并去掉阴影，标题按钮不再重复高亮；三点入口在对话中常显，工作区悬停或聚焦时显示；菜单右下优先、碰边转左下，本机支持的文件可用系统默认应用打开，另提供打开文件夹、添加到对话框和复制路径。
  * [POS]: 打开文件夹仅在本机文件管理器中定位文件，macOS 桌面端使用访达图标与名称；本机原生浏览器可用时 HTML 默认预览，远程和其他宿主保留原规则；本机无设备引用沿用 file URL 附件；添加只改草稿。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AppleFinderIcon, ArrowRight01Icon, Copy01Icon, FolderOpenIcon, InternetIcon, MessageAdd01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { AppleFinderIcon, ArrowRight01Icon, Copy01Icon, FolderOpenIcon, InternetIcon, LinkSquare01Icon, MessageAdd01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { canOpenDocumentInDefaultApp } from '@monkeyai/host-bridge'
 import { deviceFileKey, sameDevice, type SessionDeliverable, type SessionDelivery } from '@monkeyai/protocol'
 import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -84,6 +85,7 @@ export function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowse
           <HugeiconsIcon icon={MoreHorizontalIcon} size={18} aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="bottom" align="start" className="deliverable-menu" finalFocus={() => addAfterClose.current === 'none'}>
+          {canOpenFolder && host.openFileInDefaultApp && canOpenDocumentInDefaultApp(path) && <DropdownMenuItem onClick={() => void host.openFileInDefaultApp!(path).catch(error => notifyError(error))}><HugeiconsIcon icon={LinkSquare01Icon} size={16} />{t('deliverables.openDefault')}</DropdownMenuItem>}
           <DropdownMenuItem disabled={!canOpenFolder} onClick={openFolder}><HugeiconsIcon icon={useFinder ? AppleFinderIcon : FolderOpenIcon} size={16} />{t(useFinder ? 'deliverables.showInFinder' : 'deliverables.openFolder')}</DropdownMenuItem>
           <DropdownMenuItem disabled={!canAddToChat} onClick={() => { addAfterClose.current = 'pending' }}><HugeiconsIcon icon={MessageAdd01Icon} size={16} />{t('deliverables.addToChat')}</DropdownMenuItem>
           <DropdownMenuItem onClick={copyPath}><HugeiconsIcon icon={Copy01Icon} size={16} />{t('files.reference.copy')}</DropdownMenuItem>

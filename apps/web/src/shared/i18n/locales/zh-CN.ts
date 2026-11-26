@@ -19,7 +19,7 @@ import { settingsZh } from './settings-zh-CN.ts'
 export default {
   imageProcessing: imageProcessingZh,
   fileSelection: { lines: '第 {{lines}} 行', range: '发送时核对文件版本并引用完整选段', unavailable: '当前无法添加文件选段', limit: '一次最多引用 {{count}} 个文件选段' },
-  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openFolder: '打开文件夹', showInFinder: '在访达中显示', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
+  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openDefault: '用系统默认应用打开', openFolder: '打开文件夹', showInFinder: '在访达中显示', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
   quote: {
     fileChanged: '「{{name}}」的内容已更改，本次尚未发送。', fileUnverified: '「{{name}}」没有原始指纹，无法确认是否为原版。本次尚未发送。', useCurrent: '本次使用当前版本', textOnly: '仅引用文字',
     files: '引用的原附件', removeFile: '从引用中移除 {{name}}', filesUnavailable: '当前执行端不支持引用原附件。请更新执行端，或移除附件引用后发送。',

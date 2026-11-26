@@ -39,8 +39,13 @@
 .deliverable-card:hover .deliverable-more, .deliverable-card:focus-within .deliverable-more, .deliverable-more[data-popup-open] { opacity: 1; pointer-events: auto; }
 /* 对话卡片沿用附件网格的单列宽度；工作区总览仍使用紧凑双列。 */
 .deliverables .deliverable-card { padding: 0 16px; border-radius: 20px; border-color: color-mix(in srgb, var(--border) 55%, transparent); box-shadow: 0 2px 8px rgb(0 0 0 / 4%); }
+:where(:root[data-theme='century-blue']) .deliverables .deliverable-card { border-color: color-mix(in srgb, var(--border) 12%, transparent); }
+:where(:root:not(.dark)) .deliverables .deliverable-card { background-color: color-mix(in srgb, var(--foreground) 5%, var(--background)); }
+:where(:root:not(.dark)) .deliverables .deliverable-card:hover { background-color: color-mix(in srgb, var(--foreground) 8%, var(--background)); }
 .deliverables .deliverable-link { align-self: stretch; height: auto; gap: 10px; }
-.deliverables .attachment-card-preview { width: 24px; height: 24px; border: 0; background: transparent; }
+.deliverables .attachment-card-preview { width: 36px; height: 36px; border: 0; background: transparent; color: var(--color-blue-600, #2563eb); }
+.deliverables .attachment-card-preview > svg { box-sizing: border-box; width: 100%; height: 100%; padding: 6px; border-radius: 10px; background-color: white; }
+.dark .deliverables .attachment-card-preview > svg { background-color: color-mix(in srgb, currentColor 24%, var(--card)); }
 .deliverables .deliverable-more { opacity: 1; pointer-events: auto; }
 .deliverable-menu { width: max-content; min-width: 11rem; max-width: calc(100vw - 16px); }
 @media (hover: none) { .deliverable-more { opacity: 1; pointer-events: auto; } }

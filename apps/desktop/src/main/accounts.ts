@@ -6,11 +6,11 @@
  */
 import { randomBytes } from 'node:crypto'
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
-import { isAccountId, readServerBranding, resolveAccountId } from '@monkeyai/host-bridge'
+import { canOpenDocumentInDefaultApp, isAccountId, readServerBranding, resolveAccountId } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode, errorCode } from '@monkeyai/protocol'
 import { openString, readAuthFile, requireSecureStorage, sealString, type AuthFile, dropLegacyCredentials as dropLegacyCredentialsFile, readLegacyCredentials, type LegacyCredentials } from './credentials'
 import { captureMainFrame, flag, handle, mainFrameAlive, none, text, type MainFrameIdentity } from './ipc'
@@ -567,5 +567,17 @@ export function setupAccounts(): void {
     return [target]
   }, (_event, target) => {
     shell.showItemInFolder(target)
+  })
+  handle('shell:openFileInDefaultApp', (args): [string] => {
+    const target = text(args[0], ErrorCode.invalidPath, 8192)
+    if (!isAbsolute(target) || !canOpenDocumentInDefaultApp(target)) throw new Error(ErrorCode.invalidPath)
+    return [target]
+  }, async (_event, target) => {
+    const file = await realpath(target)
+    if (!canOpenDocumentInDefaultApp(file)) throw new Error(ErrorCode.invalidPath)
+    const info = await stat(file)
+    if (!info.isFile() || (process.platform !== 'win32' && (info.mode & 0o111) !== 0)) throw new Error(ErrorCode.invalidPath)
+    const failure = await shell.openPath(file)
+    if (failure) throw new Error(failure)
   })
 }

@@ -63,7 +63,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `deliverables-preview.html` / `deliverables-preview.tsx`：真实成果、四边会话布局、工作区与路由回调的隔离浏览器夹具，验证完整数量入口、桌面右侧双列无路径产物卡片及三点菜单、窄屏可用、聊天单卡预览、工作区完整列表、文件预览、网址导航选择、输入与滚动；不访问真实账号或外部网址，不代替 Win7 真机。
 - `workspace-deliverables.test.ts`：真实成果入口、路由回调与工作区状态验证完整去重数量与总览、无路径同款卡片、三点菜单三项操作、右侧打开、不改全局偏好、保留草稿及宽高、普通文件不改停靠、聊天始终一项、文件与网址导航、来源设备保留、远程回环禁用、账号和会话隔离，以及产物列表不写本地偏好。
 
-- `deliverables-menu.test.ts`：真实公共菜单验证三项动作、独立触发、关闭后焦点恢复、本机与远程目录边界、复制反馈、设备附件草稿追加与门禁。
+- `deliverables-menu.test.ts`：真实公共菜单验证按本机文件能力显示的系统打开与原有三项动作、独立触发、关闭后焦点恢复、本机与远程目录边界、复制反馈、设备附件草稿追加与门禁。
 - `deliverables-local.test.ts`：验证本机成果追加到草稿、去重及手动发送，覆盖 Windows 与 UNC 路径，以及远程成果缺少设备引用时的边界。
 
 - `deliverables.test.ts`、`deliverables-dom.test.ts`、`deliverables-presentation.test.ts`：验证显式归属与去重、历史竞态、固定一项与更多产物工作区导航、设备引用，以及前台/关闭/插话关闭/断线/新输入/失败和远程回环门禁。
