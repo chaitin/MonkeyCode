@@ -52,6 +52,7 @@ type PromptResponse struct {
 
 // activeTurn 是等待引擎 turn/stopped 的一轮。
 type activeTurn struct {
+	adaptiveRun     string
 	unattended      bool
 	schedulePreview string
 	// 仅来自引擎终态事件或已确认的停止，不由宿主推测。写入先于 done 关闭。
@@ -81,6 +82,7 @@ func (t *activeTurn) reject(err error) {
 
 // submission 是正在提交的一条输入。
 type submission struct {
+	adaptiveRun       string
 	unattended        bool
 	onScheduleMessage func(string)
 	turn              *activeTurn

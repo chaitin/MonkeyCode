@@ -8,7 +8,7 @@ import { modernPlatformFixture } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -688,4 +688,22 @@ test('打开工作区只接受绝对目录，文件路径不会被执行', async
   await assert.rejects(f.handlers.get('shell:openDirectory')({}, file), /invalid_path/)
   assert.throws(() => f.handlers.get('shell:openDirectory')({}, 'relative'), /invalid_path/)
   assert.deepEqual(f.opened, [f.dir])
+})
+
+test('系统默认应用只接收本机普通文档，不打开目录、脚本或指向脚本的链接', async t => {
+  const f = fixture(t), open = path => f.handlers.get('shell:openFileInDefaultApp')({}, path)
+  const file = join(f.dir, '月报 01.PDF'), directory = join(f.dir, 'folder.pdf'), script = join(f.dir, 'helper.cmd')
+  writeFileSync(file, '文档'); mkdirSync(directory); writeFileSync(script, '')
+  await open(file)
+  assert.throws(() => open('relative.pdf'), /invalid_path/)
+  assert.throws(() => open(script), /invalid_path/)
+  assert.throws(() => open('//server/share/report.pdf'), /invalid_path/)
+  await assert.rejects(open(directory), /invalid_path/)
+  await assert.rejects(open(join(f.dir, 'missing.pdf')), /ENOENT/)
+  if (process.platform !== 'win32') {
+    const alias = join(f.dir, 'linked.txt'); symlinkSync(script, alias)
+    await assert.rejects(open(alias), /invalid_path/)
+    chmodSync(file, 0o755); await assert.rejects(open(file), /invalid_path/)
+  }
+  assert.deepEqual(f.opened, [realpathSync(file)])
 })

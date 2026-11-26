@@ -137,6 +137,13 @@ func (a *App) scheduleLoop(ctx context.Context, interval time.Duration, slots ch
 				}()
 				defer func() { stop(); a.mu.Lock(); delete(a.scheduleWorkers, r.ID); a.mu.Unlock() }()
 				status, detail := a.executeSchedule(worker, &r, epoch, slot)
+				if detail == "session_busy" && r.Spec.OriginSession != "" && !r.Spec.NewChat && !r.Manual {
+					if queued, e := a.schedules.RetryBusyChat(r.ID, time.Now()); e != nil {
+						a.log("会话忙碌重排失败：" + e.Error())
+					} else if queued {
+						return
+					}
+				}
 				if err := a.schedules.Finish(r.ID, status, detail); err != nil {
 					a.log("计划结果写入失败：" + err.Error())
 					return
@@ -205,19 +212,49 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 			return "failed", "project_unavailable"
 		}
 	}
-	config, err := a.sessions.ResolveScheduledConfig(r.Spec.Model, r.Spec.Effort)
+	// 手动试跑只改变本轮的投递目标，不改变计划的续聊设置或日历。
+	fresh := r.Manual || r.Spec.NewChat
+	sourceChat := r.Spec.OriginSession != "" && !fresh
+	var config *session.Configuration
+	var err error
 	media := r.Spec.MediaModels
-	if err != nil || !a.availableScheduleMedia(media) {
+	expert, resources := r.Spec.Expert, r.Spec.Resources
+	mode := session.ScheduledPermissionMode
+	if r.Spec.OriginSession != "" {
+		mode = r.Spec.RunMode
+	}
+	if r.Manual && r.Spec.OriginSession != "" && !r.Spec.NewChat {
+		// 默认回原聊天的计划沿用该聊天当前的权限和资源，但不复制消息。
+		source, e := a.store.Live(r.Spec.OriginSession)
+		if e != nil || source == nil || source.Parent != nil || source.ArchivedAt != "" || source.PendingExpertSwitch != nil || source.ProjectID != r.Spec.Project {
+			return "failed", "session_unavailable"
+		}
+		mode, cwd, expert, resources = source.Mode, source.Cwd, source.ExpertID, ""
+		media = schedule.MediaModels{Image: source.MediaImageModelID, Video: source.MediaVideoModelID}
+		config, err = a.sessions.ResolveScheduledSourceConfig(source)
+	} else if !sourceChat {
+		config, err = a.sessions.ResolveScheduledConfig(r.Spec.Model, r.Spec.Effort)
+	}
+	if !sourceChat && (err != nil || !a.availableScheduleMedia(media)) {
 		return "failed", "model_unavailable"
 	}
 	compatible := func(info *store.SessionInfo) bool {
-		return info != nil && info.Mode == session.ScheduledPermissionMode && info.PendingExpertSwitch == nil && info.ExpertID == r.Spec.Expert && info.ArchivedAt == "" &&
+		if sourceChat {
+			return info != nil && info.ID == r.Spec.OriginSession && info.Parent == nil && info.ArchivedAt == "" && info.PendingExpertSwitch == nil && info.ProjectID == r.Spec.Project
+		}
+		return info != nil && info.Mode == mode && info.PendingExpertSwitch == nil && info.ExpertID == expert && info.ArchivedAt == "" &&
 			info.ProjectID == r.Spec.Project && (cwd == "" || cwd == info.Cwd) && info.Model == config.Model &&
 			(media.Image == "" || media.Image == info.MediaImageModelID) && (media.Video == "" || media.Video == info.MediaVideoModelID) &&
-			info.Thinking != nil && *info.Thinking == *config.ModelConfig.Thinking && sameResources(info.ResourcePreferences, r.Spec.Resources)
+			info.Thinking != nil && *info.Thinking == *config.ModelConfig.Thinking && sameResources(info.ResourcePreferences, resources)
 	}
 	sid := ""
-	if !r.Spec.NewChat {
+	if sourceChat {
+		sid = r.Spec.OriginSession
+		info, e := a.store.Live(sid)
+		if e != nil || !compatible(info) {
+			return "failed", "session_unavailable"
+		}
+	} else if !fresh {
 		sid, err = a.schedules.LastSession(r.Plan)
 		if err != nil {
 			return "failed", "session_unavailable"
@@ -234,7 +271,7 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 	}
 	bind := func(id string) error { return a.schedules.Bind(r.ID, id) }
 	if sid == "" {
-		value, err := a.sessions.NewScheduledSession(ctx, cwd, r.Spec.Project, r.Spec.Expert, r.Spec.Resources, media.Image, media.Video, config, bind)
+		value, err := a.sessions.NewScheduledSessionWithMode(ctx, cwd, r.Spec.Project, expert, resources, media.Image, media.Video, config, bind, mode)
 		if err != nil {
 			return "failed", "session_creation_failed"
 		}
@@ -261,13 +298,17 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 		}
 		files = append(files, session.AttachmentSource{Name: ref.Name, Reader: bytes.NewReader(data), Size: int64(len(data)), SHA256: digest})
 	}
-	result, err := a.sessions.ScheduledPrompt(ctx, sid, r.Spec.Prompt, files, slot, func(info *store.SessionInfo) bool {
+	adaptiveRun := ""
+	if r.Spec.Rule == "adaptive" {
+		adaptiveRun = r.ID
+	}
+	result, err := a.sessions.ScheduledPromptForRun(ctx, sid, r.Spec.Prompt, files, slot, func(info *store.SessionInfo) bool {
 		return ready() && compatible(info)
 	}, func(id string) {
 		if e := a.schedules.BindMessage(r.ID, sid, id); e != nil {
 			a.log("无法保存运行消息定位：" + e.Error())
 		}
-	})
+	}, adaptiveRun)
 	unconfirmed := func(detail string) (string, string) {
 		// 复用的聊天可能只有旧消息；只有本轮回执才能作为通知入口。
 		anchor, e := a.schedules.MessageAnchor(r.ID)
@@ -304,6 +345,15 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 	switch result.TurnStatus {
 	case "idle":
 		r.Session, r.NoticeText = sid, result.SchedulePreview
+		if adaptiveRun != "" {
+			p, e := a.schedules.Plan(r.Plan)
+			if e != nil && !errors.Is(e, sql.ErrNoRows) {
+				return unconfirmed("turn_unconfirmed")
+			}
+			if e == nil && p.Enabled && p.Next == 0 && p.At == r.Spec.At {
+				return "failed", "adaptive_decision_missing"
+			}
+		}
 		if result.StopReason != "end_turn" {
 			return "completed", result.StopReason
 		}
@@ -419,27 +469,27 @@ func (a *App) registerSchedules() {
 			return nil, jsonrpc.InvalidParams("invalid_schedule")
 		}
 		id, rev, enabled := p["id"].(string), int(p["revision"].(float64)), p["enabled"].(bool)
-		if !spec.Valid() {
-			return nil, jsonrpc.InvalidParams("invalid_schedule")
+		if rev == 0 && (spec.OriginSession != "" || spec.RunMode != "") {
+			return nil, jsonrpc.InvalidParams("invalid_schedule_origin")
 		}
-		if reason := a.scheduleModelError(spec); reason != "" {
-			if enabled || rev == 0 {
-				return nil, jsonrpc.InvalidParams(reason)
+		if rev > 0 && spec.OriginSession != "" && !spec.NewChat {
+			prev, e := a.schedules.Plan(id)
+			if e != nil {
+				return nil, e
 			}
-			// 模型下线后仍可暂停原计划，但不能借暂停写入不兼容的新配置。
-			prev, err := a.schedules.Plan(id)
-			if errors.Is(err, sql.ErrNoRows) {
+			if prev.OriginSession != spec.OriginSession || prev.Revision != rev {
 				return nil, schedule.Conflict
 			}
-			if err != nil {
-				return nil, err
+			if prev.NewChat || spec.Project != prev.Project {
+				info, e := a.store.Live(prev.OriginSession)
+				if e != nil || info == nil {
+					return nil, jsonrpc.InvalidParams("session_unavailable")
+				}
+				spec.Project = info.ProjectID
 			}
-			if prev.Revision != rev {
-				return nil, schedule.Conflict
-			}
-			if !prev.Enabled || !reflect.DeepEqual(prev.Spec, spec) {
-				return nil, jsonrpc.InvalidParams(reason)
-			}
+		}
+		if err := a.validateScheduleSave(id, rev, spec, enabled); err != nil {
+			return nil, err
 		}
 		err = a.schedules.Save(id, rev, spec, enabled, time.Now())
 		if errors.Is(err, schedule.ErrAttachment) || errors.Is(err, schedule.ErrAttachmentLimit) {
@@ -467,6 +517,32 @@ func (a *App) registerSchedules() {
 		}
 		return r, nil
 	})
+}
+
+func (a *App) validateScheduleSave(id string, rev int, spec schedule.Spec, enabled bool) error {
+	if !spec.Valid() {
+		return jsonrpc.InvalidParams("invalid_schedule")
+	}
+	if reason := a.scheduleModelError(spec); reason != "" {
+		if enabled || rev == 0 {
+			return jsonrpc.InvalidParams(reason)
+		}
+		// 模型下线后仍可暂停原计划，但不能借暂停写入不兼容的新配置。
+		prev, err := a.schedules.Plan(id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return schedule.Conflict
+		}
+		if err != nil {
+			return err
+		}
+		if prev.Revision != rev {
+			return schedule.Conflict
+		}
+		if !prev.Enabled || !reflect.DeepEqual(prev.Spec, spec) {
+			return jsonrpc.InvalidParams(reason)
+		}
+	}
+	return nil
 }
 
 func (a *App) availableScheduleMedia(media schedule.MediaModels) bool {

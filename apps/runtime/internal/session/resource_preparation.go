@@ -20,11 +20,14 @@ import (
 
 // prepareNew 在管理器锁外调用：确定专家、初始选择并解析连接，登记一份准备期引用（成功后由调用方释放）。
 // 目录过期、凭证失效或不支持绑定时同步一次，保留本次默认选择并按新目录重新准备。每次失败都释放本次准备引用。
-func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool, deadline time.Time) (*Prepared, error) {
+func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool, deadline time.Time, source *store.ResourcePreferences) (*Prepared, error) {
 	if r.deps.capabilities != nil {
 		r.deps.capabilities.Ready(ctx)
 	}
 	defaults := r.deps.local.ResourcePreferences()
+	if source != nil {
+		defaults = *source
+	}
 	syncedCatalogs := false
 	for {
 		prepared, err := r.bounded(ctx, deadline, func(ctx context.Context) (*Prepared, error) {

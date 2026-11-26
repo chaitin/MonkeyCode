@@ -58,6 +58,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
     revealInFolder: (path: string) => ipcRenderer.invoke('shell:revealInFolder', path),
     openDirectory: (path: string) => ipcRenderer.invoke('shell:openDirectory', path),
+    openFileInDefaultApp: path => ipcRenderer.invoke('shell:openFileInDefaultApp', path),
     setDesignMediaOrigins: (origins: string[]) => ipcRenderer.invoke('design:media-origins', origins),
     exportSlideDeck: (scope, request) => ipcRenderer.invoke('workspace:export-pptx', scope, request),
     saveSlideDeck: (scope, fileName) => ipcRenderer.invoke('workspace:save-pptx', scope, fileName),

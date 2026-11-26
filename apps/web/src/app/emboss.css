@@ -794,7 +794,7 @@
   [aria-haspopup='listbox'],
   .design-resource-trigger,
   .design-grid-picker-trigger
-):not([data-variant='ghost'], .design-navigation-zoom, .composer-attachment, .composer-permission, .design-category-more, .design-canvas-node-download, .subagent-menu-trigger, .workbench-tool-button, .device-switcher-trigger):not(:where(.sw-card .schedule-more)){
+):not([data-variant='ghost'], .design-navigation-zoom, .composer-attachment, .composer-permission, .design-category-more, .design-canvas-node-download, .subagent-menu-trigger, .workbench-tool-button, .device-switcher-trigger):not(:where(.sw-card .schedule-more, .schedule-card-head .schedule-more)){
   border-color: transparent;
   border-radius: 14px;
   background: var(--emboss-control);
@@ -833,9 +833,13 @@
 }
 
 :root[data-theme='textured-gray'] .schedule-page button.history-select[data-slot='select-trigger'] {
-  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--emboss-control);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-history-tools button.history-select[data-slot='select-trigger']:not(:focus-visible) {
+  border-color: color-mix(in srgb, var(--foreground) 7%, transparent);
+  box-shadow: none;
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-search-field input[type='search'] {

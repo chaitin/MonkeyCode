@@ -70,7 +70,7 @@ func TestRemoveRunPreservesScheduleAndReceipts(t *testing.T) {
 	}
 	sid, err := s.LastSession(p)
 	mustOK(t, err)
-	if sid != "chat" {
+	if sid != "" { // 手动试跑的聊天不属于自动续聊链。
 		t.Fatal(sid)
 	}
 	mustOK(t, s.Manual(p, key, now))

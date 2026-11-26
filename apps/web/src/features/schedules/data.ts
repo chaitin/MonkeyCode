@@ -5,10 +5,13 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { connect, onConnection, supportsSchedules, supportsPlanAttachments, supportsPlanMediaModels } from '@/services/acp'
+import { connect, onConnection, onSchedulesChanged, supportsSchedules, supportsPlanAttachments, supportsPlanMediaModels } from '@/services/acp'
 import { presetLabelColors } from './label-color'
 export interface ScheduleAttachment { name: string; uri: string; preview?: {image?: string; text?: string} }
 export interface Spec {
+  originSession?: string
+  at?: number
+  expiresAt?: number
   expert?: string
   resources?: string
   startDate?: string
@@ -162,6 +165,7 @@ export function useScheduleData(view: ScheduleView) {
       }
     }
     reload.current = () => load(true)
+    const unsubscribe = onSchedulesChanged(()=>{void load(true)})
     const onFocus = () => { void load() }
     void load()
     const timer = window.setInterval(() => {
@@ -171,6 +175,7 @@ export function useScheduleData(view: ScheduleView) {
     return () => {
       seq++
       reload.current = null
+      unsubscribe()
       window.clearInterval(timer)
       window.removeEventListener('focus', onFocus)
     }

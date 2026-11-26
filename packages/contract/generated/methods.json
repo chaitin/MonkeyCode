@@ -913,6 +913,12 @@
       }
     },
     {
+      "name": "_monkeyai/schedules/changed",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "已提交任务修改，刷新当前任务视图"
+    },
+    {
       "name": "_monkeyai/schedules/sessionReady",
       "direction": "runtime→client",
       "kind": "notification",

@@ -1,4 +1,9 @@
 export const scheduleZh = {
+  unsupportedRule:'无法识别的重复规则', chooseRule:'请选择重复规则', replaceUnknownRule:'原任务的重复规则无法使用。请重新选择后保存。',
+  futureInstantHint:'请选择未来的日期和开始时间。',
+  customRule:'自定义规则',
+  automaticDestination:'自动执行时', originalChat:'始终使用同一段聊天', freshChat:'每次新开一段聊天',
+  once:'一次性', adaptive:'自动跟进', fromChat:'来自对话', taskInstruction:'任务指令', cronRule:'重复规则（五段 cron）', localTime:'执行时间（当前设备当地时间）',
   starters: {
     title: '试试这些定时任务',
     brief: { name: '每日 AI 早报', prompt: '每天早上，整理 AI 编程和机器人领域的 3 条新动态。' },
@@ -125,6 +130,7 @@ export const scheduleZh = {
   "interrupted": "运行时重启前未收到结果。",
   "project_unavailable": "项目目录不可用。",
   "session_unavailable": "结果会话不可用。",
+  adaptive_decision_missing:'本次检查没有安排下次时间，自动跟进已停止。',
   "account_unavailable": "本机账号不可用。",
   "offline": "设备离线期间错过运行。",
   "offlineMissed": "离线期间错过 {{count}} 次",
@@ -152,6 +158,11 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  unsupportedRule:'Unrecognized repeat rule', chooseRule:'Choose a repeat rule', replaceUnknownRule:'This task has an unusable repeat rule. Choose a replacement before saving.',
+  futureInstantHint:'Choose a date and start time in the future.',
+  customRule:'Custom rule',
+  automaticDestination:'For scheduled runs', originalChat:'Always use the same chat', freshChat:'Start a new chat each time',
+  once:'One time', adaptive:'Adaptive follow-up', fromChat:'From chat', taskInstruction:'Task instruction', cronRule:'Repeat rule (five-field cron)', localTime:'Run time (local device time)',
   starters: {
     title: 'Try a scheduled task',
     brief: { name: 'Daily AI briefing', prompt: 'Each morning, summarize three recent developments in AI coding and robotics.' },
@@ -279,6 +290,7 @@ export const scheduleEn = {
   "interrupted": "The runtime restarted before a result was recorded.",
   "project_unavailable": "Project directory unavailable.",
   "session_unavailable": "Result chat unavailable.",
+  adaptive_decision_missing:'This check did not schedule another run. Automatic follow-up has stopped.',
   "account_unavailable": "Local account unavailable.",
   "offline": "Missed while this device was offline.",
   "offlineMissed": "Missed while offline: {{count}}",

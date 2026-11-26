@@ -38,6 +38,14 @@ import { ErrorCode, type EnvironmentScope, type RuntimeEndpoint, type RemoteServ
 /** 原生窗口按钮与页面拖动区域共用的高度；WebContentsView 不提供 titlebar-area-height。 */
 export const DESKTOP_TITLEBAR_HEIGHT = 36
 
+/** 菜单与主进程共用：仅把本机文档、图片和音视频交给系统，不启动程序或快捷方式。 */
+export function canOpenDocumentInDefaultApp(path: string): boolean {
+  const normalized = path.replaceAll('\\', '/')
+  const local = normalized.replace(/^[a-z]:\//i, '/')
+  return local.startsWith('/') && !local.startsWith('//') && !/[:\x00-\x1f]/.test(local)
+    && /\.(?:pdf|txt|md|markdown|csv|tsv|docx?|xlsx?|pptx?|odt|ods|odp|rtf|html?|json|png|jpe?g|gif|webp|avif|bmp|tiff?|svg|heic|mp3|m4a|wav|aac|flac|ogg|mp4|mov|webm|mkv)$/i.test(local)
+}
+
 export interface SlideDeckExportRequest {
   manifestPath: string
   outputPath: string
@@ -406,6 +414,8 @@ export interface HostApi {
   revealInFolder(path: string): Promise<void>
   /** 在系统文件管理器中打开目录；旧宿主可省略，不能用于执行文件。 */
   openDirectory?(path: string): Promise<void>
+  /** 仅桌面端支持：用系统关联应用打开本机普通文件。 */
+  openFileInDefaultApp?(path: string): Promise<void>
   /** 设计资源媒体的可信 origin：宿主据此生成响应头 CSP，其它地址不放行 */
   setDesignMediaOrigins(origins: string[]): Promise<void>
   /** 立即检查更新，返回检查后的状态；开发版返回 unsupported */

@@ -65,6 +65,11 @@ func operationAppWithScopes(t *testing.T, executions bool, scopes ...string) (*A
 
 func operationAppWithEngine(t *testing.T, catalog models.Catalog, options engine.Options, scopes ...string) (*App, *access.Context) {
 	t.Helper()
+	return operationAppWithSessionDeps(t, catalog, options, nil, scopes...)
+}
+
+func operationAppWithSessionDeps(t *testing.T, catalog models.Catalog, options engine.Options, configure func(*App, *session.Deps), scopes ...string) (*App, *access.Context) {
+	t.Helper()
 	a, authorization, _ := remoteAppFixture(t, scopes...)
 	profile := t.TempDir()
 	a.opts.ProfileDir = profile
@@ -82,14 +87,18 @@ func operationAppWithEngine(t *testing.T, catalog models.Catalog, options engine
 		t.Fatal(err)
 	}
 	a.capabilities = session.NewCapabilities(session.CapabilityDeps{Registry: a.capabilityRegistry, Engine: a.engine, Alive: a.clients.Alive, Log: func(string) {}})
-	a.sessions = session.NewManager(session.Deps{
+	deps := session.Deps{
 		Engine: a.engine, Store: a.store, Library: a.library, Models: a.models, Local: a.local, ProfileDir: profile, Clients: a.clients,
 		InteractionRPC: func(client session.Client) bool {
 			return access.FromContext(client.Context()) != nil && a.clients.InteractionReplies(client)
 		},
 		APIKey: func() string { return "fixture" }, Log: func(string) {}, Closing: a.isClosing,
 		EnsureEngine: a.ensureEngine,
-	})
+	}
+	if configure != nil {
+		configure(a, &deps)
+	}
+	a.sessions = session.NewManager(deps)
 	a.operations = operation.New(profile, a.opts.UserID)
 	a.registerOperations()
 	a.registerSessionWrites()

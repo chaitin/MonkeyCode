@@ -247,6 +247,7 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	}
 	turn := newTurn()
 	turn.unattended = sub.unattended
+	turn.adaptiveRun = sub.adaptiveRun
 	sub.turn = turn
 	turn.slot = sub.slot
 	s.turn = turn
@@ -343,6 +344,9 @@ func (m *Manager) markDispatching(s *LiveSession, sub *submission) error {
 
 // ScheduledPrompt 只把确定没提交给引擎的拒绝与可能已发送的失败区分开。
 func (m *Manager) ScheduledPrompt(ctx context.Context, id, text string, files []AttachmentSource, slot *ScheduledSlot, check func(*store.SessionInfo) bool, anchor func(string)) (*PromptResponse, error) {
+	return m.ScheduledPromptForRun(ctx, id, text, files, slot, check, anchor, "")
+}
+func (m *Manager) ScheduledPromptForRun(ctx context.Context, id, text string, files []AttachmentSource, slot *ScheduledSlot, check func(*store.SessionInfo) bool, anchor func(string), adaptiveRun string) (*PromptResponse, error) {
 	s, err := m.must(id)
 	if err != nil {
 		return nil, errors.Join(ErrScheduledNotSent, err)
@@ -362,7 +366,7 @@ func (m *Manager) ScheduledPrompt(ctx context.Context, id, text string, files []
 	if err := prepareScheduledRule(m.deps.ProfileDir); err != nil {
 		return nil, errors.Join(ErrScheduledNotSent, err)
 	}
-	sub := &submission{unattended: true, slot: slot, onScheduleMessage: anchor}
+	sub := &submission{unattended: true, slot: slot, onScheduleMessage: anchor, adaptiveRun: adaptiveRun}
 	result, err := m.prompt(ctx, id, []map[string]any{{"type": "text", "text": text}}, nil, sub, files)
 	if err != nil && !sub.submitted {
 		if errors.Is(err, errLocalPromptBusy) {

@@ -75,9 +75,10 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
+	scheduleKey       string
 	schedules         *schedule.Store
 	stopSchedules     context.CancelFunc
-	dispatchSchedules func() error // 唤醒主管，等本次领取结束，不等待模型执行。
+	dispatchSchedules func() error                  // 唤醒主管，等本次领取结束，不等待模型执行。
 	scheduleWorkers   map[string]context.CancelFunc // 在退出账号时撤回本代次的后台输入。
 	knowledge         *knowledge.Gateway
 	terminals         *terminal.Manager
@@ -220,7 +221,14 @@ func New(opts Options) (*App, error) {
 	if mode == "" {
 		mode = "auto"
 	}
-	eng, err := engine.NewOhMyAgent(engine.Options{Bin: opts.EngineBin, ProfileDir: opts.ProfileDir, PermissionMode: mode, AdditionalDirectories: a.local.AdditionalDirectories})
+	var scheduleTools func(string, bool) *engine.MCPServer
+	var engineEnv map[string]string
+	if opts.DeploymentMode == remote.DesktopManaged && a.identity != nil && opts.MachineID != "" {
+		a.scheduleKey = newScheduleKey()
+		scheduleTools = a.sessionScheduleTools
+		engineEnv = map[string]string{"OHMYAGENT_DISABLE_CRON": "1"}
+	}
+	eng, err := engine.NewOhMyAgent(engine.Options{Bin: opts.EngineBin, ProfileDir: opts.ProfileDir, PermissionMode: mode, AdditionalDirectories: a.local.AdditionalDirectories, Env: engineEnv})
 	if err != nil {
 		return nil, err
 	}
@@ -282,10 +290,11 @@ func New(opts Options) (*App, error) {
 	}, opts.UserID)
 	a.registerDeliveries()
 	a.sessions = session.NewManager(session.Deps{
-		Knowledge:    a.knowledge,
-		Reporting:    a.reporting,
-		Capabilities: a.capabilities,
-		Resources:    a.resources,
+		ScheduleTools: scheduleTools,
+		Knowledge:     a.knowledge,
+		Reporting:     a.reporting,
+		Capabilities:  a.capabilities,
+		Resources:     a.resources,
 		// 解析被 404 拒绝后立即同步一次服务端目录，再把内存视图和账号目录刷到最新
 		SyncCatalogs: func(ctx context.Context) {
 			if a.configSync != nil {

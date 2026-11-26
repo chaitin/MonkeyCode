@@ -72,6 +72,7 @@ export function DateRangePicker({
   start,
   earliest = start,
   initiallyOpen = false,
+  singleDay = false,
   end,
   onChange,
   label,
@@ -84,6 +85,7 @@ export function DateRangePicker({
   start: string
   earliest?: string
   initiallyOpen?: boolean
+  singleDay?: boolean
   end: string
   onChange: (start: string, end: string) => void
   label: string
@@ -104,7 +106,7 @@ export function DateRangePicker({
   })
   const lang = i18n.language
   const format = (day: string) => fromDateKey(day).toLocaleDateString(lang, { year:'numeric', month:'2-digit', day:'2-digit' })
-  const range = format(start) + ' – ' + (end ? format(end) : longTerm)
+  const range = singleDay ? format(start) : format(start) + ' – ' + (end ? format(end) : longTerm)
   const weekday = (index: number) => new Date(2024, 0, 1 + index).toLocaleDateString(lang, { weekday: lang.startsWith('zh') ? 'narrow' : 'short' })
   const title = (date: Date) => date.toLocaleDateString(lang, { year: 'numeric', month: 'long' })
   const selectEndpoint = (which: 'start'|'end') => {
@@ -125,6 +127,7 @@ export function DateRangePicker({
   const pick = (day: Date) => {
     const key = dateKey(day)
     if (disabledDay(key)) return
+    if (singleDay) { setFrom(key); return }
     if (editing === 'start') {
       if (until === from) setUntil(key)
       setFrom(key); setEditing('end')
@@ -135,12 +138,12 @@ export function DateRangePicker({
       <span>{label}</span><b id="schedule-validity-value">{range}</b><ScheduleChevron />
     </PopoverTrigger>
     <PopoverContent align="end" side="top" sideOffset={8} className="schedule-validity-panel" aria-label={label}>
-      <div className="schedule-validity-endpoints" role="group" aria-label={label}>
+      {!singleDay && <div className="schedule-validity-endpoints" role="group" aria-label={label}>
         {(['start','end'] as const).map(which=><button type="button" key={which} data-endpoint={which} aria-pressed={editing===which} onClick={()=>selectEndpoint(which)}>
           <span>{t(which==='start'?'schedule.effectiveDate':'schedule.untilDate')}</span>
           <strong>{which==='start'?format(from):until?format(until):longTerm}</strong>
         </button>)}
-      </div>
+      </div>}
       <div className="schedule-validity-months">
         {[0, 1].map(offset => {
           const current = new Date(month.getFullYear(), month.getMonth() + offset, 1)
