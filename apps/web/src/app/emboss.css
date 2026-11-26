@@ -5,7 +5,7 @@
  * 设置中的普通按钮与下拉框使用无硬边浅底，导航选中用中性浅底；形状保留统一方圆矩形，输入框、校验和焦点仍保留边界。强调色只用于操作与状态，外壳、纸面、纹理和用户气泡不染色；已开启开关的滑块使用主色前景色，兼顾预设及自定义浅色。
  * 发送按钮复用共享实心圆形，移除金属外圈，禁用态以较淡主色区分。
  * 磨砂灰输入框的草稿附件仅用略浅的实色底与输入区分开。
- * 定时任务编辑弹窗只保留外层主题轮廓，表单内部每个字段只画一层边界。
+ * 定时任务编辑弹窗每个字段只画一层边界；冰川蓝使用近白字段和浅灰外框。
  * 底色页签、素材视图、水印分段和生成方式的选中浮起改由滑板承担，选中按钮本身保持透明；设置弹窗里的页签滑板用平面悬停色。
  * 冰川蓝普通与设计对话输入卡片同步首页的微白底色、4% 黑色细描边和柔和阴影，内层透明，不重复铺底；壁纸仍沿用专用承托样式。
  * [POS]: app 的命名主题覆盖层；工作区圆角仅用于外层面板，工作台内部内容沿用直角；在共享样式后加载，保留画布节点装饰。
@@ -1807,11 +1807,15 @@
 
 /* 弹窗里复用了首页输入卡和通用下拉，但它们是表单字段，不应再浮起一层。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-editor {
+  --schedule-field-fill: var(--emboss-well);
   --schedule-field-line: color-mix(in srgb, var(--foreground) 14%, transparent);
+  --schedule-option-line: color-mix(in srgb, var(--foreground) 49%, var(--emboss-paper));
+  --schedule-hover-line: var(--muted-foreground);
+  --schedule-focus-line: var(--muted-foreground);
 
   & .composer-card-field,
   & .schedule-prompt-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame {
-    background: var(--emboss-well);
+    background: var(--schedule-field-fill);
     border: 1px solid var(--schedule-field-line);
     box-shadow: none;
   }
@@ -1819,8 +1823,8 @@
     background: transparent;
   }
   & .schedule-task-row > .composer-card-field {
-    background: var(--emboss-well);
-    border: 1px solid color-mix(in srgb, var(--foreground) 49%, var(--emboss-paper));
+    background: var(--schedule-field-fill);
+    border: 1px solid var(--schedule-option-line);
     border-radius: 10px;
     box-shadow: none;
   }
@@ -1830,16 +1834,32 @@
     box-shadow: none;
   }
   & .schedule-task-row .composer-card-field:is(:hover, :has([aria-expanded='true']), [aria-expanded='true']) {
-    border-color: var(--muted-foreground);
+    border-color: var(--schedule-hover-line);
   }
   & .schedule-task-title:focus-visible,
   & .schedule-repeat-field:has(.schedule-select:focus-visible),
   & .schedule-task-row > button:focus-visible,
   & .schedule-prompt-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame:has(.composer-input:focus-visible) {
-    outline: 1px solid var(--muted-foreground);
+    outline: 1px solid var(--schedule-focus-line);
     outline-offset: -1px;
   }
   & .schedule-repeat-field .schedule-select:focus-visible { outline: none; }
+}
+
+:root[data-theme='century-blue'] .schedule-editor[data-slot='dialog-content'] {
+  --schedule-field-fill: #f8f9fa;
+  --schedule-field-line: #d5dae0;
+  --schedule-option-fill: #e9edf1;
+  --schedule-option-line: transparent;
+  --schedule-hover-line: oklch(0.82 0.009 250);
+  --schedule-focus-line: oklch(0.645 0.022 250);
+  background: var(--schedule-field-fill);
+  border-color: var(--schedule-field-line);
+
+  & .schedule-task-row > .composer-card-field,
+  & .schedule-prompt-entry .conversation-composer:not([data-expanded]) .composer-footnote {
+    background: var(--schedule-option-fill);
+  }
 }
 
 /* 对话输入卡片与首页保持同一档微白，阴影只画在外层；不裁切外浮的候选菜单。 */
