@@ -12,25 +12,35 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
   const plan = { id: 'plan', name: run.name, prompt: run.name }
   const selectedPlan = plan.id, history = [{...run,status:'unknown'}]
   const routes: string[] = [], notifications: string[] = [], requests: string[] = []
-  let finish!: (value: object) => void, locationKey = 'detail'
+  let finish!: (value: object) => void, fail!: (err:Error) => void, locationKey = 'detail'
+  const lookups: string[] = []
+  let offline = false
   const rows = [{...run,id:'queued',session:'queued-chat'}]
-  const acp = { supportsScheduleCalendar: () => true, supportsPlanFields: () => true }
+  type Ready = (n: {id:string; plan:string; session:string}) => void
+  const listeners = new Set<Ready>(), hints = new Map<string,string>()
+  const acp = { supportsScheduleCalendar: () => true, supportsPlanFields: () => true,
+    onScheduleSessionReady: (fn: Ready) => { listeners.add(fn); return () => listeners.delete(fn) } }
   const dataLoader = createSourceLoader({ '@/services/acp': acp })
   const data = dataLoader.load(dataLoader.source('features/schedules/data.ts'))
   const loader = createSourceLoader({
     '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ open: true, isMobile: false }) },
     'react-router': { useNavigate: () => (url: string) => routes.push(url), useParams: () => ({planId:selectedPlan}), useSearchParams: () => [new URLSearchParams('run=run')], useLocation: () => ({key:locationKey}) },
-    'react-i18next': fakeTranslation(), 'sonner': { toast: (s: string) => notifications.push(s) },
+    'react-i18next': fakeTranslation(), 'sonner': { toast: Object.assign((s: string) => notifications.push(s), {
+      loading: (s:string, opts:{id?:string}) => { const id=opts.id ?? crypto.randomUUID(); hints.set(id,s); return id }, dismiss: (s:string) => hints.delete(s),
+    }) },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: () => null },
     '@monkeyai/ui/components/dialog': { Dialog: ({children}: {children?: ReactNode}) => createElement('div', {}, children), DialogContent: ({children}: {children?: ReactNode}) => createElement('div', {className:'schedule-detail-dialog'}, children), DialogTitle: 'h1' },
     './ScheduleEditor': {}, '@/services/acp': acp,
     '@/features/sessions/store': { useSessions: (select: (s: object) => unknown) => select({ sessions: [], ready: true, notificationScope: {accountId:'a',serverUrl:'s'} }) },
     '@/features/schedules/data': { ...data, useScheduleData: () => ({ data: {plans:[plan,{...plan,id:'other'}],runs:history}, supported:true, refresh: async () => {} }), scheduleRequest: (name: string, params: Record<string,string>) => {
-      if (name === 'runs') return Promise.resolve(rows)
+      if (name === 'runs') {
+        lookups.push(params.run!)
+        return offline ? Promise.reject(new Error('disconnected')) : Promise.resolve(rows)
+      }
       assert.equal(name, 'run')
       requests.push(params.requestId!)
-      return new Promise<object>(resolve => { finish = resolve })
+      return new Promise<object>((resolve,reject) => { finish = resolve; fail = reject })
     } },
   })
   const { SchedulesPage } = loader.load(loader.source('pages/SchedulesPage.tsx'))
@@ -44,23 +54,63 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
     assert.equal(document.querySelector('.schedule-confirm'), null)
   }
   await click()
-  const first = finish
   await click()
-  await act(async () => finish({...run, session:'second'}))
-  await act(async () => first({...run, session:'first'}))
-  assert.deepEqual(routes, ['/sessions/second?schedule=plan&run=run'])
-  assert.equal(new Set(requests).size, 2)
+  assert.equal(requests.length, 1, '等待回执时连点只提交一次')
+  await act(async () => finish({...run, id:requests[0], session:'first'}))
+  assert.deepEqual(routes, ['/sessions/first?schedule=plan&run='+requests[0]])
   await click()
-  await act(async () => finish({...run,id:'queued',status:'queued'}))
+  rows[0]!.id = requests[1]!
+  await act(async () => finish({...run,id:requests[1],status:'queued'}))
+  assert.deepEqual([...hints.values()], ['schedule.queued'])
+  await click()
+  assert.equal(requests.length, 2, '排队时再点也不会追加任务')
   assert.equal(button().textContent, 'schedule.run')
   assert.equal(button().disabled, false)
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)) })
-  assert.equal(routes.at(-1), '/sessions/queued-chat?schedule=plan&run=queued')
+  assert.equal(routes.at(-1), '/sessions/queued-chat?schedule=plan&run='+requests[1])
   await click()
   locationKey = 'elsewhere'
   await render()
-  await act(async () => finish({...run,session:'late'}))
+  await act(async () => finish({...run,id:requests[2],session:'late'}))
   assert.equal(routes.length, 2)
+  assert.equal(listeners.size, 0)
+  await click()
+  assert.deepEqual([...hints.values()], ['schedule.checkingReceipt'])
+  const id = requests.at(-1)!
+  for (const notify of listeners) {
+    notify({id:'earlier',plan:plan.id,session:'wrong'})
+    notify({id,plan:'elsewhere',session:'wrong'})
+    assert.equal(routes.length, 2)
+    notify({id,plan:plan.id,session:'ready'})
+  }
+  assert.equal(routes.at(-1), '/sessions/ready?schedule=plan&run='+id, '不等提交回执或轮询即可跳转')
+  assert.equal(hints.size, 0)
+  await act(async () => finish({...run,id,session:'ready'}))
+  assert.equal(routes.length, 3, '迟到的回执不重复跳转')
+
+  await click()
+  const lost = requests.at(-1)!, writes = requests.length
+  await act(async () => fail(new Error('acp_timeout')))
+  assert.equal(notifications.at(-1),'schedule.runUnconfirmed')
+  offline = true
+  await click()
+  assert.equal(lookups.at(-1),lost)
+  assert.equal(requests.length,writes,'核对失败时不发送写请求')
+  offline = false
+  rows.push({...run,id:lost,session:'existing'})
+  await click()
+  assert.equal(routes.at(-1),'/sessions/existing?schedule=plan&run='+lost)
+  assert.equal(requests.length,writes,'原任务已收到时只查不重发')
+
+  await click()
+  const unsent = requests.at(-1)!
+  assert.notEqual(unsent,lost,'确认结果后才开始新一轮')
+  await act(async () => fail(new Error('disconnected')))
+  await click()
+  assert.equal(lookups.at(-1),unsent)
+  assert.equal(requests.length,writes+2)
+  assert.equal(requests.at(-1),unsent,'查不到时只用原编号补交')
+  await act(async () => finish({...run,id:unsent,session:'retried'}))
 })
 
 test('运行通知直接打开已有聊天，没有聊天的通知不提供打开入口', async t => {

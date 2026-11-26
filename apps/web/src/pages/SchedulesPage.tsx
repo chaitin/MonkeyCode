@@ -44,7 +44,7 @@ import {
   type Plan,
   type Run,
 } from '@/features/schedules/data'
-import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
+import { onScheduleFinished, onScheduleSessionReady, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
 import { SchedulePlanCard } from './SchedulePlanCard'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
 import { useSessions } from '@/features/sessions/store'
@@ -53,6 +53,22 @@ import { host } from '@/services/host'
 import './schedules.css'
 
 function listLocation(state: unknown) {const from=(state as {from?:unknown}|null)?.from;return typeof from==='string' && (from==='/schedules'||from.startsWith('/schedules?'))?from:'/schedules'}
+
+// 写请求可能已入库但回执丢失。同一窗口刷新或重连后仍用原编号核对。
+const pendingReceipts = new Map<string,string>()
+function storedReceipt(key:string) {
+  try { return pendingReceipts.get(key) ?? window.sessionStorage.getItem(key) }
+  catch { return pendingReceipts.get(key) }
+}
+function rememberReceipt(key:string, id:string) {
+  pendingReceipts.set(key,id)
+  try { window.sessionStorage.setItem(key,id) } catch { /* 窗口内仍可恢复 */ }
+}
+function forgetReceipt(key:string, id:string) {
+  if (storedReceipt(key) !== id) return
+  pendingReceipts.delete(key)
+  try { window.sessionStorage.removeItem(key) } catch { /* 存储不可用 */ }
+}
 
 export function ScheduleNotifications() {
   const { t } = useTranslation(),
@@ -266,8 +282,8 @@ export function SchedulesPage() {
     latest=runs.reduce<Run|undefined>((a,b)=>!a||a.due<b.due?b:a,undefined),
     selected=q.has('run') ? runs.find(r=>r.id===q.get('run')) : undefined
   const scope = useSessions((s) => s.notificationScope)
-  const runOrigin = useRef(0)
-  useEffect(() => () => { runOrigin.current++ }, [location.key, scope?.accountId, scope?.serverUrl])
+  const pendingRun = useRef<{plan:string; stop:() => void} | null>(null)
+  useEffect(() => () => { pendingRun.current?.stop() }, [location.key, scope?.accountId, scope?.serverUrl])
   const openRun = useOpenRun(back)
   const openPlan = (p: Plan) => {
     void navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
@@ -296,28 +312,67 @@ export function SchedulesPage() {
     }
   }
   async function runNow(p: Plan) {
-    const origin = ++runOrigin.current
+    if (pendingRun.current?.plan === p.id) return
+    pendingRun.current?.stop()
+    const key = 'schedule.receipt.' + JSON.stringify([scope?.serverUrl,scope?.accountId,p.id])
+    const previous = storedReceipt(key)
+    const requestId = previous || crypto.randomUUID()
+    rememberReceipt(key,requestId)
+    let confirmed = false
+    let phase: 'submitting' | 'queued' | 'starting' = 'submitting'
+    const hint = toast.loading(t(previous ? 'schedule.checkingReceipt' : 'schedule.submitting'), {description:p.name})
+    // 就绪事件可能早于提交回执；先订阅，再发起请求。
+    const unsubscribe = onScheduleSessionReady(n => {
+      if (!active() || n.id !== requestId || n.plan !== p.id || !n.session) return
+      forgetReceipt(key,requestId)
+      stop()
+      void navigate(runLink(n), {state:{from:back}})
+    })
+    function stop() {
+      pendingRun.current = null
+      unsubscribe()
+      toast.dismiss(hint)
+    }
+    const active = () => pendingRun.current?.stop === stop
+    pendingRun.current = {plan:p.id, stop}
     try {
-      const receipt = await scheduleRequest<Run>('run', {id:p.id, requestId:crypto.randomUUID()})
+      let recovered: Run | undefined
+      if (previous) {
+        const rows = await scheduleRequest<Run[]>('runs', {id:p.id, run:requestId})
+        if (!active()) return
+        recovered = rows.find(r => r.id === requestId && r.plan === p.id)
+      }
+      const receipt = recovered ?? await scheduleRequest<Run>('run', {id:p.id, requestId})
+      if (receipt?.id !== requestId || receipt.plan !== p.id) throw new Error('unconfirmed_receipt')
+      confirmed = true
+      if (!active()) return
       let run = receipt, delay = 500
-      while (origin === runOrigin.current && run?.id && run.plan === p.id) {
-        if (run.session) { openRun(run); return }
+      while (active() && run?.id && run.plan === p.id) {
+        if (run.session) { forgetReceipt(key,requestId); openRun(run); return }
         if (!['queued','starting','running'].includes(run.status)) {
+          forgetReceipt(key,requestId)
           const status = t('schedule.' + runStatus(run))
           toast(run.detail ? t('schedule.' + run.detail, {defaultValue:status}) : status)
           break
         }
+        const nextPhase = run.status === 'queued' ? 'queued' : 'starting'
+        if (phase !== nextPhase) {
+          phase = nextPhase
+          toast.loading(t('schedule.' + phase), {id:hint, description:p.name})
+        }
         await new Promise(resolve => window.setTimeout(resolve, delay))
-        if (origin !== runOrigin.current) return
+        if (!active()) return
         delay = Math.min(delay * 2, 4000)
         const rows = await scheduleRequest<Run[]>('runs', {id:p.id, run:receipt.id})
+        if (!active()) return
         const match = rows.find(r => r.id === receipt.id && r.plan === p.id)
-        if (!match) { toast(t('schedule.runConfirmed')); break }
+        if (!match) { forgetReceipt(key,requestId); toast(t('schedule.runConfirmed')); break }
         run = match
       }
-      if (origin === runOrigin.current && !receipt?.id) toast(t('schedule.runConfirmed'))
-    } catch (e) {
-      if (origin === runOrigin.current) toast.error(t(scheduleWriteError(e)))
+    } catch {
+      if (active()) toast(t(confirmed ? 'schedule.runStatusUnavailable' : 'schedule.runUnconfirmed'))
+    } finally {
+      if (active()) stop()
     }
   }
   const toggle = (p: Plan) => p.enabled && p.next <= 0 ? (

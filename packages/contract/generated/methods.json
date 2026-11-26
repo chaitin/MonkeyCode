@@ -913,6 +913,12 @@
       }
     },
     {
+      "name": "_monkeyai/schedules/sessionReady",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "手动执行的会话已可打开"
+    },
+    {
       "name": "_monkeyai/schedules/finished",
       "direction": "runtime→client",
       "kind": "notification",

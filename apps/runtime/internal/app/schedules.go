@@ -245,6 +245,14 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 	if sid == "" || !ready() {
 		return "failed", "account_unavailable"
 	}
+	// 预留的 ID 还不能打开。到这里，新会话已创建成功，复用的会话也已绑定本轮。
+	if r.Manual {
+		for _, c := range a.clients.All() {
+			if a.clients.IsPage(c) && access.FromContext(c.Context()) == nil {
+				c.Notify("_monkeyai/schedules/sessionReady", map[string]string{"id": r.ID, "plan": r.Plan, "session": sid})
+			}
+		}
+	}
 	var files []session.AttachmentSource
 	for _, ref := range r.Spec.Attachments {
 		data, digest, err := a.schedules.AttachmentContent(r.Plan, ref)
