@@ -1,4 +1,4 @@
-/* 桌面展开侧栏沿用窗口底色；壁纸保留文字衬底，移动抽屉保持原布局。 */
+/* 桌面固定展开的侧栏与窗口共用背景，不单独画底板；移动抽屉保持原布局。 */
 .sidebar-compact-nav, .sidebar-brand .sidebar-compact-expand { display: none; }
 .sidebar-brand img, .sidebar-brand .sidebar-compact-expand { border-radius: 31.25%; }
 
@@ -280,9 +280,8 @@
     background: transparent;
     box-shadow: none;
   }
-  html[data-custom-background] .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-inner'] {
-    background: var(--theme-panel-veil);
-    clip-path: none;
+  html[data-custom-background] .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-inner']::after {
+    content: none;
   }
   .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-rail'] { top: 0; bottom: 0; }
   .group[data-state='expanded'] .app-sidebar .sidebar-brand {
