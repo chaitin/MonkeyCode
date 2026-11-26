@@ -92,6 +92,10 @@
   .app-shell[data-session-route] .session-workspace {
     background: transparent;
   }
+  /* 桌面外框已铺底，冰川蓝的会话外壳不应在面板圆角和间隙里再露出一层蓝灰色。 */
+  :root[data-theme='century-blue']:not([data-custom-background]) .app-shell[data-session-route] .session-workspace-shell {
+    background: transparent;
+  }
   .app-shell .group[data-state='expanded'] ~ .app-viewport { margin-left: var(--frame-gap); }
   /* 灰色顶栏不截走空白处的窗口拖动；设备名与原生按钮先占位。 */
   .window-title-tools {
