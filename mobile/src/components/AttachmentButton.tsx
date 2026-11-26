@@ -16,10 +16,19 @@ type Props = Omit<React.ComponentProps<typeof AppButton>, 'onPress'> & {
 };
 
 const NativeMenu = (Platform.OS === 'ios' || Platform.OS === 'android') && UIManager.hasViewManagerConfig('MonkeyAttachmentMenu')
-  ? requireNativeComponent<ViewProps & { fileLabel: string; imageLabel: string; onPickSource(e: NativeSyntheticEvent<{ source: AttachmentSource }>): void }>('MonkeyAttachmentMenu')
+  ? requireNativeComponent<ViewProps & {
+      fileLabel: string;
+      imageLabel: string;
+      surfaceColor?: string;
+      textColor?: string;
+      accentColor?: string;
+      darkMode?: boolean;
+      onPickSource(e: NativeSyntheticEvent<{ source: AttachmentSource }>): void;
+    }>('MonkeyAttachmentMenu')
   : null;
 
 export function AttachmentButton({ onChoose, ...props }: Props) {
+  const theme = useTheme();
   if (NativeMenu) return (
     <View style={{ flexShrink: 0 }}>
       <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -28,6 +37,16 @@ export function AttachmentButton({ onChoose, ...props }: Props) {
       <NativeMenu style={StyleSheet.absoluteFill} accessible accessibilityRole="button" accessibilityLabel={props.accessibilityLabel}
         pointerEvents={props.disabled ? 'none' : 'auto'} accessibilityState={{ disabled: Boolean(props.disabled) }}
         fileLabel={t('comp.file')} imageLabel={t('comp.image')}
+        /* Android 原生菜单自绘，颜色跟随当前明暗与主题色。 */
+        {...(Platform.OS === 'android'
+          ? {
+              surfaceColor: theme.color.card,
+              textColor: theme.color.text,
+              accentColor: theme.color.primary,
+            }
+          : Platform.OS === 'ios'
+          ? { darkMode: theme.mode === 'dark', accentColor: theme.color.primary }
+          : {})}
         onPickSource={({ nativeEvent }) => { if (!props.disabled) void onChoose(nativeEvent.source); }} />
     </View>
   );
