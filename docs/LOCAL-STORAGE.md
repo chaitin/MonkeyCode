@@ -428,6 +428,12 @@ ACP 请求超时时，前端通过可选宿主接口写入 `logs/main.log`，标
 记录包含可信窗口 ID、请求方法、会话 ID（若有）、本机或远程传输类型、等待上限 `timeoutMs` 和实际耗时 `elapsedMs`。
 主进程校验并重建这些字段，不记录请求正文、地址或凭据；宿主缺失或日志失败不改变原有超时结果，也不重试请求。
 
+桌面登录打开浏览器时，可在 `main.log` 搜索 `[auth]`。用 `attempt` 序号将同一主进程内的请求和结果配对。
+`browser open requested` 记录协议和系统登记的默认应用。`handler="none"` 表示系统返回空名称，`"unknown"` 表示查询失败。
+`browser open accepted` 表示系统调用已成功返回。宿主无法确认浏览器窗口是否出现。
+`cannot open the browser` 保留系统返回的错误说明及可用错误码，省略授权 URL。用户仍可在登录页复制链接。
+如果只有 `oauth login discovery` 重试且最终报 `oauth_discovery_failed`，该次登录在生成链接前已结束。
+
 ### 调试 runtime 本身
 
 runtime 是 Go 二进制（`apps/runtime`），由 main 以 `monkeyai-runtime serve` 拉起，登录后才会启动。它和引擎的 stderr 按行进 `logs/main.log`（`[runtime]`、`[engine]` 前缀区分来源），控制面请求失败时记目标地址与状态码，不记凭据。

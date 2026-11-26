@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
- * [OUTPUT]: 验证绝对目录打开与文件拒绝、账号切换、凭据生命周期、登录链接与取消的请求及主 frame 隔离、浏览器打开失败回退、登录失败文案及迁移后的密钥确认。
+ * [OUTPUT]: 验证绝对目录打开与文件拒绝、账号切换、凭据生命周期、登录链接与取消的请求及主 frame 隔离、浏览器唤起日志脱敏与失败回退、登录失败文案及迁移后的密钥确认。
  * [POS]: 桌面账号边界测试；提供设备偏好替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,7 +36,7 @@ const bridge = loadModule(bridgePath, {
 })
 
 // 登录与退出登录由运行时的子命令完成（runtime-cli.ts）：这里用替身记下 main 交给它的目录、密钥与地址，并像真的那样写、删凭据文件
-function fixture(t, { desktopReturn = undefined, browserFailure = false, beforeAuthorize } = {}) {
+function fixture(t, { desktopReturn = undefined, browserFailure = false, protocolHandler = () => 'Microsoft Edge', beforeAuthorize } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-accounts-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const handlers = new Map()
@@ -51,13 +51,15 @@ function fixture(t, { desktopReturn = undefined, browserFailure = false, beforeA
   const opened = []
   const brandingRequests = []
   const electron = {
-    app: { getPath: () => dir, on: () => {}, getLocale: () => 'en-US', focus: () => {} },
+    app: { getPath: () => dir, on: () => {}, getLocale: () => 'en-US', focus: () => {}, getApplicationNameForProtocol: protocolHandler },
     ipcMain: { handle: (name, handler) => handlers.set(name, (...args) => handler(event, ...args.slice(1))) },
     BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null), getAllWindows: () => [window] },
     shell: { openPath: async path => { opened.push(path); return '' }, openExternal: url => {
       opened.push(url)
-      if (browserFailure === 'sync') throw new Error('browser unavailable')
-      return browserFailure ? Promise.reject(new Error('browser unavailable')) : Promise.resolve()
+      if (!browserFailure) return Promise.resolve()
+      const error = Object.assign(new Error(`Access denied (code=5) for '${url}'\nstate="fixture"`), { code: 'EACCES' })
+      if (browserFailure === 'sync') throw error
+      return Promise.reject(error)
     } },
     net: { fetch: async (url, init) => { brandingRequests.push({ url, init }); return Response.json({ product_name: '百智办公', workspace_name: '长亭科技' }) } },
     safeStorage: { isEncryptionAvailable: () => storageAvailable, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
@@ -103,8 +105,9 @@ function fixture(t, { desktopReturn = undefined, browserFailure = false, beforeA
 }
 
 test('浏览器打开失败仍向发起页面交付可复制的本次授权链接，重新登录沿用相同通道', async t => {
-  const warnings = []
-  t.mock.method(console, 'warn', (...args) => { warnings.push(args.join(' ')) })
+  const logs = []
+  t.mock.method(console, 'info', line => { logs.push(line) })
+  t.mock.method(console, 'warn', line => { logs.push(line) })
   for (const browserFailure of [true, 'sync']) {
     const f = fixture(t, { browserFailure })
     assert.equal((await f.login(oldServer, 'new-login')).loggedIn, true)
@@ -113,8 +116,50 @@ test('浏览器打开失败仍向发起页面交付可复制的本次授权链�
     assert.deepEqual(f.authorizations, ['new-login', 'relogin'].map(requestId => ({ channel: 'auth:authorize', requestId, url: oldServer.url + '/oauth/authorize?state=fixture' })))
     assert.equal(JSON.stringify(f.readIndex()).includes('state=fixture'), false, '临时链接不写入账号索引')
     assert.equal(JSON.stringify(f.readAuth(userId)).includes('state=fixture'), false, '临时链接不写入账号文件')
+    for (const attempt of [1, 2]) {
+      assert.equal(logs.shift(), `[auth] browser open requested attempt=${attempt} protocol=https: handler="Microsoft Edge"`)
+      const reason = JSON.stringify(`Access denied (code=5) for '[URL]'\nstate="[redacted]"`)
+      assert.equal(logs.shift(), `[auth] cannot open the browser: attempt=${attempt} code=EACCES reason=${reason}`)
+    }
+    assert.deepEqual(logs, [])
   }
-  assert.equal(warnings.length, 4)
+})
+
+test('查询默认应用失败或未登记时仍可唤起，系统接受请求后记录结果', async t => {
+  const logs = []
+  t.mock.method(console, 'info', line => { logs.push(line) })
+  for (const handler of ['none', 'unknown']) {
+    const lookups = []
+    const f = fixture(t, { protocolHandler(url) {
+      lookups.push(url)
+      if (handler === 'unknown') throw new Error('lookup failed')
+      return ''
+    } })
+    const server = { kind: 'private', url: 'http://localhost' }
+    await f.login(server)
+    assert.deepEqual(lookups, [server.url])
+    assert.deepEqual(f.opened, [server.url + '/oauth/authorize?state=fixture'])
+    assert.deepEqual(logs.splice(0), [
+      `[auth] browser open requested attempt=1 protocol=http: handler="${handler}"`,
+      '[auth] browser open accepted attempt=1',
+    ])
+  }
+})
+
+test('自动化登录只交付链接，日志说明跳过系统唤起的原因', async t => {
+  const previous = process.env.MONKEYAI_OAUTH_NO_BROWSER
+  t.after(() => {
+    if (previous === undefined) delete process.env.MONKEYAI_OAUTH_NO_BROWSER
+    else process.env.MONKEYAI_OAUTH_NO_BROWSER = previous
+  })
+  process.env.MONKEYAI_OAUTH_NO_BROWSER = '1'
+  const info = t.mock.method(console, 'info', () => {})
+  const debug = t.mock.method(console, 'log', () => {})
+  const f = fixture(t)
+  await f.login(oldServer, 'manual')
+  assert.deepEqual(f.opened, [])
+  assert.deepEqual(info.mock.calls.map(call => call.arguments), [['[auth] browser open skipped attempt=1 reason=MONKEYAI_OAUTH_NO_BROWSER']])
+  assert.deepEqual(debug.mock.calls.map(call => call.arguments), [[`[auth] authorize url: ${f.authorizations[0].url}`]])
 })
 
 test('取消或主 frame 导航后的授权链接不再发送', async t => {

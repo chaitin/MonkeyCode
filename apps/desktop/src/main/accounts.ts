@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起、窗口显隐策略、公开品牌读取函数与内置 CA 验证。
+ * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统默认协议应用与唤起接口、窗口显隐策略、公开品牌读取函数与内置 CA 验证。
  * [OUTPUT]: 提供账号状态、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录失败文案。
- * [POS]: 串行协调宿主账号变更；已有密文但缺失密钥时拒绝初始化与迁移清理。通过回调通知 runtime，不反向导入运行时监督模块。
+ * [POS]: 串行协调宿主账号变更，记录登录链接交给系统的结果。已有密文但缺失密钥时拒绝初始化与迁移清理。通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes } from 'node:crypto'
@@ -242,15 +242,44 @@ function bringAppToFront(): void {
   app.focus({ steal: true })
 }
 
+// ---- 系统浏览器登录 ----
+let browserOpenAttempt = 0
+
+function browserOpenFailure(error: unknown, url: string): string {
+  const native = error as NodeJS.ErrnoException | null
+  const code = native?.code ?? native?.errno
+  let reason = String(native?.message || error || 'unknown')
+    .replaceAll(url, '[URL]')
+    .replace(/\bhttps?(?::\/\/|%3a%2f%2f)[^\s"'<>]+/gi, '[URL]')
+  // 系统错误可能单独回显授权参数。按本次请求值脱敏，保留原生错误码和引号。
+  const query = new URLSearchParams(url.split('?', 2)[1])
+  for (const key of ['state', 'code_challenge', 'code', 'code_verifier', 'access_token', 'refresh_token']) {
+    const value = query.get(key)
+    if (value) reason = reason.replaceAll(value, '[redacted]')
+  }
+  const safeCode = /^[\w-]{1,64}$/.test(String(code ?? '')) ? ` code=${code}` : ''
+  return `${safeCode} reason=${JSON.stringify(reason.slice(0, 512))}`
+}
+
 async function openAuthorizeUrl(url: string): Promise<void> {
+  const attempt = ++browserOpenAttempt
   if (process.env.MONKEYAI_OAUTH_NO_BROWSER) {
+    console.info(`[auth] browser open skipped attempt=${attempt} reason=MONKEYAI_OAUTH_NO_BROWSER`)
     console.log(`[auth] authorize url: ${url}`)
     return
   }
+  // runtime-cli 只交付 HTTP(S) 地址。查询默认应用时只传源，不传本次授权参数。
+  const protocol = url.startsWith('https:') ? 'https:' : 'http:'
+  let handler = 'unknown'
+  try {
+    handler = app.getApplicationNameForProtocol(new URL(url).origin) || 'none'
+  } catch { /* 查询失败仍将链接交给系统。 */ }
+  console.info(`[auth] browser open requested attempt=${attempt} protocol=${protocol} handler=${JSON.stringify(handler.slice(0, 128))}`)
   try {
     await shell.openExternal(url)
+    console.info(`[auth] browser open accepted attempt=${attempt}`)
   } catch (error) {
-    console.warn(`[auth] cannot open the browser: ${(error as Error).message}`)
+    console.warn(`[auth] cannot open the browser: attempt=${attempt}${browserOpenFailure(error, url)}`)
   }
 }
 
