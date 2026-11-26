@@ -424,7 +424,7 @@ export function TaskHistoryPage() {
                       <TableCell>
                         <Link
                           to={`${CONSOLE_ROUTES.conversationHistory}?task_id=${encodeURIComponent(task.id)}`}
-                          className="block min-w-0 cursor-pointer truncate rounded-sm underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&:hover]:underline"
+                          className="account-user-link block min-w-0 cursor-pointer truncate rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                           title={task.title}
                         >
                           {task.title}

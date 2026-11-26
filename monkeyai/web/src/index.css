@@ -7,8 +7,8 @@
 @tailwind utilities;
 
 @layer components {
-  .account-user-link:enabled:hover,
-  .account-user-link:enabled:focus-visible {
+  .account-user-link:is(:enabled, :any-link):hover,
+  .account-user-link:is(:enabled, :any-link):focus-visible {
     @apply text-blue-600 dark:text-blue-400;
   }
 }

@@ -393,7 +393,7 @@ export function ConversationHistoryPage() {
           ? `${text}\n${t("pages.sessionReporting.detail.textTruncated")}`
           : text
         return (
-          <span className="block truncate" title={title}>
+          <span className="block max-w-[800px] truncate" title={title}>
             {text}
           </span>
         )
@@ -603,6 +603,7 @@ export function ConversationHistoryPage() {
                         <TableCell
                           key={column}
                           className={cn(
+                            column === "content" && "max-w-[800px]",
                             numericColumns.has(column) &&
                               "text-end tabular-nums",
                             mutedColumns.has(column) && "text-muted-foreground"
