@@ -143,7 +143,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `signing-mode.test.mjs`：验证缺凭据、只配一半、配置齐全、空白凭据、Linux 无需凭据与 matrix 强制未签名，以及命令入口的 output 与告警。
 - `sync-design-systems.mjs`：校验指定来源的设计系统清单，更新内置目录摘要和资源包 JSON。
 - `toolchains.mjs`：工具链版本的唯一来源：读 go.mod 的 toolchain 行与 rust-toolchain.toml，注入 GOTOOLCHAIN，核对二进制的 Go 版本。
-- `toolchains.test.mjs`：验证工具链固定值的读取、各 Go 模块一致、CI 在测试与漏洞扫描前导出同一锁定工具链，以及二进制版本核对。
+- `toolchains.test.mjs`：核对各 Go 模块与二进制的工具链版本，验证日常 CI 在离线测试和扫描前准备并导出锁定版本，以及 Runtime 发行工作流安装的编译器版本。
 - `update-feed.mjs`：实现 update-feed 的模块边界；入口 releaseNotesFile、releaseNotesHistory、updateFeedUrl、stageUpdateFeed；索引只带最近 15 个版本的日志；整理的产物名按 package-config 的 artifactNamePrefixes 匹配，未签名包带 -unsigned。
 - `update-feed.test.mjs`：验证 update-feed 的行为。
 - `verify-release.mjs`：实现 verify-release 的模块边界；入口 verifyRelease。

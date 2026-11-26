@@ -1,4 +1,4 @@
-# [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、npm 镜像、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）；pnpm 自安装目录取自 runner.temp，不落共享的 HOME。
+# [INPUT]: 依赖版本 tag、apps/runtime/go.mod 锁定的编译器、打包测试依赖、npm 镜像、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）；pnpm 自安装目录取自 runner.temp，不落共享的 HOME。
 # [OUTPUT]: 按架构校验、构建和验收内嵌设计组件的 Linux 单文件。共享 WebDAV 按触发来源分目录暂存，专用上传根校验公开下载。
 # [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -65,9 +65,16 @@ jobs:
           dest: ${{ runner.temp }}/setup-pnpm-${{ matrix.arch }}
       - name: Install packaging test dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Read pinned Go toolchain
+        id: go-toolchain
+        run: |
+          node --input-type=module >> "$GITHUB_OUTPUT" <<'NODE'
+          import { pinnedGoToolchain } from './scripts/toolchains.mjs'
+          console.log('version=' + pinnedGoToolchain(process.cwd()).slice(2))
+          NODE
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version-file: apps/runtime/go.mod
+          go-version: ${{ steps.go-toolchain.outputs.version }}
           cache: false
       - name: Check installer boundaries
         run: |

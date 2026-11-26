@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 go.mod、rust-toolchain.toml 与 go version 的输出格式。
- * [OUTPUT]: 验证工具链固定值的读取、各 Go 模块版本一致、GOTOOLCHAIN 注入、CI 测试与扫描工具链固定及二进制版本核对。
+ * [OUTPUT]: 验证 Go 模块与二进制版本、日常 CI 在离线测试和扫描前准备工具链，以及 Runtime 发行编译器的安装。
  * [POS]: 工具链固定回归；版本漂移或漏改其中一处在这里失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,25 +27,50 @@ test('every Go module pins the same toolchain and the Rust crate pins an exact c
   assert.match(pinnedRustChannel(project), /^\d+\.\d+\.\d+$/, `${RUST_TOOLCHAIN_FILE} 必须固定到具体版本，不能是 stable`)
 })
 
-test('CI 在测试与漏洞扫描前固定到构建工具链，而不是继承镜像里的 Go', { skip: process.platform === 'win32' }, t => {
+test('CI 在离线打包测试和漏洞扫描前准备并导出锁定的 Go 工具链', { skip: process.platform === 'win32' }, t => {
   const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
-  const steps = load(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')).jobs.integration.steps
-  const index = steps.findIndex(step => step.name === 'Select pinned Go toolchain')
-  assert.ok(index >= 0, 'integration 缺少工具链选择步骤')
+  const { quality, integration } = load(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')).jobs
+  const prepare = quality.steps.findIndex(step => step.name === 'Prepare pinned Go toolchain')
+  assert.ok(prepare >= 0 && prepare < quality.steps.findIndex(step => step.run === 'pnpm test:package'))
+  const steps = integration.steps
+  const index = steps.findIndex(step => step.name === 'Prepare pinned Go toolchain')
+  assert.ok(index >= 0, 'integration 缺少工具链准备步骤')
+  assert.equal(steps[index].run, quality.steps[prepare].run)
   for (const name of ['Test the Go runtime', 'Test the DPAPI decryptor', 'Scan Go modules for known vulnerabilities', 'Scan the pinned engine for known vulnerabilities', 'Build the pinned engine and runtime']) {
     assert.ok(steps.findIndex(step => step.name === name) > index, name + ' 必须使用已固定的工具链')
   }
   const temporary = mkdtempSync(join(tmpdir(), 'monkeyai-ci-toolchain-'))
   t.after(() => rmSync(temporary, { recursive: true, force: true }))
   const environment = join(temporary, 'github-env')
-  const child = spawnSync('sh', ['-e', '-c', steps[index].run], {
+  const recordGo = `go() { printf '%s %s\\n' "$GOTOOLCHAIN" "$*"; }`
+  const child = spawnSync('sh', ['-e', '-c', recordGo + '\n' + steps[index].run], {
     cwd: project,
     encoding: 'utf8',
     env: { ...process.env, GOTOOLCHAIN: 'go1.27.1', GITHUB_ENV: environment },
   })
   assert.ifError(child.error)
   assert.equal(child.status, 0, child.stderr)
+  assert.equal(child.stdout, pinnedGoToolchain(project) + ' version\n')
   assert.equal(readFileSync(environment, 'utf8'), 'GOTOOLCHAIN=' + pinnedGoToolchain(project) + '\n')
+})
+
+test('Runtime 工作流在离线许可测试前安装发行编译器', { skip: process.platform === 'win32' }, t => {
+  const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
+  const steps = load(readFileSync(new URL('../.github/workflows/runtime.yml', import.meta.url), 'utf8')).jobs.linux.steps
+  const read = steps.findIndex(step => step.id === 'go-toolchain')
+  const install = steps.findIndex(step => step.uses?.startsWith('actions/setup-go@'))
+  const check = steps.findIndex(step => step.run?.includes('scripts/runtime-licenses.test.mjs'))
+  assert.ok(read >= 0 && read < install && install < check)
+  assert.equal(steps[install].with['go-version'], '${{ steps.go-toolchain.outputs.version }}')
+  const temporary = mkdtempSync(join(tmpdir(), 'monkeyai-runtime-toolchain-'))
+  t.after(() => rmSync(temporary, { recursive: true, force: true }))
+  const output = join(temporary, 'github-output')
+  const child = spawnSync('sh', ['-e', '-c', steps[read].run], {
+    cwd: project, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: output },
+  })
+  assert.ifError(child.error)
+  assert.equal(child.status, 0, child.stderr)
+  assert.equal(readFileSync(output, 'utf8'), 'version=' + pinnedGoToolchain(project).slice(2) + '\n')
 })
 
 test('installed pinned Rust is reused without network installation', () => {
