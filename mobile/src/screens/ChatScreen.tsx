@@ -108,12 +108,14 @@ import { useChatScroll } from '../ui/use-chat-scroll';
 import { fileTransferSupported } from '../native/file-transfer';
 import { toModelOption } from '../api/models';
 import { useChat } from '../store/chat';
+import { readSession } from '../api/session-reads';
 import { useUI } from '../store/ui';
 import { useMarkTaskRead } from '../store/task-reads';
 import { reportTaskRead } from '../store/sessions';
 import {
   archiveScopeFor,
   deviceOnlineState,
+  deviceService,
   deviceRemoteDisabled,
   useDevices,
 } from '../store/devices';
@@ -1245,6 +1247,14 @@ export function ChatScreen({
     !showLoading && (messages.length > 0 || runActive || stopping);
   const showEmpty = !showLoading && !showList && !error;
 
+  const readToolDetail = useCallback(async (toolCallId: string, signal: AbortSignal) => {
+    const ticket = await deviceService.ticket(machineId);
+    if (signal.aborted) throw new Error('cancelled');
+    return readSession<{input?: unknown; output?: string}>(ticket, '_monkeyai/session/tool_output', {
+      sessionId, toolCallId, _meta: {reading: 'detail'},
+    }, signal);
+  }, [machineId, sessionId]);
+
   const renderItem = useCallback(
     ({ item, index }: { item: ChatMessage; index: number }) =>
       item.role === 'user' ? (
@@ -1256,6 +1266,7 @@ export function ChatScreen({
         </View>
       ) : (
         <AssistantMessage
+          readToolDetail={readToolDetail}
           message={item}
           toolCalls={toolCalls}
           collapseIntermediate={!(runActive && index > activeTurnFloor)}
@@ -1270,6 +1281,7 @@ export function ChatScreen({
       ),
     [
       modelLabel,
+      readToolDetail,
       resolveFileLink,
       role,
       serverUrl,

@@ -754,6 +754,7 @@ function ActionRow({
 /* ---------------- 消息 ---------------- */
 
 export interface AssistantMessageProps {
+  readToolDetail?: (id: string, signal: AbortSignal) => Promise<{input?: unknown; output?: string}>;
   serverUrl?: string;
   message: ChatMessage;
   toolCalls: Record<string, ToolCallDetail>;
@@ -782,6 +783,7 @@ export interface AssistantMessageProps {
 
 /** 助手消息：名行、过程与正文；当前 turn 结束后提供本条响应的复制原文操作。 */
 function AssistantMessageContent({
+  readToolDetail,
   serverUrl,
   message,
   toolCalls,
@@ -800,6 +802,32 @@ function AssistantMessageContent({
   const segments = groupParts(message.parts);
   const processId = processGroupId(message.id, 'process');
   const { open, setOpen, controlled } = useProcessGroup(processId);
+  const [requested, setRequested] = useState(false);
+  const [localDetails, setLocalDetails] = useState<Record<string, Partial<ToolCallDetail>>>({});
+  const detailIds = JSON.stringify([...new Set(message.parts.flatMap(p =>
+    p.type === 'tool_call' && (collapseIntermediate || toolCalls[p.toolCallId]?.deferredDetail) ? [p.toolCallId] : []))]);
+  useEffect(() => {
+    if (!open) setRequested(false);
+    if (!open || !requested || !readToolDetail) return;
+    const controller = new AbortController();
+    void (async () => {
+      for (const id of JSON.parse(detailIds) as string[]) {
+        if (controller.signal.aborted) break;
+        try {
+          const result = await readToolDetail(id, controller.signal);
+          if (!controller.signal.aborted) setLocalDetails(old => ({ ...old, [id]: result }));
+        } catch {
+          if (!controller.signal.aborted) showToast('工具详情读取失败，可收起后重试');
+          break;
+        }
+      }
+    })();
+    return () => { controller.abort(); setLocalDetails({}); };
+  }, [open, requested, readToolDetail, detailIds]);
+  const visibleTools = Object.keys(localDetails).length ? { ...toolCalls } : toolCalls;
+  for (const [id, fields] of Object.entries(localDetails)) {
+    visibleTools[id] = { ...toolCalls[id], ...fields };
+  }
   /**
    * 最新执行过程还在跑且已展开：不再提供「收起执行过程」（T31）。
    * 只藏收起，不藏展开：收起状态下仍要能点开看进度，
@@ -894,7 +922,7 @@ function AssistantMessageContent({
             <ProcessBlock
               groupId={processId}
               entries={segment.entries}
-              toolCalls={toolCalls}
+              toolCalls={visibleTools}
               collapseIntermediate={collapseIntermediate}
               serverUrl={serverUrl}
               latestBatch={latestBatch}
@@ -914,9 +942,10 @@ function AssistantMessageContent({
       <Accordion
         selectionMode="single"
         value={open ? 'process' : undefined}
-        onValueChange={(value: string | undefined) =>
-          setOpen(value === 'process')
-        }
+        onValueChange={(value: string | undefined) => {
+          setRequested(value === 'process');
+          setOpen(value === 'process');
+        }}
         hideSeparator
         animation={
           reduced

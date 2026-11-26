@@ -203,6 +203,7 @@ export interface ChatMessage {
 
 /** 工具调用详情，按 toolCallId 索引；与 ChatMessage 分开存放。 */
 export interface ToolCallDetail {
+  deferredDetail?: boolean;
   id: string;
   name: string;
   title: string;

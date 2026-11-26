@@ -92,7 +92,7 @@ it('预取所有会话的最近 30 条与双向游标，包括第 16 个以后�
   expect(source.connect).toHaveBeenCalledTimes(1);
   expect(source.service.history).toHaveBeenCalledTimes(20);
   for (const id of ids) {
-    expect(source.service.history).toHaveBeenCalledWith(id, 30);
+    expect(source.service.history).toHaveBeenCalledWith(id, 30, 'body');
     expect(await loadChat('account#device', id)).toEqual(
       expect.objectContaining({
         messages: messages(id),

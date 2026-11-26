@@ -227,6 +227,7 @@ export interface SessionService {
   history(
     sessionId: string,
     limit?: number,
+    level?: 'body' | 'steps',
   ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;

@@ -327,7 +327,10 @@ export async function saveChat(
       chatKey(scope, sessionId),
       {
         messages,
-        toolCalls,
+        toolCalls: Object.fromEntries(Object.entries(toolCalls).map(([id, call]) => {
+          const {input, output, ...summary} = call;
+          return [id, input !== undefined || output !== undefined ? {...summary, deferredDetail: true} : summary];
+        })),
         newerCursor: cursors.newerCursor,
         olderCursor: cursors.olderCursor,
         ...(cursors.completedAt ? { completedAt: cursors.completedAt } : {}),

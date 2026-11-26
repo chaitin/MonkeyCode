@@ -359,6 +359,7 @@ export function normalizeToolCall(id: string, raw: unknown): ToolCallDetail {
 
   const status = normalizeToolStatus(record.status);
   const detail: ToolCallDetail = {
+    ...(record.deferredDetail === true ? { deferredDetail: true } : {}),
     id,
     name,
     title,
