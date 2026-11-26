@@ -2,7 +2,7 @@
  * [INPUT]: 依赖应用设置事件、分区目录、路由 hook、宿主更新状态、共享更新红点和 SettingsSection。
  * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区，更新项复用 UpdateBadge 显示提醒。左侧导航带 settings-nav，使用中性浅底方圆矩形标记当前分区；普通控件由 settings.css 提供无硬边样式。打开期间在绘制前给根节点加上 data-settings-open，让设置页和门户出去的内层弹窗去掉控件浮雕，避免磨砂灰按钮先画出黏土边。
  * [POS]: 设备窗口在原会话上显示绑定设备的配置与名称。本机窗口接收应用设置与配对请求。
- *        连接失败时显示原因并允许原位重试。关闭或后退时由弹窗通知宿主一次，返回原工作台。窄屏导航自动露出当前分区。
+ *        连接失败时显示原因并允许原位重试。主题揭开期间按实际点击位置判断弹窗内外。关闭或后退时由弹窗通知宿主一次，返回原工作台。窄屏导航自动露出当前分区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
@@ -36,6 +36,7 @@ export function SettingsDialog() {
   const hasConfig = useSettings(s => s.config !== null)
   const deviceOffline = remote && connectionFailed
   const wasOpen = useRef(false)
+  const popup = useRef<HTMLDivElement>(null)
   const forwardedSection = useRef<typeof applicationSection>(undefined)
   const revealNav = useCallback((nav: HTMLElement | null) => {
     if (!nav) return
@@ -73,8 +74,21 @@ export function SettingsDialog() {
   if (applicationSection) return null
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && close()}>
+    <Dialog open={isOpen} onOpenChange={(open, details) => {
+      if (open) return
+      // 全页快照会把弹窗上的第二次点击报告给 html，而不是原来的主题按钮。
+      if (details.reason === 'outside-press' && document.documentElement.dataset.themeVt && details.event instanceof MouseEvent) {
+        const bounds = popup.current?.getBoundingClientRect()
+        const { clientX, clientY } = details.event
+        if (bounds && clientX >= bounds.left && clientX < bounds.right && clientY >= bounds.top && clientY < bounds.bottom) {
+          details.cancel()
+          return
+        }
+      }
+      close()
+    }}>
       <DialogContent
+        ref={popup}
         showCloseButton={false}
         className="settings-dialog flex h-[min(48rem,calc(100svh-var(--titlebar-height)-2rem))] w-[calc(100%-2rem)] max-w-none flex-col gap-0 overflow-hidden bg-background p-0 text-foreground sm:max-w-6xl"
       >
