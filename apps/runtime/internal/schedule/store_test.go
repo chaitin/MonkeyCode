@@ -104,7 +104,7 @@ func TestOfflineEditAndPause(t *testing.T) {
 	}
 	rows, e = s.Runs(id)
 	mustOK(t, e)
-	if len(rows) != 3 {
+	if len(rows) != 0 {
 		t.Fatal(rows)
 	}
 }

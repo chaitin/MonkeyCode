@@ -3,6 +3,7 @@ package schedule
 import (
 	"crypto/sha256"
 	"database/sql"
+	"embed"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -23,6 +24,30 @@ type Attachment struct {
 
 const maxAttachmentBytes = 64 << 20
 const attachmentPrefix = "schedule-attachment:"
+
+//go:embed onboarding/*/*
+var onboardingSamples embed.FS
+
+var onboardingNames = map[string]string{
+	"zh/checklist": "入职首日清单.md", "zh/accounts": "账号开通指南.md", "zh/training": "首周培训安排.csv",
+	"en/checklist": "First-day checklist.md", "en/accounts": "Account setup guide.md", "en/training": "First-week training.csv",
+}
+
+func attachmentSource(ref Attachment, remaining int64) ([]byte, error) {
+	if key, sample := strings.CutPrefix(ref.URI, "schedule-sample:"); sample {
+		name, ok := onboardingNames[key]
+		if !ok || name != ref.Name {
+			return nil, ErrAttachment
+		}
+		lang, _, _ := strings.Cut(key, "/")
+		return onboardingSamples.ReadFile("onboarding/" + lang + "/" + name)
+	}
+	path, err := store.FileURLToPath(ref.URI)
+	if !strings.HasPrefix(ref.URI, "file:") || err != nil || !filepath.IsAbs(path) {
+		return nil, ErrAttachment
+	}
+	return readSnapshot(path, remaining)
+}
 
 var ErrAttachment = errors.New("schedule_attachment_unavailable")
 var ErrAttachmentLimit = errors.New("schedule_attachment_limit")
@@ -53,12 +78,8 @@ func snapshotAttachments(tx *sql.Tx, plan string, files []Attachment) ([]Attachm
 				}
 				f.Preview = makeCardPreview(f.Name, sample)
 			}
-		case strings.HasPrefix(f.URI, "file:"):
-			path, err := store.FileURLToPath(f.URI)
-			if err != nil || !filepath.IsAbs(path) {
-				return nil, ErrAttachment
-			}
-			content, err := readSnapshot(path, maxAttachmentBytes-total)
+		default:
+			content, err := attachmentSource(f, maxAttachmentBytes-total)
 			if err != nil {
 				return nil, err
 			}
@@ -71,8 +92,6 @@ func snapshotAttachments(tx *sql.Tx, plan string, files []Attachment) ([]Attachm
 			if _, err = tx.Exec("INSERT INTO plan_attachments(plan,uri,name,sha256,content) VALUES(?,?,?,?,?)", plan, f.URI, f.Name, hex.EncodeToString(digest[:]), content); err != nil {
 				return nil, err
 			}
-		default:
-			return nil, ErrAttachment
 		}
 		total += size
 		if total > maxAttachmentBytes {

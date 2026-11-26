@@ -46,6 +46,10 @@ apps/runtime/internal/bundledengine/payload/
 # Playwright MCP 调试产物
 .playwright-mcp/
 
+# 本地界面验收产物与开发启动器
+/outputs/
+/打开本机定时任务工作台.command
+
 # OpenChamber 的会话截图与本地状态
 .openchamber/
 

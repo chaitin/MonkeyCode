@@ -373,6 +373,7 @@ func (s *Store) Plans() ([]Plan, error) {
 
 const terminalRun = "status IN ('completed','failed','interrupted','cancelled','missed','skipped','reviewed')"
 const removedRun = "EXISTS (SELECT 1 FROM removed_runs WHERE run=runs.id)"
+const visibleRun = "plan IN (SELECT id FROM plans WHERE deleted=0) AND NOT " + removedRun
 const runCols = "id,plan,spec,due,started,status,session,detail,manual," + terminalRun
 
 // 仅从用户历史中移除；原始回执继续用于请求去重和复用会话。
@@ -413,7 +414,7 @@ const notStarted = `(status IN ('queued','missed','cancelled','skipped') OR
 	'session_unavailable','session_creation_failed','schedule_attachment_unavailable','input_not_sent')))`
 
 func (s *Store) RecentRuns(id string, historyOnly bool) ([]Run, error) {
-	rows, err := s.db.Query(`SELECT `+runCols+`,`+notStarted+` AS not_started FROM runs WHERE (?1='' OR plan=?1) AND NOT `+removedRun+` AND (NOT ?2 OR NOT not_started) ORDER BY due DESC,rowid DESC LIMIT 100`, id, historyOnly)
+	rows, err := s.db.Query(`SELECT `+runCols+`,`+notStarted+` AS not_started FROM runs WHERE (?1='' OR plan=?1) AND `+visibleRun+` AND (NOT ?2 OR NOT not_started) ORDER BY due DESC,rowid DESC LIMIT 100`, id, historyOnly)
 	if err != nil {
 		return nil, err
 	}

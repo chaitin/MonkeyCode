@@ -198,7 +198,7 @@ export function dateText(n: number, lang: string, zone?: string) {
     timeZone: zone,
   })
 }
-export function runLink(r: Run) {
+export function runLink(r: Pick<Run, 'plan' | 'id' | 'session'>) {
   const query = new URLSearchParams({ schedule: r.plan, run: r.id })
   return r.session
     ? '/sessions/' + encodeURIComponent(r.session) + '?' + query

@@ -46,7 +46,9 @@ func TestScheduleReceiptProcess(t *testing.T) {
 		case "session/create":
 			result["session_id"] = req.Params.Session
 		}
-		_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+		if req.Method != "session/sendMessage" || req.Params.Message != "crash-before-ack" {
+			_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+		}
 		if req.Method != "session/sendMessage" {
 			continue
 		}
@@ -56,7 +58,7 @@ func TestScheduleReceiptProcess(t *testing.T) {
 		}
 		_, _ = f.WriteString(req.Params.Message + "\n")
 		_ = f.Close()
-		if req.Params.Message == "crash" {
+		if req.Params.Message == "crash" || req.Params.Message == "crash-before-ack" {
 			os.Exit(17)
 		}
 		if req.Params.ReviewToken != "" {
@@ -71,7 +73,7 @@ func TestScheduleReceiptProcess(t *testing.T) {
 }
 
 func TestScheduleTerminalReceiptsAndRetry(t *testing.T) {
-	for _, tc := range []struct{ prompt, status, detail string }{{"报告已发出", "completed", ""}, {"手动停止", "interrupted", ""}, {"达到轮数上限", "completed", "max_turn_requests"}, {"crash", "unknown", "turn_unconfirmed"}, {"API error 429: fixture", "failed", "upstream_rate_limited"}, {"private upstream body", "failed", "engine_reported_failure"}} {
+	for _, tc := range []struct{ prompt, status, detail string }{{"报告已发出", "completed", ""}, {"手动停止", "interrupted", ""}, {"达到轮数上限", "completed", "max_turn_requests"}, {"crash", "unknown", "turn_unconfirmed"}, {"crash-before-ack", "unknown", "turn_unconfirmed"}, {"API error 429: fixture", "failed", "upstream_rate_limited"}, {"private upstream body", "failed", "engine_reported_failure"}} {
 		t.Run(tc.detail, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 			defer cancel()
@@ -105,12 +107,25 @@ func TestScheduleTerminalReceiptsAndRetry(t *testing.T) {
 				t.Fatalf("got %s/%s", status, detail)
 			}
 			check(db.Finish(r.ID, status, detail))
+			if status == "failed" || status == "interrupted" {
+				receipt, err := db.RunReceipt(id, r.ID)
+				check(err)
+				if r.Session == "" || r.Session != receipt.Session {
+					t.Fatal("异常终态缺少本轮聊天入口")
+				}
+			}
 			data, e := os.ReadFile(path)
 			check(e)
 			if string(data) != tc.prompt+"\n" {
 				t.Fatalf("input count: %q", data)
 			}
 			if status == "unknown" {
+				anchor, err := db.MessageAnchor(r.ID)
+				check(err)
+				confirmed := tc.prompt == "crash"
+				if (anchor != "") != confirmed || (r.Session != "") != confirmed {
+					t.Fatal("进程退出后仅已确认的本轮输入应能打开聊天", tc.prompt)
+				}
 				check(db.Manual(id, r.ID, now))
 				old, err := db.RunByID(id, r.ID)
 				check(err)

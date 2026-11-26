@@ -23,6 +23,8 @@ import {
   DialogTitle,
 } from '@monkeyai/ui/components/dialog'
 import { ScheduleEditor } from './ScheduleEditor'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
+import { supportsOnboardingSamples } from '@/services/acp'
 import { ScheduleRunPicker } from './ScheduleRunPicker'
 import { ruleText } from '@/features/schedules/rule-text'
 import { ScheduleDetail } from './ScheduleDetail'
@@ -44,14 +46,31 @@ import {
   type Plan,
   type Run,
 } from '@/features/schedules/data'
-import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
+import { onScheduleFinished, onScheduleSessionReady, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
 import { SchedulePlanCard } from './SchedulePlanCard'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
 import { useSessions } from '@/features/sessions/store'
+import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import './schedules.css'
 
 function listLocation(state: unknown) {const from=(state as {from?:unknown}|null)?.from;return typeof from==='string' && (from==='/schedules'||from.startsWith('/schedules?'))?from:'/schedules'}
+
+// 写请求可能已入库但回执丢失。同一窗口刷新或重连后仍用原编号核对。
+const pendingReceipts = new Map<string,string>()
+function storedReceipt(key:string) {
+  try { return pendingReceipts.get(key) ?? window.sessionStorage.getItem(key) }
+  catch { return pendingReceipts.get(key) }
+}
+function rememberReceipt(key:string, id:string) {
+  pendingReceipts.set(key,id)
+  try { window.sessionStorage.setItem(key,id) } catch { /* 窗口内仍可恢复 */ }
+}
+function forgetReceipt(key:string, id:string) {
+  if (storedReceipt(key) !== id) return
+  pendingReceipts.delete(key)
+  try { window.sessionStorage.removeItem(key) } catch { /* 存储不可用 */ }
+}
 
 export function ScheduleNotifications() {
   const { t } = useTranslation(),
@@ -65,7 +84,7 @@ export function ScheduleNotifications() {
           : status === 'failed' ? t('notifications.error') : t('schedule.' + status)
         const scope = n.session && useSessions.getState().notificationScope
         if (scope && n.session) {
-          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:status === 'failed' ? 'error' : 'success', title, body:n.name}).catch(() => {})
+          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:status === 'completed' ? 'success' : 'error', title, body:n.name}).catch(() => {})
         }
         const show = status === 'completed' ? toast.success : status === 'failed' ? toast.error : toast
         show(
@@ -75,12 +94,15 @@ export function ScheduleNotifications() {
             description: status === 'failed' ? <span className="session-toast-session" title={n.name}>{n.name}</span> : n.name,
             duration: status === 'failed' ? 8000 : 4000,
             closeButton: true,
-            action: {
+            action: n.session && scope ? {
               label: t('schedule.open'),
-              onClick: () => { void navigate(n.plan && n.id
-                ? '/schedules?tab=runs&plan=' + encodeURIComponent(n.plan)
-                : '/schedules?tab=runs') },
-            },
+              onClick: () => {
+                const account = useAuth.getState().account
+                if (account?.id === scope.accountId && account.server.url === scope.serverUrl) {
+                  void navigate('/sessions/' + encodeURIComponent(n.session!))
+                }
+              },
+            } : undefined,
           },
         )
       }),
@@ -193,6 +215,11 @@ function planStatus(p: Plan) {
 }
 
 const layoutKey = 'monkeyai.schedules.layout'
+const recommendations = [
+  { key: 'brief', rule: 'daily', clock: '08:00' },
+  { key: 'onboarding', rule: 'weekdays', clock: '07:00' },
+  { key: 'weeklyReport', rule: '5', clock: '17:00' },
+] as const
 function readLayout(): 'cards' | 'week' {
   try { return window.localStorage.getItem(layoutKey) === 'week' ? 'week' : 'cards' }
   catch { return 'cards' }
@@ -256,8 +283,8 @@ export function SchedulesPage() {
     latest=runs.reduce<Run|undefined>((a,b)=>!a||a.due<b.due?b:a,undefined),
     selected=q.has('run') ? runs.find(r=>r.id===q.get('run')) : undefined
   const scope = useSessions((s) => s.notificationScope)
-  const runOrigin = useRef(0)
-  useEffect(() => () => { runOrigin.current++ }, [location.key, scope?.accountId, scope?.serverUrl])
+  const pendingRun = useRef<{plan:string; stop:() => void} | null>(null)
+  useEffect(() => () => { pendingRun.current?.stop() }, [location.key, scope?.accountId, scope?.serverUrl])
   const openRun = useOpenRun(back)
   const openPlan = (p: Plan) => {
     void navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
@@ -286,28 +313,67 @@ export function SchedulesPage() {
     }
   }
   async function runNow(p: Plan) {
-    const origin = ++runOrigin.current
+    if (pendingRun.current?.plan === p.id) return
+    pendingRun.current?.stop()
+    const key = 'schedule.receipt.' + JSON.stringify([scope?.serverUrl,scope?.accountId,p.id])
+    const previous = storedReceipt(key)
+    const requestId = previous || crypto.randomUUID()
+    rememberReceipt(key,requestId)
+    let confirmed = false
+    let phase: 'submitting' | 'queued' | 'starting' = 'submitting'
+    const hint = toast.loading(t(previous ? 'schedule.checkingReceipt' : 'schedule.submitting'), {description:p.name})
+    // 就绪事件可能早于提交回执；先订阅，再发起请求。
+    const unsubscribe = onScheduleSessionReady(n => {
+      if (!active() || n.id !== requestId || n.plan !== p.id || !n.session) return
+      forgetReceipt(key,requestId)
+      stop()
+      void navigate(runLink(n), {state:{from:back}})
+    })
+    function stop() {
+      pendingRun.current = null
+      unsubscribe()
+      toast.dismiss(hint)
+    }
+    const active = () => pendingRun.current?.stop === stop
+    pendingRun.current = {plan:p.id, stop}
     try {
-      const receipt = await scheduleRequest<Run>('run', {id:p.id, requestId:crypto.randomUUID()})
+      let recovered: Run | undefined
+      if (previous) {
+        const rows = await scheduleRequest<Run[]>('runs', {id:p.id, run:requestId})
+        if (!active()) return
+        recovered = rows.find(r => r.id === requestId && r.plan === p.id)
+      }
+      const receipt = recovered ?? await scheduleRequest<Run>('run', {id:p.id, requestId})
+      if (receipt?.id !== requestId || receipt.plan !== p.id) throw new Error('unconfirmed_receipt')
+      confirmed = true
+      if (!active()) return
       let run = receipt, delay = 500
-      while (origin === runOrigin.current && run?.id && run.plan === p.id) {
-        if (run.session) { openRun(run); return }
+      while (active() && run?.id && run.plan === p.id) {
+        if (run.session) { forgetReceipt(key,requestId); openRun(run); return }
         if (!['queued','starting','running'].includes(run.status)) {
+          forgetReceipt(key,requestId)
           const status = t('schedule.' + runStatus(run))
           toast(run.detail ? t('schedule.' + run.detail, {defaultValue:status}) : status)
           break
         }
+        const nextPhase = run.status === 'queued' ? 'queued' : 'starting'
+        if (phase !== nextPhase) {
+          phase = nextPhase
+          toast.loading(t('schedule.' + phase), {id:hint, description:p.name})
+        }
         await new Promise(resolve => window.setTimeout(resolve, delay))
-        if (origin !== runOrigin.current) return
+        if (!active()) return
         delay = Math.min(delay * 2, 4000)
         const rows = await scheduleRequest<Run[]>('runs', {id:p.id, run:receipt.id})
+        if (!active()) return
         const match = rows.find(r => r.id === receipt.id && r.plan === p.id)
-        if (!match) { toast(t('schedule.runConfirmed')); break }
+        if (!match) { forgetReceipt(key,requestId); toast(t('schedule.runConfirmed')); break }
         run = match
       }
-      if (origin === runOrigin.current && !receipt?.id) toast(t('schedule.runConfirmed'))
-    } catch (e) {
-      if (origin === runOrigin.current) toast.error(t(scheduleWriteError(e)))
+    } catch {
+      if (active()) toast(t(confirmed ? 'schedule.runStatusUnavailable' : 'schedule.runUnconfirmed'))
+    } finally {
+      if (active()) stop()
     }
   }
   const toggle = (p: Plan) => p.enabled && p.next <= 0 ? (
@@ -377,9 +443,9 @@ export function SchedulesPage() {
     && r.name.toLocaleLowerCase().includes(needle)) : []
   const taskNames = new Map<string,string>()
   if (history) {
-    if (runPlan) taskNames.set(runPlan, runPlan)
-    for (const r of runs) if (!taskNames.has(r.plan) || taskNames.get(r.plan) === r.plan) taskNames.set(r.plan, r.name)
+    for (const r of runs) if (!taskNames.has(r.plan)) taskNames.set(r.plan, r.name)
     for (const p of plans) taskNames.set(p.id, p.name)
+    if (runPlan && !taskNames.has(runPlan)) taskNames.set(runPlan, t('schedule.missingPlan'))
   }
   const count = (f: string) =>
     plans.filter((p) => f === 'all' || f === planStatus(p)).length
@@ -444,11 +510,43 @@ export function SchedulesPage() {
             {menu(plan)}
           </>}
         />
-      ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
+      ) : !history && !plans.length ? (
+        <>
+        <p className="schedule-empty schedule-empty-plans">
+          <HugeiconsIcon icon={Clock01Icon} size={32} aria-hidden="true" />
+          {t('schedule.empty')}
+        </p>
+        <section className="schedule-starters" aria-labelledby="schedule-starters-title">
+          <h2 id="schedule-starters-title">{t('schedule.starters.title')}</h2>
+          <div className="schedule-starter-grid">
+            {recommendations.map(({ key, rule, clock }) => {
+              const name = t('schedule.starters.' + key + '.name')
+              const prompt = t('schedule.starters.' + key + '.prompt')
+              const attachments = key === 'onboarding' ? (['checklist', 'accounts', 'training'] as const).map(id => ({
+                name: t('schedule.starters.onboarding.' + id),
+                uri: 'schedule-sample:' + (i18n.language.startsWith('zh') ? 'zh' : 'en') + '/' + id,
+              })) : undefined
+              return <button key={key} type="button" className="schedule-starter" aria-haspopup="dialog"
+                onClick={() => {
+                  if (attachments && !supportsOnboardingSamples()) { toast(t('schedule.starters.onboarding.outdated')); return }
+                  edit({ ...blankPlan(dateKey(day)), name, prompt, rule, clock, attachments })
+                }}>
+                <small><HugeiconsIcon icon={Clock01Icon} size={14} aria-hidden="true"/>{ruleText(rule, i18n.language, t)} · {clock}</small>
+                <strong>{name}</strong><span className="schedule-starter-prompt">{prompt}</span>
+                {attachments && <span className="schedule-starter-files">
+                  <span>{t('schedule.starters.onboarding.examples')}</span>
+                  {attachments.map(file => <span className="schedule-starter-file" key={file.uri}><FileTypeIcon path={file.name} variant="attachment" size={13}/>{file.name}</span>)}
+                </span>}
+              </button>
+            })}
+          </div>
+        </section>
+        </>
+      ) : weekMode ? (<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
         const params=new URLSearchParams({due:String(e.due)})
         if(e.runId)params.set('run',e.runId)
         void navigate('/schedules/'+encodeURIComponent(e.plan)+'?'+params,{state:{from:back}})
-      }}/>}</>) : history ? (
+      }}/>) : history ? (
         <section className="schedule-list">
           <div className="schedule-history-tools">
             <label className="schedule-search-field" title={t('schedule.searchRuns')}>
@@ -493,8 +591,7 @@ export function SchedulesPage() {
           {matchingPlans.length === 0 && (
             <div className="schedule-empty">
               <HugeiconsIcon icon={Clock01Icon} size={28} />
-              <h2>{t(plans.length ? 'schedule.noMatch' : 'schedule.empty')}</h2>
-              {!plans.length && <p>{t('schedule.emptyHelp')}</p>}
+              <h2>{t('schedule.noMatch')}</h2>
             </div>
           )}
         </section>

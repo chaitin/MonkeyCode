@@ -77,4 +77,8 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
   assert.equal(history().length,2)
   runs[0]!.removable=false; await act(async () => render())
   assert.equal(removeButton(history()[0]!),null)
+  runs=[]; q=new URLSearchParams('tab=runs&plan=deleted-id'); await act(async () => render())
+  assert.equal(document.querySelector('[data-filter="plan"]')?.textContent,'schedule.missingPlan')
+  await act(async () => btn('schedule.resetFilters').click())
+  assert.equal(q.has('plan'),false)
 })
