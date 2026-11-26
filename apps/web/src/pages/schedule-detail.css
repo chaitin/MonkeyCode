@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖计划详情弹窗结构、工作台主题与当前计划标签色。
+ * [OUTPUT]: 提供计划摘要、日期戳、任务指令与附件列表样式。
+ * [POS]: 详情页独立布局；日期戳叠加主题底色并保留当前计划颜色。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .schedule-detail-dialog {
   --sd-tint: var(--plan-tint, #a7b7a1);
   display: flex;
@@ -37,14 +43,15 @@
 .schedule-detail-dialog .sd-next { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .schedule-detail-dialog .sd-date-stamp {
   display: flex; flex: none; flex-direction: column; align-items: stretch;
-  width: 48px; height: 56px; border: 1px solid color-mix(in srgb, var(--sd-tint) 30%, var(--border));
+  width: 48px; height: 56px; border: 1px solid var(--border);
   border-radius: 8px; overflow: hidden; background: var(--background);
   box-shadow: 0 1px 1px color-mix(in srgb, var(--foreground) 4%, transparent);
 }
 .schedule-detail-dialog .sd-date-stamp span {
   flex: none; padding: 3px 0 2px; text-align: center; font-size: 11px; line-height: 1.2; font-weight: var(--weight-demibold);
-  background: color-mix(in srgb, var(--sd-tint) 40%, var(--background));
-  border-bottom: 1px solid color-mix(in srgb, var(--sd-tint) 26%, var(--border));
+  --stamp-overlay: color-mix(in srgb, var(--background) 60%, transparent);
+  background: linear-gradient(var(--stamp-overlay), var(--stamp-overlay)) var(--sd-tint);
+  border-bottom: 1px solid var(--border);
 }
 .schedule-detail-dialog .sd-date-stamp strong { flex: 1; display: grid; place-items: center; font-size: 22px; line-height: 1; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .schedule-detail-dialog .sd-next-text { min-width: 0; }

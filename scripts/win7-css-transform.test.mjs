@@ -2,6 +2,7 @@
  * [INPUT]: 依赖纯颜色求值、主题转换、P1 扫描器与应用中的默认侧栏和用户 Markdown 样式。
  * [OUTPUT]: 验证百分比运算、alpha、主题级联、默认浅色根规则、局部覆盖与继承，以及构建生成的混色能力探测和未知条件的拒绝；滚动条 auto 颜色重置不保留祖先的兼容颜色。用户气泡代码和文件引用（含关闭排版后的引用与悬停）按前景色保留透明度。
  * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
+ * 固定尺寸文本框回归覆盖显式高度、原生高度和未知取值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import test from 'node:test'
@@ -447,6 +448,13 @@ test('滚动条和文本占位色回退保持节点类型与显式颜色透明�
   assert.equal(valuesAt(result.css,'.x::-webkit-scrollbar').width,'6px')
   assert.equal(valuesAt(result.css,'::placeholder').opacity,'.5')
   assert.equal(valuesAt(result.css,'.specific::placeholder').opacity,'1')
+})
+
+test('固定尺寸输入框保留显式高度，未指定高度时恢复原生高度', () => {
+  const { css } = transformWin7Css('.expert textarea{field-sizing:fixed;height:240px}.field-sizing-content{field-sizing:content}')
+  assert.match(css, /\.expert textarea\{--w7-field-height:auto;height:240px\}/)
+  assert.match(css, /\.field-sizing-content\{--w7-field-height:var\(--legacy-field-height, auto\)\}/)
+  assert.throws(() => transformWin7Css('textarea{field-sizing:unknown}'), /Unsupported field sizing/)
 })
 
 test('滚动条 auto 颜色重置不沿用祖先的兼容颜色', () => {

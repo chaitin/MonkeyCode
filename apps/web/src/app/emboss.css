@@ -225,19 +225,19 @@
 }
 
 :root[data-theme='textured-gray'] .sw-page .sw-list-wrap {
-  --card: var(--emboss-surface);
-  --card-foreground: var(--emboss-ink);
-  --muted: var(--emboss-control);
-  --muted-foreground: var(--emboss-ink-soft);
+  --sw-card: var(--emboss-surface);
+  --sw-card-foreground: var(--emboss-ink);
+  --sw-muted: var(--emboss-control);
+  --sw-muted-foreground: var(--emboss-ink-soft);
   --list-edge: var(--border);
   --list-line: var(--border);
   --list-stack: var(--emboss-well);
 }
 
 :root[data-theme='textured-gray'] .sw-page .sw-card-meta[data-plan-color]:not([data-plan-color=none]) {
-  background: var(--card);
+  background: var(--sw-card);
   box-shadow: inset 3px 0 var(--plan-tint), inset 0 -1px var(--list-line);
-  --head-secondary: var(--muted-foreground);
+  --head-secondary: var(--sw-muted-foreground);
 }
 
 :root[data-theme='century-blue'] .session-workspace-shell,

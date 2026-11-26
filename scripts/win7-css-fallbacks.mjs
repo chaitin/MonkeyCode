@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已知应用选择器、P1 分类器和 PostCSS 样式树。
- * [OUTPUT]: 展开构建生成的静态混色能力探测，并安装继承色、滚动条（含 auto 颜色重置）及布局回退；保留外层作用域、顺序与优先级。
+ * [OUTPUT]: 展开静态混色能力探测，安装继承色、滚动条及布局回退。固定尺寸输入框保留作者高度或恢复原生高度。
  * [POS]: 兼容策略边界；用户气泡代码和文件引用按普通或浮雕主题取前景色，文件引用不要求 data-user-markdown，悬停也走同一回退；placeholder 按百分比换算透明度；其余未审查的 currentColor、subgrid 或 lh 使用直接拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -92,8 +92,9 @@ export function applyFallbacks(root, legacyCss) {
       decl.cloneBefore({ prop: '--w7-scrollbar-track', value: track })
       decl.remove()
     } else if (decl.prop === 'field-sizing') {
-      if (decl.value !== 'content') throw new Error(`Unsupported field sizing: ${decl.value}`)
-      decl.remove()
+      if (!['fixed', 'content'].includes(decl.value)) throw new Error(`Unsupported field sizing: ${decl.value}`)
+      decl.prop = '--w7-field-height'
+      decl.value = decl.value === 'fixed' ? 'auto' : 'var(--legacy-field-height, auto)'
     } else if (decl.value === 'subgrid') {
       if (decl.prop !== 'grid-template-columns' || !new Set(['.composer-model-list [data-slot=dropdown-menu-group]', '.composer-menu.composer-model-menu .composer-menu-model-row']).has(selector.replace(/['"]/g, ''))) throw new Error(`subgrid needs a reviewed layout: ${selector}`)
       decl.value = '27px minmax(0,1fr) minmax(40px,56px) minmax(4.5em,max-content)'

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖应用主题变量、图片展示形态和原有状态选择器。
- * [OUTPUT]: 提供 Chromium 108 的继承色边框、状态背景、滚动条、textarea 回退，以及完成后生图不再二次合成。
+ * [OUTPUT]: 提供 Chromium 108 的继承色边框、状态背景、滚动条及低优先级文本框自增高回退，并防止生图重复合成。
  * [POS]: 仅 Win7 构建追加；图片仍继承任意父级颜色，不预先锁成一种主题色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,7 +42,7 @@
 /* -- 标准滚动条颜色由转换器写进可继承变量。 -- */
 *::-webkit-scrollbar-thumb { background: var(--w7-scrollbar-thumb); border-radius: 999px; }
 *::-webkit-scrollbar-track { background: var(--w7-scrollbar-track, transparent); }
-textarea.field-sizing-content { height: var(--legacy-field-height, auto); overflow-y: auto; }
+:where(textarea.field-sizing-content) { height: var(--w7-field-height, var(--legacy-field-height, auto)); overflow-y: auto; }
 
 /* Chromium 108 在 Win7 上会把带滤镜或变换的按钮图片再画一遍。完成后强制去掉这两层。 */
 [data-slot="image-generation"][data-state="complete"] [data-image-media] {

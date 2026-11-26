@@ -1,4 +1,9 @@
-/* 成果默认卡片底色、淡边与轻微投影，悬停由整张卡片统一换底，暗色轻微提亮且无投影，移出后恢复；卡片外框与正文左对齐，底部为页脚留出 12px；局部放大，不影响输入区附件，查看更多入口使用主题常规字重，兼容 Chromium 108。 */
+/*
+ * [INPUT]: 依赖交付成果卡片结构、附件卡片样式、文件分类色与主题色。
+ * [OUTPUT]: 提供对话与工作区的成果卡片、分类图标、悬停反馈与操作菜单样式。
+ * [POS]: 成果列表局部调整通用附件卡片；暗色图标用主题遮罩衬托分类色。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .deliverables { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 12px; min-width: 0; }
 .workspace-deliverables .deliverables-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
 .deliverables-toggle { align-self: flex-start; gap: 4px; padding-inline: 0; color: var(--muted-foreground); font-weight: var(--weight-regular); text-decoration: none; }
@@ -39,7 +44,10 @@
 .deliverables .deliverable-link { align-self: stretch; height: auto; gap: 10px; }
 .deliverables .attachment-card-preview { width: 36px; height: 36px; border: 0; background: transparent; color: var(--color-blue-600, #2563eb); }
 .deliverables .attachment-card-preview > svg { box-sizing: border-box; width: 100%; height: 100%; padding: 6px; border-radius: 10px; background-color: white; }
-.dark .deliverables .attachment-card-preview > svg { background-color: color-mix(in srgb, currentColor 24%, var(--card)); }
+.dark .deliverables .attachment-card-preview > svg {
+  --icon-overlay: color-mix(in srgb, var(--card) 76%, transparent);
+  background: linear-gradient(var(--icon-overlay), var(--icon-overlay)) currentColor;
+}
 .deliverables .deliverable-more { opacity: 1; pointer-events: auto; }
 :root .deliverable-card .deliverable-more.attachment-card-action {
   --more-disc: white;

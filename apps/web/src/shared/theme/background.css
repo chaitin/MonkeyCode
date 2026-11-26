@@ -515,7 +515,7 @@ html[data-custom-background] .sw-page .sw-file::before {
 
 /* 页眉沿用卡面，只叠任务标签色或色条，不再叠一层实底。 */
 html[data-custom-background] .sw-page :is(.sw-card-meta, .sw-folder) {
-  --card: transparent;
+  --sw-card: transparent;
 }
 
 /* 回复里的代码块、提示框和图形块不再盖一块实纸。语法色不改。
