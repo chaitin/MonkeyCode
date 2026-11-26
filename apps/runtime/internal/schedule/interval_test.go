@@ -1,6 +1,8 @@
 package schedule
 
 import (
+	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -75,8 +77,8 @@ func TestIntervalSaveCalendarAndDispatch(t *testing.T) {
 	if len(slots) != 0 {
 		t.Fatal("已删除计划的过去与未来安排都不应显示", slots)
 	}
-	if _, err := db.RunByID(id, r.ID); err != nil {
-		t.Fatal("删除计划不删除记录", err)
+	if _, err := db.RunByID(id, r.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("已删除计划的旧记录不应再能打开", err)
 	}
 	if spec.NextMillis(first.Add(24*time.Hour)) != 0 {
 		t.Fatal("有效期外仍有排期")

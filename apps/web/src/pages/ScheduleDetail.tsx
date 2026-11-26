@@ -41,18 +41,19 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
       className="schedule-detail-dialog"
       data-plan-color={plan?.color || undefined}
       style={labelColorStyle(plan?.color)}
-      showCloseButton={false}
+      showCloseButton={!plan}
+      closeLabel={t('common.close')}
       aria-describedby={undefined}
     >
       <header className="sd-head">
         <div className="sd-ident">
           <div className="sd-kicker"><i aria-hidden="true"/>{t('schedule.title')}</div>
-          <DialogTitle className="sd-title">{plan?.name ?? name ?? t('schedule.loading')}</DialogTitle>
+          <DialogTitle className="sd-title">{plan?.name ?? name ?? t('schedule.missingPlan')}</DialogTitle>
         </div>
         {controls && <div className="sd-actions">{controls}</div>}
       </header>
 
-      <div className="sd-body">
+      {(plan || name) && <div className="sd-body">
         {plan ? <>
           <section className="sd-plan" aria-label={t('schedule.timing')}>
             <div className="sd-plan-top">
@@ -81,8 +82,8 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
             <p>{plan.prompt}</p>
           </section>
           <ScheduleDetailAttachments key={plan.id + ':' + plan.revision} plan={plan}/>
-        </> : <p className="sd-archived">{name ? t('schedule.readOnly') : t('schedule.loading')}</p>}
-      </div>
+        </> : <p className="sd-archived">{t('schedule.readOnly')}</p>}
+      </div>}
     </DialogContent>
   </Dialog>
 }

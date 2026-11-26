@@ -173,8 +173,11 @@ func (a *App) notifySchedule(r schedule.Run, epoch uint64) {
 			if detail := schedule.VerificationDetail(r.Status, r.Detail); detail != "" {
 				notice["detail"] = detail
 			}
+			if r.Session != "" {
+				notice["session"] = r.Session
+			}
 			if r.Status == "completed" {
-				notice["session"], notice["body"] = r.Session, r.NoticeText
+				notice["body"] = r.NoticeText
 			}
 			c.Notify("_monkeyai/schedules/finished", notice)
 		}
@@ -257,6 +260,16 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 			a.log("无法保存运行消息定位：" + e.Error())
 		}
 	})
+	unconfirmed := func(detail string) (string, string) {
+		// 复用的聊天可能只有旧消息；只有本轮回执才能作为通知入口。
+		anchor, e := a.schedules.MessageAnchor(r.ID)
+		if e != nil {
+			a.log("无法读取运行消息定位：" + e.Error())
+		} else if anchor != "" {
+			r.Session = sid
+		}
+		return "unknown", detail
+	}
 	if err != nil {
 		if errors.Is(err, session.ErrScheduledSessionBusy) {
 			return "skipped", "session_busy"
@@ -266,6 +279,7 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 		}
 		var failure *session.ScheduledTurnFailure
 		if errors.As(err, &failure) {
+			r.Session = sid
 			// 未识别的上游原文留在会话里，不把响应体或凭据复制到计划数据库。
 			switch reason := store.EngineErrorReason(failure.Error()); reason {
 			case "engine_cancelled", "engine_timeout", "engine_no_result", "engine_internal", "session_running", "session_missing", "context_overflow", "tool_name_rejected", "upstream_unauthorized", "upstream_rate_limited", "upstream_rejected", "upstream_unavailable":
@@ -274,10 +288,10 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 				return "failed", "engine_reported_failure"
 			}
 		}
-		return "unknown", "turn_unconfirmed"
+		return unconfirmed("turn_unconfirmed")
 	}
 	if result == nil {
-		return "unknown", "missing_receipt"
+		return unconfirmed("missing_receipt")
 	}
 	switch result.TurnStatus {
 	case "idle":
@@ -287,9 +301,10 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 		}
 		return "completed", ""
 	case "interrupted":
+		r.Session = sid
 		return "interrupted", ""
 	default:
-		return "unknown", "turn_unconfirmed"
+		return unconfirmed("turn_unconfirmed")
 	}
 }
 

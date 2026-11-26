@@ -48,4 +48,19 @@ func TestHistoryLimitCountsExecutionsNotAttempts(t *testing.T) {
 	if len(rows) != 2 || rows[0].ID != live {
 		t.Fatal(rows)
 	}
+	other, keep := uuid.NewString(), uuid.NewString()
+	mustOK(t, s.Save(other, 0, testSpec(), true, now))
+	mustOK(t, s.Manual(other, keep, now))
+	mustOK(t, s.Remove(p, 1))
+	rows, err = s.Runs("")
+	mustOK(t, err)
+	if len(rows) != 1 || rows[0].ID != keep {
+		t.Fatal("全局列表应只剩另一个计划的记录", rows)
+	}
+	mustOK(t, s.Finish(live, "completed", ""))
+	rows, err = s.RecentRuns("", true)
+	mustOK(t, err)
+	if len(rows) != 0 {
+		t.Fatal("任务结束后不应重新出现在历史列表", rows)
+	}
 }

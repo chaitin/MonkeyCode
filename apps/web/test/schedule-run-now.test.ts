@@ -63,7 +63,7 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
   assert.equal(routes.length, 2)
 })
 
-test('同名任务的通知打开各自的运行记录，旧版通知仍可查看历史', async t => {
+test('运行通知直接打开已有聊天，没有聊天的通知不提供打开入口', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   t.after(async()=>{await act(async ()=>root.unmount()); dom.close()})
@@ -71,13 +71,16 @@ test('同名任务的通知打开各自的运行记录，旧版通知仍可查�
   type Notice = {id:string;plan?:string;name:string;status:string;session?:string;body?:string}
   const native: {id:string;sessionId:string;body:string}[] = [], bodies:(string|undefined)[] = []
   let emit!: (n:Notice)=>void
+  let account: {id:string; server:{url:string}} | null = {id:'a', server:{url:'s'}}
+  const abnormal = (_title:string, opts:{action?:{onClick:()=>void}}) => { if (opts.action) actions.push(opts.action.onClick) }
   const acp = {onScheduleFinished:(fn:typeof emit)=>{emit=fn;return ()=>{}}}
   const loader = createSourceLoader({
     'react-router':{useNavigate:()=> (url:string)=>routes.push(url)}, 'react-i18next':fakeTranslation(),
-    'sonner':{toast:{success:(title:string, opts:{description?:string;className:string;action:{onClick:()=>void}})=>{
+    '@/entities/account/store':{useAuth:{getState:()=>({account})}},
+    'sonner':{toast:Object.assign(abnormal,{error:abnormal,success:(title:string, opts:{description?:string;className:string;action?:{onClick:()=>void}})=>{
       assert.equal(title,'notifications.success'); assert.equal(opts.className,'session-toast')
-      bodies.push(opts.description); actions.push(opts.action.onClick)
-    }}},
+      bodies.push(opts.description); if (opts.action) actions.push(opts.action.onClick)
+    }})},
     '@/services/host':{host:{showSessionNotification:async (n:typeof native[number])=>{native.push(n);return true}}},
     '@/services/acp':acp,'./ScheduleEditor':{},'./ScheduleWeek':{},'./ScheduleRunActions':{},'@/features/sessions/store':{useSessions:{getState:()=>({notificationScope:{accountId:'a',serverUrl:'s'}})}},
     '@hugeicons/react':{},'@hugeicons/core-free-icons':{},'@monkeyai/ui/components/dropdown-menu':{},'@monkeyai/ui/components/dialog':{},
@@ -93,6 +96,18 @@ test('同名任务的通知打开各自的运行记录，旧版通知仍可查�
   emit({...common,id:'first',plan:'plan-a',session:'chat',body:'该看盘了'}); emit({...common,id:'second',plan:'plan-a'}); emit({...common,id:'third',plan:'plan-b'}); emit({...common,id:'legacy'})
   assert.deepEqual(bodies,Array(4).fill(common.name)); assert.deepEqual(native.map(n=>[n.id,n.sessionId,n.body]),[['first','chat',common.name]])
   assert.deepEqual(routes, [])
-  for(const i of [2,0,1,3]) actions[i]!()
-  assert.deepEqual(routes,['/schedules?tab=runs&plan=plan-b','/schedules?tab=runs&plan=plan-a','/schedules?tab=runs&plan=plan-a','/schedules?tab=runs'])
+  assert.equal(actions.length, 1)
+  actions[0]!()
+  assert.deepEqual(routes,['/sessions/chat'])
+  emit({...common,id:'failed',status:'failed',session:'failed-chat'})
+  emit({...common,id:'interrupted',status:'interrupted',session:'stopped-chat'})
+  emit({...common,id:'before-chat',status:'failed'})
+  assert.equal(actions.length,3)
+  for (const open of actions.slice(1)) open()
+  assert.deepEqual(routes.slice(1),['/sessions/failed-chat','/sessions/stopped-chat'])
+  for (const changed of [{id:'b',server:{url:'s'}}, {id:'a',server:{url:'other'}}, null]) {
+    account = changed
+    actions[0]!()
+    assert.equal(routes.length,3,'切换账号、服务器或退出登录后旧通知不能打开聊天')
+  }
 })

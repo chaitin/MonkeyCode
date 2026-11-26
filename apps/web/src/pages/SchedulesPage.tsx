@@ -48,6 +48,7 @@ import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, suppo
 import { SchedulePlanCard } from './SchedulePlanCard'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
 import { useSessions } from '@/features/sessions/store'
+import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import './schedules.css'
 
@@ -65,7 +66,7 @@ export function ScheduleNotifications() {
           : status === 'failed' ? t('notifications.error') : t('schedule.' + status)
         const scope = n.session && useSessions.getState().notificationScope
         if (scope && n.session) {
-          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:status === 'failed' ? 'error' : 'success', title, body:n.name}).catch(() => {})
+          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:status === 'completed' ? 'success' : 'error', title, body:n.name}).catch(() => {})
         }
         const show = status === 'completed' ? toast.success : status === 'failed' ? toast.error : toast
         show(
@@ -75,12 +76,15 @@ export function ScheduleNotifications() {
             description: status === 'failed' ? <span className="session-toast-session" title={n.name}>{n.name}</span> : n.name,
             duration: status === 'failed' ? 8000 : 4000,
             closeButton: true,
-            action: {
+            action: n.session && scope ? {
               label: t('schedule.open'),
-              onClick: () => { void navigate(n.plan && n.id
-                ? '/schedules?tab=runs&plan=' + encodeURIComponent(n.plan)
-                : '/schedules?tab=runs') },
-            },
+              onClick: () => {
+                const account = useAuth.getState().account
+                if (account?.id === scope.accountId && account.server.url === scope.serverUrl) {
+                  void navigate('/sessions/' + encodeURIComponent(n.session!))
+                }
+              },
+            } : undefined,
           },
         )
       }),
@@ -383,9 +387,9 @@ export function SchedulesPage() {
     && r.name.toLocaleLowerCase().includes(needle)) : []
   const taskNames = new Map<string,string>()
   if (history) {
-    if (runPlan) taskNames.set(runPlan, runPlan)
-    for (const r of runs) if (!taskNames.has(r.plan) || taskNames.get(r.plan) === r.plan) taskNames.set(r.plan, r.name)
+    for (const r of runs) if (!taskNames.has(r.plan)) taskNames.set(r.plan, r.name)
     for (const p of plans) taskNames.set(p.id, p.name)
+    if (runPlan && !taskNames.has(runPlan)) taskNames.set(runPlan, t('schedule.missingPlan'))
   }
   const count = (f: string) =>
     plans.filter((p) => f === 'all' || f === planStatus(p)).length
