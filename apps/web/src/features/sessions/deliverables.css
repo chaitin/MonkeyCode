@@ -24,6 +24,7 @@
 .deliverable { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .deliverable-card.attachment-card:hover { border-color: transparent; background: color-mix(in srgb, var(--foreground) 4%, var(--background)); box-shadow: none; }
 .dark .deliverable-card.attachment-card:hover { background: color-mix(in srgb, var(--foreground) 7%, var(--card)); }
+:root[data-theme='textured-gray'] .deliverable-card:hover { background-color: color-mix(in srgb, var(--foreground) 18%, var(--card)); }
 .deliverable-link { justify-content: flex-start; cursor: pointer; }
 .deliverable-link:disabled { cursor: default; opacity: .5; }
 .deliverable-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -52,6 +53,7 @@
   transition-property: color;
 }
 :root.dark .deliverable-card .deliverable-more.attachment-card-action { --more-disc: color-mix(in srgb, var(--foreground) 22%, var(--card)); }
+:root[data-theme='textured-gray'] .deliverable-card:hover .deliverable-more.attachment-card-action { --more-disc: color-mix(in srgb, var(--foreground) 33%, var(--card)); }
 :root .deliverable-card .deliverable-more.attachment-card-action:is(:hover, :focus-visible, [aria-expanded='true']) {
   /* 只缩放圆点与底色，不移动 28px 点击区或菜单锚点。 */
   --emboss-hover: transparent;
