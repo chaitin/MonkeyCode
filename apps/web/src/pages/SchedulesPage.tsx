@@ -96,9 +96,10 @@ function HistoryTaskName({ name, option, label }: { name: string; option?: strin
     const el = text.current
     setShow(Boolean(open && el && el.scrollWidth > el.clientWidth))
   }}>
-    {option === undefined ? <TooltipTrigger render={<SelectTrigger size="sm" className="history-select" data-filter="plan" aria-label={label} indicator={<ScheduleChevron/>}/> }>
+    {/* 提示与下拉控件共用一个元素，保留下拉控件的主题标记。 */}
+    {option === undefined ? <TooltipTrigger data-slot="select-trigger" render={<SelectTrigger size="sm" className="history-select" data-filter="plan" aria-label={label} indicator={<ScheduleChevron/>}/> }>
       <SelectValue>{caption}</SelectValue>
-    </TooltipTrigger> : <TooltipTrigger render={<SelectItem value={option} className="history-task-option"/>}>{caption}</TooltipTrigger>}
+    </TooltipTrigger> : <TooltipTrigger data-slot="select-item" render={<SelectItem value={option} className="history-task-option"/>}>{caption}</TooltipTrigger>}
     <TooltipContent side={option === undefined ? 'top' : 'right'} className="whitespace-normal break-words">{name}</TooltipContent>
   </Tooltip>
 }
