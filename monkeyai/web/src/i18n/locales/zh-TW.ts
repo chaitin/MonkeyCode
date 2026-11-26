@@ -128,7 +128,28 @@ export const zhTW = {
     selectedUsers: "已選 {{count}} 位成員",
     selectedBoth: "已選 {{groups}} 個群組、{{users}} 位成員",
   },
+  billingUi: {
+    entries: "積分流水",
+    pending: "待處理與對帳",
+    entryTime: "入帳時間",
+    creditDelta: "積分變動",
+    balance: "剩餘積分",
+    callTime: "呼叫時間",
+    reason: "原因",
+    reservedCredits: "預留積分",
+  },
+  importUi: {
+    status: "狀態",
+  },
+  conversationUi: {
+    user: "使用者",
+  },
   common: {
+    exportDone: "已匯出 {{rows}} 筆記錄",
+    exportLimited: "僅匯出前 {{rows}} 筆記錄，請縮小篩選範圍後再匯出",
+    exportEmpty: "目前篩選條件下沒有可匯出的記錄",
+    exportFailed: "匯出失敗",
+    export: "匯出",
     breadcrumb: "麵包屑導覽",
     close: "關閉",
     more: "更多",

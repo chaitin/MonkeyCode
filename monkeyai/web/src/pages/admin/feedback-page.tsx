@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useTableQuery } from "@/hooks/use-table-query"
 import { useAuth } from "@/hooks/use-auth"
 import { useTranslation } from "react-i18next"
+import { TableExportButton } from "@/components/table-export-button"
 import { TablePagination } from "@/components/table-pagination"
 import { TableLoading } from "@/components/table-loading"
 import { TABLE_DATE_TIME_OPTIONS } from "@/lib/date-time"
@@ -463,6 +464,18 @@ export function FeedbackPage() {
               />
               {t("pages.operationLogs.filters.search")}
             </Button>
+            <TableExportButton<Feedback>
+              path={path}
+              name={t("pages.feedback.title")}
+              columns={[
+                [t("pages.feedback.columns.time"), item => formatter.format(new Date(item.created_at))],
+                [t("pages.feedback.columns.user"), item => item.user_name || item.user_id],
+                [t("pages.feedback.columns.category"), item => t(`pages.feedback.categories.${item.category}`)],
+                [t("pages.feedback.columns.content"), item => item.content],
+                [t("pages.feedback.columns.rating"), item => item.rating],
+                [t("pages.feedback.columns.state"), item => t(`pages.feedback.states.${item.state}`)],
+              ]}
+            />
           </form>
           <div className="min-h-0 flex-1 overflow-auto [&_[data-slot=table-container]]:h-full">
             <Table

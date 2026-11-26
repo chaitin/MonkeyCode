@@ -133,7 +133,28 @@ export const koKR = {
     selectedUsers: "멤버 {{count}}명 선택됨",
     selectedBoth: "선택한 그룹: {{groups}}개 · 멤버: {{users}}명",
   },
+  billingUi: {
+    entries: "크레딧 내역",
+    pending: "대기 및 대사",
+    entryTime: "기장 시간",
+    creditDelta: "크레딧 변동",
+    balance: "잔여 크레딧",
+    callTime: "호출 시간",
+    reason: "사유",
+    reservedCredits: "예약 크레딧",
+  },
+  importUi: {
+    status: "상태",
+  },
+  conversationUi: {
+    user: "사용자",
+  },
   common: {
+    exportDone: "{{rows}}개 행을 내보냈습니다",
+    exportLimited: "처음 {{rows}}개 행만 내보냈습니다. 필터 범위를 좁혀 주세요.",
+    exportEmpty: "필터 조건에 맞는 내보낼 기록이 없습니다",
+    exportFailed: "내보내기에 실패했습니다",
+    export: "내보내기",
     breadcrumb: "이동 경로",
     close: "닫기",
     more: "더 보기",

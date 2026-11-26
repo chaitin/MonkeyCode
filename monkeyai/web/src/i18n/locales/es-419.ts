@@ -138,7 +138,28 @@ export const es419 = {
     selectedUsers: "Miembros seleccionados: {{count}}",
     selectedBoth: "Grupos seleccionados: {{groups}} · miembros: {{users}}",
   },
+  billingUi: {
+    entries: "Movimientos",
+    pending: "Pendientes y conciliación",
+    entryTime: "Fecha contable",
+    creditDelta: "Cambio de créditos",
+    balance: "Créditos restantes",
+    callTime: "Fecha de llamada",
+    reason: "Motivo",
+    reservedCredits: "Créditos reservados",
+  },
+  importUi: {
+    status: "Estado",
+  },
+  conversationUi: {
+    user: "Usuario",
+  },
   common: {
+    exportDone: "Filas exportadas: {{rows}}",
+    exportLimited: "Solo se exportaron las primeras {{rows}} filas. Ajusta los filtros para limitar los resultados.",
+    exportEmpty: "No hay registros que coincidan para exportar",
+    exportFailed: "No se pudo exportar",
+    export: "Exportar",
     breadcrumb: "Ruta de navegación",
     close: "Cerrar",
     more: "Más",

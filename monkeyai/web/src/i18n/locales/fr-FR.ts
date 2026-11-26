@@ -145,7 +145,28 @@ export const frFR = {
     selectedUsers: "Membres sélectionnés : {{count}}",
     selectedBoth: "Groupes sélectionnés : {{groups}} · membres : {{users}}",
   },
+  billingUi: {
+    entries: "Mouvements",
+    pending: "En attente et rapprochement",
+    entryTime: "Date comptable",
+    creditDelta: "Variation",
+    balance: "Crédits restants",
+    callTime: "Date d’appel",
+    reason: "Motif",
+    reservedCredits: "Crédits réservés",
+  },
+  importUi: {
+    status: "État",
+  },
+  conversationUi: {
+    user: "Utilisateur",
+  },
   common: {
+    exportDone: "Lignes exportées : {{rows}}",
+    exportLimited: "Seules les {{rows}} premières lignes ont été exportées. Affinez les filtres.",
+    exportEmpty: "Aucun enregistrement à exporter pour ces filtres",
+    exportFailed: "Échec de l’export",
+    export: "Exporter",
     breadcrumb: "Fil d’Ariane",
     close: "Fermer",
     more: "Plus",

@@ -4,7 +4,17 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/web"
 )
+
+func TablePageParams(r *http.Request) (int, int, error) {
+	page, size, err := web.TablePageParams(r)
+	if err != nil {
+		return 0, 0, Invalid(err.Error())
+	}
+	return page, size, nil
+}
 
 func PageParams(r *http.Request) (page, size int, err error) {
 	return PageParamsWithLimit(r, 100)

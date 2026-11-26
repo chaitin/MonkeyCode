@@ -496,7 +496,7 @@ func TestEmptyAndInvalid(t *testing.T) {
 	if out["p95_response_time"] != nil || out["model_success_rate"] != nil {
 		t.Fatalf("空样本不能产生百分比或时延: %v", out)
 	}
-	for _, path := range []string{"/statistics/models/overview?range=invalid", "/statistics/realtime?range=8d", "/statistics/history?page=0", "/statistics/history?page_size=501", "/statistics/history?from=bad", "/statistics/history?from=2026-09-09T00:00:00Z&until=2026-09-08T00:00:00Z"} {
+	for _, path := range []string{"/statistics/models/overview?range=invalid", "/statistics/realtime?range=8d", "/statistics/history?page=0", "/statistics/history?page_size=5001", "/statistics/history?from=bad", "/statistics/history?from=2026-09-09T00:00:00Z&until=2026-09-08T00:00:00Z"} {
 		request(t, s, path, 400)
 	}
 }

@@ -142,7 +142,28 @@ export const ruRU = {
     selectedUsers: "Выбрано участников: {{count}}",
     selectedBoth: "Выбрано групп: {{groups}} · участников: {{users}}",
   },
+  billingUi: {
+    entries: "Операции с баллами",
+    pending: "Ожидание и сверка",
+    entryTime: "Дата проводки",
+    creditDelta: "Изменение баллов",
+    balance: "Остаток баллов",
+    callTime: "Время вызова",
+    reason: "Причина",
+    reservedCredits: "Резерв баллов",
+  },
+  importUi: {
+    status: "Статус",
+  },
+  conversationUi: {
+    user: "Пользователь",
+  },
   common: {
+    exportDone: "Экспортировано строк: {{rows}}",
+    exportLimited: "Экспортированы только первые {{rows}} строк. Уточните фильтры.",
+    exportEmpty: "Нет подходящих записей для экспорта",
+    exportFailed: "Не удалось экспортировать данные",
+    export: "Экспорт",
     breadcrumb: "Навигационная цепочка",
     close: "Закрыть",
     more: "Ещё",

@@ -758,7 +758,28 @@ export const enUS = {
     selectedUsers: "{{count}} users selected",
     selectedBoth: "Selected groups: {{groups}} · users: {{users}}",
   },
+  billingUi: {
+    entries: "Credit ledger",
+    pending: "Pending & reconciliation",
+    entryTime: "Posted at",
+    creditDelta: "Credit change",
+    balance: "Credits left",
+    callTime: "Called at",
+    reason: "Reason",
+    reservedCredits: "Reserved credits",
+  },
+  importUi: {
+    status: "Status",
+  },
+  conversationUi: {
+    user: "User",
+  },
   common: {
+    exportDone: "Rows exported: {{rows}}",
+    exportLimited: "Only the first {{rows}} rows were exported. Narrow your filters to export more specific results.",
+    exportEmpty: "No matching records to export",
+    exportFailed: "Export failed",
+    export: "Export",
     breadcrumb: "Breadcrumb",
     close: "Close",
     more: "More",

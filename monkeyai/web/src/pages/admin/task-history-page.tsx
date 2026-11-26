@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { FilterHorizontalIcon, Search02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
+import { TableExportButton } from "@/components/table-export-button"
 import { TablePagination } from "@/components/table-pagination"
 import { TableLoading } from "@/components/table-loading"
 import { TableLoadError } from "@/components/table-load-error"
@@ -134,8 +135,9 @@ export function TaskHistoryPage() {
   if (filters.user_id) query.set("user_id", filters.user_id)
   if (filters.from) query.set("from", filters.from)
   if (filters.until) query.set("until", filters.until)
+  const path = `/api/admin/v1/statistics/history?${query}`
   const request = useStatistics<TaskHistory>(
-    `/api/admin/v1/statistics/history?${query}`,
+    path,
     0,
     { retryAction: false }
   )
@@ -347,6 +349,17 @@ export function TaskHistoryPage() {
                   {t("pages.taskHistory.filters.search")}
                 </Button>
               </Field>
+              <TableExportButton<TaskHistoryEntry>
+                path={path}
+                name={t("pages.taskHistory.title")}
+                columns={[
+                  [t("pages.taskHistory.columns.startedAt"), task => dateFormatter.format(new Date(task.started_at))],
+                  [t("pages.taskHistory.columns.user"), task => task.user_name],
+                  [t("pages.taskHistory.columns.task"), task => task.title],
+                  [t("pages.taskHistory.columns.conversationCount"), task => task.turn_count],
+                  [t("pages.taskHistory.columns.lastActiveAt"), task => dateFormatter.format(new Date(task.last_active_at))],
+                ]}
+              />
             </FieldGroup>
           </form>
           <ScrollArea

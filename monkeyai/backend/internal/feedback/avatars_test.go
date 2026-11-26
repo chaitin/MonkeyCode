@@ -145,7 +145,7 @@ func TestAdminListUserAvatars(t *testing.T) {
 			}
 		}
 		w := httptest.NewRecorder()
-		router.ServeHTTP(w, httptest.NewRequest("GET", "/feedback?page_size=501", nil))
+		router.ServeHTTP(w, httptest.NewRequest("GET", "/feedback?page_size=5001", nil))
 		if w.Code != 400 {
 			t.Fatalf("应拒绝超出上限: %d", w.Code)
 		}

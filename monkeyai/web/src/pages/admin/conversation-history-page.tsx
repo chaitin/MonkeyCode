@@ -6,6 +6,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
+import { TableExportButton } from "@/components/table-export-button"
 import { TablePagination } from "@/components/table-pagination"
 import { TableLoading } from "@/components/table-loading"
 import { TableLoadError } from "@/components/table-load-error"
@@ -243,8 +244,9 @@ export function ConversationHistoryPage() {
     page,
     pageSize
   )
+  const path = `/api/admin/v1/statistics/conversations?${query}`
   const request = useStatistics<ConversationPage>(
-    `/api/admin/v1/statistics/conversations?${query}`,
+    path,
     0,
     { retryAction: false }
   )
@@ -304,6 +306,22 @@ export function ConversationHistoryPage() {
     { key: "content", label: copy.keyword },
     { key: "dateRange", label: copy.dateRange },
   ]
+
+  function exportCell(entry: Conversation, column: ConversationColumn) {
+    switch (column) {
+      case "time": return formatter.format(new Date(entry.started_at))
+      case "user": return entry.user_name
+      case "task": return entry.task_title
+      case "turn": return entry.turn_index
+      case "duration": return copy.seconds(numberFormatter.format(entry.duration_seconds))
+      case "inputTokens": return entry.input_tokens
+      case "outputTokens": return entry.output_tokens
+      case "result": return copy.results[conversationResult(entry.outcome)]
+      case "content": return entry.input_text_truncated
+        ? entry.input_text + "\n" + t("pages.sessionReporting.detail.textTruncated")
+        : entry.input_text
+    }
+  }
 
   function renderCell(entry: Conversation, column: ConversationColumn) {
     switch (column) {
@@ -515,36 +533,41 @@ export function ConversationHistoryPage() {
               />
               {copy.search}
             </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button type="button" variant="outline" className="ms-auto" />
-                }
-              >
-                {t("pages.sessionReporting.clients.selectColumns")}
-              </DropdownMenuTrigger>
-              <DropdownMenuOptionsContent align="end" className="max-h-80">
-                <DropdownMenuGroup>
-                  {columns.map((column) => (
-                    <DropdownMenuCheckboxItem
-                      key={column}
-                      checked={visibleColumns.has(column)}
-                      onCheckedChange={(checked) =>
-                        setVisibleColumns((current) => {
-                          if (!checked && current.size === 1) return current
-                          const next = new Set(current)
-                          if (checked) next.add(column)
-                          else next.delete(column)
-                          return next
-                        })
-                      }
-                    >
-                      {copy[column]}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuOptionsContent>
-            </DropdownMenu>
+            <div className="ms-auto flex items-center gap-2">
+              <TableExportButton<Conversation>
+                path={path}
+                name={t("pages.conversationHistory.title")}
+                columns={displayedColumns.map(column => [copy[column], entry => exportCell(entry, column)])}
+              />
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button type="button" variant="outline" />}
+                >
+                  {t("pages.sessionReporting.clients.selectColumns")}
+                </DropdownMenuTrigger>
+                <DropdownMenuOptionsContent align="end" className="max-h-80">
+                  <DropdownMenuGroup>
+                    {columns.map((column) => (
+                      <DropdownMenuCheckboxItem
+                        key={column}
+                        checked={visibleColumns.has(column)}
+                        onCheckedChange={(checked) =>
+                          setVisibleColumns((current) => {
+                            if (!checked && current.size === 1) return current
+                            const next = new Set(current)
+                            if (checked) next.add(column)
+                            else next.delete(column)
+                            return next
+                          })
+                        }
+                      >
+                        {copy[column]}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuOptionsContent>
+              </DropdownMenu>
+            </div>
           </form>
           <ScrollArea
             horizontal

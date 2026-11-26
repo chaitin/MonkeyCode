@@ -713,7 +713,28 @@ export const zhCN = {
     selectedUsers: "已选 {{count}} 位成员",
     selectedBoth: "已选 {{groups}} 个分组、{{users}} 位成员",
   },
+  billingUi: {
+    entries: "积分流水",
+    pending: "待处理与对账",
+    entryTime: "入账时间",
+    creditDelta: "积分变动",
+    balance: "剩余积分",
+    callTime: "调用时间",
+    reason: "原因",
+    reservedCredits: "预留积分",
+  },
+  importUi: {
+    status: "状态",
+  },
+  conversationUi: {
+    user: "用户",
+  },
   common: {
+    exportDone: "已导出 {{rows}} 条记录",
+    exportLimited: "仅导出前 {{rows}} 条记录，可缩小筛选范围后再导出",
+    exportEmpty: "当前筛选条件下没有可导出的记录",
+    exportFailed: "导出失败",
+    export: "导出",
     breadcrumb: "面包屑导航",
     close: "关闭",
     more: "更多",

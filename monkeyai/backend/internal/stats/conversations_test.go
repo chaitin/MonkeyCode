@@ -30,7 +30,7 @@ func TestConversationFilters(t *testing.T) {
 		t.Fatal("应正确解析带时区时间")
 	}
 	for _, query := range []string{
-		"page=0", "page=-1", "page=x", "page=1000001", "page_size=0", "page_size=501",
+		"page=0", "page=-1", "page=x", "page=1000001", "page_size=0", "page_size=5001",
 		"task_id=bad", "from=bad", "until=2026-09-09T00:00:00",
 		"from=2026-09-09T00:00:00Z&until=2026-09-08T00:00:00Z",
 		"from=2026-09-08T00:00:00Z&until=2026-09-08T00:00:00Z",

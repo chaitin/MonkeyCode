@@ -76,7 +76,7 @@ func TestClientIP(t *testing.T) {
 }
 
 func TestFilters(t *testing.T) {
-	for _, query := range []string{"page=0", "page=-1", "page=1000001", "page=x", "page_size=501", "page_size=0", "category=unknown", "result=unknown", "since=x", "until=", "since=2026-09-08T00:00:00Z&until=2026-09-07T00:00:00Z", "params=%00", "actor=" + strings.Repeat("a", 513)} {
+	for _, query := range []string{"page=0", "page=-1", "page=1000001", "page=x", "page_size=5001", "page_size=0", "category=unknown", "result=unknown", "since=x", "until=", "since=2026-09-08T00:00:00Z&until=2026-09-07T00:00:00Z", "params=%00", "actor=" + strings.Repeat("a", 513)} {
 		if _, _, err := filters(httptest.NewRequest("GET", "/?"+query, nil)); err == nil {
 			t.Errorf("未拒绝 %s", query)
 		}

@@ -138,7 +138,28 @@ export const jaJP = {
     selectedUsers: "{{count}}人を選択済み",
     selectedBoth: "選択済み：{{groups}}グループ、{{users}}人",
   },
+  billingUi: {
+    entries: "ポイント明細",
+    pending: "保留・照合",
+    entryTime: "計上日時",
+    creditDelta: "ポイント増減",
+    balance: "残りポイント",
+    callTime: "呼出日時",
+    reason: "理由",
+    reservedCredits: "確保ポイント",
+  },
+  importUi: {
+    status: "状態",
+  },
+  conversationUi: {
+    user: "ユーザー",
+  },
   common: {
+    exportDone: "{{rows}} 件をエクスポートしました",
+    exportLimited: "先頭の {{rows}} 件のみエクスポートしました。条件を絞り込んでください。",
+    exportEmpty: "条件に一致するエクスポート対象がありません",
+    exportFailed: "エクスポートに失敗しました",
+    export: "エクスポート",
     breadcrumb: "パンくずリスト",
     close: "閉じる",
     more: "その他",

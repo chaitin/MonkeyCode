@@ -6,6 +6,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
+import { TableExportButton } from "@/components/table-export-button"
 import { TablePagination } from "@/components/table-pagination"
 import { TableLoading } from "@/components/table-loading"
 import { TableLoadError } from "@/components/table-load-error"
@@ -485,6 +486,17 @@ export function OperationLogsPage() {
                 {t("audit.invalidRange")}
               </p>
             )}
+            <TableExportButton<AuditLog>
+              path={path}
+              name={t("pages.operationLogs.title")}
+              columns={[
+                [t("pages.operationLogs.columns.time"), log => dateFormatter.format(new Date(log.occurred_at))],
+                [t("pages.operationLogs.columns.operator"), log => log.actor_name],
+                [t("pages.operationLogs.columns.result"), log => resultLabel(log.result)],
+                [t("pages.operationLogs.columns.action"), actionLabel],
+                [t("pages.operationLogs.columns.ipAddress"), log => log.source_ip],
+              ]}
+            />
           </form>
           <ScrollArea
             horizontal

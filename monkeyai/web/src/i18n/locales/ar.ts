@@ -133,7 +133,28 @@ export const ar = {
     selectedUsers: "الأعضاء المحددون: {{count}}",
     selectedBoth: "المجموعات المحددة: {{groups}} · الأعضاء: {{users}}",
   },
+  billingUi: {
+    entries: "حركة الرصيد",
+    pending: "المعلق والتسوية",
+    entryTime: "وقت القيد",
+    creditDelta: "تغير الرصيد",
+    balance: "الرصيد المتبقي",
+    callTime: "وقت الاستدعاء",
+    reason: "السبب",
+    reservedCredits: "الرصيد المحجوز",
+  },
+  importUi: {
+    status: "الحالة",
+  },
+  conversationUi: {
+    user: "المستخدم",
+  },
   common: {
+    exportDone: "عدد الصفوف المُصدَّرة: {{rows}}",
+    exportLimited: "تم تصدير أول {{rows}} صف فقط. ضيّق نطاق عوامل التصفية.",
+    exportEmpty: "لا توجد سجلات مطابقة للتصدير",
+    exportFailed: "تعذّر التصدير",
+    export: "تصدير",
     breadcrumb: "مسار التنقل",
     close: "إغلاق",
     more: "المزيد",

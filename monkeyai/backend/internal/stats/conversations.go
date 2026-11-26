@@ -6,7 +6,6 @@ import (
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/memberscope"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -74,24 +73,10 @@ func parseConversationFilter(r *http.Request) (conversationFilter, error) {
 	if f.params.FromTime != nil && f.params.UntilTime != nil && !f.params.FromTime.Before(*f.params.UntilTime) {
 		return f, resource.Invalid("结束时间必须晚于开始时间")
 	}
-	for _, field := range []struct {
-		name, message string
-		target        *int
-		maximum       int
-	}{
-		{"page", "page 必须为 1 至 1000000", &f.page, 1_000_000},
-		{"page_size", "page_size 必须为 1 至 500", &f.size, 500},
-	} {
-		if value := q.Get(field.name); value != "" {
-			n, err := strconv.Atoi(value)
-			if err != nil || n < 1 || n > field.maximum {
-				if err != nil {
-					slog.WarnContext(r.Context(), "操作失败", "module", "stats", "operation", "parseConversationFilter", "error", err)
-				}
-				return f, resource.Invalid(field.message)
-			}
-			*field.target = n
-		}
+	var err error
+	f.page, f.size, err = resource.TablePageParams(r)
+	if err != nil {
+		return f, err
 	}
 	return f, nil
 }

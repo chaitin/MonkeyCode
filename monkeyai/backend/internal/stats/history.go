@@ -5,7 +5,6 @@ import (
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/memberscope"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -46,19 +45,10 @@ func (s *Service) history(w http.ResponseWriter, r *http.Request, scope membersc
 		resource.Fail(r.Context(), w, resource.Invalid("结束时间必须晚于开始时间"))
 		return
 	}
-	page, size := 1, 20
-	for key, target := range map[string]*int{"page": &page, "page_size": &size} {
-		if value := q.Get(key); value != "" {
-			n, err := strconv.Atoi(value)
-			if err != nil || n < 1 || n > 1_000_000 || (key == "page_size" && n > 500) {
-				if err != nil {
-					slog.WarnContext(r.Context(), "操作失败", "module", "stats", "operation", "history", "error", err)
-				}
-				resource.Fail(r.Context(), w, resource.Invalid("分页参数无效"))
-				return
-			}
-			*target = n
-		}
+	page, size, err := resource.TablePageParams(r)
+	if err != nil {
+		resource.Fail(r.Context(), w, err)
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()

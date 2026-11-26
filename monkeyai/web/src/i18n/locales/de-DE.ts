@@ -143,7 +143,28 @@ export const deDE = {
     selectedUsers: "{{count}} Mitglieder ausgewählt",
     selectedBoth: "Ausgewählte Gruppen: {{groups}} · Mitglieder: {{users}}",
   },
+  billingUi: {
+    entries: "Credit-Buchungen",
+    pending: "Offen & Abgleich",
+    entryTime: "Buchungszeit",
+    creditDelta: "Credit-Änderung",
+    balance: "Restguthaben",
+    callTime: "Aufrufzeit",
+    reason: "Grund",
+    reservedCredits: "Reservierte Credits",
+  },
+  importUi: {
+    status: "Status",
+  },
+  conversationUi: {
+    user: "Nutzer",
+  },
   common: {
+    exportDone: "Exportierte Zeilen: {{rows}}",
+    exportLimited: "Nur die ersten {{rows}} Zeilen wurden exportiert. Grenzen Sie die Filter weiter ein.",
+    exportEmpty: "Keine passenden Datensätze zum Exportieren",
+    exportFailed: "Export fehlgeschlagen",
+    export: "Exportieren",
     breadcrumb: "Brotkrümelnavigation",
     close: "Schließen",
     more: "Mehr",

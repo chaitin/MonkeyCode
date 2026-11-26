@@ -8,6 +8,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useAuth } from "@/hooks/use-auth"
 import { useTranslation } from "react-i18next"
+import { TableExportButton } from "@/components/table-export-button"
 import { TablePagination } from "@/components/table-pagination"
 import { TableLoading } from "@/components/table-loading"
 import { TableLoadError } from "@/components/table-load-error"
@@ -208,6 +209,8 @@ export function BillingDetailsPage() {
     })
   }
   const query = billingRequestQuery(params, page, pageSize)
+  const listPath = `/api/admin/v1/billing/${view === "entries" ? "entries" : "reconciliation"}?${query}`
+  const exportDate = useMemo(() => new Intl.DateTimeFormat(i18n.language, { ...TABLE_DATE_TIME_OPTIONS, timeZone: "Asia/Shanghai" }), [i18n.language])
   useEffect(() => {
     let cancelled = false
     const isSearch = searchRefreshRef.current === refresh
@@ -218,12 +221,12 @@ export function BillingDetailsPage() {
     }
     const request =
       view === "entries"
-        ? api<Entries>(`/api/admin/v1/billing/entries?${query}`, {
+        ? api<Entries>(listPath, {
             signal: controller.signal,
           }).then((list) => {
             if (!cancelled) setEntries(list)
           })
-        : api<Pending>(`/api/admin/v1/billing/reconciliation?${query}`, {
+        : api<Pending>(listPath, {
             signal: controller.signal,
           }).then((set) => {
             if (!cancelled) setPending(set)
@@ -256,7 +259,7 @@ export function BillingDetailsPage() {
       cancelled = true
       controller.abort()
     }
-  }, [query, view, refresh, showToast, t])
+  }, [listPath, view, refresh, showToast, t])
   const navigate = (change: Record<string, string>) => {
     const next = new URLSearchParams(params)
     Object.entries(change).forEach(([key, value]) =>
@@ -554,6 +557,18 @@ export function BillingDetailsPage() {
                   />
                   {t("pages.billingDetails.filters.search")}
                 </Button>
+                <TableExportButton<Entry>
+                  path={listPath}
+                  name={t("billingUi.entries")}
+                  columns={[
+                    [t("billingUi.entryTime"), e => exportDate.format(new Date(e.occurred_at))],
+                    [t("conversationUi.user"), e => e.user_name],
+                    [t("pages.billingDetails.columns.category"), e => `${entryLabel(e.entry_type)} - ${categoryLabel(e.category)}`],
+                    [t("pages.billingDetails.columns.content"), e => e.item_name],
+                    [t("billingUi.creditDelta"), e => e.credit_delta],
+                    [t("billingUi.balance"), e => e.balance_after],
+                  ]}
+                />
               </form>
               <ScrollArea
                 horizontal
@@ -661,10 +676,24 @@ export function BillingDetailsPage() {
           value="pending"
           className="flex min-h-0 flex-1 flex-col gap-4"
         >
-          <p className="text-sm text-muted-foreground">
-            系统会自动重试扣费确认，并对带上游响应 ID 的 Responses
-            异常查询真实用量；不会重新执行模型调用，证据不足时仍需人工核查。百智云历史余额以钱包侧记录为准。
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm text-muted-foreground">
+              系统会自动重试扣费确认，并对带上游响应 ID 的 Responses
+              异常查询真实用量；不会重新执行模型调用，证据不足时仍需人工核查。百智云历史余额以钱包侧记录为准。
+            </p>
+            <TableExportButton<Transaction>
+              path={listPath}
+              name={t("billingUi.pending")}
+              columns={[
+                [t("billingUi.callTime"), tx => exportDate.format(new Date(tx.started_at))],
+                [t("conversationUi.user"), tx => tx.user_name],
+                [t("pages.billingDetails.columns.content"), tx => tx.item_name],
+                [t("importUi.status"), tx => t(stateNames[tx.status] ?? tx.status)],
+                [t("billingUi.reason"), tx => tx.error_code],
+                [t("billingUi.reservedCredits"), tx => tx.reserve],
+              ]}
+            />
+          </div>
           {!!pending?.differences.length && (
             <div
               className="rounded-lg border border-destructive/30 p-4"

@@ -74,7 +74,11 @@ func (s *Service) entries(w http.ResponseWriter, r *http.Request, scope membersc
 		from, until := defaultEntryRange(s.now())
 		filter.FromTime, filter.UntilTime = &from, &until
 	}
-	page, size := pageParams(r, 500)
+	page, size, err := resource.TablePageParams(r)
+	if err != nil {
+		resource.Fail(r.Context(), w, err)
+		return
+	}
 	userID, err := entryUserID(r.URL.Query().Get("user_id"))
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
@@ -212,7 +216,11 @@ func (s *Service) transaction(w http.ResponseWriter, r *http.Request) {
 	resource.JSON(r.Context(), w, 200, out)
 }
 func (s *Service) reconciliation(w http.ResponseWriter, r *http.Request) {
-	page, size := pageParams(r, 500)
+	page, size, err := resource.TablePageParams(r)
+	if err != nil {
+		resource.Fail(r.Context(), w, err)
+		return
+	}
 	ctx := r.Context()
 	rows, err := resource.DecodeObjects(sqlc.New(s.pool).PendingTransactions(ctx, sqlc.PendingTransactionsParams{Limit: int32(size), Offset: int32((page - 1) * size)}))
 	if err != nil {

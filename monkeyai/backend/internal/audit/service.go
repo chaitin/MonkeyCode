@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -107,25 +106,9 @@ func filters(r *http.Request) (sqlc.PageParams, int, error) {
 			return in, 0, invalid
 		}
 	}
-	page, size := 1, 20
-	var err error
-	if q.Has("page") {
-		page, err = strconv.Atoi(q.Get("page"))
-		if err != nil || page < 1 || page > 1000000 {
-			if err != nil {
-				slog.WarnContext(r.Context(), "操作失败", "module", "audit", "operation", "filters", "error", err)
-			}
-			return in, 0, invalid
-		}
-	}
-	if q.Has("page_size") {
-		size, err = strconv.Atoi(q.Get("page_size"))
-		if err != nil || size < 1 || size > 500 {
-			if err != nil {
-				slog.WarnContext(r.Context(), "操作失败", "module", "audit", "operation", "filters", "error", err)
-			}
-			return in, 0, invalid
-		}
+	page, size, err := web.TablePageParams(r)
+	if err != nil {
+		return in, 0, invalid
 	}
 	in.PageSize, in.PageOffset = int32(size), int32((page-1)*size)
 	for key, target := range map[string]**time.Time{"since": &in.Since, "until": &in.Until} {

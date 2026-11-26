@@ -27,7 +27,7 @@ func (s *Service) RegisterAdmin(router chi.Router, get memberscope.Get) {
 }
 
 func (s *Service) list(w http.ResponseWriter, r *http.Request, scope memberscope.Scope) {
-	page, size, err := resource.PageParamsWithLimit(r, 500)
+	page, size, err := resource.TablePageParams(r)
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return
