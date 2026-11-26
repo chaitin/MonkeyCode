@@ -194,9 +194,10 @@ function planStatus(p: Plan) {
 
 const layoutKey = 'monkeyai.schedules.layout'
 const recommendations = [
-  { key: 'brief', clock: '08:00' },
-  { key: 'words', clock: '08:30' },
-  { key: 'story', clock: '20:00' },
+  { key: 'brief', rule: 'daily', clock: '08:00' },
+  { key: 'words', rule: 'daily', clock: '08:30' },
+  { key: 'story', rule: 'daily', clock: '20:00' },
+  { key: 'weeklyReport', rule: '5', clock: '17:00' },
 ] as const
 function readLayout(): 'cards' | 'week' {
   try { return window.localStorage.getItem(layoutKey) === 'week' ? 'week' : 'cards' }
@@ -453,12 +454,12 @@ export function SchedulesPage() {
         <section className="schedule-starters" aria-labelledby="schedule-starters-title">
           <h2 id="schedule-starters-title">{t('schedule.starters.title')}</h2>
           <div className="schedule-starter-grid">
-            {recommendations.map(({ key, clock }) => {
+            {recommendations.map(({ key, rule, clock }) => {
               const name = t('schedule.starters.' + key + '.name')
               const prompt = t('schedule.starters.' + key + '.prompt')
               return <button key={key} type="button" className="schedule-starter" aria-haspopup="dialog"
-                onClick={() => edit({ ...blankPlan(dateKey(day)), name, prompt, clock })}>
-                <small><HugeiconsIcon icon={Clock01Icon} size={14} aria-hidden="true"/>{t('schedule.daily')} · {clock}</small>
+                onClick={() => edit({ ...blankPlan(dateKey(day)), name, prompt, rule, clock })}>
+                <small><HugeiconsIcon icon={Clock01Icon} size={14} aria-hidden="true"/>{ruleText(rule, i18n.language, t)} · {clock}</small>
                 <strong>{name}</strong><span>{prompt}</span>
               </button>
             })}
