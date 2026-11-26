@@ -5,6 +5,7 @@ import { File01Icon } from '@hugeicons/core-free-icons'
 import { Dialog, DialogContent, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { dateText, nextRunText, runStatus, type Plan, type Run } from '@/features/schedules/data'
 import { labelColorStyle } from '@/features/schedules/label-color'
+import { instructionSteps } from '@/features/schedules/instruction-steps'
 import './schedule-detail.css'
 import { ScheduleDetailAttachments } from './ScheduleDetailAttachments'
 
@@ -30,6 +31,7 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
   const { t, i18n } = useTranslation()
   const next = plan && status === 'active' && plan.next > 0 ? plan.next : 0
   const zone = plan?.zone || ''
+  const steps = plan && instructionSteps(plan.prompt, Boolean(plan.originSession))
   const stamp = next ? stampParts(next, zone) : null
   const lastStatus = lastRun?.notStarted && lastRun.status === 'running' ? 'starting'
     : lastRun?.notStarted && lastRun.status === 'failed' ? 'notRun' : lastRun ? runStatus(lastRun) : 'none'
@@ -79,7 +81,10 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
           </section>
           <section className="sd-instructions">
             <h2><HugeiconsIcon icon={File01Icon} size={17} aria-hidden="true"/>{t('schedule.prompt')}</h2>
-            <p>{plan.prompt}</p>
+            {steps ? <>
+              {steps.lead && <p>{steps.lead}</p>}
+              <ol>{steps.items.map((item, i) => <li key={i}>{item}</li>)}</ol>
+            </> : <p>{plan.prompt}</p>}
           </section>
           <ScheduleDetailAttachments key={plan.id + ':' + plan.revision} plan={plan}/>
         </> : <p className="sd-archived">{t('schedule.readOnly')}</p>}

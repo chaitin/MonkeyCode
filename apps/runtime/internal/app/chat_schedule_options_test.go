@@ -56,6 +56,38 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := res.(map[string]any)["id"].(string)
+	t.Run("多步正文在保存时逐行编号", func(t *testing.T) {
+		steps := []string{"核对收件人。", "发送消息“早上好”。", "检查回执中的消息 ID。"}
+		want := "1. 核对收件人。\n2. 发送消息“早上好”。\n3. 检查回执中的消息 ID。"
+		for _, tool := range []string{"CronCreate", "ScheduleWakeup"} {
+			args := map[string]any{"steps": steps, "delay_seconds": 60}
+			if tool == "CronCreate" {
+				args = map[string]any{"steps": steps, "zone": "UTC", "rule": "daily", "clock": "09:00"}
+			}
+			out, err := call(tool, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := out.(map[string]any)
+			saved, err := db.Plan(job["id"].(string))
+			if err != nil || saved.Prompt != want || job["prompt"] != want {
+				t.Fatal(saved.Prompt, job, err)
+			}
+			for _, invalid := range []map[string]any{{"steps": steps, "prompt": "另一段正文"}, {"steps": []string{"第一步", " "}}, {"steps": []string{}}} {
+				invalid["id"], invalid["revision"] = saved.ID, saved.Revision
+				if _, err := call("CronUpdate", invalid); err == nil {
+					t.Fatalf("接受了无效步骤：%v", invalid)
+				}
+			}
+			out, err = call("CronUpdate", map[string]any{"id": saved.ID, "revision": saved.Revision, "steps": steps[:2]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := out.(map[string]any)["prompt"]; got != strings.Join(strings.Split(want, "\n")[:2], "\n") {
+				t.Fatal(got)
+			}
+		}
+	})
 	p, err := db.Plan(id)
 	if err != nil || p.Rule != "weekdays" || p.Clock != "09:00" || p.Color != "#123456" || len(p.Attachments) != 1 || p.OriginSession != sid || p.Model != "kimi" || p.Notice != "all" || p.ExpiresAt != 0 {
 		t.Fatal(p, err)

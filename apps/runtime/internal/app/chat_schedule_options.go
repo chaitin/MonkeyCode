@@ -89,8 +89,13 @@ func (a *App) applyChatOptions(p *schedule.Plan, in chatScheduleInput, info *sto
 	return nil
 }
 
-const chatSchedulePromptGuide = "任务正文只写触发后要做什么。多个动作按执行顺序分行编号，每步只写一个动作。例如：\n1. 汇总过去 24 小时的订单。\n2. 把汇总结果发到销售群。\n" +
-	"只有一个动作就写一句话，不凑步骤。触发日期、时间和执行频率只填在执行计划中，不要在正文复述。例如，‘明天早上 09:00 发消息 hello’的正文写‘发送消息「hello」’。保留消息原文和任务所需的时间范围。"
+func withScheduleBody(t scheduleTool) scheduleTool {
+	props := t.InputSchema["properties"].(map[string]any)
+	props["prompt"] = map[string]string{"type": "string", "description": "仅用于单步任务，例如「发送消息『早上好』」。多步请用 steps。"}
+	props["steps"] = map[string]any{"type": "array", "minItems": 2, "items": map[string]string{"type": "string"}, "description": "执行步骤，每项只写一个动作及其约束，不手写编号。不与 prompt 同传。"}
+	t.Description += "多步任务用 steps，系统逐项分行编号。例如核对收件人、发消息、检查回执是三项，不能作为一段 prompt。只有单步才用 prompt。触发日期、时间和频率只填在执行计划中；保留消息原文及任务所需的时间范围。"
+	return t
+}
 
 // 创建和修改共享一份可写字段目录；运行身份和任务归属不接受模型输入。
 func chatPlanTool(name string) scheduleTool {
@@ -103,8 +108,8 @@ func chatPlanTool(name string) scheduleTool {
 	attachment := object(obj{"name": str("附件文件名"), "uri": str("workspace:相对路径，或此任务查询回执中的已保存附件 URI")})
 	attachment["required"] = []string{"name", "uri"}
 	props := obj{
-		"name":   obj{"type": "string", "maxLength": 48, "description": "任务名称，可省略；默认取指令首行或第一份附件名"},
-		"prompt": str(chatSchedulePromptGuide), "rule": obj{"type": "string", "pattern": pageRulePattern, "description": "重复菜单：daily 每天、weekdays 工作日、0 到 6 每周指定日（周日为 0）、interval:数量m 或 h（1 至 9999 分钟或小时）"},
+		"name":      obj{"type": "string", "maxLength": 48, "description": "任务名称，可省略；默认取指令首行或第一份附件名"},
+		"rule":      obj{"type": "string", "pattern": pageRulePattern, "description": "重复菜单：daily 每天、weekdays 工作日、0 到 6 每周指定日（周日为 0）、interval:数量m 或 h（1 至 9999 分钟或小时）"},
 		"recurring": obj{"type": "boolean", "enum": []bool{false}, "description": "仅在只执行一次时传 false；重复任务省略"},
 		"clock":     obj{"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "description": "开始时间 HH:mm"},
 		"startDate": str("有效期开始日期 YYYY-MM-DD，新任务默认今天；固定间隔和单次任务请明确填写"), "endDate": str("有效期结束日期 YYYY-MM-DD（含当天）；新任务省略为长期，修改时用空串改为长期"),
@@ -127,5 +132,5 @@ func chatPlanTool(name string) scheduleTool {
 		schema["required"] = []string{"id", "revision"}
 		desc = "用查询到的 ID 和修订号修改原任务；只提交要改的字段。"
 	}
-	return scheduleTool{name, desc + singleRunFields + "。回原聊天时沿用其模型、专家、资源和项目；要独立配置须用新聊天。数组替换原列表，空数组清除。", schema}
+	return withScheduleBody(scheduleTool{name, desc + singleRunFields + "。回原聊天时沿用其模型、专家、资源和项目；要独立配置须用新聊天。资源和附件数组替换原列表，空数组清除。", schema})
 }

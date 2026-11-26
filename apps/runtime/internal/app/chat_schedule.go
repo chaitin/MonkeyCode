@@ -16,6 +16,7 @@ import (
 )
 
 type chatScheduleInput struct {
+	Steps                                                                            []string
 	Rule, Clock, StartDate, EndDate, EndClock, Color, Project, Model, Effort, Expert *string
 	At                                                                               *int64
 	MediaModels                                                                      *struct{ Image, Video *string }
@@ -172,6 +173,21 @@ func setChatTiming(spec *schedule.Spec, in chatScheduleInput, now time.Time) err
 	return nil
 }
 func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) (any, error) {
+	if in.Steps != nil {
+		if in.Prompt != nil || len(in.Steps) < 2 {
+			return nil, fmt.Errorf("单步请用 prompt；多步请只用 steps 并至少填写两项")
+		}
+		lines := make([]string, len(in.Steps))
+		for i, step := range in.Steps {
+			step = strings.TrimSpace(step)
+			if step == "" {
+				return nil, fmt.Errorf("第 %d 步不能为空", i+1)
+			}
+			lines[i] = fmt.Sprintf("%d. %s", i+1, step)
+		}
+		body := strings.Join(lines, "\n")
+		in.Prompt = &body
+	}
 	now := time.Now()
 	db := a.schedules
 	if tool == "CronList" {
