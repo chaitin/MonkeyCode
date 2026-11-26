@@ -212,28 +212,40 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 			return "failed", "project_unavailable"
 		}
 	}
-	sourceChat := r.Spec.OriginSession != "" && !r.Spec.NewChat
+	// 手动试跑只改变本轮的投递目标，不改变计划的续聊设置或日历。
+	fresh := r.Manual || r.Spec.NewChat
+	sourceChat := r.Spec.OriginSession != "" && !fresh
 	var config *session.Configuration
 	var err error
 	media := r.Spec.MediaModels
-	if !sourceChat {
-		config, err = a.sessions.ResolveScheduledConfig(r.Spec.Model, r.Spec.Effort)
-		if err != nil || !a.availableScheduleMedia(media) {
-			return "failed", "model_unavailable"
-		}
-	}
+	expert, resources := r.Spec.Expert, r.Spec.Resources
 	mode := session.ScheduledPermissionMode
 	if r.Spec.OriginSession != "" {
 		mode = r.Spec.RunMode
+	}
+	if r.Manual && r.Spec.OriginSession != "" && !r.Spec.NewChat {
+		// 默认回原聊天的计划沿用该聊天当前的权限和资源，但不复制消息。
+		source, e := a.store.Live(r.Spec.OriginSession)
+		if e != nil || source == nil || source.Parent != nil || source.ArchivedAt != "" || source.PendingExpertSwitch != nil || source.ProjectID != r.Spec.Project {
+			return "failed", "session_unavailable"
+		}
+		mode, cwd, expert, resources = source.Mode, source.Cwd, source.ExpertID, ""
+		media = schedule.MediaModels{Image: source.MediaImageModelID, Video: source.MediaVideoModelID}
+		config, err = a.sessions.ResolveScheduledSourceConfig(source)
+	} else if !sourceChat {
+		config, err = a.sessions.ResolveScheduledConfig(r.Spec.Model, r.Spec.Effort)
+	}
+	if !sourceChat && (err != nil || !a.availableScheduleMedia(media)) {
+		return "failed", "model_unavailable"
 	}
 	compatible := func(info *store.SessionInfo) bool {
 		if sourceChat {
 			return info != nil && info.ID == r.Spec.OriginSession && info.Parent == nil && info.ArchivedAt == "" && info.PendingExpertSwitch == nil && info.ProjectID == r.Spec.Project
 		}
-		return info != nil && info.Mode == mode && info.PendingExpertSwitch == nil && info.ExpertID == r.Spec.Expert && info.ArchivedAt == "" &&
+		return info != nil && info.Mode == mode && info.PendingExpertSwitch == nil && info.ExpertID == expert && info.ArchivedAt == "" &&
 			info.ProjectID == r.Spec.Project && (cwd == "" || cwd == info.Cwd) && info.Model == config.Model &&
 			(media.Image == "" || media.Image == info.MediaImageModelID) && (media.Video == "" || media.Video == info.MediaVideoModelID) &&
-			info.Thinking != nil && *info.Thinking == *config.ModelConfig.Thinking && sameResources(info.ResourcePreferences, r.Spec.Resources)
+			info.Thinking != nil && *info.Thinking == *config.ModelConfig.Thinking && sameResources(info.ResourcePreferences, resources)
 	}
 	sid := ""
 	if sourceChat {
@@ -242,7 +254,7 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 		if e != nil || !compatible(info) {
 			return "failed", "session_unavailable"
 		}
-	} else if !r.Spec.NewChat {
+	} else if !fresh {
 		sid, err = a.schedules.LastSession(r.Plan)
 		if err != nil {
 			return "failed", "session_unavailable"
@@ -259,7 +271,7 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 	}
 	bind := func(id string) error { return a.schedules.Bind(r.ID, id) }
 	if sid == "" {
-		value, err := a.sessions.NewScheduledSessionWithMode(ctx, cwd, r.Spec.Project, r.Spec.Expert, r.Spec.Resources, media.Image, media.Video, config, bind, mode)
+		value, err := a.sessions.NewScheduledSessionWithMode(ctx, cwd, r.Spec.Project, expert, resources, media.Image, media.Video, config, bind, mode)
 		if err != nil {
 			return "failed", "session_creation_failed"
 		}

@@ -211,6 +211,14 @@
   flex: none;
   display: grid;
   place-items: center;
+  border-color: transparent;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+}
+.schedule-card-head .schedule-more:is(:hover, [aria-expanded='true']) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--foreground);
 }
 .schedule-name:hover {
   text-decoration: underline;
@@ -432,6 +440,10 @@
 .schedule-task-row[data-ranges]{grid-template-columns:minmax(105px,.75fr) minmax(180px,1fr) minmax(238px,1.45fr)}
 .schedule-task-row[data-ranges][data-interval]{grid-template-columns:minmax(105px,.7fr) max-content minmax(178px,1fr) minmax(238px,1.45fr)}
 .schedule-task-row .schedule-select{font:inherit;height:100%;padding:0 0 0 2px}
+.schedule-destination{display:flex;align-items:center;gap:8px;color:var(--muted-foreground);font-size:13px}
+.schedule-destination-select{width:auto;height:auto;padding:4px 6px;color:var(--foreground);font:inherit}
+.schedule-editor .schedule-destination-select{border-radius:8px !important}
+.schedule-editor .schedule-destination-select:not(:focus-visible){border-color:transparent !important;box-shadow:none !important}
 .schedule-interval-field{display:flex;align-items:center;gap:3px;padding:0 10px;min-width:10.75em;white-space:nowrap}
 .schedule-interval-field>label{color:var(--muted-foreground);margin-inline-end:4px}
 .schedule-interval-field input[type=number]{flex:none;field-sizing:content;min-width:1.2ch;max-width:4.5ch;padding:0;text-align:end;font:inherit;font-variant-numeric:tabular-nums;appearance:textfield}
@@ -667,6 +679,7 @@
 .schedule-search-field svg{flex:none}.schedule-search-field input{width:100%;min-width:0;color:var(--foreground);outline:none;background:transparent;font-size:13px}
 .schedule-history-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;gap:10px;padding:14px 0 8px}
 .schedule-history-tools :is(.schedule-search-field,.history-select){width:100%;min-width:0}
+.schedule-history-tools .history-select:not(:focus-visible){border-color:color-mix(in srgb,var(--foreground) 7%,transparent);box-shadow:none}
 .schedule-history-tools input[type=search]{caret-color:var(--foreground)}
 .schedule-history-tools input[type=search]:focus::placeholder{opacity:0}
 @container schedule (max-width:560px){.schedule-history-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}

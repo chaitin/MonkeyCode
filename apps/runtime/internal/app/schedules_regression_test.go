@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -109,8 +108,10 @@ data: [DONE]
 	check(db.Save(plan, 0, spec, true, now))
 	claim := func() schedule.Run {
 		t.Helper()
-		now = now.Add(time.Second)
-		check(db.Manual(plan, uuid.NewString(), now))
+		p, err := db.Plan(plan)
+		check(err)
+		now = time.UnixMilli(p.Next)
+		check(db.Register(now))
 		r, err := db.Claim(ctx, now)
 		check(err)
 		return r
@@ -227,7 +228,12 @@ data: [DONE]
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if !errors.Is(db.Manual(plan, uuid.NewString(), now), schedule.Conflict) {
-		t.Fatal("unconfirmed submission allowed replay")
+	p, err := db.Plan(plan)
+	check(err)
+	check(db.Register(time.UnixMilli(p.Next)))
+	rows, err := db.Runs(plan)
+	check(err)
+	if len(rows) == 0 || rows[0].Status != "skipped" {
+		t.Fatal("未确认的轮次不应被自动重跑", rows)
 	}
 }

@@ -78,7 +78,17 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 	if err != nil || p2.Rule != "interval:15m" || p2.EndDate != "2099-12-31" || p2.Enabled || len(p2.Attachments) != 0 || p2.NewChat != true {
 		t.Fatal(p2, err)
 	}
-	res, err = call("CronCreate", map[string]any{"cron": "0 9 * * 1-5", "recurring": true, "zone": "Asia/Shanghai", "prompt": "起床"})
+	args := map[string]any{"cron": "0 9 * * 1-5", "recurring": true, "zone": "Asia/Shanghai", "prompt": "起床"}
+	res, err = call("CronCreate", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultPlan, err := db.Plan(res.(map[string]any)["id"].(string))
+	if err != nil || !defaultPlan.NewChat {
+		t.Fatal("未指定去向的新任务应每次新开聊天", defaultPlan, err)
+	}
+	args["newChat"] = false
+	res, err = call("CronCreate", args)
 	if err != nil {
 		t.Fatal(err)
 	}

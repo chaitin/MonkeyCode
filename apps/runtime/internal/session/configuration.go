@@ -86,6 +86,16 @@ func (m *Manager) creationConfig(model string, thinking *engine.Thinking, inheri
 	return m.sessionConfig(model, thinking)
 }
 
+// 手动试跑来源聊天的任务时，只继承设置，不载入其对话历史。
+func (m *Manager) ResolveScheduledSourceConfig(info *store.SessionInfo) (*Configuration, error) {
+	cfg, err := m.sessionConfig(info.Model, info.Thinking)
+	if err == nil && info.ResourcePreferences != nil {
+		prefs := info.ResourcePreferences.Clone()
+		cfg.sourcePreferences = &prefs
+	}
+	return cfg, err
+}
+
 // ResolveScheduledConfig 与普通新聊天共用默认值；续聊检查和新建都用同一个执行时快照。
 func (m *Manager) ResolveScheduledConfig(model, effort string) (*Configuration, error) {
 	if effort == "default" {

@@ -10,6 +10,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
+	"github.com/google/uuid"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -56,7 +57,7 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 			var tool, arguments string
 			switch s {
 			case 1:
-				tool, arguments = "mcp__desktop_schedules__CronCreate", `{"cron":"30 9 * * *","recurring":false,"zone":"UTC","prompt":"提醒我看构建"}`
+				tool, arguments = "mcp__desktop_schedules__CronCreate", `{"cron":"30 9 * * *","recurring":false,"zone":"UTC","prompt":"提醒我看构建","new_chat":false}`
 			case 2:
 				if last := req.Messages[len(req.Messages)-1]; !strings.Contains(string(last.Content), "next_run_at") {
 					t.Errorf("创建工具回执：%.1200s", last.Content)
@@ -135,7 +136,7 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	ask("创建提醒")
+	ask("创建提醒，到点在这段聊天里提醒我")
 	page := newRemoteTestTransport()
 	page.out = make(chan []byte, 256)
 	conn := a.Connect(ctx, page, true)
@@ -207,5 +208,53 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 	plans, err = a.schedules.Plans()
 	if err != nil || len(plans) != 1 {
 		t.Fatal("取消后仍可见", plans, err)
+	}
+	// 任务仍配置为回原聊天：手动试跑只能打开本次的新聊天，不得改计划。
+	before := plans[0]
+	if before.NewChat || before.OriginSession != sid {
+		t.Fatal("测试需要回原聊天的任务")
+	}
+	key := uuid.NewString()
+	response, notices := fileProjectionRPC(t, page, "_monkeyai/schedules/run", map[string]any{"id": p.ID, "requestId": key})
+	var receipt schedule.Run
+	if json.Unmarshal(response.Result, &receipt) != nil || receipt.ID != key || !receipt.Manual {
+		t.Fatalf("立即执行回执：%s", response.Result)
+	}
+	var readyID string
+	checkReady := func(method string, params json.RawMessage) {
+		if method != "_monkeyai/schedules/sessionReady" {
+			return
+		}
+		var n struct{ ID, Plan, Session string }
+		if json.Unmarshal(params, &n) != nil || n.ID != key || n.Plan != p.ID || n.Session == "" || n.Session == sid {
+			t.Fatalf("手动跳转目标错误：%s", params)
+		}
+		readyID = n.Session
+	}
+	for _, n := range notices {
+		checkReady(n.Method, n.Params)
+	}
+	for readyID == "" {
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case data := <-page.out:
+			var n struct {
+				Method string
+				Params json.RawMessage
+			}
+			if err := json.Unmarshal(data, &n); err != nil {
+				t.Fatal(err)
+			}
+			checkReady(n.Method, n.Params)
+		}
+	}
+	after, err := a.schedules.Plan(p.ID)
+	if err != nil || after.Revision != before.Revision || after.Next != before.Next || after.NewChat || after.OriginSession != sid {
+		t.Fatal("手动执行改动了计划", after, err)
+	}
+	saved, err := a.schedules.RunReceipt(p.ID, key)
+	if err != nil || saved.Session != readyID {
+		t.Fatal("运行记录与实际跳转不一致", saved, err)
 	}
 }

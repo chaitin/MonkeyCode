@@ -56,8 +56,9 @@ type Prepared struct {
 
 // Configuration 是会话的模型配置。
 type Configuration struct {
-	Model       string
-	ModelConfig *engine.ModelConfig
+	Model             string
+	ModelConfig       *engine.ModelConfig
+	sourcePreferences *store.ResourcePreferences
 }
 
 // resourcesDeps 是协调器从管理器拿的依赖。

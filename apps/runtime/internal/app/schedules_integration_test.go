@@ -82,7 +82,7 @@ data: [DONE]
 		t.Fatal("non-page can read plans")
 	}
 	nonPage.Close()
-	var sid string
+	var sessions []string
 	for n := 0; n < 2; n++ {
 		if err := a.schedules.Manual(id, uuid.NewString(), time.Now()); err != nil {
 			t.Fatal(err)
@@ -105,43 +105,45 @@ data: [DONE]
 			if rows[0].Status != "completed" || rows[0].Session == "" {
 				t.Fatal(rows[0])
 			}
-			if n == 1 && sid != rows[0].Session {
-				t.Fatal("did not reuse")
+			if n == 1 && sessions[0] == rows[0].Session {
+				t.Fatal("两次立即执行复用了同一聊天")
 			}
-			sid = rows[0].Session
+			sessions = append(sessions, rows[0].Session)
 			break
 		}
 		tick.Stop()
 	}
-	history, e := a.store.Page(sid, store.PageOptions{})
-	if e != nil {
-		t.Fatal(e)
-	}
-	b, _ := json.Marshal(history)
-	if !strings.Contains(string(b), "测试回执") {
-		t.Fatal("missing history")
-	}
 	copies := map[string]bool{}
-	for _, message := range history.Messages {
-		if message.Role != "user" {
-			continue
+	for _, sid := range sessions {
+		history, e := a.store.Page(sid, store.PageOptions{})
+		if e != nil {
+			t.Fatal(e)
 		}
-		for _, part := range message.Parts {
-			if part.Type != "file" || part.Name != filepath.Base(source) {
+		b, _ := json.Marshal(history)
+		if !strings.Contains(string(b), "测试回执") {
+			t.Fatal("missing history")
+		}
+		for _, message := range history.Messages {
+			if message.Role != "user" {
 				continue
 			}
-			path, err := store.FileURLToPath(part.URI)
-			if err != nil {
-				t.Fatal(err)
+			for _, part := range message.Parts {
+				if part.Type != "file" || part.Name != filepath.Base(source) {
+					continue
+				}
+				path, err := store.FileURLToPath(part.URI)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(path)
+				if err != nil || string(data) != contents {
+					t.Fatalf("附件副本不完整: %v", err)
+				}
+				copies[path] = true
 			}
-			data, err := os.ReadFile(path)
-			if err != nil || string(data) != contents {
-				t.Fatalf("附件副本不完整: %v", err)
-			}
-			copies[path] = true
 		}
 	}
 	if len(copies) != 2 {
-		t.Fatalf("两轮运行没有收到各自的附件: %s", b)
+		t.Fatalf("两轮运行没有收到各自的附件: %v", copies)
 	}
 }

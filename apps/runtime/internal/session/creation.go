@@ -336,7 +336,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			changes = append(changes, change)
 		}
 	}
-	prepared, err := m.resources.prepareNew(ctx, expertID, changes, hasChanges, preparationDeadline)
+	prepared, err := m.resources.prepareNew(ctx, expertID, changes, hasChanges, preparationDeadline, configuration.sourcePreferences)
 	if err != nil {
 		var invalid invalidParams
 		if errors.As(err, &invalid) {

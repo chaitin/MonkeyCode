@@ -717,7 +717,7 @@ func (s *Store) Bind(runID, session string) error {
 }
 func (s *Store) LastSession(planID string) (string, error) {
 	var id string
-	err := s.db.QueryRow("SELECT session FROM runs WHERE plan=? AND session<>'' AND status='completed' ORDER BY started DESC LIMIT 1", planID).Scan(&id)
+	err := s.db.QueryRow("SELECT session FROM runs WHERE plan=? AND manual=0 AND session<>'' AND status='completed' ORDER BY started DESC LIMIT 1", planID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

@@ -230,6 +230,7 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 		}
 		title = title[:min(len(title), 48)]
 		p = schedule.Plan{ID: uuid.NewString(), Enabled: true, Spec: schedule.Spec{Name: string(title), Prompt: prompt, Project: info.ProjectID, OriginSession: sid, RunMode: mode, Expert: info.ExpertID, Model: info.Model, Effort: "default", Notice: "all", Zone: "UTC", Clock: "00:00"}}
+		p.NewChat = tool == "CronCreate" // 自动跟进依赖原聊天的上下文，不使用普通任务的默认值。
 		if in.Color == nil {
 			p.Color = schedule.RandomLabelColor()
 		}
