@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
-// [OUTPUT]: 提供 LocalConfig、各用途的默认模型、独立的摘要展示和默认关闭的生成偏好、资源路径与 MCP 配置校验函数；资源偏好校验交给 resource_preferences，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
+// [OUTPUT]: 提供当前账号的模型请求日志偏好、LocalConfig、各用途的默认模型、独立的摘要展示和默认关闭的生成偏好、资源路径与 MCP 配置校验函数；资源偏好校验交给 resource_preferences，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
 // [POS]: runtime 的本机配置读写边界，逐段引用草稿限定原会话；在锁内合并单项资源默认值，串行保存执行偏好与草稿，读取时保留默认知识库并迁移旧连接器键；加密本机 MCP 凭据，明确选择立即记为默认绑定，建会话只初始化缺省绑定，换凭证清除该连接器的工具选择。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -356,6 +356,19 @@ func (l *LocalConfig) rememberConnectorBindings(bindings map[string]string, init
 		return false, nil
 	}
 	return true, l.patch(map[string]any{"resources": current})
+}
+
+// RequestLogging 的旧配置和新账号均默认关闭。
+func (l *LocalConfig) RequestLogging() (bool, error) {
+	prefs, err := l.preferences()
+	enabled, _ := prefs["requestLogging"].(bool)
+	return enabled, err
+}
+
+func (l *LocalConfig) SetRequestLogging(enabled bool) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.patch(map[string]any{"requestLogging": enabled})
 }
 
 // DisplayPreferences 缺省开启工具小结展示，关闭摘要生成。

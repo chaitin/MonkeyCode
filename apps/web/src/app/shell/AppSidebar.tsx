@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarUserMenu、名称表单、搜索弹窗与设备快捷菜单、设置入口和壳层传入的宽度保存回调。
- * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口使用消息气泡加号图标，仅展示图标与名称，沿用上一个对话所属项目，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示，行尾自身悬停或聚焦时原位显示三点，点击展开设备列表；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，右键与三个点菜单互斥，不随鼠标移动收起，关闭沿用共享菜单交互；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、项目标题的圆形三点与右侧创建菜单、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
+ * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口使用消息气泡加号图标，仅展示图标与名称，沿用上一个对话所属项目，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示，行尾自身悬停或聚焦时原位显示三点，点击展开设备列表；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，右键与三个点共用 SidebarSessionMenu，按当前对话定位本机请求日志；两种菜单互斥，不随鼠标移动收起，关闭沿用共享菜单交互；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、项目标题的圆形三点与右侧创建菜单、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * 远程连接下方的知识库入口直接打开知识库管理列表。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * 历史任务按可见区域挂载，跨组共享本次导航的定位请求，归档不追滚；项目开合不重算会话分组与排序，短列表保留开合动画。
@@ -34,6 +34,7 @@ import {
   PinIcon,
   PinOffIcon,
 } from '@hugeicons/core-free-icons'
+import { SidebarSessionMenu } from './SidebarSessionMenu'
 import { SessionSidebarItem, isSessionSelectable as selectable } from './SessionSidebarItem'
 import { SidebarReminder, useBadgeRollups } from './SidebarReminder'
 import { SidebarBrand } from './SidebarBrand'
@@ -343,41 +344,10 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
   }
   const projectReorder = useListReorder({ ids: projectRows.map(({ project }) => project.id), onMove: reorderProject })
 
-  const sessionMenu = (s: SessionSummary) => {
-    const archived = isArchived(s)
-    return (
-      <>
-        <DropdownMenuItem onClick={() => setRenaming(s)}>
-          <HugeiconsIcon icon={Edit02Icon} size={16} />
-          {t('nav.rename')}
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void host.revealInFolder(s.cwd)}>
-          <HugeiconsIcon icon={FolderOpenIcon} size={16} />
-          {t('nav.revealWorkspace')}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {!archived && (
-          <DropdownMenuItem onClick={() => void setPinned(s.id, !s.pinned).catch((err: unknown) => notifyError(err, t('nav.pinFailed')))}>
-            <HugeiconsIcon icon={s.pinned ? PinOffIcon : PinIcon} size={16} />
-            {t(s.pinned ? 'nav.unpin' : 'nav.pin')}
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onClick={() => void setArchived(s.id, !archived).catch((err: unknown) => notifyError(err, t('nav.archiveFailed')))}>
-          <HugeiconsIcon icon={archived ? ArchiveRestoreIcon : Archive02Icon} size={16} />
-          {t(archived ? 'nav.unarchive' : 'nav.archive')}
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={!selectable(s)} title={t('nav.selectHint')} onClick={() => toggle(s, false)}>
-          <HugeiconsIcon icon={CheckmarkSquare02Icon} size={16} />
-          {t(selected.has(s.id) ? 'nav.deselect' : 'nav.selectMore')}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" disabled={!selectable(s)} onClick={() => setDeleting(s)}>
-          <HugeiconsIcon icon={Delete02Icon} size={16} />
-          {t('nav.delete')}
-        </DropdownMenuItem>
-      </>
-    )
-  }
+  const sessionMenu = (session: SessionSummary, open: boolean) => (
+    <SidebarSessionMenu key={session.id} session={session} open={open} selected={selected.has(session.id)}
+      onRename={() => setRenaming(session)} onSelect={() => toggle(session, false)} onDelete={() => setDeleting(session)} />
+  )
 
   const renderSession = (session: SessionSummary, listPosition: number, listSize: number) => (
     <SessionSidebarItem
@@ -391,7 +361,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
       menuOpen={menuOpenFor('session', session.id)}
       actionOpen={floatingMenu?.kind === 'session' && floatingMenu.id === session.id}
       onActionOpenChange={toggleFloating('session', session.id)}
-      menu={sessionMenu(session)}
+      menu={sessionMenu(session, floatingMenu?.kind === 'session' && floatingMenu.id === session.id)}
       onSelect={(range) => toggle(session, range)}
     />
   )
@@ -682,7 +652,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
       </SidebarFooter>
       <DropdownMenu open={rowMenuOpen && Boolean(menuSession || menuProject)} onOpenChange={(open) => setRowMenuOpen(open)}>
         <DropdownMenuContent anchor={rowMenu ? pointAnchor(rowMenu.x, rowMenu.y) : undefined} side="bottom" align="start" sideOffset={2} className="sidebar-popup">
-          {menuSession ? sessionMenu(menuSession) : menuProject ? projectMenu(menuProject) : null}
+          {menuSession ? sessionMenu(menuSession, rowMenuOpen) : menuProject ? projectMenu(menuProject) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} onCreated={(project) => navigate(`/projects/${project.id}`, { flushSync: true })} />}

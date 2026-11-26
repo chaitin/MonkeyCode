@@ -139,6 +139,8 @@ operationRecovery.design 在中英文中标识设计操作，避免恢复入口�
 
 侧栏区分后台命令、后台任务和两者并行。完成提醒可附后台命令说明。输入框在详情就绪后分列两类数量，英文按数量选择单复数。
 
+- `diagnostics.ts`：汇集本机诊断的中英词表，说明模型请求日志的记录范围，提供目录名称、会话日志定位操作和缺少文件时的提示。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 
 专家 ZIP 导入的 reviewImportConnections 提供未完成映射时的主按钮文案；importBindTo 明确依赖与所选连接器的绑定关系。

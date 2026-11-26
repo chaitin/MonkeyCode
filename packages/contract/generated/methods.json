@@ -1964,6 +1964,33 @@
       }
     },
     {
+      "name": "_monkeyai/runtime/request-logging/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取本机请求日志开关；提供会话 ID 时返回该会话已生成的日志文件路径",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/runtime/request-logging/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "切换本机当前账号的模型请求日志并保存启动偏好",
+      "params": {
+        "fields": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/runtime/restart",
       "direction": "client→runtime",
       "kind": "request",

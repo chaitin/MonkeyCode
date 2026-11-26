@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 封装独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，账号图片读取保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。
+ * [OUTPUT]: 封装本机模型请求日志开关与按会话定位，诊断读取保留期间已确认的开关；提供独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，账号图片读取保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。
  * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，配置读取与本机诊断独立。首次读取后接收变更通知，回执与通知共用满足修订的配置读取，按单项写入设备默认值，与凭证记忆在当前窗口按序提交，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -147,7 +147,10 @@ export interface ConfigView {
   engineDir: string
 }
 
+interface RequestLoggingStatus { enabled: boolean; error?: string }
+
 export interface RuntimeStatus {
+  requestLogging?: RequestLoggingStatus
   serverUrl?: string
   engine: { name: string; version: string; protocolVersion: string; capabilities: string[] } | null
   engineBin: string | null
@@ -194,6 +197,8 @@ interface SettingsState {
   load(): Promise<void>
   onConfigChanged(): void
   loadStatus(): Promise<void>
+  getRequestLogging(sessionId?: string): Promise<RequestLoggingStatus & { path?: string }>
+  setRequestLogging(enabled: boolean): Promise<void>
   getModel(id: string): Promise<UserModel>
   searchUsers(query: string): Promise<UserSummary[]>
   /** 空关键词列出全部分组，limit 仅用于搜索；旧服务端不支持列表时以 data.reason=group_list_unsupported 拒绝 */
@@ -252,6 +257,7 @@ interface SettingsState {
 
 export const useSettings = create<SettingsState>((set, get) => {
   let generation = 0
+  let statusRead = 0
   let configTask: Promise<void> | null = null
   let configObserved = false
   let configWanted = false
@@ -621,8 +627,13 @@ export const useSettings = create<SettingsState>((set, get) => {
     },
     loadStatus: async () => {
       if (windowTarget?.()?.transport === 'relay') return
+      const read = ++statusRead
+      const previousLogging = get().status?.requestLogging
       const status = await attempt((agent) => agent.request<RuntimeStatus>('_monkeyai/runtime/status', {}), null)
-      if (status) set({ status })
+      if (!status || read !== statusRead) return
+      // 读取期间已确认的开关优先，其余诊断字段仍取本次快照。
+      const currentLogging = get().status?.requestLogging
+      set({ status: currentLogging && currentLogging !== previousLogging ? { ...status, requestLogging: currentLogging } : status })
     },
     getModel: (id) => readResource<UserModel>('_monkeyai/config/models/get', { id }),
     // 旧 runtime 会按 ACP 的 limit 截断列表，省略时只给 20 项。新版列举时忽略此参数。
@@ -657,6 +668,13 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (error) throw new Error(error)
     },
     refreshConnectors: () => refreshKind('connector'),
+    getRequestLogging: sessionId => scoped(agent => agent.request<RequestLoggingStatus & { path?: string }>(
+      '_monkeyai/runtime/request-logging/get', sessionId === undefined ? {} : { sessionId },
+    )),
+    setRequestLogging: async enabled => {
+      const requestLogging = await scoped(agent => agent.request<RequestLoggingStatus>('_monkeyai/runtime/request-logging/set', { enabled }))
+      set(({ status }) => status ? { status: { ...status, requestLogging } } : {})
+    },
     restartEngine: async () => {
       await scoped((agent) => agent.request('_monkeyai/runtime/restart', {}))
       set({ needsRestart: false })

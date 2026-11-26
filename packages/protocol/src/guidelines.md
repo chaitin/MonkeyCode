@@ -1,5 +1,7 @@
 # packages/protocol/src/
 
+`runtimeSetRequestLogging` 以必填布尔值切换本机当前账号的模型请求日志。`runtimeGetRequestLogging` 查询开关，传入 `sessionId` 时一并查询该会话的日志路径。
+
 `configDisplaySet` 保留旧展示偏好 `tool_summaries`；`tool_use_summaries` 仅控制当前和后续会话的执行中进度摘要生成，默认关闭，执行后批次小结不再生成；修改后同步生成方法表。
 
 > L2 | 父级: [guidelines.md](../guidelines.md)

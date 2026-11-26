@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
  * [OUTPUT]: 按单项保存设备资源默认值，写入回执先于变更通知分配修订；保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区上下文查询交给 session_context.go；切换请求核对观察版本；远程设计执行另校验策略与权限，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
- * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go。 指定类别的配置同步只拉取该目录。
+ * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go，本机诊断交给 runtime_diagnostics.go。 指定类别的配置同步只拉取该目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package app
@@ -576,23 +576,7 @@ func (a *App) registerConfig() {
 		go a.sessions.Resources().Apply(context.Background())
 		return a.configReply(ctx, conn), nil
 	})
-	a.withParams("_monkeyai/runtime/status", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		var serverURL any
-		if a.configSync != nil {
-			serverURL = a.configSync.ServerURL()
-		}
-		var info any
-		if current := a.engine.Info(); current != nil {
-			info = current
-		}
-		return map[string]any{"serverUrl": serverURL, "engine": info, "engineBin": a.engine.Bin, "engineDir": engine.EngineDir(a.opts.ProfileDir), "profileDir": a.opts.ProfileDir, "sessions": a.sessions.Status()}, nil
-	})
-	a.withParams("_monkeyai/runtime/restart", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		if err := a.restartEngine(ctx); err != nil {
-			return nil, err
-		}
-		return map[string]any{}, nil
-	})
+	a.registerRuntimeDiagnostics()
 	// 两种写入共享提交顺序，技能准备按落盘顺序启动或取消。
 	var defaultsMu sync.Mutex
 	a.withParams("_monkeyai/resources/preferences/change", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {

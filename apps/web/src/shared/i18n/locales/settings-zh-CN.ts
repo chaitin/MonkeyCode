@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
+ * [INPUT]: 依赖 diagnostics 的本机诊断词表、 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；独立 runtime 升级步骤、设备移除确认与重新接入说明、安装目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。工作台签票失败时说明目标设备的授权状态。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { diagnosticsZh } from './diagnostics.ts'
 import { cloudComputersZh } from './cloud-computers.ts'
 import { deviceInstallZh, runtimeGuideZh } from './device-install.ts'
 import { phonePairingZh } from './phone-pairing.ts'
@@ -726,32 +727,7 @@ export const settingsZh = {
     cancel: '取消',
     done: '完成',
   },
-  diagnostics: {
-    server: '服务器地址',
-    hint: '遇到问题时，可以复制诊断信息用于排查。',
-    overview: '运行状态',
-    details: '环境信息',
-    detailsHint: '版本与数据目录',
-    platform: '平台',
-    osVersion: '系统版本',
-    hostname: '主机名',
-    version: '版本',
-    engine: '引擎',
-    protocol: '协议版本',
-    engineBin: '引擎程序',
-    engineDir: '引擎数据文件夹',
-    profileDir: '当前账号数据',
-    userDataDir: '应用数据文件夹',
-    status: { stopped: '未启动', starting: '启动中', ready: '运行中', exited: '已停止' },
-    notRunning: '尚未启动',
-    copy: '复制信息',
-    copied: '诊断信息已复制',
-    restart: '重启引擎',
-    refresh: '刷新',
-    teamConfig: '团队配置',
-    noTeam: '暂无团队配置',
-    logsDir: '日志文件夹',
-  },
+  diagnostics: diagnosticsZh,
   storage: {
     hint: '账号、对话、工作区、技能包和浏览器数据都保存在这里。系统盘空间不足时，可以把数据迁到其他磁盘。',
     current: '数据文件夹',

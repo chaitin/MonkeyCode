@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
+ * [OUTPUT]: 登记本机引擎请求日志查询与开关、图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -431,6 +431,8 @@ export const MONKEYAI_METHODS = {
   uploadCancel: request<UploadIdentity>('_monkeyai/uploads/cancel', '取消上传槽位并回收源文件；保留消息附件副本', shape({ sessionId: 'string', uploadId: 'string' })),
   uploadComplete: request<UploadCompleteRequest>('_monkeyai/uploads/complete', '按 operationId 持久受理上传完成；校验摘要后原子发布', shape({ sessionId: 'string', uploadId: 'string', _meta: 'object' })),
   interactionAnswer: request<{ sessionId: string; requestId: string; interactionVersion: string; answerId: string; response: Record<string, unknown>; _meta: { operationId: string } }>('_monkeyai/session/interaction/answer', '按交互版本持久受理唯一答案；operationId 与 answerId 相同，落选回答返回 already_resolved', shape({ sessionId: 'string', requestId: 'string', interactionVersion: 'string', answerId: 'string', response: 'object', _meta: 'object' })),
+  runtimeGetRequestLogging: request<{ sessionId?: string }>('_monkeyai/runtime/request-logging/get', '读取本机请求日志开关；提供会话 ID 时返回该会话已生成的日志文件路径', shape({ sessionId: 'string?' })),
+  runtimeSetRequestLogging: request<{ enabled: boolean }>('_monkeyai/runtime/request-logging/set', '切换本机当前账号的模型请求日志并保存启动偏好', shape({ enabled: 'boolean' })),
   runtimeRestart: request<Record<string, never>>('_monkeyai/runtime/restart', '重启引擎', shape({})),
   deviceRemoteStatus: request<{ refresh?: boolean }>('_monkeyai/device/remote/status', '宿主能力连接读取本机远程访问状态。refresh 可重试待校验的凭据、唤醒当前重连或刷新服务发现。响应不含凭据', shape({ refresh: 'boolean?' })),
   devicesList: request<Record<string, never>>('_monkeyai/devices/list', '当前账号的设备目录；只给宿主能力连接，服务端身份来自可信发现', shape({})),

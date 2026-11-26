@@ -69,7 +69,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
     device.lock                         runtime：设备身份文件读改写的短事务锁；取锁失败时拒绝修改
     runtime.lock                        runtime：同一 profile 只有一个运行时在跑的锁（操作系统持有，进程没了即释放；内容是持有者 PID）
     credentials.lock                    runtime：serve、login、logout 改写凭据文件前拿的短事务锁（同样由操作系统持有，内容为空）
-    prefs.json                          runtime：模型/目录偏好、新会话资源默认值
+    prefs.json                          runtime：模型/目录偏好、新会话资源默认值、模型请求日志开关 requestLogging
     drafts.json                         runtime：各输入框未发送的文字与附件（按需创建）
     projects.json                       runtime：本机项目
     workspaces/chat-<UUID>/             runtime：普通对话的工作区及产物
@@ -97,6 +97,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
       snapshots/<sha256>.json            资源快照；仍有轮次引用时保留
       events.jsonl                      仅临时 Agent 使用；固定报告后删除
     runtime/ohmyagent/                   账号资源与引擎运行数据
+      logs/requests/                    引擎：开启后按会话追加发给模型的请求体，关闭后保留已有文件；开启时可从侧栏会话菜单定位并选中日志
       <类型>/.catalog.json              资源清单：ID、名称、归属、所有者、版本、相对路径
       skills/<归属>/<资源ID>/<版本>/     服务端技能包，直接传给 agent
       skills/user/local/<名称>/

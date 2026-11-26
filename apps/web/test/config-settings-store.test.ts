@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
- * [OUTPUT]: 验证初次读取期间的通知、本机诊断与配置快照分流、广播与回执共享快照、配置保存后的读取失败、后续单项偏好修改及旧设备写入保护、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程规则及模型写入在配置读取完成前返回回执。
+ * [OUTPUT]: 验证初次读取期间的通知、本机诊断与配置快照分流、迟到诊断读取保留日志开关回执、广播与回执共享快照、配置保存后的读取失败、后续单项偏好修改及旧设备写入保护、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程规则及模型写入在配置读取完成前返回回执。
  * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { CreateUserModelInput, ModelCreateResult, DefaultResourceChange } from '@monkeyai/protocol'
 import type { ClientContext } from '@agentclientprotocol/sdk'
-import type { ConfigView } from '../src/features/settings/store'
+import type { ConfigView, RuntimeStatus } from '../src/features/settings/store'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
@@ -107,6 +107,26 @@ test('加载配置和响应变更都不读取本机运行状态', async () => {
   assert.equal(f.requests.length, 0)
   await f.store.getState().loadStatus()
   assert.deepEqual(f.requests.map(r => r.method), ['_monkeyai/runtime/status'])
+})
+
+test('诊断读取迟到时保留已确认的日志开关，同时更新引擎状态', async t => {
+  const f = fixture('local')
+  const status: RuntimeStatus = { engine: null, engineBin: null, engineDir: '/engine', profileDir: '/profile', sessions: [], requestLogging: { enabled: false } }
+  f.store.setState({ status })
+  let finish!: (value: RuntimeStatus) => void
+  const pending = new Promise<RuntimeStatus>(resolve => { finish = resolve })
+  t.mock.method(f.agent, 'request', (method: string) => {
+    if (method === '_monkeyai/runtime/status') return pending
+    assert.equal(method, '_monkeyai/runtime/request-logging/set')
+    return Promise.resolve({ enabled: true })
+  })
+  const read = f.store.getState().loadStatus()
+  await tick()
+  await f.store.getState().setRequestLogging(true)
+  finish({ ...status, engine: { name: 'ohmyagent', version: '2', protocolVersion: '1', capabilities: [] } })
+  await read
+  assert.equal(f.store.getState().status?.requestLogging?.enabled, true)
+  assert.equal(f.store.getState().status?.engine?.version, '2')
 })
 
 test('older devices keep their configuration readable and receive no full preference write', async () => {

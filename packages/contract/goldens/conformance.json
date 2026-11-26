@@ -1726,6 +1726,29 @@
     },
     "empty": "ok"
   },
+  "_monkeyai/runtime/request-logging/get": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": "ok"
+  },
+  "_monkeyai/runtime/request-logging/set": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_enabled"
+      }
+    }
+  },
   "_monkeyai/config/display/set": {
     "notObject": {
       "code": -32602,

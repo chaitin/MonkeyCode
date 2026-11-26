@@ -30,4 +30,6 @@
 - `settings.go`：MaterializeSettings 通过 atomicfile 原子替换 <engineDir>/settings.json（只有权限模式和额外目录）。模型不写进来：每个会话内联传 model_config。
 - `types.go`：引擎适配层的共享数据边界；模型配置、客户端身份字符串、输出语言标签与按界面语言选择的专家名称和简介、含连接器展示名称和用途的资源、轮次与事件类型；MCPServer.tool_namespace 独立指定模型前缀，不改稳定服务标识；运行时不按模型协议设置工具名长度上限，模型调用名由引擎适配。保留模型及 MCP 原始地址、请求头与每台服务的 insecure，false 时省略字段。
 
+- `request_logging.go`：按引擎声明的能力切换进程级模型请求日志，核对 enabled 回执。按会话 ID 的编码名或摘要名定位现存日志。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

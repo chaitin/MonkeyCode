@@ -475,6 +475,12 @@ var methodFields = map[string][]fieldRule{
 		{Key: "response", Type: "object"},
 		{Key: "_meta", Type: "object"},
 	},
+	"_monkeyai/runtime/request-logging/get": {
+		{Key: "sessionId", Type: "string", Optional: true},
+	},
+	"_monkeyai/runtime/request-logging/set": {
+		{Key: "enabled", Type: "boolean"},
+	},
 	"_monkeyai/runtime/restart": {},
 	"_monkeyai/device/remote/status": {
 		{Key: "refresh", Type: "boolean", Optional: true},

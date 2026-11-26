@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、会话 store 、本机窗口目标与 DOM 替身。
- * [OUTPUT]: 验证会话和项目菜单互斥、长按及点击隔离；鼠标移动不关闭菜单或改变操作目标；长标题使用行内滚动，不挂载悬停卡。
+ * [OUTPUT]: 验证会话与项目菜单互斥、长按及鼠标目标稳定、长标题行内滚动，以及本机菜单按对话定位请求日志。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,11 @@ test('session and project menus keep their target, switch exclusively, pass thro
   let router: any
   const roots: ReturnType<typeof createRoot>[] = []
   const requests: { method: string; params: any }[] = []
+  const logQueries: { sessionId?: string }[] = []
+  const revealed: string[] = []
+  const notices: string[] = []
+  let loggingEnabled = false
+  let target: { transport: string; name: string } | null = null
   const Pass = ({ children }: any) => React.createElement('div', null, children)
   // 透传属性的替身：右键处理挂在内容区上，行上的 data-context-* 也要落到 DOM
   const Div = ({ children, ...props }: any) => React.createElement('div', props, children)
@@ -57,12 +62,21 @@ test('session and project menus keep their target, switch exclusively, pass thro
     zustand: { create },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
+    sonner: { toast: { info: (message: string) => notices.push(message) } },
     '@/services/acp': {
-      connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: null } : {} } }),
+      connect: async () => ({ request: async (method: string, params: any) => {
+        if (method === '_monkeyai/runtime/request-logging/get') {
+          logQueries.push(params)
+          return { enabled: loggingEnabled, path: loggingEnabled && params.sessionId === 'a' ? '/logs/requests/session-a.log' : undefined }
+        }
+        requests.push({ method, params })
+        return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: null } : {}
+      } }),
       disconnect() {}, methods, setHandlers() {},
       supportsSchedules: () => false,
     },
-    '@/services/host': { host: { getAppInfo: async () => ({ version: 'test' }) }, windowTarget: () => null, initializeWindowTarget: async () => {} },
+    '@/services/host': { host: { kind: 'electron', getAppInfo: async () => ({ version: 'test' }), revealInFolder: async (path: string) => revealed.push(path) }, windowTarget: () => target, initializeWindowTarget: async () => {} },
+    './DeviceSwitcher': { DeviceSwitcher: () => null },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
@@ -126,7 +140,12 @@ test('session and project menus keep their target, switch exclusively, pass thro
 
   // 会话行：接管右键，弹会话菜单，这一行标记为菜单打开中；条目直接作用于这条会话
   assert.equal(menu(), null)
+  const revealLabel = 'settings.diagnostics.revealRequestLog'
+  assert.equal(logQueries.length, 0)
   assert.equal(await rightClick(link('a').querySelector('span')!), true, 'the row handles the right click, so the edit menu stays out')
+  assert.ok(logQueries.length > 0)
+  assert.ok(logQueries.every(query => query.sessionId === undefined))
+  assert.equal(menuItem(revealLabel), undefined)
   assert.ok(menuItem('nav.rename') && menuItem('nav.pin'), 'the session menu carries the same items as ⋯')
   assert.equal(link('a').parentElement!.getAttribute('data-menu-open'), 'true')
   assert.equal(link('b').parentElement!.getAttribute('data-menu-open'), null)
@@ -202,10 +221,14 @@ test('session and project menus keep their target, switch exclusively, pass thro
     }
   }
   await assertHoverKeepsMenu('c')
+  loggingEnabled = true
   // 直接切换入口，父侧栏必须保持互斥，不能依赖悬停或外部点击先关掉旧菜单。
   await React.act(async () => { row('a').querySelector<HTMLButtonElement>('[data-floating-toggle]')!.click() })
   assert.ok(menuItem('nav.rename'), 'the session ⋯ menu opens')
   await assertHoverKeepsMenu('a')
+  await click(menuItem(revealLabel))
+  assert.deepEqual(logQueries.at(-1), { sessionId: 'a' })
+  assert.deepEqual(revealed, ['/logs/requests/session-a.log'])
   await click(menuItem('nav.unpin'))
   await until(() => requests.length === 2)
   assert.deepEqual(requests[1], { method: '_monkeyai/session/flags', params: { sessionId: 'a', pinned: false } }, 'hovering another session never retargets a menu action')
@@ -213,9 +236,22 @@ test('session and project menus keep their target, switch exclusively, pass thro
   await assertHoverKeepsMenu('a')
   await rightClick(link('c'))
   await assertHoverKeepsMenu('c')
+  await click(menuItem(revealLabel))
+  assert.deepEqual(logQueries.at(-1), { sessionId: 'c' })
+  assert.equal(notices.at(-1), 'settings.diagnostics.noRequestLog')
+  loggingEnabled = false
+  await click(menuItem(revealLabel))
+  assert.equal(notices.at(-1), 'settings.diagnostics.requestLoggingOff')
+  assert.equal(revealed.length, 1)
   await rightClick(projectButton())
   const openedProjectMenu = menu()
   await hover(row('c'))
   assert.equal(menu(), openedProjectMenu, 'hovering a session also preserves a project menu')
   assert.ok(menuItem('projects.newTask'))
+  target = { transport: 'relay', name: 'remote' }
+  loggingEnabled = true
+  const queryCount = logQueries.length
+  await rightClick(link('a'))
+  assert.equal(menuItem(revealLabel), undefined)
+  assert.equal(logQueries.length, queryCount)
 })

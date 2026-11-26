@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
+ * [INPUT]: 依赖 diagnostics 的本机诊断词表、 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsEn；资源页共用用途提示标签；独立 runtime 升级步骤、设备移除确认与重新接入说明、安装目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供账号恢复动作与目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。工作台签票失败时说明目标设备的授权状态。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { diagnosticsEn } from './diagnostics.ts'
 import { cloudComputersEn } from './cloud-computers.ts'
 import { deviceInstallEn, runtimeGuideEn } from './device-install.ts'
 import { phonePairingEn } from './phone-pairing.ts'
@@ -726,32 +727,7 @@ export const settingsEn = {
     cancel: 'Cancel',
     done: 'Done',
   },
-  diagnostics: {
-    server: 'Server URL',
-    hint: 'Copy diagnostics to help troubleshoot an issue.',
-    overview: 'Service status',
-    details: 'Environment',
-    detailsHint: 'Versions and data folders',
-    platform: 'Platform',
-    osVersion: 'OS version',
-    hostname: 'Hostname',
-    version: 'Version',
-    engine: 'Engine',
-    protocol: 'Protocol version',
-    engineBin: 'Engine program',
-    engineDir: 'Engine data folder',
-    profileDir: 'Current account data',
-    userDataDir: 'App data folder',
-    status: { stopped: 'Not started', starting: 'Starting', ready: 'Running', exited: 'Stopped' },
-    notRunning: 'Not started',
-    copy: 'Copy info',
-    copied: 'Diagnostics copied',
-    restart: 'Restart engine',
-    refresh: 'Refresh',
-    teamConfig: 'Team configuration',
-    noTeam: 'No team configuration available',
-    logsDir: 'Log folder',
-  },
+  diagnostics: diagnosticsEn,
   storage: {
     hint: 'Accounts, conversations, workspaces, skill packages and browser data are stored here. If the system drive is running out of space, move the data to another drive.',
     current: 'Data folder',

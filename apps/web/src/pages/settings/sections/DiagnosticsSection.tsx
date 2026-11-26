@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主诊断接口、会话连接状态和设置投影。
  * [OUTPUT]: 提供 DiagnosticsSection，进入或刷新诊断页时读取本机运行状态，宿主信息与运行时错误独立展示。
- * [POS]: 设置页的诊断分区；日志由宿主落盘，页面读取位置并提供复制和定位动作。
+ * [POS]: 设置页的诊断分区；展开环境信息即可切换请求日志、查看版本和定位目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
@@ -13,6 +13,7 @@ import type { Diagnostics } from '@monkeyai/host-bridge'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
+import { Switch } from '@monkeyai/ui/components/switch'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSessions } from '@/features/sessions/store'
 import { useSettings } from '@/features/settings/store'
@@ -37,10 +38,11 @@ export function DiagnosticsSection() {
   const error = useSettings((s) => s.error)
   const load = useSettings((s) => s.load)
   const loadStatus = useSettings(s => s.loadStatus)
+  const setRequestLogging = useSettings(s => s.setRequestLogging)
   const restart = useSettings((s) => s.restartEngine)
   const [info, setInfo] = useState<Diagnostics | null>(null)
   const [infoError, setInfoError] = useState<string | null>(null)
-  const [action, setAction] = useState<'refresh' | 'restart' | null>(null)
+  const [action, setAction] = useState<'refresh' | 'restart' | 'logging' | null>(null)
 
   const loadEnvironment = useCallback(async (active: () => boolean = () => true) => {
     const info = host.getDiagnostics().then(value => { if (active()) setInfo(value) })
@@ -76,6 +78,17 @@ export function DiagnosticsSection() {
       setAction(null)
     }
   }
+  const toggleLogging = async (enabled: boolean) => {
+    setAction('logging')
+    try {
+      await setRequestLogging(enabled)
+    } catch (err) {
+      toast.error(errorMessage(err))
+      await loadStatus().catch(e => setInfoError(errorMessage(e)))
+    } finally {
+      setAction(null)
+    }
+  }
   const copy = async () => {
     const lines = [
       `MonkeyAI ${info?.version ?? '-'}`,
@@ -100,7 +113,7 @@ export function DiagnosticsSection() {
       toast.error(errorMessage(err))
     }
   }
-  const errors = [...new Set([error, infoError, sync?.error].filter(Boolean))]
+  const errors = [...new Set([error, infoError, sync?.error, status?.requestLogging?.error].filter(Boolean))]
   const versions = [
     [t('settings.diagnostics.version'), info?.version],
     [t('settings.diagnostics.platform'), host.platform],
@@ -172,27 +185,41 @@ export function DiagnosticsSection() {
         </Alert>
       )}
 
-      <details className="group rounded-xl border">
-        <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3 outline-none hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-          <HugeiconsIcon icon={ArrowRight01Icon} size={14} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
-          <span className="text-sm font-medium">{t('settings.diagnostics.details')}</span>
-          <span className="ml-auto text-xs text-muted-foreground">{t('settings.diagnostics.detailsHint')}</span>
+      <details className="rounded-xl border [&[open]>summary>svg:last-child]:rotate-90">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-medium outline-none hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          {t('settings.diagnostics.details')}
+          <HugeiconsIcon icon={ArrowRight01Icon} size={14} className="text-muted-foreground transition-transform motion-reduce:transition-none" />
         </summary>
-        <div className="space-y-5 border-t p-4">
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
-            {versions.map(([label, value]) => (
-              <div key={label} className="min-w-0 space-y-1">
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="break-all font-mono text-xs select-text">{value || '-'}</dd>
+
+        <div className="border-t px-4">
+          <dl className="grid grid-cols-1 gap-x-8 gap-y-2 py-3 sm:grid-cols-2">
+            {versions.filter(([, value]) => value).map(([label, value]) => (
+              <div key={label} className="flex min-w-0 items-baseline gap-3 text-xs leading-5">
+                <dt className="w-20 shrink-0 text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 break-all select-text">{value}</dd>
               </div>
             ))}
           </dl>
-          <div className="space-y-2 border-t pt-4">
+
+          <div className="space-y-1 border-t py-3">
             <PathRow label={t('settings.diagnostics.profileDir')} path={status?.profileDir ?? ''} />
             <PathRow label={t('settings.diagnostics.userDataDir')} path={info?.userDataDir ?? ''} />
             <PathRow label={t('settings.diagnostics.logsDir')} path={info?.logsDirectory ?? ''} />
             <PathRow label={t('settings.diagnostics.engineDir')} path={status?.engineDir ?? ''} />
             <PathRow label={t('settings.diagnostics.engineBin')} path={status?.engineBin ?? ''} />
+          </div>
+
+          <div className="flex items-center gap-3 border-t py-3.5">
+            <Switch nativeButton render={<button type="button" />} id="request-logging"
+              className="cursor-pointer data-unchecked:bg-foreground/30 data-disabled:cursor-not-allowed" aria-labelledby="request-logging-label" aria-describedby="request-logging-hint"
+              checked={status?.requestLogging?.enabled ?? false} disabled={!ready || !status?.requestLogging || action !== null}
+              onCheckedChange={enabled => void toggleLogging(enabled)} />
+            <div className="min-w-0">
+              <label htmlFor="request-logging" id="request-logging-label" className="text-sm font-medium">{t('settings.diagnostics.requestLogging')}</label>
+              <p id="request-logging-hint" className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                {t(status && !status.requestLogging ? 'settings.diagnostics.loggingUnavailable' : 'settings.diagnostics.loggingHint')}
+              </p>
+            </div>
           </div>
         </div>
       </details>
