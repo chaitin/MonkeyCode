@@ -74,6 +74,7 @@ type Options struct {
 
 // Server 是正在监听的本机 HTTP 面。
 type Server struct {
+	lifetime        context.Context
 	cancel          context.CancelFunc
 	Port            int
 	server          *http.Server
@@ -95,7 +96,7 @@ func Start(opts Options) (*Server, error) {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	lifetime, cancel := context.WithCancel(context.Background())
-	s := &Server{Port: port, listener: listener, done: make(chan struct{}), cancel: cancel}
+	s := &Server{Port: port, listener: listener, done: make(chan struct{}), lifetime: lifetime, cancel: cancel}
 	h := &handler{opts: opts, host: "127.0.0.1:" + strconv.Itoa(port), server: s}
 	if h.opts.MaxFrameBytes <= 0 {
 		h.opts.MaxFrameBytes = defaultMaxFrame
@@ -272,6 +273,12 @@ func (h *handler) upgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(h.opts.MaxFrameBytes)
 	h.server.conns.Store(conn, struct{}{})
+	// 关停可能发生在握手期间，此连接刚刚错过了 Close 对旧连接的遍历。
+	if h.server.lifetime.Err() != nil {
+		h.server.Forget(conn)
+		_ = conn.CloseNow()
+		return
+	}
 	if h.opts.ACP != nil {
 		h.opts.ACP(conn, r.Header.Get("Origin") != "")
 	}

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、宿主解析出的服务端地址、注入的 WebSocket。
  * [OUTPUT]: 提供运行时生命周期、固定页面端点、按规范 UUID 识别的本机目录行、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据；本机远程状态按账号和进程隔离，停止时作废。记录启动 PID 和等待 ready 期间的 stderr 静默时长。
- * [POS]: Electron 到 Go runtime 的宿主生命周期；远程票据失败时向页面保留原因码。停止请求共用收尾，退出期间禁止重新启动。
+ * [POS]: Electron 到 Go runtime 的宿主生命周期；远程票据失败时向页面保留原因码；启动超期按账号恢复，窗口交接以旧进程真实退出为准。停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -17,7 +17,7 @@ import { deviceName, osName as deviceOsName, osVersion } from './os-info'
 import { engineBin, runtimeBin } from './runtime-bin'
 import { runtimeSpawnEnv } from './runtime-env'
 import { resolutionEnv } from './server-addresses'
-import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
+import { initialRestartState, isCircuitOpen, recordUnexpectedExit, restartDelayMs, RESTART_COOLDOWN_MS, type RestartState } from './restart-policy'
 import type { Account } from '@monkeyai/host-bridge'
 import type { RuntimeEndpoint, DeviceTarget, DeviceDirectory, DeviceTicket, RemoteServiceStatus } from '@monkeyai/protocol'
 import { ErrorCode } from '@monkeyai/protocol'
@@ -41,8 +41,8 @@ export function setDeviceRemoteChangedListener(listener: typeof onDeviceRemoteCh
 let onDeviceScopeChanged: () => void = () => {}
 export function setDeviceScopeChangedListener(listener: () => void): void { onDeviceScopeChanged = listener }
 
-// 运行时监督：按当前账号的 profile 目录拉起 Go 内核 `monkeyai-runtime serve`（docs/RUNTIME-ARCHITECTURE.md 第 5 节），账号切换时重启。
-// 与运行时之间只有启动时的一来一回：init 行（参数、数据密钥、本机连接 token）经 stdin 交过去，它起好本机 HTTP 面后在 stdout 报
+// 切换账号时先停止旧进程，不删除其方案和记录。
+// init 行（参数、数据密钥、本机连接 token）经 stdin 交过去，它起好本机 HTTP 面后在 stdout 报
 // {"event":"ready","port"}。之后页面与 main 都经它的本机 HTTP 面用 WebSocket 连 /acp，地址与 token 由 runtime:endpoint 交给页面，
 // main 以能力进程身份连上去（@monkeyai/capability-kit 的 CapabilityHost）。
 // 意外退出后按指数退避重新拉起，连续失败进入熔断；停止时关 stdin（运行时视同宿主离开）并优雅等待，过期强杀，保证同一 profile 只有一个运行时。
@@ -60,21 +60,40 @@ const STOP_GRACE_MS = 10_000
 /** 强杀后等待 exit 事件的上限 */
 const STOP_KILL_MS = 3_000
 const READY_TIMEOUT_MS = 20_000
+const STARTUP_DEADLINE_MS = 90_000
+const SWITCH_GRACE_MS = 3_000
 const LOGOUT_TIMEOUT_MS = 10_000
 /** 重新登录后等待运行时确认凭据交接的上限 */
 const RELOAD_TIMEOUT_MS = 15_000
 
 let child: ChildProcess | null = null
-/** 这次拉起的 init 行里交接了 auth.json 的旧凭据的账号；就绪后去掉它们 */
-let handoff: string | null = null
+/** 每个账号独占一个进程和一条宿主管道；窗口权限不随进程的存活而保留。 */
+interface AccountProcess {
+  account: Account
+  proc: ChildProcess
+  token: string
+  port: number
+  handoff: boolean
+  clearStartup?: () => void
+  retryOnExit?: boolean
+  resumeOnExit?: boolean
+}
+let activeRecord: AccountProcess | null = null
+// 终止等待可以超时；账号目录和已公布的窗口凭据不能因此被视为已释放。
+let retiring: AccountProcess | null = null
+let windowOwner: AccountProcess | null = null
+const suspendedAccounts = new Set<string>()
+// 退避只会唤醒当前账号。
+const failures = new Map<string, RestartState>()
+let restoreTimer: ReturnType<typeof setTimeout> | undefined
 let status: RuntimeStatus = 'stopped'
 let activeProfile: string | null = null
 let activeServerUrl: string | null = null
 let transition: Promise<void> = Promise.resolve()
 let stopping: Promise<void> | null = null
+let draining: Promise<void> | null = null
 let quitting = false
-let restart: RestartState = initialRestartState()
-let backoff: { cancel: () => void } | null = null
+let backoff: { id: string; waited: Promise<boolean>; cancel: () => void } | null = null
 /** 就绪的运行时报来的本机 HTTP 面 */
 let endpoint: RuntimeEndpoint | null = null
 /** 当前运行时所属的账号；会话删除通知按它找到要收尾的终端与预览 */
@@ -117,7 +136,8 @@ async function refreshDeviceRemoteStatus(): Promise<void> {
 
 /** 连续启动失败后的熔断：期间不再拉起运行时，连接请求直接失败 */
 export function runtimeFailed(): boolean {
-  return isCircuitOpen(restart, Date.now())
+  const account = currentAccount(), state = account && failures.get(account.id)
+  return !!state && isCircuitOpen(state, Date.now())
 }
 
 function settleReadyWaiters(error?: Error): void {
@@ -133,7 +153,8 @@ function runtimeEndpoint(port: unknown, token: string): RuntimeEndpoint | null {
 type Logger = ReturnType<typeof runtimeOutputLogger>
 
 /** stdout 的一行：JSON 状态行按事件处理，别的照常进日志 */
-function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Logger): void {
+function onStdoutLine(record: AccountProcess, raw: string, logger: Logger): void {
+  const {proc,account} = record
   const line = raw.trim()
   if (!line) return
   let event: { event?: unknown; port?: unknown; version?: unknown; reason?: unknown; credentials?: unknown } | null = null
@@ -147,27 +168,31 @@ function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Lo
     return
   }
   // 同一账号改地址时旧进程可能仍在退出，它的状态行不再算数
-  if (child !== proc) return
-  const ready = runtimeEndpoint(event.port, token)
+  if (activeRecord !== record) return
+  const ready = runtimeEndpoint(event.port, record.token)
   if (!ready) {
     // 页面和 main 只经本机 HTTP 面连运行时：报不出端口就当它没起来，按崩溃处理
     console.error('[main] runtime reported ready without a usable port; restarting it')
     forceKill(proc)
     return
   }
-  status = 'ready'
-  endpoint = ready
-  // 启动成功：连续失败计数清零，之后的崩溃从第一级退避重新开始
-  restart = recordReady()
+  record.port = event.port as number
+  failures.delete(account.id)
   // 旧凭据只有运行时确认写进了自己的凭据文件（ready 里 credentials 为 saved）才从 auth.json 去掉；
   // 没写进去（磁盘满、权限不对）时它只在内存里，删掉旧副本就丢了唯一能持久恢复登录的那份，留到下次拉起再交
-  if (handoff !== null) {
-    if (event.credentials === 'saved') dropLegacyCredentials(handoff)
+  if (record.handoff) {
+    if (event.credentials === 'saved') dropLegacyCredentials(account.id)
     else console.warn('[main] the runtime did not save the handed-over credentials; keeping the old copy for the next start')
-    handoff = null
+    record.handoff = false
   }
-  // 端口可以进日志，token 不行
-  console.log(`[main] runtime ${typeof event.version === 'string' && event.version ? event.version + ' ' : ''}ready at ${endpoint.httpBase} pid=${proc.pid}`)
+  if (child !== proc || currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) return
+  windowOwner = record
+  publishReady(ready)
+}
+
+function publishReady(ready: RuntimeEndpoint): void {
+  status = 'ready'; endpoint = ready
+  console.log(`[main] runtime ready at ${ready.httpBase} pid=${child?.pid}`)
   capabilities?.connect(endpoint)
   onEndpoint(endpoint)
   settleReadyWaiters()
@@ -177,12 +202,9 @@ function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Lo
 }
 
 async function start(account: Account): Promise<void> {
+  if (quitting || draining || suspendedAccounts.has(account.id)) return
   const profile = profileDir(account.id)
-  status = 'starting'
-  endpoint = null
-  activeAccountId = account.id
-  activeProfile = profile
-  activeServerUrl = account.server.url
+  status = 'starting'; endpoint = null; activeAccountId = account.id; activeProfile = profile; activeServerUrl = account.server.url
   // 与二进制准备并行：鸿蒙上这一步要走 Chromium 的解析器，串在 spawn 前面会白等一次
   const addresses = resolutionEnv(account.server.url)
   const idle = () => {
@@ -204,21 +226,28 @@ async function start(account: Account): Promise<void> {
     idle()
     throw error
   }
-  if (quitting || currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); idle(); return }
+  const env = runtimeSpawnEnv(await addresses)
+  const matches = (a: Account | null) => a?.id === account.id && a.server.url === account.server.url
+  if (quitting || draining || suspendedAccounts.has(account.id) || !matches(currentAccount())) {
+    closeBrowserRuntime()
+    idle()
+    return
+  }
   // 本机 HTTP 面的 token 由这里生成，随 init 交给运行时，页面经 runtime:endpoint 拿到它；不进日志、不落盘。
   // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致。
   const token = randomBytes(32).toString('base64url')
   // 旧版本 main 自己登录时存在 auth.json 里的 token 与网关密钥：升级后第一次拉起运行时时随 init 行交给它（它封进凭据文件），
   // 就绪后再从 auth.json 去掉；没就绪就留着，下次拉起再交。和数据密钥一样只走 stdin
   const legacy = legacyCredentials(account.id)
-  handoff = legacy ? account.id : null
   const init = { type: 'init', machineId: installationId(), device: {
     ...deviceIdentity(), arch: process.arch,
     locale: typeof readPrefs().locale === 'string' ? readPrefs().locale : app.getLocale(),
     system_locale: app.getSystemLocale(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     electron_version: process.versions.electron,
   }, serverUrl: account.server.url, userId: account.user.id, deviceName: deviceName(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(legacy ? { credentials: { server: account.server.url, ...legacy } } : {}) }
-  const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...runtimeSpawnEnv(await addresses) })
+  const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...env })
+  const record: AccountProcess = {account, proc, token, port: 0, handoff: !!legacy}
+  activeRecord = record
   child = proc
   // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
   const stdout = runtimeOutputLogger('stdout')
@@ -227,6 +256,13 @@ async function start(account: Account): Promise<void> {
   let lastStderrAt: number | undefined
   proc.once('spawn', () => writeLog('info', 'main', `runtime spawned pid=${proc.pid}`))
   // 子进程暂停时也能观测。每次启动只报一次，不依赖页面发起 IPC。
+  const recoverStartup = () => {
+    if (record.port || activeRecord !== record || quitting || draining || suspendedAccounts.has(account.id)) return
+    writeLog('warn', 'main', `runtime startup deadline exceeded pid=${proc.pid ?? 'unknown'}`)
+    if (child === proc) detachWindow()
+    record.retryOnExit = true
+    void terminateRecord(record)
+  }
   const slowStartup = setTimeout(() => {
     if (child !== proc || status !== 'starting') return
     const now = Date.now()
@@ -234,6 +270,9 @@ async function start(account: Account): Promise<void> {
     writeLog('warn', 'main', `runtime waiting for ready pid=${proc.pid ?? 'unknown'} elapsed_ms=${now - startedAt} ${stderrAge}`)
   }, READY_TIMEOUT_MS)
   slowStartup.unref()
+  const deadline = setTimeout(recoverStartup, STARTUP_DEADLINE_MS)
+  deadline.unref()
+  record.clearStartup = () => { clearTimeout(slowStartup); clearTimeout(deadline) }
   proc.stderr?.on('data', (d: Buffer) => {
     if (child === proc && status === 'starting') lastStderrAt = Date.now()
     stderr.write(d)
@@ -245,21 +284,29 @@ async function start(account: Account): Promise<void> {
     pending += String(chunk)
     let newline: number
     while ((newline = pending.indexOf('\n')) !== -1) {
-      onStdoutLine(proc, token, pending.slice(0, newline), stdout)
+      onStdoutLine(record, pending.slice(0, newline), stdout)
       pending = pending.slice(newline + 1)
     }
-    if (status === 'ready' && child === proc) clearTimeout(slowStartup)
+    if (record.port) record.clearStartup?.()
   })
   let gone = false
   const onGone = (code: number | null) => {
     if (gone) return
     gone = true
-    clearTimeout(slowStartup)
+    record.clearStartup?.()
     if (pending.trim()) stdout.write(pending + '\n')
     pending = ''
     stdout.flush()
     stderr.flush()
     console.log(`[main] runtime exited with code ${code} pid=${proc.pid ?? 'unknown'} signal=${proc.signalCode ?? 'none'}`)
+    if (activeRecord === record) {
+      activeRecord = null
+      retryAccount(account.id)
+    }
+    if (windowOwner === record) windowOwner = null
+    if (retiring === record) retiring = null
+    if (record.retryOnExit) retryAccount(account.id)
+    if (record.resumeOnExit && !quitting && !draining) void reconcileAccounts().catch(logSyncFailure)
     if (child !== proc) return
     capabilities?.disconnect()
     onEndpoint(null)
@@ -269,15 +316,14 @@ async function start(account: Account): Promise<void> {
     status = 'exited'
     endpoint = null
     clearDeviceRemoteStatus()
-    restart = recordUnexpectedExit(restart, Date.now())
     // 等 ready 的连接请求立刻失败，不必等到超时；页面会按自己的节奏重连
     settleReadyWaiters(new Error(ErrorCode.runtimeExited))
-    if (isCircuitOpen(restart, Date.now())) console.error(`[main] runtime exited ${restart.failures} times in a row; pausing restarts`)
   }
   // 拉不起来（二进制坏了）没有 exit 事件，只有 error：按退出处理
   proc.on('error', error => {
     console.error(`[main] runtime could not be started: ${error.message}`)
-    onGone(null)
+    // kill 失败也会产生 error，只有 spawn 失败才等价于从未有过进程。
+    if (proc.pid === undefined) onGone(null)
   })
   proc.on('exit', code => onGone(code))
   // 启动参数经 stdin 给，不走环境变量：数据密钥不能泄漏给引擎和它拉起的子进程
@@ -299,25 +345,26 @@ function cancelBackoff(): void {
 }
 
 /** 意外退出后等退避时间再拉起；期间 stop() 会取消等待并返回 false */
-function waitBackoff(ms: number): Promise<boolean> {
-  return new Promise((resolve) => {
+function waitBackoff(id: string, ms: number): Promise<boolean> {
+  if (backoff?.id === id) return backoff.waited
+  cancelBackoff()
+  let cancel!: () => void
+  const waited = new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => {
       backoff = null
       resolve(true)
     }, ms)
-    backoff = { cancel: () => { clearTimeout(timer); resolve(false) } }
+    cancel = () => { clearTimeout(timer); resolve(false) }
   })
+  backoff = { id, waited, cancel }; return waited
 }
 
-function stop(): Promise<void> {
-  // child 在收尾开始时就置空；重复停止必须等同一进程真正结束。
-  if (stopping) return stopping
+function detachWindow(): void {
   clearDeviceRemoteStatus()
   capabilities?.disconnect()
   if (endpoint) onEndpoint(null)
   closeBrowserRuntime()
   cancelBackoff()
-  const proc = child
   child = null
   status = 'stopped'
   endpoint = null
@@ -326,48 +373,106 @@ function stop(): Promise<void> {
   activeServerUrl = null
   reloadWhenReady = null
   settleReadyWaiters(new Error(ErrorCode.runtimeStopped))
-  if (!proc) return Promise.resolve()
+}
+
+function stop(grace = STOP_GRACE_MS): Promise<void> {
+  const record = activeRecord
+  detachWindow()
+  return record ? terminateRecord(record, grace) : stopping ?? Promise.resolve()
+}
+
+function terminateRecord(record: AccountProcess, grace = STOP_GRACE_MS): Promise<void> {
+  const {proc} = record
+  if (activeRecord !== record) return stopping ?? Promise.resolve()
+  record.clearStartup?.()
+  activeRecord = null
   if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve()
-  stopping = new Promise<void>((resolve) => {
+  retiring = record
+  const done = new Promise<void>((resolve) => {
     const timers: NodeJS.Timeout[] = []
     const done = () => {
       for (const timer of timers) clearTimeout(timer)
+      proc.removeListener('exit', done)
       resolve()
     }
     proc.once('exit', done)
     timers.push(setTimeout(() => {
-      // 优雅期用完仍没退出（引擎假死）：强杀，再等一次 exit，绝不在旧进程还活着时启动新的
+      // 等待者可以返回；retiring 与 windowOwner 不因计时器到期而释放。
       console.warn('[main] runtime did not exit in time; killing it')
       forceKill(proc)
       timers.push(setTimeout(done, STOP_KILL_MS))
-    }, STOP_GRACE_MS))
+    }, grace))
     // 运行时把 stdin 关闭当作宿主离开，先让引擎优雅退出；SIGTERM 同义，Windows 上没有信号（kill 即强杀），只关 stdin
     proc.stdin?.end()
     if (process.platform !== 'win32') proc.kill('SIGTERM')
-  }).finally(() => { stopping = null })
-  return stopping
+  }).finally(() => { if (stopping === done) stopping = null })
+  stopping = done
+  return done
+}
+
+function retryAccount(id: string): void {
+  if (currentAccount()?.id !== id || quitting || draining || suspendedAccounts.has(id)) return
+  const state = recordUnexpectedExit(failures.get(id) ?? initialRestartState(), Date.now())
+  failures.set(id,state)
+  if (isCircuitOpen(state, Date.now())) writeLog('warn', 'main', 'runtime repeatedly exited before ready; delaying this account restart')
+  armRestoreTimer()
+}
+
+function armRestoreTimer(): void {
+  clearTimeout(restoreTimer)
+  const id = currentAccount()?.id
+  if (!id || quitting || draining || retiring || activeRecord || suspendedAccounts.has(id)) return
+  const state = failures.get(id)
+  if (!state) return
+  const now = Date.now()
+  const delay = restartDelayMs(state, now) ?? ((state.lastExitAt ?? now) + RESTART_COOLDOWN_MS - now)
+  restoreTimer = setTimeout(() => { void reconcileAccounts().catch(logSyncFailure) },Math.max(1,delay))
+  restoreTimer.unref()
+}
+
+function logSyncFailure(error: unknown): void { console.warn('[main] account runtime sync failed:', error instanceof Error ? error.message : 'unavailable') }
+
+function requireReleased(record: AccountProcess | null | undefined): void {
+  if (!record) return
+  record.resumeOnExit = true
+  throw new Error(ErrorCode.runtimeNotReady)
+}
+
+async function selectForeground(): Promise<void> {
+  const current = currentAccount()
+  if (current && child && activeAccountId === current.id && activeServerUrl === current.server.url) return
+  if (activeAccountId || child) await stop(current ? SWITCH_GRACE_MS : STOP_GRACE_MS)
+  const account = currentAccount()
+  if (quitting || draining || !account || suspendedAccounts.has(account.id)) return
+  // 还没发过 ready 的旧进程也可能已启动调度器；超时不能代替退出。
+  requireReleased(retiring)
+  const state = failures.get(account.id)
+  if (state && restartDelayMs(state, Date.now()) !== 0) return
+  if (!quitting && !draining && currentAccount()?.id === account.id) {
+    try { await start(account) } catch (error) { retryAccount(account.id); throw error }
+  }
 }
 
 /** 让运行时跟随当前账号：有账号就按它的 profile 跑，没有就停；意外退出后按退避拉起，熔断中不拉起 */
-export function syncRuntimeToAccount(): Promise<void> {
+function reconcileAccounts(): Promise<void> {
   if (quitting) return Promise.resolve()
+  if (draining) return draining
   transition = transition.catch(() => {}).then(async () => {
-    if (quitting) return
-    const account = currentAccount()
-    const wanted = account ? profileDir(account.id) : null
-    if (wanted === activeProfile && account?.server.url === activeServerUrl && child) return
-    await stop()
-    if (quitting || !currentAccount()) return
-    const delay = restartDelayMs(restart, Date.now())
-    if (delay === null) return
-    if (delay > 0) {
-      console.log(`[main] runtime restart in ${delay}ms after ${restart.failures} consecutive exit(s)`)
-      if (!(await waitBackoff(delay))) return
-    }
-    const latest = currentAccount()
-    if (!quitting && latest) await start(latest)
+    if (quitting || draining) return
+    try { await selectForeground() }
+    finally { if (!quitting && !draining) armRestoreTimer() }
   })
   return transition
+}
+
+export async function syncRuntimeToAccount(): Promise<void> {
+  const account = currentAccount()
+  await reconcileAccounts()
+  if (quitting || draining || !account || currentAccount() !== account || activeRecord || suspendedAccounts.has(account.id)) return
+  const state = failures.get(account.id)
+  const delay = state && restartDelayMs(state, Date.now())
+  // 仅连接请求等待短退避；不要用 A 的等待占住所有账号的进程切换队列。
+  if (delay && await waitBackoff(account.id,delay) && currentAccount() === account) await reconcileAccounts()
 }
 
 function whenReady(): Promise<void> {
@@ -391,12 +496,33 @@ function whenReady(): Promise<void> {
  * 返回它是否确认做完；没确认（没起来、还在启动或退避中、超时）时由 main 用数据密钥让 logout 子命令撤销。
  * 没就绪的运行时先停掉：它起来后还会把内存里的凭据写回文件，不能让它在 main 删完之后又写一份
  */
-async function logoutRuntime(): Promise<boolean> {
+async function logoutRuntime(accountId?: string): Promise<boolean> {
+  const target = accountId ?? currentAccount()?.id
+  if (target) failures.delete(target)
+  armRestoreTimer()
+  if (!accountId) return revokeForeground()
+  suspendedAccounts.add(accountId)
+  cancelBackoff()
+  try {
+    if (activeAccountId !== accountId) return false
+    return await revokeForeground(accountId)
+  } finally {
+    // 先释放目标账号的 profile 锁，再让 logout 子命令兜底。不能停止中途切入的账号。
+    transition = transition.catch(() => {}).then(async () => {
+      if (activeAccountId === accountId) await stop()
+      if (retiring?.account.id === accountId) await stopping
+    })
+    await transition
+  }
+}
+
+async function revokeForeground(accountId?: string): Promise<boolean> {
+  const original = child
   if (!capabilities || status !== 'ready') {
     // 没起来、还在启动或崩溃退避中都停掉：不能在 main 删凭据的当口再拉起一个来读它。
     // 先取消退避，排在后面的 stop 才不用等退避到点、看着它先起一个再停
     cancelBackoff()
-    transition = transition.catch(() => {}).then(() => stop())
+    transition = transition.catch(() => {}).then(() => !accountId || activeAccountId === accountId ? stop() : undefined)
     await transition
     return false
   }
@@ -409,12 +535,13 @@ async function logoutRuntime(): Promise<boolean> {
     ])
   } catch (error) {
     console.warn('[main] runtime logout preparation failed:', error instanceof Error ? error.message : 'unavailable')
-    await stop()
+    if (child === original) await stop()
     return false
   } finally { clearTimeout(prepareTimer) }
   let timer: ReturnType<typeof setTimeout> | undefined
   const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), LOGOUT_TIMEOUT_MS) })
   try {
+    if (child !== original || accountId && (activeAccountId !== accountId || currentAccount()?.id !== accountId)) return false
     await Promise.race([capabilities.request(M.authLogout.name, {}), limit])
     return true
   } catch (error) {
@@ -458,8 +585,11 @@ export function addCapabilityProvider(provider: CapabilityProvider): void {
 
 /** main 自己向当前账号的运行时发请求（经能力连接） */
 export async function runtimeRequest<T>(method: string, params: unknown): Promise<T> {
-  if (!capabilities || !endpoint) throw new Error(ErrorCode.runtimeUnavailable)
-  return capabilities.request<T>(method, params)
+  const account = currentAccount(), selected = endpoint
+  if (!capabilities || !selected || !account || activeAccountId !== account.id || activeServerUrl !== account.server.url || suspendedAccounts.has(account.id)) throw new Error(ErrorCode.runtimeUnavailable)
+  const value = await capabilities.request<T>(method, params)
+  if (currentAccount() !== account || endpoint !== selected) throw new Error(ErrorCode.deviceTargetChanged)
+  return value
 }
 
 // runtime 的 "Invalid request" 信封本身不说明原因，原因码在 data.reason 里；跨 IPC 只保留 message，所以要转成 Error 才能到界面
@@ -554,6 +684,9 @@ async function readyRuntime(sender: WebContents, rejectedToken?: string): Promis
   const frame = captureMainFrame(sender)
   // 远程窗口的票据必须由目标连接提供方取得，不能落到本机 token 分支。
   if (binding?.target?.transport === 'relay') {
+    const oldOwner = () => windowOwner && (windowOwner.proc !== child || windowOwner.account.id !== account?.accountId || windowOwner.account.server.url !== account?.serverUrl) ? windowOwner : null
+    if (oldOwner()) await reconcileAccounts()
+    requireReleased(oldOwner())
     deviceWindows.assertCurrent(sender, binding, deviceAccount())
     const remote = await deviceConnections.get(binding.target, rejectedToken).catch(error => { throw runtimeReasonError(error) })
     deviceWindows.assertCurrent(sender, binding, deviceAccount())
@@ -569,13 +702,22 @@ async function readyRuntime(sender: WebContents, rejectedToken?: string): Promis
   deviceWindows.assertCurrent(sender, binding, deviceAccount())
   if (!child || status !== 'ready' || !endpoint || sender.isDestroyed()) throw new Error(ErrorCode.runtimeUnavailable)
   if (!mainFrameAlive(sender, frame)) throw new Error(ErrorCode.invalidSender)
-  if (activeAccountId !== account.accountId || activeServerUrl !== account.serverUrl) throw new Error(ErrorCode.deviceTargetChanged)
+  if (suspendedAccounts.has(account.accountId) || activeAccountId !== account.accountId || activeServerUrl !== account.serverUrl) throw new Error(ErrorCode.deviceTargetChanged)
   return endpoint
 }
 
 /** 烟测收尾用：停掉运行时子进程，不改变退出状态；正常退出由 before-quit 处理 */
 export function stopRuntime(): Promise<void> {
-  return stop()
+  if (draining) return draining
+  failures.clear()
+  clearTimeout(restoreTimer)
+  const foreground = stop()
+  // 退出时不等尚未返回的 DNS 或浏览器激活：start 在 spawn 前会检查 quitting。
+  const startup = quitting ? Promise.resolve() : transition.catch(() => {})
+  if (retiring) { retiring.retryOnExit = false; retiring.resumeOnExit = false }
+  draining = Promise.all([startup, foreground])
+    .then(() => {}).finally(() => { draining = null })
+  return draining
 }
 
 /** 本机宿主操作也要检查窗口、账号、进程与主 frame；不采用迟到的旧账号结果。 */
@@ -648,19 +790,30 @@ export function setupRuntime(options: { webOrigin: string; WebSocket?: typeof We
   })
   setBrowserCapabilityListener(() => host.refresh('browser'))
   setAccountChangeListener(() => {
+    const id = currentAccount()?.id
+    for (const failed of failures.keys()) if (failed !== id) failures.delete(failed)
+    if (backoff?.id !== id) cancelBackoff()
     clearDeviceRemoteStatus()
     deviceWindows.invalidate(); deviceConnections.clear(); serverIdentity = null; onDeviceScopeChanged()
-    void syncRuntimeToAccount().then(refreshDeviceRemoteStatus)
+    void syncRuntimeToAccount().then(refreshDeviceRemoteStatus).catch(logSyncFailure)
   })
   setBeforeAccountUpdate(accountId => {
+    failures.delete(accountId)
+    if (backoff?.id === accountId) cancelBackoff()
+    suspendedAccounts.add(accountId)
     deviceWindows.invalidate()
     deviceConnections.clear(); serverIdentity = null; onDeviceScopeChanged()
     // 这个账号的运行时正在退避等待重启时也一样：取消它，别让它先起来再被停
     if (activeProfile === profileDir(accountId)) cancelBackoff()
     transition = transition.catch(() => {}).then(async () => {
       if (activeProfile === profileDir(accountId)) await stop()
+      if (retiring?.account.id === accountId) await stopping
+      if (retiring?.account.id === accountId) throw new Error(ErrorCode.runtimeNotReady)
     })
     return transition
+  }, id => {
+    suspendedAccounts.delete(id)
+    void syncRuntimeToAccount().catch(logSyncFailure)
   })
   setLogoutHook(logoutRuntime)
   setReloadCredentialsHook(reloadRuntimeCredentials)
@@ -670,13 +823,14 @@ export function setupRuntime(options: { webOrigin: string; WebSocket?: typeof We
   let waitingForQuit = false
   app.on('before-quit', event => {
     quitting = true
-    if (!child && !stopping) {
-      void stop()
+    clearTimeout(restoreTimer); cancelBackoff()
+    if (!child && !stopping && !activeRecord) {
+      void stopRuntime()
       return
     }
     event.preventDefault()
     if (waitingForQuit) return
     waitingForQuit = true
-    void stop().finally(() => app.quit())
+    void stopRuntime().finally(() => app.quit())
   })
 }

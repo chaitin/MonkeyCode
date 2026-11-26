@@ -1,5 +1,7 @@
 # apps/runtime/internal/session/
 
+- `skill_preparation_request.go`：重新核对账号和会话目录，只准备 Agent 请求的技能，确认对应资源版本已进入引擎后才返回。
+
 普通、单轮会话创建和恢复激活均显式传入当前 `display.tool_use_summaries`，不从展示开关推导；适配器仅控制执行中的进度摘要，执行后批次小结不再生成，设置保存由客户端通过正式会话级接口逐个实时更新已加载会话，并补齐并发创建。`summary_generation_test.go` 验证三个入口及恢复时重读偏好。客户端工具卡、小结与进度不再受旧 `display.tool_summaries` 过滤，避免移除显示开关后旧配置隐藏生成结果。
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)
@@ -118,6 +120,12 @@ input.go、queue_dispatch.go 和 engine_events.go 共用 store.QuotesInput，发
 - `capability_selection.go`：发送消息前将持久消息中的节点引用交给设计生命周期 input 阶段；冻结轮次选区，后续界面选择不污染 Agent 上下文。
 
 input.go 在恢复能力后、提交引擎前冻结本轮选区；能力调用失败不发送输入。
+
+计划执行与普通新聊天共用模型和思考设置解析；后台创建使用本轮快照，不记作用户的新偏好。定时输入只按本地提交边界识别未发送，不能根据引擎错误文本解除防重。
+
+`scheduled_policy.go`：计划专用会话使用免审批模式，不提升历史会话权限。到点及立即运行按轮次装入执行规则，禁用交互提问与重新预约；用户原文、附件和技能选择不变。完成通知只带本轮最后的可见正文预览。
+
+`scheduled_slot.go` 只管理本轮定时执行名额：审批或提问入队时释放，应答被受理前重新获取；用户手动聊天不参与此限额。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 历史引用的附件

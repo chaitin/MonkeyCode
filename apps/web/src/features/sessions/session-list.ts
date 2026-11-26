@@ -17,6 +17,7 @@ function fromList(s: SessionInfo): SessionSummary {
   const card = cardPreview(meta?.card)
   return {
     id: s.sessionId,
+    ...(meta?.scheduledSession === true ? { scheduledSession: true } : {}),
     expertId: typeof meta?.expertId === 'string' ? meta.expertId : undefined,
     configurationRevision: typeof meta?.configurationRevision === 'number' ? meta.configurationRevision : undefined,
     projectId: typeof meta?.projectId === 'string' ? meta.projectId : undefined,

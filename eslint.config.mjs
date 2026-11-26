@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 typescript-eslint、各包 tsconfig 与源码和测试目录。
- * [OUTPUT]: 提供类型感知的 Promise 规则，排除依赖与生成目录。
+ * [OUTPUT]: 提供类型感知的 Promise 规则，排除依赖、生成目录与本地工作树副本。
  * [POS]: 工作区共享 lint 配置；同一 tsconfig 的源码与测试复用 Project Service。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,7 @@ const rules = {
 }
 
 export default [
-  { ignores: ['mobile/**'] },
+  { ignores: ['mobile/**', '.ohmyagent/**', 'outputs/**'] },
   {
     // harmony/ 只排除官方 Electron 适配层（ArkTS + 华为的 ArkTS 工程配置，交给 hvigor 自己校验）
     // 和构建产物；harmony/launcher/ 是我们手写的 CommonJS，要照常 lint。

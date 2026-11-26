@@ -64,6 +64,8 @@
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定；含连接器发现目录、元数据脱敏与热更新边界。
 - `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建预算、OAuth 归属、回环登录及独立运行的安装身份、凭据路径与生命周期，以及文件根句柄与身份复核。
 - `SEARCH-PLAN.md`：Go runtime 的 SQLite 搜索选型、存储快照边界、并发与历史检索方案；尚未实现。
+- [SCHEDULED-PLANS-DESIGN.md](SCHEDULED-PLANS-DESIGN.md)：本机定时任务的创建、管理、错过策略与结果回看，区分当前功能与早期设想。
+- [SCHEDULED-PLANS-IMPLEMENTATION.md](SCHEDULED-PLANS-IMPLEMENTATION.md)：SQLite 计划库、并发领取、进程恢复与本机工作台权限边界。
 - `SESSION-REPORTING-PLAN.md`：会话上报和使用统计的方案决策。
 - `SESSION-REPORTING-REVIEW.md`：会话上报方案的架构审查意见。
 - `SESSION-REPORTING-SPEC.md`：会话上报规格、常量和限制；记录轮次专家的字符串、null 与历史缺字段语义，以及后端接收和统计尚未接入的边界；历史设计状态以正文说明为准。

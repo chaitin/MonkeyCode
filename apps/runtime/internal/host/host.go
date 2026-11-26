@@ -67,7 +67,8 @@ func readInitLine(reader *bufio.Reader) (*Init, error) {
 		return nil, fmt.Errorf("read init: %w", err)
 	}
 	var message struct {
-		Type string `json:"type"`
+		Type               string `json:"type"`
+		ScheduleBackground bool   `json:"scheduleBackground"`
 		Init
 	}
 	if err := json.Unmarshal(line, &message); err != nil {
@@ -76,6 +77,10 @@ func readInitLine(reader *bufio.Reader) (*Init, error) {
 	}
 	if message.Type != "init" {
 		return nil, fmt.Errorf("expected init, got %q", message.Type)
+	}
+	// 不把旧宿主的后台启动请求误当成有窗口权限的前台进程。
+	if message.ScheduleBackground {
+		return nil, errors.New("background account startup is not supported")
 	}
 	init := message.Init
 	return &init, nil

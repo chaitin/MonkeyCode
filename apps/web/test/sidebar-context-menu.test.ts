@@ -60,6 +60,7 @@ test('session and project menus keep their target, switch exclusively, pass thro
     '@/services/acp': {
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: null } : {} } }),
       disconnect() {}, methods, setHandlers() {},
+      supportsSchedules: () => false,
     },
     '@/services/host': { host: { getAppInfo: async () => ({ version: 'test' }) }, windowTarget: () => null, initializeWindowTarget: async () => {} },
     '@/shared/errors': errors,

@@ -4,6 +4,8 @@
  * 项目与任务共用侧栏的文字和高亮规则，新建会话、置顶与归档项目文件夹、归档展开和添加项目入口同样使用平面圆角矩形高亮，展开项目不因通用按钮样式常驻铺底。
  * 设置中的普通按钮与下拉框使用无硬边浅底，导航选中用中性浅底；形状保留统一方圆矩形，输入框、校验和焦点仍保留边界。强调色只用于操作与状态，外壳、纸面、纹理和用户气泡不染色；已开启开关的滑块使用主色前景色，兼顾预设及自定义浅色。
  * 发送按钮复用共享实心圆形，移除金属外圈，禁用态以较淡主色区分。
+ * 磨砂灰输入框的草稿附件仅用略浅的实色底与输入区分开。
+ * 定时任务编辑弹窗每个字段只画一层边界；冰川蓝使用近白字段和浅灰外框。
  * 底色页签、素材视图、水印分段和生成方式的选中浮起改由滑板承担，选中按钮本身保持透明；设置弹窗里的页签滑板用平面悬停色。
  * 冰川蓝普通与设计对话输入卡片同步首页的微白底色、4% 黑色细描边和柔和阴影，内层透明，不重复铺底；壁纸仍沿用专用承托样式。
  * [POS]: app 的命名主题覆盖层；工作区圆角仅用于外层面板，工作台内部内容沿用直角；在共享样式后加载，保留画布节点装饰。
@@ -83,6 +85,8 @@
 }
 
 :root[data-theme='textured-gray'] {
+  /* 焦点线覆盖原边框，不在深灰底上留下分隔两圈的空隙。 */
+  --emboss-focus-offset: -2px;
   --emboss-surface: oklch(0.3 0.008 264);
   --emboss-paper: oklch(0.345 0.008 264);
   --emboss-well: oklch(0.288 0.008 264);
@@ -207,11 +211,33 @@
 /* 对话共用阅读面，工作区外层使用外壳色。 */
 :root[data-theme='century-blue'] .chat-page,
 :root[data-theme='textured-gray'] .chat-page,
+:root[data-theme='textured-gray']:not([data-custom-background]) :is(.schedule-page[data-schedule-list], .sw-page, .sw-page .sw-head),
 :root[data-theme='century-blue'] .session-workspace-chat,
 :root[data-theme='textured-gray'] .session-workspace-chat{
   background-color: var(--emboss-paper);
   background-image: var(--emboss-grain);
   background-size: 160px 160px;
+}
+
+/* 日期栏滚动时仍需遮住下方任务；选中列则透出同一层颗粒。 */
+:root[data-theme='textured-gray']:not([data-custom-background]) .sw-page :is(.sw-head [aria-pressed='true'], .sw-day[data-selected]) {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+:root[data-theme='textured-gray'] .sw-page .sw-list-wrap {
+  --card: var(--emboss-surface);
+  --card-foreground: var(--emboss-ink);
+  --muted: var(--emboss-control);
+  --muted-foreground: var(--emboss-ink-soft);
+  --list-edge: var(--border);
+  --list-line: var(--border);
+  --list-stack: var(--emboss-well);
+}
+
+:root[data-theme='textured-gray'] .sw-page .sw-card-meta[data-plan-color]:not([data-plan-color=none]) {
+  background: var(--card);
+  box-shadow: inset 3px 0 var(--plan-tint), inset 0 -1px var(--list-line);
+  --head-secondary: var(--muted-foreground);
 }
 
 :root[data-theme='century-blue'] .session-workspace-shell,
@@ -412,7 +438,7 @@
 
 :root[data-theme='textured-gray'] .conversation-composer .composer-goal button:focus-visible{
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--emboss-focus-offset, 2px);
 }
 
 /* 回到最新浮在滚动文字上，不是贴在面板上的控件。左上高光和右下暗边会看成塑料片。
@@ -445,7 +471,7 @@
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-actions [data-slot='button']:focus-visible{
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--emboss-focus-offset, 2px);
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-trust,
@@ -580,7 +606,7 @@
   .design-browser-start-search
 ):where(:focus-visible, :has(input:focus-visible)){
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--emboss-focus-offset, 2px);
 }
 /* 焦点条件用 :where 保持低优先级，组合框内层可取消提示，只让外层绘制一圈。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
@@ -626,6 +652,10 @@
 :root[data-theme='century-blue'] .conversation-composer:not([data-canvas-layout]) .composer-header,
 :root[data-theme='textured-gray'] .conversation-composer:not([data-canvas-layout]) .composer-header{
   padding: 12px 56px 8px 16px;
+}
+
+:root[data-theme='textured-gray'] .composer-header > .composer-attachments > .composer-file.attachment-card {
+  background: var(--emboss-control);
 }
 
 :root[data-theme='century-blue'] .conversation-composer:not([data-new-session]) .composer-footnote,
@@ -764,12 +794,75 @@
   [aria-haspopup='listbox'],
   .design-resource-trigger,
   .design-grid-picker-trigger
-):not([data-variant='ghost'], .design-navigation-zoom, .composer-attachment, .composer-permission, .design-category-more, .design-canvas-node-download, .subagent-menu-trigger, .workbench-tool-button, .device-switcher-trigger){
+):not([data-variant='ghost'], .design-navigation-zoom, .composer-attachment, .composer-permission, .design-category-more, .design-canvas-node-download, .subagent-menu-trigger, .workbench-tool-button, .device-switcher-trigger):not(:where(.sw-card .schedule-more)){
   border-color: transparent;
   border-radius: 14px;
   background: var(--emboss-control);
   color: var(--emboss-ink);
   box-shadow: var(--emboss-raise-sm);
+}
+
+/* 只替换控件的凸起和凹槽，不抹掉弹层投影、选中标记或键盘焦点。 */
+:root[data-theme='textured-gray'] :is(.schedule-page, .schedule-editor, .schedule-detail-dialog, .schedule-confirm-dialog, .schedule-validity-panel, .sw-month, .run-picker) :is(button, input, [role='button'], [data-slot='switch-thumb']),
+:root[data-theme='textured-gray']:has(.schedule-editor) :is([data-slot='popover-content'], [data-slot='dropdown-menu-content']) :is(button, input, [role='button']) {
+  --emboss-raise: none;
+  --emboss-raise-sm: none;
+  --emboss-inset: none;
+  --emboss-inset-sm: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-page .sw-tools button:is(.sw-layout, .sw-range) {
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-page .sw-tools button.sw-range {
+  padding-inline: 6px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-page .sw-tools button:is(.sw-layout, .sw-range):is(:hover, :active, [aria-expanded='true']) {
+  background: var(--emboss-hover);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-page .sw-tools button:is(.sw-layout, .sw-range):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: var(--emboss-focus-offset, 2px);
+}
+
+:root[data-theme='textured-gray'] .schedule-page button.history-select[data-slot='select-trigger'] {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--emboss-control);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-search-field input[type='search'] {
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  padding-inline: 0;
+  background: transparent;
+}
+
+:root[data-theme='textured-gray'] .schedule-search-field:focus-within {
+  border-color: transparent;
+  outline-offset: var(--emboss-focus-offset);
+}
+
+:root[data-theme='textured-gray'] .schedule-list .schedule-record-row > button.schedule-more {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+
+:root[data-theme='textured-gray'] .schedule-list .schedule-record-row > button.schedule-more:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--emboss-hover);
+  color: var(--foreground);
 }
 
 /* ghost 弹出入口只在悬停或展开时铺主题浅底，避免 muted 与阅读面同色。 */
@@ -788,7 +881,7 @@
   .design-grid-picker-trigger
 ):not(.design-navigation-zoom, .design-canvas-node-download, .subagent-menu-trigger, .workbench-tool-button, .device-switcher-trigger):focus-visible{
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--emboss-focus-offset, 2px);
 }
 
 /* 页头子任务和旁边的浏览器、工作区一样是扁平文字按钮。它同时是弹出触发器，否则会套上凸起底。
@@ -853,7 +946,7 @@
   outline-offset: -2px;
 }
 
-/* 列表是平整浮层，不沿用大弹窗的 22px 圆角和四边凸起高光。 */
+/* 列表通常是平整浮层；磨砂灰壁纸下的页头工具菜单保留上方与子任务共用的浮层外壳。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   [data-slot='select-content'],
   [data-slot='dropdown-menu-content'],
@@ -866,7 +959,7 @@
   .design-video-model-picker-popover,
   .design-image-settings,
   .design-video-settings
-):not(:where(.sidebar-popup)){
+):not(:where(.sidebar-popup, [data-theme='textured-gray'][data-custom-background] .workbench-tools-menu)){
   max-width: calc(100vw - 16px);
   border: 1px solid var(--emboss-menu-border);
   border-radius: 10px;
@@ -1343,7 +1436,7 @@
 /* 上面的通用规则会清掉按钮描边。子任务入口已经退出凸起焦点，这里补回扁平描边，不恢复阴影。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.subagent-menu-trigger:focus-visible{
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--emboss-focus-offset, 2px);
   box-shadow: none;
   --tw-ring-shadow: 0 0 #0000;
   --tw-ring-offset-shadow: 0 0 #0000;
@@ -1351,7 +1444,7 @@
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.chat-latest-button:focus-visible{
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--emboss-focus-offset, 2px);
   box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.3);
   --tw-ring-shadow: 0 0 #0000;
   --tw-ring-offset-shadow: 0 0 #0000;
@@ -1712,6 +1805,63 @@
   box-shadow: none;
 }
 
+/* 弹窗里复用了首页输入卡和通用下拉，但它们是表单字段，不应再浮起一层。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-editor {
+  --schedule-field-fill: var(--emboss-well);
+  --schedule-field-line: color-mix(in srgb, var(--foreground) 14%, transparent);
+  --schedule-option-line: color-mix(in srgb, var(--foreground) 49%, var(--emboss-paper));
+  --schedule-hover-line: var(--muted-foreground);
+  --schedule-focus-line: var(--muted-foreground);
+
+  & .composer-card-field,
+  & .schedule-prompt-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame {
+    background: var(--schedule-field-fill);
+    border: 1px solid var(--schedule-field-line);
+    box-shadow: none;
+  }
+  & .schedule-prompt-entry .conversation-composer:not([data-expanded]) .composer-surface {
+    background: transparent;
+  }
+  & .schedule-task-row > .composer-card-field {
+    background: var(--schedule-field-fill);
+    border: 1px solid var(--schedule-option-line);
+    border-radius: 10px;
+    box-shadow: none;
+  }
+  & .schedule-task-row .composer-card-field button[data-slot='select-trigger'] {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  & .schedule-task-row .composer-card-field:is(:hover, :has([aria-expanded='true']), [aria-expanded='true']) {
+    border-color: var(--schedule-hover-line);
+  }
+  & .schedule-task-title:focus-visible,
+  & .schedule-repeat-field:has(.schedule-select:focus-visible),
+  & .schedule-task-row > button:focus-visible,
+  & .schedule-prompt-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame:has(.composer-input:focus-visible) {
+    outline: 1px solid var(--schedule-focus-line);
+    outline-offset: -1px;
+  }
+  & .schedule-repeat-field .schedule-select:focus-visible { outline: none; }
+}
+
+:root[data-theme='century-blue'] .schedule-editor[data-slot='dialog-content'] {
+  --schedule-field-fill: #f8f9fa;
+  --schedule-field-line: #d5dae0;
+  --schedule-option-fill: #e9edf1;
+  --schedule-option-line: transparent;
+  --schedule-hover-line: oklch(0.82 0.009 250);
+  --schedule-focus-line: oklch(0.645 0.022 250);
+  background: var(--schedule-field-fill);
+  border-color: var(--schedule-field-line);
+
+  & .schedule-task-row > .composer-card-field,
+  & .schedule-prompt-entry .conversation-composer:not([data-expanded]) .composer-footnote {
+    background: var(--schedule-option-fill);
+  }
+}
+
 /* 对话输入卡片与首页保持同一档微白，阴影只画在外层；不裁切外浮的候选菜单。 */
 :root[data-theme='century-blue']:not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]) .composer-frame,
 :root[data-theme='century-blue']:not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]) .composer-frame:focus-within{
@@ -2068,7 +2218,7 @@
 ) [data-search-field]:is(:focus-within, :focus-visible){
   border-color: var(--ring);
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--emboss-focus-offset, 2px);
   box-shadow: none;
 }
 
@@ -2171,7 +2321,7 @@
   [data-slot='popover-content']
 ) :is([data-slot='button'], [data-slot='switch'], [data-slot='checkbox'], [data-slot='radio-group-item'], [data-slot='tabs-trigger']):focus-visible{
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--emboss-focus-offset, 2px);
   box-shadow: none;
   --tw-ring-shadow: 0 0 #0000;
   --tw-ring-offset-shadow: 0 0 #0000;
@@ -2179,7 +2329,7 @@
 
 /* 磨砂灰设置页按钮不再做黏土浮雕。
    下拉触发器那条规则特异性很高，按钮自己还有 150ms 的阴影过渡，打开设置时会先看见凸起边。
-   鼠标点中的下拉若把 2px 外圈贴在 1px 边上，也会看成一圈浮雕。键盘焦点把圈移开。
+   鼠标点击不额外画圈，键盘焦点沿控件边缘显示。
    选择器不能再写一层 html，否则匹配不到。外框浮雕不动。弹窗外的按钮仍凸起。
    左侧选中项不在这里改底色。 */
 :root[data-theme='textured-gray'][data-settings-open] :is(
@@ -2244,6 +2394,6 @@
   [data-slot='popover-content']
 ) :is(button, [data-slot='button'], [data-slot='select-trigger'], [data-slot='dropdown-menu-trigger'], [data-slot='popover-trigger']):focus-visible{
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--emboss-focus-offset, 2px);
   box-shadow: none;
 }

@@ -53,3 +53,4 @@
 - `tooltip.tsx`：Base UI 悬停提示与 Portal 定位；使用比菜单更轻的主题阴影，保留原背景与箭头；内容保留 tooltip-content 标记，原生预览按此识别无 role 的可见浮层。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+- 选择框入口默认沿用双箭头；同一业务行需要统一展开标记时，仅该入口传入 indicator，不改变其他选择框或键盘交互。

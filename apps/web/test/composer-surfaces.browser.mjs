@@ -260,7 +260,10 @@ try {
       const focused = await paint(owner)
       assert.notEqual(focused.border, blurred.border, '聚焦加深边界')
       assert.ok(focused.borderAlpha > blurred.borderAlpha && focused.borderAlpha < .35, '聚焦边线稍加深但不变成实色')
-      assert.match(focused.shadow, /0px 0px 0px 1px/, '聚焦环可见')
+      if (theme === 'century-blue' && scene === 'session') {
+        assert.equal(await shadow(frame), 'none', '外框不重复画冰川蓝描边')
+        assert.equal(focused.shadow, blurred.shadow, '聚焦只加深细边，不向外扩圈')
+      } else assert.match(focused.shadow, /0px 0px 0px 1px/, '聚焦环可见')
       assert.deepEqual(await owner.boundingBox(), box, '聚焦不造成布局跳动')
     }
     await frame.locator('.composer-expand').click(); await settle()

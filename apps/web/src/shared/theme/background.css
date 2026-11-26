@@ -3,7 +3,7 @@
  * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；控件按不同比例跟着界面透明度，对话和四工具由外壳统一加实承托，共用不占位的细线圆角轮廓，不画内外阴影，文件树、源码行号与浏览器子栏不重复铺底，浏览器页头插槽与终端标签共用半透明高亮，不另铺白色选中块，会话输入区保留承托底色、半透明细边与轻聚焦环，候选浮层和对话内搜索保留绝对定位，并提供背景预览样式。新建会话在壁纸下的轮廓画在盒子上，选择器压过描边按钮的外扩阴影。
  * 普通按钮、对话抓手、侧栏入口及菜单/子菜单在壁纸下共用半透明前景高亮；账号行只在外扩层铺一次高亮；主操作、危险操作、禁用和焦点不合并。侧栏整行入口在壁纸下共用高亮底色，覆盖新建会话、项目、任务、文件夹、归档展开与添加项目，尺寸仍由侧栏统一控制。侧栏各状态共用主题字色的轻遮罩，靠近右缘逐渐淡出，保留壁纸连贯且不改变占位；悬停展开的右缘只留淡线与贴边短阴影。
  * 浮层在不透明底色与内容之间绘制静图或动态画布，子元素沿用组件自身的定位。明暗浮层均使用各自的主题弹层纸色，壁纸装饰仅保留窗口浓度的 24%。
- * 静图用绝对定位铺满视口，动图和视频按窗口固定定位。
+ * 静图用绝对定位铺满视口，动图和视频按窗口固定定位。桌面窄栏在标题栏以下保留空白悬停区。定时任务复用首页的外层底色，列表与周历卡片随壁纸浓度透底，搜索框保留独立底色。
  * [POS]: 共享主题的背景层；会话壳层保持透明，对话与工具只由各自外壳绘制承托和轮廓；只改变外壳，不覆盖画布作品与文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,8 +39,16 @@ html[data-custom-background] .app-shell,
 html[data-custom-background] .app-shell .app-viewport,
 html[data-custom-background] .app-shell .session-workspace-shell,
 html[data-custom-background] .app-shell .session-workspace,
+html[data-custom-background] .app-shell .schedule-page,
 html[data-custom-background] .app-shell .chat-page {
   background: transparent;
+}
+
+/* 窄屏没有桌面外框的底色，由页面自己托住文字；宽屏不重复铺底。 */
+@media (width < 48rem) {
+  html[data-custom-background] .app-shell .schedule-page {
+    background-color: var(--theme-surface-veil);
+  }
 }
 
 /* 覆盖浮雕主题的实色和颗粒；独立铺壁纸，不能直接透出下方侧栏或画布。 */
@@ -76,7 +84,16 @@ html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner']
   }
 
   /* 顶部空白仍命中标题栏，侧栏内容保持交互；独立调宽手柄由 sidebar.css 定位并启用交互。 */
-  html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner'] > * {
+  html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner'] > :not(.theme-background-live) {
+    pointer-events: auto;
+  }
+
+  /* 收起和临时展开共用这块空白热区；放在内容后方，不遮挡按钮和调宽手柄。 */
+  html[data-custom-background] .app-shell .group[data-state='collapsed'] > .app-sidebar[data-slot='sidebar-container']::before {
+    content: '';
+    position: absolute;
+    inset: var(--workbench-cap-height) 0 0;
+    z-index: -1;
     pointer-events: auto;
   }
 }
@@ -389,6 +406,17 @@ html:root[data-custom-background] .app-shell :is(
   box-shadow: var(--theme-composer-shadow);
 }
 
+/* 普通会话的壁纸底色和边线都在内层，外框不重复画主题细边或磨砂高光。 */
+html:root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-shell .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) {
+  & .composer-frame { background: transparent; box-shadow: none; }
+  & .composer-surface { border-radius: inherit; }
+}
+
+/* 冰川蓝聚焦只加深原有细边，不再向外扩一圈。 */
+html:root[data-custom-background][data-theme='century-blue'] .app-shell .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]):focus-within {
+  --theme-composer-shadow: 0 6px 20px -8px rgb(0 0 0 / 18%);
+}
+
 /* 设置左侧不另铺浅灰。和右边一样透出弹窗里的壁纸。选中项用跟着滑杆的高亮，不再铺一块实浅底。 */
 html[data-custom-background] .settings-nav {
   background-color: transparent;
@@ -401,6 +429,7 @@ html:root[data-custom-background] .settings-nav [aria-current='page']:hover {
 
 /* 卡片、描边按钮、输入和高亮各自跟着滑杆，但让出的比例不同。
    字色不动。作品、终端、文件预览和菜单里那条已经透底的搜索不在这里重铺。 */
+html:root[data-custom-background] .schedule-page .schedule-card,
 html:root[data-custom-background] [data-slot='card'] {
   background-color: var(--theme-card-veil);
   box-shadow: none;
@@ -453,6 +482,7 @@ html:root[data-custom-background] [data-slot='select-trigger']:not(:disabled):is
   background-color: var(--theme-highlight-veil) !important;
 }
 
+html:root[data-custom-background] .schedule-page .schedule-search-field,
 html:root[data-custom-background] :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger']) {
   background-color: var(--theme-field-veil);
 }
@@ -469,6 +499,23 @@ html:root[data-custom-background] :is(
 
 html:root[data-custom-background] :is([data-slot='table-header'] tr, tr.bg-muted\/30, tr.bg-muted\/50) {
   background-color: var(--theme-highlight-veil);
+}
+
+/* 周历的选中列透出壁纸；吸顶日期栏仍用实底遮住滚过去的任务。 */
+html:root[data-custom-background] .sw-page .sw-day[data-selected] {
+  background-color: var(--theme-highlight-veil);
+}
+
+/* 单张和分组都只铺一层卡面；轻微模糊避免下方时间线穿过小字。 */
+html[data-custom-background] .sw-page .sw-list-face,
+html[data-custom-background] .sw-page .sw-file::before {
+  background-color: color-mix(in oklab, var(--card) calc(var(--theme-card-alpha) * 100%), transparent);
+  backdrop-filter: blur(3px);
+}
+
+/* 页眉沿用卡面，只叠任务标签色或色条，不再叠一层实底。 */
+html[data-custom-background] .sw-page :is(.sw-card-meta, .sw-folder) {
+  --card: transparent;
 }
 
 /* 回复里的代码块、提示框和图形块不再盖一块实纸。语法色不改。

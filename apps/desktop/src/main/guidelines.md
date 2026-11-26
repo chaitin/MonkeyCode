@@ -125,3 +125,4 @@ device-connections.ts 将票据 scopes 和 runtime 已核验的文件域名交�
 upload-transfer.ts 为每个已准备来源保留独立取消信号；取消一个来源不关闭其他上传。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+此客户端只运行当前账号的方案。切号必须等旧进程退出后才启动新账号；不恢复其他已登录账号的进程。方案与运行记录保留在各自的目录。

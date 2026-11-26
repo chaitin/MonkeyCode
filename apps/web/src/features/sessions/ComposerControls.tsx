@@ -17,7 +17,7 @@ const modeIcon = (mode: string) => (mode === 'bypassPermissions' ? FlashIcon : S
 const modeRows = (mode: string) => (mode === 'auto' || mode === 'bypassPermissions' ? ['auto', 'bypassPermissions'] : [mode, 'auto', 'bypassPermissions'])
 
 /** 创建任务的卡片底边：权限是执行环境的一部分，和项目并列显示文字，下拉里逐项说明。 */
-export function PermissionMenu({ mode, disabled, onChange }: { mode: string; disabled?: boolean; onChange(mode: SessionPermissionMode): void }) {
+export function PermissionMenu({ mode, disabled, fixed, onChange }: { mode: string; disabled?: boolean; fixed?: boolean; onChange(mode: SessionPermissionMode): void }) {
   const { t } = useTranslation()
   const label = t('mode.' + mode, { defaultValue: mode })
   return (
@@ -30,7 +30,7 @@ export function PermissionMenu({ mode, disabled, onChange }: { mode: string; dis
       <DropdownMenuContent side="bottom" align="end" sideOffset={7} className="composer-menu composer-permission-options">
         <DropdownMenuRadioGroup value={mode} onValueChange={next => { if (next !== mode) onChange(next as SessionPermissionMode) }}>
           <DropdownMenuLabel>{t('composer.permissions')}</DropdownMenuLabel>
-          {modeRows(mode).map(item => <DropdownMenuRadioItem key={item} value={item} closeOnClick label={t('mode.' + item, { defaultValue: item })}>
+          {(fixed ? [mode] : modeRows(mode)).map(item => <DropdownMenuRadioItem key={item} value={item} closeOnClick label={t('mode.' + item, { defaultValue: item })}>
             <HugeiconsIcon icon={modeIcon(item)} size={15} strokeWidth={1.6} aria-hidden="true" />
             <span className="composer-permission-option">
               <span>{t('mode.' + item, { defaultValue: item })}</span>

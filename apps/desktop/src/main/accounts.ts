@@ -46,12 +46,15 @@ let beforeAccountRemoval: (accountId: string, deleteData: boolean) => Promise<vo
 export function setBeforeAccountRemoval(fn: typeof beforeAccountRemoval): void { beforeAccountRemoval = fn }
 // 更换地址或移除账号前停止它的运行时：它连着旧地址，凭据文件要换成新地址的
 let beforeAccountUpdate: (accountId: string) => Promise<void> = async () => {}
-export function setBeforeAccountUpdate(fn: (accountId: string) => Promise<void>): void {
+let releaseAccountUpdate: (id: string) => void = () => {}
+let updatingAccount: string | undefined
+export function setBeforeAccountUpdate(fn: (accountId: string) => Promise<void>, release?: (id: string) => void): void {
   beforeAccountUpdate = fn
+  releaseAccountUpdate = release ?? (() => {})
 }
 /** 退出登录前先让运行时撤销它保管的凭据；返回它是否确认做完 */
-let beforeLogout: () => Promise<boolean> = async () => false
-export function setLogoutHook(fn: () => Promise<boolean>): void {
+let beforeLogout: (id: string) => Promise<boolean> = async () => false
+export function setLogoutHook(fn: typeof beforeLogout): void {
   beforeLogout = fn
 }
 /** 同一账号、同一地址重新登录后让正在运行的运行时重读凭据文件；没在跑或没就绪返回 false，它下次启动自己读 */
@@ -275,7 +278,13 @@ let accountTickets = 0
 function accountOperation<T>(run: (superseded: () => boolean) => Promise<T>): Promise<T> {
   cancelAccountLogin()
   const ticket = ++accountTickets
-  const next = accountQueue.catch(() => {}).then(() => run(() => accountTickets !== ticket))
+  const next = accountQueue.catch(() => {}).then(async () => {
+    try { return await run(() => accountTickets !== ticket) }
+    finally {
+      if (updatingAccount !== undefined) releaseAccountUpdate(updatingAccount)
+      updatingAccount = undefined
+    }
+  })
   accountQueue = next.catch(() => {})
   return next
 }
@@ -322,6 +331,7 @@ async function completeLogin(server: ServerConfig, signal: AbortSignal, onAuthor
       // 取消和 user 事件可能同时到：已经取消的登录不能再去停正在跑的运行时
       signal.throwIfAborted()
       if (existing && existing.server.url !== normalized.url) {
+        updatingAccount = id
         await beforeAccountUpdate(id)
         if (signal.aborted) notifyAccountChanged()
       }
@@ -349,7 +359,8 @@ async function logout(): Promise<AuthStatus> {
   cancelAccountLogin()
   const current = currentAccount()
   if (current) {
-    const confirmed = await beforeLogout().catch(() => false)
+    updatingAccount = current.id
+    const confirmed = await beforeLogout(current.id).catch(() => false)
     const file = readAuth(current.id)
     // 先把本地登录态改掉再去撤销，撤销失败也不能让用户留在登录态；dataKey 保留，数据还要能解
     writeAuth(current.id, { ...(file?.dataKey ? { dataKey: file.dataKey } : {}), loggedIn: false, user: current.user, server: current.server })
@@ -528,6 +539,7 @@ export function setupAccounts(): void {
   handle('accounts:remove', accountRemoval, async (_event, id, deleteData) => {
     const r = await accountOperation(async () => {
       if (!accountsState().accounts.some(account => account.id === id)) throw new Error(ErrorCode.unknownAccount)
+      updatingAccount = id
       await beforeAccountUpdate(id)
       await beforeAccountRemoval(id, deleteData)
       return removeAccount(id, deleteData)

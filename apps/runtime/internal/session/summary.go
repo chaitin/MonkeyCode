@@ -38,6 +38,9 @@ func (m *Manager) notifySummary(s *LiveSession, source map[string]any) {
 	if info.Title != nil {
 		state["title"] = *info.Title
 	}
+	if info.ScheduledSession {
+		state["scheduledSession"] = true
+	}
 	if info.TitleSource != "" {
 		state["titleSource"] = info.TitleSource
 	}
@@ -65,7 +68,7 @@ func (m *Manager) notifySummary(s *LiveSession, source map[string]any) {
 		"eventSeq":    m.deps.Store.Sequence(info.ID),
 		"taskSummary": info.TaskSummary(),
 	}
-	for _, key := range []string{"finish", "queueContinues"} {
+	for _, key := range []string{"finish", "queueContinues", "scheduleFinished"} {
 		if value, ok := source[key]; ok {
 			params[key] = value
 		}

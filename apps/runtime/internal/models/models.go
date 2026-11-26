@@ -240,6 +240,19 @@ func (r *Registry) find(id string) *AgentModel {
 	return nil
 }
 
+// ModelThinkingCapabilities 只读取本机目录。编辑计划不需要连接网关或读取密钥。
+func (r *Registry) ModelThinkingCapabilities(id string) (Capabilities, bool) {
+	m := r.find(id)
+	if m == nil || !m.IsChat() {
+		return Capabilities{}, false
+	}
+	baseURL := ""
+	if gateway := r.catalog.Gateway(); gateway != nil {
+		baseURL = gateway.BaseURL
+	}
+	return ThinkingCapabilities(m.Protocol, UpstreamModel(m.ID, m.Model), baseURL), true
+}
+
 // RuntimeConfig 是给引擎的内联模型配置；没有这个模型、网关或密钥时为 nil。
 func (r *Registry) RuntimeConfig(id string, thinking *engine.Thinking) (*engine.ModelConfig, error) {
 	m := r.find(id)

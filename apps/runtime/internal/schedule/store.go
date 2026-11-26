@@ -1,0 +1,670 @@
+// Package schedule owns device-local plans. A profile lock permits one runtime supervisor.
+package schedule
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/google/uuid"
+	_ "modernc.org/sqlite"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	_ "time/tzdata"
+)
+
+type MediaModels struct {
+	Image string `json:"image,omitempty"`
+	Video string `json:"video,omitempty"`
+}
+
+type Spec struct {
+	MediaModels MediaModels  `json:"mediaModels,omitzero"`
+	Attachments []Attachment `json:"attachments,omitempty"`
+	Expert      string       `json:"expert,omitempty"`
+	Resources   string       `json:"resources,omitempty"`
+	StartDate   string       `json:"startDate,omitempty"`
+	EndDate     string       `json:"endDate,omitempty"`
+	Color       string       `json:"color,omitempty"`
+	Name        string       `json:"name"`
+	Prompt      string       `json:"prompt"`
+	Project     string       `json:"project"`
+	Rule        string       `json:"rule"`
+	Clock       string       `json:"clock"`
+	EndClock    string       `json:"endClock,omitempty"`
+	Zone        string       `json:"zone"`
+	NewChat     bool         `json:"newChat"`
+	Model       string       `json:"model"`
+	Effort      string       `json:"effort"`
+	Notice      string       `json:"notice"`
+}
+type Plan struct {
+	Spec
+	ID       string `json:"id"`
+	Revision int    `json:"revision"`
+	Enabled  bool   `json:"enabled"`
+	Next     int64  `json:"next"`
+}
+type Run struct {
+	// 仅用于本轮完成通知，不持久化或混入历史列表。
+	NoticeText  string `json:"-"`
+	MissedCount int    `json:"missedCount,omitempty"`
+	Removable   bool   `json:"removable,omitempty"`
+	NotStarted  bool   `json:"notStarted,omitempty"`
+	Color       string `json:"color,omitempty"`
+	ID          string `json:"id"`
+	Plan        string `json:"plan"`
+	Name        string `json:"name"`
+	Due         int64  `json:"due"`
+	Started     int64  `json:"started"`
+	Status      string `json:"status"`
+	Session     string `json:"session"`
+	Anchor      string `json:"anchor,omitempty"`
+	Detail      string `json:"detail"`
+	Manual      bool   `json:"manual"`
+	Spec        Spec   `json:"-"`
+}
+type Store struct{ db *sql.DB }
+
+var Conflict = errors.New("schedule_conflict")
+var NoFutureRun = errors.New("schedule_no_future_run")
+
+var customLabelColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+func (s Spec) Valid() bool {
+	if len(s.Expert) > 256 || len(s.Resources) > 16384 || len(s.MediaModels.Image) > 256 || len(s.MediaModels.Video) > 256 {
+		return false
+	}
+	if s.StartDate != "" {
+		if _, err := time.Parse(time.DateOnly, s.StartDate); err != nil {
+			return false
+		}
+	}
+	if s.EndDate != "" {
+		if _, err := time.Parse(time.DateOnly, s.EndDate); err != nil || s.StartDate != "" && s.EndDate < s.StartDate {
+			return false
+		}
+	}
+	if !slices.Contains([]string{"", "blue", "mint", "apricot", "purple", "pink", "sage"}, s.Color) && !customLabelColor.MatchString(s.Color) {
+		return false
+	}
+	_, er := time.Parse("15:04", s.Clock)
+	if s.EndClock != "" {
+		if _, err := time.Parse("15:04", s.EndClock); err != nil || len(s.EndClock) != 5 || s.EndClock < s.Clock {
+			return false
+		}
+	}
+	_, ez := time.LoadLocation(s.Zone)
+	validRule := s.Rule == "daily" || s.Rule == "weekdays" || len(s.Rule) == 1 && s.Rule[0] >= '0' && s.Rule[0] <= '6' || s.StartDate != "" && intervalStep(s.Rule) > 0
+	return strings.TrimSpace(s.Name) != "" && len(s.Name) <= 320 && (strings.TrimSpace(s.Prompt) != "" || len(s.Attachments) > 0) && len(s.Prompt) <= 32000 && len(s.Project) <= 128 && len(s.Model) <= 256 && (s.Effort == "default" || slices.Contains(models.Efforts, s.Effort)) && (s.Notice == "important" || s.Notice == "all" || s.Notice == "none") && er == nil && len(s.Clock) == 5 && ez == nil && s.Zone != "" && s.Zone != "Local" && validRule
+}
+
+// Calendar dates, not 24-hour durations. Normalize skipped local minutes by omitting them.
+func (s Spec) NextAfter(t time.Time) time.Time {
+	return s.nextOccurrence()(t)
+}
+
+func (s Spec) nextOccurrence() func(time.Time) time.Time {
+	loc, _ := time.LoadLocation(s.Zone)
+	clock, _ := time.Parse("15:04", s.Clock)
+	if g := s.intervalGrid(loc, clock); g.step > 0 {
+		return g.next
+	}
+	return func(t time.Time) time.Time { return s.nextAfter(t, loc, clock) }
+}
+
+func (s Spec) nextAfter(t time.Time, loc *time.Location, clock time.Time) time.Time {
+	day := t.In(loc)
+	// Start at the first eligible civil date even when it lies beyond the normal two-week search.
+	if s.StartDate != "" && day.Format(time.DateOnly) < s.StartDate {
+		first, err := time.ParseInLocation(time.DateOnly, s.StartDate, loc)
+		if err != nil {
+			return time.Time{}
+		}
+		day = first
+	}
+	for i := 0; i < 15; i++ {
+		d := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, i)
+		w := d.Weekday()
+		if s.Rule != "daily" && !(s.Rule == "weekdays" && w >= time.Monday && w <= time.Friday) && s.Rule != fmt.Sprint(int(w)) {
+			continue
+		}
+		if s.EndDate != "" && d.Format(time.DateOnly) > s.EndDate {
+			return time.Time{}
+		}
+		v := time.Date(d.Year(), d.Month(), d.Day(), clock.Hour(), clock.Minute(), 0, 0, loc)
+		if v.Hour() != clock.Hour() || v.Minute() != clock.Minute() {
+			continue
+		}
+		_, old := v.Add(-4 * time.Hour).Zone()
+		_, offset := v.Zone()
+		if old > offset {
+			earlier := v.Add(-time.Duration(old-offset) * time.Second)
+			if earlier.Hour() == v.Hour() && earlier.Minute() == v.Minute() {
+				v = earlier
+			}
+		}
+		if v.After(t) {
+			return v
+		}
+	}
+	return time.Time{}
+}
+
+// NextMillis uses the same no-occurrence marker as paused plans.
+func (s Spec) NextMillis(t time.Time) int64 {
+	if next := s.NextAfter(t); !next.IsZero() {
+		return next.UnixMilli()
+	}
+	return 0
+}
+
+func Open(dir, owner string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "schedules.sqlite")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = file.Close(); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	fail := func(e error) (*Store, error) { db.Close(); return nil, e }
+	if _, err = db.Exec("PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON"); err != nil {
+		return fail(err)
+	}
+	var v int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		return fail(err)
+	}
+	if v > 2 {
+		return fail(errors.New("schedule_version_unsupported"))
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return fail(err)
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`CREATE TABLE IF NOT EXISTS identity(owner TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,spec TEXT NOT NULL,revision INTEGER NOT NULL,enabled INTEGER NOT NULL,next INTEGER NOT NULL,deleted INTEGER DEFAULT 0); CREATE INDEX IF NOT EXISTS due ON plans(enabled,deleted,next); CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,plan TEXT NOT NULL REFERENCES plans(id),spec TEXT NOT NULL,due INTEGER NOT NULL,started INTEGER DEFAULT 0,status TEXT NOT NULL,session TEXT DEFAULT '',detail TEXT DEFAULT '',manual INTEGER NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS occurrence ON runs(plan,due) WHERE manual=0; CREATE INDEX IF NOT EXISTS recent ON runs(plan,due DESC)`)
+	if err == nil && v < 2 {
+		_, err = tx.Exec("DROP INDEX IF EXISTS active; CREATE UNIQUE INDEX executing ON runs(plan) WHERE status='running'; PRAGMA user_version=2")
+	}
+	if err == nil {
+		var o string
+		err = tx.QueryRow("SELECT owner FROM identity LIMIT 1").Scan(&o)
+		if errors.Is(err, sql.ErrNoRows) {
+			_, err = tx.Exec("INSERT INTO identity VALUES(?)", owner)
+		} else if err == nil && o != owner {
+			err = errors.New("schedule_owner_mismatch")
+		}
+	}
+	if err == nil {
+		_, err = tx.Exec("CREATE TABLE IF NOT EXISTS run_messages(run TEXT PRIMARY KEY REFERENCES runs(id), message TEXT NOT NULL); CREATE INDEX IF NOT EXISTS week_due ON runs(due)")
+	}
+	if err == nil {
+		_, err = tx.Exec("CREATE TABLE IF NOT EXISTS plan_attachments(plan TEXT NOT NULL, uri TEXT NOT NULL, name TEXT NOT NULL, sha256 TEXT NOT NULL, content BLOB NOT NULL, PRIMARY KEY(plan,uri))")
+	}
+	if err == nil {
+		_, err = tx.Exec("CREATE TABLE IF NOT EXISTS removed_runs(run TEXT PRIMARY KEY REFERENCES runs(id))")
+	}
+	if err == nil {
+		_, err = tx.Exec("CREATE INDEX IF NOT EXISTS run_sessions ON runs(session) WHERE session<>''")
+	}
+	if err == nil {
+		_, err = tx.Exec("UPDATE runs SET status='unknown',detail='interrupted' WHERE status='running'")
+	}
+	if err == nil {
+		// Older versions persisted the Unix timestamp of Go's zero time for exhausted plans.
+		_, err = tx.Exec("UPDATE plans SET next=0 WHERE next=?", time.Time{}.UnixMilli())
+	}
+	if err != nil {
+		tx.Rollback()
+		return fail(err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fail(err)
+	}
+	return &Store{db}, nil
+}
+func (s *Store) Close() error { return s.db.Close() }
+
+// Review requires explicit confirmation that an uncertain run stopped; it never queues a replay.
+func (s *Store) Review(id string) error {
+	r, err := s.db.Exec("UPDATE runs SET status='reviewed' WHERE id=? AND status='unknown'", id)
+	if err != nil {
+		return err
+	}
+	n, _ := r.RowsAffected()
+	if n != 1 {
+		return Conflict
+	}
+	return nil
+}
+func (s *Store) Save(id string, rev int, spec Spec, on bool, now time.Time) error {
+	if _, err := uuid.Parse(id); err != nil || !spec.Valid() {
+		return errors.New("invalid_schedule")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var next int64
+	var keepTiming bool
+	if rev != 0 {
+		prev, e := plan(tx.QueryRow("SELECT id,spec,revision,enabled,next FROM plans WHERE id=? AND deleted=0", id))
+		if errors.Is(e, sql.ErrNoRows) || (e == nil && prev.Revision != rev) {
+			return Conflict
+		}
+		if e != nil {
+			return e
+		}
+		keepTiming = prev.Enabled && on && prev.Rule == spec.Rule && prev.Clock == spec.Clock && prev.EndClock == spec.EndClock && prev.Zone == spec.Zone && prev.StartDate == spec.StartDate && prev.EndDate == spec.EndDate
+		if keepTiming {
+			// 到点和登记之间仍可能发生编辑，不能把尚未领取的时刻推到明天。
+			next = prev.Next
+		}
+	}
+	if on {
+		if !keepTiming {
+			next = spec.NextMillis(now)
+		}
+		if next == 0 {
+			return NoFutureRun
+		}
+	}
+	spec.Attachments, err = snapshotAttachments(tx, id, spec.Attachments)
+	if err != nil {
+		return err
+	}
+	raw, _ := json.Marshal(spec)
+	var res sql.Result
+	if rev == 0 {
+		res, err = tx.Exec("INSERT OR IGNORE INTO plans(id,spec,enabled,next,revision) VALUES(?,?,?,?,1)", id, string(raw), on, next)
+	} else {
+		res, err = tx.Exec("UPDATE plans SET spec=?,enabled=?,next=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0", string(raw), on, next, id, rev)
+	}
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n != 1 {
+		return Conflict
+	}
+	if rev != 0 && !keepTiming {
+		if _, err = tx.Exec("UPDATE runs SET status='cancelled' WHERE plan=? AND status='queued' AND manual=0", id); err != nil {
+			return err
+		}
+	}
+	if err = pruneAttachments(tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func (s *Store) Remove(id string, rev int) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec("UPDATE plans SET deleted=1,enabled=0,next=0,revision=revision+1 WHERE id=? AND revision=? AND deleted=0", id, rev)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n != 1 {
+		return Conflict
+	}
+	if _, err = tx.Exec("UPDATE runs SET status='cancelled' WHERE plan=? AND status='queued'", id); err != nil {
+		return err
+	}
+	if err = pruneAttachments(tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type scanner interface{ Scan(...any) error }
+
+func plan(row scanner) (Plan, error) {
+	var p Plan
+	var data string
+	err := row.Scan(&p.ID, &data, &p.Revision, &p.Enabled, &p.Next)
+	if err == nil {
+		err = json.Unmarshal([]byte(data), &p.Spec)
+		if err == nil && !p.Valid() {
+			err = errors.New("invalid_saved_plan")
+		}
+	}
+	return p, err
+}
+func (s *Store) Plan(id string) (Plan, error) {
+	return plan(s.db.QueryRow("SELECT id,spec,revision,enabled,next FROM plans WHERE deleted=0 AND id=?", id))
+}
+func (s *Store) Plans() ([]Plan, error) {
+	rows, err := s.db.Query("SELECT id,spec,revision,enabled,next FROM plans WHERE deleted=0 ORDER BY rowid DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Plan{}
+	for rows.Next() {
+		p, e := plan(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+const terminalRun = "status IN ('completed','failed','interrupted','cancelled','missed','skipped','reviewed')"
+const removedRun = "EXISTS (SELECT 1 FROM removed_runs WHERE run=runs.id)"
+const runCols = "id,plan,spec,due,started,status,session,detail,manual," + terminalRun
+
+// 仅从用户历史中移除；原始回执继续用于请求去重和复用会话。
+func (s *Store) RemoveRun(planID, id string) error {
+	var key string
+	err := s.db.QueryRow("INSERT INTO removed_runs(run) SELECT id FROM runs WHERE plan=? AND id=? AND "+terminalRun+" ON CONFLICT(run) DO UPDATE SET run=excluded.run RETURNING run", planID, id).Scan(&key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Conflict
+	}
+	return err
+}
+
+func run(row scanner, extra ...any) (Run, error) {
+	var v Run
+	var raw string
+	cols := []any{&v.ID, &v.Plan, &raw, &v.Due, &v.Started, &v.Status, &v.Session, &v.Detail, &v.Manual, &v.Removable}
+	err := row.Scan(append(cols, extra...)...)
+	if err == nil {
+		var snapshot struct {
+			Spec
+			MissedCount int `json:"missedCount"`
+		}
+		err = json.Unmarshal([]byte(raw), &snapshot)
+		v.Spec, v.MissedCount = snapshot.Spec, snapshot.MissedCount
+		v.Name = v.Spec.Name
+		v.Color = v.Spec.Color
+	}
+	return v, err
+}
+func (s *Store) Runs(id string) ([]Run, error) {
+	return s.RecentRuns(id, false)
+}
+
+// 领取任务时就会写 started；运行中须以引擎确认的本轮消息为准。
+const notStarted = `(status IN ('queued','missed','cancelled','skipped') OR
+	(status='running' AND NOT EXISTS (SELECT 1 FROM run_messages WHERE run=runs.id)) OR
+	(status='failed' AND detail IN ('account_unavailable','project_unavailable','model_unavailable',
+	'session_unavailable','session_creation_failed','schedule_attachment_unavailable','input_not_sent')))`
+
+func (s *Store) RecentRuns(id string, historyOnly bool) ([]Run, error) {
+	rows, err := s.db.Query(`SELECT `+runCols+`,`+notStarted+` AS not_started FROM runs WHERE (?1='' OR plan=?1) AND NOT `+removedRun+` AND (NOT ?2 OR NOT not_started) ORDER BY due DESC,rowid DESC LIMIT 100`, id, historyOnly)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Run{}
+	for rows.Next() {
+		var pending bool
+		v, e := run(rows, &pending)
+		v.NotStarted = pending
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+func (s *Store) Manual(id, key string, now time.Time) error {
+	if _, err := uuid.Parse(key); err != nil {
+		return errors.New("invalid_request_id")
+	}
+	res, err := s.db.Exec(`INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual) SELECT ?,id,spec,?,'queued',1 FROM plans WHERE id=? AND deleted=0`, key, now.UnixMilli(), id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 1 {
+		return nil
+	}
+	var p string
+	err = s.db.QueryRow("SELECT plan FROM runs WHERE id=? AND manual=1", key).Scan(&p)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil && p == id {
+		return nil
+	}
+	return Conflict
+}
+
+// Each short transaction advances the cursor together with its durable occurrence.
+func (s *Store) Register(now time.Time) error { return s.RegisterWithResults(now, nil) }
+
+// 收集本次真正改变的行，忽略重复登记；只在事务已经提交后交给在线页面。
+func terminalChanges(tx *sql.Tx, out *[]Run, query string, args ...any) error {
+	rows, err := tx.Query(query+" RETURNING "+runCols, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		r, err := run(rows)
+		if err != nil {
+			return err
+		}
+		*out = append(*out, r)
+	}
+	return rows.Err()
+}
+
+func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
+	emit := func(rows []Run) {
+		if publish != nil {
+			for _, r := range rows {
+				publish(r)
+			}
+		}
+	}
+	// 领取前已过期的定时登记不能在几天后的重启中抢占最新一轮。
+	expiry, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	var expired []Run
+	if err = terminalChanges(expiry, &expired, "UPDATE runs SET status='missed',detail='offline',spec=json_set(spec,'$.missedCount',1) WHERE status='queued' AND manual=0 AND due<?", now.Add(-24*time.Hour).UnixMilli()); err != nil {
+		expiry.Rollback()
+		return err
+	}
+	if err = expiry.Commit(); err != nil {
+		return err
+	}
+	emit(expired)
+	for i := 0; i < 32; i++ {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		p, err := plan(tx.QueryRow("SELECT id,spec,revision,enabled,next FROM plans WHERE deleted=0 AND enabled=1 AND next>0 AND next<=? ORDER BY next LIMIT 1", now.UnixMilli()))
+		if errors.Is(err, sql.ErrNoRows) {
+			tx.Rollback()
+			return nil
+		}
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		raw, _ := json.Marshal(p.Spec)
+		var terminal []Run
+		due := time.UnixMilli(p.Next)
+		// 按计划时区逐期计数，不把周末、夏令时跳过的分钟或有效期外的日期算进去。
+		loc, _ := time.LoadLocation(p.Zone)
+		clock, _ := time.Parse("15:04", p.Clock)
+		count := 1
+		var future time.Time
+		if g := p.intervalGrid(loc, clock); g.step > 0 {
+			due, count, future = g.advance(due, now)
+		} else {
+			future = p.nextAfter(due, loc, clock)
+			for !future.IsZero() && !future.After(now) {
+				due, count = future, count+1
+				future = p.nextAfter(due, loc, clock)
+			}
+		}
+		var next int64
+		if !future.IsZero() {
+			next = future.UnixMilli()
+		}
+		eligible := now.Sub(due) <= 24*time.Hour && p.allowsLateStart(now, due)
+		missed := count
+		if eligible {
+			missed--
+		}
+		if missed > 0 {
+			err = terminalChanges(tx, &terminal, "INSERT OR IGNORE INTO runs(id,plan,spec,due,status,detail,manual) VALUES(?,?,json_set(?,'$.missedCount',?),?,'missed','offline',0)", uuid.NewString(), p.ID, string(raw), missed, p.Next)
+		}
+		var active int
+		// 新一轮已到点，未领取的旧定时登记由最新一轮替代。手动、已领取和待核查的记录不动。
+		if err == nil && eligible {
+			err = terminalChanges(tx, &terminal, "UPDATE runs SET status='missed',detail='offline',spec=json_set(spec,'$.missedCount',1) WHERE plan=? AND manual=0 AND status='queued' AND due<?", p.ID, due.UnixMilli())
+		}
+		if err == nil && eligible {
+			err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM runs r WHERE plan=? AND (status IN ('queued','running') OR
+				(status='unknown' AND NOT EXISTS(SELECT 1 FROM runs m WHERE m.plan=r.plan AND m.manual=1 AND m.rowid>r.rowid))))`, p.ID).Scan(&active)
+		}
+		if err == nil && eligible {
+			const insert = "INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual) VALUES(?,?,?,?,?,0)"
+			if active == 0 {
+				_, err = tx.Exec(insert, uuid.NewString(), p.ID, string(raw), due.UnixMilli(), "queued")
+			} else {
+				err = terminalChanges(tx, &terminal, insert, uuid.NewString(), p.ID, string(raw), due.UnixMilli(), "skipped")
+			}
+		}
+		if err == nil {
+			_, err = tx.Exec("UPDATE plans SET next=? WHERE id=?", next, p.ID)
+		}
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		emit(terminal)
+	}
+	return nil
+}
+func (s *Store) Claim(ctx context.Context, now time.Time) (Run, error) {
+	// Register 每次最多处理 32 个计划；不要抢走尚未轮到登记最新一期的旧任务。
+	for {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return Run{}, err
+		}
+		r, err := run(tx.QueryRowContext(ctx, `UPDATE runs SET status='running',started=?1 WHERE id=(SELECT id FROM runs WHERE status='queued'
+		AND (manual=1 OR NOT EXISTS (SELECT 1 FROM plans WHERE plans.id=runs.plan AND plans.next>runs.due AND plans.next<=?1))
+			AND NOT EXISTS (SELECT 1 FROM runs executing WHERE executing.plan=runs.plan AND executing.status='running')
+		ORDER BY due,rowid LIMIT 1) AND status='queued' RETURNING `+runCols, now.UnixMilli()))
+		if err != nil {
+			tx.Rollback()
+			return Run{}, err
+		}
+		if r.Manual || r.Spec.allowsLateStart(now, time.UnixMilli(r.Due)) {
+			return r, tx.Commit()
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE runs SET status='missed',started=0,detail='offline',spec=json_set(spec,'$.missedCount',1) WHERE id=?", r.ID); err != nil {
+			tx.Rollback()
+			return Run{}, err
+		}
+		if err = tx.Commit(); err != nil {
+			return Run{}, err
+		}
+	}
+}
+
+func (s Spec) allowsLateStart(now, due time.Time) bool {
+	if s.EndClock == "" {
+		return true
+	}
+	loc, err := time.LoadLocation(s.Zone)
+	if err != nil {
+		return false
+	}
+	local := now.In(loc)
+	clock := local.Format("15:04")
+	return local.Format(time.DateOnly) == due.In(loc).Format(time.DateOnly) && clock >= s.Clock && clock <= s.EndClock
+}
+func (s *Store) Bind(runID, session string) error {
+	r, err := s.db.Exec("UPDATE runs SET session=? WHERE id=? AND status='running'", session, runID)
+	if err != nil {
+		return err
+	}
+	n, _ := r.RowsAffected()
+	if n != 1 {
+		return Conflict
+	}
+	return nil
+}
+func (s *Store) LastSession(planID string) (string, error) {
+	var id string
+	err := s.db.QueryRow("SELECT session FROM runs WHERE plan=? AND session<>'' AND status='completed' ORDER BY started DESC LIMIT 1", planID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// SessionIDs includes older runs beyond the history page and deduplicates shared chats.
+func (s *Store) SessionIDs() (map[string]bool, error) {
+	rows, err := s.db.Query("SELECT DISTINCT session FROM runs WHERE session<>''")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}
+func (s *Store) Finish(id, status, detail string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var plan string
+	err = tx.QueryRow("UPDATE runs SET status=?,detail=? WHERE id=? AND status='running' RETURNING plan", status, detail, id).Scan(&plan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err = pruneAttachments(tx, plan); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

@@ -127,15 +127,16 @@ type ExpertDisplay struct {
 
 // ResourceConfig 是会话的完整资源配置。
 type ResourceConfig struct {
-	Identity         string         `json:"identity,omitempty"`
-	ResponseLanguage string         `json:"response_language,omitempty"`
-	ExpertDisplay    *ExpertDisplay `json:"expert_display,omitempty"`
-	Revision         int64          `json:"revision"`
-	Rules            []ResourceRef  `json:"rules"`
-	Skills           []ResourceRef  `json:"skills"`
-	Experts          []ResourceRef  `json:"experts"`
-	BuiltinTools     ToolFilter     `json:"builtin_tools"`
-	MCPConfig        MCPConfig      `json:"mcp_config"`
+	SkillCatalog     []SkillCandidate `json:"skill_catalog,omitempty"`
+	Identity         string           `json:"identity,omitempty"`
+	ResponseLanguage string           `json:"response_language,omitempty"`
+	ExpertDisplay    *ExpertDisplay   `json:"expert_display,omitempty"`
+	Revision         int64            `json:"revision"`
+	Rules            []ResourceRef    `json:"rules"`
+	Skills           []ResourceRef    `json:"skills"`
+	Experts          []ResourceRef    `json:"experts"`
+	BuiltinTools     ToolFilter       `json:"builtin_tools"`
+	MCPConfig        MCPConfig        `json:"mcp_config"`
 }
 
 type MCPConfig struct {
@@ -193,14 +194,43 @@ type ResourceItem struct {
 
 // TurnStopped 是一轮的结束。
 type TurnStopped struct {
-	Goal          json.RawMessage
-	SessionID     string
-	StopReason    string
-	Error         string
-	Usage         *Usage
-	SubagentUsage *Usage
-	ContextUsed   *int64
-	ContextWindow *int64
+	ScheduleVerification *ScheduleVerification
+	Goal                 json.RawMessage
+	SessionID            string
+	StopReason           string
+	Error                string
+	Usage                *Usage
+	SubagentUsage        *Usage
+	ContextUsed          *int64
+	ContextWindow        *int64
+}
+
+// ScheduleVerification 仅由引擎的轮次终态通知携带，不从助手回复解析。
+type ScheduleVerification struct {
+	Token   string `json:"token"`
+	Outcome string `json:"outcome"`
+}
+
+const ScheduleVerificationCapability = "scheduleVerificationV1"
+
+func (v *ScheduleVerification) FailureFor(token string) string {
+	if v == nil || token == "" || v.Token != token {
+		return "schedule_verification_missing"
+	}
+	switch v.Outcome {
+	case "passed":
+		return ""
+	case "unmet":
+		return "schedule_requirements_unmet"
+	case "timeout":
+		return "schedule_verification_timeout"
+	case "evidence_limit":
+		return "schedule_verification_limit"
+	case "review_service_error", "review_invalid_report", "review_truncated", "review_cancelled":
+		return "schedule_" + v.Outcome
+	default:
+		return "schedule_verification_missing"
+	}
 }
 
 type Usage struct {
@@ -276,6 +306,7 @@ type Handlers struct {
 	Permission       []func(request *PermissionRequest)
 	Question         []func(request *QuestionRequest)
 	Delivery         []func(request *DeliveryRequest)
+	PrepareSkill     []func(request SkillPrepareRequest)
 	RequestCancelled []func(info RequestCancelled)
 	GoalChanged      []func(sessionID string, goal json.RawMessage)
 	TurnStarted      []func(sessionID, source string)

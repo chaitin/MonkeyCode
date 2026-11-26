@@ -469,6 +469,146 @@
       }
     }
   },
+  "_monkeyai/schedules/list": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32600,
+      "data": {
+        "reason": "permission_denied"
+      }
+    }
+  },
+  "_monkeyai/schedules/attachmentPreviews": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_id"
+      }
+    }
+  },
+  "_monkeyai/schedules/review": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_id"
+      }
+    }
+  },
+  "_monkeyai/schedules/removeRun": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_id"
+      }
+    }
+  },
+  "_monkeyai/schedules/preview": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_rule"
+      }
+    }
+  },
+  "_monkeyai/schedules/calendar": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_start"
+      }
+    }
+  },
+  "_monkeyai/schedules/runs": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32600,
+      "data": {
+        "reason": "permission_denied"
+      }
+    }
+  },
+  "_monkeyai/schedules/save": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_id"
+      }
+    }
+  },
+  "_monkeyai/schedules/remove": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_id"
+      }
+    }
+  },
+  "_monkeyai/schedules/run": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_id"
+      }
+    }
+  },
   "_monkeyai/projects/list": {
     "notObject": {
       "code": -32602,

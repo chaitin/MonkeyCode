@@ -1,5 +1,7 @@
 # apps/runtime/internal/engine/
 
+- `skill_preparation.go`：协商按需准备；按会话和请求 ID 返回真实命令名或准备错误。
+
 `CreateSessionParams.ToolUseSummaries` 仅通过 `session/create.tool_use_summaries` 控制执行中的进度摘要；引擎不再生成执行后批次小结，新建和恢复保留显式 false。`tool_summaries.go` 通过正式 `session/setToolUseSummaries` 逐个更新已加载会话并严格核对回执；部分失败回滚已尝试的会话，最新成功偏好覆盖并发创建及恢复时捕获的旧值，关闭和删除移除跟踪。引擎未运行时只保存偏好，不为切换启动引擎。`tool_summaries_test.go` 验证回执、部分失败回滚、并发创建补齐、未来恢复及销毁回收。
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)

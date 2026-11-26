@@ -58,6 +58,7 @@ export function ConversationComposer(props: ComposerProps) {
 }
 
 function ComposerBody({
+  planEditor,
   ref,
   draftKey,
   sessionId,
@@ -83,6 +84,7 @@ function ComposerBody({
   searchFiles,
   mode,
   onModeChange,
+  permissionPreset,
   workspaceControl,
   newSession,
   placeholder,
@@ -117,7 +119,7 @@ function ComposerBody({
   const currentGoal = goalControl?.goal?.is_current ? goalControl.goal : null
   const stopAction = goalControl?.executing && goalControl.onAction ? () => goalControl.onAction!('pause') : onCancel
   const stopLabel = t(goalControl?.executing ? 'goal.pause' : 'session.cancel')
-  const [draft, setDraft] = useState(() => getDraft(draftKey))
+  const [draft, setDraft] = useState(() => planEditor ? {...emptyDraft(),text:planEditor.initialText,files:planEditor.initialFiles ?? []} : getDraft(draftKey))
   const [versionReview, setVersionReview] = useState<{draft: Draft; issues: Awaited<ReturnType<NonNullable<ComposerProps['checkQuoteVersions']>>>} | null>(null)
   const currentDraft = useRef(draft)
   const annotationChange = useRef(onAnnotationsChange)
@@ -197,7 +199,8 @@ function ComposerBody({
     if (previous.editing?.id !== next.editing?.id || (!nativeEdit && previous.text !== next.text)) mentionHistory.reset()
     recalledHistory.current = null
     currentDraft.current = next
-    saveDraft(draftKey, next)
+    if (planEditor) planEditor.onText(next.text,next.files)
+    else saveDraft(draftKey, next)
     if (mounted.current) setDraft(next)
   }
   const focusInput = (text: string) => {
@@ -471,11 +474,14 @@ function ComposerBody({
     // 编辑内容变化不重新占位；重连或 runtime 丢失占位时重新确认，保留本地修改。
   }, [editing?.id, editing?.editId, disabled, editingHeld, queueEventSeq, submitting])
   const addFiles = async (resolve: () => Promise<FileAttachment[]>) => {
+    if (planEditor && !planEditor.attachmentsEnabled) { showError(new Error(t('schedule.attachmentUnsupported'))); return }
+    if (planEditor && disabled) return
     if (goalArmed) { showError(new Error(t('goal.noAttachments'))); return }
     if (!uploadsAvailable) { showError(new Error(ErrorCode.uploadsUnavailable)); return }
     if (pickingRef.current || beginningEdit.current || inFlight.current && currentDraft.current.editing) return
     pickingRef.current = true
     setPicking(true)
+    planEditor?.onPickingChange?.(true)
     try {
       const files = await resolve()
       if (!mounted.current) { for (const file of files) void clientUploads.discard(file.uri); return }
@@ -488,14 +494,14 @@ function ComposerBody({
       showError(err)
     } finally {
       pickingRef.current = false
-      if (mounted.current) setPicking(false)
+      if (mounted.current) { setPicking(false); planEditor?.onPickingChange?.(false) }
     }
   }
   const pickFiles = () => addFiles(() => {
     if (typeof host.pickFiles !== 'function') throw new Error(ErrorCode.attachmentHostOutdated)
     return host.pickFiles()
   })
-  const canDropFiles = () => !goalArmed && host.kind === 'electron' && uploadsAvailable && !pickingRef.current && !beginningEdit.current && !(inFlight.current && currentDraft.current.editing)
+  const canDropFiles = () => (!planEditor || Boolean(planEditor.attachmentsEnabled && !disabled)) && !goalArmed && host.kind === 'electron' && uploadsAvailable && !pickingRef.current && !beginningEdit.current && !(inFlight.current && currentDraft.current.editing)
   const { draggingFiles, cancelFileDrag, onDragEnter, onDragOver, onDragLeave, onDrop, onPaste } = useComposerFileTransfer({ canDropFiles, pickingRef, addFiles })
   const visibleFiles: (FileAttachment & { queued?: boolean; fileRef?: DeviceFileRef })[] = [
     ...(draft.editing?.attachments ?? []).map(file => ({ uri: file.path, name: file.name, queued: true, fileRef: file.fileRef, browserAnnotation: file.browserAnnotation })),
@@ -527,6 +533,7 @@ function ComposerBody({
   const inputRows = 2
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
+    if (planEditor) { input.current?.form?.requestSubmit(); return }
     // 刚从 `/` 启用的技能要先写进对话，不然 runtime 会按"未启用"拒掉这条命令；启用失败已提示，保留草稿
     if (enabling.current) {
       inFlight.current = true
@@ -816,13 +823,13 @@ function ComposerBody({
             return true
           }} /> : <span className="attachment-card-preview">
           {/* 保留执行设备身份与宿主图片来源；点击图标时才读取并放大。 */}
-          {isImageFile(file.name) && (file.queued ? sessionId : true)
+          {isImageFile(file.name) && !file.uri.startsWith('schedule-attachment:') && (file.queued ? sessionId : true)
             ? <AttachmentImage variant="chip" source={file.fileRef || file.queued ? { kind: 'workspace', sessionId: file.fileRef?.sessionId ?? sessionId!, path: file.uri, fileRef: file.fileRef } : { kind: 'host', uri: file.uri }} name={file.name}><FileTypeIcon path={file.name} size={16} variant="attachment" /></AttachmentImage>
             : <FileTypeIcon path={file.name} size={20} variant="attachment" />}
         </span>}
         {!file.browserAnnotation && <span className="composer-file-name attachment-card-title">{file.name}</span>}
         <Button type="button" variant="ghost" size="icon-xs" className="composer-file-remove attachment-card-action"
-          aria-label={t('composer.removeAttachment', { name: file.name })} disabled={Boolean(draft.editing && submitting)}
+          aria-label={t('composer.removeAttachment', { name: file.name })} disabled={Boolean(draft.editing && submitting || planEditor && disabled)}
           onClick={() => removeFile(file)}><HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} /></Button>
       </li>)}
     </ul>
@@ -832,7 +839,7 @@ function ComposerBody({
     try { await onModeChange(next) }
     catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
   }
-  const attachmentDisabled = goalArmed || picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable
+  const attachmentDisabled = Boolean(planEditor && disabled) || goalArmed || picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable
   // 添加附件统一放在底部加号菜单里，顶部不再为一枚回形针单独占一行。
   // 顶部内容行只在确实有内容时占位：没有附件、类型标签、画布选区或编辑提示时，正文直接从卡片顶部开始。
   const headerRow = headerSlot || editingNotice
@@ -880,6 +887,7 @@ function ComposerBody({
                 ref={input}
                 className="composer-input"
                 rows={inputRows}
+                maxLength={planEditor ? 8000 : undefined}
                 style={{ '--composer-input-rows': inputRows, height: 'auto' } as CSSProperties}
                 placeholder={goalArmed ? t('goal.placeholder') : placeholder ?? t(searchFiles ? 'composer.placeholderMention' : 'composer.placeholder')}
                 aria-label={draft.editing ? t('session.queue.editMessage') : t(newSession ? 'home.taskDescription' : 'session.composer')}
@@ -920,7 +928,7 @@ function ComposerBody({
                   event.preventDefault()
                   replaceClipboardRange(event.currentTarget, clip.fragment)
                 }}
-                autoFocus
+                autoFocus={!planEditor}
               />
             </div>
             {(headerRow || attachments) && <InputGroupAddon align="block-start" className="composer-header flex-col items-stretch gap-0 p-0">
@@ -943,7 +951,7 @@ function ComposerBody({
                   side="top"
                   resourceCount={resourceCount}
                   goalControl={goalControl ? { disabled: Boolean(!goalControl.available || disabled || running || currentGoal || draft.editing), onSelect: () => { armGoal(); return input.current } } : undefined}
-                  onAddFiles={() => void pickFiles()}
+                  onAddFiles={planEditor && !planEditor.attachmentsEnabled ? undefined : () => void pickFiles()}
                   filesDisabled={attachmentDisabled}
                   picking={picking}
                   filesDisabledHint={!uploadsAvailable ? t('errors.codes.uploads_unavailable') : undefined}
@@ -956,11 +964,11 @@ function ComposerBody({
               </div>
               <div className="composer-actions">
                 {/* 权限模式运行中和其他配置应用中都能切；模型和思考深度仍要等轮次结束。创建任务把权限放到卡片底边，和项目同属执行环境。 */}
-                {!newSession && <PermissionControl mode={mode} disabled={Boolean(controlsDisabled)} onChange={changeMode} />}
+                {!newSession && !permissionPreset && <PermissionControl mode={mode} disabled={Boolean(controlsDisabled)} onChange={changeMode} />}
                 <div className="composer-model-context" role={newSession ? undefined : 'group'} aria-label={newSession ? undefined : t('composer.modelContext')}>
                   {modelControl}
                 </div>
-                <Button
+                {!planEditor && <Button
                   type="button"
                   size="icon-sm"
                   className="composer-send"
@@ -970,7 +978,7 @@ function ComposerBody({
                   onClick={showStop ? () => void stopAction!().catch(showError) : () => void submit()}
                 >
                   {showStop ? <span className="composer-stop-icon" aria-hidden="true" /> : !newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
-                </Button>
+                </Button>}
               </div>
             </InputGroupAddon>
           </div>
@@ -979,8 +987,8 @@ function ComposerBody({
           {newSession && <div className="composer-project">
             {workspaceControl}
           </div>}
-          <span id={keyboardHintId} className="composer-key-hint" aria-live="polite" aria-atomic="true">{keyboardHint}</span>
-          {newSession && <PermissionMenu mode={mode} disabled={Boolean(controlsDisabled || submitting)} onChange={changeMode} />}
+          <span id={keyboardHintId} className="composer-key-hint" aria-live="polite" aria-atomic="true">{planEditor ? t('schedule.saveHint') : keyboardHint}</span>
+          {newSession && !permissionPreset && <PermissionMenu mode={mode} fixed={Boolean(planEditor)} disabled={Boolean(controlsDisabled || submitting)} onChange={changeMode} />}
         </div>
         </div>
       </div>

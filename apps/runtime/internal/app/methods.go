@@ -98,6 +98,7 @@ func checkedParams(method string, raw json.RawMessage) (params, error) {
 }
 
 func (a *App) registerMethods() {
+	a.registerSchedules()
 	a.registerTerminals()
 	a.registerACP()
 	a.registerSessionReads()

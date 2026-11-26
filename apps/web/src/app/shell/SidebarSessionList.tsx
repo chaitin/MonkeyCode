@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏滚动容器、固定 32px 会话行与 2px 行距、完整会话摘要及行渲染回调。
- * [OUTPUT]: 长列表只挂载可见行与预留行，保留焦点和菜单锚点；短列表动画结束后释放收起内容。
+ * [OUTPUT]: 长列表只挂载可见行与预留行，保留焦点和菜单锚点；仅在首次打开会话时定位，不追随归档移组；短列表动画结束后释放收起内容。
  * [POS]: 项目、置顶、时间分组与归档共用的侧栏列表，不改变完整列表上的多选与排序。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -90,15 +90,14 @@ export function SidebarListCollapse({ open, count, children }: { open: boolean; 
 
 interface WindowRange { start: number; end: number; retained: number[] }
 
-export function SidebarSessionList({ sessions, renderSession, activeId, className, position }: {
+export function SidebarSessionList({ sessions, renderSession, navigationReveal, className, position }: {
   sessions: SessionSummary[]
   renderSession(session: SessionSummary, position: number, total: number): ReactNode
-  activeId?: string
+  navigationReveal?: { id: string; handled: boolean }
   className?: string
   position?: number
 }) {
   const ref = useRef<HTMLUListElement>(null)
-  const lastRevealed = useRef<string | undefined>(undefined)
   const refreshRef = useRef<Refresh>(() => {})
   const [range, setRange] = useState<WindowRange>({ start: 0, end: SIDEBAR_WINDOW_THRESHOLD, retained: [] })
   const windowed = sessions.length > SIDEBAR_WINDOW_THRESHOLD
@@ -148,11 +147,13 @@ export function SidebarSessionList({ sessions, renderSession, activeId, classNam
   }, [windowed])
 
   useLayoutEffect(() => {
-    if (!windowed) return
-    if (lastRevealed.current !== activeId) {
-      const index = activeId ? byId.get(activeId) : undefined
-      if (index !== undefined) reveal(index)
-      lastRevealed.current = index === undefined ? undefined : activeId
+    if (navigationReveal && !navigationReveal.handled) {
+      const index = byId.get(navigationReveal.id)
+      if (index !== undefined) {
+        // 短列表也要消费本次导航，否则归档到长列表时会被当成刚打开的会话。
+        navigationReveal.handled = true
+        if (windowed) reveal(index)
+      }
     }
     refreshRef.current()
   })

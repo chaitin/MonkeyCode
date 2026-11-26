@@ -1,4 +1,4 @@
-/* 桌面展开侧栏沿用窗口底色；壁纸保留文字衬底，移动抽屉保持原布局。 */
+/* 桌面固定展开的侧栏与窗口共用背景，不单独画底板；移动抽屉保持原布局。 */
 .sidebar-compact-nav, .sidebar-brand .sidebar-compact-expand { display: none; }
 .sidebar-brand img, .sidebar-brand .sidebar-compact-expand { border-radius: 31.25%; }
 
@@ -71,15 +71,18 @@
     --rail-selected: #f2f2f2;
     --rail-on-selected: #202020;
   }
+  :root[data-theme='century-blue']:not([data-custom-background]) .app-shell {
+    --frame-base: var(--emboss-surface);
+  }
   :root:not([data-custom-background]) .app-shell {
     background: var(--frame-base);
   }
   /* 保留原生按钮占位和拖动热区，只让标题栏透出同一块底色。 */
   :root:not(.ohos-titlebar):has(.app-shell) .app-titlebar { background: transparent; }
-  .app-shell > .app-viewport { --workspace-right-gap: 0px; }
-  /* 收起时左侧留白由外框提供，会话面板不再叠加第二段。 */
-  .app-shell .group[data-state='collapsed'] ~ .app-viewport { --workspace-left-gap: 0px; }
   .app-shell > .app-viewport {
+    /* 左右留白由外框提供，进入对话时不再叠加一层。 */
+    --workspace-left-gap: 0px;
+    --workspace-right-gap: 0px;
     margin: var(--frame-gap) var(--frame-gap) var(--frame-gap) var(--compact-viewport-gap);
     height: calc(100svh - var(--workbench-cap-height) - 2 * var(--frame-gap));
     border-radius: var(--frame-radius);
@@ -90,6 +93,10 @@
   }
   .app-shell[data-session-route] > .app-viewport,
   .app-shell[data-session-route] .session-workspace {
+    background: transparent;
+  }
+  /* 桌面外框已铺底，冰川蓝的会话外壳不应在面板圆角和间隙里再露出一层蓝灰色。 */
+  :root[data-theme='century-blue']:not([data-custom-background]) .app-shell[data-session-route] .session-workspace-shell {
     background: transparent;
   }
   .app-shell .group[data-state='expanded'] ~ .app-viewport { margin-left: var(--frame-gap); }
@@ -280,13 +287,14 @@
     background: transparent;
     box-shadow: none;
   }
-  html[data-custom-background] .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-inner'] {
-    background: var(--theme-panel-veil);
-    clip-path: none;
+  html[data-custom-background] .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-inner']::after {
+    content: none;
   }
   .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-rail'] { top: 0; bottom: 0; }
   .group[data-state='expanded'] .app-sidebar .sidebar-brand {
-    padding-left: calc(var(--brand-axis) - 14px - var(--frame-gap));
+    /* 与底部头像对齐：账号区左留白 4px，按钮内再留 8px。 */
+    padding-left: 12px;
+    column-gap: 4px;
     padding-top: 0;
   }
   .group[data-state='expanded'] .app-sidebar .sidebar-brand > img { width: 28px; min-width: 28px; height: 28px; }
@@ -294,16 +302,13 @@
   .group[data-state='collapsed'][data-collapsible=''] .app-sidebar [data-slot='sidebar-inner'] { padding-top: calc(var(--workbench-cap-height) + var(--frame-gap)); }
   .group[data-state='collapsed'][data-collapsible=''] .app-sidebar .sidebar-brand { padding-top: 0; padding-left: calc(var(--brand-axis) - 14px); }
   .group[data-state='collapsed'][data-collapsible=''] .app-sidebar .sidebar-brand > img { width: 28px; height: 28px; }
-  /* 展开面板本身已留出窗口底距，这里只给账号行向外延伸的高亮留位。 */
-  .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-footer'] { padding-bottom: 4px; }
-  /* 账号行可以变宽；头像的左内边距不参与宽度动画。 */
-  .group[data-state='expanded'] .app-sidebar .sidebar-user-button {
-    gap: 8px;
-    transition-property: color, background-color;
+  /* 面板已有左侧和底部留白，只为账号行外扩的高亮留出 4px。 */
+  .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-footer'] {
+    padding-left: 4px;
+    padding-bottom: 4px;
   }
-  /* 用外边距对齐品牌中轴，姓名和邮箱跟随头像排版，不改变整行热区。 */
-  .group[data-state='expanded'] .app-sidebar .sidebar-user-button > :first-child {
-    margin-left: calc(var(--brand-axis) - var(--frame-gap) - 10px - 8px - 14px);
+  .group[data-state='expanded'] .app-sidebar .sidebar-user-button {
+    transition-property: color, background-color;
   }
   :root .app-shell .group[data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner'] {
     display: grid;
@@ -374,6 +379,15 @@
   }
   .group[data-collapsible='icon'] .app-sidebar .sidebar-user { display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .group[data-collapsible='icon'] .app-sidebar .sidebar-user-tail { position: static; display: flex; flex-direction: column; gap: 8px; }
+  :root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .group[data-collapsible='icon'] .app-sidebar {
+    --rail-paper: color-mix(in oklab, var(--theme-highlight-veil) 55%, transparent);
+    --rail-ink: var(--sidebar-foreground);
+    --rail-selected: var(--theme-accent-strong-veil);
+    --rail-on-selected: var(--rail-ink);
+    & :is(.sidebar-compact-nav button, .sidebar-user-settings):is(:hover, :focus-visible, :active, .is-active, [aria-expanded='true']) {
+      --rail-paper: var(--theme-highlight-veil);
+    }
+  }
   :root .group[data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner'] :is(.sidebar-compact-nav button, .sidebar-user-settings) {
     display: grid;
     place-items: center;

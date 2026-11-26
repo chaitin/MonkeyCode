@@ -320,6 +320,7 @@ export interface SessionTaskResponse { task: SessionTask; output?: string; stopp
 export interface SessionInfo {
   /** 首条输入的短正文与附件展示名，不含附件路径。 */
   card?: { text?: string; attachments?: string[] }
+  scheduledSession?: boolean
   goal?: SessionGoal | null
   goalModeAvailable?: boolean
   id: string
@@ -514,6 +515,8 @@ export interface SessionStateNotification {
   taskSummary?: { agentsRunning: boolean; processesRunning?: boolean; settled?: boolean }
   /** 结束通知的队列摘要，供未缓存会话的客户端决定是否提示完成。 */
   queueContinues?: boolean
+  /** 本轮提醒由计划的通知偏好决定，普通会话不重复弹窗。 */
+  scheduleFinished?: boolean
   /** 已有消息的来源状态变化，正文仍通过 session/update 传输。 */
   messageOrigins?: { id: string; origin: NonNullable<StoredMessage['origin']> }[]
   /** 这条事件收尾的助手消息的起止时间；正文早已送达，这里只补用时。 */

@@ -1139,6 +1139,16 @@ test('automatic continuation suppresses intermediate success notices and still n
   assert.deepEqual(f.store.getState().notifications.map((notice: { kind: string }) => notice.kind), ['success'])
 })
 
+test('计划执行交给计划通知，随后普通聊天仍提醒完成', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  const status = (eventSeq:number, state:'running'|'idle', scheduled = false) => f.handlers.onSessionState({sessionId:'s', state:{status:state}, eventSeq, finish:state==='idle', scheduleFinished:scheduled})
+  status(21,'running'); status(22,'idle',true)
+  assert.deepEqual(f.store.getState().notifications, [])
+  status(23,'running'); status(24,'idle')
+  assert.deepEqual(f.store.getState().notifications.map((n:{kind:string})=>n.kind), ['success'])
+})
+
 test('a completion notice waits for the background sub-agents the turn left running', async () => {
   const f = fixture()
   await f.store.getState().open('s')

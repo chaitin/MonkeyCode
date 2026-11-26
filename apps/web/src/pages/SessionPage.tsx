@@ -5,7 +5,7 @@
  * 消息复用与方向键召回共用正文、附件转换；仅最新区间且无待提交输入时提供已加载的输入历史。
  * 偏好入口、系统写回和消息附加共用同一启用条件；未定设计类型仍携带选择，切回普通专家后停止写回及附加。
  * 输入框上方提示已选专家被删除，确认状态按账号和会话隔离；保留原专家菜单，切换仍遵守运行与待确认状态的门禁。
- * 首次读取期间保留 chat-page 和页头，不插入加载文案；读取失败仍显示错误状态，继承同一工作区圆角。
+ * 首次读取期间保留 chat-page 和页头，不插入加载文案；运行记录在页头按需展开，不占用正文宽度。
  * 资源总数与菜单共用 useCapabilitySelection。会话就绪且配置锁定时，五类菜单均可查看，提示按当前轮次或配置操作区分。
  * 风格等待由保存选择直接完成，不补发排队或插队消息；没有等待工具时保留正常续发。
  * 原文引用下划线同时跟随草稿、队列与已发送消息；不改原文或选区。
@@ -21,7 +21,7 @@ import { FileSelectionAction } from '@/features/workspace/FileSelectionAction'
 import type { MessageQuote, SourceSelection } from '@monkeyai/protocol'
 import { useDesignAvailable } from '@/services/design/availability'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 import { queueAttachments } from '@/services/acp/uploads'
@@ -86,7 +86,7 @@ const EMPTY_MODELS: ModelListing[] = []
 // 会话页只做组装：消息流是 store 里的投影；发送/停止/审批/答题都经 store 走 ACP。
 // 工作区面板由这里接给头部和成果摘要，sessions 与 workspace 两个 feature 互不 import。
 // 对话大纲导航轨浮在消息流左侧，在正文容器里找消息行做跳转与跟随。
-export function SessionPage() {
+export function SessionPage({scheduledConversation = false, runHistory}: {scheduledConversation?: boolean; runHistory?: ReactNode} = {}) {
   const { t, i18n } = useTranslation()
   const { id = '' } = useParams()
   const navigate = useNavigate()
@@ -274,12 +274,12 @@ export function SessionPage() {
   if (!view) {
     return (
       <div className="chat-page flex h-full flex-col">
-        <PageHeader title={t('nav.newSession')} />
-        {(loadError || (ready && !summary)) && <Empty className="flex-1">
+        <PageHeader title={t('nav.newSession')} sidebarTrigger={false} right={runHistory} />
+        <div className="chat-body"><div className="chat-main">{(loadError || (!scheduledConversation && ready && !summary)) && <Empty className="flex-1">
           <EmptyHeader>
             <EmptyDescription>{t('session.notFound')}</EmptyDescription>
           </EmptyHeader>
-        </Empty>}
+        </Empty>}</div></div>
       </div>
     )
   }
@@ -287,6 +287,8 @@ export function SessionPage() {
   const sessionTitle = view.title || (view.isDefaultWorkspace ? '' : view.cwd.split(/[\\/]/).filter(Boolean).pop()) || t('nav.newSession')
   const tools = <WorkbenchToolButtons key={JSON.stringify(workspace.scope)} scope={workspace.scope} sessionTitle={sessionTitle}
     panels={workspace.panels} layout={workspace.layout} onSearch={() => useSessions.getState().openSearch(view.id)} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />
+  // 没有运行记录时保持工具菜单本身的引用，不额外包一层 fragment。
+  const headerTools = runHistory ? <>{runHistory}{tools}</> : tools
   const creationPreview = Boolean(view.initializing || creationHandoff) && view.olderCursor === null && !view.messages.some(m => m.role === 'user')
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   // 空输入回车插队：输入框按队列顺序挑一条，这里只负责转成 store 的 sendNow。
@@ -319,7 +321,7 @@ export function SessionPage() {
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
     return <div className="chat-page flex h-full flex-col">
-      <SessionHeader session={view} taskDetailsPending={!taskActivity.counts} projectName={project?.name} tools={tools} closeAction={<WorkspaceChatClose />} />
+      <SessionHeader session={view} taskDetailsPending={!taskActivity.counts} projectName={project?.name} tools={headerTools} closeAction={<WorkspaceChatClose />} sidebarTrigger={false} />
       <DisconnectedBanner />
       <div className="chat-column flex items-center gap-2 px-4 py-3">
         <p role="status" className="text-sm text-muted-foreground">{t(view.pendingExpertSwitch ? 'session.expertSwitchPending' : 'design.remoteHistoryOnly')}</p>
@@ -575,7 +577,7 @@ export function SessionPage() {
   </>
 
   const sessionHeader = <SessionHeader session={view} taskDetailsPending={!taskActivity.counts} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)}
-    tools={tools} closeAction={<WorkspaceChatClose />} />
+    tools={headerTools} closeAction={<WorkspaceChatClose />} sidebarTrigger={false} />
 
   return (
     <div className="chat-page flex h-full flex-col">

@@ -175,7 +175,7 @@ func errorDetail(err error) string {
 // NewSession 新建会话；失败要留痕。界面拿到的是原因码，引擎和能力的原文只在这里看得到，
 // 不然"新建会话失败"在日志里没有任何痕迹，只能靠用户复述屏幕上的那句话。
 func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]any, client Client) (map[string]any, error) {
-	result, err := m.newSession(ctx, cwd, meta, client, nil)
+	result, err := m.newSession(ctx, cwd, meta, client, nil, nil)
 	if err != nil {
 		m.log("[session/new] " + errorDetail(err))
 	}
@@ -198,14 +198,26 @@ func (m *Manager) NewSessionForOperation(ctx context.Context, cwd string, meta m
 	if persistID == nil || meta["runOnce"] == true {
 		return nil, jsonrpc.InvalidParams("unsupported_operation")
 	}
-	result, err := m.newSession(ctx, cwd, meta, client, persistID)
+	result, err := m.newSession(ctx, cwd, meta, client, persistID, nil)
 	if err != nil {
 		m.log("[session/new] " + err.Error())
 	}
 	return result, err
 }
 
-func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client, persistID func(string) error) (map[string]any, error) {
+// NewScheduledSession 使用本轮已解析的模型快照；后台任务不是用户在新聊天中选择模型。
+func (m *Manager) NewScheduledSession(ctx context.Context, cwd, project, expert, resources, imageModel, videoModel string, config *Configuration, bind func(string) error) (map[string]any, error) {
+	if bind == nil || config == nil {
+		return nil, jsonrpc.InvalidParams("invalid_schedule")
+	}
+	var changes []any
+	if resources != "" && json.Unmarshal([]byte(resources), &changes) != nil {
+		return nil, jsonrpc.InvalidParams("invalid_resource_choices")
+	}
+	return m.newSession(ctx, cwd, map[string]any{"projectId": project, "profile": expert, "resourceChanges": changes, "mode": ScheduledPermissionMode, "mediaModels": map[string]any{"image": imageModel, "video": videoModel}}, nil, bind, config)
+}
+
+func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client, persistID func(string) error, scheduledConfig *Configuration) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, newSessionTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -266,25 +278,20 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			return nil, err
 		}
 	}
-	modelID, _ := meta["model"].(string)
-	if modelID == "" && expertID != "" {
-		modelID = m.expertModel(expertID)
-	}
-	if modelID == "" {
-		modelID = m.deps.Models.DefaultID()
-	}
-	thinkingValue, present := meta["thinking"]
-	thinking, _ := thinkingOf(thinkingValue, present)
-	if !present && modelID != "" {
-		if remembered, ok := m.deps.Local.ModelThinking()[modelID]; ok {
-			copied := remembered
-			thinking = &copied
+	configuration := scheduledConfig
+	if configuration == nil {
+		modelID, _ := meta["model"].(string)
+		if modelID == "" && expertID != "" {
+			modelID = m.expertModel(expertID)
+		}
+		value, present := meta["thinking"]
+		thinking, _ := thinkingOf(value, present)
+		configuration, err = m.creationConfig(modelID, thinking, !present)
+		if err != nil {
+			return nil, err
 		}
 	}
-	configuration, err := m.sessionConfig(modelID, thinking)
-	if err != nil {
-		return nil, err
-	}
+	modelID := configuration.Model
 	selectedThinking := *configuration.ModelConfig.Thinking
 	var skipped []string
 	if err := m.deps.EnsureEngine(ctx); err != nil {
@@ -424,7 +431,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		abandon(created.SessionID)
 		return nil, err
 	}
-	if !isDefaultWorkspace {
+	if !isDefaultWorkspace && scheduledConfig == nil {
 		_ = m.deps.Local.SetLastWorkspace(cwd)
 	}
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
@@ -438,6 +445,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		flag := true
 		info.IsDefaultWorkspace = &flag
 	}
+	info.ScheduledSession = scheduledConfig != nil
 	if created.ContextWindow > 0 {
 		info.Context = &store.Context{Used: 0, Window: created.ContextWindow}
 	}
@@ -474,16 +482,18 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.deps.Clients.Watch(stored.ID, client)
 	m.resources.adopt(live, prepared, resourceConfig, created.Resources)
 	// 只记住有效的显式选择；先于发布，防止创建尾声覆盖观察端的新选择。
-	if imageChoice != "" && info.MediaImageModelID == imageChoice {
+	if scheduledConfig == nil && imageChoice != "" && info.MediaImageModelID == imageChoice {
 		m.rememberMediaModel("image", imageChoice)
 	}
-	if videoChoice != "" && info.MediaVideoModelID == videoChoice {
+	if scheduledConfig == nil && videoChoice != "" && info.MediaVideoModelID == videoChoice {
 		m.rememberMediaModel("video", videoChoice)
 	}
 	m.notifySummary(live, nil)
 	m.mu.Unlock()
 	m.resources.queue(ctx, live)
-	m.rememberModel(modelID)
+	if scheduledConfig == nil {
+		m.rememberModel(modelID)
+	}
 	// 首次使用可以补充默认凭证；迟到的创建回执不能覆盖用户在其他草稿或会话里的新选择。
 	usedBindings := map[string]string{}
 	for _, connector := range prepared.Resolved.Connectors {

@@ -111,6 +111,9 @@ func (m *Manager) writeState(s *LiveSession, patch store.StatePatch, finish bool
 	}
 	params := map[string]any{"sessionId": s.stored.ID, "state": snapshot, "finish": finish, "eventSeq": eventSeq}
 	if finish {
+		if s.turn != nil && s.turn.unattended {
+			params["scheduleFinished"] = true
+		}
 		if queue, err := m.deps.Store.Queue(s.stored.ID); err == nil {
 			continues := false
 			for _, next := range queue.Messages {

@@ -54,6 +54,9 @@ func (a *App) registerInitialize() {
 		a.clients.SetCapability(conn, capability)
 		meta := map[string]any{"fileSelections": 1, "browserAnnotations": map[string]any{"version": 1}, "capabilities": a.capabilityMeta(), "resourceSupport": map[string]any{"expertAvatar": 1}, "goalMode": map[string]any{"version": 1}, "messageQuotes": map[string]any{"version": 1, "multiple": true, "attachments": true, "fileVersions": 1, "maxQuotes": store.MaxMessageQuotes}, "deliverables": map[string]any{"version": 1}}
 		if access.FromContext(ctx) == nil {
+			if a.schedules != nil && a.clients.IsPage(conn) && !capability {
+				meta["schedules"] = map[string]any{"version": 1, "calendar": true, "planFields": true, "customColors": true, "attachments": true, "intervals": true, "timeRanges": true, "mediaModels": true}
+			}
 			meta["resourceSupport"].(map[string]any)["expertImportAvatar"] = 1
 		}
 		if !capability {

@@ -16,6 +16,34 @@ import (
 
 type mediaCreationCatalog struct{ creationCatalog }
 
+func TestScheduledMediaChoicesDoNotChangeDefaults(t *testing.T) {
+	m, gate := operationCreationManager(t)
+	m.deps.Models = models.NewRegistry(m.deps.Local, mediaCreationCatalog{})
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for kind, id := range map[string]string{"image": "image-first", "video": "video-last"} {
+		if err := m.deps.Local.SetDefaultMediaModel(kind, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config, err := m.ResolveScheduledConfig("fixture", "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := m.NewScheduledSession(t.Context(), t.TempDir(), "", "", "", "image-last", "", config, func(string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := m.deps.Store.Get(result["sessionId"].(string))
+	if err != nil || info == nil || info.MediaImageModelID != "image-last" || info.MediaVideoModelID != "video-last" {
+		t.Fatalf("执行会话未采用任务选项和视频默认值: %+v %v", info, err)
+	}
+	if m.deps.Local.DefaultMediaModel("image") != "image-first" {
+		t.Fatal("后台运行改写了账号的默认生图模型")
+	}
+}
+
 func (c mediaCreationCatalog) Models() []models.AgentModel {
 	return append(c.creationCatalog.Models(),
 		models.AgentModel{ID: "image-first", Kind: "image"}, models.AgentModel{ID: "image-last", Kind: "image"},

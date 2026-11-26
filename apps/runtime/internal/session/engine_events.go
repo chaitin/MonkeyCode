@@ -28,6 +28,7 @@ func (m *Manager) bindEngine() {
 	handlers.Permission = append(handlers.Permission, m.onPermission)
 	handlers.Question = append(handlers.Question, m.onQuestion)
 	handlers.Delivery = append(handlers.Delivery, m.onDeliveryRequest)
+	handlers.PrepareSkill = append(handlers.PrepareSkill, m.onPrepareSkill)
 	handlers.RequestCancelled = append(handlers.RequestCancelled, func(info engine.RequestCancelled) {
 		m.mu.Lock()
 		_, ok := m.sessions[info.SessionID]
@@ -62,6 +63,9 @@ func (m *Manager) bindEngine() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if s := m.sessions[info.SessionID]; s != nil {
+			if s.turn != nil {
+				s.turn.receipt = info.StopReason
+			}
 			m.finishTurn(s, info)
 		}
 	})
@@ -313,6 +317,12 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 		id := ""
 		if s.submission != nil {
 			id = s.submission.id
+			if bind := s.submission.onScheduleMessage; bind != nil {
+				if user := m.deps.Store.UserMessage(s.stored.ID); user != nil {
+					bind(user.ID)
+				}
+				s.submission.onScheduleMessage = nil
+			}
 		}
 		m.notifyUser(s, id)
 		// 直接输入的提交位随回显一起释放：客户端看到回显就会立即插话，不能撞上还没轮到 Prompt 续体释放的占位。
@@ -521,6 +531,9 @@ func (m *Manager) onEngineEvent(ev *engine.Event) {
 	}
 	child := s.stored.Parent != nil
 	data := ev.Data
+	if s.turn != nil && s.turn.unattended && ev.Type == "model_done" {
+		s.turn.schedulePreview = schedulePreview(stringOf(data["text"]))
+	}
 	if data == nil {
 		data = map[string]any{}
 	}
@@ -678,18 +691,28 @@ func (m *Manager) onPermission(request *engine.PermissionRequest) {
 		toolCall["rawInput"] = input
 	}
 	params := map[string]any{"sessionId": s.stored.ID, "toolCall": toolCall, "options": permissionOptions}
+	var slot *ScheduledSlot
+	if s.turn != nil {
+		slot = s.turn.slot
+	}
 	m.mu.Unlock()
-	m.approvals.Enqueue(s.stored.ID, &Interaction{Kind: "permission", RequestID: request.RequestID, Method: "session/request_permission", Params: params})
+	m.approvals.Enqueue(s.stored.ID, &Interaction{slot: slot, Kind: "permission", RequestID: request.RequestID, Method: "session/request_permission", Params: params})
 }
 
 func (m *Manager) onQuestion(request *engine.QuestionRequest) {
 	m.mu.Lock()
 	s := m.sessions[request.SessionID]
+	// 引擎或技能若绕过了提问工具过滤，仍不能把无人值守轮次挂在客户端上。
+	unattended := s != nil && s.turn != nil && s.turn.unattended
+	var slot *ScheduledSlot
+	if s != nil && s.turn != nil {
+		slot = s.turn.slot
+	}
 	m.mu.Unlock()
-	if s == nil {
+	if s == nil || unattended {
 		_ = m.deps.Engine.RespondQuestion(context.Background(), request.RequestID, nil, true, false)
 		return
 	}
 	params := map[string]any{"sessionId": s.stored.ID, "requestId": request.RequestID, "questions": request.Questions}
-	m.approvals.Enqueue(s.stored.ID, &Interaction{Kind: "question", RequestID: request.RequestID, Method: "_monkeyai/session/question", Params: params})
+	m.approvals.Enqueue(s.stored.ID, &Interaction{slot: slot, Kind: "question", RequestID: request.RequestID, Method: "_monkeyai/session/question", Params: params})
 }

@@ -34,6 +34,25 @@ export type PermissionHandler = (req: acp.RequestPermissionRequest) => Promise<a
 let browserAnnotationsSupported = false
 export const supportsBrowserAnnotations = () => browserAnnotationsSupported && Boolean(connection && !connection.signal.aborted)
 let goalModeSupported = false
+let schedulesSupported = false
+let calendarSupported = false
+let planFieldsSupported = false
+let intervalPlansSupported = false
+let timeRangesSupported = false
+let planMediaModelsSupported = false
+export const supportsPlanMediaModels = () => supportsSchedules() && planMediaModelsSupported
+export const supportsPlanTimeRanges = () => supportsPlanFields() && timeRangesSupported
+export const supportsIntervalPlans = () => supportsPlanFields() && intervalPlansSupported
+let customPlanColorsSupported = false
+let planAttachmentsSupported = false
+export const supportsPlanAttachments = () => supportsSchedules() && planAttachmentsSupported
+export const supportsCustomPlanColors = () => supportsPlanFields() && customPlanColorsSupported
+export const supportsPlanFields = () => supportsSchedules() && planFieldsSupported
+export const supportsScheduleCalendar = () => supportsSchedules() && calendarSupported
+export const supportsSchedules = () => schedulesSupported && Boolean(connection && !connection.signal.aborted)
+export type ScheduleNotice = {id:string; plan?:string; name:string; status:string; detail?:string; session?:string; body?:string}
+const scheduleListeners = new Set<(notice:ScheduleNotice)=>void>()
+export function onScheduleFinished(listener:(notice:ScheduleNotice)=>void){scheduleListeners.add(listener);return ()=>{scheduleListeners.delete(listener)}}
 export const supportsGoalMode = () => goalModeSupported
 let messageQuotesSupported = false
 let multipleMessageQuotesSupported = false
@@ -306,6 +325,7 @@ export function connect(): Promise<acp.ClientContext> {
         })
         .onNotification('_monkeyai/capabilities/changed', p => p as CapabilitiesSnapshot,
           ({ params }) => { if (active()) clientCapabilityWrites.update(params) })
+        .onNotification('_monkeyai/schedules/finished', p=>p as ScheduleNotice, ({params})=>{if(active() && supportsSchedules())for(const listener of scheduleListeners)listener(params)})
         .onNotification('_monkeyai/session/delivery', p => p as import('@monkeyai/protocol').SessionDeliveryNotification,
           ({ params }) => { if (active()) handlers.onDelivery?.(params) })
         .onNotification(
@@ -379,6 +399,14 @@ export function connect(): Promise<acp.ClientContext> {
         handlers.onDisconnect()
       })
       connection = conn
+      schedulesSupported = opened.endpoint?.target?.transport !== 'relay' && (initialized.agentCapabilities?._meta?.schedules as {version?:number} | undefined)?.version===1
+      planAttachmentsSupported = (initialized.agentCapabilities?._meta?.schedules as {attachments?:boolean} | undefined)?.attachments === true
+      calendarSupported = (initialized.agentCapabilities?._meta?.schedules as {calendar?:boolean} | undefined)?.calendar === true
+      planFieldsSupported = (initialized.agentCapabilities?._meta?.schedules as {planFields?:boolean} | undefined)?.planFields === true
+      intervalPlansSupported = (initialized.agentCapabilities?._meta?.schedules as {intervals?:boolean} | undefined)?.intervals === true
+      timeRangesSupported = (initialized.agentCapabilities?._meta?.schedules as {timeRanges?:boolean} | undefined)?.timeRanges === true
+      planMediaModelsSupported = (initialized.agentCapabilities?._meta?.schedules as {mediaModels?:boolean} | undefined)?.mediaModels === true
+      customPlanColorsSupported = (initialized.agentCapabilities?._meta?.schedules as {customColors?:boolean} | undefined)?.customColors === true
       const connectedAgent = withTimeouts(conn.agent, opened.endpoint?.target?.transport === 'relay')
       const quoteSupport = initialized.agentCapabilities?._meta?.messageQuotes as { version?: number; multiple?: boolean; attachments?: boolean; fileVersions?: number } | undefined
       browserAnnotationsSupported = (initialized.agentCapabilities?._meta?.browserAnnotations as { version?: number } | undefined)?.version === 1
@@ -422,6 +450,7 @@ export function connect(): Promise<acp.ClientContext> {
 
 /** 账号切换后运行时会重启，旧通道作废 */
 export function disconnect(): void {
+  schedulesSupported = false
   browserAnnotationsSupported = false
   messageQuotesSupported = false
   multipleMessageQuotesSupported = false

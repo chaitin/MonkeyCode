@@ -34,6 +34,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/operation"
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
+	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	configsync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
@@ -74,6 +75,10 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
+	schedules         *schedule.Store
+	stopSchedules     context.CancelFunc
+	dispatchSchedules func() error // 唤醒主管，等本次领取结束，不等待模型执行。
+	scheduleWorkers   map[string]context.CancelFunc // 在退出账号时撤回本代次的后台输入。
 	knowledge         *knowledge.Gateway
 	terminals         *terminal.Manager
 	terminalHTTPReady bool
@@ -367,6 +372,7 @@ func New(opts Options) (*App, error) {
 		}, Handlers: a.RemoteHandlers(), Revoke: accountAPI.RevokeDevice, Changed: func(remote.ServiceStatus) { go a.broadcast("_monkeyai/device/remote/changed", map[string]any{}) }})
 		a.deviceService.Start()
 	}
+	a.startSchedules()
 	return a, nil
 }
 
@@ -447,6 +453,9 @@ func (a *App) Connect(ctx context.Context, transport jsonrpc.Transport, page boo
 func (a *App) Shutdown(ctx context.Context) {
 	a.mu.Lock()
 	a.closing = true
+	if a.stopSchedules != nil {
+		a.stopSchedules()
+	}
 	preparations := a.defaultSkillPreparations
 	a.defaultSkillPreparations = map[string]*skillPreparation{}
 	a.mu.Unlock()

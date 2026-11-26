@@ -831,6 +831,186 @@
       }
     },
     {
+      "name": "_monkeyai/schedules/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "列出本机长期计划",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/schedules/attachmentPreviews",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取计划详情的附件预览",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/schedules/review",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "确认已核查的轮次停止，不重发",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/schedules/removeRun",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "只删除指定计划的一条已结束运行记录",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "run": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/schedules/preview",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按执行设备日历预览下次时间",
+      "params": {
+        "fields": {
+          "rule": {
+            "type": "string"
+          },
+          "clock": {
+            "type": "string"
+          },
+          "endClock": {
+            "type": "string",
+            "optional": true
+          },
+          "zone": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "optional": true
+          },
+          "endDate": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/schedules/finished",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "按计划偏好通知本机页面"
+    },
+    {
+      "name": "_monkeyai/schedules/calendar",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取所选周的计划安排",
+      "params": {
+        "fields": {
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/schedules/runs",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "最近一百条运行记录及指定轮次",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string",
+            "optional": true
+          },
+          "run": {
+            "type": "string",
+            "optional": true
+          },
+          "historyOnly": {
+            "type": "boolean",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/schedules/save",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按修订保存计划",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "spec": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/schedules/remove",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "删除指定修订的计划",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/schedules/run",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "手动运行一次",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/projects/list",
       "direction": "client→runtime",
       "kind": "request",

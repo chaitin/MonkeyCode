@@ -11,17 +11,18 @@ import { groupSessions, projectTasks, splitByProject } from '@/features/sessions
 
 type ListProject = Pick<Project, 'id' | 'name' | 'cwd' | 'sort'>
 
-export function useSidebarSessionGroups(sessions: SessionSummary[], projects: Project[]) {
+export function useSidebarSessionGroups(sessions: SessionSummary[], projects: Project[], hasRunHistory = false) {
   // 展开状态不属于分组输入；保存回执替换项目对象也不应让全部历史任务重新排序。
   const key = JSON.stringify(projects.map(({ id, name, cwd, sort }) => ({ id, name, cwd, sort })))
   const directories = useMemo(() => JSON.parse(key) as ListProject[], [key])
   return useMemo(() => {
     const buckets = new Map(directories.map(project => [project.id, [] as SessionSummary[]]))
-    for (const session of sessions) buckets.get(session.projectId ?? '')?.push(session)
-    const groups = groupSessions(sessions, session => buckets.has(session.projectId ?? ''))
+    const visible = hasRunHistory ? sessions.filter(s => !s.scheduledSession || s.pinned || s.archivedAt) : sessions
+    for (const session of visible) buckets.get(session.projectId ?? '')?.push(session)
+    const groups = groupSessions(visible, session => buckets.has(session.projectId ?? ''))
     const tasks = new Map(directories.map(project => [
       project.id, projectTasks(buckets.get(project.id)!, project.id, project.sort),
     ]))
     return { groups, tasks, archivedTree: splitByProject(groups.archived, directories) }
-  }, [sessions, directories])
+  }, [sessions, directories, hasRunHistory])
 }

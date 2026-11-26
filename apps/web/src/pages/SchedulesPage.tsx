@@ -1,0 +1,547 @@
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { toast } from 'sonner'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
+import { SlidingTrack } from '@monkeyai/ui/components/sliding-indicator'
+import {
+  Clock01Icon,
+  Add01Icon,
+  PlayIcon,
+  Copy01Icon,
+  Delete02Icon,
+  Edit02Icon,
+  Search01Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  DropdownMenuItem,
+} from '@monkeyai/ui/components/dropdown-menu'
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from '@monkeyai/ui/components/dialog'
+import { ScheduleEditor } from './ScheduleEditor'
+import { ScheduleRunPicker } from './ScheduleRunPicker'
+import { ruleText } from '@/features/schedules/rule-text'
+import { ScheduleDetail } from './ScheduleDetail'
+import { ScheduleChevron } from './ScheduleChevron'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
+import { ScheduleActionsMenu, useRunRemoval } from './ScheduleRunActions'
+import {
+  blankPlan,
+  useScheduleData,
+  scheduleRequest,
+  scheduleWriteError,
+  dateText,
+  nextRunText,
+  runLink,
+  runStatus,
+  historyStatusOptions,
+  historyStatusGroup,
+  type Plan,
+  type Run,
+} from '@/features/schedules/data'
+import { onScheduleFinished, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
+import { SchedulePlanCard } from './SchedulePlanCard'
+import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
+import { useSessions } from '@/features/sessions/store'
+import { host } from '@/services/host'
+import './schedules.css'
+
+function listLocation(state: unknown) {const from=(state as {from?:unknown}|null)?.from;return typeof from==='string' && (from==='/schedules'||from.startsWith('/schedules?'))?from:'/schedules'}
+
+export function ScheduleNotifications() {
+  const { t } = useTranslation(),
+    navigate = useNavigate()
+  useEffect(
+    () =>
+      onScheduleFinished((n) => {
+        const status = runStatus(n)
+        if (status === 'notRun') return
+        const title = status === 'completed' ? t('notifications.success')
+          : status === 'failed' ? t('notifications.error') : t('schedule.' + status)
+        const scope = n.session && useSessions.getState().notificationScope
+        if (scope && n.session) {
+          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:status === 'failed' ? 'error' : 'success', title, body:n.name}).catch(() => {})
+        }
+        const show = status === 'completed' ? toast.success : status === 'failed' ? toast.error : toast
+        show(
+          title,
+          {
+            className: 'session-toast',
+            description: status === 'failed' ? <span className="session-toast-session" title={n.name}>{n.name}</span> : n.name,
+            duration: status === 'failed' ? 8000 : 4000,
+            closeButton: true,
+            action: {
+              label: t('schedule.open'),
+              onClick: () => { void navigate(n.plan && n.id
+                ? '/schedules?tab=runs&plan=' + encodeURIComponent(n.plan)
+                : '/schedules?tab=runs') },
+            },
+          },
+        )
+      }),
+    [t, navigate],
+  )
+  return null
+}
+function HistoryTaskName({ name, option, label }: { name: string; option?: string; label: string }) {
+  const text = useRef<HTMLSpanElement>(null)
+  const [show, setShow] = useState(false)
+  const caption = <span ref={text} className="block min-w-0 truncate">{name}</span>
+  return <Tooltip open={show} onOpenChange={open => {
+    const el = text.current
+    setShow(Boolean(open && el && el.scrollWidth > el.clientWidth))
+  }}>
+    {/* 提示与下拉控件共用一个元素，保留下拉控件的主题标记。 */}
+    {option === undefined ? <TooltipTrigger data-slot="select-trigger" render={<SelectTrigger size="sm" className="history-select" data-filter="plan" aria-label={label} indicator={<ScheduleChevron/>}/> }>
+      <SelectValue>{caption}</SelectValue>
+    </TooltipTrigger> : <TooltipTrigger data-slot="select-item" render={<SelectItem value={option} className="history-task-option"/>}>{caption}</TooltipTrigger>}
+    <TooltipContent side={option === undefined ? 'top' : 'right'} className="whitespace-normal break-words">{name}</TooltipContent>
+  </Tooltip>
+}
+
+function RecordList({
+  runs,
+  open,
+  onRemove,
+}: {
+  runs: Run[]
+  open: (r: Run) => void
+  onRemove: (r: Run) => void
+}) {
+  const { t, i18n } = useTranslation()
+  return (
+    <div className="schedule-records">
+      {runs.map((r) => {
+        const status = runStatus(r)
+        const badge = <b data-status={status}>{t('schedule.' + status)}</b>
+        return (
+        <div className="schedule-record-row" key={r.id}>
+        <button
+          className="schedule-record"
+          onClick={() => open(r)}
+        >
+          <span>
+            <strong>{r.name}</strong>
+            <small>
+              {dateText(r.due, i18n.language)} ·{' '}
+              {t('schedule.' + (r.manual ? 'manual' : 'scheduled'))}
+              {status === 'failed' && r.detail && ' · ' + t(['schedule.' + r.detail, 'errors.codes.' + r.detail, 'schedule.engine_reported_failure'])}
+            </small>
+          </span>
+          {badge}
+        </button>
+        {r.removable && <button
+          type="button"
+          className="schedule-more"
+          title={t('schedule.removeRun')}
+          aria-label={[t('schedule.removeRun'), r.name, dateText(r.due, i18n.language)].join(' · ')}
+          onClick={() => onRemove(r)}
+        ><HugeiconsIcon icon={Delete02Icon} size={16} aria-hidden="true"/></button>}
+        </div>
+        )
+      })}
+    </div>
+  )
+}
+export function ScheduleRunMenu({ plan }: { plan: string }) {
+  const navigate = useNavigate(), location = useLocation()
+  const [q] = useSearchParams(), selected = q.get('run'), back = listLocation(location.state)
+  const openRun = useOpenRun(back)
+  const { data, error, refresh } = useScheduleData({kind:'detail', plan, exact:selected})
+  const current = data?.plans.find(p => p.id === plan)
+  return <ScheduleRunPicker runs={data?.runs} selected={selected} zone={current?.zone} error={error} onRetry={refresh}
+      onSelect={openRun}
+      onDetails={() => navigate('/schedules/' + encodeURIComponent(plan), {state:{from:back}})} />
+}
+
+function ScheduleTabs() {
+  const { t } = useTranslation(), navigate = useNavigate(), location = useLocation()
+  const list = location.pathname === '/schedules' ? location.search : listLocation(location.state).slice('/schedules'.length)
+  const params = new URLSearchParams(list), history = params.get('tab') === 'runs'
+  function openList(runs: boolean) {
+    if (location.pathname === '/schedules' && runs === history) return
+    const next = new URLSearchParams(params)
+    if (runs) next.set('tab', 'runs')
+    else next.delete('tab')
+    void navigate('/schedules' + (next.size ? '?' + next.toString() : ''))
+  }
+  return <SlidingTrack className="schedule-tabs" indicatorClassName="schedule-tab-indicator">
+    {(['taskList', 'history'] as const).map(key => <button key={key} type="button"
+      aria-pressed={history === (key === 'history')} onClick={() => openList(key === 'history')}>
+      {t('schedule.' + key)}
+    </button>)}
+  </SlidingTrack>
+}
+
+function useOpenRun(back: string) {
+  const navigate = useNavigate(), {t} = useTranslation()
+  return (r: Run) => {
+    if (r.session) {
+      void navigate(runLink(r), {state:{from:back}})
+      return
+    }
+    toast(t('schedule.noSession'), r.detail ? {description:t('schedule.' + r.detail, {defaultValue:t('schedule.' + runStatus(r))})} : undefined)
+  }
+}
+function planStatus(p: Plan) {
+  return p.enabled ? 'active' : 'paused'
+}
+
+const layoutKey = 'monkeyai.schedules.layout'
+function readLayout(): 'cards' | 'week' {
+  try { return window.localStorage.getItem(layoutKey) === 'week' ? 'week' : 'cards' }
+  catch { return 'cards' }
+}
+
+export function SchedulesPage() {
+  const { open: sidebarOpen, isMobile } = useSidebar()
+  const { t, i18n } = useTranslation(),
+    navigate = useNavigate(),
+    { planId } = useParams(),
+    [q, setQ] = useSearchParams(), location=useLocation()
+  const [preferredLayout, setPreferredLayout] = useState(readLayout)
+  // 带日期的旧周历链接仍定位到当天，不改写用户偏好。
+  const layout = q.get('layout') ?? (q.has('day') ? 'week' : preferredLayout)
+  const history=q.get('tab')==='runs', runPlan=history ? q.get('plan') : null, calendarAvailable=supportsScheduleCalendar(), weekMode=!planId&&!history&&layout==='week'&&calendarAvailable,
+    day=fromDateKey(q.get('day')), start=weekStart(day),
+    { data, error, supported, refresh } = useScheduleData(planId ? {kind:'plan',plan:planId,exact:q.get('run')}
+      : weekMode ? {kind:'week',start:+start,end:+localDay(start,7)} : history ? {kind:'history',plan:runPlan ?? undefined} : {kind:'cards'})
+  const [search,setSearch]=useState('');const changeQuery=(values:Record<string,string>)=>setQ(prev=>{const n=new URLSearchParams(prev);for(const [k,v] of Object.entries(values)){if(v)n.set(k,v);else n.delete(k)}return n},{replace:true})
+  const [createdId, setCreatedId] = useState('')
+  function switchLayout() {
+    const next = weekMode ? 'cards' : 'week'
+    setPreferredLayout(next)
+    try { window.localStorage.setItem(layoutKey, next) } catch { /* 本地存储不可用时仍允许切换。 */ }
+    changeQuery({layout: next})
+  }
+  const [focusSlot, setFocusSlot] = useState<{id: string; due: number} | null>(null)
+  useEffect(() => {
+    if (!createdId) return
+    const created = data?.plans.find(p => p.id === createdId)
+    if (!created) return
+    setCreatedId('')
+    const due = created.next
+    if (!created.enabled || due <= 0) return
+    toast(t('schedule.createdNext', {time: dateText(due, i18n.language, created.zone)}))
+    if (!weekMode) return
+    setFocusSlot({id: created.id, due})
+    setQ(prev => {
+      const next = new URLSearchParams(prev)
+      next.set('day', dateKey(new Date(due)))
+      return next
+    }, {replace: true})
+  }, [weekMode, createdId, data, setQ, t, i18n.language])
+  const back=planId?listLocation(location.state):location.pathname+location.search
+  // 删掉当前弹窗正在展示的那条记录时，只清运行编号，弹窗留在原计划。
+  const removal = useRunRemoval(refresh, r => {if (planId && r.id === q.get('run')) {
+    setQ(prev=>{const next=new URLSearchParams(prev);next.delete('run');return next},{replace:true,state:location.state})
+  }})
+  const [editing, edit] = useState<Plan | null>(null),
+    [filter, setFilter] = useState('all'),
+    [confirm, setConfirm] = useState<{
+      id: string
+      revision: number
+    } | null>(null),
+    [busy, setBusy] = useState(false),
+    lock = useRef(false)
+  const ready = useSessions((s) => s.ready)
+  const runs = data?.runs ?? [],
+    plans = data?.plans ?? [],
+    plan = plans.find((p) => p.id === planId),
+    latest=runs.reduce<Run|undefined>((a,b)=>!a||a.due<b.due?b:a,undefined),
+    selected=q.has('run') ? runs.find(r=>r.id===q.get('run')) : undefined
+  const scope = useSessions((s) => s.notificationScope)
+  const runOrigin = useRef(0)
+  useEffect(() => () => { runOrigin.current++ }, [location.key, scope?.accountId, scope?.serverUrl])
+  const openRun = useOpenRun(back)
+  const openPlan = (p: Plan) => {
+    void navigate('/schedules/'+encodeURIComponent(p.id),{state:{from:back}})
+  }
+  const openRecords = (p: Plan) => {
+    void navigate('/schedules?tab=runs&plan=' + encodeURIComponent(p.id))
+  }
+  const duplicate = (p: Plan) => {
+    edit({ ...p, id: crypto.randomUUID(), revision: 0, enabled: false, next: 0, name: p.name + ' · ' + t('schedule.duplicatePlan') })
+  }
+  async function act(name: string, params: Record<string, unknown>) {
+    if (lock.current) return
+    lock.current = true
+    setBusy(true)
+    try {
+      await scheduleRequest(name, params)
+      setConfirm(null)
+      if (name === 'remove' && planId) await navigate(back, {replace:true})
+      await refresh()
+    } catch (e) {
+      toast.error(t(scheduleWriteError(e)))
+      await refresh()
+    } finally {
+      setBusy(false)
+      lock.current = false
+    }
+  }
+  async function runNow(p: Plan) {
+    const origin = ++runOrigin.current
+    try {
+      const receipt = await scheduleRequest<Run>('run', {id:p.id, requestId:crypto.randomUUID()})
+      let run = receipt, delay = 500
+      while (origin === runOrigin.current && run?.id && run.plan === p.id) {
+        if (run.session) { openRun(run); return }
+        if (!['queued','starting','running'].includes(run.status)) {
+          const status = t('schedule.' + runStatus(run))
+          toast(run.detail ? t('schedule.' + run.detail, {defaultValue:status}) : status)
+          break
+        }
+        await new Promise(resolve => window.setTimeout(resolve, delay))
+        if (origin !== runOrigin.current) return
+        delay = Math.min(delay * 2, 4000)
+        const rows = await scheduleRequest<Run[]>('runs', {id:p.id, run:receipt.id})
+        const match = rows.find(r => r.id === receipt.id && r.plan === p.id)
+        if (!match) { toast(t('schedule.runConfirmed')); break }
+        run = match
+      }
+      if (origin === runOrigin.current && !receipt?.id) toast(t('schedule.runConfirmed'))
+    } catch (e) {
+      if (origin === runOrigin.current) toast.error(t(scheduleWriteError(e)))
+    }
+  }
+  const toggle = (p: Plan) => p.enabled && p.next <= 0 ? (
+    <button type="button" className="schedule-adjust-validity" disabled={busy} onClick={() => edit(p)}>
+      {t('schedule.adjustValidity')}
+    </button>
+  ) : (
+    <input
+      type="checkbox"
+      role="switch"
+      className="schedule-switch"
+      checked={p.enabled}
+      disabled={busy}
+      aria-label={t('schedule.enabled') + ' · ' + p.name}
+      onChange={() =>
+        void act('save', {
+          id: p.id,
+          revision: p.revision,
+          spec: p,
+          enabled: !p.enabled,
+        })
+      }
+    />
+  )
+  const menu = (p: Plan) => (
+    <ScheduleActionsMenu name={p.name}>
+        <DropdownMenuItem onClick={() => openRecords(p)}>
+          <HugeiconsIcon icon={Clock01Icon} size={15} aria-hidden="true"/>{t('schedule.taskRecords')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => edit(p)}>
+          <HugeiconsIcon icon={Edit02Icon} size={15} aria-hidden="true"/>{t('schedule.edit')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => runNow(p)}>
+          <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{t('schedule.run')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => duplicate(p)}>
+          <HugeiconsIcon icon={Copy01Icon} size={15} aria-hidden="true"/>{t('schedule.duplicatePlan')}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="schedule-menu-danger"
+          onClick={() =>
+            setConfirm({ id: p.id, revision: p.revision })
+          }
+        >
+          <HugeiconsIcon icon={Delete02Icon} size={15} aria-hidden="true"/>{t('schedule.remove')}
+        </DropdownMenuItem>
+    </ScheduleActionsMenu>
+  )
+  const matchingPlans=plans.filter(p=>(filter==='all'||filter===planStatus(p))&&(p.name+' '+p.prompt).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
+  const hasWaitingRuns = history && runs.some(r => r.status === 'waiting')
+  const statusOptions = historyStatusOptions.filter(option => option !== 'waiting' || hasWaitingRuns)
+  const requestedStatus = historyStatusGroup(q.get('status'))
+  const status = requestedStatus === 'waiting' && !hasWaitingRuns ? '' : requestedStatus
+  useEffect(() => {
+    if (!history || !data || requestedStatus !== 'waiting' || hasWaitingRuns) return
+    setQ(prev => {
+      const next = new URLSearchParams(prev)
+      next.delete('status')
+      return next
+    }, {replace:true})
+  }, [history, data, requestedStatus, hasWaitingRuns, setQ])
+  const runQuery = q.get('keyword') ?? '', trigger = q.get('trigger') ?? ''
+  const needle = runQuery.trim().toLocaleLowerCase()
+  const filtered = Boolean(runPlan || status || trigger || needle)
+  const visibleRuns = history ? runs.filter(r => (!status || historyStatusGroup(runStatus(r)) === status)
+    && (!trigger || (r.manual ? 'manual' : 'scheduled') === trigger)
+    && r.name.toLocaleLowerCase().includes(needle)) : []
+  const taskNames = new Map<string,string>()
+  if (history) {
+    if (runPlan) taskNames.set(runPlan, runPlan)
+    for (const r of runs) if (!taskNames.has(r.plan) || taskNames.get(r.plan) === r.plan) taskNames.set(r.plan, r.name)
+    for (const p of plans) taskNames.set(p.id, p.name)
+  }
+  const count = (f: string) =>
+    plans.filter((p) => f === 'all' || f === planStatus(p)).length
+  const sidebarToggle = (isMobile || !sidebarOpen) && (
+    <SidebarTrigger className="schedule-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />
+  )
+  return (
+    <main className={'schedule-page'+(weekMode?' sw-page':'')} data-schedule-list={!planId && !weekMode || undefined}>
+      <header className="schedule-header">
+        {sidebarToggle}
+        <ScheduleTabs />
+        {supported && !planId && history && (
+          <button className="schedule-create" onClick={() => edit(blankPlan())}>
+            <HugeiconsIcon icon={Add01Icon} size={16} />
+            {t('schedule.new')}
+          </button>
+        )}
+      </header>
+      {supported&&!planId&&!history&&<div className="sw-tools" data-cards={!weekMode || undefined}>
+        <div className="sw-view-controls">
+        {calendarAvailable&&<button className="sw-layout" aria-label={t(weekMode?'schedule.cardsView':'schedule.weekView')} title={t(weekMode?'schedule.cardsView':'schedule.weekView')} onClick={switchLayout}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{weekMode?<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>:<path d="M3 5h18v16H3zM3 10h18M7 3v4m10-4v4"/>}</svg></button>}
+        {weekMode&&<DateMenu day={day} choose={d=>changeQuery({day:dateKey(d)})}/>}
+        {!weekMode && data && !error && <div className="schedule-filters">
+          {['all', 'active', 'paused'].map(f => (
+            <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              {t('schedule.' + f)} ({count(f)})
+            </button>
+          ))}
+        </div>}
+        </div>
+        <div className="sw-tool-actions">
+          <label className="schedule-search-field"><HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true"/><input type="search" aria-label={t('schedule.searchPlans')} placeholder={t('schedule.searchPlans')} value={search} onChange={e=>setSearch(e.target.value)}/></label>
+          <button className="schedule-create schedule-primary" onClick={()=>edit(blankPlan(dateKey(day)))}><HugeiconsIcon icon={Add01Icon} size={15}/>{t('schedule.newShort')}</button>
+        </div>
+      </div>}
+      {!supported ? (
+        <p className="schedule-empty">
+          {t(ready ? 'schedule.unsupported' : 'schedule.loading')}
+        </p>
+      ) : error ? (
+        <div role="alert" className="schedule-empty">
+          {t('schedule.failedRead')}{' '}
+          <button onClick={() => void refresh()}>
+            {t('schedule.refresh')}
+          </button>
+        </div>
+      ) : !data ? (
+        <p className="schedule-empty">{t('schedule.loading')}</p>
+      ) : planId ? (
+        <ScheduleDetail
+          plan={plan}
+          name={selected?.name}
+          status={plan && planStatus(plan)}
+          repeat={plan?.rule ? ruleText(plan.rule, i18n.language, t) : undefined}
+          toggle={plan && toggle(plan)}
+          lastRun={latest}
+          onClose={() => navigate(back, {replace:true})}
+          controls={plan && <>
+            <button type="button" className="schedule-create schedule-primary" onClick={() => runNow(plan)}>
+              <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{t('schedule.run')}
+            </button>
+            {menu(plan)}
+          </>}
+        />
+      ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
+        const params=new URLSearchParams({due:String(e.due)})
+        if(e.runId)params.set('run',e.runId)
+        void navigate('/schedules/'+encodeURIComponent(e.plan)+'?'+params,{state:{from:back}})
+      }}/>}</>) : history ? (
+        <section className="schedule-list">
+          <div className="schedule-history-tools">
+            <label className="schedule-search-field" title={t('schedule.searchRuns')}>
+              <HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true"/><input type="search" aria-label={t('schedule.searchRuns')} placeholder={t('schedule.searchRuns')} value={runQuery} onChange={e => changeQuery({keyword:e.target.value})}/>
+            </label>
+            {([
+              ['status','allStatuses',status,statusOptions],
+              ['trigger','allTypes',trigger,['scheduled','manual']],
+              ['plan','allTasks',runPlan ?? '',Array.from(taskNames.keys())],
+            ] as const).map(([key,label,value,options]) => {
+              const all = t('schedule.' + label)
+              const optionText = (opt: string) => !opt ? all : key === 'plan' ? taskNames.get(opt) ?? opt : t('schedule.' + opt)
+              return <Select key={key} value={value} onValueChange={next => changeQuery({[key]:next ?? ''})}>
+                {key === 'plan' ? <HistoryTaskName name={optionText(value)} label={all}/> : <SelectTrigger size="sm" className="history-select" data-filter={key} aria-label={all} indicator={<ScheduleChevron/>}>
+                  <SelectValue><span className="truncate">{optionText(value)}</span></SelectValue>
+                </SelectTrigger>}
+                <SelectContent>
+                  {['', ...options].map(opt => key === 'plan' ? <HistoryTaskName key={opt} option={opt} name={optionText(opt)} label={all}/> : <SelectItem key={opt} value={opt}>{optionText(opt)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            })}
+          </div>
+          <div className="history-summary"><small role="status">{filtered ? t('schedule.matchingRunCount',{count:visibleRuns.length}) : t('schedule.runTab')}</small>
+            {filtered && <button onClick={() => changeQuery({keyword:'',status:'',trigger:'',plan:''})}>{t('schedule.resetFilters')}</button>}
+          </div>
+          <RecordList runs={visibleRuns} open={openRun} onRemove={removal.ask} />
+          {!visibleRuns.length && <p className="schedule-empty">{t(filtered ? 'schedule.noMatchingRuns' : 'schedule.noRuns')}</p>}
+        </section>
+      ) : (
+        <section className="schedule-list">
+          <div className="schedule-grid">
+            {matchingPlans
+              .map((p) => (
+                <SchedulePlanCard key={p.id} name={p.name} prompt={p.prompt} color={p.color}
+                  open={() => openPlan(p)} controls={<>{toggle(p)}{menu(p)}</>}
+                  timeHint={p.enabled && p.next > 0 ? [dateText(p.next, i18n.language, p.zone || undefined), p.zone].filter(Boolean).join(' · ') : p.zone}
+                  nextLabel={p.enabled && p.next > 0 ? t('schedule.next') : undefined}
+                  next={!p.enabled ? t('schedule.paused') : p.next > 0 ? nextRunText(p.next, i18n.language, p.zone) : t('schedule.noNext')}
+                  frequency={[ruleText(p.rule, i18n.language, t), (!p.enabled || p.next <= 0) && !p.rule.startsWith('interval:') && p.clock].filter(Boolean).join(' ')} />
+              ))}
+          </div>
+          {matchingPlans.length === 0 && (
+            <div className="schedule-empty">
+              <HugeiconsIcon icon={Clock01Icon} size={28} />
+              <h2>{t(plans.length ? 'schedule.noMatch' : 'schedule.empty')}</h2>
+              {!plans.length && <p>{t('schedule.emptyHelp')}</p>}
+            </div>
+          )}
+        </section>
+      )}
+      {editing && (
+        <ScheduleEditor
+          mediaModelsEnabled={supportsPlanMediaModels()}
+          intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} key={editing.id}
+          plan={editing}
+          close={() => edit(null)}
+          saved={() => {
+            if (editing.revision === 0) {
+              setSearch('')
+              setCreatedId(editing.id)
+              if (history) changeQuery({tab:''})
+            }
+            edit(null)
+            setFilter('all')
+            void refresh()
+            if (editing.revision > 0) toast(t('schedule.saved'))
+          }}
+        />
+      )}
+      {removal.dialog}
+      {confirm && (
+        <Dialog
+          open
+          onOpenChange={(v) => {
+            if (!v && !busy) setConfirm(null)
+          }}
+        >
+          <DialogContent className="schedule-confirm-dialog">
+            <DialogTitle>{t('schedule.remove')}</DialogTitle>
+            <p>{t('schedule.confirmDelete')}</p>
+            <div className="schedule-confirm">
+              <button disabled={busy} onClick={() => setConfirm(null)}>
+                {t('schedule.cancel')}
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => void act('remove', {id:confirm.id, revision:confirm.revision})}
+              >{t('schedule.remove')}
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </main>
+  )
+}

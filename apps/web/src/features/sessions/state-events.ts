@@ -76,7 +76,7 @@ export function createStateEvents(options: Options) {
     const goalChanged = state.goal !== undefined || notification.goalSummary !== undefined
     const agentsRunning = summary?.agentsRunning ?? current?.agentsRunning ?? hasRunningAgents(patched)
     if (child) { /* 子会话由父会话统一提醒。 */ }
-    else if (state.status && !replay) options.attention.trackStatus(sessionId, state.status, { continuing: notification.queueContinues, agentsRunning, finished: finish, goal })
+    else if (state.status && !replay) options.attention.trackStatus(sessionId, state.status, { continuing: notification.queueContinues, agentsRunning, finished: finish, scheduleFinished: notification.scheduleFinished, goal })
     else if ((goalChanged || state.tasks || notification.taskSummary) && !replay && options.attention.active.get(sessionId)?.phase !== 'preparing' && (patched?.status || current?.status)) options.attention.trackStatus(sessionId, patched?.status ?? current!.status, { agentsRunning, goal })
     const view = options.view(sessionId)
     if (finish && view && !replay) {

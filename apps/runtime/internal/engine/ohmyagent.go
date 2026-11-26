@@ -365,6 +365,14 @@ func (e *OhMyAgent) dispatch(method string, raw json.RawMessage) {
 		for _, handler := range e.handlers.Delivery {
 			handler(&request)
 		}
+	case "skill/prepare":
+		var request SkillPrepareRequest
+		if json.Unmarshal(raw, &request) != nil || request.RequestID == "" || request.SessionID == "" || request.SkillID == "" {
+			return
+		}
+		for _, handler := range e.handlers.PrepareSkill {
+			handler(request)
+		}
 	case "question/request":
 		requestID := stringify(params["request_id"])
 		e.mu.Lock()
@@ -408,13 +416,16 @@ func (e *OhMyAgent) dispatch(method string, raw json.RawMessage) {
 			info.Error = errText
 		}
 		var value struct {
-			Goal          json.RawMessage `json:"goal"`
-			Usage         *Usage          `json:"usage"`
-			SubagentUsage *Usage          `json:"subagent_usage"`
-			ContextUsed   *int64          `json:"context_used"`
-			ContextWindow *int64          `json:"context_window"`
+			Goal                 json.RawMessage       `json:"goal"`
+			Usage                *Usage                `json:"usage"`
+			ScheduleVerification *ScheduleVerification `json:"schedule_verification"`
+			SubagentUsage        *Usage                `json:"subagent_usage"`
+			ContextUsed          *int64                `json:"context_used"`
+			ContextWindow        *int64                `json:"context_window"`
 		}
-		_ = json.Unmarshal(raw, &value)
+		if json.Unmarshal(raw, &value) == nil {
+			info.ScheduleVerification = value.ScheduleVerification
+		}
 		info.Goal = value.Goal
 		info.Usage = value.Usage
 		info.SubagentUsage = value.SubagentUsage
@@ -496,6 +507,9 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 	}
 	e.toolSummaryMu.Unlock()
 	var hostCapabilities []string
+	if e.Info().Has("prepareSkill") {
+		hostCapabilities = append(hostCapabilities, "prepareSkill")
+	}
 	if e.Info().Has("presentFiles") {
 		hostCapabilities = append(hostCapabilities, "presentFiles")
 	}
@@ -756,7 +770,8 @@ func (e *OhMyAgent) SendMessage(ctx context.Context, sessionID, message string) 
 	if err != nil {
 		return err
 	}
-	_, err = current.call(ctx, "session/sendMessage", map[string]any{"session_id": sessionID, "message": message}, sessionID, callOptions{})
+	params := map[string]any{"session_id": sessionID, "message": message}
+	_, err = current.call(ctx, "session/sendMessage", params, sessionID, callOptions{})
 	return err
 }
 

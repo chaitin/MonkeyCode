@@ -43,13 +43,20 @@ var transitions = map[Phase][]Phase{
 
 // PromptResponse 是 session/prompt 的结果。
 type PromptResponse struct {
-	StopReason string `json:"stopReason"`
+	TurnStatus      string `json:"-"` // 本轮收尾时写入会话的状态，不读取下一轮可能已更新的状态。
+	SchedulePreview string `json:"-"`
+	StopReason      string `json:"stopReason"`
 	// Usage 在普通会话里总在（没有用量时为 null）；一次性会话不带这个键
 	Usage any `json:"usage,omitempty"`
 }
 
 // activeTurn 是等待引擎 turn/stopped 的一轮。
 type activeTurn struct {
+	unattended      bool
+	schedulePreview string
+	// 仅来自引擎终态事件或已确认的停止，不由宿主推测。写入先于 done 关闭。
+	receipt  string
+	slot     *ScheduledSlot
 	done     chan struct{}
 	response *PromptResponse
 	err      error
@@ -74,17 +81,21 @@ func (t *activeTurn) reject(err error) {
 
 // submission 是正在提交的一条输入。
 type submission struct {
-	id            string
-	messageID     string
-	quote         *store.MessageQuote
-	quotes        []*store.MessageQuote
-	preparationID string
-	executionID   string
-	done          chan struct{}
-	ctx           context.Context
-	abort         context.CancelCauseFunc
-	submitted     bool
-	preparing     bool
+	unattended        bool
+	onScheduleMessage func(string)
+	turn              *activeTurn
+	slot              *ScheduledSlot
+	id                string
+	messageID         string
+	quote             *store.MessageQuote
+	quotes            []*store.MessageQuote
+	preparationID     string
+	executionID       string
+	done              chan struct{}
+	ctx               context.Context
+	abort             context.CancelCauseFunc
+	submitted         bool
+	preparing         bool
 	// stage 是客户端当前正在做的准备步骤；空表示这段准备结束。交出去之后不再留着。
 	stage     string
 	automatic bool
@@ -130,6 +141,7 @@ type LiveSession struct {
 	// configuring 串行化会话配置与新输入
 	expertSwitching bool
 	configuring     sync.Mutex
+	scheduled       bool // 配置锁保护；后台执行期间不接受交互式配置变更。
 	compaction      *compactionOutcome
 	activating      *activation
 	turn            *activeTurn

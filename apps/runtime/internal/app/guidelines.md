@@ -1,8 +1,12 @@
 # apps/runtime/internal/app/
 
+- `skill_preparation_integration_test.go`：用临时数据和真实引擎验证两种工具模式下只搜索不加载、明确调用才准备。
+
 首次阅读在触发会话重建前选择只读预览；只有后续完整页能提供事件水位、游标和可操作状态。未知格式或损坏时先返回空预览，再由原恢复路径处理。
 
 `reading_history.go` 只为主动请求阅读投影的客户端拆分首屏、步骤清单和单次工具详情。首屏目标 64 KiB；超预算返回独立正文预览，不冒充历史快照。`reading_history_test.go` 通过真实远程 HTTP 验证首屏体积、续页、工具还原和超长正文。
+
+定时任务的本机保存、账号门禁、后台领取和执行结果通知在 `schedules.go`。保存不启动会话。到期后专用会话执行一次；真实引擎回归见 `schedules_integration_test.go` 和 `schedules_unattended_test.go`。
 
 `_monkeyai/config/display/set` 独立接受 `tool_summaries` 和 `tool_use_summaries`，先完整校验；生成偏好在串行锁内先由客户端逐会话调用正式摘要接口同步运行中引擎，再持久化，写盘失败回滚引擎并报告错误，不要求重启。`summary_generation_test.go` 验证独立存储与参数校验；`tool_summaries_integration_test.go` 用真实引擎验证当前会话运行中关闭、开启及再次关闭后进度摘要请求随开关变化且执行后批次摘要请求始终为零，工具执行与输出不受影响。
 

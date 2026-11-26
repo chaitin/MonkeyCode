@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Base UI Select、React 上下文、共享类名工具与 Hugeicons 图标。
- * [OUTPUT]: 提供选择框、菜单、选项及布局默认值 Provider；显式定位参数优先，支持指定 Portal 容器。
+ * [OUTPUT]: 提供可替换展开标记的选择框、菜单、选项及布局默认值 Provider；显式定位参数优先，支持指定 Portal 容器。
  * [POS]: 共享选择控件；Base UI 负责选中状态与键盘交互，本层统一外观和视口定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,10 +42,12 @@ function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
 function SelectTrigger({
   className,
   size = "default",
+  indicator,
   children,
   ...props
 }: SelectPrimitive.Trigger.Props & {
   size?: "sm" | "default"
+  indicator?: React.ReactElement
 }) {
   return (
     <SelectPrimitive.Trigger
@@ -58,11 +60,11 @@ function SelectTrigger({
       {...props}
     >
       {children}
-      <SelectPrimitive.Icon
+      {indicator ?? <SelectPrimitive.Icon
         render={
           <HugeiconsIcon icon={UnfoldMoreIcon} strokeWidth={2} className="pointer-events-none size-4 text-muted-foreground" />
         }
-      />
+      />}
     </SelectPrimitive.Trigger>
   )
 }

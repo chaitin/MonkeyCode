@@ -110,6 +110,7 @@ type ModelSwitch struct {
 
 // SessionInfo 是会话 meta 里的会话身份、选项与派生状态。
 type SessionInfo struct {
+	ScheduledSession            bool                 `json:"scheduledSession,omitempty"`
 	Goal                        json.RawMessage      `json:"goal"`
 	GoalModeAvailable           bool                 `json:"goalModeAvailable"`
 	ID                          string               `json:"id"`

@@ -290,5 +290,47 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 		experts = append(experts, engine.ResourceRef{ID: expert.ID, Path: expert.Path, Version: expert.Version, Enabled: expert.Enabled})
 	}
 	builtin := engine.ToolFilter{Whitelist: prefs.BuiltinTools.Whitelist, Blacklist: prefs.BuiltinTools.Blacklist}
-	return &engine.ResourceConfig{Revision: revision, Rules: l.ruleReferencesLocked(prefs, expert), Skills: skills, Experts: experts, BuiltinTools: builtin, MCPConfig: engine.MCPConfig{Servers: servers}}
+	return &engine.ResourceConfig{Revision: revision, Rules: l.ruleReferencesLocked(prefs, expert), Skills: skills, SkillCatalog: l.skillCandidatesLocked(expert), Experts: experts, BuiltinTools: builtin, MCPConfig: engine.MCPConfig{Servers: servers}}
+}
+
+// 搜索只传当前目录的公开元数据，不为构造候选去下载包。
+func (l *Library) skillCandidatesLocked(expert *CompiledExpert) []engine.SkillCandidate {
+	seen := map[string]bool{}
+	if expert != nil {
+		for _, id := range expert.Definition.SkillIDs {
+			seen[id] = true
+		}
+	}
+	var out []engine.SkillCandidate
+	add := func(id, name, description, command, source string, invokable *bool, valid bool) {
+		if seen[id] {
+			return
+		}
+		seen[id] = true
+		if !valid || (invokable != nil && !*invokable) {
+			return
+		}
+		if command != "" {
+			name = command
+		}
+		if name != "" {
+			out = append(out, engine.SkillCandidate{ID: id, Name: name, Description: description, Source: source})
+		}
+	}
+	for _, sk := range l.Skills {
+		if sk.Origin == "server" {
+			continue
+		}
+		add(sk.ID, sk.Name, sk.Description, sk.CommandName, sk.Origin, sk.Invokable, sk.Error == "" && sk.Enabled)
+	}
+	if l.source != nil && l.source.Ready("skills") {
+		for _, sk := range l.source.ServerSkills() {
+			cmd := ""
+			if sk.CommandName != nil {
+				cmd = *sk.CommandName
+			}
+			add("skill/server/"+sk.ID, sk.Name, sk.Description, cmd, sk.Scope, sk.Invokable, true)
+		}
+	}
+	return out
 }

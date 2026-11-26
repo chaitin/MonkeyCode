@@ -24,6 +24,7 @@ type interactionDelivery struct {
 
 // Interaction 的版本绑定一次引擎请求；重连投递保留同一版本。
 type Interaction struct {
+	slot       *ScheduledSlot
 	Kind       string
 	RequestID  string
 	Method     string
@@ -68,6 +69,7 @@ func (q *ApprovalQueue) Enqueue(sessionID string, entry *Interaction) {
 		q.pending[sessionID] = entries
 	}
 	if entries[entry.RequestID] == nil {
+		entry.slot.park()
 		entry.deliveries = map[Client]*interactionDelivery{}
 		entry.blocked = map[Client]bool{}
 		entries[entry.RequestID] = entry
@@ -262,6 +264,32 @@ func (q *ApprovalQueue) answer(ctx context.Context, sessionID, requestID, versio
 	if err := store.ValidateInteractionResponse(response); err != nil {
 		return nil, err
 	}
+	// 在持久受理前等名额：连接取消或轮次关闭不能让仍待回答的审批消失。
+	q.mu.Lock()
+	var slot *ScheduledSlot
+	if entry := q.pending[sessionID][requestID]; entry != nil && entry.Version == version && entry.slot != nil {
+		if !q.eligible(sessionID, client) {
+			q.mu.Unlock()
+			return nil, errors.New("permission_denied")
+		}
+		if _, err := normalizeAnswer(entry.Kind, response); err != nil {
+			q.mu.Unlock()
+			return nil, err
+		}
+		slot = entry.slot
+	}
+	q.mu.Unlock()
+	var record *store.InteractionRecord
+	err := slot.answer(ctx, func() (bool, error) {
+		var err error
+		var dispatched bool
+		record, err = q.acceptAnswer(ctx, sessionID, requestID, version, answerID, response, client, notify, &dispatched)
+		return dispatched, err
+	})
+	return record, err
+}
+
+func (q *ApprovalQueue) acceptAnswer(ctx context.Context, sessionID, requestID, version, answerID string, response json.RawMessage, client Client, notify bool, dispatched *bool) (*store.InteractionRecord, error) {
 	q.mu.Lock()
 	entry := q.pending[sessionID][requestID]
 	if !q.eligible(sessionID, client) {
@@ -322,6 +350,7 @@ func (q *ApprovalQueue) answer(ctx context.Context, sessionID, requestID, versio
 	// 队列里已经没有这条了，摘要要立刻反映「不再等你确认」。
 	q.pendingChanged(sessionID)
 	// Answer 的 context 属于已受理任务，dispatch 不传连接 context。
+	*dispatched = true
 	err = q.respond(ctx, entry.Kind, requestID, normalized)
 	state := "resolved"
 	if err != nil {
