@@ -810,15 +810,38 @@
   --emboss-inset-sm: none;
 }
 
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-page .sw-tools button:is(.sw-layout, .sw-range) {
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-page .sw-tools button.sw-range {
+  padding-inline: 6px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-page .sw-tools button:is(.sw-layout, .sw-range):is(:hover, :active, [aria-expanded='true']) {
+  background: var(--emboss-hover);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-page .sw-tools button:is(.sw-layout, .sw-range):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: var(--emboss-focus-offset, 2px);
+}
+
 :root[data-theme='textured-gray'] .schedule-page button.history-select[data-slot='select-trigger'] {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--emboss-control);
 }
 
-:root[data-theme='textured-gray'] .schedule-search-field input[type='search'] {
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .schedule-search-field input[type='search'] {
   appearance: none;
   border: 0;
+  border-radius: 0;
+  box-shadow: none;
   outline: none;
   padding-inline: 0;
   background: transparent;

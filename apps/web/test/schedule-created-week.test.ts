@@ -5,6 +5,9 @@ import {MemoryRouter, useLocation} from 'react-router'
 import {createMarkdownDom} from './helpers/markdown-dom.ts'
 import {createSourceLoader, fakeTranslation} from './helpers/load-source.ts'
 
+const dataLoader = createSourceLoader({'@/services/acp': {}})
+const scheduleData = dataLoader.load(dataLoader.source('features/schedules/data.ts'))
+
 test('从卡片布局新建后仍留在卡片，不因运行日期切到周视图', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -19,6 +22,7 @@ test('从卡片布局新建后仍留在卡片，不因运行日期切到周视�
     '@/features/sessions/store': {useSessions:(select:(s:object)=>unknown)=>select({ready:true})},
     './ScheduleEditor': {ScheduleEditor:({plan,saved}:{plan:typeof plans[number];saved:()=>void}) => plan.revision ? h('output',null,plan.name) : h('button',{onClick:()=>{plans.unshift({...plan,revision:1});saved()}},'保存测试任务')},
     '@/features/schedules/data': {
+      ...scheduleData,
       blankPlan:()=>({id:'created',enabled:true,revision:0,next:due,name:'跨周提醒',prompt:'',rule:'daily'}),
       dateText:(n:number)=>new Date(n).toISOString(),
       nextRunText:(n:number)=>new Date(n).toISOString(),
@@ -55,6 +59,7 @@ test('从周视图新建后定位到实际下次运行，不显示旧运行时�
     '@/features/sessions/store': {useSessions:(select:(s:object)=>unknown)=>select({ready:true})},
     './ScheduleEditor': {ScheduleEditor:({plan,saved}:{plan:typeof plans[number];saved:()=>void}) => plan.revision ? h('output',null,plan.name) : h('button',{onClick:()=>{plans.unshift({...plan,revision:1});saved()}},'保存测试任务')},
     '@/features/schedules/data': {
+      ...scheduleData,
       blankPlan:()=>({id:'created',enabled:true,revision:0,next:due,name:'跨周提醒',prompt:'',rule:'daily'}),
       dateText:(n:number)=>new Date(n).toISOString(),
       nextRunText:(n:number)=>new Date(n).toISOString(),

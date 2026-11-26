@@ -4,6 +4,9 @@ import {act, createElement, type ReactNode} from 'react'
 import {createMarkdownDom} from './helpers/markdown-dom.ts'
 import {createSourceLoader, fakeTranslation} from './helpers/load-source.ts'
 
+const dataLoader = createSourceLoader({'@/services/acp': {}})
+const scheduleData = dataLoader.load(dataLoader.source('features/schedules/data.ts'))
+
 test('周历进入对应计划详情，删记录不删安排，手动运行不占格', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -27,6 +30,7 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
     './ScheduleEditor':{}, '@/services/acp':{supportsScheduleCalendar:()=>true},
     '@/features/sessions/store':{useSessions:(select:(s:object)=>unknown)=>select({ready:true})},
     '@/features/schedules/data':{
+      ...scheduleData,
       useScheduleData:()=>({supported:true, data:{plans:[plan],runs,events:[...scheduled.map(e=>({...e,runId:runs.find(r=>r.due===e.due)?.id})),{plan:plan.id,due:at(140)},{plan:plan.id,due:at(0),run:{manual:true,name:'临时执行'}},{plan:'deleted',due:at(-180),archived:{name:'昨天的归档计划'}}]}, refresh:render}),
       runLink:(r:{id:string;plan:string;session:string})=>'/sessions/'+r.session+'?schedule='+r.plan+'&run='+r.id,
       runStatus:(r:{status:string})=>r.status, dateText:(n:number)=>new Date(n).getMinutes().toString(),
