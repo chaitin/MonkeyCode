@@ -193,6 +193,11 @@ function planStatus(p: Plan) {
 }
 
 const layoutKey = 'monkeyai.schedules.layout'
+const recommendations = [
+  { key: 'brief', clock: '08:00' },
+  { key: 'words', clock: '08:30' },
+  { key: 'story', clock: '20:00' },
+] as const
 function readLayout(): 'cards' | 'week' {
   try { return window.localStorage.getItem(layoutKey) === 'week' ? 'week' : 'cards' }
   catch { return 'cards' }
@@ -444,11 +449,26 @@ export function SchedulesPage() {
             {menu(plan)}
           </>}
         />
-      ) : weekMode ? (<>{!plans.length?<div className="schedule-empty"><h2>{t('schedule.empty')}</h2><p>{t('schedule.emptyHelp')}</p></div>:<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
+      ) : !history && !plans.length ? (
+        <section className="schedule-starters" aria-labelledby="schedule-starters-title">
+          <h2 id="schedule-starters-title">{t('schedule.starters.title')}</h2>
+          <div className="schedule-starter-grid">
+            {recommendations.map(({ key, clock }) => {
+              const name = t('schedule.starters.' + key + '.name')
+              const prompt = t('schedule.starters.' + key + '.prompt')
+              return <button key={key} type="button" className="schedule-starter" aria-haspopup="dialog"
+                onClick={() => edit({ ...blankPlan(dateKey(day)), name, prompt, clock })}>
+                <small><HugeiconsIcon icon={Clock01Icon} size={14} aria-hidden="true"/>{t('schedule.daily')} · {clock}</small>
+                <strong>{name}</strong><span>{prompt}</span>
+              </button>
+            })}
+          </div>
+        </section>
+      ) : weekMode ? (<WeekBoard day={day} choose={d=>changeQuery({day:dateKey(d)})} plans={plans} events={data.events} query={search} menu={menu} focusSlot={focusSlot} openPlan={openPlan} open={e=>{
         const params=new URLSearchParams({due:String(e.due)})
         if(e.runId)params.set('run',e.runId)
         void navigate('/schedules/'+encodeURIComponent(e.plan)+'?'+params,{state:{from:back}})
-      }}/>}</>) : history ? (
+      }}/>) : history ? (
         <section className="schedule-list">
           <div className="schedule-history-tools">
             <label className="schedule-search-field" title={t('schedule.searchRuns')}>
@@ -493,8 +513,7 @@ export function SchedulesPage() {
           {matchingPlans.length === 0 && (
             <div className="schedule-empty">
               <HugeiconsIcon icon={Clock01Icon} size={28} />
-              <h2>{t(plans.length ? 'schedule.noMatch' : 'schedule.empty')}</h2>
-              {!plans.length && <p>{t('schedule.emptyHelp')}</p>}
+              <h2>{t('schedule.noMatch')}</h2>
             </div>
           )}
         </section>

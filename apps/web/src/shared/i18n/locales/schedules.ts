@@ -1,4 +1,10 @@
 export const scheduleZh = {
+  starters: {
+    title: '试试这些定时任务',
+    brief: { name: '每日 AI 早报', prompt: '每天早上，整理 AI 编程和机器人领域的 3 条新动态。' },
+    words: { name: '每天学 5 个英语单词', prompt: '每天早上，学 5 个常用词，每个词配上释义和一句例句。' },
+    story: { name: '儿童睡前故事', prompt: '每天晚上，准备一个适合读给孩子听的温和小故事，朗读约 3–5 分钟。' },
+  },
   exception:'异常',
   searchPlans:'搜索任务名称或指令', searchRuns:'搜索运行记录', allStatuses:'全部状态', allTypes:'全部类型', allTasks:'全部任务', resetFilters:'清除筛选', noMatchingRuns:'没有符合条件的运行记录', matchingRunCount:'找到 {{count}} 条记录',
   attachmentHeading:'任务附件', attachmentGroup:{ image:'图片', sheet:'表格', text:'文档', pdf:'PDF', slides:'演示文稿', video:'视频', audio:'音频', archive:'压缩包', code:'代码', config:'配置文件', terminal:'脚本', file:'其他文件' },
@@ -136,6 +142,12 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  starters: {
+    title: 'Try a scheduled task',
+    brief: { name: 'Daily AI briefing', prompt: 'Each morning, summarize three recent developments in AI coding and robotics.' },
+    words: { name: 'Learn 5 English words a day', prompt: 'Each morning, introduce five common English words with a definition and an example sentence for each.' },
+    story: { name: 'Bedtime story for kids', prompt: 'Each evening, write a gentle bedtime story for children that takes about 3–5 minutes to read aloud.' },
+  },
   exception:'Exceptions',
   searchPlans:'Search names or instructions', searchRuns:'Search run history', allStatuses:'All statuses', allTypes:'All types', allTasks:'All tasks', resetFilters:'Clear filters', noMatchingRuns:'No matching runs', matchingRunCount:'{{count}} matching records',
   attachmentHeading:'Task attachments', attachmentGroup:{ image:'Images', sheet:'Spreadsheets', text:'Documents', pdf:'PDF', slides:'Presentations', video:'Videos', audio:'Audio', archive:'Archives', code:'Code', config:'Configuration', terminal:'Scripts', file:'Other files' },
