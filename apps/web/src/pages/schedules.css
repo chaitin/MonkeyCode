@@ -180,6 +180,12 @@
 :root[data-theme='century-blue'] :is(.schedule-header, .schedule-search-field, .schedule-card, .sw-head) {
   border-color: var(--workspace-divider);
 }
+:root[data-theme='century-blue'] .sw-head [aria-pressed='true'] {
+  background-color: var(--emboss-hover);
+}
+:root[data-theme='century-blue']:not([data-custom-background]) .sw-day[data-selected] {
+  background-color: var(--emboss-control);
+}
 .schedule-card-head {
   gap: 10px;
 }
