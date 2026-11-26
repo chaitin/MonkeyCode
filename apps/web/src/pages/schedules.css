@@ -324,6 +324,25 @@
   font-size: 14px;
 }
 .schedule-editor [data-slot=dialog-title]{font-size:18px;line-height:1.5;font-weight:var(--weight-demibold)}
+/* 描述是表单字段，不使用首页输入卡的宽投影；展开编辑仍沿用独立浮层。 */
+:root:not([data-theme]) .schedule-editor[data-slot='dialog-content'] {
+  --schedule-text-field-line: var(--schedule-line, color-mix(in srgb, var(--foreground) 6%, transparent));
+
+  & .schedule-task-title,
+  & .schedule-prompt-entry.new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame {
+    border: 1px solid var(--schedule-text-field-line);
+    box-shadow: none;
+  }
+  & .schedule-prompt-entry.new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame:has(.composer-input:focus) {
+    border-color: var(--muted-foreground);
+  }
+  & .schedule-prompt-entry .conversation-composer:not([data-expanded]) .composer-frame::before { content: none; }
+}
+:root .schedule-editor[data-slot='dialog-content'] .new-session-entry.schedule-prompt-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) {
+  & .composer-frame { border-radius: 10px; }
+  & .composer-surface { border-radius: 9px 9px 0 0; }
+  & .composer-footnote { border-radius: 0 0 9px 9px; }
+}
 .schedule-editor .composer-card-field {
   height: 40px;
   border: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
