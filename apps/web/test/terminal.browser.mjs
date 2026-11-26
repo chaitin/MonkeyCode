@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 从 stdin 读取隔离 runtime 端点，依赖系统分配端口的 Vite、真实组件与 Chromium。
- * [OUTPUT]: 验证工作台移动、窄窗口、接管、恢复及目标上可用的 Vim/top；保存截图。
+ * [OUTPUT]: 在新建终端标签上验证工作台移动、窄窗口、接管、恢复、关闭及目标上可用的 Vim/top；保存截图。
  * [POS]: Go 远程测试启动的界面探针；不替换终端服务或 xterm 的布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,7 +57,7 @@ const browser = await terminalBrowserHost(output, process.env.MONKEYAI_TEST_TERM
 const errors = []
 let phase = 'create'
 const snapshot = page => page.evaluate(() => window.terminalProbe.snapshot())
-const wait = (page, field, value) => page.waitForFunction(({ field, value }) => window.terminalProbe?.snapshot()[field] === value, { field, value }, { timeout: 20_000 })
+const wait = (page, field, value) => page.waitForFunction(({ field, value }) => window.terminalProbe?.snapshot()?.[field] === value, { field, value }, { timeout: 20_000 })
 try {
   const firstContext = await browser.newContext({ viewport: { width: 1024, height: 720 }, permissions: ['clipboard-read', 'clipboard-write'] })
   const first = await firstContext.newPage()
@@ -68,6 +68,7 @@ try {
   await first.getByRole('button', { name: '新建终端', exact: true }).click()
   await wait(first, 'controlling', true)
   const initial = await snapshot(first), terminalId = initial.info.terminalId
+  assert.equal(initial.info.slot, 1, '新建终端应位于第二个标签')
   await first.locator('.xterm-helper-textarea').focus()
   const command = config.platform === 'windows' ? `echo ${config.marker}> terminal-client.txt & echo ${config.marker}` : `echo ${config.marker} > terminal-client.txt; echo ${config.marker}`
   await first.keyboard.insertText(command)
@@ -125,6 +126,7 @@ try {
   const second = await secondContext.newPage()
   second.on('pageerror', error => errors.push(error.message))
   await second.goto(base + '?dark')
+  await second.getByRole('tab', { name: / 2$/ }).click()
   await wait(second, 'phase', 'ready')
   assert.equal((await snapshot(second)).controlling, false)
   assert.equal((await snapshot(second)).info.terminalId, terminalId)
@@ -156,16 +158,19 @@ try {
   await first.getByRole('button', { name: '接管输入', exact: true }).click()
   await wait(first, 'controlling', true)
   phase = 'list'
-  await first.getByRole('button', { name: '运行中的终端', exact: true }).click()
+  await first.getByRole('button', { name: '更多', exact: true }).click()
+  await first.getByRole('menuitem', { name: '运行中的终端', exact: true }).click()
   await first.getByRole('dialog').waitFor()
-  assert.match(await first.getByRole('dialog').innerText(), /1 \/ 8/)
+  await first.getByRole('dialog').getByText('1 / 8 个终端正在使用', { exact: true }).waitFor()
   await first.screenshot({ animations: 'disabled', path: join(output, 'running-list.png') })
   await first.keyboard.press('Escape')
   await first.getByRole('dialog').waitFor({ state: 'hidden' })
   phase = 'close'
-  await first.getByRole('button', { name: '结束终端', exact: true }).first().click()
-  await first.getByRole('alert').getByRole('button', { name: '结束终端', exact: true }).click()
-  await first.waitForFunction(() => ['closed', 'exited'].includes(window.terminalProbe.snapshot().info?.state))
+  await first.getByRole('button', { name: '关闭终端 2', exact: true }).click()
+  const closeDialog = first.getByRole('dialog', { name: '关闭终端 2' })
+  await closeDialog.getByRole('button', { name: '结束终端', exact: true }).click()
+  await closeDialog.waitFor({ state: 'hidden' })
+  await first.getByRole('button', { name: '关闭终端 2', exact: true }).waitFor({ state: 'detached' })
   assert.equal((await first.evaluate(() => window.terminalProbe.list())).activeCount, 0)
   assert.deepEqual(errors, [])
   const version = await browser.version()

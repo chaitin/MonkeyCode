@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 ACP、终端服务、组件和样式；端点及控制端平台来自隔离服务。
- * [OUTPUT]: 提供可隐藏和换主题的终端页面，以及不含输入内容的状态断言入口。
+ * [OUTPUT]: 提供可隐藏和换主题的终端页面，以及跟随选中标签的状态和显示断言入口。
  * [POS]: 原生浏览器验收装配；终端网络和生命周期均使用产品代码。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,14 +32,18 @@ const { ThemeProvider } = await import('../src/shared/theme/ThemeProvider')
 const { TooltipProvider } = await import('@monkeyai/ui/components/tooltip')
 const scope = { accountId: 'terminal-browser', sessionId: config.sessionId }
 await connect()
-const entry = clientTerminals.session(scope)
+const workspace = clientTerminals.workspace(scope)
+const selectedEntry = () => {
+  const slot = workspace.snapshot().active
+  return slot === null ? null : workspace.entry(slot)
+}
+const selectedDisplay = () => selectedEntry()?.display as WorkspaceTerminalDisplay | null | undefined
 Object.assign(window, { terminalProbe: {
-  snapshot: () => entry.snapshot(),
+  snapshot: () => selectedEntry()?.snapshot(),
   list: () => clientTerminals.list(),
-  buffer: () => (entry.display as WorkspaceTerminalDisplay | null)?.terminal.buffer.active.type,
+  buffer: () => selectedDisplay()?.terminal.buffer.active.type,
   lines: () => {
-    const display = entry.display as WorkspaceTerminalDisplay | null
-    const buffer = display?.terminal.buffer.active
+    const buffer = selectedDisplay()?.terminal.buffer.active
     return buffer ? Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i)?.translateToString(true) ?? '') : []
   },
 } })
