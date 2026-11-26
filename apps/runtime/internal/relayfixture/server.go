@@ -1,6 +1,6 @@
 // [INPUT]: 依赖测试提供的授权、设备协议、时钟与回环公开地址。
 // [OUTPUT]: 提供含已发布 runtime 版本的 items 平铺分页、连接票据及测试故障入口。
-// [POS]: 本仓中转替身；测试状态仅驻内存，不作为生产授权实现。
+// [POS]: 本仓中转替身；内存记录各设备的发布代次和就绪通知，撤销时唤醒等待的握手。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package relayfixture
 
@@ -43,6 +43,7 @@ type deviceState struct {
 	revoked                                                            bool
 	enabled                                                            bool
 	pendingUntil                                                       time.Time
+	publishDone                                                        chan struct{}
 	control, data                                                      *tunnel.Streams
 }
 type Server struct {
@@ -214,17 +215,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			d.revoked = true
+			d.closeChannels()
 			d.registration++
 			d.version++
-			control, data := d.control, d.data
-			d.control = nil
-			d.data = nil
-			if control != nil {
-				go control.Close()
-			}
-			if data != nil {
-				go data.Close()
-			}
 		}
 		reply(w, 204, nil)
 		return
@@ -290,8 +283,8 @@ func (s *Server) testControl(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for _, d := range s.devices {
-			if d.activeGrant == g.ID && d.control != nil {
-				go d.control.Close()
+			if d.activeGrant == g.ID {
+				d.closeChannels()
 			}
 		}
 	case "disconnect":
@@ -316,6 +309,9 @@ func (s *Server) testControl(w http.ResponseWriter, r *http.Request) {
 func (s *Server) Close() {
 	s.mu.Lock()
 	s.shutdown = true
+	for _, d := range s.devices {
+		d.finishPublish()
+	}
 	for _, p := range s.peers {
 		if p.cancelEvents != nil {
 			p.cancelEvents()

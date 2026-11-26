@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 TLS/WebSocket/yamux、中转替身和执行端 Dial。
-// [OUTPUT]: 验证双通道转发、签名拒绝、身份绑定、断流和撤销恢复。
+// [OUTPUT]: 验证双通道转发、数据附着等待与代次隔离、签名拒绝、断流和撤销恢复。
 // [POS]: 从公开网络入口验证传输闭环，生产业务鉴权另由执行入口验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package relayfixture
@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -205,6 +206,143 @@ func TestDualChannelProxyAndIndependentFailure(t *testing.T) {
 		t.Fatal("revocation left ACP open")
 	}
 }
+
+func TestDataAttachDuringControlPublish(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	control := f.config(t)
+	previous := dial(t, control)
+	previousEpoch := previous.Ready().LeaseEpoch
+	if err := previous.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data := control
+	data.Hello.Channel, data.Hello.Intent = "data", "attach"
+	published := make(chan tunnel.Ready, 1)
+	ack := make(chan struct{})
+	control.Persist = func(ready tunnel.Ready) error {
+		published <- ready
+		select {
+		case <-ack:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	controlResult := make(chan error, 1)
+	go func() {
+		conn, err := tunnel.Dial(ctx, control)
+		controlResult <- err
+		if conn != nil {
+			<-ctx.Done()
+			_ = conn.Close()
+		}
+	}()
+	select {
+	case ready := <-published:
+		data.Hello.LeaseEpoch = ready.LeaseEpoch
+	case err := <-controlResult:
+		t.Fatalf("控制握手提前结束: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	// 保持控制 ready_ack 未交付。错误代次应立即返回，同代次只等待有限时间。
+	verifyRejection := func(cfg tunnel.DialConfig) {
+		t.Helper()
+		attempt, stop := context.WithTimeout(ctx, 3*time.Second)
+		defer stop()
+		conn, err := tunnel.Dial(attempt, cfg)
+		if conn != nil {
+			_ = conn.Close()
+		}
+		var failure *tunnel.Failure
+		if !errors.As(err, &failure) || failure.Code != "device_registration_changed" {
+			t.Fatalf("数据握手应返回兼容的登记变化错误: %v", err)
+		}
+	}
+	stale := data
+	stale.Hello.LeaseEpoch = previousEpoch
+	verifyRejection(stale)
+	started := time.Now()
+	verifyRejection(data)
+	if time.Since(started) < time.Second {
+		t.Fatal("同代数据握手在控制发布仍待确认时提前返回")
+	}
+
+	// 确认同代证明拿到了等待通知，再放行控制 ACK。
+	f.server.mu.Lock()
+	d := f.server.devices[key(f.owner, data.Hello.MachineID)]
+	grant := f.server.grantByID(d.activeGrant)
+	challenge := tunnel.Challenge{RegistrationVersion: d.registration}
+	_, staleWait, staleErr := f.server.acceptProofLocked(grant, stale.Hello, challenge)
+	_, pending, err := f.server.acceptProofLocked(grant, data.Hello, challenge)
+	f.server.mu.Unlock()
+	if staleWait != nil || staleErr == nil {
+		t.Fatal("旧代次的数据证明进入了等待")
+	}
+	if err != nil || pending == nil {
+		t.Fatalf("同代数据证明没有等待控制发布: %v", err)
+	}
+	close(ack)
+	ready, err := f.server.waitDataPublish(ctx, pending, grant, data.Hello, challenge)
+	if err != nil || ready.LeaseEpoch != data.Hello.LeaseEpoch {
+		t.Fatalf("控制就绪后原数据证明不能附着: %v", err)
+	}
+	conn, err := tunnel.Dial(ctx, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if conn.Ready().LeaseEpoch != data.Hello.LeaseEpoch {
+		t.Fatal("附着期间切换了控制代次")
+	}
+	if err := <-controlResult; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGrantRevokedBeforeControlAck(t *testing.T) {
+	f := setup(t)
+	control := f.config(t)
+	revoked := false
+	control.Persist = func(ready tunnel.Ready) error {
+		// 已收到控制 ready，此回调返回后客户端才发送 ACK。
+		f.server.mu.Lock()
+		d := f.server.devices[key(f.owner, ready.MachineID)]
+		pending, grantID := d.publishDone, d.activeGrant
+		f.server.mu.Unlock()
+		if pending == nil {
+			t.Fatal("缺少待确认的控制发布")
+		}
+		code, _ := f.request(t, http.MethodPost, "/_test/control", f.admin, map[string]string{"action": "revoke_grant", "grant_id": grantID})
+		if code != http.StatusNoContent {
+			t.Fatalf("撤销授权返回 %d", code)
+		}
+		revoked = true
+		select {
+		case <-pending:
+		default:
+			t.Error("授权撤销后仍有数据握手在等待此次发布")
+		}
+		return nil
+	}
+	conn, err := tunnel.Dial(t.Context(), control)
+	if !revoked {
+		t.Fatalf("控制握手在撤权前终止: %v", err)
+	}
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	select {
+	case <-conn.Streams.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("撤销后的迟到 ACK 仍然建立了控制通道")
+	}
+}
+
 func TestBindingDoesNotPublishAndRevocationRequiresIntent(t *testing.T) {
 	f := setup(t)
 	cfg := f.config(t)

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已认证授权、生产设备证明和双通道流实现。
-// [OUTPUT]: 提供冻结挑战、发布、绑定及数据通道附着的测试实现；记录发布的 runtime 版本，首次发布才增加执行授权版本。
+// [OUTPUT]: 提供绑定、发布与数据附着的测试实现。同代次可等待发布就绪，撤权后拒绝迟到的确认。
 // [POS]: 中转替身的执行设备入口；仅在 ready 确认后开放路由。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package relayfixture
@@ -95,7 +95,15 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 		fail("invalid_device_proof")
 		return
 	}
-	ready, err := s.acceptProof(grant, hello, challenge)
+	s.mu.Lock()
+	ready, pending, err := s.acceptProofLocked(grant, hello, challenge)
+	s.mu.Unlock()
+	if pending != nil {
+		ready, err = s.waitDataPublish(handshake, pending, grant, hello, challenge)
+		if handshake.Err() != nil {
+			return
+		}
+	}
 	if err != nil {
 		fail(err.Error())
 		return
@@ -109,7 +117,7 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		d := s.devices[key(grant.UserID, hello.MachineID)]
 		if d != nil && d.epoch == epoch && d.control == nil {
-			d.pendingUntil = time.Time{}
+			d.finishPublish()
 		}
 		s.mu.Unlock()
 	}()
@@ -117,7 +125,12 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ack tunnel.Acknowledge
-	if tunnel.Read(handshake, socket, &ack) != nil || ack.Type != "ready_ack" || ack.RegistrationVersion != ready.RegistrationVersion || ack.LeaseEpoch != epoch {
+	readErr := tunnel.Read(handshake, socket, &ack)
+	var failure *tunnel.Failure
+	if readErr != nil && !errors.Is(readErr, tunnel.ErrMessage) && !errors.As(readErr, &failure) {
+		return
+	}
+	if readErr != nil || ack.Type != "ready_ack" || ack.RegistrationVersion != ready.RegistrationVersion || ack.LeaseEpoch != epoch {
 		fail("invalid_tunnel_message")
 		return
 	}
@@ -129,16 +142,19 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer streams.Close()
+	var peer *controlPeer
 	s.mu.Lock()
 	d = s.devices[key(grant.UserID, hello.MachineID)]
-	valid := !s.shutdown && !s.unavailable && d != nil && !d.revoked && d.epoch == epoch && d.boot == hello.BootID && d.activeGrant == grant.ID && d.version == ready.GrantVersion
+	valid := !s.shutdown && !s.unavailable && !grant.revoked && d != nil && !d.revoked && d.epoch == epoch && d.boot == hello.BootID && d.activeGrant == grant.ID && d.version == ready.GrantVersion
 	if channel == "data" {
 		valid = valid && open(d.control)
 	}
 	if valid {
 		if channel == "control" {
+			peer = &controlPeer{server: s, owner: grant.UserID, machine: hello.MachineID, boot: hello.BootID, grant: grant.ID, epoch: epoch, streams: streams}
+			s.peers[key(peer.owner, peer.machine)] = peer
 			d.control = streams
-			d.pendingUntil = time.Time{}
+			d.finishPublish()
 		} else {
 			old := d.data
 			d.data = streams
@@ -151,11 +167,7 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		return
 	}
-	if channel == "control" {
-		peer := &controlPeer{server: s, owner: grant.UserID, machine: hello.MachineID, boot: hello.BootID, grant: grant.ID, epoch: epoch, streams: streams}
-		s.mu.Lock()
-		s.peers[key(peer.owner, peer.machine)] = peer
-		s.mu.Unlock()
+	if peer != nil {
 		internal := &http.Server{Handler: peer, ReadHeaderTimeout: tunnel.ControlTimeout, MaxHeaderBytes: 32 * 1024}
 		go func() { _ = internal.Serve(streams) }()
 		defer func() {
@@ -188,12 +200,54 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 }
-func (s *Server) acceptProof(g *Grant, h tunnel.Hello, c tunnel.Challenge) (tunnel.Ready, error) {
+
+// 持有服务器锁时调用；等待者醒来后重新校验当前路由。
+func (d *deviceState) finishPublish() {
+	if d.publishDone != nil {
+		close(d.publishDone)
+		d.publishDone = nil
+	}
+	d.pendingUntil = time.Time{}
+}
+
+// 调用方持有服务器锁。换代和撤销一并释放待确认的发布和已安装的通道。
+func (d *deviceState) closeChannels() {
+	d.finishPublish()
+	if d.control != nil {
+		go d.control.Close()
+		d.control = nil
+	}
+	if d.data != nil {
+		go d.data.Close()
+		d.data = nil
+	}
+}
+
+func (s *Server) waitDataPublish(ctx context.Context, pending <-chan struct{}, g *Grant, h tunnel.Hello, c tunnel.Challenge) (tunnel.Ready, error) {
+	wait, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	select {
+	case <-wait.Done():
+		return tunnel.Ready{}, errors.New("device_registration_changed")
+	case <-pending:
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	bad := func(code string) (tunnel.Ready, error) { return tunnel.Ready{}, errors.New(code) }
-	if s.unavailable || s.shutdown || g.revoked {
+	d := s.devices[key(g.UserID, h.MachineID)]
+	if d == nil || d.epoch != h.LeaseEpoch || !open(d.control) {
+		return tunnel.Ready{}, errors.New("device_registration_changed")
+	}
+	ready, _, err := s.acceptProofLocked(g, h, c)
+	return ready, err
+}
+
+func (s *Server) acceptProofLocked(g *Grant, h tunnel.Hello, c tunnel.Challenge) (tunnel.Ready, <-chan struct{}, error) {
+	bad := func(code string) (tunnel.Ready, <-chan struct{}, error) { return tunnel.Ready{}, nil, errors.New(code) }
+	if s.unavailable || s.shutdown {
 		return bad("authorization_state_unavailable")
+	}
+	if g.revoked {
+		return bad("permission_denied")
 	}
 	d := s.devices[key(g.UserID, h.MachineID)]
 	version := uint64(0)
@@ -210,8 +264,14 @@ func (s *Server) acceptProof(g *Grant, h tunnel.Hello, c tunnel.Challenge) (tunn
 		return bad("device_registration_conflict")
 	}
 	if h.Channel == "data" {
-		if d == nil || d.revoked || !open(d.control) || d.boot != h.BootID || d.epoch != h.LeaseEpoch || d.activeGrant != g.ID {
-			return bad("device_process_conflict")
+		if d == nil || !d.enabled || d.revoked || d.boot != h.BootID || d.epoch != h.LeaseEpoch || d.activeGrant != g.ID {
+			return bad("device_registration_changed")
+		}
+		if !open(d.control) {
+			if d.publishDone != nil {
+				return tunnel.Ready{}, d.publishDone, nil
+			}
+			return bad("device_registration_changed")
 		}
 	} else if h.Intent == "publish" && d != nil {
 		if d.revoked && !h.RestoreRevoked {
@@ -231,20 +291,13 @@ func (s *Server) acceptProof(g *Grant, h tunnel.Hello, c tunnel.Challenge) (tunn
 			d.version++
 			d.registration++
 		}
-		oldControl, oldData := d.control, d.data
-		d.control = nil
-		d.data = nil
-		if oldControl != nil {
-			go oldControl.Close()
-		}
-		if oldData != nil {
-			go oldData.Close()
-		}
+		d.closeChannels()
 		d.enabled = true
 		d.revoked = false
 		d.boot = h.BootID
 		d.activeGrant = g.ID
 		d.epoch++
+		d.publishDone = make(chan struct{})
 		d.pendingUntil = time.Now().Add(tunnel.HandshakeTimeout)
 		d.runtimeVersion = h.RuntimeVersion
 		d.mode = h.DeploymentMode
@@ -257,5 +310,5 @@ func (s *Server) acceptProof(g *Grant, h tunnel.Hello, c tunnel.Challenge) (tunn
 		ready.LeaseEpoch = d.epoch
 		ready.Addresses = &tunnel.Addresses{HTTPBase: s.base + "/api/v1/endpoints/" + d.machine + "/proxy/", FilesBase: s.base + "/endpoints/" + d.machine + "/files/"}
 	}
-	return ready, nil
+	return ready, nil, nil
 }

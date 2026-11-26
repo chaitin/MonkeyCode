@@ -1,6 +1,6 @@
 # 多设备访问的服务端契约
 
-状态：服务端 PR #1401 已有实现，尚未与客户端完成互通。基于服务端 90a658e9 的具体任务见[互通修复清单](REMOTE-RUNTIME-BACKEND-FIXES.md)；客户端进展见[实施计划](REMOTE-RUNTIME-MILESTONES.md#4-接口约定阶段)。本仓测试中转替身不能代替真实服务端联调。本文按设备这一稳定目标约定发现、执行身份、连接授权、中转和会话归属。Desktop 托管与独立 runtime 使用相同设备键；运行方式、账号授权和连接各自表达，不新增第二层执行目标身份。
+服务端 PR #1401 已有实现。本地联调已验证 MonkeyAI `2a35ff0a` 的桌面托管和独立 runtime 均可连接 relay `ebcf6961`，读取配置，并在同一代次重建数据通道后再次读取配置。基于服务端 90a658e9 的具体任务见[互通修复清单](REMOTE-RUNTIME-BACKEND-FIXES.md)；客户端进展见[实施计划](REMOTE-RUNTIME-MILESTONES.md#4-接口约定阶段)。本仓测试中转替身不能代替真实服务端联调。本文按设备这一稳定目标约定发现、执行身份、连接授权、中转和会话归属。Desktop 托管与独立 runtime 使用相同设备键；运行方式、账号授权和连接各自表达，不新增第二层执行目标身份。
 
 产品行为见[总体方案](REMOTE-RUNTIME-PLAN.md)，定义见[设备与运行时](DEVICE-RUNTIME-DEFINITIONS.md)，排期与场景见[实施计划](REMOTE-RUNTIME-MILESTONES.md)和[验收场景](REMOTE-RUNTIME-SCENARIOS.md)。字段或行为调整须保持这些文档一致。
 
@@ -118,6 +118,7 @@ owner 和 grant_id 来自认证。服务端按 owner/machine 查询设备，验�
 - 已撤销远程访问的 publish 需要用户再次开启时的一次 restore_revoked=true 及新证明。后台重连不持久保存该意图。
 - 显式开启的临时恢复意图在本次启用过程中保留到控制 ready 校验并落盘。此前的传输失败可重试；确认后立即消费，不等待 ready_ack 或数据附着完成。后续通道失败不得重新恢复已经再次撤销的访问。
 - 并发登记版本变化返回 device_registration_changed，重新 hello/proof；旧证明不能用于新版本。
+- 数据附着时，若证明、授权、boot 和 lease_epoch 均匹配，relay 可在原握手内等待控制发布就绪，最长 1 秒。收到通知后复核当前路由和授权。超时、路由消失或代次不匹配时沿用 device_registration_changed，运行端重新发布控制连接。服务端在日志 reason 字段记录具体拒绝原因。
 - ready 返回 server_id、machine_id、registration_version、grant_version 和 bound=true。publish 另返回 lease_epoch 和公开地址；bind_identity 确认后关闭连接，不进入 yamux。
 - 尚未开启执行授权时，bind_identity 的 grant_version 可以为 0。publish 和 data attach 必须大于 0；任何握手都不能回退本机已保存的授权版本。
 - 提交后 ready 丢失，按同 owner/machine、公钥和授权族恢复；保存失败不展示成功，路由只按本连接 epoch 收尾。
