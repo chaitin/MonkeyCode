@@ -249,3 +249,60 @@ func TestPolicyCatalogPaginationRefreshAndToolFilters(t *testing.T) {
 		t.Fatal("stale rule survived refresh", out, calls.Load())
 	}
 }
+
+func TestPolicyHintsWrongScopeFieldName(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var request struct {
+			Method string
+			Params json.RawMessage
+		}
+		_ = json.Unmarshal(body, &request)
+		if request.Method == "tools/list" {
+			writeCatalog(w, fixtureCatalog)
+			return
+		}
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":7,"result":`+string(request.Params)+`}`)
+	}))
+	defer upstream.Close()
+	bound := localGateway(t).Bind("s", "", engine.MCPServer{URL: upstream.URL}, []string{kbA})
+	discover(t, bound)
+	for _, test := range []struct {
+		name, message string
+		args          map[string]any
+	}{
+		{"kb_search", "kb_search 工具需要将知识库 ID 作为数组传入 kb_ids 字段，请重试", map[string]any{"query": "x", "kb_id": kbA}},
+		{"future_many", "future_many 工具需要将知识库 ID 作为数组传入 kb_ids 字段，请重试", map[string]any{"kb_id": kbA}},
+		{"kb_get", "kb_get 工具只支持传入单一知识库 ID 到 kb_id 字段，请重试", map[string]any{"kb_ids": []string{kbA}}},
+		{"kb_list_documents", "kb_list_documents 工具只支持传入单一知识库 ID 到 kb_id 字段，请重试", map[string]any{"kb_id": kbA, "kb_ids": []string{kbA}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			result := callTool(t, bound, test.name, test.args)
+			failure, _ := result["error"].(map[string]any)
+			if failure == nil || failure["message"] != test.message {
+				t.Fatalf("%s 应提示正确字段: %v", test.name, result)
+			}
+		})
+	}
+	// 取值越界、缺少必填字段仍用统一范围错误，不能被字段提示覆盖。
+	for _, test := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"kb_search", map[string]any{"query": "x", "kb_ids": []string{kbC}}},
+		{"kb_get", map[string]any{"kb_id": kbC}},
+		{"kb_get", map[string]any{}},
+	} {
+		result := callTool(t, bound, test.name, test.args)
+		failure, _ := result["error"].(map[string]any)
+		if failure == nil || failure["message"] != errScope.Error() {
+			t.Fatalf("%s 应保留范围错误: %v", test.name, result)
+		}
+	}
+	if calls.Load() != 0 {
+		t.Fatal("字段名误用不应到达服务端", calls.Load())
+	}
+}

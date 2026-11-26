@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话选库、服务端工具目录、连接器工具开关、图片文件适配与 MCP 代理。
-// [OUTPUT]: 按已发现的范围规则检查调用；补齐 kb_ids，并将图片路径转为服务端上传参数。
+// [OUTPUT]: 按已发现的范围规则检查调用并提示误用的范围字段；补齐 kb_ids，并将图片路径转为服务端上传参数。
 // [POS]: 本地 MCP 范围边界；catalog.go 识别规则，selection.go 聚合所选库，image_upload.go 读取会话图片。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package knowledge
@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -157,7 +158,7 @@ func (p *toolPolicy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			policyReply(w, id, result, err)
 			return
 		}
-		changed, err := p.restrict(rule, args)
+		changed, err := p.restrict(name, rule, args)
 		if err != nil {
 			policyReply(w, id, nil, err)
 			return
@@ -186,17 +187,22 @@ func (p *toolPolicy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.proxy.ServeHTTP(w, r)
 }
 
-func (p *toolPolicy) restrict(rule toolRule, args map[string]json.RawMessage) (bool, error) {
-	if raw, exists := args["kb_id"]; rule.single || exists {
+func (p *toolPolicy) restrict(name string, rule toolRule, args map[string]json.RawMessage) (bool, error) {
+	// 模型常把单库与多库参数混用；直接指出正确字段，避免只回一句范围错误再让它查目录。
+	if _, exists := args["kb_id"]; exists && !rule.single {
+		return false, fmt.Errorf("%s 工具需要将知识库 ID 作为数组传入 kb_ids 字段，请重试", name)
+	}
+	if _, exists := args["kb_ids"]; exists && !rule.multiple {
+		return false, fmt.Errorf("%s 工具只支持传入单一知识库 ID 到 kb_id 字段，请重试", name)
+	}
+	if raw := args["kb_id"]; rule.single {
 		var id string
-		if !rule.single || json.Unmarshal(raw, &id) != nil || !slices.Contains(p.ids, id) {
+		if json.Unmarshal(raw, &id) != nil || !slices.Contains(p.ids, id) {
 			return false, errScope
 		}
 	}
-	if raw, exists := args["kb_ids"]; rule.multiple || exists {
-		if !rule.multiple {
-			return false, errScope
-		}
+	if rule.multiple {
+		raw, exists := args["kb_ids"]
 		var ids []string
 		if exists && (json.Unmarshal(raw, &ids) != nil || ids == nil) {
 			return false, errScope
