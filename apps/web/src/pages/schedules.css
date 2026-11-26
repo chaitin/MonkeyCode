@@ -121,10 +121,6 @@
 .schedule-list {
   padding-bottom: 32px;
 }
-.schedule-list:has(> .schedule-history-tools) {
-  max-width: 1080px;
-  margin: 0 auto;
-}
 .schedule-run-scope {
   display: flex;
   align-items: center;
