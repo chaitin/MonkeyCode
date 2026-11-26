@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"io"
@@ -156,6 +157,9 @@ func validateToolArgs(adaptive bool, name string, raw json.RawMessage) error {
 		}
 		props := t.InputSchema["properties"].(map[string]any)
 		for k, v := range args {
+			if name == "CronCreate" && k == "at" {
+				return errors.New(singleRunFields)
+			}
 			if _, ok := props[k]; !ok || strings.TrimSpace(string(v)) == "null" {
 				return fmt.Errorf("无效参数：%s", k)
 			}

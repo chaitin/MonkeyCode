@@ -57,7 +57,8 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 			var tool, arguments string
 			switch s {
 			case 1:
-				tool, arguments = "mcp__desktop_schedules__CronCreate", `{"cron":"30 9 * * *","recurring":false,"zone":"UTC","prompt":"提醒我看构建","new_chat":false}`
+				day := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
+				tool, arguments = "mcp__desktop_schedules__CronCreate", fmt.Sprintf(`{"rule":"daily","clock":"09:30","startDate":%q,"endDate":%q,"recurring":false,"zone":"UTC","prompt":"提醒我看构建","new_chat":false}`, day, day)
 			case 2:
 				if last := req.Messages[len(req.Messages)-1]; !strings.Contains(string(last.Content), "next_run_at") {
 					t.Errorf("创建工具回执：%.1200s", last.Content)
@@ -148,13 +149,13 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 	}
 	p := plans[0]
 	p.Prompt = "页面改过的指令"
-	p.At += int64(time.Hour / time.Millisecond)
+	p.Clock = "10:30"
 	reply = page.call(t, "_monkeyai/schedules/save", map[string]any{"id": p.ID, "revision": p.Revision, "enabled": true, "spec": p.Spec})
 	if reply.Error != nil {
 		t.Fatal(reply.Error)
 	}
 	ask("查询提醒")
-	if err := a.schedules.Register(time.UnixMilli(p.At)); err != nil {
+	if err := a.schedules.Register(time.UnixMilli(p.Next).Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.dispatchSchedules(); err != nil {

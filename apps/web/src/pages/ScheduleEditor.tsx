@@ -34,6 +34,10 @@ import { cronPreset, presetCron, ruleText } from '@/features/schedules/rule-text
 
 const labelColors = ['', ...presetLabelColors] as const
 
+function validInstant(at: number | undefined): at is number {
+  return typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= 253402300799999
+}
+
 function localInput(at:number) {
   const d=new Date(at)
   return new Date(at-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
@@ -54,7 +58,14 @@ export function ScheduleEditor({
   saved: () => void
 }) {
   const { t, i18n } = useTranslation(), settings = useSettingsDialog(),
-    [draft, set] = useState(() => ({...plan, startDate: plan.startDate || (plan.revision ? undefined : dateKey(new Date()))})),
+    [draft, set] = useState<Plan>(() => {
+      if (fields && plan.rule === 'once' && validInstant(plan.at)) {
+        const day = new Intl.DateTimeFormat('sv-SE', {timeZone:plan.zone}).format(plan.at)
+        const clock = new Intl.DateTimeFormat('en-GB', {timeZone:plan.zone, hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).format(plan.at)
+        return {...plan, rule:'daily', clock, startDate:day, endDate:day, expiresAt:undefined}
+      }
+      return {...plan, startDate:plan.startDate || (plan.revision ? undefined : dateKey(new Date()))}
+    }),
     [resources, setResources] = useState<ResourcePreferenceChange[]>(() => {
       try { return plan.resources ? JSON.parse(plan.resources) : [] } catch { return [] }
     }),
@@ -68,7 +79,10 @@ export function ScheduleEditor({
   const endClock = draft.originSession ? draft.endClock : undefined
   const previewKey = JSON.stringify([draft.rule, draft.zone, draft.clock, endClock, draft.at, draft.expiresAt, fields && draft.startDate, fields && draft.endDate, draft.enabled, attempt])
   const simple=cronPreset(draft.rule), cron=draft.rule.startsWith('cron:')
-  const instant=draft.rule==='once'||draft.rule==='adaptive'
+  const adaptive=draft.rule==='adaptive' && Boolean(draft.originSession) && !draft.newChat
+  const instant=(draft.rule==='once' || adaptive) && validInstant(draft.at)
+  // 旧任务可能精确到毫秒。仅改名称等非时间字段时，不挪动原执行时刻。
+  const legacyInstant=plan.rule==='once' && draft.rule==='daily' && draft.at!==undefined
   const pinned=Boolean(draft.originSession && !draft.newChat)
   const custom=cron && (!simple || editingCustom)
   const displayClock=simple?.clock??draft.clock
@@ -78,12 +92,13 @@ export function ScheduleEditor({
   const selectedRule=isInterval?'interval':custom?'custom':simple?.preset??draft.rule
   const amount = isInterval ? draft.rule.slice(9,-1) : '15'
   const unit = draft.rule.endsWith('h') ? 'h' : 'm'
-  const invalidInterval = isInterval && !/^[1-9][0-9]{0,3}$/.test(amount)
+  const unknownRule = !instant && !cron && !isInterval && !/^(daily|weekdays|[0-6])$/.test(draft.rule)
+  const invalidInterval = isInterval && !/^interval:[1-9][0-9]{0,3}[mh]$/.test(draft.rule)
   const preview = result?.key === previewKey ? result.next : null
   const checking = draft.enabled && (preview === null || (typeof preview === 'number' && preview > 0 && preview <= Date.now()))
   const previewFailed = draft.enabled && preview === 'error'
   const noNext = draft.enabled && typeof preview === 'number' && preview <= 0
-  const timingBlocked = invalidInterval || checking || previewFailed || noNext
+  const timingBlocked = unknownRule || invalidInterval || checking || previewFailed || noNext
   const catalog = useSettings((s) => s.config?.models),
     models = catalog?.all.filter(isChatModel),
     projects = useProjects((s) => s.projects)
@@ -110,8 +125,8 @@ export function ScheduleEditor({
   useEffect(() => {
     let active = true
     const requestedAt = Date.now()
-    if (instant && draft.enabled) setResult({key:previewKey,next:draft.at && draft.at>requestedAt?draft.at:0})
-    else if (draft.clock && draft.enabled && !invalidInterval)
+    if ((instant || legacyInstant) && draft.enabled) setResult({key:previewKey,next:draft.at && draft.at>requestedAt?draft.at:0})
+    else if (draft.clock && draft.enabled && !unknownRule && !invalidInterval)
       void scheduleRequest<number>('preview', {
         rule: draft.rule,
         zone: draft.zone,
@@ -129,7 +144,7 @@ export function ScheduleEditor({
     return () => {
       active = false
     }
-  }, [draft.clock, draft.rule, draft.zone, draft.enabled, draft.startDate, draft.endDate, draft.at,draft.expiresAt,instant,endClock,fields, previewKey, invalidInterval])
+  }, [draft.clock, draft.rule, draft.zone, draft.enabled, draft.startDate, draft.endDate, draft.at,draft.expiresAt,instant,legacyInstant,endClock,fields, previewKey, invalidInterval, unknownRule])
   useEffect(() => {
     if (!draft.enabled || typeof preview !== 'number' || preview <= 0) return
     let refreshed = false, timer: ReturnType<typeof setTimeout>
@@ -166,12 +181,14 @@ export function ScheduleEditor({
   const setInstant = (day:string, clock:string) => {
     if (day+'T'+clock !== instantLocal) set(s=>({...s,at:new Date(day+'T'+clock).getTime()}))
   }
-  const setClock=(clock:string)=>set(s=>({...s,clock,rule:simple?presetCron(simple.preset,clock):s.rule}))
+  const setClock=(clock:string)=>set(s=>({...s,clock,at:clock===s.clock?s.at:undefined,rule:simple?presetCron(simple.preset,clock):s.rule}))
   function chooseRule(value:string) {
-    if (!value || value===selectedRule) return
+    if (!value || (!unknownRule && value===selectedRule)) return
     setEditingCustom(value==='custom')
-    set(s=>({...s,at:undefined,rule:value==='custom'?(cron?s.rule:presetCron(s.rule,displayClock)):value==='interval'?'interval:15m':cron?presetCron(value,displayClock):value,
-      clock:displayClock,startDate:value==='interval'?(s.startDate || today):s.startDate}))
+    const clock = instant ? instantClock : displayClock || '09:00'
+    set(s=>({...s,at:undefined,rule:value==='custom'?(cron?s.rule:presetCron(s.rule,clock)):value==='interval'?'interval:15m':cron?presetCron(value,clock):value,
+      clock,startDate:value==='interval'?(s.startDate || today):s.startDate,
+      ...(s.rule==='once' && fields ? {startDate:start, endDate:start, expiresAt:undefined} : {})}))
   }
   async function save() {
     if (lock.current || pickingFiles || !validEffort || timingBlocked || !hasInput) return
@@ -193,6 +210,7 @@ export function ScheduleEditor({
           ...spec,
           ...(draft.originSession && endClock ? {endClock} : {}),
           ...(fields ? {startDate, endDate, color} : {}),
+          ...(legacyInstant ? {rule:plan.rule, clock:plan.clock, startDate:plan.startDate, endDate:plan.endDate, expiresAt:plan.expiresAt} : {}),
           resources: resources.length ? JSON.stringify(resources) : '',
           prompt,
           name: draft.name?.trim() || Array.from(prompt.split(/\n/)[0] || draft.attachments?.[0]?.name || '').slice(0, 48).join(''),
@@ -231,7 +249,7 @@ export function ScheduleEditor({
             onModelChange={model=>changeModel(model)} onThinkingChange={value=>{const next=thinkingValue(value);if(next!=='on'&&next!=='off')field('effort',next)}} />}
           workspaceControl={<ProjectFolderSelect projects={projects} workspace={project?.cwd||''} disabled={busy||pinned} error={null} loading={false} onSelect={p=>field('project',p?.id||'')}/>} />
       </div>
-      {draft.rule==='adaptive' ? <div className="schedule-destination">
+      {adaptive ? <div className="schedule-destination">
         <span>{t('schedule.automaticDestination')}</span>
         <span>{t('schedule.originalChat')}</span>
       </div> : <div className="schedule-task-row schedule-destination-row">
@@ -249,7 +267,7 @@ export function ScheduleEditor({
         </label>
       </div>}
       <div className="schedule-task-row" data-interval={isInterval || undefined} data-ranges={fields || instant || undefined}>
-        <label className="composer-card-field schedule-repeat-field"><span>{t('schedule.rule')}</span><Select value={selectedRule} disabled={instant} onValueChange={value=>value&&chooseRule(value)}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select" indicator={<ScheduleChevron />}><SelectValue>{ruleText(selectedRule,i18n.language,t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{[...(instant?[draft.rule]:[]),...(intervals ? ['interval'] : []),'daily','weekdays','1','2','3','4','5','6','0',...(cron?['custom']:[])].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
+        <label className="composer-card-field schedule-repeat-field"><span>{t('schedule.rule')}</span><Select value={selectedRule} disabled={busy || (adaptive && instant)} onValueChange={value=>value&&chooseRule(value)}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select" indicator={<ScheduleChevron />}><SelectValue>{unknownRule ? t('schedule.chooseRule') : ruleText(selectedRule,i18n.language,t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{[...(adaptive && instant?['adaptive']:[]),...(intervals ? ['interval'] : []),'daily','weekdays','1','2','3','4','5','6','0',...(cron?['custom']:[])].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
         {isInterval && <div className="composer-card-field schedule-interval-field">
           <label htmlFor="schedule-interval-amount">{t('schedule.intervalLabel')}</label>
           <input id="schedule-interval-amount" type="number" inputMode="numeric" min={1} max={9999} step={1} required value={amount} aria-invalid={invalidInterval} aria-describedby="schedule-interval-origin" onChange={e=>field('rule','interval:'+e.target.value+unit)} />
@@ -268,7 +286,7 @@ export function ScheduleEditor({
           <label className="composer-card-field">{t('schedule.time')}<input type="time" required value={displayClock} onChange={e=>setClock(e.target.value)} /></label>}
         {(instant || fields) && <DateRangePicker singleDay={instant} initiallyOpen={!instant && plan.revision > 0 && plan.enabled && plan.next === 0}
           start={instant ? instantDay : start} earliest={instant ? (instantDay<today?instantDay:today) : earliest} end={instant ? '' : visibleEnd || ''}
-          onChange={(from,until)=>instant ? setInstant(from,instantClock) : set(s=>({...s,startDate:from===start?s.startDate:from,...(until!==(visibleEnd||'')?{endDate:until || undefined,expiresAt:undefined}:{})}))}
+          onChange={(from,until)=>instant ? setInstant(from,instantClock) : set(s=>({...s,at:undefined,startDate:from===start?s.startDate:from,...(until!==(visibleEnd||'')?{endDate:until || undefined,expiresAt:undefined}:{})}))}
           label={t(instant?'schedule.date':'schedule.validDate')} longTerm={t('schedule.validityLong')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} />}
         {isInterval && <small id="schedule-interval-origin">{t('schedule.intervalFrom',{date:draft.startDate,clock:draft.clock})}</small>}
         {endClock && <label className="composer-card-field">{t('schedule.endTime')}<input type="time" value={endClock} onChange={e=>field('endClock',e.target.value)}/></label>}
@@ -291,7 +309,7 @@ export function ScheduleEditor({
         </div>}
       </div>}
       <p id="schedule-timing-note" className="schedule-note" aria-live="polite">
-        {invalidInterval ? t('schedule.intervalInvalid') : checking ? t('schedule.checkingNext') : previewFailed ? <>{t('schedule.previewError')} <button type="button" className="schedule-retry-preview" onClick={()=>retryPreview(n=>n+1)}>{t('schedule.retryPreview')}</button></> : noNext ? t(instant?'schedule.futureInstantHint':'schedule.noFutureHint') : draft.enabled && typeof preview === 'number' ? t('schedule.next')+'：'+dateText(preview,i18n.language,displayZone)+' · '+displayZone : t('schedule.paused')}
+        {unknownRule ? t('schedule.replaceUnknownRule') : invalidInterval ? t('schedule.intervalInvalid') : checking ? t('schedule.checkingNext') : previewFailed ? <>{t('schedule.previewError')} <button type="button" className="schedule-retry-preview" onClick={()=>retryPreview(n=>n+1)}>{t('schedule.retryPreview')}</button></> : noNext ? t(instant?'schedule.futureInstantHint':'schedule.noFutureHint') : draft.enabled && typeof preview === 'number' ? t('schedule.next')+'：'+dateText(preview,i18n.language,displayZone)+' · '+displayZone : t('schedule.paused')}
       </p>
       {(!validEffort||error)&&<p role="alert">{error||t('schedule.invalidEffort')}</p>}
       <footer>

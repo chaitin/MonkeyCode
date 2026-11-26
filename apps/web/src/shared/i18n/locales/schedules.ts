@@ -1,4 +1,5 @@
 export const scheduleZh = {
+  unsupportedRule:'无法识别的重复规则', chooseRule:'请选择重复规则', replaceUnknownRule:'原任务的重复规则无法使用。请重新选择后保存。',
   futureInstantHint:'请选择未来的日期和开始时间。',
   customRule:'自定义规则',
   automaticDestination:'自动执行时', originalChat:'始终使用同一段聊天', freshChat:'每次新开一段聊天',
@@ -157,6 +158,7 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  unsupportedRule:'Unrecognized repeat rule', chooseRule:'Choose a repeat rule', replaceUnknownRule:'This task has an unusable repeat rule. Choose a replacement before saving.',
   futureInstantHint:'Choose a date and start time in the future.',
   customRule:'Custom rule',
   automaticDestination:'For scheduled runs', originalChat:'Always use the same chat', freshChat:'Start a new chat each time',

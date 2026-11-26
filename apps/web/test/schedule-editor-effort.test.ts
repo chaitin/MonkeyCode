@@ -69,6 +69,27 @@ function loadValidityEditor(scheduleRequest: (name: string, params: Record<strin
   return loader.load(loader.source('pages/ScheduleEditor.tsx')).ScheduleEditor
 }
 
+test('错误旧规则和缺失执行时刻可重选，取消不写入，保存后只保留新规则', async t => {
+  const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client')
+  const root=createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async()=>{await act(async()=>root.unmount());dom.close()})
+  const writes:Record<string,unknown>[]=[]
+  const Editor=loadValidityEditor(async(method,params)=>{if(method==='save')writes.push(params.spec as Record<string,unknown>);return Date.now()+3_600_000})
+  const plan={id:'broken',revision:2,prompt:'检查',clock:'09:00',zone:'Asia/Shanghai',effort:'default',startDate:'2099-11-27',endDate:'2099-11-27'}
+  const render=(key:string,data:Record<string,unknown>)=>act(async()=>root.render(createElement(Editor,{key,plan:{...plan,...data},intervals:true,fields:true,close(){},saved(){}})))
+  const trigger=()=>document.querySelector<HTMLButtonElement>('[aria-label="schedule.rule"]')!
+  const save=()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!
+  const pick=async()=>{await act(async()=>trigger().click());await dom.settle();const options=[...document.querySelectorAll<HTMLElement>('[role=option]')];assert.ok(!options.some(el=>el.textContent==='schedule.once'||el.textContent==='schedule.customRule'));const daily=options.find(el=>el.textContent==='schedule.daily')!;await act(async()=>{daily.dispatchEvent(new window.MouseEvent('pointerdown',{bubbles:true}));daily.click()})}
+  for(const [rule,enabled] of [['bad-rule',false],['once',true]] as const){
+    const data={rule,enabled,at:0}; await render(rule,data)
+    assert.equal(trigger().disabled,false); assert.equal(trigger().textContent,'schedule.chooseRule'); assert.equal(save().disabled,true)
+    const count=writes.length; await pick(); await act(async()=>save().form!.querySelector<HTMLButtonElement>('footer > button[type=button]')!.click());assert.equal(writes.length,count)
+    await render(rule+'-retry',data);await pick();await act(async()=>save().click())
+    const spec=writes[count]!;assert.deepEqual([spec.rule,spec.clock,spec.startDate,spec.endDate,spec.at],['daily','09:00','2099-11-27','2099-11-27',undefined])
+    await render(rule+'-saved',spec);assert.equal(trigger().textContent,'schedule.daily')
+  }
+})
+
 test('任务只保存明确选择的媒体用途，重开保留选择', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -360,11 +381,13 @@ test('来自聊天的工作日 cron 使用标准编辑框，只改标题保留�
   await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!.click())
   assert.equal(writes[1]?.rule,'cron:0 10 * * 1-5');assert.equal(writes[1]?.clock,'10:00')
   await render('complex',{rule:'cron:*/15 9-17 * * 1-5'});assert.equal(document.querySelector<HTMLInputElement>('[aria-label="schedule.cronRule"]')?.value,'*/15 9-17 * * 1-5');await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!.click());assert.equal(writes[2]?.rule,'cron:*/15 9-17 * * 1-5')
-  const first = new Date(); first.setDate(first.getDate()+2); first.setHours(9,15,17,123)
-  await render('once',{rule:'once',at:first.getTime()})
+  const first = new Date('2099-11-27T09:15:17.123+08:00')
+  await render('once',{rule:'once',at:first.getTime(),expiresAt:undefined})
   const saveOnce = ()=>act(async()=>document.querySelector<HTMLButtonElement>('.schedule-primary')!.click())
   assert.equal(document.querySelector('#schedule-time-value')?.textContent,'09:15')
-  assert.equal(document.querySelector('.schedule-validity-endpoints'),null)
+  const rule=document.querySelector<HTMLButtonElement>('[aria-label="schedule.rule"]')!
+  assert.equal(rule.textContent,'schedule.daily'); assert.equal(rule.disabled,false)
+  assert.equal(document.querySelector('#schedule-validity-value')?.textContent,'2099/11/27 – 2099/11/27')
   await saveOnce(); assert.equal(writes[3]?.at,first.getTime(),'不改时间时保留原始精度')
   await act(async()=>document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.click())
   const dayPanel=document.querySelector('.schedule-validity-trigger')!.parentElement!
@@ -376,5 +399,13 @@ test('来自聊天的工作日 cron 使用标准编辑框，只改标题保留�
   const clockPanel=document.querySelector('.schedule-time-trigger')!.parentElement!
   await act(async()=>clockPanel.querySelectorAll<HTMLButtonElement>('.schedule-clock-column:first-of-type [role=radio]')[10]!.click())
   await act(async()=>clockPanel.querySelector<HTMLButtonElement>('.schedule-range-apply')!.click()); await saveOnce()
-  assert.equal(writes[4]?.at,new Date(newDay+'T10:15').getTime()); assert.equal(writes[4]?.rule,'once')
+  assert.deepEqual([writes[4]?.rule,writes[4]?.startDate,writes[4]?.endDate,writes[4]?.clock,writes[4]?.at],['daily',newDay,newDay,'10:15',undefined])
+  await render('reopen',writes[4]!); assert.equal(document.querySelector('#schedule-time-value')?.textContent,'10:15')
+  assert.equal(document.querySelector('#schedule-validity-value')?.textContent,'2099/11/28 – 2099/11/28')
+  await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="schedule.rule"]')!.click()); await dom.settle()
+  const options=[...document.querySelectorAll<HTMLElement>('[role=option]')]
+  assert.ok(!options.some(el=>el.textContent==='schedule.once'))
+  const weekdays=options.find(el=>el.textContent==='schedule.weekdays')!
+  await act(async()=>{ weekdays.dispatchEvent(new window.MouseEvent('pointerdown',{bubbles:true})); weekdays.click() })
+  assert.equal(document.querySelector('[aria-label="schedule.rule"]')?.textContent,'schedule.weekdays')
 })

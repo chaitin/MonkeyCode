@@ -7,29 +7,28 @@ import (
 	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
-	"github.com/chaitin/MonkeyAI/runtime/internal/schedule/cronexpr"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/google/uuid"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type chatScheduleInput struct {
-	Rule, Clock, StartDate, EndDate, EndClock, Color, Project, Model, Effort, Notice, Expert *string
-	At, ExpiresAt                                                                            *int64
-	MediaModels                                                                              *struct{ Image, Video *string }
-	Resources                                                                                *[]store.PreferenceChange
-	Attachments                                                                              *[]schedule.Attachment
-	PageNewChat                                                                              *bool `json:"newChat"`
-	ID                                                                                       string
-	Revision                                                                                 int
-	Prompt, Name, Cron, Zone                                                                 *string
-	Enabled, Recurring                                                                       *bool
-	Ongoing                                                                                  *bool
-	NewChat                                                                                  *bool `json:"new_chat"`
-	Delay                                                                                    int   `json:"delay_seconds"`
-	Stop                                                                                     bool
+	Rule, Clock, StartDate, EndDate, EndClock, Color, Project, Model, Effort, Expert *string
+	At                                                                               *int64
+	MediaModels                                                                      *struct{ Image, Video *string }
+	Resources                                                                        *[]store.PreferenceChange
+	Attachments                                                                      *[]schedule.Attachment
+	PageNewChat                                                                      *bool `json:"newChat"`
+	ID                                                                               string
+	Revision                                                                         int
+	Prompt, Name, Zone                                                               *string
+	Enabled, Recurring                                                               *bool
+	NewChat                                                                          *bool `json:"new_chat"`
+	Delay                                                                            int   `json:"delay_seconds"`
+	Stop                                                                             bool
 }
 
 func (a *App) schedulesChanged() {
@@ -41,6 +40,12 @@ func (a *App) schedulesChanged() {
 }
 func jobReceipt(p schedule.Plan) map[string]any {
 	var next any
+	if p.Rule == "once" && p.At > 0 && p.At <= 253402300799999 {
+		// 查询与编辑表单一致；这里只投影到本地副本，不改已排定的精确时刻。
+		if loc, err := time.LoadLocation(p.Zone); err == nil {
+			presentSingleDay(&p.Spec, loc)
+		}
+	}
 	if p.Next > 0 {
 		zone, _ := time.LoadLocation(p.Zone)
 		next = time.UnixMilli(p.Next).In(zone).Format(time.RFC3339)
@@ -64,7 +69,21 @@ func jobReceipt(p schedule.Plan) map[string]any {
 	}
 	return result
 }
+
+const singleRunFields = "只执行一次请填写 rule=daily、clock 和相同的 startDate、endDate，并指定 recurring=false"
+const pageRulePattern = "^(daily|weekdays|[0-6]|interval:[1-9][0-9]{0,3}[mh])$"
+
+var pageRule = regexp.MustCompile(pageRulePattern)
+var editableCronClock = regexp.MustCompile(`^[0-9]{1,2} [0-9]{1,2} \* \* (\*|1-5|1,2,3,4,5|[0-7])$`)
+
+func presentSingleDay(s *schedule.Spec, loc *time.Location) {
+	at := time.UnixMilli(s.At).In(loc)
+	s.Rule, s.Clock = "daily", at.Format("15:04")
+	s.StartDate, s.EndDate, s.At, s.ExpiresAt = at.Format(time.DateOnly), at.Format(time.DateOnly), 0, 0
+}
+
 func setChatTiming(spec *schedule.Spec, in chatScheduleInput, now time.Time) error {
+	creating := spec.Rule == ""
 	if in.Zone != nil {
 		spec.Zone = *in.Zone
 	}
@@ -72,99 +91,83 @@ func setChatTiming(spec *schedule.Spec, in chatScheduleInput, now time.Time) err
 	if err != nil || spec.Zone == "" || spec.Zone == "Local" {
 		return fmt.Errorf("请指定 IANA 时区，例如 Asia/Shanghai")
 	}
-	if in.Ongoing != nil && (in.ExpiresAt != nil || in.EndDate != nil) {
-		return fmt.Errorf("请只选一种截止方式")
+	single := in.Recurring != nil
+	if single && (*in.Recurring || in.Rule == nil || *in.Rule != "daily" || in.Clock == nil || in.StartDate == nil || in.EndDate == nil || *in.StartDate == "" || *in.StartDate != *in.EndDate || in.At != nil || in.EndClock != nil) {
+		return errors.New(singleRunFields)
 	}
-	if in.Ongoing != nil {
-		if *in.Ongoing {
-			spec.ExpiresAt = 0
-			spec.EndDate = ""
-		} else {
-			spec.ExpiresAt = now.Add(7 * 24 * time.Hour).UnixMilli()
+	if spec.Rule == "adaptive" && (in.Rule == nil || spec.OriginSession != "" && !spec.NewChat && spec.At > 0 && spec.At <= 253402300799999) {
+		if in.Rule != nil || in.Clock != nil || in.StartDate != nil || in.EndDate != nil || in.EndClock != nil {
+			return fmt.Errorf("自动跟进只能调整执行日期和时间，请使用 at")
+		}
+		if in.At != nil {
+			spec.At = *in.At
+		}
+		return nil
+	}
+	if in.At != nil || in.Rule != nil && *in.Rule == "once" {
+		return errors.New(singleRunFields)
+	}
+	if in.EndClock != nil && spec.EndClock == "" {
+		return fmt.Errorf("只有原任务已有结束时间时才能调整或清除它")
+	}
+	if in.Rule != nil && !pageRule.MatchString(*in.Rule) {
+		if !strings.HasPrefix(spec.Rule, "cron:") || !strings.HasPrefix(*in.Rule, "cron:") {
+			return fmt.Errorf("请选择每天、工作日、每周指定日或固定间隔；只有已有自定义规则才能修改表达式")
+		}
+		if in.Clock != nil {
+			return fmt.Errorf("修改自定义表达式时不要同时填写 clock")
 		}
 	}
-	if in.ExpiresAt != nil {
-		if *in.ExpiresAt < 0 || *in.ExpiresAt > 253402300799999 {
-			return fmt.Errorf("无效截止时间")
+	// 旧单次任务的表单显示为每天和同日起止；只改标题等信息不改原来的毫秒时刻。
+	if spec.Rule == "once" && (in.Rule != nil || in.Clock != nil || in.StartDate != nil || in.EndDate != nil) {
+		if spec.At > 0 && spec.At <= 253402300799999 {
+			presentSingleDay(spec, loc)
+		} else if in.Rule == nil || in.Clock == nil || in.StartDate == nil || in.EndDate == nil {
+			return fmt.Errorf("原单次任务缺少有效执行时刻，请重新选择重复规则、起止日期和开始时间")
 		}
-		spec.ExpiresAt = *in.ExpiresAt
+	}
+	today := now.In(loc).Format(time.DateOnly)
+	if in.StartDate != nil {
+		earliest := today
+		if spec.StartDate != "" && spec.StartDate < earliest {
+			earliest = spec.StartDate
+		}
+		if *in.StartDate < earliest {
+			return fmt.Errorf("起始日期不能早于 %s", earliest)
+		}
+		spec.StartDate = *in.StartDate
+	} else if creating {
+		if in.Rule != nil && strings.HasPrefix(*in.Rule, "interval:") {
+			return fmt.Errorf("固定间隔需要起始日期 startDate")
+		}
+		spec.StartDate = today
 	}
 	if in.EndDate != nil {
-		spec.EndDate = *in.EndDate
-		if in.ExpiresAt == nil {
-			spec.ExpiresAt = 0
-		}
-	}
-	if in.StartDate != nil {
-		spec.StartDate = *in.StartDate
+		spec.EndDate, spec.ExpiresAt = *in.EndDate, 0
 	}
 	if in.EndClock != nil {
 		spec.EndClock = *in.EndClock
 	}
-	if in.Cron == nil && in.Recurring == nil {
-		if in.Rule != nil {
-			spec.Rule = *in.Rule
-			if spec.Rule != "once" && spec.Rule != "adaptive" {
-				spec.At = 0
+	if single {
+		spec.EndClock, spec.ExpiresAt = "", 0
+	}
+	if in.Rule != nil {
+		spec.Rule, spec.At = *in.Rule, 0
+	}
+	if in.Clock != nil {
+		clock, err := time.Parse("15:04", *in.Clock)
+		if err != nil || clock.Format("15:04") != *in.Clock {
+			return fmt.Errorf("开始时间请填写 HH:mm")
+		}
+		if expr, ok := strings.CutPrefix(spec.Rule, "cron:"); ok {
+			parts := strings.Fields(expr)
+			if !editableCronClock.MatchString(strings.Join(parts, " ")) {
+				return fmt.Errorf("自定义规则没有单独的开始时间，请修改表达式或改选页面规则")
 			}
+			parts[0], parts[1] = strconv.Itoa(clock.Minute()), strconv.Itoa(clock.Hour())
+			spec.Rule = "cron:" + strings.Join(parts, " ")
 		}
-		if in.Clock != nil {
-			if expr, ok := strings.CutPrefix(spec.Rule, "cron:"); ok {
-				parts := strings.Fields(expr)
-				at, e := time.Parse("15:04", *in.Clock)
-				if e != nil || len(parts) != 5 {
-					return fmt.Errorf("无效的任务时刻")
-				}
-				_, m := strconv.Atoi(parts[0])
-				_, h := strconv.Atoi(parts[1])
-				if m != nil || h != nil {
-					return fmt.Errorf("多个运行时刻请直接修改 cron 表达式")
-				}
-				parts[0], parts[1] = strconv.Itoa(at.Minute()), strconv.Itoa(at.Hour())
-				spec.Rule = "cron:" + strings.Join(parts, " ")
-			}
-			if spec.Rule == "once" || spec.Rule == "adaptive" {
-				return fmt.Errorf("一次性任务和自动跟进请使用 at 设置时间")
-			}
-			spec.Clock = *in.Clock
-		}
-		if in.At != nil {
-			if spec.Rule != "once" && spec.Rule != "adaptive" {
-				return fmt.Errorf("at 只适用于一次性和跟进任务")
-			}
-			spec.At = *in.At
-		}
-		if (spec.Rule == "once" || spec.Rule == "adaptive") && (in.StartDate != nil || in.EndDate != nil || in.EndClock != nil || in.Ongoing != nil) {
-			return fmt.Errorf("一次性任务和跟进使用绝对时间，不接受重复日期范围")
-		}
-		return nil
-	}
-	if in.Rule != nil || in.At != nil || in.Clock != nil {
-		return fmt.Errorf("请使用 cron 和 recurring，或使用 rule 与对应的时间参数，不要混用")
-	}
-	if in.Cron == nil || in.Recurring == nil || len(*in.Cron) > 256 {
-		return fmt.Errorf("请同时指定 cron 和 recurring")
-	}
-	parsed, expr, err := cronexpr.Parse(*in.Cron)
-	if err != nil {
-		return err
-	}
-	at, err := parsed.Next(now.In(loc))
-	if err != nil {
-		return err
-	}
-	spec.Rule = "cron:" + expr
-	spec.At = 0
-	spec.Clock = at.Format("15:04")
-	if !*in.Recurring {
-		if in.StartDate != nil || in.EndDate != nil || in.Ongoing != nil || in.ExpiresAt != nil {
-			return fmt.Errorf("单次 cron 不使用重复期限")
-		}
-		spec.ExpiresAt = 0
-		spec.StartDate = ""
-		spec.EndDate = ""
-		spec.Rule = "once"
-		spec.At = at.UnixMilli()
+		spec.Clock = *in.Clock
 	}
 	return nil
 }
@@ -240,13 +243,10 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 			}
 			p.Rule = "adaptive"
 			p.At = now.Add(time.Duration(in.Delay) * time.Second).UnixMilli()
-		} else if in.Cron == nil && in.Rule == nil {
+		} else if in.Rule == nil {
 			return nil, fmt.Errorf("请提供时间规则")
 		}
-		if in.Rule != nil && *in.Rule == "adaptive" {
-			return nil, fmt.Errorf("使用 ScheduleWakeup 创建跟进任务")
-		}
-		if in.Rule != nil && !strings.HasPrefix(*in.Rule, "cron:") && *in.Rule != "once" && in.Clock == nil {
+		if in.Rule != nil && pageRule.MatchString(*in.Rule) && in.Clock == nil {
 			return nil, fmt.Errorf("请提供任务时刻 clock")
 		}
 	} else {
@@ -280,6 +280,9 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 	}
 	if in.Name != nil {
 		p.Name = strings.TrimSpace(*in.Name)
+		if len([]rune(p.Name)) > 48 {
+			return nil, fmt.Errorf("任务名称最多 48 个字符")
+		}
 	}
 	if err := setChatTiming(&p.Spec, in, now); err != nil {
 		return nil, err
@@ -290,6 +293,14 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 	}
 	if err := a.applyChatOptions(&p, in, info); err != nil {
 		return nil, err
+	}
+	if p.Name == "" {
+		line := strings.SplitN(p.Prompt, "\n", 2)[0]
+		if line == "" && len(p.Attachments) > 0 {
+			line = p.Attachments[0].Name
+		}
+		title := []rune(line)
+		p.Name = string(title[:min(len(title), 48)])
 	}
 	if err := a.validateScheduleSave(p.ID, p.Revision, p.Spec, p.Enabled); err != nil {
 		return nil, err

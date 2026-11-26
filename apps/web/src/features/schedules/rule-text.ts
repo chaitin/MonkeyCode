@@ -28,6 +28,7 @@ export function ruleText(
     return t('schedule.intervalEvery', {duration})
   }
   if (rule === 'daily' || rule === 'weekdays') return t('schedule.' + rule)
+  if (!/^[0-6]$/.test(rule)) return t('schedule.unsupportedRule')
   const day = new Intl.DateTimeFormat(lang, {
     weekday: lang.startsWith('zh') ? 'narrow' : 'long',
     timeZone: 'UTC',
