@@ -51,6 +51,7 @@ test('Agent image requests append live style without changing engine configurati
   const client = f.client('image-style-ui')
   await client.init()
   const sessionId = await client.newSession(design({ designType: 'image', initialArtifactType: 'image' }))
+  await eventually(() => f.currentConfig(sessionId)?.mcp_config.servers.some(server => server.name === 'monkeyai-media') === true, 'image session receives the media MCP server')
   const config = JSON.stringify(f.currentConfig(sessionId))
   const prompt = '窗边的猫'
   const generate = async () => {
