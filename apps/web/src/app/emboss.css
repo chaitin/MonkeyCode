@@ -575,6 +575,21 @@
   box-shadow: var(--emboss-inset-sm);
 }
 
+/* 冰川蓝的搜索槽只留一圈淡轮廓。控件那条实边压在浅灰底上仍像一道硬线，
+   把边色往槽底压到三成半，对比再降一档，边界还在但不再抢视线。 */
+:root[data-theme='century-blue'] :is(
+  input[type='search'],
+  [data-search-field],
+  .composer-model-search,
+  .capability-search,
+  .search-dialog-field,
+  .design-canvas-asset-search input,
+  .media-project-source-search,
+  .design-browser-start-search
+){
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--emboss-edge) 35%, var(--emboss-well));
+}
+
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   [data-search-field],
   .composer-model-search,
