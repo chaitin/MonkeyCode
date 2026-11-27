@@ -48,7 +48,7 @@ for (const shell of ['/bin/bash', '/bin/tcsh']) {
     docker(['cp', vector, `${container}:/opt/release-vector.json`])
     docker(['exec', '-e', 'MONKEYAI_TEST_RELEASE_VECTOR=/opt/release-vector.json', container, '/opt/distribution.test', '-test.v', '-test.timeout=1m'])
     docker(['exec', container, '/opt/deployment.test', '-test.v', '-test.timeout=1m'])
-    docker(['exec', '-e', 'MONKEYAI_TEST_SYSTEMD=isolated-container', '-e', 'MONKEYAI_TEST_SYSTEMD_INSTALLER=/opt/installer', '-e', `MONKEYAI_TEST_SYSTEMD_SHELL=${shell}`, container, '/opt/systemd.test', '-test.run=^(TestStandaloneSystemdInstallation|TestStandaloneWaitsForDeviceBinding)$', '-test.v', lifecycleTimeout], (lifecycleMinutes + 1) * 60_000)
+    docker(['exec', '-e', `MONKEYAI_TEST_EMULATED=${arch === process.arch ? '0' : '1'}`, '-e', 'MONKEYAI_TEST_SYSTEMD=isolated-container', '-e', 'MONKEYAI_TEST_SYSTEMD_INSTALLER=/opt/installer', '-e', `MONKEYAI_TEST_SYSTEMD_SHELL=${shell}`, container, '/opt/systemd.test', '-test.run=^(TestStandaloneSystemdInstallation|TestStandaloneWaitsForDeviceBinding)$', '-test.v', lifecycleTimeout], (lifecycleMinutes + 1) * 60_000)
     const read = args => execFileSync('docker', ['exec', container, ...args], { encoding: 'utf8', timeout: 15000 })
     const status = () => JSON.parse(read(['/usr/local/bin/monkeyai-runtime', 'status']))
     const before = status()
