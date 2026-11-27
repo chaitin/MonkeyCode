@@ -35,6 +35,7 @@ export function useChatScroll(
   active: boolean,
   list: RefObject<FlatList<ChatMessage> | null>,
   flags = CHAT_DEBUG_DEFAULTS,
+  inverted = false,
 ) {
   const options = useRef(flags);
   options.current = flags;
@@ -59,8 +60,7 @@ export function useChatScroll(
         at: Date.now(),
         source,
         ...geometry,
-        distance:
-          geometry.contentHeight - geometry.viewportHeight - geometry.offset,
+        distance: inverted ? geometry.offset : geometry.contentHeight - geometry.viewportHeight - geometry.offset,
         following: stickToBottom.current,
         touching: scrollingByTouch.current,
         active: enabled.current,
@@ -71,7 +71,7 @@ export function useChatScroll(
     }).nativeLoggingHook;
     if (nativeLog) nativeLog(record, 1);
     else console.info(record);
-  }, []);
+  }, [inverted]);
   const cancelFrame = useCallback(() => {
     if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
     scrollFrame.current = null;
@@ -84,14 +84,17 @@ export function useChatScroll(
   const updateBottomControl = useCallback(() => {
     const { contentHeight, viewportHeight, offset } = scrollGeometry.current;
     setAwayFromBottom(
-      !stickToBottom.current && contentHeight - viewportHeight - offset > 120,
+      !stickToBottom.current && (inverted ? offset : contentHeight - viewportHeight - offset) > 120,
     );
-  }, []);
+  }, [inverted]);
   const scrollToBottom = useCallback(
     (animated: boolean, source = 'explicit') => {
       if (!allowsBottomScroll(source, options.current)) return;
       if (!enabled.current || !stickToBottom.current) return;
       setFollowing(true);
+      // Native offset zero is already anchored to the latest content, including
+      // changes in height within a single message. No corrective scroll is needed.
+      if (inverted && Math.abs(scrollGeometry.current.offset) < 1) return;
       request.current = { animated, source };
       auditScroll('request', { sourceOfRequest: source, animated });
       scheduleScrollFrame(scrollFrame, () => {
@@ -99,21 +102,17 @@ export function useChatScroll(
         const { contentHeight, viewportHeight } = scrollGeometry.current;
         const latest = request.current;
         if (!allowsBottomScroll(latest.source, options.current)) return;
+        const target = inverted ? 0 : contentHeight > 0 && viewportHeight > 0
+          ? Math.max(0, contentHeight - viewportHeight) : null;
         auditScroll('command', {
-          method: contentHeight > 0 && viewportHeight > 0 ? 'scrollToOffset' : 'scrollToEnd',
-          targetOffset: contentHeight > 0 && viewportHeight > 0 ? Math.max(0, contentHeight - viewportHeight) : null,
-          sourceOfRequest: latest.source,
-          animated: latest.animated,
+          method: target === null ? 'scrollToEnd' : 'scrollToOffset',
+          targetOffset: target, sourceOfRequest: latest.source, animated: latest.animated,
         });
-        if (contentHeight > 0 && viewportHeight > 0) {
-          list.current?.scrollToOffset({
-            offset: Math.max(0, contentHeight - viewportHeight),
-            animated: latest.animated,
-          });
-        } else list.current?.scrollToEnd({ animated: latest.animated });
+        if (target === null) list.current?.scrollToEnd({ animated: latest.animated });
+        else list.current?.scrollToOffset({ offset: target, animated: latest.animated });
       });
     },
-    [auditScroll, list],
+    [auditScroll, inverted, list],
   );
   useLayoutEffect(() => {
     cancelFrame();
@@ -134,10 +133,10 @@ export function useChatScroll(
       const { contentOffset, contentSize, layoutMeasurement } =
         event.nativeEvent;
       stickToBottom.current =
-        contentSize.height - contentOffset.y - layoutMeasurement.height < 40;
+        (inverted ? contentOffset.y : contentSize.height - contentOffset.y - layoutMeasurement.height) < 40;
       setFollowing(stickToBottom.current);
     },
-    [],
+    [inverted],
   );
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {

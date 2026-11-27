@@ -12,7 +12,7 @@ const messages: ChatMessage[] = [
   { id: 'a2', role: 'assistant', at: 4, parts: [{ type: 'text', text: '长回答' }] },
 ];
 
-it('用户消息滚出视口超过 72dp 后显示，并能算出回滚目标', () => {
+it.each([false, true])('用户消息滚出视口超过 72dp 后显示，并能算出回滚目标（倒置 %s）', inverted => {
   const disclosure = new ProcessDisclosure();
   const geometry: Record<string, { y: number; height: number }> = {
     u1: { y: 0, height: 20 },
@@ -20,14 +20,19 @@ it('用户消息滚出视口超过 72dp 后显示，并能算出回滚目标', (
     u2: { y: 400, height: 50 },
     a2: { y: 450, height: 500 },
   };
+  const content = 1400, viewport = 400;
+  const nativeOffset = (y: number) => inverted ? content - viewport - y : y;
   for (const message of messages) {
+    const row = geometry[message.id];
     disclosure.recordLayout(message.id, {
-      index: messages.indexOf(message),
-      ...geometry[message.id],
+      index: inverted ? messages.length - 1 - messages.indexOf(message) : messages.indexOf(message),
+      height: row.height,
+      y: inverted ? content - row.y - row.height : row.y,
     });
   }
   let scrollOffset = 0;
-  const getScrollOffset = () => scrollOffset;
+  const getScrollOffset = () => nativeOffset(scrollOffset);
+  const getViewportHeight = () => viewport;
   let controls!: ReturnType<typeof useTopUserJump>;
   function Harness() {
     controls = useTopUserJump({
@@ -36,6 +41,8 @@ it('用户消息滚出视口超过 72dp 后显示，并能算出回滚目标', (
       viewOffset: 80,
       enabled: true,
       getScrollOffset,
+      inverted,
+      getViewportHeight,
     });
     return null;
   }
@@ -47,25 +54,25 @@ it('用户消息滚出视口超过 72dp 后显示，并能算出回滚目标', (
     expect(controls.visible).toBe(false);
 
     // 视口落在较早的响应 a1 内，也要定位到它对应的 u1。
-    act(() => controls.onScroll(30));
+    act(() => controls.onScroll(nativeOffset(30)));
     expect(controls.visible).toBe(true);
     expect(controls.turn?.label).toBe('第一问');
-    expect(controls.targetOffset()).toBe(0);
+    expect(controls.targetOffset()).toBe(inverted ? nativeOffset(-80) : 0);
 
     // 视口上沿 = offset + 80；u2 底部 = 450，阈值边界 offset = 442。
     scrollOffset = 450 + TOP_JUMP_GAP - 80;
-    act(() => controls.onScroll(scrollOffset));
+    act(() => controls.onScroll(nativeOffset(scrollOffset)));
     expect(controls.visible).toBe(false);
     scrollOffset += 1;
-    act(() => controls.onScroll(scrollOffset));
+    act(() => controls.onScroll(nativeOffset(scrollOffset)));
     expect(controls.visible).toBe(true);
     expect(controls.turn?.label).toBe('本轮问题');
-    expect(controls.targetOffset()).toBe(400 - 80);
+    expect(controls.targetOffset()).toBe(nativeOffset(400 - 80));
 
     // 视口上沿靠近响应末尾（a2 底部 950）：距离不足 72dp 时隐藏，避免盖住下一条消息。
-    act(() => controls.onScroll(900 - 80));
+    act(() => controls.onScroll(nativeOffset(900 - 80)));
     expect(controls.visible).toBe(false);
-    act(() => controls.onScroll(870 - 80));
+    act(() => controls.onScroll(nativeOffset(870 - 80)));
     expect(controls.visible).toBe(true);
   } finally {
     act(() => tree.unmount());

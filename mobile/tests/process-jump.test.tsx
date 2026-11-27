@@ -134,20 +134,24 @@ it('a touch cancels a pending fold jump and removes all retry callbacks', () => 
   expect(disclosure.bulkClosing()).toBe(false);
 });
 
-it('reduced motion goes directly to the response header without an animated scroll loop', () => {
+it.each([false, true])('reduced motion aligns the response header directly (inverted %s)', inverted => {
   jest.mocked(Motion.useMotionReduced).mockReturnValue(true);
-  disclosure.recordLayout('a2', { index: 3, y: 400, height: 60 });
+  const geometry = { offset: 1000, contentHeight: 2200, viewportHeight: 500 };
+  native.scrollToOffset.mockImplementation(({ offset }) => { geometry.offset = offset; });
+  disclosure.recordLayout('a2', { index: inverted ? 0 : 3, y: 400, height: 260 });
   // Re-render so the hook observes the preference.
   act(() => disclosure.toggle('group', true));
   act(() => tree.update(<ReducedHarness />));
   function ReducedHarness() {
     controls = useProcessJump({
       disclosure,
-      messages,
+      messages: inverted ? messages.slice().reverse() : messages,
+      inverted,
+      getScrollGeometry: () => geometry,
       list: { current: native as unknown as FlatList<ChatMessage> },
       viewOffset: 80,
       stopFollowing,
-      getScrollOffset: () => 1000,
+      getScrollOffset: () => geometry.offset,
     });
     return null;
   }
@@ -155,7 +159,7 @@ it('reduced motion goes directly to the response header without an animated scro
   act(() => jest.advanceTimersByTime(50));
   expect(native.scrollToOffset).toHaveBeenCalledTimes(1);
   expect(native.scrollToOffset).toHaveBeenLastCalledWith({
-    offset: 320,
+    offset: inverted ? 240 : 320,
     animated: false,
   });
   expect(disclosure.bulkClosing()).toBe(false);

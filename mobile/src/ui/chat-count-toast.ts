@@ -2,7 +2,7 @@ import { createContext } from 'react';
 import { showToast } from './toast';
 
 // 使用稳定消息 ID；前插一页历史会移动所有 index，但不应被当作整页卸载重挂。
-function changes(before: Map<string, number>, after: Map<string, number>, anchor?: string) {
+function changes(before: Map<string, number>, after: Map<string, number>, anchor?: string, inverted = false) {
   function side(from: Map<string, number>, other: Map<string, number>) {
     const shared = [...from].filter(([id]) => other.has(id)).map(([, i]) => i).sort((a,b) => a-b);
     const pivot = (anchor && from.has(anchor)) ? from.get(anchor)! : shared[Math.floor(shared.length / 2)];
@@ -12,7 +12,7 @@ function changes(before: Map<string, number>, after: Map<string, number>, anchor
       if (other.has(id)) continue;
       if (sampleIndices.length < 12) sampleIndices.push(index);
       if (pivot === undefined) unknown++;
-      else if (index < pivot) above++;
+      else if (inverted ? index > pivot : index < pivot) above++;
       else below++;
     }
     return { above, below, unknown, pivot: pivot ?? null, sampleIndices };
@@ -35,7 +35,7 @@ function bounds(rows: Map<string, number>) {
 }
 
 export class ChatCountObserver {
-  constructor(private readonly toastEnabled = true, private readonly audit?: (source: string, details: Record<string, unknown>) => void) {}
+  constructor(private readonly toastEnabled = true, private readonly audit?: (source: string, details: Record<string, unknown>) => void, private readonly inverted = false) {}
   anchor?: string;
   private cells = new Map<string, number>();
   private lastCells?: Map<string, number>;
@@ -67,7 +67,7 @@ export class ChatCountObserver {
     if (this.timer !== undefined) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      const delta = this.lastCells && changes(this.lastCells, this.cells, this.anchor);
+      const delta = this.lastCells && changes(this.lastCells, this.cells, this.anchor, this.inverted);
       const note = delta && summary(delta);
       if (this.audit && (!this.lastCells || note)) {
         this.audit('virtual-window', { baseline: !this.lastCells, batchMs: 350,

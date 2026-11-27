@@ -23,6 +23,8 @@ interface Options {
   viewOffset: number;
   enabled: boolean;
   getScrollOffset(): number;
+  inverted?: boolean;
+  getViewportHeight?(): number;
 }
 
 export function useTopUserJump({
@@ -31,25 +33,28 @@ export function useTopUserJump({
   viewOffset,
   enabled,
   getScrollOffset,
+  inverted = false,
+  getViewportHeight,
 }: Options) {
   const turns = useMemo(() => responseTurns(messages), [messages]);
-  const layouts = useRef(new Map<string, MessageLayout>());
+  const layouts = useRef(new Map<string, MessageLayout>()).current;
+  useEffect(() => () => layouts.clear(), [disclosure, inverted, layouts]);
   const [turn, setTurn] = useState<ResponseTurn | null>(null);
   const [visible, setVisible] = useState(false);
 
   const update = useCallback(
     (offset = getScrollOffset()) => {
-      const viewportTop = offset + viewOffset;
+      const viewportTop = (inverted ? -offset - (getViewportHeight?.() ?? 0) : offset) + viewOffset;
       const next = enabled
-        ? responseTurnAt(turns, layouts.current, viewportTop)
+        ? responseTurnAt(turns, layouts, viewportTop)
         : null;
       setTurn(current =>
         current?.user.id === next?.user.id ? current : next,
       );
-      const layout = next ? layouts.current.get(next.user.id) : null;
+      const layout = next ? layouts.get(next.user.id) : null;
       const responseEnd = next
-        ? layouts.current.get(next.assistantEndId) ??
-          layouts.current.get(next.assistantStartId)
+        ? layouts.get(next.assistantEndId) ??
+          layouts.get(next.assistantStartId)
         : null;
       setVisible(
         Boolean(
@@ -65,24 +70,25 @@ export function useTopUserJump({
         ),
       );
     },
-    [enabled, getScrollOffset, turns, viewOffset],
+    [enabled, getScrollOffset, getViewportHeight, inverted, layouts, turns, viewOffset],
   );
 
   useEffect(() => {
     const sync = () => {
       for (const [id, layout] of disclosure.layouts) {
-        layouts.current.set(id, layout);
+        layouts.set(id, inverted ? { ...layout, y: -layout.y - layout.height } : layout);
       }
       update();
     };
     sync();
     return disclosure.subscribeLayouts(sync);
-  }, [disclosure, update]);
+  }, [disclosure, inverted, layouts, update]);
 
   const targetOffset = useCallback(() => {
-    const layout = turn ? layouts.current.get(turn.user.id) : null;
-    return layout ? Math.max(0, layout.y - viewOffset) : null;
-  }, [turn, viewOffset]);
+    const layout = turn ? layouts.get(turn.user.id) : null;
+    if (!layout) return null;
+    return Math.max(0, inverted ? -layout.y + viewOffset - (getViewportHeight?.() ?? 0) : layout.y - viewOffset);
+  }, [getViewportHeight, inverted, layouts, turn, viewOffset]);
 
   return { visible, turn, onScroll: update, targetOffset };
 }

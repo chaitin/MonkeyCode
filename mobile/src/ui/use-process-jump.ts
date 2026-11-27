@@ -15,6 +15,7 @@ interface Props {
   disclosure: ProcessDisclosure;
   list: RefObject<FlatList<ChatMessage> | null>;
   messages: ChatMessage[];
+  inverted?: boolean;
   viewOffset: number;
   stopFollowing(): void;
   getScrollOffset?(): number;
@@ -27,6 +28,7 @@ interface Props {
 
 export function useProcessJump({
   auditScroll,
+  inverted = false,
   disclosure,
   list,
   messages,
@@ -63,6 +65,12 @@ export function useProcessJump({
     auditScroll?.('process-' + phase, { targetOffset: offset, animated: false });
     list.current?.scrollToOffset({ offset, animated: false });
   }, [auditScroll, list]);
+  const headerOffset = useCallback((layout: { y: number; height: number }) => {
+    const inset = current.current.viewOffset;
+    if (!inverted) return Math.max(0, layout.y - inset);
+    const viewport = current.current.getScrollGeometry?.().viewportHeight ?? 0;
+    return Math.max(0, layout.y + layout.height - viewport + inset);
+  }, [inverted]);
   const clear = useCallback(() => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     if (retry.current !== null) clearTimeout(retry.current);
@@ -95,14 +103,13 @@ export function useProcessJump({
       }
       // A virtualized target may be outside the measured window. First bring its
       // neighborhood into view, then retry when its native cell has been measured.
-      jumpOffset('estimate', Math.max(
-          0,
-          info.averageItemLength * info.index - current.current.viewOffset,
-        ));
+      jumpOffset('estimate', headerOffset({
+        y: info.averageItemLength * info.index, height: info.averageItemLength,
+      }));
       if (retry.current !== null) clearTimeout(retry.current);
       retry.current = setTimeout(schedule, 100);
     },
-    [finish, jumpOffset, schedule],
+    [finish, headerOffset, jumpOffset, schedule],
   );
 
   attempt.current = () => {
@@ -122,7 +129,7 @@ export function useProcessJump({
       const offset = Math.max(
         0,
         Math.min(
-          layout.y - current.current.viewOffset,
+          headerOffset(layout),
           geometry
             ? Math.max(0, geometry.contentHeight - geometry.viewportHeight)
             : Infinity,
@@ -139,13 +146,11 @@ export function useProcessJump({
       return;
     }
     target.failed = false;
-    auditScroll?.('process-index', { index, viewOffset: current.current.viewOffset, viewPosition: 0, animated: false });
-    list.current.scrollToIndex({
-      index,
-      viewPosition: 0,
-      viewOffset: current.current.viewOffset,
-      animated: false,
-    });
+    const viewPosition = inverted ? 1 : 0;
+    const indexOffset = inverted ? -current.current.viewOffset : current.current.viewOffset;
+    const targetIndex = { index, viewPosition, viewOffset: indexOffset, animated: false };
+    auditScroll?.('process-index', targetIndex);
+    list.current.scrollToIndex(targetIndex);
     if (!target.failed) finish();
   };
 
@@ -166,7 +171,9 @@ export function useProcessJump({
     stopFollowing();
     const offset = current.current.getScrollOffset?.();
     const responseId = disclosure.collapseTarget(
-      offset === undefined ? undefined : offset + current.current.viewOffset,
+      offset === undefined ? undefined : inverted
+        ? offset + (current.current.getScrollGeometry?.().viewportHeight ?? 0) - current.current.viewOffset
+        : offset + current.current.viewOffset,
     );
     disclosure.collapseAll();
     const response = current.current.messages.find(
@@ -191,7 +198,7 @@ export function useProcessJump({
         attempt.current();
       });
     });
-  }, [clear, disclosure, finish, stopFollowing]);
+  }, [clear, disclosure, finish, inverted, stopFollowing]);
 
   return { collapseAndJump, onScrollToIndexFailed, cancelJump: finish };
 }

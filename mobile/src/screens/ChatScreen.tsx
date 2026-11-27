@@ -170,6 +170,7 @@ const MessageCell: NonNullable<
   );
 };
 
+const INITIAL_CHAT_ROWS = 8;
 const VISIBLE_MESSAGE_POSITION = { minIndexForVisible: 0 };
 
 /** Let two to three lines gradually soften before reaching the floating composer. */
@@ -468,21 +469,10 @@ export function ChatScreen({
   );
   useEffect(() => () => disclosure.dispose(), [disclosure]);
   const [stopping, setStopping] = useScopedState(taskScope, false);
-  /*
-    首次进入时列表会先按 index 0 布局，再随着 cell 分批测量不断贴底。
-    用户看到的就是「内容从顶部一路往下刷」。这里先隐藏列表，等首屏
-    content 高度稳定、完成最后一次贴底后再显示，视觉上直接出现在底部。
-  */
-  const [initialBottomReady, setInitialBottomReady] = useScopedState(
-    taskScope,
-    false,
-  );
-  const initialBottomTimer = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-  const initialBottomDeadline = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
+  const manualHistory = !!chatDebug?.disableVirtualScroll;
+  const inverted = !manualHistory;
+  const listScope = JSON.stringify([taskScope, manualHistory]);
+  const [initialBottomReady, setInitialBottomReady] = useScopedState(listScope, false);
   const { background } = useConversationBackground();
   const styles = useStyles(makeStyles);
   // useSafeAreaInsets 在 Provider 外会抛错（测试直接渲染本页），这里按上下文取值并退回 0
@@ -490,12 +480,12 @@ export function ChatScreen({
   const topInset = insets?.top ?? 0;
   const deferTaskContent = useTaskSelectionPending();
   const listRef = useRef<FlatList<ChatMessage>>(null);
-  // 首次打开时列表在 offset 0，onStartReached 会立刻触发；用户真正拖动过
-  // 且确实回到顶部之后才允许自动翻页，避免进会话或布局变化时抢滚动。
+  // 初次布局也可能到达分页边界，只有用户拖到历史端才允许自动翻页。
   const autoLoadOlderRef = useRef(false);
   const nearStartRef = useRef(false);
   const {
     stickToBottom,
+    following,
     awayFromBottom,
     scrollingByTouch,
     scrollGeometry,
@@ -503,12 +493,11 @@ export function ChatScreen({
     cancelFrame,
     scrollToBottom,
     stopFollowing,
-    following,
     onScrollTracking,
     onScroll,
     onViewport,
     onContent,
-  } = useChatScroll(taskScope, active && !deferTaskContent, listRef, chatDebug);
+  } = useChatScroll(listScope, active && !deferTaskContent, listRef, chatDebug, inverted);
   // 根容器只让键盘；输入卡片自己让出系统导航区，内容才能铺到屏幕底。
   const barInset = useComposerBottomInset();
   const [composerHeight, setComposerHeight] = useState(barInset + 64);
@@ -588,7 +577,6 @@ export function ChatScreen({
     [projectTranscript, sourceMessages],
   );
   const cards = useMemo(() => deliveryCardsByMessage(sourceMessages, deliveries), [sourceMessages, deliveries]);
-  const manualHistory = !!chatDebug?.disableVirtualScroll;
   // 固定最早的消息 ID，而不是每次重新截取末五轮；新回复不能挤走已读的行。
   const [boundary, setBoundary] = useState<{ scope: string; first: string | null }>();
   const start = useMemo(() => {
@@ -607,15 +595,21 @@ export function ChatScreen({
   }, [manualHistory, taskScope, start, transcript, boundary]);
   const messages = useMemo(() => start ? transcript.slice(start) : transcript, [start, transcript]);
   const hasOlder = start > 0 || hasRemoteOlder;
+  // Inverted FlatList places native index 0 at the visual bottom.
+  // Each message keeps its own reading order, regardless of its measured height.
+  const listMessages = useMemo(
+    () => inverted ? messages.slice().reverse() : messages,
+    [inverted, messages],
+  );
   const countEnabled = active && !deferTaskContent && initialBottomReady && (chatDebug?.countToast || chatDebug?.logging);
-  const counts = useMemo(() => countEnabled ? new ChatCountObserver(!!chatDebug?.countToast, chatDebug?.logging ? auditScroll : undefined) : null,
-    [countEnabled, taskScope, chatDebug?.countToast, chatDebug?.logging, auditScroll]);
+  const counts = useMemo(() => countEnabled ? new ChatCountObserver(!!chatDebug?.countToast, chatDebug?.logging ? auditScroll : undefined, inverted) : null,
+    [countEnabled, chatDebug?.countToast, chatDebug?.logging, auditScroll, inverted]);
   const countRef = useRef(counts);
   countRef.current = counts;
   const viewAnchor = useCallback<NonNullable<FlatListProps<ChatMessage>['onViewableItemsChanged']>>(({viewableItems}) => {
-    if (countRef.current) countRef.current.anchor = viewableItems[0]?.key;
-  }, []);
-  useLayoutEffect(() => () => counts?.dispose(), [counts]);
+    if (countRef.current) countRef.current.anchor = (inverted ? viewableItems.at(-1) : viewableItems[0])?.key;
+  }, [inverted]);
+  useLayoutEffect(() => () => counts?.dispose(), [counts, taskScope]);
   useEffect(() => { counts?.data(messages); }, [counts, messages]);
   const headerHeight =
     theme.navHeight +
@@ -977,7 +971,7 @@ export function ChatScreen({
     if (chatDebug?.interaction === false) return;
     stickToBottom.current = true;
     scrollToBottom(true, 'interaction');
-  }, [active, interactionIdentity, scrollToBottom, stickToBottom]);
+  }, [active, chatDebug?.interaction, interactionIdentity, scrollToBottom, stickToBottom]);
 
   const offline = error !== null && OFFLINE_CODES.has(error.code);
 
@@ -1231,57 +1225,40 @@ export function ChatScreen({
     latestMessage.id !== supersededAssistantId
       ? latestMessage
       : undefined;
-  const revealInitialBottom = useCallback(() => {
-    if (initialBottomReady) return;
-    if (initialBottomTimer.current !== null) {
-      clearTimeout(initialBottomTimer.current);
-      initialBottomTimer.current = null;
+  const tailId = messages.at(-1)?.id;
+  const checkInitialBottom = useCallback(() => {
+    if (initialBottomReady || !tailId || !active || deferTaskContent) return;
+    const { contentHeight, viewportHeight, offset } = scrollGeometry.current;
+    if (contentHeight <= 0 || viewportHeight <= 0) return;
+    const tail = disclosure.layouts.get(tailId);
+    if (!tail || tail.y + tail.height > contentHeight + 2) return;
+    // Respect the debug experiment that explicitly disables both follow sources.
+    const follow = chatDebug?.geometry !== false || chatDebug?.lifecycle !== false;
+    if (follow && (inverted ? offset : contentHeight - viewportHeight - offset) > 2) {
+      scrollToBottom(false, chatDebug?.lifecycle === false ? 'content' : 'initial-bottom');
+      return;
     }
-    if (initialBottomDeadline.current !== null) {
-      clearTimeout(initialBottomDeadline.current);
-      initialBottomDeadline.current = null;
-    }
-    scrollToBottom(false, 'initial-bottom');
-    requestAnimationFrame(() => setInitialBottomReady(true));
-  }, [initialBottomReady, scrollToBottom, setInitialBottomReady]);
-
-  const settleInitialBottom = useCallback(() => {
-    if (initialBottomReady) return;
-    if (initialBottomTimer.current !== null) {
-      clearTimeout(initialBottomTimer.current);
-    }
-    // 内容高度每变一次就重新计时；连续长高期间不显示列表。
-    initialBottomTimer.current = setTimeout(() => {
-      initialBottomTimer.current = null;
-      revealInitialBottom();
-    }, 180);
-    // 流式输出可能一直长高，给首屏一个上限，不能让遮罩一直挂着。
-    if (initialBottomDeadline.current === null) {
-      initialBottomDeadline.current = setTimeout(() => {
-        initialBottomDeadline.current = null;
-        revealInitialBottom();
-      }, 1_200);
-    }
-  }, [initialBottomReady, revealInitialBottom]);
+    setInitialBottomReady(true);
+  }, [active, chatDebug?.geometry, chatDebug?.lifecycle, deferTaskContent, disclosure, inverted,
+    initialBottomReady, scrollGeometry, scrollToBottom, setInitialBottomReady, tailId]);
 
   useLayoutEffect(() => {
     setInitialBottomReady(false);
-    return () => {
-      if (initialBottomTimer.current !== null) {
-        clearTimeout(initialBottomTimer.current);
-        initialBottomTimer.current = null;
-      }
-      if (initialBottomDeadline.current !== null) {
-        clearTimeout(initialBottomDeadline.current);
-        initialBottomDeadline.current = null;
-      }
-    };
-  }, [taskScope, setInitialBottomReady]);
+    autoLoadOlderRef.current = false;
+    nearStartRef.current = false;
+  }, [listScope, setInitialBottomReady]);
+
+  useLayoutEffect(() => {
+    if (initialBottomReady) return;
+    checkInitialBottom();
+    return disclosure.subscribeLayouts(checkInitialBottom);
+  }, [initialBottomReady, disclosure, checkInitialBottom]);
 
   const showLoading = loading && messages.length === 0;
   const showList =
     !showLoading && (messages.length > 0 || runActive || stopping);
   const showEmpty = !showLoading && !showList && !error;
+  const waitingForBottom = Boolean(tailId) && !initialBottomReady;
 
   const readToolDetail = useCallback(async (toolCallId: string, signal: AbortSignal) => {
     const ticket = await deviceService.ticket(machineId);
@@ -1291,8 +1268,9 @@ export function ChatScreen({
     }, signal);
   }, [machineId, sessionId]);
   const renderItem = useCallback(
-    ({ item, index }: { item: ChatMessage; index: number }) =>
-      item.role === 'user' ? (
+    ({ item, index: listIndex }: { item: ChatMessage; index: number }) => {
+      const index = inverted ? messages.length - 1 - listIndex : listIndex;
+      return item.role === 'user' ? (
         <View
           testID={`chat-turn-${item.id}`}
           style={index > 0 || hasOlder ? styles.turnStart : undefined}
@@ -1312,7 +1290,8 @@ export function ChatScreen({
           serverUrl={serverUrl}
           resolveLink={resolveFileLink}
         />
-      ),
+      );
+    },
     [
       cards,
       readToolDetail,
@@ -1323,6 +1302,8 @@ export function ChatScreen({
       runActive,
       processGroups.liveMessageId,
       toolCalls,
+      inverted,
+      messages.length,
       styles.turnStart,
       hasOlder,
     ],
@@ -1376,7 +1357,8 @@ export function ChatScreen({
       auditScroll,
       disclosure,
       list: listRef,
-      messages,
+      messages: listMessages,
+      inverted,
       viewOffset: hasTopPanels
         ? theme.space.gap
         : headerClearance + theme.space.gap,
@@ -1392,6 +1374,7 @@ export function ChatScreen({
     () => scrollGeometry.current.offset,
     [scrollGeometry],
   );
+  const getViewportHeight = useCallback(() => scrollGeometry.current.viewportHeight, [scrollGeometry]);
   const {
     visible: showTopUserJump,
     turn: topUserTurn,
@@ -1399,6 +1382,8 @@ export function ChatScreen({
     targetOffset: topUserTargetOffset,
   } = useTopUserJump({
     messages,
+    inverted,
+    getViewportHeight,
     disclosure,
     viewOffset: topJumpViewOffset,
     enabled:
@@ -1462,6 +1447,55 @@ export function ChatScreen({
           retry,
         }
       : undefined;
+  const updateHeaderPosition = () => {
+    const { contentHeight, viewportHeight, offset } = scrollGeometry.current;
+    if (viewportHeight > 0) {
+      headerScrollY.setValue(Math.max(0, inverted ? contentHeight - viewportHeight - offset : offset));
+    }
+  };
+  const maybeLoadOlder = () => {
+    if (!inverted || !autoLoadOlderRef.current || !nearStartRef.current) return;
+    autoLoadOlderRef.current = false;
+    loadMoreHistory();
+  };
+  const olderHistoryButton = hasOlder ? (
+    <TranscriptPill
+      testID="chat-load-older"
+      label={loadingOlder ? t('uiX.loading') : t('uiX.loadMoreHistory')}
+      icon="chevron-up"
+      loading={loadingOlder}
+      disabled={start === 0 && (disconnected || connecting)}
+      onPress={loadMoreHistory}
+    />
+  ) : null;
+  const bottomOfChat = (
+    <>
+      {runActive || stopping ? (
+        <View testID="chat-turn-activity">
+          {stopping ? (
+            <ActivityText
+              text={t('chat.stoppingWaiting')}
+              active={false}
+            />
+          ) : (
+            <ThinkingActivity
+              key={latestUserId ?? 'pending-turn'}
+              message={activityMessage}
+              toolCalls={toolCalls}
+              {...activity}
+            />
+          )}
+        </View>
+      ) : null}
+      <Animated.View
+        testID="chat-bottom-spacer"
+        pointerEvents="none"
+        accessible={false}
+        style={{ height: composerSpacerHeight }}
+      />
+    </>
+  );
+
   return (
     <AppUIScope style={styles.screen} onTouchStart={Keyboard.dismiss}>
       <ProcessDisclosureProvider value={disclosure}>
@@ -1577,11 +1611,12 @@ export function ChatScreen({
                 <>
                 <ChatCountContext.Provider value={counts}>
                 <FlatList
-                  key={manualHistory ? 'retained' : 'windowed'}
+                  key={listScope}
                   onViewableItemsChanged={viewAnchor}
                   ref={listRef}
                   testID="chat-messages"
-                  data={messages}
+                  data={listMessages}
+                  inverted={inverted}
                   keyExtractor={item => item.id}
                   renderItem={renderItem}
                   /*
@@ -1590,18 +1625,12 @@ export function ChatScreen({
                   */
                   disableVirtualization={manualHistory}
                   removeClippedSubviews={manualHistory ? false : undefined}
-                  initialNumToRender={manualHistory ? Math.max(1, messages.length) : 8}
-                  maxToRenderPerBatch={manualHistory ? Math.max(1, messages.length) : 8}
+                  initialNumToRender={manualHistory ? Math.max(1, listMessages.length) : INITIAL_CHAT_ROWS}
+                  maxToRenderPerBatch={manualHistory ? Math.max(1, listMessages.length) : INITIAL_CHAT_ROWS}
                   updateCellsBatchingPeriod={50}
                   windowSize={7}
-                  onStartReachedThreshold={0.5}
-                  onStartReached={() => {
-                    if (manualHistory || !autoLoadOlderRef.current || !nearStartRef.current)
-                      return;
-                    // 一次只补一页；翻页后 offset 仍贴顶，等用户离开顶部再重新武装。
-                    autoLoadOlderRef.current = false;
-                    loadMoreHistory();
-                  }}
+                  onEndReachedThreshold={0.5}
+                  onEndReached={inverted ? maybeLoadOlder : undefined}
                   CellRendererComponent={MessageCell}
                   /*
                     关掉边界回弹。
@@ -1614,47 +1643,34 @@ export function ChatScreen({
                   */
                   bounces={false}
                   overScrollMode="never"
-                  ListHeaderComponent={
-                    hasOlder ? (
-                      <TranscriptPill
-                        testID="chat-load-older"
-                        label={
-                          loadingOlder
-                            ? t('uiX.loading')
-                            : t('uiX.loadMoreHistory')
-                        }
-                        icon="chevron-up"
-                        loading={loadingOlder}
-                        disabled={start === 0 && (disconnected || connecting)}
-                        onPress={loadMoreHistory}
-                      />
-                    ) : null
-                  }
+                  ListHeaderComponent={inverted ? bottomOfChat : olderHistoryButton}
+                  ListFooterComponent={inverted ? olderHistoryButton : bottomOfChat}
                   onScrollToIndexFailed={onScrollToIndexFailed}
                   maintainVisibleContentPosition={
-                    bulkClosing || following || chatDebug?.history === false
-                      ? undefined
-                      : VISIBLE_MESSAGE_POSITION
+                    bulkClosing || (inverted && following) || chatDebug?.history === false ? undefined : VISIBLE_MESSAGE_POSITION
                   }
-                  style={[styles.list, !initialBottomReady && styles.listHidden]}
+                  style={[styles.list, waitingForBottom && styles.listHidden]}
                   contentContainerStyle={[
                     styles.listContent,
-                    chatAlignTop && styles.listContentTop,
+                    (inverted ? !chatAlignTop : chatAlignTop) && styles.listContentStart,
                     {
-                      paddingTop: hasTopPanels
+                      [inverted ? 'paddingBottom' : 'paddingTop']: hasTopPanels
                         ? theme.space.gap
                         : headerClearance + theme.space.gap,
                     },
                   ]}
                   onScroll={event => {
                     onScroll(event);
-                    const offset = event.nativeEvent.contentOffset.y;
-                    nearStartRef.current = offset <= 48;
+                    checkInitialBottom();
+                    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+                    const offset = contentOffset.y;
+                    const fromTop = inverted ? contentSize.height - layoutMeasurement.height - offset : offset;
+                    nearStartRef.current = fromTop <= 48;
                     onTopUserScroll(offset);
                     // 只在用户真正拖动时重新武装（见 onScrollBeginDrag）。
                     // 不能按 offset 判断：翻页会由 maintainVisibleContentPosition
                     // 调整位置，自动滚动会把自动翻页重新武装成循环。
-                    headerScrollY.setValue(Math.max(0, offset));
+                    headerScrollY.setValue(Math.max(0, fromTop));
                   }}
                   scrollEventThrottle={16}
                   onScrollBeginDrag={() => {
@@ -1666,6 +1682,7 @@ export function ChatScreen({
                   onScrollToTop={() => {
                     cancelJump();
                     stopFollowing();
+                    if (inverted) listRef.current?.scrollToEnd({ animated: false });
                   }}
                   onScrollEndDrag={event => {
                     onScrollTracking(event);
@@ -1677,48 +1694,23 @@ export function ChatScreen({
                     scrollingByTouch.current = false;
                   }}
                   scrollIndicatorInsets={{
-                    bottom: composerClearance,
+                    [inverted ? 'top' : 'bottom']: composerClearance,
                   }}
                   keyboardShouldPersistTaps="handled"
                   onLayout={event => {
                     onViewport(event.nativeEvent.layout.height);
+                    updateHeaderPosition();
+                    checkInitialBottom();
                   }}
-                  // Commit clearance once; do not relayout the transcript on every animation frame.
-                  ListFooterComponent={
-                    <>
-                      {runActive || stopping ? (
-                        <View testID="chat-turn-activity">
-                          {stopping ? (
-                            <ActivityText
-                              text={t('chat.stoppingWaiting')}
-                              active={false}
-                            />
-                          ) : (
-                            <ThinkingActivity
-                              key={latestUserId ?? 'pending-turn'}
-                              message={activityMessage}
-                              toolCalls={toolCalls}
-                              {...activity}
-                            />
-                          )}
-                        </View>
-                      ) : null}
-                      <View
-                        testID="chat-bottom-spacer"
-                        pointerEvents="none"
-                        accessible={false}
-                        style={{ height: composerSpacerHeight }}
-                      />
-                    </>
-                  }
                   // 内容没铺满一屏时也要能滚：配合 listContent 的 flexGrow
                   onContentSizeChange={(_width, height) => {
                     onContent(height);
-                    if (!initialBottomReady) settleInitialBottom();
+                    updateHeaderPosition();
+                    checkInitialBottom();
                   }}
                 />
                 </ChatCountContext.Provider>
-                {!initialBottomReady ? (
+                {waitingForBottom ? (
                   <View
                     testID="chat-initial-bottom-loading"
                     style={styles.initialLoadingOverlay}
@@ -2051,17 +2043,14 @@ const makeStyles = (theme: Theme) =>
     },
     turnStart: { marginTop: theme.space.lg },
     listContent: {
-      // 消息不足一屏时贴底：像聊天软件而不是像文档，新消息也从底部冒出来
+      // 短对话的实际对齐方向由列表是否倒置决定。
       flexGrow: 1,
       justifyContent: 'flex-end',
-      paddingTop: theme.space.sm + 6,
-      paddingBottom: 0,
       // Align message edges with the header icons: 24pt at the standard scale.
       // Markdown, tables, code blocks and message actions share this inset.
       paddingHorizontal: theme.space.lg,
     },
-    /** 顶部对齐（设置里可切）：短对话从列表顶部往下排，不浮在屏幕下半部分。 */
-    listContentTop: { justifyContent: 'flex-start' },
+    listContentStart: { justifyContent: 'flex-start' },
     emptyRetry: {
       marginTop: theme.space.md,
       paddingHorizontal: theme.gutter,
