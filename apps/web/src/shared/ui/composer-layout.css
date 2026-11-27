@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开与历史浏览状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
  * [OUTPUT]: 提供输入卡片、顶部附件、画布选区、展开浮层和按卡片宽度收缩的工具栏。创建任务与已有对话共用默认主题的 24px 圆角、淡边线和宽投影，浅色使用 4% 黑色细描边，聚焦只加深到 6%；默认深色按 Codex 实际输入区使用 #343434 底色、2.5% 白色细边，聚焦为 8.4%，展开使用更亮的浮层底色；命名主题与自定义背景保留自己的表面。宽栏正文左缘 24px，与加号图标、附件和待发送队列对齐。工具栏统一 34px 点击区、14px 文字和 16px 图标；卡片不宽于 600px 时缩到 30px 控件，不宽于 420px 时保留 28px 控件；发送与停止按钮在首页、会话、画布及所有宽度下固定为 32px 实心圆形，420px 以下缩紧色板，已启动目标的底栏标记只显示图标并保留读屏名称；设置目标时正文开头的蓝色标识与退出按钮在窄栏仍可见，最窄时隐藏模型箭头。专家名按原断点收起，模型名最后截断；设计入口未选时只留图标，选后显示缩略图或色板。附件由加号菜单添加，有附件、标签、画布选区或编辑提示时才占顶部内容行。文件、图片、引用与选中画布产物统一使用等宽附件网格，卡片尺寸由 attachment-card.css 提供。展开按钮悬停、键盘聚焦或展开时显示，触屏常显；展开时目标浮条与输入框共同定位，首页底栏仍保留项目和权限。
- * [POS]: 共享 composer.css 导入的输入区域布局；计划编辑字段仅复用默认输入卡片的表面，不继承其几何。队列独立于展开和附件按钮的定位区域。历史浏览提示在画布和窄栏中保持可见，长文案允许换行。
+ * [POS]: 共享 composer.css 导入的输入区域布局；计划编辑字段仅复用默认输入卡片的表面，不继承其几何。队列独立于展开和附件按钮的定位区域。设计会话和普通会话共用底部快捷键提示，画布外观把它放在卡片下沿之外并预留高度；浏览历史时窄栏也保持提示可见，长文案允许换行。
  * 资源数量显示在加号右上角，入口按角标宽度预留空间；窄栏仍显示角标。加号与专家入口不叠加左外边距，专家左内边距为 2px。创建中与正式会话在没有顶部内容行时，两行最小高度包含正文实际的 20px 上内边距和 8px 下内边距，避免占位文字换行造成跳高。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -448,10 +448,27 @@
 .conversation-composer:not([data-canvas-layout]) .composer-header > .composer-attachments {
   padding: 0;
 }
-.conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-history-browsing]) .composer-footnote {
-  display: none;
+/* 设计会话的卡片画在外框上，提示改到卡片下沿之外，与普通会话同一位置；
+   底部为这行提示预留高度，绝对定位的提示不会压住下方内容。创建任务底边仍属于卡片。 */
+.conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) {
+  padding-bottom: 26px;
 }
-/* -- 历史浏览改变方向键含义，提示不参与窄栏与画布的普通提示收缩。 -- */
+.conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-footnote {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  margin-top: 7px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-footnote > * {
+  pointer-events: auto;
+}
+/* 浏览历史时方向键含义改变，即使在窄栏也保留提示。 */
 .conversation-composer[data-history-browsing] .composer-key-hint {
   display: block;
   min-width: 0;
