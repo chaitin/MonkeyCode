@@ -17,6 +17,7 @@ import { billingZh } from './billing.ts'
 import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
+  codeBlock: { wrap: '自动换行', download: '下载代码', open: '显示代码', hide: '折叠代码', more: '展开全部', less: '收起', plain: '纯文本' },
   imageProcessing: imageProcessingZh,
   fileSelection: { lines: '第 {{lines}} 行', range: '发送时核对文件版本并引用完整选段', unavailable: '当前无法添加文件选段', limit: '一次最多引用 {{count}} 个文件选段' },
   deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openDefault: '用系统默认应用打开', openFolder: '打开文件夹', showInFinder: '在访达中显示', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },

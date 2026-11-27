@@ -6,6 +6,35 @@
  */
 
 /* ---------------- 代码块与高亮层 ---------------- */
+.markdown-code-block { min-width: 0; margin-block: 12px; }
+.source-block { --gutter-width: 3ch; background: var(--muted); }
+/* markstream 同名变量是 HSL 分量，不能作为独立颜色传给共享组件。 */
+.markstream-react .source-block {
+  --foreground: var(--mk-fg);
+  --muted: var(--mk-muted);
+  --muted-foreground: var(--mk-muted-fg);
+  --accent: var(--mk-accent);
+  --accent-foreground: var(--mk-accent-fg);
+  --ring: var(--mk-primary);
+}
+.source-block [data-slot="code-block-content"] { font-size: var(--text-sm); line-height: 22px; tab-size: 2; }
+.source-block [data-slot="code-block-code"] { position: relative; font: inherit; color: inherit; background: none; padding: 0; }
+.source-block [data-slot="code-block-line"], .source-block [data-streaming-code] > code {
+  display: block; position: relative; min-height: 22px; padding-left: calc(var(--gutter-width) + 12px);
+}
+.source-block [data-gutter] { position: absolute; left: 0; top: 0; width: var(--gutter-width); text-align: right; white-space: pre; user-select: none; color: var(--muted-foreground); }
+.source-block [data-gutter]::before { content: attr(data-number); }
+.source-block [data-wrap] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.source-block [data-wrap] > code { min-width: 0; }
+.source-block [data-variant="added"] { background: color-mix(in srgb, var(--primary) 9%, transparent); }
+.source-block [data-variant="removed"] { background: color-mix(in srgb, var(--destructive) 10%, transparent); }
+.source-block [aria-pressed="true"] { background: var(--accent); color: var(--accent-foreground); }
+.source-block [data-slot="code-block-title"] button { max-width: 100%; text-align: start; vertical-align: middle; }
+.source-block [data-slot="code-block-title"] button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.source-block[data-compact] [data-slot="code-block-header"] { padding: 4px 10px 0; }
+.source-block[data-compact] [data-slot="code-block-content"] { padding: 4px 12px 8px; }
+html[data-custom-background] .app-shell .source-block { background: var(--theme-markdown-veil); }
+
 .markstream-react .code-block-container {
   border-radius: var(--radius-md);
   border: 1px solid var(--mk-border);

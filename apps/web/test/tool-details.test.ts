@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+import * as fileTypes from '../src/shared/file-type.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createInstance } from 'i18next'
 import * as reactI18next from 'react-i18next'
@@ -21,6 +23,7 @@ import enUS from '../src/shared/i18n/locales/en-US.ts'
 const require = createRequire(import.meta.url)
 const { I18nextProvider } = reactI18next
 const ts = require('typescript')
+const snippetLoader = createSourceLoader({ 'react-i18next': reactI18next, '@hugeicons/core-free-icons': icons, '@/shared/theme/ThemeProvider': { useIsDark: () => false }, './code-highlight': { highlightCode: async () => null } })
 function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: unknown) {
   const code = ts.transpileModule(readFileSync(url, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -29,7 +32,10 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', 'navigator', code)((name: string) => {
     if (name in dependencies) return dependencies[name]
+    if (name === '@/shared/ui/CodeSnippet') return snippetLoader.load(snippetLoader.source('shared/ui/CodeSnippet.tsx'))
+    if (name === '@/shared/file-type') return fileTypes
     if (name.endsWith('.css')) return {}
+    if (name === '@monkeyai/ui/components/code-block') return load(new URL('../../../packages/ui/src/components/code-block.tsx', import.meta.url))
     if (name === './ToolSearchContext' || name === './tool-search') return load(new URL(name + '.ts', url), dependencies, navigator)
     if (name === './ToolName' || name === './ToolCopyButton' || name === './disclosure-motion') return load(new URL(name + '.tsx', url), dependencies, navigator)
     return localRequire(name)
@@ -64,8 +70,8 @@ test('real detail components render translated command, file, search, and edit v
     const read = render(call('Read', { file_path: '/repo/src/a.ts', offset: 40 }, '41\t  const a = 1\n42\t\treturn a\n'))
     assert.ok(read.includes('title="/repo/src/a.ts"'))
     assert.ok(read.includes('>src/a.ts</span>'))
-    assert.ok(read.includes('class="tool-line-number"'))
-    assert.ok(read.includes('<code>  const a = 1</code>'))
+    assert.ok(read.includes('data-number="41"') && read.includes('data-number="42"'))
+    assert.ok(read.includes('  const a = 1'))
     assert.ok(read.includes(i18n.t('tools.fields.startLine')))
 
     const glob = render(call('Glob', { pattern: '**/*.ts', path: '/repo' }, 'src/a.ts (20 bytes)\nsrc/b.ts (0 bytes)\n'))
@@ -76,8 +82,12 @@ test('real detail components render translated command, file, search, and edit v
 
     const grep = render(call('Grep', { pattern: '.', include: '*.ts' }, '/repo/src/a.ts:41:const a = 1\n'))
     assert.ok(grep.includes(i18n.t('tools.matchCount', { count: 1 })))
-    assert.ok(grep.includes('class="tool-match-meta">:41</span>'))
-    assert.ok(grep.includes('<pre>const a = 1</pre>'))
+    const grepDom = new (require('jsdom').JSDOM)(grep)
+    const hit = grepDom.window.document.querySelector('.tool-search-match')!
+    assert.equal(hit.querySelector('[data-number]')?.getAttribute('data-number'), '41')
+    assert.equal(hit.querySelector('pre')?.textContent, 'const a = 1')
+    assert.equal(hit.querySelector('button'), null)
+    grepDom.window.close()
     assert.ok(grep.includes('title="."><span>.</span>'), 'a dot search expression is not a directory label')
     assert.ok(!grep.includes('tools.'))
 
@@ -105,7 +115,9 @@ test('real detail components render translated command, file, search, and edit v
     assert.ok(write.includes('export const value = 42'))
     assert.ok(!write.split('<details class="tool-call-details"')[0].includes('&quot;content&quot;:'))
     const patch = '*** Begin Patch\n*** Delete File: unused.ts\n*** End Patch'
-    assert.ok(render(call('apply_patch', { patch }, 'Done')).includes(patch))
+    const patchDom = new (require('jsdom').JSDOM)(render(call('apply_patch', { patch }, 'Done')))
+    assert.equal(patchDom.window.document.querySelector('pre[data-language="diff"]')?.textContent, patch)
+    patchDom.window.close()
   }
 })
 
@@ -218,7 +230,7 @@ test('parent-owned disclosure exposes the detail body without another technical-
       call: child, recordCall, disclosure: false,
     })))
     assert.ok(!html.includes('tool-call-details') && !html.includes(i18n.t('tools.callDetails')))
-    assert.ok(html.includes('file contents') && html.includes('tool-line-number'))
+    assert.ok(html.includes('file contents') && html.includes('data-slot="code-block-line"'))
     assert.ok(html.includes(i18n.t('tools.rawResult')) && html.includes(i18n.t('tools.fullCallRecord')))
     if (recordCall) assert.ok(html.includes('read package') && html.includes('read done'))
   }
@@ -433,6 +445,15 @@ test('browser history renders what an operation recorded, and keeps opaque handl
   assert.ok(filled.includes(i18n.t('browserControl.textLength', { count: 12 })), filled)
   assert.ok(filled.includes('valueMatches'))
 
+  const script = 'const count = 42\ncount', evalCall = call('mcp__monkey_browser__browser_evaluate', { expression: script })
+  const evaluate = (expression: unknown) => render({ call: evalCall, operation: record({ tool: 'browser_evaluate', input: { expression } }) })
+  const scriptDom = new (require('jsdom').JSDOM)(evaluate(script))
+  assert.equal(scriptDom.window.document.querySelector('pre[data-language="javascript"]')?.textContent, script)
+  scriptDom.window.close()
+  const redacted = evaluate({ length: script.length })
+  assert.ok(redacted.includes(i18n.t('browserControl.textLength', { count: script.length })))
+  assert.ok(!redacted.includes('const count') && !redacted.includes('data-language="javascript"'))
+
   const navigated = render({ call: call('mcp__monkeyai_browser__browser_navigate', {}), operation: record({ tool: 'browser_navigate', input: { url: 'https://example.com/next' }, page: { url: 'https://example.com/next', title: '下一页', documentVersion: 'd2' } }) })
   assert.ok(navigated.includes(i18n.t('browserControl.fields.url')))
   assert.ok(navigated.includes('下一页'))
@@ -602,7 +623,10 @@ test('background command approval exposes the full command and directory before 
   const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
     call: call('Bash', { command, run_in_background: true, description: 'Build project' }, undefined, 'pending'), cwd: '/repo', approval: true,
   })))
-  assert.ok(html.includes(command) && html.includes('/repo'))
+  const dom = new (require('jsdom').JSDOM)(html)
+  assert.equal(dom.window.document.querySelector('pre[data-language="bash"]')?.textContent, command)
+  dom.window.close()
+  assert.ok(html.includes('/repo'))
   assert.ok(html.includes(i18n.t('status.awaitingApproval')))
   assert.ok(!html.includes('<details'), 'approval inputs must not require a second expansion')
 })
@@ -611,9 +635,15 @@ test('MCP details keep original parameter keys, nested values, false, zero, null
   const i18n = await locale()
   const input = { query: '<script>literal</script>', filters: { status: 'open' }, active_only: false, offset: 0, cursor: null, ids: [], empty: '' }
   const original = structuredClone(input)
-  const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: call('mcp__docs__search', input, 'result first') })))
+  const output = '{ "result first": 9007199254740993, "repeated": 1, "repeated": 2 }'
+  const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: call('mcp__docs__search', input, output) })))
   for (const key of Object.keys(input)) assert.ok(html.includes('>' + key + '</code>'))
-  for (const value of ['false', '0', 'null', '[]', '&quot;&quot;']) assert.ok(html.includes('>' + value + '</pre>'), value)
+  for (const value of ['false', '0', 'null', '&quot;&quot;']) assert.ok(html.includes('>' + value + '</pre>'), value)
+  const dom = new (require('jsdom').JSDOM)(html)
+  const json = Array.from(dom.window.document.querySelectorAll('pre[data-language="json"]'), (node: any) => node.textContent)
+  assert.ok(json.includes('[]') && json.includes(JSON.stringify(input.filters, null, 2)))
+  assert.equal(json.filter(text => text === output).length, 2, '结果与原始返回保持长整数和重复键')
+  dom.window.close()
   assert.ok(html.includes('&lt;script&gt;literal&lt;/script&gt;'))
   assert.ok(!html.includes('<script>'))
   assert.ok(html.indexOf('result first') > html.indexOf('<details class="tool-call-details"'))

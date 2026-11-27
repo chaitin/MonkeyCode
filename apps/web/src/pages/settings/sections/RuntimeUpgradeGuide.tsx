@@ -6,6 +6,7 @@
  */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CodeSnippet } from '@/shared/ui/CodeSnippet'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@monkeyai/ui/components/dialog'
 
@@ -32,8 +33,9 @@ export function RuntimeUpgradeGuide({ name, installed, version }: { name: string
           <li>{t('settings.devices.runtimeGuide.systemd')}</li>
           <li>{t('settings.devices.runtimeGuide.manual')}</li>
         </ul>
-        <pre className="select-text overflow-x-auto rounded-md bg-muted p-3 text-sm"><code>{upgradeCommand}</code></pre>
-        <Button size="sm" onClick={() => { void copy() }}><span role="status">{t(copyState === 'copied' ? 'settings.devices.install.copied' : 'settings.devices.runtimeGuide.copy')}</span></Button>
+        <CodeSnippet language="bash" title="Shell" code={upgradeCommand} compact copyAction={
+          <Button size="xs" variant="ghost" onClick={() => { void copy() }}><span role="status">{t(copyState === 'copied' ? 'settings.devices.install.copied' : 'settings.devices.runtimeGuide.copy')}</span></Button>
+        } />
         {copyState === 'failed' && <p role="alert">{t('settings.devices.runtimeGuide.copyFailed')}</p>}
       </div>
       <p className="text-sm text-muted-foreground">{t('settings.devices.runtimeGuide.source')}</p>

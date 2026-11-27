@@ -8,7 +8,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import type { FilePosition } from '@/shared/markdown/file-reference'
-import { ToolCopyButton } from '@/entities/tool-call/ToolCopyButton'
+import { CodeBlock, CodeBlockContent, CodeBlockLine } from '@monkeyai/ui/components/code-block'
+import { CodeToolbar } from '@/shared/ui/CodeToolbar'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { highlightFile, type FileToken } from './file-highlight'
 import { FileSelectionButton } from './FileSelectionAction'
@@ -21,6 +22,7 @@ export function FileSource({ content, position, path = '', caption, hint, select
   const source = useRef<HTMLPreElement>(null)
   const selected = useRef<HTMLElement>(null)
   const [formatted, setFormatted] = useState(true)
+  const [wrap, setWrap] = useState(false)
   const json = useMemo(() => /\.json$/i.test(path) && !position ? formatFileJson(content) : null, [content, path, position])
   const raw = content.replace(/\r\n/g, '\n')
   const display = formatted && json !== null ? json : raw
@@ -33,11 +35,15 @@ export function FileSource({ content, position, path = '', caption, hint, select
     return () => { active = false }
   }, [display, path, dark])
   const tokens = highlight?.content === display && highlight.path === path && highlight.dark === dark ? highlight.tokens : null
-  const highlighted = useMemo(() => tokens?.map((line, index) => {
-    const text = line.map((token, offset) => <span key={offset} style={{ color: token.color }}>{token.content}</span>)
-    return <Fragment key={index}>{index > 0 ? '\n' : ''}{position?.line === index + 1
-      ? <mark ref={selected} className="file-panel-source-selection" data-line={position.line}>{text}</mark> : text}</Fragment>
-  }), [tokens, position?.line])
+  const highlighted = useMemo(() => {
+    if (!tokens && !(wrap && numbers)) return null
+    return (tokens ?? display.split('\n')).map((line, index) => {
+      const text = typeof line === 'string' ? line : line.map((token, offset) => <span key={offset} style={{ color: token.color }}>{token.content}</span>)
+      const value = position?.line === index + 1 ? <mark ref={selected} className="file-panel-source-selection" data-line={position.line}>{text}</mark> : text
+      return wrap && numbers ? <CodeBlockLine key={index} number={index + 1}>{value}{index + 1 < count ? '\n' : ''}</CodeBlockLine>
+        : <Fragment key={index}>{index > 0 ? '\n' : ''}{value}</Fragment>
+    })
+  }, [tokens, position?.line, wrap, numbers, display, count])
   const parts = useMemo(() => {
     if (!position || position.line < 1) return null
     const lines = raw.split('\n')
@@ -48,24 +54,19 @@ export function FileSource({ content, position, path = '', caption, hint, select
     const line = selected.current, body = line?.closest('.file-source-scroll')
     if (line && body instanceof HTMLElement) body.scrollTop += line.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientHeight / 2
   }, [content, position])
-  return <div className="file-source-view">
+  return <CodeBlock className="file-source-view source-block" data-wrapped={wrap || undefined}>
     {selectionPath && display === raw && <FileSelectionButton source={source} content={content} path={selectionPath} />}
-    <div className="file-source-bar">
-      <span className="file-source-caption" title={hint}>{caption ?? (path.split('.').at(-1)?.toUpperCase() || t('files.content'))}</span>
-      {hint && <span className="file-source-hint" title={hint}>{hint}</span>}
-      <span className="file-source-count">{t('workspace.fileTree.lines', { count })}</span>
-      <div className="file-source-actions">
+    <CodeToolbar title={<span title={path || caption}>{caption || path || t('files.content')}</span>} text={content} filename={path || 'snippet.txt'} wrap={wrap} onWrap={() => setWrap(!wrap)}
+      detail={<>{hint && <span className="file-source-hint" title={hint}>{hint}</span>}<span className="file-source-count">{t('workspace.fileTree.lines', { count })}</span></>}>
         {json !== null && <Button variant="ghost" size="xs" aria-pressed={formatted} onClick={() => setFormatted(value => !value)}>{t(formatted ? 'workspace.fileTree.raw' : 'workspace.fileTree.format')}</Button>}
-        <ToolCopyButton text={content} />
-      </div>
-    </div>
+    </CodeToolbar>
     <div className="file-source-scroll" tabIndex={0} aria-label={t('files.content')} onScroll={event => event.currentTarget.style.setProperty('--file-source-scroll-left', `${event.currentTarget.scrollLeft}px`)}>
       <div className="file-source-code">
-        {numbers && <pre className="file-source-gutter" aria-hidden="true">{numbers}</pre>}
-        <pre ref={source} className="file-panel-source select-text">{highlighted ?? (parts ? <>
+        {numbers && !wrap && <pre className="file-source-gutter" aria-hidden="true">{numbers}</pre>}
+        <CodeBlockContent ref={source} wrap={wrap} tabIndex={-1} className="file-panel-source select-text">{highlighted ?? (parts ? <>
           {parts.before}{position!.line > 1 ? '\n' : ''}<mark ref={selected} className="file-panel-source-selection" data-line={position!.line}>{parts.line}</mark>{!parts.last ? '\n' : ''}{parts.after}
-        </> : display)}</pre>
+        </> : display)}</CodeBlockContent>
       </div>
     </div>
-  </div>
+  </CodeBlock>
 }

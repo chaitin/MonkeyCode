@@ -7,6 +7,8 @@
 
 成员清单：
 
+- `CodeSnippet.tsx`、`CodeToolbar.tsx`、`code-highlight.ts`：只读代码块、换行与原文下载复制。未闭合围栏默认只更新文本，闭合后按需高亮；未知语言及超限内容回退为原文。
+
 - `ColorField.tsx`：包装 beUI 调色盘，统一实时预览、提交与浮层挂载。
 - `ExpandableIconButton.tsx`：在悬停或键盘聚焦时展开按钮名称，点击保留原动作。
 - `GeneratedVideoControls.tsx`：为对话和文件视频组合播放条、倍速、画中画与下载菜单。

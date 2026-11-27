@@ -77,18 +77,6 @@
 .workspace-markdown-document {
   padding: 12px;
 }
-.workspace-markdown-frontmatter {
-  margin: 0 0 16px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--muted);
-  font-size: var(--text-sm);
-  overflow: auto;
-  font-family: var(--font-mono);
-  white-space: pre;
-  line-height: 1.6;
-}
 .file-panel-image {
   display: block;
   max-width: 100%;

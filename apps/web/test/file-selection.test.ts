@@ -92,7 +92,9 @@ test('本地发送和历史都把文件选段放在气泡上方；展开保留�
     assert.ok(card.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING)
   }
   await React.act(async () => el.querySelector<HTMLButtonElement>('[data-attachment-kind="file-selection"]')!.click())
-  assert.equal(document.querySelector('.message-quote-full-text')?.textContent, s.text)
+  const snippet = document.querySelector('.message-quote-hover pre[data-language="yaml"]')!
+  assert.equal(snippet.textContent, s.text)
+  assert.deepEqual([...snippet.querySelectorAll('[data-number]')].map(el => el.getAttribute('data-number')), ['9', '10', '11', '12'])
 })
 
 test('旧选段仅拆分完整尾块；长选段必须对应已有附件', () => {

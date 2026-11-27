@@ -92,9 +92,9 @@ try {
       checks++
     }
     await drag(page, page.locator('[data-markdown] p').first())
-    await style(page.locator('[data-markdown] .code-block-header').first(), 'none')
-    await drag(page, page.locator('[data-markdown] pre code [data-content] [data-line]').first())
-    await style(page.locator('[data-markdown] pre code [data-line-number-content]').first(), 'none')
+    await style(page.locator('[data-markdown] [data-slot="code-block-header"]').first(), 'none')
+    await drag(page, page.locator('[data-markdown] pre code').first())
+    await style(page.locator('[data-markdown] pre code [data-gutter]').first(), 'none')
     const references = page.locator('[data-markdown] .markdown-file-reference')
     assert.equal(await references.count(), 2)
     for (const reference of await references.all()) {
@@ -122,11 +122,11 @@ try {
     await style(page.locator('[data-nested] button'), 'none')
     await drag(page, page.locator('[data-nested] button'), false)
     await drag(page, page.locator('[data-file] .file-panel-source'))
-    await drag(page, page.locator('[data-approval] .tool-text').first())
+    await drag(page, page.locator('[data-approval] pre[data-language="bash"]').first())
     await drag(page, page.locator('[data-approval] dd').first())
     await style(page.locator('[data-approval] dt').first(), 'none')
-    await drag(page, page.locator('[data-read] .tool-code-line code').first())
-    await style(page.locator('[data-read] .tool-line-number').first(), 'none')
+    await drag(page, page.locator('[data-read] [data-slot="code-block-line"]').first())
+    await style(page.locator('[data-read] [data-gutter]').first(), 'none')
     await drag(page, page.locator('[data-interaction="question"] p.select-text'))
     const answer = page.getByRole('radio', { name: '允许' })
     await answer.check()

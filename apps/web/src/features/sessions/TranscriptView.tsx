@@ -22,6 +22,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import type { SourceSelection } from '@monkeyai/protocol'
 import { FileSelectionCard } from './FileSelectionCard'
+import { CodeSnippet } from '@/shared/ui/CodeSnippet'
 import { splitLegacyFileSelections } from './legacy-file-selections'
 import '@/shared/ui/attachment-card.css'
 import { BrowserAnnotationAttachment } from '@/entities/image-preview/BrowserAnnotationAttachment'
@@ -1026,7 +1027,7 @@ const HistoryPreviewRow = memo(function HistoryPreviewRow({ line }: { line: NonN
 /** 偏好开启时的气泡正文。代码块里的 @路径 保持代码，不画成文件标记。 */
 function UserMarkdownBody({ text, onOpen }: { text: string; onOpen?: OpenWorkspaceFile }) {
   return parseUserMarkdown(text).map((block, index) => {
-    if (block.type === 'code') return <pre key={index} data-language={block.language} className="user-markdown-code"><code>{block.text}</code></pre>
+    if (block.type === 'code') return <CodeSnippet key={index} language={block.language} code={block.text} compact />
     if (block.type === 'heading') return <div key={index} role="heading" aria-level={block.level} data-heading={block.level} className="user-markdown-heading">{block.children.map((inline, inlineIndex) => <MarkdownInline key={inlineIndex} inline={inline} onOpen={onOpen} />)}</div>
     return <div key={index} className="whitespace-pre-wrap wrap-break-word">{block.lines.map((line, lineIndex) => <Fragment key={lineIndex}>
       {lineIndex > 0 && '\n'}

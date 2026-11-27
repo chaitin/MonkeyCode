@@ -51,7 +51,7 @@ try {
       await weight(`${root} th strong`, tokens.demibold)
       await weight(`${root} td strong`, tokens.strong)
       await weight(`${root} .inline-code`, '400')
-      await weight(`${root} .code-header-title`, tokens.medium)
+      await weight(`${root} [data-slot="code-block-title"]`, tokens.medium)
       await weight(`${root} .blockquote-node`, tokens.normal)
       same((await style(`${root} .blockquote-node strong`)).color, (await style(`${root} .blockquote-node`)).color, `${root} 引用字色`)
     }
@@ -73,7 +73,7 @@ try {
     scenario = `${theme}-${width}`
     await page.setViewportSize({ width, height: 1000 })
     await page.goto(`${server.resolvedUrls.local[0]}test/ui-consistency-preview.html?scene=typography&theme=${theme}`)
-    await page.locator('[data-typography="document"] .code-header-title').waitFor()
+    await page.locator('[data-typography="document"] [data-slot="code-block-title"]').waitFor()
     await page.locator('[data-typography="artwork"] .tiptap th strong').waitFor()
     await page.evaluate(() => document.fonts.ready)
     const tokens = await page.evaluate(() => Object.fromEntries(['regular', 'normal', 'medium', 'strong', 'demibold', 'bold'].map(name => [name, getComputedStyle(document.documentElement).getPropertyValue(`--weight-${name}`).trim()])))

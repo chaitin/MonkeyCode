@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
 import * as fileReference from '../src/shared/markdown/file-reference.ts'
@@ -58,6 +59,8 @@ dependencies['./file-reference'] = fileReference
 dependencies['./file-reference.css'] = {}
 dependencies['./MarkdownFile'] = loadComponent('MarkdownFile')
 dependencies['./MarkdownFileBlock'] = loadComponent('MarkdownFileBlock')
+const snippetLoader = createSourceLoader({ ...dependencies, './code-highlight': { highlightCode: async () => null } })
+dependencies['@/shared/ui/CodeSnippet'] = snippetLoader.load(snippetLoader.source('shared/ui/CodeSnippet.tsx'))
 dependencies['./CodeBlock'] = loadComponent('CodeBlock')
 dependencies['./List'] = loadComponent('List')
 dependencies['./MermaidBlock'] = { MermaidBlock: markstream.MermaidBlockNode }
@@ -277,7 +280,7 @@ test('a follow-up listing makes the directory in a text block and bare filenames
   assert.equal(directory.textContent, 'files.reference.workspace')
   assert.ok(directory.title.includes(cwd))
   assert.equal(view.container.textContent?.includes(cwd), false)
-  assert.equal(view.container.querySelector('.code-block-container'), null)
+  assert.equal(view.container.querySelector('[data-slot="code-block"]'), null)
   assert.equal(view.container.querySelectorAll('button[data-file-status="resolved"]').length, 3)
   for (const button of view.container.querySelectorAll<HTMLButtonElement>('button[data-file-status="resolved"]')) await React.act(async () => button.click())
   assert.deepEqual(selected, [['.', 'directory'], ['贪吃蛇-项目介绍.pptx', 'file'], ['make_ppt.py', 'file']])
@@ -341,7 +344,7 @@ test('refresh keeps a verified directory compact while disabling access until th
   await view.render(source)
   assert.equal(view.container.querySelector('.markdown-file-name')?.textContent, 'files.reference.workspace')
   assert.equal(view.container.querySelector('button[data-file-status="resolved"]'), null)
-  assert.equal(view.container.querySelector('.code-block-container'), null)
+  assert.equal(view.container.querySelector('[data-slot="code-block"]'), null)
   await React.act(async () => finish({ input: '/project', status: 'missing' }))
   assert.equal(view.container.querySelector('.markdown-file-list'), null)
   assert.ok(view.container.textContent?.includes('/project'))
@@ -466,7 +469,7 @@ test('unfinished code beyond forty blocks becomes readable while streaming', asy
   assert.equal(view.placeholders(), 0)
   assert.match(view.container.textContent!, /New streamed text\./)
   assert.match(view.container.textContent!, /streaming tail/)
-  assert.ok(view.container.querySelector('.is-rendering'))
+  assert.ok(view.container.querySelector('[data-streaming-code]'))
 })
 
 test('a newly streamed tail remains revealable after the stream finishes', async t => {
@@ -688,11 +691,7 @@ test('raw HTML from the model is shown as text and never becomes DOM nodes', asy
 })
 
 test('closed fences hand the highlighter the code without the fence terminator newline', async t => {
-  const seen: string[] = []
-  const previous = dependencies['markstream-react'] as Record<string, unknown>
-  dependencies['markstream-react'] = { ...previous, CodeBlockNode: (props: any) => { seen.push(props.node.code); return React.createElement(markstream.PreCodeNode, props) } }
-  let StreamingCodeBlock: React.ComponentType<any>
-  try { ({ StreamingCodeBlock } = loadComponent('CodeBlock')) } finally { dependencies['markstream-react'] = previous }
+  const { StreamingCodeBlock } = loadComponent('CodeBlock')
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -700,11 +699,13 @@ test('closed fences hand the highlighter the code without the fence terminator n
   const block = (code: string, loading = false) => React.createElement(StreamingCodeBlock, { node: { type: 'code_block', code, language: 'text', raw: '' }, loading, isDark: false })
   // 闭合围栏：a\nb\n 是两行，内容里的空行（a\nb\n\n）才保留成第三行
   await React.act(async () => root.render(block('a\nb\n')))
+  assert.equal(container.querySelector('pre code')!.textContent, 'a\nb')
   await React.act(async () => root.render(block('a\nb\n\n')))
-  assert.deepEqual(seen, ['a\nb', 'a\nb\n'])
+  assert.equal(container.querySelector('pre code')!.textContent, 'a\nb\n')
   // 流式未闭合的素文本同样只画两行
   await React.act(async () => root.render(block('a\nb', true)))
-  assert.deepEqual(container.querySelector('.markstream-pre__line-numbers-text')!.textContent!.match(/\d+/g), ['1', '2'])
+  assert.equal(container.querySelector('[data-gutter]')?.getAttribute('data-number'), '1\n2')
+  assert.equal(container.querySelector('pre code')!.textContent, 'a\nb')
 })
 
 test('images are split by source: data URLs render, remote ones only open externally, workspace paths go through the session resolver', async (t) => {

@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -63,42 +63,43 @@ try {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { document.documentElement.dataset.copiedCode = text } } })
     }, dark)
     page.setDefaultTimeout(15000)
-    await page.goto(new URL('test/markdown-code-preview.html', server.resolvedUrls.local[0]).href)
-    // 主题 Provider 按真实偏好初始化后，再显式切换根类以覆盖两种生产配色。
-    await page.locator('[data-code-case="short"] [data-markstream-enhanced="true"]').waitFor()
-    await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark)
+    await page.goto(new URL('test/markdown-code-preview.html?test&theme=' + (dark ? 'dark' : 'light'), server.resolvedUrls.local[0]).href)
     const block = name => page.locator('[data-code-case="' + name + '"]')
-    const toggles = name => block(name).locator('.code-header-actions button[aria-pressed]')
-    assert.equal(await toggles('short').count(), 1, '短代码只保留正文折叠，不显示无效的高度展开按钮')
+    const content = name => block(name).locator('[data-slot="code-block-content"]')
+    await block('short').locator('[data-highlighted]').waitFor()
+    assert.equal(await page.locator('html').evaluate(el => el.classList.contains('dark')), dark)
+    const surface = name => block(name).locator('[data-slot="code-block"]').evaluate(el => getComputedStyle(el).backgroundColor)
+    assert.equal(await surface('short'), await surface('file'), '聊天与文件源码使用同一底色')
+    assert.equal(await block('short').getByRole('button', { name: '展开全部' }).count(), 0)
     for (const name of ['long', 'fallback']) {
-      const area = block(name)
-      if (name === 'long') await area.locator('[data-markstream-enhanced="true"]').waitFor()
-      else await area.locator('.code-fallback-plain').waitFor()
-      await page.waitForFunction(name => document.querySelectorAll('[data-code-case="' + name + '"] .code-header-actions button[aria-pressed]').length === 2, name)
-      const body = area.locator('.code-block-body')
-      const initial = await body.evaluate(node => node.getBoundingClientRect().height)
-      assert.ok(initial <= 481 && initial > 400, name + ' 默认受高度上限约束')
-      await toggles(name).last().click()
-      await page.waitForFunction(name => document.querySelector('[data-code-case="' + name + '"] .code-block-body').getBoundingClientRect().height > 700, name)
-      assert.equal(await toggles(name).last().getAttribute('aria-pressed'), 'true')
-      await toggles(name).last().focus()
-      await page.keyboard.press('Enter')
-      await page.waitForFunction(name => document.querySelector('[data-code-case="' + name + '"] .code-block-body').getBoundingClientRect().height <= 481, name)
-      await toggles(name).first().click()
-      assert.equal(await area.locator('.code-block-body--collapsed').count(), 1, '正文折叠仍有效')
-      await toggles(name).first().click()
-      await area.locator('.code-header-actions button:not([aria-pressed])').click()
-      await page.waitForFunction(() => document.documentElement.dataset.copiedCode?.startsWith('const value0 = '))
-      await page.evaluate(() => { delete document.documentElement.dataset.copiedCode })
+      const area = block(name), body = content(name)
+      const initial = await body.evaluate(node => node.clientHeight)
+      assert.ok(initial <= 480 && initial > 400, '默认限制高度')
+      await area.getByRole('button', { name: '展开全部' }).click()
+      assert.ok(await body.evaluate(node => node.clientHeight > 700))
+      await area.getByRole('button', { name: '收起', exact: true }).press('Enter')
+      assert.ok(await body.evaluate(node => node.clientHeight <= 480))
+      await area.getByRole('button', { name: '折叠代码' }).click()
+      assert.equal(await body.isVisible(), false)
+      await area.getByRole('button', { name: '显示代码' }).press('Enter')
+      await area.getByRole('button', { name: '复制', exact: true }).click()
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.copiedCode), await body.textContent())
     }
-    await toggles('changing').last().click()
+    await block('changing').getByRole('button', { name: '展开全部' }).click()
     await block('changing').getByRole('button', { name: '切换为短内容' }).click()
-    await page.waitForFunction(() => document.querySelectorAll('[data-code-case="changing"] .code-header-actions button[aria-pressed]').length === 1)
-    const horizontal = await block('short').evaluate(node => {
-      const shell = node.querySelector('diffs-container')?.shadowRoot
-      return !!shell && [...shell.querySelectorAll('*')].some(element => element.scrollWidth > element.clientWidth + 100 && ['auto', 'scroll'].includes(getComputedStyle(element).overflowX))
-    })
-    assert.ok(horizontal, '保留代码长行横向滚动')
+    await block('changing').getByRole('button', { name: '收起', exact: true }).waitFor({ state: 'detached' })
+    assert.ok(await content('short').evaluate(node => node.scrollWidth > node.clientWidth + 100))
+    await block('short').getByRole('button', { name: '自动换行' }).press('Enter')
+    assert.ok(await content('short').evaluate(node => node.scrollWidth <= node.clientWidth + 1), '换行后无需横滚')
+    const file = block('file'), raw = '{"name":"notes","preview":true,"formats":["markdown","text"]}\r\n'
+    assert.notEqual(await content('file').textContent(), raw.replace('\r\n', '\n'))
+    await file.getByRole('button', { name: '复制', exact: true }).click()
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.copiedCode), raw)
+    const download = page.waitForEvent('download')
+    await file.getByRole('button', { name: '下载代码' }).click()
+    const saved = await download
+    assert.equal(saved.suggestedFilename(), 'notes.config.json')
+    assert.equal(readFileSync(await saved.path(), 'utf8'), raw)
     assert.ok(await page.locator('main').evaluate(node => node.scrollWidth <= node.clientWidth + 1), '代码不撑宽页面')
     await page.getByRole('textbox', { name: '输入检查' }).fill('输入与滚动正常')
     assert.equal(await page.getByRole('textbox', { name: '输入检查' }).inputValue(), '输入与滚动正常')

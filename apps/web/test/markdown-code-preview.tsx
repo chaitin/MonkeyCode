@@ -7,21 +7,33 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Markdown } from '../src/shared/markdown/Markdown'
-import { CODE_BLOCK_OPTIONS, StreamingCodeBlock } from '../src/shared/markdown/CodeBlock'
+import { StreamingCodeBlock } from '../src/shared/markdown/CodeBlock'
+import { FileSource } from '../src/features/workspace/FileSource'
+import '../src/features/workspace/file-panel.css'
 import { ThemeProvider } from '../src/shared/theme/ThemeProvider'
+import { usePrefs } from '../src/shared/prefs/store'
 import { initI18n } from '../src/shared/i18n'
 import '../src/app/styles.css'
 import '../src/app/emboss.css'
 
 await initI18n('zh-CN')
+const theme = new URLSearchParams(location.search).get('theme')
+if (theme === 'dark' || theme === 'light') usePrefs.setState({ theme })
 const code = (lines: number) => Array.from({ length: lines }, (_, index) => 'const value' + index + ' = "' + '保留长行和原始缩进 '.repeat(30) + '"').join('\n')
 const short = code(11)
 const long = code(40)
 const markdown = (value: string) => ['```javascript', value, '```'].join('\n')
-const fallbackOptions = { ...CODE_BLOCK_OPTIONS, onController() { throw new Error('模拟高亮初始化失败') } }
+const sample = ['export async function loadNotes(folder: string) {', '  const files = await readDirectory(folder)', '', '  return files', '    .filter(file => file.name.endsWith(".md"))', '    .map(file => ({ title: file.name, path: file.path }))', '}'].join('\n')
+const config = '{"name":"notes","preview":true,"formats":["markdown","text"]}\r\n'
 
 function Preview() {
   const [content, setContent] = useState(long)
+  if (!new URLSearchParams(location.search).has('test')) return <ThemeProvider><main className="mx-auto max-w-3xl space-y-8 px-5 py-12">
+    <h1 className="text-2xl font-semibold">代码阅读预览</h1>
+    <section><h2 className="mb-3 text-sm text-muted-foreground">聊天中的代码片段</h2><Markdown text={['~~~typescript', sample, '~~~'].join('\n')} /></section>
+    <section><h2 className="mb-3 text-sm text-muted-foreground">文件源码 · 跳转到第 5 行</h2><FileSource path="src/notes/load.ts" content={sample} position={{ line: 5 }} /></section>
+    <section><h2 className="mb-3 text-sm text-muted-foreground">配置文件 · 可切换原文</h2><FileSource path="notes.config.json" content={config} /></section>
+  </main></ThemeProvider>
   return <ThemeProvider><main className="mx-auto max-w-3xl p-6">
     <h1>代码块展开验收</h1>
     <label>输入检查<input aria-label="输入检查" /></label>
@@ -32,9 +44,9 @@ function Preview() {
       <Markdown text={markdown(content)} />
     </section>
     <section data-code-case="fallback" className="markstream-react">
-      <StreamingCodeBlock node={{ type: 'code_block', language: 'javascript', code: long, raw: long }} loading={false}
-        showPreviewButton={false} showFontSizeButtons={false} showTooltips={false} codeBlockOptions={fallbackOptions} />
+      <StreamingCodeBlock node={{ type: 'code_block', language: 'unrecognized-language', code: long, raw: long }} loading={false} />
     </section>
+    <section data-code-case="file"><FileSource path="notes.config.json" content={config} /></section>
   </main></ThemeProvider>
 }
 createRoot(document.getElementById('root')!).render(<Preview />)

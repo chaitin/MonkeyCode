@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import { ConnectInstalledDevice } from './ConnectInstalledDevice'
+import { CodeSnippet } from '@/shared/ui/CodeSnippet'
 
 export function AddDeviceDialog({ onRefresh, onCreateCloud }: { onRefresh(): void; onCreateCloud?: () => void }) {
   const { t } = useTranslation()
@@ -120,7 +121,9 @@ export function AddDeviceDialog({ onRefresh, onCreateCloud }: { onRefresh(): voi
               <Button size="sm" onClick={() => { void copy() }}>{t(copied ? 'settings.devices.install.copied' : 'settings.devices.install.copy')}</Button>
               <Button size="sm" variant="outline" disabled={downloading} onClick={() => { void download() }}>{t(downloading ? 'settings.devices.install.downloading' : 'settings.devices.install.download')}</Button>
             </div>
-            <details className="text-sm text-muted-foreground"><summary className="cursor-pointer">{t('settings.devices.install.showCommand')}</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{installationCommand}</pre></details>
+            <details className="text-sm text-muted-foreground"><summary className="mb-2 cursor-pointer">{t('settings.devices.install.showCommand')}</summary>
+              <CodeSnippet code={installationCommand} language="bash" title="Shell" maxHeight={192} compact copyAction={null} />
+            </details>
           </>}
         </div>}
         {kind === 'existing' && <ConnectInstalledDevice onConnected={viewDevices} onBack={() => changeOpen(true)} />}

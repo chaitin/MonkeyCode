@@ -799,12 +799,7 @@
 .tool-search-match + .tool-search-match {
   margin-top: 6px;
 }
-.tool-search-match .tool-match-meta {
-  margin-left: -5px;
-}
-.tool-search-match pre {
-  padding-left: 18px;
-}
+.tool-search-match .source-block { margin-top: 2px; }
 .tool-change-heading {
   display: flex;
   gap: 8px;
@@ -830,10 +825,11 @@
 .tool-diff-after {
   background: color-mix(in oklab, #2ca868 9%, var(--background));
 }
-.tool-diff-before .tool-section-heading > span::before {
+.tool-diff > div > .source-block { background: transparent; }
+.tool-diff-before [data-slot="code-block-title"] button::before {
   content: '− ';
 }
-.tool-diff-after .tool-section-heading > span::before {
+.tool-diff-after [data-slot="code-block-title"] button::before {
   content: '+ ';
 }
 @container tool-details (max-width: 420px) {
