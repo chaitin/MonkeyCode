@@ -36,18 +36,23 @@ export function nightlyManifestSources(lock = officeLock, environment = process.
 }
 
 /**
- * crates 索引的镜像：`RUSTUP_DIST_SERVER` 指向教育网镜像时同一站也提供 sparse 索引。
+ * crates 索引的镜像：优先用 workflow_dispatch 传入的 `CI_CARGO_REGISTRY`；
+ * 没传时只在 `RUSTUP_DIST_SERVER` 指向教育网镜像的情况下写同一站的 sparse 索引。
  *
  * `cargo install xwin` 用的是本函数准备的独立 CARGO_HOME，工作流里写在 `$CARGO_HOME`
  * 下的镜像配置在这里读不到，所以要在这一步自己写。
  */
 export function cargoMirrorConfig(environment = process.env) {
+  const explicit = (environment.CI_CARGO_REGISTRY || '').trim()
+  if (explicit) {
+    return `[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "${explicit}"\n`
+  }
   const base = (environment.RUSTUP_DIST_SERVER || '').trim()
   if (!base) return ''
   try {
     const root = new URL(base)
     if (root.href.replace(/\/$/, '') !== 'https://mirrors.cernet.edu.cn/rustup') return ''
-    return `[source.crates-io]\nreplace-with = "cernet-sparse"\n\n[source.cernet-sparse]\nregistry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"\n`
+    return `[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"\n`
   } catch {
     return ''
   }

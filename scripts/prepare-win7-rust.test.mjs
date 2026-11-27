@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 nightly 清单来源推导与 cargo 镜像配置。
- * [OUTPUT]: 验证镜像优先/官方兜底、非法值忽略，以及只对教育网写 sparse 索引。
+ * [OUTPUT]: 验证镜像优先/官方兜底、非法值忽略，以及显式或教育网 sparse 索引的取舍。
  * [POS]: Win7 Rust 准备步骤的纯函数回归；不执行 rustup、不发网络请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,10 +34,24 @@ test('非法镜像地址忽略，只走官方', () => {
   }
 })
 
-test('cargo 镜像只对教育网写 sparse 索引', () => {
+test('cargo 镜像优先用 CI_CARGO_REGISTRY，否则只对教育网写 sparse 索引', () => {
+  assert.equal(
+    cargoMirrorConfig({ CI_CARGO_REGISTRY: 'sparse+https://rsproxy.cn/index/' }),
+    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://rsproxy.cn/index/"\n',
+  )
+  // 显式索引优先于 RUSTUP_DIST_SERVER 推导；workflow 默认就是这种组合。
+  assert.equal(
+    cargoMirrorConfig({ CI_CARGO_REGISTRY: 'sparse+https://mirrors.cernet.edu.cn/crates.io-index/', RUSTUP_DIST_SERVER: 'https://static.rust-lang.org' }),
+    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"\n',
+  )
   assert.equal(
     cargoMirrorConfig({ RUSTUP_DIST_SERVER: 'https://mirrors.cernet.edu.cn/rustup' }),
-    '[source.crates-io]\nreplace-with = "cernet-sparse"\n\n[source.cernet-sparse]\nregistry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"\n',
+    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"\n',
+  )
+  // 空白值视同没传。
+  assert.equal(
+    cargoMirrorConfig({ CI_CARGO_REGISTRY: '  ', RUSTUP_DIST_SERVER: 'https://mirrors.cernet.edu.cn/rustup' }),
+    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"\n',
   )
   // 其他镜像不猜索引路径。
   assert.equal(cargoMirrorConfig({ RUSTUP_DIST_SERVER: 'https://static.rust-lang.org' }), '')
