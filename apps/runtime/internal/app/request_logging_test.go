@@ -1,5 +1,5 @@
 // [INPUT]: 本机诊断 ACP、真实引擎、临时账号和回环模型服务。
-// [OUTPUT]: 验证账号开关覆盖调试模式、实时切换、重启恢复、旧引擎回执，以及仅本机启用时可定位指定会话的现存文件。
+// [OUTPUT]: 验证账号开关覆盖调试模式、实时切换、重启恢复、旧引擎回执，以及新会话首轮的请求与模型回复均可在本机日志中找到。
 // [POS]: 本机诊断回归，从设置路由核对引擎和硬盘上的实际结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -117,9 +117,10 @@ func TestRequestLoggingWithRealEngine(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+	const replyMarker = "reply-only-a63bd8"
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+		_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", replyMarker)
 	}))
 	t.Cleanup(model.Close)
 	a, _ := operationAppWithEngine(t, cancelIntegrationCatalog{url: model.URL}, engine.Options{Bin: bin, Args: []string{"--debug"}}, access.SessionRead)
@@ -199,8 +200,21 @@ func TestRequestLoggingWithRealEngine(t *testing.T) {
 		t.Fatal("existing conversation was not recorded")
 	}
 	second := create()
-	if !bytes.Contains(send(second, "second-session"), []byte("second-session")) {
+	firstTurn := send(second, "second-session")
+	if !bytes.Contains(firstTurn, []byte("second-session")) {
 		t.Fatal("new conversation was not recorded")
+	}
+	// A later request can include the previous reply in its conversation history.
+	var hasResponse bool
+	for _, line := range bytes.Split(firstTurn, []byte("\n")) {
+		_, payload, ok := bytes.Cut(line, []byte(" [response] "))
+		if ok && bytes.Contains(payload, []byte(replyMarker)) {
+			hasResponse = true
+			break
+		}
+	}
+	if !hasResponse {
+		t.Error("new conversation log is missing the first model response")
 	}
 	for _, id := range []string{first, second} {
 		checkRequestLogLocation(t, wire, id, true, filepath.Join(logDir, "session-"+id+".log"))
