@@ -263,10 +263,18 @@ async function waitForSettled(runtime: SessionRuntime): Promise<void> {
  * 并发调用共享同一次 connect；已 ready 直接返回，正在握手则等它出结果，
  * 只有 idle/failed 才重新发起（connect 会拆掉旧传输，不能乱调）。
  */
-export async function ensureConnected(runtime: SessionRuntime): Promise<void> {
+export async function ensureConnected(
+  runtime: SessionRuntime,
+  options: { force?: boolean } = {},
+): Promise<void> {
   const phase = runtime.client.phase();
   if (phase === 'ready') return;
-  if (phase === 'connecting' || phase === 'reconnecting') {
+  /*
+    正在握手时不打断。但后台或系统选择器返回时，socket 往往已经关闭，
+    只剩一段退避等待；force 会跳过等待立即重连，避免上传/刷新先撞上
+    acp_not_connected。
+  */
+  if (phase === 'connecting' || (phase === 'reconnecting' && !options.force)) {
     await waitForSettled(runtime);
     return;
   }

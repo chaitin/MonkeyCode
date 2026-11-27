@@ -2590,6 +2590,8 @@ export function useChat(
     };
   }, [machineId, sessionId]);
 
+      // 后台或系统选择器返回：跳过重连退避，立即恢复连接；上传也会等它就绪。
+      ensureConnected(runtime, { force: true }).catch(() => undefined);
   const retry = useCallback(async () => {
     const runtime = active;
     if (!runtime) return;
@@ -2971,6 +2973,14 @@ export function useChat(
         状态通知可能只是还没到，问一次比直接报错好。
       */
       await refreshQueue(runtime, sessionId).catch(() => undefined);
+      /*
+        从图库/文件选择器回来时，Activity 刚恢复、socket 可能还在重连；
+        上传直接发请求就会拿到 acp_not_connected。先等连接就绪，失败再补一次重连。
+      */
+      await ensureConnected(runtime, { force: true });
+      if (runtime.client.phase() !== 'ready') {
+        await ensureConnected(runtime);
+      }
       const preparationId = item.preparationId;
       if (preparationId) {
         try {
