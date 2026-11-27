@@ -7,6 +7,7 @@
 
 import { messageTime } from '../lib/contract';
 import type { SessionTask } from '@monkeyai/protocol';
+import type { SessionDeliverable, SessionDelivery } from '@monkeyai/protocol';
 import { t } from '../i18n';
 import type {
   ChatMessage,
@@ -26,6 +27,7 @@ import type {
 export interface HistoryPage {
   messages: ChatMessage[];
   toolCalls: Record<string, ToolCallDetail>;
+  deliveries?: SessionDelivery[];
   olderCursor: string | null;
   newerCursor: string | null;
   eventSeq: number;
@@ -300,13 +302,13 @@ export function normalizePart(raw: unknown): MessagePart | null {
       const uri = asString(record.canvasNodeId) ?? '';
       return { type: 'file', name, uri };
     }
-    default:
-      return null;
     /*
       历史兼容提示由 runtime 生成，桌面端只存档不渲染。移动端同样忽略：
       它不是助手正文，也不需要用户操作；重进会话时本来就应消失。
     */
     case 'history_notice':
+      return null;
+    default:
       return null;
   }
 }
@@ -499,10 +501,88 @@ export function normalizeMessage(
   if (startedAt !== undefined) message.startedAt = startedAt;
   if (endedAt !== undefined) message.endedAt = endedAt;
   if (record.streaming === true) message.streaming = true;
+  const turnId = asString(record.turnId);
+  if (turnId) message.turnId = turnId;
   // 队列项 id：本地占位靠它被服务端回显认领，避免同一条消息出现两遍
   const queueMessageId = asString(record.queueMessageId);
   if (queueMessageId) message.queueMessageId = queueMessageId;
   return message;
+}
+
+/** 交付记录：只保留界面用得到的字段，坏条目整条丢弃。 */
+export function normalizeDeliveries(raw: unknown): SessionDelivery[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SessionDelivery[] = [];
+  for (const value of raw) {
+    const row = asRecord(value);
+    if (!row) continue;
+    const id = asString(row.id);
+    const turnId = asString(row.turnId);
+    const toolCallId = asString(row.toolCallId);
+    if (!id || !turnId || !toolCallId) continue;
+    const rawItems = Array.isArray(row.items) ? row.items : [];
+    const items: SessionDeliverable[] = [];
+    for (const entry of rawItems) {
+      const item = asRecord(entry);
+      if (!item) continue;
+      const target = asString(item.target);
+      const title = asString(item.title) ?? target;
+      const kind = item.kind === 'url' ? 'url' : 'file';
+      if (!target) continue;
+      const deliverable: SessionDeliverable = {
+        id: asString(item.id) ?? `${id}:${items.length}`,
+        target,
+        title: title || target,
+        kind,
+        index: typeof item.index === 'number' ? item.index : items.length,
+        verifiedAt: typeof item.verifiedAt === 'number' ? item.verifiedAt : 0,
+      };
+      const preview = asString(item.preview);
+      if (
+        preview === 'html' ||
+        preview === 'web' ||
+        preview === 'ppt' ||
+        preview === 'pdf' ||
+        preview === 'word' ||
+        preview === 'excel'
+      )
+        deliverable.preview = preview;
+      if (item.loopback === true) deliverable.loopback = true;
+      const fileRef = normalizeFileRef(item.fileRef);
+      if (fileRef) deliverable.fileRef = fileRef;
+      items.push(deliverable);
+    }
+    if (!items.length) continue;
+    const presentation = asRecord(row.presentation);
+    out.push({
+      id,
+      turnId,
+      messageId: asString(row.messageId) ?? '',
+      toolCallId,
+      at: typeof row.at === 'number' ? row.at : 0,
+      items,
+      failed: Array.isArray(row.failed) ? (row.failed as SessionDelivery['failed']) : [],
+      first: row.first === true,
+      presentation: {
+        status:
+          presentation?.status === 'pending' ||
+          presentation?.status === 'dispatched' ||
+          presentation?.status === 'failed' ||
+          presentation?.status === 'skipped'
+            ? presentation.status
+            : 'not_requested',
+        ...(typeof presentation?.reason === 'string'
+          ? { reason: presentation.reason }
+          : {}),
+      },
+      revision: typeof row.revision === 'number' ? row.revision : 0,
+      ...(asString(row.inputId) ? { inputId: asString(row.inputId) } : {}),
+      ...(asString(row.explanation)
+        ? { explanation: asString(row.explanation) }
+        : {}),
+    });
+  }
+  return out;
 }
 
 /**
@@ -560,6 +640,9 @@ export function normalizeHistory(raw: unknown): HistoryPage {
     ...(Object.keys(details).length ? { details } : {}),
     messages: normalizeMessages(rawMessages),
     toolCalls,
+    ...(Array.isArray(record.deliveries) && record.deliveries.length
+      ? { deliveries: normalizeDeliveries(record.deliveries) }
+      : {}),
     olderCursor: asString(record.olderCursor) || null,
     // 到最新时服务端不给这个字段：null 就是「没有更新的了」
     newerCursor: asString(record.newerCursor) || null,

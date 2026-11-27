@@ -41,6 +41,8 @@ import type {
   ToolCallDetail,
 } from '../types';
 import { AttachmentView } from './AttachmentView';
+import { DeliveryCards } from './DeliveryCards';
+import type { SessionDeliverable } from '@monkeyai/protocol';
 import { ErrorNotice } from './ErrorNotice';
 import { Markdown } from './markdown/Render';
 import ToolCallCard from './ToolCallCard';
@@ -754,6 +756,7 @@ function ActionRow({
 /* ---------------- 消息 ---------------- */
 
 export interface AssistantMessageProps {
+  deliveredItems?: SessionDeliverable[];
   readToolDetail?: (id: string, signal: AbortSignal) => Promise<{input?: unknown; output?: string}>;
   serverUrl?: string;
   message: ChatMessage;
@@ -783,6 +786,7 @@ export interface AssistantMessageProps {
 
 /** 助手消息：名行、过程与正文；当前 turn 结束后提供本条响应的复制原文操作。 */
 function AssistantMessageContent({
+  deliveredItems,
   readToolDetail,
   serverUrl,
   message,
@@ -853,7 +857,8 @@ function AssistantMessageContent({
     移动端隐藏 thought，若这里只拦 compaction，历史里那种「turn 已建立但只写了
     思考或什么都没写」的 assistant 记录就会留下一个空的 MonkeyAI 块。
   */
-  if (segments.length === 0) return null;
+  const showDeliveries = !turnRunning && !!message.endedAt && !!deliveredItems?.length;
+  if (segments.length === 0 && !showDeliveries) return null;
 
   // 复制保留全部正文，不包含思考和工具输出。
   const plainText = message.parts
@@ -965,6 +970,8 @@ function AssistantMessageContent({
           {transcript}
         </Accordion.Item>
       </Accordion>
+
+      {showDeliveries && <DeliveryCards items={deliveredItems!} resolveLink={resolveLink} />}
 
       {!turnRunning && plainText.trim() ? (
         <MessageFlow>

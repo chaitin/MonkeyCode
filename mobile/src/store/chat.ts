@@ -24,6 +24,7 @@ import { listProjects } from '../api/projects';
 import type { PickedFile } from '../native/file-transfer';
 import {
   normalizeMessage,
+  normalizeDeliveries,
   normalizeMessageTimings,
   normalizeToolCall,
   normalizePlan,
@@ -32,6 +33,8 @@ import {
   type SessionDetails,
 } from '../session/normalize';
 import type { SessionTask } from '@monkeyai/protocol';
+import type { SessionDelivery } from '@monkeyai/protocol';
+import { mergeDeliveries } from '../lib/deliveries';
 import { normalizeQueueSnapshot, type QueueSnapshotView } from '../session/queue';
 import {
   uploadAttachment as uploadOne,
@@ -168,6 +171,8 @@ export interface ChatSnapshot {
   configurationRevision: number | null;
   messages: ChatMessage[];
   toolCalls: Record<string, ToolCallDetail>;
+  /** 本会话收到的交付事实；渲染时按轮次归属到该轮最后一条助手消息。 */
+  deliveries: SessionDelivery[];
   modes: SessionModes | null;
   title: string | null;
   status: SessionStatus;
@@ -345,11 +350,6 @@ export function applySessionUpdate(
         也没有原文可查。这里把它换成一个 error part，交给界面翻译。
       */
       const chunkMeta = asRecord(record._meta);
-      const reason =
-        typeof chunkMeta?.reason === 'string' ? chunkMeta.reason.trim() : '';
-      if (kind === 'agent_message_chunk' && reason) {
-        const assistant = ensureAssistant(messages);
-        const next = [...assistant.messages];
       /*
         历史兼容提示与桌面端一致：只作为系统记录，不进对话正文。
         它由 runtime 在跨模型续接历史时生成，正文借 agent_message_chunk 下发；
@@ -358,6 +358,11 @@ export function applySessionUpdate(
       if (chunkMeta?.historyNotice === true) {
         return { messages, toolCalls, turnEnded: false };
       }
+      const reason =
+        typeof chunkMeta?.reason === 'string' ? chunkMeta.reason.trim() : '';
+      if (kind === 'agent_message_chunk' && reason) {
+        const assistant = ensureAssistant(messages);
+        const next = [...assistant.messages];
         const current = next[assistant.index];
         /*
           壳里是「正文 + \n\n⚠️ reason」（纯错误时没有前半段）。
@@ -658,6 +663,7 @@ export function mergeMessages(
 /* ---------------- 会话状态 ---------------- */
 
 interface ChatState {
+  deliveries: SessionDelivery[];
   machineId: string | null;
   sessionId: string | null;
   messages: ChatMessage[];
@@ -724,6 +730,7 @@ interface ChatState {
 }
 
 const state: ChatState = {
+  deliveries: [],
   machineId: null,
   sessionId: null,
   messages: [],
@@ -1133,6 +1140,7 @@ function snapshot(): ChatSnapshot {
   return {
     messages: state.messages,
     toolCalls: state.toolCalls,
+    deliveries: state.deliveries,
     modes: state.modes,
     title: state.title,
     status: state.status,
@@ -1193,6 +1201,7 @@ function emptyChatSnapshot(): ChatSnapshot {
     configurationRevision: null,
     messages: [],
     toolCalls: {},
+    deliveries: [],
     modes: null,
     title: null,
     status: 'idle',
@@ -1242,6 +1251,7 @@ function applyArchivedWindow(archived: ChatArchiveView): void {
       ? { messages: older, toolCalls: archived.toolCalls }
       : null;
   state.messages = current;
+  state.deliveries = mergeDeliveries(state.deliveries, archived.deliveries);
   state.toolCalls = archived.toolCalls;
   state.olderCursor = archived.olderCursor;
   state.newerCursor = archived.newerCursor;
@@ -1288,6 +1298,7 @@ function archiveNow(): void {
       newerCursor: state.newerCursor,
       olderCursor: state.olderCursor,
       completedAt: state.completedAt ?? undefined,
+      deliveries: state.deliveries,
     },
   ).catch(() => undefined);
 }
@@ -1352,6 +1363,7 @@ function bind(machineId: string, sessionId: string): void {
   state.machineId = machineId;
   state.sessionId = sessionId;
   state.messages = [];
+  state.deliveries = [];
   state.toolCalls = {};
   state.modes = null;
   state.title = null;
@@ -1396,6 +1408,7 @@ function bind(machineId: string, sessionId: string): void {
 type HistoryLoad =
   | {
       kind: 'full';
+      deliveries?: SessionDelivery[];
       messages: ChatMessage[];
       toolCalls: Record<string, ToolCallDetail>;
       olderCursor: string | null;
@@ -1404,6 +1417,7 @@ type HistoryLoad =
     }
   | {
       kind: 'incremental';
+      deliveries?: SessionDelivery[];
       messages: ChatMessage[];
       toolCalls: Record<string, ToolCallDetail>;
       newerCursor: string | null;
@@ -1411,6 +1425,7 @@ type HistoryLoad =
     };
 
 interface CatchUp {
+  deliveries?: SessionDelivery[];
   messages: ChatMessage[];
   toolCalls: Record<string, ToolCallDetail>;
   /** 下次从这里继续；到最新时停在本次请求起点，重读的几条会被 id 去重 */
@@ -1438,12 +1453,14 @@ async function catchUpFrom(
   const messages: ChatMessage[] = [];
   const toolCalls: Record<string, ToolCallDetail> = {};
   let requestCursor = startCursor;
+  let deliveries: SessionDelivery[] = [];
   let storedCursor: string | null = startCursor;
   let details: SessionDetails | undefined;
 
   for (let page = 0; page < CATCHUP_MAX_PAGES; page += 1) {
     const result = await runtime.service.newer(sessionId, requestCursor);
     messages.push(...result.messages);
+    deliveries = mergeDeliveries(deliveries, result.deliveries);
     Object.assign(toolCalls, result.toolCalls);
     if (result.details) details = result.details;
     storedCursor = requestCursor;
@@ -1453,6 +1470,7 @@ async function catchUpFrom(
         toolCalls,
         newerCursor: storedCursor,
         complete: true,
+        deliveries,
         details,
       };
     }
@@ -1492,6 +1510,7 @@ async function loadHistory(
         log.info('增量加载完成', { count: result.messages.length });
         return {
           kind: 'incremental',
+          deliveries: result.deliveries,
           messages: result.messages,
           toolCalls: result.toolCalls,
           newerCursor: result.newerCursor,
@@ -1509,6 +1528,7 @@ async function loadHistory(
   const page = await runtime.service.history(sessionId, CHAT_HISTORY_LIMIT);
   return {
     kind: 'full',
+    deliveries: page.deliveries,
     messages: page.messages,
     toolCalls: page.toolCalls,
     olderCursor: page.olderCursor,
@@ -1519,6 +1539,7 @@ async function loadHistory(
 
 /** 把一次加载结果并进 state；增量不覆盖 olderCursor（它属于更早那一端）。 */
 function applyHistory(load: HistoryLoad): void {
+  state.deliveries = mergeDeliveries(state.deliveries, load.deliveries);
   if (load.details) applyStatusDetails(load.details);
   // 历史返回前可能已收到推送片段：合并而不是覆盖，避免丢掉刚到的内容
   state.messages =
@@ -1800,6 +1821,7 @@ export function loadOlder(): Promise<void> {
     // A historical page may overlap the loaded edge. Preserve mounted message
     // objects and any live updates that arrived while the older request was pending.
     state.messages = mergeMessages(page.messages, state.messages);
+    state.deliveries = mergeDeliveries(state.deliveries, page.deliveries);
     state.toolCalls = { ...page.toolCalls, ...state.toolCalls };
     state.olderCursor = page.olderCursor;
     archiveNow();
@@ -1849,6 +1871,7 @@ async function refreshHistory(
     if (!bindingMatches(runtime.machineId, sessionId)) return;
     // 增量：已有内容全部保留；整页：用 merge 保住上翻出来的更早消息
     state.messages = mergeMessages(state.messages, load.messages);
+    state.deliveries = mergeDeliveries(state.deliveries, load.deliveries);
     state.toolCalls = { ...state.toolCalls, ...load.toolCalls };
     // 已有更早游标时保留更早的，首页游标只用于首次
     if (load.kind === 'full') {
@@ -2019,6 +2042,14 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
   };
 
   unsubscribers.push(
+    client.on('_monkeyai/session/delivery', scoped(params => {
+      if (params.sessionId !== sessionId || !bindingMatches(runtime.machineId, sessionId)) return;
+      const incoming = normalizeDeliveries([params.delivery]);
+      if (!incoming.length) return;
+      state.deliveries = mergeDeliveries(state.deliveries, incoming);
+      archiveNow();
+      emit();
+    })),
     client.on(
       'session/update',
       scoped(params => {
@@ -2559,6 +2590,8 @@ export function useChat(
       const binding = bindingRevision;
       state.syncing = true;
       emit();
+      // 后台或系统选择器返回：跳过重连退避，立即恢复连接；上传也会等它就绪。
+      ensureConnected(runtime, { force: true }).catch(() => undefined);
       Promise.allSettled([
         openSession(
           runtime,
@@ -2590,8 +2623,6 @@ export function useChat(
     };
   }, [machineId, sessionId]);
 
-      // 后台或系统选择器返回：跳过重连退避，立即恢复连接；上传也会等它就绪。
-      ensureConnected(runtime, { force: true }).catch(() => undefined);
   const retry = useCallback(async () => {
     const runtime = active;
     if (!runtime) return;
@@ -2942,6 +2973,14 @@ export function useChat(
       if (!runtime) {
         throw new ApiError('acp_not_connected', 0, t('c7.sessionNotConnected'));
       }
+      /*
+        从图库/文件选择器回来时，Activity 刚恢复、socket 可能还在重连；
+        上传直接发请求就会拿到 acp_not_connected。先等连接就绪，失败再补一次重连。
+      */
+      await ensureConnected(runtime, { force: true });
+      if (runtime.client.phase() !== 'ready') {
+        await ensureConnected(runtime);
+      }
       return uploadOne(
         runtime.machineId,
         runtime.client,
@@ -2973,14 +3012,6 @@ export function useChat(
         状态通知可能只是还没到，问一次比直接报错好。
       */
       await refreshQueue(runtime, sessionId).catch(() => undefined);
-      /*
-        从图库/文件选择器回来时，Activity 刚恢复、socket 可能还在重连；
-        上传直接发请求就会拿到 acp_not_connected。先等连接就绪，失败再补一次重连。
-      */
-      await ensureConnected(runtime, { force: true });
-      if (runtime.client.phase() !== 'ready') {
-        await ensureConnected(runtime);
-      }
       const preparationId = item.preparationId;
       if (preparationId) {
         try {
@@ -3420,6 +3451,7 @@ export function resetChatForTests(): void {
   state.machineId = null;
   state.sessionId = null;
   state.messages = [];
+  state.deliveries = [];
   state.toolCalls = {};
   state.modes = null;
   state.title = null;

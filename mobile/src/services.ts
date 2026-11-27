@@ -231,6 +231,7 @@ export interface SessionService {
   ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
+    deliveries?: import('@monkeyai/protocol').SessionDelivery[];
     olderCursor: string | null;
     /** 缓存末尾在服务端的游标；之后打开会话用它做增量 */
     newerCursor: string | null;
@@ -243,6 +244,7 @@ export interface SessionService {
   ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
+    deliveries?: import('@monkeyai/protocol').SessionDelivery[];
     olderCursor: string | null;
   }>;
   /**
@@ -256,6 +258,7 @@ export interface SessionService {
   ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
+    deliveries?: import('@monkeyai/protocol').SessionDelivery[];
     newerCursor: string | null;
     details?: SessionDetails;
   }>;

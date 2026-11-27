@@ -49,6 +49,7 @@ export interface SessionServiceOptions {
 export interface OlderPage {
   messages: ChatMessage[];
   toolCalls: Record<string, ToolCallDetail>;
+  deliveries?: import('@monkeyai/protocol').SessionDelivery[];
   olderCursor: string | null;
 }
 
@@ -254,7 +255,7 @@ export class AcpSessionService implements SessionService {
       const rows = Array.isArray(raw.readingPreview)
         ? raw.readingPreview.filter(v => v && typeof v.id === 'string' && typeof v.text === 'string').map(v => ({ ...v, parts: [{ type: 'text', text: v.text }] }))
         : raw.messages;
-      const page = normalizeHistory({ messages: rows });
+      const page = normalizeHistory({ messages: rows, deliveries: raw.deliveries });
       page.messages = page.messages.map(m => ({ ...m, parts: m.parts.filter(p => p.type === 'text') })).filter(m => m.parts.length);
       return page;
     }
@@ -285,6 +286,7 @@ export class AcpSessionService implements SessionService {
   ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
+    deliveries?: import('@monkeyai/protocol').SessionDelivery[];
     olderCursor: string | null;
     newerCursor: string | null;
     eventSeq: number;
@@ -298,6 +300,7 @@ export class AcpSessionService implements SessionService {
     return {
       messages: page.messages,
       toolCalls: page.toolCalls,
+      ...(page.deliveries ? { deliveries: page.deliveries } : {}),
       olderCursor: page.olderCursor,
       newerCursor: page.newerCursor,
       eventSeq: page.eventSeq,
@@ -317,6 +320,7 @@ export class AcpSessionService implements SessionService {
   ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
+    deliveries?: import('@monkeyai/protocol').SessionDelivery[];
     newerCursor: string | null;
     details?: SessionDetails;
   }> {
@@ -330,6 +334,7 @@ export class AcpSessionService implements SessionService {
     return {
       messages: page.messages,
       toolCalls: page.toolCalls,
+      ...(page.deliveries ? { deliveries: page.deliveries } : {}),
       newerCursor: page.newerCursor,
       ...(page.details ? { details: page.details } : {}),
     };
@@ -346,6 +351,7 @@ export class AcpSessionService implements SessionService {
     return {
       messages: page.messages,
       toolCalls: page.toolCalls,
+      ...(page.deliveries ? { deliveries: page.deliveries } : {}),
       olderCursor: page.olderCursor,
     };
   }

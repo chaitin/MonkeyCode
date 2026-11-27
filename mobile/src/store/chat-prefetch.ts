@@ -141,6 +141,7 @@ export class ChatHistoryPrefetcher {
             page.messages,
             page.toolCalls,
             {
+              deliveries: page.deliveries,
               olderCursor: page.olderCursor,
               newerCursor: page.newerCursor,
             },

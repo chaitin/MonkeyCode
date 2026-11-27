@@ -100,6 +100,7 @@ import {
   type LinkFailure,
 } from '../lib/link-failure';
 import { t } from '../i18n';
+import { deliveryCardsByMessage } from '../lib/deliveries';
 import { errorTextOf } from '../lib/error-text';
 import { relativeFromMs } from '../lib/time';
 import { chatTranscript, recentTurnStart } from '../lib/chat-transcript';
@@ -551,6 +552,7 @@ export function ChatScreen({
     phase,
     modelId,
     messages: sourceMessages,
+    deliveries,
     toolCalls,
     title,
     status,
@@ -598,6 +600,7 @@ export function ChatScreen({
   } = useChat(machineId, sessionId, cwd);
   // Rendering, disclosure IDs and scroll targets share the same projected rows.
   const transcript = useMemo(() => chatTranscript(sourceMessages), [sourceMessages]);
+  const cards = useMemo(() => deliveryCardsByMessage(sourceMessages, deliveries), [sourceMessages, deliveries]);
   const manualHistory = !!chatDebug?.disableVirtualScroll;
   // 固定最早的消息 ID，而不是每次重新截取末五轮；新回复不能挤走已读的行。
   const [boundary, setBoundary] = useState<{ scope: string; first: string | null }>();
@@ -633,9 +636,6 @@ export function ChatScreen({
       theme,
       showWorkspaceRow({ projectId, isDefaultWorkspace, git }),
     );
-
-  // 助手角色：设置的昵称与头像，所有助手消息名行共用
-  const role = useAssistantRole();
   /*
     ScreenNav 的标题渐隐尾巴（24–32dp）不在 navHeight 里，却覆盖在列表上方。
     内容顶部和顶部胶囊都要让开这段，否则「加载更多历史消息」顶边会被压暗。
@@ -648,6 +648,9 @@ export function ChatScreen({
     topInset +
     headerHeight +
     Math.max(0, titleFadeHeight(theme) - theme.typography.body.lineHeight);
+
+  // 助手角色：设置的昵称与头像，所有助手消息名行共用
+  const role = useAssistantRole();
 
   // ACP 阶段优先于请求错误：连接断了时「请求失败」只是表象
   const disconnected = phase === 'reconnecting' || phase === 'failed';
@@ -1316,6 +1319,7 @@ export function ChatScreen({
         </View>
       ) : (
         <AssistantMessage
+          deliveredItems={cards.get(item.id)}
           readToolDetail={readToolDetail}
           message={item}
           toolCalls={toolCalls}
@@ -1331,6 +1335,7 @@ export function ChatScreen({
       ),
     [
       modelLabel,
+      cards,
       readToolDetail,
       resolveFileLink,
       role,
