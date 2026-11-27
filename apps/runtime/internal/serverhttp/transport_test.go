@@ -1,5 +1,5 @@
 // [INPUT]: 依赖测试 CA 签发的 HTTPS 服务、HTTPS 代理与命令级 HTTP 配置。
-// [OUTPUT]: 验证产品 CA 仅用于选定服务端，本机 MCP、其他地址和代理保留系统信任；保留 HTTP/2 与 WebSocket Upgrade。
+// [OUTPUT]: 验证产品 CA 仅用于选定服务端，HTTPS 代理独立校验名称与信任根；覆盖本机 MCP、HTTP/2 与 WebSocket Upgrade。
 // [POS]: serverhttp 的传输回归；每例恢复默认传输，不使用真实服务器或凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package serverhttp
@@ -100,6 +100,8 @@ func TestAdditionalCADoesNotDisableHTTPSProxyVerification(t *testing.T) {
 		}
 		if trustProxy {
 			configured.TLSClientConfig = proxy.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+			// 目标服务的显式名称不应覆盖代理证书的 IP SAN。
+			configured.TLSClientConfig.ServerName = "origin.invalid"
 		}
 		http.DefaultTransport = configured
 		func() {

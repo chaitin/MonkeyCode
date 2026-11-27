@@ -1,5 +1,5 @@
 // [INPUT]: 依赖独立测试 CA、可换证的 HTTPS 服务与命令级传输。
-// [OUTPUT]: 验证产品 CA 源记录、地址隔离、取消/超时保留、过期和换证撤销，不产生额外请求。
+// [OUTPUT]: 验证产品 CA 源记录、地址隔离、取消/超时保留、过期和换证撤销，以及旧连接迟到回包。
 // [POS]: 引擎 TLS 参数选择依据的真实握手回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package serverhttp
@@ -163,5 +163,64 @@ func TestUsesProductCARequiresVerifiedOrigin(t *testing.T) {
 	restore()
 	if UsesProductCA(server.URL) {
 		t.Fatal("verification survived command exit")
+	}
+}
+
+func TestLateResponseCannotRestoreRevokedCertificate(t *testing.T) {
+	_, issue := useTestCA(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	var current atomic.Pointer[tls.Certificate]
+	first, expired := issue("wrong-host"), issue("expired")
+	current.Store(&first)
+	server.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		return &tls.Config{Certificates: []tls.Certificate{*current.Load()}}, nil
+	}}
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	restore, err := Install(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restore)
+	client := &http.Client{Timeout: 5 * time.Second}
+	get := func(path string) error {
+		response, err := client.Get(server.URL + path)
+		if response != nil {
+			response.Body.Close()
+		}
+		return err
+	}
+	if err := get("/"); err != nil || !UsesProductCA(server.URL) {
+		t.Fatalf("initial certificate evidence missing: %v", err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- get("/slow") }()
+	select {
+	case <-started:
+	case err := <-result:
+		t.Fatalf("slow request did not reach server: %v", err)
+	}
+	current.Store(&expired)
+	err = get("/")
+	close(release)
+	if err == nil {
+		t.Fatal("expired certificate accepted")
+	}
+	if err := <-result; err != nil {
+		t.Fatalf("earlier request on valid connection: %v", err)
+	}
+	if UsesProductCA(server.URL) {
+		t.Fatal("late response restored revoked certificate evidence")
 	}
 }

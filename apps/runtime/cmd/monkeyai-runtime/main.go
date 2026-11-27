@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主握手、身份子命令、服务器 TLS 策略与 App。
+ * [INPUT]: 依赖宿主握手、身份子命令、支持分段计时的服务器 TLS 策略与 App。
  * [OUTPUT]: 提供托管、独立运行、Linux 安装、前台启动和主动升级命令；独立状态根不读取宿主 init。
  * [POS]: 命令分派与旧宿主协议边界；HTTP 生命周期由 serve.go 复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -140,6 +140,7 @@ func readDataKey() ([]byte, error) {
 }
 
 func login(args []string) int {
+	started := time.Now()
 	flags := flag.NewFlagSet("login", flag.ContinueOnError)
 	server := flags.String("server", "", "control plane URL")
 	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory; leave it empty to let the host choose one after the user is known")
@@ -176,7 +177,9 @@ func login(args []string) int {
 		emit("error", map[string]any{"reason": "invalid_init"})
 		return 2
 	}
-	restoreHTTP, err := serverhttp.Install(*server)
+	restoreHTTP, err := serverhttp.InstallWithTLSLog(*server, func(format string, args ...any) {
+		logf(format+" login_elapsed_ms=%d", append(args, time.Since(started).Milliseconds())...)
+	})
 	if err != nil {
 		logf("configure server certificates: %v", err)
 		emit("error", map[string]any{"reason": "network_error"})
@@ -233,8 +236,11 @@ func login(args []string) int {
 		return 1
 	}
 	session, err := identity.Authorize(ctx, identity.LoginOptions{
-		ServerURL:     *server,
-		Authorize:     func(url string) { emit("authorize", map[string]any{"url": url}) },
+		ServerURL: *server,
+		Authorize: func(url string) {
+			emit("authorize", map[string]any{"url": url})
+			logf("oauth login: authorize_sent login_elapsed_ms=%d", time.Since(started).Milliseconds())
+		},
 		OpenBrowser:   !*noBrowser,
 		DesktopReturn: *desktopReturn,
 		Lang:          *lang,

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖隔离 HTTP 服务、真实登录入口、加密凭据与已有身份续期。
-// [OUTPUT]: 验证发现失败不降级或改写凭据、完整响应与大小边界、传输重试、取消及 Retry-After。
+// [OUTPUT]: 验证发现失败不降级或改写凭据、完整响应与大小边界、传输重试、取消及其中断耗时、Retry-After。
 // [POS]: identity 登录发现边界回归；旧凭据的刷新与撤销仍可使用约定端点。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -251,11 +251,18 @@ func TestLoginDiscoveryCancellationStopsRequestAndBackoff(t *testing.T) {
 				w.WriteHeader(http.StatusServiceUnavailable)
 			}))
 			defer server.Close()
+			var interrupted bool
 			_, err := Authorize(ctx, LoginOptions{ServerURL: server.URL, Log: func(line string) {
+				if strings.Contains(line, "interrupted=true elapsed_ms=") {
+					interrupted = true
+				}
 				if strings.Contains(line, "retry=true") {
 					cancel()
 				}
 			}, Authorize: func(string) { t.Error("cancelled discovery opened browser") }})
+			if interrupted != (phase != "backoff") {
+				t.Fatalf("interrupted request timing: phase=%s logged=%t", phase, interrupted)
+			}
 			if !errors.Is(err, context.Canceled) || requests.Load() != 1 {
 				t.Fatalf("cancellation retried or lost its cause: requests=%d, %v", requests.Load(), err)
 			}

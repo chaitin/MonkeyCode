@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
- * [OUTPUT]: 验证绝对目录打开与文件拒绝、账号切换、凭据生命周期、登录链接与取消的请求及主 frame 隔离、浏览器唤起日志脱敏与失败回退、登录失败文案及迁移后的密钥确认。
+ * [OUTPUT]: 验证绝对目录打开与文件拒绝、账号切换、凭据生命周期、登录链接交付耗时与主 frame 隔离、浏览器唤起日志脱敏与失败回退、登录失败文案及迁移后的密钥确认。
  * [POS]: 桌面账号边界测试；提供设备偏好替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -117,6 +117,7 @@ test('浏览器打开失败仍向发起页面交付可复制的本次授权链�
     assert.equal(JSON.stringify(f.readIndex()).includes('state=fixture'), false, '临时链接不写入账号索引')
     assert.equal(JSON.stringify(f.readAuth(userId)).includes('state=fixture'), false, '临时链接不写入账号文件')
     for (const attempt of [1, 2]) {
+      assert.match(logs.shift(), /^\[auth\] authorize delivered elapsed_ms=\d+$/)
       assert.equal(logs.shift(), `[auth] browser open requested attempt=${attempt} protocol=https: handler="Microsoft Edge"`)
       const reason = JSON.stringify(`Access denied (code=5) for '[URL]'\nstate="[redacted]"`)
       assert.equal(logs.shift(), `[auth] cannot open the browser: attempt=${attempt} code=EACCES reason=${reason}`)
@@ -158,7 +159,9 @@ test('自动化登录只交付链接，日志说明跳过系统唤起的原因',
   const f = fixture(t)
   await f.login(oldServer, 'manual')
   assert.deepEqual(f.opened, [])
-  assert.deepEqual(info.mock.calls.map(call => call.arguments), [['[auth] browser open skipped attempt=1 reason=MONKEYAI_OAUTH_NO_BROWSER']])
+  const messages = info.mock.calls.map(call => call.arguments[0])
+  assert.match(messages.shift(), /^\[auth\] authorize delivered elapsed_ms=\d+$/)
+  assert.deepEqual(messages, ['[auth] browser open skipped attempt=1 reason=MONKEYAI_OAUTH_NO_BROWSER'])
   assert.deepEqual(debug.mock.calls.map(call => call.arguments), [[`[auth] authorize url: ${f.authorizations[0].url}`]])
 })
 

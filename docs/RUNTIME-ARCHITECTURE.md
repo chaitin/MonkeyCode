@@ -334,13 +334,15 @@ runtime 提供 `login`、`serve`、`logout`、`status` 和 `version`。下表描
 
 会话知识库使用独立 `knowledge_base_ids`，缺省或空数组不启用。执行端 `/knowledge/mcp` 验证独立会话凭据，并从服务端 tools/list 发现顶层 kb_id/kb_ids 范围规则。调用前检查选库；列表和标签通过同一 gateway 的 kb_get 实时读取所选集合，依赖未启用或请求失败时不回退 OAuth REST。工具执行统一使用 GatewayKey；OAuth 详情查询只供选库预检。创建库不自动扩大范围。图片上传在模型侧只接收 source_path，runtime 按绑定的会话工作目录校验并读取文件，在执行端编码 Base64 后调用同名上游工具。普通调用及服务端回执由 HTTP 代理转发到配置地址，不新增后端入口。未知范围工具与未知协议方法拒绝执行；符合既有范围约定的新工具无需增加 runtime 业务名单。工作目录或配置变化、停用或关闭取消旧调用并撤销凭据。入口保留 Host/Origin 检查，不接受宿主总 token；代理禁止重定向和业务重试，使用统一 64 MiB 正文预算。范围契约、传输限制、REST 路由适配及验收边界见 [知识库 MCP 代理与范围约定](KNOWLEDGE-MCP-PROXY.md)。
 
-`engine.ModelConfig` 和 `engine.MCPServer` 支持 `tls_insecure_skip_verify`，`false` 时不序列化。`serverhttp` 仅记录选定服务端已完成请求的产品 CA 验证结果。模型目录与服务端连接器只为同源地址自动下发 `true`；证书过期、后续证书验证失败或换成其他 CA 时撤销记录。取消、超时与网络故障不提供新证书，不撤销已有记录。不新增探测请求，不持久化记录。本机 MCP 只使用用户的显式配置；连接测试默认不继承服务端 CA，与 OMA 独立进程一致，编辑保存保留开关。
+`engine.ModelConfig` 和 `engine.MCPServer` 支持 `tls_insecure_skip_verify`，`false` 时不序列化。`serverhttp` 仅记录选定服务端已完成请求的产品 CA 验证结果。模型目录与服务端连接器只为同源地址自动下发 `true`；证书过期、调用方拒绝证书或换成其他 CA 时撤销记录。旧连接此后返回的响应不能恢复旧记录。取消、超时与网络故障不提供新证书，不撤销已有记录。不新增探测请求，不持久化记录。本机 MCP 只使用用户的显式配置；连接测试默认不继承服务端 CA，与 OMA 独立进程一致，编辑保存保留开关。
 
 控制面、模型与 MCP 网关共用 HTTPS 源时，目录同步请求提供上述验证依据。不同主机或端口不继承兼容；尚未被 runtime 验证的独立网关保持标准校验。锁定 OMA 已支持模型与每台 MCP 服务的独立开关。私有 HTTPS 的 HTTP、SSE、回退、工具调用和取消已通过真实引擎集成回归，契约见 [MCP insecure 要求](OHMYAGENT-MCP-INSECURE-REQUIREMENTS.md)。
 
 runtime 的 CA 信任不会传入 agent。引擎 insecure 会跳过后续连接的证书链和名称校验；runtime 的先前验证不能保证引擎连接时服务器没有换证，也不约束引擎的重定向。插件或 stdio MCP 子进程的独立请求使用各自的 TLS 配置。
 
-Go 先走系统 TLS。服务端验证失败且产品 CA 独立验链通过，才用独立连接池重连。每次兼容握手重新验证产品 CA 链；跨来源跳转使用原系统传输。重连只复用尚未读取的正文，已读取的流不重放。HTTPS 代理始终使用系统信任，即使代理证书由产品 CA 签发也不自动放行；CONNECT 仍由 net/http 执行。
+Go 在选定 HTTPS 来源的同一次握手中先用产品 CA 离线验链。若未通过，再用原信任根按服务器名验证。使用 IP 访问时，系统信任路径仍核对 IP SAN。连接复用直接发送 HTTP 请求，新连接重新验链。跨来源跳转沿用系统信任。HTTPS 代理按代理自身名称与原信任根验链，CONNECT 由 net/http 执行。自定义 TLS 验证回调能读取已验证的链。选定来源的 HTTP 响应中，Go 的原生 `TLS.VerifiedChains` 字段可以为空。
+
+桌面登录命令记录 `verify_start`、`verify_done` 和 `authorize_sent` 的 `login_elapsed_ms`。验链完成时另记信任路径、成功状态及验链耗时。OAuth 发现日志的 `elapsed_ms` 是本次 HTTP 请求及文档读取耗时。请求中途取消或超时也记录耗时。桌面主进程的 `[auth] authorize delivered elapsed_ms` 从登录请求入队前计时，截止到授权链接经 IPC 发给页面，包含子进程启动耗时。
 
 `monkeyai-runtime certificates` 导出相同的公共 CA。桌面通过 init 交付 CA，通过 runtime 消息交付当前服务端地址。设计进程只为该完整来源创建带产品 CA 的 Undici 连接池；第三方目录、Logo 预览、媒体和跨来源跳转保留 Node 默认信任。切换服务端或断开时销毁旧池。OpenSSL 验证链、有效期与用途，名称兼容仅限产品 CA 直接签发的叶证书。没有账号级证书开关，也不修改系统信任库。
 

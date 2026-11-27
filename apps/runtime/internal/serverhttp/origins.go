@@ -1,23 +1,25 @@
-// [INPUT]: 依赖已完成的 HTTP 请求、产品 CA 验链结果与 HTTPS 地址。
+// [INPUT]: 依赖最近一次目标握手的验链结果、成功响应的对端证书与 HTTPS 地址。
 // [OUTPUT]: 提供 UsesProductCA，查询当前进程已验证的同源产品证书。
 // [POS]: 将 runtime 的证书验证结果用于引擎参数选择；不探测网络，不向引擎传递 CA。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package serverhttp
 
 import (
-	"crypto/tls"
-	"errors"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-type verifiedOrigins struct {
+type verifiedOrigin struct {
 	mu      sync.Mutex
-	expires map[string]time.Time
+	peers   []*x509.Certificate
+	expires time.Time
+	used    bool
 }
 
 // UsesProductCA 只查询当前传输已验证的 HTTPS 源；未访问、过期或其他 CA 均返回 false。
@@ -38,12 +40,10 @@ func UsesProductCA(address string) bool {
 	transport := scoped.server
 	transport.verified.mu.Lock()
 	defer transport.verified.mu.Unlock()
-	expires, ok := transport.verified.expires[origin]
-	if ok && transport.now().Before(expires) {
-		return true
+	if transport.verified.used && !transport.now().Before(transport.verified.expires) {
+		transport.verified.used = false
 	}
-	delete(transport.verified.expires, origin)
-	return false
+	return transport.verified.used
 }
 
 func httpsOrigin(target *url.URL) string {
@@ -64,39 +64,27 @@ func (transport *caHostnameTransport) now() time.Time {
 	return time.Now()
 }
 
-func (transport *caHostnameTransport) rememberCertificate(target *url.URL, response *http.Response, requestErr error) {
-	origin := httpsOrigin(target)
-	if origin == "" {
-		return
-	}
-	// 取消、超时与网络故障没有提供新证书，不能推翻已有验证。
-	if requestErr != nil {
-		var verification *tls.CertificateVerificationError
-		if !errors.As(requestErr, &verification) {
-			return
-		}
-	} else if response == nil || response.TLS == nil {
-		return
-	}
+// 每个传输只负责一个来源。握手失败或改用系统信任时清除旧证书。
+func (verified *verifiedOrigin) handshake(peers, chain []*x509.Certificate) {
 	var expires time.Time
-	if requestErr == nil && response != nil && response.TLS != nil {
-		if chains, err := verifyCAChain(transport.standard.TLSClientConfig, transport.roots, response.TLS.PeerCertificates); err == nil {
-			for _, certificate := range chains[0] {
-				if expires.IsZero() || certificate.NotAfter.Before(expires) {
-					expires = certificate.NotAfter
-				}
-			}
+	for _, certificate := range chain {
+		if expires.IsZero() || certificate.NotAfter.Before(expires) {
+			expires = certificate.NotAfter
 		}
 	}
-	transport.verified.mu.Lock()
-	defer transport.verified.mu.Unlock()
-	// 证书验证失败或换成其他 CA 时，撤销原地址的兼容依据。
-	if expires.IsZero() {
-		delete(transport.verified.expires, origin)
-		return
+	verified.mu.Lock()
+	defer verified.mu.Unlock()
+	if !slices.Equal(verified.peers, peers) {
+		verified.used = false
 	}
-	if transport.verified.expires == nil {
-		transport.verified.expires = make(map[string]time.Time)
+	verified.peers, verified.expires = peers, expires
+}
+
+// 只确认与最近一次验证相符的响应。旧连接的迟到响应不能恢复已撤销的记录。
+func (verified *verifiedOrigin) served(peers []*x509.Certificate) {
+	verified.mu.Lock()
+	defer verified.mu.Unlock()
+	if len(verified.peers) > 0 && slices.Equal(verified.peers, peers) {
+		verified.used = true
 	}
-	transport.verified.expires[origin] = expires
 }

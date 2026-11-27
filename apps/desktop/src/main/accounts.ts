@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统默认协议应用与唤起接口、窗口显隐策略、公开品牌读取函数与内置 CA 验证。
  * [OUTPUT]: 提供账号状态、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录失败文案。
- * [POS]: 串行协调宿主账号变更，记录登录链接交给系统的结果。已有密文但缺失密钥时拒绝初始化与迁移清理。通过回调通知 runtime，不反向导入运行时监督模块。
+ * [POS]: 串行协调宿主账号变更，记录向页面交付登录链接的耗时及系统唤起结果。已有密文但缺失密钥时拒绝初始化与迁移清理。通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes } from 'node:crypto'
@@ -507,10 +507,13 @@ let pendingLoginRequest: { requestId: string | undefined; sender: WebContents; f
 
 /** 排队前登记请求归属；链接回传与显式取消共用同一请求及主 frame 身份。 */
 async function runAccountLogin(event: IpcMainInvokeEvent, requestId: string | undefined, run: (superseded: () => boolean, onAuthorize?: (url: string) => void) => Promise<AuthStatus>): Promise<AuthStatus> {
+  const startedAt = performance.now()
   const owner = { requestId, sender: event.sender, frame: requestId ? captureMainFrame(event.sender) : undefined }
   pendingLoginRequest = owner
   const onAuthorize = requestId ? (url: string) => {
-    if (mainFrameAlive(owner.sender, owner.frame)) owner.sender.send('auth:authorize', { requestId, url })
+    if (!mainFrameAlive(owner.sender, owner.frame)) return
+    owner.sender.send('auth:authorize', { requestId, url })
+    console.info(`[auth] authorize delivered elapsed_ms=${Math.round(performance.now() - startedAt)}`)
   } : undefined
   try {
     return await accountOperation(superseded => run(superseded, onAuthorize))

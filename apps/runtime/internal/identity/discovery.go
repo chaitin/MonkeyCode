@@ -1,5 +1,5 @@
 // [INPUT]: 依赖所选 server 的 OAuth 元数据、同源 HTTP 客户端、登录取消信号与 netdiag 的失败归类与原文。
-// [OUTPUT]: 提供端点解析、传输重试、Desktop 权限交集及失败诊断字段，包含服务端声明的云电脑读写权限。
+// [OUTPUT]: 提供端点解析、逐次请求耗时、传输重试、Desktop 权限交集及失败诊断字段，包含服务端声明的云电脑读写权限。
 // [POS]: identity 的端点与权限发现边界；登录拒绝静默降级，续期与撤销保留约定端点回退。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -253,18 +253,21 @@ func discoverLoginEndpoints(ctx context.Context, serverURL string, log func(stri
 		if ctx.Err() != nil {
 			return Endpoints{}, causeOf(ctx)
 		}
+		start := time.Now()
 		result := discoverEndpoints(ctx, serverURL)
+		elapsed := time.Since(start).Milliseconds()
 		if ctx.Err() != nil {
+			log(fmt.Sprintf("oauth login discovery: attempt=%d status=%d interrupted=true elapsed_ms=%d", attempt, result.status, elapsed))
 			return Endpoints{}, causeOf(ctx)
 		}
 		if result.reason == "" {
-			log(fmt.Sprintf("oauth login discovery: attempt=%d status=%d requested_scope=%q", attempt, result.status, result.endpoints.Scope))
+			log(fmt.Sprintf("oauth login discovery: attempt=%d status=%d elapsed_ms=%d requested_scope=%q", attempt, result.status, elapsed, result.endpoints.Scope))
 			return result.endpoints, nil
 		}
 		retry := result.retryable && attempt < loginDiscoveryAttempts && result.retryAfter <= loginDiscoveryMaxDelay
 		// 传输失败带 class/target/resolver 与原文，响应失败带内容类型与长度；
 		// invalid_* 带服务端声明的字段值，直接指出配置错在哪。
-		log(fmt.Sprintf("oauth login discovery: attempt=%d status=%d reason=%s retry=%t%s%s%s", attempt, result.status, result.reason, retry, networkDetail(serverURL, result.class, resolver, result.detail), result.content, previewDetail(result.body)))
+		log(fmt.Sprintf("oauth login discovery: attempt=%d status=%d reason=%s retry=%t elapsed_ms=%d%s%s%s", attempt, result.status, result.reason, retry, elapsed, networkDetail(serverURL, result.class, resolver, result.detail), result.content, previewDetail(result.body)))
 		if result.reason == "certificate_untrusted" {
 			return Endpoints{}, &OAuthError{Code: result.reason, Message: "server certificate verification failed"}
 		}
