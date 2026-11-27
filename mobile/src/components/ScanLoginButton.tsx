@@ -224,7 +224,7 @@ export function ScanGuideSheet({
   const { width, height, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const pending = useRef<null | (() => void)>(null);
-  // 等原生弹层卸载后再拉起相机，避免与退场转场争用 presenter。
+  // 先等引导内容卸载；iOS 扫码模块会继续等 UIKit 的弹层退场完成。
   useEffect(
     () => () => {
       const start = pending.current;
