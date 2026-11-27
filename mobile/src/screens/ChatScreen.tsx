@@ -1762,6 +1762,18 @@ export function ChatScreen({
             sourceNativeID="chat-blur-source"
           />
         ) : null}
+        {/* 浮动按钮不参与输入区测高，否则淡出时列表底部会跟着少一行。 */}
+        <View pointerEvents="box-none" style={[styles.bottomControls, { bottom: composerClearance }]}>
+          <CollapseProcessesButton
+            onPress={collapseAndJump}
+            showScrollToBottom={awayFromBottom}
+            onScrollToBottom={() => {
+              scrollingByTouch.current = false;
+              stickToBottom.current = true;
+              scrollToBottom(true, 'back-to-bottom');
+            }}
+          />
+        </View>
         {/* The card owns its bottom-pinned morph; ancestors must follow layout immediately. */}
         <View
           testID="chat-composer-overlay"
@@ -1792,15 +1804,6 @@ export function ChatScreen({
             </View>
           ) : null}
 
-          <CollapseProcessesButton
-            onPress={collapseAndJump}
-            showScrollToBottom={awayFromBottom}
-            onScrollToBottom={() => {
-              scrollingByTouch.current = false;
-              stickToBottom.current = true;
-              scrollToBottom(true, 'back-to-bottom');
-            }}
-          />
           <View
             testID="chat-composer-dock"
             style={[
@@ -1931,6 +1934,7 @@ const makeStyles = (theme: Theme) =>
       bottom: 0,
       maxHeight: '72%',
     },
+    bottomControls: { position: 'absolute', left: 0, right: 0 },
     topJumpOverlay: {
       position: 'absolute',
       left: 0,
