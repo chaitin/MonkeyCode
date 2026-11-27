@@ -6,6 +6,7 @@
  * 发送按钮复用共享实心圆形，移除金属外圈，禁用态以较淡主色区分。
  * 磨砂灰输入框的草稿附件仅用略浅的实色底与输入区分开；无壁纸时四工具用平整炭黑，聊天阅读面不变。
  * 定时任务编辑弹窗每个字段只画一层边界；冰川蓝使用近白字段和浅灰外框。
+ * 冰川蓝登录卡片和账号分隔线使用淡边，Logo 和实心登录按钮不额外描边。
  * 底色页签、素材视图、水印分段和生成方式的选中浮起改由滑板承担，选中按钮本身保持透明；设置弹窗里的页签滑板用平面悬停色。
  * 冰川蓝普通与设计对话输入卡片同步首页的微白底色、4% 黑色细描边和柔和阴影，内层透明，不重复铺底；壁纸仍沿用专用承托样式。
  * [POS]: app 的命名主题覆盖层；工作区圆角仅用于外层面板，工作台内部内容沿用直角；在共享样式后加载，保留画布节点装饰。
@@ -1261,6 +1262,22 @@
 :root[data-theme='textured-gray'] main.app-viewport > form img{
   border-radius: 22px;
   box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] main.app-viewport > form{
+  --border: var(--workspace-divider);
+  --emboss-raise: inset 0 0 0 1px var(--border);
+  --emboss-raise-sm: none;
+  --emboss-well: var(--emboss-control);
+  --emboss-inset-sm: inset 0 0 0 1px rgb(0 0 0 / 0.07);
+}
+
+:root[data-theme='century-blue'] main.app-viewport > form input:focus-visible{
+  --emboss-inset-sm: inset 0 0 0 1px var(--ring);
+}
+
+:root[data-theme='century-blue'] main.app-viewport > form input[aria-invalid='true']{
+  --emboss-inset-sm: inset 0 0 0 1px var(--destructive);
 }
 
 /* 选中不要换成扁平描边。卡片继续凸起，输入槽继续下凹。 */
