@@ -29,7 +29,7 @@ import {
 } from "@/lib/billing"
 import { CONSOLE_ROUTES } from "@/lib/routes"
 
-type AccountMember = {
+export type AccountMember = {
   id: string
   name: string
   avatar_url?: string | null
@@ -47,8 +47,21 @@ type AccountDialogProps = {
   onChanged?: () => void
 }
 
-export function AccountDialog(props: AccountDialogProps) {
+export function AccountDialog(
+  props: AccountDialogProps | { previewMember: AccountMember; onClose: () => void }
+) {
   const { user } = useAuth()
+  if ("previewMember" in props) {
+    return (
+      <AccountDialogBody
+        key={props.previewMember.id}
+        userId={props.previewMember.id}
+        previewMember={props.previewMember}
+        onClose={props.onClose}
+        billing={false}
+      />
+    )
+  }
   return (
     <AccountDialogBody
       key={`${user?.id}:${user?.role}:${props.userId}`}
@@ -60,16 +73,18 @@ export function AccountDialog(props: AccountDialogProps) {
 
 function AccountDialogBody({
   billing,
+  previewMember,
   userId,
   onClose,
   onChanged,
-}: AccountDialogProps & { billing: boolean }) {
+}: AccountDialogProps & { billing: boolean; previewMember?: AccountMember }) {
   const { t, i18n } = useTranslation()
   const { showToast } = useAppToast()
   const displayCredits = (value: string | null | undefined) =>
     credits(value, i18n.language, 0, "floor")
   const [data, setData] = useState<AccountDetails | null>(null)
-  const [member, setMember] = useState<AccountMember | null>(null)
+  const [loadedMember, setMember] = useState<AccountMember | null>(null)
+  const member = previewMember ?? loadedMember
   const [loadFailed, setLoadFailed] = useState(false)
   const [pendingAction, setPendingAction] = useState<
     "adjust" | "wallet" | null
@@ -108,8 +123,8 @@ function AccountDialogBody({
     })
   }, [load, showToast])
   useEffect(() => {
-    loadAccount()
-  }, [loadAccount])
+    if (!previewMember) loadAccount()
+  }, [loadAccount, previewMember])
   const run = async (kind: "adjust" | "wallet") => {
     if (!billing || running.current) return
     running.current = true

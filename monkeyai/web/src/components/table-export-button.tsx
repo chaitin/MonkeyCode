@@ -16,13 +16,13 @@ import {
 
 export function TableExportButton<T>({
   path,
+  rows,
   name,
   columns,
 }: {
-  path: string
   name: string
   columns: readonly CsvColumn<T>[]
-}) {
+} & ({ path: string; rows?: never } | { rows: T[]; path?: never })) {
   const { t } = useTranslation()
   const { showToast } = useAppToast()
   const active = useRef<AbortController | null>(null)
@@ -35,9 +35,12 @@ export function TableExportButton<T>({
     active.current = controller
     setBusy(true)
     try {
-      const page = await api<ExportPage<T>>(tableExportPath(path), {
-        signal: controller.signal,
-      })
+      const page =
+        rows !== undefined
+          ? { items: rows }
+          : await api<ExportPage<T>>(tableExportPath(path), {
+              signal: controller.signal,
+            })
       if (controller.signal.aborted) return
       if (!page.items.length) {
         showToast({
