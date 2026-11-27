@@ -210,7 +210,7 @@ paths:
   /internal/kb/imports/images/upload:
     post:
       summary: anydoc 转换图片回调
-      description: 仅用于后端生成的签名回调URL；不使用管理员会话，不向浏览器提供。验证专用令牌及发起者当前写权限。只接受 PNG/JPEG/GIF/WebP/BMP/TIFF，单图32 MiB、2500万像素；path 只校验导入目录，存储键按内容摘要生成。令牌不得写入日志。
+      description: 仅用于后端生成的签名回调URL；不使用管理员会话，不向浏览器提供。验证专用令牌及发起者当前写权限。只接受 PNG/JPEG/GIF/WebP/BMP/TIFF，单图100 MiB、2500万像素；path 只校验导入目录，存储键按内容摘要生成。令牌不得写入日志。
       security: []
       parameters:
         - {name: token, in: query, required: true, schema: {type: string}}
@@ -6091,7 +6091,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/ResourceID'}]
     post:
       summary: 上传知识库正文图片
-      description: 需要管理员会话，仅允许上传系统知识库图片；个人知识库在管理端只读。 使用 multipart/form-data 的 file 字段上传一张图片，最多 32 MiB、2500 万像素，支持 PNG、JPEG、GIF、WebP、BMP、TIFF；按真实内容完整解码校验，拒绝 SVG。图片按知识库和内容摘要存入对象存储，不新增关联表。返回的 url 及 markdown 可写入文档正文，读取时仍检查当前权限。此操作不创建或修改文档。
+      description: 需要管理员会话，仅允许上传系统知识库图片；个人知识库在管理端只读。 使用 multipart/form-data 的 file 字段上传一张图片，最多 100 MiB、2500 万像素，支持 PNG、JPEG、GIF、WebP、BMP、TIFF；按真实内容完整解码校验，拒绝 SVG。图片按知识库和内容摘要存入对象存储，不新增关联表。返回的 url 及 markdown 可写入文档正文，读取时仍检查当前权限。此操作不创建或修改文档。
       requestBody:
         required: true
         content:
@@ -6113,7 +6113,7 @@ paths:
                   name: {type: string, description: 内容摘要加真实图片扩展名}
                   url: {type: string, description: 受权限保护的 /api/kb/<id>/assets/<name> 相对地址}
                   mime_type: {type: string, enum: [image/png, image/jpeg, image/gif, image/webp, image/bmp, image/tiff]}
-                  size_bytes: {type: integer, minimum: 1, maximum: 33554432}
+                  size_bytes: {type: integer, minimum: 1, maximum: 104857600}
                   markdown: {type: string, description: 可直接插入正文的 Markdown 图片语法}
         '400': {description: 无效图片、文件超限或 multipart 字段不合法}
         '401': {description: 未登录或凭证失效}
@@ -6288,7 +6288,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/ResourceID'}]
     post:
       summary: 上传待导入文件
-      description: 上传并处理原件，最多32 MiB。文本直接保存，JPEG/PNG 同步视觉解析后保存，Office/PDF 返回 pending；以预分配 document_id 作为 AnyDoc task_id，提交信号量限制进程内并发。上下文及等待队列不落表，客户端退出后不后台查询或入库。响应不含正文；原件保存后的下游失败返回 failed/error/import_context，retryable 表示上游暂时不可用或提交结果不确定，须复用原上下文重试。需要当前知识库写权限，图片必须提供 model_id。
+      description: 上传并处理原件，multipart 原件最多100 MiB，图片仍最多100 MiB、文本正文最多16 MiB。文本直接保存，JPEG/PNG 同步视觉解析后保存，Office/PDF 返回 pending；以预分配 document_id 作为 AnyDoc task_id，提交信号量限制进程内并发。上下文及等待队列不落表，客户端退出后不后台查询或入库。响应不含正文；原件保存后的下游失败返回 failed/error/import_context，retryable 表示上游暂时不可用或提交结果不确定，须复用原上下文重试。需要当前知识库写权限，图片必须提供 model_id。
       requestBody:
         required: true
         content:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -13,12 +14,16 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// Original document assets use document IDs; embedded images keep their content hashes.
+var originalAssetName = regexp.MustCompile(`^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.(txt|md|html|svg|csv|docx|xls|xlsx|pptx|pdf|jpg|png|bin)$`)
+
 // ServeAsset requires an authenticated browser or agent identity supplied by the caller.
 func (s *Service) ServeAsset(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, ok := identity.UserFromContext(ctx)
 	id, name := chi.URLParam(r, "id"), chi.URLParam(r, "name")
-	if !ok || !assetName.MatchString(name) || s.storage == nil {
+	original := originalAssetName.FindStringSubmatch(name)
+	if !ok || (!assetName.MatchString(name) && original == nil) || s.storage == nil {
 		resource.Fail(ctx, w, resource.NotFound)
 		return
 	}
@@ -40,6 +45,19 @@ func (s *Service) ServeAsset(w http.ResponseWriter, r *http.Request) {
 			resource.Fail(ctx, w, resource.NotFound)
 			return
 		}
+	}
+	if original != nil {
+		doc, err := s.documentInKB(ctx, id, original[1])
+		if err != nil {
+			resource.Fail(ctx, w, err)
+			return
+		}
+		if original[2] != originalDocumentExtension(doc) || doc.String("node_type") == "folder" {
+			resource.Fail(ctx, w, resource.NotFound)
+			return
+		}
+		s.writeOriginal(w, r, doc, true)
+		return
 	}
 	data, mime, err := s.readAsset(ctx, id, name)
 	if err != nil {
@@ -64,12 +82,12 @@ func (s *Service) readAsset(ctx context.Context, id, name string) ([]byte, strin
 		return nil, "", resource.NotFound
 	}
 	defer body.Close()
-	data, err := io.ReadAll(io.LimitReader(body, (32<<20)+1))
+	data, err := io.ReadAll(io.LimitReader(body, imageUploadLimit+1))
 	if err != nil {
 		return nil, "", err
 	}
 	mime := assetMIME(data)
-	if len(data) > 32<<20 || mime == "" || !strings.HasPrefix(name, strings.TrimPrefix(imageHash(data), "sha256:")+".") {
+	if len(data) > imageUploadLimit || mime == "" || !strings.HasPrefix(name, strings.TrimPrefix(imageHash(data), "sha256:")+".") {
 		return nil, "", &resource.Error{Status: 502, Code: "storage_corrupted", Message: "知识库图片读取失败"}
 	}
 	return data, mime, nil

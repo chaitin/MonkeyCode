@@ -20,7 +20,10 @@ test('retry after losing the first image upload response reuses its upload key',
 
 test('reject unsupported files and invalid image parameters before upload', async () => {
   assert.throws(() => validateKnowledgeFile({ name: 'old.DOC', size: 2 }), /importUnsupported/)
-  assert.throws(() => validateKnowledgeFile({ name: 'a.pdf', size: 33 * 1024 * 1024 }), /importSize/)
+  for (const name of ['a.pdf', 'a.png']) validateKnowledgeFile({ name, size: 100 * 1024 * 1024 })
+  assert.throws(() => validateKnowledgeFile({ name: 'a.pdf', size: 100 * 1024 * 1024 + 1 }), /importSize/)
+  assert.throws(() => validateKnowledgeFile({ name: 'a.png', size: 100 * 1024 * 1024 + 1 }), /importSize/)
+  assert.throws(() => validateKnowledgeFile({ name: 'a.txt', size: 16 * 1024 * 1024 + 1 }), /importSize/)
   await assert.rejects(importKnowledgeFile(item('a.png'), '/imports', async () => { throw Error('unexpected') }, signal(), () => {}), /imageModelRequired/)
 })
 for (const ext of ['txt', 'html', 'csv']) test(`${ext} is saved by upload without body roundtrip`, async () => {

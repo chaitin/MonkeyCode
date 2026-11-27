@@ -17,7 +17,7 @@ import time
 import urllib.parse
 import uuid
 
-LIMIT = 32 * 1024 * 1024
+LIMIT = 100 * 1024 * 1024
 FORMATS = {"txt", "md", "markdown", "html", "htm", "svg", "csv", "docx", "xls", "xlsx", "pptx", "pdf", "jpg", "jpeg", "png"}
 
 
@@ -59,8 +59,14 @@ class ImportClient:
     def upload(self, kb_id, path, parent_id=None, model_id=None, upload_key=None):
         # File bytes stream directly to the companion endpoint using the same Key.
         size = path.stat().st_size
-        if not path.is_file() or not 0 < size <= LIMIT or path.suffix[1:].lower() not in FORMATS:
-            raise ValueError(f"Unsupported format, empty file or file larger than 32 MiB: {path.name}")
+        extension = path.suffix[1:].lower()
+        limit = LIMIT
+        if extension in {"jpg", "jpeg", "png"}:
+            limit = LIMIT
+        elif extension in {"txt", "md", "markdown", "html", "htm", "svg", "csv"}:
+            limit = 16 * 1024 * 1024
+        if not path.is_file() or not 0 < size <= limit or path.suffix[1:].lower() not in FORMATS:
+            raise ValueError(f"Unsupported format, empty file or file larger than {limit // (1024 * 1024)} MiB: {path.name}")
         boundary = "monkeyai-" + uuid.uuid4().hex
         name = path.name
         if any(c in name for c in ['"', "\\", "\r", "\n"]):

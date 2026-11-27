@@ -1,5 +1,7 @@
 # 知识库 MCP 设计
 
+Agent 当前多格式接入契约及示例见 [Agent 接入说明](knowledge-base-agent-integration.md)。
+
 新增源码能力：JPEG/JPG/PNG 通过视觉 LLM 生成画面描述（含图中文字），支持按描述检索并返回知识库原图。图片格式过滤、检索结果原图引用及新增 `kb_get_document_image` 的方案见 [文件解析方案第 10 节](knowledge-base-file-parsing.md#10-jpegjpgpng-独立文档导入)。下文既有接口清单保留原有能力说明，新增工具与当前 schema 以代码和文件解析方案为准，真实客户端附图验收范围见该方案。
 
 ## 1. 入口与调用链
@@ -35,7 +37,7 @@
 
 | 接口 | 操作对象 | 功能与调用边界 |
 | --- | --- | --- |
-| `kb_list_documents` | doc：文档列表 | 分页读取元数据，不返回正文；支持关键词、学习状态和来源过滤，并校验知识库权限 |
+| `kb_list_documents` | doc：文档列表 | 分页读取文档元数据，不返回 `content` 字段；支持关键词、学习状态和来源过滤，并校验知识库权限 |
 | `kb_get_document` | doc：文档 | 默认读取元数据和 revision；include_content=true 兼容全文读取，长文档优先分段读取 |
 | `kb_read_document` | doc：文档正文 | 按 Unicode 字符分段读取，默认 4000、最多 16000 字符；续读必须提供首页 expected_revision，文件夹不可读取正文 |
 | `kb_create_folder` | doc：文件夹 | 要求正文读写权限；parent_id 必须为同库文件夹，省略、null 或空字符串表示根目录；返回节点元数据，不进入学习队列 |
@@ -82,14 +84,14 @@ REST 文档创建和更新接口（用户端 `/api/v1/kb/{id}/documents[/{docume
 | 请求 | HTTP JSON body 上限 |
 | --- | --- |
 | 默认（包括普通工具、初始化和工具目录） | 1 MiB |
-| `tools/call` → `kb_upload_image` | 44,804,780 字节：32 MiB 原图的 Base64 长度 + 64 KiB JSON 开销 |
+| `tools/call` → `kb_upload_image` | 139,875,672 字节：100 MiB 原图的 Base64 长度 + 64 KiB JSON 开销 |
 | `tools/call` → `kb_update` | 2,446,680 字节：1 MiB 图标的 Base64 长度 + 1 MiB 元数据开销 |
 
 知识库独立 MCP handler 先按图片上传上限限制读取，再按 method 和工具名检查实际请求大小。超过限制返回 HTTP 400 和 JSON-RPC error；图片格式、解码后大小和像素限制由知识库服务检查。
 
-现有 `POST /api/v1/kb/{id}/images/upload` 接受 multipart/form-data 的 `file` 字段，由客户端读取和上传图片字节，最大 32 MiB。它需要 Agent 登录凭证；只有 MCP Key 的客户端不能直接调用，且纯模型客户端未必具有本地文件读取/上传能力。该通道不等于已实现 MCP 文件引用上传。
+现有 `POST /api/v1/kb/{id}/images/upload` 接受 multipart/form-data 的 `file` 字段，由客户端读取和上传图片字节，最大 100 MiB。它需要 Agent 登录凭证；只有 MCP Key 的客户端不能直接调用，且纯模型客户端未必具有本地文件读取/上传能力。该通道不等于已实现 MCP 文件引用上传。
 
-Base64 原图 32 MiB 编码后约 42.7 MiB，模型输出、客户端和代理可能远早于服务端限制失败。图标更新的 avatar_base64 同样仅适用于程序化注入。此次未新增任意 URL 下载或本地路径读取，以免暴露 SSRF 或服务端文件读取能力。统一的受限上传会话/文件引用需要结合实际 Agent 的文件访问与凭证通道另行实现。
+Base64 原图 100 MiB 编码后约 133.3 MiB，模型输出、客户端和代理可能远早于服务端限制失败。图标更新的 avatar_base64 同样仅适用于程序化注入。此次未新增任意 URL 下载或本地路径读取，以免暴露 SSRF 或服务端文件读取能力。统一的受限上传会话/文件引用需要结合实际 Agent 的文件访问与凭证通道另行实现。
 
 
 程序化客户端上传后可将返回的 Markdown 写入正文；详情见 [知识库图片上传](knowledge-base-image-upload.md)。客户端和反向代理仍需允许对应请求大小及执行时间。

@@ -111,28 +111,41 @@ func (s *Service) importAccessTx(ctx context.Context, tx pgx.Tx, c importContext
 	return resource.RequireEditable(ctx, tx, "kb", c.KB)
 }
 func readImportMultipart(w http.ResponseWriter, r *http.Request) (string, []byte, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, importFileLimit+(64<<10))
+	return readImportMultipartLimit(w, r, importFileLimit)
+}
+
+func readImportMultipartLimit(w http.ResponseWriter, r *http.Request, limit int64) (string, []byte, error) {
+	if r.ContentLength > limit+(64<<10) {
+		return "", nil, resource.Invalid("文件上传请求超过大小限制")
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(64<<10))
 	e := r.ParseMultipartForm(1 << 20)
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
 	}
 	if e != nil || r.MultipartForm == nil {
-		return "", nil, resource.Invalid("请上传不超过 32 MiB 的文件")
+		return "", nil, resource.Invalid("请上传不超过 100 MiB 的文件")
 	}
 	files := r.MultipartForm.File["file"]
 	if len(files) != 1 || len(r.MultipartForm.File) != 1 {
 		return "", nil, resource.Invalid("请上传一个 file 文件")
+	}
+	if files[0].Size <= 0 || files[0].Size > limit {
+		return "", nil, resource.Invalid("文件大小无效")
 	}
 	f, e := files[0].Open()
 	if e != nil {
 		return "", nil, e
 	}
 	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, importFileLimit+1))
+	// Multipart parsing measured the actual bytes and spilled large files to disk.
+	// Allocate exactly once instead of growing a 100 MiB ReadAll buffer.
+	b := make([]byte, int(files[0].Size))
+	_, e = io.ReadFull(f, b)
 	if e != nil {
 		return "", nil, e
 	}
-	if len(b) == 0 || len(b) > importFileLimit {
+	if len(b) == 0 || int64(len(b)) > limit {
 		return "", nil, resource.Invalid("文件大小无效")
 	}
 	return path.Base(strings.ReplaceAll(files[0].Filename, "\\", "/")), b, nil
@@ -164,6 +177,12 @@ func (s *Service) handleFileImport(w http.ResponseWriter, r *http.Request, admin
 		return
 	}
 	if op == "upload" && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		release, err := acquireImportSlot(ctx, fileUploads)
+		if err != nil {
+			e = err
+			return
+		}
+		defer release()
 		var name string
 		var data []byte
 		name, data, e = readImportMultipart(w, r)
@@ -441,6 +460,11 @@ func (s *Service) serveOriginal(w http.ResponseWriter, r *http.Request, admin bo
 		resource.Fail(ctx, w, e)
 		return
 	}
+	s.writeOriginal(w, r, doc, r.URL.Query().Get("preview") == "true")
+}
+
+func (s *Service) writeOriginal(w http.ResponseWriter, r *http.Request, doc resource.Object, preview bool) {
+	ctx := r.Context()
 	storage, ok := s.storage.(ImportStorage)
 	if !ok || doc.String("storage_key") == "" {
 		resource.Fail(ctx, w, resource.NotFound)
@@ -458,7 +482,7 @@ func (s *Service) serveOriginal(w http.ResponseWriter, r *http.Request, admin bo
 		kind = "application/octet-stream"
 	}
 	disposition := "attachment"
-	if r.URL.Query().Get("preview") == "true" && (doc.String("file_type") == "pdf" || imageFileType(doc.String("file_type"))) {
+	if preview && (doc.String("file_type") == "pdf" || imageFileType(doc.String("file_type"))) {
 		disposition = "inline"
 		kind = map[string]string{"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png"}[doc.String("file_type")]
 	}

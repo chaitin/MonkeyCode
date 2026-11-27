@@ -11,7 +11,7 @@ func MCPTools() []resource.Object {
 		editMCPTool(), readMCPDocumentTool(),
 		{
 			"name":        "kb_upload_image",
-			"description": "图片上传需求优先使用 REST POST /api/v1/kb/{id}/images/upload，以 multipart/form-data 的 file 字段由客户端直接上传文件。不要让大模型通过 tool calling 生成、复制或传递图片 Base64 来调用本工具。REST 需要 Agent 登录凭证，MCP Key 不能替代；缺少上传能力或登录凭证时，应提示使用客户端上传入口，不要回退为模型生成 Base64。本工具仅保留给可在模型上下文之外读取文件并程序化注入 Base64 的客户端。要求知识库启用且调用者有正文读写权限。data_base64 为标准 Base64（无 data URL 前缀），原图最多 32 MiB、2500 万像素，支持 PNG/JPEG/GIF/WebP。返回 name、url、mime_type、size_bytes、markdown；将 markdown 写入文档正文后通过文档工具保存，上传本身不修改文档。",
+			"description": "图片上传需求优先使用 REST POST /api/v1/kb/{id}/images/upload，以 multipart/form-data 的 file 字段由客户端直接上传文件。不要让大模型通过 tool calling 生成、复制或传递图片 Base64 来调用本工具。REST 需要 Agent 登录凭证，MCP Key 不能替代；缺少上传能力或登录凭证时，应提示使用客户端上传入口，不要回退为模型生成 Base64。本工具仅保留给可在模型上下文之外读取文件并程序化注入 Base64 的客户端。要求知识库启用且调用者有正文读写权限。data_base64 为标准 Base64（无 data URL 前缀），原图最多 100 MiB、2500 万像素，支持 PNG/JPEG/GIF/WebP。返回 name、url、mime_type、size_bytes、markdown；将 markdown 写入文档正文后通过文档工具保存，上传本身不修改文档。",
 			"inputSchema": resource.Object{
 				"type": "object",
 				"properties": resource.Object{
@@ -68,7 +68,7 @@ func MCPTools() []resource.Object {
 		},
 		{
 			"name":        "kb_get_document",
-			"description": "读取文档元数据和 revision；include_content=true 返回完整正文（兼容接口），长文档优先使用 kb_read_document 分段读取；无权文档返回 kb_not_found",
+			"description": "读取文档元数据和 revision；include_content=true 对可编辑格式和未知类型返回已保存正文；已知不可编辑格式 content 固定为空字符串，通过 url 读取原件，长文档优先使用 kb_read_document 分段读取；无权文档返回 kb_not_found",
 			"inputSchema": resource.Object{
 				"type": "object",
 				"properties": resource.Object{
@@ -119,7 +119,7 @@ func MCPTools() []resource.Object {
 		},
 		{
 			"name":        "kb_search",
-			"description": "在可访问知识库中检索；绑定可用向量模型的知识库自动执行 lexical+vector 混合检索，否则仅执行 lexical。查找图片时传 file_types=[jpg,png]，query 使用具体画面对象或场景，如狗、草地；按画面描述判断匹配，不能把图片内文字提到狗等同于画面有狗。图片命中返回 image 元数据，用 kb_get_document_image 获取原图并在客户端展示，不能生成新图替代。top_k 仅为相关候选，不是全库完整清单。",
+			"description": "在可访问知识库中检索；绑定可用向量模型的知识库自动执行 lexical+vector 混合检索，否则仅执行 lexical。查找图片时传 file_types=[jpg,png]，query 使用具体画面对象或场景，如狗、草地；检索 content 返回命中的正文分片（包括不可编辑格式），并返回原件 url；结合画面描述和原图判断匹配，不能把图片内文字提到狗等同于画面有狗。图片命中返回 image 元数据，用 kb_get_document_image 获取原图并在客户端展示，不能生成新图替代。top_k 仅为相关候选，不是全库完整清单。",
 			"inputSchema": resource.Object{
 				"type": "object",
 				"properties": resource.Object{
@@ -264,7 +264,7 @@ func editMCPTool() resource.Object {
 }
 
 func readMCPDocumentTool() resource.Object {
-	return resource.Object{"name": "kb_read_document", "description": "按 Unicode 字符偏移分段读取原始正文，适合长文档编辑。返回 content、document（含 revision）、next_offset、has_more 和 total_characters。首次从 offset=0 读取；后续使用 next_offset 并提供首页 revision 作为 expected_revision，冲突时从头重新读取。索引分块不是原始正文，不应拿来整体覆盖文档。文件夹没有正文，不能读取。",
+	return resource.Object{"name": "kb_read_document", "description": "已知不可编辑格式返回空字符串 content、document 元数据和原件 url。可编辑格式和未知类型按 Unicode 字符偏移分段读取原始正文，适合长文档编辑。返回 content、document（含 revision）、next_offset、has_more 和 total_characters。首次从 offset=0 读取；后续使用 next_offset 并提供首页 revision 作为 expected_revision，冲突时从头重新读取。索引分块不是原始正文，不应拿来整体覆盖文档。文件夹没有正文，不能读取。",
 		"inputSchema": mcpObjectSchema(resource.Object{
 			"kb_id": mcpIDSchema(), "document_id": mcpIDSchema(),
 			"offset":            resource.Object{"type": "integer", "minimum": 0, "default": 0},

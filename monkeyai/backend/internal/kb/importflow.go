@@ -13,6 +13,9 @@ import (
 
 // These limits are shared by all knowledge-base services in this process.
 // AnyDoc's own parser limit governs asynchronous work after create returns.
+// Bound the full original buffer across both REST and MCP multipart uploads.
+var fileUploads = make(chan struct{}, 1)
+
 var anydocSubmissions = make(chan struct{}, 2)
 var imageSubmissions = make(chan struct{}, 2)
 

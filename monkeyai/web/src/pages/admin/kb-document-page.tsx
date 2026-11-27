@@ -144,7 +144,7 @@ function DocumentEditorPage({
         )
       )
         throw new LocalizedError("pages.knowledgeBases.imageUploadInvalid", t("pages.knowledgeBases.imageUploadInvalid"))
-      if (!file.size || file.size > 32 * 1024 * 1024)
+      if (!file.size || file.size > 100 * 1024 * 1024)
         throw new LocalizedError("pages.knowledgeBases.imageUploadTooLarge", t("pages.knowledgeBases.imageUploadTooLarge"))
       const form = new FormData()
       form.append("file", file)

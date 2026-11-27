@@ -1,7 +1,6 @@
 package kb
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -13,13 +12,14 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
 )
 
-const importFileLimit = 32 << 20
+const importFileLimit = 100 << 20
 const importContentLimit = 16 << 20
 
 type ImportStorage interface {
@@ -120,7 +120,16 @@ func (s *Service) anydocRequest(ctx context.Context, method, endpoint, contentTy
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	client := http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	timeout := 2 * time.Minute
+	if file, ok := body.(*os.File); ok {
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		req.ContentLength = info.Size()
+		timeout = 15 * time.Minute
+	}
+	client := http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, e := client.Do(req)
 	if e != nil {
 		return &resource.Error{Status: 503, Code: "anydoc_request_uncertain", Message: "anydoc 请求结果不确定，请使用相同上下文重试"}
@@ -184,8 +193,12 @@ func (s *Service) submitAnyDoc(ctx context.Context, c importContext, uploader an
 		return err
 	}
 	defer original.Close()
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
+	body, err := os.CreateTemp("", "kb-anydoc-*")
+	if err != nil {
+		return err
+	}
+	defer func() { body.Close(); os.Remove(body.Name()) }()
+	writer := multipart.NewWriter(body)
 	if err = writer.WriteField("task_id", c.Task); err != nil {
 		return err
 	}
@@ -211,7 +224,10 @@ func (s *Service) submitAnyDoc(ctx context.Context, c importContext, uploader an
 		return err
 	}
 
-	err = s.anydocRequest(ctx, http.MethodPost, "/api/slim/task/create", writer.FormDataContentType(), &body, &task)
+	if _, err = body.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	err = s.anydocRequest(ctx, http.MethodPost, "/api/slim/task/create", writer.FormDataContentType(), body, &task)
 	if err != nil {
 		return err
 	}

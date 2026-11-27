@@ -2129,7 +2129,7 @@ export const frFR = {
       imageUploading: "Téléversement de l’image…",
       imageUploadInvalid:
         "Seules les images PNG, JPEG, GIF et WebP sont acceptées",
-      imageUploadTooLarge: "L’image ne doit pas être vide ni dépasser 32 MiB",
+      imageUploadTooLarge: "L’image ne doit pas être vide ni dépasser 100 MiB",
       editorSaving: "Enregistrement automatique",
       editorClean: "Enregistré",
 
@@ -2188,9 +2188,9 @@ export const frFR = {
       imageModelHint: "Required for images only. Describes the scene and reads visible text. Model usage is billed; retrying a failed parse may incur another charge.",
       imageModelUnavailable: "No vision model available. Other file types can still be imported.",
       imageModelRequired: "Choose an image description model.",
-      importDescription: "Supports TXT, Markdown, HTML, SVG, CSV, Office, PDF and JPEG/JPG/PNG, up to 32 MiB per file. Images use a vision LLM for descriptions and visible text. Image and Office/PDF derived content is read-only. Leaving the page discards unfinished imports.",
+      importDescription: "Supports TXT, Markdown, HTML, SVG, CSV, Office, PDF and JPEG/JPG/PNG, up to 100 MiB (PDF/Office), 100 MiB (JPEG/PNG), 16 MiB (TXT/Markdown/HTML/SVG/CSV) per file. Images use a vision LLM for descriptions and visible text. Image and Office/PDF derived content is read-only. Leaving the page discards unfinished imports.",
       importUnsupported: "DOC et PPT ne sont pas pris en charge.",
-      importSize: "Choisissez un fichier non vide de 32 Mio maximum.",
+      importSize: "Choisissez un fichier non vide de 100 Mio (PDF/Office), 100 Mio (JPEG/PNG), 16 Mio (texte) maximum.",
       importInvalidResult: "Résultat de conversion invalide.",
       importTimeout: "Délai de conversion dépassé. Importez à nouveau le fichier.",
       importFailed: "Échec de la conversion.",
