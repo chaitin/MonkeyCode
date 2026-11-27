@@ -67,11 +67,18 @@ beforeEach(async () => {
   setLocale('zh-CN');
 });
 
+let mounted: ReactTestRenderer.ReactTestRenderer | undefined;
+afterEach(async () => {
+  await ReactTestRenderer.act(async () => mounted?.unmount());
+  mounted = undefined;
+});
+
 async function renderPage() {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(<LanguageSettings />);
   });
+  mounted = tree;
   return tree;
 }
 
@@ -139,8 +146,10 @@ describe('语言设置页', () => {
     const tree = await renderPage();
     await press(tree, 'settings-locale-ja-JP');
     await settle();
-    resetUIForTests();
-    await loadUI();
+    await ReactTestRenderer.act(async () => {
+      resetUIForTests();
+      await loadUI();
+    });
     expect(uiSnapshot().locale).toBe('ja-JP');
   });
 

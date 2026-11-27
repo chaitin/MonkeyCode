@@ -28,9 +28,9 @@ import type { ChatMessage, DeviceFileRef } from '../types';
  * 用户气泡底色的固定透明度。
  *
  * 无论是否设置自定义对话背景、是否开启 Markdown，都固定使用
- * 主题主色的 70% 不透明版本；只降底色、不降整块，文字固定白色。
+ * 浅色模式使用 90% 不透明度；只调底色，不影响文字和附件。
  */
-export const USER_BUBBLE_BACKDROP_ALPHA = 0.7;
+export const USER_BUBBLE_BACKDROP_ALPHA = 0.9;
 
 export interface UserMessageProps {
   message: ChatMessage;
@@ -117,18 +117,17 @@ function UserMessageContent({
   const showIdentity = Boolean(name || avatarUri);
 
   /*
-    气泡底色固定为主题主色的 70% 不透明版本，不再跟随自定义背景或
+    气泡底色按明暗模式取值，不再跟随自定义背景或
     Markdown 设置切换；只降底色，正文和附件保持实心。
-    主色本身偏亮时直接铺 70% 会发白，先混入 45% 黑再降透明度。
   */
   const bubbleBackdrop = useMemo(
     () => ({
       backgroundColor: withAlpha(
-        mix(theme.color.primary, '#000000', 0.45),
-        USER_BUBBLE_BACKDROP_ALPHA,
+        theme.mode === 'dark' ? mix(theme.color.primary, '#000000', 0.7) : theme.color.primary,
+        theme.mode === 'dark' ? 0.8 : USER_BUBBLE_BACKDROP_ALPHA,
       ),
     }),
-    [theme.color.primary],
+    [theme.mode, theme.color.primary],
   );
 
   return (
@@ -242,7 +241,7 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.textFaint,
     },
     /*
-      气泡底色固定为主题主色的 70% 不透明版本（bubbleBackdrop），
+      气泡底色由 bubbleBackdrop 按明暗模式提供，
       不再依赖是否设置对话背景或 Markdown 模式。
 
       右下角收窄到 5：气泡贴右边缘，收一个角才不会和屏幕边界糊成一片。

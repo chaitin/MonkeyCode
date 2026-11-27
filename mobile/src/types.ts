@@ -182,6 +182,8 @@ export type MessagePart =
 
 export interface ChatMessage {
   id: string;
+  /** 服务端轮次 id；交付回执按轮次归属到该轮最后一条助手消息。 */
+  turnId?: string;
   role: MessageRole;
   /** 毫秒时间戳 */
   at: number;
@@ -203,6 +205,7 @@ export interface ChatMessage {
 
 /** 工具调用详情，按 toolCallId 索引；与 ChatMessage 分开存放。 */
 export interface ToolCallDetail {
+  deferredDetail?: boolean;
   id: string;
   name: string;
   title: string;

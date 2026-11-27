@@ -148,6 +148,9 @@ class CrashLogsModule(private val context: ReactApplicationContext) : ReactConte
   }
 }
 
+// 独立组件名避免系统分享面板将 crashlogs 的 URI 交给更新包的 provider。
+class CrashLogFileProvider : FileProvider()
+
 class CrashLogsPackage : ReactPackage {
   override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> = listOf(CrashLogsModule(context))
   override fun createViewManagers(context: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()

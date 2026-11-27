@@ -1,5 +1,11 @@
 /** 共用导航 API；鸿蒙由 Metro harmony.alias 切到适配包。 */
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, {
+  useContext,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { NativeModules, Platform, StyleSheet, View } from 'react-native';
 import {
   NavigationContainer,
@@ -42,8 +48,11 @@ function SceneEffects({
   children: React.ReactNode;
 }) {
   const focused = useIsFocused();
+  const parentEffects = useContext(HeaderEffectsContext);
   return (
-    <HeaderEffectsContext.Provider value={focused && !transitioning}>
+    <HeaderEffectsContext.Provider
+      value={parentEffects && focused && !transitioning}
+    >
       {children}
     </HeaderEffectsContext.Provider>
   );
@@ -210,13 +219,16 @@ function LegacyRouteNavigator({
                     */
                     presentation: 'formSheet' as const,
                     sheetAllowedDetents:
-                      sheetKind(screenRoute.params as Route) === 'workspace-preview'
+                      sheetKind(screenRoute.params as Route) ===
+                      'workspace-preview'
                         ? [1]
                         : sheetKind(screenRoute.params as Route) === 'webauth'
                         ? [0.92]
                         : ('fitToContents' as const),
                     sheetExpandsWhenScrolledToEdge: false,
-                    sheetGrabberVisible: sheetKind(screenRoute.params as Route) !== 'workspace-download',
+                    sheetGrabberVisible:
+                      sheetKind(screenRoute.params as Route) !==
+                      'workspace-download',
                     /*
                       更新提示不能点空白或下滑关掉：下载进度和「安装新版本」
                       都在这个弹层里。iOS 侧 gestureEnabled=false 会同步把

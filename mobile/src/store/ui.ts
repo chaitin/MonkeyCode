@@ -18,6 +18,7 @@ import {
   type DisplayScale,
 } from '../ui/scale';
 import type { ThemeMode } from '../ui/ThemeProvider';
+import { isDevBuild } from '../lib/android-device-info';
 
 /** 存储键。改键名等于让所有用户回到默认值，不要随手改。 */
 export const UI_KEYS = {
@@ -88,9 +89,34 @@ export const UI_KEYS = {
    * 与其它偏好同一条读写路径，i18n 模块不另开存储。
    */
   locale: 'ui.locale',
+  chatDebug: 'ui.chatDebug',
 } as const;
 
+export const CHAT_DEBUG_DEFAULTS = {
+  visible: false, geometry: true, lifecycle: true, interaction: true,
+  history: true, logging: false, countToast: false, disableVirtualScroll: false,
+  disableAndroidBlur: false,
+};
+export type ChatDebugKey = keyof typeof CHAT_DEBUG_DEFAULTS;
+function readChatDebug(raw: string | null | undefined) {
+  const parsed = parseCollapsed(raw);
+  // 未存过时按构建类型决定：开发包默认展开入口，正式包隐藏。
+  const flags = { ...CHAT_DEBUG_DEFAULTS, visible: isDevBuild() };
+  for (const key of Object.keys(flags) as ChatDebugKey[]) {
+    if (typeof parsed[key] === 'boolean') flags[key] = parsed[key];
+  }
+  return flags;
+}
+
+export function setChatDebug(key: ChatDebugKey, value: boolean) {
+  const chatDebug = { ...state.chatDebug, [key]: value };
+  state = { ...state, chatDebug };
+  persist(UI_KEYS.chatDebug, JSON.stringify(chatDebug));
+  emit();
+}
+
 export interface UIState {
+  chatDebug: typeof CHAT_DEBUG_DEFAULTS;
   themeMode: ThemeMode;
   accent: AccentName;
   chatBackground: string | null;
@@ -145,6 +171,7 @@ function normalizeBackgroundOpacity(value: number): number {
 }
 
 const DEFAULT_STATE: UIState = {
+  chatDebug: CHAT_DEBUG_DEFAULTS,
   themeMode: 'follow',
   accent: DEFAULT_ACCENT,
   chatBackground: null,
@@ -229,12 +256,14 @@ export function loadUI(): Promise<void> {
         UI_KEYS.userMarkdown,
         UI_KEYS.chatAlignTop,
         UI_KEYS.messageAnchorBubble,
+        UI_KEYS.chatDebug,
       ]);
       const storedMotionReduced = map[UI_KEYS.motionReduced];
       const storedMotionReducedUserSet =
         map[UI_KEYS.motionReducedUserSet];
       state = {
         themeMode: asThemeMode(map[UI_KEYS.themeMode] ?? null),
+        chatDebug: readChatDebug(map[UI_KEYS.chatDebug]),
         accent: asAccent(map[UI_KEYS.accent] ?? null),
         chatBackground: resolvePrivateImageUri(
           map[UI_KEYS.chatBackground] || null,

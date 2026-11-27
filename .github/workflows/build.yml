@@ -1,4 +1,4 @@
-# [INPUT]: main/tag 源码与手动触发、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
+# [INPUT]: main/tag 源码与手动触发（可覆盖 npm/rustup/cargo 镜像）、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
 # [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙 tag 自动构建；手动勾选 build-ohos 时只出鸿蒙包）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单。
 # [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 只在 tag 自动跑，手动触发时勾选即只跑鸿蒙。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -20,6 +20,19 @@ on:
         description: '只运行鸿蒙 HAP 构建（跳过 Android / iOS / 桌面）'
         type: boolean
         default: false
+      # 镜像只在手动触发时生效；push/tag 没有 inputs，回落到下面 workflow 级 env 的默认值。
+      npm-registry:
+        description: 'npm/pnpm 镜像源；例：https://repo.huaweicloud.com/repository/npm/'
+        type: string
+        default: 'https://mirrors.cloud.tencent.com/npm/'
+      rustup-mirror:
+        description: 'rustup 镜像根（其下需有 dist/ 与 rustup/，末尾不带斜杠）；例：https://mirrors.tuna.tsinghua.edu.cn/rustup'
+        type: string
+        default: 'https://mirror.sjtu.edu.cn/rust-static'
+      cargo-registry:
+        description: 'Cargo 索引（Git 地址，或带 sparse+ 前缀的稀疏索引）；例：sparse+https://rsproxy.cn/index/'
+        type: string
+        default: 'sparse+https://mirror.nyist.edu.cn/crates.io-index/'
 
 permissions:
   contents: read
@@ -34,18 +47,24 @@ concurrency:
 env:
   GOPROXY: https://goproxy.cn,direct
   GOSUMDB: sum.golang.google.cn
-  PNPM_CONFIG_REGISTRY: https://mirrors.cloud.tencent.com/npm/
-  NPM_CONFIG_REGISTRY: https://mirrors.cloud.tencent.com/npm/
+  # 手动触发时用上面三个 input 覆盖；push/tag 取默认值。两套 npm 变量都要给：
+  # pnpm 11 起只认 pnpm_config_/PNPM_CONFIG_，NPM_CONFIG_REGISTRY 留给 npm CLI。
+  PNPM_CONFIG_REGISTRY: ${{ inputs.npm-registry || 'https://mirrors.cloud.tencent.com/npm/' }}
+  NPM_CONFIG_REGISTRY: ${{ inputs.npm-registry || 'https://mirrors.cloud.tencent.com/npm/' }}
   # Linux 桌面包要下载官方 Node 归档（scripts/node-runtime.mjs）。nodejs.org 在容器里
   # 经常超时，改走华为云镜像；脚本仍按锁里的 sha256 校验，镜像不通会自动回落官网。
   MONKEYAI_NODE_DIST_MIRROR: https://mirrors.huaweicloud.com/nodejs/
   # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。整条流水线的所有 job 都可能装
   # Rust（桌面端 office 预览服务、Win7 的 ripgrep 与 xwin、鸿蒙的 vectorizer），所以放在
   # workflow 级而不是 desktop job 里。
-  # DIST_SERVER 下取 dist/，UPDATE_ROOT 下取 rustup 安装程序。
+  # DIST_SERVER 下取 dist/，UPDATE_ROOT 下取 rustup 安装程序。手动触发只填 dist 根，
+  # update root 按惯例拼成 <镜像根>/rustup；官方源与 rsproxy 同样满足这个布局。
   # 与 .github/ci-image 两个 Dockerfile 保持同一套源。
-  RUSTUP_DIST_SERVER: https://mirrors.cernet.edu.cn/rustup
-  RUSTUP_UPDATE_ROOT: https://mirrors.cernet.edu.cn/rustup/rustup
+  RUSTUP_DIST_SERVER: ${{ inputs.rustup-mirror || 'https://mirror.sjtu.edu.cn/rust-static' }}
+  RUSTUP_UPDATE_ROOT: ${{ inputs.rustup-mirror && format('{0}/rustup', inputs.rustup-mirror) || 'https://mirror.sjtu.edu.cn/rust-static/rustup' }}
+  # Cargo 的 [source] 表不认环境变量：setup-cargo-mirror.sh 把它写进 config.toml，
+  # Win7 的独立 CARGO_HOME 由 prepare-win7-rust.mjs 读同一个变量。
+  CI_CARGO_REGISTRY: ${{ inputs.cargo-registry || 'sparse+https://mirror.nyist.edu.cn/crates.io-index/' }}
 
 jobs:
   android:
@@ -90,7 +109,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -254,7 +273,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -484,7 +503,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -627,7 +646,7 @@ jobs:
         shell: bash
     env: &desktop_env
       GOMODCACHE: ${{ format('{0}/../.go-mod-cache', github.workspace) }}
-      CI_CARGO_CACHE: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home-cernet', github.workspace) || '' }}
+      CI_CARGO_CACHE: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home-nyist', github.workspace) || '' }}
       # 三个平台统一显式指定 store，不依赖各自的家目录默认值：Linux 跑在容器里、
       # Windows 的 %LOCALAPPDATA% 不跨 job 保留，macOS 的 ~/Library/pnpm/store 实测
       # 也没有复用。放在 workspace 上一级的持久盘，checkout 的 git clean 只清仓库目录。
@@ -665,7 +684,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 

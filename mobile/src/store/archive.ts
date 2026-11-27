@@ -17,6 +17,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createLogger } from '../lib/log';
 import { logEvent } from '../log';
 import type { ChatMessage, SessionSummary, ToolCallDetail } from '../types';
+import type { SessionDelivery } from '@monkeyai/protocol';
 
 const log = createLogger('archive');
 
@@ -84,6 +85,8 @@ interface Envelope<T> {
 interface ChatArchive {
   messages: ChatMessage[];
   toolCalls: Record<string, ToolCallDetail>;
+  /** 交付事实；与实时通知同一份形状，重进会话后仍能显示回执卡片。 */
+  deliveries?: SessionDelivery[];
   /** 缓存末尾在服务端的游标；下次打开从这里往后拉增量 */
   newerCursor: string | null;
   /** 更早一页的游标；预渲染后用户能立刻上翻，不必等网络 */
@@ -101,6 +104,8 @@ interface ChatArchive {
 export interface ChatCursors {
   newerCursor: string | null;
   olderCursor: string | null;
+  /** 交付回执；缺省不写，读回来是 undefined */
+  deliveries?: SessionDelivery[];
   /** 最近一轮结束时刻；缺省不写，读回来是 undefined */
   completedAt?: number;
 }
@@ -276,6 +281,7 @@ export async function loadChat(
     const data = envelope.data;
     return {
       messages: data.messages,
+      ...(Array.isArray(data.deliveries) ? { deliveries: data.deliveries } : {}),
       toolCalls:
         data.toolCalls && typeof data.toolCalls === 'object'
           ? data.toolCalls
@@ -310,6 +316,7 @@ export async function saveChat(
   options?: { expectedSavedAt: number | null; canWrite(): boolean },
 ): Promise<void> {
   if (!scope || !sessionId) return;
+  const deliveries = cursors.deliveries;
   return serialize(scope, async () => {
     if (options && !options.canWrite()) return;
     const key = chatKey(scope, sessionId);
@@ -327,7 +334,11 @@ export async function saveChat(
       chatKey(scope, sessionId),
       {
         messages,
-        toolCalls,
+        toolCalls: Object.fromEntries(Object.entries(toolCalls).map(([id, call]) => {
+          const {input, output, ...summary} = call;
+          return [id, input !== undefined || output !== undefined ? {...summary, deferredDetail: true} : summary];
+        })),
+        ...(deliveries !== undefined ? { deliveries } : {}),
         newerCursor: cursors.newerCursor,
         olderCursor: cursors.olderCursor,
         ...(cursors.completedAt ? { completedAt: cursors.completedAt } : {}),

@@ -16,6 +16,8 @@ const log = createLogger('android-info');
 export const ANDROID_DEVICE_INFO_MODULE = 'MonkeyDeviceInfo';
 
 export interface AndroidDeviceInfo {
+  /** 非正式签名构建；Debug 参数入口默认展开 */
+  devBuild: boolean;
   /** 首选 ABI，例如 arm64-v8a / x86_64 */
   arch: string;
   /** 品牌 + 型号，型号自带品牌时不重复拼 */
@@ -38,6 +40,11 @@ export function isAndroid(): boolean {
   return String(Platform.OS) === 'android';
 }
 
+/** 非正式签名构建；无法读取原生常量时按正式包处理。 */
+export function isDevBuild(): boolean {
+  return readAndroidDeviceInfo()?.devBuild === true;
+}
+
 /** 模块缺失时的兜底：Platform 常量里只有机型与版本，没有 ABI。 */
 function fallbackInfo(): AndroidDeviceInfo {
   const constants = (Platform.constants ?? {}) as Record<string, unknown>;
@@ -48,6 +55,7 @@ function fallbackInfo(): AndroidDeviceInfo {
       ? model || brand || 'Android Device'
       : `${brand} ${model}`;
   return {
+    devBuild: false,
     // 猜不出来就明说：服务端只要求非空，猜一个错的反而更难排查
     arch: 'unknown',
     deviceName: name,
@@ -73,6 +81,7 @@ export function readAndroidDeviceInfo(): AndroidDeviceInfo | null {
       return cached;
     }
     const resolved: AndroidDeviceInfo = {
+      devBuild: constants.devBuild === true,
       arch: (constants.arch || '').trim() || 'unknown',
       deviceName: (constants.deviceName || '').trim() || fallbackInfo().deviceName,
       osVersion: (constants.osVersion || '').trim() || String(Platform.Version),

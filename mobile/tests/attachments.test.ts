@@ -12,6 +12,8 @@ jest.mock('../src/store/devices', () => ({
 jest.mock('../src/native/file-transfer', () => ({
   MAX_UPLOAD_FILE_BYTES: 64 * 1024 * 1024,
   pickFile: jest.fn(),
+  waitForAttachmentSheetDismissal: jest.fn(),
+  pickImage: jest.fn(),
   digestFile: jest.fn(),
   uploadFile: jest.fn(),
 }));
@@ -91,6 +93,12 @@ describe('formatBytes', () => {
 });
 
 describe('chooseAttachment', () => {
+  it('从相册选择图片不调用文件选择器，取消不生成附件', async () => {
+    jest.mocked(fileTransfer.pickImage).mockResolvedValue(null);
+    await expect(chooseAttachment('image')).resolves.toBeNull();
+    expect(fileTransfer.pickImage).toHaveBeenCalledTimes(1);
+    expect(mockPickFile).not.toHaveBeenCalled();
+  });
   it('取消选择返回 null', async () => {
     mockPickFile.mockResolvedValue(null);
     await expect(chooseAttachment()).resolves.toBeNull();

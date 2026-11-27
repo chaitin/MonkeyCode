@@ -6,26 +6,11 @@
  */
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Image,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Accordion } from 'heroui-native/accordion';
-import {
-  MessageFlow,
-  MESSAGE_LAYOUT_TRANSITION,
-  PROCESS_COLLAPSE_TRANSITION,
-} from '../ui/message-motion';
-import { useMotionReduced } from '../ui/motion';
+import { MessageFlow } from '../ui/message-motion';
 import type { FileTarget } from '../api/file-target';
-import {
-  processGroupId,
-  useProcessGroup,
-  useProcessBulkClosing,
-} from '../ui/process-disclosure';
+import { processGroupId, useProcessGroup } from '../ui/process-disclosure';
 import { HapticPressable } from '../ui/HapticPressable';
 
 import { type Theme } from '../ui/theme';
@@ -41,6 +26,8 @@ import type {
   ToolCallDetail,
 } from '../types';
 import { AttachmentView } from './AttachmentView';
+import { DeliveryCards } from './DeliveryCards';
+import type { SessionDeliverable } from '@monkeyai/protocol';
 import { ErrorNotice } from './ErrorNotice';
 import { Markdown } from './markdown/Render';
 import ToolCallCard from './ToolCallCard';
@@ -71,7 +58,11 @@ export type AssistantSegment =
  * 流式追加时长度每来一个 part 就变一次，尾部过程组的 key 跟着变，
  * React 会把它当成新组件卸载重建——用户展开的「执行过程」就被收起了（T24）。
  */
+const segmentCache = new WeakMap<readonly MessagePart[], AssistantSegment[]>();
+
 export function groupParts(parts: readonly MessagePart[]): AssistantSegment[] {
+  const cached = segmentCache.get(parts);
+  if (cached) return cached;
   const segments: AssistantSegment[] = [];
   let current: ProcessEntry[] | null = null;
   /** 过程组的起始下标：key 用它，不能用「切断处」或 parts.length */
@@ -100,7 +91,7 @@ export function groupParts(parts: readonly MessagePart[]): AssistantSegment[] {
         current = [];
         startIndex = index;
       }
-      current = [...current, { kind: 'tool', toolCallId: part.toolCallId }];
+      current.push({ kind: 'tool', toolCallId: part.toolCallId });
       return;
     }
     flush();
@@ -108,6 +99,7 @@ export function groupParts(parts: readonly MessagePart[]): AssistantSegment[] {
   });
   flush();
 
+  segmentCache.set(parts, segments);
   return segments;
 }
 
@@ -365,8 +357,6 @@ function ToolBatchCard({
   latest: boolean;
   locked?: boolean;
 }): React.JSX.Element {
-  const motionReduced = useMotionReduced();
-  const bulkClosing = useProcessBulkClosing();
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const { open, setOpen, controlled } = useProcessGroup(groupId, latest);
@@ -424,17 +414,7 @@ function ToolBatchCard({
       value={open ? 'tools' : undefined}
       onValueChange={(value: string | undefined) => setOpen(value === 'tools')}
       hideSeparator
-      animation={
-        motionReduced
-          ? 'disable-all'
-          : {
-              layout: {
-                value: bulkClosing
-                  ? PROCESS_COLLAPSE_TRANSITION
-                  : MESSAGE_LAYOUT_TRANSITION,
-              },
-            }
-      }
+      animation="disable-all"
       style={styles.toolBatch}
       testID="tool-batch"
     >
@@ -554,10 +534,17 @@ function renderPart(
   styles: ReturnType<typeof makeStyles>,
   resolveLink?: (ref: DeviceFileRef) => Promise<FileTarget | null>,
   serverUrl?: string,
+  streaming = false,
 ): React.ReactNode {
   switch (part.type) {
     case 'text':
-      return <Markdown text={part.text} serverUrl={serverUrl} />;
+      return (
+        <Markdown
+          text={part.text}
+          serverUrl={serverUrl}
+          streaming={streaming}
+        />
+      );
     case 'file':
       /*
         远端附件带 fileRef（设备上的路径），本地 uri 是空的。
@@ -754,6 +741,9 @@ function ActionRow({
 /* ---------------- 消息 ---------------- */
 
 export interface AssistantMessageProps {
+  deliveredItems?: SessionDeliverable[];
+  onOpenDeliveredFile?: (path: string) => void;
+  readToolDetail?: (id: string, signal: AbortSignal) => Promise<{input?: unknown; output?: string}>;
   serverUrl?: string;
   message: ChatMessage;
   toolCalls: Record<string, ToolCallDetail>;
@@ -782,6 +772,9 @@ export interface AssistantMessageProps {
 
 /** 助手消息：名行、过程与正文；当前 turn 结束后提供本条响应的复制原文操作。 */
 function AssistantMessageContent({
+  deliveredItems,
+  onOpenDeliveredFile,
+  readToolDetail,
   serverUrl,
   message,
   toolCalls,
@@ -795,11 +788,35 @@ function AssistantMessageContent({
 }: AssistantMessageProps): React.JSX.Element | null {
   const styles = useStyles(makeStyles);
   const theme = useTheme();
-  const reduced = useMotionReduced();
-  const bulkClosing = useProcessBulkClosing();
   const segments = groupParts(message.parts);
   const processId = processGroupId(message.id, 'process');
   const { open, setOpen, controlled } = useProcessGroup(processId);
+  const [requested, setRequested] = useState(false);
+  const [localDetails, setLocalDetails] = useState<Record<string, Partial<ToolCallDetail>>>({});
+  const detailIds = JSON.stringify([...new Set(message.parts.flatMap(p =>
+    p.type === 'tool_call' && (collapseIntermediate || toolCalls[p.toolCallId]?.deferredDetail) ? [p.toolCallId] : []))]);
+  useEffect(() => {
+    if (!open) setRequested(false);
+    if (!open || !requested || !readToolDetail) return;
+    const controller = new AbortController();
+    void (async () => {
+      for (const id of JSON.parse(detailIds) as string[]) {
+        if (controller.signal.aborted) break;
+        try {
+          const result = await readToolDetail(id, controller.signal);
+          if (!controller.signal.aborted) setLocalDetails(old => ({ ...old, [id]: result }));
+        } catch {
+          if (!controller.signal.aborted) showToast('工具详情读取失败，可收起后重试');
+          break;
+        }
+      }
+    })();
+    return () => { controller.abort(); setLocalDetails({}); };
+  }, [open, requested, readToolDetail, detailIds]);
+  const visibleTools = Object.keys(localDetails).length ? { ...toolCalls } : toolCalls;
+  for (const [id, fields] of Object.entries(localDetails)) {
+    visibleTools[id] = { ...toolCalls[id], ...fields };
+  }
   /**
    * 最新执行过程还在跑且已展开：不再提供「收起执行过程」（T31）。
    * 只藏收起，不藏展开：收起状态下仍要能点开看进度，
@@ -825,7 +842,8 @@ function AssistantMessageContent({
     移动端隐藏 thought，若这里只拦 compaction，历史里那种「turn 已建立但只写了
     思考或什么都没写」的 assistant 记录就会留下一个空的 MonkeyAI 块。
   */
-  if (segments.length === 0) return null;
+  const showDeliveries = !turnRunning && !!message.endedAt && !!deliveredItems?.length;
+  if (segments.length === 0 && !showDeliveries) return null;
 
   // 复制保留全部正文，不包含思考和工具输出。
   const plainText = message.parts
@@ -894,14 +912,22 @@ function AssistantMessageContent({
             <ProcessBlock
               groupId={processId}
               entries={segment.entries}
-              toolCalls={toolCalls}
+              toolCalls={visibleTools}
               collapseIntermediate={collapseIntermediate}
               serverUrl={serverUrl}
               latestBatch={latestBatch}
               locked={locked}
             />
           ) : (
-            renderPart(segment.part, styles, resolveLink, serverUrl)
+            renderPart(
+              segment.part,
+              styles,
+              resolveLink,
+              serverUrl,
+              turnRunning &&
+                Boolean(message.streaming) &&
+                segment.part === message.parts.at(-1),
+            )
           )}
         </MessageFlow>
       ))}
@@ -914,21 +940,12 @@ function AssistantMessageContent({
       <Accordion
         selectionMode="single"
         value={open ? 'process' : undefined}
-        onValueChange={(value: string | undefined) =>
-          setOpen(value === 'process')
-        }
+        onValueChange={(value: string | undefined) => {
+          setRequested(value === 'process');
+          setOpen(value === 'process');
+        }}
         hideSeparator
-        animation={
-          reduced
-            ? 'disable-all'
-            : {
-                layout: {
-                  value: bulkClosing
-                    ? PROCESS_COLLAPSE_TRANSITION
-                    : MESSAGE_LAYOUT_TRANSITION,
-                },
-              }
-        }
+        animation="disable-all"
         style={styles.process}
         testID={hasProcess ? 'process-group' : undefined}
       >
@@ -936,6 +953,8 @@ function AssistantMessageContent({
           {transcript}
         </Accordion.Item>
       </Accordion>
+
+      {showDeliveries && <DeliveryCards items={deliveredItems!} onOpenFile={onOpenDeliveredFile} />}
 
       {!turnRunning && plainText.trim() ? (
         <MessageFlow>
@@ -1119,14 +1138,41 @@ const makeStyles = (theme: Theme) =>
  * 一个 chunk，所有历史消息都要陪跑一遍；切换会话时列表整体重建，
  * 代价更集中（真机实测单次 91~185ms JS 线程）。
  *
- * props 都是不可变快照（message 对象只在真正变更时换引用），所以浅比较足够。
+ * message 使用稳定展示快照；工具只比较本条消息引用的调用，忽略其他响应的更新。
  * 上下文（主题、执行过程展开态）不走 props，memo 不会挡住它们。
  *
  * 为什么不直接把 memo 结果当对外组件：React 19 的测试渲染器按**内层函数**
  * 记录节点类型，`findAllByType(memo 包装后的组件)` 会返回空。保留一层同名
  * 外壳，既让 memo 生效，又让既有测试继续按组件类型取节点。
  */
-const AssistantMessageMemo = memo(AssistantMessageContent);
+function sameAssistantProps(
+  a: AssistantMessageProps,
+  b: AssistantMessageProps,
+): boolean {
+  if (
+    a.message !== b.message ||
+    a.deliveredItems !== b.deliveredItems ||
+    a.onOpenDeliveredFile !== b.onOpenDeliveredFile ||
+    a.readToolDetail !== b.readToolDetail ||
+    a.serverUrl !== b.serverUrl ||
+    a.collapseIntermediate !== b.collapseIntermediate ||
+    a.turnRunning !== b.turnRunning ||
+    a.lockProcess !== b.lockProcess ||
+    a.role !== b.role ||
+    a.resolveLink !== b.resolveLink
+  )
+    return false;
+  // Tools from other responses and unused global usage/model props cannot invalidate this row.
+  return (
+    a.toolCalls === b.toolCalls ||
+    a.message.parts.every(
+      part =>
+        part.type !== 'tool_call' ||
+        a.toolCalls[part.toolCallId] === b.toolCalls[part.toolCallId],
+    )
+  );
+}
+const AssistantMessageMemo = memo(AssistantMessageContent, sameAssistantProps);
 
 /** 对外组件：只做一层转发，真正的重活在上面的 memo 里。 */
 export function AssistantMessage(

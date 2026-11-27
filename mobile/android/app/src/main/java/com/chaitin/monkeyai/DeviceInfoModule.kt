@@ -32,6 +32,7 @@ class DeviceInfoModule(context: ReactApplicationContext) :
     val model = Build.MODEL.orEmpty().trim()
     return mapOf(
         "arch" to abi,
+        "devBuild" to BuildConfig.DEV_BUILD,
         "manufacturer" to manufacturer,
         "model" to model,
         // 型号本身常已带品牌（Pixel 7 / Mi 11），重复拼会变成 Pixel Pixel 7

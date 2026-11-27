@@ -6,7 +6,7 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
-import com.facebook.react.modules.network.OkHttpClientProvider
+import com.facebook.react.modules.network.NetworkingModule
 import com.facebook.react.modules.websocket.WebSocketModule
 
 class MainApplication : Application(), ReactApplication {
@@ -52,19 +52,12 @@ class MainApplication : Application(), ReactApplication {
   /**
    * 把 TLS 判定挂到两条网络栈上。
    *
-   * 必须分两处：HTTP 走 OkHttpClientProvider 的共享 client，而 RN 的
-   * WebSocketModule 自己 new 一个 Builder，不读前者。漏掉后者时 HTTPS 能连、
-   * wss 握手失败，现象很像服务端拒绝。
-   *
-   * 两者的应用时机不同：factory 是惰性创建 client，customClientBuilder 是每次
-   * 建连都回调，所以都能读到「当时」的 pin 状态——登录后设上来源，之后新建的
-   * 连接自动生效，不必重启进程。
+   * HTTP 基础 client 可能早于账号恢复而创建。不能把当时的空来源固定下来；
+   * 每个请求从基础 client 派生 builder 时再应用当前来源，WebSocket 同理。
    */
   private fun installTlsTrust() {
-    OkHttpClientProvider.setOkHttpClientFactory {
-      val builder = OkHttpClientProvider.createClientBuilder()
+    NetworkingModule.setCustomClientBuilder { builder ->
       TlsTrust.applyTo(builder, this)
-      builder.build()
     }
     WebSocketModule.setCustomClientBuilder { builder ->
       TlsTrust.applyTo(builder, this)

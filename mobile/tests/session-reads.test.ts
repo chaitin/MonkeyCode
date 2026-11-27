@@ -289,7 +289,7 @@ describe('SessionService', () => {
     expect(getTicket).toHaveBeenCalledTimes(1);
     // 历史不经过 ACP
     expect(client.request).not.toHaveBeenCalled();
-    expect(lastCall(mock).body.params).toEqual({ sessionId: SESSION_ID, limit: 25 });
+    expect(lastCall(mock).body.params).toEqual({ sessionId: SESSION_ID, limit: 25, _meta: {reading: 'tail'} });
     expect(page.messages[0].id).toBe('u1');
     expect(page.olderCursor).toBe('cursor-1');
     expect(page.eventSeq).toBe(85);
@@ -314,6 +314,7 @@ describe('SessionService', () => {
 
     const page = await service.older(SESSION_ID, 'cursor-1');
     expect(lastCall(mock).body.params).toEqual({
+      _meta: {reading: 'page'},
       sessionId: SESSION_ID,
       limit: 20,
       cursor: 'cursor-1',

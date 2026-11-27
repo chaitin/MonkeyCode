@@ -231,6 +231,80 @@ export function parseMarkdown(source: string): BlockToken[] {
   return blocks;
 }
 
+/**
+ * Per-renderer streaming projection. A table's unfinished final line is private
+ * until EOL; EOF (including interruption) flushes it. Prose continues streaming.
+ * Stream prefixes never fill the shared finalized-message AST cache.
+ */
+export function createStreamingMarkdownParser() {
+  let previousPrefix: string | undefined;
+  let pendingTable = false;
+  let previous: BlockToken[] = [];
+  let tables = new Map<string, { source: string; block: BlockToken }>();
+  return (text: string, streaming: boolean): BlockToken[] => {
+    const source = text.replace(/\r\n?/g, '\n');
+    const boundary = source.lastIndexOf('\n') + 1;
+    const prefix = source.slice(0, boundary);
+    if (streaming && pendingTable && prefix === previousPrefix) return previous;
+    previousPrefix = prefix;
+    pendingTable = false;
+    let blocks: BlockToken[];
+    if (!streaming) blocks = parseMarkdown(text);
+    else
+      try {
+        const tokens = parser.parse(source, {});
+        const lines =
+          source.split('\n').length - (source.endsWith('\n') ? 1 : 0);
+        pendingTable = tokens.some(
+          token => token.type === 'table_open' && token.map?.[1] === lines,
+        );
+        blocks = convert(
+          tree(
+            pendingTable && boundary < source.length
+              ? parser.parse(prefix, {})
+              : tokens,
+          ),
+        );
+      } catch {
+        pendingTable = false;
+        blocks = [
+          { type: 'paragraph', spans: [{ type: 'text', text: source }] },
+        ];
+      }
+    // Later prose must not remount/remeasure already committed tables, including
+    // those inside quotes/lists. Only retain the current renderer's tables.
+    const next = new Map<string, { source: string; block: BlockToken }>();
+    const stabilize = (items: BlockToken[], path = ''): BlockToken[] =>
+      items.map((block, i) => {
+        const key = `${path}/${i}`;
+        if (block.type === 'table') {
+          const serialized = JSON.stringify(block);
+          const cached = tables.get(key);
+          const entry =
+            cached?.source === serialized
+              ? cached
+              : { source: serialized, block };
+          next.set(key, entry);
+          return entry.block;
+        }
+        if (block.type === 'quote')
+          return { ...block, blocks: stabilize(block.blocks, key) };
+        if (block.type === 'list')
+          return {
+            ...block,
+            items: block.items.map((item, j) => ({
+              ...item,
+              blocks: stabilize(item.blocks, `${key}/${j}`),
+            })),
+          };
+        return block;
+      });
+    previous = stabilize(blocks);
+    tables = next;
+    return previous;
+  };
+}
+
 /* ─────────────────────────── 解析结果缓存 ─────────────────────────── */
 
 /**

@@ -90,6 +90,7 @@ export interface WorkspacePreviewRequest {
 
 export type SheetRequest =
   | WorkspacePreviewRequest
+  | { kind: 'attachment-source'; onChoose(source: import('../upload/attachments').AttachmentSource): void | Promise<void> }
   | {kind:'workspace-download';name:string;job:ReturnType<typeof import('../components/WorkspaceDownloadSheet').createDownloadState>}
   | { kind: 'scan-guide'; onStart(): void }
   | {

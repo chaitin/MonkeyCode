@@ -68,6 +68,7 @@ import { useModelCatalog } from '../store/models';
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   chooseAttachment,
+  type AttachmentSource,
   uploadAttachment,
   type PendingAttachment,
   type UploadedAttachment,
@@ -80,7 +81,9 @@ import {
   releaseRuntime,
   useSessions,
 } from '../store/sessions';
+import { AttachmentButton } from '../components/AttachmentButton';
 import { Icon } from '../ui/Icon';
+import { uploadErrorCode } from '../api/uploads';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { t } from '../i18n';
@@ -302,7 +305,7 @@ export function NewTaskScreen({
     );
   }, [attachments, onAttachmentsChange]);
 
-  const addAttachment = useCallback(async (): Promise<void> => {
+  const addAttachment = useCallback(async (source: AttachmentSource): Promise<void> => {
     if (!fileTransferSupported()) {
       showToast(t('newTask.attachmentsUnsupported'));
       return;
@@ -314,11 +317,10 @@ export function NewTaskScreen({
       return;
     }
     try {
-      const picked = await chooseAttachment();
+      const picked = await chooseAttachment(source);
       if (picked) setAttachments(prev => [...prev, picked]);
     } catch (error) {
-      const code =
-        error instanceof ApiError ? error.code : 'upload_source_unavailable';
+      const code = uploadErrorCode(error);
       showToast(errorTextOf(code, t('newTask.addAttachmentFailed')));
     }
   }, [attachments.length, setAttachments]);
@@ -781,20 +783,18 @@ export function NewTaskScreen({
                   surfaceCompact && styles.collapsedToolbar,
                 ]}
               >
-                <AppButton
+                <AttachmentButton
                   isIconOnly
                   variant="ghost"
                   testID="new-task-attach"
                   accessibilityRole="button"
                   accessibilityLabel={t('newTask.addAttachment')}
                   disabled={busy || creating}
-                  onPress={() => {
-                    addAttachment().catch(() => undefined);
-                  }}
+                  onChoose={addAttachment}
                   style={styles.attachmentButton}
                 >
                   <Icon name="plus" size={18} color={theme.color.textMuted} />
-                </AppButton>
+                </AttachmentButton>
                 <ComposerModelSlot
                   testID="new-task-model"
                   style={[

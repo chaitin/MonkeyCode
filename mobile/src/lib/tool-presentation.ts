@@ -238,6 +238,109 @@ export function describeToolAction(call: ToolPayload, cwd = ''): string | null {
       t('tools.patchFailed', { target }),
     );
   }
+  /*
+    新增内置工具：行标题统一成「动作：参数」，动作名取 actionsShort，
+    这样每种语言都不必为每个工具再写四份完整句子。
+  */
+  const labelled = (actionKey: string, target: string) => {
+    if (!target) return null;
+    const action = t(`tools.actionsShort.${actionKey}`);
+    return verb(
+      t('tools.actionDone', { action, target }),
+      t('tools.actionRunning', { action, target }),
+      t('tools.actionPending', { action, target }),
+      t('tools.actionFailed', { action, target }),
+    );
+  };
+  const memoryTarget = () => {
+    const scope = text(input, 'scope');
+    const id = text(input, 'id', 'summary');
+    const label =
+      scope === 'user'
+        ? t('tools.memoryUser')
+        : scope === 'project'
+        ? t('tools.memoryProject')
+        : '';
+    return [label, preview(id)].filter(Boolean).join(' · ');
+  };
+  if (name === 'croncreate') {
+    const cron = preview(text(input, 'cron'), 80);
+    if (!cron) return null;
+    const prompt = preview(text(input, 'prompt'), 80);
+    return labelled(
+      'cronCreate',
+      prompt ? `${cron} · ${prompt}` : cron,
+    );
+  }
+  if (name === 'schedulewakeup') {
+    const prompt = preview(text(input, 'prompt'), 80);
+    const delay = input.delay_seconds;
+    if (input.stop === true) return labelled('scheduleWakeup', t('tools.wakeupStop'));
+    const seconds = typeof delay === 'number' ? String(delay) : '';
+    const target = [seconds ? t('tools.seconds', { seconds }) : '', prompt]
+      .filter(Boolean)
+      .join(' · ');
+    return labelled('scheduleWakeup', target);
+  }
+  if (name === 'crondelete') {
+    return labelled('cronDelete', preview(text(input, 'id'), 60));
+  }
+  if (name === 'memoryread' || name === 'memorydelete') {
+    return labelled(
+      name === 'memoryread' ? 'memoryRead' : 'memoryDelete',
+      memoryTarget(),
+    );
+  }
+  if (name === 'memorywrite') {
+    return labelled('memoryWrite', memoryTarget());
+  }
+  if (name === 'memorysearch') {
+    return labelled('memorySearch', preview(text(input, 'query'), 100));
+  }
+  if (name === 'enterworktree') {
+    return labelled('enterWorktree', preview(text(input, 'name'), 60));
+  }
+  if (name === 'exitworktree') {
+    const action = text(input, 'action');
+    const path = preview(text(input, 'worktree_path'), 80);
+    const target =
+      action === 'keep'
+        ? t('tools.worktreeKeep')
+        : action === 'remove'
+        ? t('tools.worktreeRemove')
+        : path;
+    return labelled('exitWorktree', target);
+  }
+  if (name === 'sendusermessage') {
+    return labelled('sendUserMessage', preview(text(input, 'message'), 100));
+  }
+  if (name === 'reportfindings') {
+    const findings = Array.isArray(input.findings) ? input.findings.length : 0;
+    return labelled(
+      'reportFindings',
+      Array.isArray(input.findings) ? t('tools.findingCount', { count: findings }) : '',
+    );
+  }
+  if (name === 'presentfiles') {
+    const items = Array.isArray(input.items) ? input.items : [];
+    const titles = items
+      .map(item => {
+        const row = record(item);
+        return preview(
+          text(row, 'title') || displayToolPath(text(row, 'target'), cwd),
+          60,
+        );
+      })
+      .filter(Boolean);
+    if (!titles.length) return null;
+    const head = titles.slice(0, 2).join(t('tools.querySeparator'));
+    return labelled(
+      'presentFiles',
+      titles.length > 2
+        ? head + t('tools.moreFiles', { count: titles.length })
+        : head,
+    );
+  }
   // Unsupported tools have no expandable information, even if model labels exist.
   return null;
 }
@@ -286,6 +389,21 @@ const BUILTIN_ACTION_KEYS: Record<string, string> = {
   websearch: 'searchWeb',
   webfetch: 'fetchWeb',
   executecode: 'runCode',
+  apply_patch: 'patch',
+  croncreate: 'cronCreate',
+  cronlist: 'cronList',
+  crondelete: 'cronDelete',
+  schedulewakeup: 'scheduleWakeup',
+  memoryread: 'memoryRead',
+  memorywrite: 'memoryWrite',
+  memorysearch: 'memorySearch',
+  memorydelete: 'memoryDelete',
+  enterworktree: 'enterWorktree',
+  exitworktree: 'exitWorktree',
+  sendusermessage: 'sendUserMessage',
+  reportfindings: 'reportFindings',
+  presentfiles: 'presentFiles',
+  getcurrenttime: 'currentTime',
 };
 const BUILTIN_ALIASES: Record<string, string> = {
   read_file: 'read',

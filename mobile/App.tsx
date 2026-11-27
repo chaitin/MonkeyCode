@@ -106,6 +106,7 @@ import { ServerSheet } from './src/components/ServerSheet';
 import { AppUpdateSheet } from './src/components/AppUpdateSheet';
 import { SettingsChoicesSheet } from './src/components/SettingsChoicesSheet';
 import { ModelSheet } from './src/components/ModelSheet';
+import { AttachmentSourceSheet } from './src/components/AttachmentButton';
 import { WebAuthSheet } from './src/components/WebAuthSheet';
 import { InAppToast } from './src/components/InAppToast';
 import { ReplyBanner } from './src/components/ReplyBanner';
@@ -1628,6 +1629,8 @@ function AppShell({
           <AppUpdateSheet info={shownSheet.info} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'settings-choices' ? (
           <SettingsChoicesSheet request={shownSheet} onClose={dismissSheet} />
+        ) : shownSheet?.kind === 'attachment-source' ? (
+          <AttachmentSourceSheet onChoose={shownSheet.onChoose} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'model' ? (
           <ModelSheet
             current={shownSheet.current}

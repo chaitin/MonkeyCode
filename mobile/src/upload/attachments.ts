@@ -22,6 +22,8 @@ import {
   digestFile,
   MAX_UPLOAD_FILE_BYTES,
   pickFile,
+  pickImage,
+  waitForAttachmentSheetDismissal,
   uploadFile,
   type PickedFile,
 } from '../native/file-transfer';
@@ -70,8 +72,11 @@ function unit(value: number): string {
 }
 
 /** 从系统选择器挑一个文件；取消返回 null。超过上限时抛 upload_too_large。 */
-export async function chooseAttachment(): Promise<PendingAttachment | null> {
-  const picked = await pickFile();
+export type AttachmentSource = 'file' | 'image';
+
+export async function chooseAttachment(source: AttachmentSource = 'file'): Promise<PendingAttachment | null> {
+  await waitForAttachmentSheetDismissal();
+  const picked = await (source === 'image' ? pickImage() : pickFile());
   if (!picked) return null;
   if (picked.size > MAX_UPLOAD_FILE_BYTES) {
     throw new ApiError(

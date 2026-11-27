@@ -27,6 +27,7 @@ export const SESSION_READ_TIMEOUT_MS = 120_000;
 
 /** 本通道支持的方法白名单。 */
 export type SessionReadMethod =
+  | '_monkeyai/session/tool_output'
   | '_monkeyai/session/messages'
   | '_monkeyai/session/state/get'
   | '_monkeyai/session/queue';
@@ -40,6 +41,8 @@ export interface SessionReadTransport {
 }
 
 export interface SessionMessagesParams {
+  reading?: 'open' | 'tail' | 'page' | 'steps';
+  messageId?: string;
   sessionId: string;
   /** 一页的消息条数；服务端上限由 readMaxBytes 约束 */
   limit: number;
@@ -87,6 +90,7 @@ export async function readSession<T>(
   transport: SessionReadTransport,
   method: SessionReadMethod,
   params: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const url = joinUrl(transport.httpBase, SESSION_READ_PATH);
   const body = await requestJson<unknown>(
@@ -97,6 +101,7 @@ export async function readSession<T>(
       token: transport.ticket,
       noRedirect: true,
       timeoutMs: transport.timeoutMs ?? SESSION_READ_TIMEOUT_MS,
+      signal,
     },
     'read/session',
   );
@@ -130,6 +135,8 @@ export async function readSessionMessages(
   if (params.cursor) request.cursor = params.cursor;
   // 方向只在增量时显式给：首屏省略即服务端默认的 older（最新一页）
   if (params.direction) request.direction = params.direction;
+  if (params.reading) request._meta = { reading: params.reading };
+  if (params.messageId) request.messageId = params.messageId;
 
   const result = await readSession<unknown>(
     transport,

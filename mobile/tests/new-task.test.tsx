@@ -7,6 +7,7 @@
  */
 
 import React from 'react';
+import { closeSheet, sheetRequest } from '../src/store/sheets';
 
 // 顶部与底部都用安全区排版；测试里没有 SafeAreaProvider，用官方 mock
 jest.mock(
@@ -909,7 +910,7 @@ describe('NewTaskScreen 未接入的能力', () => {
     );
     expect(modelStyle.maxWidth).toBeTruthy();
     expect(modelStyle.borderWidth ?? 0).toBe(0);
-    const row = pressable('new-task-attach').parent!;
+    const row = tree!.root.findByProps({ testID: 'new-task-model' }).parent!;
     expect(StyleSheet.flatten(row.props.style).borderTopWidth ?? 0).toBe(0);
   });
 
@@ -920,6 +921,10 @@ describe('NewTaskScreen 未接入的能力', () => {
     await ReactTestRenderer.act(async () => {
       pressable('new-task-attach').props.onPress();
     });
+    const request = sheetRequest();
+    if (request?.kind !== 'attachment-source') throw new Error('未打开附件面板');
+    closeSheet();
+    request.onChoose('file');
     // jest 里 Platform.OS 是 ios，原生模块不存在：应当明确说平台不支持，
     // 而不是弹一个「待接入」把功能缺失伪装成未完成
     expect(showToast).toHaveBeenCalledWith('当前平台还不支持附件上传');

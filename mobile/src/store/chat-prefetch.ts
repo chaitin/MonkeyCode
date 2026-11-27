@@ -131,14 +131,17 @@ export class ChatHistoryPrefetcher {
           const page = await reader.service.history(
             session.sessionId,
             DEFAULT_HISTORY_LIMIT,
+            'body',
           );
           if (!isCurrent()) return;
-          await saveChat(
+          // 摘录没有权威游标，不覆盖前台已经缓存的步骤历史。
+          if (!previous || (!previous.olderCursor && !previous.newerCursor && !Object.keys(previous.toolCalls).length)) await saveChat(
             scope,
             session.sessionId,
             page.messages,
             page.toolCalls,
             {
+              deliveries: page.deliveries,
               olderCursor: page.olderCursor,
               newerCursor: page.newerCursor,
             },

@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, Platform, StyleSheet, View } from 'react-native';
 import {
   Gesture,
   GestureDetector,
@@ -36,6 +36,7 @@ import {
 import { HapticPressable } from '../ui/HapticPressable';
 import { ConversationBlur } from './ConversationBlur';
 import { t } from '../i18n';
+import { HeaderEffectsContext } from '../ui/header-effects';
 import {
   showTaskSelectionLoading,
   hideTaskSelectionLoading,
@@ -72,21 +73,23 @@ export function DrawerPanBoundary({
       'worklet';
       if (ownership.value === owner) ownership.value = 0;
     };
-    return Gesture.Native()
-      // 显式 enabled(true)：默认值是 undefined，下游（含测试与组合逻辑）
-      // 都按布尔读，少写一次就会让「是否可交互」变成三态。
-      .enabled(true)
-      // Native pages may use a different RNGH arena. Claim on the UI thread
-      // before movement; do not depend solely on cross-arena failure relations.
-      .onTouchesDown(() => {
-        'worklet';
-        ownership.value = owner;
-      })
-      .onTouchesUp(release)
-      .onTouchesCancelled(release)
-      .onFinalize(release)
-      .blocksExternalGesture(pan)
-      .disallowInterruption(true);
+    return (
+      Gesture.Native()
+        // 显式 enabled(true)：默认值是 undefined，下游（含测试与组合逻辑）
+        // 都按布尔读，少写一次就会让「是否可交互」变成三态。
+        .enabled(true)
+        // Native pages may use a different RNGH arena. Claim on the UI thread
+        // before movement; do not depend solely on cross-arena failure relations.
+        .onTouchesDown(() => {
+          'worklet';
+          ownership.value = owner;
+        })
+        .onTouchesUp(release)
+        .onTouchesCancelled(release)
+        .onFinalize(release)
+        .blocksExternalGesture(pan)
+        .disallowInterruption(true)
+    );
   }, [drawer, owner]);
   /*
     没有可拖拽的侧栏（鸿蒙）时这块没有任何事要做：它存在的唯一目的是
@@ -148,6 +151,7 @@ export function ConversationDrawer({
   children: React.ReactNode;
 }) {
   const theme = useTheme();
+  const headerEffects = useContext(HeaderEffectsContext);
   // 只跟随系统 Reduce Motion；应用内的「精简动效」不压缩侧栏的展开/收起。
   const systemReduced = useReducedMotion();
   const blurEnabled = drawerUsesBlur();
@@ -482,7 +486,13 @@ export function ConversationDrawer({
                 ]}
               >
                 <View
+                  testID="conversation-content-layer"
                   collapsable={false}
+                  // Cache the content, not the animated clipping/shadow ancestors.
+                  // Release the texture once closed; never retain a full-screen layer at rest.
+                  renderToHardwareTextureAndroid={
+                    Platform.OS === 'android' && active
+                  }
                   style={styles.root}
                   pointerEvents={active ? 'none' : 'auto'}
                   accessibilityElementsHidden={active}
@@ -490,7 +500,11 @@ export function ConversationDrawer({
                     active ? 'no-hide-descendants' : 'auto'
                   }
                 >
-                  {children}
+                  <HeaderEffectsContext.Provider
+                    value={headerEffects && !active}
+                  >
+                    {children}
+                  </HeaderEffectsContext.Provider>
                 </View>
                 {active ? (
                   <HapticPressable

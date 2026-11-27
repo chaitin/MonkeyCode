@@ -336,6 +336,9 @@ export function SettingsScreen({
           label={t('settingsHome.feedback')}
           onPress={open('feedback')}
         />
+        {ui.chatDebug?.visible ? (
+          <SettingsRow icon="code" label="Debug 参数" onPress={open('chatDebug')} />
+        ) : null}
         {communityLink ? (
           <SettingsRow
             icon="link"

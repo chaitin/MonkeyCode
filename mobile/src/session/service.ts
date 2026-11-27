@@ -49,6 +49,7 @@ export interface SessionServiceOptions {
 export interface OlderPage {
   messages: ChatMessage[];
   toolCalls: Record<string, ToolCallDetail>;
+  deliveries?: import('@monkeyai/protocol').SessionDelivery[];
   olderCursor: string | null;
 }
 
@@ -247,26 +248,59 @@ export class AcpSessionService implements SessionService {
   }
 
   /** 最新一页历史；limit 缺省用 defaultLimit。 */
+  private async readingPage(params: Parameters<typeof readSessionMessages>[1]) {
+    const transport = await this.transport();
+    const raw = await readSessionMessages(transport, params);
+    if (params.reading === 'open') {
+      const rows = Array.isArray(raw.readingPreview)
+        ? raw.readingPreview.filter(v => v && typeof v.id === 'string' && typeof v.text === 'string').map(v => ({ ...v, parts: [{ type: 'text', text: v.text }] }))
+        : raw.messages;
+      const page = normalizeHistory({ messages: rows, deliveries: raw.deliveries });
+      page.messages = page.messages.map(m => ({ ...m, parts: m.parts.filter(p => p.type === 'text') })).filter(m => m.parts.length);
+      return page;
+    }
+    const page = normalizeHistory(raw);
+    // page/tail 会折叠已完成回复的中间步骤。只补这些消息，steps 不包含非内联工具详情。
+    for (const m of Array.isArray(raw.messages) ? raw.messages : []) {
+      if (!m || !(m.deferredSteps > 0) || typeof m.id !== 'string') continue;
+      const step = normalizeHistory(await readSessionMessages(transport, { sessionId: params.sessionId, limit: 2, messageId: m.id, reading: 'steps' }));
+      const restored = step.messages.find(row => row.id === m.id);
+      if (restored) page.messages = page.messages.map(row => row.id === m.id ? restored : row);
+      Object.assign(page.toolCalls, step.toolCalls);
+    }
+    // 旧服务端或内联工具可能仍带正文；历史状态只持有步骤摘要。
+    for (const call of Object.values(page.toolCalls)) {
+      if (call.input !== undefined || call.output !== undefined) {
+        delete call.input;
+        delete call.output;
+        call.deferredDetail = true;
+      }
+    }
+    return page;
+  }
+
   async history(
     sessionId: string,
     limit?: number,
+    level: 'body' | 'steps' = 'steps',
   ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
+    deliveries?: import('@monkeyai/protocol').SessionDelivery[];
     olderCursor: string | null;
     newerCursor: string | null;
     eventSeq: number;
     details?: SessionDetails;
   }> {
-    const page = normalizeHistory(
-      await readSessionMessages(await this.transport(), {
+    const page = await this.readingPage({
+        reading: level === 'body' ? 'open' : 'tail',
         sessionId,
         limit: Math.max(1, Math.floor(limit ?? this.defaultLimit)),
-      }),
-    );
+      });
     return {
       messages: page.messages,
       toolCalls: page.toolCalls,
+      ...(page.deliveries ? { deliveries: page.deliveries } : {}),
       olderCursor: page.olderCursor,
       newerCursor: page.newerCursor,
       eventSeq: page.eventSeq,
@@ -286,20 +320,21 @@ export class AcpSessionService implements SessionService {
   ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
+    deliveries?: import('@monkeyai/protocol').SessionDelivery[];
     newerCursor: string | null;
     details?: SessionDetails;
   }> {
-    const page = normalizeHistory(
-      await readSessionMessages(await this.transport(), {
+    const page = await this.readingPage({
+        reading: 'page',
         sessionId,
         limit: this.defaultLimit,
         cursor,
         direction: 'newer',
-      }),
-    );
+      });
     return {
       messages: page.messages,
       toolCalls: page.toolCalls,
+      ...(page.deliveries ? { deliveries: page.deliveries } : {}),
       newerCursor: page.newerCursor,
       ...(page.details ? { details: page.details } : {}),
     };
@@ -307,16 +342,16 @@ export class AcpSessionService implements SessionService {
 
   /** 上拉加载更早：cursor 来自上一页的 olderCursor。 */
   async older(sessionId: string, cursor: string): Promise<OlderPage> {
-    const page = normalizeHistory(
-      await readSessionMessages(await this.transport(), {
+    const page = await this.readingPage({
+        reading: 'page',
         sessionId,
         limit: this.defaultLimit,
         cursor,
-      }),
-    );
+      });
     return {
       messages: page.messages,
       toolCalls: page.toolCalls,
+      ...(page.deliveries ? { deliveries: page.deliveries } : {}),
       olderCursor: page.olderCursor,
     };
   }

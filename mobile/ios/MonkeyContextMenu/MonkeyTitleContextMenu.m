@@ -1,6 +1,7 @@
 // Reuse UIKit's text-editing toolbar without a context-preview card.
 #import <React/RCTView.h>
 #import <React/RCTViewManager.h>
+#import <React/RCTConvert.h>
 #import <UIKit/UIKit.h>
 
 @interface MonkeyTitleMenuView : RCTView <UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate>
@@ -169,5 +170,61 @@ RCT_EXPORT_MODULE(MonkeyTitleContextMenu)
 RCT_EXPORT_VIEW_PROPERTY(menuKey, NSString)
 RCT_EXPORT_VIEW_PROPERTY(onAction, RCTDirectEventBlock)
 - (UIView *)view { return [MonkeyTitleMenuView new]; }
++ (BOOL)requiresMainQueueSetup { return YES; }
+@end
+
+@interface MonkeyAttachmentButton : UIButton
+@property(nonatomic, copy) NSString *fileLabel;
+@property(nonatomic, copy) NSString *imageLabel;
+@property(nonatomic) BOOL darkMode;
+@property(nonatomic, copy) NSString *accentColor;
+@property(nonatomic, copy) RCTDirectEventBlock onPickSource;
+@property(nonatomic, copy) NSString *selection;
+@end
+
+@implementation MonkeyAttachmentButton
+- (void)setFileLabel:(NSString *)label { _fileLabel = [label copy]; [self updateMenu]; }
+- (void)setImageLabel:(NSString *)label { _imageLabel = [label copy]; [self updateMenu]; }
+- (void)setDarkMode:(BOOL)darkMode { _darkMode = darkMode; [self applyAppearance]; }
+- (void)setAccentColor:(NSString *)accentColor { _accentColor = [accentColor copy]; [self applyAppearance]; }
+- (void)applyAppearance {
+  if (@available(iOS 13.0, *)) {
+    // 菜单由系统绘制，外观跟随来源视图；不设就会用系统主题，深色页面里弹出浅色菜单。
+    self.overrideUserInterfaceStyle = self.darkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+  }
+  UIColor *accent = self.accentColor.length ? [RCTConvert UIColor:self.accentColor] : nil;
+  if (accent) self.tintColor = accent;
+}
+- (void)updateMenu {
+  if (!self.fileLabel || !self.imageLabel) return;
+  __weak typeof(self) owner = self;
+  UIAction *file = [UIAction actionWithTitle:self.fileLabel image:[UIImage systemImageNamed:@"doc"] identifier:nil handler:^(__kindof UIAction *action) { owner.selection = @"file"; }];
+  UIAction *image = [UIAction actionWithTitle:self.imageLabel image:[UIImage systemImageNamed:@"photo"] identifier:nil handler:^(__kindof UIAction *action) { owner.selection = @"image"; }];
+  self.menu = [UIMenu menuWithChildren:@[file, image]];
+  [self applyAppearance];
+  if (@available(iOS 16.0, *)) self.preferredMenuElementOrder = UIContextMenuConfigurationElementOrderFixed;
+  self.showsMenuAsPrimaryAction = YES;
+}
+- (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction willEndForConfiguration:(UIContextMenuConfiguration *)configuration animator:(id<UIContextMenuInteractionAnimating>)animator {
+  [super contextMenuInteraction:interaction willEndForConfiguration:configuration animator:animator];
+  void (^finish)(void) = ^{
+    NSString *source = self.selection;
+    self.selection = nil;
+    if (source && self.window && self.onPickSource) self.onPickSource(@{@"source":source});
+  };
+  if (animator) [animator addCompletion:finish]; else dispatch_async(dispatch_get_main_queue(), finish);
+}
+@end
+
+@interface MonkeyAttachmentMenuManager : RCTViewManager
+@end
+@implementation MonkeyAttachmentMenuManager
+RCT_EXPORT_MODULE(MonkeyAttachmentMenu)
+RCT_EXPORT_VIEW_PROPERTY(fileLabel, NSString)
+RCT_EXPORT_VIEW_PROPERTY(imageLabel, NSString)
+RCT_EXPORT_VIEW_PROPERTY(darkMode, BOOL)
+RCT_EXPORT_VIEW_PROPERTY(accentColor, NSString)
+RCT_EXPORT_VIEW_PROPERTY(onPickSource, RCTDirectEventBlock)
+- (UIView *)view { return [MonkeyAttachmentButton buttonWithType:UIButtonTypeCustom]; }
 + (BOOL)requiresMainQueueSetup { return YES; }
 @end

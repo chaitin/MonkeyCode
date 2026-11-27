@@ -356,6 +356,44 @@ export function HeaderBackdrop({
         </View>
       </>
     );
+
+  /*
+    标题遮挡与视觉淡入拆开：
+
+    页面底色/壁纸这一层始终不透明，负责遮住已滚到标题下方的正文；
+    模糊只在滚动后淡入。之前整层一起从 0 开始淡入，加载历史时原生列表
+    先抬高了 offset，JS 还没收到滚动事件，就会出现正文穿透标题的几帧。
+  */
+  const occluder = backgroundSource ? (
+    <WallpaperBackdrop
+      source={backgroundSource}
+      height={height}
+      fadeHeight={fadeHeight}
+      color={theme.color.bg}
+    />
+  ) : (
+    <View testID="header-background-tint" style={styles.fill} pointerEvents="none">
+      {tintOpaque}
+      {tintFade}
+    </View>
+  );
+  const blurLayer =
+    !bottom && native && effectsAllowed ? (
+      <native.Mask
+        style={styles.fill}
+        maskElement={mask}
+        androidRenderingMode="hardware"
+      >
+        <native.Blur
+          style={styles.fill}
+          blurType={theme.mode === 'dark' ? 'dark' : 'light'}
+          blurAmount={12}
+          {...(Platform.OS === 'android'
+            ? { blurRadius: 10, overlayColor: 'transparent' }
+            : {})}
+        />
+      </native.Mask>
+    ) : null;
   if (bottom) {
     return (
       <BottomFrame
@@ -370,14 +408,23 @@ export function HeaderBackdrop({
   }
   return (
     <>
-      <Animated.View
+      <View
         testID="header-backdrop"
         pointerEvents={scrolled ? 'auto' : 'none'}
         onStartShouldSetResponder={() => scrolled}
-        style={[styles.frame, { height, opacity }]}
+        style={[styles.frame, { height }]}
       >
-        {background}
-      </Animated.View>
+        {occluder}
+        {blurLayer ? (
+          <Animated.View
+            testID="header-blur-fade"
+            style={[styles.fill, { opacity }]}
+            pointerEvents="none"
+          >
+            {blurLayer}
+          </Animated.View>
+        ) : null}
+      </View>
       {accent}
     </>
   );

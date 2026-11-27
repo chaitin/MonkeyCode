@@ -117,11 +117,11 @@ RUN set -eux; \
 #   - 1.89.0 是 vendor/docserver/office-preview-server/rust-toolchain.toml 的固定值
 # build.yml 的「安装固定的 Rust 工具链」会 rustup toolchain install 1.89.0，预装后直接返回。
 #
-# dist 走教育网 rustup 镜像。与 Dockerfile.hap-builder 同一套源。
+# dist 走上海交大 rustup 镜像。与 Dockerfile.hap-builder 同一套源。
 ARG RUST_DEFAULT_VERSION=1.96.0
 ARG RUST_OFFICE_VERSION=1.89.0
-ENV RUSTUP_DIST_SERVER=https://mirrors.cernet.edu.cn/rustup \
-    RUSTUP_UPDATE_ROOT=https://mirrors.cernet.edu.cn/rustup/rustup
+ENV RUSTUP_DIST_SERVER=https://mirror.sjtu.edu.cn/rust-static \
+    RUSTUP_UPDATE_ROOT=https://mirror.sjtu.edu.cn/rust-static/rustup
 RUN curl --proto '=https' --tlsv1.2 -fsSL "$RUSTUP_UPDATE_ROOT/rustup-init.sh" \
       | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "${RUST_DEFAULT_VERSION}" \
  && rustup toolchain install "${RUST_OFFICE_VERSION}" --profile minimal --no-self-update \
@@ -131,14 +131,17 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL "$RUSTUP_UPDATE_ROOT/rustup-init.sh" \
  && cargo --version && rustup --version
 
 # crates 同样跨境：cargo-zigbuild 及其依赖要现编，直连 crates.io 只有 200 KB/s 上下，
-# 这一段最容易把整次构建拖过 45 分钟。源与 Rust dist 用同一个站点，只维护一处。
+# 这一段最容易把整次构建拖过 45 分钟。Cargo 与 rustup 分别使用独立镜像。
 RUN mkdir -p "$CARGO_HOME" \
  && cat > "$CARGO_HOME/config.toml" <<'TOML'
 [source.crates-io]
-replace-with = "cernet-sparse"
+replace-with = "mirror"
 
-[source.cernet-sparse]
-registry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"
+[source.mirror]
+registry = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"
+
+[registries.mirror]
+index = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"
 TOML
 
 # Office 预览服务的 Linux 产物统一用 zig 链接到 glibc 2.28：宿主原生链接会吃到

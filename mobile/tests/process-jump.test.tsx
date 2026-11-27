@@ -5,7 +5,6 @@ import { ProcessDisclosure } from '../src/lib/process-disclosure';
 import { useProcessJump } from '../src/ui/use-process-jump';
 import type { ChatMessage } from '../src/types';
 import * as Motion from '../src/ui/motion';
-import { PROCESS_COLLAPSE_DURATION_MS } from '../src/lib/process-disclosure';
 
 const messages: ChatMessage[] = [
   { id: 'u1', role: 'user', at: 1, parts: [] },
@@ -50,6 +49,23 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+it('定位已被虚拟化的用户消息，挂载后按实际位置顶齐并保留展开状态', () => {
+  act(() => controls.jumpToUser('u2'));
+  expect(stopFollowing).toHaveBeenCalled();
+  expect(native.scrollToIndex).toHaveBeenCalledWith({
+    index: 2, viewPosition: 0, viewOffset: 80, animated: false,
+  });
+  expect(disclosure.openCount()).toBe(1);
+  act(() => {
+    disclosure.recordLayout('u2', { index: 2, y: 800, height: 100 });
+    jest.advanceTimersByTime(50);
+  });
+  expect(native.scrollToOffset).toHaveBeenLastCalledWith({ offset: 720, animated: true });
+  const count = native.scrollToOffset.mock.calls.length;
+  act(() => jest.advanceTimersByTime(600));
+  expect(native.scrollToOffset).toHaveBeenCalledTimes(count);
+});
+
 it('folds all groups first and uses the corresponding response header’s post-fold native position', () => {
   disclosure.recordLayout('a2', { index: 3, y: 900, height: 60 });
   act(() => controls.collapseAndJump());
@@ -60,16 +76,15 @@ it('folds all groups first and uses the corresponding response header’s post-f
   // Folding an earlier response moves this response before the scheduled jump.
   disclosure.recordLayout('a2', { index: 3, y: 400, height: 60 });
   act(() => jest.advanceTimersByTime(50));
-  expect(native.scrollToOffset.mock.calls.at(-1)![0].offset).toBeGreaterThan(0);
-  expect(native.scrollToOffset.mock.calls.at(-1)![0].offset).toBeLessThan(320);
-  // Native layout notifications during the animation must not cancel its frame loop.
-  disclosure.recordLayout('a2', { index: 3, y: 400, height: 60 });
-  act(() => jest.advanceTimersByTime(PROCESS_COLLAPSE_DURATION_MS));
+  expect(native.scrollToOffset).toHaveBeenCalledTimes(1);
   expect(native.scrollToOffset).toHaveBeenLastCalledWith({
     offset: 320,
-    animated: false,
+    animated: true,
   });
   expect(disclosure.bulkClosing()).toBe(false);
+  disclosure.recordLayout('a2', { index: 3, y: 400, height: 60 });
+  act(() => jest.advanceTimersByTime(1000));
+  expect(native.scrollToOffset).toHaveBeenCalledTimes(1);
 });
 
 it('reveals an unmeasured virtualized target, then refines the offset when its cell is laid out', () => {
@@ -94,10 +109,10 @@ it('reveals an unmeasured virtualized target, then refines the offset when its c
   });
   disclosure.recordLayout('a2', { index: 3, y: 500, height: 60 });
   act(() => jest.advanceTimersByTime(20));
-  act(() => jest.advanceTimersByTime(PROCESS_COLLAPSE_DURATION_MS));
+  act(() => jest.advanceTimersByTime(350));
   expect(native.scrollToOffset).toHaveBeenLastCalledWith({
     offset: 420,
-    animated: false,
+    animated: true,
   });
   expect(disclosure.bulkClosing()).toBe(false);
 });
@@ -118,50 +133,42 @@ it('returns to the expanded response being read, even with a newer user message 
   act(() => controls.collapseAndJump());
   disclosure.recordLayout('a1', { index: 1, y: 100, height: 60 });
   act(() => jest.advanceTimersByTime(50));
-  act(() => jest.advanceTimersByTime(PROCESS_COLLAPSE_DURATION_MS));
+  act(() => jest.advanceTimersByTime(350));
   expect(disclosure.openCount()).toBe(0);
   expect(native.scrollToOffset).toHaveBeenLastCalledWith({
     offset: 20,
-    animated: false,
+    animated: true,
   });
 });
 
-it('uses constant linear progress for scrolling and lets a touch gesture cancel it', () => {
-  scrollOffset = 1000;
+it('a touch cancels a pending fold jump and removes all retry callbacks', () => {
   disclosure.recordLayout('a2', { index: 3, y: 400, height: 500 });
-  const started = Date.now();
-  const frames: { at: number; offset: number }[] = [];
-  native.scrollToOffset.mockImplementation(({ offset }) =>
-    frames.push({ at: Date.now() - started, offset }),
-  );
   act(() => controls.collapseAndJump());
-  act(() => jest.advanceTimersByTime(160));
-  expect(frames.length).toBeGreaterThan(2);
-  for (const frame of frames)
-    expect(frame.offset).toBeCloseTo(
-      1000 + ((320 - 1000) * frame.at) / PROCESS_COLLAPSE_DURATION_MS,
-    );
-  const count = frames.length;
   act(() => controls.cancelJump());
-  act(() => jest.advanceTimersByTime(PROCESS_COLLAPSE_DURATION_MS));
-  expect(frames).toHaveLength(count);
+  act(() => jest.advanceTimersByTime(1000));
+  expect(native.scrollToOffset).not.toHaveBeenCalled();
+  expect(native.scrollToIndex).not.toHaveBeenCalled();
   expect(disclosure.bulkClosing()).toBe(false);
 });
 
-it('reduced motion goes directly to the response header without an animated scroll loop', () => {
+it.each([false, true])('reduced motion aligns the response header directly (inverted %s)', inverted => {
   jest.mocked(Motion.useMotionReduced).mockReturnValue(true);
-  disclosure.recordLayout('a2', { index: 3, y: 400, height: 60 });
+  const geometry = { offset: 1000, contentHeight: 2200, viewportHeight: 500 };
+  native.scrollToOffset.mockImplementation(({ offset }) => { geometry.offset = offset; });
+  disclosure.recordLayout('a2', { index: inverted ? 0 : 3, y: 400, height: 260 });
   // Re-render so the hook observes the preference.
   act(() => disclosure.toggle('group', true));
   act(() => tree.update(<ReducedHarness />));
   function ReducedHarness() {
     controls = useProcessJump({
       disclosure,
-      messages,
+      messages: inverted ? messages.slice().reverse() : messages,
+      inverted,
+      getScrollGeometry: () => geometry,
       list: { current: native as unknown as FlatList<ChatMessage> },
       viewOffset: 80,
       stopFollowing,
-      getScrollOffset: () => 1000,
+      getScrollOffset: () => geometry.offset,
     });
     return null;
   }
@@ -169,7 +176,7 @@ it('reduced motion goes directly to the response header without an animated scro
   act(() => jest.advanceTimersByTime(50));
   expect(native.scrollToOffset).toHaveBeenCalledTimes(1);
   expect(native.scrollToOffset).toHaveBeenLastCalledWith({
-    offset: 320,
+    offset: inverted ? 240 : 320,
     animated: false,
   });
   expect(disclosure.bulkClosing()).toBe(false);
@@ -183,7 +190,7 @@ it('cancels the pending native jump when leaving the task', () => {
   expect(native.scrollToIndex).not.toHaveBeenCalled();
 });
 
-it('撤掉临时高度后重新读取目标并校正落点，末尾目标受真实滚动范围约束', () => {
+it('收起后按真实滚动范围限制末尾目标，一次原生滚动完成定位', () => {
   const geometry = { contentHeight: 2000, viewportHeight: 500, offset: 1000 };
   scrollOffset = 1000;
   native.scrollToOffset.mockImplementation(({ offset }) => {
@@ -204,13 +211,12 @@ it('撤掉临时高度后重新读取目标并校正落点，末尾目标受真�
   act(() => tree.update(<SettlingHarness />));
   disclosure.recordLayout('a2', { index: 3, y: 900, height: 500 });
   act(() => controls.collapseAndJump());
-  act(() => jest.advanceTimersByTime(PROCESS_COLLAPSE_DURATION_MS + 20));
-  expect(disclosure.bulkClosing()).toBe(false);
   geometry.contentHeight = 950;
   disclosure.recordLayout('a2', { index: 3, y: 800, height: 150 });
   act(() => jest.advanceTimersByTime(150));
   expect(native.scrollToOffset).toHaveBeenLastCalledWith({
     offset: 450,
-    animated: false,
+    animated: true,
   });
+  expect(native.scrollToOffset).toHaveBeenCalledTimes(1);
 });

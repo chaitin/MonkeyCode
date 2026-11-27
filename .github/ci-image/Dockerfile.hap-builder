@@ -126,15 +126,15 @@ RUN set -eux; \
 # vectorizer 用 build-native.sh 里的 RUST_TOOLCHAIN=1.96.0。两套都要，缺一套对应产物就编不出来。
 # target 必须装到各自的工具链上，rustup 不会共享。
 #
-# 走教育网镜像：官方 static.rust-lang.org 与 crates.io 在国内 runner 上经常超时。
+# 走上海交大镜像：官方 static.rust-lang.org 与 crates.io 在国内 runner 上经常超时。
 # RUSTUP_DIST_SERVER 影响 rustup 本体与工具链下载，RUSTUP_UPDATE_ROOT 影响 sh.rustup.rs
 # 拉取的安装脚本来源（脚本本身也从镜像站拿，避免先撞一次官方源）。
 # 用 ENV 而不是 RUN 内联变量，CI 里跑 cargo build 时同样生效（build-runtime.sh 的
 # office-preview-server 与 build-native.sh 的 vectorizer 都要从 crates.io 拉依赖）。
 # 国内 runner 上 dist 与镜像站可达、官方源不可达；实测容器内 proxy.golang.org 超时、goproxy.cn 正常。
 # Go 的 GOTOOLCHAIN 下载也走 GOPROXY，所以镜像里装的 go 版本哪怕差一个补丁号也能自动补上。
-ENV RUSTUP_DIST_SERVER=https://mirrors.cernet.edu.cn/rustup \
-    RUSTUP_UPDATE_ROOT=https://mirrors.cernet.edu.cn/rustup/rustup \
+ENV RUSTUP_DIST_SERVER=https://mirror.sjtu.edu.cn/rust-static \
+    RUSTUP_UPDATE_ROOT=https://mirror.sjtu.edu.cn/rust-static/rustup \
     GOPROXY=https://goproxy.cn,direct \
     GOTOOLCHAIN=auto
 
@@ -142,10 +142,12 @@ ENV RUSTUP_DIST_SERVER=https://mirrors.cernet.edu.cn/rustup \
 RUN mkdir -p "${CARGO_HOME}" \
  && printf '%s\n' \
       '[source.crates-io]' \
-      'replace-with = "cernet-sparse"' \
+      'replace-with = "mirror"' \
       '' \
-      '[source.cernet-sparse]' \
-      'registry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"' \
+      '[source.mirror]' \
+      'registry = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"' \
+      '[registries.mirror]' \
+      'index = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"' \
       '' \
       '[net]' \
       'git-fetch-with-cli = true' \

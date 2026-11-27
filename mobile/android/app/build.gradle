@@ -90,6 +90,11 @@ android {
     namespace "com.chaitin.monkeyai"
     defaultConfig {
         applicationId "com.chaitin.monkeyai"
+        // 非正式签名包：Debug 参数入口默认展开（与名称后缀同一判定）。
+        buildConfigField "boolean", "DEV_BUILD", providers.gradleProperty("androidDevLabel")
+            .map { it.toBoolean() }
+            .orElse(providers.environmentVariable("GITHUB_REF_TYPE").orElse("").map { it != "tag" })
+            .get().toString()
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 26112701

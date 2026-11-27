@@ -15,7 +15,7 @@ import { tableColumnWidths } from './layout';
 import type { BlockToken } from './parse';
 
 type Table = Extract<BlockToken, { type: 'table' }>;
-export function MarkdownTable({
+export const MarkdownTable = React.memo(function MarkdownTableContent({
   block,
   serverUrl,
   textColor,
@@ -182,7 +182,7 @@ export function MarkdownTable({
       </ScrollView>
     </DrawerPanBoundary>
   );
-}
+});
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     scroll: {

@@ -7,16 +7,15 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { FlatList, FlatListProps } from 'react-native';
 import type { ChatMessage } from '../types';
-import {
-  PROCESS_COLLAPSE_DURATION_MS,
-  type ProcessDisclosure,
-} from '../lib/process-disclosure';
+import type { ProcessDisclosure } from '../lib/process-disclosure';
 import { useMotionReduced } from './motion';
 
 interface Props {
+  auditScroll?(source: string, extra: Record<string, unknown>): void;
   disclosure: ProcessDisclosure;
   list: RefObject<FlatList<ChatMessage> | null>;
   messages: ChatMessage[];
+  inverted?: boolean;
   viewOffset: number;
   stopFollowing(): void;
   getScrollOffset?(): number;
@@ -25,10 +24,11 @@ interface Props {
     viewportHeight: number;
     offset: number;
   };
-  onCollapseStart?(): void;
 }
 
 export function useProcessJump({
+  auditScroll,
+  inverted = false,
   disclosure,
   list,
   messages,
@@ -36,7 +36,6 @@ export function useProcessJump({
   stopFollowing,
   getScrollOffset,
   getScrollGeometry,
-  onCollapseStart,
 }: Props) {
   const reduced = useMotionReduced();
   const current = useRef({
@@ -44,7 +43,6 @@ export function useProcessJump({
     viewOffset,
     getScrollOffset,
     getScrollGeometry,
-    onCollapseStart,
     reduced,
   });
   current.current = {
@@ -52,25 +50,30 @@ export function useProcessJump({
     viewOffset,
     getScrollOffset,
     getScrollGeometry,
-    onCollapseStart,
     reduced,
   };
   const pending = useRef<{
     id: string;
+    userPrompt?: boolean;
     attempts: number;
     ready: boolean;
     failed: boolean;
-    startedAt: number;
-    fromOffset?: number;
-    animating: boolean;
-    settlingAt?: number;
-    geometry?: string;
   } | null>(null);
   const frame = useRef<number | null>(null);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attempt = useRef<() => void>(() => {});
+  const jumpOffset = useCallback((phase: string, offset: number) => {
+    auditScroll?.('process-' + phase, { targetOffset: offset, animated: false });
+    list.current?.scrollToOffset({ offset, animated: false });
+  }, [auditScroll, list]);
+  const headerOffset = useCallback((layout: { y: number; height: number }) => {
+    const inset = current.current.viewOffset;
+    if (!inverted) return Math.max(0, layout.y - inset);
+    const viewport = current.current.getScrollGeometry?.().viewportHeight ?? 0;
+    return Math.max(0, layout.y + layout.height - viewport + inset);
+  }, [inverted]);
   const clear = useCallback(() => {
-    if (frame.current !== null) return;
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
     if (retry.current !== null) clearTimeout(retry.current);
     frame.current = null;
     retry.current = null;
@@ -81,7 +84,6 @@ export function useProcessJump({
     disclosure.finishBulkClose();
   }, [clear, disclosure]);
   const schedule = useCallback(() => {
-    if (pending.current?.animating) return;
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
@@ -102,22 +104,18 @@ export function useProcessJump({
       }
       // A virtualized target may be outside the measured window. First bring its
       // neighborhood into view, then retry when its native cell has been measured.
-      list.current?.scrollToOffset({
-        offset: Math.max(
-          0,
-          info.averageItemLength * info.index - current.current.viewOffset,
-        ),
-        animated: false,
-      });
+      jumpOffset('estimate', headerOffset({
+        y: info.averageItemLength * info.index, height: info.averageItemLength,
+      }));
       if (retry.current !== null) clearTimeout(retry.current);
       retry.current = setTimeout(schedule, 100);
     },
-    [finish, list, schedule],
+    [finish, headerOffset, jumpOffset, schedule],
   );
 
   attempt.current = () => {
     const target = pending.current;
-    if (!target?.ready || target.animating) return;
+    if (!target?.ready) return;
     const index = current.current.messages.findIndex(
       message => message.id === target.id,
     );
@@ -128,96 +126,44 @@ export function useProcessJump({
     target.attempts++;
     const layout = disclosure.layouts.get(target.id);
     if (layout?.index === index) {
-      if (target.settlingAt !== undefined) {
-        const geometry = current.current.getScrollGeometry?.();
-        if (!geometry) {
-          finish();
-          return;
-        }
-        const version = `${layout.y}:${layout.height}:${geometry.contentHeight}:${geometry.viewportHeight}`;
-        if (target.geometry !== version) {
-          target.geometry = version;
-          target.settlingAt = Date.now();
-        }
-        const to = Math.max(
-          0,
-          Math.min(
-            layout.y - current.current.viewOffset,
-            Math.max(0, geometry.contentHeight - geometry.viewportHeight),
-          ),
-        );
-        if (Math.abs(geometry.offset - to) > 2) {
-          list.current.scrollToOffset({ offset: to, animated: false });
-        }
-        // 检查撤掉临时高度后的真实坐标和原生落点，而不是动画到时就认定定位完成。
-        const elapsed = Date.now() - target.startedAt;
-        if (
-          (Date.now() - target.settlingAt >= 80 &&
-            Math.abs(geometry.offset - to) <= 2) ||
-          elapsed >= PROCESS_COLLAPSE_DURATION_MS + 600
-        ) {
-          finish();
-        } else schedule();
-        return;
-      }
-      const to = Math.max(0, layout.y - current.current.viewOffset);
-      if (current.current.reduced || target.fromOffset === undefined) {
-        list.current.scrollToOffset({ offset: to, animated: false });
-        target.settlingAt = Date.now();
-        disclosure.finishBulkClose();
-        schedule();
-        return;
-      }
-      target.animating = true;
-      if (retry.current !== null) clearTimeout(retry.current);
-      retry.current = null;
-      const from = target.fromOffset;
-      const tick = () => {
-        frame.current = null;
-        if (pending.current !== target) return;
-        const progress = Math.min(
-          1,
-          Math.max(
-            0,
-            (Date.now() - target.startedAt) / PROCESS_COLLAPSE_DURATION_MS,
-          ),
-        );
-        const latestLayout = disclosure.layouts.get(target.id);
-        const latestTo =
-          latestLayout?.index === index
-            ? Math.max(0, latestLayout.y - current.current.viewOffset)
-            : to;
-        list.current?.scrollToOffset({
-          offset: from + (latestTo - from) * progress,
-          animated: false,
-        });
-        if (progress >= 1) {
-          target.animating = false;
-          target.settlingAt = Date.now();
-          disclosure.finishBulkClose();
-          schedule();
-        } else frame.current = requestAnimationFrame(tick);
-      };
-      tick();
+      const geometry = current.current.getScrollGeometry?.();
+      const offset = Math.max(
+        0,
+        Math.min(
+          headerOffset(layout),
+          geometry
+            ? Math.max(0, geometry.contentHeight - geometry.viewportHeight)
+            : Infinity,
+        ),
+      );
+      // Layout has already committed. One native scroll owns the movement;
+      // no JS frame loop competes with native anchoring or a user's next drag.
+      auditScroll?.(target.userPrompt ? 'user-anchor' : 'process-target', { targetOffset: offset, animated: !current.current.reduced });
+      list.current.scrollToOffset({
+        offset,
+        animated: !current.current.reduced,
+      });
+      finish();
       return;
     }
     target.failed = false;
-    list.current.scrollToIndex({
-      index,
-      viewPosition: 0,
-      viewOffset: current.current.viewOffset,
-      animated: false,
-    });
-    if (!target.failed) finish();
+    const viewPosition = inverted ? 1 : 0;
+    const indexOffset = inverted ? -current.current.viewOffset : current.current.viewOffset;
+    const targetIndex = { index, viewPosition, viewOffset: indexOffset, animated: false };
+    auditScroll?.('process-index', targetIndex);
+    list.current.scrollToIndex(targetIndex);
+    if (target.failed) return;
+    if (target.userPrompt && target.attempts < 5) {
+      // An unmounted prompt can have an estimated frame even when scrollToIndex
+      // succeeds. Align its actual header once it has mounted.
+      if (retry.current !== null) clearTimeout(retry.current);
+      retry.current = setTimeout(schedule, 100);
+    } else finish();
   };
 
   useEffect(() => {
     const unsubscribe = disclosure.subscribeLayouts(() => {
-      if (
-        pending.current?.ready &&
-        !pending.current.animating &&
-        disclosure.layouts.has(pending.current.id)
-      )
+      if (pending.current?.ready && disclosure.layouts.has(pending.current.id))
         schedule();
     });
     return () => {
@@ -232,9 +178,10 @@ export function useProcessJump({
     stopFollowing();
     const offset = current.current.getScrollOffset?.();
     const responseId = disclosure.collapseTarget(
-      offset === undefined ? undefined : offset + current.current.viewOffset,
+      offset === undefined ? undefined : inverted
+        ? offset + (current.current.getScrollGeometry?.().viewportHeight ?? 0) - current.current.viewOffset
+        : offset + current.current.viewOffset,
     );
-    current.current.onCollapseStart?.();
     disclosure.collapseAll();
     const response = current.current.messages.find(
       message => message.id === responseId && message.role === 'assistant',
@@ -248,12 +195,9 @@ export function useProcessJump({
       attempts: 0,
       ready: false,
       failed: false,
-      startedAt: Date.now(),
-      fromOffset: offset,
-      animating: false,
     };
-    // Card layout and scroll share one linear timeline. First read final Yoga
-    // coordinates; native scroll bounds stay pinned until both animations finish.
+    // Wait for the non-animated fold to commit and publish native measurements.
+    // Keep native anchoring suspended until this explicit jump has been issued.
     frame.current = requestAnimationFrame(() => {
       frame.current = requestAnimationFrame(() => {
         frame.current = null;
@@ -261,7 +205,16 @@ export function useProcessJump({
         attempt.current();
       });
     });
-  }, [clear, disclosure, finish, stopFollowing]);
+  }, [clear, disclosure, finish, inverted, stopFollowing]);
 
-  return { collapseAndJump, onScrollToIndexFailed, cancelJump: finish };
+  const jumpToUser = useCallback((id: string) => {
+    finish();
+    stopFollowing();
+    pending.current = {
+      id, userPrompt: true, attempts: 0, ready: true, failed: false,
+    };
+    attempt.current();
+  }, [finish, stopFollowing]);
+
+  return { collapseAndJump, jumpToUser, onScrollToIndexFailed, cancelJump: finish };
 }

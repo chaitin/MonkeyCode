@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -35,6 +36,9 @@ import {
 import { useRuntimeConnectionStatus } from '../store/runtime-status';
 import {
   setChatAlignTop,
+  setChatDebug,
+  CHAT_DEBUG_DEFAULTS,
+  uiSnapshot,
   setHaptics,
   setMessageAnchorBubble,
   setMotionReduced,
@@ -84,9 +88,11 @@ export type SettingsDetailPage =
   | 'cache'
   | 'connection'
   | 'feedback'
+  | 'chatDebug'
   | ResourcePage;
 /** 页面标题。用取值函数：写成常量会在模块加载时就定下文案。 */
 const titles: Record<SettingsDetailPage, () => string> = {
+  chatDebug: () => 'Debug 参数',
   conversation: () => t('settingsX.conversation'),
   interaction: () => t('settingsX.interaction'),
   language: () => t('settingsX.language'),
@@ -205,9 +211,36 @@ export function SettingsDetailScreen({
         <ConnectionDetails machineId={machineId} deviceName={deviceName} />
       ) : null}
       {page === 'feedback' ? <FeedbackForm /> : null}
+      {page === 'chatDebug' && ui.chatDebug.visible ? (
+        <SettingsSection label="对话列表自动滚动">
+          {([
+            ['geometry', '跟随底部时调整位置', '内容增高或视口缩小时滚到底部。'],
+            ['lifecycle', '进入、恢复及消息更新时贴底', '包括首屏定位和流式尾部更新。'],
+            ['interaction', '新提问或权限卡出现时贴底', '允许新交互重新开启底部跟随。'],
+            ['history', '顶部补入历史时保持阅读位置', '允许原生列表补偿偏移，不影响加载历史。'],
+            ['logging', '输出 ChatView 主动滚动日志', '记录主动滚动、虚拟窗口和消息数据增减、索引与视口参数；无需开启 Toast，不含正文。'],
+            ['countToast', '提示列表消息数量变化', '区分消息数据和虚拟窗口，显示上方、下方增加或减少的条数。'],
+            ['disableVirtualScroll', '禁用虚拟滚动', '进入时只显示最近五轮；点击加载历史补充，已显示的消息不会因滚出屏幕而卸载。'],
+          ] as const).map(([key, label, description]) => (
+            <SettingsControlField key={key} testID={`settings-debug-${key}`} label={label}
+              description={description + debugDefaultSuffix(CHAT_DEBUG_DEFAULTS[key])} value={ui.chatDebug[key]}
+              onValueChange={value => setChatDebug(key, value)} />
+          ))}
+          {Platform.OS === 'android' ? (
+            <SettingsControlField testID="settings-debug-disableAndroidBlur" label="禁用实时背景模糊"
+              description={'暂停 Android 背景模糊采样，保留布局和侧栏动画。' + debugDefaultSuffix(CHAT_DEBUG_DEFAULTS.disableAndroidBlur)}
+              value={ui.chatDebug.disableAndroidBlur}
+              onValueChange={value => setChatDebug('disableAndroidBlur', value)} />
+          ) : null}
+        </SettingsSection>
+      ) : null}
     </SettingsPage>
   );
 }
+function debugDefaultSuffix(enabled: boolean): string {
+  return enabled ? ' (默认开)' : ' (默认关)';
+}
+
 function ToolSummaryPreference({
   machineId,
   deviceName,
@@ -620,6 +653,14 @@ function FeedbackForm() {
   const canSend = !sending && content.trim().length > 0;
   const send = async () => {
     if (!canSend) return;
+    if (content.trim() === '/toggleDebug') {
+      const visible = !uiSnapshot().chatDebug.visible;
+      setChatDebug('visible', visible);
+      setError(null);
+      setContent('');
+      showToast(visible ? '已显示 Debug 参数' : '已隐藏 Debug 参数');
+      return;
+    }
     setSending(true);
     setError(null);
     try {

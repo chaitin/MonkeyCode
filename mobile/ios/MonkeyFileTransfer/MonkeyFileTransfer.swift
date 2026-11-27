@@ -449,6 +449,27 @@ final class MonkeyFileTransfer: RCTEventEmitter {
 
   // MARK: - 选择文件
 
+  /// RN 内容卸载先于 UIKit 完成退场；不能让已经消失的 sheet 再 present。
+  @objc(waitForAttachmentSheetDismissal:reject:)
+  func waitForAttachmentSheetDismissal(_ resolve: @escaping RCTPromiseResolveBlock,
+                                       reject: @escaping RCTPromiseRejectBlock) {
+    func check(_ attempt: Int) {
+      guard let root = Self.rootViewController() else {
+        reject("uploads_unavailable", "当前没有可用的界面", nil); return
+      }
+      let host = Self.deepest(root)
+      if root.presentedViewController == nil && host.viewIfLoaded?.window != nil &&
+          host.transitionCoordinator == nil && !host.isBeingDismissed {
+        resolve(nil); return
+      }
+      guard attempt < pickerSettleCount * 3 else {
+        reject("uploads_unavailable", "附件面板尚未关闭", nil); return
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + pickerSettleInterval) { check(attempt + 1) }
+    }
+    DispatchQueue.main.async { check(0) }
+  }
+
   /// 打开系统文件选择器；用户取消时 resolve(nil)。
   @objc(pick:reject:)
   func pick(

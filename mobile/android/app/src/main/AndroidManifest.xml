@@ -30,7 +30,7 @@
         <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/app_update_paths" />
       </provider>
       <provider
-        android:name="androidx.core.content.FileProvider"
+        android:name=".CrashLogFileProvider"
         android:authorities="${applicationId}.crashlogs"
         android:exported="false"
         android:grantUriPermissions="true">

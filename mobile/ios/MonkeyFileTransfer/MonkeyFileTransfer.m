@@ -45,6 +45,8 @@ RCT_EXTERN_METHOD(clearCache:(NSArray<NSString *> *)categories resolve:(RCTPromi
 RCT_EXTERN_METHOD(pick:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)
 
+RCT_EXTERN_METHOD(waitForAttachmentSheetDismissal:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+
 RCT_EXTERN_METHOD(pickImage:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)
 
