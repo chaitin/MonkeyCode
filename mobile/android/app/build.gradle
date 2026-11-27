@@ -92,8 +92,8 @@ android {
         applicationId "com.chaitin.monkeyai"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 26112602
-        versionName "26.1126.2"
+        versionCode 26112701
+        versionName "26.1127.1"
         /*
           原生页面容器默认启用（Android）。
 
