@@ -41,6 +41,7 @@ jobs:
     timeout-minutes: ${{ matrix.arch == 'arm64' && 65 || 45 }}
     env:
       GOMODCACHE: ${{ format('{0}/../.go-mod-cache', github.workspace) }}
+      PNPM_CONFIG_STORE_DIR: ${{ format('{0}/../.pnpm-store', github.workspace) }}
       RUNTIME_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
