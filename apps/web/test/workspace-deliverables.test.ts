@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实成果组件、工作区状态与路由回调，以及隔离 DOM 和宿主替身。
- * [OUTPUT]: 验证查看更多显示完整去重数量并在对话右侧打开列表、双列同款卡片不显示路径且保留三点菜单、聊天不展开且保留草稿和尺寸、不改全局偏好、文件和网址导航、来源与设备保留、远程回环禁用及内存隔离。
+ * [OUTPUT]: 验证查看更多显示完整去重数量并在对话右侧打开窄列居中列表、同款卡片不显示路径且保留三点菜单与返回工作区文件入口、聊天不展开且保留草稿和尺寸、不改全局偏好、文件和网址导航、来源与设备保留、远程回环禁用及内存隔离。
  * [POS]: 成果到工作区的接线回归；不连接账号、目录服务或真实浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -100,7 +100,8 @@ test('查看更多产物打开完整去重列表，文件与网址复用工作�
   assert.equal(f.view().navigation?.url, 'https://example.com')
   assert.deepEqual(f.view().panels, ['terminal', 'files', 'browser'])
   assert.equal(f.mount.querySelectorAll('.session-workspace-chat .deliverables-list .deliverable').length, 1)
-  await f.click('.workspace-deliverables > div button')
+  // 产物区没有重复的目录入口，点击已有「文件」页签返回来源目录。
+  await React.act(async () => f.store.getState().replaceTool(f.scope, 'files', 'files'))
   assert.equal(f.view().deliverables, undefined)
   assert.equal(f.view().files, null)
   assert.deepEqual(f.view().directoryOrigin, { sessionId: 'child', cwd: '/source' })
@@ -127,6 +128,8 @@ test('产物区复用无路径卡片及三点菜单，操作保留来源且不�
   const f = await fixture(t)
   await f.click('.deliverables-toggle')
   const overview = f.mount.querySelector('.workspace-deliverables')!
+  assert.equal(overview.querySelector('summary')?.textContent, 'deliverables.artifacts count=8')
+  assert.doesNotMatch(overview.textContent!, /workspace.fileTree.all/)
   assert.equal(overview.querySelectorAll('.deliverable-card').length, 8)
   assert.equal(overview.querySelectorAll('.deliverable-more').length, 8)
   assert.doesNotMatch(overview.textContent!, /\/source\/|https:\/\//)

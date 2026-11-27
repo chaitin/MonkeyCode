@@ -133,10 +133,15 @@ export const useWorkspacePanel = create<{
     replaceTool: (scope, from, to) => {
       if (from === 'changes') from = 'files'
       if (to === 'changes') to = 'files'
-      if (from === to || !supportsWorkbenchTool(to)) return
+      if (!supportsWorkbenchTool(to)) return
       const view = get().views[key(scope)]
       const panels = view?.panels ?? []
       if (!panels.includes(from)) return
+      if (from === to) {
+        // 产物总览不另占一行导航；再次点文件页签即可回到来源目录。
+        if (to === 'files' && view?.deliverables) get().openDirectory(scope, view.directory, view.directoryOrigin)
+        return
+      }
       // 目标已打开时交换位置，保留两边的唯一实例和内容。
       const next = panels.map(id => id === from ? to : id === to ? from : id)
       const unique = [...new Set(next)]
