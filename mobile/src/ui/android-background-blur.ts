@@ -17,8 +17,8 @@ const NativeBlur =
     : null;
 
 function ConfigurableBlur(props: React.ComponentProps<NonNullable<typeof NativeBlur>>) {
-  const { chatDebug } = useUI();
-  if (chatDebug?.disableAndroidBlur || !NativeBlur) {
+  const { chatDebug, motionReduced } = useUI();
+  if (motionReduced || chatDebug?.disableAndroidBlur || !NativeBlur) {
     return createElement(View, { style: props.style, pointerEvents: props.pointerEvents });
   }
   return createElement(NativeBlur, props);
