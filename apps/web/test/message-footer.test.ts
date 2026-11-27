@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证完成回复在过程收起时只复制最终正文，保留 Markdown、分段回复与中断时已有正文；另覆盖页脚时间、活动计时及等待判定。
+ * [OUTPUT]: 验证完成回复在过程收起时只复制最终正文，保留 Markdown、分段回复与中断时已有正文；覆盖用户发送时间的本地跨日与跨年显示、午夜时已挂载的时间与日期分隔更新、助手页脚时间、活动计时及等待判定。
  * [POS]: 消息页脚回归；通过 DOM 点击验证复制范围，用 Node 的假时钟验证活动计时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ function load() {
     '@monkeyai/ui/components/spinner': { Spinner: () => React.createElement('span', { 'data-spinner': '' }) },
     './message-metadata.css': {},
   })
-  return loader.load(loader.source('features/sessions/MessageMetadata.tsx')) as { MessageFooter: typeof import('../src/features/sessions/MessageMetadata.tsx').MessageFooter; MessageActivity: React.ComponentType<any> }
+  return loader.load(loader.source('features/sessions/MessageMetadata.tsx')) as Pick<typeof import('../src/features/sessions/MessageMetadata.tsx'), 'MessageFooter' | 'MessageDateSeparator'> & { MessageActivity: React.ComponentType<any> }
 }
 
 async function mount(t: { after(fn: () => Promise<void> | void): void }) {
@@ -109,7 +109,38 @@ test('the finished footer shows the duration only for assistant messages that ca
   assert.equal(container.querySelector('.message-time')?.textContent, ended, '没有结束时间时不能把最后输出时间标成已结束')
   await render(React.createElement(MessageFooter, { message: { id: 'u', role: 'user', at: 1_000_000, startedAt: 1, endedAt: 2, parts: [{ type: 'text', text: 'hi' }] } }))
   assert.equal(durationText(container), null)
-  assert.equal(container.querySelector('.message-time')?.textContent, ended, '用户消息是发送时刻，只放时间')
+  assert.equal(container.querySelector('time')?.dateTime, new Date(1_000_000).toISOString(), '用户消息取发送时刻')
+})
+
+test('用户消息在本地当天只显示时分，跨日补月日，跨年补年份', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 2, 0, 5) })
+  const { MessageFooter } = load()
+  const { container, render } = await mount(t)
+  for (const [sent, expected] of [
+    [new Date(2026, 0, 2, 0, 0), '00:00'],
+    [new Date(2026, 0, 1, 23, 59), '1月1日 23:59'],
+    [new Date(2025, 11, 31, 14, 5), '2025年12月31日 14:05'],
+  ] as const) {
+    await render(React.createElement(MessageFooter, { message: { id: 'u', role: 'user', at: sent.getTime(), parts: [] } }))
+    assert.equal(container.querySelector('time')?.textContent, expected)
+  }
+})
+
+test('会话打开跨过新年午夜时，已显示的用户时间和日期分隔同步更新', async t => {
+  const sent = new Date(2025, 11, 31, 23, 59, 59)
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: sent })
+  const { MessageFooter, MessageDateSeparator } = load()
+  const { container, render } = await mount(t)
+  const at = sent.getTime()
+  await render(React.createElement(React.Fragment, null,
+    React.createElement(MessageDateSeparator, { at }),
+    React.createElement(MessageFooter, { message: { id: 'u', role: 'user', at, parts: [] } }),
+  ))
+  assert.equal(container.querySelector('.message-time')?.textContent, '23:59')
+  assert.equal(container.querySelector('.message-date-separator')?.textContent, 'nav.today')
+  await React.act(async () => { t.mock.timers.tick(1000) })
+  assert.equal(container.querySelector('.message-time')?.textContent, '2025年12月31日 23:59')
+  assert.equal(container.querySelector('.message-date-separator')?.textContent, 'nav.yesterday')
 })
 
 test('活动行的圆点收至 4px，整组 14px，节点中心和文字位置保持不变', async t => {

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题、活动动效与消息页脚的 DOM 结构。
- * [OUTPUT]: 消息时间、复制和反馈入口与运行活动行的样式；助手页脚的时间与用时在上、操作按钮在下一行，用户页脚和活动行保持单行。
+ * [OUTPUT]: 消息时间、复制和反馈入口与运行活动行的样式。用户页脚右对齐，空间不足时换行。助手页脚的时间与用时在上、操作按钮在下一行。活动行保持单行。
  * [POS]: MessageMetadata 的样式入口；活动行与执行步骤节点对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,7 @@
 .message-footer[data-role='user'] {
   flex-direction: row-reverse;
   flex-wrap: wrap;
+  max-width: 100%;
   padding-right: 3px;
 }
 
@@ -39,6 +40,11 @@
   font-variant-numeric: tabular-nums;
   opacity: 0.7;
   transition: opacity 120ms ease;
+}
+
+.message-footer[data-role='user'] .message-time {
+  white-space: normal;
+  text-align: end;
 }
 
 /* 一轮用时：和时间同一灰度，跟在时间后面用间隔点连起来（14:32 · 用时 2分钟51秒）；流式中是每秒走字的已用时 */
