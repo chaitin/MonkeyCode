@@ -162,7 +162,7 @@ export async function uploadMobileReleaseInfo(project, { environment = process.e
   return uploadWebdavFiles(config, new URL(`release/${tag}/.mobile-release-info/`, config.base).href, files, options)
 }
 
-async function uploadWebdavFiles(config, destination, files, { request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
+export async function uploadWebdavFiles(config, destination, files, { request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
   const send = async (url, method, file) => {
     for (let attempt = 1; ; attempt++) {
       let status

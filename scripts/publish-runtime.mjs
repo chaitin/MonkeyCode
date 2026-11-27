@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { defaultArtifactPrefix, webdavConfigured, webdavConfiguration, webdavRequest } from './artifact-webdav.mjs'
+import { defaultArtifactPrefix, uploadWebdavFiles, webdavConfigured, webdavConfiguration, webdavRequest } from './artifact-webdav.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 import { hash, verifyRuntimeArtifacts, verifyRuntimeEnvelope, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath } from './runtime-release.mjs'
 import { compareVersions } from './version-format.mjs'
@@ -146,12 +146,33 @@ export function publicDownloadConfigured(environment = process.env) {
   return Boolean(environment.MONKEYAI_RUNTIME_UPLOAD_URL?.trim()) || webdavConfigured(environment)
 }
 
+export async function archiveRuntimeBuild(directory, arch, environment = process.env, options = {}) {
+  if (environment.GITHUB_REF_TYPE !== 'branch') throw new Error('开发包只能归档到分支目录')
+  const config = webdavConfiguration(environment)
+  const platform = dirname(runtimeChannelPath(arch))
+  const manifest = JSON.parse(readFileSync(join(directory, platform, 'release.json'), 'utf8'))
+  if (!/^[0-9]+[.][0-9]+[.][0-9]+$/.test(manifest.version) || manifest.artifacts?.[0]?.arch !== arch) throw new Error('开发包版本或架构不符')
+  verifyRuntimeArtifacts(directory, manifest)
+  const files = [runtimeArtifactPath(manifest.version, arch), runtimeLicensePath(manifest.version, arch), platform + '/SHA256SUMS.txt', platform + '/release.json'].map(relative => {
+    const path = join(directory, relative)
+    if (!lstatSync(path).isFile()) throw new Error('开发包归档文件无效')
+    return { path, relative: relative.split('/') }
+  })
+  const destination = new URL(defaultArtifactPrefix(environment) + '/' + manifest.version + '/runtime/', config.base).href
+  return uploadWebdavFiles(config, destination, files, options)
+}
+
 if (isMain(import.meta.url)) {
-  const { values } = parseArgs({ options: { directory: { type: 'string' }, arch: { type: 'string', default: 'x64' }, design: { type: 'string' } } })
+  const { values } = parseArgs({ options: { directory: { type: 'string' }, arch: { type: 'string', default: 'x64' }, design: { type: 'string' }, 'archive-build': { type: 'boolean' } } })
   // 发布历史独立组件时可显式传 --design；单文件工作流只传 --arch。
   const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-  const configured = publicDownloadConfigured()
+  const archive = values['archive-build']
+  const configured = archive ? webdavConfigured() : publicDownloadConfigured()
   const output = process.env.GITHUB_OUTPUT
   if (output) appendFileSync(output, `configured=${configured}\n`)
-  if (configured || !output) await publishRuntime(resolve(values.directory ?? join(project, 'dist/runtime')), { arch: values.arch, design: values.design })
+  if (configured || !output) {
+    const directory = resolve(values.directory ?? join(project, 'dist/runtime'))
+    if (archive) await archiveRuntimeBuild(directory, values.arch)
+    else await publishRuntime(directory, { arch: values.arch, design: values.design })
+  }
 }

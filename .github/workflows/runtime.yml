@@ -86,7 +86,7 @@ jobs:
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
           MONKEYAI_RUNTIME_SIGNING_KEY: ${{ secrets.MONKEYAI_RUNTIME_SIGNING_KEY }}
           MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
-          RUNTIME_RELEASE: ${{ github.event_name == 'push' || inputs.publish }}
+          RUNTIME_RELEASE: ${{ github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish) }}
         run: |
           if [ "$RUNTIME_RELEASE" = true ]; then
             node scripts/package-runtime.mjs --arch "$RUNTIME_ARCH"
@@ -108,7 +108,7 @@ jobs:
       # 下一步不再重复传 GitHub artifact；脚本输出 configured，避免在 if 里直接引用 Secret。
       - name: Publish and verify public downloads
         id: publish
-        if: github.event_name == 'push' || inputs.publish
+        if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
         env:
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
           MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
@@ -118,9 +118,16 @@ jobs:
           # 要开启就把 ARTIFACTS_WEBDAV_INSECURE 设成 0（脚本只认精确的 '1'，空串等于严格校验）。
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
         run: node scripts/publish-runtime.mjs --arch "$RUNTIME_ARCH"
+      - name: 归档分支测试包到共享 WebDAV
+        id: archive
+        if: github.ref_type == 'branch'
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+        run: node scripts/publish-runtime.mjs --archive-build --arch "$RUNTIME_ARCH"
       # 归档放在发布之后，按发布步骤输出的 configured 判定。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.publish.outputs.configured != 'true'
+        if: steps.publish.outputs.configured != 'true' && steps.archive.outputs.configured != 'true'
         with:
           name: monkeyai-runtime-linux-${{ matrix.arch }}
           path: dist/runtime/
