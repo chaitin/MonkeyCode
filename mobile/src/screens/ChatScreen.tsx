@@ -78,7 +78,7 @@ import { TaskTitleMenu } from '../components/TaskTitleMenu';
 import { ActivityText } from '../components/ActivityText';
 import { ThinkingActivity } from '../components/ThinkingActivity';
 import { TranscriptPill } from '../ui/TranscriptPill';
-import { ScreenNav } from '../components/ScreenHeader';
+import { ScreenNav, titleFadeHeight } from '../components/ScreenHeader';
 import { HeaderBackdrop } from '../components/HeaderBackdrop';
 import {
   ConversationBackground,
@@ -636,6 +636,18 @@ export function ChatScreen({
 
   // 助手角色：设置的昵称与头像，所有助手消息名行共用
   const role = useAssistantRole();
+  /*
+    ScreenNav 的标题渐隐尾巴（24–32dp）不在 navHeight 里，却覆盖在列表上方。
+    内容顶部和顶部胶囊都要让开这段，否则「加载更多历史消息」顶边会被压暗。
+  */
+  /*
+    让位只补「渐隐尾巴超出一行正文」的部分：整段尾巴全留下会多出一行空白，
+    而胶囊顶边只需要避开渐隐最深的一段。
+  */
+  const headerClearance =
+    topInset +
+    headerHeight +
+    Math.max(0, titleFadeHeight(theme) - theme.typography.body.lineHeight);
 
   // ACP 阶段优先于请求错误：连接断了时「请求失败」只是表象
   const disconnected = phase === 'reconnecting' || phase === 'failed';
@@ -1384,7 +1396,7 @@ export function ChatScreen({
       messages,
       viewOffset: hasTopPanels
         ? theme.space.gap
-        : topInset + headerHeight + theme.space.gap,
+        : headerClearance + theme.space.gap,
       stopFollowing,
       getScrollOffset: () => scrollGeometry.current.offset,
       getScrollGeometry: () => scrollGeometry.current,
@@ -1395,7 +1407,7 @@ export function ChatScreen({
   );
   const topJumpViewOffset = hasTopPanels
     ? theme.space.gap
-    : topInset + headerHeight + theme.space.gap;
+    : headerClearance + theme.space.gap;
   const getScrollOffset = useCallback(
     () => scrollGeometry.current.offset,
     [scrollGeometry],
@@ -1513,7 +1525,7 @@ export function ChatScreen({
           {!deferTaskContent ? (
             <>
               {hasTopPanels || !showList ? (
-                <View style={{ height: topInset + headerHeight }} />
+                <View style={{ height: headerClearance }} />
               ) : null}
               {error && !offline && !failure ? (
                 <View style={styles.errorBox}>
@@ -1653,7 +1665,7 @@ export function ChatScreen({
                         : undefined,
                       paddingTop: hasTopPanels
                         ? theme.space.gap
-                        : topInset + headerHeight + theme.space.gap,
+                        : headerClearance + theme.space.gap,
                     },
                   ]}
                   onScroll={event => {
@@ -1743,7 +1755,7 @@ export function ChatScreen({
           ) : null}
           <TaskSelectionLoading
             style={{
-              top: topInset + headerHeight,
+              top: headerClearance,
               bottom: composerClearance,
             }}
           />
@@ -1756,7 +1768,7 @@ export function ChatScreen({
           pointerEvents="box-none"
           style={[
             styles.topJumpOverlay,
-            { top: topInset + headerHeight + theme.space.gap },
+            { top: headerClearance + theme.space.gap },
           ]}
         >
           {topUserTurn ? (

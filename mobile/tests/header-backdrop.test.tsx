@@ -291,9 +291,8 @@ describe('渐隐页头背景', () => {
     try {
       await act(async () => scrollY.setValue(100));
       const frame = tree.root.findByProps({ testID: 'header-backdrop' });
-      expect(StyleSheet.flatten(frame.props.style).opacity.__getValue()).toBe(
-        1,
-      );
+      // 遮罩常驻：标题容器不再整体淡入淡出，正文不会因一帧延迟穿出。
+      expect(StyleSheet.flatten(frame.props.style).opacity).toBeUndefined();
       const wallpaper = tree.root.findByProps({
         testID: 'header-wallpaper-backdrop',
       });
@@ -310,9 +309,9 @@ describe('渐隐页头背景', () => {
       ).toBe(true);
       expect(tree.root.findAllByType('MockBlur' as never)).toHaveLength(0);
       await act(async () => scrollY.setValue(0));
-      expect(StyleSheet.flatten(frame.props.style).opacity.__getValue()).toBe(
-        0,
-      );
+      expect(
+        tree.root.findByProps({ testID: 'header-wallpaper-backdrop' }),
+      ).toBe(wallpaper);
     } finally {
       await act(async () => tree.unmount());
     }
@@ -336,9 +335,15 @@ describe('渐隐页头背景', () => {
     ).not.toHaveLength(0);
     const frame = tree.root.findByProps({ testID: 'header-backdrop' });
     const style = StyleSheet.flatten(frame.props.style);
-    expect(style.opacity.__getValue()).toBeGreaterThan(0);
+    // 底色遮罩在 offset 0 就存在，滚动只负责让模糊淡入。
+    expect(
+      tree.root.findAllByProps({ testID: 'header-background-tint' }).length,
+    ).toBeGreaterThan(0);
+    expect(style.opacity).toBeUndefined();
     await act(async () => scrollY.setValue(46));
-    expect(style.opacity.__getValue()).toBe(1);
+    expect(
+      tree.root.findAllByProps({ testID: 'header-background-tint' }).length,
+    ).toBeGreaterThan(0);
     expect(style.top).toBe(0);
     expect(style.height).toBe(24 + 56 + 64);
     expect(style.borderBottomWidth).toBeUndefined();

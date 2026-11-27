@@ -39,6 +39,16 @@ import {
 import { Icon, type IconName } from '../ui/Icon';
 import { useMotionReduced } from '../ui/motion';
 import type { Theme } from '../ui/theme';
+
+/**
+ * 标题下方渐隐尾巴的高度（随显示比例缩放）。
+ *
+ * 这段高度算在 ScreenNav 容器内，但不属于 navHeight；列表内容与顶部悬浮胶囊
+ * 都要额外让开，否则会被渐隐压暗。
+ */
+export function titleFadeHeight(theme: Theme): number {
+  return Math.max(24, Math.round(32 * theme.scale));
+}
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { ConversationBackgroundSource } from './ConversationBackground';
 import { t } from '../i18n';
@@ -157,9 +167,7 @@ export function ScreenNav({
   // 导航行高度随显示比例缩放；模块常量只是 100% 基准值
   const navHeight = theme.navHeight;
   // Conversation fades start directly below metadata, without an opaque gap.
-  const fadeHeight = title
-    ? Math.max(24, Math.round(32 * theme.scale))
-    : HEADER_FADE_HEIGHT;
+  const fadeHeight = title ? titleFadeHeight(theme) : HEADER_FADE_HEIGHT;
   const fadeOffset = title
     ? footerHeight > 0
       ? 0
