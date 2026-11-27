@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 markstream-react 的代码块、高亮层节点与共享主题变量。
- * [OUTPUT]: 提供代码块外观、宽度约束与高亮/纯文本高度切换样式；长行在代码区内横向滚动。
+ * [OUTPUT]: 提供代码块外观、宽度约束与高亮/纯文本高度切换样式；Markdown 代码块直接使用阅读区主题颜色，长行在代码区内横向滚动。
  * [POS]: app 的 Markdown 代码样式，由 styles.css 在第三方样式之后引入，与 shared/markdown/CodeBlock.tsx 配合。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,14 +8,24 @@
 /* ---------------- 代码块与高亮层 ---------------- */
 .markdown-code-block { min-width: 0; margin-block: 12px; }
 .source-block { --gutter-width: 3ch; background: var(--muted); }
-/* markstream 同名变量是 HSL 分量，不能作为独立颜色传给共享组件。 */
+/* markstream 的同名变量是 HSL 分量；直接给代码块着色，避免局部改写全局混色所用的主题变量。 */
 .markstream-react .source-block {
-  --foreground: var(--mk-fg);
-  --muted: var(--mk-muted);
-  --muted-foreground: var(--mk-muted-fg);
-  --accent: var(--mk-accent);
-  --accent-foreground: var(--mk-accent-fg);
-  --ring: var(--mk-primary);
+  color: var(--mk-fg);
+  background: var(--mk-muted);
+}
+.markstream-react .source-block .text-foreground { color: var(--mk-fg); }
+.markstream-react .source-block :is(.text-muted-foreground, [data-gutter]) { color: var(--mk-muted-fg); }
+.markstream-react .source-block [data-variant="ghost"]:hover {
+  background-color: var(--mk-muted);
+  color: var(--mk-fg);
+}
+.markstream-react .source-block [aria-pressed="true"] {
+  background-color: var(--mk-accent);
+  color: var(--mk-accent-fg);
+}
+.markstream-react .source-block :is(button, pre):focus-visible {
+  outline: 2px solid var(--mk-primary);
+  outline-offset: -2px;
 }
 .source-block [data-slot="code-block-content"] { font-size: var(--text-sm); line-height: 22px; tab-size: 2; }
 .source-block [data-slot="code-block-code"] { position: relative; font: inherit; color: inherit; background: none; padding: 0; }
