@@ -627,8 +627,8 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   return (
     <PreviewExpandedContext.Provider value={expandedPreviewUsers.current}>
     <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-history-reveal chat-column flex flex-col gap-4 py-6" data-transcript-revealed={revealed} data-restoring-call={!revealed && Boolean(restoreTool) || undefined} aria-busy={!revealed || undefined} onPointerDownCapture={rememberInteraction} onFocusCapture={rememberInteraction} onWheelCapture={rememberInteraction} onClickCapture={event => {
-      // 手动查看内容时退出贴底，不能把列表的高度动画抵消成整页向上滚动。
-      if ((event.target as Element).closest('[data-slot="collapsible-trigger"], summary')) {
+      // 展开前退出贴底，让新内容向下延伸，保留眼前这一行的位置。
+      if ((event.target as Element).closest('[data-slot="collapsible-trigger"], summary, [data-slot="code-block-footer"] button[aria-expanded="false"]')) {
         stopScroll()
         if (restoreTool) { setRestoreTool(undefined); if (memory) memory.tool = undefined }
       }
