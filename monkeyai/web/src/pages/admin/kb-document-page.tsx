@@ -5,6 +5,8 @@ import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { LocalizedError, translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { MarkdownEditor } from "@/components/markdown-editor"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -50,7 +52,7 @@ function DocumentEditorPage({
   const [title, setTitle] = useState("")
   const [content, setContent] = useState("")
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(0)
   const uploadingRef = useRef(0)
@@ -93,7 +95,7 @@ function DocumentEditorPage({
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted)
-          setError(reason instanceof Error ? reason.message : String(reason))
+          setError(uiError(reason, "webUi.requestFailed"))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -126,9 +128,9 @@ function DocumentEditorPage({
           file.type
         )
       )
-        throw new Error(t("pages.knowledgeBases.imageUploadInvalid"))
+        throw new LocalizedError("pages.knowledgeBases.imageUploadInvalid", t("pages.knowledgeBases.imageUploadInvalid"))
       if (!file.size || file.size > 32 * 1024 * 1024)
-        throw new Error(t("pages.knowledgeBases.imageUploadTooLarge"))
+        throw new LocalizedError("pages.knowledgeBases.imageUploadTooLarge", t("pages.knowledgeBases.imageUploadTooLarge"))
       const form = new FormData()
       form.append("file", file)
       const result = await api<{ url: string }>(
@@ -144,7 +146,7 @@ function DocumentEditorPage({
       if (!signal.aborted)
         showToast({
           status: "error",
-          title: reason instanceof Error ? reason.message : String(reason),
+          title: <LocalizedMessage message={uiError(reason, "webUi.requestFailed")} />,
         })
       throw reason
     } finally {
@@ -185,12 +187,12 @@ function DocumentEditorPage({
       if (titleRef.current.trim() === submitted.title) setTitle(submitted.title)
       showToast({
         status: "success",
-        title: t("pages.knowledgeBases.editorSaved"),
+        title: <LocalizedMessage message={{ key: "pages.knowledgeBases.editorSaved" }} />,
       })
     } catch (reason) {
       showToast({
         status: "error",
-        title: reason instanceof Error ? reason.message : String(reason),
+        title: <LocalizedMessage message={uiError(reason, "webUi.requestFailed")} />,
       })
     } finally {
       savingRef.current = false
@@ -262,7 +264,7 @@ function DocumentEditorPage({
           <p role="status">{t("resources.loading")}</p>
         ) : error ? (
           <p role="alert" className="text-destructive">
-            {error}
+            {translateMessage(t, error)}
           </p>
         ) : (
           loaded && (

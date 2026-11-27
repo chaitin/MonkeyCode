@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
+import { useTranslation } from "react-i18next"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
+import { TABLE_DATE_TIME_OPTIONS } from "@/lib/date-time"
 
 import { EmailAuthForm } from "@/components/email-auth-form"
 import { Button } from "@/components/ui/button"
@@ -14,6 +17,13 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
 import type { AuthUser } from "@/lib/auth-context"
+
+const scopeKeys: Record<string, string> = {
+  "account:ai-resources": "authUi.scopes.account",
+  "device:bind": "authUi.scopes.bind",
+  "device:publish": "authUi.scopes.publish",
+  "session:report": "authUi.scopes.report",
+}
 
 type DeviceRequest = {
   request_id: string
@@ -63,9 +73,10 @@ function DeviceAuthorizationForm({
   requestId: string
   initialCode: string
 }) {
+  const { t, i18n } = useTranslation()
   const [code, setCode] = useState(initialCode)
   const [request, setRequest] = useState<DeviceRequest | null>(null)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [loading, setLoading] = useState(Boolean(requestId || initialCode))
   const [restore, setRestore] = useState(false)
   const [result, setResult] = useState("")
@@ -79,7 +90,7 @@ function DeviceAuthorizationForm({
       setRestore(false)
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : "设备授权申请不可用。"
+        uiError(reason, "authUi.deviceUnavailable")
       )
     } finally {
       setLoading(false)
@@ -94,7 +105,7 @@ function DeviceAuthorizationForm({
         if (active) setRequest(data)
       })
       .catch((reason: Error) => {
-        if (active) setError(reason.message)
+        if (active) setError(uiError(reason, "authUi.deviceUnavailable"))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -121,12 +132,12 @@ function DeviceAuthorizationForm({
       })
       setResult(
         decision === "approve"
-          ? "设备授权已批准，请返回执行设备完成连接。"
-          : "已拒绝此设备的授权申请。"
+          ? "authUi.deviceApproved"
+          : "authUi.deviceDenied"
       )
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : "无法保存设备授权决定。"
+        uiError(reason, "authUi.decisionFailed")
       )
     } finally {
       setLoading(false)
@@ -138,9 +149,9 @@ function DeviceAuthorizationForm({
       <meta name="referrer" content="no-referrer" />
       <Card className="w-full max-w-lg">
         <CardHeader>
-          <CardTitle>授权执行设备</CardTitle>
+          <CardTitle>{t("authUi.deviceTitle")}</CardTitle>
           <CardDescription>
-            确认设备名称和权限，只批准你刚刚发起的登录申请。
+            {t("authUi.deviceWarning")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -153,7 +164,7 @@ function DeviceAuthorizationForm({
               }}
             >
               <label className="text-sm font-medium" htmlFor="device-code">
-                设备上显示的验证码
+                {t("authUi.deviceCode")}
               </label>
               <Input
                 id="device-code"
@@ -169,7 +180,7 @@ function DeviceAuthorizationForm({
                 className="min-h-11 w-full"
                 disabled={loading || !code.trim()}
               >
-                {loading ? "正在查询…" : "查询设备"}
+                {t(loading ? "authUi.lookingUp" : "authUi.findDevice")}
               </Button>
             </form>
           )}
@@ -178,12 +189,12 @@ function DeviceAuthorizationForm({
               role="alert"
               className="rounded-md bg-destructive/10 p-3 text-sm text-destructive"
             >
-              {error}
+              {translateMessage(t, error)}
             </p>
           )}
           {result && (
             <p role="status" className="rounded-md bg-muted p-4 text-sm">
-              {result}
+              {t(result)}
             </p>
           )}
           {request && !result && (
@@ -194,22 +205,22 @@ function DeviceAuthorizationForm({
                   {request.platform} · {request.arch}
                 </p>
                 <p className="break-all text-muted-foreground">
-                  设备公钥指纹：{request.key_fingerprint}
+                  {t("authUi.fingerprint", { fingerprint: request.key_fingerprint })}
                 </p>
                 <p className="text-muted-foreground">
-                  有效至 {new Date(request.expires_at).toLocaleString()}
+                  {t("authUi.expires", { date: new Date(request.expires_at).toLocaleString(i18n.resolvedLanguage ?? i18n.language, TABLE_DATE_TIME_OPTIONS) })}
                 </p>
               </div>
-              <ul className="list-disc space-y-1 pl-5 text-sm">
+              <ul className="list-disc space-y-1 ps-5 text-sm">
                 {request.scopes.map((scope) => (
                   <li key={scope}>
-                    {request.scope_descriptions[scope] ?? scope}
+                    {scopeKeys[scope] ? t(scopeKeys[scope]) : (request.scope_descriptions[scope] ?? scope)}
                   </li>
                 ))}
               </ul>
               {request.status !== "pending" && (
                 <p role="status" className="text-sm text-muted-foreground">
-                  此申请已处理，请在设备上查询结果或重新申请。
+                  {t("authUi.alreadyHandled")}
                 </p>
               )}
               {!request.authenticated &&
@@ -228,7 +239,7 @@ function DeviceAuthorizationForm({
                       )
                     }}
                   >
-                    使用 {provider.name} 登录
+                    {t("login.loginWith", { provider: provider.name })}
                   </Button>
                 ))}
               {!request.authenticated && (
@@ -242,11 +253,11 @@ function DeviceAuthorizationForm({
               {request.authenticated && request.status === "pending" && (
                 <>
                   <p className="text-sm">
-                    授权账号：{request.user?.email ?? request.user?.name}
+                    {t("authUi.authorizedAccount", { account: request.user?.email ?? request.user?.name ?? "—" })}
                   </p>
                   {request.registration_conflict && (
                     <p role="alert" className="text-sm text-destructive">
-                      此设备与已登记公钥冲突，不能覆盖原设备身份。
+                      {t("authUi.deviceConflict")}
                     </p>
                   )}
                   {request.requires_restore && (
@@ -260,23 +271,23 @@ function DeviceAuthorizationForm({
                         disabled={loading}
                       />
                       <span>
-                        此设备的远程访问已撤销。我确认重新授权并恢复远程访问。
+                        {t("authUi.restoreWarning")}
                       </span>
                     </label>
                   )}
                   <div className="flex gap-3">
                     <Button
                       variant="outline"
-                      className="min-h-11 flex-1"
+                      className="h-auto min-h-11 flex-1 whitespace-normal"
                       disabled={loading}
                       onClick={() => {
                         void decide("deny")
                       }}
                     >
-                      拒绝
+                      {t("authUi.deny")}
                     </Button>
                     <Button
-                      className="min-h-11 flex-1"
+                      className="h-auto min-h-11 flex-1 whitespace-normal"
                       disabled={
                         loading ||
                         request.registration_conflict ||
@@ -286,7 +297,7 @@ function DeviceAuthorizationForm({
                         void decide("approve")
                       }}
                     >
-                      {loading ? "正在保存…" : "批准授权"}
+                      {t(loading ? "authUi.saving" : "authUi.approve")}
                     </Button>
                   </div>
                 </>

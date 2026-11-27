@@ -2,6 +2,8 @@ import { useMemo, useState, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, type UiMessage } from "@/lib/ui-message"
 import { MemberGroupSelect } from "@/components/members/member-group-select"
 import {
   CopyCreatedMembersButton,
@@ -60,7 +62,7 @@ export function BulkAddMembersForm({
   const [role, setRole] = useState<BulkMemberRole>("user")
   const [groupIDs, setGroupIDs] = useState<string[]>([])
   const [rows, setRows] = useState<BulkMemberRow[] | null>(null)
-  const [inputError, setInputError] = useState("")
+  const [inputError, setInputError] = useState<UiMessage>("")
   const [hasSubmitted, setHasSubmitted] = useState(false)
   const [progress, setProgress] = useState<{
     completed: number
@@ -77,11 +79,11 @@ export function BulkAddMembersForm({
     event.preventDefault()
     const parsed = parseBulkEmails(input)
     if (!parsed.length) {
-      setInputError(t(`${key}.empty`))
+      setInputError({ key: `${key}.empty` })
       return
     }
     if (parsed.length > MAX_BULK_MEMBERS) {
-      setInputError(t(`${key}.tooMany`, { count: MAX_BULK_MEMBERS }))
+      setInputError({ key: `${key}.tooMany`, values: { count: MAX_BULK_MEMBERS } })
       return
     }
     setRows(parsed)
@@ -128,7 +130,14 @@ export function BulkAddMembersForm({
     if (failures.size === 0) {
       showToast({
         status: "success",
-        title: t(`${key}.successResult`, { count: created.length }),
+        title: (
+          <LocalizedMessage
+            message={{
+              key: `${key}.successResult`,
+              values: { count: created.length },
+            }}
+          />
+        ),
       })
       setRows([])
       return
@@ -144,10 +153,17 @@ export function BulkAddMembersForm({
     )
     showToast({
       status: "error",
-      title: t(`${key}.result`, {
-        succeeded: created.length,
-        failed: failures.size,
-      }),
+      title: (
+        <LocalizedMessage
+          message={{
+            key: `${key}.result`,
+            values: {
+              succeeded: created.length,
+              failed: failures.size,
+            },
+          }}
+        />
+      ),
     })
   }
 
@@ -217,7 +233,7 @@ export function BulkAddMembersForm({
           />
           {inputError && (
             <p className="text-sm text-destructive" role="alert">
-              {inputError}
+              {translateMessage(t, inputError)}
             </p>
           )}
         </Field>

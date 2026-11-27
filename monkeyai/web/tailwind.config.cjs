@@ -53,7 +53,11 @@ module.exports = {
           `rgb(var(--${name}-rgb) / ${["input", "border", "sidebar-border"].includes(name) ? `calc(<alpha-value> * var(--${name}-alpha, 1))` : "<alpha-value>"})`,
         ])
       ),
-      fontFamily: { sans: font, mono: font, heading: font },
+      fontFamily: {
+        sans: ["var(--font-sans)"],
+        mono: font,
+        heading: ["var(--font-heading)"],
+      },
       borderRadius: Object.fromEntries(
         ["sm", "md", "lg", "xl", "2xl", "3xl", "4xl"].map((name) => [
           name,

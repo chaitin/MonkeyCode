@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from "react"
 import { api, ApiError } from "@/lib/api"
+import { useTranslation } from "react-i18next"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { defaultSections, designSummary, sectionDigests, successfulSections, type Discovery, type ImportResult, type ImportSection, type SectionPlan } from "@/lib/design-import"
 import { archiveDirectory, createUpload, matchArchives, sortArchives, uploadArchives, uploadBase, uploadedFileBytes, validateArchives, type ResourceUpload, type StagedArchive, type UploadProgress } from "@/lib/resource-upload"
 import { Badge } from "@/components/ui/badge"
@@ -10,8 +12,8 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 const base = "/api/admin/v1/resource-imports"
-const actions = { create: "新增", update: "更新", skip: "跳过", retain: "保留", retire: "停用", restore: "恢复" } as const
-const types = { skill: "技能", rule: "规则", connector: "连接器", expert: "专家" } as const
+const actions = { create: "importUi.create", update: "importUi.update", skip: "importUi.skip", retain: "importUi.retain", retire: "importUi.retire", restore: "importUi.restore" } as const
+const types = { skill: "importUi.skill", rule: "importUi.rule", connector: "importUi.connector", expert: "importUi.expert" } as const
 
 type Change = {
   type: string
@@ -41,7 +43,7 @@ function sizeLabel(size: number) {
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KiB`
   return `${(size / 1024 / 1024).toFixed(2)} MiB`
 }
-function message(reason: unknown) { return reason instanceof Error ? reason.message : "导入失败，请重试" }
+function message(reason: unknown) { return uiError(reason, "importUi.failed") }
 
 export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImported }: {
   initialUpload: ResourceUpload | null
@@ -49,6 +51,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
   onChanged: () => void
   onImported: () => void
 }) {
+  const { t } = useTranslation()
   const [files, setFiles] = useState<File[]>([])
   const [upload, setUpload] = useState(initialUpload)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -58,8 +61,8 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
   const [stale, setStale] = useState(false)
   const [phase, setPhase] = useState<Phase>(initialUpload?.status === "ready" ? "previewing" : "idle")
   const [sourceActionLabel, setSourceActionLabel] = useState<string | null>(null)
-  const [error, setError] = useState("")
-  const [notice, setNotice] = useState(initialUpload?.status === "uploading" ? "请重新选择原来的 ZIP 或全部分卷，已上传的部分会自动跳过。" : "")
+  const [error, setError] = useState<UiMessage>("")
+  const [notice, setNotice] = useState<UiMessage>(initialUpload?.status === "uploading" ? { key: "importUi.resumeHint" } : "")
   const [progress, setProgress] = useState<UploadProgress>({ chunks: initialUpload?.chunks ?? [], index: -1, loaded: 0 })
   const [modes, setModes] = useState<Record<string, string>>({})
   const [confirmed, setConfirmed] = useState(false)
@@ -71,7 +74,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
   const cleanupRef = useRef<StagedArchive["cleanup"]>(undefined)
   const controllerRef = useRef<AbortController | null>(null)
   const busy = phase !== "idle"
-  const sourceButtonLabel = upload?.status === "ready" ? "解析并预览" : upload ? "继续上传并预览" : "上传并预览"
+  const sourceButtonLabel = upload?.status === "ready" ? "importUi.preview" : upload ? "importUi.resumePreview" : "importUi.uploadPreview"
 
   useEffect(() => () => {
     controllerRef.current?.abort()
@@ -93,7 +96,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
     if (!files.length) return ""
     try {
       validateArchives(files)
-      if (upload && !matchArchives(files, upload.files)) return "文件与当前上传任务不一致，请重新选择原来的 ZIP 或全部分卷"
+      if (upload && !matchArchives(files, upload.files)) return { key: "importUi.fileMismatch" }
       return ""
     } catch (reason) { return message(reason) }
   }, [files, upload])
@@ -164,7 +167,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
         setResult(outcome)
         setConfirmed(false)
         setStale(!successfulSections(outcome))
-        setNotice(outcome.warning ?? (successfulSections(outcome) ? "所选分区已导入。知识库正文将自动学习，请到知识库页面查看进度。" : "部分分区导入失败；已成功的分区会保留，请重新预览后重试。"))
+        setNotice(outcome.warning ?? { key: successfulSections(outcome) ? "importUi.importedNotice" : "importUi.partialNotice" })
         onChanged()
         return
       }
@@ -194,10 +197,10 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
         const found = await api<Discovery>(`${base}/preview`, { method: "POST", signal: controller.signal, body: JSON.stringify({ upload_id: current.id, discover_only: true }) })
         setDiscovery(found)
         setSections(defaultSections(found))
-        setNotice("请选择要导入的分区，再解析并预览。")
+        setNotice({ key: "importUi.selectSectionsHint" })
         return
       }
-      if (!sections.length) { setError("至少选择一个导入分区"); return }
+      if (!sections.length) { setError({ key: "importUi.selectSection" }); return }
       const nextOptions = sections.includes("agent") ? options() : { authorization_modes: {}, accept_normalization: false, confirm_final: false }
       const result = await api<Preview>(`${base}/preview`, { method: "POST", signal: controller.signal, body: JSON.stringify({ upload_id: current.id, sections, options: nextOptions }) })
       setPreview(result)
@@ -205,7 +208,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
       setStale(false)
       setConfirmed(false)
     } catch (reason) {
-      if (controller.signal.aborted) setNotice("上传已暂停，已上传的部分会保留，可稍后继续。")
+      if (controller.signal.aborted) setNotice({ key: "importUi.pausedNotice" })
       else {
         setError(message(reason))
         if (reason instanceof ApiError && reason.details && typeof reason.details === "object" && "sections" in reason.details) setResult(reason.details as ImportResult)
@@ -245,21 +248,21 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) close() }}>
-      <DialogContent className={`max-h-[90vh] overflow-y-auto ${preview ? "sm:max-w-3xl" : "sm:max-w-xl"}`} closeLabel="关闭">
+      <DialogContent className={`max-h-[90vh] overflow-y-auto ${preview ? "sm:max-w-3xl" : "sm:max-w-xl"}`} closeLabel={t("common.close")}>
         <DialogHeader>
-          <DialogTitle>导入资源包</DialogTitle>
-          <p className="text-sm text-muted-foreground">支持普通 ZIP、按字节拆分的 .zip.001 等全部分卷，或包含 manifest.json 的解压目录。总大小不超过 2 GiB。</p>
+          <DialogTitle>{t("importUi.title")}</DialogTitle>
+          <p className="text-sm text-muted-foreground">{t("importUi.supportedFiles")}</p>
         </DialogHeader>
-        <ol aria-label="导入步骤" className="flex items-center gap-3 text-sm">
-          {["选择文件", "上传解析", "确认导入"].map((label, index) => <li key={label} aria-current={step === index ? "step" : undefined} className={`flex items-center gap-2 ${step === index ? "font-medium text-foreground" : "text-muted-foreground"}`}><span className={`flex size-6 items-center justify-center rounded-full border ${step === index ? "border-primary bg-primary text-primary-foreground" : ""}`}>{index + 1}</span>{label}</li>)}
+        <ol aria-label={t("importUi.steps")} className="grid gap-3 text-sm sm:grid-cols-3">
+          {["importUi.chooseFiles", "importUi.uploadParse", "importUi.confirm"].map((label, index) => <li key={label} aria-current={step === index ? "step" : undefined} className={`flex items-center gap-2 ${step === index ? "font-medium text-foreground" : "text-muted-foreground"}`}><span className={`flex size-6 shrink-0 items-center justify-center rounded-full border ${step === index ? "border-primary bg-primary text-primary-foreground" : ""}`}>{index + 1}</span>{t(label)}</li>)}
         </ol>
         {!preview && <>
-          <Input ref={archiveInputRef} type="file" multiple className="hidden" aria-label="选择 ZIP 或全部分卷" disabled={busy} onChange={(event) => {
+          <Input ref={archiveInputRef} type="file" multiple className="hidden" aria-label={t("importUi.chooseZip")} disabled={busy} onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? [])
             if (selected.length) selectFiles(selected, !upload)
             event.currentTarget.value = ""
           }} />
-          <Input ref={directoryInputRef} type="file" className="hidden" aria-label="选择解压目录" disabled={busy} {...({ webkitdirectory: "" } as InputHTMLAttributes<HTMLInputElement>)} onChange={(event) => {
+          <Input ref={directoryInputRef} type="file" className="hidden" aria-label={t("importUi.chooseDirectory")} disabled={busy} {...({ webkitdirectory: "" } as InputHTMLAttributes<HTMLInputElement>)} onChange={(event) => {
             const list = event.currentTarget.files
             if (list?.length) void selectDirectory(list)
             event.currentTarget.value = ""
@@ -268,98 +271,98 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
             event.preventDefault()
             if (event.dataTransfer.files.length) selectFiles(Array.from(event.dataTransfer.files), !upload)
           }}>
-            <p className="text-sm">{upload ? "重新选择原来的 ZIP 或全部分卷，继续上传" : "拖入 ZIP 或全部分卷，自动按编号排序"}</p>
+            <p className="text-sm">{t(upload ? "importUi.reselectFiles" : "importUi.dropFiles")}</p>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" disabled={busy} onClick={() => archiveInputRef.current?.click()}>{files.length && !upload ? "补充文件" : "选择 ZIP / 全部分卷"}</Button>
-              <Button type="button" variant="outline" disabled={busy || files.length > 0} onClick={() => directoryInputRef.current?.click()}>选择解压目录</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => archiveInputRef.current?.click()}>{t(files.length && !upload ? "importUi.addFiles" : "importUi.chooseZip")}</Button>
+              <Button type="button" variant="outline" disabled={busy || files.length > 0} onClick={() => directoryInputRef.current?.click()}>{t("importUi.chooseDirectory")}</Button>
             </div>
           </div>}
           {listedFiles.length > 0 && <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border p-3">
             {listedFiles.map((file, index) => <div key={`${file.name}:${index}`} className="flex min-w-0 items-center gap-3 text-sm">
               <span className="min-w-0 flex-1 truncate" title={file.name}>{file.name}</span>
               <span className="whitespace-nowrap text-muted-foreground">{sizeLabel(file.size)}</span>
-              {upload ? <span className="w-20 shrink-0 text-end text-xs">{fileBytes[index] >= file.size ? "已上传" : fileBytes[index] > 0 ? `${Math.floor(fileBytes[index] / file.size * 100)}%` : "等待上传"}</span> : <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`移除 ${file.name}`} onClick={() => setFiles((value) => value.filter((_, at) => at !== index))}>移除</Button>}
+              {upload ? <span className="w-20 shrink-0 text-end text-xs">{fileBytes[index] >= file.size ? t("importUi.uploaded") : fileBytes[index] > 0 ? `${Math.floor(fileBytes[index] / file.size * 100)}%` : t("importUi.queued")}</span> : <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={t("importUi.removeFile", { name: file.name })} onClick={() => setFiles((value) => value.filter((_, at) => at !== index))}>{t("importUi.remove")}</Button>}
             </div>)}
           </div>}
-          {listedFiles.length > 0 && <p className="text-sm text-muted-foreground">共 {listedFiles.length} 个文件 · {sizeLabel(total)}</p>}
+          {listedFiles.length > 0 && <p className="text-sm text-muted-foreground">{t("importUi.fileSummary", { count: listedFiles.length, size: sizeLabel(total) })}</p>}
           {upload && <div className="space-y-2" role="status" aria-live="polite">
-            <div className="flex justify-between text-sm"><span>{phase === "checking" ? "正在检查资源包完整性…" : phase === "previewing" ? "正在解析资源并计算变更…" : phase === "uploading" ? "正在上传并核对文件…" : upload.status === "ready" ? "上传完成，可继续预览" : "已保留上传进度"}</span><span>{percent}%</span></div>
-            <progress className="h-2 w-full accent-primary" aria-label="资源包上传进度" max={100} value={percent} />
-            <p className="text-xs text-muted-foreground">{sizeLabel(uploaded)} / {sizeLabel(total)} · 未完成任务保留 24 小时</p>
+            <div className="flex justify-between gap-3 text-sm"><span className="min-w-0 break-words">{t(phase === "checking" ? "importUi.checking" : phase === "previewing" ? "importUi.parsing" : phase === "uploading" ? "importUi.uploading" : upload.status === "ready" ? "importUi.uploadReady" : "importUi.progressSaved")}</span><span className="shrink-0">{percent}%</span></div>
+            <progress className="h-2 w-full accent-primary" aria-label={t("importUi.progress")} max={100} value={percent} />
+            <p className="text-xs text-muted-foreground">{sizeLabel(uploaded)} / {sizeLabel(total)} · {t("importUi.retention")}</p>
           </div>}
-          {phase === "packing" && <p role="status" className="text-sm">正在打包目录…</p>}
+          {phase === "packing" && <p role="status" className="text-sm">{t("importUi.packing")}</p>}
         </>}
         {discovery && <fieldset disabled={busy} className="space-y-3 rounded-lg border p-4">
-          <legend className="px-1 text-sm font-medium">导入分区</legend>
+          <legend className="px-1 text-sm font-medium">{t("importUi.sections")}</legend>
           {discovery.available_sections.map((section) => <div key={section} className="flex items-start gap-2 text-sm">
             <Checkbox id={`import-section-${section}`} checked={sections.includes(section)} disabled={!discovery.sections[section].supported} onCheckedChange={(checked) => selectSection(section, checked)} />
-            <label htmlFor={`import-section-${section}`} className="space-y-1"><span className="font-medium">{section === "agent" ? "Agent 资源" : section === "knowledge" ? "知识库" : "设计资源"}</span><p className="text-muted-foreground">{!discovery.sections[section].supported ? "此分区版本暂不支持，不会导入。" : section === "agent" ? "替换该发布者的完整 Agent 清单；缺失项经确认后停用，仍被其他发布者或自建专家引用的资源自动保留。" : section === "knowledge" ? "每次新导入都创建独立系统知识库并学习正文；同一个 ZIP 再次上传也会创建新库，已有库不受影响。" : "激活此包的设计快照，历史快照保留；不更改 Agent 资源。"}</p></label>
+            <label htmlFor={`import-section-${section}`} className="space-y-1"><span className="font-medium">{t(section === "agent" ? "importUi.agent" : section === "knowledge" ? "importUi.knowledge" : "importUi.design")}</span><p className="text-muted-foreground">{t(!discovery.sections[section].supported ? "importUi.unsupportedSection" : section === "agent" ? "importUi.agentWarning" : section === "knowledge" ? "importUi.knowledgeWarning" : "importUi.designWarning")}</p></label>
           </div>)}
-          {!discovery.available_sections.length && <p role="status" className="text-sm text-muted-foreground">包内没有可导入的分区。</p>}
+          {!discovery.available_sections.length && <p role="status" className="text-sm text-muted-foreground">{t("importUi.noSections")}</p>}
         </fieldset>}
         {result && <div className="space-y-2 rounded-lg border p-3" aria-live="polite">
-          <p className="text-sm font-medium">{result.status === "succeeded" ? "所选分区导入成功" : result.status === "partial" ? "部分分区导入成功" : "所选分区导入失败"}</p>
-          {Object.entries(result.sections).map(([section, item]) => <div key={section} className="text-sm"><span>{section === "agent" ? "Agent 资源" : section === "knowledge" ? "知识库" : "设计资源"}：{item.status === "succeeded" ? item.replayed ? "已导入，保留原结果" : "成功" : "失败"}</span>{item.result?.release_id && <p className="break-all text-xs text-muted-foreground">源发布 ID：{item.result.release_id}</p>}{item.error && <p role="alert" className="text-destructive">{item.error.message}</p>}</div>)}
+          <p className="text-sm font-medium">{t(result.status === "succeeded" ? "importUi.succeeded" : result.status === "partial" ? "importUi.partial" : "importUi.failed")}</p>
+          {Object.entries(result.sections).map(([section, item]) => <div key={section} className="text-sm"><span>{t(section === "agent" ? "importUi.agent" : section === "knowledge" ? "importUi.knowledge" : "importUi.design")}：{t(item.status === "succeeded" ? item.replayed ? "importUi.replayed" : "importUi.succeeded" : "importUi.failed")}</span>{item.result?.release_id && <p className="break-all text-xs text-muted-foreground">{t("importUi.releaseId", { id: item.result.release_id })}</p>}{item.error && <p role="alert" className="text-destructive">{item.error.message}</p>}</div>)}
         </div>}
-        {(error || selectionError) && <p role="alert" className="break-words text-sm text-destructive">{error || selectionError}</p>}
-        {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+        {(error || selectionError) && <p role="alert" className="break-words text-sm text-destructive">{translateMessage(t, error || selectionError)}</p>}
+        {notice && <p role="status" className="text-sm text-muted-foreground">{translateMessage(t, notice)}</p>}
         {!preview && <DialogFooter className="flex-wrap">
-          {upload && <Button type="button" variant="outline" loading={phase === "discarding"} disabled={busy} onClick={() => { void restart() }}>放弃任务并重新选择</Button>}
-          {!upload && files.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={() => { cleanupStaged(); setFiles([]); setError("") }}>清空选择</Button>}
-          <Button type="button" variant="outline" disabled={phase === "packing" || phase === "applying" || phase === "discarding"} onClick={close}>{upload ? "稍后继续" : "取消"}</Button>
-          {phase === "uploading" && <Button type="button" variant="outline" onClick={() => controllerRef.current?.abort()}>暂停上传</Button>}
-          <Button type="button" loading={busy && phase !== "discarding"} disabled={busy || Boolean(selectionError) || (!files.length && upload?.status !== "ready")} onClick={() => { setSourceActionLabel(sourceButtonLabel); void run(false) }}>{sourceActionLabel ?? sourceButtonLabel}</Button>
+          {upload && <Button type="button" variant="outline" loading={phase === "discarding"} disabled={busy} onClick={() => { void restart() }}>{t("importUi.restart")}</Button>}
+          {!upload && files.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={() => { cleanupStaged(); setFiles([]); setError("") }}>{t("importUi.clear")}</Button>}
+          <Button type="button" variant="outline" disabled={phase === "packing" || phase === "applying" || phase === "discarding"} onClick={close}>{t(upload ? "importUi.later" : "authUi.cancel")}</Button>
+          {phase === "uploading" && <Button type="button" variant="outline" onClick={() => controllerRef.current?.abort()}>{t("importUi.pause")}</Button>}
+          <Button type="button" loading={busy && phase !== "discarding"} disabled={busy || Boolean(selectionError) || (!files.length && upload?.status !== "ready")} onClick={() => { setSourceActionLabel(sourceButtonLabel); void run(false) }}>{t(sourceActionLabel ?? sourceButtonLabel)}</Button>
         </DialogFooter>}
         {preview && <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="break-all font-medium">{knowledge && !preview.sections?.includes("agent") ? `知识库 / ${knowledge.release_id}` : design && !preview.sections?.includes("agent") ? `设计快照 / ${design.release_id}` : `${preview.publisher} / v${preview.version}`}</h2><span className="text-sm text-muted-foreground">Agent {preview.changes.length} 项{design ? ` · 设计 ${Object.values(design.counts).reduce((total, count) => total + count, 0)} 项` : ""}</span></div>
-          {knowledge && <section className="flex flex-col gap-3 rounded-lg border p-4" aria-label="知识库预览">
-            <h3 className="font-medium">知识库</h3>
-            <p className="text-sm text-muted-foreground">每次新导入都创建独立知识库，同一个 ZIP 再次上传也会创建新库。新库仅管理员可见，可在知识库页面设置授权。</p>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="break-all font-medium">{knowledge && !preview.sections?.includes("agent") ? `${t("importUi.knowledge")} / ${knowledge.release_id}` : design && !preview.sections?.includes("agent") ? `${t("importUi.design")} / ${design.release_id}` : `${preview.publisher} / v${preview.version}`}</h2><span className="text-sm text-muted-foreground">{t("importUi.agentCount", { count: preview.changes.length })}{design ? ` · ${t("importUi.designCount", { count: Object.values(design.counts).reduce((total, count) => total + count, 0) })}` : ""}</span></div>
+          {knowledge && <section className="flex flex-col gap-3 rounded-lg border p-4" aria-label={t("importUi.knowledgePreview")}>
+            <h3 className="font-medium">{t("importUi.knowledge")}</h3>
+            <p className="text-sm text-muted-foreground">{t("importUi.knowledgeVisibility")}</p>
             <div className="flex max-h-64 flex-col gap-2 overflow-y-auto">{knowledge.changes.map((item) => <div key={item.slug} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span>{item.name}</span><Badge variant="outline">新增 · 文档 {item.documents} · 文件夹 {item.folders} · 图片 {item.images ?? 0}</Badge>
+              <span>{item.name}</span><Badge variant="outline" className="max-w-full whitespace-normal">{t("importUi.knowledgeCounts", { documents: item.documents, folders: item.folders, images: item.images ?? 0 })}</Badge>
             </div>)}</div>
-            <p className="text-sm text-muted-foreground">导入提交后自动学习，学习完成后可检索；图片和附件仍依赖源站。</p>
+            <p className="text-sm text-muted-foreground">{t("importUi.learningHint")}</p>
           </section>}
-          {design && <section className="space-y-3 rounded-lg border p-4" aria-label="设计快照预览">
-            <div className="space-y-1 text-sm"><h3 className="font-medium">设计快照</h3><p className="break-all text-muted-foreground">发布者：{design.publisher_id}</p><p className="break-all text-muted-foreground">源发布 ID：{design.release_id}</p></div>
-            <div className="flex flex-wrap gap-2">{([["template", "模板"], ["design-system", "设计系统"], ["style", "风格"], ["direction", "方向"]] as const).map(([kind, label]) => <Badge key={kind} variant="outline">{label} {design.counts[kind]}</Badge>)}</div>
-            <div className="max-h-48 space-y-1 overflow-y-auto text-sm">{design.changes.map((item) => <div key={`${item.kind}:${item.id}`} className="flex justify-between gap-3"><span className="min-w-0 break-all">{item.name}</span><span className="shrink-0 text-muted-foreground">{({ create: "新增", update: "更新", skip: "不变", remove: "从当前目录移除" } as Record<string, string>)[item.action] ?? item.action}</span></div>)}</div>
-            <p className="text-sm text-muted-foreground">激活后默认使用此快照，历史快照仍可读取。</p>
+          {design && <section className="space-y-3 rounded-lg border p-4" aria-label={t("importUi.designPreview")}>
+            <div className="space-y-1 text-sm"><h3 className="font-medium">{t("importUi.design")}</h3><p className="break-all text-muted-foreground">{t("importUi.publisher", { name: design.publisher_id })}</p><p className="break-all text-muted-foreground">{t("importUi.releaseId", { id: design.release_id })}</p></div>
+            <div className="flex flex-wrap gap-2">{([["template", "importUi.template"], ["design-system", "importUi.designSystem"], ["style", "importUi.style"], ["direction", "importUi.direction"]] as const).map(([kind, label]) => <Badge key={kind} variant="outline">{t(label)} {design.counts[kind]}</Badge>)}</div>
+            <div className="max-h-48 space-y-1 overflow-y-auto text-sm">{design.changes.map((item) => <div key={`${item.kind}:${item.id}`} className="flex justify-between gap-3"><span className="min-w-0 break-all">{item.name}</span><span className="max-w-[45%] shrink-0 break-words text-end text-muted-foreground">{t(({ create: "importUi.create", update: "importUi.update", skip: "importUi.unchanged", remove: "importUi.removeFromCatalog" } as Record<string, string>)[item.action] ?? item.action)}</span></div>)}</div>
+            <p className="text-sm text-muted-foreground">{t("importUi.snapshotHint")}</p>
           </section>}
           {preview.sections?.includes("agent") && <>
-          <div className="flex flex-wrap gap-2">{Object.entries(actions).map(([action, label]) => <Badge key={action} variant={action === "retire" ? "destructiveOutline" : "outline"}>{label} {preview.changes.filter((item) => item.action === action).length}</Badge>)}</div>
-          {preview.already_imported && <p role="status" className="text-sm">此发布版本已经导入。</p>}
-          {preview.ignored_static.length > 0 && <p className="text-sm text-muted-foreground">已忽略 {preview.ignored_static.length} 个静态资源</p>}
+          <div className="flex flex-wrap gap-2">{Object.entries(actions).map(([action, label]) => <Badge key={action} variant={action === "retire" ? "destructiveOutline" : "outline"}>{t(label)} {preview.changes.filter((item) => item.action === action).length}</Badge>)}</div>
+          {preview.already_imported && <p role="status" className="text-sm">{t("importUi.alreadyImported")}</p>}
+          {preview.ignored_static.length > 0 && <p className="text-sm text-muted-foreground">{t("importUi.ignoredCount", { count: preview.ignored_static.length })}</p>}
           <div className="flex flex-wrap gap-2">
-            <Select value={typeFilter} onValueChange={(value) => { if (value) setTypeFilter(value) }}><SelectTrigger className="w-36" aria-label="筛选资源类型"><SelectValue>{typeFilter === "all" ? "全部类型" : types[typeFilter as keyof typeof types]}</SelectValue></SelectTrigger><SelectContent><SelectGroup><SelectItem value="all">全部类型</SelectItem>{Object.entries(types).map(([type, label]) => <SelectItem key={type} value={type}>{label}</SelectItem>)}</SelectGroup></SelectContent></Select>
-            <Select value={actionFilter} onValueChange={(value) => { if (value) setActionFilter(value) }}><SelectTrigger className="w-36" aria-label="筛选变更动作"><SelectValue>{actionFilter === "all" ? "全部动作" : actionFilter === "changed" ? "仅显示变更" : actions[actionFilter as keyof typeof actions]}</SelectValue></SelectTrigger><SelectContent><SelectGroup><SelectItem value="changed">仅显示变更</SelectItem><SelectItem value="all">全部动作</SelectItem>{Object.entries(actions).map(([action, label]) => <SelectItem key={action} value={action}>{label}</SelectItem>)}</SelectGroup></SelectContent></Select>
+            <Select value={typeFilter} onValueChange={(value) => { if (value) setTypeFilter(value) }}><SelectTrigger className="min-w-36 max-w-full w-auto" aria-label={t("importUi.filterType")}><SelectValue>{t(typeFilter === "all" ? "importUi.allTypes" : types[typeFilter as keyof typeof types])}</SelectValue></SelectTrigger><SelectContent><SelectGroup><SelectItem value="all">{t("importUi.allTypes")}</SelectItem>{Object.entries(types).map(([type, label]) => <SelectItem key={type} value={type}>{t(label)}</SelectItem>)}</SelectGroup></SelectContent></Select>
+            <Select value={actionFilter} onValueChange={(value) => { if (value) setActionFilter(value) }}><SelectTrigger className="min-w-36 max-w-full w-auto" aria-label={t("importUi.filterAction")}><SelectValue>{t(actionFilter === "all" ? "importUi.allActions" : actionFilter === "changed" ? "importUi.changesOnly" : actions[actionFilter as keyof typeof actions])}</SelectValue></SelectTrigger><SelectContent><SelectGroup><SelectItem value="changed">{t("importUi.changesOnly")}</SelectItem><SelectItem value="all">{t("importUi.allActions")}</SelectItem>{Object.entries(actions).map(([action, label]) => <SelectItem key={action} value={action}>{t(label)}</SelectItem>)}</SelectGroup></SelectContent></Select>
           </div>
           <div className="max-h-80 space-y-2 overflow-y-auto rounded-lg border p-2">
-            {!filteredChanges.length && <p className="p-3 text-sm text-muted-foreground">当前筛选下没有资源变更</p>}
+            {!filteredChanges.length && <p className="p-3 text-sm text-muted-foreground">{t("importUi.noChanges")}</p>}
             {filteredChanges.map((item) => <div key={`${item.type}:${item.slug}`} className="rounded-md bg-muted/50 p-3 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 break-all font-medium">{item.name} <span className="font-normal text-muted-foreground">· {types[item.type as keyof typeof types] ?? item.type} / {item.slug}</span></span><Badge variant={item.action === "retire" ? "destructiveOutline" : item.action === "restore" ? "successOutline" : "outline"}>{actions[item.action]}</Badge></div>
+              <div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 break-all font-medium">{item.name} <span className="font-normal text-muted-foreground">· {t(types[item.type as keyof typeof types] ?? item.type)} / {item.slug}</span></span><Badge variant={item.action === "retire" ? "destructiveOutline" : item.action === "restore" ? "successOutline" : "outline"}>{t(actions[item.action])}</Badge></div>
               {item.warnings?.map((warning) => <p key={warning} className="mt-1 text-warning">{warning}</p>)}
-              {(item.warnings?.length ?? 0) > 0 && item.storage_sha256 && <p className="mt-1 break-all text-xs text-muted-foreground">原产物：{item.source_sha256} → 存储包：{item.storage_sha256}</p>}
-              {item.type === "connector" && item.action !== "retire" && item.action !== "retain" && <div className="mt-2 flex items-center gap-2"><span>认证归属：</span><Select disabled={busy} value={modes[item.slug] ?? "independent"} onValueChange={(value) => {
+              {(item.warnings?.length ?? 0) > 0 && item.storage_sha256 && <p className="mt-1 break-all text-xs text-muted-foreground">{t("importUi.hashes", { source: item.source_sha256, stored: item.storage_sha256 })}</p>}
+              {item.type === "connector" && item.action !== "retire" && item.action !== "retain" && <div className="mt-2 flex flex-wrap items-center gap-2"><span>{t("importUi.credentials")}</span><Select disabled={busy} value={modes[item.slug] ?? "independent"} onValueChange={(value) => {
                 if (!value) return
                 setModes((old) => ({ ...old, [item.slug]: value }))
                 setStale(true)
                 setConfirmed(false)
-              }}><SelectTrigger size="sm" aria-label={`${item.name}认证归属`}><SelectValue>{modes[item.slug] === "centralized" ? "集中凭证" : "独立凭证"}</SelectValue></SelectTrigger><SelectContent><SelectGroup><SelectItem value="independent">独立凭证</SelectItem><SelectItem value="centralized">集中凭证</SelectItem></SelectGroup></SelectContent></Select></div>}
+              }}><SelectTrigger size="sm" aria-label={t("importUi.credentialsFor", { name: item.name })}><SelectValue>{t(modes[item.slug] === "centralized" ? "importUi.centralized" : "importUi.independent")}</SelectValue></SelectTrigger><SelectContent><SelectGroup><SelectItem value="independent">{t("importUi.independent")}</SelectItem><SelectItem value="centralized">{t("importUi.centralized")}</SelectItem></SelectGroup></SelectContent></Select></div>}
             </div>)}
           </div>
           </>}
-          {stale && <p role="status" className="text-sm text-warning">选项或资源状态已变化，请重新预览后确认。</p>}
-          {retired > 0 && <p className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">本次将停用 {retired} 项资源，请核对上方停用明细。恢复资源时，仍有效的旧授权或凭证可能重新生效。</p>}
+          {stale && <p role="status" className="text-sm text-warning">{t("importUi.stale")}</p>}
+          {retired > 0 && <p className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">{t("importUi.retireWarning", { count: retired })}</p>}
           {!allDone && <>
-            {needsNormalization && <div className="flex items-start gap-2 text-sm"><Checkbox id="import-normalization" disabled={busy} checked={normalization} onCheckedChange={setNormalization} /><label htmlFor="import-normalization">我已确认上述技能 frontmatter 规范化</label></div>}
-            <div className="flex items-start gap-2 text-sm"><Checkbox id="import-final" disabled={busy || stale} checked={confirmed} onCheckedChange={setConfirmed} /><label htmlFor="import-final">{sections.includes("knowledge") ? "我确认导入所选分区；每次新导入都创建独立系统知识库，不覆盖已有内容，正文自动学习。" : sections.includes("agent") && sections.includes("design") ? "我确认替换完整 Agent 清单并激活设计快照；两个分区分别保存结果。" : sections.includes("design") ? "我确认激活此设计快照，保留历史快照和现有 Agent 资源。" : "我确认这是该发布者的完整 Agent 集合，缺失项将被停用；仍被其他发布者或自建专家引用的资源将保留。"}</label></div>
+            {needsNormalization && <div className="flex items-start gap-2 text-sm"><Checkbox id="import-normalization" disabled={busy} checked={normalization} onCheckedChange={setNormalization} /><label htmlFor="import-normalization">{t("importUi.normalization")}</label></div>}
+            <div className="flex items-start gap-2 text-sm"><Checkbox id="import-final" disabled={busy || stale} checked={confirmed} onCheckedChange={setConfirmed} /><label htmlFor="import-final">{t(sections.includes("knowledge") ? "importUi.confirmKnowledge" : sections.includes("agent") && sections.includes("design") ? "importUi.confirmBoth" : sections.includes("design") ? "importUi.confirmDesign" : "importUi.confirmAgent")}</label></div>
           </>}
           <DialogFooter className="flex-wrap">
-            <Button type="button" variant="outline" loading={phase === "discarding"} disabled={busy} onClick={() => { void restart() }}>重新选择</Button>
-            <Button type="button" variant="outline" disabled={phase === "applying" || phase === "discarding"} onClick={close}>稍后继续</Button>
-            <Button type="button" variant="outline" loading={phase === "previewing"} disabled={busy || !sections.length} onClick={() => { void run(false) }}>重新预览</Button>
-            {allDone ? <Button type="button" onClick={onImported}>完成</Button> : <Button type="button" loading={phase === "applying"} disabled={busy || stale || !confirmed || (needsNormalization && !normalization)} onClick={() => { void run(true) }}>确认导入</Button>}
+            <Button type="button" variant="outline" loading={phase === "discarding"} disabled={busy} onClick={() => { void restart() }}>{t("importUi.reselect")}</Button>
+            <Button type="button" variant="outline" disabled={phase === "applying" || phase === "discarding"} onClick={close}>{t("importUi.later")}</Button>
+            <Button type="button" variant="outline" loading={phase === "previewing"} disabled={busy || !sections.length} onClick={() => { void run(false) }}>{t("importUi.repreview")}</Button>
+            {allDone ? <Button type="button" onClick={onImported}>{t("importUi.done")}</Button> : <Button type="button" loading={phase === "applying"} disabled={busy || stale || !confirmed || (needsNormalization && !normalization)} onClick={() => { void run(true) }}>{t("importUi.confirm")}</Button>}
           </DialogFooter>
         </div>}
       </DialogContent>

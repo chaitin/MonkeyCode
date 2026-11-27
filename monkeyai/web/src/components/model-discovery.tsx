@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { api } from "@/lib/api"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 
 type DiscoveryQuery = {
   base_url: string
@@ -38,7 +39,7 @@ export function ModelDiscovery({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState<DiscoveryQuery | null>(null)
   const [models, setModels] = useState<Array<{ id: string }> | null>(null)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
 
   useEffect(() => {
     if (!query) return
@@ -52,7 +53,7 @@ export function ModelDiscovery({
         if (!controller.signal.aborted) setModels(result.models)
       })
       .catch((reason: Error) => {
-        if (!controller.signal.aborted) setError(reason.message)
+        if (!controller.signal.aborted) setError(uiError(reason, "webUi.requestFailed"))
       })
     return () => controller.abort()
   }, [query])
@@ -69,7 +70,7 @@ export function ModelDiscovery({
     const baseUrl = String(data.get("baseUrl") ?? "").trim()
     const apiKey = String(data.get("apiKey") ?? "").trim()
     if (!baseUrl || (!apiKey && !modelResourceId)) {
-      setError(t("pages.models.discoveryCredentialsRequired"))
+      setError({ key: "pages.models.discoveryCredentialsRequired" })
       return
     }
     const proxyId = String(data.get("proxyId") ?? "")
@@ -107,7 +108,7 @@ export function ModelDiscovery({
       >
         {error ? (
           <div role="alert" className="px-2 py-2 text-sm text-destructive">
-            {error}
+            {translateMessage(t, error)}
           </div>
         ) : models === null ? (
           <div

@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 
 type Option = {
   qualities: string[]
@@ -95,7 +96,7 @@ export function ImageGenerationTest({
   const [mask, setMask] = useState<File | null>(null)
   const [task, setTask] = useState<Task | null>(null)
   const [images, setImages] = useState<string[]>([])
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -108,7 +109,7 @@ export function ImageGenerationTest({
         if (active) setCapability(result)
       })
       .catch((reason: Error) => {
-        if (active) setError(reason.message)
+        if (active) setError(uiError(reason, "webUi.requestFailed"))
       })
     return () => {
       active = false
@@ -129,7 +130,7 @@ export function ImageGenerationTest({
           if (active) setTask(result)
         })
         .catch((reason: Error) => {
-          if (active) setError(reason.message)
+          if (active) setError(uiError(reason, "webUi.requestFailed"))
         })
     }, 2000)
     return () => {
@@ -159,7 +160,7 @@ export function ImageGenerationTest({
         if (active) setImages(result)
       })
       .catch((reason: Error) => {
-        if (active) setError(reason.message)
+        if (active) setError(uiError(reason, "webUi.requestFailed"))
       })
     return () => {
       active = false
@@ -226,7 +227,7 @@ export function ImageGenerationTest({
         })
       )
     } catch (reason) {
-      setError((reason as Error).message)
+      setError(uiError(reason, "webUi.requestFailed"))
     } finally {
       setBusy(false)
     }
@@ -397,7 +398,7 @@ export function ImageGenerationTest({
           </FieldGroup>
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {translateMessage(t, error)}
             </p>
           )}
           {task && (

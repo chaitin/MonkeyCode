@@ -1,3 +1,8 @@
+---
+import { pageCopy } from '../i18n/page';
+const { t } = pageCopy(Astro.params.lang);
+import { pageLanguage, homePath } from '../i18n/languages';
+---
 <footer class="site-footer">
   <div class="footer-light-curtain" aria-hidden="true">
     <svg viewBox="0 0 900 540" preserveAspectRatio="none" focusable="false">
@@ -26,37 +31,37 @@
   <div class="container footer-grid">
     <div class="footer-intro-block">
       <div class="footer-brand-line">
-        <a class="brand brand-light" href={import.meta.env.BASE_URL} aria-label="百智办公官网首页">
+        <a class="brand brand-light" href={homePath(import.meta.env.BASE_URL, pageLanguage(Astro.params.lang))} aria-label={t("百智办公官网首页")}>
           <img src={`${import.meta.env.BASE_URL}monkeyai-logo.png`} width="34" height="34" alt="" />
-          <span>百智办公</span>
+          <span>{t("百智办公")}</span>
         </a>
       </div>
-      <p class="footer-intro">百智办公是一款面向团队的开源 AI 办公工作台。用自然语言提出需求，让 AI 完成办公、编程与设计任务，直接交付工作成果。支持团队资源共享、统一管控与私有化部署。</p>
+      <p class="footer-intro">{t("百智办公是一款面向团队的开源 AI 办公工作台。用自然语言提出需求，让 AI 完成办公、编程与设计任务，直接交付工作成果。支持团队资源共享、统一管控与私有化部署。")}</p>
     </div>
     <div class="footer-column">
-      <h2>资源</h2>
-      <a href="https://work.docs.baizhi.cloud" target="_blank" rel="noopener noreferrer">产品文档</a>
-      <a href="https://github.com/chaitin/monkeycode" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
-      <a href="https://www.baizhi.cloud/" target="_blank" rel="noopener noreferrer">长亭百智云</a>
+      <h2>{t("资源")}</h2>
+      <a href="https://work.docs.baizhi.cloud" target="_blank" rel="noopener noreferrer">{t("产品文档")}</a>
+      <a href="https://github.com/chaitin/monkeycode" target="_blank" rel="noopener noreferrer">{t("GitHub 仓库")}</a>
+      <a href="https://www.baizhi.cloud/" target="_blank" rel="noopener noreferrer">{t("长亭百智云")}</a>
     </div>
     <div class="footer-column">
-      <h2>关于我们</h2>
-      <a href="https://www.chaitin.cn/" target="_blank" rel="noopener noreferrer">长亭科技</a>
-      <a href={`${import.meta.env.BASE_URL}user-service/`}>服务协议</a>
-      <a href={`${import.meta.env.BASE_URL}privacy-policy/`}>隐私政策</a>
-      <a href={`${import.meta.env.BASE_URL}user-agreement/`}>用户协议</a>
+      <h2>{t("关于我们")}</h2>
+      <a href="https://www.chaitin.cn/" target="_blank" rel="noopener noreferrer">{t("长亭科技")}</a>
+      <a href={`${import.meta.env.BASE_URL}user-service/`}>{t("服务协议")}</a>
+      <a href={`${import.meta.env.BASE_URL}privacy-policy/`}>{t("隐私政策")}</a>
+      <a href={`${import.meta.env.BASE_URL}user-agreement/`}>{t("用户协议")}</a>
     </div>
     <div class="footer-community">
-      <h2>微信交流群</h2>
+      <h2>{t("微信交流群")}</h2>
       <div class="community-qr-list">
         <figure class="community-qr">
-          <img src={`${import.meta.env.BASE_URL}wecom-community-qr.png`} width="396" height="396" alt="微信交流群二维码" loading="lazy" />
+          <img src={`${import.meta.env.BASE_URL}wecom-community-qr.png`} width="396" height="396" alt={t("微信交流群二维码")} loading="lazy" />
         </figure>
       </div>
     </div>
   </div>
   <div class="container footer-bottom">
-    <p>北京长亭科技有限公司 版权所有</p>
-    <p><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2024055124号-12</a></p>
+    <p>{t("北京长亭科技有限公司 版权所有")}</p>
+    <p><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{t("京ICP备2024055124号-12")}</a></p>
   </div>
 </footer>

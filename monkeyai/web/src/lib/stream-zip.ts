@@ -1,3 +1,5 @@
+import { LocalizedError } from "./ui-message.ts"
+
 const encoder = new TextEncoder()
 // bit 3 stores sizes and CRC after streamed file data; bit 11 marks UTF-8 paths.
 const utf8DescriptorFlags = 0x0808
@@ -63,14 +65,14 @@ function endOfDirectory(count: number, size: number, offset: number) {
 }
 
 export async function stageDirectoryZip(files: Map<string, File>, maxBytes: number) {
-  if (!navigator.storage?.getDirectory) throw new Error("当前浏览器不支持大目录磁盘暂存，请选择现成 ZIP")
+  if (!navigator.storage?.getDirectory) throw new LocalizedError("importUi.stagingUnsupported", "当前浏览器不支持大目录磁盘暂存，请选择现成 ZIP")
   const root = await navigator.storage.getDirectory()
   const name = `resource-import-${crypto.randomUUID()}.zip`
   const handle = await root.getFileHandle(name, { create: true })
   const writer = await handle.createWritable()
   let offset = 0
   const write = async (chunk: Uint8Array) => {
-    if (offset + chunk.byteLength > maxBytes) throw new Error("资源包超过 2 GiB")
+    if (offset + chunk.byteLength > maxBytes) throw new LocalizedError("importUi.tooLarge", "资源包超过 2 GiB")
     await writer.write(new Uint8Array(chunk))
     offset += chunk.byteLength
   }
@@ -79,7 +81,7 @@ export async function stageDirectoryZip(files: Map<string, File>, maxBytes: numb
   try {
     for (const [path, file] of files) {
       const encoded = encoder.encode(path)
-      if (encoded.length > 0xffff || file.size > maxBytes) throw new Error("目录中存在超限文件或路径")
+      if (encoded.length > 0xffff || file.size > maxBytes) throw new LocalizedError("importUi.pathTooLarge", "目录中存在超限文件或路径")
       const start = offset
       await write(localHeader(encoded.length))
       await write(encoded)
@@ -97,7 +99,7 @@ export async function stageDirectoryZip(files: Map<string, File>, maxBytes: numb
       } finally {
         reader.releaseLock()
       }
-      if (length !== file.size) throw new Error(`目录文件读取不完整：${path}`)
+      if (length !== file.size) throw new LocalizedError("importUi.incompleteRead", `目录文件读取不完整：${path}`, { path })
       crc = (crc ^ 0xffffffff) >>> 0
       await write(dataDescriptor(crc, length))
       entries.push({ name: encoded, size: length, crc, offset: start })

@@ -5,6 +5,8 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { LocalizedError, uiError } from "@/lib/ui-message"
 import { AuthorizationSelect } from "@/components/authorization-select"
 import { SkillTagSelect } from "@/components/skill-tag-select"
 import type { SkillTag } from "@/lib/skill-tags"
@@ -40,6 +42,7 @@ import {
 } from "@/lib/skill-package"
 
 type WizardStep = "source" | "select"
+type ScanWarning = { key: string; sourceName?: string }
 
 type ImportSource = {
   files: File[]
@@ -76,8 +79,8 @@ export function SkillImportWizard({
   const [source, setSource] = useState<ImportSource | null>(null)
   const [candidates, setCandidates] = useState<ImportCandidate[]>([])
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [sourceError, setSourceError] = useState("")
-  const [scanWarnings, setScanWarnings] = useState<string[]>([])
+  const [sourceError, setSourceError] = useState<ScanWarning | null>(null)
+  const [scanWarnings, setScanWarnings] = useState<ScanWarning[]>([])
   const [scanning, setScanning] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
@@ -90,15 +93,13 @@ export function SkillImportWizard({
   const requestId = useRef(0)
   const archiveInputRef = useRef<HTMLInputElement | null>(null)
 
-  const getErrorMessage = (error: unknown) => {
-    const errorKey =
-      error instanceof SkillPackageError ? error.code : "invalidZip"
-    return t(`pages.skills.packageErrors.${errorKey}`)
-  }
+  const formatWarning = (warning: ScanWarning) => warning.sourceName
+    ? t("webUi.fileError", { name: warning.sourceName, message: t(warning.key) })
+    : t(warning.key)
 
   const applyScanResults = (
     analyses: Array<{ sourceName: string; analysis: SkillPackageAnalysis }>,
-    warnings: string[]
+    warnings: ScanWarning[]
   ) => {
     const nextCandidates = analyses.map(({ sourceName, analysis }, index) => ({
       id: `${sourceName}-${analysis.entryPath}-${index}`,
@@ -107,14 +108,14 @@ export function SkillImportWizard({
     }))
 
     if (nextCandidates.length === 0) {
-      setSourceError(warnings[0] ?? t("pages.skills.batchImport.noSkillsFound"))
+      setSourceError(warnings[0] ?? { key: "pages.skills.batchImport.noSkillsFound" })
       setScanWarnings([])
       return
     }
 
     setCandidates(nextCandidates)
     setSelectedIds(nextCandidates.map((candidate) => candidate.id))
-    setSourceError("")
+    setSourceError(null)
     setScanWarnings(warnings)
     setStep("select")
   }
@@ -124,7 +125,7 @@ export function SkillImportWizard({
     setCandidates([])
     setSelectedIds([])
     setScanWarnings([])
-    setSourceError("")
+    setSourceError(null)
   }
 
   const handleArchiveChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -147,16 +148,17 @@ export function SkillImportWizard({
     const currentRequestId = requestId.current + 1
     requestId.current = currentRequestId
     setScanning(true)
-    setSourceError("")
+    setSourceError(null)
 
     const validFiles = source.files.filter((file) =>
       file.name.toLocaleLowerCase().endsWith(".zip")
     )
     const warnings = source.files
       .filter((file) => !validFiles.includes(file))
-      .map(
-        (file) => `${file.name}: ${t("pages.skills.packageErrors.invalidZip")}`
-      )
+      .map((file) => ({
+        sourceName: file.name,
+        key: "pages.skills.packageErrors.invalidZip",
+      }))
     const settledResults = await Promise.allSettled(
       validFiles.map(async (file) => ({
         file,
@@ -181,9 +183,10 @@ export function SkillImportWizard({
           }))
         )
       } else {
-        warnings.push(
-          `${validFiles[index].name}: ${getErrorMessage(result.reason)}`
-        )
+        warnings.push({
+          sourceName: validFiles[index].name,
+          key: `pages.skills.packageErrors.${result.reason instanceof SkillPackageError ? result.reason.code : "invalidZip"}`,
+        })
       }
     })
 
@@ -209,7 +212,7 @@ export function SkillImportWizard({
   const handleImport = async () => {
     if (!source || importing || selectedCandidates.length === 0) return
     setImporting(true)
-    setSourceError("")
+    setSourceError(null)
     try {
       const { default: JSZip } = await import("jszip")
       for (const candidate of selectedCandidates) {
@@ -228,7 +231,7 @@ export function SkillImportWizard({
           path.startsWith(prefix) &&
           !otherRoots.some((root) => path.startsWith(root))
         const file = source.files.find((f) => f.name === candidate.sourceName)
-        if (!file) throw new Error("源文件不存在")
+        if (!file) throw new LocalizedError("webUi.sourceFileMissing", "源文件不存在")
         const archive = await JSZip.loadAsync(await file.arrayBuffer())
         for (const [path, entry] of Object.entries(archive.files)) {
           if (!entry.dir && inside(path))
@@ -254,13 +257,13 @@ export function SkillImportWizard({
       }
       showToast({
         status: "success",
-        title: t("resources.operationCompleted"),
+        title: <LocalizedMessage message={{ key: "resources.operationCompleted" }} />,
       })
       onComplete()
     } catch (error) {
       showToast({
         status: "error",
-        title: error instanceof Error ? error.message : "导入失败",
+        title: <LocalizedMessage message={uiError(error, "importUi.failed")} />,
       })
     } finally {
       setImporting(false)
@@ -272,7 +275,7 @@ export function SkillImportWizard({
       <>
         {sourceError && step === "select" && (
           <p role="alert" className="text-sm text-destructive">
-            {sourceError}
+            {sourceError && formatWarning(sourceError)}
           </p>
         )}
       </>
@@ -323,7 +326,7 @@ export function SkillImportWizard({
                   </Button>
                 </ItemActions>
               </Item>
-              <FieldError>{sourceError}</FieldError>
+              <FieldError>{sourceError && formatWarning(sourceError)}</FieldError>
             </Field>
           </FieldGroup>
           <DialogFooter className="mt-6">
@@ -379,9 +382,9 @@ export function SkillImportWizard({
                   )
                 })}
               </ItemGroup>
-              <FieldError>{scanWarnings.join("\n")}</FieldError>
+              <FieldError>{scanWarnings.map(formatWarning).join("\n")}</FieldError>
             </Field>
-            <div className="grid min-w-0 grid-cols-2 gap-4">
+            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
               <Field className="min-w-0">
                 <FieldLabel htmlFor="batch-skill-tags">
                   {t("pages.skills.tags")}

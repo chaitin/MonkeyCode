@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { Trans, useTranslation } from "react-i18next"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons"
 import {
@@ -71,7 +73,7 @@ export function SystemImagesDialog({ onClose }: { onClose: () => void }) {
   const [deleteTarget, setDeleteTarget] = useState<SystemImage | null>(null)
   const [confirmationOpen, setConfirmationOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
 
   useEffect(() => {
     let active = true
@@ -85,14 +87,14 @@ export function SystemImagesDialog({ onClose }: { onClose: () => void }) {
       })
       .catch(() => {
         if (active) {
-          setError(t("environmentAdmin.systemImages.loadFailed"))
+          setError({ key: "environmentAdmin.systemImages.loadFailed" })
           setLoading(false)
         }
       })
     return () => {
       active = false
     }
-  }, [revision, t])
+  }, [revision])
 
   const importing = images.some(
     (item) => item.status === "pending" || item.status === "importing"
@@ -137,9 +139,9 @@ export function SystemImagesDialog({ onClose }: { onClose: () => void }) {
         items.map((item) => (item.id === updated.id ? updated : item))
       )
       setRenaming(null)
-      showToast({ status: "success", title: text("renamed") })
+      showToast({ status: "success", title: <LocalizedMessage message={{ key: "environmentAdmin.systemImages.renamed" }} /> })
     } catch {
-      showToast({ status: "error", title: text("operationFailed") })
+      showToast({ status: "error", title: <LocalizedMessage message={{ key: "environmentAdmin.systemImages.operationFailed" }} /> })
     } finally {
       setBusy(false)
     }
@@ -156,11 +158,11 @@ export function SystemImagesDialog({ onClose }: { onClose: () => void }) {
       setConfirmationOpen(false)
       showToast({
         status: "success",
-        title: text("deleted"),
+        title: <LocalizedMessage message={{ key: "environmentAdmin.systemImages.deleted" }} />,
       })
     } catch {
-      setError(text("operationFailed"))
-      showToast({ status: "error", title: text("operationFailed") })
+      setError({ key: "environmentAdmin.systemImages.operationFailed" })
+      showToast({ status: "error", title: <LocalizedMessage message={{ key: "environmentAdmin.systemImages.operationFailed" }} /> })
       setBusy(false)
     }
   }
@@ -183,7 +185,7 @@ export function SystemImagesDialog({ onClose }: { onClose: () => void }) {
         <div className="flex min-h-0 min-w-0 flex-col gap-4">
           {error && !deleteTarget && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {translateMessage(t, error)}
             </p>
           )}
           <ScrollArea
@@ -429,7 +431,7 @@ export function SystemImagesDialog({ onClose }: { onClose: () => void }) {
               setAdding(null)
               showToast({
                 status: "success",
-                title: text("accepted"),
+                title: <LocalizedMessage message={{ key: "environmentAdmin.systemImages.accepted" }} />,
               })
             }}
           />
@@ -466,7 +468,7 @@ export function SystemImagesDialog({ onClose }: { onClose: () => void }) {
               </AlertDialogHeader>
               {error && (
                 <p role="alert" className="text-sm text-destructive">
-                  {error}
+                  {translateMessage(t, error)}
                 </p>
               )}
               <AlertDialogFooter>
@@ -556,7 +558,7 @@ function AddImageDialog({
   const [file, setFile] = useState<File | null>(null)
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const inputRef = useRef<HTMLInputElement>(null)
   const [sent, setSent] = useState<number | null>(null)
   const request = useRef<{
@@ -572,11 +574,11 @@ function AddImageDialog({
       files.length !== 1 ||
       !/\.(tar|tgz|tar\.gz)$/i.test(files[0]?.name ?? "")
     ) {
-      setError(text("invalidArchive"))
+      setError({ key: "environmentAdmin.systemImages.invalidArchive" })
       return
     }
     if (files[0].size === 0) {
-      setError(text("emptyArchive"))
+      setError({ key: "environmentAdmin.systemImages.emptyArchive" })
       return
     }
     setFile(files[0])
@@ -587,11 +589,11 @@ function AddImageDialog({
     if (busy || !displayName.trim()) return
     const source = upstream.trim()
     if (method === "pull" && invalidReference(source)) {
-      setError(text("invalidReference"))
+      setError({ key: "environmentAdmin.systemImages.invalidReference" })
       return
     }
     if (method === "upload" && !file) {
-      setError(text("fileRequired"))
+      setError({ key: "environmentAdmin.systemImages.fileRequired" })
       return
     }
     if (
@@ -600,7 +602,7 @@ function AddImageDialog({
         (image) => image.status !== "failed" && image.upstream === source
       )
     ) {
-      setError(text("duplicate"))
+      setError({ key: "environmentAdmin.systemImages.duplicate" })
       return
     }
     setError("")
@@ -630,8 +632,8 @@ function AddImageDialog({
             )
       )
     } catch (err) {
-      setError(err instanceof Error ? err.message : text("operationFailed"))
-      showToast({ status: "error", title: text("operationFailed") })
+      setError(uiError(err, "environmentAdmin.systemImages.operationFailed"))
+      showToast({ status: "error", title: <LocalizedMessage message={{ key: "environmentAdmin.systemImages.operationFailed" }} /> })
     } finally {
       setBusy(false)
     }
@@ -765,7 +767,7 @@ function AddImageDialog({
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {translateMessage(t, error)}
             </p>
           )}
           <DialogFooter className="shrink-0">

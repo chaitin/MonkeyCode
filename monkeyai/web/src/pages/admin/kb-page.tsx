@@ -187,7 +187,7 @@ export function KbPage() {
       }
       form.reset()
       handleKbDialogOpenChange(false)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   const handleDeleteKb = async () => {
@@ -198,7 +198,7 @@ export function KbPage() {
         headers: match(kbPendingDeletion.revision),
       })
       setKbPendingDeletion(null)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   const setKbEnabled = async (kb: Kb, enabled: boolean) => {
@@ -208,7 +208,7 @@ export function KbPage() {
         headers: match(kb.revision),
         body: JSON.stringify({ enabled }),
       })
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   const renderList = () => (

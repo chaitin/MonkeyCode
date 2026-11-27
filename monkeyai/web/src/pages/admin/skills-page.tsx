@@ -1,5 +1,7 @@
 import { api } from "@/lib/api"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, type UiMessage } from "@/lib/ui-message"
 import {
   applySkillBatch,
   type SkillBatchChange,
@@ -209,7 +211,7 @@ export function SkillsPage() {
   const [packageAnalysis, setPackageAnalysis] =
     useState<SkillPackageAnalysis | null>(null)
   const [packageFile, setPackageFile] = useState<File | null>(null)
-  const [packageError, setPackageError] = useState("")
+  const [packageError, setPackageError] = useState<UiMessage>("")
   const [packageParsing, setPackageParsing] = useState(false)
   const [fileInputKey, setFileInputKey] = useState(0)
   const packageRequestId = useRef(0)
@@ -246,21 +248,38 @@ export function SkillsPage() {
           : result.skipped.length
             ? "info"
             : "success",
-        title: t("resources.skillBatch.result", {
-          succeeded: result.succeeded.length,
-          failed: result.failed.length,
-          skipped: result.skipped.length,
-        }),
-        description: result.failed.length
-          ? `${t("resources.skillBatch.retryFailed")} ${result.failed
+        title: (
+          <LocalizedMessage
+            message={{
+              key: "resources.skillBatch.result",
+              values: {
+                succeeded: result.succeeded.length,
+                failed: result.failed.length,
+                skipped: result.skipped.length,
+              },
+            }}
+          />
+        ),
+        description: result.failed.length ? (
+          <>
+            <LocalizedMessage
+              message={{ key: "resources.skillBatch.retryFailed" }}
+            />{" "}
+            {result.failed
               .slice(0, 3)
               .map((failure) => `${failure.name}: ${failure.message}`)
-              .join("；")}`
-          : result.skipped.length
-            ? t("resources.skillBatch.packageSkipped", {
+              .join("；")}
+          </>
+        ) : result.skipped.length ? (
+          <LocalizedMessage
+            message={{
+              key: "resources.skillBatch.packageSkipped",
+              values: {
                 count: result.skipped.length,
-              })
-            : undefined,
+              },
+            }}
+          />
+        ) : undefined,
       })
     })
   }
@@ -338,7 +357,7 @@ export function SkillsPage() {
     setDraft(EMPTY_SKILL_DRAFT)
 
     if (!file.name.toLowerCase().endsWith(".zip")) {
-      setPackageError(t("pages.skills.packageErrors.invalidZip"))
+      setPackageError({ key: "pages.skills.packageErrors.invalidZip" })
       return
     }
 
@@ -372,7 +391,7 @@ export function SkillsPage() {
       }
       const errorKey =
         error instanceof SkillPackageError ? error.code : "invalidZip"
-      setPackageError(t(`pages.skills.packageErrors.${errorKey}`))
+      setPackageError({ key: `pages.skills.packageErrors.${errorKey}` })
     } finally {
       if (requestId === packageRequestId.current) {
         setPackageParsing(false)
@@ -389,7 +408,7 @@ export function SkillsPage() {
         headers: match(item.revision),
         body: JSON.stringify({ enabled }),
       })
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
   const handleSubmitSkill = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -428,7 +447,7 @@ export function SkillsPage() {
         item.revision
       )
       handleDialogOpenChange(false)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
   const handleDeleteSkill = async () => {
     if (!skillPendingDeletion || skillPendingDeletion.origin === "package")
@@ -440,7 +459,7 @@ export function SkillsPage() {
       })
       if (skills.length === 1) remote.previousPage(skillPendingDeletion.type)
       setSkillPendingDeletion(null)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   return (
@@ -669,7 +688,7 @@ export function SkillsPage() {
                         className="hidden"
                         onChange={handlePackageChange}
                       />
-                      <FieldError>{packageError}</FieldError>
+                      <FieldError>{translateMessage(t, packageError)}</FieldError>
                       {packageAnalysis && packageFile && (
                         <Item size="sm" variant="outline">
                           <ItemMedia variant="icon">

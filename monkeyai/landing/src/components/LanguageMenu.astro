@@ -1,0 +1,48 @@
+---
+import { languages, homePath, pageLanguage } from '../i18n/languages';
+const { label, isHome } = Astro.props;
+const current = pageLanguage(Astro.params.lang);
+---
+<details class="language-menu" data-language-menu data-home={isHome ? 'true' : 'false'}>
+  <summary aria-label={label} title={label}>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3.497 5h4.5m0 0h5.5m-5.5 0V3.5m-3 10c2.5-2 5.5-6 6-8.5m-4.5 2.5c.5 1.5 2.5 4 3.5 4.5" />
+      <path d="M4.997 13.5c2.5-2 5.5-6 6-8.5m.5 15.5l2.662-6.21c.786-1.834 1.179-2.75 1.838-2.75c.66 0 1.053.916 1.839 2.75l2.661 6.21m-7-4h5" />
+    </svg>
+    <bdi lang={current.code}>{current.label}</bdi>
+  </summary>
+  <ul>{languages.map(language => <li><a href={homePath(import.meta.env.BASE_URL, language)} lang={language.code} hreflang={language.code} data-code={language.code} aria-current={language === current && isHome ? 'page' : undefined}><bdi>{language.label}</bdi>{language === current && <span aria-hidden="true">✓</span>}</a></li>)}</ul>
+</details>
+<script>
+  import { preferenceKey } from '../i18n/languages';
+  const menu = document.querySelector<HTMLDetailsElement>('[data-language-menu]');
+  if (menu) {
+    const links = menu.querySelectorAll<HTMLAnchorElement>('a[data-code]');
+    function syncLinks() {
+      if (menu?.dataset.home !== 'true') return;
+      for (const link of links) {
+        const target = new URL(link.href);
+        target.search = location.search;
+        target.searchParams.delete('_landingLocale');
+        target.hash = location.hash;
+        link.href = target.href;
+      }
+    }
+    syncLinks();
+    window.addEventListener('hashchange', syncLinks);
+    menu.addEventListener('toggle', () => { if (menu.open) syncLinks(); });
+    for (const link of links) link.addEventListener('click', () => {
+      const code = link.dataset.code!;
+      try { localStorage.setItem(preferenceKey, code); }
+      catch {
+        // Preserve a manual choice of the root page even when storage is disabled.
+        if (code === 'zh-CN') { const url = new URL(link.href); url.searchParams.set('_landingLocale', code); link.href = url.href; }
+      }
+      menu.open = false;
+    });
+    document.addEventListener('click', event => { if (!menu.contains(event.target as Node)) menu.open = false; });
+    menu.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { menu.open = false; menu.querySelector('summary')?.focus(); }
+    });
+  }
+</script>

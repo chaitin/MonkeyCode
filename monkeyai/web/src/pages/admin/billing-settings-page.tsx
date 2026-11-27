@@ -13,6 +13,8 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
+import { uiError } from "@/lib/ui-message"
+import { LocalizedMessage } from "@/components/localized-message"
 import { Link } from "react-router-dom"
 import { useAppToast } from "@/components/animated-toast-provider"
 import { AccountDialog } from "@/components/billing/account-dialog"
@@ -94,8 +96,8 @@ type PricingKey =
   | "output_credits_per_million_tokens"
 type PricingSettings = Pick<Policy, PricingKey>
 const environmentPricingFields = [
-  { key: "cpu_credits_per_core_hour", title: "CPU", unit: "核" },
-  { key: "memory_credits_per_gib_hour", title: "内存", unit: "GB" },
+  { key: "cpu_credits_per_core_hour", title: "CPU", unit: "billingUi.core" },
+  { key: "memory_credits_per_gib_hour", title: "billingUi.memory", unit: "GB" },
 ] as const
 
 type Target = {
@@ -288,10 +290,20 @@ export function BillingSettingsPage() {
       setTarget(null)
       showToast({
         status: "success",
-        title: `周期额度已保存，将在 ${dateTime(result.effective_at)} 后的新周期生效。`,
+        title: (
+          <LocalizedMessage
+            message={{ key: "billingUi.quotaSaved" }}
+            dates={{ date: result.effective_at }}
+          />
+        ),
       })
     } catch (error) {
-      showToast({ status: "error", title: (error as Error).message })
+      showToast({
+        status: "error",
+        title: (
+          <LocalizedMessage message={uiError(error, "webUi.requestFailed")} />
+        ),
+      })
     } finally {
       setBusy("")
     }
@@ -337,19 +349,30 @@ export function BillingSettingsPage() {
       )
       showToast({
         status: "success",
-        title:
-          section === "wallet"
-            ? result.policy.charging_mode === "remote" && result.policy.enabled
-              ? "百智云连接配置已保存，无需重启。"
-              : "百智云连接配置已保存，无需重启；请保存计费方式以启用远程计费。"
-            : section === "cycle"
-              ? `重置设置已保存，将于 ${dateTime(result.next_refresh_at)} 重置，当前余额不变。`
-              : section === "environment"
-                ? "云电脑计费已保存。"
-                : "设置已保存，对新调用生效。",
+        title: (
+          <LocalizedMessage
+            message={{
+              key:
+                section === "wallet"
+                  ? result.policy.charging_mode === "remote" &&
+                    result.policy.enabled
+                    ? "billingUi.walletSaved"
+                    : "billingUi.walletSavedEnable"
+                  : section === "cycle"
+                    ? "billingUi.resetSaved"
+                    : section === "environment"
+                      ? "billingUi.environmentSaved"
+                      : "billingUi.settingsSaved",
+            }}
+            dates={{ date: result.next_refresh_at }}
+          />
+        ),
       })
     } catch (e) {
-      showToast({ status: "error", title: (e as Error).message })
+      showToast({
+        status: "error",
+        title: <LocalizedMessage message={uiError(e, "webUi.requestFailed")} />,
+      })
       if (section === "wallet") throw e
       return false
     } finally {
@@ -382,9 +405,16 @@ export function BillingSettingsPage() {
       setResetDialogOpen(false)
       showToast({
         status: "success",
-        title: t("pages.billingSettings.quotaRefresh.resetSuccess", {
-          count: result.reset_count,
-        }),
+        title: (
+          <LocalizedMessage
+            message={{
+              key: "pages.billingSettings.quotaRefresh.resetSuccess",
+              values: {
+                count: result.reset_count,
+              },
+            }}
+          />
+        ),
       })
       void load()
     } catch (reason) {
@@ -520,7 +550,7 @@ export function BillingSettingsPage() {
                 size="icon-sm"
                 className="group absolute top-0 z-10 cursor-pointer hover:!bg-transparent active:!translate-y-0 aria-expanded:!bg-transparent"
                 style={{ insetInlineStart: `${depth * 1.25 + 0.25}rem` }}
-                aria-label={`展开或折叠 ${g.name}`}
+                aria-label={t("billingUi.toggleGroup", { name: g.name })}
               />
             }
           >
@@ -758,7 +788,7 @@ export function BillingSettingsPage() {
                       onClick={() => void save("mode")}
                     >
                       {busy === "mode"
-                        ? "保存中…"
+                        ? t("resources.saving")
                         : t("pages.billingSettings.save")}
                     </Button>
                   </CardAction>
@@ -844,7 +874,7 @@ export function BillingSettingsPage() {
                           </ItemContent>
                           <ItemActions>
                             <span className="text-xs font-normal tabular-nums text-muted-foreground">
-                              {dateTime(settings.next_refresh_at)}
+                              {dateTime(settings.next_refresh_at, undefined, i18n.language)}
                             </span>
                           </ItemActions>
                         </Item>
@@ -966,9 +996,9 @@ export function BillingSettingsPage() {
             {settings?.policy.environment && (
               <Card>
                 <CardHeader>
-                  <CardTitle>云电脑扣费规则</CardTitle>
+                  <CardTitle>{t("billingUi.environmentPricing")}</CardTitle>
                   <CardDescription>
-                    设置云电脑每小时的积分消耗。
+                    {t("billingUi.environmentPricingHint")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -977,13 +1007,9 @@ export function BillingSettingsPage() {
                       {environmentPricingFields.map((field) => (
                         <Item key={field.key} variant="outline">
                           <ItemContent>
-                            <ItemTitle>{field.title}</ItemTitle>
+                            <ItemTitle>{t(field.title, { defaultValue: field.title })}</ItemTitle>
                             <ItemDescription>
-                              {field.unit === "GB"
-                                ? "每 GB 每小时"
-                                : "每核每小时"}{" "}
-                              {format(settings.policy.environment![field.key])}{" "}
-                              积分
+                              {t(field.unit === "GB" ? "billingUi.memoryRate" : "billingUi.cpuRate", { credits: format(settings.policy.environment![field.key]) })}
                             </ItemDescription>
                           </ItemContent>
                           <ItemActions>
@@ -1197,9 +1223,7 @@ export function BillingSettingsPage() {
           >
             <DialogHeader>
               <DialogTitle>
-                {environmentTarget === "cpu_credits_per_core_hour"
-                  ? "配置 CPU 扣费规则"
-                  : "配置内存扣费规则"}
+                {t("billingUi.configurePrice", { name: environmentTarget === "cpu_credits_per_core_hour" ? "CPU" : t("billingUi.memory") })}
               </DialogTitle>
             </DialogHeader>
             <div className="my-6 space-y-4">
@@ -1208,12 +1232,12 @@ export function BillingSettingsPage() {
                   .filter((field) => field.key === environmentTarget)
                   .map(({ key, title, unit }) => (
                     <Field key={key}>
-                      <FieldLabel htmlFor={key}>{title} 单价</FieldLabel>
+                      <FieldLabel htmlFor={key}>{t("billingUi.unitPrice", { name: t(title, { defaultValue: title }) })}</FieldLabel>
                       <div className="relative">
                         <Input
                           id={key}
                           inputMode="decimal"
-                          className="pe-44"
+                          className="min-w-0"
                           aria-describedby={key + "-unit"}
                           value={environment[key]}
                           disabled={!!busy}
@@ -1230,9 +1254,9 @@ export function BillingSettingsPage() {
                         />
                         <span
                           id={key + "-unit"}
-                          className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-sm text-muted-foreground"
+                          className="mt-2 block break-words text-sm text-muted-foreground"
                         >
-                          积分 / ({unit} * 小时)
+                          {t("billingUi.hourlyUnit", { unit: t(unit, { defaultValue: unit }) })}
                         </span>
                       </div>
                     </Field>
@@ -1317,7 +1341,7 @@ export function BillingSettingsPage() {
                 <Input
                   id="model-pricing-value"
                   inputMode="decimal"
-                  className="pe-44"
+                  className="min-w-0"
                   aria-describedby="model-pricing-unit"
                   value={pricingValue}
                   aria-invalid={!validCredits(pricingValue)}
@@ -1325,9 +1349,9 @@ export function BillingSettingsPage() {
                 />
                 <span
                   id="model-pricing-unit"
-                  className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-sm text-muted-foreground"
+                  className="mt-2 block break-words text-sm text-muted-foreground"
                 >
-                  积分 / 百万 Token
+                  {t("billingUi.tokenUnit")}
                 </span>
               </div>
               {!validCredits(pricingValue) && (
@@ -1365,9 +1389,9 @@ export function BillingSettingsPage() {
         <DialogContent>
           <form onSubmit={saveQuota}>
             <DialogHeader>
-              <DialogTitle>调整 {target?.name} 的周期额度</DialogTitle>
+              <DialogTitle>{t("billingUi.quotaFor", { name: target?.name })}</DialogTitle>
               <DialogDescription>
-                修改在下个周期生效，不改变当期余额。
+                {t("billingUi.quotaHint")}
               </DialogDescription>
             </DialogHeader>
             <Tabs
@@ -1382,25 +1406,25 @@ export function BillingSettingsPage() {
                   value="inherit"
                   disabled={target?.allowInherit === false}
                 >
-                  继承上级额度
+                  {t("pages.billingSettings.groupQuota.modes.inherit")}
                 </TabsTrigger>
-                <TabsTrigger value="custom">自定义额度</TabsTrigger>
+                <TabsTrigger value="custom">{t("pages.billingSettings.groupQuota.modes.custom")}</TabsTrigger>
               </TabsList>
               <TabsContent value="inherit" className="pt-3">
                 <Item variant="outline">
                   <ItemContent>
-                    <ItemTitle className="font-normal">上级额度</ItemTitle>
+                    <ItemTitle className="font-normal">{t("billingUi.parentQuota")}</ItemTitle>
                   </ItemContent>
                   <ItemActions>
                     <span className="text-sm tabular-nums text-muted-foreground">
-                      {formatQuota(target?.inherited ?? "0")} 积分
+                      {t("billingUi.credits", { credits: formatQuota(target?.inherited ?? "0") })}
                     </span>
                   </ItemActions>
                 </Item>
               </TabsContent>
               <TabsContent value="custom" className="pt-3">
                 <Field>
-                  <FieldLabel htmlFor="quota-value">每周期积分</FieldLabel>
+                  <FieldLabel htmlFor="quota-value">{t("billingUi.periodCredits")}</FieldLabel>
                   <Input
                     id="quota-value"
                     inputMode="numeric"
@@ -1422,7 +1446,7 @@ export function BillingSettingsPage() {
                 disabled={busy === "quota"}
                 onClick={() => setTarget(null)}
               >
-                取消
+                {t("authUi.cancel")}
               </Button>
               <Button
                 type="submit"
@@ -1432,7 +1456,7 @@ export function BillingSettingsPage() {
                   (quotaMode === "custom" && !validQuota(quotaValue))
                 }
               >
-                保存
+                {t("pages.billingSettings.save")}
               </Button>
             </DialogFooter>
           </form>

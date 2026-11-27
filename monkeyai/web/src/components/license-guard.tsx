@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -13,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { api, ApiError } from "@/lib/api"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 
 type LicenseStatus = {
   state: "missing" | "valid" | "expired" | "invalid"
@@ -27,7 +29,7 @@ export function LicenseGuard({ children }: { children: ReactNode }) {
   const { showToast } = useAppToast()
   const [info, setInfo] = useState<LicenseStatus | null>(null)
   const [unsupported, setUnsupported] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [pendingAction, setPendingAction] = useState<
     "downgrade" | "upload" | null
   >(null)
@@ -50,7 +52,7 @@ export function LicenseGuard({ children }: { children: ReactNode }) {
       if (reason instanceof ApiError && reason.status === 404) {
         setUnsupported(true)
       } else {
-        setError((reason as Error).message)
+        setError(uiError(reason, "webUi.requestFailed"))
       }
     }
   }, [])
@@ -102,11 +104,11 @@ export function LicenseGuard({ children }: { children: ReactNode }) {
       setInfo(next)
       showToast({
         status: "success",
-        title: t("pages.license.downgradeSuccess"),
+        title: <LocalizedMessage message={{ key: "pages.license.downgradeSuccess" }} />,
       })
     } catch (reason) {
       await load()
-      setError((reason as Error).message)
+      setError(uiError(reason, "webUi.requestFailed"))
     } finally {
       setPendingAction(null)
     }
@@ -125,9 +127,9 @@ export function LicenseGuard({ children }: { children: ReactNode }) {
       })
       revision.current++
       setInfo(next)
-      showToast({ status: "success", title: t("pages.license.importSuccess") })
+      showToast({ status: "success", title: <LocalizedMessage message={{ key: "pages.license.importSuccess" }} /> })
     } catch (reason) {
-      setError((reason as Error).message)
+      setError(uiError(reason, "webUi.requestFailed"))
     } finally {
       setPendingAction(null)
       if (fileInput.current) fileInput.current.value = ""
@@ -141,7 +143,7 @@ export function LicenseGuard({ children }: { children: ReactNode }) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background p-6 text-sm text-muted-foreground">
         <p role={error ? "alert" : "status"}>
-          {error || t("pages.license.loading")}
+            {error ? translateMessage(t, error) : t("pages.license.loading")}
         </p>
         {error && (
           <Button onClick={() => void load()}>
@@ -195,7 +197,7 @@ export function LicenseGuard({ children }: { children: ReactNode }) {
           ) : null}
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {translateMessage(t, error)}
             </p>
           )}
           <Input

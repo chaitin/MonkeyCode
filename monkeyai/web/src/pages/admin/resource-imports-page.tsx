@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import communityQRCode from "@/assets/wecom-community-qr.png"
 import { api } from "@/lib/api"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { TABLE_DATE_TIME_OPTIONS } from "@/lib/date-time"
 import type { ImportResult } from "@/lib/design-import"
 import { uploadBase, type ResourceUpload } from "@/lib/resource-upload"
@@ -16,14 +17,14 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 const base = "/api/admin/v1/resource-imports"
-const counts = [["create", "新增"], ["update", "更新"], ["skip", "跳过"], ["retain", "保留"], ["retire", "停用"], ["restore", "恢复"], ["ignored_static", "忽略静态资源"]] as const
+const counts = [["create", "importUi.create"], ["update", "importUi.update"], ["skip", "importUi.skip"], ["retain", "importUi.retain"], ["retire", "importUi.retire"], ["restore", "importUi.restore"], ["ignored_static", "importUi.ignoredStatic"]] as const
 
 type Batch = { id: string; publisher: string; release_id: string; version: number; status: string; result_counts: Record<string, number>; section_results?: ImportResult["sections"]; created_at: string }
 type HistoryPage = { items: Batch[]; next_cursor: string | null }
-type HistoryRequest = { key: string; page?: HistoryPage; error?: string }
+type HistoryRequest = { key: string; page?: HistoryPage; error?: UiMessage }
 
 export function ResourceImportsPage() {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [dialog, setDialog] = useState<{ upload: ResourceUpload | null } | null>(null)
   const [request, setRequest] = useState<HistoryRequest | null>(null)
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined])
@@ -31,7 +32,7 @@ export function ResourceImportsPage() {
   const [pageSize, setPageSize] = useState(50)
   const [refresh, setRefresh] = useState(0)
   const [pending, setPending] = useState<ResourceUpload[]>([])
-  const [pendingError, setPendingError] = useState("")
+  const [pendingError, setPendingError] = useState<UiMessage>("")
   const [discarding, setDiscarding] = useState("")
   const cursor = cursors[active]
   const historyKey = `${refresh}:${pageSize}:${cursor ?? ""}`
@@ -49,7 +50,7 @@ export function ResourceImportsPage() {
     if (cursor) query.set("cursor", cursor)
     void api<HistoryPage>(`${base}?${query}`, { signal: controller.signal })
       .then((page) => { if (activeRequest) setRequest({ key, page }) })
-      .catch((reason: unknown) => { if (activeRequest) setRequest({ key, error: reason instanceof Error ? reason.message : "读取记录失败" }) })
+      .catch((reason: unknown) => { if (activeRequest) setRequest({ key, error: uiError(reason, "importUi.historyFailed") }) })
     return () => { activeRequest = false; controller.abort() }
   }, [cursor, refresh, pageSize])
 
@@ -57,7 +58,7 @@ export function ResourceImportsPage() {
     const controller = new AbortController()
     void api<{ items: ResourceUpload[] }>(uploadBase, { signal: controller.signal })
       .then(({ items }) => { if (!controller.signal.aborted) { setPending(items); setPendingError("") } })
-      .catch((reason: unknown) => { if (!controller.signal.aborted) setPendingError(reason instanceof Error ? reason.message : "读取未完成任务失败") })
+      .catch((reason: unknown) => { if (!controller.signal.aborted) setPendingError(uiError(reason, "importUi.pendingFailed")) })
     return () => controller.abort()
   }, [refresh])
 
@@ -67,21 +68,21 @@ export function ResourceImportsPage() {
     try {
       await api(`${uploadBase}/${upload.id}`, { method: "DELETE" })
       setRefresh((value) => value + 1)
-    } catch (reason) { setPendingError(reason instanceof Error ? reason.message : "放弃任务失败") }
+    } catch (reason) { setPendingError(uiError(reason, "importUi.discardFailed")) }
     finally { setDiscarding("") }
   }
 
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-4 p-4 pt-px md:h-[calc(100vh-5rem)] md:flex-none md:overflow-hidden">
-      {pendingError && <p role="alert" className="text-sm text-destructive">未完成任务：{pendingError}</p>}
+      {pendingError && <p role="alert" className="text-sm text-destructive">{t("importUi.pendingError", { error: translateMessage(t, pendingError) })}</p>}
       {pending.length > 0 && <div className="max-h-56 shrink-0 space-y-2 overflow-y-auto rounded-lg border p-3">
-        <h2 className="text-sm font-medium">未完成任务 <span className="font-normal text-muted-foreground">· 上传后保留 24 小时</span></h2>
+        <h2 className="text-sm font-medium">{t("importUi.pending")} <span className="font-normal text-muted-foreground">· {t("importUi.retention")}</span></h2>
         {pending.map((upload) => {
           const uploaded = upload.chunks.reduce((sum, chunk) => sum + chunk.size, 0)
           return <div key={upload.id} className="flex flex-wrap items-center gap-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
-            <div className="min-w-0 flex-1"><p className="truncate" title={upload.files[0]?.name}>{upload.files[0]?.name}{upload.files.length > 1 ? ` 等 ${upload.files.length} 卷` : ""}</p><p className="text-xs text-muted-foreground">{upload.status === "ready" ? "待确认导入" : `已上传 ${Math.floor(uploaded / upload.total_size * 100)}%`} · 有效期至 {dateFormat.format(new Date(upload.expires_at))}</p></div>
-            <Button size="sm" variant="outline" disabled={Boolean(discarding)} onClick={() => setDialog({ upload })}>{upload.status === "ready" ? "继续确认" : "继续上传"}</Button>
-            <Button size="sm" variant="ghost" disabled={Boolean(discarding)} onClick={() => { void discard(upload) }}>{discarding === upload.id ? "处理中…" : "放弃"}</Button>
+            <div className="min-w-0 flex-1"><p className="truncate" title={upload.files[0]?.name}>{upload.files.length > 1 ? t("importUi.volumeSummary", { name: upload.files[0]?.name, count: upload.files.length }) : upload.files[0]?.name}</p><p className="text-xs text-muted-foreground">{upload.status === "ready" ? t("importUi.awaitingConfirmation") : t("importUi.uploadPercent", { percent: Math.floor(uploaded / upload.total_size * 100) })} · {t("authUi.expires", { date: dateFormat.format(new Date(upload.expires_at)) })}</p></div>
+            <Button size="sm" variant="outline" disabled={Boolean(discarding)} onClick={() => setDialog({ upload })}>{t(upload.status === "ready" ? "importUi.continueConfirmation" : "importUi.continueUpload")}</Button>
+            <Button size="sm" variant="ghost" disabled={Boolean(discarding)} onClick={() => { void discard(upload) }}>{t(discarding === upload.id ? "importUi.processing" : "importUi.discard")}</Button>
           </div>
         })}
       </div>}
@@ -90,43 +91,43 @@ export function ResourceImportsPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 px-[var(--card-spacing)]">
             <Dialog>
               <DialogTrigger render={<Button type="button" />}>
-                获取资源包
+                {t("importUi.getPackage")}
               </DialogTrigger>
-              <DialogContent closeLabel="关闭" className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-sm">
+              <DialogContent closeLabel={t("common.close")} className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-sm">
                 <DialogHeader className="pe-8">
-                  <DialogTitle>获取资源包</DialogTitle>
-                  <DialogDescription>扫描下方二维码，加入微信交流群获取 AI 资源包。</DialogDescription>
+                  <DialogTitle>{t("importUi.getPackage")}</DialogTitle>
+                  <DialogDescription>{t("importUi.communityHint")}</DialogDescription>
                 </DialogHeader>
                 <img
                   src={communityQRCode}
                   width={396}
                   height={396}
-                  alt="微信交流群二维码"
+                  alt={t("navigation.wechatCommunityQRCode")}
                   className="mx-auto block h-auto w-56 max-w-full rounded-md bg-white p-2"
                 />
               </DialogContent>
             </Dialog>
             <div className="ms-auto flex items-center gap-2">
-              <Button size="sm" variant="outline" disabled={historyLoading} onClick={() => setRefresh((value) => value + 1)}>刷新</Button>
-              <Button type="button" onClick={() => setDialog({ upload: null })}>导入资源包</Button>
+              <Button size="sm" variant="outline" disabled={historyLoading} onClick={() => setRefresh((value) => value + 1)}>{t("statistics.refresh")}</Button>
+              <Button type="button" onClick={() => setDialog({ upload: null })}>{t("importUi.title")}</Button>
             </div>
           </div>
-          {historyError && <div role="alert" className="mx-[var(--card-spacing)] flex items-center justify-between gap-4 rounded-lg border border-destructive/30 p-4 text-sm text-destructive"><span>{historyError}</span><Button size="sm" variant="outline" onClick={() => setRefresh((value) => value + 1)}>重试</Button></div>}
+          {historyError && <div role="alert" className="mx-[var(--card-spacing)] flex items-center justify-between gap-4 rounded-lg border border-destructive/30 p-4 text-sm text-destructive"><span>{translateMessage(t, historyError)}</span><Button size="sm" variant="outline" onClick={() => setRefresh((value) => value + 1)}>{t("statistics.retry")}</Button></div>}
           <ScrollArea horizontal className="min-h-0 min-w-0 flex-1 [&_[data-slot=table-container]]:h-full [&_[data-slot=table-container]]:overflow-visible">
             <Table aria-busy={historyLoading} className={`${!history?.items.length ? "h-full " : ""}[&_th:first-child]:ps-[var(--card-spacing)] [&_td:first-child]:ps-[var(--card-spacing)] [&_th:last-child]:pe-[var(--card-spacing)] [&_td:last-child]:pe-[var(--card-spacing)]`}>
-              <TableHeader className="sticky top-0 z-10"><TableRow>{["导入时间", "版本", "状态", "资源内容"].map((column) => <TableHead key={column}>{column}</TableHead>)}</TableRow></TableHeader>
+              <TableHeader className="sticky top-0 z-10"><TableRow>{["importUi.importTime", "importUi.version", "importUi.status", "importUi.contents"].map((column) => <TableHead key={column}>{t(column)}</TableHead>)}</TableRow></TableHeader>
               <TableBody className={!history?.items.length ? "h-full" : undefined}>{history?.items.map((batch) => <TableRow key={batch.id}>
                 <TableCell className="whitespace-nowrap text-muted-foreground">{dateFormat.format(new Date(batch.created_at))}</TableCell>
-                <TableCell>{batch.version > 0 ? batch.version : batch.section_results?.knowledge ? "知识库资源包" : "设计快照"}</TableCell>
-                <TableCell><Badge variant={batch.status === "succeeded" ? "successOutline" : "destructiveOutline"}>{batch.status === "succeeded" ? "成功" : batch.status === "partial" ? "部分成功" : "失败"}</Badge></TableCell>
+                <TableCell>{batch.version > 0 ? batch.version : batch.section_results?.knowledge ? t("importUi.knowledge") : t("importUi.design")}</TableCell>
+                <TableCell><Badge variant={batch.status === "succeeded" ? "successOutline" : "destructiveOutline"}>{t(batch.status === "succeeded" ? "importUi.succeeded" : batch.status === "partial" ? "importUi.partial" : "conversationUi.failed")}</Badge></TableCell>
                 <TableCell className="text-muted-foreground">{counts
                   .filter(([key]) => (batch.result_counts[key] ?? 0) !== 0)
-                  .map(([key, label]) => `${label} ${batch.result_counts[key]}`)
-                  .join(" · ") || (batch.section_results?.knowledge?.result?.changes?.map((item) => `${item.name}：新增 ${item.documents} 篇文档`).join(" · ") ?? "无变更")}</TableCell>
+                  .map(([key, label]) => `${t(label)} ${batch.result_counts[key]}`)
+                  .join(" · ") || (batch.section_results?.knowledge?.result?.changes?.map((item) => t("importUi.documentsAdded", { name: item.name, count: item.documents })).join(" · ") ?? t("importUi.unchanged"))}</TableCell>
               </TableRow>)}
                 {!history?.items.length && !historyError && <TableRow className="h-full">
                   <TableCell colSpan={4} className="h-full text-center text-muted-foreground">
-                    {historyLoading ? <TableLoading /> : "暂无导入记录"}
+                    {historyLoading ? <TableLoading /> : t("importUi.noHistory")}
                   </TableCell>
                 </TableRow>}
               </TableBody>

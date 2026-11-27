@@ -2,6 +2,8 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { uiError } from "@/lib/ui-message"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -128,16 +130,22 @@ export function SessionDetailPage() {
           headers: { "X-Confirm-Session-ID": sessionId },
         }
       )
-      showToast({ status: "success", title: t(`${key}.detail.clearSuccess`) })
+      showToast({
+        status: "success",
+        title: (
+          <LocalizedMessage message={{ key: `${key}.detail.clearSuccess` }} />
+        ),
+      })
       setClearOpen(false)
       navigate(CONSOLE_ROUTES.taskHistory)
     } catch (reason) {
       showToast({
         status: "error",
-        title:
-          reason instanceof Error
-            ? reason.message
-            : t(`${key}.detail.clearFailure`),
+        title: (
+          <LocalizedMessage
+            message={uiError(reason, `${key}.detail.clearFailure`)}
+          />
+        ),
       })
     } finally {
       setClearing(false)

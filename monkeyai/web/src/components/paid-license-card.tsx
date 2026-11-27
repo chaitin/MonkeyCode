@@ -10,6 +10,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { FileInput } from "@/components/ui/file-input"
 import { Button } from "@/components/ui/button"
 import {
@@ -31,6 +32,7 @@ import {
 import { api } from "@/lib/api"
 import { publishLicenseStatus, type LicenseInfo } from "@/lib/license"
 import { cn } from "@/lib/utils"
+import { uiError } from "@/lib/ui-message"
 
 type MachineCodeResponse = {
   machine_code: string
@@ -85,7 +87,7 @@ export function PaidLicenseCard({ className }: { className?: string }) {
       setInfo(status)
       setMachineCode(machine.machine_code)
     } catch (error) {
-      showToast({ status: "error", title: (error as Error).message })
+      showToast({ status: "error", title: <LocalizedMessage message={uiError(error, "webUi.requestFailed")} /> })
     } finally {
       setLoading(false)
     }
@@ -117,10 +119,10 @@ export function PaidLicenseCard({ className }: { className?: string }) {
       setImportOpen(false)
       showToast({
         status: "success",
-        title: t("pages.license.importSuccess"),
+        title: <LocalizedMessage message={{ key: "pages.license.importSuccess" }} />,
       })
     } catch (error) {
-      showToast({ status: "error", title: (error as Error).message })
+      showToast({ status: "error", title: <LocalizedMessage message={uiError(error, "webUi.requestFailed")} /> })
     } finally {
       setImporting(false)
     }

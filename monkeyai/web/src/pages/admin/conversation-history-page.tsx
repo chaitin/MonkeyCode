@@ -128,70 +128,7 @@ function activeConversationFields(
   ]
 }
 
-const labels = {
-  zh: {
-    task: "会话名称",
-    taskId: "会话 ID",
-    user: "用户",
-    keyword: "消息内容",
-    keywordPlaceholder: "搜索消息内容",
-    from: "开始日期",
-    until: "结束日期",
-    search: "搜索",
-    fields: "更多",
-    dateRange: "日期范围",
-    time: "消息时间",
-    turn: "轮次",
-    turnNumber: (n: number) => `第 ${n} 轮`,
-    content: "消息内容",
-    noText: "（无文本输入）",
-    duration: "耗时",
-    seconds: (n: string) => `${n} 秒`,
-    inputTokens: "输入 Token",
-    outputTokens: "输出 Token",
-    result: "结果",
-    roundResult: "本轮结果",
-    results: {
-      completed: "已完成",
-      incomplete: "未完成",
-      failed: "失败",
-      interrupted: "已中断",
-      unknown: "未知",
-    },
-    empty: "没有符合条件的消息",
-  },
-  en: {
-    task: "Session name",
-    taskId: "Session ID",
-    user: "User",
-    keyword: "Message content",
-    keywordPlaceholder: "Search messages",
-    from: "Start date",
-    until: "End date",
-    search: "Search",
-    fields: "More",
-    dateRange: "Date range",
-    time: "Message time",
-    turn: "Turn",
-    turnNumber: (n: number) => `Turn ${n}`,
-    content: "Message",
-    noText: "(No text input)",
-    duration: "Duration",
-    seconds: (n: string) => `${n} s`,
-    inputTokens: "Input tokens",
-    outputTokens: "Output tokens",
-    result: "Result",
-    roundResult: "Turn outcome",
-    results: {
-      completed: "Completed",
-      incomplete: "Incomplete",
-      failed: "Failed",
-      interrupted: "Interrupted",
-      unknown: "Unknown",
-    },
-    empty: "No matching messages",
-  },
-}
+
 
 export function ConversationHistoryPage() {
   const { i18n, t } = useTranslation()
@@ -200,12 +137,42 @@ export function ConversationHistoryPage() {
     tableQuery
   const [previousQuery, setPreviousQuery] = useState(filterQuery)
   const formRef = useRef<HTMLFormElement>(null)
-  const copy = i18n.language.startsWith("zh") ? labels.zh : labels.en
+  const copy = {
+    task: t("conversationUi.task"),
+    taskId: t("conversationUi.taskId"),
+    user: t("conversationUi.user"),
+    keyword: t("conversationUi.keyword"),
+    keywordPlaceholder: t("conversationUi.keywordPlaceholder"),
+    from: t("conversationUi.from"),
+    until: t("conversationUi.until"),
+    search: t("conversationUi.search"),
+    fields: t("conversationUi.fields"),
+    dateRange: t("conversationUi.dateRange"),
+    time: t("conversationUi.time"),
+    turn: t("conversationUi.turn"),
+    content: t("conversationUi.content"),
+    noText: t("conversationUi.noText"),
+    duration: t("conversationUi.duration"),
+    inputTokens: t("conversationUi.inputTokens"),
+    outputTokens: t("conversationUi.outputTokens"),
+    result: t("conversationUi.result"),
+    roundResult: t("conversationUi.roundResult"),
+    empty: t("conversationUi.empty"),
+    turnNumber: (number: number) => t("conversationUi.turnNumber", { number }),
+    seconds: (value: string) => t("conversationUi.seconds", { value }),
+    results: {
+      completed: t("conversationUi.completed"),
+      incomplete: t("conversationUi.incomplete"),
+      failed: t("conversationUi.failed"),
+      interrupted: t("conversationUi.interrupted"),
+      unknown: t("conversationUi.unknown"),
+    },
+  }
   const locale = i18n.resolvedLanguage ?? i18n.language
   const numberFormatter = new Intl.NumberFormat(locale, {
     maximumFractionDigits: 0,
   })
-  const tokenFormatter = new Intl.NumberFormat("en-US", {
+  const tokenFormatter = new Intl.NumberFormat(locale, {
     notation: "compact",
     maximumFractionDigits: 1,
   })

@@ -203,26 +203,26 @@ export type Transaction = {
   }[]
 }
 export const cycleNames: Record<string, string> = {
-  daily: "每日",
-  weekly: "每周",
-  monthly: "每月",
+  daily: "pages.billingSettings.quotaRefresh.cycleLabels.daily",
+  weekly: "pages.billingSettings.quotaRefresh.cycleLabels.weekly",
+  monthly: "pages.billingSettings.quotaRefresh.cycleLabels.monthly",
 }
 export const stateNames: Record<string, string> = {
-  created: "预扣中",
-  reserved: "已预留",
-  running: "执行中",
-  settling: "待结算",
-  settled: "已结算",
-  released: "已释放",
-  rejected: "已拒绝",
-  unknown: "待核查",
+  created: "billingUi.created",
+  reserved: "billingUi.reserved",
+  running: "billingUi.running",
+  settling: "billingUi.settling",
+  settled: "billingUi.settled",
+  released: "billingUi.released",
+  rejected: "billingUi.rejected",
+  unknown: "billingUi.unknown",
 }
 export const entryNames: Record<string, string> = {
-  charge: "扣费",
-  grant: "发放",
-  reset: "重置",
-  refund: "退款",
-  adjustment: "调整",
+  charge: "pages.billingDetails.entryTypes.charge",
+  grant: "pages.billingDetails.entryTypes.grant",
+  reset: "pages.billingDetails.entryTypes.reset",
+  refund: "pages.billingDetails.entryTypes.refund",
+  adjustment: "pages.billingDetails.entryTypes.adjustment",
 }
 export type CreditRoundingMode = "half-up" | "ceil" | "floor" | "expand"
 
@@ -267,9 +267,9 @@ export function credits(
 }
 export const validCredits = (value: string, signed = false) =>
   (signed ? /^-?\d{1,12}(\.\d{1,6})?$/ : /^\d{1,12}(\.\d{1,6})?$/).test(value)
-export function dateTime(value?: string, options?: Intl.DateTimeFormatOptions) {
+export function dateTime(value?: string, options?: Intl.DateTimeFormatOptions, locale = "zh-CN") {
   return value
-    ? new Date(value).toLocaleString("zh-CN", {
+    ? new Date(value).toLocaleString(locale, {
         timeZone: "Asia/Shanghai",
         hour12: false,
         ...options,

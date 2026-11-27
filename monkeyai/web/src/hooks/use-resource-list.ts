@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
+import { createElement, useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { api } from "@/lib/api"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { requestErrorToast } from "@/lib/request-error-toast"
 import { base, type ResourceRow } from "@/lib/resources"
 
@@ -17,7 +19,7 @@ type ResourcePage<T> = {
 type Result<T> = {
   key: string
   data?: ResourcePage<T>
-  error?: string
+  error?: UiMessage
 }
 
 export function useResourcePage<T = ResourceRow>(
@@ -56,11 +58,11 @@ export function useResourcePage<T = ResourceRow>(
       })
       .catch((reason: unknown) => {
         if (disposed) return
-        const error = reason instanceof Error ? reason.message : String(reason)
+        const error = uiError(reason, "webUi.requestFailed")
         setResult({ key, error })
         showToast(
           requestErrorToast(reason, {
-            label: t("statistics.retry"),
+            label: createElement(LocalizedMessage, { message: { key: "statistics.retry" } }),
             onClick: reload,
           })
         )
@@ -69,9 +71,9 @@ export function useResourcePage<T = ResourceRow>(
       disposed = true
       controller.abort()
     }
-  }, [path, key, reload, showToast, t])
+  }, [path, key, reload, showToast])
 
-  const run = async (action: () => Promise<void>, successMessage?: string) => {
+  const run = async (action: () => Promise<void>, successMessage?: UiMessage) => {
     if (lock.current) return false
     lock.current = true
     setPending(true)
@@ -79,13 +81,10 @@ export function useResourcePage<T = ResourceRow>(
       await action()
       reload()
       if (successMessage)
-        showToast({ status: "success", title: successMessage })
+        showToast({ status: "success", title: createElement(LocalizedMessage, { message: successMessage }) })
       return true
     } catch (reason: unknown) {
-      showToast({
-        status: "error",
-        title: reason instanceof Error ? reason.message : String(reason),
-      })
+      showToast(requestErrorToast(reason))
       return false
     } finally {
       lock.current = false
@@ -97,7 +96,7 @@ export function useResourcePage<T = ResourceRow>(
     items: current?.data?.[itemsKey] ?? [],
     nextCursor: current?.data?.next_cursor ?? "",
     loading: current === undefined,
-    error: current?.error ?? "",
+    error: current?.error === undefined ? "" : translateMessage(t, current.error),
     pending,
     reload,
     run,

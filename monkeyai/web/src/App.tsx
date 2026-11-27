@@ -68,12 +68,13 @@ function RequireAuth({ client = false }: { client?: boolean }) {
 }
 
 function PageLoading() {
+  const { t } = useTranslation()
   return (
     <main
       className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground"
       role="status"
     >
-      正在检查登录状态…
+      {t("authUi.checking")}
     </main>
   )
 }

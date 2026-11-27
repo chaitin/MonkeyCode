@@ -21,6 +21,7 @@ import { useTranslation } from "react-i18next"
 import { useNavigate, useParams } from "react-router-dom"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { ResourceAvatarField, type ResourceAvatarDraft } from "@/components/resource-avatar-field"
 import { KbPermissionsEditor } from "@/components/kb-permissions-editor"
 import type { Grant } from "@/lib/resources"
@@ -177,7 +178,14 @@ export default function KbDetailPage() {
   const handleRenameDocument = async (document: KbDocument, title: string) => {
     const nextTitle = title.trim()
     if (!nextTitle) {
-      showToast({ status: "error", title: t("pages.knowledgeBases.renameEmpty") })
+      showToast({
+        status: "error",
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.knowledgeBases.renameEmpty" }}
+          />
+        ),
+      })
       return
     }
     if (nextTitle === document.title) {
@@ -194,7 +202,12 @@ export default function KbDetailPage() {
       throw reason
     }
     setRenamingDocumentId(null)
-    showToast({ status: "success", title: t("pages.knowledgeBases.renamed") })
+    showToast({
+      status: "success",
+      title: (
+        <LocalizedMessage message={{ key: "pages.knowledgeBases.renamed" }} />
+      ),
+    })
     reload()
   }
   const handleDocumentDialogOpenChange = (open: boolean) => {
@@ -286,9 +299,18 @@ export default function KbDetailPage() {
       const failed = result.failed ?? []
       showToast({
         status: failed.length ? "error" : "success",
-        title: failed.length
-          ? t("pages.knowledgeBases.batchPartial", { reason: failed[0]?.reason ?? "" })
-          : t("pages.knowledgeBases.renamed"),
+        title: (
+          <LocalizedMessage
+            message={
+              failed.length
+                ? {
+                    key: "pages.knowledgeBases.batchPartial",
+                    values: { reason: failed[0]?.reason ?? "" },
+                  }
+                : { key: "pages.knowledgeBases.renamed" }
+            }
+          />
+        ),
       })
       setBatchSelectedIds(failed.map((item) => item.id))
       if (!failed.length) exitBatch()

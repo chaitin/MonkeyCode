@@ -9,6 +9,7 @@ import {
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { api } from "@/lib/api"
 import { base, match, type Credential } from "@/lib/resources"
 import { Button } from "@/components/ui/button"
@@ -174,8 +175,14 @@ export function ConnectorCredentials({
     if (written && saved?.connection_status === "error") {
       showToast({
         status: "error",
-        title: saved.last_error ?? t("resources.credentialConnectionFailed"),
-        description: t("resources.credentialSaved"),
+        title: saved.last_error ?? (
+          <LocalizedMessage
+            message={{ key: "resources.credentialConnectionFailed" }}
+          />
+        ),
+        description: (
+          <LocalizedMessage message={{ key: "resources.credentialSaved" }} />
+        ),
       })
     }
   }
@@ -223,7 +230,11 @@ export function ConnectorCredentials({
           setRequest(null)
           showToast({
             status: "error",
-            title: t("resources.authorizationFailed"),
+            title: (
+              <LocalizedMessage
+                message={{ key: "resources.authorizationFailed" }}
+              />
+            ),
           })
           return
         }
@@ -239,7 +250,11 @@ export function ConnectorCredentials({
         if (!saved) {
           showToast({
             status: "error",
-            title: t("resources.authorizationFailed"),
+            title: (
+              <LocalizedMessage
+                message={{ key: "resources.authorizationFailed" }}
+              />
+            ),
           })
           await onChange(request.connectorID)
           return
@@ -247,17 +262,29 @@ export function ConnectorCredentials({
         if (saved?.connection_status === "error") {
           showToast({
             status: "error",
-            title:
-              saved.last_error ?? t("resources.credentialConnectionFailed"),
-            description: t("resources.credentialSaved"),
+            title: saved.last_error ?? (
+              <LocalizedMessage
+                message={{ key: "resources.credentialConnectionFailed" }}
+              />
+            ),
+            description: (
+              <LocalizedMessage
+                message={{ key: "resources.credentialSaved" }}
+              />
+            ),
           })
         } else {
           showToast({
             status: "success",
-            title: t(
-              saved?.connection_status === "connected"
-                ? "resources.credentialTestPassed"
-                : "resources.credentialSaved"
+            title: (
+              <LocalizedMessage
+                message={{
+                  key:
+                    saved?.connection_status === "connected"
+                      ? "resources.credentialTestPassed"
+                      : "resources.credentialSaved",
+                }}
+              />
             ),
           })
         }
@@ -277,7 +304,7 @@ export function ConnectorCredentials({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [request, active, method, onChange, showToast, t, acceptCredential])
+  }, [request, active, method, onChange, showToast, acceptCredential])
 
   const authorize = () => {
     if (lock.current) return
@@ -367,7 +394,11 @@ export function ConnectorCredentials({
                     accept(updated, { revoke: true })
                     showToast({
                       status: "success",
-                      title: t("resources.operationCompleted"),
+                      title: (
+                        <LocalizedMessage
+                          message={{ key: "resources.operationCompleted" }}
+                        />
+                      ),
                     })
                   }, "revoke")
                 }
@@ -402,7 +433,11 @@ export function ConnectorCredentials({
                       )
                       showToast({
                         status: "success",
-                        title: t("resources.credentialTestPassed"),
+                        title: (
+                          <LocalizedMessage
+                            message={{ key: "resources.credentialTestPassed" }}
+                          />
+                        ),
                       })
                     } finally {
                       const updated = await onChange(target.id, false)

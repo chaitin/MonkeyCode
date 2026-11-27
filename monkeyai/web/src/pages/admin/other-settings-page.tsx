@@ -24,6 +24,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, type UiMessage } from "@/lib/ui-message"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -286,7 +288,7 @@ export function OtherSettingsPage() {
   const [tagDialogOpen, setTagDialogOpen] = useState(false)
   const [editingTagId, setEditingTagId] = useState<string | null>(null)
   const [tagName, setTagName] = useState("")
-  const [tagError, setTagError] = useState("")
+  const [tagError, setTagError] = useState<UiMessage>("")
   const [tagPendingDeletionId, setTagPendingDeletionId] = useState<
     string | null
   >(null)
@@ -432,7 +434,9 @@ export function OtherSettingsPage() {
     setOauthConnections(readOAuthConnections(saved.value))
     showToast({
       status: "success",
-      title: t("resources.operationCompleted"),
+      title: (
+        <LocalizedMessage message={{ key: "resources.operationCompleted" }} />
+      ),
     })
     return true
   }
@@ -465,12 +469,20 @@ export function OtherSettingsPage() {
       await navigator.clipboard.writeText(oauthCallbackURL)
       showToast({
         status: "success",
-        title: t("pages.otherSettings.oauth.callbackCopied"),
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.otherSettings.oauth.callbackCopied" }}
+          />
+        ),
       })
     } catch {
       showToast({
         status: "error",
-        title: t("pages.otherSettings.oauth.callbackCopyFailed"),
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.otherSettings.oauth.callbackCopyFailed" }}
+          />
+        ),
       })
     }
   }
@@ -661,7 +673,11 @@ export function OtherSettingsPage() {
         setEmailDialogOpen(false)
         showToast({
           status: "success",
-          title: t("pages.otherSettings.email.saved"),
+          title: (
+            <LocalizedMessage
+              message={{ key: "pages.otherSettings.email.saved" }}
+            />
+          ),
         })
       }
     } finally {
@@ -686,7 +702,14 @@ export function OtherSettingsPage() {
       })
       showToast({
         status: "success",
-        title: t("pages.otherSettings.email.testSent", { email: recipient }),
+        title: (
+          <LocalizedMessage
+            message={{
+              key: "pages.otherSettings.email.testSent",
+              values: { email: recipient },
+            }}
+          />
+        ),
       })
     } catch (reason) {
       showToast({ status: "error", title: (reason as Error).message })
@@ -722,7 +745,7 @@ export function OtherSettingsPage() {
         : await addTag(tagName)
 
       if (result === "conflict") {
-        setTagError(t("pages.otherSettings.skillTags.duplicate"))
+        setTagError({ key: "pages.otherSettings.skillTags.duplicate" })
         return
       }
       if (result === "failed") return
@@ -730,7 +753,11 @@ export function OtherSettingsPage() {
       handleTagDialogOpenChange(false)
       showToast({
         status: "success",
-        title: t("pages.otherSettings.skillTags.saved"),
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.otherSettings.skillTags.saved" }}
+          />
+        ),
       })
     } finally {
       setTagSaving(false)
@@ -785,7 +812,13 @@ export function OtherSettingsPage() {
                     setSavedToolName(toolName.trim())
                     showToast({
                       status: "success",
-                      title: t("pages.otherSettings.brandInfo.saved"),
+                      title: (
+                        <LocalizedMessage
+                          message={{
+                            key: "pages.otherSettings.brandInfo.saved",
+                          }}
+                        />
+                      ),
                     })
                   } catch (reason) {
                     showToast({
@@ -963,7 +996,7 @@ export function OtherSettingsPage() {
                     setTagError("")
                   }}
                 />
-                <FieldError>{tagError}</FieldError>
+                <FieldError>{translateMessage(t, tagError)}</FieldError>
               </Field>
             </FieldGroup>
             <DialogFooter>
@@ -1024,7 +1057,13 @@ export function OtherSettingsPage() {
                   setTagPendingDeletionId(null)
                   showToast({
                     status: "success",
-                    title: t("pages.otherSettings.skillTags.deleted"),
+                    title: (
+                      <LocalizedMessage
+                        message={{
+                          key: "pages.otherSettings.skillTags.deleted",
+                        }}
+                      />
+                    ),
                   })
                 } finally {
                   setTagDeleting(false)

@@ -12,6 +12,7 @@ const legacySelectors = {
 module.exports = {
   plugins: [
     require("tailwindcss"),
+    require("./scripts/postcss-logical-fallbacks.cjs"),
     legacySelectors,
     require("postcss-preset-env")({
       browsers: ["Chrome >= 86"],
@@ -20,7 +21,8 @@ module.exports = {
         "nesting-rules": true,
         "is-pseudo-class": true,
         "has-pseudo-class": { preserve: true },
-        "logical-properties-and-values": true,
+        // Keep native direction-aware declarations; the fixed-LTR transform breaks RTL.
+        "logical-properties-and-values": false,
         "media-query-ranges": true,
       },
     }),

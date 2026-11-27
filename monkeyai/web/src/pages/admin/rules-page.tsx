@@ -247,7 +247,7 @@ export function RulesPage() {
         )
       }
       handleDialogOpenChange(false)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
   const setRuleEnabled = async (rule: AgentRule, enabled: boolean) => {
     if (rule.type !== "system" || rule.enabled === enabled) return
@@ -257,7 +257,7 @@ export function RulesPage() {
         headers: match(rule.revision),
         body: JSON.stringify({ enabled }),
       })
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   const handleDeleteRule = async () => {
@@ -269,7 +269,7 @@ export function RulesPage() {
       })
       if (rules.length === 1) remote.previousPage(rulePendingDeletion.type)
       setRulePendingDeletion(null)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   return (

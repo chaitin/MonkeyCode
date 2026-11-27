@@ -12,6 +12,8 @@ import { EyeOffIcon, ViewIcon } from "@hugeicons/core-free-icons"
 
 import { changePassword as changeProfilePassword } from "@/lib/profile"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { uiError } from "@/lib/ui-message"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -151,17 +153,22 @@ export function ChangePasswordDialog({
       onSaved(result.csrf_token)
       showToast({
         status: "success",
-        title: t("accountSettings.passwordSaved"),
+        title: (
+          <LocalizedMessage
+            message={{ key: "accountSettings.passwordSaved" }}
+          />
+        ),
       })
       onClose()
     } catch (reason) {
       if (!mounted.current) return
       showToast({
         status: "error",
-        title:
-          reason instanceof Error
-            ? reason.message
-            : t("accountSettings.profileLoadFailed"),
+        title: (
+          <LocalizedMessage
+            message={uiError(reason, "accountSettings.profileLoadFailed")}
+          />
+        ),
       })
     } finally {
       if (mounted.current) setSaving(false)

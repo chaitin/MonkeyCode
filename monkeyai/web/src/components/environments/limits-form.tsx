@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { api } from "@/lib/api"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { type Capacity } from "@/lib/environments"
 import { FormError } from "./common"
 import { Button } from "@/components/ui/button"
@@ -23,7 +24,7 @@ export function LimitsForm({
   const { t } = useTranslation()
   const [enabled, setEnabled] = useState(value.enabled)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [success, setSuccess] = useState(false)
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -38,7 +39,7 @@ export function LimitsForm({
       setSuccess(true)
       onSaved()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(uiError(e, "webUi.requestFailed"))
     } finally {
       setBusy(false)
       onBusy?.(false)
@@ -58,7 +59,7 @@ export function LimitsForm({
           />
         </Field>
       </fieldset>
-      <FormError error={error} />
+      <FormError error={translateMessage(t, error)} />
       {success && (
         <p role="status" className="text-sm">
           {t("environmentAdmin.saved")}

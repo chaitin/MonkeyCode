@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from "react-router-dom"
+import { useTranslation } from "react-i18next"
 import type { MemberMessageDepth } from "@/lib/statistics"
 import { CONSOLE_ROUTES } from "@/lib/routes"
 import { UserAvatar } from "@/components/user-avatar"
@@ -11,12 +12,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 type DepthProps = { data?: MemberMessageDepth; loading: boolean }
 
 export function MemberUsageDepthChart({ data, loading }: DepthProps) {
+  const { t } = useTranslation()
   return (
     <StatisticsTrendCard
       icon={AiChat02Icon}
-      title="使用程度分布"
-      valueLabel="发送消息"
-      periodLabel="近 7 天"
+      title={t("usageDepth.distribution")}
+      valueLabel={t("usageDepth.sent")}
+      periodLabel={t("usageDepth.period")}
       points={
         data?.percentiles.length
           ? data.percentiles.map((count, rank) => ({ date: `P${rank}`, count }))
@@ -24,7 +26,7 @@ export function MemberUsageDepthChart({ data, loading }: DepthProps) {
       }
       color="var(--color-orange-500)"
       barClassName="fill-orange-500"
-      formatValue={(value) => `${value} 条`}
+      formatValue={(value) => t("usageDepth.messages", { count: value })}
       loading={loading}
     />
   )
@@ -38,6 +40,7 @@ export function MemberMessageRanking({
   error,
   linkToDetails = true,
 }: DepthProps & { error?: string; linkToDetails?: boolean }) {
+  const { t } = useTranslation()
   const [params] = useSearchParams()
   const topMembers = data?.top_members ?? []
   return (
@@ -51,18 +54,18 @@ export function MemberMessageRanking({
           aria-hidden="true"
         />
         <CardTitle className="flex-1 text-sm font-medium text-muted-foreground">
-          深度使用 Top {rankingLimit}
+          {t("usageDepth.top", { count: rankingLimit })}
         </CardTitle>
-        <span className="text-xs text-muted-foreground">近 7 天</span>
+        <span className="text-xs text-muted-foreground">{t("usageDepth.period")}</span>
       </CardHeader>
       <CardContent className="min-h-0 flex-1 rounded-xl border border-border/60 bg-card p-4">
         {loading ? (
-          <p>正在加载成员…</p>
+          <p>{t("usageDepth.loading")}</p>
         ) : error ? (
-          <p role="alert">成员加载失败</p>
+          <p role="alert">{t("usageDepth.loadFailed")}</p>
         ) : null}
         <ol
-          aria-label="近 7 天成员消息数排名"
+          aria-label={t("usageDepth.rankingLabel")}
           tabIndex={0}
           className="max-h-80 overflow-y-auto lg:grid lg:h-0 lg:max-h-none lg:flex-1 lg:auto-rows-fr"
         >
@@ -110,9 +113,7 @@ export function MemberMessageRanking({
                     </span>
                   )}
                   <span className="tabular-nums">
-                    <span className="text-muted-foreground">共 </span>
-                    {count}
-                    <span className="text-muted-foreground"> 条消息</span>
+                    {t("usageDepth.totalMessages", { count })}
                   </span>
                 </li>
               )
@@ -129,7 +130,7 @@ export function MemberMessageRanking({
                   className="flex items-center gap-2 border-b border-border/50 py-1.5 text-xs text-muted-foreground last:border-0"
                 >
                   <span className="size-6 shrink-0 rounded-full border border-dashed border-muted-foreground/40" />
-                  <span className="text-sm">虚位以待</span>
+                  <span className="text-sm">{t("usageDepth.vacant")}</span>
                   <span className="ms-auto">—</span>
                 </li>
               )

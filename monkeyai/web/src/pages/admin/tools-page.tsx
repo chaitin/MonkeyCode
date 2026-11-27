@@ -4,6 +4,8 @@ import {
   type ConnectorCredentialInput,
 } from "@/components/connector-credentials"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { requestErrorToast } from "@/lib/request-error-toast"
 import { api } from "@/lib/api"
 import { SystemProxySelect } from "@/components/proxy-settings"
 import { loadProxies, type SystemProxy } from "@/lib/proxy-settings"
@@ -412,7 +414,7 @@ export function ToolsPage() {
         headers: match(server.revision),
         body: JSON.stringify({ enabled }),
       })
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
   const resetDraft = () => {
     setEditingServer(null)
@@ -648,7 +650,7 @@ export function ToolsPage() {
       }
       setDialogOpen(false)
       resetDraft()
-      showToast({ status: "success", title: t("resources.operationCompleted") })
+      showToast({ status: "success", title: <LocalizedMessage message={{ key: "resources.operationCompleted" }} /> })
     })
   }
   const handleDeleteServer = async () => {
@@ -661,7 +663,7 @@ export function ToolsPage() {
       })
       if (servers.length === 1) remote.previousPage(serverPendingDeletion.type)
       setServerPendingDeletion(null)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
   const loadTools = async (server: McpServer, credential = "") => {
     const path =
@@ -703,10 +705,7 @@ export function ToolsPage() {
       }
       await reload()
     } catch (error) {
-      showToast({
-        status: "error",
-        title: error instanceof Error ? error.message : String(error),
-      })
+      showToast(requestErrorToast(error))
     } finally {
       setToolsLoading(false)
     }
@@ -737,7 +736,7 @@ export function ToolsPage() {
         })
       }
       setViewingServer(null)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   return (

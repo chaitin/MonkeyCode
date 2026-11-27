@@ -3,6 +3,7 @@ import { FilterHorizontalIcon, Search02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
 import { TableExportButton } from "@/components/table-export-button"
+import { LocalizedMessage } from "@/components/localized-message"
 import { TablePagination } from "@/components/table-pagination"
 import { TableLoading } from "@/components/table-loading"
 import { TableLoadError } from "@/components/table-load-error"
@@ -206,7 +207,7 @@ export function TaskHistoryPage() {
     if (!task.user_id) {
       showToast({
         status: "error",
-        title: "会话历史缺少用户 ID，请更新后端服务",
+        title: <LocalizedMessage message={{ key: "webUi.historyUserMissing" }} />,
       })
       return
     }

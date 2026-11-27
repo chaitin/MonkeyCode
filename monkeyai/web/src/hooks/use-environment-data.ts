@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useState } from "react"
+import { createElement, useCallback, useEffect, useState } from "react"
+import { useTranslation } from "react-i18next"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { api } from "@/lib/api"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 
 export function useEnvironmentData<T>(
   path: string | null,
   poll = false,
   loadData: (path: string, init?: RequestInit) => Promise<T> = api<T>
 ) {
+  const { t } = useTranslation()
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<{
     key: string
     data?: T
-    error?: string
+    error?: UiMessage
   }>()
   const key = `${path}:${revision}`
   useEffect(() => {
@@ -26,11 +30,13 @@ export function useEnvironmentData<T>(
           const data = await loadData(path!, { signal: controller.signal })
           if (!controller.signal.aborted) setResult({ key, data })
         } catch (error) {
-          if (!controller.signal.aborted)
-            setResult({
-              key,
-              error: error instanceof Error ? error.message : String(error),
-            })
+          if (!controller.signal.aborted) {
+            const message = uiError(error, "webUi.requestFailed")
+            setResult((previous) => previous?.key === key &&
+              JSON.stringify(previous.error) === JSON.stringify(message)
+              ? previous
+              : { key, error: message })
+          }
         }
       }
       if (poll && !controller.signal.aborted) timer = setTimeout(load, 5000)
@@ -45,7 +51,8 @@ export function useEnvironmentData<T>(
   const current = result?.key === key ? result : undefined
   return {
     data: current?.data,
-    error: current?.error,
+    error: current?.error === undefined ? undefined : translateMessage(t, current.error),
+    errorMessage: current?.error,
     loading: path !== null && !current,
     refresh,
   }
@@ -58,9 +65,12 @@ export function useCloudListData<T>(
 ) {
   const result = useEnvironmentData<T>(path, true, loadData)
   const { showToast } = useAppToast()
-  const { error } = result
+  const { errorMessage } = result
   useEffect(() => {
-    if (error) showToast({ status: "error", title: error })
-  }, [error, showToast])
+    if (errorMessage) showToast({
+      status: "error",
+      title: createElement(LocalizedMessage, { message: errorMessage }),
+    })
+  }, [errorMessage, showToast])
   return result
 }

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { useTranslation } from "react-i18next"
+import { createElement, useCallback, useEffect, useRef, useState } from "react"
+import { LocalizedMessage } from "@/components/localized-message"
+import { LocalizedError, uiError } from "@/lib/ui-message"
 import { useAppToast } from "@/components/animated-toast-provider"
 import { api } from "@/lib/api"
 import { requestErrorToast } from "@/lib/request-error-toast"
@@ -167,7 +168,6 @@ export function useResources<T>(
   path: string,
   convert: (row: ResourceRow) => T
 ) {
-  const { t } = useTranslation()
   const { showToast } = useAppToast()
   const [items, setItems] = useState<T[]>([])
   const [loading, setLoading] = useState(true)
@@ -188,7 +188,7 @@ export function useResources<T>(
         if (!cancelled) {
           showToast(
             requestErrorToast(e, {
-              label: t("statistics.retry"),
+              label: createElement(LocalizedMessage, { message: { key: "statistics.retry" } }),
               onClick: () => {
                 setLoading(true)
                 setRevision((value) => value + 1)
@@ -203,7 +203,7 @@ export function useResources<T>(
     return () => {
       cancelled = true
     }
-  }, [path, convert, revision, showToast, t])
+  }, [path, convert, revision, showToast])
   const run = async (action: () => Promise<void>, successMessage?: string) => {
     if (lock.current) return false
     lock.current = true
@@ -218,7 +218,7 @@ export function useResources<T>(
     } catch (e) {
       showToast({
         status: "error",
-        title: e instanceof Error ? e.message : "操作失败",
+        title: createElement(LocalizedMessage, { message: uiError(e, "webUi.requestFailed") }),
       })
       return false
     } finally {
@@ -229,7 +229,6 @@ export function useResources<T>(
   return { items, reload, run, error: "", loading, pending }
 }
 export function useSubjects() {
-  const { t } = useTranslation()
   const { showToast } = useAppToast()
   const [groups, setGroups] = useState<AuthorizationGroupNode[]>([])
   const [members, setMembers] = useState<AuthorizationMember[]>([])
@@ -257,7 +256,7 @@ export function useSubjects() {
         if (!cancelled) {
           showToast(
             requestErrorToast(e, {
-              label: t("statistics.retry"),
+              label: createElement(LocalizedMessage, { message: { key: "statistics.retry" } }),
               onClick: () => setRevision((value) => value + 1),
             })
           )
@@ -266,7 +265,7 @@ export function useSubjects() {
     return () => {
       cancelled = true
     }
-  }, [revision, showToast, t])
+  }, [revision, showToast])
   const flat = (nodes: AuthorizationGroupNode[]): AuthorizationGroupNode[] =>
     nodes.flatMap((n) => [n, ...flat(n.children ?? [])])
   return { groups, members, flatGroups: flat(groups), error: "" }
@@ -289,7 +288,7 @@ export async function listResources(
     )
     items.push(...page.items)
     cursor = page.next_cursor ?? ""
-    if (cursor && seen.has(cursor)) throw new Error("资源分页游标重复")
+    if (cursor && seen.has(cursor)) throw new LocalizedError("webUi.repeatedCursor", "资源分页游标重复")
     seen.add(cursor)
   } while (cursor)
   return { items }

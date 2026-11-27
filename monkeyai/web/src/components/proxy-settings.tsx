@@ -41,6 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { api } from "@/lib/api"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { loadProxies, type SystemProxy } from "@/lib/proxy-settings"
 
 type Setting = { value: { proxies: SystemProxy[] } }
@@ -97,7 +98,7 @@ export function ProxySettings() {
   const [editing, setEditing] = useState<SystemProxy | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
 
   useEffect(() => {
     void loadProxies()
@@ -105,7 +106,7 @@ export function ProxySettings() {
         setProxies(items)
         setLoaded(true)
       })
-      .catch((reason: Error) => setError(reason.message))
+      .catch((reason: Error) => setError(uiError(reason, "webUi.requestFailed")))
   }, [])
 
   const persist = async (items: SystemProxy[]) => {
@@ -119,7 +120,7 @@ export function ProxySettings() {
       setProxies(saved.value.proxies)
       setEditing(null)
     } catch (reason) {
-      setError((reason as Error).message)
+      setError(uiError(reason, "webUi.requestFailed"))
     } finally {
       setSaving(false)
     }
@@ -231,7 +232,7 @@ export function ProxySettings() {
                   </Field>
                   {error && (
                     <p role="alert" className="text-destructive">
-                      {error}
+                      {translateMessage(t, error)}
                     </p>
                   )}
                   <DialogFooter>
@@ -328,7 +329,7 @@ export function ProxySettings() {
         ))}
         {!editing && error && (
           <p role="alert" className="text-destructive">
-            {error}
+            {translateMessage(t, error)}
           </p>
         )}
       </CardContent>

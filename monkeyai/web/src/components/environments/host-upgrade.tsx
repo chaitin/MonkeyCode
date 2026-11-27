@@ -2,6 +2,8 @@ import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { api } from "@/lib/api"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -80,7 +82,7 @@ export function HostUpgrade({
   const commandId = useId()
   const [target, setTarget] = useState("")
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [command, setCommand] = useState("")
   const value = host.upgrade
   if (!value) return null
@@ -104,10 +106,17 @@ export function HostUpgrade({
         body: JSON.stringify({ version: target }),
       })
       setTarget("")
-      showToast({ status: "success", title: text("submitted") })
+      showToast({
+        status: "success",
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.engineHosts.upgrade.submitted" }}
+          />
+        ),
+      })
       refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : text("requestFailed"))
+      setError(uiError(err, "pages.engineHosts.upgrade.requestFailed"))
       refresh()
     } finally {
       setBusy(false)
@@ -128,7 +137,7 @@ export function HostUpgrade({
       )
       setCommand(result.command)
     } catch (err) {
-      setError(err instanceof Error ? err.message : text("requestFailed"))
+      setError(uiError(err, "pages.engineHosts.upgrade.requestFailed"))
     } finally {
       setBusy(false)
     }
@@ -144,9 +153,23 @@ export function HostUpgrade({
     setError("")
     try {
       await navigator.clipboard.writeText(command)
-      showToast({ status: "success", title: text("copied") })
+      showToast({
+        status: "success",
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.engineHosts.upgrade.copied" }}
+          />
+        ),
+      })
     } catch {
-      showToast({ status: "error", title: text("copyFailed") })
+      showToast({
+        status: "error",
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.engineHosts.upgrade.copyFailed" }}
+          />
+        ),
+      })
     }
   }
 
@@ -207,7 +230,7 @@ export function HostUpgrade({
       )}
       {error && !target && !commandOpen && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {translateMessage(t, error)}
         </p>
       )}
       {!dialog && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -248,7 +271,7 @@ export function HostUpgrade({
           </AlertDialogHeader>
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {translateMessage(t, error)}
             </p>
           )}
           <AlertDialogFooter>
@@ -299,7 +322,7 @@ export function HostUpgrade({
             )}
             {error && (
               <p role="alert" className="text-sm text-destructive">
-                {error}
+                {translateMessage(t, error)}
               </p>
             )}
             <DialogFooter>

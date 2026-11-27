@@ -9,6 +9,9 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { addDays } from "date-fns"
 import { useTranslation } from "react-i18next"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
+import { requestErrorToast } from "@/lib/request-error-toast"
 import { AccountDialog } from "@/components/billing/account-dialog"
 import { ClientDistributionCards } from "@/components/client-distribution-cards"
 import { DatePickerField } from "@/components/date-picker-field"
@@ -154,14 +157,15 @@ export function ClientAnalysisPage() {
   const [overviewResponse, setOverviewResponse] = useState<{
     key: string
     data?: DeviceOverview
-    error?: string
+    error?: UiMessage
   }>()
   const searchRevisionRef = useRef<number | null>(null)
   const [data, setData] = useState<DevicePage>()
   const [loading, setLoading] = useState(true)
   const [searching, setSearching] = useState(false)
   const [hasSearched, setHasSearched] = useState(false)
-  const [error, setError] = useState<string>()
+  const [errorMessage, setError] = useState<UiMessage>()
+  const error = errorMessage === undefined ? undefined : translateMessage(t, errorMessage)
   const [accountUserID, setAccountUserID] = useState<string | null>(null)
   if (draftQuery !== query) {
     setDraftQuery(query)
@@ -184,7 +188,8 @@ export function ClientAnalysisPage() {
   const overviewKey = `${overviewPath}:${revision}:${overviewRetry}`
   const overviewLoading = overviewResponse?.key !== overviewKey
   const overview = overviewLoading ? undefined : overviewResponse.data
-  const overviewError = overviewLoading ? undefined : overviewResponse.error
+  const overviewErrorMessage = overviewLoading ? undefined : overviewResponse.error
+  const overviewError = overviewErrorMessage === undefined ? undefined : translateMessage(t, overviewErrorMessage)
   const searchBusy = searching || (hasSearched && overviewLoading)
   const items = data?.items ?? []
   const displayedColumns = columns.filter((column) =>
@@ -207,8 +212,8 @@ export function ClientAnalysisPage() {
       })
       .catch((reason: Error) => {
         if (controller.signal.aborted) return
-        setOverviewResponse({ key: overviewKey, error: reason.message })
-        showToast({ status: "error", title: reason.message })
+        setOverviewResponse({ key: overviewKey, error: uiError(reason, "webUi.requestFailed") })
+        showToast(requestErrorToast(reason))
       })
     return () => controller.abort()
   }, [overviewPath, overviewKey, showToast])
@@ -241,14 +246,14 @@ export function ClientAnalysisPage() {
         if (isSearch)
           showToast({
             status: "success",
-            title: t("pages.operationLogs.filters.searchSuccess"),
+            title: <LocalizedMessage message={{ key: "pages.operationLogs.filters.searchSuccess" }} />,
           })
       })
       .catch((reason: Error) => {
         if (controller.signal.aborted) return
         setData(undefined)
-        setError(reason.message)
-        showToast({ status: "error", title: reason.message })
+        setError(uiError(reason, "webUi.requestFailed"))
+        showToast(requestErrorToast(reason))
       })
       .finally(() => {
         if (controller.signal.aborted || redirecting) return
@@ -259,7 +264,7 @@ export function ClientAnalysisPage() {
         }
       })
     return () => controller.abort()
-  }, [path, page, revision, listRetry, showToast, t, setParams])
+  }, [path, page, revision, listRetry, showToast, setParams])
 
   function applySearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

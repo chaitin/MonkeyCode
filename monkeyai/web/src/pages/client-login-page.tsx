@@ -5,7 +5,8 @@ import {
   LockKeyIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useTranslation } from "react-i18next"
+import { Trans, useTranslation } from "react-i18next"
+import { LocalizedError, translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { useSearchParams } from "react-router-dom"
 
 import { EmailAuthForm } from "@/components/email-auth-form"
@@ -49,11 +50,11 @@ type ClientRequest = {
 }
 
 const callbackErrorMessages: Record<string, string> = {
-  oauth_callback: "登录被取消或回调参数已经失效，请重新发起登录。",
-  provider_unavailable: "该登录方式当前不可用，请选择其他方式。",
-  oauth_exchange: "第三方身份验证失败，请重试。",
-  user_unavailable: "当前账号不能登录，请联系管理员。",
-  session_failed: "登录会话创建失败，请重试。",
+  oauth_callback: "authUi.callbackCancelled",
+  provider_unavailable: "authUi.providerUnavailable",
+  oauth_exchange: "authUi.oauthFailed",
+  user_unavailable: "authUi.userUnavailable",
+  session_failed: "authUi.sessionFailed",
 }
 
 export function ClientLoginPage() {
@@ -61,8 +62,8 @@ export function ClientLoginPage() {
   const { logout } = useAuth()
   const errorMessages: Record<string, string> = {
     ...callbackErrorMessages,
-    seats_exceeded: t("login.seatsExceeded"),
-    seats_unavailable: t("login.seatsUnavailable"),
+    seats_exceeded: "login.seatsExceeded",
+    seats_unavailable: "login.seatsUnavailable",
   }
   const [search] = useSearchParams()
   const requestId = search.get("request_id") ?? ""
@@ -76,20 +77,20 @@ export function ClientLoginPage() {
   const avatarURL = request?.user?.avatar_url?.trim() ?? ""
   const avatarSrc = avatarURL !== failedAvatarURL ? avatarURL : ""
   const [launchURL, setLaunchURL] = useState("")
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [submitting, setSubmitting] = useState(false)
   const [switchingAccount, setSwitchingAccount] = useState(false)
   const [switchDialogOpen, setSwitchDialogOpen] = useState(false)
-  const [switchError, setSwitchError] = useState("")
+  const [switchError, setSwitchError] = useState<UiMessage>("")
   const pendingAction = useRef<"approve" | "switch" | null>(null)
   const lastLoginAt = request?.user?.last_login_at
     ? new Date(request.user.last_login_at)
     : null
   const requestError = !requestId
-    ? (errorMessages[callbackError] ?? "缺少授权请求参数。")
+    ? t(errorMessages[callbackError] ?? "authUi.missingRequest")
     : callbackError
-      ? (errorMessages[callbackError] ?? "登录失败，请重试。")
-      : error
+      ? t(errorMessages[callbackError] ?? "authUi.loginFailed")
+      : translateMessage(t, error)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -115,7 +116,7 @@ export function ClientLoginPage() {
     )
       .then(setRequest)
       .catch((reason: Error) => {
-        if (!controller.signal.aborted) setError(reason.message)
+        if (!controller.signal.aborted) setError(uiError(reason, "authUi.loginFailed"))
       })
     return () => controller.abort()
   }, [requestId])
@@ -142,12 +143,12 @@ export function ClientLoginPage() {
           launch_url
         )
       ) {
-        throw new Error("授权回调地址校验失败，请从客户端重新发起登录。")
+        throw new LocalizedError("authUi.unsafeCallback", "授权回调地址校验失败，请从客户端重新发起登录。")
       }
       setLaunchURL(launch_url)
       window.location.assign(launch_url)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "授权失败，请重试。")
+      setError(uiError(reason, "authUi.authorizationFailed"))
       pendingAction.current = null
     } finally {
       setSubmitting(false)
@@ -175,7 +176,7 @@ export function ClientLoginPage() {
       setRequest(nextRequest)
     } catch (reason) {
       const message =
-        reason instanceof Error ? reason.message : "切换账号失败，请重试。"
+        uiError(reason, "authUi.switchFailed")
       if (loggedOut) setError(message)
       else setSwitchError(message)
     } finally {
@@ -194,7 +195,7 @@ export function ClientLoginPage() {
       )
     } catch (reason) {
       setOauthSubmitting("")
-      setError(reason instanceof Error ? reason.message : "登录失败，请重试。")
+      setError(uiError(reason, "authUi.loginFailed"))
     }
   }
 
@@ -207,7 +208,7 @@ export function ClientLoginPage() {
             <img
               key={avatarURL}
               src={avatarSrc || "/monkeyai-logo.webp"}
-              alt={avatarSrc ? request?.user?.name || "用户头像" : productName}
+              alt={avatarSrc ? request?.user?.name || t("authUi.userAvatar") : productName}
               width={48}
               height={48}
               className="size-12 shrink-0 rounded-md object-cover"
@@ -218,14 +219,13 @@ export function ClientLoginPage() {
           </div>
           <CardDescription className="text-base text-foreground">
             {launchURL ? (
-              "登录成功，正在返回应用，你可以关闭此页面。"
+              t("authUi.returning")
             ) : (
-              <>
-                <strong className="mx-1 font-semibold">{productName}</strong>
-                即将登录到
-                <strong className="mx-1 font-semibold">{workspaceName}</strong>
-                的团队空间
-              </>
+              <Trans
+                i18nKey="authUi.workspaceLogin"
+                values={{ productName, workspaceName }}
+                components={{ product: <strong className="mx-1 font-semibold" />, workspace: <strong className="mx-1 font-semibold" /> }}
+              />
             )}
           </CardDescription>
         </CardHeader>
@@ -240,17 +240,17 @@ export function ClientLoginPage() {
                 aria-hidden="true"
                 className="size-4 animate-spin motion-reduce:animate-none"
               />
-              正在检查登录状态
+              {t("authUi.checking")}
             </p>
           )}
           {requestError && (
             <Alert>
               <HugeiconsIcon icon={AlertCircleIcon} strokeWidth={2} />
-              <AlertTitle>授权请求访问失败</AlertTitle>
+              <AlertTitle>{t("authUi.requestFailed")}</AlertTitle>
               <AlertDescription>
                 {requestError === "授权请求不存在、已完成或已过期" ||
                 requestError === "授权请求不存在"
-                  ? "授权请求可能不存在、已完成或已过期。请返回客户端重新发起登录。"
+                  ? t("authUi.requestExpired")
                   : requestError}
               </AlertDescription>
             </Alert>
@@ -266,7 +266,7 @@ export function ClientLoginPage() {
                     `/api/auth/v1/client-requests/${encodeURIComponent(requestId)}`
                   )
                     .then(setRequest)
-                    .catch((reason: Error) => setError(reason.message))
+                    .catch((reason: Error) => setError(uiError(reason, "authUi.loginFailed")))
                 }
               />
               {request.providers.length > 0 && (
@@ -320,26 +320,26 @@ export function ClientLoginPage() {
             <form onSubmit={approve} className="space-y-8">
               <dl className="divide-y divide-input rounded-md border border-input bg-transparent text-sm shadow-xs dark:bg-input/30">
                 <div className="flex items-baseline gap-3 px-5 py-2.5">
-                  <dt className="w-16 shrink-0 text-left text-muted-foreground">
-                    姓名
+                  <dt className="w-24 shrink-0 break-words text-start text-muted-foreground">
+                    {t("login.name")}
                   </dt>
-                  <dd className="min-w-0 flex-1 select-text break-all text-right">
+                  <dd className="min-w-0 flex-1 select-text break-all text-end">
                     {request.user?.name || "—"}
                   </dd>
                 </div>
                 <div className="flex items-baseline gap-3 px-5 py-2.5">
-                  <dt className="w-16 shrink-0 text-left text-muted-foreground">
-                    账号
+                  <dt className="w-24 shrink-0 break-words text-start text-muted-foreground">
+                    {t("authUi.account")}
                   </dt>
-                  <dd className="min-w-0 flex-1 select-text break-all text-right">
+                  <dd className="min-w-0 flex-1 select-text break-all text-end">
                     {request.user?.email || "—"}
                   </dd>
                 </div>
                 <div className="flex items-baseline gap-3 px-5 py-2.5">
-                  <dt className="w-16 shrink-0 text-left text-muted-foreground">
-                    上次登录
+                  <dt className="w-24 shrink-0 break-words text-start text-muted-foreground">
+                    {t("authUi.lastLogin")}
                   </dt>
-                  <dd className="min-w-0 flex-1 select-text break-all text-right">
+                  <dd className="min-w-0 flex-1 select-text break-all text-end">
                     {lastLoginAt && !Number.isNaN(lastLoginAt.getTime())
                       ? lastLoginAt.toLocaleString(
                           i18n.resolvedLanguage ?? i18n.language,
@@ -353,11 +353,11 @@ export function ClientLoginPage() {
                 <Button
                   type="submit"
                   size="lg"
-                  className="min-h-11 w-full cursor-pointer"
+                  className="h-auto min-h-11 w-full cursor-pointer whitespace-normal"
                   disabled={switchingAccount}
                   loading={submitting}
                 >
-                  确认授权
+                  {t("authUi.approve")}
                 </Button>
                 <AlertDialog
                   open={switchDialogOpen}
@@ -373,25 +373,25 @@ export function ClientLoginPage() {
                         type="button"
                         variant="outline"
                         size="lg"
-                        className="min-h-11 w-full cursor-pointer"
+                        className="h-auto min-h-11 w-full cursor-pointer whitespace-normal"
                         disabled={submitting || switchingAccount}
                       />
                     }
                   >
-                    切换账号
+                    {t("authUi.switchAccount")}
                   </AlertDialogTrigger>
                   <AlertDialogContent>
                     <AlertDialogHeader>
-                      <AlertDialogTitle>切换账号</AlertDialogTitle>
+                      <AlertDialogTitle>{t("authUi.switchAccount")}</AlertDialogTitle>
                     </AlertDialogHeader>
                     <AlertDialogDescription>
-                      当前账号将要登出。确认后可使用其他账号继续本次授权。
+                      {t("authUi.switchWarning")}
                     </AlertDialogDescription>
                     {switchError && (
                       <Alert>
                         <HugeiconsIcon icon={AlertCircleIcon} strokeWidth={2} />
-                        <AlertTitle>退出登录失败</AlertTitle>
-                        <AlertDescription>{switchError}</AlertDescription>
+                        <AlertTitle>{t("authUi.logoutFailed")}</AlertTitle>
+                        <AlertDescription>{translateMessage(t, switchError)}</AlertDescription>
                       </Alert>
                     )}
                     <AlertDialogFooter>
@@ -399,14 +399,14 @@ export function ClientLoginPage() {
                         type="button"
                         disabled={switchingAccount}
                       >
-                        取消
+                        {t("authUi.cancel")}
                       </AlertDialogCancel>
                       <AlertDialogAction
                         type="button"
                         loading={switchingAccount}
                         onClick={() => void switchAccount()}
                       >
-                        确认登出
+                        {t("navigation.logout")}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -421,7 +421,7 @@ export function ClientLoginPage() {
               size="lg"
               className="w-full cursor-pointer"
             >
-              打开 {request?.client.name ?? "MonkeyAI"}
+              {t("authUi.openApp", { name: request?.client.name ?? productName })}
             </Button>
           )}
         </CardContent>

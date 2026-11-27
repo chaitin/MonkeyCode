@@ -218,7 +218,9 @@
     @apply font-sans;
   }
   html:lang(ar) {
-    font-family: "Noto Sans Arabic Variable", sans-serif;
+    --font-sans: "Noto Sans Arabic Variable", "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
+    --font-heading: var(--font-sans);
+    font-family: var(--font-sans);
   }
 }
 

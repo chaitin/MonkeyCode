@@ -39,7 +39,7 @@ export function ResourceAvatarField({
 }) {
   const { t } = useTranslation()
   const input = useRef<HTMLInputElement>(null)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<"" | "size" | "type">("")
   const squarePreviewRef = useCallback((node: HTMLButtonElement | null) => {
     if (!node) return
     const grid = node.closest<HTMLElement>("[data-resource-basics]")
@@ -125,11 +125,11 @@ export function ResourceAvatarField({
           if (!file) return
           setError("")
           if (file.size > 1024 * 1024) {
-            setError(t("pages.experts.avatarTooLarge"))
+            setError("size")
             return
           }
           if (!acceptedTypes.includes(file.type)) {
-            setError(invalidImageMessage ?? t("pages.experts.avatarInvalid"))
+            setError("type")
             return
           }
           onValueChange({ file, previewURL: URL.createObjectURL(file) })
@@ -140,7 +140,7 @@ export function ResourceAvatarField({
           role="alert"
           className="col-start-2 row-start-5 text-sm text-destructive"
         >
-          {error}
+          {error === "size" ? t("pages.experts.avatarTooLarge") : invalidImageMessage ?? t("pages.experts.avatarInvalid")}
         </p>
       )}
     </Field>

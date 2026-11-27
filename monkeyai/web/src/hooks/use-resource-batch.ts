@@ -1,6 +1,7 @@
-import { useState, type KeyboardEvent } from "react"
+import { createElement, Fragment, useState, type KeyboardEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import type { useResourceList } from "@/hooks/use-resource-list"
 import type { ResourceRow } from "@/lib/resources"
 import {
@@ -25,7 +26,6 @@ export function useResourceBatch(
   const selectedRows = remote.items.filter(
     (row) => row.ownership_type === "system" && selectedIds.includes(row.id)
   )
-  const resource = t(`resources.batch.resourceNames.${kind}`)
   const exit = () => {
     setSelecting(false)
     setSelectedIds([])
@@ -64,20 +64,28 @@ export function useResourceBatch(
           : result.skipped.length
             ? "info"
             : "success",
-        title: t("resources.batch.result", {
-          succeeded: result.succeeded.length,
-          failed: result.failed.length,
-          skipped: result.skipped.length,
+        title: createElement(LocalizedMessage, {
+          message: {
+            key: "resources.batch.result",
+            values: {
+              succeeded: result.succeeded.length,
+              failed: result.failed.length,
+              skipped: result.skipped.length,
+            },
+          },
         }),
         description: result.failed.length
-          ? `${t("resources.batch.retryFailed")} ${result.failed
-              .slice(0, 3)
-              .map((failure) => `${failure.name}: ${failure.message}`)
-              .join("；")}`
+          ? createElement(
+              Fragment,
+              null,
+              createElement(LocalizedMessage, { message: { key: "resources.batch.retryFailed" } }),
+              " ",
+              result.failed.slice(0, 3).map((failure) => `${failure.name}: ${failure.message}`).join("; "),
+            )
           : result.skipped.length
-            ? t("resources.batch.packageSkipped", {
-                resource,
-                count: result.skipped.length,
+            ? createElement(LocalizedMessage, {
+                message: { key: "resources.batch.packageSkipped", values: { count: result.skipped.length } },
+                valueKeys: { resource: `resources.batch.resourceNames.${kind}` },
               })
             : undefined,
       })

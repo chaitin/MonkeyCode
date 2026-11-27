@@ -1,4 +1,6 @@
 ---
+import { pageCopy } from '../i18n/page';
+const { t } = pageCopy(Astro.params.lang);
 import '../styles/global.css';
 import '../styles/site.css';
 import '../styles/legal.css';
@@ -6,6 +8,7 @@ import '../styles/shadcn.css';
 import '../styles/typography.css';
 import SiteTopbar from '../components/SiteTopbar.astro';
 import SiteFooter from '../components/SiteFooter.astro';
+import { languages, homePath, pageLanguage } from '../i18n/languages';
 
 interface Props {
   title: string;
@@ -17,6 +20,7 @@ interface Props {
   bodyClass?: string;
   robots?: string;
   showFooter?: boolean;
+  isHome?: boolean;
 }
 
 const {
@@ -29,18 +33,20 @@ const {
   bodyClass = '',
   robots = 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1',
   showFooter = true,
+  isHome = false,
 } = Astro.props;
 
 const siteOrigin = Astro.site ?? Astro.url.origin;
 const baseUrl = new URL(import.meta.env.BASE_URL, siteOrigin);
-const canonical = new URL(pathname.replace(/^\//, ''), baseUrl);
+const language = pageLanguage(Astro.params.lang);
+const canonical = isHome ? new URL(homePath(import.meta.env.BASE_URL, language), siteOrigin) : new URL(pathname.replace(/^\//, ''), baseUrl);
 const socialImage = new URL(image.replace(/^\//, ''), baseUrl);
 const gaId = import.meta.env.PUBLIC_GA_ID?.trim() || 'G-8T3M5CWFM4';
 const hasValidGaId = /^G-[A-Z0-9]+$/.test(gaId);
 ---
 
 <!doctype html>
-<html lang="zh-CN">
+<html lang={language.code} dir={language.code === 'ar' ? 'rtl' : 'ltr'} data-language-root={isHome && !language.path ? '' : undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -51,19 +57,28 @@ const hasValidGaId = /^G-[A-Z0-9]+$/.test(gaId);
     <meta name="theme-color" content="#fafcfb" />
     <meta name="color-scheme" content="light" />
     <link rel="canonical" href={canonical} />
-    <link rel="alternate" hreflang="zh-CN" href={canonical} />
-    <link rel="alternate" hreflang="x-default" href={canonical} />
+    {isHome ? languages.map(item => <link rel="alternate" hreflang={item.code} href={new URL(homePath(import.meta.env.BASE_URL, item), siteOrigin)} />) : <link rel="alternate" hreflang="zh-CN" href={canonical} />}
+    <link rel="alternate" hreflang="x-default" href={isHome ? baseUrl : canonical} />
+    <script>
+      import { homePath, preferredLanguage, preferenceKey } from '../i18n/languages';
+      if (document.documentElement.hasAttribute('data-language-root') && new URL(location.href).searchParams.get('_landingLocale') !== 'zh-CN') {
+        let saved = null;
+        try { saved = localStorage.getItem(preferenceKey); } catch { /* Storage is optional. */ }
+        const preferred = preferredLanguage(saved, navigator.languages?.length ? navigator.languages : [navigator.language]);
+        if (preferred.path) location.replace(homePath(import.meta.env.BASE_URL, preferred) + location.search + location.hash);
+      }
+    </script>
     <link rel="icon" type="image/png" href={`${import.meta.env.BASE_URL}monkeyai-logo.png`} />
-    <link rel="stylesheet" href="https://work.docs.baizhi.cloud/widget-bot.css" />
+    {language.code === 'zh-CN' && <link rel="stylesheet" href="https://work.docs.baizhi.cloud/widget-bot.css" />}
 
-    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:locale" content={language.code.replace('-', '_')} />
     <meta property="og:type" content={type} />
-    <meta property="og:site_name" content="百智办公" />
+    <meta property="og:site_name" content={t("百智办公")} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={socialImage} />
-    <meta property="og:image:alt" content="百智办公产品标志" />
+    <meta property="og:image:alt" content={t("百智办公产品标志")} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
@@ -85,10 +100,10 @@ const hasValidGaId = /^G-[A-Z0-9]+$/.test(gaId);
     )}
   </head>
   <body class:list={['site-theme', bodyClass]}>
-    <a class="skip-link" href="#main-content">跳到主要内容</a>
-    <SiteTopbar />
+    <a class="skip-link" href="#main-content">{t("跳到主要内容")}</a>
+    <SiteTopbar isHome={isHome} />
     <slot />
     {showFooter && <SiteFooter />}
-    <script is:inline defer src="https://work.docs.baizhi.cloud/widget-bot.js"></script>
+    {language.code === 'zh-CN' && <script is:inline defer src="https://work.docs.baizhi.cloud/widget-bot.js"></script>}
   </body>
 </html>

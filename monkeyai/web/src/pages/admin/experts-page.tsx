@@ -13,6 +13,7 @@ import {
   type ResourceRow,
 } from "@/lib/resources"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { ResourceNotice } from "@/components/resource-notice"
 import { ResourceCard } from "@/components/resource-card"
 import { ResourceCardMenuButton } from "@/components/resource-card-menu-button"
@@ -382,7 +383,7 @@ export function ExpertsPage() {
         if (!cancelled) {
           showToast(
             requestErrorToast(e, {
-              label: t("statistics.retry"),
+              label: <LocalizedMessage message={{ key: "statistics.retry" }} />,
               onClick: () => setOptionRevision((value) => value + 1),
             })
           )
@@ -391,7 +392,7 @@ export function ExpertsPage() {
     return () => {
       cancelled = true
     }
-  }, [editorOpen, optionRevision, showToast, t, i18n.language])
+  }, [editorOpen, optionRevision, showToast, i18n.language])
 
   const openCreateDialog = () => {
     batch.exit()
@@ -503,7 +504,7 @@ export function ExpertsPage() {
       }
       setAvatarDraft(null)
       setEditorOpen(false)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
   const setExpertEnabled = async (id: string, enabled: boolean) => {
     const item = experts.find((e) => e.id === id)
@@ -514,7 +515,7 @@ export function ExpertsPage() {
         headers: match(item.revision),
         body: JSON.stringify({ enabled }),
       })
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
   const duplicateExpert = async (expert: Expert) => {
     if (expert.origin === "package") return
@@ -525,7 +526,7 @@ export function ExpertsPage() {
           name: expert.name + t("pages.experts.copySuffix"),
         }),
       })
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
   const deleteExpert = async () => {
     if (!pendingDeletion || pendingDeletion.origin === "package") return
@@ -536,7 +537,7 @@ export function ExpertsPage() {
       })
       if (experts.length === 1) remote.previousPage(pendingDeletion.ownership)
       setPendingDeletion(null)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   return (

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { createElement, useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { api } from "@/lib/api"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { requestErrorToast } from "@/lib/request-error-toast"
 
 export function useStatistics<T>(
@@ -17,7 +19,7 @@ export function useStatistics<T>(
     path: string
     revision: number
     data?: T
-    error?: string
+    error?: UiMessage
   }>()
   const lastErrorRef = useRef("")
   const reload = useCallback(() => {
@@ -37,13 +39,14 @@ export function useStatistics<T>(
         }
       } catch (error) {
         if (!controller.signal.aborted) {
-          const message = error instanceof Error ? error.message : String(error)
+          const message = uiError(error, "webUi.requestFailed")
+          const signature = JSON.stringify(message)
           setResult({ path, revision, error: message })
-          if (lastErrorRef.current !== message) {
-            lastErrorRef.current = message
+          if (lastErrorRef.current !== signature) {
+            lastErrorRef.current = signature
             showToast(
               requestErrorToast(error, retryAction ? {
-                label: t("statistics.retry"),
+                label: createElement(LocalizedMessage, { message: { key: "statistics.retry" } }),
                 onClick: reload,
               } : undefined)
             )
@@ -65,14 +68,14 @@ export function useStatistics<T>(
       controller.abort()
       clearTimeout(timer)
     }
-  }, [path, revision, interval, reload, showToast, t, retryAction])
+  }, [path, revision, interval, reload, showToast, retryAction])
 
   const current =
     result?.path === path && result.revision === revision ? result : undefined
   return {
     data: current?.data,
     lastData: result?.data,
-    error: current?.error,
+    error: current?.error === undefined ? undefined : translateMessage(t, current.error),
     loading: !current,
     reload,
   }

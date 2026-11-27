@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { ImageUploadIcon } from "@hugeicons/core-free-icons"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { useAuth } from "@/hooks/use-auth"
 import { getProfile, type AvatarUpdate, type Profile } from "@/lib/profile"
 import { AvatarPickerDialog } from "@/components/avatar-picker-dialog"
@@ -64,7 +65,12 @@ export function AccountSettingsDialog({
   function avatarUpdated(result: AvatarUpdate) {
     updateUser(result.user)
     setProfile((current) => (current ? { ...current, ...result } : current))
-    showToast({ status: "success", title: t("accountSettings.avatarSaved") })
+    showToast({
+      status: "success",
+      title: (
+        <LocalizedMessage message={{ key: "accountSettings.avatarSaved" }} />
+      ),
+    })
   }
 
   return (

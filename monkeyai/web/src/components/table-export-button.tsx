@@ -4,7 +4,9 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { api } from "@/lib/api"
+import { uiError } from "@/lib/ui-message"
 import {
   tableCsv,
   tableExportPath,
@@ -40,7 +42,7 @@ export function TableExportButton<T>({
       if (!page.items.length) {
         showToast({
           status: "info",
-          title: t("common.exportEmpty"),
+          title: <LocalizedMessage message={{ key: "common.exportEmpty" }} />,
         })
         return
       }
@@ -60,14 +62,23 @@ export function TableExportButton<T>({
       }
       showToast({
         status: "success",
-        title: t(truncated ? "common.exportLimited" : "common.exportDone", { rows: count }),
+        title: (
+          <LocalizedMessage
+            message={{
+              key: truncated ? "common.exportLimited" : "common.exportDone",
+              values: { rows: count },
+            }}
+          />
+        ),
       })
     } catch (error) {
       if (!controller.signal.aborted)
         showToast({
           status: "error",
-          title: t("common.exportFailed"),
-          description: error instanceof Error ? error.message : undefined,
+          title: <LocalizedMessage message={{ key: "common.exportFailed" }} />,
+          description: (
+            <LocalizedMessage message={uiError(error, "webUi.requestFailed")} />
+          ),
         })
     } finally {
       active.current = null

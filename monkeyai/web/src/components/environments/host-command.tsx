@@ -2,6 +2,8 @@ import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useAuth } from "@/hooks/use-auth"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import {
@@ -34,7 +36,7 @@ export function HostCommand({
   const [command, setCommand] = useState<Command | null>(null)
   const [now, setNow] = useState(Date.now)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const expired = command !== null && Date.parse(command.expires_at) <= now
   const current = command !== null && command.host_id === host.id
 
@@ -61,7 +63,7 @@ export function HostCommand({
       onRenewed(value)
       refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : text("createFailed"))
+      setError(uiError(err, "pages.engineHosts.createFailed"))
       refresh()
     } finally {
       setBusy(false)
@@ -73,9 +75,9 @@ export function HostCommand({
     try {
       await navigator.clipboard.writeText(command.command)
       setError("")
-      showToast({ status: "success", title: text("copied") })
+      showToast({ status: "success", title: <LocalizedMessage message={{ key: "pages.engineHosts.copied" }} /> })
     } catch {
-      showToast({ status: "error", title: text("copyFailed") })
+      showToast({ status: "error", title: <LocalizedMessage message={{ key: "pages.engineHosts.copyFailed" }} /> })
     }
   }
 
@@ -124,7 +126,7 @@ export function HostCommand({
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {translateMessage(t, error)}
             </p>
           )}
           <DialogFooter className="items-center sm:justify-between">

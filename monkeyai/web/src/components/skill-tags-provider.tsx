@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { uiError } from "@/lib/ui-message"
 import { useAuth } from "@/hooks/use-auth"
 import { ApiError, api } from "@/lib/api"
 import { base } from "@/lib/resources"
@@ -27,7 +29,7 @@ export function SkillTagsProvider({ children }: { children: ReactNode }) {
         if (active) {
           setTags([])
           setLoadedForUser(null)
-          showToast({ status: "error", title: e.message })
+          showToast({ status: "error", title: <LocalizedMessage message={uiError(e, "webUi.requestFailed")} /> })
         }
       })
     return () => {
@@ -52,7 +54,7 @@ export function SkillTagsProvider({ children }: { children: ReactNode }) {
       if (e instanceof ApiError && e.status === 409) return "conflict" as const
       showToast({
         status: "error",
-        title: e instanceof Error ? e.message : "标签保存失败",
+        title: <LocalizedMessage message={uiError(e, "webUi.tagSaveFailed")} />,
       })
       return "failed" as const
     }
@@ -69,7 +71,7 @@ export function SkillTagsProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         showToast({
           status: "error",
-          title: e instanceof Error ? e.message : "标签删除失败",
+          title: <LocalizedMessage message={uiError(e, "webUi.tagDeleteFailed")} />,
         })
         return false
       }

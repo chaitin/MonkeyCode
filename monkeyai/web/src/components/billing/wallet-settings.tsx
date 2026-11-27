@@ -4,22 +4,24 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ApiError } from "@/lib/api"
+import { LocalizedError, uiError, type UiMessage } from "@/lib/ui-message"
+import { LocalizedMessage } from "@/components/localized-message"
 import { dateTime, type WalletInfo } from "@/lib/billing"
 
 const certificates = [
   {
     key: "certificate",
-    label: "客户端证书",
+    label: "billingUi.certificate",
     accept: ".crt,.pem",
   },
   {
     key: "private_key",
-    label: "客户端私钥",
+    label: "billingUi.privateKey",
     accept: ".key,.pem",
   },
   {
     key: "ca_certificate",
-    label: "CA 证书",
+    label: "billingUi.caCertificate",
     accept: ".crt,.pem",
   },
 ] as const
@@ -41,13 +43,13 @@ export function WalletSettings({
   busy: boolean
   onSave: (input: WalletInput) => Promise<boolean>
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [baseURL, setBaseURL] = useState(info.base_url ?? "")
   const [appID, setAppID] = useState(info.app_id?.toString() ?? "")
   const [files, setFiles] = useState<
     Partial<Record<(typeof certificates)[number]["key"], File>>
   >({})
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [saving, setSaving] = useState(false)
   const validID =
     /^\d+$/.test(appID) && Number(appID) >= 1 && Number(appID) <= 999
@@ -66,7 +68,7 @@ export function WalletSettings({
     accept,
   }: (typeof certificates)[number]) => (
     <Field key={key}>
-      <FieldLabel htmlFor={`billing-wallet-${key}`}>{label}</FieldLabel>
+      <FieldLabel htmlFor={`billing-wallet-${key}`}>{t(label)}</FieldLabel>
       <Input
         id={`billing-wallet-${key}`}
         type="file"
@@ -101,19 +103,19 @@ export function WalletSettings({
         const file = files[key]
         if (!file) continue
         if (file.size === 0 || file.size > 64 * 1024) {
-          throw new Error(`${label}不能为空或超过 64 KiB`)
+          throw new LocalizedError("billingUi.certificateSize", "Certificate must be between 1 byte and 64 KiB", { field: label })
         }
         input[key] = await file.text().catch(() => {
-          throw new Error(`${label}读取失败，请重新选择文件`)
+          throw new LocalizedError("billingUi.certificateRead", "Could not read certificate", { field: label })
         })
-        if (!input[key].trim()) throw new Error(`${label}不能为空`)
+        if (!input[key].trim()) throw new LocalizedError("billingUi.certificateEmpty", "Certificate is empty", { field: label })
       }
       if (await onSave(input)) {
         form.reset()
         setFiles({})
       }
     } catch (e) {
-      if (!(e instanceof ApiError)) setError((e as Error).message)
+      if (!(e instanceof ApiError)) setError(uiError(e, "webUi.requestFailed"))
     } finally {
       setSaving(false)
     }
@@ -123,16 +125,16 @@ export function WalletSettings({
     <form
       onSubmit={(event) => void submit(event)}
       className="space-y-4 text-sm"
-      aria-label="百智云连接配置"
+      aria-label={t("billingUi.walletConfig")}
     >
       {info.certificate_expires_at && (
         <p className="text-xs text-muted-foreground">
-          客户端证书到期：{dateTime(info.certificate_expires_at)}
+          {t("billingUi.certificateExpires", { date: dateTime(info.certificate_expires_at, undefined, i18n.language) })}
         </p>
       )}
       {info.source === "environment" && (
         <p className="text-xs text-muted-foreground">
-          当前使用部署配置，保存后将优先使用此处的配置。
+          {t("billingUi.environmentConfig")}
         </p>
       )}
       {info.error && (
@@ -164,7 +166,7 @@ export function WalletSettings({
           />
           {baseURL && !validWalletURL(baseURL) && (
             <FieldDescription id="billing-wallet-url-hint">
-              请输入 HTTPS 服务根地址，可包含端口，不含路径、参数或用户名密码。
+              {t("billingUi.urlHint")}
             </FieldDescription>
           )}
         </Field>
@@ -184,7 +186,7 @@ export function WalletSettings({
           />
           {appID && !validID && (
             <FieldDescription id="billing-wallet-app-hint">
-              请输入 1 到 999 之间的整数
+              {t("billingUi.appIdHint")}
             </FieldDescription>
           )}
         </Field>
@@ -192,13 +194,13 @@ export function WalletSettings({
         {certificates.slice(0, 2).map(certificateField)}
         {(dirty || saving) && (
           <Button type="submit" variant="outline" disabled={!complete}>
-            {saving ? "保存中…" : t("pages.billingSettings.save")}
+            {t(saving ? "resources.saving" : "pages.billingSettings.save")}
           </Button>
         )}
       </fieldset>
       {error && (
         <p role="alert" className="text-destructive">
-          {error}
+          <LocalizedMessage message={typeof error === "string" ? error : { ...error, values: { ...error.values, field: t(String(error.values?.field ?? "")) } }} />
         </p>
       )}
     </form>

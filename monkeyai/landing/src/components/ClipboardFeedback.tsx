@@ -1,3 +1,4 @@
+import { translator, type Messages } from "@/i18n/translate"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { CircleAlert, CircleCheck } from "lucide-react"
 import { Portal, Toast } from "radix-ui"
@@ -5,7 +6,8 @@ import "@/styles/copy-feedback.css"
 
 type CopyResult = { id: number; success: boolean; message: string }
 
-export function useClipboardFeedback() {
+export function useClipboardFeedback(messages: Messages) {
+  const t = translator(messages)
   const [result, setResult] = useState<CopyResult | null>(null)
   const [open, setOpen] = useState(false)
   const sequence = useRef(0)
@@ -31,13 +33,13 @@ export function useClipboardFeedback() {
       success = false
     }
     if (id === sequence.current) {
-      setResult({ id, success, message: success ? `${label}已复制` : "复制失败，请手动选择并复制。" })
+      setResult({ id, success, message: success ? label + " · " + t("已复制") : t("复制失败，请手动选择并复制。") })
       setOpen(true)
     }
     return success
-  }, [])
+  }, [messages])
 
-  return { result, open, setOpen, copyText, dismiss }
+  return { notice: t("复制通知"), result, open, setOpen, copyText, dismiss }
 }
 
 type Props = {
@@ -47,7 +49,7 @@ type Props = {
 
 export function ClipboardFeedback({ feedback, children }: Props) {
   return (
-    <Toast.Provider duration={3000} label="复制通知">
+    <Toast.Provider duration={3000} label={feedback.notice}>
       {children}
       {feedback.result && (
         <Toast.Root key={feedback.result.id} open={feedback.open} onOpenChange={feedback.setOpen}
@@ -57,7 +59,7 @@ export function ClipboardFeedback({ feedback, children }: Props) {
         </Toast.Root>
       )}
       <Portal.Root>
-        <Toast.Viewport className="experience-toast-viewport" label="复制通知" />
+        <Toast.Viewport className="experience-toast-viewport" label={feedback.notice} />
       </Portal.Root>
     </Toast.Provider>
   )

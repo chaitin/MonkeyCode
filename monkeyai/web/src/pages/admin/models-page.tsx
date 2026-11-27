@@ -26,6 +26,8 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 
 import { useAppToast } from "@/components/animated-toast-provider"
 import {
@@ -425,7 +427,7 @@ export function ModelsPage() {
   const [modelToTest, setModelToTest] = useState<Model | null>(null)
   const [textModelToTest, setTextModelToTest] = useState<Model | null>(null)
   const [testMessage, setTestMessage] = useState("ping")
-  const [testResponse, setTestResponse] = useState("")
+  const [testResponse, setTestResponse] = useState<UiMessage[]>([])
   const [testSending, setTestSending] = useState(false)
   const [protocol, setProtocol] = useState<ModelProtocol>("openai_responses")
   const [kind, setKind] = useState<ModelKind>("text")
@@ -505,7 +507,7 @@ export function ModelsPage() {
         if (active) {
           showToast(
             requestErrorToast(reason, {
-              label: t("statistics.retry"),
+              label: <LocalizedMessage message={{ key: "statistics.retry" }} />,
               onClick: () => setLoadRevision((value) => value + 1),
             })
           )
@@ -514,7 +516,7 @@ export function ModelsPage() {
     return () => {
       active = false
     }
-  }, [loadRevision, showToast, t])
+  }, [loadRevision, showToast])
 
   useEffect(() => {
     if (!dialogOpen || kind !== "image") return
@@ -593,7 +595,7 @@ export function ModelsPage() {
     const target = textModelToTest
     if (!target || !testMessage.trim() || testSending) return
     setTestSending(true)
-    setTestResponse("")
+    setTestResponse([])
     try {
       const response = await fetch(
         `/api/admin/v1/models/${target.id}/probe`,
@@ -607,19 +609,29 @@ export function ModelsPage() {
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
         const error = payload?.error ?? {}
-        const lines = [
-          error.message ?? "模型测试失败",
-          typeof error.upstream_status === "number"
-            ? `上游状态码：${error.upstream_status}`
-            : "",
-          error.upstream_message
-            ? `上游错误：${error.upstream_message}`
-            : "",
-        ].filter(Boolean)
+        const details: UiMessage[] = []
+        if (typeof error.upstream_status === "number") {
+          details.push({ key: "modelUi.upstreamStatus", values: { status: error.upstream_status } })
+        }
+        if (error.upstream_message) {
+          details.push({ key: "modelUi.upstreamError", values: { message: error.upstream_message } })
+        }
         showToast({
           status: "error",
-          title: error.message ?? "模型测试失败",
-          description: lines.slice(1).join("\n") || undefined,
+          title: (
+            <LocalizedMessage
+              message={error.message ?? { key: "webUi.modelTestFailed" }}
+            />
+          ),
+          description: details.length ? (
+            <span className="whitespace-pre-line">
+              {details.map((message, index) => (
+                <span className="block" key={index}>
+                  <LocalizedMessage message={message} />
+                </span>
+              ))}
+            </span>
+          ) : undefined,
           duration: 8000,
         })
         return
@@ -629,25 +641,29 @@ export function ModelsPage() {
         const preview = result.vector_preview
           .map((value) => value.toFixed(6))
           .join(", ")
-        const lines = [
-          `向量维度：${result.dimension}`,
-          `已保存维度：${result.configured_dimension}`,
-          `维度一致：${result.dimension_matches ? "是" : "否"}`,
-          `向量预览：[${preview}]`,
+        const lines: UiMessage[] = [
+          { key: "modelUi.dimension", values: { value: result.dimension } },
+          { key: "modelUi.savedDimension", values: { value: result.configured_dimension } },
+          { key: result.dimension_matches ? "modelUi.dimensionsMatch" : "modelUi.dimensionsDiffer" },
+          { key: "modelUi.vectorPreview", values: { value: preview } },
         ]
         if (result.prompt_tokens > 0 || result.total_tokens > 0) {
           lines.push(
-            `Token 用量：输入 ${result.prompt_tokens} / 总计 ${result.total_tokens}`
+            { key: "modelUi.tokenUsage", values: { input: result.prompt_tokens, total: result.total_tokens } }
           )
         }
-        setTestResponse(lines.join("\n"))
+        setTestResponse(lines)
         return
       }
-      setTestResponse(payload?.content || "模型返回了空响应")
+      setTestResponse([payload?.content || { key: "webUi.emptyModelResponse" }])
     } catch (reason) {
       showToast({
         status: "error",
-        title: reason instanceof Error ? reason.message : "模型测试失败",
+        title: (
+          <LocalizedMessage
+            message={uiError(reason, "webUi.modelTestFailed")}
+          />
+        ),
       })
     } finally {
       setTestSending(false)
@@ -670,7 +686,10 @@ export function ModelsPage() {
 
   const openBatchEnabled = (enabled: boolean) => {
     if (selectedIds.length === 0) {
-      showToast({ status: "error", title: "请先选择模型" })
+      showToast({
+        status: "error",
+        title: <LocalizedMessage message={{ key: "webUi.selectModelFirst" }} />,
+      })
       return
     }
     setSelectionMenuOpen(false)
@@ -702,16 +721,28 @@ export function ModelsPage() {
         }
         showToast({
           status: result.failed.length ? "error" : "success",
-          title: t("resources.modelBatchDelete.result", {
-            succeeded: result.succeeded.length,
-            failed: result.failed.length,
-          }),
-          description: result.failed.length
-            ? `${t("resources.modelBatchDelete.retryFailed")} ${result.failed
+          title: (
+            <LocalizedMessage
+              message={{
+                key: "resources.modelBatchDelete.result",
+                values: {
+                  succeeded: result.succeeded.length,
+                  failed: result.failed.length,
+                },
+              }}
+            />
+          ),
+          description: result.failed.length ? (
+            <>
+              <LocalizedMessage
+                message={{ key: "resources.modelBatchDelete.retryFailed" }}
+              />{" "}
+              {result.failed
                 .slice(0, 3)
                 .map((failure) => `${failure.name}: ${failure.message}`)
-                .join("；")}`
-            : undefined,
+                .join("；")}
+            </>
+          ) : undefined,
         })
       } finally {
         setBatchPending(false)
@@ -742,7 +773,14 @@ export function ModelsPage() {
     exitSelection()
     showToast({
       status: failed ? "error" : "success",
-      title: `成功 ${succeeded} 个，失败 ${failed} 个`,
+      title: (
+        <LocalizedMessage
+          message={{
+            key: "resources.modelBatchDelete.result",
+            values: { succeeded, failed },
+          }}
+        />
+      ),
     })
   }
 
@@ -824,13 +862,23 @@ export function ModelsPage() {
     exitSelection()
     showToast({
       status: failed ? "error" : "success",
-      title: `成功 ${succeeded} 个，失败 ${failed} 个`,
+      title: (
+        <LocalizedMessage
+          message={{
+            key: "resources.modelBatchDelete.result",
+            values: { succeeded, failed },
+          }}
+        />
+      ),
     })
   }
 
   const openBatchTags = () => {
     if (selectedIds.length === 0) {
-      showToast({ status: "error", title: "请先选择模型" })
+      showToast({
+        status: "error",
+        title: <LocalizedMessage message={{ key: "webUi.selectModelFirst" }} />,
+      })
       return
     }
     setSelectionMenuOpen(false)
@@ -841,7 +889,10 @@ export function ModelsPage() {
 
   const openBatchAuthorization = () => {
     if (selectedIds.length === 0) {
-      showToast({ status: "error", title: "请先选择模型" })
+      showToast({
+        status: "error",
+        title: <LocalizedMessage message={{ key: "webUi.selectModelFirst" }} />,
+      })
       return
     }
     setSelectionMenuOpen(false)
@@ -860,7 +911,11 @@ export function ModelsPage() {
     ) {
       showToast({
         status: "error",
-        title: t("pages.models.validation.authorizationRequired"),
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.models.validation.authorizationRequired" }}
+          />
+        ),
       })
       return
     }
@@ -971,7 +1026,7 @@ export function ModelsPage() {
         method: "PATCH",
         body: JSON.stringify({ enabled }),
       })
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   const handleDeleteModel = async () => {
@@ -985,7 +1040,7 @@ export function ModelsPage() {
       })
       if (models.length === 1) remote.previousPage(modelPendingDeletion.type)
       setModelPendingDeletion(null)
-    }, t("resources.operationCompleted"))
+    }, { key: "resources.operationCompleted" })
   }
 
   const handleAddModel = async (event: FormEvent<HTMLFormElement>) => {
@@ -1192,7 +1247,9 @@ export function ModelsPage() {
       handleDialogOpenChange(false)
       showToast({
         status: "success",
-        title: t("resources.operationCompleted"),
+        title: (
+          <LocalizedMessage message={{ key: "resources.operationCompleted" }} />
+        ),
       })
     } catch (reason) {
       showToast({ status: "error", title: (reason as Error).message })
@@ -1209,7 +1266,7 @@ export function ModelsPage() {
         typeLabel={t("pages.models.type")}
         systemLabel={t("pages.models.systemModel")}
         userLabel={t("pages.models.userModel")}
-        searchPlaceholder="搜索模型"
+        searchPlaceholder={t("resources.modelSearchPlaceholder")}
         searchClassName="sm:max-w-44 sm:flex-none"
         actions={
           <>
@@ -1227,7 +1284,7 @@ export function ModelsPage() {
                           variant="outline"
                           disabled={batchPending || remote.pending}
                         >
-                          批量操作
+                          {t("resources.batch.actions")}
                           <HugeiconsIcon
                             icon={ArrowRight01Icon}
                             data-icon="inline-end"
@@ -1238,7 +1295,7 @@ export function ModelsPage() {
                     />
                     <DropdownMenuContent
                       align="end"
-                      className="w-40 whitespace-nowrap"
+                      className="min-w-40 max-w-[calc(100vw-2rem)] w-max"
                     >
                       <DropdownMenuGroup>
                         <DropdownMenuItem
@@ -1254,11 +1311,11 @@ export function ModelsPage() {
                             icon={CheckmarkSquare02Icon}
                             strokeWidth={2}
                           />
-                          选择全部
+                          {t("resources.batch.selectAll")}
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => setSelectedIds([])}>
                           <HugeiconsIcon icon={SquareIcon} strokeWidth={2} />
-                          取消选择
+                          {t("resources.batch.clear")}
                         </DropdownMenuItem>
                       </DropdownMenuGroup>
                       <DropdownMenuSeparator />
@@ -1266,18 +1323,18 @@ export function ModelsPage() {
                         {(
                           [
                             [
-                              "启用模型",
+                              t("resources.batch.enable", { resource: t("modelUi.model") }),
                               PlayIcon,
                               () => openBatchEnabled(true),
                             ],
                             [
-                              "禁用模型",
+                              t("resources.batch.disable", { resource: t("modelUi.model") }),
                               PauseIcon,
                               () => openBatchEnabled(false),
                             ],
-                            ["设置标签", Tag01Icon, openBatchTags],
+                            [t("resources.batch.tags"), Tag01Icon, openBatchTags],
                             [
-                              "设置授权范围",
+                              t("resources.batch.authorization"),
                               UserGroupIcon,
                               openBatchAuthorization,
                             ],
@@ -1305,7 +1362,7 @@ export function ModelsPage() {
                       <DropdownMenuGroup>
                         <DropdownMenuItem onClick={exitSelection}>
                           <HugeiconsIcon icon={Logout05Icon} strokeWidth={2} />
-                          退出批量操作
+                          {t("resources.batch.exit")}
                         </DropdownMenuItem>
                       </DropdownMenuGroup>
                     </DropdownMenuContent>
@@ -1321,7 +1378,7 @@ export function ModelsPage() {
                       setSelectionMenuOpen(true)
                     }}
                   >
-                    批量操作
+                    {t("resources.batch.actions")}
                   </Button>
                 )}
                 <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
@@ -1731,7 +1788,7 @@ export function ModelsPage() {
                                     role="alert"
                                     className="text-sm text-muted-foreground"
                                   >
-                                    当前型号的视频能力不可用，请检查供应商和型号
+                                    {t("modelUi.videoUnavailable")}
                                   </p>
                                 ) : (
                                   <ModelPricingSkeleton />
@@ -2094,7 +2151,7 @@ export function ModelsPage() {
                                 {selectable ? (
                                   <Checkbox
                                     checked={selected}
-                                    aria-label={`选择${model.displayName}`}
+                                    aria-label={t("resources.batch.selectResource", { name: model.displayName })}
                                     className="pointer-events-none mt-1 bg-background"
                                     tabIndex={-1}
                                   />
@@ -2153,7 +2210,7 @@ export function ModelsPage() {
                                                 icon={Radar03Icon}
                                                 strokeWidth={2}
                                               />
-                                              测试
+                                              {t("modelUi.test")}
                                             </DropdownMenuItem>
                                           )}
                                           {model.kind === "image" &&
@@ -2330,7 +2387,7 @@ export function ModelsPage() {
           if (!open && !testSending) {
             setTextModelToTest(null)
             setTestMessage("ping")
-            setTestResponse("")
+            setTestResponse([])
           }
         }}
       >
@@ -2338,13 +2395,13 @@ export function ModelsPage() {
           <DialogHeader>
             <DialogTitle>
               {textModelToTest?.kind === "embedding"
-                ? "测试向量模型"
-                : "测试模型"}
+                ? t("modelUi.testEmbedding")
+                : t("modelUi.testModel")}
             </DialogTitle>
           </DialogHeader>
           <Field>
             <FieldLabel htmlFor="text-model-test-message">
-              {textModelToTest?.kind === "embedding" ? "输入文本" : "消息"}
+              {t(textModelToTest?.kind === "embedding" ? "modelUi.inputText" : "conversationUi.content")}
             </FieldLabel>
             <Input
               id="text-model-test-message"
@@ -2355,14 +2412,14 @@ export function ModelsPage() {
           </Field>
           <div className="flex min-w-0 flex-col gap-2">
             <p className="text-sm font-medium">
-              {textModelToTest?.kind === "embedding" ? "测试结果" : "响应内容"}
+              {t(textModelToTest?.kind === "embedding" ? "modelUi.testResult" : "modelUi.response")}
             </p>
             <div
               className="max-h-[min(20rem,40vh)] min-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-md border bg-muted/40 p-3 text-sm"
               aria-live="polite"
             >
-              {testResponse || (
-                <span className="text-muted-foreground">等待响应</span>
+              {testResponse.length ? testResponse.map((line) => translateMessage(t, line)).join("\n") : (
+                <span className="text-muted-foreground">{t("modelUi.waiting")}</span>
               )}
             </div>
           </div>
@@ -2374,10 +2431,10 @@ export function ModelsPage() {
               onClick={() => {
                 setTextModelToTest(null)
                 setTestMessage("ping")
-                setTestResponse("")
+                setTestResponse([])
               }}
             >
-              关闭
+              {t("common.close")}
             </Button>
             <Button
               type="button"
@@ -2385,7 +2442,7 @@ export function ModelsPage() {
               disabled={!testMessage.trim() || testSending}
               onClick={() => void sendTextTest()}
             >
-              {textModelToTest?.kind === "embedding" ? "测试" : "发送"}
+              {t(textModelToTest?.kind === "embedding" ? "modelUi.test" : "modelUi.send")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2478,21 +2535,19 @@ export function ModelsPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {batchEnabled ? "启用所选模型？" : "禁用所选模型？"}
+              {t(batchEnabled ? "resources.batch.confirmTitles.enable" : "resources.batch.confirmTitles.disable", { resource: t("modelUi.model") })}
             </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogDescription>
-            {batchEnabled
-              ? `确定启用已选择的 ${selectedIds.length} 个模型吗？`
-              : `确定禁用已选择的 ${selectedIds.length} 个模型吗？`}
+            {t(batchEnabled ? "resources.batch.confirmDescriptions.enable" : "resources.batch.confirmDescriptions.disable", { count: selectedIds.length, resource: t("modelUi.model") })}
           </AlertDialogDescription>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={batchPending}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={batchPending}>{t("resources.batch.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               loading={batchPending}
               onClick={applyBatchEnabled}
             >
-              确定
+              {t("resources.batch.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -2505,7 +2560,7 @@ export function ModelsPage() {
       >
         <DialogContent className="sm:max-w-sm" showCloseButton={!batchPending}>
           <DialogHeader>
-            <DialogTitle>设置标签</DialogTitle>
+            <DialogTitle>{t("resources.batch.tags")}</DialogTitle>
           </DialogHeader>
           <SkillTagSelect
             id="batch-model-tags"
@@ -2523,10 +2578,10 @@ export function ModelsPage() {
               disabled={batchPending}
               onClick={() => setBatchTagsOpen(false)}
             >
-              取消
+              {t("resources.batch.cancel")}
             </Button>
             <Button type="button" onClick={() => setBatchTagsConfirm(true)}>
-              保存
+              {t("resources.batch.save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2539,15 +2594,15 @@ export function ModelsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>设置所选模型的标签？</AlertDialogTitle>
+            <AlertDialogTitle>{t("resources.batch.confirmTitles.tags", { resource: t("modelUi.model") })}</AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogDescription>
-            {`确定将已选择的 ${selectedIds.length} 个模型设置为所选标签吗？`}
+            {t("resources.batch.confirmDescriptions.tags", { count: selectedIds.length, resource: t("modelUi.model") })}
           </AlertDialogDescription>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={batchPending}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={batchPending}>{t("resources.batch.cancel")}</AlertDialogCancel>
             <AlertDialogAction loading={batchPending} onClick={applyBatchTags}>
-              确定
+              {t("resources.batch.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -2560,7 +2615,7 @@ export function ModelsPage() {
       >
         <DialogContent className="sm:max-w-sm" showCloseButton={!batchPending}>
           <DialogHeader>
-            <DialogTitle>设置授权范围</DialogTitle>
+            <DialogTitle>{t("resources.batch.authorization")}</DialogTitle>
           </DialogHeader>
           <GroupSelect
             id="batch-model-authorization"
@@ -2594,13 +2649,13 @@ export function ModelsPage() {
               disabled={batchPending}
               onClick={() => setBatchAuthorizationOpen(false)}
             >
-              取消
+              {t("resources.batch.cancel")}
             </Button>
             <Button
               type="button"
               onClick={() => setBatchAuthorizationConfirm(true)}
             >
-              保存
+              {t("resources.batch.save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2613,18 +2668,18 @@ export function ModelsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>设置所选模型的授权范围？</AlertDialogTitle>
+            <AlertDialogTitle>{t("resources.batch.confirmTitles.authorization", { resource: t("modelUi.model") })}</AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogDescription>
-            {`确定将已选择的 ${selectedIds.length} 个模型设置为所选授权范围吗？`}
+            {t("resources.batch.confirmDescriptions.authorization", { count: selectedIds.length, resource: t("modelUi.model") })}
           </AlertDialogDescription>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={batchPending}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={batchPending}>{t("resources.batch.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               loading={batchPending}
               onClick={applyBatchAuthorization}
             >
-              确定
+              {t("resources.batch.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

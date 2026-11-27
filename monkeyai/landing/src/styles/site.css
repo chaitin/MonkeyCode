@@ -47,6 +47,25 @@ body.site-theme .header-brand-icon { width: 30px; height: 30px; flex-shrink: 0; 
 .site-section-nav a { padding-block: 24px; transition: color 200ms; }
 .site-section-nav a:hover { color: var(--green); }
 body.site-theme .header-actions { gap: 16px; }
+.header-tools { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+:root[dir='rtl'] :is(.product-window, .studio-comparison th:first-child, .studio-accordion-trigger, .studio-faq-list summary, .pricing-table table, .promotion-banner) { text-align: start; }
+:root[dir='rtl'] .studio-terminal-body { text-align: left; }
+@media (max-width: 400px) {
+  body.site-theme .site-header .header-online span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  body.site-theme .site-header .header-online svg { display: block; }
+  body.site-theme .site-header .header-online[data-slot='button'] { width: 44px; padding: 0; }
+}
+.site-header .nav-shell, .header-tools { direction: ltr; }
+.language-menu { position: relative; color: var(--studio-text); }
+.language-menu summary { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--studio-line); border-radius: 999px; background: var(--studio-surface); cursor: pointer; list-style: none; white-space: nowrap; }
+.language-menu summary::-webkit-details-marker { display: none; }
+.language-menu ul { position: absolute; right: 0; top: 100%; z-index: 2; margin: 6px 0 0; padding: 6px; width: 170px; max-height: 60vh; overflow: auto; border: 1px solid var(--studio-line); border-radius: 12px; background: var(--studio-surface); box-shadow: 0 8px 28px #153e3026; list-style: none; }
+.language-menu a { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-radius: 6px; }
+.language-menu a:hover, .language-menu a:focus-visible, .language-menu a[aria-current] { background: var(--studio-raised); color: var(--green); }
+@media (max-width: 800px) {
+  .language-menu summary { min-height: 44px; padding-inline: 8px; }
+  .header-tools { gap: 6px; }
+}
 body.site-theme .header-online[data-slot='button'],
 body.site-theme .studio-hero .studio-actions [data-slot='button'][data-variant='primary'],
 body.site-theme .studio-start .studio-actions [data-slot='button'][data-variant='primary'] {

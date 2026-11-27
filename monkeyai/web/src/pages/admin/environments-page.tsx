@@ -33,7 +33,12 @@ import {
   CollapsibleTrigger,
   CollapsibleContent,
 } from "@/components/ui/collapsible"
-import { RuntimeUpgrade } from "@/components/environments/runtime-upgrade"
+import { ResourceUsageDetail } from "@/components/environments/resource-usage-detail"
+import { bytes, usagePercent } from "@/lib/resource-usage"
+import {
+  RuntimeUpgrade,
+  type RuntimeInfo,
+} from "@/components/environments/runtime-upgrade"
 import { EnvironmentStatus } from "@/components/environments/status-badge"
 import { OSIcon } from "@/components/environments/os-icon"
 import { UserAvatar } from "@/components/user-avatar"
@@ -52,11 +57,11 @@ import {
 import { useEffect, useState, type ReactNode } from "react"
 import { useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { api, ApiError } from "@/lib/api"
 import { loadEngineHosts } from "@/lib/engine-hosts"
 import { TABLE_DATE_TIME_OPTIONS } from "@/lib/date-time"
 import {
-  MiB,
   canStop,
   canDelete,
   type Environment,
@@ -219,9 +224,9 @@ export function EnvironmentsPage({
   const [accountUserID, setAccountUserID] = useState<string | null>(null)
   const [action, setAction] = useState<Action | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [conflict, setConflict] = useState(false)
-  const [notice, setNotice] = useState("")
+  const [notice, setNotice] = useState<UiMessage>("")
   function request(environment: Environment, desired: Action["desired"]) {
     setError("")
     setConflict(false)
@@ -244,10 +249,10 @@ export function EnvironmentsPage({
         }
       )
       setAction(null)
-      setNotice(t("environmentAdmin.accepted"))
+      setNotice({ key: "environmentAdmin.accepted" })
       result.refresh()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(uiError(e, "webUi.requestFailed"))
       if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
         setConflict(true)
         result.refresh()
@@ -469,7 +474,7 @@ export function EnvironmentsPage({
 
           {notice && (
             <p role="status" className="px-[var(--card-spacing)] text-sm">
-              {notice}
+              {translateMessage(t, notice)}
             </p>
           )}
           <EnvironmentTable
@@ -695,7 +700,7 @@ export function EnvironmentsPage({
               `environmentAdmin.${action?.desired === "stopped" ? "stopHint" : "deleteHint"}`
             )}
           </AlertDialogDescription>
-          <FormError error={error} />
+          <FormError error={translateMessage(t, error)} />
           {conflict && (
             <p className="text-sm text-muted-foreground">
               {t("environmentAdmin.conflictHint")}
@@ -786,11 +791,11 @@ function EnvironmentDetail({ id, close }: { id: string; close: () => void }) {
     true
   )
   const env = result.data
+  const runtime = useEnvironmentData<RuntimeInfo>(env ? path + "/runtime" : null, true)
+  const locale = i18n.resolvedLanguage ?? i18n.language
+  const cores = (env?.spec.resource.cpu_millis ?? 0) / 1000
   const date = (value: string) =>
-    new Date(value).toLocaleString(
-      i18n.resolvedLanguage ?? i18n.language,
-      TABLE_DATE_TIME_OPTIONS
-    )
+    new Date(value).toLocaleString(locale, TABLE_DATE_TIME_OPTIONS)
   const activeUsage =
     env?.desired === "running" &&
     env.phase === "running" &&
@@ -852,10 +857,6 @@ function EnvironmentDetail({ id, close }: { id: string; close: () => void }) {
                     )}
                   </div>
                 </section>
-                <RuntimeUpgrade
-                  environment={env}
-                  refreshOperations={operations.refresh}
-                />
                 <DetailSection title={t("environmentAdmin.basicInfo")}>
                   <DetailRows
                     items={[
@@ -888,20 +889,23 @@ function EnvironmentDetail({ id, close }: { id: string; close: () => void }) {
                       ],
                       [
                         "CPU",
-                        (activeUsage?.cpu_cores?.toFixed(2) ?? "—") +
-                          " / " +
-                          env.spec.resource.cpu_millis / 1000 +
-                          " CPU",
+                        <ResourceUsageDetail
+                          value={usagePercent(activeUsage?.cpu_cores, cores)}
+                        >
+                          {t("pages.engineHosts.cores", { count: cores })}
+                        </ResourceUsageDetail>,
                       ],
                       [
                         t("pages.engineHosts.memory"),
-                        (activeUsage?.memory_bytes === undefined
-                          ? "—"
-                          : (activeUsage.memory_bytes / MiB).toFixed(1) +
-                            " MiB") +
-                          " / " +
-                          (env.spec.resource.memory_bytes / MiB).toFixed(1) +
-                          " MiB",
+                        <ResourceUsageDetail
+                          value={usagePercent(
+                            activeUsage?.memory_bytes,
+                            env.spec.resource.memory_bytes
+                          )}
+                        >
+                          {bytes(activeUsage?.memory_bytes)} /{" "}
+                          {bytes(env.spec.resource.memory_bytes)}
+                        </ResourceUsageDetail>,
                       ],
                     ]}
                   />
@@ -917,6 +921,17 @@ function EnvironmentDetail({ id, close }: { id: string; close: () => void }) {
                       [t("environmentAdmin.environmentID"), env.id],
                       [t("environmentAdmin.instanceID"), env.instance_id],
                       [t("environmentAdmin.image"), env.spec.image],
+                      [
+                        t("environmentAdmin.runtimeVersion"),
+                        <RuntimeUpgrade
+                          environment={env}
+                          runtime={runtime}
+                          refreshOperations={operations.refresh}
+                        />,
+                      ],
+                      ...(runtime.data?.latest_version
+                        ? [[t("environmentAdmin.serverRuntime"), runtime.data.latest_version] as const]
+                        : []),
                     ]}
                   />
                 </DetailSection>

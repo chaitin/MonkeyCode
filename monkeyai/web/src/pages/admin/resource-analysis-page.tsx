@@ -12,6 +12,7 @@ import { TableLoading } from "@/components/table-loading"
 import { TableLoadError } from "@/components/table-load-error"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { AccountDialog } from "@/components/billing/account-dialog"
 import { UserAvatar } from "@/components/user-avatar"
 import { DatePickerField } from "@/components/date-picker-field"
@@ -147,7 +148,11 @@ export function ResourceAnalysisPage() {
         if (isSearch) {
           showToast({
             status: "success",
-            title: t("pages.operationLogs.filters.searchSuccess"),
+            title: (
+              <LocalizedMessage
+                message={{ key: "pages.operationLogs.filters.searchSuccess" }}
+              />
+            ),
           })
         }
       })

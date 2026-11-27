@@ -26,6 +26,7 @@ import {
   type ReactNode,
 } from "react"
 import { createPortal } from "react-dom"
+import { useTranslation } from "react-i18next"
 import { EASE_OUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
 
@@ -342,6 +343,7 @@ const ToastItem = memo(function ToastItem({
   renderToast?: (toast: AnimatedToast) => ReactNode
 }) {
   const reduce = useReducedMotion()
+  const { t } = useTranslation()
   const status = toast.status ?? "neutral"
   const Icon = STATUS_ICON[status]
   const iconNode = icons?.[status] ?? toast.icon ?? (
@@ -467,7 +469,7 @@ const ToastItem = memo(function ToastItem({
                 >
                   <p
                     className={cn(
-                      "truncate text-sm leading-5 font-medium text-foreground",
+                      "break-words text-sm leading-5 font-medium text-foreground",
                       classNames?.title
                     )}
                   >
@@ -476,7 +478,7 @@ const ToastItem = memo(function ToastItem({
                   {toast.description ? (
                     <p
                       className={cn(
-                        "mt-0.5 line-clamp-2 text-xs leading-4 text-muted-foreground",
+                        "mt-0.5 break-words text-xs leading-4 text-muted-foreground",
                         classNames?.description
                       )}
                     >
@@ -491,7 +493,7 @@ const ToastItem = memo(function ToastItem({
                   type="button"
                   onClick={() => toast.action?.onClick(toast)}
                   className={cn(
-                    "mt-2 inline-flex h-7 items-center rounded-full bg-primary/[0.06] px-3 text-xs font-medium text-foreground transition-colors hover:bg-primary/[0.1]",
+                    "mt-2 inline-flex min-h-7 max-w-full items-center whitespace-normal break-words rounded-full bg-primary/[0.06] px-3 py-1 text-start text-xs font-medium text-foreground transition-colors hover:bg-primary/[0.1]",
                     classNames?.action
                   )}
                 >
@@ -504,7 +506,7 @@ const ToastItem = memo(function ToastItem({
               <button
                 type="button"
                 onClick={() => onDismiss?.(toast.id)}
-                aria-label="Dismiss toast"
+                aria-label={t("common.close")}
                 className={cn(
                   "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/[0.06] hover:text-foreground",
                   classNames?.close

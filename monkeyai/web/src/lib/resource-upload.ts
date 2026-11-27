@@ -1,4 +1,5 @@
 import { api, ApiError } from "./api.ts"
+import { LocalizedError } from "./ui-message.ts"
 import { stageDirectoryZip } from "./stream-zip.ts"
 
 export const maxPackage = 2 * 1024 * 1024 * 1024
@@ -32,17 +33,17 @@ export function sortArchives(files: File[]): File[] {
 }
 
 export function validateArchives(files: UploadFile[]): void {
-  if (!files.length) throw new Error("请选择 ZIP 或全部分卷")
-  if (files.length > 256) throw new Error("最多选择 256 个分卷")
-  if (files.some((file) => !file.size)) throw new Error("存在空文件，请重新选择")
-  if (files.reduce((sum, file) => sum + file.size, 0) > maxPackage) throw new Error("资源包总大小超过 2 GiB")
+  if (!files.length) throw new LocalizedError("importUi.chooseZip", "请选择 ZIP 或全部分卷")
+  if (files.length > 256) throw new LocalizedError("importUi.tooManyParts", "最多选择 256 个分卷")
+  if (files.some((file) => !file.size)) throw new LocalizedError("importUi.emptyFile", "存在空文件，请重新选择")
+  if (files.reduce((sum, file) => sum + file.size, 0) > maxPackage) throw new LocalizedError("importUi.tooLarge", "资源包总大小超过 2 GiB")
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) return
   let base = ""
   files.forEach((file, index) => {
     const match = volumeName.exec(file.name)
-    if (!match) throw new Error("请选择普通 ZIP 或 .zip.001、.002 等全部分卷；不支持 .z01 或 7z 分卷")
-    if (base && base !== match[1].toLowerCase()) throw new Error("所选分卷来自不同资源包，请重新选择")
-    if (Number(match[2]) !== index + 1) throw new Error(`分卷缺失或编号重复：需要 ${match[1]}.${String(index + 1).padStart(3, "0")}`)
+    if (!match) throw new LocalizedError("importUi.invalidArchive", "请选择普通 ZIP 或 .zip.001、.002 等全部分卷；不支持 .z01 或 7z 分卷")
+    if (base && base !== match[1].toLowerCase()) throw new LocalizedError("importUi.mixedPackages", "所选分卷来自不同资源包，请重新选择")
+    if (Number(match[2]) !== index + 1) throw new LocalizedError("importUi.missingPart", `分卷缺失或编号重复：需要 ${match[1]}.${String(index + 1).padStart(3, "0")}`, { name: `${match[1]}.${String(index + 1).padStart(3, "0")}` })
     base = match[1].toLowerCase()
   })
 }
@@ -106,11 +107,11 @@ function putChunk(path: string, blob: Blob, sha: string, signal: AbortSignal, on
     xhr.upload.onprogress = (event) => onProgress(event.loaded)
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) return finish()
-      let message = "上传失败，请重试"
+      let message: string | undefined
       try { message = JSON.parse(xhr.responseText)?.error?.message ?? message } catch { /* 保留网络错误提示。 */ }
-      finish(new ApiError(xhr.status, message))
+      finish(message ? new ApiError(xhr.status, message) : new LocalizedError("importUi.uploadFailed", "上传失败，请重试"))
     }
-    xhr.onerror = () => finish(new Error("网络中断，已保留上传进度，请重试"))
+    xhr.onerror = () => finish(new LocalizedError("importUi.networkInterrupted", "网络中断，已保留上传进度，请重试"))
     xhr.onabort = () => finish(new DOMException("上传已暂停", "AbortError"))
     signal.addEventListener("abort", abort, { once: true })
     xhr.send(blob)
@@ -124,7 +125,7 @@ export async function uploadArchives(
   onProgress: (progress: UploadProgress) => void,
 ): Promise<ResourceUpload> {
   validateArchives(files)
-  if (!matchArchives(files, upload.files)) throw new Error("文件与当前上传任务不一致，请重新选择原来的全部分卷")
+  if (!matchArchives(files, upload.files)) throw new LocalizedError("importUi.fileMismatch", "文件与当前上传任务不一致，请重新选择原来的全部分卷")
   const chunks = [...upload.chunks]
   const count = Math.ceil(upload.total_size / upload.chunk_size)
   for (let index = 0; index < count; index++) {
@@ -134,7 +135,7 @@ export async function uploadArchives(
     signal.throwIfAborted()
     const existing = chunks.find((chunk) => chunk.index === index)
     if (existing) {
-      if (existing.sha256 !== sha) throw new Error("本地文件内容与已上传部分不同，请选择原来的资源包，或放弃任务后重新上传")
+      if (existing.sha256 !== sha) throw new LocalizedError("importUi.contentMismatch", "本地文件内容与已上传部分不同，请选择原来的资源包，或放弃任务后重新上传")
       continue
     }
     onProgress({ chunks: [...chunks], index, loaded: 0 })
@@ -151,23 +152,23 @@ export async function createUpload(files: File[], signal: AbortSignal): Promise<
 }
 
 export async function archiveDirectory(list: FileList): Promise<StagedArchive> {
-  if (list.length === 0) throw new Error("目录没有文件")
+  if (list.length === 0) throw new LocalizedError("importUi.emptyDirectory", "目录没有文件")
   const entries: [string, File][] = []
   for (const file of Array.from(list)) {
     const relativePath = file.webkitRelativePath.split("/").slice(1).join("/")
-    if (!relativePath || relativePath.split("/").some((part) => part === ".." || !part)) throw new Error("目录内存在无效路径")
+    if (!relativePath || relativePath.split("/").some((part) => part === ".." || !part)) throw new LocalizedError("importUi.invalidPath", "目录内存在无效路径")
     entries.push([relativePath, file])
   }
   const byPath = new Map(entries.sort(([a], [b]) => a.localeCompare(b)))
   const size = [...byPath.values()].reduce((sum, file) => sum + file.size, 0)
-  if (size > maxPackage) throw new Error("目录文件总大小超过 2 GiB，请选择现成 ZIP")
+  if (size > maxPackage) throw new LocalizedError("importUi.directoryTooLarge", "目录文件总大小超过 2 GiB，请选择现成 ZIP")
   if (!navigator.storage?.getDirectory) {
-    if (size > 200 * 1024 * 1024) throw new Error("当前浏览器不支持大目录磁盘暂存，请选择现成 ZIP")
+    if (size > 200 * 1024 * 1024) throw new LocalizedError("importUi.stagingUnsupported", "当前浏览器不支持大目录磁盘暂存，请选择现成 ZIP")
     const { default: JSZip } = await import("jszip")
     const zip = new JSZip()
     for (const [path, file] of byPath) zip.file(path, file, { date: new Date("1980-01-01T00:00:00Z") })
     const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" })
-    if (blob.size > maxPackage) throw new Error("资源包超过 2 GiB")
+    if (blob.size > maxPackage) throw new LocalizedError("importUi.tooLarge", "资源包超过 2 GiB")
     return { file: new File([blob], "release.zip", { type: "application/zip" }) }
   }
   const staged = await stageDirectoryZip(byPath, maxPackage)

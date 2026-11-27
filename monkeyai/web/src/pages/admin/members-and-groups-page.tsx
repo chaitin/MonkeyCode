@@ -16,6 +16,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { AccountDialog } from "@/components/billing/account-dialog"
 import { MoveMembersDialog } from "@/components/members/move-members-dialog"
 import { TableLoading } from "@/components/table-loading"
@@ -210,7 +211,7 @@ export function MembersAndGroupsPage() {
         if (!active) return
         showToast(
           requestErrorToast(reason, {
-            label: t("statistics.retry"),
+            label: <LocalizedMessage message={{ key: "statistics.retry" }} />,
             onClick: () => {
               setLoading(true)
               setLoadRevision((value) => value + 1)
@@ -222,7 +223,7 @@ export function MembersAndGroupsPage() {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [loadRevision, showToast, t])
+  }, [loadRevision, showToast])
 
   const updateUser = async (
     user: MemberActionUser,
@@ -244,10 +245,21 @@ export function MembersAndGroupsPage() {
       )
       showToast({
         status: "success",
-        title: t(`pages.membersAndGroups.${action}`),
-        description: t("pages.membersAndGroups.actionSucceeded", {
-          target: user.name,
-        }),
+        title: (
+          <LocalizedMessage
+            message={{ key: `pages.membersAndGroups.${action}` }}
+          />
+        ),
+        description: (
+          <LocalizedMessage
+            message={{
+              key: "pages.membersAndGroups.actionSucceeded",
+              values: {
+                target: user.name,
+              },
+            }}
+          />
+        ),
       })
       return true
     } catch (reason) {
@@ -287,10 +299,21 @@ export function MembersAndGroupsPage() {
       setPendingMemberAction(null)
       showToast({
         status: "success",
-        title: t("pages.membersAndGroups.deleteMember"),
-        description: t("pages.membersAndGroups.actionSucceeded", {
-          target: user.name,
-        }),
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.membersAndGroups.deleteMember" }}
+          />
+        ),
+        description: (
+          <LocalizedMessage
+            message={{
+              key: "pages.membersAndGroups.actionSucceeded",
+              values: {
+                target: user.name,
+              },
+            }}
+          />
+        ),
       })
     } catch (reason) {
       showToast({ status: "error", title: (reason as Error).message })
@@ -389,24 +412,37 @@ export function MembersAndGroupsPage() {
     if (failures.length) {
       showToast({
         status: "error",
-        title: t("pages.membersAndGroups.treeSelection.statusFailure", {
-          succeeded,
-          failed: failures.length,
-        }),
+        title: (
+          <LocalizedMessage
+            message={{
+              key: "pages.membersAndGroups.treeSelection.statusFailure",
+              values: {
+                succeeded,
+                failed: failures.length,
+              },
+            }}
+          />
+        ),
         description: failures.join("; "),
       })
       return
     }
     showToast({
       status: "success",
-      title: t("pages.membersAndGroups.treeSelection.statusSuccess", {
-        status: t(
-          status === "active"
-            ? "pages.membersAndGroups.enableMember"
-            : "pages.membersAndGroups.disableMember"
-        ),
-        count: succeeded,
-      }),
+      title: (
+        <LocalizedMessage
+          message={{
+            key: "pages.membersAndGroups.treeSelection.statusSuccess",
+            values: { count: succeeded },
+          }}
+          valueKeys={{
+            status:
+              status === "active"
+                ? "pages.membersAndGroups.enableMember"
+                : "pages.membersAndGroups.disableMember",
+          }}
+        />
+      ),
     })
   }
 
@@ -456,9 +492,16 @@ export function MembersAndGroupsPage() {
       reloadMembersAndGroups()
       showToast({
         status: "success",
-        title: t("pages.membersAndGroups.actionSucceeded", {
-          target: target.name,
-        }),
+        title: (
+          <LocalizedMessage
+            message={{
+              key: "pages.membersAndGroups.actionSucceeded",
+              values: {
+                target: target.name,
+              },
+            }}
+          />
+        ),
       })
     } catch (reason) {
       showToast({ status: "error", title: (reason as Error).message })
@@ -510,7 +553,11 @@ export function MembersAndGroupsPage() {
       setNewMemberGroupIDs([])
       showToast({
         status: "success",
-        title: t("pages.membersAndGroups.bulk.singleSuccess"),
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.membersAndGroups.bulk.singleSuccess" }}
+          />
+        ),
       })
     } catch (reason) {
       showToast({ status: "error", title: (reason as Error).message })

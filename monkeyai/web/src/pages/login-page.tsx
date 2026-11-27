@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next"
 import { Link, Navigate, useLocation } from "react-router-dom"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { LanguageToggle } from "@/components/language-toggle"
 import { LoginForm, type LoginProvider } from "@/components/login-form"
 import { ThemeToggle } from "@/components/theme-toggle"
@@ -78,9 +79,13 @@ export function LoginPage() {
     shownOauthError.current = oauthError
     showToast({
       status: "error",
-      title: t(oauthErrorKeys[oauthError] ?? "login.oauthFailed"),
+      title: (
+        <LocalizedMessage
+          message={{ key: oauthErrorKeys[oauthError] ?? "login.oauthFailed" }}
+        />
+      ),
     })
-  }, [oauthError, showToast, t])
+  }, [oauthError, showToast])
 
   if (isLoading)
     return (

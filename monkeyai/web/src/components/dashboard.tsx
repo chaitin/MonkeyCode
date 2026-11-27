@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next"
 import { NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { uiError } from "@/lib/ui-message"
 import { AppSidebar } from "@/components/app-sidebar"
 import { LanguageToggle } from "@/components/language-toggle"
 import { ThemeToggle } from "@/components/theme-toggle"
@@ -51,17 +53,15 @@ function DashboardContent() {
   const { branding } = useBranding()
   const productName = branding.product_name
   const kbId = useMatch(`${CONSOLE_ROUTES.kb}/:kbId/*`)?.params.kbId
-  const [kbName, setKbName] = useState("")
+  const [knowledgeBase, setKnowledgeBase] = useState<{ id: string; name: string } | null>(null)
+  const kbName = knowledgeBase && knowledgeBase.id === kbId ? knowledgeBase.name : ""
 
   useEffect(() => {
-    if (!kbId) {
-      setKbName("")
-      return
-    }
+    if (!kbId) return
     const controller = new AbortController()
     api<{ name: string }>(`${base}/kb/${kbId}`, { signal: controller.signal })
       .then((item) => {
-        if (!controller.signal.aborted) setKbName(item.name)
+        if (!controller.signal.aborted) setKnowledgeBase({ id: kbId, name: item.name })
       })
       .catch(() => {})
     return () => controller.abort()
@@ -74,7 +74,7 @@ function DashboardContent() {
     } catch (error) {
       showToast({
         status: "error",
-        title: error instanceof Error ? error.message : "退出登录失败",
+        title: <LocalizedMessage message={uiError(error, "authUi.logoutFailed")} />,
       })
     }
   }

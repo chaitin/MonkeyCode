@@ -8,6 +8,8 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useAuth } from "@/hooks/use-auth"
 import { useTranslation } from "react-i18next"
+import { uiError } from "@/lib/ui-message"
+import { LocalizedMessage } from "@/components/localized-message"
 import { TableExportButton } from "@/components/table-export-button"
 import { TablePagination } from "@/components/table-pagination"
 import { TableLoading } from "@/components/table-loading"
@@ -143,11 +145,11 @@ function billingRequestQuery(
 }
 
 const categoryNames: Record<string, string> = {
-  model: "模型",
-  image: "生图",
-  tool: "工具",
-  environment: "云环境",
-  other: "其他",
+  model: "pages.billingDetails.categories.model",
+  image: "pages.models.imageKind",
+  tool: "pages.billingDetails.categories.tool",
+  environment: "pages.billingDetails.categories.environment",
+  other: "pages.billingDetails.categories.other",
 }
 
 export function BillingDetailsPage() {
@@ -236,14 +238,23 @@ export function BillingDetailsPage() {
         if (!cancelled && isSearch) {
           showToast({
             status: "success",
-            title: t("pages.operationLogs.filters.searchSuccess"),
+            title: (
+              <LocalizedMessage
+                message={{ key: "pages.operationLogs.filters.searchSuccess" }}
+              />
+            ),
           })
         }
       })
       .catch((e: Error) => {
         if (!cancelled) {
           setLoadError(e.message)
-          showToast({ status: "error", title: e.message })
+          showToast({
+            status: "error",
+            title: (
+              <LocalizedMessage message={uiError(e, "webUi.requestFailed")} />
+            ),
+          })
         }
       })
       .finally(() => {
@@ -259,7 +270,7 @@ export function BillingDetailsPage() {
       cancelled = true
       controller.abort()
     }
-  }, [listPath, view, refresh, showToast, t])
+  }, [listPath, view, refresh, showToast])
   const navigate = (change: Record<string, string>) => {
     const next = new URLSearchParams(params)
     Object.entries(change).forEach(([key, value]) =>
@@ -312,11 +323,11 @@ export function BillingDetailsPage() {
   const untilInput = filterDate(draft.until)
   const categoryLabel = (value: string) =>
     t(`pages.billingDetails.categories.${value}`, {
-      defaultValue: categoryNames[value] ?? value,
+      defaultValue: categoryNames[value] ? t(categoryNames[value]) : value,
     })
   const entryLabel = (value: string) =>
     t(`pages.billingDetails.entryTypes.${value}`, {
-      defaultValue: entryNames[value] ?? value,
+      defaultValue: entryNames[value] ? t(entryNames[value]) : value,
     })
   const fieldOptions: { key: SearchField; label: string }[] = [
     { key: "user", label: t("pages.billingDetails.filters.userPlaceholder") },
@@ -364,9 +375,9 @@ export function BillingDetailsPage() {
         className="min-h-0 flex-1 gap-4"
       >
         <TabsList>
-          <TabsTrigger value="entries">积分流水</TabsTrigger>
+          <TabsTrigger value="entries">{t("billingUi.entries")}</TabsTrigger>
           <TabsTrigger value="pending" disabled={!canOpenDetails}>
-            待处理与对账
+            {t("billingUi.pending")}
           </TabsTrigger>
         </TabsList>
         <TabsContent value="entries" className="min-h-0 flex-1">
@@ -581,15 +592,15 @@ export function BillingDetailsPage() {
                   <TableHeader className="sticky top-0 z-10">
                     <TableRow>
                       <TableHead className="ps-[var(--card-spacing)]">
-                        入账时间
+                        {t("billingUi.entryTime")}
                       </TableHead>
-                      <TableHead>用户</TableHead>
-                      <TableHead>类型</TableHead>
+                      <TableHead>{t("conversationUi.user")}</TableHead>
+                      <TableHead>{t("pages.billingDetails.columns.category")}</TableHead>
                       <TableHead>
                         {t("pages.billingDetails.columns.content")}
                       </TableHead>
-                      <TableHead className="text-start">积分变动</TableHead>
-                      <TableHead className="text-start">剩余积分</TableHead>
+                      <TableHead className="text-start">{t("billingUi.creditDelta")}</TableHead>
+                      <TableHead className="text-start">{t("billingUi.balance")}</TableHead>
                       <TableHead className="w-20 whitespace-nowrap pe-[var(--card-spacing)]">
                         {t("pages.operationLogs.columns.operations")}
                       </TableHead>
@@ -601,7 +612,7 @@ export function BillingDetailsPage() {
                     {entries?.items.map((e) => (
                       <TableRow key={e.id}>
                         <TableCell className="whitespace-nowrap ps-[var(--card-spacing)] text-muted-foreground">
-                          {dateTime(e.occurred_at, TABLE_DATE_TIME_OPTIONS)}
+                          {dateTime(e.occurred_at, TABLE_DATE_TIME_OPTIONS, i18n.language)}
                         </TableCell>
                         <TableCell>
                           <button
@@ -678,8 +689,7 @@ export function BillingDetailsPage() {
         >
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-sm text-muted-foreground">
-              系统会自动重试扣费确认，并对带上游响应 ID 的 Responses
-              异常查询真实用量；不会重新执行模型调用，证据不足时仍需人工核查。百智云历史余额以钱包侧记录为准。
+              {t("billingUi.reconcileHint")}
             </p>
             <TableExportButton<Transaction>
               path={listPath}
@@ -700,15 +710,13 @@ export function BillingDetailsPage() {
               role="alert"
             >
               <p className="font-medium">
-                发现 {pending.differences.length} 个账户账目差异
+                {t("billingUi.differences", { count: pending.differences.length })}
               </p>
               {pending.differences.map((d) => (
                 <p key={d.account_id} className="mt-2 text-xs">
-                  账户 {d.account_id}：余额{" "}
-                  {billingCredits(d.balance, i18n.language)} / 流水合计{" "}
-                  {billingCredits(d.ledger_balance, i18n.language)}
+                  {t("billingUi.accountDifference", { id: d.account_id, balance: billingCredits(d.balance, i18n.language), ledger: billingCredits(d.ledger_balance, i18n.language) })}
                   {Number(d.frozen) !== 0 && (
-                    <>；遗留冻结 {billingCredits(d.frozen, i18n.language)}</>
+                    <>{t("billingUi.legacyFrozen", { credits: billingCredits(d.frozen, i18n.language) })}</>
                   )}
                 </p>
               ))}
@@ -725,7 +733,7 @@ export function BillingDetailsPage() {
                   />
                 }
               >
-                {pending.migration_issues.length} 项旧额度配置需要核实
+                {t("billingUi.migrationIssues", { count: pending.migration_issues.length })}
               </CollapsibleTrigger>
               <CollapsibleContent>
                 {pending.migration_issues.map((i) => (
@@ -749,15 +757,15 @@ export function BillingDetailsPage() {
                   <TableHeader className="sticky top-0 z-10">
                     <TableRow>
                       <TableHead className="ps-[var(--card-spacing)]">
-                        调用时间
+                        {t("billingUi.callTime")}
                       </TableHead>
-                      <TableHead>用户</TableHead>
+                      <TableHead>{t("conversationUi.user")}</TableHead>
                       <TableHead>
                         {t("pages.billingDetails.columns.content")}
                       </TableHead>
-                      <TableHead>状态</TableHead>
-                      <TableHead>原因</TableHead>
-                      <TableHead className="text-end">预留积分</TableHead>
+                      <TableHead>{t("importUi.status")}</TableHead>
+                      <TableHead>{t("billingUi.reason")}</TableHead>
+                      <TableHead className="text-end">{t("billingUi.reservedCredits")}</TableHead>
                       <TableHead className="w-20 whitespace-nowrap pe-[var(--card-spacing)]">
                         {t("pages.operationLogs.columns.operations")}
                       </TableHead>
@@ -769,7 +777,7 @@ export function BillingDetailsPage() {
                     {pending?.items.map((tx) => (
                       <TableRow key={tx.id}>
                         <TableCell className="whitespace-nowrap ps-[var(--card-spacing)] text-muted-foreground">
-                          {dateTime(tx.started_at, TABLE_DATE_TIME_OPTIONS)}
+                          {dateTime(tx.started_at, TABLE_DATE_TIME_OPTIONS, i18n.language)}
                         </TableCell>
                         <TableCell>
                           <button
@@ -785,7 +793,7 @@ export function BillingDetailsPage() {
                         <TableCell>{tx.item_name}</TableCell>
                         <TableCell>
                           <Badge variant="secondary">
-                            {stateNames[tx.status]}
+                            {t(stateNames[tx.status] ?? tx.status)}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
@@ -820,7 +828,7 @@ export function BillingDetailsPage() {
                               onRetry={reload}
                             />
                           ) : (
-                            "暂无待处理交易"
+                            t("billingUi.noPending")
                           )}
                         </TableCell>
                       </TableRow>
@@ -877,11 +885,11 @@ function TransactionDialog({
     output_tokens: "0",
   })
   const resultItems = [
-    { value: "failed", label: "失败或未执行" },
-    { value: "succeeded", label: "执行成功" },
+    { value: "failed", label: t("billingUi.failedExecution") },
+    { value: "succeeded", label: t("billingUi.succeededExecution") },
     ...(data?.category === "image"
       ? []
-      : [{ value: "cancelled", label: "已取消" }]),
+      : [{ value: "cancelled", label: t("billingUi.cancelled") }]),
   ]
   useEffect(() => {
     let alive = true
@@ -895,7 +903,12 @@ function TransactionDialog({
       .catch((e: Error) => {
         if (alive) {
           setLoadFailed(true)
-          showToast({ status: "error", title: e.message })
+          showToast({
+            status: "error",
+            title: (
+              <LocalizedMessage message={uiError(e, "webUi.requestFailed")} />
+            ),
+          })
         }
       })
     return () => {
@@ -936,69 +949,74 @@ function TransactionDialog({
       onChanged()
       showToast({
         status: "success",
-        title: t("resources.operationCompleted"),
+        title: (
+          <LocalizedMessage message={{ key: "resources.operationCompleted" }} />
+        ),
       })
     } catch (e) {
-      showToast({ status: "error", title: (e as Error).message })
+      showToast({
+        status: "error",
+        title: <LocalizedMessage message={uiError(e, "webUi.requestFailed")} />,
+      })
     } finally {
       setPendingAction(null)
     }
   }
   const detailRows: { label: string; value: string | number }[] = data
     ? [
-        { label: "用户", value: data.user_name },
-        { label: "内容", value: data.item_name },
-        { label: "状态", value: stateNames[data.status] },
+        { label: t("conversationUi.user"), value: data.user_name },
+        { label: t("importUi.contents"), value: data.item_name },
+        { label: t("importUi.status"), value: t(stateNames[data.status] ?? data.status) },
         ...(data.category !== "environment"
           ? [
               {
-                label: "预留积分",
+                label: t("billingUi.reservedCredits"),
                 value: billingCredits(data.reserve, i18n.language),
               },
             ]
           : []),
         {
-          label: "结算积分",
+          label: t("billingUi.settledCredits"),
           value:
             data.category === "environment"
               ? credits(data.amount, i18n.language)
               : billingCredits(data.amount, i18n.language),
         },
-        { label: "交易 ID", value: data.id },
+        { label: t("billingUi.transactionId"), value: data.id },
         {
           label:
             data.category === "environment"
               ? t("environmentAdmin.billing.rangeFrom")
-              : "调用时间",
-          value: dateTime(data.started_at),
+              : t("billingUi.callTime"),
+          value: dateTime(data.started_at, undefined, i18n.language),
         },
         {
-          label: "模式",
-          value: data.mode === "remote" ? "百智云远程计费" : "本地计费",
+          label: t("billingUi.mode"),
+          value: data.mode === "remote" ? t("billingUi.remote") : t("billingUi.local"),
         },
         ...(data.category !== "environment"
-          ? [{ label: "会话", value: data.session_id || "未关联会话" }]
+          ? [{ label: t("conversationUi.task"), value: data.session_id || t("billingUi.noSession") }]
           : []),
         {
-          label: "原始计价",
-          value: `${data.category === "environment" ? credits(data.raw_amount, i18n.language) : billingCredits(data.raw_amount, i18n.language)} 积分`,
+          label: t("billingUi.rawPrice"),
+          value: t("billingUi.credits", { credits: data.category === "environment" ? credits(data.raw_amount, i18n.language) : billingCredits(data.raw_amount, i18n.language) }),
         },
         ...(data.request_id
-          ? [{ label: "上游响应 ID", value: data.request_id }]
+          ? [{ label: t("billingUi.upstreamId"), value: data.request_id }]
           : []),
         ...(data.usage?.stream !== undefined
           ? [
               {
-                label: "响应方式",
-                value: data.usage.stream ? "流式" : "非流式",
+                label: t("billingUi.responseMode"),
+                value: data.usage.stream ? t("billingUi.streaming") : t("billingUi.nonStreaming"),
               },
             ]
           : []),
         ...(data.usage?.terminal_event
-          ? [{ label: "终止事件", value: data.usage.terminal_event }]
+          ? [{ label: t("billingUi.terminalEvent"), value: data.usage.terminal_event }]
           : []),
         ...(data.usage?.reconciled
-          ? [{ label: "用量来源", value: "上游自动对账" }]
+          ? [{ label: t("billingUi.usageSource"), value: t("billingUi.reconciled") }]
           : []),
         ...(data.usage && data.category === "environment"
           ? [
@@ -1008,7 +1026,7 @@ function TransactionDialog({
               },
               {
                 label: t("environmentAdmin.billing.rangeUntil"),
-                value: dateTime(data.usage.until),
+                value: dateTime(data.usage.until, undefined, i18n.language),
               },
               {
                 label: t("environmentAdmin.billing.duration"),
@@ -1037,28 +1055,28 @@ function TransactionDialog({
         ...(data.usage && data.category === "model"
           ? [
               {
-                label: "普通输入 Token",
+                label: t("billingUi.uncachedInput"),
                 value:
                   (data.usage.input_tokens ?? 0) -
                   (data.usage.cached_input_tokens ?? 0),
               },
               {
-                label: "缓存输入 Token",
+                label: t("billingUi.cachedInput"),
                 value: data.usage.cached_input_tokens ?? 0,
               },
-              { label: "输出 Token", value: data.usage.output_tokens ?? 0 },
+              { label: t("conversationUi.outputTokens"), value: data.usage.output_tokens ?? 0 },
             ]
           : []),
         ...(data.usage && data.category === "image"
           ? [
               {
-                label: "生成图片",
-                value: `${data.usage.generated_images ?? 0} 张`,
+                label: t("billingUi.generatedImages"),
+                value: t("billingUi.imageCount", { count: data.usage.generated_images ?? 0 }),
               },
               ...(data.pricing?.image_unit
                 ? [
                     {
-                      label: "每张图片积分",
+                      label: t("billingUi.imagePrice"),
                       value: billingCredits(
                         data.pricing.image_unit,
                         i18n.language
@@ -1079,9 +1097,9 @@ function TransactionDialog({
     >
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>计费交易详情</DialogTitle>
+          <DialogTitle>{t("billingUi.transactionDetails")}</DialogTitle>
           {!data && !loadFailed && (
-            <p className="text-sm text-muted-foreground">正在读取交易…</p>
+            <p className="text-sm text-muted-foreground">{t("resources.loading")}</p>
           )}
         </DialogHeader>
         {loadFailed && (
@@ -1090,7 +1108,7 @@ function TransactionDialog({
             variant="outline"
             onClick={() => setLoadRevision((value) => value + 1)}
           >
-            重试
+            {t("statistics.retry")}
           </Button>
         )}
         {data && (
@@ -1105,7 +1123,7 @@ function TransactionDialog({
                     <dt className="w-32 shrink-0 break-words text-muted-foreground sm:w-44">
                       {label}
                     </dt>
-                    <dd className="min-w-0 break-all text-right tabular-nums">
+                    <dd className="min-w-0 break-all text-end tabular-nums">
                       {value}
                     </dd>
                   </div>
@@ -1114,22 +1132,22 @@ function TransactionDialog({
             </ScrollArea>
             {data.error_code && (
               <p className="rounded-md border p-3 text-sm">
-                处理原因：{data.error_code}
+                {t("billingUi.processingReason", { reason: data.error_code })}
               </p>
             )}
             {data.usage?.initial_error_code && (
               <p className="rounded-md border p-3 text-sm">
-                自动对账前原因：{data.usage.initial_error_code}
+                {t("billingUi.initialReason", { reason: data.usage.initial_error_code })}
               </p>
             )}
             {data.wallet_records?.map((w) => (
               <div key={w.biz_id} className="rounded-md border p-3 text-xs">
-                <p>百智云业务单：{w.biz_id}</p>
+                <p>{t("billingUi.walletOrder", { id: w.biz_id })}</p>
                 <p className="mt-1">
-                  状态：{w.status} {w.trace_id && `· 跟踪 ID：${w.trace_id}`}
+                  {t("billingUi.walletStatus", { status: w.status })} {w.trace_id && t("billingUi.traceId", { id: w.trace_id })}
                 </p>
                 <p className="mt-2 text-muted-foreground">
-                  钱包历史余额需以百智云账单为准。
+                  {t("billingUi.walletHistoryHint")}
                 </p>
               </div>
             ))}
@@ -1139,7 +1157,7 @@ function TransactionDialog({
                 disabled={busy}
                 onClick={() => void act("retry")}
               >
-                重试结算
+                {t("billingUi.retrySettlement")}
               </Button>
             )}
             {data.status === "unknown" && (
@@ -1150,7 +1168,7 @@ function TransactionDialog({
                   void act("resolve")
                 }}
               >
-                <p className="text-sm font-medium">填写核查结果</p>
+                <p className="text-sm font-medium">{t("billingUi.reviewResult")}</p>
                 <Select
                   items={resultItems}
                   value={result}
@@ -1158,7 +1176,7 @@ function TransactionDialog({
                     if (value !== null) setResult(value)
                   }}
                 >
-                  <SelectTrigger aria-label="业务执行结果">
+                  <SelectTrigger aria-label={t("billingUi.executionResult")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent alignItemWithTrigger={false} align="start">
@@ -1174,7 +1192,7 @@ function TransactionDialog({
                 {data.category === "image" && result === "succeeded" && (
                   <Field>
                     <FieldLabel htmlFor="generated-images">
-                      已归档图片张数
+                      {t("billingUi.archivedImages")}
                     </FieldLabel>
                     <Input
                       id="generated-images"
@@ -1198,9 +1216,9 @@ function TransactionDialog({
                           {
                             (
                               {
-                                input_tokens: "总输入",
-                                cached_input_tokens: "缓存输入",
-                                output_tokens: "输出",
+                                input_tokens: t("billingUi.totalInput"),
+                                cached_input_tokens: t("billingUi.cachedInputShort"),
+                                output_tokens: t("billingUi.output"),
                               } as Record<string, string>
                             )[key]
                           }{" "}
@@ -1222,7 +1240,7 @@ function TransactionDialog({
                 )}
                 <Field>
                   <FieldLabel htmlFor="resolve-reason">
-                    核查证据与原因
+                    {t("billingUi.evidence")}
                   </FieldLabel>
                   <Input
                     id="resolve-reason"
@@ -1237,10 +1255,10 @@ function TransactionDialog({
                   loading={pendingAction === "resolve"}
                   disabled={busy || !reason.trim()}
                 >
-                  提交核查结果
+                  {t("billingUi.submitReview")}
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  提交只处理账目，不重新执行模型或工具。远程预扣状态未知时需先联系百智云核实。
+                  {t("billingUi.reviewWarning")}
                 </p>
               </form>
             )}

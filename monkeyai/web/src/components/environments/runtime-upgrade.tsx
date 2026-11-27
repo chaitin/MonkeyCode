@@ -1,12 +1,23 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
-import { FormError, Identity, LoadState } from "./common"
-import { useEnvironmentData } from "@/hooks/use-environment-data"
+import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { FormError } from "./common"
+import type { useEnvironmentData } from "@/hooks/use-environment-data"
 import { api, ApiError } from "@/lib/api"
 import type { Environment, Operation } from "@/lib/environments"
 
-type RuntimeInfo = {
+export type RuntimeInfo = {
   current_version: string
   latest_version: string
   can_update: boolean
@@ -17,14 +28,16 @@ type RuntimeInfo = {
 
 export function RuntimeUpgrade({
   environment,
+  runtime,
   refreshOperations,
 }: {
   environment: Environment
+  runtime: ReturnType<typeof useEnvironmentData<RuntimeInfo>>
   refreshOperations: () => void
 }) {
   const { t } = useTranslation()
+  const { showToast } = useAppToast()
   const path = `/api/admin/v1/environments/${environment.id}/runtime`
-  const runtime = useEnvironmentData<RuntimeInfo>(path, true)
   const info = runtime.data
   const [request, setRequest] = useState<{
     version: string
@@ -32,7 +45,7 @@ export function RuntimeUpgrade({
     request_key: string
   } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const available =
     info?.can_update &&
     (info.update_available || !info.current_version) &&
@@ -53,7 +66,7 @@ export function RuntimeUpgrade({
       setRequest(null)
       refreshOperations()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(uiError(err, "webUi.requestFailed"))
       if (err instanceof ApiError && (err.status === 409 || err.status === 404))
         setRequest(null)
     } finally {
@@ -62,43 +75,74 @@ export function RuntimeUpgrade({
     }
   }
   return (
-    <div className="space-y-2 text-sm">
-      <dl className="grid gap-2 sm:grid-cols-2">
-        <Identity
-          label={t("environmentAdmin.runtimeVersion")}
-          value={
-            (info ? info.current_version : environment.runtime_version) ||
-            t("environmentAdmin.runtimeUnknown")
-          }
-        />
-        {info?.latest_version && (
-          <Identity
-            label={t("environmentAdmin.serverRuntime")}
-            value={info.latest_version}
-          />
-        )}
-      </dl>
-      <LoadState {...runtime} empty={false} />
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          onClick={() => {
+            if (!available) {
+              showToast({
+                status: runtime.error ? "error" : "info",
+                title: (
+                  <LocalizedMessage
+                    message={
+                      runtime.errorMessage ||
+                      info?.reason || {
+                        key: runtime.loading
+                          ? "environmentAdmin.loading"
+                          : "environmentAdmin.noRuntimeUpdate",
+                      }
+                    }
+                  />
+                ),
+              })
+              return
+            }
+            setError("")
+            setRequest({
+              version: info.latest_version,
+              generation: environment.generation,
+              request_key: crypto.randomUUID(),
+            })
+          }}
+        >
+          {t("pages.engineHosts.upgrade.shortAction")}
+        </Button>
+        <span className="min-w-0 break-all">
+          {(info ? info.current_version : environment.runtime_version) ||
+            t("environmentAdmin.runtimeUnknown")}
+        </span>
+      </div>
       {info?.operation && (
-        <p role="status">
+        <p role="status" className="text-xs text-muted-foreground">
           {t("environmentAdmin.upgradeRuntime")} ·{" "}
           {info.operation.target_version} ·{" "}
           {t(`environmentAdmin.operationStates.${info.operation.status}`)}
         </p>
       )}
-      {info && !available && (
-        <p className="text-muted-foreground">
-          {info.reason || t("environmentAdmin.noRuntimeUpdate")}
-        </p>
-      )}
-      {request ? (
-        <div className="space-y-2">
-          <p>
-            {t("environmentAdmin.confirmRuntime", { version: request.version })}
-          </p>
-          <div className="flex gap-2">
+      {!request && <FormError error={translateMessage(t, error)} />}
+      <AlertDialog
+        open={!!request}
+        onOpenChange={(open) => {
+          if (!open && !busy) setRequest(null)
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("environmentAdmin.upgradeRuntime")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("environmentAdmin.confirmRuntime", {
+                version: request?.version,
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <FormError error={translateMessage(t, error)} />
+          <AlertDialogFooter>
             <Button
-              size="sm"
               variant="outline"
               disabled={busy}
               onClick={() => setRequest(null)}
@@ -106,7 +150,6 @@ export function RuntimeUpgrade({
               {t("environmentAdmin.cancel")}
             </Button>
             <Button
-              size="sm"
               disabled={busy || !canConfirm}
               onClick={() => void submit()}
             >
@@ -116,27 +159,9 @@ export function RuntimeUpgrade({
                   : "environmentAdmin.confirm"
               )}
             </Button>
-          </div>
-        </div>
-      ) : (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!available}
-          onClick={() => {
-            if (!available) return
-            setError("")
-            setRequest({
-              version: info.latest_version,
-              generation: environment.generation,
-              request_key: crypto.randomUUID(),
-            })
-          }}
-        >
-          {t("environmentAdmin.upgradeRuntime")}
-        </Button>
-      )}
-      <FormError error={error} />
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

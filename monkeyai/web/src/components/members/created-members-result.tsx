@@ -3,6 +3,7 @@ import { Copy01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -45,16 +46,24 @@ function useCopyCredentials() {
       await navigator.clipboard.writeText(text)
       showToast({
         status: "success",
-        title: t(
-          passwordOnly
-            ? "pages.membersAndGroups.passwordCopied"
-            : "pages.membersAndGroups.creationResult.copied"
+        title: (
+          <LocalizedMessage
+            message={{
+              key: passwordOnly
+                ? "pages.membersAndGroups.passwordCopied"
+                : "pages.membersAndGroups.creationResult.copied",
+            }}
+          />
         ),
       })
     } catch {
       showToast({
         status: "error",
-        title: t("pages.membersAndGroups.passwordCopyFailed"),
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.membersAndGroups.passwordCopyFailed" }}
+          />
+        ),
       })
     }
   }

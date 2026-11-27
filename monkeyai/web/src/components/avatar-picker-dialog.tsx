@@ -4,6 +4,8 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { ImageUploadIcon, Loading03Icon } from "@hugeicons/core-free-icons"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { uiError } from "@/lib/ui-message"
 import { uploadAvatar, type AvatarUpdate } from "@/lib/profile"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -115,10 +117,11 @@ export function AvatarPickerDialog({
       if (!mounted.current) return
       showToast({
         status: "error",
-        title:
-          reason instanceof Error
-            ? reason.message
-            : t("accountSettings.profileLoadFailed"),
+        title: (
+          <LocalizedMessage
+            message={uiError(reason, "accountSettings.profileLoadFailed")}
+          />
+        ),
       })
     } finally {
       if (mounted.current) setSaving(false)

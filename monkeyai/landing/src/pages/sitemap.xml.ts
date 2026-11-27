@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 
-const paths = ['', 'user-service/', 'privacy-policy/', 'user-agreement/'];
+import { languages } from '../i18n/languages';
+const paths = [...languages.map(item => item.path ? item.path + '/' : ''), 'user-service/', 'privacy-policy/', 'user-agreement/'];
 
 export const GET: APIRoute = ({ site }) => {
   const baseUrl = new URL(import.meta.env.BASE_URL, site ?? 'http://localhost');

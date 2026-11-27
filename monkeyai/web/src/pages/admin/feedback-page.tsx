@@ -10,6 +10,7 @@ import { TableLoading } from "@/components/table-loading"
 import { TABLE_DATE_TIME_OPTIONS } from "@/lib/date-time"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { AccountDialog } from "@/components/billing/account-dialog"
 import { UserAvatar } from "@/components/user-avatar"
 import { Badge } from "@/components/ui/badge"
@@ -162,7 +163,10 @@ function FeedbackDetails({
       })
       setResponse({ key: requestKey, data: result })
       onUpdated()
-      showToast({ status: "success", title: t("pages.feedback.saved") })
+      showToast({
+        status: "success",
+        title: <LocalizedMessage message={{ key: "pages.feedback.saved" }} />,
+      })
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason)
       setError(message)

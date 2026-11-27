@@ -16,8 +16,12 @@ import { CONSOLE_ROUTES } from "@/lib/routes"
 import { useTranslation } from "react-i18next"
 import { api } from "@/lib/api"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { ResourceUsageDetail } from "@/components/environments/resource-usage-detail"
+import { bytes, percent, usagePercent } from "@/lib/resource-usage"
 import { CircularProgress } from "@/components/ui/circular-progress"
 import {
   Tooltip,
@@ -103,13 +107,6 @@ type HostSystem = {
   memory?: Usage
   disk?: Usage & { path: string }
 }
-function bytes(value: number) {
-  if (!Number.isFinite(value) || value < 0) return "—"
-  const unit = value >= 1000 ** 4 ? "TB" : value >= 1000 ** 3 ? "GB" : "MB"
-  const scale =
-    unit === "TB" ? 1000 ** 4 : unit === "GB" ? 1000 ** 3 : 1000 ** 2
-  return `${(value / scale).toFixed(1)} ${unit}`
-}
 function rate(value?: number) {
   if (value === undefined || !Number.isFinite(value) || value < 0) return "—"
   const units = ["Bps", "KBps", "MBps", "GBps"]
@@ -161,32 +158,8 @@ function ReportAge({
   return relativeTime(value, receivedAt, formatter)
 }
 
-function percentColor(value?: number) {
-  if (
-    value === undefined ||
-    !Number.isFinite(value) ||
-    value < 0 ||
-    value > 100
-  )
-    return undefined
-  return value > 80
-    ? "text-destructive"
-    : value > 50
-      ? "text-orange-600 dark:text-orange-400"
-      : undefined
-}
-function percent(value?: number) {
-  return value !== undefined &&
-    Number.isFinite(value) &&
-    value >= 0 &&
-    value <= 100
-    ? `${value.toFixed(1)}%`
-    : "—"
-}
 function usage(value?: Usage) {
-  return value && value.total_bytes > 0
-    ? (value.used_bytes / value.total_bytes) * 100
-    : undefined
+  return value && usagePercent(value.used_bytes, value.total_bytes)
 }
 
 type Host = {
@@ -231,13 +204,13 @@ export function EngineHostsPage({
   const { user } = useAuth()
   const text = (key: string, options?: Record<string, string | number>) =>
     t(`pages.engineHosts.${key}`, options)
-  const [formError, setFormError] = useState("")
+  const [formError, setFormError] = useState<UiMessage>("")
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [deleting, setDeleting] = useState<Host | null>(null)
-  const [deleteError, setDeleteError] = useState("")
+  const [deleteError, setDeleteError] = useState<UiMessage>("")
   const [scheduling, setScheduling] = useState<string | null>(null)
 
   const [managingImages, setManagingImages] = useState(false)
@@ -282,7 +255,7 @@ export function EngineHostsPage({
       rememberCommand(user?.id ?? "", result)
       refresh()
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : text("createFailed"))
+      setFormError(uiError(err, "pages.engineHosts.createFailed"))
     } finally {
       setBusy(false)
     }
@@ -297,14 +270,15 @@ export function EngineHostsPage({
       })
       showToast({
         status: "success",
-        title: text(enabled ? "schedulingEnabled" : "schedulingDisabled"),
+        title: <LocalizedMessage message={{ key: enabled
+          ? "pages.engineHosts.schedulingEnabled"
+          : "pages.engineHosts.schedulingDisabled" }} />,
       })
       refresh()
     } catch (error) {
       showToast({
         status: "error",
-        title:
-          error instanceof Error ? error.message : text("schedulingFailed"),
+        title: <LocalizedMessage message={uiError(error, "pages.engineHosts.schedulingFailed")} />,
       })
     } finally {
       setScheduling(null)
@@ -314,10 +288,10 @@ export function EngineHostsPage({
     if (!enrollment) return
     try {
       await navigator.clipboard.writeText(enrollment.command)
-      showToast({ status: "success", title: text("copied") })
+      showToast({ status: "success", title: <LocalizedMessage message={{ key: "pages.engineHosts.copied" }} /> })
       setFormError("")
     } catch {
-      showToast({ status: "error", title: text("copyFailed") })
+      showToast({ status: "error", title: <LocalizedMessage message={{ key: "pages.engineHosts.copyFailed" }} /> })
     }
   }
   async function deleteHost() {
@@ -330,11 +304,11 @@ export function EngineHostsPage({
       })
       if (enrollment?.host_id === deleting.id) setEnrollment(null)
       if (checking?.id === deleting.id) setChecking(null)
-      showToast({ status: "success", title: text("deleteSuccess") })
+      showToast({ status: "success", title: <LocalizedMessage message={{ key: "pages.engineHosts.deleteSuccess" }} /> })
       setDeleting(null)
       refresh()
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : text("deleteFailed"))
+      setDeleteError(uiError(err, "pages.engineHosts.deleteFailed"))
     } finally {
       setBusy(false)
     }
@@ -670,7 +644,11 @@ export function EngineHostsPage({
             setManagingSpecifications(false)
             showToast({
               status: "success",
-              title: t("environmentAdmin.specifications.saved"),
+              title: (
+                <LocalizedMessage
+                  message={{ key: "environmentAdmin.specifications.saved" }}
+                />
+              ),
             })
           }}
         />
@@ -683,7 +661,11 @@ export function EngineHostsPage({
             setConfiguring(null)
             showToast({
               status: "success",
-              title: t("environmentAdmin.setupSaved"),
+              title: (
+                <LocalizedMessage
+                  message={{ key: "environmentAdmin.setupSaved" }}
+                />
+              ),
             })
             refresh()
             onHostSaved?.()
@@ -832,33 +814,9 @@ export function EngineHostsPage({
                           [
                             "CPU",
                             detail.report.system?.cpu ? (
-                              <span className="inline-flex flex-wrap items-center justify-end gap-1">
-                                <span className="text-muted-foreground">
-                                  {detail.report.system?.cpu
-                                    ? text("cores", {
-                                        count:
-                                          detail.report.system.cpu
-                                            .logical_cores,
-                                      })
-                                    : missingValue}
-                                </span>
-                                <HugeiconsIcon
-                                  icon={DotIcon}
-                                  className="size-4 shrink-0 text-muted-foreground"
-                                  aria-hidden="true"
-                                />
-                                <span
-                                  className={percentColor(
-                                    detail.report.system?.cpu?.usage_percent
-                                  )}
-                                >
-                                  {displayValue(
-                                    percent(
-                                      detail.report.system?.cpu?.usage_percent
-                                    )
-                                  )}
-                                </span>
-                              </span>
+                              <ResourceUsageDetail value={detail.report.system.cpu.usage_percent}>
+                                {text("cores", { count: detail.report.system.cpu.logical_cores })}
+                              </ResourceUsageDetail>
                             ) : (
                               missingValue
                             ),
@@ -866,35 +824,10 @@ export function EngineHostsPage({
                           [
                             text("memory"),
                             detail.report.system?.memory ? (
-                              <span className="inline-flex flex-wrap items-center justify-end gap-1">
-                                <span className="text-muted-foreground">
-                                  {displayValue(
-                                    bytes(
-                                      detail.report.system.memory.used_bytes
-                                    )
-                                  )}{" "}
-                                  /{" "}
-                                  {displayValue(
-                                    bytes(
-                                      detail.report.system.memory.total_bytes
-                                    )
-                                  )}
-                                </span>
-                                <HugeiconsIcon
-                                  icon={DotIcon}
-                                  className="size-4 shrink-0 text-muted-foreground"
-                                  aria-hidden="true"
-                                />
-                                <span
-                                  className={percentColor(
-                                    usage(detail.report.system.memory)
-                                  )}
-                                >
-                                  {displayValue(
-                                    percent(usage(detail.report.system.memory))
-                                  )}
-                                </span>
-                              </span>
+                              <ResourceUsageDetail value={usage(detail.report.system.memory)}>
+                                {bytes(detail.report.system.memory.used_bytes)} /{" "}
+                                {bytes(detail.report.system.memory.total_bytes)}
+                              </ResourceUsageDetail>
                             ) : (
                               missingValue
                             ),
@@ -902,31 +835,10 @@ export function EngineHostsPage({
                           [
                             text("disk"),
                             detail.report.system?.disk ? (
-                              <span className="inline-flex flex-wrap items-center justify-end gap-1">
-                                <span className="text-muted-foreground">
-                                  {displayValue(
-                                    bytes(detail.report.system.disk.used_bytes)
-                                  )}{" "}
-                                  /{" "}
-                                  {displayValue(
-                                    bytes(detail.report.system.disk.total_bytes)
-                                  )}
-                                </span>
-                                <HugeiconsIcon
-                                  icon={DotIcon}
-                                  className="size-4 shrink-0 text-muted-foreground"
-                                  aria-hidden="true"
-                                />
-                                <span
-                                  className={percentColor(
-                                    usage(detail.report.system.disk)
-                                  )}
-                                >
-                                  {displayValue(
-                                    percent(usage(detail.report.system.disk))
-                                  )}
-                                </span>
-                              </span>
+                              <ResourceUsageDetail value={usage(detail.report.system.disk)}>
+                                {bytes(detail.report.system.disk.used_bytes)} /{" "}
+                                {bytes(detail.report.system.disk.total_bytes)}
+                              </ResourceUsageDetail>
                             ) : (
                               missingValue
                             ),
@@ -1151,7 +1063,7 @@ export function EngineHostsPage({
           </DialogHeader>
           {formError && (
             <p role="alert" className="text-sm text-destructive">
-              {formError}
+              {translateMessage(t, formError)}
             </p>
           )}
           {enrollment ? (
@@ -1228,7 +1140,7 @@ export function EngineHostsPage({
           <AlertDialogDescription>{text("deleteHint")}</AlertDialogDescription>
           {deleteError && (
             <p role="alert" className="text-sm text-destructive">
-              {deleteError}
+              {translateMessage(t, deleteError)}
             </p>
           )}
           <AlertDialogFooter>

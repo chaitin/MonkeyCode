@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { uiError } from "@/lib/ui-message"
+import { LocalizedMessage } from "@/components/localized-message"
 import { Link } from "react-router-dom"
 
 import { useAppToast } from "@/components/animated-toast-provider"
@@ -97,7 +99,12 @@ function AccountDialogBody({
   const loadAccount = useCallback(() => {
     void load().catch((error: Error) => {
       setLoadFailed(true)
-      showToast({ status: "error", title: error.message })
+      showToast({
+        status: "error",
+        title: (
+          <LocalizedMessage message={uiError(error, "webUi.requestFailed")} />
+        ),
+      })
     })
   }, [load, showToast])
   useEffect(() => {
@@ -133,13 +140,25 @@ function AccountDialogBody({
       onChanged?.()
       showToast({
         status: "success",
-        title: t("resources.operationCompleted"),
+        title: (
+          <LocalizedMessage message={{ key: "resources.operationCompleted" }} />
+        ),
       })
     } catch (e) {
-      showToast({ status: "error", title: (e as Error).message })
+      showToast({
+        status: "error",
+        title: <LocalizedMessage message={uiError(e, "webUi.requestFailed")} />,
+      })
       if (e instanceof ApiError && (e.status === 409 || e.status === 412)) {
         await load().catch((error: Error) =>
-          showToast({ status: "error", title: error.message })
+          showToast({
+            status: "error",
+            title: (
+              <LocalizedMessage
+                message={uiError(error, "webUi.requestFailed")}
+              />
+            ),
+          })
         )
       }
     } finally {
@@ -165,9 +184,9 @@ function AccountDialogBody({
             <DialogTitle>
               {billing
                 ? member?.name
-                  ? `${member.name} 的账户详情`
-                  : "账户详情"
-                : "成员资料"}
+                  ? t("billingUi.accountFor", { name: member.name })
+                  : t("billingUi.accountDetails")
+                : t("billingUi.memberProfile")}
             </DialogTitle>
           </DialogHeader>
           <ScrollArea
@@ -177,25 +196,25 @@ function AccountDialogBody({
             <div className="space-y-6 pe-3">
               {loadFailed && (
                 <Button type="button" variant="outline" onClick={loadAccount}>
-                  重试
+                  {t("statistics.retry")}
                 </Button>
               )}
               {((billing && !data) || !member) && !loadFailed ? (
-                <p role="status">正在读取资料…</p>
+                <p role="status">{t("resources.loading")}</p>
               ) : member ? (
                 <div className="space-y-6">
                   <dl className="divide-y rounded-lg border">
                     <div className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
-                      <dt className="shrink-0 text-muted-foreground">姓名</dt>
-                      <dd className="flex min-w-0 items-center gap-2 text-right">
+                      <dt className="shrink-0 text-muted-foreground">{t("login.name")}</dt>
+                      <dd className="flex min-w-0 items-center gap-2 text-end">
                         <UserAvatar src={member.avatar_url} />
                         <span className="min-w-0 break-all">{member.name}</span>
                       </dd>
                     </div>
                     {[
-                      ["状态", member.status === "active" ? "正常" : "已停用"],
-                      ["邮箱", member.email],
-                      ["用户 ID", member.id],
+                      [t("importUi.status"), t(member.status === "active" ? "billingUi.active" : "billingUi.disabled")],
+                      [t("login.email"), member.email],
+                      [t("billingUi.userId"), member.id],
                       [
                         t("pages.membersAndGroups.bulk.role"),
                         member.role === "admin"
@@ -208,12 +227,12 @@ function AccountDialogBody({
                               })
                             : t("pages.membersAndGroups.bulk.member"),
                       ],
-                      ["加入时间", dateTime(member.joined_at)],
+                      [t("billingUi.joined"), dateTime(member.joined_at, undefined, i18n.language)],
                       [
-                        "最近登录",
+                        t("authUi.lastLogin"),
                         member.last_login_at
-                          ? dateTime(member.last_login_at)
-                          : "尚未登录",
+                          ? dateTime(member.last_login_at, undefined, i18n.language)
+                          : t("billingUi.neverSignedIn"),
                       ],
                     ].map(([label, value]) => (
                       <div
@@ -223,7 +242,7 @@ function AccountDialogBody({
                         <dt className="shrink-0 text-muted-foreground">
                           {label}
                         </dt>
-                        <dd className="min-w-0 break-all text-right">
+                        <dd className="min-w-0 break-all text-end">
                           {value}
                         </dd>
                       </div>
@@ -232,9 +251,9 @@ function AccountDialogBody({
                     {data && (
                       <div className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
                         <dt className="shrink-0 text-muted-foreground">
-                          剩余积分
+                          {t("billingUi.balance")}
                         </dt>
-                        <dd className="min-w-0 break-all text-right tabular-nums">
+                        <dd className="min-w-0 break-all text-end tabular-nums">
                           {displayCredits(data.account.balance)} /{" "}
                           {displayCredits(data.account.quota)}
                         </dd>
@@ -245,7 +264,7 @@ function AccountDialogBody({
                     <div className="space-y-3 border-t pt-4">
                       <Field>
                         <FieldLabel htmlFor="wallet-user">
-                          百智云用户 ID
+                          {t("billingUi.walletUser")}
                         </FieldLabel>
                         <Input
                           id="wallet-user"
@@ -253,7 +272,7 @@ function AccountDialogBody({
                           onChange={(e) => setExternal(e.target.value)}
                         />
                         <FieldDescription>
-                          保存时由服务端核实用户身份。此操作不发放或转移积分。
+                          {t("billingUi.bindHint")}
                         </FieldDescription>
                       </Field>
                       <Button
@@ -262,14 +281,13 @@ function AccountDialogBody({
                         loading={pendingAction === "wallet"}
                         onClick={() => void run("wallet")}
                       >
-                        核实并绑定
+                        {t("billingUi.bind")}
                       </Button>
                       {data.wallet_available !== undefined && (
                         <p>
-                          百智云当前可用：
-                          {displayCredits(data.wallet_available)} 积分{" "}
+                          {t("billingUi.walletAvailable", { credits: displayCredits(data.wallet_available) })}{" "}
                           <span className="text-xs text-muted-foreground">
-                            （{dateTime(data.wallet_queried_at)} 查询）
+                            {t("billingUi.queriedAt", { date: dateTime(data.wallet_queried_at, undefined, i18n.language) })}
                           </span>
                         </p>
                       )}
@@ -299,7 +317,7 @@ function AccountDialogBody({
                     />
                   }
                 >
-                  费用明细
+                  {t("pages.billingDetails.title")}
                 </Button>
               )}
               <Button
@@ -312,7 +330,7 @@ function AccountDialogBody({
                   setAdjustOpen(true)
                 }}
               >
-                调整积分
+                {t("billingUi.adjust")}
               </Button>
               {userId && (
                 <Button
@@ -325,7 +343,7 @@ function AccountDialogBody({
                     />
                   }
                 >
-                  分析
+                  {t("billingUi.analysis")}
                 </Button>
               )}
             </div>
@@ -340,9 +358,9 @@ function AccountDialogBody({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>调整积分</DialogTitle>
+            <DialogTitle>{t("billingUi.adjust")}</DialogTitle>
             <DialogDescription>
-              为 {userLabel} 调整当前周期的账面积分。
+              {t("billingUi.adjustHint", { name: userLabel })}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -353,23 +371,23 @@ function AccountDialogBody({
             }}
           >
             <Field>
-              <FieldLabel>调整方式</FieldLabel>
+              <FieldLabel>{t("billingUi.adjustType")}</FieldLabel>
               <RadioGroup
                 className="grid grid-cols-2 gap-3"
                 value={adjustmentType}
                 onValueChange={(value) =>
                   setAdjustmentType(value as "add" | "deduct")
                 }
-                aria-label="调整方式"
+                aria-label={t("billingUi.adjustType")}
               >
                 {[
-                  ["add", "增加积分"],
-                  ["deduct", "扣除积分"],
+                  ["add", t("billingUi.addCredits")],
+                  ["deduct", t("billingUi.deductCredits")],
                 ].map(([value, label]) => (
                   <FieldLabel
                     key={value}
                     htmlFor={`adjustment-type-${value}`}
-                    className="h-9 w-full cursor-pointer rounded-md border border-input px-2.5 font-normal shadow-xs transition-[color,box-shadow] hover:bg-muted/50 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 dark:bg-input/30"
+                    className="min-h-9 h-auto w-full cursor-pointer rounded-md border border-input px-2.5 font-normal shadow-xs transition-[color,box-shadow] hover:bg-muted/50 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 dark:bg-input/30"
                   >
                     <RadioGroupItem
                       id={`adjustment-type-${value}`}
@@ -382,19 +400,19 @@ function AccountDialogBody({
               </RadioGroup>
             </Field>
             <Field>
-              <FieldLabel htmlFor="adjustment-amount">积分数量</FieldLabel>
+              <FieldLabel htmlFor="adjustment-amount">{t("billingUi.creditAmount")}</FieldLabel>
               <Input
                 id="adjustment-amount"
                 value={adjustmentAmount}
                 onChange={(event) => setAdjustmentAmount(event.target.value)}
-                placeholder="请输入正数"
+                placeholder={t("billingUi.positiveNumber")}
                 inputMode="decimal"
                 disabled={busy}
                 autoFocus
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="adjustment-reason">调整原因</FieldLabel>
+              <FieldLabel htmlFor="adjustment-reason">{t("billingUi.adjustReason")}</FieldLabel>
               <Input
                 id="adjustment-reason"
                 value={adjustmentReason}
@@ -410,7 +428,7 @@ function AccountDialogBody({
                 disabled={busy}
                 onClick={() => setAdjustOpen(false)}
               >
-                取消
+                {t("authUi.cancel")}
               </Button>
               <Button
                 type="submit"
@@ -420,7 +438,7 @@ function AccountDialogBody({
                 disabled={busy || !adjustmentValid}
                 loading={pendingAction === "adjust"}
               >
-                确认调整
+                {t("billingUi.confirmAdjustment")}
               </Button>
             </DialogFooter>
           </form>

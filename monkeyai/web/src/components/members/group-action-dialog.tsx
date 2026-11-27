@@ -6,6 +6,7 @@ import { Loading03Icon } from "@hugeicons/core-free-icons"
 import { SupervisorListEditor } from "@/components/members/supervisor-list-editor"
 import { GroupSelect } from "@/components/group-select"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -117,10 +118,21 @@ export function GroupActionDialog({
       }
       showToast({
         status: "success",
-        title: t(`pages.membersAndGroups.${titleKey}`),
-        description: t("pages.membersAndGroups.actionSucceeded", {
-          target: updated?.name ?? group.name,
-        }),
+        title: (
+          <LocalizedMessage
+            message={{ key: `pages.membersAndGroups.${titleKey}` }}
+          />
+        ),
+        description: (
+          <LocalizedMessage
+            message={{
+              key: "pages.membersAndGroups.actionSucceeded",
+              values: {
+                target: updated?.name ?? group.name,
+              },
+            }}
+          />
+        ),
       })
       onSaved(updated)
     } catch (reason) {

@@ -1,12 +1,9 @@
 ---
 import SiteHeader from './SiteHeader.astro';
-import { PromotionBanner } from './PromotionBanner';
-import '../styles/promotion.css';
 ---
 
 <div class="site-topbar" data-site-topbar>
-  <PromotionBanner client:load />
-  <SiteHeader />
+  <SiteHeader isHome={Astro.props.isHome} />
 </div>
 
 <script>

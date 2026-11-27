@@ -26,6 +26,8 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Input } from "@/components/ui/input"
 import { api, ApiError } from "@/lib/api"
+import { LocalizedMessage } from "@/components/localized-message"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 
 type Setting = { value: { blocked_cidrs: string[] } }
 
@@ -44,7 +46,7 @@ export function NetworkSettingsCard({
   const [open, setOpen] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const cidrs = rows.map((row) => row.cidr)
   const dirty = JSON.stringify(cidrs) !== JSON.stringify(savedCIDRs)
 
@@ -61,7 +63,7 @@ export function NetworkSettingsCard({
         if (reason instanceof ApiError && reason.status === 404) {
           setSavedCIDRs([])
           setLoaded(true)
-        } else setError(reason.message)
+        } else setError(uiError(reason, "webUi.requestFailed"))
       })
     return () => {
       cancelled = true
@@ -94,10 +96,10 @@ export function NetworkSettingsCard({
       setSavedCIDRs(saved.value.blocked_cidrs ?? [])
       showToast({
         status: "success",
-        title: t(`${labels}.saved`),
+        title: <LocalizedMessage message={{ key: `${labels}.saved` }} />,
       })
     } catch (reason) {
-      setError((reason as Error).message)
+      setError(uiError(reason, "webUi.requestFailed"))
     } finally {
       setSaving(false)
     }
@@ -222,7 +224,7 @@ export function NetworkSettingsCard({
                     </div>
                     {error && (
                       <p role="alert" className="text-sm text-destructive">
-                        {error}
+                        {translateMessage(t, error)}
                       </p>
                     )}
                   </div>
@@ -265,7 +267,7 @@ export function NetworkSettingsCard({
         </Dialog>
         {!loaded && error && (
           <p role="alert" className="text-sm text-destructive">
-            {error}
+            {translateMessage(t, error)}
           </p>
         )}
       </CardContent>

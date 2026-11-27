@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Add01Icon, Delete02Icon } from "@hugeicons/core-free-icons"
 import { api, ApiError } from "@/lib/api"
@@ -98,7 +99,7 @@ function SpecificationsForm({
       memory: String(item.memory_bytes / GiB),
     }))
   )
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   const [busy, setBusy] = useState(false)
   const [conflict, setConflict] = useState(false)
   async function submit(event: FormEvent) {
@@ -114,7 +115,7 @@ function SpecificationsForm({
         memory_bytes: units(row.memory, GiB),
       }))
     } catch {
-      setError(t("environmentAdmin.specifications.invalid"))
+      setError({ key: "environmentAdmin.specifications.invalid" })
       return
     }
     if (
@@ -126,18 +127,18 @@ function SpecificationsForm({
           item.memory_bytes > 1024 * GiB
       )
     ) {
-      setError(t("environmentAdmin.specifications.invalid"))
+      setError({ key: "environmentAdmin.specifications.invalid" })
       return
     }
     if (
       new Set(next.map((item) => item.cpu_millis + ":" + item.memory_bytes))
         .size !== next.length
     ) {
-      setError(t("environmentAdmin.specifications.duplicate"))
+      setError({ key: "environmentAdmin.specifications.duplicate" })
       return
     }
     if (next.length > 100) {
-      setError(t("environmentAdmin.specifications.limit"))
+      setError({ key: "environmentAdmin.specifications.limit" })
       return
     }
     setBusy(true)
@@ -152,7 +153,7 @@ function SpecificationsForm({
       )
       onSave()
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
+      setError(uiError(error, "webUi.requestFailed"))
       if (error instanceof ApiError && error.status === 409) setConflict(true)
     } finally {
       setBusy(false)
@@ -278,7 +279,7 @@ function SpecificationsForm({
             </div>
             {error && (
               <p role="alert" className="text-sm text-destructive">
-                {error}
+                {translateMessage(t, error)}
               </p>
             )}
           </div>

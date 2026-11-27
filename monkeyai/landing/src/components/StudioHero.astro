@@ -1,42 +1,44 @@
 ---
+import { pageCopy } from '../i18n/page';
+const { t } = pageCopy(Astro.params.lang);
 import { Icon } from 'astro-icon/components';
 
-const conversations = ['发布会方案与汇报', '整理本周销售数据', '制作新品宣传海报', '开发活动报名页面'];
+const conversations = [t("发布会方案与汇报"), t("整理本周销售数据"), t("制作新品宣传海报"), t("开发活动报名页面")];
 ---
 
-<figure class="product-preview" aria-label="百智办公客户端界面示意：通过对话整理资料并生成汇报成果">
+<figure class="product-preview" aria-label={t("百智办公客户端界面示意：通过对话整理资料并生成汇报成果")}>
   <div class="product-window">
-    <div class="product-titlebar" aria-hidden="true"><div class="product-traffic-lights"><i></i><i></i><i></i></div><span>百智办公</span></div>
+    <div class="product-titlebar" aria-hidden="true"><div class="product-traffic-lights"><i></i><i></i><i></i></div><span>{t("百智办公")}</span></div>
     <div class="product-shell">
       <div class="product-sidebar">
-        <div class="product-brand"><span class="product-brand-icon"><img src={`${import.meta.env.BASE_URL}monkeyai-logo.png`} width="24" height="24" alt="" /></span><span><strong>百智办公</strong></span></div>
-        <div class="product-device"><Icon name="hugeicons:computer" size={11} aria-hidden="true" />这台电脑<Icon name="hugeicons:arrow-down-01" class="product-chevron" size={11} aria-hidden="true" /></div>
-        <div class="product-new-chat"><Icon name="hugeicons:bubble-chat" size={11} />新建会话<span class="product-shortcut"><Icon name="hugeicons:command" size={9} aria-hidden="true" /> N</span></div>
-        <div class="product-project"><span>项目</span><Icon name="hugeicons:more-horizontal" size={11} aria-hidden="true" /></div>
-        <div class="product-project-name">创建第一个项目</div>
-        <p class="product-history-label">今天</p>
+        <div class="product-brand"><span class="product-brand-icon"><img src={`${import.meta.env.BASE_URL}monkeyai-logo.png`} width="24" height="24" alt="" /></span><span><strong>{t("百智办公")}</strong></span></div>
+        <div class="product-device"><Icon name="hugeicons:computer" size={11} aria-hidden="true" />{t("这台电脑")}<Icon name="hugeicons:arrow-down-01" class="product-chevron" size={11} aria-hidden="true" /></div>
+        <div class="product-new-chat"><Icon name="hugeicons:bubble-chat" size={11} />{t("新建会话")}<span class="product-shortcut"><Icon name="hugeicons:command" size={9} aria-hidden="true" /> N</span></div>
+        <div class="product-project"><span>{t("项目")}</span><Icon name="hugeicons:more-horizontal" size={11} aria-hidden="true" /></div>
+        <div class="product-project-name">{t("创建第一个项目")}</div>
+        <p class="product-history-label">{t("今天")}</p>
         <ul class="product-history">
           {conversations.map((title, index) => <li class:list={[index === 0 && 'is-active']}><Icon name={index === 0 ? 'hugeicons:bubble-chat' : 'hugeicons:flash'} size={10} /><span>{title}</span>{index === 0 && <i aria-hidden="true"></i>}</li>)}
         </ul>
-        <p class="product-history-label">昨天</p>
-        <div class="product-older-chat"><Icon name="hugeicons:bubble-chat" size={10} />团队知识库整理</div>
-        <div class="product-sidebar-footer"><span><Icon name="hugeicons:comment-01" size={11} aria-hidden="true" />反馈</span><span><Icon name="hugeicons:settings-01" size={11} aria-hidden="true" />设置 <span class="product-shortcut" aria-hidden="true"><Icon name="hugeicons:command" size={9} /> ,</span></span></div>
+        <p class="product-history-label">{t("昨天")}</p>
+        <div class="product-older-chat"><Icon name="hugeicons:bubble-chat" size={10} />{t("团队知识库整理")}</div>
+        <div class="product-sidebar-footer"><span><Icon name="hugeicons:comment-01" size={11} aria-hidden="true" />{t("反馈")}</span><span><Icon name="hugeicons:settings-01" size={11} aria-hidden="true" />{t("设置")} <span class="product-shortcut" aria-hidden="true"><Icon name="hugeicons:command" size={9} /> ,</span></span></div>
       </div>
       <div class="product-main">
-        <div class="product-chat-header"><span>发布会方案与汇报</span><div><span><Icon name="hugeicons:global" size={11} aria-hidden="true" />浏览器</span><span><Icon name="hugeicons:sidebar-right" size={11} aria-hidden="true" />工作区</span></div></div>
+        <div class="product-chat-header"><span>{t("发布会方案与汇报")}</span><div><span><Icon name="hugeicons:global" size={11} aria-hidden="true" />{t("浏览器")}</span><span><Icon name="hugeicons:sidebar-right" size={11} aria-hidden="true" />{t("工作区")}</span></div></div>
         <div class="product-chat">
-          <span class="product-day">今天</span>
-          <div class="product-user-message">整理活动资料，生成一份发布会汇报 PPT。</div>
+          <span class="product-day">{t("今天")}</span>
+          <div class="product-user-message">{t("整理活动资料，生成一份发布会汇报 PPT。")}</div>
           <div class="product-answer">
-            <p>已整理活动资料，并为你生成汇报内容。</p>
-            <ul class="product-steps"><li><Icon name="hugeicons:tick-02" size={11} />梳理活动目标与筹备进度</li><li><Icon name="hugeicons:tick-02" size={11} />汇总报名数据与活动预算</li><li><Icon name="hugeicons:tick-02" size={11} />生成汇报 PPT 和配套表格</li></ul>
-            <div class="product-files"><div><span class="product-file-icon ppt-icon"><Icon name="hugeicons:ppt-01" size={14} aria-hidden="true" /></span><span><strong>新品发布会汇报.pptx</strong><small>演示文稿 · 8 页</small></span></div><div><span class="product-file-icon sheet-icon"><Icon name="hugeicons:xls-01" size={14} aria-hidden="true" /></span><span><strong>活动预算.xlsx</strong><small>电子表格</small></span></div></div>
-            <span class="product-completion">已完成 · 用时 32 秒</span>
+            <p>{t("已整理活动资料，并为你生成汇报内容。")}</p>
+            <ul class="product-steps"><li><Icon name="hugeicons:tick-02" size={11} />{t("梳理活动目标与筹备进度")}</li><li><Icon name="hugeicons:tick-02" size={11} />{t("汇总报名数据与活动预算")}</li><li><Icon name="hugeicons:tick-02" size={11} />{t("生成汇报 PPT 和配套表格")}</li></ul>
+            <div class="product-files"><div><span class="product-file-icon ppt-icon"><Icon name="hugeicons:ppt-01" size={14} aria-hidden="true" /></span><span><strong>{t("新品发布会汇报.pptx")}</strong><small>{t("演示文稿 · 8 页")}</small></span></div><div><span class="product-file-icon sheet-icon"><Icon name="hugeicons:xls-01" size={14} aria-hidden="true" /></span><span><strong>{t("活动预算.xlsx")}</strong><small>{t("电子表格")}</small></span></div></div>
+            <span class="product-completion">{t("已完成 · 用时 32 秒")}</span>
           </div>
         </div>
         <div class="product-input-area">
-          <div class="product-composer"><p>描述任务，输入 / 使用技能，@ 引用文件…</p><div class="product-composer-tools"><span>更多操作<Icon name="hugeicons:arrow-down-01" size={10} aria-hidden="true" /></span><span class="product-model">选择模型<Icon name="hugeicons:arrow-down-01" size={10} aria-hidden="true" /></span><span class="product-send" aria-hidden="true"><Icon name="hugeicons:arrow-up-02" size={12} /></span></div></div>
-          <span class="product-input-hint">Enter 发送 · Shift Enter 换行</span>
+          <div class="product-composer"><p>{t("描述任务，输入 / 使用技能，@ 引用文件…")}</p><div class="product-composer-tools"><span>{t("更多操作")}<Icon name="hugeicons:arrow-down-01" size={10} aria-hidden="true" /></span><span class="product-model">{t("选择模型")}<Icon name="hugeicons:arrow-down-01" size={10} aria-hidden="true" /></span><span class="product-send" aria-hidden="true"><Icon name="hugeicons:arrow-up-02" size={12} /></span></div></div>
+          <span class="product-input-hint">{t("Enter 发送 · Shift Enter 换行")}</span>
         </div>
       </div>
     </div>

@@ -15,6 +15,7 @@ import { useTableQuery } from "@/hooks/use-table-query"
 import { queryDate, queryDateValue } from "@/lib/table-query"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import { AccountDialog } from "@/components/billing/account-dialog"
 import { DatePickerField } from "@/components/date-picker-field"
 import { api } from "@/lib/api"
@@ -219,7 +220,11 @@ export function OperationLogsPage() {
         if (isSearch) {
           showToast({
             status: "success",
-            title: t("pages.operationLogs.filters.searchSuccess"),
+            title: (
+              <LocalizedMessage
+                message={{ key: "pages.operationLogs.filters.searchSuccess" }}
+              />
+            ),
           })
         }
       })
@@ -241,7 +246,7 @@ export function OperationLogsPage() {
         }
       })
     return () => controller.abort()
-  }, [path, revision, showToast, t])
+  }, [path, revision, showToast])
   const total = data?.total ?? 0
   const visibleLogs = data?.items ?? []
   const pageCount = Math.max(1, Math.ceil(total / pageSize))

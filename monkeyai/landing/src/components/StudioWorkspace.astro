@@ -1,4 +1,6 @@
 ---
+import { pageCopy } from '../i18n/page';
+const { t } = pageCopy(Astro.params.lang);
 import { Image } from 'astro:assets';
 import officeIllustration from '../assets/scene-office.webp';
 import codingIllustration from '../assets/scene-coding.webp';
@@ -6,28 +8,28 @@ import designIllustration from '../assets/scene-design.webp';
 
 const scenes = [
   {
-    id: 'work', name: '办公', number: '01', english: 'WORK WITH AI',
-    title: '把日常琐事，交给 AI 完成。',
-    description: '制作 PPT、编写文档、处理表格、整理文件。从零散的资料出发，整理出一份清晰的工作成果。',
-    tags: ['制作 PPT', '编写文档', '处理表格', '整理文件'],
+    id: 'work', name: t("办公"), number: '01', english: 'WORK WITH AI',
+    title: t("把日常琐事，交给 AI 完成。"),
+    description: t("制作 PPT、编写文档、处理表格、整理文件。从零散的资料出发，整理出一份清晰的工作成果。"),
+    tags: [t("制作 PPT"), t("编写文档"), t("处理表格"), t("整理文件")],
     image: officeIllustration,
-    alt: '电脑中的 AI 对话软件连接两个放大窗口，展示表格处理与 PPT 编辑',
+    alt: t("电脑中的 AI 对话软件连接两个放大窗口，展示表格处理与 PPT 编辑"),
   },
   {
-    id: 'coding', name: '编程', number: '02', english: 'CODE WITH AI',
-    title: '把开发需求，变成可用的代码。',
-    description: '从架构设计到编写代码、修复问题，让 AI 参与开发任务，把精力留给更重要的技术判断。',
-    tags: ['架构设计', '代码编写', '问题修复'],
+    id: 'coding', name: t("编程"), number: '02', english: 'CODE WITH AI',
+    title: t("把开发需求，变成可用的代码。"),
+    description: t("从架构设计到编写代码、修复问题，让 AI 参与开发任务，把精力留给更重要的技术判断。"),
+    tags: [t("架构设计"), t("代码编写"), t("问题修复")],
     image: codingIllustration,
-    alt: '电脑中的 AI 对话软件连接 IDE 与终端窗口，展示代码编辑和命令执行',
+    alt: t("电脑中的 AI 对话软件连接 IDE 与终端窗口，展示代码编辑和命令执行"),
   },
   {
-    id: 'design', name: '设计', number: '03', english: 'CREATE WITH AI',
-    title: '把脑海创意，变成眼前的作品。',
-    description: '从海报、平面设计到交互设计与短剧制作，围绕你的想法展开创作，让表达不止于文字。',
-    tags: ['海报制作', '平面设计', '交互设计', '短剧制作'],
+    id: 'design', name: t("设计"), number: '03', english: 'CREATE WITH AI',
+    title: t("把脑海创意，变成眼前的作品。"),
+    description: t("从海报、平面设计到交互设计与短剧制作，围绕你的想法展开创作，让表达不止于文字。"),
+    tags: [t("海报制作"), t("平面设计"), t("交互设计"), t("短剧制作")],
     image: designIllustration,
-    alt: '电脑中的 AI 对话软件连接图像设计与视频剪辑窗口，展示视觉创作过程',
+    alt: t("电脑中的 AI 对话软件连接图像设计与视频剪辑窗口，展示视觉创作过程"),
   },
 ];
 ---
@@ -39,9 +41,9 @@ const scenes = [
         <p class="scene-kicker"><span>{scene.number} / {scene.name}</span>{scene.english}</p>
         <h3 id={`scene-${scene.id}-title`}>{scene.title}</h3>
         <p class="scene-description">{scene.description}</p>
-        <ul class="scene-tags" aria-label={`${scene.name}能力`}>{scene.tags.map(tag => <li>{tag}</li>)}</ul>
+        <ul class="scene-tags" aria-label={scene.name}>{scene.tags.map(tag => <li>{tag}</li>)}</ul>
       </div>
-      <figure class="scene-preview" aria-label={`AI ${scene.name}场景插画`}>
+      <figure class="scene-preview" aria-label={scene.alt}>
         <Image
           src={scene.image}
           alt={scene.alt}

@@ -9,6 +9,8 @@ import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { uiError } from "@/lib/ui-message"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -67,7 +69,7 @@ export function EmailAuthForm({
           setMethodsError(reason.message)
           showToast(
             requestErrorToast(reason, {
-              label: t("statistics.retry"),
+              label: <LocalizedMessage message={{ key: "statistics.retry" }} />,
               onClick: () => {
                 setMethodsError("")
                 setMethodsRevision((value) => value + 1)
@@ -77,7 +79,7 @@ export function EmailAuthForm({
         }
       })
     return () => controller.abort()
-  }, [methodsRevision, onLoginMethodsChange, showToast, t])
+  }, [methodsRevision, onLoginMethodsChange, showToast])
 
   useEffect(() => {
     if (remaining <= 0) return
@@ -105,14 +107,16 @@ export function EmailAuthForm({
       setRemaining(result.retry_after)
       showToast({
         status: "success",
-        title: t("login.sendCode", "发送验证码"),
-        description: t(
-          "login.codeSent",
-          "如果该邮箱符合条件，验证码将发送至邮箱，请检查收件箱。"
-        ),
+        title: <LocalizedMessage message={{ key: "login.sendCode" }} />,
+        description: <LocalizedMessage message={{ key: "login.codeSent" }} />,
       })
     } catch (reason) {
-      showToast({ status: "error", title: (reason as Error).message })
+      showToast({
+        status: "error",
+        title: (
+          <LocalizedMessage message={uiError(reason, "webUi.requestFailed")} />
+        ),
+      })
     } finally {
       setSending(false)
     }
@@ -139,17 +143,21 @@ export function EmailAuthForm({
         changeMode("password")
         showToast({
           status: "success",
-          title: t("login.resetPassword", "重置密码"),
-          description: t(
-            "login.passwordReset",
-            "密码已重置，请使用新密码登录。"
+          title: <LocalizedMessage message={{ key: "login.resetPassword" }} />,
+          description: (
+            <LocalizedMessage message={{ key: "login.passwordReset" }} />
           ),
         })
       } else {
         await onAuthenticated(user)
       }
     } catch (reason) {
-      showToast({ status: "error", title: (reason as Error).message })
+      showToast({
+        status: "error",
+        title: (
+          <LocalizedMessage message={uiError(reason, "webUi.requestFailed")} />
+        ),
+      })
     } finally {
       setBusy(false)
     }

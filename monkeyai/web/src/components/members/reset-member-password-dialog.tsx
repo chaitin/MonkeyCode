@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
 import type { MemberActionUser } from "@/components/members/member-actions"
 import {
   AlertDialog,
@@ -51,12 +52,20 @@ export function ResetMemberPasswordDialog({
       await navigator.clipboard.writeText(password)
       showToast({
         status: "success",
-        title: t("pages.membersAndGroups.passwordCopied"),
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.membersAndGroups.passwordCopied" }}
+          />
+        ),
       })
     } catch {
       showToast({
         status: "error",
-        title: t("pages.membersAndGroups.passwordCopyFailed"),
+        title: (
+          <LocalizedMessage
+            message={{ key: "pages.membersAndGroups.passwordCopyFailed" }}
+          />
+        ),
       })
     }
   }

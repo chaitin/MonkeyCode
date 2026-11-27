@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { api } from "@/lib/api"
 import { useEnvironmentData } from "@/hooks/use-environment-data"
 import { FormError, LoadState } from "./common"
@@ -137,14 +138,14 @@ function SetupForm({
     userIds: value.grants?.flatMap((g) => (g.user_id ? [g.user_id] : [])) ?? [],
   }))
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<UiMessage>("")
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
     setError("")
     const normalizedName = name.trim()
     if (new TextEncoder().encode(normalizedName).length > 128) {
-      setError(t("environmentAdmin.hostNameTooLong"))
+      setError({ key: "environmentAdmin.hostNameTooLong" })
       return
     }
     const body = {
@@ -165,7 +166,7 @@ function SetupForm({
       })
       saved()
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
+      setError(uiError(error, "webUi.requestFailed"))
     } finally {
       setBusy(false)
       onBusy(false)
@@ -222,7 +223,7 @@ function SetupForm({
             {t("environmentAdmin.setupImagePending")}
           </p>
         )}
-        <FormError error={error} />
+        <FormError error={translateMessage(t, error)} />
       </div>
       <DialogFooter className="shrink-0">
         <Button

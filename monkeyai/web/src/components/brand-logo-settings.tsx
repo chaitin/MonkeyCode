@@ -37,7 +37,7 @@ export function BrandLogoSettings({
   const selectFile = (file: File) => {
     setError("")
     if (file.size > 1024 * 1024) {
-      setError(t("pages.otherSettings.brandInfo.logoInvalid"))
+      setError("pages.otherSettings.brandInfo.logoInvalid")
       return
     }
     onValueChange({ file, previewURL: URL.createObjectURL(file) })
@@ -112,7 +112,7 @@ export function BrandLogoSettings({
       />
       {error && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {t(error)}
         </p>
       )}
     </Field>
