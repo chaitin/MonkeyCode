@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Base UI Select、React 上下文、共享类名工具与 Hugeicons 图标。
- * [OUTPUT]: 提供可替换展开标记的选择框、菜单、选项及布局默认值 Provider；显式定位参数优先，支持指定 Portal 容器。
+ * [OUTPUT]: 提供可替换展开图标的选择框、菜单、选项及布局默认值 Provider。菜单可指定定位边界与 Portal 容器，选项列表负责滚动并驱动上下箭头。
  * [POS]: 共享选择控件；Base UI 负责选中状态与键盘交互，本层统一外观和视口定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -73,6 +73,7 @@ function SelectContent({
   className,
   positionerClassName,
   portalContainer,
+  collisionBoundary,
   // 弹窗用 translate 居中后，absolute 会把视口坐标再叠一次偏移。固定用视口定位。
   positionMethod = "fixed",
   children,
@@ -85,7 +86,7 @@ function SelectContent({
 }: SelectPrimitive.Popup.Props &
   Pick<
     SelectPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger" | "positionMethod"
+    "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger" | "positionMethod" | "collisionBoundary"
   > & {
     /** 定位层自带 isolate + z-50 并形成层叠上下文，浮层比调用处面板更高时必须由调用方指定层级 */
     positionerClassName?: string
@@ -100,6 +101,7 @@ function SelectContent({
     <SelectPrimitive.Portal container={portalContainer}>
       <SelectPrimitive.Positioner
         positionMethod={positionMethod}
+        collisionBoundary={collisionBoundary}
         side={side}
         sideOffset={sideOffset}
         align={resolvedAlign}
@@ -109,11 +111,11 @@ function SelectContent({
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
-          className={cn("relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-36 overflow-x-hidden overflow-y-auto rounded-md border border-transparent bg-popover text-popover-foreground shadow-(--shadow-floating) ring-1 ring-(--border-floating) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0", className )}
+          className={cn("relative isolate z-50 flex max-h-(--available-height) w-(--anchor-width) min-w-36 flex-col overflow-hidden rounded-md border border-transparent bg-popover text-popover-foreground shadow-(--shadow-floating) ring-1 ring-(--border-floating) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0", className)}
           {...props}
         >
           <SelectScrollUpButton />
-          <SelectPrimitive.List>{children}</SelectPrimitive.List>
+          <SelectPrimitive.List className="relative min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain">{children}</SelectPrimitive.List>
           <SelectScrollDownButton />
         </SelectPrimitive.Popup>
       </SelectPrimitive.Positioner>

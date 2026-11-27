@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机 ZIP 路径、专家预检/导入仓库、当前连接器目录、共享 ExpertPreview 与错误文案。
- * [OUTPUT]: 预览依赖、显式映射连接器，展示运行时进度和本地化的部分结果。支持核对已保存依赖后继续。
+ * [OUTPUT]: 预览依赖，在弹窗边界内滚动选择连接器，展示运行时进度和本地化的部分结果。支持核对已保存依赖后继续。
  * [POS]: 专家库导入弹窗；仅在请求进行时锁定提交，运行时确认可继续后才提供恢复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
   const [progress, setProgress] = useState<ExpertImportProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState('instructions')
+  const [dialogElement, setDialogElement] = useState<HTMLDivElement | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const sending = useRef(false)
   const active = useRef(true)
@@ -106,7 +107,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
     if (sending.current) details.cancel()
     else onClose()
   }}>
-    <DialogContent showCloseButton={false} className="expert-dialog expert-details expert-import flex flex-col gap-0 overflow-hidden p-0">
+    <DialogContent ref={setDialogElement} showCloseButton={false} className="expert-dialog expert-details expert-import flex flex-col gap-0 overflow-hidden p-0">
       <DialogHeader className="px-6 pt-6 pb-4 pr-12">
         <div className="flex min-w-0 items-start gap-3">
           <span className="expert-details-avatar bg-muted/60 text-muted-foreground">
@@ -155,7 +156,9 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
                   <FieldLabel htmlFor={'expert-import-connector-' + index}><span>{slug}</span><span className="expert-import-binding-label">{t('settings.experts.importBindTo')}</span></FieldLabel>
                   <Select items={Object.fromEntries(connectors.map(item => [item.id, item.name + ' · ' + item.id]))} value={mapping[slug] ?? null} disabled={phase !== 'preview'} onValueChange={value => setMapping(previous => ({ ...previous, [slug]: value ? String(value) : '' }))}>
                     <SelectTrigger id={'expert-import-connector-' + index} className="w-full"><SelectValue placeholder={t('settings.experts.importSelectConnector')} /></SelectTrigger>
-                    <SelectContent>{connectors.map(item => <SelectItem key={item.id} value={item.id} disabled={slugs.some(other => other !== slug && mapping[other] === item.id)}>{item.name} · {item.id}</SelectItem>)}</SelectContent>
+                    <SelectContent collisionBoundary={dialogElement ?? undefined} className="max-h-[min(320px,var(--available-height))]">
+                      {connectors.map(item => <SelectItem key={item.id} value={item.id} disabled={slugs.some(other => other !== slug && mapping[other] === item.id)}>{item.name} · {item.id}</SelectItem>)}
+                    </SelectContent>
                   </Select>
                 </Field>
               </li>)}

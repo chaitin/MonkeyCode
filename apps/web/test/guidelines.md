@@ -288,6 +288,7 @@ knowledge-selection 的草稿回归覆盖默认继承、显式清空及深拷贝
 - `design-canvas-media-project.test.ts`：验证真实画布拖入素材保留原节点，并支持撤销。
 - `design-resource-error.test.ts`：验证设计资源错误原因与界面翻译键的映射。覆盖真实 SDK 包装的 remote_host_unsupported 文本和结构化错误。 签发 401 与 403 对应独立提示。
 - `design-resource-media.test.ts`：验证素材 URL 保留快照身份，且不重复附加访问令牌。
+- `expert-import-connectors.browser.mjs`：在真实专家 ZIP 导入弹窗验证菜单四边、长目录滚动、末项绑定和重复映射禁用，覆盖矮窗、窄窗、滚轮、悬停箭头与键盘。
 - `expert-import.test.ts`：专家 ZIP store 的只读预检、SHA 与真实连接器 ID 透传、部分失败/未知结果保留、账号 scoped 守卫、relay 本机路径禁用与写入后刷新失败不重放。`settings-editors.test.ts` 同时覆盖入口替换、取消/格式/多选、解析可关闭、只读确认、重复点击、连接器映射、部分结果与账号切换隔离；验证 ZIP 头像能力要求及本机拒绝不误报结果未知。
 - `image-sequence.test.ts`：验证图片序列排序、画幅、裁剪和播放时刻计算。
 - `image-sequence-interactions.test.ts`：验证拖入图片、GIF 展开确认、序列编辑与撤销。

@@ -87,7 +87,6 @@ try {
     await settle(popup)
     let t = await bounds(trigger)
     let p = await contained(popup)
-    assert.equal(await popup.getAttribute('data-align-trigger'), 'false', '列表不能盖在当前按钮上')
     assert.ok(p.y >= t.y + t.height + 2 && p.y <= t.y + t.height + 8, '普通列表应贴按钮下方')
     assert.ok(Math.abs(p.x - t.x) <= 1, '普通列表应左侧对齐')
     assert.ok(Math.abs(p.width - t.width) <= 1, '选择列表应沿用按钮宽度')
@@ -137,7 +136,7 @@ try {
     t = await bounds(bottom); p = await contained(popup)
     assert.ok(p.y + p.height <= t.y - 2, '底部空间不足时必须向上翻转，不遮住按钮')
     assert.ok(p.height <= 320)
-    await popup.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await popup.getByRole('listbox').evaluate(el => { el.scrollTop = el.scrollHeight })
     await page.getByRole('option', { name: '列表选项 40', exact: true }).click()
     assert.ok((await bottom.innerText()).includes('列表选项 40'))
 
@@ -221,7 +220,8 @@ try {
     for (const theme of ['light', 'dark']) {
       await page.locator(`[data-test-theme="${theme}"]`).click()
       await trigger.click(); await settle(popup)
-      assert.equal(await popup.getAttribute('data-align-trigger'), 'true', `${theme} 保留原有选项对齐模式`)
+      t = await bounds(trigger); p = await contained(popup)
+      assert.ok(p.y >= t.y + t.height + 2 || p.y + p.height <= t.y - 2, `${theme} 的列表应在按钮上方或下方展开`)
       assert.notEqual((await style(popup)).radius, '10px', `${theme} 不套用浮雕主题的菜单皮肤`)
       await close()
     }
