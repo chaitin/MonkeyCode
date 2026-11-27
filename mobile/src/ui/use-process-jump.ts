@@ -54,6 +54,7 @@ export function useProcessJump({
   };
   const pending = useRef<{
     id: string;
+    userPrompt?: boolean;
     attempts: number;
     ready: boolean;
     failed: boolean;
@@ -137,7 +138,7 @@ export function useProcessJump({
       );
       // Layout has already committed. One native scroll owns the movement;
       // no JS frame loop competes with native anchoring or a user's next drag.
-      auditScroll?.('process-target', { targetOffset: offset, animated: !current.current.reduced });
+      auditScroll?.(target.userPrompt ? 'user-anchor' : 'process-target', { targetOffset: offset, animated: !current.current.reduced });
       list.current.scrollToOffset({
         offset,
         animated: !current.current.reduced,
@@ -151,7 +152,13 @@ export function useProcessJump({
     const targetIndex = { index, viewPosition, viewOffset: indexOffset, animated: false };
     auditScroll?.('process-index', targetIndex);
     list.current.scrollToIndex(targetIndex);
-    if (!target.failed) finish();
+    if (target.failed) return;
+    if (target.userPrompt && target.attempts < 5) {
+      // An unmounted prompt can have an estimated frame even when scrollToIndex
+      // succeeds. Align its actual header once it has mounted.
+      if (retry.current !== null) clearTimeout(retry.current);
+      retry.current = setTimeout(schedule, 100);
+    } else finish();
   };
 
   useEffect(() => {
@@ -200,5 +207,14 @@ export function useProcessJump({
     });
   }, [clear, disclosure, finish, inverted, stopFollowing]);
 
-  return { collapseAndJump, onScrollToIndexFailed, cancelJump: finish };
+  const jumpToUser = useCallback((id: string) => {
+    finish();
+    stopFollowing();
+    pending.current = {
+      id, userPrompt: true, attempts: 0, ready: true, failed: false,
+    };
+    attempt.current();
+  }, [finish, stopFollowing]);
+
+  return { collapseAndJump, jumpToUser, onScrollToIndexFailed, cancelJump: finish };
 }

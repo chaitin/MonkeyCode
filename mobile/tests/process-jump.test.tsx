@@ -49,6 +49,23 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+it('定位已被虚拟化的用户消息，挂载后按实际位置顶齐并保留展开状态', () => {
+  act(() => controls.jumpToUser('u2'));
+  expect(stopFollowing).toHaveBeenCalled();
+  expect(native.scrollToIndex).toHaveBeenCalledWith({
+    index: 2, viewPosition: 0, viewOffset: 80, animated: false,
+  });
+  expect(disclosure.openCount()).toBe(1);
+  act(() => {
+    disclosure.recordLayout('u2', { index: 2, y: 800, height: 100 });
+    jest.advanceTimersByTime(50);
+  });
+  expect(native.scrollToOffset).toHaveBeenLastCalledWith({ offset: 720, animated: true });
+  const count = native.scrollToOffset.mock.calls.length;
+  act(() => jest.advanceTimersByTime(600));
+  expect(native.scrollToOffset).toHaveBeenCalledTimes(count);
+});
+
 it('folds all groups first and uses the corresponding response header’s post-fold native position', () => {
   disclosure.recordLayout('a2', { index: 3, y: 900, height: 60 });
   act(() => controls.collapseAndJump());

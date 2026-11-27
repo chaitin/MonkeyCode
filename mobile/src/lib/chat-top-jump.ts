@@ -50,8 +50,8 @@ export function responseTurns(messages: readonly ChatMessage[]): ResponseTurn[] 
       continue;
     }
     if (message.role !== 'assistant' || userIndex < 0) continue;
-    const existing = turns.find(turn => turn.userIndex === userIndex);
-    if (existing) {
+    const existing = turns.at(-1);
+    if (existing?.userIndex === userIndex) {
       existing.assistantEndIndex = index;
       existing.assistantEndId = message.id;
       continue;
@@ -76,23 +76,6 @@ export function currentResponseTurn(
 ): (ResponseTurn & { assistantIndex: number }) | null {
   const last = responseTurns(messages).at(-1);
   return last ? { ...last, assistantIndex: last.assistantEndIndex } : null;
-}
-
-/** The response whose projected rows contain the viewport's top edge. */
-export function responseTurnAt(
-  turns: readonly ResponseTurn[],
-  layouts: ReadonlyMap<string, { y: number; height: number }>,
-  viewportTop: number,
-): ResponseTurn | null {
-  for (const turn of turns) {
-    const start = layouts.get(turn.assistantStartId);
-    if (!start) continue;
-    const end = layouts.get(turn.assistantEndId) ?? start;
-    if (start.y <= viewportTop && end.y + end.height > viewportTop) {
-      return turn;
-    }
-  }
-  return null;
 }
 
 /** 视口上沿已经越过用户消息底部超过 gap 时显示。 */

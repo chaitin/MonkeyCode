@@ -147,10 +147,10 @@ const MessageCell: NonNullable<
     return () => counts.cell(cellKey);
   }, [counts, cellKey, index]);
   const disclosure = useProcessDisclosure();
-  useLayoutEffect(
-    () => () => disclosure?.forgetLayout(cellKey),
-    [cellKey, disclosure],
-  );
+  const bindCell = useCallback((node: View | null) => {
+    if (node) disclosure?.cellViews.set(cellKey, node);
+    else disclosure?.forgetLayout(cellKey);
+  }, [cellKey, disclosure]);
   const measure = useCallback<NonNullable<typeof onLayout>>(
     event => {
       onLayout?.(event);
@@ -161,6 +161,8 @@ const MessageCell: NonNullable<
   // Native anchoring must see the same geometry that is painted, including folds.
   return (
     <View
+      ref={bindCell}
+      collapsable={false}
       style={style}
       onLayout={measure}
       {...{ onFocusCapture }}
@@ -1352,7 +1354,7 @@ export function ChatScreen({
   const hasTopPanels = Boolean(
     (error && !offline && !failure) || compaction?.status === 'in_progress',
   );
-  const { collapseAndJump, onScrollToIndexFailed, cancelJump } = useProcessJump(
+  const { collapseAndJump, jumpToUser, onScrollToIndexFailed, cancelJump } = useProcessJump(
     {
       auditScroll,
       disclosure,
@@ -1370,39 +1372,22 @@ export function ChatScreen({
   const topJumpViewOffset = hasTopPanels
     ? theme.space.gap
     : headerClearance + theme.space.gap;
-  const getScrollOffset = useCallback(
-    () => scrollGeometry.current.offset,
-    [scrollGeometry],
-  );
-  const getViewportHeight = useCallback(() => scrollGeometry.current.viewportHeight, [scrollGeometry]);
-  const {
-    visible: showTopUserJump,
-    turn: topUserTurn,
-    onScroll: onTopUserScroll,
-    targetOffset: topUserTargetOffset,
-  } = useTopUserJump({
+  const getViewportTop = useCallback(() => {
+    const viewport = listRef.current?.getNativeScrollRef();
+    if (!viewport || !('getBoundingClientRect' in viewport)) return null;
+    const rect = viewport.getBoundingClientRect();
+    return rect.height > 0 ? rect.top + topJumpViewOffset : null;
+  }, [topJumpViewOffset]);
+  const { turn: topUserTurn, onScroll: onTopUserScroll } = useTopUserJump({
     messages,
-    inverted,
-    getViewportHeight,
     disclosure,
-    viewOffset: topJumpViewOffset,
-    enabled:
-      active &&
-      !deferTaskContent &&
-      showList &&
-      initialBottomReady &&
-      !bulkClosing &&
-      messageAnchorBubble,
-    getScrollOffset,
+    getViewportTop,
+    enabled: active && !deferTaskContent && showList && initialBottomReady &&
+      !bulkClosing && messageAnchorBubble,
   });
   const jumpToTopUser = useCallback(() => {
-    const offset = topUserTargetOffset();
-    if (offset === null) return;
-    cancelJump();
-    stopFollowing();
-    auditScroll('user-anchor', { targetOffset: offset, animated: true });
-    listRef.current?.scrollToOffset({ offset, animated: true });
-  }, [auditScroll, cancelJump, listRef, stopFollowing, topUserTargetOffset]);
+    if (topUserTurn) jumpToUser(topUserTurn.user.id);
+  }, [jumpToUser, topUserTurn]);
   const loadMoreHistory = useCallback(() => {
     if (!hasOlder || loadingOlder) return;
     cancelJump();
@@ -1666,7 +1651,7 @@ export function ChatScreen({
                     const offset = contentOffset.y;
                     const fromTop = inverted ? contentSize.height - layoutMeasurement.height - offset : offset;
                     nearStartRef.current = fromTop <= 48;
-                    onTopUserScroll(offset);
+                    onTopUserScroll();
                     // 只在用户真正拖动时重新武装（见 onScrollBeginDrag）。
                     // 不能按 offset 判断：翻页会由 maintainVisibleContentPosition
                     // 调整位置，自动滚动会把自动翻页重新武装成循环。
@@ -1699,12 +1684,14 @@ export function ChatScreen({
                   keyboardShouldPersistTaps="handled"
                   onLayout={event => {
                     onViewport(event.nativeEvent.layout.height);
+                    onTopUserScroll();
                     updateHeaderPosition();
                     checkInitialBottom();
                   }}
                   // 内容没铺满一屏时也要能滚：配合 listContent 的 flexGrow
                   onContentSizeChange={(_width, height) => {
                     onContent(height);
+                    onTopUserScroll();
                     updateHeaderPosition();
                     checkInitialBottom();
                   }}
@@ -1732,7 +1719,7 @@ export function ChatScreen({
         </View>
         <FadePresence
           visible={Boolean(
-            showTopUserJump && topUserTurn && showList && initialBottomReady,
+            topUserTurn && showList && initialBottomReady,
           )}
           testID="chat-jump-user-overlay"
           pointerEvents="box-none"
